@@ -1,0 +1,482 @@
+import std::ascii
+import jsvm
+import net
+import net::headers
+import play::coding
+import web
+
+// DevTools sessions (`context.newCDPSession`): the few commands and events that specs use, listed
+// in docs/PLAY.md. What a session hears of the network is said here, by its context; what it hears
+// of layers and frames, by the page.
+
+pub struct Tools {
+    pub id: u32,
+    pub page: u32,
+    network: bool,
+    // `Fetch.enable`: requests to these stand still until the session has answered; null: it is
+    // off.
+    patterns: ?List<String>,
+}
+
+// The parameters of a command, those there are.
+pub struct ToolWords {
+    pub request: String = "",
+    pub patterns: List<String> = List<String>.new(),
+    pub status: u16 = 200,
+    pub headers: headers::Headers,
+    pub body: List<u8> = List<u8>.new(),
+    pub over: Overrides = Overrides{ .. },
+    pub reason: String = "Failed",
+    pub is_jpeg: bool = false,
+    pub quality: u32 = 80,
+}
+
+fn (c: mut Context)->tools_of(id: u32) ?mut Tools in c {
+    for i in 0..<c.tools.len() {
+        if c.tools[i].id == id {
+            return c.tools[i]
+        }
+    }
+    return null
+}
+
+// `N.cdp`. True when the page has to do the rest.
+fn (c: mut Context)->use_tools(
+    w: mut Ways,
+    op: u32,
+    id: u32,
+    method: String,
+    words: ToolWords,
+) bool {
+    let tools: ?mut Tools = mut c->tools_of(id)
+    if tools == null {
+        w->fail(op, Failure.closed())
+        return false
+    }
+    match method {
+        "Network.enable" => tools.network = true
+        "Network.disable" => tools.network = false
+        "Fetch.enable" => tools.patterns = words.patterns.clone()
+        "Fetch.disable" => {
+            tools.patterns = null
+            c->let_go(mut w)
+        }
+        "Fetch.continueRequest" => {
+            let held: ?u32 = c.held_for(words.request)
+            if held == null {
+                w->fail(op, unknown_request(method))
+                return false
+            }
+            c->continue_route(mut w, held, words.over)
+        }
+        "Fetch.fulfillRequest" => {
+            let held: ?u32 = c.held_for(words.request)
+            if held == null {
+                w->fail(op, unknown_request(method))
+                return false
+            }
+            c->fulfill_route(mut w, held, words.status, words.headers, words.body)
+        }
+        "Fetch.failRequest" => {
+            let held: ?u32 = c.held_for(words.request)
+            if held == null {
+                w->fail(op, unknown_request(method))
+                return false
+            }
+            c->abort_route(mut w, held, ascii::lower(words.reason))
+        }
+        "LayerTree.enable", "LayerTree.disable", "Page.startScreencast", "Page.stopScreencast" => {
+            return true
+        }
+        "Page.screencastFrameAck" => return true
+        _ => {
+            let text: String = "Protocol error (${method}): '${method}' wasn't found"
+            w->fail(op, Failure.plain(text))
+            return false
+        }
+    }
+    w->settle(op, nothing_to_say())
+    return false
+}
+
+fn unknown_request(method: String) Failure {
+    return Failure.plain("Protocol error (${method}): Invalid InterceptionId.")
+}
+
+// `{}`
+fn nothing_to_say() Data {
+    var o = Record.new()
+    return o->data()
+}
+
+const HELD_NAME: String = "interception-job-"
+
+// The request that a session names, if it still stands.
+fn (c: Context).held_for(name: String) ?u32 {
+    let id: ?u32 = u32.parse(name.trim_prefix(HELD_NAME).trim_suffix(".0"))
+    if id == null {
+        return null
+    }
+    let flight: ?Flight = c.flights.get(id)
+    if flight == null || flight.held == null || !flight.is_caught {
+        return null
+    }
+    return id
+}
+
+// Nobody will answer for those that stand for a session.
+fn (c: mut Context)->let_go(w: mut Ways) {
+    var held = List<u32>.new()
+    for entry in c.flights.entries() {
+        if entry.value.is_caught && entry.value.held != null {
+            held->push(entry.key)
+        }
+    }
+    for id in held {
+        c->continue_route(mut w, id, Overrides{ .. })
+    }
+}
+
+fn (c: mut Context)->detach_tools(w: mut Ways, id: u32) {
+    var left = List<Tools>.new()
+    var stopped: bool = false
+    for tools in c.tools {
+        if tools.id == id {
+            stopped = tools.patterns != null
+        } else {
+            left->push(tools.clone())
+        }
+    }
+    c.tools = own left
+    if stopped {
+        c->let_go(mut w)
+    }
+}
+
+// Lets a request go out, or has it stand still for the session that wants it.
+fn (c: mut Context)->send_out(w: mut Ways, id: u32, request: own net::Request) {
+    let session: ?u32 = c.catcher_of(id, request.url.href())
+    let flight: ?mut Flight = mut c.flights->get(id)
+    if session == null || flight == null {
+        c->dispatch(mut w, id, own request)
+        return
+    }
+    let page: u32 = flight.page
+    let frame: u32 = flight.frame
+    var told = Record.new()
+    told->text("requestId", "${HELD_NAME}${id}.0")
+    told->put("request", request_for_tools(request, flight.body))
+    told->text("frameId", "${(u64(page) << 32) | u64(frame)}")
+    // This domain calls `fetch()` what Network calls XMLHttpRequest.
+    if flight.resource_type == "fetch" {
+        told->text("resourceType", "XHR")
+    } else {
+        told->text("resourceType", type_for_tools(flight.resource_type))
+    }
+    told->text("networkId", "${flight.record}")
+    flight.held = own request
+    flight.is_caught = true
+    c.tell_tools(mut w, session, "Fetch.requestPaused", told->data())
+}
+
+fn (c: Context).catcher_of(id: u32, address: String) ?u32 {
+    if c.tools.len() == 0 {
+        return null
+    }
+    let flight: ?Flight = c.flights.get(id)
+    if flight == null {
+        return null
+    }
+    for tools in c.tools {
+        let patterns: ?List<String> = tools.patterns
+        if tools.page == flight.page && patterns != null {
+            for pattern in patterns {
+                if fits_pattern(address.bytes(), pattern.bytes()) {
+                    return tools.id
+                }
+            }
+        }
+    }
+    return null
+}
+
+// `*`: any number of characters, `?`: one.
+fn fits_pattern(text: []u8, pattern: []u8) bool {
+    var at: usize = 0
+    var here: usize = 0
+    var star: ?usize = null
+    var after_star: usize = 0
+    for at < text.len() {
+        if here < pattern.len() && pattern[here] == '*' {
+            star = here
+            after_star = at
+            here += 1
+            continue
+        }
+        if here < pattern.len() && (pattern[here] == '?' || pattern[here] == text[at]) {
+            here += 1
+            at += 1
+            continue
+        }
+        if star == null {
+            return false
+        }
+        after_star += 1
+        at = after_star
+        here = star + 1
+    }
+    for here < pattern.len() && pattern[here] == '*' {
+        here += 1
+    }
+    return here == pattern.len()
+}
+
+fn (c: Context).tell_tools(w: mut Ways, session: u32, method: String, params: own Data) {
+    var o = Record.new()
+    o->text("method", method)
+    o->put("params", own params)
+    w->say("cdp", c.request_id(session), o->data())
+}
+
+// ---- Network
+
+fn (c: Context).has_network_tools(page: u32) bool {
+    for tools in c.tools {
+        if tools.network && tools.page == page {
+            return true
+        }
+    }
+    return false
+}
+
+// Says something of a request to every session that listens to its page.
+fn (c: Context).tell_network(w: mut Ways, page: u32, method: String, params: Data) {
+    for tools in c.tools {
+        if tools.network && tools.page == page {
+            c.tell_tools(mut w, tools.id, method, params.clone())
+        }
+    }
+}
+
+fn (c: Context).tell_tools_of_request(w: mut Ways, id: u32) {
+    let r: ?Exchange = c.records.get(id)
+    if r == null || !c.has_network_tools(r.page) {
+        return
+    }
+    var o = Record.new()
+    o->text("requestId", "${id}")
+    o->text("loaderId", "${r.frame}")
+    let facts: PageFacts = c.facts_of(r.page)
+    if facts.top != null {
+        o->text("documentURL", facts.top.href())
+    }
+    var request = Record.new()
+    request->text("url", r.url)
+    request->text("method", r.method)
+    request->put("headers", header_table(r.headers))
+    if r.body.len() > 0 {
+        request->text("postData", String.from(r.body.clone()))
+    }
+    o->put("request", request->data())
+    o->number("timestamp", w.now / 1000)
+    o->number("wallTime", w.now / 1000)
+    o->text("type", type_for_tools(r.resource_type))
+    o->text("frameId", "${(u64(r.page) << 32) | u64(r.frame)}")
+    c.tell_network(mut w, r.page, "Network.requestWillBeSent", o->data())
+}
+
+fn (c: Context).tell_tools_of_answer(w: mut Ways, id: u32) {
+    let r: ?Exchange = c.records.get(id)
+    if r == null || !c.has_network_tools(r.page) {
+        return
+    }
+    let reply: ?Reply = r.reply
+    if reply == null {
+        return
+    }
+    if reply.is_stored {
+        var o = Record.new()
+        o->text("requestId", "${id}")
+        c.tell_network(mut w, r.page, "Network.requestServedFromCache", o->data())
+    }
+    var response = Record.new()
+    response->text("url", reply.url)
+    response->number("status", f64(reply.status))
+    response->text("statusText", reply.reason)
+    response->put("headers", header_table(reply.headers))
+    let kind: String = reply.headers.first("content-type") ?? ""
+    response->text("mimeType", kind[0..<(kind.index_of(";") ?? kind.len())].trim())
+    response->flag("fromDiskCache", reply.is_stored)
+    response->flag("fromServiceWorker", false)
+    response->flag("fromPrefetchCache", false)
+    response->number("encodedDataLength", f64(reply.head_bytes))
+    var o = Record.new()
+    o->text("requestId", "${id}")
+    o->text("loaderId", "${r.frame}")
+    o->number("timestamp", w.now / 1000)
+    o->text("type", type_for_tools(r.resource_type))
+    o->put("response", response->data())
+    o->text("frameId", "${(u64(r.page) << 32) | u64(r.frame)}")
+    c.tell_network(mut w, r.page, "Network.responseReceived", o->data())
+}
+
+fn (c: Context).tell_tools_of_end(w: mut Ways, id: u32) {
+    let r: ?Exchange = c.records.get(id)
+    if r == null || !c.has_network_tools(r.page) {
+        return
+    }
+    var o = Record.new()
+    o->text("requestId", "${id}")
+    o->number("timestamp", w.now / 1000)
+    if r.failure != "" {
+        o->text("type", type_for_tools(r.resource_type))
+        o->text("errorText", r.failure)
+        o->flag("canceled", r.failure == "net::ERR_ABORTED")
+        c.tell_network(mut w, r.page, "Network.loadingFailed", o->data())
+        return
+    }
+    let length: f64
+    let reply: ?Reply = r.reply
+    if reply != null {
+        length = f64(reply.body_bytes) + f64(reply.head_bytes)
+    } else {
+        length = 0
+    }
+    o->number("encodedDataLength", length)
+    c.tell_network(mut w, r.page, "Network.loadingFinished", o->data())
+}
+
+fn request_for_tools(request: net::Request, body: []u8) Data {
+    var o = Record.new()
+    o->text("url", request.url.without_fragment())
+    o->text("method", request.method)
+    o->put("headers", header_table(request.headers))
+    if body.len() > 0 {
+        o->text("postData", String.from(List<u8>.from(body)))
+        o->flag("hasPostData", true)
+    }
+    o->text("initialPriority", "High")
+    return o->data()
+}
+
+fn header_table(list: headers::Headers) Data {
+    var o = Record.new()
+    for i in 0..<list.len() {
+        o->text(list.name(i), list.value(i))
+    }
+    return o->data()
+}
+
+// The name that DevTools has for what Playwright calls `stylesheet`.
+fn type_for_tools(kind: String) String {
+    match kind {
+        "document" => return "Document"
+        "stylesheet" => return "Stylesheet"
+        "image" => return "Image"
+        "media" => return "Media"
+        "font" => return "Font"
+        "script" => return "Script"
+        "xhr" => return "XHR"
+        "fetch" => return "Fetch"
+        "eventsource" => return "EventSource"
+        "websocket" => return "WebSocket"
+        "manifest" => return "Manifest"
+        "ping" => return "Ping"
+        _ => return "Other"
+    }
+}
+
+// ---- layers and frames: the page's part
+
+// `Page.startScreencast`: a frame whenever the page looks different, once the one before has been
+// acknowledged.
+struct Cast {
+    session: u64,
+    shot: Shot,
+    // The state of the page that the last frame shows; null: none was sent.
+    shown: ?u64,
+    waits: bool,
+    frames: u32,
+}
+
+fn (p: mut Page)->use_tools(op: u32, session: u64, method: String, words: ToolWords) {
+    match method {
+        "LayerTree.enable" => p.layer_tools = session
+        "LayerTree.disable" => p.layer_tools = null
+        "Page.startScreencast" => {
+            p.cast = Cast{
+                session: session,
+                shot: Shot{ is_jpeg: words.is_jpeg, quality: words.quality, hide_caret: false, .. },
+                shown: null,
+                waits: false,
+                frames: 0,
+            }
+        }
+        "Page.stopScreencast" => p.cast = null
+        "Page.screencastFrameAck" => {
+            if p.cast != null {
+                p.cast.waits = false
+            }
+        }
+        _ => {}
+    }
+    p->settle(op, nothing_to_say())
+}
+
+// After a page was drawn.
+fn (p: mut Page)->tell_tools() {
+    let layers: ?u64 = p.layer_tools
+    if layers != null {
+        p.layer_tools = null
+        var items = List<Data>.new()
+        let count: jsvm::Value!Failure = p->ask_helper(web::MAIN_FRAME, "layers", [])
+        if count.error == null {
+            for i in 0..<usize(count.as_number()) {
+                var layer = Record.new()
+                layer->text("layerId", "${i + 1}")
+                layer->flag("drawsContent", true)
+                items->push(layer->data())
+            }
+        }
+        var params = Record.new()
+        params->put("layers", Data.Items{ items: own items })
+        p->say_as_tool(layers, "LayerTree.layerTreeDidChange", params->data())
+    }
+    let cast: ?Cast = p.cast
+    if cast == null || cast.waits || cast.shown == p.tab.version() {
+        return
+    }
+    let shot: Shot = cast.shot.clone()
+    let picture: web::Picture!Failure = p->take_picture(shot, null)
+    if picture.error != null {
+        return
+    }
+    if p.cast == null {
+        return
+    }
+    p.cast.shown = p.tab.version()
+    p.cast.waits = true
+    p.cast.frames += 1
+    let session: u64 = p.cast.session
+    let number: u32 = p.cast.frames
+    let bytes: List<u8> = coding::base64_text(shot.encode(picture), false)
+    let size: web::Size = p.tab.page.window_size()
+    var about = Record.new()
+    about->number("offsetTop", 0)
+    about->number("pageScaleFactor", 1)
+    about->number("deviceWidth", size.width)
+    about->number("deviceHeight", size.height)
+    about->number("timestamp", p.now / 1000)
+    var params = Record.new()
+    params->text("data", String.from(own bytes))
+    params->put("metadata", about->data())
+    params->number("sessionId", f64(number))
+    p->say_as_tool(session, "Page.screencastFrame", params->data())
+}
+
+fn (p: mut Page)->say_as_tool(session: u64, method: String, params: own Data) {
+    var o = Record.new()
+    o->text("method", method)
+    o->put("params", own params)
+    p->say("cdp", session, o->data())
+}

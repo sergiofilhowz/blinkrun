@@ -1,0 +1,89 @@
+import std::base64
+import std::testing
+
+test "a dynamic block, whole and byte by byte" {
+    let pressed: List<u8> = try base64::decode(
+        "K8lIVSgszUzOVkgqyi/PU0jLr1DIKs0tKFbIL0stUigBSuckVlUqpOSn64B5o4pHFY8qpqpiBkYmZhZWNnYOTi5uHl4+fgFBIWERUTFxCUkpaRlZOXkFRSVlFVU1dQ1NLW0dXT19A0MjYxNTM3MLSytrG1s7ewdHJ2cXVzd3D08vbx9fP/+AwKDgkNCw8IjIqOiY2Lj4hMSk5JTUtPSMzKzsnNy8/ILCouKS0rLyisqq6prauvqGxqbmlta29o7Oru6e3r7+CRMnTZ4yddr0GTNnzZ4zd978BQsXLV6ydNnyFStXrV6zdt36DRs3bd6yddv2HTt37d6zd9/+AwcPHT5y9NjxEydPnT5z9tz5CxcvXb5y9dr1Gzdv3b5z9979Bw8fPX7y9NnzFy9fvX7z9t37Dx8/ff7y9dv3Hz9//f7z999/AA==",
+    )
+    var want = ""
+    for _ in 0..<20 {
+        want->append("the quick brown fox jumps over the lazy dog, ")
+    }
+    for i in 0..<256 {
+        want->push(u8(i))
+    }
+    let whole: ?List<u8> = inflate(pressed, Wrapper.Raw)
+    if whole == null {
+        panic("expected text")
+    }
+    testing::expect(String.over(whole) == want)
+    var z: Inflater = Inflater.new(Wrapper.Raw)
+    var out = List<u8>.new()
+    for b in pressed {
+        try z->push([b], mut out)
+    }
+    testing::expect(z.is_done())
+    testing::expect(String.over(out) == want)
+    testing::expect(inflate(pressed[..<(pressed.len() - 9)], Wrapper.Raw) == null)
+}
+
+test "zlib and gzip wrappers" {
+    let zlib: List<u8> = try base64::decode("eNrLSM3JyVfIQCcBaAMIsQ==")
+    let gzip: List<u8> = try base64::decode("H4sIAAAAAAAC/8tIzcnJV0ivyiwAABlq0t8KAAAA")
+    let first: ?List<u8> = inflate(zlib, Wrapper.Deflate)
+    let second: ?List<u8> = inflate(gzip, Wrapper.Gzip)
+    // `Content-Encoding: deflate` without the wrapper that the standard asks for.
+    let third: ?List<u8> = inflate(zlib[2..], Wrapper.Deflate)
+    if first == null || second == null || third == null {
+        panic("expected text")
+    }
+    testing::expect(String.over(first) == "hello hello hello hello")
+    testing::expect(String.over(second) == "hello gzip")
+    testing::expect(String.over(third) == "hello hello hello hello")
+    testing::expect(inflate("not gzip at all", Wrapper.Gzip) == null)
+}
+
+test "messages that share a window" {
+    var z: Inflater = Inflater.new(Wrapper.Raw)
+    var out = List<u8>.new()
+    try z->push(try base64::decode("SsssKi5RyE0tLk5MTwUAAAD//w=="), mut out)
+    testing::expect(String.over(out) == "first message")
+    out->clear()
+    try z->push(try base64::decode("SkPmKCSmJ2bmAQAAAP//"), mut out)
+    testing::expect(String.over(out) == "first message again")
+}
+
+// Cuts `stream` and what follows it in two everywhere; what is pushed after the end is the
+// caller's.
+fn expect_rest(stream: []u8) !InflateError {
+    let tail: String = "\x00\x01\xFFtrailer and junk"
+    var whole = List<u8>.from(stream)
+    whole->append(tail.bytes())
+    for cut in 0..=whole.len() {
+        var z: Inflater = Inflater.new(Wrapper.Raw)
+        var out = List<u8>.new()
+        var after = List<u8>.new()
+        try z->push(whole[..<cut], mut out)
+        testing::expect(z.is_done() == (cut >= stream.len()))
+        if z.is_done() {
+            after->append(z.rest())
+            after->append(whole[cut..])
+        } else {
+            testing::expect(z.rest().len() == 0)
+            try z->push(whole[cut..], mut out)
+            after->append(z.rest())
+        }
+        testing::expect(String.over(after) == tail)
+    }
+}
+
+test "what follows the last block" {
+    let dynamic: List<u8> = try base64::decode(
+        "ldQ5DsJQEATRq8wBCJhu1uOwGLN/MDbb6Y0ICZAqHKmyp552W8W1260OsWzK4xyb8oxh7LvT5RblXjXRfoLj4v2KdakH3+s3T5aL5Wb5iOVjlk9YPmX5jOVzyERZoWtC2ISyCWkT2ibETaibkDehr6Cv6G6hr6CvoK+gr6CvoK+gr6Cvoa+hr+ljhr6Gvoa+hr6Gvoa+/uPbAw==",
+    )
+    try expect_rest(dynamic)
+    // Stored, stored and empty, fixed codes and empty.
+    try expect_rest("\x01\x06\x00\xF9\xFFstored".bytes())
+    try expect_rest("\x01\x00\x00\xFF\xFF".bytes())
+    try expect_rest("\x03\x00".bytes())
+}

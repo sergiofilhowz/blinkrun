@@ -1,0 +1,11 @@
+name    = "layout"
+version = "0.1.0"
+
+[deps]
+css = { path = "../css" }
+dom = { path = "../dom" }
+gfx = { path = "../gfx" }
+text = { path = "../text" }
+
+[release]
+checks = true

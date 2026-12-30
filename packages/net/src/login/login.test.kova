@@ -1,0 +1,63 @@
+import net::headers
+import net::url
+import std::testing
+
+fn challenge(text: String) headers::Headers {
+    var out: headers::Headers = headers::Headers.new()
+    out->add("WWW-Authenticate", text)
+    return out
+}
+
+const DIGEST: String = "Digest realm=\"testrealm@host.com\", nonce=\"dcd98b7102dd2f0e8b11d0f600bfb0c093\", opaque=\"5ccc\""
+
+test "answers to challenges" {
+    let l = Login{ username: "Mufasa", password: "Circle Of Life", .. }
+    testing::expect(
+        l.answer(challenge("Basic realm=\"x\""), "GET", "/", 1)
+        == "Basic TXVmYXNhOkNpcmNsZSBPZiBMaWZl",
+    )
+    testing::expect(l.answer(challenge("Bearer"), "GET", "/", 1) == null)
+    // The proofs were made with Python's hashlib.
+    let plain: String = l.answer(challenge(DIGEST), "GET", "/dir/index.html", 0xABCDEF) ?? ""
+    testing::expect(
+        plain.contains("response=\"670fd8c2df070c60b045671b8b24ff02\"")
+        && plain.contains("opaque=\"5ccc\""),
+    )
+    let auth: String = (
+        l.answer(challenge("${DIGEST}, qop=\"auth,auth-int\""), "GET", "/dir/index.html", 0xABCDEF)
+        ?? ""
+    )
+    testing::expect(
+        auth.contains("response=\"a2e8e82a33eb20739e0a66d9a680b80f\"")
+        && auth.contains("nc=00000001"),
+    )
+    let sha: String = (
+        l.answer(
+            challenge("${DIGEST}, qop=auth, algorithm=SHA-256"),
+            "GET",
+            "/dir/index.html",
+            0xABCDEF,
+        )
+        ?? ""
+    )
+    testing::expect(
+        sha.contains(
+            "response=\"02e4469c10d010b7b8acf9d7f6b3c8a693c37ad08fde18a81ee247bb6290a19a\"",
+        ),
+    )
+}
+
+test "whose login, and past the proxy" {
+    let u: ?url::Url = url::Url.parse("https://u%40:p%C3%A9@api.a.test/x", null)
+    if u == null {
+        panic("bad URL")
+    }
+    let l: ?Login = Login.of(u)
+    testing::expect(l != null && l.username == "u@" && l.password == "pé")
+    testing::expect(Login{ username: "a", password: "b", origin: "https://API.a.test" }.is_for(u))
+    testing::expect(!Login{ username: "a", password: "b", origin: "https://a.test" }.is_for(u))
+    testing::expect(
+        is_bypassed("x.y, .a.test", u) && is_bypassed("a.test", u) && is_bypassed("*.test", u),
+    )
+    testing::expect(!is_bypassed("", u) && !is_bypassed("pi.a.test", u))
+}

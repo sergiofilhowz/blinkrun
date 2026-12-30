@@ -1,0 +1,28 @@
+::first-letter transform	matrix(1, 0, 0, 1, 50, 0) 2 1
+::first-letter opacity	0.5 2 1
+::first-letter marginLeft	50px 2 1
+::first-letter color	rgb(128, 128, 128) 2 1
+::first-letter letterSpacing	5px 2 1
+::first-letter display	inline 2 1
+::first-letter --x	2 2 1
+::first-line transform	none 2 1
+::first-line opacity	1 2 1
+::first-line marginLeft	0px 2 1
+::first-line color	rgb(255, 0, 0) 2 1
+::first-line letterSpacing	normal 2 1
+::first-line display	inline 2 1
+::first-line --x	 2 1
+::marker transform	none 2 1
+::marker opacity	1 2 1
+::marker marginLeft	0px 2 1
+::marker color	rgb(128, 128, 128) 2 1
+::marker letterSpacing	5px 2 1
+::marker display	inline-block 2 1
+::marker --x	2 2 1
+::before transform	none 2 1
+::before opacity	1 2 1
+::before marginLeft	0px 2 1
+::before color	rgb(0, 0, 0) 2 1
+::before letterSpacing	normal 2 1
+::before display	inline 2 1
+::before --x	 2 1

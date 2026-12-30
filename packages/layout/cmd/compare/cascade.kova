@@ -1,0 +1,198 @@
+// `--cascade`: the same pages with the styles that our own cascade finds, from the `style` elements
+// and sheets of the page, instead of the ones that Chromium computed. It also shows what a computed
+// style doesn't tell, such as `zoom`.
+
+import css
+import dom
+import dom::names
+import gfx
+import layout
+import std
+import std::fs
+import std::mem
+
+struct Styled implements layout::StyleSource {
+    engine: css::StyleEngine,
+}
+
+pub fn (s: Styled).copy_of(within: u32, user: dom::NodeId) u32 {
+    return s.engine.copy_of(within, user)
+}
+
+pub fn (s: Styled).style_in(copy: u32, node: dom::NodeId) css::StyleId {
+    return s.engine.style_in(copy, node)
+}
+
+pub fn (s: Styled).style_of(node: dom::NodeId) css::StyleId {
+    return s.engine.style_id(node)
+}
+
+pub fn (s: Styled).pseudo_of(node: dom::NodeId, which: layout::Pseudo) css::StyleId {
+    return s.engine.pseudo_id(node, which.in_css())
+}
+
+pub fn (s: Styled).style(id: css::StyleId) css::Style in s {
+    return s.engine.style_at(id)
+}
+
+pub fn (s: Styled).tables() css::StyleTables in s {
+    return s.engine.tables
+}
+
+// The address of a sheet on the server that `address` came from, both paths from its root.
+fn joined(base: String, address: String) String {
+    if address.starts_with("/") || address.contains(":") {
+        return address.clone()
+    }
+    var folders = List<String>.new()
+    for one in base.split("/") {
+        folders->push(one.clone())
+    }
+    folders->pop()
+    for one in address.split("/") {
+        if one == ".." {
+            folders->pop()
+        } else if one != "." {
+            folders->push(one.clone())
+        }
+    }
+    return folders.join("/")
+}
+
+fn (o: Options).read_sheet(address: String, io: std::Io) ?String!std::IoError {
+    for base in [o.root, ".suites/wpt"] {
+        let path: String = "${base}${address}"
+        if (try fs::stat(path, io)) != null {
+            return try read(path, io)
+        }
+    }
+    return null
+}
+
+fn (o: Options).styled(p: mut Page, name: String, io: std::Io) Styled!std::IoError {
+    let document: dom::NodeId = p.document
+    let quirks: bool = p.dom.quirks(document) == dom::Quirks.Yes
+    var engine: css::StyleEngine = css::StyleEngine.new(
+        document,
+        css::Environment.desktop(p.width, p.height, 1.0),
+    )
+    engine->load_style_elements(mut p.dom)
+    // Sheets of files, in their place between the elements.
+    let start: usize = name.index_of(o.dumps) ?? 0
+    let page: String = name[(start + o.dumps.len())..].clone()
+    var sheets = List<u32>.new()
+    var addresses = List<String>.new()
+    var node: dom::NodeId = p.dom.next_in_tree(document, document)
+    for node != 0 {
+        let media: String = (p.dom.attribute(node, names::MEDIA) ?? "").clone()
+        if p.dom.is_html(node, names::STYLE) {
+            let text: String = p.dom.text_content(node)
+            sheets->push(engine->add_sheet(mut p.dom.atoms, text, media, "", quirks))
+            addresses->push(page.clone())
+        } else if p.dom.is_html(node, names::LINK) {
+            let kind: String = (p.dom.attribute(node, names::REL) ?? "").clone()
+            let address: String = joined(page, p.dom.attribute(node, names::HREF) ?? "")
+            if kind == "stylesheet" {
+                let text: ?String = try o.read_sheet(address, io)
+                if text != null {
+                    sheets->push(engine->add_sheet(mut p.dom.atoms, text, media, "", quirks))
+                    addresses->push(address.clone())
+                }
+            }
+        }
+        node = p.dom.next_in_tree(node, document)
+    }
+    var all: List<u32> = sheets.clone()
+    var i: usize = 0
+    for i < all.len() && i < 100 {
+        for one in engine.imports(all[i]) {
+            let address: String = joined(addresses[i], one.address)
+            let text: ?String = try o.read_sheet(address, io)
+            if text != null {
+                let made: u32 = engine->add_sheet(mut p.dom.atoms, text, "", "", quirks)
+                engine->set_import(one.rule, made)
+                all->push(made)
+                addresses->push(address.clone())
+            }
+        }
+        i += 1
+    }
+    engine->set_sheets(p.dom, document, own sheets)
+    return Styled{ engine: own engine }
+}
+
+// Styles, with the measures of fonts that some count in.
+fn (s: mut Styled)->restyle(p: mut Page, states: mut css::NodeStates, fonts: mut layout::Fonts) {
+    for _ in 0..<4 {
+        s.engine->update(mut p.dom, mut states)
+        if s.engine.wanted_metrics.len() == 0 {
+            return
+        }
+        let none = List<css::FontKey>.new()
+        let wanted: List<css::FontKey> = mem::replace(mut s.engine.wanted_metrics, own none)
+        for key in wanted {
+            var one: css::Style = s.engine.tables.initial_style()
+            one.font_family = key.family
+            one.font_size = key.size
+            one.font_weight = key.weight
+            one.font_stretch = key.stretch
+            one.font_style = key.style
+            let font: layout::FontKey = fonts->key(one, s.engine.tables)
+            let system: mut ?gfx::FontSystem = mut fonts.system
+            if system != null {
+                let m: gfx::Metrics = system->metrics(font.set, key.size)
+                s.engine->set_font_metrics(
+                    key,
+                    css::FontMetrics{
+                        zero_width: m.zero_width,
+                        ideograph_width: m.ideograph_width,
+                        x_height: m.x_height,
+                        cap_height: m.cap_height,
+                        line_height: m.line_spacing,
+                    },
+                )
+            }
+        }
+    }
+}
+
+// Tells the styles how large the containers they ask about are; whether one changed.
+fn (s: mut Styled)->tell_containers(l: layout::Layout) bool {
+    var changed = false
+    for b in 1..<l.tree.boxes.len() {
+        let it: layout::BoxNode = l.tree.boxes[b]
+        if it.kind == layout::BoxKind.Free || it.part != layout::Part.Main {
+            continue
+        }
+        let its: layout::BoxStyle = l.tree.style(u32(b))
+        if its.container_type == css::ContainerType.Normal {
+            continue
+        }
+        let g: layout::Geometry = l.work.geo[b]
+        let size = css::ContainerSize{
+            width: layout::px_of(g.w - g.border[1] - g.border[3] - g.padding[1] - g.padding[3]),
+            height: layout::px_of(g.h - g.border[0] - g.border[2] - g.padding[0] - g.padding[2]),
+            inline_known: true,
+            block_known: its.container_type == css::ContainerType.Size,
+            vertical: layout::is_vertical(its.wd),
+        }
+        if s.engine.containers.get(it.node) != size {
+            s.engine.containers->put(it.node, size)
+            changed = true
+        }
+    }
+    return changed
+}
+
+fn (s: mut Styled)->lay_out(p: mut Page, l: mut layout::Layout, fonts: mut layout::Fonts) {
+    var states: css::NodeStates = css::NodeStates.new()
+    for _ in 0..<4 {
+        s->restyle(mut p, mut states, mut fonts)
+        l->styles_changed(s.engine.changes)
+        s.engine.changes->clear()
+        l->update(p.dom, p.document, s, p.contents, mut fonts, p.width, p.height)
+        if !s->tell_containers(l) {
+            return
+        }
+    }
+}

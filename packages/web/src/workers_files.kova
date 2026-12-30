@@ -1,0 +1,337 @@
+import charset
+import jsvm
+import jsvm::syntax
+import net::chromium
+import net::fetch
+import net::headers
+import net::mime
+import net::url
+import std
+
+// What only workers may do: read and fetch while the script waits.
+
+// ---- fetching while the script waits ------------------------------------------------------------------------------------
+
+pub struct LoadedNow {
+    pub answer: fetch::Answer,
+    pub body: List<u8>,
+}
+
+// `page.fetch_now`: does a request from start to end while the script waits. It gets
+// `page.ask_token`, what the page was lent, and the request, and gives what the page would have
+// heard of it, up to `End` or `Failed`.
+pub type FetchNowFn = fn(u64, mut Shared, FetchRequest) List<IoEvent>
+
+// Nobody does it: the request fails.
+pub fn fetch_never(_: u64, _: mut Shared, request: FetchRequest) List<IoEvent> {
+    return events_at_once(request.id, null)
+}
+
+// For who has the answer at hand, or nothing.
+pub fn events_at_once(id: u32, found: own ?LoadedNow) List<IoEvent> {
+    var out = List<IoEvent>.new()
+    if found == null {
+        out->push(IoEvent.Failed{ id: id, text: "net::ERR_FAILED" })
+        return out
+    }
+    out->push(IoEvent.Head{ id: id, answer: own found.answer })
+    out->push(IoEvent.Body{ id: id, bytes: own found.body })
+    out->push(IoEvent.End{ id: id })
+    return out
+}
+
+pub enum LoadTrouble implements std::Error, std::Equality {
+    Failed,
+    TimedOut,
+}
+
+const TIMED_OUT: String = "net::ERR_TIMED_OUT"
+
+// An answer from here or from outside, before anything else runs. `within`: how many milliseconds
+// it may take, 0 for any.
+fn (p: mut Page)->load_at_once(
+    ask: own chromium::Ask,
+    body: own List<u8>,
+    resource_type: String,
+    held: ?LocalContent,
+    within: f64,
+) LoadedNow!LoadTrouble {
+    let address: url::Url = ask.url.clone()
+    match address.scheme() {
+        "data", "blob" => {
+            let content: ?LocalContent
+            if held != null {
+                content = held.clone()
+            } else {
+                content = p.local_content(address)
+            }
+            if address.scheme() == "blob" {
+                let found: BlobAnswer = blob_answer(content, ask)
+                let answer: ?fetch::Answer = found.answer.clone()
+                let bytes: List<u8> = found.body.clone()
+                p->tell_answered(
+                    FetchRequest{
+                        id: p.shared->take_id(),
+                        frame: p.frame,
+                        ask: own ask,
+                        body: own body,
+                        resource_type: resource_type.clone(),
+                        foreign: p.is_foreign,
+                        ..
+                    },
+                    own found,
+                )
+                if answer == null {
+                    return LoadTrouble.Failed
+                }
+                return LoadedNow{ answer: answer.clone(), body: own bytes }
+            }
+            if content == null {
+                return LoadTrouble.Failed
+            }
+            var list = headers::Headers.new()
+            list->add("Content-Type", content.kind)
+            return LoadedNow{ answer: local_answer(address, own list), body: content.bytes.clone() }
+        }
+        _ => {}
+    }
+    let id: u32 = p.shared->take_id()
+    p.loads.items->push(p.load_of(id, address, resource_type))
+    let fetch_now: FetchNowFn = p.fetch_now
+    let service: u32
+    if p.data.service.version != 0 {
+        service = p.frame
+    } else {
+        service = 0
+    }
+    let initiator: String
+    if resource_type == "xhr" {
+        initiator = "XMLHttpRequest"
+    } else {
+        initiator = "script"
+    }
+    let request = FetchRequest{
+        id: id,
+        frame: p.frame,
+        ask: own ask,
+        body: own body,
+        resource_type: resource_type.clone(),
+        initiator: own initiator,
+        foreign: p.is_foreign,
+        service: service,
+        within: within,
+        ..
+    }
+    let told: List<IoEvent> = fetch_now(p.ask_token, mut p.shared, request)
+    return try p->gather_at_once(id, own told)
+}
+
+// The same as a load that takes its time leaves behind, for the console and for `performance`.
+fn (p: mut Page)->gather_at_once(id: u32, told: own List<IoEvent>) LoadedNow!LoadTrouble {
+    var answer: ?fetch::Answer = null
+    var body = List<u8>.new()
+    var trouble: ?LoadTrouble = null
+    for event in told {
+        let at: ?usize = p.loads.find(id)
+        if at != null {
+            p->note_load(at, event)
+            p->tell_of_failure(event, p.loads.items[at].address.href().clone())
+        }
+        match event {
+            IoEvent.Head => {
+                answer = event.answer.clone()
+                if at != null {
+                    p.loads.items[at].answer = event.answer.clone()
+                }
+            }
+            IoEvent.Body => body->append(event.bytes.clone())
+            IoEvent.Failed => {
+                if event.text == TIMED_OUT {
+                    trouble = LoadTrouble.TimedOut
+                } else {
+                    trouble = LoadTrouble.Failed
+                }
+            }
+            _ => {}
+        }
+    }
+    let at: ?usize = p.loads.find(id)
+    if at != null {
+        p.loads.items->remove_at(at)
+    }
+    if trouble != null {
+        return trouble
+    }
+    if answer == null {
+        return LoadTrouble.Failed
+    }
+    return LoadedNow{ answer: answer.clone(), body: own body }
+}
+
+// ---- importScripts ------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->worker_global_scope_import_scripts(
+    vm: mut jsvm::Vm,
+    args: jsvm::Args,
+    where: u32,
+) !jsvm::Thrown {
+    if p.data.scope.is_module {
+        return p->fail_type(mut vm, where, "Module scripts don't support importScripts().")
+    }
+    var addresses = List<url::Url>.new()
+    for i in 0..<args.count {
+        let text: String = try p->value_scalar_text(mut vm, vm.arg(args, i), where)
+        let address: ?url::Url = p.resolve_plainly(text)
+        if address == null {
+            return p->fail(mut vm, where, "SyntaxError", "The URL '${text}' is invalid.")
+        }
+        addresses->push(address.clone())
+    }
+    for address in addresses {
+        try p->import_script(mut vm, address, where)
+    }
+}
+
+fn (p: mut Page)->import_script(vm: mut jsvm::Vm, address: url::Url, where: u32) !jsvm::Thrown {
+    let known: ?String = p.data.service.imported.get(address.href())
+    if known != null {
+        try p->run_import(mut vm, known.clone(), address.href().clone(), where)
+        return
+    }
+    // A service worker brings all its scripts along when it is installed.
+    let is_late: bool = p.data.service.version != 0 && !p.is_installing()
+    let is_missing: bool = p.data.service.missing.contains(address.href())
+    var ask: chromium::Ask = p.ask_for(address, chromium::Destination.Script, chromium::Mode.NoCors)
+    if p.data.service.version != 0 {
+        ask.cache = p.import_cache()
+    }
+    let found: LoadedNow!LoadTrouble
+    if is_late || is_missing {
+        found = LoadTrouble.Failed
+    } else {
+        found = p->load_at_once(own ask, List<u8>.new(), "other", null, 0.0)
+        try p->go_on(mut vm)
+    }
+    let is_fine: bool = (
+        found.error == null
+        && real_status(found.answer) >= 200
+        && real_status(found.answer) < 300
+        && (!address.is_http() || is_script_type(kind_of_answer(found.answer)))
+    )
+    if found.error != null || !is_fine {
+        return p->fail(
+            mut vm,
+            where,
+            "NetworkError",
+            "The script at '${address.href()}' failed to load.",
+        )
+    }
+    let text: String = charset::decode(charset::sniff(found.body) ?? charset::UTF_8, found.body)
+    if p.data.service.version != 0 {
+        p.data.service.imported->put(address.href().clone(), text.clone())
+    }
+    if found.answer.kind == fetch::Kind.Opaque {
+        p.scripts.muted->add(found.answer.url.href().clone())
+    }
+    try p->run_import(mut vm, text, found.answer.url.href().clone(), where)
+}
+
+// Scripts of workers must say that they are scripts.
+fn kind_of_answer(answer: fetch::Answer) String {
+    let outside: ?fetch::Outside = answer.outside
+    let kind: ?mime::MimeType
+    if outside == null {
+        kind = mime::from_headers(answer.headers)
+    } else {
+        kind = mime::from_headers(outside.headers)
+    }
+    if kind == null {
+        return ""
+    }
+    return kind.essence.clone()
+}
+
+// After a wait. When the time that scripts have is over, Chromium's page is still waiting, so
+// nothing of this one may happen any more.
+fn (p: mut Page)->go_on(vm: mut jsvm::Vm) !jsvm::Thrown {
+    if p->now(mut vm) > p.shared.machine.until {
+        return jsvm::Thrown.Terminated
+    }
+}
+
+fn (p: mut Page)->run_import(
+    vm: mut jsvm::Vm,
+    text: String,
+    place: String,
+    where: u32,
+) !jsvm::Thrown {
+    let is_muted: bool = p.scripts.muted.contains(place)
+    let code: jsvm::Code!syntax::SyntaxError = p->compile(text, place, jsvm::Kind.Script)
+    if code.error != null {
+        if is_muted {
+            return p->hide_import(mut vm, place, where)
+        }
+        let found: syntax::SyntaxError = code.error.clone()
+        let thrown: jsvm::Value = vm->error(
+            jsvm::ErrorKind.Syntax,
+            "${place_text(where)}: ${found.message}",
+        )
+        p.data.scope.broken = BrokenImport{
+            thrown: thrown,
+            place: SourcePlace{ url: place.clone(), line: found.line, column: found.column },
+        }
+        return vm->throw_value(thrown)
+    }
+    let done: jsvm::Value!jsvm::Thrown = vm->run_script(mut p, code)
+    if done.error != null {
+        if is_muted && done.error == jsvm::Thrown.Exception {
+            vm->take_exception()
+            return p->hide_import(mut vm, place, where)
+        }
+        return done.error
+    }
+}
+
+// What is wrong with a script of elsewhere stays there.
+fn (p: mut Page)->hide_import(vm: mut jsvm::Vm, place: String, where: u32) jsvm::Thrown {
+    return p->fail(mut vm, where, "NetworkError", "The script at '${place}' failed to load.")
+}
+
+// ---- FileReaderSync ----------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->new_file_reader_sync() u32 {
+    return p.data.sync_readers->add(CLASS_FILE_READER_SYNC, 0)
+}
+
+pub fn (p: mut Page)->wrap_file_reader_sync(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.data.sync_readers->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_file_reader_sync(handle: u32) {
+    p.data.sync_readers->remove(handle)
+}
+
+fn (p: Page).read_at_once(vm: mut jsvm::Vm, blob: u32, kind: ReadKind, label: String) jsvm::Value {
+    let it: BlobState = p.data.blobs.at(blob)
+    return result_of_reading(mut vm, kind, label, it.mime, it.bytes.clone())
+}
+
+pub fn (p: Page).file_reader_sync_read_as_array_buffer(vm: mut jsvm::Vm, blob: u32) jsvm::Value {
+    return p.read_at_once(mut vm, blob, ReadKind.Bytes, "")
+}
+
+pub fn (p: Page).file_reader_sync_read_as_binary_string(vm: mut jsvm::Vm, blob: u32) jsvm::Value {
+    return p.read_at_once(mut vm, blob, ReadKind.Binary, "")
+}
+
+pub fn (p: Page).file_reader_sync_read_as_text(
+    vm: mut jsvm::Vm,
+    blob: u32,
+    encoding: ?String,
+) jsvm::Value {
+    return p.read_at_once(mut vm, blob, ReadKind.Text, encoding ?? "")
+}
+
+pub fn (p: Page).file_reader_sync_read_as_data_url(vm: mut jsvm::Vm, blob: u32) jsvm::Value {
+    return p.read_at_once(mut vm, blob, ReadKind.DataUrl, "")
+}

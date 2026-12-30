@@ -1,0 +1,176 @@
+// The options of the constructors of Intl. Which options there are, in the order that JavaScript
+// reads them, and what each can be, is data: the caller walks through `option_rules`, reads each
+// property, and gives what it finds to `Options.set` as text.
+
+import std
+import std::math
+
+pub enum OptionType implements std::Equality {
+    Text,
+    Number,
+    Boolean,
+}
+
+pub struct OptionRule {
+    pub name: String,
+    pub kind: OptionType,
+    pub values: List<String>,  // what a text can be; empty for any
+}
+
+// A constructor's mistake: a `TypeError` or else a `RangeError`, with V8's message.
+pub struct IntlError implements std::Error {
+    pub is_type_error: bool,
+    pub message: String,
+}
+
+fn range_error(message: String) IntlError {
+    return IntlError{ is_type_error: false, message: message.clone() }
+}
+
+fn type_error(message: String) IntlError {
+    return IntlError{ is_type_error: true, message: message.clone() }
+}
+
+fn wrong_value(value: String, constructor: String, name: String) IntlError {
+    return range_error(
+        "Value ${value} out of range for Intl.${constructor} options property ${name}",
+    )
+}
+
+const NUMBER_RULES: String = "localeMatcher:lookup,best fit numberingSystem style:decimal,percent,currency,unit currency currencyDisplay:code,symbol,narrowSymbol,name currencySign:standard,accounting unit unitDisplay:short,narrow,long notation:standard,scientific,engineering,compact minimumIntegerDigits# minimumFractionDigits# maximumFractionDigits# minimumSignificantDigits# maximumSignificantDigits# roundingIncrement# roundingMode:ceil,floor,expand,trunc,halfCeil,halfFloor,halfExpand,halfTrunc,halfEven roundingPriority:auto,morePrecision,lessPrecision trailingZeroDisplay:auto,stripIfInteger compactDisplay:short,long useGrouping:min2,auto,always,false signDisplay:auto,never,always,exceptZero,negative"
+
+const PLURAL_RULES: String = "localeMatcher:lookup,best fit type:cardinal,ordinal notation:standard,scientific,engineering,compact compactDisplay:short,long minimumIntegerDigits# minimumFractionDigits# maximumFractionDigits# minimumSignificantDigits# maximumSignificantDigits# roundingIncrement# roundingMode:ceil,floor,expand,trunc,halfCeil,halfFloor,halfExpand,halfTrunc,halfEven roundingPriority:auto,morePrecision,lessPrecision trailingZeroDisplay:auto,stripIfInteger"
+
+const LIST_RULES: String = "localeMatcher:lookup,best fit type:conjunction,disjunction,unit style:long,short,narrow"
+
+const RELATIVE_RULES: String = "localeMatcher:lookup,best fit numberingSystem style:long,short,narrow numeric:always,auto"
+
+const NAMES_RULES: String = "localeMatcher:lookup,best fit style:narrow,short,long type:language,region,script,currency,calendar,dateTimeField fallback:code,none languageDisplay:dialect,standard"
+
+const DATE_RULES: String = "localeMatcher:lookup,best fit calendar numberingSystem hour12? hourCycle:h11,h12,h23,h24 timeZone weekday:narrow,short,long era:narrow,short,long year:2-digit,numeric month:2-digit,numeric,narrow,short,long day:2-digit,numeric dayPeriod:narrow,short,long hour:2-digit,numeric minute:2-digit,numeric second:2-digit,numeric fractionalSecondDigits# timeZoneName:short,long,shortOffset,longOffset,shortGeneric,longGeneric formatMatcher:basic,best fit dateStyle:full,long,medium,short timeStyle:full,long,medium,short"
+
+const COLLATOR_RULES: String = "usage:sort,search localeMatcher:lookup,best fit collation numeric? caseFirst:upper,lower,false sensitivity:base,accent,case,variant ignorePunctuation?"
+
+const LOCALE_RULES: String = "language script region calendar collation firstDayOfWeek hourCycle:h11,h12,h23,h24 caseFirst:upper,lower,false numeric? numberingSystem"
+
+const SEGMENTER_RULES: String = "localeMatcher:lookup,best fit granularity:grapheme,word,sentence"
+
+// The options of a constructor such as `NumberFormat`, in the order they are read. `localeMatcher`
+// changes nothing here, but a wrong one is an error. For `useGrouping` the caller gives `always`
+// for `true`, `false` for what is false, and nothing for the texts `true` and `false`.
+pub fn option_rules(constructor: String) List<OptionRule> {
+    var out = List<OptionRule>.new()
+    var rules = ""
+    match constructor {
+        "NumberFormat" => rules = NUMBER_RULES
+        "PluralRules" => rules = PLURAL_RULES
+        "DateTimeFormat" => rules = DATE_RULES
+        "Collator" => rules = COLLATOR_RULES
+        "ListFormat" => rules = LIST_RULES
+        "Locale" => rules = LOCALE_RULES
+        "RelativeTimeFormat" => rules = RELATIVE_RULES
+        "DisplayNames" => rules = NAMES_RULES
+        "Segmenter" => rules = SEGMENTER_RULES
+        _ => {}
+    }
+    // The only blank inside of a value is that of `best fit`.
+    for rule in rules.replace_all("best fit", "best_fit").words() {
+        let head: ?std::Cut = rule.cut(":")
+        var name: String = rule.clone()
+        var kind = OptionType.Text
+        var values = List<String>.new()
+        if head != null {
+            name = head.before.clone()
+            for value in head.after.split(",") {
+                values->push(value.replace_all("_", " "))
+            }
+        } else if rule.ends_with("#") || rule.ends_with("?") {
+            kind = OptionType.Number
+            if rule.ends_with("?") {
+                kind = OptionType.Boolean
+            }
+            name = rule[0..<(rule.len() - 1)].clone()
+        }
+        out->push(OptionRule{ name: own name, kind: kind, values: own values })
+    }
+    return out
+}
+
+// Options by name; one that is not set is undefined in JavaScript. Numbers and booleans are as
+// JavaScript prints them.
+pub struct Options {
+    entries: List<Keyword>,
+}
+
+pub fn Options.new() Options {
+    return Options{ entries: List<Keyword>.new() }
+}
+
+pub fn (o: mut Options)->set(name: String, value: String) {
+    o.entries->keep_where(fn(known: Keyword) bool {
+        return known.key != name
+    })
+    o.entries->push(Keyword{ key: name.clone(), value: value.clone() })
+}
+
+pub fn (o: Options).find(name: String) ?String {
+    for known in o.entries {
+        if known.key == name {
+            return known.value.clone()
+        }
+    }
+    return null
+}
+
+fn (o: Options).text(name: String, default: String) String {
+    return o.find(name) ?? default.clone()
+}
+
+// Checks every option that has a list of values; the message names the first that is wrong.
+fn (o: Options).check(constructor: String) !IntlError {
+    for rule in option_rules(constructor) {
+        if rule.values.len() == 0 {
+            continue
+        }
+        let value: ?String = o.find(rule.name)
+        if value != null && !rule.values.contains(value) {
+            return wrong_value(value, constructor, rule.name)
+        }
+    }
+}
+
+// A whole number in a range; null when the option is not there.
+fn (o: Options).number(name: String, least: i32, most: i32) ?i32!IntlError {
+    let text: ?String = o.find(name)
+    if text == null {
+        return null
+    }
+    let value: f64 = f64.parse(text) ?? f64.NAN
+    if math::is_nan(value) || value < f64(least) || value > f64(most) {
+        return range_error("${name} value is out of range.")
+    }
+    return i32(math::floor(value))
+}
+
+// One property of the object that `resolvedOptions` gives.
+pub struct ResolvedOption {
+    pub name: String,
+    pub kind: OptionType,
+    pub value: String,
+}
+
+struct Resolved {
+    list: List<ResolvedOption>,
+}
+
+fn (r: mut Resolved)->text(name: String, value: String) {
+    r.list->push(ResolvedOption{ name: name.clone(), kind: OptionType.Text, value: value.clone() })
+}
+
+fn (r: mut Resolved)->number(name: String, value: i32) {
+    r.list->push(ResolvedOption{ name: name.clone(), kind: OptionType.Number, value: "${value}" })
+}
+
+fn (r: mut Resolved)->boolean(name: String, value: bool) {
+    r.list->push(ResolvedOption{ name: name.clone(), kind: OptionType.Boolean, value: "${value}" })
+}

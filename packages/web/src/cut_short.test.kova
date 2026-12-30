@@ -1,0 +1,203 @@
+import jslib
+import net::fetch
+import net::url
+import std::testing
+
+// Pages that send themselves elsewhere, and what is heard of them.
+
+struct Journey {
+    template: Tab,
+    tab: Tab,
+    now: f64,
+    told: List<String>,
+}
+
+// The markup behind the paths, `path|markup`, separated by lines; what isn't there answers 204.
+fn journey(pages: String) String {
+    let template: Tab = Tab.template(jslib::template())
+    var tab: Tab = template.open(TabOptions{ .. })
+    let now: f64 = tab.page.clock.origin + 60000.0
+    tab->navigate(tab.page.frame, "http://a.test/", "", NavigationKind.Push)
+    var j = Journey{ template: own template, tab: own tab, now: now, told: List<String>.new() }
+    for _ in 0..<30 {
+        for it in j.tab->take_io() {
+            match it {
+                IoRequest.Fetch => {
+                    j.told->push(">${it.request.ask.url.pathname()}")
+                    j->serve(it.request.id, it.request.ask.url, pages)
+                }
+                _ => {}
+            }
+        }
+        j.now += 100.0
+        j.tab->run_tasks(j.template, j.now)
+        j.tab->render(j.now)
+        for it in j.tab->take_events() {
+            match it {
+                PageEvent.Committed => j.told->push("at ${url_path(it.url)}")
+                PageEvent.Loaded => {
+                    if it.state == LoadState.Load {
+                        j.told->push("load")
+                    } else {
+                        j.told->push("ready")
+                    }
+                }
+                PageEvent.Console => j.told->push(it.text.clone())
+                _ => {}
+            }
+        }
+    }
+    return "${j.told.join(" ")} (${j.tab.page.trail.steps.len()})"
+}
+
+fn url_path(address: String) String {
+    let it: ?url::Url = url::Url.parse(address, null)
+    if it == null || it.scheme() == "about" {
+        return address.clone()
+    }
+    return it.pathname().clone()
+}
+
+fn (j: mut Journey)->serve(id: u32, address: url::Url, pages: String) {
+    var answer: fetch::Answer = answer_as(address, "text/html")
+    var markup: ?String = null
+    for line in pages.lines() {
+        if line.starts_with("${address.pathname()}|") {
+            markup = line[(address.pathname().len() + 1)..].clone()
+        }
+    }
+    if markup == null {
+        answer.status = 204
+    }
+    j.tab->finish(IoEvent.Head{ id: id, answer: own answer })
+    if markup != null {
+        j.tab->finish(
+            IoEvent.Body{ id: id, bytes: List<u8>.from("<!doctype html>${markup}".bytes()) },
+        )
+    }
+    j.tab->finish(IoEvent.End{ id: id })
+}
+
+const SAYS: String = "<script>console.log('two');onload=()=>console.log('onload')</script>"
+
+test "a page that goes elsewhere while it is read isn't read on" {
+    testing::expect(
+        journey("/|<script>location='/b';console.log(document.readyState)</script>${SAYS}\n/b|b")
+        == ">/ at / complete >/b at /b ready load (2)",
+    )
+    testing::expect(journey("/|<script>location='/b'</script>${SAYS}") == ">/ at / >/b (2)")
+    testing::expect(
+        journey(
+            "/|<form action=/b></form><script>document.forms[0].submit();console.log(1)</script>${SAYS}\n/b|b",
+        )
+        == ">/ at / 1 >/b at /b ready load (2)",
+    )
+    testing::expect(
+        journey("/|<script>stop();console.log(document.readyState)</script>${SAYS}")
+        == ">/ at / complete (2)",
+    )
+}
+
+test "what isn't for the browser leaves the page where it is" {
+    testing::expect(
+        journey("/|<a href=mailto:a@b.c>x</a><script>onload=()=>document.links[0].click()</script>")
+        == ">/ at / ready load (2)",
+    )
+    testing::expect(
+        journey("/|<script>onload=()=>{location='data:text/html,x'}</script>")
+        == ">/ at / ready Not allowed to navigate top frame to data URL: data:text/html,x load (2)",
+    )
+}
+
+test "a refresh waits for load" {
+    testing::expect(
+        journey("/|<meta http-equiv=refresh content='0; URL=/b'>${SAYS}\n/b|b")
+        == ">/ at / two ready onload load >/b at /b ready load (2)",
+    )
+    testing::expect(
+        journey("/|<meta http-equiv=refresh content='2;/b'>\n/b|b")
+        == ">/ at / ready load >/b at /b ready load (3)",
+    )
+    // The one that comes first counts, the last of those that wait as long.
+    testing::expect(
+        journey(
+            "/|<meta http-equiv=refresh content='1;/a'><meta http-equiv=refresh content='0;/c'><meta http-equiv=refresh content='0;/b'><meta http-equiv=refresh content='2;/a'>\n/b|b",
+        )
+        == ">/ at / ready load >/b at /b ready load (2)",
+    )
+    testing::expect(
+        journey("/|<meta http-equiv=refresh content='x;/b'><meta http-equiv=refresh>\n/b|b")
+        == ">/ at / ready load (2)",
+    )
+}
+
+test "the text of a refresh" {
+    let cases: [_][3]String = [
+        ["1.9;url=/a", "1", "/a"],
+        [".5, /a ", "0", "/a"],
+        ["0.5 url = /a", "0", "/a"],
+        ["0;", "0", ""],
+        ["0;url", "0", "url"],
+        ["0;url=", "0", ""],
+        ["0;urlx", "0", "urlx"],
+        ["0; url=\"/a\" x", "0", "/a"],
+        ["0; url='/a", "0", "/a"],
+        ["0; url=\"/a'b\"c\"", "0", "/a'b\"c"],
+        ["0 ; ; /a", "0", "; /a"],
+        ["0 5;/a", "0", "5;/a"],
+    ]
+    for it in cases {
+        let read: ?RefreshWords = read_refresh(it[0])
+        testing::expect(read != null)
+        if read != null {
+            testing::expect("${i32(read.delay)}" == it[1])
+            testing::expect(read.address == it[2])
+        }
+    }
+    for it in ["", "+0;/a", "0x;/a", "1e1;/a"] {
+        testing::expect(read_refresh(it) == null)
+    }
+}
+
+// What a page asks for while it is read is told before `DOMContentLoaded`.
+test "a picture of the markup is asked for before the document is ready" {
+    let template: Tab = Tab.template(jslib::template())
+    var tab: Tab = template.open(TabOptions{ .. })
+    var now: f64 = tab.page.clock.origin + 60000.0
+    tab->navigate(tab.page.frame, "http://a.test/", "", NavigationKind.Push)
+    var j = Journey{ template: own template, tab: own tab, now: now, told: List<String>.new() }
+    var told = List<String>.new()
+    for _ in 0..<4 {
+        let requests: List<IoRequest> = j.tab->take_io()
+        let events: List<PageEvent> = j.tab->take_events()
+        for i in 0..=events.len() {
+            for it in requests {
+                match it {
+                    IoRequest.Fetch => {
+                        if it.request.place == i {
+                            told->push(it.request.ask.url.pathname().clone())
+                            if it.request.navigation {
+                                j->serve(
+                                    it.request.id,
+                                    it.request.ask.url,
+                                    "/|<img src=/slow.png>words",
+                                )
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if i < events.len() {
+                match events[i] {
+                    PageEvent.Loaded => told->push("ready")
+                    _ => {}
+                }
+            }
+        }
+        now += 100.0
+        j.tab->run_tasks(j.template, now)
+        j.tab->render(now)
+    }
+    testing::expect(told.join(" ") == "/ /slow.png ready")
+}

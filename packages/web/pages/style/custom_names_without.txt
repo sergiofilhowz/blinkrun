@@ -1,0 +1,12 @@
+--new:initial	--new,--r / --new,--r
+--uns:unset	--r,--uns / --r,--uns
+--inh:inherit	--inh,--r / --inh,--r
+--rev:revert	--r,--rev / --r,--rev
+--a:var(--none)	--a,--r / --a,--r
+--a:var(--a)	--a,--r / --a,--r
+--a:var(--none, initial)	--a,--r / --a,--r
+--e:	--e,--r / --e,--r
+--u:1;--u:initial	--r,--u / --r,--u
+--r:zz	--r / --r
+--r:var(--none)	--r / --r
+--r:initial	--r / --r

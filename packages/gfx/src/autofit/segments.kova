@@ -1,0 +1,509 @@
+// Straight or nearly straight runs of an outline, and the edges they form.
+
+import gfx::sfnt
+import std
+import std::math
+
+enum Axis implements std::Equality {
+    // Looks at upright stems, whose lines run up and down.
+    Across,
+    // Looks at level strokes.
+    Down,
+}
+
+const NOBODY: i32 = -1
+const NEVER: i32 = 32000
+
+struct Segment {
+    way: Way,
+    round: bool,
+    // Across the line, and how far it strays from that.
+    pos: i32,
+    delta: i32,
+    // Along the line.
+    low: i32,
+    high: i32,
+    height: i32,
+    score: i32,
+    // How long the two sides of the stem run beside each other.
+    shared: i32,
+    // The other side of the stem, or the stem a serif belongs to.
+    link: i32,
+    serif: i32,
+    edge: i32,
+    next_in_edge: i32,
+    first: usize,
+    last: usize,
+}
+
+struct Edge {
+    fpos: i32,
+    opos: i32,
+    pos: i32,
+    way: Way,
+    round: bool,
+    is_serif: bool,
+    done: bool,
+    // The height it goes to, see `Hints.height_place`.
+    height: i32,
+    // That height takes edges of both directions.
+    neutral: bool,
+    link: i32,
+    serif: i32,
+    first: i32,
+    last: i32,
+}
+
+// Extents of a run of points.
+struct Extent {
+    low_pos: i32,
+    high_pos: i32,
+    low: i32,
+    high: i32,
+    low_control: bool,
+    high_control: bool,
+    low_on: i32,
+    high_on: i32,
+}
+
+fn Extent.empty() Extent {
+    return Extent{
+        low_pos: NEVER,
+        high_pos: -NEVER,
+        low: NEVER,
+        high: -NEVER,
+        low_control: false,
+        high_control: false,
+        low_on: NEVER,
+        high_on: -NEVER,
+    }
+}
+
+fn (e: mut Extent)->take(n: Node) {
+    e.low_pos = math::min(e.low_pos, n.u)
+    e.high_pos = math::max(e.high_pos, n.u)
+    if n.v < e.low {
+        e.low = n.v
+        e.low_control = n.control
+    }
+    if n.v > e.high {
+        e.high = n.v
+        e.high_control = n.control
+    }
+    if !n.control {
+        e.low_on = math::min(e.low_on, n.v)
+        e.high_on = math::max(e.high_on, n.v)
+    }
+}
+
+fn (e: Extent).is_round(flat: i32) bool {
+    return (e.low_control || e.high_control) && e.high_on - e.low_on < flat
+}
+
+fn (s: mut Segment)->place(e: Extent) {
+    s.pos = (e.low_pos + e.high_pos) >> 1
+    s.delta = (e.high_pos - e.low_pos) >> 1
+}
+
+fn (s: mut Segment)->measure(e: Extent, flat: i32) {
+    s->place(e)
+    s.round = e.is_round(flat)
+    s.low = e.low
+    s.high = e.high
+    s.height = e.high - e.low
+}
+
+fn (h: Hints).major(axis: Axis) Way {
+    if axis == Axis.Across {
+        return h.major_across
+    }
+    return h.major_down
+}
+
+fn (h: mut Hints)->find_segments(axis: Axis, units: i32) {
+    h.segments->clear()
+    let flat: i32 = units / 14
+    for n in mut h.nodes {
+        if axis == Axis.Across {
+            n.u = n.fx
+            n.v = n.fy
+        } else {
+            n.u = n.fy
+            n.v = n.fx
+        }
+    }
+    for i in 0..<h.contours.len() {
+        if h.contours[i].last > h.contours[i].first {
+            let c: Contour = h.contours[i]
+            h->segments_of(c, axis, flat)
+        }
+    }
+    // Lines that go on beyond the segment make it count for more.
+    for s in mut h.segments {
+        let first: i32 = h.nodes[s.first].v
+        let last: i32 = h.nodes[s.last].v
+        let left: i32 = h.nodes[h.nodes[s.first].prev].v
+        let right: i32 = h.nodes[h.nodes[s.last].next].v
+        if first < last {
+            s.height += (math::max(first - left, 0) >> 1) + (math::max(right - last, 0) >> 1)
+        } else {
+            s.height += (math::max(left - first, 0) >> 1) + (math::max(last - right, 0) >> 1)
+        }
+    }
+}
+
+fn (h: mut Hints)->segments_of(c: Contour, axis: Axis, flat: i32) {
+    var point: usize = c.first
+    if (
+        h.nodes[h.nodes[point].prev].out_way.runs_along(axis)
+        && h.nodes[point].out_way.runs_along(axis)
+    ) {
+        // In the middle of one: go to its start.
+        let from: usize = point
+        for {
+            point = h.nodes[point].prev
+            if !h.nodes[point].out_way.runs_along(axis) {
+                point = h.nodes[point].next
+                break
+            }
+            if point == from {
+                break
+            }
+        }
+    }
+    let start: usize = point
+    var passed: bool = false
+    var on_edge: bool = false
+    var way: Way = Way.None
+    var now: Extent = Extent.empty()
+    var before: Extent = Extent.empty()
+    // The segment before in this contour.
+    var last: i32 = NOBODY
+    for {
+        let n: Node = h.nodes[point]
+        if on_edge {
+            now->take(n)
+            if n.out_way != way || point == start {
+                on_edge = false
+                last = h->end_segment(point, last, now, mut before, flat)
+            }
+        }
+        if point == start {
+            if passed {
+                break
+            }
+            passed = true
+        }
+        if !on_edge && n.out_way.runs_along(axis) {
+            if h.segments.len() > 1000 {
+                h.segments->clear()
+                return
+            }
+            way = n.out_way
+            h.segments->push(
+                Segment{
+                    way: way,
+                    round: false,
+                    pos: 0,
+                    delta: 0,
+                    low: 0,
+                    high: 0,
+                    height: 0,
+                    score: NEVER,
+                    shared: 0,
+                    link: NOBODY,
+                    serif: NOBODY,
+                    edge: NOBODY,
+                    next_in_edge: NOBODY,
+                    first: point,
+                    last: point,
+                },
+            )
+            now = Extent.empty()
+            now->take(n)
+            on_edge = true
+        }
+        point = n.next
+    }
+}
+
+// Closes the newest segment at `point`; one that starts where the last ended joins it. Gives the
+// last segment there is.
+fn (h: mut Hints)->end_segment(
+    point: usize,
+    last: i32,
+    now: Extent,
+    before: mut Extent,
+    flat: i32,
+) i32 {
+    let i: usize = h.segments.len() - 1
+    if last == NOBODY || h.segments[i].first != h.segments[usize(last)].last {
+        h.segments[i].last = point
+        h.segments[i]->measure(now, flat)
+        before.* = now
+        return i32(i)
+    }
+    let to: usize = usize(last)
+    var both: Extent = before
+    both.low_pos = math::min(both.low_pos, now.low_pos)
+    both.high_pos = math::max(both.high_pos, now.high_pos)
+    if h.nodes[h.segments[to].last].in_way == h.nodes[point].in_way {
+        // It goes on the same way.
+        if now.low <= both.low {
+            both.low = now.low
+            both.low_control = now.low_control
+        }
+        if now.high >= both.high {
+            both.high = now.high
+            both.high_control = now.high_control
+        }
+        both.low_on = math::min(both.low_on, now.low_on)
+        both.high_on = math::max(both.high_on, now.high_on)
+        h.segments[to].last = point
+        h.segments[to]->measure(both, flat)
+        before.* = both
+    } else if math::abs(before.high - before.low) > math::abs(now.high - now.low) {
+        // A spike: the longer side stays.
+        h.segments[to].last = point
+        h.segments[to]->place(both)
+        before.* = both
+    } else {
+        var kept: Extent = now
+        kept.low_pos = both.low_pos
+        kept.high_pos = both.high_pos
+        h.segments[i].last = point
+        h.segments[i]->measure(kept, flat)
+        h.segments[to] = h.segments[i]
+        before.* = kept
+    }
+    h.segments->pop()
+    return last
+}
+
+// Finds the two sides of each stem, and the serifs. `widest` is the largest usual width of stems, 0
+// when unknown.
+fn (h: mut Hints)->link_segments(axis: Axis, units: i32, widest: i32) {
+    let least: i32 = math::max(8 * units / 2048, 1)
+    let length_score: i32 = 6000 * units / 2048
+    let major: Way = h.major(axis)
+    let count: usize = h.segments.len()
+    for i in 0..<count {
+        if h.segments[i].way != major {
+            continue
+        }
+        for k in 0..<count {
+            let a: Segment = h.segments[i]
+            let b: Segment = h.segments[k]
+            if a.way != b.way.reverse() || b.pos <= a.pos {
+                continue
+            }
+            let overlap: i32 = math::min(a.high, b.high) - math::max(a.low, b.low)
+            if overlap < least {
+                continue
+            }
+            let distance: i32 = b.pos - a.pos
+            let demerit: i32
+            if widest > 0 {
+                let delta: i32 = (distance << 10) / widest - 1024
+                if delta > 10000 {
+                    demerit = 32000
+                } else if delta > 0 {
+                    demerit = delta * delta / 3000
+                } else {
+                    demerit = 0
+                }
+            } else {
+                demerit = distance
+            }
+            let score: i32 = demerit + length_score / overlap
+            if score < a.score {
+                h.segments[i].score = score
+                h.segments[i].link = i32(k)
+            }
+            if score < h.segments[k].score {
+                h.segments[k].score = score
+                h.segments[k].link = i32(i)
+            }
+        }
+    }
+    for i in 0..<count {
+        let other: i32 = h.segments[i].link
+        if other != NOBODY && h.segments[usize(other)].link != i32(i) {
+            h.segments[i].link = NOBODY
+            h.segments[i].serif = h.segments[usize(other)].link
+        }
+    }
+}
+
+fn divide(a: i64, b: i64) i64 {
+    // As FreeType's FT_DivFix rounds.
+    if b == 0 {
+        return 0x7FFFFFFF
+    }
+    let size: i64 = ((math::abs(a) << 16) + (math::abs(b) >> 1)) / math::abs(b)
+    if (a < 0) != (b < 0) {
+        return -size
+    }
+    return size
+}
+
+fn scaled(a: i32, scale: i64) i32 {
+    return sfnt::times(a, scale)
+}
+
+// Gathers segments that lie level into edges, in the order of their places.
+fn (h: mut Hints)->find_edges(
+    axis: Axis,
+    scale: i64,
+    other_scale: i64,
+    distance: i32,
+    downwards: bool,
+) {
+    h.edges->clear()
+    let shortest: i64
+    if axis == Axis.Across {
+        shortest = divide(64, other_scale)
+    } else {
+        shortest = 0
+    }
+    let widest: i64 = divide(32, scale)
+    let near: i64 = divide(math::min(i64(scaled(distance, scale)), 16), scale)
+    let major: Way = h.major(axis)
+    for i in 0..<h.segments.len() {
+        let s: Segment = h.segments[i]
+        if i64(s.height) < shortest || i64(s.delta) > widest || s.way == Way.None {
+            continue
+        }
+        if s.serif != NOBODY && 2 * i64(s.height) < 3 * shortest {
+            continue
+        }
+        let found: ?usize = h.edge_near(s, near)
+        if found != null {
+            h->extend_edge(found, i)
+            continue
+        }
+        h->add_edge(i, scale, downwards, major)
+    }
+    h->join_edges()
+}
+
+// Makes an edge of a segment.
+fn (h: mut Hints)->add_edge(i: usize, scale: i64, downwards: bool, major: Way) {
+    let s: Segment = h.segments[i]
+    var at: usize = h.edges.len()
+    for at > 0 {
+        let before: i32 = h.edges[at - 1].fpos
+        if (
+            (before < s.pos && !downwards)
+            || (before > s.pos && downwards)
+            || (before == s.pos && s.way == major)
+        ) {
+            break
+        }
+        at -= 1
+    }
+    h.segments[i].next_in_edge = i32(i)
+    h.edges->insert_at(
+        at,
+        Edge{
+            fpos: s.pos,
+            opos: scaled(s.pos, scale),
+            pos: scaled(s.pos, scale),
+            way: s.way,
+            round: false,
+            is_serif: false,
+            done: false,
+            height: NOBODY,
+            neutral: false,
+            link: NOBODY,
+            serif: NOBODY,
+            first: i32(i),
+            last: i32(i),
+        },
+    )
+}
+
+fn (h: mut Hints)->extend_edge(edge: usize, i: usize) {
+    h.segments[i].next_in_edge = h.edges[edge].first
+    h.segments[usize(h.edges[edge].last)].next_in_edge = i32(i)
+    h.edges[edge].last = i32(i)
+}
+
+fn (h: mut Hints)->join_edges() {
+    for e in 0..<h.edges.len() {
+        var s: i32 = h.edges[e].first
+        for {
+            h.segments[usize(s)].edge = i32(e)
+            s = h.segments[usize(s)].next_in_edge
+            if s == h.edges[e].first {
+                break
+            }
+        }
+    }
+    for e in 0..<h.edges.len() {
+        h->join_edge(e)
+    }
+}
+
+fn (h: Hints).edge_near(s: Segment, near: i64) ?usize {
+    for i, e in h.edges {
+        if i64(math::abs(s.pos - e.fpos)) < near && e.way == s.way {
+            return i
+        }
+    }
+    return null
+}
+
+// What the segments of an edge say together of its shape and of the edge across the stem.
+fn (h: mut Hints)->join_edge(e: usize) {
+    var round: i32 = 0
+    var straight: i32 = 0
+    var at: i32 = h.edges[e].first
+    for {
+        let s: Segment = h.segments[usize(at)]
+        if s.round {
+            round += 1
+        } else {
+            straight += 1
+        }
+        let serif: bool = (
+            s.serif != NOBODY
+            && h.segments[usize(s.serif)].edge != NOBODY
+            && (h.segments[usize(s.serif)].edge != i32(e))
+        )
+        if serif || (s.link != NOBODY && h.segments[usize(s.link)].edge != NOBODY) {
+            var to: i32 = h.edges[e].link
+            let other: usize
+            if serif {
+                to = h.edges[e].serif
+                other = usize(s.serif)
+            } else {
+                other = usize(s.link)
+            }
+            if to != NOBODY {
+                let edge_delta: i32 = math::abs(h.edges[e].fpos - h.edges[usize(to)].fpos)
+                let segment_delta: i32 = math::abs(s.pos - h.segments[other].pos)
+                if segment_delta < edge_delta {
+                    to = h.segments[other].edge
+                }
+            } else {
+                to = h.segments[other].edge
+            }
+            if serif {
+                h.edges[e].serif = to
+                h.edges[usize(to)].is_serif = true
+            } else {
+                h.edges[e].link = to
+            }
+        }
+        at = s.next_in_edge
+        if at == h.edges[e].first {
+            break
+        }
+    }
+    h.edges[e].is_serif = false
+    h.edges[e].round = round > 0 && round >= straight
+    if h.edges[e].serif != NOBODY && h.edges[e].link != NOBODY {
+        h.edges[e].serif = NOBODY
+    }
+}

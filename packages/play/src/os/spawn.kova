@@ -1,0 +1,52 @@
+import c
+import std::ptr
+
+// A program that runs beside this one.
+pub struct Started {
+    pub pid: i64,
+    // This side's ends of its pipes, -1 where there is none; close them when done.
+    pub stdin: i32,
+    pub stdout: i32,
+    pub stderr: i32,
+}
+
+// Starts it at once: Node tells the pid before the function returns.
+#c(never_blocks)
+pub fn (p: Program).start(detached: bool) Started!OsError {
+    let file: ptr::CString = try c_path(p.file)
+    let directory: ptr::CString = try c_path(p.directory ?? "")
+    let arguments: List<u8> = try pack(p.arguments)
+    let environment: List<u8> = try pack(p.environment)
+    let stdio: [4]u8 = [p.stdin.letter(), p.stdout.letter(), p.stderr.letter(), 0]
+    var fds: [3]i32 = [-1, -1, -1]
+    let child: i64 = try checked(
+        c::kv_spawn(
+            file,
+            arguments,
+            p.arguments.len(),
+            environment,
+            p.environment.len(),
+            directory,
+            stdio,
+            detached,
+            mut fds,
+        ),
+    )
+    return Started{ pid: child, stdin: fds[0], stdout: fds[1], stderr: fds[2] }
+}
+
+pub struct End {
+    pub code: i32,
+    // 0 when it ended by itself.
+    pub signal: i32,
+}
+
+// Waits for the end of a child that `start` gave.
+#c(blocks)
+pub fn wait_for(child: i64) End!OsError {
+    let status: i64 = try checked(c::kv_wait(child))
+    if (status & 0x7F) == 0 {
+        return End{ code: i32((status >> 8) & 0xFF), signal: 0 }
+    }
+    return End{ code: 0, signal: i32(status & 0x7F) }
+}

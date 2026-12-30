@@ -1,0 +1,165 @@
+import dom
+import std::testing
+
+// Which rules win, as Chromium 145 has it: sheets, pages, and of each element with an id its
+// `order`, `flex-grow` and `flex-shrink`.
+const PAGES: [31][3]String = [
+    [
+        "@namespace url(http://www.w3.org/2000/svg);.a{order:1}*|*.a{flex-grow:2}:not(.z){flex-shrink:3}",
+        "<p id=p class=a></p><svg id=s class=a></svg>",
+        "p 0 2 1; s 1 2 3",
+    ],
+    [
+        "@namespace x url(http://www.w3.org/2000/svg);x|*{order:1}*|a{flex-grow:2}|a{flex-shrink:3}",
+        "<a id=p></a><svg id=s><a id=t></a></svg>",
+        "p 0 2 1; s 1 0 1; t 1 2 1",
+    ],
+    ["#p{order:revert-layer!important}@layer l{#p{order:2}}#p{order:1}", "<p id=p></p>", "p 2 0 1"],
+    [
+        "@layer l,m;@layer l{#p{order:revert-layer!important}}@layer m{#p{order:3!important}}#p{order:9}",
+        "<p id=p></p>",
+        "p 0 0 1",
+    ],
+    ["@layer l,m;@layer m{#p{order:revert-layer}}@layer l{#p{order:3}}", "<p id=p></p>", "p 3 0 1"],
+    [
+        "#p{order:1}@layer l{#p{order:2!important}}",
+        "<p id=p style='order:7;order:revert-layer'></p><p id=q style='order:7!important'></p>",
+        "p 2 0 1; q 7 0 1",
+    ],
+    [
+        "@scope (.a){b{order:1}:scope{order:2}}",
+        "<b id=x></b><div id=a class=a><b id=y></b></div>",
+        "x 0 0 1; a 2 0 1; y 1 0 1",
+    ],
+    [
+        "@scope (.a) to (.n){b{order:1}}",
+        "<div class=a><b id=x></b><div class=n><b id=y></b></div></div>",
+        "x 1 0 1; y 0 0 1",
+    ],
+    [
+        "@scope (.a) to (:scope > .n){b{order:1}}",
+        "<div class=a><b id=x></b><div class=n><b id=y></b></div><p><i class=n><b id=z></b></i></div>",
+        "x 1 0 1; y 0 0 1; z 1 0 1",
+    ],
+    [
+        "@scope (.l){b{order:1}}@scope (.d){b{order:2}}",
+        "<div class=l><b id=x></b><div class=d><b id=y></b><div class=l><b id=z></b></div></div></div>",
+        "x 1 0 1; y 2 0 1; z 1 0 1",
+    ],
+    [
+        "@scope (.d){b{order:2}}@scope (.l){b{order:1}}",
+        "<div class=l><b id=x></b><div class=d><b id=y></b><div class=l><b id=z></b></div></div></div>",
+        "x 1 0 1; y 2 0 1; z 1 0 1",
+    ],
+    ["@scope (.a){order:4;b{order:5}}", "<div class=a id=a><b id=x></b></div>", "a 4 0 1; x 5 0 1"],
+    [
+        "@scope (.a){@scope (.n){b{order:1}}}",
+        "<div class=a><b id=x></b><div class=n><b id=y></b></div></div><div class=n><b id=z></b></div>",
+        "x 0 0 1; y 1 0 1; z 0 0 1",
+    ],
+    [
+        "@scope (.a){:scope b{order:1}& > b{flex-grow:2}b:not(:scope b){flex-shrink:3}}",
+        "<div class=a><b id=x></b><p><b id=y></b></p></div>",
+        "x 1 2 1; y 1 0 1",
+    ],
+    ["@scope (.a){b{order:1}}b{order:2}", "<div class=a><b id=x></b></div>", "x 1 0 1"],
+    [
+        "div{a:hover{order:1}p{order:2}b:not(.z){order:3}order:4}",
+        "<div id=d><p id=p></p><b id=b></b></div>",
+        "d 4 0 1; p 2 0 1; b 3 0 1",
+    ],
+    [
+        "div{color:red;.x &{order:1}&.y{order:2}> p{order:3}+ p{order:4}}",
+        "<div id=a class=y><p id=p></p></div><p id=q></p><span class=x><div id=b></div></span>",
+        "a 2 0 1; p 3 0 1; q 4 0 1; b 1 0 1",
+    ],
+    [
+        "div{@media all{order:1;p{order:2}}@media print{order:3}}",
+        "<div id=a><p id=p></p></div>",
+        "a 1 0 1; p 2 0 1",
+    ],
+    [
+        ":has(:nth-child(1 of .x)){order:1}",
+        "<div id=a><p></p><p class=x></p></div><div id=b><p></p></div>",
+        "a 1 0 1; b 0 0 1",
+    ],
+    ["div{order:1}:is(div,#none){order:2}div.x{order:3}", "<div id=a class=x></div>", "a 2 0 1"],
+    [
+        ":required{order:1}:optional{flex-grow:2}:read-only{flex-shrink:3}",
+        "<input id=a required><input id=b type=submit required><button id=c></button><select id=d required></select><input id=e type=range required>",
+        "a 1 0 1; b 0 2 3; c 0 2 3; d 1 0 3; e 0 2 3",
+    ],
+    [
+        "[TYPE=RADIO]{order:1}[title=a]{flex-grow:2}[title=a i]{flex-shrink:3}",
+        "<input id=a type=radio title=A><p id=b type=radio title=a></p>",
+        "a 1 0 3; b 1 2 3",
+    ],
+    [
+        ":lang(fr){order:1}:lang('*-CH'){flex-grow:2}:lang(''){flex-shrink:3}",
+        "<p id=a lang=fr-CH></p><p id=b lang=de-Latn-CH></p><p id=c lang=''></p><p id=d></p>",
+        "a 1 0 1; b 0 0 1; c 0 0 1; d 0 0 1",
+    ],
+    [
+        "#h::part(p){order:1}::part(p){flex-grow:2}#h::part(q){flex-shrink:3}",
+        "<section class=o><div id=h ><template shadowrootmode=open><style></style><p id=x part='p r'></p></template></div></section>",
+        "h 0 0 1; x 1 2 1",
+    ],
+    [
+        "div{order:6}",
+        "<section class=o><div id=h class=a><template shadowrootmode=open><style>:host{order:5;flex-grow:5}:host(.a){flex-shrink:4}</style><p id=x></p></template></div></section>",
+        "h 6 5 4; x 0 0 1",
+    ],
+    [
+        "div{order:6}div{flex-grow:3!important}",
+        "<section class=o><div id=h class=a><template shadowrootmode=open><style>:host{order:5!important;flex-grow:4!important}:host(.b){flex-shrink:4}</style><p id=x></p></template></div></section>",
+        "h 5 4 1; x 0 0 1",
+    ],
+    [
+        "",
+        "<section class=o><div id=h ><template shadowrootmode=open><style>:host .b{order:1}:host > .b{flex-grow:2}:is(:host) .b{flex-shrink:3}</style><p id=x class=b></p></template></div></section>",
+        "h 0 0 1; x 1 2 3",
+    ],
+    [
+        "",
+        "<section class=o><div id=h ><template shadowrootmode=open><style>:not(:host) .b{order:1}*{flex-grow:2}:host:has(.b){order:3}:has(.b){flex-shrink:4}</style><p id=x class=b></p></template></div></section>",
+        "h 3 0 1; x 0 2 1",
+    ],
+    [
+        "",
+        "<section class=o><div id=h ><template shadowrootmode=open><style>:host-context(.o) p{order:1}:host-context(body){flex-grow:2}</style><p id=x></p></template></div></section>",
+        "h 0 2 1; x 1 0 1",
+    ],
+    [
+        "",
+        "<section class=o><div id=h ><template shadowrootmode=open><style>@scope (:host){p{order:1}:scope{order:2}}</style><p id=x></p></template></div></section>",
+        "h 2 0 1; x 1 0 1",
+    ],
+    [
+        "#h{order:1}",
+        "<section class=o><div id=h style='order:revert-layer'><template shadowrootmode=open><style>:host{order:revert-layer;flex-grow:2}</style><p id=x></p></template></div></section>",
+        "h 1 2 1; x 0 0 1",
+    ],
+]
+
+test "which rules win" {
+    for page in PAGES {
+        let p: StyledPage = styled(
+            "<!doctype html><html><head><style>${page[0]}</style></head><body>${page[1]}",
+        )
+        var all = List<dom::NodeId>.new()
+        append_elements(p.d, p.e.document, mut all)
+        var found = ""
+        for node in all {
+            let id: ?String = p.d.attribute(node, ID)
+            if id == null {
+                continue
+            }
+            if found.len() > 0 {
+                found->append("; ")
+            }
+            let s: Style = p.e.style(node)
+            found->append("${id} ${s.order} ${i32(s.flex_grow)} ${i32(s.flex_shrink)}")
+        }
+        testing::expect("${page[0]}\n${found}" == "${page[0]}\n${page[2]}")
+    }
+}

@@ -1,0 +1,513 @@
+// The HTTP cache of one browser context (RFC 9111 as Chromium does it), in memory. The loop owns
+// it: it asks before a request goes out, and puts in what came back. No clock: times are given, in
+// seconds since 1970.
+
+import net::chromium
+import net::date
+import net::headers
+import std
+import std::ascii
+import std::math
+
+struct Entry {
+    // The address without fragment, with the partition (the site of the top page) in front.
+    key: String,
+    status: u16,
+    reason: String,
+    headers: headers::Headers,
+    body: List<u8>,
+    encoded: u64,
+    // What the request said in the headers that `Vary` names.
+    varied: headers::Headers,
+    requested: f64,
+    received: f64,
+    used: u64,
+}
+
+pub struct Cache {
+    entries: List<Entry>,
+    places: Map<String, u32>,
+    bytes: usize,
+    limit: usize,
+    clock: u64,
+}
+
+pub enum Found implements std::Equality {
+    // Nothing that helps: ask the server.
+    Missing,
+    // May be used as it is.
+    Fresh {
+        place: usize,
+    },
+    // Has to be asked after: `etag` and `modified` go along (`chromium::Extras`). On a 304,
+    // `renewed`.
+    Stale {
+        place: usize,
+    },
+    // `only-if-cached` and it isn't: `net::ERR_CACHE_MISS`.
+    Refused,
+}
+
+// A cache that keeps bodies of `limit` bytes together.
+pub fn Cache.new(limit: usize) Cache {
+    return Cache{
+        entries: List<Entry>.new(),
+        places: Map<String, u32>.new(),
+        bytes: 0,
+        limit: limit,
+        clock: 0,
+    }
+}
+
+struct Orders {
+    no_store: bool,
+    is_private: bool,
+    no_cache: bool,
+    must_check: bool,
+    immutable: bool,
+    max_age: ?f64,
+    stale_while: f64,
+}
+
+fn orders_of(h: headers::Headers) Orders {
+    var out = Orders{
+        no_store: false,
+        is_private: false,
+        no_cache: false,
+        must_check: false,
+        immutable: false,
+        max_age: null,
+        stale_while: 0.0,
+    }
+    let old: ?String = h.get("pragma")
+    out.no_cache = old != null && ascii::lower(old).contains("no-cache")
+    let value: ?String = h.get("cache-control")
+    if value == null {
+        return out
+    }
+    for piece in value.split(",") {
+        var name: String = ascii::lower(piece.trim())
+        let amount: String
+        let cut: ?std::Cut = piece.cut("=")
+        if cut != null {
+            amount = cut.after.trim().replace_all("\"", "")
+            name = ascii::lower(cut.before.trim())
+        } else {
+            amount = ""
+        }
+        match name {
+            "no-store" => out.no_store = true
+            "private" => out.is_private = true
+            // With names (`no-cache="Set-Cookie"`) it speaks of those headers alone.
+            "no-cache" => out.no_cache = out.no_cache || cut == null
+            "must-revalidate" => out.must_check = true
+            "immutable" => out.immutable = true
+            "max-age" => {
+                if out.max_age == null {
+                    out.max_age = f64.parse(amount)
+                }
+            }
+            "stale-while-revalidate" => out.stale_while = f64.parse(amount) ?? 0.0
+            _ => {}
+        }
+    }
+    return out
+}
+
+fn seconds_of(h: headers::Headers, name: String) ?f64 {
+    let value: ?String = h.first(name)
+    if value == null {
+        return null
+    }
+    let at: ?std::Timestamp = date::parse(value)
+    if at == null {
+        return null
+    }
+    return f64(at.unix_seconds())
+}
+
+// How long an answer stays fresh, counted from its making.
+fn (e: Entry).lifetime(o: Orders) f64 {
+    if o.no_cache || o.no_store {
+        return 0.0
+    }
+    if (e.headers.get("vary") ?? "").trim() == "*" {
+        return 0.0
+    }
+    if o.max_age != null {
+        return o.max_age
+    }
+    let made: f64 = seconds_of(e.headers, "date") ?? e.received
+    if e.headers.has("expires") {
+        // `Expires: 0` and the like: over already.
+        let until: f64 = seconds_of(e.headers, "expires") ?? made
+        return math::max(until - made, 0.0)
+    }
+    match e.status {
+        200, 203, 206 => {
+            let changed: ?f64 = seconds_of(e.headers, "last-modified")
+            if changed != null && !o.must_check && changed <= made {
+                return (made - changed) * 0.1
+            }
+            return 0.0
+        }
+        300, 301, 308, 410 => return 315360000.0
+        _ => return 0.0
+    }
+}
+
+fn (e: Entry).age(now: f64) f64 {
+    let made: f64 = seconds_of(e.headers, "date") ?? e.received
+    let apparent: f64 = math::max(e.received - made, 0.0)
+    let said: f64 = f64.parse((e.headers.first("age") ?? "").trim()) ?? 0.0
+    let corrected: f64 = math::max(apparent, said + (e.received - e.requested))
+    return corrected + (now - e.received)
+}
+
+fn (e: Entry).varied_as(asked: headers::Headers) bool {
+    for n in 0..<e.varied.len() {
+        if (asked.get(e.varied.name(n)) ?? "") != e.varied.value(n) {
+            return false
+        }
+    }
+    return true
+}
+
+fn key_of(address: String, partition: String) String {
+    return "${partition} ${address}"
+}
+
+// What the cache has for a request. Only `GET` and `HEAD` of an entry's address are answered; a
+// `Range` never is.
+pub fn (c: mut Cache)->find(a: chromium::Ask, h: chromium::Hop, partition: String, now: f64) Found {
+    let is_only: bool = a.cache == chromium::CacheMode.OnlyIfCached
+    let nothing: Found
+    if is_only {
+        nothing = Found.Refused
+    } else {
+        nothing = Found.Missing
+    }
+    if (h.method != "GET" && h.method != "HEAD") || a.headers.has("range") {
+        return nothing
+    }
+    if (
+        a.has_condition()
+        || a.cache == chromium::CacheMode.NoStore
+        || a.cache == chromium::CacheMode.Reload
+    ) {
+        return nothing
+    }
+    let place: ?u32 = c.places.get(key_of(h.url.without_fragment(), partition))
+    if place == null {
+        return nothing
+    }
+    let i: usize = usize(place)
+    if !c.entries[i].varied_as(a.headers) {
+        return nothing
+    }
+    c.clock += 1
+    c.entries[i].used = c.clock
+    if is_only || a.cache == chromium::CacheMode.ForceCache {
+        return Found.Fresh{ place: i }
+    }
+    if a.cache == chromium::CacheMode.NoCache || a.is_reload {
+        return c.checked(i)
+    }
+    let own_orders: Orders = orders_of(a.headers)
+    if own_orders.no_cache || (own_orders.max_age ?? 1.0) == 0.0 {
+        return c.checked(i)
+    }
+    let orders: Orders = orders_of(c.entries[i].headers)
+    if c.entries[i].lifetime(orders) > c.entries[i].age(now) {
+        return Found.Fresh{ place: i }
+    }
+    return c.checked(i)
+}
+
+fn (c: Cache).checked(place: usize) Found {
+    // Chromium asks after whole answers only, not after a redirect or an error.
+    if c.entries[place].status != 200 {
+        return Found.Missing
+    }
+    if !c.entries[place].headers.has("etag") && !c.entries[place].headers.has("last-modified") {
+        return Found.Missing
+    }
+    return Found.Stale{ place: place }
+}
+
+pub fn (c: Cache).place_of(address: String, partition: String) ?usize {
+    let place: ?u32 = c.places.get(key_of(address, partition))
+    if place == null {
+        return null
+    }
+    return usize(place)
+}
+
+// What of a stored answer a caller reads.
+pub fn (c: Cache).status(place: usize) u16 {
+    return c.entries[place].status
+}
+
+pub fn (c: Cache).reason(place: usize) String in c {
+    return c.entries[place].reason
+}
+
+pub fn (c: Cache).headers(place: usize) headers::Headers in c {
+    return c.entries[place].headers
+}
+
+// How long the body was on the wire, without the framing of chunks.
+pub fn (c: Cache).encoded(place: usize) u64 {
+    return c.entries[place].encoded
+}
+
+pub fn (c: Cache).body(place: usize) []u8 in c {
+    return c.entries[place].body
+}
+
+pub fn (c: Cache).etag(place: usize) String {
+    return (c.entries[place].headers.first("etag") ?? "").clone()
+}
+
+pub fn (c: Cache).modified(place: usize) String {
+    return (c.entries[place].headers.first("last-modified") ?? "").clone()
+}
+
+pub struct Stored {
+    pub status: u16,
+    pub reason: String,
+    pub headers: headers::Headers,
+    pub body: List<u8>,
+    // How long it was on the wire, without the framing of chunks.
+    pub encoded: u64,
+    // When the request went out and when its head came.
+    pub requested: f64,
+    pub received: f64,
+}
+
+// Whether an answer is worth its body's bytes: ask before collecting them.
+pub fn may_store(a: chromium::Ask, h: chromium::Hop, status: u16, answer: headers::Headers) bool {
+    if h.method != "GET" || a.cache == chromium::CacheMode.NoStore || a.headers.has("range") {
+        return false
+    }
+    // Script that asks after a copy of its own leaves the cache out of it.
+    for name in [
+        "if-modified-since",
+        "if-none-match",
+        "if-unmodified-since",
+        "if-match",
+        "if-range",
+    ] {
+        if a.headers.has(name) {
+            return false
+        }
+    }
+    // An error is an answer too. Parts are not put together.
+    if status < 200 || status == 206 || status == 304 || status == 401 || status == 407 {
+        return false
+    }
+    let orders: Orders = orders_of(answer)
+    // What can't stay fresh is kept all the same: `force-cache` takes it.
+    return !orders.no_store && (answer.get("vary") ?? "").trim() != "*"
+}
+
+// Whether the body of an answer may serve other contexts too, once the server has said that it is
+// still the same.
+pub fn may_share(status: u16, answer: headers::Headers) bool {
+    if status != 200 || !answer.has("etag") || answer.has("set-cookie") {
+        return false
+    }
+    let orders: Orders = orders_of(answer)
+    if orders.no_store || orders.is_private {
+        return false
+    }
+    for piece in (answer.get("vary") ?? "").split(",") {
+        let name: String = ascii::lower(piece.trim())
+        if name == "*" || name == "cookie" || name == "authorization" {
+            return false
+        }
+    }
+    return true
+}
+
+// Puts in a whole answer that `may_store` agreed to.
+pub fn (c: mut Cache)->store(
+    a: chromium::Ask,
+    h: chromium::Hop,
+    partition: String,
+    answer: own Stored,
+) {
+    let key: String = key_of(h.url.without_fragment(), partition)
+    c->remove(key)
+    if answer.body.len() > c.limit / 8 {
+        return
+    }
+    var varied: headers::Headers = headers::Headers.new()
+    let vary: ?String = answer.headers.get("vary")
+    if vary != null {
+        for piece in vary.split(",") {
+            let name: String = piece.trim()
+            // `Accept-Encoding` is the same in every request here, and `Origin` follows from the
+            // page.
+            if name.len() > 0 && !ascii::equal_ignore_case(name, "accept-encoding") {
+                varied->add(name, a.headers.get(name) ?? "")
+            }
+        }
+    }
+    c.clock += 1
+    c.bytes += answer.body.len()
+    c.places->put(key.clone(), u32(c.entries.len()))
+    c.entries->push(
+        Entry{
+            key: own key,
+            status: answer.status,
+            reason: own answer.reason,
+            headers: lasting(answer.headers),
+            body: own answer.body,
+            encoded: answer.encoded,
+            varied: own varied,
+            requested: answer.requested,
+            received: answer.received,
+            used: c.clock,
+        },
+    )
+    for c.bytes > c.limit {
+        c->remove_oldest()
+    }
+}
+
+// A 304 came for a stale entry: its headers take the place of the old ones, and it counts as new.
+pub fn (c: mut Cache)->renew(
+    place: usize,
+    answer: headers::Headers,
+    requested: f64,
+    received: f64,
+) {
+    lay_over(mut c.entries[place].headers, answer)
+    c.entries[place].requested = requested
+    c.entries[place].received = received
+}
+
+// The headers of a 304 over those that are stored. The ones that speak of a body or a connection
+// stay as they were, and so do a few more: the list is Chromium's.
+pub fn lay_over(stored: mut headers::Headers, answer: headers::Headers) {
+    for i in 0..<answer.len() {
+        let name: String = answer.name(i)
+        if !renews(name) {
+            continue
+        }
+        // The first of a name takes the place of all that were there, the others follow.
+        if answer.index_of(name) == i {
+            stored->set(name, answer.value(i))
+        } else {
+            stored->add(name, answer.value(i))
+        }
+    }
+}
+
+fn renews(name: String) bool {
+    let low: String = ascii::lower(name)
+    match low {
+        "connection",
+        "content-encoding",
+        "content-length",
+        "content-location",
+        "content-md5",
+        "content-range",
+        "content-type",
+        "etag",
+        "keep-alive",
+        "proxy-authenticate",
+        "proxy-authorization",
+        "proxy-connection",
+        "set-cookie",
+        "set-cookie2",
+        "te",
+        "trailer",
+        "transfer-encoding",
+        "upgrade",
+        "www-authenticate",
+        "x-frame-options",
+        "x-xss-protection" => return false
+        _ => return !low.starts_with("x-content-") && !low.starts_with("x-webkit-")
+    }
+}
+
+// What of an answer is kept. Not what was meant for one connection or one asker, nor what
+// `no-cache="Name"` takes out.
+fn lasting(answer: headers::Headers) headers::Headers {
+    var out: headers::Headers = headers::Headers.new()
+    for i in 0..<answer.len() {
+        match ascii::lower(answer.name(i)) {
+            "clear-site-data",
+            "connection",
+            "keep-alive",
+            "proxy-authenticate",
+            "proxy-connection",
+            "set-cookie",
+            "set-cookie2",
+            "strict-transport-security",
+            "trailer",
+            "transfer-encoding",
+            "upgrade",
+            "www-authenticate" => {}
+            _ => out->add(answer.name(i), answer.value(i))
+        }
+    }
+    let orders: String = answer.get("cache-control") ?? ""
+    let named: ?std::Cut = orders.cut("no-cache=\"")
+    if named != null {
+        let names: ?std::Cut = named.after.cut("\"")
+        if names != null {
+            for name in names.before.split(",") {
+                out->remove(name.trim())
+            }
+        }
+    }
+    return out
+}
+
+// A request that changes things went well (`POST`, `PUT`, `DELETE`…): what is known of its address
+// is out of date.
+pub fn (c: mut Cache)->forget(address: String, partition: String) {
+    c->remove(key_of(address, partition))
+}
+
+pub fn (c: mut Cache)->clear() {
+    c.entries->clear()
+    c.places->clear()
+    c.bytes = 0
+}
+
+pub fn (c: Cache).len() usize {
+    return c.entries.len()
+}
+
+fn (c: mut Cache)->remove(key: String) {
+    let place: ?u32 = c.places.get(key)
+    if place == null {
+        return
+    }
+    c->remove_at(usize(place))
+}
+
+fn (c: mut Cache)->remove_at(i: usize) {
+    c.bytes -= c.entries[i].body.len()
+    c.places->remove(c.entries[i].key)
+    let last: usize = c.entries.len() - 1
+    if i != last {
+        c.places->put(c.entries[last].key.clone(), u32(i))
+        c.entries->swap(i, last)
+    }
+    c.entries->remove_at(last)
+}
+
+fn (c: mut Cache)->remove_oldest() {
+    var oldest: usize = 0
+    for i, e in c.entries {
+        if e.used < c.entries[oldest].used {
+            oldest = i
+        }
+    }
+    c->remove_at(oldest)
+}

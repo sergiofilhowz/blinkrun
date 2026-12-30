@@ -1,0 +1,278 @@
+import jsvm
+import std::mem
+
+// How the outside reaches a frame of a tab: by its id, with what the context shares lent down to
+// it.
+
+// The tab of a frame or a worker, null when it is gone.
+pub fn (t: Tab).frame_tab(frame: u32) ?Tab in t {
+    if t.page.frame == frame {
+        return t
+    }
+    for child in t.page.children {
+        if child.tab.page.frame_page(frame) != null {
+            return child.tab.frame_tab(frame)
+        }
+    }
+    for it in t.page.data.running {
+        if it.tab.page.frame_page(frame) != null {
+            return it.tab.frame_tab(frame)
+        }
+    }
+    return null
+}
+
+// A frame, and a value of its realm.
+pub struct Home {
+    pub frame: u32,
+    pub value: jsvm::Value,
+}
+
+// Where a value that a frame has is at home. What stands for an object or the window of another
+// realm that scripts may see gives the frame of that and the object there; all else is what it is.
+pub fn (t: Tab).home_of(frame: u32, value: jsvm::Value) Home {
+    let here: ?Tab = t.frame_tab(frame)
+    if here == null || !value.is_object() {
+        return Home{ frame: frame, value: value }
+    }
+    let name: ?RemoteName = here.page.remote_name(here.vm, value)
+    if name == null {
+        return Home{ frame: frame, value: value }
+    }
+    let there: ?Tab = t.frame_tab(name.frame)
+    if there == null {
+        return Home{ frame: frame, value: value }
+    }
+    let found: jsvm::Value
+    if name.number == 0 {
+        found = there.page.realm.global
+    } else {
+        found = there.page.own_loan(name)
+    }
+    if found.is_undefined() || !here.page.is_open_to(there.page) {
+        return Home{ frame: frame, value: value }
+    }
+    return Home{ frame: there.page.frame, value: found }
+}
+
+// The way back: what a script of `frame` would get of an object that is at home elsewhere,
+// undefined when it mayn't see it.
+pub fn (t: mut Tab)->seen_from(frame: u32, home: Home) jsvm::Value {
+    if frame == home.frame || !home.value.is_object() {
+        return home.value
+    }
+    let from: ?Tab = t.frame_tab(home.frame)
+    let to: ?Tab = t.frame_tab(frame)
+    if from == null || to == null || !from.page.is_open_to(to.page) || to.page.is_worker() {
+        return jsvm::UNDEFINED
+    }
+    if !t->enter(home.frame) {
+        return jsvm::UNDEFINED
+    }
+    let passed: Passed = t.page->pass_out(mut t.vm, home.value)
+    t->leave(home.frame)
+    if !t->enter(frame) {
+        return jsvm::UNDEFINED
+    }
+    let shown: jsvm::Value = t.page->bring_in(mut t.vm, passed)
+    t->leave(frame)
+    return shown
+}
+
+pub fn (t: mut Tab)->frame_tab_mut(frame: u32) ?mut Tab in t {
+    if t.page.frame == frame {
+        return t
+    }
+    for i in 0..<t.page.children.len() {
+        if t.page.children[i].tab.page.frame_page(frame) != null {
+            return t.page.children[i].tab->frame_tab_mut(frame)
+        }
+    }
+    for i in 0..<t.page.data.running.len() {
+        if t.page.data.running[i].tab.page.frame_page(frame) != null {
+            return t.page.data.running[i].tab->frame_tab_mut(frame)
+        }
+    }
+    return null
+}
+
+// Before work in a frame; false when it is gone.
+fn (t: mut Tab)->enter(frame: u32) bool {
+    if t.page.frame == frame {
+        return true
+    }
+    if t.page.leads_to(frame) {
+        // From now on `t` is that frame's.
+        t.page->go_to_realm(mut t.vm, frame)
+        return true
+    }
+    if t.page.frame_page(frame) == null {
+        return false
+    }
+    // A worker, which sees nothing of the pages.
+    let shared: Shared = mem::replace(mut t.page.shared, Shared.new())
+    let tab: ?mut Tab = mut t->frame_tab_mut(frame)
+    if tab != null {
+        tab.page.shared = own shared
+    }
+    return true
+}
+
+// After it: what the frame wants done outside goes up.
+fn (t: mut Tab)->leave(frame: u32) {
+    if t.page.frame == frame {
+        if t.page.above.len() > 0 {
+            for t.page.above.len() > 0 {
+                t.page->rise(mut t.vm)
+            }
+            t.page->take_from_all()
+        }
+        return
+    }
+    var shared: Shared = Shared.new()
+    let tab: ?mut Tab = mut t->frame_tab_mut(frame)
+    if tab != null {
+        shared = mem::replace(mut tab.page.shared, Shared.new())
+    }
+    t.page.shared = own shared
+    t.page->take_from_all()
+}
+
+fn (p: mut Page)->take_from_all() {
+    for i in 0..<p.children.len() {
+        p.children[i].tab.page->take_from_all()
+        p->take_from_child(i)
+    }
+    for i in 0..<p.data.running.len() {
+        p.data.running[i].tab.page->take_from_all()
+        p->take_from_worker(i)
+    }
+}
+
+// Runs a compiled script in the realm of a frame, as a task of its own. An exception stays with the
+// frame's vm.
+pub fn (t: mut Tab)->run_code(frame: u32, code: jsvm::Code) jsvm::Value!jsvm::Thrown {
+    if !t->enter(frame) {
+        return jsvm::Thrown.Terminated
+    }
+    var result: jsvm::Value!jsvm::Thrown = jsvm::UNDEFINED
+    let tab: ?mut Tab = mut t->frame_tab_mut(frame)
+    if tab != null {
+        tab.page.running += 1
+        result = tab.vm->run_script(mut tab.page, code)
+        tab->settle(result.error)
+    }
+    t->leave(frame)
+    if result.error != null {
+        return result.error
+    }
+    return result
+}
+
+// The same for a function of that realm.
+pub fn (t: mut Tab)->call(
+    frame: u32,
+    f: jsvm::Value,
+    this: jsvm::Value,
+    args: []jsvm::Value,
+) jsvm::Value!jsvm::Thrown {
+    if !t->enter(frame) {
+        return jsvm::Thrown.Terminated
+    }
+    var result: jsvm::Value!jsvm::Thrown = jsvm::UNDEFINED
+    let tab: ?mut Tab = mut t->frame_tab_mut(frame)
+    if tab != null {
+        tab.page.running += 1
+        result = tab.vm->call(mut tab.page, f, this, args)
+        tab->settle(result.error)
+    }
+    t->leave(frame)
+    if result.error != null {
+        return result.error
+    }
+    return result
+}
+
+// The end of a script of the outside: its microtasks run, its exception stays for who asked.
+fn (t: mut Tab)->settle(thrown: ?jsvm::Thrown) {
+    t.page.running -= 1
+    if thrown != jsvm::Thrown.Exception {
+        t.page->checkpoint(mut t.vm)
+        return
+    }
+    let value: jsvm::Value = t.vm->take_exception()
+    let slot: u32 = t.page->keep_value(value)
+    t.page->checkpoint(mut t.vm)
+    t.page->release_value(slot)
+    t.vm->throw_value(value)
+}
+
+// Work on every frame, children after their parent. It may run scripts, which reach the frames
+// around theirs, and may take some out.
+fn (p: mut Page)->for_all(vm: mut jsvm::Vm, work: fn(mut Page, mut jsvm::Vm)) {
+    work(mut p, mut vm)
+    for frame in p.child_frames() {
+        let at: ?usize = p.child_of_frame(frame)
+        if at != null {
+            p->dive(mut vm, at)
+            p->for_all(mut vm, work)
+            p->rise_after_turn(mut vm)
+        }
+    }
+    for i in 0..<p.data.running.len() {
+        p.shared->lend(mut p.data.running[i].tab.page)
+        p.data.running[i].tab->for_all(work)
+        p.shared->lend(mut p.data.running[i].tab.page)
+    }
+}
+
+fn (t: mut Tab)->for_all(work: fn(mut Page, mut jsvm::Vm)) {
+    t.page->for_all(mut t.vm, work)
+}
+
+// Brings the page and its child frames up to date, parents first: they tell the children their
+// size.
+fn (p: mut Page)->ensure_all(boxes: bool) {
+    if boxes {
+        p->ensure_layout()
+    } else {
+        p->ensure_style()
+    }
+    for i in 0..<p.children.len() {
+        mem::swap(mut p.shared, mut p.children[i].tab.page.shared)
+        p.children[i].tab.page->ensure_all(boxes)
+        mem::swap(mut p.shared, mut p.children[i].tab.page.shared)
+    }
+}
+
+// Brings a node of this frame or one below it into view, through all frames between; gives where it
+// is then in this window, null when the frame isn't here.
+fn (p: mut Page)->reveal_in(
+    frame: u32,
+    node: u32,
+    rect: ?Rect,
+    block: ScrollPlace,
+    across: ScrollPlace,
+) ?Rect {
+    if p.frame == frame {
+        return p->bring_into_view(node, rect, block, across, false)
+    }
+    for i in 0..<p.children.len() {
+        mem::swap(mut p.shared, mut p.children[i].tab.page.shared)
+        let inside: ?Rect = p.children[i].tab.page->reveal_in(frame, node, rect, block, across)
+        mem::swap(mut p.shared, mut p.children[i].tab.page.shared)
+        if inside == null {
+            continue
+        }
+        let owner: u32 = p.children[i].owner
+        let corner: Point = p.frame_corner(owner)
+        let there = Rect{
+            x: inside.x + corner.x,
+            y: inside.y + corner.y,
+            width: inside.width,
+            height: inside.height,
+        }
+        return p->bring_into_view(owner, there, block, across, false)
+    }
+    return null
+}

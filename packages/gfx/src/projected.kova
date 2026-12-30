@@ -1,0 +1,196 @@
+// Pictures seen through `perspective`: how a page's layers with a 3D transform reach the screen.
+
+import gfx::raster
+import std::math
+
+// A point before the division by its depth.
+struct Deep {
+    x: f64,
+    y: f64,
+    w: f64,
+}
+
+// Nearer than this to the eye nothing is drawn, as in Skia.
+const NEAREST_DEPTH: f64 = 1.0 / 16384.0
+
+// Draws a part of a picture through a matrix of three rows, `[xx, xy, x, yx, yy, y, wx, wy, w]` as
+// in SkMatrix, from the picture's px to those the painter's matrix starts from. The px come from
+// the four around each place; those past the part are those at its edge. Of the paint its alpha
+// counts, its blend mode, and whether the edges are smoothed.
+pub fn (p: mut Painter)->draw_projected(
+    image: Surface,
+    part: raster::Region,
+    matrix: [9]f32,
+    paint: Paint,
+) {
+    let left: i32 = math::max(part.left, 0)
+    let top: i32 = math::max(part.top, 0)
+    let right: i32 = math::min(part.right, i32(image.width))
+    let bottom: i32 = math::min(part.bottom, i32(image.height))
+    if right <= left || bottom <= top {
+        return
+    }
+    let m: [9]f64 = joined_deep(p.state.matrix, matrix)
+    let back: ?[9]f64 = inverse_of(m)
+    if back == null {
+        return
+    }
+    var sampler: Sampler = image.sampler(
+        raster::Matrix{
+            a: f32(back[0]),
+            b: f32(back[3]),
+            c: f32(back[1]),
+            d: f32(back[4]),
+            e: f32(back[2] - f64(left) * back[8]),
+            f: f32(back[5] - f64(top) * back[8]),
+        },
+        Quality.Low,
+    )
+    // The corner of the part moves with the depth.
+    sampler.inverse.a -= f32(f64(left) * back[6])
+    sampler.inverse.c -= f32(f64(left) * back[7])
+    sampler.inverse.b -= f32(f64(top) * back[6])
+    sampler.inverse.d -= f32(f64(top) * back[7])
+    sampler.depth = [f32(back[6]), f32(back[7]), f32(back[8])]
+    sampler->crop(usize(left), usize(top), usize(right - left), usize(bottom - top))
+    let edges = raster::Rect{
+        left: f32(left),
+        top: f32(top),
+        right: f32(right),
+        bottom: f32(bottom),
+    }
+    p->fill_deep(edges, m, paint.sampled(sampler), paint.smooth, image)
+}
+
+// Fills a rectangle seen through such a matrix with a paint that is one colour, as a layer that is
+// nothing but that reaches the screen: at its edges it rounds in another way than a picture of the
+// colour.
+pub fn (p: mut Painter)->fill_projected(r: raster::Rect, matrix: [9]f32, paint: Paint) {
+    if r.is_empty() {
+        return
+    }
+    let m: [9]f64 = joined_deep(p.state.matrix, matrix)
+    if m[1] == 0.0 && m[3] == 0.0 && m[6] == 0.0 && m[7] == 0.0 && m[8] > 0.0 {
+        let before: raster::Matrix = p.state.matrix
+        p.state.matrix = raster::Matrix{
+            a: f32(m[0] / m[8]),
+            b: 0.0,
+            c: 0.0,
+            d: f32(m[4] / m[8]),
+            e: f32(m[2] / m[8]),
+            f: f32(m[5] / m[8]),
+        }
+        p->fill_rect(r, paint)
+        p.state.matrix = before
+        return
+    }
+    p->fill_deep(r, m, p.brush(paint), paint.smooth, Surface.new(0, 0))
+}
+
+// `matrix` and then `after`.
+fn joined_deep(after: raster::Matrix, matrix: [9]f32) [9]f64 {
+    var m: [9]f64 = [9]f64.filled(0.0)
+    for i in 0..<3 {
+        let x: f64 = f64(matrix[i])
+        let y: f64 = f64(matrix[3 + i])
+        let w: f64 = f64(matrix[6 + i])
+        m[i] = f64(after.a) * x + f64(after.c) * y + f64(after.e) * w
+        m[3 + i] = f64(after.b) * x + f64(after.d) * y + f64(after.f) * w
+        m[6 + i] = w
+    }
+    return m
+}
+
+fn (p: mut Painter)->fill_deep(
+    r: raster::Rect,
+    m: [9]f64,
+    brush: Brush,
+    smooth: bool,
+    image: Surface,
+) {
+    var shape = raster::Path.new()
+    let corners: [4]Deep = [
+        deep(m, r.left, r.top),
+        deep(m, r.right, r.top),
+        deep(m, r.right, r.bottom),
+        deep(m, r.left, r.bottom),
+    ]
+    var first: bool = true
+    for i in 0..<4 {
+        let from: Deep = corners[i]
+        let to: Deep = corners[(i + 1) % 4]
+        if from.w >= NEAREST_DEPTH {
+            add_corner(mut shape, from, mut first)
+        }
+        if (from.w >= NEAREST_DEPTH) != (to.w >= NEAREST_DEPTH) {
+            let share: f64 = (NEAREST_DEPTH - from.w) / (to.w - from.w)
+            let cut = Deep{
+                x: from.x + (to.x - from.x) * share,
+                y: from.y + (to.y - from.y) * share,
+                w: NEAREST_DEPTH,
+            }
+            add_corner(mut shape, cut, mut first)
+        }
+    }
+    if first {
+        return
+    }
+    shape->close()
+    p->fill_shape_with(shape, raster::IDENTITY, raster::FillRule.NonZero, brush, smooth, image)
+}
+
+fn add_corner(shape: mut raster::Path, at: Deep, first: mut bool) {
+    let x: f32 = f32(at.x / at.w)
+    let y: f32 = f32(at.y / at.w)
+    if first {
+        shape->move_to(x, y)
+        first.* = false
+    } else {
+        shape->line_to(x, y)
+    }
+}
+
+fn deep(m: [9]f64, x: f32, y: f32) Deep {
+    return Deep{
+        x: m[0] * f64(x) + m[1] * f64(y) + m[2],
+        y: m[3] * f64(x) + m[4] * f64(y) + m[5],
+        w: m[6] * f64(x) + m[7] * f64(y) + m[8],
+    }
+}
+
+fn inverse_of(m: [9]f64) ?[9]f64 {
+    let a: f64 = m[4] * m[8] - m[5] * m[7]
+    let b: f64 = m[5] * m[6] - m[3] * m[8]
+    let e: f64 = m[3] * m[7] - m[4] * m[6]
+    let whole: f64 = m[0] * a + m[1] * b + m[2] * e
+    if whole == 0.0 || !math::is_finite(whole) {
+        return null
+    }
+    let k: f64 = 1.0 / whole
+    return [
+        a * k,
+        (m[2] * m[7] - m[1] * m[8]) * k,
+        (m[1] * m[5] - m[2] * m[4]) * k,
+        b * k,
+        (m[0] * m[8] - m[2] * m[6]) * k,
+        (m[2] * m[3] - m[0] * m[5]) * k,
+        e * k,
+        (m[1] * m[6] - m[0] * m[7]) * k,
+        (m[0] * m[4] - m[1] * m[3]) * k,
+    ]
+}
+
+// The colours of a run of px, each with a depth of its own.
+fn (s: Sampler).sample_deep(source: Surface, depth: [3]f32, x: i32, y: i32, out: mut []u32) {
+    let m: raster::Matrix = s.inverse
+    let py: f32 = f32(y) + 0.5
+    for i in 0..<out.len() {
+        let px: f32 = f32(x + i32(i)) + 0.5
+        let near: f32 = 1.0 / (depth[0] * px + (depth[1] * py + depth[2]))
+        out[i] = s.mixed_at(
+            source,
+            (m.a * px + (m.c * py + m.e)) * near,
+            (m.b * px + (m.d * py + m.f)) * near,
+        )
+    }
+}

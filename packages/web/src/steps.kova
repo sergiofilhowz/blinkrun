@@ -1,0 +1,32 @@
+import jsvm
+
+// The core's own tasks, by their number.
+
+fn (p: mut Page)->run_core_step(vm: mut jsvm::Vm, task: Task) {
+    match task.step {
+        STEP_SIGNAL_TIMEOUT => p->signal_timed_out(mut vm, task.a)
+        STEP_LOCAL_ANSWER => p->tell_local_answer(mut vm, task.b)
+        STEP_ADVANCE => p->advance(mut vm)
+        STEP_RELEASE_LOAD => p->release_load()
+        STEP_SCRIPT_LOADED => p->script_loaded(mut vm, task.a, task.b)
+        STEP_MODULE_LOADED => p->module_loaded(mut vm, task.a, task.b)
+        STEP_PRELOADED => p->preloaded(mut vm, task.a, task.b)
+        STEP_TELL_SIGHTS => p->tell_sights(mut vm)
+        STEP_IMPORT_LOADED => p->import_loaded(mut vm, task.a, task.b)
+        STEP_SHEET_LOADED => p->sheet_loaded(mut vm, task.a, task.b)
+        STEP_RUN_ADDRESS => p->run_next_address(mut vm)
+        STEP_WINDOW_ORDERS => p->follow_orders(mut vm)
+        STEP_TRAVERSE => p->traverse(mut vm, task.value.as_int(), false)
+        STEP_SEND_FORM => p->forms_sent(mut vm)
+        STEP_FRAME_LOADED => p->frame_loaded(mut vm, task.a, task.b)
+        STEP_FAR_FILE => p->far_file_is_here(mut vm, task.a, task.b)
+        STEP_REFRESH => p->refresh_now(mut vm)
+        STEP_PICTURE => p->end_picture(mut vm)
+        STEP_OBJECT => p->object_turn(mut vm, task.a)
+        STEP_PLACE => p->answer_place(mut vm, task.a, task.b, false)
+        STEP_LOOK => p->look_for_pictures()
+        STEP_PLACE_LATE => p->answer_place(mut vm, task.a, 0, true)
+        STEP_OBJECT_REFUSED => p->object_refused(mut vm, task.a, task.b)
+        _ => {}
+    }
+}

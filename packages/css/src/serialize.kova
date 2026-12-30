@@ -1,0 +1,791 @@
+import std::math
+
+// Shorthands as text: the values of several longhands said at once, by the CSSOM's rules as
+// Chromium follows them.
+
+// Shorthands that leave `initial` in the longhands they don't name.
+fn leaves_initial(shorthand: u16) bool {
+    match shorthand {
+        P_BACKGROUND,
+        P_BORDER,
+        P_BORDER_TOP,
+        P_BORDER_RIGHT,
+        P_BORDER_BOTTOM,
+        P_BORDER_LEFT,
+        P_BORDER_BLOCK,
+        P_BORDER_BLOCK_START,
+        P_BORDER_BLOCK_END,
+        P_BORDER_INLINE,
+        P_BORDER_INLINE_START,
+        P_BORDER_INLINE_END,
+        P_COLUMN_RULE,
+        P_LIST_STYLE,
+        P_OUTLINE,
+        P_TEXT_DECORATION,
+        P_TEXT_EMPHASIS,
+        P_TEXT_WRAP,
+        P_WEBKIT_MASK_BOX_IMAGE,
+        P_WEBKIT_TEXT_STROKE => return true
+        _ => return false
+    }
+}
+
+fn (v: Value).is_wide() bool {
+    match v {
+        Value.Keyword => return is_wide_keyword(v.id)
+        _ => return false
+    }
+}
+
+fn (v: Value).is_unread() bool {
+    match v {
+        Value.Raw, Value.Part => return true
+        _ => return false
+    }
+}
+
+fn append_word(out: mut String, text: String) {
+    if out.len() > 0 {
+        out->append(" ")
+    }
+    out->append(text)
+}
+
+// The text of a shorthand whose longhands have the values `v`, in the order of `longhands_of`; ""
+// when none says them.
+fn (t: StyleTables).shorthand_text(shorthand: u16, v: List<Value>) String {
+    if v.len() == 1 && v[0].is_unread() {
+        // Said by the other name: this one doesn't know.
+        match v[0] {
+            Value.Raw => return ""
+            _ => {}
+        }
+    }
+    if v[0].is_wide() || v[0].is_unread() {
+        var same = true
+        for one in v {
+            if one != v[0] {
+                same = false
+                break
+            }
+        }
+        if same {
+            match v[0] {
+                Value.Part => {
+                    let from: Value = v[0]
+                    match from {
+                        Value.Part => {
+                            if from.shorthand != shorthand {
+                                return ""
+                            }
+                        }
+                        _ => {}
+                    }
+                    return t.texts[usize(v[0].text_id())].clone()
+                }
+                _ => return t.value_text(v[0])
+            }
+        }
+    }
+    let may_be_initial: bool = leaves_initial(shorthand) || shorthand == P_WHITE_SPACE
+    for one in v {
+        if one.is_unread() || (one.is_wide() && !(may_be_initial && one.is_keyword(KW_INITIAL))) {
+            return ""
+        }
+    }
+    let names: List<u16> = longhands_of(shorthand)
+    match shorthand {
+        P_MARGIN,
+        P_PADDING,
+        P_INSET,
+        P_BORDER_WIDTH,
+        P_BORDER_STYLE,
+        P_BORDER_COLOR,
+        P_SCROLL_MARGIN,
+        P_SCROLL_PADDING,
+        P_CORNER_SHAPE => return t.four_sides(v[0], v[1], v[2], v[3])
+        P_BORDER_RADIUS => return t.radius_text(v)
+        P_PAGE_BREAK_AFTER, P_PAGE_BREAK_BEFORE => return old_break_text(shorthand, v[0])
+        P_PAGE_BREAK_INSIDE => {
+            if v[0].is_keyword(KW_AVOID_PAGE) {
+                return ""
+            }
+            return old_break_text(shorthand, v[0])
+        }
+        // Chromium has no text for what is declared.
+        P_WEBKIT_COLUMN_BREAK_AFTER, P_WEBKIT_COLUMN_BREAK_BEFORE, P_WEBKIT_COLUMN_BREAK_INSIDE => {
+            return ""
+        }
+        P_BORDER => return t.border_text(names, v)
+        P_BORDER_BLOCK, P_BORDER_INLINE => return t.border_text(names, v)
+        P_BORDER_TOP,
+        P_BORDER_RIGHT,
+        P_BORDER_BOTTOM,
+        P_BORDER_LEFT,
+        P_BORDER_BLOCK_START,
+        P_BORDER_BLOCK_END,
+        P_BORDER_INLINE_START,
+        P_BORDER_INLINE_END,
+        P_COLUMN_RULE,
+        P_OUTLINE,
+        P_LIST_STYLE,
+        P_TEXT_EMPHASIS,
+        P_WEBKIT_TEXT_STROKE,
+        P_FLEX => return t.said_ones(v)
+        P_TEXT_DECORATION => {
+            if v[0].is_keyword(KW_NONE) {
+                let rest: String = t.said_ones(v[1..])
+                if rest != "" {
+                    return rest
+                }
+            }
+            return t.said_ones(v)
+        }
+        P_BORDER_IMAGE => {
+            let slice: String = "${t.value_text(v[0])} ${t.value_text(v[1])}"
+            return "${slice} / ${t.value_text(v[2])} / ${t.value_text(v[3])} ${t.value_text(v[4])}"
+        }
+        P_WEBKIT_MASK_BOX_IMAGE => return ""
+        P_BACKGROUND, P_MASK => return t.layers_text(shorthand, names, v)
+        P_BACKGROUND_POSITION, P_MASK_POSITION => return t.positions_text(v)
+        P_ANIMATION, P_TRANSITION, P_SCROLL_TIMELINE, P_VIEW_TIMELINE => {
+            return t.lists_text(shorthand, names, v)
+        }
+        P_ANIMATION_RANGE => return t.ranges_text(v)
+        P_COLUMNS => return t.columns_text(v)
+        P_CONTAINER => {
+            if v[1].is_keyword(KW_NORMAL) {
+                return t.value_text(v[0])
+            }
+            return "${t.value_text(v[0])} / ${t.value_text(v[1])}"
+        }
+        P_POSITION_TRY => {
+            if v[0].is_keyword(KW_NORMAL) {
+                return t.value_text(v[1])
+            }
+            return "${t.value_text(v[0])} ${t.value_text(v[1])}"
+        }
+        P_FLEX_FLOW => {
+            let text: String = t.unusual_ones(names, v)
+            if text == "" {
+                return t.value_text(v[0])
+            }
+            return text
+        }
+        P_TEXT_WRAP => {
+            let text: String = t.unusual_ones(names, v)
+            if text == "" {
+                return "wrap"
+            }
+            return text
+        }
+        P_FONT => return t.font_text(names, v)
+        P_FONT_SYNTHESIS => {
+            var out = ""
+            for i, name in [_]String(["weight", "style", "small-caps"]) {
+                if !v[i].is_keyword(KW_NONE) {
+                    append_word(mut out, name)
+                }
+            }
+            if out == "" {
+                return "none"
+            }
+            return out
+        }
+        P_FONT_VARIANT => {
+            let text: String = t.unusual_ones(names, v)
+            if text == "" {
+                return "normal"
+            }
+            if v[0].is_keyword(KW_NONE) && text != "none" {
+                return ""
+            }
+            return text
+        }
+        P_GRID_AREA, P_GRID_ROW, P_GRID_COLUMN => return t.lines_text(v)
+        P_GRID_TEMPLATE => return t.template_text(v)
+        P_GRID => return t.grid_text(v)
+        P_MARKER => {
+            if v[0] == v[1] && v[1] == v[2] {
+                return t.value_text(v[0])
+            }
+            return ""
+        }
+        P_OFFSET => return t.offset_text(v)
+        P_TEXT_BOX => {
+            let trims: bool = v[0].is_keyword(KW_TRIM_BOTH)
+            if v[1].is_keyword(KW_AUTO) {
+                if v[0].is_keyword(KW_NONE) {
+                    return "normal"
+                }
+                return t.value_text(v[0])
+            }
+            if trims {
+                return t.value_text(v[1])
+            }
+            return "${t.value_text(v[0])} ${t.value_text(v[1])}"
+        }
+        P_WHITE_SPACE => return t.white_space_text(v)
+        _ => {
+            if v.len() != 2 {
+                return ""
+            }
+            if v[0] == v[1] {
+                return t.value_text(v[0])
+            }
+            return "${t.value_text(v[0])} ${t.value_text(v[1])}"
+        }
+    }
+}
+
+// All that aren't `initial`.
+fn (t: StyleTables).said_ones(v: []Value) String {
+    var out = ""
+    for one in v {
+        if !one.is_keyword(KW_INITIAL) {
+            append_word(mut out, t.value_text(one))
+        }
+    }
+    return out
+}
+
+// The ones that differ from the initial value.
+fn (t: StyleTables).unusual_ones(names: List<u16>, v: List<Value>) String {
+    var out = ""
+    for i, one in v {
+        if !t.is_usual(names[i], one) {
+            append_word(mut out, t.value_text(one))
+        }
+    }
+    return out
+}
+
+fn (t: StyleTables).is_usual(property: u16, v: Value) bool {
+    return v.is_keyword(KW_INITIAL) || v == t.initials[usize(property)]
+}
+
+fn (t: StyleTables).four_sides(top: Value, right: Value, bottom: Value, left: Value) String {
+    var out: String = t.value_text(top)
+    let shows_left: bool = left != right
+    let shows_bottom: bool = bottom != top || shows_left
+    if right != top || shows_bottom {
+        append_word(mut out, t.value_text(right))
+    }
+    if shows_bottom {
+        append_word(mut out, t.value_text(bottom))
+    }
+    if shows_left {
+        append_word(mut out, t.value_text(left))
+    }
+    return out
+}
+
+fn (t: StyleTables).radius_text(v: List<Value>) String {
+    var across = List<Value>.new()
+    var down = List<Value>.new()
+    for corner in v {
+        across->push(t.side(corner, 0))
+        down->push(t.side(corner, 1))
+    }
+    let first: String = t.four_sides(across[0], across[1], across[2], across[3])
+    let second: String = t.four_sides(down[0], down[1], down[2], down[3])
+    if first == second {
+        return first
+    }
+    return "${first} / ${second}"
+}
+
+// One line for all sides, as `border`, `border-block` and `border-inline` say it.
+fn (t: StyleTables).border_text(names: List<u16>, v: List<Value>) String {
+    let sides: usize
+    if names.len() > 12 {
+        sides = 4
+        for i in 12..<v.len() {
+            if !t.is_usual(names[i], v[i]) {
+                return ""
+            }
+        }
+    } else {
+        sides = 2
+    }
+    var out = ""
+    // Its width comes first, then its style and colour.
+    for part in [_]usize([2, 1, 0]) {
+        for side in 1..<sides {
+            if v[side * 3 + part] != v[part] {
+                return ""
+            }
+        }
+        if !v[part].is_keyword(KW_INITIAL) {
+            append_word(mut out, t.value_text(v[part]))
+        }
+    }
+    return out
+}
+
+// ---- lists -----------------------------------------------------------------------------
+
+fn (t: StyleTables).most_items(v: List<Value>) usize {
+    var most: usize = 1
+    for one in v {
+        most = math::max(most, t.items_of_commas(one).len())
+    }
+    return most
+}
+
+// The items of a list with commas; a value that is none is its only item.
+fn (t: StyleTables).items_of_commas(v: Value) List<Value> {
+    match v {
+        Value.List => {
+            if t.values.lists[usize(v.id)].separator == Separator.Comma {
+                return List<Value>.from(t.values.of(v.id))
+            }
+        }
+        _ => {}
+    }
+    return List<Value>.from([v])
+}
+
+fn (t: StyleTables).positions_text(v: List<Value>) String {
+    let across: List<Value> = t.items_of_commas(v[0])
+    let down: List<Value> = t.items_of_commas(v[1])
+    var out = ""
+    for i in 0..<math::max(across.len(), down.len()) {
+        if i > 0 {
+            out->append(",")
+        }
+        if i < across.len() {
+            append_word(mut out, t.value_text(across[i]))
+        }
+        if i < down.len() {
+            append_word(mut out, t.value_text(down[i]))
+        }
+    }
+    return out
+}
+
+// `background` and `mask`: their first parts are image, position across and down, and size.
+fn (t: StyleTables).layers_text(shorthand: u16, names: List<u16>, v: List<Value>) String {
+    let count: usize = t.most_items(v)
+    let is_mask: bool = shorthand == P_MASK
+    var out = ""
+    for layer in 0..<count {
+        var said = ""
+        var has_position = false
+        for i, name in names {
+            let items: List<Value> = t.items_of_commas(v[i])
+            let one: Value
+            if name == P_BACKGROUND_COLOR {
+                if layer + 1 < count {
+                    continue
+                }
+                one = v[i]
+            } else if layer < items.len() {
+                one = items[layer]
+            } else {
+                continue
+            }
+            let usual: bool = one.is_keyword(KW_INITIAL) || (is_mask && t.is_usual_item(name, one))
+            if i == 1 {
+                continue
+            }
+            if i == 2 {
+                let across: List<Value> = t.items_of_commas(v[1])
+                var first: Value = word(KW_INITIAL)
+                if layer < across.len() {
+                    first = across[layer]
+                }
+                let first_usual: bool = (
+                    first.is_keyword(KW_INITIAL) || (is_mask && t.is_usual_item(names[1], first))
+                )
+                if usual && first_usual {
+                    continue
+                }
+                for part in [first, one] {
+                    if !part.is_keyword(KW_INITIAL) {
+                        append_word(mut said, t.value_text(part))
+                    }
+                }
+                has_position = true
+                continue
+            }
+            if is_mask && (i == 5 || i == 6) {
+                // One box stands for both; the first of two can't be left out.
+                let others: List<Value> = t.items_of_commas(v[11 - i])
+                let missing: bool = layer >= others.len()
+                let same: bool = !missing && others[layer] == one
+                let left_out: bool
+                if i == 5 {
+                    left_out = usual && (same || missing || others[layer].is_keyword(KW_NO_CLIP))
+                } else {
+                    left_out = same || (usual && missing)
+                }
+                if !left_out {
+                    append_word(mut said, t.value_text(one))
+                }
+                continue
+            }
+            if usual {
+                continue
+            }
+            if i == 3 {
+                if !has_position {
+                    append_word(mut said, "0% 0%")
+                }
+                said->append(" /")
+            }
+            append_word(mut said, t.value_text(one))
+        }
+        if said == "" {
+            said = "none"
+        }
+        if layer > 0 {
+            out->append(", ")
+        }
+        out->append(said)
+    }
+    return out
+}
+
+// The same for one item of a list's.
+fn (t: StyleTables).is_usual_item(property: u16, v: Value) bool {
+    return v == t.first_of(t.initials[usize(property)])
+}
+
+fn (t: StyleTables).lists_text(shorthand: u16, names: List<u16>, v: List<Value>) String {
+    var width: usize = names.len()
+    if shorthand == P_ANIMATION {
+        width = 9
+        if !t.is_usual(names[9], v[9]) || !t.is_usual(names[10], v[10]) {
+            return ""
+        }
+    }
+    let count: usize = t.most_items(v)
+    if shorthand == P_SCROLL_TIMELINE || shorthand == P_VIEW_TIMELINE {
+        for i in 0..<width {
+            if t.items_of_commas(v[i]).len() != count {
+                return ""
+            }
+        }
+    }
+    var out = ""
+    for layer in 0..<count {
+        var said = ""
+        for i in 0..<width {
+            let items: List<Value> = t.items_of_commas(v[i])
+            if layer >= items.len() {
+                continue
+            }
+            let one: Value = items[layer]
+            let usual: bool = t.is_usual_item(names[i], one)
+            if usual {
+                match shorthand {
+                    P_ANIMATION => {
+                        if i == 8 {
+                            continue
+                        }
+                    }
+                    P_TRANSITION => continue
+                    _ => {
+                        if i != 0 {
+                            continue
+                        }
+                    }
+                }
+            }
+            append_word(mut said, t.value_text(one))
+        }
+        if said == "" {
+            said = "all"
+        }
+        if layer > 0 {
+            out->append(", ")
+        }
+        out->append(said)
+    }
+    return out
+}
+
+fn (t: StyleTables).ranges_text(v: List<Value>) String {
+    let starts: List<Value> = t.items_of_commas(v[0])
+    let ends: List<Value> = t.items_of_commas(v[1])
+    if starts.len() != ends.len() {
+        return ""
+    }
+    var out = ""
+    for i, start in starts {
+        if i > 0 {
+            out->append(",")
+        }
+        append_word(mut out, t.value_text(start))
+        let end: Value = ends[i]
+        let name: Value = t.side(start, 0)
+        let usual: bool
+        match name {
+            Value.Keyword => {
+                if name.id == KW_NORMAL {
+                    usual = end.is_keyword(KW_NORMAL)
+                } else {
+                    usual = end == name
+                }
+            }
+            _ => usual = end.is_keyword(KW_NORMAL) || end == Value.Percent{ v: 100.0 }
+        }
+        if !usual {
+            append_word(mut out, t.value_text(end))
+        }
+    }
+    return out
+}
+
+// ---- others ----------------------------------------------------------------------------
+
+fn (t: StyleTables).columns_text(v: List<Value>) String {
+    var out = ""
+    for i in 0..<2 {
+        if !v[i].is_keyword(KW_AUTO) {
+            append_word(mut out, t.value_text(v[i]))
+        }
+    }
+    if out == "" {
+        out->append("auto")
+    }
+    if !v[2].is_keyword(KW_AUTO) {
+        out->append(" / ")
+        out->append(t.value_text(v[2]))
+    }
+    if !v[3].is_keyword(KW_AUTO) {
+        append_word(mut out, t.value_text(v[3]))
+    }
+    return out
+}
+
+fn (t: StyleTables).font_text(names: List<u16>, v: List<Value>) String {
+    var before = ""
+    var size = ""
+    for i, name in names {
+        match name {
+            P_FONT_STRETCH => {
+                // The shorthand has only the words.
+                let known: Value = t.inner_term(v[i])
+                if known.keyword() == 0 {
+                    let named: ?u16 = stretch_word(known.canonical().amount())
+                    if named == null || !known.is_numeric() {
+                        return ""
+                    }
+                    if named != KW_NORMAL {
+                        append_word(mut before, KEYWORD_TEXTS[usize(named)])
+                    }
+                } else if !v[i].is_keyword(KW_NORMAL) {
+                    append_word(mut before, t.value_text(v[i]))
+                }
+            }
+            P_FONT_STYLE, P_FONT_WEIGHT => {
+                if !v[i].is_keyword(KW_NORMAL) {
+                    append_word(mut before, t.value_text(v[i]))
+                }
+            }
+            P_FONT_VARIANT_CAPS => {
+                if v[i].is_keyword(KW_SMALL_CAPS) {
+                    append_word(mut before, "small-caps")
+                } else if !v[i].is_keyword(KW_NORMAL) {
+                    return ""
+                }
+            }
+            P_FONT_SIZE => size = t.value_text(v[i])
+            P_LINE_HEIGHT => {
+                if !v[i].is_keyword(KW_NORMAL) {
+                    size->append(" / ")
+                    size->append(t.value_text(v[i]))
+                }
+            }
+            P_FONT_FAMILY => append_word(mut size, t.value_text(v[i]))
+            _ => {
+                if !t.is_usual(name, v[i]) {
+                    return ""
+                }
+            }
+        }
+    }
+    append_word(mut before, size)
+    return before
+}
+
+// Lines of a grid: `row-start / column-start / row-end / column-end`, or the two of an axis.
+fn (t: StyleTables).lines_text(v: List<Value>) String {
+    var count: usize = v.len()
+    for count > 1 {
+        let last: usize = count - 1
+        let opposite: Value
+        if last == 3 {
+            opposite = v[1]
+        } else {
+            opposite = v[0]
+        }
+        let usual: Value
+        match opposite {
+            Value.Ident => usual = opposite
+            _ => usual = word(KW_AUTO)
+        }
+        if v[last] != usual {
+            break
+        }
+        count -= 1
+    }
+    var out = ""
+    for i in 0..<count {
+        if i > 0 {
+            out->append(" / ")
+        }
+        out->append(t.value_text(v[i]))
+    }
+    return out
+}
+
+// Whether a list of tracks repeats or takes over some, which the form with areas can't say.
+fn (t: StyleTables).is_plain_tracks(v: Value) bool {
+    for item in t.items_of(v) {
+        match item {
+            Value.Function => {
+                if item.name == KW_REPEAT {
+                    return false
+                }
+            }
+            Value.Keyword => {
+                if item.id == KW_SUBGRID || item.id == KW_NONE {
+                    return false
+                }
+            }
+            _ => {}
+        }
+    }
+    return true
+}
+
+fn (t: StyleTables).template_text(v: List<Value>) String {
+    let rows: Value = v[0]
+    let columns: Value = v[1]
+    let areas: Value = v[2]
+    if areas.is_keyword(KW_NONE) {
+        if rows.is_keyword(KW_NONE) && columns.is_keyword(KW_NONE) {
+            return "none"
+        }
+        return "${t.value_text(rows)} / ${t.value_text(columns)}"
+    }
+    if !t.is_plain_tracks(rows) || !(columns.is_keyword(KW_NONE) || t.is_plain_tracks(columns)) {
+        return ""
+    }
+    let strings: List<Value> = t.items_of(areas)
+    var out = ""
+    var row: usize = 0
+    for item in t.items_of(rows) {
+        if item.is_call(KW_LINE_NAMES) {
+            append_word(mut out, t.value_text(item))
+            continue
+        }
+        if row == strings.len() {
+            return ""
+        }
+        append_word(mut out, t.value_text(strings[row]))
+        row += 1
+        if !item.is_keyword(KW_AUTO) {
+            append_word(mut out, t.value_text(item))
+        }
+    }
+    if row != strings.len() {
+        return ""
+    }
+    if !columns.is_keyword(KW_NONE) {
+        out->append(" / ")
+        out->append(t.value_text(columns))
+    }
+    return out
+}
+
+// Rows, columns and areas of the template, then the flow, and the sizes of rows and columns that
+// come by themselves.
+fn (t: StyleTables).grid_text(v: List<Value>) String {
+    let plain_rows: bool = v[4].is_keyword(KW_AUTO)
+    let plain_columns: bool = v[5].is_keyword(KW_AUTO)
+    let flow: String = t.value_text(v[3])
+    if flow == "row" && plain_rows && plain_columns {
+        return t.template_text(v)
+    }
+    if !v[2].is_keyword(KW_NONE) {
+        return ""
+    }
+    var auto_flow = "auto-flow"
+    if flow.contains("dense") {
+        auto_flow->append(" dense")
+    }
+    if flow.starts_with("column") {
+        if !v[1].is_keyword(KW_NONE) || !plain_rows {
+            return ""
+        }
+        if !plain_columns {
+            append_word(mut auto_flow, t.value_text(v[5]))
+        }
+        return "${t.value_text(v[0])} / ${auto_flow}"
+    }
+    if !v[0].is_keyword(KW_NONE) || !plain_columns {
+        return ""
+    }
+    if !plain_rows {
+        append_word(mut auto_flow, t.value_text(v[4]))
+    }
+    return "${auto_flow} / ${t.value_text(v[1])}"
+}
+
+fn (t: StyleTables).offset_text(v: List<Value>) String {
+    var out = ""
+    if !v[0].is_keyword(KW_NORMAL) {
+        append_word(mut out, t.value_text(v[0]))
+    }
+    if !v[1].is_keyword(KW_NONE) || v[2] != px(0.0) || !v[3].is_keyword(KW_AUTO) {
+        append_word(mut out, t.value_text(v[1]))
+    }
+    if v[2] != px(0.0) {
+        append_word(mut out, t.value_text(v[2]))
+    }
+    if !v[3].is_keyword(KW_AUTO) {
+        append_word(mut out, t.value_text(v[3]))
+    }
+    if out == "" {
+        out->append("normal")
+    }
+    if !v[4].is_keyword(KW_AUTO) {
+        out->append(" / ")
+        out->append(t.value_text(v[4]))
+    }
+    return out
+}
+
+fn (t: StyleTables).white_space_text(v: List<Value>) String {
+    let wraps: bool = v[1].is_keyword(KW_WRAP) || v[1].is_keyword(KW_INITIAL)
+    match v[0].keyword() {
+        KW_COLLAPSE, KW_INITIAL => {
+            if wraps {
+                return "normal"
+            }
+            return "nowrap"
+        }
+        KW_PRESERVE => {
+            if wraps {
+                return "pre-wrap"
+            }
+            return "pre"
+        }
+        KW_PRESERVE_BREAKS => {
+            if wraps {
+                return "pre-line"
+            }
+        }
+        KW_BREAK_SPACES => {
+            if wraps {
+                return "break-spaces"
+            }
+        }
+        _ => {}
+    }
+    return "${t.value_text(v[0])} ${t.value_text(v[1])}"
+}

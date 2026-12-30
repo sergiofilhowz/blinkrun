@@ -1,0 +1,334 @@
+import std::math
+
+// Ordered hash tables, for `Map`, `Set` and their weak kin, and the cells of weak references.
+//
+//   T_TABLE  header: TABLE_WEAK | how many entries at the front are removed ones << 32; w1 = entries | hash places << 32 (a T_VALUES and a T_WORDS cell);
+//            w2 = entries used | live ones << 32; w3 = the next position | the one last found << 32;
+//            w4 = where that one lies
+//   an entry takes three values: key, value, position | hash << 32; a removed one has the key `HOLE`.
+//
+// A position is a serial number. Entries lie in the order of theirs, so an entry is found by it at
+// once while nothing was removed and packed, by a binary search after that.
+
+const TABLE_SIZE: u32 = 5
+
+const TABLE_WEAK: u64 = 1 << 9
+
+// Of a T_VALUES cell with one value: the target of a weak reference.
+const V_WEAK: u64 = 1 << 9
+
+const ENTRY: u32 = 3
+
+const NOWHERE: u32 = 0xFFFF_FFFF
+
+// An ordered hash table, for the internal value of a `Map` or `Set`: scripts must never see it. The
+// keys of a weak one are objects and symbols that it doesn't keep alive.
+//
+// A position names an entry for good. Positions grow, and never name another entry, even after
+// removals, `table_clear` or growth: a walk that remembers the last position it saw goes on with
+// `table_next(t, last + 1)`, whatever happened to the table in between.
+pub fn (vm: mut Vm)->new_table(weak: bool) Value {
+    let t: u32 = vm->alloc(TABLE_SIZE)
+    let flags: u64
+    if weak {
+        flags = TABLE_WEAK
+    } else {
+        flags = 0
+    }
+    vm->put(t, header(T_TABLE, flags, 0))
+    for i in 1..<TABLE_SIZE {
+        vm->put(t + i, 0)
+    }
+    return Value.cell_at(t)
+}
+
+// A hash that is the same for values that are the same by `same_value_zero`.
+pub fn (vm: mut Vm)->hash_value(v: Value) u32 {
+    if v.is_string() {
+        return vm->string_hash(v.cell())
+    }
+    var bits: u64 = v.bits
+    if v.is_number() {
+        // A whole number may be stored either way.
+        bits = Value.number(v.as_number() + 0.0).bits
+    } else if v.is_bigint() {
+        bits = vm.w(v.cell())
+        for i in 0..<high(vm.w(v.cell())) {
+            bits = bits *% 31 +% vm.w(v.cell() + 1 + i)
+        }
+    }
+    let mixed: u64 = (bits ^ (bits >> 32)) *% 0x9E37_79B9_7F4A_7C15
+    return high(mixed)
+}
+
+// The entry of `key` in table `t`: the index of its first word, 0 when there is none.
+fn (vm: Vm).table_entry(t: u32, key: Value, hash: u32) u32 {
+    let w: u64 = vm.w(t + 1)
+    if w == 0 {
+        return 0
+    }
+    let entries: u32 = low(w) + 1
+    let places: u32 = high(w) + 1
+    let mask: u32 = high(vm.w(high(w))) - 1
+    var at: u32 = hash & mask
+    for {
+        let i: u64 = vm.w(places + at)
+        if i == 0 {
+            return 0
+        }
+        if high(i) == hash {
+            let e: u32 = entries + (low(i) - 1) * ENTRY
+            let k: Value = vm.value_at(e)
+            if k.bits == key.bits && !key.is_hole() {
+                return e
+            }
+            if !k.is_hole() && vm.same_value_zero(k, key) {
+                return e
+            }
+        }
+        at = (at + 1) & mask
+    }
+}
+
+// The value of `key`, `HOLE` when it isn't there.
+pub fn (vm: mut Vm)->table_find(t: Value, key: Value) Value {
+    let hash: u32 = vm->hash_value(key)
+    let e: u32 = vm.table_entry(t.cell(), key, hash)
+    if e == 0 {
+        return HOLE
+    }
+    return vm.value_at(e + 1)
+}
+
+// Adds an entry or replaces its value.
+pub fn (vm: mut Vm)->table_put(t: Value, key: Value, value: Value) {
+    let c: u32 = t.cell()
+    let hash: u32 = vm->hash_value(key)
+    let e: u32 = vm.table_entry(c, key, hash)
+    if e != 0 {
+        vm->put(e + 1, value.bits)
+        return
+    }
+    var used: u32 = low(vm.w(c + 2))
+    let room: u32
+    if vm.w(c + 1) != 0 {
+        room = high(vm.w(low(vm.w(c + 1)))) / ENTRY
+    } else {
+        room = 0
+    }
+    if used == room {
+        let live: u32 = high(vm.w(c + 2))
+        vm->rebuild_table(c, math::max(live * 2, 4))
+        used = low(vm.w(c + 2))
+    }
+    let w: u64 = vm.w(c + 1)
+    let serial: u32 = low(vm.w(c + 3))
+    let at: u32 = low(w) + 1 + used * ENTRY
+    vm->put(at, key.bits)
+    vm->put(at + 1, value.bits)
+    vm->put(at + 2, pair(serial, hash & 0xFFFF))
+    vm->put_place(high(w), hash, used)
+    vm->put(c + 2, pair(used + 1, high(vm.w(c + 2)) + 1))
+    vm->put(c + 3, pair(serial + 1, high(vm.w(c + 3))))
+}
+
+fn (vm: mut Vm)->put_place(places: u32, hash: u32, index: u32) {
+    let mask: u32 = high(vm.w(places)) - 1
+    var at: u32 = hash & mask
+    for vm.w(places + 1 + at) != 0 {
+        at = (at + 1) & mask
+    }
+    vm->put(places + 1 + at, pair(index + 1, hash))
+}
+
+// Packs the live entries into room for `room`.
+fn (vm: mut Vm)->rebuild_table(c: u32, room: u32) {
+    let entries: u32 = vm->new_values(room * ENTRY)
+    var size: u32 = 8
+    for size < room * 2 {
+        size *= 2
+    }
+    let places: u32 = vm->new_words(size)
+    let old: u32 = low(vm.w(c + 1))
+    var n: u32 = 0
+    for i in 0..<low(vm.w(c + 2)) {
+        let e: u32 = old + 1 + i * ENTRY
+        let key: Value = vm.value_at(e)
+        if !key.is_hole() {
+            let to: u32 = entries + 1 + n * ENTRY
+            vm->put(to, key.bits)
+            vm->put(to + 1, vm.w(e + 1))
+            vm->put(to + 2, vm.w(e + 2))
+            vm->put_place(places, vm->hash_value(key), n)
+            n += 1
+        }
+    }
+    vm->put(c, vm.w(c) & 0xFFFF_FFFF)
+    vm->put(c + 1, pair(entries, places))
+    vm->put(c + 2, pair(n, n))
+    vm->put(c + 4, 0)
+    vm->put(c + 3, u64(low(vm.w(c + 3))))
+}
+
+// Removes an entry, false when it isn't there.
+pub fn (vm: mut Vm)->table_remove(t: Value, key: Value) bool {
+    let c: u32 = t.cell()
+    let hash: u32 = vm->hash_value(key)
+    let e: u32 = vm.table_entry(c, key, hash)
+    if e == 0 {
+        return false
+    }
+    vm->put(e, BITS_HOLE)
+    vm->put(e + 1, BITS_UNDEFINED)
+    let counts: u64 = vm.w(c + 2)
+    vm->put(c + 2, pair(low(counts), high(counts) - 1))
+    // A map used as a queue loses its first entry again and again: what is gone there isn't looked
+    // at twice.
+    let entries: u32 = low(vm.w(c + 1)) + 1
+    var first: u32 = high(vm.w(c))
+    if e == entries + first * ENTRY {
+        for first < low(counts) && vm.w(entries + first * ENTRY) == BITS_HOLE {
+            first += 1
+        }
+        vm->put(c, pair(low(vm.w(c)), first))
+    }
+    return true
+}
+
+// Removes all entries.
+pub fn (vm: mut Vm)->table_clear(t: Value) {
+    let c: u32 = t.cell()
+    vm->put(c, vm.w(c) & 0xFFFF_FFFF)
+    vm->put(c + 1, 0)
+    vm->put(c + 2, 0)
+    vm->put(c + 3, u64(low(vm.w(c + 3))))
+    vm->put(c + 4, 0)
+}
+
+// How many entries there are.
+pub fn (vm: Vm).table_size(t: Value) u32 {
+    return high(vm.w(t.cell() + 2))
+}
+
+// The position of the first entry from position `at` on, `u32.MAX` when there is none.
+pub fn (vm: mut Vm)->table_next(t: Value, at: u32) u32 {
+    let c: u32 = t.cell()
+    let used: u32 = low(vm.w(c + 2))
+    let entries: u32 = low(vm.w(c + 1)) + 1
+    var i: u32 = math::max(vm.table_index(c, at), high(vm.w(c)))
+    for i < used {
+        let e: u32 = entries + i * ENTRY
+        if vm.w(e) != BITS_HOLE {
+            let serial: u32 = low(vm.w(e + 2))
+            vm->put(c + 3, pair(low(vm.w(c + 3)), serial))
+            vm->put(c + 4, u64(e))
+            return serial
+        }
+        i += 1
+    }
+    return NOWHERE
+}
+
+// The index of the first entry whose position is `at` or more.
+fn (vm: Vm).table_index(c: u32, at: u32) u32 {
+    let used: u32 = low(vm.w(c + 2))
+    let entries: u32 = low(vm.w(c + 1)) + 1
+    if used == 0 || low(vm.w(entries + (used - 1) * ENTRY + 2)) < at {
+        return used
+    }
+    // The one behind the last one found, as in a walk.
+    let last: u32 = low(vm.w(c + 4))
+    if last != 0 && at == high(vm.w(c + 3)) + 1 {
+        return (last - entries) / ENTRY + 1
+    }
+    var from: u32 = 0
+    var end: u32 = used
+    if at < used && low(vm.w(entries + at * ENTRY + 2)) == at {
+        return at
+    }
+    for from < end {
+        let mid: u32 = (from + end) / 2
+        if low(vm.w(entries + mid * ENTRY + 2)) < at {
+            from = mid + 1
+        } else {
+            end = mid
+        }
+    }
+    return from
+}
+
+fn (vm: Vm).entry_at(c: u32, at: u32) u32 {
+    if low(vm.w(c + 4)) != 0 && high(vm.w(c + 3)) == at {
+        return low(vm.w(c + 4))
+    }
+    return low(vm.w(c + 1)) + 1 + vm.table_index(c, at) * ENTRY
+}
+
+// The key at a position that `table_next` gave.
+pub fn (vm: Vm).table_key(t: Value, at: u32) Value {
+    return vm.value_at(vm.entry_at(t.cell(), at))
+}
+
+// The value at a position that `table_next` gave.
+pub fn (vm: Vm).table_value(t: Value, at: u32) Value {
+    return vm.value_at(vm.entry_at(t.cell(), at) + 1)
+}
+
+// A cell that doesn't keep the object or symbol `target` alive, for an internal value.
+pub fn (vm: mut Vm)->weak_cell(target: Value) Value {
+    let c: u32 = vm->alloc(2)
+    vm->put(c, header(T_VALUES, V_WEAK, 1))
+    vm->put(c + 1, target.bits)
+    return Value.cell_at(c)
+}
+
+// What a weak cell leads to, `undefined` when it was collected.
+pub fn (vm: Vm).weak_target(c: Value) Value {
+    return vm.value_at(c.cell() + 1)
+}
+
+// A target of a FinalizationRegistry.
+struct Final {
+    registry: Value,
+    target: Value,
+    held: Value,
+    token: Value,
+}
+
+// `FinalizationRegistry.prototype.register`; `token` is `undefined` for none.
+pub fn (vm: mut Vm)->register_final(registry: Value, target: Value, held: Value, token: Value) {
+    vm->keep_final(Final{ registry: registry, target: target, held: held, token: token })
+}
+
+// `FinalizationRegistry.prototype.unregister`: whether there was anything to forget.
+pub fn (vm: mut Vm)->unregister_final(registry: Value, token: Value) bool {
+    let same: ?mut List<Final> = mut vm.finals->get(token.bits)
+    if same == null {
+        return false
+    }
+    let before: usize = same.len()
+    same->keep_where(fn(f: Final) bool {
+        return f.registry != registry
+    })
+    let left: usize = same.len()
+    if left == 0 {
+        vm.finals->remove(token.bits)
+    }
+    return left != before
+}
+
+fn (vm: mut Vm)->keep_final(f: Final) {
+    let same: ?mut List<Final> = mut vm.finals->get(f.token.bits)
+    if same != null {
+        same->push(f)
+        return
+    }
+    vm.finals->put(f.token.bits, List<Final>.from([f]))
+}
+
+// Of the targets that collections freed since the last call: registry, held value, registry…
+pub fn (vm: mut Vm)->take_finalized() List<Value> {
+    let done: List<Value> = vm.finalized.clone()
+    vm.finalized->clear()
+    return done
+}

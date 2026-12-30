@@ -1,0 +1,239 @@
+// The buttons at the end of text fields: what opens the picker of a date or a time, with the
+// drawings of Chromium's `input_multiple_fields.css`.
+
+import css
+import dom
+import dom::names
+import gfx
+import gfx::raster
+import layout
+import std::math
+
+// 16 by 15 px, of 24 by 24 units.
+const CALENDAR: String = "M20 3h-1V1h-2v2H7V1H5v2H4c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 18H4V8h16v13z"
+// 14 by 14 px
+const CLOCK: String = "M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8z"
+const HANDS: String = "M12.5 7H11v6l5.25 3.15.75-1.23-4.5-2.67z"
+
+const ICON_UNITS: f32 = 24.0
+
+// The fields that open a calendar or a clock.
+fn is_of_dates(kind: String) bool {
+    return (
+        kind == "time"
+        || kind == "date"
+        || kind == "datetime-local"
+        || kind == "month"
+        || kind == "week"
+    )
+}
+
+// The picture of a calendar or clock is the background of what opens it, until a rule sets another:
+// it comes over the colour that a rule gives.
+fn (r: mut Recorder)->icon_on_ground(page: Page, source: layout::StyleSource, b: layout::BoxId) {
+    let t: layout::Tree = page.layout.tree
+    if t.part(b) != layout::Part.Picker || !t.is_styled_part(b) {
+        return
+    }
+    let node: dom::NodeId = t.boxes[usize(b)].node
+    let s: css::Style = source.style(t.style(b).id)
+    let kind: String = css::lower_text(page.dom.attribute(node, names::TYPE) ?? "")
+    if s.appearance != css::Appearance.None && is_of_dates(kind) {
+        let at: Place = r.places[usize(b)]
+        r->under_box(at)
+        r->picker(page, s, b, node, page.place_box(at, b))
+    }
+}
+
+fn (r: mut Recorder)->picker(
+    page: Page,
+    s: css::Style,
+    b: layout::BoxId,
+    node: dom::NodeId,
+    place: layout::Rect,
+) {
+    let kind: String = css::lower_text(page.dom.attribute(node, names::TYPE) ?? "")
+    if !is_of_dates(kind) {
+        if page.offers_tools(node) {
+            r->list_arrow(s, rect_of(place), color_of(s.color))
+        }
+        return
+    }
+    if page.control_state(node).disabled || page.dom.has_attribute(node, names::READONLY) {
+        return
+    }
+    let is_time: bool = kind == "time"
+    let g: layout::Geometry = page.layout.work.geo[usize(b)]
+    let inner: layout::Rect = contracted(place, sum_of(g.border, g.padding))
+    let w: f32
+    let h: f32
+    if is_time {
+        w = 14.0
+        h = 14.0
+    } else {
+        w = 16.0
+        h = 15.0
+    }
+    let color: gfx::Color
+    if is_dark(s) {
+        color = gfx::WHITE
+    } else {
+        color = gfx::BLACK
+    }
+    // `background-size: contain` at the corner of the contents, in whole px, and the drawing as
+    // large as fits in that.
+    let area: raster::Rect = snapped(inner.x, inner.y, inner.w, inner.h)
+    let fit: f32 = math::min((area.right - area.left) / w, (area.bottom - area.top) / h)
+    let across: f32 = math::round(w * fit)
+    let down: f32 = math::round(h * fit)
+    let one: f32 = math::min(across, down) / ICON_UNITS
+    let m = raster::Matrix{
+        a: one,
+        d: one,
+        e: area.left + (across - ICON_UNITS * one) / 2.0,
+        f: area.top + (down - ICON_UNITS * one) / 2.0,
+        ..
+    }
+    if is_time {
+        r->icon(CLOCK, m, color)
+        r->icon(HANDS, m, color)
+    } else {
+        r->icon(CALENDAR, m, color)
+    }
+}
+
+fn (r: mut Recorder)->icon(data: String, m: raster::Matrix, color: gfx::Color) {
+    var path = raster::Path.new()
+    path->add_path(layout::path_of_data(data), m)
+    r->fill_path(own path, false, color, true)
+}
+
+// ---- what shows with the focus or under the pointer --------------------------------------------------------------------
+
+fn (page: Page).offers_tools(node: dom::NodeId) bool {
+    let state: Control = page.control_state(node)
+    let near: bool = state.focused || state.hovered
+    return near && !state.disabled && !page.dom.has_attribute(node, names::READONLY)
+}
+
+// The two arrows of a number field: `NativeThemeBase::PaintInnerSpinButton`.
+fn (r: mut Recorder)->spinner(s: css::Style, box: raster::Rect) {
+    let ground: gfx::Color
+    let sign: gfx::Color
+    if is_dark(s) {
+        ground = rgb(0x2C2C2C)
+        sign = rgb(0x9F9F9F)
+    } else {
+        ground = rgb(0xFCFCFC)
+        sign = rgb(0x8B8B8B)
+    }
+    let half: f32 = math::floor((box.bottom - box.top) / 2.0)
+    r->fill(
+        raster::Rect{
+            left: box.left,
+            top: box.top,
+            right: box.right,
+            bottom: box.top + 2.0 * half,
+        },
+        ground,
+    )
+    r->spin_arrow(
+        raster::Rect{ left: box.left, top: box.top, right: box.right, bottom: box.top + half },
+        true,
+        sign,
+    )
+    r->spin_arrow(
+        raster::Rect{
+            left: box.left,
+            top: box.top + half,
+            right: box.right,
+            bottom: box.top + 2.0 * half,
+        },
+        false,
+        sign,
+    )
+}
+
+// Rows of whole px, each 2 px wider than the one before.
+fn (r: mut Recorder)->spin_arrow(half: raster::Rect, up: bool, color: gfx::Color) {
+    let side: f32 = math::min(half.right - half.left, half.bottom - half.top)
+    let rows: f32 = math::max(math::floor(side * 0.6), 1.0)
+    let middle: f32 = half.left + math::floor((half.right - half.left) / 2.0)
+    var row: f32 = 0.0
+    for row < rows {
+        let reach: f32
+        let top: f32
+        if up {
+            reach = row
+            top = half.top + math::floor((half.bottom - half.top - rows) / 2.0) + row
+        } else {
+            reach = rows - 1.0 - row
+            top = half.bottom - math::floor((half.bottom - half.top - rows) / 2.0) - rows + row
+        }
+        r->fill(
+            raster::Rect{
+                left: middle - reach,
+                top: top,
+                right: middle + reach + 1.0,
+                bottom: top + 1.0,
+            },
+            color,
+        )
+        row += 1.0
+    }
+}
+
+// The colours of the cross from its top down.
+const CROSS: [9]u32 = [
+    0x4279BF,
+    0x4074B9,
+    0x3E6CB3,
+    0x3C66AB,
+    0x395F9F,
+    0x335693,
+    0x2C4E85,
+    0x28477A,
+    0x234070,
+]
+
+// Empties a search field.
+fn (r: mut Recorder)->cross(s: css::Style, box: raster::Rect) {
+    let size: f32 = box.right - box.left
+    let reach: f32 = size * 0.4
+    let x: f32 = (box.left + box.right) / 2.0
+    let y: f32 = (box.top + box.bottom) / 2.0
+    var path = raster::Path.new()
+    path->move_to(x - reach, y - reach)
+    path->line_to(x + reach, y + reach)
+    path->move_to(x + reach, y - reach)
+    path->line_to(x - reach, y + reach)
+    let pen: f32 = 2.2 * size / 9.0
+    if is_dark(s) {
+        r->stroke(own path, raster::Stroke{ width: pen, .. }, gfx::WHITE)
+        return
+    }
+    let step: f32 = (box.bottom - box.top) / 9.0
+    for i, color in CROSS {
+        let top: f32 = box.top + f32(i) * step
+        r->save()
+        r->clip_to(
+            raster::Rect{ left: box.left, top: top, right: box.right, bottom: top + step },
+            false,
+        )
+        r->stroke(path.clone(), raster::Stroke{ width: pen, .. }, rgb(color))
+        r->restore()
+    }
+}
+
+// What opens the suggestions of a `datalist`.
+fn (r: mut Recorder)->list_arrow(s: css::Style, box: raster::Rect, color: gfx::Color) {
+    let size: f32 = 0.66 * s.font_size
+    let x: f32 = (box.left + box.right) / 2.0
+    let y: f32 = (box.top + box.bottom) / 2.0 + size * 0.115
+    var path = raster::Path.new()
+    path->move_to(x - size / 2.0, y - size * 0.43)
+    path->line_to(x + size / 2.0, y - size * 0.43)
+    path->line_to(x, y + size * 0.43)
+    path->close()
+    r->fill_path(own path, false, color, true)
+}

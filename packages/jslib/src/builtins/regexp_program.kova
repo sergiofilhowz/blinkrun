@@ -1,0 +1,238 @@
+import jsvm
+import std::math
+import std::mem
+import text::regexp
+
+// Compiled regular expressions and running them.
+
+pub const F_INDICES: u32 = 1
+
+pub const F_GLOBAL: u32 = 2
+
+pub const F_IGNORE_CASE: u32 = 4
+
+pub const F_MULTILINE: u32 = 8
+
+pub const F_DOT_ALL: u32 = 16
+
+pub const F_UNICODE: u32 = 32
+
+pub const F_UNICODE_SETS: u32 = 64
+
+pub const F_STICKY: u32 = 128
+
+// So many programs are kept; a page that makes more regular expressions compiles some again.
+const MOST_PROGRAMS: usize = 2048
+
+fn flag_bits(f: regexp::Flags) u32 {
+    var bits: u32 = 0
+    if f.has_indices {
+        bits |= F_INDICES
+    }
+    if f.global {
+        bits |= F_GLOBAL
+    }
+    if f.ignore_case {
+        bits |= F_IGNORE_CASE
+    }
+    if f.multiline {
+        bits |= F_MULTILINE
+    }
+    if f.dot_all {
+        bits |= F_DOT_ALL
+    }
+    if f.unicode {
+        bits |= F_UNICODE
+    }
+    if f.unicode_sets {
+        bits |= F_UNICODE_SETS
+    }
+    if f.sticky {
+        bits |= F_STICKY
+    }
+    return bits
+}
+
+fn flags_of_bits(bits: u32) regexp::Flags {
+    return regexp::Flags{
+        has_indices: (bits & F_INDICES) != 0,
+        global: (bits & F_GLOBAL) != 0,
+        ignore_case: (bits & F_IGNORE_CASE) != 0,
+        multiline: (bits & F_MULTILINE) != 0,
+        dot_all: (bits & F_DOT_ALL) != 0,
+        unicode: (bits & F_UNICODE) != 0,
+        unicode_sets: (bits & F_UNICODE_SETS) != 0,
+        sticky: (bits & F_STICKY) != 0,
+    }
+}
+
+// The place of the program for a source and flags, compiled when it is new. Throws the SyntaxError
+// of a pattern that is wrong.
+fn program_for(vm: mut Vm, source: Value, flags: u32) usize!Thrown {
+    let u: jsvm::Units = vm->units(source)
+    var hash: u64 = 0xCBF29CE484222325 ^ u64(flags)
+    for i in 0..<u.len() {
+        hash = (hash ^ u64(vm.unit_of(u, i))) *% 0x100000001B3
+    }
+    let known: ?u32 = vm.library.regexp_slots.get(hash)
+    if known != null && is_program_of(vm, usize(known), u, flags) {
+        return usize(known)
+    }
+    let units: List<u16> = vm.text_utf16(source)
+    let made: regexp::Program!regexp::RegexpError = regexp::Program.compile(
+        units,
+        flags_of_bits(flags),
+    )
+    if made.error != null {
+        return vm->throw_syntax(made.error.message)
+    }
+    var names = List<jsvm::GroupKey>.new()
+    for g in made.group_names() {
+        let name: Value = vm->string_utf16(g.name)
+        names->push(jsvm::GroupKey{ key: key_of_text(mut vm, name), group: g.group })
+    }
+    let count: usize = vm.library.regexps.len()
+    let serial: i32 = vm.library.regexp_serial +% 1
+    vm.library.regexp_serial = serial
+    let entry = jsvm::CachedRegexp{
+        serial: serial,
+        hash: hash,
+        source: own units,
+        flags: flags,
+        program: own made,
+        names: own names,
+    }
+    if count < MOST_PROGRAMS {
+        vm.library.regexps->push(own entry)
+        vm.library.regexp_slots->put(hash, u32(count))
+        return count
+    }
+    let place: usize = usize(u32.wrap(serial)) % MOST_PROGRAMS
+    let old: u64 = vm.library.regexps[place].hash
+    if vm.library.regexp_slots.get(old) == u32(place) {
+        vm.library.regexp_slots->remove(old)
+    }
+    vm.library.regexps[place] = own entry
+    vm.library.regexp_slots->put(hash, u32(place))
+    return place
+}
+
+fn is_program_of(vm: Vm, place: usize, u: jsvm::Units, flags: u32) bool {
+    let entry: jsvm::CachedRegexp = vm.library.regexps[place]
+    if entry.flags != flags || entry.source.len() != usize(u.len()) {
+        return false
+    }
+    for i, unit in entry.source {
+        if vm.unit_of(u, u32(i)) != unit {
+            return false
+        }
+    }
+    return true
+}
+
+// The key that a string spells.
+fn key_of_text(vm: mut Vm, s: Value) Key {
+    let text: String = vm.text(s)
+    return vm->key(text)
+}
+
+// The place of the program of a RegExp object.
+fn program_of(vm: mut Vm, r: Value) usize!Thrown {
+    let place = usize(vm.internal(r, 2).as_int())
+    let serial: i32 = vm.internal(r, 3).as_int()
+    if place < vm.library.regexps.len() && vm.library.regexps[place].serial == serial {
+        return place
+    }
+    let again: usize = try program_for(mut vm, vm.internal(r, 0), regexp_bits(vm, r))
+    set_program(mut vm, r, again)
+    return again
+}
+
+fn set_program(vm: mut Vm, r: Value, place: usize) {
+    vm->set_internal(r, 2, jsvm::Value.int(i32(place)))
+    vm->set_internal(r, 3, jsvm::Value.int(vm.library.regexps[place].serial))
+}
+
+fn regexp_bits(vm: Vm, r: Value) u32 {
+    return u32(vm.internal(r, 1).as_int())
+}
+
+// How often a search may go back until the host is asked whether the script may go on.
+const PATIENCE: u32 = 1 << 14
+
+fn search_part(
+    vm: mut Vm,
+    place: usize,
+    s: Value,
+    search: mut regexp::Search,
+    groups: mut List<i32>,
+) regexp::Outcome {
+    let bytes: ?[]u8 = vm->latin1(s)
+    if bytes != null {
+        return vm.library.regexps[place].program.search_on(bytes, mut search, mut groups, PATIENCE)
+    }
+    if vm.library.roots[R_SUBJECT] != s {
+        vm.library.roots[R_SUBJECT] = s
+        vm.library.subject_units = vm.text_utf16(s)
+    }
+    let entry: jsvm::CachedRegexp = vm.library.regexps[place]
+    return entry.program.search_on(vm.library.subject_units, mut search, mut groups, PATIENCE)
+}
+
+// Looks for a match of a program in `s` from unit `at` on. `groups` then holds a start and an end
+// for each group, -1 for one that took no part.
+fn run_program(
+    vm: mut Vm,
+    host: mut Host,
+    place: usize,
+    s: Value,
+    at: u32,
+    groups: mut List<i32>,
+) bool!Thrown {
+    try vm->tick(mut host)
+    var search: regexp::Search = regexp::Search.new(usize(at))
+    var outcome: regexp::Outcome = search_part(mut vm, place, s, mut search, mut groups)
+    for outcome == regexp::Outcome.Paused {
+        // Some patterns go back for longer than anyone lives.
+        vm->hurry(u32.MAX)
+        try vm->tick(mut host)
+        outcome = search_part(mut vm, place, s, mut search, mut groups)
+    }
+    if outcome == regexp::Outcome.TooDeep {
+        return vm->throw_range("Maximum call stack size exceeded")
+    }
+    if outcome == regexp::Outcome.Failed {
+        return false
+    }
+    keep_last(mut vm, s, groups)
+    return true
+}
+
+// Remembers a match for `RegExp.$1` and its like.
+fn keep_last(vm: mut Vm, s: Value, groups: []i32) {
+    vm.library.roots[R_LAST_SUBJECT] = s
+    vm.library.last_groups->clear()
+    vm.library.last_groups->append(groups[..<math::min(groups.len(), 20)])
+    // The last group stands apart: `RegExp.lastParen`.
+    if groups.len() > 20 {
+        vm.library.last_groups->append(groups[(groups.len() - 2)..])
+    }
+}
+
+// A list to run programs with. Give it back with `return_groups`.
+fn take_groups(vm: mut Vm) List<i32> {
+    return mem::replace(mut vm.library.spare_groups, List<i32>.new())
+}
+
+fn return_groups(vm: mut Vm, groups: own List<i32>) {
+    vm.library.spare_groups = own groups
+}
+
+// The text of group `i`, `undefined` when it took no part.
+fn group_text(vm: mut Vm, s: Value, groups: []i32, i: usize) Value {
+    let start: i32 = groups[i * 2]
+    if start < 0 {
+        return UNDEFINED
+    }
+    return vm->substring(s, u32(start), u32(groups[i * 2 + 1]))
+}

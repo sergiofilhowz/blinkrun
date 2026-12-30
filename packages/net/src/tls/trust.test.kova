@@ -1,0 +1,77 @@
+import std
+import std::testing
+import std::x509
+
+// Made with OpenSSL, valid from 2026-12-28 to 2109. The first is a CA of its own for localhost,
+// *.a.test, 127.0.0.1 and ::1; the second has the same name and another key; the third is for
+// clients only; the last is signed by the first, for localhost and ::1.
+const SELF: String = "-----BEGIN CERTIFICATE-----\nMIIBsDCCAVWgAwIBAgIUWG50z20/VHbdu4cW+7Gv6xggKvMwCgYIKoZIzj0EAwIw\nDzENMAsGA1UEAwwEc2VsZjAgFw0yNjEyMjgwNzQ0NDJaGA8yMTA5MDIxNjA3NDQ0\nMlowDzENMAsGA1UEAwwEc2VsZjBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABFhb\nz5yJmNcmoZyyPgezc49MeN//PwZnoiUWdqK6hlrDRrIVWTH1AihHQBQS+NiIlsyD\nh8VEbd0CXYgt54VmZSKjgYwwgYkwHQYDVR0OBBYEFPRQpX7gNLq8ZmQWQsx3DgsD\nr3MdMB8GA1UdIwQYMBaAFPRQpX7gNLq8ZmQWQsx3DgsDr3MdMA8GA1UdEwEB/wQF\nMAMBAf8wNgYDVR0RBC8wLYIJbG9jYWxob3N0gggqLmEudGVzdIcEfwAAAYcQAAAA\nAAAAAAAAAAAAAAAAATAKBggqhkjOPQQDAgNJADBGAiEAkpxDzPI6kCOM1Oqh0ay1\nZSEPvtUCG5m0ctqvIQk/4+MCIQCEsn52vihd4atunl2ut+7TjXA1vuIXTSpDX4Dp\nohuKVw==\n-----END CERTIFICATE-----\n"
+const OTHER: String = "-----BEGIN CERTIFICATE-----\nMIIBijCCATGgAwIBAgIUQtkf0Hb3Y5iYipp9q0NUbS02VTEwCgYIKoZIzj0EAwIw\nDzENMAsGA1UEAwwEc2VsZjAgFw0yNjEyMjgwNzQ0NDJaGA8yMTA5MDIxNjA3NDQ0\nMlowDzENMAsGA1UEAwwEc2VsZjBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABAqf\nhLhZAvUddFDlZq9Gft4Cch88VB2joe7vX33HHwRvcKyWUayMr2DQvC95cBkdviZU\nJ6zZCWRwu3207dt6CwyjaTBnMB0GA1UdDgQWBBSEz2/Xdayab7hswh98cJ2DdWOi\naDAfBgNVHSMEGDAWgBSEz2/Xdayab7hswh98cJ2DdWOiaDAPBgNVHRMBAf8EBTAD\nAQH/MBQGA1UdEQQNMAuCCWxvY2FsaG9zdDAKBggqhkjOPQQDAgNHADBEAiARQyhO\nE31Wsd8aQYIIoWlAcY83d2+tAg9FQ6SyQD3xvgIgcBb1AEEX7RLqvUoyCcfjjUZe\nej6CqADuTHeGhh5Xm9c=\n-----END CERTIFICATE-----\n"
+const CLIENT: String = "-----BEGIN CERTIFICATE-----\nMIIBoDCCAUagAwIBAgIUIiolv3DfUxrsIRv++RcfhQv3LecwCgYIKoZIzj0EAwIw\nDzENMAsGA1UEAwwEbWFpbDAgFw0yNjEyMjgwNzQ0NDNaGA8yMTA5MDIxNjA3NDQ0\nM1owDzENMAsGA1UEAwwEbWFpbDBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABMcQ\nQxRxihLei7cf7+Bm9nJ3Ne64krhTbSEBLYPmlbGHsfMkpVuRMTS2z4mQmid25nfS\njxEA4reL5Ee8OVvALuCjfjB8MB0GA1UdDgQWBBSpsjQqOcqKz2eh2uqcFmkk7fBT\nWjAfBgNVHSMEGDAWgBSpsjQqOcqKz2eh2uqcFmkk7fBTWjAPBgNVHRMBAf8EBTAD\nAQH/MBQGA1UdEQQNMAuCCWxvY2FsaG9zdDATBgNVHSUEDDAKBggrBgEFBQcDAjAK\nBggqhkjOPQQDAgNIADBFAiEAvWHjxuuCggUCgSfEfzwb1aliTO00s0nZB7Q7jmcy\nKkgCICVr468g6I7PvX/OiB94mgyxtbqSx348JPSoVXnEQtEG\n-----END CERTIFICATE-----\n"
+const LEAF: String = "-----BEGIN CERTIFICATE-----\nMIIBlzCCAT2gAwIBAgIUAp8+NsDuiu7liqiEcG5WY6FEtlMwCgYIKoZIzj0EAwIw\nDzENMAsGA1UEAwwEc2VsZjAgFw0yNjEyMjgwNzQ0NDNaGA8yMTA5MDIxNjA3NDQ0\nM1owDzENMAsGA1UEAwwEbGVhZjBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABHDx\nBJEQlHnvoMlBHrnCLojd4xRB3MG+41a0lRIs1lleNe0Ke0+2kLoY8GG/xElfN4YV\nBo44vR61FWlOE+K7rF6jdTBzMCYGA1UdEQQfMB2CCWxvY2FsaG9zdIcQAAAAAAAA\nAAAAAAAAAAAAATAJBgNVHRMEAjAAMB0GA1UdDgQWBBSLUIiP5wEzoauUZA/NuweB\nr4FakjAfBgNVHSMEGDAWgBT0UKV+4DS6vGZkFkLMdw4LA69zHTAKBggqhkjOPQQD\nAgNIADBFAiBfzN/q8usYGyqO4m+zB43fwDXsJwf0RB4XIEFVemLHHwIhAJwj4iP1\nYFDrPGbWJPecbKG8OpkfrmBBXS3Xel4J8Tof\n-----END CERTIFICATE-----\n"
+
+fn chain_of(pem: String) List<x509::Certificate> {
+    let read: List<x509::Certificate>!x509::ParseError = x509::parse_pem(pem)
+    if read.error != null {
+        panic("a bad certificate")
+    }
+    return read
+}
+
+fn judged(shown: String, root: String, name: String, at: String) ?std::IoError {
+    let roots: Roots!x509::ParseError = Roots.parse_pem(root)
+    let time: ?std::Timestamp = std::Timestamp.parse(at)
+    if roots.error != null || time == null {
+        panic("a bad root or time")
+    }
+    return check_chain(chain_of(shown), roots, name, time).error
+}
+
+const NOW: String = "2030-01-01T00:00:00Z"
+
+test "a certificate that is itself a root" {
+    for name in ["localhost", "LOCALHOST.", "x.a.test", "127.0.0.1", "::1", "[::1]", "0:0::1"] {
+        testing::expect(judged(SELF, SELF, name, NOW) == null)
+    }
+    for name in [
+        "other",
+        "a.test",
+        "x.y.a.test",
+        ".a.test",
+        "*.a.test",
+        "127.0.0.2",
+        "::2",
+        "",
+        "localhost:443",
+        "localhost/x",
+    ] {
+        testing::expect(judged(SELF, SELF, name, NOW) == std::IoError.CertificateWrongName)
+    }
+    testing::expect(
+        judged(SELF, SELF, "localhost", "2020-01-01T00:00:00Z") == std::IoError.CertificateExpired,
+    )
+    testing::expect(
+        judged(SELF, SELF, "localhost", "2110-01-01T00:00:00Z") == std::IoError.CertificateExpired,
+    )
+}
+
+test "only the very same one" {
+    testing::expect(judged(SELF, OTHER, "localhost", NOW) == std::IoError.CertificateUntrusted)
+    testing::expect(judged(OTHER, SELF, "localhost", NOW) == std::IoError.CertificateUntrusted)
+    testing::expect(judged(CLIENT, CLIENT, "localhost", NOW) == std::IoError.CertificateUntrusted)
+    // A chain is judged as before, and a root further up doesn't vouch for a stranger.
+    testing::expect(judged(LEAF, SELF, "localhost", NOW) == null)
+    testing::expect(judged(LEAF, SELF, "[::1]", NOW) == null)
+    testing::expect(judged(LEAF, LEAF, "localhost", NOW) == std::IoError.CertificateUntrusted)
+    testing::expect(judged(LEAF, OTHER, "localhost", NOW) == std::IoError.CertificateUntrusted)
+    testing::expect(
+        judged("${OTHER}${SELF}", SELF, "localhost", NOW) == std::IoError.CertificateUntrusted,
+    )
+}
+
+test "self-signed or not" {
+    testing::expect(
+        is_self_signed(chain_of(SELF)[0].raw()) && !is_self_signed(chain_of(LEAF)[0].raw()),
+    )
+    testing::expect(!is_self_signed("no certificate".bytes()) && !is_self_signed("".bytes()))
+}

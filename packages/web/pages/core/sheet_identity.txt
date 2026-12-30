@@ -1,0 +1,56 @@
+comment	another rules=2 media= title=null disabled=false old=free told, then told
+empty_text	another rules=2 media= title=null disabled=false old=free told, then told
+empty_fragment	same rules=2 media= title=null disabled=false old=owned told, then silent
+same_text	another rules=2 media= title=null disabled=false old=free told, then told
+same_data	another rules=2 media= title=null disabled=false old=free told, then told
+data	another rules=2 media= title=null disabled=false old=free told, then told
+append_nothing	another rules=2 media= title=null disabled=false old=free told, then told
+normalize	another rules=2 media= title=null disabled=false old=free told, then told
+split_normalize	another rules=2 media= title=null disabled=false old=free told, then told
+element	another rules=2 media= title=null disabled=false old=free told, then told
+in_element	another rules=2 media= title=null disabled=false old=free told, then told
+media	same rules=2 media=print title=null disabled=false old=owned told, then silent
+media_same	same rules=2 media= title=null disabled=false old=owned told, then silent
+type	another rules=2 media= title=null disabled=false old=free told, then told
+type_other	none rules=- media=- title=- disabled=- old=free told, then silent
+type_back	another rules=2 media= title=null disabled=false old=free told, then told
+type_case	another rules=2 media= title=null disabled=false old=free told, then told
+type_spaces	none rules=- media=- title=- disabled=- old=free told, then silent
+title	same rules=2 media= title=t disabled=false old=owned told, then silent
+class	same rules=2 media= title=null disabled=false old=owned told, then silent
+nonce	same rules=2 media= title=null disabled=false old=owned told, then silent
+moved	another rules=2 media= title=null disabled=false old=free told, then told
+removed	none rules=- media=- title=- disabled=- old=free told, then silent
+rule_then_same	another rules=2 media= title=null disabled=false old=free told, then told
+twice	another rules=4 media= title=null disabled=false old=free told, then told
+disabled_then_text	another rules=3 media= title=null disabled=false old=free told, then told
+svg comment	another rules=2 media=all title=null disabled=false old=free silent, then silent
+svg empty_text	another rules=2 media=all title=null disabled=false old=free silent, then silent
+svg empty_fragment	same rules=2 media=all title=null disabled=false old=owned silent, then silent
+svg same_text	another rules=2 media=all title=null disabled=false old=free silent, then silent
+svg same_data	another rules=2 media=all title=null disabled=false old=free silent, then silent
+svg data	another rules=2 media=all title=null disabled=false old=free silent, then silent
+svg append_nothing	another rules=2 media=all title=null disabled=false old=free silent, then silent
+svg normalize	another rules=2 media=all title=null disabled=false old=free silent, then silent
+svg split_normalize	another rules=2 media=all title=null disabled=false old=free silent, then silent
+svg element	another rules=2 media=all title=null disabled=false old=free silent, then silent
+svg in_element	another rules=2 media=all title=null disabled=false old=free silent, then silent
+svg media	same rules=2 media=all title=null disabled=false old=owned silent, then silent
+svg media_same	same rules=2 media=all title=null disabled=false old=owned silent, then silent
+svg type	same rules=2 media=all title=null disabled=false old=owned silent, then silent
+svg type_other	same rules=2 media=all title=null disabled=false old=owned silent, then silent
+svg type_back	same rules=2 media=all title=null disabled=false old=owned silent, then silent
+svg type_case	same rules=2 media=all title=null disabled=false old=owned silent, then silent
+svg type_spaces	same rules=2 media=all title=null disabled=false old=owned silent, then silent
+svg title	same rules=2 media=all title=t disabled=false old=owned silent, then silent
+svg class	same rules=2 media=all title=null disabled=false old=owned silent, then silent
+svg nonce	same rules=2 media=all title=null disabled=false old=owned silent, then silent
+svg moved	another rules=2 media=all title=null disabled=false old=free silent, then silent
+svg removed	none rules=- media=- title=- disabled=- old=free silent, then silent
+svg rule_then_same	another rules=2 media=all title=null disabled=false old=free silent, then silent
+svg twice	another rules=4 media=all title=null disabled=false old=free silent, then silent
+svg disabled_then_text	another rules=3 media=all title=null disabled=false old=free silent, then silent
+svg attributes	text/css|all||null
+svg empty	text/css 0
+html attributes	|||null
+html empty	text/css 0

@@ -1,0 +1,37 @@
+{"job": "80198f16164f", "answer": {"steps": [null, true, "<div contenteditable=\"\"><p><br></p></div> | p:0 | input deleteContentBackward "], "errors": []}}
+{"job": "e683a8ea60db", "answer": {"steps": [null, true, "<div contenteditable=\"\"><p><br></p></div> | p:0 | input deleteContentBackward "], "errors": []}}
+{"job": "916e20a911aa", "answer": {"steps": [null, true, "<div contenteditable=\"\"><p><br></p></div> | p:0 | input deleteContentForward "], "errors": []}}
+{"job": "d67936fc113c", "answer": {"steps": [null, true, "<div contenteditable=\"\"><p>x</p><p><br></p><p>y</p></div> | p:0 | input deleteContentBackward "], "errors": []}}
+{"job": "081ff9bf55d1", "answer": {"steps": [null, true, "<div contenteditable=\"\"><p>x</p><p id=\"q\"><br></p><p>y</p></div> | p:0 | input deleteContentBackward "], "errors": []}}
+{"job": "56d2c162b4ef", "answer": {"steps": [null, true, "<div contenteditable=\"\"><section><p><br></p></section></div> | p:0 | input deleteContentBackward "], "errors": []}}
+{"job": "36d4d8a74091", "answer": {"steps": [null, true, "<div contenteditable=\"\"><section><p><br></p><p>y</p></section></div> | p:0 | input deleteContentBackward "], "errors": []}}
+{"job": "b70a83f762ef", "answer": {"steps": [null, true, "<div contenteditable=\"\"><h1><br></h1></div> | h1:0 | input deleteContentBackward "], "errors": []}}
+{"job": "699edf37d226", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li><br></li></ul></div> | li:0 | input deleteContentBackward "], "errors": []}}
+{"job": "23ed810470c7", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li><br></li><li>y</li></ul></div> | li:0 | input deleteContentBackward "], "errors": []}}
+{"job": "a7021feb567e", "answer": {"steps": [null, true, "<div contenteditable=\"\"><table><tbody><tr><td><br></td></tr></tbody></table></div> | td:0 | input deleteContentBackward "], "errors": []}}
+{"job": "2d8886561727", "answer": {"steps": [null, true, "<div contenteditable=\"\"><p><br></p></div> | p:0 | input deleteContentBackward "], "errors": []}}
+{"job": "931f08586dab", "answer": {"steps": [null, true, "<div contenteditable=\"\"><p><img></p></div> | p:1 | input deleteContentBackward "], "errors": []}}
+{"job": "f4a46ece904b", "answer": {"steps": [null, true, "<div contenteditable=\"\"><p><br></p></div> | p:0 | input deleteContentBackward "], "errors": []}}
+{"job": "3d604c3405ed", "answer": {"steps": [null, true, "<div contenteditable=\"\"><p><br></p></div> | p:0 | input deleteContentBackward "], "errors": []}}
+{"job": "9bbe48eeba68", "answer": {"steps": [null, true, "<div contenteditable=\"\"><p><br></p></div> | p:0 | input deleteContentBackward "], "errors": []}}
+{"job": "57a89fd4b0c8", "answer": {"steps": [null, true, "<div contenteditable=\"\"><p><br></p></div> | p:0 | input deleteContentBackward "], "errors": []}}
+{"job": "01f97892385c", "answer": {"steps": [null, true, "<div contenteditable=\"\"><p><br></p></div> | p:0 | input deleteContentBackward "], "errors": []}}
+{"job": "1648bf640468", "answer": {"steps": [null, true, "<div contenteditable=\"\"><p>z</p></div> | #z:0 | input deleteContentBackward "], "errors": []}}
+{"job": "932d41f118d6", "answer": {"steps": [null, true, "<div contenteditable=\"\"><p><br></p></div> | p:0 | input deleteContentBackward "], "errors": []}}
+{"job": "ee0a88fa5169", "answer": {"steps": [null, true, "<div contenteditable=\"\"><p>x</p><p><br></p><p>z</p></div> | p:0 | input deleteContentBackward "], "errors": []}}
+{"job": "625bf5c715b1", "answer": {"steps": [null, true, "<div contenteditable=\"\"><p><br></p></div> | p:0 | input deleteContentBackward "], "errors": []}}
+{"job": "d2ae656c7435", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div class=\"a\"><br></div></div> | div:0 | input deleteContentBackward "], "errors": []}}
+{"job": "3b162c7ffb4c", "answer": {"steps": [null, true, "<div contenteditable=\"\"><p><br></p></div> | p:0 | input deleteContentBackward "], "errors": []}}
+{"job": "eb85f3796787", "answer": {"steps": [null, true, true, "<div contenteditable=\"\"><p>x</p></div> | #x:1 | input deleteContentBackward ; input insertText "], "errors": []}}
+{"job": "5747bd6b5130", "answer": {"steps": [null, true, "<div contenteditable=\"\"><p><img>x</p></div> | #x:1 | input insertText "], "errors": []}}
+{"job": "aa3dedae9735", "answer": {"steps": [null, true, "<div contenteditable=\"\"><p>x</p></div> | #x:1 | input insertText "], "errors": []}}
+{"job": "1902b5ed6c4e", "answer": {"steps": [null, true, "<div contenteditable=\"\"><p><br></p><p><br></p></div> | p:0 | input insertParagraph "], "errors": []}}
+{"job": "80c3d88ab9fc", "answer": {"steps": [null, true, "<div contenteditable=\"\"><p>ac</p></div> | #ac:1 | input deleteContentBackward "], "errors": []}}
+{"job": "0341d87cfc16", "answer": {"steps": [null, true, "<div contenteditable=\"\"><p>c</p></div> | #c:0 | input deleteContentBackward "], "errors": []}}
+{"job": "d5d5ba5b1f36", "answer": {"steps": [null, true, "<div contenteditable=\"\"><p><br></p></div> | p:0 | input deleteContentBackward "], "errors": []}}
+{"job": "0cfdf6397e4e", "answer": {"steps": [null, true, "<div contenteditable=\"\"><br></div> | div:0 | input deleteContentBackward "], "errors": []}}
+{"job": "5f065cfa8e89", "answer": {"steps": [null, true, "<div contenteditable=\"\"><p>b</p></div> | #b:0 | input deleteContentBackward "], "errors": []}}
+{"job": "aa0579183385", "answer": {"steps": [null, true, "<div contenteditable=\"\"><p><a href=\"x\">oo</a></p></div> | #oo:0 | input deleteContentBackward "], "errors": []}}
+{"job": "54d3e98297df", "answer": {"steps": [null, true, "<div contenteditable=\"\"><br></div> | div:0 | input deleteContentBackward "], "errors": []}}
+{"job": "9784f2bc96b8", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><br></ul></div> | ul:0 | input deleteContentBackward "], "errors": []}}
+{"job": "423aef9b0463", "answer": {"steps": [null, true, "<div contenteditable=\"\"><p>x</p><br><p>y</p></div> | div:1 | input deleteContentBackward "], "errors": []}}

@@ -1,0 +1,68 @@
+import net::url
+import std::testing
+
+fn read(address: String) String {
+    let u: ?url::Url = url::Url.parse(address, null)
+    if u == null {
+        return "no URL"
+    }
+    let d: ?Data = parse(u)
+    if d == null {
+        return "nothing"
+    }
+    return "${d.kind.serialize()}|${String.over(d.bytes)}"
+}
+
+test "data addresses" {
+    testing::expect(read("data:,a%20b#c") == "text/plain;charset=US-ASCII|a b")
+    testing::expect(read("data:text/HTML;charset=utf-8;x=y,<b>") == "text/html;charset=utf-8|<b>")
+    testing::expect(read("data:;base64,e H l 6") == "text/plain;charset=US-ASCII|xyz")
+    testing::expect(read("data:x;base64,e") == "nothing" && read("data:x") == "nothing")
+}
+
+test "blobs in parts" {
+    let whole: ?Answer = answer_of_blob("video/mp4", 10, null)
+    testing::expect(whole != null && whole.status == 200 && whole.to == 10)
+    let part: ?Answer = answer_of_blob("video/mp4", 10, "bytes=2-4")
+    testing::expect(part != null && part.status == 206 && part.from == 2 && part.to == 5)
+    testing::expect(part != null && part.headers.get("content-range") == "bytes 2-4/10")
+    let tail: ?Answer = answer_of_blob("", 10, "bytes=-3")
+    testing::expect(tail != null && tail.from == 7 && tail.to == 10)
+    testing::expect(answer_of_blob("", 10, "bytes=10-") == null)
+    let spaced: ?Answer = answer_of_blob("", 10, "bytes \t= 2 -\t4 ")
+    testing::expect(spaced != null && spaced.from == 2 && spaced.to == 5)
+    let comma: ?Answer = answer_of_blob("", 10, "bytes=0-5,")
+    testing::expect(comma != null && comma.to == 6)
+    testing::expect(answer_of_blob("", 10, "bytes=0-1, 3-") == null)
+    for wrong in ["", "bytes", "byte=0-", "bytes=-", "bytes=-0", "bytes=5-2", "bytes=a-"] {
+        let whole_again: ?Answer = answer_of_blob("", 10, wrong)
+        testing::expect(whole_again != null && whole_again.status == 200 && whole_again.to == 10)
+    }
+    let origin: ?url::Url = url::Url.parse("https://a.test", null)
+    if origin != null {
+        testing::expect(
+            blob_address(
+                origin.origin(),
+                [_]u8([
+                    255,
+                    255,
+                    255,
+                    255,
+                    255,
+                    255,
+                    255,
+                    255,
+                    255,
+                    255,
+                    255,
+                    255,
+                    255,
+                    255,
+                    255,
+                    255,
+                ]),
+            )
+            == "blob:https://a.test/ffffffff-ffff-4fff-bfff-ffffffffffff",
+        )
+    }
+}

@@ -1,0 +1,140 @@
+// The parts of the built-in controls, `::-webkit-slider-thumb` and its like, where rules of the
+// page give them styles.
+
+import css
+import dom
+import dom::names
+import layout
+import std::math
+
+struct ExpectedPart {
+    node: dom::NodeId,
+    name: String,
+    rect: [4]f64,
+}
+
+fn part_name(which: css::PseudoElement) String {
+    match which {
+        css::PseudoElement.SliderContainer => return "-webkit-slider-container"
+        css::PseudoElement.SliderTrack => return "-webkit-slider-runnable-track"
+        css::PseudoElement.SliderThumb => return "-webkit-slider-thumb"
+        css::PseudoElement.FieldContainer => return "-webkit-textfield-decoration-container"
+        css::PseudoElement.SpinButton => return "-webkit-inner-spin-button"
+        css::PseudoElement.SearchCancelButton => return "-webkit-search-cancel-button"
+        css::PseudoElement.PickerIndicator => return "-webkit-calendar-picker-indicator"
+        css::PseudoElement.DatetimeEdit => return "-webkit-datetime-edit"
+        css::PseudoElement.DatetimeFields => return "-webkit-datetime-edit-fields-wrapper"
+        css::PseudoElement.DatetimeText => return "-webkit-datetime-edit-text"
+        css::PseudoElement.DatetimeAmPm => return "-webkit-datetime-edit-ampm-field"
+        css::PseudoElement.DatetimeDay => return "-webkit-datetime-edit-day-field"
+        css::PseudoElement.DatetimeHour => return "-webkit-datetime-edit-hour-field"
+        css::PseudoElement.DatetimeMillisecond => return "-webkit-datetime-edit-millisecond-field"
+        css::PseudoElement.DatetimeMinute => return "-webkit-datetime-edit-minute-field"
+        css::PseudoElement.DatetimeMonth => return "-webkit-datetime-edit-month-field"
+        css::PseudoElement.DatetimeSecond => return "-webkit-datetime-edit-second-field"
+        css::PseudoElement.DatetimeWeek => return "-webkit-datetime-edit-week-field"
+        css::PseudoElement.DatetimeYear => return "-webkit-datetime-edit-year-field"
+        css::PseudoElement.ColorSwatchWrapper => return "-webkit-color-swatch-wrapper"
+        css::PseudoElement.ColorSwatch => return "-webkit-color-swatch"
+        css::PseudoElement.ProgressInner => return "-webkit-progress-inner-element"
+        css::PseudoElement.ProgressBar => return "-webkit-progress-bar"
+        css::PseudoElement.ProgressValue => return "-webkit-progress-value"
+        css::PseudoElement.MeterInner => return "-webkit-meter-inner-element"
+        css::PseudoElement.MeterBar => return "-webkit-meter-bar"
+        css::PseudoElement.MeterOptimum => return "-webkit-meter-optimum-value"
+        css::PseudoElement.MeterSuboptimum => return "-webkit-meter-suboptimum-value"
+        css::PseudoElement.MeterEvenLessGood => return "-webkit-meter-even-less-good-value"
+        _ => return "?"
+    }
+}
+
+fn list_parts(t: layout::Tree, b: layout::BoxId, out: mut List<layout::BoxId>) {
+    var c: layout::BoxId = t.first(b)
+    for c != 0 {
+        if t.control_part(c) != null {
+            out->push(c)
+        }
+        list_parts(t, c, mut out)
+        c = t.next(c)
+    }
+}
+
+// How many parts are missing, too many or elsewhere. A control that `css` gave no styles for its
+// parts is right as it is.
+fn (p: Page).count_wrong_parts(l: layout::Layout, shows: bool, out: mut String) u32 {
+    var wrong: u32 = 0
+    var at: usize = 0
+    for e in p.expected {
+        let node: dom::NodeId = e.node
+        let is_control: bool = (
+            p.dom.is_html(node, names::INPUT)
+            || p.dom.is_html(node, names::PROGRESS)
+            || p.dom.is_html(node, names::METER)
+        )
+        if !is_control {
+            continue
+        }
+        var end: usize = at
+        for end < p.parts.len() && p.parts[end].node == node {
+            end += 1
+        }
+        let theirs: []ExpectedPart = p.parts[at..<end]
+        at = end
+        var ours = List<layout::BoxId>.new()
+        list_parts(l.tree, l.tree.box_of(node), mut ours)
+        if ours.len() == 0 {
+            continue
+        }
+        for i in 0..<math::max(ours.len(), theirs.len()) {
+            let our_name: String
+            let our_rect: [4]f64
+            if i < ours.len() {
+                our_name = part_name(
+                    l.tree.control_part(ours[i]) ?? css::PseudoElement.None,
+                ).clone()
+                our_rect = part_rect(l, ours[i])
+            } else {
+                our_name = "nothing"
+                our_rect = [0.0, 0.0, 0.0, 0.0]
+            }
+            let name: String
+            let rect: [4]f64
+            if i < theirs.len() {
+                name = theirs[i].name.clone()
+                rect = theirs[i].rect
+            } else {
+                name = "nothing"
+                rect = [0.0, 0.0, 0.0, 0.0]
+            }
+            if our_name == name && close(our_rect, rect) {
+                continue
+            }
+            wrong += 1
+            if shows {
+                out->append(
+                    "    part ours ${our_name} ${written(our_rect)} theirs ${name} ${written(rect)}\n",
+                )
+            }
+        }
+    }
+    return wrong
+}
+
+// As `getBoundingClientRect()` does: rects without a size count only while there is no other.
+fn part_rect(l: layout::Layout, b: layout::BoxId) [4]f64 {
+    var quads = List<layout::Quad>.new()
+    l.append_quads(b, mut quads)
+    var out: [_]f64 = [0.0, 0.0, 0.0, 0.0]
+    for q in quads {
+        let r: layout::Bounds = q.bounds()
+        if out[0] == out[2] || out[1] == out[3] {
+            out = [r.x, r.y, r.x + r.w, r.y + r.h]
+        } else if r.w != 0.0 && r.h != 0.0 {
+            out[0] = math::min(out[0], r.x)
+            out[1] = math::min(out[1], r.y)
+            out[2] = math::max(out[2], r.x + r.w)
+            out[3] = math::max(out[3], r.y + r.h)
+        }
+    }
+    return [out[0], out[1], out[2] - out[0], out[3] - out[1]]
+}

@@ -1,0 +1,158 @@
+import jsvm
+
+// `Object.prototype`.
+
+pub fn install_object_prototype(vm: mut Vm) {
+    let p: Value = vm.intrinsic(jsvm::Intrinsic.ObjectPrototype)
+    method(mut vm, p, "__defineGetter__", 2, define_getter)
+    method(mut vm, p, "__defineSetter__", 2, define_setter)
+    method(mut vm, p, "hasOwnProperty", 1, has_own_property)
+    method(mut vm, p, "__lookupGetter__", 1, lookup_getter)
+    method(mut vm, p, "__lookupSetter__", 1, lookup_setter)
+    method(mut vm, p, "isPrototypeOf", 1, is_prototype_of)
+    method(mut vm, p, "propertyIsEnumerable", 1, property_is_enumerable)
+    method(mut vm, p, "toString", 0, object_to_string)
+    vm.library.roots[R_OBJECT_TO_STRING] = own_value(vm, p, K_TO_STRING)
+    method(mut vm, p, "valueOf", 0, object_value_of)
+    accessor(mut vm, p, "__proto__", get_proto, set_proto)
+    method(mut vm, p, "toLocaleString", 0, object_to_locale_string)
+}
+
+fn define_accessor(
+    vm: mut Vm,
+    host: mut Host,
+    args: Args,
+    name: String,
+    setter: bool,
+) Value!Thrown {
+    let o: Value = try this_object(mut vm, mut host, args)
+    let f: Value = vm.arg(args, 1)
+    if !vm.is_callable(f) {
+        return vm->throw_type("Object.prototype.${name}: Expecting function")
+    }
+    let key: Key = try vm->to_key(mut host, vm.arg(args, 0))
+    var change = jsvm::PropertyChange{ enumerable: true, configurable: true, .. }
+    if setter {
+        change.setter = f
+    } else {
+        change.getter = f
+    }
+    try define_or_throw(mut vm, mut host, o, key, change)
+    return UNDEFINED
+}
+
+fn define_getter(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try define_accessor(mut vm, mut host, args, "__defineGetter__", false)
+}
+
+fn define_setter(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try define_accessor(mut vm, mut host, args, "__defineSetter__", true)
+}
+
+fn lookup_accessor(vm: mut Vm, host: mut Host, args: Args, setter: bool) Value!Thrown {
+    var at: Value = try this_object(mut vm, mut host, args)
+    let key: Key = try vm->to_key(mut host, vm.arg(args, 0))
+    for at.is_object() {
+        let p: ?jsvm::Property = try vm->own_property(mut host, at, key)
+        if p != null {
+            if !p.is_accessor() {
+                return UNDEFINED
+            }
+            if setter {
+                return p.setter
+            }
+            return p.getter
+        }
+        at = try vm->prototype_of(mut host, at)
+    }
+    return UNDEFINED
+}
+
+fn lookup_getter(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try lookup_accessor(mut vm, mut host, args, false)
+}
+
+fn lookup_setter(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try lookup_accessor(mut vm, mut host, args, true)
+}
+
+fn has_own_property(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let key: Key = try vm->to_key(mut host, vm.arg(args, 0))
+    let o: Value = try this_object(mut vm, mut host, args)
+    return jsvm::Value.boolean(try vm->has_own(mut host, o, key))
+}
+
+fn is_prototype_of(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: Value = vm.arg(args, 0)
+    if !v.is_object() {
+        return FALSE
+    }
+    let o: Value = try this_object(mut vm, mut host, args)
+    var at: Value = try vm->prototype_of(mut host, v)
+    for at.is_object() {
+        if at == o {
+            return TRUE
+        }
+        at = try vm->prototype_of(mut host, at)
+    }
+    return FALSE
+}
+
+fn property_is_enumerable(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let key: Key = try vm->to_key(mut host, vm.arg(args, 0))
+    let o: Value = try this_object(mut vm, mut host, args)
+    let p: ?jsvm::Property = try vm->own_property(mut host, o, key)
+    return jsvm::Value.boolean(p != null && (p.attributes & jsvm::ENUMERABLE) != 0)
+}
+
+// `Object.prototype.toString` of any value.
+pub fn class_text(vm: mut Vm, host: mut Host, v: Value) String!Thrown {
+    if v.is_undefined() {
+        return "[object Undefined]"
+    }
+    if v.is_null() {
+        return "[object Null]"
+    }
+    let o: Value = try vm->to_object(mut host, v)
+    let is_list: bool = try is_array_like_array(mut vm, o)
+    let tagged: Value = try vm->get(mut host, o, S_TO_STRING_TAG)
+    if tagged.is_string() {
+        return "[object ${vm.text(tagged)}]"
+    }
+    if is_list {
+        return "[object Array]"
+    }
+    return "[object ${builtin_tag(vm, o)}]"
+}
+
+fn object_to_string(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let text: String = try class_text(mut vm, mut host, args.this)
+    return vm->string(text)
+}
+
+fn object_value_of(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try this_object(mut vm, mut host, args)
+}
+
+fn object_to_locale_string(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    if args.this.is_nullish() {
+        return null_receiver(mut vm, "Object.prototype.toLocaleString")
+    }
+    return try invoke(mut vm, mut host, args.this, K_TO_STRING, [])
+}
+
+fn get_proto(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = try this_object(mut vm, mut host, args)
+    return try vm->prototype_of(mut host, o)
+}
+
+fn set_proto(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    if args.this.is_nullish() {
+        return null_receiver(mut vm, "Object.prototype.__proto__")
+    }
+    let proto: Value = vm.arg(args, 0)
+    if args.this.is_object() && (proto.is_object() || proto.is_null()) {
+        try set_prototype_or_throw(mut vm, mut host, args.this, proto)
+    }
+    return UNDEFINED
+}

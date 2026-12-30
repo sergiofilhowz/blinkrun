@@ -1,0 +1,41 @@
+import std
+import std::fs
+import std::testing
+
+fn media_info(name: String, io: std::Io) ?MediaInfo {
+    let bytes: String!std::IoError = media_text(name, io)
+    if bytes.error != null {
+        panic("no ${name}: ${bytes.error}")
+    }
+    return read_media(bytes.bytes(), true)
+}
+
+fn media_text(name: String, io: std::Io) String!std::IoError {
+    var file: fs::FileReader = try fs::FileReader.open("../pages/files/${name}", io)
+    return try file->read_all(1_000_000, io)
+}
+
+test "what files of sound and video say of themselves" (io: std::Io) {
+    var out = ""
+    for name in ["v.webm", "v.mp4", "a.wav", "a.ogg", "a.mp3", "a.flac", "a.m4a", "junk.webm"] {
+        let it: ?MediaInfo = media_info(name, io)
+        if it == null {
+            out->append("${name} -\n")
+        } else {
+            out->append(
+                "${name} ${it.duration} ${it.width}x${it.height} ${it.has_video} ${it.has_audio}\n",
+            )
+        }
+    }
+    testing::expect(out == """
+        v.webm 2.006 64x48 true true
+        v.mp4 2.0 64x48 true true
+        a.wav 1.5 0x0 false true
+        a.ogg 1.5 0x0 false true
+        a.mp3 1.5 0x0 false true
+        a.flac 1.5 0x0 false true
+        a.m4a 1.5 0x0 false true
+        junk.webm -
+
+        """)
+}

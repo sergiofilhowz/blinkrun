@@ -1,0 +1,1416 @@
+// Changes random pages step by step, brings their layout up to date, and compares it with a new
+// layout of the same page.
+//
+// Usage: churn <fonts> <first seed> <seeds> [steps] [-v]
+//        churn <fonts> --time <sheet.css of a Tailwind application> <rows>
+//        churn <fonts> --edit <page.html> [remove <id> | text <id> <data> | style <id> <style> | put <id> <into>]...
+
+import css
+import dom
+import dom::html
+import dom::names
+import gfx
+import layout
+import std
+import std::fs
+import std::stdout
+import std::time
+
+struct Styled implements layout::StyleSource {
+    engine: css::StyleEngine,
+}
+
+pub fn (s: Styled).copy_of(within: u32, user: dom::NodeId) u32 {
+    return s.engine.copy_of(within, user)
+}
+
+pub fn (s: Styled).style_in(copy: u32, node: dom::NodeId) css::StyleId {
+    return s.engine.style_in(copy, node)
+}
+
+pub fn (s: Styled).style_of(node: dom::NodeId) css::StyleId {
+    return s.engine.style_id(node)
+}
+
+pub fn (s: Styled).pseudo_of(node: dom::NodeId, which: layout::Pseudo) css::StyleId {
+    return s.engine.pseudo_id(node, which.in_css())
+}
+
+pub fn (s: Styled).style(id: css::StyleId) css::Style in s {
+    return s.engine.style_at(id)
+}
+
+pub fn (s: Styled).tables() css::StyleTables in s {
+    return s.engine.tables
+}
+
+const RULES: [147]String = [
+    "display:none",
+    "display:block",
+    "display:inline",
+    "display:inline-block",
+    "display:flex",
+    "display:inline-flex",
+    "display:grid",
+    "display:contents",
+    "display:flow-root",
+    "display:list-item",
+    "display:table",
+    "display:table-cell",
+    "flex-direction:column",
+    "flex-wrap:wrap",
+    "flex:1",
+    "flex-shrink:0",
+    "flex-basis:0",
+    "align-items:center",
+    "align-items:baseline",
+    "justify-content:space-between",
+    "align-self:flex-end",
+    "order:1",
+    "gap:8px",
+    "grid-template-columns:repeat(3,minmax(0,1fr))",
+    "grid-template-columns:auto 1fr",
+    "grid-column:span 2",
+    "position:relative",
+    "position:absolute",
+    "position:fixed",
+    "position:sticky;top:0",
+    "top:4px;left:10%",
+    "inset:0",
+    "right:0;bottom:0",
+    "z-index:10",
+    "float:left",
+    "float:right",
+    "clear:both",
+    "width:50%",
+    "width:100px",
+    "width:fit-content",
+    "width:min-content",
+    "min-width:0",
+    "max-width:200px",
+    "height:40px",
+    "height:100%",
+    "min-height:60px",
+    "max-height:30px",
+    "aspect-ratio:2",
+    "margin:8px",
+    "margin:auto",
+    "margin-top:-6px",
+    "margin-bottom:12px",
+    "padding:6px",
+    "padding-left:5%",
+    "border:1px solid red",
+    "border-top:3px solid blue",
+    "box-sizing:content-box",
+    "overflow:hidden",
+    "overflow:auto",
+    "overflow-x:auto",
+    "overflow:clip",
+    "overflow:clip;overflow-clip-margin:border-box 5px",
+    "overflow:clip;overflow-clip-margin:content-box",
+    "overflow:auto;scrollbar-gutter:stable",
+    "overflow:hidden;scrollbar-gutter:stable both-edges",
+    "scrollbar-width:thin",
+    "white-space:nowrap",
+    "white-space:pre-wrap",
+    "text-overflow:ellipsis",
+    "text-align:center",
+    "field-sizing:content",
+    "appearance:none",
+    "appearance:slider-vertical",
+    "text-align:right",
+    "text-align:justify",
+    "text-indent:20px",
+    "font-size:20px",
+    "font-size:11px",
+    "font-weight:700",
+    "line-height:2",
+    "letter-spacing:2px",
+    "vertical-align:middle",
+    "vertical-align:top",
+    "color:red",
+    // No backgrounds: Blink measures the ends of lines with more care inside a box that has one,
+    // but a new background only paints, so there too lines stay as they were broken.
+    "box-shadow:0 0 4px red",
+    "opacity:0.5",
+    "visibility:hidden",
+    "transform:translateX(10px)",
+    "transform:scale(1.5)",
+    "transform:translateY(30px) rotate(9deg)",
+    "transform:translateX(200%)",
+    "transform:translate(50%, 10%) rotate(5deg);transform-box:content-box",
+    "outline:2px solid green",
+    "word-break:break-all",
+    "overflow-wrap:anywhere",
+    "direction:rtl",
+    "contain:layout",
+    "content-visibility:hidden",
+    "columns:2",
+    "columns:3;height:60px",
+    "columns:2;column-fill:auto;height:50px",
+    "column-span:all;margin:4px 0",
+    "break-before:column",
+    "break-inside:avoid",
+    "columns:3;height:60px;orphans:1;widows:1",
+    "widows:4;orphans:3",
+    "list-style:decimal inside",
+    "list-style-image:url(data:,b)",
+    "list-style:inside url(data:,a)",
+    "content:url(data:,a)",
+    "display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden",
+    "display:-webkit-box;-webkit-box-align:end;height:60px",
+    "display:inline list-item",
+    "display:inline flow-root list-item;margin:8px",
+    "display:flow-root list-item;margin:8px 20px",
+    "width:calc(60px + 0%);max-height:calc(30px + 0%)",
+    "counter-increment:one",
+    "counter-increment:one 3 list-item",
+    "counter-reset:one 20",
+    "counter-reset:one list-item 4",
+    "counter-set:one 9",
+    "contain:style",
+    "contain:content;counter-increment:one",
+    "display:list-item;list-style:lower-roman inside",
+    "quotes:'(' ')' '[[' ']]'",
+    "text-transform:uppercase",
+    "display:inline-table",
+    "display:table-row",
+    "display:table-row-group",
+    "display:table-header-group",
+    "display:table-caption",
+    "display:table-column",
+    "border-collapse:collapse",
+    "table-layout:fixed;width:300px",
+    "border-spacing:7px",
+    "caption-side:bottom",
+    "visibility:collapse",
+    "empty-cells:hide",
+    "vertical-align:bottom",
+    "text-wrap:pretty;width:160px",
+    "text-wrap:balance;width:200px",
+    "display:grid;grid-template-rows:repeat(auto-fill,30px);grid-auto-flow:column",
+    "max-height:100%",
+    "min-height:50%",
+    "display:flex;flex-flow:column wrap",
+    "width:max-content;height:90px",
+    "height:60px",
+]
+
+const MORE_RULES: [23]String = [
+    "*{box-sizing:border-box}",
+    ".b0::before{content:'before'}",
+    ".b1::before{content:counter(one) '.'}",
+    ".b2::after{content:'';display:block;height:7px}",
+    ".b3::after{content:'after';position:absolute}",
+    ".b2::before{content:url(data:,a) 'a' url(data:,b)}",
+    ".g .b3::before{content:linear-gradient(red,blue);display:block;height:9px}",
+    ".g .c74{color:blue}",
+    ".g .c37{width:70%}",
+    ".g>div{padding-top:3px}",
+    ".g .b0::before{content:'other'}",
+    ".b4::first-letter{font-size:30px;margin-left:3px}",
+    ".b5::first-letter{float:left;font-size:30px;margin-right:3px}",
+    ".g .b4::first-letter{color:red}",
+    ".g .b5::first-letter{font-size:20px}",
+    "p.b6::first-letter{text-transform:uppercase;letter-spacing:4px}",
+    ".b6::before{content:counters(one,'.') counter(list-item) open-quote;counter-increment:one}",
+    ".b6::after{content:close-quote counters(list-item,':')}",
+    ".b7::before{display:list-item;list-style-position:inside;content:counter(one,georgian);counter-reset:one 7}",
+    "li.b0::marker{content:counter(list-item) counters(one,'/')}",
+    ".b4::after{display:list-item;content:''}",
+    ".b1::after{display:list-item;content:counter(list-item);list-style:decimal}",
+    ".g .b7::before{list-style-type:disc;list-style-position:outside}",
+]
+
+// In every other page, for the parts of controls have boxes of their own only where a rule names
+// some.
+const PART_RULES: [26]String = [
+    ".p0::-webkit-slider-thumb{appearance:none;width:12px;height:24px;margin-top:-3px}",
+    ".c98 ::-webkit-slider-thumb{margin:4px}",
+    ".p1::-webkit-slider-thumb{display:none}",
+    ".p0::-webkit-slider-runnable-track{height:5px}",
+    ".g .p1::-webkit-slider-runnable-track{padding:3px}",
+    ".p2::-webkit-slider-container{padding:4px}",
+    ".p0::-webkit-inner-spin-button{appearance:none;margin:0}",
+    ".p1::-webkit-inner-spin-button{height:auto;opacity:.5}",
+    ".g .p2::-webkit-inner-spin-button{display:none}",
+    ".p0::-webkit-search-cancel-button{appearance:none;width:14px;height:20px}",
+    ".p3::-webkit-textfield-decoration-container{gap:5px;padding:2px}",
+    ".p1::-webkit-datetime-edit{padding:0 9px}",
+    ".p2::-webkit-datetime-edit-text{display:none}",
+    ".g .p2::-webkit-datetime-edit-text{display:block}",
+    ".p3::-webkit-datetime-edit-year-field{font-size:30px}",
+    ".p3::-webkit-datetime-edit-hour-field{padding:0 7px}",
+    ".p2::-webkit-calendar-picker-indicator{display:none}",
+    ".p0::-webkit-calendar-picker-indicator{width:30px}",
+    ".p0::-webkit-color-swatch-wrapper{padding:0}",
+    ".p1::-webkit-color-swatch{border-width:5px}",
+    ".p2::-webkit-color-swatch-wrapper{display:none}",
+    ".p0::-webkit-progress-bar{height:5px}",
+    ".p1::-webkit-progress-value{border:2px solid}",
+    ".p0::-webkit-meter-bar{height:7px}",
+    ".p1::-webkit-meter-optimum-value{padding:3px}",
+    ".p2::-webkit-meter-inner-element{display:none}",
+]
+
+const TAGS: [40]String = [
+    "div",
+    "div",
+    "div",
+    "div",
+    "section",
+    "p",
+    "span",
+    "span",
+    "b",
+    "a",
+    "ul",
+    "ol",
+    "li",
+    "button",
+    "input",
+    "input",
+    "input",
+    "progress",
+    "meter",
+    "datalist",
+    "textarea",
+    "img",
+    "object",
+    "object",
+    "embed",
+    "svg",
+    "h2",
+    "details",
+    "summary",
+    "select",
+    "option",
+    "optgroup",
+    "fieldset",
+    "legend",
+    "table",
+    "table",
+    "tr",
+    "td",
+    "col",
+    "hr",
+]
+
+const WORDS: [16]String = [
+    "the ",
+    "quick ",
+    "brown",
+    " fox",
+    " jumps over",
+    "\n",
+    " ",
+    "a",
+    " lazy dog",
+    "incomprehensibility",
+    " 12,345.67 ",
+    "\u{E9}t\u{E9} ",
+    "  two  spaces ",
+    "tab\tstop",
+    "- and/or ",
+    "\u{5DE}\u{5D9}\u{5DC}\u{5D4} ",
+]
+
+struct Churn {
+    d: dom::Dom,
+    document: dom::NodeId,
+    body: dom::NodeId,
+    states: css::NodeStates,
+    styled: Styled,
+    contents: layout::Contents,
+    layout: layout::Layout,
+    // The styles of the nodes after the last update.
+    known: List<css::StyleId>,
+    known_pseudos: Map<u64, css::StyleId>,
+    // The shadow roots that were made.
+    roots: List<dom::NodeId>,
+    seed: u64,
+    log: String,
+}
+
+fn (c: mut Churn)->next() u64 {
+    // SplitMix64
+    c.seed = c.seed +% 0x9E37_79B9_7F4A_7C15
+    var z: u64 = c.seed
+    z = (z ^ (z >> 30)) *% 0xBF58_476D_1CE4_E5B9
+    z = (z ^ (z >> 27)) *% 0x94D0_49BB_1331_11EB
+    return z ^ (z >> 31)
+}
+
+fn (c: mut Churn)->below(n: usize) usize {
+    return usize(c->next() % u64(n))
+}
+
+fn (c: mut Churn)->class() String {
+    let which: usize = c->below(RULES.len() + 17)
+    if which >= RULES.len() + 9 {
+        return "p${(which - RULES.len() - 9) / 2}"
+    }
+    if which >= RULES.len() {
+        if which == RULES.len() + 8 {
+            return "g"
+        }
+        return "b${which - RULES.len()}"
+    }
+    return "c${which}"
+}
+
+fn (c: mut Churn)->classes(most: usize) String {
+    var out = ""
+    for i in 0..<c->below(most + 1) {
+        if i > 0 {
+            out->append(" ")
+        }
+        out->append(c->class())
+    }
+    return out
+}
+
+fn (c: mut Churn)->text() String {
+    var out = ""
+    for _ in 0..<(c->below(6) + 1) {
+        out->append(WORDS[c->below(WORDS.len())])
+    }
+    return out
+}
+
+fn (c: mut Churn)->element(depth: usize) dom::NodeId {
+    let tag: String = TAGS[c->below(TAGS.len())]
+    let namespace: dom::Namespace
+    if tag == "svg" {
+        namespace = dom::Namespace.Svg
+    } else {
+        namespace = dom::Namespace.Html
+    }
+    let node: dom::NodeId = c.d->create_element(c.document, namespace, c.d.atoms->intern(tag))
+    let classes: String = c->classes(4)
+    c.d->set_attribute(node, names::CLASS, own classes)
+    if tag == "svg" {
+        c->draw(node, depth)
+        return node
+    }
+    if tag == "input" || tag == "textarea" {
+        if tag == "input" && c->below(2) == 0 {
+            c.d->set_attribute(node, names::TYPE, TYPES[c->below(TYPES.len())].clone())
+        }
+        if c->below(2) == 0 {
+            c.d->set_attribute(node, names::PLACEHOLDER, c->text())
+        }
+        if c->below(3) == 0 {
+            c.d->set_attribute(node, names::LIST, "list")
+        }
+        return node
+    }
+    if tag == "progress" || tag == "meter" {
+        c.d->set_attribute(node, names::VALUE, "0.${c->below(10)}")
+        return node
+    }
+    if tag == "datalist" {
+        c.d->set_attribute(node, names::ID, "list")
+        for _ in 0..<c->below(3) {
+            c.d->append(c->part(node, "option"), c.d->create_text(c.document, c->text()))
+        }
+        return node
+    }
+    if tag == "img" {
+        return node
+    }
+    if tag == "object" && c->below(3) != 0 {
+        c.contents.fallbacks->add(node)
+    }
+    if tag == "embed" {
+        c->change_embed(node)
+        return node
+    }
+    if tag == "select" && c->below(2) == 0 {
+        c.d->set_attribute(node, names::SIZE, "${c->below(4)}")
+    }
+    if tag == "table" && c->below(4) != 0 {
+        c->fill_table(node, depth)
+        return node
+    }
+    if depth > 0 {
+        for _ in 0..<c->below(5) {
+            c->grow(node, depth - 1)
+        }
+    }
+    return node
+}
+
+const TYPES: [11]String = [
+    "color",
+    "datetime-local",
+    "text",
+    "checkbox",
+    "number",
+    "submit",
+    "search",
+    "range",
+    "date",
+    "time",
+    "file",
+]
+
+fn (c: mut Churn)->part(parent: dom::NodeId, tag: String) dom::NodeId {
+    let node: dom::NodeId = c.d->create_element(
+        c.document,
+        dom::Namespace.Html,
+        c.d.atoms->intern(tag),
+    )
+    if c->below(3) == 0 {
+        let classes: String = c->classes(2)
+        c.d->set_attribute(node, names::CLASS, own classes)
+    }
+    c.d->append(parent, node)
+    return node
+}
+
+// Columns, sections, rows and cells as pages write them.
+fn (c: mut Churn)->fill_table(table: dom::NodeId, depth: usize) {
+    if c->below(3) == 0 {
+        let caption: dom::NodeId = c->part(table, "caption")
+        c.d->append(caption, c.d->create_text(c.document, c->text()))
+    }
+    let columns: usize = c->below(4) + 1
+    if c->below(3) == 0 {
+        let group: dom::NodeId = c->part(table, "colgroup")
+        for _ in 0..<columns {
+            c->part(group, "col")
+        }
+    }
+    for _ in 0..<(c->below(2) + 1) {
+        let section: dom::NodeId = c->part(table, "tbody")
+        for _ in 0..<(c->below(3) + 1) {
+            let row: dom::NodeId = c->part(section, "tr")
+            for _ in 0..<columns {
+                let cell: dom::NodeId = c->part(row, "td")
+                c->span(cell)
+                if depth > 0 {
+                    c->grow(cell, depth - 1)
+                } else {
+                    c.d->append(cell, c.d->create_text(c.document, c->text()))
+                }
+            }
+        }
+    }
+}
+
+// What a cell says about its place, now and then.
+fn (c: mut Churn)->span(cell: dom::NodeId) {
+    match c->below(12) {
+        0 => c.d->set_attribute(cell, names::COLSPAN, "${c->below(4)}")
+        1 => c.d->set_attribute(cell, names::ROWSPAN, "${c->below(4)}")
+        2 => c.d->set_attribute(cell, names::NOWRAP, "")
+        _ => {}
+    }
+}
+
+// A text inside a drawing, now and then.
+fn (c: mut Churn)->draw(svg: dom::NodeId, depth: usize) {
+    if c->below(2) == 0 {
+        return
+    }
+    if c->below(2) == 0 {
+        c.d->set_attribute(svg, names::CAMEL_VIEW_BOX, "0 0 50 40")
+    }
+    var at: dom::NodeId = svg
+    for name in ["g", "text", "tspan"] {
+        let inner: dom::NodeId = c.d->create_element(
+            c.document,
+            dom::Namespace.Svg,
+            c.d.atoms->intern(name),
+        )
+        c.d->append(at, inner)
+        at = inner
+        if name != "g" {
+            c.d->set_attribute(inner, names::TAG_X, "${c->below(40)}")
+            c.d->append(inner, c.d->create_text(c.document, c->text()))
+        }
+    }
+    if c->below(2) == 0 {
+        // Text along a path of the same drawing.
+        let path: dom::NodeId = c.d->create_element(
+            c.document,
+            dom::Namespace.Svg,
+            c.d.atoms->intern("path"),
+        )
+        c.d->set_attribute(path, names::ID, "path${path}")
+        c.d->set_attribute(path, names::TAG_D, "M5 30C20 ${c->below(40)} 30 5 60 30")
+        c.d->append(svg, path)
+        let along: dom::NodeId = c.d->create_element(
+            c.document,
+            dom::Namespace.Svg,
+            names::CAMEL_TEXT_PATH,
+        )
+        c.d->set_attribute(along, names::HREF, "#path${path}")
+        c.d->append(along, c.d->create_text(c.document, c->text()))
+        c.d->append(at, along)
+    }
+    if depth == 0 || c->below(2) == 0 {
+        return
+    }
+    let foreign: dom::NodeId = c.d->create_element(
+        c.document,
+        dom::Namespace.Svg,
+        names::CAMEL_FOREIGN_OBJECT,
+    )
+    c.d->set_attribute(foreign, names::WIDTH, "${c->below(90)}%")
+    c.d->set_attribute(foreign, names::HEIGHT, "${c->below(60)}")
+    if c->below(2) == 0 {
+        c.d->append(svg, foreign)
+    } else {
+        c.d->append(c.d.node(svg).first_child, foreign)
+    }
+    for _ in 0..<c->below(3) {
+        c->grow(foreign, depth - 1)
+    }
+}
+
+fn (c: mut Churn)->grow(parent: dom::NodeId, depth: usize) {
+    let made: dom::NodeId
+    if c->below(3) == 0 {
+        made = c.d->create_text(c.document, c->text())
+    } else {
+        made = c->element(depth)
+    }
+    c.d->append(parent, made)
+}
+
+// Six built-in controls whose parts the rules name, and a list for them.
+fn (c: mut Churn)->add_controls() {
+    for kind in ["input", "input", "input", "input", "progress", "meter"] {
+        let made: dom::NodeId = c->part(c.body, kind)
+        c.d->set_attribute(made, names::CLASS, "p${c->below(4)} p${c->below(4)}")
+        if kind == "input" {
+            c.d->set_attribute(made, names::TYPE, PART_TYPES[c->below(PART_TYPES.len())].clone())
+            c->toggle(made, names::LIST, "list")
+        } else {
+            c.d->set_attribute(made, names::VALUE, "0.${c->below(10)}")
+        }
+    }
+    let list: dom::NodeId = c->part(c.body, "datalist")
+    c.d->set_attribute(list, names::ID, "list")
+    c.d->append(c->part(list, "option"), c.d->create_text(c.document, c->text()))
+}
+
+const PART_TYPES: [8]String = [
+    "range",
+    "range",
+    "number",
+    "search",
+    "date",
+    "time",
+    "color",
+    "text",
+]
+
+// Some element, or text, in the body.
+fn (c: mut Churn)->some(is_text: bool) dom::NodeId {
+    var all = List<dom::NodeId>.new()
+    var n: dom::NodeId = c.d.next_in_tree(c.body, c.body)
+    for n != 0 {
+        if c.d.is_text(n) == is_text {
+            all->push(n)
+        }
+        n = c.d.next_in_tree(n, c.body)
+    }
+    for root in c.roots {
+        if !c.d.node(root).connected {
+            continue
+        }
+        n = c.d.next_in_tree(root, root)
+        for n != 0 {
+            if c.d.is_text(n) == is_text {
+                all->push(n)
+            }
+            n = c.d.next_in_tree(n, root)
+        }
+    }
+    if all.len() == 0 {
+        return 0
+    }
+    return all[c->below(all.len())]
+}
+
+// Whether a node is another one or around it, also from outside of shadow roots.
+fn (c: Churn).is_around(node: dom::NodeId, inner: dom::NodeId) bool {
+    var n: dom::NodeId = inner
+    for n != 0 {
+        if n == node {
+            return true
+        }
+        let it: dom::Node = c.d.node(n)
+        if it.kind == dom::NodeKind.ShadowRoot {
+            n = it.host
+        } else {
+            n = it.parent
+        }
+    }
+    return false
+}
+
+fn (c: Churn).holds(node: dom::NodeId) bool {
+    let name: String = c.d.name_text(node)
+    return (
+        name != "input"
+        && name != "img"
+        && name != "embed"
+        && name != "textarea"
+        && (c.d.node(node).namespace == dom::Namespace.Html || name == "foreignObject")
+    )
+}
+
+fn (c: mut Churn)->change() {
+    let node: dom::NodeId = c->some(false)
+    match c->below(16) {
+        0, 1 => {
+            let text: dom::NodeId = c->some(true)
+            if text != 0 {
+                let data: String = c->text()
+                c.log->append("text ${text} = '${data}'\n")
+                c.d->set_data(text, data)
+            }
+        }
+        2, 3, 4, 5, 6 => {
+            if node != 0 {
+                let classes: String
+                if c->below(3) == 0 {
+                    classes = c->classes(4)
+                } else {
+                    // One class more or one less.
+                    let before: String = (c.d.attribute(node, names::CLASS) ?? "").clone()
+                    if c->below(2) == 0 {
+                        classes = "${before} ${c->class()}"
+                    } else {
+                        let cut: ?std::Cut = before.cut(" ")
+                        if cut != null {
+                            classes = cut.after.clone()
+                        } else {
+                            classes = ""
+                        }
+                    }
+                }
+                c.log->append(
+                    "class of ${c.d.name_text(node)} ${node} = '${classes}', was '${c.d.attribute(node, names::CLASS) ?? ""}'\n",
+                )
+                c.d->set_attribute(node, names::CLASS, own classes)
+            }
+        }
+        7, 8 => {
+            let made: dom::NodeId
+            if c->below(4) == 0 {
+                made = c.d->create_text(c.document, c->text())
+            } else {
+                made = c->element(2)
+            }
+            if node == 0 || !c.holds(node) {
+                c.d->append(c.body, made)
+                c.log->append("append ${made}\n")
+            } else if c->below(2) == 0 {
+                c.d->append(node, made)
+                c.log->append("append ${made} to ${node}\n")
+            } else {
+                c.d->insert(c.d.node(node).parent, made, node)
+                c.log->append("insert ${made} before ${node}\n")
+            }
+        }
+        9 => {
+            if node != 0 {
+                c.log->append("remove ${node}\n")
+                c.d->remove(node)
+                if c.roots.len() == 0 && c->below(2) == 0 {
+                    // As pages do: the styles hear of what went while it can still be found.
+                    c.styled.engine->notice(c.d, mut c.states)
+                    c.d->release(node)
+                }
+            }
+        }
+        14 => {
+            if node != 0 && c.d.node(node).shadow == 0 && HOSTS.contains(c.d.name_text(node)) {
+                c->give_shadow(node)
+            } else if node != 0 && c.d.name_text(node) == "input" {
+                c.log->append("most of ${node}\n")
+                c.d->set_attribute(node, names::MAX, "${c->below(5000)}")
+            }
+        }
+        10 => {
+            let text: dom::NodeId = c->some(true)
+            if text != 0 {
+                c.log->append("remove text ${text}\n")
+                c.d->remove(text)
+            }
+        }
+        11 => {
+            let to: dom::NodeId = c->some(false)
+            if node != 0 && to != 0 && !c.is_around(node, to) && c.holds(to) {
+                c.log->append("move ${node} into ${to}\n")
+                c.d->insert(to, node, c.d.node(to).first_child)
+            }
+        }
+        12 => {
+            if c->below(5) == 0 {
+                c->change_styles_picture()
+            } else if node != 0 && c.d.name_text(node) == "input" && c->below(4) == 0 {
+                c->toggle(node, names::LIST, "list")
+            } else if node != 0 && c.d.name_text(node) == "datalist" {
+                c->toggle(node, names::ID, "list")
+            } else if node != 0 && c.d.name_text(node) == "progress" {
+                c->toggle(node, names::VALUE, "0.${c->below(10)}")
+            } else if node != 0 && c.d.name_text(node) == "meter" {
+                c.log->append("value of ${node}\n")
+                c.d->set_attribute(node, names::VALUE, "0.${c->below(10)}")
+                c.d->set_attribute(node, names::LOW, "0.${c->below(10)}")
+            } else if node != 0 && c.d.name_text(node) == "input" {
+                c.log->append("type of ${node}\n")
+                c.d->set_attribute(node, names::TYPE, TYPES[c->below(TYPES.len())].clone())
+            } else if node != 0 && c.d.name_text(node) == "img" {
+                c->change_picture(node)
+            } else if (
+                node != 0 && (c.d.name_text(node) == "object" || c.d.name_text(node) == "embed")
+            ) {
+                c->change_embed(node)
+                c.layout->contents_changed(node)
+            } else if (
+                node != 0
+                && [_]String(["select", "option", "optgroup"]).contains(c.d.name_text(node))
+            ) {
+                c->change_choice(node)
+            } else if node != 0 && c.d.name_text(node) == "td" {
+                c.log->append("spans of ${node}\n")
+                c->span(node)
+            } else if node != 0 && c.d.is_html(node, names::LI) {
+                c->toggle(node, names::VALUE, "${c->below(30)}")
+            } else if node != 0 && c.d.is_html(node, names::OL) {
+                if c->below(2) == 0 {
+                    c->toggle(node, names::START, "${c->below(30)}")
+                } else {
+                    c->toggle(node, names::REVERSED, "")
+                }
+            } else if node != 0 && c.d.node(node).namespace == dom::Namespace.Svg {
+                let name: dom::Atom = (
+                    [_]dom::Atom([names::TAG_X, names::WIDTH, names::HEIGHT])[c->below(3)]
+                )
+                c.log->append("${c.d.atoms.text(name)} of ${node}\n")
+                if name == names::TAG_X && c.d.name_text(node) != "foreignObject" {
+                    // A list, for the letters of a text.
+                    c.d->set_attribute(node, name, "${c->below(40)} 5")
+                } else {
+                    c.d->set_attribute(node, name, "${c->below(40)}")
+                }
+            }
+        }
+        13 => {
+            if node != 0 && c.d.node(node).namespace == dom::Namespace.Html && c->below(2) == 0 {
+                // In or out of the top layer.
+                let known: ?usize = c.contents.top_layer.index_of(node)
+                if known != null {
+                    c.contents.top_layer->remove_at(known)
+                    c.log->append("${node} leaves the top layer\n")
+                } else {
+                    c.contents.top_layer->push(node)
+                    c.log->append("${node} enters the top layer\n")
+                }
+            } else if node != 0 && c.d.name_text(node) == "input" {
+                c.contents.values->put(node, c->text())
+                c.layout->contents_changed(node)
+                c.log->append("value of ${node}\n")
+            } else if node != 0 && c.d.name_text(node) == "details" {
+                c.d->set_attribute(node, names::OPEN, "")
+                c.log->append("open ${node}\n")
+            }
+        }
+        _ => {
+            if c->below(8) == 0 {
+                let classes: String = c->classes(2)
+                c.log->append("class of body = '${classes}'\n")
+                c.d->set_attribute(c.body, names::CLASS, own classes)
+            }
+        }
+    }
+}
+
+// Gives an attribute, or takes it away.
+fn (c: mut Churn)->toggle(node: dom::NodeId, name: dom::Atom, value: String) {
+    c.log->append("${c.d.atoms.text(name)} of ${node}\n")
+    if c.d.has_attribute(node, name) {
+        c.d->remove_attribute(node, name)
+    } else {
+        c.d->set_attribute(node, name, value.clone())
+    }
+}
+
+const HOSTS: [4]String = ["div", "span", "section", "p"]
+
+// A shadow root with some boxes, and at times a slot. The sheet doesn't reach them, so their styles
+// are their own.
+fn (c: mut Churn)->give_shadow(host: dom::NodeId) {
+    let info = dom::ShadowInfo{
+        open: true,
+        delegates_focus: false,
+        manual_slots: false,
+        clonable: false,
+        serializable: false,
+    }
+    let root: dom::NodeId = c.d->attach_shadow(host, info) ?? 0
+    c.log->append("shadow root ${root} of ${host}\n")
+    c.roots->push(root)
+    for _ in 0..<(c->below(3) + 1) {
+        let made: dom::NodeId = c->element(1)
+        c.d->set_attribute(made, names::STYLE, RULES[c->below(RULES.len())].clone())
+        c.d->append(root, made)
+        c.log->append(
+            "  with ${c.d.name_text(made)} ${made} ${c.d.attribute(made, names::STYLE) ?? ""}\n",
+        )
+    }
+    if c->below(3) != 0 {
+        let html: dom::Namespace = dom::Namespace.Html
+        let slot: dom::NodeId = c.d->create_element(c.document, html, c.d.atoms->intern("slot"))
+        c.d->append(c.d.node(root).first_child, slot)
+    }
+}
+
+// A list becomes a menu or the other way round; an option or a group has another label.
+fn (c: mut Churn)->change_choice(node: dom::NodeId) {
+    c.log->append("choices of ${node}\n")
+    if c.d.name_text(node) != "select" {
+        match c->below(3) {
+            0 => c.d->remove_attribute(node, names::LABEL)
+            _ => c.d->set_attribute(node, names::LABEL, c->text())
+        }
+        return
+    }
+    match c->below(3) {
+        0 => c.d->set_attribute(node, names::MULTIPLE, "")
+        1 => c.d->remove_attribute(node, names::MULTIPLE)
+        _ => c.d->set_attribute(node, names::SIZE, "${c->below(4)}")
+    }
+}
+
+// An `object` or `embed` finds something to show, or nothing.
+fn (c: mut Churn)->change_embed(node: dom::NodeId) {
+    c.log->append("embedded in ${node}\n")
+    if c.d.name_text(node) == "embed" {
+        if c->below(4) == 0 {
+            c.d->remove_attribute(node, names::SRC)
+        } else {
+            c.d->set_attribute(node, names::SRC, "x")
+        }
+    }
+    c.contents.fallbacks->remove(node)
+    c.contents.naturals->remove(node)
+    match c->below(4) {
+        0 => {}
+        1 => c.contents.naturals->put(node, layout::Natural.px(40.0, 20.0))
+        _ => c.contents.fallbacks->add(node)
+    }
+}
+
+// An image of the styles that comes or goes.
+fn (c: mut Churn)->change_styles_picture() {
+    let address: String = ["data:,a", "data:,b"][c->below(2)].clone()
+    c.log->append("picture at ${address}\n")
+    c.contents.loading->remove(address)
+    if c->below(3) == 0 {
+        c.contents.pictures->remove(address)
+        if c->below(2) == 0 {
+            c.contents.loading->add(address.clone())
+        }
+    } else {
+        c.contents.pictures->put(
+            address.clone(),
+            layout::Natural.px(f32(10 * (c->below(4) + 1)), 30.0),
+        )
+    }
+    c.layout->picture_changed(c.styled, address)
+}
+
+// An image that comes, fails, or has another text.
+fn (c: mut Churn)->change_picture(node: dom::NodeId) {
+    c.log->append("picture of ${node}\n")
+    match c->below(5) {
+        0 => c.d->set_attribute(node, names::ALT, c->text())
+        1 => c.d->set_attribute(node, names::ALT, "")
+        2 => {
+            c.contents.broken->remove(node)
+            c.contents.naturals->put(node, layout::Natural.px(40.0, 20.0))
+        }
+        _ => {
+            c.contents.naturals->remove(node)
+            c.contents.broken->add(node)
+        }
+    }
+    c.layout->contents_changed(node)
+}
+
+// Whether the styles tell of every element that has another one.
+fn (c: mut Churn)->check_changes() {
+    var told = Set<dom::NodeId>.new()
+    for change in c.styled.engine.changes {
+        if change.pseudo == css::PseudoElement.None {
+            told->add(change.node)
+        }
+    }
+    var node: dom::NodeId = c.d.document_element(c.document)
+    for node != 0 {
+        for c.known.len() <= usize(node) {
+            c.known->push(0)
+        }
+        let id: css::StyleId = c.styled.engine.style_id(node)
+        if c.d.is_element(node) && c.known[usize(node)] != id {
+            c.log->append("    ${node}: style ${c.known[usize(node)]} -> ${id}\n")
+            if !told.contains(node) {
+                c.log->append("CSS: ${node} went from ${c.known[usize(node)]} to ${id} untold\n")
+            }
+            c.known[usize(node)] = id
+        }
+        c->check_pseudos(node)
+        let up: dom::NodeId = c.d.flat_parent(node)
+        if id != 0 && c.d.is_element(up) && c.styled.engine.style_id(up) == 0 {
+            c.log->append("CSS: ${node} has style ${id} in ${up}, which has none\n")
+        }
+        node = c.d.next_in_tree(node, c.document)
+    }
+}
+
+fn (c: mut Churn)->check_pseudos(node: dom::NodeId) {
+    let all: [7]css::PseudoElement = [
+        css::PseudoElement.SliderThumb,
+        css::PseudoElement.SpinButton,
+        css::PseudoElement.DatetimeText,
+        css::PseudoElement.Before,
+        css::PseudoElement.After,
+        css::PseudoElement.Marker,
+        css::PseudoElement.FirstLetter,
+    ]
+    for i in 0..<all.len() {
+        let pseudo: css::PseudoElement = all[i]
+        let id: css::StyleId = c.styled.engine.pseudo_id(node, pseudo)
+        let key: u64 = u64(node) * 8 + u64(i)
+        let before: css::StyleId = c.known_pseudos.get(key) ?? 0
+        if before == id {
+            continue
+        }
+        var told = false
+        for change in c.styled.engine.changes {
+            told = told || (change.node == node && change.pseudo == pseudo)
+        }
+        if !told {
+            c.log->append("CSS: pseudo ${i} of ${node} went from ${before} to ${id} untold\n")
+        }
+        c.known_pseudos->put(key, id)
+    }
+}
+
+fn (c: mut Churn)->update(fonts: mut layout::Fonts) {
+    // What left the document leaves the top layer.
+    var kept = List<dom::NodeId>.new()
+    for node in c.contents.top_layer {
+        if c.d.node(node).connected && c.d.is_element(node) {
+            kept->push(node)
+        }
+    }
+    c.contents.top_layer = own kept
+    c.styled.engine->update(mut c.d, mut c.states)
+    c->check_changes()
+    c.layout->styles_changed(c.styled.engine.changes)
+    c.styled.engine.changes->clear()
+    c.layout->update(c.d, c.document, c.styled, c.contents, mut fonts, 800.0, 600.0)
+}
+
+// The page as it is, with the ids of its nodes.
+fn (c: Churn).write(out: mut String, node: dom::NodeId, depth: usize) {
+    for _ in 0..<depth {
+        out->append("  ")
+    }
+    if c.d.is_text(node) {
+        out->append("${node} '${c.d.node(node).data}'\n")
+        return
+    }
+    out->append("${node} ${c.d.name_text(node)}:")
+    for name in (c.d.attribute(node, names::CLASS) ?? "").split(" ") {
+        if name.starts_with("c") {
+            out->append(" ${RULES[usize(number(name.trim_prefix("c")))]};")
+        } else {
+            out->append(" ${name}")
+        }
+    }
+    out->append(" ${c.d.attribute(node, names::STYLE) ?? ""}\n")
+    let root: dom::NodeId = c.d.node(node).shadow
+    if root != 0 {
+        for _ in 0..<(depth + 1) {
+            out->append("  ")
+        }
+        out->append("${root} #shadow-root\n")
+        c.write_children(mut out, root, depth + 2)
+    }
+    c.write_children(mut out, node, depth + 1)
+}
+
+fn (c: Churn).write_children(out: mut String, node: dom::NodeId, depth: usize) {
+    var child: dom::NodeId = c.d.node(node).first_child
+    for child != 0 {
+        c.write(mut out, child, depth)
+        child = c.d.node(child).next
+    }
+}
+
+fn rule_sheet(with_parts: bool) String {
+    var out = ""
+    for i in 0..<RULES.len() {
+        out->append(".c${i}{${RULES[i]}}")
+    }
+    for rule in MORE_RULES {
+        out->append(rule)
+    }
+    if with_parts {
+        for rule in PART_RULES {
+            out->append(rule)
+        }
+    }
+    return out
+}
+
+fn Churn.new(page: String, sheet: String, seed: u64) Churn {
+    var d: dom::Dom = dom::Dom.new()
+    let document: dom::NodeId = d->create_document(true)
+    html::parse(mut d, document, page, true)
+    var engine: css::StyleEngine = css::StyleEngine.new(
+        document,
+        css::Environment.desktop(800.0, 600.0, 1.0),
+    )
+    if page.contains("<style") {
+        engine->load_style_elements(mut d)
+    } else {
+        let at: u32 = engine->add_sheet(mut d.atoms, sheet, "", "", false)
+        engine->set_sheets(d, document, List<u32>.from([at]))
+    }
+    let html: dom::NodeId = d.document_element(document)
+    let body: dom::NodeId = d.last_element(html)
+    return Churn{
+        d: own d,
+        document: document,
+        body: body,
+        states: css::NodeStates.new(),
+        styled: Styled{ engine: own engine },
+        contents: layout::Contents.new(),
+        layout: layout::Layout.new(),
+        known: List<css::StyleId>.new(),
+        known_pseudos: Map<u64, css::StyleId>.new(),
+        roots: List<dom::NodeId>.new(),
+        seed: seed,
+        log: "",
+    }
+}
+
+fn main(args: []String, io: std::Io) u8!std::IoError {
+    if args.len() < 4 {
+        try stdout::print("usage: churn <fonts> <first seed> <seeds> [steps] [-v]\n", io)
+        return 2
+    }
+    var fonts: layout::Fonts = layout::Fonts.over(try gfx::FontSystem.open([args[1]], io))
+    if args[2] == "--time" {
+        try measure(args[3], application(number(args[4])), mut fonts, io)
+        return 0
+    }
+    if args[2] == "--table" {
+        try measure(args[3], table_page(number(args[4])), mut fonts, io)
+        return 0
+    }
+    if args[2] == "--edit" {
+        try edit(args, mut fonts, io)
+        return 0
+    }
+    let first: u64 = number(args[2])
+    let count: u64 = number(args[3])
+    let steps: u64
+    if args.len() > 4 {
+        steps = number(args[4])
+    } else {
+        steps = 30
+    }
+    var bad: u32 = 0
+    var strange: u32 = 0
+    var parts: u32 = 0
+    let rules: String = rule_sheet(false)
+    let rules_with_parts: String = rule_sheet(true)
+    for seed in first..<(first + count) {
+        // One page in eight is in quirks mode.
+        let start: String
+        if seed % 8 == 7 {
+            start = "<body></body>"
+        } else {
+            start = "<!DOCTYPE html><body></body>"
+        }
+        let sheet: String
+        if seed % 2 == 0 {
+            sheet = rules_with_parts.clone()
+        } else {
+            sheet = rules.clone()
+        }
+        var c: Churn = Churn.new(start, sheet, seed)
+        for _ in 0..<(c->below(8) + 2) {
+            c->grow(c.body, 3)
+        }
+        if seed % 4 == 0 {
+            c->add_controls()
+        }
+        c->update(mut fonts)
+        for step in 0..<steps {
+            c.log = ""
+            var before = ""
+            c.write(mut before, c.body, 0)
+            for _ in 0..<(c->below(3) + 1) {
+                c->change()
+            }
+            c->update(mut fonts)
+            var fresh: layout::Layout = layout::Layout.new()
+            fresh.tree.recounted = c.layout.tree.recounted
+            fresh->update(c.d, c.document, c.styled, c.contents, mut fonts, 800.0, 600.0)
+            let found: String = c.layout.difference_from(fresh)
+            if c.log.contains(", which has none") {
+                // Not of layout's making, but it leads to boxes that a new layout doesn't have.
+                strange += 1
+                try stdout::print("styles, seed ${seed}, step ${step}: ${c.log}", io)
+                if args.len() > 5 {
+                    try stdout::print(before, io)
+                }
+                break
+            }
+            if found.len() > 0 {
+                bad += 1
+                try stdout::print("seed ${seed}, step ${step}: ${found}${c.log}", io)
+                if args.len() > 5 {
+                    try stdout::print(before, io)
+                    var boxes = ""
+                    c.layout.append_tree(mut boxes)
+                    boxes->append("---- a new layout\n")
+                    fresh.append_tree(mut boxes)
+                    try stdout::print(boxes, io)
+                }
+                break
+            }
+        }
+        for b in 1..<c.layout.tree.boxes.len() {
+            parts += u32(c.layout.tree.is_styled_part(u32(b)))
+        }
+    }
+    try stdout::print("${parts} parts of controls had styles of their own at the ends\n", io)
+    if strange > 0 {
+        try stdout::print("${strange} pages with a style where none can be\n", io)
+    }
+    try stdout::print("${count} pages, ${bad} differ\n", io)
+    return u8(bad > 0)
+}
+
+fn number(text: String) u64 {
+    var n: u64 = 0
+    for c in text.bytes() {
+        n = n * 10 + u64(c - '0')
+    }
+    return n
+}
+
+fn read(path: String, io: std::Io) String!std::IoError {
+    var file = try fs::FileReader.open(path, io)
+    return try file->read_all(64_000_000, io)
+}
+
+fn say(name: String, spent: std::Duration, times: u32, io: std::Io) !std::IoError {
+    let each: f64 = f64(spent / 1us) / 1_000.0 / f64(times)
+    try stdout::print("${name}: ${each} ms\n", io)
+}
+
+// Makes the changes asked for, all of them at once, and compares.
+fn edit(args: []String, fonts: mut layout::Fonts, io: std::Io) !std::IoError {
+    var c: Churn = Churn.new(try read(args[3], io), rule_sheet(true), 1)
+    c->update(mut fonts)
+    var out = ""
+    c.write(mut out, c.body, 0)
+    var i: usize = 4
+    for i + 1 < args.len() {
+        let node = u32(number(args[i + 1]))
+        i += 2
+        match args[i - 2] {
+            "remove" => c.d->remove(node)
+            "text" => {
+                c.d->set_data(node, args[i])
+                i += 1
+            }
+            "style" => {
+                c.d->set_attribute(node, names::STYLE, args[i].clone())
+                i += 1
+            }
+            _ => {
+                let to = u32(number(args[i]))
+                c.d->insert(to, node, c.d.node(to).first_child)
+                i += 1
+            }
+        }
+    }
+    c->update(mut fonts)
+    var fresh: layout::Layout = layout::Layout.new()
+    fresh.tree.recounted = c.layout.tree.recounted
+    fresh->update(c.d, c.document, c.styled, c.contents, mut fonts, 800.0, 600.0)
+    out->append(c.layout.difference_from(fresh))
+    try stdout::print(out, io)
+}
+
+const ICON: String = "<svg class='h-4 w-4 shrink-0' viewBox='0 0 24 24'><path d='M5 12h14'/></svg>"
+
+// A page as applications have them: a side bar, a sticky head, and rows of 20 elements with icons,
+// cut texts and chips.
+fn application(rows: u64) String {
+    let parts: [14]String = [
+        "<div class='relative flex items-center gap-3 rounded-lg border p-3 text-sm'>",
+        "<button class='inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md'>",
+        "${ICON}</button><div class='min-w-0 flex-1'><div class='flex items-center gap-2'>",
+        "<span class='font-medium'>SM-#</span>",
+        "<span class='truncate'>What has to be done about the thing number #, in a line</span>",
+        "</div><p class='text-xs text-muted-foreground'>Opened <b># days</b> ago by ",
+        "<a class='underline'>someone</a> of the team, with a longer text to break</p></div>",
+        "<div class='flex flex-wrap gap-1'>",
+        "<span class='rounded-full border px-2 py-0.5 text-xs'>design</span>",
+        "<span class='rounded-full border px-2 py-0.5 text-xs'>web</span></div>",
+        "<div class='grid grid-cols-2 gap-x-2 text-xs'><span>Due</span><span>May #</span>",
+        "<span>Points</span><span>#</span></div>",
+        "<label class='flex items-center gap-1'><input type=checkbox><i>Done</i></label>",
+        "</div>",
+    ]
+    var out = "<!DOCTYPE html><html class='dark'><body class='bg-background text-foreground'>"
+    out->append("<div id=root class='flex h-screen w-full overflow-hidden'>")
+    out->append("<aside class='flex w-64 shrink-0 flex-col gap-1 border-r p-2'>")
+    for i in 0..<24 {
+        out->append(
+            "<a class='flex items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium'>",
+        )
+        out->append(ICON)
+        out->append(
+            "<span class='min-w-0 flex-1 truncate'>Folder number ${i} of the team</span></a>",
+        )
+    }
+    out->append("</aside><main class='flex min-w-0 flex-1 flex-col overflow-auto'>")
+    out->append("<header class='sticky top-0 z-10 flex h-14 items-center gap-4 border-b px-4'>")
+    out->append("<h1 class='text-lg font-semibold'>Tasks</h1>")
+    out->append(
+        "<input class='h-9 w-full rounded-md border px-3 text-sm' placeholder='Search'></header>",
+    )
+    out->append("<div class='grid grid-cols-1 gap-2 p-4'>")
+    for i in 0..<rows {
+        for part in parts {
+            out->append(part.replace_all("#", "${i}"))
+        }
+    }
+    out->append("</div></main></div></body></html>")
+    return out
+}
+
+// The same as a table with a sticky head.
+fn table_page(rows: u64) String {
+    let cells: [6]String = [
+        "<td class='px-4 py-2'><input type=checkbox></td>",
+        "<td class='px-4 py-2 font-medium'><div class='flex items-center gap-2'>${ICON}<span class='truncate'>File #.pdf</span></div></td>",
+        "<td class='whitespace-nowrap px-4 py-2 text-muted-foreground'># KB</td>",
+        "<td class='px-4 py-2'>someone of the team</td><td class='px-4 py-2'>May #, 2026</td>",
+        "<td class='px-4 py-2'><span class='rounded-full border px-2 py-0.5 text-xs'>shared</span></td>",
+        "<td class='px-4 py-2 text-right'><button class='inline-flex h-8 w-8 items-center'>${ICON}</button></td>",
+    ]
+    var out = "<!DOCTYPE html><html class='dark'><body class='bg-background text-foreground'>"
+    out->append("<div class='flex h-screen w-full'><main class='min-w-0 flex-1 overflow-auto'>")
+    out->append("<table class='w-full caption-bottom text-sm'><thead class='sticky top-0'><tr>")
+    for name in ["", "Name", "Size", "Owner", "Changed", "Access", ""] {
+        out->append("<th class='h-10 px-4 text-left font-medium'>${name}</th>")
+    }
+    out->append("</tr></thead><tbody>")
+    for i in 0..<rows {
+        out->append("<tr class='border-b'>")
+        for cell in cells {
+            out->append(cell.replace_all("#", "${i}"))
+        }
+        out->append("</tr>")
+    }
+    out->append("</tbody></table></main></div></body></html>")
+    return out
+}
+
+// What a first layout and small changes of a page cost.
+fn measure(rules: String, page: String, fonts: mut layout::Fonts, io: std::Io) !std::IoError {
+    var c: Churn = Churn.new(page, try read(rules, io), 1)
+    c->update(mut fonts)
+    var first: std::Duration = 0ms
+    for _ in 0..<20 {
+        var l: layout::Layout = layout::Layout.new()
+        let from: std::Instant = time::monotonic(io)
+        l->update(c.d, c.document, c.styled, c.contents, mut fonts, 800.0, 600.0)
+        first = first + (time::monotonic(io) - from)
+    }
+    try stdout::print("${c.d.nodes.len()} nodes, ${c.layout.tree.boxes.len()} boxes\n", io)
+    try say("first layout", first, 20, io)
+    let kinds: [7]String = [
+        "nothing",
+        "text",
+        "class for size",
+        "class for colour",
+        "insert",
+        "remove",
+        "transform",
+    ]
+    for kind in 0..<kinds.len() {
+        var spent: std::Duration = 0ms
+        var laid_out: u64 = 0
+        for _ in 0..<200 {
+            let text: dom::NodeId = c->some(true)
+            let node: dom::NodeId = c->some(false)
+            var made: dom::NodeId = 0
+            let was: String = (c.d.attribute(node, names::CLASS) ?? "").clone()
+            match kind {
+                1 => c.d->set_data(text, "another text")
+                2 => c.d->set_attribute(node, names::CLASS, "${was} pl-4")
+                3 => c.d->set_attribute(node, names::STYLE, "color: red")
+                6 => {
+                    c.d->set_attribute(node, names::STYLE, "transform: translateX(1px)")
+                    c->update(mut fonts)
+                    c.d->set_attribute(node, names::STYLE, "transform: translateX(2px)")
+                }
+                4, 5 => {
+                    made = c.d->create_element(c.document, dom::Namespace.Html, names::DIV)
+                    c.d->append(made, c.d->create_text(c.document, "a new one"))
+                    c.d->append(c.d.node(node).parent, made)
+                }
+                _ => {}
+            }
+            if kind == 5 {
+                c->update(mut fonts)
+                c.d->remove(made)
+            }
+            c.styled.engine->update(mut c.d, mut c.states)
+            let before: u64 = c.layout.work.laid_out
+            let from: std::Instant = time::monotonic(io)
+            c.layout->styles_changed(c.styled.engine.changes)
+            c.layout->update(c.d, c.document, c.styled, c.contents, mut fonts, 800.0, 600.0)
+            spent = spent + (time::monotonic(io) - from)
+            laid_out += c.layout.work.laid_out - before
+            c.styled.engine.changes->clear()
+            if kind == 3 || kind == 6 {
+                c.d->remove_attribute(node, names::STYLE)
+            } else if kind == 2 {
+                c.d->set_attribute(node, names::CLASS, was.clone())
+            } else if kind == 4 {
+                c.d->remove(made)
+            }
+            c->update(mut fonts)
+        }
+        try say(kinds[kind], spent, 200, io)
+        try stdout::print("  ${laid_out / 200} boxes laid out\n", io)
+    }
+    var fresh: layout::Layout = layout::Layout.new()
+    fresh.tree.recounted = c.layout.tree.recounted
+    fresh->update(c.d, c.document, c.styled, c.contents, mut fonts, 800.0, 600.0)
+    let found: String = c.layout.difference_from(fresh)
+    if found.len() > 0 {
+        try stdout::print("differs: ${found}\n", io)
+    }
+}

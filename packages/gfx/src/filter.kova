@@ -1,0 +1,743 @@
+import gfx::light
+import gfx::raster
+import std::math
+
+// What CSS's `filter` and SVG's filter effects do to a layer.
+pub enum Filter {
+    // Sigmas in the units of the current matrix.
+    Blur {
+        x: f32,
+        y: f32,
+    },
+    // Rows for red, green, blue and alpha; columns for them and a constant from 0 to 1. On colours
+    // without their alpha.
+    Matrix {
+        m: [20]f32,
+    },
+    // Every channel but alpha times `slope` plus `shift`.
+    Linear {
+        slope: f32,
+        shift: f32,
+    },
+    Opacity {
+        by: f32,
+    },
+    DropShadow {
+        dx: f32,
+        dy: f32,
+        sigma: f32,
+        color: Color,
+        // Without what casts it.
+        only: bool,
+    },
+    // What SVG's `feTurbulence` makes, in the place of all that the layer holds. It counts from the
+    // point (0, 0) of the matrix the layer began with, which is where the user space of the
+    // filtered element begins, not the corner of `region`.
+    Noise {
+        // Points of the noise per unit of the matrix, `baseFrequency`. Both count as 0 when one is
+        // below.
+        x: f32,
+        y: f32,
+        // From 1 to 9. None: half transparent grey for fractal noise, nothing for turbulence.
+        octaves: u32,
+        seed: f32,
+        // `fractalNoise`, otherwise `turbulence`.
+        fractal: bool,
+        // What the primitive fills, out to whole px. The layer grows to hold it.
+        region: raster::Rect,
+        // `stitchTiles="stitch"`: copies of the region side by side fit together.
+        stitched: bool,
+    },
+    // From sRGB to linear light and back, which SVG's filters count in unless
+    // `color-interpolation-filters` is `sRGB`.
+    ToLinear,
+    FromLinear,
+    // What each byte of a channel becomes, on colours without their alpha: SVG's
+    // `feComponentTransfer`.
+    Table {
+        r: [256]u8,
+        g: [256]u8,
+        b: [256]u8,
+        a: [256]u8,
+    },
+    // Alpha is how light the px was with its alpha counted in, and the colour goes: what a
+    // luminance mask is laid down with, by `Blend.DestinationIn`. Half transparent white lets half
+    // through.
+    Luma,
+    // Leaves nothing of what there is by now outside of a box, out to whole px: the subregion of an
+    // SVG primitive. Where the filters before it make something of nothing, the layer grows to hold
+    // the box.
+    Crop {
+        region: raster::Rect,
+    },
+    // Filters that feed each other; the last of them is the result. For a row of them the others
+    // do.
+    Graph {
+        nodes: List<FilterNode>,
+        // The box of what is drawn into the layer, in the units of the matrix. It matters where an
+        // `Offset` isn't of whole px: the edges of the picture it moves are smooth then. Without it
+        // none are.
+        bounds: ?raster::Rect,
+    },
+}
+
+// What only looks at a px itself. Skia joins those that follow on each other to one: only the last
+// result is rounded.
+enum Recolor {
+    Matrix {
+        m: [20]f32,
+    },
+    ToLight,
+    FromLight,
+    Table {
+        r: [256]u8,
+        g: [256]u8,
+        b: [256]u8,
+        a: [256]u8,
+    },
+    Luma,
+}
+
+pub fn Filter.brightness(by: f32) Filter {
+    return Filter.Linear{ slope: by, shift: 0.0 }
+}
+
+pub fn Filter.contrast(by: f32) Filter {
+    return Filter.Linear{ slope: by, shift: 0.5 - 0.5 * by }
+}
+
+pub fn Filter.invert(by: f32) Filter {
+    return Filter.Linear{ slope: 1.0 - 2.0 * by, shift: by }
+}
+
+pub fn Filter.saturate(s: f32) Filter {
+    let m: [20]f32 = [
+        0.213 + 0.787 * s,
+        0.715 - 0.715 * s,
+        0.072 - 0.072 * s,
+        0.0,
+        0.0,
+        0.213 - 0.213 * s,
+        0.715 + 0.285 * s,
+        0.072 - 0.072 * s,
+        0.0,
+        0.0,
+        0.213 - 0.213 * s,
+        0.715 - 0.715 * s,
+        0.072 + 0.928 * s,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+    ]
+    return Filter.Matrix{ m: m }
+}
+
+pub fn Filter.grayscale(by: f32) Filter {
+    let k: f32 = 1.0 - math::min(by, 1.0)
+    let m: [20]f32 = [
+        0.2126 + 0.7874 * k,
+        0.7152 - 0.7152 * k,
+        0.0722 - 0.0722 * k,
+        0.0,
+        0.0,
+        0.2126 - 0.2126 * k,
+        0.7152 + 0.2848 * k,
+        0.0722 - 0.0722 * k,
+        0.0,
+        0.0,
+        0.2126 - 0.2126 * k,
+        0.7152 - 0.7152 * k,
+        0.0722 + 0.9278 * k,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+    ]
+    return Filter.Matrix{ m: m }
+}
+
+pub fn Filter.sepia(by: f32) Filter {
+    let k: f32 = 1.0 - math::min(by, 1.0)
+    let m: [20]f32 = [
+        0.393 + 0.607 * k,
+        0.769 - 0.769 * k,
+        0.189 - 0.189 * k,
+        0.0,
+        0.0,
+        0.349 - 0.349 * k,
+        0.686 + 0.314 * k,
+        0.168 - 0.168 * k,
+        0.0,
+        0.0,
+        0.272 - 0.272 * k,
+        0.534 - 0.534 * k,
+        0.131 + 0.869 * k,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+    ]
+    return Filter.Matrix{ m: m }
+}
+
+// In radians.
+pub fn Filter.hue_rotate(angle: f32) Filter {
+    let c: f32 = f32(math::cos(f64(angle)))
+    let s: f32 = f32(math::sin(f64(angle)))
+    let m: [20]f32 = [
+        0.213 + c * 0.787 - s * 0.213,
+        0.715 - c * 0.715 - s * 0.715,
+        0.072 - c * 0.072 + s * 0.928,
+        0.0,
+        0.0,
+        0.213 - c * 0.213 + s * 0.143,
+        0.715 + c * 0.285 + s * 0.140,
+        0.072 - c * 0.072 - s * 0.283,
+        0.0,
+        0.0,
+        0.213 - c * 0.213 - s * 0.787,
+        0.715 - c * 0.715 + s * 0.715,
+        0.072 + c * 0.928 + s * 0.072,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+    ]
+    return Filter.Matrix{ m: m }
+}
+
+// SVG's `luminanceToAlpha`. It looks at colours without their alpha, so half transparent white
+// counts as full; masks need `Filter.Luma`.
+pub fn Filter.luminance_to_alpha() Filter {
+    let m: [20]f32 = [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.2125,
+        0.7154,
+        0.0721,
+        0.0,
+        0.0,
+    ]
+    return Filter.Matrix{ m: m }
+}
+
+// How the lengths of a matrix grow along its axes.
+fn matrix_scales(m: raster::Matrix) raster::Point {
+    return raster::Point{
+        x: math::sqrt(m.a * m.a + m.b * m.b),
+        y: math::sqrt(m.c * m.c + m.d * m.d),
+    }
+}
+
+// How many px to the left of a px and above it the filters draw from, or with -1 for `way` to the
+// right and below.
+fn lead_of(filters: []Filter, m: raster::Matrix, way: f32) [2]i32 {
+    let scale: raster::Point = matrix_scales(m)
+    var out: [2]i32 = [0, 0]
+    for f in filters {
+        match f {
+            Filter.Blur => {
+                out[0] += i32(math::ceil(math::clamp(3.0 * f.x * scale.x, 0.0, 4096.0)))
+                out[1] += i32(math::ceil(math::clamp(3.0 * f.y * scale.y, 0.0, 4096.0)))
+            }
+            Filter.DropShadow => {
+                // The shadow is moved with smoothing, which looks a px further.
+                let across: f32 = way * (m.a * f.dx + m.c * f.dy) + 3.0 * f.sigma * scale.x + 1.0
+                let down: f32 = way * (m.b * f.dx + m.d * f.dy) + 3.0 * f.sigma * scale.y + 1.0
+                out[0] += i32(math::ceil(math::clamp(across, 0.0, 4096.0)))
+                out[1] += i32(math::ceil(math::clamp(down, 0.0, 4096.0)))
+            }
+            Filter.Graph => {
+                let through: [2]i32 = lead_through(f.nodes, m, way)
+                out[0] += through[0]
+                out[1] += through[1]
+            }
+            _ => {}
+        }
+    }
+    return out
+}
+
+fn holding_both(a: raster::Rect, b: raster::Rect) raster::Rect {
+    return raster::Rect{
+        left: math::min(a.left, b.left),
+        top: math::min(a.top, b.top),
+        right: math::max(a.right, b.right),
+        bottom: math::max(a.bottom, b.bottom),
+    }
+}
+
+// `box` and those that the filters fill whatever they are given, in px.
+fn hold_made(box: raster::Rect, filters: []Filter, m: raster::Matrix) raster::Rect {
+    var out: raster::Rect = box
+    // Whether px that hold nothing have become something.
+    var made: bool = false
+    for f in filters {
+        match f {
+            Filter.Noise => {
+                out = holding_both(out, f.region.mapped(m))
+                made = false
+            }
+            Filter.Graph => {
+                out = hold_through(out, f.nodes, m)
+                made = false
+            }
+            Filter.Matrix => made = made || f.m[19] > 0.0
+            Filter.Table => made = made || f.a[0] > 0
+            Filter.Crop => {
+                if made {
+                    out = holding_both(out, f.region.mapped(m))
+                }
+                made = false
+            }
+            _ => {}
+        }
+    }
+    return out
+}
+
+// The px of a box, of those of a surface that begins at (`left`, `top`).
+fn (s: Surface).px_of(box: raster::Rect, left: i32, top: i32) raster::Region {
+    return within_layer(
+        box,
+        raster::Region{
+            left: left,
+            top: top,
+            right: left + i32(s.width),
+            bottom: top + i32(s.height),
+        },
+    )
+}
+
+fn within_layer(box: raster::Rect, layer: raster::Region) raster::Region {
+    // Skia takes less than a thousandth of a px for a mistake of the numbers.
+    return box.outset(-0.001, -0.001).region(layer)
+}
+
+// Leaves nothing outside of a box, for after what is `pending`.
+fn (s: mut Surface)->crop_after(pending: mut Pending, box: raster::Rect, left: i32, top: i32) {
+    let kept: raster::Region = s.px_of(box, left, top)
+    if recolored_pixel(0, pending.steps).a > 0.0 {
+        let before: ?raster::Region = pending.limit
+        if before == null {
+            pending.limit = kept
+        } else {
+            pending.limit = before.intersect(kept)
+        }
+    } else {
+        s->crop(kept, left, top)
+    }
+}
+
+fn (s: mut Surface)->crop(region: raster::Region, left: i32, top: i32) {
+    let width: usize = usize(s.width)
+    for y in 0..<i32(s.height) {
+        let start: usize = usize(y) * width
+        if region.is_empty() || y < region.top - top || y >= region.bottom - top {
+            fill_run(mut s.pixels[start..<(start + width)], 0)
+        } else {
+            fill_run(mut s.pixels[start..<(start + usize(region.left - left))], 0)
+            fill_run(mut s.pixels[(start + usize(region.right - left))..<(start + width)], 0)
+        }
+    }
+}
+
+// How many px outside of a layer its filters draw from, or to.
+fn reach_of(filters: []Filter, m: raster::Matrix) i32 {
+    let scale: raster::Point = matrix_scales(m)
+    let most: f32 = math::max(scale.x, scale.y)
+    var reach: f32 = 0.0
+    for f in filters {
+        match f {
+            Filter.Blur => reach += 3.0 * math::max(f.x, f.y) * most + 2.0
+            Filter.DropShadow => {
+                reach += (3.0 * f.sigma + math::max(math::abs(f.dx), math::abs(f.dy))) * most + 2.0
+            }
+            Filter.Graph => {
+                let through: [2]f32 = reach_through(f.nodes, m)
+                reach += math::max(through[0], through[1])
+            }
+            _ => {}
+        }
+    }
+    return i32(math::ceil(math::clamp(reach, 0.0, 8192.0)))
+}
+
+fn (s: Surface).blurred(sigma_x: f32, sigma_y: f32) Surface {
+    if (sigma_x <= 0.0 && sigma_y <= 0.0) || s.pixels.len() == 0 {
+        return s.clone()
+    }
+    let width: usize = usize(s.width)
+    let height: usize = usize(s.height)
+    let data: List<u8> = blur_bytes(s.bytes(), width, height, 4, sigma_x, sigma_y)
+    let by_x: usize = blur_reach(4, sigma_x)
+    let by_y: usize = blur_reach(4, sigma_y)
+    let wide: usize = width + 2 * by_x
+    var out = Surface.new(s.width, s.height)
+    for y in 0..<height {
+        var from: usize = ((y + by_y) * wide + by_x) * 4
+        for x in 0..<width {
+            out.pixels[y * width + x] = u32.from_little_endian(data[from..<(from + 4)])
+            from += 4
+        }
+    }
+    return out
+}
+
+fn (s: mut Surface)->recolored(all: []Recolor) {
+    if all.len() == 0 {
+        return
+    }
+    var last_in: u32 = 0
+    var last_out: u32 = recolored_pixel(0, all).packed_up()
+    for p in mut s.pixels {
+        // Neighbours are often equal.
+        if p != last_in {
+            last_in = p
+            last_out = recolored_pixel(last_in, all).packed_up()
+        }
+        p.* = last_out
+    }
+}
+
+// A px in real numbers, premultiplied.
+struct RealPixel {
+    r: f32,
+    g: f32,
+    b: f32,
+    a: f32,
+}
+
+fn (p: RealPixel).packed_up() u32 {
+    return pack(nearest_byte(p.r), nearest_byte(p.g), nearest_byte(p.b), nearest_byte(p.a))
+}
+
+// Halves go to the even byte, as the processor rounds for Skia: 84.5 to 84. A half goes to the even
+// one.
+fn nearest_byte(x: f32) u32 {
+    if !(x > 0.0) {
+        return 0
+    }
+    if x >= 1.0 {
+        return 255
+    }
+    // The sum has no room for parts, so that its last bits are the whole number.
+    return f32.to_bits(x * 255.0 + PARTLESS) & 0xFF
+}
+
+fn looked_up(table: []u8, at: f32) f32 {
+    return f32(table[usize(nearest_byte(at))]) / 255.0
+}
+
+fn recolored_pixel(p: u32, all: []Recolor) RealPixel {
+    let full: f32 = f32(p >> 24)
+    let k: f32
+    if full > 0.0 {
+        k = 1.0 / full
+    } else {
+        k = 0.0
+    }
+    var a: f32 = full / 255.0
+    var r: f32 = f32(p & 0xFF) * k
+    var g: f32 = f32((p >> 8) & 0xFF) * k
+    var b: f32 = f32((p >> 16) & 0xFF) * k
+    for step in all {
+        match step {
+            Recolor.Matrix => {
+                let m: []f32 = step.m[0..<20]
+                let to_r: f32 = math::clamp(
+                    m[0] * r + m[1] * g + m[2] * b + m[3] * a + m[4],
+                    0.0,
+                    1.0,
+                )
+                let to_g: f32 = math::clamp(
+                    m[5] * r + m[6] * g + m[7] * b + m[8] * a + m[9],
+                    0.0,
+                    1.0,
+                )
+                let to_b: f32 = math::clamp(
+                    m[10] * r + m[11] * g + m[12] * b + m[13] * a + m[14],
+                    0.0,
+                    1.0,
+                )
+                a = math::clamp(m[15] * r + m[16] * g + m[17] * b + m[18] * a + m[19], 0.0, 1.0)
+                r = to_r
+                g = to_g
+                b = to_b
+                if a == 0.0 {
+                    r = 0.0
+                    g = 0.0
+                    b = 0.0
+                }
+            }
+            Recolor.ToLight => {
+                r = light::to_light(r)
+                g = light::to_light(g)
+                b = light::to_light(b)
+            }
+            Recolor.FromLight => {
+                r = light::from_light(r)
+                g = light::from_light(g)
+                b = light::from_light(b)
+            }
+            Recolor.Luma => {
+                a = math::min((0.2126 * r + 0.7152 * g + 0.0722 * b) * a, 1.0)
+                r = 0.0
+                g = 0.0
+                b = 0.0
+            }
+            Recolor.Table => {
+                r = looked_up(step.r[0..<256], r)
+                g = looked_up(step.g[0..<256], g)
+                b = looked_up(step.b[0..<256], b)
+                a = looked_up(step.a[0..<256], a)
+                if a == 0.0 {
+                    r = 0.0
+                    g = 0.0
+                    b = 0.0
+                }
+            }
+        }
+    }
+    return RealPixel{ r: r * a, g: g * a, b: b * a, a: a }
+}
+
+// Joins layer px that still have to be recoloured with what lies below, all in one step without
+// rounding between as Skia does it.
+fn lay_through(target: mut []u32, inks: []u32, coverage: []u8, steps: []Recolor, opacity: f32) {
+    var last_in: u32 = 0
+    var last: RealPixel = recolored_pixel(0, steps)
+    for i in 0..<target.len() {
+        if inks[i] != last_in {
+            last_in = inks[i]
+            last = recolored_pixel(last_in, steps)
+        }
+        let below: u32 = target[i]
+        let keep: f32 = (1.0 - last.a * opacity) / 255.0
+        let new: u32 = RealPixel{
+            r: last.r * opacity + f32(below & 0xFF) * keep,
+            g: last.g * opacity + f32((below >> 8) & 0xFF) * keep,
+            b: last.b * opacity + f32((below >> 16) & 0xFF) * keep,
+            a: last.a * opacity + f32(below >> 24) * keep,
+        }.packed_up()
+        let c: u32 = u32(coverage[i])
+        if c == 255 {
+            target[i] = new
+        } else {
+            target[i] = fade_pixel(new, c) +% fade_pixel(below, 255 - c)
+        }
+    }
+}
+
+// The matrix that scales colours and shifts them, and scales alpha.
+fn scaling_matrix(slope: f32, shift: f32, alpha: f32) [20]f32 {
+    var m: [20]f32 = [20]f32.filled(0.0)
+    for k in 0..<3 {
+        m[k * 6] = slope
+        m[k * 5 + 4] = shift
+    }
+    m[18] = alpha
+    return m
+}
+
+// Lays the surface over its own shadow.
+fn (s: mut Surface)->shadowed(
+    dx: f32,
+    dy: f32,
+    sigma_x: f32,
+    sigma_y: f32,
+    color: Color,
+    only: bool,
+) {
+    let soft: Surface = s.blurred(sigma_x, sigma_y)
+    let ink: u32 = color.premultiplied()
+    let by_x: i32 = i32(math::floor(dx + 0.5))
+    let by_y: i32 = i32(math::floor(dy + 0.5))
+    let width: i32 = i32(s.width)
+    if only {
+        fill_run(mut s.pixels, 0)
+    }
+    for y in 0..<i32(s.height) {
+        let from_y: i32 = y - by_y
+        if from_y < 0 || from_y >= i32(s.height) {
+            continue
+        }
+        for x in math::max(by_x, 0)..<math::min(width + by_x, width) {
+            let to: usize = usize(y * width + x)
+            let shade: u32 = fade_pixel(ink, soft.pixels[usize(from_y * width + x - by_x)] >> 24)
+            let top: u32 = s.pixels[to]
+            s.pixels[to] = over(top, shade)
+        }
+    }
+}
+
+// What filters leave to do when their layer is laid down, for nothing to be rounded twice.
+struct Pending {
+    steps: List<Recolor>,
+    // The px that count after them, where the steps make something of nothing.
+    limit: ?raster::Region,
+    // The edges that are smoothed after them.
+    soft: List<SoftEdge>,
+}
+
+fn Pending.none() Pending {
+    return Pending{ steps: List<Recolor>.new(), limit: null, soft: List<SoftEdge>.new() }
+}
+
+// Px of which a share is left, a column or a row.
+struct SoftEdge {
+    px: raster::Region,
+    share: f32,
+}
+
+// Coverage counts in parts of 256.
+fn (e: SoftEdge).byte() u32 {
+    return math::min(u32(math::round(e.share * 256.0)), 255)
+}
+
+// Which of the px of a row that begins at `left` are in it.
+fn (e: SoftEdge).across(y: i32, left: i32, width: usize) [2]usize {
+    if y < e.px.top || y >= e.px.bottom {
+        return [0, 0]
+    }
+    return [
+        usize(math::clamp(e.px.left - left, 0, i32(width))),
+        usize(math::clamp(e.px.right - left, 0, i32(width))),
+    ]
+}
+
+fn (s: mut Surface)->soften(edges: []SoftEdge, left: i32, top: i32) {
+    let width: usize = usize(s.width)
+    for e in edges {
+        for y in math::max(e.px.top - top, 0)..<math::min(e.px.bottom - top, i32(s.height)) {
+            let across: [2]usize = e.across(y + top, left, width)
+            for x in across[0]..<across[1] {
+                let at: usize = usize(y) * width + x
+                s.pixels[at] = fade_pixel(s.pixels[at], e.byte())
+            }
+        }
+    }
+}
+
+fn (s: mut Surface)->run(pending: mut Pending, left: i32, top: i32) {
+    s->recolored(pending.steps)
+    pending.steps->clear()
+    s->soften(pending.soft, left, top)
+    pending.soft->clear()
+    let limit: ?raster::Region = pending.limit
+    if limit != null {
+        s->crop(limit, left, top)
+        pending.limit = null
+    }
+}
+
+// Runs filters over the surface, in order, but for the changes of colours they end with: those are
+// given back. The first px is at (`left`, `top`) in the px that `m` leads to. `parts` are the tiles
+// it is shown in.
+fn (s: mut Surface)->filter_all(
+    filters: []Filter,
+    m: raster::Matrix,
+    left: i32,
+    top: i32,
+    parts: []TilePart,
+) Pending {
+    let nothing = Pending.none()
+    return s->filter_from(own nothing, filters, m, left, top, parts)
+}
+
+// The same with changes of colours that already wait.
+fn (s: mut Surface)->filter_from(
+    waiting: own Pending,
+    filters: []Filter,
+    m: raster::Matrix,
+    left: i32,
+    top: i32,
+    parts: []TilePart,
+) Pending {
+    let scale: raster::Point = matrix_scales(m)
+    var out: Pending = own waiting
+    for f in filters {
+        let step: ?Recolor = f.step()
+        if step != null {
+            if out.limit != null {
+                s->run(mut out, left, top)
+            }
+            out.steps->push(step)
+            continue
+        }
+        match f {
+            Filter.Blur => {
+                s->run(mut out, left, top)
+                s.* = s.blurred(f.x * scale.x, f.y * scale.y)
+            }
+            Filter.DropShadow => {
+                s->run(mut out, left, top)
+                s->shadowed(
+                    m.a * f.dx + m.c * f.dy,
+                    m.b * f.dx + m.d * f.dy,
+                    f.sigma * scale.x,
+                    f.sigma * scale.y,
+                    f.color,
+                    f.only,
+                )
+            }
+            Filter.Noise => {
+                out = Pending.none()
+                let tile: ?[2]f32
+                if f.stitched {
+                    tile = [f.region.right - f.region.left, f.region.bottom - f.region.top]
+                } else {
+                    tile = null
+                }
+                let noise: Noise = Noise.new(f.x, f.y, f.octaves, f.seed, f.fractal, tile)
+                s->fill_with_noise(noise, m, f.region, left, top)
+            }
+            Filter.Crop => s->crop_after(mut out, f.region.mapped(m), left, top)
+            Filter.Graph => {
+                s->run(mut out, left, top)
+                out = s->run_graph(f.nodes, f.bounds, m, left, top, parts)
+            }
+            _ => {}
+        }
+    }
+    return out
+}
+
+fn (filter: Filter).step() ?Recolor {
+    match filter {
+        Filter.Matrix => return Recolor.Matrix{ m: filter.m }
+        Filter.Linear => return Recolor.Matrix{ m: scaling_matrix(filter.slope, filter.shift, 1.0) }
+        Filter.Opacity => return Recolor.Matrix{ m: scaling_matrix(1.0, 0.0, filter.by) }
+        Filter.ToLinear => return Recolor.ToLight
+        Filter.FromLinear => return Recolor.FromLight
+        Filter.Table => return Recolor.Table{ r: filter.r, g: filter.g, b: filter.b, a: filter.a }
+        Filter.Luma => return Recolor.Luma
+        _ => return null
+    }
+}

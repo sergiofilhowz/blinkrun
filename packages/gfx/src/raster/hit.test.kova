@@ -1,0 +1,44 @@
+import std::testing
+
+fn (p: mut Path)->add_corners(corners: []Point) {
+    for i in 0..<corners.len() {
+        if i == 0 {
+            p->move_to(corners[i].x, corners[i].y)
+        } else {
+            p->line_to(corners[i].x, corners[i].y)
+        }
+    }
+    p->close()
+}
+
+fn at(x: f32, y: f32) Point {
+    return Point{ x: x, y: y }
+}
+
+// The answers are those of a canvas's `isPointInPath`.
+test "the corners of a shape are inside by both rules" {
+    var triangle = Path.new()
+    triangle->add_corners([at(0.0, 0.0), at(50.0, 0.0), at(0.0, 50.0)])
+    var box = Path.new()
+    box->add_corners([at(0.0, 0.0), at(50.0, 0.0), at(50.0, 25.0), at(0.0, 25.0)])
+    for rule in [FillRule.NonZero, FillRule.EvenOdd] {
+        for corner in [at(0.0, 0.0), at(50.0, 0.0), at(0.0, 50.0), at(25.0, 25.0)] {
+            testing::expect(triangle.contains(corner, rule))
+        }
+        for corner in [at(0.0, 0.0), at(50.0, 0.0), at(50.0, 25.0), at(0.0, 25.0)] {
+            testing::expect(box.contains(corner, rule))
+        }
+        testing::expect(!triangle.contains(at(25.1, 25.0), rule))
+    }
+}
+
+test "a line that runs back over itself holds nothing" {
+    var there = Path.new()
+    there->add_corners([at(15.0, 15.0), at(35.0, 20.0), at(15.0, 15.0)])
+    testing::expect(!there.contains(at(21.0, 16.5), FillRule.NonZero))
+    // Two shapes on either side of a line both run along it.
+    var both = Path.new()
+    both->add_corners([at(30.0, 40.0), at(20.0, 40.0), at(20.0, 50.0), at(30.0, 50.0)])
+    both->add_corners([at(0.0, 40.0), at(50.0, 40.0), at(30.0, 45.0)])
+    testing::expect(!both.contains(at(25.0, 40.0), FillRule.NonZero))
+}

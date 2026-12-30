@@ -1,0 +1,51 @@
+none	TypeError undefined TypeError: Failed to execute 'registerProperty' on 'CSS': 1 argument required, but only 0 present.
+undefined	TypeError undefined TypeError: Failed to execute 'registerProperty' on 'CSS': The provided value is not of type 'PropertyDefinition'.
+null	TypeError undefined TypeError: Failed to execute 'registerProperty' on 'CSS': The provided value is not of type 'PropertyDefinition'.
+number	TypeError undefined TypeError: Failed to execute 'registerProperty' on 'CSS': The provided value is not of type 'PropertyDefinition'.
+empty	TypeError undefined TypeError: Failed to execute 'registerProperty' on 'CSS': Failed to read the 'inherits' property from 'PropertyDefinition': Required member is undefined.
+no inherits	TypeError undefined TypeError: Failed to execute 'registerProperty' on 'CSS': Failed to read the 'inherits' property from 'PropertyDefinition': Required member is undefined.
+no syntax	undefined
+bad name	SyntaxError 12 DOMException: Failed to execute 'registerProperty' on 'CSS': Custom property names must start with '--'.
+dashes only	SyntaxError 12 DOMException: Failed to execute 'registerProperty' on 'CSS': Custom property names must start with '--'.
+empty name	SyntaxError 12 DOMException: Failed to execute 'registerProperty' on 'CSS': Custom property names must start with '--'.
+array name	undefined
+length without initial	SyntaxError 12 DOMException: Failed to execute 'registerProperty' on 'CSS': An initial value must be provided if the syntax is not '*'
+good	undefined
+again	InvalidModificationError 13 DOMException: Failed to execute 'registerProperty' on 'CSS': The name provided has already been registered.
+bad syntax	SyntaxError 12 DOMException: Failed to execute 'registerProperty' on 'CSS': The syntax provided is not a valid custom property syntax.
+bad initial	SyntaxError 12 DOMException: Failed to execute 'registerProperty' on 'CSS': The initial value provided does not parse for the given syntax.
+em initial	SyntaxError 12 DOMException: Failed to execute 'registerProperty' on 'CSS': The initial value provided is not computationally independent.
+var initial	SyntaxError 12 DOMException: Failed to execute 'registerProperty' on 'CSS': The initial value provided is not computationally independent.
+initial initial	SyntaxError 12 DOMException: Failed to execute 'registerProperty' on 'CSS': The initial value provided does not parse for the given syntax.
+semi initial	SyntaxError 12 DOMException: Failed to execute 'registerProperty' on 'CSS': The initial value provided does not parse for the given syntax.
+empty initial	undefined
+number initial	undefined
+null syntax	SyntaxError 12 DOMException: Failed to execute 'registerProperty' on 'CSS': The initial value provided does not parse for the given syntax.
+undefined initial	undefined
+value --n2	\"\"
+value --n3	\"\"
+value --n4	\"1px\"
+value --n7	\"\"
+value --n8	\"7\"
+value --n10	\"\"
+value --name,3	\"\"
+set	32px
+all	--n4,--n7,--n8
+rule whole	\"@property --r { syntax: \\\"<length>\\\"; inherits: true; initial-value: 1px; }\" | \"--r\" | \"<length>\" | true | \"1px\"
+rule calc	\"@property --r { syntax: \\\"<length>\\\"; inherits: true; initial-value: calc(1px + 2px); }\" | \"--r\" | \"<length>\" | true | \"calc(1px + 2px)\"
+rule bad initial	dropped
+rule no initial	dropped
+rule any	\"@property --r { syntax: \\\"*\\\"; inherits: false; }\" | \"--r\" | \"*\" | false | null
+rule any initial	\"@property --r { syntax: \\\"*\\\"; inherits: false; initial-value: a  b; }\" | \"--r\" | \"*\" | false | \"a  b\"
+rule empty initial	\"@property --r { syntax: \\\"*\\\"; inherits: false; initial-value: ; }\" | \"--r\" | \"*\" | false | \"\"
+rule spaces	\"@property --r { syntax: \\\" <length> | auto \\\"; inherits: false; initial-value: auto; }\" | \"--r\" | \" <length> | auto \" | false | \"auto\"
+rule no syntax	dropped
+rule no inherits	dropped
+rule bad syntax	dropped
+rule bad name	dropped
+rule ident syntax	dropped
+rule bad inherits	dropped
+rule order	\"@property --r { syntax: \\\"<string>\\\"; inherits: false; initial-value: \\\"x\\\"; }\" | \"--r\" | \"<string>\" | false | \"\\\"x\\\"\"
+rule twice	\"@property --r { syntax: \\\"<length>\\\"; inherits: true; initial-value: 3px; }\" | \"--r\" | \"<length>\" | true | \"3px\"
+rule important	dropped
+rule later bad	\"@property --r { syntax: \\\"*\\\"; inherits: false; }\" | \"--r\" | \"*\" | false | null

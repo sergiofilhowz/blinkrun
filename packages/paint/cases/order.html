@@ -1,0 +1,21 @@
+<!DOCTYPE html><meta charset="utf-8"><!-- shot {"width": 500, "height": 400} -->
+<style>
+body { margin: 0; background: #fff } div { box-sizing: border-box } .b { width: 90px; height: 90px; position: absolute }
+</style>
+<div class=b style="left: 10px; top: 10px; background: #f66; z-index: 2"></div>
+<div class=b style="left: 40px; top: 30px; background: #6f6; z-index: 1"></div>
+<div class=b style="left: 70px; top: 50px; background: #66f; z-index: -1"></div>
+<div style="background: #fd9; margin: 60px 20px 0; height: 30px; width: 200px">block</div>
+<div style="float: left; width: 100px; height: 50px; background: #9df; margin-left: 200px; margin-top: -40px">float</div>
+<div style="position: relative; left: 250px; top: 20px; width: 200px; height: 120px; background: #eee; opacity: .7">
+ <div class=b style="left: 10px; top: 10px; background: #f0f; z-index: 5"></div>
+ <div class=b style="left: 50px; top: 25px; background: #0ff; z-index: 3"></div>
+ half seen
+</div>
+<div style="position: absolute; left: 30px; top: 200px; width: 150px; height: 100px; overflow: hidden; border: 5px solid #333; border-radius: 20px; background: #cfc">
+ <div style="width: 200px; height: 60px; background: #c0f">cut by the round corner</div>
+ <div style="position: absolute; right: -20px; bottom: -20px; width: 80px; height: 80px; background: #fa0; border-radius: 50%"></div>
+</div>
+<div style="position: absolute; left: 250px; top: 220px; width: 100px; height: 60px; background: #369; color: #fff; transform: rotate(20deg) scale(1.2)">turned</div>
+<div style="position: absolute; left: 380px; top: 230px; width: 80px; height: 60px; background: #369; transform: translate(10.5px, 3.25px)"><b style="background: #fff">moved</b></div>
+<div style="position: absolute; left: 20px; top: 320px; width: 460px; height: 60px; background: #ddd; display: flex; gap: 8px"><p style="order: 2; margin: 0; background: #faa; flex: 1">two</p><p style="margin: 0; background: #aaf; flex: 1; z-index: 1">one</p></div>

@@ -1,0 +1,416 @@
+import jsvm
+import std
+import std::math
+import text::date
+
+// `Date`: the constructor, its functions, and what reads a date or writes it as text. The setters
+// are in date_set.kova; the `toLocale…` methods and `toTemporalInstant` are installed by
+// `jslib::intl` and `jslib::temporal`.
+
+const DAY: f64 = 86400000.0
+
+pub fn install_date(vm: mut Vm) {
+    let c: Value = class_of(mut vm, "Date", 7, date_constructor, jsvm::Intrinsic.DatePrototype)
+    method(mut vm, c, "now", 0, date_now)
+    method(mut vm, c, "parse", 1, date_parse)
+    method(mut vm, c, "UTC", 7, date_utc)
+
+    let p: Value = vm.intrinsic(jsvm::Intrinsic.DatePrototype)
+    method(mut vm, p, "toString", 0, date_to_string)
+    method(mut vm, p, "toDateString", 0, date_to_date_string)
+    method(mut vm, p, "toTimeString", 0, date_to_time_string)
+    method(mut vm, p, "toISOString", 0, date_to_iso_string)
+    let utc: Value = method_value(mut vm, p, "toUTCString", 0, date_to_utc_string)
+    hidden(mut vm, p, "toGMTString", utc)
+    method(mut vm, p, "getDate", 0, date_get_date)
+    method(mut vm, p, "setDate", 1, date_set_date)
+    method(mut vm, p, "getDay", 0, date_get_day)
+    method(mut vm, p, "getFullYear", 0, date_get_full_year)
+    method(mut vm, p, "setFullYear", 3, date_set_full_year)
+    method(mut vm, p, "getHours", 0, date_get_hours)
+    method(mut vm, p, "setHours", 4, date_set_hours)
+    method(mut vm, p, "getMilliseconds", 0, date_get_milliseconds)
+    method(mut vm, p, "setMilliseconds", 1, date_set_milliseconds)
+    method(mut vm, p, "getMinutes", 0, date_get_minutes)
+    method(mut vm, p, "setMinutes", 3, date_set_minutes)
+    method(mut vm, p, "getMonth", 0, date_get_month)
+    method(mut vm, p, "setMonth", 2, date_set_month)
+    method(mut vm, p, "getSeconds", 0, date_get_seconds)
+    method(mut vm, p, "setSeconds", 2, date_set_seconds)
+    method(mut vm, p, "getTime", 0, date_get_time)
+    method(mut vm, p, "setTime", 1, date_set_time)
+    method(mut vm, p, "getTimezoneOffset", 0, date_get_offset)
+    method(mut vm, p, "getUTCDate", 0, date_get_utc_date)
+    method(mut vm, p, "setUTCDate", 1, date_set_utc_date)
+    method(mut vm, p, "getUTCDay", 0, date_get_utc_day)
+    method(mut vm, p, "getUTCFullYear", 0, date_get_utc_full_year)
+    method(mut vm, p, "setUTCFullYear", 3, date_set_utc_full_year)
+    method(mut vm, p, "getUTCHours", 0, date_get_utc_hours)
+    method(mut vm, p, "setUTCHours", 4, date_set_utc_hours)
+    method(mut vm, p, "getUTCMilliseconds", 0, date_get_utc_milliseconds)
+    method(mut vm, p, "setUTCMilliseconds", 1, date_set_utc_milliseconds)
+    method(mut vm, p, "getUTCMinutes", 0, date_get_utc_minutes)
+    method(mut vm, p, "setUTCMinutes", 3, date_set_utc_minutes)
+    method(mut vm, p, "getUTCMonth", 0, date_get_utc_month)
+    method(mut vm, p, "setUTCMonth", 2, date_set_utc_month)
+    method(mut vm, p, "getUTCSeconds", 0, date_get_utc_seconds)
+    method(mut vm, p, "setUTCSeconds", 2, date_set_utc_seconds)
+    method(mut vm, p, "valueOf", 0, date_get_time)
+    method(mut vm, p, "getYear", 0, date_get_year)
+    method(mut vm, p, "setYear", 1, date_set_year)
+    method(mut vm, p, "toJSON", 1, date_to_json)
+    method(mut vm, p, "toLocaleString", 0, needs_intl)
+    method(mut vm, p, "toLocaleDateString", 0, needs_intl)
+    method(mut vm, p, "toLocaleTimeString", 0, needs_intl)
+    method(mut vm, p, "toTemporalInstant", 0, needs_intl)
+    let id: u32 = vm->add_native(date_to_primitive)
+    let convert: Value = vm->native_function(id, "[Symbol.toPrimitive]", 1)
+    vm->define(p, S_TO_PRIMITIVE, convert, jsvm::CONFIGURABLE)
+}
+
+// A Date object of a time value.
+pub fn date_object(vm: mut Vm, proto: Value, t: f64) Value {
+    return with_values(mut vm, proto, C_DATE, [jsvm::Value.number(t)])
+}
+
+pub fn is_date(vm: Vm, v: Value) bool {
+    return vm.internal_class(v) == C_DATE
+}
+
+pub fn date_value(vm: Vm, d: Value) f64 {
+    return vm.internal(d, 0).as_number()
+}
+
+fn date_constructor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    if args.new_target.is_undefined() {
+        let t: f64 = math::floor(host->now(mut vm))
+        let zone: usize = local_zone(mut vm)
+        return try with_zone_name(
+            mut vm,
+            mut host,
+            date::to_text(t, vm.library.zones[zone].zone),
+            t,
+        )
+    }
+    let t: f64
+    if args.count == 0 {
+        t = math::floor(host->now(mut vm))
+    } else if args.count == 1 {
+        t = try one_argument(mut vm, mut host, vm.arg(args, 0))
+    } else {
+        let local: f64 = try time_of_parts(mut vm, mut host, args)
+        t = to_utc(mut vm, local)
+    }
+    let proto: Value = try vm->prototype_for(
+        mut host,
+        args.new_target,
+        jsvm::Intrinsic.DatePrototype,
+    )
+    return date_object(mut vm, proto, t)
+}
+
+fn one_argument(vm: mut Vm, host: mut Host, v: Value) f64!Thrown {
+    if is_date(vm, v) {
+        return date_value(vm, v)
+    }
+    let p: Value = try vm->to_primitive(mut host, v, jsvm::Hint.Default)
+    if p.is_string() {
+        return parse_date(mut vm, p)
+    }
+    return date::time_clip(try vm->to_number(mut host, p))
+}
+
+fn parse_date(vm: mut Vm, s: Value) f64 {
+    let zone: usize = local_zone(mut vm)
+    return date::parse(vm.text_utf16(s), vm.library.zones[zone].zone)
+}
+
+// The time value of year, month and what else is given, not clipped.
+fn time_of_parts(vm: mut Vm, host: mut Host, args: Args) f64!Thrown {
+    var parts: [7]f64 = [f64.NAN, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0]
+    for i in 0..<math::min(args.count, 7) {
+        parts[usize(i)] = try vm->to_number(mut host, vm.arg(args, i))
+    }
+    let day: f64 = date::make_day(full_year(parts[0]), parts[1], parts[2])
+    let time: f64 = date::make_time(parts[3], parts[4], parts[5], parts[6])
+    return date::make_date(day, time)
+}
+
+// `MakeFullYear`: 0 to 99 mean 1900 to 1999.
+fn full_year(year: f64) f64 {
+    if math::is_nan(year) {
+        return year
+    }
+    let whole: f64 = math::trunc(year)
+    if whole >= 0.0 && whole <= 99.0 {
+        return 1900.0 + whole
+    }
+    return whole
+}
+
+// The time value of a local one, clipped.
+fn to_utc(vm: mut Vm, local: f64) f64 {
+    // Past this no offset brings it back.
+    if !math::is_finite(local) || math::abs(local) > 8.64e15 + DAY {
+        return f64.NAN
+    }
+    let zone: usize = local_zone(mut vm)
+    return date::time_clip(vm.library.zones[zone].zone.to_utc(local))
+}
+
+fn to_local(vm: mut Vm, t: f64) f64 {
+    let zone: usize = local_zone(mut vm)
+    return vm.library.zones[zone].zone.to_local(t)
+}
+
+fn date_now(vm: mut Vm, host: mut Host, _: Args) Value!Thrown {
+    return jsvm::Value.number(math::floor(host->now(mut vm)))
+}
+
+fn date_parse(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let s: Value = try vm->to_string(mut host, vm.arg(args, 0))
+    return jsvm::Value.number(parse_date(mut vm, s))
+}
+
+fn date_utc(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return jsvm::Value.number(date::time_clip(try time_of_parts(mut vm, mut host, args)))
+}
+
+// The time value of the receiver of a method named in messages.
+pub fn this_date(vm: mut Vm, host: mut Host, args: Args, name: String) f64!Thrown {
+    if !is_date(vm, args.this) {
+        return wrong_receiver(mut vm, mut host, "Date.prototype.${name}", args.this)
+    }
+    return date_value(vm, args.this)
+}
+
+// ---- text -----------------------------------------------------------------------------
+
+fn date_to_string(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let t: f64 = try this_date(mut vm, mut host, args, "toString")
+    let zone: usize = local_zone(mut vm)
+    return try with_zone_name(mut vm, mut host, date::to_text(t, vm.library.zones[zone].zone), t)
+}
+
+// The text of a date, which ends with the English name of its zone, with the name in the locale of
+// the realm: the only word of `toString` that isn't always English.
+fn with_zone_name(vm: mut Vm, host: mut Host, text: String, t: f64) Value!Thrown {
+    let f: Value = vm.library.roots[R_ZONE_NAME]
+    let cut: ?std::Cut = text.cut("(")
+    if cut == null || vm.library.locale.starts_with("en") || !vm.is_callable(f) {
+        return vm->string(text)
+    }
+    let name: Value = try vm->call(mut host, f, UNDEFINED, [jsvm::Value.number(t)])
+    if vm.string_length(name) == 0 {
+        return vm->string(text)
+    }
+    return vm->string("${cut.before}(${vm.text(name)})")
+}
+
+fn date_to_date_string(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let t: f64 = try this_date(mut vm, mut host, args, "toDateString")
+    let zone: usize = local_zone(mut vm)
+    return vm->string(date::date_text(t, vm.library.zones[zone].zone))
+}
+
+fn date_to_time_string(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let t: f64 = try this_date(mut vm, mut host, args, "toTimeString")
+    let zone: usize = local_zone(mut vm)
+    return try with_zone_name(mut vm, mut host, date::time_text(t, vm.library.zones[zone].zone), t)
+}
+
+fn date_to_utc_string(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let t: f64 = try this_date(mut vm, mut host, args, "toUTCString")
+    return vm->string(date::utc_text(t))
+}
+
+fn date_to_iso_string(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let t: f64 = try this_date(mut vm, mut host, args, "toISOString")
+    let text: ?String = date::iso_text(t)
+    if text == null {
+        return vm->throw_range("Invalid time value")
+    }
+    return vm->string(text)
+}
+
+fn date_to_json(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = try this_object(mut vm, mut host, args)
+    let p: Value = try vm->to_primitive(mut host, o, jsvm::Hint.Number)
+    if p.is_number() && !math::is_finite(p.as_number()) {
+        return NULL
+    }
+    let key: Key = name_key(mut vm, "toISOString")
+    let f: Value = try vm->get(mut host, o, key)
+    if !vm.is_callable(f) {
+        return vm->throw_type("toISOString is not a function")
+    }
+    return try vm->call(mut host, f, o, [])
+}
+
+fn date_to_primitive(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    if !args.this.is_object() {
+        return wrong_receiver(mut vm, mut host, "Date.prototype [ @@toPrimitive ]", args.this)
+    }
+    let hint: Value = vm.arg(args, 0)
+    let name: String
+    if hint.is_string() {
+        name = vm.text(hint)
+    } else {
+        name = ""
+    }
+    match name {
+        "number" => return try ordinary_to_primitive(mut vm, mut host, args.this, true)
+        "string", "default" => return try ordinary_to_primitive(mut vm, mut host, args.this, false)
+        _ => {
+            let text: String = shown(mut vm, mut host, hint)
+            return vm->throw_type("Invalid hint: ${text}")
+        }
+    }
+}
+
+// `OrdinaryToPrimitive`.
+fn ordinary_to_primitive(vm: mut Vm, host: mut Host, o: Value, number_first: bool) Value!Thrown {
+    let keys: [2]Key
+    if number_first {
+        keys = [K_VALUE_OF, K_TO_STRING]
+    } else {
+        keys = [K_TO_STRING, K_VALUE_OF]
+    }
+    for key in keys {
+        let f: Value = try vm->get(mut host, o, key)
+        if vm.is_callable(f) {
+            let v: Value = try vm->call(mut host, f, o, [])
+            if !v.is_object() {
+                return v
+            }
+        }
+    }
+    return vm->throw_type("Cannot convert object to primitive value")
+}
+
+// ---- parts ----------------------------------------------------------------------------
+
+// The time value of the receiver of a method that only reads.
+fn read_date(vm: mut Vm, args: Args) f64!Thrown {
+    if !is_date(vm, args.this) {
+        return vm->throw_type("this is not a Date object.")
+    }
+    return date_value(vm, args.this)
+}
+
+enum Part {
+    Year,
+    Month,
+    Day,
+    Hour,
+    Minute,
+    Second,
+    Millisecond,
+    Weekday,
+}
+
+fn date_part(vm: mut Vm, args: Args, part: Part, local: bool) Value!Thrown {
+    var t: f64 = try read_date(mut vm, args)
+    if math::is_nan(t) {
+        return jsvm::Value.number(t)
+    }
+    if local {
+        t = to_local(mut vm, t)
+    }
+    let f: date::Fields = date::fields(t)
+    match part {
+        Part.Year => return jsvm::Value.number(f64(f.year))
+        Part.Month => return jsvm::Value.int(i32(f.month))
+        Part.Day => return jsvm::Value.int(i32(f.day))
+        Part.Hour => return jsvm::Value.int(i32(f.hour))
+        Part.Minute => return jsvm::Value.int(i32(f.minute))
+        Part.Second => return jsvm::Value.int(i32(f.second))
+        Part.Millisecond => return jsvm::Value.int(i32(f.millisecond))
+        Part.Weekday => return jsvm::Value.int(i32(f.weekday))
+    }
+}
+
+fn date_get_time(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    return jsvm::Value.number(try read_date(mut vm, args))
+}
+
+fn date_get_offset(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    let t: f64 = try read_date(mut vm, args)
+    if math::is_nan(t) {
+        return jsvm::Value.number(t)
+    }
+    // Whole minutes, though old local times had seconds.
+    return jsvm::Value.number(math::trunc((t - to_local(mut vm, t)) / 60000.0))
+}
+
+fn date_get_year(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let t: f64 = try this_date(mut vm, mut host, args, "getYear")
+    if math::is_nan(t) {
+        return jsvm::Value.number(t)
+    }
+    return jsvm::Value.number(f64(date::fields(to_local(mut vm, t)).year) - 1900.0)
+}
+
+fn date_get_date(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    return try date_part(mut vm, args, Part.Day, true)
+}
+
+fn date_get_day(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    return try date_part(mut vm, args, Part.Weekday, true)
+}
+
+fn date_get_full_year(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    return try date_part(mut vm, args, Part.Year, true)
+}
+
+fn date_get_hours(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    return try date_part(mut vm, args, Part.Hour, true)
+}
+
+fn date_get_milliseconds(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    return try date_part(mut vm, args, Part.Millisecond, true)
+}
+
+fn date_get_minutes(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    return try date_part(mut vm, args, Part.Minute, true)
+}
+
+fn date_get_month(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    return try date_part(mut vm, args, Part.Month, true)
+}
+
+fn date_get_seconds(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    return try date_part(mut vm, args, Part.Second, true)
+}
+
+fn date_get_utc_date(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    return try date_part(mut vm, args, Part.Day, false)
+}
+
+fn date_get_utc_day(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    return try date_part(mut vm, args, Part.Weekday, false)
+}
+
+fn date_get_utc_full_year(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    return try date_part(mut vm, args, Part.Year, false)
+}
+
+fn date_get_utc_hours(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    return try date_part(mut vm, args, Part.Hour, false)
+}
+
+fn date_get_utc_milliseconds(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    return try date_part(mut vm, args, Part.Millisecond, false)
+}
+
+fn date_get_utc_minutes(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    return try date_part(mut vm, args, Part.Minute, false)
+}
+
+fn date_get_utc_month(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    return try date_part(mut vm, args, Part.Month, false)
+}
+
+fn date_get_utc_seconds(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    return try date_part(mut vm, args, Part.Second, false)
+}

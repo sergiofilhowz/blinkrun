@@ -1,0 +1,13 @@
+(async()=>{const out={};
+// Blinkrun computes styles when something reads them, so the page reads a box before it looks.
+const wait=async ms=>{document.body.offsetWidth;await new Promise(q=>setTimeout(q,ms))};let from=0;
+const asked=()=>{const all=performance.getEntriesByType('resource');const r=all.slice(from).map(e=>new URL(e.name).pathname+' '+e.initiatorType).sort();from=all.length;return JSON.stringify(r)};
+const css='.a{background-image:url(/a.png)}.no{background-image:url(/unused.png)}.h{display:none}.h2 b{background:url(/inhidden.png)}.set{background-image:image-set("/one.png" 1x,"/two.png" 2x)}.b::before{content:"";background:url("/before.png")}.b::after{background:url(/nocontent.png)}li{list-style-image:url(/li.png)}.m{mask-image:url(/mask.png)}.m2{mask:url(#x)}.cur{cursor:url(/cur.png),auto}.v{--x:url(/var.png)}.v i{background:var(--x)}.bi{border-image:url(/bi.png) 1}.hov:hover{background:url(/hover.png)}.inv{visibility:hidden;background:url(/invisible.png)}.zero{width:0;height:0;background:url(/zero.png)}.over{background:url(/lost.png)}.over{background:url(/won.png)}@media print{body{background:url(/print.png)}} .c{content:url(/content.png)}.dup{background:url(/a.png)}';const html='<div class=a></div><div class="a h" style="background:url(/hid.png)"></div><div class="h h2"><b>x</b></div><div class=set></div><div class=b></div><ul><li>x</ul><div class=m></div><div class=m2></div><div class=cur></div><div class=v><i>x</i></div><div class=bi></div><div class=hov></div><div class=inv></div><div class=zero></div><div class=over></div><span class=c></span><div class=dup></div>';
+const st=document.createElement('style');st.textContent=css;document.head.append(st);const d=document.createElement('div');d.innerHTML=html;document.body.append(d);await wait(100);out.first=asked();
+d.className='a';await wait(50);out.known=asked();
+const e=document.createElement('p');e.style.backgroundImage='url(/late.png)';await wait(50);out.detached=asked();document.body.append(e);await wait(50);out.attached=asked();
+e.style.display='none';e.style.backgroundImage='url(/hidden.png)';await wait(50);out.hidden=asked();e.style.display='';await wait(50);out.shown=asked();
+const i=new Image();i.src='/one.png';await wait(50);out.element=asked();
+e.style.backgroundImage='url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAYAAACddGYaAAAAGElEQVR4AWL6z8DwHwAAAP//)';await wait(50);out.data=asked();
+const s2=document.createElement('style');s2.textContent='.late{background:url(/sheet.png)}';document.head.append(s2);e.className='late';e.style.background='';await wait(50);out.sheet=asked();
+return out})()

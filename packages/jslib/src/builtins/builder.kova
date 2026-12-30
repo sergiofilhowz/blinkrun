@@ -1,0 +1,111 @@
+import jsvm
+
+// Builds a string piece by piece: as Latin-1 bytes until a unit doesn't fit.
+pub struct Builder {
+    narrow: List<u8>,
+    wide: List<u16>,
+    is_wide: bool,
+}
+
+// The units of the longest string, as in V8.
+pub const LONGEST: usize = 536_870_888
+
+pub fn Builder.new() Builder {
+    return Builder{ narrow: List<u8>.new(), wide: List<u16>.new(), is_wide: false }
+}
+
+pub fn (b: mut Builder)->reserve(n: usize) {
+    b.narrow->reserve(n)
+}
+
+pub fn (b: Builder).len() usize {
+    if b.is_wide {
+        return b.wide.len()
+    }
+    return b.narrow.len()
+}
+
+fn (b: mut Builder)->widen() {
+    b.wide->reserve(b.narrow.len() * 2)
+    for c in b.narrow {
+        b.wide->push(u16(c))
+    }
+    b.narrow->clear()
+    b.is_wide = true
+}
+
+pub fn (b: mut Builder)->push_unit(u: u16) {
+    if b.is_wide {
+        b.wide->push(u)
+        return
+    }
+    if u < 256 {
+        b.narrow->push(u8(u))
+        return
+    }
+    b->widen()
+    b.wide->push(u)
+}
+
+pub fn (b: mut Builder)->push_code_point(cp: u32) {
+    if cp > 0xFFFF {
+        b->push_unit(u16(0xD7C0 + (cp >> 10)))
+        b->push_unit(u16(0xDC00 | (cp & 0x3FF)))
+        return
+    }
+    b->push_unit(u16(cp))
+}
+
+// Appends text of the program, which is ASCII.
+pub fn (b: mut Builder)->push_ascii(text: String) {
+    if b.is_wide {
+        for c in text.bytes() {
+            b.wide->push(u16(c))
+        }
+        return
+    }
+    b.narrow->append(text)
+}
+
+// Appends a string value.
+pub fn (b: mut Builder)->push_string(vm: mut Vm, s: Value) {
+    let u: jsvm::Units = vm->units(s)
+    b->push_part(mut vm, s, u, 0, u.len())
+}
+
+// Appends the units `start` to before `end` of the string `s`, whose units are `u`.
+pub fn (b: mut Builder)->push_part(vm: mut Vm, s: Value, u: jsvm::Units, start: u32, end: u32) {
+    if start >= end {
+        return
+    }
+    if u.is_latin1() {
+        if !b.is_wide {
+            let bytes: ?[]u8 = vm->latin1(s)
+            if bytes != null {
+                b.narrow->append(bytes[usize(start)..<usize(end)])
+                return
+            }
+        }
+        for i in start..<end {
+            b->push_unit(vm.unit_of(u, i))
+        }
+        return
+    }
+    if !b.is_wide {
+        b->widen()
+    }
+    for i in start..<end {
+        b.wide->push(vm.unit_of(u, i))
+    }
+}
+
+// The string.
+pub fn (b: Builder).finish(vm: mut Vm) Value!Thrown {
+    if b.len() > LONGEST {
+        return vm->throw_range("Invalid string length")
+    }
+    if b.is_wide {
+        return vm->string_utf16(b.wide)
+    }
+    return vm->string_latin1(b.narrow)
+}

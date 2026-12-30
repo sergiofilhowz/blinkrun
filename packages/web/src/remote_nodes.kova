@@ -1,0 +1,714 @@
+import dom
+import jsvm
+import std
+
+// Nodes and events that go from the document of one frame into that of another:
+// `frame.contentDocument.body.append(node)`, `frame.contentWindow.dispatchEvent(event)`. The trees
+// of two frames have nothing in common, so the node is made again over there. What scripts hold of
+// it stays the same object for all of them: in the realm it leaves, it becomes the Proxy of the new
+// one, and the Proxy that the other realm had becomes the object itself.
+
+// How a node hangs in the one above it.
+enum MovedPlace implements std::Equality {
+    Child,
+    Shadow,
+    Content,
+}
+
+struct MovedAttribute {
+    name: String,
+    namespace: String,
+    value: String,
+    // Of its `Attr`, 0 when nobody holds one.
+    loan: u32,
+}
+
+struct MovedListener {
+    kind: String,
+    callback: Passed,
+    capture: bool,
+    once: bool,
+    passive: bool,
+    handler: bool,
+}
+
+struct MovedNode {
+    // Its place in the list, before it; the first has none.
+    parent: u32,
+    place: MovedPlace,
+    kind: dom::NodeKind,
+    namespace: dom::Namespace,
+    name: String,
+    prefix: String,
+    address: String,
+    data: String,
+    system_id: String,
+    attributes: List<MovedAttribute>,
+    shadow: ?dom::ShadowInfo,
+    started: bool,
+    control: ?Control,
+    // Where scripts hold it: the number of its object there.
+    loan: u32,
+    listeners: List<MovedListener>,
+    // The kind it was made as, see `made_as`, and what it is as a custom element.
+    is: String,
+    custom: ?MovedCustom,
+}
+
+struct MovedEvent {
+    loan: u32,
+    class: u32,
+    state: EventState,
+    kind: String,
+    values: List<Passed>,
+}
+
+// What comes with an answer when something moves.
+struct Moved {
+    realm: u32,
+    nodes: List<MovedNode>,
+    // Which of them was asked for.
+    at: u32,
+    event: ?MovedEvent,
+}
+
+// Members that put what they are given into the tree of `this`, and those that only look at it or
+// copy it.
+const TAKING: [14]String = [
+    "appendChild",
+    "insertBefore",
+    "replaceChild",
+    "append",
+    "prepend",
+    "before",
+    "after",
+    "replaceWith",
+    "replaceChildren",
+    "insertAdjacentElement",
+    "adoptNode",
+    "insertNode",
+    "surroundContents",
+    "dispatchEvent",
+]
+
+const COPYING: [8]String = [
+    // A copy is no child of anything here: that is refused as the node itself would be.
+    "removeChild",
+    "moveBefore",
+    "importNode",
+    "isEqualNode",
+    "contains",
+    "compareDocumentPosition",
+    "isSameNode",
+    "serializeToString",
+]
+
+// Members that work as well in the realm that the argument is of.
+const FOLLOWING: [3]String = ["getComputedStyle", "createTreeWalker", "createNodeIterator"]
+
+// Does what native `id` refused because an argument is another realm's; null when that isn't so, or
+// can't be done.
+fn (p: mut Page)->call_with_remote(
+    vm: mut jsvm::Vm,
+    id: u32,
+    args: jsvm::Args,
+) ?jsvm::Value!jsvm::Thrown {
+    let n: u32 = id - jsvm::HOST_NATIVES
+    if n % 2 == 1 || args.count == 0 {
+        return null
+    }
+    let member: String = MEMBER_NAMES[usize(n / 2)]
+    if FOLLOWING.contains(member) {
+        let name: ?RemoteName = p.remote_name(vm, vm.arg(args, 0))
+        if name == null || !p.sees_into(name.frame) {
+            return null
+        }
+        vm->take_exception()
+        return try p->follow_argument(mut vm, id, name.frame, args)
+    }
+    if RANGING.contains(member) {
+        return try p->range_follows(mut vm, member, args)
+    }
+    if member == "addRange" {
+        let refused: jsvm::Value = vm->take_exception()
+        if try p->is_far_range(mut vm, vm.arg(args, 0)) {
+            return jsvm::UNDEFINED
+        }
+        return vm->throw_value(refused)
+    }
+    if member == "observe" || member == "unobserve" {
+        return try p->observe_far(mut vm, member, args)
+    }
+    let has_place: bool = member == "insertBefore" || member == "replaceChild"
+    let what: u32
+    if COPYING.contains(member) || (has_place && p.remote_name(vm, vm.arg(args, 1)) != null) {
+        // The place among the children is told by a node of elsewhere: nothing goes in.
+        what = ASK_COPY
+    } else if TAKING.contains(member) {
+        what = ASK_TAKE
+    } else {
+        return null
+    }
+    let refusal: jsvm::Value = vm->take_exception()
+    var is_changed = false
+    var given = List<jsvm::Value>.new()
+    for i in 0..<args.count {
+        let value: jsvm::Value = vm.arg(args, i)
+        given->push(value)
+        let name: ?RemoteName = p.remote_name(vm, value)
+        if name == null || name.realm == 0 || !p.sees_into(name.frame) {
+            continue
+        }
+        let ask = RemoteAsk{ what: what, name: name, given: List<Passed>.new(), property: null }
+        let answer: RemoteAnswer = try p->ask_realm(mut vm, name.frame, ask)
+        if answer.moved != null {
+            is_changed = true
+            given[usize(i)] = try p->settle_in(mut vm, name.frame, answer.moved)
+        }
+    }
+    if !is_changed {
+        return vm->throw_value(refusal)
+    }
+    let native: jsvm::Value = vm->native_function(id, "", 0)
+    return try vm->call(mut p, native, args.this, given)
+}
+
+// The object itself when `value` is a node of another realm that can come here, else `value`.
+fn (p: mut Page)->taken_over(vm: mut jsvm::Vm, value: jsvm::Value) jsvm::Value!jsvm::Thrown {
+    let name: ?RemoteName = p.remote_name(vm, value)
+    if name == null || name.realm == 0 || !p.sees_into(name.frame) {
+        return value
+    }
+    let ask = RemoteAsk{ what: ASK_TAKE, name: name, given: List<Passed>.new(), property: null }
+    let answer: RemoteAnswer = try p->ask_realm(mut vm, name.frame, ask)
+    if answer.moved == null {
+        return value
+    }
+    return try p->settle_in(mut vm, name.frame, answer.moved)
+}
+
+// A copy of a node of another realm, for whoever only reads it; any other value as it is.
+fn (p: mut Page)->near_copy(vm: mut jsvm::Vm, value: jsvm::Value) jsvm::Value!jsvm::Thrown {
+    let name: ?RemoteName = p.remote_name(vm, value)
+    if name == null || name.realm == 0 || !p.sees_into(name.frame) {
+        return value
+    }
+    let ask = RemoteAsk{ what: ASK_COPY, name: name, given: List<Passed>.new(), property: null }
+    let answer: RemoteAnswer = try p->ask_realm(mut vm, name.frame, ask)
+    if answer.moved == null {
+        return value
+    }
+    return try p->settle_in(mut vm, name.frame, answer.moved)
+}
+
+// `getComputedStyle(element)` of another document is that window's own.
+fn (p: mut Page)->follow_argument(
+    vm: mut jsvm::Vm,
+    id: u32,
+    frame: u32,
+    args: jsvm::Args,
+) jsvm::Value!jsvm::Thrown {
+    let window = RemoteName{ frame: frame, realm: 0, number: 0 }
+    var ask = RemoteAsk{ what: ASK_NATIVE, name: window, given: List<Passed>.new(), property: null }
+    ask.given->push(Passed.Plain{ value: jsvm::Value.count(usize(id)) })
+    if p.handle_of(vm, args.this, CLASS_NODE, u32(CLASS_LASTS[usize(CLASS_NODE)])) == 0 {
+        ask.given->push(Passed.Object{ name: window, shape: RemoteShape.Plain })
+    } else {
+        let document: jsvm::Value = try p->ask_frame(mut vm, frame, ASK_DOCUMENT)
+        ask.given->push(p->pass_out(mut vm, document))
+    }
+    for i in 0..<args.count {
+        ask.given->push(p->pass_out(mut vm, vm.arg(args, i)))
+    }
+    let answer: RemoteAnswer = try p->ask_realm(mut vm, frame, ask)
+    if answer.values.len() == 0 {
+        return jsvm::UNDEFINED
+    }
+    return p->bring_in(mut vm, answer.values[0])
+}
+
+// ---- in the realm that is left ---------------------------------------------------------------------------------------------------
+
+// Tells all about a node, or an event, and takes it out of its tree unless it is only to be copied.
+fn (p: mut Page)->give_away(vm: mut jsvm::Vm, name: RemoteName, is_copy: bool) RemoteAnswer {
+    let object: jsvm::Value = p.own_loan(name)
+    let class: u32 = vm.host_class(object)
+    let handle: u32 = u32.wrap(vm.host_data(object))
+    if is_class(class, CLASS_EVENT) && !is_copy {
+        return p->give_event_away(mut vm, name.number, class, handle)
+    }
+    if !is_class(class, CLASS_NODE) || p.is_attr(handle) {
+        return RemoteAnswer.nothing()
+    }
+    let kind: dom::NodeKind = p.dom.node(handle).kind
+    // These never leave: what comes only shows what they are, for the exception that follows.
+    let stays: bool = kind == dom::NodeKind.Document || kind == dom::NodeKind.ShadowRoot
+    var top: u32 = handle
+    var told = List<u32>.new()
+    if kind == dom::NodeKind.ShadowRoot {
+        top = p.dom.node(handle).host
+    } else if !is_copy && !stays {
+        p.dom->remove(handle)
+        told = p->read_changes(mut vm)
+    }
+    var nodes = List<MovedNode>.new()
+    var ids = List<u32>.new()
+    nodes->push(p->describe_moved(mut vm, top, 0, MovedPlace.Child, is_copy || stays))
+    ids->push(top)
+    if kind == dom::NodeKind.ShadowRoot {
+        nodes->push(p->describe_moved(mut vm, handle, 0, MovedPlace.Shadow, true))
+        ids->push(handle)
+    }
+    let first = u32(ids.len() - 1)
+    var at: usize = 0
+    if stays && !is_copy {
+        at = ids.len()
+    } else if kind == dom::NodeKind.ShadowRoot {
+        at = 1
+    }
+    for at < ids.len() {
+        let above = u32(at)
+        let node: u32 = ids[at]
+        let shadow: u32 = p.dom.node(node).shadow
+        if shadow != 0 && !is_copy {
+            nodes->push(p->describe_moved(mut vm, shadow, above, MovedPlace.Shadow, is_copy))
+            ids->push(shadow)
+        }
+        let content: u32 = p.dom.node(node).content
+        if content != 0 {
+            nodes->push(p->describe_moved(mut vm, content, above, MovedPlace.Content, is_copy))
+            ids->push(content)
+        }
+        var child: u32 = p.dom.node(node).first_child
+        for child != 0 {
+            nodes->push(p->describe_moved(mut vm, child, above, MovedPlace.Child, is_copy))
+            ids->push(child)
+            child = p.dom.node(child).next
+        }
+        at += 1
+    }
+    // What the custom elements among them have to hear goes with them.
+    p->run_reactions(mut vm, told)
+    return RemoteAnswer{
+        moved: Moved{ realm: p.remote.realm, nodes: own nodes, at: first, event: null },
+        ..
+    }
+}
+
+fn (p: mut Page)->describe_moved(
+    vm: mut jsvm::Vm,
+    node: u32,
+    parent: u32,
+    place: MovedPlace,
+    is_copy: bool,
+) MovedNode {
+    var out = MovedNode{
+        parent: parent,
+        place: place,
+        kind: p.dom.node(node).kind,
+        namespace: p.dom.node(node).namespace,
+        name: p.dom.atoms.text(p.dom.node(node).name).clone(),
+        prefix: "",
+        address: "",
+        data: p.dom.node(node).data.clone(),
+        system_id: "",
+        attributes: List<MovedAttribute>.new(),
+        shadow: p.dom.shadows.get(node),
+        started: p.scripts.has_mark(node, SCRIPT_STARTED),
+        control: null,
+        loan: 0,
+        listeners: List<MovedListener>.new(),
+        is: "",
+        custom: null,
+    }
+    let is: u32 = p.made_as(node)
+    if is != 0 {
+        out.is = p.dom.atoms.text(is).clone()
+    }
+    let qualified: ?dom::QualifiedName = p.dom.qualified.get(node)
+    if qualified != null {
+        out.prefix = p.dom.atoms.text(qualified.prefix).clone()
+        out.address = p.dom.atoms.text(qualified.address).clone()
+    }
+    if out.kind == dom::NodeKind.Document && p.dom.documents.at(node).html {
+        out.data = "html"
+    }
+    let doctype: ?dom::DoctypeInfo = p.dom.doctypes.get(node)
+    if doctype != null {
+        out.data = doctype.public_id.clone()
+        out.system_id = doctype.system_id.clone()
+    }
+    for it in p.dom.node(node).attributes {
+        out.attributes->push(
+            MovedAttribute{
+                name: p.dom.atoms.text(it.name).clone(),
+                namespace: p.dom.atoms.text(it.namespace).clone(),
+                value: it.value.clone(),
+                loan: 0,
+            },
+        )
+    }
+    let control: ?Control = p.input.controls.get(node)
+    if control != null {
+        var state: Control = control.clone()
+        state.owner = 0
+        state.files = 0
+        out.control = own state
+    }
+    if is_copy {
+        return out
+    }
+    out.loan = p->loan_of_node(mut vm, node)
+    out.custom = p->describe_custom(mut vm, node)
+    if p.attrs.len() > 0 {
+        for i in 0..<out.attributes.len() {
+            let one: dom::Attribute = p.dom.node(node).attributes[i]
+            let attr: u32 = p.attr_node_of(node, one.namespace, one.name)
+            if attr != 0 {
+                out.attributes[i].loan = p->loan_of_node(mut vm, attr)
+            }
+        }
+    }
+    let set: u32 = p.listeners.find(Target.node(node))
+    if set != 0 {
+        for it in p.listeners.sets[usize(set)].items.clone() {
+            if !it.removed && it.callback.is_object() {
+                out.listeners->push(
+                    MovedListener{
+                        kind: p.dom.atoms.text(it.kind).clone(),
+                        callback: p->pass_out(mut vm, it.callback),
+                        capture: it.capture,
+                        once: it.once,
+                        passive: it.passive,
+                        handler: it.handler,
+                    },
+                )
+            }
+        }
+    }
+    return out
+}
+
+// The number of a node's object, 0 when it has none.
+fn (p: mut Page)->loan_of_node(vm: mut jsvm::Vm, node: u32) u32 {
+    let wrapper: u64 = p.dom.node(node).wrapper
+    if wrapper == 0 {
+        return 0
+    }
+    return p->lend_out(mut vm, jsvm::Value{ bits: wrapper }).number
+}
+
+fn (p: mut Page)->give_event_away(
+    vm: mut jsvm::Vm,
+    loan: u32,
+    class: u32,
+    event: u32,
+) RemoteAnswer {
+    if p.dom_events.at(event).dispatching {
+        return RemoteAnswer.nothing()
+    }
+    var state: EventState = p.dom_events.at(event).clone()
+    let kind: String = p.dom.atoms.text(state.kind).clone()
+    var values = List<Passed>.new()
+    let view: jsvm::Value = p.view_value(event)
+    for value in [_]jsvm::Value([state.value, state.value2, state.value3, view]) {
+        values->push(p->pass_out(mut vm, value))
+    }
+    // Nodes of here are none over there.
+    state.target = NO_TARGET
+    state.current = NO_TARGET
+    state.related = NO_TARGET
+    state.old_kind = 0
+    state.path = List<PathStep>.new()
+    let moved = MovedEvent{
+        loan: loan,
+        class: class,
+        state: own state,
+        kind: own kind,
+        values: own values,
+    }
+    return RemoteAnswer{
+        moved: Moved{
+            realm: p.remote.realm,
+            nodes: List<MovedNode>.new(),
+            at: 0,
+            event: own moved,
+        },
+        ..
+    }
+}
+
+// The objects that were lent under the numbers in `given` stand for those that come after each from
+// now on.
+fn (p: mut Page)->stand_for(vm: mut jsvm::Vm, realm: u32, given: List<Passed>) !jsvm::Thrown {
+    if realm != p.remote.realm {
+        return
+    }
+    p->prepare_handlers(mut vm)
+    for i in 0..<(given.len() / 2) {
+        let object: jsvm::Value = p.remote.loans[usize(given[i * 2].number() - 1)]
+        let told: ?RemoteName = given[i * 2 + 1].name()
+        if told == null || !object.is_object() {
+            continue
+        }
+        let name: RemoteName = p.named_within(told)
+        let class: u32 = vm.host_class(object)
+        let handle: u32 = u32.wrap(vm.host_data(object))
+        // What scripts put on it goes along.
+        var keys = List<jsvm::Key>.new()
+        var values = List<jsvm::Value>.new()
+        if (CLASS_SHAPES[usize(class)] & 4) == 0 {
+            for key in try vm->own_keys(mut p, object) {
+                keys->push(key)
+                values->push(try vm->get(mut p, object, key))
+            }
+        }
+        if is_class(class, CLASS_NODE) {
+            p.dom.nodes[usize(handle)].wrapper = 0
+            p.listeners->forget(Target.node(handle))
+        } else {
+            p.dom_events->remove(handle)
+        }
+        let home: jsvm::Value = try vm->prototype_of(mut p, object)
+        let held: u32 = p->keep_remote(name, object)
+        p.remote.homes->put(held, home)
+        let handler: jsvm::Value = vm->host_object(
+            p.remote.handler,
+            REMOTE_HANDLER_CLASS,
+            u64(held),
+        )
+        vm->become_proxy(object, vm->object_with(jsvm::NULL), handler)
+        for k, key in keys {
+            try vm->set(mut p, object, key, values[k])
+        }
+    }
+}
+
+fn (it: Passed).number() i32 {
+    match it {
+        Passed.Plain => return it.value.as_int()
+        _ => return 1
+    }
+}
+
+fn (it: Passed).name() ?RemoteName {
+    match it {
+        Passed.Object => return it.name
+        _ => return null
+    }
+}
+
+// ---- in the realm that is entered -----------------------------------------------------------------------------------------------
+
+// Makes here what came from elsewhere, and gives its object.
+fn (p: mut Page)->settle_in(vm: mut jsvm::Vm, frame: u32, moved: Moved) jsvm::Value!jsvm::Thrown {
+    var gone = List<Passed>.new()
+    let object: jsvm::Value
+    if moved.event != null {
+        let it: MovedEvent = moved.event
+        var state: EventState = it.state.clone()
+        state.kind = p.dom.atoms->intern(it.kind)
+        state.value = p->bring_in(mut vm, it.values[0])
+        state.value2 = p->bring_in(mut vm, it.values[1])
+        state.value3 = p->bring_in(mut vm, it.values[2])
+        let view: jsvm::Value = p->bring_in(mut vm, it.values[3])
+        if view.is_nullish() || view == p.realm.global {
+            state.other_view = jsvm::UNDEFINED
+        } else {
+            state.other_view = view
+        }
+        let event: u32 = p.dom_events->add(it.class, own state)
+        object = p->own_object(mut vm, frame, moved.realm, it.loan, it.class, event)
+        p.dom_events->set_object(event, object)
+        gone->push(Passed.Plain{ value: jsvm::Value.int(i32(it.loan)) })
+        gone->push(p->pass_out(mut vm, object))
+    } else {
+        let made: List<u32> = p->make_moved(moved.nodes)
+        for i, it in moved.nodes {
+            p->own_node(mut vm, frame, moved.realm, it.loan, made[i], mut gone)
+            for k, one in it.attributes {
+                if one.loan != 0 {
+                    let here: dom::Attribute = p.dom.node(made[i]).attributes[k]
+                    let space: u32 = here.namespace
+                    let name: u32 = here.name
+                    let attr: u32 = p->attr_for(made[i], space, name)
+                    p->own_node(mut vm, frame, moved.realm, one.loan, attr, mut gone)
+                }
+            }
+        }
+        p->tree_born(mut vm, made[0])
+        try p->settle_customs(mut vm, frame, moved.nodes, made)
+        for i, it in moved.nodes {
+            p->hear_as_before(mut vm, made[i], it.listeners)
+        }
+        object = p->wrap_node(mut vm, made[usize(moved.at)])
+    }
+    if gone.len() > 0 {
+        let ask = RemoteAsk{
+            what: ASK_LET_GO,
+            name: RemoteName{ frame: frame, realm: moved.realm, number: 0 },
+            given: own gone,
+            property: null,
+        }
+        let done: RemoteAnswer = try p->ask_realm(mut vm, frame, ask)
+        if done.values.len() > 0 {}
+    }
+    return object
+}
+
+// Gives a node that came the object it is known by, and notes both for the realm it came from.
+fn (p: mut Page)->own_node(
+    vm: mut jsvm::Vm,
+    frame: u32,
+    realm: u32,
+    loan: u32,
+    node: u32,
+    gone: mut List<Passed>,
+) {
+    if loan == 0 {
+        return
+    }
+    let class: u32 = p.class_of_node(node)
+    let object: jsvm::Value = p->own_object(mut vm, frame, realm, loan, class, node)
+    p.dom.nodes[usize(node)].wrapper = object.bits
+    gone->push(Passed.Plain{ value: jsvm::Value.int(i32(loan)) })
+    gone->push(p->pass_out(mut vm, object))
+}
+
+// The object of a node or an event that came: the Proxy for it, if there was one.
+fn (p: mut Page)->own_object(
+    vm: mut jsvm::Vm,
+    frame: u32,
+    realm: u32,
+    loan: u32,
+    class: u32,
+    handle: u32,
+) jsvm::Value {
+    let name = RemoteName{ frame: frame, realm: realm, number: loan }
+    let held: ?u32 = p.remote.known.get(name)
+    let object: jsvm::Value
+    if held == null {
+        // Nobody else may hold it: its number is given back there.
+        p->tell_holding(name, 1)
+        object = vm->host_object(p.realm.prototypes[usize(class)], class, u64(handle))
+    } else {
+        object = p.remote.held.at(held).stand_in
+        // The handler is still to be collected, and tells of it then.
+        p.remote.held->at(held).name = NO_NAME
+        p.remote.known->remove(name)
+        p.remote.homes->remove(held)
+        vm->become_host_object(object, p.realm.prototypes[usize(class)], class, u64(handle))
+    }
+    p->tell_holding(name, -1)
+    if (CLASS_SHAPES[usize(class)] & 4) != 0 {
+        vm->set_exotic(object)
+    }
+    return object
+}
+
+fn (p: mut Page)->make_moved(nodes: List<MovedNode>) List<u32> {
+    var made = List<u32>.new()
+    for it in nodes {
+        let name: u32 = p.dom.atoms->intern(it.name)
+        let document: u32 = p.document
+        let node: u32
+        if it.place == MovedPlace.Content {
+            node = p.dom.node(made[usize(it.parent)]).content
+        } else if it.place == MovedPlace.Shadow && it.shadow != null {
+            node = p.dom->attach_shadow(made[usize(it.parent)], it.shadow) ?? 0
+            p.scripted_shadows->add(node)
+        } else {
+            match it.kind {
+                dom::NodeKind.Element => {
+                    node = p.dom->create_element(document, it.namespace, name)
+                    p->give_moved(node, it)
+                }
+                dom::NodeKind.Document => {
+                    node = p->new_document()
+                    p.dom.documents->at(node).html = it.data == "html"
+                }
+                dom::NodeKind.Text => node = p.dom->create_text(document, it.data.clone())
+                dom::NodeKind.Comment => node = p.dom->create_comment(document, it.data.clone())
+                dom::NodeKind.CdataSection => node = p.dom->create_cdata(document, it.data.clone())
+                dom::NodeKind.ProcessingInstruction => {
+                    node = p.dom->create_instruction(document, name, it.data.clone())
+                }
+                dom::NodeKind.DocumentType => {
+                    node = p.dom->create_doctype(
+                        document,
+                        name,
+                        it.data.clone(),
+                        it.system_id.clone(),
+                    )
+                }
+                _ => node = p.dom->create_fragment(document)
+            }
+            if made.len() > 0 {
+                p.dom->append(made[usize(it.parent)], node)
+            }
+        }
+        made->push(node)
+    }
+    return made
+}
+
+fn (p: mut Page)->give_moved(node: u32, it: MovedNode) {
+    var attributes = List<dom::Attribute>.new()
+    for one in it.attributes {
+        attributes->push(
+            dom::Attribute{
+                name: p.dom.atoms->intern(one.name),
+                value: one.value.clone(),
+                namespace: p->intern_or_none(one.namespace),
+            },
+        )
+    }
+    p.dom->give_attributes(node, own attributes)
+    if it.prefix != "" || it.address != "" {
+        let name = dom::QualifiedName{
+            prefix: p->intern_or_none(it.prefix),
+            address: p->intern_or_none(it.address),
+        }
+        p.dom.qualified->put(node, name)
+    }
+    if it.is != "" {
+        p.dom.is_values->put(node, p.dom.atoms->intern(it.is))
+    }
+    if it.started {
+        p.scripts->set_mark(node, SCRIPT_STARTED, true)
+    }
+    if it.control != null {
+        p.input.controls->put(node, it.control.clone())
+        p->refresh_control(node)
+    }
+}
+
+fn (p: mut Page)->intern_or_none(text: String) u32 {
+    if text == "" {
+        return 0
+    }
+    return p.dom.atoms->intern(text)
+}
+
+// The listeners of a node that came. Their functions stay where they are.
+fn (p: mut Page)->hear_as_before(vm: mut jsvm::Vm, node: u32, listeners: List<MovedListener>) {
+    for it in listeners {
+        let kind: u32 = p.dom.atoms->intern(it.kind)
+        let callback: jsvm::Value = p->bring_in(mut vm, it.callback)
+        if it.handler {
+            p->put_handler(Target.node(node), kind, callback)
+            continue
+        }
+        p.listeners->push(
+            Target.node(node),
+            Listener{
+                kind: kind,
+                callback: callback,
+                capture: it.capture,
+                once: it.once,
+                passive: it.passive,
+                ..
+            },
+        )
+    }
+}

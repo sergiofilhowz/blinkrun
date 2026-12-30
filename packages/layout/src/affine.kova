@@ -1,0 +1,103 @@
+// Flat transforms, for drawings.
+
+import gfx::raster
+import std
+import std::math
+
+// Maps (x, y) to (a x + c y + e, b x + d y + f).
+pub struct Affine implements std::Equality {
+    pub a: f64,
+    pub b: f64,
+    pub c: f64,
+    pub d: f64,
+    pub e: f64,
+    pub f: f64,
+}
+
+pub const UNMOVED: Affine = Affine{ a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: 0.0, f: 0.0 }
+
+pub fn Affine.shift(x: f64, y: f64) Affine {
+    return Affine{ a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: x, f: y }
+}
+
+pub fn Affine.stretch(x: f64, y: f64) Affine {
+    return Affine{ a: x, b: 0.0, c: 0.0, d: y, e: 0.0, f: 0.0 }
+}
+
+pub fn Affine.spin(degrees: f64) Affine {
+    let at: Point = sine_cosine(degrees)
+    return Affine{ a: at.y, b: at.x, c: -at.x, d: at.y, e: 0.0, f: 0.0 }
+}
+
+// First `m`, then `after`.
+pub fn (m: Affine).then(after: Affine) Affine {
+    return Affine{
+        a: after.a * m.a + after.c * m.b,
+        b: after.b * m.a + after.d * m.b,
+        c: after.a * m.c + after.c * m.d,
+        d: after.b * m.c + after.d * m.d,
+        e: after.a * m.e + after.c * m.f + after.e,
+        f: after.b * m.e + after.d * m.f + after.f,
+    }
+}
+
+pub fn (m: Affine).apply(x: f64, y: f64) Point {
+    return Point{ x: m.a * x + m.c * y + m.e, y: m.b * x + m.d * y + m.f }
+}
+
+pub fn (m: Affine).inverse() ?Affine {
+    let area: f64 = m.a * m.d - m.b * m.c
+    if area == 0.0 || !math::is_finite(area) {
+        return null
+    }
+    return Affine{
+        a: m.d / area,
+        b: -m.b / area,
+        c: -m.c / area,
+        d: m.a / area,
+        e: (m.c * m.f - m.d * m.e) / area,
+        f: (m.b * m.e - m.a * m.f) / area,
+    }
+}
+
+// How much it stretches, both ways taken together.
+pub fn (m: Affine).scale() f64 {
+    return math::sqrt((m.a * m.a + m.b * m.b + m.c * m.c + m.d * m.d) / 2.0)
+}
+
+pub fn (m: Affine).quad(r: raster::Rect) Quad {
+    return Quad{
+        p: [
+            m.apply(f64(r.left), f64(r.top)),
+            m.apply(f64(r.right), f64(r.top)),
+            m.apply(f64(r.right), f64(r.bottom)),
+            m.apply(f64(r.left), f64(r.bottom)),
+        ],
+    }
+}
+
+pub fn (m: Affine).narrow() raster::Matrix {
+    return raster::Matrix{
+        a: f32(m.a),
+        b: f32(m.b),
+        c: f32(m.c),
+        d: f32(m.d),
+        e: f32(m.e),
+        f: f32(m.f),
+    }
+}
+
+pub fn (m: Affine).deep() Matrix {
+    return Matrix.affine(m.a, m.b, m.c, m.d, m.e, m.f)
+}
+
+// The bounds of a mapped rect.
+fn (m: Affine).reach(r: raster::Rect) raster::Rect {
+    let b: Bounds = m.quad(r).bounds()
+    return raster::Rect{
+        left: f32(b.x),
+        top: f32(b.y),
+        right: f32(b.x + b.w),
+        bottom: f32(b.y + b.h),
+    }
+}

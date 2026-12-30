@@ -1,0 +1,33 @@
+import std::testing
+
+fn sum(a: String, b: String) String {
+    return (Decimal.parse(a) + Decimal.parse(b)).to_text()
+}
+
+test "decimals count without the errors of doubles" {
+    testing::expect(sum("0.1", "0.2") == "0.3")
+    testing::expect(sum("-1", "1") == "0")
+    testing::expect(sum("1e20", "1") == "1e+20")
+    testing::expect((Decimal.parse("0.1") * Decimal.parse("3")).to_text() == "0.3")
+    testing::expect((Decimal.parse("1") / Decimal.parse("3")).to_text() == "0.333333333333333")
+    testing::expect(Decimal.parse("7").remainder(Decimal.parse("2.5")).to_text() == "2")
+}
+
+test "rounding" {
+    testing::expect(Decimal.parse("2.5").round().to_text() == "3")
+    testing::expect(Decimal.parse("-2.5").round().to_text() == "-3")
+    testing::expect(Decimal.parse("2.4").ceil().to_text() == "3")
+    testing::expect(Decimal.parse("-0.4").floor().to_text() == "-1")
+    testing::expect(Decimal.parse("0.04").round().is_zero())
+}
+
+test "decimals as text" {
+    testing::expect(Decimal.parse("1e300").to_text() == "1e+300")
+    testing::expect(Decimal.parse("0.0000001").to_text() == "1e-7")
+    testing::expect(Decimal.parse("-12.50").to_text() == "-12.5")
+    testing::expect(Decimal.parse(".5").to_text() == "0.5")
+    testing::expect(Decimal.parse("5.").to_text() == "NaN")
+    testing::expect(Decimal.parse("1e").to_text() == "NaN")
+    testing::expect(parse_field_decimal("+1").to_text() == "NaN")
+    testing::expect(parse_field_decimal("-0").to_field() == "0")
+}

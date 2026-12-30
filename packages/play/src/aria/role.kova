@@ -1,0 +1,481 @@
+// The ARIA roles Playwright knows, and Playwright's sets of them. Written by hand once; the order
+// is the alphabet's.
+
+import std
+
+pub enum Role implements std::Equality {
+    Alert,
+    Alertdialog,
+    Application,
+    Article,
+    Banner,
+    Blockquote,
+    Button,
+    Caption,
+    Cell,
+    Checkbox,
+    Code,
+    Columnheader,
+    Combobox,
+    Complementary,
+    Contentinfo,
+    Definition,
+    Deletion,
+    Dialog,
+    Directory,
+    Document,
+    Emphasis,
+    Feed,
+    Figure,
+    Form,
+    Generic,
+    Grid,
+    Gridcell,
+    Group,
+    Heading,
+    Img,
+    Insertion,
+    Link,
+    List,
+    Listbox,
+    Listitem,
+    Log,
+    Main,
+    Mark,
+    Marquee,
+    Math,
+    Meter,
+    Menu,
+    Menubar,
+    Menuitem,
+    Menuitemcheckbox,
+    Menuitemradio,
+    Navigation,
+    None,
+    Note,
+    Option,
+    Paragraph,
+    Presentation,
+    Progressbar,
+    Radio,
+    Radiogroup,
+    Region,
+    Row,
+    Rowgroup,
+    Rowheader,
+    Scrollbar,
+    Search,
+    Searchbox,
+    Separator,
+    Slider,
+    Spinbutton,
+    Status,
+    Strong,
+    Subscript,
+    Superscript,
+    Switch,
+    Tab,
+    Table,
+    Tablist,
+    Tabpanel,
+    Term,
+    Textbox,
+    Time,
+    Timer,
+    Toolbar,
+    Tooltip,
+    Tree,
+    Treegrid,
+    Treeitem,
+}
+
+pub fn Role.parse(text: String) ?Role {
+    match text {
+        "alert" => return Role.Alert
+        "alertdialog" => return Role.Alertdialog
+        "application" => return Role.Application
+        "article" => return Role.Article
+        "banner" => return Role.Banner
+        "blockquote" => return Role.Blockquote
+        "button" => return Role.Button
+        "caption" => return Role.Caption
+        "cell" => return Role.Cell
+        "checkbox" => return Role.Checkbox
+        "code" => return Role.Code
+        "columnheader" => return Role.Columnheader
+        "combobox" => return Role.Combobox
+        "complementary" => return Role.Complementary
+        "contentinfo" => return Role.Contentinfo
+        "definition" => return Role.Definition
+        "deletion" => return Role.Deletion
+        "dialog" => return Role.Dialog
+        "directory" => return Role.Directory
+        "document" => return Role.Document
+        "emphasis" => return Role.Emphasis
+        "feed" => return Role.Feed
+        "figure" => return Role.Figure
+        "form" => return Role.Form
+        "generic" => return Role.Generic
+        "grid" => return Role.Grid
+        "gridcell" => return Role.Gridcell
+        "group" => return Role.Group
+        "heading" => return Role.Heading
+        "img" => return Role.Img
+        "insertion" => return Role.Insertion
+        "link" => return Role.Link
+        "list" => return Role.List
+        "listbox" => return Role.Listbox
+        "listitem" => return Role.Listitem
+        "log" => return Role.Log
+        "main" => return Role.Main
+        "mark" => return Role.Mark
+        "marquee" => return Role.Marquee
+        "math" => return Role.Math
+        "meter" => return Role.Meter
+        "menu" => return Role.Menu
+        "menubar" => return Role.Menubar
+        "menuitem" => return Role.Menuitem
+        "menuitemcheckbox" => return Role.Menuitemcheckbox
+        "menuitemradio" => return Role.Menuitemradio
+        "navigation" => return Role.Navigation
+        "none" => return Role.None
+        "note" => return Role.Note
+        "option" => return Role.Option
+        "paragraph" => return Role.Paragraph
+        "presentation" => return Role.Presentation
+        "progressbar" => return Role.Progressbar
+        "radio" => return Role.Radio
+        "radiogroup" => return Role.Radiogroup
+        "region" => return Role.Region
+        "row" => return Role.Row
+        "rowgroup" => return Role.Rowgroup
+        "rowheader" => return Role.Rowheader
+        "scrollbar" => return Role.Scrollbar
+        "search" => return Role.Search
+        "searchbox" => return Role.Searchbox
+        "separator" => return Role.Separator
+        "slider" => return Role.Slider
+        "spinbutton" => return Role.Spinbutton
+        "status" => return Role.Status
+        "strong" => return Role.Strong
+        "subscript" => return Role.Subscript
+        "superscript" => return Role.Superscript
+        "switch" => return Role.Switch
+        "tab" => return Role.Tab
+        "table" => return Role.Table
+        "tablist" => return Role.Tablist
+        "tabpanel" => return Role.Tabpanel
+        "term" => return Role.Term
+        "textbox" => return Role.Textbox
+        "time" => return Role.Time
+        "timer" => return Role.Timer
+        "toolbar" => return Role.Toolbar
+        "tooltip" => return Role.Tooltip
+        "tree" => return Role.Tree
+        "treegrid" => return Role.Treegrid
+        "treeitem" => return Role.Treeitem
+        _ => return null
+    }
+}
+
+pub fn (r: Role).text() String {
+    match r {
+        Role.Alert => return "alert"
+        Role.Alertdialog => return "alertdialog"
+        Role.Application => return "application"
+        Role.Article => return "article"
+        Role.Banner => return "banner"
+        Role.Blockquote => return "blockquote"
+        Role.Button => return "button"
+        Role.Caption => return "caption"
+        Role.Cell => return "cell"
+        Role.Checkbox => return "checkbox"
+        Role.Code => return "code"
+        Role.Columnheader => return "columnheader"
+        Role.Combobox => return "combobox"
+        Role.Complementary => return "complementary"
+        Role.Contentinfo => return "contentinfo"
+        Role.Definition => return "definition"
+        Role.Deletion => return "deletion"
+        Role.Dialog => return "dialog"
+        Role.Directory => return "directory"
+        Role.Document => return "document"
+        Role.Emphasis => return "emphasis"
+        Role.Feed => return "feed"
+        Role.Figure => return "figure"
+        Role.Form => return "form"
+        Role.Generic => return "generic"
+        Role.Grid => return "grid"
+        Role.Gridcell => return "gridcell"
+        Role.Group => return "group"
+        Role.Heading => return "heading"
+        Role.Img => return "img"
+        Role.Insertion => return "insertion"
+        Role.Link => return "link"
+        Role.List => return "list"
+        Role.Listbox => return "listbox"
+        Role.Listitem => return "listitem"
+        Role.Log => return "log"
+        Role.Main => return "main"
+        Role.Mark => return "mark"
+        Role.Marquee => return "marquee"
+        Role.Math => return "math"
+        Role.Meter => return "meter"
+        Role.Menu => return "menu"
+        Role.Menubar => return "menubar"
+        Role.Menuitem => return "menuitem"
+        Role.Menuitemcheckbox => return "menuitemcheckbox"
+        Role.Menuitemradio => return "menuitemradio"
+        Role.Navigation => return "navigation"
+        Role.None => return "none"
+        Role.Note => return "note"
+        Role.Option => return "option"
+        Role.Paragraph => return "paragraph"
+        Role.Presentation => return "presentation"
+        Role.Progressbar => return "progressbar"
+        Role.Radio => return "radio"
+        Role.Radiogroup => return "radiogroup"
+        Role.Region => return "region"
+        Role.Row => return "row"
+        Role.Rowgroup => return "rowgroup"
+        Role.Rowheader => return "rowheader"
+        Role.Scrollbar => return "scrollbar"
+        Role.Search => return "search"
+        Role.Searchbox => return "searchbox"
+        Role.Separator => return "separator"
+        Role.Slider => return "slider"
+        Role.Spinbutton => return "spinbutton"
+        Role.Status => return "status"
+        Role.Strong => return "strong"
+        Role.Subscript => return "subscript"
+        Role.Superscript => return "superscript"
+        Role.Switch => return "switch"
+        Role.Tab => return "tab"
+        Role.Table => return "table"
+        Role.Tablist => return "tablist"
+        Role.Tabpanel => return "tabpanel"
+        Role.Term => return "term"
+        Role.Textbox => return "textbox"
+        Role.Time => return "time"
+        Role.Timer => return "timer"
+        Role.Toolbar => return "toolbar"
+        Role.Tooltip => return "tooltip"
+        Role.Tree => return "tree"
+        Role.Treegrid => return "treegrid"
+        Role.Treeitem => return "treeitem"
+    }
+}
+
+// `allowsNameFromContent`, for the element that is asked for.
+pub fn (r: Role).names_from_content() bool {
+    match r {
+        Role.Button,
+        Role.Cell,
+        Role.Checkbox,
+        Role.Columnheader,
+        Role.Gridcell,
+        Role.Heading,
+        Role.Link,
+        Role.Menuitem,
+        Role.Menuitemcheckbox,
+        Role.Menuitemradio,
+        Role.Option,
+        Role.Radio,
+        Role.Row,
+        Role.Rowheader,
+        Role.Switch,
+        Role.Tab,
+        Role.Tooltip,
+        Role.Treeitem => return true
+        _ => return false
+    }
+}
+
+// The same for an element below it.
+pub fn (r: Role).adds_to_name() bool {
+    match r {
+        Role.Caption,
+        Role.Code,
+        Role.Contentinfo,
+        Role.Definition,
+        Role.Deletion,
+        Role.Emphasis,
+        Role.Insertion,
+        Role.List,
+        Role.Listitem,
+        Role.Mark,
+        Role.None,
+        Role.Paragraph,
+        Role.Presentation,
+        Role.Region,
+        Role.Row,
+        Role.Rowgroup,
+        Role.Strong,
+        Role.Subscript,
+        Role.Superscript,
+        Role.Table,
+        Role.Term,
+        Role.Time => return true
+        _ => return false
+    }
+}
+
+pub fn (r: Role).prohibits_name() bool {
+    match r {
+        Role.Caption,
+        Role.Code,
+        Role.Definition,
+        Role.Deletion,
+        Role.Emphasis,
+        Role.Generic,
+        Role.Insertion,
+        Role.Mark,
+        Role.Paragraph,
+        Role.Presentation,
+        Role.Strong,
+        Role.Subscript,
+        Role.Superscript,
+        Role.Term,
+        Role.Time => return true
+        _ => return false
+    }
+}
+
+// Roles on which `aria-label` and `aria-labelledby` say nothing.
+pub fn (r: Role).refuses_label() bool {
+    match r {
+        Role.Caption,
+        Role.Code,
+        Role.Deletion,
+        Role.Emphasis,
+        Role.Generic,
+        Role.Insertion,
+        Role.Paragraph,
+        Role.Presentation,
+        Role.Strong,
+        Role.Subscript,
+        Role.Superscript => return true
+        _ => return false
+    }
+}
+
+pub fn (r: Role).has_selected() bool {
+    match r {
+        Role.Gridcell,
+        Role.Option,
+        Role.Row,
+        Role.Tab,
+        Role.Rowheader,
+        Role.Columnheader,
+        Role.Treeitem => return true
+        _ => return false
+    }
+}
+
+pub fn (r: Role).has_checked() bool {
+    match r {
+        Role.Checkbox,
+        Role.Menuitemcheckbox,
+        Role.Option,
+        Role.Radio,
+        Role.Switch,
+        Role.Menuitemradio,
+        Role.Treeitem => return true
+        _ => return false
+    }
+}
+
+pub fn (r: Role).has_readonly() bool {
+    match r {
+        Role.Checkbox,
+        Role.Combobox,
+        Role.Grid,
+        Role.Gridcell,
+        Role.Listbox,
+        Role.Radiogroup,
+        Role.Slider,
+        Role.Spinbutton,
+        Role.Textbox,
+        Role.Columnheader,
+        Role.Rowheader,
+        Role.Searchbox,
+        Role.Switch,
+        Role.Treegrid => return true
+        _ => return false
+    }
+}
+
+pub fn (r: Role).has_expanded() bool {
+    match r {
+        Role.Application,
+        Role.Button,
+        Role.Checkbox,
+        Role.Combobox,
+        Role.Gridcell,
+        Role.Link,
+        Role.Listbox,
+        Role.Menuitem,
+        Role.Row,
+        Role.Rowheader,
+        Role.Tab,
+        Role.Treeitem,
+        Role.Columnheader,
+        Role.Menuitemcheckbox,
+        Role.Menuitemradio,
+        Role.Switch => return true
+        _ => return false
+    }
+}
+
+pub fn (r: Role).has_level() bool {
+    match r {
+        Role.Heading, Role.Listitem, Role.Row, Role.Treeitem => return true
+        _ => return false
+    }
+}
+
+pub fn (r: Role).has_disabled() bool {
+    match r {
+        Role.Application,
+        Role.Button,
+        Role.Gridcell,
+        Role.Group,
+        Role.Link,
+        Role.Menuitem,
+        Role.Scrollbar,
+        Role.Separator,
+        Role.Tab,
+        Role.Checkbox,
+        Role.Columnheader,
+        Role.Combobox,
+        Role.Grid,
+        Role.Listbox,
+        Role.Menu,
+        Role.Menubar,
+        Role.Menuitemcheckbox,
+        Role.Menuitemradio,
+        Role.Option,
+        Role.Radio,
+        Role.Radiogroup,
+        Role.Row,
+        Role.Rowheader,
+        Role.Searchbox,
+        Role.Slider,
+        Role.Spinbutton,
+        Role.Switch,
+        Role.Tablist,
+        Role.Textbox,
+        Role.Toolbar,
+        Role.Tree,
+        Role.Treegrid,
+        Role.Treeitem => return true
+        _ => return false
+    }
+}
+
+pub fn (r: Role).is_range() bool {
+    match r {
+        Role.Progressbar, Role.Scrollbar, Role.Slider, Role.Spinbutton, Role.Meter => return true
+        _ => return false
+    }
+}

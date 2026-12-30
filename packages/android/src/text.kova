@@ -1,0 +1,22 @@
+import std
+import std::path
+
+fn path_name(file: String) String {
+    return path::basename(file).clone()
+}
+
+pub fn milliseconds(d: std::Duration) f64 {
+    return f64(d / 1us) / 1000.0
+}
+
+// As Playwright writes it: 45ms, 1.2s, 3.4m.
+pub fn duration_text(d: std::Duration) String {
+    let ms: f64 = milliseconds(d)
+    if ms < 1000.0 {
+        return "${ms:.0}ms"
+    }
+    if ms < 60000.0 {
+        return "${ms / 1000.0:.1}s"
+    }
+    return "${ms / 60000.0:.1}m"
+}

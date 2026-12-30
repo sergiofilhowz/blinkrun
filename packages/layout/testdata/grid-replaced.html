@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<style>
+body { margin: 0 }
+.g { display: grid; width: 300px }
+</style>
+<div class=g style="align-items: baseline"><canvas width=400 height=200 style="max-width: 50%"></canvas></div>
+<div class=g style="align-items: start"><canvas width=400 height=200 style="max-width: 50%"></canvas></div>
+<div class=g><canvas width=400 height=200 style="max-width: 50%"></canvas></div>
+<div class=g style="align-items: center"><canvas width=400 height=200 style="width: 50%"></canvas></div>
+<div class=g style="grid-template-columns: 1fr 2fr"><canvas width=400 height=200 style="width: 50%"></canvas><canvas width=400 height=200></canvas></div>
+<div class=g style="grid-template-columns: auto auto"><canvas width=40 height=20 style="width: 100%"></canvas><canvas width=400 height=200 style="max-width: 100%"></canvas></div>
+<div class=g style="grid-template-columns: auto auto"><canvas width=40 height=20 style="width: 100%; min-width: 0"></canvas><canvas width=400 height=200 style="max-width: 100%; height: auto"></canvas></div>

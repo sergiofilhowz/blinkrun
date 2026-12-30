@@ -1,0 +1,438 @@
+import dom
+import dom::names
+import jsvm
+
+// What scripts read and set of `<video>`, `<audio>` and the objects around them.
+
+pub fn (p: Page).html_media_element_network_state(this: u32) u32 {
+    let it: ?MediaElement = p.media_element(this)
+    if it == null {
+        return NETWORK_EMPTY
+    }
+    return it.network
+}
+
+pub fn (p: Page).html_media_element_ready_state(this: u32) u32 {
+    let it: ?MediaElement = p.media_element(this)
+    if it == null {
+        return HAVE_NOTHING
+    }
+    return it.ready
+}
+
+pub fn (p: Page).html_media_element_current_src(this: u32) String {
+    let it: ?MediaElement = p.media_element(this)
+    if it == null {
+        return ""
+    }
+    return it.address.clone()
+}
+
+pub fn (p: Page).html_media_element_error(this: u32) u32 {
+    let it: ?MediaElement = p.media_element(this)
+    if it == null {
+        return 0
+    }
+    return it.failure
+}
+
+pub fn (p: mut Page)->wrap_media_error(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.graphics.media.errors->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_media_error(handle: u32) {
+    p.graphics.media.errors->remove(handle)
+}
+
+pub fn (p: Page).html_media_element_src_object(this: u32) jsvm::Value {
+    let it: ?MediaElement = p.media_element(this)
+    if it == null {
+        return jsvm::NULL
+    }
+    return it.stream
+}
+
+// A stream is kept, but gives no picture and no sound: there is no camera. Null loads what `src`
+// says.
+pub fn (p: mut Page)->set_html_media_element_src_object(
+    vm: mut jsvm::Vm,
+    this: u32,
+    value: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    var stream: jsvm::Value = jsvm::NULL
+    if !value.is_null() && !value.is_undefined() && p.has_library(STREAMS_FILE) {
+        let known: jsvm::Value = try p->call_library(mut vm, STREAMS_FILE, "isStream", [value])
+        if vm.truthy(known) {
+            stream = value
+        }
+    }
+    if stream.is_null() && !value.is_null() && !value.is_undefined() {
+        return p->fail_type(
+            mut vm,
+            where,
+            "The provided value is not of type '(MediaSourceHandle or MediaStream)'.",
+        )
+    }
+    p->media_state(this).stream = stream
+    p->load_media(mut vm, this)
+}
+
+pub fn (p: mut Page)->html_media_element_load(vm: mut jsvm::Vm, this: u32) {
+    p->load_media(mut vm, this)
+}
+
+pub fn (p: Page).html_media_element_duration(this: u32) f64 {
+    let it: ?MediaElement = p.media_element(this)
+    if it == null || it.ready == HAVE_NOTHING {
+        return f64.NAN
+    }
+    return it.info.duration
+}
+
+pub fn (p: Page).html_media_element_paused(this: u32) bool {
+    let it: ?MediaElement = p.media_element(this)
+    return it == null || it.paused
+}
+
+pub fn (p: Page).html_media_element_seeking(this: u32) bool {
+    let it: ?MediaElement = p.media_element(this)
+    return it != null && it.seeking
+}
+
+pub fn (p: Page).html_media_element_ended(this: u32) bool {
+    return p.is_at_end(this) && !p.dom.has_attribute(this, names::LOOP)
+}
+
+pub fn (p: Page).html_media_element_current_time(this: u32) f64 {
+    return p.media_time(this)
+}
+
+pub fn (p: mut Page)->set_html_media_element_current_time(this: u32, value: f64) {
+    p->seek_media(this, value)
+}
+
+// ---- rate and volume -----------------------------------------------------------------------------------------------------
+
+pub fn (p: Page).html_media_element_playback_rate(this: u32) f64 {
+    let it: ?MediaElement = p.media_element(this)
+    if it == null {
+        return 1.0
+    }
+    return it.rate
+}
+
+pub fn (p: mut Page)->set_html_media_element_playback_rate(
+    vm: mut jsvm::Vm,
+    this: u32,
+    value: f64,
+    where: u32,
+) !jsvm::Thrown {
+    if value != 0.0 && (value < 0.0625 || value > 16.0) {
+        return p->fail(
+            mut vm,
+            where,
+            "NotSupportedError",
+            "The provided playback rate (${number_text(value)}) is not in the supported playback range.",
+        )
+    }
+    if p->media_state(this).rate == value {
+        return
+    }
+    let plays: bool = p->media_state(this).since != 0.0
+    p->stop_clock(this)
+    p->media_state(this).rate = value
+    p->say_media(this, "ratechange")
+    if plays || !p->media_state(this).paused {
+        p->start_clock(this)
+    }
+}
+
+pub fn (p: Page).html_media_element_default_playback_rate(this: u32) f64 {
+    let it: ?MediaElement = p.media_element(this)
+    if it == null {
+        return 1.0
+    }
+    return it.default_rate
+}
+
+pub fn (p: mut Page)->set_html_media_element_default_playback_rate(this: u32, value: f64) {
+    let it: mut MediaElement = mut p->media_state(this)
+    if it.default_rate != value {
+        it.default_rate = value
+        p->say_media(this, "ratechange")
+    }
+}
+
+pub fn (p: Page).html_media_element_preserves_pitch(this: u32) bool {
+    let it: ?MediaElement = p.media_element(this)
+    return it == null || it.keeps_pitch
+}
+
+pub fn (p: mut Page)->set_html_media_element_preserves_pitch(this: u32, value: bool) {
+    p->media_state(this).keeps_pitch = value
+}
+
+pub fn (p: Page).html_media_element_volume(this: u32) f64 {
+    let it: ?MediaElement = p.media_element(this)
+    if it == null {
+        return 1.0
+    }
+    return it.volume
+}
+
+pub fn (p: mut Page)->set_html_media_element_volume(
+    vm: mut jsvm::Vm,
+    this: u32,
+    value: f64,
+    where: u32,
+) !jsvm::Thrown {
+    if value < 0.0 || value > 1.0 {
+        return p->fail(
+            mut vm,
+            where,
+            "IndexSizeError",
+            "The volume provided (${number_text(value)}) is outside the range [0, 1].",
+        )
+    }
+    let it: mut MediaElement = mut p->media_state(this)
+    if it.volume != value {
+        it.volume = value
+        p->say_media(this, "volumechange")
+    }
+}
+
+pub fn (p: Page).html_media_element_muted(this: u32) bool {
+    let it: ?MediaElement = p.media_element(this)
+    return it != null && it.muted
+}
+
+pub fn (p: mut Page)->set_html_media_element_muted(this: u32, value: bool) {
+    let it: mut MediaElement = mut p->media_state(this)
+    if it.muted != value {
+        it.muted = value
+        p->say_media(this, "volumechange")
+    }
+}
+
+// ---- `TimeRanges` --------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->time_ranges(items: own List<[2]f64>) u32 {
+    return p.graphics.media.ranges->add(CLASS_TIME_RANGES, own items)
+}
+
+pub fn (p: mut Page)->wrap_time_ranges(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.graphics.media.ranges->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_time_ranges(handle: u32) {
+    p.graphics.media.ranges->remove(handle)
+}
+
+pub fn (p: mut Page)->html_media_element_buffered(this: u32) u32 {
+    var out = List<[2]f64>.new()
+    let it: ?MediaElement = p.media_element(this)
+    if it != null && it.ready > HAVE_NOTHING {
+        out->push([0.0, it.info.length])
+    }
+    return p->time_ranges(own out)
+}
+
+pub fn (p: mut Page)->html_media_element_seekable(this: u32) u32 {
+    var out = List<[2]f64>.new()
+    let it: ?MediaElement = p.media_element(this)
+    if it != null && it.ready > HAVE_NOTHING {
+        if it.has_ranges {
+            out->push([0.0, it.info.length])
+        } else {
+            out->push([0.0, 0.0])
+        }
+    }
+    return p->time_ranges(own out)
+}
+
+pub fn (p: mut Page)->html_media_element_played(this: u32) u32 {
+    let now: f64 = p.clock.time()
+    var out = List<[2]f64>.new()
+    let it: ?MediaElement = p.media_element(this)
+    if it != null {
+        out = it.played.clone()
+        if it.since != 0.0 {
+            add_range(mut out, it.position, it.time_at(now))
+        }
+    }
+    return p->time_ranges(own out)
+}
+
+pub fn (p: Page).time_ranges_length(this: u32) u32 {
+    return u32(p.graphics.media.ranges.at(this).len())
+}
+
+pub fn (p: mut Page)->time_ranges_start(
+    vm: mut jsvm::Vm,
+    this: u32,
+    index: u32,
+    where: u32,
+) f64!jsvm::Thrown {
+    return try p->end_of_range(mut vm, this, index, 0, where)
+}
+
+pub fn (p: mut Page)->time_ranges_end(
+    vm: mut jsvm::Vm,
+    this: u32,
+    index: u32,
+    where: u32,
+) f64!jsvm::Thrown {
+    return try p->end_of_range(mut vm, this, index, 1, where)
+}
+
+fn (p: mut Page)->end_of_range(
+    vm: mut jsvm::Vm,
+    ranges: u32,
+    index: u32,
+    side: usize,
+    where: u32,
+) f64!jsvm::Thrown {
+    let count: usize = p.graphics.media.ranges.at(ranges).len()
+    if usize(index) >= count {
+        // As Blink words it: the bound is the count.
+        let than: String
+        if usize(index) == count {
+            than = "greater than or equal to"
+        } else {
+            than = "greater than"
+        }
+        return p->fail(
+            mut vm,
+            where,
+            "IndexSizeError",
+            "The index provided (${index}) is ${than} the maximum bound (${count}).",
+        )
+    }
+    return p.graphics.media.ranges.at(ranges)[usize(index)][side]
+}
+
+// ---- video ---------------------------------------------------------------------------------------------------------------
+
+pub fn (p: Page).html_video_element_video_width(this: u32) u32 {
+    let it: ?MediaElement = p.media_element(this)
+    if it == null || it.ready == HAVE_NOTHING {
+        return 0
+    }
+    return it.info.width
+}
+
+pub fn (p: Page).html_video_element_video_height(this: u32) u32 {
+    let it: ?MediaElement = p.media_element(this)
+    if it == null || it.ready == HAVE_NOTHING {
+        return 0
+    }
+    return it.info.height
+}
+
+// ---- `new Audio()` -------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->new_audio(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    if args.new_target.is_undefined() {
+        return vm->throw_type(
+            "Failed to construct 'Audio': Please use the 'new' operator, this DOM object constructor cannot be called as a function.",
+        )
+    }
+    let node: u32 = p.dom->create_element(p.document, dom::Namespace.Html, names::AUDIO)
+    p->set_reflect_text(node, names::PRELOAD, "auto")
+    if !vm.arg(args, 0).is_undefined() {
+        let address: String = try vm->to_text(mut p, vm.arg(args, 0))
+        p->set_reflect_text(node, names::SRC, address)
+    }
+    return p->wrap_node(mut vm, node)
+}
+
+// ---- which files play ----------------------------------------------------------------------------------------------------
+
+// What Playwright's Chromium answers for a type without codecs.
+const PLAYS_SURELY: String = "|audio/mpeg|audio/mp3|audio/x-mp3|audio/flac|audio/aac|"
+const PLAYS_MAYBE: String = "|video/webm|audio/webm|video/mp4|audio/mp4|video/x-m4v|audio/x-m4a|video/ogg|audio/ogg|application/ogg|audio/wav|audio/x-wav|video/x-matroska|audio/x-matroska|video/3gpp|video/3gpp2|video/mp2t|application/x-mpegurl|application/vnd.apple.mpegurl|audio/mpegurl|audio/x-mpegurl|"
+
+pub fn (_: Page).html_media_element_can_play_type(_: u32, kind: String) String {
+    return can_play(kind)
+}
+
+// "probably", "maybe" or "".
+fn can_play(text: String) String {
+    let end: usize = text.index_of(";") ?? text.len()
+    let essence: String = lower_ascii(text[..<end].trim())
+    let surely: bool = PLAYS_SURELY.contains("|${essence}|")
+    if essence == "" || (!surely && !PLAYS_MAYBE.contains("|${essence}|")) {
+        return ""
+    }
+    let codecs: String = codecs_of(text[end..])
+    if codecs == "" {
+        if surely {
+            return "probably"
+        }
+        return "maybe"
+    }
+    var answer = "probably"
+    for one in codecs.split(",") {
+        match can_decode(essence, one.trim()) {
+            "" => return ""
+            "maybe" => answer = "maybe"
+            _ => {}
+        }
+    }
+    return answer
+}
+
+// The value of the parameter `codecs`.
+fn codecs_of(rest: String) String {
+    let lower: String = lower_ascii(rest)
+    let at: ?usize = lower.index_of("codecs=")
+    if at == null {
+        return ""
+    }
+    let value: String = rest[(at + 7)..].trim()
+    if value.starts_with("\"") {
+        return value[1..<((value[1..].index_of("\"") ?? (value.len() - 1)) + 1)].trim().clone()
+    }
+    return value[..<(value.index_of(";") ?? value.len())].trim().clone()
+}
+
+// Whether the codec fits the container, as far as headless Chromium says so.
+fn can_decode(essence: String, codec: String) String {
+    let end: usize = codec.index_of(".") ?? codec.len()
+    let family: String = codec[..<end]
+    let container: String
+    match essence {
+        "video/webm", "audio/webm" => container = "webm"
+        "video/ogg", "audio/ogg", "application/ogg" => container = "ogg"
+        "audio/wav", "audio/x-wav" => container = "wav"
+        "audio/mpeg", "audio/mp3", "audio/x-mp3" => container = "mp3"
+        "audio/flac" => container = "flac"
+        "audio/aac" => container = "aac"
+        "video/x-matroska", "audio/x-matroska" => container = "mkv"
+        _ => container = "mp4"
+    }
+    let holds: String
+    match container {
+        "webm" => holds = "|vp8|vp9|vp08|vp09|av01|vorbis|opus|"
+        "ogg" => holds = "|vorbis|opus|flac|vp8|"
+        "wav" => holds = "|1|"
+        "mp3" => holds = "|mp3|"
+        "flac" => holds = "|flac|"
+        "aac" => holds = "|mp4a|"
+        "mkv" => holds = "|vp8|vp9|vp08|vp09|av01|vorbis|opus|avc1|avc3|mp4a|flac|mp3|"
+        _ => holds = "|avc1|avc3|mp4a|vp09|av01|flac|opus|mp3|"
+    }
+    if !holds.contains("|${family}|") {
+        return ""
+    }
+    // A family that has profiles must name one.
+    if family == codec {
+        match family {
+            "avc1", "avc3" => return "maybe"
+            "mp4a", "av01", "vp09", "vp08" => return ""
+            _ => {}
+        }
+    }
+    return "probably"
+}

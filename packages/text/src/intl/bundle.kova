@@ -1,0 +1,145 @@
+// Where the locale data comes from: tables of lines written by tools/cldr_tables.py, found by their
+// keys. Data is looked up when a formatter is made, not when it formats.
+
+import std
+
+const NO_PARENT: u16 = 0xFFFF
+const NO_LOCALE: u16 = 0xFFFE
+
+// The text of a key in lines of a key, a tab, a text and a newline, sorted by key.
+fn find_line(lines: String, key: String) ?String in lines {
+    var from: usize = 0
+    var until: usize = lines.len()
+    for from < until {
+        var start: usize = from + (until - from) / 2
+        for start > from && lines[start - 1] != '\n' {
+            start -= 1
+        }
+        var tab: usize = start
+        for lines[tab] != '\t' {
+            tab += 1
+        }
+        let end: usize = tab + (lines[tab..].index_of("\n") ?? 0)
+        let known: String = lines[start..<tab]
+        if known == key {
+            return lines[(tab + 1)..<end]
+        }
+        if known < key {
+            from = end + 1
+        } else {
+            until = start
+        }
+    }
+    return null
+}
+
+// A text that does not depend on the locale.
+fn supplement(key: String) ?String {
+    let found: ?String = find_line(SUPPLEMENT, key)
+    if found == null {
+        return null
+    }
+    return found.clone()
+}
+
+fn locale_index(name: String) u16 {
+    let at: usize = LOCALES.binary_search(fn(known: String) bool {
+        return known >= name
+    })
+    if at < LOCALES.len() && LOCALES[at] == name {
+        return u16(at)
+    }
+    return NO_LOCALE
+}
+
+// The texts of one locale, with those it takes from its parents.
+struct Bundle {
+    locale: u16,
+}
+
+// The bundle of a locale that `negotiate` has chosen.
+fn Bundle.of(locale: String) Bundle {
+    let index: u16 = locale_index(locale)
+    if index == NO_LOCALE {
+        return Bundle{ locale: locale_index("en-US") }
+    }
+    return Bundle{ locale: index }
+}
+
+fn (b: Bundle).find(key: String) ?String {
+    var locale: u16 = b.locale
+    for locale != NO_PARENT {
+        let found: ?String = find_line(LOCALE_TEXTS[usize(locale)], key)
+        if found != null {
+            if found.len() == 0 {
+                return null
+            }
+            return found.clone()
+        }
+        locale = LOCALE_PARENT[usize(locale)]
+    }
+    return null
+}
+
+fn (b: Bundle).text(key: String) String {
+    return b.find(key) ?? ""
+}
+
+// The language alone: `pt` for `pt-BR` and `pt-AO`, but `pt-PT` for its own, which has other
+// plurals.
+fn (b: Bundle).language() String {
+    let name: String = LOCALES[usize(b.locale)]
+    if name == "pt-PT" {
+        return name.clone()
+    }
+    return name[0..<2].clone()
+}
+
+// Every key that starts with a prefix, without it, with its text: those of the locale, then its
+// parents'.
+fn (b: Bundle).under(prefix: String) List<Keyword> {
+    var out = List<Keyword>.new()
+    var seen = Set<String>.new()
+    var locale: u16 = b.locale
+    for locale != NO_PARENT {
+        for entry in lines_under(LOCALE_TEXTS[usize(locale)], prefix) {
+            if seen.contains(entry.key) {
+                continue
+            }
+            seen->add(entry.key.clone())
+            if entry.value.len() > 0 {
+                out->push(entry.clone())
+            }
+        }
+        locale = LOCALE_PARENT[usize(locale)]
+    }
+    return out
+}
+
+fn lines_under(lines: String, prefix: String) List<Keyword> {
+    var out = List<Keyword>.new()
+    // The first line whose key is not before the prefix.
+    var from: usize = 0
+    var until: usize = lines.len()
+    for from < until {
+        var start: usize = from + (until - from) / 2
+        for start > from && lines[start - 1] != '\n' {
+            start -= 1
+        }
+        let end: usize = start + (lines[start..].index_of("\n") ?? 0) + 1
+        if lines[start..<end] < prefix {
+            from = end
+        } else {
+            until = start
+        }
+    }
+    for from < lines.len() && lines[from..].starts_with(prefix) {
+        let end: usize = from + (lines[from..].index_of("\n") ?? 0)
+        let halves: ?std::Cut = lines[(from + prefix.len())..<end].cut("\t")
+        if halves != null {
+            out->push(Keyword{ key: halves.before.clone(), value: halves.after.clone() })
+        }
+        from = end + 1
+    }
+    return out
+}

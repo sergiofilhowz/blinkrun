@@ -1,0 +1,539 @@
+import jsvm
+import std::math
+
+// The methods of RegExps that `match`, `matchAll`, `replace`, `search` and `split` of strings call.
+// Each has the standard's way, which looks everything up, and a short one for a RegExp that is as
+// the constructor made it.
+
+fn this_matcher(vm: mut Vm, host: mut Host, args: Args, name: String) Value!Thrown {
+    if !args.this.is_object() {
+        return wrong_receiver(mut vm, mut host, "RegExp.prototype.@@${name}", args.this)
+    }
+    return args.this
+}
+
+// The next place to look from after an empty match: past a whole character in Unicode mode.
+fn advanced(vm: mut Vm, s: Value, at: f64, unicode: bool) f64 {
+    if unicode && at + 1.0 < f64(vm.string_length(s)) {
+        let u: jsvm::Units = vm->units(s)
+        if code_point_of(vm, u, u32(at)) > 0xFFFF {
+            return at + 2.0
+        }
+    }
+    return at + 1.0
+}
+
+fn move_last_index(vm: mut Vm, host: mut Host, r: Value, s: Value, unicode: bool) !Thrown {
+    let given: Value = try vm->get(mut host, r, K_LAST_INDEX)
+    let at: f64 = try vm->to_length(mut host, given)
+    let next: f64 = advanced(mut vm, s, at, unicode)
+    try vm->set(mut host, r, K_LAST_INDEX, jsvm::Value.number(next))
+}
+
+// The text of `flags`, as an object has it.
+fn flags_text(vm: mut Vm, host: mut Host, r: Value) String!Thrown {
+    let v: Value = try vm->get(mut host, r, K_FLAGS)
+    return try vm->to_text(mut host, v)
+}
+
+fn is_unicode_text(flags: String) bool {
+    return flags.contains("u") || flags.contains("v")
+}
+
+const UNICODE_BITS: u32 = F_UNICODE | F_UNICODE_SETS
+
+// Every match of a plain global RegExp: a start and an end for each group, match after match.
+// Leaves `lastIndex` at 0, as the last search does that finds nothing.
+fn all_matches(vm: mut Vm, host: mut Host, r: Value, s: Value) List<i32>!Thrown {
+    try vm->set(mut host, r, K_LAST_INDEX, jsvm::Value.int(0))
+    let place: usize = try program_of(mut vm, r)
+    let unicode: bool = (regexp_bits(vm, r) & UNICODE_BITS) != 0
+    let length: u32 = vm.string_length(s)
+    var all = List<i32>.new()
+    var groups: List<i32> = take_groups(mut vm)
+    var at: u32 = 0
+    for at <= length {
+        if !(try run_program(mut vm, mut host, place, s, at, mut groups)) {
+            break
+        }
+        all->append(groups[0..])
+        at = u32(groups[1])
+        if groups[1] == groups[0] {
+            at = u32(advanced(mut vm, s, f64(at), unicode))
+        }
+    }
+    return_groups(mut vm, own groups)
+    return all
+}
+
+// What `match` gives for a plain RegExp.
+fn match_plain(vm: mut Vm, host: mut Host, r: Value, s: Value) Value!Thrown {
+    if (regexp_bits(vm, r) & F_GLOBAL) == 0 {
+        return try builtin_exec(mut vm, mut host, r, s)
+    }
+    let all: List<i32> = try all_matches(mut vm, mut host, r, s)
+    if all.len() == 0 {
+        return NULL
+    }
+    let step: usize = try group_step(mut vm, r)
+    var items = List<Value>.new()
+    var i: usize = 0
+    for i < all.len() {
+        items->push(vm->substring(s, u32(all[i]), u32(all[i + 1])))
+        i += step
+    }
+    return vm->array(items)
+}
+
+fn regexp_match(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let r: Value = try this_matcher(mut vm, mut host, args, "match")
+    let s: Value = try vm->to_string(mut host, vm.arg(args, 0))
+    if is_plain_regexp(vm, r) {
+        return try match_plain(mut vm, mut host, r, s)
+    }
+    let flags: String = try flags_text(mut vm, mut host, r)
+    if !flags.contains("g") {
+        return try regexp_exec_of(mut vm, mut host, r, s)
+    }
+    let unicode: bool = is_unicode_text(flags)
+    try vm->set(mut host, r, K_LAST_INDEX, jsvm::Value.int(0))
+    var items = List<Value>.new()
+    for {
+        let found: Value = try regexp_exec_of(mut vm, mut host, r, s)
+        if found.is_null() {
+            break
+        }
+        let v: Value = try vm->get(mut host, found, jsvm::Key.index(0))
+        let text: Value = try vm->to_string(mut host, v)
+        items->push(text)
+        if vm.string_length(text) == 0 {
+            try move_last_index(mut vm, mut host, r, s, unicode)
+        }
+    }
+    if items.len() == 0 {
+        return NULL
+    }
+    return vm->array(items)
+}
+
+// How many numbers `all_matches` gives for each match.
+fn group_step(vm: mut Vm, r: Value) usize!Thrown {
+    let place: usize = try program_of(mut vm, r)
+    return vm.library.regexps[place].program.group_count() * 2
+}
+
+fn regexp_match_all(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let r: Value = try this_matcher(mut vm, mut host, args, "matchAll")
+    let s: Value = try vm->to_string(mut host, vm.arg(args, 0))
+    let default_constructor: Value = vm.library.roots[R_REGEXP_CONSTRUCTOR]
+    let c: Value = try species_constructor(mut vm, mut host, r, default_constructor)
+    if c == default_constructor && is_plain_regexp(vm, r) {
+        return matches_plain(mut vm, r, s)
+    }
+    let given: Value = try vm->get(mut host, r, K_FLAGS)
+    let flags: Value = try vm->to_string(mut host, given)
+    let matcher: Value = try vm->construct(mut host, c, [r, flags])
+    let last: Value = try vm->get(mut host, r, K_LAST_INDEX)
+    let at: f64 = try vm->to_length(mut host, last)
+    try vm->set(mut host, matcher, K_LAST_INDEX, jsvm::Value.number(at))
+    let text: String = vm.text(flags)
+    let global = jsvm::Value.boolean(text.contains("g"))
+    let unicode = jsvm::Value.boolean(is_unicode_text(text))
+    let p: Value = vm.library.roots[R_REGEXP_STRING_ITERATOR]
+    let values: [5]Value = [matcher, s, global, unicode, FALSE]
+    return with_values(mut vm, p, C_REGEXP_STRING_ITERATOR, values)
+}
+
+// The iterator over the matches of a plain RegExp, which a copy of it looks for.
+fn matches_plain(vm: mut Vm, r: Value, s: Value) Value {
+    let matcher: Value = regexp_object(mut vm, vm.intrinsic(jsvm::Intrinsic.RegExpPrototype))
+    for i in 0..<u32(4) {
+        vm->set_internal(matcher, i, vm.internal(r, i))
+    }
+    vm->define(matcher, K_LAST_INDEX, vm.plain_property(r, K_LAST_INDEX), jsvm::WRITABLE)
+    let bits: u32 = regexp_bits(vm, r)
+    let values: [5]Value = [
+        matcher,
+        s,
+        jsvm::Value.boolean((bits & F_GLOBAL) != 0),
+        jsvm::Value.boolean((bits & UNICODE_BITS) != 0),
+        FALSE,
+    ]
+    let p: Value = vm.library.roots[R_REGEXP_STRING_ITERATOR]
+    return with_values(mut vm, p, C_REGEXP_STRING_ITERATOR, values)
+}
+
+fn regexp_string_next(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let it: Value = args.this
+    if vm.internal_class(it) != C_REGEXP_STRING_ITERATOR {
+        return wrong_receiver(mut vm, mut host, "%RegExpStringIterator%.prototype.next", it)
+    }
+    if vm.internal(it, 4) == TRUE {
+        return vm->iterator_result(UNDEFINED, true)
+    }
+    let r: Value = vm.internal(it, 0)
+    let s: Value = vm.internal(it, 1)
+    let found: Value = try regexp_exec_of(mut vm, mut host, r, s)
+    if found.is_null() {
+        vm->set_internal(it, 4, TRUE)
+        return vm->iterator_result(UNDEFINED, true)
+    }
+    if vm.internal(it, 2) == FALSE {
+        vm->set_internal(it, 4, TRUE)
+        return vm->iterator_result(found, false)
+    }
+    let v: Value = try vm->get(mut host, found, jsvm::Key.index(0))
+    let text: Value = try vm->to_string(mut host, v)
+    if vm.string_length(text) == 0 {
+        try move_last_index(mut vm, mut host, r, s, vm.internal(it, 3) == TRUE)
+    }
+    return vm->iterator_result(found, false)
+}
+
+// Where a plain RegExp matches first, -1 for nowhere.
+fn search_plain(vm: mut Vm, host: mut Host, r: Value, s: Value) Value!Thrown {
+    var groups: List<i32> = take_groups(mut vm)
+    let place: usize = try program_of(mut vm, r)
+    let at: i32
+    if try run_program(mut vm, mut host, place, s, 0, mut groups) {
+        at = groups[0]
+    } else {
+        at = -1
+    }
+    return_groups(mut vm, own groups)
+    return jsvm::Value.int(at)
+}
+
+fn regexp_search(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let r: Value = try this_matcher(mut vm, mut host, args, "search")
+    let s: Value = try vm->to_string(mut host, vm.arg(args, 0))
+    if is_plain_regexp(vm, r) {
+        return try search_plain(mut vm, mut host, r, s)
+    }
+    let zero = jsvm::Value.int(0)
+    let before: Value = try vm->get(mut host, r, K_LAST_INDEX)
+    if !vm.same_value(before, zero) {
+        try vm->set(mut host, r, K_LAST_INDEX, zero)
+    }
+    let found: Value = try regexp_exec_of(mut vm, mut host, r, s)
+    let after: Value = try vm->get(mut host, r, K_LAST_INDEX)
+    if !vm.same_value(after, before) {
+        try vm->set(mut host, r, K_LAST_INDEX, before)
+    }
+    if found.is_null() {
+        return jsvm::Value.int(-1)
+    }
+    return try vm->get(mut host, found, K_INDEX)
+}
+
+// ---- split ---------------------------------------------------------------------------
+
+fn regexp_split(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let r: Value = try this_matcher(mut vm, mut host, args, "split")
+    let s: Value = try vm->to_string(mut host, vm.arg(args, 0))
+    let default_constructor: Value = vm.library.roots[R_REGEXP_CONSTRUCTOR]
+    let limit: Value = vm.arg(args, 1)
+    let c: Value = try species_constructor(mut vm, mut host, r, default_constructor)
+    if c == default_constructor && is_plain_regexp(vm, r) {
+        let most: u32
+        if !limit.is_undefined() {
+            most = try vm->to_uint32(mut host, limit)
+        } else {
+            most = 4294967295
+        }
+        return try split_plain(mut vm, mut host, r, s, most)
+    }
+    let flags: String = try flags_text(mut vm, mut host, r)
+    let unicode: bool = is_unicode_text(flags)
+    var sticky: String = flags.clone()
+    if !flags.contains("y") {
+        sticky->append("y")
+    }
+    let splitter: Value = try vm->construct(mut host, c, [r, vm->string(sticky)])
+    let most: u32
+    if !limit.is_undefined() {
+        most = try vm->to_uint32(mut host, limit)
+    } else {
+        most = 4294967295
+    }
+    if most == 0 {
+        return vm->array([])
+    }
+    let length: u32 = vm.string_length(s)
+    if length == 0 {
+        let whole: Value = try regexp_exec_of(mut vm, mut host, splitter, s)
+        if whole.is_null() {
+            return vm->array([s])
+        }
+        return vm->array([])
+    }
+    var items = List<Value>.new()
+    var p: u32 = 0
+    var q: f64 = 0.0
+    for q < f64(length) {
+        try vm->set(mut host, splitter, K_LAST_INDEX, jsvm::Value.number(q))
+        let found: Value = try regexp_exec_of(mut vm, mut host, splitter, s)
+        if found.is_null() {
+            q = advanced(mut vm, s, q, unicode)
+            continue
+        }
+        let last: Value = try vm->get(mut host, splitter, K_LAST_INDEX)
+        let stop: f64 = try vm->to_length(mut host, last)
+        let end: f64 = math::min(stop, f64(length))
+        if end == f64(p) {
+            q = advanced(mut vm, s, q, unicode)
+            continue
+        }
+        items->push(vm->substring(s, p, u32(q)))
+        if u32(items.len()) == most {
+            return vm->array(items)
+        }
+        p = u32(end)
+        let count: f64 = try length_of(mut vm, mut host, found)
+        var i: f64 = 1.0
+        for i < count {
+            let group: Value = try get_index(mut vm, mut host, found, i)
+            items->push(group)
+            if u32(items.len()) == most {
+                return vm->array(items)
+            }
+            i += 1.0
+        }
+        q = f64(p)
+    }
+    items->push(vm->substring(s, p, length))
+    return vm->array(items)
+}
+
+fn split_plain(vm: mut Vm, host: mut Host, r: Value, s: Value, most: u32) Value!Thrown {
+    if most == 0 {
+        return vm->array([])
+    }
+    // Searching for the next match does what the standard's sticky copy does place by place.
+    let bits: u32 = regexp_bits(vm, r)
+    var place: usize = try program_of(mut vm, r)
+    if (bits & F_STICKY) != 0 {
+        place = try program_for(mut vm, vm.internal(r, 0), bits & ~F_STICKY)
+    }
+    let unicode: bool = (bits & UNICODE_BITS) != 0
+    let length: u32 = vm.string_length(s)
+    var groups: List<i32> = take_groups(mut vm)
+    var items = List<Value>.new()
+    var p: u32 = 0
+    var q: u32 = 0
+    if length == 0 {
+        let whole: bool = try run_program(mut vm, mut host, place, s, 0, mut groups)
+        if whole {
+            return vm->array([])
+        }
+        return vm->array([s])
+    }
+    for q < length {
+        if !(try run_program(mut vm, mut host, place, s, q, mut groups)) {
+            break
+        }
+        let start = u32(groups[0])
+        let end = u32(groups[1])
+        if start >= length {
+            break
+        }
+        if end == p {
+            q = u32(advanced(mut vm, s, f64(math::max(q, start)), unicode))
+            continue
+        }
+        items->push(vm->substring(s, p, start))
+        if u32(items.len()) == most {
+            return vm->array(items)
+        }
+        p = end
+        for i in 1..<(groups.len() / 2) {
+            items->push(group_text(mut vm, s, groups, i))
+            if u32(items.len()) == most {
+                return vm->array(items)
+            }
+        }
+        q = p
+    }
+    return_groups(mut vm, own groups)
+    items->push(vm->substring(s, p, length))
+    return vm->array(items)
+}
+
+// ---- replace -------------------------------------------------------------------------
+
+fn regexp_replace(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let r: Value = try this_matcher(mut vm, mut host, args, "replace")
+    let s: Value = try vm->to_string(mut host, vm.arg(args, 0))
+    var by: Value = vm.arg(args, 1)
+    let calls: bool = vm.is_callable(by)
+    if !calls {
+        by = try vm->to_string(mut host, by)
+    }
+    if is_plain_regexp(vm, r) {
+        return try replace_plain(mut vm, mut host, r, s, by, calls)
+    }
+    let flags: String = try flags_text(mut vm, mut host, r)
+    let global: bool = flags.contains("g")
+    let unicode: bool = is_unicode_text(flags)
+    if global {
+        try vm->set(mut host, r, K_LAST_INDEX, jsvm::Value.int(0))
+    }
+    var results = List<Value>.new()
+    for {
+        let found: Value = try regexp_exec_of(mut vm, mut host, r, s)
+        if found.is_null() {
+            break
+        }
+        results->push(found)
+        if !global {
+            break
+        }
+        let v: Value = try vm->get(mut host, found, jsvm::Key.index(0))
+        let text: Value = try vm->to_string(mut host, v)
+        if vm.string_length(text) == 0 {
+            try move_last_index(mut vm, mut host, r, s, unicode)
+        }
+    }
+    let length: u32 = vm.string_length(s)
+    var out = Builder.new()
+    var done: u32 = 0
+    for found in results {
+        let count: f64 = math::max((try length_of(mut vm, mut host, found)) - 1.0, 0.0)
+        let v: Value = try vm->get(mut host, found, jsvm::Key.index(0))
+        let whole: Value = try vm->to_string(mut host, v)
+        let where_found: Value = try vm->get(mut host, found, K_INDEX)
+        let index: f64 = try vm->to_integer(mut host, where_found)
+        let at = u32(math::clamp(index, 0.0, f64(length)))
+        var captures = List<Value>.new()
+        var i: f64 = 1.0
+        for i <= count {
+            let group: Value = try get_index(mut vm, mut host, found, i)
+            if group.is_undefined() {
+                captures->push(group)
+            } else {
+                captures->push(try vm->to_string(mut host, group))
+            }
+            i += 1.0
+        }
+        var named: Value = try vm->get(mut host, found, K_GROUPS)
+        var text: Value = by
+        if calls {
+            text = try call_replacer(mut vm, mut host, by, s, at, whole, captures, named)
+        } else if !named.is_undefined() {
+            named = try vm->to_object(mut host, named)
+        }
+        var part = Builder.new()
+        if !calls {
+            let m = Match{ whole: whole, subject: s, at: at, groups: named }
+            try part->push_template(mut vm, mut host, m, captures, by)
+            text = try part.finish(mut vm)
+        }
+        if at >= done {
+            let u: jsvm::Units = vm->units(s)
+            out->push_part(mut vm, s, u, done, at)
+            out->push_string(mut vm, text)
+            done = at + vm.string_length(whole)
+        }
+    }
+    if done < length {
+        let u: jsvm::Units = vm->units(s)
+        out->push_part(mut vm, s, u, done, length)
+    }
+    return try out.finish(mut vm)
+}
+
+// What a function gives for a match.
+fn call_replacer(
+    vm: mut Vm,
+    host: mut Host,
+    f: Value,
+    s: Value,
+    at: u32,
+    whole: Value,
+    captures: []Value,
+    named: Value,
+) Value!Thrown {
+    var given = List<Value>.new()
+    given->push(whole)
+    given->append(captures)
+    given->push(jsvm::Value.int(i32(at)))
+    given->push(s)
+    if !named.is_undefined() {
+        given->push(named)
+    }
+    let v: Value = try vm->call(mut host, f, UNDEFINED, given)
+    return try vm->to_string(mut host, v)
+}
+
+fn replace_plain(
+    vm: mut Vm,
+    host: mut Host,
+    r: Value,
+    s: Value,
+    by: Value,
+    calls: bool,
+) Value!Thrown {
+    let place: usize = try program_of(mut vm, r)
+    var all = List<i32>.new()
+    if (regexp_bits(vm, r) & F_GLOBAL) != 0 {
+        all = try all_matches(mut vm, mut host, r, s)
+    } else if !(try find_match(mut vm, mut host, r, s, place, mut all)) {
+        return s
+    }
+    if all.len() == 0 {
+        return s
+    }
+    let names: List<jsvm::GroupKey> = vm.library.regexps[place].names.clone()
+    let step: usize = vm.library.regexps[place].program.group_count() * 2
+    let length: u32 = vm.string_length(s)
+    let is_template: bool = !calls && find_dollar(mut vm, by)
+    var out = Builder.new()
+    var done: u32 = 0
+    var i: usize = 0
+    for i < all.len() {
+        let at = u32(all[i])
+        let u: jsvm::Units = vm->units(s)
+        out->push_part(mut vm, s, u, done, at)
+        done = u32(all[i + 1])
+        if !calls && !is_template {
+            out->push_string(mut vm, by)
+            i += step
+            continue
+        }
+        var items = List<Value>.new()
+        for k in 0..<(step / 2) {
+            items->push(group_text(mut vm, s, all[i..<(i + step)], k))
+        }
+        i += step
+        let named: Value = named_groups(mut vm, names, items)
+        if calls {
+            let text: Value = try call_replacer(
+                mut vm,
+                mut host,
+                by,
+                s,
+                at,
+                items[0],
+                items[1..],
+                named,
+            )
+            out->push_string(mut vm, text)
+        } else {
+            let m = Match{ whole: items[0], subject: s, at: at, groups: named }
+            try out->push_template(mut vm, mut host, m, items[1..], by)
+        }
+    }
+    let u: jsvm::Units = vm->units(s)
+    out->push_part(mut vm, s, u, done, length)
+    return try out.finish(mut vm)
+}
+
+fn find_dollar(vm: mut Vm, s: Value) bool {
+    let u: jsvm::Units = vm->units(s)
+    for i in 0..<u.len() {
+        if vm.unit_of(u, i) == 0x24 {
+            return true
+        }
+    }
+    return false
+}

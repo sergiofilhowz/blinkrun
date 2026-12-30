@@ -1,0 +1,8 @@
+(() => { const out = {}; const st = document.createElement('style'); document.head.append(st);
+const say = (h, t) => { st.textContent = '@font-palette-values ' + h + ' { ' + t + ' }'; const r = st.sheet.cssRules[0]; out[h + ' | ' + t] = r ? [r.cssText, r.name, r.fontFamily, r.basePalette, r.overrideColors].join(' || ') : 'none'; };
+for (const h of ['--A','--','A','--a b','"--a"','--\\{','','--A, --B','normal','--A;']) say(h, 'base-palette: 1');
+for (const f of ['a','"a"','a, b','"a b", c','serif','a, serif','"serif"','inherit','a !important','','ui-serif','a b, c']) say('--A', 'font-family: ' + f);
+for (const f of ['0','1','-1','1.5','light','dark','normal','LIGHT','"a"','1 2','calc(1)','calc(1.6)','calc(-1)','calc(1 + 2)','inherit','99999999999','+3','1e0','sibling-index()','']) say('--A', 'base-palette: ' + f);
+for (const f of ['0 red','0 #123','1 red, 0 blue','1 red, 1 blue','red','red 0','0','0 currentcolor','0 canvas','0 color-mix(in srgb, red, blue)','0 color-mix(in srgb, currentcolor, blue)','-1 red','1.5 red','calc(1) red','calc(1 + 1) red','0 transparent','0 rgba(1 2 3 / 4)','0 rgb(1 2 3 / .4)','0 lab(29% 39 20)','0 color(display-p3 1 0 0)','0 light-dark(red, blue)','0 red,','0 red 1 blue','0 #123, 1','0 hsl(120 100% 50%)','0 rgb(from red r g b)','none','0 device-cmyk(1 1 1 1)','0 AccentColor','0 RED']) say('--A', 'override-colors: ' + f);
+say('--A','override-colors: 0 red; base-palette: 1; font-family: x'); say('--A','font-family: a; base-palette: 1; font-family: b; override-colors: 1 red; base-palette: 3'); say('--A','color: red; src: url(a); base-palette: 2; @media { } base-palette: 4'); say('--A', ''); say('--A','a { color: red } base-palette: 5');
+return out; })()

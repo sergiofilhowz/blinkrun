@@ -1,0 +1,553 @@
+// Written by a script: the names that every file knows, by their numbers.
+
+const W_EMPTY: u32 = 0
+
+const W_BREAK: u32 = 1
+
+const W_CASE: u32 = 2
+
+const W_CATCH: u32 = 3
+
+const W_CLASS: u32 = 4
+
+const W_CONST: u32 = 5
+
+const W_CONTINUE: u32 = 6
+
+const W_DEBUGGER: u32 = 7
+
+const W_DEFAULT: u32 = 8
+
+const W_DELETE: u32 = 9
+
+const W_DO: u32 = 10
+
+const W_ELSE: u32 = 11
+
+const W_ENUM: u32 = 12
+
+const W_EXPORT: u32 = 13
+
+const W_EXTENDS: u32 = 14
+
+const W_FALSE: u32 = 15
+
+const W_FINALLY: u32 = 16
+
+const W_FOR: u32 = 17
+
+const W_FUNCTION: u32 = 18
+
+const W_IF: u32 = 19
+
+const W_IMPORT: u32 = 20
+
+const W_IN: u32 = 21
+
+const W_INSTANCEOF: u32 = 22
+
+const W_NEW: u32 = 23
+
+const W_NULL: u32 = 24
+
+const W_RETURN: u32 = 25
+
+const W_SUPER: u32 = 26
+
+const W_SWITCH: u32 = 27
+
+const W_THIS: u32 = 28
+
+const W_THROW: u32 = 29
+
+const W_TRUE: u32 = 30
+
+const W_TRY: u32 = 31
+
+const W_TYPEOF: u32 = 32
+
+const W_VAR: u32 = 33
+
+const W_VOID: u32 = 34
+
+const W_WHILE: u32 = 35
+
+const W_WITH: u32 = 36
+
+const W_IMPLEMENTS: u32 = 37
+
+const W_INTERFACE: u32 = 38
+
+const W_LET: u32 = 39
+
+const W_PRIVATE: u32 = 41
+
+const W_PROTECTED: u32 = 42
+
+const W_PUBLIC: u32 = 43
+
+const W_STATIC: u32 = 44
+
+const W_YIELD: u32 = 45
+
+const W_AWAIT: u32 = 46
+
+const W_ASYNC: u32 = 47
+
+const W_OF: u32 = 48
+
+const W_GET: u32 = 49
+
+const W_SET: u32 = 50
+
+const W_AS: u32 = 51
+
+const W_FROM: u32 = 52
+
+const W_ACCESSOR: u32 = 53
+
+const W_ARGUMENTS: u32 = 54
+
+const W_EVAL: u32 = 55
+
+const W_CONSTRUCTOR: u32 = 56
+
+const W_PROTOTYPE: u32 = 57
+
+const W_TARGET: u32 = 58
+
+const W_META: u32 = 59
+
+const W_UNDEFINED: u32 = 60
+
+const W_LENGTH: u32 = 64
+
+const W_PROTO: u32 = 65
+
+const W_USING: u32 = 66
+
+const W_TYPE: u32 = 67
+
+const W_DECLARE: u32 = 68
+
+const W_ABSTRACT: u32 = 69
+
+const W_NAMESPACE: u32 = 70
+
+const W_MODULE: u32 = 71
+
+const W_READONLY: u32 = 72
+
+const W_OVERRIDE: u32 = 73
+
+const W_KEYOF: u32 = 74
+
+const W_INFER: u32 = 75
+
+const W_UNIQUE: u32 = 76
+
+const W_IS: u32 = 77
+
+const W_ASSERTS: u32 = 78
+
+const W_SATISFIES: u32 = 79
+
+const W_OUT: u32 = 80
+
+const W_GLOBAL: u32 = 81
+
+const W_STAR_DEFAULT: u32 = 97
+
+const W_NEW_TARGET: u32 = 98
+
+const W_LEXICAL_THIS: u32 = 99
+
+const W_PRIVATE_CONSTRUCTOR: u32 = 100
+
+const W_CLASS_FIELDS: u32 = 101
+
+// Reserved words end here, then those of strict code.
+const RESERVED_END: u32 = 37
+
+const STRICT_END: u32 = 46
+
+const KNOWN_WORDS: usize = 102
+
+const WORDS_TEXT: String = "breakcasecatchclassconstcontinuedebuggerdefaultdeletedoelseenumexportextendsfalsefinallyforfunctionifimportininstanceofnewnullreturnsuperswitchthisthrowtruetrytypeofvarvoidwhilewithimplementsinterfaceletpackageprivateprotectedpublicstaticyieldawaitasyncofgetsetasfromaccessorargumentsevalconstructorprototypetargetmetaundefinedNaNInfinitynamelength__proto__usingtypedeclareabstractnamespacemodulereadonlyoverridekeyofinferuniqueisassertssatisfiesoutglobalrequireanyunknownnevernumberstringbooleansymbolobjectbigintnextdonevaluerawthendefault*new.targetthis*#constructordefault.name"
+
+// Where each lies in `WORDS_TEXT`: start * 256 + length.
+const WORDS_AT: [102]u32 = [
+    0,
+    5,
+    1284,
+    2309,
+    3589,
+    4869,
+    6152,
+    8200,
+    10247,
+    12038,
+    13570,
+    14084,
+    15108,
+    16134,
+    17671,
+    19461,
+    20743,
+    22531,
+    23304,
+    25346,
+    25862,
+    27394,
+    27914,
+    30467,
+    31236,
+    32262,
+    33797,
+    35078,
+    36612,
+    37637,
+    38916,
+    39939,
+    40710,
+    42243,
+    43012,
+    44037,
+    45316,
+    46346,
+    48905,
+    51203,
+    51975,
+    53767,
+    55561,
+    57862,
+    59398,
+    60933,
+    62213,
+    63493,
+    64770,
+    65283,
+    66051,
+    66818,
+    67332,
+    68360,
+    70409,
+    72708,
+    73739,
+    76553,
+    78854,
+    80388,
+    81417,
+    83715,
+    84488,
+    86532,
+    87558,
+    89097,
+    91397,
+    92676,
+    93703,
+    95496,
+    97545,
+    99846,
+    101384,
+    103432,
+    105477,
+    106757,
+    108038,
+    109570,
+    110087,
+    111881,
+    114179,
+    114950,
+    116487,
+    118275,
+    119047,
+    120837,
+    122118,
+    123654,
+    125191,
+    126982,
+    128518,
+    130054,
+    131588,
+    132612,
+    133637,
+    134915,
+    135684,
+    136712,
+    138762,
+    141317,
+    142604,
+    145676,
+]
+
+// 0 is any other byte.
+const C_NAME: u8 = 1
+
+const C_DIGIT: u8 = 2
+
+const C_SPACE: u8 = 3
+
+const C_LINE: u8 = 4
+
+// The first byte of a character past ASCII.
+const C_WIDE: u8 = 5
+
+const CLASSES: [256]u8 = [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    3,
+    4,
+    3,
+    3,
+    4,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    3,
+    0,
+    0,
+    0,
+    1,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    0,
+    0,
+    0,
+    0,
+    0,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+    5,
+]

@@ -1,0 +1,283 @@
+// Compares two layouts of one document, for the tests of incremental updates.
+
+import dom
+import std::math
+
+struct Comparing {
+    // Pairs of boxes still to compare: one in each layout.
+    ours: List<BoxId>,
+    theirs: List<BoxId>,
+    found: String,
+}
+
+fn (x: BoxNode).brief() String {
+    let kind: String
+    match x.kind {
+        BoxKind.Text => kind = "text"
+        BoxKind.Inline => kind = "inline box"
+        BoxKind.Block => kind = "block"
+        BoxKind.Flex => kind = "flex container"
+        BoxKind.Grid => kind = "grid"
+        BoxKind.Table => kind = "table"
+        _ => kind = "box"
+    }
+    if x.part != Part.Main {
+        return "anonymous ${kind} of node ${x.node}"
+    }
+    return "${kind} of node ${x.node}"
+}
+
+// What is different between the boxes and geometry of two layouts, a line for each box, "" when
+// nothing is.
+pub fn (a: Layout).difference_from(b: Layout) String {
+    var c = Comparing{ ours: List<BoxId>.new(), theirs: List<BoxId>.new(), found: "" }
+    if a.tree.root == 0 || b.tree.root == 0 {
+        if a.tree.root == 0 && b.tree.root == 0 {
+            return ""
+        }
+        return "only one has boxes"
+    }
+    c.ours->push(a.tree.root)
+    c.theirs->push(b.tree.root)
+    for c.ours.len() > 0 {
+        let x: BoxId = c.ours->pop() ?? 0
+        let y: BoxId = c.theirs->pop() ?? 0
+        c->compare(a, x, b, y)
+    }
+    if c.found.len() > 0 {
+        return c.found
+    }
+    for node in 0..<a.tree.by_node.len() {
+        let x: BoxId = a.tree.by_node[node]
+        if (x == 0) != (b.tree.box_of(u32(node)) == 0) {
+            return "node ${node} has a box in only one\n"
+        }
+        if x != 0 && a.tree.boxes[usize(x)].node != u32(node) {
+            return "node ${node} has the box of node ${a.tree.boxes[usize(x)].node}\n"
+        }
+    }
+    let texts: String = other_texts(a.drawn.texts, b.drawn.texts)
+    if texts != "" {
+        return texts
+    }
+    let lost: String = other_texts(a.drawn.lost, b.drawn.lost)
+    if lost != "" {
+        return lost
+    }
+    if a.tree.positioned.len() != b.tree.positioned.len() {
+        return "other boxes out of the flow"
+    }
+    if a.tree.placed.len() != b.tree.placed.len() {
+        return "other relative boxes"
+    }
+    if a.tree.stickies.len() != b.tree.stickies.len() {
+        return "other sticky boxes"
+    }
+    return ""
+}
+
+fn (c: mut Comparing)->compare(a: Layout, x: BoxId, b: Layout, y: BoxId) {
+    let m: BoxNode = a.tree.boxes[usize(x)]
+    let n: BoxNode = b.tree.boxes[usize(y)]
+    let name: String = m.brief()
+    if m.kind != n.kind || m.part != n.part || m.node != n.node {
+        c.found->append("${name} where there should be ${n.brief()}\n")
+        return
+    }
+    if m.flags != n.flags {
+        c.found->append("${name}: flags ${m.flags}, not ${n.flags}\n")
+        return
+    }
+    let s: BoxStyle = a.tree.styles[usize(m.style)]
+    let z: BoxStyle = b.tree.styles[usize(n.style)]
+    if s.id != z.id || s.display != z.display || s.wd != z.wd || s.font != z.font {
+        c.found->append("${name}: another style, ${s.id}, not ${z.id}\n")
+        return
+    }
+    if a.tree.shown_images.get(x) != b.tree.shown_images.get(y) {
+        c.found->append("${name}: another image\n")
+        return
+    }
+    if m.kind == BoxKind.TableCell && (m.data != n.data || m.extra != n.extra) {
+        c.found->append("${name}: other spans\n")
+        return
+    }
+    if m.kind == BoxKind.Text {
+        if m.data != 0 && a.tree.texts[usize(m.data)] != b.tree.texts[usize(n.data)] {
+            c.found->append(
+                "${name}: '${a.tree.texts[usize(m.data)]}', not '${b.tree.texts[usize(n.data)]}'\n",
+            )
+        }
+        return
+    }
+    if m.kind != BoxKind.Inline {
+        if a.work.is_laid_out(x) != b.work.is_laid_out(y) {
+            c.found->append("${name}: laid out in only one\n")
+            return
+        }
+        if !a.work.is_laid_out(x) {
+            // What is skipped has no geometry worth the name.
+            return
+        }
+        if a.tree.is_island(x) && !a.tree.same_turn(s.transform, b.tree, z.transform) {
+            c.found->append("${name}: stands elsewhere in its drawing\n")
+        }
+        let g: Geometry = a.work.geo[usize(x)]
+        let h: Geometry = b.work.geo[usize(y)]
+        if g.x != h.x || g.y != h.y || g.w != h.w || g.h != h.h {
+            c.found->append(
+                "${name}: at ${g.x},${g.y} ${g.w}x${g.h}, not ${h.x},${h.y} ${h.w}x${h.h}\n",
+            )
+        }
+        if g.border != h.border || g.padding != h.padding || g.margin != h.margin {
+            c.found->append("${name}: other edges\n")
+        }
+        let holder: BoxNode = a.tree.boxes[usize(g.container)]
+        let their_holder: BoxNode = b.tree.boxes[usize(h.container)]
+        if holder.node != their_holder.node || holder.part != their_holder.part {
+            c.found->append("${name}: in ${holder.brief()}, not in ${their_holder.brief()}\n")
+            return
+        }
+        let r: Rect = a.work.overflow[usize(x)]
+        let q: Rect = b.work.overflow[usize(y)]
+        if r != q {
+            c.found->append(
+                "${name}: overflow ${r.x},${r.y} ${r.w}x${r.h}, not ${q.x},${q.y} ${q.w}x${q.h}\n",
+            )
+        }
+    }
+    if a.work.shift_of(x) != b.work.shift_of(y) {
+        c.found->append("${name}: another relative offset\n")
+        return
+    }
+    if (m.lines == 0) != (n.lines == 0) {
+        c.found->append("${name}: lines in only one\n")
+        return
+    }
+    if m.lines != 0 && b.work.is_laid_out(y) {
+        c->compare_lines(a, m, b, n)
+    }
+    var i: BoxId = m.first
+    var j: BoxId = n.first
+    for i != 0 && j != 0 {
+        c.ours->push(i)
+        c.theirs->push(j)
+        i = a.tree.next(i)
+        j = b.tree.next(j)
+    }
+    if i != 0 || j != 0 {
+        c.found->append("${name}: another number of boxes inside:")
+        var ours: BoxId = m.first
+        for ours != 0 {
+            c.found->append(" ${a.tree.boxes[usize(ours)].brief()},")
+            ours = a.tree.next(ours)
+        }
+        c.found->append(" not")
+        var theirs: BoxId = n.first
+        for theirs != 0 {
+            c.found->append(" ${b.tree.boxes[usize(theirs)].brief()},")
+            theirs = b.tree.next(theirs)
+        }
+        c.found->append("\n")
+    }
+}
+
+fn (c: mut Comparing)->compare_lines(a: Layout, m: BoxNode, b: Layout, n: BoxNode) {
+    let name: String = m.brief()
+    let ours: InlineItems = a.tree.inlines[usize(m.lines)]
+    let theirs: InlineItems = b.tree.inlines[usize(n.lines)]
+    if ours.text != theirs.text {
+        c.found->append("${name}: '${ours.text}' on its lines, not '${theirs.text}'\n")
+        return
+    }
+    if ours.items.len() != theirs.items.len() {
+        c.found->append("${name}: ${ours.items.len()} items, not ${theirs.items.len()}\n")
+        return
+    }
+    for i in 0..<ours.items.len() {
+        let x: Item = ours.items[i]
+        let y: Item = theirs.items[i]
+        if (
+            x.kind != y.kind
+            || x.start != y.start
+            || x.end != y.end
+            || x.flags != y.flags
+            || x.level != y.level
+        ) {
+            c.found->append("${name}: item ${i} is another one\n")
+            return
+        }
+        if a.tree.styles[usize(x.style)].id != b.tree.styles[usize(y.style)].id {
+            c.found->append("${name}: item ${i} has another style\n")
+            return
+        }
+    }
+    for k in 0..<math::min(ours.sums.len(), theirs.sums.len()) {
+        if ours.sums[k] != theirs.sums[k] {
+            c.found->append("${name}: ${ours.sums[k]} before byte ${k}, not ${theirs.sums[k]}\n")
+            break
+        }
+    }
+    let p: LineSet = a.work.lines[usize(m.lines)]
+    let q: LineSet = b.work.lines[usize(n.lines)]
+    if p.lines != q.lines {
+        c.found->append("${name}: ${p.lines.len()} lines, not ${q.lines.len()}\n")
+        for i in 0..<math::min(p.lines.len(), q.lines.len()) {
+            let x: Line = p.lines[i]
+            let y: Line = q.lines[i]
+            if x != y {
+                c.found->append(
+                    "  line ${i}: ${x.x},${x.y} ${x.w}x${x.h} of ${x.start}-${x.finish}, not ",
+                )
+                c.found->append("${y.x},${y.y} ${y.w}x${y.h} of ${y.start}-${y.finish}\n")
+            }
+        }
+        for i in 0..<math::min(p.fragments.len(), q.fragments.len()) {
+            let f: Fragment = p.fragments[i]
+            let g: Fragment = q.fragments[i]
+            if f.w != g.w || f.x != g.x {
+                c.found->append("  fragment ${i}: ${f.x} ${f.w}, not ${g.x} ${g.w}\n")
+            }
+        }
+        return
+    }
+    if p.fragments.len() != q.fragments.len() {
+        c.found->append("${name}: ${p.fragments.len()} fragments, not ${q.fragments.len()}\n")
+        return
+    }
+    for i in 0..<p.fragments.len() {
+        var f: Fragment = p.fragments[i]
+        let g: Fragment = q.fragments[i]
+        if a.tree.boxes[usize(f.box)].node != b.tree.boxes[usize(g.box)].node {
+            c.found->append("${name}: fragment ${i} is of another box\n")
+            return
+        }
+        f.box = g.box
+        if f != g {
+            c.found->append(
+                "${name}: fragment ${i} at ${f.x},${f.y} ${f.w}x${f.h}, not ${g.x},${g.y} ${g.w}x${g.h}\n",
+            )
+            return
+        }
+    }
+}
+
+fn other_texts(
+    a: Map<dom::NodeId, List<DrawnPiece>>,
+    b: Map<dom::NodeId, List<DrawnPiece>>,
+) String {
+    for e in b.entries() {
+        let ours: ?List<DrawnPiece> = a.get(e.key)
+        if ours == null {
+            return "the drawn text ${e.key} is in only one\n"
+        }
+        var same: bool = ours.len() == e.value.len()
+        for i in 0..<math::min(ours.len(), e.value.len()) {
+            same = same && ours[i] == e.value[i]
+        }
+        if !same {
+            return "the drawn text ${e.key} stands elsewhere\n"
+        }
+    }
+    return ""
+}

@@ -1,0 +1,191 @@
+import dom
+import dom::names
+import paint
+import std
+import std::mem
+import std::utf8
+
+// SVG images: documents of their own, styled and laid out once at their own size and kept as the
+// list of what to paint, which is sharp at every size. Where they fill a room of other proportions
+// they are laid out in that.
+
+// A list that stays in the `Machine` for whoever shows the image next.
+struct DrawnImage {
+    key: DrawnKey,
+    // Null while it is lent, and for a file that is no SVG after all.
+    drawing: ?paint::Drawing,
+    turn: u64,
+}
+
+struct DrawnKey implements std::Equality {
+    // Of the file's bytes and what media queries ask.
+    content: u64,
+    size: Size,
+}
+
+// Lists of images that stay for the next use.
+const MOST_DRAWN: usize = 256
+
+// The size of an image without one, as CSS has it for all replaced elements.
+const PLAIN_SIZE: Size = Size{ width: 300.0, height: 150.0 }
+
+fn (p: Page).drawing_key(file: u32, size: Size) DrawnKey {
+    var content: u64 = p.graphics.images.files.at(file).content
+    if p.options.media.color_scheme == ColorScheme.Dark {
+        content = ~content
+    }
+    return DrawnKey{ content: content, size: size }
+}
+
+// Takes the drawing of an SVG file in a size, made now when nobody has shown it yet or the page
+// around this frame has it; `keep_drawn` brings it back. Null for a broken one.
+fn (p: mut Page)->take_drawing(file: u32, size: Size) ?paint::Drawing {
+    let key: DrawnKey = p.drawing_key(file, size)
+    for one in mut p.shared.machine.drawn {
+        if one.key == key && one.drawing != null {
+            return mem::replace(mut one.drawing, null)
+        }
+    }
+    let text: String = utf8::replace_invalid(p.graphics.images.files.at(file).bytes)
+    let natural: OwnSize = p.graphics.images.files.at(file).natural
+    return p->draw_svg(text, natural, size)
+}
+
+fn (m: mut Machine)->keep_drawn(key: DrawnKey, drawing: own paint::Drawing) {
+    m.turn += 1
+    for one in mut m.drawn {
+        if one.key == key {
+            one.drawing = own drawing
+            one.turn = m.turn
+            return
+        }
+    }
+    if m.drawn.len() >= MOST_DRAWN {
+        var oldest: usize = 0
+        for i, one in m.drawn {
+            if one.turn < m.drawn[oldest].turn {
+                oldest = i
+            }
+        }
+        m.drawn->remove_at(oldest)
+    }
+    m.drawn->push(DrawnImage{ key: key, drawing: own drawing, turn: m.turn })
+}
+
+// The size it is laid out in: its own, completed by its ratio.
+fn (s: OwnSize).drawing_size() Size {
+    let has_ratio: bool = s.ratio[0] > 0.0 && s.ratio[1] > 0.0
+    let w: ?f64 = s.width
+    let h: ?f64 = s.height
+    if w != null && h != null {
+        return Size{ width: w, height: h }
+    }
+    if w != null {
+        if has_ratio {
+            return Size{ width: w, height: w * s.ratio[1] / s.ratio[0] }
+        }
+        return Size{ width: w, height: PLAIN_SIZE.height }
+    }
+    if h != null {
+        if has_ratio {
+            return Size{ width: h * s.ratio[0] / s.ratio[1], height: h }
+        }
+        return Size{ width: PLAIN_SIZE.width, height: h }
+    }
+    if has_ratio {
+        return Size{ width: s.ratio[0], height: s.ratio[1] }
+    }
+    return PLAIN_SIZE
+}
+
+// Reads the document and writes down what it paints. No script of an image runs, and nothing is
+// fetched for it.
+fn (p: mut Page)->draw_svg(text: String, natural: OwnSize, size: Size) ?paint::Drawing {
+    if size.width <= 0.0 || size.height <= 0.0 {
+        return null
+    }
+    var inner: Page = Page.new(
+        0,
+        TabOptions{ viewport: size, screen: size, media: p.options.media, .. },
+    )
+    inner.dom.documents->at(inner.document).html = false
+    inner->parse_xml(inner.document, text)
+    let root: u32 = inner.dom.document_element(inner.document)
+    if root == 0 || !is_svg_root(inner.dom, root) {
+        return null
+    }
+    // Whatever it says of its size, it fills the room it is given, scaled as if it had a view box
+    // when it says none.
+    if !inner.dom.has_attribute(root, names::CAMEL_VIEW_BOX) {
+        let width: ?f64 = natural.width
+        let height: ?f64 = natural.height
+        if width != null && height != null {
+            let view = "0 0 ${width} ${height}"
+            inner.dom->set_attribute(root, names::CAMEL_VIEW_BOX, own view)
+            inner.dom->set_attribute(root, names::CAMEL_PRESERVE_ASPECT_RATIO, "none")
+        }
+    }
+    inner.dom->set_attribute(root, names::WIDTH, "${size.width}")
+    inner.dom->set_attribute(root, names::HEIGHT, "${size.height}")
+    inner->take_inner_sheets()
+    mem::swap(mut p.shared, mut inner.shared)
+    inner->take_inner_images()
+    inner->ensure_layout()
+    let made: paint::Drawing = inner->own_drawing(size)
+    mem::swap(mut p.shared, mut inner.shared)
+    return made
+}
+
+fn is_svg_root(d: dom::Dom, node: u32) bool {
+    let it: dom::Node = d.node(node)
+    return it.namespace == dom::Namespace.Svg && it.name == names::SVG
+}
+
+// The `style` elements, which only a page with a realm hears of.
+fn (p: mut Page)->take_inner_sheets() {
+    var sheets = List<u32>.new()
+    var node: u32 = p.dom.next_in_tree(p.document, p.document)
+    for node != 0 {
+        if p.dom.is_element(node) && p.dom.node(node).name == names::STYLE {
+            let text: String = p.dom.text_content(node)
+            let media: String = (p.dom.attribute(node, names::MEDIA) ?? "").clone()
+            let sheet: u32 = p.styled.engine->add_sheet(mut p.dom.atoms, text, media, "", false)
+            sheets->push(sheet)
+        }
+        node = p.dom.next_in_tree(node, p.document)
+    }
+    p.styled.engine->set_sheets(p.dom, p.document, own sheets)
+}
+
+// Its pictures: those that are written into it, for others are never asked for.
+fn (p: mut Page)->take_inner_images() {
+    var node: u32 = p.dom.next_in_tree(p.document, p.document)
+    for node != 0 {
+        if p.is_svg_image(node) || p.is_filter_image(node) || p.dom.is_html(node, names::IMG) {
+            let choice: ?ImageChoice = p->choose_image(node)
+            if choice != null && is_data_address(choice.address) {
+                p.graphics.images.elements->put(node, ImageElement{ .. })
+                p->load_image(node)
+            }
+        }
+        node = p.dom.next_in_tree(node, p.document)
+    }
+}
+
+// The page as one drawing, for good: pictures inside an SVG image can only be data in it, so it
+// owns them.
+fn (p: mut Page)->own_drawing(size: Size) paint::Drawing {
+    var shown: Shown = Shown.new()
+    p->show_images(mut shown, Rect{ x: 0.0, y: 0.0, width: size.width, height: size.height })
+    let list: paint::DisplayList = p->record_fitted(mut shown)
+    let state: paint::State = mem::replace(mut shown.state, paint::State.new())
+    for it in shown.loans.pictures {
+        p.shared.machine->forget_decoded(it.content)
+    }
+    return paint::Drawing{
+        list: own list,
+        state: own state,
+        width: f32(size.width),
+        height: f32(size.height),
+    }
+}

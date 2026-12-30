@@ -1,0 +1,134 @@
+import jsvm
+import std::math
+
+// `BigInt`.
+
+pub fn install_bigint(vm: mut Vm) {
+    let c: Value = class_of(
+        mut vm,
+        "BigInt",
+        1,
+        bigint_constructor,
+        jsvm::Intrinsic.BigIntPrototype,
+    )
+    method(mut vm, c, "asUintN", 2, bigint_as_uint_n)
+    method(mut vm, c, "asIntN", 2, bigint_as_int_n)
+    let p: Value = vm.intrinsic(jsvm::Intrinsic.BigIntPrototype)
+    method(mut vm, p, "toLocaleString", 0, bigint_to_string)
+    method(mut vm, p, "toString", 0, bigint_to_string)
+    method(mut vm, p, "valueOf", 0, bigint_value_of)
+    tag(mut vm, p, "BigInt")
+}
+
+fn bigint_constructor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    if !args.new_target.is_undefined() {
+        return vm->throw_type("BigInt is not a constructor")
+    }
+    let v: Value = try vm->to_primitive(mut host, vm.arg(args, 0), jsvm::Hint.Number)
+    if !v.is_number() {
+        return try vm->to_bigint(mut host, v)
+    }
+    let n: f64 = v.as_number()
+    if !math::is_finite(n) || math::trunc(n) != n {
+        return vm->throw_range(
+            "The number ${number_text(n)} cannot be converted to a BigInt because it is not an integer",
+        )
+    }
+    return vm->bigint_from_number(n)
+}
+
+pub fn this_bigint(vm: mut Vm, args: Args, name: String) Value!Thrown {
+    if args.this.is_bigint() {
+        return args.this
+    }
+    if args.this.is_object() {
+        let v: Value = vm.primitive_of(args.this)
+        if v.is_bigint() {
+            return v
+        }
+    }
+    return wrong_this(mut vm, "BigInt.prototype.${name}", "BigInt")
+}
+
+fn bigint_to_string(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: Value = try this_bigint(mut vm, args, "toString")
+    let radix: u32 = try radix_arg(mut vm, mut host, vm.arg(args, 0))
+    return vm->string(bigint_text(vm, v, radix))
+}
+
+fn bigint_value_of(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    return try this_bigint(mut vm, args, "valueOf")
+}
+
+// The value of a BigInt modulo 2^bits, two's complement, as limbs without leading zeros.
+fn wrapped_limbs(limbs: []u64, negative: bool, bits: usize) List<u64> {
+    let words: usize = (bits + 63) / 64
+    var out = List<u64>.new()
+    var carry: u64 = u64(negative)
+    for i in 0..<words {
+        var w: u64 = 0
+        if i < limbs.len() {
+            w = limbs[i]
+        }
+        if negative {
+            w = ~w +% carry
+            carry = u64(carry == 1 && w == 0)
+        }
+        out->push(w)
+    }
+    let rest: u64 = u64(bits % 64)
+    if rest != 0 {
+        out[words - 1] &= (u64(1) << rest) - 1
+    }
+    return trimmed(own out)
+}
+
+fn trimmed(limbs: own List<u64>) List<u64> {
+    for limbs.len() > 0 && limbs[limbs.len() - 1] == 0 {
+        limbs->pop()
+    }
+    return limbs
+}
+
+fn bits_arg(vm: mut Vm, host: mut Host, args: Args) f64!Thrown {
+    let n: ?f64 = try to_index(mut vm, mut host, vm.arg(args, 0))
+    if n == null {
+        return vm->throw_range("Invalid value: not (convertible to) a safe integer")
+    }
+    return n
+}
+
+fn bigint_as_uint_n(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let bits: f64 = try bits_arg(mut vm, mut host, args)
+    let v: Value = try vm->to_bigint(mut host, vm.arg(args, 1))
+    let limbs: List<u64> = vm.bigint_limbs(v)
+    let negative: bool = vm.bigint_is_negative(v)
+    if !negative && bits >= f64(limbs.len()) * 64.0 {
+        return v
+    }
+    if bits > 1073741824.0 {
+        return vm->throw_range("Maximum BigInt size exceeded")
+    }
+    return vm->bigint(wrapped_limbs(limbs, negative, usize(bits)), false)
+}
+
+fn bigint_as_int_n(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let bits: f64 = try bits_arg(mut vm, mut host, args)
+    let v: Value = try vm->to_bigint(mut host, vm.arg(args, 1))
+    if bits == 0.0 {
+        return vm->bigint([], false)
+    }
+    let limbs: List<u64> = vm.bigint_limbs(v)
+    if bits > f64(limbs.len()) * 64.0 {
+        return v
+    }
+    let width = usize(bits)
+    let low: List<u64> = wrapped_limbs(limbs, vm.bigint_is_negative(v), width)
+    let top: usize = (width - 1) / 64
+    let sign: u64 = u64(1) << u64((width - 1) % 64)
+    if top >= low.len() || (low[top] & sign) == 0 {
+        return vm->bigint(low, false)
+    }
+    // 2^bits - low is the magnitude of the negative result.
+    return vm->bigint(wrapped_limbs(low, true, width), true)
+}

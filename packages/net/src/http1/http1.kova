@@ -1,0 +1,337 @@
+// The syntax of HTTP/1.1 messages, apart from any connection: heads, body framing, chunks.
+
+import net::headers
+import std
+import std::ascii
+
+pub enum WireError implements std::Error, std::Equality {
+    // The bytes aren't HTTP.
+    BadHead,
+    HeadTooLarge,
+    // `Content-Length` twice, with different values.
+    BadLength,
+    BadChunk,
+}
+
+pub const LARGEST_HEAD: usize = 256 * 1024
+
+pub struct ResponseHead {
+    pub status: u16,
+    pub reason: String,
+    // Whether the server speaks HTTP/1.1, not 1.0.
+    pub modern: bool,
+    pub headers: headers::Headers,
+    // How many bytes the head took.
+    pub length: usize,
+}
+
+pub struct RequestHead {
+    pub method: String,
+    pub target: String,
+    pub modern: bool,
+    pub headers: headers::Headers,
+    pub length: usize,
+}
+
+// Where the head in `bytes` ends, the blank line included; null while it goes on. `from` is where
+// to look on.
+pub fn head_end(bytes: []u8, from: usize) ?usize {
+    var i: usize = from
+    for i < bytes.len() {
+        // Sixteen bytes at a time: heads have long lines.
+        if i + 16 <= bytes.len() {
+            let ends: mask8x16 = u8x16.load(bytes[i..<(i + 16)]) == u8x16.filled('\n')
+            let first: ?usize = ends.first()
+            if first == null {
+                i += 16
+                continue
+            }
+            i += first
+        } else if bytes[i] != '\n' {
+            i += 1
+            continue
+        }
+        if i + 1 < bytes.len() && bytes[i + 1] == '\n' {
+            return i + 2
+        }
+        if i + 2 < bytes.len() && bytes[i + 1] == '\r' && bytes[i + 2] == '\n' {
+            return i + 3
+        }
+        i += 1
+    }
+    return null
+}
+
+// Reads the header lines in `text`, the first line cut off.
+fn read_headers(text: String, folds: bool) headers::Headers {
+    var out: headers::Headers = headers::Headers.new()
+    for line in text.lines() {
+        if line.len() == 0 {
+            break
+        }
+        if folds && (line[0] == ' ' || line[0] == '\t') && out.len() > 0 {
+            // A value that goes on in the next line.
+            let last: usize = out.len() - 1
+            let joined: String = "${out.value(last)} ${headers::trimmed(line)}"
+            let name: String = out.name(last).clone()
+            out->set_at(last, name, joined)
+            continue
+        }
+        let cut: ?std::Cut = line.cut(":")
+        if cut == null {
+            continue
+        }
+        let name: String = headers::trimmed(cut.before)
+        if name.len() > 0 {
+            out->add(name, headers::trimmed(cut.after))
+        }
+    }
+    return out
+}
+
+// Reads the response head at the start of `bytes`; null while it is incomplete.
+pub fn parse_response(bytes: []u8, from: usize) ?ResponseHead!WireError {
+    if bytes.len() >= 4 && !is_http(bytes) {
+        return WireError.BadHead
+    }
+    let end: ?usize = head_end(bytes, from)
+    if end == null {
+        if bytes.len() > LARGEST_HEAD {
+            return WireError.HeadTooLarge
+        }
+        return null
+    }
+    let text: String = String.over(bytes[..<end])
+    let first: ?usize = text.index_of("\n")
+    if first == null || !is_http(bytes) || bytes[..<end].contains(0) {
+        return WireError.BadHead
+    }
+    let line: String = text[..<first].trim_end()
+    let space: ?std::Cut = line.cut(" ")
+    if space == null {
+        return WireError.BadHead
+    }
+    let rest: String = space.after.trim_start()
+    if rest.len() < 3 {
+        return WireError.BadHead
+    }
+    let status: ?u16 = u16.parse(rest[..<3])
+    if status == null || (rest.len() > 3 && rest[3] != ' ') {
+        return WireError.BadHead
+    }
+    return ResponseHead{
+        status: status,
+        reason: rest[3..].trim().clone(),
+        modern: space.before != "HTTP/1.0",
+        headers: read_headers(text[(first + 1)..], true),
+        length: end,
+    }
+}
+
+fn is_http(bytes: []u8) bool {
+    return bytes.starts_with("HTTP".bytes())
+}
+
+// Reads the request head at the start of `bytes`; null while it is incomplete.
+pub fn parse_request(bytes: []u8, from: usize) ?RequestHead!WireError {
+    let end: ?usize = head_end(bytes, from)
+    if end == null {
+        if bytes.len() > LARGEST_HEAD {
+            return WireError.HeadTooLarge
+        }
+        return null
+    }
+    let text: String = String.over(bytes[..<end])
+    let first: ?usize = text.index_of("\n")
+    if first == null {
+        return WireError.BadHead
+    }
+    let line: String = text[..<first].trim_end()
+    let method: ?std::Cut = line.cut(" ")
+    if method == null || !headers::is_token(method.before) {
+        return WireError.BadHead
+    }
+    let target: ?std::Cut = method.after.cut_last(" ")
+    if target == null || !target.after.starts_with("HTTP/1.") {
+        return WireError.BadHead
+    }
+    return RequestHead{
+        method: method.before.clone(),
+        target: target.before.clone(),
+        modern: target.after != "HTTP/1.0",
+        headers: read_headers(text[(first + 1)..], false),
+        length: end,
+    }
+}
+
+// How the end of a body is told.
+pub enum Framing implements std::Equality {
+    None,
+    Length {
+        bytes: u64,
+    },
+    Chunked,
+    UntilClose,
+}
+
+fn content_length(h: headers::Headers) ?u64!WireError {
+    var found: ?String = null
+    for value in h.each("content-length") {
+        for piece in value.split(",") {
+            let text: String = headers::trimmed(piece)
+            // Whatever they are, they have to be the same: `030` isn't `30`.
+            if found != null && found != text {
+                return WireError.BadLength
+            }
+            found = text.clone()
+        }
+    }
+    if found == null {
+        return null
+    }
+    // Not a number: as if it weren't there.
+    return u64.parse(found)
+}
+
+pub fn (head: ResponseHead).framing(method: String) Framing!WireError {
+    if method == "HEAD" || head.status < 200 || head.status == 204 || head.status == 304 {
+        return Framing.None
+    }
+    if head.modern && head.headers.has_token("transfer-encoding", "chunked") {
+        return Framing.Chunked
+    }
+    let length: ?u64 = try content_length(head.headers)
+    if length == null {
+        return Framing.UntilClose
+    }
+    if length == 0 {
+        return Framing.None
+    }
+    return Framing.Length{ bytes: length }
+}
+
+pub fn (head: RequestHead).framing() Framing!WireError {
+    if head.headers.has_token("transfer-encoding", "chunked") {
+        return Framing.Chunked
+    }
+    let length: u64 = (try content_length(head.headers)) ?? 0
+    if length == 0 {
+        return Framing.None
+    }
+    return Framing.Length{ bytes: length }
+}
+
+// Whether the connection serves another exchange after this one.
+pub fn keeps_alive(modern: bool, h: headers::Headers) bool {
+    if h.has_token("connection", "close") {
+        return false
+    }
+    return modern || h.has_token("connection", "keep-alive")
+}
+
+enum ChunkStage implements std::Equality {
+    Size,
+    Data,
+    DataEnd,
+    Trailers,
+    Done,
+}
+
+// Takes a chunked body apart, whatever pieces it comes in.
+pub struct Chunks {
+    stage: ChunkStage,
+    left: u64,
+    // A line that hasn't ended.
+    line: List<u8>,
+    // What came after the last chunk.
+    pub trailers: headers::Headers,
+}
+
+pub fn Chunks.new() Chunks {
+    return Chunks{
+        stage: ChunkStage.Size,
+        left: 0,
+        line: List<u8>.new(),
+        trailers: headers::Headers.new(),
+    }
+}
+
+pub fn (c: Chunks).is_done() bool {
+    return c.stage == ChunkStage.Done
+}
+
+// Appends the data in `bytes` to `out`; gives how many bytes it used, fewer than all only at the
+// end of the body.
+pub fn (c: mut Chunks)->push(bytes: []u8, out: mut List<u8>) usize!WireError {
+    var at: usize = 0
+    for at < bytes.len() && c.stage != ChunkStage.Done {
+        if c.stage == ChunkStage.Data {
+            var count: usize = bytes.len() - at
+            if u64(count) > c.left {
+                count = usize(c.left)
+            }
+            out->append(bytes[at..<(at + count)])
+            at += count
+            c.left -= u64(count)
+            if c.left == 0 {
+                c.stage = ChunkStage.DataEnd
+            }
+            continue
+        }
+        let b: u8 = bytes[at]
+        at += 1
+        if b != '\n' {
+            if c.line.len() > 16384 {
+                return WireError.BadChunk
+            }
+            c.line->push(b)
+            continue
+        }
+        let line: String = String.over(c.line).trim_end().clone()
+        c.line->clear()
+        match c.stage {
+            ChunkStage.Size => {
+                let size: ?u64 = chunk_size(line)
+                if size == null {
+                    return WireError.BadChunk
+                }
+                c.left = size
+                if size == 0 {
+                    c.stage = ChunkStage.Trailers
+                } else {
+                    c.stage = ChunkStage.Data
+                }
+            }
+            ChunkStage.DataEnd => {
+                if line.len() > 0 {
+                    return WireError.BadChunk
+                }
+                c.stage = ChunkStage.Size
+            }
+            _ => {
+                if line.len() == 0 {
+                    c.stage = ChunkStage.Done
+                } else {
+                    let cut: ?std::Cut = line.cut(":")
+                    if cut != null {
+                        c.trailers->add(headers::trimmed(cut.before), headers::trimmed(cut.after))
+                    }
+                }
+            }
+        }
+    }
+    return at
+}
+
+// The size in front of a chunk; extensions after `;` are passed over.
+fn chunk_size(line: String) ?u64 {
+    var end: usize = 0
+    for end < line.len() && ascii::is_hex_digit(line[end]) {
+        end += 1
+    }
+    let rest: String = line[end..].trim_start()
+    if end == 0 || (rest.len() > 0 && rest[0] != ';') {
+        return null
+    }
+    return u64.parse_hex(line[..<end])
+}

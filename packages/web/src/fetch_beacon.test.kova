@@ -1,0 +1,28 @@
+import jsvm
+import net::chromium
+import std::testing
+
+test "a link that is followed tells those it names" {
+    var s = Stage.at("https://a.test/here")
+    s.tab->set_content(s.tab.page.frame, """
+        <a id=link href=/there ping="/one ftp://b.test/ https://b.test/two">go</a>
+        """)
+    s->asked()
+    let document: jsvm::Value = s->global("document")
+    let name: jsvm::Value = s->text("link")
+    let link: jsvm::Value = s->call(document, "getElementById", [name])
+    s->call(link, "click", [])
+    var told = ""
+    for it in s->asked() {
+        if it.navigation {
+            continue
+        }
+        let ask: chromium::Ask = it.ask
+        testing::expect(ask.method == "POST" && String.over(it.body) == "PING")
+        testing::expect(ask.cache == chromium::CacheMode.NoCache && it.referrer_text() == "")
+        testing::expect(ask.headers.get("content-type") == "text/ping")
+        testing::expect(ask.headers.get("ping-to") == "https://a.test/there")
+        told->append("${it.ask.url.href()} ${ask.headers.get("ping-from") ?? "-"}\n")
+    }
+    testing::expect(told == "https://a.test/one https://a.test/here\nhttps://b.test/two -\n")
+}

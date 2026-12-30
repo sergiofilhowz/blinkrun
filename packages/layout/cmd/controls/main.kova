@@ -1,0 +1,207 @@
+// Compares the boxes inside form controls with Chromium's: placeholders, buttons of fields, parts
+// of dates, labels of selects, thumbs of ranges, and the texts in them, on the pages of
+// `testdata/controls/`.
+//
+// `<name>.txt` has Chromium's boxes, `<number of the control> <name> x y w h`. `oracle/controls.sh`
+// writes them. The attribute `data-shown` of a control stands for `Contents.values`.
+
+import css
+import dom
+import dom::html
+import dom::names
+import gfx
+import layout
+import std
+import std::fs
+import std::math
+import std::stdout
+
+struct Styled implements layout::StyleSource {
+    engine: css::StyleEngine,
+}
+
+pub fn (s: Styled).copy_of(within: u32, user: dom::NodeId) u32 {
+    return s.engine.copy_of(within, user)
+}
+
+pub fn (s: Styled).style_in(copy: u32, node: dom::NodeId) css::StyleId {
+    return s.engine.style_in(copy, node)
+}
+
+pub fn (s: Styled).style_of(node: dom::NodeId) css::StyleId {
+    return s.engine.style_id(node)
+}
+
+pub fn (s: Styled).pseudo_of(node: dom::NodeId, which: layout::Pseudo) css::StyleId {
+    return s.engine.pseudo_id(node, which.in_css())
+}
+
+pub fn (s: Styled).style(id: css::StyleId) css::Style in s {
+    return s.engine.style_at(id)
+}
+
+pub fn (s: Styled).tables() css::StyleTables in s {
+    return s.engine.tables
+}
+
+fn main(args: []String, io: std::Io) u8!std::IoError {
+    if args.len() < 3 {
+        try stdout::print("usage: controls <fonts> <page.html>…\n", io)
+        return 2
+    }
+    var fonts: layout::Fonts = layout::Fonts.over(try gfx::FontSystem.open([args[1]], io))
+    var bad: u32 = 0
+    for path in args[2..] {
+        let wrong: String = check(
+            try read(path, io),
+            try read("${path.trim_suffix(".html")}.txt", io),
+            mut fonts,
+        )
+        if wrong == "" {
+            try stdout::print("ok ${path}\n", io)
+        } else {
+            bad += 1
+            try stdout::print("bad ${path}\n${wrong}", io)
+        }
+    }
+    return u8(bad > 0)
+}
+
+fn read(path: String, io: std::Io) String!std::IoError {
+    var file = try fs::FileReader.open(path, io)
+    return try file->read_all(64_000_000, io)
+}
+
+// A line of the answers: what is inside a control, and where.
+struct Spot {
+    control: u32,
+    name: String,
+    rect: [4]f64,
+}
+
+fn check(page: String, answers: String, fonts: mut layout::Fonts) String {
+    var d: dom::Dom = dom::Dom.new()
+    let document: dom::NodeId = d->create_document(true)
+    html::parse(mut d, document, page, true)
+    var engine: css::StyleEngine = css::StyleEngine.new(
+        document,
+        css::Environment.desktop(800.0, 600.0, 1.0),
+    )
+    engine->load_style_elements(mut d)
+    var states: css::NodeStates = css::NodeStates.new()
+    engine->update(mut d, mut states)
+    let source = Styled{ engine: own engine }
+    var l: layout::Layout = layout::Layout.new()
+    l->update(d, document, source, shown_values(d, document), mut fonts, 800.0, 600.0)
+    var ours = List<Spot>.new()
+    var control: u32 = 0
+    var node: dom::NodeId = d.next_in_tree(document, document)
+    for node != 0 {
+        if (
+            d.is_html(node, names::INPUT)
+            || d.is_html(node, names::SELECT)
+            || d.is_html(node, names::TEXTAREA)
+        ) {
+            control += 1
+            ours->push(Spot{ control: control, name: "control", rect: rect_of(l, l.box_of(node)) })
+            append_insides(l, l.box_of(node), control, mut ours)
+        }
+        node = d.next_in_tree(node, document)
+    }
+    return compare(answers, mut ours)
+}
+
+fn shown_values(d: dom::Dom, document: dom::NodeId) layout::Contents {
+    var contents: layout::Contents = layout::Contents.new()
+    var node: dom::NodeId = d.next_in_tree(document, document)
+    for node != 0 {
+        let shown: ?String = d.attribute(node, d.atoms.find("data-shown"))
+        if shown != null {
+            contents.values->put(node, shown.clone())
+        }
+        node = d.next_in_tree(node, document)
+    }
+    return contents
+}
+
+fn rect_of(l: layout::Layout, b: layout::BoxId) [4]f64 {
+    var quads = List<layout::Quad>.new()
+    l.append_quads(b, mut quads)
+    if quads.len() == 0 {
+        return [0.0, 0.0, 0.0, 0.0]
+    }
+    let r: layout::Bounds = quads[0].bounds()
+    return [r.x, r.y, r.w, r.h]
+}
+
+fn append_insides(l: layout::Layout, b: layout::BoxId, control: u32, out: mut List<Spot>) {
+    let t: layout::Tree = l.tree
+    var c: layout::BoxId = t.first(b)
+    for c != 0 {
+        var name = ""
+        match t.part(c) {
+            layout::Part.InnerEditor => {
+                if t.kind(b) == layout::BoxKind.Flex && t.part(b) == layout::Part.Main {
+                    name = "label"
+                } else {
+                    name = "editor"
+                }
+            }
+            layout::Part.Placeholder => name = "placeholder"
+            layout::Part.InnerButton => name = "button"
+            layout::Part.ClearButton => name = "clear"
+            layout::Part.SpinButton => name = "spin"
+            layout::Part.Picker => name = "picker"
+            layout::Part.Track => name = "track"
+            layout::Part.Thumb => name = "thumb"
+            _ => {
+                if t.kind(c) == layout::BoxKind.Text {
+                    let text: String = t.texts[usize(t.boxes[usize(c)].data)]
+                    if text.trim() != "" && text != "\u{202F}" {
+                        name = "text"
+                    }
+                }
+            }
+        }
+        if name != "" {
+            out->push(Spot{ control: control, name: own name, rect: rect_of(l, c) })
+        }
+        append_insides(l, c, control, mut out)
+        c = t.next(c)
+    }
+}
+
+fn compare(answers: String, ours: mut List<Spot>) String {
+    var out = ""
+    for line in answers.lines() {
+        var words = List<String>.new()
+        for word in line.split(" ") {
+            words->push(word.clone())
+        }
+        let control: u32 = u32.parse(words[0]) ?? 0
+        var at: ?usize = null
+        for i, spot in ours {
+            if spot.control == control && spot.name == words[1] {
+                at = i
+                break
+            }
+        }
+        if at == null {
+            out->append("    ${line}, ours has none\n")
+            continue
+        }
+        let r: [4]f64 = ours[at].rect
+        var same = true
+        for k in 0..<4 {
+            same = same && math::abs(r[k] - (f64.parse(words[k + 2]) ?? 0.0)) < 1.0 / 64.0
+        }
+        if !same {
+            out->append("    ${line}, ours ${r[0]:.4} ${r[1]:.4} ${r[2]:.4} ${r[3]:.4}\n")
+        }
+        ours->remove_at(at)
+    }
+    for spot in ours {
+        out->append("    ${spot.control} ${spot.name} is only in ours\n")
+    }
+    return out
+}

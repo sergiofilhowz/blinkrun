@@ -1,0 +1,186 @@
+// Cookies in Playwright's shape: `context.cookies()`, `addCookies`, `clearCookies` and
+// `storageState`.
+
+import net::url
+import std::json
+import std::serde
+
+// Every cookie that a request to one of `urls` could carry, or every one when there are none.
+pub fn (jar: Jar).list(urls: []url::Url, now: f64) List<Cookie> {
+    var out = List<Cookie>.new()
+    for c in jar.cookies {
+        if c.has_expired(now) {
+            continue
+        }
+        var wanted: bool = urls.len() == 0
+        for u in urls {
+            let host: String = u.hostname()
+            let below: bool = host == host_of(c.domain) || host.ends_with(".${host_of(c.domain)}")
+            let safe: bool = u.scheme() == "https" || url::is_loopback(host) || !c.secure
+            wanted = wanted || (below && u.pathname().starts_with(c.path) && safe)
+        }
+        if wanted {
+            out->push(c.clone())
+        }
+    }
+    return out
+}
+
+// Puts a cookie in as `addCookies` gives it, over one with the same name, domain, path and
+// partition. The domain is kept as it is: with a dot in front it reaches subdomains. One that has
+// expired takes the old one away.
+pub fn (jar: mut Jar)->put(cookie: own Cookie, now: f64) {
+    let old: ?usize = jar.index_like(cookie)
+    if old != null {
+        jar.cookies->remove_at(old)
+        jar.next += 1
+    }
+    if cookie.has_expired(now) {
+        return
+    }
+    if cookie.path.len() == 0 {
+        cookie.path = "/"
+    }
+    if cookie.expires != null && cookie.expires > now + LONGEST_LIFE {
+        cookie.expires = now + LONGEST_LIFE
+    }
+    cookie.created = now
+    cookie.order = jar.next
+    jar.next += 1
+    jar.cookies->push(own cookie)
+}
+
+// Removes the cookies that `drops` picks.
+pub fn (jar: mut Jar)->remove_where(drops: fn(Cookie) bool) {
+    let before: usize = jar.cookies.len()
+    jar.cookies->keep_where(fn(c: Cookie) bool {
+        return !drops(c)
+    })
+    if jar.cookies.len() != before {
+        jar.next += 1
+    }
+}
+
+pub fn (jar: mut Jar)->clear() {
+    if jar.cookies.len() > 0 {
+        jar.next += 1
+    }
+    jar.cookies->clear()
+}
+
+// Another number whenever a cookie was set, also with the value it had, or removed. A cookie whose
+// time runs out changes nothing here: it stays, unseen, until something takes its place.
+pub fn (jar: Jar).revision() u64 {
+    return jar.next
+}
+
+pub fn (jar: Jar).len() usize {
+    return jar.cookies.len()
+}
+
+pub fn (s: SameSite).name() String {
+    match s {
+        SameSite.None => return "None"
+        SameSite.Strict => return "Strict"
+        // Chromium applies `Lax` to those that say nothing, and Playwright shows it.
+        SameSite.Lax, SameSite.Unspecified => return "Lax"
+    }
+}
+
+pub fn SameSite.of(name: String) SameSite {
+    match name {
+        "None" => return SameSite.None
+        "Strict" => return SameSite.Strict
+        "Lax" => return SameSite.Lax
+        _ => return SameSite.Unspecified
+    }
+}
+
+fn write_string(out: mut String, text: String) {
+    let written: String!serde::SerializeError = json::serialize(text)
+    if written.error == null {
+        out->append(written)
+    } else {
+        out->append("\"\"")
+    }
+}
+
+// The cookies as the JSON of `cookies()` and of `storageState().cookies`.
+pub fn to_json(cookies: []Cookie) String {
+    var out = "["
+    for i, c in cookies {
+        if i > 0 {
+            out->push(',')
+        }
+        out->append("{\"name\":")
+        write_string(mut out, c.name)
+        out->append(",\"value\":")
+        write_string(mut out, c.value)
+        out->append(",\"domain\":")
+        write_string(mut out, c.domain)
+        out->append(",\"path\":")
+        write_string(mut out, c.path)
+        out->append(",\"expires\":${c.expires ?? -1.0}")
+        out->append(",\"httpOnly\":${c.http_only},\"secure\":${c.secure}")
+        out->append(",\"sameSite\":\"${c.same_site.name()}\"")
+        if c.partition.len() > 0 {
+            out->append(",\"partitionKey\":")
+            write_string(mut out, c.partition)
+        }
+        out->push('}')
+    }
+    out->push(']')
+    return out
+}
+
+fn text_of(v: json::Value, key: String) String {
+    let item: ?json::Value = v.get(key)
+    if item == null {
+        return ""
+    }
+    return (item.text() ?? "").clone()
+}
+
+fn flag_of(v: json::Value, key: String) bool {
+    let item: ?json::Value = v.get(key)
+    if item == null {
+        return false
+    }
+    return item.boolean() ?? false
+}
+
+// Reads the list that `to_json` writes, or that a test gives to `addCookies` with domain and path.
+pub fn from_json(list: json::Value) List<Cookie> {
+    var out = List<Cookie>.new()
+    var i: usize = 0
+    for let v = list.item(i) {
+        i += 1
+        var expires: ?f64 = null
+        let when: ?json::Value = v.get("expires")
+        if when != null {
+            let number: ?String = when.number()
+            if number != null {
+                let seconds: ?f64 = f64.parse(number)
+                if seconds != null && seconds >= 0.0 {
+                    expires = seconds
+                }
+            }
+        }
+        out->push(
+            Cookie{
+                name: text_of(v, "name"),
+                value: text_of(v, "value"),
+                domain: text_of(v, "domain"),
+                path: text_of(v, "path"),
+                expires: expires,
+                http_only: flag_of(v, "httpOnly"),
+                secure: flag_of(v, "secure"),
+                same_site: SameSite.of(text_of(v, "sameSite")),
+                partition: text_of(v, "partitionKey"),
+                created: 0.0,
+                order: 0,
+            },
+        )
+    }
+    return out
+}

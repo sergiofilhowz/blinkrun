@@ -1,0 +1,10 @@
+name    = "css"
+version = "0.1.0"
+
+[deps]
+dom = { path = "../dom" }
+text = { path = "../text" }
+
+# The programs of `cmd/` read what pages may send, so a wrong index stops them as it stops what we ship.
+[release]
+checks = true

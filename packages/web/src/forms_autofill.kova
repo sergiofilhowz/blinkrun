@@ -1,0 +1,140 @@
+import dom::names
+import std
+
+// `autocomplete` as controls give it back: the words Chromium knows, in their order, or "".
+
+enum AutofillKind implements std::Equality {
+    None,
+    Off,
+    Automatic,
+    Normal,
+    Contact,
+    Credential,
+}
+
+fn AutofillKind.of(word: String) AutofillKind {
+    match word {
+        "off" => return AutofillKind.Off
+        "on" => return AutofillKind.Automatic
+        "name",
+        "honorific-prefix",
+        "given-name",
+        "additional-name",
+        "family-name",
+        "honorific-suffix",
+        "nickname",
+        "organization-title",
+        "username",
+        "new-password",
+        "current-password",
+        "one-time-code",
+        "organization",
+        "street-address",
+        "address-line1",
+        "address-line2",
+        "address-line3",
+        "address-level4",
+        "address-level3",
+        "address-level2",
+        "address-level1",
+        "country",
+        "country-name",
+        "postal-code",
+        "cc-name",
+        "cc-given-name",
+        "cc-additional-name",
+        "cc-family-name",
+        "cc-number",
+        "cc-exp",
+        "cc-exp-month",
+        "cc-exp-year",
+        "cc-csc",
+        "cc-type",
+        "transaction-currency",
+        "transaction-amount",
+        "language",
+        "bday",
+        "bday-day",
+        "bday-month",
+        "bday-year",
+        "sex",
+        "url",
+        "photo" => return AutofillKind.Normal
+        "tel",
+        "tel-country-code",
+        "tel-national",
+        "tel-area-code",
+        "tel-local",
+        "tel-local-prefix",
+        "tel-local-suffix",
+        "tel-extension",
+        "email",
+        "impp" => return AutofillKind.Contact
+        "webauthn" => return AutofillKind.Credential
+        _ => return AutofillKind.None
+    }
+}
+
+// How many words may stand before and with one of this kind.
+fn (k: AutofillKind).most_words() usize {
+    match k {
+        AutofillKind.None => return 0
+        AutofillKind.Off, AutofillKind.Automatic => return 1
+        AutofillKind.Normal => return 3
+        AutofillKind.Contact => return 4
+        AutofillKind.Credential => return 5
+    }
+}
+
+pub fn (p: Page).autofill_words(node: u32) String {
+    let text: String = lower_ascii(p.dom.attribute(node, names::AUTOCOMPLETE) ?? "")
+    var words = List<String>.new()
+    for word in ascii_words(text) {
+        words->push(word.clone())
+    }
+    if words.len() == 0 {
+        return ""
+    }
+    var at: usize = words.len() - 1
+    var kind: AutofillKind = AutofillKind.of(words[at])
+    if kind == AutofillKind.None || words.len() > kind.most_words() {
+        return ""
+    }
+    if kind == AutofillKind.Off || kind == AutofillKind.Automatic {
+        if p.is_input_of(node, InputKind.Hidden) {
+            return ""
+        }
+        return words[at].clone()
+    }
+    if kind == AutofillKind.Credential && at > 0 {
+        at -= 1
+        kind = AutofillKind.of(words[at])
+        if kind != AutofillKind.Normal && kind != AutofillKind.Contact {
+            return ""
+        }
+        if at > kind.most_words() - 1 {
+            return ""
+        }
+    }
+    if at > 0 && kind == AutofillKind.Contact {
+        match words[at - 1] {
+            "home", "work", "mobile", "fax", "pager" => at -= 1
+            _ => {}
+        }
+    }
+    if at > 0 && (words[at - 1] == "shipping" || words[at - 1] == "billing") {
+        at -= 1
+    }
+    if at > 1 || (at == 1 && !words[0].starts_with("section-")) {
+        return ""
+    }
+    // What was passed on the way stands in the answer, in normal form.
+    var out = ""
+    for word in words {
+        if out != "" {
+            out->append(" ")
+        }
+        out->append(word)
+    }
+    return out
+}

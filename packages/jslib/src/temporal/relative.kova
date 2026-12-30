@@ -1,0 +1,409 @@
+import std::math
+import text::bigint
+
+// Differences between two points in time and the rounding of durations that start at one:
+// `RoundRelativeDuration` and what it needs.
+
+// Where a duration starts: a local date and time in a calendar, and an instant if there's a zone.
+pub struct Origin {
+    pub calendar: Calendar,
+    pub local: Moment,
+    // The instant, or the local time read as UTC without a zone.
+    pub at: Span,
+    pub zone: ?TimeZone,
+}
+
+pub fn Origin.plain(calendar: Calendar, local: Moment) Origin {
+    return Origin{ calendar: calendar, local: local, at: local.as_utc(), zone: null }
+}
+
+pub fn Origin.zoned(vm: Vm, calendar: Calendar, at: Span, zone: TimeZone) Origin {
+    return Origin{
+        calendar: calendar,
+        local: zone.local(vm, at),
+        at: at,
+        zone: TimeZone{ id: zone.id.clone(), index: zone.index },
+    }
+}
+
+pub struct RoundTo {
+    pub largest: i32,
+    pub smallest: i32,
+    pub increment: i64,
+    pub mode: Rounding,
+}
+
+pub fn (r: RoundTo).is_exact() bool {
+    return r.smallest == NANOSECOND && r.increment == 1
+}
+
+fn out_of_range(vm: mut Vm) Thrown {
+    return fail(mut vm, "Date is not within ISO date time limits.")
+}
+
+// The point in time of a local one: the instant in the origin's zone.
+fn (o: Origin).point(vm: mut Vm, local: Moment) Span!Thrown {
+    if o.zone == null {
+        return local.as_utc()
+    }
+    if !local.is_in_limits() {
+        return out_of_range(mut vm)
+    }
+    let at: Span = o.zone.instant(vm, local, COMPATIBLE) ?? local.as_utc()
+    if !at.is_instant() {
+        return out_of_range(mut vm)
+    }
+    return at
+}
+
+// The point that lies a number of calendar units and days after the origin.
+fn (o: Origin).after(vm: mut Vm, d: DateDuration) Span!Thrown {
+    let days: ?i64 = o.calendar.add(o.local.days, d, false)
+    if days == null {
+        return out_of_range(mut vm)
+    }
+    return try o.point(mut vm, Moment{ days: days, time: o.local.time })
+}
+
+// `DifferenceISODateTime`.
+pub fn (c: Calendar).difference(one: Moment, two: Moment, largest: i32) Internal {
+    var time: i64 = two.time - one.time
+    var days: i64 = two.days
+    let sign: i32 = sign_of(time)
+    if sign != 0 && sign == sign_of(one.days - two.days) {
+        days += i64(sign)
+        time -= i64(sign) * DAY_NANOS
+    }
+    let date: DateDuration = c.until(one.days, days, math::min(largest, DAY))
+    if largest > DAY {
+        return Internal{ date: DateDuration{ .. }, time: Span.of(0, time).plus_days(date.days) }
+    }
+    return Internal{ date: date, time: Span.of(0, time) }
+}
+
+// `DifferenceZonedDateTime`, for a largest unit of days or more.
+fn (o: Origin).zoned_difference(
+    vm: mut Vm,
+    zone: TimeZone,
+    to: Span,
+    largest: i32,
+) Internal!Thrown {
+    if o.at == to {
+        return Internal{ date: DateDuration{ .. }, time: Span.zero() }
+    }
+    let end: Moment = zone.local(vm, to)
+    if end.days == o.local.days {
+        return Internal{ date: DateDuration{ .. }, time: to - o.at }
+    }
+    let sign: i32 = to.compare(o.at)
+    var back: i64 = 0
+    if sign_of(end.time - o.local.time) == -sign {
+        back = 1
+    }
+    var middle: Moment = o.local
+    var time: Span = Span.zero()
+    for {
+        middle = Moment{ days: end.days - back * i64(sign), time: o.local.time }
+        time = to - try o.point(mut vm, middle)
+        if time.sign() != -sign || back > 2 {
+            break
+        }
+        back += 1
+    }
+    let date: DateDuration = o.calendar.until(o.local.days, middle.days, math::min(largest, DAY))
+    return Internal{ date: date, time: time }
+}
+
+// The way from the origin to a local time or an instant, rounded.
+pub fn (o: Origin).until(vm: mut Vm, to: Moment, at: Span, round: RoundTo) Internal!Thrown {
+    if o.zone != null {
+        if round.largest > DAY {
+            let time: Span = (at - o.at).rounded(
+                unit_span(round.smallest) * round.increment,
+                round.mode,
+                false,
+            )
+            return Internal{ date: DateDuration{ .. }, time: time }
+        }
+        let d: Internal = try o.zoned_difference(mut vm, o.zone, at, round.largest)
+        if round.is_exact() {
+            return d
+        }
+        return try o.rounded(mut vm, d, at, round)
+    }
+    if o.local == to {
+        return Internal{ date: DateDuration{ .. }, time: Span.zero() }
+    }
+    if !o.local.is_in_limits() || !to.is_in_limits() {
+        return out_of_range(mut vm)
+    }
+    let d: Internal = o.calendar.difference(o.local, to, round.largest)
+    if round.is_exact() {
+        return d
+    }
+    return try o.rounded(mut vm, d, to.as_utc(), round)
+}
+
+// How many of a unit lie between the origin and a point.
+pub fn (o: Origin).total(vm: mut Vm, to: Moment, at: Span, unit: i32) f64!Thrown {
+    if o.zone != null {
+        if unit > DAY {
+            return (at - o.at).in_units(unit_span(unit))
+        }
+        let d: Internal = try o.zoned_difference(mut vm, o.zone, at, unit)
+        let nudge: Nudge = try o.nudged_to_calendar(mut vm, d, at, unit, 1, Rounding.Trunc)
+        return nudge.total
+    }
+    if o.local == to {
+        return 0.0
+    }
+    if !o.local.is_in_limits() || !to.is_in_limits() {
+        return out_of_range(mut vm)
+    }
+    let d: Internal = o.calendar.difference(o.local, to, unit)
+    if is_calendar_unit(unit) {
+        let nudge: Nudge = try o.nudged_to_calendar(mut vm, d, to.as_utc(), unit, 1, Rounding.Trunc)
+        return nudge.total
+    }
+    return d.time.plus_days(d.date.days).in_units(unit_span(unit))
+}
+
+// What rounding to a unit gave: the duration, the point it leads to, and whether it went up to the
+// next one.
+struct Nudge {
+    duration: Internal,
+    total: f64,
+    at: Span,
+    went_up: bool,
+}
+
+// `RoundRelativeDuration`.
+fn (o: Origin).rounded(vm: mut Vm, d: Internal, to: Span, round: RoundTo) Internal!Thrown {
+    let nudge: Nudge
+    if is_calendar_unit(round.smallest) || (o.zone != null && round.smallest == DAY) {
+        nudge = try o.nudged_to_calendar(mut vm, d, to, round.smallest, round.increment, round.mode)
+    } else if o.zone != null {
+        nudge = try o.nudged_to_zoned_time(mut vm, d, round)
+    } else {
+        nudge = d.nudged_to_time(to, round)
+    }
+    if !nudge.went_up || round.smallest == WEEK {
+        return nudge.duration
+    }
+    return try o.bubbled(mut vm, d, nudge, round)
+}
+
+// The two numbers of a unit between which a duration ends, and where they lie.
+struct Window {
+    low: i64,
+    high: i64,
+    start: DateDuration,
+    end: DateDuration,
+    start_at: Span,
+    end_at: Span,
+}
+
+fn truncated(n: i64, increment: i64) i64 {
+    return n / increment * increment
+}
+
+fn (o: Origin).window(vm: mut Vm, d: Internal, unit: i32, step: i64, shift: bool) Window!Thrown {
+    let size: i64 = math::abs(step)
+    let low: i64
+    var start: DateDuration = d.date
+    var end: DateDuration = d.date
+    if unit == YEAR {
+        low = truncated(d.date.years, size) + step * i64(shift)
+        start = DateDuration{ years: low, .. }
+        end = DateDuration{ years: low + step, .. }
+    } else if unit == MONTH {
+        low = truncated(d.date.months, size) + step * i64(shift)
+        start = DateDuration{ years: d.date.years, months: low, .. }
+        end = DateDuration{ years: d.date.years, months: low + step, .. }
+    } else if unit == WEEK {
+        let base = DateDuration{ years: d.date.years, months: d.date.months, .. }
+        let from: ?i64 = o.calendar.add(o.local.days, base, false)
+        if from == null {
+            return out_of_range(mut vm)
+        }
+        low = truncated(d.date.weeks + d.date.days / 7, size) + step * i64(shift)
+        start.weeks = low
+        start.days = 0
+        end.weeks = low + step
+        end.days = 0
+    } else {
+        low = truncated(d.date.days, size) + step * i64(shift)
+        start.days = low
+        end.days = low + step
+    }
+    let start_at: Span
+    if start.sign() != 0 {
+        start_at = try o.after(mut vm, start)
+    } else {
+        start_at = o.at
+    }
+    return Window{
+        low: low,
+        high: low + step,
+        start: start,
+        end: end,
+        start_at: start_at,
+        end_at: try o.after(mut vm, end),
+    }
+}
+
+// `NudgeToCalendarUnit`.
+fn (o: Origin).nudged_to_calendar(
+    vm: mut Vm,
+    d: Internal,
+    to: Span,
+    unit: i32,
+    increment: i64,
+    mode: Rounding,
+) Nudge!Thrown {
+    let negative: bool = d.sign() < 0
+    let step: i64
+    if negative {
+        step = -increment
+    } else {
+        step = increment
+    }
+    var w: Window = try o.window(mut vm, d, unit, step, false)
+    let shifted: bool
+    let sign: i32 = sign_of(step)
+    if to.compare(w.start_at) * sign < 0 || to.compare(w.end_at) * sign > 0 {
+        w = try o.window(mut vm, d, unit, step, true)
+        shifted = true
+    } else {
+        shifted = false
+    }
+    let whole: Span = w.end_at - w.start_at
+    let done: Span = to - w.start_at
+    if whole.sign() == 0 {
+        return out_of_range(mut vm)
+    }
+    let whole_size: bigint::BigInt = whole.magnitude().big()
+    let total: f64 = quotient(
+        bigint::BigInt
+        .of(w.low)
+        .times(whole_size)
+        .plus(bigint::BigInt.of(step).times(done.magnitude().big())),
+        whole_size,
+    )
+    let up: bool = (
+        done == whole
+        || (
+            done.sign() != 0
+            && mode.takes_larger(
+                negative,
+                (done.magnitude() + done.magnitude()).compare(whole.magnitude()),
+                w.low / increment % 2 == 0,
+            )
+        )
+    )
+    if up {
+        return Nudge{
+            duration: Internal{ date: w.end, time: Span.zero() },
+            total: total,
+            at: w.end_at,
+            went_up: true,
+        }
+    }
+    return Nudge{
+        duration: Internal{ date: w.start, time: Span.zero() },
+        total: total,
+        at: w.start_at,
+        went_up: shifted,
+    }
+}
+
+// Whether a value goes to the end of its window that is farther from 0.
+fn (m: Rounding).takes_larger(negative: bool, half: i32, even: bool) bool {
+    if !negative {
+        return m.goes_up(false, half, even)
+    }
+    return !m.goes_up(true, -half, !even)
+}
+
+// `NudgeToZonedTime`.
+fn (o: Origin).nudged_to_zoned_time(vm: mut Vm, d: Internal, round: RoundTo) Nudge!Thrown {
+    let sign: i64 = i64(d.sign() >= 0) * 2 - 1
+    let start: ?i64 = o.calendar.add(o.local.days, d.date, false)
+    if start == null {
+        return out_of_range(mut vm)
+    }
+    let start_at: Span = try o.point(mut vm, Moment{ days: start, time: o.local.time })
+    let end_at: Span = try o.point(mut vm, Moment{ days: start + sign, time: o.local.time })
+    let day: Span = end_at - start_at
+    let step: Span = unit_span(round.smallest) * round.increment
+    var time: Span = d.time.rounded(step, round.mode, false)
+    let beyond: Span = time - day
+    if i64(beyond.sign()) != -sign {
+        time = beyond.rounded(step, round.mode, false)
+        return Nudge{
+            duration: Internal{ date: d.date.with_days(d.date.days + sign), time: time },
+            total: 0.0,
+            at: end_at + time,
+            went_up: true,
+        }
+    }
+    return Nudge{
+        duration: Internal{ date: d.date, time: time },
+        total: 0.0,
+        at: start_at + time,
+        went_up: false,
+    }
+}
+
+// `NudgeToDayOrTime`.
+fn (d: Internal).nudged_to_time(to: Span, round: RoundTo) Nudge {
+    let all: Span = d.time.plus_days(d.date.days)
+    let step: Span = unit_span(round.smallest) * round.increment
+    let near: Span = all.rounded(step, round.mode, false)
+    let days: i64 = near.whole_days()
+    let more: i64 = days - all.whole_days()
+    var date: DateDuration = d.date.with_days(0)
+    var rest: Span = near
+    if round.largest <= DAY {
+        date.days = days
+        rest = near.plus_days(-days)
+    }
+    return Nudge{
+        duration: Internal{ date: date, time: rest },
+        total: 0.0,
+        at: to + (near - all),
+        went_up: more != 0 && sign_of(more) == all.sign(),
+    }
+}
+
+// `BubbleRelativeDuration`: carries what rounding filled up into larger units.
+fn (o: Origin).bubbled(vm: mut Vm, d: Internal, nudge: Nudge, round: RoundTo) Internal!Thrown {
+    var out: Internal = nudge.duration
+    let sign: i32 = i32(d.sign() >= 0) * 2 - 1
+    let more = i64(sign)
+    var unit: i32 = math::min(round.smallest, DAY) - 1
+    for unit >= round.largest {
+        if unit == WEEK && round.largest != WEEK {
+            unit -= 1
+            continue
+        }
+        var end = DateDuration{ years: out.date.years, .. }
+        if unit == YEAR {
+            end.years += more
+        } else {
+            end.months = out.date.months
+            if unit == MONTH {
+                end.months += more
+            } else {
+                end.weeks = out.date.weeks + more
+            }
+        }
+        let end_at: Span = try o.after(mut vm, end)
+        if nudge.at.compare(end_at) == -sign {
+            break
+        }
+        out = Internal{ date: end, time: Span.zero() }
+        unit -= 1
+    }
+    return out
+}

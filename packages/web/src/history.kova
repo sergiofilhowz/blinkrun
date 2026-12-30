@@ -1,0 +1,663 @@
+import jsvm
+import net::url
+
+// The session history of a frame, `history` and `location`.
+
+pub struct HistoryEntry {
+    // Its number in the frame.
+    item: u32,
+    pub address: url::Url,
+    // `history.state`, an empty parcel for null.
+    state: Parcel,
+    // Entries of one document have one number.
+    document: u32,
+    // Where the page was scrolled to.
+    scroll: Point,
+    // `scrollRestoration` is "manual".
+    manual: bool,
+}
+
+// The entries of a frame, in no order: that is the trail's.
+pub struct SessionHistory {
+    pub entries: List<HistoryEntry>,
+    pub index: usize,
+    next_document: u32,
+    next_item: u32 = 1,
+}
+
+pub fn SessionHistory.new() SessionHistory {
+    return SessionHistory{ entries: List<HistoryEntry>.new(), index: 0, next_document: 1, .. }
+}
+
+fn (h: SessionHistory).find(item: u32) ?usize {
+    return h.entries.index_where(fn(it: HistoryEntry) bool {
+        return it.item == item
+    })
+}
+
+// A new document is there. `item` is the entry it was gone to for.
+fn (p: mut Page)->enter_history(address: url::Url, kind: NavigationKind, item: ?u32) {
+    let h: mut SessionHistory = mut p.history
+    let document: u32 = h.next_document
+    h.next_document += 1
+    let entry: ?usize = h.find(item ?? 0)
+    if entry != null {
+        h.index = entry
+        let there: u32 = h.entries[entry].document
+        for it in mut h.entries {
+            if it.document == there {
+                it.document = document
+            }
+        }
+        return
+    }
+    if kind == NavigationKind.Reload && h.entries.len() > 0 {
+        let there: u32 = h.entries[h.index].document
+        for it in mut h.entries {
+            if it.document == there {
+                it.document = document
+            }
+        }
+        return
+    }
+    p->put_entry(address, Parcel{ .. }, document, kind == NavigationKind.Push, true)
+}
+
+// Adds an entry after the current one, or puts it in its place: steps that hold the old one still
+// go there.
+fn (p: mut Page)->put_entry(
+    address: url::Url,
+    state: own Parcel,
+    document: u32,
+    adds: bool,
+    is_new_document: bool,
+) {
+    let is_first: bool = p.history.entries.len() == 0
+    let item: u32 = p.history->put(address, own state, document)
+    p.trail->put(p.frame, item, adds && !is_first, is_new_document && !p.has_parent)
+    if p.history.entries.len() <= p.trail.steps.len() {
+        return
+    }
+    // Those that no step leads to any more.
+    for i in (0..<p.history.entries.len()).reversed() {
+        if i != p.history.index && !p.trail.leads_to(p.frame, p.history.entries[i].item) {
+            p.history.entries->remove_at(i)
+            if i < p.history.index {
+                p.history.index -= 1
+            }
+        }
+    }
+}
+
+fn (h: mut SessionHistory)->put(address: url::Url, state: own Parcel, document: u32) u32 {
+    let item: u32 = h.next_item
+    h.next_item += 1
+    let entry = HistoryEntry{
+        item: item,
+        address: address.clone(),
+        state: own state,
+        document: document,
+        scroll: Point{ x: 0.0, y: 0.0 },
+        manual: h.entries.len() > 0 && h.entries[h.index].manual,
+    }
+    h.entries->push(own entry)
+    h.index = h.entries.len() - 1
+    return item
+}
+
+// Within a document an entry changes for all steps that hold it.
+fn (h: mut SessionHistory)->change(address: url::Url, state: own Parcel) {
+    let entry: mut HistoryEntry = mut h.entries[h.index]
+    entry.address = address.clone()
+    entry.state = own state
+}
+
+// ---- within the document --------------------------------------------------------------------------------------------------
+
+// Goes to another fragment of the page.
+fn (p: mut Page)->go_to_fragment(
+    vm: mut jsvm::Vm,
+    address: url::Url,
+    kind: NavigationKind,
+    id: u32,
+) {
+    let before: String = p.url.clone()
+    let document: u32 = p.history.entries[p.history.index].document
+    p->keep_scroll()
+    if kind == NavigationKind.Push {
+        p->put_entry(address, Parcel{ .. }, document, true, false)
+    } else {
+        p.history->change(address, Parcel{ .. })
+    }
+    p->set_address(address)
+    p.state_now = jsvm::NULL
+    p.events->push(
+        PageEvent.Committed{
+            frame: p.frame,
+            navigation: id,
+            fetch: 0,
+            same_document: true,
+            url: p.url.clone(),
+        },
+    )
+    p->fire_popstate(mut vm)
+    p->fire_hashchange(before)
+    p->scroll_to_fragment(mut vm)
+}
+
+fn (p: mut Page)->fire_popstate(vm: mut jsvm::Vm) {
+    if p.listeners.count(p.names.popstate) == 0 {
+        return
+    }
+    let event: u32 = p->make_event(CLASS_POP_STATE_EVENT, p.names.popstate, EVENT_PLAIN)
+    let state: mut EventState = mut p.dom_events->at(event)
+    state.trusted = true
+    state.value = p.state_now
+    p->dispatch(mut vm, event, WINDOW_TARGET)
+}
+
+fn (p: mut Page)->fire_hashchange(before: String) {
+    if before == p.url || p.listeners.count(p.names.hashchange) == 0 {
+        return
+    }
+    let event: u32 = p->make_event(CLASS_HASH_CHANGE_EVENT, p.names.hashchange, EVENT_PLAIN)
+    let after: String = p.url.clone()
+    let state: mut EventState = mut p.dom_events->at(event)
+    state.trusted = true
+    state.text = before.clone()
+    state.text2 = after.clone()
+    p->post_event(event, WINDOW_TARGET)
+}
+
+// `history.state` of the entry, as a value of this realm.
+fn (p: mut Page)->restore_state(vm: mut jsvm::Vm) {
+    p.state_now = jsvm::NULL
+    if p.history.entries.len() == 0 {
+        return
+    }
+    let state: Parcel = p.history.entries[p.history.index].state.clone()
+    if state.bytes.len() == 0 {
+        return
+    }
+    let opened: Opened = p->open_parcel(mut vm, own state)
+    p.state_now = opened.value
+}
+
+// ---- back and forward ------------------------------------------------------------------------------------------------------------
+
+const STEP_TRAVERSE: u32 = 13
+
+// How long Chromium's processes take to agree on it: timers of 0 ms come first.
+const TRAVERSE_MS: f64 = 2.0
+
+fn (p: mut Page)->traverse_soon(delta: i32) {
+    let due: f64 = p.clock.time() + TRAVERSE_MS
+    p.timers->add_step(due, Task{ step: STEP_TRAVERSE, value: jsvm::Value.int(delta), .. })
+}
+
+// Goes to another step of the tab's history; 0 when there is none. Only `history.go(0)` is the
+// frame's own.
+fn (p: mut Page)->traverse(vm: mut jsvm::Vm, delta: i32, from_outside: bool) u32 {
+    if delta == 0 {
+        let address: url::Url = p.address.clone()
+        return p->go_to(
+            mut vm,
+            address,
+            NavigationAsk{ kind: NavigationKind.Reload, by_user: from_outside, .. },
+        )
+    }
+    if p.has_parent {
+        p.upward->push(UpwardNavigation{ address: null, delta: delta, top: true, .. })
+        return 0
+    }
+    let to: ?usize = p.trail.step_at(delta)
+    if to == null {
+        return 0
+    }
+    let stride = Stride{ from: p.trail.at, to: to }
+    let step: TrailStep = p.trail.steps[to].clone()
+    p.trail.at = to
+    return p->take_stride(mut vm, step, stride, from_outside)
+}
+
+// Every frame that was at another entry in this step goes there, those in it only if it stays.
+fn (p: mut Page)->take_stride(
+    vm: mut jsvm::Vm,
+    step: TrailStep,
+    stride: Stride,
+    from_outside: bool,
+) u32 {
+    var id: u32 = 0
+    let at: ?usize = p.history.find(step.item_of(p.frame))
+    if at != null && at != p.history.index {
+        let stays: bool = (
+            p.history.entries[at].document == p.history.entries[p.history.index].document
+        )
+        id = p->go_to_entry(mut vm, at, stride, from_outside)
+        if !stays {
+            return id
+        }
+    }
+    for frame in p.child_frames() {
+        let child: ?usize = p.child_of_frame(frame)
+        if child != null {
+            p->dive(mut vm, child)
+            let other: u32 = p->take_stride(mut vm, step, stride, from_outside)
+            p->rise(mut vm)
+            if id == 0 {
+                id = other
+            }
+        }
+    }
+    return id
+}
+
+fn (p: mut Page)->go_to_entry(vm: mut jsvm::Vm, at: usize, stride: Stride, from_outside: bool) u32 {
+    let address: url::Url = p.history.entries[at].address.clone()
+    if p.history.entries[at].document != p.history.entries[p.history.index].document {
+        let item: u32 = p.history.entries[at].item
+        let id: u32 = p->go_to(
+            mut vm,
+            address,
+            NavigationAsk{
+                by_user: from_outside,
+                from_outside: true,
+                entry: item,
+                stride: stride,
+                ..
+            },
+        )
+        if id == 0 {
+            p.trail->go_back_on(stride)
+        }
+        return id
+    }
+    let id: u32 = p.shared->take_id()
+    let before: String = p.url.clone()
+    p->keep_scroll()
+    p.history.index = at
+    p->set_address(address)
+    p->restore_state(mut vm)
+    p.events->push(
+        PageEvent.Committed{
+            frame: p.frame,
+            navigation: id,
+            fetch: 0,
+            same_document: true,
+            url: p.url.clone(),
+        },
+    )
+    p->fire_popstate(mut vm)
+    let was: ?url::Url = url::Url.parse(before, null)
+    if was != null && is_same_page(was, p.address) {
+        p->fire_hashchange(before)
+    }
+    if !p.history.entries[at].manual {
+        p->restore_scroll()
+    }
+    return id
+}
+
+// ---- `history` ----------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->window_history(vm: mut jsvm::Vm) jsvm::Value {
+    return p->single(mut vm, CLASS_HISTORY)
+}
+
+pub fn (p: Page).history_length() u32 {
+    if p.is_newborn() {
+        return 0
+    }
+    return u32(p.trail.steps.len())
+}
+
+pub fn (p: Page).history_state() jsvm::Value {
+    return p.state_now
+}
+
+pub fn (p: Page).history_scroll_restoration() String {
+    if p.history.entries.len() > 0 && p.history.entries[p.history.index].manual {
+        return "manual"
+    }
+    return "auto"
+}
+
+pub fn (p: mut Page)->set_history_scroll_restoration(value: String) {
+    if p.history.entries.len() > 0 {
+        p.history.entries[p.history.index].manual = value == "manual"
+    }
+}
+
+pub fn (p: mut Page)->history_go(delta: i32) {
+    p->traverse_soon(delta)
+}
+
+pub fn (p: mut Page)->history_back() {
+    p->traverse_soon(-1)
+}
+
+pub fn (p: mut Page)->history_forward() {
+    p->traverse_soon(1)
+}
+
+pub fn (p: mut Page)->history_push_state(
+    vm: mut jsvm::Vm,
+    data: jsvm::Value,
+    _: String,
+    url: ?String,
+    where: u32,
+) !jsvm::Thrown {
+    try p->change_entry(mut vm, data, url, where, true)
+}
+
+pub fn (p: mut Page)->history_replace_state(
+    vm: mut jsvm::Vm,
+    data: jsvm::Value,
+    _: String,
+    url: ?String,
+    where: u32,
+) !jsvm::Thrown {
+    try p->change_entry(mut vm, data, url, where, false)
+}
+
+fn (p: mut Page)->change_entry(
+    vm: mut jsvm::Vm,
+    data: jsvm::Value,
+    text: ?String,
+    where: u32,
+    adds: bool,
+) !jsvm::Thrown {
+    let kept: Parcel
+    if data.is_nullish() {
+        kept = Parcel{ .. }
+    } else {
+        kept = try p->clone_value(mut vm, data, Moving{ .. }, place_text(where))
+    }
+    var address: url::Url = p.address.clone()
+    if text != null && text != "" {
+        let found: ?url::Url = p.resolve_plainly(text)
+        if found == null || !p.may_show(found) {
+            let shown: String
+            if found == null {
+                shown = shown_address(text)
+            } else {
+                shown = found.href().clone()
+            }
+            return p->fail(
+                mut vm,
+                where,
+                "SecurityError",
+                "A history state object with URL '${shown}' cannot be created in a document with origin '${p.origin.serialize()}' and URL '${p.url}'.",
+            )
+        }
+        address = found.clone()
+    }
+    let document: u32
+    if p.history.entries.len() > 0 {
+        document = p.history.entries[p.history.index].document
+    } else {
+        document = 0
+    }
+    p->keep_scroll()
+    let state: jsvm::Value
+    if data.is_nullish() {
+        state = jsvm::NULL
+    } else {
+        let opened: Opened = p->open_parcel(mut vm, kept.clone())
+        state = opened.value
+    }
+    if adds || p.history.entries.len() == 0 {
+        p->put_entry(address, own kept, document, adds, false)
+    } else {
+        p.history->change(address, own kept)
+    }
+    if address.href() != p.url {
+        p->set_address(address)
+    }
+    p.state_now = state
+    let id: u32 = p.shared->take_id()
+    p.events->push(
+        PageEvent.Committed{
+            frame: p.frame,
+            navigation: id,
+            fetch: 0,
+            same_document: true,
+            url: p.url.clone(),
+        },
+    )
+}
+
+// Whether the document may say that this is its address.
+fn (p: Page).may_show(address: url::Url) bool {
+    if address.href() == p.url {
+        return true
+    }
+    if p.address.is_http() {
+        return (
+            address.origin().is_same(p.address.origin())
+            && address.username() == p.address.username()
+            && (address.password() == p.address.password())
+        )
+    }
+    return is_same_page(address, p.address)
+}
+
+// How Chromium shows an address that it can't read.
+fn shown_address(text: String) String {
+    if text.contains("://") && !text.ends_with("/") {
+        return "${text}/"
+    }
+    return text.clone()
+}
+
+// ---- `location` ------------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->window_location(vm: mut jsvm::Vm) jsvm::Value {
+    return p->single(mut vm, CLASS_LOCATION)
+}
+
+pub fn (p: mut Page)->set_window_location(
+    vm: mut jsvm::Vm,
+    value: String,
+    where: u32,
+) !jsvm::Thrown {
+    try p->set_location_href(mut vm, value, where)
+}
+
+pub fn (p: mut Page)->document_location(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    if this != p.document {
+        return jsvm::NULL
+    }
+    return p->single(mut vm, CLASS_LOCATION)
+}
+
+pub fn (p: mut Page)->set_document_location(
+    vm: mut jsvm::Vm,
+    value: String,
+    where: u32,
+) !jsvm::Thrown {
+    try p->set_location_href(mut vm, value, where)
+}
+
+pub fn (p: Page).location_href() String {
+    return p.url.clone()
+}
+
+pub fn (p: Page).location_to_string() String {
+    return p.url.clone()
+}
+
+pub fn (p: Page).location_origin() String {
+    return p.address.origin().serialize()
+}
+
+pub fn (p: Page).location_protocol() String {
+    return p.address.protocol().clone()
+}
+
+pub fn (p: Page).location_host() String {
+    return p.address.host().clone()
+}
+
+pub fn (p: Page).location_hostname() String {
+    return p.address.hostname().clone()
+}
+
+pub fn (p: Page).location_port() String {
+    return p.address.port_text()
+}
+
+pub fn (p: Page).location_pathname() String {
+    return p.address.pathname().clone()
+}
+
+pub fn (p: Page).location_search() String {
+    return p.address.search().clone()
+}
+
+pub fn (p: Page).location_hash() String {
+    return p.address.hash_text().clone()
+}
+
+fn (p: mut Page)->read_location(vm: mut jsvm::Vm, text: String, where: u32) url::Url!jsvm::Thrown {
+    let found: ?url::Url = p.resolve_for_caller(text)
+    if found == null {
+        return p->fail(mut vm, where, "SyntaxError", "'${shown_address(text)}' is not a valid URL.")
+    }
+    return found.clone()
+}
+
+// What a script of another frame writes here it means as an address of its own.
+fn (p: Page).resolve_for_caller(text: String) ?url::Url {
+    let caller: ?Page = p.other_page(p.shared.caller)
+    if caller != null {
+        return caller.resolve(text)
+    }
+    return p.resolve(text)
+}
+
+fn (p: Page).other_page(frame: u32) ?Page in p {
+    if frame == 0 || p.number_within(frame) == p.frame {
+        return null
+    }
+    return p.any_page(frame)
+}
+
+// A script goes somewhere. While the document loads, and to the address it has, the entry is
+// replaced.
+fn (p: mut Page)->go_by_script(vm: mut jsvm::Vm, address: url::Url, how: own NavigationAsk) {
+    let asker: ?Page = p.other_page(p.shared.asker)
+    if asker != null {
+        how = asker.sent_from_here(address, own how)
+    }
+    p->go_as_asked(mut vm, address, own how)
+}
+
+// The same for whoever may ask it of this page. The first document of a frame, one that still
+// loads, and the same address again leave no entry behind.
+fn (p: mut Page)->go_as_asked(vm: mut jsvm::Vm, address: url::Url, how: own NavigationAsk) {
+    let is_first: bool = p.has_parent && p.history.next_document == 2
+    let is_early: bool = !how.adds && !p.loading.is_over() && !p.input.was_touched()
+    let is_again: bool = (
+        how.by_owner && address.fragment() == null && is_same_page(address, p.address)
+    )
+    if is_again || how.replaces || is_first || is_early || address.href() == p.url {
+        how.kind = NavigationKind.Replace
+    }
+    p->go_to(mut vm, address, own how)
+}
+
+pub fn (p: mut Page)->set_location_href(vm: mut jsvm::Vm, value: String, where: u32) !jsvm::Thrown {
+    let address: url::Url = try p->read_location(mut vm, value, where)
+    p->go_by_script(mut vm, address, NavigationAsk{ .. })
+}
+
+pub fn (p: mut Page)->location_assign(vm: mut jsvm::Vm, url: String, where: u32) !jsvm::Thrown {
+    let address: url::Url = try p->read_location(mut vm, url, where)
+    p->go_by_script(mut vm, address, NavigationAsk{ .. })
+}
+
+pub fn (p: mut Page)->location_replace(vm: mut jsvm::Vm, url: String, where: u32) !jsvm::Thrown {
+    let address: url::Url = try p->read_location(mut vm, url, where)
+    p->go_by_script(mut vm, address, NavigationAsk{ replaces: true, .. })
+}
+
+pub fn (p: mut Page)->location_reload(vm: mut jsvm::Vm) {
+    let address: url::Url = p.address.clone()
+    p->go_to(mut vm, address, NavigationAsk{ kind: NavigationKind.Reload, .. })
+}
+
+pub fn (p: mut Page)->set_location_protocol(
+    vm: mut jsvm::Vm,
+    value: String,
+    where: u32,
+) !jsvm::Thrown {
+    var address: url::Url = p.address.clone()
+    let scheme: String = value.trim_suffix(":")
+    var valid: bool = scheme != ""
+    for i, b in scheme.bytes() {
+        let is_letter: bool = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+        let is_other: bool = (b >= '0' && b <= '9') || b == '+' || b == '-' || b == '.'
+        if !is_letter && (i == 0 || !is_other) {
+            valid = false
+            break
+        }
+    }
+    if !valid {
+        return p->fail(mut vm, where, "SyntaxError", "'${value}' is an invalid protocol.")
+    }
+    address->set_protocol(value)
+    if address.is_http() {
+        p->go_by_script(mut vm, address, NavigationAsk{ .. })
+    }
+}
+
+pub fn (p: mut Page)->set_location_host(vm: mut jsvm::Vm, value: String) {
+    var address: url::Url = p.address.clone()
+    address->set_host(value)
+    p->go_by_script(mut vm, address, NavigationAsk{ .. })
+}
+
+pub fn (p: mut Page)->set_location_hostname(vm: mut jsvm::Vm, value: String) {
+    var address: url::Url = p.address.clone()
+    address->set_hostname(value)
+    p->go_by_script(mut vm, address, NavigationAsk{ .. })
+}
+
+pub fn (p: mut Page)->set_location_port(vm: mut jsvm::Vm, value: String) {
+    var address: url::Url = p.address.clone()
+    address->set_port(value)
+    p->go_by_script(mut vm, address, NavigationAsk{ .. })
+}
+
+pub fn (p: mut Page)->set_location_pathname(vm: mut jsvm::Vm, value: String) {
+    var address: url::Url = p.address.clone()
+    address->set_pathname(value)
+    p->go_by_script(mut vm, address, NavigationAsk{ .. })
+}
+
+pub fn (p: mut Page)->set_location_search(vm: mut jsvm::Vm, value: String) {
+    var address: url::Url = p.address.clone()
+    address->set_search(value)
+    p->go_by_script(mut vm, address, NavigationAsk{ .. })
+}
+
+pub fn (p: mut Page)->set_location_hash(vm: mut jsvm::Vm, value: String) {
+    var address: url::Url = p.address.clone()
+    address->set_hash(value)
+    // Without a fragment there is still a `#` to go to.
+    if address.fragment() == null {
+        address->set_href("${address.href()}#")
+    }
+    if address.hash_text() == p.address.hash_text() && p.address.fragment() != null {
+        return
+    }
+    if address.hash_text() == "" && p.address.fragment() == null {
+        return
+    }
+    p->go_by_script(mut vm, address, NavigationAsk{ .. })
+}
+
+pub fn (p: mut Page)->location_ancestor_origins(vm: mut jsvm::Vm) jsvm::Value {
+    return p->string_list(mut vm, p.ancestor_origins.clone())
+}

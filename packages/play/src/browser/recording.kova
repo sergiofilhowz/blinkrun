@@ -1,0 +1,352 @@
+import gfx
+import std
+import play::os
+import play::video
+import std::math
+import std::mem
+import web
+
+// The recording of a page (`recordVideo`). When the page has changed it is sketched, at most 25
+// times a second. A test that passes throws its video away, so nothing is painted or written before
+// somebody wants the file, or the program ends. Then the sketches are painted at the size of the
+// video, and the blocks that look otherwise go into it.
+
+const PAUSE: f64 = 40
+
+pub struct Recorder {
+    // "" once it has been thrown away.
+    path: String,
+    width: usize,
+    height: usize,
+    began: f64,
+    // When the last sketch was made, 0 before the first. Once the page is closed: how long that was
+    // to be seen.
+    last_at: f64,
+    index: web::SketchIndex,
+    waiting: Waiting,
+    // When those were made.
+    times: List<f64>,
+    // Null until the first is painted.
+    tape: ?Tape,
+    version: u64,
+    // A change that came too soon after the last one.
+    due: ?f64,
+    written: bool,
+}
+
+// What is painted of a video.
+struct Tape {
+    width: usize,
+    height: usize,
+    encoder: video::Encoder,
+    movie: video::Movie,
+    // What was shown last, block by block.
+    shown: List<u8>,
+    began: f64,
+    // 0 before the first frame.
+    last_at: f64,
+    last_whole: f64,
+}
+
+// Every so often a frame is whole, so that a player can jump there.
+const WHOLE_EVERY: f64 = 5000
+
+pub struct RecordOptions {
+    pub folder: String,
+    pub size: ?web::Size,
+}
+
+// Playwright's: the viewport, made to fit into 800x800, and even.
+pub fn (o: RecordOptions).size_for(viewport: web::Size) web::Size {
+    let given: web::Size
+    let size: ?web::Size = o.size
+    if size != null {
+        given = size
+    } else {
+        let ratio: f64 = math::max(math::max(viewport.width, viewport.height) / 800, 1)
+        given = web::Size{
+            width: math::floor(viewport.width / ratio),
+            height: math::floor(viewport.height / ratio),
+        }
+    }
+    return web::Size{
+        width: math::max(2, math::floor(given.width / 2) * 2),
+        height: math::max(2, math::floor(given.height / 2) * 2),
+    }
+}
+
+pub fn Recorder.new(path: String, size: web::Size, now: f64) Recorder {
+    return Recorder{
+        path: path.clone(),
+        width: usize(size.width),
+        height: usize(size.height),
+        began: now,
+        last_at: 0,
+        index: web::SketchIndex.new(),
+        waiting: Waiting.new(),
+        times: List<f64>.new(),
+        tape: null,
+        version: 0,
+        due: null,
+        written: false,
+    }
+}
+
+fn Tape.new(width: usize, height: usize, began: f64) Tape {
+    let blocks: usize = (width + 15) / 16 * ((height + 15) / 16)
+    return Tape{
+        width: width,
+        height: height,
+        encoder: video::Encoder.new(width, height),
+        movie: video::Movie.new(width, height),
+        shown: List<u8>.filled(blocks * video::BLOCK_BYTES, 0),
+        began: began,
+        last_at: 0,
+        last_whole: 0,
+    }
+}
+
+// Takes the page as it is now, if it isn't as it was.
+fn (p: mut Page)->record() {
+    let taken: ?Recorder = mem::replace(mut p.recorder, null)
+    if taken == null {
+        return
+    }
+    var r: Recorder = own taken
+    if r.last_at == 0 || p.tab.version() != r.version {
+        if p.now < r.last_at + PAUSE {
+            r.due = r.last_at + PAUSE
+        } else {
+            r.due = null
+            let viewport: web::Size = p.tab.page.window_size()
+            let scale: f64 = math::min(
+                f64(r.width) / viewport.width,
+                f64(r.height) / viewport.height,
+            )
+            let how = web::Paint{ scale: scale, hide_caret: false, .. }
+            let sketch: web::Sketch = p.tab->sketch(how, mut r.index)
+            r.version = p.tab.version()
+            r->keep(own sketch, p.now, mut p.tab.page.shared.machine)
+        }
+    } else {
+        // It has changed back, or a new document that shows nothing yet has the number that the one
+        // before had when it showed nothing.
+        r.due = null
+    }
+    p.recorder = own r
+}
+
+fn (r: mut Recorder)->keep(sketch: own web::Sketch, now: f64, machine: mut web::Machine) {
+    r.waiting->add(own sketch)
+    r.times->push(now)
+    r.last_at = now
+    if r.waiting.is_full() {
+        for r.waiting.is_half_full() {
+            r->paint_first(mut machine)
+        }
+    }
+}
+
+fn (r: mut Recorder)->paint_first(machine: mut web::Machine) {
+    let at: ?f64 = r.times->pop_first()
+    if at == null {
+        return
+    }
+    var tape: Tape = mem::replace(mut r.tape, null) ?? Tape.new(r.width, r.height, r.began)
+    tape->take(r.waiting.paint(0, mut machine), at)
+    r.tape = own tape
+    r.waiting->drop_first()
+}
+
+fn (r: mut Tape)->take(picture: gfx::Surface, now: f64) {
+    let is_first: bool = r.last_at == 0
+    let whole: bool = is_first || now - r.last_whole >= WHOLE_EVERY
+    let across: usize = (r.width + 15) / 16
+    let down: usize = (r.height + 15) / 16
+    var blocks = List<u32>.new()
+    var pixels = List<u8>.new()
+    for y in 0..<down {
+        for x in 0..<across {
+            let number: usize = y * across + x
+            let block: [384]u8 = block_of(picture, x * 16, y * 16)
+            let at: usize = number * video::BLOCK_BYTES
+            if is_first || r.shown[at..<(at + video::BLOCK_BYTES)] != block[0..] {
+                for i in 0..<video::BLOCK_BYTES {
+                    r.shown[at + i] = block[i]
+                }
+                blocks->push(u32(number))
+                pixels->append(block[0..])
+            }
+        }
+    }
+    r.last_at = now
+    if blocks.len() == 0 {
+        return
+    }
+    if whole {
+        r.last_whole = now
+    }
+    let frame: List<u8> = r.encoder->frame(blocks, pixels, whole)
+    r.movie->add(u64(math::max(0, now - r.began)), frame, whole)
+}
+
+// 16x16 px as VP8 has them: lightness of each, and two colours of every four together. Where the
+// picture ends, gray follows.
+fn block_of(picture: gfx::Surface, left: usize, top: usize) [384]u8 {
+    var out: [384]u8 = [384]u8.filled(128)
+    let width: usize = usize(picture.width)
+    let height: usize = usize(picture.height)
+    for row in 0..<8 {
+        for column in 0..<8 {
+            var red: i32 = 0
+            var green: i32 = 0
+            var blue: i32 = 0
+            for k in 0..<4 {
+                let x: usize = left + column * 2 + k % 2
+                let y: usize = top + row * 2 + k / 2
+                let r: i32
+                var g: i32 = 128
+                var b: i32 = 128
+                if x < width && y < height {
+                    let px: u32 = picture.pixels[y * width + x]
+                    r = i32(px & 0xFF)
+                    g = i32((px >> 8) & 0xFF)
+                    b = i32((px >> 16) & 0xFF)
+                } else {
+                    r = 128
+                }
+                out[(row * 2 + k / 2) * 16 + column * 2 + k % 2] = u8(
+                    ((66 * r + 129 * g + 25 * b + 128) >> 8) + 16
+                )
+                red += r
+                green += g
+                blue += b
+            }
+            out[256 + row * 8 + column] = u8(
+                ((-38 * red - 74 * green + 112 * blue + 512) >> 10) + 128
+            )
+            out[320 + row * 8 + column] = u8(
+                ((112 * red - 94 * green - 18 * blue + 512) >> 10) + 128
+            )
+        }
+    }
+    return out
+}
+
+// The last frame has been there until `now`.
+fn (r: mut Tape)->stay_until(now: f64) {
+    let same = List<u32>.new()
+    let frame: List<u8> = r.encoder->frame(same, [], false)
+    r.movie->add(u64(math::max(0, now - r.began)), frame, false)
+    r.last_at = now
+}
+
+// The file. The page is closed.
+fn (r: mut Recorder)->file(machine: mut web::Machine) List<u8> {
+    for r.times.len() > 0 {
+        r->paint_first(mut machine)
+    }
+    let tape: mut ?Tape = mut r.tape
+    if tape == null {
+        return List<u8>.new()
+    }
+    if tape.last_at < r.last_at {
+        tape->stay_until(r.last_at)
+    }
+    return tape.movie.bytes(u64(math::max(1, r.last_at - r.began)))
+}
+
+// ---- when the page is closed
+
+// `video.path()`, `saveAs()` and `delete()`. The page must be closed, as Playwright waits for that
+// too.
+pub fn (b: mut Browser)->video(op: u32, page: u32, command: String, path: String) {
+    if b.pages.contains(page) && command != "delete" {
+        b.video_wishes->push(
+            VideoWish{ op: op, page: page, command: command.clone(), path: path.clone() },
+        )
+        return
+    }
+    let taken: ?Recorder = b.recorders->remove(page)
+    if taken == null {
+        b.ways->fail(op, Failure.plain("Page did not produce any video frames"))
+        return
+    }
+    var r: Recorder = own taken
+    let trouble: ?Failure
+    match command {
+        "delete" => {
+            if r.written && os::unlink(r.path).error != null {}
+            b.ways->settle(op, Data.None)
+            return
+        }
+        "saveAs" => trouble = write_video(path, r->file(mut b.machine))
+        _ => trouble = r->write(mut b.machine)
+    }
+    let own_path: String = r.path.clone()
+    b.recorders->put(page, own r)
+    if trouble != null {
+        b.ways->fail(op, trouble.clone())
+        return
+    }
+    b.ways->settle(op, Data.Text{ text: own own_path })
+}
+
+struct VideoWish {
+    op: u32,
+    page: u32,
+    command: String,
+    path: String,
+}
+
+fn (r: mut Recorder)->write(machine: mut web::Machine) ?Failure {
+    if r.written {
+        return null
+    }
+    r.written = true
+    let bytes: List<u8> = r->file(mut machine)
+    return write_video(r.path, bytes)
+}
+
+fn write_video(path: String, bytes: []u8) ?Failure {
+    let folder: ?std::Cut = path.cut_last("/")
+    if folder != null && folder.before != "" && os::make_directories(folder.before).error != null {}
+    let written: !os::OsError = os::write_file(path, bytes, os::open_flags("w") ?? 0, 0o644)
+    if written.error != null {
+        return Failure.plain("${written.error.code()}: ${path}")
+    }
+    return null
+}
+
+// The page is closed: its video waits for whoever wants it.
+fn (b: mut Browser)->keep_video(page: mut Page) {
+    let taken: ?Recorder = mem::replace(mut page.recorder, null)
+    if taken == null {
+        return
+    }
+    var r: Recorder = own taken
+    if r.last_at > 0 {
+        r.last_at = math::max(b.ways.now, r.last_at + 1)
+        b.recorders->put(page.id, own r)
+    }
+    var wishes: List<VideoWish> = mem::replace(mut b.video_wishes, List<VideoWish>.new())
+    for let wish = wishes->pop_first() {
+        if wish.page == page.id {
+            b->video(wish.op, wish.page, wish.command, wish.path)
+        } else {
+            b.video_wishes->push(own wish)
+        }
+    }
+}
+
+// Before the program ends: videos that nobody threw away are in the folder that the test named.
+pub fn (b: mut Browser)->write_videos() {
+    var ids = List<u32>.new()
+    for entry in b.recorders.entries() {
+        ids->push(entry.key)
+    }
+    for id in ids {
+        let r: ?mut Recorder = mut b.recorders->get(id)
+        if r != null && r->write(mut b.machine) != null {}
+    }
+}

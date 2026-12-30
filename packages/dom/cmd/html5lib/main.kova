@@ -1,0 +1,296 @@
+// Runs the public tests of the HTML parser:
+//
+//     kova run --release cmd/html5lib -- <html5lib-tests>/tokenizer <wpt>/html/syntax/parsing/resources
+//
+// Every test runs twice, with its text whole and a byte at a time. `-v` as a last argument prints
+// the failures.
+
+import dom
+import dom::html
+import std
+import std::fs
+import std::json
+import std::stdout
+import std::utf8
+import std::serde
+
+struct Tally {
+    passed: u32,
+    failed: u32,
+    verbose: bool,
+}
+
+fn main(args: []String, io: std::Io) u8!std::IoError {
+    var tally = Tally{ passed: 0, failed: 0, verbose: args.get_last() == "-v" }
+    try run_directory(args[1], ".test", mut tally, io)
+    try stdout::print("tokenizer: ${tally.passed} passed, ${tally.failed} failed\n", io)
+    var trees = Tally{ passed: 0, failed: 0, verbose: tally.verbose }
+    try run_directory(args[2], ".dat", mut trees, io)
+    try stdout::print("tree construction: ${trees.passed} passed, ${trees.failed} failed\n", io)
+    return u8(tally.failed + trees.failed > 0)
+}
+
+fn run_directory(directory: String, suffix: String, tally: mut Tally, io: std::Io) !std::IoError {
+    let entries: ?List<fs::DirEntry> = try fs::readdir(directory, io)
+    if entries == null {
+        return
+    }
+    var files = List<String>.new()
+    for entry in entries {
+        if entry.name.ends_with(suffix) {
+            files->push(entry.name.clone())
+        }
+    }
+    files->sort()
+    for name in files {
+        var file = try fs::FileReader.open("${directory}/${name}", io)
+        let text: String = try file->read_all(64_000_000, io)
+        let before: u32 = tally.failed
+        if suffix == ".test" {
+            try run_tokenizer_file(name, text, mut tally, io)
+        } else {
+            try run_tree_file(name, text, mut tally, io)
+        }
+        if tally.failed != before {
+            try stdout::print("${name}: ${tally.failed - before} failed\n", io)
+        }
+    }
+}
+
+// ---- tokenizer --------------------------------------------------------------------------------
+
+fn run_tokenizer_file(name: String, text: String, tally: mut Tally, io: std::Io) !std::IoError {
+    let file: json::Value!serde::DocumentError = json::deserialize<json::Value>(text.clone())
+    if file.error != null {
+        try stdout::print("${name}: ${file.error}\n", io)
+        tally.failed += 1
+        return
+    }
+    let tests: ?json::Value = file.get("tests")
+    if tests == null {
+        return
+    }
+    var at: usize = 0
+    for let test_case = tests.item(at) {
+        at += 1
+        let double: bool = field(test_case, "doubleEscaped").boolean() ?? false
+        let input: String = text_of(field(test_case, "input"), double)
+        let last: String = text_of(field(test_case, "lastStartTag"), false)
+        let want: String = expected_tokens(field(test_case, "output"), double)
+        var states = List<String>.new()
+        var i: usize = 0
+        let named: json::Value = field(test_case, "initialStates")
+        for let state = named.item(i) {
+            i += 1
+            states->push(text_of(state, false))
+        }
+        if states.len() == 0 {
+            states->push("Data state")
+        }
+        for state in states {
+            for step in [_]usize([0, 1]) {
+                let got: String = tokens(input, state, last, step)
+                if got == want {
+                    tally.passed += 1
+                    continue
+                }
+                tally.failed += 1
+                if tally.verbose {
+                    let what: String = text_of(field(test_case, "description"), false)
+                    try stdout::print(
+                        "${name}: ${what} (${state}, step ${step})\n  input ${input:?}\n  want ${want:?}\n  got  ${got:?}\n",
+                        io,
+                    )
+                }
+            }
+        }
+    }
+}
+
+fn field(v: json::Value, key: String) json::Value {
+    let found: ?json::Value = v.get(key)
+    if found == null {
+        return json::Value.Null
+    }
+    return found.clone()
+}
+
+fn text_of(v: json::Value, double: bool) String {
+    let text: String = (v.text() ?? "").clone()
+    if !double {
+        return text
+    }
+    var out = ""
+    var at: usize = 0
+    for at < text.len() {
+        if text[at..].starts_with("\\u") && at + 6 <= text.len() {
+            let code: u32 = u32.parse_hex(text[(at + 2)..<(at + 6)]) ?? 0xFFFD
+            at += 6
+            if code >= 0xD800 && code <= 0xDFFF {
+                var three = ""
+                three->push(u8(0xE0 | (code >> 12)))
+                three->push(u8(0x80 | ((code >> 6) & 63)))
+                three->push(u8(0x80 | (code & 63)))
+                dom::append_joined(mut out, three)
+            } else {
+                utf8::push(mut out, code)
+            }
+            continue
+        }
+        out->push(text[at])
+        at += 1
+    }
+    return out
+}
+
+fn expected_tokens(output: json::Value, double: bool) String {
+    var out = ""
+    var run = ""
+    var i: usize = 0
+    for let token = output.item(i) {
+        i += 1
+        let kind: String = text_of(part(token, 0), false)
+        let first: String = text_of(part(token, 1), double)
+        if kind == "Character" {
+            run->append(first)
+            continue
+        }
+        if run.len() > 0 {
+            out->append("Text ${run}\n")
+            run->clear()
+        }
+        match kind {
+            "StartTag" => {
+                out->append("<${first}")
+                var pairs = List<String>.new()
+                let members: json::Value = part(token, 2)
+                match members {
+                    json::Value.Object => {
+                        for e in members.members.entries() {
+                            pairs->push(" ${e.key}=${text_of(e.value, double)}")
+                        }
+                    }
+                    _ => {}
+                }
+                pairs->sort()
+                for pair in pairs {
+                    out->append(pair)
+                }
+                if part(token, 3).boolean() ?? false {
+                    out->append(" /")
+                }
+                out->append(">\n")
+            }
+            "EndTag" => out->append("</${first}>\n")
+            "Comment" => out->append("Comment ${first}\n")
+            "ProcessingInstruction" => out->append("Comment ?${first}\n")
+            "DOCTYPE" => {
+                out->append("Doctype ${first}")
+                out->append(" ${identifier(part(token, 2), double)}")
+                out->append(" ${identifier(part(token, 3), double)}")
+                out->append(" ${part(token, 4).boolean() ?? false}\n")
+            }
+            _ => out->append("? ${kind}\n")
+        }
+    }
+    if run.len() > 0 {
+        out->append("Text ${run}\n")
+    }
+    return out
+}
+
+fn part(v: json::Value, i: usize) json::Value {
+    let found: ?json::Value = v.item(i)
+    if found == null {
+        return json::Value.Null
+    }
+    return found.clone()
+}
+
+fn identifier(v: json::Value, double: bool) String {
+    if v.is_null() {
+        return "-"
+    }
+    return "'${text_of(v, double)}'"
+}
+
+fn tokens(input: String, state: String, last: String, step: usize) String {
+    var atoms: dom::Atoms = dom::Atoms.new()
+    var t: html::Tokenizer = html::Tokenizer.new()
+    match state {
+        "PLAINTEXT state" => t.mode = html::ContentMode.Plaintext
+        "RCDATA state" => t.mode = html::ContentMode.Rcdata
+        "RAWTEXT state" => t.mode = html::ContentMode.Rawtext
+        "Script data state" => t.mode = html::ContentMode.ScriptData
+        "CDATA section state" => t.mode = html::ContentMode.Cdata
+        _ => {}
+    }
+    if last.len() > 0 {
+        t.last_start = atoms->intern(last)
+    }
+    var written: usize = 0
+    var closed: bool = false
+    if step == 0 {
+        t->write(input)
+        written = input.len()
+        t->close()
+        closed = true
+    }
+    var out = ""
+    var run = ""
+    for {
+        let kind: html::TokenKind = t->next(mut atoms)
+        if kind == html::TokenKind.Wait {
+            if written < input.len() {
+                t->write(input[written..<(written + 1)])
+                written += 1
+            } else if !closed {
+                t->close()
+                closed = true
+            }
+            continue
+        }
+        if kind == html::TokenKind.Text {
+            run->append(t.data)
+            continue
+        }
+        if run.len() > 0 {
+            out->append("Text ${run}\n")
+            run->clear()
+        }
+        match kind {
+            html::TokenKind.StartTag => {
+                out->append("<${atoms.text(t.name)}")
+                var pairs = List<String>.new()
+                for a in t.attributes {
+                    pairs->push(" ${atoms.text(a.name)}=${a.value}")
+                }
+                pairs->sort()
+                for pair in pairs {
+                    out->append(pair)
+                }
+                if t.self_closing {
+                    out->append(" /")
+                }
+                out->append(">\n")
+            }
+            html::TokenKind.EndTag => out->append("</${atoms.text(t.name)}>\n")
+            html::TokenKind.Comment => out->append("Comment ${t.data}\n")
+            html::TokenKind.Doctype => {
+                out->append("Doctype ${t.data}")
+                if t.has_public {
+                    out->append(" '${t.public_id}'")
+                } else {
+                    out->append(" -")
+                }
+                if t.has_system {
+                    out->append(" '${t.system_id}'")
+                } else {
+                    out->append(" -")
+                }
+                out->append(" ${!t.force_quirks}\n")
+            }
+            _ => return out
+        }
+    }
+}

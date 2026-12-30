@@ -1,0 +1,413 @@
+import dom
+import jsvm
+
+// `scheduler`: tasks with priorities, and signals that change them. Each `postTask` posts one task
+// of the page's loop, and the most urgent of those that wait takes it.
+
+pub struct ScheduledTask {
+    pub id: u32,
+    // `yield()` goes on before others of its priority.
+    pub goes_on: bool,
+    pub priority: String,
+    // Where the priority comes from as long as it may change, 0 for none.
+    pub source: u32,
+    // What may take it back, 0 for none.
+    pub signal: u32,
+    // A hole for what goes on.
+    pub callback: jsvm::Value,
+    pub promise: jsvm::Value,
+    // False while its delay runs.
+    pub due: bool,
+}
+
+pub struct SchedulerState {
+    pub tasks: List<ScheduledTask> = List<ScheduledTask>.new(),
+    pub next_id: u32 = 1,
+    // Of the task that runs, for its `yield()`; "" for none.
+    pub priority: String = "",
+    pub source: u32 = 0,
+    pub signal: u32 = 0,
+    // The promise of the task whose function is on the stack.
+    pub running: jsvm::Value = jsvm::UNDEFINED,
+    // `TaskSignal`s by their handles.
+    pub signals: Map<u32, TaskSignalState> = Map<u32, TaskSignalState>.new(),
+}
+
+// What a `TaskSignal` has beside an `AbortSignal`.
+pub struct TaskSignalState {
+    pub priority: String,
+    // Whose priority it follows, 0 for its own: chains stay one step long.
+    pub source: u32 = 0,
+    // Signals of `TaskSignal.any` whose priority is this one's.
+    pub followers: List<u32> = List<u32>.new(),
+    pub changing: bool = false,
+}
+
+const STEP_SCHEDULED: u32 = 2027
+
+const STEP_SCHEDULED_DUE: u32 = 2028
+
+const STEP_SCHEDULED_ABORT: u32 = 2029
+
+const PRIORITIES: String = "|user-blocking|user-visible|background|"
+
+// ---- `scheduler` ------------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->window_or_worker_global_scope_scheduler(vm: mut jsvm::Vm) jsvm::Value {
+    return p->single(mut vm, CLASS_SCHEDULER)
+}
+
+pub fn (p: mut Page)->wrap_scheduler(vm: mut jsvm::Vm, _: u32) jsvm::Value {
+    return p->single(mut vm, CLASS_SCHEDULER)
+}
+
+pub fn (p: mut Page)->scheduler_post_task(
+    vm: mut jsvm::Vm,
+    callback: jsvm::Value,
+    options: SchedulerPostTaskOptions,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    if !vm.is_callable(callback) {
+        return p->fail_type(mut vm, where, "parameter 1 is not of type 'Function'.")
+    }
+    let signal: u32 = options.signal
+    if signal != 0 && p.signals.at(signal).aborted {
+        return vm->throw_value(p.signals.at(signal).reason)
+    }
+    let named: String = options.priority ?? ""
+    let source: u32
+    if named == "" && p.data.scheduler.signals.contains(signal) {
+        source = signal
+    } else {
+        source = 0
+    }
+    let priority: String
+    if named == "" {
+        priority = "user-visible"
+    } else {
+        priority = named.clone()
+    }
+    return p->schedule(mut vm, callback, own priority, source, signal, f64(options.delay))
+}
+
+fn (p: mut Page)->schedule(
+    vm: mut jsvm::Vm,
+    callback: jsvm::Value,
+    priority: own String,
+    source: u32,
+    signal: u32,
+    delay: f64,
+) jsvm::Value {
+    let promise: jsvm::Value = vm->promise()
+    let id: u32 = p.data.scheduler.next_id
+    p.data.scheduler.next_id += 1
+    p.data.scheduler.tasks->push(
+        ScheduledTask{
+            id: id,
+            goes_on: callback.is_hole(),
+            priority: own priority,
+            source: source,
+            signal: signal,
+            callback: callback,
+            promise: promise,
+            due: delay == 0.0,
+        },
+    )
+    if signal != 0 {
+        p.signals->at(signal).steps->push(Task{ step: STEP_SCHEDULED_ABORT, a: id, b: signal, .. })
+    }
+    if delay == 0.0 {
+        p->post_scheduled(p.urgency(p.data.scheduler.tasks.len() - 1))
+    } else {
+        p.timers->add_step(p.clock.time() + delay, Task{ step: STEP_SCHEDULED_DUE, a: id, .. })
+    }
+    return promise
+}
+
+// Goes on in a task of its own, with the priority of the one that runs.
+pub fn (p: mut Page)->scheduler_yield(vm: mut jsvm::Vm) jsvm::Value!jsvm::Thrown {
+    let signal: u32 = p.data.scheduler.signal
+    if signal != 0 && p.signals.at(signal).aborted {
+        return vm->throw_value(p.signals.at(signal).reason)
+    }
+    let priority: String
+    if p.data.scheduler.priority == "" {
+        priority = "user-visible"
+    } else {
+        priority = p.data.scheduler.priority.clone()
+    }
+    return p->schedule(mut vm, jsvm::HOLE, own priority, p.data.scheduler.source, signal, 0.0)
+}
+
+fn (p: Page).urgency(at: usize) u32 {
+    let task: ScheduledTask = p.data.scheduler.tasks[at]
+    let priority: String
+    let state: ?TaskSignalState = p.data.scheduler.signals.get(task.source)
+    if state != null {
+        priority = state.priority.clone()
+    } else {
+        priority = task.priority.clone()
+    }
+    let rank: u32
+    match priority {
+        "user-blocking" => rank = 0
+        "background" => rank = 4
+        _ => rank = 2
+    }
+    if task.goes_on {
+        return rank
+    }
+    return rank + 1
+}
+
+// What is more urgent than the page's other tasks goes before them.
+fn (p: mut Page)->post_scheduled(urgency: u32) {
+    if urgency < 3 {
+        p->post_first(STEP_SCHEDULED)
+    } else {
+        p->post(STEP_SCHEDULED, 0, 0, jsvm::UNDEFINED)
+    }
+}
+
+fn (p: mut Page)->scheduled_is_due(id: u32) {
+    let at: ?usize = p.data.scheduler.tasks.index_where(fn(it: ScheduledTask) bool {
+        return it.id == id
+    })
+    if at != null {
+        p.data.scheduler.tasks[at].due = true
+        p->post_scheduled(p.urgency(at))
+    }
+}
+
+fn (p: mut Page)->run_scheduled(vm: mut jsvm::Vm) {
+    var best: ?usize = null
+    var most: u32 = u32.MAX
+    for i in 0..<p.data.scheduler.tasks.len() {
+        let urgency: u32 = p.urgency(i)
+        if p.data.scheduler.tasks[i].due && urgency < most {
+            best = i
+            most = urgency
+        }
+    }
+    if best == null {
+        return
+    }
+    let task: ScheduledTask = p.data.scheduler.tasks->remove_at(best)
+    p.data.scheduler.priority = task.priority.clone()
+    p.data.scheduler.source = task.source
+    p.data.scheduler.signal = task.signal
+    if task.goes_on {
+        p->settle_wait(mut vm, task.promise, jsvm::UNDEFINED, false)
+    } else {
+        // The signal may still take it back while it runs.
+        p.data.scheduler.running = task.promise
+        let done: jsvm::Value!jsvm::Thrown = vm->call(mut p, task.callback, jsvm::UNDEFINED, [])
+        p.data.scheduler.running = jsvm::UNDEFINED
+        if done.error != null {
+            let reason: jsvm::Value = vm->take_exception()
+            p->settle_wait(mut vm, task.promise, reason, true)
+        } else {
+            p->settle_wait(mut vm, task.promise, done, false)
+        }
+    }
+    p->forget_scheduled(task.signal, task.id)
+    // What the task awaits may ask to go on, too.
+    p->checkpoint(mut vm)
+    p.data.scheduler.priority = ""
+    p.data.scheduler.source = 0
+    p.data.scheduler.signal = 0
+}
+
+// The signal needs to tell the task no more.
+fn (p: mut Page)->forget_scheduled(signal: u32, id: u32) {
+    if signal == 0 || !p.signals.holds(signal) {
+        return
+    }
+    p.signals->at(signal).steps->keep_where(fn(it: Task) bool {
+        return it.step != STEP_SCHEDULED_ABORT || it.a != id
+    })
+}
+
+fn (p: mut Page)->abort_scheduled(vm: mut jsvm::Vm, id: u32, signal: u32) {
+    let at: ?usize = p.data.scheduler.tasks.index_where(fn(it: ScheduledTask) bool {
+        return it.id == id
+    })
+    if at != null {
+        let task: ScheduledTask = p.data.scheduler.tasks->remove_at(at)
+        let reason: jsvm::Value = p.signals.at(signal).reason
+        p->settle_wait(mut vm, task.promise, reason, true)
+    } else if p.data.scheduler.running.is_object() {
+        let reason: jsvm::Value = p.signals.at(signal).reason
+        let promise: jsvm::Value = p.data.scheduler.running
+        p->settle_wait(mut vm, promise, reason, true)
+    }
+}
+
+// ---- `TaskController` and `TaskSignal` --------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->make_task_signal(priority: String) u32 {
+    let handle: u32 = p.signals->add(CLASS_TASK_SIGNAL, SignalState{ .. })
+    p.data.scheduler.signals->put(handle, TaskSignalState{ priority: priority.clone(), .. })
+    return handle
+}
+
+pub fn (p: mut Page)->new_task_controller(init: TaskControllerInit) u32 {
+    let signal: u32 = p->make_task_signal(init.priority)
+    return p.controllers->add(CLASS_TASK_CONTROLLER, signal)
+}
+
+pub fn (p: mut Page)->task_controller_set_priority(
+    vm: mut jsvm::Vm,
+    this: u32,
+    priority: String,
+    where: u32,
+) !jsvm::Thrown {
+    try p->change_priority(mut vm, p.controllers.at(this), priority, where)
+}
+
+fn (p: mut Page)->change_priority(
+    vm: mut jsvm::Vm,
+    signal: u32,
+    priority: String,
+    where: u32,
+) !jsvm::Thrown {
+    let old: String = p.task_priority(signal)
+    let state: ?mut TaskSignalState = mut p.data.scheduler.signals->get(signal)
+    if state == null || old == priority {
+        return
+    }
+    if state.changing {
+        return p->fail(
+            mut vm,
+            where,
+            "NotAllowedError",
+            "Cannot change priority when a prioritychange event is in progress.",
+        )
+    }
+    state.changing = true
+    state.priority = priority.clone()
+    let followers: List<u32> = state.followers.clone()
+    let event: u32 = p->make_event(
+        CLASS_TASK_PRIORITY_CHANGE_EVENT,
+        p.dom.atoms->intern("prioritychange"),
+        EVENT_PLAIN,
+    )
+    let made: mut EventState = mut p.dom_events->at(event)
+    made.trusted = true
+    made.text = own old
+    p->dispatch(mut vm, event, Target{ class: CLASS_TASK_SIGNAL, handle: signal })
+    let after: ?mut TaskSignalState = mut p.data.scheduler.signals->get(signal)
+    if after != null {
+        after.changing = false
+    }
+    for follower in followers {
+        if p.signals.holds(follower) {
+            try p->change_priority(mut vm, follower, priority, where)
+        }
+    }
+}
+
+pub fn (p: Page).task_priority(signal: u32) String {
+    let state: ?TaskSignalState = p.data.scheduler.signals.get(signal)
+    if state == null {
+        return "user-visible"
+    }
+    return state.priority.clone()
+}
+
+pub fn (p: mut Page)->task_signal_any(
+    vm: mut jsvm::Vm,
+    signals: jsvm::Value,
+    init: TaskSignalAnyInit,
+    where: u32,
+) u32!jsvm::Thrown {
+    var from: u32 = 0
+    let priority: String
+    if init.priority.is_undefined() {
+        priority = "user-visible"
+    } else if vm.host_class(init.priority) == CLASS_TASK_SIGNAL {
+        from = p.priority_source(u32.wrap(vm.host_data(init.priority)))
+        priority = p.task_priority(from)
+    } else {
+        priority = try p->value_enum(mut vm, init.priority, "TaskPriority", PRIORITIES, where)
+    }
+    let plain: u32 = try p->abort_signal_any(mut vm, signals, where)
+    let made: u32 = p->make_task_signal(priority)
+    // It takes the place of the plain one, which nobody saw.
+    let state: SignalState = p.signals.at(plain).clone()
+    for source in state.sources {
+        if p.signals.holds(source) {
+            let dependents: mut List<u32> = mut p.signals->at(source).dependents
+            dependents->keep_where(fn(it: u32) bool {
+                return it != plain
+            })
+            dependents->push(made)
+        }
+    }
+    let target: mut SignalState = mut p.signals->at(made)
+    target.aborted = state.aborted
+    target.reason = state.reason
+    target.sources = state.sources.clone()
+    p.signals->remove(plain)
+    if from != 0 {
+        let followed: ?mut TaskSignalState = mut p.data.scheduler.signals->get(from)
+        if followed != null {
+            followed.followers->push(made)
+        }
+        let follower: ?mut TaskSignalState = mut p.data.scheduler.signals->get(made)
+        if follower != null {
+            follower.source = from
+        }
+    }
+    return made
+}
+
+fn (p: Page).priority_source(signal: u32) u32 {
+    let state: ?TaskSignalState = p.data.scheduler.signals.get(signal)
+    if state != null && state.source != 0 && p.signals.holds(state.source) {
+        return state.source
+    }
+    return signal
+}
+
+pub fn (p: mut Page)->free_task_signal(handle: u32) {
+    p.data.scheduler.signals->remove(handle)
+    p->free_abort_signal(handle)
+}
+
+pub fn (p: mut Page)->new_task_priority_change_event(
+    kind: dom::Atom,
+    init: TaskPriorityChangeEventInit,
+) u32 {
+    let flags: EventFlags = event_flags(init.bubbles, init.cancelable, init.composed)
+    let e: u32 = p->make_event(CLASS_TASK_PRIORITY_CHANGE_EVENT, kind, flags)
+    let made: mut EventState = mut p.dom_events->at(e)
+    made.text = init.previous_priority.clone()
+    return e
+}
+
+fn (p: Page).mark_scheduler(marker: mut jsvm::Marker) {
+    marker->mark(p.data.scheduler.running)
+    for task in p.data.scheduler.tasks {
+        marker->mark(task.callback)
+        marker->mark(task.promise)
+        for signal in [task.signal, task.source] {
+            if signal != 0 && p.signals.holds(signal) {
+                marker->mark(p.signals.object(signal))
+            }
+        }
+    }
+    // A signal whose priority may still change lives while somebody listens to it.
+    for handle in p.signals.handles() {
+        let state: ?TaskSignalState = p.data.scheduler.signals.get(handle)
+        if state == null || !marker.is_marked(p.signals.object(handle)) {
+            continue
+        }
+        for follower in state.followers {
+            let target = Target{ class: CLASS_TASK_SIGNAL, handle: follower }
+            if p.signals.holds(follower) && p.listeners.find(target) != 0 {
+                marker->mark(p.signals.object(follower))
+            }
+        }
+    }
+}

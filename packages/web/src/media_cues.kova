@@ -1,0 +1,346 @@
+import jsvm
+import std::math
+
+// `VTTCue`, the lists of cues, and WebVTT: files and the markup inside a cue.
+
+pub struct CueState {
+    pub track: u32 = 0,
+    pub id: String = "",
+    pub start: f64 = 0.0,
+    pub end: f64 = 0.0,
+    pub pauses: bool = false,
+    // A place in `CUE_DIRECTIONS`, and in `CUE_ALIGNS`.
+    pub vertical: usize = 0,
+    pub align: usize = 1,
+    pub snaps: bool = true,
+    // Null stands for `auto`.
+    pub line: ?f64 = null,
+    pub position: ?f64 = null,
+    pub size: f64 = 100.0,
+    pub text: String = "",
+    // It is on now.
+    pub active: bool = false,
+}
+
+const CUE_DIRECTIONS: [3]String = ["", "rl", "lr"]
+const CUE_ALIGNS: [5]String = ["start", "center", "end", "left", "right"]
+
+// ---- cues of a track -----------------------------------------------------------------------------------------------------
+
+// Puts a cue where it belongs.
+fn (p: mut Page)->put_cue(track: u32, cue: u32) {
+    let it: CueState = p.graphics.tracks.cues.at(cue)
+    let start: f64 = it.start
+    let end: f64 = it.end
+    let cues: List<u32> = p.graphics.tracks.tracks.at(track).cues.clone()
+    var place: usize = cues.len()
+    for place > 0 {
+        let other: CueState = p.graphics.tracks.cues.at(cues[place - 1])
+        if other.start < start || (other.start == start && other.end >= end) {
+            break
+        }
+        place -= 1
+    }
+    p.graphics.tracks.tracks->at(track).cues->insert_at(place, cue)
+    p.graphics.tracks.cues->at(cue).track = track
+}
+
+fn (p: mut Page)->take_cue(cue: u32) {
+    let track: u32 = p.graphics.tracks.cues.at(cue).track
+    if track == 0 {
+        return
+    }
+    let cues: mut List<u32> = mut p.graphics.tracks.tracks->at(track).cues
+    let place: ?usize = cues.index_of(cue)
+    if place != null {
+        cues->remove_at(place)
+    }
+    p.graphics.tracks.cues->at(cue).track = 0
+}
+
+// All cues of a track go; those that no script has seen are forgotten.
+fn (p: mut Page)->drop_cues(track: u32) {
+    for cue in p.graphics.tracks.tracks.at(track).cues.clone() {
+        p.graphics.tracks.cues->at(cue).track = 0
+        p.graphics.tracks.cues->at(cue).active = false
+        if p.graphics.tracks.cues.object(cue).is_undefined() {
+            p.graphics.tracks.cues->remove(cue)
+        }
+    }
+    p.graphics.tracks.tracks->at(track).cues->clear()
+}
+
+pub fn (p: mut Page)->text_track_add_cue(this: u32, cue: u32) {
+    if p.graphics.tracks.cues.at(cue).track == this {
+        return
+    }
+    p->take_cue(cue)
+    p->put_cue(this, cue)
+    p->cues_changed(this)
+}
+
+pub fn (p: mut Page)->text_track_remove_cue(
+    vm: mut jsvm::Vm,
+    this: u32,
+    cue: u32,
+    where: u32,
+) !jsvm::Thrown {
+    if p.graphics.tracks.cues.at(cue).track != this {
+        return p->fail(
+            mut vm,
+            where,
+            "NotFoundError",
+            "The specified cue is not listed in the TextTrack's list of cues.",
+        )
+    }
+    p->take_cue(cue)
+    p.graphics.tracks.cues->at(cue).active = false
+}
+
+pub fn (p: mut Page)->text_track_cues(this: u32) u32 {
+    return p->cue_list(this, false)
+}
+
+pub fn (p: mut Page)->text_track_active_cues(this: u32) u32 {
+    return p->cue_list(this, true)
+}
+
+fn (p: mut Page)->cue_list(track: u32, only_active: bool) u32 {
+    let it: TrackState = p.graphics.tracks.tracks.at(track)
+    if it.mode == TRACK_OFF {
+        return 0
+    }
+    let known: u32
+    if only_active {
+        known = it.active
+    } else {
+        known = it.all
+    }
+    if known != 0 {
+        return known
+    }
+    let made: u32 = p.graphics.tracks.cue_lists->add(
+        CLASS_TEXT_TRACK_CUE_LIST,
+        CueList{ track: track, only_active: only_active },
+    )
+    if only_active {
+        p.graphics.tracks.tracks->at(track).active = made
+    } else {
+        p.graphics.tracks.tracks->at(track).all = made
+    }
+    return made
+}
+
+pub fn (p: mut Page)->wrap_text_track_cue_list(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.graphics.tracks.cue_lists->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_text_track_cue_list(handle: u32) {
+    let it: CueList = p.graphics.tracks.cue_lists.at(handle)
+    if p.graphics.tracks.tracks.holds(it.track) {
+        let track: mut TrackState = mut p.graphics.tracks.tracks->at(it.track)
+        if track.all == handle {
+            track.all = 0
+        }
+        if track.active == handle {
+            track.active = 0
+        }
+    }
+    p.graphics.tracks.cue_lists->remove(handle)
+}
+
+fn (p: Page).cues_in(list: u32) List<u32> {
+    let it: CueList = p.graphics.tracks.cue_lists.at(list)
+    var out = List<u32>.new()
+    if !p.graphics.tracks.tracks.holds(it.track) {
+        return out
+    }
+    for cue in p.graphics.tracks.tracks.at(it.track).cues {
+        if !it.only_active || p.graphics.tracks.cues.at(cue).active {
+            out->push(cue)
+        }
+    }
+    return out
+}
+
+pub fn (p: Page).text_track_cue_list_length(this: u32) u32 {
+    return u32(p.cues_in(this).len())
+}
+
+pub fn (p: mut Page)->text_track_cue_list_item(
+    vm: mut jsvm::Vm,
+    this: u32,
+    index: u32,
+) ?jsvm::Value {
+    let cue: ?u32 = p.cues_in(this).get(usize(index))
+    if cue == null {
+        return null
+    }
+    return p->wrap_text_track_cue(mut vm, cue)
+}
+
+pub fn (p: Page).text_track_cue_list_get_cue_by_id(this: u32, id: String) u32 {
+    if id == "" {
+        return 0
+    }
+    for cue in p.cues_in(this) {
+        if p.graphics.tracks.cues.at(cue).id == id {
+            return cue
+        }
+    }
+    return 0
+}
+
+// ---- a cue ---------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->new_vtt_cue(
+    vm: mut jsvm::Vm,
+    start_time: f64,
+    end_time: f64,
+    text: String,
+    where: u32,
+) u32!jsvm::Thrown {
+    if !math::is_finite(end_time) {
+        return p->fail_type(mut vm, where, NOT_FINITE)
+    }
+    return p.graphics.tracks.cues->add(
+        CLASS_VTT_CUE,
+        CueState{ start: start_time, end: end_time, text: text.clone(), .. },
+    )
+}
+
+const NOT_FINITE: String = "The provided double value is non-finite."
+
+pub fn (p: mut Page)->wrap_text_track_cue(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.graphics.tracks.cues->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_text_track_cue(handle: u32) {
+    p->take_cue(handle)
+    p.graphics.tracks.cues->remove(handle)
+}
+
+// A cue moved in time: it may stand elsewhere in its track.
+fn (p: mut Page)->cue_moved(cue: u32) {
+    let track: u32 = p.graphics.tracks.cues.at(cue).track
+    if track != 0 {
+        p->take_cue(cue)
+        p->put_cue(track, cue)
+        p->cues_changed(track)
+    }
+}
+
+pub fn (p: mut Page)->set_text_track_cue_start_time(this: u32, value: f64) {
+    p.graphics.tracks.cues->at(this).start = value
+    p->cue_moved(this)
+}
+
+pub fn (p: mut Page)->set_text_track_cue_end_time(
+    vm: mut jsvm::Vm,
+    this: u32,
+    value: f64,
+    where: u32,
+) !jsvm::Thrown {
+    if !math::is_finite(value) {
+        return p->fail_type(mut vm, where, NOT_FINITE)
+    }
+    p.graphics.tracks.cues->at(this).end = value
+    p->cue_moved(this)
+}
+
+pub fn (p: mut Page)->set_vtt_cue_vertical(this: u32, value: String) {
+    let place: ?usize = CUE_DIRECTIONS.index_of(value)
+    if place != null {
+        p.graphics.tracks.cues->at(this).vertical = place
+    }
+}
+
+pub fn (p: mut Page)->set_vtt_cue_align(this: u32, value: String) {
+    let place: ?usize = CUE_ALIGNS.index_of(value)
+    if place != null {
+        p.graphics.tracks.cues->at(this).align = place
+    }
+}
+
+fn line_value(vm: mut jsvm::Vm, value: ?f64) jsvm::Value {
+    if value == null {
+        return vm->string("auto")
+    }
+    return jsvm::Value.number(value)
+}
+
+pub fn (p: Page).vtt_cue_line(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    return line_value(mut vm, p.graphics.tracks.cues.at(this).line)
+}
+
+pub fn (p: Page).vtt_cue_position(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    return line_value(mut vm, p.graphics.tracks.cues.at(this).position)
+}
+
+// A number, or null for the word `auto`.
+fn (p: mut Page)->read_line_value(
+    vm: mut jsvm::Vm,
+    value: jsvm::Value,
+    where: u32,
+) ?f64!jsvm::Thrown {
+    if value.is_number() {
+        let number: f64 = value.as_number()
+        if !math::is_finite(number) {
+            return p->fail_type(mut vm, where, NOT_FINITE)
+        }
+        return number
+    }
+    let text: String = try p->value_text(mut vm, value, where)
+    if text != "auto" {
+        return p->fail_type(
+            mut vm,
+            where,
+            "The provided value '${text}' is not a valid enum value of type AutoKeyword.",
+        )
+    }
+    return null
+}
+
+pub fn (p: mut Page)->set_vtt_cue_line(
+    vm: mut jsvm::Vm,
+    this: u32,
+    value: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    let line: ?f64 = try p->read_line_value(mut vm, value, where)
+    p.graphics.tracks.cues->at(this).line = line
+}
+
+fn (p: mut Page)->check_percent(vm: mut jsvm::Vm, value: f64, where: u32) !jsvm::Thrown {
+    if value < 0.0 || value > 100.0 {
+        return p->fail(
+            mut vm,
+            where,
+            "IndexSizeError",
+            "The value provided (${number_text(value)}) is outside the range [0, 100].",
+        )
+    }
+}
+
+pub fn (p: mut Page)->set_vtt_cue_position(
+    vm: mut jsvm::Vm,
+    this: u32,
+    value: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    let position: ?f64 = try p->read_line_value(mut vm, value, where)
+    if position != null {
+        try p->check_percent(mut vm, position, where)
+    }
+    p.graphics.tracks.cues->at(this).position = position
+}
+
+pub fn (p: mut Page)->set_vtt_cue_size(
+    vm: mut jsvm::Vm,
+    this: u32,
+    value: f64,
+    where: u32,
+) !jsvm::Thrown {
+    try p->check_percent(mut vm, value, where)
+    p.graphics.tracks.cues->at(this).size = value
+}

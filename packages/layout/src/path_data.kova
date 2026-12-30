@@ -1,0 +1,419 @@
+// SVG path data as a path: `d` of `<path>`, `path()` in `clip-path`. Reads as far as the text is
+// right, as SVG asks.
+
+import dom
+import gfx::raster
+import std::math
+
+struct PathReader {
+    at: usize,
+}
+
+fn (p: mut PathReader)->skip_blanks(text: String) {
+    for p.at < text.len() && dom::is_html_space(text[p.at]) {
+        p.at += 1
+    }
+}
+
+fn (p: mut PathReader)->skip_comma(text: String) {
+    p->skip_blanks(text)
+    if p.at < text.len() && text[p.at] == ',' {
+        p.at += 1
+        p->skip_blanks(text)
+    }
+}
+
+fn is_figure(text: String, at: usize) bool {
+    return at < text.len() && text[at] >= '0' && text[at] <= '9'
+}
+
+fn (p: mut PathReader)->number(text: String) ?f32 {
+    p->skip_comma(text)
+    let start: usize = p.at
+    var at: usize = start
+    if at < text.len() && (text[at] == '+' || text[at] == '-') {
+        at += 1
+    }
+    var digits: usize = 0
+    for is_figure(text, at) {
+        at += 1
+        digits += 1
+    }
+    if at < text.len() && text[at] == '.' {
+        at += 1
+        for is_figure(text, at) {
+            at += 1
+            digits += 1
+        }
+    }
+    if digits == 0 {
+        return null
+    }
+    if at < text.len() && (text[at] == 'e' || text[at] == 'E') {
+        var after: usize = at + 1
+        if after < text.len() && (text[after] == '+' || text[after] == '-') {
+            after += 1
+        }
+        if is_figure(text, after) {
+            for is_figure(text, after) {
+                after += 1
+            }
+            at = after
+        }
+    }
+    p.at = at
+    return figure_of(text[start..<at])
+}
+
+// The parser of numbers knows no `+5`, `.5` or `5.`.
+fn figure_of(text: String) ?f32 {
+    var value: f64 = 0.0
+    var scale: f64 = 1.0
+    var at: usize = 0
+    let negative: bool
+    if text[0] == '-' || text[0] == '+' {
+        negative = text[0] == '-'
+        at = 1
+    } else {
+        negative = false
+    }
+    var digits: usize = 0
+    for is_figure(text, at) {
+        value = value * 10.0 + f64(text[at] - '0')
+        at += 1
+        digits += 1
+    }
+    if at < text.len() && text[at] == '.' {
+        at += 1
+        for is_figure(text, at) {
+            if digits < 18 {
+                value = value * 10.0 + f64(text[at] - '0')
+                scale *= 10.0
+            }
+            at += 1
+            digits += 1
+        }
+    }
+    value /= scale
+    if at < text.len() {
+        at += 1
+        let down: bool
+        if text[at] == '-' || text[at] == '+' {
+            down = text[at] == '-'
+            at += 1
+        } else {
+            down = false
+        }
+        var power: f64 = 0.0
+        for is_figure(text, at) {
+            power = math::min(power * 10.0 + f64(text[at] - '0'), 400.0)
+            at += 1
+        }
+        if down {
+            power = -power
+        }
+        value *= math::pow(10.0, power)
+    }
+    if negative {
+        value = -value
+    }
+    return f32.checked(value)
+}
+
+fn (p: mut PathReader)->flag(text: String) ?bool {
+    p->skip_comma(text)
+    if p.at < text.len() && (text[p.at] == '0' || text[p.at] == '1') {
+        p.at += 1
+        return text[p.at - 1] == '1'
+    }
+    return null
+}
+
+fn is_path_command(b: u8) bool {
+    match b {
+        'M', 'm', 'L', 'l', 'H', 'h', 'V', 'v', 'C', 'c', 'S', 's' => return true
+        'Q', 'q', 'T', 't', 'A', 'a', 'Z', 'z' => return true
+        _ => return false
+    }
+}
+
+// The numbers of a list such as `points`, up to what isn't one.
+fn path_numbers(text: String) List<f64> {
+    var out = List<f64>.new()
+    var p = PathReader{ at: 0 }
+    p->skip_blanks(text)
+    for p.at < text.len() {
+        let v: ?f32 = p->number(text)
+        if v == null {
+            return out
+        }
+        out->push(f64(v))
+        p->skip_comma(text)
+    }
+    return out
+}
+
+// What a drawing shows, with arcs as conics.
+pub fn path_of_data(text: String) raster::Path {
+    return read_path(text, false)
+}
+
+// The path that `getTotalLength` and `getPointAtLength` go along: Blink makes cubic curves of arcs
+// for them.
+pub fn path_of_data_in_cubics(text: String) raster::Path {
+    return read_path(text, true)
+}
+
+fn read_path(text: String, in_cubics: bool) raster::Path {
+    var out = raster::Path.new()
+    var p = PathReader{ at: 0 }
+    p->skip_blanks(text)
+    if p.at >= text.len() || (text[p.at] != 'M' && text[p.at] != 'm') {
+        return out
+    }
+    var command: u8 = 0
+    var x: f32 = 0.0
+    var y: f32 = 0.0
+    var start_x: f32 = 0.0
+    var start_y: f32 = 0.0
+    // The last control point, for the smooth curves.
+    var hx: f32 = 0.0
+    var hy: f32 = 0.0
+    var last: u8 = 0
+    for {
+        p->skip_blanks(text)
+        if p.at >= text.len() {
+            return out
+        }
+        if is_path_command(text[p.at]) {
+            command = text[p.at]
+            p.at += 1
+        } else if command == 'Z' || command == 'z' {
+            return out
+        }
+        let relative: bool = command >= 'a'
+        let from_x: f32
+        let from_y: f32
+        if relative {
+            from_x = x
+            from_y = y
+        } else {
+            from_x = 0.0
+            from_y = 0.0
+        }
+        let kind: u8
+        if relative {
+            kind = command - 32
+        } else {
+            kind = command
+        }
+        if kind == 'Z' {
+            out->close()
+            x = start_x
+            y = start_y
+            last = kind
+            continue
+        }
+        var n: [6]f32 = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+        if kind == 'A' {
+            let arc: ?ArcTo = p->arc(text)
+            if arc == null {
+                return out
+            }
+            let to_x: f32 = from_x + arc.x
+            let to_y: f32 = from_y + arc.y
+            if in_cubics {
+                add_cubics(mut out, raster::Point{ x: x, y: y }, arc, to_x, to_y)
+            } else {
+                out->arc_to(arc.rx, arc.ry, arc.angle, arc.large, arc.sweeps, to_x, to_y)
+            }
+            x = to_x
+            y = to_y
+            last = kind
+            continue
+        }
+        let count: usize
+        match kind {
+            'H', 'V' => count = 1
+            'C' => count = 6
+            'S', 'Q' => count = 4
+            _ => count = 2
+        }
+        for i in 0..<count {
+            let v: ?f32 = p->number(text)
+            if v == null {
+                return out
+            }
+            n[i] = v
+        }
+        match kind {
+            'M' => {
+                x = from_x + n[0]
+                y = from_y + n[1]
+                start_x = x
+                start_y = y
+                out->move_to(x, y)
+                // More pairs are lines.
+                if relative {
+                    command = 'l'
+                } else {
+                    command = 'L'
+                }
+            }
+            'L' => {
+                x = from_x + n[0]
+                y = from_y + n[1]
+                out->line_to(x, y)
+            }
+            'H' => {
+                x = from_x + n[0]
+                out->line_to(x, y)
+            }
+            'V' => {
+                y = from_y + n[0]
+                out->line_to(x, y)
+            }
+            'C' => {
+                hx = from_x + n[2]
+                hy = from_y + n[3]
+                x = from_x + n[4]
+                y = from_y + n[5]
+                out->cubic_to(from_x + n[0], from_y + n[1], hx, hy, x, y)
+            }
+            'S' => {
+                let ax: f32
+                let ay: f32
+                if last == 'C' || last == 'S' {
+                    ax = 2.0 * x - hx
+                    ay = 2.0 * y - hy
+                } else {
+                    ax = x
+                    ay = y
+                }
+                hx = from_x + n[0]
+                hy = from_y + n[1]
+                x = from_x + n[2]
+                y = from_y + n[3]
+                out->cubic_to(ax, ay, hx, hy, x, y)
+            }
+            'Q' => {
+                hx = from_x + n[0]
+                hy = from_y + n[1]
+                x = from_x + n[2]
+                y = from_y + n[3]
+                out->quad_to(hx, hy, x, y)
+            }
+            _ => {
+                if last == 'Q' || last == 'T' {
+                    hx = 2.0 * x - hx
+                    hy = 2.0 * y - hy
+                } else {
+                    hx = x
+                    hy = y
+                }
+                x = from_x + n[0]
+                y = from_y + n[1]
+                out->quad_to(hx, hy, x, y)
+            }
+        }
+        last = kind
+    }
+}
+
+struct ArcTo {
+    rx: f32,
+    ry: f32,
+    angle: f32,
+    large: bool,
+    sweeps: bool,
+    x: f32,
+    y: f32,
+}
+
+fn (p: mut PathReader)->arc(text: String) ?ArcTo {
+    let rx: ?f32 = p->number(text)
+    let ry: ?f32 = p->number(text)
+    let angle: ?f32 = p->number(text)
+    let large: ?bool = p->flag(text)
+    let sweep: ?bool = p->flag(text)
+    let x: ?f32 = p->number(text)
+    let y: ?f32 = p->number(text)
+    if x == null || y == null || large == null || sweep == null || angle == null {
+        return null
+    }
+    return ArcTo{
+        rx: rx ?? 0.0,
+        ry: ry ?? 0.0,
+        angle: angle,
+        large: large,
+        sweeps: sweep,
+        x: x,
+        y: y,
+    }
+}
+
+// `SVGPathNormalizer::DecomposeArcToCubic`: a curve for each quarter turn. `f32` as there, but for
+// the matrices.
+fn add_cubics(out: mut raster::Path, from: raster::Point, arc: ArcTo, to_x: f32, to_y: f32) {
+    var rx: f32 = math::abs(arc.rx)
+    var ry: f32 = math::abs(arc.ry)
+    if rx == 0.0 || ry == 0.0 || (from.x == to_x && from.y == to_y) {
+        out->line_to(to_x, to_y)
+        return
+    }
+    let back: Affine = Affine.spin(-f64(arc.angle))
+    let half: raster::Point = back.point((from.x - to_x) * 0.5, (from.y - to_y) * 0.5)
+    let need: f32 = half.x * half.x / (rx * rx) + half.y * half.y / (ry * ry)
+    if need > 1.0 {
+        rx *= math::sqrt(need)
+        ry *= math::sqrt(need)
+    }
+    // Both points on the unit circle.
+    let unit: Affine = back.then(Affine.stretch(f64(1.0 / rx), f64(1.0 / ry)))
+    let a: raster::Point = unit.point(from.x, from.y)
+    let b: raster::Point = unit.point(to_x, to_y)
+    let dx: f32 = b.x - a.x
+    let dy: f32 = b.y - a.y
+    var k: f32 = math::sqrt(math::max(1.0 / (dx * dx + dy * dy) - 0.25, 0.0))
+    if arc.sweeps == arc.large {
+        k = -k
+    }
+    let cx: f32 = (a.x + b.x) * 0.5 - dy * k
+    let cy: f32 = (a.y + b.y) * 0.5 + dx * k
+    let first = f32(math::atan2(f64(a.y - cy), f64(a.x - cx)))
+    var sweep: f32 = f32(math::atan2(f64(b.y - cy), f64(b.x - cx))) - first
+    let around = f32(2.0 * math::PI)
+    if sweep < 0.0 && arc.sweeps {
+        sweep += around
+    } else if sweep > 0.0 && !arc.sweeps {
+        sweep -= around
+    }
+    let place: Affine = Affine.stretch(f64(rx), f64(ry)).then(Affine.spin(f64(arc.angle)))
+    let count: f32 = math::ceil(math::abs(sweep / (f32(math::PI * 0.5) + 0.001)))
+    for i in 0..<usize(count) {
+        let start: f32 = first + f32(i) * sweep / count
+        let end: f32 = first + f32(i + 1) * sweep / count
+        let t: f32 = (8.0 / 6.0) * f32(math::tan(f64(0.25 * (end - start))))
+        if !math::is_finite(t) {
+            return
+        }
+        let sin_start = f32(math::sin(f64(start)))
+        let cos_start = f32(math::cos(f64(start)))
+        let sin_end = f32(math::sin(f64(end)))
+        let cos_end = f32(math::cos(f64(end)))
+        let p1: raster::Point = place.point(
+            cos_start - t * sin_start + cx,
+            sin_start + t * cos_start + cy,
+        )
+        let ex: f32 = cos_end + cx
+        let ey: f32 = sin_end + cy
+        let p2: raster::Point = place.point(ex + t * sin_end, ey - t * cos_end)
+        let p3: raster::Point = place.point(ex, ey)
+        out->cubic_to(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y)
+    }
+}
+
+fn (m: Affine).point(x: f32, y: f32) raster::Point {
+    let p: Point = m.apply(f64(x), f64(y))
+    return raster::Point{ x: f32(p.x), y: f32(p.y) }
+}

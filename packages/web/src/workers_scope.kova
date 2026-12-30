@@ -1,0 +1,453 @@
+import jsvm
+import jsvm::syntax
+import net::chromium
+import net::fetch
+import net::url
+
+// The global of a worker, seen from within: how the realm of a window becomes one, how its script
+// begins, and its members.
+
+// What the page of a worker knows of itself.
+pub struct WorkerScope {
+    pub name: String = "",
+    pub is_module: bool = false,
+    pub credentials: chromium::Credentials = chromium::Credentials.SameOrigin,
+    // Its end of the channel to the object that stands for it.
+    pub port: u32 = 0,
+    // Who asked for its script.
+    pub creator: ?url::Url = null,
+    // Its own script and what that imports are still coming.
+    pub begins: bool = false,
+    // `close()`: after this task no other.
+    pub closing: bool = false,
+    // Of a shared worker: its number, the objects that stand for it, the ports that its script has
+    // yet to hear of, and whether that script is running for the first time.
+    pub common: u32 = 0,
+    pub joined: List<u32> = List<u32>.new(),
+    pub joins: List<u32> = List<u32>.new(),
+    // Its classic script runs for the first time.
+    pub evaluates: bool = false,
+    // The script that `importScripts` could not read, as long as its error may still reach nobody.
+    pub broken: ?BrokenImport = null,
+    // The referrer policy that its own script came with.
+    pub policy: chromium::Policy = chromium::Policy.StrictOriginWhenCrossOrigin,
+    // That script, for the timeline of who made the worker, until it is taken over there.
+    pub own_script: ?Load = null,
+}
+
+// The error of an imported script says where the call stands; whoever reports it wants the place in
+// the script.
+pub struct BrokenImport {
+    pub thrown: jsvm::Value,
+    pub place: SourcePlace,
+}
+
+// The script that a graph of modules waits for is the worker's own.
+pub const WORKER_SCRIPT: u32 = 0xFFFF_FFFF
+
+pub fn (p: Page).is_worker() bool {
+    return p.realm.scope != CLASS_WINDOW
+}
+
+// Its number, 0 for a window's page.
+pub fn (p: Page).worker_number() u32 {
+    if p.is_worker() {
+        return p.frame
+    }
+    return 0
+}
+
+// Which bit of `CLASS_SCOPES` stands for a kind of global.
+fn scope_bit(scope: u32) u8 {
+    match scope {
+        CLASS_DEDICATED_WORKER_GLOBAL_SCOPE => return 2
+        CLASS_SHARED_WORKER_GLOBAL_SCOPE => return 4
+        CLASS_SERVICE_WORKER_GLOBAL_SCOPE => return 8
+        _ => return 1
+    }
+}
+
+// ---- the realm -------------------------------------------------------------------------------------------------------
+
+// Turns the realm of a window, fresh from the template, into that of a worker: what only windows
+// have goes, the rest comes.
+fn (p: mut Page)->become_worker(vm: mut jsvm::Vm, scope: u32) !jsvm::Thrown {
+    let bit: u8 = scope_bit(scope)
+    let global: jsvm::Value = p.realm.global
+    p.realm.scope = scope
+    let first: u32 = CLASS_FIRST_MEMBERS[usize(CLASS_WINDOW)]
+    for member in first..<(first + u32(CLASS_MEMBER_COUNTS[usize(CLASS_WINDOW)])) {
+        try p->take_global(mut vm, MEMBER_NAMES[usize(member)])
+    }
+    for name in [
+        "Image",
+        "Audio",
+        "Option",
+        "WebKitMutationObserver",
+        "webkitURL",
+        "WebKitCSSMatrix",
+    ] {
+        try p->take_global(mut vm, name)
+    }
+    for i, name in LIBRARY_GLOBALS {
+        let places: u8 = LIBRARY_GLOBAL_SCOPES[i]
+        if (places & bit) == 0 {
+            try p->take_global(mut vm, name)
+        } else if (places & 1) == 0 {
+            p->install_library_global(mut vm, i)
+        }
+    }
+    for class in 1..=CLASS_COUNT {
+        let places: u8 = CLASS_SCOPES[usize(class)]
+        if (places & 1) != 0 && (places & bit) == 0 {
+            try p->take_global(mut vm, CLASS_NAMES[usize(class)])
+        }
+        if (places & 1) == 0 && (places & bit) != 0 {
+            try p->install_interface(mut vm, class)
+        }
+    }
+    for i, class in LACKING_CLASSES {
+        if (LACKING_SCOPES[i] & bit) != 0 {
+            let key: jsvm::Key = vm->key(LACKING_NAMES[i])
+            let proto: jsvm::Value = p.realm.prototypes[usize(class)]
+            let maker: jsvm::Value = p.realm.constructors[usize(class)]
+            try vm->delete(mut p, proto, key)
+            try vm->delete(mut p, maker, key)
+        }
+    }
+    let above: jsvm::Value = p.realm.prototypes[usize(scope)]
+    try vm->set_prototype(mut p, global, above)
+    p.fix_global(mut vm)
+}
+
+// Nobody may change what the global object inherits from.
+fn (p: Page).fix_global(vm: mut jsvm::Vm) {
+    var object: jsvm::Value = p.realm.global
+    for object.is_object() {
+        vm->fix_prototype(object)
+        object = vm.prototype(object)
+    }
+}
+
+// What a page that isn't secure does without: `crypto.subtle`, `navigator.clipboard`, `caches` and
+// more. A page looks for them before it uses them, so they must not be there at all.
+fn (p: mut Page)->leave_out_secure(vm: mut jsvm::Vm) {
+    p.fix_global(mut vm)
+    if p.is_secure() {
+        return
+    }
+    let done: !jsvm::Thrown = p->take_secure_members(mut vm)
+    if done.error != null {
+        p->report_thrown(mut vm, done.error)
+    }
+}
+
+fn (p: mut Page)->take_secure_members(vm: mut jsvm::Vm) !jsvm::Thrown {
+    for i, class in SECURE_CLASSES {
+        if u32(class) == CLASS_WINDOW {
+            try p->take_global(mut vm, SECURE_NAMES[i])
+        } else {
+            let key: jsvm::Key = vm->key(SECURE_NAMES[i])
+            let proto: jsvm::Value = p.realm.prototypes[usize(class)]
+            try vm->delete(mut p, proto, key)
+        }
+    }
+}
+
+// Removes a global, also one that scripts could not.
+fn (p: mut Page)->take_global(vm: mut jsvm::Vm, name: String) !jsvm::Thrown {
+    let global: jsvm::Value = p.realm.global
+    let key: jsvm::Key = vm->key(name)
+    vm->define(global, key, jsvm::UNDEFINED, jsvm::CONFIGURABLE)
+    try vm->delete(mut p, global, key)
+}
+
+// ---- its beginning ---------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->begin_worker(
+    vm: mut jsvm::Vm,
+    new: NewWorker,
+    origin: own url::Origin,
+    creator: url::Url,
+) {
+    p.origin = own origin
+    p->worker_lives_at(new.address)
+    let made: !jsvm::Thrown = p->become_worker(mut vm, new.kind)
+    if made.error != null {
+        panic("the realm of a worker could not be made")
+    }
+    p.data.scope = WorkerScope{
+        name: new.name.clone(),
+        is_module: new.is_module,
+        credentials: new.credentials,
+        creator: creator.clone(),
+        begins: true,
+        ..
+    }
+    p.referrer_policy = new.policy
+    if !new.address.is_http() {
+        // Without headers of its own it keeps that policy.
+        p.data.scope.policy = new.policy
+    }
+    // Whether it is secure depends on who made it.
+    p->leave_out_secure(mut vm)
+    let end: ?PortEnd = new.end
+    if end == null {
+        p.data.scope.common = new.id
+    } else {
+        let port: u32 = p->adopt_port(end.clone())
+        p.data.ports->at(port).target = WINDOW_TARGET
+        p.data.scope.port = port
+    }
+    if new.address.is_http() {
+        // As for a document its address says who controls it, not the page that made it.
+        p.data.view.controller = p.active_for(new.address)
+    }
+    p->enter_client("")
+    // The page may have taken a `blob:` address back by now.
+    let text: ?BlobState = new.text
+    let held: bool = text != null && p.blob_behind(new.address) == null
+    if text != null && held {
+        p.shared.blob_urls->push(
+            BlobUrl{ url: new.address.href().clone(), blob: text.clone(), owner: 0 },
+        )
+    }
+    if new.is_module {
+        let entry: u32 = p->want_module(new.address, "", creator, new.credentials, "")
+        p->await_graph(
+            mut vm,
+            ModuleWait{ entry: entry, stuck: 0, script: WORKER_SCRIPT, promise: jsvm::UNDEFINED },
+        )
+    } else {
+        let destination: chromium::Destination
+        if p.data.scope.common == 0 {
+            destination = chromium::Destination.Worker
+        } else {
+            destination = chromium::Destination.SharedWorker
+        }
+        var ask: chromium::Ask = p.ask_for(new.address, destination, chromium::Mode.SameOrigin)
+        ask.credentials = chromium::Credentials.SameOrigin
+        ask.referrer = creator.clone()
+        p->load(own ask, "script", STEP_WORKER_SCRIPT, 0, false)
+    }
+    if held {
+        p.shared.blob_urls->pop()
+    }
+    p->after_task(mut vm)
+}
+
+// Whether a load is that of the worker's own script.
+fn (p: Page).is_own_script(load: Load) bool {
+    if !p.is_worker() || load.owner != LoadOwner.Core {
+        return false
+    }
+    let is_first: bool = load.step == STEP_MODULE_LOADED && load.about == 1
+    return load.step == STEP_WORKER_SCRIPT || (is_first && p.data.scope.is_module)
+}
+
+// It counts among the resources of who made the worker, not of the worker, and only if it is there.
+fn (p: mut Page)->keep_own_script(load: Load) {
+    let answer: ?fetch::Answer = load.answer
+    if answer == null || load.failure != "" || real_status(answer) >= 400 {
+        return
+    }
+    var told: Load = load.clone()
+    told.step = 0
+    told.about = 0
+    told.notes.kind = "other"
+    p.data.scope.own_script = own told
+}
+
+fn (p: mut Page)->take_policy(load: Load) {
+    let answer: ?fetch::Answer = load.answer
+    if answer != null {
+        let said: ?chromium::Policy = chromium::Policy.from_header(
+            answer.headers.get("Referrer-Policy"),
+        )
+        if said != null {
+            p.data.scope.policy = said
+        }
+    }
+}
+
+// Its address, against which it reads others.
+fn (p: mut Page)->worker_lives_at(address: url::Url) {
+    p.address = address.clone()
+    p.url = address.href().clone()
+    p.base = address.clone()
+    p.base_url = address.href().clone()
+    let at: ?usize = p.shared.services.client_at(p.data.number)
+    if p.data.number != 0 && at != null {
+        p.shared.services.clients[at].address = address.href().clone()
+    }
+}
+
+// The classic script is here.
+fn (p: mut Page)->run_worker_script(vm: mut jsvm::Vm, number: u32) {
+    if p.data.service.version != 0 {
+        p->run_service_script(mut vm, number)
+        return
+    }
+    let load: ?Load = p->take_load(number)
+    p.data.scope.begins = false
+    if load == null || !load.is_ok() || p->is_no_script(load, load.url().href().clone()) {
+        p->worker_failed()
+        return
+    }
+    p->worker_lives_at(load.url())
+    p->take_policy(load)
+    p.referrer_policy = p.data.scope.policy
+    let code: jsvm::Code!syntax::SyntaxError = p->compile(
+        load.text("utf-8"),
+        p.url.clone(),
+        jsvm::Kind.Script,
+    )
+    if code.error != null {
+        if p.data.scope.common != 0 {
+            p->worker_failed()
+            return
+        }
+        p->report_syntax_error(mut vm, code.error, p.url.clone())
+    } else {
+        p.running += 1
+        p.data.scope.evaluates = true
+        let done: jsvm::Value!jsvm::Thrown = vm->run_script(mut p, code)
+        p.running -= 1
+        if done.error != null {
+            p->report_thrown(mut vm, done.error)
+        }
+        p.data.scope.evaluates = false
+    }
+    p->hear_messages()
+}
+
+// The graph of its module is here, or never will be.
+fn (p: mut Page)->run_worker_module(vm: mut jsvm::Vm, entry: u32, graph: Graph) {
+    p.data.scope.begins = false
+    if p.data.service.version != 0 {
+        p->run_service_module(mut vm, entry, graph)
+        return
+    }
+    if graph.missing || !graph.failure.is_hole() {
+        p->worker_failed()
+        return
+    }
+    let address: url::Url = p.modules.entry(entry).base.clone()
+    p->worker_lives_at(address)
+    p.referrer_policy = p.data.scope.policy
+    p->run_module_script(mut vm, entry)
+    p->hear_messages()
+}
+
+// Messages that came before its script ran wait for it.
+fn (p: mut Page)->hear_messages() {
+    p->hear_joins()
+    if p.data.scope.port != 0 {
+        p->message_port_start(p.data.scope.port)
+    }
+}
+
+fn (p: mut Page)->worker_failed() {
+    p->send_fault(Fault{ .. })
+    if p.data.scope.common != 0 {
+        p->end_common()
+    }
+    p.data.scope.closing = true
+}
+
+// Tells whoever made the worker of an error that nobody in here dealt with.
+fn (p: mut Page)->send_fault(fault: own Fault) {
+    // Those of a shared worker hear only what keeps it from beginning well.
+    if fault.message == "" || p.data.scope.evaluates {
+        for object in p.data.scope.joined {
+            p.shared.mail->push(Letter.Fault{ to: object, fault: fault.clone() })
+        }
+    }
+    let port: u32 = p.data.scope.port
+    if port != 0 {
+        p.shared.mail->push(Letter.Fault{ to: p.data.ports.at(port).other, fault: own fault })
+    }
+}
+
+// ---- members of every worker ---------------------------------------------------------------------------------------------------
+
+pub fn (p: Page).worker_global_scope_self() jsvm::Value {
+    return p.realm.global
+}
+
+pub fn (p: mut Page)->worker_global_scope_location(vm: mut jsvm::Vm) jsvm::Value {
+    return p->single(mut vm, CLASS_WORKER_LOCATION)
+}
+
+pub fn (p: mut Page)->worker_global_scope_navigator(vm: mut jsvm::Vm) jsvm::Value {
+    return p->single(mut vm, CLASS_WORKER_NAVIGATOR)
+}
+
+pub fn (p: mut Page)->wrap_worker_location(vm: mut jsvm::Vm, _: u32) jsvm::Value {
+    return p->single(mut vm, CLASS_WORKER_LOCATION)
+}
+
+pub fn (p: mut Page)->wrap_worker_navigator(vm: mut jsvm::Vm, _: u32) jsvm::Value {
+    return p->single(mut vm, CLASS_WORKER_NAVIGATOR)
+}
+
+pub fn (p: Page).worker_location_href() String {
+    return p.address.href().clone()
+}
+
+pub fn (p: Page).worker_location_to_string() String {
+    return p.address.href().clone()
+}
+
+pub fn (p: Page).worker_location_origin() String {
+    return p.address.origin().serialize()
+}
+
+pub fn (p: Page).worker_location_protocol() String {
+    return p.address.protocol().clone()
+}
+
+pub fn (p: Page).worker_location_host() String {
+    return p.address.host().clone()
+}
+
+pub fn (p: Page).worker_location_hostname() String {
+    return p.address.hostname().clone()
+}
+
+pub fn (p: Page).worker_location_port() String {
+    return p.address.port_text()
+}
+
+pub fn (p: Page).worker_location_pathname() String {
+    return p.address.pathname().clone()
+}
+
+pub fn (p: Page).worker_location_search() String {
+    return p.address.search().clone()
+}
+
+pub fn (p: Page).worker_location_hash() String {
+    return p.address.hash_text().clone()
+}
+
+// ---- members of dedicated workers ----------------------------------------------------------------------------------------------------
+
+pub fn (p: Page).dedicated_worker_global_scope_name() String {
+    return p.data.scope.name.clone()
+}
+
+pub fn (p: mut Page)->dedicated_worker_global_scope_post_message(
+    vm: mut jsvm::Vm,
+    message: jsvm::Value,
+    options: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    let moving: Moving = try p->given_transfers(mut vm, options, where)
+    let parcel: Parcel = try p->clone_value(mut vm, message, own moving, place_text(where))
+    p->send_to_port(p.data.scope.port, own parcel)
+}
+
+pub fn (p: mut Page)->dedicated_worker_global_scope_close() {
+    p.data.scope.closing = true
+}

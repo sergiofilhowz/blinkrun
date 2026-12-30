@@ -1,0 +1,434 @@
+import jsvm
+import std
+
+// `Uint8Array.fromBase64`, `fromHex` and the methods that go with them.
+
+fn install_base64(vm: mut Vm, c: Value, p: Value) {
+    method(mut vm, c, "fromBase64", 1, bytes_from_base64)
+    method(mut vm, c, "fromHex", 1, bytes_from_hex)
+    method(mut vm, p, "toBase64", 0, bytes_to_base64)
+    method(mut vm, p, "setFromBase64", 1, bytes_set_from_base64)
+    method(mut vm, p, "toHex", 0, bytes_to_hex)
+    method(mut vm, p, "setFromHex", 1, bytes_set_from_hex)
+}
+
+enum LastChunk implements std::Equality {
+    Loose,
+    Strict,
+    StopBeforePartial,
+}
+
+// What was decoded, and why it ended early.
+struct Decoded {
+    bytes: List<u8>,
+    read: u32,
+    // Empty when all is well.
+    problem: String,
+}
+
+const BAD_CHARACTER: String = "Found a character that cannot be part of a valid base64 string."
+
+const ONE_CHARACTER: String = "The base64 input terminates with a single character, excluding padding (=)."
+
+const EXTRA_BITS: String = "The base64 input terminates with non-zero padding bits."
+
+const BAD_HEX: String = "Input string must contain hex characters in even length"
+
+// The Uint8Array that a method of `Uint8Array.prototype` works on.
+fn this_bytes(vm: mut Vm, host: mut Host, args: Args, name: String) Value!Thrown {
+    let kind: ?jsvm::Elements = vm.typed_array_kind(args.this)
+    if kind == null || kind != jsvm::Elements.Uint8 {
+        // V8 forgets to say which view it was.
+        let said: Value
+        if kind != null {
+            said = UNDEFINED
+        } else {
+            said = args.this
+        }
+        return wrong_receiver(mut vm, mut host, "Uint8Array.prototype.${name}", said)
+    }
+    return args.this
+}
+
+fn string_input(vm: mut Vm, args: Args) Value!Thrown {
+    let v: Value = vm.arg(args, 0)
+    if !v.is_string() {
+        return vm->throw_type("input argument must be a string")
+    }
+    return v
+}
+
+// The options bag, `undefined` when there is none.
+fn options_input(vm: mut Vm, v: Value) Value!Thrown {
+    if !v.is_undefined() && !v.is_object() {
+        return vm->throw_type("invalid_argument")
+    }
+    return v
+}
+
+fn bad_option(vm: mut Vm, host: mut Host, v: Value) Thrown {
+    let text: String = shown(mut vm, mut host, v)
+    return vm->throw_type("invalid option ${text}")
+}
+
+// Whether the option `alphabet` asks for the one that is safe in addresses.
+fn url_alphabet(vm: mut Vm, host: mut Host, options: Value) bool!Thrown {
+    if options.is_undefined() {
+        return false
+    }
+    let v: Value = try vm->get_named(mut host, options, "alphabet")
+    if v.is_undefined() {
+        return false
+    }
+    if v.is_string() {
+        match vm.text(v) {
+            "base64" => return false
+            "base64url" => return true
+            _ => {}
+        }
+    }
+    return bad_option(mut vm, mut host, v)
+}
+
+fn last_chunk(vm: mut Vm, host: mut Host, options: Value) LastChunk!Thrown {
+    if options.is_undefined() {
+        return LastChunk.Loose
+    }
+    let v: Value = try vm->get_named(mut host, options, "lastChunkHandling")
+    if v.is_undefined() {
+        return LastChunk.Loose
+    }
+    if v.is_string() {
+        match vm.text(v) {
+            "loose" => return LastChunk.Loose
+            "strict" => return LastChunk.Strict
+            "stop-before-partial" => return LastChunk.StopBeforePartial
+            _ => {}
+        }
+    }
+    return bad_option(mut vm, mut host, v)
+}
+
+// The six bits of a character, 64 for one that has none.
+fn sextet(c: u16, url: bool) u32 {
+    if c > 0x7A {
+        return 64
+    }
+    match u8(c) {
+        'A'..='Z' => return u32(c - 0x41)
+        'a'..='z' => return u32(c - 0x61) + 26
+        '0'..='9' => return u32(c - 0x30) + 52
+        '+', '/' => {
+            if url {
+                return 64
+            }
+            if c == u16('+') {
+                return 62
+            }
+            return 63
+        }
+        '-', '_' => {
+            if !url {
+                return 64
+            }
+            if c == u16('-') {
+                return 62
+            }
+            return 63
+        }
+        _ => return 64
+    }
+}
+
+fn is_base64_space(c: u16) bool {
+    return c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0C || c == 0x0D
+}
+
+fn (d: mut Decoded)->fail(problem: String) {
+    d.problem = problem.clone()
+}
+
+// `FromBase64`: at most `room` bytes.
+fn decode_base64(vm: mut Vm, s: Value, url: bool, ending: LastChunk, room: usize) Decoded {
+    var d = Decoded{ bytes: List<u8>.new(), read: 0, problem: "" }
+    if room == 0 {
+        return d
+    }
+    let u: jsvm::Units = vm->units(s)
+    let n: u32 = u.len()
+    var bits: u32 = 0
+    var count: u32 = 0
+    var i: u32 = 0
+    for {
+        for i < n && is_base64_space(vm.unit_of(u, i)) {
+            i += 1
+        }
+        if i == n {
+            if count > 0 {
+                if ending == LastChunk.StopBeforePartial {
+                    return d
+                }
+                if ending == LastChunk.Strict || count == 1 {
+                    d->fail(ONE_CHARACTER)
+                    return d
+                }
+                d->push_partial(bits, count)
+            }
+            d.read = n
+            return d
+        }
+        let c: u16 = vm.unit_of(u, i)
+        i += 1
+        if c == u16('=') {
+            if count < 2 {
+                d->fail(BAD_CHARACTER)
+                return d
+            }
+            for i < n && is_base64_space(vm.unit_of(u, i)) {
+                i += 1
+            }
+            if count == 2 {
+                if i == n {
+                    if ending != LastChunk.StopBeforePartial {
+                        d->fail(BAD_CHARACTER)
+                    }
+                    return d
+                }
+                if vm.unit_of(u, i) == u16('=') {
+                    i += 1
+                    for i < n && is_base64_space(vm.unit_of(u, i)) {
+                        i += 1
+                    }
+                }
+            }
+            if i < n {
+                d->fail(BAD_CHARACTER)
+                return d
+            }
+            if ending == LastChunk.Strict && has_extra_bits(bits, count) {
+                d->fail(EXTRA_BITS)
+                return d
+            }
+            d->push_partial(bits, count)
+            d.read = n
+            return d
+        }
+        let six: u32 = sextet(c, url)
+        if six == 64 {
+            d->fail(BAD_CHARACTER)
+            return d
+        }
+        let left: usize = room - d.bytes.len()
+        if (left == 1 && count == 2) || (left == 2 && count == 3) {
+            return d
+        }
+        bits = (bits << 6) | six
+        count += 1
+        if count == 4 {
+            d.bytes->push(u8(bits >> 16))
+            d.bytes->push(u8((bits >> 8) & 255))
+            d.bytes->push(u8(bits & 255))
+            bits = 0
+            count = 0
+            d.read = i
+            if d.bytes.len() == room {
+                return d
+            }
+        }
+    }
+}
+
+// Whether a last chunk of 2 or 3 characters has bits that belong to no byte.
+fn has_extra_bits(bits: u32, count: u32) bool {
+    if count == 2 {
+        return (bits & 15) != 0
+    }
+    return (bits & 3) != 0
+}
+
+fn (d: mut Decoded)->push_partial(bits: u32, count: u32) {
+    if count == 2 {
+        d.bytes->push(u8(bits >> 4))
+        return
+    }
+    d.bytes->push(u8(bits >> 10))
+    d.bytes->push(u8((bits >> 2) & 255))
+}
+
+fn decode_hex(vm: mut Vm, s: Value, room: usize) Decoded {
+    var d = Decoded{ bytes: List<u8>.new(), read: 0, problem: "" }
+    let u: jsvm::Units = vm->units(s)
+    let n: u32 = u.len()
+    if n % 2 != 0 {
+        d->fail(BAD_HEX)
+        return d
+    }
+    var i: u32 = 0
+    for i < n && d.bytes.len() < room {
+        let high: u32 = digit_value(vm.unit_of(u, i))
+        let low: u32 = digit_value(vm.unit_of(u, i + 1))
+        if high > 15 || low > 15 {
+            d->fail(BAD_HEX)
+            return d
+        }
+        d.bytes->push(u8(high * 16 + low))
+        i += 2
+        d.read = i
+    }
+    return d
+}
+
+fn bytes_value(vm: mut Vm, d: own Decoded) Value!Thrown {
+    if d.problem.len() > 0 {
+        return vm->throw_syntax(d.problem)
+    }
+    let length = u32(d.bytes.len())
+    let b: Value = vm->array_buffer(own d.bytes)
+    return vm->typed_array(jsvm::Elements.Uint8, b, 0, length)
+}
+
+fn bytes_from_base64(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let s: Value = try string_input(mut vm, args)
+    let options: Value = try options_input(mut vm, vm.arg(args, 1))
+    let url: bool = try url_alphabet(mut vm, mut host, options)
+    let ending: LastChunk = try last_chunk(mut vm, mut host, options)
+    let d: Decoded = decode_base64(mut vm, s, url, ending, usize.MAX)
+    return try bytes_value(mut vm, own d)
+}
+
+fn bytes_from_hex(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    let s: Value = try string_input(mut vm, args)
+    let d: Decoded = decode_hex(mut vm, s, usize.MAX)
+    return try bytes_value(mut vm, own d)
+}
+
+// Writes what was decoded, then says how much was read and written, or what was wrong.
+fn put_decoded(vm: mut Vm, v: Value, d: Decoded) Value!Thrown {
+    vm->write_bytes(v, 0, d.bytes)
+    if d.problem.len() > 0 {
+        return vm->throw_syntax(d.problem)
+    }
+    let o: Value = vm->object()
+    plain(mut vm, o, "read", jsvm::Value.count(usize(d.read)))
+    plain(mut vm, o, "written", jsvm::Value.count(d.bytes.len()))
+    return o
+}
+
+fn bytes_set_from_base64(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let name = "setFromBase64"
+    let v: Value = try this_bytes(mut vm, mut host, args, name)
+    let s: Value = try string_input(mut vm, args)
+    let options: Value = try options_input(mut vm, vm.arg(args, 1))
+    let url: bool = try url_alphabet(mut vm, mut host, options)
+    let ending: LastChunk = try last_chunk(mut vm, mut host, options)
+    if vm.view_is_out_of_bounds(v) {
+        return out_of_bounds(mut vm, "Uint8Array.prototype.${name}")
+    }
+    let d: Decoded = decode_base64(mut vm, s, url, ending, usize(vm.view_length(v)))
+    return try put_decoded(mut vm, v, d)
+}
+
+fn bytes_set_from_hex(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let name = "setFromHex"
+    let v: Value = try this_bytes(mut vm, mut host, args, name)
+    let s: Value = try string_input(mut vm, args)
+    if vm.view_is_out_of_bounds(v) {
+        return out_of_bounds(mut vm, "Uint8Array.prototype.${name}")
+    }
+    let d: Decoded = decode_hex(mut vm, s, usize(vm.view_length(v)))
+    return try put_decoded(mut vm, v, d)
+}
+
+fn sextet_character(six: u32, url: bool) u8 {
+    let n = u8(six)
+    if six < 26 {
+        return 'A' + n
+    }
+    if six < 52 {
+        return 'a' + (n - 26)
+    }
+    if six < 62 {
+        return '0' + (n - 52)
+    }
+    if six == 62 {
+        if url {
+            return '-'
+        }
+        return '+'
+    }
+    if url {
+        return '_'
+    }
+    return '/'
+}
+
+pub fn encode_base64(bytes: []u8, url: bool, pads: bool) List<u8> {
+    var out = List<u8>.new()
+    out->reserve(bytes.len() / 3 * 4 + 4)
+    var i: usize = 0
+    for i < bytes.len() {
+        let left: usize = bytes.len() - i
+        var n: u32 = u32(bytes[i]) << 16
+        if left > 1 {
+            n |= u32(bytes[i + 1]) << 8
+        }
+        if left > 2 {
+            n |= u32(bytes[i + 2])
+        }
+        out->push(sextet_character(n >> 18, url))
+        out->push(sextet_character((n >> 12) & 63, url))
+        if left > 1 {
+            out->push(sextet_character((n >> 6) & 63, url))
+        } else if pads {
+            out->push('=')
+        }
+        if left > 2 {
+            out->push(sextet_character(n & 63, url))
+        } else if pads {
+            out->push('=')
+        }
+        i += 3
+    }
+    return out
+}
+
+fn bytes_to_base64(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let name = "toBase64"
+    let v: Value = try this_bytes(mut vm, mut host, args, name)
+    let options: Value = try options_input(mut vm, vm.arg(args, 0))
+    let url: bool = try url_alphabet(mut vm, mut host, options)
+    let pads: bool
+    if options.is_object() {
+        let omits: Value = try vm->get_named(mut host, options, "omitPadding")
+        pads = !vm.truthy(omits)
+    } else {
+        pads = true
+    }
+    if vm.view_is_out_of_bounds(v) {
+        return out_of_bounds(mut vm, "Uint8Array.prototype.${name}")
+    }
+    let bytes: ?[]u8 = vm.bytes_of(v)
+    if bytes == null {
+        return vm->string("")
+    }
+    let text: List<u8> = encode_base64(bytes, url, pads)
+    return vm->string_latin1(text)
+}
+
+fn bytes_to_hex(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let name = "toHex"
+    let v: Value = try this_bytes(mut vm, mut host, args, name)
+    if vm.view_is_out_of_bounds(v) {
+        return out_of_bounds(mut vm, "Uint8Array.prototype.${name}")
+    }
+    let digits: String = "0123456789abcdef"
+    var out = List<u8>.new()
+    let bytes: ?[]u8 = vm.bytes_of(v)
+    if bytes != null {
+        for b in bytes {
+            out->push(digits[usize(b >> 4)])
+            out->push(digits[usize(b & 15)])
+        }
+    }
+    return vm->string_latin1(out)
+}

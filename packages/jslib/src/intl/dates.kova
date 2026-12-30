@@ -1,0 +1,323 @@
+import jsvm
+import jslib::builtins
+import jslib::temporal
+import std
+import std::math
+import text::intl
+
+// Dates and the objects of Temporal in the words of a locale. A formatter writes times: an object
+// that has only some of the fields of one gets a formatter of its own, with what is left of the
+// options, in UTC.
+
+fn install_date_methods(vm: mut Vm) {
+    let p: Value = vm.intrinsic(jsvm::Intrinsic.DatePrototype)
+    builtins::method(mut vm, p, "toLocaleString", 0, date_to_locale_string)
+    builtins::method(mut vm, p, "toLocaleDateString", 0, date_to_locale_date_string)
+    builtins::method(mut vm, p, "toLocaleTimeString", 0, date_to_locale_time_string)
+    let id: u32 = vm->add_native(temporal_to_locale_string)
+    for kind in temporal::C_DATE..=temporal::C_MONTH_DAY {
+        if kind != temporal::C_DURATION {
+            let proto: Value = vm.library.roots[temporal::root_of(kind)]
+            let data: Value = jsvm::Value.int(i32(kind))
+            let f: Value = vm->native_closure(id, "toLocaleString", 0, data)
+            builtins::hidden(mut vm, proto, "toLocaleString", f)
+        }
+    }
+}
+
+// ---- Date ------------------------------------------------------------------------------
+
+fn date_to_locale_string(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try date_text(mut vm, mut host, args, DATES_ALL, "toLocaleString")
+}
+
+fn date_to_locale_date_string(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try date_text(mut vm, mut host, args, DATES_ONLY, "toLocaleDateString")
+}
+
+fn date_to_locale_time_string(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try date_text(mut vm, mut host, args, TIMES_ONLY, "toLocaleTimeString")
+}
+
+fn date_text(vm: mut Vm, host: mut Host, args: Args, letter: String, name: String) Value!Thrown {
+    if !is_class(vm, args.this, builtins::C_DATE) {
+        return builtins::wrong_receiver(mut vm, mut host, "Date.prototype.${name}", args.this)
+    }
+    let t: f64 = builtins::date_value(vm, args.this)
+    if math::is_nan(t) {
+        return vm->string("Invalid Date")
+    }
+    let request: String = try date_request(
+        mut vm,
+        mut host,
+        letter,
+        vm.arg(args, 0),
+        vm.arg(args, 1),
+    )
+    let place: usize = try formatter_for(mut vm, request)
+    return vm->string(date_at(vm, place, t).text)
+}
+
+// ---- Temporal --------------------------------------------------------------------------
+
+// The class of an object of Temporal that dates are written from; 0 for anything else, and for an
+// `Instant`, which is a time.
+fn temporal_kind(vm: Vm, v: Value) u8 {
+    if !v.is_object() {
+        return 0
+    }
+    let class: u8 = vm.internal_class(v)
+    if class < temporal::C_DATE || class > temporal::C_MONTH_DAY || class == temporal::C_DURATION {
+        return 0
+    }
+    return class
+}
+
+fn wrong_temporal(vm: mut Vm, host: mut Host, v: Value) Thrown {
+    let kind: u8 = temporal_kind(vm, v)
+    if kind != 0 {
+        return wrong_kind(mut vm, kind)
+    }
+    let shown: String = builtins::shown(mut vm, mut host, v)
+    return vm->throw_type("Invalid argument for Temporal ${shown}")
+}
+
+fn wrong_kind(vm: mut Vm, kind: u8) Thrown {
+    let name: String = temporal::KIND_NAMES[usize(kind - temporal::C_DATE)].clone()
+    return vm->throw_type("Invalid argument for Temporal [object Temporal.${name}]")
+}
+
+// The time to write, in milliseconds: on the wall clock but for an `Instant`.
+fn temporal_time(vm: Vm, v: Value, kind: u8) f64 {
+    if kind == temporal::C_TIME {
+        return f64(temporal::time_of(vm, v) / 1_000_000)
+    }
+    if kind == temporal::C_DATE_TIME {
+        let at: temporal::Moment = temporal::local_of(vm, v).at
+        return f64(at.days) * 86_400_000.0 + f64(at.time / 1_000_000)
+    }
+    if kind == temporal::C_INSTANT || kind == temporal::C_ZONED {
+        let at: temporal::Span = temporal::span_of(vm, v)
+        return f64(at.seconds) * 1000.0 + f64(at.nanos / 1_000_000)
+    }
+    return f64(temporal::dated(vm, v).days) * 86_400_000.0
+}
+
+fn calendar_of(vm: Vm, v: Value, kind: u8) String {
+    if kind == temporal::C_DATE_TIME {
+        return temporal::local_of(vm, v).calendar.id()
+    }
+    return temporal::dated(vm, v).calendar.id()
+}
+
+const DATE_FIELDS: [5]String = ["weekday", "era", "year", "month", "day"]
+
+const TIME_FIELDS: [5]String = ["dayPeriod", "hour", "minute", "second", "fractionalSecondDigits"]
+
+// The fields that a kind has, and those it shows when the options ask for none.
+fn fields_of(kind: u8) List<String> {
+    var out = List<String>.new()
+    if kind == temporal::C_YEAR_MONTH {
+        push_names(mut out, ["era", "year", "month"])
+    } else if kind == temporal::C_MONTH_DAY {
+        push_names(mut out, ["month", "day"])
+    } else {
+        if kind != temporal::C_TIME {
+            push_names(mut out, DATE_FIELDS)
+        }
+        if kind != temporal::C_DATE {
+            push_names(mut out, TIME_FIELDS)
+        }
+    }
+    return out
+}
+
+fn push_names(out: mut List<String>, names: []String) {
+    for name in names {
+        out->push(name.clone())
+    }
+}
+
+// Whether options ask for a field or a style.
+fn names_field(request: String) bool {
+    let options: intl::Options = read_request(request)
+    if options.find("dateStyle") != null || options.find("timeStyle") != null {
+        return true
+    }
+    for names in [DATE_FIELDS, TIME_FIELDS] {
+        for name in names {
+            if options.find(name) != null {
+                return true
+            }
+        }
+    }
+    return false
+}
+
+const SHOWN_FIELDS: [6]String = ["year", "month", "day", "hour", "minute", "second"]
+
+// The place of the formatter for an object, made from the request for another formatter.
+fn temporal_formatter(vm: mut Vm, request: String, v: Value, kind: u8) usize!Thrown {
+    if kind == temporal::C_INSTANT {
+        // One that shows dates for want of options shows the time of an instant too.
+        if request.starts_with(DATES) && !names_field(request) {
+            return try formatter_for(mut vm, "${DATES_ALL}${request[1..]}")
+        }
+        return try formatter_for(mut vm, request)
+    }
+    if kind == temporal::C_ZONED {
+        return wrong_kind(mut vm, kind)
+    }
+    let head: ?std::Cut = request.cut("\n")
+    if head == null {
+        return wrong_kind(mut vm, kind)
+    }
+    if kind != temporal::C_TIME {
+        // The formatter counts years as `gregory` does, which is not quite the ISO calendar.
+        let calendar: String = calendar_of(vm, v, kind)
+        let needs_same: bool = kind == temporal::C_YEAR_MONTH || kind == temporal::C_MONTH_DAY
+        if calendar != "gregory" && (needs_same || calendar != "iso8601") {
+            return vm->throw_range("Mismatched calendars.")
+        }
+    }
+    let options: intl::Options = read_request(request)
+    let known: List<String> = fields_of(kind)
+    var out = ""
+    for name in ["calendar", "numberingSystem", "hour12", "hourCycle"] {
+        let value: ?String = options.find(name)
+        if value != null {
+            push_option(mut out, name, value)
+        }
+    }
+    push_option(mut out, "timeZone", "UTC")
+    var has_field = false
+    var is_left = false
+    for names in [DATE_FIELDS, TIME_FIELDS] {
+        for name in names {
+            let value: ?String = options.find(name)
+            if value == null {
+                continue
+            }
+            if known.contains(name) {
+                push_option(mut out, name, value)
+                is_left = true
+            }
+            // An era alone doesn't count: other fields come to it.
+            has_field = has_field || name != "era"
+        }
+    }
+    let date_style: ?String = options.find("dateStyle")
+    let time_style: ?String = options.find("timeStyle")
+    let has_style: bool = date_style != null || time_style != null
+    let takes_date: bool = kind != temporal::C_TIME
+    let takes_time: bool = kind == temporal::C_TIME || kind == temporal::C_DATE_TIME
+    if date_style != null && takes_date {
+        if kind == temporal::C_YEAR_MONTH || kind == temporal::C_MONTH_DAY {
+            try push_style_fields(mut vm, head.before, date_style, known, mut out)
+        } else {
+            push_option(mut out, "dateStyle", date_style)
+        }
+        is_left = true
+    }
+    if time_style != null && takes_time {
+        push_option(mut out, "timeStyle", time_style)
+        is_left = true
+    }
+    if !is_left {
+        if has_field || has_style {
+            return wrong_kind(mut vm, kind)
+        }
+        for name in SHOWN_FIELDS {
+            if known.contains(name) {
+                push_option(mut out, name, "numeric")
+            }
+        }
+    }
+    return try formatter_for(mut vm, "${DATES}${head.before[1..]}\n${out}")
+}
+
+// The month and the day or the year as a `dateStyle` has them: found by writing a date.
+fn push_style_fields(
+    vm: mut Vm,
+    head: String,
+    style: String,
+    known: []String,
+    out: mut String,
+) !Thrown {
+    let request: String = "${DATES}${head[1..]}\ntimeZone=UTC\ndateStyle=${style}\n"
+    let place: usize = try formatter_for(mut vm, request)
+    // The third of February 2001.
+    let sample: intl::Formatted = date_at(vm, place, 981_158_400_000.0)
+    for i, part in sample.parts {
+        let name: String = part.kind.name()
+        if !known.contains(name) {
+            continue
+        }
+        var way = "numeric"
+        let text: String = sample.part_text(i)
+        if text == "01" || text == "02" || text == "03" {
+            way = "2-digit"
+        } else if name == "month" && text != "2" {
+            way = "long"
+            if style == "medium" || style == "short" {
+                way = "short"
+            }
+        }
+        push_option(mut out, name, way)
+    }
+}
+
+// `toLocaleString` of all kinds but `Duration`; the function knows its own.
+fn temporal_to_locale_string(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let kind: u8 = u8(vm.function_data(vm.callee(args)).as_int())
+    let v: Value = try temporal::receiver(mut vm, mut host, args, kind, "toLocaleString")
+    let letter: String
+    if kind == temporal::C_TIME {
+        letter = TIMES_ONLY
+    } else if fields_of(kind).len() <= DATE_FIELDS.len() {
+        letter = DATES_ONLY
+    } else {
+        letter = DATES_ALL
+    }
+    var request: String = try date_request(
+        mut vm,
+        mut host,
+        letter,
+        vm.arg(args, 0),
+        vm.arg(args, 1),
+    )
+    if kind == temporal::C_ZONED {
+        request = try zoned_request(mut vm, request, v)
+        let zoned: usize = try formatter_for(mut vm, request)
+        return vm->string(date_at(vm, zoned, temporal_time(vm, v, kind)).text)
+    }
+    // The checks of the constructor come first.
+    try formatter_for(mut vm, request)
+    let place: usize = try temporal_formatter(mut vm, request, v, kind)
+    return vm->string(date_at(vm, place, temporal_time(vm, v, kind)).text)
+}
+
+// A date with a zone is written in it, and with its name if the options ask for no field.
+fn zoned_request(vm: mut Vm, request: String, v: Value) String!Thrown {
+    let options: intl::Options = read_request(request)
+    let zone: String = temporal::zoned_of(vm, v).zone.id.clone()
+    if options.find("timeZone") != null {
+        return vm->throw_type("Invalid time zone specified: ${zone}")
+    }
+    let calendar: String = temporal::zoned_of(vm, v).calendar.id()
+    if calendar != "gregory" && calendar != "iso8601" {
+        return vm->throw_range("Mismatched calendars.")
+    }
+    var out: String = request.clone()
+    push_option(mut out, "timeZone", zone)
+    var has_field: bool = options.find("dateStyle") != null || options.find("timeStyle") != null
+    for names in [DATE_FIELDS, TIME_FIELDS] {
+        for name in names {
+            has_field = has_field || options.find(name) != null
+        }
+    }
+    if !has_field && options.find("timeZoneName") == null {
+        push_option(mut out, "timeZoneName", "short")
+    }
+    return out
+}

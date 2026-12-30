@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Which scrolling boxes are layers: the text over each has its colours or it has not</title>
+<style>
+body { margin: 8px; font: 13px Arimo, sans-serif }
+.a { position: relative; float: left; width: 180px; height: 120px; margin: 4px }
+.s { overflow: auto; width: 100px; height: 80px }
+.c { width: 200px; height: 160px; background: #dfd }
+.d { width: 200px; height: 80px; background: #ddf }
+.t { width: 200px; height: 160px }
+.r { position: relative }
+.z { position: relative; z-index: 0 }
+b { position: absolute; left: 4px; top: 50px; font-weight: normal }
+</style>
+<div class=a><div class=s><div class=c></div></div><b>Ground in the flow</b></div>
+<div class=a><div class=s><div class="c r"></div></div><b>Positioned ground</b></div>
+<div class=a><div class="s z"><div class="c r"></div></div><b>In a context</b></div>
+<div class=a><div class="s r"><div class="c r"></div></div><b>Without a context</b></div>
+<div class=a><div class="s"><div class=d></div><div class=d></div></div><b>Two halves</b></div>
+<div class=a><div class="s"><div class=d></div><div class="d r"></div></div><b>One half positioned</b></div>
+<div class=a><div class="s"><div class=t style="display:flex"><div class=c></div></div></div><b>Item of a flex box</b></div>
+<div class=a><div class="s"><div class=c style="float:left"></div></div><b>A float</b></div>
+<div class=a><div class="s"><div class=c style="opacity:.9"></div></div><b>Faded</b></div>
+<div class=a><div class="s" style="background:#eee"><div class="t">Text on the ground</div></div><b>Its own ground</b></div>
+<div class=a><div class="s"><div class="t">Text without a ground</div></div><b>No ground</b></div>
+<div class=a><div class="s" style="will-change:scroll-position"><div class="t">Text without a ground</div></div><b>Told to be one</b></div>
+<div class=a><div class="s" style="pointer-events:none"><div class="c r"></div></div><b>No pointers</b></div>
+<div class=a><div class="s" style="border-radius:12px;background:#eee"><div class=t></div></div><b>Round corners</b></div>

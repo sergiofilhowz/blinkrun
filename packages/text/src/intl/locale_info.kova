@@ -1,0 +1,258 @@
+// The rest of Intl.Locale: its constructor's options and what its methods say about a place.
+
+import std::ascii
+import text::date
+
+fn is_script_from_right(script: String) bool {
+    match script {
+        "Adlm", "Arab", "Armi", "Avst", "Chrs", "Cprt", "Elym", "Garay", "Hatr", "Hebr" => {
+            return true
+        }
+        "Hung", "Khar", "Lydi", "Mand", "Mani", "Mend", "Merc", "Mero", "Narb", "Nbat" => {
+            return true
+        }
+        "Nkoo", "Orkh", "Ougr", "Palm", "Phli", "Phlp", "Phnx", "Prti", "Rohg", "Samr" => {
+            return true
+        }
+        "Sarb", "Sogd", "Sogo", "Syrc", "Thaa", "Todr", "Yezi" => return true
+        _ => return false
+    }
+}
+
+const WEEKDAYS: [7]String = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+
+fn wrong_locale() IntlError {
+    return range_error("Incorrect locale information provided")
+}
+
+// `new Intl.Locale(tag, options)`.
+pub fn Locale.new(tag: String, options: Options) Locale!IntlError {
+    let read: ?Locale = Locale.parse(tag)
+    if read == null {
+        return wrong_locale()
+    }
+    var out: Locale = read.clone()
+    let language: ?String = options.find("language")
+    let script: ?String = options.find("script")
+    let region: ?String = options.find("region")
+    if language != null || script != null || region != null {
+        if language != null {
+            if !is_language(language) {
+                return wrong_locale()
+            }
+            out.language = language.clone()
+        }
+        if script != null {
+            if !is_script(script) {
+                return wrong_locale()
+            }
+            out.script = script.clone()
+        }
+        if region != null {
+            if !is_region(region) {
+                return wrong_locale()
+            }
+            out.region = region.clone()
+        }
+        // An old name has a new one: `mo` is `ro`.
+        let renamed: ?Locale = Locale.parse(out.text())
+        if renamed == null {
+            return wrong_locale()
+        }
+        out = renamed.clone()
+    }
+    // All are read before any becomes a keyword.
+    for rule in option_rules("Locale") {
+        let value: ?String = options.find(rule.name)
+        if value != null && rule.values.len() > 0 && !rule.values.contains(value) {
+            return range_error(
+                "Value ${value} out of range for locale options property ${rule.name}",
+            )
+        }
+    }
+    for rule in option_rules("Locale") {
+        let value: ?String = options.find(rule.name)
+        if value == null {
+            continue
+        }
+        var word: String = ascii::lower(value)
+        match rule.name {
+            "calendar" => {
+                if !is_keyword_value(word) {
+                    return wrong_locale()
+                }
+                out->set_keyword("ca", word)
+            }
+            "collation" => {
+                if !is_keyword_value(word) {
+                    return wrong_locale()
+                }
+                out->set_keyword("co", word)
+            }
+            "numberingSystem" => {
+                if !is_keyword_value(word) {
+                    return wrong_locale()
+                }
+                out->set_keyword("nu", word)
+            }
+            "firstDayOfWeek" => {
+                if word.len() == 1 && word[0] >= '0' && word[0] <= '7' {
+                    word = WEEKDAYS[(usize(word[0] - '0') + 6) % 7].clone()
+                }
+                if !is_keyword_value(word) {
+                    return wrong_locale()
+                }
+                out->set_keyword("fw", word)
+            }
+            "hourCycle" => out->set_keyword("hc", word)
+            "caseFirst" => out->set_keyword("kf", word)
+            "numeric" => {
+                if word == "true" {
+                    word = ""
+                }
+                out->set_keyword("kn", word)
+            }
+            _ => {}
+        }
+    }
+    let canonical: ?Locale = Locale.parse(out.text())
+    if canonical == null {
+        return wrong_locale()
+    }
+    return canonical.clone()
+}
+
+// The region whose customs count: that of `-u-rg-`, or its own, or the likely one.
+fn (locale: Locale).custom_region() String {
+    let named: String = locale.keyword("rg") ?? ""
+    if named.len() >= 3 && named.ends_with("zzzz") {
+        return ascii::upper(named[..<(named.len() - 4)])
+    }
+    return locale.maximized().region
+}
+
+// `getCalendars`, the most used first.
+pub fn (locale: Locale).calendars() List<String> {
+    let asked: ?String = locale.keyword("ca")
+    if asked != null {
+        return List<String>.from([asked.clone()])
+    }
+    var out = List<String>.new()
+    let names: String = supplement("calendars/${locale.custom_region()}") ?? "gregory"
+    for name in names.words() {
+        out->push(name.clone())
+    }
+    return out
+}
+
+// `getCollations`, for the locales whose order this package knows.
+pub fn (locale: Locale).collations() List<String> {
+    let asked: ?String = locale.keyword("co")
+    if asked != null {
+        return List<String>.from([asked.clone()])
+    }
+    var out: List<String> = List<String>.from(["emoji", "eor"])
+    if locale.language == "de" {
+        out->push("phonebk")
+    } else if locale.language == "es" {
+        out->push("trad")
+    }
+    return out
+}
+
+// `getHourCycles`.
+pub fn (locale: Locale).hour_cycles() List<String> {
+    let asked: ?String = locale.keyword("hc")
+    if asked != null {
+        return List<String>.from([asked.clone()])
+    }
+    let region: String = locale.custom_region()
+    let own_rules: ?String = supplement("hours/${locale.language}-${region}")
+    let rules: String = (
+        own own_rules ?? (supplement("hours/${region}") ?? (supplement("hours/001") ?? "H"))
+    )
+    return List<String>.from([cycle_name(rules[0])])
+}
+
+// `getNumberingSystems`; every language with data here writes the Latin digits.
+pub fn (locale: Locale).numbering_systems() List<String> {
+    return List<String>.from([locale.keyword("nu") ?? "latn"])
+}
+
+// `getTimeZones`: the zones of the region, sorted, or null without a region.
+pub fn (locale: Locale).time_zones() ?List<String> {
+    if locale.region.len() == 0 {
+        return null
+    }
+    var out = List<String>.new()
+    for id in date::zone_ids() {
+        if (supplement("country/${id}") ?? "") == locale.region {
+            out->push(id.clone())
+        }
+    }
+    return out
+}
+
+// The `direction` of `getTextInfo`.
+pub fn (locale: Locale).is_from_right() bool {
+    return is_script_from_right(locale.maximized().script)
+}
+
+// What `getWeekInfo` tells: days from 1 for Monday to 7.
+pub struct WeekInfo {
+    pub first_day: u32,
+    pub weekend: List<u32>,
+}
+
+pub fn (locale: Locale).week_info() WeekInfo {
+    let region: String = locale.custom_region()
+    var first: u32 = week_day(region, "first")
+    let asked: usize = WEEKDAYS.index_of(locale.keyword("fw") ?? "") ?? 7
+    if asked < 7 {
+        first = u32(asked) + 1
+    }
+    var weekend = List<u32>.new()
+    var day: u32 = week_day(region, "start")
+    let last: u32 = week_day(region, "end")
+    for weekend.len() < 7 {
+        weekend->push(day)
+        if day == last {
+            break
+        }
+        day = day % 7 + 1
+    }
+    return WeekInfo{ first_day: first, weekend: own weekend }
+}
+
+fn week_day(region: String, what: String) u32 {
+    let text: String = (
+        supplement("week/${region}/${what}") ?? (supplement("week/001/${what}") ?? "1")
+    )
+    return u32.parse(text) ?? 1
+}
+
+// `Intl.supportedValuesOf`: what there is of `calendar`, `collation`, `currency`,
+// `numberingSystem`, `timeZone` or `unit`, sorted. Null is the RangeError for any other key,
+// `Invalid key : x`.
+pub fn supported_values(key: String) ?List<String> {
+    if key == "timeZone" {
+        var zones: List<String> = date::zone_ids()
+        zones->keep_where(fn(id: String) bool {
+            return id.contains("/") && !id.starts_with("Etc/")
+        })
+        return zones
+    }
+    let names: String
+    match key {
+        "calendar" => names = "gregory"
+        "collation" => names = "emoji eor phonebk trad"
+        "unit" => names = SIMPLE_UNITS.clone()
+        "currency", "numberingSystem" => names = supplement("values/${key}") ?? ""
+        _ => return null
+    }
+    var out = List<String>.new()
+    for name in names.words() {
+        out->push(name.clone())
+    }
+    return out
+}

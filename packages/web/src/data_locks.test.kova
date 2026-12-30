@@ -1,0 +1,66 @@
+import std::testing
+
+// What `pages/data/locks.js` and `cookie_store.js` can't ask: tabs of a context that share locks
+// and cookies.
+
+test "a lock is held across tabs, until its tab goes" {
+    var s = Street.open()
+    s->visit(1, "https://a.test/page")
+    s->run(
+        1,
+        "var log = []; navigator.locks.request('n', () => { log.push('held'); return new Promise(() => {}) }); 0",
+    )
+    s->settle()
+    s->run(
+        0,
+        "var log = []; navigator.locks.request('n', { ifAvailable: true }, (l) => { log.push(String(l)) }); navigator.locks.request('n', (l) => { log.push(l.name) }); 0",
+    )
+    s->settle()
+    testing::expect(s->run(1, "log.join()") == "held")
+    testing::expect(s->run(0, "log.join()") == "null")
+    s->run(
+        0,
+        "navigator.locks.query().then((all) => { log.push(all.held.length, all.pending.length) }); 0",
+    )
+    s->settle()
+    testing::expect(s->run(0, "log.join()") == "null,1,1")
+    s->lend(1)
+    s.tabs[1]->close(false)
+    s->lend(1)
+    s.tabs->remove_at(1)
+    s->settle()
+    testing::expect(s->run(0, "log.join()") == "null,1,1,n")
+}
+
+test "a lock can be taken from another tab" {
+    var s = Street.open()
+    s->visit(1, "https://a.test/page")
+    s->run(
+        0,
+        "var log = []; navigator.locks.request('n', () => new Promise(() => {})).catch((e) => { log.push(e.name) }); 0",
+    )
+    s->settle()
+    s->run(
+        1,
+        "var log = []; navigator.locks.request('n', { steal: true }, (l) => { log.push(l.mode) }); 0",
+    )
+    s->settle()
+    testing::expect(s->run(0, "log.join()") == "AbortError")
+    testing::expect(s->run(1, "log.join()") == "exclusive")
+}
+
+test "a tab hears of the cookies of another" {
+    var s = Street.open()
+    s->visit(1, "https://a.test/page")
+    s->run(
+        0,
+        "var log = []; cookieStore.onchange = (e) => { log.push(...e.changed.map((c) => c.name + c.value), ...e.deleted.map((c) => '-' + c.name)) }; 0",
+    )
+    s->run(1, "document.cookie = 'a=1'; 0")
+    s->settle()
+    s->run(1, "document.cookie = 'a=2'; document.cookie = 'b=1; path=/elsewhere'; 0")
+    s->settle()
+    s->run(1, "document.cookie = 'a=; max-age=0'; 0")
+    s->settle()
+    testing::expect(s->run(0, "log.join()") == "a1,a2,-a")
+}

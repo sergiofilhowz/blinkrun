@@ -1,0 +1,87 @@
+// Translucent pictures over a colour, where each rounding shows. The numbers are the red and green
+// of a row of px that a canvas of Chromium's gives.
+
+import gfx::raster
+import std::testing
+
+// Magenta that lets more or less through, 5×2 px.
+const VEIL: [10]u32 = [8, 60, 200, 120, 31, 90, 17, 143, 5, 77]
+
+fn veil() Surface {
+    var out = Surface.new(5, 2)
+    for i in 0..<10 {
+        out.pixels[i] = pack(VEIL[i], 0, VEIL[i], VEIL[i])
+    }
+    return out
+}
+
+fn veiled_page() Painter {
+    var p = Painter.new(16, 4)
+    p->fill_rect(area(0.0, 0.0, 16.0, 4.0), ink(0x14C85A, 1.0))
+    return p
+}
+
+fn tiled_page(repeat_y: bool, alpha: f32) Painter {
+    var p: Painter = veiled_page()
+    let image: u32 = p->add_image(veil())
+    let id: u32 = p->add_pattern(
+        Pattern{
+            image: image,
+            matrix: raster::Matrix{ a: 1.3, b: 0.0, c: 0.0, d: 3.0, e: 0.7, f: -1.0 },
+            repeat_y: repeat_y,
+            ..
+        },
+    )
+    p->fill_rect(area(0.4, 0.0, 15.0, 4.0), Paint.shaded(id, alpha))
+    return p
+}
+
+fn drawn_page(m: raster::Matrix, smooth: bool) Painter {
+    var p: Painter = veiled_page()
+    p->set_matrix(m)
+    var paint: Paint = Paint.solid(Color{ r: 0.0, g: 0.0, b: 0.0, a: 0.77 })
+    paint.smooth = smooth
+    let all: raster::Rect = area(0.0, 0.0, 5.0, 2.0)
+    let sampling = Sampling{ quality: Quality.Low, apart: false, live: true }
+    p->draw_image(veil(), all, all, sampling, paint)
+    return p
+}
+
+fn (p: Painter).expect_row(red: [16]u32, green: [16]u32) {
+    for x in 0..<16 {
+        let px: u32 = p.target.pixels[16 + x]
+        testing::expect((px & 255) == red[x])
+        testing::expect(((px >> 8) & 255) == green[x])
+    }
+}
+
+test "a pattern that repeats one way is rounded once, over what lies below" {
+    tiled_page(false, 1.0).expect_row(
+        [44, 54, 61, 144, 148, 89, 64, 55, 57, 96, 183, 113, 76, 59, 54, 36],
+        [180, 171, 165, 95, 91, 141, 163, 170, 168, 136, 61, 121, 152, 167, 171, 186],
+    )
+    tiled_page(false, 0.3).expect_row(
+        [27, 30, 32, 57, 58, 41, 33, 31, 31, 43, 69, 48, 37, 32, 30, 25],
+        [194, 191, 190, 168, 167, 182, 189, 191, 190, 181, 158, 176, 186, 190, 191, 196],
+    )
+}
+
+test "an upright pattern that repeats both ways is rounded down at each step" {
+    tiled_page(true, 0.3).expect_row(
+        [26, 29, 31, 55, 60, 41, 32, 30, 31, 42, 70, 49, 36, 31, 29, 24],
+        [194, 192, 189, 169, 165, 182, 189, 191, 190, 181, 157, 175, 185, 190, 192, 196],
+    )
+}
+
+test "pictures with an alpha, px on px and turned" {
+    let beside = raster::Matrix{ a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: 3.0, f: 0.0 }
+    drawn_page(beside, false).expect_row(
+        [20, 20, 20, 83, 32, 121, 23, 74, 20, 20, 20, 20, 20, 20, 20, 20],
+        [200, 200, 200, 146, 189, 114, 197, 153, 200, 200, 200, 200, 200, 200, 200, 200],
+    )
+    let sheared = raster::Matrix{ a: 2.0, b: 0.1, c: 0.1, d: 2.0, e: 1.0, f: -1.0 }
+    drawn_page(sheared, true).expect_row(
+        [20, 65, 62, 49, 60, 108, 120, 82, 60, 60, 60, 24, 20, 20, 20, 20],
+        [200, 162, 164, 175, 166, 125, 115, 147, 166, 166, 166, 197, 200, 200, 200, 200],
+    )
+}

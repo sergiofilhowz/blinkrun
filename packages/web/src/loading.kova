@@ -1,0 +1,938 @@
+import charset
+import dom
+import dom::html
+import dom::names
+import jsvm
+import net::fetch
+import net::url
+import std
+import std::mem
+
+// How the document of a page comes to be: the parser, the scripts that hold it up, and the way to
+// `load`.
+
+pub enum Phase implements std::Equality {
+    // The parser reads, or waits for text or for a script.
+    Parsing,
+    // The document is there; scripts with `defer` and modules have their turn.
+    Deferred,
+    // `DOMContentLoaded` was; what is still loading holds back `load`.
+    Waiting,
+    Complete,
+}
+
+pub struct Loading {
+    parser: ?html::Parser,
+    pub phase: Phase,
+    decoder: charset::Decoder,
+    // The load whose body is the document, 0 when nothing comes from there.
+    source: u32,
+    // No more text will come.
+    closed: bool,
+    // The parser is on the stack.
+    running: bool,
+    // `document.open` made the parser: only `document.close` ends it.
+    opened: bool,
+    // The page went elsewhere, or was stopped, while it was read: what is written into it from then
+    // on is lost.
+    is_cut: bool,
+    // For each script of the parser on the stack: what the network brought after it, once it
+    // writes.
+    rests: List<?html::Rest>,
+    // A task that looks at the phase waits.
+    posted: bool,
+    // `load` is over and the element around the frame has not heard of it.
+    owes_load: bool = false,
+    // `load` is being heard, and a document that `open()` made meanwhile, which has none of its
+    // own.
+    in_load: bool = false,
+    // How many documents began here.
+    openings: u32 = 0,
+    is_quiet: bool = false,
+    // What others hold back `load` with.
+    holds: u32,
+    // The styles have been worked out for `load`.
+    is_dressed: bool,
+    // The document is plain text, or XML that is read once it is whole.
+    is_plain: bool,
+    // The first bytes wait in `held` until the encoding of the document is known.
+    is_undecided: bool,
+    held: List<u8>,
+    // The server named an encoding.
+    is_declared: bool,
+    is_xml: bool,
+    whole: String,
+    // An XML document whose scripts run as they are read.
+    xml: ?XmlParse,
+    // Markup that ends a document that is shown as text.
+    tail: String,
+    // The document shows a picture.
+    picture: ?PictureDocument,
+    pub times: LoadTimes,
+    // How many bytes the document came in.
+    pub size: f64,
+    pub weight: ?Weight,
+    // What came before its bytes; null for a document that needed no request.
+    pub answer: ?fetch::Answer,
+    // `PendingNavigation.by_owner`, until the page around this frame has noted it.
+    by_owner: ?f64,
+    // Where it was asked for: a redirect may have led elsewhere.
+    wanted: ?url::Url,
+}
+
+// Milliseconds since 1970, 0 for what has not been: `performance.timing`.
+pub struct LoadTimes implements std::Equality {
+    pub started: f64 = 0.0,
+    pub requested: f64 = 0.0,
+    pub answered: f64 = 0.0,
+    pub ended: f64 = 0.0,
+    pub parsing: f64 = 0.0,
+    pub interactive: f64 = 0.0,
+    pub content_loaded: f64 = 0.0,
+    pub content_loaded_end: f64 = 0.0,
+    pub complete: f64 = 0.0,
+    pub load: f64 = 0.0,
+    pub load_end: f64 = 0.0,
+}
+
+// `document.write` for documents that no window shows.
+pub struct WrittenDocument {
+    document: u32,
+    parser: html::Parser,
+}
+
+pub fn Loading.new() Loading {
+    return Loading{
+        parser: null,
+        phase: Phase.Complete,
+        decoder: charset::Decoder.new(charset::UTF_8, false, false),
+        source: 0,
+        closed: true,
+        running: false,
+        opened: false,
+        is_cut: false,
+        rests: List<?html::Rest>.new(),
+        posted: false,
+        holds: 0,
+        is_dressed: false,
+        is_plain: false,
+        is_undecided: false,
+        held: List<u8>.new(),
+        is_declared: false,
+        is_xml: false,
+        whole: "",
+        xml: null,
+        tail: "",
+        picture: null,
+        times: LoadTimes{ .. },
+        size: 0.0,
+        weight: null,
+        answer: null,
+        by_owner: null,
+        wanted: null,
+        ..
+    }
+}
+
+// Whether `load` has been, or will never be. While it is fired it isn't over.
+fn (l: Loading).is_over() bool {
+    return l.phase == Phase.Complete && (l.times.load == 0.0 || l.times.load_end > 0.0)
+}
+
+fn (l: Loading).has_parser() bool {
+    return l.parser != null || l.xml != null
+}
+
+pub fn (l: Loading).is_parsing() bool {
+    return l.phase == Phase.Parsing
+}
+
+// ---- text -------------------------------------------------------------------------------------------------
+
+// Begins the document: an empty tree that text will come for.
+fn (p: mut Page)->begin_document(charset: charset::Encoding, source: u32) {
+    p.loading.parser = html::Parser.new(p.document, p.options.scripts)
+    for i in 0..<p.custom.definitions.len() {
+        p->tell_parser_of(i)
+    }
+    p.loading.phase = Phase.Parsing
+    p.loading.decoder = charset::Decoder.new(charset, false, false)
+    p.loading.source = source
+    p.loading.closed = false
+    p.loading.opened = false
+    p.loading.is_cut = false
+    p.loading.openings += 1
+    p.loading.is_quiet = false
+    p.loading.is_dressed = false
+    p.loading.times.parsing = p.clock.time()
+    let state: mut DocumentState = mut p.documents->at(p.document)
+    state.ready = "loading"
+    state.charset = charset::document_name(charset)
+}
+
+// Bytes of the document from the network.
+fn (p: mut Page)->feed_document(vm: mut jsvm::Vm, bytes: []u8, last: bool) {
+    p.loading.size += f64(bytes.len())
+    if p.loading.picture != null {
+        p->feed_picture(mut vm, bytes, last)
+        return
+    }
+    if p.loading.is_undecided {
+        p.loading.held->append(bytes)
+        let held: List<u8> = mem::replace(mut p.loading.held, List<u8>.new())
+        if !p->decide_charset(held, last) {
+            p.loading.held = own held
+            return
+        }
+        p.loading.is_undecided = false
+        p->read_document(mut vm, held, last)
+        return
+    }
+    p->read_document(mut vm, bytes, last)
+}
+
+fn (p: mut Page)->read_document(vm: mut jsvm::Vm, bytes: []u8, last: bool) {
+    if p.loading.is_cut {
+        // It still comes to its end.
+        if last {
+            p.loading.source = 0
+            p.loading.times.ended = p.clock.time()
+        }
+        return
+    }
+    var text: String = next_text(mut p.loading.decoder, bytes, last)
+    if p.loading.is_xml {
+        p.loading.whole->append(text)
+        if last {
+            p->read_whole_xml(mut vm)
+        }
+        return
+    }
+    if p.loading.is_plain {
+        text = escape_markup(text)
+        if last {
+            text->append(p.loading.tail)
+        }
+    }
+    p->feed_text(text, last)
+    p->run_parser(mut vm)
+}
+
+fn (p: mut Page)->read_whole_xml(vm: mut jsvm::Vm) {
+    let text: String = mem::replace(mut p.loading.whole, "")
+    p.loading.closed = true
+    p.loading.source = 0
+    var parse: XmlParse = p->begin_xml_parse(p.document, text)
+    parse.stops = true
+    p.loading.xml = own parse
+    p->run_parser(mut vm)
+}
+
+fn (p: mut Page)->feed_text(text: String, last: bool) {
+    if p.loading.parser != null {
+        p.loading.parser->write(text)
+        if last {
+            p.loading.parser->finish()
+        }
+    }
+    if last {
+        p.loading.closed = true
+        p.loading.source = 0
+        p.loading.times.ended = p.clock.time()
+    }
+}
+
+// ---- the p.loading.parser --------------------------------------------------------------------------------------------------
+
+// Reads on for as long as nothing holds it up. The scripts it meets run from here.
+pub fn (p: mut Page)->run_parser(vm: mut jsvm::Vm) {
+    if p.loading.running || p.loading.phase != Phase.Parsing {
+        return
+    }
+    p.loading.running = true
+    let done: bool = p->parse_on(mut vm)
+    p.loading.running = false
+    if done {
+        p->end_parsing(mut vm)
+    }
+}
+
+// True at the end of the document.
+fn (p: mut Page)->parse_on(vm: mut jsvm::Vm) bool {
+    for {
+        if !p->run_blocking_script(mut vm) {
+            return false
+        }
+        if p.loading.xml != null {
+            if p->parse_xml_on(mut vm) {
+                return true
+            }
+            continue
+        }
+        if p.loading.parser == null {
+            return false
+        }
+        let step: html::Step = p.loading.parser->run(mut p.dom)
+        p->parser_made(mut vm)
+        p.observers.apart = true
+        p.custom.by_parser = true
+        p->changed(mut vm)
+        p.custom.by_parser = false
+        p.observers.apart = false
+        match step {
+            html::Step.NeedInput => return false
+            html::Step.Done => return true
+            html::Step.Custom => {
+                let node: u32 = step.node
+                let stage: html::CustomStage = step.stage
+                if !p->parsed_custom(mut vm, node, stage) {
+                    return false
+                }
+            }
+            html::Step.Script => {
+                let node: u32 = step.node
+                if !p->parser_waits(mut vm) {
+                    return false
+                }
+                p.loading.rests->push(null)
+                p->prepare_script(mut vm, node, true)
+                p->give_rest_back()
+            }
+        }
+    }
+}
+
+// Reads XML up to its next script and runs that, unless it has to wait; true at the end of the
+// document.
+fn (p: mut Page)->parse_xml_on(vm: mut jsvm::Vm) bool {
+    let taken: ?XmlParse = mem::replace(mut p.loading.xml, null)
+    if taken == null {
+        return false
+    }
+    var parse: XmlParse = own taken
+    p->read_xml(mut parse)
+    let script: u32 = parse.script
+    if script == 0 {
+        p->end_xml_parse(own parse)
+    } else {
+        p.loading.xml = own parse
+    }
+    p->parser_made(mut vm)
+    p.observers.apart = true
+    p->changed(mut vm)
+    p.observers.apart = false
+    if script == 0 {
+        return true
+    }
+    if p->parser_waits(mut vm) {
+        p->prepare_script(mut vm, script, true)
+    }
+    return false
+}
+
+// Microtasks have a turn before the parser runs a script. None of the document is at it: what they
+// write goes into one of its own, and this one is over then.
+fn (p: mut Page)->parser_waits(vm: mut jsvm::Vm) bool {
+    let openings: u32 = p.loading.openings
+    p.loading.running = false
+    p->checkpoint(mut vm)
+    if p.loading.openings != openings || !p.loading.has_parser() {
+        return false
+    }
+    p.loading.running = true
+    return true
+}
+
+fn (p: mut Page)->parser_made(vm: mut jsvm::Vm) {
+    p->born_since(mut vm, p.seen_mutations, true)
+}
+
+// A parser's elements came with their attributes: those leave no records. The scripts of the page's
+// parser are its own to run.
+fn (p: mut Page)->born_since(vm: mut jsvm::Vm, since: u64, runs_scripts: bool) {
+    var at: u64 = since
+    for at < p.dom.drained + u64(p.dom.mutations.len()) {
+        let record: dom::Mutation = p.dom.mutations[usize(at - p.dom.drained)]
+        at += 1
+        match record {
+            dom::Mutation.Inserted => {
+                let node: u32 = record.node
+                if p.dom.is_element(node) {
+                    if runs_scripts && p.dom.node(node).name == names::SCRIPT {
+                        p.scripts->mark_parsed(node)
+                    }
+                    p->element_born(mut vm, node)
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+// ---- document.write --------------------------------------------------------------------------------------------------
+
+// The script the parser stopped at is done: after what it wrote comes what the network brought.
+fn (p: mut Page)->give_rest_back() {
+    let rest: ??html::Rest = p.loading.rests->pop()
+    if rest == null {
+        return
+    }
+    let taken: ?html::Rest = rest
+    if taken == null {
+        return
+    }
+    if p.loading.parser != null {
+        p.loading.parser->give_rest(taken)
+    }
+}
+
+fn (p: mut Page)->write_document(
+    vm: mut jsvm::Vm,
+    document: u32,
+    text: String,
+    where: u32,
+) !jsvm::Thrown {
+    if !p.is_html_document(document) {
+        return p->fail(mut vm, where, "InvalidStateError", "Only HTML documents support write().")
+    }
+    try p->may_write(mut vm, document, where, "write")
+    if document != p.document {
+        p->write_elsewhere(mut vm, document, text)
+        return
+    }
+    if p.loading.is_cut {
+        return
+    }
+    if p.loading.phase != Phase.Parsing || (!p.loading.running && !p.loading.opened) {
+        if p.scripts.is_foreign_running() {
+            p->warn(
+                "Failed to execute 'write' on 'Document': It isn't possible to write into a document from an asynchronously-loaded external script unless it is explicitly opened.",
+            )
+            return
+        }
+        if p.leaving {
+            return
+        }
+        p->open_document(mut vm)
+    }
+    p->hold_rest()
+    if p.loading.parser == null {
+        return
+    }
+    p.loading.parser->write(text)
+    if p.scripts.has_blocking() {
+        return
+    }
+    // The p.loading.parser may be on the stack with the script that writes: its loop goes on here.
+    let was: bool = p.loading.running
+    p.loading.running = true
+    p->parse_on(mut vm)
+    p.loading.running = was
+}
+
+// Takes away what comes after the running script, at its first `write`.
+fn (p: mut Page)->hold_rest() {
+    let depth: usize = p.loading.rests.len()
+    if depth == 0 || p.loading.rests[depth - 1] != null {
+        return
+    }
+    if p.loading.parser != null {
+        p.loading.rests[depth - 1] = p.loading.parser->take_rest()
+    }
+}
+
+fn (p: mut Page)->write_elsewhere(vm: mut jsvm::Vm, document: u32, text: String) {
+    if p.writer_of(document) == null {
+        let parts: ?MadeParts = p.documents.at(document).made
+        if parts == null {
+            p->open_elsewhere(document)
+        } else {
+            let parser = html::Parser.resume(document, parts.html, parts.head, parts.body)
+            p.documents->at(document).made = null
+            p.written->push(WrittenDocument{ document: document, parser: own parser })
+        }
+    }
+    let at: ?usize = p.writer_of(document)
+    if at == null {
+        return
+    }
+    p.written[at].parser->write(text)
+    let since: u64 = p.dom.drained + u64(p.dom.mutations.len())
+    p->read_elsewhere(at)
+    p->born_since(mut vm, since, false)
+}
+
+fn (p: Page).writer_of(document: u32) ?usize {
+    return p.written.index_where(fn(it: WrittenDocument) bool {
+        return it.document == document
+    })
+}
+
+// `open()` for a document in no window.
+fn (p: mut Page)->open_elsewhere(document: u32) {
+    let at: ?usize = p.writer_of(document)
+    if at != null {
+        p.written->remove_at(at)
+    }
+    p->remove_children(document)
+    p.dom.documents->at(document).quirks = dom::Quirks.No
+    p.written->push(
+        WrittenDocument{ document: document, parser: html::Parser.new(document, false) },
+    )
+    let state: mut DocumentState = mut p.documents->at(document)
+    state.ready = "loading"
+    state.made = null
+}
+
+// Nobody runs the scripts of such a document: reading goes on after them.
+fn (p: mut Page)->read_elsewhere(at: usize) {
+    for {
+        let step: html::Step = p.written[at].parser->run(mut p.dom)
+        match step {
+            html::Step.Script, html::Step.Custom => {}
+            _ => return
+        }
+    }
+}
+
+// Empties the document for text to come: `document.open()`.
+fn (p: mut Page)->open_document(vm: mut jsvm::Vm) {
+    if p.loading.running || (p.loading.opened && p.loading.phase == Phase.Parsing) {
+        return
+    }
+    // What scripts asked for still comes, and scripts that run when they are there do.
+    let source: ?usize = p.loads.find(p.loading.source)
+    if source != null {
+        p.io->push(IoRequest.Cancel{ id: p.loading.source })
+        p.loads.items->remove_at(source)
+    }
+    p.loading.source = 0
+    p.navigation_scripts->clear()
+    p->drop_parser()
+    p.listeners->forget(WINDOW_TARGET)
+    p->forget_listeners(p.document)
+    p->remove_children(p.document)
+    p->changed(mut vm)
+    p->take_address_of_caller()
+    let encoding: String = p.documents.at(p.document).charset.clone()
+    p.dom.documents->at(p.document).quirks = dom::Quirks.No
+    p->begin_document(charset::UTF_8, 0)
+    p.documents->at(p.document).charset = own encoding
+    if p.is_srcdoc {
+        p->begin_standard()
+    }
+    p.loading.opened = true
+    p.loading.is_quiet = p.loading.in_load
+}
+
+// Those of all nodes of a tree, shadow trees too.
+fn (p: mut Page)->forget_listeners(root: u32) {
+    var at: u32 = root
+    for at != 0 {
+        p.listeners->forget(Target.node(at))
+        if p.dom.shadows.len() > 0 && p.dom.node(at).shadow != 0 {
+            p->forget_listeners(p.dom.node(at).shadow)
+        }
+        at = p.dom.next_in_tree(at, root)
+    }
+}
+
+// Who opens a document of another window gives it the address of its own, without the fragment.
+fn (p: mut Page)->take_address_of_caller() {
+    let caller: ?Page = p.other_page(p.shared.caller)
+    if caller == null {
+        return
+    }
+    var address: url::Url = caller.address.clone()
+    address->set_hash("")
+    p->set_address(address)
+}
+
+// Whether the parser is making an element of a class right now: nobody may write meanwhile.
+fn (p: mut Page)->may_write(
+    vm: mut jsvm::Vm,
+    document: u32,
+    where: u32,
+    name: String,
+) !jsvm::Thrown {
+    if p.custom.locked > 0 && document == p.document {
+        return p->fail(
+            mut vm,
+            where,
+            "InvalidStateError",
+            "Custom Element constructor should not use ${name}().",
+        )
+    }
+}
+
+pub fn (p: mut Page)->document_write(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    text: List<jsvm::Value>,
+    where: u32,
+) !jsvm::Thrown {
+    var whole = ""
+    for piece in text {
+        whole->append(try vm->to_text(mut p, piece))
+    }
+    try p->write_document(mut vm, this, whole, where)
+}
+
+pub fn (p: mut Page)->document_writeln(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    text: List<jsvm::Value>,
+    where: u32,
+) !jsvm::Thrown {
+    var whole = ""
+    for piece in text {
+        whole->append(try vm->to_text(mut p, piece))
+    }
+    whole->append("\n")
+    try p->write_document(mut vm, this, whole, where)
+}
+
+pub fn (p: mut Page)->document_open(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    unused1: jsvm::Value,
+    unused2: jsvm::Value,
+    args: jsvm::Args,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    if args.count > 2 {
+        if this != p.document {
+            return p->fail(
+                mut vm,
+                where,
+                "InvalidAccessError",
+                "The document has no window associated.",
+            )
+        }
+        let name: String = try vm->to_text(mut p, unused2)
+        let features: String = try vm->to_text(mut p, vm.arg(args, 2))
+        let address: String = try vm->to_text(mut p, unused1)
+        return try p->open_window(mut vm, address, name, features, where)
+    }
+    if !p.is_html_document(this) {
+        return p->fail(mut vm, where, "InvalidStateError", "Only HTML documents support open().")
+    }
+    try p->may_write(mut vm, this, where, "open")
+    if this == p.document && !p.leaving && !p.loading.is_cut {
+        if p.navigation.pending != null {
+            p->drop_navigation()
+            p->stop_loads(mut vm)
+        }
+        p->open_document(mut vm)
+    } else if this != p.document {
+        p->open_elsewhere(this)
+        p->changed(mut vm)
+    }
+    return p->wrap_node(mut vm, this)
+}
+
+pub fn (p: mut Page)->document_close(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    where: u32,
+) !jsvm::Thrown {
+    if !p.is_html_document(this) {
+        return p->fail(mut vm, where, "InvalidStateError", "Only HTML documents support close().")
+    }
+    try p->may_write(mut vm, this, where, "close")
+    if this != p.document {
+        let at: ?usize = p.writer_of(this)
+        if at != null {
+            p.written[at].parser->finish()
+            p->read_elsewhere(at)
+            p.written->remove_at(at)
+        }
+        p.documents->at(this).ready = "complete"
+        return
+    }
+    if !p.loading.opened || p.loading.closed {
+        return
+    }
+    p.loading.closed = true
+    if p.loading.parser != null {
+        p.loading.parser->finish()
+    }
+    p->run_parser(mut vm)
+    // With nothing to wait for, `load` has been when this comes back.
+    for p.loading.parser == null && p.loading.posted {
+        p->advance(mut vm)
+    }
+}
+
+// The document of a frame before anything was loaded into it.
+fn (p: mut Page)->show_blank(vm: mut jsvm::Vm) {
+    html::parse(mut p.dom, p.document, "", p.options.scripts)
+    p->changed(mut vm)
+    p.origin = p.origin_for(p.address, false)
+    p->inherit_domain()
+    p->base_changed()
+    if p.options.is_of_secure && !p.has_parent {
+        // Its maker, whom the address asks about, is told to it only later.
+        p.fix_global(mut vm)
+    } else {
+        p->leave_out_secure(mut vm)
+    }
+    p->add_optional_members(mut vm)
+    p->enter_history(p.address.clone(), NavigationKind.Push, null)
+    p->run_outside_scripts(mut vm)
+}
+
+// Puts a whole document in place of the one there is: `page.setContent`.
+fn (p: mut Page)->replace_content(vm: mut jsvm::Vm, text: String) {
+    p->open_document(mut vm)
+    p->feed_text(text, true)
+    p->run_parser(mut vm)
+}
+
+// ---- the way to `load` --------------------------------------------------------------------------------------------------
+
+const STEP_ADVANCE: u32 = 7
+
+// Something that held the document up is gone, or may be: looks again, in a task that goes before
+// all others. Chromium goes from the end of the text through the deferred scripts and
+// `DOMContentLoaded` to `load` in one piece as long as nothing holds it up, and no message or timer
+// that a script asked for comes in between.
+pub fn (p: mut Page)->advance_soon() {
+    if p.loading.posted || p.loading.phase == Phase.Complete {
+        return
+    }
+    p.loading.posted = true
+    p->post_first(STEP_ADVANCE)
+}
+
+fn (p: mut Page)->set_ready(vm: mut jsvm::Vm, state: String) {
+    p.documents->at(p.document).ready = state.clone()
+    p->fire(mut vm, Target.node(p.document), CLASS_EVENT, p.names.readystatechange, EVENT_PLAIN)
+}
+
+fn (p: mut Page)->end_parsing(vm: mut jsvm::Vm) {
+    p.loading.parser = null
+    p.loading.xml = null
+    p.loading.phase = Phase.Deferred
+    p.loading.times.interactive = p.clock.time()
+    p->set_ready(mut vm, "interactive")
+    p->advance_soon()
+}
+
+fn (p: mut Page)->advance(vm: mut jsvm::Vm) {
+    p.loading.posted = false
+    match p.loading.phase {
+        Phase.Parsing => p->run_parser(mut vm)
+        Phase.Deferred => {
+            match p->run_deferred_script(mut vm) {
+                Deferred.Waits => {}
+                Deferred.Ran => p->advance_soon()
+                Deferred.None => p->content_loaded(mut vm)
+            }
+        }
+        Phase.Waiting => {
+            if !p.is_held_back() {
+                // The images and fonts of the styles in use hold it back too, and only styles that
+                // somebody works out ask for them.
+                if !p.loading.is_dressed {
+                    p.loading.is_dressed = true
+                    p->ensure_layout()
+                    if p.is_held_back() {
+                        return
+                    }
+                }
+                p->complete(mut vm)
+            }
+        }
+        Phase.Complete => {}
+    }
+}
+
+fn (p: mut Page)->content_loaded(vm: mut jsvm::Vm) {
+    p.loading.phase = Phase.Waiting
+    p.loading.times.content_loaded = p.clock.time()
+    p->fire(
+        mut vm,
+        Target.node(p.document),
+        CLASS_EVENT,
+        p.names.dom_content_loaded,
+        EventFlags{ bubbles: true, .. },
+    )
+    p.loading.times.content_loaded_end = p.clock.time()
+    p->show_fragment(mut vm, false)
+    // What scripts change from now on, in `load` at the earliest, has a style to move from.
+    p->ensure_style()
+    p->open_service_messages()
+    p.events->push(PageEvent.Loaded{ frame: p.frame, state: LoadState.DomContentLoaded })
+    p->advance_soon()
+}
+
+// Holds back `load` until `release_load`, for what no request stands for.
+pub fn (p: mut Page)->hold_load() {
+    p.loading.holds += 1
+}
+
+pub fn (p: mut Page)->release_load() {
+    // A document that was opened anew since then is held back by nothing of the old one.
+    if p.loading.holds > 0 {
+        p.loading.holds -= 1
+    }
+    p->advance_soon()
+}
+
+const STEP_RELEASE_LOAD: u32 = 49
+
+// Posts an event for an element that the document's `load` comes after.
+fn (p: mut Page)->post_before_load(node: u32, kind: u32) {
+    p->post_fire(Target.node(node), CLASS_EVENT, kind, EVENT_PLAIN)
+    p->hold_load()
+    p->post(STEP_RELEASE_LOAD, 0, 0, jsvm::UNDEFINED)
+}
+
+// Whether something still loads that `load` waits for.
+fn (p: Page).is_held_back() bool {
+    if (
+        p.loading.holds > 0
+        || p.loads.holding() > 0
+        || p.scripts.is_waiting()
+        || p.new_frames.len() > 0
+        || p.navigation_scripts.len() > 0
+    ) {
+        return true
+    }
+    for child in p.children {
+        if (
+            child.tab.page.loading.phase != Phase.Complete
+            || child.tab.page.navigation_scripts.len() > 0
+            || child.tab.page.loading.in_load
+            || child.tab.page.navigation.holds_parent()
+        ) {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether the event is over as well: `Document::LoadEventFinished`. An empty document that nobody
+// loads has none to wait for.
+fn (p: Page).has_loaded() bool {
+    let times: LoadTimes = p.loading.times
+    return p.loading.phase == Phase.Complete && (times.load == 0.0 || times.load_end != 0.0)
+}
+
+fn (p: mut Page)->complete(vm: mut jsvm::Vm) {
+    p->show_fragment(mut vm, true)
+    p.loading.phase = Phase.Complete
+    p.loading.times.complete = p.clock.time()
+    p->set_ready(mut vm, "complete")
+    // Opened in its own `load`: there is no second one, and the element around the frame hears of
+    // the one that still runs.
+    if p.loading.is_quiet {
+        p->fonts_may_go_on()
+        return
+    }
+    p.loading.times.load = p.clock.time()
+    p.loading.times.load_end = 0.0
+    p.loading.in_load = true
+    p->fire_for_document(mut vm, CLASS_EVENT, p.names.load, EVENT_PLAIN)
+    // A frame's is over when the element around it has heard of it.
+    if p.has_parent {
+        p.loading.owes_load = true
+    } else {
+        p.loading.in_load = false
+    }
+    p.loading.times.load_end = p.clock.time()
+    p->tell_of_navigation()
+    p.events->push(PageEvent.Loaded{ frame: p.frame, state: LoadState.Load })
+    let shown: u32 = p.dom.atoms->intern("pageshow")
+    p->fire_for_document(
+        mut vm,
+        CLASS_PAGE_TRANSITION_EVENT,
+        shown,
+        EventFlags{ bubbles: true, cancelable: true, .. },
+    )
+    p->begin_refresh()
+    p->fonts_may_go_on()
+}
+
+// Forgets the parser and all that was asked for: `window.stop()`, and before another document.
+fn (p: mut Page)->stop_loading() {
+    for load in p.loads.items.clone() {
+        if !load.survives {
+            p.io->push(IoRequest.Cancel{ id: load.id })
+        }
+    }
+    p.loads.items->clear()
+    p.scripts->stop()
+    p.loading.parser = null
+    p.loading.xml = null
+    p.loading.source = 0
+    p.loading.rests->clear()
+    p.loading.closed = true
+}
+
+pub fn (p: mut Page)->window_stop(vm: mut jsvm::Vm) {
+    p->drop_navigation()
+    p.navigation_scripts->clear()
+    p->cut_short(mut vm)
+    p->stop_loads(mut vm)
+    for frame in p.child_frames() {
+        let at: ?usize = p.child_of_frame(frame)
+        if at != null {
+            p->dive(mut vm, at)
+            p->window_stop(mut vm)
+            p->rise(mut vm)
+        }
+    }
+}
+
+// The same, and whoever asked for something hears that it doesn't come.
+fn (p: mut Page)->stop_loads(vm: mut jsvm::Vm) {
+    let stopped: List<Load> = p.loads.items.clone()
+    p->stop_loading()
+    for load in stopped {
+        if load.owner == LoadOwner.Data {
+            p->post(STEP_STOPPED, load.id, load.about, jsvm::UNDEFINED)
+        } else if load.owner == LoadOwner.Graphics {
+            let event = IoEvent.Failed{ id: load.id, text: "net::ERR_ABORTED" }
+            p->pass_on(mut vm, load.owner, load.about, event)
+        }
+    }
+}
+
+// The page is sent elsewhere by a script or a link, or is stopped, before it had loaded. What
+// hasn't been read of it never is, whatever comes of that, scripts that wait for their turn have
+// none, and neither `DOMContentLoaded` nor `load` tells of an end.
+fn (p: mut Page)->cut_short(vm: mut jsvm::Vm) {
+    if p.loading.phase == Phase.Complete {
+        return
+    }
+    p.loading.is_cut = p.loading.phase == Phase.Parsing
+    p->drop_parser()
+    p.loading.phase = Phase.Complete
+    p->drop_refresh()
+    // The frame around it waits no longer, but hears no `load`.
+    p.navigation.fell_through = true
+    p->set_ready(mut vm, "complete")
+    p->open_service_messages()
+    p->fonts_may_go_on()
+}
+
+// Lets go of the parser, with the scripts that had a turn in what it reads.
+fn (p: mut Page)->drop_parser() {
+    p.loading.parser = null
+    p.loading.xml = null
+    p.loading.rests->clear()
+    p.loading.closed = true
+    var at: usize = 0
+    for at < p.scripts.pending.len() {
+        let it: PendingScript = p.scripts.pending[at]
+        if it.order == ScriptOrder.Blocking || it.order == ScriptOrder.Deferred {
+            let id: u32 = it.id
+            p.scripts.pending->remove_at(at)
+            p->forget_script(id)
+        } else {
+            at += 1
+        }
+    }
+}

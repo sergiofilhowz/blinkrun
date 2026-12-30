@@ -1,0 +1,508 @@
+// The edges of a path for the sweep in `fill.kova`: lines, and curves that turn into lines as the
+// sweep moves down. They follow Skia's analytic edges to the bit where px depend on it: numbers are
+// in 1/65536 px, the ends of lines lie on quarters of a px in y, and curves are walked by forward
+// differences.
+
+import std
+import std::math
+
+const ONE: i64 = 65536
+const QUARTER_PX: i64 = 16384
+// Stands for "never" and for the steepness of an upright line.
+const FAR: i64 = 0x7FFFFFFF
+
+enum Course implements std::Equality {
+    Line,
+    Quad,
+    Cubic,
+}
+
+struct Edge implements std::Equality, std::Order {
+    x: i64,
+    // What x gains in a row.
+    dx: i64,
+    upper_x: i64,
+    y: i64,
+    upper_y: i64,
+    lower_y: i64,
+    // Rows in a px of x, without a sign.
+    dy: i64,
+    winding: i32,
+    course: Course,
+    // Lines left of the curve.
+    left: i32,
+    shift: i64,
+    down_shift: i64,
+    // Where the curve is, its differences, and where it ends.
+    cx: i64,
+    cy: i64,
+    cdx: i64,
+    cdy: i64,
+    cddx: i64,
+    cddy: i64,
+    cdddx: i64,
+    cdddy: i64,
+    last_x: i64,
+    last_y: i64,
+    snapped_x: i64,
+    snapped_y: i64,
+}
+
+// What came of joining two upright lines: they stay two, the first stands for both, or they cancel
+// out.
+enum Joint {
+    None,
+    Whole,
+    Nothing,
+}
+
+fn (e: Edge).is_upright() bool {
+    return e.course == Course.Line && e.dx == 0
+}
+
+fn (e: mut Edge)->joined_with(next: Edge) Joint {
+    if e.x != next.x {
+        return Joint.None
+    }
+    if e.winding == next.winding {
+        if next.lower_y == e.upper_y {
+            e.upper_y = next.upper_y
+            e.y = e.upper_y
+            return Joint.Whole
+        }
+        if next.upper_y == e.lower_y {
+            e.lower_y = next.lower_y
+            return Joint.Whole
+        }
+        return Joint.None
+    }
+    if next.upper_y == e.upper_y {
+        if next.lower_y == e.lower_y {
+            return Joint.Nothing
+        }
+        if next.lower_y < e.lower_y {
+            e.upper_y = next.lower_y
+        } else {
+            e.upper_y = e.lower_y
+            e.lower_y = next.lower_y
+            e.winding = next.winding
+        }
+        e.y = e.upper_y
+        return Joint.Whole
+    }
+    if next.lower_y == e.lower_y {
+        if next.upper_y > e.upper_y {
+            e.lower_y = next.upper_y
+        } else {
+            e.lower_y = e.upper_y
+            e.upper_y = next.upper_y
+            e.y = e.upper_y
+            e.winding = next.winding
+        }
+        return Joint.Whole
+    }
+    return Joint.None
+}
+
+fn snap(y: i64) i64 {
+    return ((y + ONE / 8) >> 14) << 14
+}
+
+fn times(a: i64, b: i64) i64 {
+    return (a * b) >> 16
+}
+
+fn round_up(x: i64) i64 {
+    return (x + ONE - 1) & ~(ONE - 1)
+}
+
+fn magnitude(x: i64) i64 {
+    if x < 0 {
+        return -x
+    }
+    return x
+}
+
+// The quotient of two lengths in 1/64 px, in 1/65536. Skia multiplies by inverses from a table
+// where it can, which falls short by a hair; that decides ties when x is rounded to sixteenths.
+fn quotient(a: i64, b: i64) i64 {
+    let divisor: i64 = magnitude(b)
+    if divisor >= 8 && divisor < 1024 && magnitude(a) < 4096 {
+        return (a * ((i64(1) << 22) / b)) >> 6
+    }
+    return (a << 16) / b
+}
+
+// In 1/256 px, the fraction beyond cut off. That happens to places on the surface, before they are
+// counted from the left of the region.
+fn fine(x: f32) i64 {
+    return i64(math::clamp(x, -4.0e6, 4.0e6) * 256.0)
+}
+
+fn Edge.blank() Edge {
+    return Edge{
+        x: 0,
+        dx: 0,
+        upper_x: 0,
+        y: 0,
+        upper_y: 0,
+        lower_y: 0,
+        dy: FAR,
+        winding: 1,
+        course: Course.Line,
+        left: 0,
+        shift: 0,
+        down_shift: 0,
+        cx: 0,
+        cy: 0,
+        cdx: 0,
+        cdy: 0,
+        cddx: 0,
+        cddy: 0,
+        cdddx: 0,
+        cdddy: 0,
+        last_x: 0,
+        last_y: 0,
+        snapped_x: 0,
+        snapped_y: 0,
+    }
+}
+
+// These count x from `left`, which is in 1/256 px. Null for a line that stays between two quarters.
+fn (p: Point).line_edge(q: Point, left: i64) ?Edge {
+    var x0: i64 = (fine(p.x) - left) << 8
+    var y0: i64 = snap(fine(p.y) << 8)
+    var x1: i64 = (fine(q.x) - left) << 8
+    var y1: i64 = snap(fine(q.y) << 8)
+    var e: Edge = Edge.blank()
+    if y0 > y1 {
+        let x: i64 = x0
+        x0 = x1
+        x1 = x
+        let y: i64 = y0
+        y0 = y1
+        y1 = y
+        e.winding = -1
+    }
+    if y0 == y1 {
+        return null
+    }
+    let slope: i64 = quotient((x1 - x0) >> 10, (y1 - y0) >> 10)
+    if !e->set_line(x0, y0, x1, y1, slope) {
+        return null
+    }
+    let dx: i64 = (x1 - x0) >> 10
+    if dx != 0 && slope != 0 {
+        e.dy = magnitude(quotient((y1 - y0) >> 10, dx))
+    }
+    return e
+}
+
+fn (e: mut Edge)->set_line(from_x: i64, from_y: i64, to_x: i64, to_y: i64, slope: i64) bool {
+    let x0: i64
+    var y0: i64 = from_y
+    let x1: i64
+    var y1: i64 = to_y
+    if y0 > y1 {
+        x0 = to_x
+        x1 = from_x
+        y0 = to_y
+        y1 = from_y
+        e.winding = -e.winding
+    } else {
+        x0 = from_x
+        x1 = to_x
+    }
+    let dy: i64 = (y1 - y0) >> 10
+    if dy == 0 {
+        return false
+    }
+    let dx: i64 = (x1 - x0) >> 10
+    e.x = x0
+    e.dx = slope
+    e.upper_x = x0
+    e.y = y0
+    e.upper_y = y0
+    e.lower_y = y1
+    // For the lines of curves Skia takes the inverse of a slope cut to 1/64, which can be a few
+    // hundredths off.
+    let steepness: i64 = magnitude(slope >> 10)
+    if dx == 0 || steepness == 0 {
+        e.dy = FAR
+    } else if steepness < 1024 {
+        e.dy = (i64(1) << 22) / steepness
+    } else {
+        e.dy = magnitude(quotient(dy, dx))
+    }
+    return true
+}
+
+// How often to halve a curve that strays (dx, dy) from its chord, in 1/256 px.
+fn halvings(dx: i64, dy: i64) i64 {
+    let x: i64 = magnitude(dx)
+    let y: i64 = magnitude(dy)
+    let far: i64
+    if x > y {
+        far = x + (y >> 1)
+    } else {
+        far = y + (x >> 1)
+    }
+    var distance: i64 = (far + 16) >> 5
+    var count: i64 = 0
+    for distance >= 2 {
+        distance >>= 2
+        count += 1
+    }
+    return count
+}
+
+// A curve that runs only up or only down.
+fn (p: Point).quad_edge(q: Point, r: Point, left: i64) ?Edge {
+    var x0: i64 = fine(p.x) - left
+    var y0: i64 = fine(p.y)
+    let x1: i64 = fine(q.x) - left
+    let y1: i64 = fine(q.y)
+    var x2: i64 = fine(r.x) - left
+    var y2: i64 = fine(r.y)
+    var e: Edge = Edge.blank()
+    if y0 > y2 {
+        let x: i64 = x0
+        x0 = x2
+        x2 = x
+        let y: i64 = y0
+        y0 = y2
+        y2 = y
+        e.winding = -1
+    }
+    // No quarter of a px between its ends.
+    if ((y0 + 32) >> 6) == ((y2 + 32) >> 6) {
+        return null
+    }
+    let steps: i64 = math::clamp(halvings((x1 * 2 - x0 - x2) >> 2, (y1 * 2 - y0 - y2) >> 2), 1, 6)
+    e.course = Course.Quad
+    e.left = i32(1) << i32(steps)
+    // The differences are kept at half their size.
+    e.shift = steps - 1
+    let ax: i64 = (x0 - x1 - x1 + x2) << 9
+    let bx: i64 = (x1 - x0) << 10
+    let ay: i64 = (y0 - y1 - y1 + y2) << 9
+    let by: i64 = (y1 - y0) << 10
+    e.cx = (x0 << 10) >> 2
+    e.cdx = (bx + (ax >> steps)) >> 2
+    e.cddx = (ax >> (steps - 1)) >> 2
+    e.cy = snap((y0 << 10) >> 2)
+    e.cdy = (by + (ay >> steps)) >> 2
+    e.cddy = (ay >> (steps - 1)) >> 2
+    e.last_x = (x2 << 10) >> 2
+    e.last_y = snap((y2 << 10) >> 2)
+    e.snapped_x = e.cx
+    e.snapped_y = e.cy
+    if !e->next_of_quad() {
+        return null
+    }
+    return e
+}
+
+fn slope_of(dx: i64, dy: i64) i64 {
+    let rows: i64 = dy >> 10
+    if rows == 0 {
+        return FAR
+    }
+    return quotient(dx >> 10, rows)
+}
+
+// Turns the edge into the next line of its curve; false when there is none.
+fn (e: mut Edge)->next_of_quad() bool {
+    var done: bool = false
+    for e.left > 0 && !done {
+        e.left -= 1
+        var new_x: i64 = e.last_x
+        var new_y: i64 = e.last_y
+        var snapped_x: i64 = new_x
+        var snapped_y: i64 = new_y
+        let slope: i64
+        if e.left > 0 {
+            let down: i64 = e.cdy >> e.shift
+            new_x = e.cx + (e.cdx >> e.shift)
+            new_y = e.cy + down
+            if magnitude(down) >= 2 * ONE && (magnitude(e.cdy) << 6) > magnitude(e.cdx) {
+                // Long steps end on whole px, unless they are nearly flat.
+                slope = slope_of(new_x - e.snapped_x, new_y - e.snapped_y)
+                snapped_y = math::min(e.last_y, ((new_y + ONE / 2) >> 16) << 16)
+                snapped_x = new_x - times(slope, new_y - snapped_y)
+            } else {
+                snapped_y = math::min(e.last_y, snap(new_y))
+                snapped_x = new_x
+                slope = slope_of(new_x - e.snapped_x, snapped_y - e.snapped_y)
+            }
+            e.cdx += e.cddx
+            e.cdy += e.cddy
+        } else {
+            slope = slope_of(new_x - e.snapped_x, new_y - e.snapped_y)
+        }
+        if slope < FAR {
+            done = e->set_line(e.snapped_x, e.snapped_y, snapped_x, snapped_y, slope)
+        }
+        e.cx = new_x
+        e.cy = new_y
+        // A step too flat to leave its quarter counts with the one after it.
+        if done {
+            e.snapped_x = snapped_x
+            e.snapped_y = snapped_y
+        }
+    }
+    return done
+}
+
+// How far the control points pull a cubic from its chord, looked at one and two thirds along.
+fn cubic_stray(a: i64, b: i64, c: i64, d: i64) i64 {
+    let first: i64 = ((a * 8 - b * 15 + 6 * c + d) * 19) >> 9
+    let second: i64 = ((a + 6 * b - c * 15 + d * 8) * 19) >> 9
+    return math::max(magnitude(first), magnitude(second))
+}
+
+fn (p: Point).cubic_edge(q: Point, r: Point, s: Point, left: i64) ?Edge {
+    var x0: i64 = fine(p.x) - left
+    var y0: i64 = fine(p.y)
+    var x1: i64 = fine(q.x) - left
+    var y1: i64 = fine(q.y)
+    var x2: i64 = fine(r.x) - left
+    var y2: i64 = fine(r.y)
+    var x3: i64 = fine(s.x) - left
+    var y3: i64 = fine(s.y)
+    var e: Edge = Edge.blank()
+    if y0 > y3 {
+        x0 = fine(s.x) - left
+        x1 = fine(r.x) - left
+        x2 = fine(q.x) - left
+        x3 = fine(p.x) - left
+        y0 = fine(s.y)
+        y1 = fine(r.y)
+        y2 = fine(q.y)
+        y3 = fine(p.y)
+        e.winding = -1
+    }
+    if ((y0 + 32) >> 6) == ((y3 + 32) >> 6) {
+        return null
+    }
+    let steps: i64 = math::min(
+        halvings(cubic_stray(x0, x1, x2, x3), cubic_stray(y0, y1, y2, y3)) + 1,
+        6,
+    )
+    var up: i64 = 6
+    var down: i64 = steps + up - 10
+    if down < 0 {
+        down = 0
+        up = 10 - steps
+    }
+    e.course = Course.Cubic
+    e.left = i32(1) << i32(steps)
+    e.shift = steps
+    e.down_shift = down
+    let bx: i64 = (3 * (x1 - x0)) << up
+    let cx: i64 = (3 * (x0 - x1 - x1 + x2)) << up
+    let dx: i64 = (x3 + 3 * (x1 - x2) - x0) << up
+    let by: i64 = (3 * (y1 - y0)) << up
+    let cy: i64 = (3 * (y0 - y1 - y1 + y2)) << up
+    let dy: i64 = (y3 + 3 * (y1 - y2) - y0) << up
+    e.cx = (x0 << 10) >> 2
+    e.cdx = (bx + (cx >> steps) + (dx >> (2 * steps))) >> 2
+    e.cddx = (2 * cx + ((3 * dx) >> (steps - 1))) >> 2
+    e.cdddx = ((3 * dx) >> (steps - 1)) >> 2
+    e.cy = snap((y0 << 10) >> 2)
+    e.cdy = (by + (cy >> steps) + (dy >> (2 * steps))) >> 2
+    e.cddy = (2 * cy + ((3 * dy) >> (steps - 1))) >> 2
+    e.cdddy = ((3 * dy) >> (steps - 1)) >> 2
+    e.last_x = (x3 << 10) >> 2
+    e.last_y = snap((y3 << 10) >> 2)
+    e.snapped_y = e.cy
+    if !e->next_of_cubic() {
+        return null
+    }
+    return e
+}
+
+fn (e: mut Edge)->next_of_cubic() bool {
+    var done: bool = false
+    for e.left > 0 && !done {
+        e.left -= 1
+        let old_x: i64 = e.cx
+        var new_x: i64 = e.last_x
+        var new_y: i64 = e.last_y
+        if e.left > 0 {
+            new_x = old_x + (e.cdx >> e.down_shift)
+            e.cdx += e.cddx >> e.shift
+            e.cddx += e.cdddx
+            new_y = e.cy + (e.cdy >> e.down_shift)
+            e.cdy += e.cddy >> e.shift
+            e.cddy += e.cdddy
+        }
+        // Rounding may turn the curve back.
+        new_y = math::max(new_y, e.cy)
+        var snapped_y: i64 = snap(new_y)
+        if e.last_y < snapped_y {
+            snapped_y = e.last_y
+            e.left = 0
+        }
+        // Divided in full, unlike the lines of quadratics.
+        let slope: i64
+        let rows: i64 = (snapped_y - e.snapped_y) >> 10
+        if rows != 0 {
+            slope = (((new_x - old_x) >> 10) << 16) / rows
+        } else {
+            slope = FAR
+        }
+        done = e->set_line(old_x, e.snapped_y, new_x, snapped_y, slope)
+        e.cx = new_x
+        e.cy = new_y
+        e.snapped_y = snapped_y
+    }
+    return done
+}
+
+fn (e: mut Edge)->next_line() bool {
+    match e.course {
+        Course.Line => return false
+        Course.Quad => return e->next_of_quad()
+        Course.Cubic => return e->next_of_cubic()
+    }
+}
+
+// Makes the next line of the curve start where this one has come to.
+fn (e: mut Edge)->pin() {
+    if e.course == Course.Quad {
+        e.snapped_x = e.x
+    } else {
+        e.cx = e.x
+    }
+    e.snapped_y = e.y
+}
+
+fn (e: mut Edge)->go_to(y: i64) {
+    if y == e.y + ONE {
+        e.x += e.dx
+    } else if y != e.y {
+        e.x = e.upper_x + times(e.dx, y - e.upper_y)
+    }
+    e.y = y
+}
+
+// Whether the line that follows bends so little that the end of this one may be moved to a whole
+// row.
+fn (e: Edge).bends_gently(next: Edge) bool {
+    if e.left > 0 {
+        if e.course == Course.Cubic {
+            return (
+                (magnitude(e.cdx) >> 1) >= (magnitude(e.cddx) >> e.shift)
+                && (magnitude(e.cdy) >> 1) >= (magnitude(e.cddy) >> e.shift)
+                && ((e.cdy - (e.cddy >> e.shift)) >> e.down_shift) >= ONE
+            )
+        }
+        return (
+            (magnitude(e.cdx) >> 1) >= magnitude(e.cddx)
+            && (magnitude(e.cdy) >> 1) >= magnitude(e.cddy)
+            && ((e.cdy - e.cddy) >> e.shift) >= ONE
+        )
+    }
+    return magnitude(next.dx - e.dx) <= ONE && next.lower_y - next.upper_y >= ONE
+}

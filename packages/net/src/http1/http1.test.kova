@@ -1,0 +1,96 @@
+import std::testing
+
+test "a response head, in pieces" {
+    let text: String = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Folded: a\r\n b\r\nset-cookie: a=1\r\nSet-Cookie: b=2\r\nContent-Length: 5\r\n\r\nhello"
+    for cut in 0..<(text.len() - 5) {
+        testing::expect((try parse_response(text[..<cut].bytes(), 0)) == null)
+    }
+    let head: ?ResponseHead = try parse_response(text, 0)
+    if head == null {
+        panic("expected a head")
+    }
+    testing::expect(head.status == 200)
+    testing::expect(head.reason == "OK")
+    testing::expect(head.length == text.len() - 5)
+    testing::expect(head.headers.first("x-folded") == "a b")
+    testing::expect(head.headers.get("Set-Cookie") == "a=1, b=2")
+    testing::expect(head.headers.name(0) == "Content-Type")
+    testing::expect((try head.framing("GET")) == Framing.Length{ bytes: 5 })
+    testing::expect((try head.framing("HEAD")) == Framing.None)
+}
+
+test "what isn't HTTP, and lengths that disagree" {
+    testing::expect(parse_response("SSH-2.0-x\r\n", 0).error == WireError.BadHead)
+    testing::expect(parse_response("HTTP/1.1 OK\r\n\r\n", 0).error == WireError.BadHead)
+    let nul: String = "HTTP/1.1 200 OK\r\nX-One: a\0b\r\n\r\n"
+    testing::expect(parse_response(nul, 0).error == WireError.BadHead)
+    let head: ?ResponseHead = try parse_response(
+        "HTTP/1.1 200\nContent-Length: 1\nContent-Length: 2\n\n",
+        0,
+    )
+    if head == null {
+        panic("expected a head")
+    }
+    testing::expect(head.framing("GET").error == WireError.BadLength)
+}
+
+// What becomes of a body with these lengths: a number, `until close` or `refused`.
+fn length_of(lines: []String) String!WireError {
+    var text = "HTTP/1.1 200 OK\r\n"
+    for line in lines {
+        text->append("Content-Length:${line}\r\n")
+    }
+    let head: ?ResponseHead = try parse_response("${text}\r\n", 0)
+    if head == null {
+        panic("expected a head")
+    }
+    let framing: Framing!WireError = head.framing("GET")
+    if framing.error != null {
+        return "refused"
+    }
+    match framing {
+        Framing.Length => return "${framing.bytes}"
+        _ => return "until close"
+    }
+}
+
+test "lengths have to be the same to the letter" {
+    for same in ["30", "30,30", "30,  30  ", "030"] {
+        testing::expect(try length_of([same]) == "30")
+    }
+    testing::expect(try length_of([" 30", "30 ,30"]) == "30")
+    for odd in ["", "aaaah", "aaaah, aaaah", "42s", "-1", "0x20", "\"30\""] {
+        testing::expect(try length_of([odd]) == "until close")
+    }
+    for other in ["30,", ",30", "030, 30", "30,42", "aaaah, nah"] {
+        testing::expect(try length_of([other]) == "refused")
+    }
+    testing::expect(try length_of(["30", "\t"]) == "refused")
+    testing::expect(try length_of(["", "30"]) == "refused")
+}
+
+test "chunks, byte by byte" {
+    let text: String = "5;x=y\r\nhello\r\nA\r\n, everyone\r\n0\r\nX-Sum: 1\r\n\r\nrest"
+    var c: Chunks = Chunks.new()
+    var out = List<u8>.new()
+    var used: usize = 0
+    for b in text.bytes() {
+        used += try c->push([b], mut out)
+    }
+    testing::expect(c.is_done())
+    testing::expect(used == text.len() - 4)
+    testing::expect(String.over(out) == "hello, everyone")
+    testing::expect(c.trailers.first("x-sum") == "1")
+    var bad: Chunks = Chunks.new()
+    testing::expect(bad->push("zz\r\n", mut out).error == WireError.BadChunk)
+}
+
+test "a request head" {
+    let head: ?RequestHead = try parse_request("GET /a b?c HTTP/1.1\r\nHost: x\r\n\r\n", 0)
+    if head == null {
+        panic("expected a head")
+    }
+    testing::expect(head.method == "GET" && head.target == "/a b?c")
+    testing::expect(keeps_alive(head.modern, head.headers))
+    testing::expect((try head.framing()) == Framing.None)
+}

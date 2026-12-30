@@ -1,0 +1,95 @@
+import jsvm
+import std::testing
+
+test "texts to bytes and back" {
+    var s = Stage.at("http://localhost:5200/")
+    let encoder: jsvm::Value = s->make("TextEncoder", [])
+    testing::expect(s->shown(encoder, "encoding") == "utf-8")
+    let word: jsvm::Value = s->text("é€x")
+    let bytes: jsvm::Value = s->call(encoder, "encode", [word])
+    testing::expect(s.bytes(bytes) == [0xC3, 0xA9, 0xE2, 0x82, 0xAC, 0x78])
+    let lone: jsvm::Value = s.tab.vm->string_utf16([0xD800])
+    let mark: jsvm::Value = s->call(encoder, "encode", [lone])
+    testing::expect(s.bytes(mark) == [0xEF, 0xBF, 0xBD])
+    let buffer: jsvm::Value = s.tab.vm->array_buffer(List<u8>.from([0, 0, 0, 0]))
+    let room: jsvm::Value = s.tab.vm->typed_array(jsvm::Elements.Uint8, buffer, 0, 4)
+    let done: jsvm::Value = s->call(encoder, "encodeInto", [word, room])
+    testing::expect(s->shown(done, "read") == "1" && s->shown(done, "written") == "2")
+    let wrong: jsvm::Value = s->call(encoder, "encodeInto", [word, buffer])
+    testing::expect(
+        s->show(wrong)
+        == "Failed to execute 'encodeInto' on 'TextEncoder': parameter 2 is not of type 'Uint8Array'.",
+    )
+    let decoder: jsvm::Value = s->make("TextDecoder", [])
+    let text: jsvm::Value = s->call(decoder, "decode", [bytes])
+    testing::expect(s->show(text) == "é€x")
+    let label: jsvm::Value = s->text("latin1")
+    let latin: jsvm::Value = s->make("TextDecoder", [label])
+    testing::expect(s->shown(latin, "encoding") == "windows-1252")
+    let nope: jsvm::Value = s->text("nope")
+    testing::expect(
+        s->show(s->make("TextDecoder", [nope]))
+        == "Failed to construct 'TextDecoder': The encoding label provided ('nope') is invalid.",
+    )
+    let options: jsvm::Value = s->object(["fatal"], [jsvm::TRUE])
+    let strict: jsvm::Value = s->make("TextDecoder", [jsvm::UNDEFINED, options])
+    let half: jsvm::Value = s.tab.vm->array_buffer(List<u8>.from([0xE2]))
+    testing::expect(
+        s->show(s->call(strict, "decode", [half]))
+        == "Failed to execute 'decode' on 'TextDecoder': The encoded data was not valid.",
+    )
+    testing::expect(
+        s->show(s->call(strict, "decode", [word]))
+        == "Failed to execute 'decode' on 'TextDecoder': parameter 1 is not of type 'ArrayBuffer'.",
+    )
+}
+
+test "base64 of the window" {
+    var s = Stage.at("http://localhost:5200/")
+    let word: jsvm::Value = s->text("é")
+    testing::expect(s->show(s->run("btoa", [word])) == "6Q==")
+    let wide: jsvm::Value = s->text("Ā")
+    testing::expect(
+        s->show(s->run("btoa", [wide]))
+        == "InvalidCharacterError: Failed to execute 'btoa' on 'Window': The string to be encoded contains characters outside of the Latin1 range.",
+    )
+    let spaced: jsvm::Value = s->text("Y Q = =")
+    testing::expect(s->show(s->run("atob", [spaced])) == "a")
+    let open: jsvm::Value = s->text("YQ")
+    testing::expect(s->show(s->run("atob", [open])) == "a")
+    let bad: jsvm::Value = s->text("YQ=")
+    testing::expect(
+        s->show(s->run("atob", [bad]))
+        == "InvalidCharacterError: Failed to execute 'atob' on 'Window': The string to be decoded is not correctly encoded.",
+    )
+}
+
+test "a FileReader and its events" {
+    var s = Stage.at("http://localhost:5200/")
+    let word: jsvm::Value = s->text("abc")
+    let parts: jsvm::Value = s.tab.vm->array([word])
+    let blob: jsvm::Value = s->make("Blob", [parts])
+    let reader: jsvm::Value = s->make("FileReader", [])
+    for kind in ["loadstart", "progress", "load", "loadend", "abort"] {
+        s->listen(reader, kind)
+    }
+    s->call(reader, "readAsDataURL", [blob])
+    testing::expect(s->shown(reader, "readyState") == "1")
+    let busy: jsvm::Value = s->call(reader, "readAsText", [blob])
+    testing::expect(
+        s->show(busy)
+        == "InvalidStateError: Failed to execute 'readAsText' on 'FileReader': The object is already busy reading Blobs.",
+    )
+    let events: List<jsvm::Value> = s->heard()
+    var kinds = ""
+    for event in events {
+        kinds->append("${s->shown(event, "type")} ${s->shown(event, "loaded")};")
+    }
+    testing::expect(kinds == "loadstart 0;progress 3;load 3;loadend 3;")
+    testing::expect(s->shown(reader, "result") == "data:application/octet-stream;base64,YWJj")
+    s->call(reader, "readAsText", [blob])
+    s->call(reader, "abort", [])
+    let error: jsvm::Value = s->get(reader, "error")
+    testing::expect(s->shown(error, "name") == "AbortError")
+    testing::expect(s->heard().len() == 2)
+}

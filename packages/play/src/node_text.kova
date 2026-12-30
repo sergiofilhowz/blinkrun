@@ -1,0 +1,202 @@
+import jsvm
+import net::idna
+import net::url
+import play::coding
+import play::zip
+import std::utf8
+
+// `N.text`, `N.zlib` and `N.url`.
+
+fn coding_at(vm: jsvm::Vm, args: jsvm::Args, i: u32) coding::Coding {
+    return coding::Coding.of(text_at(vm, args, i)) ?? coding::Coding.Utf8
+}
+
+fn (_: mut Host)->n_text_encode(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let v: jsvm::Value = vm.arg(args, 0)
+    if !v.is_string() {
+        return new_bytes(mut vm, List<u8>.new())
+    }
+    let bytes: List<u8>
+    match coding_at(vm, args, 1) {
+        coding::Coding.Utf8 => bytes = vm.text(v).bytes().clone()
+        coding::Coding.Utf16 => bytes = coding::utf16_bytes(vm.text_utf16(v))
+        coding::Coding.Latin1, coding::Coding.Ascii => {
+            bytes = coding::latin1_bytes(vm.text_utf16(v))
+        }
+        coding::Coding.Base64, coding::Coding.Base64Url => {
+            bytes = coding::base64_bytes(vm.text(v).bytes())
+        }
+        coding::Coding.Hex => bytes = coding::hex_bytes(vm.text(v).bytes())
+    }
+    return new_bytes(mut vm, own bytes)
+}
+
+fn (_: mut Host)->n_text_decode(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let bytes: List<u8> = bytes_at(vm, args, 0)
+    match coding_at(vm, args, 1) {
+        coding::Coding.Utf8 => {
+            if utf8::is_valid(bytes) {
+                return vm->string(String.from(own bytes))
+            }
+            return vm->string(utf8::replace_invalid(bytes))
+        }
+        coding::Coding.Utf16 => return vm->string_utf16(coding::utf16_units(bytes))
+        coding::Coding.Latin1 => return vm->string_latin1(bytes)
+        coding::Coding.Ascii => return vm->string_latin1(coding::ascii_text(bytes))
+        coding::Coding.Base64 => return vm->string_latin1(coding::base64_text(bytes, false))
+        coding::Coding.Base64Url => return vm->string_latin1(coding::base64_text(bytes, true))
+        coding::Coding.Hex => return vm->string_latin1(coding::hex_text(bytes))
+    }
+}
+
+fn (_: mut Host)->n_text_byte_length(vm: jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let v: jsvm::Value = vm.arg(args, 0)
+    if !v.is_string() {
+        return jsvm::Value.int(0)
+    }
+    let length: usize = usize(vm.string_length(v))
+    match coding_at(vm, args, 1) {
+        coding::Coding.Utf8 => return jsvm::Value.count(vm.text(v).len())
+        coding::Coding.Utf16 => return jsvm::Value.count(length * 2)
+        coding::Coding.Latin1, coding::Coding.Ascii => return jsvm::Value.count(length)
+        coding::Coding.Base64, coding::Coding.Base64Url => {
+            let text: String = vm.text(v)
+            let padding: usize
+            if text.ends_with("==") {
+                padding = 2
+            } else if text.ends_with("=") {
+                padding = 1
+            } else {
+                padding = 0
+            }
+            return jsvm::Value.count(coding::base64_length(length, padding))
+        }
+        coding::Coding.Hex => return jsvm::Value.count(length / 2)
+    }
+}
+
+fn (_: mut Host)->n_text_is_utf8(vm: jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    return jsvm::Value.boolean(utf8::is_valid(bytes_at(vm, args, 0)))
+}
+
+// ---- N.zlib
+
+fn (_: mut Host)->n_zlib_run(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let mode: String = text_at(vm, args, 0)
+    let data: List<u8> = bytes_at(vm, args, 1)
+    let options: jsvm::Value = vm.arg(args, 2)
+    let whole: bool = field(mut vm, options, "finish") != jsvm::FALSE
+    var level: f64 = number_field(mut vm, options, "level", 6)
+    if level < 0 || level > 9 {
+        level = 6
+    }
+    let out: List<u8>!zip::ZipError
+    match mode {
+        "gzip" => out = zip::gzip(data, u32(level))
+        "deflate" => out = zip::zlib(data, u32(level))
+        "deflateRaw" => out = zip::deflate(data, u32(level))
+        "gunzip" => out = zip::gunzip(data, whole)
+        "inflate" => out = zip::inflate_zlib(data, whole)
+        "inflateRaw" => out = zip::inflate_raw(data, whole)
+        "unzip" => out = zip::unzip(data, whole)
+        "brotliCompress" => out = zip::brotli_pack(data)
+        "brotliDecompress" => out = zip::brotli_unpack(data)
+        "zstdCompress" => out = zip::zstd_pack(data)
+        _ => out = zip::zstd_unpack(data)
+    }
+    if out.error != null {
+        match out.error {
+            zip::ZipError.BadHeader => {
+                return throw_failure(mut vm, "incorrect header check", "Z_DATA_ERROR")
+            }
+            zip::ZipError.BadData => {
+                return throw_failure(mut vm, "invalid stored block lengths", "Z_DATA_ERROR")
+            }
+            zip::ZipError.Truncated => {
+                return throw_failure(mut vm, "unexpected end of file", "Z_BUF_ERROR")
+            }
+        }
+    }
+    return new_bytes(mut vm, own out)
+}
+
+fn (_: mut Host)->n_zlib_crc32(vm: jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let sum: u32 = zip::crc32(bytes_at(vm, args, 0), whole_of(vm.arg(args, 1)))
+    return jsvm::Value.number(f64(sum))
+}
+
+// ---- N.url
+
+fn new_url_parts(vm: mut jsvm::Vm, u: url::Url) jsvm::Value {
+    let o: jsvm::Value = vm->object()
+    put_text(mut vm, o, "href", u.href())
+    put_text(mut vm, o, "origin", u.origin().serialize())
+    put_text(mut vm, o, "protocol", u.protocol())
+    put_text(mut vm, o, "username", u.username())
+    put_text(mut vm, o, "password", u.password())
+    put_text(mut vm, o, "host", u.host())
+    put_text(mut vm, o, "hostname", u.hostname())
+    put_text(mut vm, o, "port", u.port_text())
+    put_text(mut vm, o, "pathname", u.pathname())
+    put_text(mut vm, o, "search", u.search())
+    put_text(mut vm, o, "hash", u.hash_text())
+    return o
+}
+
+fn (_: mut Host)->n_url_parse(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let base: ?url::Url
+    if vm.arg(args, 1).is_string() {
+        base = url::Url.parse(text_at(vm, args, 1), null)
+        if base == null {
+            return jsvm::NULL
+        }
+    } else {
+        base = null
+    }
+    let u: ?url::Url = url::Url.parse(text_at(vm, args, 0), base)
+    if u == null {
+        return jsvm::NULL
+    }
+    return new_url_parts(mut vm, u)
+}
+
+fn (_: mut Host)->n_url_set(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let parsed: ?url::Url = url::Url.parse(text_at(vm, args, 0), null)
+    if parsed == null {
+        return throw_failure(mut vm, "Invalid URL", "ERR_INVALID_URL")
+    }
+    var u: url::Url = own parsed
+    let value: String = text_at(vm, args, 2)
+    match text_at(vm, args, 1) {
+        "href" => {
+            if !u->set_href(value) {
+                return throw_failure(mut vm, "Invalid URL", "ERR_INVALID_URL")
+            }
+        }
+        "protocol" => u->set_protocol(value)
+        "username" => u->set_username(value)
+        "password" => u->set_password(value)
+        "host" => u->set_host(value)
+        "hostname" => u->set_hostname(value)
+        "port" => u->set_port(value)
+        "pathname" => u->set_pathname(value)
+        "search" => u->set_search(value)
+        "hash" => u->set_hash(value)
+        _ => {}
+    }
+    return new_url_parts(mut vm, u)
+}
+
+fn (_: mut Host)->n_url_domain_to_ascii(
+    vm: mut jsvm::Vm,
+    args: jsvm::Args,
+) jsvm::Value!jsvm::Thrown {
+    return vm->string(idna::to_ascii(text_at(vm, args, 0)) ?? "")
+}
+
+fn (_: mut Host)->n_url_domain_to_unicode(
+    vm: mut jsvm::Vm,
+    args: jsvm::Args,
+) jsvm::Value!jsvm::Thrown {
+    return vm->string(idna::to_unicode(text_at(vm, args, 0)))
+}

@@ -1,0 +1,269 @@
+import jsvm
+import std::mem
+
+// What custom elements hear, by the standard's queues of reactions: what a native, or a step of the
+// parser, means for an element is noted while its changes of the tree are read, and told when all
+// are read, one element after the other.
+
+pub struct Reaction {
+    // Place in `CustomDefinition.callbacks`, or `CUSTOM_UPGRADE`.
+    which: usize,
+    // It keeps the element alive.
+    object: jsvm::Value,
+    callback: jsvm::Value,
+    args: List<jsvm::Value>,
+}
+
+// An element that waited for its class gets it.
+const CUSTOM_UPGRADE: usize = 100
+
+// Notes a call of one of an element's callbacks, if its class has it.
+pub fn (p: mut Page)->call_custom(
+    vm: mut jsvm::Vm,
+    node: u32,
+    which: usize,
+    args: own List<jsvm::Value>,
+) bool {
+    if !p.custom.is_custom(node) {
+        return false
+    }
+    let definition: u32 = p.custom.nodes.at(node).definition
+    return p->note_reaction(mut vm, node, definition, which, own args)
+}
+
+fn (p: mut Page)->note_reaction(
+    vm: mut jsvm::Vm,
+    node: u32,
+    definition: u32,
+    which: usize,
+    args: own List<jsvm::Value>,
+) bool {
+    let callback: jsvm::Value
+    if which == CUSTOM_UPGRADE {
+        callback = jsvm::UNDEFINED
+    } else {
+        callback = p.custom.definitions[usize(definition - 1)].callbacks[which]
+        if callback.is_undefined() {
+            return false
+        }
+    }
+    p->push_reaction(mut vm, node, which, callback, own args)
+    if p.custom.waiting.get_last() != node {
+        p.custom.waiting->push(node)
+    }
+    return true
+}
+
+fn (p: mut Page)->push_reaction(
+    vm: mut jsvm::Vm,
+    node: u32,
+    which: usize,
+    callback: jsvm::Value,
+    args: own List<jsvm::Value>,
+) {
+    let object: jsvm::Value = p->wrap_node(mut vm, node)
+    if !p.custom.queues.contains(node) {
+        p.custom.queues->put(node, List<Reaction>.new())
+    }
+    p.custom.queues->at(node)->push(
+        Reaction{ which: which, object: object, callback: callback, args: own args },
+    )
+}
+
+// Takes out the elements with something to hear, for `run_reactions` in its time: what scripts do
+// meanwhile has a list of its own.
+fn (p: mut Page)->take_waiting() List<u32> {
+    if p.custom.waiting.len() == 0 {
+        return List<u32>.new()
+    }
+    return mem::replace(mut p.custom.waiting, List<u32>.new())
+}
+
+// Tells elements all that was noted for them.
+fn (p: mut Page)->run_reactions(vm: mut jsvm::Vm, nodes: []u32) {
+    if nodes.len() == 0 {
+        return
+    }
+    // What scripts make meanwhile is theirs.
+    let by_parser: bool = p.custom.by_parser
+    p.custom.by_parser = false
+    for node in nodes {
+        for p.custom.queues.contains(node) {
+            let queue: mut List<Reaction> = mut p.custom.queues->at(node)
+            let next: ?Reaction = queue->pop_first()
+            if next == null {
+                p.custom.queues->remove(node)
+                break
+            }
+            let locks: bool = (
+                by_parser && (next.which == CUSTOM_UPGRADE || next.which == CUSTOM_ATTRIBUTE)
+            )
+            if locks {
+                p.custom.locked += 1
+            }
+            if next.which == CUSTOM_UPGRADE {
+                p->upgrade(mut vm, node)
+                // What was noted meanwhile is its own, and comes next here.
+                p->take_waiting()
+            } else {
+                let done: jsvm::Value!jsvm::Thrown = vm->call(
+                    mut p,
+                    next.callback,
+                    next.object,
+                    next.args,
+                )
+                if done.error != null {
+                    p->report_thrown_by(mut vm, next.callback, done.error)
+                }
+            }
+            if locks {
+                p.custom.locked -= 1
+            }
+        }
+    }
+    p.custom.by_parser = by_parser
+}
+
+// ---- what changes of the tree mean ----------------------------------------------------------------------------------------------------------
+
+// Notes that an element gets its class.
+fn (p: mut Page)->note_upgrade(vm: mut jsvm::Vm, node: u32) {
+    p->note_reaction(mut vm, node, 0, CUSTOM_UPGRADE, List<jsvm::Value>.new())
+}
+
+fn (p: mut Page)->custom_entered(vm: mut jsvm::Vm, node: u32) {
+    if p.custom.definitions.len() == 0 {
+        return
+    }
+    if p.custom.is_custom(node) {
+        p->tell_adopted(mut vm, node)
+        p.custom.nodes->at(node).connected = true
+        if (
+            !p.custom.moving || !p->call_custom(mut vm, node, CUSTOM_MOVED, List<jsvm::Value>.new())
+        ) {
+            p->call_custom(mut vm, node, CUSTOM_CONNECTED, List<jsvm::Value>.new())
+        }
+        p->follow_custom(mut vm, node)
+        return
+    }
+    if p.custom.is_candidate(p.dom, node) {
+        p->note_upgrade(mut vm, node)
+    }
+}
+
+// `top` is the tree that left the page, with the element in it.
+fn (p: mut Page)->custom_left(vm: mut jsvm::Vm, node: u32, top: u32) {
+    if !p.custom.is_custom(node) {
+        return
+    }
+    p.custom.nodes->at(node).connected = false
+    let definition: ?CustomDefinition = p.custom_definition(node)
+    let moved: bool = (
+        p.custom.moving && definition != null && !definition.callbacks[CUSTOM_MOVED].is_undefined()
+    )
+    if !moved {
+        p->call_custom(mut vm, node, CUSTOM_DISCONNECTED, List<jsvm::Value>.new())
+    }
+    p->custom_control_left(mut vm, node, top)
+}
+
+// Custom elements that come and go outside of the page: in trees of their own, and in documents a
+// script made.
+fn (p: mut Page)->customs_elsewhere(vm: mut jsvm::Vm, top: u32, entered: bool) {
+    if p.custom.nodes.len() == 0 {
+        return
+    }
+    var found = List<u32>.new()
+    p.gather_candidates(top, mut found)
+    for node in found {
+        if !p.custom.is_custom(node) {
+            continue
+        }
+        let connected: bool = p.custom.nodes.at(node).connected
+        if !entered {
+            if connected {
+                p.custom.nodes->at(node).connected = false
+                p->call_custom(mut vm, node, CUSTOM_DISCONNECTED, List<jsvm::Value>.new())
+            }
+            p->custom_control_left(mut vm, node, top)
+            continue
+        }
+        p->tell_adopted(mut vm, node)
+        if !connected && p.dom.node(node).connected {
+            p.custom.nodes->at(node).connected = true
+            p->call_custom(mut vm, node, CUSTOM_CONNECTED, List<jsvm::Value>.new())
+        }
+    }
+}
+
+// Tells an element that it came to another document, if it did.
+fn (p: mut Page)->tell_adopted(vm: mut jsvm::Vm, node: u32) {
+    let old: u32 = p.custom.nodes.at(node).home
+    let new: u32 = p->home_of(node)
+    if old == new {
+        return
+    }
+    p.custom.nodes->at(node).home = new
+    let from: jsvm::Value = p->wrap_node(mut vm, old)
+    let to: jsvm::Value = p->wrap_node(mut vm, new)
+    p->call_custom(mut vm, node, CUSTOM_ADOPTED, List<jsvm::Value>.from([from, to]))
+}
+
+fn (p: mut Page)->custom_attribute_changed(
+    vm: mut jsvm::Vm,
+    node: u32,
+    space: u32,
+    name: u32,
+    before: ?String,
+) {
+    let definition: ?CustomDefinition = p.custom_definition(node)
+    if definition == null || definition.observed.len() == 0 {
+        return
+    }
+    let observed: List<u32> = definition.observed.clone()
+    let local: u32 = p->local_atom(space, name)
+    if !observed.contains(local) {
+        return
+    }
+    let after: ?String = p.dom.node(node).attribute_in(space, name).clone()
+    let args: List<jsvm::Value> = p->attribute_args(mut vm, local, before, after, space)
+    p->call_custom(mut vm, node, CUSTOM_ATTRIBUTE, own args)
+}
+
+fn (p: mut Page)->attribute_args(
+    vm: mut jsvm::Vm,
+    name: u32,
+    before: ?String,
+    after: ?String,
+    namespace: u32,
+) List<jsvm::Value> {
+    var out = List<jsvm::Value>.new()
+    out->push(p->name_value(mut vm, name))
+    out->push(p->text_or_null(mut vm, before))
+    out->push(p->text_or_null(mut vm, after))
+    if namespace == 0 {
+        out->push(jsvm::NULL)
+    } else {
+        out->push(p->name_value(mut vm, namespace))
+    }
+    return out
+}
+
+fn (_: mut Page)->text_or_null(vm: mut jsvm::Vm, text: ?String) jsvm::Value {
+    if text == null {
+        return jsvm::NULL
+    }
+    return vm->string(text)
+}
+
+fn (p: Page).mark_reactions(marker: mut jsvm::Marker) {
+    for queue in p.custom.queues.values() {
+        for it in queue {
+            marker->mark(it.object)
+            marker->mark(it.callback)
+            for arg in it.args {
+                marker->mark(arg)
+            }
+        }
+    }
+}

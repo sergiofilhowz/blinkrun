@@ -1,0 +1,640 @@
+import css
+import dom
+import dom::names
+import jsvm
+import std::mem
+
+// What a page looks like at a moment, for the traces of `play`: docs/PLAY.md, "Traces". Snapshots
+// are taken before and after nearly every call and nearly all are thrown away, so one holds no more
+// than the nodes whose content changed since the last, copied into one run of bytes. The places
+// where something changes note the node (`note`), so that nobody searches for changes.
+// `SnapshotWriter` makes the texts, if the trace is kept at all.
+
+// What a frame has become since its last snapshot.
+pub struct Snapshot {
+    pub frame: u32,
+    // The first of a document: it has all its nodes.
+    pub is_whole: bool,
+    pub viewport: Size,
+    // The document element, 0 when there is none.
+    root: u32,
+    // A record for each node that changed: see `write_node`.
+    bytes: List<u8>,
+    sheets: List<SnapshotSheet>,
+    // Null: as before.
+    place: ?SnapshotPlace,
+    // The names of all defined custom elements, when there are more than before.
+    defined: ?List<String>,
+}
+
+pub struct SnapshotPlace {
+    url: String,
+    base: String,
+    doctype: ?String,
+}
+
+// The text of a sheet that scripts rewrote, or that a tree adopted.
+struct SnapshotSheet {
+    sheet: u32,
+    // Of a `link`, without its fragment; "" for all others.
+    address: String,
+    text: String,
+}
+
+// What comes with a node beside its attributes: a byte, then a text.
+const EXTRA_VALUE: u8 = 1
+
+const EXTRA_CHECKED: u8 = 2
+
+const EXTRA_SELECTED: u8 = 3
+
+const EXTRA_RECT: u8 = 4
+
+const EXTRA_POPOVER: u8 = 5
+
+const EXTRA_DIALOG: u8 = 6
+
+const EXTRA_TOP: u8 = 7
+
+const EXTRA_LEFT: u8 = 8
+
+const EXTRA_TARGET: u8 = 9
+
+const EXTRA_FRAME: u8 = 10
+
+const EXTRA_CURRENT: u8 = 11
+
+// The rules of a `style` element that a script changed.
+const EXTRA_RULES: u8 = 12
+
+const EXTRA_ADOPTED: u8 = 13
+
+// The kinds of records.
+const RECORD_TEXT: u8 = 0
+
+const RECORD_ELEMENT: u8 = 1
+
+const RECORD_SHADOW: u8 = 2
+
+// Something that a snapshot leaves out.
+const RECORD_NOTHING: u8 = 3
+
+// A canvas or a frame: its place in the window counts, and may change when nothing about it does.
+struct PlacedNode {
+    node: u32,
+    rect: Rect,
+}
+
+pub struct SnapshotState {
+    on: bool,
+    // The next one has the whole document: nothing needs to be noted until then.
+    whole: bool,
+    noted: List<u32>,
+    placed: List<PlacedNode>,
+    // The call that each node is a target of.
+    targets: Map<u32, String>,
+    // Sheets whose rules scripts changed since the last one, and ever.
+    touched: List<u32>,
+    rewritten: List<u32>,
+    // Adopted sheets whose text was given.
+    given: List<u32>,
+    defined: usize,
+    url: String,
+    base: String,
+    doctype: u32,
+}
+
+pub fn SnapshotState.new() SnapshotState {
+    return SnapshotState{
+        on: false,
+        whole: true,
+        noted: List<u32>.new(),
+        placed: List<PlacedNode>.new(),
+        targets: Map<u32, String>.new(),
+        touched: List<u32>.new(),
+        rewritten: List<u32>.new(),
+        given: List<u32>.new(),
+        defined: 0,
+        url: "",
+        base: "",
+        doctype: 0,
+    }
+}
+
+// ---- noting ---------------------------------------------------------------------------------------------------------------------------
+
+// Something about a node is no longer as the last snapshot has it: its attributes, children or
+// text, its state.
+fn (p: mut Page)->note(node: u32) {
+    if !p.snapshots.on || p.snapshots.whole {
+        return
+    }
+    let at = usize(node)
+    for p.node_flags.len() <= at {
+        p.node_flags->push(0)
+    }
+    if (p.node_flags[at] & NODE_NOTED) == 0 {
+        p.node_flags[at] |= NODE_NOTED
+        p.snapshots.noted->push(node)
+    }
+}
+
+// An element or a text came into the page.
+fn (p: mut Page)->note_arrival(node: u32) {
+    if !p.snapshots.on || p.snapshots.whole {
+        return
+    }
+    p->note(node)
+    if is_placed(p.dom.node(node)) {
+        p.snapshots.placed->push(
+            PlacedNode{ node: node, rect: Rect{ x: 0.0, y: 0.0, width: 0.0, height: 0.0 } },
+        )
+    }
+}
+
+fn is_placed(it: dom::Node) bool {
+    return (
+        it.namespace == dom::Namespace.Html
+        && (it.name == names::CANVAS || it.name == names::IFRAME || it.name == names::FRAME)
+    )
+}
+
+// Rules of a sheet changed, by the engine's number. Kept also while no snapshots are taken: later
+// ones need it.
+fn (p: mut Page)->note_sheet(sheet: u32) {
+    if !p.snapshots.rewritten.contains(sheet) {
+        p.snapshots.rewritten->push(sheet)
+    }
+    if !p.snapshots.on || p.snapshots.whole {
+        return
+    }
+    if !p.snapshots.touched.contains(sheet) {
+        p.snapshots.touched->push(sheet)
+    }
+    let at: ?usize = p.sheets.items.index_where(fn(it: SheetEntry) bool {
+        return it.sheet == sheet
+    })
+    if at != null {
+        p->note(p.sheets.items[at].node)
+    }
+}
+
+// ---- taking ---------------------------------------------------------------------------------------------------------------------------
+
+// Takes snapshots of all frames from now on; the first ones are whole.
+pub fn (t: mut Tab)->start_snapshots() {
+    t.page->switch_snapshots(true)
+}
+
+pub fn (t: mut Tab)->stop_snapshots() {
+    t.page->switch_snapshots(false)
+}
+
+fn (p: mut Page)->switch_snapshots(on: bool) {
+    for node in p.snapshots.noted {
+        p.node_flags[usize(node)] &= ~NODE_NOTED
+    }
+    let rewritten: List<u32> = mem::replace(mut p.snapshots.rewritten, List<u32>.new())
+    p.snapshots = SnapshotState.new()
+    p.snapshots.rewritten = own rewritten
+    p.snapshots.on = on
+    for child in mut p.children {
+        child.tab.page->switch_snapshots(on)
+    }
+}
+
+// How all frames are now, each parent before its children.
+pub fn (t: mut Tab)->take_snapshots() List<Snapshot> {
+    var out = List<Snapshot>.new()
+    t.page->gather_snapshots(mut t.vm, mut out)
+    return out
+}
+
+fn (p: mut Page)->gather_snapshots(vm: mut jsvm::Vm, out: mut List<Snapshot>) {
+    if !p.snapshots.on {
+        return
+    }
+    if p.running == 0 && p.has_changed() {
+        p->changed(mut vm)
+    }
+    out->push(p->take_snapshot())
+    for frame in p.child_frames() {
+        let at: ?usize = p.child_of_frame(frame)
+        if at != null {
+            p->dive(mut vm, at)
+            p->gather_snapshots(mut vm, mut out)
+            p->rise(mut vm)
+        }
+    }
+}
+
+// The element that a call acts on or looks at, until another call takes it; "" takes the mark off.
+pub fn (t: mut Tab)->mark_target(frame: u32, node: u32, call: String) {
+    if !t->enter(frame) {
+        return
+    }
+    if t.page.snapshots.on && t.page.dom.is_element(node) {
+        if call == "" {
+            t.page.snapshots.targets->remove(node)
+        } else {
+            t.page.snapshots.targets->put(node, call.clone())
+        }
+        t.page->note(node)
+    }
+    t->leave(frame)
+}
+
+fn (p: mut Page)->take_snapshot() Snapshot {
+    let root: u32 = p.dom.document_element(p.document)
+    var out = Snapshot{
+        frame: p.frame,
+        is_whole: p.snapshots.whole,
+        viewport: p.options.viewport,
+        root: root,
+        bytes: List<u8>.new(),
+        sheets: List<SnapshotSheet>.new(),
+        place: null,
+        defined: null,
+    }
+    let doctype: u32 = p.doctype()
+    if (
+        p.snapshots.whole
+        || p.snapshots.url != p.url
+        || p.snapshots.base != p.base_url
+        || p.snapshots.doctype != doctype
+    ) {
+        p.snapshots.doctype = doctype
+        p.snapshots.url = p.url.clone()
+        p.snapshots.base = p.base_url.clone()
+        out.place = SnapshotPlace{
+            url: p.url.clone(),
+            base: p.base_url.clone(),
+            doctype: p.doctype_name(doctype),
+        }
+    }
+    if p.custom.definitions.len() != p.snapshots.defined {
+        p.snapshots.defined = p.custom.definitions.len()
+        var all = List<String>.new()
+        for it in p.custom.definitions {
+            all->push(p.dom.atoms.text(it.name).clone())
+        }
+        out.defined = own all
+    }
+    if p.snapshots.whole {
+        p->take_whole(root, mut out)
+    } else {
+        p->look_at_placed()
+        for node in mem::replace(mut p.snapshots.noted, List<u32>.new()) {
+            p.node_flags[usize(node)] &= ~NODE_NOTED
+            let it: dom::Node = p.dom.node(node)
+            if it.connected && it.document == p.document {
+                p->write_node(node, mut out)
+            }
+        }
+    }
+    for sheet in mem::replace(mut p.snapshots.touched, List<u32>.new()) {
+        p->write_sheet(sheet, mut out)
+    }
+    return out
+}
+
+fn (p: Page).doctype_name(node: u32) ?String {
+    if node == 0 {
+        return null
+    }
+    return p.dom.atoms.text(p.dom.node(node).name).clone()
+}
+
+fn (p: Page).doctype() u32 {
+    var at: u32 = p.dom.node(p.document).first_child
+    for at != 0 && p.dom.node(at).kind != dom::NodeKind.DocumentType {
+        at = p.dom.node(at).next
+    }
+    return at
+}
+
+fn (p: mut Page)->take_whole(root: u32, out: mut Snapshot) {
+    p.snapshots.whole = false
+    p.snapshots.placed->clear()
+    p.snapshots.given->clear()
+    p.snapshots.touched = p.snapshots.rewritten.clone()
+    var tops = List<u32>.new()
+    if root != 0 {
+        tops->push(root)
+    }
+    for let top = tops->pop() {
+        var at: u32 = top
+        for at != 0 {
+            let it: dom::Node = p.dom.node(at)
+            if is_placed(it) {
+                p.snapshots.placed->push(
+                    PlacedNode{ node: at, rect: Rect{ x: 0.0, y: 0.0, width: 0.0, height: 0.0 } },
+                )
+            }
+            let shadow: u32 = p.element_shadow_root(at)
+            if shadow != 0 {
+                tops->push(shadow)
+            }
+            if p.is_left_out(it) {
+                at = p.dom.next_after(at, top)
+            } else {
+                at = p.dom.next_in_tree(at, top)
+            }
+        }
+    }
+    if p.snapshots.placed.len() > 0 {
+        p->ensure_layout()
+        for i in 0..<p.snapshots.placed.len() {
+            let rect: Rect = p.rect(p.snapshots.placed[i].node)
+            p.snapshots.placed[i].rect = rect
+        }
+    }
+    if root != 0 {
+        tops->push(root)
+    }
+    for let top = tops->pop() {
+        var at: u32 = top
+        for at != 0 {
+            p->write_node(at, mut out)
+            let shadow: u32 = p.element_shadow_root(at)
+            if shadow != 0 {
+                tops->push(shadow)
+            }
+            if p.is_left_out(p.dom.node(at)) {
+                at = p.dom.next_after(at, top)
+            } else {
+                at = p.dom.next_in_tree(at, top)
+            }
+        }
+    }
+}
+
+// Notes the canvases and frames that are elsewhere now.
+fn (p: mut Page)->look_at_placed() {
+    if p.snapshots.placed.len() == 0 {
+        return
+    }
+    p->ensure_layout()
+    var at: usize = 0
+    for at < p.snapshots.placed.len() {
+        let node: u32 = p.snapshots.placed[at].node
+        if !p.dom.node(node).connected || !is_placed(p.dom.node(node)) {
+            p.snapshots.placed->remove_at(at)
+            continue
+        }
+        let rect: Rect = p.rect(node)
+        if rect != p.snapshots.placed[at].rect {
+            p.snapshots.placed[at].rect = rect
+            p->note(node)
+        }
+        at += 1
+    }
+}
+
+// What no snapshot shows, whatever its attributes say.
+fn (p: Page).is_left_out(it: dom::Node) bool {
+    if it.kind != dom::NodeKind.Element {
+        return it.kind != dom::NodeKind.Text && it.kind != dom::NodeKind.ShadowRoot
+    }
+    return (
+        it.namespace == dom::Namespace.Html
+        && (it.name == names::SCRIPT || (it.name == names::NOSCRIPT && p.options.scripts))
+    )
+}
+
+// ---- records -------------------------------------------------------------------------------------------------------------------------
+
+fn put_u32(out: mut List<u8>, n: u32) {
+    out->push(u8.wrap(n))
+    out->push(u8.wrap(n >> 8))
+    out->push(u8.wrap(n >> 16))
+    out->push(u8.wrap(n >> 24))
+}
+
+fn put_text(out: mut List<u8>, text: String) {
+    put_u32(mut out, u32(text.len()))
+    out->append(text.bytes())
+}
+
+fn put_extra(out: mut List<u8>, kind: u8, text: String) {
+    out->push(kind)
+    put_text(mut out, text)
+}
+
+// Writes a node: its number, how many bytes follow, the kind, and
+//     a text        its text
+//     an element    its name; the extras, ended by a 0; the shadow root or 0; the children, with their number before them; the
+//                   attributes as names and values, with their number before them
+//     a shadow root the extras and the children
+fn (p: mut Page)->write_node(node: u32, out: mut Snapshot) {
+    put_u32(mut out.bytes, node)
+    let start: usize = out.bytes.len()
+    put_u32(mut out.bytes, 0)
+    let kind: dom::NodeKind = p.dom.node(node).kind
+    if p.is_left_out(p.dom.node(node)) {
+        out.bytes->push(RECORD_NOTHING)
+    } else if kind == dom::NodeKind.Text {
+        out.bytes->push(RECORD_TEXT)
+        put_text(mut out.bytes, p.dom.node(node).data)
+    } else if kind == dom::NodeKind.ShadowRoot {
+        out.bytes->push(RECORD_SHADOW)
+        p->write_adopted(node, mut out)
+        out.bytes->push(0)
+        p.write_children(node, mut out.bytes)
+    } else {
+        out.bytes->push(RECORD_ELEMENT)
+        let name: u32 = p->node_node_name(node)
+        put_text(mut out.bytes, p.dom.atoms.text(name))
+        p->write_extras(node, mut out)
+        out.bytes->push(0)
+        put_u32(mut out.bytes, p.element_shadow_root(node))
+        p.write_children(node, mut out.bytes)
+        p.write_attributes(node, mut out.bytes)
+    }
+    let length: u32 = u32(out.bytes.len() - start) - 4
+    out.bytes[start] = u8.wrap(length)
+    out.bytes[start + 1] = u8.wrap(length >> 8)
+    out.bytes[start + 2] = u8.wrap(length >> 16)
+    out.bytes[start + 3] = u8.wrap(length >> 24)
+}
+
+fn (p: Page).write_children(node: u32, out: mut List<u8>) {
+    let start: usize = out.len()
+    put_u32(mut out, 0)
+    var count: u32 = 0
+    var at: u32 = p.dom.node(node).first_child
+    for at != 0 {
+        put_u32(mut out, at)
+        count += 1
+        at = p.dom.node(at).next
+    }
+    out[start] = u8.wrap(count)
+    out[start + 1] = u8.wrap(count >> 8)
+    out[start + 2] = u8.wrap(count >> 16)
+    out[start + 3] = u8.wrap(count >> 24)
+}
+
+fn (p: Page).write_attributes(node: u32, out: mut List<u8>) {
+    put_u32(mut out, u32(p.dom.node(node).attributes.len()))
+    for it in p.dom.node(node).attributes {
+        put_text(mut out, p.dom.atoms.text(it.name))
+        put_text(mut out, it.value)
+    }
+}
+
+// In the order in which Playwright sets them.
+fn (p: mut Page)->write_extras(node: u32, out: mut Snapshot) {
+    let is_html: bool = p.dom.node(node).namespace == dom::Namespace.Html
+    let name: u32 = p.dom.node(node).name
+    if is_html {
+        p.write_control(node, name, mut out.bytes)
+    }
+    if p.view.boxes.scrolls.len() > 0 {
+        let scrolled: Point = p.scrolled_as_seen(node)
+        if scrolled.y != 0.0 {
+            put_extra(mut out.bytes, EXTRA_TOP, jsvm::number_text(scrolled.y))
+        }
+        if scrolled.x != 0.0 {
+            put_extra(mut out.bytes, EXTRA_LEFT, jsvm::number_text(scrolled.x))
+        }
+    }
+    let target: ?String = p.snapshots.targets.get(node)
+    if target != null {
+        put_extra(mut out.bytes, EXTRA_TARGET, target)
+    }
+    if node == p.dom.document_element(p.document) {
+        p->write_adopted(p.document, mut out)
+    }
+    if !is_html {
+        return
+    }
+    if name == names::IFRAME || name == names::FRAME {
+        put_extra(mut out.bytes, EXTRA_FRAME, "${p.frame_of_node(node)}")
+    } else if name == names::IMG {
+        put_extra(mut out.bytes, EXTRA_CURRENT, p.html_image_element_current_src(node))
+    } else if name == names::PICTURE {
+        put_extra(mut out.bytes, EXTRA_CURRENT, "")
+    } else if name == names::STYLE {
+        let at: ?usize = p.sheets.find(node)
+        if at != null {
+            let sheet: ?u32 = p.sheets.items[at].sheet
+            if sheet != null && p.snapshots.rewritten.contains(sheet) {
+                put_extra(mut out.bytes, EXTRA_RULES, p->rules_as_text(sheet))
+            }
+        }
+    }
+}
+
+fn (p: Page).write_control(node: u32, name: u32, out: mut List<u8>) {
+    if name == names::INPUT {
+        put_extra(mut out, EXTRA_VALUE, p.field_value(node))
+        if p.input_kind(node).is_checkable() {
+            put_extra(mut out, EXTRA_CHECKED, "${p.is_checked(node)}")
+        }
+    } else if name == names::TEXTAREA {
+        put_extra(mut out, EXTRA_VALUE, p.field_value(node))
+    } else if name == names::OPTION {
+        put_extra(mut out, EXTRA_SELECTED, "${p.option_selected(node)}")
+    } else if name == names::CANVAS || name == names::IFRAME || name == names::FRAME {
+        p.write_rect(node, mut out)
+    }
+    if (p.node_states.get(node) & css::STATE_POPOVER_OPEN) != 0 {
+        put_extra(mut out, EXTRA_POPOVER, "true")
+    }
+    if name == names::DIALOG && p.dom.has_attribute(node, names::OPEN) {
+        if (p.node_states.get(node) & css::STATE_MODAL) != 0 {
+            put_extra(mut out, EXTRA_DIALOG, "modal")
+        } else {
+            put_extra(mut out, EXTRA_DIALOG, "true")
+        }
+    }
+}
+
+// `scrollTop` and `scrollLeft`: the window's are those of `html`.
+fn (p: Page).scrolled_as_seen(node: u32) Point {
+    if node == p.dom.document_element(p.document) {
+        return p.scroll_offset(p.document)
+    }
+    if !p.view.boxes.scrolls.contains(node) {
+        return Point{ x: 0.0, y: 0.0 }
+    }
+    return p.scroll_told(node)
+}
+
+fn (p: Page).write_rect(node: u32, out: mut List<u8>) {
+    let at: ?usize = p.snapshots.placed.index_where(fn(it: PlacedNode) bool {
+        return it.node == node
+    })
+    if at == null {
+        return
+    }
+    let r: Rect = p.snapshots.placed[at].rect
+    let left: String = jsvm::number_text(r.x)
+    let top: String = jsvm::number_text(r.y)
+    let right: String = jsvm::number_text(r.x + r.width)
+    let bottom: String = jsvm::number_text(r.y + r.height)
+    put_extra(
+        mut out,
+        EXTRA_RECT,
+        "{\"left\":${left},\"top\":${top},\"right\":${right},\"bottom\":${bottom}}",
+    )
+}
+
+// ---- sheets ----------------------------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->write_adopted(root: u32, out: mut Snapshot) {
+    let handles: ?List<u32> = p.style_sheets.adopted.get(root).clone()
+    if handles == null {
+        return
+    }
+    for handle in handles {
+        let sheet: u32 = p.style_sheets.slab.at(handle).sheet
+        put_extra(mut out.bytes, EXTRA_ADOPTED, "${sheet}")
+        if !p.snapshots.given.contains(sheet) {
+            p.snapshots.given->push(sheet)
+            p->give_sheet(sheet, "", mut out)
+        }
+    }
+}
+
+fn (p: mut Page)->give_sheet(sheet: u32, address: String, out: mut Snapshot) {
+    out.sheets->push(
+        SnapshotSheet{ sheet: sheet, address: address.clone(), text: p->rules_as_text(sheet) },
+    )
+}
+
+// One whose rules changed: those of `style` stand with the element.
+fn (p: mut Page)->write_sheet(sheet: u32, out: mut Snapshot) {
+    let at: ?usize = p.sheets.items.index_where(fn(it: SheetEntry) bool {
+        return it.sheet == sheet
+    })
+    if at != null {
+        if p.sheets.items[at].href != "" {
+            let whole: String = p.sheets.items[at].href.clone()
+            let end: usize = whole.index_of("#") ?? whole.len()
+            p->give_sheet(sheet, String.over(whole.bytes()[0..<end]), mut out)
+        }
+        return
+    }
+    if p.snapshots.given.contains(sheet) {
+        p->give_sheet(sheet, "", mut out)
+    }
+}
+
+// The rules of a sheet as `cssText` gives them, a line for each; nothing of one that is off.
+fn (p: mut Page)->rules_as_text(sheet: u32) String {
+    let handle: ?u32 = p.style_sheets.known.get(sheet)
+    if handle != null && p.style_sheets.slab.at(handle).disabled {
+        return ""
+    }
+    let top: u32 = p.styled.engine.sheet_top(sheet)
+    let rules: List<u32> = p.styled.engine.rule(top).children.clone()
+    var out = ""
+    for i, rule in rules {
+        if i > 0 {
+            out->append("\n")
+        }
+        out->append(p.styled.engine->rule_text(p.dom.atoms, rule))
+    }
+    return out
+}

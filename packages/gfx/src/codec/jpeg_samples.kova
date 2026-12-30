@@ -1,0 +1,209 @@
+import std::math
+
+// From coefficients to samples and on to colours, with the integers libjpeg-turbo uses.
+
+const F0_298: i32 = 2446
+const F0_390: i32 = 3196
+const F0_541: i32 = 4433
+const F0_765: i32 = 6270
+const F0_899: i32 = 7373
+const F1_175: i32 = 9633
+const F1_501: i32 = 12299
+const F1_847: i32 = 15137
+const F1_961: i32 = 16069
+const F2_053: i32 = 16819
+const F2_562: i32 = 20995
+const F3_072: i32 = 25172
+
+// The inverse transform of eight values, before they are scaled back.
+fn eight_back(v: [8]i32) [8]i32 {
+    let mid: i32 = (v[2] +% v[6]) *% F0_541
+    let two: i32 = mid -% v[6] *% F1_847
+    let three: i32 = mid +% v[2] *% F0_765
+    let zero: i32 = (v[0] +% v[4]) << 13
+    let one: i32 = (v[0] -% v[4]) << 13
+    let a: i32 = zero +% three
+    let d: i32 = zero -% three
+    let b: i32 = one +% two
+    let e: i32 = one -% two
+    let all: i32 = (v[7] +% v[3] +% v[5] +% v[1]) *% F1_175
+    let z1: i32 = -(v[7] +% v[1]) *% F0_899
+    let z2: i32 = -(v[5] +% v[3]) *% F2_562
+    let z3: i32 = all -% (v[7] +% v[3]) *% F1_961
+    let z4: i32 = all -% (v[5] +% v[1]) *% F0_390
+    let t0: i32 = v[7] *% F0_298 +% z1 +% z3
+    let t1: i32 = v[5] *% F2_053 +% z2 +% z4
+    let t2: i32 = v[3] *% F3_072 +% z2 +% z3
+    let t3: i32 = v[1] *% F1_501 +% z1 +% z4
+    return [a +% t3, b +% t2, e +% t1, d +% t0, d -% t0, e -% t1, b -% t2, a -% t3]
+}
+
+// Writes the 64 samples of a block, `stride` apart from row to row.
+fn block_samples(block: []i16, scales: [64]u16, out: mut []u8, stride: usize) {
+    var half: [64]i32 = [64]i32.filled(0)
+    var flat: bool = true
+    for x in 0..<8 {
+        let first: i32 = i32(block[x]) * i32(scales[x])
+        var any: bool = false
+        var column: [8]i32 = [first, 0, 0, 0, 0, 0, 0, 0]
+        for y in 1..<8 {
+            let v: i16 = block[y * 8 + x]
+            if v != 0 {
+                any = true
+                column[y] = i32(v) * i32(scales[y * 8 + x])
+            }
+        }
+        if !any {
+            for y in 0..<8 {
+                half[y * 8 + x] = first << 2
+            }
+            if x > 0 && first != 0 {
+                flat = false
+            }
+            continue
+        }
+        flat = false
+        let back: [8]i32 = eight_back(column)
+        for y in 0..<8 {
+            half[y * 8 + x] = (back[y] +% 1024) >> 11
+        }
+    }
+    if flat {
+        let level: u8 = u8(math::clamp(((half[0] +% 16) >> 5) + 128, 0, 255))
+        for y in 0..<8 {
+            for x in 0..<8 {
+                out[y * stride + x] = level
+            }
+        }
+        return
+    }
+    for y in 0..<8 {
+        let r: usize = y * 8
+        let back: [8]i32 = eight_back([
+            half[r],
+            half[r + 1],
+            half[r + 2],
+            half[r + 3],
+            half[r + 4],
+            half[r + 5],
+            half[r + 6],
+            half[r + 7],
+        ])
+        for x in 0..<8 {
+            out[y * stride + x] = u8(math::clamp(((back[x] +% (1 << 17)) >> 18) + 128, 0, 255))
+        }
+    }
+}
+
+// All samples of a part, in rows of `columns * 8`.
+fn (p: JpegPart).samples(scales: [64]u16) List<u8> {
+    let stride: usize = p.columns * 8
+    var out = List<u8>.filled(stride * p.rows * 8, 128)
+    if p.blocks.len() == 0 {
+        return out
+    }
+    for y in 0..<((p.height + 7) / 8) {
+        for x in 0..<((p.width + 7) / 8) {
+            let from: usize = (y * p.columns + x) * 64
+            let to: usize = y * 8 * stride + x * 8
+            block_samples(
+                p.blocks[from..<(from + 64)],
+                scales,
+                mut out[to..<(to + 7 * stride + 8)],
+                stride,
+            )
+        }
+    }
+    return out
+}
+
+// Row `y` of the picture from a part that has only every `across`th column and `down`th row. Halves
+// are mixed with their neighbours; other parts are repeated.
+fn (p: JpegPart).stretch(plane: []u8, y: usize, across: usize, down: usize, out: mut []u8) {
+    let stride: usize = p.columns * 8
+    let row: usize = math::min(y / math::max(down, 1), p.height - 1)
+    let near: []u8 = plane[(row * stride)..<(row * stride + stride)]
+    if across == 1 && down == 1 {
+        for x in 0..<p.width {
+            out[x] = near[x]
+        }
+        return
+    }
+    let mixes_down: bool = down == 2 && (across == 1 || (across == 2 && p.width > 2))
+    if !mixes_down {
+        if across == 2 && down == 1 && p.width > 2 {
+            stretch_twice(near, p.width, mut out)
+            return
+        }
+        for x in 0..<p.width {
+            for k in 0..<across {
+                if x * across + k < out.len() {
+                    out[x * across + k] = near[x]
+                }
+            }
+        }
+        return
+    }
+    // The other row that is near: above for the first of two, below for the second.
+    let other: usize
+    if y % 2 == 0 {
+        other = math::max(row, 1) - 1
+    } else {
+        other = math::min(row + 1, p.height - 1)
+    }
+    let far: []u8 = plane[(other * stride)..<(other * stride + stride)]
+    if across == 1 {
+        let bias: u32 = u32(y % 2) + 1
+        for x in 0..<p.width {
+            out[x] = u8((u32(near[x]) * 3 + u32(far[x]) + bias) >> 2)
+        }
+        return
+    }
+    var last: u32 = u32(near[0]) * 3 + u32(far[0])
+    var this: u32 = last
+    for x in 0..<p.width {
+        let next: u32
+        if x + 1 < p.width {
+            next = u32(near[x + 1]) * 3 + u32(far[x + 1])
+        } else {
+            next = this
+        }
+        out[x * 2] = u8((this * 3 + last + 8) >> 4)
+        out[x * 2 + 1] = u8((this * 3 + next + 7) >> 4)
+        last = this
+        this = next
+    }
+}
+
+fn stretch_twice(row: []u8, width: usize, out: mut []u8) {
+    for x in 0..<width {
+        let here: u32 = u32(row[x]) * 3
+        if x == 0 {
+            out[0] = row[0]
+        } else {
+            out[x * 2] = u8((here + u32(row[x - 1]) + 1) >> 2)
+        }
+        if x + 1 == width {
+            out[x * 2 + 1] = row[x]
+        } else {
+            out[x * 2 + 1] = u8((here + u32(row[x + 1]) + 2) >> 2)
+        }
+    }
+}
+
+fn luma_row(light: []u8, blue: []u8, red: []u8, out: mut []u32) {
+    for x in 0..<out.len() {
+        let y: i32 = i32(light[x])
+        let b: i32 = i32(blue[x]) - 128
+        let r: i32 = i32(red[x]) - 128
+        let from_red: i32 = y + ((91881 * r + 32768) >> 16)
+        let from_both: i32 = y + ((-22554 * b - 46802 * r + 32768) >> 16)
+        let from_blue: i32 = y + ((116130 * b + 32768) >> 16)
+        out[x] = (
+            u32(math::clamp(from_red, 0, 255))
+            | (u32(math::clamp(from_both, 0, 255)) << 8)
+            | (u32(math::clamp(from_blue, 0, 255)) << 16)
+            | 0xFF000000
+        )
+    }
+}

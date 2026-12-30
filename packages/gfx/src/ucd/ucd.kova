@@ -1,0 +1,189 @@
+// The Unicode properties shaping needs. Tables come from `gen/ucd.py`.
+
+pub const COMMON: u32 = 0
+pub const INHERITED: u32 = 1
+pub const UNKNOWN: u32 = 2
+pub const LATIN: u32 = 3
+
+// How a character joins its neighbours in Arabic and the scripts like it.
+pub const JOINS_NOTHING: u32 = 0
+pub const JOINS_RIGHT: u32 = 1
+pub const JOINS_BOTH: u32 = 2
+pub const JOIN_CAUSING: u32 = 3
+pub const JOINS_LEFT: u32 = 4
+pub const JOIN_TRANSPARENT: u32 = 5
+
+// All properties of a character in one number; the functions below take it apart.
+pub fn properties(c: u32) u32 {
+    if c >= 0x110000 {
+        return PROPERTY_SETS[0]
+    }
+    let block: usize = usize(PAGE_BLOCKS[usize(c >> 7)])
+    return PROPERTY_SETS[usize(BLOCK_SETS[block * 128 + usize(c & 127)])]
+}
+
+pub fn script(properties_of: u32) u32 {
+    return properties_of & 0xFF
+}
+
+// The ISO 15924 tag of a script number, as `Latn`.
+pub fn script_tag(number: u32) u32 {
+    return SCRIPT_TAGS[usize(number)]
+}
+
+// Whether the letters of a script join, so that space between them would tear words apart.
+pub fn is_cursive(number: u32) bool {
+    match number {
+        // Arabic, Mandaic, Mongolian, N'Ko, Phags-pa, Hanifi Rohingya, Syriac.
+        7, 82, 91, 101, 113, 120, 137 => return true
+        _ => return false
+    }
+}
+
+// The number of a script tag, `UNKNOWN` when there is none.
+pub fn script_number(iso: u32) u32 {
+    for i, t in SCRIPT_TAGS {
+        if t == iso {
+            return u32(i)
+        }
+    }
+    return UNKNOWN
+}
+
+pub fn combining_class(properties_of: u32) u32 {
+    return (properties_of >> 8) & 0xFF
+}
+
+pub fn joining_type(properties_of: u32) u32 {
+    return (properties_of >> 16) & 7
+}
+
+// Nonspacing, spacing or enclosing mark.
+pub fn is_mark(properties_of: u32) bool {
+    return ((properties_of >> 19) & 3) != 0
+}
+
+pub fn is_nonspacing_mark(properties_of: u32) bool {
+    return ((properties_of >> 19) & 3) == 1
+}
+
+pub fn is_ignorable(properties_of: u32) bool {
+    return (properties_of & (1 << 21)) != 0
+}
+
+pub fn is_emoji(properties_of: u32) bool {
+    return (properties_of & (1 << 22)) != 0
+}
+
+// Shown as an emoji unless a variation selector says otherwise.
+pub fn is_emoji_presentation(properties_of: u32) bool {
+    return (properties_of & (1 << 23)) != 0
+}
+
+pub fn is_emoji_modifier(properties_of: u32) bool {
+    return (properties_of & (1 << 24)) != 0
+}
+
+pub fn is_emoji_modifier_base(properties_of: u32) bool {
+    return (properties_of & (1 << 25)) != 0
+}
+
+pub fn is_regional_indicator(properties_of: u32) bool {
+    return (properties_of & (1 << 26)) != 0
+}
+
+pub fn is_pictographic(properties_of: u32) bool {
+    return (properties_of & (1 << 27)) != 0
+}
+
+pub fn is_space_separator(properties_of: u32) bool {
+    return (properties_of & (1 << 28)) != 0
+}
+
+// A canonical decomposition: `second` is 0 when it is a single character.
+pub struct Decomposition {
+    pub first: u32,
+    pub second: u32,
+}
+
+pub fn decompose(c: u32) ?Decomposition {
+    if c >= 0xAC00 && c < 0xD7A4 {
+        let at: u32 = c - 0xAC00
+        if at % 28 != 0 {
+            return Decomposition{ first: c - at % 28, second: 0x11A7 + at % 28 }
+        }
+        return Decomposition{ first: 0x1100 + at / 588, second: 0x1161 + (at % 588) / 28 }
+    }
+    if c < 0xC0 {
+        return null
+    }
+    var low: usize = 0
+    var high: usize = DECOMPOSITIONS.len() / 3
+    for low < high {
+        let middle: usize = (low + high) / 2
+        let value: u32 = DECOMPOSITIONS[middle * 3]
+        if value == c {
+            return Decomposition{
+                first: DECOMPOSITIONS[middle * 3 + 1],
+                second: DECOMPOSITIONS[middle * 3 + 2],
+            }
+        }
+        if value < c {
+            low = middle + 1
+        } else {
+            high = middle
+        }
+    }
+    return null
+}
+
+// The character two characters compose to, 0 when they don't.
+pub fn compose(first: u32, second: u32) u32 {
+    if first >= 0x1100 && first < 0x1113 && second >= 0x1161 && second < 0x1176 {
+        return 0xAC00 + ((first - 0x1100) * 21 + (second - 0x1161)) * 28
+    }
+    if (
+        first >= 0xAC00
+        && first < 0xD7A4
+        && (first - 0xAC00) % 28 == 0
+        && second > 0x11A7
+        && second < 0x11C3
+    ) {
+        return first + (second - 0x11A7)
+    }
+    var low: usize = 0
+    var high: usize = COMPOSITIONS.len() / 3
+    for low < high {
+        let middle: usize = (low + high) / 2
+        let a: u32 = COMPOSITIONS[middle * 3]
+        let b: u32 = COMPOSITIONS[middle * 3 + 1]
+        if a == first && b == second {
+            return COMPOSITIONS[middle * 3 + 2]
+        }
+        if a < first || (a == first && b < second) {
+            low = middle + 1
+        } else {
+            high = middle
+        }
+    }
+    return 0
+}
+
+// The character that mirrors `c` in right-to-left text, `c` itself when none does.
+pub fn mirror(c: u32) u32 {
+    var low: usize = 0
+    var high: usize = MIRRORS.len() / 2
+    for low < high {
+        let middle: usize = (low + high) / 2
+        let value: u32 = u32(MIRRORS[middle * 2])
+        if value == c {
+            return u32(MIRRORS[middle * 2 + 1])
+        }
+        if value < c {
+            low = middle + 1
+        } else {
+            high = middle
+        }
+    }
+    return c
+}

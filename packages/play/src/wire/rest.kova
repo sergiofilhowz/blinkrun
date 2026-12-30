@@ -1,0 +1,31 @@
+import std
+
+// The loop and the tasks beside it live on one thread, where they run only while it waits. A sleep
+// lasts a millisecond at least; a word to a task and back takes some 5 µs, and every task that can
+// go on takes a step meanwhile.
+
+// Enough for what the network brought to come through all the tasks it passes.
+const STEPS: usize = 8
+
+pub struct Rest {
+    pub ask: std::Sender<bool>,
+    pub back: std::Receiver<bool>,
+}
+
+// The task on the other side of a `Rest`.
+pub fn echo(asked: own std::Receiver<bool>, told: own std::Sender<bool>, cpu: std::Cpu) {
+    for let one = asked.receive(cpu) {
+        if told.send(one, cpu).error != null {
+            return
+        }
+    }
+}
+
+// Lets the others go on.
+pub fn (r: Rest).pause(cpu: std::Cpu) {
+    for _ in 0..<STEPS {
+        if r.ask.send(true, cpu).error != null || r.back.receive(cpu) == null {
+            return
+        }
+    }
+}

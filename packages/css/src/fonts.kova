@@ -1,0 +1,189 @@
+import dom
+import std
+
+// The measures of fonts that `ch`, `ex`, `cap`, `ic` and `lh` count in. The engine has no fonts: it
+// guesses, lists the fonts it guessed for in `wanted_metrics`, and whoever has them answers with
+// `set_font_metrics`.
+
+// A font as a style asks for it: `Style.font_family`, `font_size` and so on.
+pub struct FontKey implements std::Equality {
+    pub family: u32,
+    pub size: f32,
+    pub weight: f32,
+    pub stretch: f32,
+    pub style: FontStyle,
+}
+
+// In the pixels that the key's size is in, not rounded.
+pub struct FontMetrics implements std::Equality {
+    // The advances of `0` and of U+6C34 (an em when the font has none), and the heights of `x` and
+    // of capitals.
+    pub zero_width: f32,
+    pub ideograph_width: f32,
+    pub x_height: f32,
+    pub cap_height: f32,
+    // `line-height: normal`.
+    pub line_height: f32,
+}
+
+struct MeasuredFont {
+    key: FontKey,
+    metrics: FontMetrics,
+}
+
+pub fn (s: Style).font_key() FontKey {
+    return FontKey{
+        family: s.font_family,
+        size: s.font_size,
+        weight: s.font_weight,
+        stretch: s.font_stretch,
+        style: s.font_style,
+    }
+}
+
+fn (k: FontKey).place() u64 {
+    var h: u64 = mix(HASH_START, (u64(k.family) << 32) | u64(f32.to_bits(k.size)))
+    h = mix(h, (u64(f32.to_bits(k.weight)) << 32) | u64(f32.to_bits(k.stretch)))
+    let style: u64
+    match k.style {
+        FontStyle.Normal => style = 0
+        FontStyle.Italic => style = 1
+        FontStyle.Oblique => style = 2
+    }
+    return mix(h, style)
+}
+
+fn (t: StyleTables).metrics_of(key: FontKey) ?FontMetrics {
+    if t.fonts.len() == 0 {
+        return null
+    }
+    let known: ?MeasuredFont = t.fonts.get(key.place())
+    if known == null || known.key != key {
+        return null
+    }
+    return known.metrics
+}
+
+// Has the units of fonts count in the font of a style. False when nobody measured it: they count in
+// a guess.
+fn (t: StyleTables).measure_font(s: Style, m: mut Measures) bool {
+    let size: f64 = f64(s.font_size)
+    let em: f64 = size / f64(s.zoom)
+    let known: ?FontMetrics = t.metrics_of(s.font_key())
+    var normal: f64 = em * 1.15
+    m.ex = 0.5
+    m.ch = 0.5
+    m.cap = 0.7
+    m.ic = 1.0
+    if known != null && size > 0.0 {
+        m.ex = f64(known.x_height) / size
+        m.ch = f64(known.zero_width) / size
+        m.cap = f64(known.cap_height) / size
+        m.ic = f64(known.ideograph_width) / size
+        normal = f64(known.line_height / s.zoom)
+    }
+    if m.em > 0.0 && m.em < SMALLEST_FONT && em == SMALLEST_FONT {
+        // `em` counts in the size that was asked for, these in the font that is there.
+        m.ex *= em / m.em
+        m.ch *= em / m.em
+        m.cap *= em / m.em
+        m.ic *= em / m.em
+    }
+    match s.line_height {
+        LineHeight.Normal => m.line = normal
+        LineHeight.Number => m.line = em * f64(s.line_height.v)
+        LineHeight.Px => m.line = f64(s.line_height.v / s.zoom)
+    }
+    return known != null
+}
+
+// What `rem`, `rlh`, `rch` and the like count in.
+struct RootFont implements std::Equality {
+    size: f64,
+    line: f64,
+    ex: f64,
+    ch: f64,
+    cap: f64,
+    ic: f64,
+}
+
+fn (m: Measures).as_root() RootFont {
+    return RootFont{ size: m.em, line: m.line, ex: m.ex, ch: m.ch, cap: m.cap, ic: m.ic }
+}
+
+fn (m: mut Measures)->take_root(root: RootFont) {
+    m.rem = root.size
+    m.root_line = root.line
+    m.root_ex = root.ex
+    m.root_ch = root.ch
+    m.root_cap = root.cap
+    m.root_ic = root.ic
+}
+
+// Tells the measures of a font of `wanted_metrics`, or other ones than before. The next `update`
+// styles again what counts in them.
+pub fn (e: mut StyleEngine)->set_font_metrics(key: FontKey, metrics: FontMetrics) {
+    let known: ?FontMetrics = e.tables.metrics_of(key)
+    if known == metrics {
+        return
+    }
+    e.tables.fonts->put(key.place(), MeasuredFont{ key: key, metrics: metrics })
+    e.fonts_moved = true
+}
+
+// Fonts came or went: all measures are forgotten, and the next `update` asks for those it needs.
+pub fn (e: mut StyleEngine)->fonts_changed() {
+    if e.tables.fonts.len() > 0 {
+        e.tables.fonts->clear()
+        e.fonts_moved = true
+    }
+}
+
+fn (e: mut StyleEngine)->want_metrics(key: FontKey) {
+    if e.tables.metrics_of(key) == null && !e.wanted_metrics.contains(key) {
+        e.wanted_metrics->push(key)
+    }
+}
+
+// Marks what counts in the measures of a font.
+fn (e: mut StyleEngine)->notice_fonts(d: dom::Dom) {
+    e.fonts_moved = false
+    e.made->clear()
+    let root: dom::NodeId = d.document_element(e.document)
+    e->mark(d, root, DIRTY_ITSELF)
+    for i in 1..<e.nodes.len() {
+        if e.nodes[i].measured && e.nodes[i].style != 0 {
+            e->mark(d, u32(i), DIRTY_ITSELF)
+        }
+    }
+}
+
+// Asks for the measures that a new style was made with a guess of. Whether it counts in any.
+fn (e: mut StyleEngine)->note_metrics(parent: Style, s: Style) bool {
+    let above: u32 = e.cascade.used_above
+    let itself: u32 = e.cascade.used | e.cascade.used_by_line
+    if ((above | itself) & (USES_FONT_METRICS | USES_LINE | USES_ROOT_METRICS)) == 0 {
+        return false
+    }
+    e.used_metrics = true
+    if (
+        (above & USES_FONT_METRICS) != 0
+        || (
+            ((above | e.cascade.used_by_line) & USES_LINE) != 0
+            && parent.line_height == LineHeight.Normal
+        )
+    ) {
+        e->want_metrics(parent.font_key())
+    }
+    if (
+        (itself & USES_FONT_METRICS) != 0
+        || ((e.cascade.used & USES_LINE) != 0 && s.line_height == LineHeight.Normal)
+    ) {
+        e->want_metrics(s.font_key())
+    }
+    if ((above | itself) & USES_ROOT_METRICS) != 0 {
+        let root: FontKey = e.root_key
+        e->want_metrics(root)
+    }
+    return true
+}

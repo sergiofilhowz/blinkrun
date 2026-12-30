@@ -1,0 +1,262 @@
+import std::ptr
+import jsvm::syntax
+
+// How a realm is made.
+pub struct Config {
+    // Addresses reserved for the heap; memory is used as the heap grows.
+    pub heap_bytes: usize = 2_147_483_648,
+    // Room of the stack, in values of 8 bytes: how deep calls go.
+    pub stack_values: usize = 524_288,
+}
+
+// A realm and its heap: plain data in lists, without a pointer to anything outside but the `Code`
+// it runs, so a clone is a snapshot.
+pub struct Vm {
+    // The state of `jslib`. What was found out about places of errors: see sites.kova.
+    sites: Map<u64, syntax::Site>,
+    pub library: Library,
+    cells: Arena,
+    // The run that new cells come from, in words.
+    top: u32,
+    limit: u32,
+    // Runs that the collector freed, the lowest last, and apart from them those that large cells
+    // fit in.
+    runs: List<u32>,
+    large_runs: List<u32>,
+    // How many words they have.
+    free_words: u32,
+    // When there are more words in use than this, it is time to collect.
+    collect_at: u32,
+    // See `collect_within`: how far the heap went when the microtasks were many, 0 for not noted,
+    // and what was free before that, each run as where it begins | where it ends << 32, by address.
+    old_end: u32,
+    room: List<u64>,
+    // `collect_at` and `collect_buffers_at` as they were when `old_end` was noted.
+    whole_at: u32,
+    whole_buffers_at: usize,
+    // See `set_strain`.
+    strain: u32,
+    stack: WordArena,
+    stack_end: u32,
+    // No frame has used the stack from here on since the last collection.
+    stack_soft: u32,
+    // The first word of the stack that no frame uses.
+    sp: u32,
+    // The frame and the instruction that run, as far as anybody outside the interpreter needs them.
+    fp: u32,
+    pc: u32,
+    code: WordArena,
+    files: List<Unit>,
+    modules: List<Module>,
+    // Counts the modules that waited.
+    module_order: u32,
+    module_done_native: u32,
+    module_failed_native: u32,
+    // The accessor `stack` of errors, and the private name under which other objects have a trace.
+    stack_access: u32,
+    trace_name: u32,
+    // How many `run_frame`s are on the native stack.
+    depth: u32,
+    // What an instruction that leaves the interpreter leaves with.
+    result: Value,
+    // While this is `epoch`, arrays are iterated over without calling anything.
+    plain_arrays: u32,
+    // Then: where `Array.prototype[Symbol.iterator]` and `next` of its iterators lie, or 0.
+    values_slot: u32,
+    next_slot: u32,
+    async_from_sync_prototype: Value,
+    unwrap_native: u32,
+    close_native: u32,
+    // The value that was thrown.
+    exception: Value,
+    thrown: ThrowPlace,
+    // Heads of loops and calls until the host is asked again whether scripts may go on: `look_up`.
+    loops: u32,
+    terminated: bool,
+    // How many natives are on the stack: the collector can't run below one.
+    natives_running: u32,
+    shape_names: List<ShapeNames>,
+    // Counts the changes to objects that others inherit from.
+    epoch: u32,
+    inheritance: List<Inherited>,
+    // See `known_place`.
+    known: List<u64>,
+    // Whether an object that others inherit from has elements: then holes must look there.
+    inherited_elements: bool,
+    // The cell of each interned string | its hash << 32.
+    atoms: List<u64>,
+    atom_count: usize,
+    // Pairs of a prototype and the shape of its empty children.
+    roots: List<u32>,
+    root_count: usize,
+    natives: List<NativeFn>,
+    // See `trace_element`.
+    elements: List<Element>,
+    // The reaction to a promise that runs, or `undefined`.
+    reaction: Value,
+    intrinsics: [INTRINSICS]Value,
+    globals: u32,
+    // The variables of `let`, `const` and `class` at the top of scripts.
+    lexicals: u32,
+    // The shapes of a new array, a new `{}` and an iterator's result.
+    array_shape: u32,
+    object_shape: u32,
+    // Of proxies and module namespaces, which no ordinary object has: what caches remember of an
+    // empty object without a prototype isn't true of them.
+    veiled_shape: u32,
+    // Of `arguments`, sloppy and strict.
+    arguments_shape: u32,
+    strict_arguments_shape: u32,
+    result_shape: u32,
+    function_shapes: [FUNCTION_SHAPES]FunctionShapes,
+    // The symbols of `Symbol.for`.
+    registered: List<u32>,
+    // By the atoms of their names.
+    registered_at: Map<u32, u32>,
+    // Values of the engine that the collector must keep.
+    kept: List<Value>,
+    buffers: List<Bytes>,
+    free_buffers: List<u32>,
+    // The bytes of all buffers, and how many ask for a collection.
+    buffer_bytes: usize,
+    collect_buffers_at: usize,
+    jobs: List<Job>,
+    next_job: usize,
+    // The async context of what runs now.
+    context: Value,
+    // Objects that are keys in assignments under way: see `first_key`.
+    made_keys: List<MadeKey>,
+    // See `fix_prototype`.
+    fixed_prototypes: List<Value>,
+    dead: List<DeadObject>,
+    // By their tokens.
+    finals: Map<u64, List<Final>>,
+    finalized: List<Value>,
+    // The host's native that describes its objects to `inspect`, 0 for none.
+    describer: u32,
+    // The host's native that knows the attributes of exotic properties, 0 for none.
+    attributes_native: u32,
+    // Whether the assignment or deletion under way throws when it is refused.
+    refusal_throws: bool,
+}
+
+struct MadeKey {
+    object: Value,
+    key: Key,
+}
+
+// The bytes of an ArrayBuffer.
+struct Bytes {
+    bytes: List<u8>,
+}
+
+fn (b: mut Bytes)->address(at: usize) Ptr<u8> {
+    return byte_at(mut b.bytes, at)
+}
+
+fn byte_at(bytes: mut []u8, at: usize) Ptr<u8> {
+    // `ptr::of(mut bytes[at])` with an `at` that isn't constant fails to build in release (Kova
+    // 0.2.0: `NativeFault.Verify … InvalidBounds`). The callers check `at`.
+    return ptr::add(ptr::of(mut bytes[0]), at)
+}
+
+const INTRINSICS: usize = 56
+
+// An empty realm: the intrinsic objects exist, the built-ins of `jslib` don't.
+pub fn Vm.new(config: Config) Vm {
+    var vm = Vm{
+        sites: Map<u64, syntax::Site>.new(),
+        library: Library.new(),
+        cells: Arena.new(config.heap_bytes),
+        top: 0,
+        limit: 0,
+        runs: List<u32>.new(),
+        large_runs: List<u32>.new(),
+        free_words: 0,
+        collect_at: 4_000_000,
+        old_end: 0,
+        room: List<u64>.new(),
+        whole_at: 0,
+        whole_buffers_at: 0,
+        strain: 0,
+        stack: WordArena.new(config.stack_values),
+        stack_end: u32(config.stack_values),
+        stack_soft: 8,
+        sp: 8,
+        fp: 0,
+        pc: 0,
+        code: WordArena.new(CODE_ROOM),
+        files: List<Unit>.new(),
+        modules: List<Module>.new(),
+        module_order: 0,
+        module_done_native: 0,
+        module_failed_native: 0,
+        stack_access: 0,
+        trace_name: 0,
+        depth: 0,
+        result: UNDEFINED,
+        plain_arrays: 0,
+        values_slot: 0,
+        next_slot: 0,
+        async_from_sync_prototype: UNDEFINED,
+        unwrap_native: 0,
+        close_native: 0,
+        exception: UNDEFINED,
+        thrown: ThrowPlace{ unit: 0, function: 0, offset: 0, value: HOLE },
+        loops: LOOPS,
+        terminated: false,
+        natives_running: 0,
+        shape_names: List<ShapeNames>.filled(
+            NAMED_SHAPES,
+            ShapeNames{ shape: 0, epoch: 0, cell: 0 },
+        ),
+        epoch: 1,
+        inheritance: empty_inherited(),
+        known: List<u64>.filled(KNOWN_READS * 3, 0),
+        inherited_elements: false,
+        atoms: List<u64>.filled(4096, 0),
+        atom_count: 0,
+        roots: List<u32>.filled(1024, 0),
+        root_count: 0,
+        natives: List<NativeFn>.new(),
+        elements: List<Element>.new(),
+        reaction: UNDEFINED,
+        intrinsics: [INTRINSICS]Value.filled(UNDEFINED),
+        globals: 0,
+        lexicals: 0,
+        array_shape: 0,
+        object_shape: 0,
+        veiled_shape: 0,
+        arguments_shape: 0,
+        strict_arguments_shape: 0,
+        result_shape: 0,
+        function_shapes: [FUNCTION_SHAPES]FunctionShapes.filled(
+            FunctionShapes{ lazy: 0, settled: 0 },
+        ),
+        registered: List<u32>.new(),
+        registered_at: Map<u32, u32>.new(),
+        kept: List<Value>.new(),
+        buffers: List<Bytes>.new(),
+        free_buffers: List<u32>.new(),
+        buffer_bytes: 0,
+        collect_buffers_at: 64_000_000,
+        jobs: List<Job>.new(),
+        next_job: 0,
+        context: UNDEFINED,
+        made_keys: List<MadeKey>.new(),
+        fixed_prototypes: List<Value>.new(),
+        dead: List<DeadObject>.new(),
+        finals: Map<u64, List<Final>>.new(),
+        finalized: List<Value>.new(),
+        describer: 0,
+        attributes_native: 0,
+        refusal_throws: false,
+    }
+    vm.stack.words->push(0)
+    vm.code.words->push(0)
+    vm->intern_known()
+    vm->make_intrinsics()
+    return vm
+}
+
+const CODE_ROOM: usize = 1 << 25

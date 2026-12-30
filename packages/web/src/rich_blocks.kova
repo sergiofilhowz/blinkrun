@@ -1,0 +1,524 @@
+import dom
+import dom::names
+import jsvm
+
+// Commands that work on whole paragraphs: `justify…`, `formatBlock` and `indent`, as Chromium's
+// `ApplyBlockElementCommand` and its kin do them. A paragraph moves with what it stands in: that is
+// split around it.
+
+// ---- the paragraphs of a selection -----------------------------------------------------------------------------------------------
+
+// A paragraph, or a table that is taken as a whole.
+struct Part {
+    line: Passage,
+    // 0 for a paragraph.
+    table: u32,
+}
+
+fn (p: Page).start_of(it: Part) Position {
+    if it.table != 0 {
+        return p.before_node(it.table)
+    }
+    return it.line.start
+}
+
+// The element whose look and whose edges count for it.
+fn (p: Page).anchor_of(it: Part, root: u32) u32 {
+    if it.table != 0 {
+        return it.table
+    }
+    return p.before_next(it.line.start, root).node
+}
+
+fn (p: Page).part_at(place: Position, root: u32) Part {
+    if p.is_table_box(place.node) {
+        return Part{ line: p.passage_at(p.before_node(place.node), root), table: place.node }
+    }
+    let line: Passage = p.passage_at(place, root)
+    if !line.is_visible() {
+        let after: ?Passage = p.passage_after(line, root)
+        if after != null {
+            return Part{ line: after.clone(), table: 0 }
+        }
+    }
+    return Part{ line: own line, table: 0 }
+}
+
+// The one after it; behind the last cell stands the table.
+fn (p: Page).part_after(it: Part, root: u32) ?Part {
+    let next: ?Passage
+    var around: u32 = 0
+    if it.table != 0 {
+        let line: Passage = p.passage_at(p.after_node(it.table), root)
+        if line.is_visible() {
+            next = line.clone()
+        } else {
+            next = p.passage_after(line, root)
+        }
+        around = p.dom.node(it.table).parent
+    } else {
+        next = p.passage_after(it.line, root)
+        around = it.line.end.node
+    }
+    for around != 0 && around != root {
+        if p.is_table_box(around) && (next == null || !p.dom.contains(around, next.start.node)) {
+            return Part{ line: p.passage_at(p.before_node(around), root), table: around }
+        }
+        around = p.dom.node(around).parent
+    }
+    if next == null {
+        return null
+    }
+    return Part{ line: next.clone(), table: 0 }
+}
+
+// Where the paragraphs of a selection begin and end. One that ends right before the first word of a
+// paragraph has nothing of it.
+fn (p: Page).parts_chosen(range: PlaceRange, root: u32) PlaceRange {
+    let end: Position = range.end
+    if range.is_empty() {
+        return range
+    }
+    if p.is_table_box(end.node) {
+        if range.start.node == end.node {
+            return range
+        }
+        let last: Passage = p.passage_at(Position{ node: end.node, offset: 0 }, root)
+        let inside: ?Passage = p.passage_before(p.passage_at(p.after_node(end.node), root), root)
+        if end.offset == 0 || inside == null {
+            return PlaceRange{ start: range.start, end: last.start }
+        }
+        return PlaceRange{ start: range.start, end: inside.end }
+    }
+    let line: Passage = p.passage_at(p.in_tree(end), root)
+    if p.offset_within(line, p.in_tree(end)) > 0 {
+        return range
+    }
+    let before: ?Passage = p.passage_before(line, root)
+    if before == null || p.compare_places(before.end, p.in_tree(range.start)) < 0 {
+        return PlaceRange{ start: range.start, end: range.start }
+    }
+    return PlaceRange{ start: range.start, end: before.end }
+}
+
+// Whether a paragraph is the last of a selection that ends at a place.
+fn (p: Page).is_last_part(it: Part, end: Position) bool {
+    if it.table != 0 {
+        return p.compare_places(p.after_node(it.table), p.in_tree(end)) >= 0
+    }
+    return p.compare_places(it.line.end, p.in_tree(end)) >= 0
+}
+
+// ---- moving one ------------------------------------------------------------------------------------------------------------------------
+
+// Takes a paragraph out of `top`, which it stands in at any depth, and puts it at the end of `made`
+// with what is around it. A `made` that is nowhere yet goes to where the paragraph was. Tells the
+// first node that moved.
+fn (p: mut Page)->carry_line(vm: mut jsvm::Vm, it: Part, top: u32, made: u32, root: u32) u32 {
+    let from: Position = p.start_of(it)
+    // A `br` that is all of the line is the line.
+    let is_break: bool = (
+        it.table == 0 && it.line.units.len() == 0 && it.line.break_by == PassageBreak.LineBreak
+    )
+    let to: Position
+    if it.table != 0 {
+        to = p.after_node(it.table)
+    } else if is_break {
+        to = p.after_node(it.line.break_node)
+    } else {
+        to = it.line.end
+    }
+    let stop: u32 = p->hold_place(to)
+    let begin: Position = p->split_up_to(from, top)
+    let start: u32 = p->hold_place(begin)
+    let end: Position = p->split_up_to(p->held_place(stop), top)
+    let first: Position = p->held_place(start)
+    p->let_go(stop)
+    var moved = List<u32>.new()
+    for i in first.offset..<end.offset {
+        moved->push(p.dom.child_at(top, i))
+    }
+    // It may be an item in a list that is new as well.
+    var outermost: u32 = made
+    for p.dom.node(outermost).parent != 0 {
+        outermost = p.dom.node(outermost).parent
+    }
+    if outermost != p.document && !p.dom.node(outermost).connected {
+        p.dom->insert(top, outermost, p.dom.child_at(top, first.offset))
+    }
+    for node in moved {
+        p.dom->remove(node)
+        p.dom->append(made, node)
+    }
+    if it.table == 0 && !is_break && it.line.break_by == PassageBreak.LineBreak {
+        let around: u32 = p.dom.node(it.line.break_node).parent
+        p.dom->remove(it.line.break_node)
+        p->settle_edit(mut vm)
+        p->prune(around, root, made)
+    }
+    p->settle_edit(mut vm)
+    let left: Position = p->held_place(start)
+    p->let_go(start)
+    let around: List<u32> = p.nodes_around(left.node, root)
+    p->drop_hollow(left, root, made)
+    p->settle_edit(mut vm)
+    if it.table != 0 || it.line.units.len() > 0 {
+        for node in around {
+            if p.dom.node(node).connected {
+                p->drop_lone_blocks(node, root)
+                break
+            }
+        }
+        p->settle_edit(mut vm)
+    }
+    if moved.len() == 0 {
+        return 0
+    }
+    return moved[0]
+}
+
+// A node and what it is in, up to `root`.
+fn (p: Page).nodes_around(node: u32, root: u32) List<u32> {
+    var out = List<u32>.new()
+    var at: u32 = node
+    for at != 0 && at != root {
+        out->push(at)
+        at = p.dom.node(at).parent
+    }
+    return out
+}
+
+// What a paragraph left behind around a place goes when nothing is in it.
+fn (p: mut Page)->drop_hollow(left: Position, root: u32, kept: u32) {
+    let next: u32 = p.dom.child_at(left.node, left.offset)
+    if next != 0 && p.dom.is_element(next) && next != kept && p.is_empty_within(next) {
+        p.dom->remove(next)
+    }
+    if left.node != root && p.dom.node(left.node).connected && p.is_empty_within(left.node) {
+        p->prune(left.node, root, kept)
+    }
+}
+
+// Whether an element has nothing in it that shows, at any depth.
+fn (p: Page).is_empty_within(element: u32) bool {
+    if p.is_cell(element) || p.is_thing(element) || p.dom.is_html(element, TAG_BR) {
+        return false
+    }
+    var node: u32 = p.dom.node(element).first_child
+    for node != 0 {
+        if p.dom.is_text(node) && !p.is_all_blank(node) {
+            return false
+        }
+        if p.dom.is_element(node) && !p.is_empty_within(node) {
+            return false
+        }
+        node = p.dom.node(node).next
+    }
+    return true
+}
+
+// `div`s without attributes that are all there is in their parent go: `RemoveRedundantBlocks`.
+fn (p: mut Page)->drop_lone_blocks(from: u32, root: u32) {
+    var at: u32 = from
+    for at != 0 && at != root && p.dom.node(at).connected {
+        let around: u32 = p.dom.node(at).parent
+        let is_lone: bool = (
+            p.dom.is_html(at, TAG_DIV)
+            && p.dom.node(at).attributes.len() == 0
+            && p.dom.node(at).next == 0
+            && p.dom.node(at).previous == 0
+        )
+        if is_lone && p.is_editable(at) {
+            p->unwrap(at)
+        }
+        at = around
+    }
+}
+
+// Texts that came to stand side by side in an element become one, and `span`s that say nothing go.
+fn (p: mut Page)->tidy_line(element: u32) {
+    var node: u32 = p.dom.next_in_tree(element, element)
+    for node != 0 {
+        let next: u32 = p.dom.next_in_tree(node, element)
+        if p.dom.is_html(node, TAG_SPAN) && p.dom.node(node).attributes.len() == 0 {
+            p->unwrap(node)
+        }
+        node = next
+    }
+    node = p.dom.next_in_tree(element, element)
+    for node != 0 {
+        let before: u32 = p.dom.node(node).previous
+        let next: u32 = p.dom.next_in_tree(node, element)
+        if p.dom.is_text(node) && p.dom.is_text(before) {
+            let data: String = p.dom.node(node).data.clone()
+            p.dom->replace_data(before, p.length_of(before), 0, data)
+            p.dom->remove(node)
+        }
+        node = next
+    }
+}
+
+// The nearest element around both ends of a paragraph.
+fn (p: Page).around_line(line: Passage) u32 {
+    var top: u32 = line.start.node
+    if !p.dom.is_element(top) {
+        top = p.dom.node(top).parent
+    }
+    for top != line.end.node && !p.dom.contains(top, line.end.node) {
+        top = p.dom.node(top).parent
+    }
+    return top
+}
+
+// ---- `justify…` ---------------------------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->align_line(vm: mut jsvm::Vm, it: Part, value: String, root: u32) {
+    let element: u32 = p.styled_at(p.anchor_of(it, root))
+    let look = List<StyleValue>.from([StyleValue{ name: "text-align", value: value.clone() }])
+    if p->lacking(look, element, [], false).len() == 0 {
+        return
+    }
+    var block: u32 = it.table
+    if block == 0 {
+        block = p.block_of(it.line.start.node, root)
+        if block == root || !p.is_whole_block(it.line, block) {
+            block = p->new_paragraph()
+            if it.line.is_visible() {
+                p->carry_line(mut vm, it, p.around_line(it.line), block, root)
+                p->tidy_line(block)
+            } else {
+                // Nothing is there to be moved.
+                p.dom->append(block, p->new_element(TAG_BR))
+                p->place_node(block, it.line.start)
+            }
+            p->settle_edit(mut vm)
+        }
+    }
+    p->drop_own(block, "text-align")
+    let old: String = p->style_attribute(block)
+    p.dom->set_attribute(block, names::STYLE, "text-align: ${value}; ${old}".trim_end().clone())
+    p->settle_edit(mut vm)
+}
+
+// The text of a `style` attribute, "" without one.
+fn (p: mut Page)->style_attribute(element: u32) String {
+    if !p.dom.has_attribute(element, names::STYLE) {
+        return ""
+    }
+    let block: u32 = p->own_style(element)
+    return p.styled.engine.block_text(block)
+}
+
+// What a new paragraph is made of: `defaultParagraphSeparator`.
+fn (p: mut Page)->new_paragraph() u32 {
+    if p.input.parts_with_p {
+        return p->new_element(TAG_P)
+    }
+    return p->new_element(TAG_DIV)
+}
+
+// Whether a paragraph is all that a block has.
+fn (p: Page).is_whole_block(line: Passage, block: u32) bool {
+    return p.starts_block(line, block) && p.ends_block(line, block)
+}
+
+// ---- `formatBlock` ------------------------------------------------------------------------------------------------------------------------
+
+// The elements that a paragraph is made into.
+fn is_format_tag(tag: dom::Atom) bool {
+    match tag {
+        TAG_ADDRESS, TAG_ARTICLE, TAG_ASIDE, TAG_BLOCKQUOTE, TAG_DD, TAG_DIV, TAG_DL => return true
+        TAG_DT, TAG_FOOTER, TAG_H1, TAG_H2, TAG_H3, TAG_H4, TAG_H5, TAG_H6 => return true
+        TAG_HEADER, TAG_HGROUP, TAG_MAIN, TAG_NAV, TAG_P, TAG_PRE, TAG_SECTION => return true
+        _ => return false
+    }
+}
+
+fn (p: Page).is_format_block(node: u32) bool {
+    return (
+        p.dom.is_element(node)
+        && p.dom.node(node).namespace == dom::Namespace.Html
+        && is_format_tag(p.dom.node(node).name)
+    )
+}
+
+// What the tree is split up to, so that a new block can go around a paragraph.
+fn (p: Page).top_for_block(node: u32) u32 {
+    var last: u32 = node
+    var at: u32 = node
+    for at != 0 {
+        if !p.is_editable(at) {
+            return last
+        }
+        let parent: u32 = p.dom.node(at).parent
+        if p.is_cell(at) || parent == 0 || !p.is_editable(parent) || p.is_format_block(at) {
+            return at
+        }
+        if p.is_block(at) {
+            last = at
+        }
+        if p.is_list(at) || p.dom.is_html(at, TAG_DL) {
+            return parent
+        }
+        at = parent
+    }
+    return last
+}
+
+// Makes a paragraph a block of a kind, or adds it to the one that was made for the paragraph before
+// it. Tells that block.
+fn (p: mut Page)->wrap_line(
+    vm: mut jsvm::Vm,
+    it: Part,
+    tag: dom::Atom,
+    made: u32,
+    end: Position,
+    root: u32,
+) u32 {
+    let anchor: u32 = p.anchor_of(it, root)
+    let top: u32 = p.top_for_block(anchor)
+    // The block that the paragraph is all of gives way to the new one.
+    var old: u32 = 0
+    if it.table == 0 {
+        let block: u32 = p.block_of(it.line.end.node, root)
+        let is_all: bool = (
+            p.ends_block(it.line, block)
+            || p.compare_places(p.end_of_block(block, root), p.nearest_caret(end, root)) <= 0
+        )
+        if block != root && p.is_format_block(block) && p.starts_block(it.line, block) && is_all {
+            if p.dom.node(block).name == tag {
+                return made
+            }
+            old = block
+        }
+    }
+    var wrap: u32 = made
+    if wrap == 0 {
+        wrap = p->new_element(tag)
+        if old != 0 {
+            p.dom->insert(p.dom.node(old).parent, wrap, old)
+        }
+    }
+    let style: String
+    if old != 0 {
+        style = p->style_attribute(old)
+    } else {
+        style = ""
+    }
+    let last: u32 = p.dom.node(wrap).last_child
+    let into: u32
+    if top == anchor {
+        into = p.dom.node(anchor).parent
+    } else {
+        into = top
+    }
+    let first: u32 = p->carry_line(mut vm, it, into, wrap, root)
+    if style != "" {
+        p.dom->set_attribute(wrap, names::STYLE, own style)
+    }
+    if last != 0 && first != 0 && !p.is_block(last) && !p.is_block(first) {
+        // The two would run into one line.
+        p.dom->insert(wrap, p->new_element(TAG_BR), first)
+    }
+    p->settle_edit(mut vm)
+    return wrap
+}
+
+fn (p: Page).end_of_block(block: u32, root: u32) Position {
+    return p.nearest_caret(Position{ node: block, offset: p.length_of(block) }, root)
+}
+
+// ---- `indent` ------------------------------------------------------------------------------------------------------------------------------
+
+const INDENT_STYLE: String = "margin: 0 0 0 40px; border: none; padding: 0px;"
+
+// Puts a paragraph in a `blockquote`, that of the paragraph before it when there is one.
+fn (p: mut Page)->quote_line(vm: mut jsvm::Vm, it: Part, made: u32, root: u32) u32 {
+    let anchor: u32 = p.anchor_of(it, root)
+    let cell: u32 = p.cell_around(anchor, root)
+    let top: u32
+    if cell != 0 {
+        top = cell
+    } else if p.list_around(anchor, root) != 0 {
+        top = p.block_of(anchor, root)
+    } else {
+        top = root
+    }
+    var quote: u32 = made
+    if quote == 0 {
+        quote = p->new_element(TAG_BLOCKQUOTE)
+        p.dom->set_attribute(quote, names::STYLE, INDENT_STYLE.clone())
+    }
+    let holder: u32 = p.dom.node(anchor).parent
+    p->carry_line(mut vm, it, top, quote, root)
+    let is_left: bool = p.dom.node(holder).connected && p.dom.node(holder).parent == top
+    if made == 0 && p.is_point(anchor) && p.dom.is_element(holder) && holder != top && is_left {
+        // Before a `br` or a thing it goes into what holds that.
+        p.dom->remove(quote)
+        p.dom->insert(holder, quote, p.dom.node(holder).first_child)
+        p->settle_edit(mut vm)
+    }
+    return quote
+}
+
+// An item goes into a list of its own, one level deeper; the lists beside it take it in. False for
+// a paragraph that isn't an item's.
+fn (p: mut Page)->indent_item(vm: mut jsvm::Vm, it: Part, passed: mut u32, root: u32) bool {
+    let anchor: u32 = p.anchor_of(it, root)
+    let list: u32 = p.list_around(anchor, root)
+    let item: u32 = p.block_of(anchor, root)
+    if list == 0 || it.table != 0 || !p.dom.is_html(item, TAG_LI) {
+        return false
+    }
+    let previous: u32 = p.beside_element(item, false)
+    let next: u32 = p.beside_element(item, true)
+    let made: u32 = p->new_element(p.dom.node(list).name)
+    let parent: u32 = p.dom.node(item).parent
+    p.dom->insert(parent, made, item)
+    let end: u32 = p.behind_last(it.line.end, root).node
+    let last: u32 = p.dom.node(item).last_child
+    if end == item || (last != 0 && last != end && p.dom.contains(last, end)) {
+        p->carry_line(mut vm, it, parent, made, root)
+    } else {
+        // What is nested in it comes along.
+        passed.* = item
+        p.dom->remove(item)
+        p.dom->append(made, item)
+        p->settle_edit(mut vm)
+    }
+    p->join_beside(mut vm, made, previous, next)
+    return true
+}
+
+// A list takes in those of its kind that stand right before and after it. Tells the list that is
+// left.
+fn (p: mut Page)->join_beside(vm: mut jsvm::Vm, list: u32, previous: u32, next: u32) u32 {
+    var left: u32 = list
+    if p.are_joinable(previous, list) {
+        p->merge_lists(previous, list)
+    }
+    if p.are_joinable(list, next) {
+        p->merge_lists(list, next)
+        left = next
+    }
+    p->settle_edit(mut vm)
+    return left
+}
+
+// The `ul` or `ol` around a node, within `root`; 0 for none.
+fn (p: Page).list_around(node: u32, root: u32) u32 {
+    if node == root {
+        return 0
+    }
+    var at: u32 = p.dom.node(node).parent
+    for at != 0 {
+        if p.is_list(at) {
+            return at
+        }
+        if at == root {
+            return 0
+        }
+        at = p.dom.node(at).parent
+    }
+    return 0
+}

@@ -1,0 +1,306 @@
+import jsvm
+import net::headers
+import std::testing
+
+test "a fetch and its answer" {
+    var s = Stage.at("http://localhost:5200/a/")
+    let address: jsvm::Value = s->text("b?c#d")
+    let accept: jsvm::Value = s->text("application/json")
+    let list: jsvm::Value = s->object(["Accept", "Cookie"], [accept, accept])
+    let method: jsvm::Value = s->text("post")
+    let word: jsvm::Value = s->text("héllo")
+    let init: jsvm::Value = s->object(["method", "headers", "body"], [method, list, word])
+    let promise: jsvm::Value = s->run("fetch", [address, init])
+    let asked: List<FetchRequest> = s->asked()
+    testing::expect(asked.len() == 1)
+    let it: FetchRequest = asked[0]
+    testing::expect(it.ask.url.href() == "http://localhost:5200/a/b?c#d")
+    testing::expect(it.ask.method == "POST" && it.resource_type == "fetch")
+    testing::expect(it.ask.headers.first("Accept") == "application/json")
+    testing::expect(!it.ask.headers.has("Cookie"))
+    testing::expect(it.ask.headers.first("content-type") == "text/plain;charset=UTF-8")
+    testing::expect(it.body.len() == 6)
+    let kind = headers::Header{ name: "Content-Type", value: "text/html; charset=utf-8" }
+    s->answers(it.id, 201, [kind])
+    let response: jsvm::Value = s->awaited(promise)
+    testing::expect(s->shown(response, "status") == "201" && s->shown(response, "ok") == "true")
+    testing::expect(s->shown(response, "type") == "basic")
+    let text: jsvm::Value = s->call(response, "text", [])
+    s->sends(it.id, "caf")
+    s->sends(it.id, "é")
+    s->settle()
+    testing::expect(s.tab.vm.promise_state(text) == jsvm::PromiseState.Pending)
+    s->ends(it.id)
+    let done: jsvm::Value = s->awaited(text)
+    testing::expect(s->show(done) == "café")
+    testing::expect(s->shown(response, "bodyUsed") == "true")
+    let again: jsvm::Value = s->call(response, "arrayBuffer", [])
+    testing::expect(
+        s->rejected(again)
+        == "TypeError: Failed to execute 'arrayBuffer' on 'Response': body stream already read",
+    )
+    testing::expect(
+        s->show(s->call(response, "clone", []))
+        == "Failed to execute 'clone' on 'Response': Response body is already used",
+    )
+}
+
+test "clones read the same bytes, blobs have the type" {
+    var s = Stage.at("http://localhost:5200/")
+    let address: jsvm::Value = s->text("/x")
+    let promise: jsvm::Value = s->run("fetch", [address])
+    let id: u32 = s->asked()[0].id
+    let kind = headers::Header{ name: "content-type", value: "A/b; c=d" }
+    s->answers(id, 200, [kind])
+    let response: jsvm::Value = s->awaited(promise)
+    s->sends(id, "one ")
+    let copy: jsvm::Value = s->call(response, "clone", [])
+    s->sends(id, "two")
+    s->ends(id)
+    let first: jsvm::Value = s->awaited(s->call(response, "text", []))
+    testing::expect(s->show(first) == "one two")
+    let blob: jsvm::Value = s->awaited(s->call(copy, "blob", []))
+    testing::expect(s->shown(blob, "type") == "a/b" && s->shown(blob, "size") == "7")
+}
+
+test "fetches that fail or are aborted" {
+    var s = Stage.at("http://localhost:5200/")
+    let address: jsvm::Value = s->text("/x")
+    let lost: jsvm::Value = s->run("fetch", [address])
+    let id: u32 = s->asked()[0].id
+    s.tab->finish(IoEvent.Failed{ id: id, text: "net::ERR_CONNECTION_REFUSED" })
+    testing::expect(s->rejected(lost) == "TypeError: Failed to fetch")
+    let controller: jsvm::Value = s->make("AbortController", [])
+    let signal: jsvm::Value = s->get(controller, "signal")
+    let init: jsvm::Value = s->object(["signal"], [signal])
+    let stopped: jsvm::Value = s->run("fetch", [address, init])
+    let other: u32 = s->asked()[0].id
+    s->call(controller, "abort", [])
+    testing::expect(s->rejected(stopped) == "AbortError: signal is aborted without reason")
+    var cancelled = false
+    for it in s.tab->take_io() {
+        match it {
+            IoRequest.Cancel => cancelled = it.id == other
+            _ => {}
+        }
+    }
+    testing::expect(cancelled)
+    let late: jsvm::Value = s->run("fetch", [address, init])
+    testing::expect(s->rejected(late) == "AbortError: signal is aborted without reason")
+    // A signal also ends the reading of a body that is all here.
+    let second: jsvm::Value = s->make("AbortController", [])
+    let watch: jsvm::Value = s->get(second, "signal")
+    let options: jsvm::Value = s->object(["signal"], [watch])
+    let data: jsvm::Value = s->text("data:,abc")
+    let response: jsvm::Value = s->awaited(s->run("fetch", [data, options]))
+    testing::expect(s->shown(response, "status") == "200")
+    s->call(second, "abort", [])
+    let text: jsvm::Value = s->call(response, "text", [])
+    testing::expect(s->rejected(text) == "AbortError: The user aborted a request.")
+    let nowhere: jsvm::Value = s->text("http://")
+    testing::expect(
+        s->rejected(s->run("fetch", [nowhere]))
+        == "TypeError: Failed to execute 'fetch' on 'Window': Failed to parse URL from http://",
+    )
+}
+
+test "Headers" {
+    var s = Stage.at("http://localhost:5200/")
+    let one: jsvm::Value = s->text("1")
+    let init: jsvm::Value = s->object(["b", "A"], [one, one])
+    let list: jsvm::Value = s->make("Headers", [init])
+    let a: jsvm::Value = s->text("a")
+    let two: jsvm::Value = s->text(" 2 ")
+    s->call(list, "append", [a, two])
+    testing::expect(s->show(s->call(list, "get", [a])) == "1, 2")
+    let bad: jsvm::Value = s->text("a b")
+    testing::expect(
+        s->show(s->call(list, "get", [bad]))
+        == "Failed to execute 'get' on 'Headers': Invalid name",
+    )
+    testing::expect(
+        s->show(s->make("Headers", [one]))
+        == "Failed to construct 'Headers': The provided value is not of type '(record<ByteString, ByteString> or sequence<sequence<ByteString>>)'.",
+    )
+    let error: jsvm::Value = s->global("Response")
+    let made: jsvm::Value = s->call(error, "error", [])
+    let sealed: jsvm::Value = s->get(made, "headers")
+    testing::expect(
+        s->show(s->call(sealed, "set", [a, one]))
+        == "Failed to execute 'set' on 'Headers': Headers are immutable",
+    )
+}
+
+test "Request" {
+    var s = Stage.at("http://localhost:5200/")
+    let address: jsvm::Value = s->text("/x")
+    let post: jsvm::Value = s->text("POST")
+    let word: jsvm::Value = s->text("abc")
+    let init: jsvm::Value = s->object(["method", "body"], [post, word])
+    let request: jsvm::Value = s->make("Request", [address, init])
+    testing::expect(s->shown(request, "url") == "http://localhost:5200/x")
+    testing::expect(s->shown(request, "referrer") == "about:client")
+    testing::expect(s->shown(request, "mode") == "cors")
+    let copy: jsvm::Value = s->make("Request", [request])
+    testing::expect(s->shown(request, "bodyUsed") == "true")
+    testing::expect(s->show(s->awaited(s->call(copy, "text", []))) == "abc")
+    testing::expect(
+        s->show(s->make("Request", [request]))
+        == "Failed to construct 'Request': Cannot construct a Request with a Request object that has already been used.",
+    )
+    let body: jsvm::Value = s->object(["body"], [word])
+    testing::expect(
+        s->show(s->make("Request", [address, body]))
+        == "Failed to construct 'Request': Request with GET/HEAD method cannot have body.",
+    )
+    let quiet: jsvm::Value = s->text("no-cors")
+    let put: jsvm::Value = s->text("PUT")
+    let odd: jsvm::Value = s->object(["mode", "method"], [quiet, put])
+    testing::expect(
+        s->show(s->make("Request", [address, odd]))
+        == "Failed to construct 'Request': 'PUT' is unsupported in no-cors mode.",
+    )
+    let nope: jsvm::Value = s->text("x")
+    let policy: jsvm::Value = s->object(["referrerPolicy"], [nope])
+    testing::expect(
+        s->show(s->make("Request", [address, policy]))
+        == "Failed to construct 'Request': Failed to read the 'referrerPolicy' property from 'RequestInit': The provided value 'x' is not a valid enum value of type ReferrerPolicy.",
+    )
+    let controller: jsvm::Value = s->make("AbortController", [])
+    let signal: jsvm::Value = s->get(controller, "signal")
+    let options: jsvm::Value = s->object(["signal"], [signal])
+    let watched: jsvm::Value = s->make("Request", [address, options])
+    let follows: jsvm::Value = s->get(watched, "signal")
+    testing::expect(follows != signal && s->shown(follows, "aborted") == "false")
+    s->call(controller, "abort", [])
+    testing::expect(s->shown(follows, "aborted") == "true")
+}
+
+test "FormData there and back" {
+    var s = Stage.at("http://localhost:5200/")
+    let data: jsvm::Value = s->make("FormData", [])
+    let a: jsvm::Value = s->text("a")
+    let word: jsvm::Value = s->text("x\ny")
+    s->call(data, "append", [a, word])
+    let parts: jsvm::Value = s.tab.vm->array([word])
+    let blob: jsvm::Value = s->make("Blob", [parts])
+    let f: jsvm::Value = s->text("f")
+    let name: jsvm::Value = s->text("n\".txt")
+    s->call(data, "append", [f, blob, name])
+    let file: jsvm::Value = s->call(data, "get", [f])
+    testing::expect(s->shown(file, "name") == "n\".txt")
+    testing::expect(
+        s->show(s->call(data, "append", [a, word, name]))
+        == "Failed to execute 'append' on 'FormData': parameter 2 is not of type 'Blob'.",
+    )
+    let response: jsvm::Value = s->make("Response", [data])
+    let read: jsvm::Value = s->awaited(s->call(response, "formData", []))
+    testing::expect(s->show(s->call(read, "get", [a])) == "x\r\ny")
+    let again: jsvm::Value = s->call(read, "get", [f])
+    testing::expect(s->shown(again, "name") == "n%22.txt" && s->shown(again, "size") == "3")
+    s->call(data, "delete", [a])
+    testing::expect(s->show(s->call(data, "has", [a])) == "false")
+}
+
+test "blobs answer like the network" {
+    var s = Stage.at("http://localhost:5200/")
+    let word: jsvm::Value = s->text("abcdef")
+    let parts: jsvm::Value = s.tab.vm->array([word])
+    let blob: jsvm::Value = s->make("Blob", [parts])
+    let urls: jsvm::Value = s->global("URL")
+    let address: jsvm::Value = s->call(urls, "createObjectURL", [blob])
+    let range: jsvm::Value = s->text("bytes=1-2")
+    let list: jsvm::Value = s->object(["range"], [range])
+    let init: jsvm::Value = s->object(["headers"], [list])
+    let response: jsvm::Value = s->awaited(s->run("fetch", [address, init]))
+    testing::expect(s->shown(response, "status") == "206")
+    testing::expect(s->show(s->awaited(s->call(response, "text", []))) == "bc")
+    let post: jsvm::Value = s->text("POST")
+    let posting: jsvm::Value = s->object(["method"], [post])
+    testing::expect(
+        s->rejected(s->run("fetch", [address, posting])) == "TypeError: Failed to fetch",
+    )
+}
+
+test "a body that has become a stream is read to its end, however the end comes" {
+    var s = Stage.at("http://localhost:5200/")
+    let address: jsvm::Value = s->text("/x")
+    let promise: jsvm::Value = s->run("fetch", [address])
+    let id: u32 = s->asked()[0].id
+    s->answers(id, 200, [])
+    let response: jsvm::Value = s->awaited(promise)
+    let body: jsvm::Value = s->get(response, "body")
+    s->sends(id, "all of it")
+    let text: jsvm::Value = s->call(response, "text", [])
+    s->ends(id)
+    let done: jsvm::Value = s->awaited(text)
+    testing::expect(s->show(done) == "all of it")
+    testing::expect(s->shown(body, "locked") == "true")
+}
+
+test "the stream of a body hears of the end before it asks" {
+    var s = Stage.at("http://localhost:5200/")
+    let address: jsvm::Value = s->text("/x")
+    let promise: jsvm::Value = s->run("fetch", [address])
+    let id: u32 = s->asked()[0].id
+    s->answers(id, 200, [])
+    let response: jsvm::Value = s->awaited(promise)
+    let reader: jsvm::Value = s->call(s->get(response, "body"), "getReader", [])
+    s.tab->finish(IoEvent.Failed{ id: id, text: "net::ERR_INCOMPLETE_CHUNKED_ENCODING" })
+    testing::expect(s->rejected(s->get(reader, "closed")) == "TypeError: network error")
+}
+
+test "headers between script and the wire" {
+    testing::expect(wire_text("caf\u{e9}").bytes() == [0x63, 0x61, 0x66, 0xE9])
+    testing::expect(script_text(wire_text("caf\u{e9} \u{ff}")) == "caf\u{e9} \u{ff}")
+    var list = headers::Headers.new()
+    list->add("X-One", "1")
+    list->add("x-two", "2")
+    list->add("X-ONE", "3")
+    let sent: headers::Headers = wire_headers(list)
+    testing::expect(sent.len() == 2 && sent.name(0) == "X-One" && sent.value(0) == "1, 3")
+}
+
+test "a request keeps the blob whose address is revoked" {
+    var s = Stage.at("http://localhost:5200/")
+    let word: jsvm::Value = s->text("kept")
+    let parts: jsvm::Value = s.tab.vm->array([word])
+    let blob: jsvm::Value = s->make("Blob", [parts])
+    let maker: jsvm::Value = s->global("URL")
+    let address: jsvm::Value = s->call(maker, "createObjectURL", [blob])
+    let request: jsvm::Value = s->make("Request", [address])
+    s->call(maker, "revokeObjectURL", [address])
+    let response: jsvm::Value = s->awaited(s->run("fetch", [request]))
+    let text: jsvm::Value = s->awaited(s->call(response, "text", []))
+    testing::expect(s->show(text) == "kept")
+    let late: jsvm::Value = s->run("fetch", [address])
+    testing::expect(s->rejected(late) == "TypeError: Failed to fetch")
+}
+
+test "requests that outlive their page share 64 KiB with beacons" {
+    var s = Stage.at("http://localhost:5200/")
+    let address: jsvm::Value = s->text("/x")
+    let method: jsvm::Value = s->text("POST")
+    let body: jsvm::Value = s->text("x".repeat(65536))
+    let init: jsvm::Value = s->object(["method", "body", "keepalive"], [method, body, jsvm::TRUE])
+    let promise: jsvm::Value = s->run("fetch", [address, init])
+    let id: u32 = s->asked()[0].id
+    let second: jsvm::Value = s->run("fetch", [address, init])
+    testing::expect(s->rejected(second) == "TypeError: Failed to fetch" && s->asked().len() == 0)
+    let navigator: jsvm::Value = s->global("navigator")
+    testing::expect(s->show(s->call(navigator, "sendBeacon", [address, address])) == "false")
+    s->answers(id, 200, [])
+    s->awaited(promise)
+    s->ends(id)
+    testing::expect(s->show(s->call(navigator, "sendBeacon", [address, address])) == "true")
+}
+
+test "what only secure pages have isn't there on others" {
+    var s = Stage.at("http://example.com/")
+    testing::expect(s->global("caches").is_undefined() && s->global("ServiceWorker").is_undefined())
+    let crypto: jsvm::Value = s->global("crypto")
+    testing::expect(s->shown(crypto, "randomUUID") == "undefined")
+    testing::expect(s->shown(crypto, "subtle") == "undefined")
+    var near = Stage.at("http://localhost:5200/")
+    testing::expect(!near->global("caches").is_undefined())
+}

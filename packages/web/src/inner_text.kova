@@ -1,0 +1,343 @@
+import css
+import dom
+import dom::names
+import jsvm
+import layout
+import std::math
+
+// `innerText`, `outerText` and the text of a selection: what a reader sees, with the lines and tabs
+// that boxes make.
+
+// Gathers rendered text.
+struct TextCollector {
+    out: String,
+    // Line breaks that are due before the next text; those at either end never come.
+    breaks: u32,
+    // The text's place in the lines that were read last, as the texts of a paragraph come one after
+    // the other.
+    root: layout::BoxId,
+    unit: usize,
+}
+
+fn TextCollector.new() TextCollector {
+    return TextCollector{ out: "", breaks: 0, root: 0, unit: 0 }
+}
+
+fn (c: mut TextCollector)->want_breaks(count: u32) {
+    if c.out != "" {
+        c.breaks = math::max(c.breaks, count)
+    }
+}
+
+fn (c: mut TextCollector)->write(text: String) {
+    if text == "" {
+        return
+    }
+    for _ in 0..<c.breaks {
+        c.out->append("\n")
+    }
+    c.breaks = 0
+    c.out->append(text)
+}
+
+// The text of an element as `innerText` gives it. Layout must be up to date.
+pub fn (p: Page).inner_text(node: u32) String {
+    if !p.is_rendered(node) || !p.is_in_page(node) {
+        return p.text_with_breaks(node)
+    }
+    var c: TextCollector = TextCollector.new()
+    p.collect_children(mut c, node)
+    return c.out
+}
+
+// The texts below a node; a `br` is a line break.
+fn (p: Page).text_with_breaks(node: u32) String {
+    var out = ""
+    var at: u32 = p.dom.next_in_tree(node, node)
+    for at != 0 {
+        if p.dom.is_text(at) {
+            out->append(p.dom.node(at).data)
+        } else if p.dom.is_html(at, names::BR) {
+            out->append("\n")
+        }
+        at = p.dom.next_in_tree(at, node)
+    }
+    return out
+}
+
+fn (p: Page).collect_children(c: mut TextCollector, node: u32) {
+    let is_closed: bool = (
+        p.dom.is_html(node, names::DETAILS) && !p.dom.has_attribute(node, names::OPEN)
+    )
+    var at: u32 = p.dom.node(node).first_child
+    for at != 0 {
+        if is_closed {
+            // Only its summary is there to read.
+            if p.dom.is_html(at, names::SUMMARY) {
+                p.collect_node(mut c, at)
+                return
+            }
+            at = p.dom.node(at).next
+            continue
+        }
+        p.collect_node(mut c, at)
+        at = p.dom.node(at).next
+    }
+}
+
+fn (p: Page).collect_node(c: mut TextCollector, node: u32) {
+    if p.dom.is_text(node) {
+        p.collect_text(mut c, node)
+        return
+    }
+    if !p.dom.is_element(node) || !p.is_rendered(node) {
+        return
+    }
+    let style: css::Style = p.styled.engine.style(node)
+    if style.visibility != css::Visibility.Visible {
+        p.collect_children(mut c, node)
+        return
+    }
+    let box: layout::BoxId = p.view.boxes.box_of(node)
+    if p.dom.is_html(node, names::BR) {
+        if box != 0 {
+            c->write("\n")
+        }
+        return
+    }
+    let is_option: bool = p.dom.is_html(node, names::OPTION)
+    if is_option || p.dom.is_html(node, names::OPTGROUP) {
+        // Their boxes are in the list that opens, which there is none of here.
+        c->want_breaks(1)
+        if is_option {
+            c->write(p.option_text(node))
+        } else {
+            p.collect_children(mut c, node)
+        }
+        c->want_breaks(1)
+        return
+    }
+    var breaks: u32 = 0
+    if is_block_level(style.display) {
+        breaks = 1
+    }
+    if p.dom.name_text(node) == "p" {
+        breaks = 2
+    }
+    if p.dom.node(node).namespace == dom::Namespace.Svg {
+        // A drawing sets its own text.
+        if p.dom.name_text(node) != "text" {
+            // Only the outermost `svg` stands among the boxes of the page.
+            let stands_alone: bool = box != 0 && breaks != 0
+            if stands_alone {
+                c->want_breaks(1)
+            }
+            p.collect_children(mut c, node)
+            if stands_alone {
+                c->want_breaks(1)
+            }
+            return
+        }
+        c->want_breaks(1)
+        c->write(p.drawn_text(node, 0, 0, 0))
+        c->want_breaks(1)
+        return
+    }
+    c->want_breaks(breaks)
+    if style.content_visibility != css::ContentVisibility.Hidden {
+        p.collect_children(mut c, node)
+    }
+    c->want_breaks(breaks)
+    if box == 0 {
+        return
+    }
+    let t: layout::Tree = p.view.boxes.tree
+    if style.display == css::Display.TableCell && t.kind(box) == layout::BoxKind.TableCell {
+        if t.next(box) != 0 {
+            c->write("\t")
+        }
+    } else if style.display == css::Display.TableRow && t.kind(box) == layout::BoxKind.TableRow {
+        if p.has_row_after(box) {
+            c->write("\n")
+        }
+    }
+}
+
+fn is_block_level(d: css::Display) bool {
+    match d {
+        css::Display.Block,
+        css::Display.FlowRoot,
+        css::Display.ListItem,
+        css::Display.Flex,
+        css::Display.Grid,
+        css::Display.Table,
+        css::Display.TableCaption,
+        css::Display.WebkitBox => return true
+        _ => return false
+    }
+}
+
+// Whether a table has another row after this one.
+fn (p: Page).has_row_after(row: layout::BoxId) bool {
+    let t: layout::Tree = p.view.boxes.tree
+    if t.next(row) != 0 {
+        return true
+    }
+    var section: layout::BoxId = t.next(t.parent(row))
+    for section != 0 {
+        if t.kind(section) == layout::BoxKind.TableSection && t.first(section) != 0 {
+            return true
+        }
+        section = t.next(section)
+    }
+    return false
+}
+
+// What the lines show of a text node: white space collapsed, letters transformed.
+fn (p: Page).collect_text(c: mut TextCollector, node: u32) {
+    let t: layout::Tree = p.view.boxes.tree
+    var box: layout::BoxId = p.view.boxes.box_of(node)
+    let letter: layout::BoxId = t.letter_of(box)
+    if letter != 0 && t.style(letter).visibility == css::Visibility.Visible {
+        p.collect_box(mut c, letter, 0, 0xFFFF_FFFF)
+    }
+    for box != 0 && t.boxes[usize(box)].node == node {
+        if t.style(box).visibility == css::Visibility.Visible {
+            p.collect_box(mut c, box, 0, 0xFFFF_FFFF)
+        }
+        box = t.next(box)
+    }
+}
+
+// The part of a text box between two bytes of its node's text.
+fn (p: Page).collect_box(c: mut TextCollector, box: layout::BoxId, from: u32, to: u32) {
+    let t: layout::Tree = p.view.boxes.tree
+    let root: layout::BoxId = t.line_root(t.parent(box))
+    if root == 0 || t.boxes[usize(root)].lines == 0 {
+        return
+    }
+    if !p.view.boxes.work.is_laid_out(root) {
+        return
+    }
+    let n: layout::InlineItems = p.view.boxes.items_of(root)
+    if c.root != root {
+        c.root = root
+        c.unit = 0
+    }
+    var at: usize = c.unit
+    for at < n.map.len() && n.map[at].box != box {
+        at += 1
+    }
+    if at == n.map.len() && c.unit > 0 {
+        at = 0
+        for at < c.unit && n.map[at].box != box {
+            at += 1
+        }
+    }
+    let content: String = n.content()
+    for at < n.map.len() && n.map[at].box == box {
+        let unit: layout::MapUnit = n.map[at]
+        at += 1
+        if unit.kind == layout::MapKind.Gone || unit.to <= from || unit.from >= to {
+            continue
+        }
+        var start: u32 = unit.start
+        var end: u32 = unit.end
+        if unit.kind == layout::MapKind.Same {
+            start += math::max(from, unit.from) - unit.from
+            end -= unit.to - math::min(to, unit.to)
+        }
+        c->write(content[usize(start)..<usize(end)])
+    }
+    c.unit = at
+}
+
+// ---- setting ------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->html_element_inner_text(this: dom::NodeId) String {
+    p->ensure_layout()
+    return p.inner_text(this)
+}
+
+pub fn (p: mut Page)->html_element_outer_text(this: dom::NodeId) String {
+    return p->html_element_inner_text(this)
+}
+
+pub fn (p: mut Page)->set_html_element_inner_text(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    value: String,
+) {
+    if !value.contains("\n") && !value.contains("\r") {
+        p->replace_children_with_text(this, value)
+        p->changed(mut vm)
+        return
+    }
+    let lines: u32 = p->text_as_lines(value)
+    p->remove_children(this)
+    p.dom->append(this, lines)
+    p->changed(mut vm)
+}
+
+pub fn (p: mut Page)->set_html_element_outer_text(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    value: String,
+    where: u32,
+) !jsvm::Thrown {
+    let parent: u32 = p.dom.node(this).parent
+    if parent == 0 {
+        return p->fail(mut vm, where, "NoModificationAllowedError", "The element has no parent.")
+    }
+    let before: u32 = p.dom.node(this).previous
+    let after: u32 = p.dom.node(this).next
+    let lines: u32 = p->text_as_lines(value)
+    if p.dom.node(lines).first_child == 0 {
+        let empty: u32 = p.dom->create_text(p.dom.node(this).document, "")
+        p.dom->append(lines, empty)
+    }
+    p.dom->insert(parent, lines, this)
+    p.dom->remove(this)
+    if after != 0 {
+        p->join_text(p.dom.node(after).previous)
+    } else {
+        p->join_text(p.dom.node(parent).last_child)
+    }
+    if before != 0 {
+        p->join_text(before)
+    }
+    p->changed(mut vm)
+}
+
+// Takes the text node after this one into it.
+fn (p: mut Page)->join_text(node: u32) {
+    if node == 0 || !p.dom.is_text(node) {
+        return
+    }
+    let next: u32 = p.dom.node(node).next
+    if next == 0 || !p.dom.is_text(next) {
+        return
+    }
+    let more: String = p.dom.node(next).data.clone()
+    p.dom->replace_data(node, p.dom.data_length(node), 0, more)
+    p.dom->remove(next)
+}
+
+// A fragment with the lines of a text and a `br` between each two.
+fn (p: mut Page)->text_as_lines(text: String) u32 {
+    let fragment: u32 = p.dom->create_fragment(p.document)
+    let rest: String = text.replace_all("\r\n", "\n").replace_all("\r", "\n")
+    var is_first = true
+    for line in rest.split("\n") {
+        if !is_first {
+            let line_break: u32 = p.dom->create_element(p.document, dom::Namespace.Html, names::BR)
+            p.dom->append(fragment, line_break)
+        }
+        is_first = false
+        if line != "" {
+            let made: u32 = p.dom->create_text(p.document, line.clone())
+            p.dom->append(fragment, made)
+        }
+    }
+    return fragment
+}

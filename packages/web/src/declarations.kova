@@ -1,0 +1,726 @@
+import css
+import dom
+import jsvm
+import layout
+import std
+
+// `CSSStyleDeclaration`: the declarations of a `style` attribute and of a rule, which scripts may
+// change, and what `getComputedStyle` gives, which they may only read.
+
+pub enum DeclarationsOf implements std::Equality {
+    Inline,
+    Rule,
+    // A `@font-face` rule, which has descriptors in place of properties.
+    FontFace,
+    Computed,
+}
+
+pub struct DeclarationsState {
+    pub of: DeclarationsOf,
+    // The element, or the handle of the rule.
+    pub owner: u32,
+    pub pseudo: css::PseudoElement,
+    // The name in `::highlight(name)`.
+    pub highlight: u32,
+    // `getComputedStyle(element, "::nonsense")`: everything is empty.
+    pub is_nothing: bool,
+}
+
+pub struct Declarations {
+    pub slab: Slab<DeclarationsState>,
+    // By element and by rule.
+    inline: Map<u32, u32>,
+    of_rules: Map<u32, u32>,
+    // `backgroundColor` -> `background-color`; "" for what isn't a property.
+    names: Map<String, String>,
+    // All that a `for in` finds.
+    listed: List<String>,
+    // What `getComputedStyle` lists.
+    computed: List<String>,
+}
+
+pub fn Declarations.new() Declarations {
+    return Declarations{
+        slab: Slab<DeclarationsState>.new(),
+        inline: Map<u32, u32>.new(),
+        of_rules: Map<u32, u32>.new(),
+        names: Map<String, String>.new(),
+        listed: List<String>.new(),
+        computed: css::computed_names(),
+    }
+}
+
+pub fn (p: mut Page)->element_css_inline_style_style(this: dom::NodeId) u32 {
+    let known: ?u32 = p.declarations.inline.get(this)
+    if known != null {
+        return known
+    }
+    let made: u32 = p->add_declarations(DeclarationsOf.Inline, this)
+    p.declarations.inline->put(this, made)
+    return made
+}
+
+// `style` of a rule, by its handle.
+fn (p: mut Page)->declarations_of_rule(rule: u32) u32 {
+    let known: ?u32 = p.declarations.of_rules.get(rule)
+    if known != null {
+        return known
+    }
+    let made: u32 = p->add_declarations(DeclarationsOf.Rule, rule)
+    p.declarations.of_rules->put(rule, made)
+    return made
+}
+
+fn (p: mut Page)->declarations_of_font_face(rule: u32) u32 {
+    let known: ?u32 = p.declarations.of_rules.get(rule)
+    if known != null {
+        return known
+    }
+    let made: u32 = p->add_declarations(DeclarationsOf.FontFace, rule)
+    p.declarations.of_rules->put(rule, made)
+    return made
+}
+
+// The number of the `@font-face` rule whose style this is.
+fn (p: Page).font_face_of(this: u32) ?u32 {
+    let state: DeclarationsState = p.declarations.slab.at(this)
+    if state.of != DeclarationsOf.FontFace {
+        return null
+    }
+    return p.style_rules.slab.at(state.owner).rule
+}
+
+fn (p: mut Page)->add_declarations(of: DeclarationsOf, owner: u32) u32 {
+    return p.declarations.slab->add(
+        CLASS_CSS_STYLE_DECLARATION,
+        DeclarationsState{
+            of: of,
+            owner: owner,
+            pseudo: css::PseudoElement.None,
+            highlight: 0,
+            is_nothing: false,
+        },
+    )
+}
+
+pub fn (p: mut Page)->window_get_computed_style(element: dom::NodeId, pseudo: ?String) u32 {
+    let made: u32 = p->add_declarations(DeclarationsOf.Computed, element)
+    let asked: String = lower_ascii(pseudo ?? "")
+    // Without a colon it is ignored, as it always was.
+    if asked.starts_with(":") {
+        let known: ?css::PseudoElement = pseudo_element(asked)
+        let name: ?String = highlight_name(pseudo ?? "")
+        let highlight: u32
+        if name != null {
+            highlight = p.dom.atoms->intern(name)
+        } else {
+            highlight = 0
+        }
+        let state: mut DeclarationsState = mut p.declarations.slab->at(made)
+        if highlight != 0 {
+            state.pseudo = css::PseudoElement.Highlight
+            state.highlight = highlight
+        } else if known != null {
+            state.pseudo = known
+        } else {
+            // Other parts of Blink's own aren't pseudo-elements to scripts: what answers is the
+            // element.
+            state.is_nothing = !is_vendor_part(asked)
+        }
+    }
+    return made
+}
+
+// Whether `text`, in small letters, is `::-webkit-` and a name, or the text of captions.
+fn is_vendor_part(text: String) bool {
+    if text == "::cue" {
+        return true
+    }
+    if !text.starts_with("::-webkit-") {
+        return false
+    }
+    for c in text.bytes()[2..] {
+        let known: bool = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_'
+        if !known && c < 0x80 {
+            return false
+        }
+    }
+    return true
+}
+
+fn pseudo_element(text: String) ?css::PseudoElement {
+    match text {
+        ":before", "::before" => return css::PseudoElement.Before
+        ":after", "::after" => return css::PseudoElement.After
+        ":first-line", "::first-line" => return css::PseudoElement.FirstLine
+        ":first-letter", "::first-letter" => return css::PseudoElement.FirstLetter
+        "::marker" => return css::PseudoElement.Marker
+        "::selection" => return css::PseudoElement.Selection
+        "::placeholder" => return css::PseudoElement.Placeholder
+        "::backdrop" => return css::PseudoElement.Backdrop
+        "::file-selector-button" => return css::PseudoElement.FileSelectorButton
+        "::details-content" => return css::PseudoElement.DetailsContent
+        "::-webkit-scrollbar" => return css::PseudoElement.Scrollbar
+        "::-webkit-scrollbar-button" => return css::PseudoElement.ScrollbarButton
+        "::-webkit-scrollbar-thumb" => return css::PseudoElement.ScrollbarThumb
+        "::-webkit-scrollbar-track" => return css::PseudoElement.ScrollbarTrack
+        "::-webkit-scrollbar-track-piece" => return css::PseudoElement.ScrollbarTrackPiece
+        "::-webkit-scrollbar-corner" => return css::PseudoElement.ScrollbarCorner
+        "::-webkit-resizer" => return css::PseudoElement.Resizer
+        _ => return null
+    }
+}
+
+pub fn (p: mut Page)->wrap_css_style_declaration(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.declarations.slab->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_css_style_declaration(handle: u32) {
+    let state: DeclarationsState = p.declarations.slab.at(handle)
+    match state.of {
+        DeclarationsOf.Inline => p.declarations.inline->remove(state.owner)
+        DeclarationsOf.Rule, DeclarationsOf.FontFace => p.declarations.of_rules->remove(state.owner)
+        DeclarationsOf.Computed => {}
+    }
+    p.declarations.slab->remove(handle)
+}
+
+fn (p: Page).mark_declarations(marker: mut jsvm::Marker) {
+    for handle in p.declarations.slab.handles() {
+        let object: jsvm::Value = p.declarations.slab.object(handle)
+        let state: DeclarationsState = p.declarations.slab.at(handle)
+        if object.is_undefined() {
+            continue
+        }
+        if state.of == DeclarationsOf.Rule || state.of == DeclarationsOf.FontFace {
+            p.mark_style_rule(mut marker, state.owner, object)
+            continue
+        }
+        let bits: u64 = p.dom.node(state.owner).wrapper
+        if marker.is_marked(object) {
+            p.mark_node(mut marker, state.owner)
+        } else if (
+            state.of == DeclarationsOf.Inline
+            && bits != 0
+            && marker.is_marked(jsvm::Value{ bits: bits })
+        ) {
+            marker->mark(object)
+        }
+    }
+}
+
+// ---- names --------------------------------------------------------------------------------------------------------------------------------
+
+// The CSS name of what a script calls a property: `backgroundColor`, `background-color`,
+// `webkitTransform`; "" when there is none.
+fn (p: mut Page)->property_name(name: String) String {
+    let known: ?String = p.declarations.names.get(name)
+    if known != null {
+        return known.clone()
+    }
+    var made = ""
+    if name == "cssFloat" {
+        made = "float"
+    } else if name.starts_with("webkit") || name.starts_with("Webkit") {
+        made = "-webkit${dashed(name[6..])}"
+    } else {
+        made = dashed(name)
+    }
+    // `Color` and `COLOR` are no names.
+    if made.starts_with("-") && !made.starts_with("-webkit-") {
+        made = ""
+    }
+    if name.contains("-") && lower_ascii(name) != name {
+        made = ""
+    }
+    if css::find_property(made) == 0 && !css::is_descriptor(made) {
+        made = ""
+    }
+    p.declarations.names->put(name.clone(), made.clone())
+    return made
+}
+
+// `backgroundColor` -> `background-color`
+fn dashed(name: String) String {
+    var out = List<u8>.new()
+    for b in name.bytes() {
+        if b >= 'A' && b <= 'Z' {
+            out->push('-')
+            out->push(b + 32)
+        } else {
+            out->push(b)
+        }
+    }
+    return String.from(own out)
+}
+
+// `background-color` -> `backgroundColor`, `-webkit-line-clamp` -> `webkitLineClamp`
+fn camel(name: String) String {
+    var out = List<u8>.new()
+    var upper = false
+    for i, b in name.bytes() {
+        if b == '-' {
+            upper = i > 0
+        } else if upper && b >= 'a' && b <= 'z' {
+            out->push(b - 32)
+            upper = false
+        } else {
+            out->push(b)
+            upper = false
+        }
+    }
+    return String.from(own out)
+}
+
+pub fn (p: mut Page)->css_style_declaration_names(_: u32) List<String> {
+    if p.declarations.listed.len() == 0 {
+        var names = List<String>.new()
+        for name in css::style_names() {
+            names->push(camel(name))
+        }
+        names->sort()
+        p.declarations.listed = own names
+    }
+    return p.declarations.listed.clone()
+}
+
+// ---- reading --------------------------------------------------------------------------------------------------------------------------------
+
+// The block of declarations in the style engine; 0 for computed ones.
+fn (p: mut Page)->declared(this: u32) u32 {
+    let state: DeclarationsState = p.declarations.slab.at(this)
+    match state.of {
+        DeclarationsOf.Inline => return p.styled.engine->inline_block(p.dom, state.owner)
+        DeclarationsOf.Rule => {
+            return p.styled.engine->rule_block(p.style_rules.slab.at(state.owner).rule)
+        }
+        DeclarationsOf.Computed, DeclarationsOf.FontFace => return 0
+    }
+}
+
+pub fn (p: mut Page)->css_style_declaration_css_text(this: u32) String {
+    if p.declarations.slab.at(this).of == DeclarationsOf.Computed {
+        return ""
+    }
+    let font: ?u32 = p.font_face_of(this)
+    if font != null {
+        var said = List<String>.new()
+        for one in p.styled.engine->font_descriptors(font) {
+            said->push("${one.name}: ${one.text};")
+        }
+        return said.join(" ")
+    }
+    let block: u32 = p->declared(this)
+    return p.styled.engine.block_text(block)
+}
+
+pub fn (p: mut Page)->css_style_declaration_length(this: u32) u32 {
+    let state: DeclarationsState = p.declarations.slab.at(this)
+    if state.of == DeclarationsOf.Computed {
+        if state.is_nothing || !p.dom.node(state.owner).connected {
+            return 0
+        }
+        return u32(p.declarations.computed.len() + p->custom_names(this).len())
+    }
+    let font: ?u32 = p.font_face_of(this)
+    if font != null {
+        return u32(p.styled.engine->font_descriptors(font).len())
+    }
+    let block: u32 = p->declared(this)
+    return u32(p.styled.engine.block_len(block))
+}
+
+// The custom properties that a computed style has: they come after the others.
+fn (p: mut Page)->custom_names(this: u32) List<u32> {
+    let state: DeclarationsState = p.declarations.slab.at(this)
+    p->ensure_style()
+    return p.styled.engine->custom_names(p.dom, p.node_states, state.owner, state.pseudo)
+}
+
+pub fn (p: mut Page)->css_style_declaration_item(this: u32, index: u32) String {
+    return p->css_style_declaration_indexed(this, index) ?? ""
+}
+
+pub fn (p: mut Page)->css_style_declaration_indexed(this: u32, index: u32) ?String {
+    if index >= p->css_style_declaration_length(this) {
+        return null
+    }
+    if p.declarations.slab.at(this).of == DeclarationsOf.Computed {
+        let usual: usize = p.declarations.computed.len()
+        if usize(index) < usual {
+            return p.declarations.computed[usize(index)].clone()
+        }
+        let name: u32 = p->custom_names(this)[usize(index) - usual]
+        return p.name_at(name)
+    }
+    let font: ?u32 = p.font_face_of(this)
+    if font != null {
+        return p.styled.engine->font_descriptors(font)[usize(index)].name.clone()
+    }
+    let block: u32 = p->declared(this)
+    return p.styled.engine.block_item(block, usize(index))
+}
+
+pub fn (p: mut Page)->css_style_declaration_get_property_value(this: u32, property: String) String {
+    let name: String
+    if property.starts_with("--") {
+        name = property.clone()
+    } else {
+        name = lower_ascii(property)
+    }
+    if p.declarations.slab.at(this).of == DeclarationsOf.Computed {
+        return p->computed_value(this, name)
+    }
+    let font: ?u32 = p.font_face_of(this)
+    if font != null {
+        for one in p.styled.engine->font_descriptors(font) {
+            if one.name == name {
+                return one.text.clone()
+            }
+        }
+        return ""
+    }
+    let block: u32 = p->declared(this)
+    return p.styled.engine.block_value(block, name)
+}
+
+pub fn (p: mut Page)->css_style_declaration_get_property_priority(
+    this: u32,
+    property: String,
+) String {
+    if p.declarations.slab.at(this).of == DeclarationsOf.Computed {
+        return ""
+    }
+    let block: u32 = p->declared(this)
+    return p.styled.engine.block_priority(block, property)
+}
+
+pub fn (p: mut Page)->css_style_declaration_css_float(this: u32) String {
+    return p->css_style_declaration_get_property_value(this, "float")
+}
+
+pub fn (p: Page).css_style_declaration_parent_rule(this: u32) u32 {
+    let state: DeclarationsState = p.declarations.slab.at(this)
+    if state.of == DeclarationsOf.Rule || state.of == DeclarationsOf.FontFace {
+        return state.owner
+    }
+    return 0
+}
+
+pub fn (p: mut Page)->css_style_declaration_named(this: u32, name: String) ?String {
+    let property: String = p->property_name(name)
+    if property == "" {
+        return null
+    }
+    return p->css_style_declaration_get_property_value(this, property)
+}
+
+fn (p: mut Page)->computed_value(this: u32, property: String) String {
+    let state: DeclarationsState = p.declarations.slab.at(this)
+    let node: u32 = state.owner
+    if state.is_nothing || !p.is_in_page(node) {
+        return ""
+    }
+    var used: ?css::UsedBox = null
+    if css::wants_box(property) {
+        p->ensure_layout()
+        used = p.used_box(node, state.pseudo)
+    } else {
+        p->ensure_style()
+    }
+    if state.highlight != 0 {
+        let id: css::StyleId = p.styled.engine->highlight_id(
+            p.dom,
+            p.node_states,
+            node,
+            state.highlight,
+        )
+        if id != 0 {
+            return p.styled.engine->text_of_style(p.dom, node, id, property, null) ?? ""
+        }
+    }
+    let text: ?String = p.styled.engine->computed_text(
+        p.dom,
+        p.node_states,
+        node,
+        state.pseudo,
+        property,
+        used,
+    )
+    return own text ?? ""
+}
+
+// What layout made of an element, for `getComputedStyle`; null without a box.
+fn (p: Page).used_box(node: u32, pseudo: css::PseudoElement) ?css::UsedBox {
+    let l: layout::Layout = p.view.boxes
+    let b: layout::BoxId
+    match pseudo {
+        css::PseudoElement.None => b = p.box(node)
+        css::PseudoElement.Before => b = l.tree.pseudo_box(node, layout::Pseudo.Before)
+        css::PseudoElement.After => b = l.tree.pseudo_box(node, layout::Pseudo.After)
+        css::PseudoElement.Marker => b = l.tree.pseudo_box(node, layout::Pseudo.Marker)
+        css::PseudoElement.Backdrop => b = l.tree.pseudo_box(node, layout::Pseudo.Backdrop)
+        _ => return null
+    }
+    if b == 0 {
+        return null
+    }
+    let g: layout::Geometry = p.geometry(b)
+    let inner: layout::Rect = p.content_box(b)
+    // The insets of a positioned box: how far its margins are from the padding edge of what holds
+    // it.
+    var top: i32 = 0
+    var right: i32 = 0
+    var bottom: i32 = 0
+    var left: i32 = 0
+    let s: layout::BoxStyle = l.tree.style(b)
+    var around: layout::Rect = layout::Rect{ x: 0, y: 0, w: 0, h: 0 }
+    if s.position == css::Position.Absolute || s.position == css::Position.Fixed {
+        let holder: layout::BoxId = l.tree.containing_box(b)
+        if holder != 0 {
+            let area: layout::Rect = l.work.padding_box(l.tree, holder)
+            around = area
+            let at: layout::Offset = l.work.place_of(l.tree, b)
+            left = at.x - area.x - g.margin[3]
+            top = at.y - area.y - g.margin[0]
+            right = area.w - left - g.margin[3] - g.w - g.margin[1]
+            bottom = area.h - top - g.margin[0] - g.h - g.margin[2]
+        }
+    } else if s.position == css::Position.Relative {
+        let shift: layout::Offset = l.work.shifts.get(b) ?? layout::Offset{ x: 0, y: 0 }
+        left = shift.x
+        right = 0 - shift.x
+        top = shift.y
+        bottom = 0 - shift.y
+    } else if s.position == css::Position.Sticky {
+        var holder: layout::BoxId = l.tree.parent(b)
+        for holder != 0 && !l.tree.style(holder).scroll_container {
+            holder = l.tree.parent(holder)
+        }
+        if holder != 0 && holder != l.tree.root {
+            around = p.content_box(holder)
+        } else {
+            around.w = i32(p.options.viewport.width * UNIT)
+            around.h = i32(p.options.viewport.height * UNIT)
+        }
+    }
+    if s.position == css::Position.Relative {
+        let holder: layout::BoxId = l.tree.line_root(l.tree.parent(b))
+        if holder != 0 {
+            around = p.content_box(holder)
+        }
+    }
+    return css::UsedBox{
+        is_inline: p.is_in_lines(b),
+        content_width: px_of(inner.w),
+        content_height: px_of(inner.h),
+        border_width: px_of(g.w),
+        border_height: px_of(g.h),
+        margin_top: px_of(g.margin[0]),
+        margin_right: px_of(g.margin[1]),
+        margin_bottom: px_of(g.margin[2]),
+        margin_left: px_of(g.margin[3]),
+        padding_top: px_of(g.padding[0]),
+        padding_right: px_of(g.padding[1]),
+        padding_bottom: px_of(g.padding[2]),
+        padding_left: px_of(g.padding[3]),
+        top: px_of(top),
+        right: px_of(right),
+        bottom: px_of(bottom),
+        left: px_of(left),
+        holder_width: px_of(around.w),
+        holder_height: px_of(around.h),
+        columns: p.grid_track_sizes(node, b, false),
+        rows: p.grid_track_sizes(node, b, true),
+    }
+}
+
+// The sizes of a grid's tracks, implied ones too; empty for other boxes, and for a subgrid, which
+// has none of its own.
+fn (p: Page).grid_track_sizes(node: u32, b: layout::BoxId, rows: bool) List<f32> {
+    var out = List<f32>.new()
+    let s: css::Style = p.styled.engine.style(node)
+    if s.display != css::Display.Grid && s.display != css::Display.InlineGrid {
+        return out
+    }
+    let list: u32
+    if rows {
+        list = s.grid_template_rows
+    } else {
+        list = s.grid_template_columns
+    }
+    if !p.styled.engine.tables.tracks[usize(list)].subgrid {
+        for units in p.view.boxes.grid_tracks(b, rows) {
+            out->push(px_of(units))
+        }
+    }
+    return out
+}
+
+fn px_of(units: i32) f32 {
+    return f32(units) / 64.0
+}
+
+// ---- writing --------------------------------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->fail_computed(vm: mut jsvm::Vm, place: String, property: String) jsvm::Thrown {
+    return p->throw_dom(
+        mut vm,
+        "NoModificationAllowedError",
+        "${place} on 'CSSStyleDeclaration': These styles are computed, and therefore ${property} read-only.",
+    )
+}
+
+// Puts a changed block where it belongs.
+fn (p: mut Page)->declare(vm: mut jsvm::Vm, this: u32, before: u32, block: u32) {
+    if before == block {
+        return
+    }
+    let state: DeclarationsState = p.declarations.slab.at(this)
+    if state.of == DeclarationsOf.Inline {
+        p.styled.engine->set_inline(mut p.dom, state.owner, block)
+        p->changed(mut vm)
+        return
+    }
+    let rule: u32 = p.style_rules.slab.at(state.owner).rule
+    p.styled.engine->set_rule_block(rule, block)
+    p->rule_changed(rule)
+}
+
+pub fn (p: mut Page)->set_css_style_declaration_css_text(
+    vm: mut jsvm::Vm,
+    this: u32,
+    value: String,
+) !jsvm::Thrown {
+    if p.declarations.slab.at(this).of == DeclarationsOf.Computed {
+        return p->throw_dom(
+            mut vm,
+            "NoModificationAllowedError",
+            "Failed to set the 'cssText' property on 'CSSStyleDeclaration': These styles are computed, and therefore read-only.",
+        )
+    }
+    let font: ?u32 = p.font_face_of(this)
+    if font != null {
+        p.styled.engine->set_font_text(font, value)
+        p->rule_changed(font)
+        return
+    }
+    let block: u32 = p.styled.engine->parse_block(value, p.is_quirky())
+    p->declare(mut vm, this, 0xFFFF_FFFF, block)
+}
+
+// Sets a property, or takes it away when the value is empty. What isn't valid changes nothing.
+fn (p: mut Page)->put_property(
+    vm: mut jsvm::Vm,
+    this: u32,
+    property: String,
+    value: String,
+    important: bool,
+) {
+    let font: ?u32 = p.font_face_of(this)
+    if font != null {
+        if !important && p.styled.engine->set_font_descriptor(font, property, value) {
+            p->rule_changed(font)
+        }
+        return
+    }
+    let before: u32 = p->declared(this)
+    if value == "" {
+        let block: u32 = p.styled.engine->block_remove(before, property)
+        p->declare(mut vm, this, before, block)
+        return
+    }
+    let block: ?u32 = p.styled.engine->block_set(before, property, value, important)
+    if block != null {
+        p->declare(mut vm, this, before, block)
+    }
+}
+
+pub fn (p: mut Page)->css_style_declaration_set_property(
+    vm: mut jsvm::Vm,
+    this: u32,
+    property: String,
+    value: String,
+    priority: String,
+) !jsvm::Thrown {
+    if p.declarations.slab.at(this).of == DeclarationsOf.Computed {
+        return p->fail_computed(
+            mut vm,
+            "Failed to execute 'setProperty'",
+            "the '${property}' property is",
+        )
+    }
+    let is_important: bool = lower_ascii(priority) == "important"
+    if priority != "" && !is_important {
+        return
+    }
+    let name: String
+    if property.starts_with("--") {
+        name = property.clone()
+    } else {
+        name = lower_ascii(property)
+        if css::find_property(name) == 0 && !css::is_descriptor(name) {
+            return
+        }
+    }
+    p->put_property(mut vm, this, name, value, is_important)
+}
+
+pub fn (p: mut Page)->css_style_declaration_remove_property(
+    vm: mut jsvm::Vm,
+    this: u32,
+    property: String,
+) String!jsvm::Thrown {
+    if p.declarations.slab.at(this).of == DeclarationsOf.Computed {
+        return p->fail_computed(
+            mut vm,
+            "Failed to execute 'removeProperty'",
+            "the '${property}' property is",
+        )
+    }
+    let before: String = p->css_style_declaration_get_property_value(this, property)
+    p->put_property(mut vm, this, property, "", false)
+    return before
+}
+
+pub fn (p: mut Page)->set_css_style_declaration_css_float(
+    vm: mut jsvm::Vm,
+    this: u32,
+    value: String,
+) !jsvm::Thrown {
+    if p.declarations.slab.at(this).of == DeclarationsOf.Computed {
+        return p->fail_computed(
+            mut vm,
+            "Failed to set the 'cssFloat' property",
+            "the 'float' property is",
+        )
+    }
+    p->put_property(mut vm, this, "float", value, false)
+}
+
+pub fn (p: mut Page)->set_css_style_declaration_named(
+    vm: mut jsvm::Vm,
+    this: u32,
+    name: String,
+    value: jsvm::Value,
+) bool!jsvm::Thrown {
+    let property: String = p->property_name(name)
+    if property == "" {
+        return false
+    }
+    if p.declarations.slab.at(this).of == DeclarationsOf.Computed {
+        return p->fail_computed(
+            mut vm,
+            "Failed to set a named property '${name}'",
+            "the '${name}' property is",
+        )
+    }
+    let text: String
+    if value.is_null() {
+        text = ""
+    } else {
+        text = try vm->to_text(mut p, value)
+    }
+    p->put_property(mut vm, this, property, text, false)
+    return true
+}

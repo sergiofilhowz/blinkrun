@@ -1,0 +1,604 @@
+import gfx::codec
+import jsvm
+import play::browser
+import play::clone
+import play::pictures
+import play::os
+import web
+
+// `N`: evaluation, elements and input.
+
+fn act_options(vm: mut jsvm::Vm, o: jsvm::Value) browser::Options {
+    return browser::Options{
+        timeout: number_field(mut vm, o, "timeout", 0),
+        strict: flag_field(mut vm, o, "strict"),
+        force: flag_field(mut vm, o, "force"),
+        trial: flag_field(mut vm, o, "trial"),
+        no_wait_after: flag_field(mut vm, o, "noWaitAfter"),
+    }
+}
+
+fn pointer_of(vm: mut jsvm::Vm, o: jsvm::Value) browser::Pointer {
+    let modifiers: ?u32
+    let given: jsvm::Value = field(mut vm, o, "modifiers")
+    if given.is_object() {
+        var mask: u32 = 0
+        for name in texts_of(vm, given) {
+            match name {
+                "Alt" => mask |= browser::ALT
+                "Control", "ControlOrMeta" => mask |= browser::CONTROL
+                "Meta" => mask |= browser::META
+                "Shift" => mask |= browser::SHIFT
+                _ => {}
+            }
+        }
+        modifiers = mask
+    } else {
+        modifiers = null
+    }
+    return browser::Pointer{
+        button: button_of(mut vm, o),
+        count: u32(within(number_field(mut vm, o, "clickCount", 1), 0, 4_294_967_295)),
+        delay: number_field(mut vm, o, "delay", 0),
+        position: point_of(mut vm, field(mut vm, o, "position")),
+        modifiers: modifiers,
+        steps: u32(within(number_field(mut vm, o, "steps", 1), 0, 4_294_967_295)),
+    }
+}
+
+fn shot_of(vm: mut jsvm::Vm, o: jsvm::Value) browser::Shot {
+    let clip: ?web::Rect
+    let given: jsvm::Value = field(mut vm, o, "clip")
+    if given.is_object() {
+        clip = web::Rect{
+            x: number_field(mut vm, given, "x", 0),
+            y: number_field(mut vm, given, "y", 0),
+            width: number_field(mut vm, given, "width", 0),
+            height: number_field(mut vm, given, "height", 0),
+        }
+    } else {
+        clip = null
+    }
+    var masks = List<browser::Mask>.new()
+    for item in items_field(mut vm, o, "mask") {
+        masks->push(
+            browser::Mask{
+                frame: long_id_of(field(mut vm, item, "frame")),
+                selector: text_field(mut vm, item, "selector") ?? "",
+            },
+        )
+    }
+    return browser::Shot{
+        is_jpeg: text_field(mut vm, o, "type") == "jpeg",
+        quality: u32(within(number_field(mut vm, o, "quality", 80), 0, 4_294_967_295)),
+        full_page: flag_field(mut vm, o, "fullPage"),
+        clip: clip,
+        omit_background: flag_field(mut vm, o, "omitBackground"),
+        stop_animations: text_field(mut vm, o, "animations") == "disabled",
+        hide_caret: text_field(mut vm, o, "caret") != "initial",
+        is_css_scale: text_field(mut vm, o, "scale") == "css",
+        masks: own masks,
+        style: text_field(mut vm, o, "style") ?? "",
+        ..
+    }
+}
+
+fn choices_of(vm: mut jsvm::Vm, o: jsvm::Value) List<browser::Choice> {
+    var out = List<browser::Choice>.new()
+    for item in items_field(mut vm, o, "options") {
+        let index: ?u32
+        let given: jsvm::Value = field(mut vm, item, "index")
+        if given.is_number() {
+            index = u32(given.as_number())
+        } else {
+            index = null
+        }
+        out->push(
+            browser::Choice{
+                value_or_label: text_field(mut vm, item, "valueOrLabel"),
+                value: text_field(mut vm, item, "value"),
+                label: text_field(mut vm, item, "label"),
+                index: index,
+                ..
+            },
+        )
+    }
+    for item in items_field(mut vm, o, "elements") {
+        out->push(browser::Choice{ handle: u32(long_id_of(item) & 0x7FFF_FFFF), .. })
+    }
+    return out
+}
+
+fn (h: mut Host)->action_of(
+    vm: mut jsvm::Vm,
+    name: String,
+    o: jsvm::Value,
+) browser::Action!jsvm::Thrown {
+    match name {
+        "click" => return browser::Action.Click{ pointer: pointer_of(mut vm, o) }
+        "dblclick" => {
+            var pointer: browser::Pointer = pointer_of(mut vm, o)
+            pointer.count = 2
+            return browser::Action.DoubleClick{ pointer: pointer }
+        }
+        "tap" => return browser::Action.Tap{ pointer: pointer_of(mut vm, o) }
+        "hover" => return browser::Action.Hover{ pointer: pointer_of(mut vm, o) }
+        "fill" => return browser::Action.Fill{ text: text_field(mut vm, o, "value") ?? "" }
+        "type" => {
+            return browser::Action.Type{
+                text: text_field(mut vm, o, "text") ?? "",
+                delay: number_field(mut vm, o, "delay", 0),
+            }
+        }
+        "press" => {
+            return browser::Action.Press{
+                key: text_field(mut vm, o, "key") ?? "",
+                delay: number_field(mut vm, o, "delay", 0),
+            }
+        }
+        "check", "uncheck" => {
+            return browser::Action.Check{ on: name == "check", pointer: pointer_of(mut vm, o) }
+        }
+        "selectOption" => return browser::Action.Select{ choices: choices_of(mut vm, o) }
+        "setInputFiles" => {
+            let files: browser::Action!os::OsError = files_of(mut vm, o)
+            if files.error != null {
+                return throw_os(mut vm, files.error)
+            }
+            return files
+        }
+        "focus" => return browser::Action.Focus
+        "blur" => return browser::Action.Blur
+        "dragTo" => {
+            return browser::Action.Drag{
+                target: text_field(mut vm, o, "target") ?? "",
+                from: point_of(mut vm, field(mut vm, o, "sourcePosition")),
+                to: point_of(mut vm, field(mut vm, o, "targetPosition")),
+                steps: u32(within(number_field(mut vm, o, "steps", 1), 0, 4_294_967_295)),
+            }
+        }
+        "dispatchEvent" => {
+            let init: clone::Packed = try h->pack_value(mut vm, field(mut vm, o, "eventInit"))
+            return browser::Action.Dispatch{
+                kind: text_field(mut vm, o, "type") ?? "",
+                init: own init,
+            }
+        }
+        "scrollIntoView" => return browser::Action.ScrollIntoView
+        "selectText" => return browser::Action.SelectText
+        "highlight" => return browser::Action.Highlight
+        "textContent" => return browser::Action.TextContent
+        "innerText" => return browser::Action.InnerText
+        "innerHTML" => return browser::Action.InnerHtml
+        "inputValue" => return browser::Action.InputValue
+        "getAttribute" => {
+            return browser::Action.Attribute{ name: text_field(mut vm, o, "name") ?? "" }
+        }
+        "isEnabled" => return browser::Action.IsState{ state: browser::State.Enabled }
+        "isDisabled" => return browser::Action.IsState{ state: browser::State.Disabled }
+        "isEditable" => return browser::Action.IsState{ state: browser::State.Editable }
+        "isChecked" => return browser::Action.IsState{ state: browser::State.Checked }
+        "isVisible" => return browser::Action.IsState{ state: browser::State.Visible }
+        "isHidden" => return browser::Action.IsState{ state: browser::State.Hidden }
+        "boundingBox" => return browser::Action.Box
+        "ariaSnapshot" => {
+            return browser::Action.AriaSnapshot{
+                for_reader: text_field(mut vm, o, "mode") == "ai",
+                depth: u32(within(number_field(mut vm, o, "depth", 0), 0, 4_294_967_295)),
+            }
+        }
+        "screenshot" => return browser::Action.Shot{ shot: shot_of(mut vm, o) }
+        "waitForSelector" => {
+            let state: browser::SelectorState
+            match text_field(mut vm, o, "state") ?? "visible" {
+                "attached" => state = browser::SelectorState.Attached
+                "detached" => state = browser::SelectorState.Detached
+                "hidden" => state = browser::SelectorState.Hidden
+                _ => state = browser::SelectorState.Visible
+            }
+            return browser::Action.WaitForSelector{
+                state: state,
+                handle: flag_field(mut vm, o, "handle"),
+            }
+        }
+        "waitForElementState" => {
+            let state: ?browser::State = browser::State.parse(text_field(mut vm, o, "state") ?? "")
+            return browser::Action.WaitForState{ state: state ?? browser::State.Visible }
+        }
+        "contentFrame" => return browser::Action.ContentFrame
+        "ownerFrame" => return browser::Action.OwnerFrame
+        _ => return throw_failure(mut vm, "Unknown action ${name}", "")
+    }
+}
+
+fn (h: mut Host)->n_act(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let target: u64 = long_id_at(vm, args, 0)
+    let action: browser::Action = try h->action_of(mut vm, text_at(vm, args, 2), vm.arg(args, 3))
+    let op: u32 = h->take_id()
+    let command = browser::Command.Act{
+        id: op,
+        target: target,
+        selector: text_at(vm, args, 1),
+        action: own action,
+        options: act_options(mut vm, vm.arg(args, 4)),
+    }
+    return h->ask_page(mut vm, op, browser::page_of(target), own command)
+}
+
+fn (h: mut Host)->n_query(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let target: u64 = long_id_at(vm, args, 0)
+    let question: browser::Question
+    match text_at(vm, args, 2) {
+        "count" => question = browser::Question.Count
+        "isVisible" => question = browser::Question.IsVisible
+        "isHidden" => question = browser::Question.IsHidden
+        "allTextContents" => question = browser::Question.TextContents
+        "allInnerTexts" => question = browser::Question.InnerTexts
+        "handle" => question = browser::Question.Handle
+        _ => question = browser::Question.Handles
+    }
+    let op: u32 = h->take_id()
+    let command = browser::Command.Query{
+        id: op,
+        target: target,
+        selector: text_at(vm, args, 1),
+        question: question,
+        strict: flag_field(mut vm, vm.arg(args, 3), "strict"),
+    }
+    return h->ask_page(mut vm, op, browser::page_of(target), own command)
+}
+
+fn expected_texts(vm: mut jsvm::Vm, v: jsvm::Value) ?List<browser::ExpectedText> {
+    if !v.is_object() {
+        return null
+    }
+    var out = List<browser::ExpectedText>.new()
+    for item in items_of(vm, v) {
+        let ignore: jsvm::Value = field(mut vm, item, "ignoreCase")
+        let ignore_case: ?bool
+        if ignore.is_boolean() {
+            ignore_case = ignore == jsvm::TRUE
+        } else {
+            ignore_case = null
+        }
+        out->push(
+            browser::ExpectedText{
+                text: text_field(mut vm, item, "string"),
+                source: text_field(mut vm, item, "regexSource"),
+                flags: text_field(mut vm, item, "regexFlags") ?? "",
+                is_part: flag_field(mut vm, item, "matchSubstring"),
+                ignore_case: ignore_case,
+                one_space: flag_field(mut vm, item, "normalizeWhiteSpace"),
+            },
+        )
+    }
+    return out
+}
+
+fn (h: mut Host)->n_expect(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let target: u64 = long_id_at(vm, args, 0)
+    let expression: String = text_at(vm, args, 2)
+    let o: jsvm::Value = vm.arg(args, 3)
+    let given: jsvm::Value = field(mut vm, o, "expectedValue")
+    let number: ?f64
+    let count: jsvm::Value = field(mut vm, o, "expectedNumber")
+    if count.is_number() {
+        number = count.as_number()
+    } else {
+        number = null
+    }
+    var checked: ?bool = null
+    if expression == "to.be.checked" {
+        let on: jsvm::Value = field(mut vm, given, "checked")
+        if on.is_boolean() {
+            checked = on == jsvm::TRUE
+        }
+    }
+    let value: ?clone::Packed
+    if expression == "to.have.property" {
+        value = try h->pack_value(mut vm, given)
+    } else {
+        value = null
+    }
+    let expectation = browser::Expectation{
+        expression: expression.clone(),
+        is_not: flag_field(mut vm, o, "isNot"),
+        texts: expected_texts(mut vm, field(mut vm, o, "expectedText")),
+        number: number,
+        argument: text_field(mut vm, o, "expressionArg") ?? "",
+        inner_text: flag_field(mut vm, o, "useInnerText"),
+        checked: checked,
+        indeterminate: flag_field(mut vm, given, "indeterminate"),
+        template: text_of(vm, given),
+        value: own value,
+        once: flag_field(mut vm, o, "noAutoWaiting"),
+    }
+    let op: u32 = h->take_id()
+    let command = browser::Command.Expect{
+        id: op,
+        target: target,
+        selector: text_at(vm, args, 1),
+        expectation: own expectation,
+        timeout: number_field(mut vm, o, "timeout", 0),
+    }
+    return h->ask_page(mut vm, op, browser::page_of(target), own command)
+}
+
+// ---- evaluation
+
+fn (h: mut Host)->n_evaluate(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let o: jsvm::Value = vm.arg(args, 4)
+    let handle: u64 = long_id_of(field(mut vm, o, "handle"))
+    var target: u64 = long_id_at(vm, args, 0)
+    if handle != 0 {
+        target = handle
+    }
+    let timeout: ?f64
+    let given: jsvm::Value = field(mut vm, o, "timeout")
+    if given.is_number() {
+        timeout = given.as_number()
+    } else {
+        timeout = null
+    }
+    let argument: clone::Packed = try h->pack_value(mut vm, vm.arg(args, 3))
+    let op: u32 = h->take_id()
+    let command = browser::Command.Evaluate{
+        id: op,
+        target: target,
+        selector: text_field(mut vm, o, "selector") ?? "",
+        call: browser::Call{
+            source: text_at(vm, args, 1),
+            is_function: flag_at(vm, args, 2),
+            argument: own argument,
+            handle: u32(handle & 0x7FFF_FFFF),
+            all: flag_field(mut vm, o, "all"),
+            wants_handle: flag_field(mut vm, o, "returnHandle"),
+        },
+        strict: flag_field(mut vm, o, "strict"),
+        timeout: timeout,
+    }
+    return h->ask_page(mut vm, op, browser::page_of(target), own command)
+}
+
+fn (h: mut Host)->n_wait_for_function(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let target: u64 = long_id_at(vm, args, 0)
+    let o: jsvm::Value = vm.arg(args, 4)
+    let argument: clone::Packed = try h->pack_value(mut vm, vm.arg(args, 3))
+    let op: u32 = h->take_id()
+    let command = browser::Command.WaitForFunction{
+        id: op,
+        target: target,
+        call: browser::Call{
+            source: text_at(vm, args, 1),
+            is_function: flag_at(vm, args, 2),
+            argument: own argument,
+            wants_handle: true,
+            ..
+        },
+        polling: number_field(mut vm, o, "polling", 0),
+        timeout: number_field(mut vm, o, "timeout", 0),
+    }
+    return h->ask_page(mut vm, op, browser::page_of(target), own command)
+}
+
+fn (h: mut Host)->n_handle_properties(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let handle: u64 = long_id_at(vm, args, 0)
+    let op: u32 = h->take_id()
+    let command = browser::Command.HandleProperties{ id: op, handle: handle }
+    return h->ask_page(mut vm, op, browser::page_of(handle), own command)
+}
+
+fn (h: mut Host)->n_dispose_handle(vm: jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let handle: u64 = long_id_at(vm, args, 0)
+    h.browser->ask(0, browser::page_of(handle), browser::Command.DropHandle{ handle: handle })
+    return jsvm::UNDEFINED
+}
+
+// ---- input
+
+fn (h: mut Host)->n_keyboard(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let text: String = text_at(vm, args, 2)
+    let delay: f64 = number_field(mut vm, vm.arg(args, 3), "delay", 0)
+    let input: browser::InputCommand
+    match text_at(vm, args, 1) {
+        "down" => input = browser::InputCommand.KeyDown{ name: own text }
+        "up" => input = browser::InputCommand.KeyUp{ name: own text }
+        "press" => input = browser::InputCommand.Press{ key: own text, delay: delay }
+        "type" => input = browser::InputCommand.Type{ text: own text, delay: delay }
+        _ => input = browser::InputCommand.Insert{ text: own text }
+    }
+    let op: u32 = h->take_id()
+    let command = browser::Command.Input{ id: op, command: own input }
+    return h->ask_page(mut vm, op, id_at(vm, args, 0), own command)
+}
+
+fn (h: mut Host)->n_mouse(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let o: jsvm::Value = vm.arg(args, 2)
+    let at = web::Point{ x: number_field(mut vm, o, "x", 0), y: number_field(mut vm, o, "y", 0) }
+    let button: u32 = button_of(mut vm, o)
+    let count: u32 = u32(within(number_field(mut vm, o, "clickCount", 1), 0, 4_294_967_295))
+    let input: browser::InputCommand
+    match text_at(vm, args, 1) {
+        "move" => {
+            input = browser::InputCommand.MouseMove{
+                point: at,
+                steps: u32(within(number_field(mut vm, o, "steps", 1), 0, 4_294_967_295)),
+            }
+        }
+        "down" => input = browser::InputCommand.MouseDown{ button: button, count: count }
+        "up" => input = browser::InputCommand.MouseUp{ button: button, count: count }
+        "click" => {
+            input = browser::InputCommand.MouseClick{ point: at, pointer: pointer_of(mut vm, o) }
+        }
+        _ => {
+            input = browser::InputCommand.Wheel{
+                by: web::Point{
+                    x: number_field(mut vm, o, "deltaX", 0),
+                    y: number_field(mut vm, o, "deltaY", 0),
+                },
+            }
+        }
+    }
+    let op: u32 = h->take_id()
+    let command = browser::Command.Input{ id: op, command: own input }
+    return h->ask_page(mut vm, op, id_at(vm, args, 0), own command)
+}
+
+fn (h: mut Host)->n_touch(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let at: web::Point = point_of(mut vm, vm.arg(args, 2)) ?? web::Point{ x: 0, y: 0 }
+    let op: u32 = h->take_id()
+    let command = browser::Command.Input{ id: op, command: browser::InputCommand.Tap{ point: at } }
+    return h->ask_page(mut vm, op, id_at(vm, args, 0), own command)
+}
+
+fn limits_of(vm: mut jsvm::Vm, o: jsvm::Value) pictures::Limits {
+    let pixels: ?f64
+    if field(mut vm, o, "maxDiffPixels").is_number() {
+        pixels = number_field(mut vm, o, "maxDiffPixels", 0)
+    } else {
+        pixels = null
+    }
+    let ratio: ?f64
+    if field(mut vm, o, "maxDiffPixelRatio").is_number() {
+        ratio = number_field(mut vm, o, "maxDiffPixelRatio", 0)
+    } else {
+        ratio = null
+    }
+    return pictures::Limits{
+        threshold: number_field(mut vm, o, "threshold", 0.2),
+        most_pixels: pixels,
+        most_ratio: ratio,
+    }
+}
+
+// A stored picture that is none is the caller's mistake.
+fn stored_picture(vm: mut jsvm::Vm, v: jsvm::Value) codec::Picture!jsvm::Thrown {
+    let bytes: List<u8> = bytes_of(vm, v)
+    let picture: ?codec::Picture = codec::decode(bytes)
+    if picture == null {
+        let kind: String
+        if bytes.starts_with([0xFF, 0xD8]) {
+            kind = "JPEG"
+        } else {
+            kind = "PNG"
+        }
+        return throw_failure(mut vm, "Could not decode expected image as ${kind}.", "")
+    }
+    return picture
+}
+
+fn (_: Host).n_compare_images(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let actual: codec::Picture = try stored_picture(mut vm, vm.arg(args, 0))
+    let expected: codec::Picture = try stored_picture(mut vm, vm.arg(args, 1))
+    let limits: pictures::Limits = limits_of(mut vm, vm.arg(args, 2))
+    let apart: ?pictures::Difference = pictures::compare(actual, expected, limits)
+    if apart == null {
+        return jsvm::NULL
+    }
+    let o: jsvm::Value = vm->object()
+    put_text(mut vm, o, "errorMessage", apart.message)
+    let png: List<u8> = codec::encode_png(apart.diff.width, apart.diff.height, apart.diff.pixels)
+    put(mut vm, o, "diff", new_bytes(mut vm, own png))
+    return o
+}
+
+fn (h: mut Host)->n_expect_screenshot(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let o: jsvm::Value = vm.arg(args, 1)
+    let given: jsvm::Value = field(mut vm, o, "expected")
+    let expected: ?codec::Picture
+    if given.is_object() {
+        expected = try stored_picture(mut vm, given)
+    } else {
+        expected = null
+    }
+    let place: jsvm::Value = field(mut vm, o, "locator")
+    let watched = browser::Watched{
+        shot: shot_of(mut vm, o),
+        of_element: place.is_object(),
+        expected: own expected,
+        limits: limits_of(mut vm, o),
+        is_not: flag_field(mut vm, o, "isNot"),
+        ..
+    }
+    let op: u32 = h->take_id()
+    let command = browser::Command.ExpectPicture{
+        id: op,
+        watched: own watched,
+        frame: frame_of(long_id_of(field(mut vm, place, "frame"))),
+        selector: text_field(mut vm, place, "selector") ?? "",
+        timeout: number_field(mut vm, o, "timeout", 0),
+    }
+    return h->ask_page(mut vm, op, id_at(vm, args, 0), own command)
+}
+
+fn (h: mut Host)->n_screenshot(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let o: jsvm::Value = vm.arg(args, 1)
+    let op: u32 = h->take_id()
+    let command = browser::Command.Screenshot{
+        id: op,
+        shot: shot_of(mut vm, o),
+        timeout: number_field(mut vm, o, "timeout", 0),
+    }
+    return h->ask_page(mut vm, op, id_at(vm, args, 0), own command)
+}
+
+// `page.pdf()`: the lengths come as Playwright's callers write them.
+fn (h: mut Host)->n_pdf(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let given: jsvm::Value = vm.arg(args, 1)
+    var print = browser::Print{ width: 8.5 * 96, height: 11 * 96, .. }
+    let format: ?String = text_field(mut vm, given, "format")
+    if format != null {
+        let size: ?web::Size = browser::paper(format)
+        if size == null {
+            return vm->throw_type("Unknown paper format: ${format}")
+        }
+        print.width = size.width
+        print.height = size.height
+    } else {
+        print.width = try length_field(mut vm, given, "width") ?? print.width
+        print.height = try length_field(mut vm, given, "height") ?? print.height
+    }
+    let margin: jsvm::Value = field(mut vm, given, "margin")
+    if margin.is_object() {
+        print.top = try length_field(mut vm, margin, "top") ?? 0
+        print.right = try length_field(mut vm, margin, "right") ?? 0
+        print.bottom = try length_field(mut vm, margin, "bottom") ?? 0
+        print.left = try length_field(mut vm, margin, "left") ?? 0
+    }
+    print.scale = number_field(mut vm, given, "scale", 1)
+    print.landscape = field(mut vm, given, "landscape") == jsvm::TRUE
+    let op: u32 = h->take_id()
+    let command = browser::Command.Print{ id: op, print: print }
+    return h->ask_page(mut vm, op, id_at(vm, args, 0), own command)
+}
+
+// In CSS pixels; null: not given.
+fn length_field(vm: mut jsvm::Vm, o: jsvm::Value, name: String) ?f64!jsvm::Thrown {
+    let given: jsvm::Value = field(mut vm, o, name)
+    if given.is_number() {
+        return given.as_number()
+    }
+    if !given.is_string() {
+        return null
+    }
+    let text: String = vm.text(given).clone()
+    let length: ?f64 = browser::printed_length(text)
+    if length == null {
+        return vm->throw_type("Failed to parse parameter value: ${text}")
+    }
+    return length
+}
+
+fn (h: mut Host)->n_video(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let op: u32 = h->take_id()
+    let p: jsvm::Value = h->wait_for(mut vm, op)
+    h->seat()
+    let path: String
+    if vm.arg(args, 2).is_string() {
+        path = text_at(vm, args, 2)
+    } else {
+        path = ""
+    }
+    h.browser->video(op, id_at(vm, args, 0), text_at(vm, args, 1), path)
+    return p
+}

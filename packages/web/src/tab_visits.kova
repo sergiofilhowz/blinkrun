@@ -1,0 +1,129 @@
+import jsvm
+import std::mem
+
+// Going into the window of another tab: `const w = open('')` and `w.document.write(…)`,
+// `opener.done()`. It is as with the frames of a page (visits.kova): who is visited trades places
+// with who runs. The loop has a part in it, for the tabs are its own: it sets `page.open_now`, and
+// before a turn, and whatever else runs scripts, it moves the tabs of `shared.tied_to(tab)` into
+// `shared.lent`; after it, all that is there goes back. A tab that a script opens is made at once
+// and waits there too: the loop finds it when it hears of `PageEvent.Popup`.
+
+// `page.open_now`: gives how a tab is that a script opens, by `page.ask_token`; null when the loop
+// opens it itself once it hears of it.
+pub type OpenNowFn = fn(u64) ?TabOptions
+
+pub fn open_later(_: u64) ?TabOptions {
+    return null
+}
+
+// The tabs that scripts of a tab may reach through their windows, the tab itself left out. Those
+// that a script opened know who opened them, however long the chain.
+pub fn (s: Shared).tied_to(tab: u32) List<u32> {
+    var out = List<u32>.new()
+    if !s.has_ties {
+        return out
+    }
+    out->push(tab)
+    var seen: usize = 0
+    for seen < out.len() {
+        let one: u32 = out[seen]
+        seen += 1
+        for it in s.windows.entries() {
+            let window: TabWindow = it.value
+            if window.opened_by == 0 {
+                continue
+            }
+            if it.key == one && !out.contains(window.opened_by) {
+                out->push(window.opened_by)
+            }
+            if window.opened_by == one && !out.contains(it.key) {
+                out->push(it.key)
+            }
+        }
+    }
+    out->remove_at(0)
+    out->keep_where(fn(it: u32) bool {
+        let window: ?TabWindow = s.windows.get(it)
+        return window == null || !window.is_over
+    })
+    return out
+}
+
+// The number of the lent tab that has a frame, 0 for none.
+fn (s: Shared).lent_tab_with(frame: u32) u32 {
+    if is_other_tab(frame) {
+        if s.lent.contains(frame - OTHER_TABS) {
+            return frame - OTHER_TABS
+        }
+        return 0
+    }
+    for it in s.lent.entries() {
+        let tab: Tab = it.value
+        if tab.page.leads_to(frame) {
+            return it.key
+        }
+    }
+    return 0
+}
+
+// A frame of a lent tab, null when none has it.
+fn (s: Shared).lent_page(frame: u32) ?Page in s {
+    let number: u32 = s.lent_tab_with(frame)
+    if number == 0 {
+        return null
+    }
+    let tab: ?Tab = s.lent.get(number)
+    if tab == null {
+        return null
+    }
+    return tab.page.page_within(tab.page.number_within(frame))
+}
+
+// Goes to the main frame of a lent tab, and leaves this one in its place.
+fn (p: mut Page)->go_to_tab(vm: mut jsvm::Vm, tab: u32) {
+    for p.above.len() > 0 {
+        p->rise(mut vm)
+    }
+    let there: ?Tab = p.shared.lent->remove(tab)
+    if there == null {
+        panic("a tab that isn't there")
+    }
+    var other: Tab = own there
+    let here: u32 = p.options.tab
+    let offset: f64 = p.clock.offset
+    mem::swap(mut vm, mut other.vm)
+    mem::swap(mut p, mut other.page)
+    p.shared->lend(mut other.page)
+    // The outside waits for this turn, not for one of that tab.
+    mem::swap(mut p.ask, mut other.page.ask)
+    mem::swap(mut p.ask_token, mut other.page.ask_token)
+    mem::swap(mut p.fetch_now, mut other.page.fetch_now)
+    mem::swap(mut p.open_now, mut other.page.open_now)
+    p.clock.offset = offset
+    other.page.was_visited = true
+    p.shared.lent->put(here, own other)
+}
+
+// Makes the tab of a window that this script opens, if the loop says how it is.
+fn (p: mut Page)->bear_tab(tab: u32) {
+    if p.shared.machine.realm.len() == 0 {
+        return
+    }
+    let open_now: OpenNowFn = p.open_now
+    let given: ?TabOptions = open_now(p.ask_token)
+    if given == null {
+        return
+    }
+    var options: TabOptions = own given
+    options.tab = tab
+    options.is_of_secure = p.is_secure()
+    options.seed = options.seed +% (u64(tab) << 53)
+    var made: Tab = p.shared.machine.realm[0].open(own options)
+    made.page.clock.offset = p.clock.offset
+    made.page.snapshots.on = p.snapshots.on
+    p.shared->lend(mut made.page)
+    made.page->begin_window()
+    p.shared->lend(mut made.page)
+    p.shared.lent->put(tab, own made)
+    p.shared.has_ties = true
+}

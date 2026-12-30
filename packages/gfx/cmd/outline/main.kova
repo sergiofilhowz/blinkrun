@@ -1,0 +1,85 @@
+// Prints outlines in 1/64 px, to set beside FreeType's: outline font.ttf size
+// [light|normal|adobe|code] [axis=value …]. One line a glyph: the advance in font units, or in 1/64
+// px when fitted to the grid, then x, y and whether the point is on the curve; `|` ends a contour.
+
+import gfx::autofit
+import gfx::sfnt
+import std
+import std::fs
+import std::stdout
+
+fn main(args: []String, io: std::Io) u8!std::IoError {
+    if args.len() < 3 {
+        return 2
+    }
+    var reader = try fs::FileReader.open(args[1], io)
+    let file: String = try reader->read_all(64 << 20, io)
+    var face: ?sfnt::Face = sfnt::Face.open(sfnt::FontBytes.Owned{ bytes: file.bytes().clone() }, 0)
+    let size: f32 = f32.parse(args[2]) ?? 16.0
+    if face == null {
+        return 1
+    }
+    var mode: ?autofit::Mode = null
+    var adobe: bool = false
+    var by_code: bool = false
+    var wishes = List<sfnt::AxisValue>.new()
+    for a in args[3..] {
+        if a == "light" {
+            mode = autofit::Mode.Light
+        } else if a == "normal" {
+            mode = autofit::Mode.Normal
+        } else if a == "adobe" {
+            adobe = true
+        } else if a == "code" {
+            by_code = true
+        }
+        let cut: ?std::Cut = a.cut("=")
+        if cut != null {
+            wishes->push(
+                sfnt::AxisValue{ tag: sfnt::tag(cut.before), value: f32.parse(cut.after) ?? 0.0 },
+            )
+        }
+    }
+    let coords: List<f32> = face.place(wishes)
+    let scale: i64 = sfnt::scale_for(i64(size * 64.0), face.metrics.units)
+    var points = sfnt::GlyphPoints.new()
+    var fitter = autofit::Autofit.new(face, coords)
+    var hints = autofit::Hints.new()
+    var machine: sfnt::Machine = face.machine(i64(size * 64.0), coords, true)
+    var out = ""
+    for glyph in u32(0)..<face.glyph_count {
+        if adobe {
+            face.cff_points(glyph, coords, scale, true, mut points)
+            out->append("${face.advance_at(glyph, coords)}")
+        } else if by_code {
+            face.hinted_points(glyph, coords, mut machine, mut points)
+            out->append("${face.advance_at(glyph, coords)}")
+        } else if mode == null {
+            face.glyph_points(glyph, coords, scale, mut points)
+            out->append("${face.advance_at(glyph, coords)}")
+        } else {
+            let advance: ?i32 = fitter->fit(
+                mut face,
+                coords,
+                glyph,
+                i64(size * 64.0),
+                mode,
+                mut hints,
+                mut points,
+            )
+            out->append("${advance ?? -1}")
+        }
+        var contour: usize = 0
+        for i in 0..<points.x.len() {
+            let on: u32 = u32(points.on[i])
+            out->append(" ${points.x[i]},${points.y[i]},${on}")
+            if contour < points.ends.len() && usize(points.ends[contour]) == i {
+                out->append(" |")
+                contour += 1
+            }
+        }
+        out->append("\n")
+    }
+    try stdout::print(out, io)
+    return 0
+}

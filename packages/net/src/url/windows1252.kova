@@ -1,0 +1,65 @@
+// The windows-1252 encoder, for queries of documents in that charset.
+
+import std::utf8
+
+// What the bytes 0x80 to 0x9F stand for.
+const HIGH_CONTROLS: [32]u16 = [
+    0x20AC,
+    0x81,
+    0x201A,
+    0x192,
+    0x201E,
+    0x2026,
+    0x2020,
+    0x2021,
+    0x2C6,
+    0x2030,
+    0x160,
+    0x2039,
+    0x152,
+    0x8D,
+    0x17D,
+    0x8F,
+    0x90,
+    0x2018,
+    0x2019,
+    0x201C,
+    0x201D,
+    0x2022,
+    0x2013,
+    0x2014,
+    0x2DC,
+    0x2122,
+    0x161,
+    0x203A,
+    0x153,
+    0x9D,
+    0x17E,
+    0x178,
+]
+
+fn byte_of(cp: u32) ?u8 {
+    if cp < 0x80 || (cp >= 0xA0 && cp <= 0xFF) {
+        return u8(cp)
+    }
+    for i, high in HIGH_CONTROLS {
+        if u32(high) == cp {
+            return u8(0x80 + i)
+        }
+    }
+    return null
+}
+
+fn encode_windows1252(out: mut String, text: String, set: u8) {
+    for cp in utf8::code_points(text) {
+        let b: ?u8 = byte_of(cp)
+        if b == null {
+            // As a form does: a character reference.
+            out->append("%26%23${cp}%3B")
+        } else if must_encode(b, set) {
+            push_escaped(mut out, b)
+        } else {
+            out->push(b)
+        }
+    }
+}

@@ -1,0 +1,50 @@
+import net::headers
+import std::testing
+
+fn same(text: String, wanted: String) bool {
+    let m: ?MimeType = MimeType.parse(text)
+    if m == null {
+        return wanted == ""
+    }
+    return m.serialize() == wanted
+}
+
+test "parse and write" {
+    testing::expect(
+        same(
+            " Text/HTML ; charset = \"a b\" ;x=\"\\\"\"; ;y ; charset=c",
+            "text/html;x=\"\\\"\";charset=c",
+        ),
+    )
+    testing::expect(same("text/html;charset=\"UTF-8\"", "text/html;charset=UTF-8"))
+    testing::expect(same("text/", ""))
+    testing::expect(same("text", ""))
+    testing::expect(same("text/html;charset=;a=b", "text/html;a=b"))
+}
+
+test "the type a response has" {
+    var h: headers::Headers = headers::Headers.new()
+    h->add("Content-Type", "text/html;charset=gbk, text/html")
+    h->add("Content-Type", "*/*")
+    let m: ?MimeType = from_headers(h)
+    testing::expect(m != null && m.serialize() == "text/html;charset=gbk")
+}
+
+test "sniffing" {
+    testing::expect(sniff(null, "  <!doctype html>", Use.Document, false).essence == "text/html")
+    testing::expect(sniff(null, "  <!doctype html>", Use.Document, true).essence == "text/plain")
+    testing::expect(sniff(null, "hello", Use.Document, false).essence == "text/plain")
+    testing::expect(
+        sniff(MimeType.of("text/plain"), "a\x00", Use.Document, false).essence
+        == "application/octet-stream",
+    )
+    testing::expect(
+        sniff(MimeType.of("image/png"), "GIF89a..", Use.Image, true).essence == "image/gif",
+    )
+    testing::expect(
+        sniff(MimeType.of("image/svg+xml"), "<svg", Use.Image, false).essence == "image/svg+xml",
+    )
+    testing::expect(sniff(null, "wOF2", Use.Font, false).essence == "font/woff2")
+    testing::expect(of_path("/a.b/c.JS") == "text/javascript")
+    testing::expect(of_path("/a.b/c") == "")
+}

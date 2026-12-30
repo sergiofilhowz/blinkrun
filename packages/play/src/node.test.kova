@@ -1,0 +1,197 @@
+import jsvm
+import play::os
+import std::testing
+
+// The natives of the test realm, called as the library calls them.
+
+struct Bench {
+    vm: jsvm::Vm,
+    h: Host,
+}
+
+fn new_bench() Bench {
+    var vm = jsvm::Vm.new(jsvm::Config{ .. })
+    var h = Host.new(Role.Main)
+    var arguments = List<String>.new()
+    arguments->push("test")
+    var environment = List<String>.new()
+    environment->push("PATH=/usr/bin:/bin")
+    environment->push("A=b=c")
+    h->install(
+        mut vm,
+        Start{
+            arguments: arguments,
+            environment: environment,
+            program: "/bin/blinkrun",
+            version: "1",
+        },
+    )
+    return Bench{ vm: own vm, h: own h }
+}
+
+fn (b: mut Bench)->ask(group: String, name: String, args: []jsvm::Value) jsvm::Value!jsvm::Thrown {
+    let holder: jsvm::Value = field(mut b.vm, b.h.n, group)
+    let f: jsvm::Value = field(mut b.vm, holder, name)
+    return try b.vm->call(mut b.h, f, jsvm::UNDEFINED, args)
+}
+
+// The text of a result: a string as it is, bytes in hex, `!CODE` for what was thrown.
+fn (b: mut Bench)->told(group: String, name: String, args: []jsvm::Value) String {
+    let v: jsvm::Value!jsvm::Thrown = b->ask(group, name, args)
+    if v.error != null {
+        let e: jsvm::Value = b.vm->take_exception()
+        return "!${text_field(mut b.vm, e, "code") ?? ""}"
+    }
+    if v.is_string() {
+        return b.vm.text(v)
+    }
+    if has_bytes(b.vm, v) {
+        return String.from(bytes_of(b.vm, v))
+    }
+    if v.is_number() {
+        return "${v.as_number()}"
+    }
+    if v == jsvm::TRUE {
+        return "true"
+    }
+    if v == jsvm::FALSE {
+        return "false"
+    }
+    return "?"
+}
+
+fn (b: mut Bench)->text(t: String) jsvm::Value {
+    return b.vm->string(t)
+}
+
+fn (b: mut Bench)->bytes(t: String) jsvm::Value {
+    return new_bytes(mut b.vm, t.bytes().clone())
+}
+
+test "the process as the realm sees it" {
+    var b: Bench = new_bench()
+    let process: jsvm::Value = field(mut b.vm, b.h.n, "process")
+    let env: jsvm::Value = field(mut b.vm, process, "env")
+    testing::expect(text_field(mut b.vm, env, "A") == "b=c")
+    testing::expect(text_field(mut b.vm, b.h.n, "role") == "main")
+    testing::expect(b->told("process", "cwd", []).starts_with("/"))
+    let v: jsvm::Value!jsvm::Thrown = b->ask("fs", "readFile", [])
+    testing::expect(v.error != null)
+    b.vm->take_exception()
+}
+
+test "files of the realm" {
+    var b: Bench = new_bench()
+    let path: String = "/tmp/blinkrun-node-test-${os::pid()}"
+    let at: jsvm::Value = b->text(path)
+    let mode: jsvm::Value = jsvm::Value.int(0o644)
+    let write: jsvm::Value = b->text("w")
+    let add: jsvm::Value = b->text("a")
+    let hello: jsvm::Value = b->bytes("hello")
+    testing::expect(b->told("fs", "writeFile", [at, hello, write, mode]) == "?")
+    testing::expect(b->told("fs", "writeFile", [at, hello, add, mode]) == "?")
+    testing::expect(b->told("fs", "readFile", [at]) == "hellohello")
+    testing::expect(b->told("fs", "unlink", [at]) == "?")
+    testing::expect(b->told("fs", "readFile", [at]) == "!ENOENT")
+}
+
+test "text and hashes of the realm" {
+    var b: Bench = new_bench()
+    let hex: jsvm::Value = b->text("hex")
+    let utf8: jsvm::Value = b->text("utf8")
+    let greeting: jsvm::Value = b->text("héllo")
+    let encoded: jsvm::Value!jsvm::Thrown = b->ask("text", "encode", [greeting, utf8])
+    if encoded.error == null {
+        testing::expect(b->told("text", "decode", [encoded, hex]) == "68c3a96c6c6f")
+        let name: jsvm::Value = b->text("sha256")
+        let digest: jsvm::Value!jsvm::Thrown = b->ask("crypto", "hash", [name, encoded])
+        if digest.error == null {
+            let shown: String = b->told("text", "decode", [digest, hex])
+            testing::expect(
+                shown == "3c48591d8d098a4538f5e013dfcf406e948eac4d3277b10bf614e295d6068179",
+            )
+        }
+    }
+}
+
+test "keys in DER are read whatever bytes they have" {
+    var b: Bench = new_bench()
+    let kind: jsvm::Value = b->text("ec")
+    let options: jsvm::Value = b.vm->object()
+    put_text(mut b.vm, options, "namedCurve", "P-256")
+    let wanted: jsvm::Value = b->text("public")
+    for _ in 0..<12 {
+        let pair: jsvm::Value!jsvm::Thrown = b->ask("crypto", "generateKey", [kind, options])
+        testing::expect(pair.error == null)
+        if pair.error == null {
+            let private: jsvm::Value = field(mut b.vm, pair, "der")
+            testing::expect(b->ask("crypto", "key", [private, wanted]).error == null)
+        }
+    }
+}
+
+test "a signature the realm makes holds" {
+    var b: Bench = new_bench()
+    let kind: jsvm::Value = b->text("ec")
+    let options: jsvm::Value = b.vm->object()
+    put_text(mut b.vm, options, "namedCurve", "P-256")
+    let pair: jsvm::Value!jsvm::Thrown = b->ask("crypto", "generateKey", [kind, options])
+    testing::expect(pair.error == null)
+    if pair.error == null {
+        let private: jsvm::Value = field(mut b.vm, pair, "der")
+        let wanted: jsvm::Value = b->text("public")
+        let half: jsvm::Value!jsvm::Thrown = b->ask("crypto", "key", [private, wanted])
+        testing::expect(half.error == null)
+        if half.error == null {
+            let public: jsvm::Value = field(mut b.vm, half, "der")
+            let hash: jsvm::Value = b->text("sha256")
+            let data: jsvm::Value = b->bytes("a message")
+            let other: jsvm::Value = b->bytes("another message")
+            let none: jsvm::Value = b.vm->object()
+            let signature: jsvm::Value!jsvm::Thrown = b->ask(
+                "crypto",
+                "sign",
+                [hash, private, data, none],
+            )
+            testing::expect(signature.error == null)
+            if signature.error == null {
+                let holds: String = b->told(
+                    "crypto",
+                    "verify",
+                    [hash, public, data, signature, none],
+                )
+                testing::expect(holds == "true")
+                let fails: String = b->told(
+                    "crypto",
+                    "verify",
+                    [hash, public, other, signature, none],
+                )
+                testing::expect(fails == "false")
+            }
+        }
+    }
+}
+
+test "timers come in order, and one set again keeps coming" {
+    var t = Timers.new()
+    t->set(1, jsvm::Value.int(1), 0, 10, false)
+    t->set(2, jsvm::Value.int(2), 0, 5, true)
+    t->set(3, jsvm::Value.int(3), 0, 10, false)
+    t->set(4, jsvm::Value.int(4), 0, 1, false)
+    t->clear(4)
+    testing::expect(t->next_due() == 5.0)
+    let last: u64 = t.orders
+    testing::expect(t->take_due(10, last) == jsvm::Value.int(2))
+    testing::expect(t->take_due(10, last) == jsvm::Value.int(1))
+    testing::expect(t->take_due(10, last) == jsvm::Value.int(3))
+    testing::expect(t->take_due(10, last) == null)
+    testing::expect(t->next_due() == 15.0)
+}
+
+test "the addresses of library modules" {
+    testing::expect(library_url("./errors.ts", "blinkrun:node/fs.ts") == "blinkrun:node/errors.ts")
+    testing::expect(
+        library_url("../client/api.ts", "blinkrun:node/fs.ts") == "blinkrun:client/api.ts",
+    )
+    testing::expect(library_url("blinkrun:main", "") == "blinkrun:main")
+}

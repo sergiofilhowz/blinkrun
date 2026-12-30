@@ -1,0 +1,233 @@
+import jsvm
+import jslib::builtins
+import std::math
+import text::bigint
+
+// `Temporal.Instant`, and `Date.prototype.toTemporalInstant`.
+
+pub fn install_instant(vm: mut Vm, temporal: Value) {
+    let k: Class = new_kind(mut vm, temporal, C_INSTANT, 1, instant_constructor, instant_from)
+    let c: Value = k.constructor
+    builtins::method(mut vm, c, "fromEpochMilliseconds", 1, instant_from_milliseconds)
+    builtins::method(mut vm, c, "fromEpochNanoseconds", 1, instant_from_nanoseconds)
+    builtins::method(mut vm, c, "compare", 2, instant_compare)
+    let p: Value = k.prototype
+    builtins::getter(mut vm, p, "epochMilliseconds", instant_milliseconds)
+    builtins::getter(mut vm, p, "epochNanoseconds", instant_nanoseconds)
+    builtins::method(mut vm, p, "add", 1, instant_add)
+    builtins::method(mut vm, p, "subtract", 1, instant_subtract)
+    builtins::method(mut vm, p, "until", 1, instant_until)
+    builtins::method(mut vm, p, "since", 1, instant_since)
+    builtins::method(mut vm, p, "round", 1, instant_round)
+    builtins::method(mut vm, p, "equals", 1, instant_equals)
+    builtins::method(mut vm, p, "toLocaleString", 0, builtins::needs_intl)
+    builtins::method(mut vm, p, "toString", 0, instant_to_string)
+    builtins::method(mut vm, p, "toJSON", 0, instant_to_json)
+    finish_kind(mut vm, k, C_INSTANT)
+    builtins::method(mut vm, p, "toZonedDateTimeISO", 1, instant_to_zoned)
+}
+
+pub fn install_date_to_instant(vm: mut Vm) {
+    let p: Value = vm.intrinsic(jsvm::Intrinsic.DatePrototype)
+    builtins::method(mut vm, p, "toTemporalInstant", 0, date_to_instant)
+}
+
+fn date_to_instant(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let t: f64 = try builtins::this_date(mut vm, mut host, args, "toTemporalInstant")
+    if !math::is_finite(t) {
+        return vm->throw_range(
+            "The number ${jsvm::number_text(t)} cannot be converted to a BigInt because it is not an integer",
+        )
+    }
+    return try new_instant(mut vm, Span.of_units(t, 1000))
+}
+
+// Nanoseconds since 1970 as a BigInt.
+pub fn span_bigint(vm: mut Vm, at: Span) Value {
+    let n: bigint::BigInt = at.magnitude().big()
+    let low: bigint::BigInt = n.bit_and(bigint::BigInt.of_unsigned(u64.MAX))
+    let high: ?bigint::BigInt = n.shifted_right(bigint::BigInt.of(64))
+    var limbs: [2]u64 = [low.low_bits(), 0]
+    if high != null {
+        limbs[1] = high.low_bits()
+    }
+    return vm->bigint(limbs, at.seconds < 0)
+}
+
+// The nanoseconds of an argument, which has to turn into a BigInt.
+pub fn span_arg(vm: mut Vm, host: mut Host, v: Value) Span!Thrown {
+    let b: Value = try vm->to_bigint(mut host, v)
+    let n: bigint::BigInt = builtins::big_of(vm, b)
+    let q: bigint::Quotient = n.divided(bigint::BigInt.of(NANOS))
+    let seconds: f64 = q.quotient.to_f64()
+    if math::abs(seconds) > 1.0e13 {
+        return fail(mut vm, "Nanoseconds out of range.")
+    }
+    return Span.of(i64(seconds), i64(q.remainder.to_f64()))
+}
+
+pub fn (at: Span).milliseconds() Value {
+    return number(at.seconds * 1000 + at.nanos / 1_000_000)
+}
+
+fn instant_constructor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    try check_new(mut vm, args, C_INSTANT)
+    let at: Span = try span_arg(mut vm, mut host, vm.arg(args, 0))
+    return try constructed(mut vm, mut host, args, try new_instant(mut vm, at))
+}
+
+fn instant_from(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try new_instant(mut vm, try to_instant(mut vm, mut host, vm.arg(args, 0)))
+}
+
+fn instant_from_milliseconds(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let t: f64 = try vm->to_number(mut host, vm.arg(args, 0))
+    if !math::is_finite(t) || math::trunc(t) != t {
+        return fail(mut vm, "Expected finite integer.")
+    }
+    if math::abs(t) > 8.64e15 {
+        return fail(mut vm, "Nanoseconds out of range.")
+    }
+    return try new_instant(mut vm, Span.of_units(t, 1000))
+}
+
+fn instant_from_nanoseconds(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try new_instant(mut vm, try span_arg(mut vm, mut host, vm.arg(args, 0)))
+}
+
+fn instant_compare(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let a: Span = try to_instant(mut vm, mut host, vm.arg(args, 0))
+    let b: Span = try to_instant(mut vm, mut host, vm.arg(args, 1))
+    return jsvm::Value.int(a.compare(b))
+}
+
+fn this_instant(vm: mut Vm, host: mut Host, args: Args, name: String) Span!Thrown {
+    let v: Value = try receiver(mut vm, mut host, args, C_INSTANT, name)
+    return span_of(vm, v)
+}
+
+fn instant_milliseconds(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let at: Span = try this_instant(mut vm, mut host, args, "epochMilliseconds")
+    return at.milliseconds()
+}
+
+fn instant_nanoseconds(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let at: Span = try this_instant(mut vm, mut host, args, "epochNanoseconds")
+    return span_bigint(mut vm, at)
+}
+
+fn instant_add(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try instant_plus(mut vm, mut host, args, "add")
+}
+
+fn instant_subtract(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try instant_plus(mut vm, mut host, args, "subtract")
+}
+
+fn instant_plus(vm: mut Vm, host: mut Host, args: Args, name: String) Value!Thrown {
+    let at: Span = try this_instant(mut vm, mut host, args, name)
+    let d: Duration = try duration_arg(mut vm, mut host, args, name)
+    if d.largest_unit() <= DAY {
+        return fail(mut vm, "Largest unit cannot be a date unit")
+    }
+    return try new_instant(mut vm, at + d.time())
+}
+
+fn instant_until(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try instant_way(mut vm, mut host, args, "until")
+}
+
+fn instant_since(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try instant_way(mut vm, mut host, args, "since")
+}
+
+fn instant_way(vm: mut Vm, host: mut Host, args: Args, name: String) Value!Thrown {
+    let at: Span = try this_instant(mut vm, mut host, args, name)
+    let other: Span = try to_instant(mut vm, mut host, vm.arg(args, 0))
+    let bag: Value = try options_object(mut vm, vm.arg(args, 1), "largestUnit")
+    let since: bool = name == "since"
+    let who: String = "Temporal.Instant.prototype.${name}"
+    let round: RoundTo = try difference_settings(
+        mut vm,
+        mut host,
+        bag,
+        since,
+        HOUR,
+        NANOSECOND,
+        SECOND,
+        who,
+    )
+    let step: Span = unit_span(round.smallest) * round.increment
+    let way: Span = (other - at).rounded(step, round.mode, false)
+    let out = Internal{ date: DateDuration{ .. }, time: way }
+    return try difference_object(mut vm, out, round.largest, since)
+}
+
+fn instant_round(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let at: Span = try this_instant(mut vm, mut host, args, "round")
+    let who: String = "Temporal.Instant.prototype.round"
+    let round: RoundTo = try round_settings(mut vm, mut host, vm.arg(args, 0), HOUR, who)
+    // As many as make a day.
+    let unit: Span = unit_span(round.smallest)
+    let limit: i64 = DAY_NANOS / (unit.seconds * NANOS + unit.nanos)
+    try check_increment(mut vm, round.increment, limit, true)
+    return try new_instant(mut vm, at.rounded(unit * round.increment, round.mode, true))
+}
+
+fn instant_equals(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let at: Span = try this_instant(mut vm, mut host, args, "equals")
+    return jsvm::Value.boolean(at == try to_instant(mut vm, mut host, vm.arg(args, 0)))
+}
+
+fn instant_to_string(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let at: Span = try this_instant(mut vm, mut host, args, "toString")
+    let bag: Value = try options_object(mut vm, vm.arg(args, 0), "fractionalSecondDigits")
+    let who: String = "Temporal.Instant.prototype.toString"
+    let style: TimeStyle = try time_style(mut vm, mut host, bag, who)
+    let zone_like: Value
+    if bag.is_object() {
+        zone_like = try vm->get_named(mut host, bag, "timeZone")
+    } else {
+        zone_like = jsvm::UNDEFINED
+    }
+    let p: Precision = try style.precision(mut vm)
+    let zone: ?TimeZone
+    if !zone_like.is_undefined() {
+        zone = try to_zone(mut vm, zone_like)
+    } else {
+        zone = null
+    }
+    let near: Span = at.rounded(p.step, style.mode, true)
+    if !near.is_instant() {
+        return fail(mut vm, "Nanoseconds out of range.")
+    }
+    return vm->string(near.instant_text(vm, zone, p.digits))
+}
+
+fn (at: Span).instant_text(vm: Vm, zone: ?TimeZone, digits: i32) String {
+    var local: Moment = Moment.of_utc(at)
+    let offset: String
+    if zone != null {
+        local = zone.local(vm, at)
+        offset = rounded_offset(zone.offset(vm, at))
+    } else {
+        offset = "Z"
+    }
+    var out = ""
+    push_date(mut out, local.days)
+    out->push('T')
+    push_time(mut out, local.time, digits)
+    out->append(offset)
+    return out
+}
+
+fn instant_to_json(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let at: Span = try this_instant(mut vm, mut host, args, "toJSON")
+    return vm->string(at.instant_text(vm, null, AUTO_DIGITS))
+}
+
+fn instant_to_zoned(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let at: Span = try this_instant(mut vm, mut host, args, "toZonedDateTimeISO")
+    let zone: TimeZone = try to_zone(mut vm, vm.arg(args, 0))
+    return try new_zoned(mut vm, at, zone, Calendar.Iso)
+}

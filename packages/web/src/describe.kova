@@ -1,0 +1,86 @@
+import dom::names
+import jsvm
+
+// Values as Playwright shows them, which is how Chromium describes them to its tools: the text of a
+// line on the console.
+
+const SHOWN_ITEMS: u32 = 100
+
+// One value of a line on the console, and the preview of a handle.
+pub fn (p: mut Page)->describe_value(vm: mut jsvm::Vm, value: jsvm::Value) String {
+    if !value.is_object() || vm.host_class(value) == 0 {
+        return vm->inspect(mut p, value)
+    }
+    if p.node_of(vm, value) != 0 {
+        return "JSHandle@node"
+    }
+    let this: u32 = u32.wrap(vm.host_data(value))
+    match vm.host_class(value) {
+        CLASS_NODE_LIST, CLASS_RADIO_NODE_LIST, CLASS_HTML_COLLECTION => {
+            return p->describe_nodes(this)
+        }
+        CLASS_DOM_TOKEN_LIST => return p->describe_tokens(this)
+        _ => return vm->inspect(mut p, value)
+    }
+}
+
+fn (p: mut Page)->describe_nodes(list: u32) String {
+    var parts = List<String>.new()
+    for i in 0..<p->node_list_length(list) {
+        if i == SHOWN_ITEMS {
+            break
+        }
+        let node: u32 = p->node_list_item(list, i)
+        parts->push(p->describe_node(node))
+    }
+    return "[${parts.join(", ")}]"
+}
+
+fn (p: mut Page)->describe_tokens(list: u32) String {
+    var parts = List<String>.new()
+    for i in 0..<p->dom_token_list_length(list) {
+        if i == SHOWN_ITEMS {
+            break
+        }
+        parts->push(p->dom_token_list_item(list, i) ?? "")
+    }
+    return "[${parts.join(", ")}]"
+}
+
+// What the engine calls an object of the page, within another value too; undefined: by the name of
+// its class.
+fn (p: mut Page)->describe_within(vm: mut jsvm::Vm, value: jsvm::Value) jsvm::Value {
+    let node: u32 = p.node_of(vm, value)
+    if node != 0 {
+        return vm->string(p->describe_node(node))
+    }
+    let this: u32 = u32.wrap(vm.host_data(value))
+    match vm.host_class(value) {
+        CLASS_DOM_EXCEPTION => {
+            let one: ExceptionState = p.exceptions.at(this)
+            return vm->string("${one.name}: ${one.message}")
+        }
+        CLASS_NODE_LIST => return vm->string("NodeList(${p->node_list_length(this)})")
+        CLASS_RADIO_NODE_LIST => return vm->string("RadioNodeList(${p->node_list_length(this)})")
+        CLASS_HTML_COLLECTION => return vm->string("HTMLCollection(${p->node_list_length(this)})")
+        CLASS_DOM_TOKEN_LIST => return vm->string("DOMTokenList(${p->dom_token_list_length(this)})")
+        _ => return jsvm::UNDEFINED
+    }
+}
+
+// `div#id.one.two`, `#text`.
+fn (p: mut Page)->describe_node(node: u32) String {
+    if !p.dom.is_element(node) {
+        let name: u32 = p->node_node_name(node)
+        return lower_ascii(p.dom.atoms.text(name))
+    }
+    var out: String = p.dom.name_text(node).clone()
+    let id: String = p.dom.attribute(node, names::ID) ?? ""
+    if id != "" {
+        out->append("#${id}")
+    }
+    for class in p.dom.node(node).classes {
+        out->append(".${p.dom.atoms.text(class)}")
+    }
+    return out
+}

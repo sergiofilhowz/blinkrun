@@ -1,0 +1,368 @@
+import css
+import dom
+import jsvm
+import std::mem
+
+// The frames of what moves: the clock of the timelines, what waits for a frame, and the events and
+// promises that come of it.
+//
+// A page at rest makes no frames. Something that moves asks for one when it begins, when it ends or
+// turns, and for as many as a screen shows only while a script watches (`requestAnimationFrame`,
+// observers); between frames the styles that somebody asks for follow the clock.
+
+// Whether a frame is due now for what moves.
+fn (p: Page).motions_want_frame() bool {
+    // Also what a script from outside changed, after which no task ends.
+    if p.motions.events.len() > 0 || p.may_begin() {
+        return true
+    }
+    if p.styled.engine.motions.is_empty() {
+        return false
+    }
+    let next: ?f64 = p.styled.engine.next_motion()
+    if next != null && next <= p.performance_now() {
+        return true
+    }
+    return p.watches_boxes() && p.styled.engine.is_moving()
+}
+
+// When a frame will be due for what moves, on the clock of the loop.
+fn (p: Page).next_motion_frame() ?f64 {
+    if p.styled.engine.motions.is_empty() {
+        return null
+    }
+    let next: ?f64 = p.styled.engine.next_motion()
+    if next == null {
+        return null
+    }
+    // The clock of the page shows tenths of a millisecond: a frame that comes at the very moment
+    // would be too early.
+    let wait: f64 = p.clock.origin + next + 0.1 - p.frames.last
+    if wait <= FRAME_MS {
+        return p.frames.last + FRAME_MS
+    }
+    // In step with those that a screen would have shown until then: what ends in one frame there
+    // does here too.
+    return p.frames.last + f64(i64((wait + FRAME_MS - 0.001) / FRAME_MS)) * FRAME_MS
+}
+
+// Lets the timelines go on without a frame, once in a task, to the time at which the next frame
+// would have come. While a frame is on its way they stand still, as in Chromium: also when it comes
+// for what they reached this way. A test that looks again and again would else keep them ahead of
+// that frame for ever, and an animation that is over would never tell.
+fn (p: mut Page)->follow_clock() {
+    if p.motions.is_followed || !p.motions.may_follow {
+        return
+    }
+    p.motions.is_followed = true
+    let before: f64 = p.styled.engine.motions.now
+    let gone: f64 = p.performance_now() - before
+    if gone <= 0.0 {
+        return
+    }
+    let next: ?f64 = p.styled.engine.next_motion()
+    if next != null && next <= before {
+        return
+    }
+    let frames = f64(i64(gone / FRAME_MS)) + 1.0
+    p.styled.engine->animate(p.dom, before + frames * FRAME_MS, false)
+}
+
+// Whether styles that aren't up to date may begin something: a motion, or the load of a file they
+// name.
+fn (p: Page).may_begin() bool {
+    return p.view.sheets_seen != p.sheets.version || p.styled.engine.may_begin(p.dom, p.node_states)
+}
+
+// After each task: what changed in it may begin a transition.
+fn (p: mut Page)->motions_after_task() {
+    p.motions.is_followed = false
+    if !p.frames.wanted && p.may_begin() {
+        p.frames.wanted = true
+    }
+}
+
+// The first part of a frame: the timelines go on, and events tell of it.
+fn (p: mut Page)->run_motions(vm: mut jsvm::Vm) {
+    let now: f64 = p.performance_now()
+    let before: f64 = p.styled.engine.motions.now
+    p.motions.is_followed = true
+    if now > before {
+        p.styled.engine->animate(p.dom, now, true)
+    } else {
+        // Somebody looked since the last frame, and saw this one's time already. The next comes a
+        // whole step after it.
+        p.styled.engine->animate(p.dom, before, true)
+        p.frames.last = p.clock.origin + before
+    }
+    p->read_motion_notes(mut vm)
+    p->checkpoint(mut vm)
+    let removed: List<u32> = mem::replace(mut p.motions.removed, List<u32>.new())
+    for handle in removed {
+        p->tell_playback(handle, "remove")
+    }
+    p->fire_motion_events(mut vm)
+}
+
+// The last part: styles that changed begin transitions, and what waits begins.
+fn (p: mut Page)->begin_motions(vm: mut jsvm::Vm) {
+    if p.may_begin() {
+        p->ensure_style()
+    }
+    p.styled.engine->begin_motions()
+    p->read_motion_notes(mut vm)
+    // With another frame on its way there is no need to guess its time.
+    p.motions.may_follow = p.frames.callbacks.len() == 0
+}
+
+// ---- promises ----------------------------------------------------------------------------------------------------------------
+
+// Does to the promises of the objects what happened to their motions.
+fn (p: mut Page)->read_motion_notes(vm: mut jsvm::Vm) {
+    p->queue_style_events()
+    for p.styled.engine.motions.notes.len() > 0 {
+        let notes: List<css::MotionNote> = mem::replace(
+            mut p.styled.engine.motions.notes,
+            List<css::MotionNote>.new(),
+        )
+        for note in notes {
+            let handle: ?u32 = p.motions.of_motions.get(note.motion)
+            if handle != null {
+                p->follow_note(mut vm, handle, note.kind)
+            }
+        }
+    }
+}
+
+fn (p: mut Page)->follow_note(vm: mut jsvm::Vm, handle: u32, kind: css::MotionNoteKind) {
+    let ready: jsvm::Value = p.motions.animations.at(handle).ready
+    let finished: jsvm::Value = p.motions.animations.at(handle).finished
+    match kind {
+        css::MotionNoteKind.NewReady => p->forget_ready(handle)
+        css::MotionNoteKind.Ready => {
+            if ready.is_object() {
+                let object: jsvm::Value = p->wrap_animation(mut vm, handle)
+                p->settle_with(mut vm, ready, object)
+            }
+        }
+        css::MotionNoteKind.ReadyAborted => {
+            p->forget_ready(handle)
+            p->abort_motion(mut vm, ready)
+        }
+        css::MotionNoteKind.NewFinished => p->forget_finished(handle)
+        css::MotionNoteKind.Finishing => {
+            if p.motions.finish.is_undefined() {
+                p.motions.finish = vm->native_closure(
+                    internal_id(INTERNAL_MOTION_OVER),
+                    "",
+                    1,
+                    jsvm::UNDEFINED,
+                )
+            }
+            vm->queue_job(p.motions.finish, jsvm::Value.number(f64(handle)))
+        }
+        css::MotionNoteKind.Finished => p->motion_is_over(mut vm, handle)
+        css::MotionNoteKind.Canceled => {
+            let is_answered: bool = p.motions.animations.at(handle).is_answered
+            p->forget_finished(handle)
+            if !is_answered {
+                p->abort_motion(mut vm, finished)
+            }
+            p->tell_playback(handle, "cancel")
+        }
+        css::MotionNoteKind.Removed => p.motions.removed->push(handle)
+    }
+}
+
+// The next look makes another promise.
+fn (p: mut Page)->forget_ready(handle: u32) {
+    let it: mut AnimationState = mut p.motions.animations->at(handle)
+    it.ready = jsvm::UNDEFINED
+}
+
+fn (p: mut Page)->forget_finished(handle: u32) {
+    let it: mut AnimationState = mut p.motions.animations->at(handle)
+    it.finished = jsvm::UNDEFINED
+    it.is_answered = false
+}
+
+// Rejects a promise that nobody has to handle.
+fn (p: mut Page)->abort_motion(vm: mut jsvm::Vm, promise: jsvm::Value) {
+    if !promise.is_object() {
+        return
+    }
+    let handled: !jsvm::Thrown = vm->then_native(mut p, promise, 0, 0, jsvm::UNDEFINED)
+    if handled.error != null {
+        return
+    }
+    let reason: jsvm::Value = p->dom_exception(mut vm, "AbortError", "The user aborted a request.")
+    p->reject_with(mut vm, promise, reason)
+}
+
+// The microtask after an animation reached its end: by now it may have been sent elsewhere.
+fn (p: mut Page)->settle_motion(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value {
+    let handle = u32(vm.arg(args, 0).as_number())
+    if (
+        p.motions.animations.holds(handle)
+        && p.styled.engine.motions->settle_finish(p.motions.animations.at(handle).motion)
+    ) {
+        p->read_motion_notes(mut vm)
+        p->motion_is_over(mut vm, handle)
+    }
+    return jsvm::UNDEFINED
+}
+
+fn (p: mut Page)->motion_is_over(vm: mut jsvm::Vm, handle: u32) {
+    let finished: jsvm::Value = p.motions.animations.at(handle).finished
+    if finished.is_object() {
+        p.motions.animations->at(handle).is_answered = true
+        let object: jsvm::Value = p->wrap_animation(mut vm, handle)
+        p->settle_with(mut vm, finished, object)
+    }
+    p->tell_playback(handle, "finish")
+}
+
+// ---- events ------------------------------------------------------------------------------------------------------------------
+
+// Has the event come, if somebody listens for it by now.
+fn (p: mut Page)->tell_playback(handle: u32, kind: String) {
+    let set: ListenerSet = p.listeners.sets[usize(p.listeners.find(p.motion_target(handle)))]
+    let atom: u32 = p.dom.atoms->intern(kind)
+    if !set.hears(atom, false) && !set.hears(atom, true) {
+        return
+    }
+    let motions: css::Motions = p.styled.engine.motions
+    let motion: u32 = p.motions.animations.at(handle).motion
+    let current: ?f64
+    if kind == "cancel" {
+        current = null
+    } else {
+        current = motions.current_time(motion)
+    }
+    let told = PlaybackEvent{
+        animation: handle,
+        kind: kind.clone(),
+        current: current,
+        timeline: motions.timeline_time(motion),
+    }
+    if told.timeline == null {
+        let event: u32 = p->playback_event(told)
+        p->post_event(event, p.motion_target(handle))
+        return
+    }
+    p.motions.events->push(MotionTurn{ of_style: null, played: own told })
+}
+
+fn (p: Page).motion_target(handle: u32) Target {
+    return Target{ class: p.motions.animations.class(handle), handle: handle }
+}
+
+fn (p: mut Page)->playback_event(told: PlaybackEvent) u32 {
+    let kind: u32 = p.dom.atoms->intern(told.kind)
+    let event: u32 = p->make_event(CLASS_ANIMATION_PLAYBACK_EVENT, kind, EVENT_PLAIN)
+    let it: mut EventState = mut p.dom_events->at(event)
+    it.trusted = true
+    it.value = number_or_null(told.current)
+    it.value2 = number_or_null(told.timeline)
+    return event
+}
+
+// Puts the events of the styles in the queue, before those that come later.
+fn (p: mut Page)->queue_style_events() {
+    let told: List<css::MotionEvent> = mem::replace(
+        mut p.styled.engine.motions.events,
+        List<css::MotionEvent>.new(),
+    )
+    for it in told {
+        p.motions.events->push(
+            MotionTurn{
+                of_style: it.clone(),
+                played: PlaybackEvent{ animation: 0, kind: "", current: null, timeline: null },
+            },
+        )
+    }
+}
+
+fn (p: mut Page)->fire_motion_events(vm: mut jsvm::Vm) {
+    p->queue_style_events()
+    if p.motions.events.len() == 0 {
+        return
+    }
+    let turns: List<MotionTurn> = mem::replace(mut p.motions.events, List<MotionTurn>.new())
+    // Made at once: an animation may be gone before its turn comes, but not its event.
+    var made = List<u32>.new()
+    var targets = List<Target>.new()
+    for turn in turns {
+        if turn.of_style != null {
+            made->push(0)
+            targets->push(Target.node(turn.of_style.node))
+        } else {
+            made->push(p->playback_event(turn.played))
+            targets->push(p.motion_target(turn.played.animation))
+        }
+    }
+    for i, turn in turns {
+        if turn.of_style != null {
+            p->fire_style_event(mut vm, turn.of_style)
+        } else {
+            p->dispatch(mut vm, made[i], targets[i])
+        }
+        p->checkpoint(mut vm)
+    }
+}
+
+fn (p: mut Page)->fire_style_event(vm: mut jsvm::Vm, it: css::MotionEvent) {
+    let name: String
+    let class: u32
+    match it.kind {
+        css::MotionEventKind.TransitionRun => name = "transitionrun"
+        css::MotionEventKind.TransitionStart => name = "transitionstart"
+        css::MotionEventKind.TransitionEnd => name = "transitionend"
+        css::MotionEventKind.TransitionCancel => name = "transitioncancel"
+        css::MotionEventKind.AnimationStart => name = "animationstart"
+        css::MotionEventKind.AnimationIteration => name = "animationiteration"
+        css::MotionEventKind.AnimationEnd => name = "animationend"
+        css::MotionEventKind.AnimationCancel => name = "animationcancel"
+    }
+    if name.starts_with("transition") {
+        class = CLASS_TRANSITION_EVENT
+    } else {
+        class = CLASS_ANIMATION_EVENT
+    }
+    let kind: u32 = p.dom.atoms->intern(name)
+    let old_name: String = handled_type("webkit${name}")
+    var old: u32 = p.dom.atoms.find(old_name)
+    if p.listeners.count(old) == 0 {
+        old = 0
+    }
+    if p.listeners.count(kind) == 0 && old == 0 {
+        return
+    }
+    let event: u32 = p->make_event(
+        class,
+        kind,
+        EventFlags{ bubbles: true, cancelable: true, composed: false },
+    )
+    let state: mut EventState = mut p.dom_events->at(event)
+    state.trusted = true
+    state.old_kind = old
+    state.text = it.name.clone()
+    state.number = it.elapsed
+    state.text2 = pseudo_text(it.pseudo)
+    p->dispatch(mut vm, event, Target.node(it.node))
+}
+
+pub fn (p: mut Page)->new_animation_playback_event(
+    kind: dom::Atom,
+    init: AnimationPlaybackEventInit,
+) u32 {
+    let e: u32 = p->make_event(
+        CLASS_ANIMATION_PLAYBACK_EVENT,
+        kind,
+        event_flags(init.bubbles, init.cancelable, init.composed),
+    )
+    let it: mut EventState = mut p.dom_events->at(e)
+    it.value = number_or_null(init.current_time)
+    it.value2 = number_or_null(init.timeline_time)
+    return e
+}

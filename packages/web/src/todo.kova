@@ -1,0 +1,12 @@
+import jsvm
+import net::url
+
+fn (_: Page).held_by_core(_: mut List<u32>) {}
+
+fn (_: Page).is_built_in_shadow(_: u32) bool {
+    return false
+}
+
+fn (p: mut Page)->make_css_module(_: mut jsvm::Vm, number: u32, _: String, _: url::Url) {
+    p.modules.entries[usize(number - 1)].state = ModuleState.Missing
+}

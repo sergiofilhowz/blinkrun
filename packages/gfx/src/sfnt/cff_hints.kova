@@ -1,0 +1,754 @@
+// How Adobe's hinter, FreeType's for CFF fonts, moves the heights of a glyph to whole px; ported
+// from FreeType's `psaux` (FreeType License). Its darkening of stems is off in Chromium and left
+// out.
+//
+// Places in the font are in font units, places on the screen in px, both 16.16.
+
+import std
+import std::math
+
+const HALF: i32 = 0x8000
+const MOST_EDGES: usize = 192
+
+struct Stem {
+    from: i32,
+    to: i32,
+    // Where an earlier map put the stem; later ones keep it there.
+    used: bool,
+    low: i32,
+    high: i32,
+}
+
+// Which stems hold for the part of the outline that follows.
+struct HintMask {
+    valid: bool,
+    fresh: bool,
+    bytes: List<u8>,
+}
+
+fn HintMask.new() HintMask {
+    return HintMask{ valid: false, fresh: true, bytes: List<u8>.new() }
+}
+
+fn (m: mut HintMask)->read(b: []u8, at: usize, count: usize) {
+    m.valid = true
+    m.fresh = true
+    m.bytes->clear()
+    for i in 0..<count {
+        m.bytes->push(u8(byte_at(b, at + i)))
+    }
+}
+
+fn (m: HintMask).has(stem: usize) bool {
+    return stem / 8 < m.bytes.len() && (u32(m.bytes[stem / 8]) & (u32(0x80) >> u32(stem % 8))) != 0
+}
+
+enum EdgeKind implements std::Equality {
+    None,
+    // One edge of a stem with two.
+    PairBottom,
+    PairTop,
+    // A stem with only one edge.
+    LoneBottom,
+    LoneTop,
+}
+
+struct Edge {
+    kind: EdgeKind,
+    // Its place in the font and on the screen.
+    at: i32,
+    to: i32,
+    // The scale from here up to the next edge.
+    scale: i32,
+    stem: usize,
+    locked: bool,
+    made_up: bool,
+}
+
+const NO_EDGE: Edge = Edge{
+    kind: EdgeKind.None,
+    at: 0,
+    to: 0,
+    scale: 0,
+    stem: 0,
+    locked: false,
+    made_up: false,
+}
+
+fn (e: Edge).is_top() bool {
+    return e.kind == EdgeKind.PairTop || e.kind == EdgeKind.LoneTop
+}
+
+fn (e: Edge).is_bottom() bool {
+    return e.kind == EdgeKind.PairBottom || e.kind == EdgeKind.LoneBottom
+}
+
+fn (e: Edge).is_pair() bool {
+    return e.kind == EdgeKind.PairBottom || e.kind == EdgeKind.PairTop
+}
+
+fn (s: Stem).edge(index: usize, origin: i32, scale: i32, bottom: bool) Edge {
+    var e: Edge = NO_EDGE
+    let width: i32 = s.to -% s.from
+    var place: i32 = s.from
+    if width == -21 * ONE {
+        place = s.to
+        if bottom {
+            e.kind = EdgeKind.LoneBottom
+        }
+    } else if width == -20 * ONE {
+        if !bottom {
+            e.kind = EdgeKind.LoneTop
+        }
+    } else {
+        if bottom {
+            e.kind = EdgeKind.PairBottom
+        } else {
+            e.kind = EdgeKind.PairTop
+        }
+        // A negative width names the edges the other way round.
+        if (width < 0) == bottom {
+            place = s.to
+        }
+    }
+    if e.kind == EdgeKind.None {
+        place = 0
+    }
+    e.at = place +% origin
+    e.scale = scale
+    e.stem = index
+    if e.kind != EdgeKind.None && s.used {
+        if bottom {
+            e.to = s.low
+        } else {
+            e.to = s.high
+        }
+        e.locked = true
+    } else {
+        e.to = fix_mul(e.at, scale)
+    }
+    return e
+}
+
+// Heights of the font and where they go.
+struct HintMap {
+    valid: bool,
+    edges: List<Edge>,
+}
+
+fn HintMap.new() HintMap {
+    return HintMap{ valid: false, edges: List<Edge>.new() }
+}
+
+fn (m: HintMap).place(y: i32, scale: i32) i32 {
+    if m.edges.len() == 0 {
+        return fix_mul(y, scale)
+    }
+    let first: Edge = m.edges[0]
+    if y < first.at {
+        return fix_mul(y -% first.at, scale) +% first.to
+    }
+    var i: usize = 0
+    for i + 1 < m.edges.len() && y >= m.edges[i + 1].at {
+        i += 1
+    }
+    let e: Edge = m.edges[i]
+    return fix_mul(y -% e.at, e.scale) +% e.to
+}
+
+// Adds a stem's edges unless they get in the way of those there.
+fn (m: mut HintMap)->insert(bottom: Edge, top: Edge, first_map: HintMap, scale: i32) {
+    var first: Edge = bottom
+    var second: Edge = top
+    let pair: bool
+    if bottom.kind == EdgeKind.None {
+        first = top
+        pair = false
+    } else if top.kind == EdgeKind.None {
+        pair = false
+    } else {
+        pair = true
+    }
+    if pair && top.at < bottom.at {
+        return
+    }
+    var place: usize = 0
+    for place < m.edges.len() && m.edges[place].at < first.at {
+        place += 1
+    }
+    if place < m.edges.len() {
+        let next: Edge = m.edges[place]
+        let touches: bool = next.at == first.at || (pair && next.at <= second.at)
+        if touches || next.kind == EdgeKind.PairTop {
+            return
+        }
+    }
+    if first_map.valid && !first.locked {
+        if pair {
+            let middle: i32 = first_map.place(first.at +% (second.at -% first.at) / 2, scale)
+            let half: i32 = fix_mul((second.at -% first.at) / 2, scale)
+            first.to = middle -% half
+            second.to = middle +% half
+        } else {
+            first.to = first_map.place(first.at, scale)
+        }
+    }
+    if place > 0 && first.to < m.edges[place - 1].to {
+        return
+    }
+    if place < m.edges.len() {
+        let highest: i32
+        if pair {
+            highest = second.to
+        } else {
+            highest = first.to
+        }
+        if highest > m.edges[place].to {
+            return
+        }
+    }
+    if m.edges.len() + 2 > MOST_EDGES {
+        return
+    }
+    m.edges->insert_at(place, first)
+    if pair {
+        m.edges->insert_at(place + 1, second)
+    }
+}
+
+struct LaterMove {
+    edge: usize,
+    up: i32,
+}
+
+// Moves the stems that nothing holds to whole px, the shorter way when there is room.
+fn (m: mut HintMap)->adjust() {
+    var later = List<LaterMove>.new()
+    let count: usize = m.edges.len()
+    var i: usize = 0
+    for i < count {
+        let e: Edge = m.edges[i]
+        let pair: bool = e.is_pair() && i + 1 < count
+        let j: usize
+        if pair {
+            j = i + 1
+        } else {
+            j = i
+        }
+        let low: i32 = e.to
+        let high: i32 = m.edges[j].to
+        if !e.locked {
+            let part_low: i32 = low & 0xFFFF
+            let part_high: i32 = high & 0xFFFF
+            let up_low: i32
+            if part_low != 0 {
+                up_low = ONE - part_low
+            } else {
+                up_low = 0
+            }
+            let up_high: i32
+            if part_high != 0 {
+                up_high = ONE - part_high
+            } else {
+                up_high = 0
+            }
+            let up: i32 = math::min(up_low, up_high)
+            let down: i32 = math::max(-part_low, -part_high)
+            let fits_up: bool = j + 1 >= count || m.edges[j + 1].to >= high +% (up + HALF)
+            let fits_down: bool = i == 0 || m.edges[i - 1].to <= low +% (down - HALF)
+            var move: i32 = 0
+            var again: bool = false
+            if fits_up {
+                move = up
+                if fits_down && -down < up {
+                    move = down
+                }
+            } else if fits_down {
+                move = down
+                again = up < -down
+            } else {
+                again = true
+            }
+            if again && j + 1 < count && !m.edges[j + 1].locked {
+                later->push(LaterMove{ edge: j, up: up - move })
+            }
+            m.edges[i].to = low +% move
+            if pair {
+                m.edges[j].to = high +% move
+            }
+        }
+        if i > 0 {
+            m->rescale(i - 1)
+        }
+        if pair {
+            m->rescale(i)
+        }
+        i = j + 1
+    }
+    for move in later.reversed() {
+        let k: usize = move.edge
+        if m.edges[k + 1].to >= m.edges[k].to +% (move.up + HALF) {
+            m.edges[k].to = m.edges[k].to +% move.up
+            if m.edges[k].is_pair() && k > 0 {
+                m.edges[k - 1].to = m.edges[k - 1].to +% move.up
+            }
+        }
+    }
+}
+
+fn (m: mut HintMap)->rescale(i: usize) {
+    let e: Edge = m.edges[i]
+    let next: Edge = m.edges[i + 1]
+    if next.at != e.at {
+        m.edges[i].scale = fix_div(next.to -% e.to, next.at -% e.at)
+    }
+}
+
+struct Zone {
+    bottom: bool,
+    low: i32,
+    high: i32,
+    // The edge of flat letters and where it lies on the screen.
+    flat: i32,
+    to: i32,
+}
+
+// The heights at which letters line up.
+struct Zones {
+    list: List<Zone>,
+    shift: i32,
+    fuzz: i32,
+    // Too small to show that round letters reach further.
+    level: bool,
+    // The edges of the em box, for ideographs.
+    box: ?[2]Edge,
+}
+
+fn Zones.none() Zones {
+    return Zones{ list: List<Zone>.new(), shift: 0, fuzz: 0, level: false, box: null }
+}
+
+// Numbers stored as differences.
+fn (r: DictReader).running(most: usize) List<i32> {
+    var out = List<i32>.new()
+    var sum: f64 = 0.0
+    for n in r.numbers {
+        if out.len() < most {
+            sum += n
+            out->push(i32(math::min(math::max(sum, -32767.0), 32767.0)) * ONE)
+        }
+    }
+    if out.len() % 2 == 1 {
+        out->pop()
+    }
+    return out
+}
+
+fn (r: DictReader).first(low: f64, high: f64) f64 {
+    if r.numbers.len() == 0 {
+        return 0.0
+    }
+    return math::min(math::max(r.numbers[0], low), high)
+}
+
+fn (f: Face).read_zones(private: Table, weights: []i32, scale: i32) Zones {
+    let b: []u8 = f.bytes()
+    var values = List<i32>.new()
+    var others = List<i32>.new()
+    var family = List<i32>.new()
+    var family_others = List<i32>.new()
+    var blue_scale: f64 = 0.039625
+    var shift: f64 = 7.0
+    var fuzz: f64 = 1.0
+    var group: f64 = 0.0
+    var reader = DictReader.over(private)
+    for {
+        let operator: ?u32 = reader->next(b, weights)
+        if operator == null {
+            break
+        }
+        match operator {
+            6 => values = reader.running(14)
+            7 => others = reader.running(10)
+            8 => family = reader.running(14)
+            9 => family_others = reader.running(10)
+            0x0C09 => blue_scale = reader.first(0.0, 100.0)
+            0x0C0A => shift = reader.first(-32767.0, 32767.0)
+            0x0C0B => fuzz = reader.first(-32767.0, 32767.0)
+            0x0C11 => group = reader.first(0.0, 10.0)
+            _ => {}
+        }
+    }
+    var zones: Zones = Zones.none()
+    zones.shift = i32(shift) * ONE
+    zones.fuzz = i32(fuzz) * ONE
+    // The box ideographs are drawn in.
+    let bottom: i32 = -120 * ONE
+    let top: i32 = 880 * ONE
+    let far: bool = (
+        values.len() == 4
+        && values[0] < bottom
+        && values[1] < bottom
+        && values[2] > top
+        && values[3] > top
+    )
+    if group == 1.0 && (values.len() == 0 || far) {
+        var low: Edge = NO_EDGE
+        low.kind = EdgeKind.LoneBottom
+        low.locked = true
+        low.made_up = true
+        low.scale = scale
+        var high: Edge = low
+        high.kind = EdgeKind.LoneTop
+        low.at = bottom - 1
+        low.to = fix_round(fix_mul(low.at, scale)) - HALF
+        high.at = top + 1
+        high.to = fix_round(fix_mul(high.at, scale)) + HALF
+        zones.box = [low, high]
+        return zones
+    }
+    var tallest: i32 = 0
+    // The first zone lies at the bottom, the others at the top.
+    var bottom_zone: bool = true
+    for pair in values.chunks(2) {
+        if pair[1] >= pair[0] {
+            tallest = math::max(tallest, pair[1] -% pair[0])
+            let flat: i32
+            if bottom_zone {
+                flat = pair[1]
+            } else {
+                flat = pair[0]
+            }
+            zones.list->push(
+                Zone{ bottom: bottom_zone, low: pair[0], high: pair[1], flat: flat, to: 0 },
+            )
+        }
+        bottom_zone = false
+    }
+    for pair in others.chunks(2) {
+        if pair[1] >= pair[0] {
+            tallest = math::max(tallest, pair[1] -% pair[0])
+            zones.list->push(
+                Zone{ bottom: true, low: pair[0], high: pair[1], flat: pair[1], to: 0 },
+            )
+        }
+    }
+    // The family's heights count when they are less than a px away.
+    let px: i32 = fix_div(ONE, scale)
+    for zone in mut zones.list {
+        var nearest: i32 = 0x7FFFFFFF
+        let flat: i32 = zone.flat
+        if zone.bottom {
+            for pair in family_others.chunks(2) {
+                nearest = zone->near(flat, pair[1], nearest, px)
+            }
+            if family.len() >= 2 {
+                nearest = zone->near(flat, family[1], nearest, px)
+            }
+        } else {
+            for k in 1..<math::max(family.len() / 2, 1) {
+                nearest = zone->near(flat, family[k * 2], nearest, px)
+            }
+        }
+    }
+    var limit: i32 = i32.wrap(i64(math::round(blue_scale * 65536.0)))
+    if tallest > 0 {
+        limit = math::min(limit, fix_div(ONE, tallest))
+    }
+    let boost: i32
+    if scale < limit {
+        zones.level = true
+        // Small letters are made taller rather than lower.
+        let most: i64 = 39322
+        boost = i32(math::min(most - (most * i64(scale) + i64(limit) / 2) / i64(limit), 0x7FFF))
+    } else {
+        boost = 0
+    }
+    for zone in mut zones.list {
+        if zone.bottom {
+            zone.to = fix_round(fix_mul(zone.flat, scale) -% boost)
+        } else {
+            zone.to = fix_round(fix_mul(zone.flat, scale) +% boost)
+        }
+    }
+    return zones
+}
+
+fn (z: mut Zone)->near(flat: i32, other: i32, nearest: i32, px: i32) i32 {
+    let away = i32.wrap(math::abs(i64(flat) - i64(other)))
+    if away < nearest && away < px {
+        z.flat = other
+        return away
+    }
+    return nearest
+}
+
+// How far a stem has to move to lie on the height it belongs to.
+fn (z: Zones).move_for(bottom: Edge, top: Edge) ?i32 {
+    for zone in z.list {
+        if zone.bottom && bottom.is_bottom() {
+            if zone.low -% z.fuzz <= bottom.at && bottom.at <= zone.high +% z.fuzz {
+                var to: i32 = fix_round(bottom.to)
+                if z.level {
+                    to = zone.to
+                } else if zone.high -% bottom.at >= z.shift {
+                    to = math::min(to, zone.to -% ONE)
+                }
+                return to -% bottom.to
+            }
+        }
+        if !zone.bottom && top.is_top() {
+            if zone.low -% z.fuzz <= top.at && top.at <= zone.high +% z.fuzz {
+                var to: i32 = fix_round(top.to)
+                if z.level {
+                    to = zone.to
+                } else if top.at -% zone.low >= z.shift {
+                    to = math::max(to, zone.to +% ONE)
+                }
+                return to -% top.to
+            }
+        }
+    }
+    return null
+}
+
+// The map for the stems of `mask`. The first one of a glyph has every stem that lies on a common
+// height, and the others are placed by it.
+fn (r: mut Runner)->map_of(mask: HintMask, origin: i32, first: bool) HintMap {
+    var map = HintMap.new()
+    if r.zones.box != null {
+        map->insert(r.zones.box[0], NO_EDGE, r.first_map, r.scale)
+        map->insert(NO_EDGE, r.zones.box[1], r.first_map, r.scale)
+    }
+    var rest = List<usize>.new()
+    for i, stem in r.stems {
+        if !mask.has(i) {
+            continue
+        }
+        var bottom: Edge = stem.edge(i, origin, r.scale, true)
+        var top: Edge = stem.edge(i, origin, r.scale, false)
+        if !bottom.locked && !top.locked {
+            let move: ?i32 = r.zones.move_for(bottom, top)
+            if move == null {
+                rest->push(i)
+                continue
+            }
+            if bottom.kind != EdgeKind.None {
+                bottom.to = bottom.to +% move
+                bottom.locked = true
+            }
+            if top.kind != EdgeKind.None {
+                top.to = top.to +% move
+                top.locked = true
+            }
+        }
+        map->insert(bottom, top, r.first_map, r.scale)
+    }
+    if first {
+        let count: usize = map.edges.len()
+        if count == 0 || map.edges[0].at > 0 || map.edges[count - 1].at < 0 {
+            var zero: Edge = NO_EDGE
+            zero.kind = EdgeKind.LoneBottom
+            zero.locked = true
+            zero.made_up = true
+            zero.scale = r.scale
+            map->insert(zero, NO_EDGE, r.first_map, r.scale)
+        }
+    } else {
+        for i in rest {
+            let stem: Stem = r.stems[i]
+            map->insert(
+                stem.edge(i, origin, r.scale, true),
+                stem.edge(i, origin, r.scale, false),
+                r.first_map,
+                r.scale,
+            )
+        }
+    }
+    map->adjust()
+    if !first {
+        for e in map.edges {
+            if e.made_up || e.stem >= r.stems.len() {
+                continue
+            }
+            if e.is_top() {
+                r.stems[e.stem].high = e.to
+            } else {
+                r.stems[e.stem].low = e.to
+            }
+            r.stems[e.stem].used = true
+        }
+    }
+    map.valid = true
+    return map
+}
+
+fn (r: Runner).every_stem() HintMask {
+    let bytes: usize = (r.stems.len() + r.upright + 7) / 8
+    return HintMask{ valid: true, fresh: true, bytes: List<u8>.filled(bytes, 0xFF) }
+}
+
+fn (r: mut Runner)->build_map() {
+    if !r.first_map.valid {
+        let every: HintMask = r.every_stem()
+        r.first_map = r->map_of(every, r.origin, true)
+    }
+    if !r.mask.valid {
+        r.mask = r.every_stem()
+    }
+    let mask: HintMask = r.mask.clone()
+    r.map = r->map_of(mask, r.origin, false)
+    r.mask.fresh = false
+}
+
+// `cntrmask`: its stems get their places before the others.
+fn (r: mut Runner)->build_counters(b: []u8, at: usize, count: usize) {
+    if !r.hinted {
+        return
+    }
+    if !r.first_map.valid {
+        let every: HintMask = r.every_stem()
+        r.first_map = r->map_of(every, 0, true)
+    }
+    var mask = HintMask.new()
+    mask->read(b, at, count)
+    r->map_of(mask, 0, false)
+}
+
+fn (r: Runner).placed(at: Spot, map: HintMap) Spot {
+    let y: i32
+    if r.hinted {
+        y = map.place(at.y, r.scale)
+    } else {
+        y = fix_mul(at.y, r.scale)
+    }
+    return Spot{ x: fix_mul(at.x, r.scale), y: y }
+}
+
+fn (r: mut Runner)->move_to(out: mut GlyphPoints) {
+    r->close_path(mut out)
+    r->end_contour(mut out)
+    r.start = Spot{ x: r.x, y: r.y }
+    r.reached = r.start
+    if r.hinted {
+        if !r.map.valid || r.mask.fresh {
+            r->build_map()
+        }
+        r.path_map = r.map.clone()
+    }
+}
+
+// A new mask holds from the line or curve after it on.
+fn (r: mut Runner)->draw_on(piece: Piece, out: mut GlyphPoints) {
+    if !r.open {
+        r.open = true
+        r.pen = r.placed(r.start, r.map)
+    }
+    r->put_waiting(false, mut out)
+    r.waiting = piece
+    if r.hinted && r.mask.fresh {
+        r->build_map()
+    }
+}
+
+fn (r: mut Runner)->line_to(to: Spot, out: mut GlyphPoints) {
+    r->draw_on(Piece.Line{ to: to }, mut out)
+    r.reached = to
+}
+
+fn (r: mut Runner)->curve_to(a: Spot, b: Spot, to: Spot, out: mut GlyphPoints) {
+    r->draw_on(Piece.Curve{ a: a, b: b, to: to }, mut out)
+    r.reached = to
+}
+
+// Draws the piece kept back; the last one of a contour ends where the contour began, by the map it
+// began with.
+fn (r: mut Runner)->put_waiting(last: bool, out: mut GlyphPoints) {
+    let piece: Piece = r.waiting
+    r.waiting = Piece.Nothing
+    match piece {
+        Piece.Nothing => {}
+        Piece.Line => {
+            let to: Spot
+            if last {
+                to = r.placed(piece.to, r.path_map)
+            } else {
+                to = r.placed(piece.to, r.map)
+            }
+            r->put_line(to, mut out)
+        }
+        Piece.Curve => {
+            let a: Spot = r.placed(piece.a, r.map)
+            let b: Spot = r.placed(piece.b, r.map)
+            let to: Spot = r.placed(piece.to, r.map)
+            r->begin(mut out)
+            out->add(a, false)
+            out->add(b, false)
+            out->add(to, true)
+            r.pen = to
+        }
+    }
+}
+
+fn (r: mut Runner)->put_line(to: Spot, out: mut GlyphPoints) {
+    if to.x == r.pen.x && to.y == r.pen.y {
+        return
+    }
+    r->begin(mut out)
+    out->add(to, true)
+    r.pen = to
+}
+
+fn (r: mut Runner)->begin(out: mut GlyphPoints) {
+    if !r.begun {
+        r.begun = true
+        out->add(r.pen, true)
+    }
+}
+
+fn (r: mut Runner)->close_path(out: mut GlyphPoints) {
+    if !r.open {
+        return
+    }
+    if r.reached.x != r.start.x || r.reached.y != r.start.y {
+        r->put_waiting(false, mut out)
+        r.waiting = Piece.Line{ to: r.start }
+    }
+    r->put_waiting(true, mut out)
+    r->put_line(r.placed(r.start, r.path_map), mut out)
+    r.open = false
+}
+
+fn (r: mut Runner)->end_contour(out: mut GlyphPoints) {
+    r.begun = false
+    let first: usize
+    if out.ends.len() > 0 {
+        first = usize(out.ends[out.ends.len() - 1]) + 1
+    } else {
+        first = 0
+    }
+    let count: usize = out.x.len() - first
+    if count == 0 {
+        return
+    }
+    let last: usize = out.x.len() - 1
+    var kept: usize = count
+    if count > 1 && out.on[last] && out.x[last] == out.x[first] && out.y[last] == out.y[first] {
+        kept -= 1
+    }
+    if kept < 2 {
+        kept = 0
+    }
+    out.x->keep_first(first + kept)
+    out.y->keep_first(first + kept)
+    out.on->keep_first(first + kept)
+    if kept > 0 {
+        out.ends->push(u32(first + kept - 1))
+    }
+}
+
+fn (p: mut GlyphPoints)->add(at: Spot, on: bool) {
+    p.x->push(at.x >> 10)
+    p.y->push(at.y >> 10)
+    p.on->push(on)
+}

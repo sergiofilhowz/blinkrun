@@ -1,0 +1,79 @@
+1 [String(cookieStore), Object.getOwnPropertyNames(CookieStore.prototype	[object Array][\"[object CookieStore]\",\"constructor,delete,get,getAll,onchange,set\",\"changed,constructor,deleted\",0,1,1,null]
+2 await cookieStore.getAll())	[object Array][]
+3 await cookieStore.get())	THROWS TypeError: Failed to execute 'get' on 'CookieStore': CookieStoreGetOptions must not be empty
+4 await cookieStore.get('none'))	null
+5 await cookieStore.set('a', '1'))	undefined
+6 [await cookieStore.get('a'), document.cookie])	[object Array][{\"domain\":null,\"expires\":null,\"name\":\"a\",\"partitioned\":false,\"path\":\"/\",\"sameSite\":\"strict\",\"secure\":true,\"value\":\"1\"},\"a=1\"]
+7 { await cookieStore.set({ name: 'b', value: '2', path: '/x', sameSite:	[object Array][[{\"domain\":null,\"expires\":null,\"name\":\"a\",\"partitioned\":false,\"path\":\"/\",\"sameSite\":\"strict\",\"secure\":true,\"value\":\"1\"}],\"a=1\"]
+8 { await cookieStore.set({ name: 'c', value: '3', expires: Date.now() +	[object Array][\"domain,expires,name,partitioned,path,sameSite,secure,value\",\"c\",\"3\",\"/\",null,\"strict\",true,false]
+9 await cookieStore.get({ url: '/other' }))	THROWS TypeError: Failed to execute 'get' on 'CookieStore': URL must match the document URL
+10 await cookieStore.get({ name: 'c', url: 'http://other.test/' }))	THROWS TypeError: Failed to execute 'get' on 'CookieStore': URL must match the document URL
+11 await cookieStore.getAll({ url: location.href, name: 'a' }))	[object Array][{\"domain\":null,\"expires\":null,\"name\":\"a\",\"partitioned\":false,\"path\":\"/\",\"sameSite\":\"strict\",\"secure\":true,\"value\":\"1\"}]
+12 await cookieStore.getAll('a'))	[object Array][{\"domain\":null,\"expires\":null,\"name\":\"a\",\"partitioned\":false,\"path\":\"/\",\"sameSite\":\"strict\",\"secure\":true,\"value\":\"1\"}]
+13 await cookieStore.get({}))	THROWS TypeError: Failed to execute 'get' on 'CookieStore': CookieStoreGetOptions must not be empty
+14 cookieStore.set())	THROWS TypeError: Failed to execute 'set' on 'CookieStore': 1 argument required, but only 0 present.
+15 await cookieStore.set('x'))	THROWS TypeError: Failed to execute 'set' on 'CookieStore': The provided value is not of type 'CookieInit'.
+16 await cookieStore.set({ name: 'x' }))	THROWS TypeError: Failed to execute 'set' on 'CookieStore': Failed to read the 'value' property from 'CookieInit': Required member is undefined.
+17 await cookieStore.set('', ''))	THROWS TypeError: Failed to execute 'set' on 'CookieStore': Cookie name and value both cannot be empty
+18 await cookieStore.set('', 'only'))	undefined
+19 await cookieStore.set('', 'a=b'))	THROWS TypeError: Failed to execute 'set' on 'CookieStore': Cookie value cannot contain '=' if the name is empty
+20 await cookieStore.set('a=b', '1'))	THROWS TypeError: Failed to execute 'set' on 'CookieStore': Cookie name cannot contain '='
+21 await cookieStore.set('a;', '1'))	THROWS TypeError: Failed to execute 'set' on 'CookieStore': Cookie was malformed and could not be stored, due to problem(s) while parsing.
+22 await cookieStore.set('a', '1;2'))	THROWS TypeError: Failed to execute 'set' on 'CookieStore': Cookie was malformed and could not be stored, due to problem(s) while parsing.
+23 await cookieStore.set('a', '\\u00011'))	THROWS TypeError: Failed to execute 'set' on 'CookieStore': Cookie was malformed and could not be stored, due to problem(s) while parsing.
+24 await cookieStore.set({ name: 'a', value: 'x', domain: 'other.test' })	THROWS TypeError: Failed to execute 'set' on 'CookieStore': Cookie domain must domain-match current host
+25 await cookieStore.set({ name: 'a', value: 'x', domain: '.localhost' })	THROWS TypeError: Failed to execute 'set' on 'CookieStore': Cookie domain cannot start with \".\"
+26 await cookieStore.set({ name: 'a', value: 'x', path: 'no' }))	THROWS TypeError: Failed to execute 'set' on 'CookieStore': Cookie path must start with \"/\"
+27 await cookieStore.set({ name: 'a', value: 'x', path: '/deep' }))	undefined
+28 await cookieStore.set({ name: 'a', value: 'x', sameSite: 'y' }))	THROWS TypeError: Failed to execute 'set' on 'CookieStore': Failed to read the 'sameSite' property from 'CookieInit': The provided value 'y' is not a valid enum value of type CookieSameSite.
+29 await cookieStore.set({ name: '__Host-a', value: 'x', domain: 'localho	THROWS TypeError: Failed to execute 'set' on 'CookieStore': Cookies with \"__Host-\" prefix cannot have a domain
+30 await cookieStore.set({ name: '__Host-a', value: 'x', path: '/a/' }))	THROWS TypeError: Failed to execute 'set' on 'CookieStore': Cookies with \"__Host-\" prefix cannot have a non-\"/\" path
+31 await cookieStore.set({ name: '__Secure-a', value: 'x' }))	undefined
+32 await cookieStore.set('n'.repeat(4000), 'v'.repeat(100)))	THROWS TypeError: Failed to execute 'set' on 'CookieStore': Cookie was malformed and could not be stored, due to problem(s) while parsing.
+33 await cookieStore.set({ name: 'a', value: 'x', path: '/' + 'p'.repeat(	THROWS TypeError: Failed to execute 'set' on 'CookieStore': Cookie was malformed and could not be stored, due to problem(s) while parsing.
+34 await cookieStore.delete())	THROWS TypeError: Failed to execute 'delete' on 'CookieStore': 1 argument required, but only 0 present.
+35 await cookieStore.delete('a'))	undefined
+36 await cookieStore.delete('never'))	undefined
+37 await cookieStore.delete({ name: 'c', path: '/nope' }))	undefined
+38 await cookieStore.delete({ name: 'c' }))	undefined
+39 { const l = []; cookieStore.onchange = (e) => l.push([e.constructor.na	[object Array][[\"CookieChangeEvent\",\"change\",false,false,[{\"domain\":null,\"expires\":null,\"name\":\"d\",\"partitioned\":false,\"path\":\"/\",\"sameSite\":\"lax\",\"secure\":false,\"value\":\"4\"}],[],true,true,true],[\"CookieChangeEvent\",\"change\",false,false,[{\"domain\":null,\"expires\":null,\"name\":\"e\",\"partitioned\":false,\"path\":\"/\",\"sameSite\":\"strict\",\"secure\":true,\"value\":\"5\"}],[],true,true,true],[\"CookieChangeEvent\",\"change\",false,false,[],[{\"domain\":null,\"name\":\"d\",\"partitioned\":false,\"path\":\"/\",\"secure\":false}],true,true,true],[\"CookieChangeEvent\",\"change\",false,false,[],[{\"domain\":null,\"name\":\"e\",\"partitioned\":false,\"path\":\"/\",\"sameSite\":\"strict\",\"secure\":true}],true,true,true]]
+40 { const e = new CookieChangeEvent('t', { changed: [{ name: 'a', value:	[object Array][\"t\",[{\"name\":\"a\",\"value\":\"b\"}],[],false]
+41 new CookieChangeEvent())	THROWS TypeError: Failed to construct 'CookieChangeEvent': 1 argument required, but only 0 present.
+42 new CookieStore())	THROWS TypeError: Failed to construct 'CookieStore': Illegal constructor
+43 { await cookieStore.set({ name: 'm', value: '1', expires: Date.now() -	null
+44 { document.cookie = 'n1=1; samesite=none; secure'; document.cookie = '	[object Array][[\"n1\",\"none\",true,null],[\"n2\",\"strict\",false,null],[\"n3\",\"lax\",false,null],[\"n4\",\"lax\",false,null],[\"n5\",\"lax\",false,null]]
+45 { const l = []; cookieStore.onchange = (e) => l.push([e.changed, e.del	[object Array][[[],[{\"domain\":null,\"name\":\"n1\",\"partitioned\":false,\"path\":\"/\",\"sameSite\":\"none\",\"secure\":true}]],[[],[{\"domain\":null,\"name\":\"n2\",\"partitioned\":false,\"path\":\"/\",\"sameSite\":\"strict\",\"secure\":false}]],[[],[{\"domain\":null,\"name\":\"n3\",\"partitioned\":false,\"path\":\"/\",\"sameSite\":\"lax\",\"secure\":false}]],[[],[{\"domain\":null,\"name\":\"n4\",\"partitioned\":false,\"path\":\"/\",\"secure\":false}]],[[{\"domain\":null,\"expires\":null,\"name\":\"k1\",\"partitioned\":false,\"path\":\"/\",\"sameSite\":\"lax\",\"secure\":false,\"value\":\"1\"}],[]],[[{\"domain\":null,\"expires\":null,\"name\":\"k1\",\"partitioned\":false,\"path\":\"/\",\"sameSite\":\"lax\",\"secure\":false,\"value\":\"2\"}],[]]]
+46 { const l = []; cookieStore.onchange = (e) => l.push([e.changed, e.del	[object Array][[[{\"domain\":null,\"expires\":null,\"name\":\"k2\",\"partitioned\":false,\"path\":\"/\",\"sameSite\":\"strict\",\"secure\":true,\"value\":\"1\"}],[]],\"set\",\"again\",[[],[{\"domain\":null,\"name\":\"k2\",\"partitioned\":false,\"path\":\"/\",\"sameSite\":\"strict\",\"secure\":true}]],\"deleted\"]
+47 await cookieStore.set({ name: 'a', value: 'x', partitioned: true }))	undefined
+48 { const c = await cookieStore.get('a'); return c }	[object Object]{\"domain\":null,\"expires\":null,\"name\":\"a\",\"partitioned\":true,\"path\":\"/\",\"sameSite\":\"strict\",\"secure\":true,\"value\":\"x\"}
+49 await cookieStore.set(' s ', ' v '))	THROWS TypeError: Failed to execute 'set' on 'CookieStore': Cookie was malformed and could not be stored, due to problem(s) while parsing.
+50 (await cookieStore.getAll()).map(c => [c.name, c.value]))	[object Array][[\"\",\"only\"],[\"__Secure-a\",\"x\"],[\"n5\",\"1\"],[\"k1\",\"2\"],[\"a\",\"x\"]]
+51 await cookieStore.set('é', 'ü'))	undefined
+52 await cookieStore.get('é'))	[object Object]{\"domain\":null,\"expires\":null,\"name\":\"é\",\"partitioned\":false,\"path\":\"/\",\"sameSite\":\"strict\",\"secure\":true,\"value\":\"ü\"}
+53 await cookieStore.set('tab', 'a\\tb'))	THROWS TypeError: Failed to execute 'set' on 'CookieStore': Cookie was malformed and could not be stored, due to problem(s) while parsing.
+54 await cookieStore.set('nl', 'a\\nb'))	THROWS TypeError: Failed to execute 'set' on 'CookieStore': Cookie was malformed and could not be stored, due to problem(s) while parsing.
+55 await cookieStore.set('x\\u007f', '1'))	THROWS TypeError: Failed to execute 'set' on 'CookieStore': Cookie was malformed and could not be stored, due to problem(s) while parsing.
+56 await cookieStore.set({ name: '__Http-a', value: 'x' }))	THROWS TypeError: Failed to execute 'set' on 'CookieStore': Cookies with \"__Http-\" prefix cannot be set using the CookieStore API.
+57 await cookieStore.set({ name: '__Host-ok', value: 'x' }))	undefined
+58 await cookieStore.set({ name: '__host-ok2', value: 'x', path: '/a' }))	THROWS TypeError: Failed to execute 'set' on 'CookieStore': Cookies with \"__Host-\" prefix cannot have a non-\"/\" path
+59 await cookieStore.set({ name: '', value: '__Host-ok' }))	THROWS TypeError: Failed to execute 'set' on 'CookieStore': Cookie was malformed and could not be stored, due to problem(s) while parsing.
+60 await cookieStore.set({ name: 'a', value: 'x', path: '' }))	undefined
+61 await cookieStore.set({ name: 'a', value: 'x', path: '/a;b' }))	THROWS TypeError: Failed to execute 'set' on 'CookieStore': Cookie was malformed and could not be stored, due to problem(s) while parsing.
+62 await cookieStore.set({ name: 'a', value: 'x', domain: '' }))	THROWS TypeError: Failed to execute 'set' on 'CookieStore': Cookie domain must domain-match current host
+63 await cookieStore.set({ name: 'a', value: 'x', domain: 'localhost' }))	undefined
+64 await cookieStore.set({ name: 'a', value: 'x', domain: 'LocalHost' }))	undefined
+65 await cookieStore.set({ name: 'a', value: 'x', expires: NaN }))	THROWS TypeError: Failed to execute 'set' on 'CookieStore': Failed to read the 'expires' property from 'CookieInit': The provided double value is non-finite.
+66 await cookieStore.set({ name: 'a', value: 'x', expires: null }))	undefined
+67 await cookieStore.set({ name: 'a', value: 'x', expires: 1e20 }))	undefined
+68 { document.cookie = 'yy=1; max-age=99999999999'; const c = await cooki	400
+69 await cookieStore.delete({ name: 'a', domain: 'other.test' }))	THROWS TypeError: Failed to execute 'delete' on 'CookieStore': Cookie domain must domain-match current host
+70 await cookieStore.delete({ name: 'a', path: 'x' }))	THROWS TypeError: Failed to execute 'delete' on 'CookieStore': Cookie path must start with \"/\"
+71 await cookieStore.delete({ name: '' }))	undefined
+72 await cookieStore.delete(''))	undefined
+73 await cookieStore.delete({}))	THROWS TypeError: Failed to execute 'delete' on 'CookieStore': Failed to read the 'name' property from 'CookieStoreDeleteOptions': Required member is undefined.
+74 await cookieStore.delete({ name: 'a=b' }))	THROWS TypeError: Failed to execute 'delete' on 'CookieStore': Cookie name cannot contain '='
+75 cookieStore.get.call({}))	THROWS TypeError: Failed to execute 'get' on 'CookieStore': Illegal invocation
+76 await cookieStore.get('a', 'b'))	[object Object]{\"domain\":null,\"expires\":null,\"name\":\"a\",\"partitioned\":true,\"path\":\"/\",\"sameSite\":\"strict\",\"secure\":true,\"value\":\"x\"}
+77 { const l = []; Promise.resolve().then(() => l.push('m1')); setTimeout	[object Array][\"m1\",\"t\",\"g\"]
+78 { const l = []; cookieStore.addEventListener('change', () => l.push('e	[object Array][\"ev\",\"set\"]
+79 [typeof ServiceWorkerRegistration.prototype.cookies, 'cookies' in Serv	THROWS TypeError: Illegal invocation

@@ -1,0 +1,293 @@
+import dom
+import dom::html
+import dom::names
+import gfx::raster
+import std::math
+import std::testing
+
+test "shapes have rects, boxes of their own and hits through viewBox and transforms" {
+    var p: Small = Small.new()
+    let svg_space: dom::Namespace = dom::Namespace.Svg
+    let html: dom::NodeId = p->add(p.document, "html", "display: block")
+    let body: dom::NodeId = p->add(html, "body", "display: block")
+    let svg: dom::NodeId = p->add_in(
+        svg_space,
+        body,
+        "svg",
+        "display: block; width: 100px; height: 50px; margin-left: 10px",
+    )
+    p.dom->set_attribute(svg, names::CAMEL_VIEW_BOX, "0 0 50 25")
+    let group: dom::NodeId = p->add_in(
+        svg_space,
+        svg,
+        "g",
+        "display: inline; transform: translate(5px, 0)",
+    )
+    let rect: dom::NodeId = p->add_in(
+        svg_space,
+        group,
+        "rect",
+        "display: inline; x: 2px; y: 3px; width: 10px; height: 4px",
+    )
+    let path: dom::NodeId = p->add_in(svg_space, svg, "path", "display: inline")
+    p.dom->set_attribute(path, names::TAG_D, "M30 5h10v10z")
+    let l: Layout = p.laid_out()
+    let shown: Bounds = Drawings{ layout: l, dom: p.dom }.bounding_rect(p, rect)
+    testing::expect(shown == Bounds{ x: 24.0, y: 6.0, w: 20.0, h: 8.0 })
+    testing::expect(Drawings{ layout: l, dom: p.dom }.bounding_rect(p, group) == shown)
+    let own_box: Bounds = Drawings{ layout: l, dom: p.dom }.bbox(p, group)
+    testing::expect(own_box == Bounds{ x: 2.0, y: 3.0, w: 10.0, h: 4.0 })
+    let b: BoxId = l.box_of(svg)
+    // The corner of the triangle that isn't filled is the drawing's.
+    testing::expect(Drawings{ layout: l, dom: p.dom }.hit(p, b, 20.0, 10.0).element == rect)
+    testing::expect(Drawings{ layout: l, dom: p.dom }.hit(p, b, 78.0, 14.0).element == path)
+    testing::expect(Drawings{ layout: l, dom: p.dom }.hit(p, b, 62.0, 28.0).element == 0)
+}
+
+test "all that a drawing shows at a point" {
+    let p: Page = Page.read(
+        "<!DOCTYPE html><svg><g id=g><rect id=a width=60 height=60 /><circle id=c cx=30 cy=30 r=20 /></g><foreignObject id=f></foreignObject><rect id=b y=20 width=60 height=20 /></svg>",
+    )
+    let svg: BoxId = p.layout.box_of(p.dom.flat_parent(p.find("g")))
+    let all: List<DrawnHit> = Drawings{ layout: p.layout, dom: p.dom }.hits(
+        p.styled,
+        svg,
+        30.0,
+        30.0,
+        true,
+    )
+    let expected: [_]String = ["b", "f", "c", "a"]
+    testing::expect(all.len() == expected.len())
+    for i, name in expected {
+        testing::expect(all[i].element == p.find(name))
+    }
+    testing::expect(
+        Drawings{ layout: p.layout, dom: p.dom }.hits(p.styled, svg, 30.0, 30.0, false).len() == 1,
+    )
+    testing::expect(
+        Drawings{ layout: p.layout, dom: p.dom }.hit(p.styled, svg, 5.0, 5.0).element
+        == p.find("a"),
+    )
+}
+
+test "the characters of a drawing's text, counted as UTF-16 does" {
+    var p: Page = Page.read(
+        "<!DOCTYPE html><svg><text id=a x=10 y=20 font-size=10>  a  <tspan id=b x=50 textLength=60>b\u{1F600}</tspan></text></svg><svg style='display: none'><text id=c>x</text></svg>",
+    )
+    let a: dom::NodeId = p.find("a")
+    let b: dom::NodeId = p.find("b")
+    let c: dom::NodeId = p.find("c")
+    let all: List<DrawnCharacter> = Drawings{ layout: p.layout, dom: p.dom }.characters(
+        p.styled,
+        mut p.fonts,
+        a,
+    )
+    testing::expect(all.len() == 5)
+    testing::expect(all[0].piece.x == 10.0 && all[0].byte == 2 && all[0].from == 0.0)
+    testing::expect(all[1].byte == 3 && all[1].from == all[0].to)
+    testing::expect(all[2].piece.x == 50.0 && all[4].piece.x + all[4].to == 110.0)
+    testing::expect(all[3] == all[4])
+    let part: List<DrawnCharacter> = Drawings{ layout: p.layout, dom: p.dom }.characters(
+        p.styled,
+        mut p.fonts,
+        b,
+    )
+    testing::expect(part.len() == 3 && part[0] == all[2])
+    let none: List<DrawnCharacter> = Drawings{ layout: p.layout, dom: p.dom }.characters(
+        p.styled,
+        mut p.fonts,
+        c,
+    )
+    testing::expect(none.len() == 0)
+}
+
+test "what can be scrolled is counted in whole px of both sizes, wherever the box stands" {
+    var p: Small = Small.new()
+    let html: dom::NodeId = p->add(p.document, "html", "display: block")
+    let body: dom::NodeId = p->add(html, "body", "display: block")
+    let near: dom::NodeId = p->add(
+        body,
+        "div",
+        "display: block; position: absolute; top: 10.5px; height: 80.5px; width: 50px; overflow-y: auto",
+    )
+    p->add(near, "p", "display: block; height: 81px")
+    let far: dom::NodeId = p->add(
+        body,
+        "div",
+        "display: block; position: absolute; top: 10.4px; height: 80.3px; width: 50px; overflow-y: auto",
+    )
+    p->add(far, "p", "display: block; height: 80.7px")
+    let l: Layout = p.laid_out()
+    testing::expect(l.scroll_range(l.box_of(near)).max_y == 0)
+    testing::expect(l.scroll_range(l.box_of(far)).max_y == 1)
+}
+
+test "an arc that is all but half a circle reaches its farthest point" {
+    let p: Page = Page.read(
+        "<!DOCTYPE html><body style='margin: 0'><svg width=2400 height=2400 viewBox='0 0 24 24'><path id=a d='M4.454 18.485A4 4 0 0 1 10.111 12.828'/></svg>",
+    )
+    let a: Bounds = Drawings{ layout: p.layout, dom: p.dom }.bounding_rect(p.styled, p.find("a"))
+    // Chromium's.
+    testing::expect(math::abs(a.x - 328.24) < 0.02 && math::abs(a.w - 682.86) < 0.02)
+}
+
+// The length of a path of cubic curves, by short lines.
+fn length_of(p: raster::Path) f64 {
+    var from: raster::Point = p.points[0]
+    var out: f64 = 0.0
+    var at: usize = 1
+    for at + 2 < p.points.len() {
+        let start: raster::Point = from
+        for i in 1..=2000 {
+            let t: f64 = f64(i) / 2000.0
+            let u: f64 = 1.0 - t
+            let k: [4]f64 = [u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t]
+            let to = raster::Point{
+                x: f32(
+                    k[0] * f64(start.x)
+                    + k[1] * f64(p.points[at].x)
+                    + k[2] * f64(p.points[at + 1].x)
+                    + k[3] * f64(p.points[at + 2].x)
+                ),
+                y: f32(
+                    k[0] * f64(start.y)
+                    + k[1] * f64(p.points[at].y)
+                    + k[2] * f64(p.points[at + 1].y)
+                    + k[3] * f64(p.points[at + 2].y)
+                ),
+            }
+            out += math::sqrt(
+                f64(to.x - from.x) * f64(to.x - from.x) + f64(to.y - from.y) * f64(to.y - from.y),
+            )
+            from = to
+        }
+        at += 3
+    }
+    return out
+}
+
+test "the path to measure has cubic curves for arcs" {
+    // Chromium's `getTotalLength`.
+    let quarter: raster::Path = path_of_data_in_cubics("M400 0A400 400 0 0 1 0 400")
+    testing::expect(quarter.points.len() == 4)
+    testing::expect(math::abs(length_of(quarter) - 628.4071) < 0.01)
+    let turned: raster::Path = path_of_data_in_cubics("M10 10A30 20 30 1 0 60 60")
+    testing::expect(math::abs(length_of(turned) - 97.355) < 0.003)
+}
+
+// The rects are Chromium's.
+test "what is in a foreignObject stands where the drawing puts it" {
+    var p: Page = Page.read(
+        "<!DOCTYPE html><style>body{font:16px/18px serif;margin:0}</style><div style='zoom:1.5;position:absolute;left:10px;top:3px'><svg id=s width=400 height=300><foreignObject id=f x=3.3 y=7.7 width=100.5 height=30.3><div id=a>zoomed</div><div style='position:fixed;left:0;bottom:0;width:10px;height:10px' id=b></div></foreignObject></svg></div>",
+    )
+    testing::expect(
+        p.layout.bounding_rect(p.find("a"))
+        == Bounds{ x: 19.9375, y: 16.046875, w: 150.75, h: 27.0 },
+    )
+    let fixed: Bounds = p.layout.bounding_rect(p.find("b"))
+    testing::expect(fixed.x == 19.9375 && fixed.y == 46.484375 && fixed.w == 15.0)
+    // Its own box, a move of the drawing around it, and a `foreignObject` more.
+    p.dom->set_attribute(p.find("f"), names::WIDTH, "50%")
+    p->follow()
+    testing::expect(p.layout.bounding_rect(p.find("a")).w == 300.0)
+    p.dom->set_attribute(p.find("s"), names::CAMEL_VIEW_BOX, "0 0 800 600")
+    p->follow()
+    testing::expect(p.layout.bounding_rect(p.find("a")).w == 300.0)
+    testing::expect(p.layout.bounding_rect(p.find("a")).h == 13.5)
+    p.dom->remove(p.find("f"))
+    p->follow()
+    testing::expect(p.layout.box_of(p.find("a")) == 0)
+}
+
+test "a use element shows a copy, also of what is in a sheet of icons that isn't shown" {
+    let p: Page = Page.read(
+        "<!DOCTYPE html><style>body { margin: 0 } .wide rect { width: 20px }</style><svg style='display: none'><g id=i transform='translate(5 6)'><rect width=10 height=5 /></g></svg><svg id=s style='display: block'><use id=a href='#i' /><g class=wide><use id=b href='#i' y=20 /></g></svg>",
+    )
+    testing::expect(
+        Drawings{ layout: p.layout, dom: p.dom }.bounding_rect(p.styled, p.find("a"))
+        == Bounds{ x: 5.0, y: 6.0, w: 10.0, h: 5.0 },
+    )
+    // Rules match by where the original stands.
+    testing::expect(
+        Drawings{ layout: p.layout, dom: p.dom }.bounding_rect(p.styled, p.find("b"))
+        == Bounds{ x: 5.0, y: 26.0, w: 10.0, h: 5.0 },
+    )
+    let svg: BoxId = p.layout.box_of(p.find("s"))
+    testing::expect(
+        Drawings{ layout: p.layout, dom: p.dom }.hit(p.styled, svg, 7.0, 8.0).element
+        == p.find("a"),
+    )
+    testing::expect(
+        Drawings{ layout: p.layout, dom: p.dom }.hit(p.styled, svg, 7.0, 28.0).element
+        == p.find("b"),
+    )
+    testing::expect(
+        Drawings{ layout: p.layout, dom: p.dom }.hit(p.styled, svg, 7.0, 15.0).element == 0,
+    )
+}
+
+test "a textPath turns each character about the middle of its baseline, and has no place for some" {
+    var p: Page = Page.read(
+        "<!DOCTYPE html><svg><path id=p d='M10 50V0'/><text id=a font-size=10><textPath id=b href='#p' startOffset=20>aaaaaaaaaa</textPath></text></svg>",
+    )
+    let a: dom::NodeId = p.find("a")
+    let pieces: List<DrawnPiece> = p.layout.drawn.texts.at(a)
+    // 30 of the 100 px that the letters take are left of the path.
+    testing::expect(pieces.len() == 3)
+    testing::expect_near(f64(pieces[0].turn), -90.0, 0.001)
+    testing::expect_near(f64(pieces[0].x), 10.0, 0.001)
+    testing::expect_near(f64(pieces[0].y), 30.0, 0.001)
+    testing::expect_near(f64(pieces[2].y), 10.0, 0.001)
+    let all: List<DrawnCharacter> = Drawings{ layout: p.layout, dom: p.dom }.characters(
+        p.styled,
+        mut p.fonts,
+        a,
+    )
+    testing::expect(all.len() == 10)
+    testing::expect(all[2].to > 0.0 && all[3].to == 0.0)
+}
+
+test "a use element shows a part of another file" {
+    var p: Page = Page.read(
+        "<!DOCTYPE html><style>body { margin: 0 }</style><svg id=s style='display: block'><use id=a href='sprite.svg#i' x=4 /></svg>",
+    )
+    let parsed: dom::NodeId = p.dom->create_document(true)
+    html::parse(
+        mut p.dom,
+        parsed,
+        "<svg id=t><defs><rect id=r width=10 height=5 /></defs><symbol id=i><use href='#r' y=6 /></symbol></svg>",
+        true,
+    )
+    let file: dom::NodeId = p.dom->create_document(false)
+    let sheet: dom::NodeId = p.dom.element_by_id(parsed, p.dom.atoms.find("t"))
+    p.dom->adopt(sheet, file)
+    p.dom->append(file, sheet)
+    p.styled.engine->load_far_styles(mut p.dom, file, "http://localhost/sprite.svg")
+    let a: dom::NodeId = p.find("a")
+    let svg: BoxId = p.layout.box_of(p.find("s"))
+    testing::expect(Drawings{ layout: p.layout, dom: p.dom }.bbox(p.styled, a).w == 0.0)
+    p.dom->set_far_use(a, p.dom.element_by_id(file, p.dom.atoms.find("i")))
+    p->follow()
+    testing::expect(
+        Drawings{ layout: p.layout, dom: p.dom }.bounding_rect(p.styled, a)
+        == Bounds{ x: 4.0, y: 6.0, w: 10.0, h: 5.0 },
+    )
+    testing::expect(
+        Drawings{ layout: p.layout, dom: p.dom }.hit(p.styled, svg, 6.0, 8.0).element == a,
+    )
+}
+
+test "transform-box says what a transform is about" {
+    let p: Page = Page.read(
+        "<!DOCTYPE html><style>body { margin: 0 } rect { transform-origin: 100% 0; rotate: 90deg; stroke: red; stroke-width: 6px }</style><div id=a style='width: 120px; height: 40px; padding: 10px 30px 5px 7px; border: 3px solid; border-left-width: 20px; transform: translate(50%, 100%) scale(2); transform-origin: 0 0; transform-box: content-box'></div><svg style='position: absolute; left: 0; top: 0'><rect id=b x=10 y=20 width=40 height=30 style='transform-box: stroke-box' /><rect id=c x=10 y=20 width=40 height=30 style='transform-box: fill-box' /></svg>",
+    )
+    testing::expect(
+        p.layout.bounding_rect(p.find("a")) == Bounds{ x: 33.0, y: 27.0, w: 360.0, h: 122.0 },
+    )
+    let b: Bounds = Drawings{ layout: p.layout, dom: p.dom }.bounding_rect(p.styled, p.find("b"))
+    testing::expect_near(b.x, 20.0, 0.001)
+    testing::expect_near(b.y, -26.0, 0.001)
+    let c: Bounds = Drawings{ layout: p.layout, dom: p.dom }.bounding_rect(p.styled, p.find("c"))
+    testing::expect_near(c.x, 20.0, 0.001)
+    testing::expect_near(c.y, -20.0, 0.001)
+}

@@ -1,0 +1,83 @@
+[id=a	1
+[id=\"a\"	1
+[id=\"a	1
+[id	1
+[	SyntaxError
+[id=	SyntaxError
+[id=a i	1
+:is(.b	1
+:is(	0
+:not(.b	6
+:where(.b, #a	1
+:nth-child(2	3
+:nth-child(2 of p	1
+:nth-child(	SyntaxError
+:lang(en	1
+:lang(	SyntaxError
+:has(p	3
+:has(> p:not(.x	2
+:dir(ltr	7
+#a:is(.b:is(div	1
+::slotted(p	0
+::part(a	0
+:host(p	0
+:state(a	0
+::highlight(a	0
+(	SyntaxError
+:is(.b)	1
+[id=a]x	SyntaxError
+:is(.b))	SyntaxError
+:is(.b]	0
+:heading(1	SyntaxError
+rule [id=a	[id=\"a\"]
+rule [id=\"a\"	[id=\"a\"]
+rule [id=\"a	[id=\"a\"]
+rule [id	[id]
+rule [	a
+rule [id=	a
+rule [id=a i	[id=\"a\" i]
+rule :is(.b	:is(.b)
+rule :is(	:is()
+rule :not(.b	:not(.b)
+rule :where(.b, #a	:where(.b, #a)
+rule :nth-child(2	:nth-child(2)
+rule :nth-child(2 of p	:nth-child(2 of p)
+rule :nth-child(	a
+rule :lang(en	:lang(en)
+rule :lang(	a
+rule :has(p	:has(p)
+rule :has(> p:not(.x	:has(> p:not(.x))
+rule :dir(ltr	:dir(ltr)
+rule #a:is(.b:is(div	#a:is(.b:is(div))
+rule ::slotted(p	::slotted(p)
+rule ::part(a	::part(a)
+rule :host(p	:host(p)
+rule :state(a	:state(a)
+rule ::highlight(a	::highlight(a)
+rule (	a
+rule :is(.b)	:is(.b)
+rule [id=a]x	a
+rule :is(.b))	a
+rule :is(.b]	:is()
+rule :heading(1	a
+supports :is(.b	true true
+supports :not(.b	true true
+supports :where(.b, #a	true true
+supports :nth-child(2	true true
+supports :nth-child(2 of p	true true
+supports :nth-child(	false false
+supports :lang(en	true true
+supports :lang(	false false
+supports :has(p	true true
+supports :has(> p:not(.x	true true
+supports :dir(ltr	true true
+supports #a:is(.b:is(div	true true
+supports ::slotted(p	true true
+supports ::part(a	true true
+supports :host(p	true true
+supports :state(a	true true
+supports ::highlight(a	true true
+supports (	false false
+supports :is(.b)	true true
+supports :is(.b))	true false
+supports :heading(1	false false

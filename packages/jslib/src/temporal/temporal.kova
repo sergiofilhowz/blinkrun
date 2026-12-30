@@ -1,0 +1,106 @@
+import jsvm
+import jslib::builtins
+import std::math
+
+// `Temporal`: dates and times of the proposal, as Chromium has them.
+
+pub type Value = jsvm::Value
+
+pub type Vm = jsvm::Vm
+
+pub type Host = jsvm::Host
+
+pub type Args = jsvm::Args
+
+pub type Thrown = jsvm::Thrown
+
+pub type Key = jsvm::Key
+
+// An error in the words of temporal_rs, which Chromium uses.
+pub fn fail(vm: mut Vm, text: String) Thrown {
+    return vm->throw_range("Temporal error: ${text}")
+}
+
+pub fn fail_type(vm: mut Vm, text: String) Thrown {
+    return vm->throw_type("Temporal error: ${text}")
+}
+
+// Installs `Temporal`. The `toLocaleString` methods hold a place for `jslib::intl`, which defines
+// them again.
+pub fn install(vm: mut Vm) {
+    let t: Value = vm->object()
+    install_now(mut vm, t)
+    install_plain_date(mut vm, t)
+    install_plain_time(mut vm, t)
+    install_plain_date_time(mut vm, t)
+    install_zoned(mut vm, t)
+    install_duration(mut vm, t)
+    install_instant(mut vm, t)
+    install_year_month(mut vm, t)
+    install_month_day(mut vm, t)
+    builtins::tag(mut vm, t, "Temporal")
+    builtins::hidden(mut vm, vm.global(), "Temporal", t)
+    install_date_to_instant(mut vm)
+}
+
+// ---- Temporal.Now ----------------------------------------------------------------------
+
+fn install_now(vm: mut Vm, temporal: Value) {
+    let now: Value = vm->object()
+    builtins::method(mut vm, now, "instant", 0, now_instant)
+    builtins::method(mut vm, now, "timeZoneId", 0, now_zone_id)
+    builtins::method(mut vm, now, "plainDateTimeISO", 0, now_date_time)
+    builtins::method(mut vm, now, "zonedDateTimeISO", 0, now_zoned)
+    builtins::method(mut vm, now, "plainDateISO", 0, now_date)
+    builtins::method(mut vm, now, "plainTimeISO", 0, now_time)
+    builtins::tag(mut vm, now, "Temporal.Now")
+    builtins::hidden(mut vm, temporal, "Now", now)
+}
+
+// The clock of the host.
+fn current_instant(vm: mut Vm, host: mut Host) Span {
+    return Span.of_units(math::floor(host->now(mut vm)), 1000)
+}
+
+fn now_instant(vm: mut Vm, host: mut Host, _: Args) Value!Thrown {
+    return try new_instant(mut vm, current_instant(mut vm, mut host))
+}
+
+fn now_zone_id(vm: mut Vm, _: mut Host, _: Args) Value!Thrown {
+    return vm->string(system_zone(mut vm).id)
+}
+
+// The zone of an argument, which is the realm's when there is none.
+fn zone_or_system(vm: mut Vm, args: Args) TimeZone!Thrown {
+    let v: Value = vm.arg(args, 0)
+    if v.is_undefined() {
+        return system_zone(mut vm)
+    }
+    return try to_zone(mut vm, v)
+}
+
+fn now_local(vm: mut Vm, host: mut Host, args: Args) Moment!Thrown {
+    let zone: TimeZone = try zone_or_system(mut vm, args)
+    let at: Span = current_instant(mut vm, mut host)
+    return zone.local(vm, at)
+}
+
+fn now_date_time(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try new_date_time(mut vm, try now_local(mut vm, mut host, args), Calendar.Iso)
+}
+
+fn now_zoned(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let zone: TimeZone = try zone_or_system(mut vm, args)
+    let at: Span = current_instant(mut vm, mut host)
+    return try new_zoned(mut vm, at, zone, Calendar.Iso)
+}
+
+fn now_date(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let at: Moment = try now_local(mut vm, mut host, args)
+    return try new_date(mut vm, at.days, Calendar.Iso)
+}
+
+fn now_time(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let at: Moment = try now_local(mut vm, mut host, args)
+    return new_time(mut vm, at.time)
+}

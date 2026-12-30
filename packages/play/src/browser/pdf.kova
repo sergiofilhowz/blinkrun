@@ -1,0 +1,372 @@
+import std::utf8
+import std
+import std::ascii
+import jsvm
+import gfx::codec
+import play::zip
+import std::math
+import web
+
+// `page.pdf()`: the page is laid out on paper, and each sheet holds a picture of its part with the
+// text laid invisibly over it, so that a reader can search and copy it. Chromium writes glyphs and
+// paths; for a test's upload or a look at it this is as good.
+
+const PIXELS_PER_INCH: f64 = 96
+const POINTS_PER_PIXEL: f64 = 0.75
+// Pixels of the picture for one of the page.
+const SHARPNESS: f64 = 2
+const MOST_SHEETS: usize = 500
+
+// In CSS pixels.
+pub struct Print {
+    pub width: f64,
+    pub height: f64,
+    pub top: f64 = 0,
+    pub right: f64 = 0,
+    pub bottom: f64 = 0,
+    pub left: f64 = 0,
+    pub scale: f64 = 1,
+    pub landscape: bool = false,
+}
+
+// Playwright's formats, in inches.
+pub fn paper(format: String) ?web::Size {
+    let inches: [2]f64
+    match ascii::lower(format) {
+        "letter" => inches = [8.5, 11]
+        "legal" => inches = [8.5, 14]
+        "tabloid" => inches = [11, 17]
+        "ledger" => inches = [17, 11]
+        "a0" => inches = [33.1, 46.8]
+        "a1" => inches = [23.4, 33.1]
+        "a2" => inches = [16.54, 23.4]
+        "a3" => inches = [11.7, 16.54]
+        "a4" => inches = [8.27, 11.7]
+        "a5" => inches = [5.83, 8.27]
+        "a6" => inches = [4.13, 5.83]
+        _ => return null
+    }
+    return web::Size{ width: inches[0] * PIXELS_PER_INCH, height: inches[1] * PIXELS_PER_INCH }
+}
+
+// "2cm", "10px" or "3": pixels. null: it is no length.
+pub fn printed_length(text: String) ?f64 {
+    var number: String = ascii::lower(text.trim())
+    var unit: f64 = 1
+    if number.len() > 2 {
+        var known: bool = true
+        match number[(number.len() - 2)..] {
+            "px" => {}
+            "in" => unit = 96
+            "cm" => unit = 37.8
+            "mm" => unit = 3.78
+            _ => known = false
+        }
+        if known {
+            number->keep_first(number.len() - 2)
+        }
+    }
+    let value: f64 = f64.parse(number) ?? f64.NAN
+    if !math::is_finite(value) {
+        return null
+    }
+    return value * unit
+}
+
+struct Sheet {
+    image: Packed,
+    part: Part,
+    content: String,
+}
+
+struct Packed {
+    bytes: List<u8>,
+    filter: String,
+}
+
+// Colors, a row after the other. Text and plain areas are kept as they are: that is smaller than a
+// JPEG too, and whoever opens the file has a decoder for it, where pdf.js decodes a JPEG in
+// JavaScript if the browser offers it no `ImageDecoder`: seconds for a sheet.
+fn packed_image(pixels: []u32, part: Part) Packed {
+    var bytes = List<u8>.new()
+    bytes->reserve(pixels.len() * 3)
+    for pixel in pixels {
+        bytes->push(u8(pixel & 0xFF))
+        bytes->push(u8((pixel >> 8) & 0xFF))
+        bytes->push(u8((pixel >> 16) & 0xFF))
+    }
+    let plain: List<u8> = zip::zlib(bytes, 1)
+    if plain.len() < math::max(bytes.len() / 10, usize(1000)) {
+        return Packed{ bytes: own plain, filter: "FlateDecode" }
+    }
+    return Packed{
+        bytes: codec::encode_jpeg(u32(part.width), u32(part.height), pixels, 90),
+        filter: "DCTDecode",
+    }
+}
+
+// A part of a picture, in its pixels.
+struct Part {
+    left: usize = 0,
+    top: usize = 0,
+    width: usize = 1,
+    height: usize = 1,
+}
+
+const WHITE: u32 = 0xFFFF_FFFF
+
+// What isn't white: who opens the file has to decode no more than that, and pdf.js may do it in
+// JavaScript. Of a sheet with nothing on it a corner.
+fn inked_part(pixels: []u32, width: usize) Part {
+    var out = Part{ .. }
+    var right: usize = 0
+    var is_empty: bool = true
+    for y in 0..<(pixels.len() / width) {
+        let row: []u32 = pixels[(y * width)..<((y + 1) * width)]
+        let first: ?usize = row.index_where(fn(pixel: u32) bool {
+            return pixel != WHITE
+        })
+        if first == null {
+            continue
+        }
+        var last: usize = width - 1
+        for row[last] == WHITE {
+            last -= 1
+        }
+        if is_empty {
+            is_empty = false
+            out.top = y
+            out.left = first
+        }
+        out.left = math::min(out.left, first)
+        right = math::max(right, last)
+        out.width = right - out.left + 1
+        out.height = y - out.top + 1
+    }
+    return out
+}
+
+fn (part: Part).of(pixels: []u32, width: usize) List<u32> {
+    var out = List<u32>.new()
+    out->reserve(part.width * part.height)
+    for y in part.top..<(part.top + part.height) {
+        let from: usize = y * width + part.left
+        out->append(pixels[from..<(from + part.width)])
+    }
+    return out
+}
+
+struct Line {
+    text: String,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+fn (p: mut Page)->print(id: u32, given: Print) {
+    let paper_width: f64
+    var paper_height: f64 = given.height
+    if given.landscape {
+        paper_width = given.height
+        paper_height = given.width
+    } else {
+        paper_width = given.width
+    }
+    let width: f64 = (paper_width - given.left - given.right) / given.scale
+    let height: f64 = (paper_height - given.top - given.bottom) / given.scale
+    if width < 1 || height < 1 {
+        p->fail(id, Failure.plain("Printing failed: content area is empty"))
+        return
+    }
+    p.tab->begin_print(web::Size{ width: math::floor(width), height: math::floor(height) })
+    let made: List<Sheet>!Failure = p->sheets_of(given, width, height, paper_height)
+    p.tab->end_print()
+    if made.error != null {
+        p->fail(id, made.error.clone())
+        return
+    }
+    p->settle(id, Data.Bytes{ bytes: pdf_of(made, given, paper_width, paper_height) })
+}
+
+fn (p: mut Page)->sheets_of(
+    given: Print,
+    width: f64,
+    height: f64,
+    paper_height: f64,
+) List<Sheet>!Failure {
+    p.tab->ensure_layout()
+    let size: web::Size = p->page_size()
+    let lines: List<Line> = lines_of(p->text_from(web::MAIN_FRAME, "lines", []))
+    var out = List<Sheet>.new()
+    var top: f64 = 0
+    for out.len() == 0 || (top < size.height - 0.5 && out.len() < MOST_SHEETS) {
+        let shown: f64 = math::max(1, math::min(height, size.height - top))
+        let picture: web::Picture = p.tab->paint(
+            web::Paint{
+                rect: web::Rect{ x: 0, y: top, width: math::floor(width), height: shown },
+                full_page: true,
+                scale: SHARPNESS,
+                background: true,
+                hide_caret: true,
+                stop_animations: false,
+            },
+        )
+        var content: String = ""
+        for line in lines {
+            let middle: f64 = line.y + line.height / 2
+            if middle >= top && middle < top + height {
+                content->append(line.as_operators(given, top, paper_height))
+            }
+        }
+        let pixels: List<u32> = words_of(picture)
+        let part: Part = inked_part(pixels, usize(picture.width))
+        let image: Packed = packed_image(part.of(pixels, usize(picture.width)), part)
+        out->push(Sheet{ image: own image, part: part, content: own content })
+        top += height
+    }
+    return out
+}
+
+// What helper.js says of the texts: `x y width height text`, a line each.
+fn lines_of(told: String) List<Line> {
+    var out = List<Line>.new()
+    for row in told.split("\n") {
+        var numbers: [4]f64 = [0, 0, 0, 0]
+        var rest: String = row.clone()
+        for i in 0..<4 {
+            let parts: ?std::Cut = rest.cut(" ")
+            if parts == null {
+                break
+            }
+            numbers[i] = f64.parse(parts.before) ?? 0
+            rest = parts.after.clone()
+        }
+        if rest != "" {
+            out->push(
+                Line{
+                    text: own rest,
+                    x: numbers[0],
+                    y: numbers[1],
+                    width: numbers[2],
+                    height: numbers[3],
+                },
+            )
+        }
+    }
+    return out
+}
+
+// The text where it stands on the paper, drawn with no ink.
+fn (l: Line).as_operators(given: Print, top: f64, paper_height: f64) String {
+    let unit: f64 = POINTS_PER_PIXEL * given.scale
+    let size: f64 = math::max(1, l.height * 0.8) * unit
+    let x: f64 = given.left * POINTS_PER_PIXEL + l.x * unit
+    let down: f64 = given.top * POINTS_PER_PIXEL + (l.y - top + l.height * 0.8) * unit
+    let y: f64 = paper_height * POINTS_PER_PIXEL - down
+    // Helvetica's letters are about half as wide as they are high; the rest is stretching.
+    let natural: f64 = f64(utf8::count(l.text.bytes())) * size * 0.5
+    let stretch: f64 = math::max(1, l.width * unit * 100 / math::max(0.01, natural))
+    return "BT /T ${short(size)} Tf ${short(stretch)} Tz 1 0 0 1 ${short(x)} ${short(y)} Tm (${pdf_text(l.text)}) Tj ET\n"
+}
+
+fn short(n: f64) String {
+    return jsvm::number_text(math::round(n * 100) / 100)
+}
+
+// Inside `(…)`, in WinAnsiEncoding, whose upper half is mostly Latin-1.
+fn pdf_text(text: String) String {
+    var out: String = ""
+    var at: usize = 0
+    for let c = utf8::get(text.bytes(), at) {
+        at += c.encoded_length
+        let code: u32 = c.code_point
+        match code {
+            0x28, 0x29, 0x5C => out->append(octal(code))
+            0x20..=0x27, 0x2A..=0x5B, 0x5D..=0x7E => out->push(u8(code))
+            0xA0..=0xFF => out->append(octal(code))
+            0x2018 => out->append(octal(0x91))
+            0x2019 => out->append(octal(0x92))
+            0x201C => out->append(octal(0x93))
+            0x201D => out->append(octal(0x94))
+            0x2022 => out->append(octal(0x95))
+            0x2013 => out->append(octal(0x96))
+            0x2014 => out->append(octal(0x97))
+            0x2026 => out->append(octal(0x85))
+            0x20AC => out->append(octal(0x80))
+            _ => out->append("?")
+        }
+    }
+    return out
+}
+
+fn octal(code: u32) String {
+    return "\\${code >> 6}${(code >> 3) & 7}${code & 7}"
+}
+
+struct Writer {
+    out: List<u8>,
+    places: List<usize>,
+}
+
+fn (w: mut Writer)->object(head: String, stream: ?[]u8) {
+    w.places->push(w.out.len())
+    w.out->append("${w.places.len()} 0 obj\n${head}\n".bytes())
+    if stream != null {
+        w.out->append("stream\n".bytes())
+        w.out->append(stream)
+        w.out->append("\nendstream\n".bytes())
+    }
+    w.out->append("endobj\n".bytes())
+}
+
+fn pdf_of(sheets: []Sheet, given: Print, paper_width: f64, paper_height: f64) List<u8> {
+    var w = Writer{ out: List<u8>.new(), places: List<usize>.new() }
+    // The second line says that there are bytes that are no text.
+    w.out->append("%PDF-1.4\n%".bytes())
+    w.out->append([0xE2, 0xE3, 0xCF, 0xD3, 0x0A])
+    var kids: String = ""
+    for i in 0..<sheets.len() {
+        kids->append("${4 + i * 3} 0 R ")
+    }
+    w->object("<< /Type /Catalog /Pages 2 0 R >>", null)
+    w->object("<< /Type /Pages /Count ${sheets.len()} /Kids [${kids.trim()}] >>", null)
+    w->object(
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+        null,
+    )
+    let unit: f64 = POINTS_PER_PIXEL * given.scale
+    let sheet_width: String = short(paper_width * POINTS_PER_PIXEL)
+    let sheet_height: String = short(paper_height * POINTS_PER_PIXEL)
+    for i, sheet in sheets {
+        let number: usize = 4 + i * 3
+        w->object(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${sheet_width} ${sheet_height}] /Contents ${number + 1} 0 R /Resources << /Font << /T 3 0 R >> /XObject << /P ${number + 2} 0 R >> >> >>",
+            null,
+        )
+        let part: Part = sheet.part
+        let pixel: f64 = unit / SHARPNESS
+        let wide: f64 = f64(part.width) * pixel
+        let high: f64 = f64(part.height) * pixel
+        let left: f64 = given.left * POINTS_PER_PIXEL + f64(part.left) * pixel
+        let down: f64 = given.top * POINTS_PER_PIXEL + f64(part.top) * pixel
+        let bottom: f64 = paper_height * POINTS_PER_PIXEL - down - high
+        var content: String = "q ${short(wide)} 0 0 ${short(high)} ${short(left)} ${short(bottom)} cm /P Do Q\n3 Tr\n"
+        content->append(sheet.content)
+        w->object("<< /Length ${content.len()} >>", content.bytes())
+        w->object(
+            "<< /Type /XObject /Subtype /Image /Width ${part.width} /Height ${part.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /${sheet.image.filter} /Length ${sheet.image.bytes.len()} >>",
+            sheet.image.bytes,
+        )
+    }
+    let start: usize = w.out.len()
+    w.out->append("xref\n0 ${w.places.len() + 1}\n0000000000 65535 f \n".bytes())
+    for place in w.places.clone() {
+        let digits: String = "${place}"
+        w.out->append("${"0".repeat(10 - digits.len())}${digits} 00000 n \n".bytes())
+    }
+    w.out->append(
+        "trailer\n<< /Size ${w.places.len() + 1} /Root 1 0 R >>\nstartxref\n${start}\n%%EOF\n".bytes(),
+    )
+    return w.out
+}

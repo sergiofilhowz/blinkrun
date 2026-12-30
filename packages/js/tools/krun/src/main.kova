@@ -1,0 +1,429 @@
+import c
+import jsvm
+import jslib
+import std
+import std::fs
+import std::stdout
+import std::time
+
+// Runs scripts in a realm with the library, for comparisons with Node:
+//   krun [--module] [--bare] [--time] [--place] [--strain=N] [--limit=MS] file…   (.mjs: a module)
+//   krun --compile=ROUNDS file…        only how long compiling and reading back take
+//   krun --damage=FROM,TO file…        see damage.kova
+
+struct RunHost implements jsvm::Host {
+    out: List<String>,
+    seed: u64,
+    // Functions that run one after the other when the script is through, with a collection between
+    // two.
+    later: List<jsvm::Value>,
+    // Collections in the middle of microtasks.
+    within: u32,
+    // After so many questions for the time the realm is ended; 0: never.
+    patience: u32,
+    // The realm is ended when `krun_now` is past this; 0: never.
+    limit: f64,
+}
+
+const PRINT: u32 = jsvm::HOST_NATIVES
+
+const INSPECT: u32 = jsvm::HOST_NATIVES + 77
+
+const CLONE: u32 = jsvm::HOST_NATIVES + 1
+
+const CLOCK: u32 = jsvm::HOST_NATIVES + 78
+
+const CONTEXT: u32 = jsvm::HOST_NATIVES + 2
+
+const SET_CONTEXT: u32 = jsvm::HOST_NATIVES + 3
+
+const LATER: u32 = jsvm::HOST_NATIVES + 4
+
+#c(never_blocks)
+pub fn (h: mut RunHost)->native(
+    vm: mut jsvm::Vm,
+    id: u32,
+    args: jsvm::Args,
+) jsvm::Value!jsvm::Thrown {
+    if id == CLOCK {
+        return jsvm::Value.number(c::krun_now())
+    }
+    if id == INSPECT {
+        let line: String = vm->inspect(mut h, vm.arg(args, 0))
+        return vm->string(line)
+    }
+    if id == PRINT {
+        var line: String = ""
+        for i in 0..<args.count {
+            let v: jsvm::Value = vm.arg(args, i)
+            let text: String
+            if v.is_symbol() {
+                text = "Symbol"
+            } else {
+                text = try vm->to_text(mut h, v)
+            }
+            if i > 0 {
+                line->append(" ")
+            }
+            line->append(text)
+        }
+        h.out->push(own line)
+    }
+    if id == CLONE {
+        var moved = List<jsvm::Value>.new()
+        let options: jsvm::Value = vm.arg(args, 1)
+        if options.is_object() {
+            let list: jsvm::Value = try vm->get_named(mut h, options, "transfer")
+            if !list.is_undefined() {
+                moved = try vm->list_from_iterable(mut h, list)
+            }
+        }
+        let bytes: List<u8> = try vm->serialize_with(mut h, vm.arg(args, 0), moved)
+        return try vm->deserialize(mut h, bytes)
+    }
+    if id == LATER {
+        h.later->push(vm.arg(args, 0))
+    }
+    if id == CONTEXT {
+        return vm.async_context()
+    }
+    if id == SET_CONTEXT {
+        vm->set_async_context(vm.arg(args, 0))
+    }
+    return jsvm::UNDEFINED
+}
+
+pub fn (_: mut RunHost)->exotic_get(
+    _: mut jsvm::Vm,
+    _: jsvm::Value,
+    _: jsvm::Key,
+) ?jsvm::Value!jsvm::Thrown {
+    return null
+}
+
+pub fn (_: mut RunHost)->exotic_set(
+    _: mut jsvm::Vm,
+    _: jsvm::Value,
+    _: jsvm::Key,
+    _: jsvm::Value,
+) bool!jsvm::Thrown {
+    return false
+}
+
+pub fn (_: mut RunHost)->exotic_delete(
+    _: mut jsvm::Vm,
+    _: jsvm::Value,
+    _: jsvm::Key,
+) ?bool!jsvm::Thrown {
+    return null
+}
+
+pub fn (_: mut RunHost)->exotic_keys(_: mut jsvm::Vm, _: jsvm::Value) List<jsvm::Key>!jsvm::Thrown {
+    return List<jsvm::Key>.new()
+}
+
+pub fn (_: mut RunHost)->import_module(
+    vm: mut jsvm::Vm,
+    specifier: String,
+    _: u32,
+    _: jsvm::Value,
+    _: String,
+) !jsvm::Thrown {
+    return vm->throw_type("no module ${specifier}")
+}
+
+pub fn (_: mut RunHost)->import_meta(_: mut jsvm::Vm, _: u32, _: jsvm::Value) !jsvm::Thrown {}
+
+pub fn (_: mut RunHost)->write_object(_: mut jsvm::Vm, _: jsvm::Value) ?List<u8>!jsvm::Thrown {
+    return null
+}
+
+pub fn (_: mut RunHost)->read_object(_: mut jsvm::Vm, _: []u8) jsvm::Value!jsvm::Thrown {
+    return jsvm::UNDEFINED
+}
+
+pub fn (h: mut RunHost)->rejection(_: mut jsvm::Vm, _: jsvm::Value, _: jsvm::Value, handled: bool) {
+    h.out->push("rejection handled=${handled}")
+}
+
+pub fn (h: mut RunHost)->now(vm: mut jsvm::Vm) f64 {
+    if h.limit > 0.0 && clock() > h.limit {
+        vm->terminate()
+    }
+    if h.patience > 0 {
+        h.patience -= 1
+        if h.patience == 0 {
+            vm->terminate()
+        }
+    }
+    return 0.0
+}
+
+pub fn (h: mut RunHost)->random(_: mut jsvm::Vm) f64 {
+    h.seed = h.seed *% 6364136223846793005 +% 1442695040888963407
+    return f64(h.seed >> 11) / 9007199254740992.0
+}
+
+pub fn (h: mut RunHost)->trace(m: mut jsvm::Marker) {
+    for f in h.later {
+        m->mark(f)
+    }
+}
+
+#c(never_blocks)
+fn clock() f64 {
+    return c::krun_now()
+}
+
+fn (h: mut RunHost)->flush(io: std::Io) !std::IoError {
+    for line in h.out {
+        try stdout::print("${line}\n", io)
+    }
+    h.out->clear()
+}
+
+// False when one threw.
+fn (h: mut RunHost)->run_microtasks(vm: mut jsvm::Vm) bool {
+    for vm.has_jobs() {
+        if vm->run_some_jobs(mut h).error != null {
+            return false
+        }
+        if vm.wants_collection() && vm->collect_within(mut h) {
+            h.within += 1
+        }
+    }
+    return true
+}
+
+fn add_natives(vm: mut jsvm::Vm) {
+    let g: jsvm::Value = vm.global()
+    vm->method(g, "print", PRINT, 1)
+    vm->method(g, "clock", CLOCK, 0)
+    vm->method(g, "later", LATER, 1)
+    vm->method(g, "inspect", INSPECT, 1)
+    vm->method(g, "structuredClone", CLONE, 1)
+    vm->method(g, "getContext", CONTEXT, 0)
+    vm->method(g, "setContext", SET_CONTEXT, 1)
+}
+
+fn main(args: []String, io: std::Io) u8!std::IoError {
+    var h = RunHost{
+        out: List<String>.new(),
+        seed: 42,
+        later: List<jsvm::Value>.new(),
+        within: 0,
+        patience: 0,
+        limit: 0.0,
+    }
+    var bare: bool = false
+    var vm: jsvm::Vm = jsvm::Vm.new(jsvm::Config{ .. })
+    var files = List<String>.new()
+    var timing: bool = false
+    // Says where an uncaught exception was thrown.
+    var places: bool = false
+    var modules: bool = false
+    var strain: u32 = 0
+    var rounds: u32 = 0
+    var damages = List<u64>.new()
+    for a in args[1..] {
+        if a == "--bare" {
+            bare = true
+        } else if a == "--time" {
+            timing = true
+        } else if a == "--place" {
+            places = true
+        } else if a.starts_with("--strain=") {
+            let n: ?u32 = u32.parse(a[9..])
+            if n != null {
+                strain = n
+            }
+        } else if a.starts_with("--limit=") {
+            let n: ?f64 = f64.parse(a[8..])
+            if n != null {
+                h.limit = clock() + n
+            }
+        } else if a.starts_with("--compile=") {
+            let n: ?u32 = u32.parse(a[10..])
+            if n != null {
+                rounds = n
+            }
+        } else if a.starts_with("--damage=") {
+            for part in a[9..].split(",") {
+                let n: ?u64 = u64.parse(part)
+                if n != null {
+                    damages->push(n)
+                }
+            }
+        } else if a == "--module" {
+            modules = true
+        } else {
+            files->push(a.clone())
+        }
+    }
+    let boot: std::Instant = time::monotonic(io)
+    if !bare {
+        vm = jslib::template().clone()
+    }
+    let booted: std::Instant = time::monotonic(io)
+    add_natives(mut vm)
+    vm->set_strain(strain)
+    if timing {
+        try stdout::print("boot ${(booted - boot) / 1us} us\n", io)
+    }
+    if rounds != 0 {
+        try compile_all(files, rounds, modules, io)
+        return 0
+    }
+    for path in files {
+        var file = try fs::FileReader.open(path, io)
+        let text: String = try file->read_all(64_000_000, io)
+        let t0: std::Instant = time::monotonic(io)
+        let module: bool = modules || path.ends_with(".mjs")
+        var options = jsvm::Options{ .. }
+        if module {
+            options.kind = jsvm::Kind.Module
+        }
+        if path.ends_with(".ts") {
+            options.typescript = true
+        }
+        let code: jsvm::Code!jsvm::SyntaxError = jsvm::compile(text, path, options)
+        if code.error != null {
+            try stdout::print(
+                "SyntaxError: ${code.error.message} (${path}:${code.error.line}:${code.error.column})\n",
+                io,
+            )
+            return 1
+        }
+        if damages.len() == 2 {
+            try damage_code(code, damages[0], damages[1], io)
+            continue
+        }
+        let t1: std::Instant = time::monotonic(io)
+        var r: jsvm::Value = jsvm::UNDEFINED
+        var failed: bool = false
+        if module {
+            let m: u32 = vm->add_module(code, path)
+            let p: jsvm::Value!jsvm::Thrown = vm->evaluate_module(mut h, m)
+            if p.error == null {
+                r = p
+            } else {
+                failed = true
+            }
+        } else {
+            let v: jsvm::Value!jsvm::Thrown = vm->run_script(mut h, code)
+            if v.error == null {
+                r = v
+            } else {
+                failed = true
+            }
+        }
+        if !failed {
+            failed = !h->run_microtasks(mut vm)
+        }
+        var collections: u32 = 0
+        var tasks: usize = 0
+        for !failed && tasks < h.later.len() {
+            if vm.wants_collection() {
+                vm->collect(mut h)
+                collections += 1
+            }
+            let f: jsvm::Value = h.later[tasks]
+            h.later[tasks] = jsvm::UNDEFINED
+            tasks += 1
+            let v: jsvm::Value!jsvm::Thrown = vm->call(mut h, f, jsvm::UNDEFINED, [])
+            failed = v.error != null
+            if !failed {
+                failed = !h->run_microtasks(mut vm)
+            }
+        }
+        if timing {
+            try stdout::print("collections ${collections} within ${h.within} tasks ${tasks}\n", io)
+        }
+        let t2: std::Instant = time::monotonic(io)
+        try h->flush(io)
+        if failed {
+            if vm.is_terminated() {
+                try stdout::print("ended\n", io)
+                return 1
+            }
+            let place: ?jsvm::Place = vm.thrown_place()
+            if places && place != null {
+                try stdout::print("thrown at ${place.url}:${place.line}:${place.column}\n", io)
+            }
+            let e: jsvm::Value = vm->take_exception()
+            let key: jsvm::Key = vm->key("stack")
+            let s: jsvm::Value!jsvm::Thrown = vm->get(mut h, e, key)
+            if s.error == null && s.is_string() {
+                let text2: String!jsvm::Thrown = vm->to_text(mut h, s)
+                if text2.error == null {
+                    try stdout::print("Uncaught ${text2}\n", io)
+                }
+            } else {
+                let text3: String!jsvm::Thrown = vm->to_text(mut h, e)
+                if text3.error == null {
+                    try stdout::print("Uncaught ${text3}\n", io)
+                }
+            }
+            return 1
+        }
+        if module && vm.promise_state(r) == jsvm::PromiseState.Rejected {
+            let e2: jsvm::Value = vm.promise_result(r)
+            let text4: String!jsvm::Thrown = vm->to_text(mut h, e2)
+            if text4.error == null {
+                try stdout::print("Rejected ${text4}\n", io)
+            }
+        }
+        if timing {
+            try stdout::print("compile ${(t1 - t0) / 1us} us, run ${(t2 - t1) / 1us} us\n", io)
+        }
+    }
+    return 0
+}
+
+// The time that compiling all files takes: that of the fastest round.
+fn compile_all(files: []String, rounds: u32, module: bool, io: std::Io) !std::IoError {
+    var texts = List<String>.new()
+    for path in files {
+        var file = try fs::FileReader.open(path, io)
+        texts->push(try file->read_all(64_000_000, io))
+    }
+    var best: u64 = 0xFFFF_FFFF_FFFF
+    var best_load: u64 = 0xFFFF_FFFF_FFFF
+    for _ in 0..<rounds {
+        var codes = List<jsvm::Code>.new()
+        let t0: std::Instant = time::monotonic(io)
+        for i in 0..<files.len() {
+            var options = jsvm::Options{ .. }
+            if module {
+                options.kind = jsvm::Kind.Module
+            }
+            let code: jsvm::Code!jsvm::SyntaxError = jsvm::compile(texts[i], files[i], options)
+            if code.error != null {
+                try stdout::print("${files[i]}: ${code.error.message}\n", io)
+            } else {
+                codes->push(own code)
+            }
+        }
+        let t1: std::Instant = time::monotonic(io)
+        let taken = u64((t1 - t0) / 1us)
+        if taken < best {
+            best = taken
+        }
+        var kept = List<List<u8>>.new()
+        for code in codes {
+            kept->push(code.to_bytes())
+        }
+        let t2: std::Instant = time::monotonic(io)
+        for bytes in kept {
+            if jsvm::Code.from_bytes(bytes) == null {
+                try stdout::print("not read back\n", io)
+            }
+        }
+        let t3: std::Instant = time::monotonic(io)
+        let load = u64((t3 - t2) / 1us)
+        if load < best_load {
+            best_load = load
+        }
+    }
+    try stdout::print("compile ${best} us, from bytes ${best_load} us\n", io)
+}

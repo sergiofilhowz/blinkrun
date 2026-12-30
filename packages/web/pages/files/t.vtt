@@ -1,0 +1,26 @@
+WEBVTT - a title
+Kind: captions
+
+NOTE a comment
+of two lines
+
+STYLE
+::cue { color: red }
+
+first
+00:00.200 --> 00:00.600 line:0 position:20%,line-left align:start size:50%
+<v Ann>Hello <b>big</b> &amp; <i.loud.red>slanted</i> <00:00.300>world
+
+00:00:00.500 --> 00:00:01.000 vertical:rl line:50%
+Second
+of two lines
+
+bad --> 00:01.000
+Not a cue
+
+00:01.000 --> 00:00.500
+Backwards
+
+last
+00:01.200 --> 00:01.400
+<ruby>base<rt>top</rt></ruby> <lang en>x</lang> <u>y</u> &lt;z&gt;

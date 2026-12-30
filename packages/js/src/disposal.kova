@@ -1,0 +1,121 @@
+// `using` and `await using`: what a block disposes of is an array in a register. Its first element
+// says how far it is, then each resource takes three: the value, its method, and how that is
+// called.
+
+// Something without a method was named by `await using`: that waits once too.
+const DISPOSAL_OWES: i32 = 1
+
+const DISPOSAL_WAITED: i32 = 2
+
+const DISPOSE_NOW: i32 = 0
+
+const DISPOSE_AWAIT: i32 = 1
+
+// `await using` of something that only has `Symbol.dispose`: what that gives isn't waited for.
+const DISPOSE_THEN_AWAIT: i32 = 2
+
+fn (vm: mut Vm)->use_resource(host: mut Host, a: u32, v: Value, async: bool) !Thrown {
+    var method: Value = UNDEFINED
+    var how: i32 = DISPOSE_NOW
+    if async {
+        how = DISPOSE_AWAIT
+    }
+    if v.is_nullish() {
+        if !async {
+            return
+        }
+    } else {
+        if !v.is_object() {
+            return vm->throw_type("${vm.show(v)} is not an object")
+        }
+        if async {
+            method = try vm->get_method(mut host, v, Key.atom(SYM_ASYNC_DISPOSE))
+        }
+        if method.is_undefined() {
+            method = try vm->get_method(mut host, v, Key.atom(SYM_DISPOSE))
+            if method.is_undefined() {
+                return vm->throw_type("Symbol(Symbol.dispose) is not a function")
+            }
+            if async {
+                how = DISPOSE_THEN_AWAIT
+            }
+        }
+    }
+    if !vm.register(a).is_object() {
+        let made: u32 = vm->array_of([Value.int(0)])
+        vm->set_register(a, Value.object_at(made))
+    }
+    let list: u32 = vm.register(a).cell()
+    vm->append_element(list, v.bits)
+    vm->append_element(list, method.bits)
+    vm->append_element(list, Value.int(how).bits)
+}
+
+// Disposes of the last resource. Register `a + 1` says what comes then: `undefined`, nothing is
+// left; true, register `a` is to be awaited first; false, the next one.
+fn (vm: mut Vm)->dispose_next(host: mut Host, a: u32, b: u32) !Thrown {
+    let list: Value = vm.register(b)
+    vm->set_register(a, UNDEFINED)
+    vm->set_register(a + 1, UNDEFINED)
+    if !list.is_object() {
+        return
+    }
+    let c: u32 = list.cell()
+    let first: u32 = vm.elements_of(c) + 1
+    for {
+        let state: i32 = vm.value_at(first).as_int()
+        let count: u32 = low(vm.w(c + 2))
+        let owes: bool = (state & (DISPOSAL_OWES | DISPOSAL_WAITED)) == DISPOSAL_OWES
+        if count == 1 {
+            if owes {
+                vm->put(first, Value.int(DISPOSAL_WAITED).bits)
+                vm->set_register(a + 1, TRUE)
+            }
+            return
+        }
+        let v: Value = vm.value_at(first + count - 3)
+        let method: Value = vm.value_at(first + count - 2)
+        let how: i32 = vm.value_at(first + count - 1).as_int()
+        if how == DISPOSE_NOW && owes {
+            vm->put(first, Value.int(state & ~DISPOSAL_OWES).bits)
+            vm->set_register(a + 1, TRUE)
+            return
+        }
+        vm->splice_elements(list, count - 3, 3, [])
+        if method.is_undefined() {
+            vm->put(first, Value.int(state | DISPOSAL_OWES).bits)
+            continue
+        }
+        let given: Value!Thrown = vm->call(mut host, method, v, [])
+        let r: Value
+        if given.error == null {
+            r = given
+        } else if how != DISPOSE_THEN_AWAIT {
+            return given.error
+        } else {
+            // `await using` calls it through a function whose promise is rejected with this.
+            r = vm->promise()
+            try vm->reject_thrown(mut host, r, given.error)
+        }
+        if how == DISPOSE_NOW {
+            vm->set_register(a + 1, FALSE)
+            return
+        }
+        vm->put(first, Value.int(state | DISPOSAL_WAITED).bits)
+        if how == DISPOSE_AWAIT || given.error != null {
+            vm->set_register(a, r)
+        }
+        vm->set_register(a + 1, TRUE)
+        return
+    }
+}
+
+// Two mistakes at once: `error` was thrown while `suppressed` was on its way.
+fn (vm: mut Vm)->suppressed_error(cause: Value, suppressed: Value) Value {
+    let e: Value = vm->error_object(vm.intrinsic(Intrinsic.SuppressedErrorPrototype))
+    let first: Key = vm->key("error")
+    vm->put_property(e.cell(), first, cause.bits, HIDDEN)
+    let second: Key = vm->key("suppressed")
+    vm->put_property(e.cell(), second, suppressed.bits, HIDDEN)
+    return e
+}

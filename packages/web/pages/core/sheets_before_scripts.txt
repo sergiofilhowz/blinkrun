@@ -1,0 +1,10 @@
+link	true,rgb(1, 2, 3),1
+two	true,rgb(1, 2, 3),2
+importLink	true,rgb(1, 2, 3),2
+import	true,rgb(1, 2, 3),1
+scriptBefore	true,rgb(1, 2, 3),1
+scriptImport	true,rgb(1, 2, 3),2
+linkImport	true,rgb(1, 2, 3),2
+disabledStyle	true,rgb(1, 2, 3),2
+linkOfImports	true,rgb(1, 2, 3),1
+scriptAfter	true,rgb(1, 2, 3),1 there

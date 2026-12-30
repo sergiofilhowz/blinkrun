@@ -1,0 +1,428 @@
+import jsvm
+import std
+import std::math
+
+// `navigator.locks`: names that one or several scripts of an origin hold, across all tabs and
+// workers of a context.
+
+// A lock that is held or asked for, in the order they were asked for. It stands in `shared.locks`.
+pub struct LockEntry {
+    pub id: u32,
+    pub document: u32,
+    pub origin: String,
+    pub name: String,
+    pub shared: bool,
+    pub held: bool = false,
+}
+
+// What became of a request, for the document that made it.
+pub enum LockAnswer implements std::Equality {
+    Granted,
+    // `ifAvailable`, and it isn't.
+    Refused,
+    // Another took it.
+    Stolen,
+}
+
+pub struct LockNote {
+    pub to: u32,
+    pub id: u32,
+    pub answer: LockAnswer,
+}
+
+// A request of this document.
+pub struct LockWait {
+    pub id: u32,
+    pub name: String,
+    pub shared: bool,
+    pub promise: jsvm::Value,
+    pub callback: jsvm::Value,
+    // What may still take it back, 0 for none.
+    pub signal: u32,
+}
+
+pub struct LockState {
+    pub name: String,
+    pub shared: bool,
+}
+
+pub const STEP_LOCK: u32 = 2024
+
+const STEP_LOCK_ABORT: u32 = 2025
+
+const INTERNAL_LOCK_DONE: u32 = 2020
+
+const INTERNAL_LOCK_FAILED: u32 = 2021
+
+// ---- who holds what ---------------------------------------------------------------------------------------------------------------------
+
+// Whether a request can have the lock now, with all that were made before it at `end`.
+fn (s: Shared).is_lock_free(entry: LockEntry, end: usize) bool {
+    for i in 0..<end {
+        let other: LockEntry = s.locks[i]
+        if other.name == entry.name && other.origin == entry.origin && other.id != entry.id {
+            if !entry.shared || !other.shared {
+                return false
+            }
+        }
+    }
+    return true
+}
+
+// Gives the locks of an origin to those whose turn it is.
+fn (s: mut Shared)->grant_locks() {
+    for i in 0..<s.locks.len() {
+        if !s.locks[i].held && s.is_lock_free(s.locks[i], i) {
+            s.locks[i].held = true
+            s.lock_notes->push(
+                LockNote{ to: s.locks[i].document, id: s.locks[i].id, answer: LockAnswer.Granted },
+            )
+        }
+    }
+}
+
+fn (s: mut Shared)->drop_lock(id: u32) {
+    s.locks->keep_where(fn(it: LockEntry) bool {
+        return it.id != id
+    })
+    s->grant_locks()
+}
+
+// Takes the lock from all that hold it.
+fn (s: mut Shared)->break_locks(origin: String, name: String) {
+    for i in (0..<s.locks.len()).reversed() {
+        if s.locks[i].held && s.locks[i].name == name && s.locks[i].origin == origin {
+            s.lock_notes->push(
+                LockNote{ to: s.locks[i].document, id: s.locks[i].id, answer: LockAnswer.Stolen },
+            )
+            s.locks->remove_at(i)
+        }
+    }
+}
+
+fn (p: mut Page)->send_lock_notes() {
+    if p.shared.lock_notes.len() == 0 {
+        return
+    }
+    let number: u32 = p->page_number()
+    let notes: List<LockNote> = p.shared.lock_notes.clone()
+    p.shared.lock_notes->clear()
+    for note in notes {
+        if note.to == number {
+            p->take_lock_note(note)
+        } else {
+            p.shared.mail->push(Letter.Lock{ to: note.to, note: note })
+        }
+    }
+}
+
+fn (p: mut Page)->take_lock_note(note: LockNote) {
+    p.data.lock_notes->push(note)
+    p->post(STEP_LOCK, 0, 0, jsvm::UNDEFINED)
+}
+
+// The document goes, and lets go of its locks.
+fn (p: mut Page)->leave_locks() {
+    let number: u32 = p.data.number
+    if number == 0 || p.shared.locks.len() == 0 {
+        return
+    }
+    p.shared.locks->keep_where(fn(it: LockEntry) bool {
+        return it.document != number
+    })
+    p.shared->grant_locks()
+    p->send_lock_notes()
+}
+
+// ---- `navigator.locks` ------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->navigator_locks(vm: mut jsvm::Vm) jsvm::Value {
+    return p->single(mut vm, CLASS_LOCK_MANAGER)
+}
+
+// `request(name, callback)` and `request(name, options, callback)`.
+pub fn (p: mut Page)->lock_manager_request(
+    vm: mut jsvm::Vm,
+    args: jsvm::Args,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    if args.count < 2 {
+        return p->fail_type(mut vm, where, "2 arguments required, but only ${args.count} present.")
+    }
+    let name: String = try p->value_text(mut vm, vm.arg(args, 0), where)
+    let place: u32 = math::min(args.count, 3) - 1
+    let options: LockOptions
+    if place == 2 {
+        options = try p->read_lock_options(mut vm, vm.arg(args, 1), where)
+    } else {
+        options = LockOptions{ if_available: false, mode: "exclusive", signal: 0, steal: false }
+    }
+    let callback: jsvm::Value = vm.arg(args, place)
+    if !vm.is_callable(callback) {
+        return p->fail_type(mut vm, where, "parameter ${place + 1} is not of type 'Function'.")
+    }
+    if p.origin.is_opaque() {
+        return p->fail(
+            mut vm,
+            where,
+            "SecurityError",
+            "Access to the Locks API is denied in this context.",
+        )
+    }
+    let wrong: ?String = options.contradiction(name)
+    if wrong != null {
+        return p->fail(mut vm, where, "NotSupportedError", wrong)
+    }
+    let signal: u32 = options.signal
+    if signal != 0 && p.signals.at(signal).aborted {
+        return vm->throw_value(p.signals.at(signal).reason)
+    }
+    let promise: jsvm::Value = vm->promise()
+    let id: u32 = p.shared->take_id()
+    let shared: bool = options.mode == "shared"
+    let handle: u32 = p.data.lock_waits->add(
+        0,
+        LockWait{
+            id: id,
+            name: name.clone(),
+            shared: shared,
+            promise: promise,
+            callback: callback,
+            signal: signal,
+        },
+    )
+    if signal != 0 {
+        p.signals->at(signal).steps->push(Task{ step: STEP_LOCK_ABORT, a: handle, b: id, .. })
+    }
+    p->ask_lock(id, name, shared, options)
+    return promise
+}
+
+fn (o: LockOptions).contradiction(name: String) ?String {
+    if name.starts_with("-") {
+        return "Names cannot start with '-'."
+    }
+    if o.steal && o.if_available {
+        return "The 'steal' and 'ifAvailable' options cannot be used together."
+    }
+    if o.steal && o.mode == "shared" {
+        return "The 'steal' option may only be used with 'exclusive' locks."
+    }
+    if o.signal != 0 && o.steal {
+        return "The 'signal' and 'steal' options cannot be used together."
+    }
+    if o.signal != 0 && o.if_available {
+        return "The 'signal' and 'ifAvailable' options cannot be used together."
+    }
+    return null
+}
+
+fn (p: mut Page)->ask_lock(id: u32, name: String, shared: bool, options: LockOptions) {
+    let origin: String = p.origin.serialize()
+    let document: u32 = p->page_number()
+    if options.steal {
+        p.shared->break_locks(origin, name)
+    }
+    let entry = LockEntry{
+        id: id,
+        document: document,
+        origin: origin.clone(),
+        name: name.clone(),
+        shared: shared,
+        ..
+    }
+    if options.if_available && !p.shared.is_lock_free(entry, p.shared.locks.len()) {
+        p->take_lock_note(LockNote{ to: document, id: id, answer: LockAnswer.Refused })
+        return
+    }
+    if options.steal {
+        // It goes before all that wait.
+        p.shared.locks->insert_at(0, own entry)
+    } else {
+        p.shared.locks->push(own entry)
+    }
+    p.shared->grant_locks()
+    p->send_lock_notes()
+}
+
+// ---- what comes of it -------------------------------------------------------------------------------------------------------------------
+
+fn (p: Page).lock_wait(id: u32) u32 {
+    for handle in p.data.lock_waits.handles() {
+        if p.data.lock_waits.at(handle).id == id {
+            return handle
+        }
+    }
+    return 0
+}
+
+fn (p: mut Page)->hear_lock(vm: mut jsvm::Vm) {
+    let note: ?LockNote = p.data.lock_notes->pop_first()
+    if note == null {
+        return
+    }
+    let handle: u32 = p.lock_wait(note.id)
+    if handle == 0 {
+        // A signal took it back meanwhile.
+        if note.answer == LockAnswer.Granted {
+            p.shared->drop_lock(note.id)
+            p->send_lock_notes()
+        }
+        return
+    }
+    let promise: jsvm::Value = p.data.lock_waits.at(handle).promise
+    if note.answer == LockAnswer.Stolen {
+        p.data.lock_waits->remove(handle)
+        let reason: jsvm::Value = p->dom_exception(
+            mut vm,
+            "AbortError",
+            "Lock broken by another request with the 'steal' option.",
+        )
+        p->settle_wait(mut vm, promise, reason, true)
+        return
+    }
+    let done: !jsvm::Thrown = p->run_lock(mut vm, handle, note.answer == LockAnswer.Granted)
+    if done.error != null {
+        let reason: jsvm::Value = vm->take_exception()
+        p->end_lock(mut vm, handle, note.id, reason, true)
+    }
+}
+
+// Calls back with the lock, or with null; it is held until what comes back is settled.
+fn (p: mut Page)->run_lock(vm: mut jsvm::Vm, handle: u32, granted: bool) !jsvm::Thrown {
+    let wait: LockWait = p.data.lock_waits.at(handle)
+    let callback: jsvm::Value = wait.callback
+    let id: u32 = wait.id
+    // From here on the signal has no say.
+    p.data.lock_waits->at(handle).signal = 0
+    let given: jsvm::Value
+    if granted {
+        let state = LockState{
+            name: p.data.lock_waits.at(handle).name.clone(),
+            shared: p.data.lock_waits.at(handle).shared,
+        }
+        let made: u32 = p.data.locks->add(CLASS_LOCK, own state)
+        given = p->wrap_lock(mut vm, made)
+    } else {
+        given = jsvm::NULL
+    }
+    let back: jsvm::Value = try vm->call(mut p, callback, jsvm::UNDEFINED, [given])
+    let promise: jsvm::Value = try vm->promise_of(mut p, back)
+    try vm->then_native(
+        mut p,
+        promise,
+        internal_id(INTERNAL_LOCK_DONE),
+        internal_id(INTERNAL_LOCK_FAILED),
+        jsvm::Value.number(f64(id)),
+    )
+}
+
+fn (p: mut Page)->lock_step(vm: mut jsvm::Vm, internal: u32, args: jsvm::Args) {
+    let id = u32(vm.arg(args, 1).as_number())
+    let handle: u32 = p.lock_wait(id)
+    if handle != 0 {
+        p->end_lock(mut vm, handle, id, vm.arg(args, 0), internal == INTERNAL_LOCK_FAILED)
+    }
+}
+
+fn (p: mut Page)->end_lock(
+    vm: mut jsvm::Vm,
+    handle: u32,
+    id: u32,
+    value: jsvm::Value,
+    fails: bool,
+) {
+    let promise: jsvm::Value = p.data.lock_waits.at(handle).promise
+    p.data.lock_waits->remove(handle)
+    p.shared->drop_lock(id)
+    p->send_lock_notes()
+    p->settle_wait(mut vm, promise, value, fails)
+}
+
+// The signal takes back a request that has no lock yet.
+fn (p: mut Page)->abort_lock(vm: mut jsvm::Vm, handle: u32, id: u32) {
+    if !p.data.lock_waits.holds(handle) || p.data.lock_waits.at(handle).id != id {
+        return
+    }
+    let signal: u32 = p.data.lock_waits.at(handle).signal
+    if signal != 0 {
+        let reason: jsvm::Value = p.signals.at(signal).reason
+        p->end_lock(mut vm, handle, id, reason, true)
+    }
+}
+
+pub fn (p: mut Page)->lock_manager_query(vm: mut jsvm::Vm, where: u32) jsvm::Value!jsvm::Thrown {
+    if p.origin.is_opaque() {
+        return p->fail(
+            mut vm,
+            where,
+            "SecurityError",
+            "Access to the Locks API is denied in this context.",
+        )
+    }
+    let result: jsvm::Value = vm->object()
+    for held in [true, false] {
+        let list: jsvm::Value = p->list_locks(mut vm, held)
+        let name: String
+        if held {
+            name = "held"
+        } else {
+            name = "pending"
+        }
+        vm->define(result, vm->key(name), list, jsvm::PLAIN)
+    }
+    return p->promise_soon(mut vm, result)
+}
+
+fn (p: mut Page)->list_locks(vm: mut jsvm::Vm, held: bool) jsvm::Value {
+    let origin: String = p.origin.serialize()
+    var items = List<jsvm::Value>.new()
+    for i in 0..<p.shared.locks.len() {
+        if p.shared.locks[i].held != held || p.shared.locks[i].origin != origin {
+            continue
+        }
+        let client: String = p->uuid_of_client(p.shared.locks[i].document)
+        let mode: String
+        if p.shared.locks[i].shared {
+            mode = "shared"
+        } else {
+            mode = "exclusive"
+        }
+        let entry: jsvm::Value = vm->object()
+        vm->define(entry, vm->key("clientId"), vm->string(client), jsvm::PLAIN)
+        vm->define(entry, vm->key("mode"), vm->string(mode), jsvm::PLAIN)
+        vm->define(entry, vm->key("name"), vm->string(p.shared.locks[i].name), jsvm::PLAIN)
+        items->push(entry)
+    }
+    return vm->array(items)
+}
+
+pub fn (p: mut Page)->wrap_lock_manager(vm: mut jsvm::Vm, _: u32) jsvm::Value {
+    return p->single(mut vm, CLASS_LOCK_MANAGER)
+}
+
+pub fn (p: mut Page)->wrap_lock(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.data.locks->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_lock(handle: u32) {
+    p.data.locks->remove(handle)
+}
+
+pub fn (p: Page).lock_mode(this: u32) String {
+    if p.data.locks.at(this).shared {
+        return "shared"
+    }
+    return "exclusive"
+}
+
+fn (p: Page).mark_locks(marker: mut jsvm::Marker) {
+    for handle in p.data.lock_waits.handles() {
+        let wait: LockWait = p.data.lock_waits.at(handle)
+        marker->mark(wait.promise)
+        marker->mark(wait.callback)
+        if wait.signal != 0 {
+            marker->mark(p.signals.object(wait.signal))
+        }
+    }
+}

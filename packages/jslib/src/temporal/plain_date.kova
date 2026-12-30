@@ -1,0 +1,260 @@
+import jsvm
+import jslib::builtins
+
+// `Temporal.PlainDate`.
+
+pub fn install_plain_date(vm: mut Vm, temporal: Value) {
+    let k: Class = new_kind(mut vm, temporal, C_DATE, 3, date_constructor, date_from)
+    builtins::method(mut vm, k.constructor, "compare", 2, date_compare)
+    let p: Value = k.prototype
+    field_getters(
+        mut vm,
+        p,
+        C_DATE,
+        [
+            "era",
+            "eraYear",
+            "calendarId",
+            "year",
+            "month",
+            "monthCode",
+            "day",
+            "dayOfWeek",
+            "dayOfYear",
+            "weekOfYear",
+            "yearOfWeek",
+            "daysInWeek",
+            "daysInMonth",
+            "daysInYear",
+            "monthsInYear",
+            "inLeapYear",
+        ],
+    )
+    builtins::method(mut vm, p, "toPlainYearMonth", 0, date_to_year_month)
+    builtins::method(mut vm, p, "toPlainMonthDay", 0, date_to_month_day)
+    builtins::method(mut vm, p, "add", 1, date_add)
+    builtins::method(mut vm, p, "subtract", 1, date_subtract)
+    builtins::method(mut vm, p, "with", 1, date_with)
+    builtins::method(mut vm, p, "withCalendar", 1, date_with_calendar)
+    builtins::method(mut vm, p, "until", 1, date_until)
+    builtins::method(mut vm, p, "since", 1, date_since)
+    builtins::method(mut vm, p, "equals", 1, date_equals)
+    builtins::method(mut vm, p, "toPlainDateTime", 0, date_to_date_time)
+    builtins::method(mut vm, p, "toZonedDateTime", 1, date_to_zoned)
+    builtins::method(mut vm, p, "toString", 0, date_to_string)
+    builtins::method(mut vm, p, "toLocaleString", 0, builtins::needs_intl)
+    builtins::method(mut vm, p, "toJSON", 0, date_to_json)
+    finish_kind(mut vm, k, C_DATE)
+}
+
+fn date_constructor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    try check_new(mut vm, args, C_DATE)
+    let year: i64 = try part_arg(mut vm, mut host, args, 0, NEEDED)
+    let month: i64 = try part_arg(mut vm, mut host, args, 1, NEEDED)
+    let day: i64 = try part_arg(mut vm, mut host, args, 2, NEEDED)
+    let c: Calendar = try calendar_arg(mut vm, vm.arg(args, 3))
+    let days: i64 = try valid_days(mut vm, year, month, day)
+    return try constructed(mut vm, mut host, args, try new_date(mut vm, days, c))
+}
+
+// The days of a date that has to be in the ISO calendar.
+pub fn valid_days(vm: mut Vm, year: i64, month: i64, day: i64) i64!Thrown {
+    if month < 1 || month > 12 || day < 1 || day > days_in_month(year, month) {
+        return fail(mut vm, "Invalid ISO date.")
+    }
+    return Day{ year: year, month: month, day: day }.days()
+}
+
+fn date_from(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: Value = vm.arg(args, 0)
+    let d: Dated = try to_date(mut vm, mut host, v, vm.arg(args, 1), "Temporal.PlainDate.from")
+    return try new_date(mut vm, d.days, d.calendar)
+}
+
+fn date_arg(vm: mut Vm, host: mut Host, args: Args, i: u32) Dated!Thrown {
+    return try to_date(mut vm, mut host, vm.arg(args, i), NO_OPTIONS, "")
+}
+
+fn date_compare(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let a: Dated = try date_arg(mut vm, mut host, args, 0)
+    let b: Dated = try date_arg(mut vm, mut host, args, 1)
+    return jsvm::Value.int(sign_of(a.days - b.days))
+}
+
+fn this_date(vm: mut Vm, host: mut Host, args: Args, name: String) Dated!Thrown {
+    let v: Value = try receiver(mut vm, mut host, args, C_DATE, name)
+    return dated(vm, v)
+}
+
+fn date_to_year_month(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let d: Dated = try this_date(mut vm, mut host, args, "toPlainYearMonth")
+    return try new_year_month(mut vm, d.calendar.month_start(d.days), d.calendar)
+}
+
+fn date_to_month_day(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let d: Dated = try this_date(mut vm, mut host, args, "toPlainMonthDay")
+    let f: Fields = d.calendar.fields_of(d.days, F_MONTH | F_DAY)
+    let days: i64 = try f.month_day(mut vm, d.calendar, false)
+    return try new_month_day(mut vm, days, d.calendar)
+}
+
+fn date_add(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try date_plus(mut vm, mut host, args, "add")
+}
+
+fn date_subtract(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try date_plus(mut vm, mut host, args, "subtract")
+}
+
+// The duration of an `add` or `subtract`, turned round for the second.
+pub fn duration_arg(vm: mut Vm, host: mut Host, args: Args, name: String) Duration!Thrown {
+    let d: Duration = try to_duration(mut vm, mut host, vm.arg(args, 0))
+    if name == "subtract" {
+        return -d
+    }
+    return d
+}
+
+fn date_plus(vm: mut Vm, host: mut Host, args: Args, name: String) Value!Thrown {
+    let d: Dated = try this_date(mut vm, mut host, args, name)
+    let duration: Duration = try duration_arg(mut vm, mut host, args, name)
+    let bag: Value = try options_object(mut vm, vm.arg(args, 1), "overflow")
+    let who: String = "Temporal.PlainDate.prototype.${name}"
+    let reject: bool = try rejects(mut vm, mut host, bag, who)
+    let days: ?i64 = d.calendar.add(d.days, duration.without_time(), reject)
+    if days == null {
+        return date_out_of_range(mut vm)
+    }
+    return try new_date(mut vm, days, d.calendar)
+}
+
+fn date_with(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let d: Dated = try this_date(mut vm, mut host, args, "with")
+    let v: Value = vm.arg(args, 0)
+    try check_bag(mut vm, mut host, v)
+    let c: Calendar = d.calendar
+    var f: Fields = c.fields_of(d.days, F_DATE)
+    let bag: Fields = try read_fields(mut vm, mut host, v, c, F_DATE | F_PARTIAL)
+    f->merge(c, bag)
+    let options: Value = try options_object(mut vm, vm.arg(args, 1), "overflow")
+    let who: String = "Temporal.PlainDate.prototype.with"
+    let reject: bool = try rejects(mut vm, mut host, options, who)
+    let days: i64 = try f.days(mut vm, c, F_DATE, reject)
+    return try new_date(mut vm, days, c)
+}
+
+fn date_with_calendar(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let d: Dated = try this_date(mut vm, mut host, args, "withCalendar")
+    let c: Calendar = try to_calendar(mut vm, vm.arg(args, 0))
+    return try new_date(mut vm, d.days, c)
+}
+
+fn date_until(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try date_difference(mut vm, mut host, args, "until")
+}
+
+fn date_since(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try date_difference(mut vm, mut host, args, "since")
+}
+
+pub fn same_calendar(vm: mut Vm, a: Calendar, b: Calendar) !Thrown {
+    if a != b {
+        return vm->throw_range("Mismatched calendars.")
+    }
+}
+
+// The duration object of a difference; `since` is `until` from the other side.
+pub fn difference_object(vm: mut Vm, d: Internal, largest: i32, since: bool) Value!Thrown {
+    let out: Duration = d.split(largest)
+    if since {
+        return try new_duration(mut vm, -out)
+    }
+    return try new_duration(mut vm, out)
+}
+
+fn date_difference(vm: mut Vm, host: mut Host, args: Args, name: String) Value!Thrown {
+    let d: Dated = try this_date(mut vm, mut host, args, name)
+    let other: Dated = try date_arg(mut vm, mut host, args, 0)
+    try same_calendar(mut vm, d.calendar, other.calendar)
+    let bag: Value = try options_object(mut vm, vm.arg(args, 1), "largestUnit")
+    let since: bool = name == "since"
+    let who: String = "Temporal.PlainDate.prototype.${name}"
+    let round: RoundTo = try difference_settings(mut vm, mut host, bag, since, YEAR, DAY, DAY, who)
+    var out = Internal{ date: DateDuration{ .. }, time: Span.zero() }
+    if d.days != other.days {
+        out.date = d.calendar.until(d.days, other.days, round.largest)
+        if round.smallest != DAY || round.increment != 1 {
+            let to = Moment{ days: other.days, time: 0 }
+            out = try d.origin().rounded(mut vm, out, to.as_utc(), round)
+        }
+    }
+    return try difference_object(mut vm, out, DAY, since)
+}
+
+fn date_equals(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let d: Dated = try this_date(mut vm, mut host, args, "equals")
+    let other: Dated = try date_arg(mut vm, mut host, args, 0)
+    return jsvm::Value.boolean(d.days == other.days && d.calendar == other.calendar)
+}
+
+fn date_to_date_time(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let d: Dated = try this_date(mut vm, mut host, args, "toPlainDateTime")
+    let time: i64 = try optional_time(mut vm, mut host, vm.arg(args, 0))
+    return try new_date_time(mut vm, Moment{ days: d.days, time: time }, d.calendar)
+}
+
+// A time that is midnight when it isn't given.
+pub fn optional_time(vm: mut Vm, host: mut Host, v: Value) i64!Thrown {
+    if v.is_undefined() {
+        return 0
+    }
+    return try to_time(mut vm, mut host, v, NO_OPTIONS, "")
+}
+
+fn date_to_zoned(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let d: Dated = try this_date(mut vm, mut host, args, "toZonedDateTime")
+    let item: Value = vm.arg(args, 0)
+    var zone_like: Value = item
+    let time: Value
+    if item.is_object() && !is_kind(vm, item, C_ZONED) {
+        zone_like = try vm->get_named(mut host, item, "timeZone")
+        if zone_like.is_undefined() {
+            zone_like = item
+        }
+    }
+    let zone: TimeZone = try to_zone(mut vm, zone_like)
+    if item.is_object() && !is_kind(vm, item, C_ZONED) {
+        time = try vm->get_named(mut host, item, "plainTime")
+    } else {
+        time = jsvm::UNDEFINED
+    }
+    if time.is_undefined() {
+        return try new_zoned(mut vm, zone.start_of_day(vm, d.days), zone, d.calendar)
+    }
+    let local = Moment{ days: d.days, time: try to_time(mut vm, mut host, time, NO_OPTIONS, "") }
+    if !local.is_in_limits() {
+        return date_out_of_range(mut vm)
+    }
+    let at: Span = try instant_in(mut vm, zone, local, COMPATIBLE)
+    return try new_zoned(mut vm, at, zone, d.calendar)
+}
+
+fn date_to_string(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let d: Dated = try this_date(mut vm, mut host, args, "toString")
+    let bag: Value = try options_object(mut vm, vm.arg(args, 0), "calendarName")
+    let who: String = "Temporal.PlainDate.prototype.toString"
+    let show: usize = try calendar_name(mut vm, mut host, bag, who)
+    return vm->string(d.text(show))
+}
+
+pub fn (d: Dated).text(show: usize) String {
+    var out = ""
+    push_date(mut out, d.days)
+    push_calendar(mut out, d.calendar, show)
+    return out
+}
+
+fn date_to_json(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let d: Dated = try this_date(mut vm, mut host, args, "toJSON")
+    return vm->string(d.text(CALENDAR_AUTO))
+}

@@ -1,0 +1,131 @@
+import jsvm
+import std::testing
+
+// 3 by 2 px, the first of them red, as Chromium writes it.
+const SMALL_PNG: String = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAYAAACddGYaAAAAGElEQVR4AWL6z8AARAxgwMTIwABEDGAAAAAA//93aMUvAAAABklEQVQDAC9OAgV2a+LBAAAAAElFTkSuQmCC"
+
+fn (s: mut Stage)->element(name: String) jsvm::Value {
+    let document: jsvm::Value = s->global("document")
+    let text: jsvm::Value = s->text(name)
+    return s->call(document, "createElement", [text])
+}
+
+// A script ends, with its microtasks, and then the tasks run.
+fn (s: mut Stage)->run_all() {
+    s.tab.page->after_task(mut s.tab.vm)
+    s->settle()
+}
+
+fn (s: mut Stage)->heard_after() List<jsvm::Value> {
+    s->run_all()
+    return s->heard()
+}
+
+test "an image loads" {
+    var s = Stage.at("https://a.test/")
+    let image: jsvm::Value = s->make("Image", [])
+    s->listen(image, "load")
+    s->listen(image, "error")
+    testing::expect(s->shown(image, "complete") == "true")
+    s->set(image, "src", SMALL_PNG)
+    testing::expect(s->shown(image, "complete") == "false")
+    let promise: jsvm::Value = s->call(image, "decode", [])
+    let heard: List<jsvm::Value> = s->heard_after()
+    testing::expect(heard.len() == 1)
+    testing::expect(s->shown(heard[0], "type") == "load")
+    testing::expect(s->shown(image, "complete") == "true")
+    testing::expect(s->shown(image, "naturalWidth") == "3")
+    testing::expect(s->shown(image, "naturalHeight") == "2")
+    testing::expect(s->shown(image, "currentSrc") == SMALL_PNG)
+    testing::expect(s.tab.vm.promise_result(promise).is_undefined())
+    // Drawn, it is what the file says.
+    let it: Painted = s->canvas(8, 8)
+    s->call(it.context, "drawImage", [image, jsvm::Value.int(5), jsvm::Value.int(7)])
+    testing::expect(s->unlike(it, "", "00000000*61 ff0000ff 00000000*2", 0) == "")
+}
+
+test "an image that is none" {
+    var s = Stage.at("https://a.test/")
+    let image: jsvm::Value = s->element("img")
+    s->listen(image, "load")
+    s->listen(image, "error")
+    s->set(image, "src", "data:image/png;base64,AAAA")
+    let heard: List<jsvm::Value> = s->heard_after()
+    testing::expect(heard.len() == 1)
+    testing::expect(s->shown(heard[0], "type") == "error")
+    testing::expect(s->shown(image, "complete") == "true")
+    testing::expect(s->shown(image, "naturalWidth") == "0")
+    let it: Painted = s->canvas(1, 1)
+    let zero = jsvm::Value.int(0)
+    let error: jsvm::Value = s->call(it.context, "drawImage", [image, zero, zero])
+    let wanted = "InvalidStateError: Failed to execute 'drawImage' on 'CanvasRenderingContext2D': The HTMLImageElement provided is in the 'broken' state."
+    testing::expect(s->show(error) == wanted)
+}
+
+// The address of the only image there is. Nothing answers here, and until then `currentSrc` tells
+// nothing.
+fn (s: Stage).asked_for() String {
+    for entry in s.tab.page.graphics.images.elements.entries() {
+        return entry.value.address.clone()
+    }
+    return ""
+}
+
+test "the source that fits" {
+    var s = Stage.at("https://a.test/dir/page")
+    let image: jsvm::Value = s->element("img")
+    s->set(image, "src", "fallback.png")
+    s->set(image, "srcset", "a.png 400w, b.png 800w, c.png 1600w")
+    s->set(image, "sizes", "(max-width: 600px) 50vw, 700px")
+    s->run_all()
+    testing::expect(s.asked_for() == "https://a.test/dir/b.png")
+    s->set(image, "sizes", "calc(20vw + 100px)")
+    s->run_all()
+    testing::expect(s.asked_for() == "https://a.test/dir/a.png")
+    s->set(image, "srcset", "one.png, two.png 2x")
+    s->run_all()
+    testing::expect(s.asked_for() == "https://a.test/dir/one.png")
+}
+
+// A frame of the tab, as whoever runs it makes it.
+fn (s: mut Stage)->whole_frame() {
+    s->pass(20.0)
+    s.tab->render(s.tab.page.clock.time())
+    s->run_all()
+}
+
+test "a picture for the dark, and one that isn't there for wide windows" {
+    var s = Stage.of(
+        "<picture><source id=s media='(prefers-color-scheme: dark)' srcset='${SMALL_PNG}'><img id=i></picture>",
+    )
+    s->run_all()
+    let image: jsvm::Value = s->node("i")
+    for kind in ["load", "error"] {
+        s->listen(image, kind)
+    }
+    testing::expect(s->shown(image, "naturalWidth") == "0")
+    s.tab->set_media(Media{ color_scheme: ColorScheme.Dark, .. })
+    s->whole_frame()
+    testing::expect(s->shown(image, "naturalWidth") == "3")
+    testing::expect(s->heard().len() == 1)
+    s.tab->set_media(Media{ .. })
+    s->whole_frame()
+    testing::expect(s->shown(image, "naturalWidth") == "0")
+    // Nobody hears of a failure that the window brought.
+    let source: jsvm::Value = s->node("s")
+    s->set(source, "media", "(min-width: 2000px)")
+    s->set(source, "srcset", "data:image/png,x")
+    s->run_all()
+    s.tab->set_viewport(Size{ width: 2100.0, height: 800.0 })
+    s->whole_frame()
+    testing::expect(s->shown(image, "currentSrc") == "data:image/png,x")
+    testing::expect(s->heard().len() == 0)
+}
+
+test "loading says auto where nothing better is said" {
+    var s = Shelf.of("<img>")
+    let said: String = s->after(
+        "(i => [i.loading, (i.loading = 'x', i.loading), (i.loading = 'EAGER', i.loading), i.getAttribute('loading'), (i.loading = 'Lazy', i.loading)].join())(document.querySelector('img'))",
+    )
+    testing::expect(said == "auto,auto,eager,EAGER,lazy|")
+}

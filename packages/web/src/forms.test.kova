@@ -1,0 +1,168 @@
+import dom::html
+import dom::names
+import jsvm
+import std::testing
+
+// What Chromium 145 gave for the same pages, asked through tools/oracle.
+
+// A page with some HTML, its engine without a library: no script runs here.
+struct Fixture {
+    vm: jsvm::Vm,
+    page: Page,
+}
+
+fn Fixture.of(markup: String) Fixture {
+    var made = Fixture{
+        vm: jsvm::Vm.new(jsvm::Config{ heap_bytes: 1 << 26, stack_values: 1 << 14 }),
+        page: Page.new(1, TabOptions{ .. }),
+    }
+    let document: u32 = made.page.document
+    html::parse(mut made.page.dom, document, markup, true)
+    made->settle()
+    return made
+}
+
+// What the core does after every native.
+fn (f: mut Fixture)->settle() {
+    f.page->changed(mut f.vm)
+}
+
+fn (f: Fixture).id(name: String) u32 {
+    let atom: u32 = f.page.dom.atoms.find(name)
+    return f.page.dom.element_by_id(f.page.document, atom)
+}
+
+fn (f: mut Fixture)->set(name: String, attribute: u32, value: String) {
+    let node: u32 = f.id(name)
+    f.page.dom->set_attribute(node, attribute, value.clone())
+    f->settle()
+}
+
+fn value_of(markup: String) String {
+    let f = Fixture.of(markup)
+    return f.page.field_value(f.id("a"))
+}
+
+fn message_of(markup: String) String {
+    let f = Fixture.of(markup)
+    return f.page.validation_message(f.id("a"))
+}
+
+test "values are cleaned as their type says" {
+    testing::expect(value_of("<input id=a type=number value='1.'>") == "")
+    testing::expect(value_of("<input id=a type=number value='+1'>") == "")
+    testing::expect(value_of("<input id=a type=number value='-0'>") == "-0")
+    testing::expect(value_of("<input id=a type=number value='1E+5'>") == "1E+5")
+    testing::expect(value_of("<input id=a type=number value='1e400'>") == "")
+    testing::expect(value_of("<input id=a type=range value=33.3>") == "33.3")
+    testing::expect(value_of("<input id=a type=range>") == "50")
+    testing::expect(value_of("<input id=a type=color value='#ABCDEF'>") == "#abcdef")
+    testing::expect(value_of("<input id=a type=color value=red>") == "#000000")
+    testing::expect(value_of("<input id=a type=email value=' a@b '>") == "a@b")
+    testing::expect(
+        value_of("<input id=a type=datetime-local value='2020-01-02 03:04:00.100'>")
+        == "2020-01-02T03:04:00.1",
+    )
+    testing::expect(value_of("<input id=a type=submit>") == "")
+    testing::expect(value_of("<input id=a type=checkbox>") == "on")
+    testing::expect(value_of("<textarea id=a>\nx\r\ny</textarea>") == "x\ny")
+}
+
+test "a field that a script wrote no longer follows its attribute" {
+    var f = Fixture.of("<input id=a value=one>")
+    let a: u32 = f.id("a")
+    f->set("a", names::VALUE, "two")
+    testing::expect(f.page.field_value(a) == "two")
+    f.page->put_value(a, "three", CaretAfter.End)
+    testing::expect(f.page.field_selection(a).start == 5)
+    f->set("a", names::VALUE, "four")
+    testing::expect(f.page.field_value(a) == "three")
+    f.page->reset_control(a)
+    testing::expect(f.page.field_value(a) == "four")
+}
+
+test "one radio button of a group is on" {
+    var f = Fixture.of(
+        "<form><input type=radio name=r id=a checked><input type=radio name=r id=b checked><input type=radio name=s id=c checked></form>",
+    )
+    testing::expect(!f.page.is_checked(f.id("a")) && f.page.is_checked(f.id("b")))
+    f->set("c", names::NAME, "r")
+    testing::expect(!f.page.is_checked(f.id("b")) && f.page.is_checked(f.id("c")))
+    f.page->set_html_input_element_checked(f.id("a"), true)
+    testing::expect(f.page.is_checked(f.id("a")) && !f.page.is_checked(f.id("c")))
+}
+
+test "a select shows its first option that is on" {
+    var f = Fixture.of(
+        "<select id=a><option disabled>x<option id=y>y<option id=z value=Z>z</select><select id=b size=3><option>x</select>",
+    )
+    let a: u32 = f.id("a")
+    testing::expect(f.page.html_select_element_selected_index(a) == 1)
+    testing::expect(f.page.html_select_element_selected_index(f.id("b")) == -1)
+    f.page->set_html_select_element_value(a, "Z")
+    testing::expect(f.page.chosen_option(a) == f.id("z"))
+    let z: u32 = f.id("z")
+    f.page.dom->remove(z)
+    f->settle()
+    testing::expect(f.page.chosen_option(a) == f.id("y"))
+    f.page->set_html_select_element_value(a, "nothing")
+    testing::expect(f.page.html_select_element_selected_index(a) == -1)
+}
+
+test "whose form a control belongs to" {
+    let f = Fixture.of(
+        "<form id=f><input id=a><button id=b form=g></button></form><form id=g></form><label id=l for=a></label><input id=c form=f>",
+    )
+    testing::expect(f.page.form_of(f.id("a")) == f.id("f"))
+    testing::expect(f.page.form_of(f.id("b")) == f.id("g"))
+    testing::expect(f.page.controls_of(f.id("f"), false).len() == 2)
+    testing::expect(f.page.labeled_by(f.id("l")) == f.id("a"))
+}
+
+test "Chromium's messages" {
+    testing::expect(message_of("<input id=a required>") == "Please fill out this field.")
+    testing::expect(
+        message_of("<input id=a type=number value=5 max=3>")
+        == "Value must be less than or equal to 3.",
+    )
+    testing::expect(
+        message_of("<input id=a type=number value=5 step=2 min=0>")
+        == "Please enter a valid value. The two nearest valid values are 4 and 6.",
+    )
+    testing::expect(
+        message_of("<input id=a type=email value=a>")
+        == "Please include an '@' in the email address. 'a' is missing an '@'.",
+    )
+    testing::expect(message_of("<input id=a type=url value=a>") == "Please enter a URL.")
+    testing::expect(
+        message_of("<input id=a pattern=[0-9]+ value=a>") == "Please match the requested format.",
+    )
+    testing::expect(
+        message_of("<input id=a type=date value=2020-01-03 max=2020-01-02>")
+        == "Value must be 01/02/2020 or earlier.",
+    )
+    testing::expect(
+        message_of("<input id=a type=checkbox required>")
+        == "Please check this box if you want to proceed.",
+    )
+    testing::expect(
+        message_of("<select id=a required><option value=''>x</select>")
+        == "Please select an item in the list.",
+    )
+    testing::expect(message_of("<input id=a required disabled>") == "")
+}
+
+test "what a form sends" {
+    var f = Fixture.of(
+        "<form id=f><input name=a value='1 &amp; 2'><input name=b disabled><input type=checkbox name=c checked><input type=checkbox name=d><select name=e><option>x y</select><textarea name=t>l\nm</textarea><button name=go value=1 id=go></button><button name=no></button></form>",
+    )
+    let entries: List<FormEntry>!jsvm::Thrown = f.page->collect_entries(
+        mut f.vm,
+        f.id("f"),
+        f.id("go"),
+    )
+    if entries.error != null {
+        panic("the entries threw")
+    }
+    testing::expect(f.page.encode_plainly(f.vm, entries) == "a=1+%26+2&c=on&e=x+y&t=l%0D%0Am&go=1")
+}

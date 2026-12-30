@@ -1,0 +1,146 @@
+import jsvm
+import jslib
+import net::bodies
+import play::os
+import std
+
+// The program `blinkrun`: one process that reads the config, finds the tests and gives them out,
+// and processes of the same file that run them. What the arguments mean is the library's business.
+
+const MAIN: String = "blinkrun:main.ts"
+
+// How many bytes of answers the contexts of a process share. A test's server is asked each time
+// whether they still hold.
+const SHARED_BODIES: usize = 64 << 20
+
+// "NAME=value" for each variable of this process.
+fn variables_of_process() List<String> {
+    var out = List<String>.new()
+    let bytes: List<u8>!os::OsError = os::read_file("/proc/self/environ")
+    if bytes.error != null {
+        return out
+    }
+    for part in String.from(bytes.clone()).split("\0") {
+        if part != "" {
+            out->push(part.clone())
+        }
+    }
+    return out
+}
+
+// Without a project around, the user's own cache keeps the compiled code.
+fn own_cache(variables: []String) String {
+    let there: String = variable(variables, "XDG_CACHE_HOME") ?? ""
+    if there != "" {
+        return "${there}/blinkrun"
+    }
+    return "${os::home_directory()}/.cache/blinkrun"
+}
+
+// What tells this build of the program from another: compiled code is good for one build only.
+fn stamp_of(program: String, version: String) String {
+    let found: ?os::FileStat!os::OsError = os::stat(program, true)
+    if found.error != null || found == null {
+        return version.clone()
+    }
+    return "${version}-${found.size}-${found.mtime}"
+}
+
+pub fn run_program(args: []String, version: String, io: std::Io) {
+    run_realm(args, version, MAIN, io)
+}
+
+// The file named first instead of the test runner.
+pub fn run_file(args: []String, version: String, io: std::Io) {
+    let main: String
+    if args.len() > 1 {
+        main = args[1].clone()
+    } else {
+        main = MAIN
+    }
+    run_realm(args, version, main, io)
+}
+
+fn run_realm(args: []String, version: String, main: String, io: std::Io) {
+    let is_worker: bool = args.len() > 1 && args[1] == WORKER_FLAG
+    let role: Role
+    var arguments = List<String>.new()
+    if is_worker {
+        role = Role.Worker
+    } else {
+        role = Role.Main
+        for arg in args[1..] {
+            arguments->push(arg.clone())
+        }
+    }
+    var h: Host = Host.new(role)
+    if is_worker {
+        // Nobody else would end a worker whose page never stops, once its runner was killed.
+        os::follow_parent()
+        // The old standard output carries the messages; what a test prints by mistake must not get
+        // between them.
+        let messages: i32!os::OsError = os::take_stdout()
+        if messages.error == null {
+            h.parent = messages
+        }
+    }
+    let program: String!os::OsError = os::real_path("/proc/self/exe")
+    let file: String
+    if program.error == null {
+        file = program.clone()
+    } else {
+        file = "blinkrun"
+    }
+    let variables: List<String> = variables_of_process()
+    let here: String!os::OsError = os::working_directory()
+    let from: String
+    if here.error == null {
+        from = here.clone()
+    } else {
+        from = ""
+    }
+    // For a project that can't be written to.
+    h.modules.cache = variable(variables, "BLINKRUN_CACHE") ?? ""
+    if h.modules.cache == "" {
+        h.modules.cache = cache_directory(from)
+    }
+    if h.modules.cache == "" {
+        h.modules.cache = own_cache(variables)
+    }
+    h.modules.stamp = stamp_of(file, version)
+    h.modules.shows_library = variables.contains("BLINKRUN_DEBUG=1")
+    h.traces = variables.contains("BLINKRUN_TRACE=1")
+    h.browser.traces = h.traces
+    let folder: ?String = variable(variables, "BLINKRUN_JOURNAL")
+    h.browser->keep_journal(folder)
+    // To look for mistakes: a collection after so many words, and freed cells made useless.
+    let strain: u32 = u32.parse(variable(variables, "BLINKRUN_STRAIN") ?? "") ?? 0
+    h.browser.strain = strain
+    if !variables.contains("BLINKRUN_SHARED_BODIES=0") {
+        h.browser.ways.bodies = bodies::Bodies.new(SHARED_BODIES)
+    }
+    var vm: jsvm::Vm = jslib::template()
+    if strain != 0 {
+        vm->set_strain(strain)
+    }
+    vm.library.locale = locale_of(variables)
+    vm.library.time_zone = time_zone_of(variables)
+    h.time_zone = vm.library.time_zone.clone()
+    h.font_folders = font_folders(variables)
+    h->install(
+        mut vm,
+        Start{
+            arguments: arguments,
+            environment: variables,
+            program: file,
+            version: version.clone(),
+        },
+    )
+    h->run(mut vm, main, std::Stop.new(), io)
+    // Nothing more can happen: as Node ends, with the `exit` event and the code that was set.
+    let process: jsvm::Value = field(mut vm, vm.global(), "process")
+    let leave: jsvm::Value = field(mut vm, process, "exit")
+    if vm.is_callable(leave) {
+        h->call(mut vm, leave, [])
+    }
+}

@@ -1,0 +1,229 @@
+// The code of classes.
+
+const PRIVATE_FIELD: u32 = 0
+
+const PRIVATE_METHOD: u32 = 1
+
+const PRIVATE_GET: u32 = 2
+
+const PRIVATE_SET: u32 = 3
+
+fn private_kind(op: u8) u32 {
+    match op {
+        PROPERTY_GET => return PRIVATE_GET
+        PROPERTY_SET => return PRIVATE_SET
+        PROPERTY_METHOD => return PRIVATE_METHOD
+        _ => return PRIVATE_FIELD
+    }
+}
+
+// What variable `v`, + 1, of a class names: a field, 1 a method or accessor, 2 a static one.
+fn (g: Generator).private_sort(c: Class, v: u32) u32 {
+    for i in 0..<g.list_length(c.members) {
+        let x: Node = g.node(g.item(c.members, i))
+        if x.op != PROPERTY_KEY && x.c != 0 && g.node(x.a).b == v {
+            return 1 + u32((x.flags & NF_STATIC) != 0)
+        }
+    }
+    return 0
+}
+
+fn (g: mut Generator)->class_value(id: u32, to: u32) {
+    let c: Class = g.p.classes[usize(id)]
+    let m: Mark = g.marked()
+    // The class, its prototype, what it extends.
+    let class: u32 = g->take(3)
+    g->make_cell(c.scope)
+    g->place_variables(c.scope)
+    var next: u32 = g.p.scopes[usize(c.scope)].first
+    for next != 0 {
+        let v: Variable = g.p.variables[usize(next - 1)]
+        if v.kind == VAR_PRIVATE {
+            let r: u32 = g->take(1)
+            let s: u32 = g->string(v.name)
+            let name: u32 = g.p.functions[usize(c.constructor)].name
+            var its: u32 = s
+            var sort: u32 = g.private_sort(c, next)
+            if sort != 0 && name != NO_NAME {
+                its = g->string(name)
+            } else {
+                sort *= 3
+            }
+            g->emit(OP_PRIVATE_NAME, sort, r, 0, 0)
+            g->emit_word(u64(s) | (u64(its) << 32))
+            g->write_variable(next - 1, r)
+            g.top = r
+        }
+        next = v.next
+    }
+    if c.parent != 0 {
+        g->value(c.parent, class + 2)
+        g->mark(g.node(c.parent).pos)
+    }
+    g->emit(OP_CLASS, u32(c.parent != 0), class, g.scope_register, 0)
+    g->emit_word(u64(c.constructor))
+    let top: u32 = g.top
+    var private_statics = List<u32>.new()
+    for i in 0..<g.list_length(c.members) {
+        let node: u32 = g.item(c.members, i)
+        let x: Node = g.node(node)
+        let static: bool = (x.flags & NF_STATIC) != 0
+        let home: u32 = class + 1 - u32(static)
+        if x.op == PROPERTY_KEY {
+            let k: u32 = g->take(1)
+            g->begin(g.place_of(x.a))
+            g->value(x.a, k)
+            g->mark(g.node(x.a).pos)
+            g->emit(OP_TO_KEY, 0, k, k, 0)
+            g->write_variable(x.c - 1, k)
+        } else if x.c == 0 {
+            g->define_method(x, home, 0)
+        } else if static {
+            private_statics->push(node)
+        } else {
+            let f: u32 = g->take(1)
+            g->value(x.b, f)
+            g->emit(OP_HOME, 0, f, home, 0)
+            g->write_variable(x.c - 2, f)
+        }
+        g.top = top
+    }
+    if c.fields != 0 {
+        let f: u32 = g->take(1)
+        g->closure(f, c.fields - 1)
+        g->emit(OP_HOME, 0, f, class + 1, 0)
+        g->emit(OP_SET_FIELDS, 0, class, f, 0)
+        g.top = top
+    }
+    if c.inner != 0 {
+        g->write_variable(c.inner - 1, class)
+    }
+    for node in private_statics {
+        let x: Node = g.node(node)
+        let f: u32 = g->take(2)
+        g->value(x.b, f)
+        g->emit(OP_HOME, 0, f, class, 0)
+        g->read_variable(f + 1, g.node(x.a).b - 1)
+        g->mark(x.pos)
+        g->emit(OP_ADD_PRIVATE, private_kind(x.op), f, class, f + 1)
+        g.top = top
+    }
+    if c.statics != 0 {
+        let base: u32 = g->take(6)
+        g->closure(base + 4, c.statics - 1)
+        g->emit(OP_HOME, 0, base + 4, class, 0)
+        g->move(base + 5, class)
+        g->emit(OP_CALL, 0, base, base, 0)
+    }
+    g->move(to, class)
+    g->leave_scope(m)
+}
+
+// The constructor of a class that has none: that of a derived class hands its arguments on.
+fn (g: mut Generator)->default_constructor(function: Function) {
+    if (function.flags & FN_DERIVED) == 0 {
+        g->run_fields(function)
+        g->emit(OP_RETURN_UNDEFINED, 0, 0, 0, 0)
+        return
+    }
+    let rest: u32 = g->take(1)
+    g->emit(OP_REST, 0, rest, 0, 0)
+    let base: u32 = g->take(7)
+    g->emit(OP_PARENT, 0, base + 4, 0, 0)
+    g->emit(OP_NEW_TARGET, 0, base + 5, 0, 0)
+    g->move(base + 6, rest)
+    // Below the calls, whose frames begin at `base`.
+    let made: u32 = rest
+    g->emit(OP_NEW_LIST, 1, made, base, 0)
+    if g.p.classes[usize(function.class - 1)].fields != 0 {
+        g->call_fields(0, made, base)
+    }
+    g->emit(OP_RETURN_NEW, 0, made, made, 0)
+}
+
+// Gives `this` of a constructor its fields, before anything else happens.
+fn (g: mut Generator)->run_fields(function: Function) {
+    if g.p.classes[usize(function.class - 1)].fields == 0 {
+        return
+    }
+    let base: u32 = g->take(6)
+    g->call_fields(0, 1, base)
+    g.top = base
+}
+
+// TypeScript: `constructor(private x)` makes `this.x`.
+fn (g: mut Generator)->assign_properties(function: Function) {
+    if function.properties == 0 {
+        return
+    }
+    for i in 0..<g.list_length(function.properties) {
+        let name: u32 = g.item(function.properties, i)
+        var next: u32 = g.p.scopes[usize(function.scope)].first
+        for next != 0 {
+            let v: Variable = g.p.variables[usize(next - 1)]
+            if v.name == name && v.kind == VAR_PARAMETER {
+                let r: u32 = g->take(2)
+                g->read_variable(r, next - 1)
+                g->load_this_raw(r + 1)
+                g->define_named(r + 1, name, r)
+                g.top = r
+            }
+            next = v.next
+        }
+    }
+}
+
+// The function that gives an object its fields and private methods, or a class its static ones.
+fn (g: mut Generator)->fields_code(function: Function) {
+    for i in 0..<g.list_length(function.body) {
+        let x: Node = g.node(g.item(function.body, i))
+        let m: Mark = g.marked()
+        if x.kind == S_PRIVATE_METHOD {
+            let f: u32 = g->take(2)
+            g->read_variable(f, x.b - 1)
+            g->read_variable(f + 1, g.node(x.a).b - 1)
+            g->mark(x.pos)
+            g->emit(OP_ADD_PRIVATE, private_kind(x.op), f, 1, f + 1)
+            g->leave_scope(m)
+            continue
+        }
+        let s: u32 = x.c - 1
+        g->make_cell(s)
+        g->special_variables(s, 0)
+        g->place_variables_but_special(s)
+        g->make_functions(s)
+        if x.kind == S_STATIC_BLOCK {
+            g->statements(x.a)
+            g->leave_scope(m)
+            continue
+        }
+        let v: u32 = g->take(1)
+        let computed: bool = (x.flags & NF_COMPUTED) != 0
+        if x.b == 0 {
+            g->load_const(v, CONST_UNDEFINED)
+        } else {
+            g->begin(g.place_of(x.b))
+            g->value(x.b, v)
+        }
+        if computed || x.op == 1 {
+            let k: u32 = g->take(1)
+            if computed {
+                g->read_variable(k, x.a - 1)
+                if x.b != 0 && g.is_anonymous(x.b) {
+                    g->emit(OP_NAME_FUNCTION, 0, v, k, 0)
+                }
+                g->mark(x.pos)
+                g->emit(OP_DEFINE_INDEX, 0, v, 1, k)
+            } else {
+                g->read_variable(k, g.node(x.a).b - 1)
+                g->mark(x.pos)
+                g->emit(OP_ADD_PRIVATE, PRIVATE_FIELD, v, 1, k)
+            }
+        } else {
+            g->mark(x.pos)
+            g->define_named(1, x.a, v)
+        }
+        g->leave_scope(m)
+    }
+    g->emit(OP_RETURN_UNDEFINED, 0, 0, 0, 0)
+}

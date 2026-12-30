@@ -1,0 +1,11 @@
+// Runs one JavaScript or TypeScript file in the realm of the program, with `__blinkrun` and Node's
+// modules but no test runner: for trying the engine and the native functions by hand.
+//
+//     kova run cmd/realm -- /tmp/a.ts
+
+import play
+import std
+
+fn main(args: []String, io: std::Io) {
+    play::run_file(args, "0", io)
+}

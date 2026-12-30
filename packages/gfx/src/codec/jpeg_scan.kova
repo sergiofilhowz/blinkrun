@@ -1,0 +1,384 @@
+import std::math
+
+// The entropy-coded part of JPEG files: Huffman codes, in one go or progressively.
+
+// Where the coefficients of a block lie, by the order they come in.
+const ZIGZAG: [64]u8 = [
+    0,
+    1,
+    8,
+    16,
+    9,
+    2,
+    3,
+    10,
+    17,
+    24,
+    32,
+    25,
+    18,
+    11,
+    4,
+    5,
+    12,
+    19,
+    26,
+    33,
+    40,
+    48,
+    41,
+    34,
+    27,
+    20,
+    13,
+    6,
+    7,
+    14,
+    21,
+    28,
+    35,
+    42,
+    49,
+    56,
+    57,
+    50,
+    43,
+    36,
+    29,
+    22,
+    15,
+    23,
+    30,
+    37,
+    44,
+    51,
+    58,
+    59,
+    52,
+    45,
+    38,
+    31,
+    39,
+    46,
+    53,
+    60,
+    61,
+    54,
+    47,
+    55,
+    62,
+    63,
+]
+
+const FAST_BITS: u32 = 9
+
+struct Huffman {
+    // By the next 9 bits: the length of the code and its symbol, 0 for longer ones.
+    fast: List<u16>,
+    // By length: the code after its last, in 16 bits, and what to add to a code to find its symbol.
+    limits: [18]u32,
+    shifts: [17]i32,
+    symbols: List<u8>,
+}
+
+fn Huffman.blank() Huffman {
+    return Huffman{
+        fast: List<u16>.new(),
+        limits: [18]u32.filled(0),
+        shifts: [17]i32.filled(0),
+        symbols: List<u8>.new(),
+    }
+}
+
+// `counts` says how many codes there are of each length from 1 to 16.
+fn Huffman.build(counts: []u8, symbols: []u8) ?Huffman {
+    var out = Huffman.blank()
+    out.symbols->append(symbols)
+    out.fast = List<u16>.filled(1 << usize(FAST_BITS), 0)
+    var code: u32 = 0
+    var at: usize = 0
+    for length in u32(1)..=16 {
+        let count: u32 = u32(counts[usize(length) - 1])
+        out.shifts[usize(length)] = i32(at) - i32(code)
+        if code + count > (u32(1) << length) {
+            return null
+        }
+        for _ in 0..<count {
+            if at >= symbols.len() {
+                return null
+            }
+            if length <= FAST_BITS {
+                let from: u32 = code << (FAST_BITS - length)
+                for k in 0..<(u32(1) << (FAST_BITS - length)) {
+                    out.fast[usize(from + k)] = u16((length << 8) | u32(symbols[at]))
+                }
+            }
+            code += 1
+            at += 1
+        }
+        out.limits[usize(length)] = code << (16 - length)
+        code <<= 1
+    }
+    out.limits[17] = u32.MAX
+    return out
+}
+
+struct JpegBits {
+    // Where the next byte lies in the file. Stops at a marker, after which all bits are 0.
+    at: usize,
+    held: u64,
+    count: u32,
+    ended: bool,
+    // Bits taken from beyond the end.
+    missing: u32,
+}
+
+fn (b: mut JpegBits)->fill(file: []u8) {
+    for b.count <= 48 {
+        var next: u64 = 0
+        if !b.ended && b.at < file.len() {
+            next = u64(file[b.at])
+            if next == 0xFF {
+                if b.at + 1 < file.len() && file[b.at + 1] == 0 {
+                    b.at += 2
+                } else {
+                    b.ended = true
+                    next = 0
+                }
+            } else {
+                b.at += 1
+            }
+        } else {
+            b.ended = true
+        }
+        if b.ended {
+            b.missing += 8
+        }
+        b.held |= next << (56 - u64(b.count))
+        b.count += 8
+    }
+}
+
+fn (b: mut JpegBits)->drop(count: u32) {
+    b.held <<= u64(count)
+    b.count -= count
+}
+
+// At least 32 bits must be held: `fill` sees to it.
+fn (b: mut JpegBits)->take(count: u32) i32 {
+    if count == 0 {
+        return 0
+    }
+    let v: i32 = i32(b.held >> (64 - u64(count)))
+    b->drop(count)
+    return v
+}
+
+// A value of `count` bits whose first says its sign.
+fn (b: mut JpegBits)->signed(count: u32) i32 {
+    if count == 0 {
+        return 0
+    }
+    let v: i32 = b->take(count)
+    if v < (i32(1) << (i32(count) - 1)) {
+        return v - (i32(1) << i32(count)) + 1
+    }
+    return v
+}
+
+fn (b: mut JpegBits)->symbol(table: Huffman) u32 {
+    if table.fast.len() == 0 {
+        return 0
+    }
+    let quick: u32 = u32(table.fast[usize(b.held >> (64 - u64(FAST_BITS)))])
+    if quick != 0 {
+        b->drop(quick >> 8)
+        return quick & 0xFF
+    }
+    let next: u32 = u32(b.held >> 48)
+    var length: usize = usize(FAST_BITS) + 1
+    for length < 17 && next >= table.limits[length] {
+        length += 1
+    }
+    if length > 16 {
+        b->drop(16)
+        return 0
+    }
+    b->drop(u32(length))
+    let at: i32 = i32(next >> (16 - u32(length))) + table.shifts[length]
+    if at < 0 || usize(at) >= table.symbols.len() {
+        return 0
+    }
+    return u32(table.symbols[usize(at)])
+}
+
+// One pass over some components: which coefficients it brings and which of their bits.
+struct JpegPass {
+    first: usize,
+    last: usize,
+    high: u32,
+    low: u32,
+    progressive: bool,
+}
+
+struct JpegReader {
+    bits: JpegBits,
+    // The value each component's next DC builds on.
+    before: [4]i32,
+    // Blocks to come without anything new.
+    blank: u32,
+}
+
+fn (r: mut JpegReader)->block(
+    file: []u8,
+    pass: JpegPass,
+    which: usize,
+    dc: Huffman,
+    ac: Huffman,
+    block: mut []i16,
+) {
+    if !pass.progressive {
+        r->whole_block(file, which, dc, ac, mut block)
+    } else if pass.first == 0 {
+        if pass.high == 0 {
+            r.bits->fill(file)
+            let size: u32 = math::min(r.bits->symbol(dc), 16)
+            r.before[which] = r.before[which] +% r.bits->signed(size)
+            block[0] = i16.wrap(r.before[which] << i32(pass.low))
+        } else {
+            r.bits->fill(file)
+            if r.bits->take(1) != 0 {
+                block[0] |= i16(1) << i16(pass.low)
+            }
+        }
+    } else if pass.high == 0 {
+        r->first_bits(file, pass, ac, mut block)
+    } else {
+        r->later_bits(file, pass, ac, mut block)
+    }
+}
+
+fn (r: mut JpegReader)->whole_block(
+    file: []u8,
+    which: usize,
+    dc: Huffman,
+    ac: Huffman,
+    block: mut []i16,
+) {
+    r.bits->fill(file)
+    let size: u32 = math::min(r.bits->symbol(dc), 16)
+    r.before[which] = r.before[which] +% r.bits->signed(size)
+    block[0] = i16.wrap(r.before[which])
+    var k: usize = 1
+    for k < 64 {
+        r.bits->fill(file)
+        let s: u32 = r.bits->symbol(ac)
+        let run: usize = usize(s >> 4)
+        let bits: u32 = s & 15
+        if bits == 0 {
+            if run != 15 {
+                break
+            }
+            k += 16
+            continue
+        }
+        k += run
+        let v: i32 = r.bits->signed(bits)
+        if k < 64 {
+            block[usize(ZIGZAG[k])] = i16.wrap(v)
+        }
+        k += 1
+    }
+}
+
+fn (r: mut JpegReader)->first_bits(file: []u8, pass: JpegPass, ac: Huffman, block: mut []i16) {
+    if r.blank > 0 {
+        r.blank -= 1
+        return
+    }
+    var k: usize = pass.first
+    for k <= pass.last {
+        r.bits->fill(file)
+        let s: u32 = r.bits->symbol(ac)
+        let run: u32 = s >> 4
+        let bits: u32 = s & 15
+        if bits == 0 {
+            if run != 15 {
+                r.blank = (u32(1) << run) - 1 + u32(r.bits->take(run))
+                break
+            }
+            k += 16
+            continue
+        }
+        k += usize(run)
+        let v: i32 = r.bits->signed(bits)
+        if k < 64 {
+            block[usize(ZIGZAG[k])] = i16.wrap(v << i32(pass.low))
+        }
+        k += 1
+    }
+}
+
+// One more bit for the coefficients known so far, and new ones between them.
+fn (r: mut JpegReader)->later_bits(file: []u8, pass: JpegPass, ac: Huffman, block: mut []i16) {
+    let one: i16 = i16(1) << i16(pass.low)
+    var k: usize = pass.first
+    if r.blank == 0 {
+        for k <= pass.last {
+            r.bits->fill(file)
+            let s: u32 = r.bits->symbol(ac)
+            var run: u32 = s >> 4
+            var new: i16 = 0
+            if (s & 15) == 0 {
+                if run != 15 {
+                    r.blank = (u32(1) << run) + u32(r.bits->take(run))
+                    break
+                }
+            } else if r.bits->take(1) != 0 {
+                new = one
+            } else {
+                new = -one
+            }
+            for k <= pass.last {
+                let at: usize = usize(ZIGZAG[k])
+                if block[at] != 0 {
+                    r->refine(file, mut block[at], one)
+                } else {
+                    if run == 0 {
+                        if new != 0 {
+                            block[at] = new
+                        }
+                        k += 1
+                        break
+                    }
+                    run -= 1
+                }
+                k += 1
+            }
+        }
+    }
+    if r.blank > 0 {
+        for k <= pass.last {
+            let at: usize = usize(ZIGZAG[k])
+            if block[at] != 0 {
+                r->refine(file, mut block[at], one)
+            }
+            k += 1
+        }
+        r.blank -= 1
+    }
+}
+
+fn (r: mut JpegReader)->refine(file: []u8, value: mut i16, one: i16) {
+    if r.bits.count < 8 {
+        r.bits->fill(file)
+    }
+    if r.bits->take(1) == 0 || (value & one) != 0 {
+        return
+    }
+    if value > 0 {
+        value.* = value +% one
+    } else {
+        value.* = value -% one
+    }
+}

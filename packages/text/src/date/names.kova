@@ -1,0 +1,154 @@
+// The names of the time zones: which are the same zone, and what they are called over time.
+
+import std
+import std::ascii
+import std::fs
+
+pub const NO_METAZONE: u8 = 255
+const NO_ZONE: u16 = 0xFFFF
+const ZONE_DIRECTORY: String = "/usr/share/zoneinfo/"
+
+fn main_zone(name: String) u16 {
+    let at: usize = ZONE_NAMES.binary_search(fn(known: String) bool {
+        return known >= name
+    })
+    if at < ZONE_NAMES.len() && ZONE_NAMES[at] == name {
+        return ZONE_MAIN[at]
+    }
+    for i, known in ZONE_NAMES {
+        if ascii::equal_ignore_case(known, name) {
+            return ZONE_MAIN[i]
+        }
+    }
+    return NO_ZONE
+}
+
+// The name Chromium gives a zone in `resolvedOptions().timeZone`: `America/New_York` for
+// `us/eastern`. Null for a name nobody knows. `+03:00` and its like are the caller's.
+pub fn canonical_zone(name: String) ?String {
+    let zone: u16 = main_zone(name)
+    if zone == NO_ZONE {
+        return null
+    }
+    return MAIN_ZONES[usize(zone)].clone()
+}
+
+// Every canonical name, sorted.
+pub fn zone_ids() List<String> {
+    var out = List<String>.new()
+    for name in MAIN_ZONES {
+        out->push(name.clone())
+    }
+    return out
+}
+
+// Reads a zone from the tz database of the machine; null for a name nobody knows or without a file
+// there.
+pub fn Zone.load(name: String, io: std::Io) ?Zone {
+    let known: u16 = main_zone(name)
+    if known == NO_ZONE {
+        return null
+    }
+    let id: String = MAIN_ZONES[usize(known)].clone()
+    if id == "UTC" || id == "Factory" {
+        return Zone.fixed(id, 0)
+    }
+    for file in [ZONE_FILES[usize(known)], id, name] {
+        if file.len() == 0 {
+            continue
+        }
+        let bytes: String!std::IoError = read_file("${ZONE_DIRECTORY}${file}", io)
+        if bytes.error == null {
+            let zone: ?Zone = Zone.read(id, bytes.bytes())
+            if zone != null {
+                return zone
+            }
+        }
+    }
+    return null
+}
+
+fn read_file(path: String, io: std::Io) String!std::IoError {
+    var file = try fs::FileReader.open(path, io)
+    return try file->read_all(1 << 20, io)
+}
+
+// The metazone of a zone at a time in seconds, by its index in the tables of names: zones that are
+// called the same.
+pub fn (z: Zone).metazone(seconds: i64) u8 {
+    let zone: u16 = main_zone(z.id)
+    if zone == NO_ZONE {
+        return NO_METAZONE
+    }
+    for i in usize(SPANS_FROM[usize(zone)])..<usize(SPANS_FROM[usize(zone) + 1]) {
+        if seconds < SPAN_UNTIL[i] {
+            return SPAN_METAZONE[i]
+        }
+    }
+    return NO_METAZONE
+}
+
+// Every metazone that a zone has ever been in.
+pub fn metazones_of(id: String) List<u8> {
+    var out = List<u8>.new()
+    let zone: u16 = main_zone(id)
+    if zone == NO_ZONE {
+        return out
+    }
+    for i in usize(SPANS_FROM[usize(zone)])..<usize(SPANS_FROM[usize(zone) + 1]) {
+        if SPAN_METAZONE[i] != NO_METAZONE && !out.contains(SPAN_METAZONE[i]) {
+            out->push(SPAN_METAZONE[i])
+        }
+    }
+    return out
+}
+
+// Name of a metazone in English: `kind` 0 for the one all year, 1 for standard time, 2 for summer
+// time. May be empty.
+pub fn metazone_english(metazone: u8, kind: u32) String {
+    if metazone == NO_METAZONE {
+        return ""
+    }
+    return ENGLISH_NAMES[usize(metazone) * 3 + usize(kind)].clone()
+}
+
+const FAR_FUTURE: i64 = 1 << 50
+
+// The name in `Date.prototype.toString`: the one of today, whatever the date.
+fn (z: Zone).find_english_name(is_dst: bool) String {
+    match z.id {
+        "UTC" => return "Coordinated Universal Time"
+        "Europe/London" => {
+            if is_dst {
+                return "British Summer Time"
+            }
+        }
+        "Europe/Dublin" => {
+            if is_dst {
+                return "Irish Standard Time"
+            }
+        }
+        _ => {}
+    }
+    return metazone_english(z.metazone(FAR_FUTURE), 1 + u32(is_dst))
+}
+
+// `GMT-03:00`, or `GMT` alone: the name of an offset that has no other.
+pub fn gmt_name(seconds: i32) String {
+    if seconds == 0 {
+        return "GMT"
+    }
+    let rest: i32
+    var out = "GMT+"
+    if seconds < 0 {
+        rest = -seconds
+        out = "GMT-"
+    } else {
+        rest = seconds
+    }
+    out->append("${rest / 3600:02}:${rest / 60 % 60:02}")
+    if rest % 60 != 0 {
+        out->append(":${rest % 60:02}")
+    }
+    return out
+}

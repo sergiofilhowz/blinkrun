@@ -1,0 +1,49 @@
+import jsvm
+import play::browser
+
+// `N`: traces.
+
+fn (h: mut Host)->n_start_trace(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    h->seat()
+    let o: jsvm::Value = vm.arg(args, 1)
+    let id: u32 = h.browser->start_trace(
+        id_at(vm, args, 0),
+        flag_field(mut vm, o, "snapshots"),
+        flag_field(mut vm, o, "screenshots"),
+        h.origin - h.began,
+    )
+    return jsvm::Value.number(f64(id))
+}
+
+fn (h: mut Host)->n_stop_trace(vm: jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    h.browser->stop_trace(id_at(vm, args, 0))
+    return jsvm::UNDEFINED
+}
+
+fn (h: mut Host)->n_read_trace(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let events: browser::Data = h.browser->read_trace(id_at(vm, args, 0), h.origin)
+    return h->value_of(mut vm, own events)
+}
+
+fn (h: mut Host)->n_trace_picture(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    return new_bytes(mut vm, h.browser->trace_picture(long_id_at(vm, args, 0)))
+}
+
+fn (h: mut Host)->n_free_trace(vm: jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    h.browser->free_trace(id_at(vm, args, 0), flag_at(vm, args, 1))
+    return jsvm::UNDEFINED
+}
+
+fn (h: mut Host)->n_trace_call(vm: jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    h.browser->trace_call(id_at(vm, args, 0), flag_at(vm, args, 1))
+    return jsvm::UNDEFINED
+}
+
+fn (h: mut Host)->n_trace_snapshot(vm: jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    h.browser->ask(
+        0,
+        id_at(vm, args, 0),
+        browser::Command.Show{ call: id_at(vm, args, 1), name: text_at(vm, args, 2) },
+    )
+    return jsvm::UNDEFINED
+}

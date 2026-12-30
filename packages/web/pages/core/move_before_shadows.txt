@@ -1,0 +1,37 @@
+into a shadow tree	fine <i></i><p></p>
+between two	fine <p><i></i></p>
+out again	fine true
+to a tree out of the page	HierarchyRequestError: Failed to execute 'moveBefore' on 'DocumentFragment': State-preserving atomic move cannot be performed on nodes participating in an invalid hierarchy.
+a host into itself	HierarchyRequestError: Failed to execute 'moveBefore' on 'DocumentFragment': The new child element contains the parent.
+a new node	HierarchyRequestError: Failed to execute 'moveBefore' on 'Element': State-preserving atomic move cannot be performed on nodes participating in an invalid hierarchy.
+within a loose tree	fine <s><u></u></s>
+within a loose shadow tree	fine <p></p><q></q>
+a text	fine <p></p>t
+a fragment	HierarchyRequestError: Failed to execute 'moveBefore' on 'Element': State-preserving atomic move cannot be performed on nodes participating in an invalid hierarchy.
+a wrong place	NotFoundError: Failed to execute 'moveBefore' on 'Element': The node before which the new node is to be inserted is not a child of this node.
+from a frame	HierarchyRequestError: Failed to execute 'moveBefore' on 'Element': State-preserving atomic move cannot be performed on nodes participating in an invalid hierarchy. true true
+from another document	HierarchyRequestError: Failed to execute 'moveBefore' on 'Element': State-preserving atomic move cannot be performed on nodes participating in an invalid hierarchy.
+a host into its own tree: appendChild	HierarchyRequestError: Failed to execute 'appendChild' on 'Node': The new child element contains the parent. <p></p>
+and two deep: appendChild	HierarchyRequestError: Failed to execute 'appendChild' on 'Node': The new child element contains the parent. <p></p>
+a template into itself: appendChild	HierarchyRequestError: Failed to execute 'appendChild' on 'Node': The new child element contains the parent. <p></p>
+a host into its own tree: insertBefore	HierarchyRequestError: Failed to execute 'insertBefore' on 'Node': The new child element contains the parent. <p></p>
+and two deep: insertBefore	HierarchyRequestError: Failed to execute 'insertBefore' on 'Node': The new child element contains the parent. <p></p>
+a template into itself: insertBefore	HierarchyRequestError: Failed to execute 'insertBefore' on 'Node': The new child element contains the parent. <p></p>
+a host into its own tree: replaceChild	HierarchyRequestError: Failed to execute 'replaceChild' on 'Node': The new child element contains the parent. <p></p>
+and two deep: replaceChild	HierarchyRequestError: Failed to execute 'replaceChild' on 'Node': The new child element contains the parent. <p></p>
+a template into itself: replaceChild	HierarchyRequestError: Failed to execute 'replaceChild' on 'Node': The new child element contains the parent. <p></p>
+a host into its own tree: append	HierarchyRequestError: Failed to execute 'append' on 'DocumentFragment': The new child element contains the parent. <p></p>
+and two deep: append	HierarchyRequestError: Failed to execute 'append' on 'DocumentFragment': The new child element contains the parent. <p></p>
+a template into itself: append	HierarchyRequestError: Failed to execute 'append' on 'DocumentFragment': The new child element contains the parent. <p></p>
+a host into its own tree: prepend	HierarchyRequestError: Failed to execute 'prepend' on 'DocumentFragment': The new child element contains the parent. <p></p>
+and two deep: prepend	HierarchyRequestError: Failed to execute 'prepend' on 'DocumentFragment': The new child element contains the parent. <p></p>
+a template into itself: prepend	HierarchyRequestError: Failed to execute 'prepend' on 'DocumentFragment': The new child element contains the parent. <p></p>
+a host into its own tree: replaceChildren	HierarchyRequestError: Failed to execute 'replaceChildren' on 'DocumentFragment': The new child element contains the parent. <p></p>
+and two deep: replaceChildren	HierarchyRequestError: Failed to execute 'replaceChildren' on 'DocumentFragment': The new child element contains the parent. <p></p>
+a template into itself: replaceChildren	HierarchyRequestError: Failed to execute 'replaceChildren' on 'DocumentFragment': The new child element contains the parent. <p></p>
+a host into its own tree: before	HierarchyRequestError: Failed to execute 'before' on 'Element': The new child element contains the parent. <p></p>
+and two deep: before	HierarchyRequestError: Failed to execute 'before' on 'Element': The new child element contains the parent. <p></p>
+a template into itself: before	HierarchyRequestError: Failed to execute 'before' on 'Element': The new child element contains the parent. <p></p>
+a host into its own tree: replaceWith	HierarchyRequestError: Failed to execute 'replaceWith' on 'Element': The new child element contains the parent. <p></p>
+and two deep: replaceWith	HierarchyRequestError: Failed to execute 'replaceWith' on 'Element': The new child element contains the parent. <p></p>
+a template into itself: replaceWith	HierarchyRequestError: Failed to execute 'replaceWith' on 'Element': The new child element contains the parent. <p></p>

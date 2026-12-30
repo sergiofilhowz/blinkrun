@@ -1,0 +1,1550 @@
+import std::stack
+
+// Expressions.
+
+// How strongly each binary operator binds, by its token.
+const PRECEDENCES: [64]u8 = [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    7,
+    7,
+    7,
+    8,
+    8,
+    8,
+    8,
+    8,
+    8,
+    9,
+    9,
+    9,
+    10,
+    10,
+    11,
+    11,
+    11,
+    12,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+]
+
+// Expressions with commas between them.
+fn (p: mut Parser)->expression() u32 {
+    let start: u32 = p.start
+    let first: u32 = p->assignment()
+    if p.tok != TK_COMMA {
+        return first
+    }
+    let base: usize = p.waiting.len()
+    p.waiting->push(first)
+    for p->eat(TK_COMMA) {
+        p.waiting->push(p->assignment())
+    }
+    return p->new_node(E_SEQUENCE, start, p->take_list(base), 0, 0)
+}
+
+fn (p: mut Parser)->expression_with_in() u32 {
+    let before: bool = p.no_in
+    let condition: u32 = p.in_condition
+    p.no_in = false
+    p.in_condition = 0
+    let e: u32 = p->expression()
+    p.no_in = before
+    p.in_condition = condition
+    return e
+}
+
+// One expression that is no pattern.
+fn (p: mut Parser)->assignment() u32 {
+    let cover: u32 = p.cover_at
+    let proto: u32 = p.proto_at
+    p.cover_at = NO_PLACE
+    p.proto_at = NO_PLACE
+    let e: u32 = p->maybe_pattern()
+    p->refuse_cover()
+    p.cover_at = cover
+    p.proto_at = proto
+    return e
+}
+
+fn (p: mut Parser)->refuse_cover() {
+    if p.cover_at != NO_PLACE {
+        p->fail(p.cover_at, "Invalid shorthand property initializer")
+    } else if p.proto_at != NO_PLACE {
+        p->fail(p.proto_at, "Duplicate __proto__ fields are not allowed in object literals")
+    }
+}
+
+// One expression that may turn out to be a pattern: `cover_at` says that it must.
+fn (p: mut Parser)->maybe_pattern() u32 {
+    if stack::is_low() {
+        p->fail(p.start, "Maximum call stack size exceeded")
+        return 0
+    }
+    let start: u32 = p.start
+    if p.tok == TK_NAME && p.name == W_YIELD && (p.in_generator || p.strict || p.no_yield) {
+        return p->yield_expression()
+    }
+    p.arrow_at = start
+    let cover: u32 = p.cover_at
+    let proto: u32 = p.proto_at
+    p.cover_at = NO_PLACE
+    p.proto_at = NO_PLACE
+    if p.typescript && p.tok == TK_LT {
+        let generic: u32 = p->generic_arrow()
+        if generic != 0 {
+            p.cover_at = cover
+            p.proto_at = proto
+            return generic
+        }
+    }
+    let left: u32 = p->conditional()
+    if p.tok == TK_ASSIGN {
+        let kind: u8 = p.kind(left)
+        let target: u32
+        if (kind == E_ARRAY || kind == E_OBJECT) && (p.nodes[usize(left)].flags & NF_PAREN) == 0 {
+            p.cover_at = NO_PLACE
+            p.proto_at = NO_PLACE
+            target = p->to_pattern(left)
+        } else {
+            target = p->to_target(left, "Invalid left-hand side in assignment")
+        }
+        let at: u32 = p.start
+        p->next()
+        let before: u32 = p.assignments
+        let value: u32 = p->assignment()
+        let flags: u16
+        if p.assignments != before {
+            flags = NF_ASSIGNS
+        } else {
+            flags = 0
+        }
+        p.assignments += 1
+        p->name_value(value, target)
+        p->restore_cover(cover, proto)
+        return p->new_flagged(E_ASSIGN, TK_ASSIGN, flags, at, target, value, 0)
+    }
+    if p.tok == TK_OP_ASSIGN {
+        let op: u8 = p.op
+        let target: u32 = p->to_target(left, "Invalid left-hand side in assignment")
+        let at: u32 = p.start
+        p->next()
+        let before: u32 = p.assignments
+        let value: u32 = p->assignment()
+        let flags: u16
+        if p.assignments != before {
+            flags = NF_ASSIGNS
+        } else {
+            flags = 0
+        }
+        p.assignments += 1
+        if op == TK_AND || op == TK_OR || op == TK_NULLISH {
+            p->name_value(value, target)
+        }
+        p->restore_cover(cover, proto)
+        return p->new_flagged(E_ASSIGN, op, flags, at, target, value, 0)
+    }
+    if p.cover_at == NO_PLACE {
+        p.cover_at = cover
+    }
+    if p.proto_at == NO_PLACE {
+        p.proto_at = proto
+    }
+    return left
+}
+
+fn (p: mut Parser)->restore_cover(cover: u32, proto: u32) {
+    p.cover_at = cover
+    p.proto_at = proto
+}
+
+// What an operator can assign to: a name or a property.
+fn (p: mut Parser)->to_target(node: u32, message: String) u32 {
+    let n: Node = p.nodes[usize(node)]
+    match n.kind {
+        E_NAME => {
+            if p.strict && (n.a == W_EVAL || n.a == W_ARGUMENTS) {
+                p->fail(n.pos, "Unexpected eval or arguments in strict mode")
+            }
+            p->add_flags(node, NF_ASSIGNS)
+        }
+        E_MEMBER, E_INDEX, E_PRIVATE => {
+            let object: Node = p.nodes[usize(n.a)]
+            if object.kind == E_NAME && object.a == W_ARGUMENTS {
+                p.nodes[usize(n.a)].flags &= ~NF_READ_ONLY
+            }
+        }
+        E_CALL => {
+            // An error of the program when it runs, unless the code is strict.
+            if p.strict || (p.tok == TK_OP_ASSIGN && p.op >= TK_NULLISH && p.op <= TK_AND) {
+                p->fail(n.pos, message)
+            }
+        }
+        E_CHAIN => p->fail(n.pos, "Invalid left-hand side in assignment")
+        _ => p->fail(n.pos, message)
+    }
+    return node
+}
+
+// Turns an array or object literal into the pattern it spells.
+fn (p: mut Parser)->to_pattern(node: u32) u32 {
+    let n: Node = p.nodes[usize(node)]
+    if p.failed {
+        return node
+    }
+    if (n.flags & NF_PAREN) != 0 && (n.kind == E_ARRAY || n.kind == E_OBJECT) {
+        p->fail(n.pos, "Invalid destructuring assignment target")
+        return node
+    }
+    match n.kind {
+        E_ARRAY => {
+            let count: u32 = p.extra[usize(n.a)]
+            for i in 1..=count {
+                let item: u32 = p.extra[usize(n.a + i)]
+                let x: Node = p.nodes[usize(item)]
+                if x.kind == E_HOLE {
+                    continue
+                }
+                if x.kind == E_SPREAD {
+                    if i != count || (n.flags & NF_TRAILING) != 0 {
+                        p->fail(x.pos, "Rest element must be last element")
+                        return node
+                    }
+                    let target: u32 = p->to_pattern(x.a)
+                    if p.kind(target) == E_DEFAULT {
+                        p->fail(x.pos, "Invalid destructuring assignment target")
+                    }
+                    p.nodes[usize(item)].kind = E_REST
+                    p.nodes[usize(item)].a = target
+                    continue
+                }
+                p.extra[usize(n.a + i)] = p->to_pattern(item)
+            }
+            p.nodes[usize(node)].kind = E_ARRAY_PATTERN
+        }
+        E_OBJECT => {
+            let count: u32 = p.extra[usize(n.a)]
+            for i in 1..=count {
+                let item: u32 = p.extra[usize(n.a + i)]
+                let x: Node = p.nodes[usize(item)]
+                if x.kind == E_SPREAD {
+                    if i != count || (n.flags & NF_TRAILING) != 0 {
+                        p->fail(x.pos, "Rest element must be last element")
+                        return node
+                    }
+                    let inner: u8 = p.kind(x.a)
+                    if (
+                        inner != E_NAME
+                        && inner != E_MEMBER
+                        && inner != E_INDEX
+                        && inner != E_PRIVATE
+                    ) {
+                        p->fail(
+                            x.pos,
+                            "`...` must be followed by an assignable reference in assignment contexts",
+                        )
+                        return node
+                    }
+                    p.nodes[usize(item)].a = p->to_target(
+                        x.a,
+                        "Invalid destructuring assignment target",
+                    )
+                    p.nodes[usize(item)].kind = E_REST
+                    continue
+                }
+                if x.op != PROPERTY_VALUE {
+                    p->fail(x.pos, "Invalid destructuring assignment target")
+                    return node
+                }
+                p.nodes[usize(item)].b = p->to_pattern(x.b)
+            }
+            p.nodes[usize(node)].kind = E_OBJECT_PATTERN
+        }
+        E_ASSIGN => {
+            if n.op != TK_ASSIGN || (n.flags & NF_PAREN) != 0 {
+                p->fail(n.pos, "Invalid destructuring assignment target")
+                return node
+            }
+            // Its left side was made a target before.
+            p.nodes[usize(node)].kind = E_DEFAULT
+        }
+        E_DEFAULT, E_ARRAY_PATTERN, E_OBJECT_PATTERN => {}
+        E_NAME, E_MEMBER, E_INDEX, E_PRIVATE => {
+            return p->to_target(node, "Invalid destructuring assignment target")
+        }
+        _ => p->fail(n.pos, "Invalid destructuring assignment target")
+    }
+    return node
+}
+
+fn (p: mut Parser)->yield_expression() u32 {
+    let start: u32 = p.start
+    if p.no_yield || !p.in_generator {
+        if p.no_yield && p.in_generator == false && !p.strict {
+            p->fail(start, "Yield expression not allowed in formal parameter")
+        } else {
+            p->fail(start, "Unexpected strict mode reserved word")
+        }
+        return 0
+    }
+    if p.escaped {
+        p->unexpected()
+        return 0
+    }
+    p->next()
+    var flags: u16 = 0
+    var value: u32 = 0
+    if !p.newline {
+        if p->eat(TK_STAR) {
+            flags = NF_DELEGATE
+            value = p->assignment()
+        } else {
+            match p.tok {
+                TK_RPAREN, TK_RBRACK, TK_RBRACE, TK_COMMA, TK_SEMICOLON, TK_COLON, TK_END => {}
+                TK_WORD => {
+                    if p.name != W_IN {
+                        value = p->assignment()
+                    }
+                }
+                _ => value = p->assignment()
+            }
+        }
+    }
+    return p->new_flagged(E_YIELD, 0, flags, start, value, 0, 0)
+}
+
+fn (p: mut Parser)->conditional() u32 {
+    let condition: u32 = p->binary(p->operand(0), 1)
+    if p.tok != TK_QUESTION {
+        return condition
+    }
+    let at: u32 = p.start
+    p->next()
+    let before: bool = p.no_in
+    p.no_in = false
+    p.in_condition += 1
+    let yes: u32 = p->assignment()
+    p.in_condition -= 1
+    p.no_in = before
+    p->expect(TK_COLON)
+    let no: u32 = p->assignment()
+    return p->new_node(E_CONDITION, at, condition, yes, no)
+}
+
+// What stands on a side of an operator that binds with `strength`: only as an operand of weaker
+// ones than `in` it can be `#x in o`.
+fn (p: mut Parser)->operand(strength: u8) u32 {
+    if p.tok != TK_PRIVATE || strength >= 8 {
+        return p->unary()
+    }
+    let start: u32 = p.start
+    let name: u32 = p->private_name()
+    if p.tok != TK_WORD || p.name != W_IN || p.no_in || p.failed {
+        p->unexpected()
+        return 0
+    }
+    p->next()
+    let object: u32 = p->binary(p->unary(), 9)
+    return p->new_node(E_PRIVATE_IN, start, name, object, 0)
+}
+
+// The operators from `least` on that follow `first`.
+fn (p: mut Parser)->binary(first: u32, least: u8) u32 {
+    var left: u32 = first
+    for {
+        let op: u8 = p.op
+        if op < TK_NULLISH || p.tok == TK_OP_ASSIGN {
+            // Every token that is no operator has a small `op`.
+            if (
+                p.typescript
+                && least <= 8
+                && p.tok == TK_NAME
+                && !p.newline
+                && (p.name == W_AS || p.name == W_SATISFIES)
+            ) {
+                p->next()
+                p->skip_type()
+                continue
+            }
+            return left
+        }
+        let strength: u8 = PRECEDENCES[usize(op)]
+        if strength < least || strength == 0 {
+            return left
+        }
+        if op == TK_IN && p.no_in {
+            return left
+        }
+        if p.tok == TK_WORD && p.escaped {
+            p->unexpected()
+            return left
+        }
+        let at: u32 = p.start
+        let left_node: Node = p.nodes[usize(left)]
+        if op == TK_POWER {
+            if (
+                (left_node.kind == E_UNARY || left_node.kind == E_AWAIT)
+                && (left_node.flags & NF_PAREN) == 0
+            ) {
+                p->fail(
+                    at,
+                    "Unary operator used immediately before exponentiation expression. Parenthesis must be used to disambiguate operator precedence",
+                )
+                return left
+            }
+        }
+        p->next()
+        let before: u32 = p.assignments
+        var right: u32 = p->operand(strength)
+        if op == TK_POWER {
+            // To the right.
+            right = p->binary(right, strength)
+        } else {
+            right = p->binary(right, strength + 1)
+        }
+        let flags: u16
+        if p.assignments != before {
+            flags = NF_ASSIGNS
+        } else {
+            flags = 0
+        }
+        if op <= TK_AND {
+            let mixed: bool = op == TK_NULLISH
+            for side in [left, right] {
+                let x: Node = p.nodes[usize(side)]
+                if (
+                    x.kind == E_LOGICAL
+                    && (x.flags & NF_PAREN) == 0
+                    && (x.op == TK_NULLISH) != mixed
+                ) {
+                    let place: u32
+                    if side == right {
+                        place = x.pos
+                    } else {
+                        place = at
+                    }
+                    p->fail(place, "Unexpected token '${p.source_text(place, place + 2)}'")
+                    return left
+                }
+            }
+            left = p->new_flagged(E_LOGICAL, op, flags, at, left, right, 0)
+        } else {
+            left = p->new_flagged(E_BINARY, op, flags, at, left, right, 0)
+        }
+    }
+}
+
+fn (p: mut Parser)->unary() u32 {
+    let start: u32 = p.start
+    match p.tok {
+        TK_BANG, TK_TILDE, TK_PLUS, TK_MINUS => {
+            let op: u8 = p.tok
+            p->next()
+            let value: u32 = p->unary()
+            return p->new_flagged(E_UNARY, op, 0, start, value, 0, 0)
+        }
+        TK_INC, TK_DEC => {
+            let op: u8 = p.tok
+            p->next()
+            let value: u32 = p->unary()
+            let target: u32 = p->to_target(
+                value,
+                "Invalid left-hand side expression in prefix operation",
+            )
+            p.assignments += 1
+            return p->new_flagged(
+                E_UPDATE,
+                op,
+                NF_PREFIX,
+                start,
+                target,
+                p.nodes[usize(target)].pos,
+                0,
+            )
+        }
+        TK_WORD => {
+            let w: u32 = p.name
+            if (w == W_TYPEOF || w == W_VOID || w == W_DELETE) && !p.escaped {
+                p->next()
+                let value: u32 = p->unary()
+                let n: Node = p.nodes[usize(value)]
+                if w == W_DELETE {
+                    if n.kind == E_NAME && p.strict {
+                        p->fail(start, "Delete of an unqualified identifier in strict mode.")
+                    }
+                    if n.kind == E_PRIVATE || (n.kind == E_CHAIN && p.kind(n.a) == E_PRIVATE) {
+                        p->fail(start, "Private fields can not be deleted")
+                    }
+                }
+                return p->new_flagged(E_UNARY, u8(w), 0, start, value, 0, 0)
+            }
+        }
+        TK_NAME => {
+            if p.name == W_AWAIT && (p.in_async || p.no_await) {
+                if p.no_await && !p.in_async {
+                    p->unexpected()
+                    return 0
+                }
+                if p.escaped {
+                    p->unexpected()
+                    return 0
+                }
+                p->next()
+                p.functions[usize(p.function)].flags |= FN_AWAITS
+                let value: u32 = p->unary()
+                return p->new_node(E_AWAIT, start, value, 0, 0)
+            }
+        }
+        _ => {}
+    }
+    let value: u32 = p->postfix_operand()
+    if (p.tok == TK_INC || p.tok == TK_DEC) && !p.newline {
+        let op: u8 = p.tok
+        let target: u32 = p->to_target(
+            value,
+            "Invalid left-hand side expression in postfix operation",
+        )
+        p.assignments += 1
+        let place: u32 = p.start
+        p->next()
+        return p->new_flagged(E_UPDATE, op, 0, start, target, place, 0)
+    }
+    return value
+}
+
+fn (p: mut Parser)->postfix_operand() u32 {
+    let start: u32 = p.start
+    let first: u32
+    if p.tok == TK_WORD && p.name == W_NEW {
+        first = p->new_expression()
+    } else if p.tok == TK_WORD && p.name == W_IMPORT {
+        first = p->import_expression()
+    } else if p.tok == TK_WORD && p.name == W_SUPER {
+        first = p->super_expression()
+    } else {
+        first = p->primary()
+    }
+    if (
+        p.kind(first) == E_FUNCTION
+        && (p.functions[usize(p.nodes[usize(first)].a)].flags & FN_ARROW) != 0
+        && (p.nodes[usize(first)].flags & NF_PAREN) == 0
+    ) {
+        // Nothing follows an arrow function.
+        return first
+    }
+    return p->links(first, start, true)
+}
+
+// The `.x`, `[x]`, `(x)` and templates that follow an expression.
+fn (p: mut Parser)->links(first: u32, start: u32, calls: bool) u32 {
+    var e: u32 = first
+    var chain: bool = false
+    for {
+        match p.tok {
+            TK_DOT => {
+                p->next()
+                e = p->member(e, 0)
+            }
+            TK_QUESTION_DOT => {
+                if !calls {
+                    p->fail(p.start, "Invalid optional chain from new expression")
+                    return e
+                }
+                chain = true
+                p->next()
+                if p.tok == TK_LPAREN {
+                    e = p->call(e, NF_OPTIONAL)
+                } else if p.tok == TK_LBRACK {
+                    e = p->index(e, NF_OPTIONAL)
+                } else if p.tok == TK_TEMPLATE || p.tok == TK_LAST_TEMPLATE {
+                    p->fail(p.start, "Invalid tagged template on optional chain")
+                } else if p.typescript && p.tok == TK_LT {
+                    p->skip_type_arguments()
+                    e = p->call(e, NF_OPTIONAL)
+                } else {
+                    e = p->member(e, NF_OPTIONAL)
+                }
+            }
+            TK_LBRACK => e = p->index(e, 0)
+            TK_LPAREN => {
+                if !calls {
+                    break
+                }
+                e = p->call(e, 0)
+            }
+            TK_TEMPLATE, TK_LAST_TEMPLATE => {
+                if chain {
+                    p->fail(p.start, "Invalid tagged template on optional chain")
+                    return e
+                }
+                let at: u32 = p.start
+                let template: u32 = p->template(true)
+                e = p->new_node(E_TAGGED, at, e, template, 0)
+            }
+            TK_BANG => {
+                // TypeScript's `x!`.
+                if !p.typescript || p.newline {
+                    break
+                }
+                p->next()
+            }
+            TK_LT, TK_SHL => {
+                if !p.typescript || !p->try_type_arguments() {
+                    break
+                }
+            }
+            _ => break
+        }
+        if p.failed {
+            return e
+        }
+    }
+    if chain {
+        return p->new_node(E_CHAIN, start, e, 0, 0)
+    }
+    return e
+}
+
+fn (p: mut Parser)->member(object: u32, flags: u16) u32 {
+    let at: u32 = p.start
+    let name: u32 = p.name
+    if p.tok == TK_PRIVATE {
+        if p.kind(object) == E_SUPER {
+            p->fail(at, "Unexpected private field")
+        }
+        let private: u32 = p->private_name()
+        return p->new_flagged(E_PRIVATE, 0, flags, at, object, private, 0)
+    }
+    if p.tok != TK_NAME && p.tok != TK_WORD {
+        p->unexpected()
+        return object
+    }
+    if name == W_LENGTH {
+        p->read_arguments(object)
+    }
+    p->next()
+    return p->new_flagged(E_MEMBER, 0, flags, at, object, name, 0)
+}
+
+// `arguments.length` and `arguments[i]` leave the object unchanged.
+fn (p: mut Parser)->read_arguments(object: u32) {
+    let o: Node = p.nodes[usize(object)]
+    if o.kind == E_NAME && o.a == W_ARGUMENTS {
+        p->add_flags(object, NF_READ_ONLY)
+    }
+}
+
+// A use of the private name that is the token.
+fn (p: mut Parser)->private_name() u32 {
+    let node: u32 = p->new_node(E_NAME, p.start, p.name, 0, 0)
+    if p.classes.len() == 0 && !p.direct_eval {
+        p->fail(
+            p.start,
+            "Private field '${p.name_text(p.name)}' must be declared in an enclosing class",
+        )
+        return 0
+    }
+    p->use_name(node, p.name, p.start)
+    p->next()
+    return node
+}
+
+fn (p: mut Parser)->index(object: u32, flags: u16) u32 {
+    let at: u32 = p.start
+    p->next()
+    p->read_arguments(object)
+    let assigned: u32 = p.assignments
+    let key: u32 = p->expression_with_in()
+    var all: u16 = flags
+    if p.assignments != assigned {
+        all |= NF_ASSIGNS
+    }
+    p->expect(TK_RBRACK)
+    return p->new_flagged(E_INDEX, 0, all, at, object, key, 0)
+}
+
+// Arguments, from the `(` on: a list. `flags` gets NF_SPREAD.
+fn (p: mut Parser)->arguments(flags: mut u16) u32 {
+    let base: usize = p.waiting.len()
+    let no_in: bool = p.no_in
+    let in_condition: u32 = p.in_condition
+    p.no_in = false
+    p.in_condition = 0
+    p->expect(TK_LPAREN)
+    for p.tok != TK_RPAREN && !p.failed {
+        let at: u32 = p.start
+        if p->eat(TK_ELLIPSIS) {
+            let value: u32 = p->assignment()
+            p.waiting->push(p->new_node(E_SPREAD, at, value, 0, 0))
+            flags.* |= NF_SPREAD
+        } else {
+            p.waiting->push(p->assignment())
+        }
+        if p.tok != TK_RPAREN {
+            p->expect(TK_COMMA)
+        }
+    }
+    p.no_in = no_in
+    p.in_condition = in_condition
+    p->expect(TK_RPAREN)
+    return p->take_list(base)
+}
+
+fn (p: mut Parser)->call(callee: u32, flags: u16) u32 {
+    let c: Node = p.nodes[usize(callee)]
+    let assigned: u32 = p.assignments
+    let arguments_start: u32 = p.start
+    let newline: bool = p.newline
+    var all: u16 = flags
+    let list: u32 = p->arguments(mut all)
+    if (
+        c.kind == E_NAME
+        && c.a == W_ASYNC
+        && p.tok == TK_ARROW
+        && !newline
+        && !p.failed
+        && p.text[usize(c.pos)] == 'a'
+    ) {
+        p->fail(arguments_start, "Malformed arrow function parameter list")
+        return callee
+    }
+    if p.assignments != assigned {
+        all |= NF_ASSIGNS
+    }
+    let pos: u32
+    if (c.flags & NF_PAREN) != 0 || (flags & NF_OPTIONAL) != 0 {
+        pos = arguments_start
+    } else if c.kind == E_MEMBER || c.kind == E_NAME {
+        // V8's place for a call is the name before the parenthesis, if there is one.
+        pos = c.pos
+    } else {
+        pos = arguments_start
+    }
+    if c.kind == E_MEMBER && p.extra[usize(list)] == 2 && p.is_apply(c.b) {
+        p->read_arguments(p.extra[usize(list) + 2])
+    }
+    if (
+        c.kind == E_NAME && c.a == W_EVAL && (flags & NF_OPTIONAL) == 0 && (c.flags & NF_PAREN) == 0
+    ) {
+        p->note_eval()
+        return p->new_flagged(E_CALL, 0, all, pos, callee, list, p->eval_context())
+    }
+    return p->new_flagged(E_CALL, 0, all, pos, callee, list, 0)
+}
+
+// What code of an `eval` that is called here may use, as the runtime reads it: `new.target`,
+// `super` for properties and for the constructor, and whether this is the value of a class's field.
+fn (p: mut Parser)->eval_context() u32 {
+    var context: u32 = 0
+    if p.new_target {
+        context |= 1
+    }
+    if p.super_property {
+        context |= 2
+        p->note_home()
+    }
+    if p.super_call {
+        context |= 4
+    }
+    var s: u32 = p.var_scope
+    for p.scopes[usize(s)].kind != SCOPE_FIELD {
+        let f: u32 = p.scopes[usize(s)].function
+        if s == 0 || (p.functions[usize(f)].flags & FN_ARROW) == 0 {
+            return context
+        }
+        // An arrow function has the `arguments` of what is around it.
+        s = p.scopes[usize(p.functions[usize(f)].scope)].parent
+        for s != 0 && p.scopes[usize(s)].kind != SCOPE_FIELD && !p.is_function_scope(s) {
+            s = p.scopes[usize(s)].parent
+        }
+    }
+    return context | 8
+}
+
+fn (p: Parser).is_function_scope(s: u32) bool {
+    let kind: u8 = p.scopes[usize(s)].kind
+    return kind == SCOPE_FUNCTION || kind == SCOPE_BODY
+}
+
+// `super` is used here: the home object is the function's, and an arrow function takes that of the
+// one around it.
+fn (p: mut Parser)->note_home() {
+    var f: u32 = p.function
+    for {
+        p.functions[usize(f)].flags |= FN_HOME
+        if (p.functions[usize(f)].flags & FN_ARROW) == 0 {
+            return
+        }
+        f = p.scopes[usize(p.scopes[usize(p.functions[usize(f)].scope)].parent)].function
+    }
+}
+
+fn (p: Parser).is_apply(name: u32) bool {
+    let n: Name = p.names[usize(name)]
+    return n.length == 5 && p.text[usize(n.at)] == 'a' && p.name_text(name) == "apply"
+}
+
+fn (p: mut Parser)->new_expression() u32 {
+    let start: u32 = p.start
+    if p.escaped {
+        p->unexpected()
+        return 0
+    }
+    p->next()
+    if p.tok == TK_DOT {
+        p->next()
+        if !p.is_word(W_TARGET) {
+            p->unexpected()
+            return 0
+        }
+        if !p.new_target {
+            p->fail(start, "new.target expression is not allowed here")
+            return 0
+        }
+        p->next()
+        let node: u32 = p->new_node(E_NEW_TARGET, start, W_NEW_TARGET, 0, 0)
+        if (
+            p.in_arrow()
+            || p.scopes[usize(p.var_scope)].kind == SCOPE_FIELD
+            || (p.direct_eval && p.function == 0)
+        ) {
+            p->use_name(node, W_NEW_TARGET, start)
+        }
+        return node
+    }
+    let at: u32 = p.start
+    let callee: u32
+    if p.tok == TK_WORD && p.name == W_NEW {
+        callee = p->new_expression()
+    } else if p.tok == TK_WORD && p.name == W_IMPORT {
+        let e: u32 = p->import_expression()
+        if p.kind(e) == E_IMPORT {
+            p->fail(at, "Cannot use new with import")
+        }
+        callee = e
+    } else if p.tok == TK_WORD && p.name == W_SUPER {
+        callee = p->super_expression()
+    } else {
+        callee = p->primary()
+    }
+    let whole: u32 = p->links(callee, at, false)
+    var flags: u16 = 0
+    let list: u32
+    if p.tok == TK_LPAREN {
+        list = p->arguments(mut flags)
+    } else {
+        list = 0
+    }
+    return p->new_flagged(E_NEW, 0, flags, start, whole, list, 0)
+}
+
+fn (p: Parser).in_arrow() bool {
+    return (p.functions[usize(p.function)].flags & FN_ARROW) != 0
+}
+
+fn (p: mut Parser)->import_expression() u32 {
+    let start: u32 = p.start
+    if p.escaped {
+        p->unexpected()
+        return 0
+    }
+    p->next()
+    if p->eat(TK_DOT) {
+        if !p.is_word(W_META) {
+            p->unexpected()
+            return 0
+        }
+        if !p.module {
+            p->fail(start, "Cannot use 'import.meta' outside a module")
+            return 0
+        }
+        p->next()
+        return p->new_node(E_IMPORT_META, start, 0, 0, 0)
+    }
+    if p.tok != TK_LPAREN {
+        if p.tok == TK_END {
+            p->unexpected()
+        } else {
+            p->fail(start, "Cannot use import statement outside a module")
+        }
+        return 0
+    }
+    p->next()
+    let no_in: bool = p.no_in
+    let in_condition: u32 = p.in_condition
+    p.no_in = false
+    p.in_condition = 0
+    let specifier: u32 = p->assignment()
+    let options: u32
+    if p->eat(TK_COMMA) && p.tok != TK_RPAREN {
+        options = p->assignment()
+        p->eat(TK_COMMA)
+    } else {
+        options = 0
+    }
+    p.no_in = no_in
+    p.in_condition = in_condition
+    p->expect(TK_RPAREN)
+    return p->new_node(E_IMPORT, start, specifier, options, 0)
+}
+
+// `this` as a node, read through a variable where that can matter.
+fn (p: mut Parser)->this_node(at: u32) u32 {
+    let node: u32 = p->new_node(E_THIS, at, W_LEXICAL_THIS, 0, 0)
+    let f: u32 = p.functions[usize(p.function)].flags
+    p.functions[usize(p.function)].flags |= FN_THIS
+    if (f & (FN_ARROW | FN_DERIVED)) != 0 || (p.direct_eval && p.function == 0) {
+        p->use_name(node, W_LEXICAL_THIS, at)
+    }
+    return node
+}
+
+fn (p: mut Parser)->super_expression() u32 {
+    let start: u32 = p.start
+    p->next()
+    if p.tok == TK_LPAREN {
+        if !p.super_call {
+            p->fail(start, "'super' keyword unexpected here")
+            return 0
+        }
+        var flags: u16 = 0
+        let list: u32 = p->arguments(mut flags)
+        let this: u32 = p->new_node(E_THIS, start, W_LEXICAL_THIS, 0, 0)
+        p->use_name(this, W_LEXICAL_THIS, start)
+        let target: u32 = p->new_node(E_NAME, start, W_NEW_TARGET, 0, 0)
+        p->use_name(target, W_NEW_TARGET, start)
+        let constructor: u32 = p->new_node(E_NAME, start, W_PRIVATE_CONSTRUCTOR, 0, 0)
+        p->use_name(constructor, W_PRIVATE_CONSTRUCTOR, start)
+        return p->new_flagged(E_SUPER_CALL, 0, flags, start, this, list, target)
+    }
+    if (p.tok != TK_DOT && p.tok != TK_LBRACK) || !p.super_property {
+        p->fail(start, "'super' keyword unexpected here")
+        return 0
+    }
+    p->note_home()
+    let this: u32 = p->this_node(start)
+    return p->new_node(E_SUPER, start, this, 0, 0)
+}
+
+fn (p: mut Parser)->primary() u32 {
+    let start: u32 = p.start
+    match p.tok {
+        TK_NAME => return p->name_expression()
+        TK_NUMBER => {
+            let bits: u64 = f64.to_bits(p.number)
+            p->next()
+            return p->new_node(E_NUMBER, start, 0, u32.wrap(bits), u32.wrap(bits >> 32))
+        }
+        TK_STRING => {
+            let name: u32 = p.name
+            p->next()
+            return p->new_node(E_STRING, start, name, 0, 0)
+        }
+        TK_BIGINT => {
+            let name: u32 = p.name
+            p->next()
+            return p->new_node(E_BIGINT, start, name, 0, 0)
+        }
+        TK_TEMPLATE, TK_LAST_TEMPLATE => return p->template(false)
+        TK_LPAREN => return p->parenthesized()
+        TK_LBRACK => return p->array_literal()
+        TK_LBRACE => return p->object_literal()
+        TK_SLASH => return p->regexp_literal()
+        TK_OP_ASSIGN => {
+            if p.op == TK_SLASH {
+                return p->regexp_literal()
+            }
+        }
+        TK_AT => {
+            p->skip_decorators()
+            return p->primary()
+        }
+        TK_LT => {
+            if p.typescript {
+                // `<T>value`
+                p->next()
+                p->skip_type()
+                p->close_angle()
+                return p->unary()
+            }
+        }
+        TK_WORD => {
+            if p.escaped {
+                p->fail(start, "Keyword must not contain escaped characters")
+                return 0
+            }
+            match p.name {
+                W_FUNCTION => return p->function_expression(start, 0)
+                W_CLASS => return p->class_expression()
+                W_THIS => {
+                    p->next()
+                    return p->this_node(start)
+                }
+                W_NULL => {
+                    p->next()
+                    return p->new_node(E_NULL, start, 0, 0, 0)
+                }
+                W_TRUE => {
+                    p->next()
+                    return p->new_node(E_TRUE, start, 0, 0, 0)
+                }
+                W_FALSE => {
+                    p->next()
+                    return p->new_node(E_FALSE, start, 0, 0, 0)
+                }
+                _ => {}
+            }
+        }
+        _ => {}
+    }
+    p->unexpected()
+    return 0
+}
+
+fn (p: mut Parser)->regexp_literal() u32 {
+    let start: u32 = p.start
+    p->regexp_token()
+    if p.failed {
+        return 0
+    }
+    p->check_regexp(start)
+    let pattern: u32 = p.name
+    let flags: u32 = p.raw
+    p->next()
+    return p->new_node(E_REGEXP, start, pattern, flags, 0)
+}
+
+fn (p: mut Parser)->name_expression() u32 {
+    let start: u32 = p.start
+    let name: u32 = p.name
+    let escaped: bool = p.escaped
+    let may_be_arrow: bool = p.arrow_at == start
+    if name == W_ASYNC && !escaped {
+        let place: Place = p.here()
+        p->next()
+        if !p.newline {
+            if p.tok == TK_WORD && p.name == W_FUNCTION && !p.escaped {
+                return p->function_expression(start, FN_ASYNC)
+            }
+            if may_be_arrow {
+                if p.tok == TK_NAME {
+                    let after: Place = p.here()
+                    p->next()
+                    let arrow: bool = p.tok == TK_ARROW
+                    p->rewind(after)
+                    if arrow {
+                        return p->arrow_function(start, FN_ASYNC)
+                    }
+                } else if p.tok == TK_LPAREN && p->is_arrow(true) {
+                    return p->arrow_function(start, FN_ASYNC)
+                } else if p.tok == TK_LT && p.typescript {
+                    let generic: u32 = p->generic_arrow_after(start, FN_ASYNC)
+                    if generic != 0 {
+                        return generic
+                    }
+                }
+            }
+        }
+        p->rewind(place)
+    }
+    let place: Place = p.here()
+    p->next()
+    if p.tok == TK_ARROW && may_be_arrow && !p.newline {
+        p->rewind(place)
+        return p->arrow_function(start, 0)
+    }
+    p->check_name(name, start)
+    if p.enum_name != NO_NAME && p.enum_members.contains(name) {
+        // A member of the enum that is being read.
+        let object: u32 = p->new_node(E_NAME, start, p.enum_name, 0, 0)
+        p->use_name(object, p.enum_name, start)
+        return p->new_node(E_MEMBER, start, object, name, 0)
+    }
+    let node: u32 = p->new_node(E_NAME, start, name, 0, 0)
+    p->use_name(node, name, start)
+    return node
+}
+
+fn (p: mut Parser)->template(tagged: bool) u32 {
+    let start: u32 = p.start
+    let base: usize = p.waiting.len()
+    var pieces = List<u32>.new()
+    for {
+        if p.name == NO_NAME && !tagged {
+            p->fail(p.bad_escape_at, p.bad_escape.clone())
+            return 0
+        }
+        pieces->push(p.name)
+        pieces->push(p.raw)
+        if p.tok == TK_LAST_TEMPLATE {
+            break
+        }
+        p->next()
+        p.waiting->push(p->expression_with_in())
+        if p.tok != TK_RBRACE {
+            p->unexpected()
+            return 0
+        }
+        p->template_token()
+        if p.failed {
+            return 0
+        }
+    }
+    p->next()
+    let values: u32 = p->take_list(base)
+    let texts = u32(p.extra.len())
+    p.extra->push(u32(pieces.len()))
+    p.extra->append(own pieces)
+    return p->new_node(E_TEMPLATE, start, values, texts, 0)
+}
+
+// `(…)`: an expression, or the parameters of an arrow function.
+fn (p: mut Parser)->parenthesized() u32 {
+    let start: u32 = p.start
+    if p.arrow_at == start && p->is_arrow(false) {
+        return p->arrow_function(start, 0)
+    }
+    p->next()
+    let e: u32 = p->expression_with_in()
+    p->expect(TK_RPAREN)
+    p->add_flags(e, NF_PAREN)
+    if p.kind(e) == E_CHAIN {
+        // `(a?.b).c`: the chain ends here.
+        return e
+    }
+    return e
+}
+
+fn (p: mut Parser)->array_literal() u32 {
+    let start: u32 = p.start
+    let base: usize = p.waiting.len()
+    let no_in: bool = p.no_in
+    let in_condition: u32 = p.in_condition
+    p.no_in = false
+    p.in_condition = 0
+    var flags: u16 = 0
+    p->next()
+    for p.tok != TK_RBRACK && !p.failed {
+        let at: u32 = p.start
+        if p.tok == TK_COMMA {
+            p.waiting->push(p->new_node(E_HOLE, at, 0, 0, 0))
+            p->next()
+            continue
+        }
+        if p->eat(TK_ELLIPSIS) {
+            let value: u32 = p->maybe_pattern()
+            p.waiting->push(p->new_node(E_SPREAD, at, value, 0, 0))
+            flags |= NF_SPREAD
+        } else {
+            p.waiting->push(p->maybe_pattern())
+        }
+        if p.tok != TK_RBRACK {
+            p->expect(TK_COMMA)
+            if p.tok == TK_RBRACK {
+                flags |= NF_TRAILING
+            }
+        }
+    }
+    p.no_in = no_in
+    p.in_condition = in_condition
+    p->expect(TK_RBRACK)
+    return p->new_flagged(E_ARRAY, 0, flags, start, p->take_list(base), 0, 0)
+}
+
+fn (p: mut Parser)->object_literal() u32 {
+    let start: u32 = p.start
+    let base: usize = p.waiting.len()
+    let no_in: bool = p.no_in
+    let in_condition: u32 = p.in_condition
+    p.no_in = false
+    p.in_condition = 0
+    var flags: u16 = 0
+    var proto: bool = false
+    p->next()
+    for p.tok != TK_RBRACE && !p.failed {
+        let at: u32 = p.start
+        if p->eat(TK_ELLIPSIS) {
+            let value: u32 = p->maybe_pattern()
+            p.waiting->push(p->new_node(E_SPREAD, at, value, 0, 0))
+            flags |= NF_SPREAD
+        } else {
+            let property: u32 = p->property()
+            let n: Node = p.nodes[usize(property)]
+            if (
+                n.a == W_PROTO
+                && n.op == PROPERTY_VALUE
+                && (n.flags & (NF_COMPUTED | NF_SHORTHAND)) == 0
+            ) {
+                if proto && p.proto_at == NO_PLACE {
+                    p.proto_at = at
+                }
+                proto = true
+            }
+            p.waiting->push(property)
+        }
+        if p.tok != TK_RBRACE {
+            p->expect(TK_COMMA)
+            if p.tok == TK_RBRACE {
+                flags |= NF_TRAILING
+            }
+        }
+    }
+    p.no_in = no_in
+    p.in_condition = in_condition
+    p->expect(TK_RBRACE)
+    return p->new_flagged(E_OBJECT, 0, flags, start, p->take_list(base), 0, 0)
+}
+
+// Whether the token ends the name of a property, so that a word before it is that name.
+fn (p: Parser).ends_key() bool {
+    match p.tok {
+        TK_COLON, TK_LPAREN, TK_COMMA, TK_RBRACE, TK_ASSIGN, TK_END => return true
+        TK_LT => return p.typescript
+        _ => return false
+    }
+}
+
+fn (p: mut Parser)->property() u32 {
+    let start: u32 = p.start
+    var flags: u16 = 0
+    var function: u32 = FN_METHOD
+    var op: u8 = PROPERTY_VALUE
+    if p.tok == TK_STAR {
+        p->next()
+        function |= FN_GENERATOR
+        op = PROPERTY_METHOD
+    } else if (
+        p.tok == TK_NAME && !p.escaped && (p.name == W_GET || p.name == W_SET || p.name == W_ASYNC)
+    ) {
+        let word: u32 = p.name
+        let place: Place = p.here()
+        p->next()
+        if p.ends_key() || (word == W_ASYNC && p.newline) {
+            p->rewind(place)
+        } else if word == W_GET {
+            op = PROPERTY_GET
+            function |= FN_GETTER
+        } else if word == W_SET {
+            op = PROPERTY_SET
+            function |= FN_SETTER
+        } else {
+            op = PROPERTY_METHOD
+            function |= FN_ASYNC
+            if p->eat(TK_STAR) {
+                function |= FN_GENERATOR
+            }
+        }
+    }
+    let plain: bool = p.tok == TK_NAME
+    let word: u32 = p.name
+    let key: u32 = p->property_key(mut flags)
+    if p.failed {
+        return 0
+    }
+    if op == PROPERTY_VALUE && p.tok != TK_LPAREN && !(p.typescript && p.tok == TK_LT) {
+        if p->eat(TK_COLON) {
+            let value: u32 = p->maybe_pattern()
+            if (flags & NF_COMPUTED) == 0 && !(key == W_PROTO) {
+                p->give_name(value, key)
+            }
+            return p->new_flagged(E_PROPERTY, op, flags, start, key, value, 0)
+        }
+        if !plain {
+            p->unexpected()
+            return 0
+        }
+        p->check_name(word, start)
+        let name: u32 = p->new_node(E_NAME, start, word, 0, 0)
+        p->use_name(name, word, start)
+        if p.tok == TK_ASSIGN {
+            // Only a pattern may have this.
+            if p.cover_at == NO_PLACE {
+                p.cover_at = p.start
+            }
+            p->next()
+            let value: u32 = p->assignment()
+            p->name_value(value, name)
+            let target: u32 = p->to_target(name, "Invalid destructuring assignment target")
+            let both: u32 = p->new_flagged(E_ASSIGN, TK_ASSIGN, 0, start, target, value, 0)
+            return p->new_flagged(E_PROPERTY, op, flags | NF_SHORTHAND, start, key, both, 0)
+        }
+        return p->new_flagged(E_PROPERTY, op, flags | NF_SHORTHAND, start, key, name, 0)
+    }
+    if op == PROPERTY_VALUE {
+        op = PROPERTY_METHOD
+    }
+    let name: u32
+    if (flags & NF_COMPUTED) == 0 {
+        name = key
+    } else {
+        name = NO_NAME
+    }
+    let f: u32 = p->method_rest(function, name, start)
+    let value: u32 = p->new_node(E_FUNCTION, start, f, 0, 0)
+    return p->new_flagged(E_PROPERTY, op, flags, start, key, value, 0)
+}
+
+// A method, a getter or a setter from its `(` on.
+fn (p: mut Parser)->method_rest(flags: u32, name: u32, start: u32) u32 {
+    let at: u32 = p.start
+    let f: u32 = p->function_rest(flags, name, start)
+    if p.failed {
+        return f
+    }
+    let function: Function = p.functions[usize(f)]
+    let count: u32 = p.extra[usize(function.parameters)]
+    if (flags & FN_GETTER) != 0 && count != 0 {
+        p->fail(at, "Getter must not have any formal parameters.")
+    }
+    if (flags & FN_SETTER) != 0 {
+        if count != 1 {
+            p->fail(at, "Setter must have exactly one formal parameter.")
+        } else if (function.flags & FN_REST) != 0 {
+            p->fail(at, "Setter function argument must not be a rest parameter")
+        }
+    }
+    return f
+}
+
+// Whether the `(` that is the token begins the parameters of an arrow function. Behind the name
+// `async` it may be the call of a function that is called so.
+fn (p: mut Parser)->is_arrow(async: bool) bool {
+    let start: u32 = p.start
+    if start >= p.scanned_from && start < p.scanned_to {
+        return p.has_arrow(start)
+    }
+    // Most are decided by what follows the parenthesis.
+    let place: Place = p.here()
+    p->next()
+    var known: bool = true
+    var arrow: bool = false
+    match p.tok {
+        TK_RPAREN, TK_ELLIPSIS => {
+            arrow = true
+            known = !async
+        }
+        TK_NAME => {
+            p->next()
+            match p.tok {
+                TK_RPAREN => {
+                    p->next()
+                    if p.tok == TK_ARROW {
+                        arrow = !p.newline
+                    } else if p.typescript && p.tok == TK_COLON {
+                        known = false
+                    }
+                }
+                TK_COMMA, TK_ASSIGN => known = false
+                TK_COLON => arrow = true
+                TK_QUESTION => {
+                    if p.typescript {
+                        p->next()
+                        arrow = p.tok == TK_COLON || p.tok == TK_COMMA || p.tok == TK_RPAREN
+                    }
+                }
+                _ => {}
+            }
+        }
+        TK_WORD => {
+            if p.typescript && p.name == W_THIS {
+                p->next()
+                arrow = p.tok == TK_COLON
+            }
+        }
+        TK_LBRACE, TK_LBRACK => known = false
+        _ => {}
+    }
+    p->rewind(place)
+    if known {
+        return arrow
+    }
+    p->scan_parens()
+    p->rewind(place)
+    return p.has_arrow(start)
+}
+
+// Whether the last scan found an arrow behind the parenthesis at `start`. One with a return type is
+// none in `a ? (b) : c => d`.
+fn (p: Parser).has_arrow(start: u32) bool {
+    let i: usize = p.arrows.binary_search(fn(x: u32) bool {
+        return x >= start * 2
+    })
+    if i == p.arrows.len() {
+        return false
+    }
+    return p.arrows[i] == start * 2 || (p.arrows[i] == start * 2 + 1 && p.in_condition == 0)
+}
+
+// Reads the tokens from the `(` that is the token to its `)`, and notes which parentheses on the
+// way have a `=>` behind them.
+fn (p: mut Parser)->scan_parens() {
+    let from: u32 = p.start
+    p.arrows->clear()
+    // Open brackets: their positions, with a bit for the kind.
+    var open = List<u32>.new()
+    var kinds = List<u8>.new()
+    let strict: bool = p.strict
+    let octal: u32 = p.octal_at
+    p.strict = false
+    // Whether a `/` here begins a regular expression.
+    var value_next: bool = true
+    var before: u32 = 0
+    for {
+        let tok: u8 = p.tok
+        let start: u32 = p.start
+        if tok == TK_SLASH || (tok == TK_OP_ASSIGN && p.op == TK_SLASH) {
+            if value_next {
+                p->regexp_token()
+                if p.failed {
+                    break
+                }
+                value_next = false
+            } else {
+                value_next = true
+            }
+            p->next()
+            before = 0
+            continue
+        }
+        if tok == TK_RBRACE && kinds.len() > 0 && kinds[kinds.len() - 1] == TK_TEMPLATE {
+            p->template_token()
+            if p.failed {
+                break
+            }
+            if p.tok == TK_LAST_TEMPLATE {
+                kinds->pop()
+                open->pop()
+                value_next = false
+            } else {
+                value_next = true
+            }
+            p->next()
+            continue
+        }
+        match tok {
+            TK_END => break
+            TK_LPAREN, TK_LBRACK, TK_LBRACE, TK_TEMPLATE => {
+                open->push(start)
+                // A `)` behind `if (…` ends no value.
+                if (
+                    tok == TK_LPAREN
+                    && (before == W_IF || before == W_WHILE || before == W_FOR || before == W_WITH)
+                ) {
+                    kinds->push(TK_WORD)
+                } else {
+                    kinds->push(tok)
+                }
+                value_next = true
+            }
+            TK_RPAREN, TK_RBRACK, TK_RBRACE => {
+                let kind: u8 = kinds->pop() ?? TK_END
+                let at: u32 = open->pop() ?? 0
+                value_next = tok == TK_RBRACE || kind == TK_WORD
+                if tok == TK_RPAREN {
+                    p->next()
+                    var arrow: bool = p.tok == TK_ARROW && !p.newline
+                    let typed: u32
+                    if p.typescript && p.tok == TK_COLON && !p.failed {
+                        typed = 1
+                        let place: Place = p.here()
+                        p->next()
+                        p->skip_return_type()
+                        arrow = p.tok == TK_ARROW && !p.failed
+                        p->recover(place)
+                    } else {
+                        typed = 0
+                    }
+                    if arrow {
+                        p.arrows->push(at * 2 + typed)
+                    }
+                    if open.len() == 0 {
+                        break
+                    }
+                    before = 0
+                    continue
+                }
+                if open.len() == 0 {
+                    break
+                }
+            }
+            TK_NAME, TK_NUMBER, TK_STRING, TK_BIGINT, TK_LAST_TEMPLATE, TK_PRIVATE => {
+                value_next = false
+            }
+            TK_WORD => {
+                match p.name {
+                    W_THIS, W_NULL, W_TRUE, W_FALSE, W_SUPER => value_next = false
+                    _ => value_next = true
+                }
+            }
+            TK_INC, TK_DEC => {}
+            _ => value_next = true
+        }
+        if tok == TK_WORD {
+            before = p.name
+        } else {
+            before = 0
+        }
+        p->next()
+        if p.failed {
+            break
+        }
+    }
+    p.arrows->sort()
+    p.scanned_from = from
+    p.scanned_to = p.at
+    if p.failed {
+        // Let the parser find the mistake; what was noted holds.
+        p.failed = false
+        p.scanned_to = from + 1
+    }
+    p.strict = strict
+    p.octal_at = octal
+}
+
+// Goes back to a place after a trial that may have failed.
+fn (p: mut Parser)->recover(to: Place) {
+    p.failed = false
+    p->rewind(to)
+}

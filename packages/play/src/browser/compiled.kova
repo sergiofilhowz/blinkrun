@@ -1,0 +1,47 @@
+import jsvm
+import web
+
+// Scripts of the test, compiled: tests give the same few functions to every page, document and
+// frame.
+pub struct Compiled {
+    known: Map<String, jsvm::Code>,
+    // The engines of `selectors.register`, by name.
+    engines: Map<String, String>,
+}
+
+const COMPILED_KEPT: usize = 400
+
+pub fn Compiled.new() Compiled {
+    return Compiled{ known: Map<String, jsvm::Code>.new(), engines: Map<String, String>.new() }
+}
+
+// `typed`: a function of a test file, whose text has its types.
+pub fn (c: mut Compiled)->code_of(source: String, typed: bool) jsvm::Code!Failure {
+    let known: ?jsvm::Code = c.known.get(source)
+    if known != null {
+        return known.clone()
+    }
+    let made: jsvm::Code!jsvm::SyntaxError = jsvm::compile(
+        source,
+        "",
+        jsvm::Options{ typescript: typed, .. },
+    )
+    if made.error != null {
+        return Failure.plain("SyntaxError: ${made.error.message}")
+    }
+    if c.known.len() >= COMPILED_KEPT {
+        c.known->clear()
+    }
+    c.known->put(source.clone(), made.clone())
+    return made
+}
+
+// What pages run before the scripts of a document. One that can't be compiled fails in the
+// document, as in a browser.
+pub fn (c: mut Compiled)->init_script(source: String) web::InitScript {
+    let code: jsvm::Code!Failure = c->code_of(source, true)
+    if code.error != null {
+        return web::InitScript{ source: source.clone(), .. }
+    }
+    return web::InitScript{ source: "", code: own code, .. }
+}

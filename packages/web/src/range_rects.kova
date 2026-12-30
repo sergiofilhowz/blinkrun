@@ -1,0 +1,268 @@
+import dom
+import jsvm
+import layout
+import std::math
+import text::utf16
+
+// What a range covers in the window: the boxes of the elements that are all in it, and of each text
+// the part in it, line by line; a place alone is a rect without width.
+
+pub fn (p: mut Page)->range_get_client_rects(this: u32) u32 {
+    let rects: List<RectState> = p->rects_of_range(this)
+    return p->add_rect_list(rects)
+}
+
+pub fn (p: mut Page)->range_get_bounding_client_rect(this: u32) u32 {
+    let rects: List<RectState> = p->rects_of_range(this)
+    var out = RectState{ x: 0.0, y: 0.0, width: 0.0, height: 0.0 }
+    for r in rects {
+        // Those without an area don't count, unless there is no other.
+        if r.width == 0.0 || r.height == 0.0 {
+            continue
+        }
+        if out.width == 0.0 {
+            out = r
+            continue
+        }
+        let x: f64 = math::min(out.x, r.x)
+        let y: f64 = math::min(out.y, r.y)
+        out = RectState{
+            x: x,
+            y: y,
+            width: math::max(out.x + out.width, r.x + r.width) - x,
+            height: math::max(out.y + out.height, r.y + r.height) - y,
+        }
+    }
+    if out.width == 0.0 && rects.len() > 0 {
+        out = rects[0]
+    }
+    return p->add_rect(out.x, out.y, out.width, out.height)
+}
+
+fn (p: mut Page)->rects_of_range(this: u32) List<RectState> {
+    p->follow_ranges()
+    var out = List<RectState>.new()
+    let range: RangeState = p.ranges.slab.at(this)
+    if p.dom.root(range.start.node) != p.document {
+        return out
+    }
+    p->ensure_layout()
+    let first: u32 = p.first_in(range.start)
+    let stop: u32 = p.past_last_in(range.end)
+    // The element whose tree is all in the range, whose own rects tell of all but its texts.
+    var whole: u32 = 0
+    var node: u32 = first
+    for node != 0 && node != stop {
+        if p.dom.is_element(node) {
+            if whole != 0 && p.dom.contains(whole, node) {
+                node = p.dom.next_in_tree(node, 0)
+                continue
+            }
+            if !p.dom.contains(node, range.start.node) && !p.dom.contains(node, range.end.node) {
+                whole = node
+                if p.is_drawn(node) && p.text_around(node) != 0 {
+                    // A part of a drawing's text tells of itself by its texts only.
+                    node = p.dom.next_in_tree(node, 0)
+                    continue
+                }
+                for q in p.own_quads(node) {
+                    let r: layout::Bounds = q.bounds()
+                    out->push(p.out_bounds(r).state())
+                }
+            }
+        } else if p.dom.is_text(node) {
+            let from: u32
+            if node == range.start.node {
+                from = range.start.offset
+            } else {
+                from = 0
+            }
+            let to: u32
+            if node == range.end.node {
+                to = range.end.offset
+            } else {
+                to = 0xFFFF_FFFF
+            }
+            if p.is_drawn(node) {
+                p->append_drawn_rects(node, from, to, mut out)
+            } else {
+                p.append_text_rects(node, from, to, mut out)
+            }
+        }
+        node = p.dom.next_in_tree(node, 0)
+    }
+    return out
+}
+
+// The first node that a place comes before, in tree order.
+fn (p: Page).first_in(place: Position) u32 {
+    if p.has_data(place.node) {
+        return place.node
+    }
+    let child: u32 = p.dom.child_at(place.node, place.offset)
+    if child != 0 {
+        return child
+    }
+    if place.offset == 0 {
+        return place.node
+    }
+    return p.dom.next_after(place.node, 0)
+}
+
+fn (p: Page).past_last_in(place: Position) u32 {
+    if p.has_data(place.node) {
+        return p.dom.next_after(place.node, 0)
+    }
+    let child: u32 = p.dom.child_at(place.node, place.offset)
+    if child != 0 {
+        return child
+    }
+    return p.dom.next_after(place.node, 0)
+}
+
+// The rects of a text from one offset to another, in UTF-16.
+fn (p: Page).append_text_rects(node: u32, from: u32, to: u32, out: mut List<RectState>) {
+    let b: layout::BoxId = p.box(node)
+    if b == 0 {
+        return
+    }
+    // Rects without a width only when there is no other.
+    var thin = List<RectState>.new()
+    let count: usize = out.len()
+    // The letter that `::first-letter` cut off has a box of its own.
+    let t: layout::Tree = p.view.boxes.tree
+    let letter: layout::BoxId = t.letter_of(b)
+    if (
+        letter != 0
+        && utf16::byte_offset(p.dom.node(node).data, usize(from)) <= usize(t.boxes[usize(b)].extra)
+    ) {
+        p.append_box_rects(letter, node, from, to, mut out, mut thin)
+    }
+    p.append_box_rects(b, node, from, to, mut out, mut thin)
+    if out.len() == count {
+        out->append(own thin)
+    }
+}
+
+// The rects of what a box shows of a text, those without a width apart.
+fn (p: Page).append_box_rects(
+    b: layout::BoxId,
+    node: u32,
+    from: u32,
+    to: u32,
+    out: mut List<RectState>,
+    thin: mut List<RectState>,
+) {
+    let t: layout::Tree = p.view.boxes.tree
+    let root: layout::BoxId = t.line_root(t.parent(b))
+    if root == 0 || !p.view.boxes.work.is_laid_out(root) || t.boxes[usize(root)].lines == 0 {
+        return
+    }
+    let data: String = p.dom.node(node).data
+    let start: u32 = p.byte_in_lines(root, b, u32(utf16::byte_offset(data, usize(from))))
+    let end: u32
+    if to == 0xFFFF_FFFF {
+        end = to
+    } else {
+        end = p.byte_in_lines(root, b, u32(utf16::byte_offset(data, usize(to))))
+    }
+    let set: layout::LineSet = p.view.boxes.line_set(root)
+    let shown: List<u8> = p.view.boxes.items_of(root).text
+    let by: layout::Offset = p.view.boxes.inline_shift(t.parent(b))
+    let k: layout::Offset = p.scrolled(root)
+    var next: u32 = p.view.boxes.work.first_fragment[usize(b)]
+    for next != 0 {
+        let f: layout::Fragment = set.fragments[usize(next)]
+        next = f.next
+        if start > f.end || end < f.start {
+            continue
+        }
+        let a: u32 = math::max(start, f.start)
+        let z: u32 = math::min(end, f.end)
+        let is_break: bool = f.end == f.start + 1 && shown[usize(f.start)] == '\n'
+        if is_break && a >= z {
+            continue
+        }
+        let part: [2]i32 = p.part_of_fragment(root, f, a, z)
+        let r = layout::Rect{
+            x: f.x + part[0] + by.x - k.x,
+            y: f.y + by.y - k.y,
+            w: part[1] - part[0],
+            h: f.h,
+        }
+        let rect: RectState = p.out_bounds(p.out_of_box(root, r).bounds()).state()
+        if a < z {
+            out->push(rect)
+        } else {
+            thin->push(rect)
+        }
+    }
+}
+
+// ---- `CaretPosition` -----------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->document_caret_position_from_point(this: dom::NodeId, x: f64, y: f64) ?u32 {
+    if this != p.document {
+        return null
+    }
+    p->ensure_layout()
+    let size: Size = p.inner_size()
+    if x < 0.0 || y < 0.0 || x >= size.width || y >= size.height {
+        return null
+    }
+    let place: Position = p.caret_at(Point{ x: x, y: y })
+    if place.node == 0 {
+        return null
+    }
+    return p.input.places->add(CLASS_CARET_POSITION, place)
+}
+
+pub fn (p: mut Page)->wrap_caret_position(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.input.places->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_caret_position(handle: u32) {
+    p.input.places->remove(handle)
+}
+
+pub fn (p: Page).caret_position_offset_node(this: u32) dom::NodeId {
+    return p.input.places.at(this).node
+}
+
+pub fn (p: Page).caret_position_offset(this: u32) u32 {
+    return p.input.places.at(this).offset
+}
+
+pub fn (p: mut Page)->caret_position_get_client_rect(this: u32) ?u32 {
+    let place: Position = p.input.places.at(this)
+    if !p.is_in_page(place.node) {
+        return null
+    }
+    p->ensure_layout()
+    let r: ?Rect = p.caret_box(place)
+    if r == null {
+        return null
+    }
+    return p->add_rect(r.x, r.y, 0.0, r.height)
+}
+
+// `caretRangeFromPoint`, Chromium's older name for the same: before the field when the caret is in
+// one.
+pub fn (p: mut Page)->document_caret_range_from_point(this: dom::NodeId, x: i32, y: i32) ?u32 {
+    if this != p.document {
+        return null
+    }
+    p->ensure_layout()
+    var place: Position = p.caret_at(Point{ x: f64(x), y: f64(y) })
+    if place.node == 0 {
+        return null
+    }
+    if p.is_text_field(place.node) {
+        place = p.before_node(place.node)
+    }
+    let host: u32 = p.retarget(Target.node(place.node), Target.node(this)).as_node()
+    if host != place.node {
+        place = p.before_node(host)
+    }
+    return p->make_range(place, place)
+}

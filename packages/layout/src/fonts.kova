@@ -1,0 +1,385 @@
+// What layout asks of fonts: a set of faces for a style, its metrics, and the advance of each
+// character of a text.
+//
+// `Fonts` holds the machine's `gfx::FontSystem`, which all pages share: the caller lends it for the
+// time of a layout. Without one it measures with a face of fixed advances, for tests.
+
+import css
+import gfx
+import gfx::shape
+import std
+import std::math
+import text::utf16
+
+pub struct FontKey implements std::Equality, std::Hash {
+    // The set of faces, by family list, weight, slant, stretch and language.
+    pub set: u32,
+    // The bits of the font size in px, so that the key hashes and nothing is cut off.
+    pub size: u32,
+    // From `FontSystem->features`.
+    pub features: u32,
+}
+
+pub fn (k: FontKey).px() f32 {
+    return f32.from_bits(k.size)
+}
+
+// In px. Ascent, descent and line spacing are rounded as Blink's `SimpleFontData` rounds them.
+pub struct FontMetrics implements std::Equality {
+    pub ascent: f32,
+    pub descent: f32,
+    pub line_spacing: f32,
+    pub x_height: f32,
+    pub cap_height: f32,
+    pub space_width: f32,
+    pub zero_width: f32,
+    pub average_width: f32,
+    pub max_width: f32,
+}
+
+// One text as shaped, by byte: the advance of the cluster that starts there, in 1/65536 px.
+pub struct Shaped {
+    pub advances: List<i32>,
+    // `MARK_SAFE`, `MARK_CLUSTER`
+    marks: List<u8>,
+    pub used: List<UsedFont>,
+}
+
+fn Shaped.new() Shaped {
+    return Shaped{ advances: List<i32>.new(), marks: List<u8>.new(), used: List<UsedFont>.new() }
+}
+
+fn (s: mut Shaped)->reset(length: usize) {
+    s.advances->clear()
+    s.marks->clear()
+    s.used->clear()
+    for _ in 0..<length {
+        s.advances->push(0)
+        s.marks->push(0)
+    }
+}
+
+pub struct Fonts {
+    pub system: ?gfx::FontSystem,
+    // The scope of the page's `@font-face` rules: `FontSystem->add_scope`.
+    pub scope: u32,
+    // The stand-in: every character is `advance` em wide.
+    advance: f32,
+    ascent: f32,
+    descent: f32,
+    runs: List<gfx::GlyphRun>,
+    keys: Map<FontKey, u32>,
+    metrics_of: List<FontMetrics>,
+    dots: Map<FontKey, i32>,
+    hyphens: Map<FontKey, i32>,
+    // The sets whose space was asked for.
+    asked: Set<u32>,
+}
+
+// Faces of fixed advances, for tests: a character is as wide as `advance` ems.
+pub fn Fonts.fixed(advance: f32, ascent: f32, descent: f32) Fonts {
+    return Fonts{
+        system: null,
+        scope: 0,
+        advance: advance,
+        ascent: ascent,
+        descent: descent,
+        runs: List<gfx::GlyphRun>.new(),
+        keys: Map<FontKey, u32>.new(),
+        metrics_of: List<FontMetrics>.new(),
+        dots: Map<FontKey, i32>.new(),
+        hyphens: Map<FontKey, i32>.new(),
+        asked: Set<u32>.new(),
+    }
+}
+
+pub fn Fonts.over(system: own gfx::FontSystem) Fonts {
+    var f: Fonts = Fonts.fixed(0.0, 0.0, 0.0)
+    f.system = own system
+    return f
+}
+
+// Forgets measures: a font of the page arrived.
+pub fn (f: mut Fonts)->changed() {
+    f.keys->clear()
+    f.metrics_of->clear()
+    f.dots->clear()
+    f.hyphens->clear()
+    f.asked->clear()
+}
+
+// A line takes its measures from the font that has the space (`PrimaryFont`), whatever stands on
+// it: tabs, a `br`, an image. Asks for one that isn't loaded yet.
+fn (f: mut Fonts)->ask(key: FontKey) {
+    if f.asked.contains(key.set) {
+        return
+    }
+    f.asked->add(key.set)
+    f->width_of(key, 0.0, " ")
+}
+
+fn tag_of(text: String) u32 {
+    return (u32(text[0]) << 24) | (u32(text[1]) << 16) | (u32(text[2]) << 8) | u32(text[3])
+}
+
+const VARIANTS: [12]String = [
+    "tnum",
+    "pnum",
+    "lnum",
+    "onum",
+    "zero",
+    "ordn",
+    "frac",
+    "afrc",
+    "smcp",
+    "c2sc",
+    "kern",
+    "liga",
+]
+
+// The features of `font-variant-*` and `font-feature-settings`.
+fn (f: mut Fonts)->features(s: css::Style, tables: css::StyleTables) u32 {
+    if s.font_variant == 0 && s.font_feature_settings == 0 {
+        return 0
+    }
+    var list = List<shape::Feature>.new()
+    for i in 0..<VARIANTS.len() {
+        if (s.font_variant & (u32(1) << u32(i))) == 0 {
+            continue
+        }
+        // Small capitals of capitals too, and what is turned off.
+        if i == 9 {
+            list->push(shape::Feature{ tag: tag_of("smcp"), value: 1 })
+        }
+        list->push(shape::Feature{ tag: tag_of(VARIANTS[i]), value: u32(i < 10) })
+        if i == 11 {
+            list->push(shape::Feature{ tag: tag_of("clig"), value: 0 })
+        }
+    }
+    if s.font_feature_settings != 0 {
+        for part in tables.texts[usize(s.font_feature_settings)].split(",") {
+            let one: String = part.trim()
+            if one.len() < 6 {
+                continue
+            }
+            let rest: String = one[6..].trim()
+            var value: u32 = 1
+            if rest == "off" {
+                value = 0
+            } else if rest != "" && rest != "on" {
+                value = 0
+                for c in rest.bytes() {
+                    if c >= '0' && c <= '9' {
+                        value = value * 10 + u32(c - '0')
+                    }
+                }
+            }
+            list->push(shape::Feature{ tag: tag_of(one[1..<5]), value: value })
+        }
+    }
+    let system: mut ?gfx::FontSystem = mut f.system
+    if system != null {
+        return system->features(list)
+    }
+    return 0
+}
+
+pub fn (f: mut Fonts)->key(s: css::Style, tables: css::StyleTables) FontKey {
+    // Blink takes no larger ones.
+    let size: u32 = f32.to_bits(math::clamp(s.font_size, 0.0, 10000.0))
+    if f.system == null {
+        return FontKey{ set: 1, size: size, features: 0 }
+    }
+    let features: u32 = f->features(s, tables)
+    var families = List<String>.new()
+    for family in tables.families[usize(s.font_family)].names {
+        families->push(family.name.clone())
+    }
+    let set: u32
+    let scope: u32 = f.scope
+    let system: mut ?gfx::FontSystem = mut f.system
+    if system != null {
+        set = system->select_in(
+            scope,
+            families,
+            s.font_weight,
+            s.font_style != css::FontStyle.Normal,
+            s.font_stretch,
+            tables.texts[usize(s.language)],
+            [],
+            false,
+        )
+    } else {
+        set = 0
+    }
+    return FontKey{ set: set, size: size, features: features }
+}
+
+pub fn (f: mut Fonts)->metrics(key: FontKey) FontMetrics {
+    let plain = FontKey{ set: key.set, size: key.size, features: 0 }
+    let known: ?u32 = f.keys.get(plain)
+    if known != null {
+        return f.metrics_of[usize(known)]
+    }
+    let found: FontMetrics = f->find_metrics(key)
+    f.keys->put(plain, u32(f.metrics_of.len()))
+    f.metrics_of->push(found)
+    return found
+}
+
+fn (f: mut Fonts)->find_metrics(key: FontKey) FontMetrics {
+    let size: f32 = key.px()
+    let system: mut ?gfx::FontSystem = mut f.system
+    if system != null {
+        let m: gfx::Metrics = system->metrics(key.set, size)
+        return FontMetrics{
+            ascent: m.ascent,
+            descent: m.descent,
+            line_spacing: m.line_spacing,
+            x_height: m.x_height,
+            cap_height: m.cap_height,
+            space_width: m.space_width,
+            zero_width: m.zero_width,
+            average_width: m.average_width,
+            max_width: m.max_width,
+        }
+    }
+    let ascent: f32 = math::round(f.ascent * size)
+    let descent: f32 = math::round(f.descent * size)
+    return FontMetrics{
+        ascent: ascent,
+        descent: descent,
+        line_spacing: ascent + descent,
+        x_height: 0.5 * size,
+        cap_height: 0.7 * size,
+        space_width: f.advance * size,
+        zero_width: f.advance * size,
+        average_width: f.advance * size,
+        max_width: f.advance * size,
+    }
+}
+
+// `Font::EmphasisMarkHeight`: marks are drawn in half the size, in the font that has their first
+// character.
+fn (f: mut Fonts)->mark_height(key: FontKey, sign: String) i32 {
+    let system: mut ?gfx::FontSystem = mut f.system
+    if system == null || sign.len() == 0 {
+        return 0
+    }
+    let half: f32 = key.px() / 2.0
+    var signs = List<gfx::GlyphRun>.new()
+    system->shape(key.set, half, sign, gfx::TextOptions{ .. }, mut signs)
+    if signs.len() == 0 {
+        return 0
+    }
+    let m: gfx::Metrics = system->font_metrics(signs[0].font, half)
+    return lu(m.ascent + m.descent)
+}
+
+// `latin` is said of whole paragraphs, for all their pieces: `InlineItems.latin`.
+fn (key: FontKey).options(
+    rtl: bool,
+    latin: bool,
+    letter_spacing: f32,
+    word_spacing: f32,
+) gfx::TextOptions {
+    var out = gfx::TextOptions{ .. }
+    out.rtl = rtl
+    out.latin = latin
+    out.letter_spacing = letter_spacing
+    out.word_spacing = word_spacing
+    out.features = key.features
+    return out
+}
+
+// Shapes a text of one style and direction. `out` gets an entry for each byte.
+fn (f: mut Fonts)->shape(s: BoxStyle, text: String, rtl: bool, latin: bool, out: mut Shaped) {
+    out->reset(text.len())
+    let key: FontKey = s.font
+    let system: mut ?gfx::FontSystem = mut f.system
+    if system == null {
+        let width: i32 = text_units(f.advance * key.px())
+        var i: usize = 0
+        for i < text.len() {
+            let c: utf16::Decoded = utf16::decode_at(text, i)
+            out.marks[i] = MARK_SAFE | MARK_CLUSTER
+            out.advances[i] = width
+            if c.code_point == 0xAD || c.code_point == ZERO_SPACE {
+                out.advances[i] = 0
+            } else {
+                out.advances[i] += text_units(s.letter_spacing)
+            }
+            if c.code_point == u32(' ') || c.code_point == 0xA0 {
+                out.advances[i] += text_units(s.word_spacing)
+            }
+            i += usize(c.length)
+        }
+        return
+    }
+    let options: gfx::TextOptions = key.options(rtl, latin, s.letter_spacing, s.word_spacing)
+    f.runs->clear()
+    system->shape(key.set, key.px(), text, options, mut f.runs)
+    for run in f.runs {
+        for g in run.glyphs {
+            let at = usize(g.cluster)
+            out.advances[at] += text_units(g.advance)
+            out.marks[at] |= MARK_CLUSTER
+            if g.safe_to_break {
+                out.marks[at] |= MARK_SAFE
+            }
+        }
+        if s.line_height_normal {
+            let m: gfx::Metrics = system->font_metrics(run.font, key.px())
+            if (
+                m.ascent != s.metrics.ascent
+                || m.descent != s.metrics.descent
+                || m.line_spacing != s.metrics.line_spacing
+            ) {
+                out.used->push(
+                    UsedFont{
+                        start: run.start,
+                        end: run.end,
+                        ascent: m.ascent,
+                        descent: m.descent,
+                        line_spacing: m.line_spacing,
+                    },
+                )
+            }
+        }
+    }
+}
+
+fn (f: mut Fonts)->text_width(s: BoxStyle, text: String) i32 {
+    return f->width_of(s.font, s.letter_spacing, text)
+}
+
+fn (f: mut Fonts)->width_of(key: FontKey, letter_spacing: f32, text: String) i32 {
+    let system: mut ?gfx::FontSystem = mut f.system
+    if system != null {
+        let options = gfx::TextOptions{ letter_spacing: letter_spacing, features: key.features, .. }
+        return lu_ceil(system->width(key.set, key.px(), text, options))
+    }
+    return lu_ceil(f.advance * key.px())
+}
+
+// The width of the ellipsis of `text-overflow`. Like the hyphen's it knows of no letter spacing.
+fn (f: mut Fonts)->ellipsis_width(s: BoxStyle) i32 {
+    let known: ?i32 = f.dots.get(s.font)
+    if known != null {
+        return known
+    }
+    let width: i32 = f->width_of(s.font, 0.0, "\u{2026}")
+    f.dots->put(s.font, width)
+    return width
+}
+
+// The font's U+2010, or a hyphen-minus where it lacks one.
+fn (f: mut Fonts)->hyphen_width(s: BoxStyle) i32 {
+    let known: ?i32 = f.hyphens.get(s.font)
+    if known != null {
+        return known
+    }
+    let width: i32 = f->width_of(s.font, 0.0, "\u{2010}")
+    f.hyphens->put(s.font, width)
+    return width
+}

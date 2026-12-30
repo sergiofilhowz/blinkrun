@@ -1,0 +1,97 @@
+// What a media element learns of an answer.
+
+import net::headers
+import std
+import std::ascii
+
+pub enum Media implements std::Equality {
+    // Error 4, `MEDIA_ERR_SRC_NOT_SUPPORTED`, whatever the body holds.
+    Unusable,
+    // From the beginning on only: `seekable` is [0, 0].
+    Whole,
+    // Any part can be asked for with `Range`: `seekable` reaches the end.
+    Parts,
+}
+
+// Judges the last answer as it came, `status` and `answer`, so also one that is opaque to script:
+// for `<video>` and `<audio>` inside the engine only, script must not learn of it. As measured in
+// Chromium (`tools/check_pure.py`), which looks at more than the status: a 206 counts only with a
+// `Content-Range` that begins where the request did.
+pub fn (f: Fetch).media() Media {
+    if !f.hop.url.is_http() {
+        return Media.Parts
+    }
+    if f.status == 206 {
+        if part_begins_at(f.answer.first("content-range") ?? "") == asked_from(f.ask.headers) {
+            return Media.Parts
+        }
+        return Media.Unusable
+    }
+    if f.status != 200 {
+        return Media.Unusable
+    }
+    // Chromium looks for the small letters anywhere in it.
+    if (f.answer.get("accept-ranges") ?? "").contains("bytes") {
+        return Media.Parts
+    }
+    return Media.Whole
+}
+
+// Where the request's `Range: bytes=n-` begins; 0 without one.
+fn asked_from(asked: headers::Headers) ?u64 {
+    let range: ?String = asked.first("range")
+    if range == null {
+        return 0
+    }
+    if !range.starts_with("bytes=") {
+        return null
+    }
+    let cut: ?std::Cut = range[6..].cut("-")
+    if cut == null {
+        return null
+    }
+    return u64.parse(cut.before.trim())
+}
+
+// Whether a 206 has a part that isn't the first. Of a part of something without a known length
+// Chromium's network can't tell.
+fn is_middle_part(answer: headers::Headers) bool {
+    let range: String = answer.first("content-range") ?? ""
+    let begins: ?u64 = part_begins_at(range)
+    return begins != null && begins > 0 && !range.contains("*")
+}
+
+// Where the part of a `Content-Range: bytes a-b/total` begins; null when it makes no sense. `*` as
+// the total is fine.
+fn part_begins_at(value: String) ?u64 {
+    let text: String = value.trim()
+    if text.len() < 6 || !ascii::equal_ignore_case(text[..<5], "bytes") || text[5] != ' ' {
+        return null
+    }
+    let slash: ?std::Cut = text[5..].cut("/")
+    if slash == null {
+        return null
+    }
+    let ends: ?std::Cut = slash.before.cut("-")
+    if ends == null {
+        return null
+    }
+    let first: ?u64 = u64.parse(ends.before.trim())
+    let last: ?u64 = u64.parse(ends.after.trim())
+    if first == null || last == null || last < first {
+        return null
+    }
+    let rest: String = slash.after.trim()
+    if rest.starts_with("*") {
+        return first
+    }
+    var digits: usize = 0
+    for digits < rest.len() && ascii::is_digit(rest[digits]) {
+        digits += 1
+    }
+    let total: ?u64 = u64.parse(rest[..<digits])
+    if total == null || last >= total {
+        return null
+    }
+    return first
+}

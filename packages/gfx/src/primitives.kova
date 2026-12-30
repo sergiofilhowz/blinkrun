@@ -1,0 +1,661 @@
+// The primitives of a graph that count with the px around each one, or with a second picture's:
+// what Skia's shaders for them do, in real numbers.
+
+import gfx::light
+import gfx::raster
+import std
+import std::math
+
+pub enum Channel implements std::Equality {
+    Red,
+    Green,
+    Blue,
+    Alpha,
+}
+
+// What `Primitive.Convolve` finds beyond the edges of its subregion.
+pub enum KernelEdge implements std::Equality {
+    // The px at the edge.
+    Duplicate,
+    // Those of the other side.
+    Wrap,
+    // What is there, but nothing where the input has nothing.
+    None,
+}
+
+// Places are in the units of the matrix, angles in degrees.
+pub enum LightSource {
+    Distant {
+        azimuth: f32,
+        elevation: f32,
+    },
+    Point {
+        at: [3]f32,
+    },
+    Spot {
+        at: [3]f32,
+        to: [3]f32,
+        exponent: f32,
+        // `limitingConeAngle`.
+        cone: ?f32,
+    },
+}
+
+const NO_INK: Ink = Ink{ r: 0.0, g: 0.0, b: 0.0, a: 0.0 }
+
+const PI: f32 = 3.141592653589793
+
+// Kernels of this many numbers and more are kept in bytes.
+const COARSE_KERNEL: usize = 28
+
+// The most numbers a kernel may have, and so the most on a side.
+const LARGEST_KERNEL: usize = 256
+const LARGEST_SIDE: u32 = 256
+
+fn (p: Ink).channel(which: Channel) f32 {
+    match which {
+        Channel.Red => return p.r
+        Channel.Green => return p.g
+        Channel.Blue => return p.b
+        Channel.Alpha => return p.a
+    }
+}
+
+// The colour without its alpha.
+fn (p: Ink).plain_colour() Ink {
+    if !(p.a > 0.0) {
+        return NO_INK
+    }
+    let k: f32 = 1.0 / p.a
+    return Ink{ r: p.r * k, g: p.g * k, b: p.b * k, a: p.a }
+}
+
+// The part `from` of a picture, laid into `to`, of which `region` is seen. It is `drawn` where no
+// part of the filter only looks its px up.
+fn (f: Bench).picture_in(
+    picture: Surface,
+    from: raster::Rect,
+    to: raster::Rect,
+    region: raster::Rect,
+    drawn: bool,
+) Surface {
+    var p: Painter = Painter.new(f.width, f.height)
+    if from.is_empty() || to.is_empty() {
+        return p->finish()
+    }
+    p.state.matrix = f.m.then(raster::Matrix.translation(-f32(f.left), -f32(f.top)))
+    let grow_x: f32 = (to.right - to.left) / (from.right - from.left)
+    let grow_y: f32 = (to.bottom - to.top) / (from.bottom - from.top)
+    let all = raster::Rect{
+        left: to.left - from.left * grow_x,
+        top: to.top - from.top * grow_y,
+        right: to.left + (f32(picture.width) - from.left) * grow_x,
+        bottom: to.top + (f32(picture.height) - from.top) * grow_y,
+    }
+    let goal: raster::Rect = to.intersect(region).intersect(all)
+    if goal.is_empty() {
+        return p->finish()
+    }
+    var part = raster::Rect{
+        left: near_whole((goal.left - all.left) / grow_x),
+        top: near_whole((goal.top - all.top) / grow_y),
+        right: near_whole((goal.right - all.left) / grow_x),
+        bottom: near_whole((goal.bottom - all.top) / grow_y),
+    }
+    part = part.intersect(
+        raster::Rect{ left: 0.0, top: 0.0, right: f32(picture.width), bottom: f32(picture.height) },
+    )
+    if part.is_empty() {
+        return p->finish()
+    }
+    let corner = raster::Point{ x: math::floor(part.left), y: math::floor(part.top) }
+    let end = raster::Point{ x: math::ceil(part.right), y: math::ceil(part.bottom) }
+    let cut: Surface = picture.part(
+        usize(corner.x),
+        usize(corner.y),
+        usize(end.x - corner.x),
+        usize(end.y - corner.y),
+    )
+    let seen = raster::Rect{
+        left: part.left - corner.x,
+        top: part.top - corner.y,
+        right: part.right - corner.x,
+        bottom: part.bottom - corner.y,
+    }
+    let paint: Paint = Paint.solid(BLACK)
+    let whole: bool = (
+        corner.x == part.left && corner.y == part.top && end.x == part.right && end.y == part.bottom
+    )
+    // How large the matrix draws them doesn't count for this.
+    let grows: bool = grow_x > 1.0 && grow_y > 1.0
+    var quality: Quality = Quality.High
+    if whole && drawn {
+        if !grows {
+            quality = Quality.Medium
+        }
+        let fine = Sampling{ quality: quality, live: true, .. }
+        p->draw_image(cut, seen, goal, fine, paint)
+        return p->finish()
+    }
+    // One that is only looked up, or cut between its px, does without the smaller pictures that are
+    // made for one that shrinks.
+    if !grows {
+        quality = Quality.Low
+    }
+    let laid = raster::Matrix{
+        a: grow_x,
+        d: grow_y,
+        e: goal.left - seen.left * grow_x,
+        f: goal.top - seen.top * grow_y,
+        ..
+    }
+    let inverse: ?raster::Matrix = laid.then(p.state.matrix).inverse()
+    if inverse != null {
+        var sampler: Sampler = cut.sampler(inverse, quality)
+        sampler.exact = whole
+        p->fill_image(goal, paint.sampled(sampler), true, cut)
+    }
+    return p->finish()
+}
+
+// Without the mistakes of counting there and back.
+fn near_whole(x: f32) f32 {
+    let whole: f32 = math::floor(x + 0.5)
+    if math::abs(x - whole) < 1.0 / 1024.0 {
+        return whole
+    }
+    return x
+}
+
+// The last px that begins before `x`, which is more than nothing.
+fn px_before(x: f32) usize {
+    let whole: usize = usize(x)
+    if f32(whole) < x {
+        return whole
+    }
+    return whole - 1
+}
+
+// Each px takes the colour that lies as far away as the px of `map` says: `by` for the whole of a
+// channel, and none for half of it.
+fn (made: mut Made)->displace(map: Made, by: raster::Point, x: Channel, y: Channel, f: Bench) {
+    made->finish(f)
+    let width: usize = usize(f.width)
+    let height: usize = usize(f.height)
+    var out = Surface.new(f.width, f.height)
+    var row = List<Ink>.filled(width, NO_INK)
+    for down in 0..<height {
+        map.read_row(down, f, mut row)
+        for across in 0..<width {
+            let p: Ink = row[across].plain_colour()
+            // Between two px it is the one before.
+            let from_x: f32 = f32(across) + 0.5 + by.x * (p.channel(x) - 0.5)
+            let from_y: f32 = f32(down) + 0.5 + by.y * (p.channel(y) - 0.5)
+            if from_x > 0.0 && from_x <= f32(width) && from_y > 0.0 && from_y <= f32(height) {
+                let from: usize = px_before(from_y) * width + px_before(from_x)
+                out.pixels[down * width + across] = made.surface.pixels[from]
+            }
+        }
+    }
+    made.surface = own out
+}
+
+// What `Primitive.Convolve` counts with.
+struct Kernel {
+    columns: usize,
+    rows: usize,
+    // In the order of the px they are for.
+    shares: List<f32>,
+    target_x: usize,
+    target_y: usize,
+    bias: f32,
+    edges: KernelEdge,
+    keeps_alpha: bool,
+}
+
+// `given` is the matrix as it is written: its last number is for the first px. Without a use it
+// makes nothing.
+fn Kernel.new(
+    given: []f32,
+    columns: u32,
+    rows: u32,
+    divisor: f32,
+    bias: f32,
+    target: [2]u32,
+    edges: KernelEdge,
+    keeps_alpha: bool,
+) ?Kernel {
+    let count: u64 = u64(columns) * u64(rows)
+    if (
+        count == 0
+        || count > u64(LARGEST_KERNEL)
+        || given.len() != usize(count)
+        || target[0] >= columns
+        || target[1] >= rows
+        || divisor == 0.0
+    ) {
+        return null
+    }
+    var least: f32 = given[0]
+    var most: f32 = given[0]
+    for x in given {
+        least = math::min(least, x)
+        most = math::max(most, x)
+    }
+    var range: f32 = most - least
+    if range < 1.0 / 4096.0 {
+        range = 1.0
+    }
+    var shares = List<f32>.new()
+    for i in 0..<given.len() {
+        let x: f32 = given[given.len() - 1 - i]
+        if given.len() < COARSE_KERNEL {
+            shares->push(x / divisor)
+        } else {
+            let step: f32 = math::floor(255.0 * (x - least) / range + 0.5)
+            shares->push((step / 255.0 * range + least) / divisor)
+        }
+    }
+    return Kernel{
+        columns: usize(columns),
+        rows: usize(rows),
+        shares: own shares,
+        target_x: usize(target[0]),
+        target_y: usize(target[1]),
+        bias: bias,
+        edges: edges,
+        keeps_alpha: keeps_alpha,
+    }
+}
+
+// Where on a line of `size` px, whose first is `origin`, the px is that stands for `at`. -1 where
+// there is none.
+fn (edges: KernelEdge).stand_in(at: i32, least: i32, end: i32, origin: i32, size: u32) i32 {
+    var out: i32 = at
+    match edges {
+        KernelEdge.Duplicate => out = math::clamp(at, least, end - 1)
+        KernelEdge.Wrap => {
+            let period: i32 = end - least
+            out = least + (((at - least) % period) + period) % period
+        }
+        KernelEdge.None => {}
+    }
+    out -= origin
+    if out < 0 || out >= i32(size) {
+        return -1
+    }
+    return out
+}
+
+// Each px becomes the sum of those around it, each times its share. `region` is what the edges
+// belong to.
+fn (made: mut Made)->convolve(k: Kernel, region: raster::Region, kept: raster::Region, f: Bench) {
+    made->finish(f)
+    var out = Surface.new(f.width, f.height)
+    let seen: raster::Region = kept.intersect(f.all_px())
+    if seen.is_empty() || (region.is_empty() && k.edges != KernelEdge.None) {
+        made.surface = own out
+        return
+    }
+    let width: usize = usize(seen.right - seen.left)
+    let first_x: i32 = seen.left - i32(k.target_x)
+    var from_x = List<i32>.new()
+    for i in 0..<(width + k.columns) {
+        from_x->push(k.edges.stand_in(first_x + i32(i), region.left, region.right, f.left, f.width))
+    }
+    // Four channels of each px, in rows of whole vectors.
+    let floats: usize = (width * 4 + 7) / 8 * 8
+    var line = List<f32>.filled(floats + k.columns * 4 + 8, 0.0)
+    var sums = List<f32>.filled(floats, 0.0)
+    for y in seen.top..<seen.bottom {
+        for v in mut sums {
+            v.* = 0.0
+        }
+        for j in 0..<k.rows {
+            if !made.read_line(k, y + i32(j) - i32(k.target_y), region, from_x, f, mut line) {
+                continue
+            }
+            for i in 0..<k.columns {
+                let share: f32x8 = f32x8.filled(k.shares[j * k.columns + i])
+                for part in 0..<(floats / 8) {
+                    let at: usize = part * 8
+                    let from: usize = at + i * 4
+                    let more: f32x8 = f32x8.load(line[from..<(from + 8)]) * share
+                    let sum: f32x8 = f32x8.load(sums[at..<(at + 8)]) + more
+                    sum.store(mut sums[at..<(at + 8)])
+                }
+            }
+        }
+        // The alpha is kept of the px which stands for this one.
+        var there: bool = true
+        if k.keeps_alpha {
+            there = made.read_line(k, y, region, from_x, f, mut line)
+        }
+        let row: usize = usize(y - f.top) * usize(f.width) + usize(seen.left - f.left)
+        for x in 0..<width {
+            var a: f32 = within_one(sums[x * 4 + 3] + k.bias)
+            var tint: f32 = 1.0
+            if k.keeps_alpha {
+                a = 0.0
+                if there {
+                    a = line[(x + k.target_x) * 4 + 3]
+                }
+                tint = a
+            }
+            if a > 0.0 {
+                out.pixels[row + x] = pack(
+                    nearest_byte(math::min((sums[x * 4] + k.bias) * tint, a)),
+                    nearest_byte(math::min((sums[x * 4 + 1] + k.bias) * tint, a)),
+                    nearest_byte(math::min((sums[x * 4 + 2] + k.bias) * tint, a)),
+                    nearest_byte(a),
+                )
+            }
+        }
+    }
+    made.surface = own out
+}
+
+fn within_one(x: f32) f32 {
+    if !(x > 0.0) {
+        return 0.0
+    }
+    if x > 1.0 {
+        return 1.0
+    }
+    return x
+}
+
+// What the kernel finds in the row `y`, by the columns in `from_x`. No where there is no such row.
+fn (made: Made).read_line(
+    k: Kernel,
+    y: i32,
+    region: raster::Region,
+    from_x: []i32,
+    f: Bench,
+    out: mut []f32,
+) bool {
+    let row: i32 = k.edges.stand_in(y, region.top, region.bottom, f.top, f.height)
+    if row < 0 {
+        return false
+    }
+    let start: usize = usize(row) * usize(f.width)
+    var last_in: u32 = 0
+    var last: f32x4 = f32x4.filled(0.0)
+    for i, column in from_x {
+        var p: u32 = 0
+        if column >= 0 {
+            p = made.surface.pixels[start + usize(column)]
+        }
+        if p != last_in {
+            last_in = p
+            var ink: Ink = Ink.from_pixel(p)
+            if k.keeps_alpha {
+                ink = ink.plain_colour()
+            }
+            last = f32x4.load([ink.r, ink.g, ink.b, ink.a])
+        }
+        last.store(mut out[(i * 4)..<(i * 4 + 4)])
+    }
+    return true
+}
+
+// A light with its surface, in px.
+struct Lamp {
+    kind: LampKind,
+    at: [3]f32,
+    // Towards what a spot shows, and from where the light of a distant one comes. Of length 1.
+    way: [3]f32,
+    focus: f32,
+    // The cosine of the angle at which a spot ends.
+    edge: f32,
+    // The colour, times the constant of the material.
+    color: [3]f32,
+    depth: f32,
+    // Of a surface that shines, and null of one that scatters light.
+    exponent: ?f32,
+}
+
+enum LampKind implements std::Equality {
+    Distant,
+    Point,
+    Spot,
+}
+
+// Heights grow as much as lengths do.
+fn (f: Bench).height_of(z: f32) f32 {
+    let scale: raster::Point = f.step(z, z)
+    return (scale.x + scale.y) * 0.5
+}
+
+fn (f: Bench).place_of(at: [3]f32) [3]f32 {
+    let step: raster::Point = f.step(at[0], at[1])
+    return [step.x + f.m.e, step.y + f.m.f, f.height_of(at[2])]
+}
+
+fn (f: Bench).lamp_of(
+    from: LightSource,
+    color: Color,
+    surface_scale: f32,
+    constant: f32,
+    exponent: ?f32,
+    linear: bool,
+) Lamp {
+    var tint: [3]f32 = [color.r, color.g, color.b]
+    for c in mut tint {
+        if linear {
+            c.* = light::to_light(c)
+        }
+        // The colour of a light is one of bytes.
+        c.* = f32(nearest_byte(c)) * (constant / 255.0)
+    }
+    var out = Lamp{
+        kind: LampKind.Distant,
+        at: [0.0, 0.0, 0.0],
+        way: [0.0, 0.0, 0.0],
+        focus: 0.0,
+        edge: 0.0,
+        color: tint,
+        depth: f.height_of(surface_scale),
+        exponent: exponent,
+    }
+    match from {
+        LightSource.Distant => {
+            let around: f64 = f64(from.azimuth * PI / 180.0)
+            let up: f64 = f64(from.elevation * PI / 180.0)
+            let across: raster::Point = f.step(
+                f32(math::cos(around) * math::cos(up)),
+                f32(math::sin(around) * math::cos(up)),
+            )
+            out.way = [across.x, across.y, f.height_of(f32(math::sin(up)))]
+        }
+        LightSource.Point => {
+            out.kind = LampKind.Point
+            out.at = f.place_of(from.at)
+        }
+        LightSource.Spot => {
+            out.kind = LampKind.Spot
+            out.at = f.place_of(from.at)
+            let across: raster::Point = f.step(from.to[0] - from.at[0], from.to[1] - from.at[1])
+            out.way = [across.x, across.y, f.height_of(from.to[2] - from.at[2])]
+            out.focus = math::clamp(from.exponent, 1.0, 128.0)
+            var cone: f32 = from.cone ?? 90.0
+            if cone == 0.0 || cone > 90.0 || cone < -90.0 {
+                cone = 90.0
+            }
+            out.edge = f32(math::cos(f64(cone * (PI / 180.0))))
+        }
+    }
+    out.way = of_length_one(out.way)
+    return out
+}
+
+fn of_length_one(v: [3]f32) [3]f32 {
+    let length: f32 = math::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
+    if !(length > 0.0) {
+        return [0.0, 0.0, 0.0]
+    }
+    let k: f32 = 1.0 / length
+    return [v[0] * k, v[1] * k, v[2] * k]
+}
+
+fn product_of(p: [3]f32, q: [3]f32) f32 {
+    return p[0] * q[0] + p[1] * q[1] + p[2] * q[2]
+}
+
+// Lights the surface whose heights are the alpha of the input, of which `box` is there. The part is
+// cut to `kept`, and no more than `asked` of it is seen.
+fn (made: mut Made)->lit_by(
+    lamp: Lamp,
+    box: raster::Region,
+    kept: raster::Region,
+    asked: raster::Region,
+    f: Bench,
+) {
+    made->finish(f)
+    var out = Surface.new(f.width, f.height)
+    let seen: raster::Region = asked.intersect(f.all_px())
+    // Where the picture ends with what is asked for, its last px goes on. Where it ends before,
+    // nothing is there, which looks like a slope.
+    let held: raster::Region = box.intersect(kept).intersect(swollen(asked, [1, 1], 1))
+    var limit: raster::Region = far_and_wide()
+    if !held.is_empty() {
+        if held.left == asked.left {
+            limit.left = asked.left
+        }
+        if held.top == asked.top {
+            limit.top = asked.top
+        }
+        if held.right == asked.right {
+            limit.right = asked.right
+        }
+        if held.bottom == asked.bottom {
+            limit.bottom = asked.bottom
+        }
+    }
+    let width: usize = usize(f.width)
+    // The alpha of three rows with one px more at each side.
+    var rows: [3]List<u32> = [
+        List<u32>.filled(width + 2, 0),
+        List<u32>.filled(width + 2, 0),
+        List<u32>.filled(width + 2, 0),
+    ]
+    var last_slope: [2]i32 = [i32.MAX, i32.MAX]
+    var last: u32 = 0
+    for y in seen.top..<seen.bottom {
+        for k in 0..<3 {
+            made.read_heights(y + i32(k) - 1, limit, held, f, mut rows[k])
+        }
+        for x in seen.left..<seen.right {
+            let i: usize = usize(x - f.left)
+            let slope: [2]i32 = slope_of(rows[0], rows[1], rows[2], i)
+            // A light far away shines alike on all that lies alike.
+            if lamp.kind != LampKind.Distant || slope != last_slope {
+                last_slope = slope
+                let height: f32 = lamp.depth * f32(rows[1][i + 1]) / 255.0
+                last = lamp.shade(lamp.upright_on(slope), [f32(x) + 0.5, f32(y) + 0.5, height])
+            }
+            out.pixels[usize(y - f.top) * width + i] = last
+        }
+    }
+    made.surface = own out
+}
+
+fn (made: Made).read_heights(
+    y: i32,
+    limit: raster::Region,
+    held: raster::Region,
+    f: Bench,
+    out: mut []u32,
+) {
+    let row: i32 = math::clamp(y, limit.top, limit.bottom - 1)
+    for i in 0..<out.len() {
+        out[i] = 0
+    }
+    if row < f.top || row >= f.top + i32(f.height) || row < held.top || row >= held.bottom {
+        return
+    }
+    let from: usize = usize(row - f.top) * usize(f.width)
+    for i in 0..<out.len() {
+        let x: i32 = math::clamp(f.left + i32(i) - 1, limit.left, limit.right - 1)
+        if x >= f.left && x < f.left + i32(f.width) && x >= held.left && x < held.right {
+            out[i] = made.surface.pixels[from + usize(x - f.left)] >> 24
+        }
+    }
+}
+
+// Sobel's sums of the alpha around a px.
+fn slope_of(above: []u32, here: []u32, below: []u32, i: usize) [2]i32 {
+    let right: u32 = above[i + 2] + 2 * here[i + 2] + below[i + 2]
+    let left: u32 = above[i] + 2 * here[i] + below[i]
+    let bottom: u32 = below[i] + 2 * below[i + 1] + below[i + 2]
+    let top: u32 = above[i] + 2 * above[i + 1] + above[i + 2]
+    return [i32(right) - i32(left), i32(bottom) - i32(top)]
+}
+
+// The way that stands upright on the surface there.
+fn (lamp: Lamp).upright_on(slope: [2]i32) [3]f32 {
+    if slope == [0, 0] {
+        return [0.0, 0.0, 1.0]
+    }
+    let k: f32 = -lamp.depth * 0.25 / 255.0
+    return of_length_one([k * f32(slope[0]), k * f32(slope[1]), 1.0])
+}
+
+// The colour of a px that lies at `at`, premultiplied.
+fn (lamp: Lamp).shade(normal: [3]f32, at: [3]f32) u32 {
+    let to_light: [3]f32
+    if lamp.kind == LampKind.Distant {
+        to_light = lamp.way
+    } else {
+        to_light = of_length_one([lamp.at[0] - at[0], lamp.at[1] - at[1], lamp.at[2] - at[2]])
+    }
+    var share: f32 = 1.0
+    if lamp.kind == LampKind.Spot {
+        let beside: f32 = -product_of(to_light, lamp.way)
+        if beside < lamp.edge {
+            share = 0.0
+        } else {
+            share = power(beside, lamp.focus)
+            // The last bit of the cone is smooth.
+            if beside < lamp.edge + 0.016 {
+                share *= (beside - lamp.edge) / 0.016
+            }
+        }
+    }
+    let shine: ?f32 = lamp.exponent
+    var bright: f32 = product_of(normal, to_light)
+    if shine != null {
+        let halfway: [3]f32 = of_length_one([to_light[0], to_light[1], to_light[2] + 1.0])
+        bright = power(product_of(normal, halfway), shine)
+    }
+    let r: u32 = nearest_byte(bright * lamp.color[0] * share)
+    let g: u32 = nearest_byte(bright * lamp.color[1] * share)
+    let b: u32 = nearest_byte(bright * lamp.color[2] * share)
+    if shine != null {
+        return pack(r, g, b, math::max(r, math::max(g, b)))
+    }
+    return pack(r, g, b, 255)
+}
+
+// x to the power of y as near as Skia counts it, which is seen where colours change slowly. Less
+// than nothing gives nothing.
+fn power(x: f32, y: f32) f32 {
+    if x == 0.0 || x == 1.0 {
+        return x
+    }
+    if !(x > 0.0) {
+        return 0.0
+    }
+    let bits: u32 = f32.to_bits(x)
+    let low: f32 = f32.from_bits((bits & 0x007FFFFF) | 0x3F000000)
+    let log: f32 = (
+        f32(bits) * (1.0 / 8388608.0)
+        - 124.225514990
+        - low * 1.498030302
+        - 1.725879990 / (0.3520887068 + low)
+    )
+    let goal: f32 = log * y
+    let part: f32 = goal - math::floor(goal)
+    let raised: f32 = goal + 121.274057500 - part * 1.490129070 + 27.728023300 / (4.84252568 - part)
+    return f32.from_bits(u32(math::round_even(math::clamp(raised * 8388608.0, 0.0, 2139095040.0))))
+}

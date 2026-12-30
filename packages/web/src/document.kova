@@ -1,0 +1,831 @@
+import dom
+import dom::names
+import jsvm
+import std
+import std::utf8
+
+// `Document` and `DOMImplementation`.
+
+// What a document is beside its tree. The page's own has an entry like those of `DOMParser` and
+// `createDocument`.
+pub struct DocumentState {
+    pub content_type: String = "text/html",
+    pub url: String = "about:blank",
+    pub referrer: String = "",
+    // "loading", "interactive", "complete".
+    pub ready: String = "complete",
+    pub charset: String = "UTF-8",
+    pub last_modified: f64 = 0.0,
+    pub implementation: u32 = 0,
+    // What `<?xml …?>` said at its start.
+    pub is_declared: bool = false,
+    // It is not well formed: the message about that stands in it.
+    pub broken: bool = false,
+    pub encoding: ?String = null,
+    pub standalone: Standalone = Standalone.Unsaid,
+    // The elements that `createHTMLDocument` made it with, until something is written into it: that
+    // goes on behind them.
+    made: ?MadeParts = null,
+}
+
+struct MadeParts {
+    html: u32,
+    head: u32,
+    body: u32,
+}
+
+pub enum Standalone implements std::Equality {
+    Unsaid,
+    No,
+    Yes,
+}
+
+pub fn (p: Page).document_state(document: u32) DocumentState in p {
+    return p.documents.at(document)
+}
+
+pub fn (p: mut Page)->new_document() dom::NodeId {
+    let made: u32 = p.dom->create_document(false)
+    p.documents->put(made, DocumentState{ content_type: "application/xml", .. })
+    return made
+}
+
+fn (p: mut Page)->copy_document_info(from: u32, to: u32) {
+    let state: ?DocumentState = p.documents.get(from)
+    if state != null {
+        var copy: DocumentState = state.clone()
+        copy.ready = "complete"
+        copy.is_declared = false
+        copy.encoding = null
+        copy.standalone = Standalone.Unsaid
+        copy.made = null
+        p.documents->put(to, own copy)
+    }
+}
+
+fn (p: Page).document_address(document: u32) String {
+    let state: ?DocumentState = p.documents.get(document)
+    if document == p.document || state == null {
+        return p.url.clone()
+    }
+    return state.url.clone()
+}
+
+pub fn (p: Page).document_url(this: dom::NodeId) String {
+    return p.document_address(this)
+}
+
+pub fn (p: Page).document_document_uri(this: dom::NodeId) String {
+    return p.document_address(this)
+}
+
+// Only documents that are XML have a version, and there is one.
+pub fn (p: Page).document_xml_version(this: dom::NodeId) ?String {
+    if p.is_html_document(this) {
+        return null
+    }
+    return "1.0"
+}
+
+pub fn (p: mut Page)->set_document_xml_version(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    value: ?String,
+    where: u32,
+) !jsvm::Thrown {
+    let version: String = value.clone() ?? ""
+    if !p.is_html_document(this) && version != "1.0" {
+        let text: String = "This document does not support the XML version '${version}'."
+        return p->fail(mut vm, where, "NotSupportedError", text)
+    }
+}
+
+pub fn (p: Page).document_xml_encoding(this: dom::NodeId) ?String {
+    return p.document_state(this).encoding.clone()
+}
+
+pub fn (p: Page).document_xml_standalone(this: dom::NodeId) bool {
+    return p.document_state(this).standalone == Standalone.Yes
+}
+
+pub fn (p: mut Page)->set_document_xml_standalone(this: dom::NodeId, value: bool) {
+    if p.is_html_document(this) {
+        return
+    }
+    if value {
+        p.documents->at(this).standalone = Standalone.Yes
+    } else {
+        p.documents->at(this).standalone = Standalone.No
+    }
+}
+
+pub fn (p: Page).document_compat_mode(this: dom::NodeId) String {
+    if p.dom.quirks(this) == dom::Quirks.Yes {
+        return "BackCompat"
+    }
+    return "CSS1Compat"
+}
+
+pub fn (p: Page).document_character_set(this: dom::NodeId) String {
+    return p.document_state(this).charset.clone()
+}
+
+pub fn (p: Page).document_charset(this: dom::NodeId) String {
+    return p.document_state(this).charset.clone()
+}
+
+pub fn (p: Page).document_input_encoding(this: dom::NodeId) String {
+    return p.document_state(this).charset.clone()
+}
+
+pub fn (p: Page).document_content_type(this: dom::NodeId) String {
+    return p.document_state(this).content_type.clone()
+}
+
+pub fn (p: Page).document_ready_state(this: dom::NodeId) String {
+    return p.document_state(this).ready.clone()
+}
+
+pub fn (p: Page).document_referrer(this: dom::NodeId) String {
+    return p.document_state(this).referrer.clone()
+}
+
+pub fn (p: Page).document_doctype(this: dom::NodeId) dom::NodeId {
+    var at: u32 = p.dom.node(this).first_child
+    for at != 0 && p.dom.node(at).kind != dom::NodeKind.DocumentType {
+        at = p.dom.node(at).next
+    }
+    return at
+}
+
+pub fn (p: Page).document_document_element(this: dom::NodeId) dom::NodeId {
+    return p.dom.document_element(this)
+}
+
+pub fn (p: Page).document_scrolling_element(this: dom::NodeId) dom::NodeId {
+    if p.dom.quirks(this) == dom::Quirks.Yes {
+        return p.body_of(this)
+    }
+    return p.dom.document_element(this)
+}
+
+pub fn (p: Page).document_body(this: dom::NodeId) dom::NodeId {
+    return p.body_of(this)
+}
+
+pub fn (p: mut Page)->set_document_body(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    value: dom::NodeId,
+    where: u32,
+) !jsvm::Thrown {
+    if (
+        value == 0 || (!p.dom.is_html(value, names::BODY) && !p.dom.is_html(value, names::FRAMESET))
+    ) {
+        return p->fail(
+            mut vm,
+            where,
+            "HierarchyRequestError",
+            "The new body element is of type '${p.kind_text(value)}'. It must be either a 'BODY' or 'FRAMESET' element.",
+        )
+    }
+    let old: u32 = p.body_of(this)
+    if old == value {
+        return
+    }
+    let root: u32 = p.dom.document_element(this)
+    if root == 0 {
+        return p->fail(mut vm, where, "HierarchyRequestError", "No document element exists.")
+    }
+    if old == 0 {
+        p->put_node(root, value, 0)
+        return
+    }
+    let next: u32 = p.dom.node(old).next
+    p.dom->remove(old)
+    p->put_node(root, value, next)
+}
+
+fn (p: Page).kind_text(node: u32) String {
+    if node == 0 {
+        return "null"
+    }
+    return upper_ascii(p.dom.name_text(node))
+}
+
+pub fn (p: Page).document_head(this: dom::NodeId) dom::NodeId {
+    let root: u32 = p.dom.document_element(this)
+    if root == 0 {
+        return 0
+    }
+    var at: u32 = p.dom.first_element(root)
+    for at != 0 && !p.dom.is_html(at, names::HEAD) {
+        at = p.dom.next_element(at)
+    }
+    return at
+}
+
+// ---- the title -------------------------------------------------------------------------------------------
+
+fn (p: Page).title_element(document: u32) u32 {
+    var at: u32 = p.dom.next_in_tree(document, document)
+    for at != 0 {
+        if p.dom.is_html(at, names::TITLE) {
+            return at
+        }
+        at = p.dom.next_in_tree(at, document)
+    }
+    return 0
+}
+
+// Text with runs of space as one, and none at the ends.
+pub fn stripped(text: String) String {
+    var out = ""
+    for word in ascii_words(text) {
+        if out.len() > 0 {
+            out->push(' ')
+        }
+        out->append(word)
+    }
+    return out
+}
+
+pub fn (p: Page).document_title(this: dom::NodeId) String {
+    let title: u32 = p.title_element(this)
+    if title == 0 {
+        return ""
+    }
+    return stripped(p.dom.text_content(title))
+}
+
+pub fn (p: mut Page)->set_document_title(this: dom::NodeId, value: String) {
+    var title: u32 = p.title_element(this)
+    if title == 0 {
+        let head: u32 = p.document_head(this)
+        if head == 0 {
+            return
+        }
+        title = p.dom->create_element(this, dom::Namespace.Html, names::TITLE)
+        p.dom->append(head, title)
+    }
+    p->replace_children_with_text(title, value)
+}
+
+pub fn (p: Page).document_dir(this: dom::NodeId) String {
+    let root: u32 = p.dom.document_element(this)
+    if root == 0 {
+        return ""
+    }
+    return p.reflect_known(root, names::DIR, "|ltr|rtl|auto|", "", "")
+}
+
+pub fn (p: mut Page)->set_document_dir(this: dom::NodeId, value: String) {
+    let root: u32 = p.dom.document_element(this)
+    if root != 0 {
+        p->set_reflect_text(root, names::DIR, value)
+    }
+}
+
+// ---- collections ----------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->document_images(this: dom::NodeId) u32 {
+    return p->live_list(CollectionKind.Images, this)
+}
+
+pub fn (p: mut Page)->document_embeds(this: dom::NodeId) u32 {
+    return p->live_list(CollectionKind.Embeds, this)
+}
+
+pub fn (p: mut Page)->document_plugins(this: dom::NodeId) u32 {
+    return p->live_list(CollectionKind.Embeds, this)
+}
+
+pub fn (p: mut Page)->document_links(this: dom::NodeId) u32 {
+    return p->live_list(CollectionKind.Links, this)
+}
+
+pub fn (p: mut Page)->document_forms(this: dom::NodeId) u32 {
+    return p->live_list(CollectionKind.Forms, this)
+}
+
+pub fn (p: mut Page)->document_scripts(this: dom::NodeId) u32 {
+    return p->live_list(CollectionKind.Scripts, this)
+}
+
+pub fn (p: mut Page)->document_anchors(this: dom::NodeId) u32 {
+    return p->live_list(CollectionKind.Anchors, this)
+}
+
+pub fn (p: mut Page)->document_applets(this: dom::NodeId) u32 {
+    return p->live_list(CollectionKind.Empty, this)
+}
+
+// ---- making nodes --------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->document_create_element(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    local_name: dom::Atom,
+    options: jsvm::Value,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    if !p->is_element_name(local_name) {
+        let shown: String = p.dom.atoms.text(local_name).clone()
+        return p->fail(
+            mut vm,
+            where,
+            "InvalidCharacterError",
+            "The tag name provided ('${shown}') is not a valid name.",
+        )
+    }
+    var name: u32 = local_name
+    var space: dom::Namespace = dom::Namespace.Html
+    if p.is_html_document(this) {
+        name = p->lower_name(local_name)
+    } else if p.document_state(this).content_type != "application/xhtml+xml" {
+        space = dom::Namespace.None
+    }
+    let made: u32 = p.dom->create_element(this, space, name)
+    return try p->finish_element(mut vm, made, options, where)
+}
+
+// The namespace of an address, with the address as a name when it isn't one of the three.
+fn namespace_of(address: String) dom::Namespace {
+    match address {
+        "" => return dom::Namespace.None
+        "http://www.w3.org/1999/xhtml" => return dom::Namespace.Html
+        "http://www.w3.org/2000/svg" => return dom::Namespace.Svg
+        "http://www.w3.org/1998/Math/MathML" => return dom::Namespace.MathMl
+        _ => return dom::Namespace.Other
+    }
+}
+
+pub fn (p: mut Page)->make_element_ns(document: u32, address: String, qualified: String) u32 {
+    let space: dom::Namespace = namespace_of(address)
+    let parts: QualifiedText = split_qualified(qualified)
+    let name: u32 = p.dom.atoms->intern(parts.local)
+    let made: u32 = p.dom->create_element(document, space, name)
+    let prefix: ?String = parts.prefix
+    if prefix != null || space == dom::Namespace.Other {
+        var info = dom::QualifiedName{ prefix: 0, address: 0 }
+        if prefix != null {
+            info.prefix = p.dom.atoms->intern(prefix)
+        }
+        if space == dom::Namespace.Other {
+            info.address = p.dom.atoms->intern(address)
+        }
+        p.dom.qualified->put(made, info)
+    }
+    return made
+}
+
+pub fn (p: mut Page)->document_create_element_ns(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    namespace: ?String,
+    qualified_name: String,
+    options: jsvm::Value,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    let address: String = (namespace ?? "").clone()
+    try p->check_qualified(mut vm, address, qualified_name, QualifiedFor.Element, where)
+    let made: u32 = p->make_element_ns(this, address, qualified_name)
+    return try p->finish_element(mut vm, made, options, where)
+}
+
+pub fn (p: mut Page)->document_create_document_fragment(this: dom::NodeId) dom::NodeId {
+    return p.dom->create_fragment(this)
+}
+
+pub fn (p: mut Page)->new_document_fragment() dom::NodeId {
+    return p.dom->create_fragment(p.document)
+}
+
+pub fn (p: mut Page)->document_create_text_node(this: dom::NodeId, data: own String) dom::NodeId {
+    return p.dom->create_text(this, own data)
+}
+
+pub fn (p: mut Page)->document_create_comment(this: dom::NodeId, data: own String) dom::NodeId {
+    return p.dom->create_comment(this, own data)
+}
+
+pub fn (p: mut Page)->document_create_cdata_section(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    data: own String,
+    where: u32,
+) dom::NodeId!jsvm::Thrown {
+    if p.is_html_document(this) {
+        return p->fail(
+            mut vm,
+            where,
+            "NotSupportedError",
+            "This operation is not supported for HTML documents.",
+        )
+    }
+    if data.contains("]]>") {
+        return p->fail(
+            mut vm,
+            where,
+            "InvalidCharacterError",
+            "String cannot contain ']]>' since that is the end delimiter of a CData section.",
+        )
+    }
+    return p.dom->create_cdata(this, own data)
+}
+
+// A name of XML, by the letters of its fifth edition but for those that Chromium, which asks
+// Unicode, doesn't take.
+fn is_xml_name(text: String) bool {
+    var is_first = true
+    for code in utf8::code_points(text.bytes()) {
+        let starts: bool
+        if code < 0x80 {
+            let b = u8(code)
+            starts = is_name_byte(b) && !(b >= '0' && b <= '9') && b != '-' && b != '.'
+        } else {
+            starts = (
+                (code >= 0xC0 && code < 0x2070 && code != 0xD7 && code != 0xF7 && !is_mark(code))
+                || code == 0xAA
+                || code == 0xBA
+                || (code >= 0x2C00 && code < 0x2FF0)
+                || (code >= 0x3001 && code < 0xD800)
+                || (code >= 0x10000 && code < 0x323B0)
+            )
+        }
+        let goes_on: bool = (code < 0x80 && is_name_byte(u8(code))) || code == 0xB7 || is_mark(code)
+        if !starts && (is_first || !goes_on) {
+            return false
+        }
+        is_first = false
+    }
+    return !is_first
+}
+
+fn is_mark(code: u32) bool {
+    return (code >= 0x300 && code < 0x370) || code == 0x37E || (code >= 0x2000 && code < 0x2070)
+}
+
+pub fn (p: mut Page)->document_create_processing_instruction(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    target: dom::Atom,
+    data: own String,
+    where: u32,
+) dom::NodeId!jsvm::Thrown {
+    if !is_xml_name(p.dom.atoms.text(target)) {
+        let shown: String = p.dom.atoms.text(target).clone()
+        return p->fail(
+            mut vm,
+            where,
+            "InvalidCharacterError",
+            "The target provided ('${shown}') is not a valid name.",
+        )
+    }
+    if data.contains("?>") {
+        return p->fail(
+            mut vm,
+            where,
+            "InvalidCharacterError",
+            "The data provided ('${data}') contains '?>'.",
+        )
+    }
+    return p.dom->create_instruction(this, target, own data)
+}
+
+pub fn (p: mut Page)->document_create_attribute(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    local_name: dom::Atom,
+    where: u32,
+) dom::NodeId!jsvm::Thrown {
+    if !p->is_attribute_name(local_name) {
+        let shown: String = p.dom.atoms.text(local_name).clone()
+        return p->fail(
+            mut vm,
+            where,
+            "InvalidCharacterError",
+            "The localName provided ('${shown}') contains an invalid character.",
+        )
+    }
+    let name: u32
+    if p.is_html_document(this) {
+        name = p->lower_name(local_name)
+    } else {
+        name = local_name
+    }
+    return p->make_attr(this, name, 0)
+}
+
+pub fn (p: mut Page)->document_create_attribute_ns(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    namespace: ?String,
+    qualified_name: dom::Atom,
+    where: u32,
+) dom::NodeId!jsvm::Thrown {
+    let address: String = (namespace ?? "").clone()
+    let whole: String = p.dom.atoms.text(qualified_name).clone()
+    try p->check_qualified(mut vm, address, whole, QualifiedFor.AttrNode, where)
+    let space: u32
+    if address != "" {
+        space = p.dom.atoms->intern(address)
+    } else {
+        space = 0
+    }
+    return p->make_attr(this, p->whole_name(split_qualified(whole), qualified_name), space)
+}
+
+pub fn (p: mut Page)->document_import_node(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    node: dom::NodeId,
+    options: jsvm::Value,
+    where: u32,
+) dom::NodeId!jsvm::Thrown {
+    match p.dom.node(node).kind {
+        dom::NodeKind.Document => {
+            return p->fail(
+                mut vm,
+                where,
+                "NotSupportedError",
+                "The node provided is a document, which may not be imported.",
+            )
+        }
+        dom::NodeKind.ShadowRoot => {
+            return p->fail(
+                mut vm,
+                where,
+                "NotSupportedError",
+                "The node provided is a shadow root, which may not be imported.",
+            )
+        }
+        _ => {}
+    }
+    var deep: bool = vm.truthy(options)
+    if options.is_object() {
+        let alone: jsvm::Value = try p->dictionary_member(mut vm, options, "selfOnly")
+        deep = !vm.truthy(alone)
+    }
+    let copy: u32 = p->copy_node(mut vm, node, this, deep)
+    if this == p.document {
+        p->upgrade_tree(mut vm, copy)
+    }
+    return copy
+}
+
+pub fn (p: mut Page)->document_adopt_node(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    node: dom::NodeId,
+    where: u32,
+) dom::NodeId!jsvm::Thrown {
+    match p.dom.node(node).kind {
+        dom::NodeKind.Document => {
+            return p->fail(
+                mut vm,
+                where,
+                "NotSupportedError",
+                "The node provided is of type '#document', which may not be adopted.",
+            )
+        }
+        dom::NodeKind.ShadowRoot => {
+            return p->fail(
+                mut vm,
+                where,
+                "HierarchyRequestError",
+                "The node provided is a shadow root, which may not be adopted.",
+            )
+        }
+        _ => {}
+    }
+    if p.is_attr(node) && p.attrs.at(node).owner != 0 {
+        let state: AttrState = p.attrs.at(node)
+        p->drop_attribute(state.owner, state.namespace, state.name)
+    }
+    p.dom->remove(node)
+    p.dom->adopt(node, this)
+    // Out of its old place first.
+    p->changed(mut vm)
+    p->customs_elsewhere(mut vm, node, true)
+    p->loads_come_home(mut vm, node)
+    return node
+}
+
+pub fn (p: Page).document_default_view(this: dom::NodeId) jsvm::Value {
+    if this == p.document && !p.is_departed() {
+        return p.realm.global
+    }
+    return jsvm::NULL
+}
+
+pub fn (p: Page).document_current_script(this: dom::NodeId) dom::NodeId {
+    if this == p.document {
+        return p.scripts.current
+    }
+    return 0
+}
+
+// While it is left, and for documents that no window shows.
+pub fn (p: Page).document_hidden(this: dom::NodeId) bool {
+    return p.is_hidden || this != p.document
+}
+
+pub fn (p: Page).document_visibility_state(this: dom::NodeId) String {
+    if p.document_hidden(this) {
+        return "hidden"
+    }
+    return "visible"
+}
+
+pub fn (p: Page).document_webkit_hidden(this: dom::NodeId) bool {
+    return p.document_hidden(this)
+}
+
+pub fn (p: Page).document_webkit_visibility_state(this: dom::NodeId) String {
+    return p.document_visibility_state(this)
+}
+
+// By the clock on the wall, which `Date` knows. A document that came without a date has that of
+// now.
+pub fn (p: mut Page)->document_last_modified(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+) String!jsvm::Thrown {
+    var time: f64 = p.document_state(this).last_modified
+    if time == 0.0 {
+        time = p.clock.time()
+    }
+    let text: jsvm::Value = try p->call_library(
+        mut vm,
+        "common.js",
+        "wallTime",
+        [jsvm::Value.number(time)],
+    )
+    return vm.text(text)
+}
+
+// ---- DOMImplementation -------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->document_implementation(this: dom::NodeId) u32 {
+    let known: u32 = p.document_state(this).implementation
+    if known != 0 {
+        return known
+    }
+    let made: u32 = p.implementations->add(CLASS_DOM_IMPLEMENTATION, this)
+    p.documents->at(this).implementation = made
+    return made
+}
+
+pub fn (p: mut Page)->wrap_dom_implementation(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.implementations->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_dom_implementation(handle: u32) {
+    let document: u32 = p.implementations.at(handle)
+    let state: ?mut DocumentState = mut p.documents->get(document)
+    if state != null {
+        state.implementation = 0
+    }
+    p.implementations->remove(handle)
+}
+
+pub fn (_: Page).dom_implementation_has_feature() bool {
+    return true
+}
+
+pub fn (p: mut Page)->dom_implementation_create_html_document(
+    this: u32,
+    title: jsvm::Value,
+    vm: mut jsvm::Vm,
+) dom::NodeId!jsvm::Thrown {
+    let made: u32 = p.dom->create_document(true)
+    // Nobody ever ends its loading.
+    p.documents->put(made, DocumentState{ ready: "loading", .. })
+    let document: u32 = p.implementations.at(this)
+    if document != p.document {
+        p.documents->at(made).url = p.document_address(document)
+    }
+    let doctype: u32 = p.dom->create_doctype(made, names::HTML, "", "")
+    p.dom->append(made, doctype)
+    let root: u32 = p.dom->create_element(made, dom::Namespace.Html, names::HTML)
+    p.dom->append(made, root)
+    let head: u32 = p.dom->create_element(made, dom::Namespace.Html, names::HEAD)
+    p.dom->append(root, head)
+    if !title.is_undefined() {
+        let text: String = try vm->to_text(mut p, title)
+        let element: u32 = p.dom->create_element(made, dom::Namespace.Html, names::TITLE)
+        p.dom->append(head, element)
+        let inner: u32 = p.dom->create_text(made, own text)
+        p.dom->append(element, inner)
+    }
+    let body: u32 = p.dom->create_element(made, dom::Namespace.Html, names::BODY)
+    p.dom->append(root, body)
+    p.documents->at(made).made = MadeParts{ html: root, head: head, body: body }
+    return made
+}
+
+pub fn (p: mut Page)->dom_implementation_create_document_type(
+    vm: mut jsvm::Vm,
+    this: u32,
+    name: dom::Atom,
+    public_id: own String,
+    system_id: own String,
+    where: u32,
+) dom::NodeId!jsvm::Thrown {
+    let shown: String = p.dom.atoms.text(name).clone()
+    for b in shown.bytes() {
+        if b == 0 || b == '>' || is_space(b) {
+            return p->fail(
+                mut vm,
+                where,
+                "InvalidCharacterError",
+                "The provided doctype name ('${shown}') contains an invalid character.",
+            )
+        }
+    }
+    let document: u32 = p.implementations.at(this)
+    return p.dom->create_doctype(document, name, own public_id, own system_id)
+}
+
+pub fn (p: mut Page)->dom_implementation_create_document(
+    vm: mut jsvm::Vm,
+    namespace: ?String,
+    qualified_name: String,
+    doctype: dom::NodeId,
+    where: u32,
+) dom::NodeId!jsvm::Thrown {
+    let address: String = (namespace ?? "").clone()
+    let root: u32
+    let made: u32 = p.dom->create_document(false)
+    let kind: String
+    match address {
+        "http://www.w3.org/1999/xhtml" => kind = "application/xhtml+xml"
+        "http://www.w3.org/2000/svg" => kind = "image/svg+xml"
+        _ => kind = "application/xml"
+    }
+    p.documents->put(made, DocumentState{ content_type: own kind, .. })
+    if qualified_name != "" {
+        try p->check_qualified(mut vm, address, qualified_name, QualifiedFor.Element, where)
+        root = p->make_element_ns(made, address, qualified_name)
+    } else {
+        root = 0
+    }
+    if doctype != 0 {
+        p->put_node(made, doctype, 0)
+    }
+    if root != 0 {
+        p.dom->append(made, root)
+    }
+    return made
+}
+
+// ---- createEvent ---------------------------------------------------------------------------------------------------------
+
+// The class behind each name that `createEvent` takes, in lower case.
+fn legacy_event_class(name: String) u32 {
+    match name {
+        "event", "events", "htmlevents", "svgevents" => return CLASS_EVENT
+        "customevent" => return CLASS_CUSTOM_EVENT
+        "uievent", "uievents" => return CLASS_UI_EVENT
+        "mouseevent", "mouseevents" => return CLASS_MOUSE_EVENT
+        "keyboardevent" => return CLASS_KEYBOARD_EVENT
+        "focusevent" => return CLASS_FOCUS_EVENT
+        "compositionevent" => return CLASS_COMPOSITION_EVENT
+        "messageevent" => return CLASS_MESSAGE_EVENT
+        "storageevent" => return CLASS_STORAGE_EVENT
+        "hashchangeevent" => return CLASS_HASH_CHANGE_EVENT
+        "beforeunloadevent" => return CLASS_BEFORE_UNLOAD_EVENT
+        "dragevent" => return CLASS_DRAG_EVENT
+        "textevent" => return CLASS_TEXT_EVENT
+        "touchevent" => return CLASS_TOUCH_EVENT
+        _ => return 0
+    }
+}
+
+pub fn (p: mut Page)->document_create_event(
+    vm: mut jsvm::Vm,
+    interface_name: String,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    let name: String = lower_ascii(interface_name)
+    if name == "devicemotionevent" || name == "deviceorientationevent" {
+        let turns: jsvm::Value = jsvm::Value.boolean(name == "deviceorientationevent")
+        let made: jsvm::Value = try p->call_library(mut vm, DEVICE_FILE, "motionEvent", [turns])
+        p.dom_events->at(u32.wrap(vm.host_data(made))).initialized = false
+        return made
+    }
+    let class: u32 = legacy_event_class(name)
+    if class == 0 || (class == CLASS_TOUCH_EVENT && !p.options.touch) {
+        return p->fail(
+            mut vm,
+            where,
+            "NotSupportedError",
+            "The provided event type ('${interface_name}') is invalid.",
+        )
+    }
+    let empty: u32 = p.dom.atoms->intern("")
+    let e: u32 = p->make_event(class, empty, EVENT_PLAIN)
+    p.dom_events->at(e).initialized = false
+    return p->wrap_event(mut vm, e)
+}

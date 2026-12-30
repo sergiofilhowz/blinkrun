@@ -1,0 +1,780 @@
+import css
+import dom
+import dom::names
+import jsvm
+import text::utf16
+
+// Typing in `contenteditable`: text, Enter and Shift+Enter, as Chromium's `InsertTextCommand`,
+// `InsertParagraphSeparatorCommand` and `InsertLineBreakCommand` do it. The answers that this
+// follows are in `testdata/input/rich*.txt`.
+
+// ---- an edit as a whole --------------------------------------------------------------------------------------------------------
+
+// Where an edit began.
+struct EditStart {
+    mark: u64,
+    chosen: ?Chosen,
+    // The same as it is told, before the edit moves it.
+    stood: ?Chosen,
+    root: u32,
+    // Where what came in begins, when it is to be selected.
+    inserted: ?CountedPlace = null,
+}
+
+fn (p: mut Page)->start_edit() EditStart {
+    return p->start_edit_in(p.edited_host())
+}
+
+fn (p: mut Page)->start_edit_in(root: u32) EditStart {
+    p->ensure_layout()
+    p->doubt_step()
+    return EditStart{
+        mark: p.record_mark(),
+        chosen: p.chosen_as_seen(root),
+        stood: p.chosen(),
+        root: root,
+        ..
+    }
+}
+
+// An edit is over. Its selection followed the text on the way, which tells nobody:
+// `selectionchange` comes when it isn't where it was before, and `always` after a line break.
+fn (p: mut Page)->tell_moved(stood: ?Chosen, always: bool) {
+    let now: ?Chosen = p.chosen()
+    if stood == null || now == null {
+        return
+    }
+    if always || stood.anchor != now.anchor || stood.focus != now.focus {
+        p->announce_selection()
+    }
+}
+
+// What is selected as undoing brings it back: from the first letter of it to the last, wherever a
+// script put its ends. What the step before left stays as it is, or nobody would know that this one
+// goes on with it.
+fn (p: Page).chosen_as_seen(root: u32) ?Chosen {
+    let now: ?Chosen = p.chosen()
+    let range: ?PlaceRange = p.chosen_range()
+    if now == null || range == null || root == 0 || p.focused_field() != 0 {
+        return now
+    }
+    let last: ?UndoStep = p.input.undo.done.get_last()
+    if last != null && last.left != null {
+        if last.left.anchor == now.anchor && last.left.focus == now.focus {
+            return now
+        }
+    }
+    let seen: PlaceRange = p.told_range(range, root)
+    return seen.towards(p.selection.backward)
+}
+
+// A range as a selection made from its start, or from its end.
+fn (r: PlaceRange).towards(backward: bool) Chosen {
+    if backward {
+        return Chosen{ anchor: r.end, focus: r.start }
+    }
+    return Chosen{ anchor: r.start, focus: r.end }
+}
+
+// The caret goes to its new place, the step is remembered, `input` tells of it. Nothing of that
+// when nothing changed.
+fn (p: mut Page)->finish_edit(vm: mut jsvm::Vm, from: EditStart, at: Position, by: Edit) {
+    p->finish_edit_with(mut vm, from, at, by, jsvm::NULL)
+}
+
+// The same with a `dataTransfer` for `input`.
+fn (p: mut Page)->finish_edit_with(
+    vm: mut jsvm::Vm,
+    from: EditStart,
+    at: Position,
+    by: Edit,
+    transfer: jsvm::Value,
+) {
+    p->settle_edit(mut vm)
+    if p.record_mark() == from.mark {
+        return
+    }
+    let look: List<StyleValue> = p.waiting_look(at)
+    p.selection.is_quiet = from.stood != null
+    if from.inserted == null {
+        p->choose(at, at)
+    } else {
+        p->choose(p.place_counted(from.inserted, from.root), at)
+    }
+    p.selection.is_quiet = false
+    if by.composing != null {
+        let length: u32 = dom::utf16_length(by.data ?? "")
+        if p.dom.is_text(at.node) && at.offset >= length {
+            p->place_composed(by.composing, 0, at, length)
+        }
+    }
+    if look.len() > 0 {
+        p.input.typing_style = TypingStyle{ at: at, values: own look }
+    }
+    p->tell_moved(from.stood, by.how == LINE_BREAK)
+    p->remember_changes(from.mark, from.chosen, by)
+    if !by.is_silent {
+        p->tell_input(mut vm, from.root, by.how, by.data, transfer)
+    }
+}
+
+// The caret to edit at: what is selected goes first.
+fn (p: mut Page)->clear_chosen(vm: mut jsvm::Vm, from: EditStart) Position {
+    return p->clear_chosen_for(mut vm, from, true)
+}
+
+fn (p: mut Page)->clear_chosen_for(vm: mut jsvm::Vm, from: EditStart, takes_links: bool) Position {
+    let now: ?PlaceRange = p.chosen_range()
+    if now == null {
+        return Position{ node: from.root, offset: 0 }
+    }
+    if p.is_one_caret(now, from.root) {
+        let at: Position = p.nearest_caret(now.start, from.root)
+        let look: List<StyleValue> = p.waiting_look(now.start)
+        if look.len() > 0 {
+            p.input.typing_style = TypingStyle{ at: at, values: own look }
+        }
+        return at
+    }
+    return p->delete_span(mut vm, now.start, now.end, from.root, takes_links)
+}
+
+// ---- text --------------------------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->insert_rich_text(vm: mut jsvm::Vm, text: String, how: String) {
+    p->insert_rich_words(mut vm, text, Edit.of_text(how, text))
+}
+
+fn (p: mut Page)->insert_rich_words(vm: mut jsvm::Vm, text: String, by: Edit) {
+    let from: EditStart = p->start_edit()
+    if from.root == 0 {
+        return
+    }
+    let there: ?Position = p->replace_words(text, from.root)
+    if there != null {
+        p->finish_edit(mut vm, from, there, by)
+        return
+    }
+    let at: Position = p->clear_chosen_for(mut vm, from, false)
+    if text == "" {
+        p->finish_edit(mut vm, from, at, by)
+        return
+    }
+    let end: Position = p->put_words(mut vm, text, at, from.root)
+    p->finish_edit(mut vm, from, end, by)
+}
+
+// What is selected within one text gives way to other words right there, unless they bring white
+// space. A letter in the place of all of a link isn't one: nobody could go on with it.
+fn (p: mut Page)->replace_words(text: String, root: u32) ?Position {
+    let now: ?PlaceRange = p.chosen_range()
+    if now == null || text == "" || text.contains(" ") || text.contains("\t") {
+        return null
+    }
+    let first: Passage = p.passage_at(now.start, root)
+    let last: Passage = p.passage_at(now.end, root)
+    let start: Position = p.place_starting(first, p.offset_within(first, now.start))
+    let end: Position = p.place_ending(last, p.offset_within(last, now.end))
+    if start.node != end.node || start.offset >= end.offset || !p.dom.is_text(start.node) {
+        return null
+    }
+    if dom::utf16_length(text) <= 1 && p.link_taken(start, end, root) != 0 {
+        return null
+    }
+    p.dom->replace_data(start.node, start.offset, end.offset - start.offset, text)
+    return Position{ node: start.node, offset: start.offset + dom::utf16_length(text) }
+}
+
+// Puts a text at a caret and tells where the caret is after it.
+fn (p: mut Page)->put_words(vm: mut jsvm::Vm, text: String, caret: Position, root: u32) Position {
+    let look: List<StyleValue> = p.waiting_look(caret)
+    var line: Passage = p.passage_at(caret, root)
+    let offset: u32 = p.offset_within(line, caret)
+    let held: u32 = p.held_open_by(line, root)
+    if line.units.len() > 0 {
+        // White space beside the caret that doesn't show goes, or it would with the text.
+        let place: u32 = p->hold_place(p.place_within(line, offset))
+        p->drop_unseen_at(line, offset, root)
+        p->settle_edit(mut vm)
+        let now: Position = p->held_place(place)
+        line = p.passage_at(now, root)
+        p->let_go(place)
+    }
+    var at: Position = caret
+    if line.units.len() > 0 {
+        at = p.place_within(line, offset)
+    }
+    at = p.beside_link(at, line, offset, root)
+    var node: u32 = at.node
+    var start: u32 = at.offset
+    if p.dom.is_text(at.node) {
+        p.dom->replace_data(at.node, at.offset, 0, text)
+    } else {
+        node = p.dom->create_text(p.document, "")
+        start = 0
+        p->place_node(node, at)
+    }
+    p->drop_placeholder(held)
+    if start == 0 && p.length_of(node) == 0 {
+        p.dom->replace_data(node, 0, 0, text)
+    }
+    p->settle_edit(mut vm)
+    let end: u32 = start + dom::utf16_length(text)
+    if p.input.composing {
+        p->balance_spaces(node, start, end, root)
+    }
+    p->balance_at(Position{ node: node, offset: start }, root)
+    p->balance_at(Position{ node: node, offset: end }, root)
+    let last = Position{ node: node, offset: end }
+    if look.len() == 0 {
+        return last
+    }
+    // The look that waited at the caret is a format on what was typed, as far as it isn't there
+    // already.
+    p->settle_edit(mut vm)
+    let missing: List<StyleValue> = values_beside(look, p->look_of(node))
+    if missing.len() == 0 {
+        return last
+    }
+    var job = FormatJob{
+        root: root,
+        look: own missing,
+        start: Position{ node: node, offset: start },
+        end: last,
+        ..
+    }
+    p->put_format(mut vm, mut job)
+    return job.end
+}
+
+// The `br`, or the text with the line feed, that only holds an empty line open at the end of its
+// block: with something in the line it isn't needed. 0 for none.
+fn (p: Page).held_open_by(line: Passage, root: u32) u32 {
+    if line.units.len() > 0 {
+        return 0
+    }
+    if line.break_by != PassageBreak.LineBreak && line.break_by != PassageBreak.LineFeed {
+        return 0
+    }
+    let block: u32 = p.block_of(line.end.node, root)
+    if !p.ends_block(line, block) || p.display_of(block) == css::Display.Inline {
+        return 0
+    }
+    if line.break_by == PassageBreak.LineBreak {
+        return line.break_node
+    }
+    return line.end.node
+}
+
+// An editor that stands in a line needs nothing to hold it open when it is empty.
+fn (p: Page).stands_in_line(root: u32) bool {
+    return p.display_of(root) == css::Display.Inline
+}
+
+fn (p: mut Page)->drop_placeholder(held: u32) {
+    if held == 0 {
+        return
+    }
+    if !p.dom.is_text(held) {
+        p.dom->remove(held)
+        return
+    }
+    let length: u32 = p.length_of(held)
+    if length <= 1 {
+        p.dom->remove(held)
+    } else {
+        // It is the last one of the text.
+        p.dom->replace_data(held, length - 1, 1, "")
+    }
+}
+
+// Text at the edge of a link goes beside it.
+fn (p: Page).beside_link(at: Position, line: Passage, offset: u32, root: u32) Position {
+    let block: u32 = p.block_of(at.node, root)
+    let link: u32 = p.link_around(at.node, block)
+    if link == 0 {
+        return at
+    }
+    let end: u32 = p.offset_within(line, Position{ node: link, offset: p.length_of(link) })
+    let is_last: bool = (
+        line.break_by != PassageBreak.LineBreak || !p.dom.contains(link, line.break_node)
+    )
+    if end == offset && line.units.len() > 0 && (end < u32(line.units.len()) || is_last) {
+        return p.after_node(link)
+    }
+    let first: u32 = p.offset_within(line, Position{ node: link, offset: 0 })
+    if first == offset && line.units.len() > 0 {
+        return p.before_node(link)
+    }
+    return at
+}
+
+// ---- Shift+Enter ---------------------------------------------------------------------------------------------------------------
+
+const LINE_BREAK: String = "insertLineBreak"
+
+fn (p: mut Page)->insert_line_break(vm: mut jsvm::Vm) {
+    let from: EditStart = p->start_edit()
+    if from.root == 0 {
+        return
+    }
+    let at: Position = p->clear_chosen(mut vm, from)
+    let end: Position = p->put_break_with_look(mut vm, at, from.root)
+    p->finish_edit(mut vm, from, end, Edit.of_text(LINE_BREAK, null))
+}
+
+// A `br`, or a line feed where they are kept.
+fn (p: mut Page)->line_break_for(at: Position) u32 {
+    let style: ?css::Style = p.style_or_none(p.styled_at(at.node))
+    if style != null && style.white_space_collapse != css::WhiteSpaceCollapse.Collapse {
+        return p.dom->create_text(p.document, "\n")
+    }
+    return p->new_element(TAG_BR)
+}
+
+// The look that waited at the caret goes on in the new line, and the break before what follows has
+// it too: who comes back to its place goes on with it.
+fn (p: mut Page)->put_break_with_look(vm: mut jsvm::Vm, caret: Position, root: u32) Position {
+    let look: List<StyleValue> = p.waiting_look(caret)
+    var at: Position = p->put_line_break(mut vm, caret, root)
+    if look.len() == 0 {
+        return at
+    }
+    // The second break holds the new line open, when there is one.
+    var shown: u32 = 0
+    if !p.dom.is_text(at.node) {
+        shown = p.dom.child_at(at.node, at.offset)
+    }
+    let is_last: bool = p.dom.is_html(shown, TAG_BR)
+    if !is_last {
+        shown = p.leaf_before(at, root)
+    }
+    if p.is_break(shown) && !(p.is_break(at.node) && at.offset == 0) {
+        var job = FormatJob{
+            root: root,
+            look: look.clone(),
+            start: Position{ node: shown, offset: 0 },
+            end: Position{ node: shown, offset: 1 },
+            ..
+        }
+        p->put_format(mut vm, mut job)
+        p->settle_edit(mut vm)
+        if is_last {
+            at = p.before_node(shown)
+        } else if !p.dom.is_text(at.node) {
+            at = p.nearest_caret(p.after_node(shown), root)
+        }
+    }
+    p.input.typing_style = TypingStyle{ at: at, values: own look }
+    return at
+}
+
+// The leaf that ends right before a place; 0 for none in `root`.
+fn (p: Page).leaf_before(place: Position, root: u32) u32 {
+    var before: ?Walk = p.previous_edge(p.edge_at(place), root)
+    if p.dom.is_text(place.node) && place.offset == 0 {
+        before = p.previous_edge(Walk{ node: place.node, leaves: false }, root)
+    }
+    for before != null {
+        if p.dom.is_text(before.node) || p.dom.is_html(before.node, TAG_BR) {
+            return before.node
+        }
+        before = p.previous_edge(before, root)
+    }
+    return 0
+}
+
+// A `br`, or the text of a line feed.
+fn (p: Page).is_break(node: u32) bool {
+    return p.dom.is_html(node, TAG_BR) || (p.dom.is_text(node) && p.dom.node(node).data == "\n")
+}
+
+fn (p: mut Page)->put_line_break(vm: mut jsvm::Vm, caret: Position, root: u32) Position {
+    let line: Passage = p.passage_at(caret, root)
+    let offset: u32 = p.offset_within(line, caret)
+    let at: Position = p.beside_link(caret, line, offset, root)
+    let length: u32 = u32(line.units.len())
+    let node: u32 = p->line_break_for(at)
+    if (
+        offset == length
+        && (line.break_by == PassageBreak.Block || line.break_by == PassageBreak.Thing)
+    ) {
+        // The last line: a second break holds the new one open.
+        let second: u32 = p->line_break_for(at)
+        if p.dom.is_text(at.node) {
+            // White space that doesn't show stays before it.
+            p.dom->insert(p.dom.node(at.node).parent, node, p.dom.node(at.node).next)
+        } else {
+            p->place_node(node, at)
+        }
+        p.dom->insert(p.dom.node(node).parent, second, p.dom.node(node).next)
+        p->settle_edit(mut vm)
+        if p.dom.is_text(second) {
+            return Position{ node: second, offset: 0 }
+        }
+        return p.before_node(second)
+    }
+    let splits: bool = p.dom.is_text(at.node) && at.offset > 0 && at.offset < p.length_of(at.node)
+    if !splits {
+        p->place_node(node, at)
+        p->settle_edit(mut vm)
+        let next: Position = p.nearest_caret(p.after_node(node), root)
+        p->balance_at(next, root)
+        return next
+    }
+    let rest: u32 = at.node
+    p->split_text_node(rest, at.offset)
+    p.dom->insert(p.dom.node(rest).parent, node, rest)
+    p->settle_edit(mut vm)
+    p->show_first_space(rest, root)
+    let begin = Position{ node: rest, offset: 0 }
+    p->balance_at(begin, root)
+    return begin
+}
+
+// A text that now begins a line: a space that began it goes on to show as a no-break one.
+fn (p: mut Page)->show_first_space(text: u32, root: u32) {
+    let units: List<u16> = utf16::from_text(p.dom.node(text).data)
+    if units.len() == 0 || !is_blank(units[0]) || p.spaces_of(text).feeds {
+        return
+    }
+    if p.shows(Position{ node: text, offset: 0 }, root) {
+        return
+    }
+    var end: u32 = 0
+    for usize(end) < units.len() && is_blank(units[usize(end)]) {
+        end += 1
+    }
+    p.dom->replace_data(text, 0, end, "\u{A0}")
+}
+
+// ---- Enter ------------------------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->insert_paragraph_or_break(vm: mut jsvm::Vm, how: String) {
+    let from: EditStart = p->start_edit()
+    if from.root == 0 {
+        return
+    }
+    let at: Position = p->clear_chosen(mut vm, from)
+    let look: List<StyleValue> = p.waiting_look(at)
+    let end: Position
+    if p.takes_paragraphs(p.block_of(at.node, from.root), from.root) {
+        end = p->put_paragraph(mut vm, at, from.root)
+        if look.len() > 0 {
+            p.input.typing_style = TypingStyle{ at: end, values: own look }
+        }
+    } else {
+        end = p->put_break_with_look(mut vm, at, from.root)
+    }
+    p->finish_edit(mut vm, from, end, Edit.of_text(how, null))
+}
+
+// Where no other block fits, a line break stands for a paragraph: in cells, forms, and hosts for
+// text only.
+fn (p: Page).takes_paragraphs(block: u32, root: u32) bool {
+    if p.is_cell(block) || p.dom.is_html(block, TAG_FORM) {
+        return false
+    }
+    // Blink doesn't split what stands at the top of a shadow tree.
+    if p.dom.node(p.dom.node(block).parent).kind == dom::NodeKind.ShadowRoot {
+        return false
+    }
+    if block != root {
+        return true
+    }
+    let it: dom::Node = p.dom.node(root)
+    if it.namespace != dom::Namespace.Html {
+        return true
+    }
+    match it.name {
+        TAG_P, TAG_H1, TAG_H2, TAG_H3, TAG_H4, TAG_H5, TAG_H6, TAG_PRE, TAG_SPAN => return false
+        TAG_B, TAG_I, TAG_EM, TAG_STRONG, TAG_U, TAG_S, TAG_CODE, TAG_BUTTON, TAG_LABEL => {
+            return false
+        }
+        _ => return p.is_block(root)
+    }
+}
+
+fn (p: mut Page)->put_paragraph(vm: mut jsvm::Vm, caret: Position, root: u32) Position {
+    let block: u32 = p.block_of(caret.node, root)
+    if !p.takes_paragraphs(block, root) {
+        return p->put_line_break(mut vm, caret, root)
+    }
+    let line: Passage = p.passage_at(caret, root)
+    let offset: u32 = p.offset_within(line, caret)
+    let length: u32 = u32(line.units.len())
+    var item: u32 = p.item_around(caret.node, root)
+    if item != 0 && length == 0 && p.starts_block(line, item) && p.ends_block(line, item) {
+        let out: ?Position = p->leave_list(item, root)
+        if out != null {
+            return out
+        }
+    }
+    item = p.list_child(caret.node, root)
+    let at: Position = p.beside_link(caret, line, offset, root)
+    var inside: u32 = at.node
+    if at.node != caret.node && at.node != block && p.dom.is_element(at.node) {
+        // Beside a link the new paragraph begins without the element that the link stands in.
+        inside = p.dom.node(at.node).parent
+    }
+    let is_first: bool = offset == 0 && p.starts_block(line, block)
+    let is_last: bool = offset == length && p.ends_block(line, block)
+    let made: u32
+    if block == root || (is_last && p.is_heading(block) && !p.dom.is_html(block, TAG_H6)) {
+        made = p->new_paragraph()
+    } else {
+        made = p.dom->clone_node(block, p.document, false)
+    }
+    if is_last {
+        if block == root && is_first && line.break_by != PassageBreak.LineBreak {
+            // The empty paragraph that is left behind.
+            let left: u32 = p->new_paragraph()
+            p.dom->append(left, p->new_element(TAG_BR))
+            p.dom->append(root, left)
+        }
+        if block == root {
+            p.dom->append(root, made)
+        } else {
+            p->put_beside_block(made, block, item, true)
+        }
+        let inner: u32 = p->copy_around(inside, block, made)
+        p.dom->append(inner, p->new_element(TAG_BR))
+        p->settle_edit(mut vm)
+        return Position{ node: inner, offset: 0 }
+    }
+    if is_first || (offset == 0 && p.follows_block(line, block, root)) {
+        if is_first && block != root {
+            p->put_beside_block(made, block, item, false)
+        } else {
+            let before: Position = p->split_up_to(at, block)
+            p.dom->insert(block, made, p.dom.child_at(block, before.offset))
+        }
+        let inner: u32 = p->copy_around(inside, block, made)
+        p.dom->append(inner, p->new_element(TAG_BR))
+        p->settle_edit(mut vm)
+        return p.nearest_caret(at, root)
+    }
+    return p->split_block(mut vm, line, offset, at, block, item, made, root)
+}
+
+// Whether another block ends right before a line.
+fn (p: Page).follows_block(line: Passage, block: u32, root: u32) bool {
+    let before: ?Passage = p.passage_before(line, root)
+    return before != null && p.block_of(before.start.node, root) != block
+}
+
+// A new block next to another one. The paragraph of an item gets an item of its own.
+fn (p: mut Page)->put_beside_block(made: u32, block: u32, item: u32, after: bool) {
+    var node: u32 = made
+    let beside: u32
+    if item != 0 && item != block {
+        node = p.dom->clone_node(item, p.document, false)
+        p.dom->append(node, made)
+        beside = item
+    } else if after && p.dom.is_html(made, TAG_DIV) {
+        beside = p.outer_div(block)
+    } else {
+        beside = block
+    }
+    let parent: u32 = p.dom.node(beside).parent
+    if after {
+        p.dom->insert(parent, node, p.dom.node(beside).next)
+    } else {
+        p.dom->insert(parent, node, beside)
+    }
+}
+
+// The outermost of plain `div`s that end where a block does, so that they aren't nested deeper and
+// deeper.
+fn (p: Page).outer_div(block: u32) u32 {
+    var at: u32 = block
+    for {
+        let parent: u32 = p.dom.node(at).parent
+        if (
+            p.dom.node(at).next != 0 || !p.dom.is_html(parent, TAG_DIV) || p.is_editing_host(parent)
+        ) {
+            return at
+        }
+        if p.dom.node(parent).attributes.len() > 0 {
+            return at
+        }
+        at = parent
+    }
+}
+
+// Copies of the elements between a node and its block, in the new block; the innermost.
+fn (p: mut Page)->copy_around(node: u32, block: u32, made: u32) u32 {
+    var around = List<u32>.new()
+    var at: u32 = node
+    for at != block && at != 0 {
+        if p.dom.is_element(at) {
+            around->push(at)
+        }
+        at = p.dom.node(at).parent
+    }
+    var inner: u32 = made
+    for i in (0..<around.len()).reversed() {
+        let copy: u32 = p.dom->clone_node(around[i], p.document, false)
+        p.dom->remove_attribute(copy, names::ID)
+        p.dom->append(inner, copy)
+        inner = copy
+    }
+    return inner
+}
+
+fn (p: mut Page)->split_block(
+    vm: mut jsvm::Vm,
+    line: Passage,
+    offset: u32,
+    caret: Position,
+    block: u32,
+    item: u32,
+    made: u32,
+    root: u32,
+) Position {
+    var at: Position = caret
+    if offset == 0 {
+        // After a `br`: a second one keeps the line that is left behind.
+        let br: u32 = p->new_element(TAG_BR)
+        p->place_node(br, at)
+        p->settle_edit(mut vm)
+        at = p.after_node(br)
+        if line.units.len() == 0 {
+            return at
+        }
+    } else {
+        let before: ?Position = line.unit_place(offset - 1)
+        if (
+            before != null
+            && line.units[usize(offset) - 1] == 0x20
+            && !p.spaces_of(before.node).feeds
+        ) {
+            p.dom->replace_data(before.node, before.offset, 1, "\u{A0}")
+        }
+        if (
+            p.link_around(at.node, block) == p.link_around(caret.node, block)
+            && p.dom.is_text(at.node)
+        ) {
+            at = p.place_starting(line, offset)
+        }
+    }
+    let ends: bool = offset == u32(line.units.len()) && line.break_by != PassageBreak.LineBreak
+    let next: Position = p->split_up_to(at, block)
+    let first: u32 = p.dom.child_at(block, next.offset)
+    if block == root {
+        p.dom->append(root, made)
+    } else if item != 0 && item != block {
+        p->put_beside_block(made, block, item, true)
+    } else {
+        p.dom->insert(p.dom.node(block).parent, made, p.dom.node(block).next)
+    }
+    if ends {
+        p.dom->append(made, p->new_element(TAG_BR))
+    }
+    var node: u32 = first
+    for node != 0 && node != made {
+        let after: u32 = p.dom.node(node).next
+        p.dom->remove(node)
+        p.dom->append(made, node)
+        node = after
+    }
+    p->settle_edit(mut vm)
+    let text: u32 = p.first_text(made)
+    if text != 0 {
+        p->show_first_space(text, root)
+        p->settle_edit(mut vm)
+    }
+    p->ensure_layout()
+    return p.nearest_caret(Position{ node: made, offset: 0 }, root)
+}
+
+// The text that a node begins with, 0 when it begins with something else.
+fn (p: Page).first_text(node: u32) u32 {
+    var at: u32 = node
+    for at != 0 {
+        if p.dom.is_text(at) {
+            return at
+        }
+        if !p.dom.is_element(at) || p.is_thing(at) || p.dom.is_html(at, TAG_BR) {
+            return 0
+        }
+        at = p.dom.node(at).first_child
+    }
+    return 0
+}
+
+// Enter in an empty item leaves the list: Chromium's `BreakOutOfEmptyListItem`. Null when the item
+// isn't in a list.
+fn (p: mut Page)->leave_list(item: u32, root: u32) ?Position {
+    let list: u32 = p.dom.node(item).parent
+    if !p.is_list(list) || list == root {
+        return null
+    }
+    let outer: u32 = p.dom.node(list).parent
+    let made: u32
+    if p.dom.is_html(outer, TAG_LI) && p.is_last_shown(list) {
+        // The list goes after the item that it ends.
+        let index: u32 = p.dom.index(list)
+        if index > 0 {
+            p->split_element(outer, index)
+        }
+        let parent: u32 = p.dom.node(outer).parent
+        for p.dom.node(outer).first_child != 0 {
+            let child: u32 = p.dom.node(outer).first_child
+            p.dom->remove(child)
+            p.dom->insert(parent, child, outer)
+        }
+        p.dom->remove(outer)
+        made = p->new_element(TAG_LI)
+    } else if p.is_list(outer) {
+        made = p->new_element(TAG_LI)
+    } else {
+        made = p->new_paragraph()
+    }
+    let previous: u32 = p.beside_element(item, false)
+    let next: u32 = p.beside_element(item, true)
+    let follows: bool = p.dom.is_html(previous, TAG_LI) || p.is_list(previous)
+    if next != 0 {
+        if follows {
+            p->split_element(list, p.dom.index(item))
+        }
+        p.dom->insert(p.dom.node(list).parent, made, list)
+        p.dom->remove(item)
+    } else {
+        p.dom->insert(p.dom.node(list).parent, made, p.dom.node(list).next)
+        if follows {
+            p.dom->remove(item)
+        } else {
+            p.dom->remove(list)
+        }
+    }
+    p.dom->append(made, p->new_element(TAG_BR))
+    return Position{ node: made, offset: 0 }
+}
+
+// The element next to a node, 0 for none.
+fn (p: Page).beside_element(node: u32, ahead: bool) u32 {
+    var at: u32 = node
+    for {
+        if ahead {
+            at = p.dom.node(at).next
+        } else {
+            at = p.dom.node(at).previous
+        }
+        if at == 0 || p.dom.is_element(at) {
+            return at
+        }
+    }
+}
+
+// Whether nothing that shows follows a node in its parent.
+fn (p: Page).is_last_shown(node: u32) bool {
+    var at: u32 = p.dom.node(node).next
+    for at != 0 {
+        if p.dom.is_element(at) || (p.dom.is_text(at) && !p.is_all_blank(at)) {
+            return false
+        }
+        at = p.dom.node(at).next
+    }
+    return true
+}

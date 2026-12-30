@@ -1,0 +1,33 @@
+import std
+import std::testing
+
+fn seconds(text: String) i64 {
+    let t: ?std::Timestamp = parse(text)
+    if t == null {
+        return -1
+    }
+    return t.unix_seconds()
+}
+
+test "the three formats, and those of cookies" {
+    testing::expect(seconds("Sun, 06 Nov 1994 08:49:37 GMT") == 784111777)
+    testing::expect(seconds("Sunday, 06-Nov-94 08:49:37 GMT") == 784111777)
+    testing::expect(seconds("Sun Nov  6 08:49:37 1994") == 784111777)
+    testing::expect(seconds("Wed, 09-Dec-2026 7:01:2 GMT") == 1796799662)
+    testing::expect(seconds("30 Feb 2026 00:00:00") == -1)
+    testing::expect(seconds("0") == -1)
+}
+
+test "written and read back" {
+    var s: i64 = -2000000000
+    for s < 40000000000 {
+        let t: ?std::Timestamp = std::Timestamp.from_unix_seconds(s)
+        if t == null {
+            panic("no time")
+        }
+        testing::expect(seconds(format(t)) == s)
+        s += 86399 * 1234 + 7
+    }
+    let t: ?std::Timestamp = std::Timestamp.from_unix_seconds(784111777)
+    testing::expect(t != null && format(t) == "Sun, 06 Nov 1994 08:49:37 GMT")
+}

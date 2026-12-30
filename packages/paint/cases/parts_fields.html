@@ -1,0 +1,28 @@
+<!DOCTYPE html><!-- shot {"width": 560, "height": 260} --><meta charset="utf-8"><title>Parts of fields with styles</title>
+<style>
+body{margin:10px;font:12px/16px sans-serif}
+p{margin:0 0 10px;display:flex;gap:14px;align-items:center}
+.a::-webkit-search-cancel-button{appearance:none;width:12px;height:12px;background:#c33;border-radius:6px}
+.b::-webkit-search-cancel-button{display:none}
+.c::-webkit-search-cancel-button{background:#fc8}
+.d::-webkit-inner-spin-button{appearance:none}
+.e::-webkit-inner-spin-button{opacity:1}
+.f::-webkit-inner-spin-button{appearance:none;width:14px;background:#39c;opacity:1}
+.g::-webkit-calendar-picker-indicator{background-color:#fc8;border-radius:3px}
+.h::-webkit-calendar-picker-indicator{filter:invert(1);background-color:#eee}
+.i::-webkit-calendar-picker-indicator{display:none}
+.j::-webkit-datetime-edit-month-field{background:#cfc;color:#060}
+.j::-webkit-datetime-edit-text{color:#c33;padding:0 2px}
+.j::-webkit-datetime-edit{border:1px solid #ccc}
+.k::-webkit-color-swatch{border:none;border-radius:8px}
+.k::-webkit-color-swatch-wrapper{padding:0}
+.l{appearance:none;border:0;padding:0;width:32px;height:32px;background:none}
+.l::-webkit-color-swatch{border:3px solid #fff;border-radius:50%;box-shadow:0 0 0 1px #888}
+.m::-webkit-color-swatch-wrapper{background:#fc8}
+input[type=date]{width:130px}input[type=search],input[type=number]{width:90px}
+</style>
+<p><input type=search class=a value=one><input type=search class=b value=two><input type=search class=c value=three><input type=search class=a></p>
+<p><input type=number class=d value=1><input type=number class=e value=2><input type=number class=f value=3><input type=number class=e value=4 disabled></p>
+<p><input type=date class=g value=2024-03-05><input type=date class=h value=2024-03-05><input type=date class=i value=2024-03-05></p>
+<p><input type=date class=j value=2024-03-05><input type=time class=j value=10:20><input type=time class=g value=10:20><input type=date class=j></p>
+<p><input type=color class=k value=#6d4aff><input type=color class=l value=#33cc99><input type=color class=m value=#336699><input type=color class=k value=#f00 disabled><input list=q class=g value=x style="width:90px"><datalist id=q><option value=one></datalist></p>

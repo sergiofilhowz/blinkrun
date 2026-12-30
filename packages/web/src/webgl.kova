@@ -1,0 +1,133 @@
+import gfx
+import jsvm
+
+// The page's side of WebGL, which is written in `lib/webgl.js`: which canvas has such a context,
+// and the plain colours that it paints. Under the context is one of the 2D kind that no script
+// sees.
+
+// In place of a class: a canvas has a context of WebGL 1 or 2.
+pub const CONTEXT_GL: u32 = 0xFFFF_0001
+pub const CONTEXT_GL2: u32 = 0xFFFF_0002
+
+fn is_gl(class: u32) bool {
+    return class == CONTEXT_GL || class == CONTEXT_GL2
+}
+
+// Makes a context for a canvas that has none.
+fn (p: mut Page)->open_gl(
+    vm: mut jsvm::Vm,
+    owner: Target,
+    drawing: u32,
+    class: u32,
+    options: jsvm::Value,
+) u32!jsvm::Thrown {
+    let canvas: jsvm::Value = p->target_value(mut vm, owner)
+    let version = jsvm::Value.count(usize(class - CONTEXT_GL + 1))
+    let made: jsvm::Value = try p->call_library(
+        mut vm,
+        "webgl.js",
+        "open",
+        [canvas, version, options],
+    )
+    var settings = CanvasSettings{ .. }
+    let alpha: jsvm::Value = try p->dictionary_member(mut vm, options, "alpha")
+    settings.alpha = alpha.is_undefined() || vm.truthy(alpha)
+    let context: u32 = p->add_context(drawing, owner, CLASS_CANVAS_RENDERING_CONTEXT2_D, settings)
+    p.graphics.canvas.contexts->set_object(context, made)
+    return context
+}
+
+// The canvas that `lib/webgl.js` speaks of.
+fn (p: Page).gl_canvas(vm: jsvm::Vm, value: jsvm::Value) Target {
+    let node: u32 = p.handle_of(vm, value, CLASS_HTML_CANVAS_ELEMENT, CLASS_HTML_CANVAS_ELEMENT)
+    if node != 0 {
+        return Target.node(node)
+    }
+    let handle: u32 = p.handle_of(vm, value, CLASS_OFFSCREEN_CANVAS, CLASS_OFFSCREEN_CANVAS)
+    return Target{ class: CLASS_OFFSCREEN_CANVAS, handle: handle }
+}
+
+fn (p: Page).gl_context(vm: jsvm::Vm, value: jsvm::Value) u32 {
+    let owner: Target = p.gl_canvas(vm, value)
+    if !owner.is_node() {
+        return p.graphics.canvas.offscreen.at(owner.handle).context
+    }
+    let canvas: ?CanvasElement = p.graphics.canvas.elements.get(owner.handle)
+    if canvas == null {
+        return 0
+    }
+    return canvas.context
+}
+
+pub fn (p: mut Page)->internals_canvas_size(
+    vm: mut jsvm::Vm,
+    canvas: jsvm::Value,
+) jsvm::Value!jsvm::Thrown {
+    let owner: Target = p.gl_canvas(vm, canvas)
+    let size: CanvasSize
+    if owner.is_node() {
+        size = p.canvas_size(owner.handle)
+    } else {
+        let state: OffscreenState = p.graphics.canvas.offscreen.at(owner.handle)
+        size = CanvasSize{ width: state.width, height: state.height }
+    }
+    let out: jsvm::Value = vm->object()
+    try vm->set_named(mut p, out, "width", jsvm::Value.number(f64(size.width)))
+    try vm->set_named(mut p, out, "height", jsvm::Value.number(f64(size.height)))
+    return out
+}
+
+pub fn (p: mut Page)->internals_gl_paint(
+    vm: jsvm::Vm,
+    canvas: jsvm::Value,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    r: f64,
+    g: f64,
+    b: f64,
+    a: f64,
+    premultiplied: bool,
+) {
+    let context: u32 = p.gl_context(vm, canvas)
+    if context == 0 || width <= 0.0 || height <= 0.0 {
+        return
+    }
+    p->canvas_rect_clear_rect(context, x, y, width, height)
+    if a <= 0.0 {
+        return
+    }
+    let share: f64
+    if premultiplied {
+        share = a
+    } else {
+        share = 1.0
+    }
+    let color = gfx::Color{ r: f32(r / share), g: f32(g / share), b: f32(b / share), a: f32(a) }
+    p->change_state(context).fill.color.color = color
+    p->canvas_rect_fill_rect(context, x, y, width, height)
+}
+
+pub fn (p: mut Page)->internals_gl_read(
+    vm: mut jsvm::Vm,
+    canvas: jsvm::Value,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    let context: u32 = p.gl_context(vm, canvas)
+    let made: u32 = try p->canvas_image_data_get_image_data(
+        mut vm,
+        context,
+        x,
+        y,
+        width,
+        height,
+        jsvm::UNDEFINED,
+        where,
+    )
+    return p.graphics.image_data.at(made).data
+}

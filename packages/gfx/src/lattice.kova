@@ -1,0 +1,174 @@
+import std::math
+
+// A picture that isn't turned has the same columns under every row of px, and rows of it serve
+// several in turn. Both are kept here for as long as one shape is filled.
+struct Lattice {
+    // The run of px the columns are for.
+    x: i32,
+    // For each px `taps` columns and how much each counts.
+    columns: List<u32>,
+    weights: List<f32>,
+    taps: usize,
+    // Rows of the picture, `usize.MAX` for none yet, with four channels a px and a px of nothing at
+    // the end.
+    held: [4]usize,
+    rows: List<f32>,
+}
+
+// For a picture and the smaller one below it.
+struct Threads {
+    near: Lattice,
+    far: Lattice,
+    // The same for what is mixed in bytes.
+    rungs: Rungs,
+    // Colours of a run of px before they are rounded: four channels each, 0 to 255, premultiplied.
+    tones: List<f32>,
+}
+
+fn (t: mut Threads)->make_room(count: usize) {
+    if t.tones.len() < count * 4 {
+        t.tones = List<f32>.filled(count * 4, 0.0)
+    }
+}
+
+fn Lattice.new() Lattice {
+    return Lattice{
+        x: 0,
+        columns: List<u32>.new(),
+        weights: List<f32>.new(),
+        taps: 0,
+        held: [4]usize.filled(usize.MAX),
+        rows: List<f32>.new(),
+    }
+}
+
+fn Threads.new() Threads {
+    return Threads{
+        near: Lattice.new(),
+        far: Lattice.new(),
+        rungs: Rungs.new(),
+        tones: List<f32>.new(),
+    }
+}
+
+fn (l: mut Lattice)->find_columns(s: Sampler, start: f32, step: f32, x: i32, count: usize) {
+    let taps: usize = s.taps.count()
+    if l.taps == taps && l.x == x && l.columns.len() == count * taps {
+        return
+    }
+    l.x = x
+    l.taps = taps
+    l.columns->clear()
+    l.weights->clear()
+    let first: f32 = s.taps.first()
+    for i in 0..<count {
+        let at: f32 = start + step * f32(i)
+        let across: [4]f32 = s.weights(at)
+        for j in 0..<taps {
+            let place: ?usize = place_in(at + first + f32(j), s.width, s.edge_x, taps == 1)
+            l.columns->push(u32(place ?? s.width) * 4)
+            l.weights->push(across[j])
+        }
+    }
+}
+
+// Where the row begins in `rows`; it is read when it isn't there. `wanted` are the rows in use.
+fn (l: mut Lattice)->find_row(s: Sampler, source: Surface, row: usize, wanted: [4]usize) usize {
+    let size: usize = (s.width + 1) * 4
+    if l.rows.len() == 0 {
+        l.rows = List<f32>.filled(size * 4, 0.0)
+    }
+    var free: usize = 0
+    for k in 0..<4 {
+        let held: usize = l.held[k]
+        if held == row {
+            return k * size
+        }
+        if held == usize.MAX || !wanted.contains(held) {
+            free = k
+        }
+    }
+    l.held[free] = row
+    let from: usize = (s.top + row) * usize(source.width) + s.left
+    let line: []u32 = source.pixels[from..<(from + s.width)]
+    let to: mut []f32 = mut l.rows[(free * size)..<(free * size + size)]
+    for i in 0..<line.len() {
+        let p: u32 = line[i]
+        to[i * 4] = f32(p & 0xFF)
+        to[i * 4 + 1] = f32((p >> 8) & 0xFF)
+        to[i * 4 + 2] = f32((p >> 16) & 0xFF)
+        to[i * 4 + 3] = f32(p >> 24)
+    }
+    return free * size
+}
+
+// The colours of a run of px on the row that shows the picture at `at_y`.
+fn (l: mut Lattice)->weave(s: Sampler, source: Surface, at_y: f32, tones: mut []f32) {
+    let count: usize = tones.len() / 4
+    let down: [4]f32 = s.weights(at_y)
+    let first: f32 = s.taps.first()
+    var wanted: [4]usize = [4]usize.filled(usize.MAX)
+    var shares: [4]f32 = [4]f32.filled(0.0)
+    var used: usize = 0
+    for k in 0..<l.taps {
+        let row: ?usize = place_in(at_y + first + f32(k), s.height, s.edge_y, l.taps == 1)
+        if row != null {
+            wanted[used] = row
+            shares[used] = down[k]
+            used += 1
+        }
+    }
+    if used == 0 {
+        for tone in mut tones {
+            tone.* = 0.0
+        }
+        return
+    }
+    var rows: [4]usize = [4]usize.filled(0)
+    for k in 0..<used {
+        rows[k] = l->find_row(s, source, wanted[k], wanted)
+    }
+    let all: []f32 = l.rows
+    if l.taps == 2 && used == 2 {
+        for i in 0..<count {
+            let left: usize = usize(l.columns[i * 2])
+            let right: usize = usize(l.columns[i * 2 + 1])
+            let one: f32 = l.weights[i * 2]
+            let two: f32 = l.weights[i * 2 + 1]
+            let sum: f32x4 = (
+                f32x4.load(all[(rows[0] + left)..<(rows[0] + left + 4)])
+                    * f32x4.filled(one * shares[0])
+                + f32x4.load(all[(rows[0] + right)..<(rows[0] + right + 4)])
+                    * f32x4.filled(two * shares[0])
+                + f32x4.load(all[(rows[1] + left)..<(rows[1] + left + 4)])
+                    * f32x4.filled(one * shares[1])
+                + f32x4.load(all[(rows[1] + right)..<(rows[1] + right + 4)])
+                    * f32x4.filled(two * shares[1])
+            )
+            // Sums of weights that aren't below 0 keep channels at or below alpha.
+            sum.store(mut tones[(i * 4)..<(i * 4 + 4)])
+        }
+        return
+    }
+    for i in 0..<count {
+        var sum: f32x4 = f32x4.filled(0.0)
+        for k in 0..<used {
+            for j in 0..<l.taps {
+                let at: usize = rows[k] + usize(l.columns[i * l.taps + j])
+                let weight: f32 = l.weights[i * l.taps + j] * shares[k]
+                sum = sum + f32x4.load(all[at..<(at + 4)]) * f32x4.filled(weight)
+            }
+        }
+        hold_tones(sum, mut tones[(i * 4)..<(i * 4 + 4)])
+    }
+}
+
+// No channel above alpha.
+fn hold_tones(sum: f32x4, out: mut []f32) {
+    sum.store(mut out)
+    let alpha: f32 = math::clamp(out[3], 0.0, 255.0)
+    for c in 0..<3 {
+        out[c] = math::clamp(out[c], 0.0, alpha)
+    }
+    out[3] = alpha
+}

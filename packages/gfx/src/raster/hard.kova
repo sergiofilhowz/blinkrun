@@ -1,0 +1,273 @@
+// Filling without smoothing, as Skia's SkScan::FillPath does it: a px is in when its middle is, by
+// edges whose ends lie on 1/64 px and that are followed from the middle of one row to that of the
+// next. Coverage cut at a half picks other px.
+
+import std::math
+
+// In 1/64 px, the fraction beyond cut off.
+fn coarse(x: f32) i64 {
+    return i64(math::clamp(x, -1.6e7, 1.6e7) * 64.0)
+}
+
+// The first row whose middle lies at or below a place in 1/64 px.
+fn row_at(y: i64) i64 {
+    return (y + 32) >> 6
+}
+
+// Makes the edge a line between two places in 1/64 px, the second one lower; false when it passes
+// the middle of no row.
+fn (e: mut Edge)->pass_rows(x0: i64, y0: i64, x1: i64, y1: i64) bool {
+    let top: i64 = row_at(y0)
+    let bottom: i64 = row_at(y1)
+    if top >= bottom {
+        return false
+    }
+    let slope: i64 = ((x1 - x0) << 16) / (y1 - y0)
+    e.x = (x0 + times(slope, (top << 6) + 32 - y0)) << 10
+    e.dx = slope
+    e.upper_y = top << 16
+    e.lower_y = bottom << 16
+    return true
+}
+
+// The edges of `edge.kova` for this way of filling: null for those that pass the middle of no row.
+fn (p: Point).hard_line(q: Point) ?Edge {
+    var e: Edge = Edge.blank()
+    let passes: bool
+    if coarse(p.y) > coarse(q.y) {
+        e.winding = -1
+        passes = e->pass_rows(coarse(q.x), coarse(q.y), coarse(p.x), coarse(p.y))
+    } else {
+        passes = e->pass_rows(coarse(p.x), coarse(p.y), coarse(q.x), coarse(q.y))
+    }
+    if !passes {
+        return null
+    }
+    return e
+}
+
+fn (p: Point).hard_quad(q: Point, r: Point) ?Edge {
+    var e: Edge = Edge.blank()
+    var a: Point = p
+    var b: Point = r
+    if coarse(p.y) > coarse(r.y) {
+        a = r
+        b = p
+        e.winding = -1
+    }
+    let x0: i64 = coarse(a.x)
+    let y0: i64 = coarse(a.y)
+    let x1: i64 = coarse(q.x)
+    let y1: i64 = coarse(q.y)
+    let x2: i64 = coarse(b.x)
+    let y2: i64 = coarse(b.y)
+    if row_at(y0) == row_at(y2) {
+        return null
+    }
+    // `halvings` takes 1/256 px.
+    let steps: i64 = math::clamp(
+        halvings(((x1 * 2 - x0 - x2) >> 2) * 4, ((y1 * 2 - y0 - y2) >> 2) * 4),
+        1,
+        6,
+    )
+    e.course = Course.Quad
+    e.left = i32(1) << i32(steps)
+    // The differences are kept at half their size.
+    e.shift = steps - 1
+    let ax: i64 = (x0 - x1 - x1 + x2) << 9
+    let ay: i64 = (y0 - y1 - y1 + y2) << 9
+    e.cx = x0 << 10
+    e.cdx = ((x1 - x0) << 10) + (ax >> steps)
+    e.cddx = ax >> (steps - 1)
+    e.cy = y0 << 10
+    e.cdy = ((y1 - y0) << 10) + (ay >> steps)
+    e.cddy = ay >> (steps - 1)
+    e.last_x = x2 << 10
+    e.last_y = y2 << 10
+    if !e->next_hard_line() {
+        return null
+    }
+    return e
+}
+
+fn (p: Point).hard_cubic(q: Point, r: Point, s: Point) ?Edge {
+    var e: Edge = Edge.blank()
+    var ends: [4]Point = [p, q, r, s]
+    if coarse(p.y) > coarse(s.y) {
+        ends = [s, r, q, p]
+        e.winding = -1
+    }
+    var x: [4]i64 = [0, 0, 0, 0]
+    var y: [4]i64 = [0, 0, 0, 0]
+    for i in 0..<4 {
+        x[i] = coarse(ends[i].x)
+        y[i] = coarse(ends[i].y)
+    }
+    if row_at(y[0]) == row_at(y[3]) {
+        return null
+    }
+    let stray_x: i64 = cubic_stray(x[0], x[1], x[2], x[3])
+    let steps: i64 = math::min(halvings(stray_x, cubic_stray(y[0], y[1], y[2], y[3])) + 1, 6)
+    var up: i64 = 6
+    var down: i64 = steps + up - 10
+    if down < 0 {
+        down = 0
+        up = 10 - steps
+    }
+    e.course = Course.Cubic
+    e.left = i32(1) << i32(steps)
+    e.shift = steps
+    e.down_shift = down
+    let bx: i64 = (3 * (x[1] - x[0])) << up
+    let cx: i64 = (3 * (x[0] - x[1] - x[1] + x[2])) << up
+    let dx: i64 = (x[3] + 3 * (x[1] - x[2]) - x[0]) << up
+    let by: i64 = (3 * (y[1] - y[0])) << up
+    let cy: i64 = (3 * (y[0] - y[1] - y[1] + y[2])) << up
+    let dy: i64 = (y[3] + 3 * (y[1] - y[2]) - y[0]) << up
+    e.cx = x[0] << 10
+    e.cdx = bx + (cx >> steps) + (dx >> (2 * steps))
+    e.cddx = 2 * cx + ((3 * dx) >> (steps - 1))
+    e.cdddx = (3 * dx) >> (steps - 1)
+    e.cy = y[0] << 10
+    e.cdy = by + (cy >> steps) + (dy >> (2 * steps))
+    e.cddy = 2 * cy + ((3 * dy) >> (steps - 1))
+    e.cdddy = (3 * dy) >> (steps - 1)
+    e.last_x = x[3] << 10
+    e.last_y = y[3] << 10
+    if !e->next_hard_line() {
+        return null
+    }
+    return e
+}
+
+// Turns the edge into the next line of its curve that passes the middle of a row; false when there
+// is none.
+fn (e: mut Edge)->next_hard_line() bool {
+    var done: bool = false
+    for e.left > 0 && !done {
+        e.left -= 1
+        var new_x: i64 = e.last_x
+        var new_y: i64 = e.last_y
+        if e.left > 0 {
+            if e.course == Course.Cubic {
+                new_x = e.cx + (e.cdx >> e.down_shift)
+                new_y = e.cy + (e.cdy >> e.down_shift)
+                e.cdx += e.cddx >> e.shift
+                e.cdy += e.cddy >> e.shift
+                e.cddx += e.cdddx
+                e.cddy += e.cdddy
+            } else {
+                new_x = e.cx + (e.cdx >> e.shift)
+                new_y = e.cy + (e.cdy >> e.shift)
+                e.cdx += e.cddx
+                e.cdy += e.cddy
+            }
+        }
+        // Rounding may turn the curve back.
+        new_y = math::max(new_y, e.cy)
+        done = e->pass_rows(e.cx >> 10, e.cy >> 10, new_x >> 10, new_y >> 10)
+        e.cx = new_x
+        e.cy = new_y
+    }
+    return done
+}
+
+// The same as `start`, but for px that are in or out: coverage is 255 or 0.
+pub fn (f: mut Filler)->start_hard(path: Path, rule: FillRule, within: Region) {
+    f.clips = false
+    f.hard = true
+    f->start_any(path, rule, within)
+}
+
+// Whether Skia takes a path in a box for one that needs no cutting at the region.
+fn (r: Rect).keeps_within(region: Region) bool {
+    let slack: f64 = 0.5 + 1.5 / 64.0
+    return (
+        math::ceil(f64(r.left) - slack) >= f64(region.left)
+        && math::ceil(f64(r.top) - slack) >= f64(region.top)
+        && math::floor(f64(r.right) + slack) <= f64(region.right)
+        && math::floor(f64(r.bottom) + slack) <= f64(region.bottom)
+    )
+}
+
+// Lets the edges in that begin in a row, each at its place from left to right.
+fn (f: mut Filler)->enter_hard_edges(y: i64) {
+    for f.next_edge < f.edges.len() && f.edges[f.next_edge].upper_y <= y {
+        var e: Edge = f.edges[f.next_edge]
+        f.next_edge += 1
+        var alive: bool = true
+        for alive && e.lower_y <= y {
+            alive = e->next_hard_line()
+        }
+        if !alive {
+            continue
+        }
+        e.x += e.dx * ((y - e.upper_y) >> 16)
+        f.active->push(e)
+    }
+    f->sort_hard_edges()
+}
+
+fn (f: mut Filler)->sort_hard_edges() {
+    for i in 1..<math::max(f.active.len(), 1) {
+        let e: Edge = f.active[i]
+        var at: usize = i
+        for at > 0 && f.active[at - 1].x > e.x {
+            f.active[at] = f.active[at - 1]
+            at -= 1
+        }
+        f.active[at] = e
+    }
+}
+
+fn (f: mut Filler)->hard_row(y: i64) {
+    f->enter_hard_edges(y << 16)
+    f->clear_row()
+    var winding: i32 = 0
+    var from: i64 = 0
+    for i in 0..<f.active.len() {
+        let x: i64 = (f.active[i].x + ONE / 2) >> 16
+        if !f.inside(winding) {
+            from = x
+        }
+        winding += f.active[i].winding
+        if !f.inside(winding) {
+            f->fill_run(from, x)
+        }
+    }
+    // The edge that ends this run lies to the right of the region.
+    if f.inside(winding) && !f.convex {
+        f->fill_run(from, i64(f.region.right))
+    }
+    f->leave_row((y + 1) << 16)
+    f.y = (y + 1) << 16
+}
+
+fn (f: mut Filler)->fill_run(from: i64, to: i64) {
+    let width: i64 = i64(f.row.len())
+    let first: i64 = math::clamp(from - i64(f.region.left), 0, width)
+    let end: i64 = math::clamp(to - i64(f.region.left), first, width)
+    if first < end {
+        fill_bytes(mut f.row[usize(first)..<usize(end)], 255)
+        f.from = math::min(f.from, first)
+        f.to = math::max(f.to, end)
+    }
+}
+
+// Moves the edges on to the row at `y` and drops those that end above it.
+fn (f: mut Filler)->leave_row(y: i64) {
+    var kept: usize = 0
+    for i in 0..<f.active.len() {
+        var e: Edge = f.active[i]
+        if e.lower_y > y {
+            e.x += e.dx
+        } else if !e->next_hard_line() {
+            continue
+        }
+        f.active[kept] = e
+        kept += 1
+    }
+    f.active->keep_first(kept)
+    f->sort_hard_edges()
+    f.ended = kept == 0 && f.next_edge == f.edges.len()
+}

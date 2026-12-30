@@ -1,0 +1,459 @@
+import jsvm
+import std::math
+
+// The methods of typed arrays that don't change them.
+
+// A typed array that a method works on.
+struct View {
+    v: Value,
+    kind: jsvm::Elements,
+    length: u32,
+}
+
+fn install_view_methods(vm: mut Vm, p: Value) {
+    getter(mut vm, p, "buffer", view_get_buffer)
+    getter(mut vm, p, "byteLength", view_get_byte_length)
+    getter(mut vm, p, "byteOffset", view_get_byte_offset)
+    getter(mut vm, p, "length", view_get_length)
+    method(mut vm, p, "entries", 0, view_entries)
+    method(mut vm, p, "keys", 0, view_keys)
+    let values: Value = method_value(mut vm, p, "values", 0, view_values)
+    method(mut vm, p, "at", 1, view_at)
+    method(mut vm, p, "copyWithin", 2, view_copy_within)
+    method(mut vm, p, "every", 1, view_every)
+    method(mut vm, p, "fill", 1, view_fill)
+    method(mut vm, p, "filter", 1, view_filter)
+    method(mut vm, p, "find", 1, view_find)
+    method(mut vm, p, "findIndex", 1, view_find_index)
+    method(mut vm, p, "findLast", 1, view_find_last)
+    method(mut vm, p, "findLastIndex", 1, view_find_last_index)
+    method(mut vm, p, "forEach", 1, view_for_each)
+    method(mut vm, p, "includes", 1, view_includes)
+    method(mut vm, p, "indexOf", 1, view_index_of)
+    method(mut vm, p, "join", 1, view_join)
+    method(mut vm, p, "lastIndexOf", 1, view_last_index_of)
+    method(mut vm, p, "map", 1, view_map)
+    method(mut vm, p, "reverse", 0, view_reverse)
+    method(mut vm, p, "reduce", 1, view_reduce)
+    method(mut vm, p, "reduceRight", 1, view_reduce_right)
+    method(mut vm, p, "set", 1, view_set)
+    method(mut vm, p, "slice", 2, view_slice)
+    method(mut vm, p, "some", 1, view_some)
+    method(mut vm, p, "sort", 1, view_sort)
+    method(mut vm, p, "subarray", 2, view_subarray)
+    method(mut vm, p, "toReversed", 0, view_to_reversed)
+    method(mut vm, p, "toSorted", 1, view_to_sorted)
+    method(mut vm, p, "with", 2, view_with)
+    method(mut vm, p, "toLocaleString", 0, view_to_locale_string)
+    // The same function as `Array.prototype.toString`.
+    let arrays: Value = vm.intrinsic(jsvm::Intrinsic.ArrayPrototype)
+    vm->define(p, K_TO_STRING, own_value(vm, arrays, K_TO_STRING), jsvm::HIDDEN)
+    getter(mut vm, p, "Symbol.toStringTag", view_get_tag)
+    vm->define(p, S_ITERATOR, values, jsvm::HIDDEN)
+}
+
+// `ValidateTypedArray(this)`. V8 has two ways to say that `this` is something else.
+fn this_view(
+    vm: mut Vm,
+    host: mut Host,
+    args: Args,
+    name: String,
+    names_receiver: bool,
+) View!Thrown {
+    let v: Value = args.this
+    let kind: ?jsvm::Elements = vm.typed_array_kind(v)
+    if kind == null || kind == jsvm::Elements.View {
+        if names_receiver {
+            return wrong_receiver(mut vm, mut host, "%TypedArray%.prototype.${name}", v)
+        }
+        return vm->throw_type("this is not a typed array.")
+    }
+    if vm.view_is_out_of_bounds(v) {
+        return out_of_bounds(mut vm, "%TypedArray%.prototype.${name}")
+    }
+    return View{ v: v, kind: kind, length: vm.view_length(v) }
+}
+
+// `this` of a getter.
+fn getter_view(vm: mut Vm, host: mut Host, args: Args, name: String) Value!Thrown {
+    let kind: ?jsvm::Elements = vm.typed_array_kind(args.this)
+    if kind == null || kind == jsvm::Elements.View {
+        return wrong_receiver(mut vm, mut host, "get ${name}", args.this)
+    }
+    return args.this
+}
+
+fn view_get_buffer(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: Value = try getter_view(mut vm, mut host, args, "%TypedArray%.prototype.buffer")
+    return vm.view_buffer(v)
+}
+
+fn view_get_byte_length(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: Value = try getter_view(mut vm, mut host, args, "TypedArray.prototype.byteLength")
+    let kind: jsvm::Elements = vm.typed_array_kind(v) ?? jsvm::Elements.Uint8
+    return jsvm::Value.count(usize(vm.view_length(v)) * usize(kind.size()))
+}
+
+fn view_get_byte_offset(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: Value = try getter_view(mut vm, mut host, args, "TypedArray.prototype.byteOffset")
+    if vm.view_is_out_of_bounds(v) {
+        return jsvm::Value.int(0)
+    }
+    return jsvm::Value.count(usize(vm.view_offset(v)))
+}
+
+fn view_get_length(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: Value = try getter_view(mut vm, mut host, args, "TypedArray.prototype.length")
+    return jsvm::Value.count(usize(vm.view_length(v)))
+}
+
+fn view_get_tag(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    let kind: ?jsvm::Elements = vm.typed_array_kind(args.this)
+    if kind == null || kind == jsvm::Elements.View {
+        return UNDEFINED
+    }
+    return vm->string(kind_name(kind))
+}
+
+fn view_entries(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: View = try this_view(mut vm, mut host, args, "entries", false)
+    return array_iterator(mut vm, v.v, KIND_ENTRIES)
+}
+
+fn view_keys(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: View = try this_view(mut vm, mut host, args, "keys", false)
+    return array_iterator(mut vm, v.v, KIND_KEYS)
+}
+
+fn view_values(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: View = try this_view(mut vm, mut host, args, "values", false)
+    return array_iterator(mut vm, v.v, KIND_VALUES)
+}
+
+fn view_at(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: View = try this_view(mut vm, mut host, args, "at", true)
+    var k: f64 = try vm->to_integer(mut host, vm.arg(args, 0))
+    if k < 0.0 {
+        k += f64(v.length)
+    }
+    if k < 0.0 || k >= f64(v.length) {
+        return UNDEFINED
+    }
+    return read_item(mut vm, v.v, v.kind, u32(k))
+}
+
+// `this` of a method with a callback.
+fn visit_view(vm: mut Vm, host: mut Host, args: Args, name: String) View!Thrown {
+    let v: View = try this_view(mut vm, mut host, args, name, false)
+    let f: Value = vm.arg(args, 0)
+    if !vm.is_callable(f) {
+        if name == "map" {
+            let text: String = shown(mut vm, mut host, f)
+            return vm->throw_type("${text} is not a function")
+        }
+        return not_callable(mut vm, f)
+    }
+    return v
+}
+
+// Calls back for element `i`.
+fn (v: View).ask(vm: mut Vm, host: mut Host, args: Args, i: u32, x: Value) Value!Thrown {
+    let list: [3]Value = [x, jsvm::Value.count(usize(i)), v.v]
+    return try vm->call(mut host, vm.arg(args, 0), vm.arg(args, 1), list)
+}
+
+fn view_every(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: View = try visit_view(mut vm, mut host, args, "every")
+    for i in 0..<v.length {
+        let x: Value = read_item(mut vm, v.v, v.kind, i)
+        let r: Value = try v.ask(mut vm, mut host, args, i, x)
+        if !vm.truthy(r) {
+            return FALSE
+        }
+    }
+    return TRUE
+}
+
+fn view_some(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: View = try visit_view(mut vm, mut host, args, "some")
+    for i in 0..<v.length {
+        let x: Value = read_item(mut vm, v.v, v.kind, i)
+        let r: Value = try v.ask(mut vm, mut host, args, i, x)
+        if vm.truthy(r) {
+            return TRUE
+        }
+    }
+    return FALSE
+}
+
+fn view_for_each(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: View = try visit_view(mut vm, mut host, args, "forEach")
+    for i in 0..<v.length {
+        let x: Value = read_item(mut vm, v.v, v.kind, i)
+        try v.ask(mut vm, mut host, args, i, x)
+    }
+    return UNDEFINED
+}
+
+// The index of the element for which the callback says yes, -1 for none, and the element.
+fn seek(
+    vm: mut Vm,
+    host: mut Host,
+    args: Args,
+    v: View,
+    backwards: bool,
+    found: mut Value,
+) i64!Thrown {
+    for n in 0..<v.length {
+        let i: u32
+        if backwards {
+            i = v.length - 1 - n
+        } else {
+            i = n
+        }
+        let x: Value = read_item(mut vm, v.v, v.kind, i)
+        let r: Value = try v.ask(mut vm, mut host, args, i, x)
+        if vm.truthy(r) {
+            found.* = x
+            return i64(i)
+        }
+    }
+    return -1
+}
+
+fn view_find(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: View = try visit_view(mut vm, mut host, args, "find")
+    var x: Value = UNDEFINED
+    try seek(mut vm, mut host, args, v, false, mut x)
+    return x
+}
+
+fn view_find_index(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: View = try visit_view(mut vm, mut host, args, "findIndex")
+    var x: Value = UNDEFINED
+    return jsvm::Value.number(f64(try seek(mut vm, mut host, args, v, false, mut x)))
+}
+
+fn view_find_last(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: View = try visit_view(mut vm, mut host, args, "findLast")
+    var x: Value = UNDEFINED
+    try seek(mut vm, mut host, args, v, true, mut x)
+    return x
+}
+
+fn view_find_last_index(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    // V8 gets its own name wrong here.
+    let v: View = try visit_view(mut vm, mut host, args, "findIndexLast")
+    var x: Value = UNDEFINED
+    return jsvm::Value.number(f64(try seek(mut vm, mut host, args, v, true, mut x)))
+}
+
+fn view_map(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: View = try visit_view(mut vm, mut host, args, "map")
+    let name = "%TypedArray%.prototype.map"
+    let to: Value = try species_view(mut vm, mut host, v.v, v.kind, f64(v.length), name)
+    let kind: jsvm::Elements = vm.typed_array_kind(to) ?? v.kind
+    for i in 0..<v.length {
+        let x: Value = read_item(mut vm, v.v, v.kind, i)
+        let r: Value = try v.ask(mut vm, mut host, args, i, x)
+        try put_item(mut vm, mut host, to, kind, i, r)
+    }
+    return to
+}
+
+fn view_filter(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: View = try visit_view(mut vm, mut host, args, "filter")
+    var kept = List<Value>.new()
+    for i in 0..<v.length {
+        let x: Value = read_item(mut vm, v.v, v.kind, i)
+        let r: Value = try v.ask(mut vm, mut host, args, i, x)
+        if vm.truthy(r) {
+            kept->push(x)
+        }
+    }
+    let name = "%TypedArray%.prototype.filter"
+    let to: Value = try species_view(mut vm, mut host, v.v, v.kind, f64(kept.len()), name)
+    let kind: jsvm::Elements = vm.typed_array_kind(to) ?? v.kind
+    for i, x in kept {
+        try put_item(mut vm, mut host, to, kind, u32(i), x)
+    }
+    return to
+}
+
+fn reduce_view(vm: mut Vm, host: mut Host, args: Args, v: View, backwards: bool) Value!Thrown {
+    var sum: Value = HOLE
+    if args.count >= 2 {
+        sum = vm.arg(args, 1)
+    }
+    for n in 0..<v.length {
+        let i: u32
+        if backwards {
+            i = v.length - 1 - n
+        } else {
+            i = n
+        }
+        let x: Value = read_item(mut vm, v.v, v.kind, i)
+        if sum.is_hole() {
+            sum = x
+            continue
+        }
+        let list: [4]Value = [sum, x, jsvm::Value.count(usize(i)), v.v]
+        sum = try vm->call(mut host, vm.arg(args, 0), UNDEFINED, list)
+    }
+    if sum.is_hole() {
+        return empty_reduce(mut vm)
+    }
+    return sum
+}
+
+fn view_reduce(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: View = try visit_view(mut vm, mut host, args, "reduce")
+    return try reduce_view(mut vm, mut host, args, v, false)
+}
+
+fn view_reduce_right(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: View = try visit_view(mut vm, mut host, args, "reduceRight")
+    return try reduce_view(mut vm, mut host, args, v, true)
+}
+
+fn view_includes(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: View = try this_view(mut vm, mut host, args, "includes", false)
+    if v.length == 0 {
+        return FALSE
+    }
+    let start: f64 = try relative_arg(mut vm, mut host, vm.arg(args, 1), f64(v.length), 0.0)
+    let wanted: Value = vm.arg(args, 0)
+    for i in u32(start)..<v.length {
+        let x: Value = read_item(mut vm, v.v, v.kind, i)
+        if vm.same_value_zero(x, wanted) {
+            return TRUE
+        }
+    }
+    return FALSE
+}
+
+fn view_index_of(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: View = try this_view(mut vm, mut host, args, "indexOf", false)
+    if v.length == 0 {
+        return jsvm::Value.int(-1)
+    }
+    let start: f64 = try relative_arg(mut vm, mut host, vm.arg(args, 1), f64(v.length), 0.0)
+    let end: u32 = math::min(v.length, vm.view_length(v.v))
+    for i in u32(start)..<math::max(end, u32(start)) {
+        let x: Value = read_item(mut vm, v.v, v.kind, i)
+        if vm.strict_equals(x, vm.arg(args, 0)) {
+            return jsvm::Value.count(usize(i))
+        }
+    }
+    return jsvm::Value.int(-1)
+}
+
+fn view_last_index_of(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: View = try this_view(mut vm, mut host, args, "lastIndexOf", false)
+    if v.length == 0 {
+        return jsvm::Value.int(-1)
+    }
+    let length = f64(v.length)
+    var k: f64 = length - 1.0
+    if args.count > 1 {
+        let n: f64 = try vm->to_integer(mut host, vm.arg(args, 1))
+        if n < 0.0 {
+            k = length + n
+        } else {
+            k = math::min(n, length - 1.0)
+        }
+    }
+    for k >= 0.0 {
+        if k < f64(vm.view_length(v.v)) {
+            let x: Value = read_item(mut vm, v.v, v.kind, u32(k))
+            if vm.strict_equals(x, vm.arg(args, 0)) {
+                return jsvm::Value.number(k)
+            }
+        }
+        k -= 1.0
+    }
+    return jsvm::Value.int(-1)
+}
+
+fn view_join(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: View = try this_view(mut vm, mut host, args, "join", true)
+    let sep: Value
+    if vm.arg(args, 0).is_undefined() {
+        sep = vm->string(",")
+    } else {
+        sep = try vm->to_string(mut host, vm.arg(args, 0))
+    }
+    var out = Builder.new()
+    for i in 0..<v.length {
+        if i > 0 {
+            out->push_string(mut vm, sep)
+        }
+        let x: Value = read_item(mut vm, v.v, v.kind, i)
+        if !x.is_undefined() {
+            let s: Value = try vm->to_string(mut host, x)
+            out->push_string(mut vm, s)
+        }
+    }
+    return try out.finish(mut vm)
+}
+
+fn view_to_locale_string(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: View = try this_view(mut vm, mut host, args, "toLocaleString", true)
+    let key: Key = name_key(mut vm, "toLocaleString")
+    var out = Builder.new()
+    for i in 0..<v.length {
+        if i > 0 {
+            out->push_ascii(",")
+        }
+        let x: Value = read_item(mut vm, v.v, v.kind, i)
+        if !x.is_nullish() {
+            let list: [2]Value = [vm.arg(args, 0), vm.arg(args, 1)]
+            let r: Value = try invoke(mut vm, mut host, x, key, list)
+            let s: Value = try vm->to_string(mut host, r)
+            out->push_string(mut vm, s)
+        }
+    }
+    return try out.finish(mut vm)
+}
+
+fn view_to_reversed(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: View = try this_view(mut vm, mut host, args, "toReversed", true)
+    let proto: Value = vm.intrinsic(kind_prototype(v.kind))
+    let to: Value = try new_view(mut vm, v.kind, proto, f64(v.length))
+    for i in 0..<v.length {
+        let x: Value = read_item(mut vm, v.v, v.kind, i)
+        write_item(mut vm, to, v.kind, v.length - 1 - i, x)
+    }
+    return to
+}
+
+// Whether `v` is a typed array, not a DataView.
+fn is_typed_array(vm: Vm, v: Value) bool {
+    let kind: ?jsvm::Elements = vm.typed_array_kind(v)
+    return kind != null && kind != jsvm::Elements.View
+}
+
+fn view_with(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: View = try this_view(mut vm, mut host, args, "with", false)
+    var at: f64 = try vm->to_integer(mut host, vm.arg(args, 0))
+    if at < 0.0 {
+        at += f64(v.length)
+    }
+    let x: Value = try element_value(mut vm, mut host, v.kind, vm.arg(args, 1))
+    if at < 0.0 || at >= f64(vm.view_length(v.v)) {
+        return vm->throw_range("Invalid typed array index")
+    }
+    let proto: Value = vm.intrinsic(kind_prototype(v.kind))
+    let to: Value = try new_view(mut vm, v.kind, proto, f64(v.length))
+    let count: u32 = math::min(v.length, vm.view_length(v.v))
+    copy_items_between(mut vm, v.v, v.kind, 0, to, v.kind, 0, count)
+    // The array shrank while the value was converted: what is gone counts as `undefined`.
+    if count < v.length && holds_bigints(v.kind) {
+        return vm->throw_type("Cannot convert undefined to a BigInt")
+    }
+    for i in count..<v.length {
+        write_item(mut vm, to, v.kind, i, jsvm::Value.number(f64.NAN))
+    }
+    write_item(mut vm, to, v.kind, u32(at), x)
+    return to
+}

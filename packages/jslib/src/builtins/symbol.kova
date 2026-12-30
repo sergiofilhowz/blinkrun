@@ -1,0 +1,101 @@
+import jsvm
+
+// `Symbol`.
+
+pub fn install_symbol(vm: mut Vm) {
+    let c: Value = class_of(
+        mut vm,
+        "Symbol",
+        0,
+        symbol_constructor,
+        jsvm::Intrinsic.SymbolPrototype,
+    )
+    method(mut vm, c, "for", 1, symbol_for)
+    method(mut vm, c, "keyFor", 1, symbol_key_for)
+    well_known(mut vm, c, "asyncIterator", S_ASYNC_ITERATOR)
+    well_known(mut vm, c, "hasInstance", S_HAS_INSTANCE)
+    well_known(mut vm, c, "isConcatSpreadable", S_IS_CONCAT_SPREADABLE)
+    well_known(mut vm, c, "iterator", S_ITERATOR)
+    well_known(mut vm, c, "match", S_MATCH)
+    well_known(mut vm, c, "matchAll", S_MATCH_ALL)
+    well_known(mut vm, c, "replace", S_REPLACE)
+    well_known(mut vm, c, "search", S_SEARCH)
+    well_known(mut vm, c, "species", S_SPECIES)
+    well_known(mut vm, c, "split", S_SPLIT)
+    well_known(mut vm, c, "toPrimitive", S_TO_PRIMITIVE)
+    well_known(mut vm, c, "toStringTag", S_TO_STRING_TAG)
+    well_known(mut vm, c, "unscopables", S_UNSCOPABLES)
+    well_known(mut vm, c, "dispose", S_DISPOSE)
+    well_known(mut vm, c, "asyncDispose", S_ASYNC_DISPOSE)
+    let p: Value = vm.intrinsic(jsvm::Intrinsic.SymbolPrototype)
+    method(mut vm, p, "toString", 0, symbol_to_string)
+    method(mut vm, p, "valueOf", 0, symbol_value_of)
+    getter(mut vm, p, "description", symbol_description)
+    tag(mut vm, p, "Symbol")
+    let id: u32 = vm->add_native(symbol_to_primitive)
+    let f: Value = vm->native_function(id, "[Symbol.toPrimitive]", 1)
+    vm->define(p, S_TO_PRIMITIVE, f, jsvm::CONFIGURABLE)
+}
+
+fn well_known(vm: mut Vm, c: Value, name: String, key: Key) {
+    let v: Value = vm->key_value(key)
+    constant(mut vm, c, name, v)
+}
+
+fn symbol_constructor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    if !args.new_target.is_undefined() {
+        return vm->throw_type("Symbol is not a constructor")
+    }
+    let d: Value = vm.arg(args, 0)
+    if d.is_undefined() {
+        return vm->symbol(UNDEFINED)
+    }
+    let text: Value = try vm->to_string(mut host, d)
+    return vm->symbol(text)
+}
+
+fn symbol_for(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let key: Value = try vm->to_string(mut host, vm.arg(args, 0))
+    return vm->symbol_for(key)
+}
+
+fn symbol_key_for(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: Value = vm.arg(args, 0)
+    if !v.is_symbol() {
+        let text: String = shown(mut vm, mut host, v)
+        return vm->throw_type("${text} is not a symbol")
+    }
+    return vm.symbol_key(v)
+}
+
+fn this_symbol(vm: mut Vm, args: Args, name: String) Value!Thrown {
+    if args.this.is_symbol() {
+        return args.this
+    }
+    if args.this.is_object() {
+        let v: Value = vm.primitive_of(args.this)
+        if v.is_symbol() {
+            return v
+        }
+    }
+    return wrong_this(mut vm, name, "Symbol")
+}
+
+fn symbol_to_string(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let s: Value = try this_symbol(mut vm, args, "Symbol.prototype.toString")
+    let text: String = shown(mut vm, mut host, s)
+    return vm->string(text)
+}
+
+fn symbol_value_of(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    return try this_symbol(mut vm, args, "Symbol.prototype.valueOf")
+}
+
+fn symbol_description(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    let s: Value = try this_symbol(mut vm, args, "Symbol.prototype.description")
+    return vm.symbol_description(s)
+}
+
+fn symbol_to_primitive(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    return try this_symbol(mut vm, args, "Symbol.prototype [ @@toPrimitive ]")
+}

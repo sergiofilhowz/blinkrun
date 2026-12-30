@@ -1,0 +1,99 @@
+// The regular expressions of ECMAScript 2025 with V8's rules where the standard leaves room (Annex
+// B) and V8's error messages. A pattern is compiled once into a `Program`, plain lists that clone;
+// `exec` runs it over latin1 or UTF-16 text and never recurses.
+//
+//     let program = try regexp::Program.compile(utf16::from_text("(\\d+)-(\\d+)"), regexp::Flags{ .. })
+//     var captures = List<i32>.new()
+//     if program.exec(subject, 0, mut captures) { … captures[2] to captures[3] is the first group … }
+
+import std
+import text::utf16
+
+pub struct Flags implements std::Equality {
+    pub has_indices: bool = false,  // d
+    pub global: bool = false,  // g
+    pub ignore_case: bool = false,  // i
+    pub multiline: bool = false,  // m
+    pub dot_all: bool = false,  // s
+    pub unicode: bool = false,  // u
+    pub unicode_sets: bool = false,  // v
+    pub sticky: bool = false,  // y
+}
+
+// Null for an unknown letter, one that comes twice, or `u` with `v`: V8 then throws a SyntaxError
+// `Invalid flags supplied to RegExp constructor 'x'`.
+pub fn Flags.parse(text: []u16) ?Flags {
+    var flags = Flags{ .. }
+    for unit in text {
+        var next: Flags = flags
+        match unit {
+            0x64 => next.has_indices = true
+            0x67 => next.global = true
+            0x69 => next.ignore_case = true
+            0x6D => next.multiline = true
+            0x73 => next.dot_all = true
+            0x75 => next.unicode = true
+            0x76 => next.unicode_sets = true
+            0x79 => next.sticky = true
+            _ => return null
+        }
+        if next == flags {
+            return null
+        }
+        flags = next
+    }
+    if flags.unicode && flags.unicode_sets {
+        return null
+    }
+    return flags
+}
+
+// In the order of `RegExp.prototype.flags`.
+pub fn (f: Flags).text() String {
+    var out = ""
+    if f.has_indices {
+        out->append("d")
+    }
+    if f.global {
+        out->append("g")
+    }
+    if f.ignore_case {
+        out->append("i")
+    }
+    if f.multiline {
+        out->append("m")
+    }
+    if f.dot_all {
+        out->append("s")
+    }
+    if f.unicode {
+        out->append("u")
+    }
+    if f.unicode_sets {
+        out->append("v")
+    }
+    if f.sticky {
+        out->append("y")
+    }
+    return out
+}
+
+// `message` is the whole text of V8's SyntaxError, `reason` its last part.
+pub struct RegexpError implements std::Error {
+    pub message: String,
+    pub reason: String,
+}
+
+fn RegexpError.at(pattern: []u16, flags: Flags, reason: String) RegexpError {
+    return RegexpError{
+        message: "Invalid regular expression: /${utf16::to_text(pattern)}/${flags.text()}: ${reason}",
+        reason: reason.clone(),
+    }
+}
+
+// A named group. Groups in different alternatives may share a name; at most one of them then
+// matches.
+pub struct GroupName {
+    pub name: List<u16>,
+    pub group: u32,
+}

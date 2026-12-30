@@ -1,0 +1,19 @@
+<!DOCTYPE html><meta charset="utf-8"><!-- shot {"width": 760, "height": 560} -->
+<style>
+body { margin: 0; background: linear-gradient(90deg, #e7ddc4, #9cc); font: 15px serif; position: relative; height: 560px }
+.t { position: absolute; width: 150px; height: 90px }
+.b { box-sizing: border-box; width: 150px; height: 90px; border: 4px solid #58180d; background: #fdf6d8; padding: 6px; border-radius: 9px }
+</style>
+<div class=t style="left:20px;top:30px;transform:rotate(4deg)"><div class=b style="filter:blur(1.5px)">Blurred words</div></div>
+<div class=t style="left:200px;top:30px;transform:rotate(-7deg) scale(1.2)"><div class=b style="filter:drop-shadow(4px 5px 3px #0008) brightness(.8)">Shadow, darker</div></div>
+<div class=t style="left:390px;top:30px;transform:rotate(12deg)"><div class=b style="filter:drop-shadow(4px 5px 3px #a00);opacity:.6">Shadow, faded</div></div>
+<div class=t style="left:570px;top:30px;transform:rotate(5deg)"><div class=b style="filter:blur(1px);mix-blend-mode:multiply">Blur, multiplied</div></div>
+<div class=t style="left:20px;top:180px;transform:rotate(90deg)"><div class=b style="filter:drop-shadow(4px 5px 3px #000)">A quarter</div></div>
+<div class=t style="left:200px;top:180px;transform:rotate(6deg)"><div class=b style="filter:drop-shadow(4px 5px 0 #000)">Hard shadow</div></div>
+<div class=t style="left:390px;top:180px;transform:rotate(6deg)"><div class=b style="filter:sepia(1) contrast(.8)">Only colours</div></div>
+<div class=t style="left:570px;top:180px;transform:skew(8deg,3deg)"><div class=b style="filter:drop-shadow(-4px 5px 2px #024);overflow:hidden">Skewed <p style="margin:0;background:#8d9b6d;width:200px;height:60px">with a clip</p></div></div>
+<div class=t style="left:30px;top:340px;transform:rotate(3deg)"><div class=b style="filter:drop-shadow(3px 3px 2px #000)">Outer<div style="transform:rotate(9deg);filter:blur(1px);background:#c96;width:80px;height:30px">inner</div></div></div>
+<div class=t style="left:210px;top:340px;transform:rotate(3deg)"><div class=b style="filter:drop-shadow(3px 3px 2px #000);mask:linear-gradient(90deg,#000,#0003)">Masked shadow</div></div>
+<div style="position:absolute;left:390px;top:330px;width:140px;height:110px;overflow:hidden;border:1px solid"><div class=t style="left:20px;top:40px;transform:rotate(14deg)"><div class=b style="filter:drop-shadow(8px 8px 4px #000)">Cut off by a box</div></div></div>
+<div class=t style="left:570px;top:340px;filter:drop-shadow(5px 5px 3px #000)"><div class=b style="transform:rotate(5deg)">Shadow of a turned box</div></div>
+<svg style="position:absolute;left:20px;top:450px" width="500" height="110"><defs><filter id="s"><feDropShadow dx="3" dy="4" stdDeviation="2"/></filter><filter id="l"><feGaussianBlur stdDeviation="1.2 0"/></filter></defs><g transform="rotate(5 80 50)"><rect x="20" y="20" width="110" height="50" rx="6" fill="#fff" stroke="#58180d" stroke-width="3" filter="url(#s)"/></g><g transform="translate(170 5) rotate(-6 80 50) scale(1.3 1)" filter="url(#l)"><rect x="20" y="20" width="90" height="50" fill="#486"/><circle cx="60" cy="45" r="18" fill="#fc0"/></g></svg>

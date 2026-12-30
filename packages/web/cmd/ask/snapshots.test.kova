@@ -1,0 +1,136 @@
+import jsvm
+import jsvm::syntax
+import std
+import std::fs
+import std::testing
+import std::time
+import web
+
+// The snapshots of the traces of `play`, against those that Playwright takes in Chromium:
+// `tools/snapshots.py`.
+
+const SNAPSHOTS: String = "../../pages/snapshots"
+
+const STEPS: String = """
+    var byId = (id) => document.getElementById(id), target = null, steps = STEPS;
+    """
+
+test "snapshots are Playwright's" (io: std::Io) {
+    if try fs::stat("../../${FONTS}", io) == null {
+        return
+    }
+    var browser: Browser = try Browser.open("../..", io)
+    let html: List<u8> = read("${SNAPSHOTS}/page.html", io) ?? List<u8>.new()
+    browser.html = String.over(html).clone()
+    let steps: List<u8> = read("${SNAPSHOTS}/steps.mjs", io) ?? List<u8>.new()
+    let wanted: List<u8> = read("${SNAPSHOTS}/steps.txt", io) ?? List<u8>.new()
+    var now: f64 = f64(time::now(io).unix_seconds() + 3600) * 1000.0
+    var log = ""
+    let size = web::Size{ width: 800.0, height: 600.0 }
+    var tab: web::Tab = browser->load(
+        web::TabOptions{ viewport: size, screen: size, .. },
+        mut now,
+        mut log,
+        io,
+    )
+    run(mut tab, STEPS.replace_all("STEPS", String.over(steps).trim()))
+    tab->start_snapshots()
+    var writer = web::SnapshotWriter.new()
+    var target: u32 = 0
+    var wrong = ""
+    var at: usize = 0
+    for line in String.over(wanted).lines() {
+        if at > 0 {
+            run(mut tab, "steps[${at - 1}]()")
+            browser.live(mut tab, mut now, mut log, io)
+            let value: jsvm::Value = run(mut tab, "target")
+            let marked: u32 = tab.page.node_of(tab.vm, value)
+            if marked != target {
+                tab->mark_target(web::MAIN_FRAME, target, "")
+                tab->mark_target(web::MAIN_FRAME, marked, "call@7")
+                target = marked
+            }
+        }
+        for taken in tab->take_snapshots() {
+            if taken.frame != web::MAIN_FRAME {
+                continue
+            }
+            let made: web::WrittenSnapshot = writer->write(taken.clone())
+            let kind: String = made.doctype.clone() ?? ""
+            let mine: String = "${made.html}\t${kind}\t${made.url}\t${made.overrides}"
+            if plain_frame(mine) != line {
+                wrong->append("${at}\n   ours     ${plain_frame(mine)}\n   Chromium ${line}\n")
+            }
+        }
+        at += 1
+    }
+    testing::expect(wrong == "")
+    // Here Playwright goes on telling the address that everything was relative to at the beginning.
+    run(mut tab, "document.documentElement.innerHTML = '<head><base href=/deep/></head>'")
+    let last: List<web::Snapshot> = tab->take_snapshots()
+    let made: web::WrittenSnapshot = writer->write(last[0].clone())
+    testing::expect(made.html.contains("[\"BASE\",{\"href\":\"http://localhost:5200/deep/\"}]"))
+}
+
+test "a trace begins with whole trees, and so does each document" (io: std::Io) {
+    var browser: Browser = try Browser.open("../..", io)
+    browser.html = "<!doctype html><iframe srcdoc='<b id=in>inside'></iframe><p id=out>outside"
+    var now: f64 = f64(time::now(io).unix_seconds() + 3600) * 1000.0
+    var log = ""
+    var tab: web::Tab = browser->load(web::TabOptions{ .. }, mut now, mut log, io)
+    testing::expect(tab->take_snapshots().len() == 0)
+    for _ in 0..<2 {
+        tab->start_snapshots()
+        let first: List<web::Snapshot> = tab->take_snapshots()
+        testing::expect(first.len() == 2 && first[0].is_whole && first[1].is_whole)
+        testing::expect(html_of(first[0]).contains("\"outside\""))
+        testing::expect(html_of(first[1]).contains("[\"B\",{\"id\":\"in\"},\"inside\"]"))
+        // Noted, and then no longer wanted.
+        run(
+            mut tab,
+            "document.getElementById('out').title = 'a'; frames[0].document.body.title = 'b'",
+        )
+        tab->stop_snapshots()
+    }
+    tab->start_snapshots()
+    tab->take_snapshots()
+    run(mut tab, "document.getElementById('out').title = 'c'; frames[0].location = 'about:blank'")
+    browser.live(mut tab, mut now, mut log, io)
+    let later: List<web::Snapshot> = tab->take_snapshots()
+    testing::expect(!later[0].is_whole && later[1].is_whole)
+    testing::expect(!html_of(later[1]).contains("inside"))
+}
+
+fn html_of(snapshot: web::Snapshot) String {
+    var writer = web::SnapshotWriter.new()
+    return writer->write(snapshot.clone()).html.clone()
+}
+
+fn run(tab: mut web::Tab, code: String) jsvm::Value {
+    let compiled: syntax::Code!syntax::SyntaxError = jsvm::compile(code, "", syntax::Options{ .. })
+    if compiled.error != null {
+        testing::expect(compiled.error.message == "")
+        return jsvm::UNDEFINED
+    }
+    let made: jsvm::Value!jsvm::Thrown = tab.vm->run_script(mut tab.page, compiled)
+    if made.error != null {
+        testing::expect(false)
+        return jsvm::UNDEFINED
+    }
+    tab.page->checkpoint(mut tab.vm)
+    return made
+}
+
+// Frames have the numbers of the tab.
+fn plain_frame(text: String) String {
+    let mark: String = "/snapshot/frame@"
+    let at: ?usize = text.index_of(mark)
+    if at == null {
+        return text.clone()
+    }
+    var end: usize = at + mark.len()
+    for end < text.len() && text.bytes()[end] != '"' {
+        end += 1
+    }
+    return "${text[..<at]}${mark}1${text[end..]}"
+}

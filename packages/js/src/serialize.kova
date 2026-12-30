@@ -1,0 +1,749 @@
+// The structured clone of a value as bytes, which any realm can read, now or later. What V8 clones
+// is cloned, in the same way and with its messages for the rest. Objects of the host write and read
+// themselves.
+
+// What stands in the bytes.
+const PART_UNDEFINED: u8 = 0
+
+const PART_NULL: u8 = 1
+
+const PART_TRUE: u8 = 2
+
+const PART_FALSE: u8 = 3
+
+const PART_INT: u8 = 4
+
+const PART_NUMBER: u8 = 5
+
+const PART_BIGINT: u8 = 6
+
+// A string whose units fit bytes, and one of 16-bit units.
+const PART_BYTES: u8 = 7
+
+const PART_UNITS: u8 = 8
+
+// An object that came before, by its number.
+const PART_AGAIN: u8 = 9
+
+const PART_OBJECT: u8 = 10
+
+const PART_ARRAY: u8 = 11
+
+// Behind the last property of an object or an array.
+const PART_END: u8 = 12
+
+const PART_DATE: u8 = 13
+
+const PART_REGEXP: u8 = 14
+
+const PART_MAP: u8 = 15
+
+const PART_SET: u8 = 16
+
+// `Object(1)` and the like.
+const PART_BOXED: u8 = 17
+
+const PART_BUFFER: u8 = 18
+
+const PART_VIEW: u8 = 19
+
+const PART_ERROR: u8 = 20
+
+const PART_HOST: u8 = 21
+
+struct CloneWriter {
+    out: List<u8>,
+    // The number of each object that was written, by its bits.
+    seen: Map<u64, u32>,
+}
+
+struct CloneReader {
+    at: usize,
+    made: List<Value>,
+}
+
+// The structured clone of a value as bytes; throws an error named "DataCloneError".
+pub fn (vm: mut Vm)->serialize(host: mut Host, v: Value) List<u8>!Thrown {
+    return try vm->serialize_with(mut host, v, [])
+}
+
+// The same, and the array buffers in `transfer` move: they are detached once all is written.
+pub fn (vm: mut Vm)->serialize_with(host: mut Host, v: Value, transfer: []Value) List<u8>!Thrown {
+    for i, x in transfer {
+        if vm.is_array_buffer(x) && (transfer.index_of(x) ?? i) != i {
+            return vm->refuse_clone("Transfer list contains duplicate ArrayBuffer")
+        }
+        if vm.is_array_buffer(x) && vm.is_detached(x) {
+            return vm->refuse_clone("An ArrayBuffer is detached and could not be cloned.")
+        }
+    }
+    var w = CloneWriter{ out: List<u8>.new(), seen: Map<u64, u32>.new() }
+    try vm->write_value(mut host, mut w, v)
+    for x in transfer {
+        if vm.is_array_buffer(x) {
+            vm->detach(x)
+        }
+    }
+    return w.out.clone()
+}
+
+fn (vm: mut Vm)->refuse_clone(message: String) Thrown {
+    let e: Value = vm->error(ErrorKind.Error, message)
+    let name: Value = vm->string("DataCloneError")
+    vm->define(e, Key.atom(A_NAME), name, HIDDEN)
+    return vm->throw_value(e)
+}
+
+fn (vm: mut Vm)->refuse_value(v: Value) Thrown {
+    return vm->refuse_clone("${vm.show(v)} could not be cloned.")
+}
+
+fn (w: mut CloneWriter)->byte(b: u8) {
+    w.out->push(b)
+}
+
+// Seven bits a byte, the lowest first.
+fn (w: mut CloneWriter)->count(n: u32) {
+    var rest: u32 = n
+    for rest >= 0x80 {
+        w.out->push(u8(rest & 0x7F) | 0x80)
+        rest >>= 7
+    }
+    w.out->push(u8(rest))
+}
+
+fn (w: mut CloneWriter)->number(n: f64) {
+    w.out->append(u64.to_little_endian(f64.to_bits(n)))
+}
+
+fn (vm: mut Vm)->write_string(w: mut CloneWriter, v: Value) {
+    let units: Units = vm->units(v)
+    if units.is_latin1() {
+        w->byte(PART_BYTES)
+        w->count(units.len())
+        for i in 0..<units.len() {
+            w.out->push(u8(vm.unit_of(units, i)))
+        }
+        return
+    }
+    w->byte(PART_UNITS)
+    w->count(units.len())
+    for i in 0..<units.len() {
+        w.out->append(u16.to_little_endian(vm.unit_of(units, i)))
+    }
+}
+
+fn (vm: mut Vm)->write_key(w: mut CloneWriter, key: Key) {
+    if key.is_index() && key.as_index() <= 0x7FFF_FFFF {
+        w->byte(PART_INT)
+        w->count(key.as_index())
+        return
+    }
+    vm->write_string(mut w, vm->key_value(key))
+}
+
+fn (vm: mut Vm)->write_value(host: mut Host, w: mut CloneWriter, v: Value) !Thrown {
+    if v.is_undefined() || v.is_hole() {
+        w->byte(PART_UNDEFINED)
+    } else if v.is_null() {
+        w->byte(PART_NULL)
+    } else if v.is_boolean() {
+        if v.as_boolean() {
+            w->byte(PART_TRUE)
+        } else {
+            w->byte(PART_FALSE)
+        }
+    } else if v.is_int() {
+        w->byte(PART_INT)
+        let n: i32 = v.as_int()
+        w->count((u32.wrap(n) *% 2) ^ u32.wrap(n >> 31))
+    } else if v.is_number() {
+        w->byte(PART_NUMBER)
+        w->number(v.as_number())
+    } else if v.is_string() {
+        vm->write_string(mut w, v)
+    } else if v.is_bigint() {
+        let limbs: List<u64> = vm.bigint_limbs(v)
+        w->byte(PART_BIGINT)
+        w->count((u32(limbs.len()) << 1) | u32(vm.bigint_is_negative(v)))
+        for limb in limbs {
+            w.out->append(u64.to_little_endian(limb))
+        }
+    } else if v.is_object() {
+        try vm->write_whole(mut host, mut w, v)
+    } else {
+        return vm->refuse_value(v)
+    }
+}
+
+fn (vm: mut Vm)->write_whole(host: mut Host, w: mut CloneWriter, v: Value) !Thrown {
+    let known: ?u32 = w.seen.get(v.bits)
+    if known != null {
+        w->byte(PART_AGAIN)
+        w->count(known)
+        return
+    }
+    if vm.is_stack_low() {
+        return vm->throw_range("Maximum call stack size exceeded")
+    }
+    w.seen->put(v.bits, u32(w.seen.len()))
+    let kind: u8 = kind_of(vm.w(v.cell()))
+    match kind {
+        T_HOST => {
+            let bytes: ?List<u8> = try host->write_object(mut vm, v)
+            if bytes == null {
+                return vm->refuse_clone("${vm.show(v)} object could not be cloned.")
+            }
+            w->byte(PART_HOST)
+            w->count(u32(bytes.len()))
+            w.out->append(own bytes)
+        }
+        T_ARRAY => try vm->write_array(mut host, mut w, v)
+        T_ERROR => try vm->write_error(mut host, mut w, v)
+        T_BUFFER => {
+            if vm.is_shared(v) {
+                return vm->refuse_clone("#<SharedArrayBuffer> could not be cloned.")
+            }
+            let bytes: ?[]u8 = vm.bytes_of(v)
+            if bytes == null {
+                return vm->refuse_clone("An ArrayBuffer is detached and could not be cloned.")
+            }
+            w->byte(PART_BUFFER)
+            w->count(u32(bytes.len()))
+            let max: ?u32 = vm.buffer_max(v)
+            if max == null {
+                w->count(0)
+            } else {
+                // One more, so that 0 says there is none.
+                w->count(max + 1)
+            }
+            w.out->append(bytes)
+        }
+        T_TYPED_ARRAY, T_DATA_VIEW => {
+            let buffer: Value = vm.view_buffer(v)
+            if !vm.is_detached(buffer) && vm.view_is_out_of_bounds(v) {
+                return vm->refuse_value(v)
+            }
+            w->byte(PART_VIEW)
+            w->byte(u8.wrap(vm.w(v.cell() + 4)))
+            w->byte(u8(vm.view_tracks(v)))
+            w->count(vm.view_offset(v))
+            w->count(vm.view_length(v))
+            try vm->write_whole(mut host, mut w, buffer)
+        }
+        T_PRIMITIVE => {
+            let inner: Value = vm.primitive_of(v)
+            if inner.is_symbol() {
+                return vm->refuse_value(v)
+            }
+            w->byte(PART_BOXED)
+            try vm->write_value(mut host, mut w, inner)
+        }
+        T_INTERNAL => try vm->write_internal(mut host, mut w, v)
+        T_OBJECT => {
+            w->byte(PART_OBJECT)
+            try vm->write_object(mut host, mut w, v)
+        }
+        _ => return vm->refuse_value(v)
+    }
+}
+
+// What the built-in classes of `jslib` hold.
+fn (vm: mut Vm)->write_internal(host: mut Host, w: mut CloneWriter, v: Value) !Thrown {
+    match vm.internal_class(v) {
+        CLASS_DATE => {
+            w->byte(PART_DATE)
+            w->number(vm.internal(v, 0).as_number())
+        }
+        CLASS_REGEXP => {
+            w->byte(PART_REGEXP)
+            vm->write_string(mut w, vm.internal(v, 0))
+            w->count(u32(vm.internal(v, 1).as_int()))
+        }
+        CLASS_MAP => try vm->write_table(mut host, mut w, vm.internal(v, 0), PART_MAP)
+        CLASS_SET => try vm->write_table(mut host, mut w, vm.internal(v, 0), PART_SET)
+        _ => return vm->refuse_value(v)
+    }
+}
+
+fn (vm: mut Vm)->write_table(host: mut Host, w: mut CloneWriter, table: Value, part: u8) !Thrown {
+    // All of it is taken first: what the getters in it do to the map doesn't count.
+    var items = List<Value>.new()
+    var at: u32 = vm->table_next(table, 0)
+    for at != u32.MAX {
+        items->push(vm.table_key(table, at))
+        if part == PART_MAP {
+            items->push(vm.table_value(table, at))
+        }
+        at = vm->table_next(table, at + 1)
+    }
+    w->byte(part)
+    w->count(u32(items.len()))
+    for item in items {
+        try vm->write_value(mut host, mut w, item)
+    }
+}
+
+fn (vm: mut Vm)->write_object(host: mut Host, w: mut CloneWriter, v: Value) !Thrown {
+    let plain: ?u32 = vm.plain_count(v)
+    if plain == null {
+        try vm->write_properties(mut host, mut w, v, false)
+        return
+    }
+    // While no getter runs the object stays as it is; one deeper may change it.
+    for i in 0..<plain {
+        let now: ?u32 = vm.plain_count(v)
+        if now == null || now != plain {
+            break
+        }
+        let key: Key = vm.plain_key(v, i)
+        if (vm.plain_attributes(v, i) & ENUMERABLE) != 0 && !vm->key_value(key).is_symbol() {
+            vm->write_key(mut w, key)
+            try vm->write_value(mut host, mut w, vm.plain_value(v, i))
+        }
+    }
+    w->byte(PART_END)
+}
+
+// The enumerable properties under string keys. Getters run; what they delete is left out.
+fn (vm: mut Vm)->write_properties(
+    host: mut Host,
+    w: mut CloneWriter,
+    v: Value,
+    named: bool,
+) !Thrown {
+    for key in try vm->own_keys(mut host, v) {
+        if (named && key.is_index()) || (!key.is_index() && vm->key_value(key).is_symbol()) {
+            continue
+        }
+        let property: ?Property = try vm->own_property(mut host, v, key)
+        if property == null || (property.attributes & ENUMERABLE) == 0 {
+            continue
+        }
+        var value: Value = property.value
+        if property.is_accessor() {
+            value = try vm->get(mut host, v, key)
+        }
+        vm->write_key(mut w, key)
+        try vm->write_value(mut host, mut w, value)
+    }
+    w->byte(PART_END)
+}
+
+fn (vm: mut Vm)->write_array(host: mut Host, w: mut CloneWriter, v: Value) !Thrown {
+    let length: u32 = vm.array_length(v)
+    w->byte(PART_ARRAY)
+    w->count(length)
+    if vm.packed_length(v) == null {
+        w->byte(0)
+        try vm->write_properties(mut host, mut w, v, false)
+        return
+    }
+    w->byte(1)
+    for i in 0..<length {
+        // A getter of an item before may have shortened it.
+        if i < vm.array_length(v) {
+            try vm->write_value(mut host, mut w, try vm->get(mut host, v, Key.index(i)))
+        } else {
+            w->byte(PART_UNDEFINED)
+        }
+    }
+    try vm->write_properties(mut host, mut w, v, true)
+}
+
+const ERROR_KINDS: [7]String = [
+    "Error",
+    "EvalError",
+    "RangeError",
+    "ReferenceError",
+    "SyntaxError",
+    "TypeError",
+    "URIError",
+]
+
+fn (vm: mut Vm)->write_error(host: mut Host, w: mut CloneWriter, v: Value) !Thrown {
+    let name: Value = try vm->get(mut host, v, Key.atom(A_NAME))
+    let kind: usize
+    if name.is_undefined() {
+        kind = 0
+    } else {
+        let text: String = try vm->to_text(mut host, name)
+        kind = ERROR_KINDS.index_of(text) ?? 0
+    }
+    let stack: Value = try vm->get(mut host, v, Key.atom(A_STACK))
+    let message: Value = vm.plain_property(v, Key.atom(A_MESSAGE))
+    let cause: Value = vm.plain_property(v, Key.atom(A_CAUSE))
+    w->byte(PART_ERROR)
+    w->byte(u8(kind))
+    if message.is_hole() {
+        w->byte(PART_UNDEFINED)
+    } else {
+        let text: Value = try vm->to_string(mut host, message)
+        vm->write_string(mut w, text)
+    }
+    if stack.is_string() {
+        vm->write_string(mut w, stack)
+    } else {
+        w->byte(PART_UNDEFINED)
+    }
+    if cause.is_hole() {
+        w->byte(PART_END)
+    } else {
+        try vm->write_value(mut host, mut w, cause)
+    }
+}
+
+// The way back.
+
+// A value from the bytes of a structured clone, of this realm or another.
+pub fn (vm: mut Vm)->deserialize(host: mut Host, bytes: []u8) Value!Thrown {
+    var r = CloneReader{ at: 0, made: List<Value>.new() }
+    return try vm->read_value(mut host, mut r, bytes)
+}
+
+fn (vm: mut Vm)->bad_clone() Thrown {
+    return vm->refuse_clone("Unable to deserialize cloned data.")
+}
+
+fn (r: mut CloneReader)->byte(bytes: []u8) u8 {
+    if r.at >= bytes.len() {
+        return 0xFF
+    }
+    r.at += 1
+    return bytes[r.at - 1]
+}
+
+fn (r: mut CloneReader)->count(bytes: []u8) u32 {
+    var n: u32 = 0
+    var shift: u32 = 0
+    for shift < 32 {
+        let b: u8 = r->byte(bytes)
+        n |= u32(b & 0x7F) << shift
+        if b < 0x80 {
+            break
+        }
+        shift += 7
+    }
+    return n
+}
+
+// The next `n` bytes; fewer when the text ends.
+fn (r: mut CloneReader)->piece(bytes: []u8, n: usize) []u8 in bytes {
+    let from: usize = r.at
+    var end: usize = bytes.len()
+    if n < end - from {
+        end = from + n
+    }
+    r.at = end
+    return bytes[from..<end]
+}
+
+fn (r: mut CloneReader)->word(bytes: []u8) ?u64 {
+    let piece: []u8 = r->piece(bytes, 8)
+    if piece.len() < 8 {
+        return null
+    }
+    return u64.from_little_endian(piece)
+}
+
+// Keeps the place of an object that is made later: what lies in it may name it.
+fn (r: mut CloneReader)->begin(v: Value) usize {
+    r.made->push(v)
+    return r.made.len() - 1
+}
+
+fn (vm: mut Vm)->read_value(host: mut Host, r: mut CloneReader, bytes: []u8) Value!Thrown {
+    let part: u8 = r->byte(bytes)
+    return try vm->read_part(mut host, mut r, bytes, part)
+}
+
+fn (vm: mut Vm)->read_part(host: mut Host, r: mut CloneReader, bytes: []u8, part: u8) Value!Thrown {
+    match part {
+        PART_UNDEFINED => return UNDEFINED
+        PART_NULL => return NULL
+        PART_TRUE => return TRUE
+        PART_FALSE => return FALSE
+        PART_INT => {
+            let n: u32 = r->count(bytes)
+            return Value.int(i32.wrap(n >> 1) ^ -i32.wrap(n & 1))
+        }
+        PART_NUMBER => {
+            let word: ?u64 = r->word(bytes)
+            if word == null {
+                return vm->bad_clone()
+            }
+            return Value.number(f64.from_bits(word))
+        }
+        PART_BIGINT => {
+            let head: u32 = r->count(bytes)
+            var limbs = List<u64>.new()
+            for _ in 0..<(head >> 1) {
+                let word: ?u64 = r->word(bytes)
+                if word == null {
+                    return vm->bad_clone()
+                }
+                limbs->push(word)
+            }
+            return vm->bigint(limbs, (head & 1) == 1)
+        }
+        PART_BYTES, PART_UNITS => return try vm->read_string(mut r, bytes, part)
+        PART_AGAIN => {
+            let at = usize(r->count(bytes))
+            if at >= r.made.len() {
+                return vm->bad_clone()
+            }
+            return r.made[at]
+        }
+        _ => {}
+    }
+    if vm.is_stack_low() {
+        return vm->throw_range("Maximum call stack size exceeded")
+    }
+    return try vm->read_whole(mut host, mut r, bytes, part)
+}
+
+fn (vm: mut Vm)->read_string(r: mut CloneReader, bytes: []u8, part: u8) Value!Thrown {
+    let length = usize(r->count(bytes))
+    if part == PART_BYTES {
+        let piece: []u8 = r->piece(bytes, length)
+        if piece.len() < length {
+            return vm->bad_clone()
+        }
+        return vm->string_latin1(piece)
+    }
+    if part != PART_UNITS {
+        return vm->bad_clone()
+    }
+    let piece: []u8 = r->piece(bytes, length * 2)
+    if piece.len() < length * 2 {
+        return vm->bad_clone()
+    }
+    var units = List<u16>.new()
+    units->reserve(length)
+    for two in piece.chunks(2) {
+        units->push(u16.from_little_endian(two))
+    }
+    return vm->string_utf16(units)
+}
+
+fn (vm: mut Vm)->read_whole(
+    host: mut Host,
+    r: mut CloneReader,
+    bytes: []u8,
+    part: u8,
+) Value!Thrown {
+    match part {
+        PART_OBJECT => {
+            let object: Value = vm->object()
+            r->begin(object)
+            try vm->read_properties(mut host, mut r, bytes, object)
+            return object
+        }
+        PART_ARRAY => return try vm->read_array(mut host, mut r, bytes)
+        PART_DATE => {
+            let date: Value = vm->internal_object(
+                vm.intrinsic(Intrinsic.DatePrototype),
+                CLASS_DATE,
+                1,
+            )
+            r->begin(date)
+            let word: ?u64 = r->word(bytes)
+            if word == null {
+                return vm->bad_clone()
+            }
+            vm->set_internal(date, 0, Value.number(f64.from_bits(word)))
+            return date
+        }
+        PART_REGEXP => {
+            let place: usize = r->begin(UNDEFINED)
+            let source: Value = try vm->read_value(mut host, mut r, bytes)
+            let bits: u32 = r->count(bytes)
+            var flags: String = ""
+            for i, letter in FLAG_LETTERS {
+                if (bits & (1 << u32(i))) != 0 {
+                    flags->append(letter)
+                }
+            }
+            let made: Value = try vm->call(
+                mut host,
+                vm.intrinsic(Intrinsic.MakeRegExp),
+                UNDEFINED,
+                [source, vm->string(flags)],
+            )
+            r.made[place] = made
+            return made
+        }
+        PART_MAP, PART_SET => return try vm->read_table(mut host, mut r, bytes, part)
+        PART_BOXED => {
+            let place: usize = r->begin(UNDEFINED)
+            let v: Value = try vm->read_value(mut host, mut r, bytes)
+            let which: Intrinsic
+            if v.is_string() {
+                which = Intrinsic.StringPrototype
+            } else if v.is_boolean() {
+                which = Intrinsic.BooleanPrototype
+            } else if v.is_bigint() {
+                which = Intrinsic.BigIntPrototype
+            } else {
+                which = Intrinsic.NumberPrototype
+            }
+            let object: Value = vm->primitive_object(vm.intrinsic(which), v)
+            r.made[place] = object
+            return object
+        }
+        PART_BUFFER => {
+            let length = usize(r->count(bytes))
+            let limit: u32 = r->count(bytes)
+            let piece: []u8 = r->piece(bytes, length)
+            if piece.len() < length {
+                return vm->bad_clone()
+            }
+            let max: ?u32
+            if limit == 0 {
+                max = null
+            } else {
+                max = limit - 1
+            }
+            let buffer: Value = vm->array_buffer_with(piece.clone(), max, false)
+            r->begin(buffer)
+            return buffer
+        }
+        PART_VIEW => return try vm->read_view(mut host, mut r, bytes)
+        PART_ERROR => return try vm->read_error(mut host, mut r, bytes)
+        PART_HOST => {
+            let place: usize = r->begin(UNDEFINED)
+            let length = usize(r->count(bytes))
+            let object: Value = try host->read_object(mut vm, r->piece(bytes, length))
+            r.made[place] = object
+            return object
+        }
+        _ => return vm->bad_clone()
+    }
+}
+
+// The flags of a RegExp in the order of their bits, as `jslib` keeps them.
+const FLAG_LETTERS: [8]String = ["d", "g", "i", "m", "s", "u", "v", "y"]
+
+fn (vm: mut Vm)->read_properties(
+    host: mut Host,
+    r: mut CloneReader,
+    bytes: []u8,
+    object: Value,
+) !Thrown {
+    for {
+        let part: u8 = r->byte(bytes)
+        if part == PART_END {
+            return
+        }
+        let key: Key
+        if part == PART_INT {
+            key = Key.index(r->count(bytes))
+        } else {
+            let name: Value = try vm->read_string(mut r, bytes, part)
+            key = try vm->to_key(mut host, name)
+        }
+        let value: Value = try vm->read_value(mut host, mut r, bytes)
+        vm->define(object, key, value, PLAIN)
+    }
+}
+
+fn (vm: mut Vm)->read_array(host: mut Host, r: mut CloneReader, bytes: []u8) Value!Thrown {
+    let length: u32 = r->count(bytes)
+    let array: Value
+    if r->byte(bytes) == 1 {
+        array = vm->array([])
+        r->begin(array)
+        for _ in 0..<length {
+            vm->push_element(array, try vm->read_value(mut host, mut r, bytes))
+        }
+    } else {
+        array = vm->array_of_holes(length)
+        r->begin(array)
+    }
+    try vm->read_properties(mut host, mut r, bytes, array)
+    return array
+}
+
+fn (vm: mut Vm)->read_table(
+    host: mut Host,
+    r: mut CloneReader,
+    bytes: []u8,
+    part: u8,
+) Value!Thrown {
+    let count: u32 = r->count(bytes)
+    let table: Value = vm->new_table(false)
+    let proto: Value
+    let class: u8
+    if part == PART_MAP {
+        proto = vm.intrinsic(Intrinsic.MapPrototype)
+        class = CLASS_MAP
+    } else {
+        proto = vm.intrinsic(Intrinsic.SetPrototype)
+        class = CLASS_SET
+    }
+    let object: Value = vm->internal_object(proto, class, 1)
+    vm->set_internal(object, 0, table)
+    r->begin(object)
+    if part == PART_SET {
+        for _ in 0..<count {
+            vm->table_put(table, try vm->read_value(mut host, mut r, bytes), TRUE)
+        }
+        return object
+    }
+    for _ in 0..<(count / 2) {
+        let key: Value = try vm->read_value(mut host, mut r, bytes)
+        let value: Value = try vm->read_value(mut host, mut r, bytes)
+        vm->table_put(table, key, value)
+    }
+    return object
+}
+
+fn (vm: mut Vm)->read_view(host: mut Host, r: mut CloneReader, bytes: []u8) Value!Thrown {
+    let place: usize = r->begin(UNDEFINED)
+    let kind: Elements = elements_from(r->byte(bytes))
+    let tracks: bool = r->byte(bytes) == 1
+    let offset: u32 = r->count(bytes)
+    let length: u32 = r->count(bytes)
+    let buffer: Value = try vm->read_value(mut host, mut r, bytes)
+    if !vm.is_array_buffer(buffer) {
+        return vm->bad_clone()
+    }
+    let fixed: ?u32
+    if tracks {
+        fixed = null
+    } else {
+        fixed = length
+    }
+    let proto: Value = vm.intrinsic(kind.own_prototype())
+    let view: Value = vm->view_with(kind, buffer, offset, fixed, proto)
+    r.made[place] = view
+    return view
+}
+
+fn (vm: mut Vm)->read_error(host: mut Host, r: mut CloneReader, bytes: []u8) Value!Thrown {
+    let place: usize = r->begin(UNDEFINED)
+    let kind: ErrorKind
+    match r->byte(bytes) {
+        1 => kind = ErrorKind.Eval
+        2 => kind = ErrorKind.Range
+        3 => kind = ErrorKind.Reference
+        4 => kind = ErrorKind.Syntax
+        5 => kind = ErrorKind.Type
+        6 => kind = ErrorKind.Uri
+        _ => kind = ErrorKind.Error
+    }
+    let error: Value = vm->error_object(vm.intrinsic(kind.own_prototype()))
+    r.made[place] = error
+    let message: Value = try vm->read_value(mut host, mut r, bytes)
+    let stack: Value = try vm->read_value(mut host, mut r, bytes)
+    vm->put(error.cell() + 2, stack.bits)
+    if !message.is_undefined() {
+        vm->define(error, Key.atom(A_MESSAGE), message, HIDDEN)
+    }
+    let part: u8 = r->byte(bytes)
+    if part != PART_END {
+        let cause: Value = try vm->read_part(mut host, mut r, bytes, part)
+        vm->define(error, Key.atom(A_CAUSE), cause, HIDDEN)
+    }
+    return error
+}

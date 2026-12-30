@@ -1,0 +1,309 @@
+// Shorthands as `getComputedStyle` answers them. Most read like the declared ones; these don't.
+
+fn (t: StyleTables).computed_shorthand(shorthand: u16, v: List<Value>, color: Value) String {
+    match shorthand {
+        P_ANIMATION, P_TRANSITION => return t.computed_motion(shorthand, v)
+        P_BACKGROUND => return t.computed_background(v)
+        P_BORDER_IMAGE => {
+            if v[0].is_none() {
+                return "none"
+            }
+        }
+        P_WEBKIT_MASK_BOX_IMAGE => {
+            if v[0].is_none() {
+                return "none"
+            }
+            var slice: Value = v[1]
+            if slice.is_numeric() {
+                slice = v[1]
+            }
+            return "${t.value_text(v[0])} ${t.value_text(slice)} / ${t.value_text(v[2])} / ${t.value_text(v[3])} ${t.value_text(v[4])}"
+        }
+        P_COLUMN_RULE => {
+            var out = ""
+            for one in v {
+                if !one.is_none() {
+                    append_word(mut out, t.value_text(one))
+                }
+            }
+            return out
+        }
+        P_FLEX_FLOW => return t.words_text(v)
+        P_PAGE_BREAK_AFTER,
+        P_PAGE_BREAK_BEFORE,
+        P_PAGE_BREAK_INSIDE,
+        P_WEBKIT_COLUMN_BREAK_AFTER,
+        P_WEBKIT_COLUMN_BREAK_BEFORE,
+        P_WEBKIT_COLUMN_BREAK_INSIDE => return old_break_text(shorthand, v[0])
+        P_FONT => return t.computed_font(v)
+        P_GRID => {
+            var out = ""
+            for i in [_]usize([0, 1, 2, 3, 4, 5]) {
+                if i > 0 {
+                    out->append(" / ")
+                }
+                out->append(t.value_text(v[i]))
+            }
+            return out
+        }
+        P_OFFSET => {
+            var out = ""
+            for i, name in longhands_of(P_OFFSET) {
+                if name == P_OFFSET_POSITION && v[i].is_keyword(KW_NORMAL) {
+                    continue
+                }
+                if name == P_OFFSET_ANCHOR {
+                    if !v[i].is_keyword(KW_AUTO) {
+                        out->append(" / ")
+                        out->append(t.value_text(v[i]))
+                    }
+                    continue
+                }
+                append_word(mut out, t.value_text(v[i]))
+            }
+            return out
+        }
+        P_TEXT_DECORATION => {
+            var out = ""
+            for i, name in longhands_of(P_TEXT_DECORATION) {
+                let usual: bool
+                match name {
+                    P_TEXT_DECORATION_LINE => usual = v[i].is_none()
+                    P_TEXT_DECORATION_THICKNESS => usual = v[i].is_keyword(KW_AUTO)
+                    P_TEXT_DECORATION_STYLE => usual = v[i].is_keyword(KW_SOLID)
+                    _ => usual = v[i] == color
+                }
+                if !usual {
+                    append_word(mut out, t.value_text(v[i]))
+                }
+            }
+            if out == "" {
+                return "none"
+            }
+            return out
+        }
+        P_PLACE_ITEMS => {
+            if v[1].is_keyword(KW_LEGACY) {
+                return "${t.value_text(v[0])} normal"
+            }
+        }
+        _ => {}
+    }
+    return t.shorthand_text(shorthand, v)
+}
+
+fn (t: StyleTables).words_text(v: List<Value>) String {
+    var out = ""
+    for one in v {
+        append_word(mut out, t.value_text(one))
+    }
+    return out
+}
+
+// As many layers as there are names, the other lists repeated; what is usual isn't said.
+fn (t: StyleTables).computed_motion(shorthand: u16, v: List<Value>) String {
+    let names: List<u16> = longhands_of(shorthand)
+    let named: u16
+    let nothing: String
+    if shorthand == P_ANIMATION {
+        named = P_ANIMATION_NAME
+        nothing = "none"
+        // No text for what the shorthand can't set.
+        if !t.is_usual(names[9], v[9]) || !t.is_usual(names[10], v[10]) {
+            return ""
+        }
+    } else {
+        named = P_TRANSITION_PROPERTY
+        nothing = "all"
+    }
+    var count: usize = 0
+    var delays = List<Value>.new()
+    var called = List<Value>.new()
+    for i, name in names {
+        if name == named {
+            called = t.items_of_commas(v[i])
+            count = called.len()
+        } else if name == P_ANIMATION_DELAY || name == P_TRANSITION_DELAY {
+            delays = t.items_of_commas(v[i])
+        }
+    }
+    var out = ""
+    for layer in 0..<count {
+        var said = ""
+        let delayed: bool = delays[layer % delays.len()].amount() != 0.0
+        for i, name in names {
+            let items: List<Value> = t.items_of_commas(v[i])
+            let one: Value = items[layer % items.len()]
+            let usual: bool
+            match name {
+                P_ANIMATION_DURATION, P_TRANSITION_DURATION => {
+                    usual = one.amount() == 0.0 && !delayed
+                }
+                P_ANIMATION_DELAY, P_TRANSITION_DELAY => usual = !delayed
+                P_ANIMATION_TIMING_FUNCTION,
+                P_ANIMATION_ITERATION_COUNT,
+                P_ANIMATION_DIRECTION,
+                P_ANIMATION_FILL_MODE,
+                P_ANIMATION_PLAY_STATE => {
+                    // Said when the name would be taken for it.
+                    let said_name: String = t.value_text(called[layer % called.len()])
+                    usual = t.is_usual_item(name, one) && !is_word_of(name, said_name)
+                }
+                _ => usual = t.is_usual_item(name, one)
+            }
+            if !usual {
+                append_word(mut said, t.value_text(one))
+            }
+        }
+        if said == "" {
+            said = nothing.clone()
+        }
+        if layer > 0 {
+            out->append(", ")
+        }
+        out->append(said)
+    }
+    return out
+}
+
+// The colour before the last picture, and all of the parts of each.
+fn (t: StyleTables).computed_background(v: List<Value>) String {
+    let names: List<u16> = longhands_of(P_BACKGROUND)
+    let count: usize = t.items_of_commas(v[0]).len()
+    var out = ""
+    for layer in 0..<count {
+        if layer > 0 {
+            out->append(", ")
+        }
+        var said = ""
+        if layer + 1 == count {
+            said->append(t.value_text(v[names.len() - 1]))
+        }
+        for name in BACKGROUND_COMPUTED {
+            for i, one in names {
+                if one == name {
+                    let items: List<Value> = t.items_of_commas(v[i])
+                    if name == P_BACKGROUND_SIZE {
+                        said->append(" /")
+                    }
+                    append_word(mut said, t.value_text(items[layer % items.len()]))
+                }
+            }
+        }
+        out->append(said)
+    }
+    return out
+}
+
+const BACKGROUND_COMPUTED: [8]u16 = [
+    P_BACKGROUND_IMAGE,
+    P_BACKGROUND_REPEAT,
+    P_BACKGROUND_ATTACHMENT,
+    P_BACKGROUND_POSITION_X,
+    P_BACKGROUND_POSITION_Y,
+    P_BACKGROUND_SIZE,
+    P_BACKGROUND_ORIGIN,
+    P_BACKGROUND_CLIP,
+]
+
+fn (t: StyleTables).computed_font(v: List<Value>) String {
+    var before = ""
+    var after = ""
+    for i, name in longhands_of(P_FONT) {
+        let one: Value = v[i]
+        match name {
+            P_FONT_STYLE => {
+                if !one.is_keyword(KW_NORMAL) {
+                    append_word(mut before, t.value_text(one))
+                }
+            }
+            P_FONT_VARIANT_CAPS => {
+                if one.is_keyword(KW_SMALL_CAPS) {
+                    append_word(mut before, "small-caps")
+                } else if !one.is_keyword(KW_NORMAL) {
+                    return ""
+                }
+            }
+            P_FONT_WEIGHT => {
+                if one.amount() != 400.0 {
+                    append_word(mut before, t.value_text(one))
+                }
+            }
+            P_FONT_STRETCH => {
+                let named: ?u16 = stretch_word(one.amount())
+                if named == null {
+                    return ""
+                }
+                if named != KW_NORMAL {
+                    append_word(mut before, KEYWORD_TEXTS[usize(named)])
+                }
+            }
+            P_FONT_SIZE => after = t.value_text(one)
+            P_LINE_HEIGHT => {
+                if !one.is_keyword(KW_NORMAL) {
+                    after->append(" / ")
+                    after->append(t.value_text(one))
+                }
+            }
+            P_FONT_FAMILY => append_word(mut after, t.value_text(one))
+            _ => {
+                if !t.is_usual(name, one) {
+                    return ""
+                }
+            }
+        }
+    }
+    if before != "" {
+        before->append(" ")
+    }
+    before->append(after)
+    return before
+}
+
+// The keyword of a width in percent, which is all that `font` can say.
+fn stretch_word(share: f64) ?u16 {
+    for id in STRETCH_WORDS {
+        let named = Value.Keyword{ id: id }
+        if named.stretch_of().amount() == share {
+            return id
+        }
+    }
+    return null
+}
+
+const STRETCH_WORDS: [9]u16 = [
+    KW_ULTRA_CONDENSED,
+    KW_EXTRA_CONDENSED,
+    KW_CONDENSED,
+    KW_SEMI_CONDENSED,
+    KW_NORMAL,
+    KW_SEMI_EXPANDED,
+    KW_EXPANDED,
+    KW_EXTRA_EXPANDED,
+    KW_ULTRA_EXPANDED,
+]
+
+const TIMING_WORDS: [_]String = [
+    "ease",
+    "linear",
+    "ease-in",
+    "ease-out",
+    "ease-in-out",
+    "step-start",
+    "step-end",
+]
+const DIRECTION_WORDS: [_]String = ["normal", "reverse", "alternate", "alternate-reverse"]
+const FILL_WORDS: [_]String = ["forwards", "backwards", "both"]
+const PLAY_WORDS: [_]String = ["running", "paused"]
+
+// Whether the name of an animation is also a value of another of its longhands.
+fn is_word_of(property: u16, name: String) bool {
+    match property {
+        P_ANIMATION_TIMING_FUNCTION => return TIMING_WORDS.contains(name)
+        P_ANIMATION_ITERATION_COUNT => return name == "infinite"
+        P_ANIMATION_DIRECTION => return DIRECTION_WORDS.contains(name)
+        P_ANIMATION_FILL_MODE => return FILL_WORDS.contains(name)
+        P_ANIMATION_PLAY_STATE => return PLAY_WORDS.contains(name)
+        _ => return false
+    }
+}

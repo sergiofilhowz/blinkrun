@@ -1,0 +1,291 @@
+import play::syntax
+import web
+
+// Actions with the mouse or a finger: the element has to stand still, be in view and get the events
+// itself.
+
+// Two looks at an element are as far apart as two frames of a screen, in milliseconds: Playwright's
+// own number.
+const FRAME_APART: f64 = 15
+
+// Whether the element stands still: whether it is in the same place in two frames, as Playwright
+// asks. Null: it has to be looked at again after a frame, which is asked for here: a page makes no
+// frames for what moves by itself.
+fn (p: mut Page)->stands_still(w: mut Wait) ?bool {
+    let tab: ?mut web::Tab = mut p.tab->frame_tab_mut(w.at_frame)
+    if tab == null || w.steady {
+        return true
+    }
+    let is_moving: bool = tab.page.styled.engine.is_moving()
+    if !is_moving && !tab.page.wants_frame() {
+        // Nothing can move by itself.
+        return true
+    }
+    let last: ?web::Rect = w.box
+    let frame: u64 = tab.page.frames.count
+    let time: f64 = tab.page.styled.engine.motions.now
+    // Frames come as soon as a turn ends, so two of them may lie a tenth of a millisecond apart, in
+    // which nothing gets anywhere. And a look sees what the next frame will show, so with that
+    // frame alone what an animation moves stands where it stood.
+    let is_next: bool = last != null && frame > w.box_frame && time - w.box_time >= FRAME_APART
+    if last == null || is_next {
+        let box: web::Rect = tab.page.rect(w.at_node)
+        if last != null && last == box {
+            w.steady = true
+            return true
+        }
+        w.box = box
+        w.box_frame = frame
+        w.box_time = time
+    }
+    tab.page.frames.wanted = true
+    // Not `wake_at`: frames are drawn when the turn ends, so a time that has come would only have
+    // it tried over and over.
+    w.draws = frame + 1
+    w.draws_in = w.at_frame
+    if is_next {
+        return false
+    }
+    return null
+}
+
+// The pause after a try at an element that moved. It is over when the element stands, which
+// Playwright sees up to 500 ms later.
+fn (p: mut Page)->still_follows(w: mut Wait) bool {
+    let until: f64 = w.follows_until
+    if p.now < until && p->stands_still(mut w) != true {
+        w.wake_at = until
+        return true
+    }
+    w.follows_until = 0
+    w.box = null
+    return false
+}
+
+fn (p: Page).trouble_with(w: Wait, states: []State) ?Trouble {
+    let page: ?web::Page = p.tab.frame(w.at_frame)
+    if page == null {
+        return Trouble.Detached
+    }
+    return missing_state(page, w.at_node, states)
+}
+
+fn (p: mut Page)->scroll_to(w: Wait, place: web::ScrollPlace, position: ?web::Point) {
+    let part: ?web::Rect
+    if position != null && place == web::ScrollPlace.CenterIfNeeded {
+        part = web::Rect{ x: position.x, y: position.y, width: 0, height: 0 }
+    } else {
+        part = null
+    }
+    p.tab->scroll_into_view(w.at_frame, w.at_node, part, place, place)
+    p.tab->ensure_layout()
+}
+
+fn (p: mut Page)->try_pointer(
+    w: mut Wait,
+    action: Action,
+    needs_enabled: bool,
+    pointer: Pointer,
+) Outcome {
+    let place: web::ScrollPlace
+    match w.tries % 4 {
+        0 => place = web::ScrollPlace.CenterIfNeeded
+        1 => place = web::ScrollPlace.End
+        2 => place = web::ScrollPlace.Center
+        _ => place = web::ScrollPlace.Start
+    }
+    if w.box == null && w.at_frame != web::MAIN_FRAME {
+        // Frames out of view don't draw, so nothing in them would ever stand still.
+        p->scroll_to(w, place, pointer.position)
+    }
+    if !w.options.force {
+        let words: String
+        let trouble: ?Trouble
+        if needs_enabled {
+            words = "visible, enabled and stable"
+        } else {
+            words = "visible and stable"
+        }
+        if w.box == null {
+            w.log->say("  waiting for element to be ${words}")
+        }
+        if needs_enabled {
+            trouble = p.trouble_with(w, [State.Visible, State.Enabled])
+        } else {
+            trouble = p.trouble_with(w, [State.Visible])
+        }
+        if trouble != null {
+            return p.retry(mut w, trouble)
+        }
+        let still: ?bool = p->stands_still(mut w)
+        if still == null {
+            return Outcome.Later
+        }
+        if !still {
+            return p.retry(mut w, not_now(NOT_STABLE))
+        }
+        w.log->say("  element is ${words}")
+    }
+    w.log->say("  scrolling into view if needed")
+    p->scroll_to(w, place, pointer.position)
+    w.log->say("  done scrolling")
+    let spot: Spot
+    if pointer.position != null {
+        spot = p.offset_point(w.at_frame, w.at_node, pointer.position)
+    } else {
+        spot = p.clickable_point(w.at_frame, w.at_node)
+    }
+    let point: web::Point
+    match spot {
+        Spot.None => return p.retry(mut w, spot.trouble)
+        Spot.At => point = spot.point
+    }
+    if w.options.force {
+        w.log->say("  forcing action")
+    } else {
+        let trouble: ?Trouble = p.blocker(w.at_frame, w.at_node, point)
+        if trouble != null {
+            return p.retry(mut w, trouble)
+        }
+    }
+    var steps = List<InputStep>.new()
+    let mask: ?u32 = pointer.modifiers
+    if mask != null {
+        steps->push(InputStep.Modifiers{ mask: mask })
+    }
+    match action {
+        Action.Tap => {
+            if !w.options.trial {
+                steps->push(InputStep.Tap{ point: point })
+            }
+        }
+        _ => {
+            let draws: bool
+            match action {
+                Action.Hover, Action.Drag, Action.Drop => draws = true
+                _ => draws = false
+            }
+            steps->push(InputStep.Move{ point: point, steps: pointer.steps, draws: draws })
+            match action {
+                Action.Hover => {}
+                Action.Drag => {
+                    steps->push(InputStep.Down{ button: 0, count: 1 })
+                    steps->push(InputStep.Draw)
+                }
+                Action.Drop => steps->push(InputStep.Up{ button: 0, count: 1 })
+                _ => {
+                    if !w.options.force {
+                        steps->push(InputStep.Reach)
+                    }
+                    if !w.options.trial {
+                        click_steps(mut steps, pointer)
+                    }
+                }
+            }
+        }
+    }
+    steps->push(InputStep.Restore)
+    p->jot_input(mut w, point)
+    w.log->say("  performing ${action.name()} action")
+    w.steps = own steps
+    w.stage = Stage.Perform
+    return Outcome.Onward
+}
+
+// Runs the input of an action, then what comes after it.
+fn (p: mut Page)->perform(w: mut Wait) Outcome {
+    let end: InputEnd = p->run_input(mut w)
+    match end {
+        InputEnd.Paused => return Outcome.Later
+        InputEnd.Broken => return failed(end.message)
+        InputEnd.Blocked => {
+            p->restore_modifiers(mut w)
+            return p.retry(mut w, end.trouble)
+        }
+        InputEnd.Finished => {}
+    }
+    if p.is_stuck() {
+        // The listener never came back.
+        return Outcome.Later
+    }
+    let action: ?Action = w.action_of()
+    if action == null {
+        return done()
+    }
+    let trial: String
+    if w.options.trial {
+        trial = "trial "
+    } else {
+        trial = ""
+    }
+    let name: String = action.name()
+    match action {
+        Action.Fill, Action.Type => return p.settle_down(mut w)
+        Action.Press => return p.settle_down(mut w)
+        Action.Check => {
+            if !w.options.trial {
+                let page: ?web::Page = p.tab.frame(w.at_frame)
+                if page == null || !page.dom.node(w.at_node).connected {
+                    return p.retry(mut w, Trouble.Detached)
+                }
+                let now: StateAnswer!ElementError = state_of(page, w.at_node, State.Checked)
+                if now.error != null {
+                    return refused(now.error.message)
+                }
+                if now.matches != action.on {
+                    return failed("Clicking the checkbox did not change its state")
+                }
+            }
+        }
+        Action.Drag => {
+            w.log->say("  ${name} action done")
+            w.log->say("  waiting for scheduled navigations to finish")
+            w.log->say("  navigations have finished")
+            let next: Wanted!syntax::SelectorError = Wanted.parse(action.target)
+            if next.error != null {
+                return refused(next.error.message)
+            }
+            w.wanted = own next
+            w.root = 0
+            w.work = Work.Act{ action: Action.Drop{ to: action.to, steps: action.steps } }
+            w.looks = 0
+            w.stage = Stage.Find
+            return Outcome.Onward
+        }
+        _ => {}
+    }
+    w.log->say("  ${trial}${name} action done")
+    w.log->say("  waiting for scheduled navigations to finish")
+    return p.settle_down(mut w)
+}
+
+// Whether a navigation that came of it is waited for: only after a click or a key.
+fn (w: Wait).awaits_departure() bool {
+    if w.options.no_wait_after {
+        return false
+    }
+    match w.work {
+        Work.Act => {
+            match w.work.action {
+                Action.Click, Action.Press => return true
+                _ => return false
+            }
+        }
+        _ => return false
+    }
+}
+
+// Only actions with a pointer have told their log that they wait for navigations.
+fn (w: Wait).says_so() bool {
+    match w.work {
+        Work.Act => return w.work.action.is_pointed()
+        _ => return false
+    }
+}
+
+// The page's own tasks run once: they may begin a navigation, and answer to what was done.
+fn (p: Page).settle_down(w: mut Wait) Outcome {
+    w.stage = Stage.Settle
+    w.wake_at = p.now
+    return Outcome.Later
+}

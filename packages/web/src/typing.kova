@@ -1,0 +1,872 @@
+import dom
+import dom::names
+import jsvm
+import std::math
+import text::segment
+import text::utf16
+
+// Typing and deleting in fields, and what all editing shares: `beforeinput` before a change,
+// `input` after it. Editing of `contenteditable` is in rich_*.kova; what undoes a change in
+// undo.kova.
+
+// How a change is called and how it is undone.
+struct Edit {
+    how: String,
+    // What was put in, as `data` tells it.
+    data: ?String = null,
+    typed: Typed = Typed.No,
+    unit: Unit = Unit.Character,
+    // What came in is selected afterwards, as a drop leaves it.
+    selects: bool = false,
+    // What an input method writes.
+    composing: ?Composing = null,
+    // `input` doesn't tell of it.
+    is_silent: bool = false,
+}
+
+fn Edit.of_text(how: String, data: ?String) Edit {
+    return Edit{ how: how.clone(), data: data.clone(), typed: Typed.Text, .. }
+}
+
+fn Edit.of_deletion(ahead: bool, unit: Unit) Edit {
+    let typed: Typed
+    if unit != Unit.Character {
+        typed = Typed.More
+    } else if ahead {
+        typed = Typed.Ahead
+    } else {
+        typed = Typed.Back
+    }
+    return Edit{ how: deletion_name(ahead, unit), typed: typed, unit: unit, .. }
+}
+
+// ---- the events ----------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->input_event(kind: u32, how: String, data: ?String, transfer: jsvm::Value) u32 {
+    let flags: EventFlags
+    if kind == p.input.names.beforeinput && how != "insertCompositionText" {
+        flags = EVENT_INPUT
+    } else {
+        flags = EventFlags{ bubbles: true, cancelable: false, composed: true }
+    }
+    let event: u32 = p->make_event(CLASS_INPUT_EVENT, kind, flags)
+    let it: mut EventState = mut p.dom_events->at(event)
+    it.trusted = true
+    it.view = true
+    it.text = data.clone()
+    it.text2 = how.clone()
+    it.flag = p.input.composing
+    it.value = transfer
+    return event
+}
+
+// `beforeinput`; false when a listener canceled it. `ranges` is what will change, null in fields.
+fn (p: mut Page)->ask_before_input(
+    vm: mut jsvm::Vm,
+    node: u32,
+    how: String,
+    data: ?String,
+    ranges: ?PlaceRange,
+    transfer: jsvm::Value,
+) bool {
+    if p.listeners.count(p.input.names.beforeinput) == 0 {
+        return true
+    }
+    let event: u32 = p->input_event(p.input.names.beforeinput, how, data, transfer)
+    // Hosts of plain text tell of no ranges, as fields.
+    if ranges != null && p.is_richly_editable(node) {
+        let range: u32 = p->make_static_range(ranges.start, ranges.end)
+        let value: jsvm::Value = p->wrap_static_range(mut vm, range)
+        let list: jsvm::Value = vm->array([value])
+        p.dom_events->at(event).value2 = list
+    }
+    return p->dispatch(mut vm, event, Target.node(node))
+}
+
+// The old `textInput`, which React listens to.
+fn (p: mut Page)->ask_text_input(vm: mut jsvm::Vm, node: u32, text: String) bool {
+    if p.listeners.count(p.input.names.text_input) == 0 {
+        return true
+    }
+    let event: u32 = p->make_event(CLASS_TEXT_EVENT, p.input.names.text_input, EVENT_INPUT)
+    let it: mut EventState = mut p.dom_events->at(event)
+    it.trusted = true
+    it.view = true
+    it.text = text.clone()
+    return p->dispatch(mut vm, event, Target.node(node))
+}
+
+fn (p: mut Page)->tell_input(
+    vm: mut jsvm::Vm,
+    node: u32,
+    how: String,
+    data: ?String,
+    transfer: jsvm::Value,
+) {
+    if p.listeners.count(p.input.names.input) == 0 {
+        return
+    }
+    let event: u32 = p->input_event(p.input.names.input, how, data, transfer)
+    p->dispatch(mut vm, event, Target.node(node))
+}
+
+// ---- fields -------------------------------------------------------------------------------------------------------------
+
+// What a field takes of a text that would replace its selection.
+fn (p: Page).fitting(node: u32, text: String) String {
+    let now: FieldSelection = p.field_selection(node)
+    let whole: String = p.field_text(node)
+    let out: String
+    if p.is_text_area(node) {
+        out = text.clone()
+    } else {
+        var last: usize = text.len()
+        for last > 0 && (text[last - 1] == '\n' || text[last - 1] == '\r') {
+            last -= 1
+        }
+        let line: String = (
+            text[..<last]
+            .replace_all("\r\n", " ")
+            .replace_all("\r", " ")
+            .replace_all("\n", " ")
+        )
+        if p.input_kind(node) != InputKind.Number {
+            out = own line
+        } else {
+            out = number_letters(
+                line,
+                utf16_part(whole, 0, now.start),
+                utf16_part(whole, now.end, 0xFFFF_FFFF),
+            )
+        }
+    }
+    let limit: ?u32 = p.typing_limit(node)
+    if limit == null {
+        return out
+    }
+    let taken: u32 = dom::utf16_length(whole) - (now.end - now.start)
+    let left: usize
+    if limit > taken {
+        left = usize(limit - taken)
+    } else {
+        left = 0
+    }
+    let units: List<u16> = utf16::from_text(out)
+    if units.len() <= left {
+        return out
+    }
+    // Whole characters only.
+    var end: usize = 0
+    for end < units.len() {
+        let next: usize = segment::grapheme_end(units, end)
+        if next > left {
+            break
+        }
+        end = next
+    }
+    return utf16::to_text(units[..<end])
+}
+
+fn (p: Page).typing_limit(node: u32) ?u32 {
+    if !p.is_text_area(node) && !p.input_kind(node).has_length() {
+        return null
+    }
+    let text: ?String = p.dom.attribute(node, names::MAXLENGTH)
+    if text == null {
+        return null
+    }
+    let n: ?f64 = parse_html_integer(text)
+    if n == null || n < 0.0 {
+        return null
+    }
+    return u32(math::min(n, 4294967295.0))
+}
+
+// The letters a number field takes between what stands left and right of the caret.
+fn number_letters(text: String, before: String, after: String) String {
+    var left: String = before.clone()
+    var out = ""
+    for c in text.bytes() {
+        let ends_in_e: bool = left != "" && is_e(left[left.len() - 1])
+        let sign_next: bool = after != "" && is_sign_letter(after[0])
+        let blocked: bool
+        if c == '.' {
+            blocked = (
+                has_letter(left, is_dot)
+                || has_letter(after, is_dot)
+                || has_letter(left, is_e)
+                || sign_apart(after)
+            )
+        } else if is_e(c) {
+            blocked = has_letter(left, is_e) || has_letter(after, is_e) || has_letter(after, is_dot)
+        } else if is_sign_letter(c) {
+            let both: String = "${left}${after}"
+            blocked = signs_in(both) >= 2 || (has_letter(both, is_e) && left != "" && !ends_in_e)
+        } else if c >= '0' && c <= '9' {
+            blocked = sign_next && (left == "" || ends_in_e)
+        } else {
+            blocked = true
+        }
+        if !blocked {
+            left->push(c)
+            out->push(c)
+        }
+    }
+    return out
+}
+
+fn is_dot(c: u8) bool {
+    return c == '.'
+}
+
+fn is_e(c: u8) bool {
+    return c == 'e' || c == 'E'
+}
+
+fn is_sign_letter(c: u8) bool {
+    return c == '-' || c == '+'
+}
+
+fn has_letter(text: String, is_one: fn(u8) bool) bool {
+    for c in text.bytes() {
+        if is_one(c) {
+            return true
+        }
+    }
+    return false
+}
+
+fn signs_in(text: String) u32 {
+    var n: u32 = 0
+    for c in text.bytes() {
+        if is_sign_letter(c) {
+            n += 1
+        }
+    }
+    return n
+}
+
+// A sign that doesn't follow an `e`.
+fn sign_apart(text: String) bool {
+    var last: u8 = ' '
+    for c in text.bytes() {
+        if is_sign_letter(c) && !is_e(last) {
+            return true
+        }
+        last = c
+    }
+    return false
+}
+
+// Puts a text of the user in a field: it counts as typed, and a number may stay unfinished.
+fn (p: mut Page)->type_value(node: u32, text: String) {
+    let before: String = p.field_text(node)
+    let is_number: bool = p.is_input_of(node, InputKind.Number)
+    let value: String
+    if is_number {
+        value = p.clean_value(node, InputKind.Number, typed_number(text))
+    } else if p.is_input_of(node, InputKind.Email) {
+        value = p.clean_value(node, InputKind.Email, text)
+    } else {
+        value = text.clone()
+    }
+    let it: mut Control = mut p->touch(node)
+    if it.before_edit == null {
+        it.before_edit = before.clone()
+    }
+    it.dirty = true
+    it.typed = true
+    it.touched = true
+    if value != text {
+        it.raw = text.clone()
+    } else {
+        it.raw = null
+    }
+    it.value = own value
+    p->field_changed(node)
+    p->refresh_control(node)
+}
+
+// What a number typed so far stands for: a sign before it and a dot after it don't count.
+fn typed_number(text: String) String {
+    if has_letter(text, is_e) {
+        return text.clone()
+    }
+    return text.trim_prefix("+").trim_suffix(".").clone()
+}
+
+// A listener may have hidden what has the focus: it keeps it until the next frame, but nobody edits
+// what doesn't show.
+fn (p: mut Page)->is_shown(node: u32) bool {
+    p->ensure_style()
+    return p.is_rendered(node)
+}
+
+// Replaces a part of a field and puts the caret after what came in. `input` follows, unless nothing
+// changed.
+fn (p: mut Page)->change_field(
+    vm: mut jsvm::Vm,
+    node: u32,
+    start: u32,
+    end: u32,
+    text: String,
+    by: Edit,
+) {
+    if start == end && text == "" {
+        return
+    }
+    if !p->is_shown(node) {
+        return
+    }
+    let whole: String = p.field_text(node)
+    let selected: FieldSelection = p.field_selection(node)
+    var next: String = utf16_part(whole, 0, start)
+    dom::append_joined(mut next, text)
+    dom::append_joined(mut next, utf16_part(whole, end, 0xFFFF_FFFF))
+    p->type_value(node, next)
+    let caret: u32 = start + dom::utf16_length(text)
+    let from: u32
+    if by.selects {
+        from = start
+    } else {
+        from = caret
+    }
+    if by.composing == null {
+        p->shift_composition(node, start, end, caret - start)
+        p->put_field_selection(node, from, caret, FieldDirection.Forward)
+    } else {
+        p->place_composed(by.composing, node, Position{ node: node, offset: caret }, caret - start)
+    }
+    p->remember_field(node, whole, selected, next, caret, by)
+    if !by.is_silent {
+        p->tell_input(mut vm, node, by.how, by.data, jsvm::NULL)
+    }
+}
+
+// Another value as the user's work: the little cross of a search field.
+fn (p: mut Page)->user_value(vm: mut jsvm::Vm, node: u32, text: String, _: u32) {
+    p->type_value(node, text)
+    let length: u32 = dom::utf16_length(text)
+    p->put_field_selection(node, length, length, FieldDirection.Forward)
+    p->fire_input_event(mut vm, node)
+}
+
+// ---- typing -----------------------------------------------------------------------------------------------------------------
+
+// The default of `keypress`: true when the key was meant for a text, whether it changed or not.
+fn (p: mut Page)->type_key(vm: mut jsvm::Vm, node: u32, k: KeyStroke) bool {
+    let field: u32 = p.focused_field()
+    let host: u32
+    if field != 0 {
+        host = field
+    } else {
+        host = p->enter_host()
+    }
+    let is_enter: bool = k.key == "Enter" || k.text == "\r" || k.text == "\n"
+    if host == 0 && is_enter && p.input.focus.node == node && p.is_text_field(node) {
+        // The selection is elsewhere: there is no text to change, but still a form to send.
+        if !p.is_text_area(node) {
+            p->submit_from(mut vm, node, k.modifiers)
+        }
+        return true
+    }
+    if host == 0 || k.has(MODIFIER_CONTROL) || p.is_selection_away() {
+        return false
+    }
+    if p.input.focus.node != node && p.input.focus.node != 0 && p.focused_field() == 0 {
+        return false
+    }
+    if !p->is_shown(host) {
+        if is_enter && field != 0 && !p.is_text_area(field) {
+            p->submit_from(mut vm, field, k.modifiers)
+        }
+        return true
+    }
+    if is_enter {
+        if field == 0 && !k.has(MODIFIER_SHIFT) && p.is_richly_editable(host) {
+            let range: ?PlaceRange = p.changed_range(0)
+            if p->ask_before_input(mut vm, host, "insertParagraph", null, range, jsvm::NULL) {
+                p->insert_paragraph_or_break(mut vm, "insertParagraph")
+                p->reveal_caret(mut vm)
+            }
+            return true
+        }
+        if (
+            !p->ask_before_input(
+                mut vm,
+                host,
+                "insertLineBreak",
+                null,
+                p.changed_range(field),
+                jsvm::NULL,
+            )
+        ) {
+            return true
+        }
+        if field == 0 {
+            p->insert_line_break(mut vm)
+        } else if p.is_text_area(field) {
+            p->type_in_field(mut vm, field, "\n", "insertLineBreak", null)
+        } else {
+            p->submit_from(mut vm, field, k.modifiers)
+            if p.input_kind(field) == InputKind.Search {
+                p->post_search(field)
+            }
+        }
+        return true
+    }
+    if first_code_point(k.text) < 0x20 {
+        return false
+    }
+    if (
+        !p->ask_before_input(mut vm, host, "insertText", k.text, p.changed_range(field), jsvm::NULL)
+    ) {
+        return true
+    }
+    p->insert_words(mut vm, k.text, "insertText", true)
+    return true
+}
+
+// The host of what is edited, 0 for none: the selection must have begun in it. The insides of a
+// `select` are nobody's text.
+pub fn (p: Page).edited_host() u32 {
+    if !p.selection.exists() {
+        return 0
+    }
+    let node: u32 = p.selection.anchor.node
+    let host: u32 = p.editing_host(node)
+    if host == 0 || p.select_around(node) != 0 {
+        return 0
+    }
+    return host
+}
+
+fn (p: Page).select_around(node: u32) u32 {
+    var at: u32 = node
+    for at != 0 {
+        if p.is_select(at) || p.is_option(at) || p.dom.is_html(at, names::OPTGROUP) {
+            return at
+        }
+        at = p.dom.node(at).parent
+    }
+    return 0
+}
+
+// The same for an edit that is about to be made: an end of the selection that isn't in the editor,
+// or not in what may be edited of it, is brought back.
+fn (p: mut Page)->enter_host() u32 {
+    let host: u32 = p.edited_host()
+    if host == 0 {
+        return 0
+    }
+    let now: Chosen = Chosen{ anchor: p.selection.anchor, focus: p.selection.focus }
+    let node: u32 = now.focus.node
+    if p.select_around(node) != 0 {
+        p->choose(now.anchor, now.anchor)
+        return host
+    }
+    let is_in: bool = node == host || p.dom.contains(host, node)
+    let island: u32
+    if is_in {
+        island = p.island_around(node, host)
+    } else {
+        island = 0
+    }
+    if !is_in || island != 0 {
+        p->ensure_layout()
+        p->choose(now.anchor, p.kept_within(now.focus, now.anchor, island, host))
+    }
+    return host
+}
+
+// Whether what is selected is in an edited element while the focus is elsewhere, as on a button
+// after typing: keys then neither change it nor move it.
+fn (p: Page).is_selection_away() bool {
+    if p.focused_field() != 0 {
+        return false
+    }
+    let host: u32 = p.edited_host()
+    if host == 0 {
+        return false
+    }
+    let focused: u32 = p.input.focus.node
+    if focused == 0 {
+        // A page that is edited as a whole needs no focus.
+        return !p.dom.is_html(host, names::BODY) && p.dom.document_element(p.document) != host
+    }
+    return !p.dom.contains_deep(focused, p.selection.focus.node)
+}
+
+// The selection as `getTargetRanges` tells of it; null in a field.
+fn (p: Page).changed_range(field: u32) ?PlaceRange {
+    if field != 0 {
+        return null
+    }
+    let range: ?PlaceRange = p.chosen_range()
+    let root: u32 = p.edited_host()
+    if range == null || root == 0 {
+        return range
+    }
+    return p.told_range(range, root)
+}
+
+// A place in a thing that has no carets for the page, a field or a picture, is the one before or
+// after it.
+fn (p: Page).outside_thing(place: Position, root: u32) Position {
+    // The words of a drawing can be selected, though carets go past it.
+    let is_drawing: bool = p.dom.node(place.node).namespace != dom::Namespace.Html
+    if (
+        place.node == root
+        || is_drawing
+        || !p.dom.is_element(place.node)
+        || !(p.is_thing(place.node) || p.dom.is_html(place.node, TAG_WBR))
+    ) {
+        return place
+    }
+    if place.offset == 0 {
+        return p.before_node(place.node)
+    }
+    return p.after_node(place.node)
+}
+
+// A place among blocks stands for the nearest one in a line.
+fn (p: Page).told_place(place: Position, root: u32) Position {
+    let near: Position = p.place_of_text(p.outside_thing(place, root), root)
+    if p.passage_at(near, root).is_visible() {
+        return near
+    }
+    return p.nearest_caret(near, root)
+}
+
+// A range as events tell of it: its ends as near to what is in it as can be, wherever a script or a
+// press put them.
+fn (p: Page).told_range(range: PlaceRange, root: u32) PlaceRange {
+    if !p.is_inside(range.start.node, root) || !p.is_inside(range.end.node, root) {
+        return range
+    }
+    // The place beside a line across that goes is told as it is.
+    let is_beside: bool = p.is_after_box(range.start) || p.is_before_box(range.end)
+    if range.is_empty() || (!is_beside && p.is_one_caret(range, root)) {
+        let caret: Position = p.nearest_caret(p.place_of_text(range.start, root), root)
+        return PlaceRange{ start: caret, end: caret }
+    }
+    let from: Position = p.told_place(range.start, root)
+    let to: Position = p.told_place(range.end, root)
+    let first: Passage = p.passage_at(from, root)
+    let last: Passage = p.passage_at(to, root)
+    let start: Position = p.place_starting(first, p.offset_within(first, from))
+    let end: Position = p.place_ending(last, p.offset_within(last, to))
+    if p.compare_places(start, end) < 0 {
+        return PlaceRange{ start: start, end: end }
+    }
+    // A rule alone lies between: the end beside it is told as it is.
+    if range.start != from && p.compare_places(range.start, end) < 0 {
+        return PlaceRange{ start: range.start, end: end }
+    }
+    if range.end != to && p.compare_places(start, range.end) < 0 {
+        return PlaceRange{ start: start, end: range.end }
+    }
+    return range
+}
+
+fn (p: mut Page)->type_in_field(
+    vm: mut jsvm::Vm,
+    field: u32,
+    text: String,
+    how: String,
+    data: ?String,
+) {
+    if p.is_fixed(field) {
+        return
+    }
+    let now: FieldSelection = p.field_selection(field)
+    let fits: String = p.fitting(field, text)
+    let told: ?String
+    if data == null {
+        told = null
+    } else {
+        told = fits.clone()
+    }
+    p->change_field(mut vm, field, now.start, now.end, fits, Edit.of_text(how, told))
+}
+
+// Puts text where the caret is, in place of what is selected. Lines of it are lines there: each
+// comes on its own.
+fn (p: mut Page)->insert_words(vm: mut jsvm::Vm, text: String, how: String, tells_old: bool) {
+    let field: u32 = p.focused_field()
+    let host: u32
+    if field != 0 {
+        host = field
+    } else {
+        host = p->enter_host()
+    }
+    if host == 0 || (tells_old && !p->ask_text_input(mut vm, host, text)) {
+        return
+    }
+    if field != 0 && p.is_fixed(field) {
+        return
+    }
+    if field != 0 && !p.is_text_area(field) {
+        p->type_in_field(mut vm, field, text, how, text)
+    } else {
+        var at: usize = 0
+        for line in text.split("\n") {
+            if at > 0 {
+                if field != 0 {
+                    p->type_in_field(mut vm, field, "\n", how, null)
+                } else {
+                    p->insert_paragraph_or_break(mut vm, how)
+                }
+            }
+            at += 1
+            if line == "" && text != "" {
+                continue
+            }
+            if field != 0 {
+                p->type_in_field(mut vm, field, line, how, line)
+            } else {
+                p->insert_rich_text(mut vm, line, how)
+            }
+        }
+    }
+    p->reveal_caret(mut vm)
+}
+
+// Text without keys, as an input method gives it.
+pub fn (t: mut Tab)->insert_text(text: String) {
+    t.page->receive_text(mut t.vm, text)
+    t.page->after_task(mut t.vm)
+}
+
+// The field or the edited element that has the selection, whoever has the focus; 0 for none.
+fn (p: Page).typing_place() u32 {
+    let focused: u32 = p.focused_field()
+    if focused != 0 {
+        return focused
+    }
+    let field: u32 = p.selection.field
+    if field != 0 && p.is_in_page(field) && p.is_text_field(field) {
+        return field
+    }
+    return p.edited_host()
+}
+
+fn (p: mut Page)->receive_text(vm: mut jsvm::Vm, text: String) {
+    let frame: u32 = p.input.focus.child
+    if frame != 0 {
+        let at: ?usize = p.child_of_frame(frame)
+        if at != null {
+            p->dive(mut vm, at)
+            p->receive_text(mut vm, text)
+            p->after_task(mut vm)
+            p->rise_after_turn(mut vm)
+            return
+        }
+    }
+    if p.input.composition != null && p->settle_composition(mut vm, text) {
+        p->reveal_caret(mut vm)
+        return
+    }
+    let chosen: ?Chosen = p.chosen()
+    let focused: u32 = p.input.focus.node
+    if text == "" || (chosen == null && (focused == 0 || !p.is_text_field(focused))) {
+        // Without a selection there is nobody to tell, but for a field.
+        return
+    }
+    let place: u32 = p.typing_place()
+    let is_there: bool = place != 0 && (place == focused || p.dom.contains_deep(place, focused))
+    if !is_there {
+        p->receive_elsewhere(mut vm, text, focused, place, chosen == null || chosen.is_caret())
+        return
+    }
+    let range: ?PlaceRange = p.changed_range(p.focused_field())
+    if !p->ask_before_input(mut vm, place, "insertText", text, range, jsvm::NULL) {
+        return
+    }
+    let field: u32 = p.focused_field()
+    if field == 0 {
+        // Each text of an input method is a step of its own.
+        p->close_step()
+    }
+    if field == 0 || !p.dom.has_attribute(field, names::MAXLENGTH) {
+        p->insert_words(mut vm, text, "insertText", true)
+        return
+    }
+    // The caret goes to where the whole text would have ended, also when `maxlength` let only some
+    // of it in.
+    let start: u32 = p.field_selection(field).start
+    p->insert_words(mut vm, text, "insertText", true)
+    if p.focused_field() == field {
+        let length: u32 = dom::utf16_length(p.field_text(field))
+        if start + dom::utf16_length(text) >= length {
+            p->put_field_selection(field, length, length, FieldDirection.Forward)
+        }
+    }
+}
+
+// The same when what is selected isn't in the element that has the focus. That one is asked, also
+// when it takes no text; then the text goes to who has the selection, and the focus with it.
+fn (p: mut Page)->receive_elsewhere(
+    vm: mut jsvm::Vm,
+    text: String,
+    focused: u32,
+    place: u32,
+    is_caret: bool,
+) {
+    if focused != 0 {
+        let range: ?PlaceRange = p.changed_range(p.focused_field())
+        if !p->ask_before_input(mut vm, focused, "insertText", text, range, jsvm::NULL) {
+            return
+        }
+    }
+    var told: u32 = focused
+    if told == 0 {
+        told = p.document_body(p.document)
+    }
+    if told != 0 && !p->ask_text_input(mut vm, told, text) {
+        return
+    }
+    if place != 0 {
+        if p.is_text_field(place) && p.is_fixed(place) {
+            return
+        }
+        p->focus_node(mut vm, place, FocusAsk{ prevents_scroll: true, .. })
+        if p.typing_place() != 0 {
+            p->close_step()
+            p->insert_words(mut vm, text, "insertText", false)
+        }
+        return
+    }
+    if focused == 0 || !p.is_text_field(focused) || p.is_fixed(focused) {
+        return
+    }
+    // The field takes the text where its own selection was.
+    p->show_field_selection(focused)
+    p->insert_words(mut vm, text, "insertText", false)
+    if is_caret && p.focused_field() == focused {
+        let length: u32 = dom::utf16_length(p.field_text(focused))
+        p->put_field_selection(focused, length, length, FieldDirection.Forward)
+    }
+}
+
+// ---- deleting ---------------------------------------------------------------------------------------------------------------
+
+// How a deletion is called in `inputType`.
+fn deletion_name(ahead: bool, unit: Unit) String {
+    match unit {
+        Unit.Word => {
+            if ahead {
+                return "deleteWordForward"
+            }
+            return "deleteWordBackward"
+        }
+        Unit.LineEdge => {
+            if ahead {
+                return "deleteSoftLineForward"
+            }
+            return "deleteSoftLineBackward"
+        }
+        Unit.ParagraphEdge => {
+            if ahead {
+                return "deleteHardLineForward"
+            }
+            return "deleteHardLineBackward"
+        }
+        _ => {
+            if ahead {
+                return "deleteContentForward"
+            }
+            return "deleteContentBackward"
+        }
+    }
+}
+
+// Backspace takes code points off a character that is made of several, unless they show as one
+// picture.
+fn deleted_start(units: []u16, end: usize) usize {
+    if end == 0 {
+        return 0
+    }
+    let start: usize = segment::grapheme_start(units, end)
+    if end - start <= 1 || (end - start == 2 && units[start] == 0x0D) {
+        return start
+    }
+    let first: u32 = segment::unit_at(units, start).code_point
+    let is_symbol: bool = first >= 0x1F000 || (first >= 0x2000 && first < 0x3000)
+    if is_symbol || (first < 0x80 && is_keycap(units, end)) {
+        return start
+    }
+    if units[end - 1] >= 0xDC00 && units[end - 1] < 0xE000 && end - start >= 2 {
+        return end - 2
+    }
+    return end - 1
+}
+
+fn is_keycap(units: []u16, end: usize) bool {
+    return units[end - 1] == 0x20E3 || units[end - 1] == 0xFE0F
+}
+
+// Backspace, Delete and their kin. `asks` is false for `execCommand`, which has no `beforeinput`.
+fn (p: mut Page)->delete_by(vm: mut jsvm::Vm, ahead: bool, asked: Unit, asks: bool) {
+    let field: u32 = p.focused_field()
+    let chosen: ?Chosen = p.chosen()
+    let unit: Unit
+    if chosen != null && !chosen.is_caret() {
+        // A selection goes as it is, whatever the key would take.
+        unit = Unit.Character
+    } else {
+        unit = asked
+    }
+    let host: u32
+    if field != 0 {
+        host = field
+    } else {
+        host = p.edited_host()
+    }
+    if host != 0 && !p->is_shown(host) {
+        return
+    }
+    let how: String = deletion_name(ahead, unit)
+    if field == 0 {
+        p->delete_rich(mut vm, ahead, unit, how, asks)
+        return
+    }
+    if asks && !p->ask_before_input(mut vm, field, how, null, null, jsvm::NULL) {
+        return
+    }
+    if p.is_fixed(field) || p.focused_field() != field {
+        return
+    }
+    let now: FieldSelection = p.field_selection(field)
+    var start: u32 = now.start
+    var end: u32 = now.end
+    var by = Edit.of_deletion(ahead, unit)
+    by.how = deletion_name(ahead, p.joined_unit(by.typed, unit))
+    if start == end {
+        let units: List<u16> = utf16::from_text(p.field_text(field))
+        if unit == Unit.Character && usize(start) < units.len() && start > 0 {
+            // Within a character the caret stands after it.
+            let whole: usize = segment::grapheme_start(units, usize(start) + 1)
+            if whole < usize(start) {
+                start = u32(segment::grapheme_end(units, whole))
+                end = start
+            }
+        }
+        let place = Position{ node: field, offset: start }
+        if unit == Unit.Character && !ahead {
+            start = u32(deleted_start(units, usize(start)))
+        } else {
+            p->ensure_layout()
+            let to: Position = p.moved(place, ahead, unit, field).to
+            var other: u32 = to.offset
+            if other == start && unit != Unit.Character {
+                // At the edge already: the line break goes.
+                other = p.moved(place, ahead, Unit.Character, field).to.offset
+            }
+            start = math::min(start, other)
+            end = math::max(end, other)
+        }
+    }
+    p->change_field(mut vm, field, start, end, "", by)
+    p->reveal_caret(mut vm)
+}

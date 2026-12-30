@@ -1,0 +1,860 @@
+import charset
+import dom
+import dom::names
+import jsvm
+import std
+import text::utf16
+
+// Sending and resetting forms: what is sent, how it is written, and the events around it.
+
+// One name with its value: a text, or a `File` object.
+pub struct FormEntry {
+    pub name: String,
+    pub text: String,
+    pub file: jsvm::Value = jsvm::UNDEFINED,
+    // Its name, where it is not to be the one of the file itself.
+    pub file_name: String = "",
+}
+
+// Where a form goes: `send_form` takes it from here. `body` counts for `POST` only.
+pub struct FormSending {
+    pub form: u32,
+    pub url: String,
+    pub post: bool,
+    pub body: List<u8>,
+    pub content_type: String,
+    // The value of `target`, "" for the frame itself.
+    pub target: String,
+    // It was sent while the page still loaded: the next one takes its place in the history.
+    pub replaces: bool = false,
+}
+
+fn (p: Page).control_name(node: u32) String {
+    return (p.dom.attribute(node, names::NAME) ?? "").clone()
+}
+
+// Whether it sends its form when it is not switched off.
+pub fn (p: Page).is_submit_button(node: u32) bool {
+    if p.dom.is_html(node, names::BUTTON) {
+        return p.button_type(node) == ButtonType.Submit
+    }
+    if !p.is_input(node) {
+        return false
+    }
+    let kind: InputKind = p.input_kind(node)
+    return kind == InputKind.Submit || kind == InputKind.Image
+}
+
+// The button that Enter in a field presses, 0 for none.
+pub fn (p: Page).default_button(form: u32) u32 {
+    for node in p.controls_of(form, true) {
+        if p.is_submit_button(node) {
+            return node
+        }
+    }
+    return 0
+}
+
+// ---- what is sent -------------------------------------------------------------------------------------------------
+
+// The entries of a form as they are now. No `formdata` event.
+pub fn (p: mut Page)->collect_entries(
+    vm: mut jsvm::Vm,
+    form: u32,
+    submitter: u32,
+) List<FormEntry>!jsvm::Thrown {
+    var out = List<FormEntry>.new()
+    for node in p.controls_of(form, true) {
+        if !p.is_off(node) {
+            try p->collect_control(mut vm, node, submitter, mut out)
+        }
+    }
+    for entry in mut out {
+        entry.name = scalar_text(entry.name.clone())
+        entry.text = scalar_text(entry.text.clone())
+    }
+    return out
+}
+
+fn (p: mut Page)->collect_control(
+    vm: mut jsvm::Vm,
+    node: u32,
+    submitter: u32,
+    out: mut List<FormEntry>,
+) !jsvm::Thrown {
+    let name: String = p.control_name(node)
+    match p.dom.node(node).name {
+        TAG_INPUT => {
+            let kind: InputKind = p.input_kind(node)
+            if kind == InputKind.Image {
+                if node == submitter {
+                    p.collect_place(node, name, mut out)
+                }
+                return
+            }
+            if name == "" {
+                return
+            }
+            match kind {
+                InputKind.Submit => {
+                    p.collect_direction(node, mut out)
+                    if node == submitter {
+                        out->push(FormEntry{ name: own name, text: p.shown_text(node), .. })
+                    }
+                }
+                InputKind.Reset, InputKind.Button => {}
+                InputKind.Checkbox, InputKind.Radio => {
+                    if p.is_checked(node) {
+                        out->push(FormEntry{ name: own name, text: p.field_value(node), .. })
+                    }
+                }
+                InputKind.File => try p->collect_files(mut vm, node, name, mut out)
+                InputKind.Hidden => {
+                    let text: String
+                    if lower_ascii(name) == "_charset_" {
+                        text = "UTF-8"
+                    } else {
+                        text = p.field_value(node)
+                    }
+                    out->push(FormEntry{ name: own name, text: own text, .. })
+                    p.collect_direction(node, mut out)
+                }
+                _ => {
+                    out->push(FormEntry{ name: own name, text: p.field_value(node), .. })
+                    if kind.has_length() {
+                        p.collect_direction(node, mut out)
+                    }
+                }
+            }
+        }
+        TAG_BUTTON => {
+            if node == submitter && name != "" {
+                out->push(FormEntry{ name: own name, text: p.field_value(node), .. })
+            }
+        }
+        TAG_SELECT => {
+            if name == "" {
+                return
+            }
+            for option in p.options_of(node) {
+                if p.option_selected(option) && !p.is_off(option) {
+                    out->push(FormEntry{ name: name.clone(), text: p.option_value(option), .. })
+                }
+            }
+        }
+        TAG_TEXTAREA => {
+            if name != "" {
+                p->ensure_layout()
+                out->push(FormEntry{ name: own name, text: p.sent_text(node), .. })
+                p.collect_direction(node, mut out)
+            }
+        }
+        _ => {
+            if p.is_form_custom(node) {
+                p.collect_custom(node, name, mut out)
+            }
+        }
+    }
+}
+
+// Where in an image button the click was. Where the image was clicked; 0 when it was another one,
+// or none.
+fn (p: Page).collect_place(node: u32, name: String, out: mut List<FormEntry>) {
+    let prefix: String
+    if name == "" {
+        prefix = ""
+    } else {
+        prefix = "${name}."
+    }
+    let x: i32
+    let y: i32
+    if p.input.image == node {
+        x = p.input.image_x
+        y = p.input.image_y
+    } else {
+        x = 0
+        y = 0
+    }
+    out->push(FormEntry{ name: "${prefix}x", text: "${x}", .. })
+    out->push(FormEntry{ name: "${prefix}y", text: "${y}", .. })
+}
+
+fn (p: Page).collect_direction(node: u32, out: mut List<FormEntry>) {
+    let name: ?String = p.dom.attribute(node, names::DIRNAME)
+    if name == null || name == "" {
+        return
+    }
+    out->push(FormEntry{ name: name.clone(), text: p.direction_of(node), .. })
+}
+
+// The text of a textarea, with the line ends of its wrapping when it asks for them.
+fn (p: Page).sent_text(node: u32) String {
+    let text: String = p.field_value(node)
+    if lower_ascii(p.dom.attribute(node, names::WRAP) ?? "") != "hard" {
+        return text
+    }
+    if p.text_box(node) == 0 {
+        return text
+    }
+    let units: List<u16> = utf16::from_text(text)
+    var out = List<u16>.new()
+    var from: u32 = 0
+    for usize(from) < units.len() {
+        let end: u32 = p.line_around(Position{ node: node, offset: from }).end.offset
+        if end <= from && units[usize(from)] != u16('\n') {
+            break
+        }
+        for i in from..<end {
+            out->push(units[usize(i)])
+        }
+        from = end
+        if usize(from) < units.len() {
+            out->push(u16('\n'))
+            if units[usize(from)] == u16('\n') {
+                from += 1
+            }
+        }
+    }
+    return utf16::to_text(out)
+}
+
+// Fires `formdata` with the object that holds the entries, and gives what listeners left in it.
+// Without listeners no object is made. Until then the form can't be asked for its entries again.
+fn (p: mut Page)->entries_to_send(
+    vm: mut jsvm::Vm,
+    form: u32,
+    submitter: u32,
+) List<FormEntry>!jsvm::Thrown {
+    p.input.collecting->push(form)
+    let entries: List<FormEntry>!jsvm::Thrown = p->entries_told(mut vm, form, submitter)
+    p.input.collecting->keep_where(fn(it: u32) bool {
+        return it != form
+    })
+    if entries.error != null {
+        return entries.error
+    }
+    return entries
+}
+
+fn (p: mut Page)->entries_told(
+    vm: mut jsvm::Vm,
+    form: u32,
+    submitter: u32,
+) List<FormEntry>!jsvm::Thrown {
+    let entries: List<FormEntry> = try p->collect_entries(mut vm, form, submitter)
+    let kind: u32 = p.input.names.formdata
+    if p.listeners.count(kind) == 0 {
+        return entries
+    }
+    let data: jsvm::Value = p->form_data_object(mut vm, entries)
+    try p->announce_form_data(mut vm, form, data)
+    return p.form_data_entries(vm, data)
+}
+
+fn (p: mut Page)->announce_form_data(vm: mut jsvm::Vm, form: u32, data: jsvm::Value) !jsvm::Thrown {
+    let e: u32 = p->make_event(CLASS_FORM_DATA_EVENT, p.input.names.formdata, EVENT_BUBBLES)
+    p.dom_events->at(e).value = data
+    p.dom_events->at(e).trusted = true
+    p->dispatch(mut vm, e, Target.node(form))
+}
+
+// For `new FormData(form, submitter)` in lib/: an array of names and values.
+pub fn (p: mut Page)->internals_form_entries(
+    vm: mut jsvm::Vm,
+    form: dom::NodeId,
+    submitter: jsvm::Value,
+) jsvm::Value!jsvm::Thrown {
+    let button: u32 = p.node_in(vm, submitter)
+    let entries: List<FormEntry> = try p->collect_entries(mut vm, form, button)
+    var out = List<jsvm::Value>.new()
+    for entry in entries {
+        let value: jsvm::Value
+        if entry.file.is_undefined() {
+            value = vm->string(entry.text)
+        } else {
+            value = entry.file
+        }
+        let name: jsvm::Value = vm->string(entry.name)
+        out->push(vm->array([name, value]))
+    }
+    return vm->array(out)
+}
+
+// After it has filled itself: `formdata` with the object at the form.
+pub fn (p: mut Page)->internals_fire_form_data(
+    vm: mut jsvm::Vm,
+    form: dom::NodeId,
+    data: jsvm::Value,
+) !jsvm::Thrown {
+    try p->announce_form_data(mut vm, form, data)
+}
+
+// ---- how it is written ----------------------------------------------------------------------------------------------
+
+fn push_crlf(out: mut String, text: String) {
+    out->append(normal_lines(text).replace_all("\n", "\r\n"))
+}
+
+const HEX_UPPER: String = "0123456789ABCDEF"
+
+// The encoding of addresses and of plain forms: letters, digits and `*-._` stay, a space is `+`.
+pub fn push_form_encoded(out: mut String, text: String) {
+    for b in text.bytes() {
+        if is_alphanumeric(b) || b == '*' || b == '-' || b == '.' || b == '_' {
+            out->push(b)
+        } else if b == ' ' {
+            out->push('+')
+        } else {
+            push_percent(mut out, b)
+        }
+    }
+}
+
+fn push_percent(out: mut String, b: u8) {
+    out->push('%')
+    out->push(HEX_UPPER[usize(b >> 4)])
+    out->push(HEX_UPPER[usize(b & 15)])
+}
+
+// What the form writes in: the first encoding of `accept-charset` that there is, or the document's.
+fn (p: Page).form_encoding(form: u32) charset::Encoding {
+    for label in ascii_words(p.dom.attribute(form, p.dom.atoms.find("accept-charset")) ?? "") {
+        let known: ?charset::Encoding = charset::find(label)
+        if known == charset::REPLACEMENT {
+            // It is written as UTF-8, and still called by its name.
+            return charset::REPLACEMENT
+        }
+        if known != null {
+            return charset::output_encoding(known)
+        }
+    }
+    return p.own_encoding()
+}
+
+// The bytes of a text in the form's encoding, still called text: what follows only looks at ASCII.
+fn written_in(encoding: charset::Encoding, text: String) String {
+    if encoding == charset::UTF_8 {
+        return text.clone()
+    }
+    var out = ""
+    for b in charset::encode(encoding, text, false) {
+        out->push(b)
+    }
+    return out
+}
+
+// The entries as the form's encoding writes them; a hidden field called `_charset_` tells which one
+// that is.
+fn (p: Page).entries_in(
+    vm: jsvm::Vm,
+    encoding: charset::Encoding,
+    entries: []FormEntry,
+) List<FormEntry> {
+    var out = List<FormEntry>.new()
+    for entry in entries {
+        var text: String = written_in(encoding, entry.text)
+        if entry.name == "_charset_" && entry.text == "UTF-8" {
+            text = charset::document_name(encoding)
+        }
+        let file_name: String
+        if entry.file.is_undefined() {
+            file_name = ""
+        } else {
+            file_name = written_in(encoding, p.name_of_file(vm, entry.file))
+        }
+        out->push(
+            FormEntry{
+                name: written_in(encoding, entry.name),
+                text: own text,
+                file: entry.file,
+                file_name: own file_name,
+            },
+        )
+    }
+    return out
+}
+
+// A file is sent by its name outside `multipart/form-data`.
+fn (p: Page).entry_text(vm: jsvm::Vm, entry: FormEntry) String {
+    if entry.file.is_undefined() {
+        return entry.text.clone()
+    }
+    if entry.file_name != "" {
+        return entry.file_name.clone()
+    }
+    return p.name_of_file(vm, entry.file)
+}
+
+fn (p: Page).encode_plainly(vm: jsvm::Vm, entries: []FormEntry) String {
+    var out = ""
+    for entry in entries {
+        if out != "" {
+            out->append("&")
+        }
+        var name = ""
+        push_crlf(mut name, entry.name)
+        push_form_encoded(mut out, name)
+        out->append("=")
+        var text = ""
+        push_crlf(mut text, p.entry_text(vm, entry))
+        push_form_encoded(mut out, text)
+    }
+    return out
+}
+
+fn (p: Page).encode_as_text(vm: jsvm::Vm, entries: []FormEntry) String {
+    var out = ""
+    for entry in entries {
+        push_crlf(mut out, entry.name)
+        out->append("=")
+        push_crlf(mut out, p.entry_text(vm, entry))
+        out->append("\r\n")
+    }
+    return out
+}
+
+// ---- sending ----------------------------------------------------------------------------------------------------------
+
+// A user or `requestSubmit` sends the form: validation, then `submit`, then away with it. `by_key`
+// presses no button but lets the form find one.
+pub fn (p: mut Page)->submit_form(vm: mut jsvm::Vm, form: u32, submitter: u32) {
+    if p.input.submitting.contains(form) {
+        return
+    }
+    if !p.dom.node(form).connected {
+        p->warn("Form submission canceled because the form is not connected")
+        return
+    }
+    p.input.submitting->push(form)
+    let went: bool = p->prepare_submission(mut vm, form, submitter)
+    p.input.submitting->keep_where(fn(it: u32) bool {
+        return it != form
+    })
+    if went {
+        p->unsend_form(form)
+        p->send_now(mut vm, form, submitter)
+    }
+}
+
+fn (p: mut Page)->prepare_submission(vm: mut jsvm::Vm, form: u32, submitter: u32) bool {
+    for node in p.controls_of(form, true) {
+        if p.is_input(node) || p.is_text_area(node) || p.is_select(node) {
+            p->touch(node).touched = true
+            p->refresh_control(node)
+        }
+    }
+    let unchecked: bool = (
+        p.dom.has_attribute(form, names::NOVALIDATE)
+        || (submitter != 0 && p.dom.has_attribute(submitter, names::FORMNOVALIDATE))
+    )
+    if !unchecked && !p->check_form(mut vm, form, true) {
+        return false
+    }
+    let e: u32 = p->make_event(CLASS_SUBMIT_EVENT, p.input.names.submit, EVENT_CANCELABLE)
+    if submitter != 0 {
+        p.dom_events->at(e).value = p->wrap_node(mut vm, submitter)
+    }
+    p.dom_events->at(e).trusted = true
+    return p->dispatch(mut vm, e, Target.node(form))
+}
+
+// `form.submit()`, and what follows a `submit` event that nobody canceled.
+fn (p: mut Page)->send_now(vm: mut jsvm::Vm, form: u32, submitter: u32) {
+    if !p.dom.node(form).connected {
+        p->warn("Form submission canceled because the form is not connected")
+        return
+    }
+    if p.input.collecting.contains(form) {
+        p->warn("Form submission canceled because the form is constructing entry list")
+        return
+    }
+    let method: String = p.sent_attribute(form, submitter, names::METHOD, names::FORMMETHOD)
+    if method == "dialog" {
+        p->submit_dialog(mut vm, form, submitter)
+        return
+    }
+    let entries: List<FormEntry>!jsvm::Thrown = p->entries_to_send(mut vm, form, submitter)
+    if entries.error != null {
+        p->report_thrown(mut vm, entries.error)
+        return
+    }
+    if !p.dom.node(form).connected {
+        p->warn("Form submission canceled because the form is not connected")
+        return
+    }
+    let encoding: charset::Encoding = p.form_encoding(form)
+    let sending: ?FormSending
+    if encoding == charset::UTF_8 {
+        sending = p->write_sending(vm, form, submitter, method, entries)
+    } else {
+        sending = p->write_sending(vm, form, submitter, method, p.entries_in(vm, encoding, entries))
+    }
+    if sending != null {
+        p->send_form(mut vm, own sending)
+    }
+}
+
+// An attribute of the form that the button may overrule, in lower case.
+fn (p: Page).sent_attribute(form: u32, submitter: u32, name: u32, button_name: u32) String {
+    if submitter != 0 {
+        let own_word: ?String = p.dom.attribute(submitter, button_name)
+        if own_word != null {
+            return lower_ascii(own_word)
+        }
+    }
+    return lower_ascii(p.dom.attribute(form, name) ?? "")
+}
+
+fn (p: mut Page)->write_sending(
+    vm: jsvm::Vm,
+    form: u32,
+    submitter: u32,
+    method: String,
+    entries: []FormEntry,
+) ?FormSending {
+    var url: String = p.action_url(form, names::ACTION)
+    if submitter != 0 && p.dom.has_attribute(submitter, names::FORMACTION) {
+        url = p.action_url(submitter, names::FORMACTION)
+    }
+    var target: String = (p.dom.attribute(form, names::TARGET) ?? "").clone()
+    if submitter != 0 && p.dom.has_attribute(submitter, names::FORMTARGET) {
+        target = (p.dom.attribute(submitter, names::FORMTARGET) ?? "").clone()
+    }
+    if target == "" {
+        target = p.base_target()
+    }
+    if method != "post" {
+        // The query of the address gives way to the entries; what follows `#` too.
+        let query: String = p.encode_plainly(vm, entries)
+        let bare: String = without_after(without_after(url, "#"), "?")
+        return FormSending{
+            form: form,
+            url: "${bare}?${query}",
+            post: false,
+            body: List<u8>.new(),
+            content_type: "",
+            target: own target,
+            ..
+        }
+    }
+    match p.sent_attribute(form, submitter, names::ENCTYPE, names::FORMENCTYPE) {
+        "multipart/form-data" => {
+            let body: FormBody = p->encode_parts(vm, entries)
+            return FormSending{
+                form: form,
+                url: own url,
+                post: true,
+                body: body.bytes.clone(),
+                content_type: "multipart/form-data; boundary=${body.boundary}",
+                target: own target,
+                ..
+            }
+        }
+        "text/plain" => {
+            return FormSending{
+                form: form,
+                url: own url,
+                post: true,
+                body: List<u8>.from(p.encode_as_text(vm, entries).bytes()),
+                content_type: "text/plain",
+                target: own target,
+                ..
+            }
+        }
+        _ => {
+            return FormSending{
+                form: form,
+                url: own url,
+                post: true,
+                body: List<u8>.from(p.encode_plainly(vm, entries).bytes()),
+                content_type: PLAIN_ENCODING,
+                target: own target,
+                ..
+            }
+        }
+    }
+}
+
+fn without_after(text: String, mark: String) String {
+    let parts: ?std::Cut = text.cut(mark)
+    if parts == null {
+        return text.clone()
+    }
+    return parts.before.clone()
+}
+
+pub struct FormBody {
+    pub boundary: String,
+    pub bytes: List<u8>,
+}
+
+fn push_escaped_name(out: mut String, text: String) {
+    out->append(text.replace_all("\n", "%0A").replace_all("\r", "%0D").replace_all("\"", "%22"))
+}
+
+// `multipart/form-data`, also for a `FormData` that `fetch` sends.
+pub fn (p: mut Page)->encode_parts(vm: jsvm::Vm, entries: []FormEntry) FormBody {
+    let boundary: String = p->form_boundary()
+    var out = List<u8>.new()
+    for entry in entries {
+        var name = ""
+        push_crlf(mut name, entry.name)
+        var head: String = "--${boundary}\r\nContent-Disposition: form-data; name=\""
+        push_escaped_name(mut head, name)
+        head->append("\"")
+        if entry.file.is_undefined() {
+            head->append("\r\n\r\n")
+            push_crlf(mut head, entry.text)
+            out->append(List<u8>.from(head.bytes()))
+        } else {
+            head->append("; filename=\"")
+            push_escaped_name(mut head, p.entry_text(vm, entry))
+            var kind: String = p.type_of_file(vm, entry.file)
+            if kind == "" {
+                kind = "application/octet-stream"
+            }
+            head->append("\"\r\nContent-Type: ${kind}\r\n\r\n")
+            out->append(List<u8>.from(head.bytes()))
+            out->append(p.file_bytes(vm, entry.file))
+        }
+        out->append(List<u8>.from("\r\n".bytes()))
+    }
+    out->append(List<u8>.from("--${boundary}--\r\n".bytes()))
+    return FormBody{ boundary: own boundary, bytes: own out }
+}
+
+const BOUNDARY_LETTERS: String = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789AB"
+
+fn (p: mut Page)->form_boundary() String {
+    var out = "----WebKitFormBoundary"
+    for _ in 0..<16 {
+        out->push(BOUNDARY_LETTERS[p.dice->below(usize(64))])
+    }
+    return out
+}
+
+// ---- Enter in a field --------------------------------------------------------------------------------------------------
+
+// Whether a field alone in its form sends it on Enter.
+fn (p: Page).triggers_submission(node: u32) bool {
+    if !p.is_input(node) {
+        return false
+    }
+    return p.input_kind(node).is_text()
+}
+
+pub fn (p: mut Page)->submit_implicitly(
+    vm: mut jsvm::Vm,
+    form: u32,
+    modifiers: u32,
+    from_field: bool,
+) {
+    var fields: u32 = 0
+    for node in p.controls_of(form, true) {
+        if p.is_submit_button(node) {
+            if !p.is_off(node) {
+                p->click_by_key(mut vm, node, modifiers)
+                return
+            }
+            if from_field {
+                // The first button is switched off: nothing happens.
+                return
+            }
+        } else if p.triggers_submission(node) {
+            fields += 1
+        }
+    }
+    if from_field && fields == 1 {
+        p->submit_form(mut vm, form, 0)
+    }
+}
+
+// ---- members of HTMLFormElement ------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->html_form_element_submit(vm: mut jsvm::Vm, this: dom::NodeId) {
+    p->send_now(mut vm, this, 0)
+}
+
+pub fn (p: mut Page)->html_form_element_request_submit(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    submitter: dom::NodeId,
+    where: u32,
+) !jsvm::Thrown {
+    if submitter != 0 {
+        if !p.is_submit_button(submitter) {
+            return p->fail_type(mut vm, where, "The specified element is not a submit button.")
+        }
+        if p.form_of(submitter) != this {
+            return p->fail(
+                mut vm,
+                where,
+                "NotFoundError",
+                "The specified element is not owned by this form element.",
+            )
+        }
+    }
+    p->submit_form(mut vm, this, submitter)
+}
+
+pub fn (p: mut Page)->html_form_element_reset(vm: mut jsvm::Vm, this: dom::NodeId) {
+    for node in p->reset_form(mut vm, this) {
+        p->call_custom(mut vm, node, CUSTOM_FORM_RESET, List<jsvm::Value>.new())
+    }
+}
+
+// Gives the custom elements that have yet to hear of it, now that the other controls are as they
+// were.
+pub fn (p: mut Page)->reset_form(vm: mut jsvm::Vm, form: u32) List<u32> {
+    var custom = List<u32>.new()
+    if p.input.resetting.contains(form) {
+        return custom
+    }
+    p.input.resetting->push(form)
+    let kind: u32 = p.input.names.reset
+    let went: bool = p->fire(mut vm, Target.node(form), CLASS_EVENT, kind, EVENT_CANCELABLE)
+    if went {
+        for node in p.controls_of(form, true) {
+            if p.is_form_custom(node) {
+                custom->push(node)
+            } else {
+                p->reset_control(node)
+            }
+        }
+    }
+    p.input.resetting->keep_where(fn(it: u32) bool {
+        return it != form
+    })
+    return custom
+}
+
+// Gives a control what its attributes say.
+pub fn (p: mut Page)->reset_control(node: u32) {
+    match p.dom.node(node).name {
+        TAG_INPUT => {
+            if p.input_kind(node).value_mode() == ValueMode.Filename {
+                p->clear_files(node)
+            }
+            let state: ?Control = p.control(node)
+            if state == null {
+                // A date may still be written halfway.
+                p->renew_segments(node)
+                return
+            }
+            let on: bool = p.dom.has_attribute(node, names::CHECKED)
+            p->put_checked(node, on)
+            p->reset_value(node)
+            p->clamp_field_selection(node, dom::utf16_length(p.field_value(node)))
+        }
+        TAG_TEXTAREA => {
+            if p.control(node) != null {
+                p->reset_value(node)
+                let length: u32 = dom::utf16_length(p.field_value(node))
+                p->put_field_selection(node, length, length, FieldDirection.Forward)
+            }
+        }
+        TAG_SELECT => p->reset_select(node)
+        TAG_OUTPUT => {
+            if p.input.controls.contains(node) {
+                let text: String = p.html_output_element_default_value(node)
+                p.input.controls->remove(node)
+                p->replace_children_with_text(node, text)
+            }
+        }
+        _ => {}
+    }
+}
+
+fn (p: mut Page)->reset_value(node: u32) {
+    let before: String = p.field_text(node)
+    let it: mut Control = mut p->touch(node)
+    it.dirty = false
+    it.raw = null
+    it.value = ""
+    it.typed = false
+    it.touched = false
+    it.dirty_checked = false
+    it.before_edit = null
+    if p.field_text(node) != before {
+        p->touch(node).rewrites += 1
+    }
+    p->renew_segments(node)
+    p->field_changed(node)
+    p->refresh_control(node)
+}
+
+fn (p: mut Page)->reset_select(select: u32) {
+    p->settled(select)
+    p->touch(select).touched = false
+    for option in p.options_of(select) {
+        let on: bool = p.dom.has_attribute(option, names::SELECTED)
+        let it: mut Control = mut p->touch(option)
+        it.dirty_checked = false
+        it.checked = on
+    }
+    p->choose_default(select)
+}
+
+// ---- small readings ---------------------------------------------------------------------------------------------------------
+
+// The `target` that `<base>` gives forms and links without one.
+fn (p: Page).base_target() String {
+    var at: u32 = p.dom.document_element(p.document)
+    for at != 0 {
+        if p.dom.is_html(at, names::BASE) {
+            let target: ?String = p.dom.attribute(at, names::TARGET)
+            if target != null {
+                return target.clone()
+            }
+        }
+        // `<base>` counts in the head only.
+        if p.dom.is_html(at, names::BODY) {
+            return ""
+        }
+        at = p.dom.next_in_tree(at, p.document)
+    }
+    return ""
+}
+
+// "ltr" or "rtl", from the nearest `dir`.
+fn (p: Page).direction_of(node: u32) String {
+    var at: u32 = node
+    for at != 0 {
+        match lower_ascii(p.dom.attribute(at, names::DIR) ?? "") {
+            "ltr" => return "ltr"
+            "rtl" => return "rtl"
+            "auto" => {
+                let text: String
+                if p.is_text_field(at) {
+                    text = p.field_value(at)
+                } else {
+                    text = p.dom.text_content(at)
+                }
+                if starts_right_to_left(text) {
+                    return "rtl"
+                }
+                return "ltr"
+            }
+            _ => {}
+        }
+        at = p.dom.node(at).parent
+    }
+    return "ltr"
+}
+
+// Whether the first letter with a direction is one of the scripts that run to the left.
+fn starts_right_to_left(text: String) bool {
+    for unit in utf16::from_text(text) {
+        match unit {
+            0x0590..=0x08FF, 0xFB1D..=0xFDFF, 0xFE70..=0xFEFF => return true
+            // The first halves of what lies beyond: 10800 to 10FFF and 1E800 to 1EFFF.
+            0xD802..=0xD803, 0xD83A..=0xD83B => return true
+            0x41..=0x5A, 0x61..=0x7A, 0xC0..=0x02B8, 0x0370..=0x058F, 0x0900..=0x1FFF => {
+                return false
+            }
+            0x2C00..=0xD7FF, 0xD800..=0xD801, 0xD804..=0xD834, 0xF900..=0xFAFF => return false
+            _ => {}
+        }
+    }
+    return false
+}

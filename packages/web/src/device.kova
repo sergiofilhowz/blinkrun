@@ -1,0 +1,194 @@
+import jsvm
+import net::chromium
+
+// What a page asks about the device it is on. `lib/device.js` has the classes that need no state
+// here.
+
+const DEVICE_FILE: String = "device.js"
+
+// `EventState.source` of the browser's own events. All others are handles of
+// `InputDeviceCapabilities`.
+const SOURCE_STILL: u32 = 0xFFFF_FFFE
+
+const SOURCE_TOUCH: u32 = 0xFFFF_FFFF
+
+pub struct DeviceState {
+    // Whether each `InputDeviceCapabilities` fires touches.
+    pub capabilities: Slab<bool>,
+    // Those of the browser's own events: of what fires none, and of what fires touches.
+    pub shared: [2]u32,
+}
+
+pub fn DeviceState.new() DeviceState {
+    return DeviceState{ capabilities: Slab<bool>.new(), shared: [0, 0] }
+}
+
+pub fn (p: mut Page)->new_input_device_capabilities(init: InputDeviceCapabilitiesInit) u32 {
+    return p.device.capabilities->add(CLASS_INPUT_DEVICE_CAPABILITIES, init.fires_touch_events)
+}
+
+pub fn (p: mut Page)->wrap_input_device_capabilities(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.device.capabilities->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_input_device_capabilities(handle: u32) {
+    p.device.capabilities->remove(handle)
+    for shared in mut p.device.shared {
+        if shared == handle {
+            shared.* = 0
+        }
+    }
+}
+
+pub fn (p: Page).input_device_capabilities_fires_touch_events(this: u32) bool {
+    return p.device.capabilities.at(this)
+}
+
+pub fn (p: mut Page)->ui_event_source_capabilities(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    let source: u32 = p.dom_events.at(this).source
+    if source == 0 {
+        return jsvm::NULL
+    }
+    if source < SOURCE_STILL {
+        return p->wrap_input_device_capabilities(mut vm, source)
+    }
+    let i = usize(source - SOURCE_STILL)
+    if p.device.shared[i] == 0 {
+        p.device.shared[i] = p.device.capabilities->add(
+            CLASS_INPUT_DEVICE_CAPABILITIES,
+            source == SOURCE_TOUCH,
+        )
+    }
+    return p->wrap_input_device_capabilities(mut vm, p.device.shared[i])
+}
+
+// An event that a script made keeps the object it was given.
+fn (p: Page).mark_source(marker: mut jsvm::Marker, source: u32) {
+    if source != 0 && source < SOURCE_STILL {
+        marker->mark(p.device.capabilities.object(source))
+    }
+}
+
+// ---- options of the context --------------------------------------------------------------------------------------------------
+
+const NEEDS_TOUCH: u8 = 1
+
+const NEEDS_MOBILE: u8 = 2
+
+// Gives the page what Chromium's pages have only with `hasTouch` or `isMobile`, behind all other
+// members.
+fn (p: mut Page)->add_optional_members(vm: mut jsvm::Vm) {
+    var options: u8 = 0
+    if p.options.touch {
+        options |= NEEDS_TOUCH
+    }
+    if p.options.mobile {
+        options |= NEEDS_MOBILE
+    }
+    if options == 0 {
+        return
+    }
+    for i, member in OPTIONAL_MEMBERS {
+        if (OPTIONAL_NEEDS[i] & options) == 0 {
+            continue
+        }
+        let class: u32 = u32(MEMBER_CLASSES[usize(member)])
+        let on: jsvm::Value
+        if class == CLASS_WINDOW {
+            on = p.realm.global
+        } else {
+            on = p.realm.prototypes[usize(class)]
+        }
+        let done: !jsvm::Thrown = p->install_member(mut vm, u32(member), on, on)
+        if done.error != null {
+            p->report_thrown(mut vm, done.error)
+        }
+    }
+}
+
+pub fn (p: Page).navigator_max_touch_points() i32 {
+    if p.options.touch {
+        return 1
+    }
+    return 0
+}
+
+// ---- how it is held ---------------------------------------------------------------------------------------------------------------
+
+// A phone that lies on its side. Other screens never turn, whatever their size.
+fn (p: Page).is_turned() bool {
+    return p.options.mobile && p.options.screen.width > p.options.screen.height
+}
+
+pub fn (p: Page).screen_orientation_type() String {
+    if p.options.mobile && !p.is_turned() {
+        return "portrait-primary"
+    }
+    return "landscape-primary"
+}
+
+pub fn (p: Page).screen_orientation_angle() u32 {
+    if p.is_turned() {
+        return 90
+    }
+    return 0
+}
+
+pub fn (p: Page).window_orientation() i32 {
+    return i32(p.screen_orientation_angle())
+}
+
+fn (p: mut Page)->tell_turned(vm: mut jsvm::Vm) {
+    p->fire_named(mut vm, WINDOW_TARGET, "orientationchange", EVENT_PLAIN)
+    p->checkpoint(mut vm)
+    let screen = Target{ class: CLASS_SCREEN_ORIENTATION, handle: 1 }
+    p->fire_named(mut vm, screen, "change", EVENT_PLAIN)
+    p->checkpoint(mut vm)
+}
+
+// Another size of the window, and of the screen with it: `setViewportSize`.
+pub fn (t: mut Tab)->set_viewport(size: Size) {
+    if t.page.window_size() == size && t.page.options.screen == size {
+        return
+    }
+    let was_turned: bool = t.page.is_turned()
+    if t.page.phone == null {
+        t.page.options.viewport = size
+    } else {
+        t.page->turn_phone(size)
+    }
+    t.page->for_all(mut t.vm, fn(p: mut Page, _: mut jsvm::Vm) {
+        p.options.screen = size
+    })
+    t.page->viewport_changed()
+    if t.page.is_turned() != was_turned {
+        t->for_all(Page.tell_turned)
+    }
+}
+
+// ---- the navigator -----------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->navigator_user_agent_data(vm: mut jsvm::Vm) jsvm::Value!jsvm::Thrown {
+    var who: chromium::Identity = chromium::Identity.headless()
+    if p.options.user_agent != "" {
+        who->disguise(p.options.user_agent, p.options.mobile)
+    }
+    let user_agent: jsvm::Value = vm->string(p.options.user_agent)
+    let platform: jsvm::Value = vm->string(who.platform)
+    let args: [3]jsvm::Value = [user_agent, jsvm::Value.boolean(who.is_mobile), platform]
+    return try p->call_library(mut vm, DEVICE_FILE, "agentData", args)
+}
+
+pub fn (p: mut Page)->worker_navigator_user_agent_data(vm: mut jsvm::Vm) jsvm::Value!jsvm::Thrown {
+    return try p->navigator_user_agent_data(mut vm)
+}
+
+pub fn (p: mut Page)->navigator_virtual_keyboard(vm: mut jsvm::Vm) jsvm::Value!jsvm::Thrown {
+    return try p->call_library(mut vm, DEVICE_FILE, "keyboardOf", [])
+}
+
+pub fn (p: mut Page)->navigator_get_installed_related_apps(
+    vm: mut jsvm::Vm,
+) jsvm::Value!jsvm::Thrown {
+    return try p->call_library(mut vm, DEVICE_FILE, "relatedApps", [])
+}

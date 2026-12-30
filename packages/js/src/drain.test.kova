@@ -1,0 +1,141 @@
+import std::math
+import std::testing
+
+// Microtasks that make others without end: what they leave behind goes while they run.
+
+// Runs a script and its microtasks as a host does, and gives the most bytes that the heap had. The
+// host has an object in a variable meanwhile that nothing else leads to.
+fn peak_of(source: String, strain: u32) usize!Thrown {
+    var vm: Vm = small_realm()
+    var h: TestHost = TestHost.new()
+    let g: Value = vm.global()
+    vm->method(g, "log", HOST_NATIVES, 1)
+    vm->method(g, "queue", HOST_NATIVES + 10, 1)
+    vm->set_strain(strain)
+    let code: Code!SyntaxError = compile(source, "test.js", Options{ .. })
+    if code.error != null {
+        panic("${code.error.message}")
+    }
+    let ran: Value!Thrown = vm->run_script(mut h, code)
+    testing::expect(ran.error == null)
+    let held: Value = vm->object()
+    let name: Key = vm->key("text")
+    let text: Value = vm->string("only the host knows")
+    try vm->set(mut h, held, name, text)
+    var most: usize = 0
+    var collected: u32 = 0
+    for vm.has_jobs() {
+        let r: !Thrown = vm->run_some_jobs(mut h)
+        testing::expect(r.error == null)
+        if vm.heap_bytes() > most {
+            most = vm.heap_bytes()
+        }
+        if vm.wants_collection() && vm->collect_within(mut h) {
+            collected += 1
+        }
+    }
+    let still: Value = try vm->get(mut h, held, name)
+    testing::expect(vm.text(still) == "only the host knows")
+    testing::expect(h.log.len() == 1)
+    testing::expect(h.log[0] == "done")
+    // A collection between tasks is a whole one again.
+    vm->collect(mut h)
+    testing::expect(vm.heap_bytes() < 2_000_000)
+    testing::expect(collected > 1)
+    return most
+}
+
+const AWAITS: String = "let n = 0; (async () => { while (n < 2000000) { await { n }; n++ } log('done') })(); (async () => { while (n < 2000000) await 0 })()"
+
+const PROMISES: String = "let n = 0; async function step() { await 0; if (++n < 1000000) step(); else log('done') } step()"
+
+const CALLS: String = "let n = 0; const step = () => { const o = { n, list: [n] }; if (++n < 2000000) queue(() => { o.list.length; step() }); else log('done') }; step()"
+
+test "endless microtasks don't fill the heap" {
+    for source in [AWAITS, PROMISES, CALLS] {
+        let most: usize = try peak_of(source, 0)
+        testing::expect(most < 100_000_000)
+    }
+}
+
+test "what the host holds stays while microtasks run" {
+    for source in [AWAITS, PROMISES, CALLS] {
+        let short: String = source.replace_all("000000", "000")
+        let most: usize = try peak_of(short, 500)
+        testing::expect(most < 4_000_000)
+    }
+}
+
+test "shapes come and go while microtasks run" {
+    // The table of the children of `{ a }` was there before, gets some more and then makes room for
+    // a larger one: how many there are at first decides when.
+    for before in 1..<9 {
+        let source = "const base = []; for (let i = 0; i < ${before}; i++) { const o = { a: 1 }; o['before' + i] = i; base[i] = o } let n = 0; const step = () => { const o = { a: 1 }; o['p' + n] = n; if (++n < 1000) queue(step); else log('done') }; step()"
+        let most: usize = try peak_of(source, 300)
+        testing::expect(most < 10_000_000)
+    }
+}
+
+test "what the host makes between two rounds of microtasks stays" {
+    var vm: Vm = small_realm()
+    var h: TestHost = TestHost.new()
+    let g: Value = vm.global()
+    vm->method(g, "queue", HOST_NATIVES + 10, 1)
+    vm->set_strain(200)
+    let code: Code!SyntaxError = compile(
+        "(() => { let n; const step = () => { const o = { n }; if (--n > 0) queue(step) }; return () => { n = 70; queue(step) } })()",
+        "test.js",
+        Options{ .. },
+    )
+    if code.error != null {
+        panic("${code.error.message}")
+    }
+    let begin: Value = try vm->run_script(mut h, code)
+    h.kept->push(begin)
+    let name: Key = vm->key("text")
+    for round in 0..<200 {
+        let held: Value = vm->object()
+        try vm->set(mut h, held, name, Value.int(i32(round)))
+        try vm->call(mut h, begin, UNDEFINED, [])
+        for vm.has_jobs() {
+            try vm->run_some_jobs(mut h)
+            if vm.wants_collection() && vm->collect_within(mut h) {}
+        }
+        let still: Value = try vm->get(mut h, held, name)
+        testing::expect(still == Value.int(i32(round)))
+    }
+}
+
+// As a host does that takes one event after the other: a collection within microtasks when one is
+// wanted there, a whole one between two events.
+test "the garbage of many short rounds of microtasks goes" {
+    var vm: Vm = small_realm()
+    var h: TestHost = TestHost.new()
+    let g: Value = vm.global()
+    vm->method(g, "queue", HOST_NATIVES + 10, 1)
+    let code: Code!SyntaxError = compile(
+        "() => { const fill = () => { for (let i = 0; i < 30000; i++) ({ i, list: [i] }) }; for (let i = 0; i < 12; i++) queue(fill) }",
+        "test.js",
+        Options{ .. },
+    )
+    if code.error != null {
+        panic("${code.error.message}")
+    }
+    let round: Value = try vm->run_script(mut h, code)
+    h.kept->push(round)
+    var most: usize = 0
+    for _ in 0..<40 {
+        try vm->call(mut h, round, UNDEFINED, [])
+        for vm.has_jobs() {
+            if vm.wants_collection() && vm->collect_within(mut h) {}
+            try vm->run_some_jobs(mut h)
+        }
+        most = math::max(most, vm.heap_bytes())
+        if vm.wants_collection() {
+            vm->collect(mut h)
+        }
+    }
+    testing::expect(most < 70_000_000)
+    // Nor does the heap go further each time.
+    testing::expect(vm.cells.bytes.len() < 80_000_000)
+}

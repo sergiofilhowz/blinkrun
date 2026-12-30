@@ -1,0 +1,286 @@
+import dom
+import std::testing
+
+fn round_trip(text: String) String {
+    var d: dom::Dom = dom::Dom.new()
+    let document: NodeId = d->create_document(true)
+    parse(mut d, document, text, true)
+    return serialize(d, document, true, true, false)
+}
+
+test "a document is parsed and written" {
+    let text: String = round_trip(
+        "<!doctype html><title>a&amp;b</title><p class='x y' id=q>1<b>2</p>3",
+    )
+    testing::expect(
+        text
+        == "<!DOCTYPE html><html><head><title>a&amp;b</title></head><body><p class=\"x y\" id=\"q\">1<b>2</b></p><b>3</b></body></html>",
+    )
+}
+
+test "attributes and texts are escaped as Chromium does" {
+    let text: String = round_trip("<a title='<&quot;>&nbsp;'>&lt;\"&nbsp;</a><script>1<2</script>")
+    testing::expect(
+        text.contains("<a title=\"&lt;&quot;&gt;&nbsp;\">&lt;\"&nbsp;</a><script>1<2</script>"),
+    )
+}
+
+test "the parser stops at each script and takes text there" {
+    var d: dom::Dom = dom::Dom.new()
+    let document: NodeId = d->create_document(true)
+    var parser: Parser = Parser.new(document, true)
+    parser->write("<body>a<script>x</script>c")
+    let step: Step = parser->run(mut d)
+    match step {
+        Step.Script => testing::expect(d.text_content(step.node) == "x")
+        _ => panic("expected a script")
+    }
+    parser->insert("<i>b</i>")
+    testing::expect(parser->run(mut d) == Step.NeedInput)
+    parser->finish()
+    testing::expect(parser->run(mut d) == Step.Done)
+    testing::expect(
+        serialize(d, document, true, true, false)
+        == "<html><head></head><body>a<script>x</script><i>b</i>c</body></html>",
+    )
+}
+
+test "a fragment knows its context" {
+    var d: dom::Dom = dom::Dom.new()
+    let document: NodeId = d->create_document(true)
+    let row: NodeId = d->create_element(document, dom::Namespace.Html, TR)
+    let fragment: NodeId = parse_fragment(mut d, row, "<td>1<td>2", true, false)
+    d->append(row, fragment)
+    testing::expect(serialize(d, row, false, true, false) == "<tr><td>1</td><td>2</td></tr>")
+}
+
+test "a declarative shadow root is attached and slots its host's children" {
+    var d: dom::Dom = dom::Dom.new()
+    let document: NodeId = d->create_document(true)
+    parse(
+        mut d,
+        document,
+        "<div id=h><template shadowrootmode=open><b><slot></slot></b></template>text</div>",
+        true,
+    )
+    let host: NodeId = d.element_by_id(document, d.atoms.find("h"))
+    let root: NodeId = d.node(host).shadow
+    testing::expect(root != 0)
+    let bold: NodeId = d.flat_first_child(host)
+    testing::expect(d.is_html(bold, TAG_B))
+    let slot: NodeId = d.flat_first_child(bold)
+    let text: NodeId = d.flat_first_child(slot)
+    testing::expect(d.node(text).data == "text" && d.flat_parent(text) == slot)
+    testing::expect(d.flat_next(text) == 0)
+}
+
+test "a running script writes in pieces" {
+    var d: dom::Dom = dom::Dom.new()
+    let document: dom::NodeId = d->create_document(true)
+    var p: Parser = Parser.new(document, true)
+    p->write("<body><script>x</script><p>after\r")
+    p->finish()
+    var asked = false
+    match p->run(mut d) {
+        Step.Script => asked = true
+        _ => {}
+    }
+    testing::expect(asked)
+    let rest: Rest = p->take_rest()
+    p->write("\n<b cla")
+    p->run(mut d)
+    p->write("ss=a>b</b>")
+    p->run(mut d)
+    p->give_rest(rest)
+    testing::expect(p->run(mut d) == Step.Done)
+    let text: String = serialize(d, document, true, true, false)
+    testing::expect(
+        text
+        == "<html><head></head><body><script>x</script>\n<b class=\"a\">b</b><p>after\n</p></body></html>",
+    )
+}
+
+test "shadow roots that are asked for are written, serialisable or not" {
+    var d: dom::Dom = dom::Dom.new()
+    let document: NodeId = d->create_document(true)
+    let host: NodeId = d->create_element(document, dom::Namespace.Html, DIV)
+    d->append(document, host)
+    let info = dom::ShadowInfo{
+        open: true,
+        delegates_focus: false,
+        manual_slots: false,
+        clonable: false,
+        serializable: false,
+    }
+    let root: ?NodeId = d->attach_shadow(host, info)
+    if root == null {
+        panic("a div takes a shadow tree")
+    }
+    let text: NodeId = d->create_text(document, "in")
+    d->append(root, text)
+    testing::expect(serialize_with(d, document, true, true, List<NodeId>.new()) == "<div></div>")
+    testing::expect(
+        serialize_with(d, document, true, false, List<NodeId>.from([root]))
+        == "<div><template shadowrootmode=\"open\">in</template></div>",
+    )
+}
+
+// `innerHTML` set and read on a new element.
+fn read_back(tag: Atom, text: String) String {
+    var d: dom::Dom = dom::Dom.new()
+    let document: dom::NodeId = d->create_document(true)
+    let context: dom::NodeId = d->create_element(document, dom::Namespace.Html, tag)
+    let fragment: dom::NodeId = parse_fragment(mut d, context, text, true, false)
+    if d.node(context).content != 0 {
+        d->append(d.node(context).content, fragment)
+    } else {
+        d->append(context, fragment)
+    }
+    return serialize(d, context, true, true, false)
+}
+
+// The expected texts are Chromium 145's.
+test "no script runs in a template, so its noscript is escaped" {
+    let given = "<noscript>&lt;b&gt;<i>x</i></noscript>"
+    testing::expect(read_back(DIV, given) == given)
+    testing::expect(read_back(TEMPLATE, given) == given)
+    // Read as text in the page's document, and written as such in the template's.
+    testing::expect(
+        read_back(DIV, "<template><noscript>&lt;b&gt;</noscript></template>")
+        == "<template><noscript>&amp;lt;b&amp;gt;</noscript></template>",
+    )
+    var d: dom::Dom = dom::Dom.new()
+    let document: dom::NodeId = d->create_document(true)
+    let template: dom::NodeId = d->create_element(document, dom::Namespace.Html, TEMPLATE)
+    let noscript: dom::NodeId = d->create_element(document, dom::Namespace.Html, NOSCRIPT)
+    d->append(noscript, d->create_text(document, "<b>"))
+    testing::expect(serialize(d, noscript, false, true, false) == "<noscript><b></noscript>")
+    d->append(d.node(template).content, noscript)
+    testing::expect(d.is_in_template(noscript) && !d.is_in_template(template))
+    testing::expect(serialize(d, noscript, false, true, false) == "<noscript>&lt;b&gt;</noscript>")
+}
+
+// What `document.write` leaves in a document of `createHTMLDocument`.
+fn written_on(pieces: []String) String {
+    var d: dom::Dom = dom::Dom.new()
+    let document: dom::NodeId = d->create_document(true)
+    parse(mut d, document, "<!doctype html><body>", false)
+    let html: dom::NodeId = d.document_element(document)
+    let head: dom::NodeId = d.first_element(html)
+    let body: dom::NodeId = d.last_element(html)
+    var p: Parser = Parser.resume(document, html, head, body)
+    for piece in pieces {
+        p->write(piece)
+        for p->run(mut d) != Step.NeedInput {}
+    }
+    let text: String = serialize(d, document, false, false, false)
+    return text.trim_prefix("<!DOCTYPE html><html><head></head>").clone()
+}
+
+// The expected texts are Chromium 145's.
+test "writing goes on behind the end of a document" {
+    let cases: [16][2]String = [
+        ["<p>", "<body><p></p></body></html>"],
+        ["<!--c-->", "<body></body></html><!--c-->"],
+        [" ", "<body> </body></html>"],
+        [" <!--c-->", "<body> </body></html><!--c-->"],
+        ["x<!--c-->", "<body>x<!--c--></body></html>"],
+        ["<!doctype q>", "<body></body></html>"],
+        ["</p>", "<body><p></p></body></html>"],
+        ["<frameset><frame></frameset>", "<body></body></html>"],
+        ["<body b=1>", "<body b=\"1\"></body></html>"],
+        ["<td>x", "<body>x</body></html>"],
+        ["<meta charset=x>", "<body><meta charset=\"x\"></body></html>"],
+        ["x</body><!--c-->", "<body>x</body><!--c--></html>"],
+        ["<noscript><b>x</b></noscript>", "<body><noscript><b>x</b></noscript></body></html>"],
+        ["<script>1</script><p>", "<body><script>1</script><p></p></body></html>"],
+        [
+            "<div><template shadowrootmode=open>q</template></div>",
+            "<body><div><template shadowrootmode=\"open\">q</template></div></body></html>",
+        ],
+        [
+            "<table><td>1</table>2",
+            "<body><table><tbody><tr><td>1</td></tr></tbody></table>2</body></html>",
+        ],
+    ]
+    for one in cases {
+        testing::expect(written_on([one[0]]) == one[1])
+    }
+    testing::expect(written_on(["<p>a", "b<b>c", "d"]) == "<body><p>ab<b>cd</b></p></body></html>")
+    testing::expect(written_on(["<p cla", "ss=k>"]) == "<body><p class=\"k\"></p></body></html>")
+}
+
+test "the parser stops three times at a custom element" {
+    var d: dom::Dom = dom::Dom.new()
+    let document: NodeId = d->create_document(true)
+    var parser: Parser = Parser.new(document, true)
+    let mine: dom::Atom = d.atoms->intern("my-a")
+    parser.customs->put(mine, mine)
+    parser.customs->put(d.atoms->intern("my-p"), TAG_P)
+    parser->write(
+        "<my-a id=1>x<my-b></my-b><p is=my-p id=2>y</p><p is=my-a></p></my-a><template><my-a></my-a></template><table><my-a>z</my-a></table><div><template shadowrootmode=open><my-a k=1>",
+    )
+    parser->finish()
+    var told = ""
+    for {
+        let step: Step = parser->run(mut d)
+        match step {
+            Step.Custom => {
+                let node: dom::Node = d.node(step.node)
+                testing::expect(node.first_child == 0)
+                told->append(
+                    "${step.stage}: ${d.name_text(step.node)} ${node.attributes.len()} ${node.connected}; ",
+                )
+                let told_is: dom::Atom = parser.coming_is(d)
+                testing::expect(
+                    (told_is != 0) == (node.name == TAG_P && step.stage != CustomStage.Inserted),
+                )
+                if step.stage == CustomStage.Made && node.name == mine {
+                    // What its constructor made, or an element that is none.
+                    parser->give(mut d, d->create_element(document, dom::Namespace.Html, mine))
+                }
+            }
+            Step.Done => break
+            _ => {}
+        }
+    }
+    for wanted in [
+        "Made: my-a 0 false; html::CustomStage.Filled: my-a 1 false; html::CustomStage.Inserted: my-a 1 true; ",
+        "Made: p 0 false; html::CustomStage.Filled: p 2 false; html::CustomStage.Inserted: p 2 true; ",
+        "Made: my-a 0 false; html::CustomStage.Filled: my-a 0 false; html::CustomStage.Inserted: my-a 0 true; ",
+        "Made: my-a 0 false; html::CustomStage.Filled: my-a 1 false; html::CustomStage.Inserted: my-a 1 true; ",
+    ] {
+        let start: String = "html::CustomStage.${wanted}"
+        testing::expect(told.starts_with(start))
+        told = told[start.len()..].clone()
+    }
+    testing::expect(told == "")
+    testing::expect(
+        serialize(d, document, true, true, false)
+        == "<html><head></head><body><my-a id=\"1\">x<my-b></my-b><p is=\"my-p\" id=\"2\">y</p><p is=\"my-a\"></p></my-a><template><my-a></my-a></template><my-a>z</my-a><table></table><div></div></body></html>",
+    )
+}
+
+test "what an element was made as is written and copied" {
+    var d: dom::Dom = dom::Dom.new()
+    let document: NodeId = d->create_document(true)
+    parse(mut d, document, "<body><p is=my-p class=a>", true)
+    let body: NodeId = d.node(d.document_element(document)).last_child
+    let read: NodeId = d.node(body).first_child
+    d->remove_named_attribute(read, IS)
+    let made: NodeId = d->create_element(document, dom::Namespace.Html, TAG_P)
+    let none: dom::Atom = d.atoms->intern("")
+    d.is_values->put(made, none)
+    d->append(body, made)
+    let copy: NodeId = d->clone_node(read, document, true)
+    d->append(body, copy)
+    // An attribute that comes later says nothing.
+    let late: NodeId = d->create_element(document, dom::Namespace.Html, TAG_P)
+    d->set_named_attribute(late, IS, "x")
+    d->append(body, late)
+    testing::expect(d.is_values.get(late) == null)
+    testing::expect(
+        serialize(d, body, true, true, false)
+        == "<p is=\"my-p\" class=\"a\"></p><p is=\"\"></p><p is=\"my-p\" class=\"a\"></p><p is=\"x\"></p>",
+    )
+}

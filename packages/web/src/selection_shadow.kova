@@ -1,0 +1,265 @@
+import dom
+import jsvm
+
+// The selection and shadow trees. It lies in one tree, that of its anchor, and there is one of it:
+// `document.getSelection()` and a root's `getSelection()` tell of the same from where they are. A
+// script that gave the places itself is told them as it gave them; for all others what lies within
+// a host is a place beside it. Checked with testdata/input/shsel.jsonl.
+
+// The tree that the selection of a scope tells of: its handle is a shadow root's, or the
+// document's.
+fn (p: Page).selection_scope(selection: u32) u32 {
+    if p.dom.node(selection).kind == dom::NodeKind.ShadowRoot {
+        return selection
+    }
+    return p.document
+}
+
+fn (p: Page).host_of_tree(root: u32) u32 {
+    if p.dom.node(root).kind == dom::NodeKind.ShadowRoot {
+        return p.dom.node(root).host
+    }
+    return 0
+}
+
+// Whether a node stands in this page's document, however deep in shadow trees.
+fn (p: Page).is_selectable_place(place: Position) bool {
+    return place.node != 0 && p.is_inside(place.node, p.document)
+}
+
+// A place as it is seen in a tree around it: before the host that it is within. Null when it isn't
+// within the tree.
+fn (p: Page).lifted_place(place: Position, tree: u32) ?Position {
+    var at: Position = place
+    for at.node != 0 {
+        let root: u32 = p.dom.root(at.node)
+        if root == tree {
+            return at
+        }
+        let host: u32 = p.host_of_tree(root)
+        if host == 0 {
+            return null
+        }
+        at = p.before_node(host)
+    }
+    return null
+}
+
+// The innermost tree that two places are both in.
+fn (p: Page).common_tree(a: Position, b: Position) u32 {
+    var tree: u32 = p.dom.root(a.node)
+    for tree != 0 && p.lifted_place(b, tree) == null {
+        let host: u32 = p.host_of_tree(tree)
+        if host == 0 {
+            return 0
+        }
+        tree = p.dom.root(host)
+    }
+    return tree
+}
+
+// `compare_places` across shadow trees: what is in a host comes after the place before it.
+fn (p: Page).compare_composed(a: Position, b: Position) i32 {
+    let tree: u32 = p.common_tree(a, b)
+    let one: ?Position = p.lifted_place(a, tree)
+    let other: ?Position = p.lifted_place(b, tree)
+    if one == null || other == null {
+        return 0
+    }
+    let order: i32 = p.compare_places(one, other)
+    if order != 0 {
+        return order
+    }
+    if p.dom.root(a.node) == tree {
+        if p.dom.root(b.node) == tree {
+            return 0
+        }
+        return -1
+    }
+    return 1
+}
+
+// Where the focus of a selection from `anchor` ends up when it was to be in another tree.
+fn (p: Page).focus_in_tree(anchor: Position, focus: Position) Position {
+    let tree: u32 = p.dom.root(anchor.node)
+    if p.dom.root(focus.node) == tree {
+        return focus
+    }
+    let goes_on: bool = p.compare_composed(anchor, focus) <= 0
+    let within: ?Position = p.lifted_place(focus, tree)
+    if within != null {
+        if goes_on {
+            return Position{ node: p.dom.child_at(within.node, within.offset), offset: 0 }
+        }
+        return Position{ node: within.node, offset: within.offset + 1 }
+    }
+    if goes_on {
+        return Position{ node: tree, offset: p.dom.child_count(tree) }
+    }
+    return Position{ node: tree, offset: 0 }
+}
+
+// The ends as the selection of a scope tells them; places without a node when it isn't within.
+struct ToldEnds {
+    anchor: Position,
+    focus: Position,
+}
+
+fn (p: Page).told_ends(selection: u32) ToldEnds {
+    let nothing = ToldEnds{ anchor: NO_POSITION, focus: NO_POSITION }
+    let s: SelectionState = p.selection
+    if s.range == 0 {
+        return nothing
+    }
+    let scope: u32 = p.selection_scope(selection)
+    if scope == p.document {
+        if s.is_given && s.beyond.node != 0 {
+            // A range can't cross trees: it is where its end was put last.
+            let last: Position
+            if p.compare_composed(s.anchor, s.beyond) > 0 {
+                last = s.anchor
+            } else {
+                last = s.beyond
+            }
+            return ToldEnds{ anchor: last, focus: last }
+        }
+        if s.is_given || p.dom.root(s.anchor.node) == scope {
+            return ToldEnds{ anchor: s.anchor, focus: s.focus }
+        }
+    }
+    let anchor: ?Position = p.lifted_place(s.anchor, scope)
+    let focus: ?Position = p.lifted_place(s.focus, scope)
+    if anchor == null || focus == null {
+        return nothing
+    }
+    if scope != p.document && p.dom.root(s.anchor.node) == scope && s.field == 0 {
+        let seen: PlaceRange = p.told_range(p.in_order(anchor, focus), scope)
+        if s.backward {
+            return ToldEnds{ anchor: seen.end, focus: seen.start }
+        }
+        return ToldEnds{ anchor: seen.start, focus: seen.end }
+    }
+    return ToldEnds{ anchor: anchor, focus: focus }
+}
+
+// The range that a scope's selection has: the selection's own where that is what it tells, else one
+// made for it. 0 for none.
+fn (p: mut Page)->told_selection_range(selection: u32) u32 {
+    let ends: ToldEnds = p.told_ends(selection)
+    if ends.anchor.node == 0 {
+        return 0
+    }
+    if ends.anchor == p.selection.anchor && ends.focus == p.selection.focus {
+        return p.selection.range
+    }
+    if p.selection.backward {
+        return p->make_range(ends.focus, ends.anchor)
+    }
+    return p->make_range(ends.anchor, ends.focus)
+}
+
+pub fn (p: mut Page)->shadow_root_get_selection(vm: mut jsvm::Vm, this: dom::NodeId) jsvm::Value {
+    if p.is_departed() || !p.is_inside(this, p.document) {
+        return jsvm::NULL
+    }
+    for it in p.selection.scoped {
+        if it.root == this {
+            return it.object
+        }
+    }
+    let prototype: jsvm::Value = p.prototype_of_class(CLASS_SELECTION)
+    let made: jsvm::Value = vm->host_object(prototype, CLASS_SELECTION, u64(this))
+    p.selection.scoped->push(ScopedSelection{ root: this, object: made })
+    return made
+}
+
+// A node went away with a host in it. The range of the selection stays with what was within the
+// host; `getComposedRanges` tells the place where the node was.
+fn (p: mut Page)->selection_loses_host(parent: u32, node: u32, index: u32) {
+    if p.selection.range == 0 {
+        return
+    }
+    let place = Position{ node: parent, offset: index }
+    if p.has_fallen(p.selection.anchor, node) {
+        p.selection.fallen_anchor = place
+        if p.selection.beyond.node == 0 {
+            p.selection.fallen_focus = place
+        }
+    }
+    if p.selection.beyond.node != 0 {
+        if p.is_inside(p.selection.beyond.node, node) {
+            p.selection.fallen_focus = place
+        } else {
+            p.selection.beyond = p.selection.beyond.after_change(parent, index, 1, 0)
+        }
+    }
+}
+
+// Whether a place was in a shadow tree somewhere below a node that went away.
+fn (p: Page).has_fallen(place: Position, node: u32) bool {
+    return !p.dom.contains(node, place.node) && p.is_inside(place.node, node)
+}
+
+// `getComposedRanges({ shadowRoots })`: the ends as they are, but for trees that the caller doesn't
+// name.
+pub fn (p: mut Page)->selection_get_composed_ranges(
+    vm: mut jsvm::Vm,
+    options: GetComposedRangesOptions,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    var known = List<u32>.new()
+    if !options.shadow_roots.is_undefined() {
+        for value in try p->value_list(mut vm, options.shadow_roots, where + (1 << 15)) {
+            known->push(
+                try p->value_object(mut vm, value, CLASS_SHADOW_ROOT, CLASS_SHADOW_ROOT, where),
+            )
+        }
+    }
+    if p.selection.range == 0 {
+        return vm->array([])
+    }
+    var from: Position = p.selection.anchor
+    var to: Position = p.selection.focus
+    if p.selection.field != 0 {
+        // From before the field to behind it.
+        to.offset += 1
+    }
+    if p.selection.beyond.node != 0 {
+        to = p.selection.beyond
+    }
+    if p.selection.fallen_anchor.node != 0 {
+        from = p.selection.fallen_anchor
+    }
+    if p.selection.fallen_focus.node != 0 {
+        to = p.selection.fallen_focus
+    }
+    if p.compare_composed(from, to) > 0 {
+        let first: Position = to
+        to = from
+        from = first
+    }
+    from = p.place_for(known, from, 0)
+    to = p.place_for(known, to, 1)
+    let made: u32 = p->make_static_range(from, to)
+    return vm->array([p->wrap_static_range(mut vm, made)])
+}
+
+// A place for somebody who knows only of some shadow trees: `past` 1 stands behind a host that it
+// is in, 0 before.
+fn (p: Page).place_for(known: []u32, place: Position, past: u32) Position {
+    var at: Position = place
+    for {
+        let root: u32 = p.dom.root(at.node)
+        let host: u32 = p.host_of_tree(root)
+        if host == 0 {
+            return at
+        }
+        for it in known {
+            if p.is_inside(it, root) {
+                return at
+            }
+        }
+        at = p.before_node(host)
+        at.offset += past
+    }
+}

@@ -1,0 +1,34 @@
+(async () => {
+  const out = {};
+  const later = (ms) => new Promise((r) => setTimeout(r, ms));
+  const heard = (v, n) => new Promise((r) => v.addEventListener(n, r, { once: true }));
+  const refused = (f) => { try { return String(f()); } catch (e) { return `${e.name}: ${e.message}`; } };
+  const url = URL.createObjectURL(await (await fetch('v.webm')).blob());
+  const cue = (c) => c && [c.id, c.startTime, c.endTime, c.pauseOnExit, c.vertical, c.snapToLines, c.line, c.position, c.size, c.align, c.text];
+  let v = document.createElement('video'); const log = []; const list = v.textTracks;
+  list.onaddtrack = (e) => log.push(`${e.constructor.name} ${e.type} ${e.track.label} ${e.track === list[list.length - 1]}`); list.onchange = (e) => log.push(e.type + ' ' + e.constructor.name); list.onremovetrack = (e) => log.push(e.type + ' ' + e.track.label);
+  out.list = [String(list), list.length, list === v.textTracks, list[0], refused(() => list.getTrackById('x'))];
+  const t = v.addTextTrack('captions', 'Label', 'en'); out.added = [String(t), t.kind, t.label, t.language, t.id, t.mode, String(t.cues), String(t.activeCues), list.length, list[0] === t, log.join()];
+  await later(30); out.added_later = log.splice(0).join('; ');
+  out.kinds = [refused(() => v.addTextTrack('bogus')), v.addTextTrack('metadata').kind];
+  out.bad_cue = [refused(() => new VTTCue(1)), refused(() => new VTTCue(NaN, 1, 'x')), refused(() => new VTTCue(1, NaN, 'x')), refused(() => new VTTCue(1, Infinity, 'x').endTime), refused(() => new TextTrackCue(0, 1, 'x'))];
+  const a = new VTTCue(1, 2, 'late'), b = new VTTCue(0, 1.5, 'long'), c = new VTTCue(0, 1, 'short'); out.cue = [cue(a), a.track, String(a)];
+  t.addCue(a); t.addCue(b); t.addCue(c); out.cues = [t.cues.length, [...t.cues].map((x) => x.text).join(), a.track === t, t.cues === t.cues, t.activeCues.length, String(t.cues)];
+  a.id = 'the late'; out.by_id = [t.cues.getCueById('the late') === a, t.cues.getCueById('no'), t.cues.getCueById('')];
+  a.startTime = -1; out.moved = [...t.cues].map((x) => x.text).join(); a.startTime = 1;
+  out.sets = [refused(() => { a.align = 'end'; return a.align; }), refused(() => { a.align = 'bogus'; return a.align; }), refused(() => { a.line = 3; return a.line; }), refused(() => { a.line = 'auto'; return a.line; }), refused(() => { a.line = 'x'; return a.line; }), refused(() => { a.position = 101; }), refused(() => { a.position = 50; return a.position; }), refused(() => { a.size = -1; }), refused(() => { a.vertical = 'lr'; return a.vertical; }), refused(() => { a.vertical = 'x'; return a.vertical; })];
+  t.removeCue(b); out.cut = [[...t.cues].map((x) => x.text).join(), b.track, refused(() => t.removeCue(b))];
+  const u = v.addTextTrack('subtitles'); u.addCue(a); out.changed_track = [t.cues.length, u.cues.length, a.track === u];
+  t.mode = 'showing'; t.mode = 'bogus'; out.mode = [t.mode, refused(() => { t.mode = 'disabled'; return t.cues; })]; await later(30); out.change = log.splice(0).join('; ');
+  const html = new VTTCue(0, 1, '<v Ann>Hello <b>big</b> &amp; <i.loud.red>slanted</i> <00:00.300>world</v> <c.x>c</c> <ruby>a<rt>b</rt></ruby> <lang en>x</lang> <u>y</u> <bogus>q</bogus> &lt;z&gt; &nbsp;| 1 < 2'); const box = document.createElement('div'); box.append(html.getCueAsHTML()); out.html = box.innerHTML;
+  v = document.createElement('video'); document.body.append(v); v.muted = true;
+  const track = document.createElement('track'); out.track = [track.kind, track.src, track.srclang, track.label, track.default, track.readyState, String(track.track), track.track.mode, track.track.kind]; track.kind = 'bogus'; out.track_kind = [track.kind, track.getAttribute('kind')]; track.kind = 'chapters'; out.track_kind2 = track.track.kind; track.kind = 'subtitles';
+  const heard2 = []; for (const n of ['load', 'error']) track.addEventListener(n, () => heard2.push(n + track.readyState)); v.textTracks.onaddtrack = (e) => heard2.push('add'); v.textTracks.onremovetrack = (e) => heard2.push('remove');
+  track.label = 'En'; track.srclang = 'en'; track.src = 't.vtt'; v.append(track); out.track_in = [v.textTracks.length, v.textTracks[0] === track.track, track.track.label, track.track.language, track.track.mode, track.readyState]; await later(100); out.track_idle = [track.readyState, String(track.track.cues), heard2.join()];
+  track.track.mode = 'hidden'; await later(20); await later(100); out.track_loaded = [track.readyState, heard2.splice(0).join(), track.track.cues.length]; out.vtt = [...track.track.cues].map(cue); out.vtt_html = [...track.track.cues].map((x) => { const d = document.createElement('div'); d.append(x.getCueAsHTML()); return d.innerHTML; });
+  v.src = url; await heard(v, 'canplaythrough'); const seen = []; for (const x of track.track.cues) for (const n of ['enter', 'exit']) x.addEventListener(n, () => seen.push(n + ' ' + x.startTime)); track.track.oncuechange = () => seen.push('change ' + [...track.track.activeCues].map((x) => x.startTime)); track.addEventListener('cuechange', () => seen.push('at track'));
+  v.currentTime = 0.55; await heard(v, 'seeked'); await later(100); out.seek_cues = seen.splice(0).join('; '); v.currentTime = 0; await heard(v, 'seeked'); await later(100); out.seek_out = seen.splice(0).join('; '); v.play(); await heard(v, 'ended'); await later(50); out.played_cues = seen.splice(0).join('; ');
+  track.src = 'nofile.vtt'; await later(150); out.track_bad = [track.readyState, heard2.splice(0).join(), track.track.cues && track.track.cues.length]; track.remove(); await later(30); out.track_out = [v.textTracks.length, heard2.join()]; v.remove();
+  const w = document.createElement('div'); w.innerHTML = `<video><track default kind="captions" src="t.vtt" srclang="pt"><track src="t.vtt" srclang="de"></video>`; document.body.append(w); await later(200); const q = w.firstChild; out.default = [...q.textTracks].map((x) => [x.mode, x.kind, x.language, x.cues && x.cues.length, [...q.children].find((e) => e.track === x).readyState]); w.remove();
+  return out;
+})()

@@ -1,0 +1,816 @@
+import std::ptr
+
+// Text is kept as Latin-1 when every unit fits a byte, as UTF-16 otherwise. A string made of two
+// others is a rope until somebody reads it, and a long part of a string is a slice of it.
+
+const LONGEST_STRING: u32 = 536_870_888
+
+// Below this many units, joining copies and a part is a string of its own.
+const SHORT_TEXT: u32 = 24
+
+// Where the characters of a flat string lie.
+struct Text {
+    // The byte of the heap at which they start.
+    at: usize,
+    length: u32,
+    wide: bool,
+}
+
+fn text_words(length: u32, wide: bool) u32 {
+    if wide {
+        return (length +% 3) / 4
+    }
+    return (length +% 7) / 8
+}
+
+// The first word of a flat string's characters is always written whole, so that two short strings
+// compare word by word.
+fn (vm: mut Vm)->new_text(length: u32, wide: bool) u32 {
+    let n: u32 = text_words(length, wide)
+    let c: u32 = vm->alloc(2 + n)
+    let h: Ptr<u64> = vm.cells->words_mut()
+    let flags: u64
+    if wide {
+        flags = S_WIDE
+    } else {
+        flags = 0
+    }
+    wr(h, c, header(T_STRING, flags, length))
+    wr(h, c + 1, 0)
+    if n > 0 {
+        wr(h, c + 1 + n, 0)
+    }
+    return c
+}
+
+fn text_at(c: u32) usize {
+    return (usize(c) + 2) * 8
+}
+
+fn (vm: mut Vm)->new_latin1(bytes: []u8) u32 {
+    if bytes.len() == 1 {
+        return one_character(bytes[0])
+    }
+    if bytes.len() == 0 {
+        return A_EMPTY
+    }
+    let c: u32 = vm->new_text(u32(bytes.len()), false)
+    let at: usize = text_at(c)
+    vm.cells.bytes[at..<(at + bytes.len())] = bytes
+    return c
+}
+
+// The atom of a string of one Latin-1 character.
+fn one_character(b: u8) u32 {
+    return ONE_CHARACTER + u32(b) * 3
+}
+
+fn (vm: mut Vm)->new_utf16(units: []u16) u32 {
+    var all: u16 = 0
+    for u in units {
+        all |= u
+    }
+    if all < 256 {
+        if units.len() == 0 {
+            return A_EMPTY
+        }
+        if units.len() == 1 {
+            return one_character(u8.wrap(units[0]))
+        }
+        let c: u32 = vm->new_text(u32(units.len()), false)
+        let at: usize = text_at(c)
+        for i, u in units {
+            vm.cells.bytes[at + i] = u8.wrap(u)
+        }
+        return c
+    }
+    let c: u32 = vm->new_text(u32(units.len()), true)
+    let p: Ptr<u16> = ptr::cast(vm.cells->words_mut())
+    ptr::copy(ptr::add(p, text_at(c) / 2), units)
+    return c
+}
+
+// The units of WTF-8 text. Broken bytes count as U+FFFD each.
+fn utf16_of(bytes: []u8) List<u16> {
+    var out = List<u16>.new()
+    out->reserve(bytes.len())
+    var i: usize = 0
+    for i < bytes.len() {
+        let b: u32 = u32(bytes[i])
+        if b < 0x80 {
+            out->push(u16(b))
+            i += 1
+            continue
+        }
+        let left: usize = bytes.len() - i
+        if b >= 0xC2 && b < 0xE0 && left >= 2 && (bytes[i + 1] & 0xC0) == 0x80 {
+            out->push(u16(((b & 0x1F) << 6) | u32(bytes[i + 1] & 0x3F)))
+            i += 2
+            continue
+        }
+        if (
+            b >= 0xE0
+            && b < 0xF0
+            && left >= 3
+            && (bytes[i + 1] & 0xC0) == 0x80
+            && (bytes[i + 2] & 0xC0) == 0x80
+        ) {
+            let cp: u32 = (
+                ((b & 0x0F) << 12) | (u32(bytes[i + 1] & 0x3F) << 6) | u32(bytes[i + 2] & 0x3F)
+            )
+            if cp >= 0x800 {
+                out->push(u16(cp))
+                i += 3
+                continue
+            }
+        }
+        if (
+            b >= 0xF0
+            && b < 0xF5
+            && left >= 4
+            && (bytes[i + 1] & 0xC0) == 0x80
+            && (bytes[i + 2] & 0xC0) == 0x80
+            && (bytes[i + 3] & 0xC0) == 0x80
+        ) {
+            let cp: u32 = (
+                ((b & 0x07) << 18)
+                | (u32(bytes[i + 1] & 0x3F) << 12)
+                | (u32(bytes[i + 2] & 0x3F) << 6)
+                | u32(bytes[i + 3] & 0x3F)
+            )
+            if cp >= 0x10000 && cp < 0x110000 {
+                out->push(u16(0xD800 + ((cp - 0x10000) >> 10)))
+                out->push(u16(0xDC00 + ((cp - 0x10000) & 0x3FF)))
+                i += 4
+                continue
+            }
+        }
+        out->push(0xFFFD)
+        i += 1
+    }
+    return out
+}
+
+fn is_ascii(bytes: []u8) bool {
+    var all: u8 = 0
+    for b in bytes {
+        all |= b
+    }
+    return all < 0x80
+}
+
+fn (vm: mut Vm)->new_string(text: String) u32 {
+    if is_ascii(text) {
+        return vm->new_latin1(text)
+    }
+    return vm->new_utf16(utf16_of(text))
+}
+
+// Appends a code point as WTF-8.
+fn push_code_point(out: mut String, cp: u32) {
+    if cp < 0x80 {
+        out->push(u8(cp))
+    } else if cp < 0x800 {
+        out->push(u8(0xC0 | (cp >> 6)))
+        out->push(u8(0x80 | (cp & 0x3F)))
+    } else if cp < 0x10000 {
+        out->push(u8(0xE0 | (cp >> 12)))
+        out->push(u8(0x80 | ((cp >> 6) & 0x3F)))
+        out->push(u8(0x80 | (cp & 0x3F)))
+    } else {
+        out->push(u8(0xF0 | (cp >> 18)))
+        out->push(u8(0x80 | ((cp >> 12) & 0x3F)))
+        out->push(u8(0x80 | ((cp >> 6) & 0x3F)))
+        out->push(u8(0x80 | (cp & 0x3F)))
+    }
+}
+
+fn (vm: Vm).text_length(c: u32) u32 {
+    return high(vm.w(c))
+}
+
+// Where the characters of `c` lie. It must be no rope.
+fn (vm: Vm).flat_text(c: u32) Text {
+    let w: u64 = vm.w(c)
+    if kind_of(w) == T_SLICE {
+        let part: u64 = vm.w(c + 2)
+        let wide: bool = (w & S_WIDE) != 0
+        var at: usize = text_at(low(part))
+        if wide {
+            at += usize(high(part)) * 2
+        } else {
+            at += usize(high(part))
+        }
+        return Text{ at: at, length: high(w), wide: wide }
+    }
+    return Text{ at: text_at(c), length: high(w), wide: (w & S_WIDE) != 0 }
+}
+
+// Where the characters of `c` lie; joins a rope first.
+fn (vm: mut Vm)->flatten(c: u32) Text {
+    if kind_of(vm.w(c)) == T_ROPE {
+        vm->join_rope(c)
+    }
+    return vm.flat_text(c)
+}
+
+fn (vm: Vm).unit(t: Text, i: u32) u16 {
+    if t.wide {
+        let p: Ptr<u16> = ptr::cast(vm.cells.words())
+        return ptr::read(ptr::add(p, t.at / 2 + usize(i)))
+    }
+    return u16(vm.cells.bytes[t.at + usize(i)])
+}
+
+// A rope becomes a slice of the whole of a new flat string.
+fn (vm: mut Vm)->join_rope(c: u32) {
+    let w: u64 = vm.w(c)
+    let length: u32 = high(w)
+    let wide: bool = (w & S_WIDE) != 0
+    let flat: u32 = vm->new_text(length, wide)
+    // From the right end, as text grows by appending: the pending left parts wait.
+    var waiting = List<u32>.new()
+    var end: usize = usize(length)
+    var part: u32 = c
+    for {
+        let x: u64 = vm.w(part)
+        if kind_of(x) == T_ROPE {
+            let both: u64 = vm.w(part + 2)
+            waiting->push(low(both))
+            part = high(both)
+            continue
+        }
+        let t: Text = vm.flat_text(part)
+        end -= usize(t.length)
+        vm->copy_text(t, flat, end, wide)
+        let next: ?u32 = waiting->pop()
+        if next == null {
+            break
+        }
+        part = next
+    }
+    vm->put(c, (w & ~u64(0xFF)) | u64(T_SLICE))
+    vm->put(c + 2, u64(flat))
+}
+
+// Copies the characters of `t` into the flat string `to`, from its unit `start` on.
+fn (vm: mut Vm)->copy_text(t: Text, to: u32, start: usize, wide: bool) {
+    let n: usize = usize(t.length)
+    if n == 0 {
+        return
+    }
+    let words: Ptr<u64> = vm.cells->words_mut()
+    if !wide {
+        let bytes: Ptr<u8> = ptr::cast(words)
+        let at: usize = text_at(to) + start
+        if n < 16 {
+            for i in 0..<n {
+                ptr::write(ptr::add(bytes, at + i), ptr::read(ptr::add(bytes, t.at + i)))
+            }
+            return
+        }
+        copy_bytes(mut vm.cells.bytes, at, ptr::add(bytes, t.at), n)
+        return
+    }
+    let units: Ptr<u16> = ptr::cast(words)
+    let at: usize = text_at(to) / 2 + start
+    if t.wide {
+        for i in 0..<n {
+            ptr::write(ptr::add(units, at + i), ptr::read(ptr::add(units, t.at / 2 + i)))
+        }
+        return
+    }
+    let bytes: Ptr<u8> = ptr::cast(words)
+    for i in 0..<n {
+        ptr::write(ptr::add(units, at + i), u16(ptr::read(ptr::add(bytes, t.at + i))))
+    }
+}
+
+// The string `a` + `b`. The lengths together are at most `LONGEST_STRING`.
+fn copy_bytes(to: mut []u8, at: usize, from: Ptr<u8>, n: usize) {
+    ptr::copy(mut to[at..<(at + n)], from)
+}
+
+fn (vm: mut Vm)->join(a: u32, b: u32) u32 {
+    let x: u64 = vm.w(a)
+    let y: u64 = vm.w(b)
+    let m: u32 = high(x)
+    let n: u32 = high(y)
+    if m == 0 {
+        return b
+    }
+    if n == 0 {
+        return a
+    }
+    let wide: u64 = (x | y) & S_WIDE
+    if m + n < SHORT_TEXT {
+        let c: u32 = vm->new_text(m + n, wide != 0)
+        let left: Text = vm->flatten(a)
+        vm->copy_text(left, c, 0, wide != 0)
+        let right: Text = vm->flatten(b)
+        vm->copy_text(right, c, usize(m), wide != 0)
+        return c
+    }
+    let c: u32 = vm->alloc(3)
+    vm->put(c, header(T_ROPE, wide, m + n))
+    vm->put(c + 1, 0)
+    vm->put(c + 2, pair(a, b))
+    return c
+}
+
+// The units `start` to before `end` of a string, within its length.
+fn (vm: mut Vm)->part_of(c: u32, start: u32, end: u32) u32 {
+    if start >= end {
+        return A_EMPTY
+    }
+    let t: Text = vm->flatten(c)
+    if start == 0 && end == t.length {
+        return c
+    }
+    let n: u32 = end - start
+    if n == 1 {
+        let u: u16 = vm.unit(t, start)
+        if u < 256 {
+            return one_character(u8.wrap(u))
+        }
+    }
+    var from: usize = t.at + usize(start)
+    if t.wide {
+        from += usize(start)
+    }
+    let part = Text{ at: from, length: n, wide: t.wide }
+    if n < SHORT_TEXT || t.wide {
+        // A part of a wide string is narrow when all its units are.
+        var wide: bool = false
+        if t.wide {
+            for i in 0..<n {
+                if vm.unit(part, i) >= 256 {
+                    wide = true
+                    break
+                }
+            }
+        }
+        if n < SHORT_TEXT || !wide {
+            let copy: u32 = vm->new_text(n, wide)
+            if wide == t.wide {
+                vm->copy_text(part, copy, 0, wide)
+            } else {
+                let at: usize = text_at(copy)
+                for i in 0..<n {
+                    vm.cells.bytes[at + usize(i)] = u8.wrap(vm.unit(part, i))
+                }
+            }
+            return copy
+        }
+    }
+    let flat: u32
+    var offset: u32 = start
+    if kind_of(vm.w(c)) == T_SLICE {
+        let whole: u64 = vm.w(c + 2)
+        flat = low(whole)
+        offset += high(whole)
+    } else {
+        flat = c
+    }
+    let s: u32 = vm->alloc(3)
+    let flags: u64
+    if t.wide {
+        flags = S_WIDE
+    } else {
+        flags = 0
+    }
+    vm->put(s, header(T_SLICE, flags, n))
+    vm->put(s + 1, 0)
+    vm->put(s + 2, pair(flat, offset))
+    return s
+}
+
+fn hash_bytes(bytes: []u8) u32 {
+    var h: u32 = 0x811C_9DC5
+    for b in bytes {
+        h = (h ^ u32(b)) *% 0x0100_0193
+    }
+    return hash_end(h)
+}
+
+fn hash_end(h: u32) u32 {
+    let mixed: u32 = (h ^ (h >> 15)) *% 0x2C1B_3C6D
+    return (mixed ^ (mixed >> 13)) | 1
+}
+
+fn (vm: Vm).hash_text(t: Text) u32 {
+    if !t.wide {
+        return hash_bytes(vm.cells.bytes[t.at..<(t.at + usize(t.length))])
+    }
+    var h: u32 = 0x811C_9DC5
+    for i in 0..<t.length {
+        h = (h ^ u32(vm.unit(t, i))) *% 0x0100_0193
+    }
+    return hash_end(h)
+}
+
+// The hash of a string, never 0; kept in its cell.
+fn (vm: mut Vm)->string_hash(c: u32) u32 {
+    let w: u64 = vm.w(c + 1)
+    if low(w) != 0 {
+        return low(w)
+    }
+    let t: Text = vm->flatten(c)
+    let h: u32 = vm.hash_text(t)
+    vm->put(c + 1, w | u64(h))
+    return h
+}
+
+fn (vm: Vm).same_text(a: Text, b: Text) bool {
+    if a.length != b.length {
+        return false
+    }
+    let n: usize = usize(a.length)
+    if !a.wide && !b.wide {
+        return vm.cells.bytes[a.at..<(a.at + n)] == vm.cells.bytes[b.at..<(b.at + n)]
+    }
+    for i in 0..<a.length {
+        if vm.unit(a, i) != vm.unit(b, i) {
+            return false
+        }
+    }
+    return true
+}
+
+// Whether two strings hold the same units.
+fn (vm: mut Vm)->same_string(a: u32, b: u32) bool {
+    if a == b {
+        return true
+    }
+    let x: u64 = vm.w(a)
+    let y: u64 = vm.w(b)
+    if high(x) != high(y) || (x & y & S_ATOM) != 0 {
+        return false
+    }
+    let p: Text = vm->flatten(a)
+    let q: Text = vm->flatten(b)
+    return vm.same_text(p, q)
+}
+
+// Below 0, 0 or above it, by UTF-16 units.
+fn (vm: mut Vm)->compare_strings(a: u32, b: u32) i32 {
+    if a == b {
+        return 0
+    }
+    let p: Text = vm->flatten(a)
+    let q: Text = vm->flatten(b)
+    var n: u32 = p.length
+    if q.length < n {
+        n = q.length
+    }
+    for i in 0..<n {
+        let x: u16 = vm.unit(p, i)
+        let y: u16 = vm.unit(q, i)
+        if x != y {
+            return i32(x) - i32(y)
+        }
+    }
+    if p.length == q.length {
+        return 0
+    }
+    if p.length < q.length {
+        return -1
+    }
+    return 1
+}
+
+// The text of a string cell as WTF-8, ropes included.
+fn (vm: Vm).utf8_of(c: u32) String {
+    if kind_of(vm.w(c)) == T_ROPE {
+        // Read only here, so the rope stays one: its parts in order.
+        var units = List<u16>.new()
+        var waiting = List<u32>.new()
+        waiting->push(c)
+        for let part = waiting->pop() {
+            if kind_of(vm.w(part)) == T_ROPE {
+                let both: u64 = vm.w(part + 2)
+                waiting->push(high(both))
+                waiting->push(low(both))
+                continue
+            }
+            let t: Text = vm.flat_text(part)
+            for i in 0..<t.length {
+                units->push(vm.unit(t, i))
+            }
+        }
+        return utf8_of_units(units)
+    }
+    let t: Text = vm.flat_text(c)
+    if !t.wide {
+        let bytes: []u8 = vm.cells.bytes[t.at..<(t.at + usize(t.length))]
+        if is_ascii(bytes) {
+            return String.over(bytes).clone()
+        }
+    }
+    var units = List<u16>.new()
+    units->reserve(usize(t.length))
+    for i in 0..<t.length {
+        units->push(vm.unit(t, i))
+    }
+    return utf8_of_units(units)
+}
+
+fn utf8_of_units(units: []u16) String {
+    var out = ""
+    out->reserve(units.len())
+    var i: usize = 0
+    for i < units.len() {
+        let u: u32 = u32(units[i])
+        i += 1
+        if u >= 0xD800 && u < 0xDC00 && i < units.len() && units[i] >= 0xDC00 && units[i] < 0xE000 {
+            push_code_point(mut out, 0x10000 + ((u - 0xD800) << 10) + (u32(units[i]) - 0xDC00))
+            i += 1
+            continue
+        }
+        push_code_point(mut out, u)
+    }
+    return out
+}
+
+// Atoms: a hash table of the cells of interned strings, open addressing, a power of two long.
+
+fn (vm: mut Vm)->add_atom_slot(c: u32, hash: u32) {
+    if (vm.atom_count + 1) * 2 > vm.atoms.len() {
+        let old: List<u64> = vm.atoms.clone()
+        vm.atoms = List<u64>.filled(old.len() * 2, 0)
+        for a in old {
+            if a != 0 {
+                vm->place_atom(a)
+            }
+        }
+    }
+    vm->place_atom(pair(c, hash))
+    vm.atom_count += 1
+}
+
+fn (vm: mut Vm)->place_atom(a: u64) {
+    let mask: usize = vm.atoms.len() - 1
+    var at: usize = usize(high(a)) & mask
+    for vm.atoms[at] != 0 {
+        at = (at + 1) & mask
+    }
+    vm.atoms[at] = a
+}
+
+fn (vm: Vm).find_atom(t: Text, hash: u32) u32 {
+    let mask: usize = vm.atoms.len() - 1
+    var at: usize = usize(hash) & mask
+    for {
+        let a: u64 = vm.atoms[at]
+        if a == 0 {
+            return 0
+        }
+        if high(a) == hash && vm.same_text(vm.flat_text(low(a)), t) {
+            return low(a)
+        }
+        at = (at + 1) & mask
+    }
+}
+
+fn (vm: Vm).find_atom_bytes(bytes: []u8, hash: u32) u32 {
+    let mask: usize = vm.atoms.len() - 1
+    var at: usize = usize(hash) & mask
+    for {
+        let a: u64 = vm.atoms[at]
+        if a == 0 {
+            return 0
+        }
+        if high(a) == hash {
+            let t: Text = vm.flat_text(low(a))
+            if !t.wide && vm.cells.bytes[t.at..<(t.at + usize(t.length))] == bytes {
+                return low(a)
+            }
+        }
+        at = (at + 1) & mask
+    }
+}
+
+// The atom of `n` bytes at `p`; 0 when there is none, or when they aren't ASCII.
+fn (vm: Vm).find_atom_at(p: Ptr<u8>, n: u32) u32 {
+    var h: u32 = 0x811C_9DC5
+    var all: u8 = 0
+    for i in 0..<usize(n) {
+        let b: u8 = ptr::read(ptr::add(p, i))
+        h = (h ^ u32(b)) *% 0x0100_0193
+        all |= b
+    }
+    if all >= 0x80 {
+        return 0
+    }
+    let hash: u32 = hash_end(h)
+    let mask: usize = vm.atoms.len() - 1
+    var at: usize = usize(hash) & mask
+    for {
+        let a: u64 = vm.atoms[at]
+        if a == 0 {
+            return 0
+        }
+        if high(a) == hash {
+            let t: Text = vm.flat_text(low(a))
+            if !t.wide && t.length == n && vm.has_bytes(t.at, p, usize(n)) {
+                return low(a)
+            }
+        }
+        at = (at + 1) & mask
+    }
+}
+
+fn (vm: Vm).has_bytes(at: usize, p: Ptr<u8>, n: usize) bool {
+    let mine: []u8 = vm.cells.bytes[at..<(at + n)]
+    for i, b in mine {
+        if ptr::read(ptr::add(p, i)) != b {
+            return false
+        }
+    }
+    return true
+}
+
+// The atom of a string cell. A flat one becomes the atom itself when there is none yet.
+fn (vm: mut Vm)->atom_of(c: u32) u32 {
+    let w: u64 = vm.w(c)
+    if (w & S_ATOM) != 0 {
+        return c
+    }
+    let known: u32 = high(vm.w(c + 1))
+    if known != 0 {
+        return known
+    }
+    let hash: u32 = vm->string_hash(c)
+    let t: Text = vm.flat_text(c)
+    var a: u32 = vm.find_atom(t, hash)
+    if a == 0 {
+        a = c
+        if kind_of(vm.w(c)) != T_STRING {
+            a = vm->new_text(t.length, t.wide)
+            vm->copy_text(t, a, 0, t.wide)
+            vm->put(a + 1, u64(hash))
+        }
+        vm->make_atom(a, hash)
+    }
+    if a != c {
+        vm->put(c + 1, pair(hash, a))
+    }
+    return a
+}
+
+fn (vm: mut Vm)->make_atom(c: u32, hash: u32) {
+    var w: u64 = vm.w(c) | S_ATOM
+    if vm.index_of_text(vm.flat_text(c)) != NO_INDEX {
+        w |= S_INDEX
+    }
+    vm->put(c, w)
+    vm->add_atom_slot(c, hash)
+}
+
+const NO_INDEX: u32 = 0xFFFF_FFFF
+
+// The array index a text spells, or `NO_INDEX`.
+fn (vm: Vm).index_of_text(t: Text) u32 {
+    if t.wide || t.length == 0 || t.length > 10 {
+        return NO_INDEX
+    }
+    return index_of_bytes(vm.cells.bytes[t.at..<(t.at + usize(t.length))])
+}
+
+fn index_of_bytes(bytes: []u8) u32 {
+    if bytes.len() == 0 || bytes.len() > 10 || bytes[0] < '0' || bytes[0] > '9' {
+        return NO_INDEX
+    }
+    if bytes[0] == '0' {
+        if bytes.len() == 1 {
+            return 0
+        }
+        return NO_INDEX
+    }
+    var n: u64 = 0
+    for b in bytes {
+        if b < '0' || b > '9' {
+            return NO_INDEX
+        }
+        n = n * 10 + u64(b - '0')
+    }
+    if n >= u64(NO_INDEX) {
+        return NO_INDEX
+    }
+    return u32(n)
+}
+
+// The atom of ASCII or WTF-8 text, never freed.
+fn (vm: mut Vm)->pinned_atom(text: String) u32 {
+    var a: u32 = 0
+    if is_ascii(text) {
+        a = vm.find_atom_bytes(text, hash_bytes(text))
+    }
+    if a == 0 {
+        a = vm->atom_of(vm->new_string(text))
+    }
+    vm->put(a, vm.w(a) | S_PINNED)
+    return a
+}
+
+// The key that a string cell spells.
+fn (vm: mut Vm)->string_key(c: u32) Key {
+    let w: u64 = vm.w(c)
+    if (w & (S_ATOM | S_INDEX)) == S_ATOM {
+        return Key.atom(c)
+    }
+    if high(w) <= 10 {
+        let t: Text = vm->flatten(c)
+        let index: u32 = vm.index_of_text(t)
+        if index != NO_INDEX {
+            return Key.index(index)
+        }
+    }
+    return Key.atom(vm->atom_of(c))
+}
+
+// The string of an array index or another small number.
+fn (vm: mut Vm)->index_string(n: u32) u32 {
+    if n < 10 {
+        return one_character(u8(n) + '0')
+    }
+    var digits = [10]u8.filled(0)
+    var at: usize = 10
+    var left: u32 = n
+    for left > 0 {
+        at -= 1
+        digits[at] = u8(left % 10) + '0'
+        left /= 10
+    }
+    return vm->new_latin1(digits[at..])
+}
+
+// The first cells of every heap: the strings of one character, the known names, the symbols.
+fn (vm: mut Vm)->intern_known() {
+    vm->alloc(ONE_CHARACTER)
+    for b in 0..<256 {
+        let c: u32 = vm->new_text(1, false)
+        vm.cells.bytes[text_at(c)] = u8(b)
+        let hash: u32 = vm.hash_text(vm.flat_text(c))
+        vm->put(c + 1, u64(hash))
+        vm->make_atom(c, hash)
+        vm->put(c, vm.w(c) | S_PINNED)
+    }
+    for name in KNOWN {
+        let c: u32 = vm->alloc(KNOWN_STRIDE)
+        vm->put(c, header(T_STRING, S_PINNED, u32(name.len())))
+        vm->put(c + 2, 0)
+        let at: usize = text_at(c)
+        for i, b in name.bytes() {
+            vm.cells.bytes[at + i] = b
+        }
+        let hash: u32 = hash_bytes(name)
+        vm->put(c + 1, u64(hash))
+        vm->make_atom(c, hash)
+        // The rest of the stride, so that a walk passes it.
+        let used: u32 = 2 + text_words(u32(name.len()), false)
+        if used < KNOWN_STRIDE {
+            vm->put(c + used, header(T_FREE, 0, KNOWN_STRIDE - used))
+        }
+    }
+    for i in 0..<((FIRST_FREE - SYMBOLS_AT) / 3) {
+        vm->new_symbol(KNOWN_AT + (SYMBOL_NAMES + i) * KNOWN_STRIDE, SYMBOL_WELL_KNOWN)
+    }
+}
+
+// What a symbol is.
+const SYMBOL_ORDINARY: u64 = 0
+
+const SYMBOL_WELL_KNOWN: u64 = 1
+
+// Made by `Symbol.for`.
+const SYMBOL_REGISTERED: u64 = 2
+
+// A private name of a class: no operation of a script or a proxy sees its properties.
+const SYMBOL_PRIVATE: u64 = 3
+
+// A new symbol; `description` is a string's cell, or 0.
+fn (vm: mut Vm)->new_symbol(description: u32, sort: u64) u32 {
+    let c: u32 = vm->alloc(3)
+    vm->put(c, header(T_SYMBOL, 0, 0))
+    vm->put(c + 1, u64(description))
+    vm->put(c + 2, sort)
+    return c
+}
+
+// Whether an atom is a symbol rather than a string.
+fn (vm: Vm).is_symbol_atom(a: u32) bool {
+    return kind_of(vm.w(a)) == T_SYMBOL
+}
+
+fn (vm: Vm).is_private_atom(a: u32) bool {
+    return kind_of(vm.w(a)) == T_SYMBOL && vm.w(a + 2) == SYMBOL_PRIVATE
+}
+
+// The string or the symbol of an atom.
+fn (vm: Vm).atom_value(a: u32) Value {
+    if vm.is_symbol_atom(a) {
+        return Value.symbol_at(a)
+    }
+    return Value.string_at(a)
+}

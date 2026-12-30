@@ -1,0 +1,115 @@
+1 new Response('a',{status:99}))	THROWS RangeError: Failed to construct 'Response': The status provided (99) is outside the range [200, 599].
+2 new Response('a',{status:204}))	THROWS TypeError: Failed to construct 'Response': Response with null body status cannot have body
+3 new Response(null,{status:204}).status)	204
+4 new Response('a',{status:600}))	THROWS RangeError: Failed to construct 'Response': The status provided (600) is outside the range [200, 599].
+5 new Response('a',{status:101}))	THROWS RangeError: Failed to construct 'Response': The status provided (101) is outside the range [200, 599].
+6 new Response('a',{statusText:'é'}).statusText)	\"é\"
+7 new Response('a',{statusText:'a\\nb'}).statusText)	THROWS TypeError: Failed to construct 'Response': Invalid statusText
+8 new Response('a',{statusText:'\\u0100'}).statusText)	THROWS TypeError: Failed to construct 'Response': Failed to read the 'statusText' property from 'ResponseInit': String contains non ISO-8859-1 code point.
+9 new Response('a',{headers:5}))	THROWS TypeError: Failed to construct 'Response': Failed to read the 'headers' property from 'ResponseInit': The provided value is not of type '(record<ByteString, ByteString> or sequence<sequence<ByteString>>)'.
+10 new Response('a',{headers:{'a b':1}}))	THROWS TypeError: Failed to construct 'Response': Invalid name
+11 new Response('a',5))	THROWS TypeError: Failed to construct 'Response': The provided value is not of type 'ResponseInit'.
+12 {const r=new Response('a'); return [r.type,r.url,r.redirected,r.status	[object Array][\"default\",\"\",false,200,true,\"\",\"[object ReadableStream]\",false]
+13 {const r=new Response(); return [r.body, r.bodyUsed, await r.text(), r	[object Array][null,false,\"\",false]
+14 {const r=new Response(''); return [String(r.body), r.bodyUsed, await r	[object Array][\"[object ReadableStream]\",false,\"\",true]
+15 {const r=Response.error(); return [r.type,r.url,r.status,r.ok,r.status	[object Array][\"error\",\"\",0,false,\"\",null]
+16 {const r=Response.redirect('/a'); return [r.type,r.url,r.status,r.ok,[	[object Array][\"default\",\"\",302,false,[[\"location\",\"http://localhost:5200/a\"]]]
+17 {const r=Response.redirect('/a#x',301); return [r.status,[...r.headers	[object Array][301,[[\"location\",\"http://localhost:5200/a#x\"]]]
+18 Response.redirect('http://'))	THROWS TypeError: Failed to execute 'redirect' on 'Response': Failed to parse URL from http://
+19 Response.redirect('/a',200))	THROWS RangeError: Failed to execute 'redirect' on 'Response': Invalid status code
+20 Response.redirect())	THROWS TypeError: Failed to execute 'redirect' on 'Response': 1 argument required, but only 0 present.
+21 {const r=Response.json({a:1}); return [r.status,[...r.headers],await r	[object Array][200,[[\"content-type\",\"application/json\"]],\"{\\\"a\\\":1}\"]
+22 {const r=Response.json({a:1},{headers:{'content-type':'x/y'},status:20	[object Array][201,[[\"content-type\",\"x/y\"]],\"{\\\"a\\\":1}\"]
+23 Response.json(undefined))	THROWS TypeError: Failed to execute 'json' on 'Response': The data is not JSON serializable
+24 Response.json(Symbol()))	THROWS TypeError: Failed to execute 'json' on 'Response': The data is not JSON serializable
+25 Response.json())	THROWS TypeError: Failed to execute 'json' on 'Response': 1 argument required, but only 0 present.
+26 {const a={};a.a=a; return Response.json(a)}	THROWS TypeError: Failed to execute 'json' on 'Response': Converting circular structure to JSON\n    --> starting at object with constructor 'Object'\n    --- property 'a' closes the circle
+27 Response.json({a:1},{status:204}))	THROWS TypeError: Failed to execute 'json' on 'Response': Response with null body status cannot have body
+28 {const r=new Response('{\"a\":'); return await r.json()}	THROWS SyntaxError: Failed to execute 'json' on 'Response': Unexpected end of JSON input
+29 {const r=new Response('{\"a\":1}'); return await r.json()}	[object Object]{\"a\":1}
+30 {const r=new Response('\\ufeff{\"a\":1}'); return await r.json()}	[object Object]{\"a\":1}
+31 {const r=new Response('é'); return new Uint8Array(await r.arrayBuffer(	2
+32 {const r=new Response('é',{headers:{'content-type':'A/b; c=d'}}); cons	[object Array][\"a/b; c=d\",2]
+33 {const r=new Response(new Blob(['x'],{type:'q/w'})); const b=await r.b	[object Array][\"q/w\",1,[[\"content-type\",\"q/w\"]]]
+34 {const r=new Response('a=1&b=2',{headers:{'content-type':'application/	[object Array][[\"a\",\"1\"],[\"b\",\"2\"]]
+35 {const r=new Response('a=1&b=2',{headers:{'content-type':'text/plain'}	THROWS TypeError: Failed to fetch
+36 {const r=new Response('a=1&b=2',{headers:{'content-type':'multipart/fo	THROWS TypeError: Failed to fetch
+37 {const r=new Response('a=1&b=2',{headers:{'content-type':'multipart/fo	THROWS TypeError: Invalid MIME type
+38 {const f=new FormData(); f.append('a','b'); f.append('f',new Blob(['zz	[object Array][\"b\",\"n.txt\",\"q/w\",\"zz\"]
+39 {const r=new Response('a'); const p=r.text(); return [r.bodyUsed, awai	[object Array][true,\"a\"]
+40 {const r=new Response('a'); await r.text(); return await r.json()}	THROWS TypeError: Failed to execute 'json' on 'Response': body stream already read
+41 {const r=new Response('a'); await r.text(); return r.clone()}	THROWS TypeError: Failed to execute 'clone' on 'Response': Response body is already used
+42 {const r=new Response('a'); const c=r.clone(); return [await r.text(),	[object Array][\"a\",\"a\"]
+43 {const r=new Response('a'); r.body.getReader(); return r.clone()}	THROWS TypeError: Failed to execute 'clone' on 'Response': Response body is already used
+44 {const r=new Response('a'); r.body.getReader(); return await r.text()}	THROWS TypeError: Failed to execute 'text' on 'Response': body stream is locked
+45 {const r=new Response('a'); const x=await r.body.getReader().read(); r	[object Array][false,1,\"[object Uint8Array]\"]
+46 {const r=new Response('a'); await r.text(); const x=await r.body.getRe	THROWS TypeError: Failed to execute 'getReader' on 'ReadableStream': ReadableStreamDefaultReader constructor can only accept readable streams that are not yet locked to a reader
+47 {const r=new Response('a'); await r.text(); return [r.body.locked,Stri	[object Array][true,\"[object ReadableStream]\"]
+48 {const r=new Response(new ReadableStream({start(c){c.enqueue(new Uint8	[object Array][[],\"A\"]
+49 {const r=new Response(new ReadableStream({start(c){c.enqueue('x');c.cl	THROWS TypeError: Failed to fetch
+50 {const r=new Response(new ReadableStream({start(c){c.error(new Error('	THROWS TypeError: Failed to fetch
+51 {const s=new ReadableStream(); s.getReader(); return new Response(s)}	THROWS TypeError: Failed to construct 'Response': Response body object should not be disturbed or locked
+52 {const s=new ReadableStream({start(c){c.close()}}); await s.getReader(	THROWS TypeError: Failed to construct 'Response': Response body object should not be disturbed or locked
+53 {const s=new ReadableStream(); const r=new Response(s); return r.body=	true
+54 new Response(5).text())	\"5\"
+55 new Response({}).text())	\"[object Object]\"
+56 new Response(new ArrayBuffer(2)).text())	\"\\u0000\\u0000\"
+57 await fetch('http://localhost:5200/none'))	THROWS TypeError: Failed to fetch
+58 await fetch())	THROWS TypeError: Failed to execute 'fetch' on 'Window': 1 argument required, but only 0 present.
+59 await fetch('http://'))	THROWS TypeError: Failed to execute 'fetch' on 'Window': Failed to parse URL from http://
+60 await fetch('/x',{method:'a b'}))	THROWS TypeError: Failed to execute 'fetch' on 'Window': 'a b' is not a valid HTTP method.
+61 await fetch('/x',{signal:AbortSignal.abort()}))	THROWS DOM AbortError: signal is aborted without reason
+62 await fetch('/x',{signal:AbortSignal.abort('q')}))	THROWS \"q\"
+63 {const c=new AbortController(); const p=fetch('/x',{signal:c.signal});	\"AbortError: signal is aborted without reason\"
+64 {const c=new AbortController(); const r=await fetch('data:,abc',{signa	\"AbortError: The user aborted a request.\"
+65 await fetch('foo:bar'))	THROWS TypeError: Failed to fetch
+66 await fetch('file:///etc/passwd'))	THROWS TypeError: Failed to fetch
+67 await fetch('blob:nope'))	THROWS TypeError: Failed to fetch
+68 {const r=await fetch('data:text/plain;a=b,abc'); return [r.type,r.url,	[object Array][\"basic\",\"data:text/plain;a=b,abc\",200,\"OK\",[[\"content-type\",\"text/plain\"]],false,\"abc\"]
+69 {const r=await fetch('data:,abc',{method:'HEAD'}); return [r.type,r.ur	[object Array][\"basic\",\"data:,abc\",200,\"OK\",[[\"content-type\",\"text/plain;charset=US-ASCII\"]],false,\"\",{}]
+70 {const r=await fetch('data:,abc',{method:'POST',body:'a'}); return [r.	[object Array][\"basic\",\"data:,abc\",200,\"OK\",[[\"content-type\",\"text/plain;charset=US-ASCII\"]],false,\"abc\"]
+71 await fetch('data:x'))	THROWS TypeError: Failed to fetch
+72 {const r=await fetch('about:blank'); return [r.type,r.url]}	THROWS TypeError: Failed to fetch
+73 {const u=URL.createObjectURL(new Blob(['abc'],{type:'a/b'})); const r=	[object Array][\"basic\",true,200,\"OK\",[[\"content-length\",\"3\"],[\"content-type\",\"a/b\"]],false,\"abc\"]
+74 {const u=URL.createObjectURL(new Blob(['abcdef'],{type:'a/b'})); const	[object Array][\"basic\",true,206,\"OK\",[[\"content-length\",\"2\"],[\"content-range\",\"bytes 1-2/6\"],[\"content-type\",\"a/b\"]],false,\"bc\"]
+75 {const u=URL.createObjectURL(new Blob(['abcdef'],{type:'a/b'})); const	THROWS TypeError: Failed to fetch
+76 await fetch('http://other.test/',{mode:'same-origin'}))	THROWS TypeError: Failed to fetch
+77 await fetch('http://other.test/',{mode:'no-cors',redirect:'error'}))	THROWS TypeError: Failed to fetch
+78 await fetch('data:,x',{mode:'same-origin'}).then(r=>r.type))	\"basic\"
+79 await fetch('data:,x',{mode:'no-cors'}).then(r=>r.type))	\"basic\"
+80 await fetch('data:,x',{integrity:'sha256-aaaa'}))	THROWS TypeError: Failed to fetch
+81 await new Response('').json())	THROWS SyntaxError: Failed to execute 'json' on 'Response': Unexpected end of JSON input
+82 await new Response('x').json())	THROWS SyntaxError: Failed to execute 'json' on 'Response': Unexpected token 'x', \"x\" is not valid JSON
+83 await new Response('{\"a\":1}x').json())	THROWS SyntaxError: Failed to execute 'json' on 'Response': Unexpected non-whitespace character after JSON at position 7 (line 1 column 8)
+84 {const c=new AbortController(); const r=await fetch('data:,abc',{signa	\"AbortError: BodyStreamBuffer was aborted\"
+85 {const c=new AbortController(); const r=await fetch('data:,abc',{signa	\"AbortError: BodyStreamBuffer was abortedAbortError: BodyStreamBuffer was aborted\"
+86 {const c=new AbortController(); const r=await fetch('data:,abc',{signa	\"AbortError: The user aborted a request.AbortError: The user aborted a request.\"
+87 {const c=new AbortController(); const r=await fetch('data:,abc',{signa	true
+88 {const c=new AbortController(); const r=await fetch('data:,abc',{signa	\"AbortError: The user aborted a request.AbortError: The user aborted a request.\"
+89 {const q=new Request('/x',{method:'POST',body:'abc'}); const c=q.clone	[object Array][\"abc\",\"abc\"]
+90 {const c=new AbortController(); const q=new Request('/x',{signal:c.sig	[object Array][false,true]
+91 {const c=new AbortController(); const q=new Request('/x',{signal:c.sig	[object Array][true,\"z\"]
+92 {const f=new FormData(); f.append('a',new Blob(['x']),'n'); f.append('	[object Array][\"n\",\"q.txt\",\"blob\",false,true]
+93 {const f=new FormData(); const x=new File(['x'],'q.txt'); f.append('b'	[object Array][true,\"z\"]
+94 {const f=new FormData(); f.append('a','x\\ud800\\n'); return JSON.string	\"\\\"x�\\\\n\\\"\"
+95 {const f=new FormData(); f.append('a','x','y')}	THROWS TypeError: Failed to execute 'append' on 'FormData': parameter 2 is not of type 'Blob'.
+96 {const f=new FormData(); f.append('a',{},'y')}	THROWS TypeError: Failed to execute 'append' on 'FormData': parameter 2 is not of type 'Blob'.
+97 {const f=new FormData(); f.append('a')}	THROWS TypeError: Failed to execute 'append' on 'FormData': 2 arguments required, but only 1 present.
+98 {const f=new FormData(); f.append('a',1);f.append('b',2);f.append('a',	[object Array][[\"a\",\"z\"],[\"b\",\"2\"],[\"n\",\"m\"]]
+99 new FormData(5))	THROWS TypeError: Failed to construct 'FormData': parameter 1 is not of type 'HTMLFormElement'.
+100 new FormData(document.createElement('div')))	THROWS TypeError: Failed to construct 'FormData': parameter 1 is not of type 'HTMLFormElement'.
+101 {const f=document.createElement('form'); f.innerHTML='<input name=a va	[object Array][[[\"a\",\"b\"]],[[\"a\",\"b\"],[\"q\",\"w\"]]]
+102 {const f=document.createElement('form'); return [...new FormData(f,doc	THROWS DOM NotFoundError: Failed to construct 'FormData': The specified element is not owned by this form element.
+103 {const f=document.createElement('form'); return [...new FormData(f,doc	THROWS TypeError: Failed to construct 'FormData': The specified element is not a submit button.
+104 {const f=new FormData(); return [f.get('q'),f.getAll('q'),f.has('q')]}	[object Array][null,[],false]
+105 {const f=new FormData(); f.append('a','x'); f.append('f',new File(['z'	\"--B\\r\\nContent-Disposition: form-data; name=\\\"a\\\"\\r\\n\\r\\nx\\r\\n--B\\r\\nContent-Disposition: form-data; name=\\\"f\\\"; filename=\\\"a%22b%0A.txt\\\"\\r\\nContent-Type: q/w\\r\\n\\r\\nz\\r\\n--B\\r\\nContent-Disposition: form-data; name=\\\"g%0D%0A%22\\\"; filename=\\\"blob\\\"\\r\\nContent-Type: application/octet-stream\\r\\n\\r\\nz\\r\\n--B--\\r\\n\"
+106 {let s=[]; const r=new Response('a'.repeat(200000)); const rd=r.body.g	[object Array][200000]
+107 {const r=new Response('abc'); const rd=r.body.getReader({mode:'byob'})	[object Array][2,true]
+108 {const r=new Response('abc'); const rd=r.body.getReader(); await rd.ca	[object Array][true]
+109 {const r=new Response('abc'); const rd=r.body.getReader(); const b=r.b	[object Array][false,true]
+110 {const q=new Request('/x',{method:'POST',body:'abc'}); return [q.body=	[object Array][true]
+111 new Response(document))	[object Response]{}
+112 {const s=new ReadableStream({start(c){c.enqueue(new Uint8Array(1));c.c	\"Failed to fetch\"
+113 {const t=async h=>(await new Response('x',{headers:h}).blob()).type; r	[object Array][\"a/b;c=d\",\"x\",\"a/b;  c=\\\"d e\\\"; q\",\"a/b, c/d;e=f\",\"text/html;charset=utf-8\",\"\",\"text/x ; a\"]
+114 {const t=async h=>(await new Request('/x',{method:'POST',body:'a',head	[object Array][\"a/b;c=d\",\"x\",\"a/b;  c=\\\"d e\\\"; q\"]
+115 {const u=URL.createObjectURL(new Blob(['x'],{type:'a/b;c=D'})); return	[object Array][\"a/b\",\"a/b\"]

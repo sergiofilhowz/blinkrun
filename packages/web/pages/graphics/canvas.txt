@@ -1,0 +1,117 @@
+fill	[\"#ff0000\",\"rgba(170, 187, 204, 0.533)\",\"rgba(1, 2, 3, 0.5)\",\"rgba(1, 2, 3, 0.1)\",\"#40bf40\",\"#000000\",\"color(srgb 1 0 0)\",\"color(display-p3 1 0 0 / 0.4)\",\"oklch(0.7 0.1 30)\",\"lab(50 20 10)\",\"lab(50 20 10)\",\"rgba(0, 0, 0, 0)\",\"rgba(0, 0, 0, 0)\",\"rgba(0, 0, 0, 0)\",\"rgba(0, 0, 0, 0)\",\"#010203\",\"#000000\",\"rgba(1, 2, 3, 0.12)\",\"color(srgb 0.5 0 0.5)\",\"color(srgb 0.5 0 0.5)\",\"#000102\",\"#0b0203\",\"#ff0000\",\"rgba(0, 0, 0, 0.5)\",\"rgba(10, 20, 30, 0.004)\",\"color(srgb-linear 1 0.5 0.2)\"]
+font	[\"bold 14px Arial\",\"italic bold small-caps 20px \\\"My Font\\\", serif\",\"600 16px sans-serif\",\"600 16px sans-serif\",\"600 16px sans-serif\",\"600 16px sans-serif\",\"24px Foo\",\"19.2px bar\",\"16px Arial\",\"16px Arial\",\"10px a\",\"10px a\",\"10px \\\"A B\\\", \\\"C D\\\"\",\"100 10px a\",\"19.2px a\",\"italic 10px system-ui, -apple-system, \\\"Segoe UI\\\"\",\"0px a\",\"0px a\",\"0px a\",\"12px serif\",\"500 10px a\",\"10px a\",\"9px a\",\"10.1235px a\",\"10px \\\"x\\\\\\\"y\\\"\",\"10px Arial\",\"10px Arial, ARIAL\",\"16px a\",\"16px a\",\"10px \\\"a b c\\\"\",\"10px \\\"a b c\\\"\"]
+spacing	[[\"3px\",\"1em\",\"1em\",\"1em\",\"-2px\",\"-2px\",\"-2px\",\"-2px\"],[\"3px\",\"2pt\"],[\"none\",\"none\",\"none\",\"normal\"],[\"condensed\",\"condensed\",\"condensed\"],[\"small-caps\",\"small-caps\"],[\"geometricPrecision\",\"geometricPrecision\"],[\"pt\",\"\",\"inherit\"]]
+ls	1em
+filter	[\"blur(3px)\",\"none\",\"none\",\"none\",\"brightness(50%) blur(1em)\",\"drop-shadow(1px 2px 3px red)\",\"url(#a)\",\"url(#a)\",\"  Blur(2px) \",\"  Blur(2px) \",\"  Blur(2px) \",\"hue-rotate(90deg)\"]
+shadow	[\"rgba(0, 0, 0, 0)\",[\"#ff0000\",\"rgba(1, 2, 3, 0.5)\",\"rgba(1, 2, 3, 0.5)\"],[5,5,5,5,3,3.4028234663852886e+38],[5,5,5,-3.5]]
+line	[[5,5,5,5,3,0.10000000149011612],[\"round\",\"round\",\"round\",\"square\"],[\"bevel\",\"bevel\"],[3,3,3],[3,3,3,0.10000000149011612],[1,2,3,1,2,3],[1,2,3,1,2,3],[],[0.10000000149011612,0.20000000298023224],[0.10000000149011612,0.20000000298023224]]
+comp	[[\"copy\",\"copy\",\"lighter\",\"lighter\",\"lighter\",\"lighter\",\"multiply\",\"source-over\"],[0.5,0.5,0.5,0.5,0,1]]
+align	[[\"center\",\"center\",\"start\"],[\"top\",\"top\",\"alphabetic\"],[\"rtl\",\"rtl\",\"ltr\"],[\"high\",\"high\",\"low\"],[false,true]]
+attrs	{\"alpha\":true,\"colorSpace\":\"srgb\",\"colorType\":\"unorm8\",\"desynchronized\":false,\"toneMapping\":{\"mode\":\"standard\"},\"willReadFrequently\":false}
+attrs2	{\"alpha\":false,\"colorSpace\":\"display-p3\",\"colorType\":\"float16\",\"desynchronized\":true,\"toneMapping\":{\"mode\":\"standard\"},\"willReadFrequently\":true}
+ctxbad	TypeError: Failed to execute 'getContext' on 'HTMLCanvasElement': Failed to read the 'colorSpace' property from 'CanvasContextCreationAttributesModule': The provided value 'x' is not a valid enum value of type PredefinedColorSpace.
+ctx1	null
+ctx2	null
+ctx3	true
+ctx4	[object WebGLRenderingContext]
+ctx5	[object ImageBitmapRenderingContext]
+ctx6	[object GPUCanvasContext]
+arc	IndexSizeError: Failed to execute 'arc' on 'CanvasRenderingContext2D': The radius provided (-1) is negative.
+ell	IndexSizeError: Failed to execute 'ellipse' on 'CanvasRenderingContext2D': The major-axis radius provided (-1) is negative.
+ell2	IndexSizeError: Failed to execute 'ellipse' on 'CanvasRenderingContext2D': The minor-axis radius provided (-2) is negative.
+arcto	IndexSizeError: Failed to execute 'arcTo' on 'CanvasRenderingContext2D': The radius provided (-2) is negative.
+rr	RangeError: Failed to execute 'roundRect' on 'CanvasRenderingContext2D': 0 radii provided. Between one and four radii are necessary.
+rr5	RangeError: Failed to execute 'roundRect' on 'CanvasRenderingContext2D': 5 radii provided. Between one and four radii are necessary.
+rrn	RangeError: Failed to execute 'roundRect' on 'CanvasRenderingContext2D': Radius value -2 is negative.
+rrp	RangeError: Failed to execute 'roundRect' on 'CanvasRenderingContext2D': X-radius value -1 is negative.
+rrp2	RangeError: Failed to execute 'roundRect' on 'CanvasRenderingContext2D': Y-radius value -1 is negative.
+rrx	undefined
+rrnan	undefined
+grad	TypeError: Failed to execute 'createLinearGradient' on 'CanvasRenderingContext2D': The provided double value is non-finite.
+radial	IndexSizeError: Failed to execute 'createRadialGradient' on 'CanvasRenderingContext2D': The r0 provided is less than 0.
+radial2	IndexSizeError: Failed to execute 'createRadialGradient' on 'CanvasRenderingContext2D': The r1 provided is less than 0.
+stop	IndexSizeError: Failed to execute 'addColorStop' on 'CanvasGradient': The provided value (2) is outside the range (0.0, 1.0).
+stop2	SyntaxError: Failed to execute 'addColorStop' on 'CanvasGradient': The value provided ('nope') could not be parsed as a color.
+stop3	TypeError: Failed to execute 'addColorStop' on 'CanvasGradient': The provided double value is non-finite.
+conic	TypeError: Failed to execute 'createConicGradient' on 'CanvasRenderingContext2D': The provided double value is non-finite.
+pat	SyntaxError: Failed to execute 'createPattern' on 'CanvasRenderingContext2D': The provided type ('x') is not one of 'repeat', 'no-repeat', 'repeat-x', or 'repeat-y'.
+pat2	[object CanvasPattern]
+pat3	[object CanvasPattern]
+pat4	SyntaxError: Failed to execute 'createPattern' on 'CanvasRenderingContext2D': The provided type ('undefined') is not one of 'repeat', 'no-repeat', 'repeat-x', or 'repeat-y'.
+pat5	null
+pat6	TypeError: Failed to execute 'createPattern' on 'CanvasRenderingContext2D': The provided value is not of type '(CSSImageValue or HTMLCanvasElement or HTMLImageElement or HTMLVideoElement or ImageBitmap or OffscreenCanvas or SVGImageElement or VideoFrame)'.
+pat7	InvalidStateError: Failed to execute 'createPattern' on 'CanvasRenderingContext2D': The image argument is a canvas element with a width or height of 0.
+patm	undefined
+draw0	undefined
+draw1	InvalidStateError: Failed to execute 'drawImage' on 'CanvasRenderingContext2D': The image argument is a canvas element with a width or height of 0.
+draw2	TypeError: Failed to execute 'drawImage' on 'CanvasRenderingContext2D': The provided value is not of type '(CSSImageValue or HTMLCanvasElement or HTMLImageElement or HTMLVideoElement or ImageBitmap or OffscreenCanvas or SVGImageElement or VideoFrame)'.
+draw3	TypeError: Failed to execute 'drawImage' on 'CanvasRenderingContext2D': 3 arguments required, but only 2 present.
+draw4	TypeError: Failed to execute 'drawImage' on 'CanvasRenderingContext2D': Overload resolution failed.
+draw5	TypeError: Failed to execute 'drawImage' on 'CanvasRenderingContext2D': Overload resolution failed.
+draw6	undefined
+draw7	undefined
+gid	IndexSizeError: Failed to execute 'getImageData' on 'CanvasRenderingContext2D': The source width is 0.
+gid2	1
+gid3	2
+gid4	TypeError: Failed to execute 'getImageData' on 'CanvasRenderingContext2D': Value is outside the 'long' value range.
+gid5	RangeError: Failed to execute 'getImageData' on 'CanvasRenderingContext2D': Out of memory at ImageData creation
+gid6	TypeError: Failed to execute 'getImageData' on 'CanvasRenderingContext2D': Value is not of type 'long'.
+cid	IndexSizeError: Failed to execute 'createImageData' on 'CanvasRenderingContext2D': The source width is zero or not a number.
+cid2	2
+cid3	TypeError: Failed to execute 'createImageData' on 'CanvasRenderingContext2D': parameter 1 is not of type 'ImageData'.
+cid4	RangeError: Failed to execute 'createImageData' on 'CanvasRenderingContext2D': Out of memory at ImageData creation.
+cid5	TypeError: Failed to execute 'createImageData' on 'CanvasRenderingContext2D': parameter 1 is not of type 'ImageData'.
+id	IndexSizeError: Failed to construct 'ImageData': The source width is zero or not a number.
+id2	InvalidStateError: Failed to construct 'ImageData': The input data length is not a multiple of 4.
+id3	IndexSizeError: Failed to construct 'ImageData': The input data length is not a multiple of (4 * width).
+id4	IndexSizeError: Failed to construct 'ImageData': The input data length is not equal to (4 * width * height).
+id5	InvalidStateError: Failed to construct 'ImageData': The input data has zero elements.
+id6	IndexSizeError: Failed to construct 'ImageData': The source width is zero or not a number.
+id7	[\"srgb\",\"rgba-unorm8\",2,8,[\"data\"]]
+id8	IndexSizeError: Failed to construct 'ImageData': The source width is zero or not a number.
+id9	TypeError: Failed to construct 'ImageData': 2 arguments required, but only 1 present.
+id10	TypeError: Failed to construct 'ImageData': Failed to read the 'colorSpace' property from 'ImageDataSettings': The provided value 'x' is not a valid enum value of type PredefinedColorSpace.
+id11	IndexSizeError: Failed to construct 'ImageData': The requested image size exceeds the supported range.
+id12	rgba-float16
+id13	InvalidStateError: Failed to construct 'ImageData': Float16Array must use rgba-float16 pixelFormat.
+pid	TypeError: Failed to execute 'putImageData' on 'CanvasRenderingContext2D': parameter 1 is not of type 'ImageData'.
+pid2	TypeError: Failed to execute 'putImageData' on 'CanvasRenderingContext2D': Value is not of type 'long'.
+pid3	InvalidStateError: Failed to execute 'putImageData' on 'CanvasRenderingContext2D': The source data has been detached.
+path	Path2D
+path2	{}
+addp	TypeError: Failed to execute 'addPath' on 'Path2D': Property mismatch on matrix initialization.
+fillb	TypeError: Failed to execute 'fill' on 'CanvasRenderingContext2D': The provided value 'x' is not a valid enum value of type CanvasFillRule.
+fillb2	TypeError: Failed to execute 'fill' on 'CanvasRenderingContext2D': The provided value '[object Object]' is not a valid enum value of type CanvasFillRule.
+fillb3	TypeError: Failed to execute 'fill' on 'CanvasRenderingContext2D': The provided value 'x' is not a valid enum value of type CanvasFillRule.
+strokeb	TypeError: Failed to execute 'stroke' on 'CanvasRenderingContext2D': parameter 1 is not of type 'Path2D'.
+ispb	TypeError: Failed to execute 'isPointInPath' on 'CanvasRenderingContext2D': 2 arguments required, but only 1 present.
+ispb2	false
+clipb	undefined
+focus	TypeError: Failed to execute 'drawFocusIfNeeded' on 'CanvasRenderingContext2D': parameter 1 is not of type 'Element'.
+ft	TypeError: Failed to execute 'fillText' on 'CanvasRenderingContext2D': 3 arguments required, but only 2 present.
+ft2	undefined
+st	TypeError: Failed to execute 'setTransform' on 'CanvasRenderingContext2D': The provided value is not of type 'DOMMatrixInit'.
+st2	matrix(2, 0, 0, 1, 5, 0)
+st3	matrix(2, 0, 0, 1, 5, 0)
+st4	TypeError: Failed to execute 'setTransform' on 'CanvasRenderingContext2D': The provided value is not of type 'DOMMatrixInit'.
+st5	matrix(1, 0, 0, 1, 0, 0)
+st6	matrix(0, 0, 0, 0, 0, 0)
+st7	matrix(0.8775825618903728, 0.479425538604203, -0.479425538604203, 0.8775825618903728, -0.08126851531803325, 2.2345906623849485)
+size	[[0,\"0\"],[300,\"300\"],[0,\"0\"],[0,\"0\"],[1,\"1\"],[1410065408,\"1410065408\"],[65536,\"65536\"],[32768,\"32768\"],[0,\"0\"],[0,\"0\"]]
+size2	[\"[object CanvasRenderingContext2D]\",\"data:image/png;base64,iVBORw0KGgoAAAANSU\"]
+url0	data:,
+url1	[\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4AWJiYGBgAAAAAP//XRcpzQAAAAZJREFUAwAADwADJDd96QAAAABJRU5ErkJggg==\",\"data:image/jpeg;base64,/9j/4AA\",\"data:image/webp;base64,UklGRhA\",\"data:image/png;base64,iVBORw0K\",\"data:image/png;base64,iVBORw0K\",\"data:image/png;base64,iVBORw0K\"]
+blobcb	TypeError: Failed to execute 'toBlob' on 'HTMLCanvasElement': parameter 1 is not of type 'Function'.
+off	TypeError: Failed to construct 'OffscreenCanvas': Value is outside the 'unsigned long' value range.
+off2	TypeError: Failed to construct 'OffscreenCanvas': 2 arguments required, but only 1 present.
+off3	[3,4,\"[object OffscreenCanvasRenderingContext2D]\",null]
+off4	TypeError: Failed to execute 'getContext' on 'OffscreenCanvas': The provided value 'x' is not a valid enum value of type OffscreenRenderingContextType.
+off5	InvalidStateError: Failed to execute 'transferToImageBitmap' on 'OffscreenCanvas': Cannot transfer an ImageBitmap from an OffscreenCanvas with no context
+off6	[3,4,\"[object ImageBitmap]\",0]
+tc	InvalidStateError: Failed to execute 'transferControlToOffscreen' on 'HTMLCanvasElement': Cannot transfer control from a canvas that has a rendering context.
+tcw	InvalidStateError: Failed to set the 'width' property on 'HTMLCanvasElement': Cannot resize canvas after call to transferControlToOffscreen().
+tcg	InvalidStateError: Failed to execute 'getContext' on 'HTMLCanvasElement': Cannot get context from a canvas that has transferred its control to offscreen.
+tct	InvalidStateError: Failed to execute 'transferControlToOffscreen' on 'HTMLCanvasElement': Cannot transfer control from a canvas for more than one time.
+tc2	[300,150]
+sv	false
+beg	true

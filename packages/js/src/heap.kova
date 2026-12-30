@@ -1,0 +1,417 @@
+import c
+import std
+import std::math
+import std::ptr
+
+// The heap: one run of 64-bit words, in which a cell is named by the index of its first word. It is
+// reserved once and only ever grows at its end, so a cell never moves, raw pointers into it stay
+// good, and a copy of the bytes is a copy of the realm.
+//
+// It is held as bytes so that the characters of a string can be read as a `[]u8`; words go through
+// raw pointers.
+//
+// The first word of a cell is its header:
+//   bits  0..7    the type, `T_*`
+//   bits  8..15   flags; bit 8 is the collector's mark
+//   bits 16..23   objects: the size in words
+//   bits 24..31   objects: the class of an internal object
+//   bits 32..63   objects: the shape; strings and lists: the length
+
+const T_FREE: u8 = 0
+
+// Flat text: w1 = hash | atom << 32, then the characters, one or two bytes each. The atom is a weak
+// link: the collector takes it away when nothing else holds the atom.
+const T_STRING: u8 = 1
+
+// Two strings not joined yet: w1 as above, w2 = left | right << 32.
+const T_ROPE: u8 = 2
+
+// A part of a flat string: w1 as above, w2 = the flat cell | start << 32.
+const T_SLICE: u8 = 3
+
+// w1 = the description's cell, or 0, | the name of a private name's class << 32; w2 = the kind.
+const T_SYMBOL: u8 = 4
+
+// The length counts limbs of 64 bits; flag B_NEGATIVE is the sign.
+const T_BIGINT: u8 = 5
+
+// w1 = the outer scope | the names' cell << 32, then the variables.
+const T_SCOPE: u8 = 6
+
+// Values: elements, slots that outgrew their object, lists of the engine.
+const T_VALUES: u8 = 7
+
+// Data the collector doesn't look into.
+const T_WORDS: u8 = 8
+
+// See shapes.kova.
+const T_SHAPE: u8 = 9
+
+const T_PROPS: u8 = 10
+
+const T_TRANSITIONS: u8 = 11
+
+// Elements by index in a hash table: see elements.kova.
+const T_SPARSE: u8 = 12
+
+// The code of a function: see functions.kova.
+const T_INFO: u8 = 13
+
+// w1 = the getter's value, w2 = the setter's.
+const T_ACCESSOR: u8 = 14
+
+// An ordered hash table: see tables.kova.
+const T_TABLE: u8 = 15
+
+// Everything from here on is an object: w1 = slots | elements << 32, then the words of its type,
+// then the slots it was made with.
+const T_OBJECT: u8 = 32
+
+// w2 = length | A_FIXED_LENGTH | its first hole: see elements.kova.
+const T_ARRAY: u8 = 33
+
+// w2 = info | scope << 32; w3 = home object | shape of its instances << 32; w4 = class fields.
+const T_FUNCTION: u8 = 34
+
+// w2 = the function's number; w3 = data.
+const T_NATIVE: u8 = 35
+
+// w2 = target, w3 = this, w4 = arguments (a T_VALUES cell).
+const T_BOUND: u8 = 36
+
+// w2 = the boolean, number, string, symbol or BigInt.
+const T_PRIMITIVE: u8 = 37
+
+// The `arguments` of a sloppy function: w2 = scope | map << 32; w3 = length.
+const T_ARGUMENTS: u8 = 38
+
+// w2 = state; see generators.kova.
+const T_GENERATOR: u8 = 39
+
+// w2 = state; w3 = result; w4 = reactions.
+const T_PROMISE: u8 = 40
+
+// w2 = target, w3 = handler.
+const T_PROXY: u8 = 41
+
+// w2 = the module's number; w3 = the table of its exports.
+const T_NAMESPACE: u8 = 42
+
+// w2 = the buffer's number + 1, 0 when detached | flags << 32; w3 = the largest length.
+const T_BUFFER: u8 = 43
+
+// w2 = the buffer; w3 = offset | length << 32; w4 = kind | flags.
+const T_TYPED_ARRAY: u8 = 44
+
+const T_DATA_VIEW: u8 = 45
+
+// An object of the host: w2 = class; w3 = data.
+const T_HOST: u8 = 46
+
+// An object of a built-in class: the header's class, then values.
+const T_INTERNAL: u8 = 47
+
+// An error: w2 = the trace it was made with, or the text of its `stack`.
+const T_ERROR: u8 = 48
+
+const F_MARK: u64 = 1 << 8
+
+// Objects.
+const O_NOT_EXTENSIBLE: u64 = 1 << 9
+
+// It is, or was, the prototype of something: changes to it end inline caches.
+const O_PROTOTYPE: u64 = 1 << 10
+
+// Its properties aren't only those of its shape and elements.
+const O_EXOTIC: u64 = 1 << 11
+
+// Its elements can't be written or removed.
+const O_FROZEN: u64 = 1 << 12
+
+// Its elements can't be removed.
+const O_SEALED: u64 = 1 << 13
+
+const O_CALLABLE: u64 = 1 << 14
+
+const O_CONSTRUCTOR: u64 = 1 << 15
+
+// Strings.
+const S_WIDE: u64 = 1 << 9
+
+const S_ATOM: u64 = 1 << 10
+
+// Never freed: the program's constants and the names embedders asked for.
+const S_PINNED: u64 = 1 << 11
+
+// Spells an array index, so it is no atom key.
+const S_INDEX: u64 = 1 << 12
+
+const B_NEGATIVE: u64 = 1 << 9
+
+// The bytes the heap grows by.
+const HEAP_STEP: usize = 1 << 17
+
+// A run of bytes that never moves.
+struct Arena implements std::Cleanup, std::Clone {
+    bytes: List<u8>,
+    room: usize,
+}
+
+// How much of an arena is in small pages: what is behind that is for programs that need so much
+// that huge pages pay.
+const SMALL_PAGES: usize = 4 << 20
+
+#c(never_blocks)
+fn Arena.new(room: usize) Arena {
+    var bytes = List<u8>.new()
+    bytes->reserve(room)
+    c::js_small_bytes(mut bytes, math::min(room, SMALL_PAGES))
+    return Arena{ bytes: own bytes, room: room }
+}
+
+pub fn (_: mut Arena)->cleanup() {}
+
+pub fn (a: Arena).clone() Arena {
+    var made: Arena = Arena.new(a.room)
+    made.bytes->append(a.bytes[0..])
+    return made
+}
+
+fn (a: Arena).words() Ptr<u64> {
+    return base_of_bytes(a.bytes)
+}
+
+fn (a: mut Arena)->words_mut() Ptr<u64> {
+    return base_of_bytes_mut(mut a.bytes)
+}
+
+// A run of words that never moves.
+struct WordArena implements std::Cleanup, std::Clone {
+    words: List<u64>,
+    room: usize,
+}
+
+#c(never_blocks)
+fn WordArena.new(room: usize) WordArena {
+    var words = List<u64>.new()
+    words->reserve(room)
+    c::js_small_words(mut words, math::min(room * 8, SMALL_PAGES))
+    return WordArena{ words: own words, room: room }
+}
+
+pub fn (_: mut WordArena)->cleanup() {}
+
+pub fn (a: WordArena).clone() WordArena {
+    var made: WordArena = WordArena.new(a.room)
+    made.words->append(a.words[0..])
+    return made
+}
+
+fn (a: mut WordArena)->at() Ptr<u64> {
+    return base_mut(mut a.words)
+}
+
+fn base_of_bytes(bytes: []u8) Ptr<u64> {
+    let p: Ptr<u64> = ptr::cast(ptr::of(bytes[0]))
+    return p
+}
+
+fn base_of_words(words: []u64) Ptr<u64> {
+    let bytes: Ptr<u8> = ptr::cast(ptr::of(words[0]))
+    let p: Ptr<u64> = ptr::cast(bytes)
+    return p
+}
+
+fn base_of_bytes_mut(bytes: mut []u8) Ptr<u64> {
+    let p: Ptr<u64> = ptr::cast(ptr::of(mut bytes[0]))
+    return p
+}
+
+fn base_mut(words: mut []u64) Ptr<u64> {
+    return ptr::of(mut words[0])
+}
+
+fn rd(h: Ptr<u64>, i: u32) u64 {
+    return ptr::read(ptr::add(h, usize(i)))
+}
+
+fn wr(h: Ptr<u64>, i: u32, v: u64) {
+    ptr::write(ptr::add(h, usize(i)), v)
+}
+
+fn low(w: u64) u32 {
+    return u32.wrap(w)
+}
+
+fn high(w: u64) u32 {
+    return u32.wrap(w >> 32)
+}
+
+fn pair(a: u32, b: u32) u64 {
+    return u64(a) | (u64(b) << 32)
+}
+
+fn header(kind: u8, flags: u64, top: u32) u64 {
+    return u64(kind) | flags | (u64(top) << 32)
+}
+
+fn kind_of(w: u64) u8 {
+    return u8.wrap(w)
+}
+
+// The word `i` of the heap.
+fn (vm: Vm).w(i: u32) u64 {
+    return ptr::read(ptr::add(vm.cells.words(), usize(i)))
+}
+
+fn (vm: mut Vm)->put(i: u32, v: u64) {
+    ptr::write(ptr::add(vm.cells->words_mut(), usize(i)), v)
+}
+
+fn (vm: Vm).value_at(i: u32) Value {
+    return Value{ bits: vm.w(i) }
+}
+
+// Room for a cell of `n` words. They hold whatever was there before.
+fn (vm: mut Vm)->alloc(n: u32) u32 {
+    let at: u32 = vm.top
+    if n > vm.limit - at {
+        return vm->alloc_slow(n)
+    }
+    vm.top = at + n
+    return at
+}
+
+// Runs from this size on are kept for large cells.
+const LARGE_RUN: u32 = 4096
+
+fn (vm: mut Vm)->alloc_slow(n: u32) u32 {
+    // What is left of the run becomes a free cell, so that a walk over the heap can pass it. A run
+    // freed by the collector that is large enough comes next, then new memory.
+    let end: u32 = u32(vm.cells.bytes.len() / 8)
+    if n < LARGE_RUN {
+        for let run = vm.runs->pop() {
+            let length: u32 = high(vm.w(run))
+            vm.free_words -= length
+            if length >= n {
+                return vm->alloc_in(run, length, n)
+            }
+        }
+        let run: ?u32 = vm.large_runs->pop()
+        if run != null {
+            let length: u32 = high(vm.w(run))
+            vm.free_words -= length
+            return vm->alloc_in(run, length, n)
+        }
+    } else {
+        // Whoever fills so much takes a while: that counts as loops of the script do.
+        vm->hurry(n / LARGE_RUN)
+        for i in 0..<vm.large_runs.len() {
+            let at: usize = vm.large_runs.len() - 1 - i
+            let run: u32 = vm.large_runs[at]
+            let left: u32 = high(vm.w(run)) -% n
+            if high(vm.w(run)) < n {
+                continue
+            }
+            if left >= LARGE_RUN {
+                vm->put(run + n, header(T_FREE, 0, left))
+                vm.large_runs[at] = run + n
+                vm.free_words -= n
+            } else {
+                vm.large_runs->remove_at(at)
+                vm.free_words -= n + left
+                if left > 0 {
+                    vm->put(run + n, header(T_FREE, 0, left))
+                }
+            }
+            return run
+        }
+    }
+    if vm.limit != end {
+        vm->close_run()
+        vm.top = end
+    }
+    let need: usize = usize(vm.top + n - end) * 8
+    vm->extend(need)
+    vm.limit = u32(vm.cells.bytes.len() / 8)
+    // The same for whoever fills much with small cells.
+    vm->hurry((vm.limit - end) / LARGE_RUN)
+    let at: u32 = vm.top
+    vm.top = at + n
+    return at
+}
+
+// Goes on in a run with a cell of `n` words.
+fn (vm: mut Vm)->alloc_in(run: u32, length: u32, n: u32) u32 {
+    vm->close_run()
+    vm.top = run + n
+    vm.limit = run + length
+    return run
+}
+
+fn (vm: mut Vm)->close_run() {
+    if vm.top < vm.limit {
+        let left: u32 = vm.limit - vm.top
+        vm->put(vm.top, header(T_FREE, 0, left))
+        vm.top = vm.limit
+    }
+}
+
+fn (vm: mut Vm)->extend(need: usize) {
+    if vm.cells.bytes.len() + need + HEAP_STEP > vm.cells.room {
+        panic("JavaScript heap out of memory")
+    }
+    let zeros = [32768]u8.filled(0)
+    var left: usize = (need + HEAP_STEP) & ~(HEAP_STEP - 1)
+    for left > 0 {
+        vm.cells.bytes->append(zeros[0..])
+        left -= 32768
+    }
+}
+
+fn values_header(n: u32) u64 {
+    return header(T_VALUES, 0, n)
+}
+
+// A cell of `n` values, all holes.
+fn (vm: mut Vm)->new_values(n: u32) u32 {
+    let c: u32 = vm->alloc(n + 1)
+    let h: Ptr<u64> = vm.cells->words_mut()
+    wr(h, c, values_header(n))
+    for i in 0..<n {
+        wr(h, c + 1 + i, BITS_HOLE)
+    }
+    return c
+}
+
+// A cell of `n` words of data, all zero.
+fn (vm: mut Vm)->new_words(n: u32) u32 {
+    let c: u32 = vm->alloc(n + 1)
+    let h: Ptr<u64> = vm.cells->words_mut()
+    wr(h, c, header(T_WORDS, 0, n))
+    for i in 0..<n {
+        wr(h, c + 1 + i, 0)
+    }
+    return c
+}
+
+// How many words a cell takes.
+fn cell_size(h: Ptr<u64>, c: u32) u32 {
+    let w: u64 = rd(h, c)
+    match kind_of(w) {
+        T_FREE => return high(w)
+        T_STRING => return 2 + text_words(high(w), (w & S_WIDE) != 0)
+        T_ROPE, T_SLICE => return 3
+        T_SYMBOL => return 3
+        T_BIGINT, T_VALUES, T_WORDS => return 1 + high(w)
+        T_SCOPE => return 2 + high(w)
+        T_SHAPE => return SHAPE_SIZE
+        T_PROPS => return PROPS_AT + high(w)
+        T_TRANSITIONS => return 2 + high(w) * 2
+        T_SPARSE => return SPARSE_AT + high(w) * 2
+        T_INFO => return INFO_SIZE
+        T_ACCESSOR => return 3
+        T_TABLE => return TABLE_SIZE
+        _ => return low(w >> 16) & 0xFF
+    }
+}

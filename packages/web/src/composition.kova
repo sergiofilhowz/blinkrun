@@ -1,0 +1,322 @@
+import dom
+import dom::names
+import jsvm
+import std::math
+import std::mem
+
+// What an input method does: words that stand in the text while they are being chosen, given anew
+// with each key and settled in the end. `Tab.set_composition` is the protocol's
+// `Input.imeSetComposition`; `Tab.insert_text` settles what is open. After Blink's
+// `InputMethodController`, with Chromium's answers in `testdata/input/compose1.jsonl`.
+
+// The words that aren't settled.
+pub struct Composition {
+    // The field they are in, 0 in edited elements.
+    field: u32,
+    // In a field the offsets, else the held places before and after them.
+    start: u32,
+    end: u32,
+    // `rewrites_of` the field then: a script that writes into it ends this.
+    rewrites: u32,
+}
+
+// Where the caret or a selection goes in words that come in, from their start.
+struct CaretIn {
+    start: u32,
+    end: u32,
+}
+
+// How words of an input method come in, for whoever changes the text.
+struct Composing {
+    caret: CaretIn,
+    // They aren't settled yet.
+    stays: bool,
+    // They take the place of what was there before of them, in the same step to undo.
+    joins: bool,
+}
+
+// `start` and `end`: what is selected then, counted from the start of the words. No words end the
+// composition with nothing.
+pub fn (t: mut Tab)->set_composition(text: String, start: u32, end: u32) {
+    t.page->compose(mut t.vm, text, CaretIn{ start: start, end: end })
+    t.page->after_task(mut t.vm)
+}
+
+fn (p: mut Page)->compose(vm: mut jsvm::Vm, text: String, caret: CaretIn) {
+    let frame: u32 = p.input.focus.child
+    if frame != 0 {
+        let at: ?usize = p.child_of_frame(frame)
+        if at != null {
+            p->dive(mut vm, at)
+            p->compose(mut vm, text, caret)
+            p->after_task(mut vm)
+            p->rise_after_turn(mut vm)
+            return
+        }
+    }
+    let is_on: bool = p->choose_composition()
+    let target: u32 = p.input.focus.node
+    if target == 0 || p->composing_host() == 0 {
+        return
+    }
+    if text == "" {
+        if is_on {
+            p->replace_composition(mut vm, "", CaretIn{ start: 0, end: 0 })
+        } else {
+            p->delete_for_composition(mut vm)
+        }
+        return
+    }
+    if !is_on {
+        let chosen: String = p->selected_words()
+        p->tell_composition(mut vm, p.input.names.compositionstart, chosen)
+        if p->composing_host() == 0 {
+            return
+        }
+    }
+    p->drop_composition()
+    p->insert_composed(mut vm, text, Composing{ caret: caret, stays: true, joins: is_on })
+}
+
+// The field or the host the words go to, 0 for none.
+fn (p: mut Page)->composing_host() u32 {
+    let field: u32 = p.focused_field()
+    if field != 0 {
+        if p.is_fixed(field) {
+            return 0
+        }
+        return field
+    }
+    return p->enter_host()
+}
+
+fn (p: mut Page)->selected_words() String {
+    if p.focused_field() != 0 {
+        return p.field_selection_text() ?? ""
+    }
+    return p->selection_to_string()
+}
+
+// Selects the words that aren't settled; false when there are none, or a script took them away.
+fn (p: mut Page)->choose_composition() bool {
+    let now: ?Composition = p.input.composition
+    if now == null {
+        return false
+    }
+    if now.field != 0 {
+        if p.focused_field() != now.field || p.rewrites_of(now.field) != now.rewrites {
+            p->drop_composition()
+            return false
+        }
+        p->put_field_selection(now.field, now.start, now.end, FieldDirection.Forward)
+        return true
+    }
+    let start: Position = p->held_place(now.start)
+    let end: Position = p->held_place(now.end)
+    if start == end || !p.dom.node(start.node).connected {
+        p->drop_composition()
+        return false
+    }
+    p->choose(start, end)
+    return true
+}
+
+fn (p: mut Page)->drop_composition() {
+    let now: ?Composition = p.input.composition
+    if now != null && now.field == 0 {
+        p->let_go(now.start)
+        p->let_go(now.end)
+    }
+    p.input.composition = null
+}
+
+// Settles what is open as other words or the same: `insertText` of the protocol. False when nothing
+// is open.
+fn (p: mut Page)->settle_composition(vm: mut jsvm::Vm, text: String) bool {
+    if !p->choose_composition() {
+        return false
+    }
+    let length: u32 = dom::utf16_length(text)
+    p->replace_composition(mut vm, text, CaretIn{ start: length, end: length })
+    return true
+}
+
+fn (p: mut Page)->replace_composition(vm: mut jsvm::Vm, text: String, caret: CaretIn) {
+    p->drop_composition()
+    p->insert_composed(mut vm, text, Composing{ caret: caret, stays: false, joins: true })
+    p->close_step()
+    p->tell_composition(mut vm, p.input.names.compositionend, text)
+}
+
+// The focus leaves: what is open stays as it is, and nothing comes in.
+fn (p: mut Page)->end_composition(vm: mut jsvm::Vm) {
+    let now: ?Composition = p.input.composition
+    if now == null {
+        return
+    }
+    let text: String
+    if now.field != 0 {
+        text = utf16_part(p.field_text(now.field), now.start, now.end)
+        if p.dom.has_attribute(now.field, names::MAXLENGTH) && p->choose_composition() {
+            if p.fitting(now.field, text) != text {
+                // Too long for the field: it is settled, which cuts it.
+                p->settle_composition(mut vm, text)
+                return
+            }
+        }
+    } else {
+        let start: Position = p->held_place(now.start)
+        let end: Position = p->held_place(now.end)
+        text = p.text_between(start, end)
+    }
+    p->drop_composition()
+    if text != "" {
+        p->tell_composition(mut vm, p.input.names.compositionend, text)
+    }
+}
+
+fn (p: mut Page)->tell_composition(vm: mut jsvm::Vm, kind: u32, text: String) {
+    if p.input.focus.node == 0 || p.listeners.count(kind) == 0 {
+        return
+    }
+    // Listeners may cancel them, to no effect.
+    let event: u32 = p->make_event(CLASS_COMPOSITION_EVENT, kind, EVENT_INPUT)
+    let it: mut EventState = mut p.dom_events->at(event)
+    it.trusted = true
+    it.view = true
+    it.text = text.clone()
+    p->dispatch(mut vm, event, Target.node(p.input.focus.node))
+}
+
+fn (p: mut Page)->insert_composed(vm: mut jsvm::Vm, text: String, how: Composing) {
+    let outer: bool = mem::replace(mut p.input.composing, true)
+    p->write_composed(mut vm, text, how)
+    p.input.composing = outer
+}
+
+fn (p: mut Page)->write_composed(vm: mut jsvm::Vm, text: String, how: Composing) {
+    p->tell_composition(mut vm, p.input.names.compositionupdate, text)
+    let asked: u32 = p->composing_host()
+    if asked == 0 {
+        return
+    }
+    let ranges: ?PlaceRange = p.changed_range(p.focused_field())
+    p->ask_before_input(mut vm, asked, INSERT_COMPOSED, text, ranges, jsvm::NULL)
+    if text == "" {
+        // Nothing comes in the place of the words, and the events are told after they went.
+        p->put_composed(mut vm, "", how, true)
+        if p->ask_text_input(mut vm, asked, "") {
+            p->tell_input(mut vm, asked, INSERT_COMPOSED, null, jsvm::NULL)
+        }
+        return
+    }
+    let field: u32 = p.focused_field()
+    let words: String
+    if field != 0 && !how.stays {
+        // As long as it is until it is settled.
+        words = p.fitting(field, text)
+    } else {
+        words = text.clone()
+    }
+    if !how.stays && !p->ask_text_input(mut vm, asked, words) {
+        let now: ?PlaceRange = p.chosen_range()
+        if now != null {
+            let end: u32 = math::min(now.start.offset + how.caret.end, now.end.offset)
+            let place = Position{ node: now.start.node, offset: end }
+            p->choose(place, place)
+        }
+        return
+    }
+    if p->composing_host() != 0 {
+        p->put_composed(mut vm, words, how, false)
+    }
+}
+
+fn (p: mut Page)->put_composed(vm: mut jsvm::Vm, text: String, how: Composing, is_silent: bool) {
+    let by = Edit{
+        how: INSERT_COMPOSED,
+        data: text.clone(),
+        typed: Typed.Text,
+        composing: how,
+        is_silent: is_silent,
+        ..
+    }
+    let field: u32 = p.focused_field()
+    if field == 0 {
+        p->insert_rich_words(mut vm, text, by)
+        return
+    }
+    let now: FieldSelection = p.field_selection(field)
+    p->change_field(mut vm, field, now.start, now.end, text, by)
+}
+
+const INSERT_COMPOSED: String = "insertCompositionText"
+
+// The words stand in the text, the last of them before `end`: they are remembered, and the
+// selection goes where it is wanted.
+fn (p: mut Page)->place_composed(how: Composing, field: u32, end: Position, length: u32) {
+    let start = Position{ node: end.node, offset: end.offset - length }
+    if how.stays && length > 0 {
+        if field != 0 {
+            p.input.composition = Composition{
+                field: field,
+                start: start.offset,
+                end: end.offset,
+                rewrites: p.rewrites_of(field),
+            }
+        } else {
+            p.input.composition = Composition{
+                field: 0,
+                start: p->hold_place(start),
+                end: p->hold_place(end),
+                rewrites: 0,
+            }
+        }
+    }
+    let from: u32 = start.offset + math::min(how.caret.start, length)
+    let to: u32 = start.offset + math::min(how.caret.end, length)
+    if field != 0 {
+        p->put_field_selection(field, from, to, FieldDirection.Forward)
+    } else {
+        p->choose(Position{ node: end.node, offset: from }, Position{ node: end.node, offset: to })
+    }
+}
+
+// An input method that clears what is selected without having begun.
+fn (p: mut Page)->delete_for_composition(vm: mut jsvm::Vm) {
+    let field: u32 = p.focused_field()
+    if field != 0 {
+        let now: FieldSelection = p.field_selection(field)
+        if now.start == now.end {
+            return
+        }
+    } else {
+        let now: ?PlaceRange = p.chosen_range()
+        if now == null || now.start == now.end {
+            return
+        }
+    }
+    p->delete_by(mut vm, false, Unit.Character, true)
+}
+
+// The user changes a field in another way while words are open in it: from `start` to `end` other
+// text comes in. They are there still, less what of them went.
+fn (p: mut Page)->shift_composition(field: u32, start: u32, end: u32, length: u32) {
+    let now: ?Composition = p.input.composition
+    if now == null || now.field != field {
+        return
+    }
+    p.input.composition = Composition{
+        field: field,
+        start: shifted_offset(now.start, start, end, length),
+        end: shifted_offset(now.end, start, end, length),
+        rewrites: now.rewrites,
+    }
+}
+
+fn shifted_offset(at: u32, start: u32, end: u32, length: u32) u32 {
+    if at > end {
+        return at - (end - start) + length
+    }
+    return math::min(at, start)
+}

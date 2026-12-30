@@ -1,0 +1,2 @@
+// What a native function must do at once, without a `std::Io`, which natives don't get: files,
+// processes, clocks, the terminal.

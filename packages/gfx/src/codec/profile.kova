@@ -1,0 +1,817 @@
+import gfx::inflate
+import gfx::light
+import std
+import std::math
+
+// Colours of other spaces than sRGB: what a file says about its own, and the way from there to
+// sRGB, on which pages are drawn. Rules and roundings are those of Chromium's decoders with Skia's
+// skcms behind them.
+
+// The light of a channel's number from 0 to 1.
+struct Curve {
+    // (a x + b) to the power of g, plus e, from d on; c x + f below.
+    g: f32,
+    a: f32,
+    b: f32,
+    c: f32,
+    d: f32,
+    e: f32,
+    f: f32,
+    // Or the light at even steps, with straight lines between them. Without any the formula counts.
+    steps: List<f32>,
+}
+
+fn Curve.power(g: f32) Curve {
+    return Curve{ g: g, a: 1.0, b: 0.0, c: 0.0, d: 0.0, e: 0.0, f: 0.0, steps: List<f32>.new() }
+}
+
+// Light that is the number itself: the quick powers don't give it back, not even to the power of 1.
+fn Curve.straight() Curve {
+    var out: Curve = Curve.power(1.0)
+    out.steps = List<f32>.from([0.0, 1.0])
+    return out
+}
+
+fn Curve.srgb() Curve {
+    return Curve{
+        g: 2.4,
+        a: 1.0 / 1.055,
+        b: 0.055 / 1.055,
+        c: 1.0 / 12.92,
+        d: 0.04045,
+        e: 0.0,
+        f: 0.0,
+        steps: List<f32>.new(),
+    }
+}
+
+// Formulas that go down or start below nothing make a profile invalid.
+fn (k: Curve).is_sound() bool {
+    let sum: f32 = k.g + k.a + k.b + k.c + k.d + k.e + k.f
+    return (
+        math::abs(sum) < 1.0e9
+        && k.g >= 0.0
+        && k.a >= 0.0
+        && k.c >= 0.0
+        && k.d >= 0.0
+        && k.a * k.d + k.b >= 0.0
+    )
+}
+
+fn (k: Curve).light(x: f32) f32 {
+    if k.steps.len() > 0 {
+        let at: f32 = x * f32(k.steps.len() - 1)
+        let low: usize = usize(at)
+        let high: usize = math::min(usize(math::ceil(at)), k.steps.len() - 1)
+        return k.steps[low] + (k.steps[high] - k.steps[low]) * (at - f32(low))
+    }
+    if x < k.d {
+        return k.c * x + k.f
+    }
+    return light::cut_power(math::max(k.a * x + k.b, 0.0), k.g) + k.e
+}
+
+fn is_near(a: f32, b: f32) bool {
+    return math::abs(a - b) < 0.001
+}
+
+fn (k: Curve).is_near_srgb() bool {
+    let s: Curve = Curve.srgb()
+    return (
+        k.steps.len() == 0
+        && is_near(k.g, s.g)
+        && is_near(k.a, s.a)
+        && is_near(k.b, s.b)
+        && is_near(k.c, s.c)
+        && is_near(k.d, s.d)
+        && is_near(k.e, 0.0)
+        && is_near(k.f, 0.0)
+    )
+}
+
+fn (k: Curve).is_near_power(g: f32) bool {
+    return (
+        k.steps.len() == 0
+        && is_near(k.g, g)
+        && is_near(k.a, 1.0)
+        && is_near(k.b, 0.0)
+        && is_near(k.e, 0.0)
+        && k.d <= 0.0
+    )
+}
+
+fn (k: Curve).is_same(o: Curve) bool {
+    return (
+        o.steps.len() == 0
+        && k.g == o.g
+        && k.a == o.a
+        && k.b == o.b
+        && k.c == o.c
+        && k.d == o.d
+        && k.e == o.e
+        && k.f == o.f
+    )
+}
+
+// From the light of red, green and blue in sRGB to X, Y and Z under D50. Such squares are three
+// rows of three.
+const SRGB_TO_XYZ: [9]f64 = [
+    0.436065674,
+    0.385147095,
+    0.143066406,
+    0.222488403,
+    0.716873169,
+    0.060607910,
+    0.013916016,
+    0.097076416,
+    0.714096069,
+]
+
+// How the eye's three receptors answer to X, Y and Z, by Bradford.
+const RECEPTORS: [9]f64 = [
+    0.8951,
+    0.2664,
+    -0.1614,
+    -0.7502,
+    1.7135,
+    0.0367,
+    0.0389,
+    -0.0685,
+    1.0296,
+]
+
+const WHITE: [3]f64 = [0.96422, 1.0, 0.82521]
+
+fn product(p: [9]f64, q: [9]f64) [9]f64 {
+    var out: [9]f64 = [9]f64.filled(0.0)
+    for row in 0..<3 {
+        for column in 0..<3 {
+            for k in 0..<3 {
+                out[row * 3 + column] += p[row * 3 + k] * q[k * 3 + column]
+            }
+        }
+    }
+    return out
+}
+
+fn applied(m: [9]f64, v: [3]f64) [3]f64 {
+    var out: [3]f64 = [0.0, 0.0, 0.0]
+    for row in 0..<3 {
+        out[row] = m[row * 3] * v[0] + m[row * 3 + 1] * v[1] + m[row * 3 + 2] * v[2]
+    }
+    return out
+}
+
+fn diagonal(v: [3]f64) [9]f64 {
+    return [v[0], 0.0, 0.0, 0.0, v[1], 0.0, 0.0, 0.0, v[2]]
+}
+
+fn inverse(m: [9]f64) ?[9]f64 {
+    let first: f64 = m[4] * m[8] - m[5] * m[7]
+    let second: f64 = m[5] * m[6] - m[3] * m[8]
+    let third: f64 = m[3] * m[7] - m[4] * m[6]
+    let size: f64 = m[0] * first + m[1] * second + m[2] * third
+    if !(math::abs(size) > 1.0e-12) {
+        return null
+    }
+    let k: f64 = 1.0 / size
+    return [
+        first * k,
+        (m[2] * m[7] - m[1] * m[8]) * k,
+        (m[1] * m[5] - m[2] * m[4]) * k,
+        second * k,
+        (m[0] * m[8] - m[2] * m[6]) * k,
+        (m[2] * m[3] - m[0] * m[5]) * k,
+        third * k,
+        (m[1] * m[6] - m[0] * m[7]) * k,
+        (m[0] * m[4] - m[1] * m[3]) * k,
+    ]
+}
+
+// The light of a space whose primaries and white are given as x and y, white first, as X, Y and Z
+// under D50.
+fn space_of(at: [8]f64) ?[9]f64 {
+    for v in at {
+        if !(v >= 0.0 && v <= 1.0) {
+            return null
+        }
+    }
+    if at[1] == 0.0 {
+        return null
+    }
+    let primaries: [9]f64 = [
+        at[2],
+        at[4],
+        at[6],
+        at[3],
+        at[5],
+        at[7],
+        1.0 - at[2] - at[3],
+        1.0 - at[4] - at[5],
+        1.0 - at[6] - at[7],
+    ]
+    let back: ?[9]f64 = inverse(primaries)
+    let out_of_receptors: ?[9]f64 = inverse(RECEPTORS)
+    if back == null || out_of_receptors == null {
+        return null
+    }
+    let white: [3]f64 = [at[0] / at[1], 1.0, (1.0 - at[0] - at[1]) / at[1]]
+    let seen: [3]f64 = applied(RECEPTORS, white)
+    let wanted: [3]f64 = applied(RECEPTORS, WHITE)
+    let shift: [3]f64 = [wanted[0] / seen[0], wanted[1] / seen[1], wanted[2] / seen[2]]
+    let adapted: [9]f64 = product(out_of_receptors, product(diagonal(shift), RECEPTORS))
+    return product(adapted, product(primaries, diagonal(applied(back, white))))
+}
+
+// How many steps light is cut into to look up its byte.
+const LIGHTS: usize = 4096
+
+// The way from a picture's colours to sRGB.
+struct Tint {
+    // The light of each byte: 256 for red, then as many for green and for blue.
+    lights: List<f32>,
+    // From there to the light of sRGB.
+    m: [9]f32,
+    // The byte of light at each step, and from which light on the next byte begins.
+    bytes: List<u8>,
+    limits: List<f32>,
+}
+
+// Null when the colours are sRGB's or as good as that.
+fn Tint.new(curves: [3]Curve, to_xyz: [9]f64) ?Tint {
+    var space: [9]f64 = to_xyz
+    var near: bool = true
+    for i in 0..<9 {
+        if !(math::abs(space[i]) < 1.0e6) {
+            return null
+        }
+        near = near && math::abs(space[i] - SRGB_TO_XYZ[i]) < 0.01
+    }
+    var out = Tint{
+        lights: List<f32>.new(),
+        m: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+        bytes: List<u8>.new(),
+        limits: List<f32>.new(),
+    }
+    out.lights->reserve(768)
+    for k in curves {
+        for i in 0..<256 {
+            out.lights->push(k.light(f32(i) * (1.0 / 255.0)))
+        }
+    }
+    if out.is_like_srgb(space) {
+        return null
+    }
+    let srgb: Curve = Curve.srgb()
+    if curves[0].steps.len() == 0 && curves[0].is_same(curves[1]) && curves[0].is_same(curves[2]) {
+        // Skia takes curves that are nearly a common one for that.
+        let common: ?Curve
+        if curves[0].is_near_srgb() {
+            if near {
+                return null
+            }
+            common = srgb.clone()
+        } else if curves[0].is_near_power(2.2) {
+            common = Curve.power(2.2)
+        } else if curves[0].is_near_power(1.0) {
+            common = Curve.straight()
+            if near {
+                space = SRGB_TO_XYZ
+            }
+        } else {
+            common = null
+        }
+        if common != null {
+            for i in 0..<768 {
+                out.lights[i] = common.light(f32(i & 255) * (1.0 / 255.0))
+            }
+        }
+    } else if !near {
+        // Skia has no space for these: Chromium goes over bytes with sRGB's curve and the same
+        // primaries first.
+        for l in mut out.lights {
+            l.* = srgb.light(f32(byte_of(srgb_of(math::clamp(l, 0.0, 1.0)))) * (1.0 / 255.0))
+        }
+    }
+    if space != SRGB_TO_XYZ {
+        let back: ?[9]f64 = inverse(SRGB_TO_XYZ)
+        if back == null {
+            return null
+        }
+        let both: [9]f64 = product(back, space)
+        for i in 0..<9 {
+            out.m[i] = f32(both[i])
+        }
+    }
+    out->fill_bytes()
+    return out
+}
+
+// The number of sRGB from 0 to 1 for a light.
+fn srgb_of(v: f32) f32 {
+    if v < 0.003130805 {
+        return v * 12.92
+    }
+    return light::cut_power(v * 1.137283325, 0.416666657) - 0.054969788
+}
+
+// Whether some colours have the same X, Y and Z as in sRGB, to one of 255 steps.
+fn (t: Tint).is_like_srgb(space: [9]f64) bool {
+    let srgb: Curve = Curve.srgb()
+    for i in 0..<256 {
+        let bytes: [3]usize = [i, (i * 97 + 31) & 255, (i * 193 + 71) & 255]
+        var ours: [3]f64 = [0.0, 0.0, 0.0]
+        var theirs: [3]f64 = [0.0, 0.0, 0.0]
+        for k in 0..<3 {
+            ours[k] = f64(t.lights[k * 256 + bytes[k]])
+            theirs[k] = f64(srgb.light(f32(bytes[k]) * (1.0 / 255.0)))
+        }
+        ours = applied(space, ours)
+        theirs = applied(SRGB_TO_XYZ, theirs)
+        for k in 0..<3 {
+            let a: f64 = math::floor(math::clamp(ours[k], 0.0, 1.0) * 255.0 + 0.5)
+            let b: f64 = math::floor(math::clamp(theirs[k], 0.0, 1.0) * 255.0 + 0.5)
+            if !(math::abs(a - b) <= 1.0) {
+                return false
+            }
+        }
+    }
+    return true
+}
+
+fn (t: mut Tint)->fill_bytes() {
+    t.limits->push(0.0)
+    for byte in 1..<256 {
+        // Between two lights as near as numbers can be.
+        var below: u32 = 0
+        var from: u32 = f32.to_bits(1.0)
+        for from - below > 1 {
+            let half: u32 = (below + from) / 2
+            if usize(byte_of(srgb_of(f32.from_bits(half)))) >= byte {
+                from = half
+            } else {
+                below = half
+            }
+        }
+        t.limits->push(f32.from_bits(from))
+    }
+    // Never reached.
+    t.limits->push(2.0)
+    var byte: usize = 0
+    for i in 0..<LIGHTS {
+        for t.limits[byte + 1] <= f32(i) / f32(LIGHTS) {
+            byte += 1
+        }
+        t.bytes->push(u8(byte))
+    }
+}
+
+fn byte_of(v: f32) u8 {
+    return u8(math::clamp(v, 0.0, 1.0) * 255.0 + 0.5)
+}
+
+// The light of an opaque px in sRGB. What isn't a number becomes 0.
+fn (t: Tint).light_of(p: u32, row: usize) f32 {
+    let x: f32 = (
+        t.m[row] * t.lights[usize(p & 0xFF)]
+        + (
+            t.m[row + 1] * t.lights[256 + usize((p >> 8) & 0xFF)]
+            + t.m[row + 2] * t.lights[512 + usize((p >> 16) & 0xFF)]
+        )
+    )
+    if x > 0.0 {
+        return math::min(x, 1.0)
+    }
+    return 0.0
+}
+
+fn (t: Tint).byte_at(x: f32) u32 {
+    if x >= 1.0 {
+        return 255
+    }
+    // No two bytes begin within one step.
+    let low: usize = usize(t.bytes[usize(x * f32(LIGHTS))])
+    if x >= t.limits[low + 1] {
+        return u32(low) + 1
+    }
+    return u32(low)
+}
+
+// Turns a px whose colours are without their alpha into a premultiplied one.
+fn (t: Tint).turned(p: u32) u32 {
+    let a: u32 = p >> 24
+    if a == 255 {
+        return (
+            t.byte_at(t.light_of(p, 0))
+            | (t.byte_at(t.light_of(p, 3)) << 8)
+            | (t.byte_at(t.light_of(p, 6)) << 16)
+            | 0xFF000000
+        )
+    }
+    if a == 0 {
+        return 0
+    }
+    let share: f32 = f32(a) * (1.0 / 255.0)
+    return rgba(
+        byte_of(srgb_of(t.light_of(p, 0)) * share),
+        byte_of(srgb_of(t.light_of(p, 3)) * share),
+        byte_of(srgb_of(t.light_of(p, 6)) * share),
+        u8(a),
+    )
+}
+
+fn (t: Tint).turn_all(pixels: mut []u32) {
+    var last_in: u32 = 0
+    var last_out: u32 = 0
+    for p in mut pixels {
+        // Neighbours are often equal.
+        if p != last_in {
+            last_in = p
+            last_out = t.turned(last_in)
+        }
+        p.* = last_out
+    }
+}
+
+// The same for px that are premultiplied already, as those of an animation.
+fn (t: Tint).turn_frames(frames: mut []Frame) {
+    for f in mut frames {
+        for p in mut f.picture.pixels {
+            p.* = divided(p)
+        }
+        t.turn_all(mut f.picture.pixels)
+    }
+}
+
+// What a profile's colours are.
+enum Space implements std::Equality {
+    Gray,
+    Rgb,
+}
+
+// Where the data of a tag lies.
+fn tag_of(b: []u8, name: u32) ?[2]usize {
+    for i in 0..<usize(be32(b, 128)) {
+        let at: usize = 132 + i * 12
+        if be32(b, at) == name {
+            let from: usize = usize(be32(b, at + 4))
+            return [from, from + usize(be32(b, at + 8))]
+        }
+    }
+    return null
+}
+
+// In 1/65536, with a sign.
+fn fixed_at(b: []u8, at: usize) f64 {
+    return f64(i32.wrap(be32(b, at))) / 65536.0
+}
+
+fn curve_of(b: []u8, name: u32) ?Curve {
+    let place: ?[2]usize = tag_of(b, name)
+    if place == null || place[1] < place[0] + 12 {
+        return null
+    }
+    let data: []u8 = b[place[0]..<place[1]]
+    // curv
+    if be32(data, 0) == 0x63757276 {
+        let count: usize = usize(be32(data, 8))
+        if count == 0 {
+            return Curve.power(1.0)
+        }
+        if count > (data.len() - 12) / 2 {
+            return null
+        }
+        if count == 1 {
+            return Curve.power(f32(be16(data, 12)) / 256.0)
+        }
+        var out: Curve = Curve.power(1.0)
+        for i in 0..<count {
+            out.steps->push(f32(be16(data, 12 + i * 2)) * (1.0 / 65535.0))
+        }
+        return out
+    }
+    // para
+    if be32(data, 0) != 0x70617261 {
+        return null
+    }
+    let kind: u32 = be16(data, 8)
+    let counts: [5]usize = [1, 3, 4, 5, 7]
+    if kind > 4 || data.len() < 12 + counts[usize(kind)] * 4 {
+        return null
+    }
+    var v: [7]f32 = [7]f32.filled(0.0)
+    for i in 0..<counts[usize(kind)] {
+        v[i] = f32(fixed_at(data, 12 + i * 4))
+    }
+    var out: Curve = Curve.power(v[0])
+    if kind > 0 {
+        out.a = v[1]
+        out.b = v[2]
+    }
+    match kind {
+        0 => {}
+        3 => {
+            out.c = v[3]
+            out.d = v[4]
+        }
+        4 => {
+            out.c = v[3]
+            out.d = v[4]
+            out.e = v[5]
+            out.f = v[6]
+        }
+        _ => {
+            if out.a == 0.0 {
+                return null
+            }
+            out.d = -out.b / out.a
+            out.e = v[3]
+            out.f = v[3]
+        }
+    }
+    if !out.is_sound() {
+        return null
+    }
+    return out
+}
+
+// The way from the colours of an ICC profile to sRGB. Null for those of sRGB, broken ones and those
+// that don't fit px of one channel (`gray`) or of three. Profiles that are only tables of colours
+// aren't understood.
+fn tint_of_profile(b: []u8, gray: bool) ?Tint {
+    // acsp
+    if b.len() < 132 || be32(b, 36) != 0x61637370 || b[8] > 4 {
+        return null
+    }
+    let size: usize = usize(be32(b, 0))
+    let count: usize = usize(be32(b, 128))
+    if size > b.len() || size < 132 || count > (size - 132) / 12 {
+        return null
+    }
+    let white: [3]f64 = [fixed_at(b, 68), fixed_at(b, 72), fixed_at(b, 76)]
+    if (
+        math::abs(white[0] - 0.9642) > 0.01
+        || math::abs(white[1] - 1.0) > 0.01
+        || math::abs(white[2] - 0.8249) > 0.01
+    ) {
+        return null
+    }
+    for i in 0..<count {
+        let length: usize = usize(be32(b, 140 + i * 12))
+        if length < 4 || usize(be32(b, 136 + i * 12)) + length > size {
+            return null
+        }
+    }
+    let space: Space
+    match be32(b, 16) {
+        0x52474220 => space = Space.Rgb
+        0x47524159 => space = Space.Gray
+        _ => return null
+    }
+    let pcs: u32 = be32(b, 20)
+    // XYZ, Lab
+    if pcs != 0x58595A20 && pcs != 0x4C616220 {
+        return null
+    }
+    // A2B0: tables of colours count for more than what follows. Theirs are missing here, but not
+    // that they must be right.
+    let tables: ?[2]usize = tag_of(b, 0x41324230)
+    if tables != null {
+        let kind: u32 = be32(b, tables[0])
+        // mft1, mft2, mAB
+        if kind != 0x6D667431 && kind != 0x6D667432 && kind != 0x6D414220 {
+            return null
+        }
+    }
+    if space == Space.Gray {
+        // kTRC
+        let curve: ?Curve = curve_of(b, 0x6B545243)
+        if !gray || curve == null || pcs != 0x58595A20 {
+            return null
+        }
+        return Tint.new([curve, curve, curve], diagonal(white))
+    }
+    // rTRC, gTRC, bTRC
+    let red: ?Curve = curve_of(b, 0x72545243)
+    let green: ?Curve = curve_of(b, 0x67545243)
+    let blue: ?Curve = curve_of(b, 0x62545243)
+    if red == null || green == null || blue == null {
+        return null
+    }
+    var to_xyz: [9]f64 = [9]f64.filled(0.0)
+    // rXYZ, gXYZ, bXYZ
+    for column, name in [_]u32([0x7258595A, 0x6758595A, 0x6258595A]) {
+        let place: ?[2]usize = tag_of(b, name)
+        if place == null || place[1] < place[0] + 20 || be32(b, place[0]) != 0x58595A20 {
+            return null
+        }
+        for row in 0..<3 {
+            to_xyz[row * 3 + column] = fixed_at(b, place[0] + 8 + row * 4)
+        }
+    }
+    return Tint.new([red, green, blue], to_xyz)
+}
+
+// What a PNG's `gAMA` and `cHRM` ask for: the power its numbers were taken with, and white and the
+// primaries as x and y.
+fn tint_of_gamma(gamma: f64, chroma: ?[8]f64) ?Tint {
+    if !(gamma > 0.0) {
+        return null
+    }
+    let curve: Curve = Curve.power(f32(1.0 / gamma))
+    if chroma == null {
+        // Alone it only counts when it is far from sRGB's.
+        if math::abs(gamma * 2.2 - 1.0) <= 0.05 {
+            return null
+        }
+        return Tint.new([curve, curve, curve], SRGB_TO_XYZ)
+    }
+    let space: ?[9]f64 = space_of(chroma)
+    if space == null {
+        return null
+    }
+    return Tint.new([curve, curve, curve], space)
+}
+
+// The primaries that the numbers of ITU-T H.273 stand for, as in `space_of`.
+fn primaries_of(number: u8) ?[8]f64 {
+    match number {
+        1 => return [0.3127, 0.3290, 0.640, 0.330, 0.300, 0.600, 0.150, 0.060]
+        4 => return [0.3100, 0.3160, 0.670, 0.330, 0.210, 0.710, 0.140, 0.080]
+        5 => return [0.3127, 0.3290, 0.640, 0.330, 0.290, 0.600, 0.150, 0.060]
+        6 => return [0.3127, 0.3290, 0.630, 0.340, 0.310, 0.595, 0.155, 0.070]
+        7 => return [0.3127, 0.3290, 0.630, 0.340, 0.310, 0.595, 0.155, 0.070]
+        8 => return [0.3100, 0.3160, 0.681, 0.319, 0.243, 0.692, 0.145, 0.049]
+        9 => return [0.3127, 0.3290, 0.708, 0.292, 0.170, 0.797, 0.131, 0.046]
+        10 => return [1.0 / 3.0, 1.0 / 3.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
+        11 => return [0.3140, 0.3510, 0.680, 0.320, 0.265, 0.690, 0.150, 0.060]
+        12 => return [0.3127, 0.3290, 0.680, 0.320, 0.265, 0.690, 0.150, 0.060]
+        22 => return [0.3127, 0.3290, 0.630, 0.340, 0.295, 0.605, 0.155, 0.077]
+        _ => return null
+    }
+}
+
+// The same for its curves. Those of bright displays (16 and 18) are missing.
+fn curve_numbered(number: u8) ?Curve {
+    match number {
+        1 => return Curve.power(2.4)
+        4 => return Curve.power(2.2)
+        5 => return Curve.power(2.8)
+        6 => return Curve.power(2.4)
+        7 => {
+            return Curve{
+                g: 2.222222222,
+                a: 0.899626676,
+                b: 0.100373324,
+                c: 0.25,
+                d: 0.091286342,
+                e: 0.0,
+                f: 0.0,
+                steps: List<f32>.new(),
+            }
+        }
+        8 => return Curve.power(1.0)
+        11 => return Curve.power(2.4)
+        13 => return Curve.srgb()
+        14 => return Curve.power(2.4)
+        15 => return Curve.power(2.4)
+        17 => {
+            var out: Curve = Curve.power(2.6)
+            out.a = 1.034080528
+            return out
+        }
+        _ => return null
+    }
+}
+
+// Larger profiles are taken for broken ones.
+const MOST_PROFILE: usize = 1 << 23
+
+// What the chunks of a PNG say about its colours.
+struct PngColors {
+    // cICP: primaries, curve, matrix, and whether all numbers are in use.
+    numbers: ?[4]u8,
+    // Where iCCP lies in the file.
+    profile: ?[2]usize,
+    srgb: bool,
+    gamma: ?f64,
+    chroma: ?[8]f64,
+}
+
+fn PngColors.blank() PngColors {
+    return PngColors{ numbers: null, profile: null, srgb: false, gamma: null, chroma: null }
+}
+
+fn (k: mut PngColors)->read(kind: u32, b: []u8, from: usize, to: usize) {
+    let size: usize = to - from
+    match kind {
+        // cICP
+        0x63494350 => {
+            if size == 4 {
+                k.numbers = [b[from], b[from + 1], b[from + 2], b[from + 3]]
+            }
+        }
+        // iCCP
+        0x69434350 => k.profile = [from, to]
+        // sRGB
+        0x73524742 => k.srgb = true
+        // gAMA
+        0x67414D41 => {
+            if size == 4 {
+                k.gamma = f64(be32(b, from)) / 100000.0
+            }
+        }
+        // cHRM
+        0x6348524D => {
+            if size == 32 {
+                var at: [8]f64 = [8]f64.filled(0.0)
+                for i in 0..<8 {
+                    at[i] = f64(be32(b, from + i * 4)) / 100000.0
+                }
+                k.chroma = at
+            }
+        }
+        _ => {}
+    }
+}
+
+// The first of them that can be read counts.
+fn (k: PngColors).tint(b: []u8, gray: bool) ?Tint {
+    let numbers: ?[4]u8 = k.numbers
+    if numbers != null && numbers[2] == 0 && numbers[3] == 1 {
+        let primaries: ?[8]f64 = primaries_of(numbers[0])
+        let curve: ?Curve = curve_numbered(numbers[1])
+        if primaries != null && curve != null {
+            let space: ?[9]f64
+            if numbers[0] == 1 {
+                space = SRGB_TO_XYZ
+            } else {
+                space = space_of(primaries)
+            }
+            if space == null {
+                return null
+            }
+            return Tint.new([curve.clone(), curve.clone(), curve.clone()], space)
+        }
+    }
+    let place: ?[2]usize = k.profile
+    if place != null {
+        let profile: ?List<u8> = unpacked_profile(b[place[0]..<place[1]])
+        if profile != null {
+            return tint_of_profile(profile, gray)
+        }
+    }
+    let gamma: ?f64 = k.gamma
+    if k.srgb || gamma == null {
+        return null
+    }
+    return tint_of_gamma(gamma, k.chroma)
+}
+
+// The profile in an iCCP chunk, which has a name and a byte for the kind of compression in front.
+fn unpacked_profile(b: []u8) ?List<u8> {
+    var name: usize = 0
+    for name < b.len() && b[name] != 0 {
+        name += 1
+    }
+    if name == 0 || name > 79 || name + 2 > b.len() || b[name + 1] != 0 {
+        return null
+    }
+    var z = inflate::Inflater.new(inflate::Wrapper.Deflate)
+    var out = List<u8>.new()
+    var at: usize = name + 2
+    for at < b.len() && !z.is_done() {
+        // In pieces: a small file may hold a profile without end.
+        let to: usize = math::min(at + 4096, b.len())
+        if z->push(b[at..<to], mut out).error != null || out.len() > MOST_PROFILE {
+            return null
+        }
+        at = to
+    }
+    if !z.is_done() || usize(be32(out, 0)) != out.len() {
+        return null
+    }
+    return out
+}
+
+// The profile of a JPEG, which comes in segments with a number each. Null when one is missing.
+fn joined_profile(b: []u8, segments: [][2]usize) ?List<u8> {
+    var out = List<u8>.new()
+    if segments.len() == 0 {
+        return null
+    }
+    let count: usize = usize(b[segments[0][0] + 1])
+    for number in 1..<(count + 1) {
+        var found: bool = false
+        for s in segments {
+            if !found && usize(b[s[0]]) == number && usize(b[s[0] + 1]) == count {
+                out->append(b[(s[0] + 2)..<s[1]])
+                found = true
+            }
+        }
+        if !found {
+            return null
+        }
+    }
+    return out
+}

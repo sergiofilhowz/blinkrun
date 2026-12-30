@@ -1,0 +1,600 @@
+import std::testing
+
+// The host of the tests: remembers what it is told.
+struct TestHost implements Host {
+    rejections: List<String>,
+    log: List<String>,
+    kept: List<Value>,
+    // After so many questions for the time the realm is ended; 0: never.
+    patience: u32,
+}
+
+fn TestHost.new() TestHost {
+    return TestHost{
+        rejections: List<String>.new(),
+        log: List<String>.new(),
+        kept: List<Value>.new(),
+        patience: 0,
+    }
+}
+
+pub fn (h: mut TestHost)->native(vm: mut Vm, id: u32, args: Args) Value!Thrown {
+    let v: Value = vm.arg(args, 0)
+    if id == HOST_NATIVES {
+        let text: String = try vm->to_text(mut h, v)
+        h.log->push(own text)
+    }
+    if id == HOST_NATIVES + 1 {
+        return vm.async_context()
+    }
+    if id == HOST_NATIVES + 2 {
+        vm->set_async_context(v)
+    }
+    if id == HOST_NATIVES + 4 {
+        let text: String = vm->inspect(mut h, vm.arg(args, 0))
+        return vm->string(text)
+    }
+    if id == HOST_NATIVES + 5 {
+        // Describes the objects of `HOST_NATIVES + 6` by their data.
+        if vm.host_data(v) == 1 {
+            return vm->throw_type("not this one")
+        }
+        if vm.host_data(v) == 2 {
+            return UNDEFINED
+        }
+        return vm->string("div#${vm.host_data(v)}")
+    }
+    if id == HOST_NATIVES + 6 {
+        return vm->host_object(vm.intrinsic(Intrinsic.ObjectPrototype), 1, u64(v.as_number()))
+    }
+    if id == HOST_NATIVES + 7 {
+        // A list with the items 0 and 1 and the name `mine`, as a NodeList would be.
+        let list: Value = vm->host_object(vm.intrinsic(Intrinsic.ObjectPrototype), 2, 0)
+        vm->set_exotic(list)
+        return list
+    }
+    if id == HOST_NATIVES + 8 {
+        h.log->push("asked")
+        if vm.arg(args, 1).is_number() {
+            return Value.number(f64(ENUMERABLE | CONFIGURABLE))
+        }
+        return Value.number(f64(CONFIGURABLE))
+    }
+    if id == HOST_NATIVES + 9 {
+        return vm->proxy(v, vm.arg(args, 1))
+    }
+    if id == HOST_NATIVES + 11 {
+        // Indirect `eval`.
+        let source: String = try vm->to_text(mut h, v)
+        return try vm->evaluate(mut h, source, "")
+    }
+    if id == HOST_NATIVES + 10 {
+        vm->queue_job(v, UNDEFINED)
+    }
+    if id == HOST_NATIVES + 12 {
+        return try vm->call(mut h, v, UNDEFINED, [])
+    }
+    if id == HOST_NATIVES + 3 {
+        let bytes: List<u8> = try vm->serialize(mut h, v)
+        return try vm->deserialize(mut h, bytes)
+    }
+    return UNDEFINED
+}
+
+// Whether the list of `HOST_NATIVES + 7` has the key.
+fn (vm: mut Vm)->is_listed(key: Key) bool {
+    let mine: Key = vm->key("mine")
+    return key.bits == mine.bits || (key.is_index() && key.as_index() < 2)
+}
+
+pub fn (_: mut TestHost)->exotic_get(vm: mut Vm, _: Value, key: Key) ?Value!Thrown {
+    if !vm->is_listed(key) {
+        return null
+    }
+    return vm->key_value(key)
+}
+
+pub fn (_: mut TestHost)->exotic_set(vm: mut Vm, _: Value, key: Key, _: Value) bool!Thrown {
+    if !vm->is_listed(key) {
+        return false
+    }
+    if vm.throws_when_refused() {
+        return vm->throw_type("no setter")
+    }
+    return true
+}
+
+pub fn (_: mut TestHost)->exotic_delete(vm: mut Vm, _: Value, key: Key) ?bool!Thrown {
+    if !vm->is_listed(key) {
+        return null
+    }
+    if vm.throws_when_refused() {
+        return vm->throw_type("no deleter")
+    }
+    return false
+}
+
+pub fn (_: mut TestHost)->exotic_keys(vm: mut Vm, _: Value) List<Key>!Thrown {
+    return List<Key>.from([Key.index(0), Key.index(1), vm->key("mine")])
+}
+
+pub fn (h: mut TestHost)->import_module(
+    vm: mut Vm,
+    specifier: String,
+    referrer: u32,
+    _: Value,
+    _: String,
+) !Thrown {
+    h.log->push("${specifier} for ${vm.running_url()} ${referrer}")
+    return vm->throw_type("no module ${specifier}")
+}
+
+pub fn (_: mut TestHost)->import_meta(_: mut Vm, _: u32, _: Value) !Thrown {}
+
+pub fn (_: mut TestHost)->write_object(_: mut Vm, _: Value) ?List<u8>!Thrown {
+    return null
+}
+
+pub fn (_: mut TestHost)->read_object(_: mut Vm, _: []u8) Value!Thrown {
+    return UNDEFINED
+}
+
+pub fn (h: mut TestHost)->rejection(vm: mut Vm, _: Value, reason: Value, handled: bool) {
+    let text: String = vm.show(reason)
+    if handled {
+        h.rejections->push("handled ${text}")
+    } else {
+        h.rejections->push(own text)
+    }
+}
+
+pub fn (h: mut TestHost)->now(vm: mut Vm) f64 {
+    if h.patience > 0 {
+        h.patience -= 1
+        if h.patience == 0 {
+            vm->terminate()
+        }
+    }
+    return 0.0
+}
+
+pub fn (_: mut TestHost)->random(_: mut Vm) f64 {
+    return 0.5
+}
+
+pub fn (h: mut TestHost)->trace(marker: mut Marker) {
+    for v in h.kept {
+        marker->mark(v)
+    }
+}
+
+fn small_realm() Vm {
+    return Vm.new(Config{ heap_bytes: 1 << 28, stack_values: 1 << 16 })
+}
+
+test "objects keep their properties in order" {
+    var vm: Vm = small_realm()
+    var h: TestHost = TestHost.new()
+    let o: Value = vm->object()
+    for i in 0..<300 {
+        let k: Key = vm->key("p${i}")
+        try vm->set(mut h, o, k, Value.int(i32(i)))
+    }
+    let k7: Key = vm->key("p7")
+    testing::expect(try vm->get(mut h, o, k7) == Value.int(7))
+    testing::expect(try vm->delete(mut h, o, k7))
+    testing::expect((try vm->get(mut h, o, k7)).is_undefined())
+    for i in 0..<250 {
+        let k: Key = vm->key("p${i}")
+        testing::expect(try vm->delete(mut h, o, k))
+    }
+    let k299: Key = vm->key("p299")
+    testing::expect(try vm->get(mut h, o, k299) == Value.int(299))
+    let keys: List<Key> = try vm->own_keys(mut h, o)
+    testing::expect(keys.len() == 50)
+    testing::expect(vm.key_text(keys[0]) == "p250")
+}
+
+test "arrays grow, shrink and go sparse" {
+    var vm: Vm = small_realm()
+    var h: TestHost = TestHost.new()
+    let a: Value = vm->array([Value.int(1), Value.int(2), Value.int(3)])
+    testing::expect((vm.packed_length(a) ?? 0) == 3)
+    vm->splice_elements(a, 0, 1, [])
+    testing::expect((vm.packed_length(a) ?? 0) == 2)
+    testing::expect(vm.element(a, 0) == Value.int(2))
+    vm->splice_elements(a, 1, 0, [Value.int(8), Value.int(9)])
+    testing::expect(vm.element(a, 1) == Value.int(8) && vm.element(a, 3) == Value.int(3))
+    try vm->set(mut h, a, Key.index(100_000), Value.int(5))
+    testing::expect(vm.array_length(a) == 100_001)
+    testing::expect(try vm->get(mut h, a, Key.index(3)) == Value.int(3))
+    let length: Key = vm->key("length")
+    try vm->set(mut h, a, length, Value.int(2))
+    testing::expect((try vm->get(mut h, a, Key.index(3))).is_undefined())
+    testing::expect(try vm->get(mut h, a, Key.index(1)) == Value.int(8))
+}
+
+test "strings join, cut and compare" {
+    var vm: Vm = small_realm()
+    var s: Value = vm->string("")
+    for i in 0..<100 {
+        let piece: Value = vm->string("piece ${i};")
+        s = try vm->concat(s, piece)
+    }
+    testing::expect(vm.text(s).starts_with("piece 0;piece 1;"))
+    let part: Value = vm->substring(s, 6, 7)
+    testing::expect(vm.text(part) == "0")
+    let wide: Value = vm->string("héł→😀")
+    testing::expect(vm.string_length(wide) == 6)
+    testing::expect(vm.text(wide) == "héł→😀")
+    let same: Value = vm->string("héł→😀")
+    testing::expect(vm.strict_equals(wide, same))
+    testing::expect(vm->compare(s, wide) > 0)
+}
+
+test "numbers to text and back" {
+    testing::expect(number_text(0.1 + 0.2) == "0.30000000000000004")
+    testing::expect(number_text(1e21) == "1e+21")
+    testing::expect(number_text(123456789012345680000.0) == "123456789012345680000")
+    testing::expect(number_text(1.5e-7) == "1.5e-7")
+    testing::expect(number_text(0.000001) == "0.000001")
+    testing::expect(number_text(-0.0) == "0")
+    var vm: Vm = small_realm()
+    let padded: u32 = vm->new_string(" 0x1F ")
+    testing::expect(vm->string_number(padded) == 31.0)
+    testing::expect(text_number("1e1000") == f64.INF)
+    testing::expect(text_number(".5") == 0.5)
+    testing::expect(text_number("5.") == 5.0)
+}
+
+fn (vm: mut Vm)->test_double(host: mut Host, args: Args) Value!Thrown {
+    let n: f64 = try vm->to_number(mut host, vm.arg(args, 0))
+    return Value.number(n * 2.0)
+}
+
+test "natives, bound functions and accessors" {
+    var vm: Vm = small_realm()
+    var h: TestHost = TestHost.new()
+    let id: u32 = vm->add_native(Vm.test_double)
+    let f: Value = vm->native_function(id, "double", 1)
+    testing::expect(try vm->call(mut h, f, UNDEFINED, [Value.int(21)]) == Value.int(42))
+    let b: Value = vm->bound_function(f, UNDEFINED, [Value.int(5)])
+    testing::expect(try vm->call(mut h, b, UNDEFINED, []) == Value.int(10))
+    let name: Value = try vm->get_named(mut h, f, "name")
+    testing::expect(vm.text(name) == "double")
+    let bad: Value!Thrown = vm->call(mut h, Value.int(3), UNDEFINED, [])
+    testing::expect(bad.error == Thrown.Exception)
+    let e: Value = vm->take_exception()
+    let message: Value = try vm->get_named(mut h, e, "message")
+    testing::expect(vm.text(message) == "number 3 is not a function")
+    let text: Value = vm->string("ab")
+    let missing: Value!Thrown = vm->get_named(mut h, UNDEFINED, "x")
+    testing::expect(missing.error == Thrown.Exception)
+    let e2: Value = vm->take_exception()
+    let message2: Value = try vm->get_named(mut h, e2, "message")
+    testing::expect(vm.text(message2) == "Cannot read properties of undefined (reading 'x')")
+    testing::expect(try vm->get_named(mut h, text, "length") == Value.int(2))
+}
+
+test "tables keep order while they change" {
+    var vm: Vm = small_realm()
+    let t: Value = vm->new_table(false)
+    for i in 0..<1000 {
+        vm->table_put(t, Value.int(i32(i)), Value.int(i32(i * 2)))
+    }
+    for i in 0..<990 {
+        testing::expect(vm->table_remove(t, Value.int(i32(i))))
+    }
+    for i in 1000..<2000 {
+        vm->table_put(t, Value.int(i32(i)), Value.int(i32(i * 2)))
+    }
+    testing::expect(vm.table_size(t) == 1010)
+    var at: u32 = vm->table_next(t, 0)
+    var n: i32 = 990
+    for at != NOWHERE {
+        testing::expect(vm.table_key(t, at) == Value.int(n))
+        testing::expect(vm.table_value(t, at) == Value.int(n * 2))
+        n += 1
+        at = vm->table_next(t, at + 1)
+    }
+    testing::expect(n == 2000)
+    testing::expect(vm->table_find(t, Value.number(1500.0)) == Value.int(3000))
+}
+
+test "promises settle through the queue" {
+    var vm: Vm = small_realm()
+    var h: TestHost = TestHost.new()
+    let p: Value = vm->promise()
+    let q: Value = vm->promise()
+    let log: Value = vm->native_function(HOST_NATIVES, "log", 1)
+    try vm->then(mut h, p, log, UNDEFINED, UNDEFINED)
+    try vm->then(mut h, q, log, log, UNDEFINED)
+    try vm->resolve(mut h, p, Value.int(1))
+    try vm->reject(mut h, q, Value.int(2))
+    testing::expect(h.log.len() == 0)
+    try vm->run_jobs(mut h)
+    testing::expect(h.log.len() == 2 && h.log[0] == "1" && h.log[1] == "2")
+    testing::expect(h.rejections.len() == 0)
+    let r: Value = vm->promise()
+    try vm->reject(mut h, r, Value.int(3))
+    testing::expect(h.rejections.len() == 1 && h.rejections[0] == "3")
+}
+
+test "the collector keeps what is reached" {
+    var vm: Vm = small_realm()
+    var h: TestHost = TestHost.new()
+    let keep: Value = vm->object()
+    h.kept->push(keep)
+    let weak: Value = vm->new_table(true)
+    h.kept->push(weak)
+    let cell: Value = vm->weak_cell(vm->object())
+    h.kept->push(cell)
+    let a: Value = vm->array([])
+    let ka: Key = vm->key("list")
+    try vm->set(mut h, keep, ka, a)
+    vm->table_put(weak, a, vm->string("the value of a list"))
+    for i in 0..<100_000 {
+        let o: Value = vm->object()
+        let k: Key = vm->key("x${i % 50}")
+        try vm->set(mut h, o, k, vm->string("number ${i}"))
+        if i % 10 == 0 {
+            vm->push_element(a, o)
+        }
+        if i % 1000 == 0 {
+            vm->table_put(weak, o, Value.int(i32(i)))
+        }
+    }
+    let before: usize = vm.memory().heap
+    let used: usize = vm.heap_bytes()
+    for _ in 0..<3 {
+        vm->collect(mut h)
+    }
+    testing::expect(vm.memory().heap == before && vm.heap_bytes() < used)
+    testing::expect(vm.weak_target(cell).is_undefined())
+    testing::expect(vm.table_size(weak) == 101)
+    for i in 0..<100_000 {
+        let o: Value = vm->object()
+        let k: Key = vm->key("y${i % 50}")
+        try vm->set(mut h, o, k, vm->string("number ${i}"))
+    }
+    let copy: Vm = vm.clone()
+    vm = own copy
+    testing::expect((vm.packed_length(a) ?? 0) == 10_000)
+    for i in 0..<10_000 {
+        let o: Value = vm.element(a, u32(i))
+        let k: Key = vm->key("x${i * 10 % 50}")
+        let v: Value = try vm->get(mut h, o, k)
+        testing::expect(vm.text(v) == "number ${i * 10}")
+    }
+    let found: Value = vm->table_find(weak, a)
+    testing::expect(vm.text(found) == "the value of a list")
+}
+
+test "the heap of a realm that lives long stays small" {
+    var vm: Vm = small_realm()
+    var h: TestHost = TestHost.new()
+    let keep: Value = vm.global()
+    let key: Key = vm->key("last")
+    var collections: u32 = 0
+    for round in 0..<3_000 {
+        // Some 300 KB each: small objects, a large list and a long text.
+        let list: Value = vm->array_of_holes(6_000)
+        for i in 0..<6_000 {
+            let o: Value = vm->object()
+            vm->set_element(list, u32(i), o)
+        }
+        try vm->set(mut h, list, key, vm->string("${round}".repeat(9_000)))
+        try vm->set(mut h, keep, key, list)
+        if vm.wants_collection() {
+            vm->collect(mut h)
+            collections += 1
+            testing::expect(!vm.wants_collection())
+        }
+    }
+    testing::expect(collections > 10)
+    testing::expect(vm.memory().heap < 48_000_000)
+    let last: Value = try vm->get(mut h, keep, key)
+    testing::expect(vm.array_length(last) == 6_000)
+}
+
+test "exotic properties have the attributes that the host says" {
+    var vm: Vm = small_realm()
+    var h: TestHost = TestHost.new()
+    let list: Value = try vm->ask_native(mut h, HOST_NATIVES + 7, [])
+    let mine: Key = vm->key("mine")
+    let before: ?Property = try vm->own_property(mut h, list, mine)
+    testing::expect(before != null && before.attributes == PLAIN)
+    vm->set_exotic_attributes(HOST_NATIVES + 8)
+    let named: ?Property = try vm->own_property(mut h, list, mine)
+    testing::expect(named != null && named.attributes == CONFIGURABLE)
+    let item: ?Property = try vm->own_property(mut h, list, Key.index(1))
+    testing::expect(item != null && item.attributes == (ENUMERABLE | CONFIGURABLE))
+    testing::expect((try vm->own_property(mut h, list, Key.index(2))) == null)
+    let keys: List<Key> = try vm->own_keys(mut h, list)
+    testing::expect(keys.len() == 3)
+    // A read asks nothing.
+    let asked: usize = h.log.len()
+    try vm->get(mut h, list, mine)
+    testing::expect(h.log.len() == asked)
+}
+
+test "the host knows whether a refusal throws" {
+    var vm: Vm = small_realm()
+    var h: TestHost = TestHost.new()
+    let list: Value = try vm->ask_native(mut h, HOST_NATIVES + 7, [])
+    let key: Key = Key.index(0)
+    // As Reflect.set and Reflect.deleteProperty.
+    testing::expect(try vm->try_set(mut h, list, key, NULL, list))
+    testing::expect(!try vm->delete(mut h, list, key))
+    // As a built-in's assignment, and as Object.defineProperty.
+    let set: !Thrown = vm->set(mut h, list, key, NULL)
+    testing::expect(set.error != null)
+    let defined: bool!Thrown = vm->define_property(mut h, list, key, PropertyChange.plain(NULL))
+    testing::expect(defined.error != null)
+    // What threw leaves nothing behind.
+    testing::expect(!vm.throws_when_refused())
+    testing::expect(try vm->try_set(mut h, list, key, NULL, list))
+}
+
+test "an object of the host becomes a proxy and comes back, for all who hold it" {
+    var vm: Vm = small_realm()
+    var h: TestHost = TestHost.new()
+    let object: Value = vm->host_object(vm.intrinsic(Intrinsic.ObjectPrototype), 1, 7)
+    let x: Key = vm->key("x")
+    try vm->set(mut h, object, x, Value.int(1))
+    let heir: Value = vm->object_with(object)
+    let table: Value = vm->new_table(false)
+    vm->table_put(table, object, Value.int(5))
+    testing::expect((try vm->get(mut h, heir, x)) == Value.int(1))
+    let target: Value = vm->object()
+    vm->define(target, x, Value.int(2), PLAIN)
+    vm->become_proxy(object, target, vm->object())
+    testing::expect(vm.host_class(object) == 0 && vm.proxy_target(object) == target)
+    testing::expect((try vm->get(mut h, object, x)) == Value.int(2))
+    testing::expect((try vm->get(mut h, heir, x)) == Value.int(2))
+    testing::expect(vm->table_find(table, object) == Value.int(5))
+    h.kept->push(object)
+    h.kept->push(heir)
+    vm->collect(mut h)
+    // Nothing of the host died: the object lives, as a proxy.
+    testing::expect(vm->take_dead().len() == 0)
+    vm->become_host_object(object, vm.intrinsic(Intrinsic.ObjectPrototype), 2, 9)
+    vm->collect(mut h)
+    testing::expect(vm->take_dead().len() == 0)
+    testing::expect(vm.host_class(object) == 2 && vm.host_data(object) == 9)
+    testing::expect((try vm->get(mut h, heir, x)).is_undefined())
+    // As the exotic list of the host.
+    vm->set_exotic(object)
+    let mine: Value = try vm->get(mut h, heir, vm->key("mine"))
+    testing::expect(vm.text(mine) == "mine")
+}
+
+test "a fixed prototype stays" {
+    var vm: Vm = small_realm()
+    var h: TestHost = TestHost.new()
+    let o: Value = vm->object()
+    let former: Value = vm.prototype(o)
+    let other: Value = vm->object()
+    let first: bool = try vm->set_prototype(mut h, o, other)
+    vm->fix_prototype(o)
+    let refused: bool = try vm->set_prototype(mut h, o, former)
+    let same: bool = try vm->set_prototype(mut h, o, other)
+    testing::expect(first && !refused && same)
+    vm->collect(mut h)
+    testing::expect(vm.has_fixed_prototype(o) && vm.prototype(o) == other)
+    testing::expect(!vm.has_fixed_prototype(other))
+}
+
+// Calls what it gets, as `forEach` does.
+fn (vm: mut Vm)->test_call(host: mut Host, args: Args) Value!Thrown {
+    return try vm->call(mut host, vm.arg(args, 0), UNDEFINED, [])
+}
+
+// `Error.captureStackTrace`.
+fn (vm: mut Vm)->test_mark(_: mut Host, args: Args) Value!Thrown {
+    vm->capture_trace(vm.arg(args, 0), vm.arg(args, 1))
+    return UNDEFINED
+}
+
+test "natives of the host don't stand in traces, but cut them" {
+    var vm: Vm = small_realm()
+    var h: TestHost = TestHost.new()
+    let id: u32 = vm->add_native(Vm.test_call)
+    let each: Value = vm->native_function(id, "each", 1)
+    let append: Value = vm->native_function(HOST_NATIVES + 12, "append", 1)
+    let global: Value = vm.global()
+    let each_key: Key = vm->key("each")
+    let append_key: Key = vm->key("append")
+    try vm->set(mut h, global, each_key, each)
+    try vm->set(mut h, global, append_key, append)
+    let code: Code = try compile(
+        "each(function a() { append(function b() { null.x }) })",
+        "x.js",
+        Options{ .. },
+    )
+    testing::expect(vm->run_script(mut h, code).error == Thrown.Exception)
+    let e: Value = vm->take_exception()
+    let stack: Value = try vm->get_named(mut h, e, "stack")
+    let text: String = vm.text(stack)
+    testing::expect(
+        text.contains(
+            "at b (x.js:1:48)\n    at a (x.js:1:21)\n    at each (<anonymous>)\n    at x.js:1:1",
+        ),
+    )
+    testing::expect(!text.contains("append"))
+    let mark_id: u32 = vm->add_native(Vm.test_mark)
+    let mark: Value = vm->native_function(mark_id, "mark", 2)
+    let mark_key: Key = vm->key("mark")
+    try vm->set(mut h, global, mark_key, mark)
+    let marked: Value = vm->object()
+    let marked_key: Key = vm->key("marked")
+    try vm->set(mut h, global, marked_key, marked)
+    let again: Code = try compile(
+        "each(function a() { append(function b() { mark(marked, append) }) })",
+        "x.js",
+        Options{ .. },
+    )
+    try vm->run_script(mut h, again)
+    let cut: Value = try vm->get_named(mut h, marked, "stack")
+    let rest: String = vm.text(cut)
+    testing::expect(rest.contains("at a (x.js:1:21)\n    at each (<anonymous>)\n    at x.js:1:1"))
+    testing::expect(!rest.contains("at b") && !rest.contains("append"))
+}
+
+test "objects made the same way share a shape after a collection too" {
+    var vm: Vm = small_realm()
+    var h: TestHost = TestHost.new()
+    let source = "var kept = []; function make(n) { const o = { a: 1 }; o['p' + n] = n; return o } for (let i = 0; i < 20; i++) { kept[i] = make(i); make(i + 100) }"
+    let code: Code = try compile(source, "x.js", Options{ .. })
+    try vm->run_script(mut h, code)
+    // The second time there is a table of living children alone.
+    for _ in 0..<2 {
+        vm->collect(mut h)
+        let again: Code = try compile("make(7)", "x.js", Options{ .. })
+        let made: Value = try vm->run_script(mut h, again)
+        let old: Code = try compile("kept[7]", "x.js", Options{ .. })
+        let kept: Value = try vm->run_script(mut h, old)
+        testing::expect(high(vm.w(made.cell())) == high(vm.w(kept.cell())))
+        // One whose shape went gets a new one.
+        let other: Code = try compile("make(107)", "x.js", Options{ .. })
+        let more: Value = try vm->run_script(mut h, other)
+        testing::expect(high(vm.w(more.cell())) != high(vm.w(kept.cell())))
+    }
+}
+
+test "shapes that are gone leave no trace" {
+    var vm: Vm = small_realm()
+    var h: TestHost = TestHost.new()
+    let source = "var base = { a: 1 }, n = 0; function many() { for (let i = 0; i < 20000; i++) { const o = { a: 1 }; o['p' + n++] = 1 } }"
+    let code: Code = try compile(source, "x.js", Options{ .. })
+    try vm->run_script(mut h, code)
+    var first: usize = 0
+    for round in 0..<12 {
+        let more: Code = try compile("many()", "x.js", Options{ .. })
+        try vm->run_script(mut h, more)
+        vm->collect(mut h)
+        if round == 1 {
+            first = vm.heap_bytes()
+        }
+    }
+    testing::expect(vm.heap_bytes() < first + 100_000)
+}
+
+test "after a collection nothing knows what is gone" {
+    var vm: Vm = small_realm()
+    var h: TestHost = TestHost.new()
+    // Under strain every collection looks for that itself: see `expect_clean`.
+    vm->set_strain(1000)
+    let source = "var ones = [], texts = [], makers = {a: 1}; function round(r) { for (let i = 0; i < 30; i++) { const n = r * 30 + i; const one = {}; one['z' + n] = 1; ones[n % 5] = one; const two = {}; two['z' + n] = 1; two.y = 1; const many = {a: 1}; many['p' + n] = n; const t = 'text ' + n, u = 'text ' + n, m = {}; m[t] = 1; if (m[u] !== 1) null.x; texts[n % 7] = u } }"
+    let code: Code = try compile(source, "x.js", Options{ .. })
+    try vm->run_script(mut h, code)
+    for r in 0..<20 {
+        let gone: Value = vm->object()
+        let cell: Value = vm->weak_cell(gone)
+        h.kept->push(cell)
+        let more: Code = try compile("round(${r})", "x.js", Options{ .. })
+        try vm->run_script(mut h, more)
+        vm->collect(mut h)
+        testing::expect(vm.weak_target(cell).is_undefined())
+    }
+}

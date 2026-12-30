@@ -1,0 +1,20 @@
+parser	object|0|object|true|0|object|0|function|1
+impl	object|0|object|true|0|object|0|function|1
+attr	object|0|object|true|0|object|0|function|1
+template	object|0|object|true|0|object|0|function|1
+xml	object|0|object|true|0|object|0|function|1
+unsafe	object|0|object|true|0|object|0|function|1
+loads parser	0|true|0|1|true|1|1
+loads impl	0|true|0|1|true|1|1
+loads made	0|true|0|1|true|1|1
+loads template	0|true|0|1|true|1|1
+loads copy	0|true|0|1|true|1|1
+loads imported	1|true|1|1|true|1|1
+loads svg	0|||1|||1
+noscript	B|#text|#text|<noscript><b>x</b></noscript>
+owners	true|true|true|true|true|true|null|true|true|true
+played	false|3
+image	true|0|0|0
+after	1|true|1
+details	t
+toggles	open,open

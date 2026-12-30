@@ -1,0 +1,262 @@
+import jsvm
+import std::math
+
+// The methods of `Array.prototype` that change the array.
+
+fn set_length(vm: mut Vm, host: mut Host, o: Value, n: f64) !Thrown {
+    try vm->set(mut host, o, K_LENGTH, jsvm::Value.number(n))
+}
+
+fn array_push(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = try this_object(mut vm, mut host, args)
+    let count: ?u32 = vm.packed_length(o)
+    if count != null && !vm.has_inherited_elements() {
+        for i in 0..<args.count {
+            vm->push_element(o, vm.arg(args, i))
+        }
+        return jsvm::Value.count(usize(count) + usize(args.count))
+    }
+    var n: f64 = try length_of(mut vm, mut host, o)
+    if n + f64(args.count) > MAX_SAFE {
+        return vm->throw_type(
+            "Pushing ${args.count} elements on an array-like of length ${number_text(n)} is disallowed, as the total surpasses 2**53-1",
+        )
+    }
+    for i in 0..<args.count {
+        try set_index(mut vm, mut host, o, n, vm.arg(args, i))
+        n += 1.0
+    }
+    try set_length(mut vm, mut host, o, n)
+    return jsvm::Value.number(n)
+}
+
+fn array_pop(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = try this_object(mut vm, mut host, args)
+    let count: ?u32 = vm.packed_length(o)
+    if count != null && count > 0 {
+        let last: Value = vm.element(o, count - 1)
+        if vm->set_array_length(o, count - 1) {
+            return last
+        }
+    }
+    let length: f64 = try length_of(mut vm, mut host, o)
+    if length == 0.0 {
+        try set_length(mut vm, mut host, o, 0.0)
+        return UNDEFINED
+    }
+    let v: Value = try get_index(mut vm, mut host, o, length - 1.0)
+    try delete_index(mut vm, mut host, o, length - 1.0)
+    try set_length(mut vm, mut host, o, length - 1.0)
+    return v
+}
+
+// Moves element `from` to `to`, or deletes `to` when there is no such element.
+fn move_item(vm: mut Vm, host: mut Host, o: Value, from: f64, to: f64) !Thrown {
+    if try has_index(mut vm, mut host, o, from) {
+        let v: Value = try get_index(mut vm, mut host, o, from)
+        try set_index(mut vm, mut host, o, to, v)
+    } else {
+        try delete_index(mut vm, mut host, o, to)
+    }
+}
+
+fn array_shift(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = try this_object(mut vm, mut host, args)
+    let count: ?u32 = vm.packed_length(o)
+    if count != null && count > 0 {
+        let first: Value = vm.element(o, 0)
+        vm->splice_elements(o, 0, 1, [])
+        return first
+    }
+    let length: f64 = try length_of(mut vm, mut host, o)
+    if length == 0.0 {
+        try set_length(mut vm, mut host, o, 0.0)
+        return UNDEFINED
+    }
+    let first: Value = try get_index(mut vm, mut host, o, 0.0)
+    var k: f64 = 1.0
+    for k < length {
+        try move_item(mut vm, mut host, o, k, k - 1.0)
+        k += 1.0
+    }
+    try delete_index(mut vm, mut host, o, length - 1.0)
+    try set_length(mut vm, mut host, o, length - 1.0)
+    return first
+}
+
+fn array_unshift(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = try this_object(mut vm, mut host, args)
+    let count: ?u32 = vm.packed_length(o)
+    if count != null && !vm.has_inherited_elements() {
+        let items: List<Value> = vm.args_from(args, 0)
+        vm->splice_elements(o, 0, 0, items)
+        return jsvm::Value.count(usize(count) + items.len())
+    }
+    let length: f64 = try length_of(mut vm, mut host, o)
+    let added = f64(args.count)
+    if added > 0.0 {
+        if length + added > MAX_SAFE {
+            return vm->throw_type("Invalid array length")
+        }
+        var k: f64 = length
+        for k > 0.0 {
+            try move_item(mut vm, mut host, o, k - 1.0, k + added - 1.0)
+            k -= 1.0
+        }
+        for i in 0..<args.count {
+            try set_index(mut vm, mut host, o, f64(i), vm.arg(args, i))
+        }
+    }
+    try set_length(mut vm, mut host, o, length + added)
+    return jsvm::Value.number(length + added)
+}
+
+fn array_splice(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = try this_object(mut vm, mut host, args)
+    let length: f64 = try length_of(mut vm, mut host, o)
+    let start: f64 = try relative_arg(mut vm, mut host, vm.arg(args, 0), length, 0.0)
+    let removed: f64
+    if args.count == 0 {
+        removed = 0.0
+    } else if args.count == 1 {
+        removed = length - start
+    } else {
+        let n: f64 = try vm->to_integer(mut host, vm.arg(args, 1))
+        removed = math::min(math::max(n, 0.0), length - start)
+    }
+    let items: List<Value> = vm.args_from(args, 2)
+    let added = f64(items.len())
+    if length + added - removed > MAX_SAFE {
+        return vm->throw_type("Invalid array length")
+    }
+    let c: Value = try array_species(mut vm, mut host, o)
+    if c.is_undefined() {
+        let count: ?u32 = vm.packed_length(o)
+        if count != null && f64(count) == length {
+            let result: Value = vm->array_range(o, u32(start), u32(start + removed))
+            vm->splice_elements(o, u32(start), u32(removed), items)
+            return result
+        }
+    }
+    let result: Value
+    if c.is_undefined() {
+        result = try new_array(mut vm, removed)
+    } else {
+        result = try vm->construct(mut host, c, [jsvm::Value.number(removed)])
+    }
+    var k: f64 = 0.0
+    for k < removed {
+        let item: Value = try item_or_hole(mut vm, mut host, o, start + k)
+        if !item.is_hole() {
+            try create_index(mut vm, mut host, result, k, item)
+        }
+        k += 1.0
+    }
+    try set_length(mut vm, mut host, result, removed)
+    if added < removed {
+        k = start
+        for k < length - removed {
+            try move_item(mut vm, mut host, o, k + removed, k + added)
+            k += 1.0
+        }
+        k = length
+        for k > length - removed + added {
+            try delete_index(mut vm, mut host, o, k - 1.0)
+            k -= 1.0
+        }
+    } else if added > removed {
+        k = length - removed
+        for k > start {
+            try move_item(mut vm, mut host, o, k + removed - 1.0, k + added - 1.0)
+            k -= 1.0
+        }
+    }
+    for i, v in items {
+        try set_index(mut vm, mut host, o, start + f64(i), v)
+    }
+    try set_length(mut vm, mut host, o, length - removed + added)
+    return result
+}
+
+fn array_reverse(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = try this_object(mut vm, mut host, args)
+    let count: ?u32 = vm.packed_length(o)
+    if count != null && !vm.has_inherited_elements() {
+        for i in 0..<(count / 2) {
+            let a: Value = vm.element(o, i)
+            let b: Value = vm.element(o, count - 1 - i)
+            vm->set_element(o, i, b)
+            vm->set_element(o, count - 1 - i, a)
+        }
+        return o
+    }
+    let length: f64 = try length_of(mut vm, mut host, o)
+    let middle: f64 = math::floor(length / 2.0)
+    var low: f64 = 0.0
+    for low < middle {
+        let high: f64 = length - low - 1.0
+        let a: Value = try item_or_hole(mut vm, mut host, o, low)
+        let b: Value = try item_or_hole(mut vm, mut host, o, high)
+        if !a.is_hole() && !b.is_hole() {
+            try set_index(mut vm, mut host, o, low, b)
+            try set_index(mut vm, mut host, o, high, a)
+        } else if !b.is_hole() {
+            try set_index(mut vm, mut host, o, low, b)
+            try delete_index(mut vm, mut host, o, high)
+        } else if !a.is_hole() {
+            try delete_index(mut vm, mut host, o, low)
+            try set_index(mut vm, mut host, o, high, a)
+        }
+        low += 1.0
+    }
+    return o
+}
+
+fn array_fill(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = try this_object(mut vm, mut host, args)
+    let length: f64 = try length_of(mut vm, mut host, o)
+    let x: Value = vm.arg(args, 0)
+    let start: f64 = try relative_arg(mut vm, mut host, vm.arg(args, 1), length, 0.0)
+    let end: f64 = try relative_arg(mut vm, mut host, vm.arg(args, 2), length, length)
+    let count: ?u32 = vm.packed_length(o)
+    if count != null && end <= f64(count) {
+        for i in u32(start)..<u32(end) {
+            vm->set_element(o, i, x)
+        }
+        return o
+    }
+    // `new Array(n).fill(x)`.
+    if start == 0.0 && end == length && vm->fill_empty(o, x) {
+        return o
+    }
+    var k: f64 = start
+    for k < end {
+        try set_index(mut vm, mut host, o, k, x)
+        k += 1.0
+    }
+    return o
+}
+
+fn array_copy_within(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = try this_object(mut vm, mut host, args)
+    let length: f64 = try length_of(mut vm, mut host, o)
+    var to: f64 = try relative_arg(mut vm, mut host, vm.arg(args, 0), length, 0.0)
+    var from: f64 = try relative_arg(mut vm, mut host, vm.arg(args, 1), length, 0.0)
+    let end: f64 = try relative_arg(mut vm, mut host, vm.arg(args, 2), length, length)
+    var count: f64 = math::min(end - from, length - to)
+    let step: f64
+    if from < to && to < from + count {
+        step = -1.0
+        from += count - 1.0
+        to += count - 1.0
+    } else {
+        step = 1.0
+    }
+    for count > 0.0 {
+        try move_item(mut vm, mut host, o, from, to)
+        from += step
+        to += step
+        count -= 1.0
+    }
+    return o
+}

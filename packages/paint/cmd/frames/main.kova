@@ -1,0 +1,97 @@
+// Goes from page to page as a video does, painting only what is different, and says how that
+// compares with whole pictures.
+//
+// Usage: frames [--size 1440x900] [--scale 1] [--fonts <dir>] [--root <dir>] [--show <path>]
+// <page.html> ... The last pair of pictures that differ is written to <path>.whole.png and
+// <path>.parts.png.
+
+import gfx
+import gfx::raster
+import layout
+import paint
+import paint::page
+import std
+import std::math
+import std::stdout
+import std::time
+
+fn main(args: []String, io: std::Io) !std::IoError {
+    var o = page::Options{ .. }
+    var fonts_dir: String = "fonts"
+    var show: String = ""
+    var files = List<String>.new()
+    var i: usize = 1
+    for i < args.len() {
+        let next: String = args.get(i + 1) ?? ""
+        match args[i] {
+            "--size" => {
+                let cross: usize = next.index_of("x") ?? next.len()
+                o.width = f32.parse(next[..<cross]) ?? 800.0
+                if cross < next.len() {
+                    o.height = f32.parse(next[(cross + 1)..]) ?? 600.0
+                }
+            }
+            "--scale" => o.scale = f32.parse(next) ?? 1.0
+            "--fonts" => fonts_dir = next.clone()
+            "--show" => show = next.clone()
+            "--root" => o.root = next.clone()
+            _ => {
+                files->push(args[i].clone())
+                i -= 1
+            }
+        }
+        i += 2
+    }
+    var fonts: layout::Fonts = layout::Fonts.over(try gfx::FontSystem.open([fonts_dir], io))
+    let area = raster::Rect{ left: 0.0, top: 0.0, right: o.width, bottom: o.height }
+    var shown: gfx::Surface = gfx::Surface.new(0, 0)
+    var before: ?paint::Prints = null
+    for file in files {
+        o.dark = file.contains("-dark")
+        var p: page::Opened = try o.open(file, mut fonts, io)
+        let l: layout::Layout = p->laid_out(mut fonts)
+        let list: paint::DisplayList = p->recorded(l, mut fonts)
+        let whole: gfx::Surface = p.drawn(list, mut fonts)
+        let start: std::Instant = time::monotonic(io)
+        let prints: paint::Prints = list.prints(p.state, true)
+        let printed: i64 = (time::monotonic(io) - start) / 1us
+        if before == null {
+            shown = whole.clone()
+        } else {
+            let parts: List<raster::Rect> = prints.changes_since(before, area)
+            let compared: i64 = (time::monotonic(io) - start) / 1us
+            list.redraw(mut shown, parts, area, o.scale, list.base, p.state, mut fonts)
+            let done: i64 = (time::monotonic(io) - start) / 1us
+            var covered: f32 = 0.0
+            for part in parts {
+                let r: raster::Rect = part.intersect(area)
+                covered += math::max(r.right - r.left, 0.0) * math::max(r.bottom - r.top, 0.0)
+            }
+            let percent = i32(covered * 100.0 / (o.width * o.height))
+            var wrong: u32 = 0
+            var most: u32 = 0
+            for at in 0..<whole.pixels.len() {
+                let a: u32 = whole.pixels[at]
+                let b: u32 = shown.pixels[at]
+                if a != b {
+                    wrong += 1
+                    for shift in 0..<4 {
+                        let x: u32 = (a >> u32(shift * 8)) & 0xFF
+                        let y: u32 = (b >> u32(shift * 8)) & 0xFF
+                        most = math::max(most, math::max(x, y) - math::min(x, y))
+                    }
+                }
+            }
+            try stdout::print(
+                "${parts.len()} parts, ${percent}% of the page, ${wrong} px differ by at most ${most}; us: ${printed} prints, ${compared - printed} compared, ${done - compared} painted  ${file}\n",
+                io,
+            )
+            if wrong > 0 && show.len() > 0 {
+                try page::write_file("${show}.whole.png", whole.encode_png(), io)
+                try page::write_file("${show}.parts.png", shown.encode_png(), io)
+            }
+            shown = whole.clone()
+        }
+        before = own prints
+    }
+}

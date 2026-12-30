@@ -1,0 +1,347 @@
+import gfx
+import jsvm
+import net::url
+import std::mem
+
+// A document with its realm: what the outside holds. The functions here take frames by their id and
+// find the page that has them; those that may run JavaScript belong to a turn, see `run_tasks`.
+pub struct Tab {
+    pub vm: jsvm::Vm,
+    pub page: Page,
+}
+
+// The tab all others are cloned from: `realm` is `jslib`'s with every interface of the web added to
+// it.
+pub fn Tab.template(realm: own jsvm::Vm) Tab {
+    var tab = Tab{ vm: own realm, page: Page.new(MAIN_FRAME, TabOptions{ .. }) }
+    tab.page->install(mut tab.vm)
+    return tab
+}
+
+// A new tab at `about:blank`, from the template: `template.open(options)`.
+pub fn (template: Tab).open(options: own TabOptions) Tab {
+    var tab: Tab = template.clone()
+    // Its first document has no part in the numbers of the context yet.
+    tab.page.shared.next_id = FRAMES
+    tab.page->begin(MAIN_FRAME, own options)
+    let window: Size = tab.page.options.viewport
+    tab.page->begin_phone(window)
+    tab->take_place()
+    tab.page->show_blank(mut tab.vm)
+    return tab
+}
+
+// The realm speaks the tab's language and has its time zone, before any script runs. Without one it
+// keeps the template's.
+fn (t: mut Tab)->take_place() {
+    t.vm.library.locale = t.page.options.locale.clone()
+    if t.page.options.timezone != "" {
+        t.vm.library.time_zone = t.page.options.timezone.clone()
+    }
+}
+
+// The page of a frame, null when it is gone.
+pub fn (t: Tab).frame(id: u32) ?Page in t {
+    return t.page.frame_page(id)
+}
+
+// All frames, the main one first, children after their parent.
+pub fn (t: Tab).frames() List<Frame> {
+    var out = List<Frame>.new()
+    t.page.list_frames(mut out, 0, 0)
+    return out
+}
+
+// A number that moves with anything that can change what a locator sees, in any frame.
+pub fn (t: Tab).version() u64 {
+    return t.page.version()
+}
+
+// ---- turns -------------------------------------------------------------------------------------
+
+// Runs what is due: posted tasks, timers, finished loads, the parser, scripts, with microtasks
+// after each. New documents begin here, which is why it takes the template.
+pub fn (t: mut Tab)->run_tasks(template: Tab, now: f64) {
+    if t.page.events.len() == 0 {
+        t.page->forget_told()
+    }
+    t->turn(template, now)
+    if t.page.navigation.leaves {
+        t.page.navigation.leaves = false
+        // Who holds the window sees into it until the tab itself is gone.
+        if t->leave_for_good(true) {
+            t.page.events->push(PageEvent.Closed)
+        }
+    }
+    t->run_services(template, now)
+    t.page.was_visited = false
+}
+
+// Makes a frame of the page if something asks for one: animation frames, styles, transitions,
+// layout, observers, `scroll` events.
+pub fn (t: mut Tab)->render(now: f64) {
+    t.page->follow_still_mouse(mut t.vm, now)
+    t.page->render_frames(mut t.vm, now)
+    t.page->carry_letters()
+    t.page->note_errands(now)
+    t.page.was_visited = false
+}
+
+// When a timer or a frame is due, in milliseconds since 1970; null: only the outside can wake the
+// tab.
+pub fn (t: Tab).next_deadline() ?f64 {
+    return t.page.next_deadline()
+}
+
+// Takes what came back for a request of any frame.
+pub fn (t: mut Tab)->finish(event: own IoEvent) {
+    t.page->look_at_jar()
+    t->finish_in_frames(event)
+}
+
+// What the frames want done outside, and what they said, since the last time.
+pub fn (t: mut Tab)->take_io() List<IoRequest> {
+    if t.page.io.len() > 0 {
+        t.page.shared.io_turn += 1
+        t.page.shared.io_time = t.page.clock.time()
+    }
+    return mem::replace(mut t.page.io, List<IoRequest>.new())
+}
+
+pub fn (t: mut Tab)->take_events() List<PageEvent> {
+    return mem::replace(mut t.page.events, List<PageEvent>.new())
+}
+
+// ---- navigation --------------------------------------------------------------------------------
+
+// Starts to load an address in a frame; the number comes back in the events of this navigation. 0:
+// it is no address, or the document may not be left. `referrer` "" sends none.
+pub fn (t: mut Tab)->navigate(
+    frame: u32,
+    address: String,
+    referrer: String,
+    kind: NavigationKind,
+) u32 {
+    let parsed: ?url::Url = url::Url.parse(address, null)
+    if parsed == null || !t->enter(frame) {
+        return 0
+    }
+    let id: u32
+    let tab: ?mut Tab = mut t->frame_tab_mut(frame)
+    if tab != null {
+        var how = NavigationAsk{ kind: kind, by_user: true, from_outside: true, .. }
+        if referrer != "" {
+            how.referrer = referrer.clone()
+        }
+        id = tab.page->go_to(mut tab.vm, parsed, own how)
+        tab.page->after_task(mut tab.vm)
+    } else {
+        id = 0
+    }
+    t->leave(frame)
+    return id
+}
+
+// `history.go(delta)` of the tab; 0 when there is no such entry.
+pub fn (t: mut Tab)->go(delta: i32) u32 {
+    let id: u32 = t.page->traverse(mut t.vm, delta, true)
+    t.page->after_task(mut t.vm)
+    return id
+}
+
+// `document.open()`, `write(html)`, `close()` in a frame.
+pub fn (t: mut Tab)->set_content(frame: u32, html: String) {
+    if !t->enter(frame) {
+        return
+    }
+    let tab: ?mut Tab = mut t->frame_tab_mut(frame)
+    if tab != null {
+        tab.page->replace_content(mut tab.vm, html)
+        tab.page->after_task(mut tab.vm)
+    }
+    t->leave(frame)
+}
+
+// Ends the tab; false when `beforeunload` was asked for and kept it open.
+pub fn (t: mut Tab)->close(asks: bool) bool {
+    if !t->leave_for_good(asks) {
+        return false
+    }
+    t.page.shared->end_tab(t.page.options.tab)
+    return true
+}
+
+fn (t: mut Tab)->leave_for_good(asks: bool) bool {
+    if asks && !t.page->may_leave(mut t.vm) {
+        return false
+    }
+    t.page->unload(mut t.vm)
+    t.page->stop_loading()
+    t.page->leave_data()
+    t->fail_sent()
+    t.page->drop_navigation()
+    return true
+}
+
+// ---- how the tab is ------------------------------------------------------------------------------
+
+pub fn (t: mut Tab)->set_media(media: Media) {
+    t.page->set_media(media)
+}
+
+pub fn (t: mut Tab)->set_offline(offline: bool) {
+    if t.page.options.offline == offline {
+        return
+    }
+    t->for_all(fn(p: mut Page, vm: mut jsvm::Vm) {
+        p.options.offline = !p.options.offline
+        let name: String
+        if p.options.offline {
+            name = "offline"
+        } else {
+            name = "online"
+        }
+        p->fire_named(mut vm, WINDOW_TARGET, name, EVENT_PLAIN)
+    })
+}
+
+// `shared.geolocation` is another one, for those who watch it.
+pub fn (t: mut Tab)->place_changed() {
+    t->for_all(fn(p: mut Page, _: mut jsvm::Vm) {
+        p->hear_of_place()
+    })
+}
+
+// Whether documents ask again for the images they have. What the network remembers is not of the
+// tab.
+pub fn (t: mut Tab)->set_cache_off(off: bool) {
+    if t.page.options.cache_off == off {
+        return
+    }
+    t->for_all(fn(p: mut Page, _: mut jsvm::Vm) {
+        p.options.cache_off = !p.options.cache_off
+    })
+}
+
+// For the documents to come.
+pub fn (t: mut Tab)->add_init_script(script: own InitScript) {
+    t.page.options.init_scripts->push(own script)
+}
+
+// Adds an exposed function to the documents there are and to come.
+pub fn (t: mut Tab)->expose(name: String) {
+    t.page->expose_in_all(mut t.vm, name)
+}
+
+// Settles the promise of an exposed function's call. `value` is of the frame's realm.
+pub fn (t: mut Tab)->answer(frame: u32, call: u32, ok: bool, value: jsvm::Value) {
+    if !t->enter(frame) {
+        return
+    }
+    let tab: ?mut Tab = mut t->frame_tab_mut(frame)
+    if tab != null {
+        tab.page->answer_call(mut tab.vm, call, ok, value)
+    }
+    t->leave(frame)
+}
+
+// ---- input, as from a user -------------------------------------------------------------------------
+// Coordinates are the viewport's of the tab, modifiers as Playwright counts them: Alt 1, Control 2, Meta 4, Shift 8. All that the page does about it has happened when they return.
+
+// ---- actions on one node ------------------------------------------------------------------------------
+// More of them in input_actions.kova.
+
+// Scrolls `rect` of the node's box (null: all of it) into view, through all ancestors and frames,
+// at once.
+pub fn (t: mut Tab)->scroll_into_view(
+    frame: u32,
+    node: u32,
+    rect: ?Rect,
+    block: ScrollPlace,
+    across: ScrollPlace,
+) {
+    t->ensure_layout()
+    t.page->reveal_in(frame, node, rect, block, across)
+}
+
+// ---- looking ------------------------------------------------------------------------------------------
+
+// Brings style up to date in every frame.
+pub fn (t: mut Tab)->ensure_style() {
+    t.page->ensure_all(false)
+}
+
+// Brings style and layout up to date in every frame: after it, all of `reading.kova` is right.
+pub fn (t: mut Tab)->ensure_layout() {
+    t.page->ensure_all(true)
+}
+
+// Whether `document.fonts.ready` of a frame is fulfilled for who asks now. Playwright waits for it
+// before a picture; true for a frame that is gone.
+pub fn (t: mut Tab)->has_fonts_ready(frame: u32) bool {
+    if !t->enter(frame) {
+        return true
+    }
+    let is_ready: bool
+    let tab: ?mut Tab = mut t->frame_tab_mut(frame)
+    if tab != null {
+        is_ready = tab.page->are_fonts_ready()
+    } else {
+        is_ready = true
+    }
+    t->leave(frame)
+    return is_ready
+}
+
+// What comes before a picture. Whoever asks for it has `resume_motions` go on with what is held.
+fn (t: mut Tab)->stand_for_picture(what: Paint) List<HeldMotions> {
+    t.page->look_before_picture(mut t.vm)
+    var held = List<HeldMotions>.new()
+    if what.stop_animations {
+        t->still_motions(mut held)
+    }
+    t->ensure_layout()
+    return held
+}
+
+// Paints the tab with its frames.
+pub fn (t: mut Tab)->paint(what: Paint) Picture {
+    let held: List<HeldMotions> = t->stand_for_picture(what)
+    let made: gfx::Surface = t.page->picture(what)
+    if held.len() > 0 {
+        t->resume_motions(held)
+    }
+    var pixels = List<u8>.new()
+    pixels->reserve(made.pixels.len() * 4)
+    for px in made.pixels {
+        pixels->append(u32.to_little_endian(px))
+    }
+    return Picture{ width: made.width, height: made.height, pixels: own pixels }
+}
+
+// ---- values ----------------------------------------------------------------------------------------------
+
+// The object of a node of a frame.
+pub fn (t: mut Tab)->wrap(frame: u32, node: u32) jsvm::Value {
+    let tab: ?mut Tab = mut t->frame_tab_mut(frame)
+    if tab == null || node == 0 {
+        return jsvm::NULL
+    }
+    return tab.page->wrap_node(mut tab.vm, node)
+}
+
+// Keeps a value of a frame's realm alive until it is released, or its document goes.
+pub fn (t: mut Tab)->keep(frame: u32, value: jsvm::Value) u32 {
+    let tab: ?mut Tab = mut t->frame_tab_mut(frame)
+    if tab == null {
+        return 0
+    }
+    return tab.page->keep_value(value)
+}
+
+pub fn (t: mut Tab)->release(frame: u32, kept: u32) {
+    let tab: ?mut Tab = mut t->frame_tab_mut(frame)
+    if tab != null {
+        tab.page->release_value(kept)
+    }
+}

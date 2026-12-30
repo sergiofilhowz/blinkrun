@@ -1,0 +1,80 @@
+import std::testing
+
+// The files of an origin, in two tabs of a context.
+
+fn Street.with_files() Street {
+    var s = Street.open()
+    s->visit(1, "https://a.test/page")
+    for at in 0..<2 {
+        s->run(
+            at,
+            "var said = []; var say = (p) => p.then((v) => said.push(String(v)), (e) => said.push(e.name)); var root; navigator.storage.getDirectory().then((r) => { root = r })",
+        )
+    }
+    s->settle()
+    return s
+}
+
+// Runs an asynchronous function there, and gives what it said.
+fn (s: mut Street)->ask(at: usize, body: String) String {
+    s->run(at, "said.length = 0; say((async () => { ${body} })())")
+    s->settle()
+    return s->run(at, "said")
+}
+
+test "files are made, written when a stream closes, read, moved and removed" {
+    var s = Street.with_files()
+    let write: String = "const f = await root.getFileHandle('a.txt', { create: true }); const w = await f.createWritable(); await w.write('hello'); const before = (await f.getFile()).size; await w.close(); return [before, await (await f.getFile()).text()]"
+    testing::expect(s->ask(0, write) == "0,hello")
+    // The other tab sees the same.
+    testing::expect(
+        s->ask(1, "return (await (await root.getFileHandle('a.txt')).getFile()).text()") == "hello",
+    )
+    testing::expect(s->ask(1, "await root.getFileHandle('b')") == "NotFoundError")
+    testing::expect(s->ask(1, "await root.getDirectoryHandle('a.txt')") == "TypeMismatchError")
+    let move: String = "const d = await root.getDirectoryHandle('d', { create: true }); const f = await root.getFileHandle('a.txt'); await f.move(d, 'c.txt'); return [await root.resolve(f), ...await Array.fromAsync(root.keys())]"
+    testing::expect(s->ask(1, move) == "d,c.txt,d")
+    testing::expect(s->ask(0, "await root.removeEntry('d')") == "InvalidModificationError")
+    let remove: String = "await root.removeEntry('d', { recursive: true }); return (await Array.fromAsync(root.keys())).length"
+    testing::expect(s->ask(0, remove) == "0")
+}
+
+test "a file that somebody writes to stays where it is, until the page goes" {
+    var s = Street.with_files()
+    s->ask(
+        0,
+        "globalThis.w = await (await root.getFileHandle('a', { create: true })).createWritable(); await w.write('x')",
+    )
+    testing::expect(s->ask(1, "await root.removeEntry('a')") == "NoModificationAllowedError")
+    s->visit(0, "https://a.test/other")
+    s->settle()
+    testing::expect(s->ask(1, "return await root.removeEntry('a')") == "undefined")
+}
+
+test "a changed file can't be read through an older `File`" {
+    var s = Street.with_files()
+    let change: String = "const h = await root.getFileHandle('a', { create: true }); const put = async (t) => { const w = await h.createWritable(); await w.write(t); await w.close() }; await put('x'); const f = await h.getFile(); await put('y'); await f.text()"
+    testing::expect(s->ask(0, change) == "NotReadableError")
+}
+
+test "observers hear of the files of their folder from all tabs" {
+    var s = Street.with_files()
+    s->run(
+        0,
+        "var heard = []; new FileSystemObserver(([r]) => heard.push(r.type + ':' + r.relativePathComponents.join('/'))).observe(root)",
+    )
+    s->settle()
+    s->ask(
+        1,
+        "const f = await root.getFileHandle('n', { create: true }); await f.move('m'); const w = await f.createWritable(); await w.close(); await f.remove()",
+    )
+    testing::expect(s->run(0, "heard") == "appeared:n,moved:m,modified:m,disappeared:m")
+}
+
+test "handles go through messages and stay out of other origins" {
+    var s = Street.with_files()
+    let send: String = "const c = new BroadcastChannel('x'); c.postMessage(await root.getFileHandle('q', { create: true }))"
+    s->run(1, "var got; new BroadcastChannel('x').onmessage = (e) => { got = e.data }")
+    s->ask(0, send)
+    testing::expect(s->run(1, "[got, got.name]") == "[object FileSystemFileHandle],q")
+}

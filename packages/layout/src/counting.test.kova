@@ -1,0 +1,66 @@
+import dom::names
+import dom
+import std::testing
+
+// The texts of the `::before` of every element that has one, in tree order.
+fn (p: Page).texts_before() String {
+    var out = ""
+    var n: dom::NodeId = p.dom.document_element(p.document)
+    for n != 0 {
+        let b: BoxId = p.layout.tree.pseudo_box(n, Pseudo.Before)
+        if b != 0 {
+            var text: BoxId = p.layout.tree.first(b)
+            for text != 0 {
+                out->append(p.layout.tree.texts[usize(p.layout.tree.boxes[usize(text)].data)])
+                text = p.layout.tree.next(text)
+            }
+            out->append(" ")
+        }
+        n = p.dom.next_in_tree(n, 0)
+    }
+    return out
+}
+
+// What Chromium 145 says of the same pages in its accessibility tree.
+test "a counter reaches the siblings after what made it, unless there is one further out" {
+    let p: Page = Page.read(
+        "<!DOCTYPE html><style>i::before{content:counters(a,'.')} .r{counter-reset:a} .r9{counter-reset:a 99} .i{counter-increment:a}</style><body class=r><i class=i></i><i class='r9 i'></i><i class=i></i><div style='contain:style'><i class=i></i></div><i class=i></i><div style='display:contents' class=r9></div><i></i></body>",
+    )
+    testing::expect(p.texts_before() == "1 1.100 2 2.1 3 3 ")
+}
+
+test "items know their numbers and how many they are once counters are written again" {
+    var p: Page = Page.read(
+        "<!DOCTYPE html><style>li::before{content:counters(list-item,'.')}</style><body><ol id=a><li value=5>a</li><li>b</li></ol><ol reversed><li>c</li><li>d</li></ol></body>",
+    )
+    testing::expect(p.texts_before() == "1 2 0 -1 ")
+    let added: dom::NodeId = p.dom->create_element(p.document, dom::Namespace.Html, names::LI)
+    p.dom->append(p.find("a"), added)
+    p->follow()
+    testing::expect(p.texts_before() == "0.5 1 2 2 1 ")
+}
+
+test "only floats from before an item move its marker" {
+    let p: Page = Page.read(
+        "<!DOCTYPE html><style>ol{margin:0;padding-left:60px} .f{float:left;width:90px;height:20px}</style><body style='margin:0'><ol><li id=a><div class=f></div>x</li></ol><div style='height:100px'></div><div class=f></div><ol><li id=b>x</li></ol></body>",
+    )
+    let t: Tree = p.layout.tree
+    let inside: i32 = p.layout.place_of(t.pseudo_box(p.find("a"), Pseudo.Marker)).x
+    let before: i32 = p.layout.place_of(t.pseudo_box(p.find("b"), Pseudo.Marker)).x
+    testing::expect(before - inside == 30 * 64)
+}
+
+test "a `::before` that is a list item has a marker, which alone makes a line" {
+    var p: Page = Page.read(
+        "<!DOCTYPE html><style>body{margin:0;font:10px/20px Arial} p{margin:0} .n::before{content:'';display:list-item} .in{list-style:inside decimal}</style><body><p class=n id=a></p><p class='n in' id=b>x</p></body>",
+    )
+    testing::expect(p.layout.bounding_rect(p.find("a")).h == 20.0)
+    testing::expect(p.layout.bounding_rect(p.find("b")).h == 40.0)
+    let t: Tree = p.layout.tree
+    let marker: BoxId = t.first(t.pseudo_box(p.find("b"), Pseudo.Before))
+    testing::expect(t.part(marker) == Part.Marker)
+    testing::expect(t.texts[usize(t.boxes[usize(t.first(marker))].data)] == "1. ")
+    p.dom->set_attribute(p.find("a"), names::CLASS, "")
+    p->follow()
+    testing::expect(p.layout.bounding_rect(p.find("a")).h == 0.0)
+}

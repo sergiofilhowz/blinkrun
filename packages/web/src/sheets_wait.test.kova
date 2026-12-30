@@ -1,0 +1,77 @@
+import std::testing
+
+const LINK: String = "<link id=l rel=stylesheet href=/a.css>"
+
+// What the page's last script saw before the sheet came, or `nothing`, and what it saw at the end:
+// whether the sheet was there. `more` are the changes by a script that comes in between.
+fn seen_by_script(html: String, more: String) String {
+    var s = Stage.at("http://localhost:5200/")
+    s.tab->set_content(
+        s.tab.page.frame,
+        "<!doctype html><head><script>globalThis.told = 'nothing'; const css = '/a.css'</script>${html}<script>{ const l = document.getElementById('l'); told = l.sheet ? 'there' : 'missing' }</script>",
+    )
+    s->settle()
+    var asked = List<u32>.new()
+    for request in s->asked() {
+        asked->push(request.id)
+    }
+    if more != "" {
+        s->evaluate("{ const l = document.getElementById('l'); ${more} } ''")
+        s->settle()
+    }
+    let before: String = s->evaluate("told")
+    for id in asked {
+        s->answers(id, 200, typed_as("text/css"))
+        s->sends(id, "p { color: red }")
+        s->ends(id)
+    }
+    s->settle()
+    return "${before} ${s->evaluate("told")}"
+}
+
+// All as Chromium 145 does it with a sheet that takes 300 ms.
+test "scripts wait for the sheets that the parser met and that apply" {
+    let waits: [_]String = [
+        LINK,
+        "<body>${LINK}",
+        "<body><p>${LINK}<p>",
+        "<style id=l>@import '/a.css';</style>",
+        "<style id=l>@import '/a.css' print;</style>",
+        "<body><style id=l>@import '/a.css';</style>",
+        "<script>document.write('${LINK}')</script>",
+    ]
+    for html in waits {
+        testing::expect(seen_by_script(html, "") == "nothing there")
+    }
+    let goes_on: [_]String = [
+        "<link id=l rel='alternate stylesheet' title=t href=/a.css>",
+        "<link id=l rel=stylesheet media=print href=/a.css>",
+        "<link id=l rel=stylesheet media='(max-width: 1px)' href=/a.css>",
+        "<script>{ const l = document.createElement('link'); l.id = 'l'; l.rel = 'stylesheet'; l.href = css; document.head.append(l) }</script>",
+        "<script>{ const l = document.createElement('link'); l.id = 'l'; l.rel = 'stylesheet'; l.blocking = 'render'; l.href = css; document.head.append(l) }</script>",
+        "<body><div id=d></div><script>d.innerHTML = '${LINK}'</script>",
+        "<link id=l rel=stylesheet media=print href=/a.css><script>document.getElementById('l').media = 'all'</script>",
+    ]
+    for html in goes_on {
+        testing::expect(seen_by_script(html, "") == "missing missing")
+    }
+    // A sheet of imports is there at once.
+    testing::expect(
+        seen_by_script("<style id=l media=print>@import '/a.css';</style>", "") == "there there",
+    )
+}
+
+test "a link that applies no more lets scripts go on" {
+    let changes: [_]String = [
+        "l.media = 'print'",
+        "l.rel = 'alternate stylesheet'",
+        "l.disabled = true",
+    ]
+    for change in changes {
+        testing::expect(seen_by_script(LINK, change) == "missing missing")
+    }
+    testing::expect(
+        seen_by_script("<style id=l>@import '/a.css';</style>", "l.media = 'print'")
+        == "nothing there",
+    )
+}

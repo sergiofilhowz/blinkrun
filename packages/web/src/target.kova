@@ -1,0 +1,74 @@
+import jsvm
+import std
+
+// Anything that listens to events: the number of its class and its handle. All nodes have the class
+// of `Node`, so that two targets are the same object when they are equal.
+pub struct Target implements std::Equality, std::Hash {
+    pub class: u32,
+    pub handle: u32,
+}
+
+pub const NO_TARGET: Target = Target{ class: 0, handle: 0 }
+
+pub const WINDOW_TARGET: Target = Target{ class: CLASS_WINDOW, handle: 1 }
+
+pub fn Target.node(node: u32) Target {
+    return Target{ class: CLASS_NODE, handle: node }
+}
+
+pub fn (t: Target).is_none() bool {
+    return t.class == 0
+}
+
+pub fn (t: Target).is_node() bool {
+    return t.class == CLASS_NODE
+}
+
+pub fn (t: Target).is_window() bool {
+    return t.class == CLASS_WINDOW
+}
+
+// The node, 0 when the target is something else.
+pub fn (t: Target).as_node() u32 {
+    if t.class == CLASS_NODE {
+        return t.handle
+    }
+    return 0
+}
+
+fn is_class(class: u32, base: u32) bool {
+    return class >= base && class <= u32(CLASS_LASTS[usize(base)])
+}
+
+// The target an object stands for, none when it isn't an `EventTarget`.
+pub fn (p: Page).target_of(vm: jsvm::Vm, v: jsvm::Value) Target {
+    if v == p.realm.global {
+        return WINDOW_TARGET
+    }
+    let class: u32 = vm.host_class(v)
+    if is_class(class, CLASS_NODE) {
+        return Target.node(u32.wrap(vm.host_data(v)))
+    }
+    if is_class(class, CLASS_EVENT_TARGET) {
+        return Target{ class: class, handle: u32.wrap(vm.host_data(v)) }
+    }
+    return NO_TARGET
+}
+
+// The JavaScript object of a target.
+pub fn (p: mut Page)->target_value(vm: mut jsvm::Vm, target: Target) jsvm::Value {
+    if target.class == CLASS_NODE {
+        return p->wrap_node(mut vm, target.handle)
+    }
+    if target.class == CLASS_WINDOW {
+        return p.realm.global
+    }
+    if target.class == 0 {
+        return jsvm::NULL
+    }
+    let only: ?jsvm::Value = p.singles.objects.get(target.class)
+    if only != null {
+        return only
+    }
+    return p->object_value(mut vm, target.class, target.handle)
+}

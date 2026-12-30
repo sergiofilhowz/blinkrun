@@ -1,0 +1,600 @@
+import std::stack
+
+// Function objects, and calls from outside the interpreter.
+//
+// A frame of the stack, seen from its first register, where the function object lies:
+//   -4  new.target; read only in a construct call
+//   -3  where the caller goes on | the register for the result << 32
+//   -2  the caller's frame | the caller's end of the stack << 32
+//   -1  the number of arguments | flags << 32
+//    0  the function, 1 `this`, 2… the parameters, then the function's other registers
+// A caller leaves four free registers below the function it is about to call, so that its
+// arguments are the parameters where they lie. The words below 0 are small integers, which
+// the collector takes for numbers.
+
+const FRAME_HEAD: u32 = 4
+
+// The function was called by a native: its return ends `execute`.
+const FR_ENTRY: u64 = 1 << 32
+
+const FR_CONSTRUCT: u64 = 1 << 33
+
+// The registers of a generator: they go back to the heap when it stops.
+const FR_GENERATOR: u64 = 1 << 34
+
+// T_INFO, what all closures of one function in the source share:
+//   w1 = first instruction, 0 while it isn't loaded or needs `enter` | registers << 32 | parameters << 48
+//   w2 = flags of the function (`FN_*`) | unit << 32
+//   w3 = its number in the unit | slots its instances got << 32
+//   w4 = the atom of its name | `length` << 32
+//   w5 = the first instruction, whatever kind it is, 0 while it isn't loaded
+//   w6 = the first word of its function objects
+const INFO_SIZE: u32 = 7
+
+// The shapes of functions whose own properties don't exist yet, and of those whose do.
+struct FunctionShapes {
+    lazy: u32,
+    settled: u32,
+}
+
+// Which of them a function has: the number in `Vm.function_shapes`.
+const SHAPE_PLAIN: usize = 0
+
+const SHAPE_METHOD: usize = 1
+
+const SHAPE_CLASS: usize = 2
+
+const SHAPE_GENERATOR: usize = 3
+
+const SHAPE_ASYNC: usize = 4
+
+const SHAPE_ASYNC_GENERATOR: usize = 5
+
+const SHAPE_NATIVE: usize = 6
+
+const FUNCTION_SHAPES: usize = 7
+
+fn (vm: mut Vm)->make_function_shapes(which: usize, proto: Intrinsic, prototype_attributes: ?u32) {
+    let root: u32 = vm->root_shape(vm.intrinsic(proto).cell())
+    var shape: u32 = vm->shape_with(root, A_LENGTH, CONFIGURABLE)
+    shape = vm->shape_with(shape, A_NAME, CONFIGURABLE)
+    if prototype_attributes != null {
+        shape = vm->shape_with(shape, A_PROTOTYPE, prototype_attributes)
+    }
+    let lazy: u32 = vm->own_shape(shape, vm.shape_proto(shape), H_LAZY)
+    vm.function_shapes[which] = FunctionShapes{ lazy: lazy, settled: shape }
+}
+
+// Gives a function the slots of `length`, `name` and `prototype`.
+fn (vm: mut Vm)->settle_function(c: u32) {
+    vm->settle_with(c, UNDEFINED)
+}
+
+// The same with a prototype object that is there already.
+fn (vm: mut Vm)->settle_with(c: u32, prototype: Value) {
+    let w: u64 = vm.w(c)
+    let lazy: u32 = high(w)
+    if (vm.w(lazy) & H_LAZY) == 0 {
+        return
+    }
+    var settled: u32 = 0
+    for s in vm.function_shapes {
+        if s.lazy == lazy {
+            settled = s.settled
+        }
+    }
+    let count: u32 = vm.shape_count(lazy)
+    let cell: u32 = vm->new_values(count + 1)
+    let length: u32
+    let name: u32
+    if kind_of(w) == T_NATIVE {
+        length = high(vm.w(c + 2))
+        name = low(vm.w(c + 4))
+    } else {
+        let info: u32 = low(vm.w(c + 2))
+        name = low(vm.w(info + 4))
+        length = high(vm.w(info + 4))
+    }
+    vm->put(cell + 1, Value.int(i32(length)).bits)
+    vm->put(cell + 2, Value.string_at(name).bits)
+    vm->put(c + 1, pair(cell + 1, high(vm.w(c + 1))))
+    vm->set_shape(c, settled)
+    if prototype.is_object() {
+        vm->put(cell + 3, prototype.bits)
+        return
+    }
+    if count == 3 {
+        let proto: Intrinsic
+        if settled == vm.function_shapes[SHAPE_GENERATOR].settled {
+            proto = Intrinsic.GeneratorPrototype
+        } else if settled == vm.function_shapes[SHAPE_ASYNC_GENERATOR].settled {
+            proto = Intrinsic.AsyncGeneratorPrototype
+        } else {
+            proto = Intrinsic.ObjectPrototype
+        }
+        let shape: u32 = vm->root_shape(vm.intrinsic(proto).cell())
+        let o: u32 = vm->new_object(shape, 4)
+        if proto == Intrinsic.ObjectPrototype {
+            vm->add_slot(o, A_CONSTRUCTOR, Value.object_at(c).bits, HIDDEN)
+        }
+        vm->put(cell + 3, Value.object_at(o).bits)
+    }
+}
+
+// Puts a function in the table of natives; its number makes function objects.
+pub fn (vm: mut Vm)->add_native(f: own NativeFn) u32 {
+    vm.natives->push(f)
+    return u32(vm.natives.len() - 1)
+}
+
+// The atom that a property name in a call such as `vm->method(o, "Symbol.iterator", …)` means.
+fn (vm: mut Vm)->name_key(name: String) Key {
+    if name.starts_with("Symbol.") {
+        for i in 0..<((FIRST_FREE - SYMBOLS_AT) / 3) {
+            if KNOWN[usize(SYMBOL_NAMES + i)] == name {
+                return Key.atom(SYMBOLS_AT + i * 3)
+            }
+        }
+    }
+    return vm->string_key(vm->pinned_atom(name))
+}
+
+// The name of a function that is the value of property `name`: "[Symbol.iterator]" for a symbol.
+fn (vm: mut Vm)->function_name(name: String, prefix: String) u32 {
+    if name.starts_with("Symbol.") {
+        return vm->pinned_atom("${prefix}[${name}]")
+    }
+    if prefix.len() == 0 {
+        return vm->pinned_atom(name)
+    }
+    return vm->pinned_atom("${prefix}${name}")
+}
+
+fn (vm: mut Vm)->new_native(id: u32, name: u32, length: u32, data: Value, flags: u64) u32 {
+    let c: u32 = vm->alloc(5)
+    let shape: u32 = vm.function_shapes[SHAPE_NATIVE].lazy
+    vm->put(c, header(T_NATIVE, O_CALLABLE | flags | (5 << 16), shape))
+    vm->put(c + 1, 0)
+    vm->put(c + 2, pair(id, length))
+    vm->put(c + 3, data.bits)
+    vm->put(c + 4, u64(name))
+    return c
+}
+
+// A function object for the native `id`, of the table or of the host.
+pub fn (vm: mut Vm)->native_function(id: u32, name: String, length: u32) Value {
+    let atom: u32 = vm->pinned_atom(name)
+    return Value.object_at(vm->new_native(id, atom, length, UNDEFINED, 0))
+}
+
+// The same with a value that `vm.function_data(vm.callee(args))` reads.
+pub fn (vm: mut Vm)->native_closure(id: u32, name: String, length: u32, data: Value) Value {
+    let atom: u32 = vm->pinned_atom(name)
+    return Value.object_at(vm->new_native(id, atom, length, data, 0))
+}
+
+// The data of a native function made by `native_closure`.
+pub fn (vm: Vm).function_data(f: Value) Value {
+    return vm.value_at(f.cell() + 3)
+}
+
+// Changes the data of a native function.
+pub fn (vm: mut Vm)->set_function_data(f: Value, data: Value) {
+    vm->put(f.cell() + 3, data.bits)
+}
+
+// The function object that is running, inside a native.
+pub fn (vm: Vm).callee(args: Args) Value {
+    return vm.on_stack(args.base - 2)
+}
+
+// Defines a method on `o`; the name `Symbol.iterator` names the well-known symbol.
+pub fn (vm: mut Vm)->method(o: Value, name: String, id: u32, length: u32) {
+    let atom: u32 = vm->function_name(name, "")
+    let f: u32 = vm->new_native(id, atom, length, UNDEFINED, 0)
+    let key: Key = vm->name_key(name)
+    vm->put_property(o.cell(), key, Value.object_at(f).bits, HIDDEN)
+}
+
+// Defines a getter on `o`.
+pub fn (vm: mut Vm)->getter(o: Value, name: String, id: u32) {
+    vm->accessor(o, name, id, 0)
+}
+
+// Defines a getter and a setter on `o`; 0 for `set_id`: none.
+pub fn (vm: mut Vm)->accessor(o: Value, name: String, get_id: u32, set_id: u32) {
+    let get_name: u32 = vm->function_name(name, "get ")
+    let getter: Value = Value.object_at(vm->new_native(get_id, get_name, 0, UNDEFINED, 0))
+    let setter: Value
+    if set_id != 0 {
+        let set_name: u32 = vm->function_name(name, "set ")
+        setter = Value.object_at(vm->new_native(set_id, set_name, 1, UNDEFINED, 0))
+    } else {
+        setter = UNDEFINED
+    }
+    let a: u32 = vm->new_accessor(getter, setter)
+    let key: Key = vm->name_key(name)
+    vm->put_property(o.cell(), key, Value.cell_at(a).bits, CONFIGURABLE | ACCESSOR)
+}
+
+// A constructor for an existing prototype object: `proto.constructor` and `prototype` lead to each
+// other. With `undefined` as `proto` it has no `prototype`, as `Proxy`.
+pub fn (vm: mut Vm)->native_constructor(id: u32, name: String, length: u32, proto: Value) Value {
+    let atom: u32 = vm->pinned_atom(name)
+    let f: u32 = vm->new_native(id, atom, length, UNDEFINED, O_CONSTRUCTOR)
+    if proto.is_object() {
+        vm->put_property(f, Key.atom(A_PROTOTYPE), proto.bits, FROZEN)
+        vm->put_property(proto.cell(), Key.atom(A_CONSTRUCTOR), Value.object_at(f).bits, HIDDEN)
+    }
+    return Value.object_at(f)
+}
+
+// A constructor with its prototype object. `parent` is the class it extends, or null.
+pub fn (vm: mut Vm)->native_class(
+    name: String,
+    constructor_id: u32,
+    length: u32,
+    parent: ?Class,
+) Class {
+    var above: Value = vm.intrinsic(Intrinsic.ObjectPrototype)
+    if parent != null {
+        above = parent.prototype
+    }
+    let proto: Value = vm->object_with(above)
+    let f: Value = vm->native_constructor(constructor_id, name, length, proto)
+    if parent != null {
+        vm->change_prototype(f.cell(), parent.constructor.cell())
+    }
+    return Class{ constructor: f, prototype: proto }
+}
+
+fn (vm: Vm).on_stack(i: u32) Value {
+    return Value{ bits: rd(base_of_words(vm.stack.words), i) }
+}
+
+// Argument `i`, `undefined` past the last.
+pub fn (vm: Vm).arg(args: Args, i: u32) Value {
+    if i >= args.count {
+        return UNDEFINED
+    }
+    return vm.on_stack(args.base + i)
+}
+
+// All arguments from `from` on.
+pub fn (vm: Vm).args_from(args: Args, from: u32) List<Value> {
+    var out = List<Value>.new()
+    for i in from..<args.count {
+        out->push(vm.on_stack(args.base + i))
+    }
+    return out
+}
+
+// Whether `v` can be called.
+pub fn (vm: Vm).is_callable(v: Value) bool {
+    return v.is_object() && (vm.w(v.cell()) & O_CALLABLE) != 0
+}
+
+// Whether `v` can stand behind `new`.
+pub fn (vm: Vm).is_constructor(v: Value) bool {
+    return v.is_object() && (vm.w(v.cell()) & O_CONSTRUCTOR) != 0
+}
+
+// Lays a call out on top of the stack; gives the register of the function.
+fn (vm: mut Vm)->push_call(f: Value, this: Value, args: []Value) u32!Thrown {
+    let n: u32 = u32(args.len())
+    if vm.sp + n + 64 > vm.stack_soft {
+        try vm->use_stack(vm.sp + n + 64)
+    }
+    let at: u32 = vm.sp + FRAME_HEAD
+    let s: Ptr<u64> = vm.stack->at()
+    wr(s, at - 4, BITS_UNDEFINED)
+    wr(s, at, f.bits)
+    wr(s, at + 1, this.bits)
+    for i, v in args {
+        wr(s, at + 2 + u32(i), v.bits)
+    }
+    vm.sp = at + 2 + n
+    return at
+}
+
+// Lets frames use the stack up to `end`.
+fn (vm: mut Vm)->use_stack(end: u32) !Thrown {
+    if end + 1024 > vm.stack_end {
+        return vm->throw_too_deep()
+    }
+    // What lies there is no value yet.
+    let s: Ptr<u64> = vm.stack->at()
+    for i in vm.stack_soft..<(end + 1024) {
+        wr(s, i, 0)
+    }
+    vm.stack_soft = end + 1024
+}
+
+fn (vm: mut Vm)->throw_too_deep() Thrown {
+    return vm->throw_range("Maximum call stack size exceeded")
+}
+
+// `f.call(this, ...args)`; a TypeError when `f` can't be called.
+pub fn (vm: mut Vm)->call(host: mut Host, f: Value, this: Value, args: []Value) Value!Thrown {
+    let before: u32 = vm.sp
+    if f.is_object() && kind_of(vm.w(f.cell())) == T_FUNCTION {
+        // What natives call again and again: a function that has run before and has room.
+        let sizes: u64 = vm.w(low(vm.w(f.cell() + 2)) + 1)
+        let at: u32 = before + FRAME_HEAD
+        let end: u32 = at + (high(sizes) & 0xFFFF)
+        let count = u32(args.len())
+        if (
+            low(sizes) != 0
+            && end + 256 + count < vm.stack_soft
+            && vm.loops != 0
+            && !stack::is_low()
+        ) {
+            vm.loops -%= 1
+            let s: Ptr<u64> = vm.stack->at()
+            wr(s, at, f.bits)
+            wr(s, at + 1, this.bits)
+            for i, v in args {
+                wr(s, at + 2 + u32(i), v.bits)
+            }
+            for i in count..<low(sizes >> 48) {
+                wr(s, at + 2 + i, BITS_UNDEFINED)
+            }
+            let fp: u32 = vm.fp
+            let pc: u32 = vm.pc
+            wr(s, at - 4, BITS_UNDEFINED)
+            wr(s, at - 3, pair(pc, 0))
+            wr(s, at - 2, pair(fp, before))
+            wr(s, at - 1, u64(count) | FR_ENTRY)
+            vm.fp = at
+            vm.pc = low(sizes)
+            vm.sp = end
+            vm.depth += 1
+            var r: Value!Thrown = vm->execute(mut host)
+            vm.depth -= 1
+            if r.error == null {
+                vm.fp = fp
+                vm.pc = pc
+                vm.sp = before
+                return r
+            }
+            if r.error == Thrown.Exception {
+                r = vm->run_from(mut host, at, true)
+            }
+            vm.fp = fp
+            vm.pc = pc
+            vm.sp = before
+            if r.error != null {
+                return r.error
+            }
+            return r
+        }
+    }
+    let at: u32 = try vm->push_call(f, this, args)
+    let r: Value!Thrown = vm->call_at(mut host, at, u32(args.len()), false)
+    vm.sp = before
+    if r.error != null {
+        return r.error
+    }
+    return r
+}
+
+// `new f(...args)`.
+pub fn (vm: mut Vm)->construct(host: mut Host, f: Value, args: []Value) Value!Thrown {
+    return try vm->construct_with(mut host, f, args, f)
+}
+
+// `Reflect.construct(f, args, new_target)`.
+pub fn (vm: mut Vm)->construct_with(
+    host: mut Host,
+    f: Value,
+    args: []Value,
+    new_target: Value,
+) Value!Thrown {
+    let before: u32 = vm.sp
+    let at: u32 = try vm->push_call(f, HOLE, args)
+    wr(vm.stack->at(), at - 4, new_target.bits)
+    let r: Value!Thrown = vm->call_at(mut host, at, u32(args.len()), true)
+    vm.sp = before
+    if r.error != null {
+        return r.error
+    }
+    return r
+}
+
+// Calls the function in register `at` with the `count` arguments behind it. `sp` is past them.
+fn (vm: mut Vm)->call_at(host: mut Host, at: u32, count: u32, constructing: bool) Value!Thrown {
+    let f: Value = vm.on_stack(at)
+    if !f.is_object() {
+        return vm->throw_not_callable(f, constructing)
+    }
+    let w: u64 = vm.w(f.cell())
+    if (constructing && (w & O_CONSTRUCTOR) == 0) || (w & O_CALLABLE) == 0 {
+        return vm->throw_not_callable(f, constructing)
+    }
+    if stack::is_low() {
+        return vm->throw_too_deep()
+    }
+    match kind_of(w) {
+        T_FUNCTION => {
+            var flags: u64 = FR_ENTRY
+            if constructing {
+                flags |= FR_CONSTRUCT
+            }
+            let fp: u32 = vm.fp
+            let pc: u32 = vm.pc
+            let entered: !Thrown = vm->enter(mut host, at, count, flags, 0)
+            if entered.error != null {
+                vm.fp = fp
+                vm.pc = pc
+                return entered.error
+            }
+            return try vm->run_frame(mut host, at)
+        }
+        T_NATIVE => {
+            // Natives can call natives without an end, as when an iterator has a native `next`.
+            if vm.loops == 0 {
+                try vm->look_up(mut host)
+            }
+            vm.loops -%= 1
+            return try vm->call_native(mut host, f.cell(), at, count, constructing)
+        }
+        T_BOUND => return try vm->call_bound(mut host, f.cell(), at, count, constructing)
+        T_PROXY => return try vm->call_proxy(mut host, f.cell(), at, count, constructing)
+        _ => return vm->throw_not_callable(f, constructing)
+    }
+}
+
+fn (vm: mut Vm)->call_native(
+    host: mut Host,
+    c: u32,
+    at: u32,
+    count: u32,
+    constructing: bool,
+) Value!Thrown {
+    var args = Args{ this: vm.on_stack(at + 1), base: at + 2, count: count, new_target: UNDEFINED }
+    if constructing {
+        args.new_target = vm.on_stack(at - 4)
+        args.this = UNDEFINED
+    }
+    let id: u32 = low(vm.w(c + 2))
+    let before: u32 = vm.sp
+    if before < at + 2 + count {
+        vm.sp = at + 2 + count
+    }
+    vm.natives_running += 1
+    if id >= HOST_NATIVES {
+        let r: Value!Thrown = host->native(mut vm, id, args)
+        vm.natives_running -= 1
+        vm.sp = before
+        if r.error != null {
+            return r.error
+        }
+        if vm.strain != 0 && r.tag() >= TAG_STRING && kind_of(vm.w(r.cell())) == T_FREE {
+            panic("the host's native ${id - HOST_NATIVES} gave an object that a collection freed")
+        }
+        return r
+    }
+    let run: NativeFn = vm.natives[usize(id)]
+    let r: Value!Thrown = run(mut vm, mut host, args)
+    vm.natives_running -= 1
+    vm.sp = before
+    if r.error != null {
+        return r.error
+    }
+    return r
+}
+
+// Runs the host's native `id` without a function object for it.
+fn (vm: mut Vm)->ask_native(host: mut Host, id: u32, given: []Value) Value!Thrown {
+    let before: u32 = vm.sp
+    let at: u32 = try vm->push_call(UNDEFINED, UNDEFINED, given)
+    let count = u32(given.len())
+    let args = Args{ this: UNDEFINED, base: at + 2, count: count, new_target: UNDEFINED }
+    vm.natives_running += 1
+    let r: Value!Thrown = host->native(mut vm, id, args)
+    vm.natives_running -= 1
+    vm.sp = before
+    if r.error != null {
+        return r.error
+    }
+    return r
+}
+
+fn (vm: mut Vm)->call_bound(
+    host: mut Host,
+    c: u32,
+    at: u32,
+    count: u32,
+    constructing: bool,
+) Value!Thrown {
+    if constructing {
+        let target: Value = vm.value_at(c + 2)
+        let list: u32 = vm.value_at(c + 4).cell()
+        var args = List<Value>.new()
+        for i in 0..<high(vm.w(list)) {
+            args->push(vm.value_at(list + 1 + i))
+        }
+        for i in 0..<count {
+            args->push(vm.on_stack(at + 2 + i))
+        }
+        var new_target: Value = vm.on_stack(at - 4)
+        if new_target.bits == Value.object_at(c).bits {
+            new_target = target
+        }
+        return try vm->construct_with(mut host, target, args, new_target)
+    }
+    let before: u32 = vm.sp
+    let to: u32 = before + FRAME_HEAD
+    let n: u32 = try vm->unbind(at, to, count)
+    vm.sp = to + 2 + n
+    let r: Value!Thrown = vm->call_at(mut host, to, n, false)
+    vm.sp = before
+    if r.error != null {
+        return r.error
+    }
+    return r
+}
+
+// Lays out at `to` the call that the call of a bound function laid out at `at` stands for: the
+// function that was bound, its `this` and all arguments, whose number it gives. `to` may be `at`.
+fn (vm: mut Vm)->unbind(at: u32, to: u32, count: u32) u32!Thrown {
+    let c: u32 = vm.on_stack(at).cell()
+    let list: u32 = vm.value_at(c + 4).cell()
+    let bound: u32 = high(vm.w(list))
+    let n: u32 = bound + count
+    if to + n + 64 > vm.stack_soft {
+        try vm->use_stack(to + n + 64)
+    }
+    let s: Ptr<u64> = vm.stack->at()
+    for i in 0..<count {
+        let k: u32 = count - 1 - i
+        wr(s, to + 2 + bound + k, rd(s, at + 2 + k))
+    }
+    for i in 0..<bound {
+        wr(s, to + 2 + i, vm.w(list + 1 + i))
+    }
+    wr(s, to, vm.w(c + 2))
+    wr(s, to + 1, vm.w(c + 3))
+    return n
+}
+
+// A bound function, as `Function.prototype.bind` makes; `name` and `length` are the caller's to
+// define.
+pub fn (vm: mut Vm)->bound_function(target: Value, this: Value, args: []Value) Value {
+    let list: u32 = vm->new_values(u32(args.len()))
+    for i, v in args {
+        vm->put(list + 1 + u32(i), v.bits)
+    }
+    let w: u64 = vm.w(target.cell())
+    let proto: u32 = vm.shape_proto(high(w))
+    let c: u32 = vm->new_special(T_BOUND, w & (O_CALLABLE | O_CONSTRUCTOR), proto, 3)
+    vm->put(c + 2, target.bits)
+    vm->put(c + 3, this.bits)
+    vm->put(c + 4, Value.cell_at(list).bits)
+    return Value.object_at(c)
+}
+
+// The prototype for an object that a native constructor makes: `new_target.prototype`, or the
+// intrinsic of its realm when that is no object.
+pub fn (vm: mut Vm)->prototype_for(
+    host: mut Host,
+    new_target: Value,
+    fallback: Intrinsic,
+) Value!Thrown {
+    if new_target.is_object() {
+        let p: Value = try vm->get_value(mut host, new_target, Key.atom(A_PROTOTYPE))
+        if p.is_object() {
+            return p
+        }
+        // The realm of the constructor counts now; a proxy that was revoked has none.
+        var f: Value = new_target
+        for f.is_object() {
+            if !vm.proxy_handler(f).is_null() {
+                f = vm.proxy_target(f)
+                continue
+            }
+            return vm->throw_type("Cannot perform 'get' on a proxy that has been revoked")
+        }
+    }
+    return vm.intrinsic(fallback)
+}

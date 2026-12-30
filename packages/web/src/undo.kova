@@ -1,0 +1,431 @@
+import dom
+import jsvm
+import std
+
+// Undo and redo of what the user, or `execCommand`, did. A step of a field is its text before and
+// after; one of the page is the record of the tree's changes, which is played backwards.
+
+pub struct UndoStep {
+    // The field, 0 for a step in the page.
+    field: u32 = 0,
+    before: String = "",
+    after: String = "",
+    // How often a script had written into the field by then.
+    rewrites: u32 = 0,
+    // The changes of the tree, first to last.
+    changes: List<dom::Mutation> = List<dom::Mutation>.new(),
+    // What was selected before and after.
+    chosen: ?Chosen = null,
+    left: ?Chosen = null,
+    // What was typed last. A step that is `open` takes in what is typed next.
+    typed: Typed = Typed.No,
+    is_open: bool = false,
+    // It began with a line break, which tells of the selection though that stays.
+    breaks_line: bool = false,
+    // By what the deletion that began it went.
+    unit: Unit = Unit.Character,
+    // The second half of a move: it and the step before it are undone together.
+    follows: bool = false,
+    // The editor it was made in, or the field.
+    host: u32 = 0,
+    // Where the record of the tree's changes stood after it.
+    mark: u64 = 0,
+}
+
+// What typing does. Text joins every open step, so does Delete; Backspace joins only itself.
+pub enum Typed implements std::Equality {
+    // Not typing: a step of its own.
+    No,
+    Text,
+    Back,
+    Ahead,
+    // Deletions by words and lines begin a step, and others join it.
+    More,
+}
+
+pub struct UndoState {
+    pub done: List<UndoStep> = List<UndoStep>.new(),
+    pub undone: List<UndoStep> = List<UndoStep>.new(),
+    // Where the record of the tree's changes stood after the last node that left the page, but for
+    // those that a command of a script took away. It closes the step that is open, as in Chromium:
+    // Enter in the middle of a paragraph, whose rest moves, is the last that goes with what was
+    // typed before it.
+    pub left_at: u64 = 0,
+}
+
+// Chromium keeps so many.
+const MAX_STEPS: usize = 1000
+
+fn (p: mut Page)->remember(step: own UndoStep) {
+    p.input.undo.undone->clear()
+    p.input.undo.done->push(own step)
+    p->mark_step()
+    if p.input.undo.done.len() > MAX_STEPS {
+        p.input.undo.done->drop_first(1)
+    }
+}
+
+fn (p: mut Page)->mark_step() {
+    let mark: u64 = p.record_mark()
+    p.input.undo.done[p.input.undo.done.len() - 1].mark = mark
+}
+
+// Closes the open step when a node left the page since.
+fn (p: mut Page)->doubt_step() {
+    let last: ?UndoStep = p.input.undo.done.get_last()
+    if last != null && last.is_open && p.input.undo.left_at > last.mark {
+        p->close_step()
+    }
+}
+
+// Whether a step goes on with the last one, with the caret where it was left.
+fn (s: UndoStep).goes_on(typed: Typed, chosen: ?Chosen) bool {
+    if !s.is_open || s.left == null || chosen == null {
+        return false
+    }
+    if s.left.anchor != chosen.anchor || s.left.focus != chosen.focus {
+        return false
+    }
+    match typed {
+        Typed.Text, Typed.Ahead => return true
+        Typed.Back => return s.typed == Typed.Back
+        _ => return false
+    }
+}
+
+// The same for an edit. What an input method writes anew is of the step that has it from before.
+fn (s: UndoStep).takes(by: Edit, chosen: ?Chosen) bool {
+    if by.composing != null && by.composing.joins {
+        return s.is_open
+    }
+    return s.goes_on(by.typed, chosen)
+}
+
+// The step in which a deletion would be put tells how it is called: what follows Ctrl+Delete goes
+// by its name.
+fn (p: Page).joined_unit(typed: Typed, unit: Unit) Unit {
+    let last: ?UndoStep = p.input.undo.done.get_last()
+    if last != null && last.goes_on(typed, p.chosen()) {
+        return last.unit
+    }
+    return unit
+}
+
+fn (p: mut Page)->remember_field(
+    field: u32,
+    before: String,
+    selected: FieldSelection,
+    after: String,
+    caret: u32,
+    by: Edit,
+) {
+    let place = Position{ node: field, offset: caret }
+    let left = Chosen{ anchor: place, focus: place }
+    let start = Position{ node: field, offset: selected.start }
+    let end = Position{ node: field, offset: selected.end }
+    let chosen: Chosen
+    if selected.direction == FieldDirection.Backward {
+        chosen = Chosen{ anchor: end, focus: start }
+    } else {
+        chosen = Chosen{ anchor: start, focus: end }
+    }
+    p->doubt_step()
+    let last: usize = p.input.undo.done.len()
+    let rewrites: u32 = p.rewrites_of(field)
+    if (
+        last > 0
+        && p.input.undo.done[last - 1].field == field
+        && p.input.undo.done[last - 1].rewrites == rewrites
+    ) {
+        if p.input.undo.done[last - 1].takes(by, chosen) {
+            let it: mut UndoStep = mut p.input.undo.done[last - 1]
+            it.after = after.clone()
+            it.left = left
+            it.typed = by.typed
+            p.input.undo.undone->clear()
+            p->mark_step()
+            return
+        }
+    }
+    p->remember(
+        UndoStep{
+            field: field,
+            before: before.clone(),
+            after: after.clone(),
+            rewrites: rewrites,
+            chosen: chosen,
+            left: left,
+            typed: by.typed,
+            is_open: by.typed != Typed.No,
+            unit: by.unit,
+            host: field,
+            ..
+        },
+    )
+}
+
+// The next typing begins a step of its own: the caret moved, something else was done.
+fn (p: mut Page)->close_step() {
+    let last: usize = p.input.undo.done.len()
+    if last > 0 {
+        p.input.undo.done[last - 1].is_open = false
+    }
+}
+
+// ---- changes of the tree --------------------------------------------------------------------------------------------
+
+// Where the record of the tree's changes stands: what follows it is what an edit does.
+fn (p: Page).record_mark() u64 {
+    return p.dom.drained + u64(p.dom.mutations.len())
+}
+
+fn (p: Page).changes_since(mark: u64) List<dom::Mutation> {
+    var out = List<dom::Mutation>.new()
+    for i in usize(mark - p.dom.drained)..<p.dom.mutations.len() {
+        out->push(p.dom.mutations[i].clone())
+    }
+    return out
+}
+
+fn (p: mut Page)->remember_changes(mark: u64, chosen: ?Chosen, by: Edit) {
+    let changes: List<dom::Mutation> = p.changes_since(mark)
+    if changes.len() == 0 {
+        return
+    }
+    let left: ?Chosen = p.chosen()
+    let last: usize = p.input.undo.done.len()
+    if last > 0 && p.input.undo.done[last - 1].field == 0 {
+        if p.input.undo.done[last - 1].takes(by, chosen) {
+            let it: mut UndoStep = mut p.input.undo.done[last - 1]
+            for change in changes {
+                it.changes->push(change.clone())
+            }
+            it.left = left
+            it.typed = by.typed
+            it.is_open = p.input.undo.left_at <= mark
+            p.input.undo.undone->clear()
+            p->mark_step()
+            return
+        }
+    }
+    p->remember(
+        UndoStep{
+            changes: own changes,
+            chosen: chosen,
+            left: left,
+            typed: by.typed,
+            is_open: by.typed != Typed.No,
+            breaks_line: by.how == LINE_BREAK,
+            unit: by.unit,
+            host: p.edited_host(),
+            ..
+        },
+    )
+}
+
+// Plays changes backwards. A script may have changed the tree meanwhile: what no longer fits is
+// left out.
+fn (p: mut Page)->undo_changes(changes: []dom::Mutation) {
+    for i in (0..<changes.len()).reversed() {
+        let change: dom::Mutation = changes[i]
+        match change {
+            dom::Mutation.Inserted => {
+                if p.dom.node(change.node).parent == change.parent {
+                    p.dom->remove(change.node)
+                }
+            }
+            dom::Mutation.Removed => {
+                let is_free: bool = p.dom.node(change.node).parent == 0
+                let next: u32 = change.next
+                if is_free && (next == 0 || p.dom.node(next).parent == change.parent) {
+                    p.dom->insert(change.parent, change.node, next)
+                }
+            }
+            dom::Mutation.Attribute => {
+                let old: ?String = change.old.clone()
+                if old == null {
+                    p.dom->remove_attribute_in(change.node, change.namespace, change.name)
+                } else {
+                    p.dom->set_attribute_in(change.node, change.namespace, change.name, own old)
+                }
+            }
+            dom::Mutation.Text => p.dom->set_data(change.node, change.old)
+        }
+    }
+}
+
+// ---- the commands ---------------------------------------------------------------------------------------------------------
+
+fn (p: Page).rewrites_of(field: u32) u32 {
+    let it: ?Control = p.control(field)
+    if it == null {
+        return 0
+    }
+    return it.rewrites
+}
+
+fn (p: Page).can_undo() bool {
+    return p.input.undo.done.len() > 0
+}
+
+fn (p: Page).can_redo() bool {
+    return p.input.undo.undone.len() > 0
+}
+
+// Undoes the last step, or does the last one undone again. False when there is none. A move of
+// words is two steps that go together.
+fn (p: mut Page)->travel(vm: mut jsvm::Vm, back: bool, asks: bool) bool {
+    var steps = List<UndoStep>.new()
+    for {
+        let step: ?UndoStep
+        if back {
+            step = p.input.undo.done->pop()
+        } else {
+            step = p.input.undo.undone->pop()
+        }
+        if step == null {
+            break
+        }
+        steps->push(own step)
+        let last: UndoStep = steps[steps.len() - 1]
+        if back && !last.follows {
+            break
+        }
+        if !back {
+            let next: ?UndoStep = p.input.undo.undone.get_last()
+            if next == null || !next.follows {
+                break
+            }
+        }
+    }
+    if steps.len() == 0 {
+        return false
+    }
+    let how: String
+    if back {
+        how = "historyUndo"
+    } else {
+        how = "historyRedo"
+    }
+    // The events tell of the steps in the order in which they were made.
+    var hosts = List<u32>.new()
+    for step in steps {
+        let host: u32 = p.step_host(step)
+        if host != 0 && !hosts.contains(host) {
+            hosts->push(host)
+        }
+    }
+    if back {
+        hosts->reverse()
+    }
+    if asks && hosts.len() > 0 {
+        let range: ?PlaceRange = p.changed_range(steps[0].field)
+        if !p->ask_before_input(mut vm, hosts[0], how, null, range, jsvm::NULL) {
+            for i in (0..<steps.len()).reversed() {
+                p->put_step(steps[i].clone(), back)
+            }
+            return true
+        }
+    }
+    for step in steps {
+        p->play_step(mut vm, step, back)
+    }
+    for host in hosts {
+        p->tell_input(mut vm, host, how, null, jsvm::NULL)
+    }
+    p->reveal_caret(mut vm)
+    return true
+}
+
+fn (p: mut Page)->play_step(vm: mut jsvm::Vm, step: UndoStep, back: bool) {
+    var it: UndoStep = step.clone()
+    it.is_open = false
+    let shown: ?Chosen
+    if back {
+        shown = it.chosen
+    } else {
+        shown = it.left
+    }
+    if it.field != 0 {
+        // The text that a script wrote meanwhile stays: the step counts as undone, its events come,
+        // and nothing changes.
+        if p.is_in_page(it.field) && p.rewrites_of(it.field) == it.rewrites {
+            let text: String
+            if back {
+                text = it.before.clone()
+            } else {
+                text = it.after.clone()
+            }
+            p->type_value(it.field, text)
+            if p.input.focus.node != it.field {
+                p->set_focus(mut vm, it.field, FocusAsk{ .. })
+            }
+            if shown != null {
+                p->choose(shown.anchor, shown.focus)
+            }
+        }
+    } else {
+        let mark: u64 = p.record_mark()
+        let stood: ?Chosen = p.chosen()
+        p->undo_changes(it.changes)
+        it.changes = p.changes_since(mark)
+        p->changed(mut vm)
+        if shown != null && p.is_place(shown.anchor) && p.is_place(shown.focus) {
+            let host: u32 = p.editing_host(shown.focus.node)
+            if host != 0 && p.input.focus.node != host && p.is_focusable(host) {
+                p->set_focus(mut vm, host, FocusAsk{ .. })
+            }
+            p.selection.is_quiet = stood != null
+            p->choose(shown.anchor, shown.focus)
+            p.selection.is_quiet = false
+        }
+        p->tell_moved(stood, it.breaks_line)
+    }
+    p->put_step(own it, !back)
+}
+
+fn (p: mut Page)->put_step(step: own UndoStep, done: bool) {
+    if done {
+        p.input.undo.done->push(own step)
+    } else {
+        p.input.undo.undone->push(own step)
+    }
+}
+
+// Whether a caret can stand there still.
+fn (p: Page).is_place(at: Position) bool {
+    return p.is_in_page(at.node) && at.offset <= p.length_of(at.node)
+}
+
+// Whom the events of a step tell.
+fn (p: Page).step_host(it: UndoStep) u32 {
+    if it.host != 0 && p.is_in_page(it.host) {
+        return it.host
+    }
+    return p.edited_host()
+}
+
+// Nodes that a step may bring back must stay.
+fn (p: Page).held_by_undo(out: mut List<u32>) {
+    for list in [p.input.undo.done, p.input.undo.undone] {
+        for step in list {
+            if step.host != 0 {
+                out->push(step.host)
+            }
+            for change in step.changes {
+                match change {
+                    dom::Mutation.Inserted => {
+                        out->push(change.node)
+                        out->push(change.parent)
+                    }
+                    dom::Mutation.Removed => {
+                        out->push(change.node)
+                        out->push(change.parent)
+                    }
+                    dom::Mutation.Attribute => out->push(change.node)
+                    dom::Mutation.Text => out->push(change.node)
+                }
+            }
+        }
+    }
+}

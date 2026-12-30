@@ -1,0 +1,204 @@
+import jsvm
+
+// What a message takes along instead of copying it: ports, buffers, streams and the like.
+
+// ---- transfer lists -------------------------------------------------------------------------------
+
+// Reads and checks a list of what to hand over.
+pub fn (p: mut Page)->transfer_list(
+    vm: mut jsvm::Vm,
+    items: []jsvm::Value,
+    where: u32,
+) Moving!jsvm::Thrown {
+    for item in items {
+        if !item.is_object() {
+            return p->fail_type(mut vm, where, "Failed to convert value to 'object'.")
+        }
+    }
+    return try p->goods_of(mut vm, items, place_text(where))
+}
+
+fn (p: mut Page)->goods_of(
+    vm: mut jsvm::Vm,
+    items: []jsvm::Value,
+    place: String,
+) Moving!jsvm::Thrown {
+    var out = Moving{ .. }
+    for i, item in items {
+        if p.remote.known.len() > 0 && vm.proxy_target(item).is_object() {
+            let name: ?RemoteName = p.remote_name(vm, item)
+            if name != null && name.realm != 0 && p.sees_into(name.frame) {
+                // Whether it can be handed over is for its own realm to say.
+                if out.far.contains(item) {
+                    return p->fail_clone(
+                        mut vm,
+                        place,
+                        "Message port at index ${i} is a duplicate of an earlier port.",
+                    )
+                }
+                out.far->push(item)
+                continue
+            }
+        }
+        if vm.is_array_buffer(item) {
+            if out.buffers.contains(item) {
+                return p->fail_clone(
+                    mut vm,
+                    place,
+                    "ArrayBuffer at index ${i} is a duplicate of an earlier ArrayBuffer.",
+                )
+            }
+            out.buffers->push(item)
+            continue
+        }
+        let class: u32 = vm.host_class(item)
+        let what: String
+        match class {
+            CLASS_MESSAGE_PORT => {
+                let port: u32 = u32.wrap(vm.host_data(item))
+                if out.ports.contains(port) {
+                    return p->fail_clone(
+                        mut vm,
+                        place,
+                        "Message port at index ${i} is a duplicate of an earlier port.",
+                    )
+                }
+                out.ports->push(port)
+                continue
+            }
+            CLASS_OFFSCREEN_CANVAS => what = "OffscreenCanvas"
+            CLASS_IMAGE_BITMAP => what = "ImageBitmap"
+            _ => {
+                let stream: u32 = try p->stream_kind(mut vm, item)
+                if stream == 0 {
+                    return p->fail_clone(
+                        mut vm,
+                        place,
+                        "Value at index ${i} does not have a transferable type.",
+                    )
+                }
+                if out.streams.contains(item) {
+                    let name: String = STREAM_NAMES[usize(stream)]
+                    return p->fail_clone(
+                        mut vm,
+                        place,
+                        "${name} at index ${i} is a duplicate of an earlier ${name}.",
+                    )
+                }
+                out.streams->push(item)
+                continue
+            }
+        }
+        if out.surfaces.contains(item) {
+            return p->fail_clone(
+                mut vm,
+                place,
+                "${what} at index ${i} is a duplicate of an earlier ${what}.",
+            )
+        }
+        out.surfaces->push(item)
+    }
+    return out
+}
+
+// ---- streams -------------------------------------------------------------------------------------------
+
+const STREAM_NAMES: [_]String = ["", "ReadableStream", "WritableStream", "TransformStream"]
+
+const TRANSFORM_STREAM: u32 = 3
+
+const TRANSFER_FILE: String = "streams_transfer.js"
+
+// Which kind of stream an object is, 0 for none. There are none while nobody touched
+// lib/streams.js.
+fn (p: mut Page)->stream_kind(vm: mut jsvm::Vm, v: jsvm::Value) u32!jsvm::Thrown {
+    let plain: jsvm::Value = vm.intrinsic(jsvm::Intrinsic.ObjectPrototype)
+    let proto: jsvm::Value = vm.prototype(v)
+    if proto == plain || proto.is_nullish() || !p.has_library("streams.js") {
+        return 0
+    }
+    let kind: jsvm::Value = try p->call_library(mut vm, TRANSFER_FILE, "kindOf", [v])
+    return u32(kind.as_number())
+}
+
+// A `FileSystemHandle` goes as the name of its place. There are none while nobody touched
+// lib/files.js.
+fn (p: mut Page)->write_file_handle(
+    vm: mut jsvm::Vm,
+    w: mut CloneWriter,
+    v: jsvm::Value,
+) bool!jsvm::Thrown {
+    let proto: jsvm::Value = vm.prototype(v)
+    if proto == vm.intrinsic(jsvm::Intrinsic.ObjectPrototype) || proto.is_nullish() {
+        return false
+    }
+    if !p.has_library("files.js") {
+        return false
+    }
+    let parts: jsvm::Value = try p->call_library(mut vm, "files.js", "partsOf", [v])
+    if parts.is_null() {
+        return false
+    }
+    w->byte(PART_HANDLE)
+    if vm.element(parts, 0) == jsvm::TRUE {
+        w->byte(1)
+    } else {
+        w->byte(0)
+    }
+    w->text(mut vm, vm.text(vm.element(parts, 1)))
+    w.parcel.files_of = p.origin.serialize()
+    return true
+}
+
+// The stream stays, and what goes are the ports that its other end will speak through.
+fn (p: mut Page)->release_stream(
+    vm: mut jsvm::Vm,
+    w: mut CloneWriter,
+    stream: jsvm::Value,
+) !jsvm::Thrown {
+    let kind: u32 = try p->stream_kind(mut vm, stream)
+    let ports: jsvm::Value = try p->call_library(mut vm, TRANSFER_FILE, "release", [stream])
+    if ports.is_null() {
+        let name: String = STREAM_NAMES[usize(kind)]
+        return p->fail_clone(mut vm, w.place, "A ${name} could not be cloned because it was locked")
+    }
+    w.parcel.streams->push(kind)
+    for i in 0..<vm.array_length(ports) {
+        let port: jsvm::Value = vm.element(ports, i)
+        w.parcel.ports->push(p->release_port(u32.wrap(vm.host_data(port))))
+    }
+}
+
+// The streams of a parcel in this realm; takes their ports from the list.
+fn (p: mut Page)->adopt_streams(vm: mut jsvm::Vm, r: mut CloneReader) {
+    var at: usize = r.ports.len()
+    for kind in r.parcel.streams {
+        if kind == TRANSFORM_STREAM {
+            at -= 2
+        } else {
+            at -= 1
+        }
+    }
+    let first: usize = at
+    for i in 0..<r.parcel.streams.len() {
+        let kind: u32 = r.parcel.streams[i]
+        var given: List<jsvm::Value> = List<jsvm::Value>.from([
+            jsvm::Value.count(usize(kind)),
+            r.ports[at],
+        ])
+        at += 1
+        if kind == TRANSFORM_STREAM {
+            given->push(r.ports[at])
+            at += 1
+        }
+        let made: jsvm::Value!jsvm::Thrown = p->call_library(mut vm, TRANSFER_FILE, "adopt", given)
+        if made.error != null {
+            p->report_thrown(mut vm, made.error)
+            r.streams->push(jsvm::NULL)
+        } else {
+            let object: jsvm::Value = made
+            r.streams->push(object)
+        }
+    }
+    r.ports->keep_first(first)
+}

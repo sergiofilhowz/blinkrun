@@ -1,0 +1,224 @@
+import jsvm
+
+// `Function`, its relatives for generators and async functions, and `Function.prototype`.
+
+const NO_POISON: String = "'caller', 'callee', and 'arguments' properties may not be accessed on strict mode functions or the arguments objects for calls to them"
+
+pub fn install_function(vm: mut Vm) {
+    let p: Value = vm.intrinsic(jsvm::Intrinsic.FunctionPrototype)
+    vm->define(p, K_LENGTH, jsvm::Value.int(0), jsvm::CONFIGURABLE)
+    let empty: Value = vm->string("")
+    vm->define(p, K_NAME, empty, jsvm::CONFIGURABLE)
+    let c: Value = class_of(
+        mut vm,
+        "Function",
+        1,
+        function_constructor,
+        jsvm::Intrinsic.FunctionPrototype,
+    )
+    method(mut vm, p, "apply", 2, function_apply)
+    method(mut vm, p, "bind", 1, function_bind)
+    method(mut vm, p, "call", 1, function_call)
+    method(mut vm, p, "toString", 0, function_to_string)
+    let id: u32 = vm->add_native(poisoned)
+    vm->accessor(p, "arguments", id, id)
+    vm->accessor(p, "caller", id, id)
+    let instance_id: u32 = vm->add_native(function_has_instance)
+    let has: Value = vm->native_function(instance_id, "[Symbol.hasInstance]", 1)
+    vm->define(p, S_HAS_INSTANCE, has, jsvm::FROZEN)
+    vm->set_intrinsic(jsvm::Intrinsic.FunctionHasInstance, has)
+    install_thrower(mut vm)
+    let generators: Value = vm.intrinsic(jsvm::Intrinsic.GeneratorPrototype)
+    let of_generators: Value = vm.intrinsic(jsvm::Intrinsic.GeneratorFunctionPrototype)
+    vm->define(of_generators, K_PROTOTYPE, generators, jsvm::CONFIGURABLE)
+    let async_generators: Value = vm.intrinsic(jsvm::Intrinsic.AsyncGeneratorPrototype)
+    let of_async: Value = vm.intrinsic(jsvm::Intrinsic.AsyncGeneratorFunctionPrototype)
+    vm->define(of_async, K_PROTOTYPE, async_generators, jsvm::CONFIGURABLE)
+    relative_function(
+        mut vm,
+        c,
+        "GeneratorFunction",
+        generator_function_constructor,
+        jsvm::Intrinsic.GeneratorFunctionPrototype,
+    )
+    relative_function(
+        mut vm,
+        c,
+        "AsyncFunction",
+        async_function_constructor,
+        jsvm::Intrinsic.AsyncFunctionPrototype,
+    )
+    relative_function(
+        mut vm,
+        c,
+        "AsyncGeneratorFunction",
+        async_generator_function_constructor,
+        jsvm::Intrinsic.AsyncGeneratorFunctionPrototype,
+    )
+}
+
+// `%ThrowTypeError%`: a frozen function.
+fn install_thrower(vm: mut Vm) {
+    let id: u32 = vm->add_native(poisoned)
+    let f: Value = vm->native_function(id, "", 0)
+    let empty: Value = vm->string("")
+    vm->define(f, K_LENGTH, jsvm::Value.int(0), jsvm::FROZEN)
+    vm->define(f, K_NAME, empty, jsvm::FROZEN)
+    vm->close(f, true)
+    vm->set_intrinsic(jsvm::Intrinsic.ThrowTypeError, f)
+}
+
+// A constructor that scripts reach only through an instance.
+fn relative_function(
+    vm: mut Vm,
+    parent: Value,
+    name: String,
+    f: own jsvm::NativeFn,
+    which: jsvm::Intrinsic,
+) {
+    let id: u32 = vm->add_native(f)
+    let proto: Value = vm.intrinsic(which)
+    let c: Value = vm->native_constructor(id, name, 1, proto)
+    vm->set_plain_prototype(c, parent)
+    vm->define(proto, K_CONSTRUCTOR, c, jsvm::CONFIGURABLE)
+    tag(mut vm, proto, name)
+}
+
+fn poisoned(vm: mut Vm, _: mut Host, _: Args) Value!Thrown {
+    return vm->throw_type(NO_POISON)
+}
+
+fn dynamic_function(vm: mut Vm, host: mut Host, args: Args, kind: jsvm::FunctionKind) Value!Thrown {
+    var parameters = ""
+    var body = ""
+    for i in 0..<args.count {
+        let part: String = try vm->to_text(mut host, vm.arg(args, i))
+        if i + 1 == args.count {
+            body = own part
+        } else {
+            if i > 0 {
+                parameters->append(",")
+            }
+            parameters->append(part)
+        }
+    }
+    let target: Value
+    if args.new_target.is_undefined() {
+        target = vm.callee(args)
+    } else {
+        target = args.new_target
+    }
+    return try vm->make_function(mut host, kind, parameters, body, target)
+}
+
+fn function_constructor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try dynamic_function(mut vm, mut host, args, jsvm::FunctionKind.Normal)
+}
+
+fn generator_function_constructor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try dynamic_function(mut vm, mut host, args, jsvm::FunctionKind.Generator)
+}
+
+fn async_function_constructor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try dynamic_function(mut vm, mut host, args, jsvm::FunctionKind.Async)
+}
+
+fn async_generator_function_constructor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try dynamic_function(mut vm, mut host, args, jsvm::FunctionKind.AsyncGenerator)
+}
+
+// Throws "Function.prototype.call was called on 1, which is a number and not a function".
+fn called_on(vm: mut Vm, host: mut Host, name: String, v: Value) Thrown {
+    let text: String = shown(mut vm, mut host, v)
+    let kind: String = vm.typeof(v)
+    let article: String
+    if kind == "object" {
+        article = "an "
+    } else if kind == "undefined" {
+        article = ""
+    } else {
+        article = "a "
+    }
+    return vm->throw_type(
+        "${name} was called on ${text}, which is ${article}${kind} and not a function",
+    )
+}
+
+fn function_apply(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    if !vm.is_callable(args.this) {
+        return called_on(mut vm, mut host, "Function.prototype.apply", args.this)
+    }
+    let list: Value = vm.arg(args, 1)
+    if list.is_nullish() {
+        return try vm->call(mut host, args.this, vm.arg(args, 0), [])
+    }
+    let items: List<Value> = try list_of(mut vm, mut host, list)
+    return try vm->call(mut host, args.this, vm.arg(args, 0), items)
+}
+
+fn function_call(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    if !vm.is_callable(args.this) {
+        return called_on(mut vm, mut host, "Function.prototype.call", args.this)
+    }
+    match args.count {
+        0, 1 => return try vm->call(mut host, args.this, vm.arg(args, 0), [])
+        2 => {
+            let one: [1]Value = [vm.arg(args, 1)]
+            return try vm->call(mut host, args.this, vm.arg(args, 0), one)
+        }
+        3 => {
+            let two: [2]Value = [vm.arg(args, 1), vm.arg(args, 2)]
+            return try vm->call(mut host, args.this, vm.arg(args, 0), two)
+        }
+        _ => {}
+    }
+    let rest: List<Value> = vm.args_from(args, 1)
+    return try vm->call(mut host, args.this, vm.arg(args, 0), rest)
+}
+
+fn function_bind(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let target: Value = args.this
+    if !vm.is_callable(target) {
+        return vm->throw_type("Bind must be called on a function")
+    }
+    let rest: List<Value> = vm.args_from(args, 1)
+    let f: Value = vm->bound_function(target, vm.arg(args, 0), rest)
+    var length: f64 = 0.0
+    if try vm->has_own(mut host, target, K_LENGTH) {
+        let v: Value = try vm->get(mut host, target, K_LENGTH)
+        if v.is_number() {
+            let n: f64 = try vm->to_integer(mut host, v)
+            let bound = f64(rest.len())
+            if n > bound {
+                length = n - bound
+            }
+        }
+    }
+    vm->define(f, K_LENGTH, jsvm::Value.number(length), jsvm::CONFIGURABLE)
+    let name: Value = try vm->get(mut host, target, K_NAME)
+    let before: Value = vm->string("bound ")
+    let full: Value
+    if name.is_string() {
+        full = try vm->concat(before, name)
+    } else {
+        full = before
+    }
+    vm->define(f, K_NAME, full, jsvm::CONFIGURABLE)
+    return f
+}
+
+fn function_to_string(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    if !vm.is_callable(args.this) {
+        return wrong_this(mut vm, "Function.prototype.toString", "Function")
+    }
+    let source: String = vm.function_source(args.this)
+    return vm->string(source)
+}
+
+// `OrdinaryHasInstance`.
+fn function_has_instance(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    if !vm.is_callable(args.this) {
+        return FALSE
+    }
+    return jsvm::Value.boolean(try vm->ordinary_has_instance(mut host, args.this, vm.arg(args, 0)))
+}

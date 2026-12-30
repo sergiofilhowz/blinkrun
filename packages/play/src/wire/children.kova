@@ -1,0 +1,141 @@
+import play::os
+import std
+import std::fs
+import std::time
+
+// Programs that run beside this one, and the talk between a runner and its workers. A process is
+// started by `os` at once; these tasks read and write its pipes and wait for its end.
+
+fn (inbox: Inbox).say_process(id: u32, event: own ProcessEvent) {
+    inbox.tell(Event.Process{ id: id, event: own event })
+}
+
+// The descriptor as a file of `std`, which waits without a thread; the number itself is closed.
+fn reader_of(fd: i32, io: std::Io) fs::FileReader!std::IoError {
+    let file: fs::FileReader!std::IoError = fs::FileReader.open("/dev/fd/${fd}", io)
+    if os::close(fd).error != null {}
+    if file.error != null {
+        return file.error
+    }
+    return file
+}
+
+fn writer_of(fd: i32, io: std::Io) fs::FileWriter!std::IoError {
+    let file: fs::FileWriter!std::IoError = fs::FileWriter.open(
+        "/dev/fd/${fd}",
+        fs::IfExists.Append,
+        io,
+    )
+    if os::close(fd).error != null {}
+    if file.error != null {
+        return file.error
+    }
+    return file
+}
+
+// Tells what comes out of a child's fd 1 or 2, named by `stream`, until it ends.
+pub fn read_output(id: u32, fd: i32, stream: i32, inbox: Inbox, io: std::Io) {
+    let opened: fs::FileReader!std::IoError = reader_of(fd, io)
+    if opened.error == null {
+        var file: fs::FileReader = own opened
+        var buffer: List<u8> = List<u8>.filled(65536, 0)
+        for {
+            let piece: ?[]u8!std::IoError = file->read(mut buffer, io)
+            if piece.error != null || piece == null {
+                break
+            }
+            inbox.say_process(id, ProcessEvent.Output{ fd: stream, bytes: piece.clone() })
+        }
+    }
+    inbox.say_process(id, ProcessEvent.OutputEnded{ fd: stream })
+}
+
+// Tells of the signals that come for this process.
+pub fn read_signals(fd: i32, inbox: Inbox, io: std::Io) {
+    if fd < 0 {
+        return
+    }
+    let opened: fs::FileReader!std::IoError = reader_of(fd, io)
+    if opened.error != null {
+        return
+    }
+    var file: fs::FileReader = own opened
+    var buffer: List<u8> = List<u8>.filled(16, 0)
+    for {
+        let piece: ?[]u8!std::IoError = file->read(mut buffer, io)
+        if piece.error != null || piece == null {
+            return
+        }
+        for number in piece {
+            inbox.tell(Event.Signal{ name: os::signal_name(i32(number)) })
+        }
+    }
+}
+
+// Writes what is put for `id` to a child's standard input. `Post.open` comes first.
+pub fn (p: Post).write_input(id: u32, fd: i32, inbox: Inbox, io: std::Io) {
+    let opened: fs::FileWriter!std::IoError = writer_of(fd, io)
+    if opened.error == null {
+        var file: fs::FileWriter = own opened
+        for let batch = p.take(id, io) {
+            if batch.bytes.len() > 0 {
+                // A child that closed its input: Node tells EPIPE, which nobody waits for here.
+                if file->write(batch.bytes, io).error != null {
+                    break
+                }
+                inbox.tell(Event.Wrote{ id: id, bytes: batch.bytes.len() })
+            }
+            if batch.close != Close.Open {
+                break
+            }
+        }
+    }
+    p.forget(id)
+}
+
+pub fn await_exit(id: u32, child: i64, inbox: Inbox) {
+    let end: os::End!os::OsError = os::wait_for(child)
+    if end.error != null {
+        inbox.say_process(id, ProcessEvent.Exited{ code: -1, signal: 0 })
+        return
+    }
+    inbox.say_process(id, ProcessEvent.Exited{ code: end.code, signal: end.signal })
+}
+
+// Reads messages from `fd` until it ends. `id` is the process at the other end, 0 the parent.
+pub fn read_messages(id: u32, fd: i32, inbox: Inbox, io: std::Io) {
+    let opened: fs::FileReader!std::IoError = reader_of(fd, io)
+    if opened.error == null {
+        var file: fs::FileReader = own opened
+        var buffer: List<u8> = List<u8>.filled(65536, 0)
+        var frames = Frames.new()
+        for {
+            let piece: ?[]u8!std::IoError = file->read(mut buffer, io)
+            if piece.error != null || piece == null {
+                break
+            }
+            frames->push(piece)
+            for let message = frames->next() {
+                inbox.tell(Event.Message{ id: id, bytes: own message })
+            }
+        }
+    }
+    inbox.tell(Event.MessagesEnded{ id: id })
+}
+
+// How long the messages of a worker may still come after its end. They are in the pipe already.
+const LAST_WORDS: std::Duration = 2s
+
+pub fn give_up(id: u32, inbox: Inbox, io: std::Io) {
+    if time::sleep(LAST_WORDS, io).error != null {}
+    inbox.tell(Event.MessagesEnded{ id: id })
+}
+
+// Asks the name service.
+pub fn look_up(id: u32, host: String, family: u32, inbox: Inbox) {
+    var addresses = List<Address>.new()
+    for found in os::look_up(host, family) {
+        addresses->push(Address{ text: found.text.clone(), family: found.family })
+    }
+    inbox.tell(Event.Resolved{ id: id, host: host.clone(), addresses: own addresses })
+}

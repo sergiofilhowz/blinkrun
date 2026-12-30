@@ -1,0 +1,165 @@
+import jsvm
+import web
+
+// `page.consoleMessages()` and `page.requests()`: what happened before anybody listened.
+
+const PAST_LINES: usize = 200
+const PAST_REQUESTS: usize = 100
+
+struct PastLine {
+    kind: String,
+    text: String,
+    url: String,
+    line: u32,
+    column: u32,
+    worker: u32,
+    frame: u32,
+    // Empty once their document has gone.
+    args: List<KeptArg>,
+}
+
+struct KeptArg {
+    value: jsvm::Value,
+    kept: u32,
+}
+
+// As Playwright drops the oldest: a tenth at a time.
+fn too_many(count: usize, limit: usize) usize {
+    if count > limit {
+        return limit / 10
+    }
+    return 0
+}
+
+// ---- console
+
+fn (p: mut Page)->remember_line(event: web::PageEvent) {
+    match event {
+        web::PageEvent.Console => {
+            var args = List<KeptArg>.new()
+            for value in event.args {
+                args->push(KeptArg{ value: value, kept: p.tab->keep(event.frame, value) })
+            }
+            p.lines->push(
+                PastLine{
+                    kind: event.kind.clone(),
+                    text: event.text.clone(),
+                    url: event.url.clone(),
+                    line: event.line,
+                    column: event.column,
+                    worker: event.worker,
+                    frame: event.frame,
+                    args: own args,
+                },
+            )
+        }
+        _ => return
+    }
+    for _ in 0..<too_many(p.lines.len(), PAST_LINES) {
+        let old: PastLine = p.lines->remove_at(0)
+        for it in old.args {
+            p.tab->release(old.frame, it.kept)
+        }
+    }
+}
+
+// The values of a document go with its realm.
+fn (p: mut Page)->forget_args_of(frame: u32) {
+    for i in 0..<p.lines.len() {
+        if p.lines[i].frame == frame {
+            p.lines[i].args = List<KeptArg>.new()
+        }
+    }
+}
+
+fn (p: mut Page)->line_data(line: PastLine) Data {
+    var args = List<Data>.new()
+    for it in line.args {
+        args->push(p->console_handle(line.frame, it.value))
+    }
+    var place = Record.new()
+    place->text("url", line.url)
+    place->number("lineNumber", f64(line.line))
+    place->number("columnNumber", f64(line.column))
+    var data = Record.new()
+    data->text("type", line.kind)
+    data->text("text", line.text)
+    data->put("args", Data.Items{ items: own args })
+    data->put("location", place->data())
+    if line.worker != 0 {
+        data->number("worker", f64(p.worker_id(line.worker)))
+    }
+    return data->data()
+}
+
+pub fn (p: mut Page)->past_lines() Data {
+    var out = List<Data>.new()
+    let lines: List<PastLine> = p.lines.clone()
+    for line in lines {
+        out->push(p->line_data(line))
+    }
+    return Data.Items{ items: own out }
+}
+
+// ---- requests
+
+// The records of a page's last requests stay, without their bodies.
+fn (c: mut Context)->remember_request(page: u32, id: u32) {
+    let r: ?mut Exchange = mut c.records->get(id)
+    if r == null {
+        return
+    }
+    r.is_recent = true
+    if !c.recent.contains(page) {
+        c.recent->put(page, List<u32>.new())
+    }
+    let recent: ?mut List<u32> = mut c.recent->get(page)
+    if recent == null {
+        return
+    }
+    recent->push(id)
+    var old = List<u32>.new()
+    for _ in 0..<too_many(recent.len(), PAST_REQUESTS) {
+        old->push(recent->remove_at(0))
+    }
+    for it in old {
+        c->forget_request(it)
+    }
+}
+
+fn (c: mut Context)->forget_request(id: u32) {
+    let r: ?mut Exchange = mut c.records->get(id)
+    if r == null {
+        return
+    }
+    r.is_recent = false
+    if r.is_unwanted() {
+        c.records->remove(id)
+    }
+}
+
+// The page has closed.
+fn (c: mut Context)->forget_requests_of(page: u32) {
+    let recent: ?List<u32> = c.recent->remove(page)
+    if recent != null {
+        for id in recent {
+            c->forget_request(id)
+        }
+    }
+}
+
+// Over, and nobody will ask for it.
+fn (r: Exchange).is_unwanted() bool {
+    return r.is_over && !r.keeps && !r.is_told && !r.is_traced && !r.is_recent
+}
+
+pub fn (c: Context).past_requests(page: u32) Data {
+    var out = List<Data>.new()
+    let recent: ?List<u32> = c.recent.get(page)
+    if recent != null {
+        for id in recent {
+            out->push(c.event_of(id))
+        }
+    }
+    return Data.Items{ items: own out }
+}

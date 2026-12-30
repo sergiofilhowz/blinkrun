@@ -1,0 +1,648 @@
+// Which lines of a grid the placement properties of an item name: Blink's `GridLineResolver` and
+// `GridNamedLineCollection`, with the names a subgrid takes over from its parent.
+//
+// An axis is 0 for columns and 1 for rows. Lines count from 0 at the first line of the explicit
+// grid.
+
+import std
+
+const COLUMNS: usize = 0
+const ROWS: usize = 1
+
+const MAX_TRACKS: i32 = 10_000_000
+
+// Lines from `start` to `end`; an item without a place on the axis has the number of its tracks in
+// `end`.
+struct TrackSpan implements std::Equality {
+    start: i32,
+    end: i32,
+    placed: bool,
+}
+
+fn span_between(start: i32, end: i32) TrackSpan {
+    let from: i32 = imax(-MAX_TRACKS, imin(start, MAX_TRACKS - 1))
+    return TrackSpan{ start: from, end: imax(from + 1, imin(end, MAX_TRACKS)), placed: true }
+}
+
+fn tracks_of(count: i32) TrackSpan {
+    return TrackSpan{ start: 0, end: imax(1, imin(count, MAX_TRACKS)), placed: false }
+}
+
+fn (s: TrackSpan).count() i32 {
+    return s.end - s.start
+}
+
+fn (s: TrackSpan).moved(by: i32) TrackSpan {
+    return span_between(s.start + by, s.end + by)
+}
+
+fn (s: TrackSpan).holds(line: i32) bool {
+    return line >= s.start && line <= s.end
+}
+
+fn (s: TrackSpan).meets(z: TrackSpan) bool {
+    return s.start < z.end && s.end >= z.start
+}
+
+fn (s: TrackSpan).cut_to(start: i32, end: i32) TrackSpan {
+    return span_between(imax(s.start, start), imin(s.end, end))
+}
+
+// What a grid knows of its lines, beside its style.
+pub struct GridLines {
+    // How many times `repeat(auto-…)` repeats, by axis.
+    repetitions: [2]i32,
+    // The tracks a subgrid spans in its parent, by axis; -1 where the axis is the grid's own.
+    spans: [2]i32,
+    // The names of a subgrid's lines, its parent's among them.
+    column_names: List<LineName>,
+    row_names: List<LineName>,
+    has_areas: bool,
+    areas: List<AreaDef>,
+}
+
+fn GridLines.plain(columns: i32, rows: i32) GridLines {
+    return GridLines{
+        repetitions: [columns, rows],
+        spans: [-1, -1],
+        column_names: List<LineName>.new(),
+        row_names: List<LineName>.new(),
+        has_areas: false,
+        areas: List<AreaDef>.new(),
+    }
+}
+
+fn (g: GridLines).is_subgridded(axis: usize) bool {
+    return g.spans[axis] >= 0
+}
+
+fn (s: BoxStyle).template(axis: usize) usize {
+    if axis == COLUMNS {
+        return usize(s.grid_columns)
+    }
+    return usize(s.grid_rows)
+}
+
+fn (s: BoxStyle).auto_tracks(axis: usize) usize {
+    if axis == COLUMNS {
+        return usize(s.grid_auto_columns)
+    }
+    return usize(s.grid_auto_rows)
+}
+
+fn (d: TrackDefs).auto_size() i32 {
+    if d.auto_repeater == NO_REPEATER {
+        return 0
+    }
+    return i32(d.repeaters[usize(d.auto_repeater)].size)
+}
+
+fn (a: AreaDef).span(axis: usize) TrackSpan {
+    if axis == COLUMNS {
+        return span_between(i32(a.column_start), i32(a.column_end))
+    }
+    return span_between(i32(a.row_start), i32(a.row_end))
+}
+
+fn (a: mut AreaDef)->set_span(axis: usize, s: TrackSpan) {
+    if axis == COLUMNS {
+        a.column_start = u32(not_negative(s.start))
+        a.column_end = u32(not_negative(s.end))
+    } else {
+        a.row_start = u32(not_negative(s.start))
+        a.row_end = u32(not_negative(s.end))
+    }
+}
+
+// How many tracks the explicit grid has.
+fn (g: GridLines).explicit_count(t: Tree, s: BoxStyle, axis: usize) i32 {
+    if g.spans[axis] >= 0 {
+        return g.spans[axis]
+    }
+    let d: TrackDefs = t.tracks[s.template(axis)]
+    // The names of `subgrid` count for nothing where there is no parent.
+    var count: i32 = g.repetitions[axis] * d.auto_size()
+    if !d.subgrid {
+        count += i32(imin(i32(d.plain_count), MAX_TRACKS))
+    }
+    if s.grid_areas != 0 {
+        let areas: AreaDefs = t.areas[usize(s.grid_areas)]
+        if axis == COLUMNS {
+            count = imax(count, i32(areas.columns))
+        } else {
+            count = imax(count, i32(areas.rows))
+        }
+    }
+    return imin(count, MAX_TRACKS)
+}
+
+// The lines of one name.
+struct NamedLines {
+    explicit: List<i32>,
+    // Within one repetition of `repeat(auto-…)`.
+    repeated: List<i32>,
+    // From areas.
+    implicit: List<i32>,
+    last: i32,
+    insertion: i32,
+    auto_length: i32,
+    auto_total: i32,
+    // Whether the axis isn't a subgrid's.
+    alone: bool,
+}
+
+fn collect_lines(names: []LineName, name: u32) List<i32> {
+    var lines = List<i32>.new()
+    for n in names {
+        if n.name == name {
+            lines->push(i32(n.line))
+        }
+    }
+    return lines
+}
+
+fn area_lines(areas: []AreaDef, name: u32, axis: usize) List<i32> {
+    var lines = List<i32>.new()
+    for a in areas {
+        let s: TrackSpan = a.span(axis)
+        if a.start_line == name {
+            lines->push(s.start)
+        }
+        if a.end_line == name {
+            lines->push(s.end)
+        }
+    }
+    lines->sort()
+    return lines
+}
+
+fn (g: GridLines).named(t: Tree, s: BoxStyle, axis: usize, name: u32) NamedLines {
+    let d: TrackDefs = t.tracks[s.template(axis)]
+    var out = NamedLines{
+        explicit: List<i32>.new(),
+        repeated: List<i32>.new(),
+        implicit: List<i32>.new(),
+        last: g.explicit_count(t, s, axis),
+        insertion: i32(d.auto_at),
+        auto_length: d.auto_size(),
+        auto_total: g.repetitions[axis] * d.auto_size(),
+        alone: !d.subgrid,
+    }
+    if g.is_subgridded(axis) {
+        if axis == COLUMNS {
+            out.explicit = collect_lines(g.column_names, name)
+        } else {
+            out.explicit = collect_lines(g.row_names, name)
+        }
+        out.repeated = collect_lines(d.auto_names, name)
+        if g.has_areas {
+            out.implicit = area_lines(g.areas, name, axis)
+        }
+    } else {
+        if !d.subgrid {
+            out.explicit = collect_lines(d.names, name)
+            out.repeated = collect_lines(d.auto_names, name)
+        }
+        if s.grid_areas != 0 {
+            out.implicit = area_lines(t.areas[usize(s.grid_areas)].items, name, axis)
+        }
+    }
+    if out.has_collapsed_repeat() {
+        out.last += 1
+    }
+    return out
+}
+
+fn (n: NamedLines).has_collapsed_repeat() bool {
+    return !n.alone && n.auto_length != 0 && n.auto_total == 0
+}
+
+fn (n: NamedLines).has_explicit() bool {
+    return n.explicit.len() > 0 || n.repeated.len() > 0
+}
+
+fn (n: NamedLines).any() bool {
+    return n.has_explicit() || n.implicit.len() > 0
+}
+
+fn has_line(lines: []i32, line: i32) bool {
+    for l in lines {
+        if l == line {
+            return true
+        }
+    }
+    return false
+}
+
+fn (n: NamedLines).contains(at: i32) bool {
+    if at > n.last {
+        return false
+    }
+    var line: i32 = at
+    let collapsed: bool = n.has_collapsed_repeat()
+    if collapsed && line >= n.insertion {
+        line += 1
+    }
+    if has_line(n.implicit, line) {
+        return true
+    }
+    if n.auto_length == 0 || collapsed || line < n.insertion {
+        return has_line(n.explicit, line)
+    }
+    if line > n.insertion + n.auto_total {
+        return has_line(n.explicit, line - (n.auto_total - 1))
+    }
+    if n.auto_total == 0 {
+        return false
+    }
+    if line == n.insertion {
+        return has_line(n.explicit, line) || has_line(n.repeated, 0)
+    }
+    if line == n.insertion + n.auto_total {
+        return has_line(n.repeated, n.auto_length) || has_line(n.explicit, n.insertion + 1)
+    }
+    let at_repeat: i32 = (line - n.insertion) % n.auto_length
+    if at_repeat == 0 && has_line(n.repeated, n.auto_length) {
+        return true
+    }
+    return has_line(n.repeated, at_repeat)
+}
+
+fn (n: NamedLines).first() i32 {
+    let found: i32
+    if n.implicit.len() > 0 {
+        found = n.implicit[0]
+        if !n.has_explicit() {
+            return found
+        }
+    } else {
+        found = MAX_TRACKS
+    }
+    let explicit: i32
+    let is_plain: bool = n.alone && n.auto_length == 0
+    if n.explicit.len() > 0 && (is_plain || n.explicit[0] <= n.insertion) {
+        explicit = n.explicit[0]
+    } else if n.repeated.len() > 0 {
+        explicit = n.repeated[0] + n.insertion
+    } else {
+        explicit = n.explicit[0] + not_negative(n.auto_total - 1)
+    }
+    return imin(found, explicit)
+}
+
+fn (n: NamedLines).look_ahead(start: i32, count: i32, last: i32) i32 {
+    var end: i32 = imax(start, 0)
+    if !n.any() {
+        return imin(imax(end, last + 1), MAX_TRACKS) + count - 1
+    }
+    var left: i32 = count
+    for left > 0 {
+        if end > last {
+            // Every line past the explicit grid has the name.
+            return end + left - 1
+        }
+        if n.contains(end) {
+            left -= 1
+        }
+        end += 1
+    }
+    return end - 1
+}
+
+fn (n: NamedLines).look_back(end: i32, count: i32, last: i32) i32 {
+    var start: i32 = imin(end, last)
+    if !n.any() {
+        return imin(start, -1) - count + 1
+    }
+    var left: i32 = count
+    for left > 0 {
+        if start < 0 {
+            return start - left + 1
+        }
+        if n.contains(start) {
+            left -= 1
+        }
+        start -= 1
+    }
+    return start + 1
+}
+
+fn (p: GridPos).is_relative() bool {
+    match p.kind {
+        GridPosKind.Auto, GridPosKind.Span, GridPosKind.SpanNamed => return true
+        _ => return false
+    }
+}
+
+fn (p: GridPos).is_span() bool {
+    return p.kind == GridPosKind.Span || p.kind == GridPosKind.SpanNamed
+}
+
+const AUTO_POS: GridPos = GridPos{ kind: GridPosKind.Auto, number: 0, name: 0, area_line: 0 }
+const SPAN_ONE: GridPos = GridPos{ kind: GridPosKind.Span, number: 1, name: 0, area_line: 0 }
+
+fn (s: BoxStyle).grid_pos(axis: usize, end: bool) GridPos {
+    if axis == COLUMNS {
+        if end {
+            return s.grid_column_end
+        }
+        return s.grid_column_start
+    }
+    if end {
+        return s.grid_row_end
+    }
+    return s.grid_row_start
+}
+
+// The line that a definite position names.
+fn (g: GridLines).line_of(t: Tree, s: BoxStyle, axis: usize, p: GridPos) i32 {
+    let last: i32 = g.explicit_count(t, s, axis)
+    if p.kind == GridPosKind.Line {
+        if p.number > 0 {
+            return imin(p.number, MAX_TRACKS) - 1
+        }
+        return last - (-imax(p.number, -MAX_TRACKS) - 1)
+    }
+    if p.number == 0 {
+        let of_area: NamedLines = g.named(t, s, axis, p.area_line)
+        if of_area.any() {
+            return of_area.first()
+        }
+        let by_name: NamedLines = g.named(t, s, axis, p.name)
+        if by_name.any() {
+            return by_name.first()
+        }
+        return last + 1
+    }
+    let lines: NamedLines = g.named(t, s, axis, p.name)
+    if p.number > 0 {
+        return lines.look_ahead(0, imin(p.number, MAX_TRACKS), last)
+    }
+    return lines.look_back(last, -imax(p.number, -MAX_TRACKS), last)
+}
+
+// The span of an item that has one line and a relative position on the other side.
+fn (g: GridLines).span_from(
+    t: Tree,
+    s: BoxStyle,
+    axis: usize,
+    line: i32,
+    p: GridPos,
+    at_end: bool,
+) TrackSpan {
+    if p.kind == GridPosKind.SpanNamed {
+        let last: i32 = g.explicit_count(t, s, axis)
+        let lines: NamedLines = g.named(t, s, axis, p.name)
+        let count: i32 = imin(p.number, MAX_TRACKS)
+        if at_end {
+            return span_between(line, lines.look_ahead(line + 1, count, last))
+        }
+        return span_between(lines.look_back(line - 1, count, last), line)
+    }
+    let count: i32
+    if p.kind == GridPosKind.Span {
+        count = imin(p.number, MAX_TRACKS)
+    } else {
+        count = 1
+    }
+    if at_end {
+        return span_between(line, line + count)
+    }
+    return span_between(line - count, line)
+}
+
+// `ResolveGridPositionsFromStyle`: `s` is the grid's style, `item` the item's.
+fn (g: GridLines).resolve(t: Tree, s: BoxStyle, item: BoxStyle, axis: usize) TrackSpan {
+    var start: GridPos = item.grid_pos(axis, false)
+    var end: GridPos = item.grid_pos(axis, true)
+    if start.is_span() && end.is_span() {
+        end = AUTO_POS
+    }
+    if start.kind == GridPosKind.Auto && end.kind == GridPosKind.SpanNamed {
+        end = SPAN_ONE
+    }
+    if end.kind == GridPosKind.Auto && start.kind == GridPosKind.SpanNamed {
+        start = SPAN_ONE
+    }
+    if start.is_relative() && end.is_relative() {
+        if start.is_span() {
+            return tracks_of(start.number)
+        }
+        if end.is_span() {
+            return tracks_of(end.number)
+        }
+        return tracks_of(1)
+    }
+    if start.is_relative() {
+        return g.span_from(t, s, axis, g.line_of(t, s, axis, end), start, false)
+    }
+    if end.is_relative() {
+        return g.span_from(t, s, axis, g.line_of(t, s, axis, start), end, true)
+    }
+    let from: i32 = g.line_of(t, s, axis, start)
+    let to: i32 = g.line_of(t, s, axis, end)
+    if to < from {
+        return span_between(to, from)
+    }
+    if to == from {
+        return span_between(from, from + 1)
+    }
+    return span_between(from, to)
+}
+
+fn (a: LineName).later_name(z: LineName) bool {
+    if a.line != z.line {
+        return a.line < z.line
+    }
+    return a.name < z.name
+}
+
+fn sort_names(names: mut List<LineName>) {
+    names->sort_by(LineName.later_name)
+    var kept: usize = 0
+    for i in 0..<names.len() {
+        let n: LineName = names[i]
+        if i == 0 || names[kept - 1] != n {
+            names[kept] = n
+            kept += 1
+        }
+    }
+    names->keep_first(kept)
+}
+
+// The lines of a subgrid that spans `columns` and `rows` of its parent, both on the subgrid's own
+// axes; an axis that isn't subgridded has -1 tracks.
+fn GridLines.subgrid(
+    t: Tree,
+    s: BoxStyle,
+    parent: GridLines,
+    ps: BoxStyle,
+    columns: TrackSpan,
+    rows: TrackSpan,
+    repetitions: [2]i32,
+) GridLines {
+    var g: GridLines = GridLines.plain(repetitions[COLUMNS], repetitions[ROWS])
+    let opposite: bool = is_rtl(s.wd) != is_rtl(ps.wd)
+    let parallel: bool = is_parallel(s.wd, ps.wd)
+    for axis in [COLUMNS, ROWS] {
+        var span: TrackSpan = columns
+        if axis == ROWS {
+            span = rows
+        }
+        if !span.placed {
+            continue
+        }
+        g.spans[axis] = span.count()
+        let outer: usize
+        if parallel {
+            outer = axis
+        } else {
+            outer = 1 - axis
+        }
+        let names: List<LineName> = t.inherited_names(s, axis, parent, ps, outer, span, opposite)
+        if axis == COLUMNS {
+            g.column_names = own names
+        } else {
+            g.row_names = own names
+        }
+    }
+    if s.grid_areas != 0 {
+        g.has_areas = true
+        for a in t.areas[usize(s.grid_areas)].items {
+            var kept: AreaDef = a
+            if columns.placed {
+                kept->set_span(COLUMNS, a.span(COLUMNS).cut_to(0, columns.count()))
+            }
+            if rows.placed {
+                kept->set_span(ROWS, a.span(ROWS).cut_to(0, rows.count()))
+            }
+            g.areas->push(kept)
+        }
+    }
+    if parent.has_areas {
+        g->take_areas(parent.areas, columns, rows, parallel)
+    } else if ps.grid_areas != 0 {
+        g->take_areas(t.areas[usize(ps.grid_areas)].items, columns, rows, parallel)
+    }
+    return g
+}
+
+// `MergeNamedGridLinesWithParent` and `ExpandAutoRepeatTracksFromParent`, on the axis `axis` of the
+// subgrid and `outer` of its parent.
+fn (t: Tree).inherited_names(
+    s: BoxStyle,
+    axis: usize,
+    parent: GridLines,
+    ps: BoxStyle,
+    outer: usize,
+    span: TrackSpan,
+    opposite: bool,
+) List<LineName> {
+    let pd: TrackDefs = t.tracks[ps.template(outer)]
+    var names: List<LineName> = t.tracks[s.template(axis)].names.clone()
+    let is_nested: bool = parent.is_subgridded(outer)
+    let theirs: []LineName
+    if !is_nested {
+        theirs = pd.names
+    } else if outer == COLUMNS {
+        theirs = parent.column_names
+    } else {
+        theirs = parent.row_names
+    }
+    for n in theirs {
+        let line = i32(n.line)
+        if span.holds(line) {
+            names->push(LineName{ name: n.name, line: span.inner_line(line, opposite) })
+        }
+    }
+    sort_names(mut names)
+    let length: i32 = pd.auto_size()
+    let total: i32 = length * parent.repetitions[outer]
+    if total == 0 {
+        return names
+    }
+    let insertion = i32(pd.auto_at)
+    if !is_nested {
+        // Chromium moves the lines after the repeat along, and drops those before it.
+        var moved = List<LineName>.new()
+        for n in names {
+            let line: i32 = i32(n.line) + total
+            if i32(n.line) >= insertion && span.holds(line) {
+                moved->push(LineName{ name: n.name, line: u32(line) })
+            }
+        }
+        names = own moved
+    }
+    for n in pd.auto_names {
+        for i in 0..<parent.repetitions[outer] {
+            for j in 0..<length {
+                let line: i32 = insertion + i32(n.line) + i + j
+                if span.holds(line) {
+                    names->push(LineName{ name: n.name, line: span.inner_line(line, opposite) })
+                }
+            }
+        }
+    }
+    sort_names(mut names)
+    return names
+}
+
+// A line of the parent as the subgrid that spans `s` counts it.
+fn (s: TrackSpan).inner_line(line: i32, opposite: bool) u32 {
+    if opposite {
+        return u32(not_negative(s.end - line))
+    }
+    return u32(not_negative(line - s.start))
+}
+
+// `MergeAndClampGridAreasWithParent`
+fn (g: mut GridLines)->take_areas(
+    areas: []AreaDef,
+    columns: TrackSpan,
+    rows: TrackSpan,
+    parallel: bool,
+) {
+    for a in areas {
+        var one: AreaDef = a
+        if !parallel {
+            one->set_span(COLUMNS, a.span(ROWS))
+            one->set_span(ROWS, a.span(COLUMNS))
+        }
+        var c: TrackSpan = one.span(COLUMNS)
+        var r: TrackSpan = one.span(ROWS)
+        if !(columns.placed && columns.meets(c)) && !(rows.placed && rows.meets(r)) {
+            continue
+        }
+        g.has_areas = true
+        if rows.placed {
+            r = r.cut_to(rows.start, rows.end).moved(-rows.start)
+        }
+        if columns.placed {
+            c = c.cut_to(columns.start, columns.end).moved(-columns.start)
+        }
+        var known: usize = g.areas.len()
+        for i in 0..<g.areas.len() {
+            if g.areas[i].name == a.name {
+                known = i
+            }
+        }
+        if known < g.areas.len() {
+            let mine: AreaDef = g.areas[known]
+            if rows.placed {
+                let was: TrackSpan = mine.span(ROWS)
+                r = span_between(imin(r.start, was.start), imin(r.end, was.end))
+            }
+            if columns.placed {
+                let was: TrackSpan = mine.span(COLUMNS)
+                c = span_between(imin(c.start, was.start), imin(c.end, was.end))
+            }
+        }
+        one->set_span(ROWS, r)
+        one->set_span(COLUMNS, c)
+        if known < g.areas.len() {
+            g.areas[known] = one
+        } else {
+            g.areas->push(one)
+        }
+    }
+}

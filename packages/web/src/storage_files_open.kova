@@ -1,0 +1,225 @@
+import jsvm
+import std::math
+
+// Files of an origin that somebody works on: streams, whose file changes when they close, and the
+// handles of workers, whose file changes at once.
+
+pub fn (p: mut Page)->internals_file_open(
+    vm: mut jsvm::Vm,
+    path: String,
+    mode: String,
+    keep: bool,
+) jsvm::Value {
+    let origin: String = p.origin.serialize()
+    if !p.shared.files.is_free(origin, path, mode) {
+        return vm->string(FILE_LOCKED)
+    }
+    let at: ?usize = p.shared.files.find(origin, path)
+    // A stream may make its file anew when it closes.
+    if at == null && (keep || !p.shared.files.has_folder(origin, folder_of(path))) {
+        return vm->string(FILE_MISSING)
+    }
+    let draft: List<u8>
+    if at != null && keep && is_stream(mode) {
+        draft = p.shared.files.nodes[at].bytes.clone()
+    } else {
+        draft = List<u8>.new()
+    }
+    let id: u32 = p->open_file(path, mode, own draft, !keep)
+    return jsvm::Value.count(usize(id))
+}
+
+fn (p: mut Page)->open_file(path: String, mode: String, draft: own List<u8>, changed: bool) u32 {
+    let id: u32 = p.shared->take_id()
+    let document: u32 = p->page_number()
+    p.shared.files.opens->push(
+        FileOpen{
+            id: id,
+            document: document,
+            origin: p.origin.serialize(),
+            path: path.clone(),
+            mode: mode.clone(),
+            draft: own draft,
+            has_changed: changed,
+        },
+    )
+    return id
+}
+
+fn is_stream(mode: String) bool {
+    return mode == "siloed" || mode == "exclusive"
+}
+
+pub fn (p: mut Page)->internals_file_close(vm: mut jsvm::Vm, open: f64, keep: bool) jsvm::Value {
+    let at: ?usize = p.shared.files.open_at(open)
+    if at == null {
+        return jsvm::NULL
+    }
+    let ended: FileOpen = p.shared.files.opens->remove_at(at)
+    if !keep || !is_stream(ended.mode) {
+        return jsvm::NULL
+    }
+    if p.shared.files.find(ended.origin, ended.path) == null {
+        if !p.shared.files.has_folder(ended.origin, folder_of(ended.path)) {
+            return vm->string(FILE_MISSING)
+        }
+        p->add_file(ended.origin, ended.path, false)
+    }
+    let node: ?usize = p.shared.files.find(ended.origin, ended.path)
+    if node != null && ended.has_changed {
+        p.shared.files.nodes[node].bytes = ended.draft.clone()
+        p->file_changed(node)
+    }
+    p->send_file_notes()
+    return jsvm::NULL
+}
+
+fn (p: mut Page)->file_changed(node: usize) {
+    let revision: u32 = p.shared->take_id()
+    let origin: String = p.shared.files.nodes[node].origin.clone()
+    let path: String = p.shared.files.nodes[node].path.clone()
+    p.shared.files.nodes[node].revision = revision
+    // Always later than before, also within one millisecond.
+    let before: f64 = p.shared.files.nodes[node].modified
+    p.shared.files.nodes[node].modified = math::max(math::floor(p.clock.time()), before + 1.0)
+    p.shared.files->tell(origin, "modified", path, null, false)
+}
+
+// The bytes that an open file works on: the draft of a stream, or the file itself.
+fn (s: mut FileStore)->bytes_behind(open: f64) mut List<u8> in s {
+    let at: usize = s.open_at(open) ?? 0
+    s.opens[at].has_changed = true
+    if is_stream(s.opens[at].mode) {
+        return s.opens[at].draft
+    }
+    let node: usize = s.node_behind(open) ?? 0
+    return s.nodes[node].bytes
+}
+
+// The file of a handle that waits, null for a stream.
+fn (s: FileStore).node_behind(open: f64) ?usize {
+    let at: ?usize = s.open_at(open)
+    if at == null || is_stream(s.opens[at].mode) {
+        return null
+    }
+    return s.find(s.opens[at].origin, s.opens[at].path)
+}
+
+pub fn (p: Page).internals_file_size(open: f64) f64 {
+    let node: ?usize = p.shared.files.node_behind(open)
+    if node == null {
+        return 0.0
+    }
+    return f64(p.shared.files.nodes[node].bytes.len())
+}
+
+pub fn (p: Page).internals_file_read(
+    vm: mut jsvm::Vm,
+    open: f64,
+    at: f64,
+    buffer: jsvm::Value,
+) f64 {
+    let node: ?usize = p.shared.files.node_behind(open)
+    let room: ?[]u8 = vm.bytes_of(buffer)
+    if node == null || room == null {
+        return 0.0
+    }
+    let bytes: List<u8> = p.shared.files.nodes[node].bytes
+    if at >= f64(bytes.len()) {
+        return 0.0
+    }
+    let from = usize(at)
+    let count: usize = math::min(room.len(), bytes.len() - from)
+    vm->write_bytes(buffer, 0, bytes[from..<(from + count)])
+    return f64(count)
+}
+
+// Gives how many bytes it wrote.
+pub fn (p: mut Page)->internals_file_write(
+    vm: mut jsvm::Vm,
+    open: f64,
+    at: f64,
+    data: jsvm::Value,
+) jsvm::Value {
+    let blob: u32 = p.blob_of(vm, data)
+    if blob != 0 {
+        let fault: ?String = p.fault_of(p.data.blobs.at(blob))
+        if fault != null {
+            return vm->string(fault)
+        }
+    }
+    let bytes: List<u8> = p.file_data(vm, data)
+    // Places that only a negative number can name: Chromium takes them, and nothing is ever seen of
+    // it.
+    if at > 9e18 {
+        return jsvm::Value.count(bytes.len())
+    }
+    if at + f64(bytes.len()) > FILE_LIMIT {
+        return vm->string(FILE_TOO_BIG)
+    }
+    if p.shared.files.open_at(open) == null {
+        return jsvm::Value.count(0)
+    }
+    let count: usize = bytes.len()
+    if count > 0 {
+        let from = usize(at)
+        let held: mut List<u8> = mut p.shared.files->bytes_behind(open)
+        if held.len() < from {
+            held->append(List<u8>.filled(from - held.len(), 0))
+        }
+        let over: usize = math::min(held.len() - from, count)
+        for i in 0..<over {
+            held[from + i] = bytes[i]
+        }
+        if over < count {
+            held->append(bytes[over..<count].clone())
+        }
+    }
+    p->tell_direct_change(open)
+    return jsvm::Value.count(count)
+}
+
+fn (p: Page).file_data(vm: jsvm::Vm, data: jsvm::Value) List<u8> {
+    let blob: u32 = p.blob_of(vm, data)
+    if blob != 0 {
+        return p.data.blobs.at(blob).bytes.clone()
+    }
+    if data.is_object() {
+        let bytes: ?[]u8 = vm.bytes_of(data)
+        if bytes == null {
+            return List<u8>.new()
+        }
+        return bytes.clone()
+    }
+    return List<u8>.from(vm.text(data).bytes())
+}
+
+pub fn (p: mut Page)->internals_file_truncate(vm: mut jsvm::Vm, open: f64, size: f64) jsvm::Value {
+    if size > 9e18 {
+        return jsvm::NULL
+    }
+    if size > FILE_LIMIT {
+        return vm->string(FILE_TOO_BIG)
+    }
+    if p.shared.files.open_at(open) == null {
+        return jsvm::NULL
+    }
+    let to = usize(size)
+    let held: mut List<u8> = mut p.shared.files->bytes_behind(open)
+    if held.len() < to {
+        held->append(List<u8>.filled(to - held.len(), 0))
+    } else {
+        held->keep_first(to)
+    }
+    p->tell_direct_change(open)
+    return jsvm::NULL
+}
+
+// A handle that waits changes the file itself, and each change is told.
+fn (p: mut Page)->tell_direct_change(open: f64) {
+    let node: ?usize = p.shared.files.node_behind(open)
+    if node != null {
+        p->file_changed(node)
+        p->send_file_notes()
+    }
+}

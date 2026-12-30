@@ -1,0 +1,250 @@
+import std
+
+// Why a string is no date, in the words of Chromium's parser: read again, up to the first thing
+// that is wrong. Only errors come here, so `parse.kova` needn't keep track of reasons.
+
+const ENDED: String = "Parsing ended abruptly."
+
+const AFTER_ALL: String = "Unexpected character found after parsing was completed."
+
+const BAD_HOUR: String = "Invalid character while parsing hour value."
+
+const BAD_MINUTE: String = "Invalid character while parsing minute/second value in (0, 59] range."
+
+const BAD_SECOND: String = "Invalid character while parsing second value in (0, 60] range."
+
+const BAD_SEPARATOR: String = "Invalid character while parsing date separator."
+
+const BAD_MONTH: String = "Parsed month value not in a valid range."
+
+const BAD_DAY: String = "Parsed day value not in a valid range."
+
+struct Reason {
+    r: Reader,
+    // The first thing that is wrong.
+    found: String,
+}
+
+fn (w: mut Reason)->blame(text: String) {
+    if w.found.len() == 0 {
+        w.found = text.clone()
+    }
+}
+
+// A number of `count` digits; `otherwise` is said of anything else.
+fn (w: mut Reason)->number(count: usize, otherwise: String) i64 {
+    var n: i64 = 0
+    for _ in 0..<count {
+        if w.r.is_done() {
+            w->blame(ENDED)
+            return 0
+        }
+        let b: u8 = w.r.peek()
+        if !is_digit(b) {
+            w->blame(otherwise)
+            return 0
+        }
+        n = n * 10 + i64(b - '0')
+        w.r.at += 1
+    }
+    return n
+}
+
+fn (w: mut Reason)->year() i64 {
+    let extended = "Invalid character while parsing extended year value."
+    let sign: u8 = w.r.peek()
+    if sign == '+' || sign == '-' {
+        w.r.at += 1
+        let year: i64 = w->number(6, extended)
+        if sign == '-' && year == 0 {
+            w->blame(extended)
+        }
+        return year
+    }
+    return w->number(4, "Invalid character while parsing year value.")
+}
+
+fn (w: mut Reason)->month() i64 {
+    let month: i64 = w->number(2, "Invalid character while parsing month value.")
+    if month < 1 || month > 12 {
+        w->blame(BAD_MONTH)
+        return 1
+    }
+    return month
+}
+
+fn (w: mut Reason)->day(year: i64, month: i64) {
+    let day: i64 = w->number(2, "Invalid character while parsing day value.")
+    if day < 1 || day > days_in_month(year, month) {
+        w->blame(BAD_DAY)
+    }
+}
+
+fn (w: mut Reason)->date() {
+    let year: i64 = w->year()
+    let dashed: bool = w.r->take('-')
+    let month: i64 = w->month()
+    if w.r->take('-') != dashed {
+        w->blame(BAD_SEPARATOR)
+    }
+    w->day(year, month)
+}
+
+// A time, or an offset after its sign.
+fn (w: mut Reason)->time(last_second: i64, about_seconds: String) {
+    if w->number(2, BAD_HOUR) > 23 {
+        w->blame(BAD_HOUR)
+    }
+    let spaced: bool = w.r->take(':')
+    if !spaced && !is_digit(w.r.peek()) {
+        return
+    }
+    if w->number(2, BAD_MINUTE) > 59 {
+        w->blame(BAD_MINUTE)
+    }
+    let more: bool = w.r->take(':')
+    if !more && !is_digit(w.r.peek()) {
+        return
+    }
+    if more != spaced {
+        w->blame("Invalid character while parsing time separator.")
+    }
+    if w->number(2, about_seconds) > last_second {
+        w->blame(about_seconds)
+    }
+    if w.r->take('.') || w.r->take(',') {
+        if w.r.digits_ahead() == 0 {
+            w->blame("Invalid character while parsing fraction part value.")
+        }
+        w.r.at += w.r.digits_ahead()
+    }
+}
+
+// What follows a time: the offset, unless there is none, and the annotations.
+fn (w: mut Reason)->rest(about_utc: String, has_time: bool) {
+    if has_time {
+        let sign: u8 = w.r.peek()
+        if w.r->take('Z') || w.r->take('z') {
+            w->blame(about_utc)
+        } else if sign == '+' || sign == '-' {
+            w.r.at += 1
+            w->time(59, BAD_MINUTE)
+        }
+    }
+    for w.r.peek() == '[' {
+        w->annotation()
+        if w.found.len() > 0 {
+            return
+        }
+    }
+    if !w.r.is_done() {
+        w->blame(AFTER_ALL)
+    }
+}
+
+fn (w: mut Reason)->annotation() {
+    let tail: String = w.r.text[(w.r.at + 1)..].clone()
+    if tail.len() == 0 {
+        w->blame(ENDED)
+        return
+    }
+    let end: ?usize = tail.index_of("]")
+    let inside: String = tail[0..<(end ?? tail.len())].clone()
+    let critical: bool = inside.starts_with("!")
+    let pair: ?std::Cut = inside.cut("=")
+    if pair != null {
+        if end == null || pair.after.len() == 0 {
+            w->blame("Invalid annotation value character.")
+        }
+        if critical && pair.before != "!u-ca" {
+            w->blame("Unrecognized annoation is marked as critical.")
+        }
+    } else if inside.len() == 0 || !is_zone_letter(inside[usize(critical)]) {
+        w->blame("Invalid time zone leading character.")
+    } else if end == null {
+        w->blame("Invalid annotation close character.")
+    }
+    w.r.at += inside.len() + 2
+}
+
+fn is_zone_letter(b: u8) bool {
+    let lower: u8 = b | 0x20
+    return (lower >= 'a' && lower <= 'z') || b == '.' || b == '_' || b == '+' || b == '-'
+}
+
+fn (r: mut Reader)->take_time_mark() bool {
+    return r->take('T') || r->take('t') || r->take(' ')
+}
+
+// The reason why `text` is no date with or without a time; "" if none is found.
+fn date_reason(text: String) String {
+    var w = Reason{ r: Reader.new(text), found: "" }
+    w->date()
+    let has_time: bool = w.r->take_time_mark()
+    if has_time {
+        w->time(60, BAD_SECOND)
+    }
+    w->rest("UTC designator is not valid for DateTime parsing.", has_time)
+    return w.found.clone()
+}
+
+fn time_reason(text: String) String {
+    var w = Reason{ r: Reader.new(text), found: "" }
+    w.r->take_time_mark()
+    w->time(60, BAD_SECOND)
+    w->rest("UTC designator is not valid for plain date/time parsing.", true)
+    return w.found.clone()
+}
+
+fn year_month_reason(text: String) String {
+    var w = Reason{ r: Reader.new(text), found: "" }
+    w->year()
+    w.r->take('-')
+    w->month()
+    if w.found.len() > 0 || w.r.is_done() || w.r.peek() == '[' {
+        return w.found.clone()
+    }
+    return date_reason(text)
+}
+
+fn month_day_reason(text: String) String {
+    var w = Reason{ r: Reader.new(text), found: "" }
+    if w.r->take('-') && !w.r->take('-') {
+        return date_reason(text)
+    }
+    let month: i64 = w->month()
+    w.r->take('-')
+    w->day(2000, month)
+    return w.found.clone()
+}
+
+fn duration_reason(text: String) String {
+    if text.contains("T") && (text.ends_with("T") || text.ends_with("t")) {
+        return "Invalid time duration designator."
+    }
+    var w = Reason{ r: Reader.new(text), found: "" }
+    let sign: u8 = w.r.peek()
+    if sign == '+' || sign == '-' {
+        w.r.at += 1
+    }
+    if !w.r.is_done() && !w.r->take('P') && !w.r->take('p') {
+        return "Invalid duration designator."
+    }
+    var last: usize = 0
+    for w.r.digits_ahead() > 0 {
+        w.r.at += w.r.digits_ahead()
+        let unit: ?usize = "YMWD".bytes().index_of(w.r.peek())
+        if unit == null {
+            return ENDED
+        }
+        if unit < last {
+            return "Invalid date duration part order."
+        }
+        last = unit
+        w.r.at += 1
+    }
+    if w.r.is_done() || w.r.peek() == 'T' || w.r.peek() == 't' {
+        return ENDED
+    }
+    return AFTER_ALL
+}

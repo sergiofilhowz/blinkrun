@@ -1,0 +1,22 @@
+pseudo	[\"::view-transition-group(root) -ua-view-transition-group-anim-root 250\",\"::view-transition-new(root) -ua-mix-blend-mode-plus-lighter 250\",\"::view-transition-new(root) -ua-view-transition-fade-in 250\",\"::view-transition-old(root) -ua-mix-blend-mode-plus-lighter 250\",\"::view-transition-old(root) -ua-view-transition-fade-out 250\"]
+active	[true,\"HTML\",\"root\"]
+lasted	2
+plain	[\"sync\",\"micro\",\"frame\",\"callback true\",\"t updated undefined\",\"t ready undefined\",\"second frame\",\"t finished undefined\"]
+after	[\"null\",\"a\",0]
+skipped	[\"callback\",\"callback over\",\"t updated undefined\",\"skipped\",\"t ready undefined\",\"t finished undefined\"]
+skippedEarly	[\"sync\",\"t not ready AbortError: Transition was skipped\",\"callback\",\"t updated undefined\",\"t finished undefined\"]
+twice	[\"sync\",\"one not ready AbortError: Transition was skipped\",\"callback 1\",\"one updated undefined\",\"one finished undefined\",\"callback 2\",\"two updated undefined\",\"two ready undefined\",\"two finished undefined\"]
+throws	[\"callback\",\"t not updated TypeError: no\",\"t not ready TypeError: no\",\"t not finished TypeError: no\"]
+rejects	[\"t not updated RangeError: later\",\"t not ready RangeError: later\",\"t not finished RangeError: later\"]
+empty	[\"t updated undefined\",\"t ready undefined\",\"t finished undefined\"]
+types	[[\"slide\",\"left\"],2,true,\"[object ViewTransitionTypeSet]\",true]
+typesLog	[\"update\",\"t updated undefined\",\"t ready undefined\",\"t finished undefined\"]
+short	true
+named	[\"::view-transition-group(box) -ua-view-transition-group-anim-box\",\"::view-transition-new(box) -ua-mix-blend-mode-plus-lighter\",\"::view-transition-new(box) -ua-view-transition-fade-in\",\"::view-transition-old(box) -ua-mix-blend-mode-plus-lighter\",\"::view-transition-old(box) -ua-view-transition-fade-out\"]
+sameNames	[\"same names not ready InvalidStateError: Transition was aborted because of invalid state\",\"callback\",\"same names updated undefined\",\"same names finished undefined\"]
+unhandled	[\"TypeError: no\",\"TypeError: no\",\"TypeError: no\",\"skips\",\"throws\",\"throws again\",\"throws, asked\"]
+same	[true,true,true]
+waits	undefined
+waited	[\"t updated undefined\",\"t ready undefined\",\"open\",\"t finished undefined\"]
+errors	[\"TypeError: Failed to execute 'startViewTransition' on 'Document': Overload resolution failed.\",\"TypeError: Failed to execute 'startViewTransition' on 'Document': Failed to read the 'types' property from 'ViewTransitionOptions': The provided value cannot be converted to a sequence.\",\"TypeError: Failed to construct 'ViewTransition': Illegal constructor\",\"null\",\"[object ViewTransition]\",\"TypeError: Failed to execute 'startViewTransition' on 'Document': Failed to read the 'update' property from 'ViewTransitionOptions': The given value is not a function.\",\"[object Promise]\",\"TypeError: Illegal invocation\",\"TypeError: Illegal invocation\",\"TypeError: Failed to execute 'waitUntil' on 'ViewTransition': 1 argument required, but only 0 present.\"]
+shape	[\"[object ViewTransition]\",0,[\"finished\",\"ready\",\"updateCallbackDone\",\"types\",\"skipTransition\",\"waitUntil\",\"constructor\"],[\"size\",\"add\",\"clear\",\"delete\",\"entries\",\"forEach\",\"has\",\"keys\",\"values\",\"constructor\"]]

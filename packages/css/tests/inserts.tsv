@@ -1,0 +1,44 @@
+a{}		0	b{color:red}	0	b { color: red; } a { }
+a{}		1	b{color:red}	1	a { } b { color: red; }
+a{}		2	b{color:red}	IndexSizeError	a { }
+a{}		0	b{} c{}	SyntaxError	a { }
+a{}		0	b{} foo	SyntaxError	a { }
+a{}		0	b{} ; 	SyntaxError	a { }
+a{}		0		SyntaxError	a { }
+a{}		0	foo	SyntaxError	a { }
+a{}		0	b{	0	b { } a { }
+a{}		0	b	SyntaxError	a { }
+a{}		0	@import 'x.css';	0	@import url(\"x.css\"); a { }
+a{}		1	@import 'x.css';	HierarchyRequestError	a { }
+@import 'y.css';a{}		0	b{}	HierarchyRequestError	@import url(\"y.css\"); a { }
+@import 'y.css';a{}		1	b{}	1	@import url(\"y.css\"); b { } a { }
+@import 'y.css';a{}		0	@layer x;	0	@layer x; @import url(\"y.css\"); a { }
+@layer x;a{}		1	@import 'x.css';	HierarchyRequestError	@layer x; a { }
+a{}		0	@namespace x url(y);	InvalidStateError	a { }
+		0	@namespace x url(y);	0	@namespace x url(\"y\");
+a{}		0	@charset 'x';	SyntaxError	a { }
+a{}		0	@foo{}	SyntaxError	a { }
+a{}		0	@media print{b{}}	0	@media print {\n  b { }\n} a { }
+a{}		0	@media print{b{}} c{}	SyntaxError	a { }
+@media print{a{}}	0	0	b{color:red}	0	@media print {\n  b { color: red; }\n  a { }\n}
+@media print{a{}}	0	1	b{color:red}	1	@media print {\n  a { }\n  b { color: red; }\n}
+@media print{a{}}	0	2	b{}	IndexSizeError	@media print {\n  a { }\n}
+@media print{a{}}	0	0	@import 'x';	HierarchyRequestError	@media print {\n  a { }\n}
+@media print{a{}}	0	0	@media screen{}	0	@media print {\n  @media screen {\n}\n  a { }\n}
+@media print{a{}}	0	0	color:red	SyntaxError	@media print {\n  a { }\n}
+a{}	0	0	b{color:red}	0	a {\n  & b { color: red; }\n}
+a{}	0	0	&:hover{color:red}	0	a {\n  &:hover { color: red; }\n}
+a{}	0	0	color:red	0	a {\n  color: red;\n}
+a{}	0	0	color:red;top:0	0	a {\n  color: red; top: 0px;\n}
+a{b{}}	0	1	top:0	1	a {\n  & b { }\n  top: 0px;\n}
+a{}	0	0	foo:bar	SyntaxError	a { }
+a{}	0	0	@media print{color:red}	0	a {\n  @media print {\n  color: red;\n}\n}
+a{}	0	0	@font-face{}	HierarchyRequestError	a { }
+a{}	0	0	@keyframes x{}	HierarchyRequestError	a { }
+@scope (a){}	0	0	b{}	0	@scope (a) {\n  b { }\n}
+@scope (a){}	0	0	color:red	0	@scope (a) {\n  color: red;\n}
+@layer a{}	0	0	b{}	0	@layer a {\n  b { }\n}
+@supports (top:0){}	0	0	b{}	0	@supports (top:0) {\n  b { }\n}
+@container (width>0px){}	0	0	b{}	0	@container (width > 0px) {\n  b { }\n}
+a{@media print{}}	0.0	0	color:red	0	a {\n  @media print {\n  color: red;\n}\n}
+a{@media print{}}	0.0	0	b{color:red}	0	a {\n  @media print {\n  & b { color: red; }\n}\n}

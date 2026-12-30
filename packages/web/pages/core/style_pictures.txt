@@ -1,0 +1,19 @@
+before	30x20
+after	46x20
+block	30x55
+itself	33x44
+sized	66x88
+ratio_only	0x20
+set	30x20
+image_of_img	21x22
+late	0x20 60x45
+missing	8x20 8x20
+item	0x0 0x0
+item_missing	7x20 14x20
+set_of_pixels	0x20 30x25
+square_alone	22x20
+square_text	30x20
+item_data	55x46
+marker	31x21
+outside	260x46
+changes	10x20 20x20 10x20 0x0

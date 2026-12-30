@@ -1,0 +1,264 @@
+// Properties, case and normal forms of characters by the Unicode Character Database 16.0.0, the version of ICU in
+// Chromium 145 (`std::unicode` follows a newer one). A character is a `u32` code point; one past U+10FFFF has the
+// properties of an unassigned one. The value of an enumerated property is a `u8` with a constant for each value:
+// `category(cp) == GC_LU`, `script(cp) == SCRIPT_LATIN`.
+
+const LAST: u32 = 0x10FFFF
+
+fn record(cp: u32) u64 {
+    if cp > LAST {
+        return record(0xE0080)
+    }
+    let block: usize = usize(PROPS_INDEX[usize(cp >> PROPS_SHIFT)])
+    return (
+        PROPS_RECORDS[usize(PROPS_BLOCKS[(block << usize(PROPS_SHIFT)) + usize(cp & PROPS_MASK)])]
+    )
+}
+
+// ---- enumerated properties -----------------------------------------------------
+
+// General_Category: `GC_LU`, `GC_MN`, …
+pub fn category(cp: u32) u8 {
+    return u8((record(cp) >> CATEGORY_AT) & CATEGORY_BITS)
+}
+
+// Canonical_Combining_Class as its number, 0 to 254.
+pub fn combining_class(cp: u32) u8 {
+    if cp < 0x300 {
+        return 0
+    }
+    return COMBINING_CLASSES[usize((record(cp) >> COMBINING_AT) & COMBINING_BITS)]
+}
+
+// Bidi_Class: `BIDI_L`, `BIDI_R`, …
+pub fn bidi_class(cp: u32) u8 {
+    return u8((record(cp) >> BIDI_AT) & BIDI_BITS)
+}
+
+// Line_Break as the database has it: rule LB1 is not applied.
+pub fn line_break_class(cp: u32) u8 {
+    return u8((record(cp) >> LINE_AT) & LINE_BITS)
+}
+
+pub fn grapheme_break(cp: u32) u8 {
+    return u8((record(cp) >> GRAPHEME_AT) & GRAPHEME_BITS)
+}
+
+// Indic_Conjunct_Break: `INCB_NONE`, `INCB_LINKER`, `INCB_CONSONANT`, `INCB_EXTEND`.
+pub fn conjunct_break(cp: u32) u8 {
+    return u8((record(cp) >> CONJUNCT_AT) & CONJUNCT_BITS)
+}
+
+pub fn word_break(cp: u32) u8 {
+    return u8((record(cp) >> WORD_AT) & WORD_BITS)
+}
+
+pub fn sentence_break(cp: u32) u8 {
+    return u8((record(cp) >> SENTENCE_AT) & SENTENCE_BITS)
+}
+
+// East_Asian_Width: `EA_N`, `EA_A`, `EA_H`, `EA_F`, `EA_NA`, `EA_W`.
+pub fn east_asian_width(cp: u32) u8 {
+    return u8((record(cp) >> WIDTH_AT) & WIDTH_BITS)
+}
+
+// Fullwidth, wide or halfwidth: East Asian text for line breaking.
+pub fn is_east_asian(cp: u32) bool {
+    let width: u8 = east_asian_width(cp)
+    return width == EA_F || width == EA_W || width == EA_H
+}
+
+// The one script of a character: `SCRIPT_LATIN`, … `SCRIPT_COMMON` and `SCRIPT_INHERITED` for
+// shared ones.
+pub fn script(cp: u32) u8 {
+    return u8((record(cp) >> SCRIPT_AT) & SCRIPT_BITS)
+}
+
+// True when `cp` is used with the script, by Script_Extensions.
+pub fn has_script(cp: u32, wanted: u8) bool {
+    let at: usize = EXTENSION_FROM.binary_search(fn(from: u32) bool {
+        return from > cp
+    })
+    if at > 0 && cp < EXTENSION_TO[at - 1] {
+        let set: usize = usize(EXTENSION_SET[at - 1])
+        let scripts: []u8 = (
+            EXTENSION_SCRIPTS[usize(EXTENSION_AT[set])..<usize(EXTENSION_AT[set + 1])]
+        )
+        return scripts.contains(wanted)
+    }
+    return script(cp) == wanted
+}
+
+// `Latin` for `SCRIPT_LATIN`.
+pub fn script_name(value: u8) String {
+    return SCRIPT_LONG[usize(value)].clone()
+}
+
+// `Latn` for `SCRIPT_LATIN`: the ISO 15924 code.
+pub fn script_code(value: u8) String {
+    return SCRIPT_CODES[usize(value)].clone()
+}
+
+// By a short or a long name, `Latn` or `Latin`, in this exact case.
+pub fn script_by_name(name: String) ?u8 {
+    let at: ?usize = find_name(SCRIPT_NAMES, name)
+    if at == null {
+        return null
+    }
+    return SCRIPT_IDS[at]
+}
+
+fn find_name(names: []String, name: String) ?usize {
+    let at: usize = names.binary_search(fn(n: String) bool {
+        return n >= name
+    })
+    if at < names.len() && names[at] == name {
+        return at
+    }
+    return null
+}
+
+// ---- yes or no -----------------------------------------------------------------
+
+fn has(cp: u32, flag: u64) bool {
+    return (record(cp) & flag) != 0
+}
+
+pub fn is_id_start(cp: u32) bool {
+    if cp < 0x80 {
+        return (cp | 0x20) >= 0x61 && (cp | 0x20) <= 0x7A
+    }
+    return has(cp, ID_START_FLAG)
+}
+
+pub fn is_id_continue(cp: u32) bool {
+    if cp < 0x80 {
+        return (
+            ((cp | 0x20) >= 0x61 && (cp | 0x20) <= 0x7A) || (cp >= 0x30 && cp <= 0x39) || cp == 0x5F
+        )
+    }
+    return has(cp, ID_CONTINUE_FLAG)
+}
+
+// Unicode's White_Space. JavaScript's own white space is `is_js_space`.
+pub fn is_white_space(cp: u32) bool {
+    return has(cp, WHITE_SPACE_FLAG)
+}
+
+// What `\s`, `trim` and number parsing skip in JavaScript: WhiteSpace and LineTerminator.
+pub fn is_js_space(cp: u32) bool {
+    if cp < 0x80 {
+        return cp == 0x20 || (cp >= 9 && cp <= 13)
+    }
+    return (
+        cp == 0xA0
+        || cp == 0xFEFF
+        || cp == 0x2028
+        || cp == 0x2029
+        || (cp >= 0x1680 && category(cp) == GC_ZS)
+    )
+}
+
+pub fn is_letter(cp: u32) bool {
+    return category(cp) <= GC_LO
+}
+
+pub fn is_mark(cp: u32) bool {
+    let value: u8 = category(cp)
+    return value >= GC_MN && value <= GC_ME
+}
+
+pub fn is_digit(cp: u32) bool {
+    return category(cp) == GC_ND
+}
+
+pub fn is_punctuation(cp: u32) bool {
+    let value: u8 = category(cp)
+    return value >= GC_PC && value <= GC_PO
+}
+
+pub fn is_alphabetic(cp: u32) bool {
+    return has(cp, ALPHABETIC_FLAG)
+}
+
+pub fn is_uppercase(cp: u32) bool {
+    return has(cp, UPPERCASE_FLAG)
+}
+
+pub fn is_lowercase(cp: u32) bool {
+    return has(cp, LOWERCASE_FLAG)
+}
+
+pub fn is_cased(cp: u32) bool {
+    return has(cp, CASED_FLAG)
+}
+
+pub fn is_case_ignorable(cp: u32) bool {
+    return has(cp, CASE_IGNORABLE_FLAG)
+}
+
+pub fn is_emoji(cp: u32) bool {
+    return has(cp, EMOJI_FLAG)
+}
+
+// Shown as a picture unless U+FE0E follows.
+pub fn is_emoji_presentation(cp: u32) bool {
+    return has(cp, EMOJI_PRESENTATION_FLAG)
+}
+
+pub fn is_emoji_modifier(cp: u32) bool {
+    return has(cp, EMOJI_MODIFIER_FLAG)
+}
+
+pub fn is_emoji_modifier_base(cp: u32) bool {
+    return has(cp, EMOJI_MODIFIER_BASE_FLAG)
+}
+
+pub fn is_emoji_component(cp: u32) bool {
+    return has(cp, EMOJI_COMPONENT_FLAG)
+}
+
+pub fn is_pictographic(cp: u32) bool {
+    return has(cp, PICTOGRAPHIC_FLAG)
+}
+
+// Default_Ignorable_Code_Point: drawn as nothing when a font has no glyph for it.
+pub fn is_default_ignorable(cp: u32) bool {
+    if cp < 0xAD {
+        return false
+    }
+    match cp {
+        0xAD, 0x34F, 0x61C, 0x115F..=0x1160, 0x17B4..=0x17B5, 0x180B..=0x180F => return true
+        0x200B..=0x200F, 0x202A..=0x202E, 0x2060..=0x206F, 0x3164, 0xFE00..=0xFE0F => return true
+        0xFEFF, 0xFFA0, 0xFFF0..=0xFFF8, 0x1BCA0..=0x1BCA3, 0x1D173..=0x1D17A => return true
+        0xE0000..=0xE0FFF => return true
+        _ => return false
+    }
+}
+
+// The character drawn in its place in right to left text, for `(`, `<` and their like.
+pub fn mirrored(cp: u32) ?u32 {
+    let at: usize = MIRROR_FROM.binary_search(fn(from: u32) bool {
+        return from >= cp
+    })
+    if at < MIRROR_FROM.len() && MIRROR_FROM[at] == cp {
+        return MIRROR_TO[at]
+    }
+    return null
+}
+
+// A bracket for the bidirectional algorithm and the one it pairs with.
+pub struct Bracket {
+    pub pair: u32,
+    pub closes: bool,
+}
+
+pub fn bracket(cp: u32) ?Bracket {
+    let at: usize = BRACKET_FROM.binary_search(fn(from: u32) bool {
+        return (from >> 1) >= cp
+    })
+    if at < BRACKET_FROM.len() && (BRACKET_FROM[at] >> 1) == cp {
+        return Bracket{ pair: BRACKET_TO[at], closes: (BRACKET_FROM[at] & 1) == 1 }
+    }
+    return null
+}

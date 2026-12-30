@@ -1,0 +1,161 @@
+// Measures text: one request a line on standard input,
+// `families|weight|italic|size|language|options|text`, one answer a line: the width, ascent,
+// descent and line spacing, then the runs. `options` holds `rtl`, `ls=…`, `ws=…` and features as
+// `liga=0`. A family `@file` is a font of a page: weights 100 to 900 when it has axes, else 400;
+// `@file#200;50;-;-` has `size-adjust` and the overrides of ascent, descent and line gap in
+// percent. The option `latin` is for a paragraph in Latin-1, `ink` adds the box around the glyphs.
+// `oracle/text.py` sets the answers beside Chromium's.
+
+import gfx
+import gfx::sfnt
+import gfx::shape
+import std
+import std::fs
+import std::stdout
+import gfx::raster
+
+fn main(args: []String, io: std::Io) !std::IoError {
+    let dir: String
+    if args.len() > 1 {
+        dir = args[1].clone()
+    } else {
+        dir = "/usr/share/fonts"
+    }
+    var fonts = try gfx::FontSystem.open([dir], io)
+    var input = std::BufferedReader<fs::FileReader>.new(try fs::FileReader.open("/dev/stdin", io))
+    let scope: u32 = fonts->add_scope()
+    var loaded = List<String>.new()
+    var out = ""
+    for let line = try input->read_line(1 << 20, io) {
+        var parts = List<String>.new()
+        for p in line.split("|") {
+            parts->push(p.clone())
+        }
+        if parts.len() < 7 {
+            continue
+        }
+        var families = List<String>.new()
+        for f in parts[0].split(",") {
+            families->push(f.trim().clone())
+        }
+        let weight: f32 = f32.parse(parts[1]) ?? 400.0
+        let size: f32 = f32.parse(parts[3]) ?? 16.0
+        for f in families {
+            if f.starts_with("@") && !loaded.contains(f) {
+                loaded->push(f.clone())
+                var words = List<String>.new()
+                for w in f[1..].split("#") {
+                    words->push(w.clone())
+                }
+                var reader = try fs::FileReader.open(words[0], io)
+                let bytes: String = try reader->read_all(64 << 20, io)
+                let face: ?u32 = fonts->add_face(bytes.bytes().clone())
+                if face != null {
+                    let variable: bool = fonts.is_variable(face)
+                    let used: u32
+                    if words.len() > 1 {
+                        used = fonts->adjusted_face(face, adjustment_of(words[1]))
+                    } else {
+                        used = face
+                    }
+                    fonts->declare(scope, page_face(f, used, variable))
+                }
+            }
+        }
+        let set: gfx::FontSet = fonts->select_in(
+            scope,
+            families,
+            weight,
+            parts[2] == "1",
+            100.0,
+            parts[4],
+            [],
+            false,
+        )
+        var options = gfx::TextOptions{ .. }
+        var ink: bool = false
+        var features = List<shape::Feature>.new()
+        for word in parts[5].words() {
+            let pair: ?std::Cut = word.cut("=")
+            if pair == null {
+                options.rtl = options.rtl || word == "rtl"
+                ink = ink || word == "ink"
+                options.latin = options.latin || word == "latin"
+                options.upright = options.upright || word == "upright"
+            } else if pair.before == "ls" {
+                options.letter_spacing = f32.parse(pair.after) ?? 0.0
+            } else if pair.before == "ws" {
+                options.word_spacing = f32.parse(pair.after) ?? 0.0
+            } else {
+                features->push(
+                    shape::Feature{
+                        tag: sfnt::tag(pair.before),
+                        value: u32.parse(pair.after) ?? 1,
+                    },
+                )
+            }
+        }
+        options.features = fonts->features(features)
+        let m: gfx::Metrics = fonts->metrics(set, size)
+        var runs = List<gfx::GlyphRun>.new()
+        fonts->shape(set, size, parts[6], options, mut runs)
+        let width: f32 = fonts->width(set, size, parts[6], options)
+        out->append("${width} ${m.ascent} ${m.descent} ${m.line_spacing} ${m.x_height}")
+        if ink {
+            for r in runs {
+                let b: raster::Rect = fonts->ink_box(r)
+                out->append(" ink ${b.left} ${b.top} ${b.right} ${b.bottom}")
+            }
+            out->append(" em ${m.em_ascent} ${m.cap_height} ${m.zero_width} ${m.ideograph_width}")
+        }
+        for r in runs {
+            out->append(" [${fonts.font_family(r.font)}")
+            for g in r.glyphs {
+                out->append(" ${g.id}:${g.cluster}:${g.advance}:${g.x}:${g.y}")
+            }
+            out->append("]")
+        }
+        out->append("\n")
+    }
+    try stdout::print(out, io)
+}
+
+fn adjustment_of(words: String) gfx::Adjustment {
+    var parts: [4]?f32 = [null, null, null, null]
+    var i: usize = 0
+    for w in words.split(";") {
+        let v: ?f32 = f32.parse(w)
+        if i < 4 && v != null {
+            parts[i] = v / 100.0
+        }
+        i += 1
+    }
+    return gfx::Adjustment{
+        size: parts[0] ?? 1.0,
+        ascent: parts[1],
+        descent: parts[2],
+        line_gap: parts[3],
+    }
+}
+
+fn page_face(family: String, face: u32, variable: bool) gfx::WebFace {
+    let from: f32
+    let to: f32
+    if variable {
+        from = 100.0
+        to = 900.0
+    } else {
+        from = 400.0
+        to = 400.0
+    }
+    return gfx::WebFace{
+        family: family.clone(),
+        weight_from: from,
+        weight_to: to,
+        italic: false,
+        stretch_from: 100.0,
+        stretch_to: 100.0,
+        ranges: List<u32>.new(),
+        face: face,
+    }
+}

@@ -1,0 +1,718 @@
+import css
+import dom
+import dom::names
+import jsvm
+import std
+import std::mem
+
+// The focus of one document: who may have it, how it moves, which events tell of it. Moves by the
+// Tab key are in focus_order.kova. A tab is always the active window here, as Playwright makes
+// Chromium believe.
+
+// How the focus came: `:focus-visible` and what gets selected depend on it.
+pub enum FocusKind implements std::Equality {
+    None,
+    Script,
+    Mouse,
+    Forward,
+    Backward,
+}
+
+// What is selected in a field that gets the focus.
+pub enum FocusSelection implements std::Equality {
+    // What was selected when it lost the focus.
+    Restore,
+    // All text, as after a Tab.
+    All,
+    None,
+}
+
+pub struct FocusAsk {
+    pub kind: FocusKind = FocusKind.None,
+    pub selects: FocusSelection = FocusSelection.Restore,
+    pub prevents_scroll: bool = false,
+    // `focusVisible` of `focus()`, null when it wasn't given.
+    pub visible: ?bool = null,
+    // What the events say of the device that asked: `SOURCE_*`, 0 for none.
+    pub source: u32 = 0,
+}
+
+pub fn focus_by_script() FocusAsk {
+    return FocusAsk{ kind: FocusKind.Script, .. }
+}
+
+pub fn focus_by_mouse() FocusAsk {
+    // What was clicked is in view as far as the user needs it.
+    return FocusAsk{ kind: FocusKind.Mouse, prevents_scroll: true, .. }
+}
+
+fn focus_by_press(source: u32) FocusAsk {
+    return FocusAsk{ kind: FocusKind.Mouse, prevents_scroll: true, source: source, .. }
+}
+
+pub struct FocusState {
+    // The element with the focus, 0 for none.
+    pub node: u32 = 0,
+    // This document has the focus of the tab.
+    pub is_here: bool = true,
+    // The child frame that has it, or whose child has it; 0 for none.
+    pub child: u32 = 0,
+    // The place from which Tab goes on, a live range: what the user pressed last. 0 for the
+    // beginning.
+    pub start: u32 = 0,
+    // The last way the user moved the focus.
+    pub last: FocusKind = FocusKind.None,
+    // A key was pressed since the mouse last focused something.
+    pub had_key: bool = false,
+    // What `focus()` asked for `:focus-visible`.
+    pub visible: ?bool = null,
+    // `autofocus` elements that came in, until one got the focus.
+    pub candidates: List<AutofocusCandidate> = List<AutofocusCandidate>.new(),
+    // Those of the tree that comes in just now.
+    pub arrivals: List<u32> = List<u32>.new(),
+    pub autofocus_done: bool = false,
+    // The radio button of each group that had the focus last: Tab comes back to it while the group
+    // has no choice.
+    pub last_radios: List<u32> = List<u32>.new(),
+    // What matches `:focus-within`, which outlives its place in the tree by a moment.
+    within: List<u32> = List<u32>.new(),
+    // Whether the focused element still can have the focus is looked at after the next layout.
+    pub in_doubt: bool = false,
+    // The field with the focus became another kind: the next frame shows its caret.
+    pub is_changed: bool = false,
+}
+
+// ---- who can have it ------------------------------------------------------------------------------------
+
+// The number of a `tabindex`, null for none or for one that is no number.
+pub fn (p: Page).tab_index(node: u32) ?i32 {
+    let text: ?String = p.dom.attribute(node, names::TABINDEX)
+    if text == null {
+        return null
+    }
+    let n: ?f64 = parse_html_integer(text)
+    if n == null || n > 2147483647.0 || n < -2147483648.0 {
+        return null
+    }
+    return i32(n)
+}
+
+// Whether an element takes the focus without a `tabindex`, and what `tabIndex` then says.
+struct Nature {
+    focusable: bool,
+    index: i32,
+}
+
+fn (p: Page).focus_nature(node: u32) Nature {
+    let it: dom::Node = p.dom.node(node)
+    if it.namespace == dom::Namespace.Svg {
+        let linked: bool = p.is_link(node)
+        return Nature{ focusable: linked, index: index_of(it.name == TAG_A) }
+    }
+    if it.namespace != dom::Namespace.Html {
+        return Nature{ focusable: false, index: -1 }
+    }
+    match it.name {
+        TAG_A, TAG_AREA => {
+            let linked: bool = (
+                it.attribute(names::HREF) != null
+                && !p.is_editable(node)
+                && (it.name == TAG_A || p.is_area_used(node))
+            )
+            return Nature{ focusable: linked, index: 0 }
+        }
+        TAG_BUTTON, TAG_INPUT, TAG_SELECT, TAG_TEXTAREA => {
+            return Nature{ focusable: !css::is_disabled(p.dom, node), index: 0 }
+        }
+        TAG_IFRAME, TAG_FRAME => return Nature{ focusable: true, index: 0 }
+        TAG_OBJECT => return Nature{ focusable: true, index: 0 }
+        TAG_EMBED => return Nature{ focusable: true, index: -1 }
+        TAG_SUMMARY => {
+            let main: bool = p.is_main_summary(node)
+            return Nature{ focusable: main, index: index_of(main) }
+        }
+        TAG_AUDIO, TAG_VIDEO => {
+            let shown: bool = it.attribute(names::CONTROLS) != null
+            return Nature{ focusable: shown, index: index_of(shown) }
+        }
+        TAG_DIALOG => return Nature{ focusable: true, index: -1 }
+        TAG_OPTION, TAG_OPTGROUP => return Nature{ focusable: false, index: -1 }
+        _ => return Nature{ focusable: p.is_editing_host(node), index: -1 }
+    }
+}
+
+fn index_of(yes: bool) i32 {
+    if yes {
+        return 0
+    }
+    return -1
+}
+
+// The first `summary` of a `details` opens and closes it.
+pub fn (p: Page).is_main_summary(node: u32) bool {
+    let parent: u32 = p.dom.node(node).parent
+    if parent == 0 || !p.dom.is_html(parent, TAG_DETAILS) {
+        return false
+    }
+    var at: u32 = p.dom.first_element(parent)
+    for at != 0 && !p.dom.is_html(at, TAG_SUMMARY) {
+        at = p.dom.next_element(at)
+    }
+    return at == node
+}
+
+pub fn (p: Page).delegates_focus(node: u32) bool {
+    let root: u32 = p.dom.node(node).shadow
+    if root == 0 {
+        return false
+    }
+    let info: ?dom::ShadowInfo = p.dom.shadows.get(root)
+    return info != null && info.delegates_focus
+}
+
+// The style must be fresh: `ensure_style`.
+fn (p: Page).supports_focus(node: u32) bool {
+    if p.delegates_focus(node) {
+        return false
+    }
+    if p.is_off(node) {
+        return false
+    }
+    return p.tab_index(node) != null || p.focus_nature(node).focusable || p.is_scroller(node)
+}
+
+// Whether an element can have the focus now.
+pub fn (p: Page).is_focusable(node: u32) bool {
+    if !p.dom.is_element(node) || !p.is_in_page(node) {
+        return false
+    }
+    if !p.is_rendered(node) || !p.has_focusable_style(node) || !p.supports_focus(node) {
+        return false
+    }
+    // Nor does what `content-visibility` skips.
+    return p.styled.engine.style(node).display == css::Display.Contents || p.has_box(node)
+}
+
+// Hidden and inert elements don't take it.
+fn (p: Page).has_focusable_style(node: u32) bool {
+    let style: css::Style = p.style(node)
+    return style.visibility == css::Visibility.Visible && !style.inert && !p.is_blocked(node)
+}
+
+// Whether a click gives it the focus. A scroller without `tabindex` gets it by keys only.
+pub fn (p: Page).is_mouse_focusable(node: u32) bool {
+    if !p.is_focusable(node) {
+        return false
+    }
+    return p.tab_index(node) != null || p.focus_nature(node).focusable
+}
+
+// Whether Tab stops at it.
+pub fn (p: Page).is_keyboard_focusable(node: u32) bool {
+    if !p.is_focusable(node) {
+        return false
+    }
+    let index: ?i32 = p.tab_index(node)
+    if index != null && index < 0 {
+        return false
+    }
+    let it: dom::Node = p.dom.node(node)
+    if it.namespace == dom::Namespace.Html {
+        match it.name {
+            TAG_INPUT => {
+                if p.input_kind(node) == InputKind.Radio {
+                    return p.is_radio_stop(node)
+                }
+                return true
+            }
+            TAG_IFRAME, TAG_FRAME => return p.frame_of_node(node) != 0
+            TAG_OBJECT, TAG_EMBED => return index != null
+            TAG_DIALOG => return index != null || p.is_editing_host(node)
+            _ => {}
+        }
+    }
+    if index != null || p.focus_nature(node).focusable {
+        return true
+    }
+    // A scroller is a stop of its own when nothing in it is one.
+    return p.input.focus.node == node || !p.has_stop_within(node)
+}
+
+// Of a group of radio buttons Tab stops at the chosen one, else at the one that had the focus last.
+fn (p: Page).is_radio_stop(node: u32) bool {
+    if p.is_checked(node) {
+        return true
+    }
+    let chosen: u32 = p.chosen_radio(node)
+    if chosen != 0 && p.is_focusable(chosen) && (p.tab_index(chosen) ?? 0) >= 0 {
+        return false
+    }
+    if p.input.focus.last_radios.len() == 0 {
+        return true
+    }
+    for other in p.radio_group(node) {
+        if other != node && p.input.focus.last_radios.contains(other) {
+            return false
+        }
+    }
+    return true
+}
+
+fn (p: mut Page)->keep_last_radio(node: u32) {
+    let group: List<u32> = p.radio_group(node)
+    let before: List<u32> = mem::replace(mut p.input.focus.last_radios, List<u32>.new())
+    for it in before {
+        if !group.contains(it) && p.input.radios.contains(it) {
+            p.input.focus.last_radios->push(it)
+        }
+    }
+    p.input.focus.last_radios->push(node)
+}
+
+// A choice in the group, or the end of one, counts more.
+fn (p: mut Page)->forget_last_radio(node: u32, group: []u32, on: bool) {
+    p.input.focus.last_radios->keep_where(fn(it: u32) bool {
+        return it != node && !(on && group.contains(it))
+    })
+}
+
+fn (p: Page).has_stop_within(top: u32) bool {
+    var at: u32 = p.dom.flat_first_child(top)
+    for at != 0 {
+        if p.dom.is_element(at) && p.is_keyboard_focusable(at) {
+            return true
+        }
+        at = p.next_flat(at, top)
+    }
+    return false
+}
+
+// The next node of the tree as it is shown: shadow trees in place of their hosts' children, slotted
+// nodes in their slots.
+pub fn (p: Page).next_flat(node: u32, top: u32) u32 {
+    let first: u32 = p.dom.flat_first_child(node)
+    if first != 0 {
+        return first
+    }
+    return p.next_flat_after(node, top)
+}
+
+pub fn (p: Page).next_flat_after(node: u32, top: u32) u32 {
+    var at: u32 = node
+    for at != 0 && at != top {
+        let next: u32 = p.dom.flat_next(at)
+        if next != 0 {
+            return next
+        }
+        at = p.dom.flat_parent(at)
+    }
+    return 0
+}
+
+// What a host with `delegatesFocus`, or a dialog, passes the focus on to; 0 for nothing.
+fn (p: Page).focus_delegate(host: u32, stops_only: bool) u32 {
+    let shadow: u32 = p.dom.node(host).shadow
+    if shadow != 0 && !p.delegates_focus(host) {
+        return 0
+    }
+    let top: u32
+    if shadow == 0 {
+        top = host
+    } else {
+        top = shadow
+    }
+    let wanted: u32 = p.autofocus_within(top)
+    if wanted != 0 {
+        return wanted
+    }
+    var at: u32 = p.dom.next_in_tree(top, top)
+    for at != 0 {
+        if p.dom.is_element(at) {
+            if p.is_focusable(at) && (!stops_only || p.adjusted_index(at) >= 0) {
+                return at
+            }
+            let area: u32 = p.focusable_area(at)
+            if area != 0 {
+                return area
+            }
+        }
+        at = p.dom.next_in_tree(at, top)
+    }
+    return 0
+}
+
+fn (p: Page).autofocus_within(top: u32) u32 {
+    var at: u32 = p.dom.next_in_tree(top, top)
+    for at != 0 {
+        if p.dom.is_element(at) && p.dom.has_attribute(at, names::AUTOFOCUS) {
+            if p.is_focusable(at) {
+                return at
+            }
+            let area: u32 = p.focusable_area(at)
+            if area != 0 {
+                return area
+            }
+        }
+        at = p.dom.next_in_tree(at, top)
+    }
+    return 0
+}
+
+// What gets the focus in place of a host that passes it on.
+pub fn (p: Page).focusable_area(node: u32) u32 {
+    if !p.delegates_focus(node) {
+        return 0
+    }
+    let now: u32 = p.input.focus.node
+    if now != 0 && p.dom.contains_deep(node, now) {
+        return now
+    }
+    return p.focus_delegate(node, false)
+}
+
+// ---- moving it ------------------------------------------------------------------------------------------------
+
+// `focus()`: the focusing steps for whatever `node` is.
+pub fn (p: mut Page)->focus_node(vm: mut jsvm::Vm, node: u32, ask: FocusAsk) {
+    if !p.is_in_page(node) || p.input.focus.node == node {
+        return
+    }
+    p->ensure_style()
+    if p.is_focusable(node) {
+        p->set_focus(mut vm, node, ask)
+        return
+    }
+    let area: u32 = p.focusable_area(node)
+    if area != 0 {
+        let passed = FocusAsk{
+            kind: FocusKind.Forward,
+            selects: FocusSelection.All,
+            prevents_scroll: ask.prevents_scroll,
+            visible: ask.visible,
+            source: ask.source,
+        }
+        p->focus_node(mut vm, area, passed)
+        return
+    }
+    if p.dom.is_html(node, TAG_LABEL) {
+        let control: u32 = p.labeled_by(node)
+        if control != 0 {
+            p->focus_node(mut vm, control, ask)
+        }
+    }
+}
+
+// Takes the focus from the element that has it, with its events.
+pub fn (p: mut Page)->clear_focus(vm: mut jsvm::Vm) {
+    p->move_focus(mut vm, 0, FocusAsk{ .. })
+}
+
+// Gives the focus to an element that can have it, taking it from another frame if need be; 0 takes
+// it from all in this document.
+pub fn (p: mut Page)->set_focus(vm: mut jsvm::Vm, node: u32, ask: FocusAsk) bool {
+    if !p.input.focus.is_here && !p->pass_tab_focus(mut vm, p.frame) {
+        return false
+    }
+    return p->move_focus(mut vm, node, ask)
+}
+
+// Listeners may move the focus on: then it is theirs, and the rest doesn't happen. False says so.
+fn (p: mut Page)->move_focus(vm: mut jsvm::Vm, node: u32, ask: FocusAsk) bool {
+    let before: u32 = p.input.focus.node
+    if before == node {
+        p.input.focus.visible = ask.visible
+        return true
+    }
+    if p.input.composition != null {
+        p->end_composition(mut vm)
+        if p.input.focus.node != before {
+            return false
+        }
+    }
+    let source: u32 = ask.source
+    var next: u32 = node
+    var blocked: bool = false
+    p.input.focus.node = 0
+    p.input.focus.visible = null
+    if before != 0 {
+        p->mark_focus(before, false)
+        if p.input.mouse.active == before && p.is_pressable(before) {
+            p->set_active(0)
+        }
+        if p.is_text_field(before) {
+            p->fire_edit_change(mut vm, before)
+        } else if p.is_input(before) && p.input_kind(before).is_temporal() {
+            p->leave_segments(mut vm, before)
+        }
+        p->fire_focus(mut vm, before, p.input.names.blur, EVENT_PLAIN, next, source)
+        if p.input.focus.node != 0 {
+            blocked = true
+            next = 0
+        }
+        p->show_start(before)
+        p->fire_focus(mut vm, before, p.input.names.focusout, EVENT_BUBBLES, next, source)
+        p->fire_focus(mut vm, before, p.input.names.dom_focus_out, EVENT_BUBBLES, next, source)
+        if p.input.focus.node != 0 {
+            blocked = true
+            next = 0
+        }
+    }
+    if next == 0 {
+        return !blocked
+    }
+    if !p.is_in_page(next) {
+        return true
+    }
+    p->ensure_style()
+    if !p.is_focusable(next) {
+        return true
+    }
+    p.input.focus.node = next
+    p.input.focus.visible = ask.visible
+    p->start_tabbing_at(next)
+    if ask.kind != FocusKind.None && ask.kind != FocusKind.Script {
+        p.input.focus.last = ask.kind
+    }
+    if ask.kind == FocusKind.Mouse {
+        p.input.focus.had_key = false
+    }
+    if p.is_input_of(next, InputKind.Radio) {
+        p->keep_last_radio(next)
+    }
+    if p.is_input(next) && p.input_kind(next).is_temporal() {
+        p->enter_segments(next, ask.kind == FocusKind.Backward)
+    }
+    p->mark_focus(next, true)
+    let frame: u32 = p.frame_of_node(next)
+    if frame != 0 {
+        p->pass_tab_focus(mut vm, frame)
+        if p.input.focus.node != next {
+            return false
+        }
+    }
+    p->select_on_focus(mut vm, next, ask)
+    p->fire_focus(mut vm, next, p.input.names.focus, EVENT_PLAIN, before, source)
+    if p.input.focus.node != next {
+        return false
+    }
+    p->fire_focus(mut vm, next, p.input.names.focusin, EVENT_BUBBLES, before, source)
+    if p.input.focus.node != next {
+        return false
+    }
+    p->fire_focus(mut vm, next, p.input.names.dom_focus_in, EVENT_BUBBLES, before, source)
+    return p.input.focus.node == next
+}
+
+// Buttons, checkboxes and radio buttons are pressed no more once the focus leaves them.
+fn (p: Page).is_pressable(node: u32) bool {
+    if p.is_input(node) {
+        return p.input_kind(node).is_checkable()
+    }
+    return p.dom.is_html(node, names::BUTTON)
+}
+
+fn (p: mut Page)->fire_focus(
+    vm: mut jsvm::Vm,
+    node: u32,
+    kind: u32,
+    flags: EventFlags,
+    other: u32,
+    source: u32,
+) {
+    if p.listeners.count(kind) == 0 {
+        return
+    }
+    let composed = EventFlags{ bubbles: flags.bubbles, cancelable: false, composed: true }
+    let e: u32 = p->make_event(CLASS_FOCUS_EVENT, kind, composed)
+    let it: mut EventState = mut p.dom_events->at(e)
+    it.trusted = true
+    it.view = true
+    it.source = source
+    if other != 0 {
+        it.related = Target.node(other)
+    }
+    p->dispatch(mut vm, e, Target.node(node))
+}
+
+// `:focus` of the element and of the hosts around it, `:focus-within` of all it stands in,
+// `:focus-visible`.
+fn (p: mut Page)->mark_focus(node: u32, on: bool) {
+    // The element of a frame has the focus in name only: `:focus` is for what stands in the
+    // document with the tab's focus.
+    let is_own: bool = on && p.frame_of_node(node) == 0
+    p.node_states->set(node, css::STATE_FOCUS, is_own)
+    let shown: bool = is_own && p.shows_focus(node)
+    p.node_states->set(node, css::STATE_FOCUS_VISIBLE, shown)
+    let within: List<u32> = mem::replace(mut p.input.focus.within, List<u32>.new())
+    for it in within {
+        p.node_states->set(it, css::STATE_FOCUS_WITHIN, false)
+    }
+    var at: u32 = node
+    for on && at != 0 {
+        if p.dom.is_element(at) {
+            p.node_states->set(at, css::STATE_FOCUS_WITHIN, true)
+            p.input.focus.within->push(at)
+        }
+        at = p.dom.flat_parent(at)
+    }
+    var host: u32 = p.dom.node(p.dom.root(node)).host
+    for host != 0 {
+        p.node_states->set(host, css::STATE_FOCUS, is_own)
+        p.node_states->set(host, css::STATE_FOCUS_VISIBLE, shown)
+        host = p.dom.node(p.dom.root(host)).host
+    }
+    p->states_changed()
+}
+
+// Whether the focus is shown: always in what takes text, and unless the mouse brought it.
+fn (p: Page).shows_focus(node: u32) bool {
+    let it: FocusState = p.input.focus
+    if it.visible != null {
+        return it.visible
+    }
+    return it.had_key || it.last != FocusKind.Mouse || p.takes_text(node)
+}
+
+// What would bring up a keyboard on a phone.
+pub fn (p: Page).takes_text(node: u32) bool {
+    if p.is_text_field(node) || p.is_editable(node) {
+        return true
+    }
+    return p.is_input(node) && p.input_kind(node).is_temporal()
+}
+
+// A key was pressed: from now on the focus is shown.
+pub fn (p: mut Page)->note_key() {
+    if p.input.focus.had_key {
+        return
+    }
+    p.input.focus.had_key = true
+    let node: u32 = p.input.focus.node
+    if node != 0 {
+        p->mark_focus(node, true)
+    }
+}
+
+// The selection of what got the focus, and its place on the screen.
+fn (p: mut Page)->select_on_focus(vm: mut jsvm::Vm, node: u32, ask: FocusAsk) {
+    if ask.selects == FocusSelection.None {
+        return
+    }
+    if p.is_text_field(node) {
+        if ask.selects == FocusSelection.All && p.is_input(node) {
+            p->script_selects(node, 0, 0xFFFF_FFFF, FieldDirection.Forward)
+        }
+        p->show_field_selection(node)
+    } else if p.is_editing_host(node) {
+        if !p.is_selection_within(node) {
+            p->ensure_layout()
+            let start: ?Position = p.first_place_in(node)
+            if start == null {
+                p->select_nothing()
+            } else {
+                p->select(start, start)
+            }
+        }
+    }
+    if !ask.prevents_scroll {
+        p->reveal_focus(mut vm, node)
+    }
+}
+
+// A field of one line that isn't written in any more shows its start again.
+fn (p: mut Page)->show_start(node: u32) {
+    if p.view.boxes.scrolls.len() == 0 || !p.is_input(node) {
+        return
+    }
+    p->ensure_layout()
+    if p->put_scroll(node, Point{ x: 0.0, y: 0.0 }) {
+        p->ask_scroll_event(node, true)
+    }
+}
+
+// ---- losing it ----------------------------------------------------------------------------------------------------------
+
+// A tree is about to leave the page, or has just left: the focus in it goes, with events at the
+// element, which are heard where it still stands.
+pub fn (p: mut Page)->focus_left_with(vm: mut jsvm::Vm, root: u32) {
+    let node: u32 = p.input.focus.node
+    if node == 0 || !p.dom.contains_deep(root, node) {
+        return
+    }
+    p->clear_focus(mut vm)
+}
+
+// Something changed that may hide the focused element: looked at after the next layout.
+pub fn (p: mut Page)->doubt_focus() {
+    if p.input.focus.node != 0 && !p.input.focus.in_doubt {
+        p.input.focus.in_doubt = true
+        p.frames.wanted = true
+    }
+}
+
+// After a layout: an element that can't have the focus any more gives it up, in a task of its own.
+fn (p: mut Page)->judge_focus() {
+    if !p.input.focus.in_doubt {
+        return
+    }
+    p.input.focus.in_doubt = false
+    if p.input.focus.node == 0 {
+        return
+    }
+    p->ensure_style()
+    if !p.is_focusable(p.input.focus.node) {
+        p.timers->add_step(p.clock.time(), Task{ step: STEP_FOCUS_LOST, .. })
+    }
+}
+
+fn (p: mut Page)->drop_lost_focus(vm: mut jsvm::Vm) {
+    p->ensure_style()
+    let node: u32 = p.input.focus.node
+    if node != 0 && !p.is_focusable(node) {
+        p->clear_focus(mut vm)
+    }
+}
+
+// An attribute of the focused element, or of the `fieldset` around it, may take the focus at once.
+fn (p: mut Page)->focus_attribute_changed(vm: mut jsvm::Vm, node: u32, name: u32) {
+    let focused: u32 = p.input.focus.node
+    if focused == 0 {
+        return
+    }
+    if name == names::DISABLED {
+        let is_own: bool = node == focused || p.dom.is_html(node, names::FIELDSET)
+        if is_own && p.dom.contains_deep(node, focused) && css::is_disabled(p.dom, focused) {
+            p->html_or_svg_element_blur(mut vm, focused)
+        }
+        return
+    }
+    if name != names::HIDDEN && name != names::CONTENTEDITABLE && name != names::TABINDEX {
+        return
+    }
+    if p.adjusted_focus(p.dom.root(node)) != node {
+        return
+    }
+    if name == names::HIDDEN {
+        if p.dom.has_attribute(node, names::HIDDEN) {
+            p->html_or_svg_element_blur(mut vm, node)
+        }
+        return
+    }
+    p->ensure_style()
+    if p.is_focusable(node) || (name == names::TABINDEX && p.focusable_area(node) != 0) {
+        return
+    }
+    p->html_or_svg_element_blur(mut vm, node)
+}
+
+// Before the callbacks of each frame.
+fn (p: mut Page)->settle_focus(vm: mut jsvm::Vm) {
+    if p.input.focus.is_changed {
+        p.input.focus.is_changed = false
+        let node: u32 = p.focused_field()
+        if node != 0 {
+            p->reveal_focus(mut vm, node)
+        }
+    }
+    p->flush_autofocus(mut vm)
+}

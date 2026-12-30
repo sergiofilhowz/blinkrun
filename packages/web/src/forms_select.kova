@@ -1,0 +1,713 @@
+import dom
+import dom::names
+import jsvm
+import std::math
+
+// `<select>` and its options: which are chosen, and the members of both and of `select.options`.
+//
+// A select is settled once its options hold what is chosen themselves; one that no change ever
+// reached (in a tree without a page) is read from the attributes each time.
+
+// Whether an element between an option and a select keeps them apart.
+fn (p: Page).blocks_options(node: u32) bool {
+    return (
+        p.dom.is_html(node, names::DATALIST)
+        || p.dom.is_html(node, names::OPTION)
+        || p.dom.is_html(node, names::HR)
+        || p.is_select(node)
+    )
+}
+
+// The select an option belongs to, 0 for none.
+pub fn (p: Page).select_of(option: u32) u32 {
+    var groups: u32 = 0
+    var at: u32 = p.dom.node(option).parent
+    for at != 0 {
+        if p.is_select(at) {
+            return at
+        }
+        if p.blocks_options(at) {
+            return 0
+        }
+        if p.dom.is_html(at, names::OPTGROUP) {
+            groups += 1
+            if groups > 1 {
+                return 0
+            }
+        }
+        at = p.dom.node(at).parent
+    }
+    return 0
+}
+
+pub fn (p: Page).gather_options(select: u32, out: mut List<u32>) {
+    var at: u32 = p.dom.next_in_tree(select, select)
+    for at != 0 {
+        if p.is_option(at) && p.select_of(at) == select {
+            out->push(at)
+        }
+        if p.dom.is_element(at) && p.blocks_options(at) {
+            at = p.dom.next_after(at, select)
+        } else {
+            at = p.dom.next_in_tree(at, select)
+        }
+    }
+}
+
+pub fn (p: Page).options_of(select: u32) List<u32> {
+    var out = List<u32>.new()
+    p.gather_options(select, mut out)
+    return out
+}
+
+pub fn (p: Page).is_multiple(select: u32) bool {
+    return p.dom.has_attribute(select, names::MULTIPLE)
+}
+
+// How many rows it shows as its attribute says, 0 without one.
+fn (p: Page).select_size(select: u32) u32 {
+    return whole_number(p.dom.attribute(select, names::SIZE) ?? "") ?? 0
+}
+
+// Whether it shows one line that opens a list, rather than the list. One that takes several has to
+// ask for the line.
+pub fn (p: Page).is_menu(select: u32) bool {
+    let size: u32 = p.select_size(select)
+    return size == 1 || (size == 0 && !p.is_multiple(select))
+}
+
+// What the option says of itself.
+fn (p: Page).option_marked(option: u32) bool {
+    let state: ?Control = p.control(option)
+    if state != null {
+        return state.checked
+    }
+    return p.dom.has_attribute(option, names::SELECTED)
+}
+
+pub fn (p: Page).option_selected(option: u32) bool {
+    let select: u32 = p.select_of(option)
+    if select == 0 || p.is_multiple(select) || p.input.controls.contains(select) {
+        return p.option_marked(option)
+    }
+    return p.chosen_option(select) == option
+}
+
+// The first chosen option, 0 for none.
+pub fn (p: Page).chosen_option(select: u32) u32 {
+    let all: List<u32> = p.options_of(select)
+    if p.is_multiple(select) || p.input.controls.contains(select) {
+        for option in all {
+            if p.option_marked(option) {
+                return option
+            }
+        }
+        return 0
+    }
+    return p.option_by_default(select, all)
+}
+
+// Of a select with one choice: the last that is marked, else the first that can be chosen.
+fn (p: Page).option_by_default(select: u32, all: []u32) u32 {
+    var last: u32 = 0
+    var first: u32 = 0
+    for option in all {
+        if p.option_marked(option) {
+            last = option
+        }
+        if first == 0 && !p.is_off(option) {
+            first = option
+        }
+    }
+    if last == 0 && p.select_size(select) <= 1 {
+        return first
+    }
+    return last
+}
+
+// Has an option chosen or not, without a look at the others.
+fn (p: mut Page)->mark_option(option: u32, on: bool) {
+    if p.option_marked(option) != on || !p.input.controls.contains(option) {
+        p->touch(option).checked = on
+    }
+}
+
+// Options came or went: a new one that is marked wins, and without any the first one that can is
+// chosen.
+fn (p: mut Page)->settle_select(select: u32) {
+    if !p.is_select(select) {
+        return
+    }
+    let all: List<u32> = p.options_of(select)
+    let settled: bool = p.input.controls.contains(select)
+    var arrived: u32 = 0
+    var is_new: bool = !settled || usize(p->touch(select).end) != all.len()
+    for option in all {
+        let state: ?Control = p.control(option)
+        if state == null || state.owner != select {
+            is_new = true
+            if p.option_marked(option) && (arrived == 0 || !p.is_multiple(select)) {
+                arrived = option
+            }
+            p->touch(option).owner = select
+        }
+    }
+    let it: mut Control = mut p->touch(select)
+    it.end = u32(all.len())
+    if !p.is_multiple(select) {
+        var chosen: u32 = arrived
+        if chosen == 0 {
+            chosen = p.option_by_default(select, all)
+            if chosen != 0 && !is_new && !p.option_marked(chosen) {
+                // Nothing came or went: what a script cleared stays so.
+                chosen = 0
+            }
+        }
+        for option in all {
+            p->mark_option(option, option == chosen)
+        }
+    }
+    p->refresh_select(select, all)
+    if arrived != 0 {
+        p->option_was_chosen(select, arrived, !p.is_multiple(select))
+    }
+}
+
+// Settles a select before a change by script or user.
+fn (p: mut Page)->settled(select: u32) {
+    if !p.input.controls.contains(select) || p.input.stale_selects.contains(select) {
+        p->settle_select(select)
+    }
+}
+
+fn (p: mut Page)->refresh_select(select: u32, all: []u32) {
+    for option in all {
+        p->refresh_control(option)
+    }
+    p->refresh_control(select)
+    if p.is_menu(select) && p.view.contents.values.get(select) != p.shown_text(select) {
+        p->field_changed(select)
+    }
+}
+
+// Chooses an option, 0 for none; `alone` unchooses the others. No events.
+pub fn (p: mut Page)->choose_option(select: u32, option: u32, alone: bool, by_hand: bool) {
+    p->settled(select)
+    let all: List<u32> = p.options_of(select)
+    for other in all {
+        if other == option {
+            let it: mut Control = mut p->touch(other)
+            it.checked = true
+            if by_hand {
+                it.dirty_checked = true
+            }
+        } else if alone {
+            p->mark_option(other, false)
+        }
+    }
+    p->refresh_select(select, all)
+}
+
+// Marks a select to choose its default again.
+fn (p: mut Page)->choose_default(select: u32) {
+    p->touch(select).end = 0xFFFF_FFFF
+    p->settle_select(select)
+}
+
+fn (p: mut Page)->select_multiple_changed(select: u32, was_multiple: bool) {
+    if was_multiple == p.is_multiple(select) {
+        return
+    }
+    p->settled(select)
+    for option in p.options_of(select) {
+        if p.option_marked(option) {
+            // The first of many stays.
+            p->choose_option(select, option, true, false)
+            return
+        }
+    }
+    p->choose_default(select)
+}
+
+// A list became a menu, which always has a choice.
+fn (p: mut Page)->choose_if_none(select: u32) {
+    if !p.is_menu(select) {
+        return
+    }
+    p->settled(select)
+    for option in p.options_of(select) {
+        if p.option_marked(option) {
+            return
+        }
+    }
+    p->choose_default(select)
+}
+
+// The attribute `selected` came or went.
+fn (p: mut Page)->option_default_changed(option: u32) {
+    let state: ?Control = p.control(option)
+    if state == null || state.dirty_checked {
+        return
+    }
+    p->put_selected(option, p.dom.has_attribute(option, names::SELECTED))
+}
+
+// `option.selected = on`.
+fn (p: mut Page)->put_selected(option: u32, on: bool) {
+    let select: u32 = p.select_of(option)
+    if select == 0 {
+        p->touch(option).checked = on
+        p->refresh_control(option)
+        return
+    }
+    p->settled(select)
+    if p.option_marked(option) == on {
+        return
+    }
+    if on {
+        let alone: bool = !p.is_multiple(select)
+        p->choose_option(select, option, alone, false)
+        p->option_was_chosen(select, option, alone)
+        return
+    }
+    p->touch(option).checked = false
+    if p.is_menu(select) {
+        p->choose_default(select)
+    } else {
+        p->refresh_select(select, p.options_of(select))
+        p->option_was_chosen(select, 0, false)
+    }
+}
+
+// ---- texts of an option ------------------------------------------------------------------------------------
+
+// The text of an option, spaces collapsed, scripts of HTML and SVG left out.
+pub fn (p: Page).option_text(option: u32) String {
+    var out = ""
+    var at: u32 = p.dom.next_in_tree(option, option)
+    for at != 0 {
+        if p.dom.is_text(at) {
+            dom::append_joined(mut out, p.dom.node(at).data)
+        }
+        let it: dom::Node = p.dom.node(at)
+        let is_script: bool = (
+            it.kind == dom::NodeKind.Element
+            && it.name == names::SCRIPT
+            && (it.namespace == dom::Namespace.Html || it.namespace == dom::Namespace.Svg)
+        )
+        if is_script {
+            at = p.dom.next_after(at, option)
+        } else {
+            at = p.dom.next_in_tree(at, option)
+        }
+    }
+    return collapse_spaces(out)
+}
+
+// An attribute of an option. One of the same name in a namespace is another.
+fn (p: Page).option_word(option: u32, name: u32) ?String in p {
+    for it in p.dom.node(option).attributes {
+        if it.name == name && it.namespace == 0 {
+            return it.value
+        }
+    }
+    return null
+}
+
+pub fn (p: Page).option_value(option: u32) String {
+    let value: ?String = p.option_word(option, names::VALUE)
+    if value != null {
+        return value.clone()
+    }
+    return p.option_text(option)
+}
+
+pub fn (p: Page).option_label(option: u32) String {
+    let label: String = p.option_word(option, names::LABEL) ?? ""
+    if label != "" {
+        return label.clone()
+    }
+    return p.option_text(option)
+}
+
+// ---- HTMLOptionElement ----------------------------------------------------------------------------------
+
+pub fn (p: Page).html_option_element_form(this: dom::NodeId) dom::NodeId {
+    return p.form_of(this)
+}
+
+pub fn (p: Page).html_option_element_label(this: dom::NodeId) String {
+    let label: ?String = p.option_word(this, names::LABEL)
+    if label != null {
+        return label.clone()
+    }
+    return p.option_text(this)
+}
+
+pub fn (p: Page).html_option_element_value(this: dom::NodeId) String {
+    return p.option_value(this)
+}
+
+pub fn (p: Page).html_option_element_text(this: dom::NodeId) String {
+    return p.option_text(this)
+}
+
+pub fn (p: mut Page)->set_html_option_element_text(this: dom::NodeId, value: String) {
+    p->replace_children_with_text(this, value)
+}
+
+pub fn (p: Page).html_option_element_selected(this: dom::NodeId) bool {
+    return p.option_selected(this)
+}
+
+pub fn (p: mut Page)->set_html_option_element_selected(this: dom::NodeId, value: bool) {
+    let before: bool = p.option_selected(this)
+    let owned: bool = p.select_of(this) != 0
+    p->put_selected(this, value)
+    // Chromium leaves an option as its attribute has it when nothing changed.
+    if !owned || before != p.option_selected(this) {
+        p->touch(this).dirty_checked = true
+    }
+}
+
+pub fn (p: Page).html_option_element_index(this: dom::NodeId) i32 {
+    let select: u32 = p.select_of(this)
+    if select == 0 {
+        return 0
+    }
+    return i32(p.options_of(select).index_of(this) ?? 0)
+}
+
+// `new Option(text, value, defaultSelected, selected)`.
+fn (p: mut Page)->new_option(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let option: u32 = p.dom->create_element(p.document, dom::Namespace.Html, names::OPTION)
+    let text: jsvm::Value = vm.arg(args, 0)
+    if !text.is_undefined() {
+        let words: String = try p->value_text(mut vm, text, 0)
+        if words != "" {
+            let made: u32 = p.dom->create_text(p.document, own words)
+            p.dom->append(option, made)
+        }
+    }
+    let value: jsvm::Value = vm.arg(args, 1)
+    if !value.is_undefined() {
+        p.dom->set_attribute(option, names::VALUE, try p->value_text(mut vm, value, 0))
+    }
+    if vm.truthy(vm.arg(args, 2)) {
+        p.dom->set_attribute(option, names::SELECTED, "")
+    }
+    // The attribute has its say first.
+    p->changed(mut vm)
+    let it: mut Control = mut p->touch(option)
+    it.checked = vm.truthy(vm.arg(args, 3))
+    return p->wrap_node(mut vm, option)
+}
+
+// ---- HTMLSelectElement ----------------------------------------------------------------------------------
+
+pub fn (p: Page).html_select_element_form(this: dom::NodeId) dom::NodeId {
+    return p.form_of(this)
+}
+
+pub fn (p: Page).html_select_element_type(this: dom::NodeId) String {
+    if p.is_multiple(this) {
+        return "select-multiple"
+    }
+    return "select-one"
+}
+
+pub fn (p: mut Page)->html_select_element_options(this: dom::NodeId) u32 {
+    return p->live_list(CollectionKind.Options, this)
+}
+
+pub fn (p: mut Page)->html_select_element_selected_options(this: dom::NodeId) u32 {
+    return p->live_list(CollectionKind.SelectedOptions, this)
+}
+
+pub fn (p: Page).html_select_element_length(this: dom::NodeId) u32 {
+    return u32(p.options_of(this).len())
+}
+
+const MOST_OPTIONS: u32 = 100_000
+
+pub fn (p: mut Page)->set_html_select_element_length(this: dom::NodeId, value: u32) {
+    let all: List<u32> = p.options_of(this)
+    let now = u32(all.len())
+    if value > now {
+        if value > MOST_OPTIONS {
+            return
+        }
+        for _ in now..<value {
+            let document: u32 = p.dom.node(this).document
+            let made: u32 = p.dom->create_element(document, dom::Namespace.Html, names::OPTION)
+            p.dom->append(this, made)
+        }
+        return
+    }
+    for i in value..<now {
+        p.dom->remove(all[usize(i)])
+    }
+}
+
+pub fn (p: Page).html_select_element_item(this: dom::NodeId, index: u32) dom::NodeId {
+    return p.options_of(this).get(usize(index)) ?? 0
+}
+
+pub fn (p: mut Page)->html_select_element_named_item(this: dom::NodeId, name: String) dom::NodeId {
+    let list: u32 = p->live_list(CollectionKind.Options, this)
+    return p->html_collection_named(list, name)
+}
+
+pub fn (p: mut Page)->html_select_element_add(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    element: jsvm::Value,
+    before: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    let node: u32 = p.node_in(vm, element)
+    if node == 0 || !(p.is_option(node) || p.dom.is_html(node, names::OPTGROUP)) {
+        return p->fail_type(
+            mut vm,
+            where,
+            "The provided value is not of type '(HTMLOptGroupElement or HTMLOptionElement)'.",
+        )
+    }
+    var place: u32 = 0
+    if !before.is_nullish() {
+        place = p.node_in(vm, before)
+        if place == 0 {
+            let index: i32 = try p->value_i32(mut vm, before)
+            if index >= 0 {
+                place = p.options_of(this).get(usize(index)) ?? 0
+            }
+        }
+    }
+    let parent: u32
+    if place == 0 {
+        parent = this
+    } else {
+        parent = p.dom.node(place).parent
+        if place == node {
+            return
+        }
+        if !p.dom.contains(this, place) || place == this {
+            return p->fail(
+                mut vm,
+                where,
+                "NotFoundError",
+                "The node before which the new node is to be inserted is not a child of this node.",
+            )
+        }
+    }
+    if p.dom.contains(node, parent) {
+        return p->fail(
+            mut vm,
+            where,
+            "HierarchyRequestError",
+            "The new child element contains the parent.",
+        )
+    }
+    try p->node_insert_before(mut vm, parent, node, place, where)
+}
+
+pub fn (p: mut Page)->html_select_element_remove(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    args: jsvm::Args,
+) !jsvm::Thrown {
+    if args.count == 0 {
+        p.dom->remove(this)
+        return
+    }
+    let index: i32 = try p->value_i32(mut vm, vm.arg(args, 0))
+    p->remove_option(this, index)
+}
+
+fn (p: mut Page)->remove_option(select: u32, index: i32) {
+    if index < 0 {
+        return
+    }
+    let option: ?u32 = p.options_of(select).get(usize(index))
+    if option != null {
+        p.dom->remove(option)
+    }
+}
+
+pub fn (p: Page).html_select_element_selected_index(this: dom::NodeId) i32 {
+    let chosen: u32 = p.chosen_option(this)
+    if chosen == 0 {
+        return -1
+    }
+    return i32(p.options_of(this).index_of(chosen) ?? 0)
+}
+
+pub fn (p: mut Page)->set_html_select_element_selected_index(this: dom::NodeId, value: i32) {
+    let option: u32
+    if value >= 0 {
+        option = p.options_of(this).get(usize(value)) ?? 0
+    } else {
+        option = 0
+    }
+    p->choose_option(this, option, true, true)
+    p->option_was_chosen(this, option, true)
+}
+
+pub fn (p: Page).html_select_element_value(this: dom::NodeId) String {
+    return p.field_value(this)
+}
+
+pub fn (p: mut Page)->set_html_select_element_value(this: dom::NodeId, value: String) {
+    var found: u32 = 0
+    for option in p.options_of(this) {
+        if p.option_value(option) == value {
+            found = option
+            break
+        }
+    }
+    p->choose_option(this, found, true, true)
+    p->option_was_chosen(this, found, true)
+}
+
+pub fn (p: mut Page)->html_select_element_labels(this: dom::NodeId) u32 {
+    return p->live_list(CollectionKind.Labels, this)
+}
+
+pub fn (p: mut Page)->html_select_element_show_picker(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    where: u32,
+) !jsvm::Thrown {
+    if p.is_off(this) {
+        return p->fail(
+            mut vm,
+            where,
+            "InvalidStateError",
+            "showPicker() cannot be used on immutable controls.",
+        )
+    }
+    if !p.has_activation() {
+        return p->fail(mut vm, where, "NotAllowedError", "showPicker() requires a user gesture.")
+    }
+    p->ensure_layout()
+    if !p.is_rendered(this) {
+        return p->fail(
+            mut vm,
+            where,
+            "NotSupportedError",
+            "showPicker() requires the select is rendered.",
+        )
+    }
+    p->use_activation()
+    p->open_select(this)
+}
+
+// `select[i] = option`.
+pub fn (p: mut Page)->set_html_select_element_item(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    index: u32,
+    value: jsvm::Value,
+) !jsvm::Thrown {
+    try p->put_option(mut vm, this, index, value)
+}
+
+fn (p: mut Page)->put_option(
+    vm: mut jsvm::Vm,
+    select: u32,
+    index: u32,
+    value: jsvm::Value,
+) !jsvm::Thrown {
+    if value.is_nullish() {
+        p->remove_option(select, i32(math::min(index, 0x7FFF_FFFF)))
+        return
+    }
+    let node: u32 = p.node_in(vm, value)
+    if node == 0 || !p.is_option(node) {
+        return vm->throw_type(
+            "Failed to set an indexed property [${index}] on 'HTMLOptionsCollection': parameter 2 is not of type 'HTMLOptionElement'.",
+        )
+    }
+    if index >= MOST_OPTIONS {
+        return
+    }
+    let all: List<u32> = p.options_of(select)
+    let now = u32(all.len())
+    if index > now {
+        p->set_html_select_element_length(select, index)
+    }
+    if index < now {
+        let old: u32 = all[usize(index)]
+        if old == node {
+            return
+        }
+        let parent: u32 = p.dom.node(old).parent
+        try p->node_insert_before(mut vm, parent, node, old, 0)
+        p.dom->remove(old)
+        return
+    }
+    try p->node_insert_before(mut vm, select, node, 0, 0)
+}
+
+// ---- HTMLOptionsCollection ------------------------------------------------------------------------------
+
+fn (p: Page).collection_root(list: u32) u32 {
+    return p.collections.slab.at(list).root
+}
+
+pub fn (p: mut Page)->html_options_collection_length(this: u32) u32 {
+    return p->node_list_length(this)
+}
+
+pub fn (p: mut Page)->set_html_options_collection_length(this: u32, value: u32) {
+    p->set_html_select_element_length(p.collection_root(this), value)
+}
+
+pub fn (p: mut Page)->html_options_collection_add(
+    vm: mut jsvm::Vm,
+    this: u32,
+    element: jsvm::Value,
+    before: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    try p->html_select_element_add(mut vm, p.collection_root(this), element, before, where)
+}
+
+pub fn (p: mut Page)->html_options_collection_remove(this: u32, index: i32) {
+    p->remove_option(p.collection_root(this), index)
+}
+
+pub fn (p: Page).html_options_collection_selected_index(this: u32) i32 {
+    return p.html_select_element_selected_index(p.collection_root(this))
+}
+
+pub fn (p: mut Page)->set_html_options_collection_selected_index(this: u32, value: i32) {
+    p->set_html_select_element_selected_index(p.collection_root(this), value)
+}
+
+pub fn (p: mut Page)->html_options_collection_item(this: u32, index: u32) dom::NodeId {
+    return p->node_list_item(this, index)
+}
+
+pub fn (p: mut Page)->set_html_options_collection_item(
+    vm: mut jsvm::Vm,
+    this: u32,
+    index: u32,
+    value: jsvm::Value,
+) !jsvm::Thrown {
+    try p->put_option(mut vm, p.collection_root(this), index, value)
+}
+
+pub fn (p: mut Page)->html_options_collection_named(this: u32, name: String) dom::NodeId {
+    return p->html_collection_named(this, name)
+}
+
+pub fn (p: mut Page)->html_options_collection_names(this: u32) List<String> {
+    return p->html_collection_names(this)
+}
+
+// ---- HTMLDataListElement ---------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->html_data_list_element_options(this: dom::NodeId) u32 {
+    return p->live_list(CollectionKind.DatalistOptions, this)
+}

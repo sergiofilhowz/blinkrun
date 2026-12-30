@@ -1,0 +1,15 @@
+anim ::first-line	rgb(255, 0, 0) 0
+trans ::first-line	rgb(0, 0, 0) rgb(255, 255, 255) 0
+anim ::first-letter	rgb(255, 0, 0) 0
+trans ::first-letter	rgb(0, 0, 0) rgb(255, 255, 255) 0
+anim ::selection	rgb(255, 0, 0) 0
+trans ::selection	rgb(0, 0, 0) rgb(255, 255, 255) 0
+anim ::backdrop	rgb(128, 128, 128) 1
+trans ::backdrop	rgb(0, 0, 0) rgb(128, 128, 128) 1
+anim ::marker	rgb(128, 128, 128) 1
+trans ::marker	rgb(0, 0, 0) rgb(128, 128, 128) 1
+anim ::before	rgb(128, 128, 128) 1
+trans ::before	rgb(0, 0, 0) rgb(128, 128, 128) 1
+then trans	rgb(128, 0, 0) 1
+then anim	rgb(0, 0, 0) 0
+then waapi	rgb(0, 0, 0) 0

@@ -1,0 +1,107 @@
+import dom
+import jsvm
+import net::url
+
+// `document.domain`: documents of different hosts of one site may look into each other once both
+// wrote the same there. Chromium ignores it for pages that are secure, unless their server sent
+// `Origin-Agent-Cluster: ?0`.
+
+pub fn (p: Page).window_origin_agent_cluster() bool {
+    return p.is_secure() && !p.data.is_with_site
+}
+
+// Whether the scripts of two documents may see into each other.
+fn (p: Page).is_open_to(other: Page) bool {
+    let here: ?String = p.data.domain
+    let there: ?String = other.data.domain
+    if here == null && there == null {
+        return p.origin.is_same(other.origin)
+    }
+    return (
+        here != null
+        && there != null
+        && here == there
+        && scheme_of(p.origin) == scheme_of(other.origin)
+    )
+}
+
+// A blank document has the origin of the one around it, with what that one wrote.
+fn (p: mut Page)->inherit_domain() {
+    if !p.has_parent || p.address.scheme() != "about" {
+        return
+    }
+    let around: ?Page = p.any_page(p.parent_frame)
+    if around != null && around.origin.is_same(p.origin) {
+        p.data.domain = around.data.domain.clone()
+    }
+}
+
+fn (p: Page).domain() String {
+    let written: ?String = p.data.domain
+    if written != null {
+        return written.clone()
+    }
+    return p.host()
+}
+
+fn (p: Page).host() String {
+    match p.origin {
+        url::Origin.Opaque => return ""
+        url::Origin.Tuple => return p.origin.host.clone()
+    }
+}
+
+fn scheme_of(origin: url::Origin) String {
+    match origin {
+        url::Origin.Opaque => return ""
+        url::Origin.Tuple => return origin.scheme.clone()
+    }
+}
+
+// Documents that scripts make are of the page's origin.
+pub fn (p: Page).document_domain(_: dom::NodeId) String {
+    return p.domain()
+}
+
+pub fn (p: mut Page)->set_document_domain(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    value: String,
+    where: u32,
+) !jsvm::Thrown {
+    let given: ?url::Url = url::Url.parse("http://${value}/", null)
+    let name: String
+    if given == null || value.contains(":") || value.contains("/") {
+        name = ""
+    } else {
+        name = given.hostname().clone()
+    }
+    let problem: String
+    if this != p.document || p.is_departed() {
+        problem = "A browsing context is required to set a domain."
+    } else if ((p.sandbox | p.data.denied) & SANDBOX_ORIGIN) != 0 {
+        problem = "Assignment is forbidden for sandboxed iframes."
+    } else if value == "" {
+        problem = "'' is an empty domain."
+    } else if name == "" {
+        problem = "'${value}' could not be parsed properly."
+    } else if name == p.domain() || name == p.host() {
+        problem = ""
+    } else if !p.domain().ends_with(".${name}") {
+        problem = "'${value}' is not a suffix of '${p.domain()}'."
+    } else if url::is_public_suffix(name) {
+        problem = "'${value}' is a top-level domain."
+    } else {
+        problem = ""
+    }
+    if problem != "" {
+        return p->fail(mut vm, where, "SecurityError", problem)
+    }
+    if p.window_origin_agent_cluster() {
+        p->warn(
+            "document.domain mutation is ignored because the surrounding agent cluster is origin-keyed.",
+        )
+        return
+    }
+    p.data.domain = name.clone()
+}

@@ -1,0 +1,603 @@
+import jsvm
+import std::math
+
+// `navigator.storage.getDirectory()`: the files and folders of an origin, in memory like all that a
+// context keeps. What stands here are the store and what lib/files.js asks of it; the classes are
+// there.
+
+pub struct FileStore {
+    nodes: List<FileNode> = List<FileNode>.new(),
+    opens: List<FileOpen> = List<FileOpen>.new(),
+    watches: List<FileWatch> = List<FileWatch>.new(),
+    notes: List<FileNote> = List<FileNote>.new(),
+}
+
+// A file or a folder. The root of an origin has none: it is always there.
+struct FileNode {
+    origin: String,
+    // The names on the way from the root, with slashes between them.
+    path: String,
+    is_folder: bool,
+    bytes: List<u8> = List<u8>.new(),
+    // In milliseconds since 1970.
+    modified: f64,
+    // Another one after every change, so that a `File` knows whether it still holds what is there.
+    revision: u32,
+}
+
+// Who works on a file, and what else may be done with it meanwhile.
+struct FileOpen {
+    id: u32,
+    document: u32,
+    origin: String,
+    path: String,
+    // The mode of a stream or of a handle that waits: only equal ones go together, and not all of
+    // these.
+    mode: String,
+    // What a stream wrote: it becomes the file when the stream closes.
+    draft: List<u8> = List<u8>.new(),
+    // Whether the file is another when the stream closes.
+    has_changed: bool = false,
+}
+
+struct FileWatch {
+    id: u32,
+    document: u32,
+    origin: String,
+    path: String,
+    is_folder: bool,
+    deep: bool,
+}
+
+// What a `FileSystemObserver` in the document `to` is to be told.
+pub struct FileNote {
+    pub to: u32,
+    pub watch: u32,
+    pub kind: String,
+    pub path: String,
+    pub from: ?String = null,
+    pub is_folder: bool = false,
+}
+
+// Which file a `File` was taken from.
+pub struct FileSource {
+    pub origin: String,
+    pub path: String,
+    pub revision: u32,
+}
+
+pub const STEP_FILE_NOTE: u32 = 2032
+
+pub const STEP_FILE_FREE: u32 = 2036
+
+const FILE_MISSING: String = "NotFoundError"
+
+const FILE_MISMATCH: String = "TypeMismatchError"
+
+const FILE_LOCKED: String = "NoModificationAllowedError"
+
+const FILE_REFUSED: String = "InvalidModificationError"
+
+const FILE_TOO_BIG: String = "QuotaExceededError"
+
+// No file grows beyond this, which is far less than Chromium's quota.
+const FILE_LIMIT: f64 = 1_073_741_824.0
+
+// ---- the store -------------------------------------------------------------------------------------------------------
+
+fn (s: FileStore).find(origin: String, path: String) ?usize {
+    for i, node in s.nodes {
+        if node.path == path && node.origin == origin {
+            return i
+        }
+    }
+    return null
+}
+
+fn (s: FileStore).has_folder(origin: String, path: String) bool {
+    if path == "" {
+        return true
+    }
+    let at: ?usize = s.find(origin, path)
+    return at != null && s.nodes[at].is_folder
+}
+
+// The folder that a place is in.
+fn folder_of(path: String) String {
+    let cut: ?usize = path.last_index_of("/")
+    if cut == null {
+        return ""
+    }
+    return path[0..<cut].clone()
+}
+
+// Whether a place is below a folder, at any depth.
+fn is_below(path: String, folder: String) bool {
+    return folder == "" || path.starts_with("${folder}/")
+}
+
+fn (s: FileStore).is_busy(origin: String, path: String) bool {
+    for open in s.opens {
+        if open.origin == origin && (open.path == path || is_below(open.path, path)) {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether a file may be opened in a mode beside what is open.
+fn (s: FileStore).is_free(origin: String, path: String, mode: String) bool {
+    for open in s.opens {
+        if open.origin != origin || open.path != path {
+            continue
+        }
+        if open.mode != mode || mode == "exclusive" || mode == "readwrite" {
+            return false
+        }
+    }
+    return true
+}
+
+fn (s: FileStore).open_at(id: f64) ?usize {
+    for i, open in s.opens {
+        if f64(open.id) == id {
+            return i
+        }
+    }
+    return null
+}
+
+// Bytes of an origin's files, roughly as Chromium counts them.
+fn (s: FileStore).usage(origin: String) usize {
+    var bytes: usize = 0
+    for node in s.nodes {
+        if node.origin == origin {
+            bytes += 512 + node.path.len() + node.bytes.len()
+        }
+    }
+    return bytes
+}
+
+// ---- telling who watches ----------------------------------------------------------------------------------------------
+
+fn (w: FileWatch).sees(path: String) bool {
+    if path == w.path {
+        return true
+    }
+    return w.is_folder && is_below(path, w.path) && (w.deep || folder_of(path) == w.path)
+}
+
+fn (s: mut FileStore)->tell(
+    origin: String,
+    kind: String,
+    path: String,
+    from: ?String,
+    folder: bool,
+) {
+    for i in (0..<s.watches.len()).reversed() {
+        let watch: FileWatch = s.watches[i]
+        if watch.origin != origin {
+            continue
+        }
+        let sees: bool = watch.sees(path)
+        let saw: bool = from != null && watch.sees(from)
+        if !sees && !saw {
+            continue
+        }
+        var note = FileNote{
+            to: watch.document,
+            watch: watch.id,
+            kind: kind.clone(),
+            path: path.clone(),
+            is_folder: folder,
+            ..
+        }
+        if sees && saw {
+            note.from = from.clone()
+        } else if from != null {
+            // It came from where this one doesn't look, or went there.
+            if sees {
+                note.kind = "appeared"
+            } else {
+                note.kind = "disappeared"
+                note.path = from.clone()
+            }
+        }
+        let ends: bool = note.kind == "disappeared" && note.path == watch.path
+        var last: FileNote = note.clone()
+        s.notes->push(own note)
+        if ends {
+            last.kind = "errored"
+            s.notes->push(own last)
+            s.watches->remove_at(i)
+        }
+    }
+}
+
+fn (p: mut Page)->send_file_notes() {
+    if p.shared.files.notes.len() == 0 {
+        return
+    }
+    let number: u32 = p->page_number()
+    let notes: List<FileNote> = p.shared.files.notes.clone()
+    p.shared.files.notes->clear()
+    for note in notes {
+        if note.to == number {
+            p->take_file_note(note)
+        } else {
+            p.shared.mail->push(Letter.File{ to: note.to, note: note.clone() })
+        }
+    }
+}
+
+fn (p: mut Page)->take_file_note(note: FileNote) {
+    p.data.file_notes->push(note.clone())
+    p->post(STEP_FILE_NOTE, 0, 0, jsvm::UNDEFINED)
+}
+
+fn (p: mut Page)->hear_file(vm: mut jsvm::Vm) {
+    let note: ?FileNote = p.data.file_notes->pop_first()
+    if note == null {
+        return
+    }
+    let from: jsvm::Value
+    let old: ?String = note.from
+    if old == null {
+        from = jsvm::NULL
+    } else {
+        from = vm->string(old)
+    }
+    let told: [5]jsvm::Value = [
+        jsvm::Value.count(usize(note.watch)),
+        vm->string(note.kind),
+        vm->string(note.path),
+        from,
+        jsvm::Value.boolean(note.is_folder),
+    ]
+    let done: jsvm::Value!jsvm::Thrown = p->call_library(mut vm, "files.js", "heard", told)
+    if done.error != null {
+        p->report_thrown(mut vm, done.error)
+    }
+}
+
+// The document goes, and with it what it had open.
+fn (p: mut Page)->leave_files() {
+    let number: u32 = p.data.number
+    if number == 0 {
+        return
+    }
+    p.shared.files.opens->keep_where(fn(it: FileOpen) bool {
+        return it.document != number
+    })
+    p.shared.files.watches->keep_where(fn(it: FileWatch) bool {
+        return it.document != number
+    })
+}
+
+// ---- `navigator.storage.getDirectory()` ---------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->storage_manager_get_directory(vm: mut jsvm::Vm) jsvm::Value!jsvm::Thrown {
+    if p.origin.is_opaque() {
+        let text: String
+        if p.is_worker() {
+            text = "Storage directory access is denied."
+        } else {
+            text = "Storage directory access is denied because the context is sandboxed and lacks the 'allow-same-origin' flag."
+        }
+        let reason: jsvm::Value = p->dom_exception(mut vm, "SecurityError", text)
+        return vm->throw_value(reason)
+    }
+    let root: jsvm::Value = try p->call_library(mut vm, "files.js", "root", [])
+    return p->promise_soon(mut vm, root)
+}
+
+// Nobody is there to choose: as when a person closes the dialog.
+fn (p: mut Page)->nobody_picks(vm: mut jsvm::Vm, where: u32) jsvm::Value!jsvm::Thrown {
+    return p->fail(mut vm, where, "AbortError", "The user aborted a request.")
+}
+
+pub fn (p: mut Page)->window_show_directory_picker(
+    vm: mut jsvm::Vm,
+    _: DirectoryPickerOptions,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    return try p->nobody_picks(mut vm, where)
+}
+
+pub fn (p: mut Page)->window_show_open_file_picker(
+    vm: mut jsvm::Vm,
+    _: OpenFilePickerOptions,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    return try p->nobody_picks(mut vm, where)
+}
+
+pub fn (p: mut Page)->window_show_save_file_picker(
+    vm: mut jsvm::Vm,
+    _: SaveFilePickerOptions,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    return try p->nobody_picks(mut vm, where)
+}
+
+// ---- what lib/files.js asks ----------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->internals_soon(
+    vm: mut jsvm::Vm,
+    value: jsvm::Value,
+    fails: bool,
+) jsvm::Value {
+    let promise: jsvm::Value = vm->promise()
+    let how: u32
+    if fails {
+        how = REJECTS
+    } else {
+        how = 0
+    }
+    p->post(STEP_SETTLE, how, 0, vm->array([promise, value]))
+    return promise
+}
+
+pub fn (_: Page).internals_is_bytes(vm: jsvm::Vm, value: jsvm::Value) bool {
+    return vm.is_array_buffer(value) || vm.typed_array_kind(value) != null
+}
+
+pub fn (p: mut Page)->internals_file_find(
+    vm: mut jsvm::Vm,
+    path: String,
+    folder: bool,
+    create: bool,
+) jsvm::Value {
+    let origin: String = p.origin.serialize()
+    if !p.shared.files.has_folder(origin, folder_of(path)) {
+        return vm->string(FILE_MISSING)
+    }
+    let at: ?usize = p.shared.files.find(origin, path)
+    if at != null {
+        if p.shared.files.nodes[at].is_folder != folder {
+            return vm->string(FILE_MISMATCH)
+        }
+        return jsvm::NULL
+    }
+    if !create {
+        return vm->string(FILE_MISSING)
+    }
+    p->add_file(origin, path, folder)
+    p->send_file_notes()
+    return jsvm::NULL
+}
+
+fn (p: mut Page)->add_file(origin: String, path: String, folder: bool) {
+    let revision: u32 = p.shared->take_id()
+    p.shared.files.nodes->push(
+        FileNode{
+            origin: origin.clone(),
+            path: path.clone(),
+            is_folder: folder,
+            modified: math::floor(p.clock.time()),
+            revision: revision,
+            ..
+        },
+    )
+    p.shared.files->tell(origin, "appeared", path, null, folder)
+}
+
+// From the last name to the first, as Chromium gives them.
+pub fn (p: Page).internals_file_names(vm: mut jsvm::Vm, path: String) jsvm::Value {
+    let origin: String = p.origin.serialize()
+    if !p.shared.files.has_folder(origin, path) {
+        return vm->string(FILE_MISSING)
+    }
+    var names = List<String>.new()
+    var folders = List<String>.new()
+    for node in p.shared.files.nodes {
+        if node.origin == origin && node.path != "" && folder_of(node.path) == path {
+            let name: String = last_name(node.path)
+            if node.is_folder {
+                folders->push(name.clone())
+            }
+            names->push(own name)
+        }
+    }
+    names->sort()
+    var out = List<jsvm::Value>.new()
+    for i in (0..<names.len()).reversed() {
+        out->push(vm->string(names[i]))
+        out->push(jsvm::Value.boolean(folders.contains(names[i])))
+    }
+    return vm->array(out)
+}
+
+fn last_name(path: String) String {
+    let cut: ?usize = path.last_index_of("/")
+    if cut == null {
+        return path.clone()
+    }
+    return path[(cut + 1)..<path.len()].clone()
+}
+
+pub fn (p: mut Page)->internals_file_remove(vm: mut jsvm::Vm, path: String, all: bool) jsvm::Value {
+    let origin: String = p.origin.serialize()
+    if p.shared.files.is_busy(origin, path) {
+        return vm->string(FILE_LOCKED)
+    }
+    if path != "" && p.shared.files.find(origin, path) == null {
+        return vm->string(FILE_MISSING)
+    }
+    // What is below goes first, and those who watch hear of each.
+    var gone = List<String>.new()
+    for node in p.shared.files.nodes {
+        if node.origin == origin && node.path != path && is_below(node.path, path) {
+            gone->push(node.path.clone())
+        }
+    }
+    // The root is emptied without asking.
+    if gone.len() > 0 && !all && path != "" {
+        return vm->string(FILE_REFUSED)
+    }
+    gone->sort()
+    gone->reverse()
+    if path != "" {
+        gone->push(path.clone())
+    }
+    for one in gone {
+        let at: ?usize = p.shared.files.find(origin, one)
+        if at != null {
+            let node: FileNode = p.shared.files.nodes->remove_at(at)
+            p.shared.files->tell(origin, "disappeared", one, null, node.is_folder)
+        }
+    }
+    p->occupy(path)
+    p->send_file_notes()
+    return jsvm::NULL
+}
+
+// Moving and removing are done at once here, but nobody else gets the file before the script hears
+// so: this task comes right before that one.
+fn (p: mut Page)->occupy(path: String) {
+    let id: u32 = p->open_file(path, "exclusive", List<u8>.new(), false)
+    p->post(STEP_FILE_FREE, id, 0, jsvm::UNDEFINED)
+}
+
+fn (p: mut Page)->free_file(id: u32) {
+    let at: ?usize = p.shared.files.open_at(f64(id))
+    if at != null {
+        p.shared.files.opens->remove_at(at)
+    }
+}
+
+pub fn (p: mut Page)->internals_file_move(vm: mut jsvm::Vm, path: String, to: String) jsvm::Value {
+    let origin: String = p.origin.serialize()
+    if p.shared.files.is_busy(origin, path) {
+        return vm->string(FILE_LOCKED)
+    }
+    let at: ?usize = p.shared.files.find(origin, path)
+    if at == null || !p.shared.files.has_folder(origin, folder_of(to)) {
+        return vm->string(FILE_MISSING)
+    }
+    if path == to {
+        return jsvm::NULL
+    }
+    p.shared.files.nodes[at].path = to.clone()
+    for i in 0..<p.shared.files.nodes.len() {
+        let other: FileNode = p.shared.files.nodes[i]
+        if i == at || other.path != to || other.origin != origin {
+            continue
+        }
+        // Something is there: a file gives way, unless somebody works on it.
+        let is_folder: bool = other.is_folder
+        if is_folder || p.shared.files.is_busy(origin, to) {
+            p.shared.files.nodes[at].path = path.clone()
+            if is_folder {
+                return vm->string(FILE_REFUSED)
+            }
+            return vm->string(FILE_LOCKED)
+        }
+        p.shared.files.nodes->remove_at(i)
+        break
+    }
+    p.shared.files->tell(origin, "moved", to, path.clone(), false)
+    p->occupy(path)
+    p->occupy(to)
+    p->send_file_notes()
+    return jsvm::NULL
+}
+
+pub fn (p: mut Page)->internals_file_snapshot(vm: mut jsvm::Vm, path: String) jsvm::Value {
+    let origin: String = p.origin.serialize()
+    let at: ?usize = p.shared.files.find(origin, path)
+    if at == null {
+        return vm->string(FILE_MISSING)
+    }
+    let name: String = last_name(path)
+    var sources = List<FileSource>.new()
+    // Where there is nothing to read, nothing can go wrong.
+    if p.shared.files.nodes[at].bytes.len() > 0 {
+        sources->push(
+            FileSource{
+                origin: origin.clone(),
+                path: path.clone(),
+                revision: p.shared.files.nodes[at].revision,
+            },
+        )
+    }
+    let made: u32 = p->add_blob(
+        BlobState{
+            bytes: p.shared.files.nodes[at].bytes.clone(),
+            mime: type_of_name(name),
+            name: name.clone(),
+            modified: p.shared.files.nodes[at].modified,
+            sources: own sources,
+            ..
+        },
+    )
+    return p->wrap_blob(mut vm, made)
+}
+
+// Why nobody may read a blob any more: a file that it was taken from changed or went since. Null
+// when all is well.
+fn (p: Page).fault_of(blob: BlobState) ?String {
+    for source in blob.sources {
+        let at: ?usize = p.shared.files.find(source.origin, source.path)
+        if at == null {
+            return "NotFoundError"
+        }
+        if p.shared.files.nodes[at].revision != source.revision {
+            return "NotReadableError"
+        }
+    }
+    return null
+}
+
+// A promise that says so, null when the blob can be read.
+fn (p: mut Page)->refuse_stale(vm: mut jsvm::Vm, blob: u32) ?jsvm::Value {
+    let fault: ?String = p.fault_of(p.data.blobs.at(blob))
+    if fault == null {
+        return null
+    }
+    let error: jsvm::Value = p->stale_error(mut vm, fault)
+    return p->internals_soon(mut vm, error, true)
+}
+
+fn (p: mut Page)->stale_error(vm: mut jsvm::Vm, fault: String) jsvm::Value {
+    let text: String
+    if fault == "NotFoundError" {
+        text = "A requested file or directory could not be found at the time an operation was processed."
+    } else {
+        text = "The requested file could not be read, typically due to permission problems that have occurred after a reference to a file was acquired."
+    }
+    return p->dom_exception(mut vm, fault, text)
+}
+
+// ---- watching -----------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->internals_file_watch(
+    vm: mut jsvm::Vm,
+    path: String,
+    folder: bool,
+    deep: bool,
+) jsvm::Value {
+    let origin: String = p.origin.serialize()
+    if path != "" && p.shared.files.find(origin, path) == null {
+        return vm->string(FILE_MISSING)
+    }
+    let id: u32 = p.shared->take_id()
+    let document: u32 = p->page_number()
+    p.shared.files.watches->push(
+        FileWatch{
+            id: id,
+            document: document,
+            origin: own origin,
+            path: path.clone(),
+            is_folder: folder,
+            deep: deep,
+        },
+    )
+    return jsvm::Value.count(usize(id))
+}
+
+pub fn (p: mut Page)->internals_file_unwatch(watch: f64) {
+    p.shared.files.watches->keep_where(fn(it: FileWatch) bool {
+        return f64(it.id) != watch
+    })
+}

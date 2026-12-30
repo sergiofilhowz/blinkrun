@@ -1,0 +1,207 @@
+import dom
+
+// What an element is in that its tree doesn't tell: under the pointer, focused, checked, modal… One
+// word of bits by node, filled by whoever runs the page. An empty table is right for a tree without
+// a page.
+
+pub const STATE_HOVER: u32 = 1
+pub const STATE_ACTIVE: u32 = 2
+pub const STATE_FOCUS: u32 = 4
+pub const STATE_FOCUS_VISIBLE: u32 = 8
+pub const STATE_FOCUS_WITHIN: u32 = 0x10
+pub const STATE_TARGET: u32 = 0x20
+// Form controls. They count only with `STATE_FORM_KNOWN`; without it they are read from the
+// attributes.
+pub const STATE_CHECKED: u32 = 0x40
+pub const STATE_INDETERMINATE: u32 = 0x80
+pub const STATE_PLACEHOLDER_SHOWN: u32 = 0x100
+pub const STATE_INVALID: u32 = 0x200
+pub const STATE_OUT_OF_RANGE: u32 = 0x400
+pub const STATE_FORM_KNOWN: u32 = 0x800
+pub const STATE_USER_INVALID: u32 = 0x1000
+pub const STATE_USER_VALID: u32 = 0x2000
+pub const STATE_AUTOFILL: u32 = 0x4000
+pub const STATE_MODAL: u32 = 0x8000
+pub const STATE_POPOVER_OPEN: u32 = 0x10000
+pub const STATE_FULLSCREEN: u32 = 0x20000
+// A `select` or a picker that shows its list; `details` and `dialog` are read from their attribute.
+pub const STATE_OPEN: u32 = 0x40000
+// A custom element that was defined.
+pub const STATE_DEFINED: u32 = 0x80000
+pub const STATE_VISITED: u32 = 0x100000
+// Of parts of controls, which the engine finds itself: `Style.is_drawn_by_browser` of the control.
+const STATE_DRAWN: u32 = 0x400000
+// The same: the control's `list` names a `datalist`.
+const STATE_HAS_LIST: u32 = 0x800000
+// The browser slides the container of a range from left to right, or from top to bottom.
+const STATE_SLIDES_ACROSS: u32 = 0x1000000
+const STATE_SLIDES_DOWN: u32 = 0x2000000
+// It is down by `appearance: slider-vertical` alone, which turns the container.
+const STATE_TURNED: u32 = 0x4000000
+// The document element while a view transition runs: `set_view_transition` sets it.
+pub const STATE_VIEW_TRANSITION: u32 = 0x8000000
+// Something below it fills the screen. The page sets it on all above, for `:root` scrolls no more
+// then.
+pub const STATE_FULLSCREEN_ANCESTOR: u32 = 0x200000
+
+pub struct NodeStates {
+    bits: List<u32>,
+    // Nodes whose bits changed since the style engine last looked.
+    pub changes: List<StateChange>,
+    // The names of `:state()`, atoms by node.
+    pub custom: Map<dom::NodeId, List<dom::Atom>>,
+    // The types of the view transition that runs, by document element.
+    view_types: Map<dom::NodeId, List<dom::Atom>>,
+    // What the mouse and the focus do to parts of controls and scroll bars, and the nodes where
+    // that changed.
+    parts: Map<dom::NodeId, List<PartState>>,
+    part_changes: List<dom::NodeId>,
+    // Whether the value of a control starts from the right, and the controls where that changed.
+    values_rtl: Map<dom::NodeId, bool>,
+    turned: List<dom::NodeId>,
+}
+
+struct PartState {
+    part: PseudoElement,
+    bits: u32,
+}
+
+pub struct StateChange {
+    pub node: dom::NodeId,
+    pub before: u32,
+}
+
+pub fn NodeStates.new() NodeStates {
+    return NodeStates{
+        bits: List<u32>.new(),
+        changes: List<StateChange>.new(),
+        custom: Map<dom::NodeId, List<dom::Atom>>.new(),
+        view_types: Map<dom::NodeId, List<dom::Atom>>.new(),
+        parts: Map<dom::NodeId, List<PartState>>.new(),
+        part_changes: List<dom::NodeId>.new(),
+        values_rtl: Map<dom::NodeId, bool>.new(),
+        turned: List<dom::NodeId>.new(),
+    }
+}
+
+pub fn (t: NodeStates).get(node: dom::NodeId) u32 {
+    if usize(node) < t.bits.len() {
+        return t.bits[usize(node)]
+    }
+    return 0
+}
+
+// Whether the element is in the top layer by what it is: a modal dialog, an open popover, what
+// fills the screen.
+fn (t: NodeStates).is_on_top(node: dom::NodeId) bool {
+    return (t.get(node) & (STATE_FULLSCREEN | STATE_MODAL | STATE_POPOVER_OPEN)) != 0
+}
+
+// Turns bits of a node on or off.
+pub fn (t: mut NodeStates)->set(node: dom::NodeId, mask: u32, on: bool) {
+    let before: u32 = t.get(node)
+    let after: u32
+    if on {
+        after = before | mask
+    } else {
+        after = before & ~mask
+    }
+    t->put(node, after)
+}
+
+// Gives a node all of its bits.
+pub fn (t: mut NodeStates)->put(node: dom::NodeId, bits: u32) {
+    let before: u32 = t.get(node)
+    if before == bits {
+        return
+    }
+    for t.bits.len() <= usize(node) {
+        t.bits->push(0)
+    }
+    t.bits[usize(node)] = bits
+    t.changes->push(StateChange{ node: node, before: before })
+}
+
+// The bits of a pseudo-element: `STATE_HOVER` for `::-webkit-slider-thumb:hover`.
+pub fn (t: NodeStates).of_part(node: dom::NodeId, part: PseudoElement) u32 {
+    if t.parts.len() == 0 {
+        return 0
+    }
+    let list: ?List<PartState> = t.parts.get(node)
+    if list == null {
+        return 0
+    }
+    for one in list {
+        if one.part == part {
+            return one.bits
+        }
+    }
+    return 0
+}
+
+// Turns bits of a pseudo-element on or off.
+pub fn (t: mut NodeStates)->set_part(node: dom::NodeId, part: PseudoElement, mask: u32, on: bool) {
+    let before: u32 = t.of_part(node, part)
+    let bits: u32 = pick(on, before | mask, before & ~mask)
+    if bits == before {
+        return
+    }
+    t.part_changes->push(node)
+    var list: List<PartState> = t.parts->remove(node) ?? List<PartState>.new()
+    list->keep_where(fn(it: PartState) bool {
+        return it.part != part
+    })
+    if bits != 0 {
+        list->push(PartState{ part: part, bits: bits })
+    }
+    if list.len() > 0 {
+        t.parts->put(node, own list)
+    }
+}
+
+// Whether the pseudo-element that a selector names is as it asks.
+fn (x: Selector).fits(t: NodeStates, node: dom::NodeId, more: u32) bool {
+    let bits: u32 = t.of_part(node, x.pseudo) | more
+    return (bits & x.has) == x.has && (bits & x.hasnt) == 0
+}
+
+// A node was freed: its slot may hold another one.
+pub fn (t: mut NodeStates)->forget(node: dom::NodeId) {
+    t->put(node, 0)
+    t.custom->remove(node)
+    t.view_types->remove(node)
+    t.parts->remove(node)
+    t.values_rtl->remove(node)
+}
+
+// Says which types the view transition has that runs in the document of this document element, null
+// when none runs (any more). To be called at the start, at the end, and when a script changes the
+// types.
+pub fn (t: mut NodeStates)->set_view_transition(node: dom::NodeId, types: own ?List<dom::Atom>) {
+    let had: List<dom::Atom> = t.view_types->remove(node) ?? List<dom::Atom>.new()
+    t->set(node, STATE_VIEW_TRANSITION, types != null)
+    if types == null {
+        return
+    }
+    if types != had {
+        // The bit may be as it was, and selectors that ask for a type see the change by it.
+        let bits: u32 = t.get(node)
+        t.changes->push(StateChange{ node: node, before: bits & ~STATE_VIEW_TRANSITION })
+    }
+    t.view_types->put(node, own types)
+}
+
+fn (t: NodeStates).has_view_type(d: dom::Dom, node: dom::NodeId, wanted: []String) bool {
+    let types: ?List<dom::Atom> = t.view_types.get(node)
+    if types == null {
+        return false
+    }
+    for one in types {
+        let name: String = d.atoms.text(one)
+        // A script may give a transition the type `none`, which no selector finds.
+        if name != "none" && wanted.contains(name) {
+            return true
+        }
+    }
+    return false
+}

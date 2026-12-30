@@ -1,0 +1,550 @@
+// The tree of a file: nodes in one list, by their numbers. A list of nodes is a place in
+// `Parser.extra`: the count, then the numbers.
+
+struct Node {
+    kind: u8,
+    // The token of an operator, or what the kind says.
+    op: u8,
+    flags: u16,
+    pos: u32,
+    a: u32,
+    b: u32,
+    c: u32,
+}
+
+const NO_NAME: u32 = 0xFFFF_FFFF
+
+const NO_PLACE: u32 = 0xFFFF_FFFF
+
+const NO_VAR: u32 = 0xFFFF_FFFF
+
+// Flags of nodes.
+
+const NF_OPTIONAL: u16 = 1
+
+// Of a name: something is assigned to it. Of others, what stands right of the first operand assigns
+// to variables.
+const NF_ASSIGNS: u16 = 4
+
+// Of `arguments`: only an element or the length of it is read.
+const NF_READ_ONLY: u16 = 32
+
+// Stands in parentheses.
+const NF_PAREN: u16 = 2
+
+// The list has a spread.
+const NF_SPREAD: u16 = 8
+
+const NF_COMPUTED: u16 = 16
+
+const NF_STATIC: u16 = 32
+
+const NF_SHORTHAND: u16 = 64
+
+const NF_DELEGATE: u16 = 128
+
+const NF_PREFIX: u16 = 256
+
+const NF_AWAIT: u16 = 512
+
+// A variable that may be read before its initialization.
+const NF_CHECK: u16 = 1024
+
+// A name that is looked up when the code runs: `with` or `eval` may have it.
+const NF_DYNAMIC: u16 = 2048
+
+// A list that ends in a comma.
+const NF_TRAILING: u16 = 4096
+
+// The name of a declaration, not a use of it.
+const NF_DECLARES: u16 = 8192
+
+// Expressions.
+
+// The bits of the number are in b and c.
+const E_NUMBER: u8 = 1
+
+const E_STRING: u8 = 2
+
+// a = the text of the literal
+const E_BIGINT: u8 = 3
+
+// a = list of values, b = list of pairs of cooked and raw names
+const E_TEMPLATE: u8 = 4
+
+// a = the function, b = a template
+const E_TAGGED: u8 = 5
+
+// a = the pattern, b = the flags
+const E_REGEXP: u8 = 6
+
+// a = the name, b = the variable + 1, or 0 for a global
+const E_NAME: u8 = 7
+
+// b as with a name, when it is read through a variable
+const E_THIS: u8 = 8
+
+const E_NULL: u8 = 9
+
+const E_TRUE: u8 = 10
+
+const E_FALSE: u8 = 11
+
+// a = list
+const E_ARRAY: u8 = 12
+
+// a = list of E_PROPERTY and E_SPREAD
+const E_OBJECT: u8 = 13
+
+// a = the key: a name, or an expression with NF_COMPUTED; b = the value; op = PROPERTY_*
+const E_PROPERTY: u8 = 14
+
+// a = the function's number
+const E_FUNCTION: u8 = 15
+
+// a = the class's number
+const E_CLASS: u8 = 16
+
+// op = the token or word; a
+const E_UNARY: u8 = 17
+
+// op = TK_INC or TK_DEC; a
+const E_UPDATE: u8 = 18
+
+const E_BINARY: u8 = 19
+
+const E_LOGICAL: u8 = 20
+
+// op = TK_ASSIGN or the operator; a = target, b = value
+const E_ASSIGN: u8 = 21
+
+const E_CONDITION: u8 = 22
+
+// a = the function, b = list
+const E_CALL: u8 = 23
+
+const E_NEW: u8 = 24
+
+// a = the object, b = the name
+const E_MEMBER: u8 = 25
+
+// a = the object, b = the key
+const E_INDEX: u8 = 26
+
+// a = the object, b = an E_NAME of the private name
+const E_PRIVATE: u8 = 27
+
+// a = an expression with NF_OPTIONAL links
+const E_CHAIN: u8 = 28
+
+const E_SEQUENCE: u8 = 29
+
+const E_SPREAD: u8 = 30
+
+const E_YIELD: u8 = 31
+
+const E_AWAIT: u8 = 32
+
+// a = specifier, b = options
+const E_IMPORT: u8 = 33
+
+const E_IMPORT_META: u8 = 34
+
+const E_NEW_TARGET: u8 = 35
+
+// a = an E_NAME of the private name, b = the object
+const E_PRIVATE_IN: u8 = 36
+
+// The object of `super.x`; a = `this`
+const E_SUPER: u8 = 37
+
+// b = list of arguments; a = `this`, c = the first of three nodes: new.target, the constructor
+const E_SUPER_CALL: u8 = 38
+
+const E_HOLE: u8 = 39
+
+// Patterns: a = list
+const E_ARRAY_PATTERN: u8 = 40
+
+const E_OBJECT_PATTERN: u8 = 41
+
+// a = target, b = default
+const E_DEFAULT: u8 = 42
+
+const E_REST: u8 = 43
+
+// The value of a TypeScript enum member of the same enum; a = the enum's name node, b = name
+// Statements.
+
+const S_EMPTY: u8 = 64
+
+const S_EXPRESSION: u8 = 65
+
+// a = list of S_DECLARATOR; op = VAR_*
+const S_VAR: u8 = 66
+
+// a = target, b = value or 0
+const S_DECLARATOR: u8 = 67
+
+// a = list, b = scope + 1
+const S_BLOCK: u8 = 68
+
+// a = condition, b = then, c = else
+const S_IF: u8 = 69
+
+// a = place in `extra`: init, condition, update, body, scope + 1
+const S_FOR: u8 = 70
+
+// a = place in `extra`: target, value, body, scope + 1, scope of the value + 1; op = VAR_* of a
+// declaration, or VAR_NONE
+const S_FOR_IN: u8 = 71
+
+const S_FOR_OF: u8 = 72
+
+const S_WHILE: u8 = 73
+
+const S_DO: u8 = 74
+
+const S_RETURN: u8 = 75
+
+// a = the statement it leaves or goes on with
+const S_BREAK: u8 = 76
+
+const S_CONTINUE: u8 = 77
+
+const S_THROW: u8 = 78
+
+// a = block, b = place in `extra`: target, block, scope + 1, or 0; c = finally
+const S_TRY: u8 = 79
+
+// a = value, b = list of S_CASE, c = scope + 1
+const S_SWITCH: u8 = 80
+
+// a = value or 0 for `default`, b = list
+const S_CASE: u8 = 81
+
+const S_LABEL: u8 = 82
+
+const S_DEBUGGER: u8 = 83
+
+// a = object, b = body, c = scope + 1
+const S_WITH: u8 = 84
+
+// a = function, b = variable + 1, c = the next function of the scope
+const S_FUNCTION: u8 = 85
+
+// a = class, b = the name
+const S_CLASS: u8 = 86
+
+// a = value; its variable is `*default*`: b
+const S_EXPORT_DEFAULT: u8 = 87
+
+// A field of a class: a = key, b = value or 0, c = scope + 1; op = 1 for a private name
+const S_FIELD: u8 = 88
+
+// a = list, c = scope + 1
+const S_STATIC_BLOCK: u8 = 89
+
+// A private method of the instances: a = the name's node, b = the variable that keeps the function + 1,
+// op = PROPERTY_*.
+const S_PRIVATE_METHOD: u8 = 92
+
+// A TypeScript enum: a = the name's node, b = list of S_MEMBER
+const S_ENUM: u8 = 90
+
+// a = the name, b = value or 0
+const S_MEMBER: u8 = 91
+
+// How a variable was declared.
+
+const VAR_NONE: u8 = 0
+
+const VAR_VAR: u8 = 1
+
+const VAR_LET: u8 = 2
+
+const VAR_CONST: u8 = 3
+
+const VAR_CLASS: u8 = 4
+
+const VAR_FUNCTION: u8 = 5
+
+const VAR_PARAMETER: u8 = 6
+
+const VAR_CATCH: u8 = 7
+
+const VAR_IMPORT: u8 = 8
+
+// The name of a function expression, within it.
+const VAR_SELF: u8 = 9
+
+const VAR_ARGUMENTS: u8 = 10
+
+const VAR_THIS: u8 = 11
+
+const VAR_NEW_TARGET: u8 = 12
+
+const VAR_CONSTRUCTOR: u8 = 13
+
+const VAR_PRIVATE: u8 = 14
+
+// A name of ours that no script can spell: computed keys of fields.
+const VAR_HIDDEN: u8 = 15
+
+// `using`.
+const VAR_USING: u8 = 16
+
+const VAR_AWAIT_USING: u8 = 17
+
+struct Variable {
+    name: u32,
+    // The next variable of its scope, + 1.
+    next: u32,
+    // What the name meant before.
+    before: u32,
+    scope: u32,
+    kind: u8,
+    // VF_*
+    flags: u16,
+    // Where its value is there for the code that follows.
+    ready: u32,
+    // The register, or the place in the scope's cell.
+    slot: u32,
+}
+
+// Functions within use it: it lives in the scope's cell.
+const VF_CAPTURED: u16 = 1
+
+// Something reads it before it may have been initialized.
+const VF_CHECKED: u16 = 2
+
+const VF_USED: u16 = 4
+
+// Of a private name: a static one, a method, a getter, a setter.
+const VF_STATIC: u16 = 8
+
+const VF_METHOD: u16 = 16
+
+const VF_GETTER: u16 = 32
+
+const VF_SETTER: u16 = 64
+
+const VF_EXPORTED: u16 = 128
+
+const VF_ASSIGNED: u16 = 256
+
+// Of `arguments`: more is done with it than reading elements and `length`.
+const VF_ESCAPES: u16 = 512
+
+// Of a parameter: the same place as an element of `arguments`.
+const VF_SHARED: u16 = 2048
+
+// Of a function: async or a generator.
+const VF_SPECIAL: u16 = 1024
+
+const SCOPE_FUNCTION: u8 = 0
+
+// The top level of a direct or indirect `eval`.
+const SCOPE_EVAL: u8 = 10
+
+// The body of a function whose parameters have a scope of their own.
+const SCOPE_BODY: u8 = 1
+
+const SCOPE_BLOCK: u8 = 2
+
+const SCOPE_SWITCH: u8 = 3
+
+const SCOPE_CATCH: u8 = 4
+
+const SCOPE_CLASS: u8 = 5
+
+const SCOPE_WITH: u8 = 6
+
+const SCOPE_SCRIPT: u8 = 7
+
+const SCOPE_MODULE: u8 = 8
+
+// The scope of a field's value or a static block: a function to what is within.
+const SCOPE_FIELD: u8 = 9
+
+struct Scope {
+    parent: u32,
+    function: u32,
+    kind: u8,
+    // SF_*
+    flags: u8,
+    // Its variables, + 1.
+    first: u32,
+    last: u32,
+    // The function declarations in it, from the last.
+    functions: u32,
+    // Where its part of `Parser.uses` begins.
+    uses: u32,
+    start: u32,
+    // Of the code: how many variables its cell has, how many cells there are up to it, with it, and
+    // the register that holds it in its function.
+    cells: u32,
+    // How many of them begin without a value.
+    holes: u32,
+    depth: u32,
+    register: u32,
+}
+
+// `eval` or `with` within may ask for any name.
+const SF_DYNAMIC: u8 = 1
+
+// It has a cell when the code runs. `eval` can add variables to it.
+const SF_GROWS: u8 = 4
+
+// A name used and not yet resolved.
+struct Use {
+    node: u32,
+    name: u32,
+    // From where on a variable must be ready for it.
+    pos: u32,
+    crossed: bool,
+}
+
+struct Function {
+    // FN_*
+    flags: u32,
+    name: u32,
+    // The number of parameters a caller sees as `length`.
+    length: u32,
+    scope: u32,
+    // SCOPE_BODY + 1, or 0.
+    body_scope: u32,
+    // List of targets.
+    parameters: u32,
+    // List of statements, or with FN_EXPRESSION a value.
+    body: u32,
+    start: u32,
+    end: u32,
+    // TypeScript's parameter properties: a list of names.
+    properties: u32,
+    // The class of a constructor or of fields, + 1.
+    class: u32,
+}
+
+// Flags of functions; the runtime reads them too.
+
+pub const FN_ARROW: u32 = 1
+
+pub const FN_ASYNC: u32 = 2
+
+pub const FN_GENERATOR: u32 = 4
+
+// No constructor: a method, a getter, a setter.
+pub const FN_METHOD: u32 = 8
+
+pub const FN_CLASS: u32 = 16
+
+pub const FN_DERIVED: u32 = 32
+
+pub const FN_STRICT: u32 = 64
+
+// It has an `arguments` object: in the register behind the parameters.
+pub const FN_ARGUMENTS: u32 = 128
+
+// The object shares its elements with the parameters.
+pub const FN_MAPPED: u32 = 256
+
+// The last parameter takes the rest: in the register behind them and `arguments`.
+pub const FN_REST: u32 = 512
+
+// Code of ours.
+pub const FN_LIBRARY: u32 = 1024
+
+// Something in it uses `super`.
+pub const FN_HOME: u32 = 2048
+
+// Top level code: of a script, a module or `eval`.
+pub const FN_TOP: u32 = 4096
+
+// The values of a class's fields.
+pub const FN_FIELDS: u32 = 8192
+
+const FN_EXPRESSION: u32 = 1 << 16
+
+// Its parameters are plain names.
+const FN_SIMPLE: u32 = 1 << 17
+
+const FN_DECLARATION: u32 = 1 << 18
+
+// It calls `eval` by name.
+const FN_EVAL: u32 = 1 << 19
+
+const FN_GETTER: u32 = 1 << 20
+
+const FN_SETTER: u32 = 1 << 21
+
+// It uses `this` itself.
+const FN_THIS: u32 = 1 << 25
+
+// It waits, or a module's top level does.
+const FN_AWAITS: u32 = 1 << 26
+
+// The constructor of a class that has none.
+const FN_DEFAULT: u32 = 1 << 23
+
+// It has no code: an overload of TypeScript.
+const FN_SIGNATURE: u32 = 1 << 22
+
+struct Class {
+    name: u32,
+    // The variable of the name within, + 1.
+    inner: u32,
+    // The class it extends, or 0.
+    parent: u32,
+    scope: u32,
+    // The constructor's number, NO_NODE for the default one.
+    constructor: u32,
+    has_constructor: bool,
+    // List of E_PROPERTY: methods and accessors, and S_FIELD with a computed key.
+    members: u32,
+    // The functions that run the fields' values, + 1.
+    fields: u32,
+    statics: u32,
+    start: u32,
+    end: u32,
+}
+
+const PROPERTY_VALUE: u8 = 0
+
+const PROPERTY_METHOD: u8 = 1
+
+const PROPERTY_GET: u8 = 2
+
+const PROPERTY_SET: u8 = 3
+
+// A field whose computed key must be worked out with the class: c = the variable that keeps it.
+const PROPERTY_KEY: u8 = 4
+
+// What a module asks for.
+struct Request {
+    specifier: u32,
+    // The `type` attribute, or NO_NAME.
+    kind: u32,
+    // An attribute that isn't supported, or NO_NAME: loading fails.
+    unsupported: u32,
+    // Something but types is taken from it, or it is imported for its effects.
+    wanted: bool,
+}
+
+// `import {name as local} from request`.
+struct Import {
+    request: u32,
+    // NO_NAME for the namespace.
+    name: u32,
+    variable: u32,
+}
+
+// `export {local as name}`, with a request `export {source as name} from`; `export *` has no name.
+struct Export {
+    name: u32,
+    // The variable's name, or with a request the name there; NO_NAME for its namespace.
+    local: u32,
+    // + 1
+    request: u32,
+    pos: u32,
+}

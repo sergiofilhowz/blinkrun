@@ -1,0 +1,76 @@
+import std::testing
+
+// A page has one selection, also for its fields: whoever set it last has it. The answers are
+// Chromium 145's.
+
+const FIELDS: String = "<!doctype html><p id=p>Some <b id=b>bold</b> text</p><input id=i value=value><textarea id=t>area</textarea>"
+
+// The words, the type and the anchor of `getSelection()`, the element with the focus, and what the
+// input says of itself.
+fn (s: mut Stage)->selection_told() String {
+    let field: u32 = s.id("i")
+    let anchor: u32 = s.tab.page.selection_anchor_node(1)
+    let name: String
+    if anchor == 0 {
+        name = "null"
+    } else {
+        name = s.tab.page.dom.atoms.text(s.tab.page.dom.node(anchor).name).clone()
+    }
+    let words: String = s.tab.page->selection_to_string()
+    let kind: String = s.tab.page.selection_type(1)
+    let start: u32 = s.tab.page.html_input_element_selection_start(field) ?? 9
+    let end: u32 = s.tab.page.html_input_element_selection_end(field) ?? 9
+    let focused: String = s->active()
+    return "${words} ${kind} ${name} ${focused} ${start} ${end}"
+}
+
+test "whoever sets the selection last has it" {
+    var s: Stage = Stage.of(FIELDS)
+    let i: u32 = s.id("i")
+    let t: u32 = s.id("t")
+    let b: u32 = s.id("b")
+    s.tab.page->html_input_element_select(mut s.tab.vm, i)
+    testing::expect(s->selection_told() == "value Range body i 0 5")
+    s.tab.page->selection_remove_all_ranges()
+    testing::expect(s->selection_told() == " None null i 0 0")
+    s.tab.page->select(Position{ node: b, offset: 0 }, Position{ node: b, offset: 1 })
+    testing::expect(s->selection_told() == "bold Range b i 0 0")
+    s.tab.page->script_selects(i, 1, 3, FieldDirection.Forward)
+    testing::expect(s->selection_told() == "al Range body i 1 3")
+    let p: u32 = s.id("p")
+    s.tab.page->select(Position{ node: p, offset: 0 }, Position{ node: p, offset: 3 })
+    testing::expect(s->selection_told() == "Some bold text Range p i 0 0")
+    // Without the focus a field tells what it had, and it keeps the selection when only the focus
+    // goes.
+    s.tab.page->html_input_element_select(mut s.tab.vm, t)
+    testing::expect(s->selection_told() == "area Range body t 1 3")
+    s.tab.page->clear_focus(mut s.tab.vm)
+    testing::expect(s->selection_told() == "area Range body body 1 3")
+}
+
+test "a script's value stays when what was typed before it is undone" {
+    var s: Stage = Stage.of(FIELDS)
+    let i: u32 = s.id("i")
+    s.tab.page->html_input_element_select(mut s.tab.vm, i)
+    s.tab->insert_text("typed")
+    s.tab.page->travel(mut s.tab.vm, true, false)
+    testing::expect(s.tab.page.field_value(i) == "value")
+    s.tab.page->travel(mut s.tab.vm, false, false)
+    testing::expect(s.tab.page.field_value(i) == "typed")
+    s.tab.page->put_value(i, "written", CaretAfter.End)
+    testing::expect(s.tab.page->travel(mut s.tab.vm, true, false))
+    testing::expect(s.tab.page.field_value(i) == "written")
+}
+
+test "who grants an origin something denies it the rest" {
+    var s: Stage = Stage.of(FIELDS)
+    testing::expect(s.tab.page.permission_state("camera") == "prompt")
+    s.tab.page.shared.permissions->push(Permission{ origin: "*", name: "camera" })
+    testing::expect(s.tab.page.permission_state("camera") == "granted")
+    testing::expect(s.tab.page.permission_state("midi") == "denied")
+    testing::expect(s.tab.page.permission_state("storage-access") == "prompt")
+    // What the page's own origin has counts instead.
+    s.tab.page.shared.permissions->push(Permission{ origin: "http://localhost:5200", name: "midi" })
+    testing::expect(s.tab.page.permission_state("camera") == "denied")
+    testing::expect(s.tab.page.permission_state("midi") == "granted")
+}

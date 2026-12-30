@@ -1,0 +1,29 @@
+list	[\"[object TextTrackList]\",0,true,null,\"null\"]
+added	[\"[object TextTrack]\",\"captions\",\"Label\",\"en\",\"\",\"hidden\",\"[object TextTrackCueList]\",\"[object TextTrackCueList]\",1,true,\"\"]
+added_later	TrackEvent addtrack Label true; change Event
+kinds	[\"TypeError: Failed to execute 'addTextTrack' on 'HTMLMediaElement': The provided value 'bogus' is not a valid enum value of type TextTrackKind.\",\"metadata\"]
+bad_cue	[\"TypeError: Failed to construct 'VTTCue': 3 arguments required, but only 1 present.\",\"TypeError: Failed to construct 'VTTCue': The provided double value is non-finite.\",\"TypeError: Failed to construct 'VTTCue': The provided double value is non-finite.\",\"TypeError: Failed to construct 'VTTCue': The provided double value is non-finite.\",\"TypeError: Failed to construct 'TextTrackCue': Illegal constructor\"]
+cue	[[\"\",1,2,false,\"\",true,\"auto\",\"auto\",100,\"center\",\"late\"],null,\"[object VTTCue]\"]
+cues	[3,\"long,short,late\",true,true,0,\"[object TextTrackCueList]\"]
+by_id	[true,null,null]
+moved	late,long,short
+sets	[\"end\",\"end\",\"3\",\"auto\",\"TypeError: Failed to set the 'line' property on 'VTTCue': The provided value 'x' is not a valid enum value of type AutoKeyword.\",\"IndexSizeError: Failed to set the 'position' property on 'VTTCue': The value provided (101) is outside the range [0, 100].\",\"50\",\"IndexSizeError: Failed to set the 'size' property on 'VTTCue': The value provided (-1) is outside the range [0, 100].\",\"lr\",\"lr\"]
+cut	[\"short,late\",null,\"NotFoundError: Failed to execute 'removeCue' on 'TextTrack': The specified cue is not listed in the TextTrack's list of cues.\"]
+changed_track	[1,1,true]
+mode	[\"showing\",\"null\"]
+change	TrackEvent addtrack  false; change Event; TrackEvent addtrack  true; change Event; change Event; change Event
+html	<span title=\"Ann\">Hello <b>big</b> &amp; <i class=\"loud red\">slanted</i> <?timestamp 00:00:00.300?>world</span> <span class=\"x\">c</span> <ruby>a<rt>b</rt></ruby> <span lang=\"en\">x</span> <u>y</u> q &lt;z&gt; &nbsp;| 1 
+track	[\"subtitles\",\"\",\"\",\"\",false,0,\"[object TextTrack]\",\"disabled\",\"subtitles\"]
+track_kind	[\"metadata\",\"bogus\"]
+track_kind2	chapters
+track_in	[1,true,\"En\",\"en\",\"disabled\",0]
+track_idle	[0,\"null\",\"add\"]
+track_loaded	[2,\"add,load2\",4]
+vtt	[[\"first\",0.2,0.6,false,\"\",true,0,\"auto\",50,\"start\",\"<v Ann>Hello <b>big</b> &amp; <i.loud.red>slanted</i> <00:00.300>world\"],[\"\",0.5,1,false,\"rl\",false,50,\"auto\",100,\"center\",\"Second\\nof two lines\"],[\"\",1,0.5,false,\"\",true,\"auto\",\"auto\",100,\"center\",\"Backwards\"],[\"last\",1.2,1.4,false,\"\",true,\"auto\",\"auto\",100,\"center\",\"<ruby>base<rt>top</rt></ruby> <lang en>x</lang> <u>y</u> &lt;z&gt;\"]]
+vtt_html	[\"<span title=\\\"Ann\\\">Hello <b>big</b> &amp; <i class=\\\"loud red\\\">slanted</i> <?timestamp 00:00:00.300?>world</span>\",\"Second\\nof two lines\",\"Backwards\",\"<ruby>base<rt>top</rt></ruby> <span lang=\\\"en\\\">x</span> <u>y</u> &lt;z&gt;\"]
+seek_cues	enter 0.2; enter 0.5; change 0.2,0.5; at track
+seek_out	exit 0.2; exit 0.5; change ; at track
+played_cues	enter 0.2; change 0.2; at track; enter 0.5; change 0.2,0.5; at track; exit 0.2; change 0.5; at track; exit 0.5; enter 1; exit 1; change ; at track; enter 1.2; change 1.2; at track; exit 1.2; change ; at track
+track_bad	[3,\"error3\",0]
+track_out	[0,\"remove\"]
+default	[[\"showing\",\"captions\",\"pt\",4,2],[\"disabled\",\"subtitles\",\"de\",null,0]]

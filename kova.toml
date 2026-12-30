@@ -1,0 +1,9 @@
+name    = "blinkrun"
+version = "0.1.0"
+
+[deps]
+android = { path = "packages/android" }
+play    = { path = "packages/play" }
+
+[release]
+checks = true

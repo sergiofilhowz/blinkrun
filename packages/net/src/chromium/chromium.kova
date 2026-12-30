@@ -1,0 +1,574 @@
+// The headers of a request as Chromium 145 writes them: which, with what, in what order. Pure; the
+// caller has the cookies.
+//
+// The order is what the wire shows for the requests of ordinary pages. Where Chromium's own depends
+// on the buckets of a hash table (four or more headers of a script's own), it is close and not
+// equal.
+
+import net::headers
+import net::url
+import std::ascii
+
+// One hop of a request: where it goes now, and what the hops before left behind.
+pub struct Hop {
+    pub url: url::Url,
+    pub method: String,
+    pub has_body: bool,
+    // Null once a redirect from another origin has made it opaque.
+    pub origin: ?url::Origin,
+    pub site: Site,
+    // The value of `Referer`; empty for none.
+    pub referrer: String,
+    pub policy: Policy,
+    // A redirect led here: Chromium then writes the client hints of a page later.
+    pub is_redirected: bool,
+}
+
+// What goes along besides what the page asked for.
+pub struct Extras {
+    pub cookies: String = "",
+    // `extraHTTPHeaders` and `page.setExtraHTTPHeaders`.
+    pub headers: headers::Headers,
+    // `Authorization` that the browser adds of its own; empty for none.
+    pub authorization: String = "",
+    // `If-None-Match` and `If-Modified-Since` of a stored response; empty for none.
+    pub etag: String = "",
+    pub modified: String = "",
+    // The context reads nothing from its cache, as when Playwright routes: every request says
+    // `no-cache`.
+    pub no_cache: bool = false,
+}
+
+pub fn (a: Ask).first_hop() Hop {
+    let referrer: String
+    if a.referrer != null {
+        referrer = a.policy.referrer(a.referrer, a.url)
+    } else {
+        referrer = ""
+    }
+    let origin: ?url::Origin
+    if a.origin != null {
+        origin = a.origin.clone()
+    } else {
+        origin = null
+    }
+    return Hop{
+        url: a.url.clone(),
+        method: a.method.clone(),
+        has_body: a.has_body,
+        origin: own origin,
+        site: site_between(a.origin, a.url.origin()),
+        referrer: own referrer,
+        policy: a.policy,
+        is_redirected: false,
+    }
+}
+
+const ACCEPT_DOCUMENT: String = "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7"
+const ACCEPT_IMAGE: String = "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8"
+
+fn (d: Destination).accept() String {
+    match d {
+        Destination.Document,
+        Destination.Iframe,
+        Destination.Frame,
+        Destination.Object,
+        Destination.Embed => return ACCEPT_DOCUMENT
+        Destination.Image => return ACCEPT_IMAGE
+        Destination.Style => return "text/css,*/*;q=0.1"
+        Destination.Json => return "application/json,*/*;q=0.5"
+        _ => return "*/*"
+    }
+}
+
+// The script that a worker begins with; those that it imports are asked for like others.
+fn (a: Ask).is_script_of_worker() bool {
+    let d: Destination = a.destination
+    let is_one: bool = (
+        d == Destination.Worker || d == Destination.SharedWorker || d == Destination.ServiceWorker
+    )
+    return is_one && a.mode == Mode.SameOrigin
+}
+
+fn encodings(is_safe: bool) String {
+    if is_safe {
+        return "gzip, deflate, br, zstd"
+    }
+    return "gzip, deflate"
+}
+
+fn (h: Hop).origin_text() String {
+    if h.origin == null {
+        return "null"
+    }
+    return h.origin.serialize()
+}
+
+// A form's page hides its origin when its policy hides the address too.
+fn (a: Ask).navigation_origin(h: Hop) String {
+    if a.origin == null || h.origin == null {
+        return "null"
+    }
+    var hides: bool = false
+    match h.policy {
+        Policy.NoReferrer => hides = true
+        Policy.NoReferrerWhenDowngrade, Policy.StrictOrigin, Policy.StrictOriginWhenCrossOrigin => {
+            hides = h.origin.serialize().starts_with("https:") && h.url.scheme() != "https"
+        }
+        Policy.SameOrigin => hides = h.site != Site.SameOrigin
+        _ => {}
+    }
+    if hides {
+        return "null"
+    }
+    return h.origin.serialize()
+}
+
+// Whether a hop says where it comes from.
+fn (a: Ask).sends_origin(h: Hop) bool {
+    if a.origin == null {
+        return false
+    }
+    if h.method != "GET" && h.method != "HEAD" {
+        return true
+    }
+    return a.mode == Mode.Cors && (h.site != Site.SameOrigin || h.origin == null)
+}
+
+// Elements with `crossorigin`, modules and fonts always say it, and before all else.
+fn (a: Ask).is_cors_element() bool {
+    if a.mode != Mode.Cors {
+        return false
+    }
+    match a.destination {
+        Destination.Script,
+        Destination.Style,
+        Destination.Image,
+        Destination.Font,
+        Destination.Json,
+        Destination.Worker,
+        Destination.SharedWorker,
+        Destination.ServiceWorker => return true
+        _ => return false
+    }
+}
+
+fn is_condition(name: String) bool {
+    match ascii::lower(name) {
+        "if-none-match", "if-modified-since", "if-unmodified-since", "if-match", "if-range" => {
+            return true
+        }
+        _ => return false
+    }
+}
+
+// Whether the page brings its own `If-None-Match` or the like: it wants the server's word, whatever
+// is stored.
+pub fn (a: Ask).has_condition() bool {
+    for i in 0..<a.headers.len() {
+        if is_condition(a.headers.name(i)) {
+            return true
+        }
+    }
+    return false
+}
+
+// Everything in one hop after `Host`, `Connection` and `Content-Length`, which the exchange writes
+// itself.
+pub fn (a: Ask).headers_for(h: Hop, who: Identity, extras: Extras) headers::Headers {
+    var out: headers::Headers = headers::Headers.new()
+    let is_safe: bool = h.url.origin().is_trustworthy()
+    if (
+        extras.no_cache
+        || a.cache == CacheMode.Reload
+        || (a.cache == CacheMode.NoStore && a.is_reload)
+    ) {
+        out->add("Pragma", "no-cache")
+        out->add("Cache-Control", "no-cache")
+    } else if (
+        a.cache == CacheMode.NoCache
+        || a.is_reload
+        || (a.has_condition() && !a.in_worker)
+        || (a.mode == Mode.Navigate && a.method == "POST")
+    ) {
+        out->add("Cache-Control", "max-age=0")
+    }
+    if extras.authorization.len() > 0 && !a.headers.has("authorization") {
+        out->add("Authorization", extras.authorization)
+    }
+    if a.mode == Mode.Navigate {
+        a.write_navigation(h, who, extras, is_safe, mut out)
+    } else if a.is_script_of_worker() {
+        out->add("Accept", "*/*")
+        if a.destination == Destination.ServiceWorker {
+            out->add("Service-Worker", "script")
+        } else {
+            out->add("Accept-Language", who.languages)
+        }
+        a.write_metadata(h, is_safe, mut out)
+        if h.referrer.len() > 0 {
+            out->add("Referer", h.referrer)
+        }
+        out->add("User-Agent", who.user_agent)
+    } else if a.in_worker {
+        a.write_for_worker(h, who, is_safe, mut out)
+    } else {
+        a.write_resource(h, who, is_safe, mut out)
+    }
+    if !out.has("accept-encoding") {
+        if a.headers.has("range") || extras.headers.has("range") {
+            out->add("Accept-Encoding", "identity")
+        } else {
+            out->add("Accept-Encoding", encodings(is_safe))
+        }
+    }
+    if extras.cookies.len() > 0 {
+        out->add("Cookie", extras.cookies)
+    }
+    let range: ?String = a.headers.first("range")
+    if range != null && !out.has("range") {
+        out->add("Range", range)
+    }
+    if extras.etag.len() > 0 {
+        out->add("If-None-Match", extras.etag)
+    }
+    if extras.modified.len() > 0 {
+        out->add("If-Modified-Since", extras.modified)
+    }
+    for i in 0..<extras.headers.len() {
+        // A navigation keeps the browser's own `Accept`.
+        if (
+            a.mode == Mode.Navigate
+            && out.has(extras.headers.name(i))
+            && (
+                extras.headers.is_named(i, "accept")
+                || extras.headers.is_named(i, "accept-language")
+            )
+        ) {
+            continue
+        }
+        if is_safe && ascii::lower(extras.headers.name(i)).starts_with("sec-fetch-") {
+            continue
+        }
+        if extras.headers.is_named(i, "cookie") && h.is_redirected {
+            continue
+        }
+        if a.mode != Mode.Navigate && extras.headers.is_named(i, "origin") {
+            if !out.has("origin") {
+                if h.url.origin().is_same(a.url.origin()) {
+                    out->add(extras.headers.name(i), extras.headers.value(i))
+                } else {
+                    out->add("Origin", "null")
+                }
+            }
+            continue
+        }
+        out->set(extras.headers.name(i), extras.headers.value(i))
+    }
+    return out
+}
+
+fn (who: Identity).write_hints(out: mut headers::Headers) {
+    out->add("sec-ch-ua", who.brands)
+    out->add("sec-ch-ua-mobile", mobile_text(who.is_mobile))
+    out->add("sec-ch-ua-platform", "\"${who.platform}\"")
+}
+
+fn mobile_text(is_mobile: bool) String {
+    if is_mobile {
+        return "?1"
+    }
+    return "?0"
+}
+
+const PRELOAD: String = "Service-Worker-Navigation-Preload"
+
+fn (a: Ask).write_navigation(
+    h: Hop,
+    who: Identity,
+    extras: Extras,
+    is_safe: bool,
+    out: mut headers::Headers,
+) {
+    if is_safe && !h.is_redirected {
+        who.write_hints(mut out)
+    }
+    if a.sends_origin(h) {
+        out->add("Origin", a.navigation_origin(h))
+    }
+    if h.has_body {
+        let kind: ?String = a.headers.first("content-type")
+        if kind != null {
+            out->add("Content-Type", kind)
+        }
+    }
+    out->add("Upgrade-Insecure-Requests", "1")
+    out->add("User-Agent", who.user_agent)
+    // What has a place of its own is written there; the browser's `Accept` stands where the extra
+    // one would.
+    for i in 0..<extras.headers.len() {
+        match ascii::lower(extras.headers.name(i)) {
+            "accept" => out->add("Accept", a.destination.accept())
+            "accept-encoding",
+            "accept-language",
+            "cache-control",
+            "connection",
+            "content-length",
+            "host",
+            "pragma",
+            "referer",
+            "user-agent" => {}
+            _ => {
+                let is_metadata: bool = ascii::lower(extras.headers.name(i)).starts_with(
+                    "sec-fetch-",
+                )
+                if !is_metadata && !out.has(extras.headers.name(i)) {
+                    out->add(extras.headers.name(i), extras.headers.value(i))
+                }
+            }
+        }
+    }
+    out->add("Accept-Language", who.languages)
+    if !out.has("accept") {
+        out->add("Accept", a.destination.accept())
+    }
+    // Besides the type of a body the only one that a navigation brings along: of what a service
+    // worker's preload asks.
+    let preload: ?String = a.headers.first(PRELOAD)
+    if preload != null {
+        out->add(PRELOAD, preload)
+    }
+    a.write_metadata(h, is_safe, mut out)
+    if is_safe && h.is_redirected {
+        who.write_hints(mut out)
+    }
+    if h.referrer.len() > 0 {
+        out->add("Referer", h.referrer)
+    }
+}
+
+fn (a: Ask).write_metadata(h: Hop, is_safe: bool, out: mut headers::Headers) {
+    if !is_safe {
+        return
+    }
+    out->add("Sec-Fetch-Site", h.site.name())
+    out->add("Sec-Fetch-Mode", a.mode.name())
+    if a.mode == Mode.Navigate && a.by_user {
+        out->add("Sec-Fetch-User", "?1")
+    }
+    out->add("Sec-Fetch-Dest", a.destination.name())
+    if h.site == Site.CrossSite && a.mode != Mode.Navigate && a.credentials == Credentials.Include {
+        out->add("Sec-Fetch-Storage-Access", "active")
+    }
+}
+
+// Whether an extra header takes the place of what the browser writes itself, instead of counting as
+// one that the page set.
+pub fn is_browsers_own(name: String) bool {
+    return (
+        headers::is_forbidden(name)
+        || is_condition(name)
+        || ascii::equal_ignore_case(name, "user-agent")
+    )
+}
+
+// Headers with a place of their own.
+fn is_known(name: String) bool {
+    match ascii::lower(name) {
+        "accept",
+        "accept-language",
+        "accept-encoding",
+        "user-agent",
+        "referer",
+        "content-type",
+        "range",
+        "origin",
+        "cookie",
+        "host",
+        "connection",
+        "content-length",
+        "cache-control",
+        "pragma",
+        "authorization" => return true
+        _ => return false
+    }
+}
+
+fn (a: Ask).write_resource(h: Hop, who: Identity, is_safe: bool, out: mut headers::Headers) {
+    if a.is_cors_element() {
+        out->add("Origin", h.origin_text())
+    }
+    for i in 0..<a.headers.len() {
+        if is_condition(a.headers.name(i)) {
+            out->add(a.headers.name(i), a.headers.value(i))
+        }
+    }
+    if is_safe {
+        out->add("sec-ch-ua-platform", "\"${who.platform}\"")
+    }
+    for i in 0..<a.headers.len() {
+        let is_own: bool = !is_known(a.headers.name(i)) || a.headers.is_named(i, "authorization")
+        if is_own && !is_condition(a.headers.name(i)) {
+            out->add(a.headers.name(i), a.headers.value(i))
+        }
+        if a.headers.is_named(i, "cache-control") || a.headers.is_named(i, "pragma") {
+            out->set(a.headers.name(i), a.headers.value(i))
+        }
+    }
+    let is_media: bool = a.destination == Destination.Audio || a.destination == Destination.Video
+    if is_media {
+        // Compressed media can't be played from the middle.
+        out->add("Accept-Encoding", "identity;q=1, *;q=0")
+    }
+    out->add("User-Agent", who.user_agent)
+    if is_safe {
+        out->add("sec-ch-ua", who.brands)
+    }
+    let kind: ?String = a.headers.first("content-type")
+    let is_typed: bool = kind != null
+    // A redirect took the type away and left the gap.
+    let was_typed: bool = h.method != a.method
+    if is_typed && is_safe {
+        out->add(a.headers.name(a.headers.index_of("content-type") ?? 0), kind ?? "")
+        out->add("sec-ch-ua-mobile", mobile_text(who.is_mobile))
+    }
+    if was_typed && is_safe {
+        out->add("sec-ch-ua-mobile", mobile_text(who.is_mobile))
+    }
+    a.write_own("accept-language", "Accept-Language", who.languages, mut out)
+    if is_typed && !is_safe {
+        out->add(a.headers.name(a.headers.index_of("content-type") ?? 0), kind ?? "")
+    }
+    if !is_typed && !was_typed && is_safe {
+        out->add("sec-ch-ua-mobile", mobile_text(who.is_mobile))
+    }
+    a.write_own("accept", "Accept", a.destination.accept(), mut out)
+    if a.sends_origin(h) && !a.is_cors_element() {
+        out->add("Origin", h.origin_text())
+    }
+    a.write_metadata(h, is_safe, mut out)
+    if h.referrer.len() > 0 {
+        out->add("Referer", h.referrer)
+    }
+}
+
+// What a worker asks for: its own headers stand together behind `User-Agent`.
+fn (a: Ask).write_for_worker(h: Hop, who: Identity, is_safe: bool, out: mut headers::Headers) {
+    for key in ["pragma", "cache-control", "accept-language", "accept"] {
+        let at: ?usize = a.headers.index_of(key)
+        if at != null {
+            out->set(a.headers.name(at), a.headers.value(at))
+        }
+    }
+    out->add("User-Agent", who.user_agent)
+    let kind: ?usize = a.headers.index_of("content-type")
+    if kind != null && h.method == a.method {
+        out->add(a.headers.name(kind), a.headers.value(kind))
+    }
+    for i in 0..<a.headers.len() {
+        let is_written: bool = (
+            is_known(a.headers.name(i))
+            && !(a.headers.is_named(i, "authorization") || a.headers.is_named(i, "range"))
+        )
+        if !is_written {
+            out->add(a.headers.name(i), a.headers.value(i))
+        }
+    }
+    if a.is_cors_element() {
+        out->add("Origin", h.origin_text())
+    }
+    if !out.has("accept") {
+        out->add("Accept", a.destination.accept())
+    }
+    if a.sends_origin(h) && !a.is_cors_element() {
+        out->add("Origin", h.origin_text())
+    }
+    a.write_metadata(h, is_safe, mut out)
+    if h.referrer.len() > 0 {
+        out->add("Referer", h.referrer)
+    }
+}
+
+// The page's own value for a header the browser would write, or the browser's.
+fn (a: Ask).write_own(key: String, name: String, value: String, out: mut headers::Headers) {
+    let at: ?usize = a.headers.index_of(key)
+    if at != null {
+        out->add(a.headers.name(at), a.headers.value(at))
+        return
+    }
+    out->add(name, value)
+}
+
+// The request that asks for leave before a CORS request that isn't simple. `unsafe_names`:
+// `cors::unsafe_headers`.
+pub fn (a: Ask).preflight_headers(
+    h: Hop,
+    who: Identity,
+    unsafe_names: String,
+    extra: headers::Headers,
+) headers::Headers {
+    var out: headers::Headers = headers::Headers.new()
+    let is_safe: bool = h.url.origin().is_trustworthy()
+    out->add("Accept", "*/*")
+    out->add("Access-Control-Request-Method", h.method)
+    if unsafe_names.len() > 0 {
+        out->add("Access-Control-Request-Headers", unsafe_names)
+    }
+    out->add("Origin", h.origin_text())
+    out->add("User-Agent", who.user_agent)
+    out->add("Sec-Fetch-Mode", "cors")
+    if is_safe {
+        out->add("Sec-Fetch-Site", h.site.name())
+        out->add("Sec-Fetch-Dest", a.destination.name())
+    }
+    if h.referrer.len() > 0 {
+        out->add("Referer", h.referrer)
+    }
+    out->add("Accept-Encoding", encodings(is_safe))
+    for i in 0..<extra.len() {
+        if extra.is_named(i, "referer") || extra.is_named(i, "user-agent") {
+            out->set(extra.name(i), extra.value(i))
+        }
+    }
+    return out
+}
+
+// The handshake of a WebSocket. `Sec-WebSocket-Key` stays empty: `Pool.run_socket` makes the key.
+// `extraHTTPHeaders` don't go along, in Chromium.
+pub fn socket_headers(
+    target: url::Url,
+    origin: url::Origin,
+    protocols: []String,
+    who: Identity,
+    extras: Extras,
+) headers::Headers {
+    var out: headers::Headers = headers::Headers.new()
+    out->add("Host", target.host())
+    out->add("Connection", "Upgrade")
+    out->add("Pragma", "no-cache")
+    out->add("Cache-Control", "no-cache")
+    out->add("User-Agent", who.user_agent)
+    out->add("Upgrade", "websocket")
+    out->add("Origin", origin.serialize())
+    out->add("Sec-WebSocket-Version", "13")
+    out->add(
+        "Accept-Encoding",
+        encodings(target.scheme() == "wss" || url::is_loopback(target.hostname())),
+    )
+    if extras.cookies.len() > 0 {
+        out->add("Cookie", extras.cookies)
+    }
+    out->add("Sec-WebSocket-Key", "")
+    out->add("Sec-WebSocket-Extensions", "permessage-deflate; client_max_window_bits")
+    if protocols.len() > 0 {
+        var list = ""
+        for i, p in protocols {
+            if i > 0 {
+                list->append(", ")
+            }
+            list->append(p)
+        }
+        out->add("Sec-WebSocket-Protocol", list)
+    }
+    return out
+}

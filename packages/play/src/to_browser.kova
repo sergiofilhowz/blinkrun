@@ -1,0 +1,443 @@
+import jsvm
+import jslib
+import net
+import net::headers
+import net::login
+import net::url
+import play::browser
+import play::clone
+import play::os
+import play::pattern
+import play::syntax
+import std::base64
+import web
+
+// What a test gives, as the browser takes it.
+
+fn headers_of(vm: mut jsvm::Vm, v: jsvm::Value) headers::Headers {
+    var out: headers::Headers = headers::Headers.new()
+    for item in items_of(vm, v) {
+        out->add(text_field(mut vm, item, "name") ?? "", text_field(mut vm, item, "value") ?? "")
+    }
+    return out
+}
+
+fn point_of(vm: mut jsvm::Vm, v: jsvm::Value) ?web::Point {
+    if !v.is_object() {
+        return null
+    }
+    return web::Point{ x: number_field(mut vm, v, "x", 0), y: number_field(mut vm, v, "y", 0) }
+}
+
+fn size_of(vm: mut jsvm::Vm, v: jsvm::Value) ?web::Size {
+    if !v.is_object() {
+        return null
+    }
+    return web::Size{
+        width: number_field(mut vm, v, "width", 0),
+        height: number_field(mut vm, v, "height", 0),
+    }
+}
+
+fn button_of(vm: mut jsvm::Vm, o: jsvm::Value) u32 {
+    match text_field(mut vm, o, "button") ?? "left" {
+        "right" => return 2
+        "middle" => return 1
+        _ => return 0
+    }
+}
+
+fn (h: mut Host)->pack_value(vm: mut jsvm::Vm, v: jsvm::Value) clone::Packed!jsvm::Thrown {
+    if v.is_undefined() {
+        return clone::Packed.undefined()
+    }
+    return try clone::pack(mut vm, mut h, v)
+}
+
+// ---- contexts
+
+fn media_change(vm: mut jsvm::Vm, o: jsvm::Value) browser::MediaChange {
+    var out = browser::MediaChange{ .. }
+    match text_field(mut vm, o, "media") ?? "" {
+        "print" => out.is_print = true
+        "screen", "no-override" => out.is_print = false
+        _ => {}
+    }
+    match text_field(mut vm, o, "colorScheme") ?? "" {
+        "dark" => out.color_scheme = web::ColorScheme.Dark
+        "light", "no-preference", "no-override" => out.color_scheme = web::ColorScheme.Light
+        _ => {}
+    }
+    match text_field(mut vm, o, "reducedMotion") ?? "" {
+        "reduce" => out.reduced_motion = true
+        "no-preference", "no-override" => out.reduced_motion = false
+        _ => {}
+    }
+    match text_field(mut vm, o, "forcedColors") ?? "" {
+        "active" => out.forced_colors = true
+        "none", "no-override" => out.forced_colors = false
+        _ => {}
+    }
+    match text_field(mut vm, o, "contrast") ?? "" {
+        "more" => out.contrast = web::Contrast.More
+        "no-preference", "no-override" => out.contrast = web::Contrast.NoPreference
+        _ => {}
+    }
+    return out
+}
+
+fn (h: mut Host)->n_new_context(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    if !h.browser.has_template() {
+        h.browser->set_template(jslib::template())
+    }
+    h->seat()
+    let o: jsvm::Value = vm.arg(args, 0)
+    var options = web::TabOptions{ .. }
+    let viewport: ?web::Size = size_of(mut vm, field(mut vm, o, "viewport"))
+    if viewport != null {
+        options.viewport = viewport
+        options.screen = viewport
+    }
+    let screen: ?web::Size = size_of(mut vm, field(mut vm, o, "screen"))
+    if screen != null {
+        options.screen = screen
+    }
+    options.scale = number_field(mut vm, o, "deviceScaleFactor", 1)
+    options.mobile = flag_field(mut vm, o, "isMobile")
+    options.touch = flag_field(mut vm, o, "hasTouch")
+    options.locale = text_field(mut vm, o, "locale") ?? "en-US"
+    options.timezone = text_field(mut vm, o, "timezoneId") ?? h.time_zone.clone()
+    options.media = media_change(mut vm, o).over(options.media)
+    // Pages of different workers must not draw the same ids.
+    options.seed = u64(h->random(mut vm) * 9_007_199_254_740_992.0)
+    options.offline = flag_field(mut vm, o, "offline")
+    options.scripts = field(mut vm, o, "javaScriptEnabled") != jsvm::FALSE
+    options.bypass_csp = flag_field(mut vm, o, "bypassCSP")
+    let agent: ?String = text_field(mut vm, o, "userAgent")
+    let mobile: bool = options.mobile
+    let language: String = options.locale.clone()
+    let offline: bool = options.offline
+    let c: mut browser::Context = mut h.browser->add_context(own options)
+    let id: u32 = c.id
+    c.has_viewport = field(mut vm, o, "viewport") != jsvm::NULL
+    if agent != null || mobile {
+        let was: String = c.session.who.user_agent.clone()
+        c.session.who->disguise(own agent ?? own was, mobile)
+    }
+    c.session.who.languages = own language
+    c.options.user_agent = c.session.who.user_agent.clone()
+    c.session.offline = offline
+    c.session.any_certificate = flag_field(mut vm, o, "ignoreHTTPSErrors")
+    c.test_id = text_field(mut vm, o, "testIdAttribute") ?? "data-testid"
+    let record: jsvm::Value = field(mut vm, o, "recordVideo")
+    if record.is_object() {
+        c.records_video = browser::RecordOptions{
+            folder: text_field(mut vm, record, "dir") ?? "",
+            size: size_of(mut vm, field(mut vm, record, "size")),
+        }
+    }
+    let base: ?String = text_field(mut vm, o, "baseURL")
+    if base != null {
+        c.base = url::Url.parse(base, null)
+    }
+    c.accepts_downloads = field(mut vm, o, "acceptDownloads") != jsvm::FALSE
+    set_context_option(mut vm, mut c, "extraHTTPHeaders", field(mut vm, o, "extraHTTPHeaders"))
+    set_context_option(mut vm, mut c, "httpCredentials", field(mut vm, o, "httpCredentials"))
+    set_context_option(mut vm, mut c, "geolocation", field(mut vm, o, "geolocation"))
+    set_proxy(mut vm, mut c, field(mut vm, o, "proxy"))
+    let permissions: jsvm::Value = field(mut vm, o, "permissions")
+    // An empty list too: it denies what would be asked for.
+    if vm.is_array(permissions) {
+        let unknown: ?browser::Failure = c->grant(texts_of(vm, permissions), "")
+        if unknown != null {
+            return throw_failure(mut vm, unknown.message, "")
+        }
+    }
+    let failed: ?browser::Failure = set_storage_state(
+        mut vm,
+        mut c,
+        field(mut vm, o, "storageState"),
+        h.origin + h.clock(),
+    )
+    if failed != null {
+        return throw_failure(mut vm, failed.message, "")
+    }
+    if text_field(mut vm, o, "serviceWorkers") == "block" {
+        h.browser->add_init_script(id, NO_SERVICE_WORKERS)
+    }
+    return jsvm::Value.count(usize(id))
+}
+
+// What Playwright puts into the documents of a context with `serviceWorkers: 'block'`.
+const NO_SERVICE_WORKERS: String = "if (navigator.serviceWorker) navigator.serviceWorker.register = async () => { console.warn('Service Worker registration blocked by Playwright'); };"
+
+fn (h: mut Host)->n_new_request_context(
+    vm: mut jsvm::Vm,
+    args: jsvm::Args,
+) jsvm::Value!jsvm::Thrown {
+    let o: jsvm::Value = vm.arg(args, 0)
+    let now: f64 = h.origin + h.clock()
+    let c: mut browser::Context = mut h.browser->add_context(web::TabOptions{ .. })
+    let id: u32 = c.id
+    set_proxy(mut vm, mut c, field(mut vm, o, "proxy"))
+    let failed: ?browser::Failure = set_storage_state(
+        mut vm,
+        mut c,
+        field(mut vm, o, "storageState"),
+        now,
+    )
+    if failed != null {
+        return throw_failure(mut vm, failed.message, "")
+    }
+    return jsvm::Value.count(usize(id))
+}
+
+fn set_proxy(vm: mut jsvm::Vm, c: mut browser::Context, o: jsvm::Value) {
+    let server: ?String = text_field(mut vm, o, "server")
+    if server == null || server == "" || server == "per-context" {
+        return
+    }
+    let address: String
+    if server.contains("://") {
+        address = server.clone()
+    } else {
+        address = "http://${server}"
+    }
+    let u: ?url::Url = url::Url.parse(address, null)
+    if u == null {
+        return
+    }
+    let user: String = text_field(mut vm, o, "username") ?? ""
+    let password: String = text_field(mut vm, o, "password") ?? ""
+    let authorization: String
+    if user != "" {
+        authorization = "Basic ${base64::encode("${user}:${password}".bytes())}"
+    } else {
+        authorization = ""
+    }
+    c.session.proxy = net::Proxy{ url: u.clone(), authorization: own authorization }
+    c.session.proxy_bypass = text_field(mut vm, o, "bypass") ?? ""
+}
+
+fn set_context_option(vm: mut jsvm::Vm, c: mut browser::Context, name: String, v: jsvm::Value) {
+    match name {
+        "offline" => c->set_offline(v == jsvm::TRUE)
+        "extraHTTPHeaders" => c->set_headers(headers_of(mut vm, v))
+        "httpCredentials" => {
+            if !v.is_object() {
+                c.session.login = null
+                return
+            }
+            c.session.login = login::Login{
+                username: text_field(mut vm, v, "username") ?? "",
+                password: text_field(mut vm, v, "password") ?? "",
+                origin: text_field(mut vm, v, "origin") ?? "",
+            }
+        }
+        "geolocation" => {
+            if !v.is_object() {
+                c.shared.geolocation = null
+                return
+            }
+            c.shared.geolocation = web::Geolocation{
+                latitude: number_field(mut vm, v, "latitude", 0),
+                longitude: number_field(mut vm, v, "longitude", 0),
+                accuracy: number_field(mut vm, v, "accuracy", 0),
+            }
+        }
+        _ => {}
+    }
+}
+
+fn set_storage_state(
+    vm: mut jsvm::Vm,
+    c: mut browser::Context,
+    state: jsvm::Value,
+    now: f64,
+) ?browser::Failure {
+    if !state.is_object() {
+        return null
+    }
+    let given: List<browser::GivenCookie> = cookies_of(mut vm, field(mut vm, state, "cookies"))
+    let wrong: ?browser::Failure = c->add_cookies(given, now)
+    if wrong != null {
+        return wrong.clone()
+    }
+    for origin in items_field(mut vm, state, "origins") {
+        let name: String = text_field(mut vm, origin, "origin") ?? ""
+        for item in items_field(mut vm, origin, "localStorage") {
+            c->store_item(
+                name,
+                text_field(mut vm, item, "name") ?? "",
+                text_field(mut vm, item, "value") ?? "",
+            )
+        }
+    }
+    return null
+}
+
+fn cookies_of(vm: mut jsvm::Vm, v: jsvm::Value) List<browser::GivenCookie> {
+    var out = List<browser::GivenCookie>.new()
+    for item in items_of(vm, v) {
+        let secure: jsvm::Value = field(mut vm, item, "secure")
+        let is_secure: ?bool
+        if secure.is_boolean() {
+            is_secure = secure == jsvm::TRUE
+        } else {
+            is_secure = null
+        }
+        out->push(
+            browser::GivenCookie{
+                name: text_field(mut vm, item, "name") ?? "",
+                value: text_field(mut vm, item, "value") ?? "",
+                url: text_field(mut vm, item, "url"),
+                domain: text_field(mut vm, item, "domain"),
+                path: text_field(mut vm, item, "path"),
+                expires: number_field(mut vm, item, "expires", -1),
+                http_only: flag_field(mut vm, item, "httpOnly"),
+                secure: is_secure,
+                same_site: text_field(mut vm, item, "sameSite") ?? "Lax",
+                partition: text_field(mut vm, item, "partitionKey") ?? "",
+            },
+        )
+    }
+    return out
+}
+
+// ---- files
+
+// What Chromium says a file is, by the end of its name.
+fn mime_of(name: String) String {
+    let dot: ?usize = name.last_index_of(".")
+    if dot == null {
+        return ""
+    }
+    match syntax::lower_case(name[(dot + 1)..]) {
+        "txt", "text", "log" => return "text/plain"
+        "html", "htm" => return "text/html"
+        "css" => return "text/css"
+        "csv" => return "text/csv"
+        "js", "mjs" => return "text/javascript"
+        "json" => return "application/json"
+        "xml" => return "text/xml"
+        "md", "markdown" => return "text/markdown"
+        "png" => return "image/png"
+        "jpg", "jpeg" => return "image/jpeg"
+        "gif" => return "image/gif"
+        "webp" => return "image/webp"
+        "avif" => return "image/avif"
+        "svg" => return "image/svg+xml"
+        "ico" => return "image/x-icon"
+        "bmp" => return "image/bmp"
+        "pdf" => return "application/pdf"
+        "zip" => return "application/zip"
+        "gz" => return "application/gzip"
+        "mp3" => return "audio/mpeg"
+        "wav" => return "audio/wav"
+        "ogg" => return "audio/ogg"
+        "m4a" => return "audio/x-m4a"
+        "mp4" => return "video/mp4"
+        "webm" => return "video/webm"
+        "mov" => return "video/quicktime"
+        "woff" => return "font/woff"
+        "woff2" => return "font/woff2"
+        "ttf" => return "font/ttf"
+        "wasm" => return "application/wasm"
+        "docx" => return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        "xlsx" => return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        "pptx" => return "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        _ => return ""
+    }
+}
+
+fn file_at(path: String, name: String) web::FileData!os::OsError {
+    let bytes: List<u8> = try os::read_file(path)
+    let found: ?os::FileStat = try os::stat(path, true)
+    let modified: f64
+    if found != null {
+        modified = found.mtime
+    } else {
+        modified = 0
+    }
+    return web::FileData{
+        name: name.clone(),
+        mime_type: mime_of(name),
+        bytes: own bytes,
+        modified: modified,
+        path: path.clone(),
+    }
+}
+
+fn last_part(path: String) String {
+    let slash: ?usize = path.trim_suffix("/").last_index_of("/")
+    if slash == null {
+        return path.trim_suffix("/").clone()
+    }
+    return path.trim_suffix("/")[(slash + 1)..].clone()
+}
+
+fn add_directory(out: mut List<web::FileData>, path: String, name: String) !os::OsError {
+    for entry in try os::read_directory(path) {
+        let inner: String = "${path}/${entry.name}"
+        let shown: String = "${name}/${entry.name}"
+        let found: ?os::FileStat = try os::stat(inner, true)
+        if found == null {
+            continue
+        }
+        if found.is_directory() {
+            try add_directory(mut out, inner, shown)
+        } else {
+            out->push(try file_at(inner, shown))
+        }
+    }
+}
+
+// `InputFiles`: paths, a whole directory, or files that the test made up.
+fn files_of(vm: mut jsvm::Vm, o: jsvm::Value) browser::Action!os::OsError {
+    var files = List<web::FileData>.new()
+    for path in texts_field(mut vm, o, "paths") {
+        files->push(try file_at(path, last_part(path)))
+    }
+    let directory: ?String = text_field(mut vm, o, "directory")
+    if directory != null {
+        try add_directory(mut files, directory.trim_suffix("/"), last_part(directory))
+    }
+    let made: List<jsvm::Value> = items_field(mut vm, o, "payloads")
+    for item in made {
+        let name: String = text_field(mut vm, item, "name") ?? ""
+        files->push(
+            web::FileData{
+                name: name.clone(),
+                mime_type: text_field(mut vm, item, "mimeType") ?? mime_of(name),
+                bytes: bytes_field(mut vm, item, "buffer") ?? List<u8>.new(),
+                modified: number_field(mut vm, item, "lastModifiedMs", 0),
+                path: "",
+            },
+        )
+    }
+    return browser::Action.Files{
+        files: own files,
+        is_directory: directory != null,
+        are_made: directory == null && field(mut vm, o, "paths").is_undefined(),
+    }
+}
+
+// ---- patterns
+
+fn fits_of(vm: mut jsvm::Vm, v: jsvm::Value) ?browser::Fits {
+    if !v.is_object() {
+        return null
+    }
+    let source: ?String = text_field(mut vm, v, "regexSource")
+    if source == null {
+        return browser::Fits{ text: text_field(mut vm, v, "string") ?? "", .. }
+    }
+    let made: pattern::Pattern!pattern::PatternError = pattern::compile(
+        source,
+        text_field(mut vm, v, "regexFlags") ?? "",
+    )
+    if made.error != null {
+        return browser::Fits{ .. }
+    }
+    return browser::Fits{ pattern: own made, .. }
+}

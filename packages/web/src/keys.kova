@@ -1,0 +1,340 @@
+import jsvm
+import std
+import text::segment
+import text::utf16
+
+// The keyboard, as Chromium has it: `keydown` at the focused element, then what the key does there:
+// the control's own way, an editing command, the way of the page (Tab, Escape, scrolling). A key
+// that types and did nothing so far makes a `keypress`, whose default is the typing.
+
+pub struct KeyStroke {
+    pub key: String,
+    pub code: String,
+    pub key_code: u32,
+    pub location: u32,
+    // What it types.
+    pub text: String,
+    pub repeat: bool,
+    pub modifiers: u32,
+}
+
+const ANY_COMMAND_KEY: u32 = MODIFIER_CONTROL | MODIFIER_ALT | MODIFIER_META
+
+pub fn (k: KeyStroke).has(modifiers: u32) bool {
+    return (k.modifiers & modifiers) != 0
+}
+
+// Whether exactly these are held, of Ctrl, Shift, Alt and Meta.
+pub fn (k: KeyStroke).holds(modifiers: u32) bool {
+    return (k.modifiers & (ANY_COMMAND_KEY | MODIFIER_SHIFT)) == modifiers
+}
+
+fn (k: KeyStroke).is_modifier() bool {
+    match k.key {
+        "Shift",
+        "Control",
+        "Alt",
+        "Meta",
+        "AltGraph",
+        "CapsLock",
+        "NumLock",
+        "ScrollLock",
+        "Fn" => return true
+        _ => return false
+    }
+}
+
+pub fn (t: mut Tab)->key(kind: KeyKind, k: KeyInput, modifiers: u32) {
+    let it = KeyStroke{
+        key: k.key.clone(),
+        code: k.code.clone(),
+        key_code: k.key_code,
+        location: k.location,
+        text: k.text.clone(),
+        repeat: k.repeat,
+        modifiers: modifiers_from_outside(modifiers),
+    }
+    t.page->takes_key(mut t.vm, kind, it)
+    t.page->after_task(mut t.vm)
+}
+
+// Tab left a frame through its end or its beginning: the frame around goes on.
+pub enum TabOut implements std::Equality {
+    None,
+    Forward,
+    Backward,
+}
+
+fn (p: mut Page)->takes_key(vm: mut jsvm::Vm, kind: KeyKind, k: KeyStroke) {
+    if !p.has_parent && p->drag_takes_key(mut vm, kind, k) {
+        return
+    }
+    let frame: u32 = p.input.focus.child
+    if frame != 0 {
+        let at: ?usize = p.child_of_frame(frame)
+        if at != null {
+            p->pass_key(mut vm, at, kind, k)
+            return
+        }
+    }
+    if kind == KeyKind.Up && p.input.selects.open != 0 {
+        return
+    }
+    if kind == KeyKind.Down && p->key_in_menu(mut vm, k) {
+        return
+    }
+    match kind {
+        KeyKind.Down => p->key_goes_down(mut vm, k)
+        KeyKind.Up => p->key_goes_up(mut vm, k)
+    }
+}
+
+fn (p: mut Page)->pass_key(vm: mut jsvm::Vm, at: usize, kind: KeyKind, k: KeyStroke) {
+    let owner: u32 = p.children[at].owner
+    p->dive(mut vm, at)
+    p->takes_key(mut vm, kind, k)
+    p->after_task(mut vm)
+    let out: TabOut = p.input.tab_out
+    p.input.tab_out = TabOut.None
+    let scrolls_on: bool = p.input.scroll_out
+    p.input.scroll_out = false
+    p->rise_after_turn(mut vm)
+    if out != TabOut.None && p.is_in_page(owner) {
+        p->tab_or_leave(mut vm, p->tab_from(mut vm, owner, out == TabOut.Forward), out)
+    }
+    if scrolls_on {
+        p->scroll_by_key(mut vm, k, k.text == " ")
+    }
+}
+
+// The document of the tab has no frame around it: Tab goes out to where the browser's own controls
+// would be, and the next one comes in at the beginning or the end.
+fn (p: mut Page)->tab_or_leave(vm: mut jsvm::Vm, moved: bool, out: TabOut) {
+    if moved {
+        return
+    }
+    if p.has_parent {
+        p.input.tab_out = out
+        return
+    }
+    p->pass_tab_focus(mut vm, 0)
+    p.input.focus.start = 0
+}
+
+// Whom a key tells: what has the focus, or the body.
+fn (p: Page).key_target() u32 {
+    let node: u32 = p.input.focus.node
+    if node != 0 {
+        return node
+    }
+    let body: u32 = p.document_body(p.document)
+    if body != 0 {
+        return body
+    }
+    return p.dom.document_element(p.document)
+}
+
+fn (p: mut Page)->key_event(kind: u32, k: KeyStroke, code: u32, char_code: u32) u32 {
+    let event: u32 = p->make_event(CLASS_KEYBOARD_EVENT, kind, EVENT_INPUT)
+    let it: mut EventState = mut p.dom_events->at(event)
+    it.trusted = true
+    it.view = true
+    it.source = SOURCE_STILL
+    it.modifiers = k.modifiers
+    it.text = k.key.clone()
+    it.text2 = k.code.clone()
+    it.number = f64(k.location)
+    it.number2 = f64(code)
+    it.number3 = f64(char_code)
+    it.flag = k.repeat
+    it.flag2 = p.input.composition != null
+    return event
+}
+
+fn (p: mut Page)->key_goes_down(vm: mut jsvm::Vm, k: KeyStroke) {
+    let target: u32 = p.key_target()
+    if target == 0 {
+        return
+    }
+    if !k.is_modifier() && k.key != "Escape" {
+        p->note_use()
+    }
+    if !k.has(ANY_COMMAND_KEY) {
+        p->note_key()
+    }
+    if p.selection.range == 0 && p.is_text_field(target) {
+        // A script took the selection away, but keys are still for the field: it has its own again.
+        p->show_field_selection(target)
+    }
+    if p.listeners.count(p.input.names.keydown) > 0 {
+        let event: u32 = p->key_event(p.input.names.keydown, k, k.key_code, 0)
+        if !p->dispatch(mut vm, event, Target.node(target)) {
+            return
+        }
+    }
+    if p.input.focus.child != 0 {
+        return
+    }
+    if p->keydown_acts(mut vm, target, k) || k.text == "" || p.input.focus.child != 0 {
+        return
+    }
+    let typed: u32 = p.key_target()
+    if typed == 0 {
+        return
+    }
+    if p.listeners.count(p.input.names.keypress) > 0 {
+        let code: u32 = first_code_point(k.text)
+        let event: u32 = p->key_event(p.input.names.keypress, k, code, code)
+        if !p->dispatch(mut vm, event, Target.node(typed)) {
+            return
+        }
+    }
+    p->keypress_acts(mut vm, typed, k)
+}
+
+// What `charCode` says of a text.
+fn first_code_point(text: String) u32 {
+    let units: List<u16> = utf16::from_text(text)
+    if units.len() == 0 {
+        return 0
+    }
+    return segment::unit_at(units, 0).code_point
+}
+
+fn (p: mut Page)->key_goes_up(vm: mut jsvm::Vm, k: KeyStroke) {
+    let target: u32 = p.key_target()
+    if target == 0 {
+        return
+    }
+    if p.listeners.count(p.input.names.keyup) > 0 {
+        let event: u32 = p->key_event(p.input.names.keyup, k, k.key_code, 0)
+        if !p->dispatch(mut vm, event, Target.node(target)) {
+            return
+        }
+    }
+    p->control_keyup(mut vm, target, k)
+}
+
+// ---- what keys do ------------------------------------------------------------------------------------------------------
+
+// True when the key did something: then it types nothing.
+fn (p: mut Page)->keydown_acts(vm: mut jsvm::Vm, node: u32, k: KeyStroke) bool {
+    if p->control_keydown(mut vm, node, k) {
+        return true
+    }
+    let command: String = k.command()
+    if command != "" && p->run_key_command(mut vm, command) {
+        return true
+    }
+    match k.key {
+        "Tab" => {
+            if k.has(ANY_COMMAND_KEY) || p.input.design_mode {
+                return false
+            }
+            let ahead: bool = !k.has(MODIFIER_SHIFT)
+            let out: TabOut
+            if ahead {
+                out = TabOut.Forward
+            } else {
+                out = TabOut.Backward
+            }
+            p->tab_or_leave(mut vm, p->tab_through(mut vm, ahead), out)
+            return true
+        }
+        "Escape" => return p->ask_to_close(mut vm)
+        _ => return p->scroll_by_key(mut vm, k, false)
+    }
+}
+
+fn (p: mut Page)->keypress_acts(vm: mut jsvm::Vm, node: u32, k: KeyStroke) {
+    if p->control_keypress(mut vm, node, k) {
+        return
+    }
+    if p->type_key(mut vm, node, k) {
+        return
+    }
+    if k.text == " " {
+        p->scroll_by_key(mut vm, k, true)
+    }
+}
+
+// Ctrl+B and the like, by the key that is pressed wherever the layout has it. Those that type
+// (`Enter`, `Tab`) are not here: they wait for the `keypress`.
+fn (k: KeyStroke).command() String {
+    let held: u32 = k.modifiers & (ANY_COMMAND_KEY | MODIFIER_SHIFT)
+    let shift: bool = (held & MODIFIER_SHIFT) != 0
+    match held & ~MODIFIER_SHIFT {
+        0 => {
+            if shift {
+                match k.key_code {
+                    8 => return "DeleteBackward"
+                    33 => return "MovePageUpAndModifySelection"
+                    34 => return "MovePageDownAndModifySelection"
+                    35 => return "MoveToEndOfLineAndModifySelection"
+                    36 => return "MoveToBeginningOfLineAndModifySelection"
+                    37 => return "MoveLeftAndModifySelection"
+                    38 => return "MoveUpAndModifySelection"
+                    39 => return "MoveRightAndModifySelection"
+                    40 => return "MoveDownAndModifySelection"
+                    45 => return "Paste"
+                    46 => return "Cut"
+                    _ => return ""
+                }
+            }
+            match k.key_code {
+                8 => return "DeleteBackward"
+                33 => return "MovePageUp"
+                34 => return "MovePageDown"
+                35 => return "MoveToEndOfLine"
+                36 => return "MoveToBeginningOfLine"
+                37 => return "MoveLeft"
+                38 => return "MoveUp"
+                39 => return "MoveRight"
+                40 => return "MoveDown"
+                46 => return "DeleteForward"
+                _ => {}
+            }
+            match k.key {
+                "Copy", "Cut", "Paste" => return k.key.clone()
+                _ => return ""
+            }
+        }
+        MODIFIER_CONTROL => {
+            if shift {
+                match k.key_code {
+                    8 => return "DeleteToBeginningOfLine"
+                    35 => return "MoveToEndOfDocumentAndModifySelection"
+                    36 => return "MoveToBeginningOfDocumentAndModifySelection"
+                    37 => return "MoveWordLeftAndModifySelection"
+                    38 => return "MoveParagraphBackwardAndModifySelection"
+                    39 => return "MoveWordRightAndModifySelection"
+                    40 => return "MoveParagraphForwardAndModifySelection"
+                    86 => return "PasteAndMatchStyle"
+                    90 => return "Redo"
+                    _ => return ""
+                }
+            }
+            match k.key_code {
+                8 => return "DeleteWordBackward"
+                35 => return "MoveToEndOfDocument"
+                36 => return "MoveToBeginningOfDocument"
+                37 => return "MoveWordLeft"
+                38 => return "MoveParagraphBackward"
+                39 => return "MoveWordRight"
+                40 => return "MoveParagraphForward"
+                45, 67 => return "Copy"
+                46 => return "DeleteWordForward"
+                65 => return "SelectAll"
+                66 => return "ToggleBold"
+                73 => return "ToggleItalic"
+                85 => return "ToggleUnderline"
+                86 => return "Paste"
+                88 => return "Cut"
+                89 => return "Redo"
+                90 => return "Undo"
+                _ => return ""
+            }
+        }
+        _ => return ""
+    }
+}

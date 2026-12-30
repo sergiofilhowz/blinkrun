@@ -1,0 +1,316 @@
+import css
+import dom::names
+import jsvm
+import std
+
+// How text looks, as editing sees it: what a deletion leaves for the text typed in its place, and
+// what a paragraph brings along when it joins another. Formats are put on as Chromium's
+// `ApplyStyleCommand` does, with the old elements: `b`, `i`, `font`.
+
+// A property with its value.
+pub struct StyleValue implements std::Equality {
+    pub name: String,
+    pub value: String,
+}
+
+// The look that waits at a caret for what is typed there.
+pub struct TypingStyle {
+    at: Position,
+    values: List<StyleValue>,
+}
+
+// The inherited properties that editing carries, in Chromium's order (`kStaticEditingProperties`).
+const EDITED_PROPERTIES: [16]String = [
+    "color",
+    "font-family",
+    "font-size",
+    "font-style",
+    "font-variant-ligatures",
+    "font-variant-caps",
+    "font-weight",
+    "letter-spacing",
+    "text-align",
+    "text-indent",
+    "text-transform",
+    "word-spacing",
+    "text-decoration-line",
+    "background-color",
+    "white-space-collapse",
+    "text-wrap-mode",
+]
+
+fn look_value(values: []StyleValue, name: String) ?String {
+    for it in values {
+        if it.name == name {
+            return it.value.clone()
+        }
+    }
+    return null
+}
+
+// What `values` has other than `base`.
+fn values_beside(values: []StyleValue, base: []StyleValue) List<StyleValue> {
+    var out = List<StyleValue>.new()
+    for it in values {
+        if look_value(base, it.name) != it.value {
+            out->push(it.clone())
+        }
+    }
+    return out
+}
+
+// The element whose style a place has.
+fn (p: Page).styled_at(node: u32) u32 {
+    var at: u32 = node
+    for at != 0 && !p.dom.is_element(at) {
+        at = p.dom.node(at).parent
+    }
+    return at
+}
+
+fn (p: mut Page)->computed_of(node: u32, property: String) String {
+    let text: ?String = p.styled.engine->computed_text(
+        p.dom,
+        p.node_states,
+        node,
+        css::PseudoElement.None,
+        property,
+        null,
+    )
+    return own text ?? ""
+}
+
+// The look of text right in an element.
+fn (p: mut Page)->look_of(node: u32) List<StyleValue> {
+    let element: u32 = p.styled_at(node)
+    var out = List<StyleValue>.new()
+    if element == 0 {
+        return out
+    }
+    for name in EDITED_PROPERTIES {
+        let value: String
+        if name == "text-decoration-line" {
+            value = p->lines_of(element)
+        } else if name == "background-color" {
+            value = p->ground_of(element)
+        } else if name == "font-weight" {
+            value = weight_word(p->computed_of(element, name))
+        } else if name == "font-size" {
+            value = p->size_of(element)
+        } else {
+            value = p->computed_of(element, name)
+        }
+        out->push(StyleValue{ name: name.clone(), value: own value })
+    }
+    return out
+}
+
+fn weight_word(value: String) String {
+    match value {
+        "400" => return "normal"
+        "700" => return "bold"
+        _ => return value.clone()
+    }
+}
+
+// The lines that an element and those around it draw at its text.
+fn (p: mut Page)->lines_of(element: u32) String {
+    var out: String = "none"
+    var at: u32 = element
+    for at != 0 && p.dom.is_element(at) {
+        let lines: String = p->computed_of(at, "text-decoration-line")
+        if lines != "none" {
+            out = lines_with(out, lines)
+        }
+        at = p.dom.node(at).parent
+    }
+    return out
+}
+
+// The background that shows behind an element's text.
+fn (p: mut Page)->ground_of(element: u32) String {
+    var at: u32 = element
+    for at != 0 && p.dom.is_element(at) {
+        let color: String = p->computed_of(at, "background-color")
+        if color != "rgba(0, 0, 0, 0)" {
+            return color
+        }
+        at = p.dom.node(at).parent
+    }
+    return "rgba(0, 0, 0, 0)"
+}
+
+// ---- at the caret -------------------------------------------------------------------------------------------------------------
+
+// The look that waits at a place; empty for none.
+fn (p: Page).waiting_look(at: Position) List<StyleValue> {
+    let it: ?TypingStyle = p.input.typing_style
+    if it == null || it.at != at {
+        return List<StyleValue>.new()
+    }
+    return it.values.clone()
+}
+
+// What is typed at a place gets a look that `holder` doesn't have.
+fn (p: mut Page)->leave_look(at: Position, look: []StyleValue, holder: u32) {
+    var left: List<StyleValue> = values_beside(look, p->look_of(holder))
+    // No background is nothing to put on.
+    left->keep_where(fn(it: StyleValue) bool {
+        return it.name != "background-color" || it.value != "rgba(0, 0, 0, 0)"
+    })
+    if left.len() == 0 {
+        p.input.typing_style = null
+        return
+    }
+    p.input.typing_style = TypingStyle{ at: at, values: own left }
+}
+
+// ---- putting it on ------------------------------------------------------------------------------------------------------------
+
+// Wraps siblings, `first` to `last`, in a new element.
+fn (p: mut Page)->wrap_nodes(first: u32, last: u32, element: u32) {
+    p.dom->insert(p.dom.node(first).parent, element, first)
+    var node: u32 = first
+    for {
+        let next: u32 = p.dom.node(node).next
+        p.dom->remove(node)
+        p.dom->append(element, node)
+        if node == last || next == 0 {
+            return
+        }
+        node = next
+    }
+}
+
+// ---- when paragraphs join ------------------------------------------------------------------------------------------------------
+
+// What the text of a block takes along to another: what the page's rules and `style` attributes say
+// of it, here or farther out. What the browser's own sheet says of an element, such as the font of
+// a heading, stays with the element.
+fn (p: mut Page)->look_brought(from: u32, to: u32) List<StyleValue> {
+    var out = List<StyleValue>.new()
+    for it in p->look_of(to) {
+        let at: u32 = p->styled_by_page(from, it.name)
+        if at == 0 || look_value(p->look_of(at), it.name) == it.value {
+            continue
+        }
+        let text: String = p->page_value(at, it.name)
+        out->push(StyleValue{ name: it.name.clone(), value: p->fixed_value(at, it.name, text) })
+    }
+    return out
+}
+
+// The nearest element from a node outwards to which the page gives a property; 0 for none.
+fn (p: mut Page)->styled_by_page(from: u32, name: String) u32 {
+    var at: u32 = p.styled_at(from)
+    for at != 0 && p->page_value(at, name) == "" {
+        at = p.dom.parent_element(at)
+    }
+    return at
+}
+
+// A property as the `style` attribute of an element says it, or else the strongest rule of the
+// page.
+fn (p: mut Page)->page_value(element: u32, name: String) String {
+    let own_block: u32 = p.styled.engine->inline_block(p.dom, element)
+    let value: String = p.styled.engine.block_value(own_block, name)
+    if value != "" {
+        return value
+    }
+    let rules: List<u32> = p.styled.engine.authored_rules(
+        p.dom,
+        p.node_states,
+        element,
+        css::PseudoElement.None,
+    )
+    var i: usize = rules.len()
+    for i > 0 {
+        i -= 1
+        let block: u32 = p.styled.engine->rule_block(rules[i])
+        let said: String = p.styled.engine.block_value(block, name)
+        if said != "" {
+            return said
+        }
+    }
+    // An old element says it with its name.
+    let meant: ?StyleValue = p.style_of_element(element)
+    if meant != null && meant.name == name {
+        return meant.value.clone()
+    }
+    for it in p->styles_of_font(element) {
+        if it.style.name == name {
+            return it.style.value.clone()
+        }
+    }
+    return ""
+}
+
+// What a value comes to when it depends on where it stands.
+fn (p: mut Page)->fixed_value(element: u32, name: String, value: String) String {
+    if value.contains("em") || value.contains("%") || value.contains("(") || is_wide_word(value) {
+        return p->computed_of(element, name)
+    }
+    return value.clone()
+}
+
+fn is_wide_word(value: String) bool {
+    match value {
+        "inherit", "initial", "unset", "revert", "revert-layer", "smaller", "larger" => return true
+        "bolder", "lighter", "currentcolor" => return true
+        _ => return false
+    }
+}
+
+// Keeps the look of a node that leaves its block: a text gets a `span`, an element a `style` for
+// what it doesn't set itself.
+fn (p: mut Page)->keep_look(vm: mut jsvm::Vm, node: u32, look: []StyleValue, base: []StyleValue) {
+    if look.len() > 0 {
+        let now: List<StyleValue> = p->look_of(node)
+        p->keep_look_from(mut vm, node, look, base, now)
+    }
+}
+
+// The same for a node whose look `now` is from before it was moved.
+fn (p: mut Page)->keep_look_from(
+    vm: mut jsvm::Vm,
+    node: u32,
+    look: []StyleValue,
+    base: []StyleValue,
+    now: []StyleValue,
+) {
+    if p.dom.is_text(node) {
+        let span: u32 = p->new_element(TAG_SPAN)
+        var css = ""
+        for it in look {
+            css->append("${it.name}: ${it.value}; ")
+        }
+        p.dom->set_attribute(span, names::STYLE, css.trim_end().clone())
+        if look_value(look, "white-space-collapse") != null {
+            // As one word where that says it.
+            let style: u32 = p->element_css_inline_style_style(span)
+            let text: String = p->css_style_declaration_css_text(style)
+            p.dom->set_attribute(span, names::STYLE, own text)
+        }
+        p->wrap_nodes(node, node, span)
+        return
+    }
+    if !p.dom.is_element(node) || p.is_thing(node) || p.dom.is_html(node, TAG_BR) {
+        return
+    }
+    let style: u32 = p->element_css_inline_style_style(node)
+    for it in look {
+        if look_value(now, it.name) != look_value(base, it.name) {
+            continue
+        }
+        let set: !jsvm::Thrown = p->css_style_declaration_set_property(
+            mut vm,
+            style,
+            it.name,
+            it.value,
+            "",
+        )
+        if set.error != null {
+            continue
+        }
+    }
+}

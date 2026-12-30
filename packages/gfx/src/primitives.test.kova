@@ -1,0 +1,234 @@
+// The primitives that count with neighbours, on a black box of 40 × 80 px at (20, 20). The numbers
+// are of screenshots of the same SVG filters.
+
+import gfx::raster
+import std::testing
+
+fn box_through(nodes: own List<FilterNode>) Painter {
+    var p: Painter = page_of(160, 160)
+    var all: List<FilterNode> = own nodes
+    for node in mut all {
+        if node.region == area(0.0, 0.0, 40.0, 40.0) {
+            node.region = area(0.0, 0.0, 160.0, 160.0)
+        }
+    }
+    let box: raster::Rect = area(20.0, 20.0, 40.0, 80.0)
+    var filters = List<Filter>.new()
+    filters->push(Filter.Graph{ nodes: own all, bounds: box })
+    p->begin_layer(box, LayerOptions{ filters: own filters, .. })
+    p->fill_rect(box, ink(0x000000, 1.0))
+    p->restore()
+    return p
+}
+
+// A graph of one part.
+fn FilterNode.alone(does: own Primitive, inputs: []FilterInput) List<FilterNode> {
+    var out = List<FilterNode>.new()
+    out->push(FilterNode.over_all(own does, false, inputs))
+    return out
+}
+
+fn (p: Painter).shows(x: usize, y: usize, wanted: u32) bool {
+    let seen: u32 = p.target.pixels[y * 160 + x]
+    return (((seen & 0xFF) << 16) | (seen & 0xFF00) | ((seen >> 16) & 0xFF)) == wanted
+}
+
+test "px are taken from where the map says" {
+    var nodes: List<FilterNode> = FilterNode.alone(
+        Primitive.Flood{ color: tone(0xFF0000, 1.0) },
+        [],
+    )
+    nodes[0].region = area(0.0, 0.0, 30.0, 160.0)
+    nodes->push(
+        FilterNode.over_all(
+            Primitive.Displace{ scale: 20.0, x: Channel.Red, y: Channel.Alpha },
+            false,
+            [FilterInput.Source, part_at(0)],
+        ),
+    )
+    let p: Painter = box_through(own nodes)
+    // On the map from 10 px further, beside it from 10 px before.
+    testing::expect(p.red_at(9, 50) == 255 && p.red_at(10, 50) == 0)
+    testing::expect(p.red_at(69, 50) == 0 && p.red_at(70, 50) == 255)
+    testing::expect(p.red_at(15, 9) == 255 && p.red_at(15, 10) == 0 && p.red_at(15, 90) == 255)
+    testing::expect(p.red_at(50, 29) == 255 && p.red_at(50, 30) == 0 && p.red_at(50, 109) == 0)
+}
+
+test "a picture without a map in sight moves the other way, as Skia has it" {
+    var nodes: List<FilterNode> = FilterNode.alone(
+        Primitive.Flood{ color: tone(0xFF0000, 1.0) },
+        [],
+    )
+    nodes[0].region = area(150.0, 150.0, 5.0, 5.0)
+    nodes->push(
+        FilterNode.over_all(
+            Primitive.Displace{ scale: 20.0, x: Channel.Red, y: Channel.Red },
+            false,
+            [FilterInput.Source, part_at(0)],
+        ),
+    )
+    nodes[1].region = area(0.0, 0.0, 120.0, 120.0)
+    let p: Painter = box_through(own nodes)
+    testing::expect(p.red_at(9, 50) == 255 && p.red_at(10, 50) == 0)
+    testing::expect(p.red_at(49, 50) == 0 && p.red_at(50, 50) == 255)
+}
+
+// A kernel of three by three with half of the px at the top left of what `kernelMatrix` turns
+// round: that is the one below and to the right.
+fn Primitive.half_of_corner(edges: KernelEdge, keeps_alpha: bool) Primitive {
+    var kernel = List<f32>.filled(9, 0.0)
+    kernel[0] = 1.0
+    return Primitive.Convolve{
+        columns: 3,
+        rows: 3,
+        kernel: own kernel,
+        divisor: 2.0,
+        bias: 0.0,
+        target_x: 1,
+        target_y: 1,
+        edges: edges,
+        keeps_alpha: keeps_alpha,
+    }
+}
+
+test "a kernel is turned round" {
+    let p: Painter = box_through(
+        FilterNode.alone(Primitive.half_of_corner(KernelEdge.None, false), [FilterInput.Source]),
+    )
+    testing::expect(p.red_at(18, 50) == 255 && p.red_at(19, 50) == 127)
+    testing::expect(p.red_at(58, 50) == 127 && p.red_at(59, 50) == 255)
+    testing::expect(p.red_at(40, 18) == 255 && p.red_at(40, 19) == 127)
+}
+
+test "beyond its subregion a kernel finds what its edges say" {
+    var nodes: List<FilterNode> = FilterNode.alone(
+        Primitive.half_of_corner(KernelEdge.Duplicate, false),
+        [FilterInput.Source],
+    )
+    nodes[0].region = area(10.0, 30.0, 30.0, 30.0)
+    let last: Painter = box_through(own nodes)
+    testing::expect(last.red_at(39, 59) == 127 && last.red_at(40, 50) == 255)
+    nodes = FilterNode.alone(Primitive.half_of_corner(KernelEdge.Wrap, false), [FilterInput.Source])
+    nodes[0].region = area(10.0, 30.0, 30.0, 30.0)
+    let other_side: Painter = box_through(own nodes)
+    testing::expect(other_side.red_at(38, 50) == 127 && other_side.red_at(39, 50) == 255)
+}
+
+test "a kernel without a sense gives nothing" {
+    let kernel = List<f32>.filled(3, 1.0)
+    let p: Painter = box_through(
+        FilterNode.alone(
+            Primitive.Convolve{
+                columns: 3,
+                rows: 3,
+                kernel: own kernel,
+                divisor: 1.0,
+                bias: 0.0,
+                target_x: 1,
+                target_y: 1,
+                edges: KernelEdge.None,
+                keeps_alpha: false,
+            },
+            [FilterInput.Source],
+        ),
+    )
+    testing::expect(p.red_at(40, 50) == 255)
+}
+
+test "light from the side falls on the slope of an edge" {
+    let from = LightSource.Distant{ azimuth: 0.0, elevation: 45.0 }
+    let p: Painter = box_through(
+        FilterNode.alone(
+            Primitive.Light{
+                from: from,
+                color: tone(0xC86432, 1.0),
+                surface_scale: 5.0,
+                constant: 1.0,
+                exponent: null,
+            },
+            [FilterInput.Source],
+        ),
+    )
+    testing::expect(p.shows(5, 5, 0x8D4723) && p.shows(40, 50, 0x8D4723))
+    testing::expect(p.shows(19, 50, 0x000000) && p.shows(20, 50, 0x000000))
+    testing::expect(p.shows(59, 50, 0xA6532A) && p.shows(60, 50, 0xA6532A))
+}
+
+test "where a blend keeps to the shape the light sees no edge of it" {
+    let from = LightSource.Distant{ azimuth: 200.0, elevation: 60.0 }
+    var nodes: List<FilterNode> = FilterNode.alone(
+        Primitive.Light{
+            from: from,
+            color: tone(0xFF6464, 1.0),
+            surface_scale: 5.0,
+            constant: 1.0,
+            exponent: null,
+        },
+        [FilterInput.Source],
+    )
+    let bare: Painter = box_through(nodes.clone())
+    testing::expect(bare.shows(20, 50, 0xA13F3F) && bare.shows(40, 50, 0xDD5757))
+    nodes->push(
+        FilterNode.over_all(
+            Primitive.Blend{ mode: Blend.SourceIn },
+            false,
+            [part_at(0), FilterInput.Source],
+        ),
+    )
+    let cut: Painter = box_through(own nodes)
+    testing::expect(cut.shows(20, 50, 0xDD5757) && cut.shows(19, 50, 0xFFFFFF))
+}
+
+test "a surface shines where the light is thrown to the eye" {
+    let from = LightSource.Point{ at: [40.0, 60.0, 30.0] }
+    let p: Painter = box_through(
+        FilterNode.alone(
+            Primitive.Light{
+                from: from,
+                color: tone(0xC86432, 1.0),
+                surface_scale: 5.0,
+                constant: 1.0,
+                exponent: 10.0,
+            },
+            [FilterInput.Source],
+        ),
+    )
+    testing::expect(p.shows(40, 60, 0xFF9B69) && p.shows(30, 60, 0xFFAB80))
+    testing::expect(p.shows(20, 60, 0xFFFFFF) && p.shows(10, 20, 0xFFE5D9))
+}
+
+test "a picture is laid into its place" {
+    var picture = Surface.new(2, 1)
+    picture.pixels[0] = 0xFF0000FF
+    picture.pixels[1] = 0xFFFF0000
+    let p: Painter = box_through(
+        FilterNode.alone(
+            Primitive.Image{
+                picture: own picture,
+                from: area(0.0, 0.0, 2.0, 1.0),
+                to: area(20.0, 20.0, 40.0, 20.0),
+            },
+            [],
+        ),
+    )
+    testing::expect(p.shows(20, 30, 0xFF0000) && p.shows(30, 30, 0xED0012))
+    testing::expect(p.shows(40, 30, 0x790086) && p.shows(59, 30, 0x0000FF))
+    testing::expect(p.shows(60, 30, 0xFFFFFF) && p.shows(40, 60, 0xFFFFFF))
+}
+
+test "how far they look" {
+    var nodes: List<FilterNode> = FilterNode.alone(
+        Primitive.half_of_corner(KernelEdge.None, false),
+        [FilterInput.Source],
+    )
+    testing::expect(lead_through(nodes, raster::IDENTITY, 1.0) == [1, 1])
+    nodes->push(
+        FilterNode.over_all(
+            Primitive.Displace{ scale: -15.0, x: Channel.Red, y: Channel.Red },
+            false,
+            [part_at(0), FilterInput.Source],
+        ),
+    )
+    testing::expect(lead_through(nodes, raster::IDENTITY, 1.0) == [9, 9])
+    testing::expect(lead_through(nodes, raster::IDENTITY, -1.0) == [9, 9])
+}

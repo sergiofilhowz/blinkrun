@@ -1,0 +1,113 @@
+import dom
+import jsvm
+
+// The constraint validation that every control has, once for each interface: they have no common
+// one in the IDL. The attributes are in `idl/fields_forms.txt`.
+
+pub fn (p: mut Page)->html_input_element_check_validity(vm: mut jsvm::Vm, this: dom::NodeId) bool {
+    return p->check_validity(mut vm, this)
+}
+
+pub fn (p: mut Page)->html_input_element_report_validity(vm: mut jsvm::Vm, this: dom::NodeId) bool {
+    return p->report_validity(mut vm, this)
+}
+
+pub fn (p: mut Page)->html_input_element_set_custom_validity(this: dom::NodeId, error: String) {
+    p->put_custom_error(this, error)
+}
+
+pub fn (p: mut Page)->html_text_area_element_check_validity(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+) bool {
+    return p->check_validity(mut vm, this)
+}
+
+pub fn (p: mut Page)->html_text_area_element_report_validity(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+) bool {
+    return p->report_validity(mut vm, this)
+}
+
+pub fn (p: mut Page)->html_text_area_element_set_custom_validity(this: dom::NodeId, error: String) {
+    p->put_custom_error(this, error)
+}
+
+pub fn (p: mut Page)->html_select_element_check_validity(vm: mut jsvm::Vm, this: dom::NodeId) bool {
+    return p->check_validity(mut vm, this)
+}
+
+pub fn (p: mut Page)->html_select_element_report_validity(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+) bool {
+    return p->report_validity(mut vm, this)
+}
+
+pub fn (p: mut Page)->html_select_element_set_custom_validity(this: dom::NodeId, error: String) {
+    p->put_custom_error(this, error)
+}
+
+pub fn (p: mut Page)->html_button_element_check_validity(vm: mut jsvm::Vm, this: dom::NodeId) bool {
+    return p->check_validity(mut vm, this)
+}
+
+pub fn (p: mut Page)->html_button_element_report_validity(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+) bool {
+    return p->report_validity(mut vm, this)
+}
+
+pub fn (p: mut Page)->html_button_element_set_custom_validity(this: dom::NodeId, error: String) {
+    p->put_custom_error(this, error)
+}
+
+pub fn (p: mut Page)->html_output_element_check_validity(vm: mut jsvm::Vm, this: dom::NodeId) bool {
+    return p->check_validity(mut vm, this)
+}
+
+pub fn (p: mut Page)->html_output_element_report_validity(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+) bool {
+    return p->report_validity(mut vm, this)
+}
+
+pub fn (p: mut Page)->html_output_element_set_custom_validity(this: dom::NodeId, error: String) {
+    p->put_custom_error(this, error)
+}
+
+pub fn (p: mut Page)->html_field_set_element_check_validity(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+) bool {
+    return p->check_validity(mut vm, this)
+}
+
+pub fn (p: mut Page)->html_field_set_element_report_validity(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+) bool {
+    return p->report_validity(mut vm, this)
+}
+
+pub fn (p: mut Page)->html_field_set_element_set_custom_validity(this: dom::NodeId, error: String) {
+    p->put_custom_error(this, error)
+}
+
+pub fn (p: mut Page)->html_object_element_check_validity(vm: mut jsvm::Vm, this: dom::NodeId) bool {
+    return p->check_validity(mut vm, this)
+}
+
+pub fn (p: mut Page)->html_object_element_report_validity(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+) bool {
+    return p->report_validity(mut vm, this)
+}
+
+pub fn (p: mut Page)->html_object_element_set_custom_validity(this: dom::NodeId, error: String) {
+    p->put_custom_error(this, error)
+}

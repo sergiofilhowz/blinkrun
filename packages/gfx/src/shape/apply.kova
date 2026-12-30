@@ -1,0 +1,553 @@
+import gfx::sfnt
+import std::math
+
+const NOT_APPLIED: usize = usize.MAX
+const MAX_CONTEXT: usize = 64
+
+// What holds for a whole lookup while it runs over the buffer.
+struct Engine {
+    gpos: bool,
+    flags: u32,
+    mask: u32,
+    // The value of the feature that asked for the lookup: which alternate to take.
+    value: u32,
+    skip_zwnj: bool,
+    skip_zwj: bool,
+    depth: u32,
+    // 16.16 px of one font unit, itself scaled by 65536.
+    x_mult: i64,
+    y_mult: i64,
+    // Advances lead down.
+    down: bool,
+}
+
+const WANT_ANY: u32 = 0
+const WANT_GLYPH: u32 = 1
+const WANT_CLASS: u32 = 2
+const WANT_COVERAGE: u32 = 3
+
+// What the next glyph of a sequence has to be.
+struct Want {
+    kind: u32,
+    value: u32,
+    at: usize,
+}
+
+fn (w: Want).holds(b: []u8, glyph: u32) bool {
+    match w.kind {
+        WANT_GLYPH => return w.value == glyph
+        WANT_CLASS => return class_of(b, w.at, glyph) == w.value
+        WANT_COVERAGE => return coverage(b, w.at, glyph) >= 0
+        _ => return true
+    }
+}
+
+const SKIP_NO: u32 = 0
+const SKIP_YES: u32 = 1
+const SKIP_MAYBE: u32 = 2
+
+// Whether a lookup with these flags works on a glyph with these properties.
+fn (l: FaceLayout).takes(b: []u8, flags: u32, info: Info) bool {
+    if (info.props & flags & 0x0E) != 0 {
+        return false
+    }
+    if (info.props & PROP_MARK) == 0 {
+        return true
+    }
+    if (flags & 0x10) != 0 {
+        return in_mark_set(b, l.mark_sets, flags >> 16, info.glyph)
+    }
+    if (flags & 0xFF00) != 0 {
+        return (flags & 0xFF00) == (info.props & 0xFF00)
+    }
+    return true
+}
+
+fn (l: FaceLayout).may_skip(b: []u8, e: Engine, info: Info, context: bool) u32 {
+    if !l.takes(b, e.flags, info) {
+        return SKIP_YES
+    }
+    if (
+        (info.flags & (FLAG_IGNORABLE | FLAG_HIDDEN)) == FLAG_IGNORABLE
+        && (info.props & PROP_SUBSTITUTED) == 0
+    ) {
+        let zwnj: bool = e.gpos || (context && e.skip_zwnj)
+        let zwj: bool = context || e.skip_zwj || e.gpos
+        if (zwnj || (info.flags & FLAG_ZWNJ) == 0) && (zwj || (info.flags & FLAG_ZWJ) == 0) {
+            return SKIP_MAYBE
+        }
+    }
+    return SKIP_NO
+}
+
+// The next glyph after `from` the lookup looks at, if it is what is wanted.
+fn (l: FaceLayout).next_of(
+    b: []u8,
+    e: Engine,
+    buf: Buffer,
+    from: usize,
+    context: bool,
+    sought: Want,
+) usize {
+    var i: usize = from + 1
+    for i < buf.info.len() {
+        let info: Info = buf.info[i]
+        let skip: u32 = l.may_skip(b, e, info, context)
+        if skip != SKIP_YES {
+            let held: bool = (context || (info.mask & e.mask) != 0) && sought.holds(b, info.glyph)
+            if held && (sought.kind != WANT_ANY || skip == SKIP_NO) {
+                return i
+            }
+            if skip == SKIP_NO {
+                return NOT_APPLIED
+            }
+        }
+        i += 1
+    }
+    return NOT_APPLIED
+}
+
+fn (l: FaceLayout).previous_of(
+    b: []u8,
+    e: Engine,
+    buf: Buffer,
+    from: usize,
+    context: bool,
+    sought: Want,
+) usize {
+    var i: usize = from
+    for i > 0 {
+        i -= 1
+        let info: Info = buf.info[i]
+        let skip: u32 = l.may_skip(b, e, info, context)
+        if skip != SKIP_YES {
+            let held: bool = (context || (info.mask & e.mask) != 0) && sought.holds(b, info.glyph)
+            if held && (sought.kind != WANT_ANY || skip == SKIP_NO) {
+                return i
+            }
+            if skip == SKIP_NO {
+                return NOT_APPLIED
+            }
+        }
+    }
+    return NOT_APPLIED
+}
+
+fn (i: Info).component() u32 {
+    if i.lig_base {
+        return 0
+    }
+    return u32(i.lig_part)
+}
+
+fn (i: Info).component_count() u32 {
+    if (i.props & PROP_LIGATURE) != 0 && i.lig_base {
+        return u32(i.lig_part)
+    }
+    return 1
+}
+
+// The places a sequence of glyphs was found at.
+struct Places {
+    at: [MAX_CONTEXT]usize,
+    count: usize,
+    end: usize,
+    components: u32,
+    found: bool,
+}
+
+// Matches the glyphs after `start` with `count - 1` wanted values from `list`. `kind` says what the
+// values are: glyphs, classes of the table at `base`, or coverage offsets from `base`.
+fn (l: FaceLayout).match_input(
+    b: []u8,
+    e: Engine,
+    buf: Buffer,
+    start: usize,
+    count: usize,
+    list: usize,
+    kind: u32,
+    base: usize,
+    context: bool,
+) Places {
+    var p = Places{
+        at: [MAX_CONTEXT]usize.filled(0),
+        count: count,
+        end: start,
+        components: 0,
+        found: false,
+    }
+    if count == 0 || count > MAX_CONTEXT {
+        return p
+    }
+    p.at[0] = start
+    let first: Info = buf.info[start]
+    p.components = first.component_count()
+    var at: usize = start
+    var base_checked: bool = false
+    var base_skips: bool = false
+    for i in 1..<count {
+        at = l.next_of(b, e, buf, at, context, wanted(b, list, i - 1, kind, base))
+        if at == NOT_APPLIED {
+            return p
+        }
+        p.at[i] = at
+        let info: Info = buf.info[at]
+        if first.lig_id != 0 && first.component() != 0 {
+            if info.lig_id != first.lig_id || info.component() != first.component() {
+                if !base_checked {
+                    base_checked = true
+                    base_skips = l.ligature_base_skips(b, e, buf, start, first.lig_id, context)
+                }
+                if !base_skips {
+                    return p
+                }
+            }
+        } else if info.lig_id != 0 && info.component() != 0 && info.lig_id != first.lig_id {
+            return p
+        }
+        p.components += info.component_count()
+    }
+    p.end = at + 1
+    p.found = true
+    return p
+}
+
+fn (l: FaceLayout).ligature_base_skips(
+    b: []u8,
+    e: Engine,
+    buf: Buffer,
+    start: usize,
+    lig: u8,
+    context: bool,
+) bool {
+    var j: usize = start
+    for j > 0 && buf.info[j - 1].lig_id == lig {
+        if buf.info[j - 1].component() == 0 {
+            return l.may_skip(b, e, buf.info[j - 1], context) == SKIP_YES
+        }
+        j -= 1
+    }
+    return false
+}
+
+fn wanted(b: []u8, list: usize, i: usize, kind: u32, base: usize) Want {
+    let value: u32 = sfnt::be16(b, list + i * 2)
+    if kind == WANT_COVERAGE {
+        return Want{ kind: kind, value: 0, at: base + usize(value) }
+    }
+    return Want{ kind: kind, value: value, at: base }
+}
+
+fn (l: FaceLayout).match_backtrack(
+    b: []u8,
+    e: Engine,
+    buf: Buffer,
+    start: usize,
+    count: usize,
+    list: usize,
+    kind: u32,
+    base: usize,
+) usize {
+    var at: usize = start
+    for i in 0..<count {
+        at = l.previous_of(b, e, buf, at, true, wanted(b, list, i, kind, base))
+        if at == NOT_APPLIED {
+            return NOT_APPLIED
+        }
+    }
+    return at
+}
+
+fn (l: FaceLayout).match_lookahead(
+    b: []u8,
+    e: Engine,
+    buf: Buffer,
+    end: usize,
+    count: usize,
+    list: usize,
+    kind: u32,
+    base: usize,
+) usize {
+    var at: usize = end - 1
+    for i in 0..<count {
+        at = l.next_of(b, e, buf, at, true, wanted(b, list, i, kind, base))
+        if at == NOT_APPLIED {
+            return NOT_APPLIED
+        }
+    }
+    return at + 1
+}
+
+fn (l: mut FaceLayout)->prepare(b: []u8, gpos: bool, index: usize) {
+    if gpos {
+        l.gpos->prepare(b, index, 9, l.glyphs)
+    } else {
+        l.gsub->prepare(b, index, 7, l.glyphs)
+    }
+}
+
+// Runs one lookup at one glyph. The result is where to go on from, `NOT_APPLIED` when nothing
+// changed.
+fn (l: mut FaceLayout)->apply_at(
+    b: []u8,
+    outer: Engine,
+    buf: mut Buffer,
+    index: usize,
+    at: usize,
+) usize {
+    l->prepare(b, outer.gpos, index)
+    var e: Engine = outer
+    if at >= buf.info.len() {
+        return NOT_APPLIED
+    }
+    let info: Info = buf.info[at]
+    let count: usize
+    if e.gpos {
+        if index >= l.gpos.lookups.len() || !l.gpos.lookups[index].first.has(info.glyph) {
+            return NOT_APPLIED
+        }
+        e.flags = l.gpos.lookups[index].flags
+        count = l.gpos.lookups[index].subtables.len()
+    } else {
+        if index >= l.gsub.lookups.len() || !l.gsub.lookups[index].first.has(info.glyph) {
+            return NOT_APPLIED
+        }
+        e.flags = l.gsub.lookups[index].flags
+        count = l.gsub.lookups[index].subtables.len()
+    }
+    if !l.takes(b, e.flags, info) {
+        return NOT_APPLIED
+    }
+    for s in 0..<count {
+        let after: usize
+        if e.gpos {
+            let sub: Subtable = l.gpos.lookups[index].subtables[s]
+            after = l->position(b, e, mut buf, sub, at)
+        } else {
+            let sub: Subtable = l.gsub.lookups[index].subtables[s]
+            after = l->substitute(b, e, mut buf, sub, at)
+        }
+        if after != NOT_APPLIED {
+            return after
+        }
+    }
+    return NOT_APPLIED
+}
+
+// Context (`chained` false) and chained context lookups, the same for `GSUB` and `GPOS`.
+fn (l: mut FaceLayout)->apply_context(
+    b: []u8,
+    e: Engine,
+    buf: mut Buffer,
+    sub: Subtable,
+    at: usize,
+    chained: bool,
+) usize {
+    let glyph: u32 = buf.info[at].glyph
+    if sub.format == 3 {
+        if chained {
+            return l->apply_chain3(b, e, mut buf, sub.at, at)
+        }
+        let count: usize = usize(sfnt::be16(b, sub.at + 2))
+        let records: usize = usize(sfnt::be16(b, sub.at + 4))
+        if coverage(b, sub.at + usize(sfnt::be16(b, sub.at + 6)), glyph) < 0 {
+            return NOT_APPLIED
+        }
+        let p: Places = l.match_input(b, e, buf, at, count, sub.at + 8, WANT_COVERAGE, sub.at, true)
+        if !p.found {
+            return NOT_APPLIED
+        }
+        buf->mark_unsafe(at, p.end)
+        return l->apply_records(b, e, mut buf, p, sub.at + 6 + count * 2, records)
+    }
+    let covered: i32 = coverage(b, sub.at + usize(sfnt::be16(b, sub.at + 2)), glyph)
+    if covered < 0 {
+        return NOT_APPLIED
+    }
+    let kind: u32
+    var back_base: usize = 0
+    let base: usize
+    var ahead_base: usize = 0
+    var sets: usize = sub.at + 4
+    var set: usize = usize(covered)
+    if sub.format == 2 {
+        kind = WANT_CLASS
+        if chained {
+            back_base = sub.at + usize(sfnt::be16(b, sub.at + 4))
+            base = sub.at + usize(sfnt::be16(b, sub.at + 6))
+            ahead_base = sub.at + usize(sfnt::be16(b, sub.at + 8))
+            sets = sub.at + 10
+        } else {
+            base = sub.at + usize(sfnt::be16(b, sub.at + 4))
+            sets = sub.at + 6
+        }
+        set = usize(class_of(b, base, glyph))
+    } else if sub.format != 1 {
+        return NOT_APPLIED
+    } else {
+        kind = WANT_GLYPH
+        base = 0
+    }
+    if set >= usize(sfnt::be16(b, sets)) || sfnt::be16(b, sets + 2 + set * 2) == 0 {
+        return NOT_APPLIED
+    }
+    let rules: usize = sub.at + usize(sfnt::be16(b, sets + 2 + set * 2))
+    for r in 0..<usize(sfnt::be16(b, rules)) {
+        let rule: usize = rules + usize(sfnt::be16(b, rules + 2 + r * 2))
+        let after: usize
+        if chained {
+            after = l->apply_chain_rule(b, e, mut buf, rule, at, kind, back_base, base, ahead_base)
+        } else {
+            let count: usize = usize(sfnt::be16(b, rule))
+            let records: usize = usize(sfnt::be16(b, rule + 2))
+            let p: Places = l.match_input(b, e, buf, at, count, rule + 4, kind, base, true)
+            if p.found {
+                buf->mark_unsafe(at, p.end)
+                after = l->apply_records(b, e, mut buf, p, rule + 2 + count * 2, records)
+            } else {
+                after = NOT_APPLIED
+            }
+        }
+        if after != NOT_APPLIED {
+            return after
+        }
+    }
+    return NOT_APPLIED
+}
+
+fn (l: mut FaceLayout)->apply_chain_rule(
+    b: []u8,
+    e: Engine,
+    buf: mut Buffer,
+    rule: usize,
+    at: usize,
+    kind: u32,
+    back_base: usize,
+    base: usize,
+    ahead_base: usize,
+) usize {
+    let back_count: usize = usize(sfnt::be16(b, rule))
+    let input: usize = rule + 2 + back_count * 2
+    let count: usize = usize(sfnt::be16(b, input))
+    if count == 0 {
+        return NOT_APPLIED
+    }
+    let ahead: usize = input + count * 2
+    let ahead_count: usize = usize(sfnt::be16(b, ahead))
+    let records: usize = ahead + 2 + ahead_count * 2
+    let p: Places = l.match_input(b, e, buf, at, count, input + 2, kind, base, true)
+    if !p.found {
+        return NOT_APPLIED
+    }
+    let end: usize = l.match_lookahead(b, e, buf, p.end, ahead_count, ahead + 2, kind, ahead_base)
+    if end == NOT_APPLIED {
+        return NOT_APPLIED
+    }
+    let start: usize = l.match_backtrack(b, e, buf, at, back_count, rule + 2, kind, back_base)
+    if start == NOT_APPLIED {
+        return NOT_APPLIED
+    }
+    buf->mark_unsafe(start, end)
+    return l->apply_records(b, e, mut buf, p, records + 2, usize(sfnt::be16(b, records)))
+}
+
+fn (l: mut FaceLayout)->apply_chain3(
+    b: []u8,
+    e: Engine,
+    buf: mut Buffer,
+    sub: usize,
+    at: usize,
+) usize {
+    let back_count: usize = usize(sfnt::be16(b, sub + 2))
+    let input: usize = sub + 4 + back_count * 2
+    let count: usize = usize(sfnt::be16(b, input))
+    let ahead: usize = input + 2 + count * 2
+    let ahead_count: usize = usize(sfnt::be16(b, ahead))
+    let records: usize = ahead + 2 + ahead_count * 2
+    if count == 0 || coverage(b, sub + usize(sfnt::be16(b, input + 2)), buf.info[at].glyph) < 0 {
+        return NOT_APPLIED
+    }
+    let p: Places = l.match_input(b, e, buf, at, count, input + 4, WANT_COVERAGE, sub, true)
+    if !p.found {
+        return NOT_APPLIED
+    }
+    let end: usize = l.match_lookahead(b, e, buf, p.end, ahead_count, ahead + 2, WANT_COVERAGE, sub)
+    if end == NOT_APPLIED {
+        return NOT_APPLIED
+    }
+    let start: usize = l.match_backtrack(b, e, buf, at, back_count, sub + 4, WANT_COVERAGE, sub)
+    if start == NOT_APPLIED {
+        return NOT_APPLIED
+    }
+    buf->mark_unsafe(start, end)
+    return l->apply_records(b, e, mut buf, p, records + 2, usize(sfnt::be16(b, records)))
+}
+
+// Runs the lookups a context names at the places it matched, keeping the places right when glyphs
+// come and go.
+fn (l: mut FaceLayout)->apply_records(
+    b: []u8,
+    outer: Engine,
+    buf: mut Buffer,
+    found: Places,
+    records: usize,
+    count: usize,
+) usize {
+    var p: Places = found
+    var end: i64 = i64(p.end)
+    if outer.depth >= 8 {
+        return p.end
+    }
+    var e: Engine = outer
+    e.depth += 1
+    for r in 0..<count {
+        let index: usize = usize(sfnt::be16(b, records + r * 4))
+        let lookup: usize = usize(sfnt::be16(b, records + r * 4 + 2))
+        if index >= p.count || p.at[index] >= buf.info.len() {
+            continue
+        }
+        let before: i64 = i64(buf.info.len())
+        if l->apply_at(b, e, mut buf, lookup, p.at[index]) == NOT_APPLIED {
+            continue
+        }
+        var delta: i64 = i64(buf.info.len()) - before
+        if delta == 0 {
+            continue
+        }
+        end += delta
+        if end < i64(p.at[index]) {
+            delta += i64(p.at[index]) - end
+            end = i64(p.at[index])
+        }
+        var next: usize = index + 1
+        if delta > 0 {
+            if usize(delta) + p.count > MAX_CONTEXT {
+                break
+            }
+            for k in (next..<p.count).reversed() {
+                p.at[k + usize(delta)] = p.at[k]
+            }
+            next += usize(delta)
+            p.count += usize(delta)
+        } else {
+            var gone: usize = usize(-delta)
+            if gone > p.count - next {
+                gone = p.count - next
+            }
+            for k in next..<(p.count - gone) {
+                p.at[k] = p.at[k + gone]
+            }
+            p.count -= gone
+        }
+        for k in (index + 1)..<next {
+            p.at[k] = p.at[k - 1] + 1
+        }
+        for k in next..<p.count {
+            p.at[k] = usize(math::max(i64(p.at[k]) + delta, 0))
+        }
+    }
+    if end < 0 {
+        return 0
+    }
+    return usize(end)
+}

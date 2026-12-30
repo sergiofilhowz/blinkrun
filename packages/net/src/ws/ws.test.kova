@@ -1,0 +1,100 @@
+import std
+import std::hex
+import std::testing
+
+fn read(from_client: bool, deflate: bool, wire: String, piece: usize) String {
+    var r: Incoming = Incoming.new(from_client)
+    if deflate {
+        testing::expect(r->accept_extensions("permessage-deflate; client_max_window_bits=15"))
+    }
+    let bytes: List<u8>!std::DecodeError = hex::decode(wire)
+    if bytes.error != null {
+        panic("bad test")
+    }
+    var out = ""
+    for part in bytes.chunks(piece) {
+        var items = List<Item>.new()
+        let pushed: !WsError = r->push(part, mut items)
+        for item in items {
+            match item {
+                Item.Message => {
+                    match item.message {
+                        Message.Text => out->append("text ${item.message.text};")
+                        Message.Binary => out->append("binary ${item.message.bytes.len()};")
+                    }
+                }
+                Item.Ping => out->append("ping ${String.over(item.bytes)};")
+                Item.Pong => out->append("pong;")
+                Item.Close => out->append("close ${item.code} ${item.reason};")
+            }
+        }
+        if pushed.error != null {
+            return "${out}${r.trouble}"
+        }
+    }
+    return out
+}
+
+// The examples of RFC 6455 (5.7) and RFC 7692 (7.2.3), whole and byte by byte.
+test "frames of the standards" {
+    for piece in [_]usize([1, 3, 1000]) {
+        testing::expect(read(false, false, "810548656c6c6f", piece) == "text Hello;")
+        testing::expect(read(true, false, "818537fa213d7f9f4d5158", piece) == "text Hello;")
+        testing::expect(
+            read(false, false, "010348656c890548656c6c6f80026c6f", piece)
+            == "ping Hello;text Hello;",
+        )
+        testing::expect(read(false, true, "c107f248cdc9c90700", piece) == "text Hello;")
+        testing::expect(
+            read(false, true, "4103f248cd8004c9c90700c105f200110000", piece)
+            == "text Hello;text Hello;",
+        )
+        testing::expect(read(false, false, "880203e8", piece) == "close 1000 ;")
+        testing::expect(read(false, false, "8800", piece) == "close 1005 ;")
+    }
+}
+
+test "what breaks the protocol" {
+    testing::expect(read(false, false, "0100", 9) == "")
+    testing::expect(
+        read(false, false, "01008100", 9)
+        == "Received start of new message but previous message is unfinished.",
+    )
+    testing::expect(read(false, false, "8000", 9) == "Received unexpected continuation frame.")
+    testing::expect(read(false, false, "8300", 9) == "Unrecognized frame opcode: 3")
+    testing::expect(read(false, false, "8101ff", 9) == "Could not decode a text frame as UTF-8.")
+    testing::expect(
+        read(false, false, "0900", 9) == "Received fragmented control frame: opcode = 9",
+    )
+    testing::expect(
+        read(false, false, "c100", 9)
+        == "One or more reserved bits are on: reserved1 = 1, reserved2 = 0, reserved3 = 0",
+    )
+    testing::expect(
+        read(false, false, "818537fa213d7f9f4d5158", 9)
+        == "A server must not mask any frames that it sends to the client.",
+    )
+    testing::expect(
+        read(false, false, "880203ed", 9)
+        == "Received a broken close frame containing a reserved status code.",
+    )
+}
+
+test "the key of the standard's example" {
+    testing::expect(accept_of("dGhlIHNhbXBsZSBub25jZQ==") == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=")
+}
+
+test "masks at every offset" {
+    var data = List<u8>.new()
+    for i in 0..<100 {
+        data->push(u8(i))
+    }
+    for cut in 0..<100 {
+        var a: List<u8> = data.clone()
+        apply_mask(mut a[..<cut], [1, 2, 3, 4], 0)
+        apply_mask(mut a[cut..], [1, 2, 3, 4], cut)
+        for i, b in a {
+            testing::expect(b == (data[i] ^ u8(i % 4 + 1)))
+        }
+    }
+}

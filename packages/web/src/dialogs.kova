@@ -1,0 +1,38 @@
+import css
+
+// Dialogs: `<dialog>`, modal and not, and the top layer they stand in.
+
+// The topmost modal dialog, 0 for none.
+pub fn (p: Page).modal_dialog() u32 {
+    for i in (0..<p.top_layer.len()).reversed() {
+        let node: u32 = p.top_layer[i]
+        if p.dom.is_html(node, TAG_DIALOG) && p.has_state(node, css::STATE_MODAL) {
+            return node
+        }
+    }
+    return 0
+}
+
+// Whether a modal dialog stands before a node, or an element that fills the page, so that nobody
+// reaches it.
+pub fn (p: Page).is_blocked(node: u32) bool {
+    var dialog: u32 = p.modal_dialog()
+    if dialog == 0 {
+        dialog = p.fullscreen_node()
+    }
+    if dialog == 0 {
+        return false
+    }
+    var at: u32 = node
+    for at != 0 {
+        if at == dialog {
+            return false
+        }
+        at = p.event_parent(at)
+    }
+    return true
+}
+
+fn (p: Page).has_state(node: u32, state: u32) bool {
+    return (p.node_states.get(node) & state) != 0
+}

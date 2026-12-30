@@ -1,0 +1,58 @@
+import jsvm::syntax
+
+// What the source says at the place of an error.
+
+// What the instruction that runs is about, for the message of the error it throws.
+fn (vm: mut Vm)->find_site(complaint: syntax::Complaint) syntax::Site {
+    let nowhere = syntax::Site{ manner: syntax::Manner.Unknown, text: "" }
+    if vm.fp == 0 {
+        return nowhere
+    }
+    let op: u8 = u8.wrap(vm.instruction_before(vm.fp, vm.pc))
+    let calls: bool = op == OP_CALL || op == OP_NEW || op == OP_CALL_LIST || op == OP_NEW_LIST
+    let about_call: bool = (
+        complaint == syntax::Complaint.Call || complaint == syntax::Complaint.Construct
+    )
+    if calls != about_call {
+        // A native complains about what it was given.
+        return nowhere
+    }
+    let info: u32 = vm.running_info()
+    let u: u32 = high(vm.w(info + 2))
+    let offset: u32 = vm.pc - 1 - low(vm.w(info + 5))
+    let place: u32 = vm.source_place(u, low(vm.w(info + 3)), offset)
+    let mark: u64
+    match complaint {
+        syntax::Complaint.Call => mark = 0
+        syntax::Complaint.Construct => mark = 3
+        syntax::Complaint.Iterate => mark = 1
+        syntax::Complaint.Destructure => mark = 2
+    }
+    let key: u64 = pair(place, u) ^ (mark << 62)
+    let known: ?syntax::Site = vm.sites.get(key)
+    if known != null {
+        return known.clone()
+    }
+    let p: Ptr<u64> = vm.image(u)
+    let flags: u64 = rd(p, u32(syntax::IMAGE_FLAGS))
+    let length: u32 = low(rd(p, u32(syntax::IMAGE_SOURCE)))
+    let bytes: List<u8> = vm.image_bytes(u, 0, length)
+    let kind: Kind
+    if (flags & syntax::IMAGE_IS_MODULE) != 0 {
+        kind = Kind.Module
+    } else if (flags & syntax::IMAGE_IS_FUNCTION) != 0 {
+        kind = Kind.Function
+    } else {
+        kind = Kind.Script
+    }
+    let options = Options{ kind: kind, typescript: (flags & syntax::IMAGE_IS_TYPESCRIPT) != 0, .. }
+    let found: syntax::Site = syntax::find_site(
+        String.over(bytes),
+        options,
+        (flags & syntax::IMAGE_IS_EVAL) != 0,
+        place,
+        complaint,
+    )
+    vm.sites->put(key, found.clone())
+    return found
+}

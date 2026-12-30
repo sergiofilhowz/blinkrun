@@ -1,0 +1,441 @@
+import jsvm
+import net::url
+import std::mem
+
+// Structured cloning, the second half: the value of a `Parcel` in this realm.
+
+pub struct CloneReader {
+    parcel: Parcel,
+    at: usize = 0,
+    // The objects in the order they began, for those that come again.
+    made: List<jsvm::Value> = List<jsvm::Value>.new(),
+    // Of what was handed over, the objects here.
+    buffers: List<jsvm::Value> = List<jsvm::Value>.new(),
+    ports: List<jsvm::Value> = List<jsvm::Value>.new(),
+    surfaces: List<jsvm::Value> = List<jsvm::Value>.new(),
+    streams: List<jsvm::Value> = List<jsvm::Value>.new(),
+}
+
+// What a parcel holds, and the ports that came with it in order.
+pub struct Opened {
+    pub value: jsvm::Value,
+    pub ports: List<jsvm::Value>,
+}
+
+pub fn (p: mut Page)->open_parcel(vm: mut jsvm::Vm, parcel: own Parcel) Opened {
+    var r = CloneReader{ parcel: own parcel, .. }
+    p->take_in(mut r.parcel)
+    for r.parcel.buffers.len() > 0 {
+        var one: MovedBuffer = r.parcel.buffers->remove_at(0)
+        let bytes: List<u8> = mem::replace(mut one.bytes, List<u8>.new())
+        r.buffers->push(vm->array_buffer_with(own bytes, one.max, false))
+    }
+    for handle in r.parcel.adopted {
+        r.ports->push(p->wrap_message_port(mut vm, handle))
+    }
+    for surface in r.parcel.surfaces {
+        r.surfaces->push(p->adopt_surface(mut vm, surface.clone()))
+    }
+    if r.parcel.streams.len() > 0 {
+        p->adopt_streams(mut vm, mut r)
+    }
+    let value: jsvm::Value = p->read_value(mut vm, mut r)
+    return Opened{ value: value, ports: r.ports.clone() }
+}
+
+fn (r: mut CloneReader)->byte() u8 {
+    let b: u8 = r.parcel.bytes[r.at]
+    r.at += 1
+    return b
+}
+
+fn (r: mut CloneReader)->count() u32 {
+    var n: u32 = 0
+    var shift: u32 = 0
+    for {
+        let b: u8 = r->byte()
+        n |= u32(b & 0x7F) << shift
+        if b < 0x80 {
+            return n
+        }
+        shift += 7
+    }
+}
+
+fn (r: mut CloneReader)->eight() u64 {
+    let n: u64 = u64.from_little_endian(r.parcel.bytes[r.at..<(r.at + 8)])
+    r.at += 8
+    return n
+}
+
+fn (r: mut CloneReader)->number() f64 {
+    return f64.from_bits(r->eight())
+}
+
+fn (r: mut CloneReader)->string(vm: mut jsvm::Vm, part: u8) jsvm::Value {
+    let length = usize(r->count())
+    if part == PART_BYTES {
+        r.at += length
+        return vm->string_latin1(r.parcel.bytes[(r.at - length)..<r.at])
+    }
+    var units = List<u16>.new()
+    units->reserve(length)
+    for i in 0..<length {
+        let from: usize = r.at + i * 2
+        units->push(u16.from_little_endian(r.parcel.bytes[from..<(from + 2)]))
+    }
+    r.at += length * 2
+    return vm->string_utf16(units)
+}
+
+fn (r: mut CloneReader)->text(vm: mut jsvm::Vm) String {
+    let part: u8 = r->byte()
+    let v: jsvm::Value = r->string(mut vm, part)
+    return vm.text(v)
+}
+
+// Holds the place of an object whose parts come before it is made.
+fn (r: mut CloneReader)->begin(object: jsvm::Value) usize {
+    r.made->push(object)
+    return r.made.len() - 1
+}
+
+fn (p: mut Page)->read_value(vm: mut jsvm::Vm, r: mut CloneReader) jsvm::Value {
+    let part: u8 = r->byte()
+    return p->read_part(mut vm, mut r, part)
+}
+
+fn (p: mut Page)->read_part(vm: mut jsvm::Vm, r: mut CloneReader, part: u8) jsvm::Value {
+    match part {
+        PART_UNDEFINED => return jsvm::UNDEFINED
+        PART_NULL => return jsvm::NULL
+        PART_TRUE => return jsvm::TRUE
+        PART_FALSE => return jsvm::FALSE
+        PART_INT => {
+            let n: u32 = r->count()
+            return jsvm::Value.int(i32.wrap((n >> 1) ^ (0 -% (n & 1))))
+        }
+        PART_NUMBER => return jsvm::Value.number(r->number())
+        PART_BIGINT => {
+            let head: u32 = r->count()
+            var limbs = List<u64>.new()
+            for _ in 0..<(head >> 1) {
+                limbs->push(r->eight())
+            }
+            return vm->bigint(limbs, (head & 1) == 1)
+        }
+        PART_BYTES, PART_UNITS => return r->string(mut vm, part)
+        PART_AGAIN => {
+            let at = usize(r->count())
+            return r.made[at]
+        }
+        PART_OBJECT => {
+            let object: jsvm::Value = vm->object()
+            r->begin(object)
+            p->read_properties(mut vm, mut r, object)
+            return object
+        }
+        PART_ARRAY => return p->read_array(mut vm, mut r)
+        PART_DATE => {
+            let proto: jsvm::Value = vm.intrinsic(jsvm::Intrinsic.DatePrototype)
+            let date: jsvm::Value = vm->internal_object(proto, jsvm::CLASS_DATE, 1)
+            r->begin(date)
+            vm->set_internal(date, 0, jsvm::Value.number(r->number()))
+            return date
+        }
+        PART_REGEXP => {
+            let place: usize = r->begin(jsvm::UNDEFINED)
+            let source: jsvm::Value = p->read_value(mut vm, mut r)
+            let flags: jsvm::Value = vm->string(regexp_flags(r->count()))
+            let make: jsvm::Value = vm.intrinsic(jsvm::Intrinsic.MakeRegExp)
+            let made: jsvm::Value!jsvm::Thrown = vm->call(
+                mut p,
+                make,
+                jsvm::UNDEFINED,
+                [source, flags],
+            )
+            if made.error != null {
+                // It did where it comes from: only a script that is ended by force fails here.
+                vm->take_exception()
+                return jsvm::UNDEFINED
+            }
+            r.made[place] = made
+            return made
+        }
+        PART_MAP, PART_SET => return p->read_table(mut vm, mut r, part)
+        PART_BOXED => return p->read_boxed(mut vm, mut r)
+        PART_BUFFER => {
+            let length = usize(r->count())
+            let limit: u32 = r->count()
+            let max: ?u32
+            if limit == 0 {
+                max = null
+            } else {
+                max = limit - 1
+            }
+            r.at += length
+            let bytes: List<u8> = r.parcel.bytes[(r.at - length)..<r.at].clone()
+            let buffer: jsvm::Value = vm->array_buffer_with(own bytes, max, false)
+            r->begin(buffer)
+            return buffer
+        }
+        PART_MOVED_BUFFER => {
+            let at = usize(r->count())
+            let buffer: jsvm::Value = r.buffers[at]
+            r->begin(buffer)
+            return buffer
+        }
+        PART_VIEW => return p->read_view(mut vm, mut r)
+        PART_ERROR => return p->read_error(mut vm, mut r)
+        _ => return p->read_host_part(mut vm, mut r, part)
+    }
+}
+
+fn (p: mut Page)->read_properties(vm: mut jsvm::Vm, r: mut CloneReader, object: jsvm::Value) {
+    for {
+        let part: u8 = r->byte()
+        if part == PART_END {
+            return
+        }
+        let key: jsvm::Key
+        if part == PART_INT {
+            key = jsvm::Key.index(r->count() >> 1)
+        } else {
+            let name: jsvm::Value = r->string(mut vm, part)
+            key = vm->key(vm.text(name))
+        }
+        let value: jsvm::Value = p->read_value(mut vm, mut r)
+        vm->define(object, key, value, jsvm::PLAIN)
+    }
+}
+
+fn (p: mut Page)->read_array(vm: mut jsvm::Vm, r: mut CloneReader) jsvm::Value {
+    let length: u32 = r->count()
+    let dense: u32 = r->count()
+    let array: jsvm::Value
+    if dense == length {
+        array = vm->array([])
+        r->begin(array)
+        for _ in 0..<dense {
+            vm->push_element(array, p->read_value(mut vm, mut r))
+        }
+    } else {
+        array = vm->array_of_holes(length)
+        r->begin(array)
+    }
+    p->read_properties(mut vm, mut r, array)
+    return array
+}
+
+fn (p: mut Page)->read_table(vm: mut jsvm::Vm, r: mut CloneReader, part: u8) jsvm::Value {
+    let count: u32 = r->count()
+    let table: jsvm::Value = vm->new_table(false)
+    let proto: jsvm::Value
+    let class: u8
+    if part == PART_MAP {
+        proto = vm.intrinsic(jsvm::Intrinsic.MapPrototype)
+        class = jsvm::CLASS_MAP
+    } else {
+        proto = vm.intrinsic(jsvm::Intrinsic.SetPrototype)
+        class = jsvm::CLASS_SET
+    }
+    let object: jsvm::Value = vm->internal_object(proto, class, 1)
+    vm->set_internal(object, 0, table)
+    r->begin(object)
+    if part == PART_SET {
+        for _ in 0..<count {
+            vm->table_put(table, p->read_value(mut vm, mut r), jsvm::TRUE)
+        }
+        return object
+    }
+    for _ in 0..<(count / 2) {
+        let key: jsvm::Value = p->read_value(mut vm, mut r)
+        let value: jsvm::Value = p->read_value(mut vm, mut r)
+        vm->table_put(table, key, value)
+    }
+    return object
+}
+
+fn (p: mut Page)->read_boxed(vm: mut jsvm::Vm, r: mut CloneReader) jsvm::Value {
+    let place: usize = r->begin(jsvm::UNDEFINED)
+    let v: jsvm::Value = p->read_value(mut vm, mut r)
+    let which: jsvm::Intrinsic
+    if v.is_string() {
+        which = jsvm::Intrinsic.StringPrototype
+    } else if v.is_boolean() {
+        which = jsvm::Intrinsic.BooleanPrototype
+    } else if v.is_bigint() {
+        which = jsvm::Intrinsic.BigIntPrototype
+    } else {
+        which = jsvm::Intrinsic.NumberPrototype
+    }
+    let object: jsvm::Value = vm->primitive_object(vm.intrinsic(which), v)
+    r.made[place] = object
+    return object
+}
+
+fn (p: mut Page)->read_view(vm: mut jsvm::Vm, r: mut CloneReader) jsvm::Value {
+    let place: usize = r->begin(jsvm::UNDEFINED)
+    let kind: jsvm::Elements = KINDS[usize(r->byte())]
+    let tracks: bool = r->byte() == 1
+    let offset: u32 = r->count()
+    let length: u32 = r->count()
+    let buffer: jsvm::Value = p->read_value(mut vm, mut r)
+    let view: jsvm::Value
+    if tracks || kind == jsvm::Elements.View {
+        let fixed: ?u32
+        if tracks {
+            fixed = null
+        } else {
+            fixed = length
+        }
+        view = vm->view_with(kind, buffer, offset, fixed, vm.intrinsic(view_prototype(kind)))
+    } else {
+        view = vm->typed_array(kind, buffer, offset, length)
+    }
+    r.made[place] = view
+    return view
+}
+
+fn view_prototype(kind: jsvm::Elements) jsvm::Intrinsic {
+    match kind {
+        jsvm::Elements.Int8 => return jsvm::Intrinsic.Int8ArrayPrototype
+        jsvm::Elements.Uint8 => return jsvm::Intrinsic.Uint8ArrayPrototype
+        jsvm::Elements.Uint8Clamped => return jsvm::Intrinsic.Uint8ClampedArrayPrototype
+        jsvm::Elements.Int16 => return jsvm::Intrinsic.Int16ArrayPrototype
+        jsvm::Elements.Uint16 => return jsvm::Intrinsic.Uint16ArrayPrototype
+        jsvm::Elements.Int32 => return jsvm::Intrinsic.Int32ArrayPrototype
+        jsvm::Elements.Uint32 => return jsvm::Intrinsic.Uint32ArrayPrototype
+        jsvm::Elements.Float16 => return jsvm::Intrinsic.Float16ArrayPrototype
+        jsvm::Elements.Float32 => return jsvm::Intrinsic.Float32ArrayPrototype
+        jsvm::Elements.Float64 => return jsvm::Intrinsic.Float64ArrayPrototype
+        jsvm::Elements.BigInt64 => return jsvm::Intrinsic.BigInt64ArrayPrototype
+        jsvm::Elements.BigUint64 => return jsvm::Intrinsic.BigUint64ArrayPrototype
+        jsvm::Elements.View => return jsvm::Intrinsic.DataViewPrototype
+    }
+}
+
+fn (p: mut Page)->read_error(vm: mut jsvm::Vm, r: mut CloneReader) jsvm::Value {
+    let place: usize = r->begin(jsvm::UNDEFINED)
+    let which: jsvm::Intrinsic
+    match r->byte() {
+        1 => which = jsvm::Intrinsic.EvalErrorPrototype
+        2 => which = jsvm::Intrinsic.RangeErrorPrototype
+        3 => which = jsvm::Intrinsic.ReferenceErrorPrototype
+        4 => which = jsvm::Intrinsic.SyntaxErrorPrototype
+        5 => which = jsvm::Intrinsic.TypeErrorPrototype
+        6 => which = jsvm::Intrinsic.UriErrorPrototype
+        _ => which = jsvm::Intrinsic.ErrorPrototype
+    }
+    let error: jsvm::Value = vm->error_object(vm.intrinsic(which))
+    r.made[place] = error
+    let message: jsvm::Value = p->read_value(mut vm, mut r)
+    let stack: jsvm::Value = p->read_value(mut vm, mut r)
+    vm->define(error, jsvm::Key.atom(jsvm::A_STACK), stack, jsvm::HIDDEN)
+    if !message.is_undefined() {
+        vm->define(error, jsvm::Key.atom(jsvm::A_MESSAGE), message, jsvm::HIDDEN)
+    }
+    let part: u8 = r->byte()
+    if part != PART_END {
+        let cause: jsvm::Value = p->read_part(mut vm, mut r, part)
+        vm->define(error, jsvm::Key.atom(jsvm::A_CAUSE), cause, jsvm::HIDDEN)
+    }
+    return error
+}
+
+fn (p: mut Page)->read_host_part(vm: mut jsvm::Vm, r: mut CloneReader, part: u8) jsvm::Value {
+    let object: jsvm::Value
+    match part {
+        PART_PORT => {
+            let at = usize(r->count())
+            object = r.ports[at]
+        }
+        PART_BLOB => {
+            let at = usize(r->count())
+            let state: BlobState = r.parcel.blobs[at].clone()
+            let blob: u32 = p->add_blob(own state)
+            object = p->wrap_blob(mut vm, blob)
+        }
+        PART_FILES => {
+            let first = usize(r->count())
+            let count = usize(r->count())
+            var files = List<jsvm::Value>.new()
+            for i in first..<(first + count) {
+                let blob: u32 = p->add_blob(r.parcel.blobs[i].clone())
+                files->push(p->wrap_blob(mut vm, blob))
+            }
+            let list: u32 = p->new_file_list(vm, own files)
+            object = p->wrap_file_list(mut vm, list)
+        }
+        PART_EXCEPTION => {
+            let name: String = r->text(mut vm)
+            let message: String = r->text(mut vm)
+            object = p->dom_exception(mut vm, name, message)
+        }
+        PART_KEY => {
+            let at = usize(r->count())
+            let key: u32 = p.data.keys->add(CLASS_CRYPTO_KEY, r.parcel.keys[at].clone())
+            object = p->wrap_crypto_key(mut vm, key)
+        }
+        PART_FORM_DATA => {
+            var entries = List<FormEntry>.new()
+            for _ in 0..<r->count() {
+                let name: String = r->text(mut vm)
+                if r->byte() == 0 {
+                    entries->push(FormEntry{ name: own name, text: r->text(mut vm), .. })
+                } else {
+                    let at = usize(r->count())
+                    let blob: u32 = p->add_blob(r.parcel.blobs[at].clone())
+                    let file: jsvm::Value = p->wrap_blob(mut vm, blob)
+                    entries->push(FormEntry{ name: own name, text: "", file: file, .. })
+                }
+            }
+            let made: u32 = p->add_form_data(own entries)
+            object = p->wrap_form_data(mut vm, made)
+        }
+        PART_PARAMS => {
+            let list: url::SearchParams = url::SearchParams.parse(r->text(mut vm))
+            let made: u32 = p.data.params->add(
+                CLASS_URL_SEARCH_PARAMS,
+                ParamsState{ list: own list, .. },
+            )
+            object = p->wrap_url_search_params(mut vm, made)
+        }
+        PART_HANDLE => {
+            let folder: jsvm::Value = jsvm::Value.boolean(r->byte() != 0)
+            let path: jsvm::Value = vm->string(r->text(mut vm))
+            let made: jsvm::Value!jsvm::Thrown = p->call_library(
+                mut vm,
+                "files.js",
+                "handleAt",
+                [folder, path],
+            )
+            if made.error != null {
+                panic("a file could not be named again")
+            }
+            object = made
+        }
+        PART_STREAM => {
+            let at = usize(r->count())
+            object = r.streams[at]
+        }
+        PART_SURFACE => {
+            let at = usize(r->count())
+            object = r.surfaces[at]
+        }
+        _ => object = p->read_graphics_object(mut vm, mut r)
+    }
+    r->begin(object)
+    return object
+}
+
+// The flags of a regular expression, a bit for each letter.
+fn regexp_flags(bits: u32) String {
+    var flags: String = ""
+    for i, letter in ["d", "g", "i", "m", "s", "u", "v", "y"] {
+        if (bits & (1 << u32(i))) != 0 {
+            flags->append(letter)
+        }
+    }
+    return flags
+}

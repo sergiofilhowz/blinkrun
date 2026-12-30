@@ -1,0 +1,430 @@
+import gfx
+import gfx::raster
+import gfx::shape
+import jsvm
+import std::math
+import text::bidi
+import text::unicode
+
+// Text on a canvas: `fillText`, `strokeText`, `measureText`. A line is written down as text and
+// shaped when it is drawn or measured; the font system remembers what it shaped.
+
+// Text and all that says how it looks.
+pub struct TextLine {
+    pub text: String,
+    pub set: u32,
+    pub size: f32,
+    pub rtl: bool,
+    pub letter_spacing: f32,
+    pub word_spacing: f32,
+    pub kerning: u8,
+    pub capitals: u8,
+}
+
+// What `TextMetrics` tells.
+pub struct TextMeasures {
+    pub width: f64 = 0.0,
+    pub left: f64 = 0.0,
+    pub right: f64 = 0.0,
+    pub ascent: f64 = 0.0,
+    pub descent: f64 = 0.0,
+    pub font_ascent: f64 = 0.0,
+    pub font_descent: f64 = 0.0,
+    pub hanging: f64 = 0.0,
+    pub alphabetic: f64 = 0.0,
+    pub ideographic: f64 = 0.0,
+}
+
+// Glyphs in the order they are drawn, from the left.
+pub struct ShapedLine {
+    pub runs: List<gfx::GlyphRun>,
+    pub width: f32,
+}
+
+// How much smaller capitals are that stand for small letters.
+const SMALL_CAPITALS: f32 = 0.7
+
+// White space becomes spaces, one for one.
+fn canvas_line(text: String) String {
+    var plain: bool = true
+    for b in text.bytes() {
+        if b < 0x20 && is_space(b) {
+            plain = false
+        }
+    }
+    if plain {
+        return text.clone()
+    }
+    var out = List<u8>.new()
+    for b in text.bytes() {
+        if b < 0x20 && is_space(b) {
+            out->push(' ')
+        } else {
+            out->push(b)
+        }
+    }
+    return String.over(out).clone()
+}
+
+fn tag_number(text: String) u32 {
+    return (u32(text[0]) << 24) | (u32(text[1]) << 16) | (u32(text[2]) << 8) | u32(text[3])
+}
+
+fn (t: TextLine).options(fonts: mut gfx::FontSystem, rtl: bool) gfx::TextOptions {
+    var options = gfx::TextOptions{
+        rtl: rtl,
+        letter_spacing: t.letter_spacing,
+        word_spacing: t.word_spacing,
+        ..
+    }
+    if t.kerning == 2 {
+        options.features = fonts->features([shape::Feature{ tag: tag_number("kern"), value: 0 }])
+    }
+    return options
+}
+
+pub fn (t: TextLine).shaped(fonts: mut gfx::FontSystem) ShapedLine {
+    var out = ShapedLine{ runs: List<gfx::GlyphRun>.new(), width: 0.0 }
+    let base: bidi::Base
+    if t.rtl {
+        base = bidi::Base.RightToLeft
+    } else {
+        base = bidi::Base.LeftToRight
+    }
+    let runs: List<bidi::Run> = bidi::runs_of_text(t.text, base)
+    var levels = List<u8>.new()
+    for run in runs {
+        levels->push(run.level)
+    }
+    for i in bidi::visual_order(levels) {
+        let run: bidi::Run = runs[i]
+        let piece: String = t.text[run.start..<run.end]
+        let options: gfx::TextOptions = t.options(mut fonts, run.level % 2 == 1)
+        if t.capitals == 0 {
+            fonts->shape(t.set, t.size, piece, options, mut out.runs)
+        } else {
+            t.shape_capitals(mut fonts, piece, options, mut out.runs)
+        }
+    }
+    for run in out.runs {
+        out.width += run.advance
+    }
+    return out
+}
+
+// Capitals of a smaller size for the letters that have some. Fonts with small capitals of their own
+// aren't asked.
+fn (t: TextLine).shape_capitals(
+    fonts: mut gfx::FontSystem,
+    text: String,
+    options: gfx::TextOptions,
+    out: mut List<gfx::GlyphRun>,
+) {
+    // `small-caps`, `petite-caps`, `unicase` leave capitals alone; `titling-caps` changes nothing
+    // here.
+    let all: bool = t.capitals == 2 || t.capitals == 4
+    var start: usize = 0
+    var small: bool = false
+    var pieces = List<gfx::GlyphRun>.new()
+    var groups = List<usize>.new()
+    for i in 0..<(text.len() + 1) {
+        let letter: bool
+        if i < text.len() {
+            let b: u8 = text[i]
+            if (b & 0xC0) == 0x80 {
+                continue
+            }
+            letter = t.capitals != 6 && ((b >= 'a' && b <= 'z') || b >= 0x80 || all)
+            if i > 0 && letter == small {
+                continue
+            }
+        } else {
+            letter = small
+        }
+        if i > start {
+            groups->push(pieces.len())
+            if small {
+                let capitals: String = unicode::upper_text(text[start..<i], unicode::CaseRules.Root)
+                fonts->shape(t.set, t.size * SMALL_CAPITALS, capitals, options, mut pieces)
+            } else {
+                fonts->shape(t.set, t.size, text[start..<i], options, mut pieces)
+            }
+        }
+        start = i
+        small = letter
+    }
+    groups->push(pieces.len())
+    // The groups are in the order of the text, their runs in visual order.
+    for g in 0..<(groups.len() - 1) {
+        let place: usize
+        if options.rtl {
+            place = groups.len() - 2 - g
+        } else {
+            place = g
+        }
+        for run in pieces[groups[place]..<groups[place + 1]] {
+            out->push(run.clone())
+        }
+    }
+}
+
+// The measures of a font as canvases have them: those of tiny ones aren't rounded.
+fn canvas_metrics(fonts: mut gfx::FontSystem, set: gfx::FontSet, size: f32) gfx::Metrics {
+    var m: gfx::Metrics = fonts->metrics(set, size)
+    if m.exact_ascent < 3.0 || m.exact_ascent + m.exact_descent < 2.0 {
+        m.ascent = m.exact_ascent
+        m.descent = m.exact_descent
+    }
+    if size == 0.0 {
+        m.ascent = 0.0
+        m.descent = 0.0
+    }
+    return m
+}
+
+// Where the baseline a text is placed by lies above the alphabetic one.
+pub fn baseline_above(m: gfx::Metrics, size: f32, baseline: u8) f32 {
+    let up_em: f32 = m.em_ascent
+    match baseline {
+        1 => return up_em
+        2 => return m.ascent * 80.0 / 100.0
+        3 => return (up_em - (size - up_em)) / 2.0
+        4 => return 0.0 - m.descent
+        5 => return up_em - size
+        _ => return 0.0
+    }
+}
+
+// How far left of its place a line of a width begins.
+pub fn align_shift(align: u8, rtl: bool, width: f32) f32 {
+    match align {
+        4 => return width / 2.0
+        3 => return width
+        2 => return 0.0
+        1 => {
+            if rtl {
+                return 0.0
+            }
+            return width
+        }
+        _ => {
+            if rtl {
+                return width
+            }
+            return 0.0
+        }
+    }
+}
+
+fn is_nothing(a: raster::Rect) bool {
+    return a.right <= a.left || a.bottom <= a.top
+}
+
+// The box around the ink of a line with its pen at 0.
+fn (line: ShapedLine).ink(fonts: mut gfx::FontSystem) raster::Rect {
+    var box: raster::Rect = NO_BOX
+    var pen: f32 = 0.0
+    for run in line.runs {
+        let one: raster::Rect = fonts->ink_box(run)
+        let moved = raster::Rect{
+            left: one.left + pen,
+            top: one.top,
+            right: one.right + pen,
+            bottom: one.bottom,
+        }
+        if is_nothing(box) {
+            box = moved
+        } else if !is_nothing(moved) {
+            box = raster::Rect{
+                left: math::min(box.left, moved.left),
+                top: math::min(box.top, moved.top),
+                right: math::max(box.right, moved.right),
+                bottom: math::max(box.bottom, moved.bottom),
+            }
+        }
+        pen += run.advance
+    }
+    return box
+}
+
+pub fn (t: TextLine).measures(fonts: mut gfx::FontSystem, align: u8, baseline: u8) TextMeasures {
+    let line: ShapedLine = t.shaped(mut fonts)
+    let m: gfx::Metrics = canvas_metrics(mut fonts, t.set, t.size)
+    let ink: raster::Rect = line.ink(mut fonts)
+    let dx: f32 = 0.0 - align_shift(align, t.rtl, line.width)
+    let up: f32 = baseline_above(m, t.size, baseline)
+    return TextMeasures{
+        width: f64(line.width),
+        left: f64(0.0 - ink.left - dx),
+        right: f64(ink.right + dx),
+        ascent: f64(0.0 - ink.top - up),
+        descent: f64(ink.bottom + up),
+        font_ascent: f64(m.ascent - up),
+        font_descent: f64(m.descent + up),
+        hanging: f64(m.ascent * 80.0 / 100.0 - up),
+        alphabetic: f64(0.0 - up),
+        ideographic: f64(0.0 - m.descent - up),
+    }
+}
+
+// ---- the context's text ------------------------------------------------------------------------------------------------
+
+// A length in px. `em` and its like count by the font of the context; what depends on the page does
+// so by the plain 16 px.
+fn (p: Page).length_px(length: CanvasLength, size: f64) f32 {
+    if length.unit == 0 {
+        return f32(length.amount)
+    }
+    let unit: String = p.dom.atoms.text(length.unit)
+    match unit {
+        "em", "ic", "lh" => return f32(length.amount * size)
+        "ex", "ch" => return f32(length.amount * size / 2.0)
+        "cap" => return f32(length.amount * size * 0.7)
+        "rem", "rlh" => return f32(length.amount * 16.0)
+        _ => {}
+    }
+    let of: ?f64 = px_of_unit(unit)
+    if of != null {
+        return f32(length.amount * of)
+    }
+    return 0.0
+}
+
+// Fontconfig's widths of `fontStretch`, in the order of `STRETCHES`.
+const STRETCH_PERCENTS: [9]f32 = [100.0, 50.0, 62.5, 75.0, 87.5, 112.5, 125.0, 150.0, 200.0]
+
+fn (p: mut Page)->text_line(this: u32, text: String) TextLine {
+    let rtl: bool = p->is_canvas_rtl(this)
+    if p.graphics.fonts.members.len() > 0 {
+        let used: CanvasFont = p.graphics.canvas.fonts[usize(p.canvas_state(this).font)].clone()
+        p->use_faces(used, text)
+    }
+    let state: CanvasState = p.canvas_state(this)
+    let font: CanvasFont = p.graphics.canvas.fonts[usize(state.font)]
+    let size: f32 = font.size
+    let stretch: f32
+    if state.stretch != 0 {
+        stretch = STRETCH_PERCENTS[usize(state.stretch)]
+    } else {
+        stretch = font.stretch
+    }
+    var capitals: u8 = state.capitals
+    if capitals == 0 && font.small_caps {
+        capitals = 1
+    }
+    let language: String
+    if state.language != 0 {
+        language = p.dom.atoms.text(state.language).trim_prefix("=").clone()
+    } else {
+        language = ""
+    }
+    let line = TextLine{
+        text: canvas_line(text),
+        set: 0,
+        size: size,
+        rtl: rtl,
+        letter_spacing: p.length_px(state.letter_spacing, f64(size)),
+        word_spacing: p.length_px(state.word_spacing, f64(size)),
+        kerning: state.kerning,
+        capitals: capitals,
+    }
+    let precise: bool = state.rendering == 3
+    var chosen: TextLine = own line
+    let scope: u32 = p.graphics.fonts.scope
+    let fonts: mut ?gfx::FontSystem = mut p.shared.machine.fonts
+    if fonts != null {
+        chosen.set = fonts->select_in(
+            scope,
+            font.families,
+            font.weight,
+            font.italic,
+            stretch,
+            language,
+            [],
+            precise,
+        )
+    }
+    return chosen
+}
+
+pub fn (p: mut Page)->canvas_text_measure_text(this: u32, text: String) u32 {
+    let line: TextLine = p->text_line(this, text)
+    let state: CanvasState = p.canvas_state(this)
+    let align: u8 = state.align
+    let baseline: u8 = state.baseline
+    let measures: TextMeasures
+    let fonts: mut ?gfx::FontSystem = mut p.shared.machine.fonts
+    if fonts != null {
+        measures = line.measures(mut fonts, align, baseline)
+    } else {
+        measures = TextMeasures{ .. }
+    }
+    return p.graphics.canvas.metrics->add(CLASS_TEXT_METRICS, measures)
+}
+
+pub fn (p: mut Page)->wrap_text_metrics(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.graphics.canvas.metrics->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_text_metrics(handle: u32) {
+    p.graphics.canvas.metrics->remove(handle)
+}
+
+fn (p: mut Page)->push_text(
+    this: u32,
+    text: String,
+    x: f64,
+    y: f64,
+    max_width: ?f64,
+    kind: DrawKind,
+) {
+    let room: f64
+    if max_width != null {
+        // Also when it is no number.
+        if !(max_width > 0.0) {
+            return
+        }
+        room = math::min(max_width, 1e30)
+    } else {
+        room = 0.0
+    }
+    if !all_finite([x, y]) || !p.can_draw(this) {
+        return
+    }
+    let line: TextLine = p->text_line(this, text)
+    let state: CanvasState = p.canvas_state(this)
+    let item = DrawText{
+        line: own line,
+        x: clamped_float(x),
+        y: clamped_float(y),
+        align: state.align,
+        baseline: state.baseline,
+        room: f32(room),
+    }
+    p->begin_step(this)
+    let look: u32 = p->record_look(this)
+    let log: mut DrawLog = mut p.graphics.canvas.drawings->at(p.context_at(this).drawing).log
+    log.texts->push(own item)
+    let place = u32(log.texts.len() - 1)
+    p->push_step(this, DrawStep{ kind: kind, look: look, item: place, .. })
+}
+
+pub fn (p: mut Page)->canvas_text_fill_text(
+    this: u32,
+    text: String,
+    x: f64,
+    y: f64,
+    max_width: ?f64,
+) {
+    p->push_text(this, text, x, y, max_width, DrawKind.FillText)
+}
+
+pub fn (p: mut Page)->canvas_text_stroke_text(
+    this: u32,
+    text: String,
+    x: f64,
+    y: f64,
+    max_width: ?f64,
+) {
+    p->push_text(this, text, x, y, max_width, DrawKind.StrokeText)
+}

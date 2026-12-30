@@ -1,0 +1,257 @@
+// Colour spaces that gradients mix in, from and to sRGB. Hues are in degrees, second parts of polar
+// spaces are chroma.
+
+import css
+import gfx
+import std::math
+
+struct Parts {
+    v: [3]f32,
+}
+
+fn hue_part(space: css::ColorFunction) ?usize {
+    match space {
+        css::ColorFunction.Lch, css::ColorFunction.Oklch => return 2
+        css::ColorFunction.Hsl, css::ColorFunction.Hwb => return 0
+        _ => return null
+    }
+}
+
+fn signed_power(x: f64, power: f64) f64 {
+    if x < 0.0 {
+        return -math::pow(-x, power)
+    }
+    return math::pow(x, power)
+}
+
+fn to_linear(x: f64) f64 {
+    if math::abs(x) <= 0.04045 {
+        return x / 12.92
+    }
+    if x < 0.0 {
+        return -math::pow((0.055 - x) / 1.055, 2.4)
+    }
+    return math::pow((x + 0.055) / 1.055, 2.4)
+}
+
+fn to_gamma(x: f64) f64 {
+    if math::abs(x) <= 0.003_130_8 {
+        return x * 12.92
+    }
+    if x < 0.0 {
+        return -(1.055 * math::pow(-x, 1.0 / 2.4) - 0.055)
+    }
+    return 1.055 * math::pow(x, 1.0 / 2.4) - 0.055
+}
+
+fn times(m: [9]f64, v: [3]f64) [3]f64 {
+    return [
+        m[0] * v[0] + m[1] * v[1] + m[2] * v[2],
+        m[3] * v[0] + m[4] * v[1] + m[5] * v[2],
+        m[6] * v[0] + m[7] * v[1] + m[8] * v[2],
+    ]
+}
+
+const RGB_TO_LMS: [9]f64 = [
+    0.412_221_470_8,
+    0.536_332_536_3,
+    0.051_445_994_9,
+    0.211_903_498_2,
+    0.680_699_545_1,
+    0.107_396_956_6,
+    0.088_302_461_9,
+    0.281_718_837_6,
+    0.629_978_700_5,
+]
+const LMS_TO_OKLAB: [9]f64 = [
+    0.210_454_255_3,
+    0.793_617_785_0,
+    -0.004_072_046_8,
+    1.977_998_495_1,
+    -2.428_592_205_0,
+    0.450_593_709_9,
+    0.025_904_037_1,
+    0.782_771_766_2,
+    -0.808_675_766_0,
+]
+const OKLAB_TO_LMS: [9]f64 = [
+    1.0,
+    0.396_337_777_4,
+    0.215_803_757_3,
+    1.0,
+    -0.105_561_345_8,
+    -0.063_854_172_8,
+    1.0,
+    -0.089_484_177_5,
+    -1.291_485_548_0,
+]
+const LMS_TO_RGB: [9]f64 = [
+    4.076_741_662_1,
+    -3.307_711_591_3,
+    0.230_969_929_2,
+    -1.268_438_004_6,
+    2.609_757_401_1,
+    -0.341_319_396_5,
+    -0.004_196_086_3,
+    -0.703_418_614_7,
+    1.707_614_701_0,
+]
+// sRGB and XYZ of D50, as CIE Lab is defined on it.
+const RGB_TO_XYZ50: [9]f64 = [
+    0.436_065_74,
+    0.385_151_24,
+    0.143_078_42,
+    0.222_504_32,
+    0.716_878_52,
+    0.060_617_16,
+    0.013_932_18,
+    0.097_104_64,
+    0.714_173_28,
+]
+const XYZ50_TO_RGB: [9]f64 = [
+    3.134_135_8,
+    -1.617_386_1,
+    -0.490_662_2,
+    -0.978_795_5,
+    1.916_254_4,
+    0.033_442_9,
+    0.071_955_5,
+    -0.228_976_8,
+    1.405_386_1,
+]
+const WHITE50: [3]f64 = [0.964_295_68, 1.0, 0.825_104_6]
+
+fn polar(l: f64, a: f64, b: f64) Parts {
+    var hue: f64 = math::atan2(b, a) * 180.0 / math::PI
+    if hue < 0.0 {
+        hue += 360.0
+    }
+    return Parts{ v: [f32(l), f32(math::sqrt(a * a + b * b)), f32(hue)] }
+}
+
+fn to_space(space: css::ColorFunction, c: gfx::Color) Parts {
+    let line: [3]f64 = [to_linear(f64(c.r)), to_linear(f64(c.g)), to_linear(f64(c.b))]
+    match space {
+        css::ColorFunction.Oklab, css::ColorFunction.Oklch => {
+            var cone: [3]f64 = times(RGB_TO_LMS, line)
+            for i in 0..<3 {
+                cone[i] = signed_power(cone[i], 1.0 / 3.0)
+            }
+            let lab: [3]f64 = times(LMS_TO_OKLAB, cone)
+            if space == css::ColorFunction.Oklch {
+                return polar(lab[0], lab[1], lab[2])
+            }
+            return Parts{ v: [f32(lab[0]), f32(lab[1]), f32(lab[2])] }
+        }
+        css::ColorFunction.Lab, css::ColorFunction.Lch => {
+            var xyz: [3]f64 = times(RGB_TO_XYZ50, line)
+            for i in 0..<3 {
+                let x: f64 = xyz[i] / WHITE50[i]
+                if x > 216.0 / 24389.0 {
+                    xyz[i] = signed_power(x, 1.0 / 3.0)
+                } else {
+                    xyz[i] = (24389.0 / 27.0 * x + 16.0) / 116.0
+                }
+            }
+            let l: f64 = 116.0 * xyz[1] - 16.0
+            let a: f64 = 500.0 * (xyz[0] - xyz[1])
+            let b: f64 = 200.0 * (xyz[1] - xyz[2])
+            if space == css::ColorFunction.Lch {
+                return polar(l, a, b)
+            }
+            return Parts{ v: [f32(l), f32(a), f32(b)] }
+        }
+        css::ColorFunction.XyzD50, css::ColorFunction.XyzD65 => {
+            let xyz: [3]f64 = times(RGB_TO_XYZ50, line)
+            return Parts{ v: [f32(xyz[0]), f32(xyz[1]), f32(xyz[2])] }
+        }
+        css::ColorFunction.SrgbLinear => {
+            return Parts{ v: [f32(line[0]), f32(line[1]), f32(line[2])] }
+        }
+        css::ColorFunction.Hsl, css::ColorFunction.Hwb => return hsl_of(c)
+        _ => return Parts{ v: [c.r, c.g, c.b] }
+    }
+}
+
+fn from_space(space: css::ColorFunction, p: Parts, alpha: f32) gfx::Color {
+    var a: f64 = f64(p.v[1])
+    var b: f64 = f64(p.v[2])
+    if space == css::ColorFunction.Oklch || space == css::ColorFunction.Lch {
+        let hue: f64 = b * math::PI / 180.0
+        b = a * math::sin(hue)
+        a = a * math::cos(hue)
+    }
+    let line: [3]f64
+    match space {
+        css::ColorFunction.Oklab, css::ColorFunction.Oklch => {
+            var cone: [3]f64 = times(OKLAB_TO_LMS, [f64(p.v[0]), a, b])
+            for i in 0..<3 {
+                cone[i] = cone[i] * cone[i] * cone[i]
+            }
+            line = times(LMS_TO_RGB, cone)
+        }
+        css::ColorFunction.Lab, css::ColorFunction.Lch => {
+            let fy: f64 = (f64(p.v[0]) + 16.0) / 116.0
+            var xyz: [3]f64 = [fy + a / 500.0, fy, fy - b / 200.0]
+            for i in 0..<3 {
+                let cube: f64 = xyz[i] * xyz[i] * xyz[i]
+                if cube > 216.0 / 24389.0 {
+                    xyz[i] = cube * WHITE50[i]
+                } else {
+                    xyz[i] = (116.0 * xyz[i] - 16.0) * 27.0 / 24389.0 * WHITE50[i]
+                }
+            }
+            line = times(XYZ50_TO_RGB, xyz)
+        }
+        css::ColorFunction.XyzD50, css::ColorFunction.XyzD65 => {
+            line = times(XYZ50_TO_RGB, [f64(p.v[0]), a, b])
+        }
+        css::ColorFunction.SrgbLinear => line = [f64(p.v[0]), a, b]
+        css::ColorFunction.Hsl, css::ColorFunction.Hwb => return p.of_hsl(alpha)
+        _ => return gfx::Color{ r: p.v[0], g: p.v[1], b: p.v[2], a: alpha }
+    }
+    return gfx::Color{
+        r: f32(to_gamma(line[0])),
+        g: f32(to_gamma(line[1])),
+        b: f32(to_gamma(line[2])),
+        a: alpha,
+    }
+}
+
+fn hsl_of(c: gfx::Color) Parts {
+    let most_of: f32 = math::max(c.r, math::max(c.g, c.b))
+    let least: f32 = math::min(c.r, math::min(c.g, c.b))
+    let light: f32 = (most_of + least) / 2.0
+    let d: f32 = most_of - least
+    if d <= 0.0 {
+        return Parts{ v: [0.0, 0.0, light] }
+    }
+    let strength: f32 = d / (1.0 - math::abs(2.0 * light - 1.0))
+    let hue: f32
+    if most_of == c.r {
+        hue = ((c.g - c.b) / d + 6.0) % 6.0
+    } else if most_of == c.g {
+        hue = (c.b - c.r) / d + 2.0
+    } else {
+        hue = (c.r - c.g) / d + 4.0
+    }
+    return Parts{ v: [hue * 60.0, strength, light] }
+}
+
+fn (p: Parts).hsl_channel(n: f32) f32 {
+    var k: f32 = (n + p.v[0] / 30.0) % 12.0
+    if k < 0.0 {
+        k += 12.0
+    }
+    let a: f32 = p.v[1] * math::min(p.v[2], 1.0 - p.v[2])
+    return p.v[2] - a * math::max(-1.0, math::min(math::min(k - 3.0, 9.0 - k), 1.0))
+}
+
+fn (p: Parts).of_hsl(alpha: f32) gfx::Color {
+    return gfx::Color{
+        r: p.hsl_channel(0.0),
+        g: p.hsl_channel(8.0),
+        b: p.hsl_channel(4.0),
+        a: alpha,
+    }
+}

@@ -1,0 +1,6 @@
+<!DOCTYPE html><meta charset="utf-8"><title>feFlood alone, and masks that are faded</title><style>body { margin: 0 }</style>
+<svg width=300 height=60><mask id=m1><rect width=30 height=30 fill="#fff" opacity=".5"/></mask><rect width=30 height=30 fill="#a00" mask="url(#m1)"/>
+<mask id=m2><rect x=40 width=30 height=30 fill="#fff" style="opacity:.5"/><rect x=40 width=15 height=15 fill="#fff" opacity=".9"/></mask><rect x=40 width=30 height=30 fill="#a00" mask="url(#m2)"/>
+<filter id=f1 x=0 y=0 width=1 height=1><feFlood flood-color="#212223"/></filter><rect x=80 width=30 height=30 fill="#a00" filter="url(#f1)"/>
+<filter id=f2 x=0 y=0 width=1 height=1><feFlood flood-color="#212223" flood-opacity=".5" width=".5"/></filter><rect x=120 width=30 height=30 fill="#a00" filter="url(#f2)"/>
+<mask id=m3><g opacity=".5"><rect x=160 width=30 height=30 fill="#fff"/></g></mask><rect x=160 width=30 height=30 fill="#a00" mask="url(#m3)"/></svg>

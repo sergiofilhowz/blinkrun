@@ -1,0 +1,600 @@
+import dom
+import dom::names
+import jsvm
+import std
+
+// Putting a format on what is selected, or taking one off, as Blink's `ApplyStyleCommand` does it:
+// what is at the edges is split, what conflicts goes, also from around the selection, and what then
+// still lacks the format gets it in as few elements as there can be.
+
+// Elements that a command takes away whatever their style is.
+enum Unwanted implements std::Equality {
+    None,
+    // Those of the tag of `link`.
+    Links,
+    // All that stand for a format.
+    Formats,
+}
+
+struct FormatJob {
+    root: u32,
+    look: List<StyleValue>,
+    // An element to put around what gets the format; 0 for none.
+    link: u32 = 0,
+    unwanted: Unwanted = Unwanted.None,
+    // Nothing is put on.
+    only_removes: bool = false,
+    start: Position,
+    end: Position,
+}
+
+fn (p: Page).is_dropped(f: FormatJob, node: u32) bool {
+    if f.link != 0 && p.dom.is_html(node, p.dom.node(f.link).name) {
+        return true
+    }
+    match f.unwanted {
+        Unwanted.None => return false
+        Unwanted.Links => return p.dom.is_html(node, TAG_A)
+        Unwanted.Formats => return p.is_format(node)
+    }
+}
+
+fn (p: Page).is_format(node: u32) bool {
+    let it: dom::Node = p.dom.node(node)
+    if it.kind != dom::NodeKind.Element || it.namespace != dom::Namespace.Html {
+        return false
+    }
+    match it.name {
+        TAG_ACRONYM,
+        TAG_B,
+        TAG_BDO,
+        TAG_BIG,
+        TAG_CITE,
+        TAG_CODE,
+        TAG_DFN,
+        TAG_EM,
+        TAG_FONT,
+        TAG_I,
+        TAG_INS,
+        TAG_KBD,
+        TAG_NOBR,
+        TAG_Q,
+        TAG_S,
+        TAG_SAMP,
+        TAG_SMALL,
+        TAG_STRIKE,
+        TAG_STRONG,
+        TAG_SUB,
+        TAG_SUP,
+        TAG_TT,
+        TAG_U,
+        TAG_VAR => return true
+        _ => return false
+    }
+}
+
+// The format on what is between `f.start` and `f.end`, which move along.
+fn (p: mut Page)->put_format(vm: mut jsvm::Vm, f: mut FormatJob) {
+    let splits_start: bool = p.is_amid_text(f.start, f.root)
+    if splits_start {
+        p->split_at_start(mut f)
+        p->settle_edit(mut vm)
+    }
+    let splits_end: bool = p.is_amid_text(f.end, f.root)
+    if splits_end {
+        p->split_at_end(mut f)
+        p->settle_edit(mut vm)
+    }
+    p->strip_range(mut vm, mut f)
+    p->settle_edit(mut vm)
+    if !p.dom.node(f.start.node).connected || !p.dom.node(f.end.node).connected {
+        return
+    }
+    if splits_start {
+        p->merge_at_start(mut f)
+    }
+    if splits_end {
+        p->merge_at_end(mut f)
+    }
+    p->settle_edit(mut vm)
+    if !f.only_removes {
+        p->fill_range(mut vm, f)
+        p->settle_edit(mut vm)
+    }
+}
+
+// ---- the edges ---------------------------------------------------------------------------------------------------------------------------
+
+// Whether the element around a text conflicts with the format, so that it is split with it.
+fn (p: mut Page)->splits_parent(f: FormatJob, text: u32) bool {
+    let parent: u32 = p.dom.node(text).parent
+    return p.is_html_element(parent) && p->conflicts(f, parent)
+}
+
+fn (p: Page).is_html_element(node: u32) bool {
+    return p.dom.is_element(node) && p.dom.node(node).namespace == dom::Namespace.Html
+}
+
+// Splits a text, and with `whole` the element around it as well. What came before goes to new
+// nodes.
+fn (p: mut Page)->split_for_format(text: u32, at: u32, whole: bool) u32 {
+    let first: u32 = p->split_text_node(text, at)
+    if !whole {
+        return first
+    }
+    var parent: u32 = p.dom.node(text).parent
+    if p.is_block(parent) {
+        // The insides of a block, not the block.
+        let inner: u32 = p->new_element(TAG_SPAN)
+        p->pour(parent, inner, 0)
+        p.dom->append(parent, inner)
+        parent = inner
+    }
+    p->split_element(parent, p.dom.index(text))
+    return first
+}
+
+fn (p: mut Page)->split_at_start(f: mut FormatJob) {
+    let text: u32 = f.start.node
+    let at: u32 = f.start.offset
+    p->split_for_format(text, at, p->splits_parent(f, text))
+    if f.end.node == text {
+        f.end = Position{ node: text, offset: f.end.offset - at }
+    }
+    f.start = Position{ node: text, offset: 0 }
+}
+
+fn (p: mut Page)->split_at_end(f: mut FormatJob) {
+    let text: u32 = f.end.node
+    let at: u32 = f.end.offset
+    let first: u32 = p->split_for_format(text, at, p->splits_parent(f, text))
+    if f.start.node == text {
+        f.start = Position{ node: first, offset: f.start.offset }
+    }
+    f.end = Position{ node: first, offset: at }
+}
+
+// Whether two elements are alike: tag and attributes.
+fn (p: Page).are_alike(a: u32, b: u32) bool {
+    if a == 0 || b == 0 || !p.dom.is_element(a) || !p.dom.is_element(b) {
+        return false
+    }
+    let one: dom::Node = p.dom.node(a)
+    let other: dom::Node = p.dom.node(b)
+    if one.name != other.name || one.namespace != other.namespace {
+        return false
+    }
+    if one.attributes.len() != other.attributes.len() {
+        return false
+    }
+    for it in one.attributes {
+        if p.dom.attribute(b, it.name) != it.value {
+            return false
+        }
+    }
+    return p.is_editable(a) && p.is_editable(b)
+}
+
+// What is in the first of two alike elements goes to the beginning of the second.
+fn (p: mut Page)->join_alike(first: u32, second: u32) {
+    p->pour(first, second, p.dom.node(second).first_child)
+    p.dom->remove(first)
+}
+
+fn (p: mut Page)->merge_at_start(f: mut FormatJob) {
+    let at: Position = p.in_tree(f.start)
+    if at.offset != 0 {
+        return
+    }
+    var node: u32 = at.node
+    if p.dom.is_text(node) {
+        if p.dom.node(node).previous != 0 {
+            return
+        }
+        node = p.dom.node(node).parent
+    }
+    let before: u32 = p.dom.node(node).previous
+    if !p.are_alike(node, before) {
+        return
+    }
+    let child: u32 = p.dom.node(node).first_child
+    p->join_alike(before, node)
+    let index: u32 = p.dom.index(child)
+    f.start = Position{ node: node, offset: index }
+    if f.end.node == node {
+        f.end.offset += index
+    }
+}
+
+fn (p: mut Page)->merge_at_end(f: mut FormatJob) {
+    let at: Position = p.in_tree(f.end)
+    var node: u32 = at.node
+    if p.dom.is_text(node) {
+        if at.offset < p.length_of(node) || p.dom.node(node).next != 0 {
+            return
+        }
+        node = p.dom.node(node).parent
+    }
+    let after: u32 = p.dom.node(node).next
+    if !p.are_alike(node, after) {
+        return
+    }
+    let child: u32 = p.dom.node(after).first_child
+    p->join_alike(node, after)
+    if f.start.node == node {
+        f.start.node = after
+    }
+    f.end = Position{ node: after, offset: p.dom.index(child) }
+    if child == 0 {
+        f.end.offset = p.length_of(after)
+    }
+}
+
+// ---- what conflicts --------------------------------------------------------------------------------------------------------------------------
+
+enum Meeting implements std::Equality {
+    // The look says nothing of the property.
+    Apart,
+    Same,
+    Other,
+}
+
+fn meeting_of(look: []StyleValue, it: StyleValue) Meeting {
+    for own_one in look {
+        let is_line: bool = it.name == LINE && own_one.name == LINES
+        if own_one.name != it.name && !is_line {
+            continue
+        }
+        if own_one.value == it.value || (it.name == LINE && own_one.value.contains(it.value)) {
+            return Meeting.Same
+        }
+        return Meeting.Other
+    }
+    return Meeting.Apart
+}
+
+// Whether something of an element is in the way of the format.
+fn (p: mut Page)->conflicts(f: FormatJob, element: u32) bool {
+    if !p.is_editable(p.dom.node(element).parent) {
+        return false
+    }
+    if p.is_dropped(f, element) {
+        return true
+    }
+    let stands_for: ?StyleValue = p.style_of_element(element)
+    if stands_for != null && meeting_of(f.look, stands_for) == Meeting.Other {
+        return true
+    }
+    for it in p->styles_of_font(element) {
+        if meeting_of(f.look, it.style) == Meeting.Other {
+            return true
+        }
+    }
+    for it in p->own_look(element) {
+        if meeting_of(f.look, it) != Meeting.Apart {
+            return true
+        }
+    }
+    return false
+}
+
+// Takes from an element what the format is about: with `always` also what is as the format says.
+// `taken` gets what went.
+fn (p: mut Page)->strip_element(
+    f: FormatJob,
+    element: u32,
+    always: bool,
+    taken: mut List<StyleValue>,
+) {
+    if !p.is_editable(p.dom.node(element).parent) {
+        return
+    }
+    if p.is_dropped(f, element) {
+        for it in p->own_look(element) {
+            put_value(mut taken, it.name, it.value)
+        }
+        p->unwrap(element)
+        return
+    }
+    let stands_for: ?StyleValue = p.style_of_element(element)
+    if stands_for != null {
+        let how: Meeting = meeting_of(f.look, stands_for)
+        if how == Meeting.Other || (always && how == Meeting.Same) {
+            put_value(mut taken, stands_for.name, stands_for.value)
+            if p.is_bare(element, true) {
+                p->unwrap(element)
+                return
+            }
+            // Its other attributes stay. The style is looked at no further: the element is another
+            // now.
+            p->turn_to_span(element)
+            return
+        }
+    }
+    var loses_attribute: bool = false
+    for it in p->styles_of_font(element) {
+        let how: Meeting = meeting_of(f.look, it.style)
+        if how == Meeting.Other || (always && how == Meeting.Same) {
+            put_value(mut taken, it.style.name, it.style.value)
+            p.dom->remove_attribute(element, it.attribute)
+            loses_attribute = true
+        }
+    }
+    if loses_attribute && p.is_bare(element, true) {
+        p->unwrap(element)
+        return
+    }
+    var loses_style: bool = false
+    for it in p->own_look(element) {
+        if meeting_of(f.look, it) != Meeting.Apart {
+            put_value(mut taken, it.name, it.value)
+            if it.name == LINE {
+                p->drop_own(element, "text-decoration")
+            } else {
+                p->drop_own(element, it.name)
+            }
+            loses_style = true
+        }
+    }
+    if loses_style && p.dom.is_html(element, TAG_SPAN) && p.is_bare(element, true) {
+        p->unwrap(element)
+    }
+}
+
+// Whether an element has no attributes but a `style`, an empty one when `unstyled`.
+fn (p: Page).is_bare(element: u32, unstyled: bool) bool {
+    let count: usize = p.dom.node(element).attributes.len()
+    if count == 0 {
+        return true
+    }
+    let style: ?String = p.dom.attribute(element, names::STYLE)
+    return count == 1 && style != null && (!unstyled || style.trim() == "")
+}
+
+fn (p: mut Page)->turn_to_span(element: u32) u32 {
+    let span: u32 = p->new_element(TAG_SPAN)
+    p.dom->insert(p.dom.node(element).parent, span, element)
+    for it in p.dom.node(element).attributes.clone() {
+        p.dom->set_attribute(span, it.name, it.value.clone())
+    }
+    p->pour(element, span, 0)
+    p.dom->remove(element)
+    return span
+}
+
+// Takes from a range what the format is about. What is around it keeps what it had.
+fn (p: mut Page)->strip_range(vm: mut jsvm::Vm, f: mut FormatJob) {
+    var start: Position = p.behind_last(f.start, f.root)
+    var end: Position = f.end
+    let first: Position = p.inside_start(start, f.root)
+    let last: Position = p.inside_end(end, f.root)
+    p->push_down(mut vm, f, first.node)
+    p->push_down(mut vm, f, last.node)
+    if !p.dom.node(start.node).connected {
+        start = first
+    }
+    if !p.dom.node(end.node).connected {
+        end = last
+    }
+    var s: Position = start
+    var e: Position = end
+    var node: u32 = start.node
+    for node != 0 {
+        let next: u32
+        if !p.is_point(node) {
+            next = p.dom.next_in_tree(node, f.root)
+        } else if node != end.node {
+            next = p.dom.next_after(node, f.root)
+        } else {
+            next = 0
+        }
+        if (
+            node != f.root
+            && p.is_html_element(node)
+            && p.is_all_within(node, PlaceRange{ start: start, end: end }, f.root)
+        ) {
+            let previous: u32 = p.last_before_end(node)
+            let following: u32 = p.dom.next_in_tree(node, f.root)
+            let drops: bool = p.is_dropped(f, node)
+            let child: u32 = p.dom.node(node).first_child
+            let last_child: u32 = p.dom.node(node).last_child
+            var taken = List<StyleValue>.new()
+            p->strip_element(f, node, false, mut taken)
+            if !p.dom.node(node).connected {
+                p->settle_edit(mut vm)
+                if s.node == node {
+                    if s == e {
+                        s = p.before_node(following)
+                        e = s
+                    } else {
+                        s = p.first_place(following)
+                    }
+                }
+                if e.node == node {
+                    e = p.last_place(previous)
+                }
+                if start.node == node {
+                    start = s
+                }
+                if end.node == node {
+                    end = e
+                }
+            }
+            if drops && child != 0 {
+                taken->keep_where(fn(it: StyleValue) bool {
+                    return meeting_of(f.look, it) == Meeting.Apart
+                })
+                p->hand_down(mut vm, child, last_child, taken)
+            }
+        }
+        if node == end.node || node == e.node {
+            break
+        }
+        node = next
+    }
+    f.start = s
+    f.end = e
+}
+
+// What was an element's style goes to the children it had.
+fn (p: mut Page)->hand_down(vm: mut jsvm::Vm, first: u32, last: u32, taken: []StyleValue) {
+    var node: u32 = first
+    for node != 0 {
+        let next: u32 = p.dom.node(node).next
+        p->put_down(mut vm, node, taken)
+        if node == last {
+            return
+        }
+        node = next
+    }
+}
+
+fn (_: Page).first_place(node: u32) Position {
+    return Position{ node: node, offset: 0 }
+}
+
+fn (p: Page).last_place(node: u32) Position {
+    if p.is_point(node) {
+        return Position{ node: node, offset: 1 }
+    }
+    return Position{ node: node, offset: p.length_of(node) }
+}
+
+// The node whose end comes last before that of `node`.
+fn (p: Page).last_before_end(node: u32) u32 {
+    if p.dom.node(node).last_child != 0 {
+        return p.dom.node(node).last_child
+    }
+    var at: u32 = node
+    for at != 0 {
+        if p.dom.node(at).previous != 0 {
+            return p.dom.node(at).previous
+        }
+        at = p.dom.node(at).parent
+    }
+    return 0
+}
+
+// Where what is in a range begins: past the end of a paragraph that is the start of the next.
+fn (p: Page).inside_start(start: Position, root: u32) Position {
+    let at: Position = p.before_next(start, root)
+    if p.dom.is_text(at.node) && at.offset == p.last_offset(at.node, root) {
+        let next: ?Passage = p.passage_after(p.passage_at(at, root), root)
+        if next != null {
+            return p.before_next(next.start, root)
+        }
+    }
+    return at
+}
+
+fn (p: Page).inside_end(end: Position, root: u32) Position {
+    let at: Position = p.behind_last(end, root)
+    if p.dom.is_text(at.node) && at.offset == 0 {
+        let previous: ?Passage = p.passage_before(p.passage_at(at, root), root)
+        if previous != null {
+            return p.behind_last(previous.end, root)
+        }
+    }
+    return at
+}
+
+// The outermost element around a node, or the node, that conflicts with the format. Cells and the
+// host are the limit.
+fn (p: mut Page)->conflicting_around(f: FormatJob, node: u32) u32 {
+    var limit: u32 = p.cell_around(node, f.root)
+    if limit == 0 {
+        limit = f.root
+    }
+    var found: u32 = 0
+    var at: u32 = node
+    for at != 0 {
+        if at != f.root && p.is_html_element(at) && p->conflicts(f, at) {
+            found = at
+        }
+        if at == limit {
+            break
+        }
+        at = p.dom.node(at).parent
+    }
+    return found
+}
+
+// The conflicting style of what is around a node goes to what is beside the node.
+fn (p: mut Page)->push_down(vm: mut jsvm::Vm, f: FormatJob, target: u32) {
+    var at: u32 = p->conflicting_around(f, target)
+    var wrappers = List<u32>.new()
+    for at != 0 && at != target && p.dom.contains(at, target) {
+        var children = List<u32>.new()
+        var child: u32 = p.dom.node(at).first_child
+        for child != 0 {
+            children->push(child)
+            child = p.dom.node(child).next
+        }
+        let is_wrapper: bool = p.is_html_element(at) && p.is_dropped(f, at)
+        if is_wrapper {
+            wrappers->push(at)
+        }
+        var taken = List<StyleValue>.new()
+        if p.is_html_element(at) {
+            p->strip_element(f, at, false, mut taken)
+            p->settle_edit(mut vm)
+        }
+        var inner: u32 = 0
+        for i in 0..<children.len() {
+            let one: u32 = children[i]
+            if p.dom.node(one).parent == 0 {
+                continue
+            }
+            let leads: bool = one == target || p.dom.contains(one, target)
+            if !leads {
+                for wrapper in wrappers {
+                    let copy: u32 = p.dom->clone_node(wrapper, p.document, false)
+                    p.dom->remove_attribute(copy, names::STYLE)
+                    p.dom->remove_attribute(wrapper, names::ID)
+                    if p.dom.is_html(wrapper, TAG_A) {
+                        p.dom->remove_attribute(wrapper, names::NAME)
+                    }
+                    p->surround(one, one, copy)
+                }
+            }
+            if one != target || is_wrapper {
+                if p.dom.is_html(one, TAG_BR) && !p.spaces_of(one).feeds {
+                    // Nothing to see in a break.
+                    continue
+                }
+                p->settle_edit(mut vm)
+                p->put_down(mut vm, one, taken)
+            }
+            if leads {
+                inner = one
+            }
+        }
+        at = inner
+    }
+}
+
+// Gives a node what an element around it had.
+fn (p: mut Page)->put_down(vm: mut jsvm::Vm, node: u32, taken: []StyleValue) {
+    if (
+        taken.len() == 0 || !p.has_look(node, p.caret_root(node)) || p.dom.is_html(node, TAG_IFRAME)
+    ) {
+        return
+    }
+    var look: List<StyleValue> = taken.clone()
+    let is_element: bool = p.is_html_element(node)
+    if is_element {
+        for it in p->own_look(node) {
+            put_value(mut look, it.name, it.value)
+        }
+        if p.is_block(node) || p.dom.node(node).first_child != 0 {
+            p.dom->set_attribute(node, names::STYLE, p->style_text(look))
+            return
+        }
+    }
+    if p.dom.is_text(node) && p.is_all_blank(node) && !p.spaces_of(node).feeds {
+        return
+    }
+    let change: Change = p->change_for(look, node)
+    p->put_change(node, node, change)
+    p->settle_edit(mut vm)
+}

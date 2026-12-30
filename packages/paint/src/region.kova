@@ -1,0 +1,141 @@
+// The edges of what several rects cover together.
+
+import gfx::raster
+
+// One step along an edge of the region, from a corner of the grid to the next: `to` is what follows
+// it.
+struct Step {
+    from: usize,
+    to: usize,
+    taken: bool,
+}
+
+// The corners of the region's edges, loop by loop: clockwise around it, the other way around holes.
+fn outlines_of(rects: []raster::Rect) List<List<raster::Point>> {
+    var xs = List<f32>.new()
+    var ys = List<f32>.new()
+    for r in rects {
+        xs->push(r.left)
+        xs->push(r.right)
+        ys->push(r.top)
+        ys->push(r.bottom)
+    }
+    let across: List<f32> = in_order(own xs)
+    let down: List<f32> = in_order(own ys)
+    var out = List<List<raster::Point>>.new()
+    if across.len() < 2 || down.len() < 2 {
+        return out
+    }
+    let wide: usize = across.len() - 1
+    let high: usize = down.len() - 1
+    var covered = List<bool>.filled(wide * high, false)
+    for r in rects {
+        for y in 0..<high {
+            for x in 0..<wide {
+                if (
+                    r.left <= across[x]
+                    && r.right >= across[x + 1]
+                    && r.top <= down[y]
+                    && r.bottom >= down[y + 1]
+                ) {
+                    covered[y * wide + x] = true
+                }
+            }
+        }
+    }
+    // Corners of the grid are counted by row.
+    let row: usize = wide + 1
+    var steps = List<Step>.new()
+    for y in 0..<high {
+        for x in 0..<wide {
+            if !covered[y * wide + x] {
+                continue
+            }
+            let corner: usize = y * row + x
+            if y == 0 || !covered[(y - 1) * wide + x] {
+                steps->push(Step{ from: corner, to: corner + 1, taken: false })
+            }
+            if x + 1 == wide || !covered[y * wide + x + 1] {
+                steps->push(Step{ from: corner + 1, to: corner + 1 + row, taken: false })
+            }
+            if y + 1 == high || !covered[(y + 1) * wide + x] {
+                steps->push(Step{ from: corner + 1 + row, to: corner + row, taken: false })
+            }
+            if x == 0 || !covered[y * wide + x - 1] {
+                steps->push(Step{ from: corner + row, to: corner, taken: false })
+            }
+        }
+    }
+    for first in 0..<steps.len() {
+        if steps[first].taken {
+            continue
+        }
+        var points = List<raster::Point>.new()
+        var at: usize = first
+        for !steps[at].taken {
+            steps[at].taken = true
+            let from: usize = steps[at].from
+            points->push(raster::Point{ x: across[from % row], y: down[from / row] })
+            at = next_step(steps, at)
+        }
+        out->push(without_straight(points))
+    }
+    return out
+}
+
+// Where two regions touch at a corner, the edge turns right and stays with its own.
+fn next_step(steps: []Step, at: usize) usize {
+    let to: usize = steps[at].to
+    let straight: i64 = i64(to) - i64(steps[at].from)
+    var found: usize = at
+    for i, s in steps {
+        if s.from != to || s.taken {
+            continue
+        }
+        found = i
+        let turn: i64 = i64(s.to) - i64(s.from)
+        if is_right_turn(straight, turn) {
+            return i
+        }
+    }
+    return found
+}
+
+// Steps across are one corner long, those down a row.
+fn is_right_turn(before: i64, after: i64) bool {
+    if before == 1 {
+        return after > 1
+    }
+    if before == -1 {
+        return after < -1
+    }
+    if before > 1 {
+        return after == -1
+    }
+    return after == 1
+}
+
+fn in_order(values: own List<f32>) List<f32> {
+    values->sort()
+    var out = List<f32>.new()
+    for v in values {
+        if out.len() == 0 || out[out.len() - 1] != v {
+            out->push(v)
+        }
+    }
+    return out
+}
+
+// The points where the edge turns.
+fn without_straight(points: []raster::Point) List<raster::Point> {
+    var out = List<raster::Point>.new()
+    let n: usize = points.len()
+    for i, p in points {
+        let a: raster::Point = points[(i + n - 1) % n]
+        let b: raster::Point = points[(i + 1) % n]
+        if !((a.x == p.x && p.x == b.x) || (a.y == p.y && p.y == b.y)) {
+            out->push(p)
+        }
+    }
+    return out
+}

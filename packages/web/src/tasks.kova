@@ -1,0 +1,321 @@
+import jsvm
+
+// Something to do later, between other tasks. `step` says what: numbers below 1000 are the core's,
+// `STEP_*`; the other parts have the thousands of their internal functions.
+pub struct Task {
+    pub step: u32,
+    pub a: u32 = 0,
+    pub b: u32 = 0,
+    pub value: jsvm::Value = jsvm::UNDEFINED,
+    // Its place among the timers, see `Timers.looked`.
+    pub time: f64 = 0.0,
+    pub order: u64 = 0,
+}
+
+// Calls `value` without arguments.
+pub const STEP_CALL: u32 = 0
+
+// Dispatches the event `a` at the target that `later` holds under `b`.
+pub const STEP_FIRE: u32 = 1
+
+pub const STEP_REJECTIONS: u32 = 2
+
+// The tasks in order. What has run stays before `head` until the list is emptied.
+pub struct Tasks {
+    items: List<Task>,
+    head: usize,
+    // Targets of events that wait.
+    targets: List<Target>,
+}
+
+pub fn Tasks.new() Tasks {
+    return Tasks{ items: List<Task>.new(), head: 0, targets: List<Target>.new() }
+}
+
+pub fn (t: Tasks).waiting() usize {
+    return t.items.len() - t.head
+}
+
+pub fn (t: mut Tasks)->push(task: Task) {
+    t.items->push(task)
+}
+
+fn (t: mut Tasks)->push_first(task: Task) {
+    if t.head == 0 {
+        t.items->insert_at(0, task)
+        return
+    }
+    t.head -= 1
+    t.items[t.head] = task
+}
+
+// Before all that wait, but behind others of its kind.
+fn (t: mut Tasks)->push_early(task: Task) {
+    var at: usize = t.head
+    for at < t.items.len() && t.items[at].step == task.step {
+        at += 1
+    }
+    t.items->insert_at(at, task)
+}
+
+fn (t: mut Tasks)->take() ?Task {
+    if t.head == t.items.len() {
+        return null
+    }
+    let task: Task = t.items[t.head]
+    t.head += 1
+    if t.head == t.items.len() {
+        t.items->clear()
+        t.head = 0
+    }
+    return task
+}
+
+// The place of the next task among the timers.
+fn (t: Tasks).next_place() ?TimerEntry {
+    if t.head == t.items.len() {
+        return null
+    }
+    let task: Task = t.items[t.head]
+    return TimerEntry{ due: task.time, order: task.order, id: 0, .. }
+}
+
+// What the next task does, 0 for none.
+fn (t: Tasks).next_step() u32 {
+    if t.head == t.items.len() {
+        return 0
+    }
+    return t.items[t.head].step
+}
+
+// Posts a task: it runs after all that wait, on its own turn.
+pub fn (p: mut Page)->post(step: u32, a: u32, b: u32, value: jsvm::Value) {
+    let place: TimerEntry = p.timers->place_now()
+    p.tasks->push(Task{ step: step, a: a, b: b, value: value, time: place.due, order: place.order })
+}
+
+// Posts a task that goes before all that wait, timers too.
+pub fn (p: mut Page)->post_first(step: u32) {
+    p.tasks->push_first(Task{ step: step, .. })
+}
+
+// Posts the dispatch of an event that was made.
+pub fn (p: mut Page)->post_event(event: u32, target: Target) {
+    if p.tasks.waiting() == 0 {
+        p.tasks.targets->clear()
+    }
+    p.tasks.targets->push(target)
+    p->post(STEP_FIRE, event, u32(p.tasks.targets.len() - 1), jsvm::UNDEFINED)
+}
+
+// Posts a plain event of the browser.
+pub fn (p: mut Page)->post_fire(target: Target, class: u32, kind: u32, flags: EventFlags) {
+    let event: u32 = p->make_event(class, kind, flags)
+    p.dom_events->at(event).trusted = true
+    p->post_event(event, target)
+}
+
+fn (p: mut Page)->run_step(vm: mut jsvm::Vm, task: Task) {
+    match task.step {
+        STEP_CALL => {
+            let r: jsvm::Value!jsvm::Thrown = vm->call(mut p, task.value, jsvm::UNDEFINED, [])
+            if r.error != null {
+                p->report_thrown(mut vm, r.error)
+            }
+        }
+        STEP_FIRE => {
+            let target: Target = p.tasks.targets[usize(task.b)]
+            p->dispatch(mut vm, task.a, target)
+        }
+        STEP_REJECTIONS => p->report_rejections(mut vm)
+        STEP_SELECTION_CHANGE => p->fire_selection_change(mut vm)
+        1000..=1999 => p->run_input_step(mut vm, task)
+        2000..=2999 => p->run_data_step(mut vm, task)
+        3000..=3999 => p->run_graphics_step(mut vm, task)
+        _ => p->run_core_step(mut vm, task)
+    }
+}
+
+fn (t: mut Tab)->turn(template: Tab, now: f64) {
+    t.page.clock->set(now)
+    if t.page.options.tab == 0 {
+        t.page.options.tab = t.page.shared->take_tab()
+    }
+    if t.page.options.tab > OWN_TABS {
+        t.page->begin_window()
+    }
+    if t.page.shared.machine.realm.len() == 0 && !t.page.is_worker() {
+        t.page.shared.machine.realm->push(template.clone())
+    }
+    t.page->hear_of_loans(mut t.vm)
+    let begin: f64 = t.page.clock.time()
+    for t->run_one(template) {
+        // The element around a frame hears of its `load` before anything else happens in there.
+        if t.page.loading.in_load || t.page.clock.time() - begin > t.page.options.turn_ms {
+            break
+        }
+    }
+    if !t.page.loading.in_load {
+        t->run_children(template, now)
+    }
+    t->run_workers(template, now)
+    t.page->carry_letters()
+}
+
+// What was said has been heard.
+fn (p: mut Page)->forget_told() {
+    p.told->clear()
+    for i in 0..<p.children.len() {
+        p.children[i].tab.page->forget_told()
+    }
+    p->drop_ended()
+    for i in 0..<p.data.running.len() {
+        p.data.running[i].tab.page->forget_told()
+    }
+}
+
+fn (p: Page).has_told() bool {
+    if p.told.len() > 0 {
+        return true
+    }
+    return (
+        p.data.running.index_where(fn(it: RunningWorker) bool {
+            return it.tab.page.has_told()
+        })
+        != null
+    )
+}
+
+// Runs the task or timer that is next; false when none is due.
+fn (t: mut Tab)->run_one(template: Tab) bool {
+    if t.page.data.scope.closing {
+        return false
+    }
+    if t.page.navigation.commits(t.page) {
+        if t.page.has_told() && !t.page.navigation.waited {
+            // The outside hears first what the document said: its values go with it. One turn is
+            // enough for that.
+            t.page.navigation.waited = true
+            return false
+        }
+        if !t.page.navigation.unloaded {
+            t.page.navigation.unloaded = true
+            t.page->unload(mut t.vm)
+            if t.page.has_told() {
+                return false
+            }
+        }
+        t->commit_navigation(template)
+        // The text that was there already has been read: what it asked for goes out before
+        // `DOMContentLoaded`.
+        t.page->after_task(mut t.vm)
+        return true
+    }
+    let time: f64 = t.page.clock.time()
+    let posted: ?TimerEntry = t.page.tasks.next_place()
+    let timer: ?TimerEntry = t.page.timers->next_entry()
+    t.page.timers.looked = time
+    let is_timers: bool = posted == null || (timer != null && timer < posted)
+    if timer != null && (timer.due <= time || timer.is_now) && is_timers {
+        t.page->run_timer(mut t.vm, time)
+    } else if t.page.hears_too_early() {
+        // The frames go first.
+        return false
+    } else {
+        let task: ?Task = t.page.tasks->take()
+        if task == null {
+            return false
+        }
+        t.page->run_step(mut t.vm, task)
+    }
+    t.page->after_task(mut t.vm)
+    return true
+}
+
+// What comes after every task: microtasks, and the collector when the heap has grown.
+pub fn (p: mut Page)->after_task(vm: mut jsvm::Vm) {
+    p->checkpoint(mut vm)
+    p->motions_after_task()
+    p->drop_mutations()
+    let size: usize = vm.heap_bytes()
+    if size > p.collected_bytes * 2 + 16_777_216 {
+        p->collect(mut vm)
+    }
+}
+
+// Runs the microtasks, unless JavaScript is on the stack.
+pub fn (p: mut Page)->checkpoint(vm: mut jsvm::Vm) {
+    if p.running > 0 || p.checking {
+        return
+    }
+    p->checkpoint_here(mut vm)
+    p->settle_touched(mut vm)
+}
+
+fn (p: mut Page)->checkpoint_here(vm: mut jsvm::Vm) {
+    if p.running > 0 || p.checking {
+        return
+    }
+    p.checking = true
+    for vm.has_jobs() {
+        let ran: !jsvm::Thrown = vm->run_some_jobs(mut p)
+        if ran.error != null {
+            p->report_thrown(mut vm, ran.error)
+            if ran.error == jsvm::Thrown.Terminated {
+                break
+            }
+        }
+        if vm.wants_collection() {
+            p->collect_within(mut vm)
+        }
+    }
+    p.checking = false
+    if p.data.idb.fresh.len() > 0 {
+        p->settle_fresh()
+    }
+    if p.rejections.fresh.len() > 0 && !p.rejections.posted {
+        p.rejections.posted = true
+        p->post(STEP_REJECTIONS, 0, 0, jsvm::UNDEFINED)
+    }
+}
+
+fn (p: Page).next_deadline() ?f64 {
+    var next: ?f64 = p.next_own_deadline()
+    for child in p.children {
+        let due: ?f64 = child.tab.page.next_deadline()
+        if due != null && (next == null || due < next) {
+            next = due
+        }
+    }
+    let worker: ?f64 = p.next_worker_deadline()
+    if worker != null && (next == null || worker < next) {
+        next = worker
+    }
+    let service: ?f64 = p.data.services_due
+    if service != null && (next == null || service < next) {
+        next = service
+    }
+    return next
+}
+
+fn (p: Page).next_own_deadline() ?f64 {
+    let is_leaving: bool = p.navigation.leaves
+    let has_tasks: bool = p.tasks.waiting() > 0 || p.timers.has_now()
+    if has_tasks || p.was_visited || is_leaving || p.navigation.commits(p) {
+        // Since the last turn, which had no time left for it: the clock goes on, and what it shows
+        // now lies behind the time that the loop has just read. The page would be due for ever, and
+        // never have its turn.
+        return p.clock.told
+    }
+    var next: ?f64 = p.timers.next_time()
+    let frame: ?f64
+    if p.wants_own_frame() {
+        frame = p.frames.last + FRAME_MS
+    } else {
+        frame = p.next_motion_frame()
+    }
+    if frame != null && (next == null || frame < next) {
+        next = frame
+    }
+    return next
+}

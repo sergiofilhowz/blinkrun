@@ -1,0 +1,1292 @@
+import dom
+import std
+import std::mem
+
+// Style sheets as scripts see and change them. A rule keeps its number for as long as the engine
+// lives, so a script may hold one that isn't in a sheet any more.
+
+pub enum CssError implements std::Error, std::Equality {
+    // The text isn't one rule, or not one that may stand there: `SyntaxError`.
+    Syntax,
+    // A rule that must come before others, or has no place in this parent: `HierarchyRequestError`.
+    Hierarchy,
+    // `IndexSizeError`
+    Index,
+    // `@namespace` in a sheet with rules: `InvalidStateError`.
+    State,
+}
+
+// ---- changing --------------------------------------------------------------------------
+
+// Reads one rule and puts it among the children of a rule: of the top of a sheet (`Sheet.top`), or
+// of one with rules inside. Returns the new rule.
+pub fn (x: mut Sheets)->insert_rule(
+    t: mut StyleTables,
+    atoms: mut dom::Atoms,
+    parent: u32,
+    index: usize,
+    text: String,
+) u32!CssError {
+    let count: usize = x.rules[usize(parent)].children.len()
+    if index > count {
+        return CssError.Index
+    }
+    let origin: Origin = x.sheets[usize(x.sheet_of(parent))].origin
+    // The text of a rule stays where it was read from, so an inserted one brings its own.
+    let source: u32 = u32(x.sheets.len())
+    x->look_for_motions(text)
+    var r: Reader = Reader.new(text, false)
+    let context: SelectorContext = x->context_in(mut atoms, parent)
+    let kind: RuleKind = x.rules[usize(parent)].kind
+    let declared: usize = x.declarations.len()
+    let takes_declarations: bool = context.nested || x.is_in_scope(parent)
+    if r.s.at_end() {
+        return CssError.Syntax
+    }
+    if kind == RuleKind.Keyframes {
+        x->read_keyframe_rules(mut r, source, parent)
+    } else if r.s.kind == Token.AtKeyword {
+        let name: u16 = find_keyword(r.s.name())
+        let stage: SheetStage
+        if kind == RuleKind.Sheet {
+            stage = SheetStage.Layers
+        } else {
+            stage = SheetStage.Rules
+        }
+        if stage == SheetStage.Rules && (name == KW_IMPORT || name == KW_NAMESPACE) {
+            return CssError.Hierarchy
+        }
+        if context.nested && !may_nest(name) {
+            return CssError.Hierarchy
+        }
+        x->read_at_rule(mut r, mut t, mut atoms, source, parent, context, takes_declarations, stage)
+    } else {
+        let inside: bool = context.nested || takes_declarations
+        let first: usize = r.s.start
+        let list: ?u32 = x->read_prelude(mut r, mut atoms, context, inside)
+        if list != null {
+            x->read_style_rule(mut r, mut t, mut atoms, source, parent, context, list, first)
+        }
+        if x.rules[usize(parent)].children.len() == count && takes_declarations {
+            // Declarations may stand between nested rules.
+            r = Reader.new(text, false)
+            x->read_declarations(mut r, mut t)
+            x->end_run(t, source, parent, declared, false)
+        }
+    }
+    let now: usize = x.rules[usize(parent)].children.len()
+    if now != count + 1 || !r.s.at_end() {
+        x.rules[usize(parent)].children->keep_first(count)
+        return CssError.Syntax
+    }
+    let made: u32 = x.rules[usize(parent)].children[count]
+    x.rules[usize(parent)].children->keep_first(count)
+    if !x.may_stand(parent, index, made) {
+        if x.is_namespace(made) {
+            return CssError.State
+        }
+        return CssError.Hierarchy
+    }
+    x.rules[usize(parent)].children->insert_at(index, made)
+    x.sheets->push(
+        Sheet{
+            reader: own r,
+            top: x.sheets[usize(x.sheet_of(parent))].top,
+            media: 0,
+            disabled: false,
+            origin: origin,
+            quirks: false,
+            address: 0,
+            owner: 0,
+        },
+    )
+    x.version += 1
+    return made
+}
+
+fn (x: Sheets).is_namespace(rule: u32) bool {
+    return (
+        x.rules[usize(rule)].kind == RuleKind.Other
+        && x.rules[usize(rule)].name == u32(KW_NAMESPACE)
+    )
+}
+
+// While a sheet has nothing but imports and `@namespace`, scripts may change the latter.
+fn (x: Sheets).takes_namespaces(top: u32) bool {
+    for child in x.rules[usize(top)].children {
+        if x.rules[usize(child)].kind != RuleKind.Import && !x.is_namespace(child) {
+            return false
+        }
+    }
+    return true
+}
+
+// Whether a rule may stand there: layer statements, imports, namespaces and all others follow each
+// other. Statements at the start belong to the others while there is nothing to come before.
+fn (x: Sheets).may_stand(parent: u32, index: usize, made: u32) bool {
+    if x.rules[usize(parent)].kind != RuleKind.Sheet {
+        return true
+    }
+    let children: List<u32> = x.rules[usize(parent)].children
+    var layers: usize = 0
+    for layers < children.len() && x.is_layer_statement(children[layers]) {
+        layers += 1
+    }
+    var imports: usize = layers
+    for imports < children.len() && x.is_import(children[imports]) {
+        imports += 1
+    }
+    var spaces: usize = imports
+    for spaces < children.len() && x.is_namespace(children[spaces]) {
+        spaces += 1
+    }
+    if spaces == layers {
+        layers = 0
+        imports = 0
+        spaces = 0
+    }
+    if x.is_layer_statement(made) {
+        return index <= layers || index >= spaces
+    }
+    if x.is_import(made) {
+        return index >= layers && index <= imports
+    }
+    if x.is_namespace(made) {
+        return index >= imports && index <= spaces && spaces == children.len()
+    }
+    return index >= spaces
+}
+
+fn (x: Sheets).is_layer_statement(rule: u32) bool {
+    return x.rules[usize(rule)].kind == RuleKind.LayerStatement
+}
+
+fn (x: Sheets).is_import(rule: u32) bool {
+    return x.rules[usize(rule)].kind == RuleKind.Import
+}
+
+// What selectors mean in the place of a child of this rule.
+fn (x: mut Sheets)->context_in(atoms: mut dom::Atoms, parent: u32) SelectorContext {
+    var context: SelectorContext = SelectorContext.top()
+    var top: u32 = parent
+    for x.rules[usize(top)].parent != 0 {
+        top = x.rules[usize(top)].parent
+    }
+    // `@namespace` stands before all but imports and layer statements.
+    for i in 0..<x.rules[usize(top)].children.len() {
+        let one: u32 = x.rules[usize(top)].children[i]
+        if SheetStage.Layers.after(x.rules[usize(one)]) == SheetStage.Rules {
+            break
+        }
+        x->open_space(mut atoms, mut context, one)
+    }
+    var at: u32 = parent
+    for at != 0 {
+        let rule: Rule = x.rules[usize(at)]
+        if rule.kind == RuleKind.Style || rule.kind == RuleKind.Scope {
+            context.nested = rule.kind == RuleKind.Style
+            context.scoped = rule.kind == RuleKind.Scope
+            if context.nested {
+                context.parent = rule.selectors
+            }
+            break
+        }
+        at = rule.parent
+    }
+    return context
+}
+
+// Whether the nearest rule around that gives selectors a meaning is `@scope`.
+fn (x: Sheets).is_in_scope(rule: u32) bool {
+    var at: u32 = rule
+    for at != 0 {
+        match x.rules[usize(at)].kind {
+            RuleKind.Style => return false
+            RuleKind.Scope => return true
+            _ => at = x.rules[usize(at)].parent
+        }
+    }
+    return false
+}
+
+// The sheet a rule is in now: `Rule.sheet` names the text it was read from.
+pub fn (x: Sheets).sheet_of(rule: u32) u32 {
+    var at: u32 = rule
+    for x.rules[usize(at)].kind != RuleKind.Sheet && x.rules[usize(at)].parent != 0 {
+        at = x.rules[usize(at)].parent
+    }
+    return x.rules[usize(at)].sheet
+}
+
+// Takes a child out of a rule. It has no parent then.
+pub fn (x: mut Sheets)->delete_rule(parent: u32, index: usize) !CssError {
+    if index >= x.rules[usize(parent)].children.len() {
+        return CssError.Index
+    }
+    let gone: u32 = x.rules[usize(parent)].children[index]
+    if x.is_namespace(gone) && !x.takes_namespaces(parent) {
+        return CssError.State
+    }
+    x.rules[usize(parent)].children->remove_at(index)
+    x.rules[usize(gone)].parent = 0
+    x.version += 1
+}
+
+// `selectorText = …`: false, and nothing changes, when the text isn't a list of selectors.
+pub fn (x: mut Sheets)->set_selector(atoms: mut dom::Atoms, rule: u32, text: String) bool {
+    var s: Scanner = Scanner.open(text)
+    let context: SelectorContext = x->context_in(mut atoms, x.rules[usize(rule)].parent)
+    let list: ?u32 = x.selectors->read_list(mut s, mut atoms, context)
+    if list == null || !s.at_end() {
+        return false
+    }
+    // Under the old number, which the nested rules know.
+    let known: usize = usize(x.rules[usize(rule)].selectors)
+    x.selectors.lists[known] = x.selectors.lists[usize(list)]
+    x.version += 1
+    return true
+}
+
+// The declarations of a rule, as `block_set` and its like made them.
+pub fn (x: mut Sheets)->set_rule_block(rule: u32, block: u32) {
+    if x.rules[usize(rule)].block != block {
+        x.rules[usize(rule)].block = block
+        x.version += 1
+    }
+}
+
+// `keyText = …`: false when it isn't a list of places.
+pub fn (x: mut Sheets)->set_keyframe_key(rule: u32, text: String) bool {
+    var r: Reader = Reader.new(text, false)
+    let offsets: ?List<f32> = r->keyframe_offsets()
+    if offsets == null || !r.s.at_end() {
+        return false
+    }
+    x.rules[usize(rule)].offsets = offsets.clone()
+    x.version += 1
+    return true
+}
+
+pub fn (x: mut Sheets)->set_disabled(sheet: u32, disabled: bool) {
+    if x.sheets[usize(sheet)].disabled != disabled {
+        x.sheets[usize(sheet)].disabled = disabled
+        x.version += 1
+    }
+}
+
+// `media.mediaText = …`, of a sheet, a media rule or an import.
+pub fn (x: mut Sheets)->set_sheet_media(t: mut StyleTables, sheet: u32, text: String) {
+    var r: Reader = Reader.new(text, false)
+    x.sheets[usize(sheet)].media = x.conditions->read_media(mut r, mut t)
+    x.version += 1
+}
+
+pub fn (x: mut Sheets)->set_rule_media(t: mut StyleTables, rule: u32, text: String) {
+    var r: Reader = Reader.new(text, false)
+    x.rules[usize(rule)].condition = x.conditions->read_media(mut r, mut t)
+    x.version += 1
+}
+
+// Other rules for a sheet: `replaceSync()`. Imports are left out, as constructed sheets have none.
+pub fn (x: mut Sheets)->replace_sheet(
+    t: mut StyleTables,
+    atoms: mut dom::Atoms,
+    sheet: u32,
+    text: String,
+) {
+    let top: u32 = x.sheets[usize(sheet)].top
+    x.rules[usize(top)].children->clear()
+    x->look_for_motions(text)
+    var r: Reader = Reader.new(text, false)
+    x->read_rules(mut r, mut t, mut atoms, sheet, top, SelectorContext.top(), false)
+    // The rules that were there may be held by scripts, and their declarations are read from the
+    // old text.
+    let kept: u32 = u32(x.sheets.len())
+    mem::swap(mut x.sheets[usize(sheet)].reader, mut r)
+    x.sheets->push(
+        Sheet{
+            reader: own r,
+            top: top,
+            media: 0,
+            disabled: false,
+            origin: x.sheets[usize(sheet)].origin,
+            quirks: false,
+            address: x.sheets[usize(sheet)].address,
+            owner: 0,
+        },
+    )
+    x.version += 1
+    for i in 0..<x.rules.len() {
+        if x.rules[i].sheet == sheet && x.rules[i].kind != RuleKind.Sheet && x.is_loose(u32(i)) {
+            x.rules[i].sheet = kept
+        }
+    }
+    let children: List<u32> = x.rules[usize(top)].children.clone()
+    var imports: usize = 0
+    for i, child in children {
+        if x.rules[usize(child)].kind == RuleKind.Import {
+            x.rules[usize(top)].children->remove_at(i - imports)
+            imports += 1
+        }
+    }
+}
+
+// Whether a rule isn't in any sheet: something above it was taken out.
+fn (x: Sheets).is_loose(rule: u32) bool {
+    var at: u32 = rule
+    for {
+        let it: Rule = x.rules[usize(at)]
+        if it.kind == RuleKind.Sheet {
+            return false
+        }
+        if it.parent == 0 || !x.rules[usize(it.parent)].children.contains(at) {
+            return true
+        }
+        at = it.parent
+    }
+}
+
+// ---- writing ---------------------------------------------------------------------------
+
+pub fn (x: mut Sheets)->rule_text(t: mut StyleTables, atoms: dom::Atoms, rule: u32) String {
+    let it: Rule = x.rules[usize(rule)].clone()
+    var out = ""
+    match it.kind {
+        RuleKind.Style => {
+            let block: u32 = x->block_of(mut t, rule)
+            let text: String = x.block_text(t, block)
+            out = x.selectors.list_text(atoms, it.selectors)
+            out->append(" {")
+            if it.children.len() == 0 {
+                out->append(" ")
+                if text != "" {
+                    out->append(text)
+                    out->append(" ")
+                }
+            } else {
+                if text != "" {
+                    out->append("\n  ")
+                    out->append(text)
+                }
+                x->append_children(mut out, mut t, atoms, it.children)
+                out->append("\n")
+            }
+            out->append("}")
+        }
+        RuleKind.Declarations => out = x.block_text(t, it.block)
+        RuleKind.Keyframe => {
+            let block: u32 = x->block_of(mut t, rule)
+            let text: String = x.block_text(t, block)
+            out = keyframe_key(it.offsets)
+            out->append(" { ")
+            if text != "" {
+                out->append(text)
+                out->append(" ")
+            }
+            out->append("}")
+        }
+        RuleKind.Media => {
+            out->append("@media ")
+            out->append(x.conditions.media_text(it.condition, t))
+            x->append_body(mut out, mut t, atoms, it)
+        }
+        RuleKind.Supports => {
+            out->append("@supports ")
+            out->append(single_spaced(t.texts[usize(it.prelude)]))
+            x->append_body(mut out, mut t, atoms, it)
+        }
+        RuleKind.LayerBlock => {
+            out->append("@layer")
+            if it.name != 0 {
+                out->append(" ")
+                out->append(t.texts[usize(it.name)])
+            }
+            x->append_body(mut out, mut t, atoms, it)
+        }
+        RuleKind.LayerStatement => {
+            out->append("@layer ")
+            for i, name in it.names {
+                if i > 0 {
+                    out->append(", ")
+                }
+                out->append(t.texts[usize(name)])
+            }
+            out->append(";")
+        }
+        RuleKind.Container => {
+            out->append("@container ")
+            out->append(x.container_text(t, it))
+            x->append_body(mut out, mut t, atoms, it)
+        }
+        RuleKind.Scope => {
+            out->append("@scope")
+            if it.selectors != 0 {
+                out->append(" (")
+                out->append(x.selectors.list_text(atoms, it.selectors))
+                out->append(")")
+            }
+            if it.until != 0 {
+                out->append(" to (")
+                out->append(x.selectors.list_text(atoms, it.until))
+                out->append(")")
+            }
+            x->append_body(mut out, mut t, atoms, it)
+        }
+        RuleKind.StartingStyle => {
+            out->append("@starting-style")
+            x->append_body(mut out, mut t, atoms, it)
+        }
+        RuleKind.Import => {
+            out->append("@import url(")
+            append_quoted(mut out, t.texts[usize(it.name)])
+            out->append(")")
+            if it.names.len() > 0 {
+                out->append(" layer")
+                if it.names[0] != 0 {
+                    out->append("(")
+                    out->append(t.texts[usize(it.names[0])])
+                    out->append(")")
+                }
+            }
+            if it.prelude != 0 {
+                out->append(" supports(")
+                out->append(single_spaced(t.texts[usize(it.prelude)]))
+                out->append(")")
+            }
+            let media: String = x.conditions.media_text(it.condition, t)
+            if media != "" {
+                out->append(" ")
+                out->append(media)
+            }
+            out->append(";")
+        }
+        RuleKind.Property => {
+            let said: PropertyDescriptors = x.descriptors_of(rule)
+            out->append("@property ")
+            append_ident(mut out, t.texts[usize(it.name)])
+            out->append(" { syntax: ")
+            append_quoted(mut out, said.syntax.clone() ?? "")
+            out->append("; inherits: ${said.inherits ?? false};")
+            let initial: ?String = said.initial
+            if initial != null {
+                out->append(" initial-value: ${initial};")
+            }
+            out->append(" }")
+        }
+        RuleKind.Keyframes => {
+            if it.prefixed {
+                out->append("@-webkit-keyframes ")
+            } else {
+                out->append("@keyframes ")
+            }
+            append_ident(mut out, t.texts[usize(it.name)])
+            out->append(" { ")
+            x->append_children(mut out, mut t, atoms, it.children)
+            out->append("\n}")
+        }
+        RuleKind.FontFace => {
+            out->append("@font-face { ")
+            for one in x.font_descriptors(mut t, rule) {
+                out->append(one.name)
+                out->append(": ")
+                out->append(one.text)
+                out->append("; ")
+            }
+            out->append("}")
+        }
+        RuleKind.Other => {
+            match u16(it.name) {
+                KW_FONT_PALETTE_VALUES => {
+                    let said: PaletteRule = x.palette_rule(mut t, rule)
+                    out->append("@font-palette-values ")
+                    append_ident(mut out, said.name)
+                    out->append(" { ")
+                    for one in said.said {
+                        out->append("${one.name}: ${one.text}; ")
+                    }
+                    out->append("}")
+                }
+                KW_FONT_FEATURE_VALUES => {
+                    out->append("@font-feature-values ")
+                    out->append(t->family_list(t.texts[usize(it.prelude)].clone()) ?? "")
+                    out->append(" { ")
+                    for block in t->feature_blocks(x.source_text(it)) {
+                        out->append("@${block.name} { ")
+                        for one in block.values {
+                            append_ident(mut out, one.name)
+                            out->append(":")
+                            for number in one.numbers {
+                                out->append(" ${number}")
+                            }
+                            out->append("; ")
+                        }
+                        out->append("} ")
+                    }
+                    out->append("}")
+                }
+                _ => x.append_other(mut out, t, it)
+            }
+        }
+        _ => {}
+    }
+    return out
+}
+
+fn (x: mut Sheets)->append_body(
+    out: mut String,
+    t: mut StyleTables,
+    atoms: dom::Atoms,
+    rule: Rule,
+) {
+    out->append(" {")
+    x->append_children(mut out, mut t, atoms, rule.children)
+    out->append("\n}")
+}
+
+fn (x: mut Sheets)->append_children(
+    out: mut String,
+    t: mut StyleTables,
+    atoms: dom::Atoms,
+    children: List<u32>,
+) {
+    for child in children {
+        out->append("\n  ")
+        out->append(x->rule_text(mut t, atoms, child))
+    }
+}
+
+// `@page`, `@counter-style` and the others: the text as it was, its white space made single.
+fn (x: Sheets).append_other(out: mut String, t: StyleTables, rule: Rule) {
+    let name: String = KEYWORD_TEXTS[usize(rule.name)]
+    let prelude: String = t.texts[usize(rule.prelude)]
+    out->append("@")
+    out->append(name)
+    if name == "namespace" {
+        var r: Reader = Reader.new(prelude, false)
+        for !r.s.at_end() {
+            out->append(" ")
+            match r.s.kind {
+                Token.Url, Token.Text => {
+                    out->append("url(")
+                    append_quoted(mut out, r.s.name())
+                    out->append(")")
+                    r.s->next()
+                }
+                Token.Function => {
+                    r.s->next()
+                    out->append("url(")
+                    append_quoted(mut out, r.s.name())
+                    out->append(")")
+                    r.s->next()
+                    r.s->next()
+                }
+                _ => {
+                    append_ident(mut out, r.s.name())
+                    r.s->next()
+                }
+            }
+        }
+        out->append(";")
+        return
+    }
+    if prelude != "" {
+        out->append(" ")
+        out->append(single_spaced(prelude))
+    }
+    out->append(" ")
+    append_block_as_is(mut out, x.source_text(rule))
+}
+
+fn (x: Sheets).source_text(rule: Rule) String {
+    let text: String = x.sheets[usize(rule.sheet)].reader.s.text
+    return text[usize(rule.from)..<usize(rule.to)].clone()
+}
+
+// `{ a: b; @c { d: e; } }`
+fn append_block_as_is(out: mut String, text: String) {
+    out->append("{ ")
+    var r: Reader = Reader.new(text, false)
+    for !r.s.at_end() {
+        if r.s.kind == Token.Semicolon {
+            r.s->next()
+            continue
+        }
+        let passed: Passed = r.s.pass_over(r.s.start, Passing.Declaration)
+        let piece: String = text[r.s.start..<passed.at]
+        let curly: usize = piece.index_of("{") ?? piece.len()
+        if r.s.kind == Token.AtKeyword && curly < piece.len() {
+            let whole: Passed = r.s.pass_over(r.s.start + curly + 1, Passing.Block)
+            out->append(piece[..<curly].trim())
+            out->append(" ")
+            append_block_as_is(mut out, text[(r.s.start + curly + 1)..<whole.at])
+            out->append(" ")
+            r->go_to(whole.at + 1)
+            continue
+        }
+        let colon: usize = piece.index_of(":") ?? piece.len()
+        if colon < piece.len() {
+            out->append(lower_text(piece[..<colon].trim()))
+            out->append(": ")
+            out->append(lower_text(single_spaced(piece[(colon + 1)..].trim())))
+            out->append("; ")
+        }
+        r->go_to(passed.at)
+    }
+    out->append("}")
+}
+
+// White space outside of strings as single spaces.
+fn single_spaced(text: String) String {
+    var out = ""
+    var quote: u8 = 0
+    var space = false
+    for b in text.bytes() {
+        if quote == 0 && has_class(b, SPACE) {
+            space = true
+            continue
+        }
+        if space {
+            out->push(' ')
+            space = false
+        }
+        out->push(b)
+        if quote != 0 {
+            if b == quote {
+                quote = 0
+            }
+        } else if b == '"' || b == '\'' {
+            quote = b
+        }
+    }
+    return out
+}
+
+pub fn keyframe_key(offsets: List<f32>) String {
+    var out = ""
+    for i, one in offsets {
+        if i > 0 {
+            out->append(", ")
+        }
+        append_number(mut out, f64(one) * 100.0)
+        out->append("%")
+    }
+    return out
+}
+
+fn (x: Sheets).container_text(t: StyleTables, rule: Rule) String {
+    var out = ""
+    if rule.name != 0 {
+        append_ident(mut out, t.texts[usize(rule.name)])
+    }
+    if rule.condition != 0 {
+        if out != "" {
+            out->append(" ")
+        }
+        x.conditions.append_condition(mut out, t, rule.condition)
+    }
+    return out
+}
+
+// `conditionText` of media, container and supports rules, `media.mediaText` of imports.
+pub fn (x: Sheets).condition_text(t: StyleTables, rule: u32) String {
+    let it: Rule = x.rules[usize(rule)]
+    match it.kind {
+        RuleKind.Media, RuleKind.Import => return x.conditions.media_text(it.condition, t)
+        RuleKind.Container => return x.container_text(t, it)
+        RuleKind.Supports => return single_spaced(t.texts[usize(it.prelude)])
+        _ => return ""
+    }
+}
+
+// The `name` of keyframes, layers, properties and other rules with one.
+pub fn (x: Sheets).name_text(t: StyleTables, rule: u32) String {
+    let it: Rule = x.rules[usize(rule)]
+    match it.kind {
+        RuleKind.Keyframes, RuleKind.LayerBlock, RuleKind.Property, RuleKind.Container => {
+            return t.texts[usize(it.name)].clone()
+        }
+        // The address.
+        RuleKind.Import => return t.texts[usize(it.name)].clone()
+        RuleKind.Other => return single_spaced(t.texts[usize(it.prelude)])
+        _ => return ""
+    }
+}
+
+// The word after the `@` of a rule of the kind `Other`: `page`, `counter-style`…
+pub fn (x: Sheets).at_name(rule: u32) String {
+    if x.rules[usize(rule)].kind != RuleKind.Other {
+        return ""
+    }
+    return KEYWORD_TEXTS[usize(x.rules[usize(rule)].name)].clone()
+}
+
+pub fn (x: Sheets).selector_text(t: StyleTables, atoms: dom::Atoms, rule: u32) String {
+    let it: Rule = x.rules[usize(rule)]
+    if it.kind == RuleKind.Style {
+        return x.selectors.list_text(atoms, it.selectors)
+    }
+    if it.kind == RuleKind.Other && KEYWORD_TEXTS[usize(it.name)] == "page" {
+        return t.texts[usize(it.prelude)].clone()
+    }
+    return ""
+}
+
+// ---- fonts -----------------------------------------------------------------------------
+
+pub struct Descriptor {
+    pub name: String,
+    pub text: String,
+}
+
+// A font that `@font-face` declares.
+pub struct FontFace {
+    pub rule: u32,
+    // The address of the sheet, which those of the sources are relative to.
+    pub base: String,
+    pub family: String,
+    pub sources: List<FontSource>,
+    pub weight_low: f32,
+    pub weight_high: f32,
+    // Percent
+    pub stretch_low: f32,
+    pub stretch_high: f32,
+    pub style: FontStyle,
+    // Degrees, of `oblique`.
+    pub slant_low: f32,
+    pub slant_high: f32,
+    // The code points it is for, first and last; empty is all of them.
+    pub ranges: List<CodeRange>,
+    // `font-display`: `auto`, `block`, `swap`, `fallback`, `optional`.
+    pub display: String,
+    // Shares of the font's size, negative for the font's own.
+    pub ascent: f32,
+    pub descent: f32,
+    pub line_gap: f32,
+    pub size_adjust: f32,
+}
+
+pub struct FontSource {
+    // The name of a font of the system, or an address.
+    pub local: bool,
+    pub text: String,
+    // `woff2`, `truetype`…, "" when it isn't said.
+    pub format: String,
+}
+
+pub struct CodeRange implements std::Equality {
+    pub first: u32,
+    pub last: u32,
+}
+
+// The descriptors of a `@font-face` that can be read, the last of each, as Chromium writes them.
+fn (x: Sheets).font_descriptors(t: mut StyleTables, rule: u32) List<Descriptor> {
+    let changed: ?String = x.font_texts.get(rule)
+    let text: String
+    if changed != null {
+        text = changed.clone()
+    } else {
+        text = x.source_text(x.rules[usize(rule)])
+    }
+    return t->descriptors_in(text, false)
+}
+
+// The descriptors that a text declares and that are valid: those of `@font-face`, or of
+// `@font-palette-values`.
+fn (t: mut StyleTables)->descriptors_in(text: String, of_palette: bool) List<Descriptor> {
+    var found = List<Descriptor>.new()
+    var r: Reader = Reader.new(text, false)
+    for !r.s.at_end() {
+        if r.s.kind == Token.Semicolon {
+            r.s->next()
+            continue
+        }
+        let passed: Passed = r.s.pass_over(r.s.start, Passing.Declaration)
+        if r.s.kind == Token.AtKeyword {
+            r->pass_rule()
+            continue
+        }
+        if r.s.kind == Token.Ident {
+            let name: String = lower_text(r.s.name())
+            r.s->next()
+            if r.s.kind == Token.Colon {
+                let value: String = text[r.s.stop..<passed.at]
+                let said: ?String
+                if of_palette {
+                    said = t->palette_text(name, value)
+                } else {
+                    said = t->descriptor_text(name, value)
+                }
+                if said != null {
+                    var place: usize = found.len()
+                    for i, one in found {
+                        if one.name == name {
+                            place = i
+                        }
+                    }
+                    if place < found.len() {
+                        found->remove_at(place)
+                    }
+                    found->push(Descriptor{ name: name.clone(), text: said.clone() })
+                }
+            }
+        }
+        r->go_to(passed.at)
+    }
+    return found
+}
+
+fn (t: mut StyleTables)->descriptor_text(name: String, value: String) ?String {
+    var r: Reader = Reader.new(value, false)
+    let made: ?Value
+    match name {
+        "font-family" => {
+            made = r->one_family(mut t)
+            if made != null && made.keyword() != 0 {
+                // A generic family has no files.
+                return null
+            }
+        }
+        "src" => made = r->font_sources(mut t)
+        "font-weight" => made = r->descriptor_pair(mut t, P_FONT_WEIGHT)
+        "font-stretch" => made = r->descriptor_pair(mut t, P_FONT_STRETCH)
+        "font-style" => {
+            if r->take_word(KW_AUTO) {
+                made = word(KW_AUTO)
+            } else {
+                made = r->slants(mut t)
+            }
+        }
+        "font-display" => made = r->one_of([KW_AUTO, KW_BLOCK, KW_SWAP, KW_FALLBACK, KW_OPTIONAL])
+        "unicode-range" => {
+            let ranges: List<CodeRange> = code_ranges(value)
+            if ranges.len() == 0 {
+                return null
+            }
+            var out = ""
+            for i, one in ranges {
+                if i > 0 {
+                    out->append(", ")
+                }
+                out->append("U+")
+                append_hex(mut out, one.first)
+                if one.last != one.first {
+                    out->append("-")
+                    append_hex(mut out, one.last)
+                }
+            }
+            return out
+        }
+        "ascent-override", "descent-override", "line-gap-override" => {
+            if r->take_word(KW_NORMAL) {
+                made = word(KW_NORMAL)
+            } else {
+                made = r->typed(mut t, TAKES_PERCENT | TAKES_NO_NEGATIVE)
+            }
+        }
+        "size-adjust" => made = r->typed(mut t, TAKES_PERCENT | TAKES_NO_NEGATIVE)
+        "font-feature-settings" => made = r->longhand(mut t, P_FONT_FEATURE_SETTINGS)
+        "font-variant" => {
+            // A shorthand elsewhere: here its text, when it is valid.
+            var parts: List<Value> = List<Value>.new()
+            if !r->shorthand(mut t, P_FONT_VARIANT, mut parts) || !r.s.at_end() {
+                return null
+            }
+            return single_spaced(value.trim())
+        }
+        "font-variation-settings" => made = r->longhand(mut t, P_FONT_VARIATION_SETTINGS)
+        _ => return null
+    }
+    if made == null || !r.s.at_end() {
+        return null
+    }
+    return t.value_text(made)
+}
+
+fn (r: mut Reader)->descriptor_pair(t: mut StyleTables, property: u16) ?Value {
+    if r->take_word(KW_AUTO) {
+        return word(KW_AUTO)
+    }
+    let id: u16 = r.word()
+    if id == KW_LIGHTER || id == KW_BOLDER {
+        return null
+    }
+    let first: ?Value = r->longhand(mut t, property)
+    if first == null || r.s.at_end() {
+        return first
+    }
+    let second: ?Value = r->longhand(mut t, property)
+    // Words stand alone.
+    if second == null || first.keyword() != 0 || second.keyword() != 0 {
+        return null
+    }
+    return t->spaced([first, second])
+}
+
+// `oblique 10deg 20deg`
+fn (r: mut Reader)->slants(t: mut StyleTables) ?Value {
+    let at: usize = r.s.start
+    let single: ?Value = r->longhand(mut t, P_FONT_STYLE)
+    if single == null || r.s.at_end() {
+        return single
+    }
+    r->back_to(at)
+    if !r->take_word(KW_OBLIQUE) {
+        return null
+    }
+    let first: ?Value = r->slant(mut t)
+    if first == null {
+        return null
+    }
+    let second: ?Value = r->slant(mut t)
+    if second == null {
+        return null
+    }
+    if first == second && first.amount() == 0.0 {
+        return word(KW_NORMAL)
+    }
+    return t->spaced([word(KW_OBLIQUE), first, second])
+}
+
+fn (r: mut Reader)->slant(t: mut StyleTables) ?Value {
+    let angle: ?Value = r->typed(mut t, TAKES_ANGLE)
+    if angle == null || !angle.is_numeric() {
+        return angle
+    }
+    let turned: f64 = angle.canonical().amount()
+    if turned < -90.0 || turned > 90.0 {
+        return null
+    }
+    return angle
+}
+
+// The formats that Chromium loads, and which of them only a text names.
+fn (r: Reader).is_font_format() bool {
+    match lower_text(r.s.name()) {
+        "woff", "woff2", "truetype", "opentype", "collection" => return true
+        "woff-variations", "woff2-variations", "truetype-variations", "opentype-variations" => {
+            return r.s.kind == Token.Text
+        }
+        _ => return false
+    }
+}
+
+fn is_font_technique(name: String) bool {
+    match name {
+        "features-opentype",
+        "features-aat",
+        "color-colrv0",
+        "color-colrv1",
+        "color-sbix",
+        "color-cbdt",
+        "variations",
+        "palettes" => return true
+        _ => return false
+    }
+}
+
+// `url(a) format("woff2") tech(variations), local("B")`: sources that aren't known are left out.
+fn (r: mut Reader)->font_sources(t: mut StyleTables) ?Value {
+    var items = List<Value>.new()
+    for {
+        let one: ?Value = r->font_source(mut t)
+        if one != null && r.ends() {
+            items->push(one)
+        } else if r.s.kind != Token.Comma {
+            for !r.s.at_end() && r.s.kind != Token.Comma {
+                r.s->skip_item()
+            }
+        }
+        if !r->take_comma() {
+            break
+        }
+    }
+    if items.len() == 0 {
+        return null
+    }
+    return t->with_commas(items)
+}
+
+fn (r: mut Reader)->font_source(t: mut StyleTables) ?Value {
+    if r.function_name() == KW_LOCAL {
+        r.s->next()
+        let name: ?Value = r->one_family(mut t)
+        if name == null || !r->close() {
+            return null
+        }
+        let generic: u16 = name.keyword()
+        if generic != 0 {
+            return t->call(KW_LOCAL, [Value.Text{ id: t->text(KEYWORD_TEXTS[usize(generic)]) }])
+        }
+        return t->call(KW_LOCAL, [Value.Text{ id: name.text_id() }])
+    }
+    if r.s.kind != Token.Url && r.function_name() != KW_URL {
+        return null
+    }
+    let address: ?Value = r->url(mut t)
+    if address == null {
+        return null
+    }
+    var parts: List<Value> = List<Value>.from([address])
+    if r.function_name() == KW_FORMAT {
+        r.s->next()
+        if (r.s.kind != Token.Ident && r.s.kind != Token.Text) || !r.is_font_format() {
+            return null
+        }
+        let format: String
+        if r.s.kind == Token.Text {
+            format = r.s.name().clone()
+        } else {
+            format = lower_text(r.s.name())
+        }
+        parts->push(t->call(KW_FORMAT, [Value.Text{ id: t->text(format) }]))
+        r.s->next()
+        if !r->close() {
+            return null
+        }
+    }
+    if r.function_name() == KW_TECH {
+        r.s->next()
+        var names = List<Value>.new()
+        for r.s.kind == Token.Ident {
+            let technique: String = lower_text(r.s.name())
+            if !is_font_technique(technique) {
+                return null
+            }
+            names->push(Value.Ident{ id: t->text(technique) })
+            r.s->next()
+            if !r->take_comma() {
+                break
+            }
+        }
+        if names.len() == 0 || !r->close() {
+            return null
+        }
+        parts->push(t->call(KW_TECH, names))
+    }
+    return t->single_or_spaced(parts)
+}
+
+// `U+0-FF, U+4??`
+fn code_ranges(text: String) List<CodeRange> {
+    var found = List<CodeRange>.new()
+    for given in text.split(",") {
+        let one: String = given.trim()
+        if one.len() < 3 || (one[0] | 0x20) != 'u' || one[1] != '+' {
+            return List<CodeRange>.new()
+        }
+        var first: u32 = 0
+        var last: u32 = 0
+        var second = false
+        var digits: u32 = 0
+        for b in one[2..].bytes() {
+            if b == '-' && !second && digits > 0 {
+                second = true
+                last = 0
+                digits = 0
+                continue
+            }
+            digits += 1
+            if b == '?' && !second {
+                first = first << 4
+                last = (last << 4) | 15
+                continue
+            }
+            if !has_class(b, HEX) || digits > 6 {
+                return List<CodeRange>.new()
+            }
+            let digit: u32
+            if b <= '9' {
+                digit = u32(b - '0')
+            } else {
+                digit = u32((b | 0x20) - 'a' + 10)
+            }
+            if !second {
+                first = (first << 4) | digit
+            }
+            last = (last << 4) | digit
+        }
+        if digits == 0 || last < first || last > 0x10FFFF {
+            return List<CodeRange>.new()
+        }
+        found->push(CodeRange{ first: first, last: last })
+    }
+    return found
+}
+
+fn append_hex(out: mut String, x: u32) {
+    var shift: u32 = 24
+    for shift > 0 && (x >> shift) == 0 {
+        shift -= 4
+    }
+    for {
+        let digit = u8((x >> shift) & 15)
+        if digit < 10 {
+            out->push('0' + digit)
+        } else {
+            out->push('A' + digit - 10)
+        }
+        if shift == 0 {
+            return
+        }
+        shift -= 4
+    }
+}
+
+// What a `@font-face` rule declares, null when it has no name or nothing to load.
+pub fn (x: Sheets).font_face(t: mut StyleTables, rule: u32) ?FontFace {
+    var made = FontFace{
+        rule: rule,
+        base: t.texts[usize(x.sheets[usize(x.sheet_of(rule))].address)].clone(),
+        family: "",
+        sources: List<FontSource>.new(),
+        weight_low: 400.0,
+        weight_high: 400.0,
+        stretch_low: 100.0,
+        stretch_high: 100.0,
+        style: FontStyle.Normal,
+        slant_low: 0.0,
+        slant_high: 0.0,
+        ranges: List<CodeRange>.new(),
+        display: "auto",
+        ascent: -1.0,
+        descent: -1.0,
+        line_gap: -1.0,
+        size_adjust: 1.0,
+    }
+    for one in x.font_descriptors(mut t, rule) {
+        var r: Reader = Reader.new(one.text, false)
+        match one.name {
+            "font-family" => {
+                let name: ?Value = r->one_family(mut t)
+                if name != null {
+                    made.family = t.family_text(name)
+                }
+            }
+            "src" => made.sources = r->read_sources()
+            "font-weight" => {
+                let pair: [2]f32 = t->descriptor_range(mut r, P_FONT_WEIGHT, 400.0, 1000.0)
+                made.weight_low = pair[0]
+                made.weight_high = pair[1]
+            }
+            "font-stretch", "font-width" => {
+                let pair: [2]f32 = t->descriptor_range(mut r, P_FONT_STRETCH, 100.0, 200.0)
+                made.stretch_low = pair[0]
+                made.stretch_high = pair[1]
+            }
+            "font-style" => {
+                if r.word() == KW_ITALIC {
+                    made.style = FontStyle.Italic
+                } else if r->take_word(KW_OBLIQUE) {
+                    var degrees: f32 = 14.0
+                    if r.s.kind == Token.Dimension {
+                        degrees = narrow(r.s.number * unit_factor(find_unit(r.s.name())))
+                    }
+                    made.style = FontStyle.Oblique
+                    made.slant_low = degrees
+                    if r.s.kind == Token.Dimension {
+                        r.s->next()
+                        if r.s.kind == Token.Dimension {
+                            degrees = narrow(r.s.number * unit_factor(find_unit(r.s.name())))
+                        }
+                    }
+                    made.slant_high = degrees
+                }
+            }
+            "font-display" => made.display = one.text.clone()
+            "unicode-range" => made.ranges = code_ranges(one.text)
+            "ascent-override" => made.ascent = r.share(-1.0)
+            "descent-override" => made.descent = r.share(-1.0)
+            "line-gap-override" => made.line_gap = r.share(-1.0)
+            "size-adjust" => made.size_adjust = r.share(1.0)
+            _ => {}
+        }
+    }
+    if made.family == "" || made.sources.len() == 0 {
+        return null
+    }
+    return made
+}
+
+fn (r: Reader).share(otherwise: f32) f32 {
+    if r.s.kind == Token.Percent {
+        return narrow(r.s.number / 100.0)
+    }
+    return otherwise
+}
+
+fn (t: StyleTables).family_text(v: Value) String {
+    match v {
+        Value.Keyword => return KEYWORD_TEXTS[usize(v.id)].clone()
+        _ => return t.texts[usize(v.text_id())].clone()
+    }
+}
+
+fn (t: mut StyleTables)->descriptor_range(
+    r: mut Reader,
+    property: u16,
+    usual: f64,
+    most: f64,
+) [2]f32 {
+    let pair: ?Value = r->descriptor_pair(mut t, property)
+    if pair == null {
+        return [narrow(usual), narrow(usual)]
+    }
+    if pair.is_keyword(KW_AUTO) {
+        return [0.0, narrow(most)]
+    }
+    let items: List<Value> = t.items_of(pair)
+    var low: f64 = usual
+    var high: f64 = usual
+    for i, item in items {
+        let one: f64
+        if property == P_FONT_WEIGHT {
+            one = item.weight_of(400.0)
+        } else {
+            one = item.stretch_of().amount()
+        }
+        if i == 0 {
+            low = one
+        }
+        high = one
+    }
+    if high < low {
+        return [narrow(high), narrow(low)]
+    }
+    return [narrow(low), narrow(high)]
+}
+
+fn (r: mut Reader)->read_sources() List<FontSource> {
+    var sources = List<FontSource>.new()
+    for !r.s.at_end() {
+        var one = FontSource{ local: false, text: "", format: "" }
+        for !r.s.at_end() && r.s.kind != Token.Comma {
+            let name: u16 = r.function_name()
+            if r.s.kind == Token.Url {
+                one.text = r.s.name().clone()
+                r.s->next()
+                continue
+            }
+            if r.s.kind != Token.Function {
+                r.s->skip_item()
+                continue
+            }
+            r.s->next()
+            match name {
+                KW_LOCAL => {
+                    one.local = true
+                    one.text = r.s.name().clone()
+                }
+                KW_URL => one.text = r.s.name().clone()
+                KW_FORMAT => one.format = r.s.name().clone()
+                _ => {}
+            }
+            for !r.s.at_end() && r.s.kind != Token.CloseParen {
+                r.s->next()
+            }
+            r.s->next()
+        }
+        sources->push(own one)
+        r.s->next()
+    }
+    return sources
+}

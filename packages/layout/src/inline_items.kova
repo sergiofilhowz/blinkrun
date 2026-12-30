@@ -1,0 +1,1481 @@
+// The contents of an inline formatting context, flattened: one text with white space collapsed, and
+// the items it is made of, in document order. Blink's `InlineItemsBuilder` and the shaping part of
+// `InlineNode`.
+
+import css
+import dom
+import std
+import std::math
+import text::bidi
+import text::segment
+import text::unicode
+import text::utf16
+
+pub enum ItemKind implements std::Equality {
+    Text,
+    // Preserved tabs, a run of them.
+    Tab,
+    // A forced line break: `<br>`, or a preserved line feed.
+    Newline,
+    // A place where a line may break: `<wbr>`, or one made up between texts.
+    BreakSpot,
+    // The start and end of an inline box.
+    Open,
+    Close,
+    // A box that stands on the line as one glyph would: `inline-block`, `img`.
+    Atomic,
+    // Blocks inside an inline box, on a line of their own.
+    BlockInside,
+    Float,
+    OutOfFlow,
+    // The outside marker of the list item whose first line this is.
+    Marker,
+    // A control character of the bidirectional algorithm.
+    Bidi,
+}
+
+// How the end of an item takes part in the collapsing of white space.
+pub const COLLAPSE_OPAQUE: u8 = 0
+pub const COLLAPSE_SOLID: u8 = 1
+pub const COLLAPSE_OPEN: u8 = 2
+pub const COLLAPSE_DONE: u8 = 3
+
+// Flags of `Item`. The white space at its end had a line feed.
+const ITEM_NEWLINE: u8 = 1
+// The inline box shows by itself: a background, an edge, or metrics of its own.
+pub const ITEM_BOX: u8 = 2
+// Alone on a line, it leaves the line without height.
+const ITEM_EMPTY: u8 = 4
+const ITEM_GENERATED: u8 = 8
+// The text is the sign of a list marker: `disc`, `circle`, `square`.
+pub const ITEM_SYMBOL: u8 = 16
+
+pub struct Item implements std::Equality {
+    pub kind: ItemKind,
+    pub collapse: u8,
+    pub flags: u8,
+    // The bidirectional level.
+    pub level: u8,
+    pub start: u32,
+    pub end: u32,
+    pub box: BoxId,
+    // An index of `Tree.styles`.
+    pub style: u32,
+}
+
+fn (i: Item).has(flag: u8) bool {
+    return (i.flags & flag) != 0
+}
+
+fn (i: Item).is_rtl() bool {
+    return (i.level & 1) == 1
+}
+
+pub enum MapKind implements std::Equality {
+    // Byte for byte.
+    Same,
+    // White space that is gone.
+    Gone,
+    // Another text in its place, longer or shorter.
+    Other,
+}
+
+// Which part of the content stands for a part of a node's text; offsets in bytes.
+pub struct MapUnit implements std::Equality {
+    pub kind: MapKind,
+    pub box: BoxId,
+    pub from: u32,
+    pub to: u32,
+    pub start: u32,
+    pub end: u32,
+}
+
+// Metrics of a font other than the first of its set that glyphs came from.
+pub struct UsedFont implements std::Equality {
+    pub start: u32,
+    pub end: u32,
+    // In px.
+    pub ascent: f32,
+    pub descent: f32,
+    pub line_spacing: f32,
+}
+
+// Bits of `InlineItems.marks`, for each byte of the text.
+const MARK_SAFE: u8 = 1
+const MARK_BREAK: u8 = 2
+const MARK_CLUSTER: u8 = 4
+
+pub struct InlineItems {
+    pub root: BoxId,
+    pub text: List<u8>,
+    pub items: List<Item>,
+    pub map: List<MapUnit>,
+    // The sum of advances before each byte, in 1/65536 px, and one entry for the end. Bytes inside
+    // a cluster have the sum of its start.
+    pub sums: List<i64>,
+    marks: List<u8>,
+    pub used_fonts: List<UsedFont>,
+    // Whether anything runs right to left.
+    pub bidi: bool,
+    // Not `bidi`, and in Latin-1 throughout but for the places of objects: Blink then takes all of
+    // it for one piece of Latin, digits and signs too, which fonts may kern otherwise.
+    pub latin: bool,
+    pub rtl: bool,
+    pub plaintext: bool,
+    pub has_floats: bool,
+    pub has_out_of_flow: bool,
+    pub has_blocks: bool,
+    pub has_forced_break: bool,
+    // No other width is tried for the lines, and no other places to break them: see `Plan`.
+    no_balance: bool,
+    no_score: bool,
+}
+
+pub fn InlineItems.new() InlineItems {
+    return InlineItems{
+        root: 0,
+        text: List<u8>.new(),
+        items: List<Item>.new(),
+        map: List<MapUnit>.new(),
+        sums: List<i64>.new(),
+        marks: List<u8>.new(),
+        used_fonts: List<UsedFont>.new(),
+        bidi: false,
+        latin: false,
+        rtl: false,
+        plaintext: false,
+        has_floats: false,
+        has_out_of_flow: false,
+        has_blocks: false,
+        has_forced_break: false,
+        no_balance: false,
+        no_score: false,
+    }
+}
+
+pub fn (n: InlineItems).content() String in n {
+    return String.over(n.text)
+}
+
+fn (s: BoxStyle).collapses_spaces() bool {
+    return (
+        s.collapse == css::WhiteSpaceCollapse.Collapse
+        || s.collapse == css::WhiteSpaceCollapse.PreserveBreaks
+    )
+}
+
+fn (s: BoxStyle).preserves_breaks() bool {
+    return s.collapse != css::WhiteSpaceCollapse.Collapse
+}
+
+fn (s: BoxStyle).breaks_spaces() bool {
+    return s.collapse == css::WhiteSpaceCollapse.BreakSpaces
+}
+
+// `ShouldBreakOnlyAfterWhiteSpace`
+fn (s: BoxStyle).breaks_after_spaces() bool {
+    return (!s.collapses_spaces() && !s.no_wrap) || s.line_break == 5
+}
+
+struct BoxInfo {
+    item: usize,
+    style: u32,
+    makes_box: bool,
+}
+
+struct BidiContext {
+    box: BoxId,
+    enter: u32,
+    leave: u32,
+}
+
+const LRE: u32 = 0x202A
+const RLE: u32 = 0x202B
+const PDF: u32 = 0x202C
+const LRO: u32 = 0x202D
+const RLO: u32 = 0x202E
+const LRI: u32 = 0x2066
+const RLI: u32 = 0x2067
+const FSI: u32 = 0x2068
+const PDI: u32 = 0x2069
+const OBJECT: u32 = 0xFFFC
+const ZERO_SPACE: u32 = 0x200B
+
+struct ItemsBuilder {
+    out: InlineItems,
+    boxes: List<BoxInfo>,
+    bidi: List<BidiContext>,
+    quirks: bool,
+    has_controls: bool,
+    // The character before the next text, a space when no text stands right before it.
+    before: u32,
+}
+
+fn is_collapsible(c: u8) bool {
+    return c == ' ' || c == '\t' || c == '\n'
+}
+
+fn (b: mut ItemsBuilder)->push_point(cp: u32) {
+    if cp < 0x80 {
+        b.out.text->push(u8(cp))
+    } else if cp < 0x800 {
+        b.out.text->push(u8(0xC0 | (cp >> 6)))
+        b.out.text->push(u8(0x80 | (cp & 0x3F)))
+    } else if cp < 0x10000 {
+        b.out.text->push(u8(0xE0 | (cp >> 12)))
+        b.out.text->push(u8(0x80 | ((cp >> 6) & 0x3F)))
+        b.out.text->push(u8(0x80 | (cp & 0x3F)))
+    } else {
+        b.out.text->push(u8(0xF0 | (cp >> 18)))
+        b.out.text->push(u8(0x80 | ((cp >> 12) & 0x3F)))
+        b.out.text->push(u8(0x80 | ((cp >> 6) & 0x3F)))
+        b.out.text->push(u8(0x80 | (cp & 0x3F)))
+    }
+}
+
+fn (b: ItemsBuilder).here() u32 {
+    return u32(b.out.text.len())
+}
+
+fn (b: mut ItemsBuilder)->add_item(t: Tree, kind: ItemKind, start: u32, box: BoxId) usize {
+    var flags: u8 = 0
+    let style: u32 = t.boxes[usize(box)].style
+    match kind {
+        ItemKind.Float, ItemKind.OutOfFlow, ItemKind.Marker, ItemKind.Bidi => flags = ITEM_EMPTY
+        ItemKind.Open => {
+            if t.styles[usize(style)].is_side_empty(INLINE_START, b.quirks) {
+                flags = ITEM_EMPTY
+            }
+        }
+        ItemKind.Close => {
+            if t.styles[usize(style)].is_side_empty(INLINE_END, b.quirks) {
+                flags = ITEM_EMPTY
+            }
+        }
+        _ => {}
+    }
+    b.out.items->push(
+        Item{
+            kind: kind,
+            collapse: COLLAPSE_SOLID,
+            flags: flags,
+            level: 0,
+            start: start,
+            end: b.here(),
+            box: box,
+            style: style,
+        },
+    )
+    return b.out.items.len() - 1
+}
+
+fn (s: BoxStyle).is_side_empty(side: usize, quirks: bool) bool {
+    let at: usize = physical_side(s.wd, side)
+    return s.border[at] == 0 && s.padding[at].is_zero() && (quirks || s.margin[at].is_zero())
+}
+
+fn (b: mut ItemsBuilder)->add_opaque(t: Tree, kind: ItemKind, box: BoxId) usize {
+    let at: usize = b->add_item(t, kind, b.here(), box)
+    b.out.items[at].collapse = COLLAPSE_OPAQUE
+    return at
+}
+
+fn (b: mut ItemsBuilder)->add_control(t: Tree, kind: ItemKind, cp: u32, box: BoxId) usize {
+    let start: u32 = b.here()
+    b->push_point(cp)
+    let at: usize = b->add_item(t, kind, start, box)
+    b.out.items[at].collapse = COLLAPSE_OPAQUE
+    return at
+}
+
+// The item whose end the next white space collapses with, or `NOTHING`.
+const NOTHING: usize = 0xFFFF_FFFF
+
+fn (b: ItemsBuilder).last_to_collapse() usize {
+    for i in (0..<b.out.items.len()).reversed() {
+        if b.out.items[i].collapse != COLLAPSE_OPAQUE {
+            return i
+        }
+    }
+    return NOTHING
+}
+
+fn (b: mut ItemsBuilder)->shift_offsets(from: usize, by: i32) {
+    for i in from..<b.out.items.len() {
+        let item: mut Item = mut b.out.items[i]
+        item.start = u32(i32(item.start) + by)
+        item.end = u32(i32(item.end) + by)
+    }
+}
+
+// Takes the collapsible space at the end of an item away.
+fn (b: mut ItemsBuilder)->remove_space(at: usize) {
+    if b.out.items[at].kind != ItemKind.Text {
+        return
+    }
+    let place: u32 = b.out.items[at].end - 1
+    b.out.text->remove_at(usize(place))
+    b.out.items[at].end = place
+    b.out.items[at].collapse = COLLAPSE_DONE
+    b->shift_offsets(at + 1, -1)
+    for i in (0..<b.out.map.len()).reversed() {
+        let unit: mut MapUnit = mut b.out.map[i]
+        if unit.start > place {
+            unit.start -= 1
+            unit.end -= 1
+        } else if unit.end > place {
+            unit.end -= 1
+            if unit.kind == MapKind.Same {
+                unit.to -= 1
+                let lost = MapUnit{
+                    kind: MapKind.Gone,
+                    box: unit.box,
+                    from: unit.to,
+                    to: unit.to + 1,
+                    start: place,
+                    end: place,
+                }
+                b.out.map->insert_at(i + 1, lost)
+            }
+            return
+        }
+    }
+}
+
+fn (b: mut ItemsBuilder)->remove_last_space() {
+    let at: usize = b.last_to_collapse()
+    if at != NOTHING && b.out.items[at].collapse == COLLAPSE_OPEN {
+        b->remove_space(at)
+    }
+}
+
+// Puts back the space that `remove_space` took: what came after shows that it doesn't end a line.
+fn (b: mut ItemsBuilder)->restore_space() {
+    let at: usize = b.last_to_collapse()
+    if at == NOTHING || b.out.items[at].collapse != COLLAPSE_DONE {
+        return
+    }
+    let place: u32 = b.out.items[at].end
+    b.out.text->insert_at(usize(place), ' ')
+    b.out.items[at].end = place + 1
+    b.out.items[at].collapse = COLLAPSE_OPEN
+    b->shift_offsets(at + 1, 1)
+    let owner: BoxId = b.out.items[at].box
+    for i in (0..<b.out.map.len()).reversed() {
+        let unit: mut MapUnit = mut b.out.map[i]
+        if (
+            unit.kind == MapKind.Gone
+            && unit.box == owner
+            && unit.start == place
+            && unit.to == unit.from + 1
+        ) {
+            unit.kind = MapKind.Same
+            unit.end = place + 1
+            return
+        }
+        if unit.start >= place {
+            unit.start += 1
+            unit.end += 1
+        }
+    }
+}
+
+fn (b: mut ItemsBuilder)->add_map(kind: MapKind, box: BoxId, from: usize, to: usize, start: u32) {
+    if from == to {
+        return
+    }
+    let end: u32 = b.here()
+    if b.out.map.len() > 0 && kind == MapKind.Same {
+        let last: mut MapUnit = mut b.out.map[b.out.map.len() - 1]
+        if last.kind == kind && last.box == box && last.to == u32(from) && last.end == start {
+            last.to = u32(to)
+            last.end = end
+            return
+        }
+    }
+    b.out.map->push(
+        MapUnit{ kind: kind, box: box, from: u32(from), to: u32(to), start: start, end: end },
+    )
+}
+
+// A text as it is written, and after `text-transform`; `ends[i]` is the end of the source of the
+// i-th piece of the result when the two aren't byte for byte.
+struct Source {
+    text: String,
+    base: usize,
+    // Pairs: the start of a piece in the source, and in `text`. Empty when they are the same.
+    pieces: List<u32>,
+    // The last character before any transformation, 0 for an empty text.
+    last: u32,
+}
+
+// Where a place of the transformed text comes from.
+fn (s: Source).origin(at: usize) usize {
+    if s.pieces.len() == 0 {
+        return s.base + at
+    }
+    var low: usize = 0
+    var high: usize = s.pieces.len() / 2
+    for low + 1 < high {
+        let middle: usize = (low + high) / 2
+        if usize(s.pieces[2 * middle + 1]) <= at {
+            low = middle
+        } else {
+            high = middle
+        }
+    }
+    let from = usize(s.pieces[2 * low])
+    let start = usize(s.pieces[2 * low + 1])
+    return s.base + from + (at - start)
+}
+
+fn (b: mut ItemsBuilder)->copy_part(source: Source, box: BoxId, from: usize, to: usize) {
+    if from == to {
+        return
+    }
+    if source.pieces.len() == 0 {
+        let start: u32 = b.here()
+        b.out.text->append(source.text[from..<to].bytes())
+        b->add_map(MapKind.Same, box, source.base + from, source.base + to, start)
+        return
+    }
+    // Piece by piece.
+    for i in 0..<(source.pieces.len() / 2) {
+        let start = usize(source.pieces[2 * i + 1])
+        var end: usize = source.text.len()
+        var origin_end: usize = source.origin(end)
+        if 2 * i + 3 < source.pieces.len() {
+            end = usize(source.pieces[2 * i + 3])
+            origin_end = source.base + usize(source.pieces[2 * i + 2])
+        } else {
+            origin_end = source.base + source.length()
+        }
+        if start < from || start >= to {
+            continue
+        }
+        let here: u32 = b.here()
+        b.out.text->append(source.text[start..<end].bytes())
+        let origin: usize = source.base + usize(source.pieces[2 * i])
+        if origin_end - origin == end - start {
+            b->add_map(MapKind.Same, box, origin, origin_end, here)
+        } else {
+            b->add_map(MapKind.Other, box, origin, origin_end, here)
+        }
+    }
+}
+
+// The length of the source: the last pair of `pieces` closes it.
+fn (s: Source).length() usize {
+    return usize(s.pieces[s.pieces.len() - 2])
+}
+
+fn (b: mut ItemsBuilder)->add_empty_text(t: Tree, box: BoxId) {
+    let at: usize = b->add_opaque(t, ItemKind.Text, box)
+    b.out.items[at].flags |= ITEM_EMPTY
+}
+
+fn (b: mut ItemsBuilder)->add_generated_break(t: Tree, box: BoxId) {
+    let at: usize = b->add_control(t, ItemKind.BreakSpot, ZERO_SPACE, box)
+    b.out.items[at].flags |= ITEM_GENERATED
+}
+
+fn (b: mut ItemsBuilder)->add_newline(t: Tree, box: BoxId) {
+    for i in (0..<b.bidi.len()).reversed() {
+        b->add_control(t, ItemKind.Bidi, b.bidi[i].leave, box)
+    }
+    let at: usize = b->add_control(t, ItemKind.Newline, 0x0A, box)
+    b.out.items[at].collapse = COLLAPSE_OPEN
+    for i in 0..<b.bidi.len() {
+        b->add_control(t, ItemKind.Bidi, b.bidi[i].enter, box)
+    }
+    b.out.has_forced_break = true
+    b.out.no_balance = true
+}
+
+fn ends_in_zero_space(bytes: []u8) bool {
+    let n: usize = bytes.len()
+    return n >= 3 && bytes[n - 3] == 0xE2 && bytes[n - 2] == 0x80 && bytes[n - 1] == 0x8B
+}
+
+fn starts_with_zero_space(text: String) bool {
+    return text.len() >= 3 && text[0] == 0xE2 && text[1] == 0x80 && text[2] == 0x8B
+}
+
+// Whether a line feed between these goes away instead of turning into a space.
+fn (b: ItemsBuilder).drops_newline(before: usize, after: String) bool {
+    return ends_in_zero_space(b.out.text[..<before]) || starts_with_zero_space(after)
+}
+
+fn (b: mut ItemsBuilder)->add_collapsed(
+    t: Tree,
+    source: Source,
+    from: usize,
+    to: usize,
+    box: BoxId,
+) {
+    let text: String = source.text[..<to]
+    let style: BoxStyle = t.style(box)
+    var i: usize = from
+    var end_collapse: u8 = COLLAPSE_SOLID
+    var has_newline = false
+    var start: u32 = b.here()
+    if is_collapsible(text[i]) {
+        for i < to && is_collapsible(text[i]) {
+            has_newline = has_newline || text[i] == '\n'
+            i += 1
+        }
+        var inserts = false
+        let last: usize = b.last_to_collapse()
+        if last != NOTHING {
+            let item: Item = b.out.items[last]
+            if item.collapse == COLLAPSE_SOLID {
+                inserts = true
+            } else if (
+                (has_newline || item.has(ITEM_NEWLINE))
+                && item.kind == ItemKind.Text
+                && item.end > 0
+                && b.drops_newline(usize(item.end - 1), text[i..])
+            ) {
+                b->remove_space(last)
+                has_newline = false
+            } else if (
+                t.styles[usize(item.style)].no_wrap
+                && !style.no_wrap
+                && item.kind != ItemKind.Newline
+            ) {
+                b->add_generated_break(t, box)
+            }
+        }
+        if has_newline && b.drops_newline(b.out.text.len(), text[i..]) {
+            inserts = false
+            has_newline = false
+        }
+        start = b.here()
+        var lost: usize = from
+        if inserts {
+            b.out.text->push(' ')
+            b->add_map(MapKind.Same, box, source.origin(from), source.origin(from) + 1, start)
+            lost += 1
+        }
+        if lost < i {
+            b->add_map(MapKind.Gone, box, source.origin(lost), source.origin(i), b.here())
+        }
+        if i == to {
+            end_collapse = COLLAPSE_OPEN
+        }
+    } else {
+        let last: usize = b.last_to_collapse()
+        if last != NOTHING {
+            let item: Item = b.out.items[last]
+            if (
+                item.collapse == COLLAPSE_OPEN
+                && item.has(ITEM_NEWLINE)
+                && item.kind == ItemKind.Text
+                && b.drops_newline(usize(item.end - 1), text[i..])
+            ) {
+                b->remove_space(last)
+            }
+        }
+        start = b.here()
+    }
+    for i < to {
+        let word: usize = i
+        for i < to && !is_collapsible(text[i]) {
+            i += 1
+        }
+        b->copy_part(source, box, word, i)
+        if i == to {
+            end_collapse = COLLAPSE_SOLID
+            break
+        }
+        var spaces: usize = i
+        has_newline = false
+        for i < to && is_collapsible(text[i]) {
+            has_newline = has_newline || text[i] == '\n'
+            i += 1
+        }
+        if has_newline && b.drops_newline(b.out.text.len(), text[i..]) {
+            end_collapse = COLLAPSE_SOLID
+            has_newline = false
+        } else {
+            let here: u32 = b.here()
+            b.out.text->push(' ')
+            b->add_map(MapKind.Same, box, source.origin(spaces), source.origin(spaces) + 1, here)
+            spaces += 1
+            end_collapse = COLLAPSE_OPEN
+        }
+        if spaces < i {
+            b->add_map(MapKind.Gone, box, source.origin(spaces), source.origin(i), b.here())
+        }
+    }
+    if b.here() == start {
+        b->add_empty_text(t, box)
+        return
+    }
+    let at: usize = b->add_item(t, ItemKind.Text, start, box)
+    b.out.items[at].collapse = end_collapse
+    if has_newline && end_collapse == COLLAPSE_OPEN {
+        b.out.items[at].flags |= ITEM_NEWLINE
+    }
+}
+
+fn (b: mut ItemsBuilder)->add_plain(t: Tree, source: Source, from: usize, to: usize, box: BoxId) {
+    let start: u32 = b.here()
+    b->copy_part(source, box, from, to)
+    b->add_item(t, ItemKind.Text, start, box)
+}
+
+// Spaces that begin a preserved line may be followed by a break: a word that doesn't fit goes to
+// the next line.
+fn (b: mut ItemsBuilder)->add_leading_spaces(
+    t: Tree,
+    source: Source,
+    box: BoxId,
+    from: usize,
+) usize {
+    let style: BoxStyle = t.style(box)
+    let text: String = source.text
+    if style.no_wrap || from >= text.len() || text[from] != ' ' {
+        return from
+    }
+    let begins: bool
+    if from > 0 {
+        begins = text[from - 1] == '\n'
+    } else {
+        begins = b.out.text.len() == 0 || b.out.text[b.out.text.len() - 1] == '\n'
+    }
+    if !begins {
+        return from
+    }
+    var end: usize = from
+    for end < text.len() && text[end] == ' ' {
+        end += 1
+    }
+    b->add_plain(t, source, from, end, box)
+    b->add_generated_break(t, box)
+    return end
+}
+
+fn is_control(c: u8) bool {
+    return c == '\n' || c == '\t' || c == '\r' || c == 0x0C
+}
+
+fn (b: mut ItemsBuilder)->add_preserved(t: Tree, source: Source, box: BoxId) {
+    let text: String = source.text
+    var i: usize = b->add_leading_spaces(t, source, box, 0)
+    for i < text.len() {
+        let start: usize = i
+        for i < text.len() && !is_control(text[i]) {
+            i += 1
+        }
+        if i > start {
+            b->add_plain(t, source, start, i, box)
+            continue
+        }
+        let c: u8 = text[i]
+        if c == '\n' {
+            let here: u32 = b.here() + 3 * u32(b.bidi.len())
+            b->add_newline(t, box)
+            b.out.map->push(
+                MapUnit{
+                    kind: MapKind.Same,
+                    box: box,
+                    from: u32(source.origin(i)),
+                    to: u32(source.origin(i)) + 1,
+                    start: here,
+                    end: here + 1,
+                },
+            )
+            i = b->add_leading_spaces(t, source, box, i + 1)
+        } else if c == '\t' {
+            for i < text.len() && text[i] == '\t' {
+                i += 1
+            }
+            let here: u32 = b.here()
+            b->copy_part(source, box, start, i)
+            b->add_item(t, ItemKind.Tab, here, box)
+            b.out.no_score = true
+        } else {
+            b->add_map(MapKind.Gone, box, source.origin(i), source.origin(i) + 1, b.here())
+            i += 1
+        }
+    }
+}
+
+fn (b: mut ItemsBuilder)->add_text(t: Tree, source: Source, box: BoxId) {
+    let text: String = source.text
+    if text.len() == 0 {
+        b->add_empty_text(t, box)
+        return
+    }
+    b->restore_space()
+    let style: BoxStyle = t.style(box)
+    if !style.collapses_spaces() {
+        b->add_preserved(t, source, box)
+        return
+    }
+    if !style.preserves_breaks() {
+        b->add_collapsed(t, source, 0, text.len(), box)
+        return
+    }
+    var at: usize = 0
+    for at < text.len() {
+        if text[at] == '\n' {
+            b->remove_last_space()
+            let here: u32 = b.here() + 3 * u32(b.bidi.len())
+            b->add_newline(t, box)
+            b.out.map->push(
+                MapUnit{
+                    kind: MapKind.Same,
+                    box: box,
+                    from: u32(source.origin(at)),
+                    to: u32(source.origin(at)) + 1,
+                    start: here,
+                    end: here + 1,
+                },
+            )
+            at += 1
+            continue
+        }
+        var end: usize = at + 1
+        for end < text.len() && text[end] != '\n' {
+            end += 1
+        }
+        b->add_collapsed(t, source, at, end, box)
+        at = end
+    }
+}
+
+fn (b: mut ItemsBuilder)->enter_bidi(t: Tree, box: BoxId, enter: u32, leave: u32) {
+    b->add_control(t, ItemKind.Bidi, enter, box)
+    b.bidi->push(BidiContext{ box: box, enter: enter, leave: leave })
+    b.has_controls = true
+}
+
+fn by_direction(rtl: bool, left: u32, right: u32) u32 {
+    if rtl {
+        return right
+    }
+    return left
+}
+
+fn (b: mut ItemsBuilder)->leave_bidi(t: Tree, box: BoxId) {
+    for b.bidi.len() > 0 && b.bidi[b.bidi.len() - 1].box == box {
+        let leave: u32 = b.bidi[b.bidi.len() - 1].leave
+        b->add_control(t, ItemKind.Bidi, leave, box)
+        b.bidi->pop()
+    }
+}
+
+fn (b: mut ItemsBuilder)->enter_block(t: Tree, box: BoxId) {
+    let style: BoxStyle = t.style(box)
+    let rtl: bool = is_rtl(style.wd)
+    match style.unicode_bidi {
+        2, 4 => b->enter_bidi(t, box, by_direction(rtl, LRO, RLO), PDF)
+        5 => {
+            b.has_controls = true
+            b.out.plaintext = true
+        }
+        _ => {
+            if rtl {
+                b.has_controls = true
+            }
+        }
+    }
+}
+
+fn (b: mut ItemsBuilder)->enter_inline(t: Tree, box: BoxId) {
+    let style: BoxStyle = t.style(box)
+    let rtl: bool = is_rtl(style.wd)
+    match style.unicode_bidi {
+        1 => b->enter_bidi(t, box, by_direction(rtl, LRE, RLE), PDF)
+        2 => b->enter_bidi(t, box, by_direction(rtl, LRO, RLO), PDF)
+        3 => b->enter_bidi(t, box, by_direction(rtl, LRI, RLI), PDI)
+        4 => {
+            b->enter_bidi(t, box, FSI, PDI)
+            b->enter_bidi(t, box, by_direction(rtl, LRO, RLO), PDF)
+        }
+        5 => {
+            b.out.plaintext = true
+            b->enter_bidi(t, box, FSI, PDI)
+        }
+        _ => {}
+    }
+    let at: usize = b->add_opaque(t, ItemKind.Open, box)
+    let makes_box: bool = (
+        style.has_padding
+        || style.has_margin
+        || style.has_border
+        || t.holds_absolute(box)
+        || style.shows_box
+        || t.has(box, DISPLAY_BOX)
+    )
+    let mine: u32 = t.boxes[usize(box)].style
+    if b.boxes.len() > 0 {
+        let above: BoxInfo = b.boxes[b.boxes.len() - 1]
+        let outer: BoxStyle = t.styles[usize(above.style)]
+        let differs: bool = (
+            style.has_margin
+            || style.vertical_align != css::VerticalAlign.Baseline
+            || outer.metrics.ascent != style.metrics.ascent
+            || outer.metrics.descent != style.metrics.descent
+        )
+        if !above.makes_box && differs {
+            b->show_box(b.boxes.len() - 1)
+        }
+    }
+    b.boxes->push(BoxInfo{ item: at, style: mine, makes_box: false })
+    if makes_box {
+        b->show_box(b.boxes.len() - 1)
+    }
+}
+
+fn (b: mut ItemsBuilder)->show_box(at: usize) {
+    b.boxes[at].makes_box = true
+    let item: usize = b.boxes[at].item
+    b.out.items[item].flags |= ITEM_BOX
+}
+
+fn (b: mut ItemsBuilder)->exit_inline(t: Tree, box: BoxId) {
+    let last: usize = b.boxes.len() - 1
+    if !b.boxes[last].makes_box {
+        let open: usize = b.boxes[last].item
+        var i: usize = b.out.items.len() - 1
+        for {
+            let item: Item = b.out.items[i]
+            if i == open {
+                b->show_box(last)
+                break
+            }
+            let only_space: bool = (
+                item.kind == ItemKind.Text
+                && item.end == item.start + 1
+                && item.collapse == COLLAPSE_OPEN
+                && b.out.text[usize(item.start)] == ' '
+            )
+            if !item.has(ITEM_EMPTY) && !only_space {
+                break
+            }
+            i -= 1
+        }
+    }
+    b.boxes->pop()
+    b->add_opaque(t, ItemKind.Close, box)
+    b->leave_bidi(t, box)
+}
+
+// Fills the items of the inline formatting context that `root` starts.
+fn (t: mut Tree)->collect_inlines(d: dom::Dom, root: BoxId, fonts: mut Fonts) {
+    var b = ItemsBuilder{
+        out: InlineItems.new(),
+        boxes: List<BoxInfo>.new(),
+        bidi: List<BidiContext>.new(),
+        quirks: t.quirks,
+        has_controls: false,
+        before: u32(' '),
+    }
+    b.out.root = root
+    b->enter_block(t, root)
+    var c: BoxId = t.first(root)
+    for c != 0 {
+        let next: BoxId = b->collect(t, d, c)
+        if next != 0 {
+            c = next
+            continue
+        }
+        for {
+            let after: BoxId = t.next(c)
+            if after != 0 {
+                c = after
+                break
+            }
+            c = t.parent(c)
+            if c == root {
+                c = 0
+                break
+            }
+            b->exit_inline(t, c)
+        }
+    }
+    b->leave_bidi(t, root)
+    b->remove_last_space()
+    b.out.bidi = b.has_controls || !bidi::is_left_to_right(b.out.content())
+    b.out.latin = !b.out.bidi && is_latin(b.out.content())
+    b.out->find_levels(t, root)
+    b.out->shape(t, mut fonts)
+    b.out.ask_fonts(t, mut fonts)
+    let at: usize = usize(t.boxes[usize(root)].lines)
+    t.inlines[at] = own b.out
+}
+
+// Adds the items of one box. Returns its first child when that is next.
+fn (b: mut ItemsBuilder)->collect(t: Tree, d: dom::Dom, c: BoxId) BoxId {
+    let kind: BoxKind = t.kind(c)
+    match kind {
+        BoxKind.Text => {
+            let known: String = t.text_before_rest(d, c)
+            if known.len() > 0 {
+                b.before = utf16::decode_before(known, known.len()).code_point
+            }
+            let source: Source = t.source_of(d, c, b.before)
+            if source.last != 0 {
+                b.before = source.last
+            }
+            b->add_text(t, source, c)
+            if t.has(c, SYMBOL) && b.out.items.len() > 0 {
+                b.out.items[b.out.items.len() - 1].flags |= ITEM_SYMBOL
+            }
+            return 0
+        }
+        BoxKind.Break => {
+            b->remove_last_space()
+            b->add_newline(t, c)
+            b.before = u32(' ')
+            return 0
+        }
+        BoxKind.WordBreak => {
+            b->restore_space()
+            b->add_control(t, ItemKind.BreakSpot, ZERO_SPACE, c)
+            return 0
+        }
+        _ => {}
+    }
+    if kind != BoxKind.Inline {
+        b.before = u32(' ')
+    }
+    if t.is_floating(c) {
+        b->add_opaque(t, ItemKind.Float, c)
+        b.out.has_floats = true
+        b.out.no_balance = true
+        return 0
+    }
+    if t.is_out_of_flow(c) {
+        b->add_opaque(t, ItemKind.OutOfFlow, c)
+        b.out.has_out_of_flow = true
+        return 0
+    }
+    if t.has(c, OUTSIDE_MARKER) {
+        b->add_opaque(t, ItemKind.Marker, c)
+        return 0
+    }
+    if kind == BoxKind.Inline {
+        b->enter_inline(t, c)
+        if t.first(c) != 0 {
+            return t.first(c)
+        }
+        b->exit_inline(t, c)
+        return 0
+    }
+    if t.has(c, INLINE_LEVEL) {
+        b->restore_space()
+        let start: u32 = b.here()
+        b->push_point(OBJECT)
+        b->add_item(t, ItemKind.Atomic, start, c)
+        if b.boxes.len() > 0 && !b.boxes[b.boxes.len() - 1].makes_box {
+            b->show_box(b.boxes.len() - 1)
+        }
+        return 0
+    }
+    b->remove_last_space()
+    let start: u32 = b.here()
+    b->push_point(OBJECT)
+    let at: usize = b->add_item(t, ItemKind.BlockInside, start, c)
+    if b.boxes.len() > 0 && !b.boxes[b.boxes.len() - 1].makes_box {
+        b->show_box(b.boxes.len() - 1)
+    }
+    b.out.items[at].collapse = COLLAPSE_OPEN
+    b.out.no_balance = true
+    b.out.has_blocks = true
+    return 0
+}
+
+// The text of a text box, transformed.
+fn (t: Tree).source_of(d: dom::Dom, c: BoxId, before: u32) Source {
+    let x: BoxNode = t.boxes[usize(c)]
+    let s: BoxStyle = t.style(c)
+    var base: usize = 0
+    let text: String
+    if x.data != 0 {
+        text = t.texts[usize(x.data)].clone()
+    } else {
+        base = usize(x.extra)
+        text = d.node(x.node).data[base..<t.letter_end(d, c)].clone()
+    }
+    let last: u32
+    if text.len() > 0 {
+        last = utf16::decode_before(text, text.len()).code_point
+    } else {
+        last = 0
+    }
+    var out = Source{ text: own text, base: base, pieces: List<u32>.new(), last: last }
+    if s.text_security != 0 {
+        out->hide(s.text_security)
+    } else if s.text_transform != css::TextTransform.None {
+        out->change_case(s.text_transform, before)
+    }
+    return out
+}
+
+// A text by itself, as `text-transform` writes it.
+fn in_case(text: String, how: css::TextTransform) String {
+    if how == css::TextTransform.None {
+        return text.clone()
+    }
+    var out = Source{ text: text.clone(), base: 0, pieces: List<u32>.new(), last: 0 }
+    out->change_case(how, 0)
+    return out.text.clone()
+}
+
+// `-webkit-text-security`: every character looks the same.
+fn (s: mut Source)->hide(kind: u8) {
+    var sign: String = "\u{2022}"
+    if kind == 2 {
+        sign = "\u{25E6}"
+    }
+    if kind == 3 {
+        sign = "\u{25A0}"
+    }
+    var out = ""
+    var i: usize = 0
+    for i < s.text.len() {
+        s.pieces->push(u32(i))
+        s.pieces->push(u32(out.len()))
+        out->append(sign)
+        i += usize(utf16::decode_at(s.text, i).length)
+    }
+    s.pieces->push(u32(i))
+    s.pieces->push(u32(out.len()))
+    s.text = own out
+}
+
+// `before` is the character that stands before the text, in the same element or not.
+fn (s: mut Source)->change_case(how: css::TextTransform, before: u32) {
+    let starts: List<bool>
+    if how == css::TextTransform.Capitalize {
+        starts = word_starts(s.text, before)
+    } else {
+        starts = List<bool>.new()
+    }
+    if utf16::is_ascii(s.text) {
+        var bytes = List<u8>.from(s.text.bytes())
+        for i in 0..<bytes.len() {
+            let c: u8 = bytes[i]
+            if c >= 'a' && c <= 'z' {
+                if how == css::TextTransform.Uppercase || (starts.len() > 0 && starts[i]) {
+                    bytes[i] = c - 32
+                }
+            } else if c >= 'A' && c <= 'Z' && how == css::TextTransform.Lowercase {
+                bytes[i] = c + 32
+            }
+        }
+        s.text = String.from(own bytes)
+        return
+    }
+    var out = ""
+    var i: usize = 0
+    for i < s.text.len() {
+        let c: utf16::Decoded = utf16::decode_at(s.text, i)
+        s.pieces->push(u32(i))
+        s.pieces->push(u32(out.len()))
+        var units = List<u16>.new()
+        match how {
+            css::TextTransform.Uppercase => unicode::push_upper(mut units, c.code_point)
+            css::TextTransform.Lowercase => {
+                utf16::push(mut units, unicode::simple_lower(c.code_point))
+            }
+            _ => {
+                if starts[i] {
+                    utf16::push(mut units, unicode::simple_title(c.code_point))
+                } else {
+                    utf16::push(mut units, c.code_point)
+                }
+            }
+        }
+        utf16::append_text(mut out, units)
+        i += usize(c.length)
+    }
+    s.pieces->push(u32(i))
+    s.pieces->push(u32(out.len()))
+    s.text = own out
+}
+
+// For each byte, whether a word starts there. `Capitalize` in Blink asks ICU for words of the text
+// with the character before it, no-break spaces being spaces.
+fn word_starts(text: String, before: u32) List<bool> {
+    var units = List<u16>.new()
+    utf16::push(mut units, before)
+    let first: usize = units.len()
+    utf16::append_units(mut units, text)
+    for i in 0..<units.len() {
+        if units[i] == 0xA0 {
+            units[i] = u16(' ')
+        }
+    }
+    var out = List<bool>.filled(text.len() + 1, false)
+    let offsets = utf16::OffsetMap.of(text)
+    var start: usize = 0
+    for word in segment::words(units) {
+        if start >= first {
+            out[offsets.to_byte(text, start - first)] = true
+        }
+        start = word.end
+    }
+    return out
+}
+
+// Gives the items their levels, splitting those that hold several. `SegmentBidiRuns`.
+fn (n: mut InlineItems)->find_levels(t: Tree, root: BoxId) {
+    n.rtl = false
+    if !n.bidi {
+        return
+    }
+    let style: BoxStyle = t.style(root)
+    let base: bidi::Base
+    if n.plaintext && style.unicode_bidi == 5 {
+        base = bidi::Base.Auto
+    } else if is_rtl(style.wd) {
+        base = bidi::Base.RightToLeft
+    } else {
+        base = bidi::Base.LeftToRight
+    }
+    // Floats and out-of-flow boxes take a character's place while levels are resolved.
+    var whole = List<u8>.new()
+    var last: usize = 0
+    var places = List<usize>.new()
+    if n.has_floats || n.has_out_of_flow {
+        for item in n.items {
+            if item.kind == ItemKind.Float || item.kind == ItemKind.OutOfFlow {
+                whole->append(n.text[last..<usize(item.start)])
+                last = usize(item.start)
+                places->push(whole.len())
+                whole->append("\u{FFFC}".bytes())
+            }
+        }
+    }
+    whole->append(n.text[last..])
+    let runs: List<bidi::Run> = runs_by_paragraph(String.over(whole), base)
+    if base == bidi::Base.Auto {
+        n.rtl = first_direction(String.over(whole))
+    } else {
+        n.rtl = base == bidi::Base.RightToLeft
+    }
+    if runs.len() == 1 && runs[0].level == 0 && !n.rtl {
+        n.bidi = false
+        return
+    }
+    if runs.len() == 0 {
+        // Nothing but empty inline boxes.
+        for i in 0..<n.items.len() {
+            n.items[i].level = u8(n.rtl)
+        }
+        return
+    }
+    // Runs in offsets of `text`, and the levels of the boxes that stand outside it.
+    var ends = List<u32>.new()
+    var levels = List<u8>.new()
+    var outside = List<u8>.new()
+    var p: usize = 0
+    for run in runs {
+        for p < places.len() && places[p] < run.end {
+            outside->push(run.level)
+            p += 1
+        }
+        ends->push(u32(run.end - 3 * p))
+        levels->push(run.level)
+    }
+    var out = List<Item>.new()
+    var r: usize = 0
+    var o: usize = 0
+    for item in n.items {
+        for r + 1 < ends.len() && ends[r] <= item.start {
+            r += 1
+        }
+        var piece: Item = item
+        if item.kind == ItemKind.Float || item.kind == ItemKind.OutOfFlow {
+            piece.level = outside[o]
+            o += 1
+            out->push(piece)
+            continue
+        }
+        if item.start == item.end {
+            piece.level = levels[r]
+            out->push(piece)
+            continue
+        }
+        for {
+            piece.level = levels[r]
+            if ends[r] >= item.end {
+                piece.end = item.end
+                piece.collapse = item.collapse
+                piece.flags = item.flags
+                out->push(piece)
+                break
+            }
+            piece.end = ends[r]
+            piece.collapse = COLLAPSE_SOLID
+            piece.flags = item.flags & ~ITEM_NEWLINE
+            out->push(piece)
+            piece.start = ends[r]
+            r += 1
+        }
+    }
+    n.items = own out
+}
+
+// Each paragraph stands for itself, up to and with the character that ends it.
+fn runs_by_paragraph(text: String, base: bidi::Base) List<bidi::Run> {
+    var out = List<bidi::Run>.new()
+    var start: usize = 0
+    for start < text.len() {
+        let next: ?usize = text[start..].index_of("\n")
+        let end: usize = start + (next ?? (text.len() - start - 1)) + 1
+        for run in bidi::runs_of_text(text[start..<end], base) {
+            if out.len() > 0 && out[out.len() - 1].level == run.level {
+                out[out.len() - 1].end = start + run.end
+            } else {
+                out->push(
+                    bidi::Run{ start: start + run.start, end: start + run.end, level: run.level },
+                )
+            }
+        }
+        start = end
+    }
+    return out
+}
+
+// Whether the first strong character runs right to left.
+fn first_direction(text: String) bool {
+    // Trailing white space and separators have the level of the paragraph.
+    var points = List<u32>.new()
+    var i: usize = 0
+    for i < text.len() {
+        let c: utf16::Decoded = utf16::decode_at(text, i)
+        points->push(c.code_point)
+        i += usize(c.length)
+    }
+    return bidi::resolve(points, bidi::Base.Auto).level == 1
+}
+
+fn (s: BoxStyle).line_rules() segment::LineRules {
+    var rule: segment::WordBreak = segment::WordBreak.Normal
+    match s.word_break {
+        css::WordBreak.BreakAll => rule = segment::WordBreak.BreakAll
+        css::WordBreak.KeepAll => rule = segment::WordBreak.KeepAll
+        _ => {}
+    }
+    return segment::LineRules{
+        word_break: rule,
+        break_spaces: s.breaks_spaces(),
+        ignore_soft_hyphens: s.hyphens_none,
+    }
+}
+
+fn (a: BoxStyle).same_breaks(z: BoxStyle) bool {
+    return (
+        a.word_break == z.word_break
+        && a.breaks_spaces() == z.breaks_spaces()
+        && a.hyphens_none == z.hyphens_none
+        && a.line_break == z.line_break
+    )
+}
+
+// Whether the boxes' edges, or the text's own style, keep two texts from being shaped as one.
+fn (s: BoxStyle).splits_text(side: usize) bool {
+    let at: usize = physical_side(s.wd, side)
+    return (
+        !s.padding[at].is_zero()
+        || !s.margin[at].is_zero()
+        || s.border[at] != 0
+        || s.vertical_align != css::VerticalAlign.Baseline
+    )
+}
+
+fn is_latin(text: String) bool {
+    var i: usize = 0
+    for i < text.len() {
+        if text[i] < 0xC4 {
+            i += 1
+        } else if text[i..].starts_with("\u{FFFC}") {
+            i += 3
+        } else {
+            return false
+        }
+    }
+    return true
+}
+
+// Asks for the fonts of the lines, if there are any.
+fn (n: InlineItems).ask_fonts(t: Tree, fonts: mut Fonts) {
+    var makes_line = false
+    for item in n.items {
+        makes_line = makes_line || !item.has(ITEM_EMPTY)
+    }
+    if !makes_line {
+        return
+    }
+    let own_font: FontKey = t.style(n.root).font
+    fonts->ask(own_font)
+    for item in n.items {
+        if item.kind == ItemKind.Open && t.styles[usize(item.style)].font != own_font {
+            fonts->ask(t.styles[usize(item.style)].font)
+        }
+    }
+}
+
+// Measures the text and finds where lines may break.
+fn (n: mut InlineItems)->shape(t: Tree, fonts: mut Fonts) {
+    let length: usize = n.text.len()
+    n.sums = List<i64>.filled(length + 1, 0)
+    n.marks = List<u8>.filled(length + 1, 0)
+    n.used_fonts->clear()
+    var advances = List<i32>.filled(length, 0)
+    var i: usize = 0
+    var shaped = Shaped.new()
+    for i < n.items.len() {
+        let item: Item = n.items[i]
+        if item.kind != ItemKind.Text || item.start == item.end {
+            i += 1
+            continue
+        }
+        let s: BoxStyle = t.styles[usize(item.style)]
+        if item.has(ITEM_SYMBOL) {
+            advances[usize(item.start)] = t.symbols.at(t.parent(item.box)).width * 1024
+            n.marks[usize(item.start)] |= MARK_SAFE | MARK_CLUSTER
+            // The space after it hangs, without a width.
+            n.marks[usize(item.end - 1)] |= MARK_CLUSTER
+            n.marks[usize(item.end)] |= MARK_CLUSTER
+            i += 1
+            continue
+        }
+        var end: u32 = item.end
+        var j: usize = i + 1
+        for j < n.items.len() {
+            let next: Item = n.items[j]
+            let ns: BoxStyle = t.styles[usize(next.style)]
+            match next.kind {
+                ItemKind.Text => {
+                    if next.start != next.end {
+                        let differs: bool = (
+                            next.level != item.level
+                            || next.has(ITEM_SYMBOL)
+                            || (
+                                next.style != item.style
+                                && (
+                                    ns.font != s.font
+                                    || ns.letter_spacing != s.letter_spacing
+                                    || ns.word_spacing != s.word_spacing
+                                )
+                            )
+                        )
+                        if differs {
+                            break
+                        }
+                        end = next.end
+                    }
+                }
+                ItemKind.Open => {
+                    if ns.splits_text(INLINE_START) {
+                        break
+                    }
+                }
+                ItemKind.Close => {
+                    if ns.splits_text(INLINE_END) {
+                        break
+                    }
+                }
+                _ => break
+            }
+            j += 1
+        }
+        let from = usize(item.start)
+        fonts->shape(s, String.over(n.text[from..<usize(end)]), item.is_rtl(), n.latin, mut shaped)
+        for k in 0..<shaped.advances.len() {
+            advances[from + k] = shaped.advances[k]
+            n.marks[from + k] |= shaped.marks[k]
+        }
+        // What follows isn't of the last cluster, though it may have no advance (a line break).
+        n.marks[usize(end)] |= MARK_CLUSTER
+        let is_kept: bool = !t.style(n.root).collapses_spaces()
+        if from == 0 && s.word_spacing != 0.0 && n.text[0] == ' ' && !is_kept {
+            advances[0] -= text_units(s.word_spacing)
+        }
+        for used in shaped.used {
+            var moved: UsedFont = used
+            moved.start += item.start
+            moved.end += item.start
+            n.used_fonts->push(moved)
+        }
+        i = imax_index(j, i + 1)
+        // The items between were shaped with this one.
+    }
+    // A cluster's advance counts from its last byte on.
+    var sum: i64 = 0
+    var waiting: i64 = 0
+    for k in 0..<length {
+        if advances[k] != 0 || (n.marks[k] & MARK_CLUSTER) != 0 {
+            sum += waiting
+            waiting = i64(advances[k])
+        }
+        n.sums[k] = sum
+    }
+    n.sums[length] = sum + waiting
+    n->find_breaks(t)
+}
+
+fn imax_index(a: usize, z: usize) usize {
+    if a > z {
+        return a
+    }
+    return z
+}
+
+fn (n: mut InlineItems)->find_breaks(t: Tree) {
+    var done: ?u32 = null
+    for i in 0..<n.items.len() {
+        let item: Item = n.items[i]
+        if item.start == item.end || (item.kind != ItemKind.Text && item.kind != ItemKind.Tab) {
+            continue
+        }
+        let s: BoxStyle = t.styles[usize(item.style)]
+        if s.no_wrap {
+            continue
+        }
+        if done != null && (done == item.style || t.styles[usize(done)].same_breaks(s)) {
+            continue
+        }
+        let places: List<usize> = segment::line_breaks_text(n.content(), s.line_rules())
+        let single: bool = done == null
+        done = item.style
+        for at in places {
+            if single {
+                n.marks[at] |= MARK_BREAK
+            }
+        }
+        if !single {
+            n->mix_breaks(t, places, item.style)
+        }
+    }
+}
+
+// Several rules in one text: each holds inside the items that have it.
+fn (n: mut InlineItems)->mix_breaks(t: Tree, places: []usize, style: u32) {
+    let s: BoxStyle = t.styles[usize(style)]
+    for item in n.items {
+        if !t.styles[usize(item.style)].same_breaks(s) {
+            continue
+        }
+        for k in (usize(item.start) + 1)..=usize(item.end) {
+            n.marks[k] &= ~MARK_BREAK
+        }
+        for at in places {
+            if at > usize(item.start) && at <= usize(item.end) {
+                n.marks[at] |= MARK_BREAK
+            }
+        }
+    }
+}
+
+// 1/65536 px, the unit of advances.
+fn text_units(px: f32) i32 {
+    return i32(math::clamp(px, -16_000.0, 16_000.0) * 65536.0)
+}

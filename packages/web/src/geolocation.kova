@@ -1,0 +1,284 @@
+import dom::names
+import jsvm
+import net::url
+import std::math
+
+// `navigator.geolocation`: the place that a test gives its context, for those who were granted it.
+// The answers are made in lib/geolocation.js.
+
+const PLACE_FILE: String = "geolocation.js"
+
+const PLACE_REFUSED: i32 = 1
+
+const PLACE_UNKNOWN: i32 = 2
+
+const PLACE_TOO_LATE: i32 = 3
+
+struct PlaceAsk {
+    number: u32,
+    // What `clearWatch` takes, 0 of one that is told once.
+    watch: i32,
+    success: jsvm::Value,
+    failure: jsvm::Value,
+    // The timer that ends the wait, 0 for none.
+    timer: u32,
+    // Its answer is on its way: 0, or the code of an error, or `PLACE_IS_HERE`.
+    due: i32,
+    reason: String,
+}
+
+const PLACE_IS_HERE: i32 = 100
+
+// `maximumAge` allows what was told before.
+const PLACE_IS_OLD: i32 = 101
+
+pub struct Places {
+    asks: List<PlaceAsk> = List<PlaceAsk>.new(),
+    next_number: u32 = 1,
+    next_watch: i32 = 1,
+    // What the page heard last, and of what time that was.
+    last: ?Geolocation = null,
+    last_since: f64 = 0.0,
+    // When the page first heard of the place as it is, 0 before that.
+    since: f64 = 0.0,
+}
+
+pub const STEP_PLACE: u32 = 46
+
+pub const STEP_PLACE_LATE: u32 = 47
+
+pub fn (p: mut Page)->navigator_geolocation(vm: mut jsvm::Vm) jsvm::Value {
+    return p->single(mut vm, CLASS_GEOLOCATION)
+}
+
+pub fn (p: mut Page)->geolocation_get_current_position(
+    success_callback: jsvm::Value,
+    error_callback: jsvm::Value,
+    options: PositionOptions,
+) {
+    p->ask_place(success_callback, error_callback, options, 0)
+}
+
+pub fn (p: mut Page)->geolocation_watch_position(
+    success_callback: jsvm::Value,
+    error_callback: jsvm::Value,
+    options: PositionOptions,
+) i32 {
+    let watch: i32 = p.places.next_watch
+    p.places.next_watch += 1
+    p->ask_place(success_callback, error_callback, options, watch)
+    return watch
+}
+
+pub fn (p: mut Page)->geolocation_clear_watch(watch_id: i32) {
+    if watch_id <= 0 {
+        return
+    }
+    let at: ?usize = p.places.asks.index_where(fn(it: PlaceAsk) bool {
+        return it.watch == watch_id
+    })
+    if at != null {
+        p->clear_timer(p.places.asks[at].timer)
+        p.places.asks->remove_at(at)
+    }
+}
+
+fn (p: mut Page)->ask_place(
+    success: jsvm::Value,
+    failure: jsvm::Value,
+    options: PositionOptions,
+    watch: i32,
+) {
+    let number: u32 = p.places.next_number
+    p.places.next_number += 1
+    var ask = PlaceAsk{
+        number: number,
+        watch: watch,
+        success: success,
+        failure: failure,
+        timer: 0,
+        due: 0,
+        reason: "",
+    }
+    let known: ?Geolocation = p.places.last
+    let limit = f64(options.timeout)
+    if !p.is_secure() {
+        ask.due = PLACE_REFUSED
+        ask.reason = "Only secure origins are allowed (see: https://goo.gl/Y0ZkNV)."
+    } else if !p.is_delegated("geolocation") {
+        ask.due = PLACE_REFUSED
+        ask.reason = "Geolocation has been disabled in this document by permissions policy."
+    } else if known != null && p.clock.time() - p.places.last_since < f64(options.maximum_age) {
+        ask.due = PLACE_IS_OLD
+    } else if limit == 0.0 {
+        ask.due = PLACE_TOO_LATE
+    } else if !p.is_permitted("geolocation") {
+        ask.due = PLACE_REFUSED
+        ask.reason = "User denied Geolocation"
+    } else {
+        if p.shared.geolocation != null {
+            ask.due = PLACE_IS_HERE
+        }
+        if limit < 4294967295.0 {
+            ask.timer = p.timers->add_step(
+                p.clock.time() + limit,
+                Task{ step: STEP_PLACE_LATE, a: number, .. },
+            )
+        }
+    }
+    if ask.due != 0 {
+        p->post(STEP_PLACE, number, 0, jsvm::UNDEFINED)
+    }
+    p.places.asks->push(own ask)
+}
+
+// The place of the context has changed: whoever waits or watches hears that the old one is of no
+// use, and then the new one.
+fn (p: mut Page)->hear_of_place() {
+    p.places.since = 0.0
+    for it in p.places.asks.clone() {
+        let number: u32 = it.number
+        p->post(STEP_PLACE, number, u32(PLACE_UNKNOWN), jsvm::UNDEFINED)
+        if p.shared.geolocation != null {
+            p->post(STEP_PLACE, number, u32(PLACE_IS_HERE), jsvm::UNDEFINED)
+        }
+    }
+}
+
+fn (p: mut Page)->answer_place(vm: mut jsvm::Vm, number: u32, change: u32, is_late: bool) {
+    let at: ?usize = p.places.asks.index_where(fn(it: PlaceAsk) bool {
+        return it.number == number
+    })
+    if at == null {
+        return
+    }
+    let ask: PlaceAsk = p.places.asks[at].clone()
+    var what: i32 = i32(change)
+    if is_late {
+        what = PLACE_TOO_LATE
+    } else if change == 0 {
+        what = ask.due
+    }
+    let place: ?Geolocation
+    if what == PLACE_IS_OLD {
+        place = p.places.last
+    } else if what == PLACE_IS_HERE {
+        place = p.shared.geolocation
+        if place == null {
+            // It was taken away meanwhile.
+            return
+        }
+        let last: ?Geolocation = p.places.last
+        let is_new: bool = (
+            last == null
+            || last.latitude != place.latitude
+            || last.longitude != place.longitude
+            || last.accuracy != place.accuracy
+        )
+        if is_new || p.places.since == 0.0 {
+            p.places.since = math::floor(p.clock.time())
+        }
+        p.places.last = place
+        p.places.last_since = p.places.since
+    } else {
+        place = null
+    }
+    p->clear_timer(ask.timer)
+    let is_refused: bool = what == PLACE_REFUSED
+    if ask.watch == 0 || is_refused {
+        p.places.asks->remove_at(at)
+    } else {
+        p.places.asks[at].timer = 0
+        p.places.asks[at].due = 0
+    }
+    let callback: jsvm::Value
+    let made: jsvm::Value!jsvm::Thrown
+    if place != null {
+        callback = ask.success
+        let given: [4]jsvm::Value = [
+            jsvm::Value.number(place.latitude),
+            jsvm::Value.number(place.longitude),
+            jsvm::Value.number(place.accuracy),
+            jsvm::Value.number(p.places.last_since),
+        ]
+        made = p->call_library(mut vm, PLACE_FILE, "positionOf", given)
+    } else {
+        callback = ask.failure
+        let reason: String
+        if what == PLACE_TOO_LATE {
+            reason = "Timeout expired"
+        } else {
+            reason = ask.reason
+        }
+        let text: jsvm::Value = vm->string(reason)
+        made = p->call_library(mut vm, PLACE_FILE, "errorOf", [jsvm::Value.int(what), text])
+    }
+    if made.error != null {
+        p->report_thrown(mut vm, made.error)
+        return
+    }
+    if !callback.is_object() {
+        return
+    }
+    let done: jsvm::Value!jsvm::Thrown = vm->call(mut p, callback, jsvm::UNDEFINED, [made])
+    if done.error != null {
+        p->report_thrown(mut vm, done.error)
+    }
+}
+
+fn (places: Places).mark(marker: mut jsvm::Marker) {
+    for it in places.asks {
+        marker->mark(it.success)
+        marker->mark(it.failure)
+    }
+}
+
+// Whether the documents around this one let it use what they may use: one of their own origin has
+// it anyway, others need the attribute `allow` of their frame.
+fn (p: Page).is_delegated(feature: String) bool {
+    if p.above.len() == 0 {
+        return true
+    }
+    let around: Page = p.above[0].tab.page
+    if !around.is_delegated(feature) {
+        return false
+    }
+    let is_near: bool = around.origin.is_same(p.origin)
+    let text: String = around.dom.attribute(p.above[0].owner, names::ALLOW) ?? ""
+    for part in text.split(";") {
+        var is_named = false
+        var has_origins = false
+        for word in part.trim().split(" ") {
+            if word == "" {
+                continue
+            }
+            if !is_named {
+                if lower_ascii(word) != feature {
+                    break
+                }
+                is_named = true
+                continue
+            }
+            has_origins = true
+            match word {
+                "*", "'src'" => return true
+                "'self'" => {
+                    if is_near {
+                        return true
+                    }
+                }
+                "'none'" => return false
+                _ => {
+                    let named: ?url::Url = url::Url.parse(word, null)
+                    if named != null && named.origin().is_same(p.origin) {
+                        return true
+                    }
+                }
+            }
+        }
+        if is_named {
+            return !has_origins
+        }
+    }
+    return is_near
+}

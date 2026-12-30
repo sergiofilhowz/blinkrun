@@ -1,0 +1,101 @@
+import dom
+import jsvm
+import net::cookies
+import net::url
+
+// `document.cookie`, over the jar that the pages of a context and the loop's requests share.
+
+pub fn (p: mut Page)->document_cookie(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    where: u32,
+) String!jsvm::Thrown {
+    if !try p->may_have_cookies(mut vm, this, where) {
+        return ""
+    }
+    return p.shared.cookies.document_cookie(p.cookie_access())
+}
+
+pub fn (p: mut Page)->set_document_cookie(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    value: String,
+    where: u32,
+) !jsvm::Thrown {
+    if !try p->may_have_cookies(mut vm, this, where) {
+        return
+    }
+    let access: cookies::Access = p.cookie_access()
+    let kept: !cookies::Refusal = p.shared.cookies->set_from_script(value, access)
+    if kept.error != null {
+        // In silence: no page hears why.
+        return
+    }
+    p->cookies_changed()
+}
+
+// Documents without an address of the web have no cookies; one that may not have any says so.
+fn (p: mut Page)->may_have_cookies(vm: mut jsvm::Vm, document: u32, where: u32) bool!jsvm::Thrown {
+    if document != p.document {
+        return false
+    }
+    match p.origin {
+        url::Origin.Opaque => {
+            if p.address.scheme() == "data" {
+                return p->fail(
+                    mut vm,
+                    where,
+                    "SecurityError",
+                    "Cookies are disabled inside 'data:' URLs.",
+                )
+            }
+            return p->fail(
+                mut vm,
+                where,
+                "SecurityError",
+                "The document is sandboxed and lacks the 'allow-same-origin' flag.",
+            )
+        }
+        url::Origin.Tuple => return true
+    }
+}
+
+fn (p: Page).cookie_access() cookies::Access {
+    let reach: cookies::Reach
+    if p.is_foreign {
+        reach = cookies::Reach.CrossSite
+    } else {
+        reach = cookies::Reach.SameSite
+    }
+    let address: url::Url
+    if p.address.is_http() {
+        if p.data.loaded_from != null {
+            address = p.data.loaded_from.clone()
+        } else {
+            address = p.address.clone()
+        }
+    } else {
+        // `about:blank` and `blob:` have the cookies of who made them.
+        address = url::Url.parse(p.origin.serialize(), null) ?? p.address.clone()
+    }
+    let top: String
+    if p.ancestor_origins.len() > 0 {
+        let first: ?url::Url = url::Url.parse(
+            p.ancestor_origins[p.ancestor_origins.len() - 1],
+            null,
+        )
+        if first == null {
+            top = ""
+        } else {
+            top = cookies::site_of(first.origin())
+        }
+    } else {
+        top = cookies::site_of(p.origin)
+    }
+    return cookies::Access{
+        url: own address,
+        reach: reach,
+        now: p.clock.time() / 1000.0,
+        top_site: own top,
+    }
+}

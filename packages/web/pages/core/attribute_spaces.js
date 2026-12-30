@@ -1,0 +1,16 @@
+(async () => {
+  // Attributes of one name in several namespaces, and what they do.
+  const out = {};
+  const U = 'urn:x', X = 'http://www.w3.org/1999/xlink';
+  const show = (e) => [...e.attributes].map((a) => `${a.namespaceURI}|${a.prefix}|${a.localName}|${a.name}=${a.value}`).join(' ; ');
+  const make = (tag = 'div') => document.createElement(tag);
+  { const e = make(); e.setAttributeNS(U, 'x', '1'); e.setAttributeNS(null, 'x', '2'); out.two = show(e); out.two_get = `${e.getAttribute('x')} ${e.getAttributeNS(null, 'x')} ${e.getAttributeNS(U, 'x')} ${e.attributes.length} ${e.getAttributeNames()}`;
+    const first = e.attributes[0], second = e.attributes[1]; out.two_nodes = `${first === second} ${e.getAttributeNode('x') === first} ${e.getAttributeNodeNS(null, 'x') === second} ${e.attributes.x === first}`;
+    e.setAttribute('x', '3'); out.two_set = show(e); second.value = '4'; out.two_value = show(e); e.toggleAttribute('x'); out.two_toggle = show(e) + ` ${first.value} ${first.ownerElement} ${second.value}`; e.removeAttribute('x'); out.two_removed = show(e) + ` ${second.value}`; }
+  { const e = make(); e.setAttributeNS(U, 'p:x', '1'); e.setAttributeNS(U, 'q:x', '2'); out.prefixes = show(e); out.prefix_has = `${e.hasAttribute('p:x')} ${e.hasAttribute('q:x')} ${e.hasAttribute('x')} ${e.hasAttributeNS(U, 'x')} ${e.hasAttributeNS(U, 'p:x')}`; e.removeAttributeNS(U, 'x'); out.prefix_gone = show(e); }
+  { const e = make(); e.setAttributeNS(U, 'p:x', '1'); const a = document.createAttributeNS(U, 'q:x'); a.value = '2'; const old = e.setAttributeNode(a); out.node_replaced = `${show(e)} old=${old && old.name + old.value}`; const b = document.createAttribute('x'); b.value = '3'; out.node_added = `${e.setAttributeNode(b)} ${show(e)}`; e.removeAttributeNode(a); out.node_removed = `${show(e)} ${a.value}`; out.named_removed = `${e.attributes.removeNamedItem('x') === b} ${show(e)}`; }
+  { const e = make(); const heard = []; const o = new MutationObserver((r) => heard.push(...r.map((m) => `${m.attributeName}|${m.attributeNamespace}|${m.oldValue}`))); o.observe(e, { attributes: true, attributeOldValue: true, attributeFilter: ['x'] }); e.setAttributeNS(U, 'p:x', '1'); e.setAttribute('x', '2'); e.setAttribute('p:x', '3'); e.setAttributeNS(U, 'x', '4'); e.removeAttribute('p:x'); e.setAttribute('y', ''); await null; out.observed = heard.join(' ; '); }
+  { const heard = []; customElements.define('x-spaced', class extends HTMLElement { static observedAttributes = ['x']; attributeChangedCallback(...a) { heard.push(a.join('|')); } }); const e = make('x-spaced'); e.setAttributeNS(U, 'p:x', '1'); e.setAttribute('x', '2'); e.setAttribute('p:x', '3'); e.removeAttributeNS(U, 'x'); out.custom = heard.join(' ; '); heard.length = 0; const h = make(); h.innerHTML = '<x-later x=1></x-later>'; h.firstChild.setAttributeNS(U, 'p:x', '2'); customElements.define('x-later', class extends HTMLElement { static observedAttributes = ['x']; attributeChangedCallback(...a) { heard.push(a.join('|')); } }); document.body.append(h); out.custom_later = heard.join(' ; '); h.remove(); }
+  { const e = make(); e.setAttributeNS(U, 'x', '1'); e.setAttributeNS(null, 'x', '2'); const c = e.cloneNode(); out.clone = show(c); out.equal = `${e.isEqualNode(c)}`; out.html = e.outerHTML; out.xml = new XMLSerializer().serializeToString(e); }
+  return out;
+})()

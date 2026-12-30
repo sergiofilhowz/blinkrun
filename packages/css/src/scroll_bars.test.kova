@@ -1,0 +1,67 @@
+import std::testing
+
+// The vertical bar and the horizontal one of `<div id=a style=…>` with
+// `::-webkit-scrollbar { bar }`, as `7 9`.
+fn bars_of(style: String, bar: String) String {
+    let p: StyledPage = styled(
+        "<style>.w::-webkit-scrollbar{${bar}}</style><div id=a class=w style='${style}'>x</div>",
+    )
+    let s: Style = p.of("a")
+    return "${i32(s.webkit_scrollbar_width)} ${i32(s.webkit_scrollbar_height)}"
+}
+
+test "scrollbar-gutter has two sides" {
+    let p: StyledPage = styled(
+        "<i id=a style='scrollbar-gutter:stable'><b id=b style='scrollbar-gutter:both-edges stable'><u id=c>",
+    )
+    testing::expect(p.of("a").scrollbar_gutter_stable && !p.of("a").scrollbar_gutter_both)
+    testing::expect(p.of("b").scrollbar_gutter_stable && p.of("b").scrollbar_gutter_both)
+    testing::expect(!p.of("c").scrollbar_gutter_stable && !p.of("c").scrollbar_gutter_both)
+    testing::expect(p.of("a").webkit_scrollbar_width == -1.0)
+}
+
+test "how thick ::-webkit-scrollbar makes the bars" {
+    let scrolls = "overflow:auto;font-size:10px;--w:11px"
+    let cases: [16][2]String = [
+        ["width:7px;height:9px", "7 9"],
+        ["width:2em", "20 -1"],
+        ["width:var(--w)", "11 -1"],
+        ["width:7.6px", "7 -1"],
+        ["width:0.6px", "0 -1"],
+        ["width:10%", "0 -1"],
+        ["width:calc(3px + 10%)", "3 -1"],
+        ["display:none;width:7px", "0 0"],
+        ["width:fit-content", "-1 -1"],
+        ["background:red", "-1 -1"],
+        ["min-width:20px", "20 -1"],
+        ["max-width:5px", "5 -1"],
+        ["width:7px;min-width:12px;max-width:9px", "12 -1"],
+        ["width:7px;max-width:50%", "0 -1"],
+        ["width:7px;border:2px solid;padding:3px", "7 -1"],
+        ["zoom:1.5;width:7px", "10 -1"],
+    ]
+    for one in cases {
+        testing::expect(bars_of(scrolls, one[0]) == one[1])
+    }
+    let wide = "width:7px"
+    testing::expect(bars_of("overflow:auto;zoom:2", wide) == "14 -1")
+    testing::expect(bars_of("scrollbar-gutter:stable", wide) == "7 -1")
+    testing::expect(bars_of("overflow:hidden", wide) == "7 -1")
+    testing::expect(bars_of("overflow:clip", wide) == "-1 -1")
+    testing::expect(bars_of("", wide) == "-1 -1")
+    // Such an element has the usual bars.
+    testing::expect(bars_of("overflow:auto;scrollbar-width:thin", wide) == "-1 -1")
+    testing::expect(bars_of("overflow:auto;scrollbar-color:red blue", wide) == "-1 -1")
+    testing::expect(bars_of("overflow:auto;scrollbar-color:auto", wide) == "7 -1")
+    // Neither transitions nor animations move a bar.
+    testing::expect(bars_of("overflow:auto", "${wide};animation:a 1s") == "7 -1")
+}
+
+test "the bars of the viewport are those of html and body" {
+    let p: StyledPage = styled(
+        "<style>::-webkit-scrollbar{width:7px} body::-webkit-scrollbar{width:8px}</style><html id=a><body id=b><p id=c>",
+    )
+    testing::expect(p.of("a").webkit_scrollbar_width == 7.0)
+    testing::expect(p.of("b").webkit_scrollbar_width == 8.0)
+    testing::expect(p.of("c").webkit_scrollbar_width == -1.0)
+}

@@ -1,0 +1,734 @@
+# text 1
+|
+> 'a
+a|
+> 'b
+ab|
+> Backspace
+a|
+> Backspace
+|<br>
+> Control+z
+ab|
+> Control+z
+|
+
+# text 2
+<br>|
+> 'a
+a|
+
+# text 3
+<p>|<br></p>
+> 'ab
+<p>ab|</p>
+> Backspace
+<p>a|</p>
+> Backspace
+<p>|<br></p>
+> 'c
+<p>c|</p>
+
+# text 4
+<p>a|b</p>
+> 'x
+<p>ax|b</p>
+> Control+z
+<p>a|b</p>
+> Control+y
+<p>ax|b</p>
+
+# text 5
+<p>ab|</p>
+> ' 
+<p>ab&nbsp;|</p>
+> ' 
+<p>ab&nbsp;&nbsp;|</p>
+> 'c
+<p>ab&nbsp; c|</p>
+> ' 
+<p>ab&nbsp; c&nbsp;|</p>
+> 'd
+<p>ab&nbsp; c d|</p>
+
+# text 6
+<p>|ab</p>
+> ' 
+<p>&nbsp;|ab</p>
+> 'x
+<p>&nbsp;x|ab</p>
+
+# text 7
+<p>a |b</p>
+> ' 
+<p>a&nbsp; |b</p>
+> 'c
+<p>a&nbsp; c|b</p>
+
+# text 8
+<p>a| b</p>
+> ' 
+<p>a&nbsp;| b</p>
+> Backspace
+<p>a| b</p>
+> Backspace
+<p>|&nbsp;b</p>
+
+# text 9
+<p>a <b>|b</b></p>
+> 'x
+<p>a x|<b>b</b></p>
+
+# text 10
+<p>a<b>b</b>|c</p>
+> 'x
+<p>a<b>bx|</b>c</p>
+
+# text 11
+<p>a<b>b|</b>c</p>
+> 'x
+<p>a<b>bx|</b>c</p>
+
+# text 12
+<p><b>|b</b></p>
+> 'x
+<p><b>x|b</b></p>
+
+# text 13
+<p>a[bc]d</p>
+> 'x
+<p>ax|d</p>
+
+# text 14
+<p>[ab]</p>
+> 'x
+<p>x|</p>
+
+# text 15
+<p>a[b</p><p>c]d</p>
+> 'x
+<p>ax|d</p>
+> Control+z
+<p>a[b</p><p>c]d</p>
+
+# text 16
+<p>[ab</p><p>cd]</p>
+> 'x
+<p>x|</p>
+
+# text 17
+<p>a<b>[b]</b>c</p>
+> 'x
+<p>a<b>x|</b>c</p>
+
+# text 18
+<p>[a<b>b]</b>c</p>
+> 'x
+<p>x|c</p>
+
+# text 19
+<p>a<a href="x">b|</a>c</p>
+> 'x
+<p>a<a href="x">b</a>x|c</p>
+
+# text 20
+<p><a href="x">ab|</a></p>
+> 'x
+<p><a href="x">ab</a>x|</p>
+
+# text 21
+<p><img>|</p>
+> 'x
+<p><img>x|</p>
+
+# text 22
+<p>|<img></p>
+> 'x
+<p>x|<img></p>
+
+# text 23
+<p>ab|<br></p>
+> 'c
+<p>abc|<br></p>
+
+# text 24
+<p>ab<br>|<br></p>
+> 'c
+<p>ab<br>c|</p>
+
+# text 25
+<p>ab<br>|</p>
+> 'c
+<p>abc|<br></p>
+
+# text 26
+<pre>a|b</pre>
+> ' 
+<pre>a |b</pre>
+> ' 
+<pre>a  |b</pre>
+> Backspace
+<pre>a |b</pre>
+
+# text 27
+<pre>ab|</pre>
+> ' 
+<pre>ab |</pre>
+> ' 
+<pre>ab  |</pre>
+> Tab
+<pre>ab  |</pre>
+
+# text 28
+|<p>a</p>
+> 'x
+<p>x|a</p>
+
+# text 29
+<ul><li>|</li></ul>
+> 'x
+<ul><li>x|</li></ul>
+
+# text 30
+a|b
+> 'x
+ax|b
+> Shift+Enter
+ax<br>|b
+> 'y
+ax<br>y|b
+> Enter
+ax<br>y<div>|b</div>
+> 'z
+ax<br>y<div>z|b</div>
+
+# back 1
+<p>a|b</p>
+> Backspace
+<p>|b</p>
+> Backspace
+<p>|b</p>
+> Backspace
+<p>|b</p>
+> Backspace
+<p>|b</p>
+> Backspace
+<p>|b</p>
+
+# back 2
+<p>|ab</p>
+> Backspace
+<p>|ab</p>
+> Backspace
+<p>|ab</p>
+
+# back 3
+<p>ab</p><p>|cd</p>
+> Backspace
+<p>ab|cd</p>
+> Control+z
+<p>ab</p><p>|cd</p>
+
+# back 4
+<p>ab</p><p>|</p>
+> Backspace
+<p>a|</p><p></p>
+
+# back 5
+<p>ab</p><p>|<br></p>
+> Backspace
+<p>ab|</p>
+> Backspace
+<p>a|</p>
+
+# back 6
+<p><br></p><p>|ab</p>
+> Backspace
+<p>|ab</p>
+
+# back 7
+<p><br></p><p>|<br></p>
+> Backspace
+<p>|<br></p>
+> Backspace
+|
+
+# back 8
+<p>ab</p>|cd
+> Backspace
+<p>ab|cd</p>
+
+# back 9
+ab<p>|cd</p>
+> Backspace
+ab|cd
+
+# back 10
+ab<p>|cd</p>ef
+> Backspace
+ab|cd<br>ef
+
+# back 11
+<div>ab</div><div><p>|cd</p></div>
+> Backspace
+<div>ab|cd</div>
+
+# back 12
+<div><p>ab</p></div><div>|cd</div>
+> Backspace
+<div><p>ab|cd</p></div>
+
+# back 13
+<div><p>ab</p></div><p>|cd</p><p>ef</p>
+> Backspace
+<div><p>ab|cd</p></div><p>ef</p>
+
+# back 14
+<p>ab<br>|cd</p>
+> Backspace
+<p>ab|cd</p>
+
+# back 15
+<p>ab<br>|<br></p>
+> Backspace
+<p>ab|<br></p>
+
+# back 16
+<p>ab<br><br>|cd</p>
+> Backspace
+<p>ab<br>|cd</p>
+
+# back 17
+<p>a<b>b</b>|c</p>
+> Backspace
+<p>a|c</p>
+> Backspace
+<p>|c</p>
+
+# back 18
+<p>a<b><i>b</i></b>|c</p>
+> Backspace
+<p>a|c</p>
+
+# back 19
+<p>a <b>b</b>| c</p>
+> Backspace
+<p>a |&nbsp;c</p>
+
+# back 20
+<p>a b| c</p>
+> Backspace
+<p>a&nbsp;| c</p>
+
+# back 21
+<p>a |b</p>
+> Backspace
+<p>a|b</p>
+
+# back 22
+<p>ab |</p>
+> Backspace
+<p>a|</p>
+
+# back 23
+<p>a<img>|b</p>
+> Backspace
+<p>a|b</p>
+
+# back 24
+<p><img>|</p>
+> Backspace
+<p>|<br></p>
+
+# back 25
+<p>ab</p><hr><p>|cd</p>
+> Backspace
+<p>ab</p><p>|cd</p>
+> Backspace
+<p>ab|cd</p>
+
+# back 26
+<ul><li>ab</li><li>|cd</li></ul>
+> Backspace
+<ul><li>ab|cd</li></ul>
+
+# back 27
+<ul><li>|ab</li><li>cd</li></ul>
+> Backspace
+<ul><li>|ab</li><li>cd</li></ul>
+
+# back 28
+<p>x</p><ul><li>|ab</li><li>cd</li></ul>
+> Backspace
+<p>x|ab</p><ul><li>cd</li></ul>
+> Backspace
+<p>|ab</p><ul><li>cd</li></ul>
+
+# back 29
+<ul><li>ab</li></ul><p>|cd</p>
+> Backspace
+<ul><li>ab|cd</li></ul>
+
+# back 30
+<ul><li>ab</li><li>|</li></ul>
+> Backspace
+<ul><li>ab|</li></ul>
+
+# back 31
+<ul><li>ab</li><li>|<br></li><li>cd</li></ul>
+> Backspace
+<ul><li>ab|</li><li>cd</li></ul>
+
+# back 32
+<ul><li>ab<ul><li>|cd</li></ul></li></ul>
+> Backspace
+<ul><li>ab|cd</li></ul>
+
+# back 33
+<h1>ab</h1><p>|cd</p>
+> Backspace
+<h1>ab|<span style="font-size: 20px; font-weight: normal;">cd</span></h1>
+
+# back 34
+<p>ab</p><h1>|cd</h1>
+> Backspace
+<p>ab|cd</p>
+
+# back 35
+<blockquote>ab</blockquote><p>|cd</p>
+> Backspace
+<blockquote>ab|cd</blockquote>
+
+# back 36
+<p>ab</p><blockquote>|cd</blockquote>
+> Backspace
+<p>ab|cd</p>
+
+# back 37
+<p>ab</p><p><b>|cd</b> ef</p>
+> Backspace
+<p>ab|<b>cd</b> ef</p>
+
+# back 38
+<p>ab</p><p>|cd<br>ef</p>
+> Backspace
+<p>ab|cd</p><p>ef</p>
+
+# back 39
+<pre>ab\n|cd</pre>
+> Backspace
+<pre>ab\|cd</pre>
+
+# back 40
+<p>ab <span contenteditable="false">x</span>|c</p>
+> Backspace
+<p>ab |c</p>
+
+# back 41
+<p>one two|</p>
+> Control+Backspace
+<p>one&nbsp;|</p>
+> Control+Backspace
+<p>|<br></p>
+
+# back 42
+<p>one</p><p>two|</p>
+> Control+Backspace
+<p>one</p><p>|<br></p>
+> Control+Backspace
+<p>one|</p>
+
+# back 43
+<p>one two|</p>
+> Control+Shift+Backspace
+<p>|<br></p>
+
+# back 44
+<table><tbody><tr><td>ab</td><td>|cd</td></tr></tbody></table>
+> Backspace
+<table><tbody><tr><td>ab</td><td>|cd</td></tr></tbody></table>
+
+# back 45
+<table><tbody><tr><td>ab</td></tr></tbody></table><p>|cd</p>
+> Backspace
+<table><tbody><tr><td>ab</td></tr></tbody></table>|cd
+
+# back 46
+<p>ab</p><table><tbody><tr><td>|cd</td></tr></tbody></table>
+> Backspace
+<p>ab</p><table><tbody><tr><td>|cd</td></tr></tbody></table>
+
+# ahead 1
+<p>a|b</p>
+> Delete
+<p>a|</p>
+> Delete
+<p>a|</p>
+> Delete
+<p>a|</p>
+
+# ahead 2
+<p>ab|</p><p>cd</p>
+> Delete
+<p>ab|cd</p>
+> Control+z
+<p>ab|</p><p>cd</p>
+
+# ahead 3
+<p>|</p><p>cd</p>
+> Delete
+<p></p><p>|d</p>
+
+# ahead 4
+<p>|<br></p><p>cd</p>
+> Delete
+<p>|cd</p>
+
+# ahead 5
+<p>ab|</p><p><br></p>
+> Delete
+<p>ab|</p>
+> Delete
+<p>ab|</p>
+
+# ahead 6
+<p>ab|</p><p><br></p><p>cd</p>
+> Delete
+<p>ab|</p><p>cd</p>
+
+# ahead 7
+<p>ab|<br>cd</p>
+> Delete
+<p>ab|cd</p>
+
+# ahead 8
+<p>ab|<br><br></p>
+> Delete
+<p>ab|<br></p>
+
+# ahead 9
+<p>a|<b>b</b>c</p>
+> Delete
+<p>a|c</p>
+> Delete
+<p>a|</p>
+
+# ahead 10
+<p>a|<img>b</p>
+> Delete
+<p>a|b</p>
+
+# ahead 11
+<p>|a b</p>
+> Delete
+<p>|&nbsp;b</p>
+> Delete
+<p>|b</p>
+
+# ahead 12
+<p>ab|</p><hr><p>cd</p>
+> Delete
+<p>ab|</p><p>cd</p>
+> Delete
+<p>ab|cd</p>
+
+# ahead 13
+<ul><li>ab|</li><li>cd</li></ul>
+> Delete
+<ul><li>ab|cd</li></ul>
+
+# ahead 14
+<p>ab|</p><ul><li>cd</li><li>ef</li></ul>
+> Delete
+<p>ab|cd</p><ul><li>ef</li></ul>
+
+# ahead 15
+<p>ab|</p><h1>cd</h1>
+> Delete
+<p>ab|cd</p>
+
+# ahead 16
+<p>|one two</p>
+> Control+Delete
+<p>|&nbsp;two</p>
+> Control+Delete
+<p>|<br></p>
+
+# ahead 17
+<p>one|</p><p>two</p>
+> Control+Delete
+<p>one|two</p>
+
+# ahead 18
+ab|
+> Delete
+ab|
+
+# ahead 19
+<p>ab|</p>cd
+> Delete
+<p>ab|cd</p>
+
+# range 1
+<p>a[b</p><p>c]d</p>
+> Delete
+<p>a|d</p>
+> Control+z
+<p>a[b</p><p>c]d</p>
+
+# range 2
+<p>[ab]</p>
+> Delete
+<p>|<br></p>
+> 'x
+<p>x|</p>
+
+# range 3
+<p>[ab</p><p>cd]</p>
+> Delete
+<p>|<br></p>
+
+# range 4
+<p>[ab</p><p>]cd</p>
+> Delete
+<p>|cd</p>
+
+# range 5
+<p>ab[</p><p>cd]</p>
+> Delete
+<p>ab|</p>
+
+# range 6
+<p>ab[</p><p>]cd</p>
+> Delete
+<p>ab|cd</p>
+
+# range 7
+<p>a[b</p><p>cd</p><p>e]f</p>
+> Delete
+<p>a|f</p>
+
+# range 8
+<p>a[b</p><ul><li>c]d</li><li>ef</li></ul>
+> Delete
+<p>a|d</p><ul><li>ef</li></ul>
+
+# range 9
+<ul><li>a[b</li><li>c]d</li></ul>
+> Delete
+<ul><li>a|d</li></ul>
+
+# range 10
+<ul><li>[ab</li><li>cd]</li></ul>
+> Delete
+<ul><li>|<br></li></ul>
+
+# range 11
+<ul><li>[ab</li><li>cd]</li></ul><p>x</p>
+> Delete
+<ul><li>|<br></li></ul><p>x</p>
+
+# range 12
+<ul><li>a[b</li></ul><p>c]d</p>
+> Delete
+<ul><li>a|d</li></ul>
+
+# range 13
+<p>a[b<br>c]d</p>
+> Delete
+<p>a|d</p>
+
+# range 14
+<p>a [b] c</p>
+> Delete
+<p>a&nbsp;| c</p>
+
+# range 15
+<p>a[ b ]c</p>
+> Delete
+<p>a|c</p>
+
+# range 16
+<p>[a ]b</p>
+> Delete
+<p>|b</p>
+
+# range 17
+<p>a[ b]</p>
+> Delete
+<p>a|</p>
+
+# range 18
+<p>a<b>[b]</b>c</p>
+> Delete
+<p>a|c</p>
+> 'x
+<p>a<b>x|</b>c</p>
+
+# range 19
+<p>a<b>b[c</b>d]e</p>
+> Delete
+<p>a<b>b|</b>e</p>
+> 'x
+<p>a<b>bx|</b>e</p>
+
+# range 20
+<p>a[b<b>c]d</b>e</p>
+> Delete
+<p>a|<b>d</b>e</p>
+> 'x
+<p>ax|<b>d</b>e</p>
+
+# range 21
+<h1>a[b</h1><p>c]d</p>
+> Delete
+<h1>a|<span style="font-size: 20px; font-weight: normal;">d</span></h1>
+
+# range 22
+<p>a[b</p><h1>c]d</h1>
+> Delete
+<p>a|d</p>
+
+# range 23
+[ab<br>cd]
+> Delete
+|<br>
+> 'x
+x|
+
+# range 24
+[<p>ab</p>]
+> Delete
+<p>|<br></p>
+> 'x
+<p>x|</p>
+
+# range 25
+<div>[ab]</div>cd
+> Delete
+<div>|<br></div>cd
+
+# range 26
+<p>a[b</p><p><b>c]d</b></p>
+> Delete
+<p>a|<b>d</b></p>
+
+# range 27
+<p>x</p>[<p>ab</p>]<p>y</p>
+> Delete
+<p>x</p><p>|y</p>
+
+# range 28
+<table><tbody><tr><td>a[b</td><td>c]d</td></tr></tbody></table>
+> Delete
+<table><tbody><tr><td>a|</td><td>d</td></tr></tbody></table>
+
+# range 29
+<table><tbody><tr><td>a[b</td></tr><tr><td>c]d</td></tr></tbody></table>
+> Delete
+<table><tbody><tr><td>a|</td></tr><tr><td>d</td></tr></tbody></table>
+
+# range 30
+<p>x[y</p><table><tbody><tr><td>a]b</td></tr></tbody></table>
+> Delete
+<p>x|</p><table><tbody><tr><td>b</td></tr></tbody></table>

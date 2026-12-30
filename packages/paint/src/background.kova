@@ -1,0 +1,791 @@
+// Backgrounds and masks: Blink's `BoxPainterBase::PaintFillLayers` and `BackgroundImageGeometry`.
+
+import css
+import gfx
+import gfx::raster
+import layout
+import std
+import std::math
+
+// How the colours under a rounded border are kept from showing at its edge.
+enum Bleed implements std::Equality {
+    None,
+    // The background ends under the middle of the border.
+    Shrink,
+    // All of the box is a layer, cut once.
+    ClipLayer,
+}
+
+// One box, or one part of an inline box, with a background.
+struct Ground {
+    box: layout::Rect,
+    sides: Sides,
+    // Border and padding widths in 1/64 px: top, right, bottom, left.
+    border: [4]i32,
+    padding: [4]i32,
+    bleed: Bleed,
+    // Where images are measured from, when that isn't `box`: the parts of an inline box side by
+    // side.
+    whole: layout::Rect,
+    // The viewport, where `background-attachment: fixed` counts.
+    view: ?layout::Rect,
+    // The root's background covers the canvas, `box`.
+    root: bool,
+    // What the border leaves out, behind the legend of a `fieldset`.
+    gap: layout::Rect,
+    // The layers of a mask: no border lies above them.
+    mask: bool,
+    // What cuts layers with `background-clip: text`.
+    text: TextOf,
+    // What is in the box and its borders around that, for `background-attachment: local`.
+    scrolled: ?layout::Rect = null,
+}
+
+// Where the tiles of an image lie.
+struct Tiling {
+    // What is painted.
+    area: layout::Rect,
+    // The corner of a tile.
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    space_x: i32,
+    space_y: i32,
+    // The size of what is painted before it is moved to whole px.
+    raw_w: i32,
+    raw_h: i32,
+}
+
+fn contracted(box: layout::Rect, by: [4]i32) layout::Rect {
+    return layout::Rect{
+        x: box.x + by[3],
+        y: box.y + by[0],
+        w: layout::not_negative(box.w - by[1] - by[3]),
+        h: layout::not_negative(box.h - by[0] - by[2]),
+    }
+}
+
+fn snapped_box(box: layout::Rect) layout::Rect {
+    let x: i32 = layout::round_px(box.x)
+    let y: i32 = layout::round_px(box.y)
+    return layout::Rect{
+        x: x * 64,
+        y: y * 64,
+        w: layout::round_px((box.x & 63) + box.w) * 64 - layout::round_px(box.x & 63) * 64,
+        h: layout::round_px((box.y & 63) + box.h) * 64 - layout::round_px(box.y & 63) * 64,
+    }
+}
+
+fn sum_of(a: [4]i32, b: [4]i32) [4]i32 {
+    return [a[0] + b[0], a[1] + b[1], a[2] + b[2], a[3] + b[3]]
+}
+
+fn (g: Ground).area_of(area: css::BoxArea) layout::Rect {
+    if g.root {
+        return g.whole
+    }
+    match area {
+        css::BoxArea.PaddingBox => return contracted(g.whole, g.border)
+        css::BoxArea.ContentBox, css::BoxArea.FillBox => {
+            return contracted(g.whole, sum_of(g.border, g.padding))
+        }
+        _ => return g.whole
+    }
+}
+
+fn whole_rest(value: i32, by: i32) i32 {
+    if by == 0 {
+        return 0
+    }
+    let rest: i32 = value % by
+    if rest < 0 {
+        return rest + by
+    }
+    return rest
+}
+
+struct TileSize {
+    w: i32,
+    h: i32,
+}
+
+// A picture's own size in px.
+struct Size {
+    w: f32,
+    h: f32,
+}
+
+// `CalculateFillTileSize`
+fn tile_size(
+    t: css::StyleTables,
+    l: css::BackgroundLayer,
+    natural: layout::Natural,
+    exact_area: layout::Rect,
+    whole_area: layout::Rect,
+) TileSize {
+    let has_ratio: bool = natural.ratio_w > 0 && natural.ratio_h > 0
+    let all = TileSize{ w: whole_area.w, h: whole_area.h }
+    if l.size != css::BackgroundSize.Explicit {
+        if !has_ratio {
+            return all
+        }
+        let down: i32 = scaled(all.w, natural.ratio_h, natural.ratio_w)
+        if l.size == css::BackgroundSize.Contain {
+            // The side that doesn't fill the area is of whole px.
+            if down > all.h {
+                let across: i32 = scaled(all.h, natural.ratio_w, natural.ratio_h)
+                return TileSize{ w: layout::imax(1, layout::round_px(across)) * 64, h: all.h }
+            }
+            if down == all.h {
+                return all
+            }
+            return TileSize{ w: all.w, h: layout::imax(1, layout::round_px(down)) * 64 }
+        }
+        if down < all.h {
+            let across: i32 = scaled(all.h, natural.ratio_w, natural.ratio_h)
+            return TileSize{ w: layout::imax(64, across), h: all.h }
+        }
+        return TileSize{ w: all.w, h: layout::imax(64, down) }
+    }
+    var area = TileSize{ w: exact_area.w, h: exact_area.h }
+    if natural == NO_NATURAL {
+        area = all
+    }
+    let w: ?f32 = t.resolve(l.width, px(area.w))
+    let h: ?f32 = t.resolve(l.height, px(area.h))
+    if w == null && h == null {
+        return concrete_size(natural, area)
+    }
+    var out: TileSize = area
+    if w != null {
+        out.w = layout::lu(math::max(w, 0.0))
+    }
+    if h != null {
+        out.h = layout::lu(math::max(h, 0.0))
+    }
+    if w == null {
+        if has_ratio {
+            out.w = scaled(out.h, natural.ratio_w, natural.ratio_h)
+            if natural.ratio_w >= 64 {
+                out.w = layout::imax(out.w, 64)
+            }
+        } else if natural.w != layout::NONE {
+            out.w = natural.w
+        }
+    } else if h == null {
+        if has_ratio {
+            out.h = scaled(out.w, natural.ratio_h, natural.ratio_w)
+            if natural.ratio_h >= 64 {
+                out.h = layout::imax(out.h, 64)
+            }
+        } else if natural.h != layout::NONE {
+            out.h = natural.h
+        }
+    }
+    return out
+}
+
+// One axis of `CalculateRepeatAndPosition`: where the tiles are and what of the area they cover.
+struct Axis {
+    from: i32,
+    size: i32,
+    raw_size: i32,
+    tile_at: i32,
+    tile: i32,
+    space: i32,
+}
+
+fn place_axis(
+    t: css::StyleTables,
+    repeat: css::ImageRepeat,
+    position: css::Length,
+    // The painted area and the positioning area, on this axis.
+    dest_at: i32,
+    dest_size: i32,
+    // The painted area before it is moved to whole px.
+    raw_at: i32,
+    raw_size: i32,
+    at: i32,
+    size: i32,
+    whole_at: i32,
+    whole_size: i32,
+    tile: i32,
+) Axis {
+    let free: i32 = size - tile
+    if tile <= 0 {
+        return Axis{ from: dest_at, size: 0, raw_size: 0, tile_at: 0, tile: 0, space: 0 }
+    }
+    // Tiles are counted from the painted area on whole px, as far as they are from it on fractions.
+    let offset: i32 = at - raw_at + layout::lu(t.resolve_or_zero(position, px(free)))
+    if repeat == css::ImageRepeat.Space {
+        let count: i32 = whole_size / tile
+        if count > 1 {
+            let space: i32 = (whole_size - count * tile) / (count - 1)
+            return Axis{
+                from: dest_at,
+                size: dest_size,
+                raw_size: raw_size,
+                tile_at: whole_at,
+                tile: tile,
+                space: space,
+            }
+        }
+    } else if repeat != css::ImageRepeat.NoRepeat {
+        return Axis{
+            from: dest_at,
+            size: dest_size,
+            raw_size: raw_size,
+            tile_at: dest_at + offset,
+            tile: tile,
+            space: 0,
+        }
+    }
+    if offset > 0 {
+        let start: i32 = raw_at + offset
+        let first: i32 = layout::round_px(start) * 64
+        return Axis{
+            from: first,
+            // The width is rounded on its own, wherever it begins.
+            size: layout::round_px(tile) * 64,
+            raw_size: layout::imin(tile, raw_size - offset),
+            tile_at: first,
+            tile: tile,
+            space: 0,
+        }
+    }
+    return Axis{
+        from: dest_at,
+        size: layout::not_negative(layout::round_px(tile + offset) * 64),
+        raw_size: layout::imin(tile + offset, raw_size),
+        tile_at: dest_at + offset,
+        tile: tile,
+        space: 0,
+    }
+}
+
+fn tiling_of(
+    t: css::StyleTables,
+    l: css::BackgroundLayer,
+    natural: layout::Natural,
+    g: Ground,
+    raw: layout::Rect,
+) Tiling {
+    let dest: layout::Rect = snapped_box(raw)
+    var area: layout::Rect = g.area_of(l.origin)
+    let view: ?layout::Rect = g.view
+    if l.attachment == css::Attachment.Fixed && view != null {
+        area = view
+    }
+    let whole: layout::Rect = snapped_box(area)
+    var size: TileSize = tile_size(t, l, natural, area, whole)
+    let first: TileSize = size
+    if l.repeat_x == css::ImageRepeat.Round && whole.w > 0 && size.w > 0 {
+        let count: i32 = layout::imax(1, i32(math::round(f64(whole.w) / f64(size.w))))
+        let w: i32 = whole.w / count
+        if (
+            l.height == css::Length.Auto
+            && l.repeat_y != css::ImageRepeat.Round
+            && l.size == css::BackgroundSize.Explicit
+        ) {
+            size.h = i32(i64(first.h) * i64(w) / i64(first.w))
+        }
+        size.w = w
+    }
+    if l.repeat_y == css::ImageRepeat.Round && whole.h > 0 && size.h > 0 {
+        let count: i32 = layout::imax(1, i32(math::round(f64(whole.h) / f64(size.h))))
+        let h: i32 = whole.h / count
+        if (
+            l.width == css::Length.Auto
+            && l.repeat_x != css::ImageRepeat.Round
+            && l.size == css::BackgroundSize.Explicit
+        ) {
+            size.w = i32(i64(first.w) * i64(h) / i64(first.h))
+        }
+        size.h = h
+    }
+    let x: Axis = place_axis(
+        t,
+        l.repeat_x,
+        l.position_x,
+        dest.x,
+        dest.w,
+        raw.x,
+        raw.w,
+        area.x,
+        area.w,
+        whole.x,
+        whole.w,
+        size.w,
+    )
+    let y: Axis = place_axis(
+        t,
+        l.repeat_y,
+        l.position_y,
+        dest.y,
+        dest.h,
+        raw.y,
+        raw.h,
+        area.y,
+        area.h,
+        whole.y,
+        whole.h,
+        size.h,
+    )
+    var out = Tiling{
+        area: layout::Rect{ x: x.from, y: y.from, w: x.size, h: y.size },
+        x: x.tile_at,
+        y: y.tile_at,
+        w: x.tile,
+        h: y.tile,
+        space_x: x.space,
+        space_y: y.space,
+        raw_w: x.raw_size,
+        raw_h: y.raw_size,
+    }
+    out.area = snapped_box(overlap(out.area, dest))
+    return out
+}
+
+fn overlap(a: layout::Rect, b: layout::Rect) layout::Rect {
+    let x: i32 = layout::imax(a.x, b.x)
+    let y: i32 = layout::imax(a.y, b.y)
+    return layout::Rect{
+        x: x,
+        y: y,
+        w: layout::not_negative(-layout::imax(-(a.x + a.w), -(b.x + b.w)) - x),
+        h: layout::not_negative(-layout::imax(-(a.y + a.h), -(b.y + b.h)) - y),
+    }
+}
+
+fn rect_of(box: layout::Rect) raster::Rect {
+    return exact(box.x, box.y, box.w, box.h)
+}
+
+fn (r: mut Recorder)->background(
+    page: Page,
+    source: layout::StyleSource,
+    s: css::Style,
+    ground: Ground,
+) {
+    let t: css::StyleTables = source.tables()
+    let layers: css::Backgrounds = t.backgrounds[usize(s.background)]
+    let count: usize = layers.layers.len()
+    let color: gfx::Color = color_of(s.background_color)
+    if count == 0 {
+        r->ground_color(t, s, ground, css::BoxArea.BorderBox, color)
+        return
+    }
+    var blends: bool = false
+    for l in layers.layers {
+        blends = blends || l.blend_mode != 0
+    }
+    if blends {
+        r->begin_layer(1.0, gfx::Blend.SourceOver)
+    }
+    for i in 0..<count {
+        let at: usize = count - 1 - i
+        let l: css::BackgroundLayer = layers.layers[at]
+        var blend: gfx::Blend = blend_mode(l.blend_mode)
+        // The canvas has no text of its own.
+        let is_cut: bool = (
+            l.clip == css::BoxArea.Text
+            && !ground.root
+            && (l.image != 0 || (i == 0 && color.a > 0.0))
+        )
+        if is_cut {
+            // `PaintFillLayerTextFillBox`: what is cut out mixes as a whole.
+            r->begin_text_ground(ground, blend)
+            blend = gfx::Blend.SourceOver
+        }
+        let paint: gfx::Color
+        if i == 0 {
+            paint = color
+        } else {
+            paint = faded(color, 0.0)
+        }
+        let scrolled: ?layout::Rect = ground.scrolled
+        if scrolled != null && l.attachment == css::Attachment.Local {
+            r->scrolled_ground(page, source, s, ground, scrolled, l, paint, blend)
+        } else {
+            r->ground_color(t, s, ground, l.clip, paint)
+            if l.image != 0 {
+                r->ground_image(page, source, s, ground, l, blend)
+            }
+        }
+        if is_cut {
+            r->keep_text(page, source, ground)
+        }
+    }
+    if blends {
+        r->restore()
+    }
+}
+
+// The rounded edge that cuts what a layer paints: the box `clip` names, moved in when the border
+// hides it.
+fn (g: Ground).clip_round(
+    t: css::StyleTables,
+    s: css::Style,
+    clip: css::BoxArea,
+) raster::RoundRect {
+    match clip {
+        css::BoxArea.PaddingBox => return moved_round(t, s, g.box, g.border, g.sides)
+        css::BoxArea.ContentBox, css::BoxArea.FillBox => {
+            return moved_round(t, s, g.box, sum_of(g.border, g.padding), g.sides)
+        }
+        _ => {}
+    }
+    var out: raster::RoundRect = border_round(t, s, g.box, g.sides)
+    if g.bleed != Bleed.Shrink {
+        return out
+    }
+    var part: f32 = 0.5
+    for e in border_edges(s, g.sides) {
+        if e.style == css::BorderStyle.Double {
+            part = 1.0 / 6.0
+        }
+    }
+    let by: [4]f32 = [
+        px(g.border[0]) * part,
+        px(g.border[1]) * part,
+        px(g.border[2]) * part,
+        px(g.border[3]) * part,
+    ]
+    out.rect.top += by[0]
+    out.rect.right -= by[1]
+    out.rect.bottom -= by[2]
+    out.rect.left += by[3]
+    let across: [4]f32 = [by[3], by[1], by[1], by[3]]
+    let down: [4]f32 = [by[0], by[0], by[2], by[2]]
+    for i in 0..<4 {
+        out.x[i] = math::max(out.x[i] - across[i], 0.0)
+        out.y[i] = math::max(out.y[i] - down[i], 0.0)
+    }
+    return out
+}
+
+// The widths of the sides whose border hides all that is under it: images aren't painted there.
+fn (g: Ground).hidden_under(s: css::Style) [4]i32 {
+    var out: [4]i32 = [0, 0, 0, 0]
+    if s.border_image != 0 || g.mask {
+        return out
+    }
+    let styles: [4]css::BorderStyle = [
+        s.border_top_style,
+        s.border_right_style,
+        s.border_bottom_style,
+        s.border_left_style,
+    ]
+    let alphas: [4]f32 = [
+        s.border_top_color.a,
+        s.border_right_color.a,
+        s.border_bottom_color.a,
+        s.border_left_color.a,
+    ]
+    for i in 0..<4 {
+        let has_holes: bool = (
+            styles[i] == css::BorderStyle.Dotted || styles[i] == css::BorderStyle.Dashed
+        )
+        if alphas[i] >= 1.0 && !has_holes {
+            out[i] = g.border[i]
+        }
+    }
+    return out
+}
+
+// Whether the corners of a background are cut by this layer itself.
+fn (g: Ground).is_rounded(s: css::Style, clip: css::BoxArea) bool {
+    let is_whole: bool = (
+        clip != css::BoxArea.PaddingBox
+        && clip != css::BoxArea.ContentBox
+        && clip != css::BoxArea.FillBox
+        && clip != css::BoxArea.Text
+    )
+    return has_radius(s) && !g.root && !(is_whole && g.bleed == Bleed.ClipLayer)
+}
+
+fn (r: mut Recorder)->ground_color(
+    t: css::StyleTables,
+    s: css::Style,
+    g: Ground,
+    clip: css::BoxArea,
+    color: gfx::Color,
+) {
+    if color.a <= 0.0 {
+        return
+    }
+    if g.root {
+        r->fill(rect_of(g.box), color)
+        return
+    }
+    if (
+        color.a >= 1.0
+        && clip != css::BoxArea.Text
+        && !has_outer_shadow(t, s)
+        && g.bleed != Bleed.ClipLayer
+    ) {
+        r->covers(core_of(g.clip_round(t, s, clip)))
+    }
+    if g.is_rounded(s, clip) {
+        let edge: raster::RoundRect = g.clip_round(t, s, clip)
+        if has_room(edge) {
+            r->fill_round(edge, color, 0)
+            return
+        }
+        r->save()
+        r->clip_to_corners(edge, rect_of(g.box))
+        r->fill(edge.rect, color)
+        r->restore()
+        return
+    }
+    match clip {
+        css::BoxArea.PaddingBox => r->fill(rect_of(snapped_box(contracted(g.box, g.border))), color)
+        css::BoxArea.ContentBox, css::BoxArea.FillBox => {
+            let inner: layout::Rect = contracted(g.box, sum_of(g.border, g.padding))
+            r->fill(rect_of(snapped_box(inner)), color)
+        }
+        _ => r->fill(snapped(g.box.x, g.box.y, g.box.w, g.box.h), color)
+    }
+}
+
+fn (r: mut Recorder)->ground_image(
+    page: Page,
+    source: layout::StyleSource,
+    s: css::Style,
+    g: Ground,
+    l: css::BackgroundLayer,
+    blend: gfx::Blend,
+) {
+    let t: css::StyleTables = source.tables()
+    let dest: layout::Rect
+    if !g.root {
+        match l.clip {
+            css::BoxArea.PaddingBox => dest = contracted(g.box, g.border)
+            css::BoxArea.ContentBox, css::BoxArea.FillBox => {
+                dest = contracted(g.box, sum_of(g.border, g.padding))
+            }
+            _ => dest = contracted(g.box, g.hidden_under(s))
+        }
+    } else {
+        dest = g.box
+    }
+    var picture: Picture = page.picture_of(source, l.image)
+    if picture.kind == PictureKind.None {
+        return
+    }
+    var tiles: Tiling = tiling_of(t, l, picture.natural, g, dest)
+    if tiles.area.w <= 0 || tiles.area.h <= 0 || tiles.w <= 0 || tiles.h <= 0 {
+        return
+    }
+    if (
+        picture.kind == PictureKind.Drawing
+        && (layout::round_px(tiles.w) == 0 || layout::round_px(tiles.h) == 0)
+    ) {
+        // A drawing is made for whole px, and there are none.
+        return
+    }
+    r->fit(page, mut picture, tiles.w, tiles.h)
+    let rounded: bool = g.is_rounded(s, l.clip)
+    var shape = raster::RoundRect.plain(rect_of(tiles.area))
+    var clips: bool = false
+    if rounded {
+        let edge: raster::RoundRect = g.clip_round(t, s, l.clip)
+        let all: layout::Rect = snapped_box(dest)
+        let covers: bool = (
+            tiles.w >= tiles.area.w
+            && tiles.h >= tiles.area.h
+            && tiles.area.w >= all.w
+            && tiles.area.h >= all.h
+        )
+        if !has_room(edge) {
+            clips = true
+            r->save()
+            r->clip_to_corners(edge, rect_of(g.box))
+        } else if covers && l.clip != css::BoxArea.ContentBox {
+            // One tile covers it all: a round shape filled with the image, no clip. It counts from
+            // whole px on.
+            shape = edge
+            tiles.raw_w = tiles.area.w
+            tiles.raw_h = tiles.area.h
+        } else {
+            clips = true
+            r->save()
+            r->clip_to_round(edge)
+        }
+    }
+    r->paint_tiles(source, picture, tiles, shape, blend, s.image_pixelated)
+    if clips {
+        r->restore()
+    }
+}
+
+// Puts the drawing for a size in the place of the one an image has.
+fn (r: mut Recorder)->fit(page: Page, picture: mut Picture, w: i32, h: i32) {
+    if picture.kind == PictureKind.Drawing {
+        picture.id = r->fitting(page, picture.id, w, h)
+        let d: Drawing = page.state.drawings[usize(picture.id)]
+        picture.size = d.shown_area()
+    }
+}
+
+// Fills `shape` with a picture's tiles.
+fn (r: mut Recorder)->paint_tiles(
+    source: layout::StyleSource,
+    picture: Picture,
+    tiles: Tiling,
+    shape: raster::RoundRect,
+    blend: gfx::Blend,
+    pixelated: bool,
+) {
+    let t: css::StyleTables = source.tables()
+    let step_x: i32 = tiles.w + tiles.space_x
+    let step_y: i32 = tiles.h + tiles.space_y
+    // The tile over the area's corner.
+    let x: i32 = tiles.area.x - whole_rest(tiles.area.x - tiles.x, step_x)
+    let y: i32 = tiles.area.y - whole_rest(tiles.area.y - tiles.y, step_y)
+    let alone: bool = (
+        x + tiles.w >= tiles.area.x + tiles.raw_w && y + tiles.h >= tiles.area.y + tiles.raw_h
+    )
+    if picture.kind != PictureKind.Gradient && alone {
+        r->one_tile(picture, tiles, x, y, shape, blend, pixelated)
+        return
+    }
+    if picture.kind == PictureKind.Gradient && alone {
+        let g: css::Gradient = gradient_of(t, picture.id)
+        let id: u32 = r.list->gradient(gradient_for(t, g, px(x), px(y), px(tiles.w), px(tiles.h)))
+        let from: usize = r.list.marks.len()
+        var filled: raster::RoundRect = shape
+        if shape.is_plain() {
+            // The image isn't stretched over whole px: its last ones are covered in part.
+            filled.rect.right = math::min(shape.rect.right, px(x + tiles.w))
+            filled.rect.bottom = math::min(shape.rect.bottom, px(y + tiles.h))
+        }
+        r->fill_round(filled, gfx::BLACK, id)
+        if from < r.list.marks.len() {
+            r.list.marks[from].blend = blend
+        }
+        if filled.is_plain() && blend == gfx::Blend.SourceOver && r.list.is_solid(id) {
+            r->shades(filled.rect)
+        }
+        return
+    }
+    // A tile that is as large as the area but for the rounding fills it, so that no line of the
+    // next one is seen.
+    let w: i32 = near_size(tiles.w, tiles.area.w)
+    let h: i32 = near_size(tiles.h, tiles.area.h)
+    var run = TileRun{
+        picture: picture.id,
+        gradient: 0,
+        source: picture.in_px(
+            raster::Rect{ left: 0.0, top: 0.0, right: picture.size.w, bottom: picture.size.h },
+        ),
+        x: px(x),
+        y: px(y),
+        width: px(w),
+        height: px(h),
+        step_x: px(w + tiles.space_x),
+        step_y: px(h + tiles.space_y),
+        quality: u32(pixelated),
+        is_drawing: picture.kind == PictureKind.Drawing,
+        path: 0,
+        stroke: 0,
+    }
+    if picture.kind == PictureKind.Gradient {
+        let g: css::Gradient = gradient_of(t, picture.id)
+        run.gradient = r.list->gradient(gradient_for(t, g, 0.0, 0.0, px(tiles.w), px(tiles.h)))
+        run.picture = 0
+        run.source = raster::Rect{ left: 0.0, top: 0.0, right: px(tiles.w), bottom: px(tiles.h) }
+    }
+    r.list.tiles->push(run)
+    var m: Mark = MarkKind.Tiles.plain_mark()
+    m.a = u32(r.list.tiles.len() - 1)
+    m.rect = shape.rect
+    m.bounds = shape.rect
+    m.blend = blend
+    if !shape.is_plain() {
+        m.b = r.list->round(shape) + 1
+    }
+    r.list.marks->push(m)
+}
+
+fn near_size(tile: i32, area: i32) i32 {
+    if layout::imax(tile - area, area - tile) <= 32 {
+        return area
+    }
+    return tile
+}
+
+// `OptimizeToSingleTileDraw`: the part of a picture that is seen.
+fn (r: mut Recorder)->one_tile(
+    picture: Picture,
+    tiles: Tiling,
+    x: i32,
+    y: i32,
+    shape: raster::RoundRect,
+    blend: gfx::Blend,
+    pixelated: bool,
+) {
+    let across: f32 = px(tiles.w) / picture.size.w
+    let down: f32 = px(tiles.h) / picture.size.h
+    let left: f32 = px(tiles.area.x - x) / across
+    let top: f32 = px(tiles.area.y - y) / down
+    let from: raster::Rect = near_whole(
+        raster::Rect{
+            left: left,
+            top: top,
+            right: left + px(tiles.raw_w) / across,
+            bottom: top + px(tiles.raw_h) / down,
+        },
+    )
+    let cuts: bool = !shape.is_plain()
+    let layered: bool = blend != gfx::Blend.SourceOver
+    if cuts || layered {
+        r->save()
+    }
+    if cuts {
+        r->clip_to_round(shape)
+    }
+    if layered {
+        r->begin_layer(1.0, blend)
+    }
+    if picture.kind == PictureKind.Drawing {
+        r->inner_page(picture.id, from, shape.rect, true)
+    } else {
+        r->picture(picture.id, picture.in_px(from), shape.rect, pixelated)
+    }
+    if layered {
+        r->restore()
+    }
+    if cuts || layered {
+        r->restore()
+    }
+}
+
+// A part that is off whole px only by roundings.
+fn near_whole(r: raster::Rect) raster::Rect {
+    let to = raster::Rect{
+        left: math::round(r.left),
+        top: math::round(r.top),
+        right: math::round(r.right),
+        bottom: math::round(r.bottom),
+    }
+    let most_off: f32 = 1.0 / 64.0
+    if (
+        math::abs(to.left - r.left) <= most_off
+        && math::abs(to.top - r.top) <= most_off
+        && math::abs(to.right - r.right) <= most_off
+        && math::abs(to.bottom - r.bottom) <= most_off
+    ) {
+        return to
+    }
+    return r
+}
+
+fn gradient_of(t: css::StyleTables, image: u32) css::Gradient in t {
+    let of: css::Image = t.images[usize(image)]
+    match of {
+        css::Image.Gradient => return of.gradient
+        _ => panic("no gradient")
+    }
+}

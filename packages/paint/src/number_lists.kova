@@ -1,0 +1,123 @@
+// Lists of numbers in attributes: `points`, `viewBox`, `x` of text and the like. Read as far as the
+// text is right, as SVG asks.
+
+import std::math
+
+struct DataReader {
+    at: usize,
+}
+
+fn is_blank(b: u8) bool {
+    return b == ' ' || b == '\n' || b == '\t' || b == '\r' || b == '\x0C'
+}
+
+fn (p: mut DataReader)->skip_blanks(text: String) {
+    for p.at < text.len() && is_blank(text[p.at]) {
+        p.at += 1
+    }
+}
+
+fn (p: mut DataReader)->skip_comma(text: String) {
+    p->skip_blanks(text)
+    if p.at < text.len() && text[p.at] == ',' {
+        p.at += 1
+        p->skip_blanks(text)
+    }
+}
+
+fn is_digit(text: String, at: usize) bool {
+    return at < text.len() && text[at] >= '0' && text[at] <= '9'
+}
+
+fn (p: mut DataReader)->number(text: String) ?f32 {
+    p->skip_comma(text)
+    let start: usize = p.at
+    var at: usize = start
+    if at < text.len() && (text[at] == '+' || text[at] == '-') {
+        at += 1
+    }
+    var digits: usize = 0
+    for is_digit(text, at) {
+        at += 1
+        digits += 1
+    }
+    if at < text.len() && text[at] == '.' {
+        at += 1
+        for is_digit(text, at) {
+            at += 1
+            digits += 1
+        }
+    }
+    if digits == 0 {
+        return null
+    }
+    if at < text.len() && (text[at] == 'e' || text[at] == 'E') {
+        var after: usize = at + 1
+        if after < text.len() && (text[after] == '+' || text[after] == '-') {
+            after += 1
+        }
+        if is_digit(text, after) {
+            for is_digit(text, after) {
+                after += 1
+            }
+            at = after
+        }
+    }
+    p.at = at
+    return read_number(text[start..<at])
+}
+
+// The parser of numbers knows no `+5`, `.5` or `5.`.
+fn read_number(text: String) ?f32 {
+    var value: f64 = 0.0
+    var scale: f64 = 1.0
+    var at: usize = 0
+    let negative: bool
+    if text[0] == '-' || text[0] == '+' {
+        negative = text[0] == '-'
+        at = 1
+    } else {
+        negative = false
+    }
+    var digits: usize = 0
+    for is_digit(text, at) {
+        value = value * 10.0 + f64(text[at] - '0')
+        at += 1
+        digits += 1
+    }
+    if at < text.len() && text[at] == '.' {
+        at += 1
+        for is_digit(text, at) {
+            if digits < 18 {
+                value = value * 10.0 + f64(text[at] - '0')
+                scale *= 10.0
+            }
+            at += 1
+            digits += 1
+        }
+    }
+    value /= scale
+    if at < text.len() {
+        at += 1
+        let down: bool
+        if text[at] == '-' || text[at] == '+' {
+            down = text[at] == '-'
+            at += 1
+        } else {
+            down = false
+        }
+        var power: f64 = 0.0
+        for is_digit(text, at) {
+            power = math::min(power * 10.0 + f64(text[at] - '0'), 400.0)
+            at += 1
+        }
+        if down {
+            power = -power
+        }
+        value *= math::pow(10.0, power)
+    }
+    if negative {
+        value = -value
+    }
+    return f32.checked(value)
+}

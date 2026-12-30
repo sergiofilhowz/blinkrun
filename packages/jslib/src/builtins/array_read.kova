@@ -1,0 +1,431 @@
+import jsvm
+import std::math
+
+// The methods of `Array.prototype` that read without calling back.
+
+fn array_at(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = try this_object(mut vm, mut host, args)
+    let length: f64 = try length_of(mut vm, mut host, o)
+    var k: f64 = try vm->to_integer(mut host, vm.arg(args, 0))
+    if k < 0.0 {
+        k += length
+    }
+    if k < 0.0 || k >= length {
+        return UNDEFINED
+    }
+    return try item_at(mut vm, mut host, o, k)
+}
+
+// `IsConcatSpreadable`.
+fn is_spreadable(vm: mut Vm, host: mut Host, v: Value) bool!Thrown {
+    if !v.is_object() {
+        return false
+    }
+    let s: Value = try vm->get(mut host, v, S_IS_CONCAT_SPREADABLE)
+    if !s.is_undefined() {
+        return vm.truthy(s)
+    }
+    return try is_array_like_array(mut vm, v)
+}
+
+fn array_concat(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = try this_object_of(mut vm, mut host, args, "Array.prototype.concat")
+    let c: Value = try array_species(mut vm, mut host, o)
+    var out = List<Value>.new()
+    let result: Value
+    if c.is_undefined() {
+        result = UNDEFINED
+    } else {
+        result = try vm->construct(mut host, c, [jsvm::Value.int(0)])
+    }
+    var sparse: Value = result
+    var n: f64 = 0.0
+    for i in 0..=args.count {
+        let part: Value
+        if i == 0 {
+            part = o
+        } else {
+            part = vm.arg(args, i - 1)
+        }
+        if !(try is_spreadable(mut vm, mut host, part)) {
+            if n >= MAX_SAFE {
+                return vm->throw_type("Invalid array length")
+            }
+            if sparse.is_undefined() {
+                out->push(part)
+            } else {
+                try create_index(mut vm, mut host, sparse, n, part)
+            }
+            n += 1.0
+            continue
+        }
+        let length: f64 = try length_of(mut vm, mut host, part)
+        if n + length > MAX_SAFE {
+            return vm->throw_type("Invalid array length")
+        }
+        if sparse.is_undefined() && vm.packed_length(part) == null && length > 100000.0 {
+            // Too long to list its holes: go on in an array.
+            sparse = vm->array(out)
+        }
+        let full: ?u32 = vm.packed_length(part)
+        if sparse.is_undefined() && full != null && length == f64(full) {
+            for k in 0..<full {
+                out->push(vm.element(part, k))
+            }
+        } else if sparse.is_undefined() {
+            for k in 0..<u32(length) {
+                out->push(try item_or_hole(mut vm, mut host, part, f64(k)))
+            }
+        } else {
+            try copy_items(mut vm, mut host, part, length, sparse, n)
+        }
+        n += length
+    }
+    if sparse.is_undefined() {
+        return vm->array(out)
+    }
+    try vm->set(mut host, sparse, K_LENGTH, jsvm::Value.number(n))
+    return sparse
+}
+
+// Defines the elements of `from` on `to`, from index `at` on, holes left out.
+fn copy_items(vm: mut Vm, host: mut Host, from: Value, length: f64, to: Value, at: f64) !Thrown {
+    var k: f64 = 0.0
+    for k < length {
+        let item: Value = try item_or_hole(mut vm, mut host, from, k)
+        if !item.is_hole() {
+            try create_index(mut vm, mut host, to, at + k, item)
+        }
+        k += 1.0
+    }
+}
+
+fn array_slice(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = try this_object(mut vm, mut host, args)
+    let length: f64 = try length_of(mut vm, mut host, o)
+    let start: f64 = try relative_arg(mut vm, mut host, vm.arg(args, 0), length, 0.0)
+    let end: f64 = try relative_arg(mut vm, mut host, vm.arg(args, 1), length, length)
+    let count: f64 = math::max(end - start, 0.0)
+    let c: Value = try array_species(mut vm, mut host, o)
+    if c.is_undefined() {
+        let whole: ?u32 = vm.packed_length(o)
+        if whole != null && end <= f64(whole) {
+            return vm->array_range(o, u32(start), u32(start + count))
+        }
+    }
+    let result: Value
+    if c.is_undefined() {
+        result = try new_array(mut vm, count)
+    } else {
+        result = try vm->construct(mut host, c, [jsvm::Value.number(count)])
+    }
+    var k: f64 = start
+    var n: f64 = 0.0
+    for k < end {
+        let item: Value = try item_or_hole(mut vm, mut host, o, k)
+        if !item.is_hole() {
+            try create_index(mut vm, mut host, result, n, item)
+        }
+        k += 1.0
+        n += 1.0
+    }
+    try vm->set(mut host, result, K_LENGTH, jsvm::Value.number(n))
+    return result
+}
+
+// What `indexOf` compares by its bits alone: objects, symbols, booleans, `undefined`, `null`.
+fn is_bitwise(v: Value) bool {
+    return !v.is_number() && !v.is_string() && !v.is_bigint()
+}
+
+// The index of `x` in a packed array from `start` to before `end`, or `u32.MAX`.
+fn find_packed(vm: Vm, o: Value, x: Value, start: u32, end: u32) u32 {
+    if is_bitwise(x) {
+        for i in start..<end {
+            if vm.element(o, i) == x {
+                return i
+            }
+        }
+        return u32.MAX
+    }
+    if x.is_number() {
+        let n: f64 = x.as_number()
+        for i in start..<end {
+            let v: Value = vm.element(o, i)
+            if v.is_number() && v.as_number() == n {
+                return i
+            }
+        }
+        return u32.MAX
+    }
+    for i in start..<end {
+        if vm.strict_equals(vm.element(o, i), x) {
+            return i
+        }
+    }
+    return u32.MAX
+}
+
+fn array_index_of(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = try this_object(mut vm, mut host, args)
+    let length: f64 = try length_of(mut vm, mut host, o)
+    if length == 0.0 {
+        return jsvm::Value.int(-1)
+    }
+    let x: Value = vm.arg(args, 0)
+    var k: f64 = try relative_arg(mut vm, mut host, vm.arg(args, 1), length, 0.0)
+    for k < length {
+        let count: ?u32 = vm.packed_length(o)
+        if count != null && k < f64(count) {
+            let end: u32 = math::min(count, u32(math::min(length, INDEX_LIMIT)))
+            let at: u32 = find_packed(vm, o, x, u32(k), end)
+            if at != u32.MAX {
+                return jsvm::Value.count(usize(at))
+            }
+            k = f64(end)
+            continue
+        }
+        let item: Value = try item_or_hole(mut vm, mut host, o, k)
+        if !item.is_hole() && vm.strict_equals(item, x) {
+            return jsvm::Value.number(k)
+        }
+        k += 1.0
+    }
+    return jsvm::Value.int(-1)
+}
+
+fn array_last_index_of(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = try this_object(mut vm, mut host, args)
+    let length: f64 = try length_of(mut vm, mut host, o)
+    if length == 0.0 {
+        return jsvm::Value.int(-1)
+    }
+    var k: f64 = length - 1.0
+    if args.count > 1 {
+        let n: f64 = try vm->to_integer(mut host, vm.arg(args, 1))
+        if n < 0.0 {
+            k = length + n
+        } else {
+            k = math::min(n, length - 1.0)
+        }
+    }
+    let x: Value = vm.arg(args, 0)
+    for k >= 0.0 {
+        let item: Value = try item_or_hole(mut vm, mut host, o, k)
+        if !item.is_hole() && vm.strict_equals(item, x) {
+            return jsvm::Value.number(k)
+        }
+        k -= 1.0
+    }
+    return jsvm::Value.int(-1)
+}
+
+fn array_includes(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = try this_object(mut vm, mut host, args)
+    let length: f64 = try length_of(mut vm, mut host, o)
+    if length == 0.0 {
+        return FALSE
+    }
+    let x: Value = vm.arg(args, 0)
+    var k: f64 = try relative_arg(mut vm, mut host, vm.arg(args, 1), length, 0.0)
+    let is_nan: bool = x.is_number() && math::is_nan(x.as_number())
+    for k < length {
+        let count: ?u32 = vm.packed_length(o)
+        if count != null && k < f64(count) && !is_nan {
+            let end: u32 = math::min(count, u32(math::min(length, INDEX_LIMIT)))
+            if find_packed(vm, o, x, u32(k), end) != u32.MAX {
+                return TRUE
+            }
+            k = f64(end)
+            continue
+        }
+        let item: Value = try item_at(mut vm, mut host, o, k)
+        if vm.same_value_zero(item, x) {
+            return TRUE
+        }
+        k += 1.0
+    }
+    return FALSE
+}
+
+// Whether an array is being joined already; then it counts as empty.
+fn is_joining(vm: Vm, o: Value) bool {
+    for v in vm.library.joining {
+        if v == o {
+            return true
+        }
+    }
+    return false
+}
+
+fn array_join(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = try this_object(mut vm, mut host, args)
+    if is_joining(vm, o) {
+        return vm->string("")
+    }
+    vm.library.joining->push(o)
+    let r: Value!Thrown = join_items(mut vm, mut host, o, vm.arg(args, 0))
+    vm.library.joining->pop()
+    if r.error != null {
+        return r.error
+    }
+    return r
+}
+
+fn join_items(vm: mut Vm, host: mut Host, o: Value, sep: Value) Value!Thrown {
+    let length: f64 = try length_of(mut vm, mut host, o)
+    let separator: Value
+    if sep.is_undefined() {
+        separator = vm->string(",")
+    } else {
+        separator = try vm->to_string(mut host, sep)
+    }
+    let silent: bool = vm.string_length(separator) == 0
+    if length == 1.0 {
+        let only: Value = try item_at(mut vm, mut host, o, 0.0)
+        if only.is_string() {
+            return only
+        }
+    }
+    var out = Builder.new()
+    var k: f64 = 0.0
+    for k < length {
+        if k > 0.0 && !silent {
+            out->push_string(mut vm, separator)
+        }
+        let item: Value = try item_at(mut vm, mut host, o, k)
+        if !item.is_nullish() {
+            let s: Value = try vm->to_string(mut host, item)
+            out->push_string(mut vm, s)
+        }
+        if out.len() > LONGEST {
+            return vm->throw_range("Invalid string length")
+        }
+        k += 1.0
+    }
+    return try out.finish(mut vm)
+}
+
+fn array_to_string(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = try this_object(mut vm, mut host, args)
+    let f: Value = try vm->get(mut host, o, K_JOIN)
+    if vm.is_callable(f) {
+        return try vm->call(mut host, f, o, [])
+    }
+    let text: String = try class_text(mut vm, mut host, o)
+    return vm->string(text)
+}
+
+// `toLocaleString` of arrays and typed arrays; ICU's list pattern is not used, as in V8.
+fn array_to_locale_string(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = try this_object(mut vm, mut host, args)
+    if is_joining(vm, o) {
+        return vm->string("")
+    }
+    vm.library.joining->push(o)
+    let r: Value!Thrown = join_localized(mut vm, mut host, o, args)
+    vm.library.joining->pop()
+    if r.error != null {
+        return r.error
+    }
+    return r
+}
+
+pub fn join_localized(vm: mut Vm, host: mut Host, o: Value, args: Args) Value!Thrown {
+    let length: f64 = try length_of(mut vm, mut host, o)
+    let key: Key = name_key(mut vm, "toLocaleString")
+    var out = Builder.new()
+    var k: f64 = 0.0
+    for k < length {
+        if k > 0.0 {
+            out->push_ascii(",")
+        }
+        let item: Value = try item_at(mut vm, mut host, o, k)
+        if !item.is_nullish() {
+            let r: Value = try invoke(
+                mut vm,
+                mut host,
+                item,
+                key,
+                [vm.arg(args, 0), vm.arg(args, 1)],
+            )
+            let s: Value = try vm->to_string(mut host, r)
+            out->push_string(mut vm, s)
+        }
+        k += 1.0
+    }
+    return try out.finish(mut vm)
+}
+
+fn array_to_reversed(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = try this_object(mut vm, mut host, args)
+    let length: f64 = try length_of(mut vm, mut host, o)
+    if length > INDEX_LIMIT {
+        return wrong_length(mut vm)
+    }
+    var out = List<Value>.new()
+    for i in (0..<u32(length)).reversed() {
+        out->push(try item_at(mut vm, mut host, o, f64(i)))
+    }
+    return vm->array(out)
+}
+
+fn array_with(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = try this_object(mut vm, mut host, args)
+    let length: f64 = try length_of(mut vm, mut host, o)
+    let asked: f64 = try vm->to_integer(mut host, vm.arg(args, 0))
+    var at: f64 = asked
+    if at < 0.0 {
+        at += length
+    }
+    if at < 0.0 || at >= length {
+        return vm->throw_range("Invalid index : ${number_text(asked)}")
+    }
+    if length > INDEX_LIMIT {
+        return wrong_length(mut vm)
+    }
+    var out = List<Value>.new()
+    for i in 0..<u32(length) {
+        let k = f64(i)
+        if k == at {
+            out->push(vm.arg(args, 1))
+        } else {
+            out->push(try item_at(mut vm, mut host, o, k))
+        }
+    }
+    return vm->array(out)
+}
+
+fn array_to_spliced(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = try this_object(mut vm, mut host, args)
+    let length: f64 = try length_of(mut vm, mut host, o)
+    let start: f64 = try relative_arg(mut vm, mut host, vm.arg(args, 0), length, 0.0)
+    let skip: f64
+    if args.count == 0 {
+        skip = 0.0
+    } else if args.count == 1 {
+        skip = length - start
+    } else {
+        let n: f64 = try vm->to_integer(mut host, vm.arg(args, 1))
+        skip = math::min(math::max(n, 0.0), length - start)
+    }
+    let inserted: List<Value> = vm.args_from(args, 2)
+    let total: f64 = length + f64(inserted.len()) - skip
+    if total > MAX_SAFE {
+        return vm->throw_type("Invalid array length")
+    }
+    if total > INDEX_LIMIT {
+        return wrong_length(mut vm)
+    }
+    var out = List<Value>.new()
+    for i in 0..<u32(start) {
+        out->push(try item_at(mut vm, mut host, o, f64(i)))
+    }
+    out->append(own inserted)
+    var k: f64 = start + skip
+    for k < length {
+        out->push(try item_at(mut vm, mut host, o, k))
+        k += 1.0
+    }
+    return vm->array(out)
+}

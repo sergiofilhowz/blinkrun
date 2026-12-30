@@ -1,0 +1,305 @@
+// The tokens of a CSS selector as Playwright cuts them: css-syntax-3, with the text of each kept as
+// it was written.
+
+import std
+import text::utf16
+
+pub enum CssToken implements std::Equality {
+    End,
+    Space,
+    Ident,
+    Function,
+    AtKeyword,
+    Hash,
+    Text,
+    BadText,
+    Number,
+    Percentage,
+    Dimension,
+    Url,
+    Delimiter,  // `value` is the character
+    Match,  // ~= |= ^= $= *=
+    Colon,
+    Comma,
+    OpenSquare,
+    CloseSquare,
+    OpenParen,
+    CloseParen,
+    Unsupported,  // ; { } || <!-- -->
+}
+
+pub struct Token {
+    pub kind: CssToken,
+    pub from: usize,
+    pub end: usize,
+    // A name or a string without its escapes and quotes, a number's text, a delimiter.
+    pub value: String,
+}
+
+struct Tokenizer {
+    text: String,
+    at: usize,
+}
+
+fn is_digit(b: u8) bool {
+    return b >= 48 && b <= 57
+}
+
+fn starts_name(b: u8) bool {
+    return (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b >= 0x80 || b == 95
+}
+
+fn is_newline(b: u8) bool {
+    return b == 10 || b == 13 || b == 12
+}
+
+fn is_css_space(b: u8) bool {
+    return b == 32 || b == 9 || is_newline(b)
+}
+
+// 0 past the end: a NUL in a selector is as good as its end.
+fn (t: Tokenizer).ahead(n: usize) u8 {
+    let i: usize = t.at + n
+    if i < t.text.len() {
+        return t.text[i]
+    }
+    return 0
+}
+
+fn (t: Tokenizer).escape_at(n: usize) bool {
+    return t.ahead(n) == 92 && !is_newline(t.ahead(n + 1))
+}
+
+fn (t: Tokenizer).ident_at(n: usize) bool {
+    let b: u8 = t.ahead(n)
+    if b == 45 {
+        return starts_name(t.ahead(n + 1)) || t.ahead(n + 1) == 45 || t.escape_at(n + 1)
+    }
+    return starts_name(b) || t.escape_at(n)
+}
+
+fn (t: Tokenizer).number_at() bool {
+    let b: u8 = t.ahead(0)
+    if b == 43 || b == 45 {
+        return is_digit(t.ahead(1)) || (t.ahead(1) == 46 && is_digit(t.ahead(2)))
+    }
+    if b == 46 {
+        return is_digit(t.ahead(1))
+    }
+    return is_digit(b)
+}
+
+// After the backslash.
+fn (t: mut Tokenizer)->read_escape(out: mut String) {
+    let bytes: []u8 = t.text.bytes()
+    var code: u32 = 0
+    var count: usize = 0
+    for count < 6 && t.at < bytes.len() {
+        let digit: ?u32 = hex_value(bytes[t.at])
+        if digit == null {
+            break
+        }
+        code = code * 16 + digit
+        count += 1
+        t.at += 1
+    }
+    if count > 0 {
+        if is_css_space(t.ahead(0)) {
+            t.at += 1
+        }
+        if code > 0x10FFFF || code == 0 {
+            code = utf16::REPLACEMENT
+        }
+        utf16::push_text(mut out, code)
+        return
+    }
+    if t.at >= bytes.len() {
+        utf16::push_text(mut out, utf16::REPLACEMENT)
+        return
+    }
+    let next: utf16::Decoded = utf16::decode_at(bytes, t.at)
+    out->append(t.text[t.at..<(t.at + usize(next.length))])
+    t.at += usize(next.length)
+}
+
+fn (t: mut Tokenizer)->read_ident() String {
+    var out: String = ""
+    for t.at < t.text.len() {
+        let b: u8 = t.text[t.at]
+        if starts_name(b) || is_digit(b) || b == 45 {
+            out->push(b)
+            t.at += 1
+        } else if t.escape_at(0) {
+            t.at += 1
+            t->read_escape(mut out)
+        } else {
+            break
+        }
+    }
+    return out
+}
+
+fn (t: mut Tokenizer)->skip_digits() {
+    for is_digit(t.ahead(0)) {
+        t.at += 1
+    }
+}
+
+fn (t: mut Tokenizer)->skip_number() {
+    if t.ahead(0) == 43 || t.ahead(0) == 45 {
+        t.at += 1
+    }
+    t->skip_digits()
+    if t.ahead(0) == 46 && is_digit(t.ahead(1)) {
+        t.at += 1
+        t->skip_digits()
+    }
+    let signed: bool = t.ahead(1) == 43 || t.ahead(1) == 45
+    if (
+        (t.ahead(0) == 69 || t.ahead(0) == 101)
+        && (is_digit(t.ahead(1)) || (signed && is_digit(t.ahead(2))))
+    ) {
+        t.at += 2
+        t->skip_digits()
+    }
+}
+
+fn (t: mut Tokenizer)->read_text_token() Token {
+    let from: usize = t.at
+    let quote: u8 = t.ahead(0)
+    var value: String = ""
+    t.at += 1
+    for t.at < t.text.len() {
+        let b: u8 = t.text[t.at]
+        if b == quote {
+            t.at += 1
+            break
+        }
+        if is_newline(b) {
+            return Token{ kind: CssToken.BadText, from: from, end: t.at, value: "" }
+        }
+        if b != 92 {
+            value->push(b)
+            t.at += 1
+            continue
+        }
+        t.at += 1
+        if t.at < t.text.len() && is_newline(t.text[t.at]) {
+            t.at += 1
+        } else if t.at < t.text.len() {
+            t->read_escape(mut value)
+        }
+    }
+    return Token{ kind: CssToken.Text, from: from, end: t.at, value: own value }
+}
+
+fn (t: mut Tokenizer)->skip_comments() {
+    for t.ahead(0) == 47 && t.ahead(1) == 42 {
+        let end: ?usize = t.text[(t.at + 2)..].index_of("*/")
+        if end == null {
+            t.at = t.text.len()
+            return
+        }
+        t.at += end + 4
+    }
+}
+
+fn (t: mut Tokenizer)->plain(kind: CssToken, length: usize) Token {
+    let from: usize = t.at
+    t.at += length
+    return Token{ kind: kind, from: from, end: t.at, value: t.text[from..<t.at].clone() }
+}
+
+fn (t: mut Tokenizer)->next() Token {
+    t->skip_comments()
+    let from: usize = t.at
+    if t.at >= t.text.len() {
+        return t->plain(CssToken.End, 0)
+    }
+    let b: u8 = t.ahead(0)
+    if is_css_space(b) {
+        for is_css_space(t.ahead(0)) {
+            t.at += 1
+        }
+        return Token{ kind: CssToken.Space, from: from, end: t.at, value: "" }
+    }
+    if b == 34 || b == 39 {
+        return t->read_text_token()
+    }
+    if t.number_at() {
+        t->skip_number()
+        let value: String = t.text[from..<t.at].clone()
+        if t.ident_at(0) {
+            if t->read_ident() == "" {
+                t.at += 1
+            }
+            return Token{ kind: CssToken.Dimension, from: from, end: t.at, value: own value }
+        }
+        if t.ahead(0) == 37 {
+            t.at += 1
+            return Token{ kind: CssToken.Percentage, from: from, end: t.at, value: own value }
+        }
+        return Token{ kind: CssToken.Number, from: from, end: t.at, value: own value }
+    }
+    if b == 45 && t.ahead(1) == 45 && t.ahead(2) == 62 {
+        return t->plain(CssToken.Unsupported, 3)
+    }
+    if t.ident_at(0) {
+        let name: String = t->read_ident()
+        if t.ahead(0) != 40 {
+            return Token{ kind: CssToken.Ident, from: from, end: t.at, value: own name }
+        }
+        t.at += 1
+        if name == "url" {
+            return Token{ kind: CssToken.Url, from: from, end: t.at, value: own name }
+        }
+        return Token{ kind: CssToken.Function, from: from, end: t.at, value: own name }
+    }
+    if (
+        b == 35
+        && (starts_name(t.ahead(1)) || is_digit(t.ahead(1)) || t.ahead(1) == 45 || t.escape_at(1))
+    ) {
+        t.at += 1
+        let name: String = t->read_ident()
+        return Token{ kind: CssToken.Hash, from: from, end: t.at, value: own name }
+    }
+    if b == 64 && t.ident_at(1) {
+        t.at += 1
+        let name: String = t->read_ident()
+        return Token{ kind: CssToken.AtKeyword, from: from, end: t.at, value: own name }
+    }
+    if t.ahead(1) == 61 && (b == 36 || b == 42 || b == 94 || b == 124 || b == 126) {
+        return t->plain(CssToken.Match, 2)
+    }
+    match b {
+        40 => return t->plain(CssToken.OpenParen, 1)
+        41 => return t->plain(CssToken.CloseParen, 1)
+        44 => return t->plain(CssToken.Comma, 1)
+        58 => return t->plain(CssToken.Colon, 1)
+        91 => return t->plain(CssToken.OpenSquare, 1)
+        93 => return t->plain(CssToken.CloseSquare, 1)
+        59, 123, 125 => return t->plain(CssToken.Unsupported, 1)
+        _ => {}
+    }
+    if b == 124 && t.ahead(1) == 124 {
+        return t->plain(CssToken.Unsupported, 2)
+    }
+    if b == 60 && t.ahead(1) == 33 && t.ahead(2) == 45 && t.ahead(3) == 45 {
+        return t->plain(CssToken.Unsupported, 4)
+    }
+    return t->plain(CssToken.Delimiter, 1)
+}
+
+// The last token is `End`.
+pub fn tokenize_css(text: String) List<Token> {
+    var t = Tokenizer{ text: text.clone(), at: 0 }
+    var out = List<Token>.new()
+    for {
+        let token: Token = t->next()
+        let ended: bool = token.kind == CssToken.End
+        out->push(own token)
+        if ended {
+            return out
+        }
+    }
+}

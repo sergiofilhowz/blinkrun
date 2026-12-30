@@ -1,0 +1,113 @@
+import jslib
+import std::testing
+
+// What Chromium 145 shows of a page with a `<meta name=viewport>` in a phone's window of 390 x 664:
+// `innerWidth`, `document.documentElement.clientWidth` and `scrollWidth`, and
+// `visualViewport.scale`.
+
+const SMALL: String = "<div>x</div>"
+
+const WIDE: String = "<div style='width:800px;height:1000px'>x</div>"
+
+fn (template: Tab).phone_with(meta: String, body: String) Tab {
+    let window = Size{ width: 390.0, height: 664.0 }
+    var tab: Tab = template.open(
+        TabOptions{ viewport: window, screen: window, mobile: true, touch: true, .. },
+    )
+    tab->run_tasks(template, tab.page.clock.origin)
+    let head: String
+    if meta == "" {
+        head = ""
+    } else {
+        head = "<meta name=viewport content='${meta}'>"
+    }
+    tab->set_content(
+        tab.page.frame,
+        "<!doctype html><html><head>${head}</head><body style='margin:0'>${body}",
+    )
+    return tab
+}
+
+const MEASURE: String = "const d = document.documentElement, v = visualViewport; [innerWidth + 'x' + innerHeight, d.clientWidth + 'x' + d.clientHeight, d.scrollWidth + 'x' + d.scrollHeight, Math.round(v.scale * 1000) / 1000, outerWidth].join(' ')"
+
+fn (template: Tab).measures(meta: String, body: String) String {
+    var tab: Tab = template.phone_with(meta, body)
+    return tab->told_script("{ ${MEASURE} }")
+}
+
+test "a page on a phone is as wide as its viewport says" {
+    let template: Tab = Tab.template(jslib::template())
+    let device = "width=device-width, initial-scale=1"
+    testing::expect(template.measures("", SMALL) == "980x1669 980x1668 980x1669 0.398 390")
+    testing::expect(template.measures(device, SMALL) == "390x664 390x664 390x664 1 390")
+    // `innerWidth` is what the window shows when all fits.
+    testing::expect(template.measures(device, WIDE) == "800x1363 390x664 800x1363 1 390")
+    let narrow: String = template.measures("width=device-width", WIDE)
+    testing::expect(narrow == "800x1363 390x664 800x1363 0.488 390")
+    testing::expect(template.measures("width=500px", SMALL) == "501x852 500x851 501x852 0.78 390")
+    testing::expect(template.measures("WIDTH = 450", SMALL) == "450x767 450x766 450x767 0.867 390")
+    testing::expect(
+        template.measures("width=20000", SMALL) == "1560x2656 10000x17025 10000x17025 0.25 390",
+    )
+    testing::expect(template.measures("width=0", SMALL) == "78x133 78x132 78x133 5 390")
+    let half: String = template.measures("width=device-width, maximum-scale=0.5", SMALL)
+    testing::expect(half == "780x1328 780x1328 780x1328 0.5 390")
+    let fixed: String = template.measures("width=device-width, user-scalable=no", WIDE)
+    testing::expect(fixed == "390x664 390x664 800x1000 1 390")
+    // A semicolon parts nothing.
+    let strange: String = template.measures("width=device-width;initial-scale=1", SMALL)
+    testing::expect(strange == "980x1669 980x1668 980x1669 0.398 390")
+}
+
+test "a phone's page follows its viewport and is painted in the size of the window" {
+    let template: Tab = Tab.template(jslib::template())
+    var tab: Tab = template.phone_with("", SMALL)
+    let now: f64 = tab.page.clock.origin + 60000.0
+    tab->ensure_layout()
+    let shown: Picture = tab->paint(Paint{ .. })
+    testing::expect(shown.width == 390 && shown.height == 664)
+    let whole: Picture = tab->paint(Paint{ full_page: true, .. })
+    testing::expect(whole.width == 980 && whole.height == 1669)
+    tab->told_script(
+        "{ const m = document.createElement('meta'); m.name = 'viewport'; m.content = 'width=600'; document.head.append(m) }",
+    )
+    testing::expect(tab->told_script("{ ${MEASURE} }") == "600x1022 600x1021 600x1022 0.65 390")
+    tab->told_script(
+        "document.querySelector('meta').content = 'width=device-width, initial-scale=1'",
+    )
+    testing::expect(tab->told_script("{ ${MEASURE} }") == "390x664 390x664 390x664 1 390")
+    tab->set_viewport(Size{ width: 664.0, height: 390.0 })
+    tab->render(now)
+    testing::expect(tab->told_script("{ ${MEASURE} }") == "664x390 664x390 664x390 1 664")
+}
+
+test "what is fixed stands in the window of a phone that shows a page wider than itself" {
+    let template: Tab = Tab.template(jslib::template())
+    var tab: Tab = template.phone_with(
+        "width=device-width",
+        "<div style='width:560px;height:50px'>w</div><div id=f style='position:fixed;inset:0'></div><div id=v style='width:100vw;height:100vh'></div><div id=a style='position:absolute;inset:0'></div>",
+    )
+    let sizes = "[...'fva'].map((i) => { const r = document.getElementById(i).getBoundingClientRect(); return r.width + 'x' + r.height; }).join(' ')"
+    testing::expect(tab->told_script(sizes) == "560x954 390x664 390x664")
+    tab->set_content(
+        tab.page.frame,
+        "<!doctype html><div id=f style='position:fixed;inset:0'></div><div id=v style='width:1px;height:1px'></div><div id=a></div>",
+    )
+    testing::expect(tab->told_script(sizes) == "390x664 1x1 374x0")
+}
+
+test "a pointer comes through the window of a phone and back, as Chromium's does" {
+    let template: Tab = Tab.template(jslib::template())
+    var tab: Tab = template.phone_with("", "<div style='width:10px;height:800px'>w</div>")
+    tab->told_script(
+        "var log = []; for (const t of ['pointerdown', 'mousedown']) addEventListener(t, (e) => log.push([e.clientX, e.clientY, e.screenX, e.offsetX].join())); ''",
+    )
+    let at = Point{ x: 150.0, y: 379.0 }
+    tab->mouse(MouseKind.Move, at, 0, 0, 0, 0)
+    tab->mouse(MouseKind.Down, at, 0, 1, 1, 0)
+    let told: String = tab->told_script("log.join(' ')")
+    testing::expect(
+        told
+        == "149.99998474121094,378.9999694824219,59.69387435913086,149.99998474121094 149,378,59,150",
+    )
+}

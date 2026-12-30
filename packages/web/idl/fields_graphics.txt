@@ -1,0 +1,168 @@
+# Points, rectangles, matrices: numbers of their states.
+DOMPointReadOnly.x: f64 = p.graphics.geometry.points.at(this).x
+DOMPointReadOnly.y: f64 = p.graphics.geometry.points.at(this).y
+DOMPointReadOnly.z: f64 = p.graphics.geometry.points.at(this).z
+DOMPointReadOnly.w: f64 = p.graphics.geometry.points.at(this).w
+DOMPoint.x: f64 = p.graphics.geometry.points.at(this).x
+DOMPoint.y: f64 = p.graphics.geometry.points.at(this).y
+DOMPoint.z: f64 = p.graphics.geometry.points.at(this).z
+DOMPoint.w: f64 = p.graphics.geometry.points.at(this).w
+DOMPoint.x: f64 <- p.graphics.geometry.points->at(this).x = value
+DOMPoint.y: f64 <- p.graphics.geometry.points->at(this).y = value
+DOMPoint.z: f64 <- p.graphics.geometry.points->at(this).z = value
+DOMPoint.w: f64 <- p.graphics.geometry.points->at(this).w = value
+DOMRectReadOnly.x: f64 = p.graphics.geometry.rects.at(this).x
+DOMRectReadOnly.y: f64 = p.graphics.geometry.rects.at(this).y
+DOMRectReadOnly.width: f64 = p.graphics.geometry.rects.at(this).width
+DOMRectReadOnly.height: f64 = p.graphics.geometry.rects.at(this).height
+DOMRect.x: f64 = p.graphics.geometry.rects.at(this).x
+DOMRect.y: f64 = p.graphics.geometry.rects.at(this).y
+DOMRect.width: f64 = p.graphics.geometry.rects.at(this).width
+DOMRect.height: f64 = p.graphics.geometry.rects.at(this).height
+DOMRect.x: f64 <- p.graphics.geometry.rects->at(this).x = value
+DOMRect.y: f64 <- p.graphics.geometry.rects->at(this).y = value
+DOMRect.width: f64 <- p.graphics.geometry.rects->at(this).width = value
+DOMRect.height: f64 <- p.graphics.geometry.rects->at(this).height = value
+DOMRectReadOnly.left: f64 = p.graphics.geometry.rects.at(this).left()
+DOMRectReadOnly.right: f64 = p.graphics.geometry.rects.at(this).right()
+DOMRectReadOnly.top: f64 = p.graphics.geometry.rects.at(this).top()
+DOMRectReadOnly.bottom: f64 = p.graphics.geometry.rects.at(this).bottom()
+DOMMatrixReadOnly.a: f64 = p.matrix_at(this).m[0]
+DOMMatrixReadOnly.b: f64 = p.matrix_at(this).m[1]
+DOMMatrixReadOnly.c: f64 = p.matrix_at(this).m[4]
+DOMMatrixReadOnly.d: f64 = p.matrix_at(this).m[5]
+DOMMatrixReadOnly.e: f64 = p.matrix_at(this).m[12]
+DOMMatrixReadOnly.f: f64 = p.matrix_at(this).m[13]
+DOMMatrixReadOnly.m11: f64 = p.matrix_at(this).m[0]
+DOMMatrixReadOnly.m12: f64 = p.matrix_at(this).m[1]
+DOMMatrixReadOnly.m13: f64 = p.matrix_at(this).m[2]
+DOMMatrixReadOnly.m14: f64 = p.matrix_at(this).m[3]
+DOMMatrixReadOnly.m21: f64 = p.matrix_at(this).m[4]
+DOMMatrixReadOnly.m22: f64 = p.matrix_at(this).m[5]
+DOMMatrixReadOnly.m23: f64 = p.matrix_at(this).m[6]
+DOMMatrixReadOnly.m24: f64 = p.matrix_at(this).m[7]
+DOMMatrixReadOnly.m31: f64 = p.matrix_at(this).m[8]
+DOMMatrixReadOnly.m32: f64 = p.matrix_at(this).m[9]
+DOMMatrixReadOnly.m33: f64 = p.matrix_at(this).m[10]
+DOMMatrixReadOnly.m34: f64 = p.matrix_at(this).m[11]
+DOMMatrixReadOnly.m41: f64 = p.matrix_at(this).m[12]
+DOMMatrixReadOnly.m42: f64 = p.matrix_at(this).m[13]
+DOMMatrixReadOnly.m43: f64 = p.matrix_at(this).m[14]
+DOMMatrixReadOnly.m44: f64 = p.matrix_at(this).m[15]
+DOMMatrix.a: f64 = p.matrix_at(this).m[0]
+DOMMatrix.b: f64 = p.matrix_at(this).m[1]
+DOMMatrix.c: f64 = p.matrix_at(this).m[4]
+DOMMatrix.d: f64 = p.matrix_at(this).m[5]
+DOMMatrix.e: f64 = p.matrix_at(this).m[12]
+DOMMatrix.f: f64 = p.matrix_at(this).m[13]
+DOMMatrix.m11: f64 = p.matrix_at(this).m[0]
+DOMMatrix.m12: f64 = p.matrix_at(this).m[1]
+DOMMatrix.m13: f64 = p.matrix_at(this).m[2]
+DOMMatrix.m14: f64 = p.matrix_at(this).m[3]
+DOMMatrix.m21: f64 = p.matrix_at(this).m[4]
+DOMMatrix.m22: f64 = p.matrix_at(this).m[5]
+DOMMatrix.m23: f64 = p.matrix_at(this).m[6]
+DOMMatrix.m24: f64 = p.matrix_at(this).m[7]
+DOMMatrix.m31: f64 = p.matrix_at(this).m[8]
+DOMMatrix.m32: f64 = p.matrix_at(this).m[9]
+DOMMatrix.m33: f64 = p.matrix_at(this).m[10]
+DOMMatrix.m34: f64 = p.matrix_at(this).m[11]
+DOMMatrix.m41: f64 = p.matrix_at(this).m[12]
+DOMMatrix.m42: f64 = p.matrix_at(this).m[13]
+DOMMatrix.m43: f64 = p.matrix_at(this).m[14]
+DOMMatrix.m44: f64 = p.matrix_at(this).m[15]
+DOMMatrix.a: f64 <- p->put_matrix(this, 0, value)
+DOMMatrix.b: f64 <- p->put_matrix(this, 1, value)
+DOMMatrix.c: f64 <- p->put_matrix(this, 4, value)
+DOMMatrix.d: f64 <- p->put_matrix(this, 5, value)
+DOMMatrix.e: f64 <- p->put_matrix(this, 12, value)
+DOMMatrix.f: f64 <- p->put_matrix(this, 13, value)
+DOMMatrix.m11: f64 <- p->put_matrix(this, 0, value)
+DOMMatrix.m12: f64 <- p->put_matrix(this, 1, value)
+DOMMatrix.m13: f64 <- p->put_matrix(this, 2, value)
+DOMMatrix.m14: f64 <- p->put_matrix(this, 3, value)
+DOMMatrix.m21: f64 <- p->put_matrix(this, 4, value)
+DOMMatrix.m22: f64 <- p->put_matrix(this, 5, value)
+DOMMatrix.m23: f64 <- p->put_matrix(this, 6, value)
+DOMMatrix.m24: f64 <- p->put_matrix(this, 7, value)
+DOMMatrix.m31: f64 <- p->put_matrix(this, 8, value)
+DOMMatrix.m32: f64 <- p->put_matrix(this, 9, value)
+DOMMatrix.m33: f64 <- p->put_matrix(this, 10, value)
+DOMMatrix.m34: f64 <- p->put_matrix(this, 11, value)
+DOMMatrix.m41: f64 <- p->put_matrix(this, 12, value)
+DOMMatrix.m42: f64 <- p->put_matrix(this, 13, value)
+DOMMatrix.m43: f64 <- p->put_matrix(this, 14, value)
+DOMMatrix.m44: f64 <- p->put_matrix(this, 15, value)
+DOMMatrixReadOnly.is2D: bool = p.matrix_at(this).flat
+
+# The state of a 2D context.
+CanvasCompositing.globalAlpha: f64 = p.canvas_state(this).alpha
+CanvasCompositing.globalCompositeOperation: String = OPERATORS[usize(p.canvas_state(this).operator)]
+CanvasImageSmoothing.imageSmoothingEnabled: bool = p.canvas_state(this).smoothing
+CanvasImageSmoothing.imageSmoothingEnabled: bool <- p->change_state(this).smoothing = value
+CanvasImageSmoothing.imageSmoothingQuality: String = QUALITIES[usize(p.canvas_state(this).quality)]
+CanvasShadowStyles.shadowOffsetX: f64 = p.canvas_state(this).shadow_x
+CanvasShadowStyles.shadowOffsetY: f64 = p.canvas_state(this).shadow_y
+CanvasShadowStyles.shadowBlur: f64 = p.canvas_state(this).shadow_blur
+CanvasPathDrawingStyles.lineWidth: f64 = p.canvas_state(this).line_width
+CanvasPathDrawingStyles.lineCap: String = CAPS[usize(p.canvas_state(this).cap)]
+CanvasPathDrawingStyles.lineJoin: String = JOINS[usize(p.canvas_state(this).join)]
+CanvasPathDrawingStyles.miterLimit: f64 = p.canvas_state(this).miter
+CanvasPathDrawingStyles.lineDashOffset: f64 = p.canvas_state(this).dash_offset
+CanvasTextDrawingStyles.textAlign: String = ALIGNS[usize(p.canvas_state(this).align)]
+CanvasTextDrawingStyles.textBaseline: String = BASELINES[usize(p.canvas_state(this).baseline)]
+CanvasTextDrawingStyles.fontKerning: String = KERNINGS[usize(p.canvas_state(this).kerning)]
+CanvasTextDrawingStyles.fontStretch: String = STRETCHES[usize(p.canvas_state(this).stretch)]
+CanvasTextDrawingStyles.fontVariantCaps: String = CAPITALS[usize(p.canvas_state(this).capitals)]
+CanvasTextDrawingStyles.textRendering: String = RENDERINGS[usize(p.canvas_state(this).rendering)]
+CanvasTextDrawingStyles.letterSpacing: String = p.length_text(p.canvas_state(this).letter_spacing)
+CanvasTextDrawingStyles.wordSpacing: String = p.length_text(p.canvas_state(this).word_spacing)
+TextMetrics.width: f64 = p.graphics.canvas.metrics.at(this).width
+TextMetrics.actualBoundingBoxLeft: f64 = p.graphics.canvas.metrics.at(this).left
+TextMetrics.actualBoundingBoxRight: f64 = p.graphics.canvas.metrics.at(this).right
+TextMetrics.actualBoundingBoxAscent: f64 = p.graphics.canvas.metrics.at(this).ascent
+TextMetrics.actualBoundingBoxDescent: f64 = p.graphics.canvas.metrics.at(this).descent
+TextMetrics.fontBoundingBoxAscent: f64 = p.graphics.canvas.metrics.at(this).font_ascent
+TextMetrics.fontBoundingBoxDescent: f64 = p.graphics.canvas.metrics.at(this).font_descent
+TextMetrics.hangingBaseline: f64 = p.graphics.canvas.metrics.at(this).hanging
+TextMetrics.alphabeticBaseline: f64 = p.graphics.canvas.metrics.at(this).alphabetic
+TextMetrics.ideographicBaseline: f64 = p.graphics.canvas.metrics.at(this).ideographic
+
+# Pixels
+ImageData.width: u32 = p.graphics.image_data.at(this).width
+ImageData.height: u32 = p.graphics.image_data.at(this).height
+ImageData.data: jsvm::Value = p.graphics.image_data.at(this).data
+OffscreenCanvas.width: f64 = f64(p.graphics.canvas.offscreen.at(this).width)
+OffscreenCanvas.height: f64 = f64(p.graphics.canvas.offscreen.at(this).height)
+
+# Fonts
+FontFace.style: String = p.descriptor(this, FACE_STYLE)
+FontFace.weight: String = p.descriptor(this, FACE_WEIGHT)
+FontFace.stretch: String = p.descriptor(this, FACE_STRETCH)
+FontFace.unicodeRange: String = p.descriptor(this, FACE_UNICODE_RANGE)
+FontFace.variant: String = p.descriptor(this, FACE_VARIANT)
+FontFace.featureSettings: String = p.descriptor(this, FACE_FEATURE_SETTINGS)
+FontFace.variationSettings: String = p.descriptor(this, FACE_VARIATION_SETTINGS)
+FontFace.display: String = p.descriptor(this, FACE_DISPLAY)
+FontFace.ascentOverride: String = p.descriptor(this, FACE_ASCENT_OVERRIDE)
+FontFace.descentOverride: String = p.descriptor(this, FACE_DESCENT_OVERRIDE)
+FontFace.lineGapOverride: String = p.descriptor(this, FACE_LINE_GAP_OVERRIDE)
+FontFace.sizeAdjust: String = p.descriptor(this, FACE_SIZE_ADJUST)
+
+# Media
+MediaError.code: u32 = p.graphics.media.errors.at(this).code
+MediaError.message: String = p.graphics.media.errors.at(this).message
+TextTrackCue.track: u32 = p.graphics.tracks.cues.at(this).track
+TextTrackCue.id: String = p.graphics.tracks.cues.at(this).id
+TextTrackCue.id: String <- p.graphics.tracks.cues->at(this).id = value.clone()
+TextTrackCue.startTime: f64 = p.graphics.tracks.cues.at(this).start
+TextTrackCue.endTime: f64 = p.graphics.tracks.cues.at(this).end
+TextTrackCue.pauseOnExit: bool = p.graphics.tracks.cues.at(this).pauses
+TextTrackCue.pauseOnExit: bool <- p.graphics.tracks.cues->at(this).pauses = value
+VTTCue.vertical: String = CUE_DIRECTIONS[p.graphics.tracks.cues.at(this).vertical]
+VTTCue.align: String = CUE_ALIGNS[p.graphics.tracks.cues.at(this).align]
+VTTCue.snapToLines: bool = p.graphics.tracks.cues.at(this).snaps
+VTTCue.snapToLines: bool <- p.graphics.tracks.cues->at(this).snaps = value
+VTTCue.size: f64 = p.graphics.tracks.cues.at(this).size
+VTTCue.text: String = p.graphics.tracks.cues.at(this).text
+VTTCue.text: String <- p.graphics.tracks.cues->at(this).text = value.clone()

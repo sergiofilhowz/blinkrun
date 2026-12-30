@@ -1,0 +1,218 @@
+import css
+import jsvm
+
+// The wheel: an event at what is under the mouse, then the nearest scroller around it that has room
+// that way.
+
+pub fn (t: mut Tab)->wheel(at: Point, by: Point, modifiers: u32) {
+    let place: Point = t.page.through_window(at)
+    let m = PointerInput{
+        at: place,
+        screen: t.page.on_screen(at),
+        modifiers: modifiers_from_outside(modifiers),
+        ..
+    }
+    t.page->wheel_turns(mut t.vm, m, by)
+    t.page->after_task(mut t.vm)
+}
+
+// What is left to scroll for the frame around: nothing when a listener took the wheel.
+fn (p: mut Page)->wheel_turns(vm: mut jsvm::Vm, m: PointerInput, by: Point) Point {
+    let none = Point{ x: 0.0, y: 0.0 }
+    // While something is dragged the wheel does nothing.
+    if p.input.drag.is_on {
+        return none
+    }
+    p->ensure_layout()
+    let node: u32 = p.pointed(m.at)
+    if node == 0 {
+        return by
+    }
+    let i: ?usize = p.child_at(node)
+    if i != null {
+        let left: Point = p->pass_wheel(mut vm, i, m, by)
+        return p->scroll_around(mut vm, node, left)
+    }
+    if !p->send_wheel(mut vm, node, m, by) || (m.modifiers & MODIFIER_CONTROL) != 0 {
+        return none
+    }
+    if (m.modifiers & MODIFIER_SHIFT) != 0 && by.x == 0.0 {
+        return p->scroll_around(mut vm, node, Point{ x: by.y, y: 0.0 })
+    }
+    return p->scroll_around(mut vm, node, by)
+}
+
+fn (p: mut Page)->pass_wheel(vm: mut jsvm::Vm, i: usize, m: PointerInput, by: Point) Point {
+    var inner: PointerInput = m
+    inner.at = p.point_in_frame(p.children[i].owner, m.at)
+    p->dive(mut vm, i)
+    let left: Point = p->wheel_turns(mut vm, inner, by)
+    p->after_task(mut vm)
+    p->rise_after_turn(mut vm)
+    return left
+}
+
+fn (p: mut Page)->send_wheel(vm: mut jsvm::Vm, node: u32, m: PointerInput, by: Point) bool {
+    if p.listeners.count(p.input.names.wheel) == 0 {
+        return true
+    }
+    var flags: EventFlags = EVENT_INPUT
+    flags.cancelable = p.may_stop_wheel(node)
+    let event: u32 = p->make_event(CLASS_WHEEL_EVENT, p.input.names.wheel, flags)
+    p->fill_mouse(event, m, 0)
+    let it: mut EventState = mut p.dom_events->at(event)
+    it.source = 0
+    it.mouse.button = -1
+    it.number = by.x
+    it.number2 = by.y
+    // `wheelDelta`: a notch, whatever the distance.
+    it.pointer.tilt_x = notch(by.x)
+    it.pointer.tilt_y = notch(by.y)
+    return p->dispatch(mut vm, event, Target.node(node))
+}
+
+// Whether a listener on the way of the event isn't passive: the browser waits for no other, so
+// those can't cancel it.
+fn (p: Page).may_stop_wheel(node: u32) bool {
+    var at: u32 = node
+    for at != 0 {
+        if p.listeners.may_cancel(Target.node(at), p.input.names.wheel) {
+            return true
+        }
+        at = p.event_parent(at)
+    }
+    return p.listeners.may_cancel(WINDOW_TARGET, p.input.names.wheel)
+}
+
+fn notch(by: f64) i32 {
+    if by > 0.0 {
+        return -120
+    }
+    if by < 0.0 {
+        return 120
+    }
+    return 0
+}
+
+// Scrolls the nearest scroller around a node, itself first, that can go that way; what is left for
+// the frame around.
+fn (p: mut Page)->scroll_around(vm: mut jsvm::Vm, node: u32, by: Point) Point {
+    let none = Point{ x: 0.0, y: 0.0 }
+    if by == none || !p.dom.node(node).connected {
+        return none
+    }
+    p->ensure_layout()
+    let scroller: ?u32 = p.scroller_around(node, by)
+    if scroller == null {
+        return by
+    }
+    if scroller != 0 {
+        let way: Point = p.way_open(scroller, by)
+        p->scroll_node_by(mut vm, scroller, way.x, way.y)
+        p->follow_scroll(mut vm)
+    }
+    return none
+}
+
+// The nearest one with room that way: null for none, 0 where one without room keeps the rest to
+// itself.
+fn (p: Page).scroller_around(node: u32, by: Point) ?u32 {
+    var at: u32 = node
+    for at != 0 {
+        if p.way_open(at, by) != (Point{ x: 0.0, y: 0.0 }) {
+            return at
+        }
+        if at == p.document {
+            return null
+        }
+        if p.keeps_scroll(at, by) {
+            return 0
+        }
+        at = p.event_parent(at)
+        // The root and the body scroll as the window does.
+        if at != 0 && at == p.dom.document_element(p.document) {
+            at = p.document
+        }
+    }
+    return null
+}
+
+// How much of a distance a user can scroll a node: not at all where `overflow` hides the rest.
+fn (p: Page).way_open(node: u32, by: Point) Point {
+    if p.scroller_box(node) == 0 {
+        return Point{ x: 0.0, y: 0.0 }
+    }
+    var way: Point = by
+    let style: ?css::Style
+    if node == p.document {
+        style = p.window_overflow()
+    } else if p.is_input(node) {
+        // The line in a field, whatever the field's own `overflow`.
+        style = null
+    } else {
+        style = p.style_or_none(node)
+    }
+    if style != null {
+        if style.overflow_x == css::Overflow.Hidden || style.overflow_x == css::Overflow.Clip {
+            way.x = 0.0
+        }
+        if style.overflow_y == css::Overflow.Hidden || style.overflow_y == css::Overflow.Clip {
+            way.y = 0.0
+        }
+    }
+    if !p.can_scroll(node, way.x, 0.0) {
+        way.x = 0.0
+    }
+    if !p.can_scroll(node, 0.0, way.y) {
+        way.y = 0.0
+    }
+    return way
+}
+
+// The style whose `overflow` is the window's: the root's, or the body's when the root's is visible.
+fn (p: Page).window_overflow() ?css::Style {
+    let root: u32 = p.dom.document_element(p.document)
+    let style: ?css::Style = p.style_or_none(root)
+    if (
+        style == null
+        || style.overflow_x != css::Overflow.Visible
+        || style.overflow_y != css::Overflow.Visible
+    ) {
+        return style
+    }
+    let body: u32 = p.document_body(p.document)
+    if body == 0 {
+        return style
+    }
+    return p.style_or_none(body)
+}
+
+// `overscroll-behavior`: what a scroller can't do stays with it.
+fn (p: Page).keeps_scroll(node: u32, by: Point) bool {
+    if p.scroller_box(node) == 0 {
+        return false
+    }
+    let style: ?css::Style = p.style_or_none(node)
+    if style == null {
+        return false
+    }
+    return (
+        (by.x != 0.0 && style.overscroll_behavior_x != 0)
+        || (by.y != 0.0 && style.overscroll_behavior_y != 0)
+    )
+}
+
+// What scrolled away from under the mouse, or came under it, is told without a move.
+fn (p: mut Page)->follow_scroll(vm: mut jsvm::Vm) {
+    let it: MouseState = p.input.mouse
+    if !it.is_known || it.is_pressed || p.input.drag.is_on {
+        return
+    }
+    p->ensure_layout()
+    let node: u32 = p.pointed(it.at)
+    if node == it.under || p.child_at(node) != null {
+        return
+    }
+    p->set_hover(node)
+    p->mouse_is_over(mut vm, node, PointerInput{ at: it.at, screen: it.last, .. })
+}

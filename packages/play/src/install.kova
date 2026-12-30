@@ -1,0 +1,125 @@
+import jsvm
+import net::chromium
+import play::os
+
+// Puts `globalThis.__blinkrun` into the test realm.
+
+fn throw_missing(vm: mut jsvm::Vm, which: u32) jsvm::Thrown {
+    let name: String
+    if usize(which) < ROWS.len() {
+        name = ROWS[usize(which)].clone()
+    } else {
+        name = "?"
+    }
+    return throw_failure(
+        mut vm,
+        "__blinkrun: '${name}' isn't built yet",
+        "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM",
+    )
+}
+
+// What the process was started with.
+pub struct Start {
+    // The arguments behind the program's name.
+    pub arguments: List<String>,
+    // "NAME=value"
+    pub environment: List<String>,
+    // The program's own file.
+    pub program: String,
+    pub version: String,
+}
+
+pub fn (h: mut Host)->install(vm: mut jsvm::Vm, start: Start) {
+    let n: jsvm::Value = vm->object()
+    h.n = n
+    var groups = Map<String, jsvm::Value>.new()
+    for i in 0..<ROWS.len() {
+        var parts = List<String>.new()
+        for part in ROWS[i].split(" ") {
+            parts->push(part.clone())
+        }
+        var holder: jsvm::Value = n
+        if parts[0] != "-" {
+            let known: ?jsvm::Value = groups.get(parts[0])
+            if known != null {
+                holder = known
+            } else {
+                holder = vm->object()
+                groups->put(parts[0].clone(), holder)
+                put(mut vm, n, parts[0], holder)
+            }
+        }
+        let length: u32 = u32(parts[2].bytes()[0] - '0')
+        let f: jsvm::Value = vm->native_function(jsvm::HOST_NATIVES + u32(i), parts[1], length)
+        put(mut vm, holder, parts[1], f)
+    }
+    put_text(mut vm, n, "version", start.version)
+    let agent: String = chromium::Identity.headless().user_agent
+    put_text(mut vm, n, "userAgent", agent)
+    put_text(mut vm, n, "browserVersion", browser_version(agent))
+    let role: String
+    match h.role {
+        Role.Main => role = "main"
+        Role.Worker => role = "worker"
+    }
+    put_text(mut vm, n, "role", role)
+    put_number(mut vm, n, "timeOrigin", h.origin)
+    let process: ?jsvm::Value = groups.get("process")
+    if process != null {
+        let p: jsvm::Value = process
+        install_process(mut vm, p, start)
+    }
+    let global: jsvm::Value = vm.global()
+    let key: jsvm::Key = vm->key("__blinkrun")
+    vm->define(global, key, n, jsvm::HIDDEN)
+}
+
+// "145.0.7632.6", which stands in the user agent.
+fn browser_version(agent: String) String {
+    let name: String = "Chrome/"
+    let at: ?usize = agent.index_of(name)
+    if at == null {
+        return ""
+    }
+    let rest: String = agent[(at + name.len())..].clone()
+    let end: ?usize = rest.index_of(" ")
+    return rest[..<(end ?? rest.len())].clone()
+}
+
+// The facts of `N.process`, beside its functions.
+fn install_process(vm: mut jsvm::Vm, p: jsvm::Value, start: Start) {
+    let arguments: jsvm::Value = new_texts(mut vm, start.arguments)
+    put(mut vm, p, "argv", arguments)
+    put_text(mut vm, p, "execPath", start.program)
+    put_text(mut vm, p, "platform", "linux")
+    put_text(mut vm, p, "arch", "x64")
+    put_number(mut vm, p, "pid", f64(os::pid()))
+    put_number(mut vm, p, "ppid", f64(os::parent_pid()))
+    let env: jsvm::Value = vm->object()
+    for line in start.environment {
+        let at: ?usize = line.index_of("=")
+        if at != null {
+            put_text(mut vm, env, line[..<at], line[(at + 1)..])
+        }
+    }
+    put(mut vm, p, "env", env)
+    let cpus: jsvm::Value = vm->object()
+    put_text(mut vm, cpus, "model", os::processor_model())
+    put_number(mut vm, cpus, "count", f64(os::thread_count()))
+    put_number(mut vm, cpus, "available", f64(os::available_cpus()))
+    put(mut vm, p, "cpus", cpus)
+    let memory: jsvm::Value = vm->object()
+    put_number(mut vm, memory, "total", f64(os::total_memory()))
+    put_number(mut vm, memory, "free", os::free_memory())
+    put_number(mut vm, memory, "available", os::available_memory())
+    put(mut vm, p, "memory", memory)
+    put_text(mut vm, p, "hostname", os::host_name())
+    put_text(mut vm, p, "release", os::kernel_release())
+    let user: jsvm::Value = vm->object()
+    put_text(mut vm, user, "username", os::user_name())
+    put_number(mut vm, user, "uid", f64(os::user_id()))
+    put_number(mut vm, user, "gid", f64(os::group_id()))
+    put_text(mut vm, user, "homedir", os::home_directory())
+    put_text(mut vm, user, "shell", os::login_shell())
+    put(mut vm, p, "user", user)
+}

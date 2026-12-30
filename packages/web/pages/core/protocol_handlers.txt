@@ -1,0 +1,110 @@
+registerProtocolHandler %s	undefined
+registerProtocolHandler x/%s	undefined
+registerProtocolHandler #%s	undefined
+registerProtocolHandler 	SecurityError: Failed to execute 'registerProtocolHandler' on 'Navigator': The scheme name '' is not allowed by URI syntax (RFC3986).
+registerProtocolHandler %S	SyntaxError: Failed to execute 'registerProtocolHandler' on 'Navigator': The url provided ('%S') does not contain '%s'.
+registerProtocolHandler http://%s.com	SyntaxError: Failed to execute 'registerProtocolHandler' on 'Navigator': The custom handler URL created by removing '%s' and prepending 'http://localhost:5200/' is invalid.
+registerProtocolHandler HERE	SyntaxError: Failed to execute 'registerProtocolHandler' on 'Navigator': The url provided ('http://localhost:5200/') does not contain '%s'.
+registerProtocolHandler http://example.com	SyntaxError: Failed to execute 'registerProtocolHandler' on 'Navigator': The url provided ('http://example.com') does not contain '%s'.
+registerProtocolHandler http://[v8.:::]//url=%s	SyntaxError: Failed to execute 'registerProtocolHandler' on 'Navigator': The custom handler URL created by removing '%s' and prepending 'http://localhost:5200/' is invalid.
+registerProtocolHandler https://test:test/	SyntaxError: Failed to execute 'registerProtocolHandler' on 'Navigator': The custom handler URL created by removing '%s' and prepending 'http://localhost:5200/' is invalid.
+registerProtocolHandler https://test:test/%s	SyntaxError: Failed to execute 'registerProtocolHandler' on 'Navigator': The custom handler URL created by removing '%s' and prepending 'http://localhost:5200/' is invalid.
+registerProtocolHandler http://example.com/%s	SecurityError: Failed to execute 'registerProtocolHandler' on 'Navigator': The scheme of the url provided must be HTTP(S).
+registerProtocolHandler mailto:%s	SecurityError: Failed to execute 'registerProtocolHandler' on 'Navigator': The scheme of the url provided must be HTTP(S).
+registerProtocolHandler foo://a/%s	SecurityError: Failed to execute 'registerProtocolHandler' on 'Navigator': The scheme of the url provided must be HTTP(S).
+registerProtocolHandler data:,%s	SecurityError: Failed to execute 'registerProtocolHandler' on 'Navigator': The scheme of the url provided must be HTTP(S).
+registerProtocolHandler blob:x%s	SecurityError: Failed to execute 'registerProtocolHandler' on 'Navigator': The scheme of the url provided must be HTTP(S).
+registerProtocolHandler tel	undefined
+registerProtocolHandler TEL	undefined
+registerProtocolHandler web+a	undefined
+registerProtocolHandler WEB+aB	undefined
+registerProtocolHandler ethereum	undefined
+registerProtocolHandler ipfs	undefined
+registerProtocolHandler ssb	undefined
+registerProtocolHandler cabal	undefined
+registerProtocolHandler http	SecurityError: Failed to execute 'registerProtocolHandler' on 'Navigator': The scheme 'http' doesn't belong to the scheme allowlist. Please prefix non-allowlisted schemes with the string 'web+'.
+registerProtocolHandler about	SecurityError: Failed to execute 'registerProtocolHandler' on 'Navigator': The scheme 'about' doesn't belong to the scheme allowlist. Please prefix non-allowlisted schemes with the string 'web+'.
+registerProtocolHandler foo	SecurityError: Failed to execute 'registerProtocolHandler' on 'Navigator': The scheme 'foo' doesn't belong to the scheme allowlist. Please prefix non-allowlisted schemes with the string 'web+'.
+registerProtocolHandler web+	SecurityError: Failed to execute 'registerProtocolHandler' on 'Navigator': The scheme name 'web+' is not allowed. Schemes starting with 'web+' must be followed by one or more ASCII letters.
+registerProtocolHandler web+1	SecurityError: Failed to execute 'registerProtocolHandler' on 'Navigator': The scheme name 'web+1' is not allowed. Schemes starting with 'web+1' must be followed by one or more ASCII letters.
+registerProtocolHandler web+a b	SecurityError: Failed to execute 'registerProtocolHandler' on 'Navigator': The scheme name 'web+a b' is not allowed by URI syntax (RFC3986).
+registerProtocolHandler mailto:	SecurityError: Failed to execute 'registerProtocolHandler' on 'Navigator': The scheme name 'mailto:' is not allowed by URI syntax (RFC3986).
+registerProtocolHandler web+é	SecurityError: Failed to execute 'registerProtocolHandler' on 'Navigator': The scheme name 'web+é' is not allowed by URI syntax (RFC3986).
+registerProtocolHandler fweb+oo	SecurityError: Failed to execute 'registerProtocolHandler' on 'Navigator': The scheme 'fweb+oo' doesn't belong to the scheme allowlist. Please prefix non-allowlisted schemes with the string 'web+'.
+registerProtocolHandler ext+a	SecurityError: Failed to execute 'registerProtocolHandler' on 'Navigator': The scheme 'ext+a' doesn't belong to the scheme allowlist. Please prefix non-allowlisted schemes with the string 'web+'.
+registerProtocolHandler smsto	undefined
+registerProtocolHandler matrix	undefined
+registerProtocolHandler ftps	undefined
+registerProtocolHandler wtai	undefined
+registerProtocolHandler gemini	SecurityError: Failed to execute 'registerProtocolHandler' on 'Navigator': The scheme 'gemini' doesn't belong to the scheme allowlist. Please prefix non-allowlisted schemes with the string 'web+'.
+registerProtocolHandler nostr	SecurityError: Failed to execute 'registerProtocolHandler' on 'Navigator': The scheme 'nostr' doesn't belong to the scheme allowlist. Please prefix non-allowlisted schemes with the string 'web+'.
+registerProtocolHandler payto	SecurityError: Failed to execute 'registerProtocolHandler' on 'Navigator': The scheme 'payto' doesn't belong to the scheme allowlist. Please prefix non-allowlisted schemes with the string 'web+'.
+registerProtocolHandler openpgp4fpr	undefined
+registerProtocolHandler pay	SecurityError: Failed to execute 'registerProtocolHandler' on 'Navigator': The scheme 'pay' doesn't belong to the scheme allowlist. Please prefix non-allowlisted schemes with the string 'web+'.
+registerProtocolHandler paytm	SecurityError: Failed to execute 'registerProtocolHandler' on 'Navigator': The scheme 'paytm' doesn't belong to the scheme allowlist. Please prefix non-allowlisted schemes with the string 'web+'.
+registerProtocolHandler dat	undefined
+registerProtocolHandler did	undefined
+registerProtocolHandler doi	undefined
+registerProtocolHandler dweb	undefined
+registerProtocolHandler hyper	undefined
+registerProtocolHandler ipns	undefined
+registerProtocolHandler im	undefined
+registerProtocolHandler news	undefined
+registerProtocolHandler nothing	TypeError: Failed to execute 'registerProtocolHandler' on 'Navigator': 2 arguments required, but only 0 present.
+registerProtocolHandler one	TypeError: Failed to execute 'registerProtocolHandler' on 'Navigator': 2 arguments required, but only 1 present.
+registerProtocolHandler wrong receiver	TypeError: Illegal invocation
+unregisterProtocolHandler %s	undefined
+unregisterProtocolHandler x/%s	undefined
+unregisterProtocolHandler #%s	undefined
+unregisterProtocolHandler 	SecurityError: Failed to execute 'unregisterProtocolHandler' on 'Navigator': The scheme name '' is not allowed by URI syntax (RFC3986).
+unregisterProtocolHandler %S	SyntaxError: Failed to execute 'unregisterProtocolHandler' on 'Navigator': The url provided ('%S') does not contain '%s'.
+unregisterProtocolHandler http://%s.com	SyntaxError: Failed to execute 'unregisterProtocolHandler' on 'Navigator': The custom handler URL created by removing '%s' and prepending 'http://localhost:5200/' is invalid.
+unregisterProtocolHandler HERE	SyntaxError: Failed to execute 'unregisterProtocolHandler' on 'Navigator': The url provided ('http://localhost:5200/') does not contain '%s'.
+unregisterProtocolHandler http://example.com	SyntaxError: Failed to execute 'unregisterProtocolHandler' on 'Navigator': The url provided ('http://example.com') does not contain '%s'.
+unregisterProtocolHandler http://[v8.:::]//url=%s	SyntaxError: Failed to execute 'unregisterProtocolHandler' on 'Navigator': The custom handler URL created by removing '%s' and prepending 'http://localhost:5200/' is invalid.
+unregisterProtocolHandler https://test:test/	SyntaxError: Failed to execute 'unregisterProtocolHandler' on 'Navigator': The custom handler URL created by removing '%s' and prepending 'http://localhost:5200/' is invalid.
+unregisterProtocolHandler https://test:test/%s	SyntaxError: Failed to execute 'unregisterProtocolHandler' on 'Navigator': The custom handler URL created by removing '%s' and prepending 'http://localhost:5200/' is invalid.
+unregisterProtocolHandler http://example.com/%s	SecurityError: Failed to execute 'unregisterProtocolHandler' on 'Navigator': The scheme of the url provided must be HTTP(S).
+unregisterProtocolHandler mailto:%s	SecurityError: Failed to execute 'unregisterProtocolHandler' on 'Navigator': The scheme of the url provided must be HTTP(S).
+unregisterProtocolHandler foo://a/%s	SecurityError: Failed to execute 'unregisterProtocolHandler' on 'Navigator': The scheme of the url provided must be HTTP(S).
+unregisterProtocolHandler data:,%s	SecurityError: Failed to execute 'unregisterProtocolHandler' on 'Navigator': The scheme of the url provided must be HTTP(S).
+unregisterProtocolHandler blob:x%s	SecurityError: Failed to execute 'unregisterProtocolHandler' on 'Navigator': The scheme of the url provided must be HTTP(S).
+unregisterProtocolHandler tel	undefined
+unregisterProtocolHandler TEL	undefined
+unregisterProtocolHandler web+a	undefined
+unregisterProtocolHandler WEB+aB	undefined
+unregisterProtocolHandler ethereum	undefined
+unregisterProtocolHandler ipfs	undefined
+unregisterProtocolHandler ssb	undefined
+unregisterProtocolHandler cabal	undefined
+unregisterProtocolHandler http	SecurityError: Failed to execute 'unregisterProtocolHandler' on 'Navigator': The scheme 'http' doesn't belong to the scheme allowlist. Please prefix non-allowlisted schemes with the string 'web+'.
+unregisterProtocolHandler about	SecurityError: Failed to execute 'unregisterProtocolHandler' on 'Navigator': The scheme 'about' doesn't belong to the scheme allowlist. Please prefix non-allowlisted schemes with the string 'web+'.
+unregisterProtocolHandler foo	SecurityError: Failed to execute 'unregisterProtocolHandler' on 'Navigator': The scheme 'foo' doesn't belong to the scheme allowlist. Please prefix non-allowlisted schemes with the string 'web+'.
+unregisterProtocolHandler web+	SecurityError: Failed to execute 'unregisterProtocolHandler' on 'Navigator': The scheme name 'web+' is not allowed. Schemes starting with 'web+' must be followed by one or more ASCII letters.
+unregisterProtocolHandler web+1	SecurityError: Failed to execute 'unregisterProtocolHandler' on 'Navigator': The scheme name 'web+1' is not allowed. Schemes starting with 'web+1' must be followed by one or more ASCII letters.
+unregisterProtocolHandler web+a b	SecurityError: Failed to execute 'unregisterProtocolHandler' on 'Navigator': The scheme name 'web+a b' is not allowed by URI syntax (RFC3986).
+unregisterProtocolHandler mailto:	SecurityError: Failed to execute 'unregisterProtocolHandler' on 'Navigator': The scheme name 'mailto:' is not allowed by URI syntax (RFC3986).
+unregisterProtocolHandler web+é	SecurityError: Failed to execute 'unregisterProtocolHandler' on 'Navigator': The scheme name 'web+é' is not allowed by URI syntax (RFC3986).
+unregisterProtocolHandler fweb+oo	SecurityError: Failed to execute 'unregisterProtocolHandler' on 'Navigator': The scheme 'fweb+oo' doesn't belong to the scheme allowlist. Please prefix non-allowlisted schemes with the string 'web+'.
+unregisterProtocolHandler ext+a	SecurityError: Failed to execute 'unregisterProtocolHandler' on 'Navigator': The scheme 'ext+a' doesn't belong to the scheme allowlist. Please prefix non-allowlisted schemes with the string 'web+'.
+unregisterProtocolHandler smsto	undefined
+unregisterProtocolHandler matrix	undefined
+unregisterProtocolHandler ftps	undefined
+unregisterProtocolHandler wtai	undefined
+unregisterProtocolHandler gemini	SecurityError: Failed to execute 'unregisterProtocolHandler' on 'Navigator': The scheme 'gemini' doesn't belong to the scheme allowlist. Please prefix non-allowlisted schemes with the string 'web+'.
+unregisterProtocolHandler nostr	SecurityError: Failed to execute 'unregisterProtocolHandler' on 'Navigator': The scheme 'nostr' doesn't belong to the scheme allowlist. Please prefix non-allowlisted schemes with the string 'web+'.
+unregisterProtocolHandler payto	SecurityError: Failed to execute 'unregisterProtocolHandler' on 'Navigator': The scheme 'payto' doesn't belong to the scheme allowlist. Please prefix non-allowlisted schemes with the string 'web+'.
+unregisterProtocolHandler openpgp4fpr	undefined
+unregisterProtocolHandler pay	SecurityError: Failed to execute 'unregisterProtocolHandler' on 'Navigator': The scheme 'pay' doesn't belong to the scheme allowlist. Please prefix non-allowlisted schemes with the string 'web+'.
+unregisterProtocolHandler paytm	SecurityError: Failed to execute 'unregisterProtocolHandler' on 'Navigator': The scheme 'paytm' doesn't belong to the scheme allowlist. Please prefix non-allowlisted schemes with the string 'web+'.
+unregisterProtocolHandler dat	undefined
+unregisterProtocolHandler did	undefined
+unregisterProtocolHandler doi	undefined
+unregisterProtocolHandler dweb	undefined
+unregisterProtocolHandler hyper	undefined
+unregisterProtocolHandler ipns	undefined
+unregisterProtocolHandler im	undefined
+unregisterProtocolHandler news	undefined
+unregisterProtocolHandler nothing	TypeError: Failed to execute 'unregisterProtocolHandler' on 'Navigator': 2 arguments required, but only 0 present.
+unregisterProtocolHandler one	TypeError: Failed to execute 'unregisterProtocolHandler' on 'Navigator': 2 arguments required, but only 1 present.
+unregisterProtocolHandler wrong receiver	TypeError: Illegal invocation

@@ -1,0 +1,777 @@
+import net
+import net::cookies
+import net::fetch
+import net::headers
+import net::url
+import play::syntax
+import std
+import std::math
+import std::mem
+import web
+
+// Requests of pages on their way: routing, redirects and events around `net::fetch`, which knows
+// what a browser may and must send.
+
+struct Flight {
+    page: u32,
+    frame: u32,
+    fetch: fetch::Fetch,
+    resource_type: String,
+    is_navigation: bool,
+    // The record of the hop that is under way; 0 for what no test sees, like `data:`.
+    record: u32,
+    // Addresses that have a record.
+    hops: usize,
+    // The pool's number of it.
+    wire: u64,
+    stop: ?std::Stop,
+    // Ends it too, but gives a write time to reach the server.
+    parting: ?std::Stop,
+    // Stands here until the test has answered for its route.
+    held: ?net::Request,
+    // A DevTools session has to answer, not a route.
+    is_caught: bool,
+    is_routed: bool,
+    // What goes out is a preflight.
+    is_preflight: bool,
+    body: List<u8>,
+    // The page wants to know how much of the body has gone out.
+    reports: bool,
+    // It goes on without its page.
+    survives: bool,
+    // A service worker asks: the page's requests are told and routed, not this.
+    is_silent: bool,
+}
+
+// Routes are named apart from the requests they stop.
+const ROUTE_BIT: u32 = 1 << 31
+
+// A page's request begins.
+pub fn (c: mut Context)->begin_request(w: mut Ways, page: u32, request: own web::FetchRequest) {
+    let is_routed: bool = (
+        (c.routes || c.facts_of(page).routes) && request.ask.url.is_http() && request.service == 0
+    )
+    c->start_flight(mut w, page, own request, is_routed)
+}
+
+fn (c: mut Context)->start_flight(
+    w: mut Ways,
+    page: u32,
+    request: own web::FetchRequest,
+    is_routed: bool,
+) {
+    let id: u32 = request.id
+    let facts: PageFacts = c.facts_of(page)
+    let top_site: String
+    if request.navigation && request.frame == web::MAIN_FRAME {
+        top_site = cookies::site_of(request.ask.url.origin())
+    } else if facts.top != null {
+        top_site = cookies::site_of(facts.top.origin())
+    } else {
+        top_site = ""
+    }
+    var parts = List<net::BodyPart>.new()
+    if request.body.len() > 0 {
+        parts->push(net::BodyPart.Bytes{ bytes: request.body.clone() })
+    }
+    let is_silent: bool = request.service != 0
+    var fetch: fetch::Fetch = fetch::Fetch.new(
+        own request.ask,
+        own parts,
+        top_site,
+        request.initiator,
+    )
+    fetch.is_foreign = request.foreign
+    c.flights->put(
+        id,
+        Flight{
+            page: page,
+            frame: request.frame,
+            fetch: own fetch,
+            resource_type: own request.resource_type,
+            is_navigation: request.navigation,
+            record: 0,
+            hops: 0,
+            wire: 0,
+            stop: null,
+            parting: null,
+            held: null,
+            is_caught: false,
+            is_routed: is_routed,
+            is_preflight: false,
+            body: own request.body,
+            reports: request.reports,
+            survives: request.survives,
+            is_silent: is_silent,
+        },
+    )
+    c->serve(page)
+    let flight: ?mut Flight = mut c.flights->get(id)
+    if flight == null {
+        return
+    }
+    let step: fetch::Step = c.session->begin(mut flight.fetch, w.now / 1000)
+    c->follow(mut w, id, own step)
+}
+
+fn (c: mut Context)->follow(w: mut Ways, id: u32, step: own fetch::Step) {
+    c->tell_recalled(mut w, id)
+    match step {
+        fetch::Step.Send => c->send_hop(mut w, id, own step.request)
+        fetch::Step.Answer => c->answer(mut w, id, own step.answer)
+        fetch::Step.Fail => c->refuse(mut w, id, step.failure.text(), step.text)
+        fetch::Step.Elsewhere => c->answer_elsewhere(mut w, id)
+    }
+}
+
+// The addresses that the cache has answered by itself since the last step: to the test each is a
+// request with its answer.
+fn (c: mut Context)->tell_recalled(w: mut Ways, id: u32) {
+    let flight: ?mut Flight = mut c.flights->get(id)
+    if flight == null || flight.fetch.recalled.len() == 0 {
+        return
+    }
+    // What led here is over.
+    var before: u32 = flight.record
+    let headers: headers::Headers = flight.fetch.ask.headers.clone()
+    let list: List<fetch::Recalled> = mem::replace(
+        mut flight.fetch.recalled,
+        List<fetch::Recalled>.new(),
+    )
+    for one in list {
+        c->close_record(mut w, before, "")
+        let request = net::Request{
+            method: one.method.clone(),
+            url: one.url.clone(),
+            headers: headers.clone(),
+            ..
+        }
+        c->add_exchange(w.now, id, request)
+        let same: ?mut Flight = mut c.flights->get(id)
+        if same == null {
+            return
+        }
+        // Not all that `fetch` has gone through: the next may have to go out.
+        same.hops = one.place + 1
+        before = same.record
+        c->tell_request(mut w, id)
+        let r: ?mut Exchange = mut c.records->get(before)
+        if r != null {
+            r.reply = Reply{
+                url: r.url.clone(),
+                status: one.status,
+                reason: one.reason.clone(),
+                headers: one.headers.clone(),
+                address: "",
+                is_stored: true,
+                timing: null,
+                end: -1,
+                request_head_bytes: 0,
+                head_bytes: 0,
+                body_bytes: 0,
+            }
+        }
+        c->tell_head(mut w, before)
+    }
+}
+
+// The next thing that has to go over the wire: the request itself, a preflight, the next address,
+// or the same with a login.
+fn (c: mut Context)->send_hop(w: mut Ways, id: u32, request: own net::Request) {
+    let flight: ?mut Flight = mut c.flights->get(id)
+    if flight == null {
+        return
+    }
+    flight.is_preflight = request.method == "OPTIONS" && flight.fetch.ask.method != "OPTIONS"
+    if flight.is_preflight {
+        if !flight.is_routed {
+            c->send_out(mut w, id, own request)
+            return
+        }
+        // Whoever routes requests wants to answer them for every origin: Playwright lets all
+        // preflights pass.
+        let step: fetch::Step = c.session->answered(
+            mut flight.fetch,
+            204,
+            "No Content",
+            preflight_answer(request),
+            w.now / 1000,
+        )
+        c->follow(mut w, id, own step)
+        return
+    }
+    let is_new: bool = flight.hops != flight.fetch.addresses.len()
+    if !is_new {
+        c->send_out(mut w, id, own request)
+        return
+    }
+    let is_first: bool = flight.hops == 0
+    // An address from the cache may have led here.
+    let before: u32 = flight.record
+    c->close_record(mut w, before, "")
+    c->add_exchange(w.now, id, request)
+    c->tell_request(mut w, id)
+    // The first record has the number of the page's own request.
+    let route: u64 = c.request_id(id | ROUTE_BIT)
+    let first: u64 = c.request_id(id)
+    let context: u32 = c.id
+    let same: ?mut Flight = mut c.flights->get(id)
+    if same == null {
+        return
+    }
+    if is_first && same.is_routed {
+        var data = Record.new()
+        data->number("route", f64(route))
+        data->number("request", f64(first))
+        data->number("context", f64(context))
+        w->say("route", u64(same.page), data->data())
+        same.held = own request
+        return
+    }
+    c->send_out(mut w, id, own request)
+}
+
+fn preflight_answer(request: net::Request) headers::Headers {
+    var out: headers::Headers = headers::Headers.new()
+    out->add("Access-Control-Allow-Origin", request.headers.first("origin") ?? "*")
+    out->add(
+        "Access-Control-Allow-Methods",
+        request.headers.first("access-control-request-method") ?? "GET, POST, OPTIONS, DELETE",
+    )
+    out->add("Access-Control-Allow-Credentials", "true")
+    let names: ?String = request.headers.first("access-control-request-headers")
+    if names != null {
+        out->add("Access-Control-Allow-Headers", names)
+    }
+    return out
+}
+
+// A record for the address that is asked now. The first has the page's own number.
+fn (c: mut Context)->add_exchange(now: f64, id: u32, request: net::Request) {
+    let flight: ?mut Flight = mut c.flights->get(id)
+    if flight == null {
+        return
+    }
+    let before: u32 = flight.record
+    let number: u32
+    if before == 0 {
+        number = id
+    } else {
+        number = c.shared->take_id()
+    }
+    flight.hops = flight.fetch.addresses.len()
+    let page: u32 = flight.page
+    let was_wanted: bool = flight.resource_type == "document" || flight.is_routed
+    var made: Exchange = flight.new_exchange(before, now, request)
+    flight.record = number
+    let keeps: bool = was_wanted || c.listens.to_network() || c.facts_of(page).listens.to_network()
+    made.keeps = keeps
+    c.records->put(number, own made)
+    c->trace_record(number)
+}
+
+fn (f: Flight).new_exchange(before: u32, now: f64, request: net::Request) Exchange {
+    // Nobody hears of a request without a page.
+    let page: u32
+    if f.is_silent {
+        page = 0
+    } else {
+        page = f.page
+    }
+    var made: Exchange = Exchange.new(page, f.frame, f.resource_type, now)
+    // Playwright's have no fragment.
+    made.url = request.url.without_fragment().clone()
+    made.method = request.method.clone()
+    made.headers = request.headers.clone()
+    made.body = f.body.clone()
+    made.is_navigation = f.is_navigation
+    made.is_routed = f.is_routed
+    made.redirected_from = before
+    return made
+}
+
+fn (c: mut Context)->tell_request(w: mut Ways, id: u32) {
+    let flight: ?Flight = c.flights.get(id)
+    if flight == null || flight.page == 0 || flight.is_silent {
+        return
+    }
+    let page: u32 = flight.page
+    let record: u32 = flight.record
+    c->remember_request(page, record)
+    c.tell_tools_of_request(mut w, record)
+    if c.listens.request || c.facts_of(page).listens.request {
+        w->say("request", u64(page), c.event_of(record))
+    }
+}
+
+fn (c: mut Context)->send_wire(w: mut Ways, id: u32, request: own net::Request) {
+    let flight: ?mut Flight = mut c.flights->get(id)
+    if flight == null {
+        return
+    }
+    flight.is_caught = false
+    w->drop_wire(flight.wire)
+    let wire: u64 = w->add_wire(Wire.Flight{ context: c.id, id: id })
+    if w.journal.is_on() {
+        let url: String = request.url.href()
+        w.journal->note(
+            w.now,
+            flight.page,
+            "${request.method} ${url[0..<math::min(url.len(), 160)]} (${id} ${flight.resource_type})",
+        )
+    }
+    let parting = std::Stop.new()
+    let stop: std::Stop = parting.after(1s)
+    let for_task: std::Stop = stop.after(0s)
+    request.id = wire
+    // It may ask only whether a body that is here still holds; its answer comes back as if it had
+    // asked for all.
+    w.bodies->sending(flight.fetch.ask, mut request)
+    request.report_upload = flight.reports && !flight.is_preflight
+    flight.wire = wire
+    flight.fetch.wire = wire
+    flight.stop = own stop
+    flight.parting = own parting
+    w.errands->push(Errand.Send{ request: own request, stop: own for_task })
+}
+
+// ---- what comes back ---------------------------------------------------------------------------------------------
+
+fn (c: mut Context)->hear_flight(w: mut Ways, id: u32, given: own net::Event) {
+    let flight: ?mut Flight = mut c.flights->get(id)
+    if flight == null {
+        return
+    }
+    // What a page may be kept from (documents and data of other origins where it wants a script or
+    // a picture) waits in there until its first bytes have come.
+    var events: List<net::Event> = c.session->screen(mut flight.fetch, own given, w.now / 1000)
+    if flight.fetch.is_withheld && flight.stop != null {
+        // The rest of it is of no use to anybody.
+        flight.stop.request()
+    }
+    for let event = events->pop_first() {
+        c->hear_screened(mut w, id, own event)
+    }
+}
+
+fn (c: mut Context)->hear_screened(w: mut Ways, id: u32, event: own net::Event) {
+    match event {
+        net::Event.Responded => c->hear_head(mut w, id, event.response, event.body, event.end)
+        net::Event.Data => c->take_body(mut w, id, event.bytes, event.end)
+        net::Event.Sent => {
+            let flight: ?Flight = c.flights.get(id)
+            if flight != null && flight.reports {
+                w->deliver(flight.page, web::IoEvent.Sent{ id: id, bytes: event.bytes })
+            }
+        }
+        net::Event.Failed => c->give_up(mut w, id, event.failure.text())
+        _ => {}
+    }
+}
+
+fn (c: mut Context)->hear_head(
+    w: mut Ways,
+    id: u32,
+    response: net::Response,
+    body: []u8,
+    end: ?net::Completion,
+) {
+    let whose: ?Flight = c.flights.get(id)
+    if whose != null {
+        let page: u32 = whose.page
+        c->serve(page)
+    }
+    let flight: ?mut Flight = mut c.flights->get(id)
+    if flight == null {
+        return
+    }
+    let was_preflight: bool = flight.is_preflight
+    let record: u32 = flight.record
+    let hops: usize = flight.fetch.addresses.len()
+    flight.fetch->took(response.timing)
+    let step: fetch::Step = c.session->answered(
+        mut flight.fetch,
+        response.status,
+        response.reason,
+        response.headers.clone(),
+        w.now / 1000,
+    )
+    if was_preflight {
+        c->follow(mut w, id, own step)
+        return
+    }
+    let is_redirect: bool = flight.fetch.addresses.len() != hops
+    match step {
+        fetch::Step.Send => {
+            // The same address again, with a login: Chromium tells nobody of the refusal.
+            if !is_redirect {
+                c->follow(mut w, id, own step)
+                return
+            }
+        }
+        // Nor does it tell of an answer that CORS keeps back: the request has failed.
+        fetch::Step.Fail => {
+            c->follow(mut w, id, own step)
+            return
+        }
+        _ => {}
+    }
+    c->set_reply(record, response)
+    match step {
+        fetch::Step.Answer => {
+            c->show_stored(record, step.answer)
+            c->note_no_page(record, step.answer)
+        }
+        _ => {}
+    }
+    c->tell_head(mut w, record)
+    match step {
+        fetch::Step.Send => {
+            c->close_record(mut w, record, "")
+            c->follow(mut w, id, own step)
+        }
+        fetch::Step.Answer => {
+            let is_whole: bool = step.answer.body != null
+            c->tell_recalled(mut w, id)
+            c->answer(mut w, id, own step.answer)
+            if c->breaks_off(mut w, id, null) {
+                return
+            }
+            if !is_whole {
+                c->take_body(mut w, id, body, end)
+            }
+        }
+        _ => c->follow(mut w, id, own step)
+    }
+}
+
+fn (c: mut Context)->note_no_page(record: u32, answer: fetch::Answer) {
+    let r: ?mut Exchange = mut c.records->get(record)
+    if r == null || r.resource_type != "document" {
+        return
+    }
+    let how: String = syntax::lower_case((answer.headers.get("Content-Disposition") ?? "").trim())
+    let is_file: bool = how != "" && !how.starts_with("inline")
+    r.is_no_page = is_file || answer.status == 204 || answer.status == 205
+}
+
+// Chromium shows documents and what scripts fetch as the page gets them: a stored answer that the
+// server found good is itself again. Scripts, styles and pictures are shown as the 304 that came.
+fn (c: mut Context)->show_stored(record: u32, answer: fetch::Answer) {
+    let r: ?mut Exchange = mut c.records->get(record)
+    let body: ?List<u8> = answer.body
+    if r == null || r.reply == null || r.reply.status != 304 || body == null {
+        return
+    }
+    match r.resource_type {
+        "document", "fetch", "xhr" => {
+            r.reply.status = answer.status
+            r.reply.reason = answer.reason.clone()
+            r.reply.headers = answer.headers.clone()
+            if r.keeps_body() {
+                r.received = body.clone()
+            }
+        }
+        _ => {}
+    }
+}
+
+// Blink reads no further where an answer is of no use to it: a script, a style sheet, a font or a
+// prefetch (`other`) with a status that says no, a fetch whose status allows no body or that is
+// kept from the page. For the test that request has failed. The page has its answer all the same,
+// with nothing in it. `given`: the body that a route has given, which stays known.
+fn (c: mut Context)->breaks_off(w: mut Ways, id: u32, given: ?[]u8) bool {
+    let flight: ?mut Flight = mut c.flights->get(id)
+    if flight == null || !flight.fetch.ask.url.is_http() {
+        return false
+    }
+    let status: u16 = flight.fetch.status
+    let page: u32 = flight.page
+    match flight.resource_type {
+        "script", "stylesheet", "font", "other" => {
+            if status < 400 {
+                return false
+            }
+        }
+        "fetch" => {
+            let is_empty: bool = status == 204 || status == 205 || flight.fetch.is_withheld
+            if given != null || !is_empty {
+                return false
+            }
+            // Whatever follows, the cache has all of it.
+            c.session->received(mut flight.fetch, [], true)
+        }
+        _ => return false
+    }
+    let r: ?mut Exchange = mut c.records->get(flight.record)
+    if r != null {
+        r.is_broken_off = true
+        if given != null {
+            r.received = List<u8>.from(given)
+        }
+    }
+    w->deliver(page, web::IoEvent.End{ id: id })
+    c->cancel_request(mut w, id, "net::ERR_ABORTED")
+    return true
+}
+
+fn (c: mut Context)->set_reply(record: u32, response: net::Response) {
+    let r: ?mut Exchange = mut c.records->get(record)
+    if r == null {
+        return
+    }
+    r.reply = Reply{
+        url: r.url.clone(),
+        status: response.status,
+        reason: response.reason.clone(),
+        headers: response.headers.clone(),
+        address: response.address.clone(),
+        is_stored: false,
+        timing: response.timing,
+        end: -1,
+        request_head_bytes: response.request_head_bytes,
+        head_bytes: response.head_bytes,
+        body_bytes: 0,
+    }
+}
+
+// The page gets the answer: from the network, whose body follows, or whole from the cache.
+fn (c: mut Context)->answer(w: mut Ways, id: u32, answer: own fetch::Answer) {
+    let flight: ?Flight = c.flights.get(id)
+    if flight == null {
+        return
+    }
+    let page: u32 = flight.page
+    let record: u32 = flight.record
+    if flight.resource_type == "media" {
+        w->deliver(page, web::IoEvent.Media{ id: id, media: flight.fetch.media() })
+    }
+    let body: ?List<u8> = answer.body
+    if body == null {
+        w.deliveries->push(
+            Delivery{
+                page: page,
+                event: web::IoEvent.Head{ id: id, answer: own answer },
+                record: record,
+            },
+        )
+        return
+    }
+    let was_asked: bool = flight.fetch.was_asked
+    let encoded: u64 = flight.fetch.encoded
+    let is_told: bool = flight.fetch.ask.url.is_http()
+    let r: ?mut Exchange = mut c.records->get(record)
+    if r != null && !was_asked && r.keeps_body() {
+        r.received = body.clone()
+    }
+    let bytes: List<u8> = body.clone()
+    w.deliveries->push(
+        Delivery{
+            page: page,
+            event: web::IoEvent.Head{ id: id, answer: own answer },
+            record: record,
+        },
+    )
+    if bytes.len() > 0 {
+        w->deliver(page, web::IoEvent.Body{ id: id, bytes: own bytes })
+    }
+    if is_told {
+        w->deliver(page, web::IoEvent.Weighed{ id: id, encoded: encoded, was_asked: was_asked })
+    }
+    c->end_answer(mut w, page, id, record)
+    c->drop_flight(mut w, id)
+}
+
+fn (c: mut Context)->take_body(w: mut Ways, id: u32, bytes: []u8, end: ?net::Completion) {
+    let flight: ?mut Flight = mut c.flights->get(id)
+    if flight == null {
+        return
+    }
+    if end != null {
+        flight.fetch.encoded = end.content_bytes
+    }
+    c.session->received(mut flight.fetch, bytes, end != null)
+    let page: u32 = flight.page
+    let record: u32 = flight.record
+    let r: ?mut Exchange = mut c.records->get(record)
+    if r != null {
+        if r.keeps_body() {
+            r.received->append(bytes)
+        }
+        if r.reply != null && end != null {
+            r.reply.body_bytes = end.encoded_bytes
+        }
+    }
+    if bytes.len() > 0 {
+        w->deliver(page, web::IoEvent.Body{ id: id, bytes: List<u8>.from(bytes) })
+    }
+    if end != null {
+        w->deliver(
+            page,
+            web::IoEvent.Weighed{ id: id, encoded: end.content_bytes, was_asked: true },
+        )
+        c->end_answer(mut w, page, id, record)
+        c->drop_flight(mut w, id)
+    }
+}
+
+// All of an answer is there. The page tells the end of some requests, see `Page.tell_end`.
+fn (c: mut Context)->end_answer(w: mut Ways, page: u32, id: u32, record: u32) {
+    let r: ?Exchange = c.records.get(record)
+    if r != null && r.page != 0 && !r.is_no_page {
+        if r.is_navigation {
+            w->deliver(page, web::IoEvent.End{ id: id })
+            return
+        }
+        if r.reply != null && r.reply.status >= 400 {
+            w.deliveries->push(
+                Delivery{ page: page, event: web::IoEvent.End{ id: id }, record: record },
+            )
+            return
+        }
+    }
+    w->deliver(page, web::IoEvent.End{ id: id })
+    c->close_record(mut w, record, "")
+}
+
+// `is_shown`: a document's; false when its frame has kept what it showed. Unless `is_whole`, the
+// end is still to come.
+fn (c: mut Context)->close_shown(w: mut Ways, record: u32, is_shown: bool, is_whole: bool) {
+    let r: ?mut Exchange = mut c.records->get(record)
+    if r != null && !is_shown {
+        r.is_no_page = true
+    }
+    if is_whole {
+        c->close_record(mut w, record, "")
+    }
+}
+
+// It failed; `text` is Chromium's.
+fn (c: mut Context)->give_up(w: mut Ways, id: u32, text: String) {
+    c->refuse(mut w, id, text, "")
+}
+
+// `about`: what the console tells of it beside `text`, such as the header that CORS missed.
+fn (c: mut Context)->refuse(w: mut Ways, id: u32, text: String, about: String) {
+    let flight: ?Flight = c.flights.get(id)
+    if flight == null {
+        return
+    }
+    let page: u32 = flight.page
+    var record: u32 = flight.record
+    if record == 0 && flight.fetch.ask.url.is_http() {
+        // Offline, a forbidden port: it never went out, and the test hears of it all the same.
+        let request = net::Request{
+            method: flight.fetch.hop.method.clone(),
+            url: flight.fetch.hop.url.clone(),
+            headers: flight.fetch.ask.headers.clone(),
+            ..
+        }
+        c->add_exchange(w.now, id, request)
+        c->tell_request(mut w, id)
+        record = id
+    }
+    let heard: String
+    if about == "" {
+        heard = text.clone()
+    } else {
+        heard = "${text}\n${about}"
+    }
+    w->deliver(page, web::IoEvent.Failed{ id: id, text: own heard })
+    c->close_record(mut w, record, text)
+    c->drop_flight(mut w, id)
+}
+
+fn (c: mut Context)->drop_flight(w: mut Ways, id: u32) {
+    let flight: ?Flight = c.flights->remove(id)
+    if flight != null {
+        w->drop_wire(flight.wire)
+    }
+}
+
+// The page wants it no more.
+pub fn (c: mut Context)->cancel_request(w: mut Ways, id: u32, failure: String) {
+    let flight: ?Flight = c.flights.get(id)
+    if flight == null {
+        return
+    }
+    let stop: ?std::Stop = flight.stop
+    if stop != null {
+        stop.request()
+    }
+    c->close_record(mut w, flight.record, failure)
+    c->drop_flight(mut w, id)
+}
+
+// Its document or its page goes. In Chromium what a page has written is long on its way when a test
+// closes or reloads it; here the test may be so quick that it hasn't left yet, so a write is not
+// cut off at once.
+fn (f: Flight).part() {
+    let stop: ?std::Stop
+    match f.fetch.hop.method {
+        "GET", "HEAD", "OPTIONS" => stop = f.stop
+        _ => stop = f.parting
+    }
+    if stop != null {
+        stop.request()
+    }
+}
+
+fn (c: mut Context)->part_request(w: mut Ways, id: u32) {
+    let flight: ?Flight = c.flights.get(id)
+    if flight == null {
+        return
+    }
+    flight.part()
+    c->close_record(mut w, flight.record, "net::ERR_ABORTED")
+    c->drop_flight(mut w, id)
+}
+
+// Its page is gone: Playwright tells nobody of what was under way then.
+fn (c: mut Context)->abandon_request(w: mut Ways, id: u32) {
+    let flight: ?Flight = c.flights.get(id)
+    if flight != null {
+        flight.part()
+        c->drop_flight(mut w, id)
+    }
+}
+
+// `blob:` and `about:`, which no server has.
+fn (c: mut Context)->answer_elsewhere(w: mut Ways, id: u32) {
+    let flight: ?Flight = c.flights.get(id)
+    if flight == null {
+        return
+    }
+    let address: url::Url = flight.fetch.hop.url.clone()
+    var list: headers::Headers = headers::Headers.new()
+    var body: ?List<u8> = null
+    for it in c.shared.blob_urls {
+        if it.url == address.without_fragment() {
+            list->add("Content-Length", "${it.blob.bytes.len()}")
+            list->add("Content-Type", it.blob.mime)
+            body = it.blob.bytes.clone()
+        }
+    }
+    if address.scheme() == "about" {
+        body = List<u8>.new()
+    }
+    if body == null {
+        c->give_up(mut w, id, "net::ERR_FILE_NOT_FOUND")
+        return
+    }
+    c->answer(
+        mut w,
+        id,
+        fetch::Answer{
+            kind: fetch::Kind.Basic,
+            status: 200,
+            reason: "OK",
+            headers: own list,
+            url: own address,
+            is_redirected: false,
+            from_cache: false,
+            body: own body,
+            ..
+        },
+    )
+}

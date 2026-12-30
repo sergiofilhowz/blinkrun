@@ -1,0 +1,746 @@
+// The lists and texts that computed styles name by id. Every table starts with an empty entry, so
+// id 0 is none. Entries are shared: equal lists have one id, so comparing ids compares the lists.
+
+import std
+
+struct Address {
+    written: u32,
+    // Against the sheet's own address
+    full: u32,
+}
+
+pub struct StyleTables {
+    // Texts of all kinds: names, urls, the computed text of properties kept as text.
+    pub texts: List<String>,
+    pub calcs: List<Calc>,
+    pub colors: List<ExactColor>,
+    pub families: List<FontFamilies>,
+    pub contents: List<Content>,
+    pub counters: List<Counters>,
+    pub names: List<Names>,
+    pub quotes: List<Quotes>,
+    pub tracks: List<TrackList>,
+    pub areas: List<GridAreas>,
+    pub images: List<Image>,
+    // The addresses, in `texts`, of files that something shows, in the order they were first
+    // wanted. What only elements with `display: none` name isn't loaded.
+    pub wanted_files: List<u32>,
+    known_files: Set<u32>,
+    // Of each address in `texts`, the base of the sheet that named it first.
+    named_by: Map<u32, u32>,
+    // The style at hand is of such an element.
+    hides: bool,
+    pub backgrounds: List<Backgrounds>,
+    pub border_images: List<BorderImage>,
+    pub shadows: List<Shadows>,
+    pub filters: List<Filters>,
+    pub clip_paths: List<ClipPath>,
+    pub clips: List<ClipRect>,
+    pub transforms: List<Transform>,
+    pub dashes: List<Dashes>,
+    pub decorations: List<Decorations>,
+    pub transitions: List<Transitions>,
+    pub animations: List<Animations>,
+    pub variables: List<Variables>,
+    pub rare: List<Rare>,
+    // Values as style sheets write them.
+    pub values: ValueStore,
+    // What `url()`s say, by the id of their values.
+    addresses: List<Address>,
+    address_index: Map<u64, u32>,
+    // The address, in `texts`, that others are relative to: that of the sheet being read, else the
+    // document's.
+    base: u32,
+    // The initial value of each longhand, by its number.
+    initials: List<Value>,
+    computed_initials: List<Value>,
+    initial: Style,
+    rare_index: Map<u64, u32>,
+    variable_index: Map<u64, u32>,
+    // The text of a value after its `var()`s were replaced, by the value's text and the set of
+    // custom properties.
+    substituted: Map<u64, u32>,
+    // Values parsed after that, by text and longhand; `Empty` when they aren't valid.
+    parsed: Map<u64, Value>,
+    // The custom properties a text names, and the values that came of it by what those hold.
+    references: Map<u32, List<u32>>,
+    replaced: Map<u64, Value>,
+    // The custom properties that `@property` declares, by name.
+    registered: Map<u32, Registered>,
+    // Some of them have an initial value in `vw` or its like.
+    initials_in_view: bool,
+    // While animations are added up: what comes out in the end is brought into its range, and
+    // nothing before.
+    moving: bool,
+    // The same for the value of a property that is a colour.
+    moving_color: bool,
+    // What syntaxes take, by their text, and texts read by them: (syntax, text).
+    syntaxes: Map<u32, List<SyntaxPart>>,
+    typed_values: Map<u64, Typed>,
+    // By the hash of their keys.
+    fonts: Map<u64, MeasuredFont>,
+    // Device pixels per px, for `image-set()` and the widths of borders.
+    pub scale: f32,
+    // Percentages are only numbers for now: `max(10%, 5%)` can be worked out.
+    folds_percent: bool,
+    // The zoom of the style that is being made: lengths are multiplied by it on their way into its
+    // fields.
+    zoom: f32,
+    // The place of each entry by its hash.
+    index: Map<u64, u32>,
+    text_index: Map<String, u32>,
+}
+
+// A length that depends on a percentage in a way `Px` and `Percent` can't say. With no `nodes` it
+// is `px + percent / 100 * base`; else `nodes` is the expression, operands before operators.
+pub struct Calc implements std::Equality {
+    pub px: f32,
+    pub percent: f32,
+    pub nodes: List<CalcNode>,
+}
+
+pub enum CalcNode implements std::Equality {
+    Px {
+        v: f32,
+    },
+    Percent {
+        v: f32,
+    },
+    Number {
+        v: f32,
+    },
+    // These take their `count` operands off the stack.
+    Sum {
+        count: u32,
+    },
+    Product {
+        count: u32,
+    },
+    Min {
+        count: u32,
+    },
+    Max {
+        count: u32,
+    },
+    Clamp,
+    // One operand.
+    Negate,
+    Invert,
+    Abs,
+    Sign,
+    // Two operands: the value and the step.
+    RoundNearest,
+    RoundUp,
+    RoundDown,
+    RoundToZero,
+    Mod,
+    Rem,
+    Hypot {
+        count: u32,
+    },
+}
+
+// The components of a colour as computed, for serialising and for interpolation.
+pub struct ExactColor implements std::Equality {
+    pub function: ColorFunction,
+    pub c0: f32,
+    pub c1: f32,
+    pub c2: f32,
+    pub alpha: f32,
+    // Bits 1, 2, 4, 8: the component is `none`.
+    pub missing: u8,
+}
+
+pub enum ColorFunction implements std::Equality {
+    // `rgb()`, with components of 0 to 255.
+    Rgb,
+    // `hsl()` and `hwb()` with a `none` part keep their function in specified values.
+    Hsl,
+    Hwb,
+    Lab,
+    Lch,
+    Oklab,
+    Oklch,
+    // `color(srgb …)` and its like.
+    Srgb,
+    SrgbLinear,
+    DisplayP3,
+    DisplayP3Linear,
+    A98Rgb,
+    ProphotoRgb,
+    Rec2020,
+    XyzD50,
+    XyzD65,
+}
+
+pub struct FontFamilies implements std::Equality {
+    pub names: List<FamilyName>,
+}
+
+pub struct FamilyName implements std::Equality {
+    pub name: String,
+    // A keyword such as `sans-serif`, not the name of a font.
+    pub generic: bool,
+}
+
+// The value of `content` other than `normal` (id 0) and `none` (id 1).
+pub struct Content implements std::Equality {
+    pub items: List<ContentItem>,
+    // The text after `/`, in `texts`.
+    pub alternative: u32,
+}
+
+pub enum ContentItem implements std::Equality {
+    // A string or `attr()`, in `texts`.
+    Text {
+        text: u32,
+    },
+    // `images`
+    Image {
+        image: u32,
+    },
+    Counter {
+        name: u32,
+        style: u32,
+    },
+    Counters {
+        name: u32,
+        separator: u32,
+        style: u32,
+    },
+    OpenQuote,
+    CloseQuote,
+    NoOpenQuote,
+    NoCloseQuote,
+}
+
+pub struct Counters implements std::Equality {
+    pub items: List<CounterChange>,
+}
+
+pub struct CounterChange implements std::Equality {
+    pub name: u32,
+    pub value: i32,
+    // `reversed(name)`; without a number `value` is `i32.MIN`.
+    pub reversed: bool,
+}
+
+// `container-name`
+pub struct Names implements std::Equality {
+    pub items: List<u32>,
+}
+
+pub struct Quotes implements std::Equality {
+    // `none`; else pairs of opening and closing texts, from the outermost level. Id 0 is `auto`.
+    pub none: bool,
+    pub pairs: List<u32>,
+}
+
+pub struct TrackList implements std::Equality {
+    pub subgrid: bool,
+    pub items: List<TrackItem>,
+}
+
+pub enum TrackItem implements std::Equality {
+    // `[a b]`, in `texts`.
+    Names {
+        names: List<u32>,
+    },
+    Track {
+        size: TrackSize,
+    },
+    // `count` is 0 for `auto-fill` and `auto-fit`.
+    Repeat {
+        count: u32,
+        fit: bool,
+        items: List<TrackItem>,
+    },
+}
+
+pub struct TrackSize implements std::Equality {
+    // The same breadth twice for a plain size; `minmax(auto, max-content)` with a limit for
+    // `fit-content()`.
+    pub min: TrackBreadth,
+    pub max: TrackBreadth,
+    pub fit_content: bool,
+}
+
+pub enum TrackBreadth implements std::Equality {
+    // `Auto`, `MinContent`, `MaxContent` or a length.
+    Length {
+        v: Length,
+    },
+    Fr {
+        v: f32,
+    },
+}
+
+pub struct GridAreas implements std::Equality {
+    pub rows: u32,
+    pub columns: u32,
+    pub items: List<GridAreaName>,
+}
+
+// Lines count from 0.
+pub struct GridAreaName implements std::Equality {
+    pub name: u32,
+    pub row_start: u32,
+    pub row_end: u32,
+    pub column_start: u32,
+    pub column_end: u32,
+}
+
+pub enum Image implements std::Equality {
+    None,
+    // The address as computed (absolute when the engine knows the base), in `texts`.
+    Url {
+        url: u32,
+    },
+    Gradient {
+        gradient: Gradient,
+    },
+    // `cross-fade()`, `images` by id with their shares.
+    CrossFade {
+        from: u32,
+        to: u32,
+        share: f32,
+    },
+    // `image-set()` as resolved: the chosen image and its pixels per px.
+    Scaled {
+        image: u32,
+        scale: f32,
+    },
+}
+
+pub enum GradientKind implements std::Equality {
+    Linear,
+    Radial,
+    Conic,
+}
+
+pub enum GradientExtent implements std::Equality {
+    ClosestSide,
+    ClosestCorner,
+    FarthestSide,
+    FarthestCorner,
+    // `radius_x` and `radius_y`.
+    Explicit,
+}
+
+pub struct Gradient implements std::Equality {
+    pub kind: GradientKind,
+    pub repeating: bool,
+    // Linear: towards a side or corner (-1, 0 or 1 on each axis, x to the right and y down), or by
+    // `angle` when both are 0. Conic: `angle` is where it starts. Degrees.
+    pub to_x: i8,
+    pub to_y: i8,
+    pub angle: f32,
+    // Radial
+    pub circle: bool,
+    pub extent: GradientExtent,
+    pub radius_x: Length,
+    pub radius_y: Length,
+    // Radial and conic
+    pub center_x: Length,
+    pub center_y: Length,
+    // Where colours are mixed: `Legacy` is premultiplied sRGB.
+    pub space: ColorFunction,
+    pub hue: HuePath,
+    pub stops: List<GradientStop>,
+}
+
+pub enum HuePath implements std::Equality {
+    Shorter,
+    Longer,
+    Increasing,
+    Decreasing,
+}
+
+pub struct GradientStop implements std::Equality {
+    // A hint has a position only.
+    pub hint: bool,
+    pub color: Color,
+    // `Auto` when not given. Conic positions are percentages of the turn.
+    pub position: Length,
+}
+
+// The layers of `background-*` or `mask-*`, first on top. The last one's `clip` also cuts the
+// background colour.
+pub struct Backgrounds implements std::Equality {
+    pub layers: List<BackgroundLayer>,
+}
+
+pub struct BackgroundLayer implements std::Equality {
+    // `images`; 0 is `none`.
+    pub image: u32,
+    pub position_x: Length,
+    pub position_y: Length,
+    pub size: BackgroundSize,
+    // `Auto` or a length, when `size` is `Explicit`.
+    pub width: Length,
+    pub height: Length,
+    pub repeat_x: ImageRepeat,
+    pub repeat_y: ImageRepeat,
+    pub attachment: Attachment,
+    pub origin: BoxArea,
+    pub clip: BoxArea,
+    pub blend_mode: u8,
+    // Masks: 0 add, 1 subtract, 2 intersect, 3 exclude; and whether the mask is by luminance.
+    pub composite: u8,
+    pub luminance: bool,
+}
+
+pub enum BackgroundSize implements std::Equality {
+    Explicit,
+    Cover,
+    Contain,
+}
+
+pub enum ImageRepeat implements std::Equality {
+    Repeat,
+    Space,
+    Round,
+    NoRepeat,
+    Stretch,
+}
+
+pub enum Attachment implements std::Equality {
+    Scroll,
+    Fixed,
+    Local,
+}
+
+pub enum BoxArea implements std::Equality {
+    BorderBox,
+    PaddingBox,
+    ContentBox,
+    MarginBox,
+    FillBox,
+    StrokeBox,
+    ViewBox,
+    // `background-clip: text`, `mask-clip: no-clip`
+    Text,
+    NoClip,
+    BorderArea,
+}
+
+pub struct BorderImage implements std::Equality {
+    pub image: u32,
+    // Numbers are pixels of the image. Top, right, bottom, left.
+    pub slice: [4]NumberOrLength,
+    pub fill: bool,
+    pub width: [4]NumberOrLength,
+    pub outset: [4]NumberOrLength,
+    pub repeat_x: ImageRepeat,
+    pub repeat_y: ImageRepeat,
+}
+
+pub enum NumberOrLength implements std::Equality {
+    Number {
+        v: f32,
+    },
+    Length {
+        v: Length,
+    },
+}
+
+pub struct Shadows implements std::Equality {
+    pub items: List<Shadow>,
+}
+
+pub struct Shadow implements std::Equality {
+    pub x: f32,
+    pub y: f32,
+    pub blur: f32,
+    pub spread: f32,
+    pub color: Color,
+    pub inset: bool,
+}
+
+pub struct Filters implements std::Equality {
+    pub items: List<Filter>,
+}
+
+pub enum Filter implements std::Equality {
+    Blur {
+        v: f32,
+    },
+    Brightness {
+        v: f32,
+    },
+    Contrast {
+        v: f32,
+    },
+    Grayscale {
+        v: f32,
+    },
+    // Degrees
+    HueRotate {
+        v: f32,
+    },
+    Invert {
+        v: f32,
+    },
+    Opacity {
+        v: f32,
+    },
+    Saturate {
+        v: f32,
+    },
+    Sepia {
+        v: f32,
+    },
+    DropShadow {
+        v: Shadow,
+    },
+    // `texts`
+    Url {
+        url: u32,
+    },
+}
+
+pub enum ClipPath implements std::Equality {
+    None,
+    // `texts`
+    Url {
+        url: u32,
+    },
+    Shape {
+        shape: Shape,
+        area: BoxArea,
+    },
+    Box {
+        area: BoxArea,
+    },
+}
+
+pub enum Shape implements std::Equality {
+    // Distances from each side, then the radii as in `border-radius`: top left, top right, bottom
+    // right, bottom left.
+    Inset {
+        top: Length,
+        right: Length,
+        bottom: Length,
+        left: Length,
+        radii: [8]Length,
+    },
+    // A radius is a length, or `extent` says which side it reaches when it is `Auto`.
+    Circle {
+        radius: Length,
+        extent: GradientExtent,
+        x: Length,
+        y: Length,
+    },
+    Ellipse {
+        radius_x: Length,
+        extent_x: GradientExtent,
+        radius_y: Length,
+        extent_y: GradientExtent,
+        x: Length,
+        y: Length,
+    },
+    // x and y by turns.
+    Polygon {
+        even_odd: bool,
+        points: List<Length>,
+    },
+    // SVG path data, in `texts`.
+    Path {
+        even_odd: bool,
+        path: u32,
+    },
+}
+
+// `clip: rect()`; an `auto` side is `Auto`.
+pub struct ClipRect implements std::Equality {
+    pub top: Length,
+    pub right: Length,
+    pub bottom: Length,
+    pub left: Length,
+}
+
+pub struct Transform implements std::Equality {
+    pub items: List<TransformFunction>,
+}
+
+pub enum TransformFunction implements std::Equality {
+    TranslateX {
+        x: Length,
+    },
+    TranslateY {
+        y: Length,
+    },
+    TranslateZ {
+        z: f32,
+    },
+    Translate {
+        x: Length,
+        y: Length,
+    },
+    Translate3d {
+        x: Length,
+        y: Length,
+        z: f32,
+    },
+    ScaleX {
+        x: f32,
+    },
+    ScaleY {
+        y: f32,
+    },
+    ScaleZ {
+        z: f32,
+    },
+    Scale {
+        x: f32,
+        y: f32,
+    },
+    Scale3d {
+        x: f32,
+        y: f32,
+        z: f32,
+    },
+    // Degrees, about the z axis.
+    Rotate {
+        angle: f32,
+    },
+    RotateX {
+        angle: f32,
+    },
+    RotateY {
+        angle: f32,
+    },
+    RotateZ {
+        angle: f32,
+    },
+    Rotate3d {
+        x: f32,
+        y: f32,
+        z: f32,
+        angle: f32,
+    },
+    SkewX {
+        x: f32,
+    },
+    SkewY {
+        y: f32,
+    },
+    Skew {
+        x: f32,
+        y: f32,
+    },
+    // a, b, c, d, e, f
+    Matrix {
+        m: [6]f32,
+    },
+    // By columns.
+    Matrix3d {
+        m: [16]f32,
+    },
+    // Infinite for `perspective(none)`.
+    Perspective {
+        depth: f32,
+    },
+}
+
+pub struct Dashes implements std::Equality {
+    pub items: List<Length>,
+}
+
+pub struct Decorations implements std::Equality {
+    pub items: List<Decoration>,
+}
+
+// One element's `text-decoration`, as its descendants' text gets it.
+pub struct Decoration implements std::Equality {
+    pub line: u8,
+    pub style: u8,
+    pub color: Color,
+    pub thickness: Length,
+    pub offset: Length,
+    // The font size of the element that decorates.
+    pub font_size: f32,
+}
+
+pub enum Timing implements std::Equality {
+    Linear,
+    CubicBezier {
+        x1: f64,
+        y1: f64,
+        x2: f64,
+        y2: f64,
+    },
+    // `start`: 0 jump-end, 1 jump-start, 2 jump-none, 3 jump-both.
+    Steps {
+        count: u32,
+        jump: u8,
+    },
+    // `linear()`: inputs and outputs by turns.
+    Points {
+        points: List<f64>,
+    },
+}
+
+pub struct Transitions implements std::Equality {
+    pub items: List<Transition>,
+}
+
+// Times are in ms.
+pub struct Transition implements std::Equality {
+    // A property's id, `prop::ALL`, or 0 for `none` and unknown names.
+    pub property: u16,
+    // The name of a custom property, else 0.
+    pub custom: u32,
+    pub duration: f64,
+    pub delay: f64,
+    pub timing: Timing,
+    pub discrete: bool,
+}
+
+pub struct Animations implements std::Equality {
+    pub items: List<AnimationRule>,
+}
+
+pub struct AnimationRule implements std::Equality {
+    // The name of the `@keyframes`; 0 is `none`.
+    pub name: u32,
+    pub duration: f64,
+    pub delay: f64,
+    pub timing: Timing,
+    // Infinite for `infinite`.
+    pub iterations: f64,
+    // 0 normal, 1 reverse, 2 alternate, 3 alternate-reverse
+    pub direction: u8,
+    // Bits: 1 forwards, 2 backwards.
+    pub fill: u8,
+    pub paused: bool,
+    // 0 replace, 1 add, 2 accumulate
+    pub composition: u8,
+}
+
+// The custom properties an element sees: those of `base` with `items` over them. Sorted by name.
+pub struct Variables implements std::Equality {
+    pub base: u32,
+    // How many sets the chain of `base` holds.
+    pub depth: u32,
+    pub items: List<Variable>,
+    // Registered properties that don't inherit, which `base` never holds.
+    pub local: List<Variable>,
+}
+
+pub struct Variable implements std::Equality {
+    // The name with its dashes, in `texts`.
+    pub name: u32,
+    // The value's text in `texts`; 0 is the guaranteed-invalid value, 1 an empty one.
+    pub value: u32,
+}
+
+pub struct Rare implements std::Equality {
+    // Sorted by property.
+    pub items: List<RareValue>,
+}
+
+pub struct RareValue implements std::Equality {
+    pub property: u16,
+    pub value: Value,
+}

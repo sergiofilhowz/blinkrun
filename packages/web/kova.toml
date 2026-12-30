@@ -1,0 +1,16 @@
+name    = "web"
+version = "0.1.0"
+public  = ["xpath"]
+
+[deps]
+charset = { path = "../charset" }
+css = { path = "../css" }
+dom = { path = "../dom" }
+gfx = { path = "../gfx" }
+jsvm = { path = "../js" }
+jslib = { path = "../jslib" }
+keys = { path = "../keys" }
+layout = { path = "../layout" }
+net = { path = "../net" }
+paint = { path = "../paint" }
+text = { path = "../text" }

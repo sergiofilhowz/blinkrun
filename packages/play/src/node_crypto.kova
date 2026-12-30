@@ -1,0 +1,588 @@
+import jsvm
+import keys::cipher
+import keys::curve
+import keys::der
+import keys::hash
+import keys::number
+import keys::rsa
+import play::coding
+import play::os
+
+// `N.crypto`, over `keys`. The texts and codes of failures are OpenSSL's, as Node passes them on.
+
+fn new_random(vm: mut jsvm::Vm) number::Random!jsvm::Thrown {
+    let seed: List<u8>!os::OsError = os::random_bytes(32)
+    if seed.error != null {
+        return throw_os(mut vm, seed.error)
+    }
+    return number::Random.new(seed)
+}
+
+fn algorithm_named(vm: mut jsvm::Vm, name: String) hash::Algorithm!jsvm::Thrown {
+    let a: ?hash::Algorithm = hash::Algorithm.named(name)
+    if a == null {
+        return throw_failure(mut vm, "Digest method not supported", "ERR_CRYPTO_INVALID_DIGEST")
+    }
+    return a
+}
+
+fn (_: mut Host)->n_crypto_random_bytes(
+    vm: mut jsvm::Vm,
+    args: jsvm::Args,
+) jsvm::Value!jsvm::Thrown {
+    let bytes: List<u8>!os::OsError = os::random_bytes(
+        usize(within(number_at(vm, args, 0), 0, 9_007_199_254_740_991)),
+    )
+    if bytes.error != null {
+        return throw_os(mut vm, bytes.error)
+    }
+    return new_bytes(mut vm, own bytes)
+}
+
+fn (_: mut Host)->n_crypto_hash(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let a: hash::Algorithm = try algorithm_named(mut vm, text_at(vm, args, 0))
+    let digest: List<u8> = a.digest(bytes_at(vm, args, 1))
+    return new_bytes(mut vm, own digest)
+}
+
+fn (_: mut Host)->n_crypto_hmac(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let a: hash::Algorithm = try algorithm_named(mut vm, text_at(vm, args, 0))
+    let digest: List<u8> = a.hmac(bytes_at(vm, args, 1), bytes_at(vm, args, 2))
+    return new_bytes(mut vm, own digest)
+}
+
+fn (_: mut Host)->n_crypto_pbkdf2(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let a: hash::Algorithm = try algorithm_named(mut vm, text_at(vm, args, 4))
+    let iterations: u32 = whole_of(vm.arg(args, 2))
+    let length: usize = usize(within(number_at(vm, args, 3), 0, 9_007_199_254_740_991))
+    let key: List<u8> = a.pbkdf2(bytes_at(vm, args, 0), bytes_at(vm, args, 1), iterations, length)
+    return new_bytes(mut vm, own key)
+}
+
+fn (_: mut Host)->n_crypto_scrypt(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let cost: usize = usize(within(number_at(vm, args, 3), 0, 9_007_199_254_740_991))
+    let block: usize = usize(within(number_at(vm, args, 4), 0, 9_007_199_254_740_991))
+    let lanes: usize = usize(within(number_at(vm, args, 5), 0, 9_007_199_254_740_991))
+    if cost < 2 || (cost & (cost - 1)) != 0 || block == 0 || lanes == 0 {
+        return throw_failure(mut vm, "Invalid scrypt params", "ERR_CRYPTO_INVALID_SCRYPT_PARAMS")
+    }
+    let length: usize = usize(within(number_at(vm, args, 2), 0, 9_007_199_254_740_991))
+    let key: List<u8> = hash::scrypt(
+        bytes_at(vm, args, 0),
+        bytes_at(vm, args, 1),
+        cost,
+        block,
+        lanes,
+        length,
+    )
+    return new_bytes(mut vm, own key)
+}
+
+// ---- ciphers
+
+fn throw_cipher(vm: mut jsvm::Vm, e: cipher::CipherError) jsvm::Thrown {
+    match e {
+        cipher::CipherError.BadKey => {
+            return throw_failure(mut vm, "Invalid key length", "ERR_CRYPTO_INVALID_KEYLEN")
+        }
+        cipher::CipherError.BadIv => {
+            return throw_failure(mut vm, "Invalid initialization vector", "ERR_CRYPTO_INVALID_IV")
+        }
+        cipher::CipherError.BadLength => {
+            let text: String = "error:1C80006B:Provider routines::wrong final block length"
+            return throw_failure(mut vm, text, "ERR_OSSL_WRONG_FINAL_BLOCK_LENGTH")
+        }
+        cipher::CipherError.BadPadding => {
+            return throw_failure(
+                mut vm,
+                "error:1C800064:Provider routines::bad decrypt",
+                "ERR_OSSL_BAD_DECRYPT",
+            )
+        }
+        cipher::CipherError.BadTag => {
+            return throw_failure(mut vm, "Unsupported state or unable to authenticate data", "")
+        }
+    }
+}
+
+struct CipherWork {
+    name: String,
+    encrypt: bool,
+    key: List<u8>,
+    data: List<u8>,
+    iv: ?List<u8>,
+    aad: List<u8>,
+    tag: List<u8>,
+    tag_length: usize,
+    padding: bool,
+}
+
+fn (w: CipherWork).run() List<u8>!cipher::CipherError {
+    let k: cipher::Aes = try cipher::Aes.new(w.key)
+    if w.name.ends_with("-gcm") {
+        if w.iv == null {
+            return cipher::CipherError.BadIv
+        }
+        if w.encrypt {
+            return try k.seal(w.iv, w.aad, w.data, w.tag_length)
+        }
+        var sealed: List<u8> = w.data.clone()
+        sealed->append(w.tag.clone())
+        return try k.open(w.iv, w.aad, sealed, w.tag.len())
+    }
+    if w.name.ends_with("-ctr") {
+        if w.iv == null {
+            return cipher::CipherError.BadIv
+        }
+        return try k.counter(w.iv, 128, w.data)
+    }
+    if w.name.ends_with("-ecb") {
+        if w.encrypt {
+            return try k.encrypt_blocks(null, w.data, w.padding)
+        }
+        return try k.decrypt_blocks(null, w.data, w.padding)
+    }
+    if w.iv == null {
+        return cipher::CipherError.BadIv
+    }
+    if w.encrypt {
+        return try k.encrypt_blocks(w.iv, w.data, w.padding)
+    }
+    return try k.decrypt_blocks(w.iv, w.data, w.padding)
+}
+
+fn (_: mut Host)->n_crypto_cipher(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let options: jsvm::Value = vm.arg(args, 4)
+    let work = CipherWork{
+        name: text_at(vm, args, 0),
+        encrypt: flag_at(vm, args, 1),
+        key: bytes_at(vm, args, 2),
+        data: bytes_at(vm, args, 3),
+        iv: bytes_field(mut vm, options, "iv"),
+        aad: bytes_field(mut vm, options, "aad") ?? List<u8>.new(),
+        tag: bytes_field(mut vm, options, "tag") ?? List<u8>.new(),
+        tag_length: usize(
+            within(number_field(mut vm, options, "tagLength", 16), 0, 9_007_199_254_740_991)
+        ),
+        padding: field(mut vm, options, "padding") != jsvm::FALSE,
+    }
+    let out: List<u8>!cipher::CipherError = work.run()
+    if out.error != null {
+        return throw_cipher(mut vm, out.error)
+    }
+    return new_bytes(mut vm, own out)
+}
+
+// ---- keys
+
+fn throw_key(vm: mut jsvm::Vm, e: der::KeyError) jsvm::Thrown {
+    match e {
+        der::KeyError.NeedsPassphrase => {
+            return throw_failure(
+                mut vm,
+                "Passphrase required for encrypted key",
+                "ERR_MISSING_PASSPHRASE",
+            )
+        }
+        der::KeyError.BadPassphrase => {
+            return throw_failure(
+                mut vm,
+                "error:1C800064:Provider routines::bad decrypt",
+                "ERR_OSSL_BAD_DECRYPT",
+            )
+        }
+        _ => {
+            return throw_failure(
+                mut vm,
+                "error:1E08010C:DECODER routines::unsupported",
+                "ERR_OSSL_UNSUPPORTED",
+            )
+        }
+    }
+}
+
+// DER of any of the forms, tried in turn.
+fn read_der(bytes: []u8, passphrase: ?List<u8>) der::AnyKey!der::KeyError {
+    let a: der::AnyKey!der::KeyError = der::read_pkcs8(bytes)
+    if a.error == null {
+        return a
+    }
+    let b: der::AnyKey!der::KeyError = der::read_spki(bytes)
+    if b.error == null {
+        return b
+    }
+    let d: der::AnyKey!der::KeyError = der::read_pkcs1(bytes)
+    if d.error == null {
+        return d
+    }
+    let e: der::AnyKey!der::KeyError = der::read_sec1(bytes)
+    if e.error == null {
+        return e
+    }
+    let f: der::AnyKey!der::KeyError = der::read_certificate(bytes)
+    if f.error == null {
+        return f
+    }
+    if passphrase != null {
+        return try der::read_encrypted_pkcs8(bytes, passphrase)
+    }
+    return der::KeyError.Unsupported
+}
+
+// A part of a JWK: base64url text, or its bytes.
+fn jwk_part(vm: mut jsvm::Vm, jwk: jsvm::Value, name: String) List<u8> {
+    let v: jsvm::Value = field(mut vm, jwk, name)
+    if v.is_string() {
+        return coding::base64_bytes(vm.text(v).bytes())
+    }
+    return bytes_of(vm, v)
+}
+
+fn read_jwk(vm: mut jsvm::Vm, jwk: jsvm::Value) der::AnyKey!der::KeyError {
+    let named: String = text_field(mut vm, jwk, "crv") ?? ""
+    let secret: List<u8> = jwk_part(mut vm, jwk, "d")
+    if named == "" {
+        let key = rsa::Key{
+            n: jwk_part(mut vm, jwk, "n"),
+            e: jwk_part(mut vm, jwk, "e"),
+            d: own secret,
+            p: jwk_part(mut vm, jwk, "p"),
+            q: jwk_part(mut vm, jwk, "q"),
+            dp: jwk_part(mut vm, jwk, "dp"),
+            dq: jwk_part(mut vm, jwk, "dq"),
+            qi: jwk_part(mut vm, jwk, "qi"),
+        }
+        if key.n.len() == 0 {
+            return der::KeyError.Malformed
+        }
+        return der::AnyKey.of_rsa(own key)
+    }
+    let x: List<u8> = jwk_part(mut vm, jwk, "x")
+    if named == "Ed25519" || named == "X25519" {
+        let edwards: bool = named == "Ed25519"
+        if secret.len() == 32 {
+            if edwards {
+                return der::AnyKey.of_ed25519(secret)
+            }
+            return der::AnyKey.of_x25519(secret)
+        }
+        if x.len() != 32 {
+            return der::KeyError.Malformed
+        }
+        if edwards {
+            return der::AnyKey{ kind: der::KeyKind.Ed25519, public: own x, .. }
+        }
+        return der::AnyKey{ kind: der::KeyKind.X25519, public: own x, .. }
+    }
+    let c: ?curve::Curve = curve::Curve.named(named)
+    if c == null {
+        return der::KeyError.Unsupported
+    }
+    if secret.len() > 0 {
+        let key: ?der::AnyKey = der::AnyKey.of_ec(c, secret)
+        if key == null {
+            return der::KeyError.Malformed
+        }
+        return key
+    }
+    let point = curve::PublicPoint{ x: own x, y: jwk_part(mut vm, jwk, "y") }
+    if !c.holds(point) {
+        return der::KeyError.Malformed
+    }
+    return der::AnyKey.of_point(c, point)
+}
+
+fn new_key_info(vm: mut jsvm::Vm, key: der::AnyKey) jsvm::Value {
+    let o: jsvm::Value = vm->object()
+    let details: jsvm::Value = vm->object()
+    let jwk: jsvm::Value = vm->object()
+    if key.private {
+        put_text(mut vm, o, "type", "private")
+        put_bytes(mut vm, o, "der", key.to_pkcs8())
+    } else {
+        put_text(mut vm, o, "type", "public")
+        put_bytes(mut vm, o, "der", key.to_spki())
+    }
+    let kind: String
+    if key.kind == der::KeyKind.Rsa || key.kind == der::KeyKind.RsaPss {
+        if key.kind == der::KeyKind.Rsa {
+            kind = "rsa"
+        } else {
+            kind = "rsa-pss"
+        }
+        put_number(mut vm, details, "modulusLength", f64(key.rsa.modulus_bits()))
+        var exponent: u64 = 0
+        for b in key.rsa.e {
+            exponent = (exponent << 8) | u64(b)
+        }
+        let big: jsvm::Value = vm->bigint([exponent], false)
+        put(mut vm, details, "publicExponent", big)
+        put_bytes(mut vm, jwk, "n", key.rsa.n.clone())
+        put_bytes(mut vm, jwk, "e", key.rsa.e.clone())
+        if key.private {
+            put_bytes(mut vm, jwk, "d", key.rsa.d.clone())
+            put_bytes(mut vm, jwk, "p", key.rsa.p.clone())
+            put_bytes(mut vm, jwk, "q", key.rsa.q.clone())
+            put_bytes(mut vm, jwk, "dp", key.rsa.dp.clone())
+            put_bytes(mut vm, jwk, "dq", key.rsa.dq.clone())
+            put_bytes(mut vm, jwk, "qi", key.rsa.qi.clone())
+        }
+    } else if key.kind == der::KeyKind.Ec {
+        kind = "ec"
+        put_text(mut vm, details, "namedCurve", key.curve.name())
+        put_text(mut vm, jwk, "crv", key.curve.web_name())
+        put_bytes(mut vm, jwk, "x", key.point.x.clone())
+        put_bytes(mut vm, jwk, "y", key.point.y.clone())
+        if key.private {
+            put_bytes(mut vm, jwk, "d", key.secret.clone())
+        }
+    } else {
+        if key.kind == der::KeyKind.Ed25519 {
+            kind = "ed25519"
+            put_text(mut vm, jwk, "crv", "Ed25519")
+        } else {
+            kind = "x25519"
+            put_text(mut vm, jwk, "crv", "X25519")
+        }
+        put_bytes(mut vm, jwk, "x", key.public.clone())
+        if key.private {
+            put_bytes(mut vm, jwk, "d", key.secret.clone())
+        }
+    }
+    put_text(mut vm, o, "asymmetricKeyType", kind)
+    put(mut vm, o, "details", details)
+    put(mut vm, o, "jwk", jwk)
+    return o
+}
+
+fn (_: mut Host)->n_crypto_key(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let given: jsvm::Value = vm.arg(args, 0)
+    let wanted: String = text_at(vm, args, 1)
+    let passphrase: ?List<u8>
+    if has_bytes(vm, vm.arg(args, 2)) {
+        passphrase = bytes_at(vm, args, 2)
+    } else {
+        passphrase = null
+    }
+    let found: der::AnyKey!der::KeyError
+    if has_bytes(vm, given) {
+        let bytes: List<u8> = bytes_of(vm, given)
+        // Any byte may stand in DER, a dash too: only the whole mark tells PEM.
+        if bytes.len() > 0 && bytes[0] == 0x30 && !String.over(bytes).contains("-----BEGIN") {
+            found = read_der(bytes, passphrase)
+        } else {
+            let text: String = String.from(own bytes)
+            if passphrase != null {
+                found = der::read_pem(text, passphrase)
+            } else {
+                found = der::read_pem(text, null)
+            }
+        }
+    } else {
+        found = read_jwk(mut vm, given)
+    }
+    if found.error != null {
+        return throw_key(mut vm, found.error)
+    }
+    if wanted == "public" {
+        return new_key_info(mut vm, found.public_half())
+    }
+    if !found.private {
+        return throw_key(mut vm, der::KeyError.Unsupported)
+    }
+    return new_key_info(mut vm, found)
+}
+
+fn (_: mut Host)->n_crypto_generate_key(
+    vm: mut jsvm::Vm,
+    args: jsvm::Args,
+) jsvm::Value!jsvm::Thrown {
+    let options: jsvm::Value = vm.arg(args, 1)
+    var random: number::Random = try new_random(mut vm)
+    match text_at(vm, args, 0) {
+        "rsa" => {
+            let bits: usize = usize(
+                within(
+                    number_field(mut vm, options, "modulusLength", 2048),
+                    0,
+                    9_007_199_254_740_991,
+                )
+            )
+            let exponent: u64 = u64(
+                within(
+                    number_field(mut vm, options, "publicExponent", 65537),
+                    0,
+                    9_007_199_254_740_991,
+                )
+            )
+            return new_key_info(
+                mut vm,
+                der::AnyKey.of_rsa(rsa::Key.generate(bits, exponent, mut random)),
+            )
+        }
+        "ec" => {
+            let name: String = text_field(mut vm, options, "namedCurve") ?? ""
+            let c: ?curve::Curve = curve::Curve.named(name)
+            if c == null {
+                return throw_failure(mut vm, "Invalid EC curve name", "ERR_CRYPTO_INVALID_CURVE")
+            }
+            let key: ?der::AnyKey = der::AnyKey.of_ec(c, c.generate(mut random))
+            if key == null {
+                return throw_key(mut vm, der::KeyError.Malformed)
+            }
+            return new_key_info(mut vm, key)
+        }
+        "ed25519" => return new_key_info(mut vm, der::AnyKey.of_ed25519(random->bytes(32)))
+        _ => return new_key_info(mut vm, der::AnyKey.of_x25519(random->bytes(32)))
+    }
+}
+
+fn key_at(vm: mut jsvm::Vm, args: jsvm::Args, i: u32) der::AnyKey!jsvm::Thrown {
+    let key: der::AnyKey!der::KeyError = read_der(bytes_at(vm, args, i), null)
+    if key.error != null {
+        return throw_key(mut vm, key.error)
+    }
+    return key
+}
+
+// ---- signatures
+
+// How long the salt of PSS is: -1 as the digest, -2 as long as fits (or any, to check).
+const SALT_AUTO: f64 = -2.0
+
+fn (_: mut Host)->n_crypto_sign(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let key: der::AnyKey = try key_at(mut vm, args, 1)
+    let data: List<u8> = bytes_at(vm, args, 2)
+    let options: jsvm::Value = vm.arg(args, 3)
+    if key.kind == der::KeyKind.Ed25519 {
+        return new_bytes(mut vm, curve::ed25519_sign(key.secret, data))
+    }
+    let a: hash::Algorithm = try algorithm_named(mut vm, text_at(vm, args, 0))
+    let digest: List<u8> = a.digest(data)
+    var random: number::Random = try new_random(mut vm)
+    if key.kind == der::KeyKind.Ec {
+        let raw: List<u8>!curve::CurveError = key.curve.sign(key.secret, digest, mut random)
+        if raw.error != null {
+            return throw_key(mut vm, der::KeyError.Malformed)
+        }
+        if (text_field(mut vm, options, "dsaEncoding") ?? "der") == "der" {
+            return new_bytes(mut vm, der::signature_to_der(raw))
+        }
+        return new_bytes(mut vm, own raw)
+    }
+    let signature: List<u8>!rsa::RsaError
+    if (text_field(mut vm, options, "padding") ?? "pkcs1") == "pss" {
+        var salt: f64 = number_field(mut vm, options, "saltLength", SALT_AUTO)
+        if salt == SALT_AUTO {
+            salt = f64((key.rsa.modulus_bits() + 6) / 8) - f64(digest.len()) - 2
+        } else if salt < 0 {
+            salt = f64(digest.len())
+        }
+        signature = key.rsa.sign_pss(a, digest, usize(salt), mut random)
+    } else {
+        signature = key.rsa.sign(a, digest)
+    }
+    if signature.error != null {
+        return throw_failure(
+            mut vm,
+            "error:0200007A:rsa routines::digest too big for rsa key",
+            "ERR_OSSL_RSA_DIGEST_TOO_BIG_FOR_RSA_KEY",
+        )
+    }
+    return new_bytes(mut vm, own signature)
+}
+
+fn (_: mut Host)->n_crypto_verify(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let key: der::AnyKey = try key_at(mut vm, args, 1)
+    let data: List<u8> = bytes_at(vm, args, 2)
+    let signature: List<u8> = bytes_at(vm, args, 3)
+    let options: jsvm::Value = vm.arg(args, 4)
+    if key.kind == der::KeyKind.Ed25519 {
+        return jsvm::Value.boolean(curve::ed25519_verify(key.public, data, signature))
+    }
+    let a: hash::Algorithm = try algorithm_named(mut vm, text_at(vm, args, 0))
+    let digest: List<u8> = a.digest(data)
+    if key.kind == der::KeyKind.Ec {
+        if (text_field(mut vm, options, "dsaEncoding") ?? "der") == "der" {
+            let raw: ?List<u8> = der::signature_from_der(signature, key.curve.size())
+            if raw == null {
+                return jsvm::FALSE
+            }
+            return jsvm::Value.boolean(key.curve.verify(key.point, digest, raw))
+        }
+        return jsvm::Value.boolean(key.curve.verify(key.point, digest, signature))
+    }
+    if (text_field(mut vm, options, "padding") ?? "pkcs1") != "pss" {
+        return jsvm::Value.boolean(key.rsa.verify(a, digest, signature))
+    }
+    let salt: f64 = number_field(mut vm, options, "saltLength", SALT_AUTO)
+    let length: ?usize
+    if salt >= 0 {
+        length = usize(salt)
+    } else if salt == -1 {
+        length = digest.len()
+    } else {
+        length = null
+    }
+    return jsvm::Value.boolean(key.rsa.verify_pss(a, digest, length, signature))
+}
+
+fn (_: mut Host)->n_crypto_rsa(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let encrypt: bool = flag_at(vm, args, 0)
+    let key: der::AnyKey = try key_at(mut vm, args, 1)
+    let data: List<u8> = bytes_at(vm, args, 2)
+    let out: List<u8>!rsa::RsaError
+    var random: number::Random = try new_random(mut vm)
+    if text_at(vm, args, 3) == "oaep" {
+        var name: String = text_at(vm, args, 4)
+        if name == "" {
+            name = "sha1"
+        }
+        let a: hash::Algorithm = try algorithm_named(mut vm, name)
+        let label: List<u8> = bytes_at(vm, args, 5)
+        if encrypt {
+            out = key.rsa.encrypt_oaep(a, label, data, mut random)
+        } else {
+            out = key.rsa.decrypt_oaep(a, label, data)
+        }
+    } else if encrypt {
+        out = key.rsa.encrypt(data, mut random)
+    } else {
+        out = key.rsa.decrypt(data)
+    }
+    if out.error != null {
+        if encrypt {
+            let text: String = "error:0200006E:rsa routines::data too large for key size"
+            return throw_failure(mut vm, text, "ERR_OSSL_RSA_DATA_TOO_LARGE_FOR_KEY_SIZE")
+        }
+        return throw_failure(
+            mut vm,
+            "error:02000079:rsa routines::oaep decoding error",
+            "ERR_OSSL_RSA_OAEP_DECODING_ERROR",
+        )
+    }
+    return new_bytes(mut vm, own out)
+}
+
+fn (_: mut Host)->n_crypto_ecdh(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let mine: der::AnyKey = try key_at(mut vm, args, 0)
+    let theirs: der::AnyKey = try key_at(mut vm, args, 1)
+    if mine.kind == der::KeyKind.X25519 && theirs.kind == der::KeyKind.X25519 {
+        let shared: ?List<u8> = curve::x25519_agree(mine.secret, theirs.public)
+        if shared != null {
+            return new_bytes(mut vm, own shared)
+        }
+    } else if (
+        mine.kind == der::KeyKind.Ec && theirs.kind == der::KeyKind.Ec && mine.curve == theirs.curve
+    ) {
+        let shared: List<u8>!curve::CurveError = mine.curve.agree(mine.secret, theirs.point)
+        if shared.error == null {
+            return new_bytes(mut vm, own shared)
+        }
+    }
+    return throw_failure(
+        mut vm,
+        "Incompatible key types for Diffie-Hellman",
+        "ERR_CRYPTO_INCOMPATIBLE_KEY",
+    )
+}

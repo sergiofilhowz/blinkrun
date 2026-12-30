@@ -1,0 +1,146 @@
+import jsvm
+import std::math
+import text::number
+
+// The functions and constants of the global object.
+
+pub fn install_global(vm: mut Vm) {
+    let g: Value = vm.global()
+    hidden(mut vm, g, "globalThis", g)
+    constant(mut vm, g, "Infinity", jsvm::Value.number(f64.INF))
+    constant(mut vm, g, "NaN", jsvm::Value.number(f64.NAN))
+    constant(mut vm, g, "undefined", UNDEFINED)
+    method(mut vm, g, "parseFloat", 1, global_parse_float)
+    method(mut vm, g, "parseInt", 2, global_parse_int)
+    method(mut vm, g, "decodeURI", 1, global_decode_uri)
+    method(mut vm, g, "decodeURIComponent", 1, global_decode_uri_component)
+    method(mut vm, g, "encodeURI", 1, global_encode_uri)
+    method(mut vm, g, "encodeURIComponent", 1, global_encode_uri_component)
+    method(mut vm, g, "escape", 1, global_escape)
+    method(mut vm, g, "unescape", 1, global_unescape)
+    method(mut vm, g, "eval", 1, global_eval)
+    vm->set_intrinsic(jsvm::Intrinsic.Eval, own_value(vm, g, jsvm::Key.atom(jsvm::A_EVAL)))
+    method(mut vm, g, "isFinite", 1, global_is_finite)
+    method(mut vm, g, "isNaN", 1, global_is_nan)
+}
+
+fn global_eval(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: Value = vm.arg(args, 0)
+    if !v.is_string() {
+        return v
+    }
+    let source: String = vm.text(v)
+    return try vm->evaluate(mut host, source, "")
+}
+
+fn global_is_finite(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let n: f64 = try vm->to_number(mut host, vm.arg(args, 0))
+    return jsvm::Value.boolean(math::is_finite(n))
+}
+
+fn global_is_nan(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let n: f64 = try vm->to_number(mut host, vm.arg(args, 0))
+    return jsvm::Value.boolean(math::is_nan(n))
+}
+
+// Whether a unit is white space or ends a line, as `trim` sees it.
+pub fn is_space_unit(u: u16) bool {
+    match u {
+        0x09..=0x0D, 0x20, 0xA0 => return true
+        0..=0x08, 0x0E..=0x1F, 0x21..=0x9F, 0xA1..=0x167F => return false
+        0x1680, 0x2000..=0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF => return true
+        _ => return false
+    }
+}
+
+fn global_parse_float(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: Value = vm.arg(args, 0)
+    if v.is_int() {
+        return v
+    }
+    let s: Value = try vm->to_string(mut host, v)
+    let u: jsvm::Units = vm->units(s)
+    var i: u32 = 0
+    for i < u.len() && is_space_unit(vm.unit_of(u, i)) {
+        i += 1
+    }
+    // Only characters that a number can hold matter; all are ASCII.
+    var text = List<u8>.new()
+    for i < u.len() {
+        let c: u16 = vm.unit_of(u, i)
+        if c >= 0x7F || c <= 0x20 {
+            break
+        }
+        text->push(u8(c))
+        i += 1
+    }
+    return jsvm::Value.number(number::parse_float(text))
+}
+
+// The value of a digit up to 36, or 99.
+pub fn digit_value(u: u16) u32 {
+    match u {
+        0x30..=0x39 => return u32(u) - 0x30
+        0x41..=0x5A => return u32(u) - 0x37
+        0x61..=0x7A => return u32(u) - 0x57
+        _ => return 99
+    }
+}
+
+fn global_parse_int(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: Value = vm.arg(args, 0)
+    let radix_value: Value = vm.arg(args, 1)
+    if v.is_int() && (radix_value.is_undefined() || radix_value == jsvm::Value.int(10)) {
+        return v
+    }
+    let s: Value = try vm->to_string(mut host, v)
+    var radix: i32 = try vm->to_int32(mut host, radix_value)
+    let u: jsvm::Units = vm->units(s)
+    let n: u32 = u.len()
+    var i: u32 = 0
+    for i < n && is_space_unit(vm.unit_of(u, i)) {
+        i += 1
+    }
+    let negative: bool = i < n && vm.unit_of(u, i) == u16('-')
+    if negative || (i < n && vm.unit_of(u, i) == u16('+')) {
+        i += 1
+    }
+    if radix != 0 && (radix < 2 || radix > 36) {
+        return jsvm::Value.number(f64.NAN)
+    }
+    if radix == 0 || radix == 16 {
+        if i + 1 < n && vm.unit_of(u, i) == u16('0') && (vm.unit_of(u, i + 1) | 0x20) == u16('x') {
+            i += 2
+            radix = 16
+        }
+    }
+    if radix == 0 {
+        radix = 10
+    }
+    let base = u32(radix)
+    let start: u32 = i
+    var value: f64 = 0.0
+    for i < n {
+        let d: u32 = digit_value(vm.unit_of(u, i))
+        if d >= base {
+            break
+        }
+        value = value * f64(base) + f64(d)
+        i += 1
+    }
+    if i == start {
+        return jsvm::Value.number(f64.NAN)
+    }
+    if value >= 9007199254740992.0 {
+        // Too long for exact arithmetic: digits by digits it would be rounded many times.
+        var digits = List<u8>.new()
+        for k in start..<i {
+            digits->push(u8(vm.unit_of(u, k)))
+        }
+        value = number::parse_int(digits, radix)
+    }
+    if negative {
+        value = -value
+    }
+    return jsvm::Value.number(value)
+}

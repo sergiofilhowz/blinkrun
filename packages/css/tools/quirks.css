@@ -1,0 +1,5 @@
+table { white-space: normal; line-height: normal; font-weight: normal; font-size: medium; font-variant: normal; font-style: normal; color: -internal-quirk-inherit; text-align: start }
+input[type="image" i] { }
+img[align="left" i] { margin-right: 3px }
+img[align="right" i] { margin-left: 3px }
+form { margin-block-end: 1em }

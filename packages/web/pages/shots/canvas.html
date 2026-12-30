@@ -1,0 +1,7 @@
+<!doctype html><!-- shot {} -->
+<style>body{margin:10px} canvas{border:1px solid #888}</style>
+<canvas id="a" width="100" height="60"></canvas><canvas id="b" width="50" height="30" style="width:100px;height:60px"></canvas><canvas id="e" width="40" height="40"></canvas>
+<script>for (const e of document.querySelectorAll("[id]")) globalThis[e.id] = e;
+const c = a.getContext('2d'); c.fillStyle = '#c33'; c.fillRect(10, 10, 40, 30); c.fillStyle = 'rgba(0,0,255,.5)'; c.fillRect(30, 20, 60, 30)
+const d = b.getContext('2d', {alpha: false}); d.fillStyle = '#3c3'; d.fillRect(3, 3, 9, 9)
+</script>

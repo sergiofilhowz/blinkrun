@@ -1,0 +1,21 @@
+import dom::names
+
+// Attributes of controls, as constants of this module: `match` takes no others.
+
+const ATTR_TYPE: u32 = names::TYPE
+
+const ATTR_CHECKED: u32 = names::CHECKED
+
+const ATTR_NAME: u32 = names::NAME
+
+const ATTR_FORM: u32 = names::FORM
+
+const ATTR_MULTIPLE: u32 = names::MULTIPLE
+
+const ATTR_MIN: u32 = names::MIN
+
+const ATTR_MAX: u32 = names::MAX
+
+const ATTR_STEP: u32 = names::STEP
+
+const ATTR_VALUE: u32 = names::VALUE

@@ -1,0 +1,461 @@
+import jsvm
+
+// What the traps of a Proxy for something of another realm do: see remote_objects.kova.
+
+// A question to a realm: a trap's, with what it was given after the target.
+struct RemoteAsk {
+    what: u32,
+    name: RemoteName,
+    given: List<Passed>,
+    property: ?PassedProperty,
+}
+
+struct RemoteAnswer {
+    values: List<Passed> = List<Passed>.new(),
+    property: ?PassedProperty = null,
+    // A node or an event that goes to who asked.
+    moved: ?Moved = null,
+    // A copy of what the object holds, at most one.
+    parcels: List<Parcel> = List<Parcel>.new(),
+    // Of a `Request`, without what only its realm can hold.
+    request: ?RequestParts = null,
+}
+
+fn RemoteAnswer.of(value: own Passed) RemoteAnswer {
+    var values = List<Passed>.new()
+    values->push(own value)
+    return RemoteAnswer{ values: own values, .. }
+}
+
+fn RemoteAnswer.truth(value: bool) RemoteAnswer {
+    return RemoteAnswer.of(Passed.Plain{ value: jsvm::Value.boolean(value) })
+}
+
+fn RemoteAnswer.nothing() RemoteAnswer {
+    return RemoteAnswer{ .. }
+}
+
+const PROPERTY_BITS: u32 = jsvm::WRITABLE | jsvm::ENUMERABLE | jsvm::CONFIGURABLE
+
+// Goes to a frame, asks it, and comes back with the answer or what was thrown there.
+fn (p: mut Page)->ask_realm(
+    vm: mut jsvm::Vm,
+    frame: u32,
+    ask: RemoteAsk,
+) RemoteAnswer!jsvm::Thrown {
+    let there: ?Page = p.any_page(frame)
+    if there == null {
+        return RemoteAnswer.nothing()
+    }
+    let home: u32 = p.number_outside()
+    p.running += 1
+    p.away += 1
+    p->go_to_realm(mut vm, frame)
+    p.is_touched = true
+    p.running += 1
+    let caller: u32 = p.shared.caller
+    let asker: u32 = p.shared.asker
+    if caller == 0 {
+        p.shared.caller = home
+    }
+    p.shared.asker = home
+    let found: RemoteAnswer!jsvm::Thrown = p->answer_realm(mut vm, ask)
+    p.shared.caller = caller
+    p.shared.asker = asker
+    var answer: RemoteAnswer = RemoteAnswer.nothing()
+    var thrown: ?Passed = null
+    var is_over = false
+    if found.error != null {
+        if found.error == jsvm::Thrown.Exception {
+            let value: jsvm::Value = vm->take_exception()
+            thrown = p->pass_out(mut vm, value)
+        } else {
+            is_over = true
+        }
+    } else {
+        answer = own found
+    }
+    p.running -= 1
+    p->come_back(vm)
+    p->go_to_realm(mut vm, home)
+    p.away -= 1
+    p.running -= 1
+    if is_over {
+        return jsvm::Thrown.Terminated
+    }
+    if thrown != null {
+        let value: jsvm::Value = p->bring_in(mut vm, thrown)
+        return vm->throw_value(value)
+    }
+    return answer
+}
+
+// A visit is over that ran without a checkpoint of its own: whoever waits for a promise here has
+// its turn at the next one.
+fn (p: mut Page)->come_back(vm: jsvm::Vm) {
+    let is_due: bool = vm.has_jobs() || (p.rejections.fresh.len() > 0 && !p.rejections.posted)
+    let here: u32 = p.number_outside()
+    if is_due && !p.shared.touched.contains(here) {
+        p.shared.touched->push(here)
+    }
+}
+
+// A question of our own that takes no more than its name.
+fn (p: mut Page)->ask_frame(vm: mut jsvm::Vm, frame: u32, what: u32) jsvm::Value!jsvm::Thrown {
+    let name = RemoteName{ frame: p.frame, realm: 0, number: 0 }
+    let answer: RemoteAnswer = try p->ask_realm(
+        mut vm,
+        frame,
+        RemoteAsk{ what: what, name: name, given: List<Passed>.new(), property: null },
+    )
+    if answer.values.len() == 0 {
+        return jsvm::NULL
+    }
+    return p->bring_in(mut vm, answer.values[0])
+}
+
+// Runs the microtasks of the realms that were visited, after our own.
+fn (p: mut Page)->settle_touched(vm: mut jsvm::Vm) {
+    if p.shared.touched.len() == 0 || p.running > 0 || p.is_visiting() {
+        return
+    }
+    let home: u32 = p.number_outside()
+    // Two frames may keep each other busy, as one may keep itself.
+    for p.shared.touched.len() > 0 {
+        let frame: u32 = p.shared.touched->remove_at(0)
+        if p.any_page(frame) == null {
+            continue
+        }
+        // They may take this frame out of its parent: it is kept until we are back.
+        p.away += 1
+        p->go_to_realm(mut vm, frame)
+        p->checkpoint_here(mut vm)
+        p->drop_mutations()
+        p->go_to_realm(mut vm, home)
+        p.away -= 1
+    }
+}
+
+// Whether a frame above waits for this one.
+fn (p: Page).is_visiting() bool {
+    if p.above.len() == 0 {
+        return false
+    }
+    let above: Page = p.above[0].tab.page
+    return above.running > 0 || above.is_visiting()
+}
+
+// ---- in the realm that is asked --------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->answer_realm(vm: mut jsvm::Vm, ask: RemoteAsk) RemoteAnswer!jsvm::Thrown {
+    match ask.what {
+        ASK_DOCUMENT => {
+            let document: jsvm::Value = p->wrap_node(mut vm, p.document)
+            return RemoteAnswer.of(p->pass_out(mut vm, document))
+        }
+        ASK_OWNER => {
+            let at: ?usize = p.child_of_frame(ask.name.frame)
+            if at == null {
+                return RemoteAnswer.of(Passed.Plain{ value: jsvm::NULL })
+            }
+            let owner: jsvm::Value = p->wrap_node(mut vm, p.children[at].owner)
+            return RemoteAnswer.of(p->pass_out(mut vm, owner))
+        }
+        ASK_TAKE, ASK_COPY => return p->give_away(mut vm, ask.name, ask.what == ASK_COPY)
+        ASK_LET_GO => {
+            try p->stand_for(mut vm, ask.name.realm, ask.given)
+            return RemoteAnswer.nothing()
+        }
+        _ => {}
+    }
+    var given = List<jsvm::Value>.new()
+    for one in ask.given {
+        given->push(p->bring_in(mut vm, one))
+    }
+    if ask.what == ASK_REPORT {
+        p->report_exception(mut vm, given[0])
+        return RemoteAnswer.nothing()
+    }
+    let object: jsvm::Value
+    if ask.what == ASK_NATIVE {
+        object = vm->native_function(u32(given[0].as_int()), "", 0)
+        let result: jsvm::Value = try vm->call(mut p, object, given[1], given[2..])
+        return RemoteAnswer.of(p->pass_out(mut vm, result))
+    }
+    if ask.name.realm == 0 && ask.name.number == REMOTE_LOCATION {
+        let window: jsvm::Value = p.realm.global
+        object = try vm->get(mut p, window, vm->key("location"))
+    } else if ask.name.realm == 0 {
+        object = p.realm.global
+    } else {
+        object = p.own_loan(ask.name)
+    }
+    if !object.is_object() {
+        return RemoteAnswer.nothing()
+    }
+    match ask.what {
+        ASK_CLASS => {
+            let class: u32 = vm.host_class(object)
+            return RemoteAnswer.of(Passed.Plain{ value: jsvm::Value.int(i32(class)) })
+        }
+        ASK_VALUE, ASK_CLONE => {
+            let place: String = try vm->to_text(mut p, given[0])
+            return try p->copy_for_far(mut vm, object, ask.what, place, given[1..])
+        }
+        ASK_REQUEST => return try p->request_for_far(mut vm, object)
+        TRAP_KEYS => {
+            var values = List<Passed>.new()
+            for key in try vm->own_keys(mut p, object) {
+                let shown: jsvm::Value = vm->key_value(key)
+                values->push(p->pass_out(mut vm, shown))
+            }
+            return RemoteAnswer{ values: own values, .. }
+        }
+        TRAP_PROTOTYPE => {
+            let prototype: jsvm::Value = try vm->prototype_of(mut p, object)
+            return RemoteAnswer.of(p->pass_out(mut vm, prototype))
+        }
+        TRAP_EXTENSIBLE => return RemoteAnswer.truth(try vm->is_extensible(mut p, object))
+        TRAP_CLOSE => return RemoteAnswer.truth(try vm->prevent_extensions(mut p, object))
+        _ => {}
+    }
+    match ask.what {
+        TRAP_APPLY => {
+            if vm.host_class(given[0]) != CLASS_LOCATION {
+                // Most likely a function of this frame, which asks by itself for what it does.
+                p.shared.asker = 0
+            }
+            let result: jsvm::Value = try vm->call(mut p, object, given[0], given[1..])
+            return RemoteAnswer.of(p->pass_out(mut vm, result))
+        }
+        TRAP_CONSTRUCT => {
+            let result: jsvm::Value = try vm->construct_with(mut p, object, given[1..], given[0])
+            return RemoteAnswer.of(p->pass_out(mut vm, result))
+        }
+        TRAP_SET_PROTOTYPE => {
+            return RemoteAnswer.truth(try vm->set_prototype(mut p, object, given[0]))
+        }
+        _ => {}
+    }
+    let key: jsvm::Key = try vm->to_key(mut p, given[0])
+    match ask.what {
+        TRAP_GET => {
+            let value: jsvm::Value = try vm->get_with(mut p, object, key, given[1])
+            return RemoteAnswer.of(p->pass_out(mut vm, value))
+        }
+        TRAP_SET => {
+            return RemoteAnswer.truth(try vm->try_set(mut p, object, key, given[1], given[2]))
+        }
+        TRAP_HAS => return RemoteAnswer.truth(try vm->has(mut p, object, key))
+        TRAP_DELETE => return RemoteAnswer.truth(try vm->delete(mut p, object, key))
+        TRAP_DESCRIBE => {
+            let found: ?jsvm::Property = try vm->own_property(mut p, object, key)
+            if found == null {
+                return RemoteAnswer.nothing()
+            }
+            let passed: PassedProperty = p->pass_property_out(mut vm, found)
+            return RemoteAnswer{ property: own passed, .. }
+        }
+        TRAP_DEFINE => {
+            if ask.property == null {
+                return RemoteAnswer.truth(false)
+            }
+            let change: jsvm::PropertyChange = p->take_change_in(mut vm, ask.property)
+            return RemoteAnswer.truth(try vm->define_property(mut p, object, key, change))
+        }
+        _ => return RemoteAnswer.nothing()
+    }
+}
+
+fn (p: mut Page)->pass_property_out(vm: mut jsvm::Vm, it: jsvm::Property) PassedProperty {
+    if it.is_accessor() {
+        return PassedProperty{
+            value: null,
+            getter: p->pass_out(mut vm, it.getter),
+            setter: p->pass_out(mut vm, it.setter),
+            flags: it.attributes & PROPERTY_BITS,
+            given: PROPERTY_BITS,
+        }
+    }
+    return PassedProperty{
+        value: p->pass_out(mut vm, it.value),
+        getter: null,
+        setter: null,
+        flags: it.attributes & PROPERTY_BITS,
+        given: PROPERTY_BITS,
+    }
+}
+
+fn (p: mut Page)->pass_or_null(vm: mut jsvm::Vm, value: ?jsvm::Value) ?Passed {
+    if value == null {
+        return null
+    }
+    return p->pass_out(mut vm, value)
+}
+
+fn (p: mut Page)->take_or_null(vm: mut jsvm::Vm, passed: ?Passed) ?jsvm::Value {
+    if passed == null {
+        return null
+    }
+    return p->bring_in(mut vm, passed)
+}
+
+fn (p: mut Page)->pass_change_out(vm: mut jsvm::Vm, it: jsvm::PropertyChange) PassedProperty {
+    var flags: u32 = 0
+    var given: u32 = 0
+    for one in [
+        FlagSaid{ bit: jsvm::WRITABLE, said: it.writable },
+        FlagSaid{ bit: jsvm::ENUMERABLE, said: it.enumerable },
+        FlagSaid{ bit: jsvm::CONFIGURABLE, said: it.configurable },
+    ] {
+        if one.said != null {
+            given |= one.bit
+            if one.said {
+                flags |= one.bit
+            }
+        }
+    }
+    return PassedProperty{
+        value: p->pass_or_null(mut vm, it.value),
+        getter: p->pass_or_null(mut vm, it.getter),
+        setter: p->pass_or_null(mut vm, it.setter),
+        flags: flags,
+        given: given,
+    }
+}
+
+struct FlagSaid {
+    bit: u32,
+    said: ?bool,
+}
+
+fn (p: mut Page)->take_change_in(vm: mut jsvm::Vm, it: PassedProperty) jsvm::PropertyChange {
+    return jsvm::PropertyChange{
+        value: p->take_or_null(mut vm, it.value),
+        getter: p->take_or_null(mut vm, it.getter),
+        setter: p->take_or_null(mut vm, it.setter),
+        writable: it.says(jsvm::WRITABLE),
+        enumerable: it.says(jsvm::ENUMERABLE),
+        configurable: it.says(jsvm::CONFIGURABLE),
+    }
+}
+
+fn (it: PassedProperty).says(bit: u32) ?bool {
+    if (it.given & bit) == 0 {
+        return null
+    }
+    return (it.flags & bit) != 0
+}
+
+// ---- the traps ------------------------------------------------------------------------------------------------------------------------
+
+// A trap was called: the handler is `this`, the target the first argument.
+fn (p: mut Page)->run_trap(vm: mut jsvm::Vm, what: u32, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    if what > TRAP_CONSTRUCT || vm.host_class(args.this) != REMOTE_HANDLER_CLASS {
+        return jsvm::UNDEFINED
+    }
+    let name: RemoteName = p.remote.held.at(u32.wrap(vm.host_data(args.this))).name
+    let target: jsvm::Value = vm.arg(args, 0)
+    if name.realm == 0 {
+        let far: ?jsvm::Value = try p->trap_of_window(mut vm, what, args, name, target)
+        if far != null {
+            return far
+        }
+    }
+    if what == TRAP_PROTOTYPE {
+        let home: ?jsvm::Value = p.remote.homes.get(u32.wrap(vm.host_data(args.this)))
+        if home != null {
+            return home
+        }
+    }
+    if what == TRAP_EXTENSIBLE {
+        // The target would have to agree with a no.
+        return jsvm::TRUE
+    }
+    var ask = RemoteAsk{ what: what, name: name, given: List<Passed>.new(), property: null }
+    match what {
+        TRAP_APPLY => {
+            ask.given->push(p->pass_out(mut vm, vm.arg(args, 1)))
+            for one in list_of_array(vm, vm.arg(args, 2)) {
+                ask.given->push(p->pass_out(mut vm, one))
+            }
+        }
+        TRAP_CONSTRUCT => {
+            ask.given->push(p->pass_out(mut vm, vm.arg(args, 2)))
+            for one in list_of_array(vm, vm.arg(args, 1)) {
+                ask.given->push(p->pass_out(mut vm, one))
+            }
+        }
+        TRAP_DEFINE => {
+            ask.given->push(p->pass_out(mut vm, vm.arg(args, 1)))
+            let change: jsvm::PropertyChange = try vm->change_from(mut p, vm.arg(args, 2))
+            ask.property = p->pass_change_out(mut vm, change)
+        }
+        _ => {
+            for i in 1..<args.count {
+                ask.given->push(p->pass_out(mut vm, vm.arg(args, i)))
+            }
+        }
+    }
+    let answer: RemoteAnswer = try p->ask_realm(mut vm, name.frame, ask)
+    match what {
+        TRAP_KEYS => {
+            var keys = List<jsvm::Value>.new()
+            for one in answer.values {
+                keys->push(p->bring_in(mut vm, one))
+            }
+            return vm->array(keys)
+        }
+        TRAP_DESCRIBE => {
+            if answer.property == null {
+                return jsvm::UNDEFINED
+            }
+            return p->describe_far(mut vm, answer.property, target)
+        }
+        _ => {}
+    }
+    if answer.values.len() == 0 {
+        // The realm is gone, or has forgotten.
+        if what == TRAP_PROTOTYPE {
+            return jsvm::NULL
+        }
+        return jsvm::UNDEFINED
+    }
+    return p->bring_in(mut vm, answer.values[0])
+}
+
+// A property of there as an object of here. It can be configured, for the target doesn't have it:
+// only the length of an array, which every array has, says what it is.
+fn (p: mut Page)->describe_far(
+    vm: mut jsvm::Vm,
+    it: PassedProperty,
+    target: jsvm::Value,
+) jsvm::Value {
+    let value: ?jsvm::Value = p->take_or_null(mut vm, it.value)
+    let getter: ?jsvm::Value = p->take_or_null(mut vm, it.getter)
+    let setter: ?jsvm::Value = p->take_or_null(mut vm, it.setter)
+    var flags: u32 = it.flags | jsvm::CONFIGURABLE
+    if vm.is_array(target) && it.flags == jsvm::WRITABLE {
+        flags = it.flags
+    }
+    if getter != null || setter != null {
+        return vm->describe(
+            jsvm::Property{
+                value: jsvm::HOLE,
+                getter: getter ?? jsvm::UNDEFINED,
+                setter: setter ?? jsvm::UNDEFINED,
+                attributes: flags,
+            },
+        )
+    }
+    return vm->describe(jsvm::Property{ value: value ?? jsvm::UNDEFINED, attributes: flags, .. })
+}
+
+// The items of an array that the engine made for a trap.
+fn list_of_array(vm: jsvm::Vm, array: jsvm::Value) List<jsvm::Value> {
+    var out = List<jsvm::Value>.new()
+    for i in 0..<vm.array_length(array) {
+        out->push(vm.element(array, i))
+    }
+    return out
+}

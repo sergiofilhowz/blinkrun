@@ -1,0 +1,791 @@
+import css
+import dom
+import dom::names
+import jsvm
+import net::url
+import std
+
+// `CSSStyleSheet`, `StyleSheetList`, `MediaList` and `CSSRuleList`: what scripts see of the sheets
+// in the style engine. An object is made when a script asks for it; the engine's numbers name the
+// sheets and rules.
+
+pub struct SheetState {
+    // Its number in the style engine.
+    pub sheet: u32,
+    // The element that brought it, 0 once it has another sheet.
+    pub node: u32,
+    // `href`, for a sheet with an address.
+    pub href: ?String,
+    // Of an imported sheet: the handles of the rule and of the sheet around it.
+    pub rule: u32,
+    pub parent: u32,
+    // `new CSSStyleSheet()`
+    pub constructed: bool,
+    pub disabled: bool,
+    // From another origin without its consent: scripts may not look inside.
+    pub foreign: bool,
+}
+
+// The media of a sheet, or of a rule when `rule` isn't 0.
+pub struct MediaState implements std::Equality, std::Hash {
+    pub sheet: u32,
+    pub rule: u32,
+}
+
+pub struct StyleSheets {
+    pub slab: Slab<SheetState>,
+    // By the engine's number.
+    known: Map<u32, u32>,
+    pub media: Slab<MediaState>,
+    known_media: Map<MediaState, u32>,
+    // Lists of rules, by the rule they are the children of: the top of a sheet too.
+    pub lists: Slab<u32>,
+    known_lists: Map<u32, u32>,
+    // `document.styleSheets`, by the top of the tree.
+    pub of_trees: Slab<u32>,
+    known_trees: Map<u32, u32>,
+    // `adoptedStyleSheets`: handles, by the top of the tree.
+    pub adopted: Map<u32, List<u32>>,
+    // The arrays of them that scripts see.
+    arrays: Map<u32, jsvm::Value>,
+}
+
+pub fn StyleSheets.new() StyleSheets {
+    return StyleSheets{
+        slab: Slab<SheetState>.new(),
+        known: Map<u32, u32>.new(),
+        media: Slab<MediaState>.new(),
+        known_media: Map<MediaState, u32>.new(),
+        lists: Slab<u32>.new(),
+        known_lists: Map<u32, u32>.new(),
+        of_trees: Slab<u32>.new(),
+        known_trees: Map<u32, u32>.new(),
+        adopted: Map<u32, List<u32>>.new(),
+        arrays: Map<u32, jsvm::Value>.new(),
+    }
+}
+
+// Rules, declarations or media changed: what is on the screen may be another.
+fn (p: mut Page)->styles_changed() {
+    if p.watches_boxes() {
+        p.frames.wanted = true
+    }
+}
+
+// A script changed something in the rules of a sheet.
+fn (p: mut Page)->sheet_changed(sheet: u32) {
+    p->note_sheet(sheet)
+    p->styles_changed()
+}
+
+fn (p: mut Page)->rule_changed(rule: u32) {
+    p->sheet_changed(p.styled.engine.sheets.sheet_of(rule))
+}
+
+// ---- the objects ------------------------------------------------------------------------------------------------------------------
+
+// The object of a sheet by the engine's number.
+fn (p: mut Page)->sheet_object(sheet: u32) u32 {
+    let known: ?u32 = p.style_sheets.known.get(sheet)
+    if known != null {
+        return known
+    }
+    var state = SheetState{
+        sheet: sheet,
+        node: 0,
+        href: null,
+        rule: 0,
+        parent: 0,
+        constructed: false,
+        disabled: false,
+        foreign: false,
+    }
+    let at: ?usize = p.sheets.items.index_where(fn(it: SheetEntry) bool {
+        return it.sheet == sheet
+    })
+    if at != null {
+        state.node = p.sheets.items[at].node
+        state.foreign = p.sheets.items[at].foreign
+        if p.sheets.items[at].href != "" {
+            state.href = p.sheets.items[at].href.clone()
+        }
+        return p->add_sheet_object(own state)
+    }
+    let from: ?ImportedSheet = p.sheets.import_of(sheet)
+    if from != null {
+        let rule: u32 = from.rule
+        let around: u32 = from.parent
+        state.href = from.address.clone()
+        state.foreign = from.foreign
+        state.rule = p->rule_object(rule)
+        state.parent = p->sheet_object(around)
+    }
+    return p->add_sheet_object(own state)
+}
+
+fn (p: mut Page)->add_sheet_object(state: own SheetState) u32 {
+    let sheet: u32 = state.sheet
+    let made: u32 = p.style_sheets.slab->add(CLASS_CSS_STYLE_SHEET, own state)
+    p.style_sheets.known->put(sheet, made)
+    return made
+}
+
+pub fn (p: mut Page)->wrap_css_style_sheet(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.style_sheets.slab->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_css_style_sheet(handle: u32) {
+    p.style_sheets.known->remove(p.style_sheets.slab.at(handle).sheet)
+    p.style_sheets.slab->remove(handle)
+}
+
+fn (p: mut Page)->media_object(sheet: u32, rule: u32) u32 {
+    let key = MediaState{ sheet: sheet, rule: rule }
+    let known: ?u32 = p.style_sheets.known_media.get(key)
+    if known != null {
+        return known
+    }
+    let made: u32 = p.style_sheets.media->add(CLASS_MEDIA_LIST, key)
+    p.style_sheets.known_media->put(key, made)
+    return made
+}
+
+pub fn (p: mut Page)->wrap_media_list(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.style_sheets.media->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_media_list(handle: u32) {
+    p.style_sheets.known_media->remove(p.style_sheets.media.at(handle))
+    p.style_sheets.media->remove(handle)
+}
+
+fn (p: mut Page)->rules_object(parent: u32) u32 {
+    let known: ?u32 = p.style_sheets.known_lists.get(parent)
+    if known != null {
+        return known
+    }
+    let made: u32 = p.style_sheets.lists->add(CLASS_CSS_RULE_LIST, parent)
+    p.style_sheets.known_lists->put(parent, made)
+    return made
+}
+
+pub fn (p: mut Page)->wrap_css_rule_list(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.style_sheets.lists->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_css_rule_list(handle: u32) {
+    p.style_sheets.known_lists->remove(p.style_sheets.lists.at(handle))
+    p.style_sheets.lists->remove(handle)
+}
+
+pub fn (p: mut Page)->wrap_style_sheet_list(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.style_sheets.of_trees->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_style_sheet_list(handle: u32) {
+    p.style_sheets.known_trees->remove(p.style_sheets.of_trees.at(handle))
+    p.style_sheets.of_trees->remove(handle)
+}
+
+// Sheets, rules and lists hold each other: what a script put on one of them is there when it comes
+// back by another way. So all of a sheet live as long as its element does, or one of them.
+fn (p: Page).mark_style_objects(marker: mut jsvm::Marker) {
+    for handle in p.style_sheets.slab.handles() {
+        let state: SheetState = p.style_sheets.slab.at(handle)
+        let object: jsvm::Value = p.style_sheets.slab.object(handle)
+        if object.is_undefined() {
+            continue
+        }
+        if state.node != 0 {
+            if marker.is_marked(object) {
+                p.mark_node(mut marker, state.node)
+            } else if p.is_in_page(state.node) {
+                marker->mark(object)
+            } else {
+                let bits: u64 = p.dom.node(state.node).wrapper
+                if bits != 0 && marker.is_marked(jsvm::Value{ bits: bits }) {
+                    marker->mark(object)
+                }
+            }
+        }
+        if state.parent != 0 && marker.is_marked(object) {
+            marker->mark(p.style_sheets.slab.object(state.parent))
+        }
+    }
+    for handles in p.style_sheets.adopted.values() {
+        for handle in handles {
+            marker->mark(p.style_sheets.slab.object(handle))
+        }
+    }
+    for it in p.style_sheets.arrays.entries() {
+        let bits: u64 = p.dom.node(it.key).wrapper
+        if (
+            p.style_sheets.adopted.contains(it.key)
+            || (bits != 0 && marker.is_marked(jsvm::Value{ bits: bits }))
+        ) {
+            marker->mark(it.value)
+        }
+    }
+    for handle in p.style_rules.slab.handles() {
+        p.mark_with_sheet(
+            mut marker,
+            p.style_rules.slab.at(handle).sheet,
+            p.style_rules.slab.object(handle),
+        )
+    }
+    for handle in p.style_sheets.lists.handles() {
+        let sheet: u32 = p.styled.engine.sheets.sheet_of(p.style_sheets.lists.at(handle))
+        p.mark_with_sheet(mut marker, sheet, p.style_sheets.lists.object(handle))
+    }
+    for handle in p.style_sheets.media.handles() {
+        let state: MediaState = p.style_sheets.media.at(handle)
+        let sheet: u32
+        if state.rule != 0 {
+            sheet = p.styled.engine.sheets.sheet_of(state.rule)
+        } else {
+            sheet = state.sheet
+        }
+        p.mark_with_sheet(mut marker, sheet, p.style_sheets.media.object(handle))
+    }
+    for handle in p.style_sheets.of_trees.handles() {
+        let bits: u64 = p.dom.node(p.style_sheets.of_trees.at(handle)).wrapper
+        if bits != 0 && marker.is_marked(jsvm::Value{ bits: bits }) {
+            marker->mark(p.style_sheets.of_trees.object(handle))
+        }
+    }
+}
+
+// Marks the object of a sheet with one that belongs to it, and the other way round.
+fn (p: Page).mark_with_sheet(marker: mut jsvm::Marker, sheet: u32, object: jsvm::Value) {
+    if object.is_undefined() {
+        return
+    }
+    let of: ?u32 = p.style_sheets.known.get(sheet)
+    if of == null {
+        return
+    }
+    let whole: jsvm::Value = p.style_sheets.slab.object(of)
+    if whole.is_undefined() {
+        return
+    }
+    if marker.is_marked(whole) {
+        marker->mark(object)
+    } else if marker.is_marked(object) {
+        marker->mark(whole)
+    }
+}
+
+// ---- `styleSheets` ------------------------------------------------------------------------------------------------------------------
+
+// The places in `sheets.items` of those in a tree, in the order of their elements.
+fn (p: Page).sheets_in(root: u32) List<usize> {
+    var order = List<usize>.new()
+    for i, it in p.sheets.items {
+        if !it.present || p.dom.root(it.node) != root {
+            continue
+        }
+        var at: usize = order.len()
+        for at > 0 && p.dom.comes_before(it.node, p.sheets.items[order[at - 1]].node) {
+            at -= 1
+        }
+        order->insert_at(at, i)
+    }
+    return order
+}
+
+pub fn (p: mut Page)->document_or_shadow_root_style_sheets(this: dom::NodeId) u32 {
+    let known: ?u32 = p.style_sheets.known_trees.get(this)
+    if known != null {
+        return known
+    }
+    let made: u32 = p.style_sheets.of_trees->add(CLASS_STYLE_SHEET_LIST, this)
+    p.style_sheets.known_trees->put(this, made)
+    return made
+}
+
+pub fn (p: mut Page)->style_sheet_list_length(this: u32) u32 {
+    p->read_idle_sheets(p.style_sheets.of_trees.at(this))
+    return u32(p.sheets_in(p.style_sheets.of_trees.at(this)).len())
+}
+
+pub fn (p: mut Page)->style_sheet_list_item(this: u32, index: u32) u32 {
+    p->read_idle_sheets(p.style_sheets.of_trees.at(this))
+    let order: List<usize> = p.sheets_in(p.style_sheets.of_trees.at(this))
+    if usize(index) >= order.len() {
+        return 0
+    }
+    return p->sheet_object(p->engine_sheet(order[usize(index)]))
+}
+
+pub fn (p: mut Page)->style_sheet_list_indexed(
+    vm: mut jsvm::Vm,
+    this: u32,
+    index: u32,
+) ?jsvm::Value {
+    let handle: u32 = p->style_sheet_list_item(this, index)
+    if handle == 0 {
+        return null
+    }
+    return p->wrap_css_style_sheet(mut vm, handle)
+}
+
+pub fn (p: mut Page)->link_style_sheet(this: dom::NodeId) u32 {
+    p->read_idle_sheet(this)
+    let at: ?usize = p.sheets.find(this)
+    if at == null || !p.sheets.items[at].present {
+        return 0
+    }
+    return p->sheet_object(p->engine_sheet(at))
+}
+
+// ---- the sheet ------------------------------------------------------------------------------------------------------------------
+
+pub fn (_: Page).style_sheet_type(_: u32) String {
+    return "text/css"
+}
+
+pub fn (p: Page).style_sheet_href(this: u32) ?String {
+    return p.style_sheets.slab.at(this).href.clone()
+}
+
+pub fn (p: Page).style_sheet_owner_node(this: u32) dom::NodeId {
+    return p.style_sheets.slab.at(this).node
+}
+
+pub fn (p: Page).style_sheet_parent_style_sheet(this: u32) u32 {
+    return p.style_sheets.slab.at(this).parent
+}
+
+pub fn (p: Page).css_style_sheet_owner_rule(this: u32) u32 {
+    return p.style_sheets.slab.at(this).rule
+}
+
+pub fn (p: Page).style_sheet_title(this: u32) ?String {
+    let node: u32 = p.style_sheets.slab.at(this).node
+    if node == 0 {
+        return null
+    }
+    let title: String = p.dom.attribute(node, names::TITLE) ?? ""
+    if title == "" {
+        return null
+    }
+    return title.clone()
+}
+
+pub fn (p: mut Page)->style_sheet_media(this: u32) u32 {
+    return p->media_object(p.style_sheets.slab.at(this).sheet, 0)
+}
+
+pub fn (p: Page).style_sheet_disabled(this: u32) bool {
+    return p.style_sheets.slab.at(this).disabled
+}
+
+pub fn (p: mut Page)->set_style_sheet_disabled(this: u32, value: bool) {
+    p.style_sheets.slab->at(this).disabled = value
+    p.styled.engine->set_disabled(p.style_sheets.slab.at(this).sheet, value)
+    p->sheet_changed(p.style_sheets.slab.at(this).sheet)
+}
+
+pub fn (p: Page).html_style_element_disabled(this: dom::NodeId) bool {
+    let at: ?usize = p.sheets.find(this)
+    if at == null {
+        return false
+    }
+    let sheet: ?u32 = p.sheets.items[at].sheet
+    if sheet == null {
+        return false
+    }
+    let known: ?u32 = p.style_sheets.known.get(sheet)
+    return known != null && p.style_sheets.slab.at(known).disabled
+}
+
+pub fn (p: mut Page)->set_html_style_element_disabled(this: dom::NodeId, value: bool) {
+    let sheet: u32 = p->link_style_sheet(this)
+    if sheet != 0 {
+        p->set_style_sheet_disabled(sheet, value)
+    }
+}
+
+// The top of a sheet's rules, unless its origin keeps them from scripts.
+fn (p: mut Page)->open_sheet(vm: mut jsvm::Vm, this: u32, where: u32) u32!jsvm::Thrown {
+    let state: SheetState = p.style_sheets.slab.at(this)
+    if state.foreign {
+        return p->fail(mut vm, where, "SecurityError", "Cannot access rules")
+    }
+    return p.styled.engine.sheet_top(state.sheet)
+}
+
+pub fn (p: mut Page)->css_style_sheet_css_rules(
+    vm: mut jsvm::Vm,
+    this: u32,
+    where: u32,
+) u32!jsvm::Thrown {
+    return p->rules_object(try p->open_sheet(mut vm, this, where))
+}
+
+pub fn (p: mut Page)->css_style_sheet_rules(
+    vm: mut jsvm::Vm,
+    this: u32,
+    where: u32,
+) u32!jsvm::Thrown {
+    return try p->css_style_sheet_css_rules(mut vm, this, where)
+}
+
+pub fn (p: mut Page)->css_style_sheet_insert_rule(
+    vm: mut jsvm::Vm,
+    this: u32,
+    rule: String,
+    index: u32,
+    where: u32,
+) u32!jsvm::Thrown {
+    let top: u32 = try p->open_sheet(mut vm, this, where)
+    let count: usize = p.styled.engine.rule(top).children.len()
+    if usize(index) > count {
+        return p->fail(
+            mut vm,
+            where,
+            "IndexSizeError",
+            "The index provided (${index}) is larger than the maximum index (${count}).",
+        )
+    }
+    if p.style_sheets.slab.at(this).constructed && lower_ascii(rule.trim()).starts_with("@import") {
+        return p->fail(
+            mut vm,
+            where,
+            "SyntaxError",
+            "Can't insert @import rules into a constructed stylesheet.",
+        )
+    }
+    let made: u32!css::CssError = p.styled.engine->insert_rule(
+        mut p.dom.atoms,
+        top,
+        usize(index),
+        rule,
+    )
+    if made.error != null {
+        match made.error {
+            css::CssError.Syntax => {
+                return p->fail(mut vm, where, "SyntaxError", "Failed to parse the rule '${rule}'.")
+            }
+            css::CssError.State => {
+                return p->fail(mut vm, where, "InvalidStateError", "Failed to insert the rule")
+            }
+            _ => {
+                return p->fail(mut vm, where, "HierarchyRequestError", "Failed to insert the rule.")
+            }
+        }
+    }
+    p->mind_rule(rule, top)
+    p->ask_new_import(p.style_sheets.slab.at(this).sheet, made)
+    p->sheet_changed(p.style_sheets.slab.at(this).sheet)
+    return index
+}
+
+pub fn (p: mut Page)->css_style_sheet_delete_rule(
+    vm: mut jsvm::Vm,
+    this: u32,
+    index: u32,
+    where: u32,
+) !jsvm::Thrown {
+    let top: u32 = try p->open_sheet(mut vm, this, where)
+    let count: usize = p.styled.engine.rule(top).children.len()
+    if usize(index) >= count {
+        // As Chromium counts: one less than there are, and the largest number of 32 bits when there
+        // is none.
+        return p->fail(
+            mut vm,
+            where,
+            "IndexSizeError",
+            "The index provided (${index}) is larger than the maximum index (${u32.wrap(i64(count) - 1)}).",
+        )
+    }
+    let done: !css::CssError = p.styled.engine->delete_rule(top, usize(index))
+    if done.error == css::CssError.State {
+        return p->fail(mut vm, where, "InvalidStateError", "Failed to delete rule")
+    }
+    if done.error == null {
+        p->sheet_changed(p.style_sheets.slab.at(this).sheet)
+    }
+}
+
+pub fn (p: mut Page)->css_style_sheet_add_rule(
+    vm: mut jsvm::Vm,
+    this: u32,
+    selector: String,
+    style: String,
+    index: ?u32,
+    where: u32,
+) i32!jsvm::Thrown {
+    let top: u32 = try p->open_sheet(mut vm, this, where)
+    let at: u32 = index ?? u32(p.styled.engine.rule(top).children.len())
+    try p->css_style_sheet_insert_rule(mut vm, this, "${selector} { ${style} }", at, where)
+    return -1
+}
+
+pub fn (p: mut Page)->css_style_sheet_remove_rule(
+    vm: mut jsvm::Vm,
+    this: u32,
+    index: u32,
+    where: u32,
+) !jsvm::Thrown {
+    try p->css_style_sheet_delete_rule(mut vm, this, index, where)
+}
+
+// ---- constructed sheets ------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->new_css_style_sheet(
+    vm: mut jsvm::Vm,
+    init: CssStyleSheetInit,
+    where: u32,
+) u32!jsvm::Thrown {
+    var address: String = p.base.href().clone()
+    let base: ?String = init.base_url.clone()
+    if base != null {
+        let known: ?url::Url = p.resolve(base)
+        if known == null {
+            return p->fail(
+                mut vm,
+                where,
+                "NotAllowedError",
+                "Constructed style sheets must have a valid base URL",
+            )
+        }
+        address = known.href().clone()
+    }
+    let media: String
+    let list: u32 = p.handle_of(vm, init.media, CLASS_MEDIA_LIST, CLASS_MEDIA_LIST)
+    if list != 0 {
+        media = p.media_list_media_text(list)
+    } else if !init.media.is_undefined() {
+        media = try vm->to_text(mut p, init.media)
+    } else {
+        media = ""
+    }
+    let sheet: u32 = p.styled.engine->add_sheet(mut p.dom.atoms, "", media, address, false)
+    if init.disabled {
+        p.styled.engine->set_disabled(sheet, true)
+    }
+    return p->add_sheet_object(
+        SheetState{
+            sheet: sheet,
+            node: 0,
+            href: null,
+            rule: 0,
+            parent: 0,
+            constructed: true,
+            disabled: init.disabled,
+            foreign: false,
+        },
+    )
+}
+
+pub fn (p: mut Page)->css_style_sheet_replace_sync(
+    vm: mut jsvm::Vm,
+    this: u32,
+    text: String,
+    where: u32,
+) !jsvm::Thrown {
+    if !p.style_sheets.slab.at(this).constructed {
+        return p->fail(
+            mut vm,
+            where,
+            "NotAllowedError",
+            "Can't call replaceSync on non-constructed CSSStyleSheets.",
+        )
+    }
+    p->replace_rules(this, text)
+}
+
+fn (p: mut Page)->replace_rules(this: u32, text: String) {
+    if text.contains("@import") {
+        p->warn(
+            "@import rules are not allowed here. See https://github.com/WICG/construct-stylesheets/issues/119#issuecomment-588352418.",
+        )
+    }
+    let sheet: u32 = p.style_sheets.slab.at(this).sheet
+    p.styled.engine->replace_sheet(mut p.dom.atoms, sheet, text)
+    p->mind_rule(text, sheet)
+    p->sheet_changed(sheet)
+}
+
+pub fn (p: mut Page)->css_style_sheet_replace(
+    vm: mut jsvm::Vm,
+    this: u32,
+    text: String,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    if !p.style_sheets.slab.at(this).constructed {
+        return p->fail(
+            mut vm,
+            where,
+            "NotAllowedError",
+            "Can't call replace on non-constructed CSSStyleSheets.",
+        )
+    }
+    p->replace_rules(this, text)
+    let object: jsvm::Value = p->wrap_css_style_sheet(mut vm, this)
+    return try vm->promise_of(mut p, object)
+}
+
+// ---- `adoptedStyleSheets` ------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->document_or_shadow_root_adopted_style_sheets(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+) jsvm::Value!jsvm::Thrown {
+    let known: ?jsvm::Value = p.style_sheets.arrays.get(this)
+    if known != null {
+        return known
+    }
+    let root: jsvm::Value = p->wrap_node(mut vm, this)
+    let made: jsvm::Value = try p->call_library(mut vm, "sheets.js", "adopted", [root])
+    p.style_sheets.arrays->put(this, made)
+    return made
+}
+
+pub fn (p: mut Page)->set_document_or_shadow_root_adopted_style_sheets(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    value: jsvm::Value,
+) !jsvm::Thrown {
+    let list: jsvm::Value = try p->document_or_shadow_root_adopted_style_sheets(mut vm, this)
+    try p->call_library(mut vm, "sheets.js", "replace", [list, value])
+}
+
+pub fn (p: mut Page)->internals_check_sheet(
+    vm: mut jsvm::Vm,
+    root: dom::NodeId,
+    sheet: jsvm::Value,
+) !jsvm::Thrown {
+    let handle: u32 = p.handle_of(vm, sheet, CLASS_CSS_STYLE_SHEET, CLASS_CSS_STYLE_SHEET)
+    if handle == 0 {
+        return vm->throw_type("Failed to convert value to 'CSSStyleSheet'.")
+    }
+    if !p.style_sheets.slab.at(handle).constructed {
+        let name: String
+        if p.dom.node(root).kind == dom::NodeKind.Document {
+            name = "Document"
+        } else {
+            name = "ShadowRoot"
+        }
+        return p->throw_dom(
+            mut vm,
+            "NotAllowedError",
+            "Failed to set the 'adoptedStyleSheets' property on '${name}': Can't adopt non-constructed stylesheets.",
+        )
+    }
+}
+
+pub fn (p: mut Page)->internals_adopt_sheets(vm: jsvm::Vm, root: dom::NodeId, sheets: jsvm::Value) {
+    var handles = List<u32>.new()
+    for i in 0..<vm.array_length(sheets) {
+        let handle: u32 = p.handle_of(
+            vm,
+            vm.element(sheets, i),
+            CLASS_CSS_STYLE_SHEET,
+            CLASS_CSS_STYLE_SHEET,
+        )
+        if handle != 0 {
+            handles->push(handle)
+        }
+    }
+    if handles.len() == 0 {
+        p.style_sheets.adopted->remove(root)
+    } else {
+        p.style_sheets.adopted->put(root, own handles)
+    }
+    p.sheets.version += 1
+    p->note(p.element_of_scroller(root))
+    p->styles_changed()
+}
+
+// ---- `MediaList` ------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: Page).media_list_media_text(this: u32) String {
+    let of: MediaState = p.style_sheets.media.at(this)
+    if of.rule != 0 {
+        return p.styled.engine.condition_text(of.rule)
+    }
+    return p.styled.engine.sheet_media(of.sheet)
+}
+
+pub fn (p: mut Page)->set_media_list_media_text(this: u32, value: String) {
+    let of: MediaState = p.style_sheets.media.at(this)
+    if of.rule != 0 {
+        p.styled.engine->set_rule_media(of.rule, value)
+        p->rule_changed(of.rule)
+    } else {
+        p.styled.engine->set_sheet_media(of.sheet, value)
+        p->styles_changed()
+    }
+}
+
+pub fn (p: Page).media_list_to_string(this: u32) String {
+    return p.media_list_media_text(this)
+}
+
+fn (p: Page).media_parts(this: u32) List<String> {
+    let text: String = p.media_list_media_text(this)
+    var parts = List<String>.new()
+    if text != "" {
+        for part in text.split(", ") {
+            parts->push(part.clone())
+        }
+    }
+    return parts
+}
+
+pub fn (p: Page).media_list_length(this: u32) u32 {
+    return u32(p.media_parts(this).len())
+}
+
+pub fn (p: Page).media_list_item(this: u32, index: u32) ?String {
+    let parts: List<String> = p.media_parts(this)
+    if usize(index) >= parts.len() {
+        return null
+    }
+    return parts[usize(index)].clone()
+}
+
+// How the style engine writes a media query.
+fn (p: mut Page)->clean_medium(text: String) String {
+    let query: u32 = p.styled.engine->media(text)
+    return p.styled.engine.media_text(query)
+}
+
+pub fn (p: mut Page)->media_list_append_medium(this: u32, medium: String) {
+    let asked: String = p->clean_medium(medium)
+    var parts: List<String> = p.media_parts(this)
+    if asked == "" || asked.contains(", ") || parts.contains(asked) {
+        return
+    }
+    parts->push(own asked)
+    p->set_media_list_media_text(this, media_joined(parts, ", "))
+}
+
+pub fn (p: mut Page)->media_list_delete_medium(
+    vm: mut jsvm::Vm,
+    this: u32,
+    medium: String,
+    where: u32,
+) !jsvm::Thrown {
+    let asked: String = p->clean_medium(medium)
+    var parts: List<String> = p.media_parts(this)
+    let at: ?usize = parts.index_of(asked)
+    if at == null {
+        return p->fail(mut vm, where, "NotFoundError", "Failed to delete '${medium}'.")
+    }
+    parts->remove_at(at)
+    p->set_media_list_media_text(this, media_joined(parts, ", "))
+}
+
+fn media_joined(parts: List<String>, between: String) String {
+    var out = ""
+    for i, part in parts {
+        if i > 0 {
+            out->append(between)
+        }
+        out->append(part)
+    }
+    return out
+}

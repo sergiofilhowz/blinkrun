@@ -1,0 +1,367 @@
+// Plays cases that `oracle/selectors.mjs` got from the real Playwright: pages, selectors,
+// templates, and what its injected script said of them.
+
+import css
+import play::aria
+import play::selector
+import play::syntax
+import std::json
+import std::serde
+import web
+
+pub struct Tally {
+    pub asked: usize,
+    pub wrong: usize,
+    shown: usize,
+    // What differs, the first few.
+    pub out: String,
+}
+
+fn (t: mut Tally)->judge(what: String, page: usize, expected: String, got: String) {
+    t.asked += 1
+    if expected == got {
+        return
+    }
+    t.wrong += 1
+    if t.shown < 60 {
+        t.shown += 1
+        t.out->append("page ${page}: ${what}\n    expected ${expected}\n    got      ${got}\n")
+    }
+}
+
+fn text_of(v: json::Value, key: String) String {
+    let found: ?json::Value = v.get(key)
+    if found == null {
+        return ""
+    }
+    return (found.text() ?? "").clone()
+}
+
+fn flag_of(v: json::Value, key: String) bool {
+    let found: ?json::Value = v.get(key)
+    if found == null {
+        return false
+    }
+    return found.boolean() ?? false
+}
+
+fn display_named(name: String) css::Display {
+    match name {
+        "none" => return css::Display.None
+        "contents" => return css::Display.Contents
+        "inline" => return css::Display.Inline
+        "inline-block" => return css::Display.InlineBlock
+        "list-item" => return css::Display.ListItem
+        "flex" => return css::Display.Flex
+        "grid" => return css::Display.Grid
+        "table" => return css::Display.Table
+        "table-row" => return css::Display.TableRow
+        "table-cell" => return css::Display.TableCell
+        "table-row-group" => return css::Display.TableRowGroup
+        "table-caption" => return css::Display.TableCaption
+        "inline-flex" => return css::Display.InlineFlex
+        "inline-grid" => return css::Display.InlineGrid
+        "inline-table" => return css::Display.InlineTable
+        _ => return css::Display.Block
+    }
+}
+
+fn visibility_named(name: String) css::Visibility {
+    match name {
+        "hidden" => return css::Visibility.Hidden
+        "collapse" => return css::Visibility.Collapse
+        _ => return css::Visibility.Visible
+    }
+}
+
+fn rect_of(rect: json::Value) web::Rect {
+    return web::Rect{
+        x: number_at(rect, 0),
+        y: number_at(rect, 1),
+        width: number_at(rect, 2),
+        height: number_at(rect, 3),
+    }
+}
+
+fn number_at(v: json::Value, i: usize) f64 {
+    let found: ?json::Value = v.item(i)
+    if found == null {
+        return 0
+    }
+    return f64.parse(found.number() ?? "0") ?? 0
+}
+
+fn pseudo_of(v: json::Value, key: String) ?web::PseudoText {
+    let found: ?json::Value = v.get(key)
+    if found == null {
+        return null
+    }
+    return web::PseudoText{
+        text: text_of(found, "text"),
+        display: flag_of(found, "display"),
+        visible: flag_of(found, "visible"),
+        inline: flag_of(found, "inline"),
+    }
+}
+
+fn (f: mut Fake)->dress(node: u32, look: json::Value) {
+    let pointer: css::PointerEvents
+    if flag_of(look, "pointer") {
+        pointer = css::PointerEvents.Auto
+    } else {
+        pointer = css::PointerEvents.None
+    }
+    f->set_style(
+        node,
+        display_named(text_of(look, "display")),
+        visibility_named(text_of(look, "visibility")),
+        pointer,
+    )
+    let detail: mut Detail = mut f->detail(node)
+    let rect: ?json::Value = look.get("rect")
+    if rect != null {
+        detail.rect = rect_of(rect)
+    }
+    detail.value = text_of(look, "value")
+    detail.checked = flag_of(look, "checked")
+    detail.indeterminate = flag_of(look, "indeterminate")
+    detail.selected = flag_of(look, "selected")
+    detail.valid = flag_of(look, "valid")
+    detail.editable = flag_of(look, "editable")
+    detail.before = pseudo_of(look, "before")
+    detail.after = pseudo_of(look, "after")
+    detail.box = flag_of(look, "box")
+    detail.points = flag_of(look, "points")
+    let texts: ?json::Value = look.get("texts")
+    if texts == null {
+        return
+    }
+    var at: u32 = f.dom.node(node).first_child
+    var i: usize = 0
+    for at != 0 {
+        if f.dom.is_text(at) {
+            let place: ?json::Value = texts.item(i)
+            i += 1
+            if place != null {
+                f->detail(at).rect = rect_of(place)
+            }
+        }
+        at = f.dom.node(at).next
+    }
+}
+
+fn shown(numbers: []usize) String {
+    var out: String = ""
+    for number in numbers {
+        out->append(" ${number}")
+    }
+    return out
+}
+
+fn first_line(text: String) String {
+    let end: ?usize = text.index_of("\n")
+    if end == null {
+        return text.clone()
+    }
+    return text[..<end].clone()
+}
+
+fn play_case(page: usize, job: json::Value, t: mut Tally) {
+    var f: Fake = Fake.new(text_of(job, "html"))
+    let elements: List<u32> = f.elements()
+    let facts: ?json::Value = job.get("elements")
+    if facts == null {
+        return
+    }
+    var count: usize = 0
+    for facts.item(count) != null {
+        count += 1
+    }
+    if elements.len() != count {
+        t->judge("number of elements", page, "${count}", "${elements.len()}")
+        return
+    }
+    var numbers = Map<u32, usize>.new()
+    for i in 0..<elements.len() {
+        numbers->put(elements[i], i)
+        let fact: ?json::Value = facts.item(i)
+        if fact != null {
+            let look: ?json::Value = fact.get("look")
+            if look != null {
+                f->dress(elements[i], look)
+            }
+        }
+    }
+    var engine: selector::Engine = selector::Engine.new()
+    engine->refresh(f, 1)
+    for i in 0..<elements.len() {
+        let fact: ?json::Value = facts.item(i)
+        if fact == null {
+            continue
+        }
+        let node: u32 = elements[i]
+        let what: String = "element ${i} <${text_of(fact, "tag")}>"
+        let role: ?aria::Role = aria::role_of(f.dom, node)
+        let role_text: String
+        if role == null {
+            role_text = ""
+        } else {
+            role_text = role.text()
+        }
+        t->judge("${what} role", page, text_of(fact, "role"), role_text)
+        t->judge("${what} name", page, text_of(fact, "name"), engine.aria->name_of(f, node, false))
+        t->judge(
+            "${what} name with hidden",
+            page,
+            text_of(fact, "hiddenName"),
+            engine.aria->name_of(f, node, true),
+        )
+        t->judge(
+            "${what} description",
+            page,
+            text_of(fact, "description"),
+            engine.aria->description_of(f, node, false),
+        )
+        t->judge(
+            "${what} preview",
+            page,
+            text_of(fact, "preview"),
+            selector::preview_node(f.dom, node),
+        )
+        t->judge(
+            "${what} selector",
+            page,
+            text_of(fact, "selector"),
+            engine->describe(f, node, "data-testid"),
+        )
+        t->judge(
+            "${what} visible",
+            page,
+            "${flag_of(fact, "visible")}",
+            "${aria::is_visible(f, node)}",
+        )
+    }
+    var refs: selector::AriaRefs = selector::AriaRefs.new("")
+    var root: u32 = f.dom.first_element(f.dom.document_element(f.document))
+    if root != 0 && f.dom.next_element(root) != 0 {
+        root = f.dom.next_element(root)
+    }
+    let tree: selector::AriaNode = engine->aria_tree(
+        f,
+        root,
+        selector::SnapshotMode.Expect,
+        mut refs,
+    )
+    t->judge(
+        "snapshot",
+        page,
+        text_of(job, "snapshot"),
+        tree.to_yaml(f, selector::SnapshotMode.Expect),
+    )
+    t->judge(
+        "codegen snapshot",
+        page,
+        text_of(job, "codegenSnapshot"),
+        tree.to_yaml(f, selector::SnapshotMode.Codegen),
+    )
+    let full: selector::AriaNode = engine->aria_tree(f, root, selector::SnapshotMode.Ai, mut refs)
+    t->judge(
+        "AI snapshot",
+        page,
+        text_of(job, "aiSnapshot"),
+        full.to_yaml(f, selector::SnapshotMode.Ai),
+    )
+    let templates: ?json::Value = job.get("templates")
+    let fits: ?json::Value = job.get("fits")
+    if templates != null && fits != null {
+        var n: usize = 0
+        for let template = templates.item(n) {
+            let wanted: String = template.text() ?? ""
+            let answer: ?json::Value = fits.item(n)
+            n += 1
+            if answer == null {
+                continue
+            }
+            let read: selector::Template!syntax::SelectorError = selector::Template.parse(wanted)
+            let got: String
+            if read.error != null {
+                got = read.error.message.clone()
+            } else {
+                got = "${read.is_in(tree)}"
+            }
+            let on: ?bool = answer.boolean()
+            if on != null {
+                t->judge("template ${wanted}", page, "${on}", got)
+            } else {
+                t->judge(
+                    "template ${wanted}",
+                    page,
+                    (answer.text() ?? "").trim_prefix("locator._expect: ").clone(),
+                    got,
+                )
+            }
+        }
+    }
+    let asked: ?json::Value = job.get("selectors")
+    let answers: ?json::Value = job.get("answers")
+    if asked == null || answers == null {
+        return
+    }
+    var i: usize = 0
+    for let one = asked.item(i) {
+        let text: String = one.text() ?? ""
+        var expected: String = ""
+        let answer: ?json::Value = answers.item(i)
+        i += 1
+        if answer != null {
+            let message: ?String = answer.text()
+            if message != null {
+                expected = first_line(message.trim_prefix("locator.evaluateAll: "))
+            } else {
+                var n: usize = 0
+                for let number = answer.item(n) {
+                    n += 1
+                    let written: ?String = number.number()
+                    if written != null {
+                        expected->append(" ${written}")
+                    }
+                }
+            }
+        }
+        let query: selector::Query!syntax::SelectorError = selector::Query.parse(
+            text,
+            mut f.dom.atoms,
+        )
+        let got: String
+        if query.error != null {
+            got = first_line(query.error.message)
+        } else if query.selector.unknown_engines().len() > 0 {
+            got = syntax::unknown_engine(query.selector.unknown_engines()[0], text).message
+        } else {
+            var found = List<usize>.new()
+            for node in engine->all(f, query, f.document) {
+                if node == f.document {
+                    // Chromium's side has no number for it either.
+                    continue
+                }
+                found->push(numbers.get(node) ?? 999999)
+            }
+            got = shown(found)
+        }
+        t->judge(text, page, expected, got)
+    }
+}
+
+// `text`: a case on each line.
+pub fn replay(text: String) Tally {
+    var t = Tally{ asked: 0, wrong: 0, shown: 0, out: "" }
+    var page: usize = 0
+    for line in text.lines() {
+        let job: json::Value!serde::DocumentError = json::deserialize<json::Value>(line.clone())
+        if job.error == null {
+            play_case(page, job, mut t)
+        }
+        page += 1
+    }
+    return t
+}

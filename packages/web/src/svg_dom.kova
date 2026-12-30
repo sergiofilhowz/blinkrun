@@ -1,0 +1,437 @@
+import css
+import dom
+import dom::names
+import gfx::raster
+import jsvm
+import layout
+import std::math
+import text::utf16
+
+// What the DOM of SVG asks of the page: `lib/svg.js` has its classes, `layout::Drawings` knows
+// where everything is. All of it is worked out when it is asked for and kept nowhere.
+
+// Asks a file of lib/ for a member of an interface that is written there (idl/js.txt), and calls it
+// as the page called.
+fn (p: mut Page)->library_member(
+    vm: mut jsvm::Vm,
+    args: jsvm::Args,
+    file: String,
+    name: String,
+) jsvm::Value!jsvm::Thrown {
+    let asked: jsvm::Value = vm->string(name)
+    let f: jsvm::Value = try p->call_library(mut vm, file, "memberOf", [asked])
+    let given: List<jsvm::Value> = vm.args_from(args, 0)
+    return try vm->call(mut p, f, args.this, given)
+}
+
+fn numbers_value(vm: mut jsvm::Vm, numbers: []f64) jsvm::Value {
+    var out = List<jsvm::Value>.new()
+    for n in numbers {
+        out->push(jsvm::Value.number(n))
+    }
+    return vm->array(out)
+}
+
+// An attribute that a value of the DOM writes: observers don't hear of it, all others do.
+pub fn (p: mut Page)->internals_set_svg_text(element: dom::NodeId, name: String, text: ?String) {
+    let atom: u32 = p.dom.atoms->intern(name)
+    let before: u64 = p.dom.drained + u64(p.dom.mutations.len())
+    p->set_reflect_text_or_null(element, atom, text)
+    if p.dom.drained + u64(p.dom.mutations.len()) == before + 1 {
+        p.observers.unheard = before + 1
+    }
+}
+
+// `getBBox`: x, y, width, height; null for what has no style.
+pub fn (p: mut Page)->internals_svg_box(vm: mut jsvm::Vm, element: dom::NodeId) jsvm::Value {
+    p->ensure_layout()
+    if p.styled.engine.style_id(element) == 0 {
+        return jsvm::NULL
+    }
+    let box: layout::Bounds = layout::Drawings{ layout: p.view.boxes, dom: p.dom }.bbox(
+        p.styled,
+        element,
+    )
+    return numbers_value(mut vm, [box.x, box.y, box.w, box.h])
+}
+
+// `getCTM` and `getScreenCTM`: a to f. What isn't shown stands where the element around it does.
+pub fn (p: mut Page)->internals_svg_matrix(
+    vm: mut jsvm::Vm,
+    element: dom::NodeId,
+    screen: bool,
+) jsvm::Value {
+    p->ensure_layout()
+    var node: u32 = element
+    for node != 0 && p.is_svg(node) {
+        // A `symbol` has a place of its own only where it is used.
+        if p.dom.name_text(node) == "symbol" {
+            node = p.dom.flat_parent(node)
+            continue
+        }
+        let found: ?layout::Affine
+        if screen {
+            found = layout::Drawings{ layout: p.view.boxes, dom: p.dom }.screen_matrix(
+                p.styled,
+                node,
+            )
+        } else {
+            found = layout::Drawings{ layout: p.view.boxes, dom: p.dom }.near_matrix(p.styled, node)
+        }
+        if found != null {
+            return numbers_value(mut vm, [found.a, found.b, found.c, found.d, found.e, found.f])
+        }
+        node = p.dom.flat_parent(node)
+    }
+    return numbers_value(mut vm, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0])
+}
+
+// Where the contents of an `svg` that is a box stand, or what is in one; null for what has no
+// style.
+fn (p: Page).drawn_spot(node: u32) ?layout::Spot {
+    let b: layout::BoxId = p.view.boxes.box_of(node)
+    if b != 0 {
+        return layout::Drawings{ layout: p.view.boxes, dom: p.dom }.ground(p.styled, b)
+    }
+    return layout::Drawings{ layout: p.view.boxes, dom: p.dom }.spot(p.styled, node)
+}
+
+fn (p: Page).drawn_outline(node: u32, style: css::StyleId, at: layout::Spot) ?raster::Path {
+    return layout::Drawings{ layout: p.view.boxes, dom: p.dom }.outline(
+        p.styled,
+        node,
+        p.styled.style(style),
+        at,
+    )
+}
+
+// How finely Blink measures: `path` elements by its own traversal, all others by Skia's, which is
+// content with half a px.
+const FINE: f32 = 1000.0
+
+struct OutlineOf {
+    path: raster::Path,
+    scale: f32,
+}
+
+// The shape of an element; null when only layout would know it and doesn't. A `path` says it
+// itself.
+fn (p: mut Page)->outline_of(element: u32) ?OutlineOf {
+    p->ensure_layout()
+    let name: u32 = p.dom.node(element).name
+    let id: css::StyleId = p.styled.engine.style_id(element)
+    let at: ?layout::Spot
+    if id != 0 {
+        at = p.drawn_spot(element)
+    } else {
+        at = null
+    }
+    if name == names::PATH {
+        return OutlineOf{ path: p.measured_path(element, id, at != null), scale: FINE }
+    }
+    if at == null {
+        return p->outline_of_hidden(element, name)
+    }
+    let path: ?raster::Path = p.drawn_outline(element, id, at)
+    return OutlineOf{ path: own path ?? raster::Path.new(), scale: 1.0 }
+}
+
+// Blink paints arcs as conics, but measures along the cubic curves that `SVGPathNormalizer` makes
+// of them.
+fn (p: Page).measured_path(element: u32, style: css::StyleId, drawn: bool) raster::Path {
+    if drawn {
+        let s: css::Style = p.styled.style(style)
+        if s.path != 0 {
+            return layout::path_of_data_in_cubics(p.styled.engine.tables.texts[usize(s.path)])
+        }
+    }
+    return layout::path_of_data_in_cubics(p.dom.attribute(element, names::TAG_D) ?? "")
+}
+
+// The properties that make a shape.
+fn shape_properties(name: u32) String {
+    if name == names::RECT {
+        return "x y width height rx ry"
+    }
+    if name == names::CIRCLE {
+        return "cx cy r"
+    }
+    if name == names::ELLIPSE {
+        return "cx cy rx ry"
+    }
+    return ""
+}
+
+// A shape below `display: none` has a length too, one that is in no document has none.
+fn (p: mut Page)->outline_of_hidden(element: u32, name: u32) ?OutlineOf {
+    if p.dom.root(element) != p.document {
+        return null
+    }
+    var node: u32 = p.dom.flat_parent(element)
+    for node != 0 && p.drawn_spot(node) == null {
+        node = p.dom.flat_parent(node)
+    }
+    let at: ?layout::Spot = p.drawn_spot(node)
+    if at == null {
+        return null
+    }
+    var style: css::Style = p.styled.engine.tables.initial_style()
+    for property in shape_properties(name).split(" ") {
+        let text: String = p->computed_of_hidden(element, property)
+        p.styled.engine.tables->set_computed(mut style, property, text)
+    }
+    let path: ?raster::Path = layout::Drawings{ layout: p.view.boxes, dom: p.dom }.outline(
+        p.styled,
+        element,
+        style,
+        at,
+    )
+    return OutlineOf{ path: own path ?? raster::Path.new(), scale: 1.0 }
+}
+
+pub fn (p: mut Page)->internals_svg_length_of(element: dom::NodeId) ?f64 {
+    let it: ?OutlineOf = p->outline_of(element)
+    if it == null {
+        return null
+    }
+    return f64(it.path.length(it.scale))
+}
+
+pub fn (p: mut Page)->internals_svg_point_at(
+    vm: mut jsvm::Vm,
+    element: dom::NodeId,
+    along: f64,
+) jsvm::Value {
+    let it: ?OutlineOf = p->outline_of(element)
+    if it == null || it.path.is_empty() {
+        return jsvm::NULL
+    }
+    let spot: ?raster::PathSpot = it.path.spot_at(f32(along), it.scale)
+    if spot == null {
+        let first: raster::Point = it.path.points[0]
+        return numbers_value(mut vm, [f64(first.x), f64(first.y)])
+    }
+    return numbers_value(mut vm, [f64(spot.at.x), f64(spot.at.y)])
+}
+
+// `isPointInFill` and `isPointInStroke`: of what is laid out, whatever paints it.
+pub fn (p: mut Page)->internals_svg_holds(element: dom::NodeId, x: f64, y: f64, stroke: bool) bool {
+    p->ensure_layout()
+    let id: css::StyleId = p.styled.engine.style_id(element)
+    if id == 0 {
+        return false
+    }
+    let at: ?layout::Spot = p.drawn_spot(element)
+    if at == null {
+        return false
+    }
+    let s: css::Style = p.styled.style(id)
+    let path: ?raster::Path = p.drawn_outline(element, id, at)
+    if path == null {
+        return false
+    }
+    let spot = raster::Point{ x: f32(x), y: f32(y) }
+    if stroke {
+        let pen: raster::Stroke = layout::Drawings{ layout: p.view.boxes, dom: p.dom }.pen(
+            p.styled,
+            element,
+            s,
+            at,
+        )
+        if pen.width <= 0.0 {
+            return false
+        }
+        return path.stroked(pen, f32(at.matrix.scale())).contains(spot, raster::FillRule.NonZero)
+    }
+    if s.fill_rule == css::FillRule.EvenOdd {
+        return path.contains(spot, raster::FillRule.EvenOdd)
+    }
+    return path.contains(spot, raster::FillRule.NonZero)
+}
+
+// ---- lengths ------------------------------------------------------------------------------------------------------------
+
+// A length as CSS writes it, null when it is none.
+pub fn (p: mut Page)->internals_length_text(text: String) ?String {
+    return p->value_reader().engine.tables->specified_text("text-indent", text)
+}
+
+// How many px a length of an element's attribute is; `along` is `x`, `y` or neither. Null where
+// nothing tells how large the font or the viewport is.
+pub fn (p: mut Page)->internals_svg_length(element: dom::NodeId, text: String, along: String) ?f64 {
+    if p.dom.root(element) != p.document {
+        return null
+    }
+    p->ensure_layout()
+    let base: ?f32 = p.length_base(element, along)
+    var styled: u32 = element
+    for styled != 0 && p.styled.engine.style_id(styled) == 0 {
+        styled = p.dom.flat_parent(styled)
+    }
+    if base == null || styled == 0 {
+        return null
+    }
+    let font: String = p.font_text(styled)
+    let root_size: f32 = p->font_size_now(p.dom.document_element(p.document))
+    p->value_reader()->set_root_size(root_size)
+    return f64(p->read_indent(font, text, base))
+}
+
+// The text of a style's font as an attribute `style` takes it.
+fn (p: Page).font_text(node: u32) String {
+    let s: css::Style = p.styled.engine.style(node)
+    var out = ""
+    out->append("font-size:")
+    css::append_number(mut out, f64(s.font_size / s.zoom))
+    out->append("px;font-weight:")
+    css::append_number(mut out, f64(s.font_weight))
+    out->append(";font-family:")
+    for i, family in p.styled.engine.tables.families[usize(s.font_family)].names {
+        if i > 0 {
+            out->append(",")
+        }
+        if family.generic || is_plain_family(family.name) {
+            out->append(family.name)
+        } else {
+            css::append_quoted(mut out, family.name)
+        }
+    }
+    return out
+}
+
+// `text-indent` takes every length, negative ones and percentages too.
+fn (p: mut Page)->read_indent(font: String, text: String, base: f32) f32 {
+    var style: css::Style = p->value_reader()->styled(font, "text-indent:${text}")
+    if p->value_reader().engine.wanted_metrics.len() > 0 {
+        // It counts in the measures of the font.
+        var fonts: layout::Fonts = p->take_measures()
+        answer_measures(mut p->value_reader().engine, mut fonts)
+        p->give_measures(own fonts)
+        style = p->value_reader()->styled(font, "text-indent:${text}")
+    }
+    return p->value_reader().engine.tables.resolve_or_zero(style.text_indent, base)
+}
+
+// What 100% is for an attribute of an element: the viewport around it, or for an `svg` that is a
+// box of the page, its own.
+fn (p: Page).length_base(element: u32, along: String) ?f32 {
+    let w: f64
+    let h: f64
+    let own_box: layout::BoxId = p.view.boxes.box_of(element)
+    if own_box != 0 && p.dom.node(element).name == names::SVG {
+        let r: layout::Rect = p.content_box(own_box)
+        let zoom = f64(math::max(p.styled.engine.style(element).zoom, 0.01))
+        w = f64(r.w) / UNIT / zoom
+        h = f64(r.h) / UNIT / zoom
+    } else {
+        var node: u32 = p.dom.flat_parent(element)
+        var at: ?layout::Spot = null
+        for node != 0 && p.is_svg(node) && at == null {
+            at = p.drawn_spot(node)
+            node = p.dom.flat_parent(node)
+        }
+        if at == null {
+            return null
+        }
+        w = f64(at.w)
+        h = f64(at.h)
+    }
+    if along == "x" {
+        return f32(w)
+    }
+    if along == "y" {
+        return f32(h)
+    }
+    return f32(math::sqrt((w * w + h * h) / 2.0))
+}
+
+// ---- texts --------------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->drawn_characters(element: u32) List<layout::DrawnCharacter> {
+    p->ensure_layout()
+    var fonts: layout::Fonts = p->take_measures()
+    let all: List<layout::DrawnCharacter> = layout::Drawings{
+        layout: p.view.boxes,
+        dom: p.dom,
+    }.characters(p.styled, mut fonts, element)
+    p->give_measures(own fonts)
+    return all
+}
+
+// The characters of a text, twelve numbers for each: where it starts (x, y) and ends (x, y), the
+// box around it (x, y, width, height), its turn in degrees, the number of the piece it stands in,
+// and from where to where in that.
+pub fn (p: mut Page)->internals_svg_characters(vm: mut jsvm::Vm, element: dom::NodeId) jsvm::Value {
+    let all: List<layout::DrawnCharacter> = p->drawn_characters(element)
+    var out = List<jsvm::Value>.new()
+    var piece: u32 = 0
+    for i, it in all {
+        if i > 0 && it.piece != all[i - 1].piece {
+            piece += 1
+        }
+        let m: layout::Affine = it.piece.matrix()
+        let start: layout::Point = m.apply(f64(it.from), 0.0)
+        let end: layout::Point = m.apply(f64(it.to), 0.0)
+        var box: raster::Rect = it.piece.box()
+        box.left = it.from
+        box.right = it.to
+        let around: layout::Bounds = m.quad(box).bounds()
+        for n in [
+            start.x,
+            start.y,
+            end.x,
+            end.y,
+            around.x,
+            around.y,
+            around.w,
+            around.h,
+            f64(it.piece.turn),
+            f64(piece),
+            f64(it.from),
+            f64(it.to),
+        ] {
+            out->push(jsvm::Value.number(n))
+        }
+    }
+    return vm->array(out)
+}
+
+pub fn (p: mut Page)->internals_svg_select(element: dom::NodeId, start: u32, count: u32) {
+    let all: List<layout::DrawnCharacter> = p->drawn_characters(element)
+    let end: usize = math::min(usize(start) + usize(count), all.len())
+    if usize(start) >= end {
+        return
+    }
+    let first: layout::DrawnCharacter = all[usize(start)]
+    let last: layout::DrawnCharacter = all[end - 1]
+    // The characters of a cluster have one byte: the next that has another ends it.
+    var stop: u32 = last.piece.end
+    for i in end..<all.len() {
+        if all[i].piece.node != last.piece.node {
+            break
+        }
+        if all[i].byte > last.byte {
+            stop = all[i].byte
+            break
+        }
+    }
+    let from: Position = p.place_in_text(first.piece.node, first.byte)
+    let to: Position = p.place_in_text(last.piece.node, stop)
+    p->select(from, to)
+}
+
+fn (p: Page).place_in_text(node: u32, byte: u32) Position {
+    let data: String = p.dom.node(node).data
+    return Position{ node: node, offset: u32(utf16::unit_offset(data, usize(byte))) }
+}
+
+// ---- lists --------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->internals_node_list(vm: mut jsvm::Vm, nodes: List<jsvm::Value>) jsvm::Value {
+    var found = List<u32>.new()
+    for value in nodes {
+        found->push(p.node_of(vm, value))
+    }
+    let list: u32 = p->fixed_list(own found)
+    return p->wrap_node_list(mut vm, list)
+}

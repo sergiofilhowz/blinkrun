@@ -1,0 +1,538 @@
+import jsvm
+import std
+import std::mem
+
+// Objects of other realms. A value never goes from one heap to another: what a frame gets of an
+// object of another one is a Proxy, whose handler is an object of ours that knows the frame and the
+// number the object was lent under. Its traps go there (visits.kova), do what was asked, and bring
+// the answer back. A frame that hands such a Proxy to the realm it came from hands over the object
+// itself, and asking twice for one object gives the same Proxy.
+
+// The class of the handlers, which is none of the web's.
+const REMOTE_HANDLER_CLASS: u32 = 0xFFFE
+
+// A number for each trap, `INTERNAL_REMOTE` and on.
+const TRAPS: [13]String = [
+    "get",
+    "set",
+    "has",
+    "deleteProperty",
+    "ownKeys",
+    "getOwnPropertyDescriptor",
+    "defineProperty",
+    "getPrototypeOf",
+    "setPrototypeOf",
+    "isExtensible",
+    "preventExtensions",
+    "apply",
+    "construct",
+]
+
+const TRAP_GET: u32 = 0
+
+const TRAP_SET: u32 = 1
+
+const TRAP_HAS: u32 = 2
+
+const TRAP_DELETE: u32 = 3
+
+const TRAP_KEYS: u32 = 4
+
+const TRAP_DESCRIBE: u32 = 5
+
+const TRAP_DEFINE: u32 = 6
+
+const TRAP_PROTOTYPE: u32 = 7
+
+const TRAP_SET_PROTOTYPE: u32 = 8
+
+const TRAP_EXTENSIBLE: u32 = 9
+
+const TRAP_CLOSE: u32 = 10
+
+const TRAP_APPLY: u32 = 11
+
+const TRAP_CONSTRUCT: u32 = 12
+
+// Questions of the browser's own, not of a trap.
+const ASK_DOCUMENT: u32 = 100
+
+const ASK_OWNER: u32 = 101
+
+// Runs a native of the browser: its number, `this` and the arguments.
+const ASK_NATIVE: u32 = 102
+
+// Takes a node or an event out of its realm, or tells what a copy needs: remote_nodes.kova.
+const ASK_TAKE: u32 = 103
+
+const ASK_COPY: u32 = 104
+
+const ASK_LET_GO: u32 = 105
+
+// Reports what a function of that realm threw.
+const ASK_REPORT: u32 = 109
+
+// What values hold: remote_values.kova.
+const ASK_CLASS: u32 = 106
+
+const ASK_VALUE: u32 = 107
+
+const ASK_CLONE: u32 = 108
+
+// The parts of a `Request`: fetch_far.kova.
+const ASK_REQUEST: u32 = 110
+
+// Which object of which realm: `realm` 0 is the window of the frame, whatever document it shows
+// now, or as number 1 the `location` of one that is closed to us.
+pub struct RemoteName implements std::Equality, std::Hash {
+    frame: u32,
+    realm: u32,
+    number: u32,
+}
+
+const REMOTE_LOCATION: u32 = 1
+
+// Of a Proxy that became the object itself.
+const NO_NAME: RemoteName = RemoteName{ frame: 0, realm: 0, number: 0 }
+
+// What an object must look like from outside: a Proxy takes that from its target.
+enum RemoteShape implements std::Equality {
+    Plain,
+    Array,
+    Function,
+    Constructor,
+}
+
+// A value on its way from one realm to another.
+enum Passed {
+    // Undefined, null, booleans and numbers are the same everywhere, and so are the symbols of the
+    // language.
+    Plain {
+        value: jsvm::Value,
+    },
+    Text {
+        units: List<u16>,
+    },
+    Narrow {
+        text: String,
+    },
+    Big {
+        limbs: List<u64>,
+        negative: bool,
+    },
+    // `Symbol.for`
+    Shared {
+        key: String,
+    },
+    Symbol {
+        name: RemoteName,
+        description: ?String,
+    },
+    Object {
+        name: RemoteName,
+        shape: RemoteShape,
+    },
+}
+
+// A property on its way, or a change of one: `flags` are those that are set, `given` those that are
+// said.
+struct PassedProperty {
+    value: ?Passed,
+    getter: ?Passed,
+    setter: ?Passed,
+    flags: u32,
+    given: u32,
+}
+
+// One of another realm's.
+struct HeldRemote {
+    name: RemoteName,
+    // The Proxy, or the symbol that stands for one of there.
+    stand_in: jsvm::Value,
+}
+
+pub struct Remote {
+    // The prototypes of what was of this realm before it went to another: it keeps them here. By
+    // the number in `held`.
+    homes: Map<u32, jsvm::Value>,
+    // The number of this realm among those that lent something, 0 until then.
+    realm: u32,
+    // What other realms hold, by number less one, and how many hold it.
+    loans: List<jsvm::Value>,
+    holders: List<u32>,
+    free: List<u32>,
+    lent: u32,
+    // How many realms hold our window.
+    watched: i32,
+    // From such an object to its number: a `Map` of the engine's.
+    numbers: jsvm::Value,
+    held: Slab<HeldRemote>,
+    known: Map<RemoteName, u32>,
+    // By the bits of a symbol of ours that stands for another realm's.
+    symbols: Map<u64, u32>,
+    handler: jsvm::Value,
+    // What a Proxy for something to call or construct has as its target.
+    callable: jsvm::Value,
+    maker: jsvm::Value,
+}
+
+pub fn Remote.new() Remote {
+    return Remote{
+        homes: Map<u32, jsvm::Value>.new(),
+        realm: 0,
+        loans: List<jsvm::Value>.new(),
+        holders: List<u32>.new(),
+        free: List<u32>.new(),
+        lent: 0,
+        watched: 0,
+        numbers: jsvm::UNDEFINED,
+        held: Slab<HeldRemote>.new(),
+        known: Map<RemoteName, u32>.new(),
+        symbols: Map<u64, u32>.new(),
+        handler: jsvm::UNDEFINED,
+        callable: jsvm::UNDEFINED,
+        maker: jsvm::UNDEFINED,
+    }
+}
+
+// ---- out of a realm ---------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->pass_out(vm: mut jsvm::Vm, value: jsvm::Value) Passed {
+    if value.is_string() {
+        if vm->latin1(value) != null {
+            return Passed.Narrow{ text: vm.text(value).clone() }
+        }
+        return Passed.Text{ units: vm.text_utf16(value) }
+    }
+    if value.is_bigint() {
+        return Passed.Big{ limbs: vm.bigint_limbs(value), negative: vm.bigint_is_negative(value) }
+    }
+    if value.is_symbol() {
+        return p->pass_symbol_out(mut vm, value)
+    }
+    if !value.is_object() {
+        return Passed.Plain{ value: value }
+    }
+    let known: ?RemoteName = p.remote_name(vm, value)
+    let shape: RemoteShape = remote_shape(mut vm, value)
+    if known != null {
+        return Passed.Object{ name: p.named_outside(known), shape: shape }
+    }
+    if value == p.realm.global {
+        return Passed.Object{
+            name: RemoteName{ frame: p.number_outside(), realm: 0, number: 0 },
+            shape: RemoteShape.Plain,
+        }
+    }
+    return Passed.Object{ name: p->lend_out(mut vm, value), shape: shape }
+}
+
+fn (p: mut Page)->pass_symbol_out(vm: mut jsvm::Vm, value: jsvm::Value) Passed {
+    if jsvm::Key.symbol(value).as_atom() <= jsvm::SYM_ASYNC_DISPOSE {
+        return Passed.Plain{ value: value }
+    }
+    let key: jsvm::Value = vm.symbol_key(value)
+    if key.is_string() {
+        return Passed.Shared{ key: vm.text(key).clone() }
+    }
+    let description: jsvm::Value = vm.symbol_description(value)
+    let shown: ?String
+    if description.is_string() {
+        shown = vm.text(description).clone()
+    } else {
+        shown = null
+    }
+    let held: ?u32 = p.remote.symbols.get(value.bits)
+    if held != null {
+        let name: RemoteName = p.named_outside(p.remote.held.at(held).name)
+        return Passed.Symbol{ name: name, description: own shown }
+    }
+    return Passed.Symbol{ name: p->lend_out(mut vm, value), description: own shown }
+}
+
+// The name of what a Proxy of ours stands for; null for all else.
+fn (p: Page).remote_name(vm: jsvm::Vm, value: jsvm::Value) ?RemoteName {
+    let handler: jsvm::Value = vm.proxy_handler(value)
+    if !handler.is_object() || vm.host_class(handler) != REMOTE_HANDLER_CLASS {
+        return null
+    }
+    return p.remote.held.at(u32.wrap(vm.host_data(handler))).name
+}
+
+fn remote_shape(vm: mut jsvm::Vm, value: jsvm::Value) RemoteShape {
+    if vm.is_constructor(value) {
+        return RemoteShape.Constructor
+    }
+    if vm.is_callable(value) {
+        return RemoteShape.Function
+    }
+    let is_array: bool!jsvm::Thrown = vm->is_array_or_proxy(value)
+    if is_array.error != null {
+        // A revoked Proxy: whoever uses it hears of that.
+        vm->take_exception()
+        return RemoteShape.Plain
+    }
+    if is_array {
+        return RemoteShape.Array
+    }
+    return RemoteShape.Plain
+}
+
+// Gives an object or a symbol of this realm a number that other realms know it by.
+fn (p: mut Page)->lend_out(vm: mut jsvm::Vm, value: jsvm::Value) RemoteName {
+    if p.remote.realm == 0 {
+        p.remote.realm = p.shared->take_id()
+        p.remote.numbers = vm->new_table(false)
+    }
+    let found: jsvm::Value = vm->table_find(p.remote.numbers, value)
+    let number: u32
+    if found.is_number() {
+        number = u32(found.as_int())
+    } else {
+        let reused: ?u32 = p.remote.free->pop()
+        if reused != null {
+            number = reused
+            p.remote.loans[usize(number - 1)] = value
+        } else {
+            p.remote.loans->push(value)
+            p.remote.holders->push(0)
+            number = u32(p.remote.loans.len())
+        }
+        vm->table_put(p.remote.numbers, value, jsvm::Value.int(i32(number)))
+    }
+    return RemoteName{ frame: p.number_outside(), realm: p.remote.realm, number: number }
+}
+
+// A name as every tab understands it, and as this one keeps it: within a tab the main frame is
+// `MAIN_FRAME`.
+fn (p: Page).named_outside(name: RemoteName) RemoteName {
+    return RemoteName{ frame: p.known_outside(name.frame), realm: name.realm, number: name.number }
+}
+
+fn (p: Page).named_within(name: RemoteName) RemoteName {
+    return RemoteName{ frame: p.number_within(name.frame), realm: name.realm, number: name.number }
+}
+
+// ---- into a realm ------------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->bring_in(vm: mut jsvm::Vm, passed: Passed) jsvm::Value {
+    match passed {
+        Passed.Plain => return passed.value
+        Passed.Text => return vm->string_utf16(passed.units)
+        Passed.Narrow => return vm->string(passed.text)
+        Passed.Big => return vm->bigint(passed.limbs, passed.negative)
+        Passed.Shared => {
+            let key: jsvm::Value = vm->string(passed.key)
+            return vm->symbol_for(key)
+        }
+        Passed.Symbol => return p->take_symbol_in(mut vm, passed.name, passed.description)
+        Passed.Object => return p->take_object_in(mut vm, passed.name, passed.shape)
+    }
+}
+
+fn (p: Page).own_loan(name: RemoteName) jsvm::Value {
+    if name.realm != p.remote.realm || usize(name.number) > p.remote.loans.len() {
+        // Of a document that this frame showed before.
+        return jsvm::UNDEFINED
+    }
+    return p.remote.loans[usize(name.number - 1)]
+}
+
+fn (p: mut Page)->take_symbol_in(
+    vm: mut jsvm::Vm,
+    told: RemoteName,
+    description: ?String,
+) jsvm::Value {
+    let name: RemoteName = p.named_within(told)
+    if name.frame == p.frame {
+        return p.own_loan(name)
+    }
+    let known: ?u32 = p.remote.known.get(name)
+    if known != null {
+        return p.remote.held.at(known).stand_in
+    }
+    let shown: jsvm::Value
+    if description == null {
+        shown = jsvm::UNDEFINED
+    } else {
+        shown = vm->string(description)
+    }
+    let made: jsvm::Value = vm->symbol(shown)
+    let held: u32 = p->keep_remote(name, made)
+    p.remote.symbols->put(made.bits, held)
+    return made
+}
+
+fn (p: mut Page)->keep_remote(name: RemoteName, stand_in: jsvm::Value) u32 {
+    let held: u32 = p.remote.held->add(
+        REMOTE_HANDLER_CLASS,
+        HeldRemote{ name: name, stand_in: stand_in },
+    )
+    p.remote.known->put(name, held)
+    p->tell_holding(name, 1)
+    return held
+}
+
+fn (p: mut Page)->take_object_in(
+    vm: mut jsvm::Vm,
+    told: RemoteName,
+    shape: RemoteShape,
+) jsvm::Value {
+    let name: RemoteName = p.named_within(told)
+    if name.frame == p.frame {
+        if name.realm == 0 {
+            return p.realm.global
+        }
+        return p.own_loan(name)
+    }
+    let known: ?u32 = p.remote.known.get(name)
+    if known != null {
+        return p.remote.held.at(known).stand_in
+    }
+    p->prepare_handlers(mut vm)
+    let target: jsvm::Value
+    if name.realm == 0 && name.number == REMOTE_LOCATION {
+        let class: u32 = CLASS_REMOTE_LOCATION
+        target = vm->host_object(p.realm.prototypes[usize(class)], class, u64(name.frame))
+    } else if name.realm == 0 {
+        target = p->far_window(mut vm, name.frame)
+    } else {
+        match shape {
+            RemoteShape.Plain => target = vm->object_with(jsvm::NULL)
+            RemoteShape.Array => target = vm->array([])
+            RemoteShape.Function => {
+                target = vm->bound_function(p.remote.callable, jsvm::UNDEFINED, [])
+            }
+            RemoteShape.Constructor => {
+                target = vm->bound_function(p.remote.maker, jsvm::UNDEFINED, [])
+            }
+        }
+    }
+    let held: u32 = p->keep_remote(name, jsvm::UNDEFINED)
+    let handler: jsvm::Value = vm->host_object(p.remote.handler, REMOTE_HANDLER_CLASS, u64(held))
+    let made: jsvm::Value = vm->proxy(target, handler)
+    p.remote.held->at(held).stand_in = made
+    return made
+}
+
+// The traps, once a page meets its first object of another realm.
+fn (p: mut Page)->prepare_handlers(vm: mut jsvm::Vm) {
+    if !p.remote.handler.is_undefined() {
+        return
+    }
+    let handler: jsvm::Value = vm->object_with(jsvm::NULL)
+    for i, name in TRAPS {
+        vm->method(handler, name, internal_id(INTERNAL_REMOTE + u32(i)), 0)
+    }
+    p.remote.handler = handler
+    p.remote.callable = vm->native_function(internal_id(INTERNAL_REMOTE + 99), "", 0)
+    p.remote.maker = vm->native_constructor(
+        internal_id(INTERNAL_REMOTE + 99),
+        "",
+        0,
+        vm->object_with(jsvm::NULL),
+    )
+}
+
+// ---- the life of loans ---------------------------------------------------------------------------------------------------------
+
+// Somebody holds an object of a realm from now on, or does no more.
+pub struct RemoteNews {
+    name: RemoteName,
+    by: i32,
+    // The tab that says so: what it knows of is gone when it can't be reached from there.
+    tab: u32,
+}
+
+fn (p: mut Page)->tell_holding(name: RemoteName, by: i32) {
+    p.shared.remote_news->push(
+        RemoteNews{ name: p.named_outside(name), by: by, tab: p.options.tab },
+    )
+}
+
+// The collector freed a handler, and with it the Proxy.
+fn (p: mut Page)->forget_remote(held: u32) {
+    let name: RemoteName = p.remote.held.at(held).name
+    p.remote.held->remove(held)
+    p.remote.homes->remove(held)
+    if name == NO_NAME {
+        return
+    }
+    p.remote.known->remove(name)
+    p->tell_holding(name, -1)
+}
+
+// What a document held of other realms, with the frames in it: it is about to be dropped.
+fn (p: Page).list_held(out: mut List<RemoteNews>) {
+    for held in p.remote.known.values() {
+        let name: RemoteName = p.named_outside(p.remote.held.at(held).name)
+        out->push(RemoteNews{ name: name, by: -1, tab: p.options.tab })
+    }
+    for child in p.children {
+        child.tab.page.list_held(mut out)
+    }
+    for child in p.departed {
+        child.tab.page.list_held(mut out)
+    }
+}
+
+// Hears who holds what of this realm, and forgets what nobody does.
+fn (p: mut Page)->hear_of_loans(vm: mut jsvm::Vm) {
+    if p.shared.remote_news.len() == 0 || p.is_worker() {
+        return
+    }
+    let all: List<RemoteNews> = mem::replace(mut p.shared.remote_news, List<RemoteNews>.new())
+    var losses = List<usize>.new()
+    for it in all {
+        if it.name.frame != p.number_outside() {
+            // Those of a frame that is gone count no more.
+            if it.tab != p.options.tab || p.any_page(it.name.frame) != null {
+                p.shared.remote_news->push(it)
+            }
+            continue
+        }
+        if it.name.realm == 0 {
+            // Its location, too, keeps nothing but the window.
+            p.remote.watched += it.by
+            continue
+        }
+        if it.name.realm != p.remote.realm {
+            continue
+        }
+        let at = usize(it.name.number - 1)
+        if it.by < 0 {
+            // After all gains: one may be lent again before the first loss is heard of.
+            losses->push(at)
+            continue
+        }
+        if p.remote.holders[at] == 0 {
+            p.remote.lent += 1
+        }
+        p.remote.holders[at] += 1
+    }
+    for at in losses {
+        p.remote.holders[at] -= 1
+        if p.remote.holders[at] == 0 {
+            p.remote.lent -= 1
+            vm->table_remove(p.remote.numbers, p.remote.loans[at])
+            p.remote.loans[at] = jsvm::UNDEFINED
+            p.remote.free->push(u32(at) + 1)
+        }
+    }
+}
+
+fn (r: Remote).mark(marker: mut jsvm::Marker) {
+    marker->mark(r.numbers)
+    marker->mark(r.handler)
+    marker->mark(r.callable)
+    marker->mark(r.maker)
+    for it in r.loans {
+        marker->mark(it)
+    }
+    for it in r.homes.values() {
+        marker->mark(it)
+    }
+    for it in r.symbols.values() {
+        marker->mark(r.held.at(it).stand_in)
+    }
+}

@@ -1,0 +1,43 @@
+import dom
+import dom::html
+import std::testing
+
+// Whether going from one style to the other is a layout in Chromium 145.
+fn is_layout(before: String, after: String) bool {
+    var d: dom::Dom = dom::Dom.new()
+    let document: dom::NodeId = d->create_document(true)
+    let page: String = "<!doctype html><style>i{display:block}</style><i style='${before}'></i><i style='${after}'></i>"
+    html::parse(mut d, document, page, true)
+    var e: StyleEngine = StyleEngine.new(document, Environment.desktop(1280.0, 720.0, 1.0))
+    e->load_style_elements(mut d)
+    var states: NodeStates = NodeStates.new()
+    e->update(mut d, mut states)
+    let last: dom::NodeId = d.last_element(d.last_element(d.document_element(document)))
+    let first: dom::NodeId = d.first_element(d.last_element(d.document_element(document)))
+    return e->lays_out(e.style_id(first), e.style_id(last))
+}
+
+test "a transform is a layout only when the stacking comes or goes" {
+    testing::expect(is_layout("", "transform:scale(2)"))
+    testing::expect(is_layout("opacity:.5", ""))
+    testing::expect(!is_layout("opacity:.5", "opacity:.5;transform:scale(2)"))
+    testing::expect(!is_layout("transform:scale(2)", "transform:scale(3)"))
+    testing::expect(!is_layout("will-change:transform", "filter:blur(2px)"))
+    testing::expect(is_layout("will-change:contents", "filter:blur(2px)"))
+    testing::expect(is_layout("position:relative", "position:relative;z-index:1"))
+    testing::expect(!is_layout("z-index:2", "z-index:1"))
+}
+
+test "what else is a layout" {
+    testing::expect(
+        !is_layout("color:red", "color:blue;cursor:pointer;visibility:hidden;border-radius:3px"),
+    )
+    testing::expect(is_layout("width:1px", "width:2px"))
+    testing::expect(!is_layout("top:1px", "top:2px"))
+    testing::expect(is_layout("position:relative;top:1px", "position:relative;top:2px"))
+    testing::expect(is_layout("", "overflow:hidden"))
+    testing::expect(is_layout("", "contain:paint"))
+    testing::expect(is_layout("text-shadow:1px 1px red", "text-shadow:2px 1px red"))
+    testing::expect(!is_layout("box-shadow:1px 1px red", "box-shadow:2px 1px red"))
+    testing::expect(is_layout("display:inline;box-shadow:1px 1px red", "display:inline"))
+}

@@ -1,0 +1,79 @@
+import std::testing
+
+// Fingers that scroll, as Chromium 145 answers them: testdata/input/fingers1.jsonl.
+
+const FINGER_PAGE: String = "<!doctype html><style>body{margin:0;height:3000px;width:2000px}#a{width:300px;height:300px;overflow:auto}#c{width:900px;height:900px}</style><div id=a><div id=c></div></div>"
+
+// Down at 150,150 and on by each of the steps; the offsets of the scroller come back.
+fn (s: mut Stage)->swiped(steps: []Point) String {
+    s->said("a.scrollTo(200, 200)")
+    var at = Point{ x: 150.0, y: 150.0 }
+    s.tab->touch(TouchKind.Start, [at], 0)
+    for step in steps {
+        at = Point{ x: at.x + step.x, y: at.y + step.y }
+        s.tab->touch(TouchKind.Move, [at], 0)
+    }
+    s.tab->touch(TouchKind.End, [at], 0)
+    return s->said("[a.scrollLeft, a.scrollTop].join()")
+}
+
+fn times(x: f64, y: f64, count: usize) List<Point> {
+    var out = List<Point>.new()
+    for _ in 0..<count {
+        out->push(Point{ x: x, y: y })
+    }
+    return out
+}
+
+fn swiped_with(action: String, steps: []Point) String {
+    var s = Stage.of(FINGER_PAGE)
+    s->said("a.style.touchAction = '${action}'")
+    return s->swiped(steps)
+}
+
+test "a finger scrolls what is left of its way after the reach of a tap" {
+    testing::expect(swiped_with("auto", times(0.0, 30.0, 3)) == "200,125")
+    testing::expect(swiped_with("auto", times(-30.0, 0.0, 3)) == "275,200")
+    testing::expect(swiped_with("auto", times(4.0, 0.0, 3)) == "200,200")
+}
+
+test "touch-action allows ways, by where the gesture begins" {
+    testing::expect(swiped_with("none", times(0.0, 30.0, 3)) == "200,200")
+    testing::expect(swiped_with("pan-x", times(0.0, 30.0, 3)) == "200,200")
+    testing::expect(swiped_with("pan-x", times(30.0, 0.0, 3)) == "125,200")
+    testing::expect(swiped_with("pan-left", times(30.0, 0.0, 3)) == "125,200")
+    testing::expect(swiped_with("pan-left", times(-30.0, 0.0, 3)) == "200,200")
+    var turned: List<Point> = times(0.0, 30.0, 3)
+    turned->append(times(30.0, 0.0, 3))
+    testing::expect(swiped_with("pan-x", turned) == "200,200")
+}
+
+test "a gesture along one axis leaves it only after a while" {
+    var turned: List<Point> = times(30.0, 0.0, 3)
+    turned->append(times(0.0, 30.0, 3))
+    testing::expect(swiped_with("auto", turned) == "125,140")
+}
+
+test "the pointer of a finger that scrolls is canceled nowhere" {
+    var s = Stage.of(FINGER_PAGE)
+    s->log("pointerdown pointermove pointercancel pointerup")
+    s->said(
+        "window.at = ''; addEventListener('pointercancel', (e) => { at = [e.clientX, e.clientY].join() })",
+    )
+    s->swiped(times(0.0, 30.0, 3))
+    testing::expect(s->told() == "pointerdown c pointermove c pointercancel c")
+    testing::expect(s->said("at") == "0,0")
+}
+
+test "two fingers each have their pointer, and what is canceled stays" {
+    var s = Stage.of(FINGER_PAGE)
+    s->said("a.style.touchAction = 'none'; a.scrollTo(200, 200)")
+    s->log("pointerdown pointermove pointerup")
+    let one = Point{ x: 100.0, y: 150.0 }
+    let other = Point{ x: 200.0, y: 150.0 }
+    s.tab->touch(TouchKind.Start, [one], 0)
+    s.tab->touch(TouchKind.Start, [one, other], 0)
+    s.tab->touch(TouchKind.End, [], 0)
+    testing::expect(s->told() == "pointerdown c pointerdown c pointerup c pointerup c")
+    testing::expect(s->said("[a.scrollLeft, a.scrollTop].join()") == "200,200")
+}

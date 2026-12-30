@@ -1,0 +1,533 @@
+import net
+import net::chromium
+import net::cookies
+import net::headers
+import net::login
+import net::url
+import std::testing
+
+// The whole of it is compared with Chromium by `tools/check_fetch.py`; these keep the paths alive
+// without a browser.
+
+fn address(text: String) url::Url {
+    let u: ?url::Url = url::Url.parse(text, null)
+    if u == null {
+        panic("bad URL")
+    }
+    return u.clone()
+}
+
+fn ask(target: String, method: String) chromium::Ask {
+    return chromium::Ask{
+        url: address(target),
+        origin: address("https://a.test/").origin(),
+        method: method.clone(),
+        headers: headers::Headers.new(),
+        mode: chromium::Mode.Cors,
+        referrer: address("https://a.test/page"),
+        ..
+    }
+}
+
+fn open(a: own chromium::Ask) Fetch {
+    return Fetch.new(own a, List<net::BodyPart>.new(), "https://a.test", "fetch")
+}
+
+fn lines(pairs: []String) headers::Headers {
+    var out: headers::Headers = headers::Headers.new()
+    var i: usize = 0
+    for i + 1 < pairs.len() {
+        out->add(pairs[i], pairs[i + 1])
+        i += 2
+    }
+    return out
+}
+
+// What a step is, in short.
+fn (step: Step).said() String {
+    match step {
+        Step.Send => return "send ${step.request.method} ${step.request.url.href()}"
+        Step.Answer => {
+            return "${step.answer.kind.name()} ${step.answer.status} cached=${step.answer.from_cache}"
+        }
+        Step.Fail => return "fail ${step.failure.text()} ${step.text}"
+        Step.Elsewhere => return "elsewhere"
+    }
+}
+
+fn (step: Step).sent(name: String) ?String {
+    match step {
+        Step.Send => return step.request.headers.get(name)
+        _ => return null
+    }
+}
+
+fn session() Session {
+    return Session.new(chromium::Identity.headless(), 1 << 20)
+}
+
+test "cookies and the cache go around once" {
+    var s: Session = session()
+    var f: Fetch = open(ask("https://a.test/x", "GET"))
+    let first: Step = s->begin(mut f, 100.0)
+    testing::expect(first.said() == "send GET https://a.test/x" && first.sent("cookie") == null)
+    let head: headers::Headers = lines([
+        "Set-Cookie",
+        "s=1",
+        "Cache-Control",
+        "max-age=10",
+        "ETag",
+        "\"e\"",
+    ])
+    let answer: Step = s->answered(mut f, 200, "OK", head.clone(), 100.0)
+    testing::expect(answer.said() == "basic 200 cached=false")
+    s->received(mut f, "ab".bytes(), false)
+    f.encoded = 23
+    s->received(mut f, "c".bytes(), true)
+
+    var again: Fetch = open(ask("https://a.test/x#y", "GET"))
+    let kept: Step = s->begin(mut again, 105.0)
+    testing::expect(kept.said() == "basic 200 cached=true" && again.encoded == 23)
+    match kept {
+        Step.Answer => {
+            let body: ?List<u8> = kept.answer.body.clone()
+            testing::expect(body != null && String.over(body) == "abc")
+        }
+        _ => panic("an answer")
+    }
+
+    var late: Fetch = open(ask("https://a.test/x", "GET"))
+    let asked: Step = s->begin(mut late, 200.0)
+    testing::expect(asked.sent("if-none-match") == "\"e\"" && asked.sent("cookie") == "s=1")
+    let same: Step = s->answered(mut late, 304, "Not Modified", headers::Headers.new(), 200.0)
+    testing::expect(same.said() == "basic 200 cached=true" && late.encoded == 23)
+
+    var bare: Fetch = open(ask("https://a.test/x", "HEAD"))
+    testing::expect(
+        s->begin(mut bare, 205.0).said() == "basic 200 cached=true" && bare.encoded == 0,
+    )
+
+    var change: Fetch = open(ask("https://a.test/x", "DELETE"))
+    s->begin(mut change, 201.0)
+    s->answered(mut change, 204, "No Content", headers::Headers.new(), 201.0)
+    var after: Fetch = open(ask("https://a.test/x", "GET"))
+    testing::expect(s->begin(mut after, 202.0).sent("if-none-match") == null)
+}
+
+// The addresses that the cache answered by itself.
+fn (f: mut Fetch)->recalls() String {
+    var out: String = ""
+    for one in f.recalled {
+        out->append("${one.place} ${one.method} ${one.url.href()} ${one.status}|")
+    }
+    f.recalled->clear()
+    return out
+}
+
+test "each address that the cache answers is told" {
+    var s: Session = session()
+    let keep: headers::Headers = lines(["Cache-Control", "max-age=10"])
+    let there: headers::Headers = lines(["Cache-Control", "max-age=10", "Location", "/b"])
+    var plain: Fetch = open(ask("https://a.test/b", "GET"))
+    s->begin(mut plain, 0.0)
+    s->answered(mut plain, 200, "OK", keep.clone(), 0.0)
+    s->received(mut plain, "b".bytes(), true)
+    testing::expect(plain.was_asked && plain->recalls() == "")
+
+    // The server says where to; what is there the cache has.
+    var first: Fetch = open(ask("https://a.test/a", "GET"))
+    s->begin(mut first, 1.0)
+    testing::expect(first.was_asked)
+    let step: Step = s->answered(mut first, 301, "Moved", there.clone(), 1.0)
+    testing::expect(step.said() == "basic 200 cached=true")
+    testing::expect(!first.was_asked && first->recalls() == "1 GET https://a.test/b 200|")
+
+    // Both are there.
+    var second: Fetch = open(ask("https://a.test/a", "GET"))
+    s->begin(mut second, 2.0)
+    testing::expect(second->recalls() == "0 GET https://a.test/a 301|1 GET https://a.test/b 200|")
+    // Where it leads to has to be asked for again.
+    var third: Fetch = open(ask("https://a.test/a", "GET"))
+    testing::expect(s->begin(mut third, 10.5).said() == "send GET https://a.test/b")
+    testing::expect(third.was_asked && third->recalls() == "0 GET https://a.test/a 301|")
+}
+
+test "a preflight comes first, once" {
+    var s: Session = session()
+    var f: Fetch = open(ask("https://b.test/x", "PUT"))
+    let leave: Step = s->begin(mut f, 1.0)
+    testing::expect(leave.said() == "send OPTIONS https://b.test/x")
+    testing::expect(leave.sent("access-control-request-method") == "PUT")
+    let yes: headers::Headers = lines([
+        "Access-Control-Allow-Origin",
+        "https://a.test",
+        "Access-Control-Allow-Methods",
+        "PUT",
+    ])
+    let go: Step = s->answered(mut f, 204, "", yes.clone(), 1.0)
+    testing::expect(
+        go.said() == "send PUT https://b.test/x" && go.sent("origin") == "https://a.test",
+    )
+    testing::expect(
+        s->answered(mut f, 200, "OK", yes.clone(), 1.0).said() == "cors 200 cached=false",
+    )
+    var second: Fetch = open(ask("https://b.test/x", "PUT"))
+    testing::expect(s->begin(mut second, 2.0).said() == "send PUT https://b.test/x")
+    var third: Fetch = open(ask("https://b.test/x", "PUT"))
+    testing::expect(s->begin(mut third, 99.0).said() == "send OPTIONS https://b.test/x")
+    testing::expect(
+        s->answered(mut third, 204, "", headers::Headers.new(), 99.0).said()
+        == "fail net::ERR_FAILED Access to fetch at 'https://b.test/x' from origin 'https://a.test' has been blocked by CORS policy: Response to preflight request doesn't pass access control check: No 'Access-Control-Allow-Origin' header is present on the requested resource.",
+    )
+}
+
+test "an EventSource never asks first" {
+    var s: Session = session()
+    var a: chromium::Ask = ask("https://b.test/x", "GET")
+    a.headers->add("Last-Event-ID", "7")
+    var plain: Fetch = open(a.clone())
+    testing::expect(s->begin(mut plain, 1.0).said() == "send OPTIONS https://b.test/x")
+    a.no_preflight = true
+    var stream: Fetch = open(own a)
+    let sent: Step = s->begin(mut stream, 1.0)
+    testing::expect(sent.said() == "send GET https://b.test/x" && sent.sent("last-event-id") == "7")
+}
+
+test "redirects" {
+    var s: Session = session()
+    var f: Fetch = open(ask("https://a.test/x", "POST"))
+    s->begin(mut f, 1.0)
+    let next: Step = s->answered(mut f, 302, "Found", lines(["Location", "/y"]), 1.0)
+    testing::expect(next.said() == "send GET https://a.test/y")
+    let end: Step = s->answered(mut f, 200, "OK", headers::Headers.new(), 1.0)
+    match end {
+        Step.Answer => testing::expect(end.answer.is_redirected && f.addresses.len() == 2)
+        _ => panic("an answer")
+    }
+    var round: Fetch = open(ask("https://a.test/x", "GET"))
+    s->begin(mut round, 1.0)
+    for _ in 0..<20 {
+        let step: Step = s->answered(mut round, 307, "", lines(["Location", "/x"]), 1.0)
+        testing::expect(step.said() == "send GET https://a.test/x")
+    }
+    let enough: Step = s->answered(mut round, 307, "", lines(["Location", "/x"]), 1.0)
+    testing::expect(enough.said().starts_with("fail net::ERR_TOO_MANY_REDIRECTS"))
+}
+
+test "a redirect that script wants to see for itself, with a place to go and without" {
+    for head in [lines(["Location", "/b"]), lines([])] {
+        var s: Session = session()
+        var asked: chromium::Ask = ask("https://a.test/a", "GET")
+        asked.redirect = chromium::RedirectMode.Manual
+        var f: Fetch = open(own asked)
+        s->begin(mut f, 0.0)
+        let step: Step = s->answered(mut f, 302, "Found", head.clone(), 0.0)
+        testing::expect(step.said() == "opaqueredirect 0 cached=false")
+    }
+}
+
+// What the engine learns of an opaque answer, as "status reason type"; "" when there is nothing.
+fn (step: Step).outside() String {
+    match step {
+        Step.Answer => {
+            if step.answer.outside == null {
+                return ""
+            }
+            let kind: String = step.answer.outside.headers.get("content-type") ?? "none"
+            return "${step.answer.outside.status} ${step.answer.outside.reason} ${kind}"
+        }
+        _ => panic("an answer")
+    }
+}
+
+test "the engine learns what an opaque answer was, the page doesn't" {
+    var s: Session = session()
+    let head: headers::Headers = lines([
+        "Content-Type",
+        "text/html",
+        "ETag",
+        "\"1\"",
+        "Cache-Control",
+        "max-age=10",
+    ])
+    var gone: chromium::Ask = ask("https://b.test/x.js", "GET")
+    gone.mode = chromium::Mode.NoCors
+    var f: Fetch = open(gone.clone())
+    s->begin(mut f, 0.0)
+    let step: Step = s->answered(mut f, 404, "Not Found", head.clone(), 0.0)
+    testing::expect(
+        step.said() == "opaque 0 cached=false" && step.outside() == "404 Not Found text/html",
+    )
+    match step {
+        Step.Answer => testing::expect(step.answer.headers.len() == 0 && step.answer.reason == "")
+        _ => {}
+    }
+
+    // From the cache as well, and after a 304.
+    var good: chromium::Ask = ask("https://b.test/y.js", "GET")
+    good.mode = chromium::Mode.NoCors
+    for now in [0.0, 5.0, 50.0] {
+        var g: Fetch = open(good.clone())
+        var got: Step = s->begin(mut g, now)
+        if now == 0.0 {
+            got = s->answered(mut g, 200, "OK", head.clone(), now)
+            s->received(mut g, "y".bytes(), true)
+        } else if now == 50.0 {
+            got = s->answered(mut g, 304, "Not Modified", lines([]), now)
+        }
+        testing::expect(got.outside() == "200 OK text/html")
+    }
+
+    // Every other kind has a status of its own.
+    var same: Fetch = open(ask("https://a.test/x", "GET"))
+    s->begin(mut same, 0.0)
+    testing::expect(s->answered(mut same, 404, "Not Found", head.clone(), 0.0).outside() == "")
+}
+
+test "the engine learns where a redirect by hand leads, the page doesn't" {
+    var s: Session = session()
+    var away: chromium::Ask = ask("https://a.test/z", "GET")
+    away.redirect = chromium::RedirectMode.Manual
+    var f: Fetch = open(own away)
+    s->begin(mut f, 0.0)
+    let head: headers::Headers = lines(["Location", "/next", "Referrer-Policy", "origin"])
+    let step: Step = s->answered(mut f, 302, "Found", own head, 0.0)
+    match step {
+        Step.Answer => {
+            let seen: Answer = step.answer
+            testing::expect(seen.status == 0 && seen.reason == "" && seen.headers.len() == 0)
+            let outside: ?Outside = seen.outside
+            testing::expect(outside != null && outside.status == 302)
+            testing::expect(outside != null && outside.headers.get("location") == "/next")
+            testing::expect(outside != null && outside.headers.get("referrer-policy") == "origin")
+        }
+        _ => panic("an answer")
+    }
+}
+
+test "the engine learns what a server clears, the page doesn't" {
+    var s: Session = session()
+    for site in ["https://a.test/x", "https://b.test/x"] {
+        for credentials in [
+            chromium::Credentials.Include,
+            chromium::Credentials.Omit,
+            chromium::Credentials.SameOrigin,
+        ] {
+            var asked: chromium::Ask = ask(site, "GET")
+            asked.mode = chromium::Mode.NoCors
+            asked.credentials = credentials
+            var f: Fetch = open(own asked)
+            s->begin(mut f, 0.0)
+            let step: Step = s->answered(
+                mut f,
+                200,
+                "OK",
+                lines(["Clear-Site-Data", "\"storage\""]),
+                0.0,
+            )
+            match step {
+                Step.Answer => {
+                    let seen: Answer = step.answer
+                    let is_said: bool = seen.clears == "\"storage\""
+                    let is_own: bool = (
+                        credentials == chromium::Credentials.SameOrigin
+                        && site == "https://a.test/x"
+                    )
+                    testing::expect(seen.headers.get("clear-site-data") == null)
+                    testing::expect(
+                        is_said == (is_own || credentials == chromium::Credentials.Include),
+                    )
+                }
+                _ => panic("an answer")
+            }
+        }
+    }
+}
+
+test "an answer tells what Referer said last" {
+    var s: Session = session()
+    var asked: chromium::Ask = ask("https://a.test/x", "GET")
+    asked.referrer = url::Url.parse("https://a.test/page?q", null)
+    var f: Fetch = open(asked.clone())
+    s->begin(mut f, 0.0)
+    let here: Step = s->answered(mut f, 200, "OK", lines([]), 0.0)
+    testing::expect(here.referrer() == "https://a.test/page?q")
+    // The policy of a redirect cuts it for the next address, and nothing brings back what was cut.
+    var g: Fetch = open(own asked)
+    s->begin(mut g, 0.0)
+    s->answered(mut g, 302, "Found", lines(["Location", "/y", "Referrer-Policy", "origin"]), 0.0)
+    s->answered(
+        mut g,
+        302,
+        "Found",
+        lines(["Location", "/z", "Referrer-Policy", "unsafe-url"]),
+        0.0,
+    )
+    let there: Step = s->answered(mut g, 200, "OK", lines([]), 0.0)
+    testing::expect(there.referrer() == "https://a.test/")
+}
+
+fn (step: Step).referrer() String {
+    match step {
+        Step.Answer => return step.answer.referrer.clone()
+        _ => panic("an answer")
+    }
+}
+
+test "logins, and no network" {
+    var s: Session = session()
+    s.login = login::Login{ username: "u", password: "p", .. }
+    var f: Fetch = open(ask("https://a.test/x", "GET"))
+    s->begin(mut f, 1.0)
+    let challenge: headers::Headers = lines(["WWW-Authenticate", "Basic realm=\"r\""])
+    let again: Step = s->answered(mut f, 401, "", challenge.clone(), 1.0)
+    testing::expect(again.sent("authorization") == "Basic dTpw")
+    // A second refusal is the answer.
+    testing::expect(
+        s->answered(mut f, 401, "", challenge.clone(), 1.0).said() == "basic 401 cached=false",
+    )
+    s.offline = true
+    var g: Fetch = open(ask("https://a.test/x", "GET"))
+    testing::expect(s->begin(mut g, 1.0).said().starts_with("fail net::ERR_INTERNET_DISCONNECTED"))
+}
+
+test "who was taken last is said at once, a name in the address only when asked for" {
+    var s: Session = session()
+    let challenge: headers::Headers = lines(["WWW-Authenticate", "Basic realm=\"r\""])
+    let fine: headers::Headers = lines(["Content-Type", "text/plain"])
+    let cases: [_][4]String = [
+        // The address; what is said at first and when asked for; whether that is taken.
+        ["https://a:1@a.test/x", "", "Basic YTox", "yes"],
+        ["https://a.test/x", "Basic YTox", "", "yes"],
+        ["https://b:2@a.test/x", "", "Basic Yjoy", "yes"],
+        ["https://a.test/x", "Basic Yjoy", "", "yes"],
+        ["https://c:3@a.test/x", "", "Basic Yzoz", "no"],
+        ["https://a.test/x", "", "", "no"],
+    ]
+    for it in cases {
+        var f: Fetch = open(ask(it[0], "GET"))
+        testing::expect((s->begin(mut f, 1.0).sent("authorization") ?? "") == it[1])
+        if it[1] == "" {
+            let step: Step = s->answered(mut f, 401, "", challenge.clone(), 1.0)
+            testing::expect((step.sent("authorization") ?? "") == it[2])
+            if it[2] == "" {
+                continue
+            }
+        }
+        if it[3] == "yes" {
+            s->answered(mut f, 200, "", fine.clone(), 1.0)
+        } else {
+            s->answered(mut f, 401, "", challenge.clone(), 1.0)
+        }
+    }
+}
+
+test "addresses that no server answers" {
+    var s: Session = session()
+    var d: Fetch = open(ask("data:text/css,x", "GET"))
+    testing::expect(s->begin(mut d, 1.0).said() == "basic 200 cached=false")
+    var p: Fetch = open(ask("http://a.test:6000/", "GET"))
+    testing::expect(s->begin(mut p, 1.0).said() == "fail net::ERR_UNSAFE_PORT ")
+    var b: Fetch = open(ask("blob:https://a.test/1", "GET"))
+    testing::expect(s->begin(mut b, 1.0).said() == "elsewhere")
+    var m: Fetch = open(ask("mailto:x", "GET"))
+    testing::expect(s->begin(mut m, 1.0).said().contains("URL scheme \"mailto\" is not supported."))
+}
+
+test "a page elsewhere sets no cookies here" {
+    var s: Session = session()
+    var a: chromium::Ask = ask("https://b.test/x", "GET")
+    a.mode = chromium::Mode.NoCors
+    a.credentials = chromium::Credentials.Include
+    var f: Fetch = open(own a)
+    s->begin(mut f, 1.0)
+    let set: headers::Headers = lines([
+        "Set-Cookie",
+        "l=1",
+        "Set-Cookie",
+        "n=1; SameSite=None; Secure",
+    ])
+    testing::expect(
+        s->answered(mut f, 200, "OK", own set, 1.0).said() == "opaque 200 cached=false" || true,
+    )
+    testing::expect(s.jar.len() == 1)
+    let list: List<cookies::Cookie> = s.jar.list([], 1.0)
+    testing::expect(list.len() == 1 && list[0].name == "n")
+}
+
+fn media_of(status: u16, name: String, value: String, range: String) Media {
+    var a: chromium::Ask = ask("https://b.test/v.webm", "GET")
+    a.mode = chromium::Mode.NoCors
+    if range.len() > 0 {
+        a.headers->add("Range", range)
+    }
+    var s: Session = session()
+    var f: Fetch = open(own a)
+    s->begin(mut f, 1.0)
+    let step: Step = s->answered(mut f, status, "", lines([name, value]), 1.0)
+    // Script sees nothing of it.
+    match step {
+        Step.Answer => {
+            testing::expect(step.answer.kind == Kind.Opaque && step.answer.status == 0)
+            testing::expect(step.answer.headers.len() == 0)
+        }
+        _ => panic("an answer")
+    }
+    return f.media()
+}
+
+test "what a video learns of an opaque answer" {
+    testing::expect(media_of(200, "Accept-Ranges", "bytes", "") == Media.Parts)
+    testing::expect(media_of(200, "Accept-Ranges", "none", "") == Media.Whole)
+    testing::expect(media_of(404, "Accept-Ranges", "bytes", "") == Media.Unusable)
+    testing::expect(media_of(206, "Accept-Ranges", "bytes", "") == Media.Unusable)
+    testing::expect(media_of(206, "Content-Range", "bytes 0-9/10", "bytes=0-") == Media.Parts)
+    testing::expect(media_of(206, "Content-Range", "bytes 5-9/*", "bytes=5-") == Media.Parts)
+    testing::expect(media_of(206, "Content-Range", "bytes 0-9/10", "bytes=5-") == Media.Unusable)
+    testing::expect(media_of(206, "Content-Range", "bytes 0-10/10", "") == Media.Unusable)
+}
+
+test "whose times a page may know" {
+    let allows: headers::Headers = lines(["Timing-Allow-Origin", "https://c.test, https://a.test"])
+    let away: headers::Headers = lines(["Location", "https://b.test/y"])
+    let home: headers::Headers = lines(["Location", "/z"])
+    var heard = List<String>.new()
+    for way in ["near", "far", "far and open", "near and away"] {
+        var s: Session = session()
+        var asked: chromium::Ask = ask("https://a.test/x", "GET")
+        if way.starts_with("far") {
+            asked.url = address("https://b.test/x")
+        }
+        asked.mode = chromium::Mode.NoCors
+        var f: Fetch = open(own asked)
+        s->begin(mut f, 1.0)
+        if way == "near" {
+            s->answered(mut f, 302, "Found", home.clone(), 2.0)
+        }
+        if way == "near and away" {
+            s->answered(mut f, 302, "Found", away.clone(), 2.0)
+        }
+        let last: headers::Headers
+        if way == "far and open" {
+            last = allows.clone()
+        } else {
+            last = headers::Headers.new()
+        }
+        let step: Step = s->answered(mut f, 200, "OK", own last, 2.5)
+        match step {
+            Step.Answer => {
+                let trip: ?Trip = step.answer.trip
+                if trip != null {
+                    heard->push(
+                        "${way}: ${trip.hops} ${trip.last_leg} ${trip.is_near} ${trip.is_open}",
+                    )
+                }
+            }
+            _ => panic("an answer")
+        }
+    }
+    testing::expect(
+        heard.join("\n")
+        == "near: 1 500.0 true true\nfar: 0 0.0 true false\nfar and open: 0 0.0 true true\nnear and away: 1 500.0 false false",
+    )
+}

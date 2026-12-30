@@ -1,0 +1,163 @@
+// Times the work a page asks for: bench /path/to/fonts [a.png]
+
+import gfx
+import gfx::raster
+import std
+import std::fs
+import std::stdout
+import std::time
+
+const WORDS: String = "The quick brown fox jumps over the lazy dog while seven wizards mix a jug of bad quality water and affine office files wait"
+
+fn report(name: String, start: std::Instant, count: usize, io: std::Io) !std::IoError {
+    let spent: std::Duration = time::monotonic(io) - start
+    let ns: i64 = spent / 1ns
+    try stdout::print("${name}: ${f32(ns) / f32(count) / 1000.0} us each\n", io)
+}
+
+fn color(rgb: u32, alpha: f32) gfx::Color {
+    return gfx::Color{
+        r: f32((rgb >> 16) & 255) / 255.0,
+        g: f32((rgb >> 8) & 255) / 255.0,
+        b: f32(rgb & 255) / 255.0,
+        a: alpha,
+    }
+}
+
+fn card(x: f32, y: f32, width: f32, height: f32, radius: f32) raster::RoundRect {
+    return raster::RoundRect.even(
+        raster::Rect{ left: x, top: y, right: x + width, bottom: y + height },
+        radius,
+    )
+}
+
+// A screen like those of an app: a side bar, a head, twelve cards with borders, shadows, buttons
+// and lines of text.
+fn screen(fonts: mut gfx::FontSystem, texts: []String) gfx::Surface {
+    let usual: gfx::FontSet = fonts->select(["Arial"], 400.0, false, 100.0, "en")
+    let bold: gfx::FontSet = fonts->select(["Arial"], 700.0, false, 100.0, "en")
+    let options = gfx::TextOptions{ .. }
+    let ink = gfx::Paint{ color: color(0x1F2937, 1.0), .. }
+    var runs = List<gfx::GlyphRun>.new()
+    var p = gfx::Painter.new(1280, 720)
+    p->clear(color(0xF8FAFC, 1.0))
+    p->fill_rect(
+        raster::Rect{ left: 0.0, top: 0.0, right: 240.0, bottom: 720.0 },
+        gfx::Paint{ color: color(0x111827, 1.0), .. },
+    )
+    p->fill_rect(
+        raster::Rect{ left: 240.0, top: 0.0, right: 1280.0, bottom: 56.0 },
+        gfx::Paint{ color: color(0xFFFFFF, 1.0), .. },
+    )
+    var line: usize = 0
+    for i in 0..<20 {
+        runs->clear()
+        fonts->shape(usual, 14.0, texts[line], options, mut runs)
+        line += 1
+        for r in runs {
+            p->draw_glyphs(
+                mut fonts,
+                r,
+                24.0,
+                40.0 + f32(i) * 32.0,
+                gfx::Paint{ color: color(0xE5E7EB, 1.0), .. },
+                true,
+            )
+        }
+    }
+    for i in 0..<12 {
+        let x: f32 = 264.0 + f32(i % 4) * 252.0
+        let y: f32 = 80.0 + f32(i / 4) * 212.0
+        p->draw_shadow(card(x, y + 2.0, 236.0, 196.0, 8.0), 4.0, color(0, 0.12))
+        p->fill_round_rect(
+            card(x, y, 236.0, 196.0, 8.0),
+            gfx::Paint{ color: color(0xE2E8F0, 1.0), .. },
+        )
+        p->fill_round_rect(
+            card(x + 1.0, y + 1.0, 234.0, 194.0, 7.0),
+            gfx::Paint{ color: color(0xFFFFFF, 1.0), .. },
+        )
+        for k in 0..<8 {
+            runs->clear()
+            let set: gfx::FontSet
+            if k == 0 {
+                set = bold
+            } else {
+                set = usual
+            }
+            fonts->shape(set, 13.0, texts[line], options, mut runs)
+            line += 1
+            for r in runs {
+                p->draw_glyphs(mut fonts, r, x + 12.0, y + 24.0 + f32(k) * 17.0, ink, true)
+            }
+        }
+        p->fill_round_rect(
+            card(x + 12.0, y + 156.0, 96.0, 28.0, 6.0),
+            gfx::Paint{ color: color(0x2563EB, 1.0), .. },
+        )
+    }
+    return p->finish()
+}
+
+fn main(args: []String, io: std::Io) !std::IoError {
+    let dir: String
+    if args.len() > 1 {
+        dir = args[1].clone()
+    } else {
+        dir = "/usr/share/fonts"
+    }
+    let opened: std::Instant = time::monotonic(io)
+    var fonts = try gfx::FontSystem.open([dir], io)
+    try report("opening the fonts", opened, 1, io)
+    let set: gfx::FontSet = fonts->select(["Arial"], 400.0, false, 100.0, "en")
+    let options = gfx::TextOptions{ .. }
+    var sum: f32 = fonts->width(set, 16.0, "warm up", options)
+    // Texts of 20 characters, each new to the cache.
+    var texts = List<String>.new()
+    for i in 0..<5000 {
+        let at: usize = i % 90
+        texts->push("${i % 10000} ${WORDS[at..<(at + 15)]}")
+    }
+    let fresh: std::Instant = time::monotonic(io)
+    for t in texts {
+        sum += fonts->width(set, 16.0, t, options)
+    }
+    try report("shaping 20 new characters", fresh, texts.len(), io)
+    let cached: std::Instant = time::monotonic(io)
+    for t in texts {
+        sum += fonts->width(set, 16.0, t, options)
+    }
+    try report("shaping 20 characters seen before", cached, texts.len(), io)
+    try stdout::print("${sum}\n", io)
+    let first: std::Instant = time::monotonic(io)
+    var shown: gfx::Surface = screen(mut fonts, texts)
+    try report("a screen of 1280x720 with 116 lines of text, first", first, 1, io)
+    let again: std::Instant = time::monotonic(io)
+    for _ in 0..<20 {
+        shown = screen(mut fonts, texts)
+    }
+    try report("the same screen again", again, 20, io)
+    let kept: std::Instant = time::monotonic(io)
+    var file_size: usize = 0
+    for _ in 0..<10 {
+        file_size = shown.encode_png().len()
+    }
+    try report("the screen as PNG", kept, 10, io)
+    try stdout::print("${file_size} bytes\n", io)
+    if args.len() > 2 {
+        var reader = try fs::FileReader.open(args[2], io)
+        let file: String = try reader->read_all(1 << 28, io)
+        let reading: std::Instant = time::monotonic(io)
+        let picture: ?gfx::Surface = gfx::decode(file.bytes())
+        try report("reading the picture", reading, 1, io)
+        if picture != null {
+            let writing: std::Instant = time::monotonic(io)
+            var size: usize = 0
+            for _ in 0..<10 {
+                size = picture.encode_png().len()
+            }
+            try report("writing it as PNG", writing, 10, io)
+            try stdout::print("${file.len()} bytes read, ${size} written\n", io)
+        }
+    }
+}

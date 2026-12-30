@@ -1,0 +1,6 @@
+asked before anything was laid out	[\"ready: A loaded,B unloaded 28\"]
+text that comes with DOMContentLoaded	[\"ready: A unloaded,B loaded 28\"]
+a face that nobody uses	[\"ready A unloaded\"]
+a face that is not there	[\"ready A error\"]
+two faces of one family	[\"ready: A loaded,A loaded 28,28\"]
+text after the page was ready	[\"ready: A loaded,B unloaded 28\",\"A loaded,B loading\",\"again: A loaded,B loaded 28,28\"]

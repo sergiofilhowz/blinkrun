@@ -1,0 +1,210 @@
+// Opaque response blocking on the way of a request: which answers of another origin the page never
+// gets (`net::orb` judges them).
+
+import net
+import net::chromium
+import net::cookies
+import net::cors
+import net::headers
+import net::orb
+import net::redirect
+import std::mem
+
+// The beginning of an answer that isn't let through before more of its body is here.
+struct Held {
+    id: u64,
+    response: net::Response,
+    body: List<u8>,
+}
+
+// What the pool tells of `f.wire` goes through here before anything else is done with it, and
+// whatever comes back is dealt with as if it had come from there: mostly the event itself. A page
+// that asks another origin for a picture or a script without CORS is kept from a document or data
+// (`net::orb`), as Chromium does it: the answer waits here until enough of its body has come, up to
+// 1024 bytes, and goes on in one piece, or `Failed` takes its place. `fetch` and `rel=prefetch` get
+// an answer without headers and body instead.
+//
+// What a route of the test answers isn't looked at: it never comes from the pool.
+pub fn (s: mut Session)->screen(f: mut Fetch, event: own net::Event, now: f64) List<net::Event> {
+    var out = List<net::Event>.new()
+    match event {
+        net::Event.Responded => {
+            f.held = null
+            let verdict: orb::Verdict
+            if s.screens(f, event.response) {
+                verdict = s.judge_head(f, event.response.status, event.response.headers)
+            } else {
+                verdict = orb::Verdict.Pass
+            }
+            match verdict {
+                orb::Verdict.Block => s->withhold(mut f, event.id, own event.response, now, mut out)
+                orb::Verdict.Look => {
+                    f.held = Held{
+                        id: event.id,
+                        response: own event.response,
+                        body: own event.body,
+                    }
+                    s->look(mut f, own event.end, now, mut out)
+                }
+                _ => out->push(own event)
+            }
+        }
+        net::Event.Data => {
+            if f.held == null {
+                out->push(own event)
+                return out
+            }
+            f.held.body->append(own event.bytes)
+            s->look(mut f, own event.end, now, mut out)
+        }
+        net::Event.Failed => {
+            // Too little came to say anything against it.
+            f->release(null, mut out)
+            out->push(own event)
+        }
+        _ => out->push(own event)
+    }
+    return out
+}
+
+fn (f: mut Fetch)->release(end: own ?net::Completion, out: mut List<net::Event>) {
+    let held: ?Held = mem::replace(mut f.held, null)
+    if held != null {
+        out->push(
+            net::Event.Responded{
+                id: held.id,
+                response: own held.response,
+                body: own held.body,
+                end: own end,
+            },
+        )
+    }
+}
+
+fn (s: mut Session)->look(
+    f: mut Fetch,
+    end: own ?net::Completion,
+    now: f64,
+    out: mut List<net::Event>,
+) {
+    if f.held == null {
+        return
+    }
+    let verdict: orb::Verdict = orb::by_bytes(f.held.body)
+    match verdict {
+        orb::Verdict.Look => {
+            if end == null && f.held.body.len() < orb::LOOKED {
+                return
+            }
+        }
+        orb::Verdict.Media => s.media->put(f.hop.url.without_fragment().clone(), true)
+        orb::Verdict.Block => {
+            let held: ?Held = mem::replace(mut f.held, null)
+            if held != null {
+                s->withhold(mut f, held.id, own held.response, now, mut out)
+            }
+            return
+        }
+        orb::Verdict.Pass => {}
+    }
+    f->release(own end, mut out)
+}
+
+// The network has the answer and its cookies, the page hears of neither.
+fn (s: mut Session)->withhold(
+    f: mut Fetch,
+    id: u64,
+    response: own net::Response,
+    now: f64,
+    out: mut List<net::Event>,
+) {
+    f.is_withheld = true
+    if f.uses_credentials() {
+        let access: cookies::Access = f.access(now)
+        s->take_cookies(response.headers, access)
+    }
+    if f.ask.destination != chromium::Destination.Empty {
+        out->push(net::Event.Failed{ id: id, failure: net::Failure.BlockedByOrb, detail: "" })
+        return
+    }
+    var bare: net::Response = own response
+    bare.headers = headers::Headers.new()
+    out->push(
+        net::Event.Responded{
+            id: id,
+            response: own bare,
+            body: List<u8>.new(),
+            end: net::Completion{
+                encoded_bytes: 0,
+                content_bytes: 0,
+                trailers: headers::Headers.new(),
+                at: 0s,
+            },
+        },
+    )
+}
+
+// Whether the page may be kept from an answer. Not from one that only leads on: to another address,
+// to what is stored, to a login.
+fn (s: Session).screens(f: Fetch, response: net::Response) bool {
+    if f.stage != Stage.Main || !f.is_from_elsewhere() {
+        return false
+    }
+    if redirect::is_redirect(response.status) && response.headers.has("location") {
+        return false
+    }
+    if response.status == 304 && f.checks {
+        return false
+    }
+    return response.status != 401 || !f.may_log_in() || s.login_for(f, response.headers) == null
+}
+
+// An origin may read what is its own, even where another one has led back to it.
+fn (f: Fetch).is_from_elsewhere() bool {
+    if f.tainting != cors::Tainting.Opaque || !f.hop.url.is_http() {
+        return false
+    }
+    return f.ask.origin == null || !f.ask.origin.is_same(f.hop.url.origin())
+}
+
+fn (s: Session).judge_head(f: Fetch, status: u16, answer: headers::Headers) orb::Verdict {
+    return orb::by_head(
+        answer,
+        status == 206 && is_middle_part(answer),
+        s.media.contains(f.hop.url.without_fragment()),
+    )
+}
+
+// The same for what the cache has. False: the page is kept from it, and the request fails.
+fn (s: mut Session)->screen_stored(f: mut Fetch, body: mut List<u8>) bool {
+    if !f.is_from_elsewhere() || (redirect::is_redirect(f.status) && f.answer.has("location")) {
+        return true
+    }
+    var verdict: orb::Verdict = s.judge_head(f, f.status, f.answer)
+    if verdict == orb::Verdict.Look {
+        verdict = orb::by_bytes(body)
+    }
+    if verdict == orb::Verdict.Media {
+        s.media->put(f.hop.url.without_fragment().clone(), true)
+    }
+    if verdict != orb::Verdict.Block {
+        return true
+    }
+    f.is_withheld = true
+    f.answer = headers::Headers.new()
+    f.encoded = 0
+    body->clear()
+    let fails: bool = f.ask.destination != chromium::Destination.Empty
+    // Nor does a test hear of the answer that the cache had.
+    if f.recalled.len() > 0 {
+        let last: usize = f.recalled.len() - 1
+        if f.recalled[last].place == f.addresses.len() - 1 {
+            if fails {
+                f.recalled->remove_at(last)
+            } else {
+                f.recalled[last].headers = headers::Headers.new()
+            }
+        }
+    }
+    return !fails
+}

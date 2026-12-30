@@ -1,0 +1,74 @@
+// Writes bits by how likely each is to be 0 (the boolean encoder of RFC 6386, section 7).
+
+struct LikelyBits {
+    out: List<u8>,
+    range: u32,
+    bottom: u32,
+    // Shifts until a byte is whole.
+    left: u32,
+}
+
+fn LikelyBits.new() LikelyBits {
+    return LikelyBits{ out: List<u8>.new(), range: 255, bottom: 0, left: 24 }
+}
+
+// The higher `chance` (of 256), the cheaper false.
+fn (b: mut LikelyBits)->bit(chance: u8, value: bool) {
+    let split: u32 = 1 + (((b.range - 1) * u32(chance)) >> 8)
+    if value {
+        b.bottom += split
+        b.range -= split
+    } else {
+        b.range = split
+    }
+    for b.range < 128 {
+        b.range <<= 1
+        if (b.bottom >> 31) != 0 {
+            b->carry()
+        }
+        b.bottom = (b.bottom & 0x7FFF_FFFF) << 1
+        b.left -= 1
+        if b.left == 0 {
+            b.out->push(u8(b.bottom >> 24))
+            b.bottom &= 0xFF_FFFF
+            b.left = 8
+        }
+    }
+}
+
+fn (b: mut LikelyBits)->carry() {
+    var i: usize = b.out.len()
+    for i > 0 {
+        i -= 1
+        if b.out[i] != 255 {
+            b.out[i] += 1
+            return
+        }
+        b.out[i] = 0
+    }
+}
+
+fn (b: mut LikelyBits)->flag(value: bool) {
+    b->bit(128, value)
+}
+
+fn (b: mut LikelyBits)->number(value: u32, bits: u32) {
+    for i in 0..<bits {
+        b->flag(((value >> (bits - 1 - i)) & 1) != 0)
+    }
+}
+
+// The bits of a number by chances of their own, the highest first.
+fn (b: mut LikelyBits)->by_chances(value: u32, chances: []u8) {
+    let bits: u32 = u32(chances.len())
+    for i in 0..<bits {
+        b->bit(chances[usize(i)], ((value >> (bits - 1 - i)) & 1) != 0)
+    }
+}
+
+fn (b: mut LikelyBits)->finish() List<u8> {
+    for _ in 0..<32 {
+        b->flag(false)
+    }
+    return b.out.clone()
+}

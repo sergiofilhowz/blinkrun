@@ -1,0 +1,68 @@
+import gfx
+import std
+import std::fs
+import std::testing
+
+const FONTS: String = "../../../fonts"
+
+// What `document.fonts` of Chromium 145 says after a layout of the same pages: that nothing was
+// loaded, or that a face with a source that can't be read has failed, so it was asked for.
+const SILENT: [6]String = [
+    "<p></p>",
+    "<p style='height:20px'></p>",
+    "<p><b style='position:absolute'></b></p>",
+    "<p><b style='float:left;font-family:Arial'>x</b></p>",
+    "<div><p style='font-family:Arial'>x</p></div>",
+    "<div style='display:flex'><i style='font-family:Arial'>x</i></div>",
+]
+
+const ASKING: [9]String = [
+    "<div style='white-space:pre'>\t</div>",
+    "<div style='white-space:pre'>\n\n</div>",
+    "<p><br></p>",
+    "<p><img width=9 height=9></p>",
+    "<p><span style='border:1px solid'></span></p>",
+    "<p style='font-family:Arial'>x<span style='font-family:W'></span></p>",
+    "<p><i style='font-family:Arial'>x</i></p>",
+    "<p>\u{416}</p>",
+    "<input style='font-family:W'>",
+]
+
+// Whether the page asks for the only face of `W`, which has the space.
+fn asks(page: String, io: std::Io) bool!std::IoError {
+    var system = try gfx::FontSystem.open([FONTS], io)
+    let scope: u32 = system->add_scope()
+    system->declare(
+        scope,
+        gfx::WebFace{
+            family: "W",
+            weight_from: 400.0,
+            weight_to: 400.0,
+            italic: false,
+            stretch_from: 100.0,
+            stretch_to: 100.0,
+            ranges: List<u32>.from([0, 0xFF]),
+            face: gfx::PENDING_FACE + 7,
+        },
+    )
+    var fonts: Fonts = Fonts.over(own system)
+    fonts.scope = scope
+    var p: Page = Page.read_with(
+        "<!DOCTYPE html><body style='font-family:W'>${page}</body>",
+        own fonts,
+    )
+    let used: mut ?gfx::FontSystem = mut p.fonts.system
+    return used != null && used->take_wanted().len() > 0
+}
+
+test "a line asks for the face that has its space, whatever stands on it" (io: std::Io) {
+    if try fs::stat(FONTS, io) == null {
+        return
+    }
+    for page in SILENT {
+        testing::expect(!(try asks(page, io)))
+    }
+    for page in ASKING {
+        testing::expect(try asks(page, io))
+    }
+}

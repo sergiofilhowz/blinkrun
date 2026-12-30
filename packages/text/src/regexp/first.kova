@@ -1,0 +1,200 @@
+// What may come first: which character the text must have where a part of a pattern, and all after
+// it, begins to match. With this a loop or an alternative that can't do better by stepping back
+// leaves nothing to step back to.
+
+// The characters below 256 one by one, the others together.
+struct First {
+    low: [4]u64,
+    high: bool,
+    end: bool,  // the end of the text will do
+    open: bool,  // nothing is known: anything will do
+    accept: bool,  // what follows surely matches
+}
+
+fn First.none() First {
+    return First{ low: [0, 0, 0, 0], high: false, end: false, open: false, accept: false }
+}
+
+fn First.anything() First {
+    return First{ low: [0, 0, 0, 0], high: false, end: false, open: true, accept: false }
+}
+
+// What the end of a pattern asks: nothing.
+fn First.accepted() First {
+    return First{ low: [0, 0, 0, 0], high: false, end: false, open: true, accept: true }
+}
+
+fn First.of_set(set: CharSet) First {
+    var out = First.none()
+    for pair in set.bounds.chunks(2) {
+        if pair[1] > 256 {
+            out.high = true
+        }
+        var c: u32 = pair[0]
+        for c < pair[1] && c < 256 {
+            out.low[usize(c >> 6)] |= u64(1) << u64(c & 63)
+            c += 1
+        }
+    }
+    return out
+}
+
+fn (a: First).with(b: First) First {
+    return First{
+        low: [a.low[0] | b.low[0], a.low[1] | b.low[1], a.low[2] | b.low[2], a.low[3] | b.low[3]],
+        high: a.high || b.high,
+        end: a.end || b.end,
+        open: a.open || b.open,
+        accept: a.accept || b.accept,
+    }
+}
+
+// True when no place fits both.
+fn (a: First).excludes(b: First) bool {
+    if a.open || b.open || (a.high && b.high) || (a.end && b.end) {
+        return false
+    }
+    return (
+        (
+            ((a.low[0] & b.low[0]) | (a.low[1] & b.low[1]))
+            | ((a.low[2] & b.low[2]) | (a.low[3] & b.low[3]))
+        )
+        == 0
+    )
+}
+
+// The same after something that may fail without reading.
+fn (a: First).unsure() First {
+    var out: First = a
+    out.accept = false
+    return out
+}
+
+fn (t: Tree).at(index: u32) Node in t {
+    return t.nodes[usize(index)]
+}
+
+// True when the node may match without reading a character.
+fn (t: Tree).may_be_empty(index: u32) bool {
+    let n: Node = t.at(index)
+    match n {
+        Node.Char, Node.Set => return false
+        Node.Empty, Node.Look, Node.Back, Node.Assert => return true
+        Node.Capture => return t.may_be_empty(n.body)
+        Node.Repeat => return n.min == 0 || t.may_be_empty(n.body)
+        Node.Sequence => {
+            for item in n.items {
+                if !t.may_be_empty(item) {
+                    return false
+                }
+            }
+            return true
+        }
+        Node.Choice => {
+            for item in n.items {
+                if t.may_be_empty(item) {
+                    return true
+                }
+            }
+            return false
+        }
+    }
+}
+
+// What the node and then `follow` ask of the first character.
+fn (t: Tree).first(index: u32, follow: First) First {
+    let n: Node = t.at(index)
+    match n {
+        Node.Empty => return follow
+        Node.Char => {
+            if n.c > 0xFFFF {
+                return First.of_set(CharSet.of([0xD800, 0xE000]))
+            }
+            return First.of_set(CharSet.one(n.c))
+        }
+        Node.Set => return First.of_set(t.sets[usize(n.set)])
+        Node.Capture => return t.first(n.body, follow)
+        Node.Sequence => {
+            var next: First = follow
+            for item in n.items.reversed() {
+                next = t.first(item, next)
+            }
+            return next
+        }
+        Node.Choice => {
+            var all = First.none()
+            for item in n.items {
+                all = all.with(t.first(item, follow))
+            }
+            return all
+        }
+        Node.Repeat => {
+            if n.max == 0 {
+                return follow
+            }
+            let body: First = t.first(n.body, follow.unsure())
+            if n.min == 0 {
+                return body.with(follow)
+            }
+            if t.may_be_empty(n.body) {
+                return body.with(follow.unsure())
+            }
+            return body
+        }
+        Node.Look => {
+            if n.ahead && !n.negative {
+                let inside: First = t.first(n.body, First.anything())
+                if !inside.open {
+                    return inside
+                }
+            }
+            return follow.unsure()
+        }
+        Node.Back => return First.anything()
+        Node.Assert => {
+            match n.kind {
+                ASSERT_END => {
+                    var out = First.none()
+                    out.end = true
+                    return out
+                }
+                ASSERT_LINE_END => {
+                    var out = First.of_set(CharSet.of(LINE_ENDS))
+                    out.end = true
+                    return out
+                }
+                _ => return follow.unsure()
+            }
+        }
+    }
+}
+
+// True when a match can only begin at the start of the text.
+fn (t: Tree).is_anchored(index: u32) bool {
+    let n: Node = t.at(index)
+    match n {
+        Node.Assert => return n.kind == ASSERT_START
+        Node.Capture => return t.is_anchored(n.body)
+        Node.Repeat => return n.min > 0 && t.is_anchored(n.body)
+        Node.Choice => {
+            for item in n.items {
+                if !t.is_anchored(item) {
+                    return false
+                }
+            }
+            return true
+        }
+        Node.Sequence => {
+            for item in n.items {
+                if t.is_anchored(item) {
+                    return true
+                }
+                if !t.may_be_empty(item) {
+                    return false
+                }
+            }
+            return false
+        }
+        _ => return false
+    }
+}

@@ -1,0 +1,915 @@
+// Sizes from styles: percentages, `auto`, content keywords, minimums and maximums, aspect ratios.
+// The rules, and what is rounded where, are those of Blink's `length_utils.cc`.
+
+import css
+import std
+
+enum SizeRole implements std::Equality {
+    Min,
+    Main,
+    Max,
+}
+
+enum FitMode implements std::Equality {
+    Normal,
+    MinContribution,
+    MaxContribution,
+}
+
+// Where content sizes come from when a length asks for them.
+struct ContentSizes implements std::Equality {
+    // `sizes` holds them; else the box is measured.
+    given: bool,
+    sizes: MinMax,
+    // What a table can't be narrower than.
+    fit: FitMode,
+    // An available size other than the space's, or `INDEFINITE`.
+    available: i32,
+    // What a table's ratio makes of its block size, for all but `min-intrinsic`; or `INDEFINITE`.
+    from_ratio: i32,
+}
+
+const MEASURE: ContentSizes = ContentSizes{
+    given: false,
+    sizes: MinMax{ min: 0, max: 0 },
+    fit: FitMode.Normal,
+    available: INDEFINITE,
+    from_ratio: INDEFINITE,
+}
+
+fn (sizes: MinMax).given_sizes() ContentSizes {
+    return ContentSizes{
+        given: true,
+        sizes: sizes,
+        fit: FitMode.Normal,
+        available: INDEFINITE,
+        from_ratio: INDEFINITE,
+    }
+}
+
+// The value of a length, percentages taken of `base`; keywords are 0. `MinimumValueForLength`.
+pub fn (t: Tree).resolve(l: Len, base: i32) i32 {
+    match l.kind {
+        LenKind.Px => return l.n
+        LenKind.Percent => return lu(px_of(base) * l.v / 100.0)
+        LenKind.Calc => return lu(t.calc(l.n, px_of(base)))
+        _ => return 0
+    }
+}
+
+// What margins and paddings in percent are of: the inline size of the container.
+fn (s: Space).edge_base() i32 {
+    if s.orthogonal {
+        return definite(s.pct_b)
+    }
+    return definite(s.pct_i)
+}
+
+fn (t: Tree).margins_of(s: BoxStyle, base: i32, wd: u8) Edges {
+    if !s.has_margin {
+        return NO_EDGES
+    }
+    // While content sizes are looked for there is nothing yet that a percentage could be of.
+    let whole: i32 = not_negative(base)
+    return Edges{
+        i0: t.resolve(s.margin_at(wd, INLINE_START), whole),
+        i1: t.resolve(s.margin_at(wd, INLINE_END), whole),
+        b0: t.resolve(s.margin_at(wd, BLOCK_START), whole),
+        b1: t.resolve(s.margin_at(wd, BLOCK_END), whole),
+    }
+}
+
+fn (t: Tree).padding_of(s: BoxStyle, sp: Space) Edges {
+    if !s.has_padding || sp.anonymous {
+        return NO_EDGES
+    }
+    if (
+        s.border_collapse
+        && (s.display == css::Display.Table || s.display == css::Display.InlineTable)
+    ) {
+        return NO_EDGES
+    }
+    let base: i32 = sp.edge_base()
+    let wd: u8 = s.wd
+    return Edges{
+        i0: not_negative(t.resolve(s.padding[physical_side(wd, INLINE_START)], base)),
+        i1: not_negative(t.resolve(s.padding[physical_side(wd, INLINE_END)], base)),
+        b0: not_negative(t.resolve(s.padding[physical_side(wd, BLOCK_START)], base)),
+        b1: not_negative(t.resolve(s.padding[physical_side(wd, BLOCK_END)], base)),
+    }
+}
+
+// The borders of `b` on its own axes.
+fn (w: Work).borders_of(t: Tree, b: BoxId, sp: Space) Edges {
+    if sp.anonymous {
+        return NO_EDGES
+    }
+    if sp.cell {
+        return sp.cell_borders
+    }
+    let s: BoxStyle = t.style(b)
+    if t.kind(b) == BoxKind.Table && s.border_collapse {
+        return w.table_border(b)
+    }
+    return s.border_edges(s.wd)
+}
+
+// The space of scroll bars, on the box's own axes. Chromium without a head hides them, but keeps
+// what `scrollbar-gutter: stable` reserves.
+fn (w: Work).scrollbars_of(t: Tree, b: BoxId) Edges {
+    if b == t.root {
+        return logical_edges(t.style(b).wd, t.view_gutter)
+    }
+    let s: BoxStyle = t.style(b)
+    if !s.scroll_container {
+        return NO_EDGES
+    }
+    var sides: [4]i32 = [0, 0, 0, 0]
+    if s.gutter_stable && !t.has(b, ROOT) {
+        sides = s.gutters(s.bar_side(), s.bar_width(), s.bar_height())
+    }
+    if w.scrollbar_size > 0 {
+        let state: Geometry = w.geo[usize(b)]
+        if s.overflow_y == css::Overflow.Scroll || state.bar_x > 0 {
+            sides[s.bar_side()] = s.bar_width()
+        }
+        if s.overflow_x == css::Overflow.Scroll || state.bar_y > 0 {
+            sides[2] = s.bar_height()
+        }
+    }
+    return logical_edges(s.wd, sides)
+}
+
+// Top, right, bottom and left: what `scrollbar-gutter: stable` keeps, for bars of this thickness,
+// of which the vertical one stands on `side`. Only the bar along the block axis has a gutter.
+fn (s: BoxStyle).gutters(side: usize, width: i32, height: i32) [4]i32 {
+    var sides: [4]i32 = [0, 0, 0, 0]
+    if is_vertical(s.wd) {
+        sides[2] = height
+        if s.gutter_both {
+            sides[0] = height
+        }
+    } else {
+        sides[side] = width
+        if s.gutter_both {
+            sides[1] = width
+            sides[3] = width
+        }
+    }
+    return sides
+}
+
+// On which side the vertical bar stands.
+fn (s: BoxStyle).bar_side() usize {
+    if s.wd == 1 {
+        return 3
+    }
+    return 1
+}
+
+fn (s: BoxStyle).bar_width() i32 {
+    if s.webkit_scrollbar_width >= 0.0 {
+        return lu(s.webkit_scrollbar_width)
+    }
+    return s.bar_thickness()
+}
+
+fn (s: BoxStyle).bar_height() i32 {
+    if s.webkit_scrollbar_height >= 0.0 {
+        return lu(s.webkit_scrollbar_height)
+    }
+    return s.bar_thickness()
+}
+
+fn (s: BoxStyle).bar_thickness() i32 {
+    match s.scrollbar_width {
+        0 => return BAR_WIDTH
+        1 => return THIN_BAR_WIDTH
+        _ => return 0
+    }
+}
+
+fn (w: mut Work)->content_sizes(
+    t: Tree,
+    b: BoxId,
+    sp: Space,
+    intrinsic: bool,
+    c: ContentSizes,
+) Intrinsic {
+    if c.given && c.from_ratio != INDEFINITE && !intrinsic {
+        return Intrinsic{ sizes: MinMax{ min: c.from_ratio, max: c.from_ratio }, .. }
+    }
+    if c.given {
+        return Intrinsic{ sizes: c.sizes, .. }
+    }
+    return w->min_max(t, b, sp, intrinsic, NO_FLOATS)
+}
+
+// The border box size on the inline axis that `length` gives, or `INDEFINITE`. `auto` stands for
+// `auto_length`, unless that is `LEN_AUTO`.
+fn (w: mut Work)->resolve_inline(
+    t: Tree,
+    b: BoxId,
+    sp: Space,
+    bp: Edges,
+    length: Len,
+    auto_length: Len,
+    role: SizeRole,
+    c: ContentSizes,
+) i32 {
+    var l: Len = length
+    if l.is_auto() {
+        l = auto_length
+    }
+    let s: BoxStyle = t.style(b)
+    match l.kind {
+        LenKind.Stretch => {
+            var available: i32 = c.available
+            if available == INDEFINITE {
+                available = sp.avail_i
+            }
+            if available == INDEFINITE {
+                return INDEFINITE
+            }
+            let m: Edges = t.margins_of(s, sp.edge_base(), s.wd)
+            if !sp.ignore_margin_i0 {
+                available -= m.i0
+            }
+            if !sp.ignore_margin_i1 {
+                available -= m.i1
+            }
+            return imax(bp.inline_sum(), available)
+        }
+        LenKind.Px, LenKind.Percent, LenKind.Calc => {
+            var base: i32 = sp.pct_i
+            if l.has_percent() && base == INDEFINITE {
+                if role != SizeRole.Min {
+                    return INDEFINITE
+                }
+                base = 0
+            }
+            let v: i32 = not_negative(t.resolve(l, base))
+            if s.border_box {
+                return imax(bp.inline_sum(), v)
+            }
+            return v + bp.inline_sum()
+        }
+        LenKind.MaxContent => return w->content_sizes(t, b, sp, false, c).sizes.max
+        LenKind.MinContent => return w->content_sizes(t, b, sp, false, c).sizes.min
+        LenKind.MinIntrinsic => return w->content_sizes(t, b, sp, true, c).sizes.min
+        LenKind.FitContent => {
+            var available: i32 = c.available
+            if available == INDEFINITE {
+                available = sp.avail_i
+            }
+            if available == INDEFINITE {
+                match c.fit {
+                    FitMode.Normal => {
+                        match role {
+                            SizeRole.Min => return w->content_sizes(t, b, sp, false, c).sizes.min
+                            SizeRole.Main => return INDEFINITE
+                            SizeRole.Max => return w->content_sizes(t, b, sp, false, c).sizes.max
+                        }
+                    }
+                    FitMode.MinContribution => return w->content_sizes(t, b, sp, false, c).sizes.min
+                    FitMode.MaxContribution => return w->content_sizes(t, b, sp, false, c).sizes.max
+                }
+            }
+            let m: Edges = t.margins_of(s, sp.edge_base(), s.wd)
+            let sizes: MinMax = w->content_sizes(t, b, sp, false, c).sizes
+            return sizes.shrink_to_fit(not_negative(available - m.inline_sum()))
+        }
+        LenKind.Auto => {
+            if role == SizeRole.Min {
+                return bp.inline_sum()
+            }
+            return INDEFINITE
+        }
+        LenKind.None => return INDEFINITE
+    }
+}
+
+fn (w: mut Work)->resolve_min_inline(
+    t: Tree,
+    b: BoxId,
+    sp: Space,
+    bp: Edges,
+    auto_length: Len,
+    c: ContentSizes,
+) i32 {
+    let s: BoxStyle = t.style(b)
+    let l: Len = s.min_inline(s.wd)
+    let v: i32 = w->resolve_inline(t, b, sp, bp, l, auto_length, SizeRole.Min, c)
+    // `stretch` in an indefinite container is no minimum.
+    if v == INDEFINITE {
+        return bp.inline_sum()
+    }
+    return v
+}
+
+fn (w: mut Work)->resolve_max_inline(t: Tree, b: BoxId, sp: Space, bp: Edges, c: ContentSizes) i32 {
+    let s: BoxStyle = t.style(b)
+    let l: Len = s.max_inline(s.wd)
+    if l.kind == LenKind.None {
+        return LU_MAX
+    }
+    let v: i32 = w->resolve_inline(t, b, sp, bp, l, LEN_AUTO, SizeRole.Max, c)
+    if v == INDEFINITE {
+        return LU_MAX
+    }
+    return v
+}
+
+// The same on the block axis. `content` is the block size of the contents (`INDEFINITE` before they
+// are laid out) and `intrinsic` what `min-height: auto` of a box with a ratio stands for;
+// `pct_base` replaces the space's percentage base when it isn't `NONE`.
+struct BlockContent implements std::Equality {
+    content: i32,
+    intrinsic: i32,
+    available: i32,
+    pct_base: i32,
+}
+
+fn block_content(content: i32, intrinsic: i32) BlockContent {
+    return BlockContent{
+        content: content,
+        intrinsic: intrinsic,
+        available: INDEFINITE,
+        pct_base: NONE,
+    }
+}
+
+fn (t: Tree).resolve_block(
+    b: BoxId,
+    sp: Space,
+    bp: Edges,
+    length: Len,
+    auto_length: Len,
+    role: SizeRole,
+    c: BlockContent,
+) i32 {
+    var l: Len = length
+    if l.is_auto() {
+        l = auto_length
+    }
+    let s: BoxStyle = t.style(b)
+    match l.kind {
+        LenKind.Stretch => {
+            var available: i32 = c.available
+            if available == INDEFINITE {
+                available = sp.avail_b
+            }
+            if available == INDEFINITE {
+                if role == SizeRole.Main {
+                    return c.content
+                }
+                return INDEFINITE
+            }
+            let m: Edges = t.margins_of(s, sp.edge_base(), s.wd)
+            if !sp.ignore_margin_b0 {
+                available -= m.b0
+            }
+            if !sp.ignore_margin_b1 {
+                available -= m.b1
+            }
+            return imax(bp.block_sum(), available)
+        }
+        LenKind.Px, LenKind.Percent, LenKind.Calc => {
+            var base: i32 = c.pct_base
+            if base == NONE {
+                base = sp.pct_b
+            }
+            if l.has_percent() && base == INDEFINITE {
+                match role {
+                    SizeRole.Min => base = 0
+                    SizeRole.Main => return c.content
+                    SizeRole.Max => return INDEFINITE
+                }
+            }
+            let v: i32 = not_negative(t.resolve(l, base))
+            if s.border_box {
+                return imax(bp.block_sum(), v)
+            }
+            return v + bp.block_sum()
+        }
+        LenKind.MinContent, LenKind.MaxContent, LenKind.FitContent => return c.content
+        LenKind.MinIntrinsic => return c.intrinsic
+        LenKind.Auto => {
+            if role == SizeRole.Min {
+                return bp.block_sum()
+            }
+            return INDEFINITE
+        }
+        LenKind.None => return INDEFINITE
+    }
+}
+
+fn (t: Tree).resolve_min_block(
+    b: BoxId,
+    sp: Space,
+    bp: Edges,
+    auto_length: Len,
+    c: BlockContent,
+) i32 {
+    let s: BoxStyle = t.style(b)
+    let l: Len = s.min_block(s.wd)
+    let v: i32 = t.resolve_block(b, sp, bp, l, auto_length, SizeRole.Min, c)
+    if v == INDEFINITE {
+        return bp.block_sum()
+    }
+    return v
+}
+
+fn (t: Tree).resolve_max_block(b: BoxId, sp: Space, bp: Edges, c: BlockContent) i32 {
+    let s: BoxStyle = t.style(b)
+    let l: Len = s.max_block(s.wd)
+    if l.kind == LenKind.None {
+        return LU_MAX
+    }
+    let v: i32 = t.resolve_block(b, sp, bp, l, LEN_AUTO, SizeRole.Max, c)
+    if v == INDEFINITE {
+        return LU_MAX
+    }
+    return v
+}
+
+// The size on one axis for a size on the other, both border boxes. The ratio is of content boxes
+// unless `border_box`.
+fn (bp: Edges).ratio_inline(ratio: Size, border_box: bool, b: i32) i32 {
+    if border_box {
+        return imax(bp.inline_sum(), mul_div(b, ratio.w, ratio.h))
+    }
+    return mul_div(b - bp.block_sum(), ratio.w, ratio.h) + bp.inline_sum()
+}
+
+fn (bp: Edges).ratio_block(ratio: Size, border_box: bool, i: i32) i32 {
+    if border_box {
+        return imax(bp.block_sum(), mul_div(i, ratio.h, ratio.w))
+    }
+    return mul_div(i - bp.inline_sum(), ratio.h, ratio.w) + bp.block_sum()
+}
+
+// The style's ratio as inline over block.
+fn (s: BoxStyle).logical_ratio() Size {
+    if is_vertical(s.wd) {
+        return Size{ w: s.ratio_h, h: s.ratio_w }
+    }
+    return Size{ w: s.ratio_w, h: s.ratio_h }
+}
+
+// `BoxSizingForAspectRatio`: a natural ratio, and one written with `auto`, is that of the content
+// box.
+fn (s: BoxStyle).ratio_border_box() bool {
+    return s.border_box && s.has_ratio() && !s.ratio_auto
+}
+
+fn (t: Tree).initial_min_max_block(b: BoxId, sp: Space, bp: Edges, available: i32) MinMax {
+    var c: BlockContent = block_content(INDEFINITE, INDEFINITE)
+    c.available = available
+    let s: BoxStyle = t.style(b)
+    var min: i32 = bp.block_sum()
+    let max: i32
+    if !s.min_block(s.wd).is_content_or_intrinsic() {
+        min = t.resolve_min_block(b, sp, bp, LEN_AUTO, c)
+    }
+    if !s.max_block(s.wd).is_content_or_intrinsic() {
+        max = t.resolve_max_block(b, sp, bp, c)
+    } else {
+        max = LU_MAX
+    }
+    return MinMax{ min: min, max: imax(min, max) }
+}
+
+fn (t: Tree).min_max_block(b: BoxId, sp: Space, bp: Edges, auto_min: Len, c: BlockContent) MinMax {
+    var min: i32 = t.resolve_min_block(b, sp, bp, auto_min, c)
+    let max: i32 = t.resolve_max_block(b, sp, bp, c)
+    let s: BoxStyle = t.style(b)
+    if !auto_min.is_auto() && s.min_block(s.wd).is_auto() {
+        min = imin(min, max)
+    }
+    var sizes = MinMax{ min: min, max: max }
+    if t.kind(b) == BoxKind.Table {
+        sizes = sizes.encompass(c.intrinsic)
+    }
+    return MinMax{ min: sizes.min, max: imax(sizes.min, sizes.max) }
+}
+
+fn (ratio: Size).transferred_inline(block: MinMax, bp: Edges, border_box: bool) MinMax {
+    var out = MinMax{ min: 0, max: LU_MAX }
+    if block.min > 0 {
+        out.min = bp.ratio_inline(ratio, border_box, block.min)
+    }
+    if block.max != LU_MAX {
+        out.max = bp.ratio_inline(ratio, border_box, block.max)
+    }
+    out.max = imax(out.max, out.min)
+    return out
+}
+
+fn (ratio: Size).transferred_block(inline_sizes: MinMax, bp: Edges, border_box: bool) MinMax {
+    var out = MinMax{ min: 0, max: LU_MAX }
+    if inline_sizes.min > 0 {
+        out.min = bp.ratio_block(ratio, border_box, inline_sizes.min)
+    }
+    if inline_sizes.max != LU_MAX {
+        out.max = bp.ratio_block(ratio, border_box, inline_sizes.max)
+    }
+    out.max = imax(out.max, out.min)
+    return out
+}
+
+fn (t: Tree).min_max_inline_from_ratio(b: BoxId, sp: Space, bp: Edges) MinMax {
+    let s: BoxStyle = t.style(b)
+    let block: MinMax = t.initial_min_max_block(b, sp, bp, INDEFINITE)
+    return s.logical_ratio().transferred_inline(block, bp, s.ratio_border_box())
+}
+
+// The minimum and maximum inline size of the border box.
+fn (w: mut Work)->min_max_inline(
+    t: Tree,
+    b: BoxId,
+    sp: Space,
+    bp: Edges,
+    auto_min: Len,
+    c: ContentSizes,
+    transferred: bool,
+) MinMax {
+    let s: BoxStyle = t.style(b)
+    var min: i32 = w->resolve_min_inline(t, b, sp, bp, auto_min, c)
+    let max: i32 = w->resolve_max_inline(t, b, sp, bp, c)
+    if !auto_min.is_auto() && s.min_inline(s.wd).is_auto() {
+        min = imin(min, max)
+    }
+    var sizes = MinMax{ min: min, max: max }
+    if (
+        transferred
+        && s.has_ratio()
+        && s.inline_size(s.wd).is_auto()
+        && sp.inline_auto != STRETCH_EXPLICIT
+    ) {
+        let from_ratio: MinMax = t.min_max_inline_from_ratio(b, sp, bp)
+        sizes.min = imax(sizes.min, imin(from_ratio.min, sizes.max))
+        sizes.max = imin(sizes.max, from_ratio.max)
+    }
+    if t.kind(b) == BoxKind.Table {
+        sizes = sizes.encompass(w->content_sizes(t, b, sp, true, c).sizes.min)
+    }
+    return MinMax{ min: sizes.min, max: imax(sizes.min, sizes.max) }
+}
+
+// The border box inline size of a box that isn't replaced.
+fn (w: mut Work)->inline_size_of(t: Tree, b: BoxId, sp: Space, bp: Edges) i32 {
+    if sp.fixed_i || sp.anonymous {
+        return sp.avail_i
+    }
+    if t.kind(b) == BoxKind.Table {
+        return w->table_inline_size(t, b, sp, bp)
+    }
+    return w->inline_size_from(t, b, sp, bp, MEASURE)
+}
+
+fn (w: mut Work)->inline_size_from(t: Tree, b: BoxId, sp: Space, bp: Edges, c: ContentSizes) i32 {
+    let s: BoxStyle = t.style(b)
+    let by_ratio: bool
+    if s.has_ratio() && (!s.block_size(s.wd).is_auto() || sp.block_auto == STRETCH_EXPLICIT) {
+        by_ratio = t.block_size_of(b, sp, bp, INDEFINITE, INDEFINITE) != INDEFINITE
+    } else {
+        by_ratio = false
+    }
+    let auto_length: Len
+    if sp.avail_i == INDEFINITE {
+        auto_length = LEN_MIN_CONTENT
+    } else if sp.inline_auto == STRETCH_EXPLICIT {
+        auto_length = LEN_STRETCH
+    } else if !by_ratio && sp.inline_auto == STRETCH_IMPLICIT {
+        auto_length = LEN_STRETCH
+    } else {
+        auto_length = LEN_FIT_CONTENT
+    }
+    let mine: Len = s.inline_size(s.wd)
+    let auto_min: Len
+    if (
+        !s.is_scroller
+        && by_ratio
+        && (
+            mine.is_content_or_intrinsic()
+            || (mine.is_auto() && auto_length.is_content_or_intrinsic())
+        )
+    ) {
+        auto_min = LEN_MIN_INTRINSIC
+    } else {
+        auto_min = LEN_AUTO
+    }
+    let extent: i32 = w->resolve_inline(t, b, sp, bp, mine, auto_length, SizeRole.Main, c)
+    var size: i32 = extent
+    if size == INDEFINITE {
+        // A percentage of an unknown size, or `fit-content` in one: the contents decide.
+        size = w->content_sizes(t, b, sp, false, c).sizes.max
+    }
+    let range: MinMax = w->min_max_inline(t, b, sp, bp, auto_min, c, true)
+    return range.clamp(size)
+}
+
+// The border box block size for contents of `intrinsic`, which may be `INDEFINITE` before they are
+// known.
+fn (t: Tree).block_size_of(b: BoxId, sp: Space, bp: Edges, intrinsic: i32, inline_size: i32) i32 {
+    return t.block_size_in(b, sp, bp, intrinsic, inline_size, INDEFINITE)
+}
+
+fn (t: Tree).block_size_in(
+    b: BoxId,
+    sp: Space,
+    bp: Edges,
+    intrinsic: i32,
+    inline_size: i32,
+    available: i32,
+) i32 {
+    if sp.fixed_b {
+        var size: i32 = sp.avail_b
+        if available != INDEFINITE {
+            size = available
+        }
+        if sp.encompass_intrinsic {
+            return imax(intrinsic, size)
+        }
+        return size
+    }
+    if sp.cell && intrinsic != INDEFINITE {
+        return intrinsic
+    }
+    if sp.anonymous {
+        return intrinsic
+    }
+    return t.block_size_from_style(b, sp, bp, intrinsic, inline_size, available)
+}
+
+fn (t: Tree).block_size_from_style(
+    b: BoxId,
+    sp: Space,
+    bp: Edges,
+    intrinsic: i32,
+    inline_size: i32,
+    available: i32,
+) i32 {
+    let s: BoxStyle = t.style(b)
+    if sp.cell_child_restricted {
+        return t.initial_min_max_block(b, sp, bp, available).min
+    }
+    let mine: Len = s.block_size(s.wd)
+    let by_ratio: bool = s.has_ratio() && inline_size != INDEFINITE
+    let auto_length: Len
+    if sp.avail_b == INDEFINITE {
+        auto_length = LEN_FIT_CONTENT
+    } else if sp.block_auto == STRETCH_EXPLICIT {
+        auto_length = LEN_STRETCH
+    } else if !by_ratio && sp.block_auto == STRETCH_IMPLICIT {
+        auto_length = LEN_STRETCH
+    } else {
+        auto_length = LEN_FIT_CONTENT
+    }
+    let auto_min: Len
+    if (
+        intrinsic != INDEFINITE
+        && !s.is_scroller
+        && by_ratio
+        && (
+            mine.is_content_or_intrinsic()
+            || (mine.is_auto() && auto_length.is_content_or_intrinsic())
+        )
+    ) {
+        auto_min = LEN_MIN_INTRINSIC
+    } else {
+        auto_min = LEN_AUTO
+    }
+    let content: i32
+    if by_ratio {
+        content = bp.ratio_block(s.logical_ratio(), s.ratio_border_box(), inline_size)
+    } else {
+        content = intrinsic
+    }
+    var c: BlockContent = block_content(content, intrinsic)
+    c.available = available
+    let extent: i32 = t.resolve_block(b, sp, bp, mine, auto_length, SizeRole.Main, c)
+    if extent == INDEFINITE {
+        return INDEFINITE
+    }
+    var range: MinMax = t.min_max_block(b, sp, bp, auto_min, c)
+    if sp.encompass_intrinsic && intrinsic != INDEFINITE {
+        range = range.encompass(imin(intrinsic, range.max))
+    }
+    return range.clamp(extent)
+}
+
+// The block size known before the contents are laid out.
+fn (t: Tree).initial_block_size(b: BoxId, sp: Space, bp: Edges, inline_size: i32) i32 {
+    if sp.fixed_b_indefinite {
+        return INDEFINITE
+    }
+    return t.block_size_of(b, sp, bp, INDEFINITE, inline_size)
+}
+
+// The first measures of a box: its border box as far as it is known, and its edges.
+struct Frame implements std::Equality {
+    i: i32,
+    // `INDEFINITE` when the contents decide.
+    b: i32,
+    border: Edges,
+    padding: Edges,
+    bars: Edges,
+}
+
+fn (f: Frame).border_padding() Edges {
+    return f.border + f.padding
+}
+
+fn (f: Frame).insets() Edges {
+    return f.border + f.padding + f.bars
+}
+
+fn (t: Tree).fills_view(b: BoxId) bool {
+    return (
+        t.quirks
+        && (t.has(b, ROOT) || t.has(b, BODY))
+        && !t.is_out_of_flow(b)
+        && !t.is_floating(b)
+        && t.style(b).block_size(t.style(b).wd).is_auto()
+    )
+}
+
+fn (w: mut Work)->frame_of(t: Tree, b: BoxId, sp: Space) Frame {
+    return w->frame_with(t, b, sp, MEASURE)
+}
+
+fn (w: mut Work)->frame_with(t: Tree, b: BoxId, sp: Space, c: ContentSizes) Frame {
+    let s: BoxStyle = t.style(b)
+    let border: Edges = w.borders_of(t, b, sp)
+    let padding: Edges = t.padding_of(s, sp)
+    var bars: Edges = w.scrollbars_of(t, b)
+    let bp: Edges = border + padding
+    if t.is_replaced(b) {
+        let size: Size = w.replaced_size(t, b, sp, bp, ReplacedMode.Normal)
+        return Frame{ i: size.w, b: size.h, border: border, padding: padding, bars: bars }
+    }
+    let i: i32
+    if c.given {
+        i = w->inline_size_from(t, b, sp, bp, c)
+    } else {
+        i = w->inline_size_of(t, b, sp, bp)
+    }
+    if bars.inline_sum() > 0 && i < bp.inline_sum() + bars.inline_sum() && !sp.anonymous {
+        let content: i32 = i - bp.inline_sum()
+        if bars.inline_sum() > content {
+            if bars.i1 > 0 {
+                bars.i1 = content
+            } else {
+                bars.i0 = content
+            }
+        }
+    }
+    let known: i32
+    if t.fills_view(b) && sp.avail_b != INDEFINITE {
+        let m: Edges = t.margins_of(s, sp.edge_base(), s.wd)
+        known = imax(not_negative(sp.avail_b - m.block_sum()), (bp + bars).block_sum())
+    } else {
+        known = INDEFINITE
+    }
+    let size_b: i32
+    if sp.fixed_b_indefinite {
+        size_b = known
+    } else {
+        size_b = t.block_size_of(b, sp, bp, known, i)
+    }
+    return Frame{ i: i, b: size_b, border: border, padding: padding, bars: bars }
+}
+
+fn shrink(size: i32, by: i32) i32 {
+    if size == INDEFINITE {
+        return INDEFINITE
+    }
+    return not_negative(size - by)
+}
+
+// `margin: auto` on the inline axis of a block: `ResolveInlineAutoMargins`.
+fn (s: BoxStyle).auto_inline_margins(wd: u8, available: i32, size: i32, margins: Edges) Edges {
+    var m: Edges = margins
+    let space: i32 = available - size - m.inline_sum()
+    let start: bool = s.margin_at(wd, INLINE_START).is_auto()
+    let end: bool = s.margin_at(wd, INLINE_END).is_auto()
+    if start && end {
+        m.i0 = not_negative(space / 2)
+        m.i1 = available - size - m.i0
+    } else if start {
+        m.i0 = not_negative(space)
+    } else if end {
+        m.i1 = available - size - m.i0
+    }
+    return m
+}
+
+// How much of its container's size a box asks for: `ComputeMinAndMaxContentContribution`. `sp` is
+// on the box's axes, `parent_wd` the container's writing direction, whose inline axis the result is
+// on.
+fn (w: mut Work)->contribution(
+    t: Tree,
+    b: BoxId,
+    parent_wd: u8,
+    sp: Space,
+    floats: FloatSizes,
+) Intrinsic {
+    let s: BoxStyle = t.style(b)
+    let bp: Edges = w.borders_of(t, b, sp) + t.padding_of(s, sp)
+    if t.is_replaced(b) && is_parallel(parent_wd, s.wd) {
+        return w.replaced_contribution(t, b, sp, bp)
+    }
+    if !is_parallel(parent_wd, s.wd) {
+        let size: i32 = t.block_size_of(b, sp, bp, INDEFINITE, INDEFINITE)
+        if (
+            size == INDEFINITE
+            || s.min_block(s.wd).is_content_or_intrinsic()
+            || s.max_block(s.wd).is_content_or_intrinsic()
+            || t.kind(b) == BoxKind.Table
+        ) {
+            var alone: Space = sp
+            alone.new_context = true
+            let out: Outcome = w->measure(t, b, alone)
+            return Intrinsic{ sizes: MinMax{ min: out.b, max: out.b }, by_block: true, .. }
+        }
+        return Intrinsic{ sizes: MinMax{ min: size, max: size }, .. }
+    }
+    return w->contribution_in(t, b, sp, bp, floats)
+}
+
+fn (w: mut Work)->contribution_in(
+    t: Tree,
+    b: BoxId,
+    sp: Space,
+    bp: Edges,
+    floats: FloatSizes,
+) Intrinsic {
+    let s: BoxStyle = t.style(b)
+    let main: Len = s.inline_size(s.wd)
+    let min_length: Len = s.min_inline(s.wd)
+    let max_length: Len = s.max_inline(s.wd)
+    let content: Intrinsic
+    let is_table: bool = t.kind(b) == BoxKind.Table
+    // A box of a set width isn't measured.
+    let by_content: bool = (
+        main.kind != LenKind.Px
+        || min_length.is_content_or_intrinsic()
+        || max_length.is_content_or_intrinsic()
+        || is_table
+        || s.has_ratio()
+    )
+    if by_content {
+        content = w->min_max(t, b, sp, false, floats)
+    } else {
+        content = Intrinsic{ sizes: MinMax{ min: 0, max: 0 }, .. }
+    }
+    return w->contribution_of(t, b, sp, bp, content)
+}
+
+// The same for contents that ask for `content`.
+fn (w: mut Work)->contribution_of(
+    t: Tree,
+    b: BoxId,
+    sp: Space,
+    bp: Edges,
+    content: Intrinsic,
+) Intrinsic {
+    let s: BoxStyle = t.style(b)
+    let main: Len = s.inline_size(s.wd)
+    let min_length: Len = s.min_inline(s.wd)
+    let max_length: Len = s.max_inline(s.wd)
+    let c: ContentSizes = content.sizes.given_sizes()
+    let extent: i32 = w->resolve_inline(t, b, sp, bp, main, LEN_FIT_CONTENT, SizeRole.Main, c)
+    var sizes: MinMax = content.sizes
+    if extent != INDEFINITE {
+        sizes = MinMax{ min: extent, max: extent }
+    }
+    let auto_min: Len
+    let measured: ContentSizes
+    // A box of a set width didn't ask what its ratio makes of its contents.
+    let has_asked: bool = extent == INDEFINITE || main.is_auto() || main.is_content_or_intrinsic()
+    if !s.is_scroller && content.by_ratio && has_asked {
+        auto_min = LEN_MIN_INTRINSIC
+        measured = MEASURE
+    } else {
+        auto_min = LEN_AUTO
+        measured = c
+    }
+    if min_length.kind == LenKind.FitContent || max_length.kind == LenKind.FitContent {
+        var least: ContentSizes = measured
+        least.fit = FitMode.MinContribution
+        var most: ContentSizes = measured
+        most.fit = FitMode.MaxContribution
+        let a: MinMax = w->min_max_inline(t, b, sp, bp, auto_min, least, true)
+        let z: MinMax = w->min_max_inline(t, b, sp, bp, auto_min, most, true)
+        sizes.min = a.clamp(sizes.min)
+        sizes.max = z.clamp(sizes.max)
+    } else {
+        let range: MinMax = w->min_max_inline(t, b, sp, bp, auto_min, measured, true)
+        sizes = sizes.constrain(range.max)
+        sizes = sizes.encompass(range.min)
+    }
+    return Intrinsic{ sizes: sizes, by_block: content.by_block, .. }
+}

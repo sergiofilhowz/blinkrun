@@ -1,0 +1,260 @@
+// Arcs of ellipses, made of conics in the order Skia computes them: the last bits decide how a wide
+// line along one is drawn.
+
+import std::math
+
+// An arc of an ellipse, from one angle to another in radians, clockwise when `sweep` is positive.
+// Joined by a line to what is there.
+pub fn (p: mut Path)->add_arc(
+    cx: f32,
+    cy: f32,
+    rx: f32,
+    ry: f32,
+    rotation: f64,
+    start: f64,
+    sweep: f64,
+) {
+    let turn: f64 = math::clamp(sweep, -2.0 * math::PI, 2.0 * math::PI)
+    let from: f32 = f32(start) * DEGREES
+    let by: f32 = f32(turn) * DEGREES
+    let box: Rect
+    let m: Matrix
+    if rotation == 0.0 {
+        box = Rect{ left: cx - rx, top: cy - ry, right: cx + rx, bottom: cy + ry }
+        m = Matrix{ .. }
+    } else {
+        // Blink draws a turned ellipse upright around the origin and moves the path.
+        box = Rect{ left: -rx, top: -ry, right: rx, bottom: ry }
+        m = Matrix{
+            a: f32(math::cos(rotation)),
+            b: f32(math::sin(rotation)),
+            c: -f32(math::sin(rotation)),
+            d: f32(math::cos(rotation)),
+            e: cx,
+            f: cy,
+        }
+    }
+    if math::abs(by - 360.0) <= NEARLY || math::abs(by + 360.0) <= NEARLY {
+        let half: f32 = by / 2.0
+        p->arc_in(box, from, half, m)
+        p->arc_in(box, from + half, half, m)
+        return
+    }
+    p->arc_in(box, from, by, m)
+}
+
+const DEGREES: f32 = 180.0 / 3.1415927
+const RADIANS: f32 = 3.1415927 / 180.0
+// What Skia takes for the same number.
+const NEARLY: f32 = 1.0 / 4096.0
+
+// The corners and middles of the square around the unit circle, clockwise from the right.
+const AROUND: [9]Point = [
+    Point{ x: 1.0, y: 0.0 },
+    Point{ x: 1.0, y: 1.0 },
+    Point{ x: 0.0, y: 1.0 },
+    Point{ x: -1.0, y: 1.0 },
+    Point{ x: -1.0, y: 0.0 },
+    Point{ x: -1.0, y: -1.0 },
+    Point{ x: 0.0, y: -1.0 },
+    Point{ x: 1.0, y: -1.0 },
+    Point{ x: 1.0, y: 0.0 },
+]
+
+// An arc in a box, in degrees: a conic for each quarter from its start and one for the rest,
+// computed in the order Skia does, since the last bits decide how a wide line along it is made.
+fn (p: mut Path)->arc_in(box: Rect, from: f32, sweep: f32, after: Matrix) {
+    let first: Point = unit_vector(from * RADIANS)
+    let last: Point = unit_vector((from + sweep) * RADIANS)
+    let place = Matrix{
+        a: (box.right - box.left) * 0.5,
+        b: 0.0,
+        c: 0.0,
+        d: (box.bottom - box.top) * 0.5,
+        e: (box.left + box.right) * 0.5,
+        f: (box.top + box.bottom) * 0.5,
+    }
+    let start: Point = after.apply(place.apply(first))
+    let here: ?Point = p.last_point()
+    if here == null {
+        p->move_to(start.x, start.y)
+    } else if math::abs(here.x - start.x) > NEARLY || math::abs(here.y - start.y) > NEARLY {
+        p->line_to(start.x, start.y)
+    }
+    // As if the start were on the right and the way clockwise.
+    let x: f32 = first.x * last.x + first.y * last.y
+    var y: f32 = first.x * last.y - first.y * last.x
+    if math::abs(y) <= NEARLY && x > 0.0 && (y == 0.0 || (y > 0.0) == (sweep > 0.0)) {
+        return
+    }
+    let side: f32
+    if sweep < 0.0 {
+        y = -y
+        side = -1.0
+    } else {
+        side = 1.0
+    }
+    var quarters: usize = 0
+    if y == 0.0 {
+        quarters = 2
+    } else if x == 0.0 {
+        if y > 0.0 {
+            quarters = 1
+        } else {
+            quarters = 3
+        }
+    } else {
+        if y < 0.0 {
+            quarters = 2
+        }
+        if (x < 0.0) != (y < 0.0) {
+            quarters += 1
+        }
+    }
+    let turned = Matrix{
+        a: first.x,
+        b: first.y,
+        c: -first.y * side,
+        d: first.x * side,
+        e: 0.0,
+        f: 0.0,
+    }
+    let laid: Matrix = turned.then(place)
+    for i in 0..<quarters {
+        let q: Point = after.apply(laid.apply(AROUND[i * 2 + 1]))
+        let r: Point = after.apply(laid.apply(AROUND[i * 2 + 2]))
+        p->conic_to(q.x, q.y, r.x, r.y, QUARTER)
+    }
+    let end: Point = AROUND[quarters * 2]
+    let dot: f32 = end.x * x + end.y * y
+    if !(dot < 1.0) {
+        return
+    }
+    let weight: f32 = math::sqrt((1.0 + dot) / 2.0)
+    let bend: ?Point = Point{ x: end.x + x, y: end.y + y }.with_length(1.0 / weight)
+    if (
+        bend == null || (math::abs(bend.x - end.x) <= NEARLY && math::abs(bend.y - end.y) <= NEARLY)
+    ) {
+        return
+    }
+    let q: Point = after.apply(laid.apply(bend))
+    let r: Point = after.apply(laid.apply(Point{ x: x, y: y }))
+    p->conic_to(q.x, q.y, r.x, r.y, weight)
+}
+
+fn unit_vector(angle: f32) Point {
+    let x: f32 = f32(math::cos(f64(angle)))
+    let y: f32 = f32(math::sin(f64(angle)))
+    return Point{ x: near_to_zero(x), y: near_to_zero(y) }
+}
+
+fn near_to_zero(x: f32) f32 {
+    if math::abs(x) <= NEARLY {
+        return 0.0
+    }
+    return x
+}
+
+// An arc of an ellipse from the last point to (x, y), as SVG's `A` states it: its radii, its
+// rotation in degrees, whether it is the longer way round, and whether it runs clockwise.
+pub fn (p: mut Path)->arc_to(
+    rx: f32,
+    ry: f32,
+    rotation: f32,
+    large: bool,
+    sweep: bool,
+    x: f32,
+    y: f32,
+) {
+    p->begin(0.0, 0.0)
+    let from: Point = p.last_point() ?? Point{ x: 0.0, y: 0.0 }
+    if rx == 0.0 || ry == 0.0 || (from.x == x && from.y == y) {
+        p->line_to(x, y)
+        return
+    }
+    var wide: f32 = math::abs(rx)
+    var high: f32 = math::abs(ry)
+    let back: Matrix = rotation_by(-rotation)
+    // Half the way between the ends, seen upright. Radii too short to span it grow.
+    let half: Point = back.apply(Point{ x: (from.x - x) * 0.5, y: (from.y - y) * 0.5 })
+    let needed: f32 = (half.x * half.x) / (wide * wide) + (half.y * half.y) / (high * high)
+    if needed > 1.0 {
+        let by: f32 = math::sqrt(needed)
+        wide *= by
+        high *= by
+    }
+    // The ends on a circle with a radius of 1.
+    let unit: Matrix = back.then(Matrix.scaling(1.0 / wide, 1.0 / high))
+    let first: Point = unit.apply(from)
+    let last: Point = unit.apply(Point{ x: x, y: y })
+    var way: Point = last - first
+    let short: f32 = way.x * way.x + way.y * way.y
+    var off: f32 = math::sqrt(math::max(1.0 / short - 0.25, 0.0))
+    if sweep == large {
+        off = -off
+    }
+    way = way.scaled(off)
+    let center = Point{ x: (first.x + last.x) * 0.5 - way.y, y: (first.y + last.y) * 0.5 + way.x }
+    let start: f32 = (first - center).angle_of()
+    var turn: f32 = (last - center).angle_of() - start
+    if turn < 0.0 && sweep {
+        turn += PI * 2.0
+    } else if turn > 0.0 && !sweep {
+        turn -= PI * 2.0
+    }
+    if math::abs(turn) < PI / 1.0e6 {
+        p->line_to(x, y)
+        return
+    }
+    let place: Matrix = Matrix.scaling(wide, high).then(rotation_by(rotation))
+    // A piece may be a little more than a quarter: up to a third of the circle.
+    let count: f32 = math::ceil(math::abs(turn / (2.0 * PI / 3.0)))
+    let step: f32 = turn / count
+    let reach: f32 = f32(math::tan(f64(0.5 * step)))
+    if !math::is_finite(reach) {
+        return
+    }
+    let weight: f32 = math::sqrt(0.5 + f32(math::cos(f64(step))) * 0.5)
+    // Quarters between whole numbers stay on them.
+    let whole_ones: bool = (
+        math::abs(PI / 2.0 - math::abs(step)) <= NEARLY
+        && is_whole(wide)
+        && is_whole(high)
+        && is_whole(x)
+        && is_whole(y)
+    )
+    var at: f32 = start
+    for i in 0..<u32(count) {
+        at += step
+        let end: Point = unit_vector(at)
+        let on_circle: Point = end + center
+        var q: Point = place.apply(
+            Point{ x: on_circle.x + reach * end.y, y: on_circle.y - reach * end.x },
+        )
+        var r: Point = place.apply(on_circle)
+        if whole_ones {
+            q = Point{ x: math::floor(q.x + 0.5), y: math::floor(q.y + 0.5) }
+            r = Point{ x: math::floor(r.x + 0.5), y: math::floor(r.y + 0.5) }
+        }
+        if i + 1 == u32(count) {
+            r = Point{ x: x, y: y }
+        }
+        p->conic_to(q.x, q.y, r.x, r.y, weight)
+    }
+}
+
+const PI: f32 = 3.1415927
+
+fn is_whole(x: f32) bool {
+    return x == math::floor(x)
+}
+
+fn (p: Point).angle_of() f32 {
+    return f32(math::atan2(f64(p.y), f64(p.x)))
+}
+
+// Clockwise, in degrees.
+fn rotation_by(degrees: f32) Matrix {
+    let way: Point = unit_vector(degrees * RADIANS)
+    return Matrix{ a: way.x, b: way.y, c: -way.y, d: way.x, e: 0.0, f: 0.0 }
+}

@@ -1,0 +1,428 @@
+import net::headers
+import net::http1
+import net::serve
+import net::url
+import std
+import std::net
+import std::testing
+import std::time
+
+fn get(address: String) Request {
+    let u: ?url::Url = url::Url.parse(address, null)
+    if u == null {
+        panic("bad URL ${address}")
+    }
+    return Request{ method: "GET", url: own u, headers: headers::Headers.new(), .. }
+}
+
+fn get_as(id: u64, address: String) Request {
+    var request: Request = get(address)
+    request.id = id
+    return request
+}
+
+// Answers every connection as the path asks, until `done`.
+fn world_server(listener: mut net::Listener, done: std::Stop, io: std::Io) !std::IoError {
+    let io_open: std::Io = io.until(done)
+    taskgroup (io_open) {
+        for {
+            let conn: net::Connection!std::IoError = listener->accept(io_open)
+            if conn.error != null {
+                return
+            }
+            spawn answer_all(own conn, io_open)
+        }
+    }
+}
+
+fn answer_all(conn: own net::Connection, io: std::Io) {
+    // A client that goes away is no failure here.
+    if answer_until_gone(own conn, io).error != null {}
+}
+
+fn answer_until_gone(conn: own net::Connection, io: std::Io) !std::IoError {
+    var c: serve::Conn = serve::Conn.over(own conn)
+    for {
+        let head: ?http1::RequestHead = try c->next(io)
+        if head == null {
+            return
+        }
+        let body: List<u8> = try c->read_all(1 << 20, io)
+        var h: headers::Headers = headers::Headers.new()
+        h->add("X-Method", head.method)
+        match head.target {
+            "/hello" => try c->respond(200, h, "hello", io)
+            "/echo" => try c->respond(200, h, body, io)
+            "/head" => {
+                var text = List<u8>.new()
+                head.headers.write(mut text)
+                try c->respond(200, h, text, io)
+            }
+            "/none" => try c->respond(204, h, "", io)
+            "/chunks" => {
+                try c->begin(200, h, null, io)
+                for piece in ["one ", "two ", "three"] {
+                    try c->write(piece, io)
+                    try time::sleep(1ms, io)
+                }
+                try c->finish(io)
+            }
+            "/close" => {
+                try c->write_raw("HTTP/1.1 200 OK\r\n\r\nuntil the end", io)
+                return
+            }
+            "/short" => {
+                try c->write_raw("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc", io)
+                return
+            }
+            "/cut" => {
+                try c->write_raw(
+                    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n",
+                    io,
+                )
+                return
+            }
+            // Says more than its length: with the body, or a while after it.
+            "/more" => {
+                try c->write_raw("HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\n", io)
+                try time::sleep(1ms, io)
+                try c->write_raw("abc and more", io)
+            }
+            "/later" => {
+                try c->write_raw("HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabc", io)
+                try time::sleep(1ms, io)
+                try c->write_raw(" and more", io)
+            }
+            "/half" => {
+                try c->write_raw("HTTP/1.1 200 OK\r\nX-One: 1\r\nX-Tw", io)
+                return
+            }
+            "/empty" => return
+            "/junk" => {
+                try c->write_raw("What is this?\r\n\r\n", io)
+                return
+            }
+            // All at once, and not what it says.
+            "/broken" => {
+                try c->write_raw(
+                    "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: 7\r\n\r\nno gzip",
+                    io,
+                )
+                return
+            }
+            "/hints" => {
+                try c->write_raw("HTTP/1.1 103 Early Hints\r\nLink: </a>\r\n\r\n", io)
+                try c->respond(200, h, "after", io)
+            }
+            // Answers, then closes without saying so: the next request finds a dead connection.
+            "/last" => {
+                try c->respond(200, h, "last", io)
+                return
+            }
+            "/never" => try time::sleep(3600s, io)
+            _ => try c->respond(404, h, "", io)
+        }
+    }
+}
+
+fn (pool: Pool).fetch_text(address: String, io: std::Io) String!Failure {
+    var e: Exchange = try pool.start(get(address), io)
+    var out = List<u8>.new()
+    for let piece = try pool.read(mut e, io) {
+        out->append(own piece)
+    }
+    return String.over(out).clone()
+}
+
+fn (pool: Pool).failure_at(address: String, io: std::Io) ?Failure {
+    return pool.fetch_text(address, io).error
+}
+
+// The length of a body on the wire, with the framing of chunks and without.
+fn (pool: Pool).sizes_at(address: String, io: std::Io) String!Failure {
+    var e: Exchange = try pool.start(get(address), io)
+    for let piece = try pool.read(mut e, io) {}
+    let end: ?Completion = e.completion.clone()
+    if end == null {
+        return "no end"
+    }
+    return "${end.encoded_bytes} ${end.content_bytes}"
+}
+
+test "bodies of every kind, on connections that are kept" (sim: testing::World) {
+    let io: std::Io = sim.io()
+    var listener: net::Listener = try net::Listener.open("app.test:80", io)
+    let pool: Pool = Pool.new()
+    let done = std::Stop.new()
+    taskgroup (io) {
+        try spawn world_server(mut listener, done, io)
+        testing::expect(try pool.fetch_text("http://app.test/hello", io) == "hello")
+        testing::expect(try pool.fetch_text("http://app.test/chunks", io) == "one two three")
+        testing::expect(try pool.fetch_text("http://app.test/none", io) == "")
+        testing::expect(try pool.sizes_at("http://app.test/hello", io) == "5 5")
+        // Three pieces with five bytes around each, and five at the end.
+        testing::expect(try pool.sizes_at("http://app.test/chunks", io) == "33 13")
+        testing::expect(try pool.sizes_at("http://app.test/close", io) == "13 13")
+        testing::expect(try pool.fetch_text("http://app.test/hints", io) == "after")
+        testing::expect(try pool.fetch_text("http://app.test/close", io) == "until the end")
+        testing::expect(
+            pool.fetch_text("http://app.test/short", io).error == Failure.LengthMismatch,
+        )
+        testing::expect(
+            pool.fetch_text("http://app.test/cut", io).error == Failure.IncompleteChunks,
+        )
+        testing::expect(pool.fetch_text("http://app.test/empty", io).error == Failure.EmptyResponse)
+        // A head without its end is a whole one, as in Chromium when nothing is encrypted.
+        testing::expect(try pool.fetch_text("http://app.test/half", io) == "")
+        testing::expect(
+            pool.fetch_text("http://app.test/junk", io).error == Failure.InvalidHttpResponse,
+        )
+        testing::expect(try pool.fetch_text("http://app.test/hello", io) == "hello")
+        done.request()
+    }
+}
+
+const WRITES: usize = 6
+
+// Answers once on each connection, ends its side without having said so, and reads on: how many
+// requests it got.
+fn count_all(listener: mut net::Listener, done: std::Stop, io: std::Io) u32 {
+    let io_open: std::Io = io.until(done)
+    var heard = List<u8>.new()
+    var buffer = List<u8>.filled(4096, 0)
+    for {
+        let conn: net::Connection!std::IoError = listener->accept(io_open)
+        if conn.error != null {
+            break
+        }
+        let halves: net::Halves = (own conn).split()
+        var reader: net::ReadHalf = own halves.reader
+        var writer: ?net::WriteHalf = own halves.writer
+        for {
+            let got: ?[]u8!std::IoError = reader->read(mut buffer, io_open)
+            if got.error != null || got == null {
+                break
+            }
+            heard->append(got)
+            if writer != null {
+                if (
+                    writer->write(
+                        "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok".bytes(),
+                        io,
+                    ).error
+                    != null
+                ) {}
+                writer = null
+            }
+        }
+    }
+    var times: u32 = 0
+    for line in String.over(heard).split("\r\n") {
+        if line.starts_with("POST /") {
+            times += 1
+        }
+    }
+    return times
+}
+
+// With real threads: the simulated world draws lots for who goes first, and the look at a
+// connection counts on its thread's start.
+test "what changes things reaches a server once" (io: std::Io) {
+    var listener: net::Listener = try net::Listener.open("127.0.0.1:0", io)
+    let port: u16 = listener.port()
+    let pool: Pool = Pool.new()
+    let done = std::Stop.new()
+    let times: u32
+    taskgroup (io) {
+        times = spawn count_all(mut listener, done, io)
+        for _ in 0..<WRITES {
+            var request: Request = get("http://127.0.0.1:${port}/x")
+            request.method = "POST"
+            var e: Exchange = try pool.start(request, io)
+            for let piece = try pool.read(mut e, io) {}
+            // Its end arrives.
+            try time::sleep(5ms, io)
+        }
+        done.request()
+    }
+    // It was 11 without the look; a machine under load may let one through.
+    testing::expect(usize(times) <= WRITES + 1)
+}
+
+// Answers `/hello`, hangs up on everything else, and counts how often that came. One connection
+// after the other.
+fn count_hung_up(listener: mut net::Listener, done: std::Stop, io: std::Io) u32 {
+    let io_open: std::Io = io.until(done)
+    var times: u32 = 0
+    for {
+        let conn: net::Connection!std::IoError = listener->accept(io_open)
+        if conn.error != null {
+            return times
+        }
+        var c: serve::Conn = serve::Conn.over(own conn)
+        for {
+            let head: ?http1::RequestHead!std::IoError = c->next(io_open)
+            if head.error != null || head == null {
+                break
+            }
+            if head.target != "/hello" {
+                times += 1
+                break
+            }
+            if c->respond(200, headers::Headers.new(), "hello", io_open).error != null {
+                break
+            }
+        }
+    }
+}
+
+test "a request that a kept connection drops comes again, unless it is sent once" (
+    sim: testing::World,
+) {
+    let io: std::Io = sim.io()
+    for is_sent_once in [false, true] {
+        var listener: net::Listener = try net::Listener.open("app.test:80", io)
+        let pool: Pool = Pool.new()
+        let done = std::Stop.new()
+        let times: u32
+        taskgroup (io) {
+            times = spawn count_hung_up(mut listener, done, io)
+            testing::expect(try pool.fetch_text("http://app.test/hello", io) == "hello")
+            var request: Request = get("http://app.test/x")
+            request.is_sent_once = is_sent_once
+            testing::expect(pool.start(request, io).error == Failure.EmptyResponse)
+            // The next one finds a place, and a connection that works.
+            testing::expect(try pool.fetch_text("http://app.test/hello", io) == "hello")
+            done.request()
+        }
+        let expected: u32
+        if is_sent_once {
+            expected = 1
+        } else {
+            expected = 2
+        }
+        testing::expect(times == expected)
+    }
+}
+
+test "what a server says after the end of a body is not the next answer" (sim: testing::World) {
+    let io: std::Io = sim.io()
+    var listener: net::Listener = try net::Listener.open("app.test:80", io)
+    let pool: Pool = Pool.new()
+    let done = std::Stop.new()
+    taskgroup (io) {
+        try spawn world_server(mut listener, done, io)
+        testing::expect(try pool.fetch_text("http://app.test/more", io) == "abc")
+        lock pool.state {
+            testing::expect(pool.state.groups.at("http:app.test").idle.len() == 0)
+        }
+        testing::expect(try pool.fetch_text("http://app.test/hello", io) == "hello")
+        testing::expect(try pool.fetch_text("http://app.test/later", io) == "abc")
+        try time::sleep(5ms, io)
+        testing::expect(try pool.fetch_text("http://app.test/hello", io) == "hello")
+        done.request()
+    }
+}
+
+test "a dead connection is replaced, six at most are open, a stop ends the wait" (
+    sim: testing::World,
+) {
+    let io: std::Io = sim.io()
+    var listener: net::Listener = try net::Listener.open("app.test:80", io)
+    let pool: Pool = Pool.new()
+    let done = std::Stop.new()
+    var failures = List<?Failure>.new()
+    taskgroup (io) {
+        try spawn world_server(mut listener, done, io)
+        testing::expect(try pool.fetch_text("http://app.test/last", io) == "last")
+        testing::expect(try pool.fetch_text("http://app.test/hello", io) == "hello")
+        taskgroup (io) {
+            for _ in 0..<20 {
+                failures->push(spawn pool.failure_at("http://app.test/chunks", io))
+            }
+        }
+        for failure in failures {
+            testing::expect(failure == null)
+        }
+        lock pool.state {
+            testing::expect(pool.state.groups.at("http:app.test").idle.len() <= 6)
+            testing::expect(pool.state.groups.at("http:app.test").taken == 0)
+        }
+        let slow: String!Failure = pool.fetch_text("http://app.test/never", io.within(50ms))
+        testing::expect(slow.error == Failure.TimedOut)
+        lock pool.state {
+            testing::expect(pool.state.groups.at("http:app.test").taken == 0)
+        }
+        done.request()
+    }
+}
+
+test "nobody there" (sim: testing::World) {
+    let io: std::Io = sim.io()
+    let pool: Pool = Pool.new()
+    testing::expect(pool.fetch_text("http://localhost:1/", io).error == Failure.ConnectionRefused)
+    testing::expect(pool.fetch_text("http://gone.test/", io).error == Failure.NameNotResolved)
+}
+
+fn one_end_for_each(io: std::Io) !std::IoError {
+    var listener: net::Listener = try net::Listener.open("app.test:80", io)
+    let pool: Pool = Pool.new()
+    let done = std::Stop.new()
+    let stop = std::Stop.new()
+    let line = std::Channel<Event>.new(16)
+    let events: std::Receiver<Event> = own line.receiver
+    taskgroup (io) {
+        try spawn world_server(mut listener, done, io)
+        let paths: [_]String = ["/hello", "/chunks", "/short", "/never", "/broken"]
+        for i, path in paths {
+            let request: Request = get_as(u64(i) + 1, "http://app.test${path}")
+            let sender: std::Sender<Event> = line.sender.clone()
+            let follows: std::Stop = stop.after(0s)
+            spawn pool.run_request(own request, own follows, own sender, io)
+        }
+        (own line.sender).close()
+        var ends = [6]usize.filled(0)
+        var body = ""
+        for let event = events.receive(io) {
+            let id = usize(event.id())
+            match event {
+                Event.Responded => {
+                    if id == 1 {
+                        testing::expect(String.over(event.body) == "hello")
+                    }
+                    if event.end != null {
+                        ends[id] += 1
+                    }
+                }
+                Event.Data => {
+                    if id == 2 {
+                        body->append(String.over(event.bytes))
+                    }
+                    if event.end != null {
+                        ends[id] += 1
+                    }
+                }
+                Event.Failed => {
+                    ends[id] += 1
+                    if id == 3 {
+                        testing::expect(event.failure == Failure.LengthMismatch)
+                    } else if id == 5 {
+                        testing::expect(event.failure == Failure.BadEncoding)
+                    } else {
+                        testing::expect(event.failure == Failure.Aborted)
+                    }
+                }
+                _ => {}
+            }
+            if ends[1] + ends[2] + ends[3] + ends[5] == 4 {
+                stop.request()
+            }
+        }
+        testing::expect(ends == [0, 1, 1, 1, 1, 1])
+        done.request()
+    }
+}
+
+test "events: one end for each request" (sim: testing::World) {
+    try one_end_for_each(sim.io())
+}

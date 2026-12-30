@@ -1,0 +1,15 @@
+before	plain 0,0,0,0 | group 0,0,0,0 | whole 0,0,0,0 | none 0,0,0,0 | full 0,0,0,0 | missing 0,0,0,0 | page 0,0,0,0 | data 0,0,0,0 | away 0,0,0,0
+after	plain 8,8,32,32 | group 0,0,30,47 | whole 0,0,30,47 | none 0,0,0,0 | full 2,2,20,20 | missing 0,0,0,0 | page 0,0,0,0 | data 0,0,0,0 | away 0,0,0,0
+heard	error away false | error data false | error missing false | error page false | load full false | load group false | load none false | load plain false | load whole false
+entries	/missing.svg#a,other,0 | /sprite.svg#plain,other,200 | http://127.0.0.1:1/x.svg#a,other,0
+changes	[\"elsewhere in it 0,0,30,47\",\"xlink beside href 0,0,30,47\",\"xlink alone 2,2,20,20\",\"of the page 0,0,3,4\",\"of the page by its name 0,0,3,4\",\"empty 0,0,0,0\",\"back 2,2,20,20\"]
+changing	load plain false
+late	2,2,20,20 
+later	error missed false | load late false | load nobody false
+seen	null,null,0,null,undefined,true
+markup	2,2,20,20
+copy	2,2,20,20
+template	2,2,20,20
+imported	2,2,20,20
+shadow	2,2,20,20
+styled	2,2,20,20

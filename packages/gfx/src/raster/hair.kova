@@ -1,0 +1,275 @@
+// Paths as the short lines that strokes without width are drawn with.
+
+import std::math
+
+pub struct Segment {
+    pub from: Point,
+    pub to: Point,
+}
+
+// The lines of a path that is in px, longer at their ends where the cap asks for it.
+pub fn (path: Path).segments(cap: Cap) List<Segment> {
+    var out = List<Segment>.new()
+    var start = Point{ x: 0.0, y: 0.0 }
+    var last: Point = start
+    var at: usize = 0
+    var conic: usize = 0
+    var fresh: bool = true
+    for i, verb in path.verbs {
+        if verb == Verb.Move {
+            start = path.points[at]
+            last = start
+            at += 1
+            fresh = true
+            continue
+        }
+        let ends: bool = (
+            i + 1 == path.verbs.len()
+            || path.verbs[i + 1] == Verb.Move
+            || path.verbs[i + 1] == Verb.Close
+        )
+        var bend = Bend{ p: [last, start, start, start], kind: Verb.Line, weight: 1.0 }
+        if verb != Verb.Close {
+            bend.kind = verb
+            for k in 0..<verb.points() {
+                bend.p[k + 1] = path.points[at + k]
+            }
+            at += verb.points()
+            if verb == Verb.Conic {
+                bend.weight = path.weights[conic]
+                conic += 1
+            }
+        }
+        if cap != Cap.Butt && (verb != Verb.Close || fresh) {
+            bend->extend(cap, fresh, ends)
+        }
+        if fresh && verb != Verb.Close {
+            // Closing leads to where the line really began.
+            start = bend.p[0]
+        }
+        last = bend.last()
+        fresh = false
+        bend.hairs(mut out)
+    }
+    return out
+}
+
+fn (v: Verb).points() usize {
+    match v {
+        Verb.Move => return 1
+        Verb.Line => return 1
+        Verb.Quad => return 2
+        Verb.Conic => return 2
+        Verb.Cubic => return 3
+        Verb.Close => return 0
+    }
+}
+
+fn (b: mut Bend)->extend(cap: Cap, first: bool, last: bool) {
+    let count: usize = b.kind.points() + 1
+    // A round end of a line this thin counts for as much as its area.
+    let by: f32
+    if cap == Cap.Round {
+        by = f32(math::PI) / 8.0
+    } else {
+        by = 0.5
+    }
+    if first {
+        var other: usize = 1
+        for other < count - 1 && b.p[other] == b.p[0] {
+            other += 1
+        }
+        let way: Point = (b.p[0] - b.p[other]).with_length(by) ?? Point{ x: by, y: 0.0 }
+        if b.p[other] == b.p[0] {
+            other = 1
+        }
+        let from: Point = b.p[0]
+        for i in 0..<other {
+            if b.p[i] == from {
+                b.p[i] = b.p[i] + way
+            }
+        }
+    }
+    if last {
+        let end: usize = count - 1
+        var other: usize = end - 1
+        for other > 0 && b.p[other] == b.p[end] {
+            other -= 1
+        }
+        let way: Point = (b.p[end] - b.p[other]).with_length(by) ?? Point{ x: -by, y: 0.0 }
+        if b.p[other] == b.p[end] {
+            other = end - 1
+        }
+        for i in (other + 1)..<count {
+            b.p[i] = b.p[i] + way
+        }
+    }
+}
+
+fn (b: Bend).hairs(out: mut List<Segment>) {
+    match b.kind {
+        Verb.Line => out->push(Segment{ from: b.p[0], to: b.p[1] })
+        Verb.Quad => b.lines(b.hair_steps(), mut out)
+        Verb.Conic => {
+            var pieces = List<Bend>.new()
+            b.as_quads(b.quad_depth(), mut pieces)
+            for q in pieces {
+                q.lines(q.hair_steps(), mut out)
+            }
+        }
+        _ => {
+            if b.is_gentle() {
+                b.lines(b.hair_steps(), mut out)
+                return
+            }
+            let places: Places = b.sharp_places()
+            var rest: Bend = b
+            var from: f32 = 0.0
+            for i in 0..<places.count {
+                let t: f32 = places.at[i]
+                if t <= from || t >= 1.0 {
+                    continue
+                }
+                let parts: Pieces = rest.split((t - from) / (1.0 - from))
+                parts.first.lines(parts.first.hair_steps(), mut out)
+                rest = parts.second
+                from = t
+            }
+            rest.lines(rest.hair_steps(), mut out)
+        }
+    }
+}
+
+fn (b: Bend).lines(steps: usize, out: mut List<Segment>) {
+    var from: Point = b.p[0]
+    for i in 1..<(steps + 1) {
+        let to: Point
+        if i == steps {
+            to = b.last()
+        } else {
+            to = b.point_at(f32(i) / f32(steps))
+        }
+        out->push(Segment{ from: from, to: to })
+        from = to
+    }
+}
+
+// How many lines make a curve look round.
+fn (b: Bend).hair_steps() usize {
+    if b.kind == Verb.Cubic {
+        let first: Point = b.p[1] - b.p[0].mix(b.p[3], 1.0 / 3.0)
+        let second: Point = b.p[2] - b.p[3].mix(b.p[0], 1.0 / 3.0)
+        let off: f32 = math::max(first.reach(), second.reach())
+        var limit: f32 = 0.125
+        var steps: usize = 1
+        for steps < 512 && off >= limit {
+            limit *= 4.0
+            steps *= 2
+        }
+        return steps
+    }
+    let off: Point = (b.p[0] + b.p[2]).scaled(0.5) - b.p[1]
+    let x: u32 = u32(math::min(math::ceil(math::abs(off.x)), 1.0e6))
+    let y: u32 = u32(math::min(math::ceil(math::abs(off.y)), 1.0e6))
+    let far: u32 = math::max(x, y) + math::min(x, y) / 2
+    var steps: usize = 1
+    var limit: u32 = 1
+    for steps < 32 && far >= limit {
+        limit *= 4
+        steps *= 2
+    }
+    return steps
+}
+
+// Whether the control points of a cubic lie between its ends, so that even steps do.
+fn (b: Bend).is_gentle() bool {
+    let across: Point = b.p[3] - b.p[0]
+    return (
+        (b.p[1] - b.p[0]).dot(across) >= 0.0
+        && (b.p[2] - b.p[0]).dot(across) >= 0.0
+        && (b.p[1] - b.p[3]).dot(across) <= 0.0
+        && (b.p[2] - b.p[3]).dot(across) <= 0.0
+    )
+}
+
+// How often a conic is halved until quadratic curves are within a quarter of a px of it.
+fn (b: Bend).quad_depth() u32 {
+    let a: f32 = b.weight - 1.0
+    let off: Point = (b.p[0] - b.p[1].scaled(2.0) + b.p[2]).scaled(a / (4.0 * (2.0 + a)))
+    var error: f32 = math::sqrt(off.dot(off))
+    var depth: u32 = 0
+    for depth < 5 && error > 0.25 {
+        error *= 0.25
+        depth += 1
+    }
+    return depth
+}
+
+fn (b: Bend).as_quads(depth: u32, out: mut List<Bend>) {
+    if depth == 0 {
+        out->push(Bend{ p: b.p, kind: Verb.Quad, weight: 1.0 })
+        return
+    }
+    let halves: Pieces = b.split(0.5)
+    halves.first.as_quads(depth - 1, mut out)
+    halves.second.as_quads(depth - 1, mut out)
+}
+
+// What of the line lies within a rectangle, cut as Skia cuts; null when nothing does.
+pub fn (s: Segment).within(box: Rect) ?Segment {
+    let a: Point = s.from
+    let b: Point = s.to
+    if (
+        !(math::max(a.x, b.x) >= box.left)
+        || !(math::min(a.x, b.x) <= box.right)
+        || !(math::max(a.y, b.y) >= box.top)
+        || !(math::min(a.y, b.y) <= box.bottom)
+    ) {
+        return null
+    }
+    var p: [2]Point = [a, b]
+    let upper: usize
+    if a.y < b.y {
+        upper = 0
+    } else {
+        upper = 1
+    }
+    if p[upper].y < box.top {
+        p[upper] = Point{ x: s.x_at(box.top), y: box.top }
+    }
+    if p[1 - upper].y > box.bottom {
+        p[1 - upper] = Point{ x: s.x_at(box.bottom), y: box.bottom }
+    }
+    let near: usize
+    if p[0].x < p[1].x {
+        near = 0
+    } else {
+        near = 1
+    }
+    if p[1 - near].x < box.left || p[near].x > box.right {
+        return null
+    }
+    if p[near].x < box.left {
+        p[near] = Point{ x: box.left, y: s.y_at(box.left) }
+    }
+    if p[1 - near].x > box.right {
+        p[1 - near] = Point{ x: box.right, y: s.y_at(box.right) }
+    }
+    return Segment{ from: p[0], to: p[1] }
+}
+
+fn (s: Segment).x_at(y: f32) f32 {
+    let high: f64 = f64(s.to.y) - f64(s.from.y)
+    if math::abs(high) <= f64(NEARLY_ZERO) {
+        return (s.from.x + s.to.x) / 2.0
+    }
+    return f32(f64(s.from.x) + (f64(y) - f64(s.from.y)) * (f64(s.to.x) - f64(s.from.x)) / high)
+}
+
+fn (s: Segment).y_at(x: f32) f32 {
+    let wide: f64 = f64(s.to.x) - f64(s.from.x)
+    if math::abs(wide) <= f64(NEARLY_ZERO) {
+        return (s.from.y + s.to.y) / 2.0
+    }
+    return f32(f64(s.from.y) + (f64(x) - f64(s.from.x)) * (f64(s.to.y) - f64(s.from.y)) / wide)
+}

@@ -1,0 +1,81 @@
+import jsvm
+import jslib
+import std::testing
+
+fn (s: mut Stage)->console_lines() String {
+    var out = ""
+    for event in s.tab->take_events() {
+        match event {
+            PageEvent.Console => out->append("${event.kind} ${event.url}: ${event.text}\n")
+            _ => {}
+        }
+    }
+    return out
+}
+
+test "the console hears of files that didn't come" {
+    var s = Stage.at("http://localhost:5200/")
+    let address: jsvm::Value = s->text("/x")
+    s->run("fetch", [address])
+    s->answers(s->asked()[0].id, 404, [])
+    let refused: jsvm::Value = s->run("fetch", [address])
+    s.tab->finish(IoEvent.Failed{ id: s->asked()[0].id, text: "net::ERR_CONNECTION_REFUSED" })
+    s->rejected(refused)
+    let barred: jsvm::Value = s->run("fetch", [address])
+    s.tab->finish(IoEvent.Failed{ id: s->asked()[0].id, text: "net::ERR_FAILED\nAccess barred" })
+    s->rejected(barred)
+    let stopped: jsvm::Value = s->run("fetch", [address])
+    s.tab->finish(IoEvent.Failed{ id: s->asked()[0].id, text: "net::ERR_ABORTED" })
+    s->rejected(stopped)
+    let told: String = s->console_lines()
+    testing::expect(
+        told.contains("Failed to load resource: the server responded with a status of 404 ("),
+    )
+    testing::expect(
+        told.contains(
+            "error http://localhost:5200/x: Failed to load resource: net::ERR_CONNECTION_REFUSED\n",
+        ),
+    )
+    testing::expect(
+        told.contains(
+            "Access barred\nerror http://localhost:5200/x: Failed to load resource: net::ERR_FAILED\n",
+        ),
+    )
+    testing::expect(!told.contains("ERR_ABORTED"))
+}
+
+// Nobody looks at the page, and still its styles do what they say.
+test "styles nobody asks for begin their motions and load their files" {
+    let template: Tab = Tab.template(jslib::template())
+    var tab: Tab = template.open(TabOptions{ .. })
+    tab->set_content(tab.page.frame, """
+        <style>.t { transition: opacity 20ms } .off { opacity: 0 }</style><p class=t>one</p><script>
+        var seen = ''; for (const kind of ['transitionrun', 'transitionend'])
+        addEventListener(kind, (event) => { seen += event.type + ' ' })</script>
+        """)
+    // Far from the machine's own time, which would count too: `Clock.set`.
+    var now: f64 = tab.page.clock.origin + 60000.0
+    for step in 0..<8 {
+        now += 16.0
+        tab->run_tasks(template, now)
+        tab->render(now)
+        if step == 1 {
+            let ran: jsvm::Value!jsvm::Thrown = tab.vm->evaluate(
+                mut tab.page,
+                "document.querySelector('p').className = 't off'; document.body.style.backgroundImage = 'url(http://a.test/b.png)'",
+                "",
+            )
+            testing::expect(ran.error == null)
+        }
+    }
+    let seen: jsvm::Value!jsvm::Thrown = tab.vm->evaluate(mut tab.page, "seen", "")
+    testing::expect(seen.error == null && tab.vm.text(seen) == "transitionrun transitionend ")
+    var files: usize = 0
+    for it in tab->take_io() {
+        match it {
+            IoRequest.Fetch => files += 1
+            _ => {}
+        }
+    }
+    testing::expect(files == 1)
+}

@@ -1,0 +1,184 @@
+// What an outline goes around: Blink's `PhysicalBoxFragment::AddOutlineRects`.
+
+import css
+import dom::names
+import gfx::raster
+import layout
+import std::math
+
+struct Outlined {
+    // The one with the outline, and the transform that `rects` are in.
+    owner: layout::BoxId,
+    transform: u32,
+    // The browser's own ring goes around all that sticks out of a box, that of a link also around
+    // what isn't in the flow.
+    all: bool,
+    link: bool,
+    rects: List<layout::Rect>,
+}
+
+fn (r: Recorder).outlined(page: Page, s: css::Style, b: layout::BoxId) Outlined {
+    let node: u32 = page.layout.tree.boxes[usize(b)].node
+    let all: bool = s.outline_style == css::BorderStyle.Auto
+    var out = Outlined{
+        owner: b,
+        transform: r.places[usize(b)].transform,
+        all: all,
+        link: all && node != 0 && page.dom.node(node).name == names::TAG_A,
+        rects: List<layout::Rect>.new(),
+    }
+    if page.layout.tree.kind(b) == layout::BoxKind.Inline {
+        r.outline_inline(page, b, mut out)
+    } else {
+        r.outline_box(page, b, mut out)
+    }
+    if out.link {
+        r.outline_placed(page, b, mut out)
+    }
+    return out
+}
+
+fn (r: Recorder).add_outlined(box: layout::Rect, transform: u32, out: mut Outlined) {
+    if transform == out.transform {
+        out.rects->push(box)
+        return
+    }
+    let m: raster::Matrix = flattened(r.list.matrix_within(transform, out.transform, 1.0))
+    let there: raster::Rect = rect_of_box(box).mapped(m)
+    let x: i32 = layout::lu(there.left)
+    let y: i32 = layout::lu(there.top)
+    out.rects->push(
+        layout::Rect{ x: x, y: y, w: layout::lu(there.right) - x, h: layout::lu(there.bottom) - y },
+    )
+}
+
+fn rect_of_box(box: layout::Rect) raster::Rect {
+    return raster::Rect{
+        left: px(box.x),
+        top: px(box.y),
+        right: px(box.x + box.w),
+        bottom: px(box.y + box.h),
+    }
+}
+
+// A box and, for a ring, all in it unless it cuts that.
+fn (r: Recorder).outline_box(page: Page, b: layout::BoxId, out: mut Outlined) {
+    let l: layout::Layout = page.layout
+    let kind: layout::BoxKind = l.tree.kind(b)
+    if !is_geometric(kind) || !l.work.is_laid_out(b) {
+        return
+    }
+    let at: Place = r.places[usize(b)]
+    let part: layout::Part = l.tree.part(b)
+    if part != layout::Part.Anonymous && part != layout::Part.BlockInInline {
+        r.add_outlined(page.place_box(at, b), at.transform, mut out)
+    }
+    let s: layout::BoxStyle = l.tree.style(b)
+    let cuts: bool = (
+        paints_own_style(l.tree, b)
+        && (s.overflow_x != css::Overflow.Visible || s.overflow_y != css::Overflow.Visible)
+    )
+    if !out.all || cuts || kind == layout::BoxKind.Replaced || l.tree.has(b, layout::LOCKED) {
+        return
+    }
+    if l.tree.has(b, layout::INLINE_CHILDREN) {
+        let set: layout::LineSet = l.line_set(b)
+        r.outline_fragments(page, b, 1, u32(set.fragments.len()), mut out)
+    }
+    r.outline_children(page, b, mut out)
+}
+
+// The blocks and floats in a box or inline box; what stands in lines is found there.
+fn (r: Recorder).outline_children(page: Page, b: layout::BoxId, out: mut Outlined) {
+    let l: layout::Layout = page.layout
+    var child: layout::BoxId = l.tree.first(b)
+    for child != 0 {
+        let c: layout::BoxId = child
+        child = l.tree.next(child)
+        if l.tree.is_out_of_flow(c) || l.tree.has(c, layout::OUTSIDE_MARKER) {
+            continue
+        }
+        if l.tree.kind(c) == layout::BoxKind.Inline {
+            r.outline_children(page, c, mut out)
+        } else if l.tree.is_floating(c) || !l.tree.has(c, layout::INLINE_LEVEL) {
+            r.outline_box(page, c, mut out)
+        }
+    }
+}
+
+// All parts of an inline box, and what is in them.
+fn (r: Recorder).outline_inline(page: Page, b: layout::BoxId, out: mut Outlined) {
+    let l: layout::Layout = page.layout
+    let root: layout::BoxId = l.tree.line_root(b)
+    let set: layout::LineSet = l.line_set(root)
+    let at: Place = r.places[usize(b)]
+    var f: u32 = l.work.first_fragment[usize(b)]
+    for f != 0 {
+        let one: layout::Fragment = set.fragments[usize(f)]
+        if (one.w > 0 || one.h > 0) && (one.flags & layout::FRAGMENT_UNPAINTED) == 0 {
+            let box = layout::Rect{ x: at.x + one.x, y: at.y + one.y, w: one.w, h: one.h }
+            r.add_outlined(box, at.transform, mut out)
+        }
+        r.outline_fragments(page, root, f + 1, f + 1 + one.inside, mut out)
+        f = one.next
+    }
+}
+
+// What stands in lines. Of an inline box that isn't a layer only the boxes in it count, not its
+// texts.
+fn (r: Recorder).outline_fragments(
+    page: Page,
+    root: layout::BoxId,
+    from: u32,
+    end: u32,
+    out: mut Outlined,
+) {
+    let set: layout::LineSet = page.layout.line_set(root)
+    let at: Place = r.places[usize(root)]
+    var texts_from: u32 = from
+    for i in from..<end {
+        let f: layout::Fragment = set.fragments[usize(i)]
+        match f.kind {
+            layout::FragmentKind.Box => {
+                if page.is_layer(f.box) {
+                    let there: Place = r.places[usize(f.box)]
+                    if f.w > 0 || f.h > 0 {
+                        let box = layout::Rect{ x: there.x + f.x, y: there.y + f.y, w: f.w, h: f.h }
+                        r.add_outlined(box, there.transform, mut out)
+                    }
+                } else {
+                    texts_from = math::max(texts_from, i + 1 + f.inside)
+                }
+            }
+            layout::FragmentKind.Atomic, layout::FragmentKind.BlockInside => {
+                r.outline_box(page, f.box, mut out)
+            }
+            _ => {
+                if out.all && i >= texts_from {
+                    let box = layout::Rect{
+                        x: at.inner_x + f.x,
+                        y: at.inner_y + f.y,
+                        w: f.w,
+                        h: f.h,
+                    }
+                    r.add_outlined(box, at.inner_transform, mut out)
+                }
+            }
+        }
+    }
+}
+
+// What is placed by the box itself, however deep it stands.
+fn (r: Recorder).outline_placed(page: Page, b: layout::BoxId, out: mut Outlined) {
+    let l: layout::Layout = page.layout
+    var child: layout::BoxId = l.tree.first(b)
+    for child != 0 {
+        let c: layout::BoxId = child
+        child = l.tree.next(child)
+        if l.tree.is_out_of_flow(c) && l.work.geo[usize(c)].container == out.owner {
+            r.outline_box(page, c, mut out)
+        } else {
+            r.outline_placed(page, c, mut out)
+        }
+    }
+}

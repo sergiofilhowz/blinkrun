@@ -1,0 +1,680 @@
+// Lays out pages that `dump.mjs` described and compares every element's rects with Chromium's.
+//
+// Usage: compare [--show] [--tree] [--from <n>] [--fonts <dir>] [--root <dir of the pages>] <dump>
+// ...
+//        compare --list <file with a dump per line> ...
+//        compare --cascade [--dumps <dir of the dumps>] ...   styles the pages itself (see `cascade.kova`)
+// One line per page: `ok`, `bad` with how many elements differ, or `skip` for pages Chromium couldn't show. A page that
+// stops the program is the one after the last line written: `compare.sh` goes on with the next.
+
+import css
+import dom
+import dom::names
+import gfx
+import layout
+import std
+import std::fs
+import std::math
+import std::stdout
+
+struct Expected {
+    node: dom::NodeId,
+    rect: [4]f64,
+    rects: List<[4]f64>,
+    box: [10]i32,
+    // Its scroll offset.
+    scrolled: [2]f64,
+}
+
+struct Page implements layout::StyleSource {
+    dom: dom::Dom,
+    document: dom::NodeId,
+    values: css::StyleTables,
+    styles: List<css::Style>,
+    // Where the styles of the file are among `styles`.
+    given: List<u32>,
+    // By node: the element's style and its pseudo-elements'.
+    ids: Map<dom::NodeId, [7]u32>,
+    contents: layout::Contents,
+    expected: List<Expected>,
+    parts: List<ExpectedPart>,
+    // Whether the dump tells of parts at all.
+    tells_parts: bool,
+    width: f32,
+    height: f32,
+    fonts: List<PageFont>,
+    unread: Set<String>,
+    // With `--cascade`.
+    engine: ?Styled,
+}
+
+struct PageFont {
+    family: String,
+    weight: String,
+    style: String,
+    path: String,
+}
+
+// The file knows of no copies: what a `use` element shows looks as in the document.
+pub fn (p: Page).copy_of(within: u32, user: dom::NodeId) u32 {
+    if p.engine != null {
+        return p.engine.copy_of(within, user)
+    }
+    return 1
+}
+
+pub fn (p: Page).style_in(copy: u32, node: dom::NodeId) css::StyleId {
+    if copy != 0 && p.engine != null {
+        return p.engine.style_in(copy, node)
+    }
+    return p.style_of(node)
+}
+
+pub fn (p: Page).style_of(node: dom::NodeId) css::StyleId {
+    let ids: ?[7]u32 = p.ids.get(node)
+    if ids == null {
+        return 0
+    }
+    return ids[0]
+}
+
+pub fn (p: Page).pseudo_of(node: dom::NodeId, which: layout::Pseudo) css::StyleId {
+    let ids: ?[7]u32 = p.ids.get(node)
+    if ids == null {
+        return 0
+    }
+    match which {
+        layout::Pseudo.Before => return ids[1]
+        layout::Pseudo.After => return ids[2]
+        layout::Pseudo.Marker => return ids[3]
+        layout::Pseudo.Placeholder => return ids[4]
+        layout::Pseudo.FileButton => return ids[5]
+        layout::Pseudo.FirstLetter => return ids[6]
+        _ => return 0
+    }
+}
+
+pub fn (p: Page).style(id: css::StyleId) css::Style in p {
+    if p.engine != null {
+        return p.engine.style(id)
+    }
+    return p.styles[usize(id)]
+}
+
+pub fn (p: Page).tables() css::StyleTables in p {
+    if p.engine != null {
+        return p.engine.tables()
+    }
+    return p.values
+}
+
+// The styles of the cascade, in place of the ones of the file.
+fn (p: mut Page)->take_styles(styled: own Styled) {
+    p.ids->clear()
+    for e in p.expected {
+        let id: css::StyleId = styled.engine.style_id(e.node)
+        if id != 0 {
+            p.ids->put(e.node, [id, 0, 0, 0, 0, 0, 0])
+        }
+    }
+    p.engine = own styled
+}
+
+struct Options {
+    show: bool,
+    tree: bool,
+    // Compare `scrollWidth` and `scrollHeight`, on pages whose rects are all right.
+    scroll: bool,
+    cascade: bool,
+    dumps: String,
+    root: String,
+    fonts: String,
+    files: List<String>,
+}
+
+fn main(args: []String, io: std::Io) u8!std::IoError {
+    var o = Options{
+        show: false,
+        tree: false,
+        scroll: false,
+        cascade: false,
+        dumps: "dumps/wpt",
+        root: ".suites/wpt",
+        fonts: "fonts",
+        files: List<String>.new(),
+    }
+    var from: usize = 0
+    var i: usize = 1
+    for i < args.len() {
+        let next: String = args.get(i + 1) ?? ""
+        match args[i] {
+            "--show" => o.show = true
+            "--tree" => o.tree = true
+            "--scroll" => o.scroll = true
+            "--cascade" => o.cascade = true
+            "--dumps" => {
+                o.dumps = next.clone()
+                i += 1
+            }
+            "--from" => {
+                from = usize.parse(next) ?? 0
+                i += 1
+            }
+            "--root" => {
+                o.root = next.clone()
+                i += 1
+            }
+            "--fonts" => {
+                o.fonts = next.clone()
+                i += 1
+            }
+            "--list" => {
+                let text: String = try read(next, io)
+                for line in text.split("\n") {
+                    if line != "" {
+                        o.files->push(line.clone())
+                    }
+                }
+                i += 1
+            }
+            _ => o.files->push(args[i].clone())
+        }
+        i += 1
+    }
+    var fonts: layout::Fonts = layout::Fonts.over(try gfx::FontSystem.open([o.fonts], io))
+    var bad: u32 = 0
+    for at in from..<o.files.len() {
+        let text: String = try read(o.files[at], io)
+        bad += u32(!(try o.check(text, o.files[at], mut fonts, io)))
+    }
+    return u8(bad != 0)
+}
+
+fn read(path: String, io: std::Io) String!std::IoError {
+    var file = try fs::FileReader.open(path, io)
+    return try file->read_all(256_000_000, io)
+}
+
+fn unescaped(cell: String) String {
+    if !cell.contains("\\") {
+        return cell.clone()
+    }
+    var out = ""
+    var i: usize = 0
+    for i < cell.len() {
+        if cell[i] == '\\' && i + 1 < cell.len() {
+            i += 1
+            match cell[i] {
+                't' => out->push('\t')
+                'n' => out->push('\n')
+                'r' => out->push('\r')
+                '0' => out->push(0)
+                _ => out->push(cell[i])
+            }
+        } else {
+            out->push(cell[i])
+        }
+        i += 1
+    }
+    return out
+}
+
+fn number(cell: String) f64 {
+    return f64.parse(cell) ?? 0.0
+}
+
+fn Page.read(text: String) Page {
+    var p = Page{
+        dom: dom::Dom.new(),
+        document: 0,
+        values: css::StyleTables.new(),
+        styles: List<css::Style>.new(),
+        given: List<u32>.new(),
+        ids: Map<dom::NodeId, [7]u32>.new(),
+        contents: layout::Contents.new(),
+        expected: List<Expected>.new(),
+        parts: List<ExpectedPart>.new(),
+        tells_parts: false,
+        width: 800.0,
+        height: 600.0,
+        fonts: List<PageFont>.new(),
+        unread: Set<String>.new(),
+        engine: null,
+    }
+    p.document = p.dom->create_document(true)
+    p.styles->push(p.values.initial_style())
+    p.given->push(0)
+    var open = List<dom::NodeId>.new()
+    open->push(p.document)
+    var cells = List<String>.new()
+    var current: usize = 0
+    for line in text.split("\n") {
+        cells->clear()
+        for cell in line.split("\t") {
+            cells->push(unescaped(cell))
+        }
+        let top: dom::NodeId = open[open.len() - 1]
+        match cells[0] {
+            "view" => {
+                p.width = f32(number(cells[1]))
+                p.height = f32(number(cells[2]))
+                p.tells_parts = cells.len() > 4
+                if cells[3] == "1" {
+                    p.dom.documents->put(
+                        p.document,
+                        dom::DocumentInfo{ html: true, quirks: dom::Quirks.Yes },
+                    )
+                }
+            }
+            "font" => {
+                p.fonts->push(
+                    PageFont{
+                        family: cells[1].clone(),
+                        weight: cells[2].clone(),
+                        style: cells[3].clone(),
+                        path: cells[5].clone(),
+                    },
+                )
+            }
+            "style" => p->read_style(cells)
+            "<" => {
+                let space: dom::Namespace
+                match cells[1] {
+                    "h" => space = dom::Namespace.Html
+                    "s" => space = dom::Namespace.Svg
+                    "m" => space = dom::Namespace.MathMl
+                    _ => space = dom::Namespace.Other
+                }
+                let name: dom::Atom = p.dom.atoms->intern(cells[2])
+                let node: dom::NodeId = p.dom->create_element(p.document, space, name)
+                p.dom->append(top, node)
+                open->push(node)
+                var ids: [7]u32 = [0, 0, 0, 0, 0, 0, 0]
+                ids[0] = p.given[usize(number(cells[3]))]
+                for k in 1..<7 {
+                    if cells.len() > 4 + k {
+                        ids[k] = p.given[usize(number(cells[4 + k]))]
+                    }
+                }
+                if cells[4] != p.display_of(ids[0]) && ids[0] != 0 {
+                    ids[0] = p->restyled(ids[0], cells[4])
+                }
+                p.ids->put(node, ids)
+                current = p.expected.len()
+                p.expected->push(
+                    Expected{
+                        node: node,
+                        rect: [0.0, 0.0, 0.0, 0.0],
+                        rects: List<[4]f64>.new(),
+                        box: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+                        scrolled: [0.0, 0.0],
+                    },
+                )
+            }
+            "@" => {
+                let name: dom::Atom = p.dom.atoms->intern(cells[1])
+                p.dom->set_attribute(top, name, cells[2].clone())
+            }
+            "r" => {
+                p.expected[current].rect = four(cells)
+                p.expected[current].rects->clear()
+                p.expected[current].rects->push(four(cells))
+            }
+            "n" => p.expected[current].rects->clear()
+            "z" => p.expected[current].scrolled = [number(cells[1]), number(cells[2])]
+            "c" => {
+                if (
+                    p.expected[current].rects.len() == 1
+                    && (p.expected[current].rects[0] == p.expected[current].rect)
+                ) {
+                    p.expected[current].rects->clear()
+                }
+                p.expected[current].rects->push(four(cells))
+            }
+            "v" => p.contents.values->put(top, cells[1].clone())
+            "p" => {
+                p.parts->push(
+                    ExpectedPart{ node: top, name: cells[1].clone(), rect: four(cells[1..]) },
+                )
+            }
+            "o" => {
+                for k in 0..<10 {
+                    p.expected[current].box[k] = i32(number(cells[1 + k]))
+                }
+            }
+            "i" => p.contents.naturals->put(top, natural(cells))
+            "picture" => p.contents.pictures->put(cells[1].clone(), natural(cells[1..]))
+            "b" => p.contents.broken->add(top)
+            "f" => p.contents.fallbacks->add(top)
+            "T" => {
+                let node: dom::NodeId = p.dom->create_text(p.document, cells[1].clone())
+                p.dom->append(top, node)
+            }
+            "#" => {
+                let info = dom::ShadowInfo{
+                    open: true,
+                    delegates_focus: false,
+                    manual_slots: false,
+                    clonable: false,
+                    serializable: false,
+                }
+                let root: ?dom::NodeId = p.dom->attach_shadow(top, info)
+                open->push(root ?? top)
+            }
+            ">" => open->pop()
+            _ => {}
+        }
+    }
+    p.dom->assign_slots(p.document)
+    return p
+}
+
+fn natural(cells: []String) layout::Natural {
+    if cells.len() < 5 {
+        return layout::Natural.px(f32(number(cells[1])), f32(number(cells[2])))
+    }
+    var out: layout::Natural = layout::Natural.px(f32(number(cells[3])), f32(number(cells[4])))
+    out.w = length_or_none(cells[1])
+    out.h = length_or_none(cells[2])
+    return out
+}
+
+fn length_or_none(cell: String) i32 {
+    if cell == "-" {
+        return layout::NONE
+    }
+    return layout::lu(f32(number(cell)))
+}
+
+fn four(cells: []String) [4]f64 {
+    return [number(cells[1]), number(cells[2]), number(cells[3]), number(cells[4])]
+}
+
+fn (p: Page).display_of(id: u32) String {
+    if id == 0 {
+        return ""
+    }
+    let s: css::Style = p.styles[usize(id)]
+    let value: css::Value = p.values.value_in(s, css::find_property("display"))
+    return p.values.value_text(value)
+}
+
+// The same style with the display the element would have had it been in the flow.
+fn (p: mut Page)->restyled(id: u32, display: String) u32 {
+    var s: css::Style = p.styles[usize(id)]
+    let wanted: css::Display = s.display
+    if !p.values->set_computed(mut s, "display", display) {
+        return id
+    }
+    s.original_display = s.display
+    s.display = wanted
+    p.styles->push(s)
+    return u32(p.styles.len() - 1)
+}
+
+fn (p: mut Page)->read_style(cells: []String) {
+    var s: css::Style = p.values.initial_style()
+    // The smallest size of fonts was taken into account by Chromium.
+    s.font_absolute = true
+    var i: usize = 1
+    for i + 1 < cells.len() {
+        if cells[i] == "bars" {
+            // `::-webkit-scrollbar`, which only our own cascade puts into the style.
+            var sizes = List<f32>.new()
+            for one in cells[i + 1].split(" ") {
+                sizes->push(f32.parse(one) ?? -1.0)
+            }
+            s.webkit_scrollbar_width = sizes[0]
+            s.webkit_scrollbar_height = sizes[1]
+            i += 2
+            continue
+        }
+        let value: String
+        if cells[i] == "font-size" {
+            value = precise(cells[i + 1])
+        } else {
+            value = cells[i + 1].clone()
+        }
+        if !p.values->set_computed(mut s, cells[i], value) {
+            p.unread->add("${cells[i]}: ${value}")
+        }
+        i += 2
+    }
+    s.original_display = s.display
+    if is_none(s.border_top_style) {
+        s.border_top_width = 0.0
+    }
+    if is_none(s.border_right_style) {
+        s.border_right_width = 0.0
+    }
+    if is_none(s.border_bottom_style) {
+        s.border_bottom_width = 0.0
+    }
+    if is_none(s.border_left_style) {
+        s.border_left_width = 0.0
+    }
+    p.styles->push(s)
+    p.given->push(u32(p.styles.len() - 1))
+}
+
+fn is_none(style: css::BorderStyle) bool {
+    return style == css::BorderStyle.None || style == css::BorderStyle.Hidden
+}
+
+// `getComputedStyle` writes six digits, too few for the thirds of a pixel that Chromium's own
+// controls have.
+fn precise(size: String) String {
+    let px: f64 = f64.parse(size[..<(size.len() - 2)]) ?? 0.0
+    let third: f64 = math::round(px * 3.0) / 3.0
+    if px != third && math::abs(px - third) < 0.0001 {
+        return "${third}px"
+    }
+    return size.clone()
+}
+
+fn weight_of(text: String) f32 {
+    match text {
+        "normal" => return 400.0
+        "bold" => return 700.0
+        _ => return f32.parse(text) ?? 400.0
+    }
+}
+
+fn (o: Options).check(
+    text: String,
+    name: String,
+    fonts: mut layout::Fonts,
+    io: std::Io,
+) bool!std::IoError {
+    if text.starts_with("failed") || text == "" {
+        try stdout::print("skip ${name}\n", io)
+        return true
+    }
+    var p: Page = Page.read(text)
+    try p.load_fonts(o, mut fonts, io)
+    var l: layout::Layout = layout::Layout.new()
+    if o.cascade {
+        var styled: Styled = try o.styled(mut p, name, io)
+        styled->lay_out(mut p, mut l, mut fonts)
+        p->take_styles(own styled)
+    } else {
+        l->update(p.dom, p.document, p, p.contents, mut fonts, p.width, p.height)
+    }
+    p.scroll(mut l)
+    var differing = ""
+    var wrong: u32 = p.count_wrong(l, o.show, mut differing)
+    if o.cascade && p.tells_parts {
+        wrong += p.count_wrong_parts(l, o.show, mut differing)
+    }
+    if wrong > 0 && !o.cascade {
+        // Whether Chromium wrote `counter(list-item)` once or again depends on how it got to read
+        // the page.
+        var again: layout::Layout = layout::Layout.new()
+        again.tree.recounted = true
+        again->update(p.dom, p.document, p, p.contents, mut fonts, p.width, p.height)
+        p.scroll(mut again)
+        var others = ""
+        let left: u32 = p.count_wrong(again, o.show, mut others)
+        if left < wrong {
+            wrong = left
+            differing = others.clone()
+            l = own again
+        }
+    }
+    var out = ""
+    if o.tree {
+        l.append_tree(mut out)
+    }
+    out->append(differing)
+    if o.show {
+        for u in p.unread.items() {
+            out->append("    unread ${u}\n")
+        }
+    }
+    let count: usize = p.expected.len()
+    if o.scroll {
+        if wrong > 0 {
+            try stdout::print("skip ${name}\n", io)
+            return true
+        }
+        for e in p.expected {
+            let ours: [2]i32 = p.scroll_size(l, e.node)
+            if ours[0] != e.box[8] || ours[1] != e.box[9] {
+                wrong += 1
+                if o.show {
+                    out->append(
+                        "    ${p.dom.name_text(e.node)}${p.mark(e.node)} scrolls ours ${ours[0]} ${ours[1]} theirs ${e.box[8]} ${e.box[9]}\n",
+                    )
+                }
+            }
+        }
+    }
+    if wrong == 0 {
+        try stdout::print("ok ${name}\n${out}", io)
+    } else {
+        try stdout::print("bad ${wrong}/${count} ${name}\n${out}", io)
+    }
+    return wrong == 0
+}
+
+// How many elements stand elsewhere than in Chromium, with a line for each when they are to be
+// shown.
+fn (p: Page).count_wrong(l: layout::Layout, shows: bool, out: mut String) u32 {
+    var wrong: u32 = 0
+    for e in p.expected {
+        if p.style_of(e.node) == 0 {
+            continue
+        }
+        let r: layout::Bounds = layout::Drawings{ layout: l, dom: p.dom }.bounding_rect(p, e.node)
+        let ours: [4]f64 = [r.x, r.y, r.w, r.h]
+        if close(ours, e.rect) {
+            continue
+        }
+        wrong += 1
+        if shows {
+            out->append(
+                "    ${p.dom.name_text(e.node)}${p.mark(e.node)} ours ${written(ours)} theirs ${written(e.rect)}\n",
+            )
+        }
+    }
+    return wrong
+}
+
+// Scrolls as the page did.
+fn (p: Page).scroll(l: mut layout::Layout) {
+    for e in p.expected {
+        if e.scrolled[0] != 0.0 || e.scrolled[1] != 0.0 {
+            var node: dom::NodeId = e.node
+            if p.is_scrolling_element(node) {
+                node = p.document
+            }
+            l->scroll_to(node, i32(e.scrolled[0] * 64.0), i32(e.scrolled[1] * 64.0))
+        }
+    }
+}
+
+// `document.scrollingElement`, which speaks for the viewport.
+fn (p: Page).is_scrolling_element(node: dom::NodeId) bool {
+    if p.dom.quirks(p.document) == dom::Quirks.Yes {
+        return p.dom.is_html(node, names::BODY)
+    }
+    return node == p.dom.document_element(p.document)
+}
+
+fn (p: Page).scroll_size(l: layout::Layout, node: dom::NodeId) [2]i32 {
+    var b: layout::BoxId = l.tree.box_of(node)
+    if p.is_scrolling_element(node) {
+        b = l.tree.root
+    }
+    let r: layout::ScrollRange = l.scroll_range(b)
+    return [r.w, r.h]
+}
+
+fn close(a: [4]f64, b: [4]f64) bool {
+    // Far out a float has steps wider than 1/64 px.
+    let far: f64 = math::max(math::abs(b[0]) + b[2], math::abs(b[1]) + b[3])
+    let step: f64 = math::max(1.0 / 64.0, far / 8388608.0)
+    for i in 0..<4 {
+        if math::abs(a[i] - b[i]) > step + 0.0001 {
+            return false
+        }
+    }
+    return true
+}
+
+fn written(r: [4]f64) String {
+    return "${r[0]:.3} ${r[1]:.3} ${r[2]:.3} ${r[3]:.3}"
+}
+
+fn (p: Page).mark(node: dom::NodeId) String {
+    let id: ?String = p.dom.attribute(node, names::ID)
+    if id != null {
+        return "#${id}"
+    }
+    let class: ?String = p.dom.attribute(node, names::CLASS)
+    if class != null {
+        return ".${class}"
+    }
+    return ""
+}
+
+fn (p: Page).load_fonts(o: Options, fonts: mut layout::Fonts, io: std::Io) !std::IoError {
+    fonts->changed()
+    if fonts.system == null {
+        return
+    }
+    if fonts.scope == 0 {
+        fonts.scope = 1
+        fonts.system->add_scope()
+    }
+    fonts.system->clear_scope(1)
+    for f in p.fonts {
+        for base in [o.root, ".suites/wpt"] {
+            let path: String = "${base}${f.path}"
+            if (try fs::stat(path, io)) == null {
+                continue
+            }
+            let bytes: String = try read(path, io)
+            var list = List<u8>.new()
+            list->append(bytes.bytes())
+            let face: ?u32 = fonts.system->add_face(own list)
+            if face != null {
+                let weight: f32 = weight_of(f.weight)
+                fonts.system->declare(
+                    fonts.scope,
+                    gfx::WebFace{
+                        family: f.family.clone(),
+                        weight_from: weight,
+                        weight_to: weight,
+                        italic: f.style == "italic",
+                        stretch_from: 100.0,
+                        stretch_to: 100.0,
+                        ranges: List<u32>.new(),
+                        face: face,
+                    },
+                )
+            }
+            break
+        }
+    }
+}

@@ -1,0 +1,1126 @@
+// Boxes out of the flow, and relative offsets: Blink's `OutOfFlowLayoutPart` and `absolute_utils`.
+//
+// The flow only leaves a note of where an out-of-flow box would have been (`Static`). Once it is
+// laid out, these boxes are, in tree order, so that the containing block of each is finished before
+// the box itself.
+
+import css
+import std
+
+// Where an out-of-flow box would be were it in the flow, on the logical axes of its parent, from
+// the parent's border box. The edges tell which side of the box goes there.
+pub struct Static implements std::Equality {
+    pub i: i32,
+    pub b: i32,
+    pub inline_edge: u8,
+    pub block_edge: u8,
+    // Whether `align-self` is about the parent's inline axis, as in a flex column.
+    pub swapped: bool,
+    pub parent: BoxId,
+    // It is the end of a column, not the start of the next one.
+    at_column_end: bool = false,
+}
+
+fn (w: mut Work)->keep_static(c: BoxId, place: Static) {
+    w.statics->put(c, place)
+}
+
+fn (w: mut Work)->shift_static(c: BoxId, by: i32) {
+    let known: ?Static = w.statics.get(c)
+    if known != null {
+        var moved: Static = known
+        moved.b += by
+        w.statics->put(c, moved)
+    }
+}
+
+fn (w: mut Work)->note_static_end(c: BoxId) {
+    let known: ?Static = w.statics.get(c)
+    if known != null {
+        var there: Static = known
+        there.at_column_end = true
+        w.statics->put(c, there)
+    }
+}
+
+// Whether out-of-flow boxes inside `b` are placed in it: all, or those that aren't `fixed`.
+pub fn (t: Tree).holds_fixed(b: BoxId) bool {
+    // Text controls are for the sake of their placeholders. A field for a date has none, and
+    // doesn't shrink either.
+    let is_text_control: bool = (
+        (t.has(b, TEXT_FIELD) && t.has(b, COMPRESSIBLE)) || t.has(b, TEXT_AREA)
+    )
+    if b == t.root || is_text_control {
+        return true
+    }
+    let s: BoxStyle = t.style(b)
+    if !s.contains_fixed {
+        return false
+    }
+    if s.filtered && !t.has(b, ROOT) {
+        return true
+    }
+    let kind: BoxKind = t.kind(b)
+    if s.transform_related && kind != BoxKind.Inline {
+        return true
+    }
+    return t.is_contained(b)
+}
+
+pub fn (t: Tree).holds_absolute(b: BoxId) bool {
+    let s: BoxStyle = t.style(b)
+    return s.positioned || t.holds_fixed(b)
+}
+
+// The box whose padding box holds an out-of-flow box: a block, or an inline box.
+pub fn (t: Tree).containing_box(c: BoxId) BoxId {
+    let is_fixed: bool = t.style(c).position == css::Position.Fixed
+    var p: BoxId = t.parent(c)
+    for p != t.root && p != 0 {
+        let part: Part = t.part(p)
+        if part == Part.FieldsetContent {
+            // Stands for the fieldset, which it fills but for the legend.
+            let fieldset: BoxId = t.parent(p)
+            if t.holds_fixed(fieldset) || (!is_fixed && t.holds_absolute(fieldset)) {
+                return p
+            }
+        } else if part != Part.Anonymous && part != Part.BlockInInline {
+            if t.holds_fixed(p) || (!is_fixed && t.holds_absolute(p)) {
+                return p
+            }
+        }
+        p = t.parent(p)
+    }
+    return t.root
+}
+
+// The block whose lines an inline box is on.
+pub fn (t: Tree).line_root(b: BoxId) BoxId {
+    var p: BoxId = b
+    for p != 0 && t.kind(p) == BoxKind.Inline {
+        p = t.parent(p)
+    }
+    return p
+}
+
+// ---- Relative offsets
+
+// The offset of `position: relative`, physical, in a container whose content box has `size` (its
+// height may be `INDEFINITE`).
+fn (t: Tree).relative_offset(s: BoxStyle, wd: u8, size: Size) Offset {
+    var values: [4]i32 = [NONE, NONE, NONE, NONE]
+    for side in 0..<4 {
+        let l: Len = s.inset[side]
+        let base: i32
+        if side % 2 == 0 {
+            base = size.h
+        } else {
+            base = size.w
+        }
+        if !l.is_auto() && !(l.has_percent() && base == INDEFINITE) {
+            values[side] = t.resolve(l, base)
+        }
+    }
+    // Of two opposite insets, the one at the container's start counts.
+    let from_right: bool = (
+        physical_side(wd, INLINE_START) == 1 || physical_side(wd, BLOCK_START) == 1
+    )
+    let from_bottom: bool = physical_side(wd, INLINE_START) == 2
+    return Offset{
+        x: one_offset(values[3], values[1], from_right),
+        y: one_offset(values[0], values[2], from_bottom),
+    }
+}
+
+fn one_offset(start: i32, end: i32, from_end: bool) i32 {
+    if start == NONE && end == NONE {
+        return 0
+    }
+    if start == NONE || (from_end && end != NONE) {
+        return -end
+    }
+    return start
+}
+
+// The content box of a container as its children knew it, physical.
+fn (w: Work).known_content(t: Tree, b: BoxId) Rect {
+    let g: Geometry = w.geo[usize(b)]
+    let area: Rect = w.padding_box(t, b)
+    var r = Rect{
+        x: area.x + g.padding[3],
+        y: area.y + g.padding[0],
+        w: not_negative(area.w - g.padding[1] - g.padding[3]),
+        h: not_negative(area.h - g.padding[0] - g.padding[2]),
+    }
+    let kind: BoxKind = t.kind(b)
+    if kind == BoxKind.Table || kind == BoxKind.TableSection || kind == BoxKind.TableRow {
+        // These know the height that their style tells, not what their contents make of it.
+        let s: BoxStyle = t.style(b)
+        let mine: Len = s.block_size(s.wd)
+        var size: i32 = INDEFINITE
+        if mine.kind == LenKind.Px {
+            size = mine.n
+            if s.border_box {
+                let top: usize = physical_side(s.wd, BLOCK_START)
+                let bottom: usize = physical_side(s.wd, BLOCK_END)
+                size -= g.border[top] + g.border[bottom] + g.padding[top] + g.padding[bottom]
+                size = not_negative(size)
+            }
+        }
+        if is_vertical(s.wd) {
+            r.w = size
+        } else {
+            r.h = size
+        }
+        return r
+    }
+    let at: u32 = w.slot_of[usize(b)]
+    if at != 0 && w.slots[usize(at)].outcome.indefinite_b && t.is_anonymous_block(b) {
+        var up: BoxId = t.parent(b)
+        if t.kind(up) == BoxKind.Inline {
+            up = t.line_root(up)
+        }
+        let around: Rect = w.known_content(t, up)
+        if is_vertical(t.style(b).wd) {
+            r.w = around.w
+        } else {
+            r.h = around.h
+        }
+        return r
+    }
+    if at == 0 {
+        return r
+    }
+    let s: BoxStyle = t.style(b)
+    var size: i32 = NONE
+    if w.slots[usize(at)].outcome.indefinite_b {
+        size = INDEFINITE
+    } else if s.has_ratio() && s.block_size(s.wd).is_auto() {
+        // What the ratio gives, however much higher the contents made the box.
+        let sp: Space = w.slots[usize(at)].space
+        let bp: Edges = w.borders_of(t, b, sp) + t.padding_of(s, sp)
+        size = t.initial_block_size(b, sp, bp, w.size_in(b, s.wd).w)
+        if size != INDEFINITE {
+            size = not_negative(size - (bp + w.scrollbars_of(t, b)).block_sum())
+        }
+    }
+    if size != NONE {
+        if is_vertical(s.wd) {
+            r.w = size
+        } else {
+            r.h = size
+        }
+    }
+    return r
+}
+
+// The padding box without the scroll bars, from the corner of the border box.
+pub fn (w: Work).padding_box(t: Tree, b: BoxId) Rect {
+    let g: Geometry = w.geo[usize(b)]
+    let bars: [4]i32
+    if t.style(b).scroll_container || b == t.root {
+        bars = physical_edges(t.style(b).wd, w.scrollbars_of(t, b))
+    } else {
+        bars = [0, 0, 0, 0]
+    }
+    let left: i32 = g.border[3] + bars[3]
+    let top: i32 = g.border[0] + bars[0]
+    return Rect{
+        x: left,
+        y: top,
+        w: not_negative(g.w - left - g.border[1] - bars[1]),
+        h: not_negative(g.h - top - g.border[2] - bars[2]),
+    }
+}
+
+// The size of the content box that children know: that of a column where there are some.
+fn (w: Work).known_columns(t: Tree, container: BoxId, spans: bool) Size {
+    let content: Rect = w.known_content(t, container)
+    let flow: ?ColumnFlow = w.column_flow(t, container)
+    if flow == null || spans {
+        return Size{ w: content.w, h: content.h }
+    }
+    if is_vertical(flow.wd) {
+        return Size{ w: content.w, h: flow.width }
+    }
+    return Size{ w: flow.width, h: content.h }
+}
+
+fn (w: mut Work)->shift_relative(t: Tree, b: BoxId) {
+    let container: BoxId
+    if t.kind(b) == BoxKind.Inline {
+        container = t.line_root(b)
+    } else {
+        container = w.geo[usize(b)].container
+    }
+    if container == 0 {
+        return
+    }
+    let area: ?Size = w.relative_areas.get(b)
+    let size: Size
+    if area != null && t.kind(container) == BoxKind.Grid {
+        size = area
+    } else {
+        size = w.known_columns(t, container, t.is_spanner(b))
+    }
+    let wd: u8 = t.style(container).wd
+    var by: Offset = t.relative_offset(t.style(b), wd, size)
+    if by.x != 0 || by.y != 0 {
+        if t.kind(b) == BoxKind.Inline && w.is_shifted_twice(t, b, container) {
+            by = Offset{ x: 2 * by.x, y: 2 * by.y }
+        }
+        w.shifts->put(b, by)
+    }
+}
+
+// An inline box with nothing in it gets its offset as it is made, and once more with the
+// `inline-block`s and floats when one of those on its line is relative
+// (`PlaceRelativePositionedItems`).
+fn (w: Work).is_shifted_twice(t: Tree, b: BoxId, root: BoxId) bool {
+    let at: u32 = w.first_fragment[usize(b)]
+    if at == 0 {
+        return false
+    }
+    let set: LineSet = w.lines[usize(t.boxes[usize(root)].lines)]
+    let f: Fragment = set.fragments[usize(at)]
+    if f.inside != 0 || t.holds_more_than_text(b) {
+        return false
+    }
+    let line: Line = set.lines[usize(f.line)]
+    for i in line.first..<line.end {
+        let beside: Fragment = set.fragments[usize(i)]
+        if (
+            beside.kind == FragmentKind.Atomic
+            && t.style(beside.box).position == css::Position.Relative
+        ) {
+            return true
+        }
+    }
+    let n: InlineItems = t.inlines[usize(t.boxes[usize(root)].lines)]
+    if !n.has_floats {
+        return false
+    }
+    for item in n.items {
+        if (
+            item.kind == ItemKind.Float
+            && item.start >= line.start
+            && (item.start < line.finish || (line.flags & LINE_LAST) != 0)
+            && t.style(item.box).position == css::Position.Relative
+        ) {
+            return true
+        }
+    }
+    return false
+}
+
+fn (t: Tree).holds_more_than_text(b: BoxId) bool {
+    var c: BoxId = t.boxes[usize(b)].first
+    for c != 0 {
+        if t.kind(c) != BoxKind.Text && (t.kind(c) != BoxKind.Inline || t.holds_more_than_text(c)) {
+            return true
+        }
+        c = t.boxes[usize(c)].next
+    }
+    return false
+}
+
+fn (w: Work).shift_of(b: BoxId) Offset {
+    let known: ?Offset = w.shifts.get(b)
+    if known != null {
+        return known
+    }
+    return Offset{ x: 0, y: 0 }
+}
+
+// The offset of `b` in its container with the relative offsets on the way: its own, and those of
+// the inline boxes it stands in.
+pub fn (w: Work).place_of(t: Tree, b: BoxId) Offset {
+    let g: Geometry = w.geo[usize(b)]
+    if w.shifts.len() == 0 {
+        return Offset{ x: g.x, y: g.y }
+    }
+    let by: Offset = w.shift_of(b)
+    var at = Offset{ x: g.x + by.x, y: g.y + by.y }
+    let start: BoxId
+    if t.is_out_of_flow(b) {
+        start = t.containing_box(b)
+    } else {
+        start = t.parent(b)
+    }
+    let inner: Offset = w.inline_shift(t, start)
+    at.x += inner.x
+    at.y += inner.y
+    return at
+}
+
+// The relative offsets of an inline box and the inline boxes around it.
+pub fn (w: Work).inline_shift(t: Tree, b: BoxId) Offset {
+    var sum = Offset{ x: 0, y: 0 }
+    var p: BoxId = b
+    for p != 0 && t.kind(p) == BoxKind.Inline {
+        let by: Offset = w.shift_of(p)
+        sum.x += by.x
+        sum.y += by.y
+        p = t.parent(p)
+    }
+    return sum
+}
+
+// ---- Boxes out of the flow
+
+const NO_BIAS: u8 = 255
+
+// The part of the containing block that the insets leave on one axis, and where a box that doesn't
+// fill it goes.
+struct InsetAxis implements std::Equality {
+    start: i32,
+    end: i32,
+    available: i32,
+    bias: u8,
+    safe: u8,
+    fallback: u8,
+    has_auto: bool,
+    // Neither `safe` nor `normal`: the box may be moved to stay in the containing block.
+    keeps_inside: bool,
+}
+
+fn (a: InsetAxis).size() i32 {
+    return a.available - a.start - a.end
+}
+
+fn (a: mut InsetAxis)->give(bias: u8, amount: i32) {
+    match bias {
+        AT_START => a.end += amount
+        AT_END => a.start += amount
+        _ => {
+            a.start += amount / 2
+            a.end += amount / 2
+        }
+    }
+}
+
+struct AxisAlign implements std::Equality {
+    align: css::Align,
+    bias: u8,
+    fallback: u8,
+    safe: u8,
+    keeps_inside: bool,
+}
+
+// `GetAlignmentInsetBias`, on an axis of the box: `justify` tells whether it is the container's
+// inline axis.
+fn (s: BoxStyle).axis_align(wd: u8, justify: bool) AxisAlign {
+    let given: css::Alignment
+    let flipped: bool
+    let unsafe_bit: u8
+    if justify {
+        given = s.justify_self
+        unsafe_bit = css::UNSAFE_JUSTIFY_SELF
+        flipped = is_flipped_inline(s.wd, wd)
+    } else {
+        given = s.align_self
+        unsafe_bit = css::UNSAFE_ALIGN_SELF
+        flipped = is_flipped_block(s.wd, wd)
+    }
+    var a: css::Align = given.align
+    if a == css::Align.Auto || a == css::Align.Legacy {
+        a = css::Align.Normal
+    }
+    let start: u8
+    if flipped {
+        start = AT_END
+    } else {
+        start = AT_START
+    }
+    let end: u8 = AT_END - start
+    var out = AxisAlign{
+        align: a,
+        bias: start,
+        fallback: start,
+        safe: NO_BIAS,
+        keeps_inside: !given.safe
+        && (s.unsafe_alignment & unsafe_bit) == 0
+        && a != css::Align.Normal,
+    }
+    if given.safe {
+        out.safe = start
+    }
+    match a {
+        css::Align.Center, css::Align.AnchorCenter => out.bias = AT_CENTER
+        css::Align.End, css::Align.FlexEnd, css::Align.LastBaseline => out.bias = end
+        css::Align.SelfStart => out.bias = AT_START
+        css::Align.SelfEnd => out.bias = AT_END
+        css::Align.Left => {
+            if is_rtl(wd) {
+                out.bias = end
+            }
+        }
+        css::Align.Right => {
+            if !is_rtl(wd) {
+                out.bias = end
+            }
+        }
+        _ => {}
+    }
+    return out
+}
+
+// `ComputeUnclampedIMCBInOneAxis` and the clamping after it. The insets are `NONE` where they are
+// `auto`.
+fn (a: AxisAlign).inset_axis(
+    available: i32,
+    inset_start: i32,
+    inset_end: i32,
+    static_at: i32,
+    static_edge: u8,
+    static_safe: u8,
+    is_table: bool,
+) InsetAxis {
+    var out = InsetAxis{
+        start: 0,
+        end: 0,
+        available: available,
+        bias: AT_START,
+        safe: NO_BIAS,
+        fallback: NO_BIAS,
+        has_auto: inset_start == NONE || inset_end == NONE,
+        keeps_inside: a.keeps_inside,
+    }
+    if inset_start == NONE && inset_end == NONE {
+        match static_edge {
+            AT_START => out.start = static_at
+            AT_END => out.end = available - static_at
+            _ => {
+                let half: i32 = imin(static_at, available - static_at)
+                out.start = static_at - half
+                out.end = available - static_at - half
+            }
+        }
+        out.bias = static_edge
+        out.safe = static_safe
+    } else {
+        if inset_start != NONE {
+            out.start = inset_start
+        }
+        if inset_end != NONE {
+            out.end = inset_end
+        }
+        if inset_start == NONE {
+            out.bias = AT_END
+        } else if inset_end != NONE {
+            out.bias = a.bias
+            out.safe = a.safe
+            out.fallback = a.fallback
+        }
+    }
+    var by: u8 = out.fallback
+    if by == NO_BIAS {
+        by = out.bias
+    }
+    if out.size() < 0 {
+        out->give(by, out.size())
+    }
+    if is_table && out.size() > available {
+        out->give(by, out.size() - available)
+    }
+    return out
+}
+
+struct AxisPlace implements std::Equality {
+    // From the edges of the containing block to the border box.
+    start: i32,
+    end: i32,
+    margin_start: i32,
+    margin_end: i32,
+}
+
+// Margins and place once the size is known: `ComputeMargins` and `ComputeInsets`. Margins are
+// `NONE` where `auto`.
+fn (a: InsetAxis).settle(
+    size: i32,
+    margin_start: i32,
+    margin_end: i32,
+    start_dominant: bool,
+    block_direction: bool,
+) AxisPlace {
+    var m0: i32 = margin_start
+    var m1: i32 = margin_end
+    if !a.has_auto && (m0 == NONE || m1 == NONE) {
+        var free: i32 = a.size() - size
+        if m0 != NONE {
+            free -= m0
+        }
+        if m1 != NONE {
+            free -= m1
+        }
+        if m0 == NONE && m1 == NONE {
+            if free > 0 || block_direction {
+                m0 = free / 2
+                m1 = free - m0
+            } else if start_dominant {
+                m0 = 0
+                m1 = free
+            } else {
+                m0 = free
+                m1 = 0
+            }
+        } else if m0 == NONE {
+            m0 = free
+        } else {
+            m1 = free
+        }
+        return AxisPlace{ start: a.start + m0, end: a.end + m1, margin_start: m0, margin_end: m1 }
+    }
+    if m0 == NONE {
+        m0 = 0
+    }
+    if m1 == NONE {
+        m1 = 0
+    }
+    let whole: i32 = m0 + size + m1
+    var free: i32 = a.size() - whole
+    var bias: u8 = a.bias
+    let is_safe: bool = a.safe != NO_BIAS && free < 0
+    if is_safe {
+        free = 0
+        bias = a.safe
+    }
+    var out: InsetAxis = a
+    out->give(bias, free)
+    if a.keeps_inside && a.fallback != NO_BIAS && !is_safe {
+        let fits: bool = whole <= a.size()
+        let least_start: i32
+        let least_end: i32
+        if fits {
+            least_start = a.start
+            least_end = a.end
+        } else {
+            least_start = imin(a.start, 0)
+            least_end = imin(a.end, 0)
+        }
+        for n in 0..<2 {
+            let at_start: bool = (a.fallback == AT_START) == (n == 1)
+            if at_start {
+                if out.start < least_start {
+                    out.end += out.start - least_start
+                    out.start = least_start
+                }
+            } else if out.end < least_end {
+                out.start += out.end - least_end
+                out.end = least_end
+            }
+        }
+    }
+    return AxisPlace{ start: out.start + m0, end: out.end + m1, margin_start: m0, margin_end: m1 }
+}
+
+// Places the boxes of `Tree.placed` that are in an island, or in none.
+fn (w: mut Work)->place_positioned(t: Tree, island: usize) {
+    // In tree order: a box out of the flow may stand in a relative one, whose offset may be in
+    // percent of another one out of the flow.
+    for i, c in t.placed {
+        if t.placed_in[i] != island {
+            continue
+        }
+        if t.style(c).position == css::Position.Relative {
+            w->shift_relative(t, c)
+            continue
+        }
+        let before: Geometry = w.geo[usize(c)]
+        w->place_out_of_flow(t, c)
+        if (w.dirty[usize(c)] & DIRTY_OVERFLOW) != 0 || w.geo[usize(c)] != before {
+            // The boxes between it and the one that holds it needn't have been laid out.
+            w->soil_overflow(t, c)
+        }
+    }
+}
+
+// The rect of an inline box that holds out-of-flow boxes, from the corner of its lines' block: from
+// the start of its first fragment to the end of its last.
+fn (w: Work).inline_area(t: Tree, b: BoxId, root: BoxId) Rect {
+    let set: LineSet = w.lines[usize(t.boxes[usize(root)].lines)]
+    var at: u32 = w.first_fragment[usize(b)]
+    if at == 0 {
+        return NO_RECT
+    }
+    let first_line: u32 = set.fragments[usize(at)].line
+    var last_line: u32 = first_line
+    var first: Rect = set.fragments[usize(at)].rect()
+    var last: Rect = first
+    at = set.fragments[usize(at)].next
+    for at != 0 {
+        let f: Fragment = set.fragments[usize(at)]
+        if f.line == first_line {
+            first = first.united_even_if_empty(f.rect())
+        }
+        if f.line == last_line {
+            last = last.united_even_if_empty(f.rect())
+        } else if (set.lines[usize(f.line)].flags & LINE_EMPTY) == 0 {
+            last_line = f.line
+            last = f.rect()
+        }
+        at = f.next
+    }
+    let wd: u8 = t.style(root).wd
+    let outer = Size{ w: w.geo[usize(root)].w, h: w.geo[usize(root)].h }
+    let start: Offset = to_logical(wd, first.x, first.y, outer, Size{ w: first.w, h: first.h })
+    let end: Offset = to_logical(wd, last.x, last.y, outer, Size{ w: last.w, h: last.h })
+    let mine: Edges = t.style(b).border_edges(t.style(b).wd)
+    let last_size: Size = physical_size(wd, last.w, last.h)
+    var i0: i32 = start.x
+    let b0: i32 = start.y + mine.b0
+    var i1: i32 = end.x + last_size.w
+    var b1: i32 = end.y + last_size.h - mine.b1
+    if t.style(b).wd == wd {
+        i0 += mine.i0
+        i1 -= mine.i1
+    }
+    i1 = imax(i1, i0)
+    b1 = imax(b1, b0)
+    let size: Size = physical_size(wd, i1 - i0, b1 - b0)
+    let corner: Offset = to_physical(wd, i0, b0, outer, size)
+    return Rect{ x: corner.x, y: corner.y, w: size.w, h: size.h }
+}
+
+fn (f: Fragment).rect() Rect {
+    return Rect{ x: f.x, y: f.y, w: f.w, h: f.h }
+}
+
+// Where the static position of `c` is, from the corner of `base`'s border box: a point, and the
+// physical edges of the box that go there (0 at the left or top, 1 in the middle, 2 at the right or
+// bottom).
+struct StaticPoint implements std::Equality {
+    x: i32,
+    y: i32,
+    x_edge: u8,
+    y_edge: u8,
+    // Whether `align-self` is about the vertical axis.
+    align_vertical: bool,
+}
+
+fn (w: Work).static_point(t: Tree, c: BoxId, base: BoxId) StaticPoint {
+    let known: ?Static = w.statics.get(c)
+    if known == null {
+        let area: Rect = w.padding_box(t, base)
+        return StaticPoint{
+            x: area.x,
+            y: area.y,
+            x_edge: AT_START,
+            y_edge: AT_START,
+            align_vertical: true,
+        }
+    }
+    let p: Geometry = w.geo[usize(known.parent)]
+    let wd: u8 = t.style(known.parent).wd
+    let by: Offset
+    let flow: ?ColumnFlow = w.column_flow(t, known.parent)
+    if flow != null {
+        by = flow.shift_at(known.b - i32(known.at_column_end))
+    } else {
+        by = Offset{ x: 0, y: 0 }
+    }
+    let point: Offset = to_physical(
+        wd,
+        known.i + by.x,
+        known.b + by.y,
+        Size{ w: p.w, h: p.h },
+        Size{ w: 0, h: 0 },
+    )
+    var moved = StaticPoint{
+        x: point.x,
+        y: point.y,
+        x_edge: AT_START,
+        y_edge: AT_START,
+        align_vertical: is_vertical(wd) == known.swapped,
+    }
+    moved->set_edges(wd, known.inline_edge, known.block_edge)
+    // Where the point is without relative offsets: that tells the column.
+    var anchor = Rect{ x: point.x, y: point.y, w: 0, h: 0 }
+    if known.at_column_end {
+        anchor = anchor.before(wd)
+    }
+    var b: BoxId = known.parent
+    for b != base && b != 0 {
+        let at: Offset = w.place_of(t, b)
+        let g: Geometry = w.geo[usize(b)]
+        anchor = anchor.moved(g.x, g.y)
+        let shift: Offset = w.column_shift(t, g.container, b, b, anchor)
+        anchor = anchor.moved(shift.x, shift.y)
+        moved.x += at.x + shift.x
+        moved.y += at.y + shift.y
+        b = g.container
+    }
+    return moved
+}
+
+fn (p: mut StaticPoint)->set_edges(wd: u8, inline_edge: u8, block_edge: u8) {
+    let along: u8 = edge_from(physical_side(wd, INLINE_START), inline_edge)
+    let across: u8 = edge_from(physical_side(wd, BLOCK_START), block_edge)
+    if is_vertical(wd) {
+        p.y_edge = along
+        p.x_edge = across
+    } else {
+        p.x_edge = along
+        p.y_edge = across
+    }
+}
+
+// An edge counted from a physical side, counted from the left or the top.
+fn edge_from(side: usize, edge: u8) u8 {
+    if side == 1 || side == 2 {
+        return AT_END - edge
+    }
+    return edge
+}
+
+struct OutBox implements std::Equality {
+    // The containing block's padding box, from the corner of `base`.
+    area: Rect,
+    base: BoxId,
+    wd: u8,
+}
+
+// Whether a box is in contents that aren't laid out.
+fn (t: Tree).is_skipped(b: BoxId) bool {
+    var p: BoxId = t.parent(b)
+    for p != 0 {
+        if t.has(p, LOCKED) {
+            return true
+        }
+        p = t.parent(p)
+    }
+    return false
+}
+
+fn (w: mut Work)->place_out_of_flow(t: Tree, c: BoxId) {
+    if t.is_skipped(c) {
+        return
+    }
+    let holder: BoxId = t.containing_box(c)
+    var o = OutBox{ area: NO_RECT, base: holder, wd: t.style(holder).wd }
+    if t.kind(holder) == BoxKind.Inline {
+        o.base = t.line_root(holder)
+        if w.slot_of[usize(o.base)] == 0 {
+            return
+        }
+        o.area = w.inline_area(t, holder, o.base)
+    } else {
+        if w.slot_of[usize(holder)] == 0 {
+            return
+        }
+        o.area = w.grid_area_of(t, c, holder)
+    }
+    let s: BoxStyle = t.style(c)
+    if holder == t.root && s.position == css::Position.Fixed && t.fixed_view != NO_SIZE {
+        // The viewport's size is that of the root box.
+        let view: Geometry = w.geo[usize(t.root)]
+        o.area.w = not_negative(o.area.w + t.fixed_view.w - view.w)
+        o.area.h = not_negative(o.area.h + t.fixed_view.h - view.h)
+    }
+    let wd: u8 = s.wd
+    // Percentages of margins are of the inline size of the block that holds the box.
+    let base_wd: u8 = t.style(o.base).wd
+    let area: Size = physical_size(base_wd, o.area.w, o.area.h)
+    let room = BlockSpace{
+        wd: base_wd,
+        avail_i: area.w,
+        avail_b: area.h,
+        pct_i: area.w,
+        pct_b: area.h,
+        replaced_pct_b: area.h,
+        fallback: 0,
+        baseline: BASELINE_DEFAULT,
+        in_columns: false,
+    }
+    var sp: Space = room.space(wd)
+    sp.new_context = true
+    let parallel: bool = is_parallel(o.wd, wd)
+    let along: AxisAlign = s.axis_align(o.wd, parallel)
+    let across: AxisAlign = s.axis_align(o.wd, !parallel)
+    var insets: [4]i32 = [NONE, NONE, NONE, NONE]
+    for side in 0..<4 {
+        let l: Len = s.inset[side]
+        if !l.is_auto() {
+            let base: i32
+            if side % 2 == 0 {
+                base = o.area.h
+            } else {
+                base = o.area.w
+            }
+            insets[side] = t.resolve(l, base)
+        }
+    }
+    var point: StaticPoint = w.static_point(t, c, o.base)
+    point.x -= o.area.x
+    point.y -= o.area.y
+    let vertical: bool = is_vertical(wd)
+    let static_i: i32
+    let static_b: i32
+    let edge_i: u8
+    let edge_b: u8
+    let side_i: usize = physical_side(wd, INLINE_START)
+    let side_b: usize = physical_side(wd, BLOCK_START)
+    if vertical {
+        static_i = from_side(side_i, point.y, o.area.h)
+        static_b = from_side(side_b, point.x, o.area.w)
+        edge_i = edge_from(side_i, point.y_edge)
+        edge_b = edge_from(side_b, point.x_edge)
+    } else {
+        static_i = from_side(side_i, point.x, o.area.w)
+        static_b = from_side(side_b, point.y, o.area.h)
+        edge_i = edge_from(side_i, point.x_edge)
+        edge_b = edge_from(side_b, point.y_edge)
+    }
+    // Which of the two alignments was about each axis at the static position.
+    var safe_i: u8 = along.safe
+    var safe_b: u8 = across.safe
+    if point.align_vertical == vertical {
+        safe_i = across.safe
+        safe_b = along.safe
+    }
+    let is_table: bool = t.kind(c) == BoxKind.Table
+    let inline_axis: InsetAxis = along.inset_axis(
+        sp.avail_i,
+        insets[side_i],
+        insets[physical_side(wd, INLINE_END)],
+        static_i,
+        edge_i,
+        safe_i,
+        is_table,
+    )
+    let block_axis: InsetAxis = across.inset_axis(
+        sp.avail_b,
+        insets[side_b],
+        insets[physical_side(wd, BLOCK_END)],
+        static_b,
+        edge_b,
+        safe_b,
+        is_table,
+    )
+    let bp: Edges = w.borders_of(t, c, sp) + t.padding_of(s, sp)
+    let size: Size = w->out_of_flow_size(t, c, sp, bp, inline_axis, block_axis, along, across)
+    let base: i32 = sp.edge_base()
+    let dominant_i: bool = !is_flipped_inline(o.wd, wd)
+    let dominant_b: bool = !is_flipped_block(o.wd, wd)
+    let i: AxisPlace = inline_axis.settle(
+        size.w,
+        t.margin_or_none(s, INLINE_START, base),
+        t.margin_or_none(s, INLINE_END, base),
+        dominant_i,
+        !parallel,
+    )
+    let b: AxisPlace = block_axis.settle(
+        size.h,
+        t.margin_or_none(s, BLOCK_START, base),
+        t.margin_or_none(s, BLOCK_END, base),
+        dominant_b,
+        parallel,
+    )
+    var edges: [4]i32 = [0, 0, 0, 0]
+    edges[side_i] = i.start
+    edges[physical_side(wd, INLINE_END)] = i.end
+    edges[side_b] = b.start
+    edges[physical_side(wd, BLOCK_END)] = b.end
+    let box_size: Size = physical_size(wd, size.w, size.h)
+    // Measured from the start sides of the block that lays the box out.
+    let corner: Offset = to_physical(
+        base_wd,
+        edges[physical_side(base_wd, INLINE_START)],
+        edges[physical_side(base_wd, BLOCK_START)],
+        Size{ w: o.area.w, h: o.area.h },
+        box_size,
+    )
+    let g: mut Geometry = mut w.geo[usize(c)]
+    g.x = o.area.x + corner.x
+    g.y = o.area.y + corner.y
+    g.container = o.base
+    w->keep_margins(
+        c,
+        wd,
+        Edges{ i0: i.margin_start, i1: i.margin_end, b0: b.margin_start, b1: b.margin_end },
+    )
+}
+
+// A distance from the left or the top as one from `side`.
+fn from_side(side: usize, at: i32, size: i32) i32 {
+    if side == 1 || side == 2 {
+        return size - at
+    }
+    return at
+}
+
+fn (t: Tree).margin_or_none(s: BoxStyle, side: usize, base: i32) i32 {
+    let l: Len = s.margin_at(s.wd, side)
+    if l.is_auto() {
+        return NONE
+    }
+    return t.resolve(l, base)
+}
+
+// Whether the block size follows from the style and the containing block:
+// `CanComputeBlockSizeWithoutLayout`.
+fn (t: Tree).has_plain_block_size(c: BoxId, align: css::Align, auto_inset: bool, sized: bool) bool {
+    let s: BoxStyle = t.style(c)
+    let mine: Len = s.block_size(s.wd)
+    if (
+        t.kind(c) == BoxKind.Table
+        || mine.is_content_or_intrinsic()
+        || s.min_block(s.wd).is_content_or_intrinsic()
+        || s.max_block(s.wd).is_content_or_intrinsic()
+    ) {
+        return false
+    }
+    if mine.is_auto() {
+        if auto_inset {
+            return false
+        }
+        if align == css::Align.Stretch {
+            return true
+        }
+        return align == css::Align.Normal && !(s.has_ratio() && sized)
+    }
+    return true
+}
+
+// The block size of a box for which `has_plain_block_size` holds.
+fn (t: Tree).plain_block_size(c: BoxId, sp: Space, bp: Edges, available: i32) i32 {
+    let s: BoxStyle = t.style(c)
+    var content: BlockContent = block_content(INDEFINITE, INDEFINITE)
+    content.available = available
+    let mine: Len = s.block_size(s.wd)
+    let size: i32 = t.resolve_block(c, sp, bp, mine, LEN_STRETCH, SizeRole.Main, content)
+    return t.initial_min_max_block(c, sp, bp, available).clamp(size)
+}
+
+// Finds the border box of an out-of-flow box, and lays it out: `ComputeOofInlineDimensions` and its
+// block counterpart.
+fn (w: mut Work)->out_of_flow_size(
+    t: Tree,
+    c: BoxId,
+    sp: Space,
+    bp: Edges,
+    inline_axis: InsetAxis,
+    block_axis: InsetAxis,
+    along: AxisAlign,
+    across: AxisAlign,
+) Size {
+    let s: BoxStyle = t.style(c)
+    if t.is_replaced(c) {
+        var room: Space = sp
+        room.avail_i = inline_axis.size()
+        room.avail_b = block_axis.size()
+        if !inline_axis.has_auto && along.align == css::Align.Stretch {
+            room.inline_auto = STRETCH_EXPLICIT
+        }
+        if !block_axis.has_auto && across.align == css::Align.Stretch {
+            room.block_auto = STRETCH_EXPLICIT
+        }
+        let size: Size = w.replaced_size(t, c, room, bp, ReplacedMode.Normal)
+        w->perform_fixed(t, c, sp, size.w, size.h)
+        return size
+    }
+    let plain: bool = t.has_plain_block_size(c, across.align, block_axis.has_auto, false)
+    let stretches: bool = !inline_axis.has_auto && along.align == css::Align.Stretch
+    let fills: bool = !inline_axis.has_auto && along.align == css::Align.Normal
+    let auto_length: Len
+    let auto_min: Len
+    if t.kind(c) == BoxKind.Table {
+        auto_min = LEN_AUTO
+        if stretches {
+            auto_length = LEN_STRETCH
+        } else {
+            auto_length = LEN_FIT_CONTENT
+        }
+    } else {
+        let block_known: bool = (
+            !s.block_size(s.wd).is_auto()
+            || (!block_axis.has_auto && across.align == css::Align.Stretch)
+        )
+        let by_ratio: bool = (
+            s.has_ratio() && plain && ((!stretches && !fills) || (fills && block_known))
+        )
+        if by_ratio && !s.is_scroller {
+            auto_min = LEN_MIN_INTRINSIC
+        } else {
+            auto_min = LEN_AUTO
+        }
+        if by_ratio || (!stretches && !fills) {
+            auto_length = LEN_FIT_CONTENT
+        } else {
+            auto_length = LEN_STRETCH
+        }
+    }
+    // The contents are measured with the block size where it is known.
+    var measuring: Space = sp
+    if plain {
+        measuring.avail_b = t.plain_block_size(c, sp, bp, block_axis.size())
+        measuring.fixed_b = true
+    }
+    measuring.new_context = true
+    let mine: Len = s.inline_size(s.wd)
+    let available: i32 = inline_axis.size()
+    let main: i32
+    if mine.is_auto() {
+        main = w->measured_inline(t, c, sp, measuring, bp, auto_length, available)
+    } else {
+        main = w->measured_inline(t, c, sp, measuring, bp, mine, available)
+    }
+    let least: Len = s.min_inline(s.wd)
+    let asks: bool = (
+        t.kind(c) == BoxKind.Table
+        || least.is_content_or_intrinsic()
+        || s.max_inline(s.wd).is_content_or_intrinsic()
+    )
+    var sizes: ContentSizes = MEASURE
+    if asks || (auto_min.kind == LenKind.MinIntrinsic && least.is_auto()) {
+        let intrinsic: bool = !asks
+        sizes = w->min_max(t, c, measuring, intrinsic, NO_FLOATS).sizes.given_sizes()
+    }
+    sizes.available = available
+    let range: MinMax = w->min_max_inline(t, c, sp, bp, auto_min, sizes, true)
+    let i: i32 = range.clamp(main)
+    if t.has_plain_block_size(c, across.align, block_axis.has_auto, true) {
+        let b: i32 = t.plain_block_size(c, sp, bp, block_axis.size())
+        w->perform_fixed(t, c, sp, i, b)
+        return Size{ w: i, h: b }
+    }
+    var last: Space = sp
+    // The final layout takes percentages of the box's own axis, whatever its size was found with.
+    last.orthogonal = false
+    last.avail_i = i
+    last.fixed_i = true
+    last.avail_b = block_axis.size()
+    if !block_axis.has_auto && across.align == css::Align.Stretch {
+        last.block_auto = STRETCH_EXPLICIT
+    }
+    let out: Outcome = w->perform(t, c, last)
+    return Size{ w: i, h: out.b }
+}
+
+fn (w: mut Work)->measured_inline(
+    t: Tree,
+    c: BoxId,
+    sp: Space,
+    measuring: Space,
+    bp: Edges,
+    length: Len,
+    available: i32,
+) i32 {
+    var sizes: ContentSizes = MEASURE
+    if length.is_content_or_intrinsic() {
+        let intrinsic: bool = length.kind == LenKind.MinIntrinsic
+        sizes = w->min_max(t, c, measuring, intrinsic, NO_FLOATS).sizes.given_sizes()
+    }
+    sizes.available = available
+    return w->resolve_inline(t, c, sp, bp, length, LEN_AUTO, SizeRole.Main, sizes)
+}
+
+fn (w: mut Work)->perform_fixed(t: Tree, c: BoxId, sp: Space, i: i32, b: i32) {
+    var last: Space = sp
+    last.orthogonal = false
+    last.avail_i = i
+    last.fixed_i = true
+    last.avail_b = b
+    last.fixed_b = true
+    w->perform(t, c, last)
+}

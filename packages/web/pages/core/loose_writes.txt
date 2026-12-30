@@ -1,0 +1,60 @@
+impl_write	<!DOCTYPE html><html><head><title>t</title></head><body><p>x</p></body></html> loading CSS1Compat
+impl_write_script	<!DOCTYPE html><html><head><title>t</title></head><body><script>1</script><p>x</p></body></html> loading CSS1Compat
+impl_write_twice	<!DOCTYPE html><html><head><title>t</title></head><body><p>x<i>y</i></p></body></html> loading CSS1Compat
+impl_write_head	<!DOCTYPE html><html><head><title>t</title></head><body><title>z</title></body></html> loading CSS1Compat
+impl_write_open_tag	<!DOCTYPE html><html><head><title>t</title></head><body><p class=\"a\"></p></body></html> loading CSS1Compat
+impl_write_close	<!DOCTYPE html><html><head><title>t</title></head><body><p>x</p></body></html> complete CSS1Compat
+impl_write_close_write	<html><head></head><body><i>y</i></body></html> loading BackCompat
+impl_open_write	<html><head></head><body><p>x</p></body></html> loading BackCompat
+impl_open	 loading CSS1Compat
+impl_close	<!DOCTYPE html><html><head><title>t</title></head><body></body></html> complete CSS1Compat
+impl_open_close	<html><head></head><body></body></html> complete BackCompat
+impl_open_write_open	<html><head></head><body><i>y</i></body></html> loading BackCompat
+impl_writeln	<!DOCTYPE html><html><head><title>t</title></head><body>a\n</body></html> loading CSS1Compat
+impl_write_noscript	<!DOCTYPE html><html><head><title>t</title></head><body><noscript><b>1</b></noscript></body></html> loading CSS1Compat
+impl_write_doctype	<!DOCTYPE html><html><head><title>t</title></head><body><p>x</p></body></html> loading CSS1Compat
+parser_write	<html><head></head><body><p>x</p></body></html> loading BackCompat
+parser_write_script	<html><head><script>1</script></head><body><p>x</p></body></html> loading BackCompat
+parser_write_twice	<html><head></head><body><p>x<i>y</i></p></body></html> loading BackCompat
+parser_write_head	<html><head><title>z</title></head></html> loading BackCompat
+parser_write_open_tag	<html><head></head><body><p class=\"a\"></p></body></html> loading BackCompat
+parser_write_close	<html><head></head><body><p>x</p></body></html> complete BackCompat
+parser_write_close_write	<html><head></head><body><i>y</i></body></html> loading BackCompat
+parser_open_write	<html><head></head><body><p>x</p></body></html> loading BackCompat
+parser_open	 loading CSS1Compat
+parser_close	<html><head><title>q</title></head><body><b>1</b></body></html> complete BackCompat
+parser_open_close	<html><head></head><body></body></html> complete BackCompat
+parser_open_write_open	<html><head></head><body><i>y</i></body></html> loading BackCompat
+parser_writeln	<html><head></head><body>a\n</body></html> loading BackCompat
+parser_write_noscript	<html><head><noscript></noscript></head><body><b>1</b></body></html> loading BackCompat
+parser_write_doctype	<!DOCTYPE html><html><head></head><body><p>x</p></body></html> loading CSS1Compat
+unsafe_write	<html><head></head><body><p>x</p></body></html> loading BackCompat
+unsafe_write_script	<html><head><script>1</script></head><body><p>x</p></body></html> loading BackCompat
+unsafe_write_twice	<html><head></head><body><p>x<i>y</i></p></body></html> loading BackCompat
+unsafe_write_head	<html><head><title>z</title></head></html> loading BackCompat
+unsafe_write_open_tag	<html><head></head><body><p class=\"a\"></p></body></html> loading BackCompat
+unsafe_write_close	<html><head></head><body><p>x</p></body></html> complete BackCompat
+unsafe_write_close_write	<html><head></head><body><i>y</i></body></html> loading BackCompat
+unsafe_open_write	<html><head></head><body><p>x</p></body></html> loading BackCompat
+unsafe_open	 loading CSS1Compat
+unsafe_close	<html><head></head><body><b>1</b></body></html> complete BackCompat
+unsafe_open_close	<html><head></head><body></body></html> complete BackCompat
+unsafe_open_write_open	<html><head></head><body><i>y</i></body></html> loading BackCompat
+unsafe_writeln	<html><head></head><body>a\n</body></html> loading BackCompat
+unsafe_write_noscript	<html><head><noscript></noscript></head><body><b>1</b></body></html> loading BackCompat
+unsafe_write_doctype	<!DOCTYPE html><html><head></head><body><p>x</p></body></html> loading CSS1Compat
+xml_write	InvalidStateError: Failed to execute 'write' on 'Document': Only HTML documents support write().
+xml_write_script	InvalidStateError: Failed to execute 'write' on 'Document': Only HTML documents support write().
+xml_write_twice	InvalidStateError: Failed to execute 'write' on 'Document': Only HTML documents support write().
+xml_write_head	InvalidStateError: Failed to execute 'write' on 'Document': Only HTML documents support write().
+xml_write_open_tag	InvalidStateError: Failed to execute 'write' on 'Document': Only HTML documents support write().
+xml_write_close	InvalidStateError: Failed to execute 'write' on 'Document': Only HTML documents support write().
+xml_write_close_write	InvalidStateError: Failed to execute 'write' on 'Document': Only HTML documents support write().
+xml_open_write	InvalidStateError: Failed to execute 'open' on 'Document': Only HTML documents support open().
+xml_open	InvalidStateError: Failed to execute 'open' on 'Document': Only HTML documents support open().
+xml_close	InvalidStateError: Failed to execute 'close' on 'Document': Only HTML documents support close().
+xml_open_close	InvalidStateError: Failed to execute 'open' on 'Document': Only HTML documents support open().
+xml_open_write_open	InvalidStateError: Failed to execute 'open' on 'Document': Only HTML documents support open().
+xml_writeln	InvalidStateError: Failed to execute 'writeln' on 'Document': Only HTML documents support write().
+xml_write_noscript	InvalidStateError: Failed to execute 'write' on 'Document': Only HTML documents support write().
+xml_write_doctype	InvalidStateError: Failed to execute 'write' on 'Document': Only HTML documents support write().

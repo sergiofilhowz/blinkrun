@@ -1,0 +1,46 @@
+1 [await text(make.blob()), type(make.blob())]	[object Array][\"abc\",\"x/y\"]
+2 { const r = new Request('/x', { method: 'POST', body: make.blob(), dup	\"x/y 3\"
+3 [await text(make.file()), type(make.file())]	[object Array][\"abc\",\"x/y\"]
+4 { const r = new Request('/x', { method: 'POST', body: make.file(), dup	\"x/y 3\"
+5 [await text(make.form()), type(make.form())]	[object Array][\"----B\\r\\nContent-Disposition: form-data; name=\\\"a\\\"\\r\\n\\r\\n1\\r\\n----B\\r\\nContent-Disposition: form-data; name=\\\"b\\\"; filename=\\\"q\\\"\\r\\nContent-Type: application/octet-stream\\r\\n\\r\\nz\",\"multipart/form-data; boundary\"]
+6 { const r = new Request('/x', { method: 'POST', body: make.form(), dup	\"multipart/form-data; b 276\"
+7 [await text(make.params()), type(make.params())]	[object Array][\"a=1&b=2\",\"application/x-www-form-urlencoded;charset=UTF-8\"]
+8 { const r = new Request('/x', { method: 'POST', body: make.params(), d	\"application/x-www-form-urlencoded;charset=UTF-8 7\"
+9 [await text(make.buffer()), type(make.buffer())]	[object Array][\"AB\",null]
+10 { const r = new Request('/x', { method: 'POST', body: make.buffer(), d	\"undefined 2\"
+11 [await text(make.view()), type(make.view())]	[object Array][\"AB\",null]
+12 { const r = new Request('/x', { method: 'POST', body: make.view(), dup	\"undefined 2\"
+13 [await text(make.stream()), type(make.stream())]	[object Array][\"streamed\",null]
+14 { const r = new Request('/x', { method: 'POST', body: make.stream(), d	\"undefined 8\"
+15 [await text(make.own()), type(make.own())]	[object Array][\"mine\",null]
+16 { const r = new Request('/x', { method: 'POST', body: make.own(), dupl	\"undefined 4\"
+17 new Blob([make.blob(), make.file(), make.view(), make.buffer()]).text(	\"abcabcABAB\"
+18 new File([make.file()], 'x').text()	\"abc\"
+19 { const u = URL.createObjectURL(make.blob()); const r = await fetch(u)	\"x/y abc\"
+20 new Promise(d => { const r = new FileReader(); r.onload = () => d(r.re	\"abc\"
+21 { const f = new FormData(); f.append('a', make.blob()); f.append('b', 	\"Fileblob3,Filen.txt3\"
+22 { const c = structuredClone({ b: make.blob(), f: make.file() }); retur	\"true,true,3,n.txt\"
+23 { const a = new I.Request('/a?b', { method: 'PUT', body: 'hi', headers	\"true,PUT,y,same-origin,omit,no-store,error,origin,true,hi\"
+24 { const a = new I.Request('/a?b', { method: 'PUT', body: 'hi' }); cons	\"POST,true,other\"
+25 [...new Headers(new I.Headers({ a: 'b', c: 'd' }))].join(';')	\"a,b;c,d\"
+26 new Request('/x', { headers: new I.Headers({ a: 'b' }) }).headers.get(	\"b\"
+27 new URLSearchParams(make.params()).toString()	\"a=1&b=2\"
+28 String(new URLSearchParams(make.form()).get('a'))	\"1\"
+29 { const c = new I.AbortController(); const s = AbortSignal.any([c.sign	\"true r\"
+30 { const c = new I.AbortController(); let n = 0; addEventListener('q', 	1
+31 { const t = new TransformStream(); make.stream().pipeTo(t.writable).ca	\"streamed\"
+32 new Promise(d => { const c = new MessageChannel(); const e = new I.Mes	\"over there\"
+33 new TextDecoder().decode(make.view()) + new TextDecoder().decode(make.	\"ABAB\"
+34 { const i = document.createElement('input'); i.type = 'file'; const t 	\"1n.txt\"
+35 { const a = R(); const r = new Request(a, { method: 'POST', body: 'oth	\"true,true,TypeError: Failed to execute 'text' on 'Request': body stream already read,other\"
+36 { const a = R(); const r = new Request(a, { body: null }); return [a.b	\"true,TypeError: Failed to execute 'text' on 'Request': body stream already read,hi\"
+37 { const a = R(); await a.text(); const r = new Request(a, { method: 'P	\"true,other\"
+38 { const a = R(); await a.text(); const r = new Request(a); return 'mad	THROWS TypeError: Failed to construct 'Request': Cannot construct a Request with a Request object that has already been used.
+39 { const a = R(); await a.text(); const r = new Request(a, { method: 'G	THROWS TypeError: Failed to construct 'Request': Request with GET/HEAD method cannot have body.
+40 { const a = R(); const r = new Request(a, { method: 'GET' }); return '	THROWS TypeError: Failed to construct 'Request': Request with GET/HEAD method cannot have body.
+41 { const a = R(); const b = a.body; const r = new Request(a, { method: 	\"true,false,false,other\"
+42 { const a = R(); try { new Request(a, { method: 'GET' }); } catch {} c	\"false false\"
+43 { const a = R(''); const r = new Request(a, { body: 'z' }); return [a.	\"true,z\"
+44 { const a = new Request('/a', { method: 'PUT' }); const r = new Reques	\"false,z\"
+45 { const r = await fetch(new I.Request('/shared/echo.js')); return [r.s	[object Array][200,true,true]
+46 { const r = await w.fetch(new Request('/shared/echo.js')); return [r.s	[object Array][200,true,false,true]

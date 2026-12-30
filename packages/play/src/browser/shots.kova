@@ -1,0 +1,267 @@
+import gfx::codec
+import jsvm
+import play::syntax
+import std::math
+import web
+
+// Screenshots.
+
+pub struct Mask {
+    pub frame: u64,
+    pub selector: String,
+}
+
+pub struct Shot {
+    // Else PNG.
+    pub is_jpeg: bool = false,
+    pub quality: u32 = 80,
+    pub full_page: bool = false,
+    pub clip: ?web::Rect = null,
+    pub omit_background: bool = false,
+    pub stop_animations: bool = false,
+    pub hide_caret: bool = true,
+    // A device's pixels, or CSS pixels.
+    pub is_css_scale: bool = false,
+    pub masks: List<Mask> = List<Mask>.new(),
+    pub mask_color: u32 = 0xFF00FFFF,
+    pub style: String = "",
+}
+
+pub fn (p: mut Page)->screenshot(id: u32, shot: own Shot, timeout: f64) {
+    var wait: Wait = Wait.new(
+        id,
+        Work.Picture{ shot: shot.clone() },
+        Options{ timeout: timeout, .. },
+        p.now,
+    )
+    wait.log->say("taking page screenshot")
+    wait.log->note_picture(shot)
+    p.waits->push(own wait)
+}
+
+// The preparations that Playwright tells of.
+fn (l: mut Log)->note_picture(shot: Shot) {
+    if shot.stop_animations {
+        l->say("  disabled all CSS animations")
+    }
+    l->say("waiting for fonts to load...")
+    l->say("fonts loaded")
+}
+
+fn (p: mut Page)->try_picture(w: Wait) Outcome {
+    let shot: Shot
+    match w.work {
+        Work.Picture => shot = w.work.shot.clone()
+        _ => return done()
+    }
+    let picture: web::Picture!Failure = p->take_picture(shot, null)
+    if picture.error != null {
+        return Outcome.Failed{ failure: picture.error.clone() }
+    }
+    return Outcome.Done{ data: Data.Bytes{ bytes: shot.encode(picture) } }
+}
+
+fn (p: mut Page)->shoot_element(w: mut Wait, shot: Shot) Outcome {
+    if w.box == null {
+        w.log->say("  waiting for element to be stable")
+    }
+    let trouble: ?Trouble = p.trouble_with(w, [State.Visible])
+    if trouble != null {
+        return p.retry(mut w, trouble)
+    }
+    let still: ?bool = p->stands_still(mut w)
+    if still == null {
+        return Outcome.Later
+    }
+    if !still {
+        return p.retry(mut w, not_now(NOT_STABLE))
+    }
+    p->scroll_to(w, web::ScrollPlace.CenterIfNeeded, null)
+    let area: web::Rect!Failure = p.area_of(w)
+    if area.error != null {
+        return Outcome.Failed{ failure: area.error.clone() }
+    }
+    let picture: web::Picture!Failure = p->take_picture(shot, area)
+    if picture.error != null {
+        return Outcome.Failed{ failure: picture.error.clone() }
+    }
+    return Outcome.Done{ data: Data.Bytes{ bytes: shot.encode(picture) } }
+}
+
+// Where a picture of the element of `w` has its edges, in whole CSS pixels.
+fn (p: Page).area_of(w: Wait) web::Rect!Failure {
+    let page: ?web::Page = p.tab.frame(w.at_frame)
+    let origin: ?web::Point = p.origin_of(w.at_frame)
+    if page == null || origin == null {
+        return Failure.plain("Frame was detached")
+    }
+    let box: web::Rect = page.rect(w.at_node)
+    if box.width == 0 {
+        return Failure.plain("Node has 0 width.")
+    }
+    if box.height == 0 {
+        return Failure.plain("Node has 0 height.")
+    }
+    let left: f64 = math::floor(box.x + origin.x + 0.001)
+    let top: f64 = math::floor(box.y + origin.y + 0.001)
+    return web::Rect{
+        x: left,
+        y: top,
+        width: math::ceil(box.x + origin.x + box.width - 0.001) - left,
+        height: math::ceil(box.y + origin.y + box.height - 0.001) - top,
+    }
+}
+
+// The size of all that a full page shows.
+fn (p: mut Page)->page_size() web::Size {
+    let size: jsvm::Value!Failure = p->ask_helper(web::MAIN_FRAME, "size", [])
+    if size.error != null {
+        return p.tab.page.options.viewport
+    }
+    return web::Size{
+        width: p->number_field(web::MAIN_FRAME, size, "width"),
+        height: p->number_field(web::MAIN_FRAME, size, "height"),
+    }
+}
+
+// Paints the page, or `area` of its viewport.
+fn (p: mut Page)->take_picture(shot: Shot, area: ?web::Rect) web::Picture!Failure {
+    p.tab->ensure_layout()
+    var scale: f64 = p.tab.page.options.scale
+    if shot.is_css_scale {
+        scale = 1
+    }
+    var rect: ?web::Rect = area
+    let clip: ?web::Rect = shot.clip
+    if rect == null && clip != null {
+        let size: web::Size
+        var zoom: f64 = 1
+        if shot.full_page {
+            size = p->page_size()
+        } else {
+            size = p.tab.page.window_size()
+            zoom = p.tab.page.page_scale()
+        }
+        let x: f64 = clamp(clip.x, size.width)
+        let y: f64 = clamp(clip.y, size.height)
+        let cut = web::Rect{
+            x: x,
+            y: y,
+            width: (clamp(clip.x + clip.width, size.width) - x) / zoom,
+            height: (clamp(clip.y + clip.height, size.height) - y) / zoom,
+        }
+        if cut.width == 0 || cut.height == 0 {
+            return Failure.plain("Clipped area is either empty or outside the resulting image")
+        }
+        rect = cut
+        // Of a phone that shows the page at a scale: the picture has the size that was asked for.
+        scale *= zoom
+    }
+    var picture: web::Picture = p.tab->paint(
+        web::Paint{
+            rect: rect,
+            full_page: shot.full_page && area == null,
+            scale: scale,
+            background: !shot.omit_background || shot.is_jpeg,
+            hide_caret: shot.hide_caret,
+            stop_animations: shot.stop_animations,
+        },
+    )
+    var from = web::Point{ x: 0, y: 0 }
+    if rect != null {
+        from = web::Point{ x: rect.x, y: rect.y }
+    }
+    if shot.full_page && area == null {
+        let scrolled: web::Point = p.tab.page.scroll_offset(p.tab.page.document)
+        from = web::Point{ x: from.x - scrolled.x, y: from.y - scrolled.y }
+    }
+    for mask in shot.masks {
+        p->cover(mut picture, mask, from, scale, shot.mask_color)
+    }
+    return picture
+}
+
+// Paints over the elements of a mask.
+fn (p: mut Page)->cover(
+    picture: mut web::Picture,
+    mask: Mask,
+    from: web::Point,
+    scale: f64,
+    color: u32,
+) {
+    let wanted: Wanted!syntax::SelectorError = Wanted.parse(mask.selector)
+    if wanted.error != null {
+        return
+    }
+    let start: u32
+    match Target.of(mask.frame) {
+        Target.Frame => start = u32(mask.frame & 0x7FFF_FFFF)
+        Target.Handle => return
+    }
+    let found: ?Found!syntax::SelectorError = p->find(start, 0, wanted)
+    if found.error != null || found == null {
+        return
+    }
+    let page: ?web::Page = p.tab.frame(found.frame)
+    let origin: ?web::Point = p.origin_of(found.frame)
+    if page == null || origin == null {
+        return
+    }
+    for node in found.nodes {
+        if !page.has_box(node) {
+            continue
+        }
+        let box: web::Rect = page.rect(node)
+        let left: f64 = (box.x + origin.x - from.x) * scale
+        let top: f64 = (box.y + origin.y - from.y) * scale
+        fill_picture(
+            mut picture,
+            left,
+            top,
+            left + box.width * scale,
+            top + box.height * scale,
+            color,
+        )
+    }
+}
+
+// `color` is 0xRRGGBBAA.
+fn fill_picture(
+    picture: mut web::Picture,
+    left: f64,
+    top: f64,
+    right: f64,
+    bottom: f64,
+    color: u32,
+) {
+    let x0: usize = usize(clamp(math::round(left), f64(picture.width)))
+    let x1: usize = usize(clamp(math::round(right), f64(picture.width)))
+    let y0: usize = usize(clamp(math::round(top), f64(picture.height)))
+    let y1: usize = usize(clamp(math::round(bottom), f64(picture.height)))
+    for y in y0..<y1 {
+        for x in x0..<x1 {
+            let at: usize = (y * usize(picture.width) + x) * 4
+            picture.pixels[at] = u8(color >> 24)
+            picture.pixels[at + 1] = u8((color >> 16) & 0xFF)
+            picture.pixels[at + 2] = u8((color >> 8) & 0xFF)
+            picture.pixels[at + 3] = u8(color & 0xFF)
+        }
+    }
+}
+
+fn (s: Shot).encode(picture: web::Picture) List<u8> {
+    let pixels: List<u32> = words_of(picture)
+    if s.is_jpeg {
+        return codec::encode_jpeg(picture.width, picture.height, pixels, s.quality)
+    }
+    return codec::encode_png(picture.width, picture.height, pixels)
+}
+
+fn words_of(picture: web::Picture) List<u32> {
+    var pixels = List<u32>.new()
+    pixels->reserve(picture.pixels.len() / 4)
+    for i in 0..<(picture.pixels.len() / 4) {
+        pixels->push(u32.from_little_endian(picture.pixels[(i * 4)..<(i * 4 + 4)]))
+    }
+    return pixels
+}

@@ -1,0 +1,155 @@
+import dom
+import dom::names
+import jsvm
+import layout
+import std::math
+
+// What scripts read and set of an `<img>`.
+
+pub fn (p: Page).html_image_element_natural_width(this: u32) u32 {
+    let size: ?Size = p.natural_of(this)
+    if size == null {
+        return 0
+    }
+    return u32(math::round(size.width))
+}
+
+pub fn (p: Page).html_image_element_natural_height(this: u32) u32 {
+    let size: ?Size = p.natural_of(this)
+    if size == null {
+        return 0
+    }
+    return u32(math::round(size.height))
+}
+
+pub fn (p: mut Page)->html_image_element_width(this: u32) u32 {
+    return p->image_side(this, names::WIDTH)
+}
+
+pub fn (p: mut Page)->html_image_element_height(this: u32) u32 {
+    return p->image_side(this, names::HEIGHT)
+}
+
+// The inside of its box; without one what the attribute says, or the picture.
+fn (p: mut Page)->image_side(node: u32, name: u32) u32 {
+    p->ensure_layout()
+    let is_width: bool = name == names::WIDTH
+    var side: f64 = 0.0
+    if p.box(node) != 0 {
+        let inside: Size = p.frame_size(node)
+        if is_width {
+            side = inside.width
+        } else {
+            side = inside.height
+        }
+        side /= math::max(f64(p.box_style(p.box(node)).zoom), 0.01)
+    } else if p.dom.has_attribute(node, name) {
+        side = p.reflect_number(node, name, 0.0, true)
+    } else {
+        let size: Size = p.natural_of(node) ?? Size{ width: 0.0, height: 0.0 }
+        if is_width {
+            side = math::round(size.width)
+        } else {
+            side = math::round(size.height)
+        }
+    }
+    return u32(math::max(side, 0.0))
+}
+
+pub fn (p: mut Page)->html_image_element_x(this: u32) i32 {
+    p->ensure_layout()
+    return p.image_place(this).x
+}
+
+pub fn (p: mut Page)->html_image_element_y(this: u32) i32 {
+    p->ensure_layout()
+    return p.image_place(this).y
+}
+
+// The corner in the page, cut to whole px.
+fn (p: Page).image_place(node: u32) layout::Offset {
+    let b: layout::BoxId = p.box(node)
+    if b == 0 {
+        return layout::Offset{ x: 0, y: 0 }
+    }
+    let at: layout::Offset = p.corner_in_page(b)
+    return layout::Offset{ x: at.x / 64, y: at.y / 64 }
+}
+
+pub fn (p: Page).html_image_element_complete(this: u32) bool {
+    let it: ?ImageElement = p.image_element(this)
+    if it == null {
+        return true
+    }
+    if it.waits {
+        // The attributes were not looked at yet.
+        return (
+            p.reflect_text(this, names::SRC) == ""
+            && p.reflect_text(this, names::SRCSET) == ""
+            && !p.is_in_picture(this)
+        )
+    }
+    if it.put_off {
+        return false
+    }
+    return it.file == 0 || p.graphics.images.files.at(it.file).state != FileState.Loading
+}
+
+pub fn (p: Page).html_image_element_current_src(this: u32) String {
+    let it: ?ImageElement = p.image_element(this)
+    // While a file loads there is none.
+    if it == null || (!it.broken && p.drawable_file(this) == 0) {
+        return ""
+    }
+    return it.address.clone()
+}
+
+pub fn (p: Page).html_image_element_cross_origin(this: u32) ?String {
+    return p.reflect_known_or_null(
+        this,
+        names::CROSSORIGIN,
+        "|anonymous|use-credentials|",
+        "anonymous",
+    )
+}
+
+pub fn (p: mut Page)->set_html_image_element_cross_origin(this: u32, value: ?String) {
+    p->set_reflect_text_or_null(this, names::CROSSORIGIN, value)
+}
+
+const REFERRER_POLICIES: String = "|no-referrer|no-referrer-when-downgrade|same-origin|origin|strict-origin|origin-when-cross-origin|strict-origin-when-cross-origin|unsafe-url|"
+
+pub fn (p: Page).html_image_element_referrer_policy(this: u32) String {
+    return p.reflect_known(this, names::REFERRERPOLICY, REFERRER_POLICIES, "", "")
+}
+
+pub fn (p: Page).html_image_element_decoding(this: u32) String {
+    return p.reflect_known(this, names::DECODING, "|sync|async|auto|", "auto", "auto")
+}
+
+pub fn (p: Page).html_image_element_loading(this: u32) String {
+    return p.reflect_known(this, names::LOADING, "|lazy|eager|", "auto", "auto")
+}
+
+pub fn (p: Page).html_image_element_fetch_priority(this: u32) String {
+    return p.reflect_known(this, names::FETCHPRIORITY, "|high|low|auto|", "auto", "auto")
+}
+
+// `new Image(width, height)`.
+fn (p: mut Page)->new_image(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    if args.new_target.is_undefined() {
+        return vm->throw_type(
+            "Failed to construct 'Image': Please use the 'new' operator, this DOM object constructor cannot be called as a function.",
+        )
+    }
+    let node: u32 = p.dom->create_element(p.document, dom::Namespace.Html, names::IMG)
+    if args.count > 0 {
+        let width: u32 = try p->value_u32(mut vm, vm.arg(args, 0))
+        p->set_reflect_number(node, names::WIDTH, f64(width), 0.0, true)
+    }
+    if args.count > 1 {
+        let height: u32 = try p->value_u32(mut vm, vm.arg(args, 1))
+        p->set_reflect_number(node, names::HEIGHT, f64(height), 0.0, true)
+    }
+    return p->wrap_node(mut vm, node)
+}

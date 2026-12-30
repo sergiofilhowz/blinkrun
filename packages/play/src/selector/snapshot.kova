@@ -1,0 +1,728 @@
+import css
+import dom
+import dom::names
+import play::aria
+import play::syntax
+import std
+import text::regexp
+import text::utf16
+import web
+
+// ARIA snapshots: the tree of roles and names under an element, and its text as YAML.
+// `ariaSnapshot.ts` of the injected script.
+
+pub enum SnapshotMode implements std::Equality {
+    // `toMatchAriaSnapshot` and `locator.ariaSnapshot()`.
+    Expect,
+    // The same with numbers that change written as regular expressions, for a template to be kept.
+    Codegen,
+    // For a reader that acts on it: everything visible, with `[ref=e1]`.
+    Ai,
+}
+
+pub enum AriaChild {
+    Text {
+        text: String,
+    },
+    Node {
+        node: AriaNode,
+    },
+}
+
+pub struct AriaProperty {
+    pub name: String,
+    pub value: String,
+}
+
+pub struct AriaNode {
+    // `fragment` for the root, `generic`, or a role.
+    pub role: String,
+    pub name: String,
+    pub children: indirect List<AriaChild>,
+    pub properties: List<AriaProperty>,
+    pub element: u32,
+    pub checked: ?aria::Tri,
+    pub disabled: ?bool,
+    pub expanded: ?bool,
+    pub level: ?f64,
+    pub pressed: ?aria::Tri,
+    pub selected: ?bool,
+    active: bool,
+    // `e12`, empty without one.
+    reference: String,
+}
+
+// What the refs of earlier snapshots were: an element keeps its own while its role and its name
+// stay.
+pub struct AriaRefs {
+    known: Map<u32, AriaRef>,
+    last: u32,
+    // `f2` for the second frame.
+    pub prefix: String,
+}
+
+struct AriaRef {
+    role: String,
+    name: String,
+    text: String,
+}
+
+pub fn AriaRefs.new(prefix: String) AriaRefs {
+    return AriaRefs{ known: Map<u32, AriaRef>.new(), last: 0, prefix: prefix.clone() }
+}
+
+fn aria_node(role: String, name: String, element: u32) AriaNode {
+    return AriaNode{
+        role: role.clone(),
+        name: name.clone(),
+        children: List<AriaChild>.new(),
+        properties: List<AriaProperty>.new(),
+        element: element,
+        checked: null,
+        disabled: null,
+        expanded: null,
+        level: null,
+        pressed: null,
+        selected: null,
+        active: false,
+        reference: "",
+    }
+}
+
+struct Walk {
+    mode: SnapshotMode,
+    // Nodes seen, which `aria-owns` may name twice.
+    seen: Set<u32>,
+}
+
+fn (to: mut AriaNode)->add_text(text: String) {
+    if text != "" {
+        to.children->push(AriaChild.Text{ text: text.clone() })
+    }
+}
+
+fn receives_events(look: web::Look, node: u32) bool {
+    return look.style(node).pointer_events != css::PointerEvents.None
+}
+
+fn is_inline(look: web::Look, node: u32) bool {
+    let d: dom::Dom = look.tree()
+    let display: css::Display = look.style(node).display
+    if display != css::Display.Contents {
+        return display == css::Display.Inline && aria::is_visible(look, node)
+    }
+    var child: u32 = d.node(node).first_child
+    for child != 0 {
+        if d.is_element(child) && aria::is_visible(look, child) {
+            return false
+        }
+        if d.is_text(child) && aria::has_area(look, child) {
+            return true
+        }
+        child = d.node(child).next
+    }
+    return false
+}
+
+fn body_of(d: dom::Dom, document: u32) u32 {
+    var child: u32 = d.first_element(d.document_element(document))
+    for child != 0 && d.node(child).name != names::BODY {
+        child = d.next_element(child)
+    }
+    return child
+}
+
+fn (e: mut Engine)->node_of(look: web::Look, node: u32, walk: Walk, refs: mut AriaRefs) ?AriaNode {
+    let d: dom::Dom = look.tree()
+    let tag: dom::Atom = d.node(node).name
+    let is_frame: bool = tag == aria::TAG_IFRAME
+    let role: ?aria::Role = aria::role_of(d, node)
+    var out: AriaNode = aria_node("generic", "", node)
+    if is_frame {
+        out.role = "iframe"
+    } else {
+        if role == null {
+            if walk.mode != SnapshotMode.Ai {
+                return null
+            }
+        } else if role == aria::Role.Presentation || role == aria::Role.None {
+            return null
+        } else {
+            out.role = role.text()
+        }
+        out.name = syntax::fold_spaces(e.aria->name_of(look, node, false))
+        if out.role == "generic" && is_inline(look, node) {
+            let only: u32 = d.node(node).first_child
+            if only != 0 && d.is_text(only) && d.node(only).next == 0 {
+                return null
+            }
+        }
+    }
+    let focused: u32 = look.focused()
+    // The body is the active element when nothing else is.
+    out.active = focused == node || (focused == 0 && node == body_of(d, look.document_node()))
+    if (
+        walk.mode == SnapshotMode.Ai
+        && aria::is_visible(look, node)
+        && (is_frame || receives_events(look, node))
+    ) {
+        out.reference = refs->reference_for(node, out.role, out.name)
+    }
+    if is_frame || role == null {
+        return out
+    }
+    if role.has_checked() {
+        out.checked = aria::checked_state(look, node, true)
+    }
+    if role.has_disabled() {
+        out.disabled = aria::is_disabled(d, node)
+    }
+    if role.has_expanded() {
+        out.expanded = aria::is_expanded(d, node)
+    }
+    if role.has_level() {
+        out.level = aria::level_of(d, node)
+    }
+    if role == aria::Role.Button {
+        out.pressed = aria::pressed_state(d, node)
+    }
+    if role.has_selected() {
+        out.selected = aria::is_selected(look, node)
+    }
+    if tag == aria::TAG_TEXTAREA {
+        out->add_text(look.value(node))
+    }
+    if tag == aria::TAG_INPUT {
+        let kind: aria::InputType = aria::input_type(d, node)
+        if (
+            kind != aria::InputType.Checkbox
+            && kind != aria::InputType.Radio
+            && kind != aria::InputType.File
+        ) {
+            out->add_text(look.value(node))
+        }
+    }
+    return out
+}
+
+fn (r: mut AriaRefs)->reference_for(node: u32, role: String, name: String) String {
+    let known: ?AriaRef = r.known.get(node)
+    if known != null && known.role == role && known.name == name {
+        return known.text.clone()
+    }
+    r.last += 1
+    let text: String = "${r.prefix}e${r.last}"
+    r.known->put(node, AriaRef{ role: role.clone(), name: name.clone(), text: text.clone() })
+    return text
+}
+
+fn (e: mut Engine)->visit_aria(
+    look: web::Look,
+    to: mut AriaNode,
+    node: u32,
+    parent_visible: bool,
+    walk: mut Walk,
+    refs: mut AriaRefs,
+) {
+    if walk.seen.contains(node) {
+        return
+    }
+    walk.seen->add(node)
+    let d: dom::Dom = look.tree()
+    if d.is_text(node) {
+        if parent_visible && to.role != "textbox" {
+            to->add_text(d.node(node).data)
+        }
+        return
+    }
+    if !d.is_element(node) {
+        return
+    }
+    var visible: bool = !e.aria->is_hidden(look, node)
+    if walk.mode == SnapshotMode.Ai {
+        visible = visible || aria::is_visible(look, node)
+    } else if !visible {
+        return
+    }
+    let own_node: ?AriaNode
+    if visible {
+        own_node = e->node_of(look, node, walk, mut refs)
+    } else {
+        own_node = null
+    }
+    if own_node == null {
+        e->fill_aria(look, mut to, node, visible, mut walk, mut refs)
+        return
+    }
+    var child: AriaNode = own own_node
+    e->fill_aria(look, mut child, node, visible, mut walk, mut refs)
+    to.children->push(AriaChild.Node{ node: own child })
+}
+
+fn pseudo_content(look: web::Look, node: u32, after: bool) String {
+    let pseudo: ?web::PseudoText = look.pseudo_text(node, after)
+    if pseudo == null || !pseudo.display || !pseudo.visible {
+        return ""
+    }
+    if pseudo.inline {
+        return pseudo.text.clone()
+    }
+    return " ${pseudo.text} "
+}
+
+fn (e: mut Engine)->fill_aria(
+    look: web::Look,
+    to: mut AriaNode,
+    node: u32,
+    visible: bool,
+    walk: mut Walk,
+    refs: mut AriaRefs,
+) {
+    let d: dom::Dom = look.tree()
+    let tag: dom::Atom = d.node(node).name
+    let is_block: bool = look.style(node).display != css::Display.Inline || tag == aria::TAG_BR
+    if is_block {
+        to->add_text(" ")
+    }
+    to->add_text(pseudo_content(look, node, false))
+    var slotted: bool = false
+    if tag == aria::TAG_SLOT {
+        let given: ?List<u32> = d.assigned.get(node)
+        if given != null {
+            for child in given {
+                slotted = true
+                e->visit_aria(look, mut to, child, visible, mut walk, mut refs)
+            }
+        }
+    }
+    if !slotted {
+        var child: u32 = d.node(node).first_child
+        for child != 0 {
+            if !d.slot_of.contains(child) {
+                e->visit_aria(look, mut to, child, visible, mut walk, mut refs)
+            }
+            child = d.node(child).next
+        }
+        if d.node(node).shadow != 0 {
+            child = d.node(d.node(node).shadow).first_child
+            for child != 0 {
+                e->visit_aria(look, mut to, child, visible, mut walk, mut refs)
+                child = d.node(child).next
+            }
+        }
+    }
+    let owned: ?String = d.attribute(node, names::ARIA_OWNS)
+    if owned != null {
+        for one in aria::id_refs(d, node, owned) {
+            e->visit_aria(look, mut to, one, visible, mut walk, mut refs)
+        }
+    }
+    to->add_text(pseudo_content(look, node, true))
+    if is_block {
+        to->add_text(" ")
+    }
+    let href: ?String = d.attribute(node, names::HREF)
+    if to.role == "link" && href != null {
+        to->set_property("url", href)
+    }
+    let placeholder: ?String = d.attribute(node, names::PLACEHOLDER)
+    if to.role == "textbox" && placeholder != null && placeholder != to.name {
+        to->set_property("placeholder", placeholder)
+    }
+}
+
+fn (n: mut AriaNode)->set_property(name: String, value: String) {
+    for i in 0..<n.properties.len() {
+        if n.properties[i].name == name {
+            n.properties[i].value = value.clone()
+            return
+        }
+    }
+    n.properties->push(AriaProperty{ name: name.clone(), value: value.clone() })
+}
+
+// Joins texts beside each other, folds their white space, and drops a text that only repeats the
+// name.
+fn (n: mut AriaNode)->join_texts() {
+    var out = List<AriaChild>.new()
+    var run: String = ""
+    for let child = n.children->pop_first() {
+        match child {
+            AriaChild.Text => run->append(child.text)
+            AriaChild.Node => {
+                let text: String = syntax::fold_spaces(run)
+                run->clear()
+                if text != "" {
+                    out->push(AriaChild.Text{ text: own text })
+                }
+                var node: AriaNode = child.node.clone()
+                node->join_texts()
+                out->push(AriaChild.Node{ node: own node })
+            }
+        }
+    }
+    let text: String = syntax::fold_spaces(run)
+    if text != "" && !(out.len() == 0 && text == n.name) {
+        out->push(AriaChild.Text{ text: own text })
+    }
+    n.children = own out
+}
+
+// Drops nameless generics around one thing that has a ref of its own.
+fn (n: AriaNode).without_wrappers() List<AriaChild> {
+    var children = List<AriaChild>.new()
+    for child in n.children {
+        match child {
+            AriaChild.Text => children->push(child.clone())
+            AriaChild.Node => children->append(child.node.without_wrappers())
+        }
+    }
+    var drop: bool = n.role == "generic" && n.name == "" && children.len() <= 1
+    for child in children {
+        match child {
+            AriaChild.Text => drop = false
+            AriaChild.Node => drop = drop && child.node.reference != ""
+        }
+    }
+    if drop {
+        return children
+    }
+    var out = List<AriaChild>.new()
+    var kept: AriaNode = n.clone()
+    kept.children = own children
+    out->push(AriaChild.Node{ node: own kept })
+    return out
+}
+
+pub fn (e: mut Engine)->aria_tree(
+    look: web::Look,
+    root: u32,
+    mode: SnapshotMode,
+    refs: mut AriaRefs,
+) AriaNode {
+    var top: AriaNode = aria_node("fragment", "", root)
+    var walk = Walk{ mode: mode, seen: Set<u32>.new() }
+    e->visit_aria(look, mut top, root, true, mut walk, mut refs)
+    top->join_texts()
+    for child in top.without_wrappers() {
+        match child {
+            AriaChild.Node => return child.node.clone()
+            _ => {}
+        }
+    }
+    return top
+}
+
+// ---- writing ------------------------------------------------------------------------------------------
+
+fn is_control(b: u8) bool {
+    return b < 32 && b != 9 && b != 10 && b != 13
+}
+
+fn yaml_needs_quotes(text: String) bool {
+    let bytes: []u8 = text.bytes()
+    if bytes.len() == 0 || syntax::trim_text(text).len() != text.len() {
+        return true
+    }
+    match bytes[0] {
+        45, 38, 42, 93, 44, 63, 33, 62, 124, 64, 34, 39, 35, 37, 91 => return true
+        _ => {}
+    }
+    for i in 0..<bytes.len() {
+        let b: u8 = bytes[i]
+        if is_control(b) || b == 127 || b == 10 || b == 13 || b == 123 || b == 125 || b == 96 {
+            return true
+        }
+        // U+0080 to U+009F.
+        if b == 0xC2 && i + 1 < bytes.len() && bytes[i + 1] < 0xA0 {
+            return true
+        }
+        if b == 58 && (i + 1 == bytes.len() || syntax::space_length(bytes, i + 1) > 0) {
+            return true
+        }
+        if b == 35 && i > 0 && (bytes[i - 1] == 32 || bytes[i - 1] == 9) {
+            return true
+        }
+    }
+    if aria::js_number(text) != null {
+        return true
+    }
+    match syntax::lower_case(text) {
+        "y", "n", "yes", "no", "true", "false", "on", "off", "null" => return true
+        _ => return false
+    }
+}
+
+fn yaml_key(text: String) String {
+    if !yaml_needs_quotes(text) {
+        return text.clone()
+    }
+    return "'${text.replace_all("'", "''")}'"
+}
+
+fn yaml_value(text: String) String {
+    if !yaml_needs_quotes(text) {
+        return text.clone()
+    }
+    var out: String = "\""
+    let bytes: []u8 = text.bytes()
+    var i: usize = 0
+    for i < bytes.len() {
+        let b: u8 = bytes[i]
+        i += 1
+        match b {
+            92 => out->append("\\\\")
+            34 => out->append("\\\"")
+            8 => out->append("\\b")
+            12 => out->append("\\f")
+            10 => out->append("\\n")
+            13 => out->append("\\r")
+            9 => out->append("\\t")
+            _ => {
+                if b < 32 || b == 127 {
+                    out->append("\\x${b:02x}")
+                } else if b == 0xC2 && i < bytes.len() && bytes[i] < 0xA0 {
+                    out->append("\\x${bytes[i]:02x}")
+                    i += 1
+                } else {
+                    out->push(b)
+                }
+            }
+        }
+    }
+    out->push(34)
+    return out
+}
+
+const NUMBERS: String = "(\\b[\\d,.]+[bkmBKM]+\\b)|(\\b\\d+[hmsp]+\\b)|(\\b[\\d,.]+[hmsp]+\\b)|(\\b\\d+,\\d+\\b)|(\\b\\d+\\.\\d{2,}\\b)|(\\b\\d{2,}\\.\\d+\\b)|(\\b\\d{2,}\\b)"
+
+fn way_of(group: usize) String {
+    match group {
+        1 => return "[\\d,.]+[bkmBKM]+"
+        2 => return "\\d+[hmsp]+"
+        3 => return "[\\d,.]+[hmsp]+"
+        4 => return "\\d+,\\d+"
+        5, 6 => return "\\d+\\.\\d+"
+        _ => return "\\d+"
+    }
+}
+
+fn add_escaped(units: []u16, out: mut String) {
+    for b in utf16::to_text(units).bytes() {
+        match b {
+            46, 42, 43, 63, 94, 36, 123, 125, 40, 41, 124, 91, 93, 92, 47 => {
+                out->push(92)
+                out->push(b)
+            }
+            _ => out->push(b)
+        }
+    }
+}
+
+// A text with its numbers replaced by patterns, as a regular expression; itself without any.
+fn with_patterns(text: String) String {
+    let program: regexp::Program!regexp::RegexpError = regexp::Program.compile(
+        utf16::from_text(NUMBERS),
+        regexp::Flags{ .. },
+    )
+    if program.error != null {
+        return text.clone()
+    }
+    let units: List<u16> = utf16::from_text(text)
+    var captures = List<i32>.new()
+    var out: String = ""
+    var at: usize = 0
+    for program.exec(units, at, mut captures) {
+        add_escaped(units[at..<usize(captures[0])], mut out)
+        for group in 1..=7 {
+            if captures[group * 2] >= 0 {
+                out->append(way_of(group))
+                break
+            }
+        }
+        at = usize(captures[1])
+    }
+    if out == "" {
+        return text.clone()
+    }
+    add_escaped(units[at..], mut out)
+    return "/${out}/"
+}
+
+// Whether a text says more than the name of its element.
+fn (node: AriaNode).adds_something(text: String) bool {
+    if text == "" {
+        return false
+    }
+    if node.name == "" {
+        return true
+    }
+    let a: List<u16> = utf16::from_text(text)
+    let b: List<u16> = utf16::from_text(node.name)
+    if b.len() > a.len() {
+        return false
+    }
+    var left: String = text.clone()
+    if a.len() <= 200 && b.len() <= 200 {
+        let common: String = longest_common(a, b)
+        if common != "" {
+            left = text.replace_all(common, "")
+        }
+    }
+    return f64(utf16::length(syntax::trim_text(left))) / f64(a.len()) > 0.1
+}
+
+fn longest_common(a: []u16, b: []u16) String {
+    var row: List<usize> = List<usize>.filled(b.len() + 1, 0)
+    var longest: usize = 0
+    var end: usize = 0
+    for i in 1..=a.len() {
+        var before: usize = 0
+        for j in 1..=b.len() {
+            let above: usize = row[j]
+            if a[i - 1] == b[j - 1] {
+                row[j] = before + 1
+                if row[j] > longest {
+                    longest = row[j]
+                    end = i
+                }
+            } else {
+                row[j] = 0
+            }
+            before = above
+        }
+    }
+    return utf16::to_text(a[(end - longest)..<end])
+}
+
+struct Writer {
+    mode: SnapshotMode,
+    out: String,
+}
+
+fn (w: Writer).string(text: String) String {
+    if w.mode == SnapshotMode.Codegen {
+        return with_patterns(text)
+    }
+    return text.clone()
+}
+
+fn (w: Writer).has_use_for(node: AriaNode, text: String) bool {
+    return w.mode != SnapshotMode.Codegen || node.adds_something(text)
+}
+
+fn (w: Writer).key_of(node: AriaNode, look: web::Look, with_cursor: bool) String {
+    var key: String = node.role.clone()
+    if node.name != "" && utf16::length(node.name) <= 900 {
+        let name: String = w.string(node.name)
+        key->push(32)
+        if name.starts_with("/") && name.ends_with("/") {
+            key->append(name)
+        } else {
+            key->append(syntax::quote_json(name))
+        }
+    }
+    if node.checked == aria::Tri.Mixed {
+        key->append(" [checked=mixed]")
+    } else if node.checked == aria::Tri.On {
+        key->append(" [checked]")
+    }
+    if node.disabled == true {
+        key->append(" [disabled]")
+    }
+    if node.expanded == true {
+        key->append(" [expanded]")
+    }
+    if node.active && w.mode == SnapshotMode.Ai {
+        key->append(" [active]")
+    }
+    let level: f64 = node.level ?? 0
+    if level != 0 {
+        key->append(" [level=${level:no_dot_zero}]")
+    }
+    if node.pressed == aria::Tri.Mixed {
+        key->append(" [pressed=mixed]")
+    } else if node.pressed == aria::Tri.On {
+        key->append(" [pressed]")
+    }
+    if node.selected == true {
+        key->append(" [selected]")
+    }
+    if node.reference != "" {
+        key->append(" [ref=${node.reference}]")
+        if with_cursor && look.points(node.element) {
+            key->append(" [cursor=pointer]")
+        }
+    }
+    return key
+}
+
+fn (w: mut Writer)->line(indent: usize, text: String) {
+    if w.out != "" {
+        w.out->push(10)
+    }
+    for _ in 0..<indent {
+        w.out->append("  ")
+    }
+    w.out->append("- ")
+    w.out->append(text)
+}
+
+fn (w: mut Writer)->write_text(text: String, indent: usize) {
+    w->line(indent, "text: ${yaml_value(w.string(text))}")
+}
+
+fn (w: mut Writer)->write_node(node: AriaNode, look: web::Look, indent: usize, with_cursor: bool) {
+    let key: String = yaml_key(w.key_of(node, look, with_cursor))
+    if node.children.len() == 0 && node.properties.len() == 0 {
+        w->line(indent, key)
+        return
+    }
+    if node.children.len() == 1 && node.properties.len() == 0 {
+        let only: AriaChild = node.children[0]
+        match only {
+            AriaChild.Text => {
+                if w.has_use_for(node, only.text) {
+                    w->line(indent, "${key}: ${yaml_value(w.string(only.text))}")
+                } else {
+                    w->line(indent, key)
+                }
+                return
+            }
+            _ => {}
+        }
+    }
+    w->line(indent, "${key}:")
+    for property in node.properties {
+        w->line(indent + 1, "/${property.name}: ${yaml_value(property.value)}")
+    }
+    let below: bool = with_cursor && !(node.reference != "" && look.points(node.element))
+    for child in node.children {
+        match child {
+            AriaChild.Text => {
+                if w.has_use_for(node, child.text) {
+                    w->write_text(child.text, indent + 1)
+                } else {
+                    // Playwright's own answer for a text that says nothing new.
+                    w->line(indent + 1, "text: \"\"")
+                }
+            }
+            AriaChild.Node => w->write_node(child.node, look, indent + 1, below)
+        }
+    }
+}
+
+pub fn (n: AriaNode).to_yaml(look: web::Look, mode: SnapshotMode) String {
+    var w = Writer{ mode: mode, out: "" }
+    if n.role != "fragment" {
+        w->write_node(n, look, 0, mode == SnapshotMode.Ai)
+        return w.out.clone()
+    }
+    for child in n.children {
+        match child {
+            AriaChild.Text => w->write_text(child.text, 0)
+            AriaChild.Node => w->write_node(child.node, look, 0, mode == SnapshotMode.Ai)
+        }
+    }
+    return w.out.clone()
+}

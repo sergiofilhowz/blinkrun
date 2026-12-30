@@ -1,0 +1,247 @@
+import jsvm
+
+// What a window of another origin shows, and its `location`: a few names, and for all else an
+// error. See remote_traps.kova.
+
+// Whether scripts of this page may see into a frame, as things are now.
+fn (p: Page).sees_into(frame: u32) bool {
+    let there: ?Page = p.any_page(frame)
+    return there != null && p.is_open_to(there)
+}
+
+// What any script may see, in the order that `Object.getOwnPropertyNames` gives.
+fn open_names(is_window: bool) List<String> {
+    if !is_window {
+        return List<String>.from(["href", "replace", "then"])
+    }
+    return List<String>.from([
+        "window",
+        "self",
+        "location",
+        "closed",
+        "frames",
+        "length",
+        "top",
+        "opener",
+        "parent",
+        "blur",
+        "close",
+        "focus",
+        "postMessage",
+        "then",
+    ])
+}
+
+const OPEN_SYMBOLS: [3]u32 = [
+    jsvm::SYM_TO_STRING_TAG,
+    jsvm::SYM_HAS_INSTANCE,
+    jsvm::SYM_IS_CONCAT_SPREADABLE,
+]
+
+// Answers for a window that is closed to this page, and for what is the same however open it is;
+// null: the window itself is asked.
+fn (p: mut Page)->trap_of_window(
+    vm: mut jsvm::Vm,
+    what: u32,
+    args: jsvm::Args,
+    of: RemoteName,
+    target: jsvm::Value,
+) ?jsvm::Value!jsvm::Thrown {
+    let is_window: bool = of.number == 0
+    let sees: bool = p.sees_into(of.frame)
+    match what {
+        TRAP_APPLY, TRAP_CONSTRUCT, TRAP_EXTENSIBLE => return null
+        TRAP_PROTOTYPE => {
+            if sees {
+                return null
+            }
+            return jsvm::NULL
+        }
+        TRAP_KEYS => {
+            if sees {
+                return null
+            }
+            var names = List<jsvm::Value>.new()
+            for name in open_names(is_window) {
+                names->push(vm->string(name))
+            }
+            for symbol in OPEN_SYMBOLS {
+                names->push(vm->key_value(jsvm::Key.atom(symbol)))
+            }
+            return vm->array(names)
+        }
+        TRAP_SET_PROTOTYPE, TRAP_CLOSE => {
+            if sees {
+                return jsvm::FALSE
+            }
+            return p->refuse_closed(mut vm, "")
+        }
+        _ => {}
+    }
+    let key: jsvm::Value = vm.arg(args, 1)
+    let name: String
+    if key.is_string() {
+        name = vm.text(key).clone()
+    } else {
+        name = ""
+    }
+    // Ours sends a message as from this window, resolves an address by this document, and knows of
+    // frames that are gone.
+    let is_ours: bool = (
+        (what == TRAP_GET && (name == "postMessage" || name == "closed"))
+        || (what == TRAP_SET && name == "location")
+    )
+    if sees && !(is_window && is_ours) {
+        return null
+    }
+    let is_open: bool = is_open_symbol(key) || open_names(is_window).contains(name)
+    match what {
+        TRAP_GET => {
+            if key.is_symbol() {
+                let shown: ?jsvm::Value = try p->look_in_other_tab(mut vm, of, key)
+                if shown != null {
+                    return shown
+                }
+            }
+            if name == "then" || (is_open && key.is_symbol()) {
+                return jsvm::UNDEFINED
+            }
+            if name == "location" && is_window {
+                return p->take_object_in(
+                    mut vm,
+                    RemoteName{ frame: of.frame, realm: 0, number: REMOTE_LOCATION },
+                    RemoteShape.Plain,
+                )
+            }
+            let is_write_only: bool = !is_window && name == "href"
+            if is_open && !is_write_only {
+                return try vm->get(mut p, target, vm->key(name))
+            }
+            let shown: ?jsvm::Value = try p->look_in_other_tab(mut vm, of, key)
+            if shown != null {
+                return shown
+            }
+            let place: ?u32 = place_of(name)
+            if is_window && place != null {
+                let there: ?Page = p.any_page(of.frame)
+                if there != null && usize(place) < there.children.len() {
+                    return p->remote_window(mut vm, there.children[usize(place)].tab.page.frame)
+                }
+            }
+        }
+        TRAP_SET => {
+            if (is_window && name == "location") || (!is_window && name == "href") {
+                let place: jsvm::Value
+                if is_window {
+                    place = try vm->get(mut p, target, vm->key("location"))
+                } else {
+                    place = target
+                }
+                try vm->set(mut p, place, vm->key("href"), vm.arg(args, 2))
+                return jsvm::TRUE
+            }
+        }
+        TRAP_HAS => {
+            if is_open {
+                return jsvm::TRUE
+            }
+        }
+        TRAP_DESCRIBE => {
+            if is_open {
+                return try p->describe_open(mut vm, key, target)
+            }
+        }
+        _ => {}
+    }
+    return p->refuse_closed(mut vm, closed_text(vm, what, key, is_window))
+}
+
+fn is_open_symbol(key: jsvm::Value) bool {
+    if !key.is_symbol() {
+        return false
+    }
+    let atom: u32 = jsvm::Key.symbol(key).as_atom()
+    for one in OPEN_SYMBOLS {
+        if one == atom {
+            return true
+        }
+    }
+    return false
+}
+
+fn place_of(name: String) ?u32 {
+    if name == "" || name.len() > 9 {
+        return null
+    }
+    var out: u32 = 0
+    for b in name.bytes() {
+        if b < '0' || b > '9' {
+            return null
+        }
+        out = out * 10 + u32(b - '0')
+    }
+    return out
+}
+
+// Of a member that is open to all: it is read-only, and can be configured for all it matters.
+fn (p: mut Page)->describe_open(
+    vm: mut jsvm::Vm,
+    key: jsvm::Value,
+    target: jsvm::Value,
+) jsvm::Value!jsvm::Thrown {
+    if key.is_symbol() {
+        return vm->describe(
+            jsvm::Property{ value: jsvm::UNDEFINED, attributes: jsvm::CONFIGURABLE, .. },
+        )
+    }
+    let name: jsvm::Key = try vm->to_key(mut p, key)
+    let proto: jsvm::Value = vm.prototype(target)
+    let found: ?jsvm::Property = try vm->own_property(mut p, proto, name)
+    if found == null {
+        return vm->describe(
+            jsvm::Property{ value: jsvm::UNDEFINED, attributes: jsvm::CONFIGURABLE, .. },
+        )
+    }
+    var shown: jsvm::Property = found
+    shown.attributes = jsvm::CONFIGURABLE
+    return vm->describe(shown)
+}
+
+// What was refused, "" for what Chromium doesn't say more of.
+fn closed_text(vm: jsvm::Vm, what: u32, key: jsvm::Value, is_window: bool) String {
+    var shown: String = ""
+    if key.is_symbol() {
+        let description: jsvm::Value = vm.symbol_description(key)
+        if jsvm::Key.symbol(key).as_atom() == jsvm::SYM_TO_PRIMITIVE {
+            shown = "a named property"
+        } else if description.is_string() {
+            shown = "a named property '[${vm.text(description)}]'"
+        }
+    } else {
+        let name: String = vm.text(key).clone()
+        if place_of(name) == null {
+            shown = "a named property '${name}'"
+        } else {
+            shown = "an indexed property [${name}]"
+        }
+    }
+    let of: String
+    if is_window {
+        of = "Window"
+    } else {
+        of = "Location"
+    }
+    match what {
+        TRAP_GET, TRAP_DESCRIBE => return "Failed to read ${shown} from '${of}': "
+        TRAP_SET => return "Failed to set ${shown} on '${of}': "
+        _ => return ""
+    }
+}
+
+fn (p: mut Page)->refuse_closed(vm: mut jsvm::Vm, text: String) jsvm::Thrown {
+    return p->throw_dom(
+        mut vm,
+        "SecurityError",
+        "${text}Blocked a frame with origin \"${p.origin.serialize()}\" from accessing a cross-origin frame.",
+    )
+}

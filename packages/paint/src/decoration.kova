@@ -1,0 +1,357 @@
+// Lines of `text-decoration`: Blink's `TextDecorationInfo` and `DecorationLinePainter`.
+
+import css
+import gfx
+import gfx::raster
+import layout
+import std::math
+
+const UNDERLINE: u8 = 1
+const OVERLINE: u8 = 2
+const LINE_THROUGH: u8 = 4
+
+// 0 is a whole line.
+const STYLE_DOUBLE: u8 = 1
+const STYLE_DOTTED: u8 = 2
+const STYLE_DASHED: u8 = 3
+const STYLE_WAVY: u8 = 4
+
+// The box whose lines cross a text: its font says how thick they are and where they run, not the
+// font of the text.
+struct Decorating {
+    // The baseline
+    y: f32,
+    size: f32,
+    ascent: f32,
+    descent: f32,
+    font: layout::FontKey,
+}
+
+fn decorating(look: layout::BoxStyle, y: i32) Decorating {
+    return Decorating{
+        y: px(y),
+        size: look.font.px(),
+        ascent: look.metrics.ascent,
+        descent: look.metrics.descent,
+        font: look.font,
+    }
+}
+
+// Who gave each of the text's decorations, outermost first: inline boxes around the text, and for
+// those from further out the block container, which stands for its ancestors.
+fn (page: Page).decorating_boxes(
+    source: layout::StyleSource,
+    root: layout::BoxId,
+    f: layout::Fragment,
+    s: css::Style,
+    top: i32,
+) List<Decorating> {
+    let l: layout::Layout = page.layout
+    let count: usize = source.tables().decorations[usize(s.decorations)].items.len()
+    let line: layout::Line = l.line_set(root).lines[usize(f.line)]
+    let outer: Decorating = decorating(l.tree.style(root), top + line.y + line.baseline)
+    var out = List<Decorating>.filled(count, outer)
+    if l.tree.kind(f.box) != layout::BoxKind.Text {
+        return out
+    }
+    var left: usize = count
+    var b: layout::BoxId = l.tree.parent(f.box)
+    for b != 0 && b != root && left > 0 {
+        let around: layout::BoxStyle = l.tree.style(b)
+        if l.tree.kind(b) == layout::BoxKind.Inline {
+            let mine: css::Style = source.style(around.id)
+            if mine.text_decoration_line != 0 {
+                left -= 1
+                out[left] = decorating(
+                    around,
+                    top + page.baseline_of(source, root, line, f.line, b),
+                )
+            }
+        }
+        b = l.tree.parent(b)
+    }
+    return out
+}
+
+// The baseline of an inline box on a line, from the top of the block container.
+fn (page: Page).baseline_of(
+    source: layout::StyleSource,
+    root: layout::BoxId,
+    line: layout::Line,
+    index: u32,
+    b: layout::BoxId,
+) i32 {
+    let l: layout::Layout = page.layout
+    let set: layout::LineSet = l.line_set(root)
+    var k: u32 = l.work.first_fragment[usize(b)]
+    for k != 0 {
+        let one: layout::Fragment = set.fragments[usize(k)]
+        if one.line == index {
+            let s: css::Style = source.style(l.tree.style(b).id)
+            let padding: [4]i32 = page.inline_padding(source.tables(), root, s)
+            let top: i32 = one.y + layout::lu(s.border_top_width) + padding[0]
+            return top + layout::lu(l.tree.style(b).metrics.ascent)
+        }
+        k = one.next
+    }
+    let above: layout::BoxId = l.tree.parent(b)
+    if above == root || above == 0 {
+        return line.y + line.baseline
+    }
+    return page.baseline_of(source, root, line, index, above)
+}
+
+fn (r: mut Recorder)->line_thickness(t: css::StyleTables, d: css::Decoration, by: Decorating) f32 {
+    match d.thickness {
+        css::Length.Px, css::Length.Percent, css::Length.Calc => {
+            return math::max(1.0, math::round(t.resolve_or_zero(d.thickness, by.size)))
+        }
+        css::Length.None => {
+            let system: mut ?gfx::FontSystem = mut r.fonts.system
+            if system != null {
+                let stated: f32 = system->metrics(by.font.set, by.size).underline_thickness
+                if stated > 0.0 {
+                    return math::max(1.0, stated)
+                }
+            }
+        }
+        _ => {}
+    }
+    return math::max(1.0, by.size / 10.0)
+}
+
+// The lines of an element and those around it, all of one text; `through` chooses those painted
+// after the glyphs. A shadow gives its own colour and moves the lines by `dy`.
+fn (r: mut Recorder)->text_lines(
+    t: css::StyleTables,
+    s: css::Style,
+    w: Words,
+    through: bool,
+    shade: ?gfx::Color,
+    dy: f32,
+) {
+    let list: css::Decorations = t.decorations[usize(s.decorations)]
+    for i, d in list.items {
+        if i < w.skipped {
+            continue
+        }
+        let by: Decorating = w.lines[i]
+        let color: gfx::Color = shade ?? color_of(d.color)
+        let thick: f32 = r->line_thickness(t, d, by)
+        // Underlines keep to the box that has them; the others follow the top of each text,
+        // whatever its size.
+        let top: f32 = by.y - by.ascent + dy
+        let own_top: f32 = w.box.top + dy
+        if through {
+            if (d.line & LINE_THROUGH) != 0 {
+                let offset: f32 = 2.0 * by.ascent / 3.0 - thick / 2.0
+                let second: f32 = math::floor(thick + 1.0)
+                r->text_line(w, d.style, own_top + offset, thick, second, 0.0, color)
+            }
+            continue
+        }
+        let below: u8
+        let above: u8
+        if w.over {
+            below = OVERLINE
+            above = UNDERLINE
+        } else {
+            below = UNDERLINE
+            above = OVERLINE
+        }
+        if (d.line & below) != 0 {
+            let y: f32 = top + underline_offset(t, w, d, by, thick)
+            let skips: bool = !s.text_decoration_skip_ink_none
+            if skips {
+                let span: Span = span_of(d.style, y, thick, thick + 1.0)
+                r->skip_ink(w, span.top, span.bottom, thick)
+            }
+            r->text_line(w, d.style, y, thick, thick + 1.0, thick + 1.0, color)
+            if skips {
+                r->restore()
+            }
+        }
+        if (d.line & above) != 0 {
+            let second: f32 = -(thick + 1.0)
+            var y: f32 = own_top - math::floor(thick)
+            if w.central {
+                // Blink floors half a px here.
+                let height: f32 = by.ascent + by.descent
+                y += math::floor(height / 2.0) - math::floor(height / 2.0 + 0.5)
+            }
+            let skips: bool = !s.text_decoration_skip_ink_none
+            if skips {
+                let span: Span = span_of(d.style, y, thick, second)
+                r->skip_ink(w, span.top, span.bottom, thick)
+            }
+            r->text_line(w, d.style, y, thick, second, second, color)
+            if skips {
+                r->restore()
+            }
+        }
+    }
+}
+
+// From where to where a line goes down the page.
+struct Span {
+    top: f32,
+    bottom: f32,
+}
+
+// `DecorationLinePainter::Bounds`, where glyphs are looked for: `y` is the top of the line,
+// `second` leads to the other one of two and to the middle of waves.
+fn span_of(style: u8, y: f32, thick: f32, second: f32) Span {
+    match style {
+        STYLE_DOUBLE => {
+            return Span{
+                top: y + math::min(second, 0.0),
+                bottom: y + thick + math::max(second, 0.0),
+            }
+        }
+        STYLE_WAVY => {
+            let wave: Span = wave_span(thick)
+            return Span{ top: y + second + wave.top, bottom: y + second + wave.bottom }
+        }
+        STYLE_DOTTED, STYLE_DASHED => {
+            // The line is stroked along whole px, so an uneven one begins half a px higher.
+            let middle: f32 = math::floor(y + math::max(thick / 2.0, 0.5))
+            let half: f32 = math::round(thick) / 2.0
+            return Span{ top: middle - half, bottom: middle + half }
+        }
+        _ => return Span{ top: y, bottom: y + thick }
+    }
+}
+
+// How far waves swing, and the line around them, in whole px.
+fn wave_span(thick: f32) Span {
+    let reach: f32 = 0.288_675_13 * wave_swing(thick) + thick / 2.0
+    return Span{ top: math::floor(0.5 - reach), bottom: math::ceil(0.5 + reach) }
+}
+
+fn wave_swing(thick: f32) f32 {
+    return 0.5 + math::round(3.0 * thick + 0.5)
+}
+
+// From the top of the text to the top of the line.
+fn underline_offset(
+    t: css::StyleTables,
+    w: Words,
+    d: css::Decoration,
+    by: Decorating,
+    thick: f32,
+) f32 {
+    let given: ?f32 = t.resolve(d.offset, by.size)
+    if w.central {
+        let half: f32 = (by.ascent + by.descent + by.size) / 2.0
+        return math::floor(half) + math::round(given ?? 0.0) + 1.0
+    }
+    if w.under {
+        // A px stays free below the text.
+        return by.ascent + by.descent + math::round(given ?? 0.0) + 1.0
+    }
+    if given != null {
+        return by.ascent + math::round(given)
+    }
+    return by.ascent + math::max(1.0, math::ceil(thick / 2.0))
+}
+
+// `second` is where the other line of a double one runs, `wave` where the middle of a wavy one
+// does.
+fn (r: mut Recorder)->text_line(
+    w: Words,
+    style: u8,
+    y: f32,
+    thick: f32,
+    second: f32,
+    wave: f32,
+    color: gfx::Color,
+) {
+    match style {
+        STYLE_WAVY => r->wave(w, y + wave, thick, color)
+        STYLE_DOTTED, STYLE_DASHED => {
+            let width: i32 = i32(math::max(1.0, math::floor(thick)))
+            let middle: f32 = math::floor(y + f32(width / 2) + 0.5)
+            r->broken_line(
+                w.line_x,
+                middle,
+                w.line_x + w.width,
+                middle,
+                width,
+                style == STYLE_DOTTED,
+                color,
+            )
+        }
+        _ => {
+            r->text_bar(w, y, thick, color)
+            if style == STYLE_DOUBLE {
+                r->text_bar(w, y + second, thick, color)
+            }
+        }
+    }
+}
+
+fn (r: mut Recorder)->text_bar(w: Words, y: f32, thick: f32, color: gfx::Color) {
+    let top: f32 = math::floor(y + 0.5)
+    r->fill(
+        raster::Rect{
+            left: w.line_x,
+            top: top,
+            right: w.line_x + w.width,
+            bottom: top + math::max(1.0, math::floor(thick)),
+        },
+        color,
+    )
+}
+
+// One wave is drawn on a tile and repeated, as Blink does it: strokes end at the edges of the tile.
+fn (r: mut Recorder)->wave(w: Words, y: f32, thick: f32, color: gfx::Color) {
+    if color.a <= 0.0 {
+        return
+    }
+    let step: f32 = 0.5 + math::round(2.0 * thick + 0.5)
+    let swing: f32 = wave_swing(thick)
+    var path = raster::Path.new()
+    // Its neighbours reach into it.
+    path->move_to(-step * 2.0, 0.5)
+    for i in 0..<3 {
+        let x: f32 = f32(i) * step * 2.0
+        path->cubic_to(x - step, 0.5 + swing, x - step, 0.5 - swing, x, 0.5)
+    }
+    let span: Span = wave_span(thick)
+    let above: f32 = span.top
+    let height: f32 = span.bottom - span.top
+    r.list.strokes->push(raster::Stroke{ width: thick, .. })
+    let line = u32(r.list.strokes.len())
+    let shape: u32 = r.list->path(path.mapped(raster::Matrix.translation(0.0, -above))) + 1
+    r.list.tiles->push(
+        TileRun{
+            picture: 0,
+            gradient: 0,
+            source: NOWHERE,
+            x: w.line_x,
+            y: math::floor(y + 0.5) + above,
+            width: step * 2.0,
+            height: height,
+            step_x: step * 2.0,
+            step_y: height,
+            quality: 0,
+            is_drawing: false,
+            path: shape,
+            stroke: line,
+        },
+    )
+    var m: Mark = MarkKind.Tiles.plain_mark()
+    m.a = u32(r.list.tiles.len() - 1)
+    m.color = color
+    // The tiles lie on whole px; the rect they fill doesn't, and cuts them. Above and below its
+    // tiles there is nothing.
+    let first: f32 = math::floor(y + 0.5) + above
+    m.rect = raster::Rect{
+        left: w.line_x,
+        top: math::max(y + above, first),
+        right: w.line_x + w.width,
+        bottom: math::min(y + span.bottom, first + height),
+    }
+    m.bounds = m.rect
+    r.list.marks->push(m)
+}

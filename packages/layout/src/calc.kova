@@ -1,0 +1,184 @@
+// The value of `calc()` and its relatives.
+
+import css
+import std::math
+
+const MAX_OPERANDS: usize = 32
+
+// Runs `nodes`, operands before operators. Malformed lists give 0.
+fn calc_nodes(nodes: []css::CalcNode, base: f32) f32 {
+    var stack: [MAX_OPERANDS]f32 = [MAX_OPERANDS]f32.filled(0.0)
+    var n: usize = 0
+    for node in nodes {
+        if n + 1 >= MAX_OPERANDS {
+            return 0.0
+        }
+        match node {
+            css::CalcNode.Px => {
+                stack[n] = node.v
+                n += 1
+            }
+            css::CalcNode.Percent => {
+                stack[n] = node.v / 100.0 * base
+                n += 1
+            }
+            css::CalcNode.Number => {
+                stack[n] = node.v
+                n += 1
+            }
+            css::CalcNode.Sum => {
+                let count = usize(node.count)
+                if count == 0 || count > n {
+                    return 0.0
+                }
+                var sum: f32 = 0.0
+                for i in (n - count)..<n {
+                    sum += stack[i]
+                }
+                n = n - count + 1
+                stack[n - 1] = sum
+            }
+            css::CalcNode.Product => {
+                let count = usize(node.count)
+                if count == 0 || count > n {
+                    return 0.0
+                }
+                var product: f32 = 1.0
+                for i in (n - count)..<n {
+                    product *= stack[i]
+                }
+                n = n - count + 1
+                stack[n - 1] = product
+            }
+            css::CalcNode.Min => {
+                let count = usize(node.count)
+                if count == 0 || count > n {
+                    return 0.0
+                }
+                var least: f32 = stack[n - count]
+                for i in (n - count + 1)..<n {
+                    least = math::min(least, stack[i])
+                }
+                n = n - count + 1
+                stack[n - 1] = least
+            }
+            css::CalcNode.Max => {
+                let count = usize(node.count)
+                if count == 0 || count > n {
+                    return 0.0
+                }
+                var most: f32 = stack[n - count]
+                for i in (n - count + 1)..<n {
+                    most = math::max(most, stack[i])
+                }
+                n = n - count + 1
+                stack[n - 1] = most
+            }
+            css::CalcNode.Hypot => {
+                let count = usize(node.count)
+                if count == 0 || count > n {
+                    return 0.0
+                }
+                var sum: f32 = 0.0
+                for i in (n - count)..<n {
+                    sum += stack[i] * stack[i]
+                }
+                n = n - count + 1
+                stack[n - 1] = math::sqrt(sum)
+            }
+            css::CalcNode.Clamp => {
+                if n < 3 {
+                    return 0.0
+                }
+                stack[n - 3] = math::max(stack[n - 3], math::min(stack[n - 2], stack[n - 1]))
+                n -= 2
+            }
+            css::CalcNode.Negate => {
+                if n < 1 {
+                    return 0.0
+                }
+                stack[n - 1] = -stack[n - 1]
+            }
+            css::CalcNode.Invert => {
+                if n < 1 {
+                    return 0.0
+                }
+                stack[n - 1] = 1.0 / stack[n - 1]
+            }
+            css::CalcNode.Abs => {
+                if n < 1 {
+                    return 0.0
+                }
+                stack[n - 1] = math::abs(stack[n - 1])
+            }
+            css::CalcNode.Sign => {
+                if n < 1 {
+                    return 0.0
+                }
+                stack[n - 1] = sign_of(stack[n - 1])
+            }
+            css::CalcNode.RoundNearest => {
+                if n < 2 {
+                    return 0.0
+                }
+                let step: f32 = stack[n - 1]
+                stack[n - 2] = math::floor(stack[n - 2] / step + 0.5) * step
+                n -= 1
+            }
+            css::CalcNode.RoundUp => {
+                if n < 2 {
+                    return 0.0
+                }
+                let step: f32 = stack[n - 1]
+                stack[n - 2] = math::ceil(stack[n - 2] / step) * step
+                n -= 1
+            }
+            css::CalcNode.RoundDown => {
+                if n < 2 {
+                    return 0.0
+                }
+                let step: f32 = stack[n - 1]
+                stack[n - 2] = math::floor(stack[n - 2] / step) * step
+                n -= 1
+            }
+            css::CalcNode.RoundToZero => {
+                if n < 2 {
+                    return 0.0
+                }
+                let step: f32 = stack[n - 1]
+                let steps: f32 = stack[n - 2] / step
+                stack[n - 2] = sign_of(steps) * math::floor(math::abs(steps)) * step
+                n -= 1
+            }
+            css::CalcNode.Mod => {
+                if n < 2 {
+                    return 0.0
+                }
+                let step: f32 = stack[n - 1]
+                stack[n - 2] = stack[n - 2] - math::floor(stack[n - 2] / step) * step
+                n -= 1
+            }
+            css::CalcNode.Rem => {
+                if n < 2 {
+                    return 0.0
+                }
+                stack[n - 2] = stack[n - 2] % stack[n - 1]
+                n -= 1
+            }
+        }
+    }
+    if n != 1 || math::is_nan(stack[0]) {
+        return 0.0
+    }
+    return stack[0]
+}
+
+fn sign_of(v: f32) f32 {
+    if v > 0.0 {
+        return 1.0
+    }
+    if v < 0.0 {
+        return -1.0
+    }
+    return v
+}

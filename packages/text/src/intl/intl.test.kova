@@ -1,0 +1,292 @@
+import std
+import std::testing
+import text::date
+
+fn options(text: String) Options {
+    var out = Options.new()
+    for pair in text.split(";") {
+        let halves: ?std::Cut = pair.cut("=")
+        if halves != null {
+            out->set(halves.before, halves.after)
+        }
+    }
+    return out
+}
+
+fn number(locale: String, bag: String, x: f64) String {
+    let f: NumberFormat!IntlError = NumberFormat.new([locale], options(bag))
+    if f.error != null {
+        return f.error.message.clone()
+    }
+    return f.format_number(x)
+}
+
+test "canonical identifiers and likely subtags" {
+    testing::expect((canonical_locale("EN-latn-us") ?? "") == "en-Latn-US")
+    testing::expect(
+        (canonical_locale("iw-u-nu-latn-ca-islamicc") ?? "") == "he-u-ca-islamic-civil-nu-latn",
+    )
+    testing::expect(canonical_locale("pt_BR") == null)
+    let locale: ?Locale = Locale.parse("pt")
+    if locale != null {
+        testing::expect(locale.maximized().text() == "pt-Latn-BR")
+    }
+    testing::expect(negotiate(["xx", "es-MX-x-abc"], Service.Formats).locale() == "es-MX")
+    testing::expect(negotiate(["fr"], Service.Formats).locale() == "en-US")
+}
+
+test "numbers" {
+    testing::expect(number("en-US", "", 1234567.891) == "1,234,567.891")
+    testing::expect(number("de", "", 1234567.891) == "1.234.567,891")
+    testing::expect(number("es", "", 1234.5) == "1234,5")
+    testing::expect(number("en-IN", "", 1234567.0) == "12,34,567")
+    testing::expect(number("pt-BR", "style=percent", 0.125) == "13%")
+    testing::expect(number("en-US", "", -0.0) == "-0")
+    testing::expect(
+        number("en", "minimumFractionDigits=30;maximumFractionDigits=2", 1.0)
+        == "maximumFractionDigits value is out of range.",
+    )
+}
+
+test "currencies" {
+    testing::expect(number("pt-BR", "style=currency;currency=BRL", 1234.5) == "R$\u{A0}1.234,50")
+    testing::expect(
+        number("en-US", "style=currency;currency=USD;currencySign=accounting", -3.0) == "($3.00)",
+    )
+    testing::expect(number("de", "style=currency;currency=EUR", 0.5) == "0,50\u{A0}€")
+    testing::expect(
+        number("en", "style=currency;currency=JPY;currencyDisplay=name", 1.0) == "1 Japanese yen",
+    )
+    testing::expect(number("en-FR", "style=currency;currency=EUR", 1234.5) == "€1,234.50")
+}
+
+test "compact numbers, units and exponents" {
+    testing::expect(number("en", "notation=compact", 999999.0) == "1M")
+    testing::expect(
+        number("pt-BR", "notation=compact;compactDisplay=long", 2500000.0) == "2,5 milhões",
+    )
+    testing::expect(number("en", "style=unit;unit=kilometer-per-hour", 90.0) == "90 km/h")
+    testing::expect(number("es", "style=unit;unit=day;unitDisplay=long", 1.0) == "1 día")
+    testing::expect(number("en", "notation=engineering", 12345.0) == "12.345E3")
+}
+
+test "the parts of a range" {
+    let f: NumberFormat!IntlError = NumberFormat.new(
+        ["en"],
+        options("style=currency;currency=USD;maximumFractionDigits=0"),
+    )
+    if f.error != null {
+        testing::expect(false)
+        return
+    }
+    let range: Formatted!IntlError = f.formatted_range(Decimal.from_f64(3), Decimal.from_f64(5))
+    if range.error != null {
+        testing::expect(false)
+        return
+    }
+    testing::expect(range.text == "$3 – $5")
+    testing::expect(range.parts[1].kind.name() == "integer")
+    testing::expect(range.parts[1].source.name() == "startRange")
+}
+
+test "plural categories" {
+    let f: PluralRules!IntlError = PluralRules.new(["en"], options("type=ordinal"))
+    if f.error == null {
+        var out = List<String>.new()
+        for x in [1.0, 2.0, 3.0, 4.0, 11.0, 21.0] {
+            out->push(f.select(Decimal.from_f64(x)))
+        }
+        testing::expect(out.join(" ") == "one two few other other one")
+    }
+    let pt: PluralRules!IntlError = PluralRules.new(["pt-BR"], Options.new())
+    if pt.error == null {
+        testing::expect(pt.select(Decimal.from_f64(1.5)) == "one")
+        testing::expect(pt.select(Decimal.from_f64(1000000)) == "many")
+    }
+}
+
+fn list(locale: String, bag: String, items: []String) String {
+    let f: ListFormat!IntlError = ListFormat.new([locale], options(bag))
+    if f.error != null {
+        return f.error.message.clone()
+    }
+    let made: Formatted = f.formatted(items)
+    return made.text.clone()
+}
+
+test "lists" {
+    testing::expect(list("en-US", "", ["a", "b", "c"]) == "a, b, and c")
+    testing::expect(list("en-GB", "type=disjunction", ["a", "b", "c"]) == "a, b or c")
+    testing::expect(list("es", "", ["agua", "hielo"]) == "agua y hielo")
+    testing::expect(list("es", "", ["agua", "hijo"]) == "agua e hijo")
+    testing::expect(list("es", "type=disjunction", ["7", "8"]) == "7 u 8")
+    testing::expect(
+        list("en", "type=all", ["a"])
+        == "Value all out of range for Intl.ListFormat options property type",
+    )
+}
+
+fn relative(locale: String, bag: String, x: f64, unit: String) String {
+    let f: RelativeTimeFormat!IntlError = RelativeTimeFormat.new([locale], options(bag))
+    if f.error != null {
+        return f.error.message.clone()
+    }
+    let made: Formatted!IntlError = f.formatted(x, unit)
+    if made.error != null {
+        return made.error.message.clone()
+    }
+    return made.text.clone()
+}
+
+test "relative times" {
+    testing::expect(relative("en", "", -1.0, "day") == "1 day ago")
+    testing::expect(relative("en", "numeric=auto", -1.0, "days") == "yesterday")
+    testing::expect(relative("pt-BR", "numeric=auto", 2.0, "day") == "depois de amanhã")
+    testing::expect(relative("de", "style=short", 3.0, "quarters") == "in 3 Quart.")
+    testing::expect(
+        relative("en", "", 1.0, "fortnight")
+        == "Invalid unit argument for Intl.RelativeTimeFormat.prototype.format() 'fortnight'",
+    )
+}
+
+fn name_of(locale: String, bag: String, code: String) String {
+    let f: DisplayNames!IntlError = DisplayNames.new([locale], options(bag))
+    if f.error != null {
+        return f.error.message.clone()
+    }
+    let name: ?String!IntlError = f.of(code)
+    if name.error != null {
+        return name.error.message.clone()
+    }
+    return own name ?? "undefined"
+}
+
+test "names" {
+    testing::expect(name_of("en", "type=language", "pt-BR") == "Brazilian Portuguese")
+    testing::expect(
+        name_of("en", "type=language;languageDisplay=standard", "pt-BR") == "Portuguese (Brazil)",
+    )
+    testing::expect(name_of("pt-BR", "type=region", "DE") == "Alemanha")
+    testing::expect(name_of("es", "type=currency", "USD") == "dólar estadounidense")
+    testing::expect(name_of("en", "type=region;fallback=none", "XX") == "undefined")
+    testing::expect(name_of("en", "type=script", "Latin") == "invalid_argument")
+}
+
+fn date_text(locale: String, bag: String, defaults: DateDefaults) String {
+    let made: DateTimeFormat!IntlError = DateTimeFormat.new(
+        [locale],
+        options(bag),
+        defaults,
+        date::Zone.utc(),
+        [],
+    )
+    if made.error != null {
+        return made.error.message.clone()
+    }
+    return made.formatted(1_709_651_049_087.0).text  // 5 March 2024, 15:04:09.087
+}
+
+test "dates in the ways that Chromium writes them" {
+    testing::expect(date_text("en-US", "", DateDefaults.Date) == "3/5/2024")
+    testing::expect(date_text("en-US", "", DateDefaults.All) == "3/5/2024, 3:04:09 PM")
+    testing::expect(date_text("pt-BR", "", DateDefaults.All) == "05/03/2024, 15:04:09")
+    testing::expect(date_text("de", "", DateDefaults.TimeOnly) == "15:04:09")
+    testing::expect(
+        date_text("pt-BR", "dateStyle=full;timeStyle=short", DateDefaults.Date)
+        == "ter\u{E7}a-feira, 5 de mar\u{E7}o de 2024 \u{E0}s 15:04",
+    )
+    testing::expect(
+        date_text("en-GB", "weekday=short;month=short;day=numeric", DateDefaults.Date)
+        == "Tue 5 Mar",
+    )
+    testing::expect(
+        date_text("en-US", "hour=numeric;dayPeriod=long", DateDefaults.Date)
+        == "3 in the afternoon",
+    )
+    testing::expect(
+        date_text("es", "hour=numeric;hour12=true", DateDefaults.Date) == "3 p.\u{A0}m.",
+    )
+    testing::expect(
+        date_text("en-US", "timeZone=+03;timeStyle=long", DateDefaults.Date) == "6:04:09 PM GMT+3",
+    )
+    testing::expect(
+        date_text("en-US", "timeZone=Mars", DateDefaults.Date)
+        == "Invalid time zone specified: Mars",
+    )
+}
+
+fn range_text(locale: String, bag: String, from: f64, until: f64) String {
+    let made: DateTimeFormat!IntlError = DateTimeFormat.new(
+        [locale],
+        options(bag),
+        DateDefaults.Date,
+        date::Zone.utc(),
+        [],
+    )
+    if made.error != null {
+        return made.error.message.clone()
+    }
+    return made.formatted_range(made.ranges(), from, until).text
+}
+
+test "date ranges say once what both sides share" {
+    let day: f64 = 86_400_000.0
+    testing::expect(
+        range_text("en-US", "dateStyle=medium", 0.0, 3.0 * day)
+        == "Jan 1\u{2009}\u{2013}\u{2009}4, 1970",
+    )
+    testing::expect(range_text("pt-BR", "dateStyle=medium", 0.0, 0.0) == "1 de jan. de 1970")
+    testing::expect(
+        range_text("de", "day=numeric;month=long", 0.0, 40.0 * day)
+        == "1. Januar\u{2009}\u{2013}\u{2009}10. Februar",
+    )
+    testing::expect(
+        range_text("en-US", "hour=numeric;minute=numeric", 0.0, day / 24.0)
+        == "12:00\u{2009}\u{2013}\u{2009}1:00 AM",
+    )
+}
+
+test "collators" {
+    let made: Collator!IntlError = Collator.new(["es-u-kn"], options("sensitivity=base"))
+    if made.error == null {
+        testing::expect(made.compare("A2", "\u{E1}10") < 0)
+        testing::expect(made.compare("\u{F1}", "nz") > 0)
+        testing::expect(made.resolved()[0].value == "es-u-kn")
+    }
+}
+
+test "locales tell of their places" {
+    let made: Locale!IntlError = Locale.new("pt-BR", options("firstDayOfWeek=1;numeric=true"))
+    if made.error == null {
+        testing::expect(made.text() == "pt-BR-u-fw-mon-kn")
+        testing::expect(made.week_info().first_day == 1)
+        testing::expect(made.hour_cycles()[0] == "h23")
+    }
+    let hebrew: ?Locale = Locale.parse("he")
+    if hebrew != null {
+        testing::expect(hebrew.is_from_right())
+    }
+}
+
+test "segments" {
+    let made: Segmenter!IntlError = Segmenter.new(["en"], options("granularity=word"))
+    if made.error == null {
+        let units: [_]u16 = [104, 105, 33]
+        testing::expect(made.segments(units).len() == 2)
+        let first: ?Segment = made.containing(units, 1)
+        testing::expect(first != null && first.is_word_like && first.end == 2)
+        testing::expect(made.containing(units, 3) == null)
+    }
+}
+
+test "old names and likely parts" {
+    testing::expect((canonical_locale("prs-aaland") ?? "") == "fa-AF")
+    testing::expect((canonical_locale("sgn-br-aaland") ?? "") == "bzs-AX")
+    testing::expect((canonical_locale("jaw") ?? "") == "jv")
+    let latin: ?Locale = Locale.parse("und-Latn-JP")
+    if latin != null {
+        testing::expect(latin.maximized().text() == "en-Latn-JP")
+    }
+    let known: List<String> = supported_locales(["es", "pt-RS", "es", "xx"], Service.Formats)
+    testing::expect(known.join(" ") == "es pt-RS")
+}

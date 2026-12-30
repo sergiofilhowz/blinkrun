@@ -1,0 +1,86 @@
+// `js`: a JavaScript engine. `compile` turns a source text into `Code`, a `Vm` is a realm with its
+// heap that runs it, and a `Host` is what the realm lives in: a page, a test runner.
+//
+// README.md of this package is the embedder's guide.
+
+import jsvm::syntax
+
+// Natives with numbers from here on are the host's: `Host->native` runs them.
+pub const HOST_NATIVES: u32 = 1 << 20
+
+// A compiled file: plain data that any number of realms can run.
+pub type Code = syntax::Code
+
+// What a source text is compiled as: `Script`, `Module` or `Function`.
+pub type Kind = syntax::Kind
+
+// How `compile` reads a source text.
+pub type Options = syntax::Options
+
+// Why a text is no program.
+pub type SyntaxError = syntax::SyntaxError
+
+// Compiles a source text. Pure and complete: every function in it is compiled. `url` is the name
+// that stack traces give the file.
+pub fn compile(source: String, url: String, options: Options) Code!SyntaxError {
+    return try syntax::compile(source, url, options)
+}
+
+// What a realm lives in. Every function that can run JavaScript takes the host beside the `Vm`; the
+// host must not keep the `Vm` or a pointer into it.
+pub interface Host {
+    // Runs the host's native `id`, from `HOST_NATIVES` on.
+    fn (h: mut Self)->native(vm: mut Vm, id: u32, args: Args) Value!Thrown
+
+    // A property of an object marked with `vm->set_exotic`; null: the ordinary lookup goes on.
+    fn (h: mut Self)->exotic_get(vm: mut Vm, object: Value, key: Key) ?Value!Thrown
+
+    // Sets a property of an exotic object; false: the ordinary assignment goes on.
+    fn (h: mut Self)->exotic_set(vm: mut Vm, object: Value, key: Key, value: Value) bool!Thrown
+
+    // Deletes a property of an exotic object, true when it is gone; null: the ordinary way.
+    fn (h: mut Self)->exotic_delete(vm: mut Vm, object: Value, key: Key) ?bool!Thrown
+
+    // The keys an exotic object has beside its ordinary ones; they come first.
+    fn (h: mut Self)->exotic_keys(vm: mut Vm, object: Value) List<Key>!Thrown
+
+    // `import(specifier)`: resolves or rejects `promise`, now or later, with the module's
+    // namespace. `referrer` is the module that asks, or 0 for a script, whose name
+    // `vm.running_url()` tells; `kind` is the `type` of `import(x, {with: {type: "json"}})`, "" for
+    // none.
+    fn (h: mut Self)->import_module(
+        vm: mut Vm,
+        specifier: String,
+        referrer: u32,
+        promise: Value,
+        kind: String,
+    ) !Thrown
+
+    // Fills the `import.meta` of a module, on its first use.
+    fn (h: mut Self)->import_meta(vm: mut Vm, module: u32, meta: Value) !Thrown
+
+    // A promise was rejected with no handler (`handled` false), or got one after that (true).
+    fn (h: mut Self)->rejection(vm: mut Vm, promise: Value, reason: Value, handled: bool)
+
+    // Milliseconds since 1970. The engine asks too while a script loops, calls or lets microtasks
+    // follow each other: a host that doesn't want to wait for the end any longer calls
+    // `vm->terminate()` here.
+    fn (h: mut Self)->now(vm: mut Vm) f64
+
+    // A random number from 0 to below 1.
+    fn (h: mut Self)->random(vm: mut Vm) f64
+
+    // The bytes of an object of the host for `vm->serialize`; null: it can't be cloned.
+    fn (h: mut Self)->write_object(vm: mut Vm, object: Value) ?List<u8>!Thrown
+
+    // The object that `write_object` gave these bytes for, in this realm.
+    fn (h: mut Self)->read_object(vm: mut Vm, bytes: []u8) Value!Thrown
+
+    // Marks every value the host holds, with `marker->mark(v)`. The collector calls it between
+    // tasks only, and again until it marks nothing new, so that a value kept alive by another can
+    // be marked once `marker.is_marked(other)` holds.
+    fn (h: mut Self)->trace(marker: mut Marker)
+}
+
+// A built-in function: `vm->add_native` puts one in the table of the `Vm`.
+pub type NativeFn = fn(mut Vm, mut Host, Args) Value!Thrown

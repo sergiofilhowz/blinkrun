@@ -1,0 +1,615 @@
+import gfx::sfnt
+import gfx::ucd
+import std
+
+// A feature the page asked for: 0 turns it off, more picks an alternate.
+pub struct Feature implements std::Equality, std::Hash {
+    pub tag: u32,
+    pub value: u32,
+}
+
+const MASK_ALL: u32 = 1
+const MASK_NUMERATOR: u32 = 0x100
+const MASK_DENOMINATOR: u32 = 0x200
+const MASK_FRACTION: u32 = 0x400
+
+// One lookup to run, with the glyphs it is for.
+struct Step {
+    lookup: u32,
+    mask: u32,
+    value: u32,
+    stage: u32,
+    skip_zwnj: bool,
+    skip_zwj: bool,
+}
+
+// The lookups of a script, language and set of features, in the order they run.
+struct Plan {
+    script: u32,
+    language: u32,
+    feature_set: u32,
+    rtl: bool,
+    down: bool,
+    joins: bool,
+    gsub: List<Step>,
+    gpos: List<Step>,
+    kern_table: bool,
+    fractions: bool,
+    marks: bool,
+}
+
+struct Wanted {
+    tag: u32,
+    value: u32,
+    mask: u32,
+    stage: u32,
+    skip_zwnj: bool,
+    skip_zwj: bool,
+}
+
+// `vert`
+const UPRIGHT_FORMS: u32 = 0x76657274
+
+const JOINING_FEATURES: [7]u32 = [
+    0x69736F6C,
+    0x66696E61,
+    0x66696E32,
+    0x66696E33,
+    0x6D656469,
+    0x6D656432,
+    0x696E6974,
+]
+
+fn want(
+    list: mut List<Wanted>,
+    tag: u32,
+    value: u32,
+    mask: u32,
+    stage: u32,
+    zwnj: bool,
+    zwj: bool,
+) {
+    for w in mut list {
+        if w.tag == tag {
+            w.value = value
+            if value != 0 {
+                w.skip_zwnj = w.skip_zwnj && zwnj
+                w.skip_zwj = w.skip_zwj && zwj
+            }
+            return
+        }
+    }
+    list->push(
+        Wanted{ tag: tag, value: value, mask: mask, stage: stage, skip_zwnj: zwnj, skip_zwj: zwj },
+    )
+}
+
+// Scripts whose letters join, shaped with the positional features.
+fn script_joins(script: u32) bool {
+    match ucd::script_tag(script) {
+        // Arab, Syrc, Mong, Nkoo, Phag, Mand, Mani, Phlp, Adlm, Rohg, Sogd, Chrs, Ougr
+        0x41726162,
+        0x53797263,
+        0x4D6F6E67,
+        0x4E6B6F6F,
+        0x50686167,
+        0x4D616E64,
+        0x4D616E69,
+        0x50686C70,
+        0x41646C6D,
+        0x526F6867,
+        0x536F6764,
+        0x43687273,
+        0x4F756772 => return true
+        _ => return false
+    }
+}
+
+// Every feature of a run, as HarfBuzz lists them for the default and the Arabic shapers.
+fn list_features(script: u32, rtl: bool, down: bool, asked: []Feature) List<Wanted> {
+    var list = List<Wanted>.new()
+    // rvrn, before all others.
+    want(mut list, 0x7276726E, 1, MASK_ALL, 0, true, true)
+    want(mut list, 0x66726163, 1, MASK_FRACTION, 1, true, true)
+    want(mut list, 0x6E756D72, 1, MASK_NUMERATOR, 1, true, true)
+    want(mut list, 0x646E6F6D, 1, MASK_DENOMINATOR, 1, true, true)
+    if down {
+        // Neither the letters of a direction nor joined ones.
+    } else if rtl {
+        want(mut list, 0x72746C61, 1, MASK_ALL, 1, true, true)
+        want(mut list, 0x72746C6D, 1, MASK_ALL, 1, true, true)
+    } else {
+        want(mut list, 0x6C747261, 1, MASK_ALL, 1, true, true)
+        want(mut list, 0x6C74726D, 1, MASK_ALL, 1, true, true)
+    }
+    let last: u32
+    if script_joins(script) && !down {
+        // ccmp, locl
+        want(mut list, 0x63636D70, 1, MASK_ALL, 2, true, false)
+        want(mut list, 0x6C6F636C, 1, MASK_ALL, 2, true, false)
+        for i, t in JOINING_FEATURES {
+            want(mut list, t, 1, u32(2) << u32(i), 3 + u32(i), true, false)
+        }
+        // rlig; rclt and calt; liga, clig and mset.
+        want(mut list, 0x726C6967, 1, MASK_ALL, 11, true, false)
+        want(mut list, 0x72636C74, 1, MASK_ALL, 12, true, false)
+        want(mut list, 0x63616C74, 1, MASK_ALL, 12, true, false)
+        want(mut list, 0x6C696761, 1, MASK_ALL, 13, true, false)
+        want(mut list, 0x636C6967, 1, MASK_ALL, 13, true, false)
+        want(mut list, 0x6D736574, 1, MASK_ALL, 13, true, false)
+        last = 13
+    } else {
+        last = 1
+    }
+    for t in [_]u32([0x6162766D, 0x626C776D, 0x63636D70, 0x6C6F636C]) {
+        want(mut list, t, 1, MASK_ALL, last, true, true)
+    }
+    // mark, mkmk
+    want(mut list, 0x6D61726B, 1, MASK_ALL, last, false, false)
+    want(mut list, 0x6D6B6D6B, 1, MASK_ALL, last, false, false)
+    // rlig
+    want(mut list, 0x726C6967, 1, MASK_ALL, last, true, true)
+    if down {
+        want(mut list, UPRIGHT_FORMS, 1, MASK_ALL, last, true, true)
+    }
+    // calt, clig, curs, dist, kern, liga, rclt
+    for t in [_]u32([
+        0x63616C74,
+        0x636C6967,
+        0x63757273,
+        0x64697374,
+        0x6B65726E,
+        0x6C696761,
+        0x72636C74,
+    ]) {
+        if !down {
+            want(mut list, t, 1, MASK_ALL, last, true, true)
+        }
+    }
+    for f in asked {
+        want(mut list, f.tag, f.value, MASK_ALL, last, true, true)
+        if f.value != 0 && f.tag == 0x66726163 {
+            for w in mut list {
+                if w.tag == f.tag {
+                    w.mask = MASK_ALL
+                }
+            }
+        }
+    }
+    return list
+}
+
+// The OpenType tags to look a script up with, best first.
+fn script_tags(script: u32) [3]u32 {
+    let iso: u32 = ucd::script_tag(script)
+    let old: u32 = iso | 0x20000000
+    match iso {
+        // Hira and Kana share one; Laoo, Yiii, Nkoo and Vaii have odd names.
+        0x48697261, 0x4B616E61 => return [0x6B616E61, 0, 0]
+        0x4C616F6F => return [0x6C616F20, 0, 0]
+        0x59696969 => return [0x79692020, 0, 0]
+        0x4E6B6F6F => return [0x6E6B6F20, 0, 0]
+        0x56616969 => return [0x76616920, 0, 0]
+        0x42656E67 => return [0x626E6732, old, 0]
+        0x44657661 => return [0x64657632, old, 0]
+        0x47756A72 => return [0x676A7232, old, 0]
+        0x47757275 => return [0x67757232, old, 0]
+        0x4B6E6461 => return [0x6B6E6432, old, 0]
+        0x4D6C796D => return [0x6D6C6D32, old, 0]
+        0x4F727961 => return [0x6F727932, old, 0]
+        0x54616D6C => return [0x746D6C32, old, 0]
+        0x54656C75 => return [0x74656C32, old, 0]
+        0x4D796D72 => return [0x6D796D32, old, 0]
+        // Common, inherited and unknown
+        0x5A797979, 0x5A696E68, 0x5A7A7A7A => return [0, 0, 0]
+        _ => return [old, 0, 0]
+    }
+}
+
+fn find_script(b: []u8, list: usize, tag: u32) usize {
+    if list == 0 || tag == 0 {
+        return 0
+    }
+    for i in 0..<usize(sfnt::be16(b, list)) {
+        if sfnt::be32(b, list + 2 + i * 6) == tag {
+            return list + usize(sfnt::be16(b, list + 6 + i * 6))
+        }
+    }
+    return 0
+}
+
+// The language system of a script and language, 0 when the table has none.
+fn (t: LookupTable).find_language(b: []u8, script: u32, language: u32) usize {
+    var at: usize = 0
+    for s in script_tags(script) {
+        if at == 0 {
+            at = find_script(b, t.script_list, s)
+        }
+    }
+    // DFLT, dflt, latn
+    for s in [_]u32([0x44464C54, 0x64666C74, 0x6C61746E]) {
+        if at == 0 {
+            at = find_script(b, t.script_list, s)
+        }
+    }
+    if at == 0 {
+        return 0
+    }
+    if language != 0 {
+        for i in 0..<usize(sfnt::be16(b, at + 2)) {
+            if sfnt::be32(b, at + 4 + i * 6) == language {
+                return at + usize(sfnt::be16(b, at + 8 + i * 6))
+            }
+        }
+    }
+    let default: usize = usize(sfnt::be16(b, at))
+    if default == 0 {
+        return 0
+    }
+    return at + default
+}
+
+// The table of feature `index`, with the changes a variable font makes to it at these axis
+// positions.
+fn (t: LookupTable).feature_table(b: []u8, index: u32, coords: []f32) usize {
+    if t.variations != 0 && coords.len() > 0 {
+        for i in 0..<usize(sfnt::be32(b, t.variations + 4)) {
+            let record: usize = t.variations + 8 + i * 8
+            let conditions: usize = t.variations + usize(sfnt::be32(b, record))
+            if !conditions_hold(b, conditions, coords) {
+                continue
+            }
+            let changes: usize = t.variations + usize(sfnt::be32(b, record + 4))
+            for k in 0..<usize(sfnt::be16(b, changes + 4)) {
+                if sfnt::be16(b, changes + 6 + k * 6) == index {
+                    return changes + usize(sfnt::be32(b, changes + 8 + k * 6))
+                }
+            }
+            break
+        }
+    }
+    return t.feature_list + usize(sfnt::be16(b, t.feature_list + 6 + usize(index) * 6))
+}
+
+fn conditions_hold(b: []u8, at: usize, coords: []f32) bool {
+    for i in 0..<usize(sfnt::be16(b, at)) {
+        let condition: usize = at + usize(sfnt::be32(b, at + 2 + i * 4))
+        if sfnt::be16(b, condition) != 1 {
+            return false
+        }
+        let axis: usize = usize(sfnt::be16(b, condition + 2))
+        let coord: f32
+        if axis < coords.len() {
+            coord = coords[axis]
+        } else {
+            coord = 0.0
+        }
+        if coord < sfnt::f2dot14(b, condition + 4) || coord > sfnt::f2dot14(b, condition + 6) {
+            return false
+        }
+    }
+    return true
+}
+
+fn (t: LookupTable).has_feature(b: []u8, language: usize, tag: u32) bool {
+    if language == 0 {
+        return false
+    }
+    for i in 0..<usize(sfnt::be16(b, language + 4)) {
+        let index: usize = usize(sfnt::be16(b, language + 6 + i * 2))
+        if sfnt::be32(b, t.feature_list + 2 + index * 6) == tag {
+            return true
+        }
+    }
+    return false
+}
+
+fn (t: LookupTable).add_steps(b: []u8, feature: usize, w: Wanted, steps: mut List<Step>) {
+    for k in 0..<usize(sfnt::be16(b, feature + 2)) {
+        let lookup: u32 = sfnt::be16(b, feature + 4 + k * 2)
+        if usize(lookup) >= t.lookups.len() {
+            continue
+        }
+        var merged: bool = false
+        for s in mut steps {
+            if s.lookup == lookup && s.stage == w.stage {
+                s.mask |= w.mask
+                s.skip_zwnj = s.skip_zwnj && w.skip_zwnj
+                s.skip_zwj = s.skip_zwj && w.skip_zwj
+                merged = true
+            }
+        }
+        if !merged {
+            steps->push(
+                Step{
+                    lookup: lookup,
+                    mask: w.mask,
+                    value: w.value,
+                    stage: w.stage,
+                    skip_zwnj: w.skip_zwnj,
+                    skip_zwj: w.skip_zwj,
+                },
+            )
+        }
+    }
+}
+
+fn (t: LookupTable).list_steps(b: []u8, language: usize, list: []Wanted, coords: []f32) List<Step> {
+    var steps = List<Step>.new()
+    if language == 0 {
+        return steps
+    }
+    let required: u32 = sfnt::be16(b, language + 2)
+    if required != 0xFFFF {
+        t.add_steps(
+            b,
+            t.feature_table(b, required, coords),
+            Wanted{ tag: 0, value: 1, mask: MASK_ALL, stage: 1, skip_zwnj: true, skip_zwj: true },
+            mut steps,
+        )
+    }
+    for w in list {
+        if w.value == 0 {
+            continue
+        }
+        var found: bool = false
+        for i in 0..<usize(sfnt::be16(b, language + 4)) {
+            let index: u32 = sfnt::be16(b, language + 6 + i * 2)
+            if sfnt::be32(b, t.feature_list + 2 + usize(index) * 6) == w.tag {
+                t.add_steps(b, t.feature_table(b, index, coords), w, mut steps)
+                found = true
+                break
+            }
+        }
+        if !found && w.tag == UPRIGHT_FORMS {
+            // Wherever the font has them.
+            for index in 0..<sfnt::be16(b, t.feature_list) {
+                if sfnt::be32(b, t.feature_list + 2 + usize(index) * 6) == w.tag {
+                    t.add_steps(b, t.feature_table(b, index, coords), w, mut steps)
+                    break
+                }
+            }
+        }
+    }
+    steps->sort_by(fn(x: Step, y: Step) bool {
+        return x.stage < y.stage || (x.stage == y.stage && x.lookup < y.lookup)
+    })
+    return steps
+}
+
+// Whether the font has glyphs for upright letters in vertical lines, for whatever script.
+pub fn (l: FaceLayout).has_upright_forms(b: []u8) bool {
+    if l.gsub.feature_list == 0 {
+        return false
+    }
+    for index in 0..<usize(sfnt::be16(b, l.gsub.feature_list)) {
+        if sfnt::be32(b, l.gsub.feature_list + 2 + index * 6) == UPRIGHT_FORMS {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether the font changes glyphs for a feature in a script.
+pub fn (l: FaceLayout).has_substitution(b: []u8, script: u32, language: u32, tag: u32) bool {
+    return l.gsub.has_feature(b, l.gsub.find_language(b, script, language), tag)
+}
+
+// The plan of a script, an OpenType language tag (0: none) and a feature set, made on first use.
+// `asked` is the set `feature_set` numbers.
+pub fn (l: mut FaceLayout)->plan(
+    b: []u8,
+    script: u32,
+    language: u32,
+    rtl: bool,
+    down: bool,
+    feature_set: u32,
+    asked: []Feature,
+) usize {
+    for i, p in l.plans {
+        if (
+            p.script == script
+            && p.language == language
+            && p.feature_set == feature_set
+            && p.rtl == rtl
+            && p.down == down
+        ) {
+            return i
+        }
+    }
+    let list: List<Wanted> = list_features(script, rtl, down, asked)
+    let gsub_language: usize = l.gsub.find_language(b, script, language)
+    let gpos_language: usize = l.gpos.find_language(b, script, language)
+    var kerning: bool = true
+    for w in list {
+        if w.tag == 0x6B65726E {
+            kerning = w.value != 0
+        }
+    }
+    let fractions: bool = (
+        l.gsub.has_feature(b, gsub_language, 0x66726163)
+        || (
+            l.gsub.has_feature(b, gsub_language, 0x6E756D72)
+            && l.gsub.has_feature(b, gsub_language, 0x646E6F6D)
+        )
+    )
+    l.plans->push(
+        Plan{
+            script: script,
+            language: language,
+            feature_set: feature_set,
+            rtl: rtl,
+            down: down,
+            joins: script_joins(script) && !down,
+            gsub: l.gsub.list_steps(b, gsub_language, list, l.coords),
+            gpos: l.gpos.list_steps(b, gpos_language, list, l.coords),
+            kern_table: kerning
+            && !down
+            && l.kern_subtables.len() > 0
+            && !l.gpos.has_feature(b, gpos_language, 0x6B65726E),
+            fractions: fractions,
+            marks: l.gpos.has_feature(b, gpos_language, 0x6D61726B),
+        },
+    )
+    return l.plans.len() - 1
+}
+
+// Turns the characters of the buffer (their glyphs already looked up) into the glyphs to show.
+pub fn (l: mut FaceLayout)->substitute_all(b: []u8, buf: mut Buffer, plan: usize) {
+    for i in mut buf.info {
+        i.props = l.props_of(b, i.glyph)
+        if l.glyph_classes == 0 {
+            if (i.flags & FLAG_MARK) != 0 && (i.flags & FLAG_IGNORABLE) == 0 {
+                i.props = PROP_MARK
+            } else {
+                i.props = PROP_BASE
+            }
+        }
+    }
+    if l.plans[plan].joins {
+        buf->join_letters()
+    }
+    if l.plans[plan].fractions {
+        buf->mark_fractions()
+    }
+    for s in 0..<l.plans[plan].gsub.len() {
+        let work: Step = l.plans[plan].gsub[s]
+        let e = Engine{
+            gpos: false,
+            flags: 0,
+            mask: work.mask,
+            value: work.value,
+            skip_zwnj: work.skip_zwnj,
+            skip_zwj: work.skip_zwj,
+            depth: 0,
+            x_mult: 0,
+            y_mult: 0,
+            down: buf.down,
+        }
+        l->run_lookup(b, e, mut buf, usize(work.lookup))
+    }
+}
+
+fn (l: mut FaceLayout)->run_lookup(b: []u8, e: Engine, buf: mut Buffer, index: usize) {
+    l->prepare(b, e.gpos, index)
+    if !e.gpos && l.gsub.lookups[index].kind == 8 {
+        var i: usize = buf.info.len()
+        for i > 0 {
+            i -= 1
+            if (buf.info[i].mask & e.mask) != 0 {
+                l->apply_at(b, e, mut buf, index, i)
+            }
+        }
+        return
+    }
+    var i: usize = 0
+    for i < buf.info.len() {
+        let info: Info = buf.info[i]
+        let starts: bool
+        if e.gpos {
+            starts = l.gpos.lookups[index].first.has(info.glyph)
+        } else {
+            starts = l.gsub.lookups[index].first.has(info.glyph)
+        }
+        if starts && (info.mask & e.mask) != 0 {
+            let after: usize = l->apply_at(b, e, mut buf, index, i)
+            if after != NOT_APPLIED {
+                i = after
+                continue
+            }
+        }
+        i += 1
+    }
+}
+
+// Places the glyphs. `buf.pos` holds their advances; `x_scale` and `y_scale` are the font size in
+// 16.16 px.
+pub fn (l: mut FaceLayout)->position_all(
+    b: []u8,
+    buf: mut Buffer,
+    plan: usize,
+    scale: i64,
+    units: u32,
+) {
+    let mult: i64 = (scale << 16) / i64(units)
+    var e = Engine{
+        gpos: true,
+        flags: 0,
+        mask: MASK_ALL,
+        value: 1,
+        skip_zwnj: false,
+        skip_zwj: false,
+        depth: 0,
+        x_mult: mult,
+        y_mult: mult,
+        down: buf.down,
+    }
+    for s in 0..<l.plans[plan].gpos.len() {
+        let work: Step = l.plans[plan].gpos[s]
+        e.mask = work.mask
+        e.value = work.value
+        l->run_lookup(b, e, mut buf, usize(work.lookup))
+    }
+    if l.plans[plan].kern_table {
+        l.apply_kern(b, e, mut buf)
+    }
+    let positions: bool = l.gpos.lookups.len() > 0
+    for i in 0..<buf.info.len() {
+        // Without `GPOS` marks are placed by their class, whatever the font says they are.
+        let placed: bool = !positions && mark_order(buf.info[i].code) != 0
+        if (buf.info[i].props & PROP_MARK) != 0 || placed {
+            if !buf.rtl && !positions {
+                if buf.down {
+                    buf.pos[i].y += buf.pos[i].advance
+                } else {
+                    buf.pos[i].x -= buf.pos[i].advance
+                }
+            }
+            buf.pos[i].advance = 0
+        }
+    }
+    for i in 0..<buf.info.len() {
+        buf->settle(i, 0)
+    }
+    for i in 0..<buf.info.len() {
+        let info: Info = buf.info[i]
+        if (info.flags & FLAG_IGNORABLE) != 0 && (info.props & PROP_SUBSTITUTED) == 0 {
+            buf.pos[i].advance = 0
+            buf.pos[i].x = 0
+            buf.pos[i].y = 0
+        }
+    }
+}
+
+// The digits around a fraction slash get the numerator and denominator features.
+fn (buf: mut Buffer)->mark_fractions() {
+    for i in 0..<buf.info.len() {
+        if buf.info[i].code != 0x2044 {
+            continue
+        }
+        var start: usize = i
+        for start > 0 && is_decimal(buf.info[start - 1].code) {
+            start -= 1
+        }
+        var end: usize = i + 1
+        for end < buf.info.len() && is_decimal(buf.info[end].code) {
+            end += 1
+        }
+        if start == i || end == i + 1 {
+            continue
+        }
+        buf->mark_unsafe(start, end)
+        for k in start..<end {
+            buf.info[k].mask |= MASK_FRACTION
+            if k < i {
+                buf.info[k].mask |= MASK_NUMERATOR
+            } else if k > i {
+                buf.info[k].mask |= MASK_DENOMINATOR
+            }
+        }
+    }
+}
+
+fn is_decimal(c: u32) bool {
+    return c >= 0x30 && c <= 0x39
+}

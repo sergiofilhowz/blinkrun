@@ -1,0 +1,25 @@
+(async()=>{const out={};const t=async(n,f)=>{try{const v=await f();out[n]=v}catch(e){out[n]=e.name+': '+e.message}};
+const cv=()=>{const c=new OffscreenCanvas(3,2);const x=c.getContext('2d');x.fillStyle='#ff0000';x.fillRect(0,0,1,1);return c};
+const px=(s)=>{const c=new OffscreenCanvas(3,2);const x=c.getContext('2d');x.drawImage(s,0,0);return [...x.getImageData(0,0,1,1).data].join()};
+await t('imagedata',()=>{const d=new ImageData(2,1);d.data[0]=7;const e=structuredClone(d);return [e instanceof ImageData,e.width,e.height,e.data[0],e.colorSpace,e.data!==d.data,e.data.constructor.name]});
+await t('imagedata shared array',()=>{const d=new ImageData(2,1);const o=structuredClone({a:d,b:d.data});return [o.a.data===o.b]});
+await t('imagedata transferred',()=>{const d=new ImageData(2,1);const e=structuredClone(d,{transfer:[d.data.buffer]});return [d.data.length,e.data.length]});
+await t('imagedata neutered',()=>{const d=new ImageData(2,1);structuredClone(d.data.buffer,{transfer:[d.data.buffer]});return structuredClone(d).data.length});
+await t('imagedata p3',()=>{const d=new ImageData(2,1,{colorSpace:'display-p3'});return structuredClone(d).colorSpace});
+await t('bitmap copy',()=>{const b=cv().transferToImageBitmap();const e=structuredClone(b);return [e instanceof ImageBitmap,b.width,e.width,px(e),px(b)]});
+await t('bitmap moved',()=>{const b=cv().transferToImageBitmap();const e=structuredClone(b,{transfer:[b]});return [b.width,b.height,e.width,px(e)]});
+await t('bitmap closed',()=>{const b=cv().transferToImageBitmap();b.close();return structuredClone(b)});
+await t('bitmap closed moved',()=>{const b=cv().transferToImageBitmap();b.close();return structuredClone(b,{transfer:[b]})});
+await t('bitmap twice',()=>{const b=cv().transferToImageBitmap();return structuredClone(b,{transfer:[b,b]})});
+await t('offscreen copy',()=>structuredClone(new OffscreenCanvas(3,2)));
+await t('offscreen moved',()=>{const c=new OffscreenCanvas(3,2);const e=structuredClone(c,{transfer:[c]});return [c.width,c.height,e.width,e.height,!!e.getContext('2d')]});
+await t('offscreen context',()=>{const c=cv();return structuredClone(c,{transfer:[c]})});
+await t('offscreen gone',()=>{const c=new OffscreenCanvas(3,2);structuredClone(c,{transfer:[c]});return structuredClone(c,{transfer:[c]})});
+await t('offscreen gone copy',()=>{const c=new OffscreenCanvas(3,2);structuredClone(c,{transfer:[c]});return structuredClone(c)});
+await t('placeholder',()=>{const el=document.createElement('canvas');const c=el.transferControlToOffscreen();const e=structuredClone(c,{transfer:[c]});return [e.width,el.width]});
+await t('rects',()=>{const o=[new DOMRect(1,2,3,4),new DOMRectReadOnly(1,2,3,4),new DOMPoint(1,2,3,4),new DOMPointReadOnly(1,2),new DOMQuad({x:1},{x:2},{x:3},{x:4}),new DOMMatrix([1,2,3,4,5,6]),new DOMMatrixReadOnly()];return o.map(x=>{const e=structuredClone(x);return Object.prototype.toString.call(e)+JSON.stringify(e)})});
+await t('matrix3',()=>{const m=new DOMMatrix();m.m33=2;const e=structuredClone(m);return [e.is2D,e.m33]});
+for (const [n,f] of Object.entries({ctx:()=>document.createElement('canvas').getContext('2d'),path:()=>new Path2D(),grad:()=>document.createElement('canvas').getContext('2d').createLinearGradient(0,0,1,1),metrics:()=>document.createElement('canvas').getContext('2d').measureText('a'),face:()=>new FontFace('a','url(a)'),list:()=>document.body.getClientRects(),img:()=>new Image()})) await t('no '+n,()=>structuredClone(f()));
+await t('transfer img',()=>{const i=new Image();return structuredClone(1,{transfer:[i]})});
+await t('transfer imagedata',()=>{const i=new ImageData(1,1);return structuredClone(1,{transfer:[i]})});
+return out})()

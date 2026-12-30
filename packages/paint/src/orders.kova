@@ -1,0 +1,105 @@
+// What `order` does to flex boxes and grids: their items are painted in that order, and so is what
+// is positioned in them.
+
+import layout
+
+// Items of a flex box or grid are painted whole, in the order `order` gives them.
+fn (r: mut Recorder)->paint_items(page: Page, source: layout::StyleSource, b: layout::BoxId) {
+    let l: layout::Layout = page.layout
+    var sorted: bool = true
+    var last: i32 = -2_147_483_648
+    var child: layout::BoxId = l.tree.first(b)
+    for child != 0 {
+        let order: i32 = l.tree.style(child).order
+        sorted = sorted && order >= last
+        last = order
+        child = l.tree.next(child)
+    }
+    child = l.tree.first(b)
+    if sorted {
+        for child != 0 {
+            r->paint_item(page, source, child)
+            child = l.tree.next(child)
+        }
+        return
+    }
+    var items = List<layout::BoxId>.new()
+    for child != 0 {
+        items->push(child)
+        child = l.tree.next(child)
+    }
+    items->sort_by(fn(x: layout::BoxId, y: layout::BoxId) bool {
+        return l.tree.style(x).order < l.tree.style(y).order
+    })
+    for item in items {
+        r->paint_item(page, source, item)
+    }
+}
+
+// `ForAllChildrenSortedByOrder`: positioned boxes and stacking contexts of one z-index are painted
+// in the order of the items that they are or are in, if nothing but the item is between them and
+// the container. An item that is taken out of the flow counts as if it had none. `from` is where
+// what was found in the container begins.
+fn (r: mut Recorder)->sort_stacked(page: Page, b: layout::BoxId, from: usize) {
+    let tree: layout::Tree = page.layout.tree
+    let kind: layout::BoxKind = tree.kind(b)
+    if (
+        r.stacked.len() < from + 2
+        || (kind != layout::BoxKind.Flex && kind != layout::BoxKind.Grid)
+        || !has_orders(tree, b)
+    ) {
+        return
+    }
+    var found = List<Ordered>.new()
+    for at in from..<r.stacked.len() {
+        let one: Stacked = r.stacked[at]
+        found->push(Ordered{ order: order_within(tree, b, one.box), one: one })
+    }
+    found->sort_by(fn(x: Ordered, y: Ordered) bool {
+        return x.order < y.order
+    })
+    for i, x in found {
+        r.stacked[from + i] = x.one
+    }
+}
+
+struct Ordered {
+    order: i32,
+    one: Stacked,
+}
+
+fn has_orders(tree: layout::Tree, b: layout::BoxId) bool {
+    var child: layout::BoxId = tree.first(b)
+    for child != 0 {
+        if tree.style(child).order != 0 {
+            return true
+        }
+        child = tree.next(child)
+    }
+    return false
+}
+
+// The order that something in a container is painted by: that of its item.
+fn order_within(tree: layout::Tree, container: layout::BoxId, x: layout::BoxId) i32 {
+    // The item, what of it x is in, and the topmost of all with a layer.
+    var item: layout::BoxId = x
+    var below: layout::BoxId = 0
+    var top: layout::BoxId = x
+    for tree.parent(item) != container {
+        below = item
+        item = tree.parent(item)
+        if has_layer(tree, item, is_geometric(tree.kind(item))) {
+            top = item
+        }
+    }
+    if top == item {
+        if tree.is_out_of_flow(item) {
+            return 0
+        }
+        return tree.style(item).order
+    }
+    if top == below {
+        return tree.style(item).order
+    }
+    return 0
+}

@@ -1,0 +1,230 @@
+import gfx::deflate
+import std::testing
+
+// The expected colours are Chromium's.
+
+fn put32(out: mut List<u8>, v: u32) {
+    out->append(u32.to_big_endian(v))
+}
+
+fn fixed(v: f64) u32 {
+    return u32.wrap(i64(v * 65536.0 + 1000.5) - 1000)
+}
+
+fn power_curve(g: f64) List<u8> {
+    var out = List<u8>.new()
+    out->append("para".bytes())
+    put32(mut out, 0)
+    put32(mut out, 0)
+    put32(mut out, fixed(g))
+    return out
+}
+
+fn srgb_curve() List<u8> {
+    var out = List<u8>.new()
+    out->append("para".bytes())
+    put32(mut out, 0)
+    put32(mut out, 0x00030000)
+    for v in [_]f64([2.4, 1.0 / 1.055, 0.055 / 1.055, 1.0 / 12.92, 0.04045]) {
+        put32(mut out, fixed(v))
+    }
+    return out
+}
+
+fn table_curve(steps: []u32) List<u8> {
+    var out = List<u8>.new()
+    out->append("curv".bytes())
+    put32(mut out, 0)
+    put32(mut out, u32(steps.len()))
+    for s in steps {
+        out->push(u8(s >> 8))
+        out->push(u8(s & 255))
+    }
+    // Tags begin at whole fours.
+    for out.len() % 4 != 0 {
+        out->push(0)
+    }
+    return out
+}
+
+fn xyz_tag(v: [3]f64) List<u8> {
+    var out = List<u8>.new()
+    out->append("XYZ ".bytes())
+    put32(mut out, 0)
+    for n in v {
+        put32(mut out, fixed(n))
+    }
+    return out
+}
+
+fn profile_of(space: String, names: []String, tags: []List<u8>) List<u8> {
+    var out = List<u8>.new()
+    var size: usize = 132 + tags.len() * 12
+    for t in tags {
+        size += t.len()
+    }
+    put32(mut out, u32(size))
+    out->append("none".bytes())
+    put32(mut out, 0x04200000)
+    out->append("mntr".bytes())
+    out->append(space.bytes())
+    out->append("XYZ ".bytes())
+    out->append([12]u8.filled(0))
+    out->append("acsp".bytes())
+    out->append([28]u8.filled(0))
+    for v in [_]f64([0.9642, 1.0, 0.8249]) {
+        put32(mut out, fixed(v))
+    }
+    out->append([48]u8.filled(0))
+    put32(mut out, u32(tags.len()))
+    var at: usize = 132 + tags.len() * 12
+    for i, t in tags {
+        out->append(names[i].bytes())
+        put32(mut out, u32(at))
+        put32(mut out, u32(t.len()))
+        at += t.len()
+    }
+    for t in tags {
+        out->append(t.clone())
+    }
+    return out
+}
+
+// The primaries of Display P3 with these curves.
+fn p3(red: List<u8>, green: List<u8>, blue: List<u8>) List<u8> {
+    return profile_of(
+        "RGB ",
+        ["rXYZ", "gXYZ", "bXYZ", "rTRC", "gTRC", "bTRC"],
+        [
+            xyz_tag([0.51512, 0.2412, -0.00105]),
+            xyz_tag([0.29198, 0.69225, 0.04189]),
+            xyz_tag([0.1571, 0.06657, 0.78407]),
+            red.clone(),
+            green.clone(),
+            blue.clone(),
+        ],
+    )
+}
+
+fn plain_p3() List<u8> {
+    return p3(srgb_curve(), srgb_curve(), srgb_curve())
+}
+
+fn check_tint(tint: ?Tint, from: [3]u8, to: [3]u8) {
+    testing::expect(tint != null)
+    if tint != null {
+        testing::expect(
+            tint.turned(rgba(from[0], from[1], from[2], 255)) == rgba(to[0], to[1], to[2], 255),
+        )
+    }
+}
+
+test "a profile's primaries and curves lead to sRGB" {
+    let tint: ?Tint = tint_of_profile(plain_p3(), false)
+    check_tint(tint, [127, 101, 37], [132, 100, 18])
+    check_tint(tint, [101, 101, 101], [101, 101, 101])
+    check_tint(tint, [0, 153, 102], [0, 156, 97])
+}
+
+test "curves that are tables or differ go over the bytes of sRGB" {
+    let steps: List<u8> = table_curve([0, 3000, 15000, 34000, 65535])
+    let tables: ?Tint = tint_of_profile(p3(steps, steps, steps), false)
+    check_tint(tables, [127, 101, 37], [135, 108, 29])
+    check_tint(tables, [101, 101, 101], [109, 109, 109])
+    check_tint(tables, [0, 153, 102], [0, 162, 106])
+    let three: ?Tint = tint_of_profile(
+        p3(power_curve(1.8), power_curve(2.0), power_curve(2.4)),
+        false,
+    )
+    check_tint(three, [216, 121, 142], [239, 125, 134])
+    check_tint(three, [101, 101, 101], [122, 110, 91])
+    check_tint(three, [0, 153, 102], [0, 165, 87])
+}
+
+test "a tint keeps alpha and multiplies with it" {
+    let tint: ?Tint = tint_of_profile(plain_p3(), false)
+    testing::expect(tint != null)
+    if tint != null {
+        // Over white this is Chromium's (206, 178, 92) and (129, 8, 192).
+        testing::expect(tint.turned(rgba(181, 150, 58, 185)) == rgba(136, 108, 22, 185))
+        testing::expect(tint.turned(rgba(114, 11, 183, 247)) == rgba(121, 0, 184, 247))
+        testing::expect(tint.turned(rgba(9, 9, 9, 0)) == 0)
+    }
+}
+
+test "profiles that are sRGB's, broken or of another kind change nothing" {
+    let srgb: List<u8> = profile_of(
+        "RGB ",
+        ["rXYZ", "gXYZ", "bXYZ", "rTRC", "gTRC", "bTRC"],
+        [
+            xyz_tag([0.43607, 0.22249, 0.01392]),
+            xyz_tag([0.38515, 0.71687, 0.09708]),
+            xyz_tag([0.14307, 0.06061, 0.7141]),
+            srgb_curve(),
+            srgb_curve(),
+            srgb_curve(),
+        ],
+    )
+    testing::expect(tint_of_profile(srgb, false) == null)
+    let good: List<u8> = plain_p3()
+    for n in 0..<good.len() {
+        testing::expect(tint_of_profile(good[..<n], false) == null)
+    }
+    // More tags than there is room for, and one that lies outside.
+    var many: List<u8> = good.clone()
+    many[128] = 255
+    testing::expect(tint_of_profile(many, false) == null)
+    var outside: List<u8> = good.clone()
+    outside[136] = 255
+    testing::expect(tint_of_profile(outside, false) == null)
+    let gray: List<u8> = profile_of("GRAY", ["kTRC"], [power_curve(1.0)])
+    testing::expect(tint_of_profile(gray, false) == null)
+    check_tint(tint_of_profile(gray, true), [101, 101, 101], [169, 169, 169])
+}
+
+test "a profile in pieces is joined by their numbers" {
+    let bytes: [10]u8 = [2, 2, 7, 8, 1, 2, 5, 6, 1, 1]
+    let whole: ?List<u8> = joined_profile(bytes, [[0, 4], [4, 8]])
+    testing::expect(whole != null && whole == [_]u8([5, 6, 7, 8]))
+    testing::expect(joined_profile(bytes, [[0, 4]]) == null)
+    testing::expect(joined_profile(bytes, []) == null)
+}
+
+// A PNG of one px with a chunk more in front of the px.
+fn png_with(px: u32, name: String, data: []u8) List<u8> {
+    let plain: List<u8> = encode_png(1, 1, [px])
+    var out = List<u8>.new()
+    out->append(plain[..<33])
+    put32(mut out, u32(data.len()))
+    out->append(name.bytes())
+    out->append(data)
+    out->append([4]u8.filled(0))
+    out->append(plain[33..])
+    return out
+}
+
+fn check_png(name: String, data: []u8, wanted: u32) {
+    let picture: ?Picture = decode(png_with(rgba(127, 101, 37, 255), name, data))
+    testing::expect(picture != null)
+    if picture != null {
+        testing::expect(picture.pixels[0] == wanted)
+    }
+}
+
+test "the chunks of a PNG about colours count" {
+    check_png("gAMA", u32.to_big_endian(100000), rgba(187, 169, 106, 255))
+    // Close enough to sRGB's own.
+    check_png("gAMA", u32.to_big_endian(46000), rgba(127, 101, 37, 255))
+    check_png("cICP", [12, 13, 0, 1], rgba(132, 100, 18, 255))
+    check_png("cICP", [1, 8, 0, 1], rgba(187, 169, 106, 255))
+    // Not for RGB, and a curve that isn't known.
+    check_png("cICP", [12, 13, 1, 1], rgba(127, 101, 37, 255))
+    check_png("cICP", [12, 99, 0, 1], rgba(127, 101, 37, 255))
+    var packing = List<u8>.new()
+    packing->append("x".bytes())
+    packing->append([0, 0])
+    packing->append(deflate::zlib(plain_p3()))
+    check_png("iCCP", packing, rgba(132, 100, 18, 255))
+    // A cut one is none.
+    check_png("iCCP", packing[..<(packing.len() - 8)], rgba(127, 101, 37, 255))
+}

@@ -1,0 +1,839 @@
+// The state of layout, and the way into each algorithm: `perform` lays a box out for good,
+// `measure` finds its size, `min_max` the sizes its contents ask for. All three remember what they
+// found.
+
+import css
+
+// Bits of `Work.dirty`.
+const DIRTY_SELF: u8 = 1
+const DIRTY_CHILD: u8 = 2
+// The sizes of the contents have to be found again.
+const DIRTY_SIZES: u8 = 4
+// Where its contents reach has to be found again.
+const DIRTY_OVERFLOW: u8 = 8
+// A table, or something in it, is no longer what `TableState` says.
+const DIRTY_TABLE: u8 = 16
+const DIRTY_ALL: u8 = DIRTY_SELF | DIRTY_SIZES | DIRTY_OVERFLOW | DIRTY_TABLE
+
+pub struct Work {
+    // By `BoxId`.
+    pub geo: List<Geometry>,
+    pub slot_of: List<u32>,
+    pub dirty: List<u8>,
+    pub slots: List<Slot>,
+    free_slots: List<u32>,
+    pub fonts: Fonts,
+    // The lines of each inline formatting context, by the place of its items in `Tree.inlines`.
+    pub lines: List<LineSet>,
+    // By `BoxId`: the first of a box's fragments in its context's `LineSet`, 0 for none.
+    pub first_fragment: List<u32>,
+    // By `BoxId`: where a box's contents reach, from its corner (`scrollable overflow`); what
+    // `find_overflow` leaves.
+    pub overflow: List<Rect>,
+    // By `BoxId`: the first out-of-flow box that is placed in a box, and the next one in the same
+    // box.
+    outside_first: List<BoxId>,
+    outside_next: List<BoxId>,
+    outside_holders: List<BoxId>,
+    // Where out-of-flow boxes would be in the flow, by `BoxId`.
+    statics: Map<BoxId, Static>,
+    // Offsets of `position: relative`, physical.
+    pub shifts: Map<BoxId, Offset>,
+    scratch: Shaped,
+    // The floats of each formatting context being laid out, innermost last.
+    contexts: List<FloatContext>,
+    depth: usize,
+    // Something with a height in percent was laid out in the box at hand.
+    met_percentage: bool,
+    // The thickness of classic scroll bars, 0 while they are hidden.
+    pub scrollbar_size: i32,
+    // What is known of each grid, and where it is by `BoxId`.
+    pub grids: List<GridState>,
+    grid_of: Map<BoxId, u32>,
+    free_grids: List<u32>,
+    // The areas of relatively positioned items of grids, physical.
+    relative_areas: Map<BoxId, Size>,
+    pub tables: List<TableState>,
+    table_of: Map<BoxId, u32>,
+    free_tables: List<u32>,
+    // How the strips of containers with columns are shown, by `BoxId`.
+    pub columns: Map<BoxId, ColumnFlow>,
+    // The container whose strip is being laid out.
+    span: SpanRoom,
+    // How many boxes were laid out, for tests of what is laid out again.
+    pub laid_out: u64,
+}
+
+pub fn Work.new(fonts: own Fonts) Work {
+    var w = Work{
+        geo: List<Geometry>.new(),
+        slot_of: List<u32>.new(),
+        dirty: List<u8>.new(),
+        slots: List<Slot>.new(),
+        free_slots: List<u32>.new(),
+        fonts: own fonts,
+        lines: List<LineSet>.new(),
+        first_fragment: List<u32>.new(),
+        overflow: List<Rect>.new(),
+        outside_first: List<BoxId>.new(),
+        outside_next: List<BoxId>.new(),
+        outside_holders: List<BoxId>.new(),
+        statics: Map<BoxId, Static>.new(),
+        shifts: Map<BoxId, Offset>.new(),
+        scratch: Shaped.new(),
+        contexts: List<FloatContext>.new(),
+        depth: 0,
+        met_percentage: false,
+        scrollbar_size: 0,
+        grids: List<GridState>.new(),
+        grid_of: Map<BoxId, u32>.new(),
+        free_grids: List<u32>.new(),
+        relative_areas: Map<BoxId, Size>.new(),
+        tables: List<TableState>.new(),
+        table_of: Map<BoxId, u32>.new(),
+        free_tables: List<u32>.new(),
+        columns: Map<BoxId, ColumnFlow>.new(),
+        span: NO_SPAN,
+        laid_out: 0,
+    }
+    w.slots->push(Slot.new())
+    return w
+}
+
+// Makes room for the boxes of `t`.
+fn (w: mut Work)->grow(t: Tree) {
+    for w.geo.len() < t.boxes.len() {
+        w.geo->push(NO_GEOMETRY)
+        w.slot_of->push(0)
+        w.first_fragment->push(0)
+        w.dirty->push(DIRTY_ALL)
+        w.overflow->push(NO_RECT)
+        w.outside_first->push(0)
+        w.outside_next->push(0)
+    }
+    for w.lines.len() < t.inlines.len() {
+        w.lines->push(LineSet.new())
+    }
+}
+
+fn (w: mut Work)->slot(b: BoxId) usize {
+    let known: u32 = w.slot_of[usize(b)]
+    if known != 0 {
+        return usize(known)
+    }
+    let free: ?u32 = w.free_slots->pop()
+    if free != null {
+        w.slots[usize(free)] = Slot.new()
+        w.slot_of[usize(b)] = free
+        return usize(free)
+    }
+    let at: usize = w.slots.len()
+    w.slots->push(Slot.new())
+    w.slot_of[usize(b)] = u32(at)
+    return at
+}
+
+// Forgets what is known of a box, and that its ancestors are as they were.
+pub fn (w: mut Work)->invalidate(t: Tree, b: BoxId) {
+    w.dirty[usize(b)] |= DIRTY_SELF | DIRTY_SIZES | DIRTY_TABLE
+    // Not short: inline boxes keep their bits, for nothing lays them out by themselves.
+    var p: BoxId = t.parent(b)
+    for p != 0 {
+        w.dirty[usize(p)] |= DIRTY_CHILD | DIRTY_SIZES | DIRTY_OVERFLOW | DIRTY_TABLE
+        p = t.parent(p)
+    }
+}
+
+// Forgets a box that is gone, whose id another one may have by now.
+fn (w: mut Work)->drop(b: BoxId) {
+    let at = usize(b)
+    w.geo[at] = NO_GEOMETRY
+    w.first_fragment[at] = 0
+    w.dirty[at] = DIRTY_ALL
+    w.overflow[at] = NO_RECT
+    w.outside_first[at] = 0
+    w.outside_next[at] = 0
+    if w.slot_of[at] != 0 {
+        w.free_slots->push(w.slot_of[at])
+        w.slot_of[at] = 0
+    }
+    w.statics->remove(b)
+    w.shifts->remove(b)
+    w.relative_areas->remove(b)
+    w.columns->remove(b)
+    let grid: ?u32 = w.grid_of->remove(b)
+    if grid != null {
+        w.free_grids->push(grid)
+    }
+    let table: ?u32 = w.table_of->remove(b)
+    if table != null {
+        w.free_tables->push(table)
+    }
+}
+
+// Has the overflow of all boxes around `b` found again.
+fn (w: mut Work)->soil_overflow(t: Tree, b: BoxId) {
+    var p: BoxId = b
+    for p != 0 {
+        w.dirty[usize(p)] |= DIRTY_OVERFLOW
+        p = t.parent(p)
+    }
+}
+
+fn (w: Work).needs_layout(b: BoxId) bool {
+    return (w.dirty[usize(b)] & (DIRTY_SELF | DIRTY_CHILD)) != 0
+}
+
+// Whether the two spaces lay a box out alike but for where it is in its formatting context.
+fn (a: Space).same_sizes(z: Space) bool {
+    return (
+        a.avail_i == z.avail_i
+        && a.avail_b == z.avail_b
+        && a.pct_i == z.pct_i
+        && a.pct_b == z.pct_b
+        && a.replaced_pct_b == z.replaced_pct_b
+        && a.fixed_i == z.fixed_i
+        && a.fixed_b == z.fixed_b
+        && a.fixed_b_indefinite == z.fixed_b_indefinite
+        && a.inline_auto == z.inline_auto
+        && a.block_auto == z.block_auto
+        && a.new_context == z.new_context
+        && a.baseline == z.baseline
+        && a.orthogonal == z.orthogonal
+        && a.anonymous == z.anonymous
+        && a.ignore_margin_i0 == z.ignore_margin_i0
+        && a.ignore_margin_i1 == z.ignore_margin_i1
+        && a.ignore_margin_b0 == z.ignore_margin_b0
+        && a.ignore_margin_b1 == z.ignore_margin_b1
+        && a.encompass_intrinsic == z.encompass_intrinsic
+        && a.cell == z.cell
+        && a.cell_child == z.cell_child
+        && a.cell_restricted == z.cell_restricted
+        && a.cell_child_restricted == z.cell_child_restricted
+        && a.cell_hidden == z.cell_hidden
+        && a.cell_borders == z.cell_borders
+        && a.cell_baseline == z.cell_baseline
+        && a.clamp == z.clamp
+        && a.clamp_lines == z.clamp_lines
+        && a.in_columns == z.in_columns
+        && a.subgrid == z.subgrid
+    )
+}
+
+// The outcome of a layout for `old`, where it holds for `sp` too; its status is `Moved` where it
+// doesn't.
+fn (w: Work).reuse(t: Tree, b: BoxId, old: Space, found: Outcome, sp: Space) Outcome {
+    var out: Outcome = found
+    if !w.sizes_hold(t, b, old, found, sp) {
+        out.status = Status.Moved
+        return out
+    }
+    if sp.new_context {
+        return out
+    }
+    // A box in the flow of its container's formatting context: floats around or inside it make its
+    // lines depend on its place.
+    let context: FloatContext = w.contexts[w.depth - 1]
+    if (
+        context.floats.len() > 0
+        || found.adjoining != 0
+        || found.has_adjoining
+        || found.pushed_by_floats
+        || found.met_floats
+        || sp.adjoining != 0
+        || old.adjoining != 0
+        || sp.clearance != LU_MIN
+        || old.clearance != LU_MIN
+        || sp.ancestor_cleared
+        || old.ancestor_cleared
+        || sp.pushed_by_floats
+    ) {
+        out.status = Status.Moved
+        return out
+    }
+    if old.strut != sp.strut && (found.changed_strut || found.self_collapsing) {
+        out.status = Status.Moved
+        return out
+    }
+    if found.self_collapsing {
+        out.bfc_b = sp.forced_b
+        return out
+    }
+    if old.forced_b != sp.forced_b {
+        out.status = Status.Moved
+        return out
+    }
+    if old.strut == sp.strut {
+        out.bfc_b = found.bfc_b + sp.bfc_b - old.bfc_b
+    } else {
+        out.bfc_b = sp.bfc_b + sp.strut.sum()
+    }
+    return out
+}
+
+// Whether a layout for `old` gave the sizes that `sp` would: the same constraints, or others that
+// lead to the same box.
+fn (w: Work).sizes_hold(t: Tree, b: BoxId, old: Space, found: Outcome, sp: Space) bool {
+    if old.same_sizes(sp) {
+        return true
+    }
+    if (
+        old.new_context != sp.new_context
+        || old.baseline != sp.baseline
+        || old.anonymous
+        || sp.anonymous
+        || old.cell != sp.cell
+        || old.cell_child != sp.cell_child
+        || old.cell_restricted != sp.cell_restricted
+        || old.cell_child_restricted != sp.cell_child_restricted
+        || old.cell_hidden != sp.cell_hidden
+        || old.cell_borders != sp.cell_borders
+        || old.cell_baseline != sp.cell_baseline
+        || old.clamp != sp.clamp
+        || old.clamp_lines != sp.clamp_lines
+        || old.in_columns != sp.in_columns
+        || old.subgrid != sp.subgrid
+        || old.orthogonal != sp.orthogonal
+        || old.replaced_pct_b != sp.replaced_pct_b
+    ) {
+        return false
+    }
+    let s: BoxStyle = t.style(b)
+    let kind: BoxKind = t.kind(b)
+    if kind == BoxKind.Table || kind == BoxKind.Fieldset || t.fills_view(b) {
+        return false
+    }
+    // Edges in percent.
+    if (s.has_padding || s.has_margin) && old.edge_base() != sp.edge_base() {
+        return false
+    }
+    if t.is_replaced(b) {
+        let bp: Edges = w.borders_of(t, b, sp) + t.padding_of(s, sp)
+        let size: Size = w.replaced_size(t, b, sp, bp, ReplacedMode.Normal)
+        return size.w == found.i && size.h == found.b
+    }
+    // The inline size, where it is known without measuring.
+    let i: i32
+    if sp.fixed_i {
+        i = sp.avail_i
+    } else {
+        let mine: Len = s.inline_size(s.wd)
+        let stretches: bool = mine.is_auto() && sp.inline_auto != FIT_CONTENT_AUTO && !s.has_ratio()
+        let plain: bool = mine.kind == LenKind.Px || (mine.has_percent() && sp.pct_i != INDEFINITE)
+        if !stretches && !plain {
+            return false
+        }
+        if (
+            s.min_inline(s.wd).is_content_or_intrinsic()
+            || s.max_inline(s.wd).is_content_or_intrinsic()
+        ) {
+            return false
+        }
+        i = w.plain_inline_size(t, b, sp)
+    }
+    if i != found.i {
+        return false
+    }
+    // Then the block size.
+    let bp: Edges = w.borders_of(t, b, sp) + t.padding_of(s, sp)
+    let known: i32
+    if !sp.fixed_b_indefinite {
+        known = t.block_size_of(b, sp, bp, INDEFINITE, i)
+    } else {
+        known = INDEFINITE
+    }
+    let is_unknown: bool = known == INDEFINITE
+    let is_layout: bool = kind == BoxKind.Flex || kind == BoxKind.Grid
+    let size: i32
+    if is_unknown {
+        if (
+            is_layout
+            && (old.fixed_b || (old.block_auto != FIT_CONTENT_AUTO && s.block_size(s.wd).is_auto()))
+        ) {
+            return false
+        }
+        if is_layout && found.pct_b_dependent && old.pct_b != sp.pct_b {
+            return false
+        }
+        size = t.block_size_of(b, sp, bp, found.intrinsic_b, i)
+    } else {
+        size = known
+    }
+    if size != found.b {
+        return false
+    }
+    if is_unknown != found.indefinite_b && (is_layout || found.pct_b_descendant) {
+        return false
+    }
+    // Columns are as high as the container lets them be.
+    if (
+        t.has(b, MULTICOL)
+        && (is_unknown != found.indefinite_b || (is_unknown && old.pct_b != sp.pct_b))
+    ) {
+        return false
+    }
+    if found.pct_b_descendant && is_unknown && old.pct_b != sp.pct_b {
+        // Its own percentage counts, or those inside that its container answers for.
+        if found.pct_b_dependent || t.is_anonymous_block(b) || t.passes_percentages(b) {
+            return false
+        }
+    }
+    // `align-content` of a block that has more room than contents.
+    if (
+        found.b != found.intrinsic_b
+        && !is_layout
+        && s.align_content.align != css::Align.Normal
+        && is_unknown != found.indefinite_b
+    ) {
+        return false
+    }
+    return true
+}
+
+// The inline size of a box whose contents don't decide it.
+fn (w: Work).plain_inline_size(t: Tree, b: BoxId, sp: Space) i32 {
+    let s: BoxStyle = t.style(b)
+    let bp: Edges = w.borders_of(t, b, sp) + t.padding_of(s, sp)
+    var mine: Len = s.inline_size(s.wd)
+    if mine.is_auto() {
+        mine = LEN_STRETCH
+    }
+    let size: i32 = t.replaced_inline(b, sp, bp, mine, SizeRole.Main, INDEFINITE)
+    if size == INDEFINITE {
+        return INDEFINITE
+    }
+    var range = MinMax{ min: bp.inline_sum(), max: LU_MAX }
+    let least: i32 = t.replaced_inline(b, sp, bp, s.min_inline(s.wd), SizeRole.Min, INDEFINITE)
+    if least != INDEFINITE {
+        range.min = least
+    }
+    let most: i32 = t.replaced_inline(b, sp, bp, s.max_inline(s.wd), SizeRole.Max, INDEFINITE)
+    if most != INDEFINITE {
+        range.max = imax(most, range.min)
+    }
+    return range.clamp(size)
+}
+
+// Notes for the box around `b` that something in it has a height in percent: on its lines and among
+// its floats too.
+fn (w: mut Work)->note_percentage(t: Tree, b: BoxId, out: Outcome) {
+    let passes: bool = t.is_anonymous_block(b) || t.passes_percentages(b)
+    if out.pct_b_dependent || (passes && out.pct_b_descendant) {
+        w.met_percentage = true
+    }
+}
+
+// Lays `b` out; afterwards the geometry of all that is inside it is right.
+fn (w: mut Work)->perform(t: Tree, b: BoxId, sp: Space) Outcome {
+    let at: usize = w->slot(b)
+    if !w.needs_layout(b) && w.slots[at].valid {
+        let old: Space = w.slots[at].space
+        var out: Outcome = w.reuse(t, b, old, w.slots[at].outcome, sp)
+        if out.status == Status.Done {
+            if !old.same_sizes(sp) {
+                // As high as before, but relative offsets in percent ask whether that was known at
+                // first.
+                let bp: Edges = w.borders_of(t, b, sp) + t.padding_of(t.style(b), sp)
+                out.indefinite_b = t.initial_block_size(b, sp, bp, out.i) == INDEFINITE
+                w.slots[at].outcome.indefinite_b = out.indefinite_b
+            }
+            w->note_percentage(t, b, out)
+            return out
+        }
+    }
+    w.laid_out += 1
+    let outside: bool = w.met_percentage
+    w.met_percentage = false
+    var out: Outcome = w->run(t, b, sp)
+    if t.style(b).is_scroller {
+        // What rolls out of sight carries no baseline with it: `LogicalBoxFragment::FirstBaseline`.
+        if out.first_baseline != NONE {
+            out.first_baseline = imax(0, imin(out.first_baseline, out.b))
+        }
+        if out.last_baseline != NONE {
+            out.last_baseline = imax(0, imin(out.last_baseline, out.b))
+        }
+    }
+    if t.kind(b) != BoxKind.Flex && t.kind(b) != BoxKind.Grid {
+        out.pct_b_descendant = out.pct_b_descendant || w.met_percentage
+    }
+    w.met_percentage = outside
+    w->note_percentage(t, b, out)
+    if !sp.new_context && w.depth > 0 {
+        out.met_floats = w.contexts[w.depth - 1].floats.len() > 0
+    }
+    let slot: mut Slot = mut w.slots[at]
+    if out.status == Status.Done {
+        if (w.dirty[usize(b)] & (DIRTY_SELF | DIRTY_CHILD)) != 0 {
+            slot.measured = [false, false]
+        }
+        slot.valid = true
+        slot.done = true
+        slot.space = sp
+        slot.outcome = out
+        w.dirty[usize(b)] = (w.dirty[usize(b)] & DIRTY_SIZES) | DIRTY_OVERFLOW
+    } else {
+        slot.valid = false
+    }
+    return out
+}
+
+// The outcome of laying `b` out, without a promise about the geometry inside it.
+fn (w: mut Work)->measure(t: Tree, b: BoxId, sp: Space) Outcome {
+    let at: usize = w->slot(b)
+    if !w.needs_layout(b) {
+        if w.slots[at].valid {
+            let out: Outcome = w.reuse(t, b, w.slots[at].space, w.slots[at].outcome, sp)
+            if out.status == Status.Done {
+                w->note_percentage(t, b, out)
+                return out
+            }
+        }
+        for i in 0..<2 {
+            if w.slots[at].measured[i] {
+                let out: Outcome = w.reuse(
+                    t,
+                    b,
+                    w.slots[at].measured_spaces[i],
+                    w.slots[at].measured_outcomes[i],
+                    sp,
+                )
+                if out.status == Status.Done {
+                    w->note_percentage(t, b, out)
+                    return out
+                }
+            }
+        }
+    }
+    let out: Outcome = w->perform(t, b, sp)
+    if out.status == Status.Done {
+        let slot: mut Slot = mut w.slots[at]
+        let next = usize(slot.measure_turn)
+        slot.measured[next] = true
+        slot.measured_spaces[next] = sp
+        slot.measured_outcomes[next] = out
+        slot.measure_turn = u8(1 - next)
+    }
+    return out
+}
+
+// The algorithm of the box.
+fn (w: mut Work)->run(t: Tree, b: BoxId, sp: Space) Outcome {
+    let frame: Frame = w->frame_of(t, b, sp)
+    w->keep_edges(t, b, frame)
+    let out: Outcome
+    match t.kind(b) {
+        BoxKind.Flex => {
+            var found: Outcome = w->layout_flex(t, b, sp, frame)
+            if t.has(b, RANGE) {
+                // The thumb gives it none.
+                found.first_baseline = NONE
+                found.last_baseline = NONE
+            }
+            out = found
+        }
+        BoxKind.Grid => out = w->layout_grid(t, b, sp, frame)
+        BoxKind.Table => out = w->layout_table(t, b, sp, frame)
+        BoxKind.Fieldset => out = w->layout_fieldset(t, b, sp, frame)
+        BoxKind.Replaced => {
+            var found: Outcome = Work.layout_replaced(t.style(b), sp, frame)
+            if t.has(b, FAILED) && sp.baseline == BASELINE_INLINE_BLOCK {
+                found.last_baseline = t.failed_baseline(b, frame)
+                found.last_for_inline = true
+            }
+            out = found
+        }
+        _ => out = w->layout_block(t, b, sp, frame)
+    }
+    if out.status == Status.Done {
+        let s: BoxStyle = t.style(b)
+        let size: Size = physical_size(s.wd, out.i, out.b)
+        w.geo[usize(b)].w = size.w
+        w.geo[usize(b)].h = size.h
+    }
+    return out
+}
+
+fn physical_edges(wd: u8, e: Edges) [4]i32 {
+    var sides: [4]i32 = [0, 0, 0, 0]
+    sides[physical_side(wd, INLINE_START)] = e.i0
+    sides[physical_side(wd, INLINE_END)] = e.i1
+    sides[physical_side(wd, BLOCK_START)] = e.b0
+    sides[physical_side(wd, BLOCK_END)] = e.b1
+    return sides
+}
+
+fn logical_edges(wd: u8, sides: [4]i32) Edges {
+    return Edges{
+        i0: sides[physical_side(wd, INLINE_START)],
+        i1: sides[physical_side(wd, INLINE_END)],
+        b0: sides[physical_side(wd, BLOCK_START)],
+        b1: sides[physical_side(wd, BLOCK_END)],
+    }
+}
+
+fn (w: mut Work)->keep_edges(t: Tree, b: BoxId, frame: Frame) {
+    let s: BoxStyle = t.style(b)
+    let g: mut Geometry = mut w.geo[usize(b)]
+    g.border = physical_edges(s.wd, frame.border)
+    g.padding = physical_edges(s.wd, frame.padding)
+}
+
+// Puts a child at a logical offset of its container. `finish_children` makes it physical where it
+// isn't already.
+fn (w: mut Work)->place(child: BoxId, container: BoxId, i: i32, b: i32) {
+    let g: mut Geometry = mut w.geo[usize(child)]
+    g.x = i
+    g.y = b
+    g.container = container
+}
+
+fn (w: mut Work)->keep_margins(child: BoxId, wd: u8, m: Edges) {
+    w.geo[usize(child)].margin = physical_edges(wd, m)
+}
+
+// What the contents of `b` ask for, as a border box on the inline axis:
+// `BlockNode::ComputeMinMaxSizes`.
+fn (w: mut Work)->min_max(
+    t: Tree,
+    b: BoxId,
+    sp: Space,
+    intrinsic: bool,
+    floats: FloatSizes,
+) Intrinsic {
+    let s: BoxStyle = t.style(b)
+    let bp: Edges = w.borders_of(t, b, sp) + t.padding_of(s, sp)
+    let depends: bool = s.block_depends(sp)
+    if t.is_replaced(b) {
+        let size: i32 = w.replaced_size(t, b, sp, bp, ReplacedMode.IgnoreInline).w
+        return Intrinsic{ sizes: MinMax{ min: size, max: size }, by_block: depends, .. }
+    }
+    let known: i32
+    if !sp.fixed_b_indefinite {
+        known = t.block_size_of(b, sp, bp, INDEFINITE, INDEFINITE)
+    } else {
+        known = INDEFINITE
+    }
+    if s.has_ratio() && !intrinsic && known != INDEFINITE {
+        let size: i32 = bp.ratio_inline(s.logical_ratio(), s.ratio_border_box(), known)
+        return Intrinsic{ sizes: MinMax{ min: size, max: size }, by_block: depends, by_ratio: true }
+    }
+    let at: usize = w->slot(b)
+    var out = Intrinsic{ sizes: MinMax{ min: 0, max: 0 }, .. }
+    let limits: MinMax
+    if t.kind(b) == BoxKind.Grid || t.kind(b) == BoxKind.Flex {
+        limits = t.initial_min_max_block(b, sp, bp, INDEFINITE)
+    } else {
+        limits = MinMax{ min: 0, max: LU_MAX }
+    }
+    let can_keep: bool = floats == NO_FLOATS && !t.is_anonymous_block(b)
+    let is_kept: bool = (
+        can_keep
+        && w.slots[at].has_intrinsic
+        && (w.dirty[usize(b)] & DIRTY_SIZES) == 0
+        && (
+            !w.slots[at].intrinsic.by_block
+            || (w.slots[at].intrinsic_b == known && w.slots[at].intrinsic_limits == limits)
+        )
+        && (!s.has_padding || w.slots[at].intrinsic_base == sp.edge_base())
+        && (!sp.cell || w.slots[at].intrinsic_edges == bp.inline_sum())
+    )
+    if is_kept {
+        out = w.slots[at].intrinsic
+    } else {
+        let before: u64 = w.laid_out
+        out = w->run_min_max(t, b, sp, bp, known, floats)
+        if w.laid_out != before {
+            // Boxes inside were laid out to be measured, and are no longer as the last layout of
+            // `b` left them.
+            w.slots[at].valid = false
+        }
+        let least: i32 = t.compressible_size(b, bp)
+        if least != NONE {
+            out.sizes.min = least
+        }
+        if can_keep {
+            let slot: mut Slot = mut w.slots[at]
+            slot.has_intrinsic = true
+            slot.intrinsic = out
+            slot.intrinsic_b = known
+            slot.intrinsic_limits = limits
+            slot.intrinsic_base = sp.edge_base()
+            slot.intrinsic_edges = bp.inline_sum()
+            w.dirty[usize(b)] &= ~DIRTY_SIZES
+        }
+    }
+    if s.has_ratio() && known == INDEFINITE {
+        let range: MinMax = t.min_max_inline_from_ratio(b, sp, bp)
+        out.sizes = MinMax{ min: range.clamp(out.sizes.min), max: range.clamp(out.sizes.max) }
+    }
+    out.by_block = (
+        (depends || t.is_anonymous_block(b) || t.passes_percentages(b))
+        && (out.by_block || s.has_ratio())
+    )
+    return out
+}
+
+// Controls with a width in percent may shrink to nothing: `ContentMinimumInlineSize`.
+fn (t: Tree).compressible_size(b: BoxId, bp: Edges) i32 {
+    let s: BoxStyle = t.style(b)
+    let l: Len = s.inline_size(s.wd)
+    let is_fixed: bool = !s.field_sizing_content || t.has(b, RANGE)
+    if !t.has(b, COMPRESSIBLE) || !l.has_percent() || !is_fixed {
+        return NONE
+    }
+    let v: i32 = t.resolve(l, 0)
+    if s.border_box {
+        return imax(bp.inline_sum(), v)
+    }
+    return v + bp.inline_sum()
+}
+
+// Sizes that don't come from children: containment, form controls, no children at all.
+fn (t: Tree).childless_min_max(b: BoxId, insets: Edges) ?MinMax {
+    let s: BoxStyle = t.style(b)
+    // Tracks and columns have sizes of their own, also where nothing is in them.
+    let is_divided: bool = t.kind(b) == BoxKind.Grid || t.has(b, MULTICOL)
+    let mine: i32 = t.content_inline_size(b)
+    if mine != NONE && !(is_divided && s.given_inline_size() == NONE) {
+        let v: i32 = insets.inline_sum() + mine
+        return MinMax{ min: v, max: v }
+    }
+    if t.first(b) == 0 && !is_divided {
+        return MinMax{ min: insets.inline_sum(), max: insets.inline_sum() }
+    }
+    return null
+}
+
+// The size that containment or the kind of control gives the content box, or `NONE`.
+fn (t: Tree).content_inline_size(b: BoxId) i32 {
+    let natural: i32
+    if t.has(b, CONTENT_SIZE) {
+        natural = t.naturals[usize(t.boxes[usize(b)].extra)].w
+    } else {
+        natural = NONE
+    }
+    return t.content_size_of(t.contains_inline_size(b), t.style(b).given_inline_size(), natural)
+}
+
+// `contain-intrinsic-size` along the lines, or `NONE`.
+fn (s: BoxStyle).given_inline_size() i32 {
+    if is_vertical(s.wd) {
+        return s.contain_height
+    }
+    return s.contain_width
+}
+
+fn (t: Tree).content_block_size(b: BoxId) i32 {
+    let s: BoxStyle = t.style(b)
+    let given: i32
+    if is_vertical(s.wd) {
+        given = s.contain_width
+    } else {
+        given = s.contain_height
+    }
+    let natural: i32
+    if t.has(b, CONTENT_SIZE) {
+        natural = t.naturals[usize(t.boxes[usize(b)].extra)].h
+    } else {
+        natural = NONE
+    }
+    return t.content_size_of(t.contains_block_size(b), given, natural)
+}
+
+// `contain-intrinsic-size`, then what a control asks for itself, which containment doesn't take
+// away.
+fn (_: Tree).content_size_of(is_contained: bool, given: i32, natural: i32) i32 {
+    if is_contained && given != NONE {
+        return given
+    }
+    if natural != NONE || !is_contained {
+        return natural
+    }
+    return 0
+}
+
+fn (w: mut Work)->run_min_max(
+    t: Tree,
+    b: BoxId,
+    sp: Space,
+    bp: Edges,
+    known: i32,
+    floats: FloatSizes,
+) Intrinsic {
+    let insets: Edges = bp + w.scrollbars_of(t, b)
+    let kind: BoxKind = t.kind(b)
+    if kind != BoxKind.Table {
+        let childless: ?MinMax = t.childless_min_max(b, insets)
+        if childless != null {
+            return Intrinsic{ sizes: childless, .. }
+        }
+    }
+    match kind {
+        BoxKind.Flex => return w->flex_min_max(t, b, sp, insets, known)
+        BoxKind.Grid => return w->grid_min_max(t, b, sp, insets, known)
+        BoxKind.Table => return w->table_min_max(t, b, sp)
+        BoxKind.Fieldset => return w->fieldset_min_max(t, b, sp, insets)
+        _ => return w->block_min_max(t, b, sp, insets, known, floats)
+    }
+}
+
+// Anonymous boxes, and in quirks mode all blocks of `auto` height, hand their container's
+// percentage base on.
+fn (t: Tree).passes_percentages(b: BoxId) bool {
+    if t.is_anonymous_block(b) {
+        return true
+    }
+    if !t.quirks {
+        return false
+    }
+    let s: BoxStyle = t.style(b)
+    return (
+        t.kind(b) == BoxKind.Block
+        && s.block_size(s.wd).is_auto()
+        && !s.is_out_of_flow()
+        && !t.has(b, BUTTON)
+        && !t.fills_view(b)
+    )
+}
+
+fn Work.layout_replaced(s: BoxStyle, sp: Space, frame: Frame) Outcome {
+    var out = Outcome{
+        i: frame.i,
+        b: frame.b,
+        intrinsic_b: frame.b,
+        bfc_b: sp.replaced_bfc_b(),
+        indefinite_b: false,
+        ..
+    }
+    out.pct_b_dependent = s.block_depends(sp)
+    return out
+}
+
+// Chromium has a block in place of an image that failed, and in it an inline block with the same
+// `height` and `max-height`, whose lower edge stands on a line.
+fn (t: Tree).failed_baseline(b: BoxId, frame: Frame) i32 {
+    let s: BoxStyle = t.style(b)
+    if s.scroll_container {
+        return NONE
+    }
+    let start: i32 = frame.border.b0 + frame.padding.b0
+    let room: i32 = frame.b - start - frame.border.b1 - frame.padding.b1
+    let height: Len = s.block_size(s.wd)
+    if height.kind != LenKind.Px && !height.has_percent() {
+        return start + room
+    }
+    var size: i32 = not_negative(t.resolve(height, room))
+    let most: Len = s.max_block(s.wd)
+    if most.kind == LenKind.Px || most.has_percent() {
+        size = imin(size, not_negative(t.resolve(most, room)))
+    }
+    return start + size
+}
+
+fn (sp: Space).replaced_bfc_b() i32 {
+    if sp.new_context {
+        return sp.bfc_b
+    }
+    return sp.expected_b() + sp.strut.sum()
+}

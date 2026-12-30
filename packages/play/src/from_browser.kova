@@ -1,0 +1,150 @@
+import jsvm
+import play::browser
+
+// What the browser says, as values of the test realm.
+
+// An id of a frame, a handle or a request: the page or the context in its upper half.
+fn long_id_of(v: jsvm::Value) u64 {
+    let n: f64 = number_of(v, 0)
+    if n >= 1 && n < 9_007_199_254_740_992.0 {
+        return u64(n)
+    }
+    return 0
+}
+
+fn long_id_at(vm: jsvm::Vm, args: jsvm::Args, i: u32) u64 {
+    return long_id_of(vm.arg(args, i))
+}
+
+// Selectors in a message stand between two marks: the library writes them as locators.
+fn (h: mut Host)->with_locators(vm: mut jsvm::Vm, text: String) String {
+    if !text.contains("\x01") {
+        return text.clone()
+    }
+    let write: jsvm::Value = field(mut vm, h.n, "asLocator")
+    var out: String = ""
+    var rest: String = text.clone()
+    for {
+        let begin: ?usize = rest.index_of("\x01")
+        if begin == null {
+            break
+        }
+        let after: String = rest[(begin + 1)..].clone()
+        let end: usize = after.index_of("\x02") ?? after.len()
+        let selector: String = after[0..<end].clone()
+        out->append(rest[0..<begin])
+        let given: jsvm::Value = vm->string(selector)
+        var written: String = selector.clone()
+        if vm.is_callable(write) {
+            let made: jsvm::Value!jsvm::Thrown = vm->call(mut h, write, jsvm::UNDEFINED, [given])
+            if made.error != null {
+                if !vm->take_exception().is_undefined() {}
+            } else {
+                written = text_of(vm, made)
+            }
+        }
+        out->append(written)
+        if end + 1 <= after.len() {
+            rest = after[(end + 1)..].clone()
+        } else {
+            rest = ""
+        }
+    }
+    out->append(rest)
+    return out
+}
+
+fn (h: mut Host)->value_of(vm: mut jsvm::Vm, data: own browser::Data) jsvm::Value {
+    match data {
+        browser::Data.None => return jsvm::UNDEFINED
+        browser::Data.Null => return jsvm::NULL
+        browser::Data.Flag => return jsvm::Value.boolean(data.on)
+        browser::Data.Number => return jsvm::Value.number(data.n)
+        browser::Data.Text => {
+            let text: String = h->with_locators(mut vm, data.text)
+            return vm->string(text)
+        }
+        browser::Data.Bytes => return new_bytes(mut vm, own data.bytes)
+        browser::Data.Value => {
+            var handles = List<jsvm::Value>.new()
+            for id in data.value.handles {
+                let o: jsvm::Value = vm->object()
+                put_number(mut vm, o, "__handle", f64(id))
+                handles->push(o)
+            }
+            let made: jsvm::Value!jsvm::Thrown = data.value.unpack(mut vm, mut h, handles)
+            if made.error != null {
+                if !vm->take_exception().is_undefined() {}
+                return jsvm::UNDEFINED
+            }
+            return made
+        }
+        browser::Data.Items => {
+            var items = List<jsvm::Value>.new()
+            var left: List<browser::Data> = own data.items
+            for let item = left->pop_first() {
+                items->push(h->value_of(mut vm, own item))
+            }
+            return vm->array(items)
+        }
+        browser::Data.Fields => {
+            let o: jsvm::Value = vm->object()
+            var left: List<browser::Field> = own data.fields
+            for let it = left->pop_first() {
+                let v: jsvm::Value = h->value_of(mut vm, own it.data)
+                put(mut vm, o, it.name, v)
+            }
+            return o
+        }
+    }
+}
+
+fn (h: mut Host)->failure_from(vm: mut jsvm::Vm, f: own browser::Failure) jsvm::Value {
+    let message: String = h->with_locators(mut vm, f.message)
+    let o: jsvm::Value = failure(mut vm, f.name, message, f.code)
+    if f.log.len() > 0 {
+        var lines = List<String>.new()
+        for line in f.log {
+            lines->push(h->with_locators(mut vm, line))
+        }
+        let log: jsvm::Value = new_texts(mut vm, lines)
+        put(mut vm, o, "log", log)
+    }
+    if f.stack != null {
+        put_text(mut vm, o, "stack", f.stack)
+    }
+    if f.value != null {
+        let v: jsvm::Value = h->value_of(mut vm, browser::Data.Value{ value: f.value.clone() })
+        put(mut vm, o, "value", v)
+    }
+    return o
+}
+
+// Tells the realm what happened, in the order it did.
+fn (h: mut Host)->tell_all(vm: mut jsvm::Vm) {
+    var out: List<browser::Out> = h.browser->take_out()
+    for let it = out->pop_first() {
+        if h.traces {
+            match it {
+                browser::Out.Event => h.note("event ${it.name} of ${it.target} ${it.data.brief()}")
+                browser::Out.Settled => h.note("settled ${it.id}")
+                browser::Out.Failed => h.note("failed ${it.id}: ${it.failure.message}")
+            }
+        }
+        match it {
+            browser::Out.Event => {
+                let name: jsvm::Value = vm->string(it.name)
+                let data: jsvm::Value = h->value_of(mut vm, own it.data)
+                h->tell(mut vm, "onEvent", [name, jsvm::Value.number(f64(it.target)), data])
+            }
+            browser::Out.Settled => {
+                let v: jsvm::Value = h->value_of(mut vm, own it.data)
+                h->settle(mut vm, it.id, v)
+            }
+            browser::Out.Failed => {
+                let v: jsvm::Value = h->failure_from(mut vm, own it.failure)
+                h->fail(mut vm, it.id, v)
+            }
+        }
+    }
+}

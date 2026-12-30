@@ -1,0 +1,185 @@
+import jsvm
+import jslib::builtins
+import text::intl
+
+// `Intl.NumberFormat`.
+
+fn install_number_format(vm: mut Vm, at: Installer) {
+    let p: Value = at.class(mut vm, C_NUMBER_FORMAT, 0, number_format_constructor)
+    builtins::method(mut vm, p, "resolvedOptions", 0, number_format_resolved)
+    builtins::method(mut vm, p, "formatToParts", 1, number_format_to_parts)
+    builtins::getter(mut vm, p, "format", number_format_format)
+    builtins::method(mut vm, p, "formatRange", 2, number_format_range)
+    builtins::method(mut vm, p, "formatRangeToParts", 2, number_format_range_parts)
+    builtins::tag(mut vm, p, "Intl.NumberFormat")
+}
+
+fn number_format_constructor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let proto: Value = try new_prototype(mut vm, mut host, args, C_NUMBER_FORMAT)
+    let request: String = try number_request(mut vm, mut host, vm.arg(args, 0), vm.arg(args, 1))
+    let o: Value = try with_formatter(mut vm, proto, C_NUMBER_FORMAT, request)
+    return try wrapped(mut vm, mut host, args, o)
+}
+
+// The request for the locales and options of a call, with the constructor's checks but its last.
+fn number_request(vm: mut Vm, host: mut Host, locales: Value, options: Value) String!Thrown {
+    let asked: List<String> = try requested_locales(mut vm, mut host, locales)
+    let bag: Value = try coerced_options(mut vm, mut host, options, "Intl.NumberFormat")
+    return request_text(NUMBERS, asked, try read_options(mut vm, mut host, "NumberFormat", bag))
+}
+
+// The old constructors, called on an object that inherits from their prototype, put the formatter
+// inside of it.
+fn wrapped(vm: mut Vm, host: mut Host, args: Args, o: Value) Value!Thrown {
+    if !args.new_target.is_undefined() || !args.this.is_object() {
+        return o
+    }
+    let f: Value = vm.callee(args)
+    if !(try vm->ordinary_has_instance(mut host, f, args.this)) {
+        return o
+    }
+    let symbol: Value = vm.library.roots[R_FALLBACK]
+    let key: Key = try vm->to_key(mut host, symbol)
+    if try vm->has_own(mut host, args.this, key) {
+        return vm->throw_type("Cannot redefine property: Symbol(IntlLegacyConstructedSymbol)")
+    }
+    vm->define(args.this, key, o, 0)
+    return args.this
+}
+
+// The formatter in a receiver, or in an object that wraps one.
+fn unwrapped(vm: mut Vm, host: mut Host, args: Args, class: u8, name: String) Value!Thrown {
+    let v: Value = args.this
+    if is_class(vm, v, class) {
+        return v
+    }
+    if !v.is_object() {
+        return try receiver(mut vm, mut host, args, class, name)
+    }
+    let proto: Value = vm.library.roots[root_of(class)]
+    let c: Value = builtins::own_value(vm, proto, builtins::K_CONSTRUCTOR)
+    var inner: Value = v
+    if try vm->ordinary_has_instance(mut host, c, v) {
+        let symbol: Value = vm.library.roots[R_FALLBACK]
+        let key: Key = try vm->to_key(mut host, symbol)
+        inner = try vm->get(mut host, v, key)
+        if is_class(vm, inner, class) {
+            return inner
+        }
+    } else if class == C_NUMBER_FORMAT {
+        inner = jsvm::UNDEFINED
+    }
+    return builtins::wrong_receiver(mut vm, mut host, "Unwrap${class_name(class)}", inner)
+}
+
+fn number_at(vm: Vm, place: usize, x: intl::Decimal) intl::Formatted {
+    let kept: jsvm::Formatter = vm.library.formatters[place].formatter
+    match kept {
+        jsvm::Formatter.Number => return kept.number.formatted(x)
+        _ => return intl::Formatted{ text: "", parts: List<intl::Part>.new() }
+    }
+}
+
+fn number_format_resolved(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let f: Value = try unwrapped(mut vm, mut host, args, C_NUMBER_FORMAT, "resolvedOptions")
+    let place: usize = try formatter_of(mut vm, f)
+    return resolved_at(mut vm, place)
+}
+
+// What the formatter at a place settled on.
+fn resolved_at(vm: mut Vm, place: usize) Value {
+    let settled: List<intl::ResolvedOption>
+    let kept: jsvm::Formatter = vm.library.formatters[place].formatter
+    match kept {
+        jsvm::Formatter.Number => settled = kept.number.resolved()
+        jsvm::Formatter.Plural => settled = kept.plural.resolved()
+        jsvm::Formatter.Relative => settled = kept.relative.resolved()
+        jsvm::Formatter.Lists => settled = kept.list.resolved()
+        jsvm::Formatter.Names => settled = kept.names.resolved()
+        jsvm::Formatter.Dates => settled = kept.dates.resolved()
+        jsvm::Formatter.Segments => settled = kept.segmenter.resolved()
+        jsvm::Formatter.Orders => settled = kept.collator.resolved()
+    }
+    var options: List<intl::ResolvedOption> = own settled
+    // Chromium knows plurals and orders by language only, but names a realm's default in full.
+    let request: String = vm.library.formatters[place].request
+    if request.starts_with("${PLURALS}\n") || request.starts_with("${ORDERS}\n") {
+        options[0].value = vm.library.locale.clone()
+    }
+    return resolved_object(mut vm, options)
+}
+
+// The getter `format`: a function for this object, always the same.
+fn number_format_format(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let f: Value = try unwrapped(mut vm, mut host, args, C_NUMBER_FORMAT, "get format")
+    return bound_function(mut vm, f, 1, format_number)
+}
+
+// The function that a getter keeps in its object.
+fn bound_function(vm: mut Vm, o: Value, length: u32, f: own jsvm::NativeFn) Value {
+    let known: Value = vm.internal(o, 3)
+    if known.is_object() {
+        return known
+    }
+    let id: u32 = vm->add_native(f)
+    let made: Value = vm->native_closure(id, "", length, o)
+    vm->set_internal(o, 3, made)
+    return made
+}
+
+fn format_number(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let f: Value = vm.function_data(vm.callee(args))
+    let x: intl::Decimal = try to_decimal(mut vm, mut host, vm.arg(args, 0))
+    let place: usize = try formatter_of(mut vm, f)
+    return vm->string(number_at(vm, place, x).text)
+}
+
+fn number_format_to_parts(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let f: Value = try receiver(mut vm, mut host, args, C_NUMBER_FORMAT, "formatToParts")
+    let x: intl::Decimal = try to_decimal(mut vm, mut host, vm.arg(args, 0))
+    let place: usize = try formatter_of(mut vm, f)
+    let out: intl::Formatted = number_at(vm, place, x)
+    return parts_array(mut vm, out, "", false)
+}
+
+fn number_format_range(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return vm->string((try number_range(mut vm, mut host, args, "formatRange")).text)
+}
+
+fn number_format_range_parts(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let out: intl::Formatted = try number_range(mut vm, mut host, args, "formatRangeToParts")
+    return parts_array(mut vm, out, "", true)
+}
+
+fn number_range(vm: mut Vm, host: mut Host, args: Args, name: String) intl::Formatted!Thrown {
+    let f: Value = try receiver(mut vm, mut host, args, C_NUMBER_FORMAT, name)
+    let from: Value = vm.arg(args, 0)
+    let to: Value = vm.arg(args, 1)
+    try check_end(mut vm, from, "start")
+    try check_end(mut vm, to, "end")
+    let a: intl::Decimal = try to_decimal(mut vm, mut host, from)
+    let b: intl::Decimal = try to_decimal(mut vm, mut host, to)
+    let place: usize = try formatter_of(mut vm, f)
+    let kept: jsvm::Formatter = vm.library.formatters[place].formatter
+    let out: intl::Formatted!intl::IntlError
+    match kept {
+        jsvm::Formatter.Number => out = kept.number.formatted_range(a, b)
+        _ => out = intl::Formatted{ text: "", parts: List<intl::Part>.new() }
+    }
+    if out.error != null {
+        // The message has the value as it was given.
+        let is_start: bool = out.error.message.starts_with("Invalid start")
+        if is_start {
+            return vm->throw_range("Invalid start : ${builtins::primitive_text(vm, from)}")
+        }
+        return vm->throw_range("Invalid end : ${builtins::primitive_text(vm, to)}")
+    }
+    return out
+}
+
+// The ends of a range have to be there.
+fn check_end(vm: mut Vm, v: Value, which: String) !Thrown {
+    if v.is_undefined() {
+        return vm->throw_type("Invalid ${which} : undefined")
+    }
+}

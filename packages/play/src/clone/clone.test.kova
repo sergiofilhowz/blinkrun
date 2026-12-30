@@ -1,0 +1,107 @@
+import jsvm
+import std::testing
+
+struct Nobody implements jsvm::Host {}
+
+pub fn (_: mut Nobody)->native(_: mut jsvm::Vm, _: u32, _: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    return jsvm::UNDEFINED
+}
+
+pub fn (_: mut Nobody)->exotic_get(
+    _: mut jsvm::Vm,
+    _: jsvm::Value,
+    _: jsvm::Key,
+) ?jsvm::Value!jsvm::Thrown {
+    return null
+}
+
+pub fn (_: mut Nobody)->exotic_set(
+    _: mut jsvm::Vm,
+    _: jsvm::Value,
+    _: jsvm::Key,
+    _: jsvm::Value,
+) bool!jsvm::Thrown {
+    return false
+}
+
+pub fn (_: mut Nobody)->exotic_delete(
+    _: mut jsvm::Vm,
+    _: jsvm::Value,
+    _: jsvm::Key,
+) ?bool!jsvm::Thrown {
+    return null
+}
+
+pub fn (_: mut Nobody)->exotic_keys(_: mut jsvm::Vm, _: jsvm::Value) List<jsvm::Key>!jsvm::Thrown {
+    return List<jsvm::Key>.new()
+}
+
+fn (_: mut Nobody)->write_object(_: mut jsvm::Vm, _: jsvm::Value) ?List<u8>!jsvm::Thrown {
+    return null
+}
+
+fn (_: mut Nobody)->read_object(_: mut jsvm::Vm, _: []u8) jsvm::Value!jsvm::Thrown {
+    return jsvm::UNDEFINED
+}
+
+pub fn (_: mut Nobody)->import_module(
+    _: mut jsvm::Vm,
+    _: String,
+    _: u32,
+    _: jsvm::Value,
+    _: String,
+) !jsvm::Thrown {}
+
+pub fn (_: mut Nobody)->import_meta(_: mut jsvm::Vm, _: u32, _: jsvm::Value) !jsvm::Thrown {}
+
+pub fn (_: mut Nobody)->rejection(_: mut jsvm::Vm, _: jsvm::Value, _: jsvm::Value, _: bool) {}
+
+pub fn (_: mut Nobody)->now(_: mut jsvm::Vm) f64 {
+    return 0
+}
+
+pub fn (_: mut Nobody)->random(_: mut jsvm::Vm) f64 {
+    return 0
+}
+
+pub fn (_: mut Nobody)->trace(_: mut jsvm::Marker) {}
+
+test "values go through whole, with their cycles" {
+    var here = jsvm::Vm.new(jsvm::Config{ .. })
+    var there = jsvm::Vm.new(jsvm::Config{ .. })
+    var host = Nobody{}
+    let o: jsvm::Value = here->object()
+    let name: jsvm::Key = here->key("naïve ✓")
+    let text: jsvm::Value = here->string("héllo")
+    here->define(o, name, text, jsvm::PLAIN)
+    let me: jsvm::Key = here->key("me")
+    here->define(o, me, o, jsvm::PLAIN)
+    let list: jsvm::Value = here->array([
+        jsvm::Value.number(-0.0),
+        jsvm::NULL,
+        jsvm::UNDEFINED,
+        jsvm::TRUE,
+    ])
+    let items: jsvm::Key = here->key("items")
+    here->define(o, items, list, jsvm::PLAIN)
+    let handle: jsvm::Value = here->object()
+    let id: jsvm::Key = here->key("__handle")
+    here->define(handle, id, jsvm::Value.int(77), jsvm::PLAIN)
+    let held: jsvm::Key = here->key("held")
+    here->define(o, held, handle, jsvm::PLAIN)
+
+    let p: Packed = try pack(mut here, mut host, o)
+    testing::expect(p.handles.len() == 1 && p.handles[0] == 77)
+    let copy: jsvm::Value = try p.unpack(mut there, mut host, [jsvm::Value.int(5)])
+    let there_me: jsvm::Key = there->key("me")
+    testing::expect(there.plain_property(copy, there_me) == copy)
+    let there_name: jsvm::Key = there->key("naïve ✓")
+    testing::expect(there.text(there.plain_property(copy, there_name)) == "héllo")
+    let there_items: jsvm::Key = there->key("items")
+    let array: jsvm::Value = there.plain_property(copy, there_items)
+    testing::expect(there.array_length(array) == 4)
+    testing::expect(1.0 / there.element(array, 0).as_number() < 0.0)
+    testing::expect(there.element(array, 1) == jsvm::NULL && there.element(array, 3) == jsvm::TRUE)
+    let there_held: jsvm::Key = there->key("held")
+    testing::expect(there.plain_property(copy, there_held) == jsvm::Value.int(5))
+}

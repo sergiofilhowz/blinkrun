@@ -1,0 +1,284 @@
+// Reads a `multipart/form-data` body as Blink's `formData()` does, which is stricter than a server:
+// anything odd refuses the whole body.
+
+import net
+import net::headers
+import net::http1
+import std
+import std::ascii
+import std::utf8
+
+// Null when it is broken. A part without a name breaks it, and so does text that isn't UTF-8.
+pub fn parse_multipart(bytes: []u8, boundary: String) ?List<Entry> {
+    var out = List<Entry>.new()
+    let mark: String = "\r\n--${boundary}"
+    // What stands before the first boundary doesn't matter, but it has to end its line.
+    var at: usize = 0
+    if bytes.starts_with(mark[2..].bytes()) {
+        at = mark.len() - 2
+    } else {
+        let first: ?usize = find(bytes, mark, 0)
+        if first == null {
+            return null
+        }
+        at = first + mark.len()
+    }
+    for {
+        at = past_blanks(bytes, at)
+        if !bytes[at..].starts_with("\r\n".bytes()) {
+            return null
+        }
+        at += 2
+        let from: ?usize = end_of_fields(bytes, at)
+        if from == null {
+            return null
+        }
+        let to: ?usize = find(bytes, mark, from)
+        if to == null {
+            return null
+        }
+        let entry: ?Entry = entry_of(bytes[at..<from], bytes[from..<to])
+        if entry == null {
+            return null
+        }
+        out->push(own entry)
+        at = to + mark.len()
+        if at < bytes.len() && bytes[at] == '-' {
+            break
+        }
+    }
+    if !bytes[at..].starts_with("--".bytes()) {
+        return null
+    }
+    at = past_blanks(bytes, at + 2)
+    // The line's end may be missing, or half of it.
+    let rest: []u8 = bytes[at..]
+    if rest.len() == 0 || rest == "\r".bytes() || rest.starts_with("\r\n".bytes()) {
+        return out
+    }
+    return null
+}
+
+fn find(bytes: []u8, what: String, from: usize) ?usize {
+    let at: ?usize = String.over(bytes[from..]).index_of(what)
+    if at == null {
+        return null
+    }
+    return from + at
+}
+
+fn past_blanks(bytes: []u8, from: usize) usize {
+    var at: usize = from
+    for at < bytes.len() && is_blank(bytes[at]) {
+        at += 1
+    }
+    return at
+}
+
+fn is_blank(b: u8) bool {
+    return b == ' ' || b == '\t'
+}
+
+// Behind the empty line after the header fields, which is all there is when there are none.
+fn end_of_fields(bytes: []u8, from: usize) ?usize {
+    let rest: []u8 = bytes[from..]
+    if rest.starts_with("\n".bytes()) {
+        return from + 1
+    }
+    if rest.starts_with("\r\n".bytes()) {
+        return from + 2
+    }
+    return http1::head_end(bytes, from)
+}
+
+fn entry_of(fields: []u8, body: []u8) ?Entry {
+    let lines: String = header_lines(String.over(fields))
+    let disposition: ?String = first_value(lines, "content-disposition")
+    if disposition == null {
+        return null
+    }
+    let said: ?Named = Named.parse(disposition)
+    if said == null || said.name == null {
+        return null
+    }
+    let value: Value
+    if said.filename == null {
+        if !utf8::is_valid(body) {
+            return null
+        }
+        value = Value.Text{ text: String.over(body).clone() }
+    } else {
+        value = Value.File{
+            name: said.filename.clone(),
+            kind: kind_of(first_value(lines, "content-type")),
+            body: net::BodyPart.Bytes{ bytes: List<u8>.from(body) },
+        }
+    }
+    return Entry{ name: said.name.clone(), value: own value }
+}
+
+fn kind_of(said: ?String) String {
+    if said == null {
+        return "text/plain"
+    }
+    for b in said.bytes() {
+        if b < 0x20 || b > 0x7E {
+            return ""
+        }
+    }
+    return said.clone()
+}
+
+// The header fields, each on a line of its own: folded ones are joined, and then NUL bytes are left
+// out. A `\r` ends a line as well. Chromium reads these with the code that reads a response's.
+fn header_lines(fields: String) String {
+    var out: String = ""
+    var goes_on: bool = false
+    for piece in fields.replace_all("\r", "\n").split("\n") {
+        if piece.len() == 0 {
+            continue
+        }
+        if goes_on && is_blank(piece[0]) {
+            out->append(" ")
+            out->append(headers::trimmed(piece))
+            continue
+        }
+        out->append("\n")
+        out->append(piece)
+        // Only a line with a name can go on.
+        goes_on = !is_blank(piece[0]) && (piece.index_of(":") ?? 0) > 0
+    }
+    return out.replace_all("\0", "")
+}
+
+// The first field with this name, up to a comma. A value that isn't UTF-8 counts as none.
+fn first_value(lines: String, name: String) ?String {
+    for line in lines.split("\n") {
+        let cut: ?std::Cut = line.cut(":")
+        // A name that begins with a blank is none.
+        if cut == null || cut.before.len() == 0 || is_blank(cut.before[0]) {
+            continue
+        }
+        if !ascii::equal_ignore_case(headers::trimmed(cut.before), name) {
+            continue
+        }
+        let first: String = headers::trimmed(cut.after[..<end_of_value(cut.after)])
+        if !utf8::is_valid(first.bytes()) {
+            return null
+        }
+        return first.clone()
+    }
+    return null
+}
+
+// The first comma that stands in no quotes, or the end.
+fn end_of_value(text: String) usize {
+    var is_quoted: bool = false
+    var i: usize = 0
+    for i < text.len() {
+        if text[i] == '"' {
+            is_quoted = !is_quoted
+        } else if is_quoted && text[i] == '\\' {
+            i += 1
+        } else if !is_quoted && text[i] == ',' {
+            return i
+        }
+        i += 1
+    }
+    return text.len()
+}
+
+// `form-data; name=a; filename="b"`. Of parameters with the same name the last one counts.
+struct Named {
+    name: ?String,
+    filename: ?String,
+}
+
+// Null for another type, and when anything in it is out of place.
+fn Named.parse(text: String) ?Named {
+    var t = Tokens{ text: text.clone(), at: 0 }
+    if t->token() != "form-data" {
+        return null
+    }
+    var out = Named{ name: null, filename: null }
+    for t.at < text.len() {
+        if !t->takes(';') {
+            return null
+        }
+        let key: String = t->token().clone()
+        if key.len() == 0 || !t->takes('=') {
+            return null
+        }
+        let value: ?String = t->value()
+        if value == null {
+            return null
+        }
+        if ascii::equal_ignore_case(key, "name") {
+            out.name = value.clone()
+        } else if ascii::equal_ignore_case(key, "filename") {
+            out.filename = value.clone()
+        }
+    }
+    return out
+}
+
+struct Tokens {
+    text: String,
+    at: usize,
+}
+
+fn (t: mut Tokens)->takes(b: u8) bool {
+    if t.at >= t.text.len() || t.text[t.at] != b {
+        return false
+    }
+    t.at = past_blanks(t.text.bytes(), t.at + 1)
+    return true
+}
+
+// Empty when none stands here.
+fn (t: mut Tokens)->token() String {
+    let from: usize = t.at
+    for t.at < t.text.len() && is_of_token(t.text[t.at]) {
+        t.at += 1
+    }
+    let out: String = t.text[from..<t.at].clone()
+    t.at = past_blanks(t.text.bytes(), t.at)
+    return out
+}
+
+// A token or a quoted text; null for neither, and for quotes that don't end.
+fn (t: mut Tokens)->value() ?String {
+    if t.at >= t.text.len() || t.text[t.at] != '"' {
+        let token: String = t->token()
+        if token.len() == 0 {
+            return null
+        }
+        return token
+    }
+    var out: String = ""
+    var i: usize = t.at + 1
+    for i < t.text.len() && t.text[i] != '"' {
+        if t.text[i] == '\\' {
+            i += 1
+        }
+        if i < t.text.len() {
+            out->push(t.text[i])
+        }
+        i += 1
+    }
+    if i >= t.text.len() {
+        return null
+    }
+    t.at = past_blanks(t.text.bytes(), i + 1)
+    return out
+}
+
+// Blink's: DEL is one.
+fn is_of_token(b: u8) bool {
+    match b {
+        ' ', '"', '(', ')', ',', '/', ':', ';', '<', '=', '>', '?', '@', '[', '\\', ']' => {
+            return false
+        }
+        _ => return b >= 0x20 && b < 0x80
+    }
+}

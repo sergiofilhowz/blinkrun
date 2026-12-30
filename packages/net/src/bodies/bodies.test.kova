@@ -1,0 +1,296 @@
+import net
+import net::chromium
+import net::headers
+import net::url
+import std
+import std::testing
+import std::time
+
+const FILE: String = "http://a.test/assets/app.js"
+
+fn address(text: String) url::Url {
+    let u: ?url::Url = url::Url.parse(text, null)
+    if u == null {
+        panic("bad URL")
+    }
+    return u.clone()
+}
+
+// Headers written as `Name: value|Name: value`.
+fn lines(text: String) headers::Headers {
+    var out: headers::Headers = headers::Headers.new()
+    for line in text.split("|") {
+        let cut: ?std::Cut = line.cut(": ")
+        if cut != null {
+            out->add(cut.before, cut.after)
+        }
+    }
+    return out
+}
+
+fn ask(target: String, own_headers: String) chromium::Ask {
+    return chromium::Ask{
+        url: address(target),
+        origin: address("http://a.test/").origin(),
+        headers: lines(own_headers),
+        destination: chromium::Destination.Script,
+        ..
+    }
+}
+
+fn request(id: u64, target: String, list: String) net::Request {
+    return net::Request{ id: id, method: "GET", url: address(target), headers: lines(list), .. }
+}
+
+// The head of the answer to a request that took 300 bytes and more.
+fn head(
+    id: u64,
+    status: u16,
+    reason: String,
+    list: String,
+    body: String,
+    ended: bool,
+    at: std::Instant,
+) net::Event {
+    let all: headers::Headers = lines(list)
+    let head_bytes: u32 = 19 + size_of(all)
+    let end: ?net::Completion
+    if ended {
+        end = done(u64(body.len()) / 2)
+    } else {
+        end = null
+    }
+    return net::Event.Responded{
+        id: id,
+        response: net::Response{
+            status: status,
+            reason: reason.clone(),
+            headers: own all,
+            address: "127.0.0.1:80",
+            timing: net::Timing{
+                started: at,
+                connect_start: null,
+                secure_start: null,
+                connect_end: null,
+                request_start: 0s,
+                request_end: 0s,
+                first_byte: 1ms,
+                response_start: 1ms,
+            },
+            request_head_bytes: 300,
+            head_bytes: head_bytes,
+        },
+        body: List<u8>.from(body.bytes()),
+        end: own end,
+    }
+}
+
+fn done(encoded: u64) net::Completion {
+    return net::Completion{
+        encoded_bytes: encoded,
+        // Less, as when it came in chunks.
+        content_bytes: encoded - encoded / 3,
+        trailers: headers::Headers.new(),
+        at: 2ms,
+    }
+}
+
+fn text_of(e: net::Event) String {
+    match e {
+        net::Event.Responded => {
+            let end: String
+            if e.end == null {
+                end = "goes on"
+            } else {
+                end = "${e.end.encoded_bytes} on the wire, ${e.end.content_bytes} of them the body's"
+            }
+            var list: String = ""
+            for i in 0..<e.response.headers.len() {
+                list->append("|${e.response.headers.name(i)}: ${e.response.headers.value(i)}")
+            }
+            return "${e.response.status} ${e.response.reason} ${e.response.request_head_bytes}/${e.response.head_bytes} ${String.from(e.body.clone())} (${end})${list}"
+        }
+        _ => return "no head"
+    }
+}
+
+const FULL: String = "Vary: Origin|Content-Type: text/javascript|ETag: W/\"1\"|Last-Modified: Mon|Cache-Control: no-cache|Content-Encoding: gzip|Date: 10:00"
+const SAME: String = "Vary: Origin|Date: 11:00|Connection: close"
+
+// Some context gets the file whole.
+fn (b: mut Bodies)->fill(id: u64, target: String, list: String, body: String, at: std::Instant) {
+    var r: net::Request = request(id, target, "Accept: */*")
+    b->sending(ask(target, ""), mut r)
+    var e: net::Event = head(id, 200, "OK", list, body, true, at)
+    b->heard(mut e)
+}
+
+// What a later request says in `If-None-Match`; "" when it goes out as it was.
+fn (b: mut Bodies)->asks(a: chromium::Ask, r: own net::Request) String {
+    let before: headers::Headers = r.headers.clone()
+    b->sending(a, mut r)
+    if r.headers == before {
+        return ""
+    }
+    return (r.headers.first("if-none-match") ?? "nothing").clone()
+}
+
+test "a file that another context has comes whole from a 304" (io: std::Io) {
+    let at: std::Instant = time::monotonic(io)
+    var b: Bodies = Bodies.new(1 << 20)
+    var first: net::Request = request(1, FILE, "Accept: */*")
+    b->sending(ask(FILE, ""), mut first)
+    testing::expect(first.headers.len() == 1)
+    // In pieces, as from the network.
+    var one: net::Event = head(1, 200, "Fine", FULL, "let a", false, at)
+    let plain: String = text_of(one)
+    b->heard(mut one)
+    testing::expect(text_of(one) == plain && b.len() == 0)
+    var two: net::Event = net::Event.Data{
+        id: 1,
+        bytes: List<u8>.from(" = 1".bytes()),
+        end: done(7),
+    }
+    b->heard(mut two)
+    testing::expect(b.len() == 1)
+
+    var second: net::Request = request(2, FILE, "Accept: */*")
+    b->sending(ask(FILE, ""), mut second)
+    testing::expect(
+        second.headers == lines("Accept: */*|If-None-Match: W/\"1\"|If-Modified-Since: Mon"),
+    )
+    var answer: net::Event = head(2, 304, "Not Modified", SAME, "", true, at)
+    b->heard(mut answer)
+    // The sizes are those of the whole answer to the request without the question: 22 and 24 bytes
+    // less.
+    let whole: net::Event = head(2, 200, "Fine", FULL.replace_all("10:00", "11:00"), "", true, at)
+    let wanted: String = (
+        text_of(whole)
+        .replace_all("300/", "254/")
+        .replace_all(" (0 on the wire, 0 of", "let a = 1 (7 on the wire, 5 of")
+    )
+    testing::expect(text_of(answer) == wanted)
+    // It is over: what comes under the same number later is somebody else's.
+    var stranger: net::Event = head(2, 304, "Not Modified", SAME, "", true, at)
+    b->heard(mut stranger)
+    testing::expect(text_of(stranger).starts_with("304"))
+}
+
+test "a changed file takes the place of the old one" (io: std::Io) {
+    let at: std::Instant = time::monotonic(io)
+    var b: Bodies = Bodies.new(1 << 20)
+    b->fill(1, FILE, "ETag: \"1\"", "old", at)
+    // Two ask after the old one; the first hears of the new, the second still gets the old: the
+    // server said so.
+    testing::expect(b->asks(ask(FILE, ""), request(2, FILE, "")) == "\"1\"")
+    testing::expect(b->asks(ask(FILE, ""), request(3, FILE, "")) == "\"1\"")
+    var new: net::Event = head(2, 200, "OK", "ETag: \"2\"", "new one", true, at)
+    let plain: String = text_of(new)
+    b->heard(mut new)
+    testing::expect(text_of(new).ends_with(plain[(plain.len() - 20)..]))
+    testing::expect(b.len() == 2)
+    var old: net::Event = head(3, 304, "Not Modified", "", "", true, at)
+    b->heard(mut old)
+    testing::expect(text_of(old).contains(" old ") && b.len() == 1)
+    testing::expect(b->asks(ask(FILE, ""), request(4, FILE, "")) == "\"2\"")
+    // Gone: nothing is left to ask after.
+    var gone: net::Event = head(4, 404, "Not Found", "", "", true, at)
+    b->heard(mut gone)
+    testing::expect(text_of(gone).starts_with("404") && b.len() == 0 && b.bytes == 0)
+}
+
+test "answers that belong to one context, or to nobody, aren't kept" (io: std::Io) {
+    let at: std::Instant = time::monotonic(io)
+    for list in [
+        "Content-Type: text/css",
+        "ETag: \"1\"|Set-Cookie: a=1",
+        "ETag: \"1\"|Vary: Origin, Cookie",
+        "ETag: \"1\"|Vary: *",
+        "ETag: \"1\"|Cache-Control: no-store",
+        "ETag: \"1\"|Cache-Control: max-age=5, private",
+    ] {
+        var b: Bodies = Bodies.new(1 << 20)
+        b->fill(1, FILE, list, "x", at)
+        testing::expect(b.len() == 0)
+    }
+}
+
+test "requests that go out as they are" (io: std::Io) {
+    let at: std::Instant = time::monotonic(io)
+    var b: Bodies = Bodies.new(1 << 20)
+    b->fill(1, FILE, "ETag: \"1\"|Vary: X-Lang", "x", at)
+    testing::expect(b->asks(ask(FILE, ""), request(2, FILE, "")) == "\"1\"")
+    for list in [
+        "If-None-Match: \"0\"",
+        "If-Modified-Since: Mon",
+        "Range: bytes=0-",
+        "Authorization: Basic eA==",
+        "X-Lang: pt",
+        "Accept-Encoding: br",
+    ] {
+        testing::expect(b->asks(ask(FILE, ""), request(2, FILE, list)) == "")
+    }
+    // Said by the page or the test; by the browser, while a test routes.
+    testing::expect(
+        b->asks(ask(FILE, "Cache-Control: no-cache"), request(2, FILE, "Cache-Control: no-cache"))
+        == "",
+    )
+    testing::expect(b->asks(ask(FILE, ""), request(2, FILE, "Cache-Control: no-cache")) == "\"1\"")
+    var fetched: chromium::Ask = ask(FILE, "")
+    fetched.destination = chromium::Destination.Empty
+    testing::expect(b->asks(fetched, request(2, FILE, "")) == "")
+    var fresh: chromium::Ask = ask(FILE, "")
+    fresh.cache = chromium::CacheMode.Reload
+    testing::expect(b->asks(fresh, request(2, FILE, "")) == "")
+    var post: net::Request = request(2, FILE, "")
+    post.method = "POST"
+    testing::expect(b->asks(ask(FILE, ""), own post) == "")
+    var off: Bodies = Bodies.new(0)
+    off->fill(1, FILE, "ETag: \"1\"", "x", at)
+    testing::expect(off.len() == 0 && off.asked.len() == 0)
+}
+
+test "cookies of a 304 reach the context that asked, and no other" (io: std::Io) {
+    let at: std::Instant = time::monotonic(io)
+    var b: Bodies = Bodies.new(1 << 20)
+    b->fill(1, FILE, "ETag: \"1\"", "x", at)
+    testing::expect(b->asks(ask(FILE, ""), request(2, FILE, "Cookie: who=a")) == "\"1\"")
+    var a: net::Event = head(
+        2,
+        304,
+        "Not Modified",
+        "Set-Cookie: s=1|Set-Cookie: t=2",
+        "",
+        true,
+        at,
+    )
+    b->heard(mut a)
+    testing::expect(text_of(a).ends_with("|Set-Cookie: s=1|Set-Cookie: t=2"))
+    testing::expect(b->asks(ask(FILE, ""), request(3, FILE, "Cookie: who=b")) == "\"1\"")
+    var c: net::Event = head(3, 304, "Not Modified", "", "", true, at)
+    b->heard(mut c)
+    testing::expect(!text_of(c).contains("Set-Cookie"))
+}
+
+test "the bound holds, and what is asked after stays" (io: std::Io) {
+    let at: std::Instant = time::monotonic(io)
+    var b: Bodies = Bodies.new(80)
+    for i in 0..<8 {
+        b->fill(1, "${FILE}?${i}", "ETag: \"${i}\"", "0123456789", at)
+    }
+    testing::expect(b.len() == 8 && b.bytes == 80)
+    // The first is asked after, and the second was used later than the third.
+    testing::expect(b->asks(ask("${FILE}?0", ""), request(2, "${FILE}?0", "")) == "\"0\"")
+    testing::expect(b->asks(ask("${FILE}?1", ""), request(3, "${FILE}?1", "")) == "\"1\"")
+    b->drop(3)
+    b->fill(1, "${FILE}?8", "ETag: \"8\"", "0123456789", at)
+    testing::expect(b.len() == 8 && b.bytes == 80)
+    testing::expect(b->asks(ask("${FILE}?2", ""), request(4, "${FILE}?2", "")) == "")
+    testing::expect(b->asks(ask("${FILE}?1", ""), request(4, "${FILE}?1", "")) == "\"1\"")
+    var late: net::Event = head(2, 304, "Not Modified", "", "", true, at)
+    b->heard(mut late)
+    testing::expect(text_of(late).contains("0123456789"))
+    // More than an eighth of all isn't kept.
+    b->fill(1, "${FILE}?big", "ETag: \"b\"", "01234567890", at)
+    testing::expect(b->asks(ask("${FILE}?big", ""), request(5, "${FILE}?big", "")) == "")
+}

@@ -1,0 +1,564 @@
+import css
+import dom
+import jsvm
+import std::math
+
+// The user's pointers: the mouse, a pen, fingers. Each is over an element, may be captured by
+// another, and tells of every change with a pointer event; the mouse events that follow are of the
+// mouse's own (mouse.kova) or of a tap (touch.kova).
+
+// One step of a pointer, in the pixels of this frame's window.
+pub struct PointerInput {
+    pub at: Point = Point{ x: 0.0, y: 0.0 },
+    pub screen: Point = Point{ x: 0.0, y: 0.0 },
+    // How far it came since its last step.
+    pub movement: Point = Point{ x: 0.0, y: 0.0 },
+    // -1: none.
+    pub button: i32 = -1,
+    pub buttons: u32 = 0,
+    // The clicks in a row that a press belongs to.
+    pub count: u32 = 0,
+    pub modifiers: u32 = 0,
+    pub width: f64 = 1.0,
+    pub height: f64 = 1.0,
+    pub pressure: f64 = 0.0,
+    // Whose clicks they are: as in `PointerTrack`.
+    pub pointer: i32 = MOUSE_POINTER,
+    pub pointer_kind: u32 = 1,
+    // Nobody moved it: the page did, under it.
+    pub still: bool = false,
+}
+
+// What its mouse events say of the device.
+fn (m: PointerInput).source() u32 {
+    if m.pointer_kind == 3 {
+        return SOURCE_TOUCH
+    }
+    return SOURCE_STILL
+}
+
+pub struct PointerTrack {
+    pub id: i32,
+    // As in `PointerData`: 1 mouse, 2 pen, 3 touch.
+    pub kind: u32,
+    pub primary: bool,
+    // The element that the last boundary events told of. When it went from the page it is still the
+    // one that was left, and all around the pointer is entered anew.
+    pub under: u32 = 0,
+    // The element that has all its events, and the one that will with the next.
+    pub captured: u32 = 0,
+    pub captured_left: bool = false,
+    pub pending: u32 = 0,
+    // Whether a button, or the finger, is down.
+    pub pressed: bool = false,
+    // Its press was canceled: no mouse events until it is up.
+    pub is_muted: bool = false,
+}
+
+const MOUSE_POINTER: i32 = 1
+
+// The track of a pointer, by its id.
+fn (p: Page).pointer_index(id: i32) ?usize {
+    for i, it in p.input.pointers {
+        if it.id == id {
+            return i
+        }
+    }
+    return null
+}
+
+// ---- making events -------------------------------------------------------------------------------------------------
+
+// A mouse event of the browser, or the pointer event that `click` and its like are.
+fn (p: mut Page)->mouse_event(kind: u32, m: PointerInput, related: u32, detail: u32) u32 {
+    let names: InputNames = p.input.names
+    let is_click: bool = (
+        kind == p.names.click || kind == names.auxclick || kind == names.contextmenu
+    )
+    let class: u32
+    if is_click {
+        class = CLASS_POINTER_EVENT
+    } else {
+        class = CLASS_MOUSE_EVENT
+    }
+    let flags: EventFlags
+    if kind == names.mouseenter || kind == names.mouseleave {
+        flags = EVENT_PLAIN
+    } else {
+        flags = EVENT_INPUT
+    }
+    let event: u32 = p->make_event(class, kind, flags)
+    p->fill_mouse(event, m, related)
+    let button: i32
+    if p.is_press_kind(kind) {
+        button = math::max(m.button, 0)
+    } else {
+        button = held_button(m.buttons)
+    }
+    let state: mut EventState = mut p.dom_events->at(event)
+    state.detail = i32(detail)
+    state.mouse.button = button
+    if is_click {
+        // Not `isPrimary`, whatever the pointer is.
+        state.pointer.id = m.pointer
+        state.pointer.kind = m.pointer_kind
+    }
+    if kind == names.mousemove {
+        state.mouse.movement_x = m.movement.x
+        state.mouse.movement_y = m.movement.y
+    }
+    return event
+}
+
+// Only secure contexts have `pointerrawupdate`.
+fn (p: Page).hears_raw_moves() bool {
+    return p.listeners.count(p.input.names.pointerrawupdate) > 0 && p.is_secure()
+}
+
+fn (p: Page).is_press_kind(kind: u32) bool {
+    let names: InputNames = p.input.names
+    return (
+        kind == names.mousedown
+        || kind == names.mouseup
+        || kind == p.names.click
+        || kind == names.dblclick
+        || kind == names.auxclick
+        || kind == names.contextmenu
+    )
+}
+
+// The button that moves are made with, -1 for none: `which` tells of it, `button` doesn't.
+fn held_button(buttons: u32) i32 {
+    for button in [BUTTON_LEFT, BUTTON_RIGHT, BUTTON_MIDDLE] {
+        if (buttons & bit_of(button)) != 0 {
+            return button
+        }
+    }
+    return -1
+}
+
+pub fn (p: Page).mouse_event_button(this: u32) i32 {
+    let it: EventState = p.dom_events.at(this)
+    if is_class(p.dom_events.class(this), CLASS_POINTER_EVENT) {
+        return it.mouse.button
+    }
+    if !it.trusted {
+        return it.mouse.button
+    }
+    if !p.is_press_kind(it.kind) {
+        return 0
+    }
+    return math::max(it.mouse.button, 0)
+}
+
+fn (p: mut Page)->pointer_event(kind: u32, m: PointerInput, related: u32, track: PointerTrack) u32 {
+    let names: InputNames = p.input.names
+    let flags: EventFlags
+    if kind == names.pointerenter || kind == names.pointerleave {
+        flags = EVENT_PLAIN
+    } else if (
+        kind == names.pointercancel
+        || kind == names.pointerrawupdate
+        || kind == names.gotpointercapture
+        || kind == names.lostpointercapture
+    ) {
+        flags = EventFlags{ bubbles: true, cancelable: false, composed: true }
+    } else {
+        flags = EVENT_INPUT
+    }
+    let event: u32 = p->make_event(CLASS_POINTER_EVENT, kind, flags)
+    p->fill_mouse(event, m, related)
+    let state: mut EventState = mut p.dom_events->at(event)
+    state.source = 0
+    state.mouse.button = m.button
+    state.pointer = PointerData{
+        id: track.id,
+        width: m.width,
+        height: m.height,
+        pressure: m.pressure,
+        kind: track.kind,
+        primary: track.primary,
+        ..
+    }
+    if kind == names.pointermove || kind == names.pointerrawupdate {
+        state.mouse.movement_x = m.movement.x
+        state.mouse.movement_y = m.movement.y
+    }
+    return event
+}
+
+fn (p: mut Page)->fill_mouse(event: u32, m: PointerInput, related: u32) {
+    let state: mut EventState = mut p.dom_events->at(event)
+    state.trusted = true
+    state.view = true
+    state.source = m.source()
+    state.modifiers = m.modifiers
+    state.mouse.client_x = m.at.x
+    state.mouse.client_y = m.at.y
+    state.mouse.screen_x = m.screen.x
+    state.mouse.screen_y = m.screen.y
+    state.mouse.buttons = m.buttons
+    if related != 0 {
+        state.related = Target.node(related)
+    }
+}
+
+// Sends a mouse event to an element; false when a listener canceled it.
+fn (p: mut Page)->send_mouse(
+    vm: mut jsvm::Vm,
+    kind: u32,
+    node: u32,
+    m: PointerInput,
+    related: u32,
+    detail: u32,
+) bool {
+    // A click does things without listeners too.
+    if node == 0 || (p.listeners.count(kind) == 0 && kind != p.names.click) {
+        return true
+    }
+    let event: u32 = p->mouse_event(kind, m, related, detail)
+    return p->dispatch(mut vm, event, Target.node(node))
+}
+
+fn (p: mut Page)->send_pointer(
+    vm: mut jsvm::Vm,
+    kind: u32,
+    node: u32,
+    m: PointerInput,
+    related: u32,
+    id: i32,
+) bool {
+    if node != 0 && (kind == p.input.names.pointerdown || kind == p.input.names.pointerup) {
+        p->light_dismiss(mut vm, node, m.at, kind == p.input.names.pointerdown)
+    }
+    let i: ?usize = p.pointer_index(id)
+    if node == 0 || i == null || p.listeners.count(kind) == 0 {
+        return true
+    }
+    let track: PointerTrack = p.input.pointers[i]
+    let event: u32 = p->pointer_event(kind, m, related, track)
+    return p->dispatch(mut vm, event, Target.node(node))
+}
+
+// ---- over and out ----------------------------------------------------------------------------------------------------
+
+// Whom `enter` and `leave` tell: the elements around a node as they are shown, and the document.
+fn (p: Page).crossed(node: u32) List<u32> {
+    var out = List<u32>.new()
+    var at: u32 = node
+    for at != 0 {
+        if p.dom.is_element(at) || at == p.document {
+            out->push(at)
+        }
+        at = p.event_parent(at)
+    }
+    return out
+}
+
+struct Crossing {
+    out: u32,
+    leave: u32,
+    over: u32,
+    enter: u32,
+    // The pointer whose events they are; 0: mouse events.
+    pointer: i32,
+}
+
+// A pointer came from one element, which may have left the page, to another; 0 is outside.
+fn (p: mut Page)->cross(vm: mut jsvm::Vm, from: u32, to: u32, m: PointerInput, kinds: Crossing) {
+    if from == to {
+        return
+    }
+    if from != 0 && p.is_in_page(from) {
+        p->send_crossing(mut vm, kinds.out, from, to, m, kinds.pointer)
+    }
+    let listens: bool = p.listeners.count(kinds.leave) > 0 || p.listeners.count(kinds.enter) > 0
+    if !listens {
+        if to != 0 && p.is_in_page(to) {
+            p->send_crossing(mut vm, kinds.over, to, from, m, kinds.pointer)
+        }
+        return
+    }
+    let left: List<u32> = p.crossed(from)
+    let entered: List<u32> = p.crossed(to)
+    var a: usize = left.len()
+    var b: usize = entered.len()
+    for a > 0 && b > 0 && left[a - 1] == entered[b - 1] {
+        a -= 1
+        b -= 1
+    }
+    // `enter` and `leave` go to those that listen, or to all below one that catches them on their
+    // way down. A listener of the window doesn't count as one.
+    let leaves_heard: bool = p.is_caught(left, kinds.leave)
+    for i in 0..<a {
+        if leaves_heard || p.listens_to(left[i], kinds.leave) {
+            p->send_crossing(mut vm, kinds.leave, left[i], to, m, kinds.pointer)
+        }
+    }
+    if to != 0 && p.is_in_page(to) {
+        p->send_crossing(mut vm, kinds.over, to, from, m, kinds.pointer)
+    }
+    let enters_heard: bool = p.is_caught(entered, kinds.enter)
+    for i in (0..<b).reversed() {
+        if enters_heard || p.listens_to(entered[i], kinds.enter) {
+            p->send_crossing(mut vm, kinds.enter, entered[i], from, m, kinds.pointer)
+        }
+    }
+}
+
+fn (p: Page).is_caught(nodes: []u32, kind: u32) bool {
+    for node in nodes {
+        if p.listeners.sets[usize(p.listeners.find(Target.node(node)))].hears(kind, true) {
+            return true
+        }
+    }
+    return false
+}
+
+fn (p: Page).listens_to(node: u32, kind: u32) bool {
+    let set: ListenerSet = p.listeners.sets[usize(p.listeners.find(Target.node(node)))]
+    return set.hears(kind, false) || set.hears(kind, true)
+}
+
+fn (p: mut Page)->send_crossing(
+    vm: mut jsvm::Vm,
+    kind: u32,
+    node: u32,
+    related: u32,
+    m: PointerInput,
+    pointer: i32,
+) {
+    if pointer == 0 {
+        p->send_mouse(mut vm, kind, node, m, related, 0)
+    } else {
+        p->send_pointer(mut vm, kind, node, m, related, pointer)
+    }
+}
+
+// The pointer is over an element now, 0 for none in this frame.
+fn (p: mut Page)->move_pointer_over(vm: mut jsvm::Vm, id: i32, node: u32, m: PointerInput) {
+    let i: ?usize = p.pointer_index(id)
+    if i == null {
+        return
+    }
+    let track: mut PointerTrack = mut p.input.pointers[i]
+    let from: u32 = track.under
+    track.under = node
+    let names: InputNames = p.input.names
+    let kinds = Crossing{
+        out: names.pointerout,
+        leave: names.pointerleave,
+        over: names.pointerover,
+        enter: names.pointerenter,
+        pointer: id,
+    }
+    p->cross(mut vm, from, node, m, kinds)
+}
+
+// ---- capture -----------------------------------------------------------------------------------------------------------
+
+// `setPointerCapture` and its counterpart show with the next event of the pointer.
+fn (p: mut Page)->settle_capture(vm: mut jsvm::Vm, id: i32, m: PointerInput) {
+    let i: ?usize = p.pointer_index(id)
+    if i == null {
+        return
+    }
+    let before: PointerTrack = p.input.pointers[i]
+    if before.captured == before.pending && !before.captured_left {
+        return
+    }
+    let names: InputNames = p.input.names
+    if before.captured != 0 {
+        p.input.pointers[i].captured = 0
+        p.input.pointers[i].captured_left = false
+        let heard: u32
+        if before.captured_left {
+            heard = p.document
+        } else {
+            heard = before.captured
+        }
+        p->send_pointer(mut vm, names.lostpointercapture, heard, m, 0, id)
+    }
+    let node: u32 = before.pending
+    if node == 0 || !p.is_in_page(node) {
+        return
+    }
+    p->move_pointer_over(mut vm, id, node, m)
+    p->send_pointer(mut vm, names.gotpointercapture, node, m, 0, id)
+    let now: ?usize = p.pointer_index(id)
+    if now == null {
+        return
+    }
+    if p.is_in_page(node) {
+        p.input.pointers[now].captured = node
+        return
+    }
+    p->send_pointer(mut vm, names.lostpointercapture, p.document, m, 0, id)
+}
+
+// Who gets an event of a pointer that is over `node`.
+fn (p: Page).pointer_target(id: i32, node: u32) u32 {
+    let i: ?usize = p.pointer_index(id)
+    if i == null || p.input.pointers[i].captured == 0 {
+        return node
+    }
+    return p.input.pointers[i].captured
+}
+
+pub fn (p: mut Page)->element_set_pointer_capture(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    pointer_id: i32,
+    where: u32,
+) !jsvm::Thrown {
+    let i: ?usize = p.pointer_index(pointer_id)
+    if i == null {
+        return p->fail(mut vm, where, "NotFoundError", NO_POINTER)
+    }
+    if !p.dom.node(this).connected {
+        return p->fail(mut vm, where, "InvalidStateError", "InvalidStateError")
+    }
+    if p.input.pointers[i].pressed && !p.input.drag.is_on {
+        p.input.pointers[i].pending = this
+    }
+}
+
+const NO_POINTER: String = "No active pointer with the given id is found."
+
+pub fn (p: mut Page)->element_release_pointer_capture(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    pointer_id: i32,
+    where: u32,
+) !jsvm::Thrown {
+    let i: ?usize = p.pointer_index(pointer_id)
+    if i == null {
+        return p->fail(mut vm, where, "NotFoundError", NO_POINTER)
+    }
+    if p.input.pointers[i].pending == this {
+        p.input.pointers[i].pending = 0
+    }
+}
+
+pub fn (p: Page).element_has_pointer_capture(this: dom::NodeId, pointer_id: i32) bool {
+    let i: ?usize = p.pointer_index(pointer_id)
+    return i != null && p.input.pointers[i].pending == this
+}
+
+// ---- what is hovered and pressed --------------------------------------------------------------------------------------
+
+// The elements that `:hover` and `:active` hold for besides the one under the pointer: all around
+// it.
+fn (p: Page).around(node: u32) List<u32> {
+    var out = List<u32>.new()
+    var at: u32 = node
+    for at != 0 {
+        if p.dom.is_element(at) {
+            out->push(at)
+        }
+        at = p.event_parent(at)
+    }
+    return out
+}
+
+fn (p: mut Page)->mark(node: u32, state: u32, on: bool) {
+    p.node_states->set(node, state, on)
+    // A label passes it on to its control.
+    if p.dom.is_html(node, TAG_LABEL) {
+        let control: u32 = p.labeled_by(node)
+        if control != 0 {
+            p.node_states->set(control, state, on)
+        }
+    }
+}
+
+fn (p: mut Page)->set_hover(node: u32) {
+    let before: u32 = p.input.mouse.hover
+    if before == node {
+        return
+    }
+    p.input.mouse.hover = node
+    let left: List<u32> = p.around(before)
+    let entered: List<u32> = p.around(node)
+    var a: usize = left.len()
+    var b: usize = entered.len()
+    for a > 0 && b > 0 && left[a - 1] == entered[b - 1] {
+        a -= 1
+        b -= 1
+    }
+    for i in 0..<a {
+        p->mark(left[i], css::STATE_HOVER, false)
+    }
+    for i in 0..<b {
+        p->mark(entered[i], css::STATE_HOVER, true)
+    }
+}
+
+// The pressed element, until the button is up; 0 for none.
+fn (p: mut Page)->set_active(node: u32) {
+    let before: u32 = p.input.mouse.active
+    if before != 0 && node != 0 {
+        return
+    }
+    p.input.mouse.active = node
+    for at in p.around(before) {
+        p->mark(at, css::STATE_ACTIVE, false)
+    }
+    for at in p.around(node) {
+        p->mark(at, css::STATE_ACTIVE, true)
+    }
+}
+
+// The space bar presses a control, not what is around it.
+fn (p: mut Page)->press_alone(node: u32) {
+    if p.input.mouse.active == 0 {
+        p.input.mouse.active = node
+        p->mark(node, css::STATE_ACTIVE, true)
+    }
+}
+
+// ---- elements that go -----------------------------------------------------------------------------------------------------
+
+// A tree left the page: its parent takes the place of what is hovered and pressed.
+fn (p: mut Page)->pointers_leave(top: u32, parent: u32) {
+    for i in 0..<p.input.pointers.len() {
+        let it: PointerTrack = p.input.pointers[i]
+        if it.pending != 0 && p.is_inside(it.pending, top) {
+            p.input.pointers[i].pending = 0
+        }
+        if it.captured != 0 && p.is_inside(it.captured, top) {
+            p.input.pointers[i].captured_left = true
+        }
+    }
+    let m: MouseState = p.input.mouse
+    if m.down_node != 0 && p.is_inside(m.down_node, top) {
+        p.input.mouse.down_node = 0
+    }
+    if m.press_node != 0 && p.is_inside(m.press_node, top) {
+        p.input.mouse.press_node = parent
+    }
+    if m.hover != 0 && p.is_inside(m.hover, top) {
+        p.input.mouse.is_doubted = true
+        p->set_hover(parent)
+    }
+    if m.active != 0 && p.is_inside(m.active, top) {
+        p.input.mouse.active = parent
+    }
+}
+
+// Whether a node is `top` or somewhere below it, shadow trees and slots counted.
+fn (p: Page).is_inside(node: u32, top: u32) bool {
+    var at: u32 = node
+    for at != 0 {
+        if at == top {
+            return true
+        }
+        let up: u32 = p.dom.node(at).parent
+        if up != 0 {
+            at = up
+        } else {
+            at = p.dom.node(at).host
+        }
+    }
+    return false
+}

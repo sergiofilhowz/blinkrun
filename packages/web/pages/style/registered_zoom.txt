@@ -1,0 +1,8 @@
+1 <number> font-size:10px | font-size:20px;--x:tan(atan2(1em, 1px));zoom:calc(var(--x)/10)	10 ; 1 ; 20px ; 784px
+2 <number> font-size:10px | font-size:20px;--x:tan(atan2(1rem, 1px));zoom:calc(var(--x)/16)	16 ; 1 ; 20px ; 784px
+3 <length> font-size:10px | font-size:20px;--x:1em;zoom:2	20px ; 2 ; 20px ; 392px
+4 <length> font-size:10px;zoom:2 | font-size:20px;--x:1em	20px ; 1 ; 20px ; 392px
+5 <length> font-size:10px;zoom:2 | font-size:2em;--x:1em;width:var(--x)	20px ; 1 ; 20px ; 20px
+6 * font-size:10px | font-size:20px;--x:tan(atan2(1em, 1px));zoom:calc(var(--x)/10)	tan(atan2(1em, 1px)) ; 1 ; 20px ; 784px
+7 <number> font-size:10px | font-size:20px;zoom:calc(tan(atan2(1em, 1px))/10)	1 ; 1 ; 20px ; 784px
+8 <length> zoom:2;font-size:10px | --x:10px;width:var(--x)	10px ; 1 ; 10px ; 10px

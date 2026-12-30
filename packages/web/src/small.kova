@@ -1,0 +1,155 @@
+import dom
+import dom::names
+import jsvm
+
+// Small members that no other file has a place for; `idl/chromium_small.idl` declares them.
+
+// ---- elements -----------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->element_part(this: dom::NodeId) u32 {
+    return p->token_list(this, p.dom.atoms->intern("part"))
+}
+
+pub fn (p: mut Page)->shadow_root_picture_in_picture_element(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+) dom::NodeId!jsvm::Thrown {
+    let element: u32 = try p->document_picture_in_picture_element(mut vm, p.dom.node(this).document)
+    if element != 0 && p.dom.root(element) == this {
+        return element
+    }
+    return 0
+}
+
+// Those that a script makes don't say so, as an HTML one does.
+pub fn (p: Page).svg_script_element_async(this: dom::NodeId) bool {
+    return p.dom.has_attribute(this, names::ASYNC)
+}
+
+pub fn (p: mut Page)->set_svg_script_element_async(this: dom::NodeId, value: bool) {
+    p->set_html_script_element_async(this, value)
+}
+
+pub fn (p: Page).html_element_virtual_keyboard_policy(this: dom::NodeId) String {
+    let name: u32 = p.dom.atoms.find("virtualkeyboardpolicy")
+    return p.reflect_known(this, name, "|auto|manual|", "", "")
+}
+
+pub fn (p: mut Page)->set_html_element_virtual_keyboard_policy(this: dom::NodeId, value: String) {
+    let name: u32 = p.dom.atoms->intern("virtualkeyboardpolicy")
+    p.dom->set_attribute(this, name, value.clone())
+}
+
+// ---- files --------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: Page).file_last_modified_date(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    return date_object(mut vm, p.file_last_modified(this))
+}
+
+// ---- events ---------------------------------------------------------------------------------------------------------------------
+
+// Where the mouse comes from and goes to, from the time before `relatedTarget`: only when it leaves
+// is the target the first. Pointer events have neither.
+fn (p: Page).is_way_out(this: u32) bool {
+    let kind: String = p.dom.atoms.text(p.dom_events.at(this).kind)
+    return kind == "mouseout" || kind == "mouseleave"
+}
+
+pub fn (p: Page).mouse_event_from_element(this: u32) dom::NodeId {
+    if p.is_pointer_event(this) {
+        return 0
+    }
+    if p.is_way_out(this) {
+        return p.dom_events.at(this).target.as_node()
+    }
+    return p.dom_events.at(this).related.as_node()
+}
+
+pub fn (p: Page).mouse_event_to_element(this: u32) dom::NodeId {
+    if p.is_pointer_event(this) {
+        return 0
+    }
+    if p.is_way_out(this) {
+        return p.dom_events.at(this).related.as_node()
+    }
+    return p.dom_events.at(this).target.as_node()
+}
+
+// ---- the page and the browser -----------------------------------------------------------------------------------------------
+
+pub fn (_: Page).document_was_discarded(_: dom::NodeId) bool {
+    return false
+}
+
+// Cookies aren't parted by site here: who asks has them already.
+pub fn (p: mut Page)->document_has_storage_access(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+) jsvm::Value!jsvm::Thrown {
+    return try p->promise_with(mut vm, jsvm::Value.boolean(this == p.document))
+}
+
+pub fn (p: mut Page)->document_has_unpartitioned_cookie_access(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+) jsvm::Value!jsvm::Thrown {
+    return try p->promise_with(mut vm, jsvm::Value.boolean(this == p.document))
+}
+
+pub fn (p: mut Page)->document_request_storage_access(
+    vm: mut jsvm::Vm,
+    _: dom::NodeId,
+) jsvm::Value!jsvm::Thrown {
+    return try p->promise_with(mut vm, jsvm::UNDEFINED)
+}
+
+pub fn (p: mut Page)->navigator_set_app_badge(vm: mut jsvm::Vm, _: ?u64) jsvm::Value!jsvm::Thrown {
+    return try p->promise_with(mut vm, jsvm::UNDEFINED)
+}
+
+pub fn (p: mut Page)->navigator_clear_app_badge(vm: mut jsvm::Vm) jsvm::Value!jsvm::Thrown {
+    return try p->promise_with(mut vm, jsvm::UNDEFINED)
+}
+
+pub fn (p: mut Page)->navigator_get_battery(vm: mut jsvm::Vm) jsvm::Value!jsvm::Thrown {
+    return try p->call_library(mut vm, DEVICE_FILE, "batteryOf", [])
+}
+
+fn (p: mut Page)->promise_with(vm: mut jsvm::Vm, value: jsvm::Value) jsvm::Value!jsvm::Thrown {
+    let promise: jsvm::Value = vm->promise()
+    try vm->resolve(mut p, promise, value)
+    return promise
+}
+
+pub fn (p: mut Page)->window_webkit_request_animation_frame(callback: jsvm::Value) u32 {
+    return p->window_request_animation_frame(callback)
+}
+
+pub fn (p: mut Page)->window_webkit_cancel_animation_frame(handle: u32) {
+    p->window_cancel_animation_frame(handle)
+}
+
+// ---- rules within a style rule -----------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->css_style_rule_css_rules(this: u32) u32 {
+    return p->css_grouping_rule_css_rules(this)
+}
+
+pub fn (p: mut Page)->css_style_rule_insert_rule(
+    vm: mut jsvm::Vm,
+    this: u32,
+    rule: String,
+    index: u32,
+    where: u32,
+) u32!jsvm::Thrown {
+    return try p->css_grouping_rule_insert_rule(mut vm, this, rule, index, where)
+}
+
+pub fn (p: mut Page)->css_style_rule_delete_rule(
+    vm: mut jsvm::Vm,
+    this: u32,
+    index: u32,
+    where: u32,
+) !jsvm::Thrown {
+    try p->css_grouping_rule_delete_rule(mut vm, this, index, where)
+}

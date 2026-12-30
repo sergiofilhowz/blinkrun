@@ -1,0 +1,80 @@
+// How long painting takes, step by step.
+//
+// Usage: bench [--rounds 100] [--fonts <dir>] [--root <dir>] <page.html> ... The size of a page
+// comes from its comment `<!-- shot {"width": 1440, "height": 900} -->`.
+
+import gfx
+import layout
+import paint
+import paint::page
+import std
+import std::fs
+import std::stdout
+import std::time
+
+fn number_after(text: String, name: String, otherwise: f32) f32 {
+    let at: ?usize = text.index_of(name)
+    if at == null {
+        return otherwise
+    }
+    var from: usize = at + name.len()
+    for from < text.len() && !(text[from] >= '0' && text[from] <= '9') {
+        from += 1
+    }
+    var end: usize = from
+    for end < text.len() && text[end] >= '0' && text[end] <= '9' {
+        end += 1
+    }
+    return f32.parse(text[from..<end]) ?? otherwise
+}
+
+fn micros(start: std::Instant, rounds: usize, io: std::Io) i64 {
+    return (time::monotonic(io) - start) / 1us / i64(rounds)
+}
+
+fn main(args: []String, io: std::Io) !std::IoError {
+    var o = page::Options{ .. }
+    var fonts_dir: String = "fonts"
+    var rounds: usize = 100
+    var files = List<String>.new()
+    var i: usize = 1
+    for i < args.len() {
+        let next: String = args.get(i + 1) ?? ""
+        match args[i] {
+            "--rounds" => rounds = usize.parse(next) ?? 100
+            "--fonts" => fonts_dir = next.clone()
+            "--root" => o.root = next.clone()
+            _ => {
+                files->push(args[i].clone())
+                i -= 1
+            }
+        }
+        i += 2
+    }
+    var fonts: layout::Fonts = layout::Fonts.over(try gfx::FontSystem.open([fonts_dir], io))
+    try stdout::print("   record     draw  marks chunks  (us)\n", io)
+    for file in files {
+        var reader = try fs::FileReader.open(file, io)
+        let text: String = try reader->read_all(1 << 28, io)
+        let head: String = text[..<(text.index_of("-->") ?? 0)]
+        o.width = number_after(head, "\"width\":", 1280.0)
+        o.height = number_after(head, "\"height\":", 720.0)
+        o.dark = head.index_of("\"dark\":true") != null
+        var p: page::Opened = try o.open(file, mut fonts, io)
+        let l: layout::Layout = p->laid_out(mut fonts)
+        var list: paint::DisplayList = p->recorded(l, mut fonts)
+        var shown: gfx::Surface = p.drawn(list, mut fonts)
+        let recording: std::Instant = time::monotonic(io)
+        for _ in 0..<rounds {
+            list = p->recorded(l, mut fonts)
+        }
+        let record_time: i64 = micros(recording, rounds, io)
+        let drawing: std::Instant = time::monotonic(io)
+        for _ in 0..<rounds {
+            shown = p.drawn(list, mut fonts)
+        }
+        let draw_time: i64 = micros(drawing, rounds, io)
+        let line: String = "${record_time}  ${draw_time}  ${list.marks.len()} ${list.chunks.len()}"
+        try stdout::print("${line}  ${shown.width}x${shown.height} ${file}\n", io)
+    }
+}

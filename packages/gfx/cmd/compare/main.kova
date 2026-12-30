@@ -1,0 +1,69 @@
+// How far two pictures are apart: compare a.png b.png [limit]. Prints the largest and the mean
+// difference of a channel in 1/255, and how many px are off by more than the limit (8). The exit
+// code is 1 when any is.
+
+import gfx
+import std
+import std::fs
+import std::math
+import std::stderr
+import std::stdout
+
+fn read(path: String, io: std::Io) ?gfx::Surface!std::IoError {
+    var reader = try fs::FileReader.open(path, io)
+    let file: String = try reader->read_all(1 << 30, io)
+    return gfx::decode(file.bytes())
+}
+
+fn main(args: []String, io: std::Io) u8!std::IoError {
+    if args.len() < 3 {
+        stderr::print("compare a.png b.png [limit]\n", io)
+        return 2
+    }
+    let a: ?gfx::Surface = try read(args[1], io)
+    let b: ?gfx::Surface = try read(args[2], io)
+    if a == null || b == null {
+        stderr::print("not a picture\n", io)
+        return 2
+    }
+    if a.width != b.width || a.height != b.height {
+        try stdout::print("${a.width}x${a.height} and ${b.width}x${b.height}\n", io)
+        return 1
+    }
+    let limit: u32
+    if args.len() > 3 {
+        limit = u32.parse(args[3]) ?? 8
+    } else {
+        limit = 8
+    }
+    var largest: u32 = 0
+    var sum: u64 = 0
+    var off: u32 = 0
+    var worst: usize = 0
+    for i, p in a.pixels {
+        let q: u32 = b.pixels[i]
+        if p == q {
+            continue
+        }
+        var most: u32 = 0
+        for shift in [u32(0), 8, 16, 24] {
+            let d: u32 = u32(math::abs(i32((p >> shift) & 0xFF) - i32((q >> shift) & 0xFF)))
+            sum += u64(d)
+            most = math::max(most, d)
+        }
+        if most > limit {
+            off += 1
+        }
+        if most > largest {
+            largest = most
+            worst = i
+        }
+    }
+    let mean: f64 = f64(sum) / f64(a.pixels.len() * 4)
+    let width: usize = usize(a.width)
+    try stdout::print(
+        "max ${largest} at (${worst % width}, ${worst / width})  mean ${mean}  over ${limit}: ${off} of ${a.pixels.len()}\n",
+        io,
+    )
+    return u8(off > 0)
+}

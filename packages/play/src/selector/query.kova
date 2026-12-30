@@ -1,0 +1,553 @@
+import dom
+import dom::names
+import play::aria
+import play::pattern
+import play::syntax
+import std::math
+import std::mem
+import web
+
+// A selector run against a document: Playwright's `querySelectorAll` of the injected script.
+
+enum Plan {
+    // Nothing to prepare.
+    Plain,
+    Css {
+        plan: CssPlan,
+    },
+    Text {
+        matcher: TextMatcher,
+    },
+    Role {
+        query: aria::RoleQuery,
+    },
+    // `internal:attr=[placeholder="…"i]`, `id=…`
+    Attribute {
+        name: dom::Atom,
+        value: pattern::TextTest,
+    },
+    // NaN is `null`.
+    Index {
+        index: ?i64,
+    },
+    Nested {
+        query: Query,
+    },
+    Xpath {
+        path: Path,
+    },
+}
+
+// A selector made ready for the documents of one `Dom`, whose names it holds.
+pub struct Query {
+    pub selector: syntax::Selector,
+    plans: List<Plan>,
+}
+
+pub struct Engine {
+    pub aria: aria::Aria,
+    texts: Texts,
+    version: u64,
+    filled: bool,
+    // Nodes seen: those that hold `mark`.
+    marks: List<u32>,
+    mark: u32,
+    // `aria-ref=e12`: the elements of the last snapshot.
+    pub refs: Map<String, u32>,
+    // What engines in script were asked in this look, and what they should be.
+    pub answers: List<Answer>,
+    questions: List<Question>,
+}
+
+// What an engine that isn't native has to find below `root`.
+pub struct Question {
+    pub engine: String,
+    pub body: String,
+    pub root: u32,
+}
+
+pub struct Answer {
+    pub question: Question,
+    pub nodes: List<u32>,
+}
+
+pub fn Engine.new() Engine {
+    return Engine{
+        aria: aria::Aria.new(),
+        texts: Texts.new(),
+        version: 0,
+        filled: false,
+        marks: List<u32>.new(),
+        mark: 0,
+        refs: Map<String, u32>.new(),
+        answers: List<Answer>.new(),
+        questions: List<Question>.new(),
+    }
+}
+
+pub fn (e: mut Engine)->take_questions() List<Question> {
+    return mem::replace(mut e.questions, List<Question>.new())
+}
+
+// Empty where there is no answer yet.
+fn (e: mut Engine)->answer_of(part: syntax::Part, root: u32) List<u32> {
+    for it in e.answers {
+        if (
+            it.question.root == root
+            && it.question.engine == part.name
+            && it.question.body == part.source
+        ) {
+            return it.nodes.clone()
+        }
+    }
+    e.questions->push(Question{ engine: part.name.clone(), body: part.source.clone(), root: root })
+    return List<u32>.new()
+}
+
+// Forgets what another state of the page gave. Before a query or a run of them; `version` is the
+// tab's.
+pub fn (e: mut Engine)->refresh(look: web::Look, version: u64) {
+    e.aria->refresh(look, version)
+    if e.filled && e.version == version {
+        return
+    }
+    let count: usize = look.tree().nodes.len()
+    e.filled = true
+    e.version = version
+    e.texts->reset(count)
+    e.marks = List<u32>.filled(count, 0)
+    e.mark = 0
+}
+
+fn wrapped(cause: syntax::SelectorError) syntax::SelectorError {
+    return syntax::SelectorError{ message: "Error: ${cause.message}" }
+}
+
+fn plan_attribute(source: String, atoms: mut dom::Atoms) Plan!syntax::SelectorError {
+    let parsed: syntax::AttributeSelector!syntax::SelectorError = syntax::parse_attributes(source)
+    if parsed.error != null {
+        return wrapped(parsed.error)
+    }
+    if parsed.name != "" || parsed.tests.len() != 1 {
+        return syntax::SelectorError{ message: "Error: Malformed attribute selector: ${source}" }
+    }
+    let it: syntax::AttributeTest = parsed.tests[0]
+    let operator: syntax::AttributeOperator
+    if it.case_sensitive {
+        operator = syntax::AttributeOperator.Equals
+    } else {
+        operator = syntax::AttributeOperator.Contains
+    }
+    let value: pattern::TextTest!syntax::SelectorError = pattern::TextTest.of(
+        operator,
+        it.value,
+        it.case_sensitive,
+    )
+    if value.error != null {
+        return syntax::SelectorError{
+            message: "Error: Error while parsing selector `${source}`: ${value.error.message}",
+        }
+    }
+    return Plan.Attribute{ name: atoms->intern(syntax::lower_case(it.name)), value: own value }
+}
+
+fn plan_index(source: String) Plan {
+    let number: ?f64 = aria::js_number(source)
+    if number == null {
+        return Plan.Index{ index: null }
+    }
+    // Far past the end of any list it stands for none.
+    if math::abs(number) > 1e9 {
+        return Plan.Index{ index: null }
+    }
+    return Plan.Index{ index: i64(number) }
+}
+
+fn plan_part(part: syntax::Part, atoms: mut dom::Atoms) Plan!syntax::SelectorError {
+    let body: syntax::PartBody = part.body
+    match body {
+        syntax::PartBody.Css => {
+            return Plan.Css{ plan: try CssPlan.of(body.css, part.source, mut atoms) }
+        }
+        syntax::PartBody.Nested => {
+            return Plan.Nested{ query: try Query.of(body.selector, mut atoms) }
+        }
+        syntax::PartBody.Plain => {}
+    }
+    match part.engine {
+        syntax::Engine.Text => {
+            return Plan.Text{ matcher: try TextMatcher.parse(part.source, false) }
+        }
+        syntax::Engine.InternalText,
+        syntax::Engine.HasText,
+        syntax::Engine.HasNotText,
+        syntax::Engine.Label => {
+            return Plan.Text{ matcher: try TextMatcher.parse(part.source, true) }
+        }
+        syntax::Engine.Role, syntax::Engine.InternalRole => {
+            let query: aria::RoleQuery!syntax::SelectorError = aria::RoleQuery.parse(
+                part.source,
+                part.engine == syntax::Engine.InternalRole,
+            )
+            if query.error != null {
+                return wrapped(query.error)
+            }
+            return Plan.Role{ query: own query }
+        }
+        syntax::Engine.AttributeText => return try plan_attribute(part.source, mut atoms)
+        syntax::Engine.AttributeIs => {
+            let value: pattern::TextTest = try pattern::TextTest.of(
+                syntax::AttributeOperator.Equals,
+                syntax::AttributeValue.Text{ text: part.source.clone() },
+                true,
+            )
+            let name: String = part.name.trim_suffix(":light")
+            return Plan.Attribute{ name: atoms->intern(name), value: own value }
+        }
+        syntax::Engine.Nth => return plan_index(part.source)
+        syntax::Engine.Xpath => return Plan.Xpath{ path: try Path.parse(part.source, mut atoms) }
+        syntax::Engine.Control => {
+            match part.source {
+                "enter-frame", "return-empty", "component" => {}
+                _ => {
+                    return syntax::SelectorError{
+                        message: "Error: Internal error, unknown internal:control selector ${part.source}",
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    return Plan.Plain
+}
+
+pub fn Query.of(selector: syntax::Selector, atoms: mut dom::Atoms) Query!syntax::SelectorError {
+    let capture: ?usize = selector.capture
+    if capture != null {
+        // `*a >> b`: an `a` that has a `b`.
+        for part in selector.parts {
+            if part.engine == syntax::Engine.Nth {
+                return syntax::SelectorError{
+                    message: "Error: Can't query n-th element in a request with the capture.",
+                }
+            }
+        }
+        var parts = List<syntax::Part>.new()
+        for i in 0..=capture {
+            parts->push(selector.parts[i].clone())
+        }
+        if capture + 1 < selector.parts.len() {
+            var rest = List<syntax::Part>.new()
+            for i in (capture + 1)..<selector.parts.len() {
+                rest->push(selector.parts[i].clone())
+            }
+            let inner = syntax::Selector{ parts: own rest, capture: null }
+            parts->push(
+                syntax::Part{
+                    engine: syntax::Engine.Has,
+                    name: "internal:has",
+                    source: inner.to_text(),
+                    body: syntax::PartBody.Nested{ selector: own inner },
+                },
+            )
+        }
+        return try Query.of(syntax::Selector{ parts: parts, capture: null }, mut atoms)
+    }
+    var plans = List<Plan>.new()
+    for part in selector.parts {
+        plans->push(try plan_part(part, mut atoms))
+    }
+    return Query{ selector: selector.clone(), plans: own plans }
+}
+
+pub fn Query.parse(text: String, atoms: mut dom::Atoms) Query!syntax::SelectorError {
+    let selector: syntax::Selector = try syntax::parse_selector(text)
+    return try Query.of(selector, mut atoms)
+}
+
+// ---- lists ---------------------------------------------------------------------------------
+
+fn (e: mut Engine)->start_marks() u32 {
+    e.mark += 1
+    return e.mark
+}
+
+// The nodes once each, in the order they first come.
+fn (e: mut Engine)->add_new(nodes: []u32, mark: u32, out: mut List<u32>) {
+    for node in nodes {
+        if e.marks[usize(node)] != mark {
+            e.marks[usize(node)] = mark
+            out->push(node)
+        }
+    }
+}
+
+struct Placed {
+    node: u32,
+    order: u32,
+}
+
+// Once each, in document order, shadow trees after the children of their host: `sortInDOMOrder`.
+pub fn (e: mut Engine)->sort_in_order(look: web::Look, nodes: mut List<u32>) {
+    let mark: u32 = e->start_marks()
+    var placed = List<Placed>.new()
+    for i in 0..<nodes.len() {
+        let node: u32 = nodes[i]
+        if e.marks[usize(node)] == mark {
+            continue
+        }
+        e.marks[usize(node)] = mark
+        e.texts->know(look, node)
+        placed->push(Placed{ node: node, order: e.texts.order_of(node) })
+    }
+    placed->sort_by(fn(a: Placed, b: Placed) bool {
+        return a.order < b.order
+    })
+    nodes->clear()
+    for item in placed {
+        nodes->push(item.node)
+    }
+}
+
+fn pick_index(nodes: []u32, index: ?i64) List<u32> {
+    var out = List<u32>.new()
+    if index == null {
+        return out
+    }
+    // `list.slice(n, n + 1)`, where -1 means the last.
+    var at: i64 = index
+    if at < 0 {
+        at += i64(nodes.len())
+    }
+    if at >= 0 && at < i64(nodes.len()) {
+        out->push(nodes[usize(at)])
+    }
+    return out
+}
+
+// ---- running ---------------------------------------------------------------------------------
+
+// Every match below `root`, a document, a shadow root or an element; in Playwright's order.
+pub fn (e: mut Engine)->all(look: web::Look, query: Query, root: u32) List<u32> {
+    var nodes = List<u32>.new()
+    nodes->push(root)
+    for i in 0..<query.plans.len() {
+        let part: syntax::Part = query.selector.parts[i]
+        let plan: Plan = query.plans[i]
+        var next = List<u32>.new()
+        match plan {
+            Plan.Index => next = pick_index(nodes, plan.index)
+            Plan.Nested => {
+                match part.engine {
+                    syntax::Engine.And => {
+                        let others: List<u32> = e->all(look, plan.query, root)
+                        let mark: u32 = e->start_marks()
+                        for node in nodes {
+                            e.marks[usize(node)] = mark
+                        }
+                        for node in others {
+                            if e.marks[usize(node)] == mark {
+                                next->push(node)
+                            }
+                        }
+                    }
+                    syntax::Engine.Or => {
+                        next = nodes.clone()
+                        next->append(e->all(look, plan.query, root))
+                        e->sort_in_order(look, mut next)
+                    }
+                    _ => next = e->each_root(look, part, plan, nodes)
+                }
+            }
+            _ => next = e->each_root(look, part, plan, nodes)
+        }
+        nodes = own next
+        if nodes.len() == 0 && !query.can_add(i + 1) {
+            return nodes
+        }
+    }
+    return nodes
+}
+
+// Whether a later part finds something from nothing.
+fn (query: Query).can_add(from: usize) bool {
+    for i in from..<query.selector.parts.len() {
+        if query.selector.parts[i].engine == syntax::Engine.Or {
+            return true
+        }
+    }
+    return false
+}
+
+fn (e: mut Engine)->each_root(
+    look: web::Look,
+    part: syntax::Part,
+    plan: Plan,
+    roots: []u32,
+) List<u32> {
+    if roots.len() == 1 {
+        return e->run_part(look, part, plan, roots[0])
+    }
+    var lists = List<List<u32>>.new()
+    for root in roots {
+        lists->push(e->run_part(look, part, plan, root))
+    }
+    // Marks after the runs: those use them too.
+    let mark: u32 = e->start_marks()
+    var out = List<u32>.new()
+    for list in lists {
+        e->add_new(list, mark, mut out)
+    }
+    return out
+}
+
+fn (e: mut Engine)->run_part(look: web::Look, part: syntax::Part, plan: Plan, root: u32) List<u32> {
+    let d: dom::Dom = look.tree()
+    var out = List<u32>.new()
+    match plan {
+        Plan.Css => return e->css_all(look, plan.plan, root, true)
+        Plan.Xpath => return plan.path.elements(d, root)
+        Plan.Role => {
+            for node in elements_below(d, root, true) {
+                if e.aria->fits(look, node, plan.query) {
+                    out->push(node)
+                }
+            }
+            return out
+        }
+        Plan.Attribute => {
+            let pierce: bool = !part.name.ends_with(":light")
+            for node in elements_below(d, root, pierce) {
+                let value: ?String = d.attribute(node, plan.name)
+                if value != null && plan.value.holds_for(value) {
+                    out->push(node)
+                }
+            }
+            return out
+        }
+        Plan.Text => return e->run_text(look, part, plan.matcher, root)
+        Plan.Nested => {
+            if part.engine == syntax::Engine.Chain {
+                return e->all(look, plan.query, root)
+            }
+            if !d.is_element(root) {
+                return out
+            }
+            let has: bool = e->all(look, plan.query, root).len() > 0
+            if has == (part.engine == syntax::Engine.Has) {
+                out->push(root)
+            }
+            return out
+        }
+        _ => {}
+    }
+    match part.engine {
+        syntax::Engine.Visible => {
+            if d.is_element(root) && aria::is_visible(look, root) == (part.source == "true") {
+                out->push(root)
+            }
+        }
+        syntax::Engine.Describe => {
+            if d.is_element(root) {
+                out->push(root)
+            }
+        }
+        syntax::Engine.Control => {
+            if part.source == "component" && d.is_element(root) {
+                let first: u32 = d.first_element(root)
+                if first != 0 && d.next_element(first) == 0 {
+                    out->push(first)
+                } else {
+                    out->push(root)
+                }
+            }
+        }
+        syntax::Engine.Unknown => return e->answer_of(part, root)
+        syntax::Engine.AriaRef => {
+            let node: ?u32 = e.refs.get(part.source)
+            if node != null && d.node(node).connected {
+                out->push(node)
+            }
+        }
+        _ => {}
+    }
+    return out
+}
+
+fn (e: mut Engine)->run_text(
+    look: web::Look,
+    part: syntax::Part,
+    m: TextMatcher,
+    root: u32,
+) List<u32> {
+    let d: dom::Dom = look.tree()
+    var out = List<u32>.new()
+    e.texts->know(look, root)
+    match part.engine {
+        syntax::Engine.HasText, syntax::Engine.HasNotText => {
+            if d.is_element(root) {
+                let fits: bool = e.texts.fits(look, root, m, e.texts.find(m))
+                if fits == (part.engine == syntax::Engine.HasText) {
+                    out->push(root)
+                }
+            }
+            return out
+        }
+        syntax::Engine.Label => {
+            let finds: Finds = e.texts.find(m)
+            for node in elements_below(d, root, true) {
+                if e->label_fits(look, node, m, finds) {
+                    out->push(node)
+                }
+            }
+            return out
+        }
+        _ => {}
+    }
+    let pierce: bool = part.name != "text:light"
+    let with_parents: bool = (
+        part.engine != syntax::Engine.InternalText
+        && (m.kind == TextKind.OwnRun || m.kind == TextKind.Whole)
+    )
+    let finds: Finds = e.texts.find(m)
+    if m.kind == TextKind.Lax && !finds.may_match(m) {
+        return out
+    }
+    if d.is_element(root) {
+        let found: TextMatch = e.texts.match_of(look, root, m, finds)
+        if found == TextMatch.Itself || (found == TextMatch.WithChildren && with_parents) {
+            out->push(root)
+        }
+    }
+    for node in elements_below(d, root, pierce) {
+        let found: TextMatch = e.texts.match_of(look, node, m, finds)
+        if found == TextMatch.Itself || (found == TextMatch.WithChildren && with_parents) {
+            out->push(node)
+        }
+    }
+    return out
+}
+
+// Whether a label of the element fits: `getElementLabels`.
+fn (e: mut Engine)->label_fits(look: web::Look, node: u32, m: TextMatcher, finds: Finds) bool {
+    let d: dom::Dom = look.tree()
+    let labelling: ?List<u32> = e.aria->labelling(look, node)
+    if labelling != null {
+        for label in labelling {
+            if e.texts.fits(look, label, m, finds) {
+                return true
+            }
+        }
+        return false
+    }
+    let written: ?String = d.attribute(node, names::ARIA_LABEL)
+    if written != null && syntax::trim_text(written) != "" {
+        return m.fits_text(written)
+    }
+    for label in e.aria->labels_of(look, node) {
+        if e.texts.fits(look, label, m, finds) {
+            return true
+        }
+    }
+    return false
+}

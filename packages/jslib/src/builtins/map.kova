@@ -1,0 +1,384 @@
+import jsvm
+
+// `Map`, `Set` and their iterators.
+
+pub fn install_map(vm: mut Vm) {
+    let c: Value = class_of(mut vm, "Map", 0, map_constructor, jsvm::Intrinsic.MapPrototype)
+    vm.library.roots[R_MAP_CONSTRUCTOR] = c
+    method(mut vm, c, "groupBy", 2, map_group_by)
+    species_getter(mut vm, c)
+    let p: Value = vm.intrinsic(jsvm::Intrinsic.MapPrototype)
+    method(mut vm, p, "get", 1, map_get)
+    vm.library.roots[R_MAP_SET] = method_value(mut vm, p, "set", 2, map_set)
+    method(mut vm, p, "has", 1, map_has)
+    method(mut vm, p, "delete", 1, map_delete)
+    method(mut vm, p, "clear", 0, map_clear)
+    let entries: Value = method_value(mut vm, p, "entries", 0, map_entries)
+    method(mut vm, p, "forEach", 1, map_for_each)
+    method(mut vm, p, "keys", 0, map_keys)
+    getter(mut vm, p, "size", map_size)
+    method(mut vm, p, "values", 0, map_values)
+    method(mut vm, p, "getOrInsert", 2, map_get_or_insert)
+    method(mut vm, p, "getOrInsertComputed", 2, map_get_or_insert_computed)
+    tag(mut vm, p, "Map")
+    vm->define(p, S_ITERATOR, entries, jsvm::HIDDEN)
+    let i: Value = iterator_prototype(mut vm, R_MAP_ITERATOR)
+    vm.library.roots[R_MAP_NEXT] = method_value(mut vm, i, "next", 0, map_iterator_next)
+    tag(mut vm, i, "Map Iterator")
+}
+
+pub fn install_set(vm: mut Vm) {
+    let c: Value = class_of(mut vm, "Set", 0, set_constructor, jsvm::Intrinsic.SetPrototype)
+    species_getter(mut vm, c)
+    let p: Value = vm.intrinsic(jsvm::Intrinsic.SetPrototype)
+    method(mut vm, p, "has", 1, set_has)
+    vm.library.roots[R_SET_ADD] = method_value(mut vm, p, "add", 1, set_add)
+    method(mut vm, p, "delete", 1, set_delete)
+    method(mut vm, p, "difference", 1, set_difference)
+    method(mut vm, p, "clear", 0, set_clear)
+    method(mut vm, p, "entries", 0, set_entries)
+    method(mut vm, p, "forEach", 1, set_for_each)
+    method(mut vm, p, "intersection", 1, set_intersection)
+    method(mut vm, p, "isSubsetOf", 1, set_is_subset_of)
+    method(mut vm, p, "isSupersetOf", 1, set_is_superset_of)
+    method(mut vm, p, "isDisjointFrom", 1, set_is_disjoint_from)
+    getter(mut vm, p, "size", set_size)
+    method(mut vm, p, "symmetricDifference", 1, set_symmetric_difference)
+    method(mut vm, p, "union", 1, set_union)
+    let values: Value = method_value(mut vm, p, "values", 0, set_values)
+    hidden(mut vm, p, "keys", values)
+    tag(mut vm, p, "Set")
+    vm->define(p, S_ITERATOR, values, jsvm::HIDDEN)
+    let i: Value = iterator_prototype(mut vm, R_SET_ITERATOR)
+    vm.library.roots[R_SET_NEXT] = method_value(mut vm, i, "next", 0, set_iterator_next)
+    tag(mut vm, i, "Set Iterator")
+}
+
+// The table of `this`, which must be of `class`.
+fn table_of(vm: mut Vm, host: mut Host, args: Args, class: u8, name: String) Value!Thrown {
+    if vm.internal_class(args.this) != class {
+        return wrong_receiver(mut vm, mut host, name, args.this)
+    }
+    return vm.internal(args.this, 0)
+}
+
+// A key as a table keeps it: -0 is 0.
+pub fn table_key_of(v: Value) Value {
+    if v.is_number() && v.as_number() == 0.0 {
+        return jsvm::Value.int(0)
+    }
+    return v
+}
+
+pub fn new_map(vm: mut Vm, proto: Value, class: u8, table: Value) Value {
+    let o: Value = vm->internal_object(proto, class, 1)
+    vm->set_internal(o, 0, table)
+    return o
+}
+
+// Whether `c`, found on an object, is what the engine put there.
+pub fn is_original(vm: Vm, o: Value, key: Key, root: usize) bool {
+    return vm.plain_property(o, key) == vm.library.roots[root]
+}
+
+fn map_constructor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    if args.new_target.is_undefined() {
+        return needs_new(mut vm, "Map")
+    }
+    let proto: Value = try vm->prototype_for(
+        mut host,
+        args.new_target,
+        jsvm::Intrinsic.MapPrototype,
+    )
+    let table: Value = vm->new_table(false)
+    let map: Value = new_map(mut vm, proto, jsvm::CLASS_MAP, table)
+    let items: Value = vm.arg(args, 0)
+    if items.is_nullish() {
+        return map
+    }
+    let adder: Value = try vm->get(mut host, map, K_SET)
+    if !vm.is_callable(adder) {
+        return not_a_method(mut vm, mut host, map, "set", adder)
+    }
+    let direct: bool = adder == vm.library.roots[R_MAP_SET]
+    var it: Iter = try iterate(mut vm, mut host, items)
+    for let item = try next_item(mut vm, mut host, mut it) {
+        let e: Entry!Thrown = entry_of(mut vm, mut host, item)
+        if e.error != null {
+            return close_with(mut vm, mut host, it, e.error)
+        }
+        if direct {
+            vm->table_put(table, table_key_of(e.key), e.value)
+            continue
+        }
+        let r: Value!Thrown = vm->call(mut host, adder, map, [e.key, e.value])
+        if r.error != null {
+            return close_with(mut vm, mut host, it, r.error)
+        }
+    }
+    return map
+}
+
+fn map_group_by(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let groups: List<Group> = try group_items(mut vm, mut host, args, "Map.groupBy", false)
+    let table: Value = vm->new_table(false)
+    for g in groups {
+        let items: Value = vm->array(g.items)
+        vm->table_put(table, g.value, items)
+    }
+    let proto: Value = vm.intrinsic(jsvm::Intrinsic.MapPrototype)
+    return new_map(mut vm, proto, jsvm::CLASS_MAP, table)
+}
+
+fn map_get(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let t: Value = try table_of(mut vm, mut host, args, jsvm::CLASS_MAP, "Map.prototype.get")
+    let v: Value = vm->table_find(t, table_key_of(vm.arg(args, 0)))
+    if v.is_hole() {
+        return UNDEFINED
+    }
+    return v
+}
+
+fn map_set(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let t: Value = try table_of(mut vm, mut host, args, jsvm::CLASS_MAP, "Map.prototype.set")
+    vm->table_put(t, table_key_of(vm.arg(args, 0)), vm.arg(args, 1))
+    return args.this
+}
+
+fn map_has(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let t: Value = try table_of(mut vm, mut host, args, jsvm::CLASS_MAP, "Map.prototype.has")
+    let v: Value = vm->table_find(t, table_key_of(vm.arg(args, 0)))
+    return jsvm::Value.boolean(!v.is_hole())
+}
+
+fn map_delete(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let t: Value = try table_of(mut vm, mut host, args, jsvm::CLASS_MAP, "Map.prototype.delete")
+    return jsvm::Value.boolean(vm->table_remove(t, table_key_of(vm.arg(args, 0))))
+}
+
+fn map_clear(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let t: Value = try table_of(mut vm, mut host, args, jsvm::CLASS_MAP, "Map.prototype.clear")
+    vm->table_clear(t)
+    return UNDEFINED
+}
+
+fn map_size(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let name = "get Map.prototype.size"
+    let t: Value = try table_of(mut vm, mut host, args, jsvm::CLASS_MAP, name)
+    return jsvm::Value.count(usize(vm.table_size(t)))
+}
+
+fn map_get_or_insert(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let name = "Map.prototype.getOrInsert"
+    let t: Value = try table_of(mut vm, mut host, args, jsvm::CLASS_MAP, name)
+    let key: Value = table_key_of(vm.arg(args, 0))
+    let found: Value = vm->table_find(t, key)
+    if !found.is_hole() {
+        return found
+    }
+    vm->table_put(t, key, vm.arg(args, 1))
+    return vm.arg(args, 1)
+}
+
+fn map_get_or_insert_computed(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let name = "Map.prototype.getOrInsertComputed"
+    let t: Value = try table_of(mut vm, mut host, args, jsvm::CLASS_MAP, name)
+    let f: Value = vm.arg(args, 1)
+    if !vm.is_callable(f) {
+        return vm->throw_type("${name} is not a function")
+    }
+    let key: Value = table_key_of(vm.arg(args, 0))
+    let found: Value = vm->table_find(t, key)
+    if !found.is_hole() {
+        return found
+    }
+    let v: Value = try vm->call(mut host, f, UNDEFINED, [key])
+    vm->table_put(t, key, v)
+    return v
+}
+
+// Calls back for each entry, those added meanwhile too. A map gives (value, key), a set the value
+// twice.
+fn walk_table(vm: mut Vm, host: mut Host, args: Args, t: Value, is_map: bool) Value!Thrown {
+    let f: Value = vm.arg(args, 0)
+    if !vm.is_callable(f) {
+        return not_callable(mut vm, f)
+    }
+    let this: Value = vm.arg(args, 1)
+    var at: u32 = vm->table_next(t, 0)
+    for at != u32.MAX {
+        let key: Value = vm.table_key(t, at)
+        let v: Value
+        if is_map {
+            v = vm.table_value(t, at)
+        } else {
+            v = key
+        }
+        try vm->call(mut host, f, this, [v, key, args.this])
+        at = vm->table_next(t, at + 1)
+    }
+    return UNDEFINED
+}
+
+fn map_for_each(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let t: Value = try table_of(mut vm, mut host, args, jsvm::CLASS_MAP, "Map.prototype.forEach")
+    return try walk_table(mut vm, mut host, args, t, true)
+}
+
+fn table_iterator(vm: mut Vm, t: Value, class: u8, kind: i32) Value {
+    let at: usize
+    if class == C_MAP_ITERATOR {
+        at = R_MAP_ITERATOR
+    } else {
+        at = R_SET_ITERATOR
+    }
+    let values: [3]Value = [t, jsvm::Value.int(0), jsvm::Value.int(kind)]
+    let proto: Value = vm.library.roots[at]
+    return with_values(mut vm, proto, class, values)
+}
+
+fn map_entries(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let t: Value = try table_of(mut vm, mut host, args, jsvm::CLASS_MAP, "Map.prototype.entries")
+    return table_iterator(mut vm, t, C_MAP_ITERATOR, KIND_ENTRIES)
+}
+
+fn map_keys(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let t: Value = try table_of(mut vm, mut host, args, jsvm::CLASS_MAP, "Map.prototype.keys")
+    return table_iterator(mut vm, t, C_MAP_ITERATOR, KIND_KEYS)
+}
+
+fn map_values(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let t: Value = try table_of(mut vm, mut host, args, jsvm::CLASS_MAP, "Map.prototype.values")
+    return table_iterator(mut vm, t, C_MAP_ITERATOR, KIND_VALUES)
+}
+
+// The next value of an iterator of a map or set, `HOLE` at the end.
+fn step_table(vm: mut Vm, it: Value) Value {
+    let t: Value = vm.internal(it, 0)
+    if t.is_undefined() {
+        return HOLE
+    }
+    let at: u32 = vm->table_next(t, u32(vm.internal(it, 1).as_number()))
+    if at == u32.MAX {
+        vm->set_internal(it, 0, UNDEFINED)
+        return HOLE
+    }
+    vm->set_internal(it, 1, jsvm::Value.count(usize(at) + 1))
+    let kind: i32 = vm.internal(it, 2).as_int()
+    let key: Value = vm.table_key(t, at)
+    if kind == KIND_KEYS {
+        return key
+    }
+    // A set has no values of its own: both halves of its entries are the key.
+    let v: Value
+    if vm.internal_class(it) == C_MAP_ITERATOR {
+        v = vm.table_value(t, at)
+    } else {
+        v = key
+    }
+    if kind == KIND_VALUES {
+        return v
+    }
+    return vm->array([key, v])
+}
+
+fn give_step(vm: mut Vm, v: Value) Value {
+    if v.is_hole() {
+        return vm->iterator_result(UNDEFINED, true)
+    }
+    return vm->iterator_result(v, false)
+}
+
+fn map_iterator_next(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    if vm.internal_class(args.this) != C_MAP_ITERATOR {
+        return wrong_receiver(mut vm, mut host, "Map Iterator.prototype.next", args.this)
+    }
+    let v: Value = step_table(mut vm, args.this)
+    return give_step(mut vm, v)
+}
+
+fn set_iterator_next(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    if vm.internal_class(args.this) != C_SET_ITERATOR {
+        return wrong_receiver(mut vm, mut host, "Set Iterator.prototype.next", args.this)
+    }
+    let v: Value = step_table(mut vm, args.this)
+    return give_step(mut vm, v)
+}
+
+fn set_constructor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    if args.new_target.is_undefined() {
+        return needs_new(mut vm, "Set")
+    }
+    let proto: Value = try vm->prototype_for(
+        mut host,
+        args.new_target,
+        jsvm::Intrinsic.SetPrototype,
+    )
+    let table: Value = vm->new_table(false)
+    let set: Value = new_map(mut vm, proto, jsvm::CLASS_SET, table)
+    let items: Value = vm.arg(args, 0)
+    if items.is_nullish() {
+        return set
+    }
+    let adder: Value = try vm->get(mut host, set, K_ADD)
+    if !vm.is_callable(adder) {
+        return not_a_method(mut vm, mut host, set, "add", adder)
+    }
+    let direct: bool = adder == vm.library.roots[R_SET_ADD]
+    var it: Iter = try iterate(mut vm, mut host, items)
+    for let item = try next_item(mut vm, mut host, mut it) {
+        if direct {
+            vm->table_put(table, table_key_of(item), TRUE)
+            continue
+        }
+        let r: Value!Thrown = vm->call(mut host, adder, set, [item])
+        if r.error != null {
+            return close_with(mut vm, mut host, it, r.error)
+        }
+    }
+    return set
+}
+
+fn set_has(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let t: Value = try table_of(mut vm, mut host, args, jsvm::CLASS_SET, "Set.prototype.has")
+    let v: Value = vm->table_find(t, table_key_of(vm.arg(args, 0)))
+    return jsvm::Value.boolean(!v.is_hole())
+}
+
+fn set_add(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let t: Value = try table_of(mut vm, mut host, args, jsvm::CLASS_SET, "Set.prototype.add")
+    vm->table_put(t, table_key_of(vm.arg(args, 0)), TRUE)
+    return args.this
+}
+
+fn set_delete(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let t: Value = try table_of(mut vm, mut host, args, jsvm::CLASS_SET, "Set.prototype.delete")
+    return jsvm::Value.boolean(vm->table_remove(t, table_key_of(vm.arg(args, 0))))
+}
+
+fn set_clear(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let t: Value = try table_of(mut vm, mut host, args, jsvm::CLASS_SET, "Set.prototype.clear")
+    vm->table_clear(t)
+    return UNDEFINED
+}
+
+fn set_size(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let name = "get Set.prototype.size"
+    let t: Value = try table_of(mut vm, mut host, args, jsvm::CLASS_SET, name)
+    return jsvm::Value.count(usize(vm.table_size(t)))
+}
+
+fn set_for_each(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let t: Value = try table_of(mut vm, mut host, args, jsvm::CLASS_SET, "Set.prototype.forEach")
+    return try walk_table(mut vm, mut host, args, t, false)
+}
+
+fn set_entries(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let t: Value = try table_of(mut vm, mut host, args, jsvm::CLASS_SET, "Set.prototype.entries")
+    return table_iterator(mut vm, t, C_SET_ITERATOR, KIND_ENTRIES)
+}
+
+fn set_values(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let t: Value = try table_of(mut vm, mut host, args, jsvm::CLASS_SET, "Set.prototype.values")
+    return table_iterator(mut vm, t, C_SET_ITERATOR, KIND_VALUES)
+}

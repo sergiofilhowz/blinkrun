@@ -1,0 +1,203 @@
+import std::ascii
+
+// Addresses in `url()`. What a page wrote stays what `cssText` shows; styles have it in full.
+
+fn (t: mut StyleTables)->url(written: String) Value {
+    let full: String = full_address(t.texts[usize(t.base)], written)
+    let first: u32 = t->text(written)
+    let second: u32 = t->text(full)
+    if !t.named_by.contains(second) {
+        t.named_by->put(second, t.base)
+    }
+    return Value.Url{ id: t->keep_address(first, second) }
+}
+
+// What the sheet that first named an address of `texts` is relative to: for one from outside that
+// is its own address, which goes along when the file is asked for.
+pub fn (t: StyleTables).base_of_address(address: u32) String in t {
+    return t.texts[usize(t.named_by.get(address) ?? 0)]
+}
+
+fn (t: mut StyleTables)->keep_address(written: u32, full: u32) u32 {
+    let key: u64 = (u64(written) << 32) | u64(full)
+    let known: ?u32 = t.address_index.get(key)
+    if known != null {
+        return known
+    }
+    t.addresses->push(Address{ written: written, full: full })
+    let id: u32 = u32(t.addresses.len() - 1)
+    t.address_index->put(key, id)
+    return id
+}
+
+// `text` against `base`, which is an address in full already, or empty when nobody knows one. This
+// is what the URL standard makes of the addresses that sheets hold; only hosts outside of ASCII are
+// left as they are.
+fn full_address(base: String, text: String) String {
+    let given: String = text.trim()
+    if given == "" || given[0] == '#' {
+        return text.clone()
+    }
+    let scheme: usize = scheme_length(given)
+    if scheme > 0 {
+        let name: String = ascii::lower(given[..<scheme])
+        if !has_host(name) {
+            return given.clone()
+        }
+        return with_host(name, given[(scheme + 1)..])
+    }
+    let base_scheme: usize = scheme_length(base)
+    if base_scheme == 0 || !has_host(base[..<base_scheme]) {
+        return text.clone()
+    }
+    if is_slash(given, 0) && is_slash(given, 1) {
+        return with_host(base[..<base_scheme], given)
+    }
+    // `scheme://host`
+    var root: usize = base_scheme + 3
+    for root < base.len() && !ends_host(base[root]) {
+        root += 1
+    }
+    var path: usize = root
+    for path < base.len() && base[path] != '?' && base[path] != '#' {
+        path += 1
+    }
+    if is_slash(given, 0) {
+        return "${base[..<root]}${clean_path(given)}"
+    }
+    if given[0] == '?' {
+        return "${base[..<path]}${clean_path(given)}"
+    }
+    var folder: usize = path
+    for folder > root && base[folder - 1] != '/' {
+        folder -= 1
+    }
+    return "${base[..<root]}${clean_path("${base[root..<folder]}${given}")}"
+}
+
+// The length of the scheme that a text begins with, 0 without one.
+fn scheme_length(text: String) usize {
+    for i, b in text.bytes() {
+        let is_letter: bool = (b | 0x20) >= 'a' && (b | 0x20) <= 'z'
+        if b == ':' {
+            return i
+        }
+        if !is_letter && (i == 0 || !((b >= '0' && b <= '9') || b == '+' || b == '-' || b == '.')) {
+            return 0
+        }
+    }
+    return 0
+}
+
+fn has_host(scheme: String) bool {
+    match scheme {
+        "http", "https", "ws", "wss", "ftp", "file" => return true
+        _ => return false
+    }
+}
+
+fn is_slash(text: String, at: usize) bool {
+    return at < text.len() && (text[at] == '/' || text[at] == '\\')
+}
+
+fn ends_host(b: u8) bool {
+    return b == '/' || b == '\\' || b == '?' || b == '#'
+}
+
+fn with_host(scheme: String, text: String) String {
+    var from: usize = 0
+    for is_slash(text, from) && (scheme != "file" || from < 2) {
+        from += 1
+    }
+    var to: usize = from
+    for to < text.len() && !ends_host(text[to]) {
+        to += 1
+    }
+    var host: String = ascii::lower(text[from..<to])
+    let usual: String
+    match scheme {
+        "http", "ws" => usual = ":80"
+        "https", "wss" => usual = ":443"
+        "ftp" => usual = ":21"
+        _ => usual = ":"
+    }
+    if host.ends_with(usual) {
+        host = host[..<(host.len() - usual.len())].clone()
+    }
+    var rest: String = clean_path(text[to..])
+    if rest == "" || rest[0] != '/' {
+        rest = "/${rest}"
+    }
+    return "${scheme}://${host}${rest}"
+}
+
+// A path with its query and fragment: without `.` and `..`, and with what an address can't hold
+// written in `%`.
+fn clean_path(text: String) String {
+    var end: usize = 0
+    for end < text.len() && text[end] != '?' && text[end] != '#' {
+        end += 1
+    }
+    var out = ""
+    if end > 0 {
+        var start: usize = usize(is_slash(text, 0))
+        for {
+            var stop: usize = start
+            for stop < end && !is_slash(text, stop) {
+                stop += 1
+            }
+            let piece: String = text[start..<stop]
+            match piece {
+                ".", "%2e", "%2E" => {
+                    if stop == end {
+                        out->append("/")
+                    }
+                }
+                ".." => {
+                    var cut: usize = out.len()
+                    for cut > 0 && out[cut - 1] != '/' {
+                        cut -= 1
+                    }
+                    if cut > 0 {
+                        cut -= 1
+                    }
+                    out = out[..<cut].clone()
+                    if stop == end {
+                        out->append("/")
+                    }
+                }
+                _ => {
+                    out->append("/")
+                    append_encoded(mut out, piece, " \"<>`{}^")
+                }
+            }
+            if stop == end {
+                break
+            }
+            start = stop + 1
+        }
+    }
+    var hash: usize = end
+    for hash < text.len() && text[hash] != '#' {
+        hash += 1
+    }
+    append_encoded(mut out, text[end..<hash], " \"<>'")
+    append_encoded(mut out, text[hash..], " \"<>`")
+    return out
+}
+
+fn append_encoded(out: mut String, text: String, unfit: String) {
+    for b in text.bytes() {
+        if b <= 32 || b >= 127 || unfit.bytes().contains(b) {
+            // Line ends and tabs don't count.
+            if b == '\t' || b == '\n' || b == '\r' {
+                continue
+            }
+            out->push('%')
+            out->push("0123456789ABCDEF"[usize(b >> 4)])
+            out->push("0123456789ABCDEF"[usize(b & 15)])
+        } else {
+            out->push(b)
+        }
+    }
+}

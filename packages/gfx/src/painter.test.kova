@@ -1,0 +1,380 @@
+// The cells of `testdata/sheet.png`, which Chromium drew on a canvas (`oracle/sheet.py`), drawn by
+// the painter.
+
+import gfx::raster
+import std
+import std::fs
+import std::math
+import std::testing
+
+const CELL: f32 = 64.0
+
+// A colour from 0xRRGGBB.
+fn ink(rgb: u32, alpha: f32) Paint {
+    return Paint.solid(tone(rgb, alpha))
+}
+
+fn tone(rgb: u32, alpha: f32) Color {
+    return Color{
+        r: f32((rgb >> 16) & 255) / 255.0,
+        g: f32((rgb >> 8) & 255) / 255.0,
+        b: f32(rgb & 255) / 255.0,
+        a: alpha,
+    }
+}
+
+fn at(x: f32, y: f32) raster::Point {
+    return raster::Point{ x: x, y: y }
+}
+
+fn area(x: f32, y: f32, width: f32, height: f32) raster::Rect {
+    return raster::Rect{ left: x, top: y, right: x + width, bottom: y + height }
+}
+
+fn star() raster::Path {
+    var path = raster::Path.new()
+    path->move_to(32.0, 4.0)
+    path->line_to(50.0, 58.0)
+    path->line_to(4.0, 24.0)
+    path->line_to(60.0, 24.0)
+    path->line_to(14.0, 58.0)
+    path->close()
+    return path
+}
+
+fn wave() raster::Path {
+    var path = raster::Path.new()
+    path->move_to(6.0, 40.0)
+    path->cubic_to(20.0, -20.0, 40.0, 90.0, 58.0, 14.0)
+    path->quad_to(66.0, 60.0, 30.0, 56.5)
+    return path
+}
+
+fn oval(rx: f32, ry: f32) raster::Path {
+    var path = raster::Path.new()
+    path->add_ellipse(32.0, 32.0, rx, ry)
+    return path
+}
+
+fn little_picture() Surface {
+    var s = Surface.new(8, 8)
+    for i in 0..<64 {
+        let n: u32 = u32(i)
+        s.pixels[i] = (
+            Color
+            .from_bytes(u8(n * 4), u8(n * 53 % 256), u8(255 - n * 3), 255)
+            .premultiplied()
+        )
+    }
+    return s
+}
+
+fn (p: mut Painter)->mixed(shape: GradientShape, stops: own List<Stop>) Paint {
+    let id: u32 = p->add_gradient(
+        Gradient{
+            shape: shape,
+            stops: own stops,
+            spread: Spread.Pad,
+            premultiplied: false,
+            matrix: raster::Matrix{ .. },
+        },
+    )
+    return Paint{ color: BLACK, shader: id, .. }
+}
+
+fn (p: mut Painter)->draw_cell(cell: usize) {
+    let all: raster::Rect = area(0.0, 0.0, CELL, CELL)
+    match cell {
+        0 => p->fill_path(star(), raster::FillRule.EvenOdd, ink(0x205080, 1.0))
+        1 => p->fill_path(wave(), raster::FillRule.NonZero, ink(0xC8285A, 0.6))
+        2 => {
+            let pen = raster::Stroke{
+                width: 7.0,
+                cap: raster::Cap.Round,
+                join: raster::Join.Round,
+                dashes: List<f32>.from([12.0, 9.0]),
+                dash_offset: 5.0,
+                ..
+            }
+            p->stroke_path(wave(), pen, ink(0x107040, 1.0))
+        }
+        3 => {
+            p->stroke_path(star(), raster::Stroke{ width: 0.6, miter: 10.0, .. }, ink(0, 1.0))
+            p->stroke_path(
+                star(),
+                raster::Stroke{ width: 3.0, miter: 10.0, .. },
+                ink(0xFF7800, 0.5),
+            )
+        }
+        4 => {
+            let paint: Paint = p->mixed(
+                GradientShape.Linear{ from: at(5.0, 8.0), to: at(50.0, 60.0) },
+                List<Stop>.from([
+                    Stop{ at: 0.0, color: tone(0xFF0000, 1.0) },
+                    Stop{ at: 0.4, color: tone(0x00FF28, 0.5) },
+                    Stop{ at: 1.0, color: tone(0x0000FF, 1.0) },
+                ]),
+            )
+            p->fill_rect(all, paint)
+        }
+        5 => {
+            let paint: Paint = p->mixed(
+                GradientShape.Radial{
+                    from: at(24.0, 24.0),
+                    from_radius: 4.0,
+                    to: at(32.0, 36.0),
+                    to_radius: 30.0,
+                },
+                List<Stop>.from([
+                    Stop{ at: 0.0, color: WHITE },
+                    Stop{ at: 0.5, color: tone(0xFFAA00, 1.0) },
+                    Stop{ at: 1.0, color: tone(0x220044, 1.0) },
+                ]),
+            )
+            p->fill_rect(area(2.0, 2.0, 60.0, 60.0), paint)
+        }
+        6 => {
+            let paint: Paint = p->mixed(
+                GradientShape.Conic{ center: at(30.0, 34.0), start: 0.7 },
+                List<Stop>.from([
+                    Stop{ at: 0.0, color: tone(0x00FFFF, 1.0) },
+                    Stop{ at: 0.5, color: tone(0x660066, 1.0) },
+                    Stop{ at: 1.0, color: tone(0x00FFFF, 1.0) },
+                ]),
+            )
+            p->fill_path(oval(28.0, 20.0), raster::FillRule.NonZero, paint)
+        }
+        7, 8 => {
+            let quality: Quality
+            let to: raster::Rect
+            if cell == 7 {
+                quality = Quality.Low
+                to = area(3.5, 2.0, 57.0, 60.0)
+            } else {
+                quality = Quality.Nearest
+                to = area(4.0, 4.0, 56.0, 56.0)
+            }
+            let sampling = Sampling{ quality: quality, apart: false, live: true }
+            // A canvas smooths the edges of turned pictures only.
+            var paint: Paint = ink(0, 1.0)
+            paint.smooth = false
+            p->draw_image(little_picture(), area(0.0, 0.0, 8.0, 8.0), to, sampling, paint)
+        }
+        9 => {
+            p->translate(32.0, 32.0)
+            let turn: f64 = 0.5
+            let x: f32 = f32(math::cos(turn))
+            let y: f32 = f32(math::sin(turn))
+            p->transform(raster::Matrix{ a: x, b: y, c: -y, d: x, .. })
+            let image: u32 = p->add_image(little_picture())
+            let pattern: u32 = p->add_pattern(Pattern{ image: image, .. })
+            p->fill_rect(area(-24.0, -20.0, 48.0, 40.0), Paint{ color: BLACK, shader: pattern, .. })
+        }
+        10 => {
+            let shape = raster::RoundRect.even(area(12.0, 10.0, 34.0, 30.0), 8.0)
+            let below = raster::RoundRect.even(area(16.0, 16.0, 34.0, 30.0), 8.0)
+            p->draw_shadow(below, 6.0, tone(0x000028, 0.7))
+            p->fill_round_rect(shape, ink(0xFFFFFF, 1.0))
+        }
+        11 => {
+            p->fill_rect(area(8.0, 8.0, 48.0, 48.0), ink(0x3A7BD5, 1.0))
+            var paint: Paint = ink(0xF0C040, 1.0)
+            paint.blend = Blend.Multiply
+            p->fill_rect(area(0.0, 20.0, 40.0, 12.0), paint)
+            paint.blend = Blend.Screen
+            p->fill_rect(area(20.0, 34.0, 40.0, 10.0), paint)
+            paint.blend = Blend.Hue
+            p->fill_rect(area(12.0, 46.0, 30.0, 8.0), paint)
+            paint.blend = Blend.Difference
+            p->fill_rect(area(44.0, 0.0, 10.0, 60.0), paint)
+        }
+        12 => {
+            p->clip_path(star(), raster::FillRule.NonZero, true)
+            p->fill_rect(all, ink(0xAA0033, 1.0))
+            p->fill_path(oval(16.0, 16.0), raster::FillRule.NonZero, ink(0xFFFF00, 0.4))
+        }
+        13 => {
+            let blur = List<Filter>.from([Filter.Blur{ x: 3.0, y: 3.0 }])
+            p->begin_layer(null, LayerOptions{ filters: own blur, .. })
+            p->fill_rect(area(16.0, 16.0, 32.0, 26.0), ink(0x008855, 1.0))
+            p->restore()
+        }
+        14 => {
+            let uneven = raster::RoundRect{
+                rect: area(6.25, 7.5, 50.0, 46.0),
+                x: [4.0, 12.0, 20.0, 0.0],
+                y: [4.0, 12.0, 20.0, 0.0],
+            }
+            var path = raster::Path.new()
+            path->add_round_rect(uneven)
+            p->stroke_path(path, raster::Stroke{ .. }, ink(0x777777, 1.0))
+            let even = raster::RoundRect.even(area(14.0, 14.0, 34.0, 32.0), 9.0)
+            p->fill_round_rect(even, ink(0xEE3333, 1.0))
+        }
+        _ => {
+            p->transform(raster::Matrix{ a: 1.1, b: 0.3, c: -0.4, d: 0.8, e: 14.0, f: 2.0 })
+            p->fill_rect(area(6.0, 6.0, 40.0, 46.0), ink(0x4466CC, 1.0))
+            let pen = raster::Stroke{ width: 4.0, miter: 10.0, .. }
+            p->stroke_rect(area(14.0, 14.0, 22.0, 28.0), pen, ink(0x222222, 1.0))
+        }
+    }
+}
+
+// How far the px of each cell may be from Chromium's.
+const ALLOWED: [16]u32 = [1, 1, 1, 1, 2, 1, 1, 0, 0, 1, 1, 1, 3, 0, 1, 1]
+
+fn distance(a: u32, b: u32) u32 {
+    var most: u32 = 0
+    for shift in [_]u32([0, 8, 16, 24]) {
+        let x: u32 = (a >> shift) & 255
+        let y: u32 = (b >> shift) & 255
+        most = math::max(most, math::max(x, y) - math::min(x, y))
+    }
+    return most
+}
+
+test "shapes, paints, pictures and filters are as in Chromium" (io: std::Io) {
+    var reader = try fs::FileReader.open("testdata/sheet.png", io)
+    let file: String = try reader->read_all(1 << 24, io)
+    let wanted: ?Surface = decode(file.bytes())
+    if wanted == null {
+        testing::expect(false)
+        return
+    }
+    var p = Painter.new(256, 256)
+    p->clear(WHITE)
+    for cell in 0..<16 {
+        p->save()
+        p->translate(f32(cell % 4) * CELL, f32(cell / 4) * CELL)
+        p->clip_rect(area(0.0, 0.0, CELL, CELL), true)
+        p->draw_cell(cell)
+        p->restore()
+    }
+    let got: Surface = p->finish()
+    var far = List<String>.new()
+    for cell in 0..<16 {
+        var most: u32 = 0
+        for y in 0..<64 {
+            for x in 0..<64 {
+                let i: usize = (cell / 4 * 64 + y) * 256 + cell % 4 * 64 + x
+                most = math::max(most, distance(got.pixels[i], wanted.pixels[i]))
+            }
+        }
+        if most > ALLOWED[cell] {
+            far->push("cell ${cell} by ${most}")
+        }
+    }
+    testing::expect(far.join(", ") == "")
+}
+
+fn round_box(x: f32, y: f32, width: f32, height: f32, radius: f32) raster::RoundRect {
+    var r = raster::RoundRect.plain(area(x, y, width, height))
+    for i in 0..<4 {
+        r.x[i] = radius
+        r.y[i] = radius
+    }
+    return r
+}
+
+fn (p: Painter).red_at(x: usize, y: usize) u32 {
+    return p.target.pixels[y * usize(p.target.width) + x] & 255
+}
+
+// A corner that lies across two tiles; the numbers are of a screenshot.
+test "paths are cut at the sides of tiles" {
+    for tiled in [false, true] {
+        var p = Painter.new(640, 560)
+        if tiled {
+            p->set_tiles(254)
+        }
+        p->fill_rect(area(0.0, 0.0, 640.0, 560.0), ink(0xFFFFFF, 1.0))
+        p->fill_round_rect(round_box(240.0, 200.0, 90.0, 100.0, 30.0), ink(0, 1.0))
+        if tiled {
+            testing::expect(p.red_at(255, 203) == 137)
+        } else {
+            testing::expect(p.red_at(255, 203) == 219)
+        }
+    }
+}
+
+// The same colors, rounded otherwise where the layer comes near a corner of the clip. Skia's
+// brushes for one colour round the two px at a side of a row in another way than others.
+test "the px at the sides of a shape are rounded as pairs" {
+    var p: Painter = page_of(100, 100)
+    let box = raster::RoundRect.even(area(20.0, 41.0, 63.0, 48.0), 20.0)
+    p->fill_round_rect(box, ink(0x405E72, 1.0))
+    testing::expect(p.red_at(27, 45) == 141 && p.red_at(25, 46) == 240)
+    testing::expect(p.red_at(77, 47) == 108 && p.red_at(23, 50) == 69)
+}
+
+test "a layer is laid down by whether the clip is soft around it" {
+    let near: u32 = red_of_layer(31.0)
+    let far: u32 = red_of_layer(40.0)
+    testing::expect(near == 158 && far == 159)
+}
+
+fn red_of_layer(top: f32) u32 {
+    var p = Painter.new(200, 200)
+    p->fill_rect(area(20.0, 20.0, 100.0, 80.0), ink(0x5597C9, 1.0))
+    p->clip_round_rect(round_box(20.0, 20.0, 100.0, 80.0, 12.0), true)
+    p->begin_layer(area(50.0, top, 20.0, 20.0), LayerOptions{ opacity: 0.5, .. })
+    p->fill_rect(area(50.0, top, 20.0, 20.0), ink(0xE86F60, 1.0))
+    p->restore()
+    return p.red_at(60, 45)
+}
+
+// A layer that is blurred begins left of the picture and above it, before any tile.
+test "a gradient may begin before the first tile" {
+    var p = Painter.new(300, 300)
+    p->set_tiles(254)
+    p->clip_rect(area(0.0, 0.0, 300.0, 300.0), true)
+    var filters = List<Filter>.new()
+    filters->push(Filter.Blur{ x: 20.0, y: 20.0 })
+    p->begin_layer(null, LayerOptions{ filters: own filters, .. })
+    var stops = List<Stop>.new()
+    stops->push(Stop{ at: 0.0, color: tone(0x3B5BDB, 1.0) })
+    stops->push(Stop{ at: 1.0, color: tone(0x3B5BDB, 0.0) })
+    let across = GradientShape.Linear{ from: at(-60.0, 0.0), to: at(200.0, 0.0) }
+    var paint: Paint = p->mixed(across, own stops)
+    paint.dither = true
+    p->fill_rect(area(-60.0, -60.0, 260.0, 260.0), paint)
+    p->restore()
+    testing::expect(p.red_at(0, 0) > 0)
+}
+
+// The numbers are of screenshots, red from (100, 45) on. The pattern begins a px before what the
+// filter is given, or as far before the tile as the filter looks.
+test "the pattern over a gradient begins with its layer" {
+    let plain: [16]u32 = [72, 71, 72, 72, 72, 72, 73, 73, 73, 73, 74, 74, 74, 74, 75, 74]
+    let shadowed: [16]u32 = [72, 72, 72, 72, 72, 72, 73, 73, 73, 73, 74, 74, 74, 74, 74, 74]
+    for filtered in [false, true] {
+        var p = Painter.new(300, 200)
+        let box: raster::Rect = area(43.0, 35.0, 150.0, 100.0)
+        if filtered {
+            var filters = List<Filter>.new()
+            filters->push(
+                Filter.DropShadow{ dx: 10.0, dy: 6.0, sigma: 0.0, color: BLACK, only: false },
+            )
+            p->begin_layer(box, LayerOptions{ filters: own filters, .. })
+        }
+        var stops = List<Stop>.new()
+        stops->push(Stop{ at: 0.0, color: tone(0x3C5AC8, 1.0) })
+        stops->push(Stop{ at: 1.0, color: tone(0x5A64D2, 1.0) })
+        let across = GradientShape.Linear{ from: at(43.0, 0.0), to: at(193.0, 0.0) }
+        var paint: Paint = p->mixed(across, own stops)
+        paint.dither = true
+        p->fill_rect(box, paint)
+        if filtered {
+            p->restore()
+        }
+        for i in 0..<usize(16) {
+            let wanted: u32
+            if filtered {
+                wanted = shadowed[i]
+            } else {
+                wanted = plain[i]
+            }
+            testing::expect(p.red_at(100 + i, 45) == wanted)
+        }
+    }
+}

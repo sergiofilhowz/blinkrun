@@ -1,0 +1,112 @@
+import jsvm
+
+// The classes of internal objects that only `jslib` knows, with what their values hold.
+
+// 0: the array or typed array, `undefined` when done; 1: the next index; 2: which `KIND_*`.
+pub const C_ARRAY_ITERATOR: u8 = 5
+
+// 0: the table, `undefined` when done; 1: the next position; 2: which `KIND_*`.
+pub const C_MAP_ITERATOR: u8 = 6
+
+pub const C_SET_ITERATOR: u8 = 7
+
+// 0: the string; 1: the next unit.
+pub const C_STRING_ITERATOR: u8 = 8
+
+// 0: the RegExp; 1: the string; 2: global; 3: unicode; 4: done.
+pub const C_REGEXP_STRING_ITERATOR: u8 = 9
+
+// 0: a weak table.
+pub const C_WEAK_MAP: u8 = 10
+
+pub const C_WEAK_SET: u8 = 11
+
+// 0: a weak cell.
+pub const C_WEAK_REF: u8 = 12
+
+// 0: the cleanup callback.
+pub const C_FINALIZATION_REGISTRY: u8 = 13
+
+// See iterator_helpers.kova.
+pub const C_ITERATOR_HELPER: u8 = 14
+
+// 0: the iterator; 1: its `next`.
+pub const C_WRAPPED_ITERATOR: u8 = 15
+
+// 0: the resources, an array of triples of value, method and how to call it; 1: disposed.
+pub const C_DISPOSABLE_STACK: u8 = 16
+
+pub const C_ASYNC_DISPOSABLE_STACK: u8 = 17
+
+// No values: the text is its property `rawJSON`.
+pub const C_RAW_JSON: u8 = 18
+
+// A record of values that natives of an async operation share; scripts never see one.
+pub const C_RECORD: u8 = 19
+
+// 0: the source text; 1: the flags, as bits `F_*`; 2 and 3: the place and the serial number of its
+// program in `Library.regexps`.
+pub const C_REGEXP: u8 = jsvm::CLASS_REGEXP
+
+// 0: the time value, a number.
+pub const C_DATE: u8 = jsvm::CLASS_DATE
+
+// What an iterator of a collection gives.
+pub const KIND_KEYS: i32 = 0
+
+pub const KIND_VALUES: i32 = 1
+
+pub const KIND_ENTRIES: i32 = 2
+
+// A record with `values`.
+pub fn record(vm: mut Vm, values: []Value) Value {
+    let r: Value = vm->internal_object(NULL, C_RECORD, u32(values.len()))
+    for i, v in values {
+        vm->set_internal(r, u32(i), v)
+    }
+    return r
+}
+
+// An object with a prototype and internal values.
+pub fn with_values(vm: mut Vm, proto: Value, class: u8, values: []Value) Value {
+    let o: Value = vm->internal_object(proto, class, u32(values.len()))
+    for i, v in values {
+        vm->set_internal(o, u32(i), v)
+    }
+    return o
+}
+
+// A new prototype object of iterators, kept as root `at`: `%IteratorPrototype%` is its parent.
+pub fn iterator_prototype(vm: mut Vm, at: usize) Value {
+    let p: Value = vm->object_with(vm.intrinsic(jsvm::Intrinsic.IteratorPrototype))
+    vm.library.roots[at] = p
+    return p
+}
+
+// Installs a constructor whose prototype the engine doesn't know: it is kept as root `at`, and
+// given back.
+pub fn hidden_class(vm: mut Vm, name: String, length: u32, f: own jsvm::NativeFn, at: usize) Value {
+    let c: Value = inner_class(mut vm, name, length, f, at)
+    hidden(mut vm, vm.global(), name, c)
+    return vm.library.roots[at]
+}
+
+// The constructor alone, for a class that isn't global.
+pub fn inner_class(vm: mut Vm, name: String, length: u32, f: own jsvm::NativeFn, at: usize) Value {
+    let id: u32 = vm->add_native(f)
+    let p: Value = vm->object()
+    vm.library.roots[at] = p
+    return vm->native_constructor(id, name, length, p)
+}
+
+// `GetPrototypeFromConstructor(newTarget, …)` for a prototype kept as root `at`.
+pub fn prototype_from(vm: mut Vm, host: mut Host, args: Args, at: usize) Value!Thrown {
+    if args.new_target == vm.callee(args) {
+        return vm.library.roots[at]
+    }
+    let p: Value = try vm->get(mut host, args.new_target, K_PROTOTYPE)
+    if p.is_object() {
+        return p
+    }
+    return vm.library.roots[at]
+}

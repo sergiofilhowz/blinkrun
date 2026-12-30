@@ -1,0 +1,39 @@
+import std::testing
+
+// What typing goes on with after a deletion, and what becomes of a paragraph that joins the one
+// before, as Chromium 145 has it: testdata/input/{link1,link2,link3,joinws1,after1}.jsonl.
+
+const PLACE: String = "const texts = []; const walk = document.createTreeWalker(e, 4); while (walk.nextNode()) texts.push(walk.currentNode)"
+
+// Deletes backwards from place `offset` of text `text` in `markup`, then writes.
+fn after_deleting(markup: String, text: usize, offset: usize) String {
+    var s = Stage.of("<!doctype html><div id=e contenteditable></div>")
+    s->said("e.innerHTML = '${markup}'; e.focus()")
+    s->said("{ ${PLACE}; getSelection().collapse(texts[${text}], ${offset}) }")
+    s->said("document.execCommand('delete')")
+    s->said("document.execCommand('insertText', false, 'X')")
+    return s->said("e.innerHTML")
+}
+
+test "a plain letter that goes from behind a bold word leaves the caret bold" {
+    testing::expect(after_deleting("<p><b>foo</b>z</p>", 1, 1) == "<p><b>fooX</b></p>")
+}
+
+test "at the start of a line typing goes before the bold word that comes next" {
+    testing::expect(after_deleting("<p>z<b>foo</b></p>", 0, 1) == "<p>X<b>foo</b></p>")
+    let both: String = "<p><i>z</i><b>foo</b></p>"
+    testing::expect(after_deleting(both, 0, 1) == "<p><i>X</i><b>foo</b></p>")
+}
+
+test "the look of what went is typed on where nothing around has it" {
+    testing::expect(after_deleting("<p>foo<i>z</i></p>", 1, 1) == "<p>foo<i>X</i></p>")
+}
+
+test "a paragraph that joins says no more than it has to" {
+    let bare: String = "<p>one</p><p><span style=\"font-weight: normal\">two</span></p>"
+    testing::expect(after_deleting(bare, 1, 0) == "<p>oneXtwo</p>")
+    let coloured: String = "<p>one</p><p><span style=\"color: red; font-weight: normal\">two</span></p>"
+    testing::expect(
+        after_deleting(coloured, 1, 0) == "<p>oneX<span style=\"color: red;\">two</span></p>",
+    )
+}

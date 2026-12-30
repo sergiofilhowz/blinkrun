@@ -1,0 +1,25 @@
+<!DOCTYPE html><!-- shot {"width": 700, "height": 420} --><meta charset="utf-8">
+<style>body{margin:0;font:14px/20px Arial}
+table{border-collapse:collapse;position:absolute;width:150px}
+th,td{padding:4px 8px;text-align:left}
+tr{border-bottom:3px solid #c33}
+thead{background:#dde}
+tbody{background:#efe}
+.z thead{position:sticky;top:0;z-index:10}
+.r thead{position:relative;z-index:1}
+.n thead{position:relative}
+.h th{position:sticky;top:0;background:#dde}
+.o thead{opacity:.8}
+.q tr{position:relative;background:#fed}
+.s{position:absolute;width:160px;height:90px;overflow:auto;background:#fff}
+</style>
+<table style="left:10px;top:10px"><thead><tr><th>plain<tbody><tr><td>one<tr><td>two</table>
+<table class="z" style="left:180px;top:10px"><thead><tr><th>sticky z<tbody><tr><td>one<tr><td>two</table>
+<table class="r" style="left:350px;top:10px"><thead><tr><th>relative z<tbody><tr><td>one<tr><td>two</table>
+<table class="n" style="left:520px;top:10px"><thead><tr><th>relative<tbody><tr><td>one<tr><td>two</table>
+<table class="h" style="left:10px;top:140px"><thead><tr><th>th sticky<tbody><tr><td>one<tr><td>two</table>
+<table class="o" style="left:180px;top:140px"><thead><tr><th>faded<tbody><tr><td>one<tr><td>two</table>
+<table class="q" style="left:350px;top:140px"><thead><tr><th>rows relative<tbody><tr><td>one<tr><td>two</table>
+<div class="s" id="s1" style="left:10px;top:270px"><table class="z" style="left:0;top:0"><thead><tr><th>sticky z<tbody><tr><td>one<tr><td>two<tr><td>three<tr><td>four</table></div>
+<div class="s" id="s2" style="left:180px;top:270px"><table class="h" style="left:0;top:0"><thead><tr><th>th sticky<tbody><tr><td>one<tr><td>two<tr><td>three<tr><td>four</table></div>
+<table style="left:520px;top:140px" class="z"><thead style="background:none"><tr><th>no ground<tbody><tr><td>one<tr><td>two</table>

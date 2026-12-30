@@ -1,0 +1,480 @@
+import jsvm
+import std
+
+// The `Object` constructor and its functions.
+
+pub fn install_object(vm: mut Vm) {
+    let c: Value = class_of(
+        mut vm,
+        "Object",
+        1,
+        object_constructor,
+        jsvm::Intrinsic.ObjectPrototype,
+    )
+    method(mut vm, c, "assign", 2, object_assign)
+    method(mut vm, c, "getOwnPropertyDescriptor", 2, object_get_own_property_descriptor)
+    method(mut vm, c, "getOwnPropertyDescriptors", 1, object_get_own_property_descriptors)
+    method(mut vm, c, "getOwnPropertyNames", 1, object_get_own_property_names)
+    method(mut vm, c, "getOwnPropertySymbols", 1, object_get_own_property_symbols)
+    method(mut vm, c, "hasOwn", 2, object_has_own)
+    method(mut vm, c, "is", 2, object_is)
+    method(mut vm, c, "preventExtensions", 1, object_prevent_extensions)
+    method(mut vm, c, "seal", 1, object_seal)
+    method(mut vm, c, "create", 2, object_create)
+    method(mut vm, c, "defineProperties", 2, object_define_properties)
+    method(mut vm, c, "defineProperty", 3, object_define_property)
+    method(mut vm, c, "freeze", 1, object_freeze)
+    method(mut vm, c, "getPrototypeOf", 1, object_get_prototype_of)
+    method(mut vm, c, "setPrototypeOf", 2, object_set_prototype_of)
+    method(mut vm, c, "isExtensible", 1, object_is_extensible)
+    method(mut vm, c, "isFrozen", 1, object_is_frozen)
+    method(mut vm, c, "isSealed", 1, object_is_sealed)
+    method(mut vm, c, "keys", 1, object_keys)
+    method(mut vm, c, "entries", 1, object_entries)
+    method(mut vm, c, "fromEntries", 1, object_from_entries)
+    method(mut vm, c, "values", 1, object_values)
+    method(mut vm, c, "groupBy", 2, object_group_by)
+}
+
+fn object_constructor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    if !args.new_target.is_undefined() && args.new_target != vm.callee(args) {
+        let which: jsvm::Intrinsic = jsvm::Intrinsic.ObjectPrototype
+        return vm->object_with(try vm->prototype_for(mut host, args.new_target, which))
+    }
+    let v: Value = vm.arg(args, 0)
+    if v.is_nullish() {
+        return vm->object()
+    }
+    return try vm->to_object(mut host, v)
+}
+
+// `ToObject(argument 0)`.
+fn first_object(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: Value = vm.arg(args, 0)
+    if v.is_object() {
+        return v
+    }
+    if v.is_nullish() {
+        return null_object(mut vm)
+    }
+    return try vm->to_object(mut host, v)
+}
+
+fn object_assign(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let to: Value = try first_object(mut vm, mut host, args)
+    for i in 1..<args.count {
+        let source: Value = vm.arg(args, i)
+        if source.is_nullish() {
+            continue
+        }
+        let from: Value = try vm->to_object(mut host, source)
+        try assign_from(mut vm, mut host, to, from)
+    }
+    return to
+}
+
+// Copies the enumerable own properties of `from` with assignments.
+fn assign_from(vm: mut Vm, host: mut Host, to: Value, from: Value) !Thrown {
+    // The only setter that plain objects inherit is that of `__proto__`.
+    if (
+        has_kept_shape(vm, R_OBJECT_KEPT)
+        && vm.plain_property(from, jsvm::Key.atom(jsvm::A_PROTO)).is_hole()
+        && vm->assign_all(to, from)
+    ) {
+        return
+    }
+    let count: ?u32 = vm.plain_count(from)
+    if count == null || from == to {
+        return try assign_keys(mut vm, mut host, to, from, try vm->own_keys(mut host, from))
+    }
+    let shape: u32 = vm.shape_id(from)
+    var keys = List<Key>.new()
+    keys->reserve(usize(count))
+    for i in 0..<count {
+        keys->push(vm.plain_key(from, i))
+    }
+    for i in 0..<count {
+        // A setter of the target may have changed the source under our hands.
+        if vm.shape_id(from) != shape {
+            return try assign_keys(mut vm, mut host, to, from, keys[usize(i)..])
+        }
+        if (vm.plain_attributes(from, i) & jsvm::ENUMERABLE) != 0 {
+            try vm->set(mut host, to, keys[usize(i)], vm.plain_value(from, i))
+        }
+    }
+}
+
+fn assign_keys(vm: mut Vm, host: mut Host, to: Value, from: Value, keys: []Key) !Thrown {
+    for key in keys {
+        let p: ?jsvm::Property = try vm->own_property(mut host, from, key)
+        if p != null && (p.attributes & jsvm::ENUMERABLE) != 0 {
+            let v: Value = try vm->get(mut host, from, key)
+            try vm->set(mut host, to, key, v)
+        }
+    }
+}
+
+fn object_get_own_property_descriptor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = try first_object(mut vm, mut host, args)
+    let key: Key = try vm->to_key(mut host, vm.arg(args, 1))
+    let p: ?jsvm::Property = try vm->own_property(mut host, o, key)
+    return descriptor_object(mut vm, p)
+}
+
+fn object_get_own_property_descriptors(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = try first_object(mut vm, mut host, args)
+    let out: Value = vm->object()
+    for key in try vm->own_keys(mut host, o) {
+        let p: ?jsvm::Property = try vm->own_property(mut host, o, key)
+        if p != null {
+            let d: Value = descriptor_object(mut vm, p)
+            vm->define(out, key, d, jsvm::PLAIN)
+        }
+    }
+    return out
+}
+
+fn own_names(vm: mut Vm, host: mut Host, args: Args, symbols: bool) Value!Thrown {
+    let o: Value = try first_object(mut vm, mut host, args)
+    var out = List<Value>.new()
+    for key in try vm->own_keys(mut host, o) {
+        let v: Value = vm->key_value(key)
+        if v.is_symbol() == symbols {
+            out->push(v)
+        }
+    }
+    return vm->array(out)
+}
+
+fn object_get_own_property_names(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try own_names(mut vm, mut host, args, false)
+}
+
+fn object_get_own_property_symbols(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try own_names(mut vm, mut host, args, true)
+}
+
+fn object_has_own(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = try first_object(mut vm, mut host, args)
+    let key: Key = try vm->to_key(mut host, vm.arg(args, 1))
+    return jsvm::Value.boolean(try vm->has_own(mut host, o, key))
+}
+
+fn object_is(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    reads_only(mut vm)
+    return jsvm::Value.boolean(vm.same_value(vm.arg(args, 0), vm.arg(args, 1)))
+}
+
+fn object_prevent_extensions(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = vm.arg(args, 0)
+    if o.is_object() && !(try vm->prevent_extensions(mut host, o)) {
+        return refused_extensions(mut vm, o)
+    }
+    return o
+}
+
+fn refused_extensions(vm: mut Vm, o: Value) Thrown {
+    if !vm.proxy_target(o).is_undefined() {
+        return vm->throw_type("'preventExtensions' on proxy: trap returned falsish")
+    }
+    return vm->throw_type("Cannot prevent extensions")
+}
+
+// `SetIntegrityLevel`.
+fn set_integrity(vm: mut Vm, host: mut Host, o: Value, frozen: bool) !Thrown {
+    if vm->close(o, frozen) {
+        return
+    }
+    if !(try vm->prevent_extensions(mut host, o)) {
+        return refused_extensions(mut vm, o)
+    }
+    for key in try vm->own_keys(mut host, o) {
+        var change = jsvm::PropertyChange{ configurable: false, .. }
+        if frozen {
+            let p: ?jsvm::Property = try vm->own_property(mut host, o, key)
+            if p == null {
+                continue
+            }
+            if !p.is_accessor() {
+                change.writable = false
+            }
+        }
+        try define_or_throw(mut vm, mut host, o, key, change)
+    }
+}
+
+fn object_seal(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = vm.arg(args, 0)
+    if o.is_object() {
+        if is_typed_array(vm, o) && vm.view_length(o) > 0 {
+            return vm->throw_type("Cannot seal array buffer views with elements")
+        }
+        try set_integrity(mut vm, mut host, o, false)
+    }
+    return o
+}
+
+fn object_freeze(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = vm.arg(args, 0)
+    if o.is_object() {
+        if is_typed_array(vm, o) && vm.view_length(o) > 0 {
+            return vm->throw_type("Cannot freeze array buffer views with elements")
+        }
+        try set_integrity(mut vm, mut host, o, true)
+    }
+    return o
+}
+
+// `TestIntegrityLevel`.
+fn test_integrity(vm: mut Vm, host: mut Host, args: Args, frozen: bool) Value!Thrown {
+    let o: Value = vm.arg(args, 0)
+    if !o.is_object() {
+        return TRUE
+    }
+    if try vm->is_extensible(mut host, o) {
+        return FALSE
+    }
+    for key in try vm->own_keys(mut host, o) {
+        let p: ?jsvm::Property = try vm->own_property(mut host, o, key)
+        if p == null {
+            continue
+        }
+        if (p.attributes & jsvm::CONFIGURABLE) != 0 {
+            return FALSE
+        }
+        if frozen && !p.is_accessor() && (p.attributes & jsvm::WRITABLE) != 0 {
+            return FALSE
+        }
+    }
+    return TRUE
+}
+
+fn object_is_frozen(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try test_integrity(mut vm, mut host, args, true)
+}
+
+fn object_is_sealed(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try test_integrity(mut vm, mut host, args, false)
+}
+
+fn object_is_extensible(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = vm.arg(args, 0)
+    return jsvm::Value.boolean(o.is_object() && (try vm->is_extensible(mut host, o)))
+}
+
+fn wrong_prototype(vm: mut Vm, host: mut Host, v: Value) Thrown {
+    let text: String = shown(mut vm, mut host, v)
+    return vm->throw_type("Object prototype may only be an Object or null: ${text}")
+}
+
+fn object_create(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let proto: Value = vm.arg(args, 0)
+    if !proto.is_object() && !proto.is_null() {
+        return wrong_prototype(mut vm, mut host, proto)
+    }
+    let o: Value = vm->object_with(proto)
+    let properties: Value = vm.arg(args, 1)
+    if !properties.is_undefined() {
+        try define_properties(mut vm, mut host, o, properties)
+    }
+    return o
+}
+
+struct Definition {
+    key: Key,
+    change: jsvm::PropertyChange,
+}
+
+fn define_properties(vm: mut Vm, host: mut Host, o: Value, properties: Value) !Thrown {
+    if properties.is_nullish() {
+        return null_object(mut vm)
+    }
+    let from: Value = try vm->to_object(mut host, properties)
+    var changes = List<Definition>.new()
+    for key in try vm->own_keys(mut host, from) {
+        let p: ?jsvm::Property = try vm->own_property(mut host, from, key)
+        if p != null && (p.attributes & jsvm::ENUMERABLE) != 0 {
+            let d: Value = try vm->get(mut host, from, key)
+            let change: jsvm::PropertyChange = try change_from(mut vm, mut host, d)
+            changes->push(Definition{ key: key, change: change })
+        }
+    }
+    for d in changes {
+        try define_or_throw(mut vm, mut host, o, d.key, d.change)
+    }
+}
+
+fn object_define_properties(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = vm.arg(args, 0)
+    if !o.is_object() {
+        return non_object(mut vm, "Object.defineProperties")
+    }
+    try define_properties(mut vm, mut host, o, vm.arg(args, 1))
+    return o
+}
+
+fn object_define_property(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = vm.arg(args, 0)
+    if !o.is_object() {
+        return non_object(mut vm, "Object.defineProperty")
+    }
+    let key: Key = try vm->to_key(mut host, vm.arg(args, 1))
+    let change: jsvm::PropertyChange = try change_from(mut vm, mut host, vm.arg(args, 2))
+    try define_or_throw(mut vm, mut host, o, key, change)
+    return o
+}
+
+fn object_get_prototype_of(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = try first_object(mut vm, mut host, args)
+    return try vm->prototype_of(mut host, o)
+}
+
+// `[[SetPrototypeOf]]` that throws when it is refused.
+pub fn set_prototype_or_throw(vm: mut Vm, host: mut Host, o: Value, proto: Value) !Thrown {
+    if try vm->set_prototype(mut host, o, proto) {
+        return
+    }
+    if !vm.proxy_target(o).is_undefined() {
+        return vm->throw_type(
+            "'setPrototypeOf' on proxy: trap returned falsish for property 'undefined'",
+        )
+    }
+    if o == vm.intrinsic(jsvm::Intrinsic.ObjectPrototype) {
+        return vm->throw_type(
+            "Immutable prototype object 'Object.prototype' cannot have their prototype set",
+        )
+    }
+    let text: String = shown(mut vm, mut host, o)
+    if vm.has_fixed_prototype(o) {
+        return vm->throw_type(
+            "Immutable prototype object '${text}' cannot have their prototype set",
+        )
+    }
+    if !(try vm->is_extensible(mut host, o)) {
+        return vm->throw_type("${text} is not extensible")
+    }
+    return vm->throw_type("Cyclic __proto__ value")
+}
+
+fn object_set_prototype_of(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = vm.arg(args, 0)
+    if o.is_nullish() {
+        return null_receiver(mut vm, "Object.setPrototypeOf")
+    }
+    let proto: Value = vm.arg(args, 1)
+    if !proto.is_object() && !proto.is_null() {
+        return wrong_prototype(mut vm, mut host, proto)
+    }
+    if o.is_object() {
+        try set_prototype_or_throw(mut vm, mut host, o, proto)
+    }
+    return o
+}
+
+// What `Object.keys`, `values` and `entries` list.
+enum Listed implements std::Equality {
+    Keys,
+    Values,
+    Entries,
+}
+
+fn listed(vm: mut Vm, key: Key, v: Value, what: Listed) Value {
+    match what {
+        Listed.Keys => return vm->key_value(key)
+        Listed.Values => return v
+        Listed.Entries => {
+            let name: Value = vm->key_value(key)
+            return vm->array([name, v])
+        }
+    }
+}
+
+fn list_own(vm: mut Vm, host: mut Host, args: Args, what: Listed) Value!Thrown {
+    let o: Value = try first_object(mut vm, mut host, args)
+    var out = List<Value>.new()
+    let count: ?u32 = vm.plain_count(o)
+    if count != null {
+        out->reserve(usize(count))
+        for i in 0..<count {
+            if (vm.plain_attributes(o, i) & jsvm::ENUMERABLE) != 0 {
+                let key: Key = vm.plain_key(o, i)
+                if !is_symbol_key(mut vm, key) {
+                    out->push(listed(mut vm, key, vm.plain_value(o, i), what))
+                }
+            }
+        }
+        return vm->array(out)
+    }
+    let packed_count: ?u32 = vm.packed_length(o)
+    if packed_count != null && what != Listed.Keys && vm.own_named_count(o) == 0 {
+        for i in 0..<packed_count {
+            out->push(listed(mut vm, jsvm::Key.index(i), vm.element(o, i), what))
+        }
+        return vm->array(out)
+    }
+    for key in try vm->own_keys(mut host, o) {
+        if is_symbol_key(mut vm, key) {
+            continue
+        }
+        let p: ?jsvm::Property = try vm->own_property(mut host, o, key)
+        if p == null || (p.attributes & jsvm::ENUMERABLE) == 0 {
+            continue
+        }
+        if what == Listed.Keys {
+            out->push(vm->key_value(key))
+        } else {
+            let v: Value = try vm->get(mut host, o, key)
+            out->push(listed(mut vm, key, v, what))
+        }
+    }
+    return vm->array(out)
+}
+
+fn object_keys(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = try first_object(mut vm, mut host, args)
+    let names: Value = try vm->own_names(mut host, o)
+    if !names.is_hole() {
+        return names
+    }
+    return try list_own(mut vm, mut host, args, Listed.Keys)
+}
+
+fn object_values(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try list_own(mut vm, mut host, args, Listed.Values)
+}
+
+fn object_entries(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try list_own(mut vm, mut host, args, Listed.Entries)
+}
+
+fn object_from_entries(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let entries: Value = vm.arg(args, 0)
+    if entries.is_nullish() {
+        return vm->throw_type("undefined is not iterable")
+    }
+    let out: Value = vm->object()
+    var it: Iter = try iterate(mut vm, mut host, entries)
+    for let item = try next_item(mut vm, mut host, mut it) {
+        let r: !Thrown = add_entry(mut vm, mut host, out, item)
+        if r.error != null {
+            return close_with(mut vm, mut host, it, r.error)
+        }
+    }
+    return out
+}
+
+fn add_entry(vm: mut Vm, host: mut Host, out: Value, item: Value) !Thrown {
+    let entry: Entry = try entry_of(mut vm, mut host, item)
+    let key: Key = try vm->to_key(mut host, entry.key)
+    vm->define(out, key, entry.value, jsvm::PLAIN)
+}
+
+fn object_group_by(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let groups: List<Group> = try group_items(mut vm, mut host, args, "Object.groupBy", true)
+    let out: Value = vm->object_with(NULL)
+    for g in groups {
+        let items: Value = vm->array(g.items)
+        vm->define(out, g.key, items, jsvm::PLAIN)
+    }
+    return out
+}

@@ -1,0 +1,534 @@
+import dom
+import jsvm
+import net::cookies
+import std::ascii
+import std::math
+
+// `cookieStore`: the cookies of `document.cookie` as objects, and an event for each that comes,
+// changes or goes.
+
+// What the document knew of its cookies when it was told last. It is asked for with the store:
+// before that nobody can listen.
+pub struct CookieWatch {
+    pub is_on: bool = false,
+    pub seen: List<cookies::Cookie> = List<cookies::Cookie>.new(),
+    // Of events to come.
+    pub news: List<CookieNews> = List<CookieNews>.new(),
+}
+
+// What came or changed, and what went.
+pub struct CookieNews {
+    changed: List<cookies::Cookie>,
+    gone: List<cookies::Cookie>,
+}
+
+const STEP_COOKIES: u32 = 2030
+
+const MALFORMED: String = "Cookie was malformed and could not be stored, due to problem(s) while parsing."
+
+pub fn (p: mut Page)->window_cookie_store(vm: mut jsvm::Vm) jsvm::Value {
+    if !p.data.cookies.is_on {
+        p.data.cookies.is_on = true
+        p.data.cookies.seen = p.seen_cookies()
+        let number: u32 = p->page_number()
+        p.shared.cookie_watchers->push(number)
+    }
+    return p->single(mut vm, CLASS_COOKIE_STORE)
+}
+
+pub fn (p: mut Page)->service_worker_global_scope_cookie_store(vm: mut jsvm::Vm) jsvm::Value {
+    return p->single(mut vm, CLASS_COOKIE_STORE)
+}
+
+pub fn (p: mut Page)->wrap_cookie_store(vm: mut jsvm::Vm, _: u32) jsvm::Value {
+    return p->single(mut vm, CLASS_COOKIE_STORE)
+}
+
+// The cookies that scripts of this document see, in the order of `document.cookie`.
+fn (p: Page).seen_cookies() List<cookies::Cookie> {
+    let access: cookies::Access = p.cookie_access()
+    var list: List<cookies::Cookie> = p.shared.cookies.list([access.url], access.now)
+    let foreign: bool = p.is_foreign
+    list->keep_where(fn(c: cookies::Cookie) bool {
+        let mine: bool = c.partition == "" || c.partition == access.top_site
+        // The jar's list has those of the domains above too.
+        let here: bool = c.domain.starts_with(".") || c.domain == access.url.hostname()
+        return !c.http_only && mine && here && (!foreign || c.same_site == cookies::SameSite.None)
+    })
+    list->sort_by(fn(a: cookies::Cookie, b: cookies::Cookie) bool {
+        if a.path.len() != b.path.len() {
+            return a.path.len() > b.path.len()
+        }
+        return a.order < b.order
+    })
+    return list
+}
+
+// ---- reading ------------------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->cookie_store_get(
+    vm: mut jsvm::Vm,
+    args: jsvm::Args,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    let given: jsvm::Value = vm.arg(args, 0)
+    let options: CookieStoreGetOptions = try p->read_cookie_question(mut vm, given, where)
+    if options.name == null && options.url == null {
+        return p->fail_type(mut vm, where, "CookieStoreGetOptions must not be empty")
+    }
+    let found: List<cookies::Cookie> = try p->find_cookies(mut vm, options, where)
+    if found.len() == 0 {
+        return p->promise_soon(mut vm, jsvm::NULL)
+    }
+    let item: jsvm::Value = cookie_item(mut vm, found[0], false)
+    return p->promise_soon(mut vm, item)
+}
+
+pub fn (p: mut Page)->cookie_store_get_all(
+    vm: mut jsvm::Vm,
+    args: jsvm::Args,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    let given: jsvm::Value = vm.arg(args, 0)
+    let options: CookieStoreGetOptions = try p->read_cookie_question(mut vm, given, where)
+    var items = List<jsvm::Value>.new()
+    for c in try p->find_cookies(mut vm, options, where) {
+        items->push(cookie_item(mut vm, c, false))
+    }
+    return p->promise_soon(mut vm, vm->array(items))
+}
+
+// A name, or options.
+fn (p: mut Page)->read_cookie_question(
+    vm: mut jsvm::Vm,
+    given: jsvm::Value,
+    where: u32,
+) CookieStoreGetOptions!jsvm::Thrown {
+    if given.is_nullish() || given.is_object() {
+        return try p->read_cookie_store_get_options(mut vm, given, where)
+    }
+    return CookieStoreGetOptions{ name: try p->value_text(mut vm, given, where), url: null }
+}
+
+fn (p: mut Page)->find_cookies(
+    vm: mut jsvm::Vm,
+    options: CookieStoreGetOptions,
+    where: u32,
+) List<cookies::Cookie>!jsvm::Thrown {
+    try p->needs_cookies(mut vm, where)
+    if options.url != null {
+        let asked: String = p.absolute_url(options.url) ?? ""
+        if p.is_worker() {
+            let at: ?usize = p.shared.services.registration_at(p.data.service.registration)
+            if at == null || !asked.starts_with(p.shared.services.registrations[at].scope) {
+                return p->fail_type(mut vm, where, "URL must be within scope")
+            }
+        } else if before_hash(asked) != before_hash(p.cookie_address()) {
+            return p->fail_type(mut vm, where, "URL must match the document URL")
+        }
+    }
+    var found: List<cookies::Cookie> = p.seen_cookies()
+    let name: ?String = options.name
+    if name != null {
+        found->keep_where(fn(c: cookies::Cookie) bool {
+            return c.name == name
+        })
+    }
+    return found
+}
+
+fn (p: Page).cookie_address() String {
+    let access: cookies::Access = p.cookie_access()
+    return access.url.href().clone()
+}
+
+fn before_hash(address: String) String in address {
+    return address[..<(address.index_of("#") ?? address.len())]
+}
+
+fn (p: mut Page)->needs_cookies(vm: mut jsvm::Vm, where: u32) !jsvm::Thrown {
+    if p.origin.is_opaque() {
+        return p->fail(
+            mut vm,
+            where,
+            "SecurityError",
+            "Access to the CookieStore API is denied in this context.",
+        )
+    }
+}
+
+// `gone`: as an event names a cookie that is no more, without its value.
+fn cookie_item(vm: mut jsvm::Vm, c: cookies::Cookie, gone: bool) jsvm::Value {
+    let item: jsvm::Value = vm->object()
+    let domain: jsvm::Value
+    if c.domain.starts_with(".") {
+        domain = vm->string(c.domain.trim_prefix("."))
+    } else {
+        domain = jsvm::NULL
+    }
+    vm->define(item, vm->key("domain"), domain, jsvm::PLAIN)
+    if !gone {
+        let expires: jsvm::Value
+        if c.expires != null {
+            expires = jsvm::Value.number(c.expires * 1000.0)
+        } else {
+            expires = jsvm::NULL
+        }
+        vm->define(item, vm->key("expires"), expires, jsvm::PLAIN)
+    }
+    vm->define(item, vm->key("name"), vm->string(c.name), jsvm::PLAIN)
+    vm->define(item, vm->key("partitioned"), jsvm::Value.boolean(c.partition != ""), jsvm::PLAIN)
+    vm->define(item, vm->key("path"), vm->string(c.path), jsvm::PLAIN)
+    if !gone || c.same_site != cookies::SameSite.Unspecified {
+        let same_site: String
+        match c.same_site {
+            cookies::SameSite.None => same_site = "none"
+            cookies::SameSite.Strict => same_site = "strict"
+            cookies::SameSite.Lax, cookies::SameSite.Unspecified => same_site = "lax"
+        }
+        vm->define(item, vm->key("sameSite"), vm->string(same_site), jsvm::PLAIN)
+    }
+    vm->define(item, vm->key("secure"), jsvm::Value.boolean(c.secure), jsvm::PLAIN)
+    if !gone {
+        vm->define(item, vm->key("value"), vm->string(c.value), jsvm::PLAIN)
+    }
+    return item
+}
+
+// ---- writing ------------------------------------------------------------------------------------------------------------------------------
+
+// `set(name, value)` and `set(options)`.
+pub fn (p: mut Page)->cookie_store_set(
+    vm: mut jsvm::Vm,
+    args: jsvm::Args,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    if args.count == 0 {
+        return p->fail_type(mut vm, where, "1 argument required, but only 0 present.")
+    }
+    let cookie: CookieInit
+    if args.count == 1 {
+        let given: jsvm::Value = vm.arg(args, 0)
+        if !given.is_nullish() && !given.is_object() {
+            return p->fail_type(mut vm, where, "The provided value is not of type 'CookieInit'.")
+        }
+        cookie = try p->read_cookie_init(mut vm, given, where)
+    } else {
+        cookie = CookieInit{
+            domain: null,
+            expires: null,
+            max_age: null,
+            name: try p->value_text(mut vm, vm.arg(args, 0), where),
+            partitioned: false,
+            path: "/",
+            same_site: "strict",
+            value: try p->value_text(mut vm, vm.arg(args, 1), where),
+        }
+    }
+    try p->needs_cookies(mut vm, where)
+    let wrong: ?String = p.cookie_objection(cookie)
+    if wrong != null {
+        return p->fail_type(mut vm, where, wrong)
+    }
+    if !p->store_cookie(cookie) {
+        return p->fail_type(mut vm, where, MALFORMED)
+    }
+    return p->promise_soon(mut vm, jsvm::UNDEFINED)
+}
+
+pub fn (p: mut Page)->cookie_store_delete(
+    vm: mut jsvm::Vm,
+    args: jsvm::Args,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    if args.count == 0 {
+        return p->fail_type(mut vm, where, "1 argument required, but only 0 present.")
+    }
+    let given: jsvm::Value = vm.arg(args, 0)
+    var cookie = CookieInit{
+        domain: null,
+        expires: null,
+        max_age: 0,
+        name: "",
+        partitioned: false,
+        path: "/",
+        same_site: "strict",
+        value: "",
+    }
+    if given.is_nullish() || given.is_object() {
+        let options: CookieStoreDeleteOptions = try p->read_cookie_store_delete_options(
+            mut vm,
+            given,
+            where,
+        )
+        cookie.name = options.name.clone()
+        cookie.domain = options.domain.clone()
+        cookie.path = options.path.clone()
+        cookie.partitioned = options.partitioned
+    } else {
+        cookie.name = try p->value_text(mut vm, given, where)
+    }
+    try p->needs_cookies(mut vm, where)
+    if cookie.name == "" {
+        // It is that of a cookie without a name, whatever its value.
+        cookie.value = "deleted"
+    }
+    let wrong: ?String = p.cookie_objection(cookie)
+    if wrong != null {
+        return p->fail_type(mut vm, where, wrong)
+    }
+    p->store_cookie(cookie)
+    return p->promise_soon(mut vm, jsvm::UNDEFINED)
+}
+
+// What is wrong with a cookie, in Chromium's words and order.
+fn (p: Page).cookie_objection(c: CookieInit) ?String {
+    if c.name == "" && c.value == "" {
+        return "Cookie name and value both cannot be empty"
+    }
+    if c.name == "" && c.value.contains("=") {
+        return "Cookie value cannot contain '=' if the name is empty"
+    }
+    if c.expires != null && c.max_age != null {
+        return "Cookie expires and maxAge cannot both be specified"
+    }
+    if c.name.contains("=") {
+        return "Cookie name cannot contain '='"
+    }
+    let name: String = ascii::lower(c.name)
+    let bound: bool = name.starts_with("__host-")
+    if name.starts_with("__http-") || name.starts_with("__host-http-") {
+        return "Cookies with \"__Http-\" prefix cannot be set using the CookieStore API."
+    }
+    if c.domain != null {
+        if c.domain.starts_with(".") {
+            return "Cookie domain cannot start with \".\""
+        }
+        if bound {
+            return "Cookies with \"__Host-\" prefix cannot have a domain"
+        }
+        let access: cookies::Access = p.cookie_access()
+        let host: String = access.url.hostname()
+        let domain: String = ascii::lower(c.domain)
+        if host != domain && !host.ends_with(".${domain}") {
+            return "Cookie domain must domain-match current host"
+        }
+    }
+    if c.path != "" && !c.path.starts_with("/") {
+        return "Cookie path must start with \"/\""
+    }
+    if bound && c.path != "/" {
+        return "Cookies with \"__Host-\" prefix cannot have a non-\"/\" path"
+    }
+    if c.domain != null && !is_cookie_text(c.domain, 1024) {
+        return MALFORMED
+    }
+    let is_right: bool = (
+        is_cookie_text(c.name, 4096)
+        && is_cookie_text(c.value, 4096)
+        && is_cookie_text(c.path, 1024)
+    )
+    if !is_right {
+        return MALFORMED
+    }
+    return null
+}
+
+fn is_cookie_text(text: String, longest: usize) bool {
+    for b in text.bytes() {
+        if b < 32 || b == 127 || b == 59 {
+            return false
+        }
+    }
+    return text.len() <= longest && text == text.trim()
+}
+
+// Whether the jar takes it.
+fn (p: mut Page)->store_cookie(c: CookieInit) bool {
+    let access: cookies::Access = p.cookie_access()
+    var line: String = "${c.name}=${c.value}; secure; samesite=${c.same_site}"
+    if c.path != "" {
+        line->append("; path=${c.path}")
+    }
+    if c.domain != null && c.domain != "" {
+        line->append("; domain=${c.domain}")
+    }
+    if c.partitioned {
+        line->append("; partitioned")
+    }
+    // Seconds from now: the jar counts in whole ones.
+    let left: ?f64
+    if c.max_age != null {
+        left = f64(c.max_age)
+    } else if c.expires != null {
+        left = c.expires / 1000.0 - access.now
+    } else {
+        left = null
+    }
+    if left != null {
+        if left <= 0.0 {
+            line->append("; max-age=0")
+        } else {
+            line->append("; max-age=${i64(math::ceil(math::min(left, 1.0e12)))}")
+        }
+    }
+    let kept: !cookies::Refusal = p.shared.cookies->set_from_script(line, access)
+    if kept.error != null {
+        return false
+    }
+    p->cookies_changed()
+    return true
+}
+
+// ---- telling ------------------------------------------------------------------------------------------------------------------------------
+
+// The jar is not as it was: those who listen hear of it, this document at once.
+fn (p: mut Page)->cookies_changed() {
+    if p.shared.cookie_watchers.len() == 0 {
+        return
+    }
+    p.shared.cookie_revision = p.shared.cookies.revision()
+    p->compare_cookies()
+    let number: u32 = p->page_number()
+    for i in 0..<p.shared.cookie_watchers.len() {
+        let to: u32 = p.shared.cookie_watchers[i]
+        if to != number {
+            p.shared.mail->push(Letter.Cookies{ to: to })
+        }
+    }
+}
+
+// Cookies come with answers too: whoever has a turn after one tells the watchers, itself among
+// them.
+fn (p: mut Page)->look_at_jar() {
+    let revision: u64 = p.shared.cookies.revision()
+    if p.shared.cookie_watchers.len() > 0 && p.shared.cookie_revision != revision {
+        for i in 0..<p.shared.cookie_watchers.len() {
+            let to: u32 = p.shared.cookie_watchers[i]
+            p.shared.mail->push(Letter.Cookies{ to: to })
+        }
+    }
+    p.shared.cookie_revision = revision
+}
+
+// Posts an event for what is new since it was told last.
+fn (p: mut Page)->compare_cookies() {
+    if !p.data.cookies.is_on {
+        return
+    }
+    let now: List<cookies::Cookie> = p.seen_cookies()
+    let is_heard: bool = p.listeners.find(Target{ class: CLASS_COOKIE_STORE, handle: 1 }) != 0
+    if is_heard {
+        var changed = List<cookies::Cookie>.new()
+        var gone = List<cookies::Cookie>.new()
+        for c in now {
+            let old: ?usize = cookie_place(p.data.cookies.seen, c)
+            if old == null || !is_same_cookie(p.data.cookies.seen[old], c) {
+                changed->push(c.clone())
+            }
+        }
+        for c in p.data.cookies.seen {
+            if cookie_place(now, c) == null {
+                gone->push(c.clone())
+            }
+        }
+        if changed.len() + gone.len() > 0 {
+            p.data.cookies.news->push(CookieNews{ changed: own changed, gone: own gone })
+            p->post(STEP_COOKIES, 0, 0, jsvm::UNDEFINED)
+        }
+    }
+    p.data.cookies.seen = own now
+}
+
+fn cookie_place(list: []cookies::Cookie, c: cookies::Cookie) ?usize {
+    for i, it in list {
+        if (
+            it.name == c.name
+            && it.path == c.path
+            && it.domain == c.domain
+            && it.partition == c.partition
+        ) {
+            return i
+        }
+    }
+    return null
+}
+
+fn is_same_cookie(a: cookies::Cookie, b: cookies::Cookie) bool {
+    return (
+        a.value == b.value
+        && a.expires == b.expires
+        && a.same_site == b.same_site
+        && a.secure == b.secure
+    )
+}
+
+fn (p: mut Page)->tell_cookies(vm: mut jsvm::Vm) {
+    let news: ?CookieNews = p.data.cookies.news->pop_first()
+    if news == null {
+        return
+    }
+    var changed = List<jsvm::Value>.new()
+    for c in news.changed {
+        changed->push(cookie_item(mut vm, c, false))
+    }
+    var gone = List<jsvm::Value>.new()
+    for c in news.gone {
+        gone->push(cookie_item(mut vm, c, true))
+    }
+    let e: u32 = p->make_event(CLASS_COOKIE_CHANGE_EVENT, p.names.change, EVENT_PLAIN)
+    let first: jsvm::Value = frozen_array(mut vm, changed)
+    let second: jsvm::Value = frozen_array(mut vm, gone)
+    let event: mut EventState = mut p.dom_events->at(e)
+    event.trusted = true
+    event.value = first
+    event.value2 = second
+    p->dispatch(mut vm, e, Target{ class: CLASS_COOKIE_STORE, handle: 1 })
+}
+
+pub fn (p: mut Page)->new_cookie_change_event(
+    vm: mut jsvm::Vm,
+    kind: dom::Atom,
+    init: CookieChangeEventInit,
+    where: u32,
+) u32!jsvm::Thrown {
+    let changed: jsvm::Value = try p->read_cookie_list(mut vm, init.changed, where)
+    let gone: jsvm::Value = try p->read_cookie_list(mut vm, init.deleted, where)
+    let flags: EventFlags = event_flags(init.bubbles, init.cancelable, init.composed)
+    let e: u32 = p->make_event(CLASS_COOKIE_CHANGE_EVENT, kind, flags)
+    let event: mut EventState = mut p.dom_events->at(e)
+    event.value = changed
+    event.value2 = gone
+    return e
+}
+
+fn (p: mut Page)->read_cookie_list(
+    vm: mut jsvm::Vm,
+    given: jsvm::Value,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    var items = List<jsvm::Value>.new()
+    if !given.is_undefined() {
+        for one in try p->value_list(mut vm, given, where) {
+            let read: CookieListItem = try p->read_cookie_list_item(mut vm, one, where)
+            let item: jsvm::Value = vm->object()
+            if read.name != null {
+                vm->define(item, vm->key("name"), vm->string(read.name), jsvm::PLAIN)
+            }
+            if read.value != null {
+                vm->define(item, vm->key("value"), vm->string(read.value), jsvm::PLAIN)
+            }
+            items->push(item)
+        }
+    }
+    return frozen_array(mut vm, items)
+}
+
+fn (p: mut Page)->leave_cookies() {
+    if p.data.cookies.is_on {
+        let number: u32 = p.data.number
+        p.shared.cookie_watchers->keep_where(fn(it: u32) bool {
+            return it != number
+        })
+    }
+}

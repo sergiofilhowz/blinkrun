@@ -1,0 +1,42 @@
+// The files of the library in TypeScript, `packages/play/lib`, by their path in it. They are built
+// into the program; with `BLINKRUN_LIBRARY=<directory>` they come from there, for work on them.
+
+import c
+import play::os
+import std::ptr
+
+#c(never_blocks)
+fn environment(name: String) String {
+    let text: ?ptr::CString = ptr::CString.from(name.clone())
+    if text == null {
+        return ""
+    }
+    return ptr::read_string(c::kv_env(text)) ?? ""
+}
+
+#c(never_blocks)
+fn built_in(path: String) ?String {
+    let text: ?ptr::CString = ptr::CString.from(path.clone())
+    if text == null {
+        return null
+    }
+    var length: usize = 0
+    let at: ?Ptr<u8> = c::kv_library_find(text, mut length)
+    if at == null {
+        return null
+    }
+    return String.from(ptr::read_bytes(at, length))
+}
+
+// The text of a file, null when there is none.
+pub fn file(path: String) ?String {
+    let directory: String = environment("BLINKRUN_LIBRARY")
+    if directory == "" {
+        return built_in(path)
+    }
+    let bytes: List<u8>!os::OsError = os::read_file("${directory}/${path}")
+    if bytes.error != null {
+        return null
+    }
+    return String.from(own bytes)
+}

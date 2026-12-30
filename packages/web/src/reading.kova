@@ -1,0 +1,145 @@
+import css
+import dom
+import dom::names
+import jsvm
+import layout
+
+// What the outside reads of one frame's page. `tab->ensure_layout()` comes first; then nothing here
+// changes anything, so that a query over thousands of nodes can hold the page.
+
+// What a selector engine must know of a page, so that one can be tested with a page made up for it.
+pub interface Look {
+    // The tree, `page.dom`.
+    fn (p: Self).tree() dom::Dom in p
+    // What the tree doesn't tell: hovered, focused, checked.
+    fn (p: Self).states() css::NodeStates in p
+    // The document node.
+    fn (p: Self).document_node() u32
+    fn (p: Self).style(node: u32) css::Style in p
+    // Whether the computed `cursor` is `pointer`.
+    fn (p: Self).points(node: u32) bool
+    fn (p: Self).pseudo_text(node: u32, after: bool) ?PseudoText
+    fn (p: Self).has_box(node: u32) bool
+    fn (p: Self).rect(node: u32) Rect
+    fn (p: Self).value(node: u32) String
+    fn (p: Self).checked(node: u32) bool
+    fn (p: Self).indeterminate(node: u32) bool
+    fn (p: Self).selected(node: u32) bool
+    fn (p: Self).valid(node: u32) bool
+    fn (p: Self).editable(node: u32) bool
+    fn (p: Self).focused() u32
+}
+
+pub fn (p: Page).tree() dom::Dom in p {
+    return p.dom
+}
+
+pub fn (p: Page).states() css::NodeStates in p {
+    return p.node_states
+}
+
+pub fn (p: Page).document_node() u32 {
+    return p.document
+}
+
+// The computed style, also of a node that `display: none` keeps out of the layout. Of a text node:
+// its parent's.
+pub fn (p: Page).style(node: u32) css::Style in p {
+    if p.dom.is_element(node) {
+        return p.styled.engine.style(node)
+    }
+    return p.styled.engine.style(p.dom.flat_parent(node))
+}
+
+// Whether the computed `cursor` is `pointer`.
+pub fn (p: Page).points(node: u32) bool {
+    return p.styled.engine.tables.texts[usize(p.style(node).cursor)].ends_with("pointer")
+}
+
+// The text of `::before`, or of `::after`; null when there is none.
+pub fn (p: Page).pseudo_text(node: u32, after: bool) ?PseudoText {
+    let id: css::StyleId
+    let which: layout::Pseudo
+    if after {
+        id = p.styled.engine.after(node)
+        which = layout::Pseudo.After
+    } else {
+        id = p.styled.engine.before(node)
+        which = layout::Pseudo.Before
+    }
+    if id == 0 {
+        return null
+    }
+    var text = ""
+    let t: layout::Tree = p.view.boxes.tree
+    let b: layout::BoxId = t.pseudo_box(node, which)
+    if b != 0 {
+        var c: layout::BoxId = t.first(b)
+        for c != 0 {
+            if t.kind(c) == layout::BoxKind.Text {
+                text->append(t.texts[usize(t.boxes[usize(c)].data)])
+            }
+            c = t.next(c)
+        }
+    }
+    let s: css::Style = p.styled.engine.style_at(id)
+    return PseudoText{
+        text: own text,
+        display: s.display != css::Display.None,
+        visible: s.visibility == css::Visibility.Visible,
+        inline: s.display == css::Display.Inline,
+    }
+}
+
+// What an input, textarea or select holds.
+pub fn (p: Page).value(node: u32) String {
+    if p.is_select(node) {
+        return p.html_select_element_value(node)
+    }
+    return p.field_value(node)
+}
+
+pub fn (p: Page).checked(node: u32) bool {
+    return p.is_checked(node)
+}
+
+pub fn (p: Page).indeterminate(node: u32) bool {
+    return (p.node_states.get(node) & css::STATE_INDETERMINATE) != 0
+}
+
+// Whether an `option` is selected.
+pub fn (p: Page).selected(node: u32) bool {
+    return p.is_option(node) && p.option_selected(node)
+}
+
+// `checkValidity()` without the event.
+pub fn (p: Page).valid(node: u32) bool {
+    return !p.will_validate(node) || p.flaws(node) == 0
+}
+
+// Whether typing changes it: a control that isn't read only, or an editing host.
+pub fn (p: Page).editable(node: u32) bool {
+    if p.is_text_field(node) {
+        return !p.is_off(node) && !p.dom.has_attribute(node, names::READONLY)
+    }
+    return p.is_editable(node)
+}
+
+// The focused element, 0 for none.
+pub fn (p: Page).focused() u32 {
+    return p.input.focus.node
+}
+
+// `document.hasFocus()`: pages act as if each were in front, as Playwright's do.
+pub fn (_: Page).has_focus() bool {
+    return true
+}
+
+pub fn (p: Page).global() jsvm::Value {
+    return p.realm.global
+}
+
+// The node of a JavaScript object, 0 when it is none.
+pub fn (p: Page).node_of(vm: jsvm::Vm, value: jsvm::Value) u32 {
+    return p.target_of(vm, value).as_node()
+}

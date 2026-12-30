@@ -1,0 +1,209 @@
+import std
+
+// Which way `ToPrimitive` leans.
+pub enum Hint implements std::Equality {
+    Default,
+    Number,
+    Text,
+}
+
+// The state of a promise.
+pub enum PromiseState implements std::Equality {
+    Pending,
+    Fulfilled,
+    Rejected,
+}
+
+// The classes of errors the engine throws.
+pub enum ErrorKind implements std::Equality {
+    Error,
+    Eval,
+    Range,
+    Reference,
+    Syntax,
+    Type,
+    Uri,
+    Aggregate,
+}
+
+// What the elements of a typed array are.
+pub enum Elements implements std::Equality {
+    Int8,
+    Uint8,
+    Uint8Clamped,
+    Int16,
+    Uint16,
+    Int32,
+    Uint32,
+    Float16,
+    Float32,
+    Float64,
+    BigInt64,
+    BigUint64,
+    // The kind of a DataView, which has no elements.
+    View,
+}
+
+// A constructor with its prototype object: what `vm->native_class` makes.
+pub struct Class {
+    pub constructor: Value,
+    pub prototype: Value,
+}
+
+// A host object that a collection freed.
+pub struct DeadObject implements std::Equality {
+    pub class: u32,
+    pub data: u64,
+}
+
+// An own property. For an accessor, `value` is `HOLE`.
+pub struct Property {
+    pub value: Value,
+    pub getter: Value = UNDEFINED,
+    pub setter: Value = UNDEFINED,
+    pub attributes: u32,
+}
+
+pub fn (p: Property).is_accessor() bool {
+    return p.value.is_hole()
+}
+
+// What `[[DefineOwnProperty]]` is asked for: a null field is absent.
+pub struct PropertyChange {
+    pub value: ?Value = null,
+    pub getter: ?Value = null,
+    pub setter: ?Value = null,
+    pub writable: ?bool = null,
+    pub enumerable: ?bool = null,
+    pub configurable: ?bool = null,
+}
+
+// The objects of a realm that the engine itself needs. `Vm.new` makes the prototypes, empty;
+// `jslib` fills them in and sets the functions at the end of the list.
+pub enum Intrinsic implements std::Equality {
+    ObjectPrototype,
+    FunctionPrototype,
+    ArrayPrototype,
+    StringPrototype,
+    NumberPrototype,
+    BooleanPrototype,
+    SymbolPrototype,
+    BigIntPrototype,
+    ErrorPrototype,
+    EvalErrorPrototype,
+    RangeErrorPrototype,
+    ReferenceErrorPrototype,
+    SyntaxErrorPrototype,
+    TypeErrorPrototype,
+    UriErrorPrototype,
+    AggregateErrorPrototype,
+    PromisePrototype,
+    IteratorPrototype,
+    AsyncIteratorPrototype,
+    ArrayIteratorPrototype,
+    GeneratorPrototype,
+    AsyncGeneratorPrototype,
+    GeneratorFunctionPrototype,
+    AsyncFunctionPrototype,
+    AsyncGeneratorFunctionPrototype,
+    ArrayBufferPrototype,
+    TypedArrayPrototype,
+    Int8ArrayPrototype,
+    Uint8ArrayPrototype,
+    Uint8ClampedArrayPrototype,
+    Int16ArrayPrototype,
+    Uint16ArrayPrototype,
+    Int32ArrayPrototype,
+    Uint32ArrayPrototype,
+    Float16ArrayPrototype,
+    Float32ArrayPrototype,
+    Float64ArrayPrototype,
+    BigInt64ArrayPrototype,
+    BigUint64ArrayPrototype,
+    DataViewPrototype,
+    RegExpPrototype,
+    DatePrototype,
+    MapPrototype,
+    SetPrototype,
+    // The native that makes a RegExp object from (source, flags): what a literal calls.
+    MakeRegExp,
+    // `Array.prototype[Symbol.iterator]` and the `next` of its iterators: while a script has
+    // changed neither, iteration over an array calls nothing.
+    ArrayValues,
+    ArrayIteratorNext,
+    // What restricted properties of functions call.
+    ThrowTypeError,
+    // The global `eval`: a call of it by that name is a direct one.
+    Eval,
+    SuppressedErrorPrototype,
+    IteratorHelperPrototype,
+    WrapForValidIteratorPrototype,
+    // `Function.prototype[Symbol.hasInstance]`: `instanceof` does its work itself.
+    FunctionHasInstance,
+    // The `Promise` constructor, for `await` and dynamic import.
+    PromiseConstructor,
+    // `Promise.prototype.then`: adopting a plain promise calls nothing while it is unchanged.
+    PromiseThen,
+    // The `Error` constructor, whose `stackTraceLimit` traces obey.
+    ErrorConstructor,
+}
+
+// How `vm->resume_generator` goes on: with `next(v)`, `return(v)` or `throw(v)`.
+pub enum Resume implements std::Equality {
+    Next,
+    Return,
+    Throw,
+}
+
+fn (how: Resume).name() String {
+    match how {
+        Resume.Next => return "next"
+        Resume.Return => return "return"
+        Resume.Throw => return "throw"
+    }
+}
+
+// What `vm->make_function` makes.
+pub enum FunctionKind implements std::Equality {
+    Normal,
+    Generator,
+    Async,
+    AsyncGenerator,
+}
+
+// Where the units of a string lie, plain data: `vm.unit_of` reads one.
+pub struct Units {
+    // Bytes from the start of the heap.
+    at: usize,
+    length: u32,
+    wide: bool,
+}
+
+pub fn (u: Units).len() u32 {
+    return u.length
+}
+
+// Whether every unit fits a byte.
+pub fn (u: Units).is_latin1() bool {
+    return !u.wide
+}
+
+// Classes of `vm->internal_object` that `serialize` and `inspect` know. The number of the internal
+// value follows each. `jslib` numbers its others from `CLASS_FIRST_FREE` on.
+
+// 0: the time value.
+pub const CLASS_DATE: u8 = 1
+
+// 0: the source, 1: the flags, 2: the number of its program. `lastIndex` is its first property.
+pub const CLASS_REGEXP: u8 = 2
+
+// 0: the table.
+pub const CLASS_MAP: u8 = 3
+
+// 0: the table.
+pub const CLASS_SET: u8 = 4
+
+pub const CLASS_FIRST_FREE: u8 = 5
+
+// The `arguments` of a strict function.
+const CLASS_ARGUMENTS: u8 = 255

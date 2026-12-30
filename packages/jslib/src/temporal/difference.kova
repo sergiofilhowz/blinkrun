@@ -1,0 +1,143 @@
+import std::math
+
+// Adding to dates of any calendar, and what lies between two.
+
+// The span of dates has fewer than 548,000 years and 7 million months.
+const MOST_YEARS: i64 = 600_000
+
+const MOST_MONTHS: i64 = 8_000_000
+
+// `CalendarDateAdd`: the day after a duration, or none when it's out of range, or when a month or a
+// day isn't there and `reject` is set.
+pub fn (c: Calendar).add(days: i64, d: DateDuration, reject: bool) ?i64 {
+    if math::abs(d.years) > MOST_YEARS || math::abs(d.months) > MOST_MONTHS {
+        return null
+    }
+    var at: i64 = days
+    if d.years != 0 || d.months != 0 {
+        let from: CalendarDate = c.date_of(days)
+        let year: i64 = from.year + d.years
+        var month: i64 = from.month
+        if c.is_lunisolar() {
+            let code: MonthCode = c.code_of(from.year, from.month)
+            if reject && c.month_of(year, code) == null {
+                return null
+            }
+            month = c.nearest_month(year, code)
+        }
+        let to: CalendarDate = c.months_later(year, month, d.months)
+        let last: i64 = c.days_in_month(to.year, to.month)
+        if from.day > last && reject {
+            return null
+        }
+        at = c.days_of(
+            CalendarDate{ year: to.year, month: to.month, day: math::min(from.day, last) },
+        )
+    }
+    at += d.weeks * 7 + d.days
+    if !is_date_in_limits(at) {
+        return null
+    }
+    return at
+}
+
+// The month `months` after one, on its first day.
+fn (c: Calendar).months_later(year: i64, month: i64, months: i64) CalendarDate {
+    var y: i64 = year
+    var m: i64 = month + months
+    if !c.is_lunisolar() {
+        let per_year: i64 = c.months_in_year(year)
+        return CalendarDate{
+            year: year + floor_quotient(m - 1, per_year),
+            month: floor_mod(m - 1, per_year) + 1,
+            day: 1,
+        }
+    }
+    for m < 1 {
+        y -= 1
+        m += c.months_in_year(y)
+    }
+    for {
+        let count: i64 = c.months_in_year(y)
+        if m <= count {
+            break
+        }
+        m -= count
+        y += 1
+    }
+    return CalendarDate{ year: y, month: m, day: 1 }
+}
+
+// How many months after one another is.
+fn (c: Calendar).months_from(a: CalendarDate, b: CalendarDate) i64 {
+    if !c.is_lunisolar() {
+        return (b.year - a.year) * c.months_in_year(a.year) + b.month - a.month
+    }
+    var n: i64 = b.month - a.month
+    for y in math::min(a.year, b.year)..<math::max(a.year, b.year) {
+        if a.year < b.year {
+            n += c.months_in_year(y)
+        } else {
+            n -= c.months_in_year(y)
+        }
+    }
+    return n
+}
+
+// Whether a date of year, month and day, which needn't exist, lies beyond another.
+fn passes(sign: i32, year: i64, month: i32, day: i64, to: CalendarDate) bool {
+    var order: i32 = sign_of(year - to.year)
+    if order == 0 {
+        order = month
+    }
+    if order == 0 {
+        order = sign_of(day - to.day)
+    }
+    return order * sign > 0
+}
+
+// `CalendarDateUntil`: the way from one day to another in `largest` and smaller date units.
+pub fn (c: Calendar).until(one: i64, two: i64, largest: i32) DateDuration {
+    let sign: i32 = sign_of(two - one)
+    if sign == 0 || largest == DAY {
+        return DateDuration{ days: two - one, .. }
+    }
+    if largest == WEEK {
+        return DateDuration{ weeks: (two - one) / 7, days: (two - one) % 7, .. }
+    }
+    let step = i64(sign)
+    let from: CalendarDate = c.date_of(one)
+    let to: CalendarDate = c.date_of(two)
+    let code: MonthCode = c.code_of(from.year, from.month)
+    let end: MonthCode = c.code_of(to.year, to.month)
+    var years: i64 = 0
+    if largest == YEAR {
+        years = to.year - from.year
+        // A leap month that the later year lacks counts as itself, and as the month it falls to.
+        let falls_to: i64 = c.nearest_month(to.year, code)
+        if (
+            years != 0
+            && (
+                passes(sign, to.year, code.compare(end), from.day, to)
+                || passes(sign, to.year, sign_of(falls_to - to.month), from.day, to)
+            )
+        ) {
+            years -= step
+        }
+    }
+    let start = CalendarDate{
+        year: from.year + years,
+        month: c.nearest_month(from.year + years, code),
+        day: 1,
+    }
+    var months: i64 = c.months_from(start, to)
+    if months != 0 && passes(sign, to.year, 0, from.day, to) {
+        months -= step
+    }
+    // A leap month that the later year lacks may have put the start past the end.
+    if months * step < 0 {
+        months = 0
+    }
+    let near: ?i64 = c.add(one, DateDuration{ years: years, months: months, .. }, false)
+    return DateDuration{ years: years, months: months, days: two - (near ?? one), .. }
+}

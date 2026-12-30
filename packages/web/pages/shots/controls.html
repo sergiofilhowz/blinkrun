@@ -1,0 +1,6 @@
+<!doctype html><!-- shot {"differs":15} -->
+<style>body{margin:10px;font:14px Arial}</style>
+<input type=checkbox id=a><input type=checkbox id=b><input type=checkbox id=c><input type=checkbox disabled checked>
+<input type=radio id=d><input type=radio id=e><br>
+<input type=range id=r min=10 max=20><br><input id=t size=10 value=hello><button disabled>Off</button><button id=u>On</button><br><progress id=p></progress><select id=s><option>one<option>two</select><textarea id=x rows=2 cols=10></textarea>
+<script>for (const e of document.querySelectorAll("[id]")) globalThis[e.id] = e;a.checked = true; b.indeterminate = true; e.checked = true; r.value = 18; p.value = .3; s.value = 'two'; x.value = 'typed\nlines'; t.focus()</script>

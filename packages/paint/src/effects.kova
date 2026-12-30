@@ -1,0 +1,604 @@
+// What is done to a box as a whole: `clip-path`, `opacity`, `mix-blend-mode`, `filter`,
+// `backdrop-filter`, `mask`, `clip`.
+
+import css
+import dom
+import dom::names
+import gfx
+import gfx::raster
+import layout
+import std::math
+import std::mem
+
+// A stacking context with something in it that mixes with what is below is a group of its own
+// (`HasNonIsolatedDescendantWithBlendMode`), so that what is around isn't mixed. All of the page is
+// one anyway.
+fn (r: mut Recorder)->find_isolated(page: Page, source: layout::StyleSource) {
+    let l: layout::Layout = page.layout
+    r.isolated->clear()
+    for i, one in l.tree.boxes {
+        let b = layout::BoxId(i)
+        if i == 0 || one.node == 0 || !paints_own_style(l.tree, b) {
+            continue
+        }
+        let is_drawing: bool = page.is_drawing(one.node)
+        if !is_drawing && source.style(l.tree.style(b).id).mix_blend_mode == 0 {
+            continue
+        }
+        var at: layout::BoxId = l.tree.parent(b)
+        if is_drawing {
+            if !page.mixes_inside(source, one.node) {
+                continue
+            }
+            at = b
+        }
+        for at != 0 && !l.tree.stacks(at) {
+            at = l.tree.parent(at)
+        }
+        if at != 0 && at != l.tree.root && at != l.tree.first(l.tree.root) {
+            r.isolated->add(at)
+        }
+    }
+}
+
+// Whether an element is an `svg` with a box of its own.
+fn (page: Page).is_drawing(node: dom::NodeId) bool {
+    let it: dom::Node = page.dom.node(node)
+    return it.namespace == dom::Namespace.Svg && it.name == names::SVG
+}
+
+fn (page: Page).mixes_inside(source: layout::StyleSource, root: dom::NodeId) bool {
+    var node: dom::NodeId = page.dom.next_in_tree(root, root)
+    for node != 0 {
+        let id: css::StyleId = source.style_of(node)
+        if id != 0 && source.style(id).mix_blend_mode != 0 {
+            return true
+        }
+        node = page.dom.next_in_tree(node, root)
+    }
+    return false
+}
+
+// The clips and effects of a box, in the order CSS applies them from the outside in: clip path,
+// mask and opacity, filter, `clip`. Returns the effect for what is inside.
+fn (r: mut Recorder)->place_effects(
+    page: Page,
+    source: layout::StyleSource,
+    b: layout::BoxId,
+    s: css::Style,
+    around: Around,
+    at: mut Place,
+) u32 {
+    let simple: bool = (
+        s.opacity >= 1.0
+        && s.mix_blend_mode == 0
+        && s.filter == 0
+        && s.backdrop_filter == 0
+        && s.mask == 0
+        && s.clip_path == 0
+        && s.clip == 0
+        && (s.will_change & 34) == 0
+    )
+    if simple && (r.isolated.len() == 0 || !r.isolated.contains(b)) {
+        return at.effect
+    }
+    let area: raster::Rect = Recorder.own_area(page, b, at)
+    if s.clip_path != 0 {
+        r->place_clip_path(page, source, s, b, area, mut at)
+    }
+    let layered: bool = (
+        s.opacity < 1.0
+        || s.mix_blend_mode != 0
+        || s.filter != 0
+        || s.backdrop_filter != 0
+        || s.mask != 0
+        || (s.will_change & 34) != 0
+        || r.isolated.contains(b)
+    )
+    if layered {
+        let node: dom::NodeId = page.layout.tree.boxes[usize(b)].node
+        let tables: css::StyleTables = source.tables()
+        // Filters count from the corner of the box, which is on a whole px for them.
+        let corner: raster::Point = point(math::floor(area.left + 0.5), math::floor(area.top + 0.5))
+        let box = raster::Rect{
+            left: 0.0,
+            top: 0.0,
+            right: area.right - area.left,
+            bottom: area.bottom - area.top,
+        }
+        let region: ?raster::Rect = page.filter_region(
+            source,
+            node,
+            tables.filters[usize(s.filter)],
+            box,
+        )
+        if region != null {
+            at.clip = r->clip_rect(at.clip, at.transform, slid(region, corner.x, corner.y))
+        }
+        var e: EffectNode = EffectNode.plain(at.effect, at.transform, at.clip)
+        if s.clip_path == 0 {
+            e.clip = page.output_clip(b, at.clip, around)
+        }
+        e.opacity = math::clamp(s.opacity, 0.0, 1.0)
+        e.blend = blend_mode(s.mix_blend_mode)
+        e.direct = (s.will_change & 34) != 0 || s.backdrop_filter != 0
+        let seen = FilterScene{
+            matrix: raster::Matrix.translation(corner.x, corner.y).then(r.seen_from(at.transform)),
+            w: px(page.layout.tree.view.w),
+            h: px(page.layout.tree.view.h),
+            depth: 0,
+        }
+        r->append_filters(
+            page,
+            source,
+            node,
+            tables.filters[usize(s.filter)],
+            box,
+            null,
+            seen,
+            mut e.filters,
+        )
+        r->append_filters(
+            page,
+            source,
+            node,
+            tables.filters[usize(s.backdrop_filter)],
+            box,
+            null,
+            seen,
+            mut e.backdrop,
+        )
+        if counts_from_corner(e.filters) {
+            e.transform = r->shifted(at.transform, corner)
+        }
+        e.greys = greys_text(tables.filters[usize(s.filter)].items)
+        e.stays_upright = stays_upright(tables.filters[usize(s.filter)].items, e.filters)
+        if s.backdrop_filter != 0 {
+            let g: layout::Geometry = page.layout.work.geo[usize(b)]
+            let shape: raster::RoundRect = border_round(
+                tables,
+                s,
+                layout::Rect{ x: at.x, y: at.y, w: g.w, h: g.h },
+                ALL_SIDES,
+            )
+            e.backdrop_shape = r.list->round(shape)
+        }
+        let masked: u32 = r->push_effect(own e, s.mask != 0)
+        at.effect = u32(r.list.effects.len() - 1)
+        if s.mask != 0 {
+            var m: EffectNode = EffectNode.plain(masked, at.transform, at.clip)
+            m.blend = gfx::Blend.DestinationIn
+            r.list.effects->push(own m)
+            r.masks->put(b, u32(r.list.effects.len() - 1))
+        }
+    }
+    if s.clip != 0 && (s.position == css::Position.Absolute || s.position == css::Position.Fixed) {
+        r->place_css_clip(page, source.tables(), s, b, mut at)
+    }
+    return at.effect
+}
+
+// `EffectCanUseCurrentClipAsOutputClip`: an effect is cut as its box is, unless something in the
+// box is positioned outside of it and cut less.
+fn (page: Page).output_clip(b: layout::BoxId, clip: u32, around: Around) u32 {
+    let t: layout::Tree = page.layout.tree
+    if around.fixed.clip != clip && !t.holds_fixed(b) && lets_out(t, b, css::Position.Fixed) {
+        return around.fixed.clip
+    }
+    if (
+        around.absolute.clip != clip
+        && !t.holds_absolute(b)
+        && lets_out(t, b, css::Position.Absolute)
+    ) {
+        return around.absolute.clip
+    }
+    return clip
+}
+
+// Whether something in a box has the position and no box in between holds it.
+fn lets_out(t: layout::Tree, b: layout::BoxId, position: css::Position) bool {
+    var child: layout::BoxId = t.first(b)
+    for child != 0 {
+        if t.style(child).position == position {
+            return true
+        }
+        let holds_it: bool
+        if position == css::Position.Fixed {
+            holds_it = t.holds_fixed(child)
+        } else {
+            holds_it = t.holds_absolute(child)
+        }
+        if !holds_it && lets_out(t, child, position) {
+            return true
+        }
+        child = t.next(child)
+    }
+    return false
+}
+
+// Adds an effect, or two when a mask covers what its filters made of the element: they get one of
+// their own then, within the one that is masked, faded and mixed. Returns that to mask; what is in
+// the element belongs to the last one.
+fn (r: mut Recorder)->push_effect(given: own EffectNode, masked: bool) u32 {
+    let place: u32 = u32(r.list.effects.len())
+    if !masked || given.filters.len() == 0 {
+        r.list.effects->push(own given)
+        return place
+    }
+    var outer: EffectNode = own given
+    var inner: EffectNode = EffectNode.plain(place, outer.transform, outer.clip)
+    inner.filters = mem::replace(mut outer.filters, List<gfx::Filter>.new())
+    inner.greys = outer.greys
+    inner.stays_upright = outer.stays_upright
+    outer.greys = false
+    outer.stays_upright = false
+    r.list.effects->push(own outer)
+    r.list.effects->push(own inner)
+    return place
+}
+
+fn slid(r: raster::Rect, x: f32, y: f32) raster::Rect {
+    return raster::Rect{
+        left: r.left + x,
+        top: r.top + y,
+        right: r.right + x,
+        bottom: r.bottom + y,
+    }
+}
+
+// Whether filters have places of their own, which count from the corner of the element.
+fn counts_from_corner(filters: []gfx::Filter) bool {
+    for f in filters {
+        match f {
+            gfx::Filter.Noise, gfx::Filter.Crop, gfx::Filter.Graph => return true
+            _ => {}
+        }
+    }
+    return false
+}
+
+fn (r: mut Recorder)->shifted(parent: u32, by: raster::Point) u32 {
+    r.list.transforms->push(
+        TransformNode{
+            parent: parent,
+            matrix: layout::Matrix.translate(f64(by.x), f64(by.y), 0.0),
+            flattens: false,
+            hides_back: false,
+            direct: false,
+            trivial: false,
+            wavers: false,
+            scrolls: false,
+            contents: NOWHERE,
+            opaque: false,
+            travel: NOWHERE,
+        },
+    )
+    return u32(r.list.transforms.len() - 1)
+}
+
+// One filter leaves text sharp, unless it is `hue-rotate`: measured.
+fn greys_text(filters: []css::Filter) bool {
+    if filters.len() != 1 {
+        return filters.len() > 1
+    }
+    match filters[0] {
+        css::Filter.HueRotate, css::Filter.Url => return true
+        _ => return false
+    }
+}
+
+// The border box in px, not rounded; the bounds of its fragments for an inline box.
+fn Recorder.own_area(page: Page, b: layout::BoxId, at: Place) raster::Rect {
+    let l: layout::Layout = page.layout
+    if is_geometric(l.tree.kind(b)) {
+        let g: layout::Geometry = l.work.geo[usize(b)]
+        return exact(at.x, at.y, g.w, g.h)
+    }
+    var out: raster::Rect = NOWHERE
+    var f: u32 = l.work.first_fragment[usize(b)]
+    let set: layout::LineSet = l.line_set(l.tree.line_root(b))
+    for f != 0 {
+        let one: layout::Fragment = set.fragments[usize(f)]
+        out = union(out, exact(at.x + one.x, at.y + one.y, one.w, one.h))
+        f = one.next
+    }
+    return out
+}
+
+fn (r: mut Recorder)->place_css_clip(
+    page: Page,
+    tables: css::StyleTables,
+    s: css::Style,
+    b: layout::BoxId,
+    at: mut Place,
+) {
+    let g: layout::Geometry = page.layout.work.geo[usize(b)]
+    let c: css::ClipRect = tables.clips[usize(s.clip)]
+    let w: f32 = px(g.w)
+    let h: f32 = px(g.h)
+    let left: i32 = layout::lu(tables.resolve(c.left, w) ?? 0.0)
+    let top: i32 = layout::lu(tables.resolve(c.top, h) ?? 0.0)
+    let right: i32 = layout::lu(tables.resolve(c.right, w) ?? w)
+    let bottom: i32 = layout::lu(tables.resolve(c.bottom, h) ?? h)
+    let area: raster::Rect = snapped(
+        at.x + left,
+        at.y + top,
+        layout::not_negative(right - left),
+        layout::not_negative(bottom - top),
+    )
+    at.clip = r->clip_rect(at.clip, at.transform, area)
+}
+
+fn blend_mode(mode: u8) gfx::Blend {
+    match mode {
+        1 => return gfx::Blend.Multiply
+        2 => return gfx::Blend.Screen
+        3 => return gfx::Blend.Overlay
+        4 => return gfx::Blend.Darken
+        5 => return gfx::Blend.Lighten
+        6 => return gfx::Blend.ColorDodge
+        7 => return gfx::Blend.ColorBurn
+        8 => return gfx::Blend.HardLight
+        9 => return gfx::Blend.SoftLight
+        10 => return gfx::Blend.Difference
+        11 => return gfx::Blend.Exclusion
+        12 => return gfx::Blend.Hue
+        13 => return gfx::Blend.Saturation
+        14 => return gfx::Blend.Color
+        15 => return gfx::Blend.Luminosity
+        16 => return gfx::Blend.Plus
+        _ => return gfx::Blend.SourceOver
+    }
+}
+
+fn append_filter(f: css::Filter, out: mut List<gfx::Filter>) {
+    match f {
+        css::Filter.Blur => out->push(gfx::Filter.Blur{ x: f.v, y: f.v })
+        css::Filter.Brightness => out->push(gfx::Filter.brightness(f.v))
+        css::Filter.Contrast => out->push(gfx::Filter.contrast(f.v))
+        css::Filter.Grayscale => out->push(gfx::Filter.grayscale(f.v))
+        css::Filter.HueRotate => out->push(gfx::Filter.hue_rotate(f.v * f32(math::PI) / 180.0))
+        css::Filter.Invert => out->push(gfx::Filter.invert(math::min(f.v, 1.0)))
+        css::Filter.Opacity => out->push(gfx::Filter.Opacity{ by: math::min(f.v, 1.0) })
+        css::Filter.Saturate => out->push(gfx::Filter.saturate(f.v))
+        css::Filter.Sepia => out->push(gfx::Filter.sepia(f.v))
+        css::Filter.DropShadow => {
+            out->push(
+                gfx::Filter.DropShadow{
+                    dx: f.v.x,
+                    dy: f.v.y,
+                    sigma: f.v.blur,
+                    color: color_of(f.v.color),
+                    only: false,
+                },
+            )
+        }
+        css::Filter.Url => {}
+    }
+}
+
+// ---- clip-path --------------------------------------------------------------------------
+
+fn (r: mut Recorder)->place_clip_path(
+    page: Page,
+    source: layout::StyleSource,
+    s: css::Style,
+    b: layout::BoxId,
+    border: raster::Rect,
+    at: mut Place,
+) {
+    let tables: css::StyleTables = source.tables()
+    let c: css::ClipPath = tables.clip_paths[usize(s.clip_path)]
+    match c {
+        css::ClipPath.Box => {
+            let area: raster::RoundRect = page.area_round(tables, s, b, c.area, border)
+            at.clip = r->clip_round(at.clip, at.transform, area)
+            return
+        }
+        _ => {}
+    }
+    let found: ?ClipShape = page.clip_shape(source, s, b, border)
+    if found != null {
+        at.clip = r->clip_path(at.clip, at.transform, own found.path, found.even_odd)
+    }
+}
+
+// What the `clip-path` of a box leaves; null when it cuts nothing.
+fn (page: Page).clip_shape(
+    source: layout::StyleSource,
+    s: css::Style,
+    b: layout::BoxId,
+    border: raster::Rect,
+) ?ClipShape {
+    let tables: css::StyleTables = source.tables()
+    let c: css::ClipPath = tables.clip_paths[usize(s.clip_path)]
+    match c {
+        css::ClipPath.None => return null
+        css::ClipPath.Url => {
+            let node: dom::NodeId = page.layout.tree.boxes[usize(b)].node
+            return page.clip_of_reference(source, tables.texts[usize(c.url)], node, border)
+        }
+        css::ClipPath.Box => {
+            var path = raster::Path.new()
+            path->add_round_rect(page.area_round(tables, s, b, c.area, border))
+            return ClipShape{ path: own path, even_odd: false }
+        }
+        css::ClipPath.Shape => {
+            let area: raster::RoundRect = page.area_round(tables, s, b, c.area, border)
+            let path: raster::Path = shape_path(tables, c.shape, area.rect)
+            return ClipShape{ path: own path, even_odd: is_even_odd(c.shape) }
+        }
+    }
+}
+
+// Whether the `clip-path` of a box leaves a point, for finding what lies under the mouse. `x` and
+// `y` are px from the corner of its border box; for an inline box, from the origin that its
+// fragments are placed from.
+pub fn is_in_clip(
+    l: layout::Layout,
+    d: dom::Dom,
+    source: layout::StyleSource,
+    b: layout::BoxId,
+    x: f32,
+    y: f32,
+) bool {
+    let s: css::Style = source.style(l.tree.style(b).id)
+    if s.clip_path == 0 {
+        return true
+    }
+    let state: State = State.new()
+    return Page{ layout: l, dom: d, state: state }.leaves_point(
+        source,
+        s,
+        b,
+        raster::Point{ x: x, y: y },
+    )
+}
+
+fn (page: Page).leaves_point(
+    source: layout::StyleSource,
+    s: css::Style,
+    b: layout::BoxId,
+    at: raster::Point,
+) bool {
+    let border: raster::Rect = Recorder.own_area(page, b, NO_PLACE)
+    let left: ?ClipShape = page.clip_shape(source, s, b, border)
+    if left == null {
+        return true
+    }
+    if left.even_odd {
+        return left.path.contains(at, raster::FillRule.EvenOdd)
+    }
+    return left.path.contains(at, raster::FillRule.NonZero)
+}
+
+// An even-odd path, or a non-zero one, to clip to.
+struct ClipShape {
+    path: raster::Path,
+    even_odd: bool,
+}
+
+fn is_even_odd(shape: css::Shape) bool {
+    match shape {
+        css::Shape.Polygon => return shape.even_odd
+        css::Shape.Path => return shape.even_odd
+        _ => return false
+    }
+}
+
+// One of the boxes of an element, with the corners `border-radius` gives it.
+fn (page: Page).area_round(
+    tables: css::StyleTables,
+    s: css::Style,
+    b: layout::BoxId,
+    area: css::BoxArea,
+    border: raster::Rect,
+) raster::RoundRect {
+    let l: layout::Layout = page.layout
+    var round = raster::RoundRect.plain(border)
+    if !is_geometric(l.tree.kind(b)) {
+        return round
+    }
+    let g: layout::Geometry = l.work.geo[usize(b)]
+    round = radii_of(tables, s, border, ALL_SIDES)
+    match area {
+        css::BoxArea.PaddingBox => return inset_by(round, g.border, 1.0)
+        css::BoxArea.ContentBox, css::BoxArea.FillBox => {
+            return inset_by(inset_by(round, g.border, 1.0), g.padding, 1.0)
+        }
+        css::BoxArea.MarginBox => return inset_by(round, g.margin, -1.0)
+        _ => return round
+    }
+}
+
+fn inset_by(r: raster::RoundRect, sides: [4]i32, way: f32) raster::RoundRect {
+    return r.inset(px(sides[0]) * way, px(sides[1]) * way, px(sides[2]) * way, px(sides[3]) * way)
+}
+
+fn shape_path(t: css::StyleTables, shape: css::Shape, box: raster::Rect) raster::Path {
+    var out = raster::Path.new()
+    let w: f32 = box.right - box.left
+    let h: f32 = box.bottom - box.top
+    match shape {
+        css::Shape.Inset => {
+            let top: f32 = t.resolve_or_zero(shape.top, h)
+            let right: f32 = t.resolve_or_zero(shape.right, w)
+            let bottom: f32 = t.resolve_or_zero(shape.bottom, h)
+            let left: f32 = t.resolve_or_zero(shape.left, w)
+            var round = raster::RoundRect.plain(
+                raster::Rect{
+                    left: box.left + left,
+                    top: box.top + top,
+                    right: math::max(box.right - right, box.left + left),
+                    bottom: math::max(box.bottom - bottom, box.top + top),
+                },
+            )
+            for i in 0..<4 {
+                round.x[i] = t.resolve_or_zero(shape.radii[2 * i], w)
+                round.y[i] = t.resolve_or_zero(shape.radii[2 * i + 1], h)
+            }
+            out->add_round_rect(round.fitted())
+        }
+        css::Shape.Circle => {
+            let x: f32 = t.resolve_or_zero(shape.x, w)
+            let y: f32 = t.resolve_or_zero(shape.y, h)
+            let known: ?f32 = t.resolve(shape.radius, math::sqrt((w * w + h * h) / 2.0))
+            let near_x: f32 = math::min(math::abs(x), math::abs(w - x))
+            let near_y: f32 = math::min(math::abs(y), math::abs(h - y))
+            let far_x: f32 = math::max(math::abs(x), math::abs(w - x))
+            let far_y: f32 = math::max(math::abs(y), math::abs(h - y))
+            let radius: f32
+            if known != null {
+                radius = known
+            } else if shape.extent == css::GradientExtent.FarthestSide {
+                radius = math::max(far_x, far_y)
+            } else {
+                radius = math::min(near_x, near_y)
+            }
+            out->add_ellipse(box.left + x, box.top + y, radius, radius)
+        }
+        css::Shape.Ellipse => {
+            let x: f32 = t.resolve_or_zero(shape.x, w)
+            let y: f32 = t.resolve_or_zero(shape.y, h)
+            let rx: f32 = side_radius(t, shape.radius_x, shape.extent_x, x, w)
+            let ry: f32 = side_radius(t, shape.radius_y, shape.extent_y, y, h)
+            out->add_ellipse(box.left + x, box.top + y, rx, ry)
+        }
+        css::Shape.Polygon => {
+            var i: usize = 0
+            for i + 1 < shape.points.len() {
+                let x: f32 = box.left + t.resolve_or_zero(shape.points[i], w)
+                let y: f32 = box.top + t.resolve_or_zero(shape.points[i + 1], h)
+                if i == 0 {
+                    out->move_to(x, y)
+                } else {
+                    out->line_to(x, y)
+                }
+                i += 2
+            }
+            out->close()
+        }
+        css::Shape.Path => {
+            let data: raster::Path = layout::path_of_data(t.texts[usize(shape.path)])
+            out->add_path(data, raster::Matrix.translation(box.left, box.top))
+        }
+    }
+    return out
+}
+
+fn side_radius(
+    t: css::StyleTables,
+    radius: css::Length,
+    extent: css::GradientExtent,
+    at: f32,
+    size: f32,
+) f32 {
+    let known: ?f32 = t.resolve(radius, size)
+    if known != null {
+        return known
+    }
+    if extent == css::GradientExtent.FarthestSide {
+        return math::max(math::abs(at), math::abs(size - at))
+    }
+    return math::min(math::abs(at), math::abs(size - at))
+}

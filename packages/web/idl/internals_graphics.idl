@@ -1,0 +1,48 @@
+// Chromium has no `FontFaceSet` on its global objects, but `document.fonts` is one: `keep.txt` keeps the interface. What
+// `setlike` stands for is written out.
+partial interface FontFaceSet {
+  readonly attribute unsigned long size;
+  boolean has(FontFace font);
+  any entries();
+  any keys();
+  any values();
+  undefined forEach(any callback, optional any thisArg);
+};
+
+// Chromium has `stretch` instead of `width`.
+partial interface FontFace {
+  attribute CSSOMString stretch;
+};
+
+// What lib/webgl.js, lib/shape.js and lib/audio.js ask of the page.
+partial namespace Internals {
+  // `{ width, height }` of a canvas of either kind.
+  any canvasSize(any canvas);
+  // Gives a box of a WebGL canvas one colour, instead of what was there.
+  undefined glPaint(any canvas, unrestricted double x, unrestricted double y, unrestricted double width, unrestricted double height, unrestricted double r, unrestricted double g, unrestricted double b, unrestricted double a, boolean premultiplied);
+  // Its px as an `ImageData` gives them.
+  any glRead(any canvas, long x, long y, long width, long height);
+  // Calls a function in a task of its own.
+  undefined later(any callback);
+  // The same, when some milliseconds have passed.
+  undefined after(double delay, any callback);
+  // The page's time in milliseconds, which no script can bend.
+  double now();
+  // How many seconds a file of sound lasts, 0 for one that is none.
+  double soundLength(any bytes);
+  // Dispatches an event as the browser's own.
+  undefined dispatch(EventTarget target, any event);
+
+  // What lib/svg.js asks (src/svg_dom.kova).
+  undefined setSvgText(Element element, DOMString name, DOMString? text);
+  any svgBox(Element element);
+  any svgMatrix(Element element, boolean screen);
+  unrestricted double? svgLengthOf(Element element);
+  any svgPointAt(Element element, unrestricted double distance);
+  boolean svgHolds(Element element, unrestricted double x, unrestricted double y, boolean stroke);
+  DOMString? lengthText(DOMString text);
+  unrestricted double? svgLength(Element element, DOMString text, DOMString along);
+  any svgCharacters(Element element);
+  undefined svgSelect(Element element, unsigned long start, unsigned long count);
+  any nodeList(any... nodes);
+};

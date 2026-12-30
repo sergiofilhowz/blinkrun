@@ -1,0 +1,440 @@
+import dom
+import dom::names
+import jsvm
+import std
+
+// `NodeList` and `HTMLCollection`. A live one gathers its nodes again when it is read after a
+// change of the tree.
+
+pub enum CollectionKind implements std::Equality, std::Hash {
+    // The nodes it was made with: `querySelectorAll`.
+    Fixed,
+    ChildNodes,
+    Children,
+    // `name` as written, `other` in lower case for HTML elements; 0 is `*`.
+    TagName,
+    // `name` is the local name, `other` the namespace's address; `ANY_NAME` is `*`.
+    TagNameNs,
+    // `name` holds the whole attribute-like text.
+    ClassName,
+    Named,
+    Images,
+    Links,
+    Scripts,
+    Embeds,
+    Anchors,
+    Empty,
+    Rows,
+    TableBodies,
+    Cells,
+    Areas,
+    // Those of forms.kova, which gathers them.
+    FormElements,
+    FieldsetElements,
+    Options,
+    SelectedOptions,
+    DatalistOptions,
+    Labels,
+    // The controls of a form that go by `name`: a `RadioNodeList`.
+    NamedControls,
+    // The documents' `forms`.
+    Forms,
+    // Several elements that go by one name on the window.
+    WindowNamed,
+}
+
+pub const ANY_NAME: u32 = 0xFFFF_FFFF
+
+pub struct CollectionState {
+    pub kind: CollectionKind,
+    pub root: u32,
+    pub name: u32,
+    pub other: u32,
+    pub items: List<u32>,
+    // The version of the tree that `items` is of; 0 is none.
+    pub version: u64,
+}
+
+struct CollectionKey implements std::Equality, std::Hash {
+    kind: CollectionKind,
+    root: u32,
+    name: u32,
+    other: u32,
+}
+
+pub struct Collections {
+    pub slab: Slab<CollectionState>,
+    // The live ones, so that asking twice gives the same object.
+    known: Map<CollectionKey, u32>,
+}
+
+pub fn Collections.new() Collections {
+    return Collections{ slab: Slab<CollectionState>.new(), known: Map<CollectionKey, u32>.new() }
+}
+
+fn (kind: CollectionKind).collection_class() u32 {
+    match kind {
+        CollectionKind.Fixed, CollectionKind.ChildNodes, CollectionKind.Named => {
+            return CLASS_NODE_LIST
+        }
+        CollectionKind.Labels => return CLASS_NODE_LIST
+        CollectionKind.NamedControls => return CLASS_RADIO_NODE_LIST
+        CollectionKind.FormElements => return CLASS_HTML_FORM_CONTROLS_COLLECTION
+        CollectionKind.Options => return CLASS_HTML_OPTIONS_COLLECTION
+        _ => return CLASS_HTML_COLLECTION
+    }
+}
+
+// The live collection of a kind; its handle.
+pub fn (p: mut Page)->live_list(kind: CollectionKind, root: u32) u32 {
+    return p->live_collection(kind, root, 0, 0)
+}
+
+pub fn (p: mut Page)->live_collection(kind: CollectionKind, root: u32, name: u32, other: u32) u32 {
+    let key = CollectionKey{ kind: kind, root: root, name: name, other: other }
+    let known: ?u32 = p.collections.known.get(key)
+    if known != null {
+        return known
+    }
+    let made: u32 = p.collections.slab->add(
+        kind.collection_class(),
+        CollectionState{
+            kind: kind,
+            root: root,
+            name: name,
+            other: other,
+            items: List<u32>.new(),
+            version: 0,
+        },
+    )
+    p.collections.known->put(key, made)
+    return made
+}
+
+// A `NodeList` of these nodes that never changes.
+pub fn (p: mut Page)->fixed_list(items: own List<u32>) u32 {
+    return p.collections.slab->add(
+        CLASS_NODE_LIST,
+        CollectionState{
+            kind: CollectionKind.Fixed,
+            root: 0,
+            name: 0,
+            other: 0,
+            items: own items,
+            version: 0,
+        },
+    )
+}
+
+pub fn (p: mut Page)->wrap_node_list(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.collections.slab->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->wrap_html_collection(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.collections.slab->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_node_list(handle: u32) {
+    let state: CollectionState = p.collections.slab.at(handle)
+    let key = CollectionKey{
+        kind: state.kind,
+        root: state.root,
+        name: state.name,
+        other: state.other,
+    }
+    if state.kind != CollectionKind.Fixed {
+        p.collections.known->remove(key)
+    }
+    p.collections.slab->remove(handle)
+}
+
+pub fn (p: mut Page)->free_html_collection(handle: u32) {
+    p->free_node_list(handle)
+}
+
+// Brings a collection up to date.
+pub fn (p: mut Page)->refresh_collection(handle: u32) {
+    let state: CollectionState = p.collections.slab.at(handle)
+    var version: u64 = p.dom.version
+    if state.kind == CollectionKind.SelectedOptions {
+        // Options are chosen without the tree.
+        version += p.input.choices
+    }
+    if state.kind == CollectionKind.Fixed || state.version == version {
+        return
+    }
+    var items = List<u32>.new()
+    p.gather(state, mut items)
+    let now: mut CollectionState = mut p.collections.slab->at(handle)
+    now.items = own items
+    now.version = version
+}
+
+fn (p: Page).gather(state: CollectionState, out: mut List<u32>) {
+    let root: u32 = state.root
+    match state.kind {
+        CollectionKind.Fixed, CollectionKind.Empty => {}
+        CollectionKind.ChildNodes => {
+            var at: u32 = p.dom.node(root).first_child
+            for at != 0 {
+                out->push(at)
+                at = p.dom.node(at).next
+            }
+        }
+        CollectionKind.Children => {
+            var at: u32 = p.dom.first_element(root)
+            for at != 0 {
+                out->push(at)
+                at = p.dom.next_element(at)
+            }
+        }
+        CollectionKind.ClassName => p.gather_classes(state, mut out)
+        CollectionKind.Rows, CollectionKind.TableBodies, CollectionKind.Cells => {
+            p.gather_table(state.kind, root, mut out)
+        }
+        CollectionKind.FormElements,
+        CollectionKind.FieldsetElements,
+        CollectionKind.Options,
+        CollectionKind.SelectedOptions,
+        CollectionKind.DatalistOptions,
+        CollectionKind.Labels => p.gather_form_items(state.kind, root, mut out)
+        CollectionKind.NamedControls => {
+            for node in p.named_controls(root, p.dom.atoms.text(state.name)) {
+                out->push(node)
+            }
+        }
+        _ => {
+            var at: u32 = p.dom.next_in_tree(root, root)
+            for at != 0 {
+                if p.dom.is_element(at) && p.collects(state, at) {
+                    out->push(at)
+                }
+                at = p.dom.next_in_tree(at, root)
+            }
+        }
+    }
+}
+
+// Whether a collection of a whole tree takes an element.
+fn (p: Page).collects(state: CollectionState, node: u32) bool {
+    let it: dom::Node = p.dom.node(node)
+    let html: bool = it.namespace == dom::Namespace.Html
+    match state.kind {
+        CollectionKind.TagName => {
+            if state.name == 0 {
+                return true
+            }
+            if it.namespace == dom::Namespace.Html && p.is_html_document(it.document) {
+                return it.name == state.other && !p.dom.qualified.contains(node)
+            }
+            if it.name == state.name {
+                return p.element_prefix(node) == null
+            }
+            return p.has_qualified_name(node, state.name)
+        }
+        CollectionKind.TagNameNs => {
+            if state.name != ANY_NAME && it.name != state.name {
+                return false
+            }
+            if state.other == ANY_NAME {
+                return true
+            }
+            return (p.element_namespace_uri(node) ?? "") == p.dom.atoms.text(state.other)
+        }
+        CollectionKind.WindowNamed => return p.is_named_on_window(node, state.name)
+        CollectionKind.Named => {
+            return html && it.attribute(names::NAME) == p.dom.atoms.text(state.name)
+        }
+        CollectionKind.Images => return html && it.name == names::IMG
+        CollectionKind.Scripts => return html && it.name == names::SCRIPT
+        CollectionKind.Embeds => return html && it.name == names::EMBED
+        CollectionKind.Forms => return html && it.name == names::FORM
+        CollectionKind.Areas => return html && it.name == names::AREA
+        CollectionKind.Links => {
+            let is_link: bool = it.name == names::TAG_A || it.name == names::AREA
+            return html && is_link && it.attribute(names::HREF) != null
+        }
+        CollectionKind.Anchors => {
+            return html && it.name == names::TAG_A && it.attribute(names::NAME) != null
+        }
+        _ => return false
+    }
+}
+
+fn (p: Page).gather_classes(state: CollectionState, out: mut List<u32>) {
+    var wanted = List<u32>.new()
+    for word in ascii_words(p.dom.atoms.text(state.name)) {
+        // A class nobody interned is on no element.
+        let atom: u32 = p.dom.atoms.find(word)
+        if atom == 0 {
+            return
+        }
+        wanted->push(atom)
+    }
+    if wanted.len() == 0 {
+        return
+    }
+    var at: u32 = p.dom.next_in_tree(state.root, state.root)
+    for at != 0 {
+        let it: dom::Node = p.dom.node(at)
+        if it.classes.len() >= wanted.len() {
+            var all = true
+            for class in wanted {
+                if !it.classes.contains(class) {
+                    all = false
+                    break
+                }
+            }
+            if all {
+                out->push(at)
+            }
+        }
+        at = p.dom.next_in_tree(at, state.root)
+    }
+}
+
+fn (p: Page).gather_table(kind: CollectionKind, root: u32, out: mut List<u32>) {
+    var at: u32 = p.dom.first_element(root)
+    if kind == CollectionKind.Cells {
+        for at != 0 {
+            if p.dom.is_html(at, names::TD) || p.dom.is_html(at, names::TH) {
+                out->push(at)
+            }
+            at = p.dom.next_element(at)
+        }
+        return
+    }
+    if kind == CollectionKind.TableBodies {
+        for at != 0 {
+            if p.dom.is_html(at, names::TBODY) {
+                out->push(at)
+            }
+            at = p.dom.next_element(at)
+        }
+        return
+    }
+    if !p.dom.is_html(root, names::TABLE) {
+        p.gather_rows(root, mut out)
+        return
+    }
+    // The rows of the head, then those of the table and its bodies, then those of the foot.
+    for section in [names::THEAD, names::TBODY, names::TFOOT] {
+        at = p.dom.first_element(root)
+        for at != 0 {
+            if section == names::TBODY && p.dom.is_html(at, names::TR) {
+                out->push(at)
+            } else if p.dom.is_html(at, section) {
+                p.gather_rows(at, mut out)
+            }
+            at = p.dom.next_element(at)
+        }
+    }
+}
+
+fn (p: Page).gather_rows(section: u32, out: mut List<u32>) {
+    var at: u32 = p.dom.first_element(section)
+    for at != 0 {
+        if p.dom.is_html(at, names::TR) {
+            out->push(at)
+        }
+        at = p.dom.next_element(at)
+    }
+}
+
+// ---- members ---------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->node_list_length(this: u32) u32 {
+    p->refresh_collection(this)
+    return u32(p.collections.slab.at(this).items.len())
+}
+
+pub fn (p: mut Page)->node_list_item(this: u32, index: u32) dom::NodeId {
+    p->refresh_collection(this)
+    return p.collections.slab.at(this).items.get(usize(index)) ?? 0
+}
+
+pub fn (p: mut Page)->html_collection_length(this: u32) u32 {
+    return p->node_list_length(this)
+}
+
+pub fn (p: mut Page)->html_collection_item(this: u32, index: u32) dom::NodeId {
+    return p->node_list_item(this, index)
+}
+
+// The first element whose id is `name`, or the first HTML element with that name.
+pub fn (p: mut Page)->html_collection_named(this: u32, name: String) dom::NodeId {
+    if name == "" {
+        return 0
+    }
+    let atom: u32 = p.dom.atoms.find(name)
+    p->refresh_collection(this)
+    for node in p.collections.slab.at(this).items {
+        let it: dom::Node = p.dom.node(node)
+        if atom != 0 && it.id == atom {
+            return node
+        }
+        if it.namespace == dom::Namespace.Html && it.attribute(names::NAME) == name {
+            return node
+        }
+    }
+    return 0
+}
+
+pub fn (p: mut Page)->html_collection_named_item(this: u32, name: String) dom::NodeId {
+    return p->html_collection_named(this, name)
+}
+
+pub fn (p: mut Page)->html_collection_names(this: u32) List<String> {
+    p->refresh_collection(this)
+    var out = List<String>.new()
+    for node in p.collections.slab.at(this).items {
+        let it: dom::Node = p.dom.node(node)
+        if it.id != 0 {
+            let id: String = p.dom.atoms.text(it.id)
+            if !out.contains(id) {
+                out->push(id.clone())
+            }
+        }
+        let name: ?String = it.attribute(names::NAME)
+        if name != null && name != "" && it.namespace == dom::Namespace.Html {
+            if !out.contains(name) {
+                out->push(name.clone())
+            }
+        }
+    }
+    return out
+}
+
+// ---- keeping alive -----------------------------------------------------------------------------------
+
+fn (p: Page).mark_collections(marker: mut jsvm::Marker) {
+    for handle in p.collections.slab.handles() {
+        let object: jsvm::Value = p.collections.slab.object(handle)
+        if object.is_undefined() || !marker.is_marked(object) {
+            continue
+        }
+        let state: CollectionState = p.collections.slab.at(handle)
+        if state.root != 0 {
+            p.mark_node(mut marker, state.root)
+        }
+        if state.kind == CollectionKind.Fixed {
+            for node in state.items {
+                p.mark_node(mut marker, node)
+            }
+        }
+    }
+}
+
+fn (p: Page).held_by_collections(out: mut List<u32>) {
+    for handle in p.collections.slab.handles() {
+        let state: CollectionState = p.collections.slab.at(handle)
+        if state.root != 0 {
+            out->push(state.root)
+        }
+        if state.kind == CollectionKind.Fixed {
+            for node in state.items {
+                out->push(node)
+            }
+        }
+    }
+}

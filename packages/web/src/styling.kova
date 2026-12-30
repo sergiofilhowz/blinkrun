@@ -1,0 +1,396 @@
+import css
+import dom
+import dom::names
+import layout
+import std
+
+// Styles and boxes of the page. Both are brought up to date when somebody asks (`ensure_style`,
+// `ensure_layout`): a change costs nothing before.
+//
+// All of it counts in CSS pixels, whatever `options.scale` is: Playwright's `deviceScaleFactor`
+// changes no box of Chromium, only `devicePixelRatio`, media queries of the resolution, the choice
+// of images, and how large the page is painted.
+
+// The style engine, as layout reads it.
+pub struct Styled implements layout::StyleSource {
+    pub engine: css::StyleEngine,
+}
+
+pub fn (s: Styled).style_of(node: dom::NodeId) css::StyleId {
+    return s.engine.style_id(node)
+}
+
+pub fn (s: Styled).pseudo_of(node: dom::NodeId, which: layout::Pseudo) css::StyleId {
+    return s.engine.pseudo_id(node, which.in_css())
+}
+
+// What a `use` shows is a copy with styles of its own.
+pub fn (s: Styled).copy_of(within: u32, user: dom::NodeId) u32 {
+    return s.engine.copy_of(within, user)
+}
+
+pub fn (s: Styled).style_in(copy: u32, node: dom::NodeId) css::StyleId {
+    return s.engine.style_in(copy, node)
+}
+
+pub fn (s: Styled).style(id: css::StyleId) css::Style in s {
+    return s.engine.style_at(id)
+}
+
+pub fn (s: Styled).tables() css::StyleTables in s {
+    return s.engine.tables
+}
+
+// A copy of a page starts without boxes: their fonts have no copy.
+pub struct ViewState implements std::Cleanup, std::Clone {
+    pub boxes: layout::Layout,
+    // What the tree doesn't tell of elements: sizes of pictures, texts of controls, the top layer.
+    // Who changes something here calls `contents_changed`.
+    pub contents: layout::Contents,
+    // The boxes are of an older tree or older styles. `boxes` was told what is new, and does what
+    // that takes.
+    stale: bool,
+    // Counts what made them so, but for changes of the tree: a picture that came, a font, the top
+    // layer.
+    pub changes: u64,
+    // `Sheets.version` when the style engine was told of them.
+    sheets_seen: u32,
+    // Counts updates of the boxes, from 1 on.
+    pub version: u64,
+    // Whether Chromium would make a layout of the next update, and how many such there were. It
+    // makes none of what is only drawn otherwise, nor of a transform that comes or goes where a
+    // stacking context stays.
+    may_move: bool,
+    placed: u64,
+    // Counts everything that moves a box in the window: layouts and scrolling.
+    moves: u64,
+    // The size of the window changed since the last frame.
+    resized: bool,
+    // Set while the document is laid out for paper.
+    on_screen: ?OnScreen,
+    layers: Layers,
+    // `boxes.version` when those were told who follow the places of boxes.
+    boxes_seen: u64,
+    // What boxes with `position: fixed` stand in, where that isn't the viewport: 0 by 0 for that.
+    fixed_in: Size,
+}
+
+pub fn (_: ViewState).clone() ViewState {
+    return ViewState.new()
+}
+
+pub fn (_: mut ViewState)->cleanup() {}
+
+pub fn ViewState.new() ViewState {
+    return ViewState{
+        boxes: layout::Layout.new(),
+        contents: layout::Contents.new(),
+        stale: true,
+        changes: 0,
+        sheets_seen: 0xFFFF_FFFF,
+        version: 0,
+        may_move: true,
+        placed: 0,
+        moves: 0,
+        resized: false,
+        on_screen: null,
+        layers: Layers.new(),
+        boxes_seen: 0,
+        fixed_in: Size{ width: 0.0, height: 0.0 },
+    }
+}
+
+// What media queries and viewport units are of.
+fn (o: TabOptions).environment() css::Environment {
+    var it: css::Environment = css::Environment.desktop(
+        f32(o.viewport.width),
+        f32(o.viewport.height),
+        f32(o.scale),
+    )
+    it.screen_width = f32(o.screen.width)
+    it.screen_height = f32(o.screen.height)
+    it.dark = o.media.color_scheme == ColorScheme.Dark
+    it.reduced_motion = o.media.reduced_motion
+    it.forced_colors = o.media.forced_colors
+    it.more_contrast = o.media.contrast == Contrast.More
+    it.less_contrast = o.media.contrast == Contrast.Less
+    it.print = o.media.print
+    it.scripting = o.scripts
+    // Where touch is emulated there is no mouse to Chromium's media queries; a `mobile` page alone
+    // has one.
+    if o.touch {
+        it.any_touch = true
+        it.hover = false
+        it.fine_pointer = false
+    }
+    return it
+}
+
+pub fn (p: mut Page)->ensure_style() {
+    // Media rules and `vw` ask for the size of a frame.
+    p->fit_to_owner()
+    p->renew_style()
+    // Styles that ask for the size of a container need the boxes first.
+    if p.view.stale && p.styled.engine.asks_sizes() {
+        p->renew_layout()
+    }
+}
+
+fn (p: mut Page)->renew_style() {
+    if p.view.sheets_seen != p.sheets.version {
+        p.view.sheets_seen = p.sheets.version
+        p->order_sheets()
+    }
+    p.styled.engine->set_environment(p.media_environment())
+    if !p.styled.engine.motions.is_empty() {
+        p->follow_clock()
+    }
+    p->update_styles()
+    p->fonts_follow_styles()
+    p->load_style_images()
+    if p.styled.engine.changes.len() > 0 {
+        for i in 0..<p.styled.engine.changes.len() {
+            let before: css::StyleId = p.styled.engine.changes[i].before
+            let after: css::StyleId = p.styled.engine.changes[i].after
+            if p.view.may_move || p.styled.engine->lays_out(before, after) {
+                p.view.may_move = true
+                break
+            }
+        }
+        p.view.boxes->styles_changed(p.styled.engine.changes)
+        p.view.stale = true
+        p.styled.engine.changes->clear()
+    }
+}
+
+pub fn (p: mut Page)->ensure_layout() {
+    p->fit_to_owner()
+    p->renew_style()
+    if p.view.stale {
+        p->renew_layout()
+        p->judge_focus()
+    }
+}
+
+fn (p: mut Page)->renew_layout() {
+    p->hold_anchors()
+    // Container queries ask for the size of boxes that depend on their answers: a second pass
+    // settles all but pages that are in a circle with themselves.
+    for _ in 0..<3 {
+        p->lay_out()
+        let came: bool = p->load_wanted_faces()
+        let told: bool = p.view.boxes.version != p.view.boxes_seen && p->tell_containers()
+        if !told && !came {
+            break
+        }
+        p->renew_style()
+        if !p.view.stale {
+            break
+        }
+    }
+    p.view.layers.fresh = false
+    // What shows only another colour or opacity moves nothing.
+    if p.view.boxes.version != p.view.boxes_seen {
+        p.view.boxes_seen = p.view.boxes.version
+        p.view.moves += 1
+        p->scale_phone_page()
+        p->place_fixed_boxes()
+        p->clamp_scrolls()
+        p->follow_anchors()
+    }
+    p->fit_children()
+}
+
+fn (p: mut Page)->lay_out() {
+    p.view.contents.top_layer = p.top_layer.clone()
+    var fonts: layout::Fonts = p->take_measures()
+    p.view.boxes->update(
+        p.dom,
+        p.document,
+        p.styled,
+        p.view.contents,
+        mut fonts,
+        f32(p.options.viewport.width),
+        f32(p.options.viewport.height),
+    )
+    p->give_measures(own fonts)
+    p.view.stale = false
+    if p.view.may_move {
+        p.view.may_move = false
+        p.view.placed += 1
+    }
+    p.view.version += 1
+}
+
+// Boxes have to be brought up to date: the tree changed, or what a box shows.
+pub fn (p: mut Page)->boxes_changed() {
+    p.view.stale = true
+    p.view.may_move = true
+    p.view.changes += 1
+    p->boxes_may_change()
+}
+
+// `view.contents` says something else of an element.
+fn (p: mut Page)->contents_changed(node: u32) {
+    p.view.boxes->contents_changed(node)
+    if p.is_in_page(node) {
+        p->boxes_changed()
+    }
+}
+
+// Styles may change boxes: who hears of that without asking finds out in the next frame.
+fn (p: mut Page)->boxes_may_change() {
+    p.input.mouse.may_change = true
+    if p.watches_boxes() || p.input.mouse.is_known {
+        p.frames.wanted = true
+    }
+}
+
+// Whether anybody hears of boxes that change without asking.
+fn (p: Page).watches_boxes() bool {
+    return (
+        p.children.len() > 0
+        || p.sizes.watched > 0
+        || p.sights.watched > 0
+        || p.graphics.images.far.len() > 0
+        || p.objects.boxless.len() > 0
+        || p.hears_anchors()
+    )
+}
+
+// Tells the style engine the sizes of size containers; whether one is another than before.
+fn (p: mut Page)->tell_containers() bool {
+    var changed = false
+    for b in 1..<p.view.boxes.tree.boxes.len() {
+        let it: layout::BoxNode = p.view.boxes.tree.boxes[b]
+        if it.kind == layout::BoxKind.Free || it.part != layout::Part.Main {
+            continue
+        }
+        let s: layout::BoxStyle = p.view.boxes.tree.style(u32(b))
+        if s.container_type == css::ContainerType.Normal {
+            continue
+        }
+        let g: layout::Geometry = p.view.boxes.work.geo[b]
+        let vertical: bool = layout::is_vertical(s.wd)
+        let whole: bool = s.container_type == css::ContainerType.Size
+        let size = css::ContainerSize{
+            width: layout::px_of(g.w - g.border[1] - g.border[3] - g.padding[1] - g.padding[3]),
+            height: layout::px_of(g.h - g.border[0] - g.border[2] - g.padding[0] - g.padding[2]),
+            inline_known: true,
+            block_known: whole,
+            vertical: vertical,
+        }
+        if p.styled.engine.containers.get(it.node) != size {
+            p.styled.engine.containers->put(it.node, size)
+            changed = true
+        }
+    }
+    return changed
+}
+
+// ---- which changes of the tree change boxes --------------------------------------------------------------------------------
+
+fn (p: Page).is_filled_text(node: u32) bool {
+    return p.dom.is_text(node) && p.dom.node(node).data != ""
+}
+
+// Nodes below `parent` came, went or changed their text; with `moves` that is known to move boxes.
+fn (p: mut Page)->boxes_follow_children(parent: u32, moves: bool) {
+    if !p.is_in_page(parent) {
+        return
+    }
+    let it: dom::Node = p.dom.node(parent)
+    if it.namespace == dom::Namespace.Html {
+        if (
+            it.name == names::HEAD
+            || it.name == names::SCRIPT
+            || it.name == names::STYLE
+            || it.name == names::TITLE
+        ) {
+            return
+        }
+    }
+    p.view.may_move = p.view.may_move || moves
+    if !p.view.stale {
+        p.view.stale = true
+        p.view.changes += 1
+    }
+    p->boxes_may_change()
+}
+
+// Attributes that boxes read themselves; the others reach them through styles.
+fn (p: mut Page)->boxes_follow_attribute(node: u32, name: u32) {
+    p->boxes_may_change()
+    if name == names::STYLE && (p.dom.attribute(node, name) ?? "").contains("url(") {
+        p.frames.wanted = true
+    }
+    if name == names::CLASS || name == names::STYLE || name == names::ID || p.view.stale {
+        return
+    }
+    if !p.is_in_page(node) {
+        return
+    }
+    let it: dom::Node = p.dom.node(node)
+    if it.namespace == dom::Namespace.Svg {
+        p->boxes_changed()
+        return
+    }
+    if it.namespace != dom::Namespace.Html {
+        return
+    }
+    match it.name {
+        TAG_IMG,
+        TAG_INPUT,
+        TAG_TEXTAREA,
+        TAG_SELECT,
+        TAG_OPTION,
+        TAG_OPTGROUP,
+        TAG_CANVAS,
+        TAG_VIDEO,
+        TAG_AUDIO,
+        TAG_IFRAME,
+        TAG_OBJECT,
+        TAG_EMBED,
+        TAG_DETAILS,
+        TAG_TD,
+        TAG_TH,
+        TAG_COL,
+        TAG_COLGROUP,
+        TAG_OL,
+        TAG_LI,
+        TAG_PROGRESS,
+        TAG_METER => p->boxes_changed()
+        _ => {}
+    }
+}
+
+// ---- frames -----------------------------------------------------------------------------------------------------------------
+
+// A frame that a script of another realm looks into, or that runs: its size may wait for the layout
+// of its parent.
+fn (p: mut Page)->fit_to_owner() {
+    if p.above.len() == 0 || p.above[0].departed {
+        return
+    }
+    let owner: u32 = p.above[0].owner
+    p.shared->lend(mut p.above[0].tab.page)
+    p.above[0].tab.page->ensure_layout()
+    let size: Size = p.above[0].tab.page.frame_size(owner)
+    p.shared->lend(mut p.above[0].tab.page)
+    if p.options.viewport != size {
+        p.options.viewport = size
+        p->viewport_changed()
+    }
+}
+
+// Gives each child frame the size of its element's content box.
+fn (p: mut Page)->fit_children() {
+    for i in 0..<p.children.len() {
+        let size: Size = p.frame_size(p.children[i].owner)
+        let child: mut Page = mut p.children[i].tab.page
+        if child.options.viewport != size {
+            child.options.viewport = size
+            child->viewport_changed()
+        }
+    }
+}

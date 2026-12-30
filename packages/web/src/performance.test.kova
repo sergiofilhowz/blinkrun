@@ -1,0 +1,165 @@
+import jsvm
+import net::headers
+import std::testing
+
+fn (s: mut Stage)->names_of(list: jsvm::Value) String {
+    let length: String = s->shown(list, "length")
+    var out = ""
+    for i in 0..<(usize.parse(length) ?? 0) {
+        out->append(s->shown(s->get(list, "${i}"), "name"))
+        out->push(' ')
+    }
+    return out
+}
+
+test "marks and measures" {
+    var s = Stage.at("http://localhost:5200/")
+    let performance: jsvm::Value = s->global("performance")
+    let a: jsvm::Value = s->text("a")
+    let m: jsvm::Value = s->text("m")
+    let five: jsvm::Value = jsvm::Value.number(5.0)
+    let nine: jsvm::Value = jsvm::Value.number(9.0)
+    let at_nine: jsvm::Value = s->object(["startTime"], [nine])
+    let at_five: jsvm::Value = s->object(["startTime", "detail"], [five, a])
+    let late: jsvm::Value = s->call(performance, "mark", [m, at_nine])
+    let mark: jsvm::Value = s->call(performance, "mark", [a, at_five])
+    testing::expect(s->shown(late, "startTime") == "9" && s->shown(late, "detail") == "null")
+    testing::expect(s->shown(mark, "entryType") == "mark" && s->shown(mark, "detail") == "a")
+    let span: jsvm::Value = s->object(["start", "duration"], [a, nine])
+    let measure: jsvm::Value = s->call(performance, "measure", [m, span])
+    testing::expect(s->shown(measure, "startTime") == "5" && s->shown(measure, "duration") == "9")
+    let kind: jsvm::Value = s->text("mark")
+    let marks: jsvm::Value = s->call(performance, "getEntriesByType", [kind])
+    testing::expect(s->names_of(marks) == "a m ")
+    testing::expect(
+        s->names_of(s->call(performance, "getEntries", []))
+        == "http://localhost:5200/ visible a m m ",
+    )
+    testing::expect(s->get(marks, "0") == mark)
+    s->call(performance, "clearMarks", [a])
+    testing::expect(s->names_of(s->call(performance, "getEntriesByType", [kind])) == "m ")
+    let none: jsvm::Value = s->text("zz")
+    testing::expect(
+        s->show(s->call(performance, "measure", [m, none]))
+        == "SyntaxError: Failed to execute 'measure' on 'Performance': The mark 'zz' does not exist.",
+    )
+    let reserved: jsvm::Value = s->text("fetchStart")
+    testing::expect(
+        s->show(s->call(performance, "mark", [reserved]))
+        == "SyntaxError: Failed to execute 'mark' on 'Performance': 'fetchStart' is part of the PerformanceTiming interface, and cannot be used as a mark name.",
+    )
+    let json: jsvm::Value = s->call(mark, "toJSON", [])
+    testing::expect(s->shown(json, "name") == "a" && s->shown(json, "duration") == "0")
+}
+
+test "observers get entries in a task" {
+    var s = Stage.at("http://localhost:5200/")
+    let performance: jsvm::Value = s->global("performance")
+    let hearer: jsvm::Value = s->hearer()
+    let a: jsvm::Value = s->text("a")
+    s->call(performance, "mark", [a])
+    let observer: jsvm::Value = s->make("PerformanceObserver", [hearer])
+    let kind: jsvm::Value = s->text("mark")
+    let init: jsvm::Value = s->object(["type", "buffered"], [kind, jsvm::TRUE])
+    s->call(observer, "observe", [init])
+    let b: jsvm::Value = s->text("b")
+    s->call(performance, "mark", [b])
+    s->settle()
+    let heard: List<jsvm::Value> = s->heard()
+    testing::expect(heard.len() == 1)
+    testing::expect(s->names_of(s->call(heard[0], "getEntries", [])) == "a b ")
+    s->call(observer, "disconnect", [])
+    s->call(performance, "mark", [b])
+    s->settle()
+    testing::expect(s->heard().len() == 0)
+    let empty: jsvm::Value = s->object([], [])
+    testing::expect(
+        s->show(s->call(observer, "observe", [empty]))
+        == "Failed to execute 'observe' on 'PerformanceObserver': An observe() call must include either entryTypes or type arguments.",
+    )
+}
+
+test "requests leave entries" {
+    var s = Stage.at("http://localhost:5200/")
+    let performance: jsvm::Value = s->global("performance")
+    let address: jsvm::Value = s->text("/data.json#x")
+    s->run("fetch", [address])
+    let id: u32 = s->asked()[0].id
+    let length = headers::Header{ name: "Content-Length", value: "3" }
+    s->answers(id, 200, [length])
+    s->sends(id, "abc")
+    s->ends(id)
+    let kind: jsvm::Value = s->text("resource")
+    let list: jsvm::Value = s->call(performance, "getEntriesByType", [kind])
+    testing::expect(s->names_of(list) == "http://localhost:5200/data.json#x ")
+    let entry: jsvm::Value = s->get(list, "0")
+    testing::expect(s->shown(entry, "initiatorType") == "fetch")
+    testing::expect(s->shown(entry, "transferSize") == "303")
+    testing::expect(s->shown(entry, "decodedBodySize") == "3")
+    testing::expect(s->shown(entry, "responseStatus") == "200")
+}
+
+test "the first paint is told when somebody looks, or in a frame while an observer waits" {
+    var s = Street.open()
+    s->run(0, "document.body.innerHTML = '<script></script> '")
+    testing::expect(s->run(0, "performance.getEntriesByType('paint').length") == "0")
+    s->run(
+        0,
+        "var seen = []; new PerformanceObserver((l) => seen.push(...l.getEntries().map((e) => e.name))).observe({ type: 'paint' })",
+    )
+    s->run(0, "document.body.append('x')")
+    s->draw()
+    testing::expect(s->run(0, "seen") == "first-paint,first-contentful-paint")
+    testing::expect(s->run(0, "performance.getEntriesByType('paint').length") == "2")
+    s->run(0, "document.body.append('y')")
+    s->draw()
+    testing::expect(s->run(0, "seen.length") == "2")
+}
+
+// A frame of the first tab, and what comes of it.
+fn (s: mut Street)->draw() {
+    s->lend(0)
+    s.tabs[0]->render(s.now)
+    s->lend(0)
+    s->settle()
+}
+
+test "without room the page is told, and can make some" {
+    var s = Stage.at("http://localhost:5200/")
+    let performance: jsvm::Value = s->global("performance")
+    let kind: jsvm::Value = s->text("resource")
+    s->call(performance, "setResourceTimingBufferSize", [jsvm::Value.number(1.0)])
+    for path in ["/a", "/b"] {
+        s->loads(path)
+    }
+    // Nobody listens: what has no room is gone.
+    let first: String = s->names_of(s->call(performance, "getEntriesByType", [kind]))
+    testing::expect(first == "http://localhost:5200/a ")
+    s->listen(performance, "resourcetimingbufferfull")
+    testing::expect(s->heard().len() == 0)
+    s->loads("/c")
+    testing::expect(s->heard().len() == 1)
+    // The page made no room for it.
+    s->call(performance, "setResourceTimingBufferSize", [jsvm::Value.number(9.0)])
+    testing::expect(
+        s->names_of(s->call(performance, "getEntriesByType", [kind])) == "http://localhost:5200/a ",
+    )
+    s->loads("/d")
+    testing::expect(s->heard().len() == 0)
+    testing::expect(
+        s->names_of(s->call(performance, "getEntriesByType", [kind]))
+        == "http://localhost:5200/a http://localhost:5200/d ",
+    )
+}
+
+// A request that is answered at once.
+fn (s: mut Stage)->loads(path: String) {
+    let x: jsvm::Value = s->make("XMLHttpRequest", [])
+    let get: jsvm::Value = s->text("GET")
+    let address: jsvm::Value = s->text(path)
+    s->call(x, "open", [get, address])
+    s->call(x, "send", [])
+    let id: u32 = s->asked()[0].id
+    s->answers(id, 200, [])
+    s->ends(id)
+}

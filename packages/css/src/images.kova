@@ -1,0 +1,407 @@
+// Images as values: addresses, gradients, `image-set()` and `cross-fade()`. A gradient is a
+// function whose list holds its prelude (direction, shape, colour space), if there is one, then the
+// stops: a colour with up to two places, or a place alone.
+
+fn is_gradient(name: u16) bool {
+    match name {
+        KW_LINEAR_GRADIENT,
+        KW_REPEATING_LINEAR_GRADIENT,
+        KW_RADIAL_GRADIENT,
+        KW_REPEATING_RADIAL_GRADIENT,
+        KW_CONIC_GRADIENT,
+        KW_REPEATING_CONIC_GRADIENT,
+        KW_WEBKIT_LINEAR_GRADIENT,
+        KW_WEBKIT_REPEATING_LINEAR_GRADIENT => return true
+        _ => return false
+    }
+}
+
+fn (r: mut Reader)->image(t: mut StyleTables) ?Value {
+    if r.s.kind == Token.Url {
+        return r->url(mut t)
+    }
+    let name: u16 = r.function_name()
+    match name {
+        KW_URL => return r->url(mut t)
+        KW_LINEAR_GRADIENT, KW_REPEATING_LINEAR_GRADIENT => return r->linear_gradient(mut t, name)
+        KW_WEBKIT_LINEAR_GRADIENT, KW_WEBKIT_REPEATING_LINEAR_GRADIENT => {
+            return r->linear_gradient(mut t, name)
+        }
+        KW_RADIAL_GRADIENT, KW_REPEATING_RADIAL_GRADIENT => return r->radial_gradient(mut t, name)
+        KW_CONIC_GRADIENT, KW_REPEATING_CONIC_GRADIENT => return r->conic_gradient(mut t, name)
+        KW_IMAGE_SET, KW_WEBKIT_IMAGE_SET => return r->image_set(mut t)
+        KW_CROSS_FADE, KW_WEBKIT_CROSS_FADE => return r->cross_fade(mut t, name)
+        _ => return null
+    }
+}
+
+fn (r: mut Reader)->linear_gradient(t: mut StyleTables, name: u16) ?Value {
+    let is_old: bool = (
+        name == KW_WEBKIT_LINEAR_GRADIENT || name == KW_WEBKIT_REPEATING_LINEAR_GRADIENT
+    )
+    r.s->next()
+    var prelude = List<Value>.new()
+    var space: ?Value = null
+    if r.word() == KW_IN {
+        space = r->interpolation(mut t)
+        if space == null {
+            return null
+        }
+    }
+    if r->take_word(KW_TO) || (is_old && r.word() != 0 && !is_color_keyword(r.word())) {
+        let sides: ?Value = r->any_order(mut t, 0, [KW_LEFT, KW_RIGHT, 0, KW_TOP, KW_BOTTOM])
+        if sides == null {
+            return null
+        }
+        if !is_old {
+            prelude->push(word(KW_TO))
+        }
+        prelude->push(sides)
+    } else {
+        let angle: ?Value = r->typed(mut t, TAKES_ANGLE | TAKES_ZERO_ANGLE)
+        if angle != null {
+            prelude->push(angle)
+        }
+    }
+    if space == null && r.word() == KW_IN {
+        space = r->interpolation(mut t)
+        if space == null {
+            return null
+        }
+    }
+    // `to bottom` is the default.
+    if prelude.len() == 2 && prelude[1].is_keyword(KW_BOTTOM) {
+        prelude->clear()
+        return r->gradient(mut t, name, prelude, space, false, true)
+    }
+    return r->gradient(mut t, name, prelude, space, false, false)
+}
+
+// The rest of a gradient after its prelude, whose comma must stand when something was in it.
+fn (r: mut Reader)->gradient(
+    t: mut StyleTables,
+    name: u16,
+    given: List<Value>,
+    space: ?Value,
+    turns: bool,
+    had_prelude: bool,
+) ?Value {
+    var prelude: List<Value> = given.clone()
+    if space != null {
+        prelude->push(space)
+    }
+    if (had_prelude || prelude.len() > 0) && !r->take_comma() {
+        return null
+    }
+    let types: u32
+    if turns {
+        types = TAKES_ANGLE | TAKES_PERCENT | TAKES_ZERO_ANGLE
+    } else {
+        types = TAKES_LENGTH_PERCENT
+    }
+    var items = List<Value>.new()
+    if prelude.len() > 0 {
+        items->push(t->spaced(prelude))
+    }
+    let first: usize = items.len()
+    var colors: u32 = 0
+    var after_hint = true
+    for {
+        let hint: ?Value = r->typed(mut t, types)
+        if hint != null && (r.s.kind == Token.Comma || r.s.kind == Token.CloseParen) {
+            // A place between two colours
+            if after_hint {
+                return null
+            }
+            items->push(hint)
+            after_hint = true
+        } else {
+            let color: ?Value = r->color(mut t)
+            if color == null {
+                return null
+            }
+            var parts: List<Value> = List<Value>.from([color])
+            if hint != null {
+                parts->push(hint)
+            }
+            for parts.len() < 3 && !r.ends() {
+                let place: ?Value = r->typed(mut t, types)
+                if place == null {
+                    return null
+                }
+                parts->push(place)
+            }
+            colors += 1
+            after_hint = false
+            if parts.len() == 3 {
+                // Two places make two stops.
+                items->push(t->spaced(List<Value>.from([color, parts[1]])))
+                items->push(t->spaced(List<Value>.from([color, parts[2]])))
+            } else {
+                items->push(t->single_or_spaced(parts))
+            }
+        }
+        if !r->take_comma() {
+            break
+        }
+    }
+    if (
+        after_hint
+        || items.len() == first
+        || (colors < 2 && !t.single_stop(items, first))
+        || !r->close()
+    ) {
+        return null
+    }
+    let is_old: bool = (
+        name == KW_WEBKIT_LINEAR_GRADIENT || name == KW_WEBKIT_REPEATING_LINEAR_GRADIENT
+    )
+    if is_old && first == 0 {
+        // The old ones say where they begin.
+        items->insert_at(0, t->spaced([word(KW_TOP)]))
+    }
+    return t->call(name, items)
+}
+
+// One stop makes a gradient too, since CSS Images 4.
+fn (_: StyleTables).single_stop(items: List<Value>, first: usize) bool {
+    return items.len() == first + 1 || items.len() == first + 2
+}
+
+fn (r: mut Reader)->radial_gradient(t: mut StyleTables, name: u16) ?Value {
+    r.s->next()
+    var shape: u16 = 0
+    var size: ?Value = null
+    var place: ?Value = null
+    var space: ?Value = null
+    var had_prelude = false
+    for {
+        let id: u16 = r.word()
+        match id {
+            KW_CIRCLE, KW_ELLIPSE => {
+                if shape != 0 {
+                    return null
+                }
+                shape = id
+                r.s->next()
+            }
+            KW_CLOSEST_SIDE, KW_CLOSEST_CORNER, KW_FARTHEST_SIDE, KW_FARTHEST_CORNER => {
+                if size != null {
+                    return null
+                }
+                size = word(id)
+                r.s->next()
+            }
+            KW_IN => {
+                space = r->interpolation(mut t)
+                if space == null {
+                    return null
+                }
+            }
+            KW_AT => {
+                r.s->next()
+                place = r->position(mut t)
+                if place == null {
+                    return null
+                }
+            }
+            _ => {
+                let one: ?Value = r->typed(mut t, TAKES_LENGTH_PERCENT | TAKES_NO_NEGATIVE)
+                if one == null {
+                    break
+                }
+                if size != null {
+                    return null
+                }
+                let other: ?Value = r->typed(mut t, TAKES_LENGTH_PERCENT | TAKES_NO_NEGATIVE)
+                if other == null {
+                    size = one
+                } else {
+                    size = t->spaced([one, other])
+                }
+            }
+        }
+        had_prelude = true
+    }
+    // One length is a circle's radius, two are an ellipse's.
+    if size != null && size.keyword() == 0 {
+        match size {
+            Value.List => {
+                if shape == KW_CIRCLE {
+                    return null
+                }
+                shape = 0
+            }
+            _ => {
+                if shape == KW_ELLIPSE || size.has_percent_of(t) {
+                    return null
+                }
+                shape = 0
+            }
+        }
+    }
+    var prelude = List<Value>.new()
+    if shape == KW_CIRCLE {
+        prelude->push(word(shape))
+    }
+    if size != null && !size.is_keyword(KW_FARTHEST_CORNER) {
+        prelude->push(size)
+    }
+    if place != null && !t.is_centered(place) {
+        prelude->push(word(KW_AT))
+        prelude->push(place)
+    }
+    return r->gradient(mut t, name, prelude, space, false, had_prelude)
+}
+
+fn (v: Value).has_percent_of(t: StyleTables) bool {
+    match t.measure_of(v) {
+        Measure.Percent, Measure.LengthPercent => return true
+        _ => return false
+    }
+}
+
+fn (t: StyleTables).is_centered(place: Value) bool {
+    for item in t.items_of(place) {
+        if !item.is_keyword(KW_CENTER) && item != (Value.Percent{ v: 50.0 }) {
+            return false
+        }
+    }
+    return true
+}
+
+fn (r: mut Reader)->conic_gradient(t: mut StyleTables, name: u16) ?Value {
+    r.s->next()
+    var angle: ?Value = null
+    var place: ?Value = null
+    var space: ?Value = null
+    var had_prelude = false
+    for {
+        match r.word() {
+            KW_FROM => {
+                r.s->next()
+                angle = r->typed(mut t, TAKES_ANGLE | TAKES_ZERO_ANGLE)
+                if angle == null {
+                    return null
+                }
+            }
+            KW_AT => {
+                r.s->next()
+                place = r->position(mut t)
+                if place == null {
+                    return null
+                }
+            }
+            KW_IN => {
+                space = r->interpolation(mut t)
+                if space == null {
+                    return null
+                }
+            }
+            _ => break
+        }
+        had_prelude = true
+    }
+    var prelude = List<Value>.new()
+    if angle != null && (angle.is_math() || angle.amount() != 0.0) {
+        prelude->push(word(KW_FROM))
+        prelude->push(angle)
+    }
+    if place != null && !t.is_centered(place) {
+        prelude->push(word(KW_AT))
+        prelude->push(place)
+    }
+    return r->gradient(mut t, name, prelude, space, true, had_prelude)
+}
+
+fn (r: mut Reader)->image_set(t: mut StyleTables) ?Value {
+    r.s->next()
+    var items = List<Value>.new()
+    for {
+        let image: ?Value
+        if r.s.kind == Token.Text {
+            image = t->url(r.s.name())
+            r.s->next()
+        } else {
+            image = r->image(mut t)
+        }
+        if image == null {
+            return null
+        }
+        var density: ?Value = null
+        var kind: ?Value = null
+        for !r.ends() {
+            if r.function_name() == KW_TYPE {
+                r.s->next()
+                if r.s.kind != Token.Text {
+                    return null
+                }
+                kind = t->call(KW_TYPE, [r->take_text(mut t)])
+                if !r->close() {
+                    return null
+                }
+            } else if r.s.kind == Token.Dimension {
+                let unit: u8 = find_unit(r.s.name())
+                if unit == 0 || unit_measure(unit) != Measure.Resolution || r.s.number < 0.0 {
+                    return null
+                }
+                density = Value.Dimension{ v: r.s.number, unit: unit }
+                r.s->next()
+            } else if r.s.kind == Token.Function && is_math_name(find_keyword(r.s.name())) {
+                let term: ?Term = r->math(mut t)
+                if term == null || term.measure != Measure.Resolution {
+                    return null
+                }
+                density = term.v
+            } else {
+                return null
+            }
+        }
+        var parts: List<Value> = List<Value>.from([
+            image,
+            density ?? Value.Dimension{ v: 1.0, unit: U_X },
+        ])
+        if kind != null {
+            parts->push(kind)
+        }
+        items->push(t->spaced(parts))
+        if !r->take_comma() {
+            break
+        }
+    }
+    if !r->close() {
+        return null
+    }
+    return t->call(KW_IMAGE_SET, items)
+}
+
+fn (r: mut Reader)->cross_fade(t: mut StyleTables, name: u16) ?Value {
+    r.s->next()
+    if name == KW_CROSS_FADE {
+        return null
+    }
+    var items = List<Value>.new()
+    for _ in 0..<2 {
+        if r->take_word(KW_NONE) {
+            items->push(word(KW_NONE))
+        } else {
+            let image: ?Value = r->image(mut t)
+            if image == null {
+                return null
+            }
+            items->push(image)
+        }
+        if !r->take_comma() {
+            return null
+        }
+    }
+    let share: ?Value = r->typed(mut t, TAKES_NUMBER | TAKES_PERCENT)
+    if share == null || !r->close() {
+        return null
+    }
+    match share {
+        Value.Percent => items->push(Value.Number{ v: bounded(share.v / 100.0, 0.0, 1.0) })
+        _ => items->push(Value.Number{ v: bounded(share.amount(), 0.0, 1.0) })
+    }
+    return t->call(name, items)
+}

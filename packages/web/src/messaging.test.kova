@@ -1,0 +1,175 @@
+import jsvm
+import net::url
+import std::testing
+
+test "the ends of a channel" {
+    var s = Stage.at("http://localhost:5200/")
+    let channel: jsvm::Value = s->make("MessageChannel", [])
+    let one: jsvm::Value = s->get(channel, "port1")
+    let two: jsvm::Value = s->get(channel, "port2")
+    let word: jsvm::Value = s->text("first")
+    s->call(one, "postMessage", [word])
+    s->listen(two, "message")
+    // An end that nobody started keeps its messages.
+    testing::expect(s->heard().len() == 0)
+    s->call(two, "start", [])
+    s->call(one, "postMessage", [jsvm::Value.int(2)])
+    let heard: List<jsvm::Value> = s->heard()
+    testing::expect(heard.len() == 2)
+    testing::expect(s->shown(heard[0], "data") == "first")
+    testing::expect(s->shown(heard[1], "data") == "2")
+    testing::expect(s->shown(heard[0], "origin") == "")
+    testing::expect(s->get(heard[0], "source") == jsvm::NULL)
+    testing::expect(s->get(heard[0], "target") == two)
+    // What was sent before the end closed still arrives.
+    s->call(one, "postMessage", [jsvm::Value.int(3)])
+    s->call(one, "close", [])
+    s->call(one, "postMessage", [jsvm::Value.int(4)])
+    let last: List<jsvm::Value> = s->heard()
+    testing::expect(last.len() == 1)
+    testing::expect(s->shown(last[0], "data") == "3")
+}
+
+test "an end travels through another channel" {
+    var s = Stage.at("http://localhost:5200/")
+    let channel: jsvm::Value = s->make("MessageChannel", [])
+    let one: jsvm::Value = s->get(channel, "port1")
+    let two: jsvm::Value = s->get(channel, "port2")
+    let other: jsvm::Value = s->make("MessageChannel", [])
+    let near: jsvm::Value = s->get(other, "port1")
+    let far: jsvm::Value = s->get(other, "port2")
+    s->call(near, "postMessage", [jsvm::Value.int(5)])
+    // Without the library no array has an iterator, so this is the form with options.
+    let array: jsvm::Value = s.tab.vm->array([far])
+    let list: jsvm::Value = s->object(["transfer"], [array])
+    let sent: jsvm::Value = s->call(one, "postMessage", [far, list])
+    testing::expect(s->show(sent) == "undefined")
+    s->call(near, "postMessage", [jsvm::Value.int(6)])
+    s->listen(two, "message")
+    s->call(two, "start", [])
+    let heard: List<jsvm::Value> = s->heard()
+    testing::expect(heard.len() == 1)
+    let arrived: jsvm::Value = s->get(heard[0], "data")
+    testing::expect(arrived != far)
+    let ports: jsvm::Value = s->get(heard[0], "ports")
+    testing::expect(s.tab.vm.element(ports, 0) == arrived)
+    testing::expect(s->get(heard[0], "ports") == ports)
+    s->listen(arrived, "message")
+    s->call(arrived, "start", [])
+    let through: List<jsvm::Value> = s->heard()
+    testing::expect(through.len() == 2)
+    testing::expect(s->shown(through[1], "data") == "6")
+    let alone: jsvm::Value = s.tab.vm->array([one])
+    let itself: jsvm::Value = s->object(["transfer"], [alone])
+    let failed: jsvm::Value = s->call(one, "postMessage", [jsvm::NULL, itself])
+    testing::expect(
+        s->show(failed)
+        == "DataCloneError: Failed to execute 'postMessage' on 'MessagePort': Port at index 0 contains the source port.",
+    )
+}
+
+test "messages of the window" {
+    var s = Stage.at("http://localhost:5200/a/b")
+    let global: jsvm::Value = s.tab.page.realm.global
+    s->listen(global, "message")
+    let star: jsvm::Value = s->text("*")
+    s->run("postMessage", [jsvm::Value.int(1), star])
+    let elsewhere: jsvm::Value = s->text("https://example.com/")
+    s->run("postMessage", [jsvm::Value.int(2), elsewhere])
+    let here: jsvm::Value = s->text("http://localhost:5200/other")
+    s->run("postMessage", [jsvm::Value.int(3), here])
+    s->run("postMessage", [jsvm::Value.int(4)])
+    let heard: List<jsvm::Value> = s->heard()
+    testing::expect(heard.len() == 3)
+    testing::expect(s->shown(heard[1], "data") == "3")
+    testing::expect(s->shown(heard[2], "origin") == "http://localhost:5200")
+    testing::expect(s->get(heard[0], "source") == global)
+    let wrong: jsvm::Value = s->text("not a url")
+    let failed: jsvm::Value = s->run("postMessage", [jsvm::NULL, wrong])
+    testing::expect(
+        s->show(failed)
+        == "SyntaxError: Failed to execute 'postMessage' on 'Window': Invalid target origin 'not a url' in a call to 'postMessage'.",
+    )
+}
+
+test "opaque origins have channels of their own" {
+    var s = Stage.at("http://localhost:5200/")
+    var t = Stage.at("http://localhost:5200/two")
+    s.tab.page.origin = url::Origin.Opaque{ id: 7 }
+    t.tab.page.origin = url::Origin.Opaque{ id: 8 }
+    t.tab.page.data.number = 99
+    let name: jsvm::Value = s->text("news")
+    let a: jsvm::Value = s->make("BroadcastChannel", [name])
+    let there: jsvm::Value = t->text("news")
+    let b: jsvm::Value = t->make("BroadcastChannel", [there])
+    t->listen(b, "message")
+    s->call(a, "postMessage", [jsvm::Value.int(1)])
+    t.tab->receive(s.tab.page.shared->take_mail())
+    testing::expect(t->heard().len() == 0)
+    // One of its workers has the same origin.
+    t.tab.page.origin = url::Origin.Opaque{ id: 7 }
+    s->call(a, "postMessage", [jsvm::Value.int(2)])
+    t.tab->receive(s.tab.page.shared->take_mail())
+    let heard: List<jsvm::Value> = t->heard()
+    testing::expect(heard.len() == 1)
+    testing::expect(t->shown(heard[0], "origin") == "null")
+    // Nobody hears a worker that is closing.
+    s.tab.page.data.scope.closing = true
+    s->call(a, "postMessage", [jsvm::Value.int(3)])
+    testing::expect(s.tab.page.shared->take_mail().len() == 0)
+}
+
+test "channels of a name, also in another page" {
+    var s = Stage.at("http://localhost:5200/")
+    var t = Stage.at("http://localhost:5200/two")
+    var u = Stage.at("http://localhost:5201/")
+    let name: jsvm::Value = s->text("news")
+    let a: jsvm::Value = s->make("BroadcastChannel", [name])
+    let b: jsvm::Value = s->make("BroadcastChannel", [name])
+    let there: jsvm::Value = t->text("news")
+    let c: jsvm::Value = t->make("BroadcastChannel", [there])
+    let abroad: jsvm::Value = u->text("news")
+    let d: jsvm::Value = u->make("BroadcastChannel", [abroad])
+    s->listen(a, "message")
+    s->listen(b, "message")
+    t->listen(c, "message")
+    u->listen(d, "message")
+    s->call(a, "postMessage", [jsvm::Value.int(9)])
+    let mine: List<jsvm::Value> = s->heard()
+    testing::expect(mine.len() == 1)
+    testing::expect(s->get(mine[0], "target") == b)
+    testing::expect(s->shown(mine[0], "origin") == "http://localhost:5200")
+    let mail: List<Letter> = s.tab.page.shared->take_mail()
+    testing::expect(mail.len() == 1)
+    // The sender's own page has it already. Numbers of pages are the context's.
+    t.tab.page.data.number = 99
+    u.tab.page.data.number = 98
+    s.tab->receive(mail)
+    t.tab->receive(mail)
+    u.tab->receive(mail)
+    testing::expect(s->heard().len() == 0)
+    testing::expect(u->heard().len() == 0)
+    let theirs: List<jsvm::Value> = t->heard()
+    testing::expect(theirs.len() == 1)
+    testing::expect(t->shown(theirs[0], "data") == "9")
+    s->call(a, "close", [])
+    let failed: jsvm::Value = s->call(a, "postMessage", [jsvm::NULL])
+    testing::expect(
+        s->show(failed)
+        == "InvalidStateError: Failed to execute 'postMessage' on 'BroadcastChannel': Channel is closed",
+    )
+}
+
+test "the handler of an end that only the other end leads to outlives a collection" {
+    var s = Street.open()
+    s->shows(
+        0,
+        "var far, heard = []; far = (() => { let c = new MessageChannel(); c.port1.onmessage = e => heard.push(e.data); return c.port2 })(); 1",
+        "1",
+    )
+    s->settle()
+    s.tabs[0].page->collect(mut s.tabs[0].vm)
+    s->shows(0, "Array.from({ length: 1000 }, (_, i) => () => i); far.postMessage('here'); 1", "1")
+    s->settle()
+    s->shows(0, "heard.join()", "here")
+}

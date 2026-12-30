@@ -1,0 +1,377 @@
+import jsvm
+import jsvm::syntax
+import net::chromium
+import net::fetch
+import net::url
+
+// How a service worker begins: its script comes, is compared with the one there is, runs, and is
+// refused or registered.
+
+fn (p: mut Page)->begin_service(vm: mut jsvm::Vm, start: ServiceStart) {
+    p.origin = start.address.origin()
+    p->worker_lives_at(start.address)
+    let made: !jsvm::Thrown = p->become_worker(mut vm, CLASS_SERVICE_WORKER_GLOBAL_SCOPE)
+    if made.error != null {
+        panic("the realm of a service worker could not be made")
+    }
+    let at: usize = p.shared.services.version_at(start.version) ?? 0
+    let is_module: bool = p.shared.services.versions[at].is_module
+    let registration: u32 = p.shared.services.versions[at].registration
+    p.data.scope = WorkerScope{
+        is_module: is_module,
+        creator: start.referrer.clone(),
+        begins: true,
+        ..
+    }
+    p.data.service.version = start.version
+    p.data.service.registration = registration
+    p.data.service.compares = start.compares
+    var ask: chromium::Ask = p.ask_for(
+        start.address,
+        chromium::Destination.ServiceWorker,
+        chromium::Mode.SameOrigin,
+    )
+    if is_module {
+        ask.credentials = chromium::Credentials.Omit
+    } else {
+        ask.credentials = chromium::Credentials.SameOrigin
+    }
+    ask.referrer = start.referrer.clone()
+    // One is refused, see `run_service_script`.
+    ask.redirect = chromium::RedirectMode.Manual
+    ask.cache = chromium::CacheMode.NoCache
+    p->load(own ask, "script", STEP_WORKER_SCRIPT, 0, false)
+    p->after_task(mut vm)
+}
+
+// Its script is here, or never will be.
+fn (p: mut Page)->run_service_script(vm: mut jsvm::Vm, number: u32) {
+    let load: ?Load = p->take_load(number)
+    if load == null || load.failure != "" {
+        p->refuse_service("TypeError", "An unknown error occurred when fetching the script.")
+        return
+    }
+    let answer: ?fetch::Answer = load.answer
+    if answer == null {
+        return
+    }
+    if answer.kind == fetch::Kind.OpaqueRedirect {
+        let name: String
+        if p.data.service.compares {
+            name = "TypeError"
+        } else {
+            name = "SecurityError"
+        }
+        p->refuse_service(name, "The script resource is behind a redirect, which is disallowed.")
+        return
+    }
+    if answer.status < 200 || answer.status > 299 {
+        p->refuse_service(
+            "TypeError",
+            "A bad HTTP response code (${answer.status}) was received when fetching the script.",
+        )
+        return
+    }
+    let kind: String = load.essence()
+    if !is_script_type(kind) {
+        let text: String
+        if kind == "" {
+            text = "The script does not have a MIME type."
+        } else {
+            text = "The script has an unsupported MIME type ('${kind}')."
+        }
+        p->refuse_service("SecurityError", text)
+        return
+    }
+    let widest: ?String = answer.headers.get("Service-Worker-Allowed")
+    if !p->is_scope_allowed(widest) {
+        return
+    }
+    let text: String = load.text("utf-8")
+    if p->is_known_script(text) {
+        return
+    }
+    p->run_service_text(mut vm, text)
+}
+
+fn (p: mut Page)->run_service_text(vm: mut jsvm::Vm, text: String) {
+    if p.data.scope.is_module {
+        p->begin_graph(mut vm, text)
+        return
+    }
+    p.data.scope.begins = false
+    let code: jsvm::Code!syntax::SyntaxError = p->compile(text, p.url.clone(), jsvm::Kind.Script)
+    if code.error != null {
+        p->refuse_service("TypeError", "ServiceWorker script evaluation failed")
+        return
+    }
+    p.running += 1
+    let done: jsvm::Value!jsvm::Thrown = vm->run_script(mut p, code)
+    p.running -= 1
+    if done.error != null {
+        vm->take_exception()
+        p->refuse_service("TypeError", "ServiceWorker script evaluation failed")
+        return
+    }
+    p->service_evaluated()
+}
+
+// The first module of its graph is here: the others follow.
+fn (p: mut Page)->begin_graph(vm: mut jsvm::Vm, text: String) {
+    let address: url::Url = p.address.clone()
+    let credentials = chromium::Credentials.Omit
+    let entry: u32 = p.modules->add(address.href(), address, "", credentials)
+    p.modules.known->put(" ${address.href()}", entry)
+    p.modules.entries[usize(entry - 1)].state = ModuleState.Fetched
+    p.modules.entries[usize(entry - 1)].text = text.clone()
+    p->await_graph(
+        mut vm,
+        ModuleWait{ entry: entry, stuck: 0, script: WORKER_SCRIPT, promise: jsvm::UNDEFINED },
+    )
+}
+
+// The graph of its module is here, or never will be.
+fn (p: mut Page)->run_service_module(vm: mut jsvm::Vm, entry: u32, graph: Graph) {
+    if graph.missing || !graph.failure.is_hole() {
+        p->refuse_service("TypeError", "ServiceWorker script evaluation failed")
+        return
+    }
+    let done: jsvm::Value!jsvm::Thrown = vm->evaluate_module(mut p, p.modules.entry(entry).module)
+    if done.error != null {
+        vm->take_exception()
+        p->refuse_service("TypeError", "ServiceWorker script evaluation failed")
+        return
+    }
+    match vm.promise_state(done) {
+        jsvm::PromiseState.Fulfilled => p->service_evaluated()
+        jsvm::PromiseState.Rejected => {
+            p->ignore_rejection(mut vm, done)
+            p->refuse_service("TypeError", "ServiceWorker script evaluation failed")
+        }
+        // It waits at its top level, which would let events pass it by.
+        jsvm::PromiseState.Pending => {
+            p->refuse_service("TypeError", "ServiceWorker cannot be started")
+        }
+    }
+}
+
+fn is_script_type(kind: String) bool {
+    match kind {
+        "application/ecmascript",
+        "application/javascript",
+        "application/x-ecmascript",
+        "application/x-javascript",
+        "text/ecmascript",
+        "text/javascript",
+        "text/javascript1.0",
+        "text/javascript1.1",
+        "text/javascript1.2",
+        "text/javascript1.3",
+        "text/javascript1.4",
+        "text/javascript1.5",
+        "text/jscript",
+        "text/livescript",
+        "text/x-ecmascript",
+        "text/x-javascript" => return true
+        _ => return false
+    }
+}
+
+// A script controls what lies beside and below it, unless its answer says more.
+fn (p: mut Page)->is_scope_allowed(widest: ?String) bool {
+    let at: ?usize = p.shared.services.registration_at(p.data.service.registration)
+    if at == null {
+        return false
+    }
+    let scope: ?url::Url = url::Url.parse(p.shared.services.registrations[at].scope, null)
+    let most: ?url::Url = url::Url.parse(widest ?? "./", p.address)
+    if scope == null || most == null {
+        return false
+    }
+    if scope.pathname().starts_with(most.pathname()) {
+        return true
+    }
+    p->refuse_service(
+        "SecurityError",
+        "The path of the provided scope ('${scope.pathname()}') is not under the max scope allowed ('${most.pathname()}'). Adjust the scope, move the Service Worker script, or use the Service-Worker-Allowed HTTP header to allow the scope.",
+    )
+    return false
+}
+
+// `update()` found the script that there is, or `register()` with other options. Keeps what this
+// one says, for the next time.
+fn (p: mut Page)->is_known_script(text: String) bool {
+    let version: u32 = p.data.service.version
+    let at: ?usize = p.shared.services.version_at(version)
+    let from: ?usize = p.shared.services.registration_at(p.data.service.registration)
+    if at == null || from == null {
+        return true
+    }
+    let newest: u32 = p.shared.services.registrations[from].newest()
+    let known: ?usize = p.shared.services.version_at(newest)
+    let is_same: bool = (
+        known != null
+        && p.shared.services.versions[known].script == p.shared.services.versions[at].script
+        && p.shared.services.versions[known].is_module == p.shared.services.versions[at].is_module
+        && p.shared.services.versions[known].text == text
+    )
+    if is_same && known != null {
+        var imports = List<String>.new()
+        for it in p.shared.services.versions[known].imports.entries() {
+            imports->push(it.key.clone())
+        }
+        if imports.len() == 0 {
+            p->is_unchanged()
+            return true
+        }
+        p.data.service.main = text.clone()
+        p.data.service.checks = u32(imports.len())
+        for address in imports {
+            p->check_import(address)
+        }
+        return true
+    }
+    p.shared.services.versions[at].text = text.clone()
+    return false
+}
+
+// There is nothing new.
+fn (p: mut Page)->is_unchanged() {
+    p->tell_askers()
+    p->drop_version(p.data.service.registration, p.data.service.version)
+}
+
+pub const STEP_IMPORT_CHECKED: u32 = 2034
+
+fn (p: mut Page)->check_import(address: String) {
+    let at: ?url::Url = url::Url.parse(address, null)
+    if at == null {
+        p.data.service.checks -= 1
+        return
+    }
+    var ask: chromium::Ask = p.ask_for(at, chromium::Destination.Script, chromium::Mode.NoCors)
+    if p.data.scope.is_module {
+        ask.destination = chromium::Destination.ServiceWorker
+        ask.mode = chromium::Mode.Cors
+        ask.credentials = chromium::Credentials.Omit
+    }
+    ask.cache = p.import_cache()
+    p->load(own ask, "script", STEP_IMPORT_CHECKED, 0, false)
+}
+
+// An imported script came again. One that differs from what is known makes a new version; one that
+// can't be had changes nothing.
+fn (p: mut Page)->import_checked(vm: mut jsvm::Vm, number: u32) {
+    let load: ?Load = p->take_load(number)
+    p.data.service.checks -= 1
+    let from: ?usize = p.shared.services.registration_at(p.data.service.registration)
+    if from == null {
+        return
+    }
+    let known: ?usize = p.shared.services.version_at(p.shared.services.registrations[from].newest())
+    if load != null && !load.is_ok() {
+        p.data.service.missing->push(load.address.href().clone())
+    } else if load != null && known != null {
+        let text: String = load.text("utf-8")
+        let address: String = load.address.href().clone()
+        let before: ?String = p.shared.services.versions[known].imports.get(address)
+        if before != null && before != text {
+            p.data.service.differs = true
+        }
+        // Its `importScripts` need not ask again.
+        p.data.service.imported->put(own address, own text)
+    }
+    if p.data.service.checks > 0 {
+        return
+    }
+    if !p.data.service.differs {
+        p->is_unchanged()
+        return
+    }
+    let text: String = p.data.service.main.clone()
+    let at: ?usize = p.shared.services.version_at(p.data.service.version)
+    if at != null {
+        p.shared.services.versions[at].text = text.clone()
+    }
+    p->run_service_text(mut vm, text)
+}
+
+// `updateViaCache` says whether the HTTP cache may answer for imported scripts.
+fn (p: Page).import_cache() chromium::CacheMode {
+    let at: ?usize = p.shared.services.registration_at(p.data.service.registration)
+    if at != null && p.shared.services.registrations[at].via_cache == "none" {
+        return chromium::CacheMode.NoCache
+    }
+    return chromium::CacheMode.Default
+}
+
+// Whoever waits for the registration gets it.
+fn (p: mut Page)->tell_askers() {
+    let at: ?usize = p.shared.services.version_at(p.data.service.version)
+    let from: ?usize = p.shared.services.registration_at(p.data.service.registration)
+    if at == null || from == null {
+        return
+    }
+    let seen: RegistrationSeen = p.shared.services.seen(from)
+    let askers: List<ServiceAsker> = p.shared.services.versions[at].askers.clone()
+    p.shared.services.versions[at].askers->clear()
+    for it in askers {
+        p->tell_document(it.document, ServiceWord.Registered{ job: it.job, seen: seen.clone() })
+    }
+}
+
+fn (p: mut Page)->refuse_service(name: String, message: String) {
+    let version: u32 = p.data.service.version
+    let at: ?usize = p.shared.services.version_at(version)
+    let from: ?usize = p.shared.services.registration_at(p.data.service.registration)
+    if at == null || from == null {
+        p.data.scope.closing = true
+        return
+    }
+    let what: String
+    if p.data.service.compares {
+        what = "update"
+    } else {
+        what = "register"
+    }
+    let scope: String = p.shared.services.registrations[from].scope.clone()
+    let script: String = p.shared.services.versions[at].script.clone()
+    let whole: String = "Failed to ${what} a ServiceWorker for scope ('${scope}') with script ('${script}'): ${message}"
+    for it in p.shared.services.versions[at].askers.clone() {
+        p->tell_document(
+            it.document,
+            ServiceWord.Refused{ job: it.job, name: name.clone(), message: whole.clone() },
+        )
+    }
+    p->drop_version(p.data.service.registration, version)
+}
+
+// Its script ran to the end: it is registered, and is installed next.
+fn (p: mut Page)->service_evaluated() {
+    let version: u32 = p.data.service.version
+    let registration: u32 = p.data.service.registration
+    let known: ?usize = p.shared.services.registration_at(registration)
+    if known != null {
+        let before: u32 = p.shared.services.registrations[known].installing
+        if before != 0 {
+            // The lists move up.
+            p->drop_version(registration, before)
+        }
+    }
+    let at: ?usize = p.shared.services.version_at(version)
+    let from: ?usize = p.shared.services.registration_at(registration)
+    if at == null || from == null {
+        p.data.scope.closing = true
+        return
+    }
+    let fetches: u32 = p.dom.atoms->intern("fetch")
+    p.shared.services.versions[at].answers = p.listeners.count(fetches) > 0
+    p.shared.services.versions[at].state = "installing"
+    p.shared.services.versions[at].imports = p.data.service.imported.clone()
+    p.shared.services.registrations[from].installing = version
+    p.shared.services.registrations[from].revision += 1
+    p->tell_askers()
+    let seen: RegistrationSeen = p.shared.services.seen(from)
+    p->tell_all_of(registration, ServiceWord.Found{ seen: seen })
+    p.shared.services.errands->push(Errand.Install{ version: version })
+}

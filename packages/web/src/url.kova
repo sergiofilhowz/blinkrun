@@ -1,0 +1,375 @@
+import jsvm
+import net::url
+import std::hex
+
+// `URL`, `URLSearchParams`, `URL.createObjectURL`.
+
+pub struct UrlState {
+    pub url: url::Url,
+    // The handle of its `searchParams`, 0 while nobody asked.
+    pub params: u32 = 0,
+}
+
+pub struct ParamsState {
+    pub list: url::SearchParams,
+    // The `URL` whose query follows this list, 0 for none.
+    pub owner: u32 = 0,
+}
+
+pub fn (p: mut Page)->wrap_url(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.data.urls->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_url(handle: u32) {
+    p.data.urls->remove(handle)
+}
+
+pub fn (p: mut Page)->wrap_url_search_params(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.data.params->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_url_search_params(handle: u32) {
+    p.data.params->remove(handle)
+}
+
+fn (_: Page).read_url(text: String, base: ?String) ?url::Url {
+    if base == null {
+        return url::Url.parse(text, null)
+    }
+    let against: ?url::Url = url::Url.parse(base, null)
+    if against == null {
+        return null
+    }
+    return url::Url.parse(text, against)
+}
+
+pub fn (p: mut Page)->new_url(
+    vm: mut jsvm::Vm,
+    text: String,
+    base: ?String,
+    where: u32,
+) u32!jsvm::Thrown {
+    let made: ?url::Url = p.read_url(text, base)
+    if made == null {
+        if base != null && url::Url.parse(base, null) == null {
+            return p->fail_type(mut vm, where, "Invalid base URL")
+        }
+        return p->fail_type(mut vm, where, "Invalid URL")
+    }
+    return p.data.urls->add(CLASS_URL, UrlState{ url: made.clone(), .. })
+}
+
+pub fn (p: mut Page)->url_parse(text: String, base: ?String) u32 {
+    let made: ?url::Url = p.read_url(text, base)
+    if made == null {
+        return 0
+    }
+    return p.data.urls->add(CLASS_URL, UrlState{ url: made.clone(), .. })
+}
+
+pub fn (p: Page).url_can_parse(text: String, base: ?String) bool {
+    return p.read_url(text, base) != null
+}
+
+pub fn (p: mut Page)->set_url_href(
+    vm: mut jsvm::Vm,
+    this: u32,
+    value: String,
+    where: u32,
+) !jsvm::Thrown {
+    if !p.data.urls->at(this).url->set_href(value) {
+        return p->fail_type(mut vm, where, "Invalid URL")
+    }
+    p->query_changed(this)
+}
+
+pub fn (p: mut Page)->set_url_search(this: u32, value: String) {
+    p.data.urls->at(this).url->set_search(value)
+    p->query_changed(this)
+}
+
+pub fn (p: Page).url_to_json(this: u32) String {
+    return p.data.urls.at(this).url.href().clone()
+}
+
+// The list follows the query of its `URL`.
+fn (p: mut Page)->query_changed(this: u32) {
+    let params: u32 = p.data.urls.at(this).params
+    if params != 0 {
+        let query: String = p.data.urls.at(this).url.query() ?? ""
+        p.data.params->at(params).list = url::SearchParams.parse(query)
+    }
+}
+
+pub fn (p: mut Page)->url_search_params(this: u32) u32 {
+    let known: u32 = p.data.urls.at(this).params
+    if known != 0 {
+        return known
+    }
+    let list = url::SearchParams.parse(p.data.urls.at(this).url.query() ?? "")
+    let made: u32 = p.data.params->add(
+        CLASS_URL_SEARCH_PARAMS,
+        ParamsState{ list: own list, owner: this },
+    )
+    p.data.urls->at(this).params = made
+    return made
+}
+
+// ---- URLSearchParams --------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->new_url_search_params(
+    vm: mut jsvm::Vm,
+    init: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    let list: url::SearchParams
+    if init.is_undefined() {
+        list = url::SearchParams.new()
+    } else if init.is_object() {
+        list = try p->read_params(mut vm, init, where)
+    } else {
+        let text: String = try p->value_scalar_text(mut vm, init, where)
+        list = url::SearchParams.parse(text.trim_prefix("?"))
+    }
+    return p.data.params->add(CLASS_URL_SEARCH_PARAMS, ParamsState{ list: own list, .. })
+}
+
+fn (p: mut Page)->read_params(
+    vm: mut jsvm::Vm,
+    init: jsvm::Value,
+    where: u32,
+) url::SearchParams!jsvm::Thrown {
+    // Another list is a sequence like any other: a script may have given it an iterator.
+    let items: ?List<jsvm::Value> = try p->sequence_or_record(mut vm, init, where)
+    var list = url::SearchParams.new()
+    if items == null {
+        for pair in try p->record_pairs(mut vm, init, false, where) {
+            list->append(pair.name, pair.value)
+        }
+        return list
+    }
+    for item in items {
+        let both: List<jsvm::Value> = try p->value_list(mut vm, item, where)
+        if both.len() != 2 {
+            // Chromium says it twice.
+            let place: String = place_text(where)
+            return vm->throw_type(
+                "${place}: ${place}: Sequence initializer must only contain pair elements",
+            )
+        }
+        let name: String = try p->value_scalar_text(mut vm, both[0], where)
+        let value: String = try p->value_scalar_text(mut vm, both[1], where)
+        list->append(name, value)
+    }
+    return list
+}
+
+// What a union of a sequence and a record holds: the items of an iterable, null for an object to
+// read as a record.
+pub fn (p: mut Page)->sequence_or_record(
+    vm: mut jsvm::Vm,
+    v: jsvm::Value,
+    where: u32,
+) ?List<jsvm::Value>!jsvm::Thrown {
+    if vm.packed_length(v) == null {
+        let method: jsvm::Value = try vm->get(mut p, v, jsvm::Key.atom(jsvm::SYM_ITERATOR))
+        if method.is_nullish() {
+            return null
+        }
+        if !vm.is_callable(method) {
+            return p->fail_type(mut vm, where, "@@iterator must be a callable.")
+        }
+    }
+    return try p->value_list(mut vm, v, where)
+}
+
+// The texts of a record, `ByteString`s when `as_bytes`, else `USVString`s: own properties one can
+// enumerate. A name that comes twice keeps its first place and its last value, also when only
+// surrogates that stand alone tell them apart.
+pub fn (p: mut Page)->record_pairs(
+    vm: mut jsvm::Vm,
+    v: jsvm::Value,
+    as_bytes: bool,
+    where: u32,
+) List<url::Pair>!jsvm::Thrown {
+    var out = List<url::Pair>.new()
+    for key in try vm->own_keys(mut p, v) {
+        let property: ?jsvm::Property = try vm->own_property(mut p, v, key)
+        if property == null || (property.attributes & jsvm::ENUMERABLE) == 0 {
+            continue
+        }
+        let key_value: jsvm::Value = vm->key_value(key)
+        var name: String = try p->value_text(mut vm, key_value, where)
+        if as_bytes {
+            try p->check_bytes(mut vm, name, where)
+        } else {
+            name = scalar_text(own name)
+        }
+        let value: jsvm::Value = try vm->get(mut p, v, key)
+        var text: String = try p->value_text(mut vm, value, where)
+        if as_bytes {
+            try p->check_bytes(mut vm, text, where)
+        } else {
+            text = scalar_text(own text)
+        }
+        let known: ?usize = out.index_where(fn(pair: url::Pair) bool {
+            return pair.name == name
+        })
+        if known != null {
+            out[known].value = own text
+        } else {
+            out->push(url::Pair{ name: own name, value: own text })
+        }
+    }
+    return out
+}
+
+// The query of the `URL` follows its list.
+fn (p: mut Page)->params_changed(this: u32) {
+    let owner: u32 = p.data.params.at(this).owner
+    if owner == 0 {
+        return
+    }
+    let text: String = p.data.params.at(this).list.serialize()
+    if text == "" {
+        p.data.urls->at(owner).url->set_query(null)
+    } else {
+        p.data.urls->at(owner).url->set_query(own text)
+    }
+}
+
+pub fn (p: Page).url_search_params_size(this: u32) u32 {
+    return u32(p.data.params.at(this).list.len())
+}
+
+pub fn (p: mut Page)->url_search_params_append(this: u32, name: String, value: String) {
+    p.data.params->at(this).list->append(name, value)
+    p->params_changed(this)
+}
+
+pub fn (p: mut Page)->url_search_params_delete(this: u32, name: String, value: ?String) {
+    p.data.params->at(this).list->delete(name, value)
+    p->params_changed(this)
+}
+
+pub fn (p: Page).url_search_params_get(this: u32, name: String) ?String {
+    return p.data.params.at(this).list.get(name).clone()
+}
+
+pub fn (p: Page).url_search_params_get_all(vm: mut jsvm::Vm, this: u32, name: String) jsvm::Value {
+    var out = List<jsvm::Value>.new()
+    for value in p.data.params.at(this).list.get_all(name) {
+        out->push(vm->string(value))
+    }
+    return vm->array(out)
+}
+
+pub fn (p: Page).url_search_params_has(this: u32, name: String, value: ?String) bool {
+    return p.data.params.at(this).list.has(name, value)
+}
+
+pub fn (p: mut Page)->url_search_params_set(this: u32, name: String, value: String) {
+    p.data.params->at(this).list->set(name, value)
+    p->params_changed(this)
+}
+
+pub fn (p: mut Page)->url_search_params_sort(this: u32) {
+    let state: mut ParamsState = mut p.data.params->at(this)
+    state.list->sort()
+    p->params_changed(this)
+}
+
+pub fn (p: Page).url_search_params_to_string(this: u32) String {
+    return p.data.params.at(this).list.serialize()
+}
+
+// ---- blob: addresses ----------------------------------------------------------------------------------------
+
+// A version 4 UUID, as `crypto.randomUUID` gives it.
+pub fn (p: mut Page)->uuid() String {
+    var bytes: List<u8> = p->random_bytes(16)
+    bytes[6] = (bytes[6] & 0x0F) | 0x40
+    bytes[8] = (bytes[8] & 0x3F) | 0x80
+    let digits: String = hex::encode(bytes)
+    return "${digits[0..<8]}-${digits[8..<12]}-${digits[12..<16]}-${digits[16..<20]}-${digits[20..]}"
+}
+
+pub fn (p: mut Page)->url_create_object_url(
+    vm: mut jsvm::Vm,
+    given: jsvm::Value,
+    where: u32,
+) String!jsvm::Thrown {
+    let value: jsvm::Value = try p->here(mut vm, given)
+    let blob: u32 = p.blob_of(vm, value)
+    if blob == 0 {
+        return p->fail_type(mut vm, where, "Overload resolution failed.")
+    }
+    let address: String = "blob:${p.origin.serialize()}/${p->uuid()}"
+    let owner: u32 = p->page_number()
+    let state: BlobState = p.data.blobs.at(blob).clone()
+    p.shared.blob_urls->push(BlobUrl{ url: address.clone(), blob: own state, owner: owner })
+    return address
+}
+
+pub fn (p: mut Page)->url_revoke_object_url(address: String) {
+    p.shared.blob_urls->keep_where(fn(it: BlobUrl) bool {
+        return it.url != address
+    })
+}
+
+// The bytes and the type behind a `blob:` address, whatever fragment it has; null when it was
+// revoked or never was.
+pub fn (p: Page).blob_at_url(address: String) ?BlobState in p {
+    let end: usize = address.index_of("#") ?? address.len()
+    for it in p.shared.blob_urls {
+        if it.url == address[..<end] {
+            return it.blob
+        }
+    }
+    return null
+}
+
+// The same as the answer of a request.
+fn (p: Page).blob_content(address: String) ?LocalContent {
+    let blob: ?BlobState = p.blob_at_url(address)
+    if blob == null || p.fault_of(blob) != null {
+        return null
+    }
+    return LocalContent{ kind: blob.mime.clone(), bytes: blob.bytes.clone() }
+}
+
+// What a request keeps of a `blob:` address, which may be revoked before it is sent; null for any
+// other address.
+fn (p: Page).held_blob(address: url::Url) ?LocalContent {
+    if address.scheme() != "blob" {
+        return null
+    }
+    return p.local_content(address)
+}
+
+// The addresses of a document go with it.
+fn (p: mut Page)->drop_blob_urls() {
+    let number: u32 = p.data.number
+    if number == 0 {
+        return
+    }
+    p.shared.blob_urls->keep_where(fn(it: BlobUrl) bool {
+        return it.owner != number
+    })
+}
+
+fn (p: Page).mark_urls(marker: mut jsvm::Marker) {
+    for handle in p.data.urls.handles() {
+        let params: u32 = p.data.urls.at(handle).params
+        if params == 0 {
+            continue
+        }
+        // Each is of use while the other lives.
+        if p.data.params.seen(params) && marker.is_marked(p.data.params.object(params)) {
+            marker->mark(p.data.urls.object(handle))
+        }
+        if p.data.urls.seen(handle) && marker.is_marked(p.data.urls.object(handle)) {
+            marker->mark(p.data.params.object(params))
+        }
+    }
+}

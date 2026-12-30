@@ -1,0 +1,114 @@
+import dom
+import jsvm
+
+// `Touch`, `TouchList` and `TouchEvent`.
+
+pub struct TouchState {
+    pub identifier: i32,
+    pub target: Target,
+    pub screen_x: f64 = 0.0,
+    pub screen_y: f64 = 0.0,
+    pub client_x: f64 = 0.0,
+    pub client_y: f64 = 0.0,
+    pub page_x: f64 = 0.0,
+    pub page_y: f64 = 0.0,
+    pub radius_x: f64 = 0.0,
+    pub radius_y: f64 = 0.0,
+    pub rotation: f64 = 0.0,
+    pub force: f64 = 0.0,
+}
+
+pub fn (p: mut Page)->new_touch(init: TouchInit) u32 {
+    return p.input.touches->add(
+        CLASS_TOUCH,
+        TouchState{
+            identifier: init.identifier,
+            target: init.target,
+            screen_x: init.screen_x,
+            screen_y: init.screen_y,
+            client_x: init.client_x,
+            client_y: init.client_y,
+            page_x: init.page_x,
+            page_y: init.page_y,
+            radius_x: init.radius_x,
+            radius_y: init.radius_y,
+            rotation: init.rotation_angle,
+            force: init.force,
+        },
+    )
+}
+
+pub fn (p: mut Page)->wrap_touch(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.input.touches->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->touch_target(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    let target: Target = p.input.touches.at(this).target
+    return p->target_value(mut vm, target)
+}
+
+pub fn (p: mut Page)->free_touch(handle: u32) {
+    p.input.touches->remove(handle)
+}
+
+pub fn (p: mut Page)->new_touch_list(touches: own List<u32>) u32 {
+    return p.input.touch_lists->add(CLASS_TOUCH_LIST, own touches)
+}
+
+pub fn (p: mut Page)->wrap_touch_list(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.input.touch_lists->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_touch_list(handle: u32) {
+    p.input.touch_lists->remove(handle)
+}
+
+pub fn (p: Page).touch_list_length(this: u32) u32 {
+    return u32(p.input.touch_lists.at(this).len())
+}
+
+pub fn (p: mut Page)->touch_list_item(vm: mut jsvm::Vm, this: u32, index: u32) jsvm::Value {
+    let touch: ?u32 = p.input.touch_lists.at(this).get(usize(index))
+    if touch == null {
+        return jsvm::NULL
+    }
+    return p->wrap_touch(mut vm, touch)
+}
+
+pub fn (p: mut Page)->new_touch_event(vm: mut jsvm::Vm, kind: dom::Atom, init: TouchEventInit) u32 {
+    let flags: EventFlags = event_flags(init.bubbles, init.cancelable, init.composed)
+    let all: jsvm::Value = p->touch_list_value(mut vm, init.touches.clone())
+    let here: jsvm::Value = p->touch_list_value(mut vm, init.target_touches.clone())
+    let changed: jsvm::Value = p->touch_list_value(mut vm, init.changed_touches.clone())
+    let e: u32 = p->new_ui(
+        CLASS_TOUCH_EVENT,
+        kind,
+        flags,
+        init.detail,
+        init.view,
+        init.source_capabilities,
+    )
+    let it: mut EventState = mut p.dom_events->at(e)
+    it.modifiers = modifiers_of(init.ctrl_key, init.shift_key, init.alt_key, init.meta_key)
+    it.value = all
+    it.value2 = here
+    it.value3 = changed
+    return e
+}
+
+fn (p: mut Page)->touch_list_value(vm: mut jsvm::Vm, touches: own List<u32>) jsvm::Value {
+    let list: u32 = p->new_touch_list(own touches)
+    return p->wrap_touch_list(mut vm, list)
+}
+
+// A list keeps its touches: their objects are made with the list's, so that none dies before it.
+fn (p: Page).mark_touches(marker: mut jsvm::Marker) {
+    for handle in p.input.touch_lists.handles() {
+        let object: jsvm::Value = p.input.touch_lists.object(handle)
+        if !object.is_undefined() && marker.is_marked(object) {
+            for touch in p.input.touch_lists.at(handle) {
+                marker->mark(p.input.touches.object(touch))
+            }
+        }
+    }
+}

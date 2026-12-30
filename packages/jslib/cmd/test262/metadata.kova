@@ -1,0 +1,60 @@
+// What the comment at the head of a test says: `INTERPRETING.md` of test262.
+struct Metadata {
+    // "parse", "resolution" or "runtime", when the test must fail.
+    negative: String,
+    // The error it must fail with.
+    kind: String,
+    includes: List<String>,
+    flags: List<String>,
+    features: List<String>,
+}
+
+fn Metadata.read(text: String) Metadata {
+    var m = Metadata{
+        negative: "",
+        kind: "",
+        includes: List<String>.new(),
+        flags: List<String>.new(),
+        features: List<String>.new(),
+    }
+    let from: ?usize = text.index_of("/*---")
+    if from == null {
+        return m
+    }
+    let end: usize = text[from..].index_of("---*/") ?? 0
+    var key: String = ""
+    // A few files end their lines with a return.
+    for line in text[(from + 5)..<(from + end)].replace_all("\r", "\n").lines() {
+        let plain: String = line.trim()
+        if plain == "" {
+            continue
+        }
+        let colon: ?usize = plain.index_of(":")
+        if line[0] != ' ' && line[0] != '-' && colon != null {
+            key = plain[..<colon].clone()
+            let value: String = plain[(colon + 1)..].trim()
+            if value.starts_with("[") {
+                for item in value.trim_prefix("[").trim_suffix("]").split(",") {
+                    m->add(key, item.trim())
+                }
+            }
+        } else if plain.starts_with("- ") {
+            m->add(key, plain[2..].trim())
+        } else if key == "negative" && plain.starts_with("phase:") {
+            m.negative = plain[6..].trim().clone()
+        } else if key == "negative" && plain.starts_with("type:") {
+            m.kind = plain[5..].trim().clone()
+        }
+    }
+    return m
+}
+
+fn (m: mut Metadata)->add(key: String, item: String) {
+    if key == "includes" {
+        m.includes->push(item.clone())
+    } else if key == "flags" {
+        m.flags->push(item.clone())
+    } else if key == "features" {
+        m.features->push(item.clone())
+    }
+}

@@ -1,0 +1,286 @@
+import jsvm
+import jslib::builtins
+import text::collation
+
+// `Intl.Collator`, and `String.prototype.localeCompare` over it.
+
+fn install_collator(vm: mut Vm, at: Installer) {
+    let p: Value = at.class(mut vm, C_COLLATOR, 0, collator_constructor)
+    builtins::method(mut vm, p, "resolvedOptions", 0, collator_resolved)
+    builtins::getter(mut vm, p, "compare", collator_compare)
+    builtins::tag(mut vm, p, "Intl.Collator")
+    let string: Value = vm.intrinsic(jsvm::Intrinsic.StringPrototype)
+    builtins::method(mut vm, string, "localeCompare", 1, string_locale_compare)
+}
+
+fn collator_constructor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let proto: Value = try new_prototype(mut vm, mut host, args, C_COLLATOR)
+    let request: String = try collator_request(mut vm, mut host, vm.arg(args, 0), vm.arg(args, 1))
+    return try with_formatter(mut vm, proto, C_COLLATOR, request)
+}
+
+fn collator_request(vm: mut Vm, host: mut Host, locales: Value, options: Value) String!Thrown {
+    let asked: List<String> = try requested_locales(mut vm, mut host, locales)
+    let bag: Value = try coerced_options(mut vm, mut host, options, "Intl.Collator")
+    return request_text(ORDERS, asked, try read_options(mut vm, mut host, "Collator", bag))
+}
+
+fn collator_resolved(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let c: Value = try receiver(mut vm, mut host, args, C_COLLATOR, "resolvedOptions")
+    let place: usize = try formatter_of(mut vm, c)
+    return resolved_at(mut vm, place)
+}
+
+// The getter `compare`: a function for this object, always the same.
+fn collator_compare(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let c: Value = try receiver(mut vm, mut host, args, C_COLLATOR, "get compare")
+    return bound_function(mut vm, c, 2, compare_bound)
+}
+
+fn compare_bound(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let c: Value = vm.function_data(vm.callee(args))
+    let a: Value = try vm->to_string(mut host, vm.arg(args, 0))
+    let b: Value = try vm->to_string(mut host, vm.arg(args, 1))
+    let place: usize = try formatter_of(mut vm, c)
+    return jsvm::Value.int(compared(mut vm, place, a, b))
+}
+
+fn string_locale_compare(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let a: Value = try builtins::this_string(mut vm, mut host, args, "localeCompare")
+    let b: Value = try vm->to_string(mut host, vm.arg(args, 0))
+    let locales: Value = vm.arg(args, 1)
+    let options: Value = vm.arg(args, 2)
+    let place: usize
+    if locales.is_undefined() && options.is_undefined() {
+        place = try formatter_for(mut vm, PLAIN_ORDER)
+    } else {
+        place = try formatter_for(mut vm, try collator_request(mut vm, mut host, locales, options))
+    }
+    return jsvm::Value.int(compared(mut vm, place, a, b))
+}
+
+// How two strings compare by the collator at a place.
+fn compared(vm: mut Vm, place: usize, a: Value, b: Value) i32 {
+    if a.bits == b.bits {
+        return 0
+    }
+    let left: jsvm::Units = vm->units(a)
+    let right: jsvm::Units = vm->units(b)
+    let kept: jsvm::Formatter = vm.library.formatters[place].formatter
+    match kept {
+        jsvm::Formatter.Orders => {
+            if is_plain(kept.collator.order) {
+                let quick: ?i32 = ascii_compared(vm, left, right, kept.collator.order.levels)
+                if quick != null {
+                    return quick
+                }
+            }
+            let order: i32 = kept.collator.compare(vm.text(a), vm.text(b))
+            vm->hurry((left.len() + right.len()) / 256)
+            return order
+        }
+        _ => return 0
+    }
+}
+
+// Whether an order treats ASCII as the root does.
+fn is_plain(order: collation::Order) bool {
+    return (
+        order.tailoring != collation::Tailoring.Traditional
+        && order.case_first == collation::CaseFirst.Off
+        && !order.has_case_level
+        && !order.is_numeric
+        && !order.skips_punctuation
+    )
+}
+
+// The places of the ASCII characters in the root's order, 0 for those that count for nothing.
+// Letters share theirs with the other case.
+const ASCII_PLACES: [128]u8 = [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    6,
+    12,
+    16,
+    28,
+    38,
+    29,
+    27,
+    15,
+    17,
+    18,
+    24,
+    32,
+    9,
+    8,
+    14,
+    25,
+    39,
+    40,
+    41,
+    42,
+    43,
+    44,
+    45,
+    46,
+    47,
+    48,
+    11,
+    10,
+    33,
+    34,
+    35,
+    13,
+    23,
+    49,
+    50,
+    51,
+    52,
+    53,
+    54,
+    55,
+    56,
+    57,
+    58,
+    59,
+    60,
+    61,
+    62,
+    63,
+    64,
+    65,
+    66,
+    67,
+    68,
+    69,
+    70,
+    71,
+    72,
+    73,
+    74,
+    19,
+    26,
+    20,
+    31,
+    7,
+    30,
+    49,
+    50,
+    51,
+    52,
+    53,
+    54,
+    55,
+    56,
+    57,
+    58,
+    59,
+    60,
+    61,
+    62,
+    63,
+    64,
+    65,
+    66,
+    67,
+    68,
+    69,
+    70,
+    71,
+    72,
+    73,
+    74,
+    21,
+    36,
+    22,
+    37,
+    0,
+]
+
+// Most texts are ASCII, whose characters differ by letter and by case only. Null for others.
+fn ascii_compared(vm: Vm, a: jsvm::Units, b: jsvm::Units, levels: u8) ?i32 {
+    var i: u32 = 0
+    var j: u32 = 0
+    var by_case: i32 = 0
+    for {
+        var x: u16 = 0
+        var first: u8 = 0
+        for first == 0 && i < a.len() {
+            x = vm.unit_of(a, i)
+            if x >= 128 {
+                return null
+            }
+            first = ASCII_PLACES[usize(x)]
+            i += 1
+        }
+        var y: u16 = 0
+        var second: u8 = 0
+        for second == 0 && j < b.len() {
+            y = vm.unit_of(b, j)
+            if y >= 128 {
+                return null
+            }
+            second = ASCII_PLACES[usize(y)]
+            j += 1
+        }
+        if first != second {
+            // An accent further on is a character of its own only when it isn't a mark: let the
+            // full comparison see it.
+            if has_others(vm, a, i) || has_others(vm, b, j) {
+                return null
+            }
+            if first < second {
+                return -1
+            }
+            return 1
+        }
+        if first == 0 {
+            if levels < 3 {
+                return 0
+            }
+            return by_case
+        }
+        if x != y && by_case == 0 {
+            // Small letters come first.
+            by_case = 1
+            if x > y {
+                by_case = -1
+            }
+        }
+    }
+}
+
+// Whether the next character isn't ASCII, and so may belong to the one before it.
+fn has_others(vm: Vm, u: jsvm::Units, at: u32) bool {
+    return at < u.len() && vm.unit_of(u, at) >= 128
+}

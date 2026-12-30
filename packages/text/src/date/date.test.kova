@@ -1,0 +1,97 @@
+import std::math
+import std::testing
+import text::utf16
+
+// New York from 2007 on, as a compiler of the tz database writes it: one transition and the rule.
+fn new_york() Zone {
+    var bytes = List<u8>.new()
+    for version in 0..<2 {
+        bytes->append("TZif2".bytes())
+        bytes->append(List<u8>.filled(15, 0))
+        // No indicators and leap seconds, one transition for version 2, two types, eight bytes of
+        // names.
+        for count in [0, 0, 0, version, 2, 8] {
+            bytes->append([0, 0, 0, u8(count)])
+        }
+        if version == 1 {
+            bytes->append(u64.to_big_endian(1173596400))
+            bytes->push(1)
+        }
+        bytes->append([0xFF, 0xFF, 0xB9, 0xB0, 0, 0])
+        bytes->append([0xFF, 0xFF, 0xC7, 0xC0, 1, 4])
+        bytes->append("EST\0EDT\0".bytes())
+    }
+    bytes->append("\nEST5EDT,M3.2.0,M11.1.0\n".bytes())
+    return Zone.read("America/New_York", bytes) ?? Zone.utc()
+}
+
+fn parsed(text: String, zone: Zone) f64 {
+    return parse(utf16::from_text(text), zone)
+}
+
+test "calendar" {
+    testing::expect(days_from(1970, 0, 1) == 0 && days_from(2000, 1, 29) == 11_016)
+    testing::expect(days_from(1999, 13, 29) == 11_016 && days_from(2000, -1, 1) == 10_926)
+    testing::expect(day_of(-1) == Day{ year: 1969, month: 11, day: 31 } && weekday_of(0) == 4)
+    testing::expect(fields(-1.0).millisecond == 999 && fields(-1.0).year == 1969)
+    testing::expect(
+        math::is_nan(time_clip(8.64e15 + 1.0)) && make_day(2000.0, 1.0, 29.0) == 11_016.0,
+    )
+}
+
+test "a zone with a rule" {
+    let zone: Zone = new_york()
+    let winter: f64 = parsed("2024-01-15T12:00", zone)
+    let summer: f64 = parsed("2024-07-15T12:00", zone)
+    testing::expect(
+        iso_text(winter) == "2024-01-15T17:00:00.000Z"
+        && iso_text(summer) == "2024-07-15T16:00:00.000Z",
+    )
+    testing::expect(
+        to_text(summer, zone) == "Mon Jul 15 2024 12:00:00 GMT-0400 (Eastern Daylight Time)",
+    )
+    // Half past two did not exist on the day the clock went forward, and half past one came twice
+    // in autumn.
+    testing::expect(iso_text(parsed("2024-03-10T02:30", zone)) == "2024-03-10T07:30:00.000Z")
+    testing::expect(iso_text(parsed("2024-11-03T01:30", zone)) == "2024-11-03T05:30:00.000Z")
+    // The rule goes on for ever.
+    testing::expect(
+        zone.offset_at(8.0e15).seconds
+        == zone.offset_at(8.0e15 - 86_400_000.0 * 146_097.0 * 3.0).seconds,
+    )
+    testing::expect(zone.next_change(winter) == 1_710_054_000_000.0)
+    testing::expect(zone.previous_change(1_710_054_000_000.0) == 1_699_164_000_000.0)
+}
+
+test "texts that name a date" {
+    let utc = Zone.utc()
+    testing::expect(
+        iso_text(parsed("Dec 25, 1995 10:00 GMT+0300", utc)) == "1995-12-25T07:00:00.000Z",
+    )
+    testing::expect(
+        iso_text(parsed("Sat, 01 Jan 2000 08:00:00 GMT", utc)) == "2000-01-01T08:00:00.000Z",
+    )
+    testing::expect(iso_text(parsed("1/2/49", utc)) == "2049-01-02T00:00:00.000Z")
+    testing::expect(
+        iso_text(parsed("+012024-12-28T10:20:30.1234Z", utc)) == "+012024-12-28T10:20:30.123Z",
+    )
+    testing::expect(
+        iso_text(parsed("3 PM", utc)) == null && math::is_nan(parsed("2020-13-01", utc)),
+    )
+    testing::expect(
+        to_text(0.0, utc) == "Thu Jan 01 1970 00:00:00 GMT+0000 (Coordinated Universal Time)",
+    )
+    testing::expect(
+        utc_text(0.0) == "Thu, 01 Jan 1970 00:00:00 GMT"
+        && date_text(f64.NAN, utc) == "Invalid Date",
+    )
+}
+
+test "names of zones" {
+    testing::expect(
+        canonical_zone("us/eastern") == "America/New_York"
+        && canonical_zone("Asia/Kolkata") == "Asia/Calcutta",
+    )
+    testing::expect(canonical_zone("Nowhere/Town") == null && canonical_zone("GMT") == "UTC")
+    testing::expect(gmt_name(-12_600) == "GMT-03:30" && gmt_name(0) == "GMT")
+}

@@ -1,0 +1,545 @@
+import dom
+import dom::html
+import std::testing
+
+// Random changes of random trees below random sheets: an update that visits only what is marked
+// must end with the same styles as one that matches everything again.
+
+struct Dice {
+    state: u64,
+}
+
+fn (r: mut Dice)->below(count: usize) usize {
+    r.state = r.state *% 6364136223846793005 +% 1442695040888963407
+    return usize((r.state >> 33) % u64(count))
+}
+
+const PIECES: [49]String = [
+    ".a",
+    ".b",
+    ".c",
+    ".d",
+    "#p",
+    "#q",
+    "[x]",
+    "[x=y]",
+    "div",
+    "p",
+    "*",
+    ":hover",
+    ":focus",
+    ".a:hover",
+    ":first-child",
+    ":last-child",
+    ":nth-child(2n+1)",
+    ":nth-last-child(2)",
+    ":nth-child(2 of .b)",
+    ":only-child",
+    ":empty",
+    ":first-of-type",
+    ":last-of-type",
+    ":not(.a)",
+    ":not(.a .b)",
+    ":is(.a, .c .d)",
+    ":where(.b > .c)",
+    ":has(.b)",
+    ":has(> .c)",
+    ".a:has(+ .d)",
+    ":has(~ .b .c)",
+    ":has(:hover)",
+    ":has(:not(.c))",
+    ".d:has(p:first-child)",
+    ":disabled",
+    ":checked",
+    ".b:not(:has(.d))",
+    ":is(:hover, .c)",
+    "[*|x]",
+    "[*|x=y]",
+    ":has([*|x])",
+    ":has(:is(.a .b))",
+    ":has(:is(.a + .c .b))",
+    ".b:has(:not(.d .a))",
+    ".c:has(> :where(.b ~ * .d))",
+    ".A",
+    "#P",
+    ":dir(rtl)",
+    ":has(:dir(rtl))",
+]
+
+const RELATIONS: [6]String = [" ", " ", " > ", " + ", " ~ ", " "]
+
+const VALUES: [10]String = [
+    "color:red",
+    "color:blue",
+    "display:none",
+    "display:flex",
+    "display:contents",
+    "font-size:2em",
+    "width:3em",
+    "background:inherit",
+    "--v:1",
+    "display:list-item",
+]
+
+fn (r: mut Dice)->random_sheet() String {
+    var out = ".d::before{content:'x'} .c:hover::after{content:'y';color:green} p{width:var(--v)}"
+    out->append(".b::-webkit-scrollbar{width:var(--w);height:3px} .a{overflow:auto;--w:9px} ")
+    out->append(".c:hover{--w:2em;scrollbar-gutter:stable} .d .b{scrollbar-width:thin} ")
+    out->append(".a::first-letter{width:1px;font-size:2em} div:hover::first-letter{color:red} ")
+    out->append(".d .c::first-line{color:teal}")
+    for i in 0..<14 {
+        for j in 0..<(1 + r->below(3)) {
+            if j > 0 {
+                out->append(RELATIONS[r->below(RELATIONS.len())])
+            }
+            out->append(PIECES[r->below(PIECES.len())])
+        }
+        out->append("{z-index:${i};${VALUES[r->below(VALUES.len())]}}\n")
+    }
+    for i in 0..<3 {
+        let start: String = PIECES[r->below(PIECES.len())]
+        let end: String = PIECES[r->below(PIECES.len())]
+        let inner: String = PIECES[r->below(PIECES.len())]
+        out->append("@scope (${start}) to (${end}){${inner}{order:${i}} :scope > .b{orphans:${i}}")
+        out->append("@scope (.c){.a{widows:${i + 1}}} --s:${i}}\n")
+    }
+    out->append(".a::part(p){flex-grow:1} ::part(p):hover{flex-shrink:2} .c .b::part(p){order:9}")
+    return out
+}
+
+// What the shadow trees have.
+const SHADOW_SHEET: String = ":host(.a) .b{flex-grow:2} :host:has(.c){flex-shrink:3} :host(:hover) div{order:8} ::slotted(.b){order:7} :host-context(.d) p{widows:5} .a .b{orphans:6} :has(:is(:host(.b) .d)){order:5}"
+
+const TEXTS: [7]String = ["t", "t", " ", "(", "", "\u{5EA}", "\u{5EA}"]
+
+const NODE_CLASSES: [8]String = ["a", "b", "c", "d", "a b", "c d", "b d", ""]
+
+fn random_node(d: mut dom::Dom, document: dom::NodeId, r: mut Dice, depth: u32) dom::NodeId {
+    let tags: [4]String = ["div", "p", "input", "span"]
+    let name: dom::Atom = d.atoms->intern(tags[r->below(4)])
+    let made: dom::NodeId = d->create_element(document, dom::Namespace.Html, name)
+    d->set_attribute(made, CLASS, NODE_CLASSES[r->below(NODE_CLASSES.len())].clone())
+    if r->below(6) == 0 {
+        d->set_attribute(made, ID, "p")
+    }
+    if r->below(6) == 0 {
+        d->set_attribute(made, d.atoms->intern("x"), "y")
+    }
+    if r->below(5) == 0 {
+        d->set_attribute(made, PART, "p")
+    }
+    if r->below(7) == 0 {
+        d->set_attribute(made, DIR, "auto")
+    }
+    if r->below(8) == 0 {
+        d->set_attribute_in(made, d.atoms->intern("urn:n"), d.atoms->intern("n:x"), "y")
+    }
+    if depth < 4 {
+        for _ in 0..<r->below(4) {
+            if r->below(4) == 0 {
+                d->append(made, d->create_text(document, TEXTS[r->below(TEXTS.len())].clone()))
+            } else {
+                d->append(made, random_node(mut d, document, mut r, depth + 1))
+            }
+        }
+    }
+    return made
+}
+
+// A shadow root with some elements, and now and then slots for what the host has.
+fn give_shadow(d: mut dom::Dom, document: dom::NodeId, host: dom::NodeId, r: mut Dice) {
+    let info = dom::ShadowInfo{
+        open: true,
+        delegates_focus: false,
+        manual_slots: r->below(3) == 0,
+        clonable: false,
+        serializable: false,
+    }
+    let root: dom::NodeId = d->attach_shadow(host, info) ?? 0
+    if root == 0 {
+        return
+    }
+    let slot_name: dom::Atom = d.atoms->intern("slot")
+    for _ in 0..<(1 + r->below(3)) {
+        let made: dom::NodeId = random_node(mut d, document, mut r, 3)
+        d->append(root, made)
+        d->set_attribute(made, STYLE, VALUES[r->below(VALUES.len())].clone())
+        if r->below(2) == 0 {
+            d->append(made, d->create_element(document, dom::Namespace.Html, slot_name))
+        }
+    }
+}
+
+// All elements, those of shadow trees after their hosts.
+fn append_elements(d: dom::Dom, top: dom::NodeId, all: mut List<dom::NodeId>) {
+    var at: dom::NodeId = d.next_in_tree(top, top)
+    for at != 0 {
+        if d.is_element(at) {
+            all->push(at)
+            if d.node(at).shadow != 0 {
+                append_elements(d, d.node(at).shadow, mut all)
+            }
+        }
+        at = d.next_in_tree(at, top)
+    }
+}
+
+fn random_element(d: dom::Dom, body: dom::NodeId, r: mut Dice) dom::NodeId {
+    var all = List<dom::NodeId>.new()
+    append_elements(d, body, mut all)
+    if all.len() == 0 {
+        return body
+    }
+    return all[r->below(all.len())]
+}
+
+fn (e: mut StyleEngine)->random_change(
+    d: mut dom::Dom,
+    states: mut NodeStates,
+    document: dom::NodeId,
+    body: dom::NodeId,
+    r: mut Dice,
+    with_shadows: bool,
+) String {
+    let at: dom::NodeId = random_element(d, body, mut r)
+    match r->below(16) {
+        0, 1, 2 => {
+            let given: String = NODE_CLASSES[r->below(NODE_CLASSES.len())]
+            d->set_attribute(at, CLASS, given.clone())
+            return "class of ${at} = '${given}'"
+        }
+        3 => {
+            let on: bool = r->below(2) == 0
+            states->set(at, STATE_HOVER, on)
+            return "hover of ${at} = ${on}"
+        }
+        4 => {
+            let on: bool = r->below(2) == 0
+            states->set(at, STATE_FOCUS, on)
+            return "focus of ${at} = ${on}"
+        }
+        5 => {
+            if at == body {
+                return ""
+            }
+            d->remove(at)
+            match r->below(4) {
+                0 => {
+                    d->release(at)
+                    return "release ${at}"
+                }
+                1 => {
+                    // As a page does it, which reads the records first.
+                    e->notice(d, mut states)
+                    d->release(at)
+                    return "notice and release ${at}"
+                }
+                _ => return "remove ${at}"
+            }
+        }
+        15 => {
+            var all = List<dom::NodeId>.new()
+            append_elements(d, body, mut all)
+            var slots: List<dom::NodeId> = all.clone()
+            slots->keep_where(fn(n: dom::NodeId) bool {
+                return d.node(n).name == SLOT
+            })
+            if slots.len() == 0 {
+                return ""
+            }
+            let slot: dom::NodeId = slots[r->below(slots.len())]
+            // Mostly children of its host, which it can show.
+            let host: dom::NodeId = d.node(d.root(slot)).host
+            var nodes = List<dom::NodeId>.new()
+            for _ in 0..<r->below(4) {
+                let one: dom::NodeId = all[r->below(all.len())]
+                if r->below(4) != 0 && host != 0 && !d.contains_deep(one, host) {
+                    d->append(host, one)
+                }
+                if !nodes.contains(one) {
+                    nodes->push(one)
+                }
+            }
+            d->assign_manually(slot, own nodes)
+            return "assign to ${slot}"
+        }
+        6, 7 => {
+            let made: dom::NodeId = random_node(mut d, document, mut r, 2)
+            let before: dom::NodeId = d.node(at).first_child
+            if r->below(2) == 0 {
+                d->insert(at, made, before)
+            } else {
+                d->append(at, made)
+            }
+            return "insert ${made} in ${at}"
+        }
+        8 => {
+            let other: dom::NodeId = random_element(d, body, mut r)
+            if at != body && !d.contains_deep(at, other) {
+                d->append(other, at)
+            }
+            return "move ${at} to ${other}"
+        }
+        9 => {
+            if r->below(3) == 0 {
+                let words: [4]String = ["auto", "rtl", "x", "ltr"]
+                let given: String = words[r->below(4)]
+                d->set_attribute(at, DIR, given.clone())
+                return "dir of ${at} = ${given}"
+            }
+            let name: dom::Atom = d.atoms->intern("x")
+            if r->below(2) == 0 {
+                d->set_attribute(at, name, "y")
+            } else {
+                d->remove_attribute(at, name)
+            }
+            return "x of ${at}"
+        }
+        10 => {
+            let text: dom::NodeId = d.node(at).first_child
+            if text != 0 && !d.is_element(text) {
+                let data: String = TEXTS[r->below(TEXTS.len())]
+                d->set_data(text, data)
+                return "text ${text} of ${at} = '${data}'"
+            }
+            if r->below(2) == 0 {
+                d->append(at, d->create_text(document, "u"))
+            } else {
+                d->set_attribute(at, DISABLED, "")
+            }
+            return "text or disabled of ${at}"
+        }
+        11 => {
+            if !with_shadows || at == body || d.node(at).shadow != 0 {
+                return ""
+            }
+            give_shadow(mut d, document, at, mut r)
+            if d.node(at).shadow != 0 && r->below(2) == 0 {
+                // The second sheet, see the test.
+                e->set_sheets(d, d.node(at).shadow, List<u32>.from([1]))
+            }
+            return "shadow root ${d.node(at).shadow} of ${at}"
+        }
+        12 => {
+            let slot: dom::Atom = d.atoms->intern("slot")
+            if r->below(2) == 0 {
+                d->set_attribute(at, slot, "s")
+            } else {
+                d->remove_attribute(at, slot)
+            }
+            return "slot of ${at}"
+        }
+        13 => {
+            // An attribute in a namespace, by a name that means something without one.
+            let far: [4]String = ["n:x", "n:x", "class", "id"]
+            let name: dom::Atom = d.atoms->intern(far[r->below(far.len())])
+            let space: dom::Atom = d.atoms->intern("urn:n")
+            if r->below(2) == 0 {
+                d->set_attribute_in(at, space, name, "y")
+            } else {
+                d->remove_attribute_in(at, space, name)
+            }
+            return "${d.atoms.text(name)} in a namespace of ${at}"
+        }
+        _ => {
+            if r->below(2) == 0 {
+                d->set_attribute(at, ID, "q")
+            } else {
+                d->set_attribute(at, STYLE, "color:lime")
+            }
+            return "id or style of ${at}"
+        }
+    }
+}
+
+test "marked elements are all that change" {
+    for seed in 1..<700 {
+        var r = Dice{ state: u64(seed) }
+        var d: dom::Dom = dom::Dom.new()
+        let document: dom::NodeId = d->create_document(true)
+        // Some in quirks mode, where the case of classes and ids is nothing.
+        let doctype: String
+        if seed % 7 == 0 {
+            doctype = ""
+        } else {
+            doctype = "<!doctype html>"
+        }
+        html::parse(mut d, document, "${doctype}<body></body>", true)
+        let body: dom::NodeId = d.last_element(d.document_element(document))
+        for _ in 0..<4 {
+            d->append(body, random_node(mut d, document, mut r, 0))
+        }
+        var states: NodeStates = NodeStates.new()
+        var e: StyleEngine = StyleEngine.new(document, Environment.desktop(1280.0, 720.0, 1.0))
+        let text: String = r->random_sheet()
+        let sheet: u32 = e->add_sheet(mut d.atoms, text, "", "", false)
+        let second: u32 = e->add_sheet(mut d.atoms, SHADOW_SHEET, "", "", false)
+        testing::expect(sheet == 0 && second == 1)
+        e->set_sheets(d, document, List<u32>.from([sheet]))
+        e->update(mut d, mut states)
+        e.changes->clear()
+        for step in 0..<12 {
+            var done = ""
+            for _ in 0..<(1 + r->below(3)) {
+                done->append(
+                    e->random_change(mut d, mut states, document, body, mut r, seed % 2 == 0),
+                )
+                done->append("; ")
+            }
+            let known: usize = e.styles.len()
+            let before: StyleEngine = e.clone()
+            var other: StyleEngine = e.clone()
+            var other_states: NodeStates = states.clone()
+            e->update(mut d, mut states)
+            other.everything = true
+            other->update(mut d, mut other_states)
+            for i in 0..<d.nodes.len() {
+                let node = u32(i)
+                if !d.node(node).connected || !d.is_element(node) {
+                    continue
+                }
+                let above: dom::NodeId = d.flat_parent(node)
+                if above != document && e.style_id(above) == 0 && e.style_id(node) != 0 {
+                    let chain: String = e.chain_of(before, other, d, node)
+                    panic("seed ${seed} step ${step}: ${node} keeps a style inside of ${above}, after ${done}\n${chain}")
+                }
+                for kind in KINDS {
+                    // What is inside of something that hides goes with it.
+                    let hides: bool = e.style_id(node) == 0 && e.style_id(above) == 0
+                    if !hides && !e.has_told(before, node, kind) && !e.is_in_moved(d, node) {
+                        panic("seed ${seed} step ${step}: ${node}, kind ${kind.number()}, went from ${before.pseudo_or_own(node, kind)} to ${e.pseudo_or_own(node, kind)} untold, after ${done}\n${e.chain_of(before, other, d, node)}\n${text}\n${html::serialize(d, document, true, true, false)}")
+                    }
+                    // Styles made since have numbers of their own in each engine.
+                    let mine: StyleId = e.pseudo_or_own(node, kind)
+                    let theirs: StyleId = other.pseudo_or_own(node, kind)
+                    if mine == theirs && usize(mine) < known {
+                        continue
+                    }
+                    var differ = ""
+                    if (mine == 0) != (theirs == 0) {
+                        differ = "shown: ${mine != 0} | ${theirs != 0}"
+                    } else {
+                        for name in SEEN {
+                            let a: ?String = e->computed_text(d, states, node, kind, name, null)
+                            let b: ?String = other->computed_text(d, states, node, kind, name, null)
+                            if a != b {
+                                differ->append("${name}: ${own a ?? ""} | ${own b ?? ""}; ")
+                            }
+                        }
+                    }
+                    if differ != "" {
+                        let page: String = html::serialize(d, document, true, true, false)
+                        panic("${differ}\nseed ${seed} step ${step}: kind ${kind.number()} of node ${node}, valid ${e.nodes[i].valid} dirty ${e.nodes[i].dirty}, parent ${e.nodes[usize(d.node(node).parent)].dirty} ${e.nodes[usize(d.node(node).parent)].style}, ${d.name_text(node)} in ${d.node(node).parent}, after ${done}\n${text}\n${page}")
+                    }
+                }
+            }
+            e.changes->clear()
+        }
+    }
+}
+
+// Whether an element, or a pseudo-element, that shows something else than before is among the
+// changes.
+fn (e: StyleEngine).has_told(before: StyleEngine, node: dom::NodeId, kind: PseudoElement) bool {
+    let was: StyleId
+    if usize(node) < before.nodes.len() {
+        was = before.pseudo_or_own(node, kind)
+    } else {
+        was = 0
+    }
+    if e.pseudo_or_own(node, kind) == was {
+        return true
+    }
+    for i in 0..<e.changes.len() {
+        let told: StyleChange = e.changes[i]
+        // An element that comes or goes takes its pseudo-elements along.
+        if told.node == node && (told.pseudo == kind || told.pseudo == PseudoElement.None) {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether something around an element began anew: what it holds does so as well.
+fn (e: StyleEngine).is_in_moved(d: dom::Dom, node: dom::NodeId) bool {
+    for i in 0..<e.changes.len() {
+        let told: StyleChange = e.changes[i]
+        if told.after != 0 || told.pseudo != PseudoElement.None {
+            continue
+        }
+        if d.contains_deep(told.node, node) {
+            return true
+        }
+        var up: dom::NodeId = d.flat_parent(node)
+        for up != 0 && up != told.node {
+            up = d.flat_parent(up)
+        }
+        if up != 0 {
+            return true
+        }
+    }
+    return false
+}
+
+// What the sheets set.
+const SEEN: [12]String = [
+    "display",
+    "color",
+    "z-index",
+    "font-size",
+    "width",
+    "--v",
+    "order",
+    "orphans",
+    "widows",
+    "flex-grow",
+    "flex-shrink",
+    "direction",
+]
+
+const KINDS: [6]PseudoElement = [
+    PseudoElement.None,
+    PseudoElement.Before,
+    PseudoElement.After,
+    PseudoElement.Marker,
+    PseudoElement.FirstLine,
+    PseudoElement.FirstLetter,
+]
+
+fn (e: StyleEngine).pseudo_or_own(node: dom::NodeId, kind: PseudoElement) StyleId {
+    if kind == PseudoElement.None {
+        return e.style_id(node)
+    }
+    return e.pseudo_id(node, kind)
+}
+
+fn (e: StyleEngine).known_id(node: dom::NodeId) StyleId {
+    if usize(node) < e.nodes.len() {
+        return e.style_id(node)
+    }
+    return 0
+}
+
+// How an element hangs in what shows, for the message of a failure.
+fn (e: StyleEngine).chain_of(
+    before: StyleEngine,
+    other: StyleEngine,
+    d: dom::Dom,
+    node: dom::NodeId,
+) String {
+    var chain = ""
+    var up: dom::NodeId = node
+    for up != 0 {
+        chain->append(
+            "${up} ${d.name_text(up)} parent ${d.node(up).parent} shadow ${d.node(up).shadow} style ${before.known_id(up)} -> ${e.known_id(up)}, there ${other.known_id(up)}; ",
+        )
+        up = d.flat_parent(up)
+    }
+    for i in 0..<e.changes.len() {
+        let told: StyleChange = e.changes[i]
+        if told.pseudo == PseudoElement.None {
+            chain->append("told ${told.node} ${told.before}->${told.after}, ")
+        }
+    }
+    return chain
+}

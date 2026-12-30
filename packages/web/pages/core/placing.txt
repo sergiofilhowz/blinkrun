@@ -1,0 +1,154 @@
+xml0	<use xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" xlink:href=\"#a\"/>
+xml1	<use xmlns=\"http://www.w3.org/2000/svg\" xmlns:ns1=\"http://www.w3.org/1999/xlink\" ns1:href=\"#a\"/>
+xml2	<r xmlns:p=\"u:1\" p:a=\"1\"/>
+xml3	<r xmlns:p=\"u:1\" p:a=\"1\" xmlns:ns1=\"u:2\" ns1:b=\"2\"/>
+xml4	<r xmlns:ns1=\"u:1\" ns1:a=\"1\" xmlns:ns2=\"u:2\" ns2:b=\"2\"/>
+xml5	<r xml:lang=\"pt\"/>
+xml6	<r xmlns:q=\"u:3\"/>
+xml7	<r xmlns:q=\"u:3\" q:a=\"x\"/>
+xml8	<q:r xmlns:q=\"u:9\" q:a=\"x\"/>
+xml9	<q:r xmlns:q=\"u:9\"/>
+xml10	<r xmlns=\"u:9\"/>
+xml11	<h:div xmlns:h=\"http://www.w3.org/1999/xhtml\"></h:div>
+xml12	<br xmlns=\"http://www.w3.org/1999/xhtml\" />
+xml13	<h:br xmlns:h=\"http://www.w3.org/1999/xhtml\" />
+xml14	<r xmlns:x=\"u1\"><x:a x:b=\"1\"/><b xmlns=\"u2\"><c xmlns=\"\"/><x:d xmlns:x=\"u3\" x:e=\"2\"/></b></r>
+xml15	<r xmlns=\"u1\" xmlns:p=\"u1\"><c/><d/></r>
+xml16	<root xmlns:x=\"uri1\"><table xmlns=\"uri1\"/></root>
+xml17	<a>\n &lt;b&gt; &amp; \"q\" \t]]&gt;</a>
+xml18	<r a=\"&lt;&amp;&quot;&gt;'&#10;&#9;&#13;\"/>
+xml19	<div xmlns=\"http://www.w3.org/1999/xhtml\"><svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1 1\"><use xmlns:xlink=\"http://www.w3.org/1999/xlink\" xlink:href=\"#a\"/><use xmlns:xlink=\"http://www.w3.org/1999/xlink\" xlink:href=\"#b\" xml:lang=\"x\"/></svg><math xmlns=\"http://www.w3.org/1998/Math/MathML\" definitionURL=\"x\"/></div>
+xml20	<r><p:c xmlns:p=\"u\"><p:d/><p:e xmlns:p=\"v\"/></p:c><p:f xmlns:p=\"u\"/></r>
+xml21	<?xml version=\"1.0\"?><?pi a b?><!DOCTYPE r><r><![CDATA[<x>]]><!--c--></r>
+xml22	<!DOCTYPE html><html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>t</title></head><body></body></html>
+xml23	<!DOCTYPE html PUBLIC \"p\" \"s\">
+xml24	<!DOCTYPE html SYSTEM \"s\">
+xml25	<!DOCTYPE html>
+adopting0	append shadow: a<b>b</b>|0[object ShadowRoot]
+adopting1	insertBefore shadow: a<b>b</b>a<b>b</b>|0
+adopting2	append() shadow: a<b>b</b>a<b>b</b>ta<b>b</b>|0
+adopting3	adopt shadow: HierarchyRequestError: Failed to execute 'adoptNode' on 'Document': The node provided is a shadow root, which may not be adopted.
+adopting4	import shadow: NotSupportedError: Failed to execute 'importNode' on 'Document': The node provided is a shadow root, which may not be imported.
+adopting5	replace shadow: a<b>b</b>
+adopting6	insertNode shadow: a<b>b</b>a<b>b</b>
+adopting7	append self host: a<b>b</b>
+adopting8	document append shadow: i
+adopting9	fragment: true,true,0
+adopting10	fragment adopt: true,true,2
+adopting11	attr: true,true,true,true
+adopting12	adopt attr: true,true,,0
+adopting13	content: false,true,about:blank,,text/html,CSS1Compat,true,0,complete
+adopting14	content adopt: true,true
+adopting15	content in: false,true
+adopting16	content nested: true,true
+documents0	[\"append root\",\"HierarchyRequestError: Failed to execute 'appendChild' on 'Node': Only one element on document allowed.\"]
+documents1	[\"append doctype\",\"HierarchyRequestError: Failed to execute 'appendChild' on 'Node': Can't insert a doctype after the root element.\"]
+documents2	[\"insertBefore doctype itself\",\"HierarchyRequestError: Failed to execute 'insertBefore' on 'Node': Only one doctype on document allowed.\"]
+documents3	[\"insertBefore root itself\",\"HierarchyRequestError: Failed to execute 'insertBefore' on 'Node': Only one element on document allowed.\"]
+documents4	[\"insertBefore root doctype\",\"HierarchyRequestError: Failed to execute 'insertBefore' on 'Node': Can't insert an element before a doctype.\"]
+documents5	[\"replace root with root\",\"html HTML\"]
+documents6	[\"replace doctype with doctype\",\"html HTML\"]
+documents7	[\"replace doctype with root\",\"HierarchyRequestError: Failed to execute 'replaceChild' on 'Node': Only one element on document allowed.\"]
+documents8	[\"replace root with doctype\",\"HierarchyRequestError: Failed to execute 'replaceChild' on 'Node': Only one doctype on document allowed.\"]
+documents9	[\"replace root with element\",\"html A\"]
+documents10	[\"replace doctype with element\",\"HierarchyRequestError: Failed to execute 'replaceChild' on 'Node': Only one element on document allowed.\"]
+documents11	[\"comment then doctype\",\"HierarchyRequestError: Failed to execute 'appendChild' on 'Node': Can't insert a doctype after the root element.\"]
+documents12	[\"root, then doctype\",\"HierarchyRequestError: Failed to execute 'appendChild' on 'Node': Can't insert a doctype after the root element.\"]
+documents13	[\"root, doctype before\",\"x HTML\"]
+documents14	[\"element before doctype\",\"HierarchyRequestError: Failed to execute 'insertBefore' on 'Node': Can't insert an element before a doctype.\"]
+documents15	[\"fragment two\",\"HierarchyRequestError: Failed to execute 'append' on 'Document': Only one element on document allowed.\"]
+documents16	[\"fragment text\",\"HierarchyRequestError: Failed to execute 'append' on 'Document': Nodes of type '#text' may not be inserted inside nodes of type '#document'.\"]
+documents17	[\"append text\",\"HierarchyRequestError: Failed to execute 'append' on 'Document': Nodes of type '#text' may not be inserted inside nodes of type '#document'.\"]
+documents18	[\"prepend\",\"#comment html HTML\"]
+documents19	[\"replaceChildren\",\"HierarchyRequestError: Failed to execute 'replaceChildren' on 'Document': Only one element on document allowed.\"]
+documents20	[\"replaceChildren own\",\"HierarchyRequestError: Failed to execute 'replaceChildren' on 'Document': Only one element on document allowed.\"]
+documents21	[\"replaceChildren two\",\"HierarchyRequestError: Failed to execute 'replaceChildren' on 'Document': Only one element on document allowed.\"]
+documents22	[\"replaceWith\",\"html A\"]
+documents23	[\"replaceWith two\",\"HierarchyRequestError: Failed to execute 'replaceWith' on 'Element': Only one element on document allowed.\"]
+documents24	[\"before\",\"html #comment HTML\"]
+documents25	[\"after el\",\"HierarchyRequestError: Failed to execute 'after' on 'Element': Only one element on document allowed.\"]
+documents26	[\"adjacent\",\"HierarchyRequestError: Failed to execute 'insertAdjacentElement' on 'Element': Only one element on document allowed.\"]
+documents27	[\"adjacentHTML\",\"NoModificationAllowedError: Failed to execute 'insertAdjacentHTML' on 'Element': The element has no parent.\"]
+surrounding0	[\"abc\",\"P\"]
+surrounding1	[\"text collapsed\",\"HierarchyRequestError: Failed to execute 'surroundContents' on 'Range': This node type does not support this method.\",\"<p>abcone</p><p>two<b>x</b></p>\",\"#text\",0,\"P\",2]
+surrounding2	[\"text part\",\"HierarchyRequestError: Failed to execute 'surroundContents' on 'Range': This node type does not support this method.\",\"<p>oabce</p><p>two<b>x</b></p>\",\"#text\",1,\"P\",2]
+surrounding3	[\"text of the tree\",\"HierarchyRequestError: Failed to execute 'surroundContents' on 'Range': This node type does not support this method.\",\"<p>twone</p><p><b>x</b></p>\",\"#text\",0,\"P\",2]
+surrounding4	[\"comment\",\"HierarchyRequestError: Failed to execute 'surroundContents' on 'Range': This node type does not support this method.\",\"<p><!--c--></p><p>two<b>x</b></p>\",\"P\",0,\"P\",1]
+surrounding5	[\"comment in text\",\"HierarchyRequestError: Failed to execute 'surroundContents' on 'Range': This node type does not support this method.\",\"<p>o<!--c-->e</p><p>two<b>x</b></p>\",\"#text\",1,\"P\",2]
+surrounding6	[\"element\",\"undefined\",\"<p>o<i>n</i>e</p><p>two<b>x</b></p>\",\"P\",1,\"P\",2]
+surrounding7	[\"partly\",\"InvalidStateError: Failed to execute 'surroundContents' on 'Range': The Range has partially selected a non-Text node.\",\"<p>one</p><p>two<b>x</b></p>\",\"#text\",1,\"#text\",2]
+surrounding8	[\"document\",\"InvalidNodeTypeError: Failed to execute 'surroundContents' on 'Range': The node provided is of type '#document'.\",\"<p>one</p><p>two<b>x</b></p>\",\"DIV\",0,\"DIV\",2]
+surrounding9	[\"in comment\",\"HierarchyRequestError: Failed to execute 'surroundContents' on 'Range': Nodes of type 'I' may not be inserted inside nodes of type '#comment'.\",\"<p>one</p><p>two<b>x</b></p><!--hllo-->\",\"#comment\",1,\"#comment\",1]
+surrounding10	[\"in comment, text\",\"HierarchyRequestError: Failed to execute 'surroundContents' on 'Range': Nodes of type '#text' may not be inserted inside nodes of type '#comment'.\",\"<p>one</p><p>two<b>x</b></p><!--hllo-->\",\"#comment\",1,\"#comment\",1]
+surrounding11	[\"ancestor\",\"HierarchyRequestError: Failed to execute 'surroundContents' on 'Range': Unable to insert a node into a Range starting from the node itself.\",\"\",\"DIV\",0,\"DIV\",0]
+surrounding12	[\"shadow\",\"InvalidNodeTypeError: Failed to execute 'surroundContents' on 'Range': The node provided is of type '#document-fragment'.\",\"<p>one</p><p>two<b>x</b></p>\",\"P\",0,\"P\",1]
+inserting0	[\"itself\",\"HierarchyRequestError: Failed to execute 'insertNode' on 'Range': Unable to insert a node into a Range starting from the node itself.\",\"<p>one</p><!--c-->\",\"DIV\",0,\"DIV\",2]
+inserting1	[\"itself text\",\"HierarchyRequestError: Failed to execute 'insertNode' on 'Range': Unable to insert a node into a Range starting from the node itself.\",\"<p>one</p><!--c-->\",\"#text\",0,\"#text\",3]
+inserting2	[\"in comment\",\"HierarchyRequestError: Failed to execute 'insertNode' on 'Range': Nodes of type '#text' may not be inserted inside nodes of type '#comment'.\",\"<p>one</p><!--c-->\",\"#comment\",0,\"#comment\",1]
+inserting3	[\"in comment itself\",\"HierarchyRequestError: Failed to execute 'insertNode' on 'Range': Nodes of type '#comment' may not be inserted inside nodes of type '#comment'.\",\"<p>one</p><!--c-->\",\"#comment\",0,\"#comment\",1]
+inserting4	[\"loose text\",\"HierarchyRequestError: Failed to execute 'insertNode' on 'Range': This operation would split a text node, but there's no parent into which to insert.\",\"<p>one</p><!--c-->\",\"#text\",0,\"#text\",3]
+inserting5	[\"loose comment\",\"HierarchyRequestError: Failed to execute 'insertNode' on 'Range': Nodes of type '#text' may not be inserted inside nodes of type '#comment'.\",\"<p>one</p><!--c-->\",\"#comment\",0,\"#comment\",3]
+inserting6	[\"ancestor\",\"HierarchyRequestError: Failed to execute 'insertNode' on 'Range': The new child element contains the parent.\",\"<p>one</p><!--c-->\",\"P\",0,\"P\",1]
+inserting7	[\"document\",\"HierarchyRequestError: Failed to execute 'insertNode' on 'Range': The new child element contains the parent.\",\"<p>one</p><!--c-->\",\"P\",0,\"P\",1]
+inserting8	[\"doctype\",\"HierarchyRequestError: Failed to execute 'insertNode' on 'Range': Nodes of type 'a' may not be inserted inside nodes of type 'P'.\",\"<p>one</p><!--c-->\",\"P\",0,\"P\",1]
+inserting9	[\"attr\",\"HierarchyRequestError: Failed to execute 'insertNode' on 'Range': Nodes of type 'a' may not be inserted inside nodes of type 'P'.\",\"<p>one</p><!--c-->\",\"P\",0,\"P\",1]
+inserting10	[\"into document\",\"HierarchyRequestError: Failed to execute 'insertNode' on 'Range': Nodes of type '#text' may not be inserted inside nodes of type '#document'.\",\"<p>one</p><!--c-->\",\"#document\",0,\"#document\",0]
+inserting11	[\"into document 2\",\"HierarchyRequestError: Failed to execute 'insertNode' on 'Range': Only one doctype on document allowed.\",\"<p>one</p><!--c-->\",\"#document\",0,\"#document\",0]
+inserting12	[\"text in its tree\",\"undefined\",\"<p>otwone</p><!--c-->\",\"#text\",1,\"P\",2]
+inserting13	[\"next to itself\",\"undefined\",\"<p>one</p><!--c-->\",\"DIV\",0,\"DIV\",1]
+inserting14	1
+inserting15	[\"text then failing\",\"HierarchyRequestError: Failed to execute 'insertNode' on 'Range': The new child element contains the parent.\",\"<p>one</p><!--c-->\",\"#text\",1,\"#text\",1]
+declared0	[\"<r/>\",\"1.0\",null,false,\"<r/>\"]
+declared1	[\"<?xml version=\\\"1.0\\\"?><r/>\",\"1.0\",null,false,\"<?xml version=\\\"1.0\\\"?><r/>\"]
+declared2	[\"<?xml version=\\\"1.0\\\" encoding=\\\"utf-8\\\"?><r/>\",\"1.0\",\"utf-8\",false,\"<?xml version=\\\"1.0\\\" encoding=\\\"utf-8\\\"?><r/>\"]
+declared3	[\"<?xml version='1.0' encoding='ISO-8859-1' standalone='yes'?>\\n<r/>\",\"1.0\",\"ISO-8859-1\",true,\"<?xml version=\\\"1.0\\\" encoding=\\\"ISO-8859-1\\\" standalone=\\\"yes\\\"?><r/>\"]
+declared4	[\"<?xml version=\\\"1.0\\\" standalone=\\\"no\\\" ?><r/>\",\"1.0\",null,false,\"<?xml version=\\\"1.0\\\" standalone=\\\"no\\\"?><r/>\"]
+declared5	[\"<?xml version=\\\"1.1\\\"?><r/>\",\"1.0\",null,false,\"<?xml version=\\\"1.0\\\"?><r/>\"]
+declared6	[\"<?xml version=\\\"2.0\\\"?><r/>\",\"1.0\",null,false,\"<html xmlns=\\\"http://www.w3.org/1999/xhtml\\\"><body><parsererror style=\\\"display: block; white-space: pre; border: 2px solid\"]
+declared7	[\"<?xml encoding=\\\"utf-8\\\"?><r/>\",\"1.0\",null,false,\"<html xmlns=\\\"http://www.w3.org/1999/xhtml\\\"><body><parsererror style=\\\"display: block; white-space: pre; border: 2px solid\"]
+declared8	[\"<?xml?><r/>\",\"1.0\",null,false,\"<html xmlns=\\\"http://www.w3.org/1999/xhtml\\\"><body><parsererror style=\\\"display: block; white-space: pre; border: 2px solid\"]
+declared9	[null,null,false]
+declared10	1.0
+declared11	true
+declared12	NotSupportedError: Failed to set the 'xmlVersion' property on 'Document': This document does not support the XML version '1.1'.
+declared13	NotSupportedError: Failed to set the 'xmlVersion' property on 'Document': This document does not support the XML version '3'.
+declared14	NotSupportedError: Failed to set the 'xmlVersion' property on 'Document': This document does not support the XML version ''.
+declared15	1.0
+declared16	true
+declared17	true
+declared18	<r/>
+declared19	<?xml version=\"1.0\" standalone=\"yes\"?><r/>
+declared20	[\"1.0\",null,false,\"<r/>\"]
+declared21	[\"1.0\",false,\"<r/>\"]
+misdeclared0	[\"<?xml version=\\\"2.0\\\"?><r/>\",\"error on line 1 at column 20: Unsupported version '2.0'\\n\",\"html\"]
+misdeclared1	[\"<?xml encoding=\\\"utf-8\\\"?><r/>\",\"error on line 1 at column 7: Malformed declaration expecting version\\n\",\"html\"]
+misdeclared2	[\"<?xml?><r/>\",\"error on line 1 at column 6: XML declaration allowed only at the start of the document\\n\",\"html\"]
+misdeclared3	[\"<?xml version=\\\"1.0\\\" standalone=\\\"x\\\"?><r/>\",\"error on line 1 at column 33: standalone accepts only 'yes' or 'no'\\n\",\"html\"]
+misdeclared4	[\"<?xml version=\\\"1.0\\\" encoding=\\\"\\\"?><r/>\",\"error on line 1 at column 31: Invalid XML encoding name\\n\",\"html\"]
+misdeclared5	[\"<?xml version=\\\"1.0\\\" foo=\\\"x\\\"?><r/>\",\"error on line 1 at column 21: parsing XML declaration: '?>' expected\\n\",\"html\"]
+misdeclared6	[\"<?xml version=1.0?><r/>\",\"error on line 1 at column 15: String not started expecting ' or \\\"\\n\",\"html\"]
+misdeclared7	[\" <?xml version=\\\"1.0\\\"?><r/>\",\"error on line 1 at column 7: XML declaration allowed only at the start of the document\\n\",\"html\"]
+misdeclared8	[\"<r><?xml version=\\\"1.0\\\"?></r>\",\"error on line 1 at column 9: XML declaration allowed only at the start of the document\\n\",\"r\"]
+misdeclared9	[\"<?xml version=\\\"1.0\\\"\",\"error on line 1 at column 20: Blank needed here\\n\",\"html\"]
+gethtml0	<div></div><div>light</div>
+gethtml1	<div></div><div>light</div>
+gethtml2	<div></div><div><template shadowrootmode=\"closed\" shadowrootdelegatesfocus=\"\" shadowrootserializable=\"\" shadowrootclonable=\"\"><i>2</i></template>light</div>
+gethtml3	<div><template shadowrootmode=\"open\"><b>1</b><p></p></template></div><div>light</div>
+gethtml4	<div><template shadowrootmode=\"open\"><b>1</b><p><template shadowrootmode=\"open\">deep</template></p></template></div><div><template shadowrootmode=\"closed\" shadowrootdelegatesfocus=\"\" shadowrootserializable=\"\" shadowrootclonable=\"\"><i>2</i></template>light</div>
+gethtml5	<div></div><div>light</div>
+gethtml6	<div></div><div><template shadowrootmode=\"closed\" shadowrootdelegatesfocus=\"\" shadowrootserializable=\"\" shadowrootclonable=\"\"><i>2</i></template>light</div>
+gethtml7	<b>1</b><p><template shadowrootmode=\"open\">deep</template></p>
+gethtml8	<template shadowrootmode=\"open\"><b>1</b><p></p></template>
+gethtml9	<b>1</b><p></p>
+gethtml10	TypeError: Failed to execute 'getHTML' on 'Element': Failed to read the 'shadowRoots' property from 'GetHTMLOptions': Failed to convert value to 'ShadowRoot'.
+gethtml11	TypeError: Failed to execute 'getHTML' on 'Element': Failed to read the 'shadowRoots' property from 'GetHTMLOptions': The provided value cannot be converted to a sequence.
+gethtml12	TypeError: Failed to execute 'getHTML' on 'Element': Failed to read the 'shadowRoots' property from 'GetHTMLOptions': The object must have a callable @@iterator property.
+gethtml13	TypeError: Failed to execute 'getHTML' on 'Element': Failed to read the 'shadowRoots' property from 'GetHTMLOptions': The provided value cannot be converted to a sequence.
+gethtml14	<div></div><div>light</div>
+gethtml15	TypeError: Failed to execute 'getHTML' on 'Element': The provided value is not of type 'GetHTMLOptions'.
+attribute handler0	[\"function\",true,true,\"string\",\"function\",\"click\"]
+attribute handler1	function onclick(event) {\nwindow.seen = [typeof onclick, onclick === b.onclick, this === b, typeof id, String(typeof getElementById), event.type]\n}
+attribute handler2	onclick
+attribute handler3	1
+attribute handler4	true
+attribute handler5	true

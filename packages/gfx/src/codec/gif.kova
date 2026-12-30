@@ -1,0 +1,318 @@
+import std::math
+
+// GIF files, with all their frames.
+
+fn is_gif(b: []u8) bool {
+    return (
+        b.len() >= 13 && (has_tag(b, 0, "GIF8")) && (b[4] == 0x37 || b[4] == 0x39) && b[5] == 0x61
+    )
+}
+
+struct GifFrame {
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+    interlaced: bool,
+    // In ms.
+    delay: u32,
+    dispose: Dispose,
+    clear: ?u8,
+    // The place and length of its colours, and where the px start.
+    colors: usize,
+    color_count: usize,
+    data: usize,
+}
+
+struct GifFile {
+    width: u32,
+    height: u32,
+    plays: u32,
+    frames: List<GifFrame>,
+}
+
+fn read_gif(b: []u8) ?GifFile {
+    var file = GifFile{
+        width: le16(b, 6),
+        height: le16(b, 8),
+        plays: 1,
+        frames: List<GifFrame>.new(),
+    }
+    var at: usize = 13
+    let shared: usize
+    if (b[10] & 0x80) != 0 {
+        shared = 2 << usize(b[10] & 7)
+        at += shared * 3
+    } else {
+        shared = 0
+    }
+    var delay: u32 = 0
+    var dispose: Dispose = Dispose.Keep
+    var clear: ?u8 = null
+    for at < b.len() {
+        if b[at] == 0x21 && at + 2 < b.len() {
+            if b[at + 1] == 0xF9 && at + 8 <= b.len() && b[at + 2] >= 4 {
+                delay = le16(b, at + 4) * 10
+                match (b[at + 3] >> 2) & 7 {
+                    2 => dispose = Dispose.Clear
+                    // Some writers take 4 for 3.
+                    3, 4 => dispose = Dispose.Restore
+                    _ => dispose = Dispose.Keep
+                }
+                if (b[at + 3] & 1) != 0 {
+                    clear = b[at + 6]
+                } else {
+                    clear = null
+                }
+            } else if (
+                b[at + 1] == 0xFF
+                && b[at + 2] == 11
+                && (has_tag(b, at + 3, "NETS") || has_tag(b, at + 3, "ANIM"))
+                && at + 19 <= b.len()
+                && b[at + 14] == 3
+                && b[at + 15] == 1
+            ) {
+                // It says how often to start again: one more play than that, 0 for ever.
+                let again: u32 = le16(b, at + 16)
+                if again == 0 {
+                    file.plays = 0
+                } else {
+                    file.plays = again + 1
+                }
+            }
+            at = after_blocks(b, at + 2)
+        } else if b[at] == 0x2C && at + 10 < b.len() {
+            let flags: u8 = b[at + 9]
+            var frame = GifFrame{
+                x: le16(b, at + 1),
+                y: le16(b, at + 3),
+                width: le16(b, at + 5),
+                height: le16(b, at + 7),
+                interlaced: (flags & 0x40) != 0,
+                delay: delay,
+                dispose: dispose,
+                clear: clear,
+                colors: 13,
+                color_count: shared,
+                data: at + 10,
+            }
+            if (flags & 0x80) != 0 {
+                frame.colors = at + 10
+                frame.color_count = 2 << usize(flags & 7)
+                frame.data += frame.color_count * 3
+            }
+            if file.frames.len() == 0 {
+                // A first frame larger than the whole makes that larger.
+                file.width = math::max(file.width, frame.x + frame.width)
+                file.height = math::max(file.height, frame.y + frame.height)
+            }
+            at = after_blocks(b, frame.data + 1)
+            if frame.data < b.len() {
+                file.frames->push(frame)
+            }
+            delay = 0
+            dispose = Dispose.Keep
+            clear = null
+        } else if b[at] == 0x3B {
+            break
+        } else {
+            at += 1
+        }
+    }
+    if !size_is_fine(file.width, file.height) || file.frames.len() == 0 {
+        return null
+    }
+    return file
+}
+
+// Where a row of blocks ends, each with its length before it.
+fn after_blocks(b: []u8, from: usize) usize {
+    var at: usize = from
+    for at < b.len() && b[at] != 0 {
+        at += usize(b[at]) + 1
+    }
+    return at + 1
+}
+
+// The numbers of the colours of a frame, as many as there are.
+fn (f: GifFrame).numbers(b: []u8) List<u8> {
+    let total: usize = usize(f.width) * usize(f.height)
+    var out = List<u8>.new()
+    let least: u32 = u32(b[f.data])
+    if least > 11 {
+        return out
+    }
+    let start: u32 = u32(1) << least
+    // Each code but the first ones is an older one and a last number.
+    var before = List<u16>.filled(4096, 0)
+    var last = List<u8>.filled(4096, 0)
+    var lengths = List<u16>.filled(4096, 1)
+    for i in 0..<usize(math::min(start, 256)) {
+        last[i] = u8(i)
+    }
+    var bits: u32 = 0
+    var held: u32 = 0
+    var width: u32 = least + 1
+    var next: u32 = start + 2
+    var old: ?u32 = null
+    var at: usize = f.data + 1
+    for at < b.len() && b[at] != 0 && out.len() < total {
+        let end: usize = math::min(at + 1 + usize(b[at]), b.len())
+        for i in (at + 1)..<end {
+            if out.len() >= total {
+                break
+            }
+            held |= u32(b[i]) << bits
+            bits += 8
+            for bits >= width && out.len() < total {
+                let code: u32 = held & ((u32(1) << width) - 1)
+                held >>= width
+                bits -= width
+                if code == start {
+                    width = least + 1
+                    next = start + 2
+                    old = null
+                    continue
+                }
+                if code == start + 1 || code > next || (code == next && old == null) {
+                    return out
+                }
+                // A code that is only just being made repeats the one before with its own first
+                // number.
+                let from: u32
+                if code == next && old != null {
+                    from = old
+                } else {
+                    from = code
+                }
+                let length: usize = usize(lengths[usize(from)])
+                let base: usize = out.len()
+                for _ in 0..<length {
+                    out->push(0)
+                }
+                var walk: usize = usize(from)
+                for k in (0..<length).reversed() {
+                    out[base + k] = last[walk]
+                    walk = usize(before[walk])
+                }
+                let first: u8 = out[base]
+                if code == next {
+                    out->push(first)
+                }
+                if old != null && next < 4096 {
+                    before[usize(next)] = u16(old)
+                    last[usize(next)] = first
+                    lengths[usize(next)] = u16(math::min(u32(lengths[usize(old)]) + 1, 65535))
+                    next += 1
+                    if next == (u32(1) << width) && width < 12 {
+                        width += 1
+                    }
+                }
+                old = code
+            }
+        }
+        at = end
+    }
+    out->keep_first(math::min(out.len(), total))
+    return out
+}
+
+// The px of a frame that lie on the canvas.
+fn (f: GifFrame).decode(b: []u8, canvas_width: u32, canvas_height: u32) ?Picture {
+    if f.x >= canvas_width || f.y >= canvas_height || f.width == 0 || f.height == 0 {
+        return null
+    }
+    let width: u32 = math::min(f.width, canvas_width - f.x)
+    let height: u32 = math::min(f.height, canvas_height - f.y)
+    let numbers: List<u8> = f.numbers(b)
+    var colors: [256]u32 = [256]u32.filled(0xFF000000)
+    for i in 0..<math::min(f.color_count, 256) {
+        let at: usize = f.colors + i * 3
+        if at + 3 <= b.len() {
+            colors[i] = rgba(b[at], b[at + 1], b[at + 2], 255)
+        }
+    }
+    let clear: ?u8 = f.clear
+    if clear != null {
+        colors[usize(clear)] = 0
+    }
+    var pixels = List<u32>.filled(usize(width) * usize(height), 0)
+    let stride: usize = usize(f.width)
+    for row in 0..<f.height {
+        let y: u32
+        if f.interlaced {
+            y = interlaced_row(row, f.height)
+        } else {
+            y = row
+        }
+        if y >= height {
+            continue
+        }
+        let from: usize = usize(row) * stride
+        let to: usize = usize(y) * usize(width)
+        for x in 0..<usize(width) {
+            if from + x < numbers.len() {
+                pixels[to + x] = colors[usize(numbers[from + x])]
+            }
+        }
+    }
+    return Picture{ width: width, height: height, pixels: own pixels }
+}
+
+// Rows come in four rounds: every eighth, those between them, and so on.
+fn interlaced_row(row: u32, height: u32) u32 {
+    var rest: u32 = row
+    let eighths: u32 = (height + 7) / 8
+    if rest < eighths {
+        return rest * 8
+    }
+    rest -= eighths
+    let between: u32 = (height + 3) / 8
+    if rest < between {
+        return rest * 8 + 4
+    }
+    rest -= between
+    let quarters: u32 = (height + 1) / 4
+    if rest < quarters {
+        return rest * 4 + 2
+    }
+    return (rest - quarters) * 2 + 1
+}
+
+fn gif_header(b: []u8) ?Header {
+    let file: ?GifFile = read_gif(b)
+    if file == null {
+        return null
+    }
+    return Header{
+        width: file.width,
+        height: file.height,
+        format: Format.Gif,
+        orientation: 1,
+        frames: u32(file.frames.len()),
+        plays: file.plays,
+    }
+}
+
+fn gif_frames(b: []u8, most: usize) ?List<Frame> {
+    let file: ?GifFile = read_gif(b)
+    if file == null {
+        return null
+    }
+    var canvas = Canvas.new(file.width, file.height)
+    var out = List<Frame>.new()
+    for frame in file.frames {
+        if out.len() >= canvas.most_frames(most) {
+            break
+        }
+        let picture: ?Picture = frame.decode(b, file.width, file.height)
+        let shown: Picture
+        if picture == null {
+            shown = canvas.now()
+        } else {
+            shown = canvas->show(picture, frame.x, frame.y, true, frame.dispose)
+        }
+        out->push(Frame{ picture: own shown, delay: frame.delay })
+    }
+    return out
+}

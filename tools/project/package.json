@@ -1,0 +1,12 @@
+{
+  "name": "blinkrun-test-project",
+  "private": true,
+  "description": "The real Playwright and some packages that specs often use, for the tests that compare Blinkrun with them: pnpm install",
+  "devDependencies": {
+    "@playwright/test": "1.58.2",
+    "dotenv": "16.6.1",
+    "jsonwebtoken": "9.0.3",
+    "pg": "8.19.0",
+    "yjs": "13.6.30"
+  }
+}

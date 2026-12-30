@@ -1,0 +1,448 @@
+import dom
+import jsvm
+import std
+import std::math
+
+// The selection inside a text field, which is no `Selection` of the document: `selectionStart` and
+// its family. Offsets are UTF-16 units of `field_text`.
+
+pub fn (d: FieldDirection).text() String {
+    match d {
+        FieldDirection.Forward => return "forward"
+        FieldDirection.Backward => return "backward"
+    }
+}
+
+pub struct FieldSelection implements std::Equality {
+    pub start: u32,
+    pub end: u32,
+    pub direction: FieldDirection,
+}
+
+// Where the caret or the selection of a field is.
+pub fn (p: Page).field_selection(node: u32) FieldSelection {
+    let state: ?Control = p.control(node)
+    if state == null {
+        return FieldSelection{ start: 0, end: 0, direction: FieldDirection.Forward }
+    }
+    return FieldSelection{ start: state.start, end: state.end, direction: state.direction }
+}
+
+// Moves it; whether anything changed. The `selectionchange` event follows in a task.
+pub fn (p: mut Page)->put_field_selection(
+    node: u32,
+    start: u32,
+    end: u32,
+    direction: FieldDirection,
+) bool {
+    let length: u32 = dom::utf16_length(p.field_text(node))
+    let last: u32 = math::min(end, length)
+    let first: u32 = math::min(start, last)
+    if p.input.focus.node == node {
+        p->show_field_selection(node)
+    }
+    let before: FieldSelection = p.field_selection(node)
+    let now = FieldSelection{ start: first, end: last, direction: direction }
+    if before == now {
+        return false
+    }
+    let it: mut Control = mut p->touch(node)
+    it.start = first
+    it.end = last
+    it.direction = direction
+    p->announce_field_selection(node)
+    return true
+}
+
+// Keeps the selection within a text that a script made shorter.
+fn (p: mut Page)->clamp_field_selection(node: u32, length: u32) {
+    let state: ?Control = p.control(node)
+    if state == null || state.end <= length {
+        return
+    }
+    let it: mut Control = mut p->touch(node)
+    it.end = length
+    it.start = math::min(it.start, length)
+}
+
+// `selectionchange` at the field, once for all moves of a task.
+fn (p: mut Page)->announce_field_selection(node: u32) {
+    if p.dom.node(node).connected && p.dom.root(node) != p.document {
+        // Of a field in a shadow tree the document tells.
+        p->announce_selection()
+        return
+    }
+    if p.input.selection_changes.contains(node) {
+        return
+    }
+    p.input.selection_changes->push(node)
+    p->post(STEP_FIELD_SELECTION, node, 0, jsvm::UNDEFINED)
+}
+
+fn (p: mut Page)->fire_field_selection(vm: mut jsvm::Vm, node: u32) {
+    p.input.selection_changes->keep_where(fn(it: u32) bool {
+        return it != node
+    })
+    let kind: u32 = p.input.names.selectionchange
+    p->fire(mut vm, Target.node(node), CLASS_EVENT, kind, EVENT_BUBBLES)
+}
+
+// What scripts read of it: while the field has the focus but the selection of the page is
+// elsewhere, nothing of the field is selected. Its own is kept for when it gets the focus again.
+fn (p: Page).read_selection(node: u32) FieldSelection {
+    if p.input.focus.node != node || p.selection.field == node {
+        return p.field_selection(node)
+    }
+    return FieldSelection{ start: 0, end: 0, direction: FieldDirection.Forward }
+}
+
+fn (p: Page).read_direction(node: u32) String {
+    let kept: FieldSelection = p.field_selection(node)
+    if p.input.focus.node != node {
+        return kept.direction.text()
+    }
+    if p.selection.field == node {
+        if kept.start == kept.end {
+            // Where only the caret stands nothing goes backward.
+            return "forward"
+        }
+        return kept.direction.text()
+    }
+    // That of the selection where it is.
+    if p.selection.range != 0 && p.selection.backward {
+        return "backward"
+    }
+    return "forward"
+}
+
+// The selection of the page goes into a field that gets the focus: seen from outside it stands
+// before the field.
+fn (p: mut Page)->show_field_selection(node: u32) {
+    if p.selection.range != 0 && p.selection.field == node {
+        return
+    }
+    if !p.is_inside(node, p.document) {
+        return
+    }
+    let place: Position = p.before_node(node)
+    p->follow_ranges()
+    p->drop_selection_range()
+    p.selection.range = p->make_range(place, place)
+    p.selection.field = node
+    p.selection.backward = false
+    p.selection.anchor = place
+    p.selection.focus = place
+    p->announce_field_selection(node)
+}
+
+// The selected text of the field that has the selection, null when none has it:
+// `getSelection().toString()`.
+pub fn (p: Page).field_selection_text() ?String {
+    let node: u32 = p.selected_field()
+    if node == 0 {
+        return null
+    }
+    let at: FieldSelection = p.field_selection(node)
+    if p.is_input_of(node, InputKind.Password) {
+        return ""
+    }
+    return utf16_part(p.field_text(node), at.start, at.end)
+}
+
+// Whether some of the text of the field that has the selection is selected: the document's own is a
+// caret beside it.
+fn (p: Page).has_field_range() bool {
+    let node: u32 = p.selected_field()
+    if node == 0 {
+        return false
+    }
+    let at: FieldSelection = p.field_selection(node)
+    return at.start != at.end
+}
+
+pub fn utf16_part(text: String, start: u32, end: u32) String {
+    var out = ""
+    dom::append_utf16_range(mut out, text, start, end)
+    return out
+}
+
+// ---- what scripts call --------------------------------------------------------------------------------------
+
+fn (p: mut Page)->fail_no_selection(vm: mut jsvm::Vm, node: u32, where: u32) jsvm::Thrown {
+    let kind: String = p.input_kind(node).type_name()
+    return p->fail(
+        mut vm,
+        where,
+        "InvalidStateError",
+        "The input element's type ('${kind}') does not support selection.",
+    )
+}
+
+fn (p: Page).has_selection_api(node: u32) bool {
+    return p.is_text_area(node) || p.input_kind(node).selects()
+}
+
+// A script moves the selection: `select` follows with the next frame when that changed something.
+fn (p: mut Page)->script_selects(node: u32, start: u32, end: u32, direction: FieldDirection) {
+    if p->put_field_selection(node, start, end, direction) {
+        p->fire_with_frame(node, p.input.names.select)
+    }
+}
+
+pub fn (p: Page).html_input_element_selection_start(this: dom::NodeId) ?u32 {
+    if !p.has_selection_api(this) {
+        return null
+    }
+    return p.read_selection(this).start
+}
+
+pub fn (p: Page).html_input_element_selection_end(this: dom::NodeId) ?u32 {
+    if !p.has_selection_api(this) {
+        return null
+    }
+    return p.read_selection(this).end
+}
+
+pub fn (p: Page).html_input_element_selection_direction(this: dom::NodeId) ?String {
+    if !p.has_selection_api(this) {
+        return null
+    }
+    return p.read_direction(this)
+}
+
+pub fn (p: mut Page)->set_html_input_element_selection_start(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    value: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    let start: u32
+    if value.is_nullish() {
+        start = 0
+    } else {
+        start = try p->value_u32(mut vm, value)
+    }
+    if !p.has_selection_api(this) {
+        return p->fail_no_selection(mut vm, this, where)
+    }
+    let now: FieldSelection = p.read_selection(this)
+    p->script_selects(this, start, math::max(start, now.end), now.direction)
+}
+
+pub fn (p: mut Page)->set_html_input_element_selection_end(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    value: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    let end: u32
+    if value.is_nullish() {
+        end = 0
+    } else {
+        end = try p->value_u32(mut vm, value)
+    }
+    if !p.has_selection_api(this) {
+        return p->fail_no_selection(mut vm, this, where)
+    }
+    let now: FieldSelection = p.read_selection(this)
+    p->script_selects(this, math::min(end, now.start), end, now.direction)
+}
+
+pub fn (p: mut Page)->set_html_input_element_selection_direction(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    value: ?String,
+    where: u32,
+) !jsvm::Thrown {
+    if !p.has_selection_api(this) {
+        return p->fail_no_selection(mut vm, this, where)
+    }
+    let now: FieldSelection = p.read_selection(this)
+    p->script_selects(this, now.start, now.end, field_direction(value))
+}
+
+// On Linux a selection always has a direction.
+fn field_direction(word: ?String) FieldDirection {
+    if word == "backward" {
+        return FieldDirection.Backward
+    }
+    return FieldDirection.Forward
+}
+
+pub fn (p: mut Page)->html_input_element_set_selection_range(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    start: u32,
+    end: u32,
+    direction: ?String,
+    where: u32,
+) !jsvm::Thrown {
+    if !p.has_selection_api(this) {
+        return p->fail_no_selection(mut vm, this, where)
+    }
+    p->script_selects(this, start, end, field_direction(direction))
+}
+
+pub fn (p: mut Page)->html_input_element_select(vm: mut jsvm::Vm, this: dom::NodeId) {
+    if !p.is_text_field(this) {
+        // Chromium focuses the others and does no more.
+        if p.is_input(this) && p.input_kind(this).is_temporal() {
+            p->focus_node(mut vm, this, focus_by_script())
+        }
+        return
+    }
+    p->script_selects(this, 0, 0xFFFF_FFFF, FieldDirection.Forward)
+    let ask = FocusAsk{ kind: FocusKind.Script, selects: FocusSelection.None, .. }
+    p->focus_node(mut vm, this, ask)
+    if p.input.focus.node == this {
+        p->show_field_selection(this)
+    }
+}
+
+pub fn (p: mut Page)->html_input_element_set_range_text(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    args: jsvm::Args,
+    where: u32,
+) !jsvm::Thrown {
+    let replacement: String = try p->value_text(mut vm, vm.arg(args, 0), where)
+    let now: FieldSelection = p.read_selection(this)
+    var first: u32 = now.start
+    var last: u32 = now.end
+    var mode = "preserve"
+    if args.count >= 2 {
+        if args.count == 2 {
+            return p->fail_type(mut vm, where, "The provided value is not of type 'unsigned long'.")
+        }
+        first = try p->value_u32(mut vm, vm.arg(args, 1))
+        last = try p->value_u32(mut vm, vm.arg(args, 2))
+        if !vm.arg(args, 3).is_undefined() {
+            mode = try p->value_enum(
+                mut vm,
+                vm.arg(args, 3),
+                "SelectionMode",
+                "|select|start|end|preserve|",
+                where,
+            )
+        }
+    }
+    if !p.has_selection_api(this) {
+        return p->fail_no_selection(mut vm, this, where)
+    }
+    if first > last {
+        return p->fail(
+            mut vm,
+            where,
+            "IndexSizeError",
+            "The provided start value (${first}) is larger than the provided end value (${last}).",
+        )
+    }
+    let text: String = p.field_text(this)
+    let length: u32 = dom::utf16_length(text)
+    first = math::min(first, length)
+    last = math::min(last, length)
+    var out: String = utf16_part(text, 0, first)
+    dom::append_joined(mut out, replacement)
+    dom::append_joined(mut out, utf16_part(text, last, length))
+    p->put_value(this, out, CaretAfter.Keep)
+    let added: u32 = dom::utf16_length(replacement)
+    var start: u32 = now.start
+    var end: u32 = now.end
+    match mode {
+        "select" => {
+            start = first
+            end = first + added
+        }
+        "start" => {
+            start = first
+            end = first
+        }
+        "end" => {
+            start = first + added
+            end = start
+        }
+        _ => {
+            if start > last {
+                start = start + added - (last - first)
+            } else if start > first {
+                start = first
+            }
+            if end > last {
+                end = end + added - (last - first)
+            } else if end > first {
+                end = first + added
+            }
+        }
+    }
+    p->script_selects(this, start, end, FieldDirection.Forward)
+}
+
+// ---- the same of a textarea ----------------------------------------------------------------------------------
+
+pub fn (p: Page).html_text_area_element_selection_start(this: dom::NodeId) u32 {
+    return p.read_selection(this).start
+}
+
+pub fn (p: Page).html_text_area_element_selection_end(this: dom::NodeId) u32 {
+    return p.read_selection(this).end
+}
+
+pub fn (p: Page).html_text_area_element_selection_direction(this: dom::NodeId) String {
+    return p.read_direction(this)
+}
+
+pub fn (p: mut Page)->set_html_text_area_element_selection_start(this: dom::NodeId, value: u32) {
+    let now: FieldSelection = p.read_selection(this)
+    p->script_selects(this, value, math::max(value, now.end), now.direction)
+}
+
+pub fn (p: mut Page)->set_html_text_area_element_selection_end(this: dom::NodeId, value: u32) {
+    let now: FieldSelection = p.read_selection(this)
+    p->script_selects(this, math::min(value, now.start), value, now.direction)
+}
+
+pub fn (p: mut Page)->set_html_text_area_element_selection_direction(
+    this: dom::NodeId,
+    value: String,
+) {
+    let now: FieldSelection = p.read_selection(this)
+    p->script_selects(this, now.start, now.end, field_direction(value))
+}
+
+pub fn (p: mut Page)->html_text_area_element_set_selection_range(
+    this: dom::NodeId,
+    start: u32,
+    end: u32,
+    direction: ?String,
+) {
+    p->script_selects(this, start, end, field_direction(direction))
+}
+
+pub fn (p: mut Page)->html_text_area_element_select(vm: mut jsvm::Vm, this: dom::NodeId) {
+    p->html_input_element_select(mut vm, this)
+}
+
+pub fn (p: mut Page)->html_text_area_element_set_range_text(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    args: jsvm::Args,
+    where: u32,
+) !jsvm::Thrown {
+    try p->html_input_element_set_range_text(mut vm, this, args, where)
+}
+
+pub fn (p: Page).html_text_area_element_value(this: dom::NodeId) String {
+    return p.field_value(this)
+}
+
+pub fn (p: mut Page)->set_html_text_area_element_value(this: dom::NodeId, value: String) {
+    p->put_value(this, value, CaretAfter.End)
+}
+
+pub fn (p: Page).html_text_area_element_default_value(this: dom::NodeId) String {
+    return p.own_text(this)
+}
+
+pub fn (p: mut Page)->set_html_text_area_element_default_value(this: dom::NodeId, value: String) {
+    p->replace_children_with_text(this, value)
+}

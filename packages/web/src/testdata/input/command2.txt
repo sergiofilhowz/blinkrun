@@ -1,0 +1,425 @@
+# format 1
+<p>a[b]c</p>
+> :bold
+<p>a<b>[b]</b>c</p>
+> :bold
+<p>a[b]c</p>
+
+# format 2
+<p>a[b]c</p>
+> :italic
+<p>a<i>[b]</i>c</p>
+> :italic
+<p>a[b]c</p>
+
+# format 3
+<p>a[b]c</p>
+> :underline
+<p>a<u>[b]</u>c</p>
+> :underline
+<p>a[b]c</p>
+
+# format 4
+<p>a[b]c</p>
+> :strikeThrough
+<p>a<strike>[b]</strike>c</p>
+> :strikeThrough
+<p>a[b]c</p>
+
+# format 5
+<p>a[b]c</p>
+> :subscript
+<p>a<sub>[b]</sub>c</p>
+> :superscript
+<p>a<sup>[b]</sup>c</p>
+> :superscript
+<p>a[b]c</p>
+
+# format 6
+<p>a|c</p>
+> :bold
+<p>a|c</p>
+> 'x
+<p>a<b>x|</b>c</p>
+> :bold
+<p>a<b>x|</b>c</p>
+> 'y
+<p>a<b>x</b>y|c</p>
+
+# format 7
+<p>a<b>b|c</b></p>
+> :bold
+<p>a<b>b|c</b></p>
+> 'x
+<p>a<b>b</b>x|<b>c</b></p>
+
+# format 8
+<p>[abc]</p>
+> :bold
+<p><b>[abc]</b></p>
+> :italic
+<p><b><i>[abc]</i></b></p>
+> :bold
+<p><i style="">[abc]</i></p>
+> :italic
+<p>[abc]</p>
+
+# format 9
+<p>a<b>b[c]d</b>e</p>
+> :bold
+<p>a<b>b</b>[c]<b>d</b>e</p>
+
+# format 10
+<p>a<b>[bcd]</b>e</p>
+> :bold
+<p>a[bcd]e</p>
+
+# format 11
+<p>[a<b>b</b>c]</p>
+> :bold
+<p><b>[abc]</b></p>
+> :bold
+<p>[abc]</p>
+
+# format 12
+<p>a<b>b[c</b>d]e</p>
+> :bold
+<p>a<b>b[cd]</b>e</p>
+> :bold
+<p>a<b>b</b>[cd]e</p>
+
+# format 13
+<p>a[b</p><p>c]d</p>
+> :bold
+<p>a<b>[b</b></p><p><b>c]</b>d</p>
+> :bold
+<p>a[b</p><p>c]d</p>
+
+# format 14
+<p>a<strong>[b]</strong>c</p>
+> :bold
+<p>a[b]c</p>
+
+# format 15
+<p>a<span style="font-weight: bold;">[b]</span>c</p>
+> :bold
+<p>a[b]c</p>
+
+# format 16
+<p>a<span style="font-weight: bold; color: red;">[b]</span>c</p>
+> :bold
+<p>a<span style="color: red;">[b]</span>c</p>
+
+# format 17
+<p style="font-weight: bold;">a[b]c</p>
+> :bold
+<p style=""><span style="font-weight: bold;">a</span>[b]<b>c</b></p>
+
+# format 18
+<p>a<b><i>[b]</i></b>c</p>
+> :bold
+<p>a<i style="">[b]</i>c</p>
+> :italic
+<p>a[b]c</p>
+
+# format 19
+<p>a<b>x<i>[b]</i>y</b>c</p>
+> :bold
+<p>a<b>x</b><i style="">[b]</i><b>y</b>c</p>
+
+# format 20
+<p>a[b]<b>c</b></p>
+> :bold
+<p>a<b>[b]c</b></p>
+
+# format 21
+<p><b>a</b>[b]<b>c</b></p>
+> :bold
+<p><b>a[b]c</b></p>
+
+# format 22
+<p>a<em>[b]</em>c</p>
+> :italic
+<p>a[b]c</p>
+
+# format 23
+<p>a<u>b[c]d</u>e</p>
+> :underline
+<p>a<u>b</u>[c]<u>d</u>e</p>
+
+# format 24
+<p>a[b]c</p>
+> :foreColor red
+<p>a<font color="#ff0000">[b]</font>c</p>
+> :foreColor #00ff00
+<p>a<font color="#00ff00">[b]</font>c</p>
+
+# format 25
+<p>a[b]c</p>
+> :foreColor nothing
+<p>a[b]c</p>
+
+# format 26
+<p>a[b]c</p>
+> :backColor yellow
+<p>a<span style="background-color: yellow;">[b]</span>c</p>
+
+# format 27
+<p>a[b]c</p>
+> :hiliteColor yellow
+<p>a<span style="background-color: yellow;">[b]</span>c</p>
+
+# format 28
+<p>a[b]c</p>
+> :fontName Arial
+<p>a<font face="Arial">[b]</font>c</p>
+
+# format 29
+<p>a[b]c</p>
+> :fontSize 5
+<p>a<font size="5">[b]</font>c</p>
+> :fontSize 2
+<p>a<font size="2">[b]</font>c</p>
+
+# format 30
+<p>a|c</p>
+> :fontSize 5
+<p>a|c</p>
+> 'x
+<p>a<font size="5">x|</font>c</p>
+
+# format 31
+<p>a|c</p>
+> :foreColor red
+<p>a|c</p>
+> 'x
+<p>a<font color="#ff0000">x|</font>c</p>
+
+# format 32
+<p>a<font color="#ff0000">[b]</font>c</p>
+> :foreColor blue
+<p>a<font color="#0000ff">[b]</font>c</p>
+
+# format 33
+<p>a[b]c</p>
+> :styleWithCSS true
+<p>a[b]c</p>
+> :bold
+<p>a<span style="font-weight: bold;">[b]</span>c</p>
+> :italic
+<p>a<span style="font-weight: bold; font-style: italic;">[b]</span>c</p>
+> :underline
+<p>a<span style="font-weight: bold; font-style: italic; text-decoration-line: underline;">[b]</span>c</p>
+> :foreColor red
+<p>a<span style="font-weight: bold; font-style: italic; text-decoration-line: underline; color: red;">[b]</span>c</p>
+> :styleWithCSS false
+<p>a<span style="font-weight: bold; font-style: italic; text-decoration-line: underline; color: red;">[b]</span>c</p>
+
+# format 34
+<p>a<b>b</b>[c]</p>
+> :removeFormat
+<p>a<b>b</b>[c]</p>
+
+# format 35
+<p>a<b><i>[b]</i></b><u>c</u></p>
+> :removeFormat
+<p>a[b]<u>c</u></p>
+
+# format 36
+<p>a<b>b[c]d</b></p>
+> :removeFormat
+<p>a<b>b</b>[c]<b>d</b></p>
+
+# format 37
+<p>a<span style="color: red;" class="x">[b]</span></p>
+> :removeFormat
+<p>a<span style="" class="x">[b]</span></p>
+
+# format 38
+<p>a<a href="x"><b>[b]</b></a></p>
+> :removeFormat
+<p>a<a href="x">[b]</a></p>
+
+# format 39
+<p>a|b</p>
+> :formatBlock h1
+<h1>a|b</h1>
+> :formatBlock <p>
+<p>a|b</p>
+> :formatBlock DIV
+<div>a|b</div>
+
+# format 40
+<p>a[b</p><p>c]d</p>
+> :formatBlock h1
+<h1>a[b<br>c]d</h1>
+
+# format 41
+a|b
+> :formatBlock p
+<p>a|b</p>
+
+# format 42
+a|b<br>cd
+> :formatBlock p
+<p>a|b</p>cd
+
+# format 43
+<div>a|b</div>
+> :formatBlock blockquote
+<blockquote>a|b</blockquote>
+
+# format 44
+<p class="x">a|b</p>
+> :formatBlock h2
+<h2>a|b</h2>
+
+# format 45
+<ul><li>a|b</li></ul>
+> :formatBlock h2
+<h2><ul><li>a|b</li></ul></h2>
+
+# format 46
+<p>a|b</p>
+> :formatBlock nothing
+false <p>a|b</p>
+
+# format 47
+<p>a|b</p>
+> :formatBlock span
+false <p>a|b</p>
+
+# format 48
+<p>a|b</p>
+> :insertUnorderedList
+<p><ul><li>|ab</li></ul></p>
+> :insertUnorderedList
+<p>|ab</p>
+
+# format 49
+<p>a|b</p>
+> :insertOrderedList
+<p><ol><li>|ab</li></ol></p>
+> :insertUnorderedList
+<p><ul><li>|ab</li></ul></p>
+
+# format 50
+<p>a[b</p><p>c]d</p>
+> :insertUnorderedList
+<p><ul><li>a[b</li><li>c]d</li></ul></p>
+> :insertUnorderedList
+<p>a[b<br>c]d</p>
+
+# format 51
+a|b
+> :insertUnorderedList
+<ul><li>|ab</li></ul>
+> :insertUnorderedList
+|ab
+
+# format 52
+a[b<br>c]d
+> :insertUnorderedList
+<ul><li>a[b</li><li>c]d</li></ul>
+
+# format 53
+<ul><li>x</li></ul><p>a|b</p>
+> :insertUnorderedList
+<ul><li>x</li><li>|ab</li></ul>
+
+# format 54
+<ul><li>x</li><li>a|b</li><li>y</li></ul>
+> :insertUnorderedList
+<ul><li>x</li></ul>a|b<br><ul><li>y</li></ul>
+
+# format 55
+<ul><li>x</li><li>a|b</li><li>y</li></ul>
+> :insertOrderedList
+<ul><li>x</li></ul><ol><li>a|b</li></ol><ul><li>y</li></ul>
+
+# format 56
+<h1>a|b</h1>
+> :insertUnorderedList
+<h1><ul><li>|ab</li></ul></h1>
+
+# format 57
+<p>a|b</p>
+> :indent
+<blockquote style="margin: 0 0 0 40px; border: none; padding: 0px;"><p>a|b</p></blockquote>
+> :indent
+<blockquote style="margin: 0 0 0 40px; border: none; padding: 0px;"><blockquote style="margin: 0 0 0 40px; border: none; padding: 0px;"><p>a|b</p></blockquote></blockquote>
+> :outdent
+<blockquote style="margin: 0 0 0 40px; border: none; padding: 0px;"><p>a|b</p></blockquote>
+> :outdent
+<p>a|b</p>
+
+# format 58
+<p>a[b</p><p>c]d</p>
+> :indent
+<blockquote style="margin: 0 0 0 40px; border: none; padding: 0px;"><p>a[b</p><p>c]d</p></blockquote>
+> :outdent
+a[b<br><p>c]d</p>
+
+# format 59
+<ul><li>x</li><li>a|b</li></ul>
+> :indent
+<ul><li>x</li><ul><li>a|b</li></ul></ul>
+> :outdent
+<ul><li>x</li><li>a|b</li></ul>
+> :outdent
+<ul><li>x</li></ul>a|b
+
+# format 60
+<blockquote>a|b</blockquote>
+> :outdent
+a|b
+
+# format 61
+a|b
+> :indent
+<blockquote style="margin: 0 0 0 40px; border: none; padding: 0px;">a|b</blockquote>
+
+# format 62
+<p>a|b</p>
+> :justifyCenter
+<p style="text-align: center;">a|b</p>
+> :justifyRight
+<p style="text-align: right;">a|b</p>
+> :justifyFull
+<p style="text-align: justify;">a|b</p>
+> :justifyLeft
+<p style="text-align: left;">a|b</p>
+
+# format 63
+<p>a[b</p><p>c]d</p>
+> :justifyCenter
+<p style="text-align: center;">a[b</p><p style="text-align: center;">c]d</p>
+
+# format 64
+a|b
+> :justifyCenter
+<div style="text-align: center;">a|b</div>
+
+# format 65
+<p style="text-align: center;">a|b</p>
+> :justifyLeft
+<p style="text-align: left;">a|b</p>
+
+# format 66
+<p>ab|cd</p>
+> :transpose
+<p>acb|d</p>
+
+# format 67
+|
+> :bold
+|
+> 'x
+<b>x|</b>
+
+# format 68
+|
+> :insertUnorderedList
+|<ul><li><br></li></ul>
+> 'x
+<ul><li>x|</li></ul>

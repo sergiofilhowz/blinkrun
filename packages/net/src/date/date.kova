@@ -1,0 +1,186 @@
+// Dates as HTTP headers and cookies write them.
+
+import std
+import std::ascii
+
+const DAYS: String = "ThuFriSatSunMonTueWed"
+const MONTHS: String = "JanFebMarAprMayJunJulAugSepOctNovDec"
+
+// Days since 1970-01-01 of a date in the Gregorian calendar.
+fn days_of(year: i64, month: i64, day: i64) i64 {
+    var y: i64 = year
+    if month <= 2 {
+        y -= 1
+    }
+    let era: i64
+    if y < 0 {
+        era = (y - 399) / 400
+    } else {
+        era = y / 400
+    }
+    let of_era: i64 = y - era * 400
+    let shifted: i64 = (month + 9) % 12
+    let of_year: i64 = (153 * shifted + 2) / 5 + day - 1
+    return era * 146097 + of_era * 365 + of_era / 4 - of_era / 100 + of_year - 719468
+}
+
+// `Sun, 06 Nov 1994 08:49:37 GMT`.
+pub fn format(t: std::Timestamp) String {
+    let seconds: i64 = t.unix_seconds()
+    var days: i64 = seconds / 86400
+    var rest: i64 = seconds % 86400
+    if rest < 0 {
+        rest += 86400
+        days -= 1
+    }
+    let shifted: i64 = days + 719468
+    let era: i64 = shifted / 146097
+    let of_era: i64 = shifted - era * 146097
+    let year_of_era: i64 = (of_era - of_era / 1460 + of_era / 36524 - of_era / 146096) / 365
+    let of_year: i64 = of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100)
+    let shifted_month: i64 = (5 * of_year + 2) / 153
+    let day: i64 = of_year - (153 * shifted_month + 2) / 5 + 1
+    let month: i64 = (shifted_month + 2) % 12 + 1
+    var year: i64 = year_of_era + era * 400
+    if month <= 2 {
+        year += 1
+    }
+    let weekday = usize(((days % 7) + 7) % 7)
+    let name = usize(month - 1)
+    return "${DAYS[(weekday * 3)..<(weekday * 3 + 3)]}, ${day:02} ${MONTHS[(name * 3)..<(name * 3 + 3)]} ${year:04} ${rest / 3600:02}:${rest / 60 % 60:02}:${rest % 60:02} GMT"
+}
+
+fn is_delimiter(b: u8) bool {
+    return (
+        b == 9
+        || (b >= 0x20 && b <= 0x2F)
+        || (b >= 0x3B && b <= 0x40)
+        || (b >= 0x5B && b <= 0x60)
+        || (b >= 0x7B && b <= 0x7E)
+    )
+}
+
+// The digits at the start of `text`, `least` to `most` of them, not followed by another; null when
+// there are none such.
+fn leading_number(text: String, least: usize, most: usize) ?i64 {
+    var end: usize = 0
+    var value: i64 = 0
+    for end < text.len() && ascii::is_digit(text[end]) {
+        if end == most {
+            return null
+        }
+        value = value * 10 + i64(text[end] - '0')
+        end += 1
+    }
+    if end < least {
+        return null
+    }
+    return value
+}
+
+struct Clock {
+    hour: i64,
+    minute: i64,
+    second: i64,
+}
+
+fn clock_of(text: String) ?Clock {
+    let first: ?std::Cut = text.cut(":")
+    if first == null {
+        return null
+    }
+    let second: ?std::Cut = first.after.cut(":")
+    if second == null {
+        return null
+    }
+    let hour: ?i64 = leading_number(first.before, 1, 2)
+    let minute: ?i64 = leading_number(second.before, 1, 2)
+    let seconds: ?i64 = leading_number(second.after, 1, 2)
+    if hour == null || minute == null || seconds == null {
+        return null
+    }
+    if first.before.len() > 2 || second.before.len() > 2 {
+        return null
+    }
+    return Clock{ hour: hour, minute: minute, second: seconds }
+}
+
+// Reads a date in any order of its parts, as RFC 6265 (5.1.1) reads `Expires` and as browsers read
+// every date header.
+pub fn parse(text: String) ?std::Timestamp {
+    var clock: ?Clock = null
+    var day: ?i64 = null
+    var month: ?i64 = null
+    var year: ?i64 = null
+    var at: usize = 0
+    for at < text.len() {
+        if is_delimiter(text[at]) {
+            at += 1
+            continue
+        }
+        let start: usize = at
+        for at < text.len() && !is_delimiter(text[at]) {
+            at += 1
+        }
+        let token: String = text[start..<at]
+        if clock == null {
+            let found: ?Clock = clock_of(token)
+            if found != null {
+                clock = found
+                continue
+            }
+        }
+        if day == null {
+            let found: ?i64 = leading_number(token, 1, 2)
+            if found != null {
+                day = found
+                continue
+            }
+        }
+        if month == null && token.len() >= 3 {
+            for i in 0..<12 {
+                if ascii::equal_ignore_case(token[..<3], MONTHS[(i * 3)..<(i * 3 + 3)]) {
+                    month = i64(i) + 1
+                }
+            }
+            if month != null {
+                continue
+            }
+        }
+        if year == null {
+            year = leading_number(token, 2, 4)
+        }
+    }
+    if clock == null || day == null || month == null || year == null {
+        return null
+    }
+    var full: i64 = year
+    if full >= 70 && full <= 99 {
+        full += 1900
+    } else if full < 70 {
+        full += 2000
+    }
+    if (
+        day < 1
+        || day > 31
+        || full < 1601
+        || clock.hour > 23
+        || clock.minute > 59
+        || clock.second > 59
+    ) {
+        return null
+    }
+    let days: i64 = days_of(full, month, day)
+    let last: i64
+    if month == 12 {
+        last = 31
+    } else {
+        last = days_of(full, month + 1, 1) - days_of(full, month, 1)
+    }
+    if day > last {
+        return null
+    }
+    return std::Timestamp.from_unix_seconds(
+        days * 86400 + clock.hour * 3600 + clock.minute * 60 + clock.second,
+    )
+}

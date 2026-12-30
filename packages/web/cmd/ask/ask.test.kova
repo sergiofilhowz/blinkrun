@@ -1,0 +1,237 @@
+import gfx
+import std
+import std::fs
+import std::math
+import std::testing
+
+// Pages against what Chromium said.
+
+// From this directory.
+const PAGES: String = "../../pages"
+
+// Questions whose answers are known to differ, `area/page: question  why`. The test wants this list to be true too.
+const KNOWN: String = "../../pages/known.txt"
+
+test "pages answer as Chromium" (io: std::Io) {
+    if try fs::stat("../../${FONTS}", io) == null {
+        return
+    }
+    var browser: Browser = try Browser.open("../..", io)
+    let known_text: List<u8> = read(KNOWN, io) ?? List<u8>.new()
+    var known = Set<String>.new()
+    for line in String.over(known_text).lines() {
+        // Two words name it, what follows says why.
+        let place: ?usize = line.index_of(" ")
+        if place != null {
+            let rest: String = line[(place + 1)..]
+            known->add("${line[..<place]} ${rest[..<(rest.index_of(" ") ?? rest.len())]}")
+        }
+    }
+    var wrong = ""
+    let areas: List<fs::DirEntry> = try fs::readdir(PAGES, io) ?? List<fs::DirEntry>.new()
+    for area in areas {
+        if area.name.ends_with(".txt") {
+            continue
+        }
+        let pages: ?List<fs::DirEntry> = try fs::readdir("${PAGES}/${area.name}", io)
+        if pages == null {
+            continue
+        }
+        for page in pages {
+            if !page.name.ends_with(".js") {
+                continue
+            }
+            let name: String = "${area.name}/${page.name.trim_suffix(".js")}"
+            let answers: ?List<u8> = read("${PAGES}/${name}.txt", io)
+            let code: ?List<u8> = read("${PAGES}/${name}.js", io)
+            if answers == null || code == null {
+                continue
+            }
+            var differs: String = ""
+            // On a busy machine a millisecond more passes than a page thinks: what differs is asked
+            // again.
+            for _ in 0..<3 {
+                let mine: Map<String, String> = answers_of(browser->ask(String.over(code), io))
+                differs = differences(name, mine, String.over(answers), known)
+                if differs == "" {
+                    break
+                }
+            }
+            wrong->append(differs)
+        }
+    }
+    testing::expect(wrong == "")
+}
+
+fn differences(
+    name: String,
+    mine: Map<String, String>,
+    answers: String,
+    known: Set<String>,
+) String {
+    var wrong = ""
+    for line in answers.lines() {
+        let question: String = question_of(line)
+        let given: ?String = mine.get(question)
+        let wanted: String = line[(question.len() + 1)..]
+        let is_right: bool = given != null && is_alike(given, wanted)
+        let id: String = "${name}: ${question.replace_all(" ", "_")}"
+        if is_right == known.contains(id) {
+            wrong->append("${id}\n   ours     ${given ?? "nothing"}\n   Chromium ${wanted}\n")
+        }
+    }
+    return wrong
+}
+
+test "pages look as Chromium's" (io: std::Io) {
+    if try fs::stat("../../${FONTS}", io) == null {
+        return
+    }
+    var browser: Browser = try Browser.open("../..", io)
+    var wrong = ""
+    let pages: List<fs::DirEntry> = (
+        try fs::readdir("${PAGES}/shots", io) ?? List<fs::DirEntry>.new()
+    )
+    for page in pages {
+        if !page.name.ends_with(".html") {
+            continue
+        }
+        let name: String = page.name.trim_suffix(".html")
+        let html: ?List<u8> = read("${PAGES}/shots/${name}.html", io)
+        let file: ?List<u8> = read("${PAGES}/shots/${name}.png", io)
+        if html == null || file == null {
+            continue
+        }
+        let wanted: ?gfx::Surface = gfx::decode(file)
+        if wanted == null {
+            continue
+        }
+        let shot: Shot = browser->shoot(String.over(html), io)
+        let count: u32 = apart(as_surface(shot.picture), wanted)
+        if count > shot.options.differs || shot.told != "" {
+            wrong->append("${name}: ${count} px differ, not ${shot.options.differs}\n${shot.told}")
+        }
+    }
+    testing::expect(wrong == "")
+}
+
+fn question_of(line: String) String in line {
+    let tab: usize = line.index_of("\t") ?? line.len()
+    return line[..<tab]
+}
+
+fn answers_of(text: String) Map<String, String> {
+    var out = Map<String, String>.new()
+    for line in text.lines() {
+        let question: String = question_of(line)
+        if question.len() < line.len() {
+            out->put(question.clone(), line[(question.len() + 1)..].clone())
+        }
+    }
+    return out
+}
+
+// Equal, or pixels that are nearly so, or the same text with numbers that differ where a double
+// ends.
+fn is_alike(a: String, b: String) bool {
+    if a == b {
+        return true
+    }
+    if is_pixels(a) && is_pixels(b) && a.len() == b.len() {
+        return are_near(a, b)
+    }
+    var i: usize = 0
+    var j: usize = 0
+    for i < a.len() && j < b.len() {
+        let one: usize = number_length(a, i)
+        let two: usize = number_length(b, j)
+        if one == 0 || two == 0 {
+            if a[i] != b[j] {
+                return false
+            }
+            i += 1
+            j += 1
+            continue
+        }
+        let x: ?f64 = f64.parse(a[i..<(i + one)])
+        let y: ?f64 = f64.parse(b[j..<(j + two)])
+        if x == null || y == null || math::abs(x - y) > 1e-9 * math::max(math::abs(x), 1.0) {
+            return false
+        }
+        i += one
+        j += two
+    }
+    return i == a.len() && j == b.len()
+}
+
+// How long the decimal number at `at` is, 0 when there is none or it is a part of a word.
+fn number_length(s: String, at: usize) usize {
+    if at > 0 && (is_digit(s[at - 1]) || is_letter(s[at - 1])) {
+        return 0
+    }
+    var i: usize = at
+    if i < s.len() && s[i] == '-' {
+        i += 1
+    }
+    let start: usize = i
+    for i < s.len() && (is_digit(s[i]) || s[i] == '.' || s[i] == 'e') {
+        if s[i] == 'e' && i + 1 < s.len() && s[i + 1] == '-' {
+            i += 1
+        }
+        i += 1
+    }
+    if i == start || !is_digit(s[start]) {
+        return 0
+    }
+    return i - at
+}
+
+fn is_digit(b: u8) bool {
+    return b >= '0' && b <= '9'
+}
+
+fn is_letter(b: u8) bool {
+    let low: u8 = b | 0x20
+    return low >= 'a' && low <= 'z'
+}
+
+// Words of eight hexadecimal digits, a pixel each.
+fn is_pixels(s: String) bool {
+    if s.len() % 9 != 8 {
+        return false
+    }
+    for i in 0..<s.len() {
+        if i % 9 == 8 {
+            if s[i] != ' ' {
+                return false
+            }
+        } else if !is_digit(s[i]) && !(s[i] >= 'a' && s[i] <= 'f') {
+            return false
+        }
+    }
+    return true
+}
+
+fn are_near(a: String, b: String) bool {
+    var i: usize = 0
+    for i + 1 < a.len() {
+        let x: ?u32 = u32.parse_hex(a[i..<(i + 2)])
+        let y: ?u32 = u32.parse_hex(b[i..<(i + 2)])
+        if x == null || y == null || math::max(x, y) - math::min(x, y) > LEVELS {
+            return false
+        }
+        i += 2
+        if i % 9 == 8 {
+            i += 1
+        }
+    }
+    return true
+}
+
+test "numbers and pixels that are alike" {
+    testing::expect(is_alike("[1,2.5000000000001]", "[1,2.5]"))
+    testing::expect(!is_alike("[1,2.501]", "[1,2.5]"))
+    testing::expect(is_alike("a1 -0.29345109608412456", "a1 -0.2934510960841245"))
+    testing::expect(is_alike("ff0000ff 00000000", "fd0000ff 00000003"))
+    testing::expect(!is_alike("ff0000ff 00000000", "fb0000ff 00000000"))
+}

@@ -1,0 +1,479 @@
+import std::math
+
+// JPEG files: sequential and progressive ones with 8 bits a sample, as libjpeg-turbo decodes them
+// to the last bit.
+
+fn is_jpeg(b: []u8) bool {
+    return b.len() >= 3 && b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF
+}
+
+struct JpegPart {
+    id: u8,
+    // Blocks of it in each unit of the picture, across and down.
+    across: u32,
+    down: u32,
+    // Its table of divisors.
+    scale: usize,
+    // Its size in samples, and the blocks there is room for.
+    width: usize,
+    height: usize,
+    columns: usize,
+    rows: usize,
+    // 64 for each block.
+    blocks: List<i16>,
+}
+
+struct JpegFile {
+    width: u32,
+    height: u32,
+    progressive: bool,
+    // How many blocks the parts with most have in a unit.
+    most_across: u32,
+    most_down: u32,
+    parts: List<JpegPart>,
+    scales: [4][64]u16,
+    dc: [4]Huffman,
+    ac: [4]Huffman,
+    // Units between restarts, 0 for none.
+    restart: u32,
+    orientation: u8,
+    // Whether JFIF or Adobe said something about the colours, and what Adobe said.
+    jfif: bool,
+    adobe: ?u8,
+    // The segments of a colour profile, as (from, to) in the file, from their number on.
+    profile: List<[2]usize>,
+}
+
+fn JpegFile.blank() JpegFile {
+    return JpegFile{
+        width: 0,
+        height: 0,
+        progressive: false,
+        most_across: 1,
+        most_down: 1,
+        parts: List<JpegPart>.new(),
+        scales: [4][64]u16.filled([64]u16.filled(1)),
+        dc: [Huffman.blank(), Huffman.blank(), Huffman.blank(), Huffman.blank()],
+        ac: [Huffman.blank(), Huffman.blank(), Huffman.blank(), Huffman.blank()],
+        restart: 0,
+        orientation: 1,
+        jfif: false,
+        adobe: null,
+        profile: List<[2]usize>.new(),
+    }
+}
+
+// Reads the segments of a file, and with `whole` the px; else it stops once the size is known.
+fn read_jpeg(b: []u8, whole: bool) ?JpegFile {
+    var file = JpegFile.blank()
+    var at: usize = 2
+    for at + 4 <= b.len() {
+        if b[at] != 0xFF {
+            at += 1
+            continue
+        }
+        let mark: u8 = b[at + 1]
+        if mark == 0xFF {
+            at += 1
+            continue
+        }
+        if mark == 0 || mark == 1 || (mark >= 0xD0 && mark <= 0xD8) {
+            at += 2
+            continue
+        }
+        if mark == 0xD9 {
+            break
+        }
+        let size: usize = usize(be16(b, at + 2))
+        if size < 2 {
+            break
+        }
+        let from: usize = at + 4
+        let to: usize = math::min(at + 2 + size, b.len())
+        let part: []u8 = b[math::min(from, to)..<to]
+        at = to
+        var fine: bool = true
+        match mark {
+            0xC0 => fine = file->start(part, false)
+            0xC1 => fine = file->start(part, false)
+            0xC2 => fine = file->start(part, true)
+            0xC4 => fine = file->read_codes(part)
+            0xDB => file->read_scales(part)
+            0xDD => file.restart = be16(part, 0)
+            0xE0 => {
+                if part.len() >= 5 && part[0] == 0x4A && part[1] == 0x46 {
+                    file.jfif = true
+                }
+            }
+            0xE1 => {
+                if part.len() > 14 && part[0] == 0x45 && part[1] == 0x78 && part[2] == 0x69 {
+                    file.orientation = read_orientation(part[6..])
+                }
+            }
+            0xE2 => {
+                if part.len() > 14 && part[0..<12] == "ICC_PROFILE\0".bytes() {
+                    file.profile->push([from + 12, to])
+                }
+            }
+            0xEE => {
+                if part.len() >= 12 && part[0] == 0x41 && part[1] == 0x64 && part[2] == 0x6F {
+                    file.adobe = part[11]
+                }
+            }
+            0xDA => {
+                if file.parts.len() == 0 {
+                    return null
+                }
+                if !whole {
+                    return file
+                }
+                at = file->read_scan(part, b, to)
+            }
+            // Kinds that browsers don't decode either: lossless, hierarchical and arithmetic.
+            _ => fine = !(mark >= 0xC3 && mark <= 0xCF && mark != 0xC8 && mark != 0xCC)
+        }
+        if !fine {
+            return null
+        }
+    }
+    if file.parts.len() == 0 {
+        return null
+    }
+    return file
+}
+
+fn (f: mut JpegFile)->start(b: []u8, progressive: bool) bool {
+    if b.len() < 6 || b[0] != 8 || f.parts.len() > 0 {
+        return false
+    }
+    f.height = be16(b, 1)
+    f.width = be16(b, 3)
+    f.progressive = progressive
+    let count: usize = usize(b[5])
+    if !size_is_fine(f.width, f.height) || !(count == 1 || count == 3 || count == 4) {
+        return false
+    }
+    if b.len() < 6 + count * 3 {
+        return false
+    }
+    for i in 0..<count {
+        let across: u32 = u32(b[7 + i * 3] >> 4)
+        let down: u32 = u32(b[7 + i * 3] & 15)
+        if across == 0 || across > 4 || down == 0 || down > 4 {
+            return false
+        }
+        f.most_across = math::max(f.most_across, across)
+        f.most_down = math::max(f.most_down, down)
+    }
+    let units_across: u32 = (f.width + 8 * f.most_across - 1) / (8 * f.most_across)
+    let units_down: u32 = (f.height + 8 * f.most_down - 1) / (8 * f.most_down)
+    for i in 0..<count {
+        let across: u32 = u32(b[7 + i * 3] >> 4)
+        let down: u32 = u32(b[7 + i * 3] & 15)
+        let columns: usize = usize(units_across * across)
+        let rows: usize = usize(units_down * down)
+        f.parts->push(
+            JpegPart{
+                id: b[6 + i * 3],
+                across: across,
+                down: down,
+                scale: usize(b[8 + i * 3] & 3),
+                width: usize((f.width * across + f.most_across - 1) / f.most_across),
+                height: usize((f.height * down + f.most_down - 1) / f.most_down),
+                columns: columns,
+                rows: rows,
+                blocks: List<i16>.new(),
+            },
+        )
+    }
+    return true
+}
+
+fn (f: mut JpegFile)->read_scales(b: []u8) {
+    var at: usize = 0
+    for at < b.len() {
+        let wide: bool = (b[at] >> 4) != 0
+        let id: usize = usize(b[at] & 3)
+        at += 1
+        for k in 0..<64 {
+            let v: u32
+            if wide {
+                v = be16(b, at)
+                at += 2
+            } else if at < b.len() {
+                v = u32(b[at])
+                at += 1
+            } else {
+                return
+            }
+            f.scales[id][usize(ZIGZAG[k])] = u16(v)
+        }
+    }
+}
+
+fn (f: mut JpegFile)->read_codes(b: []u8) bool {
+    var at: usize = 0
+    for at + 17 <= b.len() {
+        let id: usize = usize(b[at] & 3)
+        let counts: []u8 = b[(at + 1)..<(at + 17)]
+        var total: usize = 0
+        for c in counts {
+            total += usize(c)
+        }
+        let from: usize = at + 17
+        if from + total > b.len() || total > 256 {
+            return false
+        }
+        let table: ?Huffman = Huffman.build(counts, b[from..<(from + total)])
+        if table == null {
+            return false
+        }
+        if (b[at] >> 4) == 0 {
+            f.dc[id] = own table
+        } else {
+            f.ac[id] = own table
+        }
+        at = from + total
+    }
+    return true
+}
+
+// Reads one scan, whose data starts at `from`, and gives where it ends.
+fn (f: mut JpegFile)->read_scan(head: []u8, file: []u8, from: usize) usize {
+    if head.len() < 1 {
+        return from
+    }
+    let count: usize = usize(head[0])
+    if count == 0 || count > 4 || head.len() < 4 + count * 2 {
+        return from
+    }
+    var which = List<usize>.new()
+    var tables: [4][2]usize = [[0, 0], [0, 0], [0, 0], [0, 0]]
+    for i in 0..<count {
+        for k in 0..<f.parts.len() {
+            if f.parts[k].id == head[1 + i * 2] && !which.contains(k) {
+                tables[which.len()] = [
+                    usize((head[2 + i * 2] >> 4) & 3),
+                    usize(head[2 + i * 2] & 3),
+                ]
+                which->push(k)
+                break
+            }
+        }
+    }
+    if which.len() != count {
+        return from
+    }
+    let end: usize = 1 + count * 2
+    let pass = JpegPass{
+        first: usize(head[end] & 63),
+        last: usize(head[end + 1] & 63),
+        high: u32(head[end + 2] >> 4),
+        low: math::min(u32(head[end + 2] & 15), 13),
+        progressive: f.progressive,
+    }
+    for k in which {
+        let part: mut JpegPart = mut f.parts[k]
+        if part.blocks.len() == 0 {
+            part.blocks = List<i16>.filled(part.columns * part.rows * 64, 0)
+        }
+    }
+    var reader = JpegReader{
+        bits: JpegBits{ at: from, held: 0, count: 0, ended: false, missing: 0 },
+        before: [0, 0, 0, 0],
+        blank: 0,
+    }
+    let columns: usize
+    let rows: usize
+    if count == 1 {
+        // A part alone comes block by block, only as many as its samples need.
+        columns = (f.parts[which[0]].width + 7) / 8
+        rows = (f.parts[which[0]].height + 7) / 8
+    } else {
+        columns = f.parts[which[0]].columns / usize(f.parts[which[0]].across)
+        rows = f.parts[which[0]].rows / usize(f.parts[which[0]].down)
+    }
+    var left: u32 = f.restart
+    for unit_y in 0..<rows {
+        for unit_x in 0..<columns {
+            if f.restart > 0 {
+                if left == 0 {
+                    if !reader->restart(file) {
+                        return reader.bits.at
+                    }
+                    left = f.restart
+                }
+                left -= 1
+            }
+            if reader.bits.missing > 256 && (f.restart == 0 || reader.bits.at >= file.len()) {
+                // The rest of the file is gone.
+                return reader.bits.at
+            }
+            for i in 0..<count {
+                let k: usize = which[i]
+                let across: usize
+                let down: usize
+                if count > 1 {
+                    across = usize(f.parts[k].across)
+                    down = usize(f.parts[k].down)
+                } else {
+                    across = 1
+                    down = 1
+                }
+                for y in 0..<down {
+                    for x in 0..<across {
+                        let at: usize = (
+                            ((unit_y * down + y) * f.parts[k].columns + unit_x * across + x) * 64
+                        )
+                        reader->block(
+                            file,
+                            pass,
+                            i,
+                            f.dc[tables[i][0]],
+                            f.ac[tables[i][1]],
+                            mut f.parts[k].blocks[at..<(at + 64)],
+                        )
+                    }
+                }
+            }
+        }
+    }
+    return reader.bits.at
+}
+
+// Goes on after the next restart marker; false when none comes.
+fn (r: mut JpegReader)->restart(file: []u8) bool {
+    var at: usize = r.bits.at
+    for at + 1 < file.len() {
+        if file[at] == 0xFF && file[at + 1] >= 0xD0 && file[at + 1] <= 0xD7 {
+            r.bits = JpegBits{ at: at + 2, held: 0, count: 0, ended: false, missing: 0 }
+            r.before = [0, 0, 0, 0]
+            r.blank = 0
+            return true
+        }
+        if file[at] == 0xFF && file[at + 1] != 0 && file[at + 1] != 0xFF {
+            return false
+        }
+        at += 1
+    }
+    return false
+}
+
+fn decode_jpeg(b: []u8) ?Picture {
+    let file: ?JpegFile = read_jpeg(b, true)
+    if file == null {
+        return null
+    }
+    let width: usize = usize(file.width)
+    let height: usize = usize(file.height)
+    var planes = List<List<u8>>.new()
+    for part in file.parts {
+        planes->push(part.samples(file.scales[part.scale]))
+    }
+    var pixels = List<u32>.filled(width * height, 0)
+    var rows = List<List<u8>>.new()
+    for _ in file.parts {
+        rows->push(List<u8>.filled(width + 16, 0))
+    }
+    let colors: JpegColors = file.colors()
+    for y in 0..<height {
+        for k in 0..<file.parts.len() {
+            let part: JpegPart = file.parts[k]
+            part.stretch(
+                planes[k],
+                y,
+                usize(file.most_across / part.across),
+                usize(file.most_down / part.down),
+                mut rows[k],
+            )
+        }
+        let line: mut []u32 = mut pixels[(y * width)..<((y + 1) * width)]
+        match colors {
+            JpegColors.Gray => {
+                for x in 0..<width {
+                    line[x] = rgba(rows[0][x], rows[0][x], rows[0][x], 255)
+                }
+            }
+            JpegColors.Rgb => {
+                for x in 0..<width {
+                    line[x] = rgba(rows[0][x], rows[1][x], rows[2][x], 255)
+                }
+            }
+            JpegColors.Luma => luma_row(rows[0], rows[1], rows[2], mut line)
+            JpegColors.Ink => {
+                for x in 0..<width {
+                    line[x] = with_black([rows[0][x], rows[1][x], rows[2][x]], rows[3][x])
+                }
+            }
+            JpegColors.LumaInk => {
+                luma_row(rows[0], rows[1], rows[2], mut line)
+                for x in 0..<width {
+                    let p: u32 = line[x]
+                    line[x] = with_black(
+                        [255 - u8.wrap(p), 255 - u8.wrap(p >> 8), 255 - u8.wrap(p >> 16)],
+                        rows[3][x],
+                    )
+                }
+            }
+        }
+    }
+    let tint: ?Tint = file.tint(b)
+    if tint != null {
+        tint.turn_all(mut pixels)
+    }
+    return Picture{ width: file.width, height: file.height, pixels: own pixels }
+}
+
+fn (f: JpegFile).tint(b: []u8) ?Tint {
+    let profile: ?List<u8> = joined_profile(b, f.profile)
+    if profile == null || f.parts.len() == 4 {
+        return null
+    }
+    return tint_of_profile(profile, f.parts.len() == 1)
+}
+
+enum JpegColors {
+    Gray,
+    Rgb,
+    // Lightness and two differences.
+    Luma,
+    // Cyan, magenta, yellow and black, all the wrong way round, as Adobe writes them.
+    Ink,
+    LumaInk,
+}
+
+fn (f: JpegFile).colors() JpegColors {
+    if f.parts.len() == 1 {
+        return JpegColors.Gray
+    }
+    let adobe: ?u8 = f.adobe
+    if f.parts.len() == 4 {
+        if adobe != null && adobe == 2 {
+            return JpegColors.LumaInk
+        }
+        return JpegColors.Ink
+    }
+    if f.jfif {
+        return JpegColors.Luma
+    }
+    if adobe != null {
+        if adobe == 0 {
+            return JpegColors.Rgb
+        }
+        return JpegColors.Luma
+    }
+    if f.parts[0].id == 0x52 && f.parts[1].id == 0x47 && f.parts[2].id == 0x42 {
+        return JpegColors.Rgb
+    }
+    return JpegColors.Luma
+}
+
+fn with_black(ink: [3]u8, black: u8) u32 {
+    let k: u32 = u32(black)
+    return rgba(
+        u8((u32(ink[0]) * k + 127) / 255),
+        u8((u32(ink[1]) * k + 127) / 255),
+        u8((u32(ink[2]) * k + 127) / 255),
+        255,
+    )
+}

@@ -1,0 +1,426 @@
+import std
+import std::env
+import std::fs
+import std::process
+import std::stdout
+import std::time
+
+// Takes Android out of the SDK's system image, once per machine: 1.4 GB, which are Google's and
+// stay on the machine.
+
+const IMAGE: String = "system-images;android-36;google_apis;x86_64"
+
+fn sdk_folder(io: std::Io) String {
+    for name in ["ANDROID_HOME", "ANDROID_SDK_ROOT"] {
+        let there: String = env::get(name, io) ?? ""
+        if there != "" {
+            return there
+        }
+    }
+    return "${env::get("HOME", io) ?? "/root"}/Android/Sdk"
+}
+
+fn image_folder(io: std::Io) String {
+    return "${sdk_folder(io)}/system-images/android-36/google_apis/x86_64"
+}
+
+// Runs a tool to its end. Null when it isn't there.
+fn tool(command: process::Command, io: std::Io) ?process::Output!Failure {
+    let ran: process::Output!std::IoError = command.run(process::Stdin.Empty, io)
+    if ran.error != null {
+        if ran.error == std::IoError.UnknownProgram || ran.error == std::IoError.NotFound {
+            return null
+        }
+        return failed(command.program, ran.error)
+    }
+    return ran
+}
+
+// `debugfs` is in a folder for the administrator's tools, which not every PATH has.
+fn debugfs(image: String, request: String, io: std::Io) ?process::Output!Failure {
+    var command = process::Command.new("debugfs", ["-R", request, image])
+    command.env->put("PATH", "${env::get("PATH", io) ?? "/usr/bin:/bin"}:/usr/sbin:/sbin")
+    return try tool(command, io)
+}
+
+fn sandbox_works(io: std::Io) ?bool!Failure {
+    let tried: ?process::Output = try tool(
+        process::Command.new(
+            "bwrap",
+            [
+                "--unshare-pid",
+                "--unshare-net",
+                "--uid",
+                "0",
+                "--gid",
+                "0",
+                "--ro-bind",
+                "/",
+                "/",
+                "--proc",
+                "/proc",
+                "true",
+            ],
+        ),
+        io,
+    )
+    if tried == null {
+        return null
+    }
+    return tried.exit == process::Exit.Exited{ code: 0 }
+}
+
+// What is missing, each with the command that brings it.
+fn missing(io: std::Io) List<String>!Failure {
+    var out = List<String>.new()
+    let works: ?bool = try sandbox_works(io)
+    if works == null {
+        out->push("bwrap (bubblewrap)\n    sudo apt install bubblewrap")
+    } else if !works {
+        out->push(
+            "leave for bwrap to make namespaces (Ubuntu 24.04 and later; in Docker: --privileged)\n    sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0",
+        )
+    }
+    let reads: ?process::Output = try debugfs("-V", "", io)
+    if reads == null {
+        out->push("debugfs\n    sudo apt install e2fsprogs")
+    }
+    if !is_there("${image_folder(io)}/system.img", io) {
+        var manager = "sdkmanager"
+        for version in names_in("${sdk_folder(io)}/cmdline-tools", io) {
+            let there: String = "${sdk_folder(io)}/cmdline-tools/${version}/bin/sdkmanager"
+            if is_there(there, io) {
+                manager = own there
+            }
+        }
+        out->push(
+            "Android's system image in ${sdk_folder(io)} (ANDROID_HOME, if the SDK is elsewhere)\n    ${manager} '${IMAGE}'",
+        )
+    }
+    return out
+}
+
+// Whether all is there; says what isn't.
+pub fn check_machine(io: std::Io) bool!Failure {
+    let without: List<String> = try missing(io)
+    for text in without {
+        try say("missing: ${text}\n", io)
+    }
+    return without.len() == 0
+}
+
+pub fn say(text: String, io: std::Io) !Failure {
+    let printed: !std::IoError = stdout::print(text, io)
+    if printed.error != null {
+        return failed("the output", printed.error)
+    }
+}
+
+// ---- the image
+
+fn read_at(file: fs::FileReader, at: u64, length: usize, io: std::Io) List<u8>!Failure {
+    var out: List<u8> = List<u8>.filled(length, 0)
+    let done: !std::IoError = file.read_exact_at(at, mut out, io)
+    if done.error != null {
+        return failed("the system image", done.error)
+    }
+    return out
+}
+
+// Where the partition `super` begins in the image, and its first table.
+const SUPER: u64 = 4096 * 512
+const TABLE: u64 = SUPER + 4096 + 2 * 4096
+const PIECE: u64 = 16 << 20
+
+// A run of the partition: how many bytes, and where they lie.
+struct Extent {
+    length: u64,
+    at: u64,
+}
+
+// Android's logical partitions: a table of partitions, each a few runs of `super`.
+fn extents_of(image: fs::FileReader, wanted: String, io: std::Io) List<Extent>!Failure {
+    let geometry: List<u8> = try read_at(image, SUPER + 4096, 4, io)
+    let head: List<u8> = try read_at(image, TABLE, 256, io)
+    if little(geometry, 0, 4) != 0x616C_4467 || little(head, 0, 4) != 0x414C_5030 {
+        return Failure{ message: "the system image has another shape than Android 36's" }
+    }
+    let tables: List<u8> = try read_at(
+        image,
+        TABLE + little(head, 8, 4),
+        usize(little(head, 44, 4)),
+        io,
+    )
+    var out = List<Extent>.new()
+    for i in 0..<usize(little(head, 84, 4)) {
+        let row: usize = usize(little(head, 80, 4)) + i * usize(little(head, 88, 4))
+        if row + 52 > tables.len() || !named(tables[row..<(row + 36)], wanted) {
+            continue
+        }
+        let first: usize = usize(little(tables, row + 40, 4))
+        for k in first..<(first + usize(little(tables, row + 44, 4))) {
+            let run: usize = usize(little(head, 92, 4)) + k * usize(little(head, 100, 4))
+            out->push(
+                Extent{
+                    length: little(tables, run, 8) * 512,
+                    at: SUPER + little(tables, run + 12, 8) * 512,
+                },
+            )
+        }
+    }
+    if out.len() == 0 {
+        return Failure{ message: "no partition ${wanted} in the system image" }
+    }
+    return out
+}
+
+fn named(field: []u8, name: String) bool {
+    for i, b in field {
+        if i == name.len() {
+            return b == 0
+        }
+        if b != name[i] {
+            return false
+        }
+    }
+    return false
+}
+
+fn copy_partition(file: String, name: String, to: String, io: std::Io) !Failure {
+    let image: fs::FileReader!std::IoError = fs::FileReader.open(file, io)
+    if image.error != null {
+        return failed(file, image.error)
+    }
+    var out: fs::FileWriter!std::IoError = fs::FileWriter.open(to, fs::IfExists.Truncate, io)
+    if out.error != null {
+        return failed(to, out.error)
+    }
+    var piece: List<u8> = List<u8>.filled(usize(PIECE), 0)
+    for extent in try extents_of(image, name, io) {
+        var done: u64 = 0
+        for done < extent.length {
+            var length: u64 = extent.length - done
+            if length > PIECE {
+                length = PIECE
+            }
+            let read: !std::IoError = image.read_exact_at(
+                extent.at + done,
+                mut piece[..<usize(length)],
+                io,
+            )
+            if read.error != null {
+                return failed(file, read.error)
+            }
+            let written: !std::IoError = out->write(piece[..<usize(length)], io)
+            if written.error != null {
+                return failed(to, written.error)
+            }
+            done += length
+        }
+    }
+}
+
+// ---- its modules
+
+// Those that the process of an app needs.
+const NEEDED: String = " adservices appsearch art bt configinfrastructure conscrypt crashrecovery devicelock healthfitness i18n ipsec media mediaprovider nfcservices ondevicepersonalization os.statsd permission profiling runtime scheduling sdkext tethering tzdata uwb virt wifi "
+
+// "com.google.android.tzdata6.capex" is "com.android.tzdata".
+fn module_name(file: String) ?String {
+    if !file.ends_with(".apex") && !file.ends_with(".capex") {
+        return null
+    }
+    var name: String = (
+        file
+        .trim_suffix(".apex")
+        .trim_suffix(".capex")
+        .replace_all("com.google.android", "com.android")
+    )
+    if name.starts_with("com.android.tzdata") {
+        name = "com.android.tzdata"
+    }
+    if !NEEDED.contains(" ${name.trim_prefix("com.android.")} ") {
+        return null
+    }
+    return name
+}
+
+fn unpack_module(file: String, name: String, to: String, temporary: String, io: std::Io) !Failure {
+    var archive: Archive = try Archive.read(try read_whole(file, io))
+    if archive.names().contains("original_apex") {
+        archive = try Archive.read(String.from(try archive.file("original_apex")))
+    }
+    let image: List<u8> = try archive.file("apex_payload.img")
+    if little(image, 1080, 2) != 0xEF53 {
+        return Failure{ message: "${name}: not an ext4 image" }
+    }
+    let held: String = "${temporary}/${name}.img"
+    try write_whole(held, image, io)
+    try make_folder("${to}/${name}", io)
+    try debugfs(held, "rdump / \"${to}/${name}\"", io)
+    try remove_folder(held, io)
+}
+
+fn unpack_modules(root: String, temporary: String, io: std::Io) !Failure {
+    let from: String = "${root}/system/apex"
+    let to: String = "${root}/apex"
+    let files: List<String> = names_in(from, io)
+    taskgroup (io, limit: 4) {
+        for file in files {
+            let name: ?String = module_name(file)
+            if name != null {
+                let path: String = "${from}/${file}"
+                try spawn unpack_module(own path, own name.clone(), to, temporary, io)
+            }
+        }
+    }
+    // The linker's configuration asks for this list.
+    var list = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<apex-info-list>\n"
+    for name in names_in(to, io) {
+        let file: String = "/system/apex/${name}.apex"
+        list->append(
+            "<apex-info moduleName=\"${name}\" modulePath=\"${file}\" preinstalledModulePath=\"${file}\" versionCode=\"360000000\" versionName=\"\" isFactory=\"true\" isActive=\"true\" lastUpdateMillis=\"0\" provideSharedApexLibs=\"false\"/>\n",
+        )
+    }
+    list->append("</apex-info-list>\n")
+    try write_whole("${to}/apex-info-list.xml", list.bytes(), io)
+}
+
+// ---- the boot class path
+
+fn is_path_byte(b: u8) bool {
+    match b {
+        'a'..='z', 'A'..='Z', '0'..='9', '_', '.', '/', '-' => return true
+        _ => return false
+    }
+}
+
+// The jars that a `classpath.pb` names, each once.
+fn jars_in(text: String) List<String> {
+    var out = List<String>.new()
+    let bytes: []u8 = text.bytes()
+    var at: usize = 0
+    for at < bytes.len() {
+        let rest: String = text[at..]
+        if !rest.starts_with("/system/") && !rest.starts_with("/apex/") {
+            at += 1
+            continue
+        }
+        var end: usize = at
+        for end < bytes.len() && is_path_byte(bytes[end]) && !text[at..<end].ends_with(".jar") {
+            end += 1
+        }
+        let jar: String = text[at..<end]
+        if jar.ends_with(".jar") && !out.contains(jar) {
+            out->push(jar.clone())
+        }
+        at = end
+    }
+    return out
+}
+
+const LIST: String = "etc/classpaths/bootclasspath.pb"
+const ART: String = "com.android.art"
+
+// In the order the system's image was compiled for: ART's, the system's, the other modules'.
+fn boot_class_path(root: String, io: std::Io) String!Failure {
+    var all: List<String> = jars_in(try read_whole("${root}/apex/${ART}/${LIST}", io))
+    for jar in jars_in(try read_whole("${root}/system/${LIST}", io)) {
+        all->push(jar.clone())
+    }
+    for module in names_in("${root}/apex", io) {
+        let file: String = "${root}/apex/${module}/${LIST}"
+        if module == ART || !is_there(file, io) {
+            continue
+        }
+        for jar in jars_in(try read_whole(file, io)) {
+            if !all.contains(jar) {
+                all->push(jar.clone())
+            }
+        }
+    }
+    var out = List<String>.new()
+    for jar in all {
+        if is_there("${root}${jar}", io) {
+            out->push(jar.clone())
+        }
+    }
+    return out.join(":")
+}
+
+// ---- all of it
+
+fn configure_linker(home: String, temporary: String, io: std::Io) !Failure {
+    let to: String = "${temporary}/linkerconfig"
+    try make_folder(to, io)
+    var words = List<String>.from(["--unshare-pid"])
+    add_bind(mut words, "--ro-bind", "${temporary}/root/system", "/system")
+    add_bind(mut words, "--ro-bind", "${temporary}/root/apex", "/apex")
+    add_bind(mut words, "--bind", to, "/linkerconfig")
+    add_words(
+        mut words,
+        "--symlink /system/bin /bin --symlink /system/etc /etc --proc /proc --dev /dev",
+    )
+    add_bind(mut words, "--ro-bind", "${temporary}/properties", "/dev/__properties__")
+    add_words(
+        mut words,
+        "--clearenv --setenv ANDROID_ROOT /system /apex/com.android.runtime/bin/linkerconfig --target /linkerconfig",
+    )
+    let ran: ?process::Output = try tool(process::Command.new("bwrap", words), io)
+    if !is_there("${to}/ld.config.txt", io) {
+        var said = ""
+        if ran != null {
+            said = "${ran.stdout}${ran.stderr}"
+        }
+        return Failure{ message: "${home}: no configuration for Android's linker\n${said}" }
+    }
+}
+
+fn step(text: String, from: std::Instant, io: std::Io) !Failure {
+    try say("  ✓  ${text} (${duration_text(time::monotonic(io) - from)})\n", io)
+}
+
+const LAID: [4]String = ["root", "linkerconfig", "properties", "classes"]
+
+pub fn set_up(io: std::Io) !Failure {
+    let home: String = home_folder(io)
+    let image: String = image_folder(io)
+    let from: std::Instant = time::monotonic(io)
+    let temporary: String = "${home}/setup.tmp"
+    let root: String = "${temporary}/root"
+    try remove_folder(temporary, io)
+    try make_folder("${root}/apex", io)
+    let partition: String = "${temporary}/system.img"
+    try copy_partition("${image}/system.img", "system", partition, io)
+    try debugfs(partition, "rdump /system \"${root}\"", io)
+    try remove_folder(partition, io)
+    if !is_there("${root}/system/framework/framework.jar", io) {
+        return Failure{ message: "nothing came out of ${image}/system.img" }
+    }
+    try step("Android is out of the SDK's image", from, io)
+    try unpack_modules(root, temporary, io)
+    if !is_there("${root}/apex/${ART}/lib64/libart.so", io) {
+        return Failure{ message: "the modules of the system didn't come out of their files" }
+    }
+    try step("its modules are laid out", from, io)
+    let properties: List<u8> = property_area([
+        try read_whole("${root}/system/build.prop", io),
+        try read_whole("${image}/build.prop", io),
+    ])
+    try write_whole("${temporary}/properties", properties, io)
+    let classes: String = try boot_class_path(root, io)
+    try write_whole("${temporary}/classes", classes.bytes(), io)
+    try configure_linker(home, temporary, io)
+    // Only now does it take the place of the last one.
+    try remove_folder("${home}/ready", io)
+    for name in LAID {
+        try remove_folder("${home}/${name}", io)
+        let moved: !std::IoError = fs::rename("${temporary}/${name}", "${home}/${name}", io)
+        if moved.error != null {
+            return failed("${home}/${name}", moved.error)
+        }
+    }
+    try remove_folder(temporary, io)
+    try write_whole("${home}/ready", "android-36\n".bytes(), io)
+    try step("it is ready in ${home}", from, io)
+}

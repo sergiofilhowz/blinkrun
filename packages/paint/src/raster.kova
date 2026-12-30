@@ -1,0 +1,676 @@
+// A display list as px. Chunks name their place in the trees of transforms, clips and effects;
+// between two chunks only what differs is undone and done again, as cc's `PaintChunksToCcLayer`
+// does it.
+
+import gfx
+import gfx::raster
+import layout
+import std
+import std::math
+import std::mem
+
+struct Player {
+    painter: gfx::Painter,
+    // From the page to the px of the surface.
+    view: raster::Matrix,
+    // The page's part that is drawn, in px of the surface.
+    area: raster::Rect,
+    // All of the surface, also when only a part of it is drawn again.
+    screen: raster::Rect,
+    // The place in the trees that all is painted in, and the layer that is painted alone.
+    base: u32,
+    // How far into the px of the screen it begins.
+    lead: [2]f64,
+    base_clip: u32,
+    base_effect: u32,
+    only: u32,
+    // The chunks to paint: all, or those of one effect.
+    from: usize,
+    to: usize,
+    // An effect whose opacity, blend mode and last filters are left to who asked for its picture; 0
+    // for none.
+    lent: u32,
+    laid: List<Laid>,
+    // Clips and effects that hold now, from the outside in: each has one saved state in the
+    // painter.
+    stack: List<Entry>,
+    // Where each transform takes its marks, worked out when it is needed.
+    matrices: List<?raster::Matrix>,
+    // What each effect's marks can touch, in px of the surface: how large its layer has to be.
+    extents: List<raster::Rect>,
+    // What is seen of each chunk, in px of the surface: empty when nothing is.
+    boxes: List<raster::Rect>,
+    // Where later ground hides all that a chunk paints, and that of the chunk at hand.
+    covers: List<raster::Rect>,
+    cover: raster::Rect,
+    // Gradients of the list as the painter knows them.
+    paints: List<u32>,
+    // For each chunk whether its text gets the colours of subpixels, and whether that of the chunk
+    // at hand does.
+    sharp: List<bool>,
+    is_sharp: bool,
+    // The tiles each layer is painted in, and the clip that cuts it as a whole, by layer.
+    grids: List<gfx::TileGrid>,
+    homes: List<u32>,
+    // The effect that each layer is in as a whole.
+    surfaces: List<u32>,
+    // The layer of each chunk, and that of the chunk at hand.
+    layers: List<u32>,
+    layer: usize,
+    // Whether tiles are told of: not within a picture of another page, which lies in a layer of
+    // that.
+    is_tiled: bool,
+    // The opacity that is left to the marks of the chunk at hand.
+    fade: f32,
+}
+
+// The list's `area`, in its own px, as a picture of `scale` times that size. `under` is what lies
+// below the page.
+pub fn (l: DisplayList).draw(
+    area: raster::Rect,
+    scale: f32,
+    under: gfx::Color,
+    pictures: []gfx::Surface,
+    fonts: mut layout::Fonts,
+) gfx::Surface {
+    return l.play(area, scale, under, pictures, [], mut fonts)
+}
+
+// The same for a page that shows other pages: SVG images and child frames.
+pub fn (l: DisplayList).draw_with(
+    area: raster::Rect,
+    scale: f32,
+    under: gfx::Color,
+    state: State,
+    fonts: mut layout::Fonts,
+) gfx::Surface {
+    return l.play(area, scale, under, state.pictures, state.drawings, mut fonts)
+}
+
+fn (l: DisplayList).play(
+    area: raster::Rect,
+    scale: f32,
+    under: gfx::Color,
+    pictures: []gfx::Surface,
+    drawings: []Drawing,
+    fonts: mut layout::Fonts,
+) gfx::Surface {
+    let w: u32 = u32(math::max(math::round((area.right - area.left) * scale), 1.0))
+    let h: u32 = u32(math::max(math::round((area.bottom - area.top) * scale), 1.0))
+    let all = raster::Rect{ left: 0.0, top: 0.0, right: f32(w), bottom: f32(h) }
+    set_dense(mut fonts, scale)
+    var p: Player = l.player(gfx::Painter.new(w, h), view_of(area, scale), all, under.a >= 1.0)
+    if under.a > 0.0 {
+        p.painter->clear(under)
+    }
+    p->all(l, pictures, drawings, mut fonts)
+    return p.painter->finish()
+}
+
+// From the page to the px of a picture of its `area`.
+fn view_of(area: raster::Rect, scale: f32) raster::Matrix {
+    return raster::Matrix{
+        a: scale,
+        b: 0.0,
+        c: 0.0,
+        d: scale,
+        e: -area.left * scale,
+        f: -area.top * scale,
+    }
+}
+
+fn set_dense(fonts: mut layout::Fonts, scale: f32) {
+    let system: mut ?gfx::FontSystem = mut fonts.system
+    if system != null {
+        system->set_dense(scale > 1.0)
+    }
+}
+
+// `on_ground` says whether something opaque lies below all of the list.
+fn (l: DisplayList).player(
+    painter: own gfx::Painter,
+    view: raster::Matrix,
+    area: raster::Rect,
+    on_ground: bool,
+) Player {
+    let made: Compositor = l.layers(on_ground)
+    let laid: List<Laid> = made.laid(l, view)
+    let sharp: List<bool> = l.sharp_chunks(made, laid)
+    return Player{
+        painter: own painter,
+        view: view,
+        area: area,
+        screen: area,
+        base: 0,
+        lead: [0.0, 0.0],
+        base_clip: 0,
+        base_effect: 0,
+        only: ALL_LAYERS,
+        from: 0,
+        to: l.chunks.len(),
+        lent: 0,
+        laid: own laid,
+        stack: List<Entry>.new(),
+        matrices: List<?raster::Matrix>.filled(l.transforms.len(), null),
+        extents: List<raster::Rect>.filled(l.effects.len(), NOWHERE),
+        boxes: List<raster::Rect>.filled(l.chunks.len(), NOWHERE),
+        covers: List<raster::Rect>.filled(l.chunks.len(), NOWHERE),
+        cover: NOWHERE,
+        paints: List<u32>.filled(l.gradients.len(), 0),
+        sharp: own sharp,
+        is_sharp: false,
+        grids: made.grids(view),
+        homes: made.homes(),
+        surfaces: made.surfaces(),
+        layers: made.of_chunk.clone(),
+        layer: 0,
+        is_tiled: true,
+        fade: 1.0,
+    }
+}
+
+fn (p: mut Player)->all(
+    l: DisplayList,
+    pictures: []gfx::Surface,
+    drawings: []Drawing,
+    fonts: mut layout::Fonts,
+) {
+    p->look_over(l)
+    // Those before it were painted with an effect.
+    var next: usize = p.from
+    for i in p.from..<p.to {
+        if i < next {
+            continue
+        }
+        let layer: u32 = p.layers[i]
+        if p.only == layer || (p.only == ALL_LAYERS && !p.is_apart(layer)) {
+            let turned: u32 = p->turned_effect(l, l.chunks[i].effect)
+            if turned != 0 {
+                next = p.end_of_effect(l, turned, i)
+            }
+            if next > i {
+                p->upright(l, turned, i, next, pictures, drawings, mut fonts)
+                continue
+            }
+            p->chunk(l, i, pictures, drawings, mut fonts)
+        } else if p.only == ALL_LAYERS && !p.boxes[i].is_empty() {
+            p->lay(l, usize(layer), pictures, drawings, mut fonts)
+        }
+    }
+    p->leave_to(0)
+}
+
+fn (p: Player).is_apart(layer: u32) bool {
+    return usize(layer) < p.laid.len() && p.laid[usize(layer)].apart
+}
+
+fn (p: mut Player)->chunk(
+    l: DisplayList,
+    index: usize,
+    pictures: []gfx::Surface,
+    drawings: []Drawing,
+    fonts: mut layout::Fonts,
+) {
+    let c: Chunk = l.chunks[index]
+    p.is_sharp = p.sharp[index]
+    p.cover = p.covers[index]
+    let m: raster::Matrix = p->matrix_of(l, c.transform)
+    let e: EffectNode = l.effects[usize(c.effect)]
+    var box: raster::Rect = p.boxes[index]
+    if e.blend == gfx::Blend.DestinationIn {
+        // A mask takes away all that it doesn't cover, when there is something to take away.
+        if e.parent != p.base_effect && p.extents[usize(e.parent)].is_empty() {
+            return
+        }
+        p.cover = NOWHERE
+        box = p.area
+    }
+    if box.is_empty() {
+        return
+    }
+    p.layer = usize(p.layers[index])
+    p->use_tiles(true)
+    p->reach(l, c.effect, c.clip, box)
+    if p.painter.clip_region().is_empty() {
+        return
+    }
+    p.fade = 1.0
+    if e.folds && c.effect != p.base_effect {
+        p.fade = e.opacity
+    }
+    p.painter->save()
+    p.painter->set_matrix(m)
+    var at: usize = p.first_seen(l, c, box, m)
+    for at < usize(c.end) {
+        at = p->mark(l, at, m, pictures, drawings, mut fonts)
+    }
+    p.painter->restore()
+}
+
+// Marks and clips within a layer are painted tile by tile; the clips around it cut the finished
+// picture.
+fn (p: mut Player)->use_tiles(inside: bool) {
+    if !p.is_tiled {
+        return
+    }
+    var grid: gfx::TileGrid = p.grids[p.layer]
+    if !inside {
+        grid.step = 0
+    }
+    p.painter->set_tile_grid(grid)
+}
+
+fn (p: mut Player)->paint_of(l: DisplayList, m: Mark) gfx::Paint {
+    var out: gfx::Paint = gfx::Paint.solid(m.color)
+    out.blend = m.blend
+    out.smooth = m.smooth
+    let is_shaded: bool = (
+        m.kind != MarkKind.Picture && m.kind != MarkKind.Tiles && m.kind != MarkKind.Frame
+    )
+    if m.b != 0 && is_shaded {
+        let at: usize = usize(m.b - 1)
+        if p.paints[at] == 0 {
+            p.paints[at] = p.painter->add_gradient(l.gradients[at].clone())
+        }
+        out.shader = p.paints[at]
+        out.color = gfx::BLACK
+        out.dither = true
+    }
+    out.color.a *= p.fade
+    return out
+}
+
+fn rule_of(even_odd: u32) raster::FillRule {
+    if even_odd == 1 {
+        return raster::FillRule.EvenOdd
+    }
+    return raster::FillRule.NonZero
+}
+
+// Draws the mark at `at`; returns the place of the next one.
+fn (p: mut Player)->mark(
+    l: DisplayList,
+    at: usize,
+    matrix: raster::Matrix,
+    pictures: []gfx::Surface,
+    drawings: []Drawing,
+    fonts: mut layout::Fonts,
+) usize {
+    let m: Mark = l.marks[at]
+    match m.kind {
+        MarkKind.Save => p.painter->save()
+        MarkKind.Turn => p.painter->transform(l.turns[usize(m.a)])
+        MarkKind.Restore => p.painter->restore()
+        MarkKind.ClipRect => p.painter->clip_rect(m.rect, m.smooth)
+        MarkKind.ClipRound => {
+            let box: ?raster::Rect = l.clipped_after(at, l.marks.len())
+            let shape: raster::RoundRect = l.rounds[usize(m.a)]
+            if box != null && is_plain_for(shape, matrix, box.mapped(matrix)) {
+                p.painter->clip_rect(shape.rect, true)
+            } else {
+                p->narrow(l, at, matrix)
+                p.painter->clip_round_rect(shape, true)
+            }
+        }
+        MarkKind.ClipOut => {
+            p->narrow(l, at, matrix)
+            p.painter->clip_out(l.rounds[usize(m.a)], m.smooth)
+        }
+        MarkKind.ClipPath => {
+            p->narrow(l, at, matrix)
+            p.painter->clip_path(l.paths[usize(m.a)], rule_of(m.c), m.smooth)
+        }
+        MarkKind.Layer => {
+            var filters = List<gfx::Filter>.new()
+            var area: ?raster::Rect = null
+            if m.c == LAYER_TO_ALPHA {
+                filters->push(gfx::Filter.Luma)
+            } else if m.c == LAYER_BLURS {
+                filters->push(gfx::Filter.Blur{ x: m.bounds.left, y: m.bounds.left })
+                area = m.rect
+            }
+            p.painter->begin_layer(
+                area,
+                gfx::LayerOptions{ opacity: m.amount, blend: m.blend, filters: own filters, .. },
+            )
+        }
+        _ => {
+            let box: raster::Rect = m.bounds.mapped(matrix).intersect(p.area)
+            if !box.is_empty() && !holds(p.cover, whole_px(box)) {
+                p->ink(l, m, matrix, pictures, drawings, mut fonts)
+            }
+        }
+    }
+    return at + 1
+}
+
+// Keeps the mask of the clip at `at` as small as what it cuts.
+fn (p: mut Player)->narrow(l: DisplayList, at: usize, matrix: raster::Matrix) {
+    let box: ?raster::Rect = l.clipped_after(at, l.marks.len())
+    if box != null && matrix.keeps_rects() {
+        p.painter->clip_rect(box.outset(1.0, 1.0), false)
+    }
+}
+
+// A mark that leaves colour.
+fn (p: mut Player)->ink(
+    l: DisplayList,
+    m: Mark,
+    matrix: raster::Matrix,
+    pictures: []gfx::Surface,
+    drawings: []Drawing,
+    fonts: mut layout::Fonts,
+) {
+    let paint: gfx::Paint = p->paint_of(l, m)
+    match m.kind {
+        MarkKind.Rect => p.painter->fill_rect(m.rect, paint)
+        MarkKind.Round => p.painter->fill_round_rect(l.rounds[usize(m.a)], paint)
+        MarkKind.Rim => p.painter->stroke_rect(m.rect, raster::Stroke{ width: m.amount, .. }, paint)
+        MarkKind.Ring => {
+            p.painter->fill_between(l.rounds[usize(m.a)], l.rounds[usize(m.a) + 1], paint)
+        }
+        MarkKind.Shadow => p.painter->draw_shadow(l.rounds[usize(m.a)], m.amount, m.color)
+        MarkKind.Blurred => {
+            p.painter->fill_blurred(l.paths[usize(m.a)], rule_of(m.c), m.amount, paint)
+        }
+        MarkKind.Path => p.painter->fill_path(l.paths[usize(m.a)], rule_of(m.c), paint)
+        MarkKind.Text => {
+            let system: mut ?gfx::FontSystem = mut fonts.system
+            if system != null {
+                let run: gfx::GlyphRun = l.runs[usize(m.a)]
+                let is_flat: bool = m.c == AS_SHAPE && system.has_pictures(run.font)
+                if m.amount > 0.0 || is_flat {
+                    p.painter->draw_blurred_glyphs(
+                        mut system,
+                        run,
+                        m.rect.left,
+                        m.rect.bottom,
+                        m.amount,
+                        paint,
+                        p.is_sharp && m.smooth,
+                    )
+                    return
+                }
+                p.painter->draw_glyphs(
+                    mut system,
+                    run,
+                    m.rect.left,
+                    m.rect.bottom,
+                    paint,
+                    p.is_sharp && m.smooth,
+                )
+            }
+        }
+        MarkKind.Edges => {
+            let system: mut ?gfx::FontSystem = mut fonts.system
+            if system != null {
+                p.painter->draw_stroked_glyphs(
+                    mut system,
+                    l.runs[usize(m.a)],
+                    m.rect.left,
+                    m.rect.bottom,
+                    l.strokes[usize(m.c)],
+                    paint,
+                    p.is_sharp && m.smooth,
+                )
+            }
+        }
+        MarkKind.Stroke => p.painter->stroke_path(l.paths[usize(m.a)], l.strokes[usize(m.c)], paint)
+        MarkKind.Line => {
+            p.painter->stroke_line(
+                point(m.rect.left, m.rect.top),
+                point(m.rect.right, m.rect.bottom),
+                l.strokes[usize(m.c)],
+                paint,
+            )
+        }
+        MarkKind.Picture => {
+            var how = gfx::Sampling{ .. }
+            if m.b == 1 {
+                how.quality = gfx::Quality.Nearest
+            }
+            let picture: gfx::Surface
+            if m.b == A_SIGN {
+                picture = l.signs[usize(m.a)]
+            } else {
+                picture = pictures[usize(m.a)]
+            }
+            p.painter->draw_image(
+                picture,
+                l.rects[usize(m.c)],
+                m.rect,
+                how,
+                gfx::Paint.solid(gfx::Color{ r: 0.0, g: 0.0, b: 0.0, a: p.fade }),
+            )
+        }
+        MarkKind.Frame => {
+            p.painter->save()
+            let text: TextIn
+            if m.b == 0 {
+                text = TextIn.Document
+            } else {
+                text = TextIn.Image
+            }
+            p->frame(drawings[usize(m.a)], l.rects[usize(m.c)], m.rect, matrix, text, mut fonts)
+            p.painter->restore()
+        }
+        MarkKind.Tiles => p->tiles(l, m, matrix, pictures, drawings, mut fonts)
+        _ => {}
+    }
+}
+
+// Fills a shape with a tile again and again: the tile is drawn once, as large as it is seen, and
+// repeated as a picture.
+fn (p: mut Player)->tiles(
+    l: DisplayList,
+    m: Mark,
+    matrix: raster::Matrix,
+    pictures: []gfx::Surface,
+    drawings: []Drawing,
+    fonts: mut layout::Fonts,
+) {
+    let run: TileRun = l.tiles[usize(m.a)]
+    let across: f32 = distance(matrix.a, matrix.b)
+    let down: f32 = distance(matrix.c, matrix.d)
+    let tile: gfx::Surface
+    var quality: gfx::Quality = gfx::Quality.Low
+    // Skia repeats whole pictures only. A part of one, or one with space around it, is a recording
+    // that is painted at the size it is seen at, and then repeated.
+    var spaced: bool = run.step_x != run.width || run.step_y != run.height
+    if run.gradient == 0 && run.path == 0 && !run.is_drawing {
+        let whole: gfx::Surface = pictures[usize(run.picture)]
+        spaced = (
+            spaced
+            || run.source.left > 0.0
+            || run.source.top > 0.0
+            || run.source.right < f32(whole.width)
+            || run.source.bottom < f32(whole.height)
+        )
+    }
+    if (
+        run.gradient == 0
+        && run.path == 0
+        && !run.is_drawing
+        && (math::round(run.width * across) < 1.0 || math::round(run.height * down) < 1.0)
+    ) {
+        // cc keeps no picture of a file that small (`SoftwareImageDecodeCache`).
+        return
+    }
+    let is_recorded: bool = run.gradient != 0 || run.path != 0 || run.is_drawing || spaced
+    if is_recorded {
+        let w: f32 = math::clamp(math::ceil(run.step_x * across), 1.0, 4096.0)
+        let h: f32 = math::clamp(math::ceil(run.step_y * down), 1.0, 4096.0)
+        var small: gfx::Painter = gfx::Painter.new(u32(w), u32(h))
+        small->scale(w / run.step_x, h / run.step_y)
+        let whole = raster::Rect{ left: 0.0, top: 0.0, right: run.width, bottom: run.height }
+        if run.gradient != 0 {
+            let id: u32 = small->add_gradient(l.gradients[usize(run.gradient) - 1].clone())
+            var paint: gfx::Paint = gfx::Paint.shaded(id, 1.0)
+            paint.dither = true
+            small->fill_rect(whole, paint)
+        } else if run.path != 0 {
+            small->stroke_path(
+                l.paths[usize(run.path) - 1],
+                l.strokes[usize(run.stroke) - 1],
+                gfx::Paint.solid(m.color),
+            )
+        } else if run.is_drawing {
+            let scale: raster::Matrix = small.matrix()
+            if spaced {
+                small->clip_rect(whole, false)
+            }
+            mem::swap(mut small, mut p.painter)
+            p->frame(drawings[usize(run.picture)], run.source, whole, scale, TextIn.Tile, mut fonts)
+            mem::swap(mut small, mut p.painter)
+        } else {
+            small->draw_image(
+                pictures[usize(run.picture)],
+                run.source,
+                whole,
+                gfx::Sampling{ .. },
+                gfx::Paint.solid(gfx::BLACK),
+            )
+        }
+        if run.is_drawing {
+            // `SVGImage::DrawPatternForContainer`
+            quality = gfx::Quality.Nearest
+        }
+        tile = small->finish()
+    } else {
+        let picture: gfx::Surface = pictures[usize(run.picture)]
+        if run.quality == 1 {
+            quality = gfx::Quality.Nearest
+        }
+        let level: u32 = gfx::mip_level(
+            picture.width,
+            picture.height,
+            run.width * across,
+            run.height * down,
+        )
+        if level > 0 && run.quality == 0 {
+            tile = picture.reduced(level)
+        } else {
+            tile = picture.clone()
+        }
+    }
+    let laid = raster::Matrix{
+        a: run.step_x / f32(tile.width),
+        b: 0.0,
+        c: 0.0,
+        d: run.step_y / f32(tile.height),
+        e: run.x,
+        f: run.y,
+    }
+    let image: u32 = p.painter->add_image(own tile)
+    let clamp_x: bool = is_within_one(m.rect.left, m.rect.right, run.x, run.step_x)
+    let clamp_y: bool = is_within_one(m.rect.top, m.rect.bottom, run.y, run.step_y)
+    let id: u32 = p.painter->add_tiles(
+        gfx::Pattern{
+            image: image,
+            matrix: laid,
+            repeat_x: !clamp_x,
+            repeat_y: !clamp_y,
+            quality: quality,
+        },
+        // The wave of an underline ends with its tile.
+        gfx::Tiling{
+            clamp_x: clamp_x && run.path == 0,
+            clamp_y: clamp_y && run.path == 0,
+            exact: is_recorded,
+        },
+    )
+    var paint: gfx::Paint = gfx::Paint.shaded(id, p.fade)
+    paint.blend = m.blend
+    if m.b != 0 {
+        p.painter->fill_round_rect(l.rounds[usize(m.b - 1)], paint)
+    } else {
+        p.painter->fill_rect(m.rect, paint)
+    }
+    p.painter->drop_image(image)
+}
+
+// Whether a side of the area shows no more than one tile, whose outermost px Blink then lets go on.
+fn is_within_one(from: f32, to: f32, first: f32, step: f32) bool {
+    let start: f32 = first + math::floor((from - first) / step) * step
+    return from >= start && to <= start + step
+}
+
+// What decides whether the text of another page is sharp.
+enum TextIn implements std::Equality {
+    // Its own layers.
+    Document,
+    // The layer it is in.
+    Image,
+    // A tile is painted on its own first, where nothing is known of what lies below.
+    Tile,
+}
+
+fn (l: DisplayList).has_text() bool {
+    for chunk in l.chunks {
+        if chunk.has_text {
+            return true
+        }
+    }
+    return false
+}
+
+// Plays the list of another page: its part `from` fills `to`, both before `matrix`.
+fn (p: mut Player)->frame(
+    d: Drawing,
+    from: raster::Rect,
+    to: raster::Rect,
+    matrix: raster::Matrix,
+    text: TextIn,
+    fonts: mut layout::Fonts,
+) {
+    if from.is_empty() || to.is_empty() {
+        return
+    }
+    p.painter->set_matrix(matrix)
+    if text == TextIn.Document {
+        p.painter->clip_rect(to, true)
+    } else {
+        // `SVGImage::DrawInternal`: only the drawing itself is soft at the sides.
+        p.painter->clip_rect(whole_px(to), false)
+    }
+    if p.painter.clip_region().is_empty() {
+        return
+    }
+    let x: f32 = (to.right - to.left) / (from.right - from.left)
+    let y: f32 = (to.bottom - to.top) / (from.bottom - from.top)
+    let laid = raster::Matrix{
+        a: x,
+        b: 0.0,
+        c: 0.0,
+        d: y,
+        e: to.left - from.left * x,
+        f: to.top - from.top * y,
+    }
+    // The painter is lent to a player of the other list, whose nodes are others.
+    var inner: Player = d.list.player(
+        gfx::Painter.new(1, 1),
+        laid.then(matrix),
+        bounds_of_region(p.painter.clip_region()),
+        p.is_sharp,
+    )
+    if text != TextIn.Document {
+        let sharp: bool = text == TextIn.Image && p.is_sharp
+        for i, chunk in d.list.chunks {
+            inner.sharp[i] = sharp && !d.list.greys_under(chunk.effect)
+        }
+    }
+    inner.is_tiled = false
+    inner.laid = List<Laid>.new()
+    mem::swap(mut inner.painter, mut p.painter)
+    inner->all(d.list, d.state.pictures, d.state.drawings, mut fonts)
+    mem::swap(mut inner.painter, mut p.painter)
+}
+
+fn bounds_of_region(r: raster::Region) raster::Rect {
+    return raster::Rect{
+        left: f32(r.left),
+        top: f32(r.top),
+        right: f32(r.right),
+        bottom: f32(r.bottom),
+    }
+}

@@ -1,0 +1,449 @@
+import jsvm
+
+// The JavaScript side of the interfaces: their constructors and prototypes, and the bridges between
+// the names of the tree (`dom::Atom`) and the strings of the realm.
+pub struct Realm {
+    pub global: jsvm::Value,
+    // The class of the global: `CLASS_WINDOW`, or the scope of a worker.
+    pub scope: u32,
+    // By number of class.
+    pub prototypes: List<jsvm::Value>,
+    pub constructors: List<jsvm::Value>,
+    // Which name a string of the realm is, for the strings seen last: see `value_name`.
+    pub string_names: List<StringName>,
+    // The string of a name, `HOLE` until it is asked for.
+    pub name_strings: List<jsvm::Value>,
+    // The name in lower case, 0 until it is asked for.
+    pub lower_names: List<u32>,
+    pub upper_names: List<u32>,
+}
+
+pub struct StringName {
+    pub bits: u64,
+    pub name: u32,
+}
+
+pub const STRING_NAMES: usize = 1024
+
+// The numbers of the host's natives, from `jsvm::HOST_NATIVES` on: two for each member (the getter
+// or method, the setter), then the constructors, then the functions that only `Page` makes.
+pub const FIRST_CONSTRUCTOR: u32 = 0x7000
+
+pub const FIRST_INTERNAL: u32 = 0x8000
+
+const FLAG_STATIC: u8 = 4
+
+// An operation or attribute that gives a promise: what it throws becomes a rejection.
+const FLAG_PROMISE: u8 = 64
+
+// Not in the template: `add_optional_members`.
+const FLAG_OPTIONAL: u8 = 128
+
+pub fn Realm.new(global: jsvm::Value) Realm {
+    return Realm{
+        global: global,
+        scope: CLASS_WINDOW,
+        prototypes: List<jsvm::Value>.filled(usize(CLASS_COUNT) + 1, jsvm::NULL),
+        constructors: List<jsvm::Value>.filled(usize(CLASS_COUNT) + 1, jsvm::NULL),
+        string_names: List<StringName>.filled(STRING_NAMES, StringName{ bits: 0, name: 0 }),
+        name_strings: List<jsvm::Value>.new(),
+        lower_names: List<u32>.new(),
+        upper_names: List<u32>.new(),
+    }
+}
+
+// Forgets which string is which name: after a collection the strings' cells may hold others.
+pub fn (r: mut Realm)->forget_strings() {
+    for slot in mut r.string_names {
+        slot.bits = 0
+    }
+}
+
+pub fn (p: Page).prototype_of_class(class: u32) jsvm::Value {
+    return p.realm.prototypes[usize(class)]
+}
+
+// Makes every interface of the tables on the global object. Done once, for the realm that all pages
+// are cloned from.
+pub fn (p: mut Page)->install_interfaces(vm: mut jsvm::Vm) !jsvm::Thrown {
+    for class in 1..=CLASS_COUNT {
+        // What only workers have comes with them: `become_worker`.
+        if (CLASS_SCOPES[usize(class)] & 1) != 0 {
+            try p->install_interface(mut vm, class)
+        }
+    }
+    let global: jsvm::Value = p.realm.global
+    // global -> Window.prototype -> WindowProperties -> EventTarget.prototype
+    let properties: jsvm::Value = vm->host_object(
+        p.prototype_of_class(CLASS_EVENT_TARGET),
+        WINDOW_PROPERTIES_CLASS,
+        0,
+    )
+    p->tag_object(mut vm, properties, "WindowProperties")
+    vm->set_exotic(properties)
+    try vm->set_prototype(mut p, p.prototype_of_class(CLASS_WINDOW), properties)
+    try vm->set_prototype(mut p, global, p.prototype_of_class(CLASS_WINDOW))
+    let errors: jsvm::Value = vm.intrinsic(jsvm::Intrinsic.ErrorPrototype)
+    try vm->set_prototype(mut p, p.prototype_of_class(CLASS_DOM_EXCEPTION), errors)
+    p.install_factory(mut vm, "Image", CLASS_HTML_IMAGE_ELEMENT, INTERNAL_NEW_IMAGE)
+    p.install_factory(mut vm, "Audio", CLASS_HTML_AUDIO_ELEMENT, INTERNAL_NEW_AUDIO)
+    p.install_factory(mut vm, "Option", CLASS_HTML_OPTION_ELEMENT, INTERNAL_NEW_OPTION)
+    let observer: jsvm::Value = p.realm.constructors[usize(CLASS_MUTATION_OBSERVER)]
+    vm->define(global, vm->key("WebKitMutationObserver"), observer, jsvm::HIDDEN)
+    let address: jsvm::Value = p.realm.constructors[usize(CLASS_URL)]
+    vm->define(global, vm->key("webkitURL"), address, jsvm::HIDDEN)
+    let matrix: jsvm::Value = p.realm.constructors[usize(CLASS_DOM_MATRIX)]
+    vm->define(global, vm->key("WebKitCSSMatrix"), matrix, jsvm::HIDDEN)
+    p.install_node_filter(mut vm)
+    p->install_library_globals(mut vm)
+    try p->install_data(mut vm)
+}
+
+// The class number of the object between `Window.prototype` and `EventTarget.prototype`, which
+// answers for ids and names.
+pub const WINDOW_PROPERTIES_CLASS: u32 = 0xFFFF
+
+fn (_: mut Page)->tag_object(vm: mut jsvm::Vm, object: jsvm::Value, name: String) {
+    let text: jsvm::Value = vm->string(name)
+    vm->define(object, jsvm::Key.atom(jsvm::SYM_TO_STRING_TAG), text, jsvm::CONFIGURABLE)
+}
+
+// An interface that scripts implement: an object with its constants, and no prototype.
+fn (p: Page).install_node_filter(vm: mut jsvm::Vm) {
+    let f: jsvm::Value = vm->native_function(internal_id(INTERNAL_ILLEGAL), "NodeFilter", 0)
+    for i, name in NODE_FILTER_NAMES {
+        let value: jsvm::Value = jsvm::Value.number(NODE_FILTER_VALUES[i])
+        vm->define(f, vm->key(name), value, jsvm::ENUMERABLE)
+    }
+    vm->define(p.realm.global, vm->key("NodeFilter"), f, jsvm::HIDDEN)
+}
+
+const NODE_FILTER_NAMES: [16]String = [
+    "FILTER_ACCEPT",
+    "FILTER_REJECT",
+    "FILTER_SKIP",
+    "SHOW_ALL",
+    "SHOW_ELEMENT",
+    "SHOW_ATTRIBUTE",
+    "SHOW_TEXT",
+    "SHOW_CDATA_SECTION",
+    "SHOW_ENTITY_REFERENCE",
+    "SHOW_ENTITY",
+    "SHOW_PROCESSING_INSTRUCTION",
+    "SHOW_COMMENT",
+    "SHOW_DOCUMENT",
+    "SHOW_DOCUMENT_TYPE",
+    "SHOW_DOCUMENT_FRAGMENT",
+    "SHOW_NOTATION",
+]
+
+const NODE_FILTER_VALUES: [16]f64 = [
+    1.0,
+    2.0,
+    3.0,
+    4294967295.0,
+    1.0,
+    2.0,
+    4.0,
+    8.0,
+    16.0,
+    32.0,
+    64.0,
+    128.0,
+    256.0,
+    512.0,
+    1024.0,
+    2048.0,
+]
+
+fn (p: Page).install_factory(vm: mut jsvm::Vm, name: String, class: u32, internal: u32) {
+    let f: jsvm::Value = vm->native_constructor(internal_id(internal), name, 0, jsvm::UNDEFINED)
+    vm->define(f, vm->key("prototype"), p.prototype_of_class(class), jsvm::FROZEN)
+    vm->define(p.realm.global, vm->key(name), f, jsvm::HIDDEN)
+}
+
+fn (p: mut Page)->install_interface(vm: mut jsvm::Vm, class: u32) !jsvm::Thrown {
+    let name: String = CLASS_NAMES[usize(class)]
+    let kind: u8 = CLASS_CONSTRUCTORS[usize(class)]
+    if kind == 253 {
+        let space: jsvm::Value = vm->object()
+        p->tag_object(mut vm, space, name)
+        try p->install_members(mut vm, class, space, space)
+        p.realm.prototypes[usize(class)] = space
+        if name != "Internals" {
+            vm->define(p.realm.global, vm->key(name), space, jsvm::HIDDEN)
+        }
+        return
+    }
+    let needs: u32
+    if kind < 250 {
+        needs = u32(kind)
+    } else {
+        needs = 0
+    }
+    let parent = u32(CLASS_PARENTS[usize(class)])
+    let id: u32 = jsvm::HOST_NATIVES + FIRST_CONSTRUCTOR + class
+    let above: jsvm::Value
+    if parent == 0 {
+        above = vm.intrinsic(jsvm::Intrinsic.ObjectPrototype)
+    } else {
+        above = p.realm.prototypes[usize(parent)]
+    }
+    let prototype: jsvm::Value = vm->object_with(above)
+    // Not `native_class`, which puts `constructor` first.
+    let made: jsvm::Value = vm->native_constructor(id, name, needs, jsvm::UNDEFINED)
+    vm->define(made, vm->key("prototype"), prototype, jsvm::FROZEN)
+    if parent != 0 {
+        let base: jsvm::Value = p.realm.constructors[usize(parent)]
+        try vm->set_prototype(mut p, made, base)
+    }
+    p.realm.constructors[usize(class)] = made
+    p.realm.prototypes[usize(class)] = prototype
+    p->tag_object(mut vm, prototype, name)
+    if (CLASS_SHAPES[usize(class)] & 16) == 0 {
+        vm->define(p.realm.global, vm->key(name), made, jsvm::HIDDEN)
+    }
+    // The members in Chromium's order: those that lists have of arrays come first, the constructor
+    // is the last.
+    let is_list: bool = (CLASS_SHAPES[usize(class)] & 1) != 0
+    if is_list {
+        try p->install_iteration(mut vm, class, prototype)
+    }
+    if class == p.realm.scope {
+        let global: jsvm::Value = p.realm.global
+        try p->install_members(mut vm, class, made, global)
+    } else {
+        try p->install_members(mut vm, class, made, prototype)
+    }
+    if !is_list {
+        try p->install_iteration(mut vm, class, prototype)
+    }
+    vm->define(prototype, vm->key("constructor"), made, jsvm::HIDDEN)
+}
+
+fn (p: mut Page)->install_members(
+    vm: mut jsvm::Vm,
+    class: u32,
+    constructor: jsvm::Value,
+    prototype: jsvm::Value,
+) !jsvm::Thrown {
+    let first: u32 = CLASS_FIRST_MEMBERS[usize(class)]
+    var hidden = List<String>.new()
+    for member in first..<(first + u32(CLASS_MEMBER_COUNTS[usize(class)])) {
+        let flags: u8 = MEMBER_FLAGS[usize(member)]
+        if (flags & FLAG_OPTIONAL) != 0 {
+            continue
+        }
+        try p->install_member(mut vm, member, constructor, prototype)
+        if (flags & 16) != 0 {
+            hidden->push(MEMBER_NAMES[usize(member)].clone())
+        }
+    }
+    if hidden.len() > 0 {
+        let names: jsvm::Value = vm->object_with(jsvm::NULL)
+        for name in hidden {
+            vm->define(names, vm->key(name), jsvm::TRUE, jsvm::PLAIN)
+        }
+        vm->define(prototype, jsvm::Key.atom(jsvm::SYM_UNSCOPABLES), names, jsvm::CONFIGURABLE)
+    }
+}
+
+fn (p: mut Page)->install_member(
+    vm: mut jsvm::Vm,
+    member: u32,
+    constructor: jsvm::Value,
+    prototype: jsvm::Value,
+) !jsvm::Thrown {
+    let name: String = MEMBER_NAMES[usize(member)]
+    let flags: u8 = MEMBER_FLAGS[usize(member)]
+    let on: jsvm::Value
+    if (flags & FLAG_STATIC) != 0 {
+        on = constructor
+    } else {
+        on = prototype
+    }
+    let id: u32 = jsvm::HOST_NATIVES + member * 2
+    let key: jsvm::Key = vm->key(name)
+    match flags & 3 {
+        0 => {
+            let needs = u32(MEMBER_VALUES[usize(member)])
+            vm->define(on, key, vm->native_function(id, name, needs), jsvm::PLAIN)
+        }
+        3 => {
+            let value: jsvm::Value = jsvm::Value.number(f64(MEMBER_VALUES[usize(member)]))
+            vm->define(on, key, value, jsvm::ENUMERABLE)
+            vm->define(constructor, key, value, jsvm::ENUMERABLE)
+        }
+        _ => {
+            let setter: ?jsvm::Value
+            if (flags & 3) == 2 {
+                setter = vm->native_function(id + 1, "set ${name}", 1)
+            } else {
+                setter = null
+            }
+            let change = jsvm::PropertyChange{
+                getter: vm->native_function(id, "get ${name}", 0),
+                setter: setter,
+                enumerable: true,
+                configurable: (flags & 8) == 0,
+                ..
+            }
+            try vm->define_property(mut p, on, key, change)
+        }
+    }
+}
+
+// Lists take their iteration from `Array.prototype`, as WebIDL says.
+fn (p: mut Page)->install_iteration(
+    vm: mut jsvm::Vm,
+    class: u32,
+    prototype: jsvm::Value,
+) !jsvm::Thrown {
+    let shape: u8 = CLASS_SHAPES[usize(class)]
+    if (shape & 2) != 0 {
+        p->install_pairs(mut vm, class, prototype)
+    }
+    if (shape & 8) != 0 {
+        let values: jsvm::Value = try vm->get_named(mut p, prototype, "values")
+        vm->define(prototype, jsvm::Key.atom(jsvm::SYM_ITERATOR), values, jsvm::HIDDEN)
+    }
+    if (shape & 32) != 0 {
+        let entries: jsvm::Value = try vm->get_named(mut p, prototype, "entries")
+        vm->define(prototype, jsvm::Key.atom(jsvm::SYM_ITERATOR), entries, jsvm::HIDDEN)
+    }
+    if (shape & 5) == 0 {
+        return
+    }
+    let arrays: jsvm::Value = vm.intrinsic(jsvm::Intrinsic.ArrayPrototype)
+    let values: jsvm::Value = try vm->get_named(mut p, arrays, "values")
+    if values.is_undefined() {
+        return
+    }
+    vm->define(prototype, jsvm::Key.atom(jsvm::SYM_ITERATOR), values, jsvm::HIDDEN)
+    if (shape & 1) != 0 {
+        for name in ["entries", "keys", "values", "forEach"] {
+            let method: jsvm::Value = try vm->get_named(mut p, arrays, name)
+            vm->define(prototype, vm->key(name), method, jsvm::PLAIN)
+        }
+    }
+}
+
+// ---- names ------------------------------------------------------------------------------------
+
+// The name of a string of the realm. No text is copied for a string seen lately.
+pub fn (p: mut Page)->name_of_string(vm: jsvm::Vm, v: jsvm::Value) u32 {
+    let at = usize((v.bits ^ (v.bits >> 10)) % u64(STRING_NAMES))
+    if p.realm.string_names[at].bits == v.bits {
+        return p.realm.string_names[at].name
+    }
+    let name: u32 = p.dom.atoms->intern(vm.text(v))
+    p.realm.string_names[at] = StringName{ bits: v.bits, name: name }
+    return name
+}
+
+// The string of a name.
+pub fn (p: mut Page)->name_value(vm: mut jsvm::Vm, name: u32) jsvm::Value {
+    let at = usize(name)
+    for p.realm.name_strings.len() <= at {
+        p.realm.name_strings->push(jsvm::HOLE)
+    }
+    let known: jsvm::Value = p.realm.name_strings[at]
+    if !known.is_hole() {
+        return known
+    }
+    // An atom of the realm lives as long as the realm.
+    let atom: u32 = vm->atom(p.dom.atoms.text(name))
+    let made: jsvm::Value = vm->key_value(jsvm::Key.atom(atom))
+    p.realm.name_strings[at] = made
+    return made
+}
+
+// The name in ASCII lower case.
+pub fn (p: mut Page)->lower_name(name: u32) u32 {
+    let at = usize(name)
+    for p.realm.lower_names.len() <= at {
+        p.realm.lower_names->push(0)
+    }
+    let known: u32 = p.realm.lower_names[at]
+    if known != 0 {
+        return known
+    }
+    let text: String = p.dom.atoms.text(name)
+    if !has_upper(text) {
+        p.realm.lower_names[at] = name
+        return name
+    }
+    let small: String = lower_ascii(text)
+    let found: u32 = p.dom.atoms->intern(small)
+    p.realm.lower_names[at] = found
+    return found
+}
+
+// The parts between white space as HTML knows it; `words` splits at Unicode's.
+pub fn ascii_words(text: String) List<String> {
+    var out = List<String>.new()
+    var start: usize = 0
+    for i, b in text.bytes() {
+        if is_space(b) {
+            if i > start {
+                out->push(text[start..<i].clone())
+            }
+            start = i + 1
+        }
+    }
+    if start < text.len() {
+        out->push(text[start..].clone())
+    }
+    return out
+}
+
+// The name in ASCII capitals.
+pub fn (p: mut Page)->upper_name(name: u32) u32 {
+    let at = usize(name)
+    for p.realm.upper_names.len() <= at {
+        p.realm.upper_names->push(0)
+    }
+    let known: u32 = p.realm.upper_names[at]
+    if known != 0 {
+        return known
+    }
+    let big: String = upper_ascii(p.dom.atoms.text(name))
+    let found: u32 = p.dom.atoms->intern(big)
+    p.realm.upper_names[at] = found
+    return found
+}
+
+pub fn has_upper(text: String) bool {
+    for b in text.bytes() {
+        if b >= 'A' && b <= 'Z' {
+            return true
+        }
+    }
+    return false
+}
+
+pub fn lower_ascii(text: String) String {
+    var out = ""
+    out->reserve(text.len())
+    for b in text.bytes() {
+        if b >= 'A' && b <= 'Z' {
+            out->push(b + 32)
+        } else {
+            out->push(b)
+        }
+    }
+    return out
+}
+
+pub fn upper_ascii(text: String) String {
+    var out = ""
+    out->reserve(text.len())
+    for b in text.bytes() {
+        if b >= 'a' && b <= 'z' {
+            out->push(b - 32)
+        } else {
+            out->push(b)
+        }
+    }
+    return out
+}

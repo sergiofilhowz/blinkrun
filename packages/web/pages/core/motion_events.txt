@@ -1,0 +1,40 @@
+motion	devicemotion|false||||0|true
+motion empty	devicemotion|false|[object DeviceMotionEventAcceleration] undefined undefined undefined||[object DeviceMotionEventRotationRate] null null null|0|true
+motion null	devicemotion|false|[object DeviceMotionEventAcceleration] undefined undefined undefined||[object DeviceMotionEventRotationRate] null null null|0|true
+motion full	devicemotion|true|[object DeviceMotionEventAcceleration] 1 2 undefined|[object DeviceMotionEventAcceleration] 0 undefined undefined|[object DeviceMotionEventRotationRate] 4 null 1.5|16|true
+motion bad	TypeError: Failed to construct 'DeviceMotionEvent': Failed to read the 'acceleration' property from 'DeviceMotionEventInit': The provided value is not of type 'DeviceMotionEventAccelerationInit'.
+motion bad number	TypeError: Failed to construct 'DeviceMotionEvent': Failed to read the 'acceleration' property from 'DeviceMotionEventInit': Failed to read the 'x' property from 'DeviceMotionEventAccelerationInit': The provided double value is non-finite.
+motion bad rate	TypeError: Failed to construct 'DeviceMotionEvent': Failed to read the 'rotationRate' property from 'DeviceMotionEventInit': Failed to read the 'alpha' property from 'DeviceMotionEventRotationRateInit': The provided double value is non-finite.
+motion bad interval	TypeError: Failed to construct 'DeviceMotionEvent': Failed to read the 'interval' property from 'DeviceMotionEventInit': The provided double value is non-finite.
+motion bad init	TypeError: Failed to construct 'DeviceMotionEvent': The provided value is not of type 'DeviceMotionEventInit'.
+turn	deviceorientation|false||||false
+turn full	deviceorientation|true|1|0|3|true
+turn bad	TypeError: Failed to construct 'DeviceOrientationEvent': Failed to read the 'beta' property from 'DeviceOrientationEventInit': The provided double value is non-finite.
+no type	TypeError: Failed to construct 'DeviceMotionEvent': 1 argument required, but only 0 present.
+no type turn	TypeError: Failed to construct 'DeviceOrientationEvent': 1 argument required, but only 0 present.
+acceleration	TypeError: Failed to construct 'DeviceMotionEventAcceleration': Illegal constructor
+rate	TypeError: Failed to construct 'DeviceMotionEventRotationRate': Illegal constructor
+permission	undefinedundefined
+create DeviceMotionEvent	[object DeviceMotionEvent]|\"\"|false|0||||false
+dispatch DeviceMotionEvent	InvalidStateError: Failed to execute 'dispatchEvent' on 'EventTarget': The event provided is uninitialized.
+init DeviceMotionEvent	1 devicemotion
+create deviceorientationevent	[object DeviceOrientationEvent]|\"\"|false||||false|false
+dispatch deviceorientationevent	InvalidStateError: Failed to execute 'dispatchEvent' on 'EventTarget': The event provided is uninitialized.
+init deviceorientationevent	1 devicemotion
+create DeviceOrientationAbsoluteEvent	NotSupportedError: Failed to execute 'createEvent' on 'Document': The provided event type ('DeviceOrientationAbsoluteEvent') is invalid.
+dispatch DeviceOrientationAbsoluteEvent	NotSupportedError: Failed to execute 'createEvent' on 'Document': The provided event type ('DeviceOrientationAbsoluteEvent') is invalid.
+init DeviceOrientationAbsoluteEvent	NotSupportedError: Failed to execute 'createEvent' on 'Document': The provided event type ('DeviceOrientationAbsoluteEvent') is invalid.
+create GamepadEvent	NotSupportedError: Failed to execute 'createEvent' on 'Document': The provided event type ('GamepadEvent') is invalid.
+dispatch GamepadEvent	NotSupportedError: Failed to execute 'createEvent' on 'Document': The provided event type ('GamepadEvent') is invalid.
+init GamepadEvent	NotSupportedError: Failed to execute 'createEvent' on 'Document': The provided event type ('GamepadEvent') is invalid.
+ondevicemotion	true,false,false,false
+ondeviceorientation	true,false,false,false
+ondeviceorientationabsolute	true,false,false,false
+ongamepadconnected	true,false,true,false
+onsearch	true,true,true,true
+onmousewheel	true,true,true,true
+onfreeze	false,true,false,false
+onresume	false,true,false,false
+onprerenderingchange	false,true,false,false
+onbeforecopy	false,true,true,true
+prerendering	false

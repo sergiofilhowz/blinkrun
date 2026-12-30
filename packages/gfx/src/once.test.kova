@@ -1,0 +1,96 @@
+// A clip that cuts once what was drawn in it.
+
+import gfx::raster
+import std::testing
+
+const DARK: Color = Color{ r: 0.0, g: 0.0, b: 0.0, a: 1.0 }
+
+fn sheet() Painter {
+    var p = Painter.new(100, 100)
+    p->fill_rect(area(0.0, 0.0, 100.0, 100.0), ink(0xFFFFFF, 1.0))
+    return p
+}
+
+fn (p: mut Painter)->darken(times: usize) {
+    for _ in 0..<times {
+        p->fill_rect(area(0.0, 0.0, 100.0, 100.0), Paint.solid(DARK))
+    }
+}
+
+test "two grounds in a clip that cuts once let no more through than one" {
+    for times in 1..<4 {
+        var p: Painter = sheet()
+        p->save()
+        p->clip_once(round_box(20.5, 20.0, 60.0, 60.0, 8.0), [])
+        p->darken(usize(times))
+        p->restore()
+        testing::expect(distance(p.red_at(20, 50), 127) <= 1)
+        testing::expect(distance(p.red_at(80, 50), 127) <= 1)
+        testing::expect(p.red_at(50, 50) == 0)
+        // Outside of the box, and outside of its corner only.
+        testing::expect(p.red_at(19, 50) == 255 && p.red_at(21, 20) == 255)
+        // The clip is over.
+        p->darken(1)
+        testing::expect(p.red_at(19, 50) == 0)
+    }
+}
+
+test "a clip that cuts once has the coverage of the clip that cuts each mark" {
+    var once: Painter = sheet()
+    var each: Painter = sheet()
+    let shape: raster::RoundRect = round_box(10.3, 12.6, 70.0, 50.0, 11.0)
+    once->clip_once(shape, [])
+    each->clip_round_rect(shape, true)
+    testing::expect(once.clip_region() == each.clip_region())
+    once->darken(1)
+    each->darken(1)
+    // Ends the clip, too.
+    let a: Surface = once->finish()
+    let b: Surface = each->finish()
+    for i, px in a.pixels {
+        testing::expect(distance(px & 255, b.pixels[i] & 255) <= 1)
+    }
+}
+
+test "px a clip that cuts once is told to count as covered" {
+    var p: Painter = sheet()
+    p->save()
+    let top = raster::Region{ left: 0, top: 0, right: 100, bottom: 30 }
+    p->clip_once(round_box(20.5, 20.5, 60.0, 60.0, 8.0), [top])
+    p->darken(1)
+    p->restore()
+    testing::expect(p.red_at(20, 20) == 0 && p.red_at(80, 29) == 0)
+    testing::expect(distance(p.red_at(20, 40), 127) <= 1)
+    testing::expect(p.red_at(19, 25) == 255 && p.red_at(40, 19) == 255)
+}
+
+test "clips that cut once in each other, and with layers" {
+    var p: Painter = sheet()
+    // Under a matrix, which doesn't count.
+    p->scale(2.0, 2.0)
+    p->save()
+    p->clip_once(round_box(20.5, 20.0, 60.0, 60.0, 8.0), [])
+    p->save()
+    p->clip_once(round_box(20.5, 30.0, 60.0, 40.0, 8.0), [])
+    p->begin_layer(null, LayerOptions{ opacity: 0.5, .. })
+    p->clip_once(round_box(0.0, 30.5, 90.0, 20.0, 4.0), [])
+    p->darken(2)
+    p->restore()
+    p->restore()
+    testing::expect(distance(p.red_at(50, 40), 127) <= 1)
+    testing::expect(distance(p.red_at(50, 30), 191) <= 1)
+    testing::expect(distance(p.red_at(20, 45), 191) <= 1)
+    p->restore()
+    testing::expect(distance(p.red_at(20, 45), 223) <= 1)
+    testing::expect(p.red_at(19, 45) == 255 && p.red_at(50, 60) == 255)
+}
+
+test "a clip that cuts once may leave nothing" {
+    var p: Painter = sheet()
+    p->save()
+    p->clip_once(round_box(200.0, 20.0, 60.0, 60.0, 8.0), [])
+    testing::expect(p.clip_region().is_empty())
+    p->darken(1)
+    p->restore()
+    testing::expect(p.red_at(99, 50) == 255)
+}

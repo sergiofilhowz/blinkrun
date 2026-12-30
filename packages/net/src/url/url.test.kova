@@ -1,0 +1,88 @@
+import std::testing
+
+fn href(text: String, base: String) ?String {
+    let parent: ?Url = Url.parse(base, null)
+    let parsed: ?Url = Url.parse(text, parent)
+    if parsed == null {
+        return null
+    }
+    return parsed.href().clone()
+}
+
+test "parts of a URL" {
+    let u: ?Url = Url.parse(" HTTPS://User:p%40ss@EXAMPLE.com:8443/a/./b/../c d?q=ü#f ", null)
+    if u == null {
+        panic("expected a URL")
+    }
+    testing::expect(u.href() == "https://User:p%40ss@example.com:8443/a/c%20d?q=%C3%BC#f")
+    testing::expect(u.username() == "User")
+    testing::expect(u.password() == "p%40ss")
+    testing::expect(u.host() == "example.com:8443")
+    testing::expect(u.hostname() == "example.com")
+    testing::expect(u.pathname() == "/a/c%20d")
+    testing::expect(u.search() == "?q=%C3%BC")
+    testing::expect(u.hash_text() == "#f")
+    testing::expect(u.request_target() == "/a/c%20d?q=%C3%BC")
+    testing::expect(u.origin().serialize() == "https://example.com:8443")
+}
+
+test "relative references" {
+    let base: String = "http://localhost:5200/app/page?x#y"
+    testing::expect(href("../assets/a.js", base) == "http://localhost:5200/assets/a.js")
+    testing::expect(href("?z", base) == "http://localhost:5200/app/page?z")
+    testing::expect(href("#z", base) == "http://localhost:5200/app/page?x#z")
+    testing::expect(href("", base) == "http://localhost:5200/app/page?x")
+    testing::expect(href("//cdn.test/x", base) == "http://cdn.test/x")
+    testing::expect(href("http:x", base) == "http://localhost:5200/app/x")
+    testing::expect(href("mailto:a b", base) == "mailto:a b")
+    testing::expect(href("http://a b/", base) == null)
+}
+
+test "hosts" {
+    testing::expect(href("http://0x7f.1/", "a:/") == "http://127.0.0.1/")
+    testing::expect(href("http://[1:0:0:2::]/", "a:/") == "http://[1:0:0:2::]/")
+    testing::expect(href("http://[::ffff:1.2.3.4]/", "a:/") == "http://[::ffff:102:304]/")
+    testing::expect(href("http://256.1.1.1.1/", "a:/") == null)
+    testing::expect(href("http://Bücher.example/", "a:/") == "http://xn--bcher-kva.example/")
+}
+
+test "setters change what fits and nothing else" {
+    var u: ?Url = Url.parse("http://a.test:81/x", null)
+    if u == null {
+        panic("expected a URL")
+    }
+    u->set_protocol("https")
+    u->set_port("443")
+    u->set_hash("h")
+    u->set_search("?a b")
+    testing::expect(u.href() == "https://a.test/x?a%20b#h")
+    u->set_protocol("mailto")
+    u->set_port("99999")
+    u->set_host("")
+    testing::expect(u.href() == "https://a.test/x?a%20b#h")
+    u->set_query(null)
+    u->remove_fragment()
+    testing::expect(u.href() == "https://a.test/x")
+}
+
+test "search parameters" {
+    var p: SearchParams = SearchParams.parse("a=1&b=2+3&a=%F0%9F%92%A9&&=x&c")
+    testing::expect(p.get("b") == "2 3")
+    testing::expect(p.get_all("a") == List<String>.from(["1", "\u{1F4A9}"]))
+    testing::expect(p.serialize() == "a=1&b=2+3&a=%F0%9F%92%A9&=x&c=")
+    p->set("a", "ç&")
+    p->delete("c", null)
+    testing::expect(p.serialize() == "a=%C3%A7%26&b=2+3&=x")
+    var q: SearchParams = SearchParams.parse("\u{FFFD}=1&\u{1F308}=2&a=3")
+    q->sort()
+    testing::expect(q.pairs[0].name == "a" && q.pairs[1].name == "\u{1F308}")
+}
+
+test "sites" {
+    testing::expect(registrable_domain("a.b.example.com") == "example.com")
+    testing::expect(registrable_domain("a.example.co.uk") == "example.co.uk")
+    testing::expect(registrable_domain("me.github.io") == "me.github.io")
+    testing::expect(registrable_domain("localhost") == null)
+    testing::expect(are_same_site("localhost", "localhost"))
+    testing::expect(!are_same_site("127.0.0.1", "127.0.0.2"))
+}

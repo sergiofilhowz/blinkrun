@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<style>
+body { font: 16px/18px serif; margin: 0 }
+svg { display: block }
+</style>
+<!-- A view box, percentages, and an absolute box, which stays in its foreignObject. -->
+<svg width=400 height=300 viewBox="0 0 200 150"><g transform="translate(10 20)">
+<foreignObject x=3 y=4 width=60 height=50><div style="height: 50%">one two three four</div><p style="position: absolute; right: 0; bottom: 3px; margin: 0">abs</p></foreignObject>
+</g></svg>
+<!-- Turned, with edges of its own; a drawing in it, with another one. -->
+<svg width=400 height=300 style="border: 3px solid; padding: 7px"><foreignObject x="10%" y=4.3 width=50% height=50% transform="rotate(10)" style="padding: 3px; border: 1px solid"><div style="height: 50%">one two <b>three</b> four</div><svg width=100 height=50 viewBox="0 0 50 50"><foreignObject width=30 height=30><span>deep</span></foreignObject></svg>text</foreignObject></svg>
+<!-- What doesn't show, vertical text, and SVG that is in no drawing. -->
+<svg width=400 height=300><defs><foreignObject width=30 height=30><b>a</b></foreignObject></defs>
+<foreignObject width=100 height=30 style="display: inline; writing-mode: vertical-rl"><b>a b c</b><div style="position: relative; left: 10%; top: 3px">rel</div></foreignObject>
+<foreignObject><i>none</i></foreignObject><foreignObject width=50 height=50 style="display: none"><i>none</i></foreignObject>
+<foreignObject width=50 height=50><g><rect width=10 height=10 /></g><i style="float: right">f</i></foreignObject></svg>
+<!-- Columns, and the viewport of a drawing in a drawing. -->
+<svg width=400 height=300 style="direction: rtl"><foreignObject x=3 y=7 width=100 height=60 style="columns: 2; column-gap: 10px"><div>some words in two columns</div></foreignObject>
+<svg x=50 y=50 width=100 height=100 viewBox="0 0 10 10"><foreignObject width=100% height=50% style="font-size: 2px"><div style="height: 1px; margin: 1px"></div></foreignObject></svg></svg>

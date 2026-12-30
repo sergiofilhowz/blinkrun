@@ -1,0 +1,23 @@
+// Turns a WOFF or WOFF2 file into the OpenType file in it: unwoff in.woff2 out.ttf
+
+import gfx::woff
+import std
+import std::fs
+import std::stderr
+
+fn main(args: []String, io: std::Io) u8!std::IoError {
+    if args.len() != 3 {
+        stderr::print("usage: unwoff in.woff2 out.ttf\n", io)
+        return 2
+    }
+    var reader = try fs::FileReader.open(args[1], io)
+    let file: String = try reader->read_all(64 << 20, io)
+    let font: ?List<u8> = woff::unpack(file)
+    if font == null {
+        stderr::print("${args[1]} is no font this program can unpack\n", io)
+        return 1
+    }
+    var writer = try fs::FileWriter.open(args[2], fs::IfExists.Truncate, io)
+    try writer->write(font, io)
+    return 0
+}

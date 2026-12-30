@@ -1,0 +1,120 @@
+// Intl.Collator, and with it `localeCompare`: which order of `collation` a locale and its options
+// ask for.
+
+import std::ascii
+import text::collation
+
+pub struct Collator {
+    pub order: collation::Order,
+    collation: String,
+    case_first: String,
+    options: Options,
+    negotiated: Negotiated,
+}
+
+fn is_language_order(name: String, language: String) bool {
+    match name {
+        "emoji", "eor" => return true
+        "phonebk" => return language == "de"
+        "trad" => return language == "es"
+        _ => return false
+    }
+}
+
+fn is_yes_or_no(name: String) bool {
+    return name == "true" || name == "false"
+}
+
+fn is_case_first(name: String) bool {
+    return name == "upper" || name == "lower" || name == "false"
+}
+
+pub fn Collator.new(requested: []String, options: Options) Collator!IntlError {
+    try options.check("Collator")
+    var negotiated: Negotiated = negotiate(requested, Service.Collation)
+    let wanted: String = options.text("collation", "")
+    if wanted.len() > 0 && !is_keyword_value(wanted) {
+        return range_error("Invalid collation : ${wanted}")
+    }
+    let language: String = first_part(negotiated.data)
+    let is_search: bool = options.text("usage", "sort") == "search"
+    var name: String = negotiated->choose(
+        "co",
+        ascii::lower(wanted),
+        "default",
+        fn(name: String) bool {
+            return is_language_order(name, language)
+        },
+    )
+    let asked: String = negotiated.asked.keyword("co") ?? ""
+    if !is_search && name != "default" && !is_language_order(asked, language) {
+        negotiated->keep("co", name)
+    }
+    if is_search {
+        name = "default"
+    }
+    let by_number: String = negotiated->choose(
+        "kn",
+        options.text("numeric", ""),
+        "false",
+        is_yes_or_no,
+    )
+    let case_first: String = negotiated->choose(
+        "kf",
+        options.text("caseFirst", ""),
+        "false",
+        is_case_first,
+    )
+    var order = collation::Order{
+        is_numeric: by_number == "true",
+        skips_punctuation: options.text("ignorePunctuation", "false") == "true",
+        ..
+    }
+    match options.text("sensitivity", "variant") {
+        "base" => order.levels = 1
+        "accent" => order.levels = 2
+        "case" => {
+            order.levels = 1
+            order.has_case_level = true
+        }
+        _ => {}
+    }
+    match case_first {
+        "upper" => order.case_first = collation::CaseFirst.Upper
+        "lower" => order.case_first = collation::CaseFirst.Lower
+        _ => {}
+    }
+    if name == "phonebk" && negotiated.data == "de-AT" {
+        order.tailoring = collation::Tailoring.AustrianPhonebook
+    } else if name == "phonebk" || (is_search && language == "de") {
+        order.tailoring = collation::Tailoring.Phonebook
+    } else if name == "trad" {
+        order.tailoring = collation::Tailoring.Traditional
+    } else if language == "es" && (name == "default") {
+        order.tailoring = collation::Tailoring.Spanish
+    }
+    return Collator{
+        order: order,
+        collation: own name,
+        case_first: own case_first,
+        options: options.clone(),
+        negotiated: own negotiated,
+    }
+}
+
+// Negative when `a` comes first, positive when `b` does, and 0 when they count for the same.
+pub fn (c: Collator).compare(a: String, b: String) i32 {
+    return c.order.compare(a, b)
+}
+
+pub fn (c: Collator).resolved() List<ResolvedOption> {
+    var out = Resolved{ list: List<ResolvedOption>.new() }
+    out->text("locale", c.negotiated.locale())
+    out->text("usage", c.options.text("usage", "sort"))
+    out->text("sensitivity", c.options.text("sensitivity", "variant"))
+    out->boolean("ignorePunctuation", c.order.skips_punctuation)
+    out->text("collation", c.collation)
+    out->boolean("numeric", c.order.is_numeric)
+    out->text("caseFirst", c.case_first)
+    return out.list
+}

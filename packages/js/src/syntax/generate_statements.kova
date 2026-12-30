@@ -1,0 +1,1194 @@
+import std::math
+
+// The code of statements, and of patterns.
+
+fn (g: mut Generator)->statements(list: u32) {
+    if list == 0 {
+        return
+    }
+    let count: u32 = g.list_length(list)
+    if !g.has_resources(list) {
+        for i in 0..<count {
+            g->statement(g.item(list, i))
+        }
+        return
+    }
+    let resources: u32 = g->open_resources()
+    for i in 0..<count {
+        g->statement(g.item(list, i))
+    }
+    g->close_resources(resources)
+}
+
+fn (g: mut Generator)->statement(node: u32) {
+    if g.p.failed {
+        return
+    }
+    let n: Node = g.node(node)
+    let top: u32 = g.top
+    match n.kind {
+        S_EMPTY, S_DEBUGGER => {}
+        S_EXPRESSION => {
+            g->begin(n.pos)
+            if g.completion != 0 {
+                g->value(n.a, g.completion)
+            } else {
+                g->discard(n.a)
+            }
+        }
+        S_VAR => g->declarations(n)
+        S_BLOCK => {
+            let m: Mark = g.marked()
+            if n.b != 0 {
+                g->enter_scope(n.b - 1)
+            }
+            g->statements(n.a)
+            g->leave_scope(m)
+        }
+        S_IF => {
+            g->clear_completion()
+            let other: u32 = g->new_label()
+            g->begin(n.pos)
+            g->branch(n.a, false, other)
+            g->statement(n.b)
+            if n.c != 0 {
+                let done: u32 = g->new_label()
+                g->jump(done)
+                g->place(other)
+                g->statement(n.c)
+                g->place(done)
+            } else {
+                g->place(other)
+            }
+        }
+        S_FOR => g->for_loop(node, n)
+        S_FOR_IN => g->for_in(node, n)
+        S_FOR_OF => g->for_of(node, n)
+        S_WHILE => {
+            g->clear_completion()
+            g->open_target(node)
+            let check_label: u32 = g.continue_label()
+            g->jump(check_label)
+            let body: u32 = g->placed_label()
+            g->statement(n.b)
+            g->place(check_label)
+            g->begin(g.place_of(n.a))
+            g->branch(n.a, true, body)
+            g->close_target()
+        }
+        S_DO => {
+            g->clear_completion()
+            g->open_target(node)
+            let body: u32 = g->placed_label()
+            g->statement(n.b)
+            g->place(g.continue_label())
+            g->begin(g.place_of(n.a))
+            g->branch(n.a, true, body)
+            g->close_target()
+        }
+        S_RETURN => g->return_statement(n)
+        S_BREAK => g->exit(EXIT_BREAK, n.a, 0)
+        S_CONTINUE => g->exit(EXIT_CONTINUE, n.a, 0)
+        S_THROW => {
+            g->begin(n.pos)
+            let r: u32 = g->operand(n.a, false)
+            g->mark(n.pos)
+            g->emit(OP_THROW, 0, r, 0, 0)
+        }
+        S_TRY => g->try_statement(n)
+        S_SWITCH => g->switch_statement(node, n)
+        S_LABEL => {
+            g->open_target(node)
+            g->statement(n.a)
+            g->close_target()
+        }
+        S_WITH => {
+            g->clear_completion()
+            let m: Mark = g.marked()
+            let r: u32 = g->take(1)
+            g->begin(n.pos)
+            g->value(n.a, r)
+            g->mark(g.node(n.a).pos)
+            g->emit(OP_TO_OBJECT, 0, r, r, 0)
+            g->make_cell(n.c - 1)
+            g->emit(OP_SET_SCOPED, 0, r, g.scope_register, 0)
+            g->statement(n.b)
+            g->leave_scope(m)
+        }
+        S_FUNCTION => g->function_statement(n)
+        S_CLASS => {
+            // For V8 no statement begins here.
+            g.begun_at = NO_PLACE
+            let r: u32 = g->take(1)
+            g->value(n.a, r)
+            g->store_name(n.b, r)
+        }
+        S_EXPORT_DEFAULT => {
+            let r: u32 = g->take(1)
+            g->value(n.a, r)
+            g->store_name(n.b, r)
+        }
+        S_ENUM => g->enum_statement(n)
+        _ => g.p->fail(n.pos, "Unexpected token")
+    }
+    g.top = top
+}
+
+fn (g: mut Generator)->clear_completion() {
+    if g.completion != 0 {
+        g->load_const(g.completion, CONST_UNDEFINED)
+    }
+}
+
+// A function declared in a block of sloppy code becomes the value of the function's variable of
+// that name too, when the declaration is reached.
+fn (g: mut Generator)->function_statement(n: Node) {
+    let place: u32 = g.p.extra[usize(n.a) + 1]
+    if place == 0 {
+        return
+    }
+    let v: Variable = g.p.variables[usize(place - 1)]
+    let r: u32 = g->take(1)
+    g->read_variable(r, n.b - 1)
+    if g.p.scopes[usize(v.scope)].kind == SCOPE_SCRIPT || g.is_eval_var(v) {
+        let s: u32 = g->string(v.name)
+        if g.p.direct_eval {
+            let where_found: u32 = g->take(1)
+            g->emit(OP_RESOLVE, 0, where_found, 0, 0)
+            g->emit_word(u64(s))
+            g->emit(OP_SET_RESOLVED, 0, r, where_found, 0)
+            g->emit_word(u64(s))
+        } else {
+            g->emit(OP_SET_GLOBAL, 0, r, 0, 0)
+            g->emit_word(u64(s))
+            g->emit_word(0)
+        }
+        return
+    }
+    g->write_variable(place - 1, r)
+}
+
+fn (g: mut Generator)->declarations(n: Node) {
+    for i in 0..<g.list_length(n.a) {
+        let d: Node = g.node(g.item(n.a, i))
+        let top: u32 = g.top
+        if d.b == 0 {
+            if n.op != VAR_VAR && g.p.kind(d.a) == E_NAME {
+                let own_place: u32 = g.declared_register(d.a)
+                if own_place != NO_PLACE {
+                    g->load_const(own_place, CONST_UNDEFINED)
+                } else {
+                    let r: u32 = g->take(1)
+                    g->load_const(r, CONST_UNDEFINED)
+                    g->store_name(d.a, r)
+                }
+            }
+        } else {
+            g->begin(g.p.start_of(d.b))
+            g->declare_value(d.a, d.b)
+            if n.op == VAR_USING || n.op == VAR_AWAIT_USING {
+                let r: u32 = g->take(1)
+                g->read_variable(r, g.node(d.a).b - 1)
+                g->mark(d.pos)
+                g->emit(OP_USE, u32(n.op == VAR_AWAIT_USING), g.resources, r, 0)
+            }
+        }
+        g.top = top
+    }
+}
+
+// The register of a variable that is being declared, when it has one.
+fn (g: Generator).declared_register(target: u32) u32 {
+    let t: Node = g.p.nodes[usize(target)]
+    if t.kind != E_NAME || (t.flags & NF_DECLARES) == 0 {
+        return NO_PLACE
+    }
+    let v: Variable = g.p.variables[usize(t.b - 1)]
+    if (v.flags & VF_CAPTURED) != 0 || g.p.scopes[usize(v.scope)].kind == SCOPE_SCRIPT {
+        return NO_PLACE
+    }
+    return v.slot
+}
+
+// Whether that register may be written before the whole value is there: nobody can have read it.
+fn (g: Generator).is_fresh(target: u32) bool {
+    let v: Variable = g.p.variables[usize(g.p.nodes[usize(target)].b - 1)]
+    return (v.flags & VF_CHECKED) == 0 && (is_lexical(v.kind) || v.kind == VAR_CATCH)
+}
+
+// `target = value` of a declaration.
+fn (g: mut Generator)->declare_value(target: u32, from: u32) {
+    let own_place: u32 = g.declared_register(target)
+    if own_place != NO_PLACE && (g.is_fresh(target) || g.is_direct(from)) {
+        g->value(from, own_place)
+        return
+    }
+    let t: Node = g.node(target)
+    if t.kind == E_NAME && (t.flags & NF_DECLARES) == 0 {
+        // A `var` that is assigned like any name.
+        let r: Reference = g->reference(target, true)
+        let v: u32 = g->operand(from, false)
+        g->put(r, v, t.pos)
+        return
+    }
+    let r: u32 = g->take(1)
+    g->value(from, r)
+    g->bind(target, r, from)
+}
+
+// Patterns.
+
+// The source of a pattern in a pattern.
+const WITHIN_PATTERN: u32 = NO_PLACE
+
+// Gives `target` the value of a register. `source` is the expression it came from, 0 for none, or
+// WITHIN_PATTERN.
+fn (g: mut Generator)->bind(target: u32, from: u32, source: u32) {
+    let t: Node = g.node(target)
+    let top: u32 = g.top
+    match t.kind {
+        E_NAME => {
+            if (t.flags & NF_DECLARES) != 0 {
+                g->store_name(target, from)
+            } else {
+                let r: Reference = g->reference(target, true)
+                g->put(r, from, t.pos)
+            }
+        }
+        E_DEFAULT => {
+            let r: Reference = g->reference_of_element(target)
+            g->put_element(target, r, from)
+        }
+        E_ARRAY_PATTERN => {
+            if source == 0 || source == WITHIN_PATTERN {
+                g->array_pattern(t, from, t.pos)
+            } else {
+                g->array_pattern(t, from, g.p.start_of(source))
+            }
+        }
+        E_OBJECT_PATTERN => g->object_pattern(target, from, source)
+        _ => {
+            let r: Reference = g->reference(target, true)
+            g->put(r, from, g.p.start_of(target))
+        }
+    }
+    g.top = top
+}
+
+// The parts of an element's target, which are worked out before its value is taken.
+fn (g: mut Generator)->reference_of_element(element: u32) Reference {
+    let target: u32
+    if g.p.kind(element) == E_DEFAULT || g.p.kind(element) == E_ASSIGN {
+        target = g.node(element).a
+    } else {
+        target = element
+    }
+    let t: Node = g.node(target)
+    if t.kind == E_ARRAY_PATTERN || t.kind == E_OBJECT_PATTERN || (t.flags & NF_DECLARES) != 0 {
+        let kind: u8
+        if t.kind == E_NAME {
+            kind = REF_NAME
+        } else {
+            kind = REF_PATTERN
+        }
+        return Reference{ kind: kind, node: target, object: 0, key: 0, .. }
+    }
+    return g->reference(target, true)
+}
+
+// Gives an element of a pattern the value in `from`, or its default.
+fn (g: mut Generator)->put_element(element: u32, r: Reference, from: u32) {
+    let e: Node = g.node(element)
+    if e.kind != E_DEFAULT && e.kind != E_ASSIGN {
+        g->put(r, from, g.p.start_of(element))
+        return
+    }
+    g.latest = e.pos
+    g.begun_at = NO_PLACE
+    let done: u32 = g->new_label()
+    let own_place: u32 = g.declared_register(r.node)
+    if own_place != NO_PLACE && g.is_fresh(r.node) {
+        g->move(own_place, from)
+        g->jump_on(OP_JUMP_DEFINED, 0, own_place, done)
+        g->value(e.b, own_place)
+        g->place(done)
+        return
+    }
+    let v: u32 = g->take(1)
+    g->move(v, from)
+    g->jump_on(OP_JUMP_DEFINED, 0, v, done)
+    g->value(e.b, v)
+    g->place(done)
+    g->put(r, v, g.p.start_of(e.a))
+}
+
+fn (g: mut Generator)->array_pattern(t: Node, from: u32, place: u32) {
+    let walker: u32 = g->take(3)
+    let mistake: u32 = g->take(1)
+    g->mark(place)
+    g->emit(OP_ITERATE, 0, walker, from, 0)
+    let handler: u32 = g->new_label()
+    let done: u32 = g->new_label()
+    let cover: usize = g->open_cover(handler, mistake)
+    g.blocks->push(
+        Block{
+            kind: BLOCK_ITERATOR,
+            node: 0,
+            break_label: 0,
+            continue_label: 0,
+            cover: cover,
+            register: walker,
+            label: 0,
+            exits: List<Exit>.new(),
+        },
+    )
+    let top: u32 = g.top
+    for i in 0..<g.list_length(t.a) {
+        let element: u32 = g.item(t.a, i)
+        let e: Node = g.node(element)
+        if e.kind == E_HOLE {
+            let r: u32 = g->take(1)
+            g->emit(OP_NEXT_VALUE, 0, r, walker, 0)
+        } else {
+            let target: u32
+            let op: u8
+            if e.kind == E_REST {
+                target = e.a
+                op = OP_NEXT_REST
+            } else {
+                target = element
+                op = OP_NEXT_VALUE
+            }
+            let own_place: u32 = g.declared_register(target)
+            if own_place != NO_PLACE && g.is_fresh(target) {
+                g->mark(e.pos)
+                g->emit(op, 0, own_place, walker, 0)
+            } else {
+                let r: Reference = g->reference_of_element(target)
+                let v: u32 = g->take(1)
+                g->mark(e.pos)
+                g->emit(op, 0, v, walker, 0)
+                g->put_element(target, r, v)
+            }
+        }
+        g.top = top
+    }
+    g.blocks->pop()
+    g->close_cover()
+    g->mark(t.pos)
+    g->emit(OP_CLOSE, 0, walker, 0, 0)
+    g->jump(done)
+    g->place(handler)
+    g->emit(OP_CLOSE, 1, walker, 0, 0)
+    g->emit(OP_THROW, 1, mistake, 0, 0)
+    g->place(done)
+}
+
+fn (g: mut Generator)->object_pattern(target: u32, from: u32, source: u32) {
+    let t: Node = g.node(target)
+    let count: u32 = g.list_length(t.a)
+    // The message names the first property.
+    var first: u32 = NO_NAME
+    var reads: bool = source == WITHIN_PATTERN
+    if count > 0 {
+        let e: Node = g.node(g.item(t.a, 0))
+        if e.kind == E_PROPERTY && (e.flags & NF_COMPUTED) == 0 {
+            first = g->string(e.a)
+            reads = reads || g.p.kind(e.b) == E_DEFAULT || g.p.kind(e.b) == E_ASSIGN
+        }
+    }
+    g->mark(g.p.pattern_place(target))
+    g->emit(OP_CHECK_OBJECT, u32(reads), from, 0, 0)
+    g->emit_word(u64(first))
+    let has_rest: bool = count > 0 && g.p.kind(g.item(t.a, count - 1)) == E_REST
+    let keys: u32
+    if has_rest {
+        keys = g->take(count - 1)
+    } else {
+        keys = 0
+    }
+    let top: u32 = g.top
+    for i in 0..<count {
+        let e: Node = g.node(g.item(t.a, i))
+        if e.kind == E_REST {
+            let r: Reference = g->reference_of_element(e.a)
+            let v: u32 = g->take(1)
+            g->emit(OP_NEW_OBJECT, 0, v, 0, 0)
+            g->mark(e.pos)
+            if count > 250 {
+                g.p->fail(e.pos, "Too many properties before a rest element")
+            }
+            g->emit(OP_COPY_PROPERTIES, count - 1, v, from, keys)
+            g->put(r, v, e.pos)
+            g.top = top
+            break
+        }
+        let own_place: u32 = g.declared_register(e.b)
+        let simple: bool = own_place != NO_PLACE && g.is_fresh(e.b)
+        if (e.flags & NF_COMPUTED) != 0 {
+            let k: u32
+            if has_rest {
+                k = keys + i
+            } else {
+                k = g->take(1)
+            }
+            g->value(e.a, k)
+            g->mark(g.node(e.a).pos)
+            g->emit(OP_TO_KEY, 0, k, k, 0)
+            let r: Reference = g->reference_of_element(e.b)
+            let v: u32 = g->take(1)
+            g->mark(e.pos)
+            g->emit(OP_GET_INDEX, 0, v, from, k)
+            g->put_element(e.b, r, v)
+        } else {
+            let index: ?f64 = g.index_name(e.a)
+            if has_rest {
+                g->load_string(keys + i, e.a)
+            }
+            if simple && index == null {
+                g->mark(e.pos)
+                g->get_named(from, e.a, own_place)
+            } else {
+                let r: Reference = g->reference_of_element(e.b)
+                let v: u32 = g->take(1)
+                g->mark(e.pos)
+                if index != null {
+                    g->load_number(v, index)
+                    g->emit(OP_GET_INDEX, 0, v, from, v)
+                } else {
+                    g->get_named(from, e.a, v)
+                }
+                g->put_element(e.b, r, v)
+            }
+        }
+        g.top = top
+    }
+}
+
+// Loops and jumps.
+
+fn (g: mut Generator)->open_target(node: u32) {
+    g.blocks->push(
+        Block{
+            kind: BLOCK_TARGET,
+            node: node,
+            break_label: g->new_label(),
+            continue_label: g->new_label(),
+            cover: 0,
+            register: 0,
+            label: 0,
+            exits: List<Exit>.new(),
+        },
+    )
+}
+
+fn (g: Generator).continue_label() u32 {
+    return g.blocks[g.blocks.len() - 1].continue_label
+}
+
+fn (g: mut Generator)->close_target() {
+    let label: u32 = g.blocks[g.blocks.len() - 1].break_label
+    g.blocks->pop()
+    g->place(label)
+}
+
+// Leaves for the end or the next round of statement `node`, or the function with register `r`,
+// through everything that must know of it on the way.
+fn (g: mut Generator)->exit(kind: u8, node: u32, r: u32) {
+    // `continue label` goes on with the loop behind the labels: what the loop itself has opened,
+    // the walker of a `for (… of …)` for one, stays open.
+    var goal: u32 = node
+    if kind == EXIT_CONTINUE {
+        for g.p.kind(goal) == S_LABEL {
+            goal = g.node(goal).a
+        }
+    }
+    let covers: usize = g.covers.len()
+    var suspended: usize = covers
+    var out: bool = false
+    for i in (0..<g.blocks.len()).reversed() {
+        let what: u8 = g.blocks[i].kind
+        let register: u32 = g.blocks[i].register
+        if what == BLOCK_TARGET {
+            if kind != EXIT_RETURN && g.blocks[i].node == goal {
+                if kind == EXIT_BREAK {
+                    g->jump(g.blocks[i].break_label)
+                } else {
+                    g->jump(g.blocks[i].continue_label)
+                }
+                out = true
+                break
+            }
+            continue
+        }
+        suspended = g.blocks[i].cover
+        g->suspend_covers(suspended)
+        if what == BLOCK_FINALLY {
+            let exit = Exit{ kind: kind, node: goal }
+            var number: usize = g.blocks[i].exits.len()
+            for k, x in g.blocks[i].exits {
+                if x == exit {
+                    number = k
+                }
+            }
+            if number == g.blocks[i].exits.len() {
+                g.blocks[i].exits->push(exit)
+                if number > 250 {
+                    g.p->fail(g.function.start, "Too many ways out of a try statement")
+                }
+            }
+            if kind == EXIT_RETURN {
+                g->move(register + 1, r)
+            }
+            g->load_int(register, u32(number) + 2)
+            g->jump(g.blocks[i].label)
+            out = true
+            break
+        }
+        if what == BLOCK_ITERATOR {
+            g->emit(OP_CLOSE, 0, register, 0, 0)
+        } else {
+            g->close_async(register, 0)
+        }
+    }
+    if !out {
+        g->suspend_covers(0)
+        suspended = 0
+        g->return_value(r)
+    }
+    g->resume_covers(suspended)
+}
+
+// Closes the walker of a `for await` and waits for what that gives.
+fn (g: mut Generator)->close_async(walker: u32, thrown: u32) {
+    let top: u32 = g.top
+    let r: u32 = g->take(2)
+    let none: u32 = g->new_label()
+    g->emit(OP_CLOSE_ASYNC, thrown, r, walker, 0)
+    g->jump_on(OP_JUMP_FALSE, 0, r + 1, none)
+    g->emit(OP_AWAIT, 0, r, r, g.state)
+    if thrown == 0 {
+        g->emit(OP_CHECK_RESULT, 0, r, 0, 0)
+    }
+    g->place(none)
+    g.top = top
+}
+
+fn (g: mut Generator)->return_statement(n: Node) {
+    let async_generator: bool = (
+        (g.function.flags & (FN_ASYNC | FN_GENERATOR)) == (FN_ASYNC | FN_GENERATOR)
+    )
+    if n.a == 0 {
+        if g.blocks.len() == 0 && (g.function.flags & (FN_ASYNC | FN_DERIVED)) == 0 {
+            g->emit(OP_RETURN_UNDEFINED, 0, 0, 0, 0)
+            return
+        }
+        let r: u32 = g->take(1)
+        g->load_const(r, CONST_UNDEFINED)
+        g->exit(EXIT_RETURN, 0, r)
+        return
+    }
+    g->begin(n.pos)
+    var r: u32 = g->operand(n.a, false)
+    if async_generator {
+        let v: u32 = g->take(1)
+        g->mark(n.pos)
+        g->emit(OP_AWAIT, 0, v, r, g.state)
+        r = v
+    }
+    g->exit(EXIT_RETURN, 0, r)
+}
+
+fn (g: mut Generator)->for_loop(node: u32, n: Node) {
+    let at = usize(n.a)
+    let init: u32 = g.p.extra[at]
+    let condition: u32 = g.p.extra[at + 1]
+    let update: u32 = g.p.extra[at + 2]
+    let body: u32 = g.p.extra[at + 3]
+    let s: u32 = g.p.extra[at + 4] - 1
+    let m: Mark = g.marked()
+    g->clear_completion()
+    g->enter_scope(s)
+    let cell: bool = g.p.scopes[usize(s)].cells != 0
+    var resources: u32 = NO_PLACE
+    if init != 0 {
+        if g.p.kind(init) == S_VAR {
+            if g.uses_resources(init) {
+                resources = g->open_resources()
+            }
+            g->statement(init)
+        } else {
+            g->begin(g.p.start_of(init))
+            g->discard(init)
+        }
+    }
+    if cell {
+        g->emit(OP_COPY_SCOPE, 0, g.scope_register, 0, 0)
+    }
+    g->open_target(node)
+    let check_label: u32 = g->new_label()
+    if condition != 0 {
+        g->jump(check_label)
+    }
+    let again: u32 = g->placed_label()
+    g->statement(body)
+    g->place(g.continue_label())
+    if cell {
+        g->emit(OP_COPY_SCOPE, 0, g.scope_register, 0, 0)
+    }
+    if update != 0 {
+        g->begin(g.place_of(update))
+        g->discard(update)
+    }
+    if condition != 0 {
+        g->place(check_label)
+        g->begin(g.place_of(condition))
+        g->branch(condition, true, again)
+    } else {
+        g->jump(again)
+    }
+    g->close_target()
+    if resources != NO_PLACE {
+        g->close_resources(resources)
+    }
+    g->leave_scope(m)
+}
+
+// The value that a `for (… of …)` goes through: the names of the head can't be used in it.
+fn (g: mut Generator)->head_value(s: u32, from: u32) u32 {
+    let r: u32 = g->take(1)
+    let m: Mark = g.marked()
+    var next: u32 = g.p.scopes[usize(s)].first
+    // Functions in it count the scope's cell when they look for variables further out.
+    var needed: bool = g.p.scopes[usize(s)].cells != 0
+    for next != 0 {
+        let v: Variable = g.p.variables[usize(next - 1)]
+        next = v.next
+        if (v.flags & VF_CHECKED) != 0 {
+            needed = true
+        }
+    }
+    if needed {
+        g->make_cell(s)
+        g->place_variables(s)
+    }
+    g->begin(g.place_of(from))
+    g->value(from, r)
+    g->leave_scope(m)
+    return r
+}
+
+// Enters the scope of a round; gives where its value can go at once, or NO_PLACE.
+fn (g: mut Generator)->open_round(s: u32, target: u32) u32 {
+    if g.p.scopes[usize(s)].cells != 0 {
+        return NO_PLACE
+    }
+    g->enter_scope(s)
+    let own_place: u32 = g.declared_register(target)
+    if own_place != NO_PLACE && g.is_fresh(target) {
+        return own_place
+    }
+    return g->take(1)
+}
+
+fn (g: mut Generator)->for_in(node: u32, n: Node) {
+    let at = usize(n.a)
+    let target: u32 = g.p.extra[at]
+    let from: u32 = g.p.extra[at + 1]
+    let body: u32 = g.p.extra[at + 2]
+    let s: u32 = g.p.extra[at + 3] - 1
+    let init: u32 = g.p.extra[at + 4]
+    let before: Mark = g.marked()
+    g->clear_completion()
+    if n.op == VAR_VAR && g.node(g.item(g.node(init).a, 0)).b != 0 {
+        // Sloppy code may write `for (var i = 0 in o)`.
+        g->statement(init)
+    }
+    let walk: u32 = g->take(3)
+    let r: u32 = g->head_value(s, from)
+    g->mark(g.node(from).pos)
+    g->emit(OP_FOR_IN, 0, walk, r, 0)
+    g->open_target(node)
+    let m: Mark = g.marked()
+    let end: u32 = g->new_label()
+    g->place(g.continue_label())
+    let again: u32 = g.continue_label()
+    g->emit(OP_LOOP, 0, 0, 0, 0)
+    var v: u32 = g->open_round(s, target)
+    let entered: bool = v != NO_PLACE
+    if !entered {
+        v = g->take(1)
+    }
+    g->emit(OP_NEXT_NAME, 0, v, walk, 0)
+    g->word_to(end)
+    if !entered {
+        g->enter_scope(s)
+    }
+    if v != g.declared_register(target) {
+        g->bind(target, v, 0)
+    }
+    g->statement(body)
+    g->jump(again)
+    g->place(end)
+    g->leave_scope(m)
+    g->close_target()
+    g->leave_scope(before)
+}
+
+fn (g: mut Generator)->for_of(node: u32, n: Node) {
+    let at = usize(n.a)
+    let target: u32 = g.p.extra[at]
+    let from: u32 = g.p.extra[at + 1]
+    let body: u32 = g.p.extra[at + 2]
+    let s: u32 = g.p.extra[at + 3] - 1
+    let async: bool = (n.flags & NF_AWAIT) != 0
+    let before: Mark = g.marked()
+    g->clear_completion()
+    let walker: u32 = g->take(3)
+    let mistake: u32 = g->take(1)
+    let r: u32 = g->head_value(s, from)
+    g->mark(g.node(from).pos)
+    g->emit(OP_ITERATE, u32(async), walker, r, 0)
+    g.top = r
+    let end: u32 = g->new_label()
+    let handler: u32 = g->new_label()
+    let again: u32 = g->placed_label()
+    let m: Mark = g.marked()
+    var v: u32 = g->open_round(s, target)
+    let entered: bool = v != NO_PLACE
+    if !entered {
+        v = g->take(1)
+    }
+    // V8 puts the steps where the variable of the loop stands.
+    g->mark(g.node(target).pos)
+    if async {
+        let result: u32 = g->take(1)
+        g->emit(OP_NEXT_RESULT, 0, result, walker, 0)
+        g->emit(OP_AWAIT, 0, result, result, g.state)
+        g->emit(OP_OPEN_RESULT, OPEN_NEXT, v, result, 0)
+    } else {
+        g->emit(OP_NEXT, 0, v, walker, 0)
+    }
+    g->word_to(end)
+    let cover: usize = g->open_cover(handler, mistake)
+    let kind: u8
+    if async {
+        kind = BLOCK_ASYNC_ITERATOR
+    } else {
+        kind = BLOCK_ITERATOR
+    }
+    g.blocks->push(
+        Block{
+            kind: kind,
+            node: 0,
+            break_label: 0,
+            continue_label: 0,
+            cover: cover,
+            register: walker,
+            label: 0,
+            exits: List<Exit>.new(),
+        },
+    )
+    g->open_target(node)
+    if !entered {
+        g->enter_scope(s)
+    }
+    let resources: u32
+    if n.op == VAR_USING || n.op == VAR_AWAIT_USING {
+        resources = g->open_resources()
+    } else {
+        resources = NO_PLACE
+    }
+    if v != g.declared_register(target) {
+        g->bind(target, v, 0)
+    }
+    if resources != NO_PLACE {
+        let x: u32 = g->take(1)
+        g->read_variable(x, g.node(target).b - 1)
+        g->mark(n.pos)
+        g->emit(OP_USE, u32(n.op == VAR_AWAIT_USING), g.resources, x, 0)
+    }
+    g->statement(body)
+    if resources != NO_PLACE {
+        g->close_resources(resources)
+    }
+    g->place(g.continue_label())
+    let stop: u32 = g.blocks[g.blocks.len() - 1].break_label
+    g.blocks->pop()
+    g.blocks->pop()
+    g->close_cover()
+    g->jump(again)
+    g->leave_scope(m)
+    g->place(handler)
+    if async {
+        // Whatever closing it does, the first exception goes on.
+        let ignored: u32 = g->take(1)
+        let on: u32 = g->new_label()
+        g->open_cover(on, ignored)
+        g->close_async(walker, 1)
+        g->close_cover()
+        g->place(on)
+    } else {
+        g->emit(OP_CLOSE, 1, walker, 0, 0)
+    }
+    g->emit(OP_THROW, 1, mistake, 0, 0)
+    g->place(stop)
+    g->mark(n.pos)
+    if async {
+        g->close_async(walker, 0)
+    } else {
+        g->emit(OP_CLOSE, 0, walker, 0, 0)
+    }
+    g->place(end)
+    g->leave_scope(before)
+}
+
+// Fewer cases than this are compared one after the other.
+const TABLE_CASES: u32 = 3
+
+// A switch whose cases are all small integers or all strings goes straight to the case. Gives
+// false, and nothing is written, when it is of another kind. `first` is the label of the first
+// case, `none` that behind the switch.
+fn (g: mut Generator)->switch_table(cases: u32, count: u32, r: u32, first: u32, none: u32) bool {
+    var others: u32 = none
+    var texts: u32 = 0
+    var numbers: u32 = 0
+    var least: i64 = i64.MAX
+    var most: i64 = i64.MIN
+    for i in 0..<count {
+        let c: Node = g.node(g.item(cases, i))
+        if c.a == 0 {
+            others = first + i
+            continue
+        }
+        let x: Node = g.node(c.a)
+        if x.kind == E_STRING {
+            texts += 1
+            continue
+        }
+        let v: f64 = g.literal(c.a) ?? 0.5
+        if v < -2147483648.0 || v > 2147483647.0 || v != math::floor(v) {
+            return false
+        }
+        least = math::min(least, i64(v))
+        most = math::max(most, i64(v))
+        numbers += 1
+    }
+    if (texts != 0 && numbers != 0) || texts + numbers < TABLE_CASES || texts > 1000 {
+        return false
+    }
+    let start: u32 = g.at()
+    if numbers != 0 {
+        let span: i64 = most - least + 1
+        if span > i64(numbers) * 4 + 8 {
+            return false
+        }
+        g->emit(OP_SWITCH_INT, 0, r, u32(span), 0)
+        g.patches->push(Patch{ at: start, label: others, word: g.at(), high: true })
+        g->emit_word(u64(u32.wrap(least)))
+        for w in 0..<((u32(span) + 1) / 2) {
+            for half in 0..<2 {
+                let v: i64 = least + i64(w) * 2 + i64(half)
+                let label: u32 = g.case_of(cases, count, v, first, others)
+                g.patches->push(Patch{ at: start, label: label, word: g.at(), high: half == 1 })
+            }
+            g->emit_word(0)
+        }
+        return true
+    }
+    var room: u32 = 4
+    for room < texts * 2 {
+        room *= 2
+    }
+    g->emit(OP_SWITCH_TEXT, 0, r, room, 0)
+    g.patches->push(Patch{ at: start, label: others, word: g.at(), high: true })
+    g->emit_word(0)
+    var seen = List<u32>.new()
+    for i in 0..<count {
+        let c: Node = g.node(g.item(cases, i))
+        if c.a == 0 {
+            continue
+        }
+        let s: u32 = g->string(g.node(c.a).a)
+        // The first of two cases with the same text counts.
+        if seen.contains(s) {
+            continue
+        }
+        seen->push(s)
+        g.patches->push(Patch{ at: start, label: first + i, word: g.at(), high: true })
+        g->emit_word(u64(s))
+    }
+    for _ in seen.len()..<usize(room) {
+        g->emit_word(u64(NO_NAME))
+    }
+    return true
+}
+
+// The label of the first case that is the integer `v`.
+fn (g: Generator).case_of(cases: u32, count: u32, v: i64, first: u32, others: u32) u32 {
+    for i in 0..<count {
+        let c: Node = g.node(g.item(cases, i))
+        if c.a != 0 && (g.literal(c.a) ?? 0.5) == f64(v) {
+            return first + i
+        }
+    }
+    return others
+}
+
+fn (g: mut Generator)->switch_statement(node: u32, n: Node) {
+    g->clear_completion()
+    let m: Mark = g.marked()
+    let r: u32 = g->take(1)
+    g->begin(n.pos)
+    g->value(n.a, r)
+    g->enter_scope(n.c - 1)
+    g->open_target(node)
+    let count: u32 = g.list_length(n.b)
+    let first: usize = g.labels.len()
+    for _ in 0..<count {
+        g->new_label()
+    }
+    var otherwise: u32 = g.blocks[g.blocks.len() - 1].break_label
+    let in_table: bool = g->switch_table(n.b, count, r, u32(first), otherwise)
+    for i in 0..<count {
+        if in_table {
+            break
+        }
+        let c: Node = g.node(g.item(n.b, i))
+        let label: u32 = u32(first) + i
+        if c.a == 0 {
+            otherwise = label
+            continue
+        }
+        let top: u32 = g.top
+        let k: u32 = g->operand(c.a, false)
+        if r >= 4096 || k >= 4096 {
+            let same: u32 = g->take(1)
+            g->emit(OP_SAME, 0, same, r, k)
+            g->jump_on(OP_JUMP_TRUE, 0, same, label)
+        } else {
+            g.patches->push(Patch{ at: g.at(), label: label, word: g.at(), high: true })
+            g->emit_word(u64(OP_JUMP_SAME) | (u64(r) << 8) | (u64(k) << 20))
+        }
+        g.top = top
+    }
+    if !in_table {
+        g->jump(otherwise)
+    }
+    for i in 0..<count {
+        g->place(u32(first) + i)
+        let list: u32 = g.node(g.item(n.b, i)).b
+        for k in 0..<g.list_length(list) {
+            g->statement(g.item(list, k))
+        }
+    }
+    g->close_target()
+    g->leave_scope(m)
+}
+
+fn (g: mut Generator)->try_statement(n: Node) {
+    g->clear_completion()
+    let m: Mark = g.marked()
+    let finally: u32
+    if n.c != 0 {
+        finally = g->open_finally()
+    } else {
+        finally = NO_PLACE
+    }
+    if n.b != 0 {
+        let at = usize(n.b)
+        let target: u32 = g.p.extra[at]
+        let body: u32 = g.p.extra[at + 1]
+        let s: u32 = g.p.extra[at + 2] - 1
+        let inner: Mark = g.marked()
+        let mistake: u32 = g->take(1)
+        let handler: u32 = g->new_label()
+        let done: u32 = g->new_label()
+        g->open_cover(handler, mistake)
+        g->statement(n.a)
+        g->close_cover()
+        g->jump(done)
+        g->place(handler)
+        g->clear_completion()
+        g->enter_scope(s)
+        if target != 0 {
+            g->bind(target, mistake, 0)
+        }
+        g->statement(body)
+        g->leave_scope(inner)
+        g->place(done)
+    } else {
+        g->statement(n.a)
+    }
+    if finally != NO_PLACE {
+        let exits: List<Exit> = g->start_finally(finally)
+        let kept: u32
+        if g.completion != 0 {
+            kept = g->take(1)
+            g->move(kept, g.completion)
+            g->clear_completion()
+        } else {
+            kept = 0
+        }
+        g->statement(n.c)
+        if g.completion != 0 {
+            g->move(g.completion, kept)
+        }
+        g->end_finally(finally, exits)
+    }
+    g->leave_scope(m)
+}
+
+// Guards what follows with a `finally`. Its two registers say how it was reached: 0 by itself, 1
+// with an exception, from 2 on by one of the block's exits; and the exception or the value to
+// return.
+fn (g: mut Generator)->open_finally() u32 {
+    let r: u32 = g->take(2)
+    // Read only where it was written, which nobody but the first register knows: verify.kova wants
+    // a value here on all ways.
+    g->load_const(r + 1, CONST_UNDEFINED)
+    let handler: u32 = g->new_label()
+    let cover: usize = g->open_cover(handler, r + 1)
+    let label: u32 = g->new_label()
+    g.blocks->push(
+        Block{
+            kind: BLOCK_FINALLY,
+            node: 0,
+            break_label: 0,
+            continue_label: 0,
+            cover: cover,
+            register: r,
+            label: label,
+            exits: List<Exit>.new(),
+        },
+    )
+    return r
+}
+
+// Ends the guarded part; what follows is the `finally`.
+fn (g: mut Generator)->start_finally(r: u32) List<Exit> {
+    g->load_int(r, 0)
+    let b: Block = g.blocks[g.blocks.len() - 1].clone()
+    g.blocks->pop()
+    let c: Cover = g.covers[g.covers.len() - 1]
+    g->close_cover()
+    g->jump(b.label)
+    g->place(c.label)
+    g->load_int(r, 1)
+    g->place(b.label)
+    return b.exits.clone()
+}
+
+// Goes on with whatever led to the `finally`.
+fn (g: mut Generator)->end_finally(r: u32, exits: []Exit) {
+    let done: u32 = g->new_label()
+    g->jump_on(OP_JUMP_IS, 0, r, done)
+    let first: usize = g.labels.len()
+    for i in 0..<exits.len() {
+        let label: u32 = g->new_label()
+        g->jump_on(OP_JUMP_IS, u32(i) + 2, r, label)
+    }
+    g->emit(OP_THROW, 1, r + 1, 0, 0)
+    for i, x in exits {
+        g->place(u32(first + i))
+        g->exit(x.kind, x.node, r + 1)
+    }
+    g->place(done)
+}
+
+// `using`.
+
+fn (g: Generator).uses_resources(node: u32) bool {
+    let n: Node = g.p.nodes[usize(node)]
+    return n.kind == S_VAR && (n.op == VAR_USING || n.op == VAR_AWAIT_USING)
+}
+
+fn (g: Generator).has_resources(list: u32) bool {
+    for i in 0..<g.list_length(list) {
+        if g.uses_resources(g.item(list, i)) {
+            return true
+        }
+    }
+    return false
+}
+
+// Guards what follows: what its `using` declarations name is disposed of in the end.
+fn (g: mut Generator)->open_resources() u32 {
+    let outer: u32 = g->take(1)
+    // The register is known by its number: the one around it comes back when this one ends.
+    g.outer_resources->push(g.resources)
+    g.resources = outer
+    g->load_const(outer, CONST_RESOURCES)
+    g->open_finally()
+    return outer
+}
+
+fn (g: mut Generator)->close_resources(resources: u32) {
+    let r: u32 = resources + 1
+    let exits: List<Exit> = g->start_finally(r)
+    let step: u32 = g->take(2)
+    let mistake: u32 = g->take(1)
+    let handler: u32 = g->new_label()
+    let end: u32 = g->new_label()
+    let first: u32 = g->new_label()
+    let again: u32 = g->placed_label()
+    g->open_cover(handler, mistake)
+    g->emit(OP_DISPOSE, 0, step, resources, 0)
+    g->jump_on(OP_JUMP_NULLISH, 0, step + 1, end)
+    g->jump_on(OP_JUMP_FALSE, 0, step + 1, again)
+    if (g.function.flags & FN_ASYNC) != 0 {
+        g->emit(OP_AWAIT, 0, step, step, g.state)
+    }
+    g->jump(again)
+    g->close_cover()
+    g->place(handler)
+    let known: u32 = g->new_label()
+    g->jump_on(OP_JUMP_IS, 1, r, known)
+    g->load_int(r, 1)
+    g->move(r + 1, mistake)
+    g->jump(again)
+    g->place(known)
+    g->emit(OP_DISPOSE_FAILED, 0, r + 1, mistake, 0)
+    g->jump(again)
+    g->place(first)
+    g->place(end)
+    g.resources = g.outer_resources->pop() ?? 0
+    g->end_finally(r, exits)
+}
+
+// A TypeScript enum: an object from names to values, and from numbers to names.
+fn (g: mut Generator)->enum_statement(n: Node) {
+    let o: u32 = g->take(1)
+    var t: Node = g.node(n.a)
+    if (t.flags & NF_DECLARES) != 0 {
+        g->emit(OP_NEW_OBJECT, 0, o, 0, 0)
+        g->store_name(n.a, o)
+    } else {
+        // It adds to one of the same name.
+        if g.p.scopes[usize(g.p.variables[usize(t.b - 1)].scope)].kind == SCOPE_SCRIPT {
+            t.b = 0
+        }
+        g->load_name(t, o, false)
+    }
+    let last: u32 = g->take(1)
+    g->load_int(last, 0xFFFF_FFFF)
+    for i in 0..<g.list_length(n.b) {
+        let member: Node = g.node(g.item(n.b, i))
+        let top: u32 = g.top
+        var text: bool = false
+        if member.b == 0 {
+            g->emit(OP_ADD_INT, 0, last, last, 1)
+        } else {
+            let kind: u8 = g.p.kind(member.b)
+            text = kind == E_STRING || kind == E_TEMPLATE
+            g->value(member.b, last)
+        }
+        g->define_named(o, member.a, last)
+        if !text {
+            let name: u32 = g->take(1)
+            g->load_string(name, member.a)
+            g->emit(OP_DEFINE_INDEX, 0, name, o, last)
+        }
+        g.top = top
+    }
+}

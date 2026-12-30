@@ -1,0 +1,87 @@
+import css
+import jsvm
+import std::mem
+
+// A page that stands still for a screenshot, as Playwright's `animations: "disabled"` has it: what
+// ends has ended, with its events, and what goes on for ever is as before it began, until the
+// picture is taken.
+
+// The animations of a frame that go on after the picture.
+struct HeldMotions {
+    frame: u32,
+    animations: List<u32>,
+}
+
+// Stops this frame and those below it.
+fn (t: mut Tab)->still_motions(held: mut List<HeldMotions>) {
+    var animations = List<u32>.new()
+    // The end of one may begin another; a page that never stops that isn't waited for.
+    for _ in 0..<4 {
+        if !t.page->end_motions(mut t.vm, mut animations) {
+            break
+        }
+    }
+    if animations.len() > 0 {
+        held->push(HeldMotions{ frame: t.page.frame, animations: own animations })
+    }
+    for i in 0..<t.page.children.len() {
+        mem::swap(mut t.page.shared, mut t.page.children[i].tab.page.shared)
+        t.page.children[i].tab->still_motions(mut held)
+        mem::swap(mut t.page.shared, mut t.page.children[i].tab.page.shared)
+    }
+}
+
+fn (t: mut Tab)->resume_motions(held: List<HeldMotions>) {
+    for it in held {
+        if it.frame == t.page.frame {
+            for animation in it.animations {
+                if t.page.motions.animations.holds(animation) {
+                    // One that can't play any more stays as it is.
+                    let done: !jsvm::Thrown = t.page->animation_play(mut t.vm, animation, 0)
+                    if done.error != null {
+                        continue
+                    }
+                }
+            }
+        }
+    }
+    for i in 0..<t.page.children.len() {
+        mem::swap(mut t.page.shared, mut t.page.children[i].tab.page.shared)
+        t.page.children[i].tab->resume_motions(held)
+        mem::swap(mut t.page.shared, mut t.page.children[i].tab.page.shared)
+    }
+}
+
+// Whether anything moved.
+fn (p: mut Page)->end_motions(vm: mut jsvm::Vm, held: mut List<u32>) bool {
+    p->ensure_style()
+    p->follow_clock()
+    var some = false
+    for motion in p.styled.engine.playing(p.dom, 0) {
+        let state: css::Motion = p.styled.engine.motions.motion(motion)
+        let effect: u32 = state.effect
+        if effect == 0 || state.rate == 0.0 {
+            continue
+        }
+        let it: css::MotionEffect = p.styled.engine.motions.effect(effect)
+        if !p.is_animated(it.node, it.pseudo) {
+            continue
+        }
+        let ends: bool = it.timing.end_time() != f64.INF
+        let animation: u32 = p->animation_of(motion)
+        if held.contains(animation) || p->animation_play_state(animation) == "finished" {
+            continue
+        }
+        some = true
+        if ends {
+            let done: !jsvm::Thrown = p->animation_finish(mut vm, animation, 0)
+            if done.error != null {
+                continue
+            }
+        } else {
+            p->animation_cancel(mut vm, animation)
+            held->push(animation)
+        }
+    }
+    return some
+}

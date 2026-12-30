@@ -1,0 +1,125 @@
+// The ECMAScript built-ins.
+
+import jsvm
+
+pub type Value = jsvm::Value
+
+pub type Vm = jsvm::Vm
+
+pub type Args = jsvm::Args
+
+pub type Thrown = jsvm::Thrown
+
+pub type Host = jsvm::Host
+
+pub type Key = jsvm::Key
+
+// The globals in Chromium's order, which `Object.getOwnPropertyNames(globalThis)` shows.
+const GLOBAL_NAMES: [65]String = [
+    "Object",
+    "Function",
+    "Array",
+    "Number",
+    "parseFloat",
+    "parseInt",
+    "Infinity",
+    "NaN",
+    "undefined",
+    "Boolean",
+    "String",
+    "Symbol",
+    "Date",
+    "Promise",
+    "RegExp",
+    "Error",
+    "AggregateError",
+    "EvalError",
+    "RangeError",
+    "ReferenceError",
+    "SyntaxError",
+    "TypeError",
+    "URIError",
+    "SuppressedError",
+    "globalThis",
+    "JSON",
+    "Math",
+    "Intl",
+    "ArrayBuffer",
+    "Atomics",
+    "Uint8Array",
+    "Int8Array",
+    "Uint16Array",
+    "Int16Array",
+    "Uint32Array",
+    "Int32Array",
+    "Float16Array",
+    "Float32Array",
+    "Float64Array",
+    "Uint8ClampedArray",
+    "BigUint64Array",
+    "BigInt64Array",
+    "DataView",
+    "Map",
+    "BigInt",
+    "Set",
+    "WeakMap",
+    "WeakSet",
+    "WeakRef",
+    "Proxy",
+    "Reflect",
+    "FinalizationRegistry",
+    "decodeURI",
+    "decodeURIComponent",
+    "encodeURI",
+    "encodeURIComponent",
+    "escape",
+    "unescape",
+    "eval",
+    "isFinite",
+    "isNaN",
+    "Iterator",
+    "Temporal",
+    "DisposableStack",
+    "AsyncDisposableStack",
+]
+
+// Fills in the intrinsics of a new realm and its global object.
+pub fn install(vm: mut Vm) {
+    for _ in 0..<R_COUNT {
+        vm.library.roots->push(UNDEFINED)
+    }
+    for name in GLOBAL_NAMES {
+        hidden(mut vm, vm.global(), name, UNDEFINED)
+    }
+    install_closures(mut vm)
+    install_object(mut vm)
+    install_object_prototype(mut vm)
+    install_function(mut vm)
+    install_array(mut vm)
+    install_global(mut vm)
+    install_number(mut vm)
+    install_boolean(mut vm)
+    install_string(mut vm)
+    install_symbol(mut vm)
+    install_date(mut vm)
+    install_promise(mut vm)
+    install_regexp(mut vm)
+    install_error(mut vm)
+    install_json(mut vm)
+    install_math(mut vm)
+    install_array_buffer(mut vm)
+    install_atomics(mut vm)
+    install_typed_arrays(mut vm)
+    install_data_view(mut vm)
+    install_map(mut vm)
+    install_bigint(mut vm)
+    install_set(mut vm)
+    install_weak(mut vm)
+    install_weak_refs(mut vm)
+    install_proxy(mut vm)
+    install_reflect(mut vm)
+    install_iterator(mut vm)
+    install_generators(mut vm)
+    install_disposable(mut vm)
+    keep_slots(mut vm, R_OBJECT_KEPT, vm.intrinsic(jsvm::Intrinsic.ObjectPrototype))
+}

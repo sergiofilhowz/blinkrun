@@ -1,0 +1,175 @@
+import css
+import dom
+import std
+import std::testing
+
+// A page written by hand: elements with their computed styles as text.
+struct Small implements StyleSource {
+    dom: dom::Dom,
+    document: dom::NodeId,
+    values: css::StyleTables,
+    styles: List<css::Style>,
+    ids: Map<dom::NodeId, css::StyleId>,
+}
+
+// There are no copies here: what a `use` element shows looks as in the document.
+pub fn (_: Small).copy_of(_: u32, _: dom::NodeId) u32 {
+    return 1
+}
+
+pub fn (p: Small).style_in(_: u32, node: dom::NodeId) css::StyleId {
+    return p.style_of(node)
+}
+
+pub fn (p: Small).style_of(node: dom::NodeId) css::StyleId {
+    return p.ids.get(node) ?? 0
+}
+
+pub fn (_: Small).pseudo_of(_: dom::NodeId, _: Pseudo) css::StyleId {
+    return 0
+}
+
+pub fn (p: Small).style(id: css::StyleId) css::Style in p {
+    return p.styles[usize(id)]
+}
+
+pub fn (p: Small).tables() css::StyleTables in p {
+    return p.values
+}
+
+fn Small.new() Small {
+    var p = Small{
+        dom: dom::Dom.new(),
+        document: 0,
+        values: css::StyleTables.new(),
+        styles: List<css::Style>.new(),
+        ids: Map<dom::NodeId, css::StyleId>.new(),
+    }
+    p.document = p.dom->create_document(true)
+    p.styles->push(p.values.initial_style())
+    return p
+}
+
+fn (p: mut Small)->add(parent: dom::NodeId, name: String, style: String) dom::NodeId {
+    return p->add_in(dom::Namespace.Html, parent, name, style)
+}
+
+fn (p: mut Small)->add_in(
+    namespace: dom::Namespace,
+    parent: dom::NodeId,
+    name: String,
+    style: String,
+) dom::NodeId {
+    let node: dom::NodeId = p.dom->create_element(p.document, namespace, p.dom.atoms->intern(name))
+    p.dom->append(parent, node)
+    var s: css::Style = p.values.initial_style()
+    for part in style.split(";") {
+        let cells: ?std::Cut = part.cut(":")
+        if cells != null {
+            testing::expect(p.values->set_computed(mut s, cells.before.trim(), cells.after.trim()))
+        }
+    }
+    s.original_display = s.display
+    p.styles->push(s)
+    p.ids->put(node, u32(p.styles.len() - 1))
+    return node
+}
+
+fn (p: mut Small)->write(parent: dom::NodeId, text: String) {
+    let node: dom::NodeId = p.dom->create_text(p.document, text.clone())
+    p.dom->append(parent, node)
+}
+
+fn (p: Small).laid_out() Layout {
+    var l: Layout = Layout.new()
+    // Every character is as wide as the font's size, as in Ahem.
+    var fonts: Fonts = Fonts.fixed(1.0, 0.8, 0.2)
+    l->update(p.dom, p.document, p, Contents.new(), mut fonts, 800.0, 600.0)
+    return l
+}
+
+test "blocks collapse their margins and flex items share a row" {
+    var p: Small = Small.new()
+    let html: dom::NodeId = p->add(p.document, "html", "display: block")
+    let body: dom::NodeId = p->add(html, "body", "display: block; margin-top: 8px")
+    let a: dom::NodeId = p->add(body, "div", "display: block; margin-top: 20px; height: 10px")
+    let row: dom::NodeId = p->add(body, "div", "display: flex; width: 300px")
+    let one: dom::NodeId = p->add(row, "div", "display: block; flex-grow: 1; flex-basis: 0px")
+    let two: dom::NodeId = p->add(
+        row,
+        "div",
+        "display: block; flex-grow: 2; flex-basis: 0px; height: 30px",
+    )
+    let l: Layout = p.laid_out()
+    testing::expect(l.bounding_rect(a) == Bounds{ x: 0.0, y: 20.0, w: 800.0, h: 10.0 })
+    testing::expect(l.bounding_rect(one) == Bounds{ x: 0.0, y: 30.0, w: 100.0, h: 30.0 })
+    testing::expect(l.bounding_rect(two) == Bounds{ x: 100.0, y: 30.0, w: 200.0, h: 30.0 })
+}
+
+test "text breaks into lines, and the fragments of a block tell where it is" {
+    var p: Small = Small.new()
+    let html: dom::NodeId = p->add(p.document, "html", "display: block")
+    let block: dom::NodeId = p->add(
+        html,
+        "div",
+        "font-size: 10px; display: block; width: 65px; line-height: 20px",
+    )
+    p->write(block, "aa ")
+    let bold: dom::NodeId = p->add(
+        block,
+        "b",
+        "font-size: 10px; display: inline; line-height: 20px",
+    )
+    p->write(bold, "bbb ccc")
+    let l: Layout = p.laid_out()
+    let root: BoxId = l.box_of(block)
+    testing::expect(l.tree.has(root, INLINE_CHILDREN))
+    let set: LineSet = l.line_set(root)
+    testing::expect(set.lines.len() == 2)
+    testing::expect(l.bounding_rect(block) == Bounds{ x: 0.0, y: 0.0, w: 65.0, h: 40.0 })
+    let rects: List<Bounds> = l.client_rects(bold)
+    testing::expect(rects.len() == 2)
+    testing::expect(rects[0] == Bounds{ x: 30.0, y: 5.0, w: 30.0, h: 10.0 })
+    testing::expect(rects[1] == Bounds{ x: 0.0, y: 25.0, w: 30.0, h: 10.0 })
+}
+
+test "an absolute box is placed in its containing block, and scrolling asks for no layout" {
+    var p: Small = Small.new()
+    let html: dom::NodeId = p->add(p.document, "html", "display: block")
+    let box: dom::NodeId = p->add(
+        html,
+        "div",
+        "display: block; position: relative; height: 100px; width: 200px; overflow-x: auto; overflow-y: auto",
+    )
+    let inner: dom::NodeId = p->add(
+        box,
+        "div",
+        "display: block; position: absolute; right: 10px; bottom: 20px; width: 50px; height: 50px",
+    )
+    p->add(box, "div", "display: block; height: 130.5px; width: 203.4px")
+    var l: Layout = p.laid_out()
+    testing::expect(l.bounding_rect(inner) == Bounds{ x: 140.0, y: 30.0, w: 50.0, h: 50.0 })
+    testing::expect(l->scroll_to(box, 2 * 64 + 31, 1000 * 64))
+    testing::expect(!l->scroll_to(box, 2 * 64, 31 * 64))
+    testing::expect(l.bounding_rect(inner) == Bounds{ x: 138.0, y: -1.0, w: 50.0, h: 50.0 })
+    let range: ScrollRange = l.scroll_range(l.box_of(box))
+    testing::expect(range.w == 203 && range.h == 131 && range.max_x == 3 && range.max_y == 31)
+    testing::expect(range.min_x == 0 && range.min_y == 0)
+}
+
+test "an ellipsis has the style of the line, not of the text that it cuts" {
+    let p: Page = Page.read(
+        "<!DOCTYPE html><div id=a style='width: 90px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 16px'><b style='font-size: 10px'>some long text again</b></div>",
+    )
+    let root: BoxId = p.layout.box_of(p.find("a"))
+    var seen: usize = 0
+    for f in p.layout.line_set(root).fragments {
+        if f.kind == FragmentKind.Ellipsis {
+            seen += 1
+            testing::expect(p.layout.fragment_style(root, f).font.px() == 16.0)
+        } else if f.kind == FragmentKind.Text {
+            testing::expect(p.layout.fragment_style(root, f).font.px() == 10.0)
+        }
+    }
+    testing::expect(seen == 1)
+}

@@ -1,0 +1,267 @@
+// How much of each px of a row lies between two lines, in the arithmetic of Skia's analytic
+// anti-aliasing: areas of trapezoids and triangles cut to bytes, so that px come out equal to it
+// and not only close.
+
+import std::math
+
+fn whole_of(x: i64) i64 {
+    return x >> 16
+}
+
+fn whole_above(x: i64) i64 {
+    return (x + ONE - 1) >> 16
+}
+
+// Of a trapezoid one row high.
+fn trapezoid_alpha(top: i64, bottom: i64) i64 {
+    return ((top + bottom) / 2) >> 8
+}
+
+fn triangle_alpha(a: i64, b: i64) i64 {
+    return (((a >> 11) * (a >> 11) * (b >> 11)) >> 8) & 0xFF
+}
+
+fn alpha_of(height: i64) i64 {
+    return (255 * height + ONE / 2) >> 16
+}
+
+fn add_alpha(line: mut []u8, at: i64, alpha: i64) {
+    if at >= 0 && at < i64(line.len()) && alpha > 0 {
+        let i: usize = usize(at)
+        line[i] = u8(math::min(i64(line[i]) + alpha, 255))
+    }
+}
+
+fn (f: mut Filler)->add_scaled(at: i64, alpha: i64, full: i64) {
+    if full == 255 && !f.gathers {
+        add_alpha(mut f.row, at, alpha)
+    } else {
+        add_alpha(mut f.row, at, (alpha * full) >> 8)
+    }
+}
+
+// What a line leaves of the px on its left, for `alphas` from the px of `l` on.
+fn above_line(alphas: mut []i64, l: i64, r: i64, dy: i64, full: i64) {
+    let count: i64 = whole_above(r)
+    if count == 0 {
+        return
+    }
+    if count == 1 {
+        alphas[0] = ((((count << 17) - l - r) >> 9) * full) >> 8
+        return
+    }
+    let first: i64 = ONE - l
+    let last: i64 = r - ((count - 1) << 16)
+    let height: i64 = times(first, dy)
+    alphas[0] = times(first, height) >> 9
+    var area: i64 = height + (dy >> 1)
+    for i in 1..<(count - 1) {
+        alphas[usize(i)] = area >> 8
+        area += dy
+    }
+    alphas[usize(count - 1)] = full - triangle_alpha(last, dy)
+}
+
+fn below_line(alphas: mut []i64, l: i64, r: i64, dy: i64, full: i64) {
+    let count: i64 = whole_above(r)
+    if count == 0 {
+        return
+    }
+    if count == 1 {
+        alphas[0] = (trapezoid_alpha(l, r) * full) >> 8
+        return
+    }
+    let first: i64 = ONE - l
+    let last: i64 = r - ((count - 1) << 16)
+    let height: i64 = times(last, dy)
+    alphas[usize(count - 1)] = times(last, height) >> 9
+    var area: i64 = height + (dy >> 1)
+    for i in (i64(1)..<(count - 1)).reversed() {
+        alphas[usize(i)] = (area >> 8) & 0xFF
+        area += dy
+    }
+    alphas[0] = full - triangle_alpha(first, dy)
+}
+
+fn take(alphas: mut []i64, at: i64, by: i64) {
+    let i: usize = usize(at)
+    alphas[i] = math::max(alphas[i] - by, 0)
+}
+
+// Between a line from `ul` to `ll` and one from `ur` to `lr`, where px touch both.
+fn (f: mut Filler)->narrow_row(
+    ul: i64,
+    ur: i64,
+    ll: i64,
+    lr: i64,
+    left_dy: i64,
+    right_dy: i64,
+    full: i64,
+) {
+    let start: i64 = whole_of(ul)
+    let count: i64 = whole_above(lr) - start
+    if count == 1 {
+        f->add_scaled(start, trapezoid_alpha(ur - ul, lr - ll), full)
+        return
+    }
+    let room: usize = usize(count) + 2
+    if f.alphas.len() < room {
+        f.alphas = List<i64>.filled(room, 0)
+        f.cut = List<i64>.filled(room, 0)
+    }
+    for i in 0..<usize(count) {
+        f.alphas[i] = full
+    }
+    let left_end: i64 = whole_above(ll) - start
+    if left_end == 2 {
+        let first: i64 = ((start + 1) << 16) - ul
+        take(mut f.alphas, 0, full - triangle_alpha(first, left_dy))
+        take(mut f.alphas, 1, triangle_alpha(ll - ul - first, left_dy))
+    } else {
+        below_line(mut f.cut, ul - (start << 16), ll - (start << 16), left_dy, full)
+        for i in 0..<left_end {
+            take(mut f.alphas, i, f.cut[usize(i)])
+        }
+    }
+    let right_start: i64 = whole_of(ur)
+    if right_start + 2 == whole_above(lr) {
+        let first: i64 = ((right_start + 1) << 16) - ur
+        take(mut f.alphas, count - 2, triangle_alpha(first, right_dy))
+        take(mut f.alphas, count - 1, full - triangle_alpha(lr - ur - first, right_dy))
+    } else {
+        above_line(mut f.cut, ur - (right_start << 16), lr - (right_start << 16), right_dy, full)
+        for i in right_start..<whole_above(lr) {
+            take(mut f.alphas, i - start, f.cut[usize(i - right_start)])
+        }
+    }
+    for i in 0..<count {
+        add_alpha(mut f.row, start + i, f.alphas[usize(i)])
+    }
+}
+
+// Covers what lies between two lines in a row, or in the part of one that `full` stands for. x
+// counts from the left of the region.
+fn (f: mut Filler)->trapezoid(
+    upper_left: i64,
+    upper_right: i64,
+    lower_left: i64,
+    lower_right: i64,
+    left_dy: i64,
+    right_dy: i64,
+    full: i64,
+) {
+    var ul: i64 = upper_left
+    var ur: i64 = upper_right
+    var ll: i64 = lower_left
+    var lr: i64 = lower_right
+    if ul > ur {
+        return
+    }
+    if ll > lr {
+        // The lines cross; Skia guesses where.
+        ll = (
+            (
+                math::max(math::min(ul, ll), math::min(ur, lr))
+                + math::min(math::max(ul, ll), math::max(ur, lr))
+            )
+            / 2
+        )
+        lr = ll
+    }
+    if ul == ur && ll == lr {
+        return
+    }
+    if ul > ll {
+        let x: i64 = ul
+        ul = ll
+        ll = x
+    }
+    if ur > lr {
+        let x: i64 = ur
+        ur = lr
+        lr = x
+    }
+    f.from = math::min(f.from, whole_of(ul))
+    f.to = math::max(f.to, whole_above(lr))
+    let inner_left: i64 = round_up(ll)
+    let inner_right: i64 = (ur >> 16) << 16
+    if inner_left > inner_right {
+        f->narrow_row(ul, ur, ll, lr, left_dy, right_dy, full)
+        return
+    }
+    if ul < inner_left {
+        let count: i64 = whole_above(inner_left - ul)
+        if count == 1 {
+            f->add_scaled(whole_of(ul), trapezoid_alpha(inner_left - ul, inner_left - ll), full)
+        } else if count == 2 {
+            f->note_pair(whole_of(ul), full)
+            let first: i64 = inner_left - ONE - ul
+            let second: i64 = ll - ul - first
+            add_alpha(mut f.row, whole_of(ul), triangle_alpha(first, left_dy))
+            add_alpha(mut f.row, whole_of(ul) + 1, full - triangle_alpha(second, left_dy))
+        } else {
+            f->narrow_row(ul, inner_left, ll, inner_left, left_dy, FAR, full)
+        }
+    }
+    if inner_left < inner_right {
+        f->cover(whole_of(inner_left), whole_of(inner_right), full)
+    }
+    if lr > inner_right {
+        let count: i64 = whole_above(lr - inner_right)
+        if count == 1 {
+            f->add_scaled(
+                whole_of(inner_right),
+                trapezoid_alpha(ur - inner_right, lr - inner_right),
+                full,
+            )
+        } else if count == 2 {
+            f->note_pair(whole_of(inner_right), full)
+            let first: i64 = inner_right + ONE - ur
+            let second: i64 = lr - ur - first
+            add_alpha(mut f.row, whole_of(inner_right), full - triangle_alpha(first, right_dy))
+            add_alpha(mut f.row, whole_of(inner_right) + 1, triangle_alpha(second, right_dy))
+        } else {
+            f->narrow_row(inner_right, ur, inner_right, lr, FAR, right_dy, full)
+        }
+    }
+}
+
+// In a whole row Skia hands two px to its brush at once, unless it gathers them first or a clip
+// cuts the path to the left or to the right.
+fn (f: mut Filler)->note_pair(at: i64, full: i64) {
+    if full != 255 || f.gathers || f.clips || f.small || !f.fits_across {
+        return
+    }
+    if at < 0 || at + 1 >= i64(f.row.len()) {
+        return
+    }
+    let i: usize = usize(at)
+    if f.row[i] == 0 && f.row[i + 1] == 0 {
+        f.pairs->push(i)
+    }
+}
+
+// Adds the same to a run of px.
+fn (f: mut Filler)->cover(from: i64, to: i64, alpha: i64) {
+    let start: usize = usize(math::clamp(from, 0, i64(f.row.len())))
+    let end: usize = usize(math::clamp(to, 0, i64(f.row.len())))
+    if alpha == 255 {
+        fill_bytes(mut f.row[start..<math::max(end, start)], 255)
+        return
+    }
+    for i in start..<end {
+        f.row[i] = u8(math::min(i64(f.row[i]) + alpha, 255))
+    }
+}
+
+fn fill_bytes(row: mut []u8, value: u8) {
+    let lanes: u8x32 = u8x32.filled(value)
+    var i: usize = 0
+    for i + 32 <= row.len() {
+        lanes.store(mut row[i..<(i + 32)])
+        i += 32
+    }
+    for k in i..<row.len() {
+        row[k] = value
+    }
+}

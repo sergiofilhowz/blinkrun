@@ -1,0 +1,6 @@
+<!doctype html><title>shared</title><script>
+const w = new SharedWorker("/shared/echo.js", "frames");
+w.port.onmessage = (e) => parent.postMessage(e.data, "*");
+onmessage = (e) => w.port.postMessage(e.data);
+w.port.postMessage("count");
+</script>

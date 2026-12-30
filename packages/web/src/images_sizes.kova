@@ -1,0 +1,131 @@
+import css
+import std::math
+
+// The `sizes` of an image, read as Blink reads it: entries between commas, of which each ends with
+// a length and may begin with a condition.
+
+// What may compute a length; `var()`, `attr()` and `env()` don't count here.
+const MATH_FUNCTIONS: String = "|calc|-webkit-calc|min|max|clamp|round|mod|rem|abs|sign|hypot|pow|sqrt|log|exp|sin|cos|tan|asin|acos|atan|atan2|"
+
+// The width that `sizes` promises, in px: the first entry whose condition holds; the viewport's
+// when none does.
+fn (p: mut Page)->source_size(sizes: ?String) f64 {
+    let whole: f64 = p.options.viewport.width
+    if sizes == null {
+        return whole
+    }
+    let text: String = sizes.clone()
+    var s: css::Scanner = css::Scanner.open(text)
+    for !s.at_end() {
+        let begin: usize = s.start
+        // The length is the last word, or the last function.
+        var from: usize = s.start
+        var to: usize = s.start
+        for !s.at_end() && s.kind != css::Token.Comma {
+            from = s.start
+            s->skip_item()
+            to = end_before(s, text)
+        }
+        if from < to {
+            let length: ?f64 = p->value_reader()->length_of_sizes(text[from..<to])
+            if length != null && p->holds_in_sizes(text[begin..<from]) {
+                return math::max(length, 0.0)
+            }
+        }
+        s->next()
+    }
+    return whole
+}
+
+// Where the item ends that stands before the token at hand.
+fn end_before(s: css::Scanner, text: String) usize {
+    var to: usize = text.len()
+    if !s.at_end() {
+        to = s.start
+    }
+    for to > 0 && is_space(text[to - 1]) {
+        to -= 1
+    }
+    return to
+}
+
+fn (r: mut ValueReader)->length_of_sizes(text: String) ?f64 {
+    let first: css::Scanner = css::Scanner.open(text)
+    match first.kind {
+        css::Token.Number => {
+            if first.number == 0.0 {
+                return 0.0
+            }
+            return null
+        }
+        css::Token.Dimension => {
+            let length: ?f64 = r->length(text)
+            if length != null && first.number < 0.0 {
+                return null
+            }
+            return length
+        }
+        css::Token.Function => {
+            if !MATH_FUNCTIONS.contains("|${lower_ascii(first.name())}|") || text.contains("%") {
+                return null
+            }
+            return r->length(text)
+        }
+        _ => return null
+    }
+}
+
+fn (p: mut Page)->holds_in_sizes(condition: String) bool {
+    if css::Scanner.open(condition).at_end() {
+        return true
+    }
+    return is_condition(condition) && p->fits_media(condition)
+}
+
+// Only what stands in brackets counts here, no `screen`; brackets that don't fit make all of it
+// wrong.
+fn is_condition(text: String) bool {
+    var s: css::Scanner = css::Scanner.open(text)
+    if s.kind == css::Token.Ident && s.is("not") {
+        s->next()
+    }
+    if s.kind != css::Token.OpenParen && s.kind != css::Token.Function {
+        return false
+    }
+    var open = List<css::Token>.new()
+    for !s.at_end() {
+        match s.kind {
+            css::Token.OpenParen,
+            css::Token.OpenSquare,
+            css::Token.OpenCurly,
+            css::Token.Function => open->push(s.kind.closing())
+            css::Token.CloseParen, css::Token.CloseSquare, css::Token.CloseCurly => {
+                if open.get_last() != s.kind {
+                    return false
+                }
+                open->pop()
+            }
+            _ => {
+                let joins: bool = s.kind == css::Token.Ident && (s.is("and") || s.is("or"))
+                if open.len() == 0 && !joins {
+                    return false
+                }
+            }
+        }
+        s->next()
+    }
+    return true
+}
+
+// A length of CSS in px, `50vw`, `calc(100vw - 2rem)`, read as a property that takes negative ones
+// too.
+pub fn (r: mut ValueReader)->length(text: String) ?f64 {
+    var style: css::Style = r.plain
+    if (
+        !r.engine.tables->set_computed(mut style, "outline-offset", text)
+        || r.engine.tables->is_endless(text)
+    ) {
+        return null
+    }
+    return f64(r->styled("", "outline-offset: ${text}").outline_offset)
+}

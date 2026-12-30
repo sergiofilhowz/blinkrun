@@ -1,0 +1,30 @@
+<!DOCTYPE html><meta charset=utf-8><style>
+body{margin:12px;font:15px "Liberation Sans"} p{margin:12px 0;width:200px;line-height:22px} .l{float:left;width:240px;margin-right:20px}
+i{display:inline-block;width:20px;height:28px;background:#fc8;vertical-align:middle} .b{width:90px;height:20px;background:#dde;margin:16px 0;white-space:nowrap}
+</style>
+<!-- Outlines go around what is in an inline box; the browser's own ring around all that sticks out of a box too. -->
+<div class=l>
+<p>Some <a href="#" style="outline:auto">link with <i></i> a picture</a> in it</p>
+<p>Some <a href="#" style="outline:auto">link over more than one line of the text</a> there</p>
+<p>Some <span style="outline:2px solid #c00">span with <i></i> a box</span> in it</p>
+<p>Some <span style="outline:3px solid #06c;border-radius:6px;outline-offset:2px">rounded one over more than one line</span> there</p>
+<p>Some <span style="outline:6px double #06c;border-radius:4px 12px">double one over more than one line</span> there</p>
+<p>Some <span style="outline:1px solid #0a0;outline-offset:-2px">pulled in over more than one line</span> there</p>
+</div>
+<div class=l>
+<div class=b style="outline:auto">Longer than its box is wide</div>
+<div class=b style="outline:auto">Text <b>and a bold span out of it</b></div>
+<div class=b style="outline:auto"><div style="width:120px;height:12px;background:#ada"></div><div style="width:50px;height:20px;background:#aad"></div></div>
+<div class=b style="outline:auto;overflow:hidden">Longer than its box is wide</div>
+<div class=b style="outline:2px solid #06c">Longer than its box is wide</div>
+<div class=b style="outline:auto"><div style="float:right;width:30px;height:34px;background:#ada"></div>Text</div>
+</div>
+<div class=l>
+<a href="#" class=b style="outline:auto;display:block;position:relative">Link<span style="position:absolute;left:70px;top:10px;width:40px;height:20px;background:#ada"></span></a>
+<div class=b style="outline:auto;position:relative">Box<span style="position:absolute;left:70px;top:10px;width:40px;height:20px;background:#ada"></span></div>
+<div class=b style="outline:auto">Moved <span style="display:inline-block;transform:translate(20px,6px);background:#ada">by it</span></div>
+<div class=b style="outline:auto;border-radius:8px"><span style="position:relative;left:30px">Longer than its box</span></div>
+<div class=b style="outline:0 auto #0a0">No width</div>
+<ul style="outline:auto;margin:10px 0 0 20px;padding:0;width:80px"><li>One<li>Two</ul>
+</div>
+<svg width=220 height=120 style="clear:both;display:block"><a style="outline:auto"><circle cx=30 cy=30 r=16 fill="#fc8" stroke="#a40" stroke-width=4 /></a><g style="outline:2px solid #06c"><rect x=70 y=14 width=30 height=20 fill="#ada"/><rect x=90 y=30 width=30 height=20 fill="#aad" transform="rotate(20 100 40)"/></g><path d="M140 40l20-26l20 26z" fill="#fc8" stroke="#a40" stroke-width=3 style="outline:1px dashed #c00;outline-offset:2px"/><svg x=20 y=70 width=60 height=30 style="outline:3px solid #0a0"><rect width=90 height=20 fill="#aad"/></svg></svg>

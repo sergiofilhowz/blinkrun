@@ -1,0 +1,482 @@
+import jsvm
+import net::chromium
+import net::url
+import std::mem
+
+// Windows that scripts open: each is a tab of the same context, which the loop runs. A script here
+// holds its `WindowProxy`, writes to it, sends it elsewhere and closes it; into its document nobody
+// sees from another tab.
+
+// The main window of a tab, as the pages of all others name it: this and the tab's number. Within
+// the tab it is `MAIN_FRAME`, and the numbers of child frames begin at `FRAMES`.
+const OTHER_TABS: u32 = 0x4000_0000
+
+const FRAMES: u32 = 0x8000_0000
+
+// The numbers of tabs that the loop didn't choose begin here.
+const OWN_TABS: u32 = 0x2000_0000
+
+// What the context knows of the window of a tab.
+pub struct TabWindow {
+    // A script opened it, so scripts may close it.
+    opened: bool = false,
+    // The window that opened it, 0 for none and for one that must not know.
+    opener: u32 = 0,
+    // The tab of that window. The two see each other for as long as both are there, whatever
+    // `opener` says later.
+    opened_by: u32 = 0,
+    // The loop took the tab away.
+    is_over: bool = false,
+    name: String = "",
+    closed: bool = false,
+    // The tab has had a turn.
+    has_begun: bool = false,
+    // It has shown a document that something led to, not only the blank one that it is born with.
+    has_gone: bool = false,
+    // It was opened without an address to go to.
+    is_blank: bool = true,
+    // Who asked for it: `about:blank` takes over from there.
+    maker: ?Sender = null,
+    // What it shows, for those who poll its address until it is theirs.
+    address: ?url::Url = null,
+    shown_origin: ?url::Origin = null,
+    // What others want of it, until its next turn.
+    orders: List<WindowOrder> = List<WindowOrder>.new(),
+}
+
+pub enum WindowOrder {
+    Go {
+        address: url::Url,
+        how: NavigationAsk,
+    },
+    Close,
+}
+
+// Whoever sends a window somewhere, if not its own document.
+pub struct Sender {
+    pub origin: url::Origin,
+    pub address: url::Url,
+    pub base: url::Url,
+    pub policy: chromium::Policy,
+}
+
+pub const STEP_WINDOW_ORDERS: u32 = 17
+
+// ---- numbers ------------------------------------------------------------------------------------------------------------------
+
+// This window as other tabs call it.
+fn (p: Page).number_outside() u32 {
+    if p.has_parent {
+        return p.frame
+    }
+    return OTHER_TABS | p.options.tab
+}
+
+// A frame of this tab as other tabs call it.
+fn (p: Page).known_outside(frame: u32) u32 {
+    if frame == MAIN_FRAME {
+        return OTHER_TABS | p.options.tab
+    }
+    return frame
+}
+
+// A window by the number that this tab uses for it.
+fn (p: Page).number_within(window: u32) u32 {
+    if window == (OTHER_TABS | p.options.tab) {
+        return MAIN_FRAME
+    }
+    return window
+}
+
+// Whether a number is that of another tab's main window.
+fn is_other_tab(window: u32) bool {
+    return window >= OTHER_TABS && window < FRAMES
+}
+
+fn (p: Page).tab_window(window: u32) ?TabWindow in p {
+    let tab: u32
+    if is_other_tab(window) {
+        tab = window - OTHER_TABS
+    } else {
+        tab = p.options.tab
+    }
+    return p.shared.windows.get(tab)
+}
+
+fn (s: mut Shared)->window_of_tab(tab: u32) mut TabWindow in s {
+    if !s.windows.contains(tab) {
+        s.windows->put(tab, TabWindow{ .. })
+    }
+    let known: ?mut TabWindow = mut s.windows->get(tab)
+    if known == null {
+        panic("the window was just put there")
+    }
+    return known
+}
+
+pub fn (s: mut Shared)->take_tab() u32 {
+    s.last_tab += 1
+    return s.last_tab
+}
+
+// ---- opening --------------------------------------------------------------------------------------------------------------------
+
+// Asks for a new tab, and tells it where to go once it is there. Gives the number of its window.
+fn (p: mut Page)->open_tab(
+    address: ?url::Url,
+    target: String,
+    features: String,
+    how: own NavigationAsk,
+    is_known: bool,
+) u32 {
+    let tab: u32 = p.shared->take_tab()
+    let name: String
+    if lower_ascii(target) == "_blank" {
+        name = ""
+    } else {
+        name = target.clone()
+    }
+    var window = TabWindow{ opened: true, name: name.clone(), .. }
+    if is_known {
+        window.opener = p.number_outside()
+        window.opened_by = p.options.tab
+        window.maker = p.as_sender()
+        window.shown_origin = p.origin.clone()
+        window.address = blank_address()
+        p->copy_session(tab)
+    }
+    let shown: String
+    if address == null {
+        shown = ""
+    } else {
+        shown = address.href().clone()
+        if shown != "about:blank" {
+            how.kind = NavigationKind.Replace
+            how.is_first = true
+            window.is_blank = false
+            window.orders->push(
+                WindowOrder.Go{ address: address.clone(), how: p.sent_from_here(address, own how) },
+            )
+        }
+    }
+    p.shared.windows->put(tab, own window)
+    if is_known {
+        p->bear_tab(tab)
+    }
+    p.events->push(
+        PageEvent.Popup{
+            frame: p.frame,
+            url: own shown,
+            name: own name,
+            features: features.clone(),
+            tab: tab,
+        },
+    )
+    return OTHER_TABS | tab
+}
+
+// For another window that goes to an address because this page says so.
+fn (p: Page).sent_from_here(address: url::Url, how: own NavigationAsk) NavigationAsk {
+    how.by_user = p.has_activation()
+    how.sender = p.as_sender()
+    how.held = p.held_blob(address)
+    return how
+}
+
+fn (p: Page).as_sender() Sender {
+    return Sender{
+        origin: p.origin.clone(),
+        address: p.address.clone(),
+        base: p.base.clone(),
+        policy: p.referrer_policy,
+    }
+}
+
+// A new tab begins with what its opener has in `sessionStorage`.
+fn (p: mut Page)->copy_session(tab: u32) {
+    var copies = List<StorageArea>.new()
+    for area in p.shared.storage {
+        if area.tab == p.options.tab && area.tab != 0 {
+            var copy: StorageArea = area.clone()
+            copy.tab = tab
+            copies->push(own copy)
+        }
+    }
+    p.shared.storage->append(own copies)
+}
+
+// The window of a tab that a script opened under this name, 0 for none.
+fn (p: Page).named_tab(name: String) u32 {
+    if name == "" || lower_ascii(name) == "_blank" {
+        return 0
+    }
+    for it in p.shared.windows.entries() {
+        let known: TabWindow = it.value
+        if known.opened && !known.closed && known.opener != 0 && known.name == name {
+            return OTHER_TABS | it.key
+        }
+    }
+    return 0
+}
+
+fn (p: mut Page)->order_window(window: u32, order: own WindowOrder) {
+    let there: mut TabWindow = mut p.shared->window_of_tab(window - OTHER_TABS)
+    there.orders->push(own order)
+    p.shared.mail->push(Letter.Order{ to: window })
+}
+
+// ---- in the tab itself ------------------------------------------------------------------------------------------------------------
+
+// Before the first turn of a tab.
+fn (p: mut Page)->begin_window() {
+    let window: ?mut TabWindow = mut p.shared.windows->get(p.options.tab)
+    if window == null || window.has_begun {
+        return
+    }
+    window.has_begun = true
+    p.name = window.name.clone()
+    let maker: ?Sender = window.maker
+    let has_orders: bool = window.orders.len() > 0
+    let has_nothing_to_load: bool = window.is_blank
+    if maker != null {
+        p.origin = maker.origin.clone()
+        p.creator_origin = maker.origin.clone()
+        p.creator_base = maker.base.clone()
+        p.documents->at(p.document).referrer = maker.address.href().clone()
+        p->base_changed()
+    }
+    if has_nothing_to_load {
+        // It is there already, wherever the window is sent next.
+        p.events->push(PageEvent.Loaded{ frame: p.frame, state: LoadState.DomContentLoaded })
+        p.events->push(PageEvent.Loaded{ frame: p.frame, state: LoadState.Load })
+    }
+    if has_orders {
+        p->post(STEP_WINDOW_ORDERS, 0, 0, jsvm::UNDEFINED)
+    }
+}
+
+// Whether this is the blank document that a window of a script begins with.
+fn (p: Page).is_newborn() bool {
+    let window: ?TabWindow = p.shared.windows.get(p.options.tab)
+    return !p.has_parent && window != null && window.opened && !window.has_gone
+}
+
+fn (p: mut Page)->follow_orders(vm: mut jsvm::Vm) {
+    let window: ?mut TabWindow = mut p.shared.windows->get(p.options.tab)
+    if window == null {
+        return
+    }
+    let orders: List<WindowOrder> = mem::replace(mut window.orders, List<WindowOrder>.new())
+    for order in orders {
+        match order {
+            WindowOrder.Go => p->go_to(mut vm, order.address, order.how.clone())
+            WindowOrder.Close => p.navigation.leaves = true
+        }
+    }
+}
+
+// The tab shows another document: whoever opened it may ask for its address.
+fn (p: mut Page)->note_window() {
+    if p.has_parent {
+        return
+    }
+    let window: mut TabWindow = mut p.shared->window_of_tab(p.options.tab)
+    window.address = p.address.clone()
+    window.shown_origin = p.origin.clone()
+    window.has_gone = true
+    // The document tells of its own way to `load`.
+    window.has_begun = true
+}
+
+// The loop took a tab away.
+pub fn (s: mut Shared)->end_tab(tab: u32) {
+    let window: mut TabWindow = mut s->window_of_tab(tab)
+    window.closed = true
+    window.is_over = true
+    window.orders->clear()
+}
+
+// Whether `close()` of a window does anything: a script opened it, or it has never been anywhere.
+fn (p: mut Page)->may_close(window: ?TabWindow, visits: usize) bool {
+    if (window != null && window.opened) || visits <= 1 {
+        return true
+    }
+    p->warn("Scripts may close only the windows that were opened by them.")
+    return false
+}
+
+pub fn (p: mut Page)->window_close() {
+    if p.has_parent {
+        return
+    }
+    let window: ?TabWindow = p.shared.windows.get(p.options.tab).clone()
+    if p->may_close(window, p.trail.steps.len()) {
+        let here: mut TabWindow = mut p.shared->window_of_tab(p.options.tab)
+        here.closed = true
+        if here.orders.len() == 0 {
+            p.navigation.leaves = true
+            return
+        }
+        // It still goes where `open(address)` sent it: the server hears of that.
+        here.orders->push(WindowOrder.Close)
+        p->post(STEP_WINDOW_ORDERS, 0, 0, jsvm::UNDEFINED)
+    }
+}
+
+pub fn (p: Page).window_closed() bool {
+    let window: ?TabWindow = p.shared.windows.get(p.options.tab)
+    return !p.has_parent && window != null && window.closed
+}
+
+pub fn (p: mut Page)->window_opener(vm: mut jsvm::Vm) jsvm::Value {
+    if !p.opener.is_undefined() {
+        return p.opener
+    }
+    if p.has_parent {
+        if p.opener_frame == 0 || p.gone_frames.contains(p.opener_frame) {
+            return jsvm::NULL
+        }
+        return p->remote_window(mut vm, p.opener_frame)
+    }
+    return p->opener_of_window(mut vm, OTHER_TABS | p.options.tab)
+}
+
+pub fn (p: mut Page)->set_window_opener(value: jsvm::Value) {
+    p.opener = value
+    let window: ?mut TabWindow = mut p.shared.windows->get(p.options.tab)
+    if value.is_null() && !p.has_parent && window != null {
+        // For the documents after this one too.
+        window.opener = 0
+    }
+}
+
+// ---- from another tab ----------------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->opener_of_window(vm: mut jsvm::Vm, window: u32) jsvm::Value {
+    let known: ?TabWindow = p.tab_window(window)
+    if known == null || known.opener == 0 || known.closed || p.has_closed(known.opener) {
+        return jsvm::NULL
+    }
+    return p->remote_window(mut vm, known.opener)
+}
+
+fn (p: Page).has_closed(window: u32) bool {
+    if !is_other_tab(window) {
+        return p.gone_frames.contains(window)
+    }
+    let known: ?TabWindow = p.shared.windows.get(window - OTHER_TABS)
+    return known != null && known.closed
+}
+
+pub fn (p: mut Page)->remote_window_close(this: u32) {
+    let window: u32 = p.remotes.at(this)
+    if !is_other_tab(window) || p.has_closed(window) {
+        return
+    }
+    let known: ?TabWindow = p.tab_window(window).clone()
+    // How often it went somewhere only it knows.
+    if p->may_close(known, 2) {
+        let there: mut TabWindow = mut p.shared->window_of_tab(window - OTHER_TABS)
+        there.closed = true
+        p->order_window(window, WindowOrder.Close)
+    }
+}
+
+// Sends the window of another tab to an address.
+fn (p: mut Page)->send_window(window: u32, address: url::Url, replaces: bool) {
+    var how = NavigationAsk{ .. }
+    if replaces {
+        how.kind = NavigationKind.Replace
+    }
+    p->order_window(
+        window,
+        WindowOrder.Go{ address: address.clone(), how: p.sent_from_here(address, own how) },
+    )
+}
+
+// The address of the document in another tab, if it is of this origin.
+fn (p: Page).address_of_window(window: u32) ?url::Url {
+    let known: ?TabWindow = p.tab_window(window)
+    if known == null || known.closed {
+        return null
+    }
+    let origin: ?url::Origin = known.shown_origin
+    if origin == null || !origin.is_same(p.origin) {
+        return null
+    }
+    return known.address.clone()
+}
+
+// What can be read of the `location` of another tab without seeing its document.
+fn part_of_address(address: url::Url, name: String) ?String {
+    match name {
+        "href" => return address.href().clone()
+        "origin" => return address.origin().serialize()
+        "protocol" => return address.protocol().clone()
+        "host" => return address.host().clone()
+        "hostname" => return address.hostname().clone()
+        "port" => return address.port_text()
+        "pathname" => return address.pathname().clone()
+        "search" => return address.search().clone()
+        "hash" => return address.hash_text().clone()
+        _ => return null
+    }
+}
+
+// A member of a window or a `location` in another tab whose document is of this origin; null when
+// it is of another.
+fn (p: mut Page)->look_in_other_tab(
+    vm: mut jsvm::Vm,
+    of: RemoteName,
+    key: jsvm::Value,
+) ?jsvm::Value!jsvm::Thrown {
+    if !is_other_tab(of.frame) {
+        return null
+    }
+    let address: ?url::Url = p.address_of_window(of.frame)
+    if address == null {
+        return null
+    }
+    let is_window: bool = of.number == 0
+    if key.is_symbol() {
+        if jsvm::Key.symbol(key).as_atom() != jsvm::SYM_TO_STRING_TAG {
+            return jsvm::UNDEFINED
+        }
+        if is_window {
+            return vm->string("Window")
+        }
+        return vm->string("Location")
+    }
+    let name: String = vm.text(key).clone()
+    if is_window {
+        let known: ?TabWindow = p.tab_window(of.frame)
+        match name {
+            "origin" => return vm->string(p.origin.serialize())
+            "name" => {
+                if known != null {
+                    return vm->string(known.name)
+                }
+            }
+            _ => {}
+        }
+    } else {
+        let part: ?String = part_of_address(address, name)
+        if part != null {
+            return vm->string(part)
+        }
+        if name == "toString" {
+            // `String(address)`, however it is called.
+            let global: jsvm::Value = p.realm.global
+            let writer: jsvm::Value = try vm->get(mut p, global, vm->key("String"))
+            return vm->bound_function(writer, jsvm::UNDEFINED, [vm->string(address.href())])
+        }
+    }
+    // What every object has.
+    let plain: jsvm::Value = vm->object()
+    let common: jsvm::Value = vm.prototype(plain)
+    let shared: jsvm::Key = vm->key(name)
+    if try vm->has(mut p, common, shared) {
+        return try vm->get(mut p, common, shared)
+    }
+    return vm->throw_type("blinkrun: '${name}' of a window in another tab is not there yet")
+}

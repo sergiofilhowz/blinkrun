@@ -1,0 +1,55 @@
+import gfx
+import std::math
+import web
+
+// Sketches of one page that wait for somebody who wants to see them: the film of a trace, or a
+// video. Most are thrown away.
+
+struct Waiting {
+    // The oldest first.
+    sketches: List<web::Sketch>,
+    book: web::SketchBook,
+    // About how many bytes they hold.
+    size: usize,
+}
+
+// A test that is long, or shows large canvases, has its oldest sketches painted before anybody
+// asks. Few tests get there.
+const MOST_WAITING: usize = 32 << 20
+
+fn Waiting.new() Waiting {
+    return Waiting{ sketches: List<web::Sketch>.new(), book: web::SketchBook.new(), size: 0 }
+}
+
+fn (w: mut Waiting)->add(sketch: own web::Sketch) {
+    var next: web::Sketch = own sketch
+    w.size += next.size()
+    w.book->take_in(mut next)
+    w.sketches->push(own next)
+}
+
+// Time to paint the oldest, until it is no more than half full. The last one stays: the next may
+// show what it brought.
+fn (w: Waiting).is_full() bool {
+    return w.size > MOST_WAITING && w.sketches.len() > 1
+}
+
+fn (w: Waiting).is_half_full() bool {
+    return w.size > MOST_WAITING / 2 && w.sketches.len() > 1
+}
+
+fn (w: Waiting).paint(place: usize, machine: mut web::Machine) gfx::Surface {
+    return machine->paint_sketch(w.sketches[place], w.book)
+}
+
+fn (w: mut Waiting)->drop_first() {
+    let first: ?web::Sketch = w.sketches->pop_first()
+    if first == null {
+        return
+    }
+    var size: usize = first.size()
+    if w.sketches.len() > 0 {
+        size += w.book->forget_px(first, w.sketches[0])
+    }
+    w.size -= math::min(size, w.size)
+}

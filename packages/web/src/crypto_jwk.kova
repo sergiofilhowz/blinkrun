@@ -1,0 +1,467 @@
+import jsvm
+import keys::curve
+import keys::der
+import keys::hash
+import keys::rsa
+
+// Keys as JSON Web Keys, both ways, with the texts of Chromium for what is wrong with one.
+
+const URL_LETTERS: String = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+
+fn base64url(bytes: []u8) String {
+    var out = ""
+    var word: u32 = 0
+    var bits: u32 = 0
+    for b in bytes {
+        word = ((word << 8) | u32(b)) & 0xFF_FFFF
+        bits += 8
+        for bits >= 6 {
+            bits -= 6
+            out->push(URL_LETTERS.bytes()[usize((word >> bits) & 63)])
+        }
+    }
+    if bits > 0 {
+        out->push(URL_LETTERS.bytes()[usize((word << (6 - bits)) & 63)])
+    }
+    return out
+}
+
+// Null for anything but the letters of base64url: padding isn't allowed.
+fn from_base64url(text: String) ?List<u8> {
+    var out = List<u8>.new()
+    var word: u32 = 0
+    var bits: u32 = 0
+    for b in text.bytes() {
+        let value: ?usize = URL_LETTERS.bytes().index_of(b)
+        if value == null {
+            return null
+        }
+        word = ((word << 6) | u32(value)) & 0xFF_FFFF
+        bits += 6
+        if bits >= 8 {
+            bits -= 8
+            out->push(u8((word >> bits) & 255))
+        }
+    }
+    if text.len() % 4 == 1 {
+        return null
+    }
+    return out
+}
+
+// ---- out ------------------------------------------------------------------------------------------------------------------
+
+// The name of an algorithm with a key of a size, "" where JWK has none.
+fn (k: KeyState).jwk_name() String {
+    let digits: String = hash_digits(k.hash)
+    match k.method {
+        Method.AesCbc => return "A${k.length}CBC"
+        Method.AesCtr => return "A${k.length}CTR"
+        Method.AesGcm => return "A${k.length}GCM"
+        Method.AesKw => return "A${k.length}KW"
+        Method.Hmac => return "HS${digits}"
+        Method.RsaSsa => return "RS${digits}"
+        Method.RsaPss => return "PS${digits}"
+        Method.RsaOaep => {
+            if k.hash == hash::Algorithm.Sha1 {
+                return "RSA-OAEP"
+            }
+            return "RSA-OAEP-${digits}"
+        }
+        Method.Ed25519 => return "Ed25519"
+        _ => return ""
+    }
+}
+
+struct JwkMember {
+    name: String,
+    bytes: List<u8>,
+}
+
+fn (k: KeyState).jwk_members() List<JwkMember> {
+    var out = List<JwkMember>.new()
+    let pair: ?der::AnyKey = k.pair
+    if pair == null {
+        out->push(JwkMember{ name: "k", bytes: k.secret.clone() })
+        return out
+    }
+    match pair.kind {
+        der::KeyKind.Rsa => {
+            let key: rsa::Key = pair.rsa
+            out->push(JwkMember{ name: "n", bytes: key.n.clone() })
+            out->push(JwkMember{ name: "e", bytes: key.e.clone() })
+            if pair.private {
+                out->push(JwkMember{ name: "d", bytes: key.d.clone() })
+                out->push(JwkMember{ name: "p", bytes: key.p.clone() })
+                out->push(JwkMember{ name: "q", bytes: key.q.clone() })
+                out->push(JwkMember{ name: "dp", bytes: key.dp.clone() })
+                out->push(JwkMember{ name: "dq", bytes: key.dq.clone() })
+                out->push(JwkMember{ name: "qi", bytes: key.qi.clone() })
+            }
+        }
+        der::KeyKind.Ec => {
+            out->push(JwkMember{ name: "x", bytes: pair.point.x.clone() })
+            out->push(JwkMember{ name: "y", bytes: pair.point.y.clone() })
+            if pair.private {
+                out->push(JwkMember{ name: "d", bytes: pair.secret.clone() })
+            }
+        }
+        _ => {
+            out->push(JwkMember{ name: "x", bytes: pair.public.clone() })
+            if pair.private {
+                out->push(JwkMember{ name: "d", bytes: pair.secret.clone() })
+            }
+        }
+    }
+    return out
+}
+
+// `crv` of a key on a curve, "" for others.
+fn curve_name(pair: der::AnyKey) String {
+    match pair.kind {
+        der::KeyKind.Ec => return pair.curve.web_name()
+        der::KeyKind.Ed25519 => return "Ed25519"
+        der::KeyKind.X25519 => return "X25519"
+        _ => return ""
+    }
+}
+
+// The members in the order of the alphabet, as Chromium's come.
+fn (p: mut Page)->key_as_jwk(vm: mut jsvm::Vm, key: KeyState) jsvm::Value!jsvm::Thrown {
+    let out: jsvm::Value = vm->object()
+    let alg: String = key.jwk_name()
+    if alg != "" {
+        try p->put_text(mut vm, out, "alg", alg)
+    }
+    let pair: ?der::AnyKey = key.pair
+    let kty: String
+    if pair == null {
+        kty = "oct"
+    } else {
+        match pair.kind {
+            der::KeyKind.Rsa => kty = "RSA"
+            der::KeyKind.Ec => kty = "EC"
+            _ => kty = "OKP"
+        }
+        if curve_name(pair) != "" {
+            try p->put_text(mut vm, out, "crv", curve_name(pair))
+        }
+    }
+    let members: List<JwkMember> = key.jwk_members()
+    for name in [
+        "d",
+        "dp",
+        "dq",
+        "e",
+        "ext",
+        "k",
+        "key_ops",
+        "kty",
+        "n",
+        "p",
+        "q",
+        "qi",
+        "x",
+        "y",
+    ] {
+        match name {
+            "ext" => try vm->set_named(mut p, out, "ext", jsvm::Value.boolean(key.extractable))
+            "key_ops" => {
+                let usages: jsvm::Value = usages_value(mut vm, key.usages)
+                try vm->set_named(mut p, out, "key_ops", usages)
+            }
+            "kty" => try p->put_text(mut vm, out, "kty", kty)
+            _ => {
+                for member in members {
+                    if member.name == name {
+                        try p->put_text(mut vm, out, name, base64url(member.bytes))
+                    }
+                }
+            }
+        }
+    }
+    return out
+}
+
+// ---- in --------------------------------------------------------------------------------------------------------------------
+
+pub struct Jwk {
+    // The members that are texts, by name.
+    texts: Map<String, String>,
+    ext: ?bool = null,
+    // Null without `key_ops`.
+    operations: ?List<String> = null,
+}
+
+const JWK_TEXTS: [16]String = [
+    "alg",
+    "crv",
+    "d",
+    "dp",
+    "dq",
+    "e",
+    "k",
+    "kty",
+    "n",
+    "p",
+    "q",
+    "qi",
+    "use",
+    "x",
+    "y",
+    "oth",
+]
+
+fn (p: mut Page)->read_jwk(vm: mut jsvm::Vm, given: jsvm::Value, where: u32) Jwk!jsvm::Thrown {
+    let ext: jsvm::Value = try p->dictionary_member(mut vm, given, "ext")
+    let is_free: ?bool
+    if ext.is_undefined() {
+        is_free = null
+    } else {
+        is_free = vm.truthy(ext)
+    }
+    let list: jsvm::Value = try p->dictionary_member(mut vm, given, "key_ops")
+    let operations: ?List<String>
+    if list.is_undefined() {
+        operations = null
+    } else if list.is_object() {
+        operations = try p->text_list(mut vm, list, where)
+    } else {
+        return p->fail_type(
+            mut vm,
+            where,
+            "Failed to read the 'key_ops' property from 'JsonWebKey': The provided value cannot be converted to a sequence.",
+        )
+    }
+    var texts = Map<String, String>.new()
+    for name in JWK_TEXTS {
+        let member: jsvm::Value = try p->dictionary_member(mut vm, given, name)
+        if !member.is_undefined() {
+            let text: String = try p->value_text(mut vm, member, where)
+            texts->put(name.clone(), own text)
+        }
+    }
+    return Jwk{ texts: own texts, ext: is_free, operations: own operations }
+}
+
+fn (p: mut Page)->need_text(vm: mut jsvm::Vm, jwk: Jwk, name: String) String!jsvm::Thrown {
+    let found: ?String = jwk.texts.get(name)
+    if found == null {
+        return p->fail_key(mut vm, "DataError", "The required JWK member \"${name}\" was missing")
+    }
+    return found.clone()
+}
+
+fn (p: mut Page)->need_bytes(vm: mut jsvm::Vm, jwk: Jwk, name: String) List<u8>!jsvm::Thrown {
+    let text: String = try p->need_text(mut vm, jwk, name)
+    let bytes: ?List<u8> = from_base64url(text)
+    if bytes == null {
+        return p->fail_key(
+            mut vm,
+            "DataError",
+            "The JWK member \"${name}\" could not be base64url decoded or contained padding",
+        )
+    }
+    return bytes
+}
+
+// A number of RSA, which has no zeros before it.
+fn (p: mut Page)->need_number(vm: mut jsvm::Vm, jwk: Jwk, name: String) List<u8>!jsvm::Thrown {
+    let bytes: List<u8> = try p->need_bytes(mut vm, jwk, name)
+    if bytes.len() == 0 {
+        return p->fail_key(mut vm, "DataError", "The JWK \"${name}\" member was empty.")
+    }
+    if bytes[0] == 0 {
+        return p->fail_key(
+            mut vm,
+            "DataError",
+            "The JWK \"${name}\" member contained a leading zero.",
+        )
+    }
+    return bytes
+}
+
+// A coordinate or a private number, which has the length of the curve.
+fn (p: mut Page)->need_sized(
+    vm: mut jsvm::Vm,
+    jwk: Jwk,
+    name: String,
+    size: usize,
+) List<u8>!jsvm::Thrown {
+    let bytes: List<u8> = try p->need_bytes(mut vm, jwk, name)
+    if bytes.len() != size {
+        return p->fail_key(
+            mut vm,
+            "DataError",
+            "The JWK's \"${name}\" member defines an octet string of length ${bytes.len()} bytes but should be ${size}",
+        )
+    }
+    return bytes
+}
+
+// What every JWK has to be: its type, whether it may be exported, what it may be used for.
+fn (p: mut Page)->check_jwk(
+    vm: mut jsvm::Vm,
+    jwk: Jwk,
+    kty: String,
+    alg: String,
+    extractable: bool,
+    usages: u32,
+) !jsvm::Thrown {
+    if try p->need_text(mut vm, jwk, "kty") != kty {
+        return p->fail_key(mut vm, "DataError", "The JWK \"kty\" member was not \"${kty}\"")
+    }
+    let ext: ?bool = jwk.ext
+    if ext != null && !ext && extractable {
+        return p->fail_key(
+            mut vm,
+            "DataError",
+            "The \"ext\" member of the JWK dictionary is inconsistent what that specified by the Web Crypto call",
+        )
+    }
+    let operations: ?List<String> = jwk.operations
+    if operations != null {
+        var allowed: u32 = 0
+        for name in operations {
+            let at: ?usize = KEY_USAGES.index_of(name)
+            if at == null {
+                continue
+            }
+            let bit: u32 = 1 << u32(at)
+            if (allowed & bit) != 0 {
+                return p->fail_key(
+                    mut vm,
+                    "DataError",
+                    "The \"key_ops\" member of the JWK dictionary contains duplicate usages.",
+                )
+            }
+            allowed = allowed | bit
+        }
+        if (usages & ~allowed) != 0 {
+            return p->fail_key(
+                mut vm,
+                "DataError",
+                "The JWK \"key_ops\" member was inconsistent with that specified by the Web Crypto call. The JWK usage must be a superset of those requested",
+            )
+        }
+    }
+    let use: ?String = jwk.texts.get("use")
+    if use != null {
+        let allowed: u32
+        match use {
+            "enc" => {
+                allowed = (
+                    MAY_ENCRYPT
+                    | MAY_DECRYPT
+                    | MAY_WRAP
+                    | MAY_UNWRAP
+                    | MAY_DERIVE_KEY
+                    | MAY_DERIVE_BITS
+                )
+            }
+            "sig" => allowed = MAY_SIGN | MAY_VERIFY
+            _ => {
+                return p->fail_key(
+                    mut vm,
+                    "DataError",
+                    "The JWK \"use\" member could not be parsed",
+                )
+            }
+        }
+        if (usages & ~allowed) != 0 {
+            return p->fail_key(
+                mut vm,
+                "DataError",
+                "The JWK \"use\" member was inconsistent with that specified by the Web Crypto call. The JWK usage must be a superset of those requested",
+            )
+        }
+    }
+    let said: ?String = jwk.texts.get("alg")
+    if said != null && alg != "" && said != alg {
+        return p->fail_key(
+            mut vm,
+            "DataError",
+            "The JWK \"alg\" member was inconsistent with that specified by the Web Crypto call",
+        )
+    }
+}
+
+// The pair of a JWK for RSA or a curve. `private` says whether it had `d`.
+fn (p: mut Page)->pair_of_jwk(vm: mut jsvm::Vm, jwk: Jwk, recipe: Recipe) der::AnyKey!jsvm::Thrown {
+    let private: bool = jwk.texts.get("d") != null
+    match recipe.method {
+        Method.RsaSsa, Method.RsaPss, Method.RsaOaep => {
+            var key = rsa::Key{ .. }
+            key.n = try p->need_number(mut vm, jwk, "n")
+            key.e = try p->need_number(mut vm, jwk, "e")
+            if private {
+                key.d = try p->need_number(mut vm, jwk, "d")
+                key.p = try p->need_number(mut vm, jwk, "p")
+                key.q = try p->need_number(mut vm, jwk, "q")
+                key.dp = try p->need_number(mut vm, jwk, "dp")
+                key.dq = try p->need_number(mut vm, jwk, "dq")
+                key.qi = try p->need_number(mut vm, jwk, "qi")
+            }
+            return der::AnyKey.of_rsa(own key)
+        }
+        _ => {}
+    }
+    let wanted: String
+    match recipe.method {
+        Method.Ed25519 => wanted = "Ed25519"
+        Method.X25519 => wanted = "X25519"
+        _ => wanted = recipe.curve.web_name()
+    }
+    if try p->need_text(mut vm, jwk, "crv") != wanted {
+        return p->fail_key(
+            mut vm,
+            "DataError",
+            "The JWK's \"crv\" member specifies a different curve than requested",
+        )
+    }
+    let is_ec: bool = recipe.method == Method.Ecdsa || recipe.method == Method.Ecdh
+    if !is_ec {
+        let x: List<u8> = try p->need_sized(mut vm, jwk, "x", 32)
+        let made: der::AnyKey
+        if private {
+            let d: List<u8> = try p->need_sized(mut vm, jwk, "d", 32)
+            if recipe.method == Method.Ed25519 {
+                made = der::AnyKey.of_ed25519(d)
+            } else {
+                made = der::AnyKey.of_x25519(d)
+            }
+            if made.public != x {
+                return p->fail_key(mut vm, "DataError", "")
+            }
+        } else {
+            made = recipe.method.with_public(x)
+        }
+        return made
+    }
+    let size: usize = recipe.curve.size()
+    let x: List<u8> = try p->need_sized(mut vm, jwk, "x", size)
+    let y: List<u8> = try p->need_sized(mut vm, jwk, "y", size)
+    let point = curve::PublicPoint{ x: own x, y: own y }
+    if !recipe.curve.holds(point) {
+        return p->fail_key(mut vm, "DataError", "")
+    }
+    if private {
+        let d: List<u8> = try p->need_sized(mut vm, jwk, "d", size)
+        let made: ?der::AnyKey = der::AnyKey.of_ec(recipe.curve, d)
+        if made == null || made.point != point {
+            return p->fail_key(mut vm, "DataError", "")
+        }
+        return made
+    }
+    return der::AnyKey.of_point(recipe.curve, point)
+}
+
+fn (method: Method).with_public(x: []u8) der::AnyKey {
+    let kind: der::KeyKind
+    if method == Method.Ed25519 {
+        kind = der::KeyKind.Ed25519
+    } else {
+        kind = der::KeyKind.X25519
+    }
+    return der::AnyKey{ kind: kind, public: List<u8>.from(x), .. }
+}

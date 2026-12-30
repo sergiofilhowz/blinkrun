@@ -1,0 +1,14 @@
+{"job": "5f03be64a308", "answer": {"steps": [0, 0, "<p><b>foo</b></p>", "<p><b>fooX</b></p>"], "log": [], "errors": []}}
+{"job": "cec03ad91a6c", "answer": {"steps": [0, 0, "<p><b>fooX</b></p>"], "log": [], "errors": []}}
+{"job": "5ecbd84f61aa", "answer": {"steps": [0, 0, "<p><b>foo</b></p>", "<p>X<b>foo</b></p>"], "log": [], "errors": []}}
+{"job": "37f862068b91", "answer": {"steps": [0, 0, "<p>X<b>foo</b></p>"], "log": [], "errors": []}}
+{"job": "9176e5e87ecf", "answer": {"steps": [0, 0, "<p>foo</p>", "<p>foo<i>X</i></p>"], "log": [], "errors": []}}
+{"job": "46ccf2f15399", "answer": {"steps": [0, 0, "<p>foo<i>X</i></p>"], "log": [], "errors": []}}
+{"job": "b6892e4b9db2", "answer": {"steps": [0, 0, "<p>onetwo</p>", "<p>oneXtwo</p>"], "log": [], "errors": []}}
+{"job": "ff4adf63e46b", "answer": {"steps": [0, 0, "<p>oneXtwo</p>"], "log": [], "errors": []}}
+{"job": "a8cad703f94e", "answer": {"steps": [0, 0, "<p>one<span style=\"color: red;\">two</span></p>", "<p>oneX<span style=\"color: red;\">two</span></p>"], "log": [], "errors": []}}
+{"job": "0a6d570f2d48", "answer": {"steps": [0, 0, "<p>oneX<span style=\"color: red;\">two</span></p>"], "log": [], "errors": []}}
+{"job": "7ec68a63f6c5", "answer": {"steps": [0, 0, "<p><b>foo</b></p>", "<p><i>X</i><b>foo</b></p>"], "log": [], "errors": []}}
+{"job": "a9adc58fb0ac", "answer": {"steps": [0, 0, "<p><i>X</i><b>foo</b></p>"], "log": [], "errors": []}}
+{"job": "2236b749354c", "answer": {"steps": [0, 0, "<p>one</p><p><b>foo</b></p>", "<p>one</p><p>X<b>foo</b></p>"], "log": [], "errors": []}}
+{"job": "7d493d7d3238", "answer": {"steps": [0, 0, "<p>one</p><p>X<b>foo</b></p>"], "log": [], "errors": []}}

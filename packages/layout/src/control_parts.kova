@@ -1,0 +1,622 @@
+// The parts of the built-in controls as pseudo-elements: `::-webkit-slider-thumb` and its like.
+// `css` gives them styles once a rule of the page names a part of the control, and then each is a
+// box with a style of its own, in the tree that Chromium has inside the control. Without such a
+// rule `insides.kova` makes the few boxes that can be told from outside.
+
+import css
+import dom
+import dom::names
+import std::math
+
+const THUMB_SIDE: f32 = 16.0
+const TRACK_LENGTH: f32 = 129.0
+
+fn part_id(source: StyleSource, node: dom::NodeId, which: css::PseudoElement) css::StyleId {
+    return source.pseudo_of(node, Pseudo.Inside{ part: which })
+}
+
+// Whether `css` may tell of new styles for it because it is a part of a control.
+fn is_part_of_control(which: css::PseudoElement) bool {
+    match which {
+        css::PseudoElement.SliderContainer,
+        css::PseudoElement.SliderTrack,
+        css::PseudoElement.SliderThumb,
+        css::PseudoElement.FieldContainer,
+        css::PseudoElement.SpinButton,
+        css::PseudoElement.SearchCancelButton,
+        css::PseudoElement.PickerIndicator => return true
+        css::PseudoElement.DatetimeEdit,
+        css::PseudoElement.DatetimeFields,
+        css::PseudoElement.DatetimeText,
+        css::PseudoElement.DatetimeAmPm,
+        css::PseudoElement.DatetimeDay,
+        css::PseudoElement.DatetimeHour,
+        css::PseudoElement.DatetimeMillisecond,
+        css::PseudoElement.DatetimeMinute,
+        css::PseudoElement.DatetimeMonth,
+        css::PseudoElement.DatetimeSecond,
+        css::PseudoElement.DatetimeWeek,
+        css::PseudoElement.DatetimeYear => return true
+        css::PseudoElement.ColorSwatchWrapper, css::PseudoElement.ColorSwatch => return true
+        css::PseudoElement.ProgressInner,
+        css::PseudoElement.ProgressBar,
+        css::PseudoElement.ProgressValue,
+        css::PseudoElement.MeterInner,
+        css::PseudoElement.MeterBar,
+        css::PseudoElement.MeterOptimum,
+        css::PseudoElement.MeterSuboptimum,
+        css::PseudoElement.MeterEvenLessGood => return true
+        _ => return false
+    }
+}
+
+// Whether a box is a part of a control with a style of its own, which is to be painted like any
+// other box's. The others have the style of the control.
+pub fn (t: Tree).is_styled_part(b: BoxId) bool {
+    return t.control_parts.contains(b)
+}
+
+// The pseudo-element that a box of a control is, null for one without a style of its own.
+pub fn (t: Tree).control_part(b: BoxId) ?css::PseudoElement {
+    return t.control_parts.get(b)
+}
+
+fn (part: Part).as_tool() css::PseudoElement {
+    match part {
+        Part.ClearButton => return css::PseudoElement.SearchCancelButton
+        Part.SpinButton => return css::PseudoElement.SpinButton
+        _ => return css::PseudoElement.PickerIndicator
+    }
+}
+
+fn has_items(d: css::Display) bool {
+    match d {
+        css::Display.Flex, css::Display.InlineFlex, css::Display.Grid, css::Display.InlineGrid => {
+            return true
+        }
+        css::Display.WebkitBox, css::Display.WebkitInlineBox => return true
+        _ => return false
+    }
+}
+
+// The style of a part with what Chromium sets on it whatever the rules say: the sizes of what it
+// draws itself, the width of a date, how long the bar of a value is. `length` is in px for a date,
+// and a share of 1 for a value.
+fn (t: mut Tree)->part_style(
+    id: css::StyleId,
+    source: StyleSource,
+    fonts: mut Fonts,
+    top: BoxId,
+    parent: BoxId,
+    which: css::PseudoElement,
+    length: f32,
+) u32 {
+    let from: u32 = t->style_index_of(id, source, mut fonts)
+    let s: BoxStyle = t.styles[usize(from)]
+    let along: usize = text_axis(s.wd)
+    let is_drawn: bool = s.appearance != css::Appearance.None
+    var size: [2]Len = s.size
+    var least: Len = s.min[along]
+    var float: css::Float = s.float
+    match which {
+        css::PseudoElement.SliderThumb => {
+            if is_drawn || t.style(top).appearance != css::Appearance.None {
+                let side: Len = len_px(THUMB_SIDE * s.zoom)
+                size = [side, side]
+            }
+            // A track lays out blocks whatever its `display`, which still keeps what is in it from
+            // floating.
+            if has_items(t.style(parent).display) {
+                float = css::Float.None
+            }
+        }
+        css::PseudoElement.SpinButton => {
+            if is_drawn {
+                size[along] = len_px(SPIN_WIDTH * s.zoom)
+                least = size[along]
+            }
+        }
+        css::PseudoElement.SearchCancelButton => {
+            if is_drawn {
+                let side: Len = len_px(s.cross_side())
+                size = [side, side]
+            }
+        }
+        css::PseudoElement.DatetimeEdit => size[along] = len_px(length)
+        css::PseudoElement.ProgressValue,
+        css::PseudoElement.MeterOptimum,
+        css::PseudoElement.MeterSuboptimum,
+        css::PseudoElement.MeterEvenLessGood => {
+            size[along] = Len{ kind: LenKind.Percent, v: length * 100.0, n: 0 }
+            size[1 - along] = LEN_FULL
+        }
+        _ => {}
+    }
+    let host: BoxStyle = t.style(top)
+    // `slider-vertical` turns the parts, but not their font: they stand on its baseline.
+    let is_turned: bool = host.appearance == css::Appearance.SliderVertical && !is_vertical(host.wd)
+    let central: bool = s.central && !is_turned
+    if size == s.size && least == s.min[along] && float == s.float && central == s.central {
+        return from
+    }
+    let key = "${from} part ${size[0].v} ${size[1].v} ${size[0].kind == LenKind.Px} ${size[1].kind == LenKind.Px} ${float == s.float} ${central}"
+    let known: ?u32 = t.inner_styles.get(key)
+    if known != null {
+        return known
+    }
+    var a: BoxStyle = s.clone()
+    a.size = size
+    a.min[along] = least
+    a.float = float
+    a.central = central
+    return t->keep_style(key, own a)
+}
+
+// The box of a part in `parent`, 0 when it isn't shown. `parent` itself when only what is in the
+// part is shown.
+fn (t: mut Tree)->build_part(
+    source: StyleSource,
+    fonts: mut Fonts,
+    top: BoxId,
+    parent: BoxId,
+    which: css::PseudoElement,
+    part: Part,
+    length: f32,
+) BoxId {
+    let node: dom::NodeId = t.boxes[usize(top)].node
+    let id: css::StyleId = part_id(source, node, which)
+    if id == 0 {
+        return 0
+    }
+    let style: u32 = t->part_style(id, source, mut fonts, top, parent, which, length)
+    let display: css::Display = t.styles[usize(style)].display
+    if display == css::Display.None || display == css::Display.Contents {
+        t.parts_left_out->add(top)
+        if display == css::Display.None {
+            return 0
+        }
+        return parent
+    }
+    let kind: BoxKind
+    match which {
+        // `CreateLayoutObject` of their elements doesn't ask for `display`.
+        css::PseudoElement.SliderContainer => kind = BoxKind.Flex
+        css::PseudoElement.SliderTrack, css::PseudoElement.SliderThumb => kind = BoxKind.Block
+        _ => kind = t.styles[usize(style)].kind_of()
+    }
+    let made: BoxId = t->new_box(kind, part, node, style)
+    let s: BoxStyle = t.styles[usize(style)]
+    var flags: u32 = 0
+    if is_atom(s.display) || (kind == BoxKind.Block && s.display == css::Display.Inline) {
+        flags |= INLINE_LEVEL
+    }
+    if t.starts_context(s, parent) {
+        flags |= NEW_CONTEXT
+    }
+    t.boxes[usize(made)].flags = flags
+    t.control_parts->put(made, which)
+    t->add_child(parent, made)
+    return made
+}
+
+// The arrow of a field with a `datalist`: the marker of a list item, inside of it.
+fn (t: mut Tree)->build_arrow(source: StyleSource, node: dom::NodeId, picker: BoxId) {
+    let id: css::StyleId = t.style(picker).id
+    let kind: String = source.tables().texts[usize(source.style(id).list_style_type)].clone()
+    if is_symbol_style(kind) {
+        let plain: u32 = t->anonymous_style(t.boxes[usize(picker)].style, ANONYMOUS_INLINE)
+        let style: u32 = t->anonymous_style(plain, INSIDE_DISCLOSURE)
+        let arrow: BoxId = t->new_box(BoxKind.Inline, Part.Anonymous, node, style)
+        t->link(picker, arrow)
+        t->build_sign(node, arrow, kind)
+    }
+    t->finish_children_of(picker)
+}
+
+// `input type=range`
+fn (t: mut Tree)->build_styled_range(
+    source: StyleSource,
+    fonts: mut Fonts,
+    made: BoxId,
+    fraction: f64,
+) {
+    let frame: BoxId = t->build_part(
+        source,
+        mut fonts,
+        made,
+        made,
+        css::PseudoElement.SliderContainer,
+        Part.SliderFrame,
+        0.0,
+    )
+    if frame == 0 {
+        return
+    }
+    if frame != made {
+        t->give_size(frame, lu(TRACK_LENGTH * t.style(frame).zoom), NONE)
+    }
+    let track: BoxId = t->build_part(
+        source,
+        mut fonts,
+        made,
+        frame,
+        css::PseudoElement.SliderTrack,
+        Part.Track,
+        0.0,
+    )
+    if track != 0 {
+        let thumb: BoxId = t->build_part(
+            source,
+            mut fonts,
+            made,
+            track,
+            css::PseudoElement.SliderThumb,
+            Part.Thumb,
+            0.0,
+        )
+        if thumb != 0 {
+            t.thumbs->put(thumb, fraction)
+        }
+        t->finish_children_of(track)
+    }
+    t->finish_children_of(frame)
+}
+
+// `input type=color`
+fn (t: mut Tree)->build_styled_color(source: StyleSource, fonts: mut Fonts, made: BoxId) {
+    let frame: BoxId = t->build_part(
+        source,
+        mut fonts,
+        made,
+        made,
+        css::PseudoElement.ColorSwatchWrapper,
+        Part.SwatchFrame,
+        0.0,
+    )
+    if frame != 0 {
+        t->build_part(
+            source,
+            mut fonts,
+            made,
+            frame,
+            css::PseudoElement.ColorSwatch,
+            Part.Swatch,
+            0.0,
+        )
+        t->finish_children_of(frame)
+    }
+    t->finish_children_of(made)
+}
+
+// The pieces of a date in `row`, each a box, those between them too.
+fn (t: mut Tree)->build_styled_date(
+    source: StyleSource,
+    fonts: mut Fonts,
+    made: BoxId,
+    row: BoxId,
+    kind: String,
+    text: String,
+) {
+    let node: dom::NodeId = t.boxes[usize(made)].node
+    let pieces: List<DatePart> = date_parts(text)
+    let edit_id: css::StyleId = part_id(source, node, css::PseudoElement.DatetimeEdit)
+    let edit_index: u32 = t->style_index_of(edit_id, source, mut fonts)
+    let edit_style: BoxStyle = t.styles[usize(edit_index)].clone()
+    var width: i32 = 0
+    for part in pieces {
+        width += part.widest(text, edit_style, mut fonts)
+    }
+    let edit: BoxId = t->build_part(
+        source,
+        mut fonts,
+        made,
+        row,
+        css::PseudoElement.DatetimeEdit,
+        Part.DateFrame,
+        f32(ceil_px(width)) / 64.0,
+    )
+    if edit == 0 {
+        return
+    }
+    let fields: BoxId = t->build_part(
+        source,
+        mut fonts,
+        made,
+        edit,
+        css::PseudoElement.DatetimeFields,
+        Part.InnerEditor,
+        0.0,
+    )
+    if fields != 0 {
+        var count: usize = 0
+        for piece in pieces {
+            let which: css::PseudoElement
+            let part: Part
+            if piece.is_value {
+                which = field_of_date(kind, text, piece, count)
+                part = Part.DateField
+                count += 1
+            } else {
+                which = css::PseudoElement.DatetimeText
+                part = Part.DateSign
+            }
+            let box: BoxId = t->build_part(source, mut fonts, made, fields, which, part, 0.0)
+            if box != 0 {
+                t->build_generated(node, box, text[piece.start..<piece.end].clone())
+                t->finish_children_of(box)
+            }
+        }
+        t->finish_children_of(fields)
+    }
+    t->finish_children_of(edit)
+}
+
+// What the user changes in the piece of a date after `count` others. Which of the first two is the
+// day only the hint of an empty field tells; the month is taken for the first otherwise.
+fn field_of_date(kind: String, text: String, piece: DatePart, count: usize) css::PseudoElement {
+    if kind == "week" && count == 0 {
+        return css::PseudoElement.DatetimeWeek
+    }
+    if kind == "month" && count == 0 {
+        return css::PseudoElement.DatetimeMonth
+    }
+    if kind == "week" || kind == "month" {
+        return css::PseudoElement.DatetimeYear
+    }
+    let at: usize
+    if kind != "time" {
+        if count == 2 {
+            return css::PseudoElement.DatetimeYear
+        }
+        if count < 2 {
+            if text.starts_with("dd") == (count == 0) {
+                return css::PseudoElement.DatetimeDay
+            }
+            return css::PseudoElement.DatetimeMonth
+        }
+        at = count - 3
+    } else {
+        at = count
+    }
+    let shown: String = text[piece.start..<piece.end]
+    if shown == "AM" || shown == "PM" || text[..<piece.start].ends_with("\u{202F}") {
+        return css::PseudoElement.DatetimeAmPm
+    }
+    match at {
+        0 => return css::PseudoElement.DatetimeHour
+        1 => return css::PseudoElement.DatetimeMinute
+        _ => {}
+    }
+    if text[..<piece.start].ends_with(".") {
+        return css::PseudoElement.DatetimeMillisecond
+    }
+    return css::PseudoElement.DatetimeSecond
+}
+
+// How far the bar of a `progress` or `meter` goes, and which of the three bars a `meter` shows.
+struct Gauge {
+    share: f64,
+    which: css::PseudoElement,
+}
+
+fn gauge_of(d: dom::Dom, contents: Contents, node: dom::NodeId) Gauge {
+    let given: f64 = number_or(d.attribute(node, names::VALUE), 0.0)
+    if d.is_html(node, names::PROGRESS) {
+        var most: f64 = number_or(d.attribute(node, names::MAX), 1.0)
+        if most <= 0.0 {
+            most = 1.0
+        }
+        var share: f64 = 0.0
+        if d.has_attribute(node, names::VALUE) {
+            share = math::clamp(given, 0.0, most) / most
+            let known: ?f32 = contents.fractions.get(node)
+            if known != null {
+                share = f64(known)
+            }
+        }
+        return Gauge{ share: share, which: css::PseudoElement.ProgressValue }
+    }
+    let least: f64 = number_or(d.attribute(node, names::MIN), 0.0)
+    let most: f64 = math::max(
+        number_or(d.attribute(node, names::MAX), math::max(1.0, least)),
+        least,
+    )
+    let value: f64 = math::clamp(given, least, most)
+    let low: f64 = math::clamp(number_or(d.attribute(node, names::LOW), least), least, most)
+    let high: f64 = math::clamp(number_or(d.attribute(node, names::HIGH), most), low, most)
+    let best: f64 = math::clamp(
+        number_or(d.attribute(node, names::OPTIMUM), (least + most) / 2.0),
+        least,
+        most,
+    )
+    let share: f64
+    if most > least {
+        share = (value - least) / (most - least)
+    } else {
+        share = 0.0
+    }
+    // `GetGaugeRegion`
+    let which: css::PseudoElement
+    if best < low {
+        if value <= low {
+            which = css::PseudoElement.MeterOptimum
+        } else if value <= high {
+            which = css::PseudoElement.MeterSuboptimum
+        } else {
+            which = css::PseudoElement.MeterEvenLessGood
+        }
+    } else if high < best {
+        if high <= value {
+            which = css::PseudoElement.MeterOptimum
+        } else if low <= value {
+            which = css::PseudoElement.MeterSuboptimum
+        } else {
+            which = css::PseudoElement.MeterEvenLessGood
+        }
+    } else if low <= value && value <= high {
+        which = css::PseudoElement.MeterOptimum
+    } else {
+        which = css::PseudoElement.MeterSuboptimum
+    }
+    return Gauge{ share: share, which: which }
+}
+
+// `progress` and `meter`: a frame, the bar, and in it as much as the value is.
+fn (t: mut Tree)->build_gauge(
+    d: dom::Dom,
+    source: StyleSource,
+    contents: Contents,
+    fonts: mut Fonts,
+    made: BoxId,
+) {
+    let node: dom::NodeId = t.boxes[usize(made)].node
+    let is_progress: bool = d.is_html(node, names::PROGRESS)
+    let outer: css::PseudoElement
+    let inner: css::PseudoElement
+    if is_progress {
+        outer = css::PseudoElement.ProgressInner
+        inner = css::PseudoElement.ProgressBar
+    } else {
+        outer = css::PseudoElement.MeterInner
+        inner = css::PseudoElement.MeterBar
+    }
+    let frame: BoxId = t->build_part(source, mut fonts, made, made, outer, Part.GaugeFrame, 0.0)
+    if frame == 0 {
+        return
+    }
+    let bar: BoxId = t->build_part(source, mut fonts, made, frame, inner, Part.GaugeBar, 0.0)
+    if bar != 0 {
+        let gauge: Gauge = gauge_of(d, contents, node)
+        t->build_part(source, mut fonts, made, bar, gauge.which, Part.GaugeValue, f32(gauge.share))
+        t->finish_children_of(bar)
+    }
+    t->finish_children_of(frame)
+    t->finish_children_of(made)
+}
+
+// How much the arrows add to a number field that is as wide as its longest value:
+// `TextFieldIntrinsicInlineSize`.
+fn (t: mut Tree)->spin_room(source: StyleSource, fonts: mut Fonts, made: BoxId, width: i32) i32 {
+    let node: dom::NodeId = t.boxes[usize(made)].node
+    let id: css::StyleId = part_id(source, node, css::PseudoElement.SpinButton)
+    if id == 0 {
+        return lu(SPIN_WIDTH * t.style(made).zoom)
+    }
+    let style: u32 = t->part_style(
+        id,
+        source,
+        mut fonts,
+        made,
+        made,
+        css::PseudoElement.SpinButton,
+        0.0,
+    )
+    let s: BoxStyle = t.styles[usize(style)]
+    if s.display == css::Display.None {
+        return 0
+    }
+    let start: usize = physical_side(s.wd, INLINE_START)
+    let end: usize = physical_side(s.wd, INLINE_END)
+    var room: i32 = (
+        s.border[start]
+        + s.border[end]
+        + t.resolve(s.padding[start], 0)
+        + t.resolve(s.padding[end], 0)
+    )
+    let size: Len = s.inline_size(s.wd)
+    if size.kind == LenKind.Px {
+        room += size.n
+    } else if size.kind == LenKind.Percent && size.v != 100.0 {
+        room += i32(f64(width + room) * f64(size.v) / (100.0 - f64(size.v)))
+    }
+    return room
+}
+
+// Gives the parts of a control the styles they have now. False when its boxes have to be made
+// again.
+fn (t: mut Tree)->renew_parts(
+    d: dom::Dom,
+    source: StyleSource,
+    contents: Contents,
+    fonts: mut Fonts,
+    node: dom::NodeId,
+    r: mut Renewal,
+) bool {
+    let top: BoxId = t.box_of(node)
+    let name: dom::Atom = d.node(node).name
+    if top == 0 || (name != names::INPUT && name != names::PROGRESS && name != names::METER) {
+        return false
+    }
+    if t.parts_left_out.contains(top) {
+        // Some may be shown now.
+        return false
+    }
+    let others: [2]Pseudo = [Pseudo.Placeholder, Pseudo.FileButton]
+    for which in others {
+        let made: BoxId = t.pseudo_box(node, which)
+        let id: css::StyleId = source.pseudo_of(node, which)
+        if made == 0 {
+            if id != 0 && (d.attribute(node, names::PLACEHOLDER) ?? "") != "" {
+                return false
+            }
+        } else if (
+            id == 0 || t->style_index_of(id, source, mut fonts) != t.boxes[usize(made)].style
+        ) {
+            return false
+        }
+    }
+    var shown = List<BoxId>.new()
+    t.list_control_parts(top, mut shown)
+    if shown.len() == 0 {
+        for which in OUTERMOST_PARTS {
+            if part_id(source, node, which) != 0 {
+                return false
+            }
+        }
+        return true
+    }
+    for b in shown {
+        let which: css::PseudoElement = t.control_parts.at(b)
+        let id: css::StyleId = part_id(source, node, which)
+        if id == 0 {
+            return false
+        }
+        let length: f32
+        if t.part(b) == Part.GaugeValue {
+            let gauge: Gauge = gauge_of(d, contents, node)
+            if gauge.which != which {
+                return false
+            }
+            length = f32(gauge.share)
+        } else if which == css::PseudoElement.DatetimeEdit {
+            length = t.style(b).size[text_axis(t.style(b).wd)].v
+        } else {
+            length = 0.0
+        }
+        let style: u32 = t->part_style(id, source, mut fonts, top, t.parent(b), which, length)
+        if !t->change_style(source, b, style, true, mut r) {
+            return false
+        }
+    }
+    return true
+}
+
+const OUTERMOST_PARTS: [6]css::PseudoElement = [
+    css::PseudoElement.SliderContainer,
+    css::PseudoElement.FieldContainer,
+    css::PseudoElement.DatetimeEdit,
+    css::PseudoElement.ColorSwatchWrapper,
+    css::PseudoElement.ProgressInner,
+    css::PseudoElement.MeterInner,
+]
+
+fn (t: Tree).list_control_parts(b: BoxId, out: mut List<BoxId>) {
+    var c: BoxId = t.first(b)
+    for c != 0 {
+        if t.control_parts.contains(c) {
+            out->push(c)
+        }
+        t.list_control_parts(c, mut out)
+        c = t.next(c)
+    }
+}

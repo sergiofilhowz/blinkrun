@@ -1,0 +1,74 @@
+import jsvm
+import net::fetch
+import net::headers
+import std
+import std::testing
+
+// A video of another origin, whose answer is opaque. `media` is what net finds in it, null when
+// nobody says.
+fn (s: mut Stage)->foreign_video(media: ?fetch::Media, io: std::Io) jsvm::Value {
+    let film: String!std::IoError = media_text("v.webm", io)
+    if film.error != null {
+        panic("no v.webm")
+    }
+    let video: jsvm::Value = s->element("video")
+    s->set(video, "src", "http://files.test/v.webm")
+    s->run_all()
+    let asked: List<FetchRequest> = s->asked()
+    testing::expect(asked.len() == 1)
+    testing::expect(asked[0].ask.headers.get("range") == "bytes=0-")
+    let id: u32 = asked[0].id
+    if media != null {
+        s.tab->finish(IoEvent.Media{ id: id, media: media })
+    }
+    var answer: fetch::Answer = local_answer(asked[0].ask.url, headers::Headers.new())
+    answer.kind = fetch::Kind.Opaque
+    answer.status = 0
+    s.tab->finish(IoEvent.Head{ id: id, answer: own answer })
+    s.tab->finish(IoEvent.Body{ id: id, bytes: List<u8>.from(film.bytes()) })
+    s->ends(id)
+    s->pass(50.0)
+    return video
+}
+
+fn (s: mut Stage)->end_of_seekable(video: jsvm::Value) String {
+    let seekable: jsvm::Value = s->get(video, "seekable")
+    let end: jsvm::Value = s->call(seekable, "end", [jsvm::Value.int(0)])
+    return s->show(end)
+}
+
+// A click on the bar of a player, whose files are elsewhere.
+test "a seek in a paused video of another origin" (io: std::Io) {
+    var s = Stage.at("http://a.test/")
+    let video: jsvm::Value = s->foreign_video(null, io)
+    testing::expect(s->shown(video, "readyState") == "4")
+    testing::expect(s->end_of_seekable(video) == "2.006")
+    for kind in ["seeking", "timeupdate", "seeked", "canplay"] {
+        s->listen(video, kind)
+    }
+    s->set(video, "currentTime", "1")
+    testing::expect(s->shown(video, "currentTime") == "1")
+    testing::expect(s->shown(video, "seeking") == "true")
+    s->pass(50.0)
+    var told = ""
+    for event in s->heard() {
+        told->append("${s->shown(event, "type")} ")
+    }
+    testing::expect(told == "seeking timeupdate seeked canplay ")
+    testing::expect(s->shown(video, "currentTime") == "1")
+    testing::expect(s->shown(video, "seeking") == "false")
+}
+
+test "what the server of a video takes, though its answer is hidden" (io: std::Io) {
+    var s = Stage.at("http://a.test/")
+    let parts: jsvm::Value = s->foreign_video(fetch::Media.Parts, io)
+    testing::expect(s->end_of_seekable(parts) == "2.006")
+    let whole: jsvm::Value = s->foreign_video(fetch::Media.Whole, io)
+    testing::expect(s->end_of_seekable(whole) == "0")
+    s->set(whole, "currentTime", "1")
+    testing::expect(s->shown(whole, "currentTime") == "0")
+    let unusable: jsvm::Value = s->foreign_video(fetch::Media.Unusable, io)
+    let error: jsvm::Value = s->get(unusable, "error")
+    testing::expect(s->shown(error, "code") == "4")
+    testing::expect(s->shown(unusable, "readyState") == "0")
+}

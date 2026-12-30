@@ -1,0 +1,419 @@
+// Plays the jobs of `tools/check_fetch.py` (one JSON object a line on stdin) with `net::fetch`
+// against pages in memory, and writes what `tools/oracle/net_oracle.mjs` writes for them
+// with Chromium: the requests, what the page saw, the cookies.
+
+import net
+import net::chromium
+import net::cookies
+import net::fetch
+import net::headers
+import net::login
+import net::url
+import std
+import std::fs
+import std::json
+import std::serde
+import std::stdout
+import std::time
+
+fn quoted(text: String) String {
+    let written: String!serde::SerializeError = json::serialize(text)
+    if written.error != null {
+        return "\"?\""
+    }
+    return written
+}
+
+fn text_of(v: json::Value, key: String) String {
+    let item: ?json::Value = v.get(key)
+    if item == null {
+        return ""
+    }
+    return (item.text() ?? "").clone()
+}
+
+fn number_of(v: json::Value, key: String, other: f64) f64 {
+    let item: ?json::Value = v.get(key)
+    if item == null {
+        return other
+    }
+    return f64.parse(item.number() ?? "") ?? other
+}
+
+fn pairs_of(v: json::Value, key: String) headers::Headers {
+    var out: headers::Headers = headers::Headers.new()
+    let list: ?json::Value = v.get(key)
+    if list == null {
+        return out
+    }
+    var i: usize = 0
+    for let pair = list.item(i) {
+        i += 1
+        let name: ?json::Value = pair.item(0)
+        let value: ?json::Value = pair.item(1)
+        if name != null && value != null {
+            out->add(name.text() ?? "", value.text() ?? "")
+        }
+    }
+    return out
+}
+
+struct World {
+    session: fetch::Session,
+    hits: Map<String, u32>,
+    now: f64,
+    requests: String,
+    seen: String,
+    errors: String,
+}
+
+struct Reply {
+    status: u16,
+    headers: headers::Headers,
+    body: String,
+}
+
+fn (w: mut World)->serve(pages: json::Value, request: net::Request) Reply {
+    let address: String = request.url.without_fragment().clone()
+    if w.requests.len() > 0 {
+        w.requests->push(',')
+    }
+    var list = ""
+    for i in 0..<request.headers.len() {
+        if i > 0 {
+            list->push(',')
+        }
+        list->append("[${quoted(request.headers.name(i))},${quoted(request.headers.value(i))}]")
+    }
+    var body = ""
+    for part in request.body {
+        match part {
+            net::BodyPart.Bytes => body->append(String.over(part.bytes))
+            net::BodyPart.File => {}
+        }
+    }
+    w.requests->append(
+        "{\"url\":${quoted(address)},\"method\":${quoted(request.method)},\"headers\":[${list}],\"body\":${quoted(body)}}",
+    )
+    var page: ?json::Value = pages.get(address).clone()
+    var name: String = address.clone()
+    let cut: ?std::Cut = address.cut("?")
+    if page == null && cut != null {
+        name = cut.before.clone()
+        page = pages.get(name).clone()
+    }
+    if page == null {
+        name = "${request.url.origin().serialize()}/*"
+        page = pages.get(name).clone()
+    }
+    if page == null {
+        var none: headers::Headers = headers::Headers.new()
+        none->add("Content-Length", "0")
+        return Reply{ status: 404, headers: own none, body: "" }
+    }
+    let count: u32 = (w.hits.get(name) ?? 0) + 1
+    w.hits->put(own name, count)
+    var status: u16 = u16(u32(number_of(page, "status", 200.0)))
+    var out: headers::Headers = pairs_of(page, "headers")
+    if !out.has("content-type") {
+        var typed: headers::Headers = headers::Headers.new()
+        typed->add("Content-Type", "text/html; charset=utf-8")
+        for i in 0..<out.len() {
+            typed->add(out.name(i), out.value(i))
+        }
+        out = own typed
+    }
+    var text: String = text_of(page, "body").replace_all("{n}", "${count}")
+    let etag: ?String = out.first("etag")
+    if etag != null && request.headers.first("if-none-match") == etag {
+        status = 304
+        text = ""
+    }
+    if status == 401 && (request.headers.first("authorization") ?? "") == text_of(page, "login") {
+        status = 200
+    }
+    if status != 304 && status != 204 {
+        out->add("Content-Length", "${text.len()}")
+    }
+    if request.method == "HEAD" || status == 204 {
+        text = ""
+    }
+    return Reply{ status: status, headers: own out, body: own text }
+}
+
+fn note(out: mut String, text: String) {
+    if out.len() > 0 {
+        out->push(',')
+    }
+    out->append(text)
+}
+
+// Runs one request to its end. Gives the address of what came, null when nothing did.
+fn (w: mut World)->run(pages: json::Value, f: mut fetch::Fetch) ?url::Url {
+    var step: fetch::Step = w.session->begin(mut f, w.now)
+    for {
+        match step {
+            fetch::Step.Send => {
+                let reply: Reply = w->serve(pages, step.request)
+                step = w.session->answered(mut f, reply.status, "OK", reply.headers.clone(), w.now)
+                w.session->received(mut f, reply.body.bytes(), true)
+                match step {
+                    fetch::Step.Answer => {
+                        if step.answer.body == null {
+                            step.answer.body = List<u8>.from(reply.body.bytes())
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            fetch::Step.Answer => {
+                var body = ""
+                if step.answer.body != null {
+                    body->append(String.over(step.answer.body))
+                }
+                let is_hidden: bool = (
+                    step.answer.kind == fetch::Kind.Opaque
+                    || step.answer.kind == fetch::Kind.OpaqueRedirect
+                )
+                if is_hidden {
+                    body = ""
+                }
+                var list = ""
+                for h in step.answer.headers.sorted_and_combined() {
+                    note(mut list, "[${quoted(h.name)},${quoted(h.value)}]")
+                }
+                var address: String = step.answer.url.without_fragment().clone()
+                if step.answer.kind == fetch::Kind.Opaque {
+                    address = ""
+                }
+                note(
+                    mut w.seen,
+                    "{\"type\":${quoted(step.answer.kind.name())},\"status\":${step.answer.status},\"url\":${quoted(address)},\"redirected\":${step.answer.is_redirected && !is_hidden},\"headers\":[${list}],\"body\":${quoted(body)}}",
+                )
+                return step.answer.url.clone()
+            }
+            fetch::Step.Fail => {
+                note(mut w.seen, "{\"error\":\"TypeError: Failed to fetch\"}")
+                if step.text.len() > 0 {
+                    note(mut w.errors, quoted(step.text))
+                }
+                return null
+            }
+            fetch::Step.Elsewhere => return null
+        }
+    }
+}
+
+fn navigation(address: String, from: ?url::Url, method: String) ?chromium::Ask {
+    let target: ?url::Url = url::Url.parse(address, from)
+    if target == null {
+        return null
+    }
+    let origin: ?url::Origin
+    if from != null {
+        origin = from.origin()
+    } else {
+        origin = null
+    }
+    return chromium::Ask{
+        url: target.clone(),
+        origin: own origin,
+        method: method.clone(),
+        headers: headers::Headers.new(),
+        has_body: false,
+        mode: chromium::Mode.Navigate,
+        destination: chromium::Destination.Document,
+        credentials: chromium::Credentials.Include,
+        cache: chromium::CacheMode.Default,
+        redirect: chromium::RedirectMode.Follow,
+        referrer: from.clone(),
+        policy: chromium::Policy.StrictOriginWhenCrossOrigin,
+        by_user: true,
+        ..
+    }
+}
+
+fn play(job: json::Value, now: f64) String {
+    var w = World{
+        session: fetch::Session.new(chromium::Identity.headless(), 1 << 26),
+        hits: Map<String, u32>.new(),
+        now: now,
+        requests: "",
+        seen: "",
+        errors: "",
+    }
+    let options: ?json::Value = job.get("options")
+    if options != null {
+        if text_of(options, "locale").len() > 0 {
+            w.session.who.languages = text_of(options, "locale")
+        }
+        if text_of(options, "userAgent").len() > 0 {
+            w.session.who->disguise(text_of(options, "userAgent"), false)
+        }
+        w.session.extra = pairs_of(job, "extra")
+    }
+    let given: ?json::Value = job.get("cookies")
+    if given != null {
+        for cookie in cookies::from_json(given) {
+            w.session.jar->put(cookie.clone(), now)
+        }
+    }
+    let visits: ?json::Value = job.get("goto")
+    let pages: ?json::Value = job.get("pages")
+    let asks: ?json::Value = job.get("asks")
+    if visits == null || pages == null || asks == null {
+        return "{}"
+    }
+    w.session.no_cache = text_of(job, "username").len() > 0
+    if w.session.no_cache {
+        w.session.login = login::Login{
+            username: text_of(job, "username"),
+            password: text_of(job, "password"),
+            ..
+        }
+    }
+    var here: ?url::Url = null
+    var site = ""
+    var i: usize = 0
+    for let visit = visits.item(i) {
+        i += 1
+        let ask: ?chromium::Ask = navigation(visit.text() ?? "", null, "GET")
+        if ask == null {
+            continue
+        }
+        site = cookies::site_of(ask.url.origin())
+        var f: fetch::Fetch = fetch::Fetch.new(ask.clone(), List<net::BodyPart>.new(), site, "")
+        here = w->run(pages, mut f)
+    }
+    if here == null {
+        return "{}"
+    }
+    w.seen = ""
+    site = cookies::site_of(here.origin())
+    i = 0
+    for let item = asks.item(i) {
+        i += 1
+        let pause: f64 = number_of(item, "wait", 0.0)
+        if pause > 0.0 {
+            w.now += pause / 1000.0
+            continue
+        }
+        let target: ?url::Url = url::Url.parse(text_of(item, "url"), here)
+        if target == null {
+            continue
+        }
+        var list: headers::Headers = pairs_of(item, "headers")
+        // An `EventSource`, as `web` asks for it.
+        let is_events: bool = item.get("events") != null
+        if is_events {
+            list->add("Accept", "text/event-stream")
+            list->add("Cache-Control", "no-cache")
+        }
+        let body: ?json::Value = item.get("body")
+        var parts = List<net::BodyPart>.new()
+        if body != null {
+            parts->push(net::BodyPart.Bytes{ bytes: List<u8>.from((body.text() ?? "").bytes()) })
+            if !list.has("content-type") {
+                list->add("Content-Type", "text/plain;charset=UTF-8")
+            }
+        }
+        var method: String = text_of(item, "method")
+        if method.len() == 0 {
+            method = "GET"
+        }
+        let ask = chromium::Ask{
+            url: target.clone(),
+            origin: here.origin(),
+            method: method.clone(),
+            headers: own list,
+            has_body: body != null || method == "POST",
+            mode: chromium::Mode.of(text_of(item, "mode")),
+            destination: chromium::Destination.Empty,
+            credentials: chromium::Credentials.of(text_of(item, "credentials")),
+            cache: chromium::CacheMode.of(text_of(item, "cache")),
+            redirect: chromium::RedirectMode.of(text_of(item, "redirect")),
+            referrer: here.clone(),
+            policy: chromium::Policy.of(text_of(item, "referrerPolicy"))
+            ?? chromium::Policy.StrictOriginWhenCrossOrigin,
+            no_preflight: is_events,
+            ..
+        }
+        let initiator: String
+        if is_events {
+            initiator = "resource"
+        } else {
+            initiator = "fetch"
+        }
+        let before: String = w.seen.clone()
+        var f: fetch::Fetch = fetch::Fetch.new(own ask, own parts, site, initiator)
+        w->run(pages, mut f)
+        if is_events {
+            w.seen = own before
+        }
+    }
+    let sockets: ?json::Value = job.get("sockets")
+    i = 0
+    if sockets != null {
+        for let item = sockets.item(i) {
+            i += 1
+            let target: ?url::Url = url::Url.parse(text_of(item, "url"), here)
+            if target == null {
+                continue
+            }
+            var names = List<String>.new()
+            for name in text_of(item, "protocols").split(" ") {
+                if name.len() > 0 {
+                    names->push(name.clone())
+                }
+            }
+            let request: net::Request = w.session->socket_request(
+                target,
+                here.origin(),
+                names,
+                site,
+                false,
+                w.now,
+            )
+            let reply: Reply = w->serve(pages, request)
+            w.session->socket_opened(target, here.origin(), site, false, reply.headers, w.now)
+        }
+    }
+    let seen: String = w.seen.clone()
+    let then: ?json::Value = job.get("leave")
+    if then != null {
+        let ask: ?chromium::Ask = navigation(text_of(then, "url"), here, "GET")
+        if ask != null {
+            var left: chromium::Ask = ask.clone()
+            left.policy = chromium::Policy.of(text_of(then, "referrerPolicy")) ?? left.policy
+            var parts = List<net::BodyPart>.new()
+            if text_of(then, "method") == "POST" {
+                left.method = "POST"
+                left.has_body = true
+                left.headers->add("Content-Type", "application/x-www-form-urlencoded")
+                parts->push(net::BodyPart.Bytes{ bytes: List<u8>.from("a=b".bytes()) })
+            }
+            var f: fetch::Fetch = fetch::Fetch.new(
+                own left,
+                own parts,
+                cookies::site_of(ask.url.origin()),
+                "",
+            )
+            w->run(pages, mut f)
+        }
+    }
+    return "{\"requests\":[${w.requests}],\"evals\":[[${seen}]],\"errors\":[${w.errors}],\"cookies\":${cookies::to_json(w.session.jar.list([], w.now))}}"
+}
+
+fn main(io: std::Io) !std::IoError {
+    var input: fs::FileReader = fs::FileReader.stdin(io)
+    let text: String = try input->read_all(1 << 28, io)
+    let now: f64 = f64(time::now(io).unix_seconds())
+    for line in text.lines() {
+        let job: json::Value!serde::DocumentError = json::deserialize<json::Value>(line.clone())
+        if job.error != null {
+            try stdout::print("{}\n", io)
+            continue
+        }
+        try stdout::print("${play(job, now)}\n", io)
+    }
+}

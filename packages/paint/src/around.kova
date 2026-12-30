@@ -1,0 +1,151 @@
+// Clips around a layer. Within a layer a clip has soft edges like all that is painted; a layer as a
+// whole is cut when the layers are put together, and then only at whole px, but for the corners of
+// a rounded clip.
+
+import gfx
+import gfx::raster
+import std::math
+
+// How a clip cuts: with soft edges, within a layer
+const SOFT: u32 = 0
+// a surface in one piece
+const IN_ONE: u32 = 1
+// or, for this and above, a layer in its tiles
+const IN_TILES: u32 = 2
+
+// What the clips around an effect cut, or those around the chunk at hand for 0: the picture of the
+// effect is one piece, a layer comes in tiles.
+fn (p: Player).cut_by(l: DisplayList, effect: u32) u32 {
+    let around: u32 = p.surfaces[p.layer]
+    if effect != 0 && l.effect_is_under(effect, around) && !l.effects[usize(effect)].folds {
+        return IN_ONE
+    }
+    return IN_TILES + u32(p.layer)
+}
+
+// `by` when the clip lies around the layer at hand and that shows, else `SOFT`.
+fn (p: Player).way_of(l: DisplayList, clip: u32, by: u32) u32 {
+    let c: ClipNode = l.clips[usize(clip)]
+    match c.kind {
+        ClipKind.Path, ClipKind.PathEvenOdd, ClipKind.Hard => return SOFT
+        _ => {}
+    }
+    if !l.clip_is_under(clip, p.homes[p.layer]) {
+        return SOFT
+    }
+    let m: raster::Matrix = p.matrices[usize(c.transform)] ?? p.view
+    if m.b != 0.0 || m.c != 0.0 || m.a <= 0.0 || m.d <= 0.0 {
+        return SOFT
+    }
+    let r: raster::Rect = c.rect.mapped(m)
+    if c.kind == ClipKind.Rect && r == whole_px(r) {
+        return SOFT
+    }
+    return by
+}
+
+// `ToEnclosingClipRect`: all px that are touched by more than a slip of the numbers.
+fn px_around(r: raster::Rect) raster::Rect {
+    let slip: f32 = 0.001
+    return raster::Rect{
+        left: math::floor(r.left + slip),
+        top: math::floor(r.top + slip),
+        right: math::ceil(r.right - slip),
+        bottom: math::ceil(r.bottom - slip),
+    }
+}
+
+fn shape_in(shape: raster::RoundRect, m: raster::Matrix) raster::RoundRect {
+    var out: raster::RoundRect = shape
+    out.rect = shape.rect.mapped(m)
+    for i in 0..<4 {
+        out.x[i] = shape.x[i] * m.a
+        out.y[i] = shape.y[i] * m.d
+    }
+    return out
+}
+
+// The px that each tile shows of `box`.
+fn (p: Player).cells(box: raster::Rect, way: u32) List<raster::Rect> {
+    var out = List<raster::Rect>.new()
+    let grid: gfx::TileGrid
+    if way >= IN_TILES {
+        grid = p.grids[usize(way - IN_TILES)]
+    } else {
+        grid = gfx::TileGrid{ step: 0, left: 0, top: 0, right: 0, bottom: 0 }
+    }
+    for y in cuts_of(0, f32(grid.bottom - grid.top), grid.step) {
+        for x in cuts_of(0, f32(grid.right - grid.left), grid.step) {
+            let cell: raster::Rect
+            if grid.step > 0 {
+                let tile = raster::Rect{
+                    left: x.from + f32(grid.left),
+                    top: y.from + f32(grid.top),
+                    right: x.to + f32(grid.left),
+                    bottom: y.to + f32(grid.top),
+                }
+                cell = tile.intersect(box)
+            } else {
+                cell = box
+            }
+            if !cell.is_empty() {
+                out->push(cell)
+            }
+        }
+    }
+    return out
+}
+
+// `ShouldApplyRoundedCorner`: whether a piece touches the box around a corner.
+fn meets_corner(shape: raster::RoundRect, piece: raster::Rect) bool {
+    let r: raster::Rect = shape.rect
+    for i in 0..<4 {
+        var corner: raster::Rect = r
+        if i == 0 || i == 3 {
+            corner.right = r.left + shape.x[i]
+        } else {
+            corner.left = r.right - shape.x[i]
+        }
+        if i < 2 {
+            corner.bottom = r.top + shape.y[i]
+        } else {
+            corner.top = r.bottom - shape.y[i]
+        }
+        if !corner.is_empty() && !corner.intersect(piece).is_empty() {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether the tiles that `box` lies in are cut like by a plain rect.
+fn (p: Player).misses_corners(shape: raster::RoundRect, box: raster::Rect, way: u32) bool {
+    let all: raster::Rect = px_around(shape.rect)
+    for cell in p.cells(all, way) {
+        if !cell.intersect(box).is_empty() && meets_corner(shape, cell) {
+            return false
+        }
+    }
+    return true
+}
+
+// The tiles along the sides of a rounded clip that none of its corners touch: all of their px are
+// left.
+fn (p: Player).whole_tiles(shape: raster::RoundRect, way: u32) List<raster::Region> {
+    let all: raster::Rect = px_around(shape.rect)
+    let inner: raster::Rect = within_px(shape.rect)
+    var out = List<raster::Region>.new()
+    for cell in p.cells(all, way) {
+        if cell != cell.intersect(inner) && !meets_corner(shape, cell) {
+            out->push(
+                raster::Region{
+                    left: i32(cell.left),
+                    top: i32(cell.top),
+                    right: i32(cell.right),
+                    bottom: i32(cell.bottom),
+                },
+            )
+        }
+    }
+    return out
+}

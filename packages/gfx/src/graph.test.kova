@@ -1,0 +1,313 @@
+// Filters that feed each other. The numbers are of screenshots of the same SVG filters.
+
+import gfx::raster
+import std::testing
+
+// A square of 20 px at (10, 10), 200 80 40 at 0.6, on white.
+fn through_graph(nodes: own List<FilterNode>) Painter {
+    var p: Painter = page_of(40, 40)
+    var filters = List<Filter>.new()
+    let square: raster::Rect = area(10.0, 10.0, 20.0, 20.0)
+    filters->push(Filter.Graph{ nodes: own nodes, bounds: square })
+    p->begin_layer(square, LayerOptions{ filters: own filters, .. })
+    p->fill_rect(square, ink(0xC85028, 0.6))
+    p->restore()
+    return p
+}
+
+fn FilterNode.over_all(does: own Primitive, linear: bool, inputs: []FilterInput) FilterNode {
+    return FilterNode{
+        does: own does,
+        inputs: List<FilterInput>.from(inputs),
+        region: area(0.0, 0.0, 40.0, 40.0),
+        linear: linear,
+    }
+}
+
+fn part_at(index: u32) FilterInput {
+    return FilterInput.Node{ at: index }
+}
+
+fn (p: Painter).expect_rgb(x: usize, y: usize, wanted: u32) {
+    let seen: u32 = p.target.pixels[y * 40 + x]
+    testing::expect((((seen & 0xFF) << 16) | (seen & 0xFF00) | ((seen >> 16) & 0xFF)) == wanted)
+}
+
+fn blue_flood() Primitive {
+    return Primitive.Flood{ color: tone(0x143CA0, 0.5) }
+}
+
+test "a shadow made of its parts" {
+    var black: [20]f32 = [20]f32.filled(0.0)
+    black[18] = 1.0
+    var alpha = List<Filter>.new()
+    alpha->push(Filter.Matrix{ m: black })
+    var nodes = List<FilterNode>.new()
+    nodes->push(
+        FilterNode.over_all(Primitive.Plain{ filters: own alpha }, false, [FilterInput.Source]),
+    )
+    nodes->push(FilterNode.over_all(Primitive.Offset{ dx: 6.0, dy: 4.0 }, false, [part_at(0)]))
+    nodes->push(FilterNode.over_all(blue_flood(), false, []))
+    nodes->push(
+        FilterNode.over_all(
+            Primitive.Blend{ mode: Blend.SourceIn },
+            false,
+            [part_at(2), part_at(1)],
+        ),
+    )
+    nodes->push(FilterNode.over_all(Primitive.Merge, false, [part_at(3), FilterInput.Source]))
+    let p: Painter = through_graph(own nodes)
+    p.expect_rgb(5, 5, 0xFFFFFF)
+    p.expect_rgb(12, 12, 0xDE967E)
+    p.expect_rgb(20, 20, 0xC27F73)
+    p.expect_rgb(32, 32, 0xB9C5E3)
+    p.expect_rgb(37, 37, 0xFFFFFF)
+}
+
+test "a blend in linear light fills the region" {
+    var nodes = List<FilterNode>.new()
+    nodes->push(FilterNode.over_all(blue_flood(), true, []))
+    nodes->push(
+        FilterNode.over_all(
+            Primitive.Blend{ mode: Blend.Multiply },
+            true,
+            [FilterInput.Source, part_at(0)],
+        ),
+    )
+    let p: Painter = through_graph(own nodes)
+    p.expect_rgb(0, 0, 0x8A9ECF)
+    p.expect_rgb(20, 20, 0x9A627A)
+    p.expect_rgb(39, 39, 0x8A9ECF)
+}
+
+test "arithmetic on premultiplied colours" {
+    var nodes = List<FilterNode>.new()
+    nodes->push(FilterNode.over_all(blue_flood(), false, []))
+    nodes->push(
+        FilterNode.over_all(
+            Primitive.Arithmetic{ k: [0.5, 0.25, 0.5, 0.1] },
+            false,
+            [FilterInput.Source, part_at(0)],
+        ),
+    )
+    let p: Painter = through_graph(own nodes)
+    p.expect_rgb(5, 5, 0xC4CEE8)
+    p.expect_rgb(20, 20, 0x9890A4)
+}
+
+// The first leaves colours without any alpha, which the second still counts in.
+test "from one arithmetic to the next colours may be brighter than their alpha" {
+    var nodes = List<FilterNode>.new()
+    let twice: [2]FilterInput = [FilterInput.Source, FilterInput.Source]
+    nodes->push(FilterNode.over_all(Primitive.Arithmetic{ k: [-0.5, 0.0, 0.0, 0.1] }, false, twice))
+    nodes->push(
+        FilterNode.over_all(
+            Primitive.Arithmetic{ k: [0.0, 1.0, 0.5, 0.0] },
+            false,
+            [part_at(0), FilterInput.Source],
+        ),
+    )
+    let p: Painter = through_graph(own nodes)
+    p.expect_rgb(20, 20, 0xEFE0D7)
+}
+
+// It takes the nearest px, and only the edge of the picture is smooth.
+test "an offset by parts of a px" {
+    var nodes = List<FilterNode>.new()
+    nodes->push(
+        FilterNode.over_all(Primitive.Offset{ dx: 4.25, dy: -2.5 }, false, [FilterInput.Source]),
+    )
+    let p: Painter = through_graph(own nodes)
+    let across: [5]usize = [13, 14, 15, 33, 34]
+    let reds: [5]u32 = [255, 230, 222, 222, 255]
+    let down: [5]usize = [7, 8, 26, 27, 28]
+    let below: [5]u32 = [255, 222, 222, 238, 255]
+    for i in 0..<5 {
+        testing::expect(p.red_at(across[i], 15) == reds[i])
+        testing::expect(p.red_at(20, down[i]) == below[i])
+    }
+}
+
+test "shapes grow and shrink" {
+    for grows in [true, false] {
+        var nodes = List<FilterNode>.new()
+        let does = Primitive.Morphology{ x: 3.0, y: 2.0, grows: grows }
+        nodes->push(FilterNode.over_all(own does, false, [FilterInput.Source]))
+        let p: Painter = through_graph(own nodes)
+        let left: usize
+        let top: usize
+        if grows {
+            left = 7
+            top = 8
+        } else {
+            left = 13
+            top = 12
+        }
+        for i in 0..<40 {
+            testing::expect((p.red_at(i, 20) == 222) == (i >= left && i < 40 - left))
+            testing::expect((p.red_at(20, i) == 222) == (i >= top && i < 40 - top))
+        }
+    }
+}
+
+// Of a subregion from 8.5 to 18.5 the px from 9 to 18 are repeated, of which the first is empty.
+test "tiles are of whole px" {
+    var nodes = List<FilterNode>.new()
+    let part: raster::Rect = area(8.5, 8.0, 10.0, 10.0)
+    nodes->push(
+        FilterNode.over_all(Primitive.Offset{ dx: 0.0, dy: 0.0 }, false, [FilterInput.Source]),
+    )
+    nodes[0].region = part
+    nodes->push(FilterNode.over_all(Primitive.Tile{ part: part }, false, [part_at(0)]))
+    let p: Painter = through_graph(own nodes)
+    for i in 0..<40 {
+        testing::expect((p.red_at(i, 15) == 255) == (i % 9 == 0))
+        testing::expect((p.red_at(20, i) == 255) == (i % 10 >= 8))
+    }
+}
+
+test "inputs that aren't there are nothing, and so is a graph without parts" {
+    var nodes = List<FilterNode>.new()
+    nodes->push(
+        FilterNode.over_all(Primitive.Merge, false, [part_at(3), FilterInput.Source, part_at(0)]),
+    )
+    let p: Painter = through_graph(own nodes)
+    p.expect_rgb(20, 20, 0xDE967E)
+    var alone = List<FilterNode>.new()
+    alone->push(FilterNode.over_all(Primitive.Blend{ mode: Blend.SourceOver }, false, []))
+    let q: Painter = through_graph(own alone)
+    q.expect_rgb(20, 20, 0xFFFFFF)
+    let r: Painter = through_graph(List<FilterNode>.new())
+    r.expect_rgb(20, 20, 0xDE967E)
+}
+
+// Half round ends leave a trace of ink a px beyond the box, which this matrix makes black. It is
+// cut where the layer ends: at the box to the left, but to the right the layer is as large as the
+// copy below it needs. A flood of nothing doesn't count.
+test "a layer is as large as what is in it and what comes out of it" {
+    var black: [20]f32 = [20]f32.filled(0.0)
+    black[18] = 127.0
+    var alpha = List<Filter>.new()
+    alpha->push(Filter.Matrix{ m: black })
+    let whole: raster::Rect = area(0.0, 0.0, 160.0, 160.0)
+    var nodes = List<FilterNode>.new()
+    nodes->push(
+        FilterNode.over_all(Primitive.Plain{ filters: own alpha }, false, [FilterInput.Source]),
+    )
+    nodes->push(FilterNode.over_all(Primitive.Offset{ dx: 10.0, dy: 50.0 }, false, [part_at(0)]))
+    nodes->push(FilterNode.over_all(Primitive.Flood{ color: tone(0, 0.0) }, false, []))
+    nodes->push(FilterNode.over_all(Primitive.Merge, false, [part_at(2), part_at(1), part_at(0)]))
+    for i in 0..<nodes.len() {
+        nodes[i].region = whole
+    }
+    var p: Painter = page_of(160, 160)
+    let box: raster::Rect = area(23.0, 43.0, 74.0, 39.0)
+    var filters = List<Filter>.new()
+    filters->push(Filter.Graph{ nodes: own nodes, bounds: box })
+    p->begin_layer(box, LayerOptions{ filters: own filters, .. })
+    p->fill_round_rect(raster::RoundRect.even(box, 19.5), ink(0x000000, 1.0))
+    p->restore()
+    testing::expect(p.red_at(22, 62) == 255)
+    testing::expect(p.red_at(97, 62) == 0)
+    testing::expect(p.red_at(107, 112) == 0)
+}
+
+// Two black boxes, each with its own graph: a plain one, and one that goes on over the end of a
+// tile at 254.
+fn boxes_through(nodes: []FilterNode) Painter {
+    var p = Painter.new(160, 320)
+    p->set_tiles(254)
+    p->fill_rect(area(0.0, 0.0, 160.0, 320.0), ink(0xFFFFFF, 1.0))
+    for k in 0..<2 {
+        let top: f32 = 160.0 * f32(k)
+        p->save()
+        p->clip_rect(area(0.0, top, 160.0, 160.0), true)
+        p->transform(raster::Matrix.translation(0.0, top))
+        let box: raster::Rect = area(20.0, 20.0, 40.0, 120.0)
+        var filters = List<Filter>.new()
+        filters->push(Filter.Graph{ nodes: nodes.clone(), bounds: box })
+        p->begin_layer(box, LayerOptions{ filters: own filters, .. })
+        p->fill_rect(box, ink(0x000000, 1.0))
+        p->restore()
+        p->restore()
+    }
+    return p
+}
+
+// Taken off the box, the copy leaves a row at the top of it: a whole one where the copy's px are
+// looked up, half a one where the copy is drawn.
+test "a copy moved by parts of a px has smooth edges where something cuts it" {
+    let whole: raster::Rect = area(0.0, 0.0, 160.0, 160.0)
+    var nodes = List<FilterNode>.new()
+    nodes->push(
+        FilterNode.over_all(Primitive.Offset{ dx: 1.0, dy: 0.5 }, false, [FilterInput.Source]),
+    )
+    nodes->push(
+        FilterNode.over_all(
+            Primitive.Arithmetic{ k: [0.0, -1.0, 1.0, 0.0] },
+            false,
+            [part_at(0), FilterInput.Source],
+        ),
+    )
+    nodes[0].region = whole
+    nodes[1].region = whole
+    let p: Painter = boxes_through(nodes)
+    testing::expect(p.red_at(30, 20) == 0 && p.red_at(30, 180) == 128)
+    nodes[1] = FilterNode{
+        does: Primitive.Blend{ mode: Blend.SourceOut },
+        inputs: List<FilterInput>.from([FilterInput.Source, part_at(0)]),
+        region: whole,
+        linear: false,
+    }
+    // Here nothing is asked of the copy outside of the box.
+    let q: Painter = boxes_through(nodes)
+    testing::expect(q.red_at(30, 20) == 128 && q.red_at(30, 180) == 128)
+    testing::expect(q.red_at(30, 21) == 255 && q.red_at(30, 140) == 255)
+}
+
+test "an edge is smoothed after its px have got their colours" {
+    var black: [20]f32 = [20]f32.filled(0.0)
+    black[18] = 127.0
+    var alpha = List<Filter>.new()
+    alpha->push(Filter.Matrix{ m: black })
+    let whole: raster::Rect = area(0.0, 0.0, 160.0, 160.0)
+    var nodes = List<FilterNode>.new()
+    nodes->push(
+        FilterNode.over_all(Primitive.Plain{ filters: own alpha }, false, [FilterInput.Source]),
+    )
+    nodes->push(FilterNode.over_all(Primitive.Offset{ dx: 1.0, dy: 0.5 }, false, [part_at(0)]))
+    nodes[0].region = whole
+    nodes[1].region = whole
+    let p: Painter = boxes_through(nodes)
+    testing::expect(p.red_at(30, 19) == 255 && p.red_at(30, 20) == 127 && p.red_at(30, 21) == 0)
+}
+
+// A blur looks 3 px further, but the copy it takes was moved away from the end it looks beyond.
+test "how far a graph looks is counted along each way through it" {
+    var soft = List<Filter>.new()
+    soft->push(Filter.Blur{ x: 1.0, y: 1.0 })
+    var nodes = List<FilterNode>.new()
+    nodes->push(
+        FilterNode.over_all(Primitive.Offset{ dx: 2.0, dy: -5.0 }, false, [FilterInput.Source]),
+    )
+    nodes->push(FilterNode.over_all(Primitive.Plain{ filters: own soft }, false, [part_at(0)]))
+    testing::expect(lead_through(nodes, raster::IDENTITY, 1.0) == [5, -2])
+    testing::expect(lead_through(nodes, raster::IDENTITY, -1.0) == [1, 8])
+    // The source as it is counts too.
+    nodes->push(FilterNode.over_all(Primitive.Merge, false, [part_at(1), FilterInput.Source]))
+    testing::expect(lead_through(nodes, raster::IDENTITY, 1.0) == [5, 0])
+    testing::expect(lead_through(nodes, raster::IDENTITY, -1.0) == [1, 8])
+}
+
+test "what a move brings from one tile into the next is there" {
+    var nodes = List<FilterNode>.new()
+    nodes->push(
+        FilterNode.over_all(Primitive.Offset{ dx: 0.0, dy: 4.0 }, false, [FilterInput.Source]),
+    )
+    nodes[0].region = area(0.0, 0.0, 160.0, 160.0)
+    let p: Painter = boxes_through(nodes)
+    testing::expect(p.red_at(30, 183) == 255 && p.red_at(30, 303) == 0 && p.red_at(30, 304) == 255)
+    for y in 184..<304 {
+        testing::expect(p.red_at(30, y) == 0)
+    }
+}

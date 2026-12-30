@@ -1,0 +1,248 @@
+import css
+import dom
+import dom::names
+import jsvm
+
+// What can be edited: `contenteditable`, `designMode`, and the elements that hold what is edited.
+
+// The word of a `contenteditable`; anything else says nothing, and the parent counts.
+fn (p: Page).own_editability(node: u32) ?String {
+    let text: ?String = p.dom.attribute(node, names::CONTENTEDITABLE)
+    if text == null {
+        return null
+    }
+    let word: String = lower_ascii(text)
+    match word {
+        "", "true" => return "true"
+        "false", "plaintext-only" => return word
+        _ => return null
+    }
+}
+
+// The parent, or the host of a shadow tree.
+fn (p: Page).outer(node: u32) u32 {
+    let it: dom::Node = p.dom.node(node)
+    if it.parent != 0 {
+        return it.parent
+    }
+    return it.host
+}
+
+// "true", "plaintext-only" or "false" for a node of whatever kind.
+fn (p: Page).editability(node: u32) String {
+    var at: u32 = node
+    for at != 0 {
+        if p.dom.is_element(at) {
+            let word: ?String = p.own_editability(at)
+            if word != null {
+                return word
+            }
+        }
+        if at == p.document {
+            if p.input.design_mode {
+                return "true"
+            }
+            return "false"
+        }
+        at = p.outer(at)
+    }
+    return "false"
+}
+
+pub fn (p: Page).is_editable(node: u32) bool {
+    return p.editability(node) != "false"
+}
+
+// Whether what is typed may have formats.
+pub fn (p: Page).is_richly_editable(node: u32) bool {
+    return p.editability(node) == "true"
+}
+
+// The topmost of editable elements, which has the focus while anything in it is edited.
+pub fn (p: Page).is_editing_host(node: u32) bool {
+    if !p.dom.is_element(node) || !p.is_editable(node) {
+        return false
+    }
+    let parent: u32 = p.outer(node)
+    return !p.dom.is_element(parent) || !p.is_editable(parent) || p.dom.is_html(node, TAG_BODY)
+}
+
+// The host of what is edited at a node, 0 when nothing is.
+pub fn (p: Page).editing_host(node: u32) u32 {
+    var at: u32 = node
+    var host: u32 = 0
+    for at != 0 && p.is_editable(at) {
+        if p.dom.is_element(at) {
+            host = at
+            if p.dom.is_html(at, TAG_BODY) {
+                break
+            }
+        }
+        at = p.outer(at)
+    }
+    return host
+}
+
+pub fn (p: Page).html_element_is_content_editable(this: dom::NodeId) bool {
+    return p.is_editable(this)
+}
+
+pub fn (p: Page).html_element_content_editable(this: dom::NodeId) String {
+    return p.own_editability(this) ?? "inherit"
+}
+
+pub fn (p: mut Page)->set_html_element_content_editable(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    value: String,
+    where: u32,
+) !jsvm::Thrown {
+    let word: String = lower_ascii(value)
+    match word {
+        "true", "false", "plaintext-only" => {
+            p.dom->set_attribute(this, names::CONTENTEDITABLE, own word)
+        }
+        "inherit" => p.dom->remove_attribute(this, names::CONTENTEDITABLE)
+        _ => {
+            let text: String = "The value provided ('${value}') is not one of 'true', 'false', 'plaintext-only', or 'inherit'."
+            return p->fail(mut vm, where, "SyntaxError", text)
+        }
+    }
+}
+
+pub fn (p: Page).document_design_mode(this: dom::NodeId) String {
+    if p.input.design_mode && this == p.document {
+        return "on"
+    }
+    return "off"
+}
+
+pub fn (p: mut Page)->set_document_design_mode(this: dom::NodeId, value: String) {
+    if this != p.document {
+        return
+    }
+    match lower_ascii(value) {
+        "on" => p.input.design_mode = true
+        "off" => p.input.design_mode = false
+        _ => {}
+    }
+}
+
+// Whether the selection lies in what an element holds.
+pub fn (p: Page).is_selection_within(node: u32) bool {
+    if !p.selection.exists() {
+        return false
+    }
+    let anchor: u32 = p.selection.anchor.node
+    let focus: u32 = p.selection.focus.node
+    return p.editing_host(anchor) == node && p.editing_host(focus) == node
+}
+
+// The first place in an editor where a caret can stand; null when Chromium finds none, behind a
+// block that can't be edited.
+pub fn (p: Page).first_place_in(node: u32) ?Position {
+    let edge = Position{ node: node, offset: 0 }
+    let first: Position = p.seen_place(edge, node)
+    if p.is_table_edge(first) {
+        return p.beside_table(first)
+    }
+    let place: Position = p.in_tree(p.before_next(first, node))
+    // What else stands on the way there.
+    var at: u32 = p.dom.node(node).first_child
+    for at != 0 && at != place.node {
+        if !p.dom.is_element(at) {
+            at = p.after_in(at, node, true)
+            continue
+        }
+        if p.dom.is_html(at, TAG_BR) || p.is_thing(at) {
+            break
+        }
+        if p.is_table_box(at) || p.dom.is_html(at, TAG_OBJECT) {
+            return p.before_node(at)
+        }
+        if p.display_of(at) == css::Display.None {
+            at = p.after_in(at, node, false)
+            continue
+        }
+        if p.is_island(at) {
+            if p.is_block(at) && p.rect(at).height > 0.0 {
+                return null
+            }
+            return Position{ node: p.dom.node(at).parent, offset: 0 }
+        }
+        if p.is_empty_box(at, node) {
+            return Position{ node: at, offset: 0 }
+        }
+        at = p.after_in(at, node, true)
+    }
+    if p.dom.is_text(place.node) && p.has_look(place.node, node) {
+        return place
+    }
+    if p.dom.is_text(place.node) {
+        // Spaces that nobody sees.
+        return edge
+    }
+    if place.node != node && !p.dom.contains(node, place.node) {
+        return edge
+    }
+    return Position{ node: place.node, offset: 0 }
+}
+
+// Whether a block has a height and nothing in it that has one: a caret stands in it.
+fn (p: Page).is_empty_box(node: u32, root: u32) bool {
+    if !p.is_block(node) || !(p.rect(node).height > 0.0) {
+        return false
+    }
+    var at: u32 = p.after_in(node, node, true)
+    for at != 0 {
+        if p.dom.is_element(at) && p.rect(at).height > 0.0 {
+            return false
+        }
+        if p.dom.is_text(at) && p.has_look(at, root) {
+            return false
+        }
+        at = p.after_in(at, node, true)
+    }
+    return true
+}
+
+// What comes after a node in the tree of `root`, 0 behind the last; without `goes_in` what is in
+// the node is left out.
+fn (p: Page).after_in(node: u32, root: u32, goes_in: bool) u32 {
+    if goes_in && p.dom.node(node).first_child != 0 {
+        return p.dom.node(node).first_child
+    }
+    var at: u32 = node
+    for at != 0 && at != root {
+        if p.dom.node(at).next != 0 {
+            return p.dom.node(at).next
+        }
+        at = p.dom.node(at).parent
+    }
+    return 0
+}
+
+// An element that a caret goes past, not into.
+pub fn (p: Page).is_atomic(node: u32) bool {
+    let it: dom::Node = p.dom.node(node)
+    if it.namespace != dom::Namespace.Html {
+        return true
+    }
+    match it.name {
+        TAG_BR,
+        TAG_IMG,
+        TAG_HR,
+        TAG_INPUT,
+        TAG_TEXTAREA,
+        TAG_SELECT,
+        TAG_BUTTON,
+        TAG_IFRAME,
+        TAG_VIDEO,
+        TAG_AUDIO,
+        TAG_CANVAS,
+        TAG_EMBED,
+        TAG_WBR => return true
+        TAG_OBJECT => return !p.shows_fallback(node) || !p.is_editable(node)
+        _ => return !p.is_editable(node)
+    }
+}

@@ -1,0 +1,476 @@
+// The WebSocket protocol (RFC 6455) apart from any connection: frames, messages, the handshake's
+// answers, and `permessage-deflate` (RFC 7692) for what comes. The peer decides about compressing
+// what it sends; this side sends everything as it is, which the extension allows.
+
+import net::headers
+import net::inflate
+import std
+import std::ascii
+import std::base64
+import std::crypto
+import std::mem
+import std::utf8
+
+pub enum Message implements std::Equality {
+    Text {
+        text: String,
+    },
+    Binary {
+        bytes: List<u8>,
+    },
+}
+
+pub fn (m: Message).len() usize {
+    match m {
+        Message.Text => return m.text.len()
+        Message.Binary => return m.bytes.len()
+    }
+}
+
+// What came, in order.
+pub enum Item implements std::Equality {
+    Message {
+        message: Message,
+    },
+    Ping {
+        bytes: List<u8>,
+    },
+    Pong,
+    // `code` is 1005 when the peer gave none.
+    Close {
+        code: u16,
+        reason: String,
+    },
+}
+
+pub enum WsError implements std::Error, std::Equality {
+    // `Incoming.trouble` says it in Chromium's words, and `code` is the status to close with.
+    Broken {
+        code: u16,
+    },
+}
+
+pub const CONTINUATION: u8 = 0
+pub const TEXT: u8 = 1
+pub const BINARY: u8 = 2
+pub const CLOSE: u8 = 8
+pub const PING: u8 = 9
+pub const PONG: u8 = 10
+
+// The value of `Sec-WebSocket-Accept` for a key.
+pub fn accept_of(key: String) String {
+    let digest: [20]u8 = crypto::sha1("${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11".bytes())
+    return base64::encode(digest)
+}
+
+// Applies the mask to bytes that begin `offset` bytes into the payload.
+fn apply_mask(bytes: mut []u8, mask: [4]u8, offset: usize) {
+    var turned = [16]u8.filled(0)
+    for i in 0..<16 {
+        turned[i] = mask[(offset + i) & 3]
+    }
+    let wide: u8x16 = u8x16.load(turned[0..])
+    var at: usize = 0
+    for at + 16 <= bytes.len() {
+        let mixed: u8x16 = u8x16.load(bytes[at..<(at + 16)]) ^ wide
+        mixed.store(mut bytes[at..<(at + 16)])
+        at += 16
+    }
+    for at < bytes.len() {
+        bytes[at] ^= turned[at & 15]
+        at += 1
+    }
+}
+
+// Appends one whole message or control frame, masked when a mask is given: a client masks, a server
+// doesn't.
+pub fn write_frame(out: mut List<u8>, opcode: u8, payload: []u8, mask: ?u32) {
+    out->push(0x80 | opcode)
+    let flag: u8
+    if mask != null {
+        flag = 0x80
+    } else {
+        flag = 0
+    }
+    let length: usize = payload.len()
+    if length < 126 {
+        out->push(flag | u8(length))
+    } else if length < 65536 {
+        out->push(flag | 126)
+        out->append(u16.to_big_endian(u16(length)))
+    } else {
+        out->push(flag | 127)
+        out->append(u64.to_big_endian(u64(length)))
+    }
+    if mask == null {
+        out->append(payload)
+        return
+    }
+    let key: [4]u8 = u32.to_big_endian(mask)
+    out->append(key)
+    let start: usize = out.len()
+    out->append(payload)
+    apply_mask(mut out[start..], key, 0)
+}
+
+pub fn write_message(out: mut List<u8>, message: Message, mask: ?u32) {
+    match message {
+        Message.Text => write_frame(mut out, TEXT, message.text.bytes(), mask)
+        Message.Binary => write_frame(mut out, BINARY, message.bytes, mask)
+    }
+}
+
+// A close frame; `code` 1005 writes one with no body.
+pub fn write_close(out: mut List<u8>, code: u16, reason: String, mask: ?u32) {
+    if code == 1005 {
+        write_frame(mut out, CLOSE, "", mask)
+        return
+    }
+    var body: List<u8> = List<u8>.from(u16.to_big_endian(code))
+    body->append(reason.bytes())
+    write_frame(mut out, CLOSE, body, mask)
+}
+
+// Puts messages together from the bytes of a connection.
+pub struct Incoming {
+    // Whether the peer is a client, whose frames are masked.
+    from_client: bool,
+    header: [14]u8,
+    have: usize,
+    // Within a payload: how much of it is still to come, and how much came.
+    in_payload: bool,
+    left: u64,
+    taken: usize,
+    opcode: u8,
+    last: bool,
+    mask: ?[4]u8,
+    // The message so far, with the opcode it began with; 0 for none.
+    kind: u8,
+    compressed: bool,
+    message: List<u8>,
+    // A control frame's payload, which may come between the frames of a message.
+    control: List<u8>,
+    inflater: ?inflate::Inflater,
+    // The peer's compressor keeps its window from message to message.
+    takeover: bool,
+    // What went wrong, as Chromium's console has it.
+    pub trouble: String,
+}
+
+pub fn Incoming.new(from_client: bool) Incoming {
+    return Incoming{
+        from_client: from_client,
+        header: [14]u8.filled(0),
+        have: 0,
+        in_payload: false,
+        left: 0,
+        taken: 0,
+        opcode: 0,
+        last: false,
+        mask: null,
+        kind: 0,
+        compressed: false,
+        message: List<u8>.new(),
+        control: List<u8>.new(),
+        inflater: null,
+        takeover: true,
+        trouble: "",
+    }
+}
+
+fn (r: mut Incoming)->broken(code: u16, text: String) WsError {
+    r.trouble = text.clone()
+    return WsError.Broken{ code: code }
+}
+
+// Appends to `out` what `bytes` complete.
+pub fn (r: mut Incoming)->push(bytes: []u8, out: mut List<Item>) !WsError {
+    var at: usize = 0
+    for {
+        if !r.in_payload {
+            for {
+                let wanted: usize = r.header_length()
+                if r.have == wanted {
+                    break
+                }
+                if at == bytes.len() {
+                    return
+                }
+                r.header[r.have] = bytes[at]
+                r.have += 1
+                at += 1
+            }
+            try r->start_frame()
+        }
+        var count: usize = bytes.len() - at
+        if u64(count) > r.left {
+            count = usize(r.left)
+        }
+        if count > 0 {
+            if r.opcode >= CLOSE {
+                let start: usize = r.control.len()
+                r.control->append(bytes[at..<(at + count)])
+                if r.mask != null {
+                    apply_mask(mut r.control[start..], r.mask, r.taken)
+                }
+            } else {
+                let start: usize = r.message.len()
+                r.message->append(bytes[at..<(at + count)])
+                if r.mask != null {
+                    apply_mask(mut r.message[start..], r.mask, r.taken)
+                }
+            }
+            at += count
+            r.left -= u64(count)
+            r.taken += count
+        }
+        if r.left > 0 {
+            return
+        }
+        r.in_payload = false
+        r.have = 0
+        try r->end_frame(mut out)
+    }
+}
+
+// How long the header is, as far as its first bytes say.
+fn (r: Incoming).header_length() usize {
+    if r.have < 2 {
+        return 2
+    }
+    var length: usize = 2
+    match r.header[1] & 0x7F {
+        126 => length += 2
+        127 => length += 8
+        _ => {}
+    }
+    if (r.header[1] & 0x80) != 0 {
+        length += 4
+    }
+    return length
+}
+
+fn (r: mut Incoming)->start_frame() !WsError {
+    let first: u8 = r.header[0]
+    let masked: bool = (r.header[1] & 0x80) != 0
+    r.last = (first & 0x80) != 0
+    r.opcode = first & 15
+    var length = u64(r.header[1] & 0x7F)
+    let next: usize
+    if length == 126 {
+        length = u64(u16.from_big_endian(r.header[2..<4]))
+        next = 4
+        if length < 126 {
+            return r->broken(1002, "Invalid frame header")
+        }
+    } else if length == 127 {
+        length = u64.from_big_endian(r.header[2..<10])
+        next = 10
+        if length < 65536 || length > 0x7FFF_FFFF_FFFF_FFFF {
+            return r->broken(1002, "Invalid frame header")
+        }
+    } else {
+        next = 2
+    }
+    r.mask = null
+    if masked {
+        r.mask = [r.header[next], r.header[next + 1], r.header[next + 2], r.header[next + 3]]
+    }
+    if masked && !r.from_client {
+        return r->broken(1002, "A server must not mask any frames that it sends to the client.")
+    }
+    if !masked && r.from_client {
+        return r->broken(1002, "A client must mask all frames that it sends to the server.")
+    }
+    let starts: bool = r.opcode == TEXT || r.opcode == BINARY
+    let squeezed: bool = (first & 0x40) != 0
+    if (first & 0x30) != 0 || (squeezed && (r.inflater == null || !starts)) {
+        return r->broken(
+            1002,
+            "One or more reserved bits are on: reserved1 = ${(first >> 6) & 1}, reserved2 = ${(first >> 5) & 1}, reserved3 = ${(first >> 4) & 1}",
+        )
+    }
+    if r.opcode >= CLOSE {
+        if r.opcode > PONG {
+            return r->broken(1002, "Unrecognized frame opcode: ${r.opcode}")
+        }
+        if !r.last {
+            return r->broken(1002, "Received fragmented control frame: opcode = ${r.opcode}")
+        }
+        if length > 125 {
+            return r->broken(
+                1002,
+                "Received control frame having too long payload: ${length} bytes",
+            )
+        }
+        r.control->clear()
+    } else if r.opcode > BINARY {
+        return r->broken(1002, "Unrecognized frame opcode: ${r.opcode}")
+    } else if starts {
+        if r.kind != 0 {
+            return r->broken(
+                1002,
+                "Received start of new message but previous message is unfinished.",
+            )
+        }
+        r.kind = r.opcode
+        r.compressed = squeezed
+        r.message->clear()
+        if length < (1 << 24) {
+            r.message->reserve(usize(length))
+        }
+    } else if r.kind == 0 {
+        return r->broken(1002, "Received unexpected continuation frame.")
+    }
+    r.left = length
+    r.taken = 0
+    r.in_payload = true
+}
+
+fn (r: mut Incoming)->end_frame(out: mut List<Item>) !WsError {
+    match r.opcode {
+        PONG => {
+            out->push(Item.Pong)
+            return
+        }
+        PING => {
+            out->push(Item.Ping{ bytes: r.control.clone() })
+            return
+        }
+        CLOSE => {
+            try r->end_close(mut out)
+            return
+        }
+        _ => {}
+    }
+    if !r.last {
+        return
+    }
+    var whole: List<u8> = mem::replace(mut r.message, List<u8>.new())
+    if r.compressed && r.inflater != null {
+        whole->append([0x00, 0x00, 0xFF, 0xFF])
+        var plain = List<u8>.new()
+        if r.inflater->push(whole, mut plain).error != null {
+            return r->broken(1007, "Invalid frame header")
+        }
+        if !r.takeover {
+            r.inflater->forget()
+        }
+        whole = own plain
+    }
+    let kind: u8 = r.kind
+    r.kind = 0
+    if kind == BINARY {
+        out->push(Item.Message{ message: Message.Binary{ bytes: own whole } })
+        return
+    }
+    if !utf8::is_valid(whole) {
+        return r->broken(1007, "Could not decode a text frame as UTF-8.")
+    }
+    out->push(Item.Message{ message: Message.Text{ text: String.from(own whole) } })
+}
+
+fn (r: mut Incoming)->end_close(out: mut List<Item>) !WsError {
+    if r.control.len() == 0 {
+        out->push(Item.Close{ code: 1005, reason: "" })
+        return
+    }
+    if r.control.len() == 1 {
+        return r->broken(1002, "Received a broken close frame containing an invalid size body.")
+    }
+    let code: u16 = u16.from_big_endian(r.control[..<2])
+    if code < 1000 || code == 1004 || code == 1005 || code == 1006 || code == 1015 || code >= 5000 {
+        return r->broken(1002, "Received a broken close frame containing a reserved status code.")
+    }
+    if !utf8::is_valid(r.control[2..]) {
+        return r->broken(1002, "Received a broken close frame containing invalid UTF-8.")
+    }
+    out->push(Item.Close{ code: code, reason: String.over(r.control[2..]).clone() })
+}
+
+// What a client offers.
+pub const OFFER: String = "permessage-deflate; client_max_window_bits"
+
+// Takes the extensions a server chose; false for one that wasn't offered, or twice.
+pub fn (r: mut Incoming)->accept_extensions(chosen: String) bool {
+    if headers::trimmed(chosen).len() == 0 {
+        return true
+    }
+    for extension in chosen.split(",") {
+        var first: bool = true
+        for piece in extension.split(";") {
+            let part: String = headers::trimmed(piece)
+            if first {
+                if part != "permessage-deflate" || r.inflater != null {
+                    return false
+                }
+                r.inflater = inflate::Inflater.new(inflate::Wrapper.Raw)
+                first = false
+                continue
+            }
+            var name: String = part.clone()
+            let cut: ?std::Cut = part.cut("=")
+            if cut != null {
+                name = headers::trimmed(cut.before).clone()
+            }
+            match name {
+                "server_no_context_takeover" => r.takeover = false
+                // They bound what this side may compress, and it compresses nothing.
+                "client_no_context_takeover",
+                "client_max_window_bits",
+                "server_max_window_bits" => {}
+                _ => return false
+            }
+        }
+    }
+    return true
+}
+
+// Whether a string can be a subprotocol's name.
+pub fn is_protocol(name: String) bool {
+    return headers::is_token(name)
+}
+
+// Why an answer to the handshake doesn't open a socket, in Chromium's words; null when it does.
+pub fn refusal(status: u16, answer: headers::Headers, key: String, protocols: []String) ?String {
+    let start: String = "Error during WebSocket handshake: "
+    if status != 101 {
+        return "${start}Unexpected response code: ${status}"
+    }
+    let upgrade: ?String = answer.get("upgrade")
+    if upgrade == null {
+        return "${start}'Upgrade' header is missing"
+    }
+    if !ascii::equal_ignore_case(upgrade, "websocket") {
+        return "${start}'Upgrade' header value is not 'WebSocket': ${upgrade}"
+    }
+    if !answer.has("connection") {
+        return "${start}'Connection' header is missing"
+    }
+    if !answer.has_token("connection", "upgrade") {
+        return "${start}'Connection' header value must contain 'Upgrade'"
+    }
+    let accept: ?String = answer.get("sec-websocket-accept")
+    if accept == null {
+        return "${start}'Sec-WebSocket-Accept' header is missing"
+    }
+    if accept != accept_of(key) {
+        return "${start}Incorrect 'Sec-WebSocket-Accept' header value"
+    }
+    let chosen: ?String = answer.get("sec-websocket-protocol")
+    if chosen == null {
+        if protocols.len() > 0 {
+            return "${start}Sent non-empty 'Sec-WebSocket-Protocol' header but no response was received"
+        }
+        return null
+    }
+    if protocols.len() == 0 {
+        return "${start}Response must not include 'Sec-WebSocket-Protocol' header if not present in request: ${chosen}"
+    }
+    for name in protocols {
+        if name == chosen {
+            return null
+        }
+    }
+    return "${start}'Sec-WebSocket-Protocol' header value '${chosen}' in response does not match any of sent values"
+}

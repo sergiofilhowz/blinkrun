@@ -1,0 +1,117 @@
+import jsvm
+import jslib
+import std::testing
+
+// A GIF of 3000 × 2000 px, of which one is drawn.
+const LARGE_GIF: [37]u8 = [
+    0x47,
+    0x49,
+    0x46,
+    0x38,
+    0x39,
+    0x61,
+    0xB8,
+    0x0B,
+    0xD0,
+    0x07,
+    0x00,
+    0x00,
+    0x00,
+    0x21,
+    0xF9,
+    0x04,
+    0x01,
+    0x0A,
+    0x00,
+    0x01,
+    0x00,
+    0x2C,
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x01,
+    0x00,
+    0x01,
+    0x00,
+    0x00,
+    0x02,
+    0x02,
+    0x4C,
+    0x01,
+    0x00,
+    0x3B,
+]
+
+struct Gallery {
+    template: Tab,
+    tab: Tab,
+    now: f64,
+    asked: u32 = 0,
+}
+
+// Opens a picture whose bytes come in `parts`.
+fn Gallery.of(address: String, parts: usize) Gallery {
+    let template: Tab = Tab.template(jslib::template())
+    var tab: Tab = template.open(TabOptions{ .. })
+    let now: f64 = tab.page.clock.origin + 60000.0
+    tab->navigate(tab.page.frame, address, "", NavigationKind.Push)
+    var g = Gallery{ template: own template, tab: own tab, now: now, .. }
+    for _ in 0..<6 {
+        for it in g.tab->take_io() {
+            match it {
+                IoRequest.Fetch => {
+                    g.asked += 1
+                    let id: u32 = it.request.id
+                    g.tab->finish(
+                        IoEvent.Head{ id: id, answer: answer_as(it.request.ask.url, "image/gif") },
+                    )
+                    let first: usize = LARGE_GIF.len() / parts
+                    g.tab->finish(IoEvent.Body{ id: id, bytes: List<u8>.from(LARGE_GIF[..<first]) })
+                    g->go_on()
+                    g.tab->finish(IoEvent.Body{ id: id, bytes: List<u8>.from(LARGE_GIF[first..]) })
+                    g.tab->finish(IoEvent.End{ id: id })
+                }
+                _ => {}
+            }
+        }
+        g->go_on()
+    }
+    return g
+}
+
+fn (g: mut Gallery)->go_on() {
+    g.now += 100.0
+    g.tab->run_tasks(g.template, g.now)
+    g.tab->render(g.now)
+}
+
+fn (g: mut Gallery)->ask(code: String) String {
+    let value: jsvm::Value!jsvm::Thrown = g.tab.vm->evaluate(mut g.tab.page, "String(${code})", "")
+    if value.error != null {
+        return "threw"
+    }
+    return g.tab.vm.text(value).clone()
+}
+
+const SHOWN_PICTURE: String = "[document.title, document.readyState, document.images[0].width, document.images[0].height, document.images[0].style.cursor]"
+
+test "a picture is asked for once, whether it comes whole or in parts" {
+    for parts in 1..<3 {
+        var g = Gallery.of("http://a.test/a%20b.gif?c", parts)
+        testing::expect(g.asked == 1)
+        testing::expect(g->ask(SHOWN_PICTURE) == "a b.gif (3000×2000),complete,1080,720,zoom-in")
+    }
+}
+
+test "a click shows a large picture as it is, and lets it fit again" {
+    var g = Gallery.of("http://a.test/", 1)
+    testing::expect(
+        g->ask("(document.images[0].click(), ${SHOWN_PICTURE})")
+        == "a.test (3000×2000),complete,3000,2000,zoom-out",
+    )
+    testing::expect(
+        g->ask("(document.images[0].click(), ${SHOWN_PICTURE})")
+        == "a.test (3000×2000),complete,1080,720,zoom-in",
+    )
+}

@@ -1,0 +1,481 @@
+import c
+import css
+import dom
+import jsvm
+import net::chromium
+import net::url
+import std::random
+
+// One document with all it is made of: its tree, styles, layout, listeners, timers. It is what the
+// realm beside it, the `vm` of its `Tab`, lives in. All state is values: a clone is a snapshot.
+pub struct Page implements jsvm::Host, Look {
+    // ---- the outer side ----
+    // The id of its frame, `MAIN_FRAME` for the tab's own.
+    pub frame: u32,
+    pub options: TabOptions,
+    pub dom: dom::Dom,
+    pub document: u32,
+    pub url: String,
+    pub name: String,
+    pub shared: Shared,
+    pub children: List<Child>,
+    // Shadow roots that a script attached, not the markup.
+    scripted_shadows: Set<u32>,
+    // Elements that left the page and weren't told yet.
+    left_nodes: List<LeftNode>,
+    // What the loop takes after each turn: `tab->take_io()`, `tab->take_events()`.
+    pub io: List<IoRequest>,
+    pub events: List<PageEvent>,
+    // The values in them, alive until the turn after they were taken.
+    told: List<jsvm::Value>,
+    // How dialogs are answered while their script waits.
+    pub ask: AskFn,
+    pub ask_token: u64,
+    // How a script that waits gets a request answered: `importScripts` and requests opened with
+    // `false`.
+    pub fetch_now: FetchNowFn,
+    // How the tab of a window is that a script opens, for a loop that lends tabs to each other: see
+    // tab_visits.kova.
+    pub open_now: OpenNowFn,
+    // A script of another tab was here since the last turn.
+    was_visited: bool,
+    // A script of another frame or tab was ever here.
+    is_touched: bool,
+    // Whether a click on a file input asks the outside instead of doing nothing.
+    pub intercept_files: bool,
+    // Uses of members that nobody wrote yet, by name.
+    pub missing: Map<String, u32>,
+    // ---- the core ----
+    pub realm: Realm,
+    pub names: Names,
+    pub clock: Clock,
+    pub tasks: Tasks,
+    pub timers: Timers,
+    pub listeners: Listeners,
+    pub dom_events: Slab<EventState>,
+    pub exceptions: Slab<ExceptionState>,
+    pub plain_targets: Slab<bool>,
+    pub signals: Slab<SignalState>,
+    // By controller, its signal.
+    pub controllers: Slab<u32>,
+    pub rejections: Rejections,
+    pub library: Library,
+    pub console: ConsoleState,
+    pub outside: Outside,
+    pub frames: Frames,
+    pub idle_deadlines: Slab<IdleState>,
+    pub gathering: Gathering,
+    pub scripts: Scripts,
+    pub modules: Modules,
+    pub loads: Loads,
+    pub loading: Loading,
+    // Documents that `document.write` fills and no window shows.
+    pub written: List<WrittenDocument>,
+    pub sheets: Sheets,
+    // By `link`, the address that was preloaded.
+    pub links: Map<u32, String>,
+    // `nonce` as scripts set it, by node: the attribute doesn't show it.
+    nonces: Map<u32, String>,
+    pub custom: Custom,
+    pub observers: Observers,
+    pub sizes: SizeObservers,
+    pub sights: SightObservers,
+    pub highlights: Highlights,
+    pub navigation: Navigation,
+    // `javascript:` addresses that wait for their task.
+    navigation_scripts: List<String>,
+    refresh: ?Refresh,
+    // Elements that the window may know by their `name`: see window_names.kova.
+    with_names: List<u32>,
+    // The files of `use` elements, and which of them each shows something of.
+    far_files: List<FarFile>,
+    far_of: Map<u32, usize>,
+    // `beforeunload` is under way.
+    unloading: bool,
+    // The document, or one around it, hears that it goes: `document.open` does nothing.
+    leaving: bool,
+    // How often it was told to go.
+    leavings: u32,
+    pub is_hidden: bool,
+    pub history: SessionHistory,
+    trail: Trail,
+    // `history.state`, one object until it changes.
+    pub state_now: jsvm::Value,
+    pub status: String,
+    pub opener: jsvm::Value,
+    pub singles: Singles,
+    pub string_lists: Slab<List<String>>,
+    // ---- frames and messages ----
+    pub has_parent: bool,
+    // The frame of an `<object>` takes no answer that failed: the element shows something else
+    // then.
+    refuses: bool,
+    // Null but for the page of a tab that is a phone.
+    phone: ?Phone,
+    pub parent_frame: u32,
+    // Of a frame that a script went to by its name: who did.
+    opener_frame: u32,
+    pub new_frames: List<NewFrame>,
+    pub gone_frames: List<u32>,
+    // Where this page wants its parent or the top to go, and where its children want it to go.
+    pub upward: List<UpwardNavigation>,
+    wishes: List<UpwardNavigation>,
+    // Whether one of its ancestors is of another site.
+    pub is_foreign: bool,
+    pub ancestor_origins: List<String>,
+    // Windows of others that a script saw, by the id of their frame.
+    pub remotes: Slab<u32>,
+    // The parent while this page runs, or none: see visits.kova.
+    above: List<Above>,
+    // Frames whose elements are gone while scripts run in them, or hold their objects.
+    departed: List<Child>,
+    // How many scripts of this page wait for an answer of another realm.
+    away: u32,
+    pub remote: Remote,
+    // `Attr` objects, by the node that stands for each.
+    pub attrs: Map<u32, AttrState>,
+    // The one that what is in templates says to be of, 0 until somebody asks.
+    inert_document: u32,
+    attr_index: Map<AttrPlace, u32>,
+    pub parts: Parts,
+    pub declarations: Declarations,
+    pub style_sheets: StyleSheets,
+    pub style_rules: StyleRules,
+    pub media_queries: Slab<QueryState>,
+    pub motions: MotionState,
+    pub ranges: Ranges,
+    pub selection: SelectionState,
+    pub walks: Slab<WalkState>,
+    pub xpath: XpathState,
+    places: Places,
+    // The document that a view transition covers, 0 for none.
+    covered: u32,
+    // The page's document and those that scripts made.
+    pub documents: Map<u32, DocumentState>,
+    // By object, its document.
+    pub implementations: Slab<u32>,
+    // Objects without a state: `DOMParser`, `XMLSerializer`.
+    pub tools: Slab<bool>,
+    pub collections: Collections,
+    pub name_notes: List<u8>,
+    pub selectors: Map<String, css::Selectors>,
+    pub node_states: css::NodeStates,
+    // Dialogs, popovers and the like above all else, the topmost last.
+    pub top_layer: List<u32>,
+    pub styled: Styled,
+    pub view: ViewState,
+    pub scrolling: ScrollState,
+    // By node, `NODE_*`.
+    pub node_flags: List<u8>,
+    // How many records of `dom.mutations` were read, of all there ever were.
+    pub seen_mutations: u64,
+    // How many there were when `changed` went to the one it is at; 0 outside of it.
+    reading_until: u64,
+    // `url` in parts.
+    pub address: url::Url,
+    // What relative addresses are read against, as text and in parts.
+    pub base_url: String,
+    pub base: url::Url,
+    pub origin: url::Origin,
+    pub referrer_policy: chromium::Policy,
+    pub is_srcdoc: bool,
+    // Of the page that made this one: `about:blank` has its base and origin.
+    pub creator_base: ?url::Url,
+    pub creator_origin: url::Origin,
+    // Of the parent, when it sends the frame somewhere.
+    pub embedder_base: ?url::Url,
+    pub embedder_origin: ?url::Origin,
+    // The service worker of the document around it: that of a `blob:` or `about:` document in it
+    // too.
+    pub embedder_controller: u32,
+    // `SANDBOX_*`: what the element of the frame, or one around it, denies the documents in it.
+    sandbox: u8,
+    snapshots: SnapshotState,
+    // The event whose listener runs: `window.event`.
+    pub current_event: u32,
+    // How many natives are on the stack: microtasks run when there are none.
+    pub running: u32,
+    pub checking: bool,
+    pub dice: random::PredictableGenerator,
+    // Values the outside keeps, by number.
+    pub kept: List<jsvm::Value>,
+    // How large the heap was after the last collection.
+    pub collected_bytes: usize,
+    // ---- the other parts, each a struct of its own file ----
+    pub input: InputState,
+    pub device: DeviceState,
+    pub data: DataState,
+    pub graphics: GraphicsState,
+    far_pictures: FarPictures,
+    pub objects: Objects,
+}
+
+// A child frame: a tab of its own, with the element that shows it.
+pub struct Child {
+    pub owner: u32,
+    pub tab: Tab,
+}
+
+pub fn Page.new(frame: u32, options: own TabOptions) Page {
+    var tree = dom::Dom.new()
+    let document: u32 = tree->create_document(true)
+    let names = Names.new(mut tree.atoms)
+    let input = InputState.new(mut tree.atoms)
+    let seed: u64 = options.seed
+    var documents = Map<u32, DocumentState>.new()
+    documents->put(document, DocumentState{ .. })
+    let blank: url::Url = blank_address()
+    var styled = Styled{ engine: css::StyleEngine.new(document, options.environment()) }
+    styled.engine.tells_paint = true
+    return Page{
+        frame: frame,
+        options: own options,
+        dom: own tree,
+        document: document,
+        url: "about:blank",
+        name: "",
+        shared: Shared.new(),
+        children: List<Child>.new(),
+        scripted_shadows: Set<u32>.new(),
+        left_nodes: List<LeftNode>.new(),
+        io: List<IoRequest>.new(),
+        events: List<PageEvent>.new(),
+        told: List<jsvm::Value>.new(),
+        ask: ask_nobody,
+        ask_token: 0,
+        fetch_now: fetch_never,
+        open_now: open_later,
+        was_visited: false,
+        is_touched: false,
+        intercept_files: false,
+        missing: Map<String, u32>.new(),
+        realm: Realm.new(jsvm::UNDEFINED),
+        names: names,
+        clock: Clock.new(),
+        tasks: Tasks.new(),
+        timers: Timers.new(),
+        listeners: Listeners.new(),
+        dom_events: Slab<EventState>.new(),
+        exceptions: Slab<ExceptionState>.new(),
+        plain_targets: Slab<bool>.new(),
+        signals: Slab<SignalState>.new(),
+        controllers: Slab<u32>.new(),
+        rejections: Rejections.new(),
+        library: Library.new(),
+        console: ConsoleState.new(),
+        outside: Outside.new(),
+        frames: Frames.new(),
+        idle_deadlines: Slab<IdleState>.new(),
+        gathering: Gathering.new(),
+        scripts: Scripts.new(),
+        modules: Modules.new(),
+        loads: Loads.new(),
+        loading: Loading.new(),
+        written: List<WrittenDocument>.new(),
+        sheets: Sheets.new(),
+        links: Map<u32, String>.new(),
+        nonces: Map<u32, String>.new(),
+        custom: Custom.new(),
+        observers: Observers.new(),
+        sizes: SizeObservers.new(),
+        sights: SightObservers.new(),
+        highlights: Highlights.new(),
+        navigation: Navigation.new(),
+        navigation_scripts: List<String>.new(),
+        refresh: null,
+        with_names: List<u32>.new(),
+        far_files: List<FarFile>.new(),
+        far_of: Map<u32, usize>.new(),
+        unloading: false,
+        leaving: false,
+        leavings: 0,
+        is_hidden: false,
+        history: SessionHistory.new(),
+        trail: Trail{ .. },
+        state_now: jsvm::NULL,
+        status: "",
+        opener: jsvm::UNDEFINED,
+        singles: Singles.new(),
+        string_lists: Slab<List<String>>.new(),
+        has_parent: false,
+        refuses: false,
+        phone: null,
+        parent_frame: 0,
+        opener_frame: 0,
+        new_frames: List<NewFrame>.new(),
+        gone_frames: List<u32>.new(),
+        upward: List<UpwardNavigation>.new(),
+        wishes: List<UpwardNavigation>.new(),
+        is_foreign: false,
+        ancestor_origins: List<String>.new(),
+        remotes: Slab<u32>.new(),
+        above: List<Above>.new(),
+        departed: List<Child>.new(),
+        away: 0,
+        remote: Remote.new(),
+        attrs: Map<u32, AttrState>.new(),
+        inert_document: 0,
+        attr_index: Map<AttrPlace, u32>.new(),
+        parts: Parts.new(),
+        declarations: Declarations.new(),
+        style_sheets: StyleSheets.new(),
+        style_rules: StyleRules.new(),
+        media_queries: Slab<QueryState>.new(),
+        motions: MotionState.new(),
+        ranges: Ranges.new(),
+        selection: SelectionState.new(),
+        walks: Slab<WalkState>.new(),
+        xpath: XpathState.new(),
+        places: Places{ .. },
+        covered: 0,
+        documents: own documents,
+        implementations: Slab<u32>.new(),
+        tools: Slab<bool>.new(),
+        collections: Collections.new(),
+        name_notes: List<u8>.new(),
+        selectors: Map<String, css::Selectors>.new(),
+        node_states: css::NodeStates.new(),
+        top_layer: List<u32>.new(),
+        styled: own styled,
+        view: ViewState.new(),
+        scrolling: ScrollState.new(),
+        node_flags: List<u8>.new(),
+        seen_mutations: 0,
+        reading_until: 0,
+        address: blank.clone(),
+        base_url: "about:blank",
+        base: own blank,
+        origin: url::Origin.Opaque{ id: 1 },
+        referrer_policy: chromium::Policy.StrictOriginWhenCrossOrigin,
+        is_srcdoc: false,
+        creator_base: null,
+        creator_origin: url::Origin.Opaque{ id: 1 },
+        embedder_base: null,
+        embedder_origin: null,
+        embedder_controller: 0,
+        sandbox: 0,
+        snapshots: SnapshotState.new(),
+        current_event: 0,
+        running: 0,
+        checking: false,
+        dice: random::PredictableGenerator.new(seed),
+        kept: List<jsvm::Value>.new(),
+        collected_bytes: 0,
+        input: own input,
+        device: DeviceState.new(),
+        data: DataState.new(),
+        graphics: GraphicsState.new(),
+        far_pictures: FarPictures{ .. },
+        objects: Objects.new(),
+    }
+}
+
+// Adds the web to a bare realm: done once, for the template.
+fn (p: mut Page)->install(vm: mut jsvm::Vm) {
+    p.realm = Realm.new(vm.global())
+    p->install_console(mut vm)
+    let made: !jsvm::Thrown = p->install_interfaces(mut vm)
+    if made.error != null {
+        panic("the interfaces of the web could not be installed")
+    }
+}
+
+// Begins the life of a clone of the template.
+fn (p: mut Page)->begin(frame: u32, options: own TabOptions) {
+    p.frame = frame
+    p.dice = random::PredictableGenerator.new(options.seed)
+    p.options = own options
+    p.clock.origin = p.clock.time()
+}
+
+fn (p: Page).frame_page(id: u32) ?Page in p {
+    if p.frame == id {
+        return p
+    }
+    for child in p.children {
+        let found: ?Page = child.tab.page.frame_page(id)
+        if found != null {
+            return found
+        }
+    }
+    for it in p.data.running {
+        let found: ?Page = it.tab.page.frame_page(id)
+        if found != null {
+            return found
+        }
+    }
+    return null
+}
+
+fn (p: Page).list_frames(out: mut List<Frame>, parent: u32, owner: u32) {
+    out->push(
+        Frame{
+            id: p.frame,
+            parent: parent,
+            name: p.name.clone(),
+            url: p.url.clone(),
+            document: p.document,
+            owner: owner,
+        },
+    )
+    for child in p.children {
+        child.tab.page.list_frames(mut out, p.frame, child.owner)
+    }
+}
+
+pub fn (p: Page).version() u64 {
+    var sum: u64 = p.dom.version +% p.view.changes +% u64(p.sheets.version)
+    for child in p.children {
+        sum +%= child.tab.page.version()
+    }
+    return sum
+}
+
+// ---- time ------------------------------------------------------------------------------------------
+
+// The machine's clock, moved by what the loop says the time is.
+pub struct Clock {
+    // The loop's time less the machine's, in milliseconds.
+    pub offset: f64,
+    // When the page began, `performance.timeOrigin`.
+    pub origin: f64,
+    // What the loop said last: its time when the turn began.
+    told: f64 = 0.0,
+}
+
+pub fn Clock.new() Clock {
+    return Clock{ offset: 0.0, origin: 0.0, .. }
+}
+
+// Milliseconds since 1970, with a fraction.
+#c(never_blocks)
+pub fn (k: Clock).time() f64 {
+    return c::blinkrun_clock_ms() + k.offset
+}
+
+// The loop says it is `now`: a clock that a test holds still stays still for the page too.
+#c(never_blocks)
+pub fn (k: mut Clock)->set(now: f64) {
+    k.told = now
+    let machine: f64 = c::blinkrun_clock_ms()
+    let offset: f64 = now - machine
+    // Small differences are only the way from there to here.
+    if offset > 50.0 || offset < -50.0 {
+        k.offset = offset
+    } else {
+        k.offset = 0.0
+    }
+}
+
+pub fn (p: mut Page)->now(vm: mut jsvm::Vm) f64 {
+    let time: f64 = p.clock.time()
+    // The engine asks too, at the heads of loops.
+    if time > p.shared.machine.until {
+        vm->terminate()
+    }
+    return time
+}
+
+pub fn (p: mut Page)->random(_: mut jsvm::Vm) f64 {
+    return p.dice->next_f64()
+}

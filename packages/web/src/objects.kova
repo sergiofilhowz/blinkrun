@@ -1,0 +1,455 @@
+import dom
+import dom::names
+import jsvm
+import layout
+import net::url
+import std
+
+// `<object>` and `<embed>`: a frame, a picture, or nothing. An `<object>` that has nothing to show
+// shows what stands in it.
+
+enum ObjectShow implements std::Equality {
+    // Not looked at yet, or without a box.
+    Nothing,
+    Frame,
+    Picture,
+    Fallback,
+}
+
+struct ObjectState {
+    shows: ObjectShow = ObjectShow.Nothing,
+    // A task will look at the attributes.
+    waits: bool = false,
+    // Holds back the document's `load` event until then.
+    holds: bool = false,
+    // Its type said picture, the answer something else.
+    as_frame: bool = false,
+}
+
+pub struct Objects {
+    elements: Map<u32, ObjectState>,
+    // Those that load once they have a box.
+    boxless: Set<u32>,
+}
+
+pub fn Objects.new() Objects {
+    return Objects{ elements: Map<u32, ObjectState>.new(), boxless: Set<u32>.new() }
+}
+
+// Looks at the attributes of the element `a`.
+const STEP_OBJECT: u32 = 18
+
+// The frame `b` of the `<object>` `a` got no document.
+const STEP_OBJECT_REFUSED: u32 = 19
+
+fn is_object(name: u32) bool {
+    return name == names::OBJECT || name == names::EMBED
+}
+
+fn (p: Page).object_state(node: u32) ObjectShow {
+    let it: ?ObjectState = p.objects.elements.get(node)
+    if it == null {
+        return ObjectShow.Nothing
+    }
+    return it.shows
+}
+
+// Whether an `<object>` is an ordinary element, with what stands in it.
+fn (p: Page).shows_fallback(node: u32) bool {
+    return p.view.contents.fallbacks.contains(node)
+}
+
+fn (p: mut Page)->object_shows(node: u32, what: ObjectShow) {
+    let it: ?mut ObjectState = mut p.objects.elements->get(node)
+    if it != null {
+        it.shows = what
+    }
+    let is_marked: bool = p.shows_fallback(node)
+    if (what == ObjectShow.Fallback) == is_marked {
+        return
+    }
+    if is_marked {
+        p.view.contents.fallbacks->remove(node)
+    } else {
+        p.view.contents.naturals->remove(node)
+        p.view.contents.fallbacks->add(node)
+    }
+    p->contents_changed(node)
+}
+
+fn (p: Page).object_address(node: u32) String {
+    let name: u32
+    if p.dom.is_html(node, names::OBJECT) {
+        name = names::DATA
+    } else {
+        name = names::SRC
+    }
+    return (p.dom.attribute(node, name) ?? "").trim().clone()
+}
+
+// ---- what follows from attributes ----------------------------------------------------------------------------------------
+
+fn (p: mut Page)->object_attribute_changed(vm: mut jsvm::Vm, node: u32, name: u32) {
+    let is_embed: bool = p.dom.is_html(node, names::EMBED)
+    let is_source: bool
+    if is_embed {
+        is_source = name == names::SRC
+    } else {
+        is_source = name == names::DATA || name == names::CLASSID
+    }
+    if is_source || name == names::TYPE {
+        p->object_waits(mut vm, node)
+    }
+}
+
+// The element came to the page, or is to show something else. It loads after the next layout, which
+// says whether it has a box.
+fn (p: mut Page)->object_waits(vm: mut jsvm::Vm, node: u32) {
+    if !p.is_in_page(node) {
+        return
+    }
+    if !p.objects.elements.contains(node) {
+        p.objects.elements->put(node, ObjectState{ .. })
+    }
+    if (
+        p.object_address(node) == ""
+        && !p.dom.has_attribute(node, names::TYPE)
+        && !p.dom.has_attribute(node, names::CLASSID)
+    ) {
+        p->object_empties(mut vm, node)
+    } else {
+        p->object_queues(node, false, true)
+    }
+}
+
+// Nothing holds back the document's `load` event for what becomes of a second try.
+fn (p: mut Page)->object_queues(node: u32, as_frame: bool, holds: bool) {
+    let it: ?mut ObjectState = mut p.objects.elements->get(node)
+    if it == null {
+        return
+    }
+    it.as_frame = as_frame
+    let waited: bool = it.waits
+    let held: bool = it.holds
+    it.waits = true
+    it.holds = held || holds
+    if holds && !held {
+        p->hold_load()
+    }
+    if !waited {
+        p->post(STEP_OBJECT, node, 0, jsvm::UNDEFINED)
+    }
+}
+
+// It says nothing of what it wants to show, and nobody hears of that.
+fn (p: mut Page)->object_empties(vm: mut jsvm::Vm, node: u32) {
+    p.objects.boxless->remove(node)
+    p->drop_frame(mut vm, node)
+    p->image_forgets(node)
+    if p.dom.is_html(node, names::OBJECT) {
+        p->object_shows(node, ObjectShow.Fallback)
+    } else {
+        p->object_shows(node, ObjectShow.Nothing)
+        p->object_sized(node, null)
+    }
+    p->object_settles(node)
+}
+
+fn (p: mut Page)->object_settles(node: u32) {
+    let it: ?mut ObjectState = mut p.objects.elements->get(node)
+    if it == null {
+        return
+    }
+    it.waits = false
+    if it.holds {
+        it.holds = false
+        p->release_load()
+    }
+}
+
+fn (p: mut Page)->object_sized(node: u32, size: ?layout::Natural) {
+    if size != null {
+        p.view.contents.naturals->put(node, size)
+    } else if p.view.contents.naturals->remove(node) == null {
+        return
+    }
+    p->contents_changed(node)
+}
+
+// It left the page. Its frame goes on its own.
+fn (p: mut Page)->object_forgets(node: u32) {
+    p->object_shows(node, ObjectShow.Nothing)
+    p->object_settles(node)
+    p.objects.elements->remove(node)
+    p.objects.boxless->remove(node)
+    p->image_forgets(node)
+    p->object_sized(node, null)
+}
+
+// With each frame, while there are some without a box: those that have one now load.
+fn (p: mut Page)->watch_boxless_objects(holds: bool) {
+    if p.objects.boxless.len() == 0 {
+        return
+    }
+    p->ensure_layout()
+    var shown = List<u32>.new()
+    for node in p.objects.boxless.items() {
+        if p.box(node) != 0 {
+            shown->push(node)
+        }
+    }
+    for node in shown {
+        p.objects.boxless->remove(node)
+        p->object_queues(node, false, holds)
+    }
+}
+
+// ---- loading ---------------------------------------------------------------------------------------------------------------
+
+enum ObjectKind implements std::Equality {
+    Picture,
+    Frame,
+    // Would need a plugin.
+    Unknown,
+}
+
+// By `type`, else by the address alone: an address that says nothing is a document's.
+fn (p: Page).object_kind(node: u32, address: ?url::Url) ObjectKind {
+    if p.dom.has_attribute(node, names::CLASSID) && p.dom.is_html(node, names::OBJECT) {
+        return ObjectKind.Unknown
+    }
+    if address != null && address.scheme() == "javascript" {
+        return ObjectKind.Unknown
+    }
+    var kind: String = essence_of(p.dom.attribute(node, names::TYPE) ?? "")
+    if kind == "" && address != null {
+        if address.scheme() == "data" {
+            let text: String = address.pathname()
+            let cut: usize = text.index_of(",") ?? text.len()
+            kind = essence_of(text[..<cut])
+        } else {
+            let path: String = address.pathname()
+            let cut: ?usize = path.last_index_of("/")
+            if cut != null {
+                kind = type_of_name(path[(cut + 1)..])
+            } else {
+                kind = type_of_name(path)
+            }
+        }
+    }
+    return object_kind_of(kind)
+}
+
+fn object_kind_of(kind: String) ObjectKind {
+    match kind {
+        "", "image/svg+xml" => return ObjectKind.Frame
+        "image/png",
+        "image/apng",
+        "image/jpeg",
+        "image/jpg",
+        "image/gif",
+        "image/webp",
+        "image/avif",
+        "image/bmp",
+        "image/x-icon",
+        "image/vnd.microsoft.icon" => return ObjectKind.Picture
+        _ => {
+            if can_show(kind) && !kind.starts_with("image/") {
+                return ObjectKind.Frame
+            }
+            return ObjectKind.Unknown
+        }
+    }
+}
+
+fn essence_of(kind: String) String {
+    let cut: usize = kind.index_of(";") ?? kind.len()
+    return lower_ascii(kind[..<cut].trim())
+}
+
+// The task of `object_waits`.
+fn (p: mut Page)->object_turn(vm: mut jsvm::Vm, node: u32) {
+    let it: ?ObjectState = p.objects.elements.get(node)
+    if it == null || !it.waits {
+        return
+    }
+    let as_frame: bool = it.as_frame
+    let address: ?url::Url = p.resolve(p.object_address(node)).clone()
+    let has_address: bool = p.object_address(node) != ""
+    var kind: ObjectKind = p.object_kind(node, address)
+    if kind == ObjectKind.Picture && as_frame {
+        kind = ObjectKind.Frame
+    }
+    if kind == ObjectKind.Picture {
+        p.objects.boxless->remove(node)
+        p->drop_frame(mut vm, node)
+        p->object_shows(node, ObjectShow.Picture)
+        if has_address {
+            // It holds back the `load` event itself.
+            p->renew_image(mut vm, node)
+        } else {
+            p->image_forgets(node)
+            p->object_sized(node, layout::Natural.px(0.0, 0.0))
+        }
+        p->object_settles(node)
+        return
+    }
+    p->ensure_layout()
+    if p.box(node) == 0 {
+        p.objects.boxless->add(node)
+        p->object_settles(node)
+        return
+    }
+    p->image_forgets(node)
+    if kind == ObjectKind.Unknown {
+        p->drop_frame(mut vm, node)
+        p->object_sized(node, null)
+        if p.dom.is_html(node, names::OBJECT) {
+            p->object_fails(mut vm, node)
+        } else {
+            p->object_shows(node, ObjectShow.Nothing)
+        }
+        p->object_settles(node)
+        return
+    }
+    p->object_shows(node, ObjectShow.Frame)
+    let at: ?usize = p.child_of_node(node)
+    if at != null {
+        let how = NavigationAsk{ referrer: p.url.clone(), by_owner: true, .. }
+        p->child_goes_to(mut vm, at, p.frame_address(node), own how)
+    } else {
+        p->object_sized(node, null)
+        p->make_frame(mut vm, node)
+    }
+    p->object_settles(node)
+}
+
+fn (p: mut Page)->object_fails(vm: mut jsvm::Vm, node: u32) {
+    p->object_shows(node, ObjectShow.Fallback)
+    p->fire_named(mut vm, Target.node(node), "error", EventFlags{ .. })
+}
+
+// The frame of an `<object>` had no answer, or one that says that there is nothing.
+fn (p: mut Page)->object_refused(vm: mut jsvm::Vm, node: u32, frame: u32) {
+    if p.frame_of_node(node) == frame && p.object_state(node) == ObjectShow.Frame {
+        p->drop_frame(mut vm, node)
+        p->object_fails(mut vm, node)
+    }
+    p->release_load()
+}
+
+// A picture that came with a status that says it isn't there: an `<object>` doesn't show it.
+fn (p: Page).is_refused_picture(node: u32) bool {
+    let it: ?ImageElement = p.image_element(node)
+    return (
+        it != null
+        && it.file != 0
+        && p.dom.is_html(node, names::OBJECT)
+        && p.graphics.images.files.at(it.file).is_gone
+    )
+}
+
+// Nothing came of the picture. True if the element tells of that otherwise, or not at all.
+fn (p: mut Page)->object_picture_failed(node: u32) bool {
+    if !p.dom.is_html(node, names::OBJECT) {
+        return false
+    }
+    let it: ?ImageElement = p.image_element(node)
+    if it != null && it.file != 0 {
+        let kind: String = p.graphics.images.files.at(it.file).kind
+        if kind != "" && object_kind_of(kind) == ObjectKind.Frame {
+            // A document that called itself a picture.
+            p->image_forgets(node)
+            p->object_queues(node, true, false)
+            return true
+        }
+    }
+    p->object_shows(node, ObjectShow.Fallback)
+    return false
+}
+
+// The document of its frame is there: a drawing says how large the element is.
+fn (p: mut Page)->object_loaded(at: usize) {
+    let node: u32 = p.children[at].owner
+    if !is_object(p.dom.node(node).name) {
+        return
+    }
+    let there: Page = p.children[at].tab.page
+    if there.is_svg_document() {
+        let root: u32 = there.dom.document_element(there.document)
+        let size: ImageSize = svg_size_of(
+            there.dom.attribute(root, names::WIDTH),
+            there.dom.attribute(root, names::HEIGHT),
+            there.dom.attribute(root, names::CAMEL_VIEW_BOX),
+            there.dom.attribute(root, names::CAMEL_PRESERVE_ASPECT_RATIO),
+        )
+        p->object_sized(node, size.natural.for_layout(1.0))
+    } else {
+        p->object_sized(node, null)
+    }
+}
+
+// What `performance` calls who asked: the element.
+fn (p: Page).initiator_kind(node: u32, others: String) String {
+    let name: u32 = p.dom.node(node).name
+    if is_object(name) {
+        return p.dom.atoms.text(name).clone()
+    }
+    if p.dom.is_html(node, names::INPUT) {
+        return "input"
+    }
+    if p.dom.is_html(node, names::VIDEO) {
+        return "poster"
+    }
+    if p.dom.is_html(node, names::AUDIO) {
+        return "audio"
+    }
+    if p.dom.is_html(node, names::FRAME) {
+        return "frame"
+    }
+    if p.is_svg_image(node) {
+        return "svg image"
+    }
+    if p.is_filter_image(node) {
+        return "other"
+    }
+    return others.clone()
+}
+
+fn (p: mut Page)->note_initiator(load: u32, node: u32) {
+    let kind: String = p.initiator_kind(node, "image")
+    let at: ?usize = p.loads.find(load)
+    if at != null {
+        p.loads.items[at].notes.kind = own kind
+    }
+}
+
+// ---- members ---------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->html_object_element_content_window(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+) jsvm::Value {
+    return p->html_iframe_element_content_window(mut vm, this)
+}
+
+pub fn (p: mut Page)->html_object_element_content_document(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+) jsvm::Value!jsvm::Thrown {
+    return try p->html_iframe_element_content_document(mut vm, this)
+}
+
+pub fn (p: mut Page)->html_object_element_get_svg_document(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+) jsvm::Value!jsvm::Thrown {
+    return try p->html_iframe_element_get_svg_document(mut vm, this)
+}
+
+pub fn (p: mut Page)->html_embed_element_get_svg_document(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+) jsvm::Value!jsvm::Thrown {
+    return try p->html_iframe_element_get_svg_document(mut vm, this)
+}

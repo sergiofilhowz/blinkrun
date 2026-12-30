@@ -1,0 +1,10 @@
+import std
+import std::fs
+import std::testing
+
+test "the selector engine agrees with Playwright" (io: std::Io) {
+    var file: fs::FileReader = try fs::FileReader.open("testdata/selectors.jsonl", io)
+    let tally: Tally = replay(try file->read_all(1 << 30, io))
+    testing::expect(tally.out == "")
+    testing::expect(tally.asked > 7000)
+}

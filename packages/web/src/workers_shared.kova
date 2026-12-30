@@ -1,0 +1,335 @@
+import jsvm
+import net::chromium
+import net::url
+import std::mem
+
+// `SharedWorker`: one realm for all documents of an origin that ask for the same address and name.
+// It belongs to the context: its realm lies beside those of the service workers and has its turns
+// with them, for as long as one of its documents is there.
+
+// What the context knows of one.
+pub struct CommonWorker {
+    pub id: u32,
+    // Of whoever asked first: another origin gets another one.
+    pub origin: url::Origin,
+    pub creator: url::Url,
+    pub address: url::Url,
+    pub name: String,
+    pub is_module: bool,
+    pub credentials: chromium::Credentials,
+    pub text: ?BlobState,
+    pub policy: chromium::Policy = chromium::Policy.StrictOriginWhenCrossOrigin,
+    // The service worker of whoever made it, which a `blob:` one has too.
+    pub controller: u32,
+    // The documents it lives for.
+    pub owners: List<u32> = List<u32>.new(),
+    // Its realm is there. Until then letters for it wait here, those for the ports on their way to
+    // it too.
+    pub is_open: bool = false,
+    pub letters: List<Letter> = List<Letter>.new(),
+    pub ends: List<u32> = List<u32>.new(),
+}
+
+// `new SharedWorker`: this document's object and the port that its other side was handed.
+pub struct SharedWorkerState {
+    // Letters about its faults go to this number.
+    pub id: u32,
+    pub port: u32,
+    pub worker: u32,
+    pub faults: List<Fault> = List<Fault>.new(),
+}
+
+pub const STEP_SHARED_FAULT: u32 = 2016
+
+pub const STEP_SHARED_JOIN: u32 = 2017
+
+// ---- `new SharedWorker` -------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->new_shared_worker(
+    vm: mut jsvm::Vm,
+    script_url: String,
+    options: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    var name = ""
+    var given: jsvm::Value = jsvm::UNDEFINED
+    if options.is_nullish() || options.is_object() {
+        given = options
+    } else {
+        name = try p->value_text(mut vm, options, where)
+    }
+    let wanted: WorkerOptions = try p->read_worker_options(mut vm, given, where)
+    if name == "" {
+        name = wanted.name.clone()
+    }
+    if p.origin.is_opaque() {
+        return p->fail(
+            mut vm,
+            where,
+            "SecurityError",
+            "Access to shared workers is denied to origin 'null'.",
+        )
+    }
+    let address: url::Url = try p->worker_address(mut vm, script_url, where)
+    let credentials: chromium::Credentials = credentials_of(wanted.credentials)
+    let is_module: bool = wanted.type == "module"
+    let ends: [2]u32 = p->make_ports()
+    let theirs: PortEnd = p->release_port(ends[1])
+    p.data.ports->remove(ends[1])
+    let id: u32 = p.shared->take_id()
+    let origin: String = p.origin.serialize()
+    let href: String = address.href().clone()
+    var at: ?usize = p.shared.services.commons.index_where(fn(it: CommonWorker) bool {
+        return it.name == name && it.address.href() == href && it.origin.serialize() == origin
+    })
+    if at == null {
+        let worker: u32 = p.shared->take_id()
+        p.shared.services.commons->push(
+            CommonWorker{
+                id: worker,
+                origin: p.origin.clone(),
+                creator: p.address.clone(),
+                address: address.clone(),
+                name: own name,
+                is_module: is_module,
+                credentials: credentials,
+                text: p.blob_behind(address),
+                policy: p.referrer_policy,
+                controller: p.data.view.controller,
+                ..
+            },
+        )
+        at = p.shared.services.commons.len() - 1
+    }
+    let place: usize = at
+    let document: u32 = p->page_number()
+    let it: mut CommonWorker = mut p.shared.services.commons[place]
+    let worker: u32 = it.id
+    let handle: u32 = p.data.shared_workers->add(
+        CLASS_SHARED_WORKER,
+        SharedWorkerState{ id: id, port: ends[0], worker: worker, .. },
+    )
+    if it.is_module != is_module || it.credentials != credentials {
+        p.data.shared_workers->at(handle).faults->push(Fault{ .. })
+        p->post(STEP_SHARED_FAULT, handle, 0, jsvm::UNDEFINED)
+        return handle
+    }
+    if !it.owners.contains(document) {
+        it.owners->push(document)
+    }
+    if !it.is_open {
+        it.ends->push(theirs.id)
+    }
+    p.shared.mail->push(Letter.Join{ to: worker, end: own theirs, object: id })
+    return handle
+}
+
+fn credentials_of(word: String) chromium::Credentials {
+    match word {
+        "omit" => return chromium::Credentials.Omit
+        "include" => return chromium::Credentials.Include
+        _ => return chromium::Credentials.SameOrigin
+    }
+}
+
+pub fn (p: mut Page)->wrap_shared_worker(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.data.shared_workers->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_shared_worker(handle: u32) {
+    p.data.shared_workers->remove(handle)
+}
+
+pub fn (p: Page).shared_worker_port(this: u32) u32 {
+    return p.data.shared_workers.at(this).port
+}
+
+// The object that letters with this number are about.
+fn (p: Page).shared_worker_of(id: u32) ?u32 {
+    for handle in p.data.shared_workers.handles() {
+        if p.data.shared_workers.at(handle).id == id {
+            return handle
+        }
+    }
+    return null
+}
+
+fn (p: mut Page)->tell_shared_fault(vm: mut jsvm::Vm, handle: u32) {
+    if !p.data.shared_workers.holds(handle) || p.data.shared_workers.at(handle).faults.len() == 0 {
+        return
+    }
+    let fault: Fault = p.data.shared_workers->at(handle).faults->remove_at(0)
+    p->fire_fault(mut vm, Target{ class: CLASS_SHARED_WORKER, handle: handle }, fault)
+}
+
+// Its port hears for as long as the object can be reached, and the object while somebody may hear
+// of a fault.
+fn (p: Page).mark_shared_workers(marker: mut jsvm::Marker) {
+    for handle in p.data.shared_workers.handles() {
+        if !p.data.shared_workers.seen(handle) {
+            continue
+        }
+        let object: jsvm::Value = p.data.shared_workers.object(handle)
+        if p.listeners.find(Target{ class: CLASS_SHARED_WORKER, handle: handle }) != 0 {
+            marker->mark(object)
+        }
+        let port: u32 = p.data.shared_workers.at(handle).port
+        if marker.is_marked(object) && p.data.ports.holds(port) && p.data.ports.seen(port) {
+            marker->mark(p.data.ports.object(port))
+        }
+    }
+}
+
+// ---- in the context ------------------------------------------------------------------------------------------------------------
+
+// One that has no realm yet.
+fn (s: Services).new_common() ?usize {
+    return s.commons.index_where(fn(it: CommonWorker) bool {
+        return !it.is_open
+    })
+}
+
+// Keeps a letter for a shared worker whose realm is still to come.
+fn (s: mut Services)->hold_letter(letter: Letter) bool {
+    for it in mut s.commons {
+        if it.is_open {
+            continue
+        }
+        let is_for_it: bool
+        match letter {
+            Letter.Join => is_for_it = it.id == letter.to
+            Letter.Port => is_for_it = it.ends.contains(letter.to)
+            _ => is_for_it = false
+        }
+        if is_for_it {
+            it.letters->push(letter.clone())
+            return true
+        }
+    }
+    return false
+}
+
+fn (p: mut Page)->open_common(template: Tab, at: usize) {
+    var tab: Tab = p->new_realm(template, p.shared.services.commons[at].id)
+    let it: mut CommonWorker = mut p.shared.services.commons[at]
+    it.is_open = true
+    let letters: List<Letter> = mem::replace(mut it.letters, List<Letter>.new())
+    let new = NewWorker{
+        id: it.id,
+        kind: CLASS_SHARED_WORKER_GLOBAL_SCOPE,
+        address: it.address.clone(),
+        name: it.name.clone(),
+        is_module: it.is_module,
+        credentials: it.credentials,
+        end: null,
+        text: it.text.clone(),
+        policy: it.policy,
+    }
+    let origin: url::Origin
+    if it.address.scheme() == "data" {
+        origin = url::Origin.Opaque{ id: u64(it.id) }
+    } else {
+        origin = it.origin.clone()
+    }
+    let creator: url::Url = it.creator.clone()
+    if it.address.scheme() == "blob" {
+        tab.page.data.view.controller = it.controller
+    }
+    p->lend_to_service(mut tab.page)
+    // The service worker of its own address controls it.
+    let covering: ?usize = tab.page.shared.services.covering(new.address.href(), origin.serialize())
+    if covering != null {
+        tab.page.data.view.controller = tab.page.shared.services.registrations[covering].active
+    }
+    tab.page->begin_worker(mut tab.vm, new, own origin, creator)
+    for letter in letters {
+        tab.page->read_letter(letter)
+    }
+    p->take_from_service(mut tab.page)
+    p.shared.services.running->push(
+        RunningService{ version: tab.page.frame, ended: false, tab: own tab },
+    )
+}
+
+// The document goes, and with it the shared workers that nobody else has.
+fn (p: mut Page)->leave_commons() {
+    let document: u32 = p.data.number
+    if document == 0 {
+        return
+    }
+    var alone = List<u32>.new()
+    for it in mut p.shared.services.commons {
+        let had: usize = it.owners.len()
+        it.owners->keep_where(fn(owner: u32) bool {
+            return owner != document
+        })
+        if had > 0 && it.owners.len() == 0 {
+            alone->push(it.id)
+        }
+    }
+    for id in alone {
+        p->drop_common(id)
+        let at: ?usize = p.shared.services.running_at(id)
+        if at != null {
+            var it: RunningService = p.shared.services.running->remove_at(at)
+            p->lend_to_service(mut it.tab.page)
+            it.tab.page->stop_loading()
+            it.tab.page->leave_data()
+            p->take_from_service(mut it.tab.page)
+        }
+    }
+}
+
+// Whoever asks for the same from now on gets a new one.
+fn (p: mut Page)->drop_common(id: u32) {
+    p.shared.services.commons->keep_where(fn(it: CommonWorker) bool {
+        return it.id != id
+    })
+}
+
+// ---- seen from within --------------------------------------------------------------------------------------------------------------
+
+pub fn (p: Page).shared_worker_global_scope_name() String {
+    return p.data.scope.name.clone()
+}
+
+pub fn (p: mut Page)->shared_worker_global_scope_close() {
+    p->end_common()
+}
+
+fn (p: mut Page)->end_common() {
+    p.data.scope.closing = true
+    p->drop_common(p.data.scope.common)
+}
+
+// Somebody has a new object for it. The script hears of that once it has run.
+fn (p: mut Page)->take_join(end: PortEnd, object: u32) {
+    let port: u32 = p->adopt_port(end.clone())
+    p.data.scope.joined->push(object)
+    if p.data.scope.begins {
+        p.data.scope.joins->push(port)
+    } else {
+        p->post(STEP_SHARED_JOIN, port, 0, jsvm::UNDEFINED)
+    }
+}
+
+fn (p: mut Page)->hear_joins() {
+    let joins: List<u32> = mem::replace(mut p.data.scope.joins, List<u32>.new())
+    for port in joins {
+        p->post(STEP_SHARED_JOIN, port, 0, jsvm::UNDEFINED)
+    }
+}
+
+// `connect`: the port in it is the one that the document's object has the other end of.
+fn (p: mut Page)->tell_join(vm: mut jsvm::Vm, port: u32) {
+    let kind: u32 = p.dom.atoms->intern("connect")
+    let object: jsvm::Value = p->wrap_message_port(mut vm, port)
+    let e: u32 = p->make_event(CLASS_MESSAGE_EVENT, kind, EVENT_PLAIN)
+    let ports: jsvm::Value = frozen_array(mut vm, [object])
+    let event: mut EventState = mut p.dom_events->at(e)
+    event.trusted = true
+    event.value = jsvm::NULL
+    event.value2 = object
+    event.value3 = ports
+    p->dispatch(mut vm, e, WINDOW_TARGET)
+}

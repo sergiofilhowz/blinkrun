@@ -1,0 +1,739 @@
+import dom
+import jsvm
+
+// The events of the user's input as scripts make and read them. The browser's own are made in the
+// files of each kind.
+
+fn modifiers_of(control: bool, shift: bool, alt: bool, meta: bool) u32 {
+    var out: u32 = 0
+    if control {
+        out |= MODIFIER_CONTROL
+    }
+    if shift {
+        out |= MODIFIER_SHIFT
+    }
+    if alt {
+        out |= MODIFIER_ALT
+    }
+    if meta {
+        out |= MODIFIER_META
+    }
+    return out
+}
+
+// The modifiers that dictionaries name beside the four keys.
+struct RareModifiers {
+    alt_graph: bool,
+    caps_lock: bool,
+    fn_key: bool,
+    fn_lock: bool,
+    hyper: bool,
+    num_lock: bool,
+    scroll_lock: bool,
+    super_key: bool,
+    symbol: bool,
+    symbol_lock: bool,
+}
+
+fn (r: RareModifiers).bits() u32 {
+    var out: u32 = 0
+    if r.alt_graph {
+        out |= MODIFIER_ALT_GRAPH
+    }
+    if r.caps_lock {
+        out |= MODIFIER_CAPS_LOCK
+    }
+    if r.fn_key {
+        out |= MODIFIER_FN
+    }
+    if r.fn_lock {
+        out |= MODIFIER_FN_LOCK
+    }
+    if r.hyper {
+        out |= MODIFIER_HYPER
+    }
+    if r.num_lock {
+        out |= MODIFIER_NUM_LOCK
+    }
+    if r.scroll_lock {
+        out |= MODIFIER_SCROLL_LOCK
+    }
+    if r.super_key {
+        out |= MODIFIER_SUPER
+    }
+    if r.symbol {
+        out |= MODIFIER_SYMBOL
+    }
+    if r.symbol_lock {
+        out |= MODIFIER_SYMBOL_LOCK
+    }
+    return out
+}
+
+// The bit of a name of `getModifierState`; 0 for the ones Chromium doesn't know, "Accel" and "OS"
+// among them.
+fn modifier_bit(name: String) u32 {
+    match name {
+        "Control" => return MODIFIER_CONTROL
+        "Shift" => return MODIFIER_SHIFT
+        "Alt" => return MODIFIER_ALT
+        "Meta" => return MODIFIER_META
+        "AltGraph" => return MODIFIER_ALT_GRAPH
+        "CapsLock" => return MODIFIER_CAPS_LOCK
+        "NumLock" => return MODIFIER_NUM_LOCK
+        "ScrollLock" => return MODIFIER_SCROLL_LOCK
+        "Fn" => return MODIFIER_FN
+        "FnLock" => return MODIFIER_FN_LOCK
+        "Hyper" => return MODIFIER_HYPER
+        "Super" => return MODIFIER_SUPER
+        "Symbol" => return MODIFIER_SYMBOL
+        "SymbolLock" => return MODIFIER_SYMBOL_LOCK
+        "Accel" => return MODIFIER_CONTROL
+        _ => return 0
+    }
+}
+
+pub fn (p: Page).has_modifier(event: u32, bit: u32) bool {
+    return (p.dom_events.at(event).modifiers & bit) != 0
+}
+
+pub fn (p: Page).mouse_event_get_modifier_state(this: u32, name: String) bool {
+    let bit: u32 = modifier_bit(name)
+    return bit != 0 && p.has_modifier(this, bit)
+}
+
+pub fn (p: Page).keyboard_event_get_modifier_state(this: u32, name: String) bool {
+    return p.mouse_event_get_modifier_state(this, name)
+}
+
+pub fn (p: Page).view_value(event: u32) jsvm::Value {
+    if p.dom_events.at(event).view {
+        let other: jsvm::Value = p.dom_events.at(event).other_view
+        if !other.is_undefined() {
+            return other
+        }
+        return p.realm.global
+    }
+    return jsvm::NULL
+}
+
+// The key of a keyboard event, the button of a mouse event counted from 1.
+pub fn (p: Page).ui_event_which(this: u32) u32 {
+    let class: u32 = p.dom_events.class(this)
+    let it: EventState = p.dom_events.at(this)
+    if is_class(class, CLASS_KEYBOARD_EVENT) {
+        return u32(it.number2)
+    }
+    if is_class(class, CLASS_MOUSE_EVENT) {
+        return u32(it.mouse.button + 1)
+    }
+    return 0
+}
+
+// ---- made by scripts ------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->new_ui(
+    class: u32,
+    kind: u32,
+    flags: EventFlags,
+    detail: i32,
+    view: jsvm::Value,
+    source: u32,
+) u32 {
+    let e: u32 = p->make_event(class, kind, flags)
+    let it: mut EventState = mut p.dom_events->at(e)
+    it.detail = detail
+    it.source = source
+    it.view = !view.is_nullish()
+    if it.view && view != p.realm.global {
+        it.other_view = view
+    }
+    return e
+}
+
+pub fn (p: mut Page)->new_ui_event(kind: dom::Atom, init: UiEventInit) u32 {
+    let flags: EventFlags = event_flags(init.bubbles, init.cancelable, init.composed)
+    return p->new_ui(CLASS_UI_EVENT, kind, flags, init.detail, init.view, init.source_capabilities)
+}
+
+pub fn (p: mut Page)->new_focus_event(kind: dom::Atom, init: FocusEventInit) u32 {
+    let flags: EventFlags = event_flags(init.bubbles, init.cancelable, init.composed)
+    let e: u32 = p->new_ui(
+        CLASS_FOCUS_EVENT,
+        kind,
+        flags,
+        init.detail,
+        init.view,
+        init.source_capabilities,
+    )
+    p.dom_events->at(e).related = init.related_target
+    return e
+}
+
+pub fn (p: mut Page)->new_mouse_event(kind: dom::Atom, init: MouseEventInit) u32 {
+    let flags: EventFlags = event_flags(init.bubbles, init.cancelable, init.composed)
+    let e: u32 = p->new_ui(
+        CLASS_MOUSE_EVENT,
+        kind,
+        flags,
+        init.detail,
+        init.view,
+        init.source_capabilities,
+    )
+    let it: mut EventState = mut p.dom_events->at(e)
+    it.modifiers = (
+        modifiers_of(init.ctrl_key, init.shift_key, init.alt_key, init.meta_key)
+        | RareModifiers{
+            alt_graph: init.modifier_alt_graph,
+            caps_lock: init.modifier_caps_lock,
+            fn_key: init.modifier_fn,
+            fn_lock: init.modifier_fn_lock,
+            hyper: init.modifier_hyper,
+            num_lock: init.modifier_num_lock,
+            scroll_lock: init.modifier_scroll_lock,
+            super_key: init.modifier_super,
+            symbol: init.modifier_symbol,
+            symbol_lock: init.modifier_symbol_lock,
+        }.bits()
+    )
+    it.related = init.related_target
+    it.mouse = MouseData{
+        screen_x: init.screen_x,
+        screen_y: init.screen_y,
+        client_x: init.client_x,
+        client_y: init.client_y,
+        movement_x: toward_zero(init.movement_x),
+        movement_y: toward_zero(init.movement_y),
+        button: init.button,
+        buttons: init.buttons,
+    }
+    return e
+}
+
+pub fn (p: mut Page)->new_pointer_event(
+    vm: mut jsvm::Vm,
+    kind: dom::Atom,
+    init: PointerEventInit,
+) u32 {
+    let flags: EventFlags = event_flags(init.bubbles, init.cancelable, init.composed)
+    let e: u32 = p->new_ui(
+        CLASS_POINTER_EVENT,
+        kind,
+        flags,
+        init.detail,
+        init.view,
+        init.source_capabilities,
+    )
+    let it: mut EventState = mut p.dom_events->at(e)
+    it.modifiers = (
+        modifiers_of(init.ctrl_key, init.shift_key, init.alt_key, init.meta_key)
+        | RareModifiers{
+            alt_graph: init.modifier_alt_graph,
+            caps_lock: init.modifier_caps_lock,
+            fn_key: init.modifier_fn,
+            fn_lock: init.modifier_fn_lock,
+            hyper: init.modifier_hyper,
+            num_lock: init.modifier_num_lock,
+            scroll_lock: init.modifier_scroll_lock,
+            super_key: init.modifier_super,
+            symbol: init.modifier_symbol,
+            symbol_lock: init.modifier_symbol_lock,
+        }.bits()
+    )
+    it.related = init.related_target
+    it.mouse = MouseData{
+        screen_x: init.screen_x,
+        screen_y: init.screen_y,
+        client_x: init.client_x,
+        client_y: init.client_y,
+        movement_x: toward_zero(init.movement_x),
+        movement_y: toward_zero(init.movement_y),
+        button: init.button,
+        buttons: init.buttons,
+    }
+    it.pointer = init.data()
+    p->keep_related_events(mut vm, e, init)
+    return e
+}
+
+pub fn (p: mut Page)->new_wheel_event(kind: dom::Atom, init: WheelEventInit) u32 {
+    let flags: EventFlags = event_flags(init.bubbles, init.cancelable, init.composed)
+    let e: u32 = p->new_ui(
+        CLASS_WHEEL_EVENT,
+        kind,
+        flags,
+        init.detail,
+        init.view,
+        init.source_capabilities,
+    )
+    let it: mut EventState = mut p.dom_events->at(e)
+    it.modifiers = (
+        modifiers_of(init.ctrl_key, init.shift_key, init.alt_key, init.meta_key)
+        | RareModifiers{
+            alt_graph: init.modifier_alt_graph,
+            caps_lock: init.modifier_caps_lock,
+            fn_key: init.modifier_fn,
+            fn_lock: init.modifier_fn_lock,
+            hyper: init.modifier_hyper,
+            num_lock: init.modifier_num_lock,
+            scroll_lock: init.modifier_scroll_lock,
+            super_key: init.modifier_super,
+            symbol: init.modifier_symbol,
+            symbol_lock: init.modifier_symbol_lock,
+        }.bits()
+    )
+    it.related = init.related_target
+    it.mouse = MouseData{
+        screen_x: init.screen_x,
+        screen_y: init.screen_y,
+        client_x: init.client_x,
+        client_y: init.client_y,
+        movement_x: toward_zero(init.movement_x),
+        movement_y: toward_zero(init.movement_y),
+        button: init.button,
+        buttons: init.buttons,
+    }
+    // Either way of telling fills in the other. What `wheelDelta` was has its place in the tilt,
+    // which a wheel has not.
+    let old_x: i32 = init.wheel_delta_x
+    let old_y: i32 = init.wheel_delta_y
+    if init.delta_x != 0.0 || old_x == 0 {
+        it.number = init.delta_x
+    } else {
+        it.number = -f64(old_x)
+    }
+    if init.delta_y != 0.0 || old_y == 0 {
+        it.number2 = init.delta_y
+    } else {
+        it.number2 = -f64(old_y)
+    }
+    if old_x != 0 {
+        it.pointer.tilt_x = old_x
+    } else {
+        it.pointer.tilt_x = i32(toward_zero(init.delta_x))
+    }
+    if old_y != 0 {
+        it.pointer.tilt_y = old_y
+    } else {
+        it.pointer.tilt_y = i32(toward_zero(init.delta_y))
+    }
+    it.number3 = init.delta_z
+    it.number4 = f64(init.delta_mode)
+    return e
+}
+
+pub fn (p: mut Page)->new_drag_event(vm: mut jsvm::Vm, kind: dom::Atom, init: DragEventInit) u32 {
+    let flags: EventFlags = event_flags(init.bubbles, init.cancelable, init.composed)
+    let e: u32 = p->new_ui(
+        CLASS_DRAG_EVENT,
+        kind,
+        flags,
+        init.detail,
+        init.view,
+        init.source_capabilities,
+    )
+    let it: mut EventState = mut p.dom_events->at(e)
+    it.modifiers = (
+        modifiers_of(init.ctrl_key, init.shift_key, init.alt_key, init.meta_key)
+        | RareModifiers{
+            alt_graph: init.modifier_alt_graph,
+            caps_lock: init.modifier_caps_lock,
+            fn_key: init.modifier_fn,
+            fn_lock: init.modifier_fn_lock,
+            hyper: init.modifier_hyper,
+            num_lock: init.modifier_num_lock,
+            scroll_lock: init.modifier_scroll_lock,
+            super_key: init.modifier_super,
+            symbol: init.modifier_symbol,
+            symbol_lock: init.modifier_symbol_lock,
+        }.bits()
+    )
+    it.related = init.related_target
+    it.mouse = MouseData{
+        screen_x: init.screen_x,
+        screen_y: init.screen_y,
+        client_x: init.client_x,
+        client_y: init.client_y,
+        movement_x: toward_zero(init.movement_x),
+        movement_y: toward_zero(init.movement_y),
+        button: init.button,
+        buttons: init.buttons,
+    }
+    if init.data_transfer != 0 {
+        let transfer: jsvm::Value = p->wrap_data_transfer(mut vm, init.data_transfer)
+        p.dom_events->at(e).value = transfer
+    }
+    return e
+}
+
+pub fn (p: mut Page)->new_keyboard_event(kind: dom::Atom, init: KeyboardEventInit) u32 {
+    let flags: EventFlags = event_flags(init.bubbles, init.cancelable, init.composed)
+    let e: u32 = p->new_ui(
+        CLASS_KEYBOARD_EVENT,
+        kind,
+        flags,
+        init.detail,
+        init.view,
+        init.source_capabilities,
+    )
+    let it: mut EventState = mut p.dom_events->at(e)
+    it.modifiers = (
+        modifiers_of(init.ctrl_key, init.shift_key, init.alt_key, init.meta_key)
+        | RareModifiers{
+            alt_graph: init.modifier_alt_graph,
+            caps_lock: init.modifier_caps_lock,
+            fn_key: init.modifier_fn,
+            fn_lock: init.modifier_fn_lock,
+            hyper: init.modifier_hyper,
+            num_lock: init.modifier_num_lock,
+            scroll_lock: init.modifier_scroll_lock,
+            super_key: init.modifier_super,
+            symbol: init.modifier_symbol,
+            symbol_lock: init.modifier_symbol_lock,
+        }.bits()
+    )
+    it.text = init.key.clone()
+    it.text2 = init.code.clone()
+    it.number = f64(init.location)
+    it.number2 = f64(init.key_code)
+    it.number3 = f64(init.char_code)
+    it.flag = init.repeat
+    it.flag2 = init.is_composing
+    return e
+}
+
+pub fn (p: mut Page)->new_input_event(
+    vm: mut jsvm::Vm,
+    kind: dom::Atom,
+    init: InputEventInit,
+    where: u32,
+) u32!jsvm::Thrown {
+    let flags: EventFlags = event_flags(init.bubbles, init.cancelable, init.composed)
+    // Chromium makes live ranges of them, which follow the tree until they are asked for.
+    var ranges = List<jsvm::Value>.new()
+    for range in init.target_ranges {
+        let given: RangeState = p.range_at(range)
+        try p->check_place(mut vm, given.start.node, given.start.offset, where)
+        try p->check_place(mut vm, given.end.node, given.end.offset, where)
+        let live: u32 = p->make_range(given.start, given.end)
+        ranges->push(p->wrap_range(mut vm, live))
+    }
+    let transfer: jsvm::Value
+    if init.data_transfer == 0 {
+        transfer = jsvm::NULL
+    } else {
+        transfer = p->wrap_data_transfer(mut vm, init.data_transfer)
+    }
+    let e: u32 = p->new_ui(
+        CLASS_INPUT_EVENT,
+        kind,
+        flags,
+        init.detail,
+        init.view,
+        init.source_capabilities,
+    )
+    let it: mut EventState = mut p.dom_events->at(e)
+    it.text = init.data.clone()
+    // Chromium keeps only the types it knows itself.
+    if is_input_type(init.input_type) {
+        it.text2 = init.input_type.clone()
+    }
+    it.flag = init.is_composing
+    it.value = transfer
+    if ranges.len() > 0 {
+        it.value2 = vm->array(ranges)
+    }
+    return e
+}
+
+fn is_input_type(name: String) bool {
+    match name {
+        "insertText",
+        "insertLineBreak",
+        "insertParagraph",
+        "insertOrderedList",
+        "insertUnorderedList",
+        "insertHorizontalRule",
+        "insertFromPaste",
+        "insertFromDrop",
+        "insertFromYank",
+        "insertReplacementText",
+        "insertCompositionText",
+        "insertLink",
+        "deleteWordBackward",
+        "deleteWordForward",
+        "deleteSoftLineBackward",
+        "deleteSoftLineForward",
+        "deleteHardLineBackward",
+        "deleteHardLineForward",
+        "deleteContentBackward",
+        "deleteContentForward",
+        "deleteByCut",
+        "deleteByDrag",
+        "historyUndo",
+        "historyRedo",
+        "formatBold",
+        "formatItalic",
+        "formatUnderline",
+        "formatStrikeThrough",
+        "formatSuperscript",
+        "formatSubscript",
+        "formatJustifyCenter",
+        "formatJustifyFull",
+        "formatJustifyRight",
+        "formatJustifyLeft",
+        "formatIndent",
+        "formatOutdent",
+        "formatRemove",
+        "formatSetBlockTextDirection" => return true
+        _ => return false
+    }
+}
+
+// New ranges each time, which stay as they are.
+pub fn (p: mut Page)->input_event_get_target_ranges(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    let it: EventState = p.dom_events.at(this)
+    // Those of the user's own typing are gone once the event is over.
+    if it.trusted && !it.dispatching {
+        return vm->array([])
+    }
+    let ranges: jsvm::Value = it.value2
+    var out = List<jsvm::Value>.new()
+    if ranges.is_object() {
+        for i in 0..<(vm.packed_length(ranges) ?? 0) {
+            p->follow_ranges()
+            let known: RangeState = p.range_at(u32.wrap(vm.host_data(vm.element(ranges, i))))
+            let range: u32 = p->make_static_range(known.start, known.end)
+            out->push(p->wrap_static_range(mut vm, range))
+        }
+    }
+    return vm->array(out)
+}
+
+pub fn (p: mut Page)->new_composition_event(kind: dom::Atom, init: CompositionEventInit) u32 {
+    let flags: EventFlags = event_flags(init.bubbles, init.cancelable, init.composed)
+    let e: u32 = p->new_ui(
+        CLASS_COMPOSITION_EVENT,
+        kind,
+        flags,
+        init.detail,
+        init.view,
+        init.source_capabilities,
+    )
+    let it: mut EventState = mut p.dom_events->at(e)
+    it.text = init.data.clone()
+    return e
+}
+
+pub fn (p: mut Page)->new_clipboard_event(
+    vm: mut jsvm::Vm,
+    kind: dom::Atom,
+    init: ClipboardEventInit,
+) u32 {
+    let flags: EventFlags = event_flags(init.bubbles, init.cancelable, init.composed)
+    let e: u32 = p->make_event(CLASS_CLIPBOARD_EVENT, kind, flags)
+    if init.clipboard_data != 0 {
+        let transfer: jsvm::Value = p->wrap_data_transfer(mut vm, init.clipboard_data)
+        p.dom_events->at(e).value = transfer
+    }
+    return e
+}
+
+pub fn (p: mut Page)->new_submit_event(
+    vm: mut jsvm::Vm,
+    kind: dom::Atom,
+    init: SubmitEventInit,
+) u32 {
+    let flags: EventFlags = event_flags(init.bubbles, init.cancelable, init.composed)
+    let e: u32 = p->make_event(CLASS_SUBMIT_EVENT, kind, flags)
+    p->name_source(mut vm, e, init.submitter)
+    return e
+}
+
+fn (p: mut Page)->name_source(vm: mut jsvm::Vm, event: u32, source: u32) {
+    if source != 0 {
+        let object: jsvm::Value = p->wrap_node(mut vm, source)
+        p.dom_events->at(event).value = object
+    }
+}
+
+// The button of a `toggle` or a `command`, as who listens may see it: the host for one in a shadow
+// tree it is not in.
+pub fn (p: mut Page)->toggle_event_source(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    let value: jsvm::Value = p.dom_events.at(this).value
+    let source: u32 = p.node_of(vm, value)
+    if source == 0 || p.dom.shadows.len() == 0 {
+        return value
+    }
+    let seen: Target = p.retarget(Target.node(source), p.dom_events.at(this).current)
+    if seen.handle == source {
+        return value
+    }
+    return p->target_value(mut vm, seen)
+}
+
+pub fn (p: mut Page)->command_event_source(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    return p->toggle_event_source(mut vm, this)
+}
+
+pub fn (p: mut Page)->new_form_data_event(
+    vm: mut jsvm::Vm,
+    kind: dom::Atom,
+    init: FormDataEventInit,
+    where: u32,
+) u32!jsvm::Thrown {
+    if p.handle_of(vm, init.form_data, CLASS_FORM_DATA, CLASS_FORM_DATA) == 0 {
+        let place: u32 = in_field(where, "FormDataEventInit", "formData")
+        return p->fail_conversion(mut vm, place, "FormData")
+    }
+    let flags: EventFlags = event_flags(init.bubbles, init.cancelable, init.composed)
+    let e: u32 = p->make_event(CLASS_FORM_DATA_EVENT, kind, flags)
+    p.dom_events->at(e).value = init.form_data
+    return e
+}
+
+pub fn (p: mut Page)->new_toggle_event(
+    vm: mut jsvm::Vm,
+    kind: dom::Atom,
+    init: ToggleEventInit,
+) u32 {
+    let flags: EventFlags = event_flags(init.bubbles, init.cancelable, init.composed)
+    let e: u32 = p->make_event(CLASS_TOGGLE_EVENT, kind, flags)
+    let it: mut EventState = mut p.dom_events->at(e)
+    it.text = init.old_state.clone()
+    it.text2 = init.new_state.clone()
+    p->name_source(mut vm, e, init.source)
+    return e
+}
+
+pub fn (p: mut Page)->new_command_event(
+    vm: mut jsvm::Vm,
+    kind: dom::Atom,
+    init: CommandEventInit,
+) u32 {
+    let flags: EventFlags = event_flags(init.bubbles, init.cancelable, init.composed)
+    let e: u32 = p->make_event(CLASS_COMMAND_EVENT, kind, flags)
+    let it: mut EventState = mut p.dom_events->at(e)
+    it.text = init.command.clone()
+    p->name_source(mut vm, e, init.source)
+    return e
+}
+
+// ---- the old `init…Event` -------------------------------------------------------------------------------------
+
+// Starts an event over; false while it is on its way, when nothing may change.
+fn (p: mut Page)->init_ui(
+    event: u32,
+    kind: u32,
+    bubbles: bool,
+    cancelable: bool,
+    view: jsvm::Value,
+) bool {
+    if p.dom_events.at(event).dispatching {
+        return false
+    }
+    p->event_init_event(event, kind, bubbles, cancelable)
+    let it: mut EventState = mut p.dom_events->at(event)
+    it.view = !view.is_nullish()
+    it.other_view = jsvm::UNDEFINED
+    if it.view && view != p.realm.global {
+        it.other_view = view
+    }
+    return true
+}
+
+pub fn (p: mut Page)->ui_event_init_ui_event(
+    this: u32,
+    kind: dom::Atom,
+    bubbles: bool,
+    cancelable: bool,
+    view: jsvm::Value,
+    detail: i32,
+) {
+    if p->init_ui(this, kind, bubbles, cancelable, view) {
+        p.dom_events->at(this).detail = detail
+    }
+}
+
+pub fn (p: mut Page)->mouse_event_init_mouse_event(
+    this: u32,
+    kind: dom::Atom,
+    bubbles: bool,
+    cancelable: bool,
+    view: jsvm::Value,
+    detail: i32,
+    screen_x: i32,
+    screen_y: i32,
+    client_x: i32,
+    client_y: i32,
+    control: bool,
+    alt: bool,
+    shift: bool,
+    meta: bool,
+    button: i32,
+    related: Target,
+) {
+    if !p->init_ui(this, kind, bubbles, cancelable, view) {
+        return
+    }
+    let it: mut EventState = mut p.dom_events->at(this)
+    it.detail = detail
+    it.mouse.screen_x = f64(screen_x)
+    it.mouse.screen_y = f64(screen_y)
+    it.mouse.client_x = f64(client_x)
+    it.mouse.client_y = f64(client_y)
+    it.modifiers = modifiers_of(control, shift, alt, meta)
+    it.mouse.button = button
+    it.related = related
+}
+
+// The fifth parameter was the "key identifier" that no longer exists: Chromium takes it and forgets
+// it.
+pub fn (p: mut Page)->keyboard_event_init_keyboard_event(
+    this: u32,
+    kind: dom::Atom,
+    bubbles: bool,
+    cancelable: bool,
+    view: jsvm::Value,
+    _: String,
+    location: u32,
+    control: bool,
+    alt: bool,
+    shift: bool,
+    meta: bool,
+) {
+    if !p->init_ui(this, kind, bubbles, cancelable, view) {
+        return
+    }
+    let it: mut EventState = mut p.dom_events->at(this)
+    it.number = f64(location)
+    it.modifiers = modifiers_of(control, shift, alt, meta)
+}
+
+pub fn (p: mut Page)->composition_event_init_composition_event(
+    this: u32,
+    kind: dom::Atom,
+    bubbles: bool,
+    cancelable: bool,
+    view: jsvm::Value,
+    data: String,
+) {
+    if p->init_ui(this, kind, bubbles, cancelable, view) {
+        let it: mut EventState = mut p.dom_events->at(this)
+        it.text = data.clone()
+    }
+}
+
+pub fn (p: mut Page)->text_event_init_text_event(
+    this: u32,
+    kind: dom::Atom,
+    bubbles: bool,
+    cancelable: bool,
+    view: jsvm::Value,
+    data: String,
+) {
+    if p->init_ui(this, kind, bubbles, cancelable, view) {
+        let it: mut EventState = mut p.dom_events->at(this)
+        it.text = data.clone()
+    }
+}

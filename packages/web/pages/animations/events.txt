@@ -1,0 +1,11 @@
+plays	runningtrue0null | raf running true | a ready true | a finished true | after | a finish AnimationPlaybackEvent number number 50falsefalsetrue | handler finished 50
+cancel	a ready true | idlenullnull | a not finished AbortError: The user aborted a request. | a cancel AnimationPlaybackEvent object number falsefalsetrue
+cancel at once	idlefalse | a not ready AbortError: The user aborted a request. | a not finished AbortError: The user aborted a request. | a cancel AnimationPlaybackEvent object number falsefalsetrue
+finish	finishedfalse1000 | a ready true | a finished true | micro | a finish AnimationPlaybackEvent number number 1000falsefalsetrue | frame
+seek	finishedtrue1000 | a ready true | again | finishedfalse2000 | a finished true | a finish AnimationPlaybackEvent number number 2000falsefalsetrue
+pause	a ready true | pausedtruefalse | pausedfalsenulltrue | true | runningtrue | a finished true | runningtrue0false | runningtrue1000001 | a finish AnimationPlaybackEvent number number 100000falsefalsetrue | running-1 | a cancel AnimationPlaybackEvent object number falsefalsetrue
+several	runningtrue0nullnull | finishedtrue10nullnull | e ready true | e finished true | e finish AnimationPlaybackEvent number object 10falsefalsetrue | idlefalsenullnulltrue | c ready true | a ready true | b ready true | c finished true | c finish AnimationPlaybackEvent number number 10falsefalsetrue | b finished true | b finish AnimationPlaybackEvent number number 50falsefalsetrue | a finished true | a finish AnimationPlaybackEvent number number 100falsefalsetrue
+no time	finishedtrue0 | a ready true | a finished true | a finish AnimationPlaybackEvent number number 0falsefalsetrue | finishedfalse0
+replaced	a ready true | a finished true | b ready true | b finished true | removed active 0.7 | b finish AnimationPlaybackEvent number number 20falsefalsetrue | a remove AnimationPlaybackEvent number number 20falsefalsetrue | removed active finished 1 | persisted 2 | 0.5
+rates	b cancel AnimationPlaybackEvent object number falsefalsetrue | a cancel AnimationPlaybackEvent object number falsefalsetrue | 2 false | 2 true | 4 false | 4 true | 8 false 500 paused | 8 false 0 running | 8 false 0 paused | paused 0 null | paused 0 true | paused 0 null
+timeline	true,true,true,true,true | true

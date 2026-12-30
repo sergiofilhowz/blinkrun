@@ -1,0 +1,617 @@
+import css
+import dom
+import jsvm
+import std
+import text::segment
+
+// Selections as the user makes them: with the mouse, by characters, words and lines; in the page
+// and in fields alike. A place in a field is the field and an offset in its text.
+
+// What a move or an extension goes by.
+pub enum Unit implements std::Equality {
+    Character,
+    Word,
+    Line,
+    // To the edge of the line, the paragraph, everything.
+    LineEdge,
+    Paragraph,
+    ParagraphEdge,
+    Sentence,
+    SentenceEdge,
+    // As much as is in view.
+    Page,
+    Everything,
+}
+
+pub struct Chosen {
+    pub anchor: Position,
+    pub focus: Position,
+}
+
+pub fn (c: Chosen).is_caret() bool {
+    return c.anchor == c.focus
+}
+
+enum PickState implements std::Equality {
+    None,
+    Caret,
+    Extended,
+}
+
+pub struct PickingState {
+    // The press may begin a selection.
+    may_start: bool = false,
+    state: PickState = PickState.None,
+    // It was on what is selected: released there, the selection ends.
+    in_selection: bool = false,
+    unit: Unit = Unit.Character,
+    // What scrolls when the mouse is near its edge, 0 for nothing, and whether that is still to be
+    // found.
+    scroller: u32 = 0,
+    may_scroll: bool = true,
+    has_scrolled: bool = false,
+}
+
+// ---- what is selected -------------------------------------------------------------------------------------------------
+
+// The field that keys and commands are for: the one with the focus, unless a script selected
+// something elsewhere meanwhile, or took the selection away.
+pub fn (p: Page).focused_field() u32 {
+    let node: u32 = p.input.focus.node
+    if node == 0 || p.selection.field != node || !p.is_text_field(node) {
+        return 0
+    }
+    return node
+}
+
+// The field that has the page's one selection, 0 for none: it keeps it when it loses only the
+// focus.
+pub fn (p: Page).selected_field() u32 {
+    let node: u32 = p.selection.field
+    if node == 0 || !p.is_text_field(node) {
+        return 0
+    }
+    return node
+}
+
+// The selection of the focused field, or else that of the page; null for none.
+pub fn (p: Page).chosen() ?Chosen {
+    let field: u32 = p.focused_field()
+    if field != 0 {
+        let it: FieldSelection = p.field_selection(field)
+        let start = Position{ node: field, offset: it.start }
+        let end = Position{ node: field, offset: it.end }
+        if it.direction == FieldDirection.Backward {
+            return Chosen{ anchor: end, focus: start }
+        }
+        return Chosen{ anchor: start, focus: end }
+    }
+    if !p.selection.exists() {
+        return null
+    }
+    return Chosen{ anchor: p.selection.anchor, focus: p.selection.focus }
+}
+
+// The same, first end first.
+pub fn (p: Page).chosen_range() ?PlaceRange {
+    let it: ?Chosen = p.chosen()
+    if it == null {
+        return null
+    }
+    return p.in_order(it.anchor, it.focus)
+}
+
+pub fn (p: Page).in_order(a: Position, b: Position) PlaceRange {
+    if p.compare_places(a, b) > 0 {
+        return PlaceRange{ start: b, end: a }
+    }
+    return PlaceRange{ start: a, end: b }
+}
+
+// Selects in the page, or in the field that both places are of.
+pub fn (p: mut Page)->choose(anchor: Position, focus: Position) {
+    p.input.caret = CaretState{ .. }
+    p.input.typing_style = null
+    if !p.is_text_field(anchor.node) {
+        p->select(anchor, focus)
+        return
+    }
+    if anchor.offset > focus.offset {
+        p->put_field_selection(anchor.node, focus.offset, anchor.offset, FieldDirection.Backward)
+    } else {
+        p->put_field_selection(anchor.node, anchor.offset, focus.offset, FieldDirection.Forward)
+    }
+}
+
+// What a caret at a node stays within: a field, an editing host, or the document.
+pub fn (p: Page).caret_root(node: u32) u32 {
+    if p.is_text_field(node) {
+        return node
+    }
+    let host: u32 = p.editing_host(node)
+    if host != 0 {
+        return host
+    }
+    return p.dom.root(node)
+}
+
+// ---- words and paragraphs ------------------------------------------------------------------------------------------------
+
+// The word that a place is in or before. After the last word of a line it is the break, at the very
+// end the last word.
+pub fn (p: Page).word_around(place: Position) PlaceRange {
+    let root: u32 = p.caret_root(place.node)
+    let line: Passage = p.passage_at(place, root)
+    var at = usize(p.offset_within(line, place))
+    if at >= line.units.len() {
+        let next: ?Passage = p.passage_after(line, root)
+        if next != null {
+            return PlaceRange{ start: place, end: p.place_ending(next, 0) }
+        }
+        if at == 0 {
+            return PlaceRange{ start: place, end: place }
+        }
+        at -= 1
+    }
+    var start: usize = 0
+    for word in segment::words(line.units) {
+        if word.end > at {
+            return PlaceRange{
+                start: p.place_starting(line, u32(start)),
+                end: p.place_within(line, u32(word.end)),
+            }
+        }
+        start = word.end
+    }
+    return PlaceRange{ start: place, end: place }
+}
+
+// Everything up to the next break, and the break itself.
+pub fn (p: Page).paragraph_around(place: Position) PlaceRange {
+    let root: u32 = p.caret_root(place.node)
+    let line: Passage = p.passage_at(place, root)
+    let next: ?Passage = p.passage_after(line, root)
+    let start: Position = p.place_starting(line, 0)
+    if next != null {
+        return PlaceRange{ start: start, end: p.place_ending(next, 0) }
+    }
+    return PlaceRange{ start: start, end: p.place_within(line, u32(line.units.len())) }
+}
+
+fn (p: Page).span_of(place: Position, unit: Unit) PlaceRange {
+    match unit {
+        Unit.Word => return p.word_around(place)
+        Unit.Paragraph, Unit.ParagraphEdge => return p.paragraph_around(place)
+        _ => return PlaceRange{ start: place, end: place }
+    }
+}
+
+// A selection drawn to another place, in whole words or paragraphs when it was made of them.
+fn (p: Page).extended(from: Chosen, to: Position, unit: Unit) Chosen {
+    let is_forward: bool = p.compare_places(from.anchor, from.focus) <= 0
+    if p.compare_places(to, from.anchor) < 0 {
+        let start: Position = p.span_of(to, unit).start
+        if is_forward {
+            return Chosen{ anchor: p.span_of(from.anchor, unit).end, focus: start }
+        }
+        return Chosen{ anchor: from.anchor, focus: start }
+    }
+    var start: Position = from.anchor
+    if !is_forward && unit != Unit.Character {
+        // The anchor ends the first word: back to its beginning.
+        let root: u32 = p.caret_root(start.node)
+        let line: Passage = p.passage_at(start, root)
+        let at: u32 = p.offset_within(line, start)
+        if at > 0 {
+            start = p.span_of(p.place_within(line, at - 1), unit).start
+        }
+    }
+    return Chosen{ anchor: start, focus: p.span_of(to, unit).end }
+}
+
+// ---- with the mouse ------------------------------------------------------------------------------------------------------------
+
+// Where a press at a point puts the caret; within `root`, wherever the point is. Node 0 for
+// nowhere: outside of an editor, where nothing else has text.
+fn (p: Page).pointed_place(at: Point, root: u32) Position {
+    let place: Position = p.caret_in(root, at)
+    // A field in a page is one thing, before which the selection ends.
+    if p.is_text_field(place.node) && place.node != root {
+        return p.place_at(Walk{ node: place.node, leaves: false })
+    }
+    let is_kept: bool = !p.dom.is_text(place.node) || !p.is_selectable(place.node)
+    if !p.is_text_field(root) && place.node != 0 && is_kept {
+        let near: Position = p.near_caret(place, root) ?? Position{ node: 0, offset: 0 }
+        if p.is_editable(place.node) && !p.is_editable(near.node) {
+            // Beside what isn't edited, not at its end.
+            let here: Passage = p.passage_at(place, root)
+            return p.place_starting(here, p.offset_within(here, place))
+        }
+        return near
+    }
+    return place
+}
+
+// The place of a caret for a place in the tree: in the passage it is in, or the next that shows, or
+// the one before.
+fn (p: Page).nearest_caret(given: Position, root: u32) Position {
+    return p.near_caret(given, root) ?? p.outside_thing(given, root)
+}
+
+// The same, null for none.
+fn (p: Page).near_caret(given: Position, root: u32) ?Position {
+    let place: Position = p.outside_thing(given, root)
+    let here: Passage = p.passage_at(place, root)
+    if here.is_visible() {
+        return p.place_within(here, p.offset_within(here, place))
+    }
+    // An empty block that has a height holds a caret too: the item of a list, a cell.
+    let block: u32 = p.block_of(place.node, root)
+    if p.dom.is_element(block) && p.is_hollow(block) && p.rect(block).height > 0.0 {
+        return Position{ node: block, offset: 0 }
+    }
+    var after: ?Passage = p.passage_after(here, root)
+    if after != null && !p.is_as_editable(place, after.start) {
+        after = null
+    }
+    var before: ?Passage = p.passage_before(here, root)
+    if before != null && !p.is_as_editable(place, before.end) {
+        before = null
+    }
+    // What is in the same block is nearer.
+    let is_out: bool = (
+        after != null && !p.dom.contains(block, after.start.node) && block != after.start.node
+    )
+    let is_back: bool = is_out && before != null && p.dom.contains(block, before.end.node)
+    if after != null && !is_back {
+        return p.place_within(after, 0)
+    }
+    if before != null {
+        return p.place_within(before, u32(before.units.len()))
+    }
+    return null
+}
+
+// Whether a caret for a place in the page can stand at another: not in an editor that the first is
+// outside of. A `body` that is edited takes in what is around it. `CanonicalPosition`; checked with
+// testdata/input/beside2.jsonl.
+fn (p: Page).is_as_editable(place: Position, near: Position) bool {
+    let host: u32 = p.editing_host(near.node)
+    if host == 0 || host == p.editing_host(place.node) {
+        return true
+    }
+    return p.dom.is_html(host, TAG_BODY)
+}
+
+// Where a selection that began in `root` goes when the pointer is over an element. It doesn't leave
+// a field or an editor: over what stands before that in the document it goes to its beginning, over
+// the rest to its end.
+fn (p: Page).drawn_place(node: u32, at: Point, root: u32) Position {
+    let is_there: bool = node == 0 || node == root || p.dom.contains_deep(root, node)
+    if root == p.document || is_there || p.is_text_field(root) {
+        return p.pointed_place(at, root)
+    }
+    var place: Position = p.caret_in(p.document, at)
+    if place.node == 0 {
+        place = Position{ node: node, offset: 0 }
+    }
+    let before: Position = p.place_at(Walk{ node: root, leaves: false })
+    return p.edge_of_all(root, p.compare_places(place, before) > 0)
+}
+
+fn (p: Page).root_pressed(node: u32) u32 {
+    if p.is_text_field(node) {
+        return node
+    }
+    let host: u32 = p.editing_host(node)
+    if host != 0 {
+        return host
+    }
+    return p.document
+}
+
+// Buttons, links, what is dragged and what `user-select: none` holds for start no selection.
+fn (p: Page).starts_selection(node: u32) bool {
+    if p.is_editable(node) || p.is_text_field(node) {
+        return true
+    }
+    var at: u32 = node
+    for at != 0 {
+        if p.dom.is_element(at) {
+            let it: dom::Node = p.dom.node(at)
+            if it.namespace == dom::Namespace.Html {
+                if p.drag_word(at) == "true" {
+                    return false
+                }
+                match it.name {
+                    TAG_BUTTON, TAG_SELECT, TAG_INPUT => return false
+                    TAG_A => {
+                        if p.is_link(at) {
+                            return false
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        at = p.event_parent(at)
+    }
+    return true
+}
+
+// Whether a selection takes in what a node shows: not what `user-select: none` is said of, unless
+// it can be edited, and not what is inert.
+pub fn (p: Page).is_selectable(node: u32) bool {
+    let element: u32 = p.element_at(node)
+    let style: ?css::Style = p.style_or_none(element)
+    if style == null {
+        return true
+    }
+    if style.inert || p.is_blocked(element) {
+        return false
+    }
+    return (
+        style.user_select != css::UserSelect.None || p.is_text_field(node) || p.is_editable(element)
+    )
+}
+
+// The node itself, or the element around what isn't one; 0 for none.
+fn (p: Page).element_at(node: u32) u32 {
+    var at: u32 = node
+    for at != 0 && !p.dom.is_element(at) {
+        at = p.event_parent(at)
+    }
+    return at
+}
+
+// The outermost element around a node that `user-select: all` is said of, 0 for none: it is
+// selected as a whole.
+fn (p: Page).whole_around(node: u32) u32 {
+    var whole: u32 = 0
+    var at: u32 = p.element_at(node)
+    for at != 0 {
+        let style: ?css::Style = p.style_or_none(at)
+        if style != null {
+            if style.user_select != css::UserSelect.All {
+                break
+            }
+            whole = at
+        }
+        at = p.element_at(p.event_parent(at))
+    }
+    return whole
+}
+
+// All that `whole_around` finds at a node, null for nothing.
+fn (p: Page).whole_range(node: u32) ?PlaceRange {
+    // Who edits puts carets into it.
+    if p.is_text_field(node) || p.is_editable(node) {
+        return null
+    }
+    let whole: u32 = p.whole_around(node)
+    if whole == 0 {
+        return null
+    }
+    let range: PlaceRange = p.told_range(
+        PlaceRange{
+            start: Position{ node: whole, offset: 0 },
+            end: Position{ node: whole, offset: p.length_of(whole) },
+        },
+        p.caret_root(whole),
+    )
+    if range.is_empty() {
+        return null
+    }
+    return range
+}
+
+// Where a selection goes that is drawn to a place in such a whole: to the edge of it that isn't
+// selected yet.
+fn (p: Page).beyond_whole(place: Position, node: u32, now: Chosen) Position {
+    let whole: ?PlaceRange = p.whole_range(node)
+    if whole == null {
+        return place
+    }
+    let range: PlaceRange = p.in_order(now.anchor, now.focus)
+    if p.compare_places(whole.start, range.start) < 0 {
+        return whole.start
+    }
+    if p.compare_places(range.end, whole.end) < 0 {
+        return whole.end
+    }
+    return place
+}
+
+// False when a listener doesn't want a selection.
+fn (p: mut Page)->ask_selectstart(vm: mut jsvm::Vm, node: u32, at: Point) bool {
+    // What begins in a field is the field's own matter.
+    if p.is_text_field(node) || p.listeners.count(p.input.names.selectstart) == 0 {
+        return true
+    }
+    var target: u32 = p.hit_text(at)
+    if target == 0 {
+        target = node
+    }
+    return p->fire(
+        mut vm,
+        Target.node(target),
+        CLASS_EVENT,
+        p.input.names.selectstart,
+        EVENT_CANCELABLE,
+    )
+}
+
+fn (p: mut Page)->selection_pressed(vm: mut jsvm::Vm, node: u32, m: PointerInput) {
+    let root: u32 = p.root_pressed(node)
+    p.input.picking = PickingState{ may_start: p.starts_selection(node), .. }
+    if m.count >= 2 && m.button == BUTTON_LEFT {
+        let before: ?PlaceRange = p.chosen_range()
+        if m.count == 2 && before != null && !before.is_empty() {
+            p.input.picking.state = PickState.Extended
+            return
+        }
+        let unit: Unit
+        if m.count == 2 {
+            unit = Unit.Word
+        } else {
+            unit = Unit.Paragraph
+        }
+        if !p.input.picking.may_start || !p.is_selectable(node) {
+            return
+        }
+        let whole: ?PlaceRange = p.whole_range(node)
+        let span: PlaceRange
+        if whole != null {
+            span = whole
+        } else {
+            span = p.span_of(p.pointed_place(m.at, root), unit)
+        }
+        if span.is_empty() || !p->ask_selectstart(mut vm, node, m.at) {
+            return
+        }
+        p.input.picking.unit = unit
+        p.input.picking.state = PickState.Extended
+        p->choose(span.start, span.end)
+        return
+    }
+    if m.count >= 2 || !p.input.picking.may_start {
+        return
+    }
+    let place: Position = p.pointed_place(m.at, root)
+    let before: ?Chosen
+    if p.input.mouse.has_focused {
+        before = null
+    } else {
+        before = p.chosen()
+    }
+    let is_shift: bool = (m.modifiers & MODIFIER_SHIFT) != 0
+    let draws_on: bool = (
+        is_shift && !p.dom.is_html(node, TAG_IMG) && p.link_around(node, p.document) == 0
+    )
+    if before != null && !draws_on && p.is_over_selection(m.at) {
+        p.input.picking.in_selection = true
+        return
+    }
+    p.input.mouse.may_drag = p.input.mouse.may_drag && !draws_on
+    if !p.is_selectable(node) || !p->ask_selectstart(mut vm, node, m.at) {
+        return
+    }
+    if place.node == 0 && (before == null || !draws_on) {
+        p->select_nothing()
+        return
+    }
+    if draws_on && before != null && p.has_same_root(place, before.anchor) {
+        let edge: Position = p.beyond_whole(place, node, before)
+        let next: Chosen = p.extended(before, edge, Unit.Character)
+        p->choose(next.anchor, next.focus)
+        p.input.picking.state = PickState.Extended
+        return
+    }
+    let whole: ?PlaceRange = p.whole_range(node)
+    if whole != null {
+        p->choose(whole.start, whole.end)
+        p.input.picking.state = PickState.Extended
+        return
+    }
+    p->choose(place, place)
+    p.input.picking.state = PickState.Caret
+}
+
+// Whether two places are of the same field, or both of the page.
+fn (p: Page).has_same_root(a: Position, b: Position) bool {
+    let first: bool = p.is_text_field(a.node)
+    let second: bool = p.is_text_field(b.node)
+    if first || second {
+        return a.node == b.node
+    }
+    return p.dom.root(a.node) == p.dom.root(b.node)
+}
+
+fn (p: mut Page)->selection_dragged(vm: mut jsvm::Vm, node: u32, m: PointerInput) {
+    if !p.input.picking.may_start {
+        return
+    }
+    if p.input.picking.state == PickState.None && !p.is_selectable(p.input.mouse.press_node) {
+        // What is selected elsewhere stays.
+        return
+    }
+    if p.input.picking.state != PickState.Extended {
+        let first: Point = p.input.mouse.press_at
+        if !p->drag_selection(mut vm, p.input.mouse.press_node, first) {
+            return
+        }
+    }
+    p->drag_selection(mut vm, node, m.at)
+    p->draw_near_edge(node)
+}
+
+fn (p: mut Page)->drag_selection(vm: mut jsvm::Vm, node: u32, at: Point) bool {
+    let before: ?Chosen = p.chosen()
+    if before == null {
+        return false
+    }
+    if p.input.picking.state == PickState.None && !p->ask_selectstart(mut vm, node, at) {
+        return false
+    }
+    let draws_on: bool = p.input.picking.state == PickState.Extended
+    p.input.picking.state = PickState.Extended
+    let root: u32
+    if p.is_text_field(before.anchor.node) {
+        root = before.anchor.node
+    } else {
+        let host: u32 = p.editing_host(before.anchor.node)
+        if host != 0 {
+            root = host
+        } else {
+            root = p.document
+        }
+    }
+    let place: Position = p.beyond_whole(p.drawn_place(node, at, root), node, before)
+    if place.node == 0 {
+        return false
+    }
+    if !draws_on {
+        p->choose(place, place)
+        return true
+    }
+    let next: Chosen = p.extended(before, place, p.input.picking.unit)
+    p->choose(next.anchor, next.focus)
+    return true
+}
+
+fn (p: mut Page)->selection_released(vm: mut jsvm::Vm, m: PointerInput) {
+    let was: PickingState = p.input.picking
+    p.input.picking.may_start = false
+    let now: ?PlaceRange = p.chosen_range()
+    if (
+        was.in_selection
+        && was.state != PickState.Extended
+        && p.input.mouse.press_at == m.at
+        && now != null
+        && !now.is_empty()
+        && m.button != BUTTON_RIGHT
+    ) {
+        p->ensure_layout()
+        let node: u32 = p.pointed(m.at)
+        if p.is_text_field(node) || p.is_editable(node) {
+            let place: Position = p.pointed_place(m.at, p.root_pressed(node))
+            p->choose(place, place)
+        } else {
+            p->select_nothing()
+        }
+    }
+    p->tell_field_selected(mut vm)
+}
+
+// `select` at the field with the selection, when some of it is selected. Each release of a button
+// tells it, also where it left the selection as it was.
+fn (p: mut Page)->tell_field_selected(_: mut jsvm::Vm) {
+    let field: u32 = p.selected_field()
+    if field == 0 {
+        return
+    }
+    let it: FieldSelection = p.field_selection(field)
+    if it.start != it.end {
+        p->post_fire(Target.node(field), CLASS_EVENT, p.input.names.select, EVENT_BUBBLES)
+    }
+}

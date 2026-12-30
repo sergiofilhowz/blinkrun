@@ -1,0 +1,14 @@
+text/html ours	page page true false text/html null
+text/html theirs	about:srcdoc about:srcdoc false true text/html null
+text/html our parser, their method	page page true false text/html null
+text/html their parser, our method	about:srcdoc about:srcdoc false true text/html null
+text/xml ours	page page true false text/xml null
+text/xml theirs	about:srcdoc about:srcdoc false true text/xml null
+text/xml our parser, their method	page page true false text/xml null
+text/xml their parser, our method	about:srcdoc about:srcdoc false true text/xml null
+written	about:blank about:blank false true text/html null
+serializer	<b xmlns=\"http://www.w3.org/1999/xhtml\"></b>
+serializer_far	<b xmlns=\"http://www.w3.org/1999/xhtml\"></b>
+stranger	TypeError true false Illegal invocation
+kind	TypeError true false Failed to execute 'parseFromString' on 'DOMParser': The provided value 'text/plain' is not a valid enum value of type SupportedType.
+kind_theirs	TypeError false true Failed to execute 'parseFromString' on 'DOMParser': The provided value 'text/plain' is not a valid enum value of type SupportedType.

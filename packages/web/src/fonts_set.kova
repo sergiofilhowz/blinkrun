@@ -1,0 +1,594 @@
+import css
+import dom
+import jsvm
+
+// `FontFace` and `document.fonts` as scripts see them.
+
+// `document.fonts`: there is one, so its handle is always the same.
+const FONT_SET: u32 = 1
+
+const FONT_SET_TARGET: Target = Target{ class: CLASS_FONT_FACE_SET, handle: FONT_SET }
+
+// Their names in `FontFaceDescriptors`.
+const DESCRIPTOR_MEMBERS: [12]String = [
+    "style",
+    "weight",
+    "stretch",
+    "unicodeRange",
+    "variant",
+    "featureSettings",
+    "variationSettings",
+    "display",
+    "ascentOverride",
+    "descentOverride",
+    "lineGapOverride",
+    "sizeAdjust",
+]
+
+// ---- FontFace -------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->wrap_font_face(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.graphics.fonts.faces->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_font_face(handle: u32) {
+    p.graphics.fonts.faces->remove(handle)
+}
+
+pub fn (p: mut Page)->new_font_face(
+    vm: mut jsvm::Vm,
+    args: jsvm::Args,
+    where: u32,
+) u32!jsvm::Thrown {
+    if args.count < 2 {
+        return vm->throw_type(
+            "${place_text(where)}: 2 arguments required, but only ${args.count} present.",
+        )
+    }
+    let family: String = try vm->to_text(mut p, vm.arg(args, 0))
+    let source: jsvm::Value = vm.arg(args, 1)
+    let bytes: ?List<u8> = p.bytes_given(vm, source)
+    let text: String
+    if bytes == null {
+        text = try vm->to_text(mut p, source)
+    } else {
+        text = ""
+    }
+    let options: jsvm::Value = vm.arg(args, 2)
+    try p->check_dictionary(mut vm, options, "FontFaceDescriptors", where)
+    var values = List<String>.new()
+    var wrong: ?String = null
+    for i, member in DESCRIPTOR_MEMBERS {
+        let given: jsvm::Value = try p->dictionary_member(mut vm, options, member)
+        if given.is_undefined() {
+            values->push(DESCRIPTOR_DEFAULTS[i].clone())
+            continue
+        }
+        let said: String = try vm->to_text(mut p, given)
+        let value: ?String = p->value_reader()->read_descriptor(i, said)
+        if value == null && wrong == null {
+            wrong = "Failed to set '${said}' as a property value."
+        }
+        values->push(own value ?? DESCRIPTOR_DEFAULTS[i].clone())
+    }
+    let sources: ?List<FontSource>
+    if bytes == null {
+        sources = read_font_sources(text)
+        if sources == null && wrong == null {
+            wrong = "The source provided ('${text}') could not be parsed as a value list."
+        }
+    } else {
+        sources = null
+    }
+    let ranges: List<u32> = ranges_of(values)
+    let face: u32 = p.graphics.fonts.faces->add(
+        CLASS_FONT_FACE,
+        FontFaceState{
+            family: written_family(family),
+            name: family.clone(),
+            values: own values,
+            ranges: own ranges,
+            sources: own sources ?? List<FontSource>.new(),
+            ..
+        },
+    )
+    let made: mut FontFaceState = mut p.graphics.fonts.faces->at(face)
+    if wrong != null {
+        made.status = FontStatus.Error
+        made.failure = ["SyntaxError", wrong.clone()]
+    } else if bytes != null {
+        let number: ?u32 = p.shared.machine->face_in(bytes)
+        if number == null {
+            made.status = FontStatus.Error
+            made.failure = ["SyntaxError", "Invalid font data in ArrayBuffer."]
+        } else {
+            made.status = FontStatus.Loaded
+            made.face = number
+        }
+    }
+    return face
+}
+
+// The bytes of an ArrayBuffer or a view, null for anything else.
+fn (_: Page).bytes_given(vm: jsvm::Vm, value: jsvm::Value) ?List<u8> {
+    let bytes: ?[]u8 = vm.bytes_of(value)
+    if bytes == null {
+        return null
+    }
+    return bytes.clone()
+}
+
+// Names that mean something else without quotes.
+const QUOTED_FAMILIES: String = "|inherit|initial|unset|revert|revert-layer|default|serif|sans-serif|cursive|fantasy|monospace|system-ui|math|"
+
+// A family's name as CSS writes it.
+fn written_family(name: String) String {
+    if is_plain_family(name) && !name.starts_with("--") && !QUOTED_FAMILIES.contains("|${name}|") {
+        return name.clone()
+    }
+    var out = ""
+    css::append_quoted(mut out, name)
+    return out
+}
+
+pub fn (p: Page).font_face_family(this: u32) String {
+    return p.graphics.fonts.faces.at(this).family.clone()
+}
+
+pub fn (p: mut Page)->set_font_face_family(this: u32, value: String) {
+    let it: mut FontFaceState = mut p.graphics.fonts.faces->at(this)
+    it.family = value.clone()
+    it.name = value.clone()
+    p->face_changed(this)
+}
+
+fn (p: mut Page)->face_changed(face: u32) {
+    if p.graphics.fonts.faces.at(face).member {
+        p->declare_faces()
+        p->fonts_did_change()
+    }
+}
+
+fn (p: Page).descriptor(face: u32, which: usize) String {
+    return p.graphics.fonts.faces.at(face).values[which].clone()
+}
+
+fn (p: mut Page)->set_descriptor(
+    vm: mut jsvm::Vm,
+    face: u32,
+    which: usize,
+    text: String,
+    where: u32,
+) !jsvm::Thrown {
+    let value: ?String = p->value_reader()->read_descriptor(which, text)
+    if value == null {
+        return p->fail(mut vm, where, "SyntaxError", "Failed to set '${text}' as a property value.")
+    }
+    let it: mut FontFaceState = mut p.graphics.fonts.faces->at(face)
+    it.values[which] = value.clone()
+    it.ranges = ranges_of(it.values)
+    p->face_changed(face)
+}
+
+pub fn (p: mut Page)->set_font_face_style(
+    vm: mut jsvm::Vm,
+    this: u32,
+    value: String,
+    where: u32,
+) !jsvm::Thrown {
+    try p->set_descriptor(mut vm, this, FACE_STYLE, value, where)
+}
+
+pub fn (p: mut Page)->set_font_face_weight(
+    vm: mut jsvm::Vm,
+    this: u32,
+    value: String,
+    where: u32,
+) !jsvm::Thrown {
+    try p->set_descriptor(mut vm, this, FACE_WEIGHT, value, where)
+}
+
+pub fn (p: mut Page)->set_font_face_stretch(
+    vm: mut jsvm::Vm,
+    this: u32,
+    value: String,
+    where: u32,
+) !jsvm::Thrown {
+    try p->set_descriptor(mut vm, this, FACE_STRETCH, value, where)
+}
+
+pub fn (p: mut Page)->set_font_face_unicode_range(
+    vm: mut jsvm::Vm,
+    this: u32,
+    value: String,
+    where: u32,
+) !jsvm::Thrown {
+    try p->set_descriptor(mut vm, this, FACE_UNICODE_RANGE, value, where)
+}
+
+pub fn (p: mut Page)->set_font_face_variant(
+    vm: mut jsvm::Vm,
+    this: u32,
+    value: String,
+    where: u32,
+) !jsvm::Thrown {
+    try p->set_descriptor(mut vm, this, FACE_VARIANT, value, where)
+}
+
+pub fn (p: mut Page)->set_font_face_feature_settings(
+    vm: mut jsvm::Vm,
+    this: u32,
+    value: String,
+    where: u32,
+) !jsvm::Thrown {
+    try p->set_descriptor(mut vm, this, FACE_FEATURE_SETTINGS, value, where)
+}
+
+pub fn (p: mut Page)->set_font_face_variation_settings(
+    vm: mut jsvm::Vm,
+    this: u32,
+    value: String,
+    where: u32,
+) !jsvm::Thrown {
+    try p->set_descriptor(mut vm, this, FACE_VARIATION_SETTINGS, value, where)
+}
+
+pub fn (p: mut Page)->set_font_face_display(
+    vm: mut jsvm::Vm,
+    this: u32,
+    value: String,
+    where: u32,
+) !jsvm::Thrown {
+    try p->set_descriptor(mut vm, this, FACE_DISPLAY, value, where)
+}
+
+pub fn (p: mut Page)->set_font_face_ascent_override(
+    vm: mut jsvm::Vm,
+    this: u32,
+    value: String,
+    where: u32,
+) !jsvm::Thrown {
+    try p->set_descriptor(mut vm, this, FACE_ASCENT_OVERRIDE, value, where)
+}
+
+pub fn (p: mut Page)->set_font_face_descent_override(
+    vm: mut jsvm::Vm,
+    this: u32,
+    value: String,
+    where: u32,
+) !jsvm::Thrown {
+    try p->set_descriptor(mut vm, this, FACE_DESCENT_OVERRIDE, value, where)
+}
+
+pub fn (p: mut Page)->set_font_face_line_gap_override(
+    vm: mut jsvm::Vm,
+    this: u32,
+    value: String,
+    where: u32,
+) !jsvm::Thrown {
+    try p->set_descriptor(mut vm, this, FACE_LINE_GAP_OVERRIDE, value, where)
+}
+
+pub fn (p: mut Page)->set_font_face_size_adjust(
+    vm: mut jsvm::Vm,
+    this: u32,
+    value: String,
+    where: u32,
+) !jsvm::Thrown {
+    try p->set_descriptor(mut vm, this, FACE_SIZE_ADJUST, value, where)
+}
+
+pub fn (p: Page).font_face_status(this: u32) String {
+    match p.graphics.fonts.faces.at(this).status {
+        FontStatus.Unloaded => return "unloaded"
+        FontStatus.Loading => return "loading"
+        FontStatus.Loaded => return "loaded"
+        FontStatus.Error => return "error"
+    }
+}
+
+pub fn (p: mut Page)->font_face_loaded(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    let known: jsvm::Value = p.graphics.fonts.faces.at(this).promise
+    if known.is_object() {
+        return known
+    }
+    let promise: jsvm::Value = vm->promise()
+    p.graphics.fonts.faces->at(this).promise = promise
+    match p.graphics.fonts.faces.at(this).status {
+        FontStatus.Loaded => {
+            let value: jsvm::Value = p->wrap_font_face(mut vm, this)
+            p->settle_with(mut vm, promise, value)
+        }
+        FontStatus.Error => {
+            let reason: jsvm::Value = p->face_error(mut vm, this)
+            p->reject_with(mut vm, promise, reason)
+        }
+        _ => {}
+    }
+    return promise
+}
+
+pub fn (p: mut Page)->font_face_load(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    let promise: jsvm::Value = p->font_face_loaded(mut vm, this)
+    p->load_face(this)
+    return promise
+}
+
+// ---- FontFaceSetLoadEvent ----------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->new_font_face_set_load_event(
+    vm: mut jsvm::Vm,
+    kind: dom::Atom,
+    init: FontFaceSetLoadEventInit,
+) u32 {
+    let flags: EventFlags = event_flags(init.bubbles, init.cancelable, init.composed)
+    let list: jsvm::Value = p->face_list(mut vm, init.fontfaces)
+    let e: u32 = p->make_event(CLASS_FONT_FACE_SET_LOAD_EVENT, kind, flags)
+    p.dom_events->at(e).value = list
+    return e
+}
+
+// A `FrozenArray<FontFace>`.
+fn (p: mut Page)->face_list(vm: mut jsvm::Vm, faces: []u32) jsvm::Value {
+    var values = List<jsvm::Value>.new()
+    for face in faces {
+        if p.graphics.fonts.faces.holds(face) {
+            values->push(p->wrap_font_face(mut vm, face))
+        }
+    }
+    return frozen_array(mut vm, values)
+}
+
+// ---- document.fonts -----------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->wrap_font_face_set(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.graphics.fonts.set->wrap(mut vm, p.realm, handle)
+}
+
+fn (p: mut Page)->font_set(vm: mut jsvm::Vm) jsvm::Value {
+    if p.graphics.fonts.set.last() == 0 {
+        p.graphics.fonts.set->add(CLASS_FONT_FACE_SET, false)
+    }
+    return p->wrap_font_face_set(mut vm, FONT_SET)
+}
+
+pub fn (p: mut Page)->document_fonts(vm: mut jsvm::Vm) jsvm::Value {
+    return p->font_set(mut vm)
+}
+
+pub fn (p: mut Page)->worker_global_scope_fonts(vm: mut jsvm::Vm) jsvm::Value {
+    return p->font_set(mut vm)
+}
+
+// The rules of the page's sheets are among the faces: those of changed sheets are read now.
+fn (p: mut Page)->read_font_rules() {
+    if p.document != 0 {
+        p->ensure_style()
+    }
+}
+
+pub fn (p: mut Page)->font_face_set_size() u32 {
+    p->read_font_rules()
+    return u32(p.graphics.fonts.members.len())
+}
+
+pub fn (p: Page).font_face_set_status() String {
+    if p.graphics.fonts.is_loading {
+        return "loading"
+    }
+    return "loaded"
+}
+
+pub fn (p: mut Page)->font_face_set_ready(vm: mut jsvm::Vm) jsvm::Value {
+    let is_ready: bool = p->are_fonts_ready()
+    if !p.graphics.fonts.ready.is_object() {
+        p.graphics.fonts.ready = vm->promise()
+        // Else the end of a face or `load` goes on with it.
+        if is_ready {
+            p->settle_ready(mut vm)
+        }
+    }
+    return p.graphics.fonts.ready
+}
+
+// Whether `document.fonts.ready` is fulfilled for who asks now.
+pub fn (p: mut Page)->are_fonts_ready() bool {
+    if p.graphics.fonts.is_loading {
+        return false
+    }
+    if !p.graphics.fonts.is_ready && !p.fonts_may_be_ready() {
+        return false
+    }
+    if !p.is_worker() {
+        // Text or a sheet that came since then may want another font: who asks now waits for that
+        // too, as in Blink.
+        p->ensure_layout()
+    }
+    return !p.graphics.fonts.is_loading
+}
+
+pub fn (p: mut Page)->font_face_set_add(
+    vm: mut jsvm::Vm,
+    font: u32,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    let it: FontFaceState = p.graphics.fonts.faces.at(font)
+    if it.rule != 0 {
+        if !it.member {
+            return p->fail(
+                mut vm,
+                where,
+                "InvalidModificationError",
+                "Cannot add a CSS-connected FontFace.",
+            )
+        }
+        return p->font_set(mut vm)
+    }
+    if !it.member {
+        let loads: bool = it.status == FontStatus.Loading
+        let is_unasked: bool = it.status == FontStatus.Unloaded
+        p.graphics.fonts.faces->at(font).member = true
+        p.graphics.fonts.members->push(font)
+        if loads {
+            p->face_starts(font)
+        }
+        p->declare_faces()
+        p->fonts_did_change()
+        if is_unasked {
+            p.far_pictures.has_faces = true
+            p->look_with_next_frame()
+        }
+    }
+    return p->font_set(mut vm)
+}
+
+pub fn (p: mut Page)->font_face_set_delete(font: u32) bool {
+    let it: FontFaceState = p.graphics.fonts.faces.at(font)
+    if it.rule != 0 || !it.member {
+        return false
+    }
+    let at: ?usize = p.graphics.fonts.members.index_of(font)
+    if at != null {
+        p.graphics.fonts.members->remove_at(at)
+    }
+    p->face_leaves(font)
+    p->declare_faces()
+    p->fonts_did_change()
+    return true
+}
+
+pub fn (p: mut Page)->font_face_set_clear() {
+    p->read_font_rules()
+    let all: List<u32> = p.graphics.fonts.members.clone()
+    for font in all {
+        p->font_face_set_delete(font)
+    }
+}
+
+pub fn (p: mut Page)->font_face_set_has(font: u32) bool {
+    p->read_font_rules()
+    return p.graphics.fonts.faces.at(font).member
+}
+
+fn (p: mut Page)->member_values(vm: mut jsvm::Vm) List<jsvm::Value> {
+    p->read_font_rules()
+    let members: List<u32> = p.graphics.fonts.members.clone()
+    var out = List<jsvm::Value>.new()
+    for h in members {
+        out->push(p->wrap_font_face(mut vm, h))
+    }
+    return out
+}
+
+// The iterator of a list of values.
+fn (p: mut Page)->iterate(vm: mut jsvm::Vm, values: []jsvm::Value) jsvm::Value!jsvm::Thrown {
+    let list: jsvm::Value = vm->array(values)
+    let method: jsvm::Value = try vm->get_named(mut p, list, "values")
+    return try vm->call(mut p, method, list, [])
+}
+
+pub fn (p: mut Page)->font_face_set_values(vm: mut jsvm::Vm) jsvm::Value!jsvm::Thrown {
+    let values: List<jsvm::Value> = p->member_values(mut vm)
+    return try p->iterate(mut vm, values)
+}
+
+pub fn (p: mut Page)->font_face_set_keys(vm: mut jsvm::Vm) jsvm::Value!jsvm::Thrown {
+    return try p->font_face_set_values(mut vm)
+}
+
+pub fn (p: mut Page)->font_face_set_entries(vm: mut jsvm::Vm) jsvm::Value!jsvm::Thrown {
+    let values: List<jsvm::Value> = p->member_values(mut vm)
+    var pairs = List<jsvm::Value>.new()
+    for one in values {
+        pairs->push(vm->array([one, one]))
+    }
+    return try p->iterate(mut vm, pairs)
+}
+
+pub fn (p: mut Page)->font_face_set_for_each(
+    vm: mut jsvm::Vm,
+    args: jsvm::Args,
+    where: u32,
+) !jsvm::Thrown {
+    let callback: jsvm::Value = vm.arg(args, 0)
+    if !vm.is_callable(callback) {
+        return p->fail_type(
+            mut vm,
+            where,
+            "The callback provided as parameter 1 is not a function.",
+        )
+    }
+    let set: jsvm::Value = p->font_set(mut vm)
+    let values: List<jsvm::Value> = p->member_values(mut vm)
+    for one in values {
+        try vm->call(mut p, callback, vm.arg(args, 1), [one, one, set])
+    }
+}
+
+// The font a script names, null when it can't be read.
+fn (p: mut Page)->font_named(text: String) ?CanvasFont {
+    return p->value_reader()->read_font(text, "16px sans-serif")
+}
+
+pub fn (p: mut Page)->font_face_set_check(
+    vm: mut jsvm::Vm,
+    font: String,
+    text: ?String,
+    where: u32,
+) bool!jsvm::Thrown {
+    p->read_font_rules()
+    let named: ?CanvasFont = p->font_named(font)
+    if named == null {
+        return p->fail(mut vm, where, "SyntaxError", "Could not resolve '${font}' as a font.")
+    }
+    for family in named.families {
+        for face in p.graphics.fonts.faces_for(
+            family,
+            named.weight,
+            named.italic,
+            named.stretch,
+            text ?? " ",
+        ) {
+            if p.graphics.fonts.faces.at(face).status != FontStatus.Loaded {
+                return false
+            }
+        }
+    }
+    return true
+}
+
+pub fn (p: mut Page)->font_face_set_load(
+    vm: mut jsvm::Vm,
+    font: String,
+    text: ?String,
+) jsvm::Value {
+    let promise: jsvm::Value = vm->promise()
+    p->read_font_rules()
+    let named: ?CanvasFont = p->font_named(font)
+    if named == null {
+        let message = "Could not resolve '${font}' as a font."
+        let reason: jsvm::Value = p->dom_exception(mut vm, "SyntaxError", message)
+        p->reject_with(mut vm, promise, reason)
+        return promise
+    }
+    var call = FontCall{ promise: promise, faces: List<u32>.new() }
+    for family in named.families {
+        call.faces->append(
+            p.graphics.fonts.faces_for(
+                family,
+                named.weight,
+                named.italic,
+                named.stretch,
+                text ?? " ",
+            ),
+        )
+    }
+    let faces: List<u32> = call.faces.clone()
+    for face in faces {
+        p->load_face(face)
+    }
+    if !p->settle_call(mut vm, call) {
+        p.graphics.fonts.calls->push(own call)
+    }
+    return promise
+}

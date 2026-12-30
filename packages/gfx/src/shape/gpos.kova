@@ -1,0 +1,589 @@
+import gfx::sfnt
+import std::math
+
+fn scale_units(v: i32, mult: i64) i32 {
+    return i32((i64(v) * mult + 32768) >> 16)
+}
+
+fn value_size(format: u32) usize {
+    var size: usize = 0
+    var bits: u32 = format & 0xFF
+    for bits != 0 {
+        size += usize(bits & 1) * 2
+        bits >>= 1
+    }
+    return size
+}
+
+// Adds a value record to a glyph's position. True when it says anything.
+fn (l: FaceLayout).add_value(
+    b: []u8,
+    e: Engine,
+    base: usize,
+    format: u32,
+    record: usize,
+    to: mut Position,
+) bool {
+    var at: usize = record
+    var any: bool = false
+    for bit in u32(0)..<8 {
+        if (format & (1 << bit)) == 0 {
+            continue
+        }
+        if bit < 4 {
+            let v: i32 = sfnt::be16s(b, at)
+            if v != 0 {
+                any = true
+                match bit {
+                    0 => to.x += scale_units(v, e.x_mult)
+                    1 => to.y += scale_units(v, e.y_mult)
+                    2 => {
+                        if !e.down {
+                            to.advance += scale_units(v, e.x_mult)
+                        }
+                    }
+                    _ => {
+                        if e.down {
+                            to.advance += scale_units(v, e.y_mult)
+                        }
+                    }
+                }
+            }
+        } else if l.coords.len() > 0 && sfnt::be16(b, at) != 0 {
+            let delta: f32 = l.device_delta(b, base + usize(sfnt::be16(b, at)))
+            any = true
+            match bit {
+                4 => to.x += scale_delta(delta, e.x_mult)
+                5 => to.y += scale_delta(delta, e.y_mult)
+                6 => {
+                    if !e.down {
+                        to.advance += scale_delta(delta, e.x_mult)
+                    }
+                }
+                _ => {
+                    if e.down {
+                        to.advance += scale_delta(delta, e.y_mult)
+                    }
+                }
+            }
+        }
+        at += 2
+    }
+    return any
+}
+
+fn scale_delta(v: f32, mult: i64) i32 {
+    return i32(math::round(f64(v) * f64(mult) / 65536.0))
+}
+
+// The variation of a value named by a `VariationIndex` table, in font units.
+fn (l: FaceLayout).device_delta(b: []u8, at: usize) f32 {
+    if l.var_store == 0 || sfnt::be16(b, at + 4) != 0x8000 {
+        return 0.0
+    }
+    return sfnt::store_delta(b, l.var_store, sfnt::be16(b, at), sfnt::be16(b, at + 2), l.coords)
+}
+
+struct Anchor {
+    x: f64,
+    y: f64,
+}
+
+fn (l: FaceLayout).read_anchor(b: []u8, e: Engine, at: usize) Anchor {
+    var x: f64 = f64(sfnt::be16s(b, at + 2))
+    var y: f64 = f64(sfnt::be16s(b, at + 4))
+    if sfnt::be16(b, at) == 3 && l.coords.len() > 0 {
+        if sfnt::be16(b, at + 6) != 0 {
+            x += f64(l.device_delta(b, at + usize(sfnt::be16(b, at + 6))))
+        }
+        if sfnt::be16(b, at + 8) != 0 {
+            y += f64(l.device_delta(b, at + usize(sfnt::be16(b, at + 8))))
+        }
+    }
+    return Anchor{ x: x * f64(e.x_mult) / 65536.0, y: y * f64(e.y_mult) / 65536.0 }
+}
+
+fn (l: mut FaceLayout)->position(
+    b: []u8,
+    e: Engine,
+    buf: mut Buffer,
+    sub: Subtable,
+    at: usize,
+) usize {
+    match sub.kind {
+        1 => {
+            let covered: i32 = coverage(
+                b,
+                sub.at + usize(sfnt::be16(b, sub.at + 2)),
+                buf.info[at].glyph,
+            )
+            if covered < 0 {
+                return NOT_APPLIED
+            }
+            let format: u32 = sfnt::be16(b, sub.at + 4)
+            var record: usize = sub.at + 6
+            if sub.format == 2 {
+                if u32(covered) >= sfnt::be16(b, sub.at + 6) {
+                    return NOT_APPLIED
+                }
+                record = sub.at + 8 + usize(covered) * value_size(format)
+            }
+            l.add_value(b, e, sub.at, format, record, mut buf.pos[at])
+            return at + 1
+        }
+        2 => return l.position_pair(b, e, mut buf, sub, at)
+        3 => return l.position_cursive(b, e, mut buf, sub, at)
+        4 => return l.position_mark(b, e, mut buf, sub, at)
+        5 => return l.position_mark_ligature(b, e, mut buf, sub, at)
+        6 => return l.position_mark_mark(b, e, mut buf, sub, at)
+        7 => return l->apply_context(b, e, mut buf, sub, at, false)
+        8 => return l->apply_context(b, e, mut buf, sub, at, true)
+        _ => return NOT_APPLIED
+    }
+}
+
+fn (l: FaceLayout).position_pair(
+    b: []u8,
+    e: Engine,
+    buf: mut Buffer,
+    sub: Subtable,
+    at: usize,
+) usize {
+    let covered: i32 = coverage(b, sub.at + usize(sfnt::be16(b, sub.at + 2)), buf.info[at].glyph)
+    if covered < 0 {
+        return NOT_APPLIED
+    }
+    let next: usize = l.next_of(b, e, buf, at, false, Want{ kind: WANT_ANY, value: 0, at: 0 })
+    if next == NOT_APPLIED {
+        return NOT_APPLIED
+    }
+    let format1: u32 = sfnt::be16(b, sub.at + 4)
+    let format2: u32 = sfnt::be16(b, sub.at + 6)
+    let size1: usize = value_size(format1)
+    let size2: usize = value_size(format2)
+    let second: u32 = buf.info[next].glyph
+    var record: usize = 0
+    var base: usize = sub.at
+    if sub.format == 1 {
+        if u32(covered) >= sfnt::be16(b, sub.at + 8) {
+            return NOT_APPLIED
+        }
+        let set: usize = sub.at + usize(sfnt::be16(b, sub.at + 10 + usize(covered) * 2))
+        base = set
+        let row: usize = 2 + size1 + size2
+        var low: usize = 0
+        var high: usize = usize(sfnt::be16(b, set))
+        for low < high {
+            let middle: usize = (low + high) / 2
+            let value: u32 = sfnt::be16(b, set + 2 + middle * row)
+            if value == second {
+                record = set + 4 + middle * row
+                break
+            }
+            if value < second {
+                low = middle + 1
+            } else {
+                high = middle
+            }
+        }
+        if record == 0 {
+            return NOT_APPLIED
+        }
+    } else {
+        let class1: u32 = class_of(b, sub.at + usize(sfnt::be16(b, sub.at + 8)), buf.info[at].glyph)
+        let class2: u32 = class_of(b, sub.at + usize(sfnt::be16(b, sub.at + 10)), second)
+        let count2: u32 = sfnt::be16(b, sub.at + 14)
+        if class1 >= sfnt::be16(b, sub.at + 12) || class2 >= count2 {
+            return NOT_APPLIED
+        }
+        record = sub.at + 16 + usize(class1 * count2 + class2) * (size1 + size2)
+    }
+    let first_moved: bool = l.add_value(b, e, base, format1, record, mut buf.pos[at])
+    let second_moved: bool = l.add_value(b, e, base, format2, record + size1, mut buf.pos[next])
+    if first_moved || second_moved {
+        buf->mark_unsafe(at, next + 1)
+    }
+    if format2 != 0 {
+        return next + 1
+    }
+    return next
+}
+
+fn (l: FaceLayout).position_cursive(
+    b: []u8,
+    e: Engine,
+    buf: mut Buffer,
+    sub: Subtable,
+    j: usize,
+) usize {
+    let table: usize = sub.at + usize(sfnt::be16(b, sub.at + 2))
+    let covered: i32 = coverage(b, table, buf.info[j].glyph)
+    if covered < 0 || sfnt::be16(b, sub.at + 6 + usize(covered) * 4) == 0 {
+        return NOT_APPLIED
+    }
+    let i: usize = l.previous_of(b, e, buf, j, false, Want{ kind: WANT_ANY, value: 0, at: 0 })
+    if i == NOT_APPLIED {
+        return NOT_APPLIED
+    }
+    let before: i32 = coverage(b, table, buf.info[i].glyph)
+    if before < 0 || sfnt::be16(b, sub.at + 8 + usize(before) * 4) == 0 {
+        return NOT_APPLIED
+    }
+    buf->mark_unsafe(i, j + 1)
+    let leave: Anchor = l.read_anchor(
+        b,
+        e,
+        sub.at + usize(sfnt::be16(b, sub.at + 8 + usize(before) * 4)),
+    )
+    let enter: Anchor = l.read_anchor(
+        b,
+        e,
+        sub.at + usize(sfnt::be16(b, sub.at + 6 + usize(covered) * 4)),
+    )
+    if buf.rtl {
+        let d: i32 = i32(math::round(leave.x)) + buf.pos[i].x
+        buf.pos[i].advance -= d
+        buf.pos[i].x -= d
+        buf.pos[j].advance = i32(math::round(enter.x)) + buf.pos[j].x
+    } else {
+        buf.pos[i].advance = i32(math::round(leave.x)) + buf.pos[i].x
+        let d: i32 = i32(math::round(enter.x)) + buf.pos[j].x
+        buf.pos[j].advance -= d
+        buf.pos[j].x -= d
+    }
+    let child: usize
+    let parent: usize
+    var shift: i32 = i32(math::round(enter.y - leave.y))
+    if (e.flags & 1) == 0 {
+        child = j
+        parent = i
+        shift = -shift
+    } else {
+        child = i
+        parent = j
+    }
+    buf->turn_chain(child, parent)
+    buf.pos[child].cursive = true
+    buf.pos[child].chain = i32(parent) - i32(child)
+    buf.pos[child].y = shift
+    if buf.pos[parent].chain == -buf.pos[child].chain {
+        buf.pos[parent].chain = 0
+        buf.pos[parent].y = 0
+    }
+    return j + 1
+}
+
+// The glyph was attached to another one already: turn that chain around, so that all hang from the
+// new parent.
+fn (buf: mut Buffer)->turn_chain(from: usize, new_parent: usize) {
+    var i: usize = from
+    var chain: i32 = buf.pos[i].chain
+    if chain == 0 || !buf.pos[i].cursive {
+        return
+    }
+    buf.pos[i].chain = 0
+    var shift: i32 = buf.pos[i].y
+    for {
+        let next: i32 = i32(i) + chain
+        if next < 0 || usize(next) >= buf.pos.len() || usize(next) == new_parent {
+            return
+        }
+        let j: usize = usize(next)
+        let next_chain: i32 = buf.pos[j].chain
+        let next_shift: i32 = buf.pos[j].y
+        let linked: bool = buf.pos[j].cursive
+        buf.pos[j].y = -shift
+        buf.pos[j].chain = -chain
+        buf.pos[j].cursive = true
+        if next_chain == 0 || !linked {
+            return
+        }
+        i = j
+        chain = next_chain
+        shift = next_shift
+    }
+}
+
+fn (l: FaceLayout).attach(
+    b: []u8,
+    e: Engine,
+    buf: mut Buffer,
+    at: usize,
+    base: usize,
+    marks: usize,
+    mark: usize,
+    anchors: usize,
+    row: usize,
+    classes: usize,
+) usize {
+    if mark >= usize(sfnt::be16(b, marks)) {
+        return NOT_APPLIED
+    }
+    let class: usize = usize(sfnt::be16(b, marks + 2 + mark * 4))
+    if row >= usize(sfnt::be16(b, anchors)) || class >= classes {
+        return NOT_APPLIED
+    }
+    let offset: usize = usize(sfnt::be16(b, anchors + 2 + (row * classes + class) * 2))
+    if offset == 0 {
+        return NOT_APPLIED
+    }
+    buf->mark_unsafe(base, at + 1)
+    let own_anchor: Anchor = l.read_anchor(b, e, marks + usize(sfnt::be16(b, marks + 4 + mark * 4)))
+    let base_anchor: Anchor = l.read_anchor(b, e, anchors + offset)
+    buf.pos[at].x = i32(math::round(base_anchor.x - own_anchor.x))
+    buf.pos[at].y = i32(math::round(base_anchor.y - own_anchor.y))
+    buf.pos[at].cursive = false
+    buf.pos[at].chain = i32(base) - i32(at)
+    return at + 1
+}
+
+// The glyph a mark sits on: the one before it that is no mark.
+fn (l: FaceLayout).find_base(b: []u8, e: Engine, buf: Buffer, at: usize, bases: usize) usize {
+    var skipping: Engine = e
+    skipping.flags = 8
+    var j: usize = at
+    for j > 0 {
+        j -= 1
+        let info: Info = buf.info[j]
+        if l.may_skip(b, skipping, info, false) != SKIP_NO {
+            continue
+        }
+        if bases == 0 {
+            return j
+        }
+        let first: bool
+        if (info.props & PROP_MULTIPLIED) != 0 && info.component() != 0 && j > 0 {
+            let before: Info = buf.info[j - 1]
+            first = (
+                (before.props & PROP_MARK) != 0
+                || (before.props & PROP_MULTIPLIED) == 0
+                || before.lig_id != info.lig_id
+                || info.component() != before.component() + 1
+            )
+        } else {
+            first = true
+        }
+        if first || coverage(b, bases, info.glyph) >= 0 {
+            return j
+        }
+    }
+    return NOT_APPLIED
+}
+
+fn (l: FaceLayout).position_mark(
+    b: []u8,
+    e: Engine,
+    buf: mut Buffer,
+    sub: Subtable,
+    at: usize,
+) usize {
+    let mark: i32 = coverage(b, sub.at + usize(sfnt::be16(b, sub.at + 2)), buf.info[at].glyph)
+    if mark < 0 {
+        return NOT_APPLIED
+    }
+    let bases: usize = sub.at + usize(sfnt::be16(b, sub.at + 4))
+    let j: usize = l.find_base(b, e, buf, at, bases)
+    if j == NOT_APPLIED {
+        return NOT_APPLIED
+    }
+    let row: i32 = coverage(b, bases, buf.info[j].glyph)
+    if row < 0 {
+        return NOT_APPLIED
+    }
+    let classes: usize = usize(sfnt::be16(b, sub.at + 6))
+    let marks: usize = sub.at + usize(sfnt::be16(b, sub.at + 8))
+    let anchors: usize = sub.at + usize(sfnt::be16(b, sub.at + 10))
+    return l.attach(b, e, mut buf, at, j, marks, usize(mark), anchors, usize(row), classes)
+}
+
+fn (l: FaceLayout).position_mark_ligature(
+    b: []u8,
+    e: Engine,
+    buf: mut Buffer,
+    sub: Subtable,
+    at: usize,
+) usize {
+    let mark: i32 = coverage(b, sub.at + usize(sfnt::be16(b, sub.at + 2)), buf.info[at].glyph)
+    if mark < 0 {
+        return NOT_APPLIED
+    }
+    let j: usize = l.find_base(b, e, buf, at, 0)
+    if j == NOT_APPLIED {
+        return NOT_APPLIED
+    }
+    let row: i32 = coverage(b, sub.at + usize(sfnt::be16(b, sub.at + 4)), buf.info[j].glyph)
+    let classes: usize = usize(sfnt::be16(b, sub.at + 6))
+    let marks: usize = sub.at + usize(sfnt::be16(b, sub.at + 8))
+    let ligatures: usize = sub.at + usize(sfnt::be16(b, sub.at + 10))
+    if row < 0 || u32(row) >= sfnt::be16(b, ligatures) {
+        return NOT_APPLIED
+    }
+    let anchors: usize = ligatures + usize(sfnt::be16(b, ligatures + 2 + usize(row) * 2))
+    let parts: usize = usize(sfnt::be16(b, anchors))
+    if parts == 0 {
+        return NOT_APPLIED
+    }
+    let info: Info = buf.info[at]
+    var part: usize = parts - 1
+    if buf.info[j].lig_id != 0 && buf.info[j].lig_id == info.lig_id && info.component() > 0 {
+        part = math::min(parts, usize(info.component())) - 1
+    }
+    return l.attach(b, e, mut buf, at, j, marks, usize(mark), anchors, part, classes)
+}
+
+fn (l: FaceLayout).position_mark_mark(
+    b: []u8,
+    e: Engine,
+    buf: mut Buffer,
+    sub: Subtable,
+    at: usize,
+) usize {
+    let mark: i32 = coverage(b, sub.at + usize(sfnt::be16(b, sub.at + 2)), buf.info[at].glyph)
+    if mark < 0 {
+        return NOT_APPLIED
+    }
+    var seeing: Engine = e
+    seeing.flags = e.flags & ~u32(0x0E)
+    let j: usize = l.previous_of(b, seeing, buf, at, false, Want{ kind: WANT_ANY, value: 0, at: 0 })
+    if j == NOT_APPLIED || (buf.info[j].props & PROP_MARK) == 0 {
+        return NOT_APPLIED
+    }
+    let one: Info = buf.info[at]
+    let two: Info = buf.info[j]
+    if one.lig_id == two.lig_id {
+        if one.lig_id != 0 && one.component() != two.component() {
+            return NOT_APPLIED
+        }
+    } else if (
+        !(one.lig_id > 0 && one.component() == 0) && !(two.lig_id > 0 && two.component() == 0)
+    ) {
+        return NOT_APPLIED
+    }
+    let row: i32 = coverage(b, sub.at + usize(sfnt::be16(b, sub.at + 4)), two.glyph)
+    if row < 0 {
+        return NOT_APPLIED
+    }
+    let classes: usize = usize(sfnt::be16(b, sub.at + 6))
+    let marks: usize = sub.at + usize(sfnt::be16(b, sub.at + 8))
+    let anchors: usize = sub.at + usize(sfnt::be16(b, sub.at + 10))
+    return l.attach(b, e, mut buf, at, j, marks, usize(mark), anchors, usize(row), classes)
+}
+
+// Attached glyphs move with what they are attached to.
+fn (buf: mut Buffer)->settle(i: usize, depth: u32) {
+    let chain: i32 = buf.pos[i].chain
+    if chain == 0 || depth > 64 {
+        return
+    }
+    buf.pos[i].chain = 0
+    let parent: i32 = i32(i) + chain
+    if parent < 0 || usize(parent) >= buf.pos.len() {
+        return
+    }
+    let j: usize = usize(parent)
+    buf->settle(j, depth + 1)
+    buf.pos[i].y += buf.pos[j].y
+    if buf.pos[i].cursive {
+        return
+    }
+    buf.pos[i].x += buf.pos[j].x
+    // How much further than the one it is attached to the pen has gone by then.
+    var further: i32 = 0
+    if j < i {
+        if buf.rtl {
+            for k in (j + 1)..<(i + 1) {
+                further -= buf.pos[k].advance
+            }
+        } else {
+            for k in j..<i {
+                further += buf.pos[k].advance
+            }
+        }
+    }
+    if buf.down {
+        buf.pos[i].y += further
+    } else {
+        buf.pos[i].x -= further
+    }
+}
+
+// The subtables of `kern` this package reads: horizontal, not cross-stream, formats 0 and 2.
+fn find_kern_subtables(b: []u8, table: sfnt::Table) List<usize> {
+    var found = List<usize>.new()
+    if table.len < 4 {
+        return found
+    }
+    if sfnt::be16(b, table.at) == 0 {
+        var at: usize = table.at + 4
+        for _ in 0..<usize(sfnt::be16(b, table.at + 2)) {
+            let bits: u32 = sfnt::be16(b, at + 4)
+            if (bits & 0x07) == 1 && (bits >> 8) == 0 {
+                found->push(at + 6)
+            }
+            at += usize(sfnt::be16(b, at + 2))
+        }
+    } else if sfnt::be32(b, table.at) == 0x00010000 {
+        var at: usize = table.at + 8
+        for _ in 0..<usize(sfnt::be32(b, table.at + 4)) {
+            if (sfnt::be16(b, at + 4) & 0xE0FF) == 0 {
+                found->push(at + 8)
+            }
+            at += usize(sfnt::be32(b, at))
+        }
+    }
+    return found
+}
+
+fn read_kern(b: []u8, at: usize, left: u32, right: u32) i32 {
+    let key: u32 = (left << 16) | right
+    var low: usize = 0
+    var high: usize = usize(sfnt::be16(b, at))
+    for low < high {
+        let middle: usize = (low + high) / 2
+        let pair: usize = at + 8 + middle * 6
+        let value: u32 = sfnt::be32(b, pair)
+        if value == key {
+            return sfnt::be16s(b, pair + 4)
+        }
+        if value < key {
+            low = middle + 1
+        } else {
+            high = middle
+        }
+    }
+    return 0
+}
+
+// Kerning from the `kern` table: half of a pair's value goes to each side, as HarfBuzz does.
+fn (l: FaceLayout).apply_kern(b: []u8, e: Engine, buf: mut Buffer) {
+    var skipping: Engine = e
+    skipping.flags = 8
+    var i: usize = 0
+    for i < buf.info.len() {
+        let j: usize = l.next_of(
+            b,
+            skipping,
+            buf,
+            i,
+            false,
+            Want{ kind: WANT_ANY, value: 0, at: 0 },
+        )
+        if j == NOT_APPLIED {
+            i += 1
+            continue
+        }
+        var units: i32 = 0
+        for at in l.kern_subtables {
+            units += read_kern(b, at, buf.info[i].glyph, buf.info[j].glyph)
+        }
+        if units != 0 {
+            let value: i32 = scale_units(units, e.x_mult)
+            let half: i32 = value >> 1
+            buf.pos[i].advance += half
+            buf.pos[j].advance += value - half
+            buf.pos[j].x += value - half
+            buf->mark_unsafe(i, j + 1)
+        }
+        i = j
+    }
+}

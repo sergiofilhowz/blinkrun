@@ -1,0 +1,202 @@
+import dom
+
+// `::selection` and `::highlight()`: few properties count there, and what an element's rules don't
+// say comes from the same highlight of its parent, whatever the property. The rest, such as the
+// size of the font, is the element's.
+
+fn highlights_by(property: u16) bool {
+    match property {
+        P_COLOR,
+        P_BACKGROUND_COLOR,
+        P_TEXT_DECORATION_LINE,
+        P_TEXT_DECORATION_STYLE,
+        P_TEXT_DECORATION_COLOR,
+        P_TEXT_DECORATION_THICKNESS,
+        P_TEXT_DECORATION_SKIP_INK,
+        P_TEXT_UNDERLINE_OFFSET,
+        P_TEXT_SHADOW,
+        P_TEXT_EMPHASIS_COLOR,
+        P_FILL,
+        P_STROKE,
+        P_STROKE_WIDTH => return true
+        _ => return false
+    }
+}
+
+// Among the values that a highlight gives below, the mark of `chooses_colors`: no property has 0.
+const PICKS_COLORS: u16 = 0
+
+// Unsets what doesn't count in a highlight.
+fn (c: mut Cascade)->keep_highlighting() {
+    var kept: usize = 0
+    for i in 0..<c.set.len() {
+        let property: u16 = c.set[i]
+        if highlights_by(property) {
+            c.set[kept] = property
+            kept += 1
+        } else {
+            c.marks[usize(property)] = 0
+        }
+    }
+    c.set->keep_first(kept)
+}
+
+// Sets what the rules leave to the highlight of the parent, or ask it for.
+fn (c: mut Cascade)->take_from_above(t: StyleTables, given: u32) {
+    var kept: usize = 0
+    // `currentcolor` is the element's own colour, whatever the parent's highlight has.
+    var keeps_color = false
+    for i in 0..<c.set.len() {
+        let property: u16 = c.set[i]
+        let v: Value = c.values[usize(property)]
+        let own_color: bool = property == P_COLOR && v.is_keyword(KW_CURRENTCOLOR)
+        keeps_color = keeps_color || own_color
+        if v.is_keyword(KW_INHERIT) || own_color {
+            c.marks[usize(property)] = 0
+        } else {
+            c.set[kept] = property
+            kept += 1
+        }
+    }
+    c.set->keep_first(kept)
+    for one in t.rare[usize(given)].items {
+        if one.property == PICKS_COLORS {
+            c.picks_colors = true
+            continue
+        }
+        if c.is_set(one.property) || (keeps_color && one.property == P_COLOR) {
+            continue
+        }
+        c.marks[usize(one.property)] = c.run
+        c.important[usize(one.property)] = false
+        c.values[usize(one.property)] = one.value
+        c.set->push(one.property)
+        c.from_above->push(one.property)
+    }
+}
+
+// What the highlight gives to that of the element's children, initial values that a rule asked for
+// among it.
+fn (c: Cascade).given_below(t: mut StyleTables, s: Style) u32 {
+    var items = List<RareValue>.new()
+    if c.picks_colors {
+        items->push(RareValue{ property: PICKS_COLORS, value: word(KW_AUTO) })
+    }
+    for property in c.set {
+        let v: Value
+        if property == P_COLOR {
+            v = t.value_in(s, P_COLOR)
+        } else {
+            v = c.values[usize(property)]
+        }
+        items->push(RareValue{ property: property, value: v })
+    }
+    return t->keep_values(items)
+}
+
+// Whether the rules of a highlight, or of an ancestor's, give the text a colour. Without one it
+// keeps its own, as `-webkit-text-fill-color` has it.
+pub fn (t: StyleTables).gives_color(highlight: Style) bool {
+    return t.value_of(highlight.given, P_COLOR) != null
+}
+
+// Whether an author's rule for the highlight, or for an ancestor's, says anything of `color` or
+// `background-color`, `unset` included and `revert` not. A `::selection` without one has the
+// browser's own two colours, whatever else its rules set; with one it has those of its style, the
+// colour of the text and none behind it where the rules are silent.
+pub fn (t: StyleTables).chooses_colors(highlight: Style) bool {
+    return t.value_of(highlight.given, PICKS_COLORS) != null
+}
+
+// The style of `::highlight(name)`, 0 when no rule gives it one, nor that of an ancestor. It is
+// made when somebody asks.
+pub fn (e: mut StyleEngine)->highlight_id(
+    d: dom::Dom,
+    states: NodeStates,
+    node: dom::NodeId,
+    name: dom::Atom,
+) StyleId {
+    if !e.has_highlights || name == 0 {
+        return 0
+    }
+    if e.highlights_of != e.motions.generation {
+        e.highlights_of = e.motions.generation
+        e.highlights->clear()
+    }
+    var chain = List<dom::NodeId>.new()
+    var at: dom::NodeId = node
+    var given: u32 = 0
+    for d.is_element(at) {
+        let known: ?StyleId = e.highlights.get(highlight_key(at, name))
+        if known != null {
+            if at == node {
+                return known
+            }
+            given = e.styles[usize(known)].given
+            break
+        }
+        chain->push(at)
+        at = d.flat_parent(at)
+    }
+    var made: StyleId = 0
+    for chain.len() > 0 {
+        let one: dom::NodeId = chain->pop() ?? 0
+        let style: StyleId = e->style_for_script(d, states, one, PseudoElement.None)
+        var found: Found = Found.new()
+        e.wanted_highlight = name
+        e.ancestors.off = true
+        e.find_rules(d, states, one, mut found)
+        e.ancestors.off = false
+        e.wanted_highlight = 0
+        let list: u32 = e->applied_list(found.list, PseudoElement.Highlight, 0, 0)
+        if list == 0 && given == 0 {
+            made = 0
+        } else {
+            made = e->style_for(d, one, style, list, Making.for_highlight(given))
+        }
+        given = e.styles[usize(made)].given
+        e.highlights->put(highlight_key(one, name), made)
+    }
+    return made
+}
+
+fn highlight_key(node: dom::NodeId, name: dom::Atom) u64 {
+    return (u64(node) << 32) | u64(name)
+}
+
+fn (e: mut StyleEngine)->making_of_pseudo(
+    d: dom::Dom,
+    states: NodeStates,
+    node: dom::NodeId,
+    pseudo: PseudoElement,
+    style: StyleId,
+) Making {
+    if pseudo == PseudoElement.Marker {
+        return Making.for_marker(e.styles[usize(style)])
+    }
+    if pseudo == PseudoElement.Before || pseudo == PseudoElement.After {
+        return Making.for_generated(e.lays_out_items(style))
+    }
+    if pseudo == PseudoElement.Backdrop {
+        return Making.for_backdrop()
+    }
+    if pseudo == PseudoElement.FirstLetter {
+        return Making.for_line(PLACE_LETTER)
+    }
+    if pseudo == PseudoElement.FirstLine {
+        return Making.for_line(PLACE_LINE)
+    }
+    if pseudo != PseudoElement.Selection {
+        return Making.for_part(pseudo, false)
+    }
+    let parent: dom::NodeId = d.flat_parent(node)
+    if !d.is_element(parent) {
+        return Making.for_highlight(0)
+    }
+    if e.style_id(parent) != 0 {
+        return Making.for_highlight(e.nodes[usize(parent)].given)
+    }
+    // Below `display: none`
+    let above: StyleId = e->style_for_script(d, states, parent, PseudoElement.Selection)
+    return Making.for_highlight(e.styles[usize(above)].given)
+}

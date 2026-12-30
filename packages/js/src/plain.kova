@@ -1,0 +1,2231 @@
+// Written by tools/expand.py from tools/plain.kova: edit that one.
+// - source 5c7d73b968e5a28aedc030b91c715085195ffa10f3e796edaf77a01676315fe5
+// - text bcc3be45e2b9262325802d33b47baf0633278124f6ff7e2717b6e1c39a41b1c0
+import std::ptr
+
+// The plain part of the interpreter: what most instructions do most of the time. Nothing here calls
+// a function, and that is the point: the machine's registers then hold the loop's variables from
+// one instruction to the next, which in `Vm.execute` go to the stack around every call. What an
+// instruction can't finish here it leaves as it was, for `Vm.execute`, which knows every case.
+//
+// Kova doesn't see this file but what tools/expand.py makes of it: src/plain.kova.
+
+// Registers of an instruction, as places in the frame.
+
+// Runs from `vm.pc` on up to an instruction that needs more, and leaves `vm.pc` there. `h` is the
+// heap, `s` the stack, `k` the code and `t` the table of `known_place`.
+fn (vm: mut Vm)->run_plain(h: Ptr<u64>, s: Ptr<u64>, k: Ptr<u64>, t: Ptr<u64>) {
+    var r: Ptr<u64> = ptr::add(s, usize(vm.fp))
+    var pc: usize = usize(vm.pc)
+    for {
+        let i: u64 = ptr::read(ptr::add(k, pc))
+        match u8.wrap(i) {
+            OP_MOV => {
+                ptr::write(
+                    ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)),
+                    ptr::read(ptr::add(r, usize.wrap((i >> 32) & 0xFFFF))),
+                )
+                pc +%= 1
+            }
+            OP_LDK => {
+                ptr::write(
+                    ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)),
+                    ptr::read(ptr::add(k, pc +% 1)),
+                )
+                pc +%= 2
+            }
+            OP_LDI => {
+                ptr::write(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)), BITS_INT | (i >> 32))
+                pc +%= 1
+            }
+            OP_LDC => {
+                ptr::write(
+                    ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)),
+                    BITS_UNDEFINED +% ((i >> 8) & 0xFF),
+                )
+                pc +%= 1
+            }
+            OP_FILL => {
+                let bits: u64 = BITS_UNDEFINED +% ((i >> 8) & 0xFF)
+                let end: usize = usize.wrap((i >> 16) & 0xFFFF) +% usize.wrap((i >> 32) & 0xFFFF)
+                var n: usize = usize.wrap((i >> 16) & 0xFFFF)
+                for n < end {
+                    ptr::write(ptr::add(r, n), bits)
+                    n +%= 1
+                }
+                pc +%= 1
+            }
+            OP_CHECK => {
+                if ptr::read(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF))) == BITS_HOLE {
+                    break
+                }
+                pc +%= 1
+            }
+            OP_GET_SCOPED => {
+                var c: Ptr<u64> = ptr::add(
+                    h,
+                    usize.wrap(
+                        (ptr::read(ptr::add(r, usize.wrap((i >> 32) & 0xFFFF)))) & 0xFFFF_FFFF,
+                    ),
+                )
+                var up: u64 = (i >> 8) & 0xFF
+                for up != 0 {
+                    c = ptr::add(h, usize.wrap((ptr::read(ptr::add(c, 1))) & 0xFFFF_FFFF))
+                    up -%= 1
+                }
+                ptr::write(
+                    ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)),
+                    ptr::read(ptr::add(c, usize.wrap(i >> 48) +% 2)),
+                )
+                pc +%= 1
+            }
+            OP_SET_SCOPED => {
+                var c: Ptr<u64> = ptr::add(
+                    h,
+                    usize.wrap(
+                        (ptr::read(ptr::add(r, usize.wrap((i >> 32) & 0xFFFF)))) & 0xFFFF_FFFF,
+                    ),
+                )
+                var up: u64 = (i >> 8) & 0xFF
+                for up != 0 {
+                    c = ptr::add(h, usize.wrap((ptr::read(ptr::add(c, 1))) & 0xFFFF_FFFF))
+                    up -%= 1
+                }
+                ptr::write(
+                    ptr::add(c, usize.wrap(i >> 48) +% 2),
+                    ptr::read(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF))),
+                )
+                pc +%= 1
+            }
+            OP_GET_OUTER => {
+                var c: Ptr<u64> = ptr::add(
+                    h,
+                    usize.wrap(
+                        (
+                            ptr::read(
+                                ptr::add(
+                                    ptr::add(
+                                        h,
+                                        usize.wrap((ptr::read(ptr::add(r, 0))) & 0xFFFF_FFFF),
+                                    ),
+                                    2,
+                                ),
+                            )
+                        )
+                        >> 32,
+                    ),
+                )
+                var up: u64 = (i >> 8) & 0xFF
+                for up != 0 {
+                    c = ptr::add(h, usize.wrap((ptr::read(ptr::add(c, 1))) & 0xFFFF_FFFF))
+                    up -%= 1
+                }
+                ptr::write(
+                    ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)),
+                    ptr::read(ptr::add(c, usize.wrap(i >> 48) +% 2)),
+                )
+                pc +%= 1
+            }
+            OP_SET_OUTER => {
+                var c: Ptr<u64> = ptr::add(
+                    h,
+                    usize.wrap(
+                        (
+                            ptr::read(
+                                ptr::add(
+                                    ptr::add(
+                                        h,
+                                        usize.wrap((ptr::read(ptr::add(r, 0))) & 0xFFFF_FFFF),
+                                    ),
+                                    2,
+                                ),
+                            )
+                        )
+                        >> 32,
+                    ),
+                )
+                var up: u64 = (i >> 8) & 0xFF
+                for up != 0 {
+                    c = ptr::add(h, usize.wrap((ptr::read(ptr::add(c, 1))) & 0xFFFF_FFFF))
+                    up -%= 1
+                }
+                ptr::write(
+                    ptr::add(c, usize.wrap(i >> 48) +% 2),
+                    ptr::read(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF))),
+                )
+                pc +%= 1
+            }
+            OP_GET_UNIT => {
+                ptr::write(
+                    ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)),
+                    ptr::read(ptr::add(h, usize.wrap(i >> 32))),
+                )
+                pc +%= 1
+            }
+            OP_SET_UNIT => {
+                ptr::write(
+                    ptr::add(h, usize.wrap(i >> 32)),
+                    ptr::read(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF))),
+                )
+                pc +%= 1
+            }
+            OP_GET_IMPORT => {
+                let v: u64 = ptr::read(ptr::add(h, usize.wrap(i >> 32)))
+                if v == BITS_HOLE {
+                    break
+                }
+                ptr::write(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)), v)
+                pc +%= 2
+            }
+            OP_GET_GLOBAL => {
+                let known: u64 = ptr::read(ptr::add(k, pc +% 2))
+                let v: u64 = ptr::read(ptr::add(ptr::add(h, usize.wrap((known) & 0xFFFF_FFFF)), 0))
+                if (known >> 32) != u64(vm.epoch) || v == BITS_HOLE {
+                    break
+                }
+                ptr::write(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)), v)
+                pc +%= 3
+            }
+            OP_SET_GLOBAL => {
+                let known: u64 = ptr::read(ptr::add(k, pc +% 2))
+                if (
+                    (known >> 32) != u64(vm.epoch)
+                    || ptr::read(ptr::add(ptr::add(h, usize.wrap((known) & 0xFFFF_FFFF)), 0))
+                        == BITS_HOLE
+                ) {
+                    break
+                }
+                ptr::write(
+                    ptr::add(ptr::add(h, usize.wrap((known) & 0xFFFF_FFFF)), 0),
+                    ptr::read(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF))),
+                )
+                pc +%= 3
+            }
+            OP_ADD => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 32) & 0xFFFF)))
+                let b: u64 = ptr::read(ptr::add(r, usize.wrap(i >> 48)))
+                if (a >> 48) == TAG_INT && (b >> 48) == TAG_INT {
+                    let n: i64 = i64(i32.wrap(a)) +% i64(i32.wrap(b))
+                    if n == i64(i32.wrap(n)) {
+                        ptr::write(
+                            ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)),
+                            BITS_INT | u64(u32.wrap(n)),
+                        )
+                    } else {
+                        ptr::write(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)), f64.to_bits(f64(n)))
+                    }
+                } else if a < BITS_UNDEFINED && b < BITS_UNDEFINED {
+                    let x: f64
+                    if a >= BITS_INT {
+                        x = f64(i32.wrap(a))
+                    } else {
+                        x = f64.from_bits(a)
+                    }
+                    let y: f64
+                    if b >= BITS_INT {
+                        y = f64(i32.wrap(b))
+                    } else {
+                        y = f64.from_bits(b)
+                    }
+                    ptr::write(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)), f64.to_bits(x + y))
+                } else {
+                    break
+                }
+                pc +%= 1
+            }
+            OP_SUB => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 32) & 0xFFFF)))
+                let b: u64 = ptr::read(ptr::add(r, usize.wrap(i >> 48)))
+                if (a >> 48) == TAG_INT && (b >> 48) == TAG_INT {
+                    let n: i64 = i64(i32.wrap(a)) -% i64(i32.wrap(b))
+                    if n == i64(i32.wrap(n)) {
+                        ptr::write(
+                            ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)),
+                            BITS_INT | u64(u32.wrap(n)),
+                        )
+                    } else {
+                        ptr::write(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)), f64.to_bits(f64(n)))
+                    }
+                } else if a < BITS_UNDEFINED && b < BITS_UNDEFINED {
+                    let x: f64
+                    if a >= BITS_INT {
+                        x = f64(i32.wrap(a))
+                    } else {
+                        x = f64.from_bits(a)
+                    }
+                    let y: f64
+                    if b >= BITS_INT {
+                        y = f64(i32.wrap(b))
+                    } else {
+                        y = f64.from_bits(b)
+                    }
+                    ptr::write(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)), f64.to_bits(x - y))
+                } else {
+                    break
+                }
+                pc +%= 1
+            }
+            OP_MUL => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 32) & 0xFFFF)))
+                let b: u64 = ptr::read(ptr::add(r, usize.wrap(i >> 48)))
+                if (a >> 48) == TAG_INT && (b >> 48) == TAG_INT {
+                    let n: i64 = i64(i32.wrap(a)) *% i64(i32.wrap(b))
+                    if n == 0 && i64(i32.wrap(a)) +% i64(i32.wrap(b)) < 0 {
+                        ptr::write(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)), f64.to_bits(-0.0))
+                        pc +%= 1
+                        continue
+                    }
+                    if n == i64(i32.wrap(n)) {
+                        ptr::write(
+                            ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)),
+                            BITS_INT | u64(u32.wrap(n)),
+                        )
+                    } else {
+                        ptr::write(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)), f64.to_bits(f64(n)))
+                    }
+                } else if a < BITS_UNDEFINED && b < BITS_UNDEFINED {
+                    let x: f64
+                    if a >= BITS_INT {
+                        x = f64(i32.wrap(a))
+                    } else {
+                        x = f64.from_bits(a)
+                    }
+                    let y: f64
+                    if b >= BITS_INT {
+                        y = f64(i32.wrap(b))
+                    } else {
+                        y = f64.from_bits(b)
+                    }
+                    ptr::write(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)), f64.to_bits(x * y))
+                } else {
+                    break
+                }
+                pc +%= 1
+            }
+            OP_MOD => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 32) & 0xFFFF)))
+                let b: u64 = ptr::read(ptr::add(r, usize.wrap(i >> 48)))
+                if (
+                    !((a >> 48) == TAG_INT && (b >> 48) == TAG_INT)
+                    || i32.wrap(a) < 0
+                    || i32.wrap(b) <= 0
+                ) {
+                    break
+                }
+                ptr::write(
+                    ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)),
+                    BITS_INT | u64(u32.wrap(a) % u32.wrap(b)),
+                )
+                pc +%= 1
+            }
+            OP_BIT_AND => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 32) & 0xFFFF)))
+                let b: u64 = ptr::read(ptr::add(r, usize.wrap(i >> 48)))
+                if !((a >> 48) == TAG_INT && (b >> 48) == TAG_INT) {
+                    break
+                }
+                ptr::write(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)), a & b)
+                pc +%= 1
+            }
+            OP_BIT_OR => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 32) & 0xFFFF)))
+                let b: u64 = ptr::read(ptr::add(r, usize.wrap(i >> 48)))
+                if !((a >> 48) == TAG_INT && (b >> 48) == TAG_INT) {
+                    break
+                }
+                ptr::write(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)), a | b)
+                pc +%= 1
+            }
+            OP_BIT_XOR => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 32) & 0xFFFF)))
+                let b: u64 = ptr::read(ptr::add(r, usize.wrap(i >> 48)))
+                if !((a >> 48) == TAG_INT && (b >> 48) == TAG_INT) {
+                    break
+                }
+                ptr::write(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)), a ^ (b & 0xFFFF_FFFF))
+                pc +%= 1
+            }
+            OP_SHL => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 32) & 0xFFFF)))
+                let b: u64 = ptr::read(ptr::add(r, usize.wrap(i >> 48)))
+                if !((a >> 48) == TAG_INT && (b >> 48) == TAG_INT) {
+                    break
+                }
+                ptr::write(
+                    ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)),
+                    BITS_INT | u64(u32.wrap(a) << (u32.wrap(b) & 31)),
+                )
+                pc +%= 1
+            }
+            OP_SHR => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 32) & 0xFFFF)))
+                let b: u64 = ptr::read(ptr::add(r, usize.wrap(i >> 48)))
+                if !((a >> 48) == TAG_INT && (b >> 48) == TAG_INT) {
+                    break
+                }
+                ptr::write(
+                    ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)),
+                    BITS_INT | u64(u32.wrap(i32.wrap(a) >> i32.wrap(b & 31))),
+                )
+                pc +%= 1
+            }
+            OP_USHR => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 32) & 0xFFFF)))
+                let b: u64 = ptr::read(ptr::add(r, usize.wrap(i >> 48)))
+                if !((a >> 48) == TAG_INT && (b >> 48) == TAG_INT) {
+                    break
+                }
+                let n: i64 = i64(u32.wrap(a) >> (u32.wrap(b) & 31))
+                if n == i64(i32.wrap(n)) {
+                    ptr::write(
+                        ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)),
+                        BITS_INT | u64(u32.wrap(n)),
+                    )
+                } else {
+                    ptr::write(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)), f64.to_bits(f64(n)))
+                }
+                pc +%= 1
+            }
+            OP_ADD_INT => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 32) & 0xFFFF)))
+                if (a >> 48) == TAG_INT {
+                    let n: i64 = i64(i32.wrap(a)) +% (i64.wrap(i) >> 48)
+                    if n == i64(i32.wrap(n)) {
+                        ptr::write(
+                            ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)),
+                            BITS_INT | u64(u32.wrap(n)),
+                        )
+                    } else {
+                        ptr::write(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)), f64.to_bits(f64(n)))
+                    }
+                } else if a < BITS_UNDEFINED {
+                    ptr::write(
+                        ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)),
+                        f64.to_bits(f64.from_bits(a) + f64(i64.wrap(i) >> 48)),
+                    )
+                } else {
+                    break
+                }
+                pc +%= 1
+            }
+            OP_SUB_INT => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 32) & 0xFFFF)))
+                if (a >> 48) == TAG_INT {
+                    let n: i64 = i64(i32.wrap(a)) -% (i64.wrap(i) >> 48)
+                    if n == i64(i32.wrap(n)) {
+                        ptr::write(
+                            ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)),
+                            BITS_INT | u64(u32.wrap(n)),
+                        )
+                    } else {
+                        ptr::write(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)), f64.to_bits(f64(n)))
+                    }
+                } else if a < BITS_UNDEFINED {
+                    ptr::write(
+                        ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)),
+                        f64.to_bits(f64.from_bits(a) - f64(i64.wrap(i) >> 48)),
+                    )
+                } else {
+                    break
+                }
+                pc +%= 1
+            }
+            OP_AND_INT => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 32) & 0xFFFF)))
+                if (a >> 48) != TAG_INT {
+                    break
+                }
+                ptr::write(
+                    ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)),
+                    BITS_INT | u64(u32.wrap(a) & u32.wrap(i64.wrap(i) >> 48)),
+                )
+                pc +%= 1
+            }
+            OP_OR_INT => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 32) & 0xFFFF)))
+                if (a >> 48) != TAG_INT {
+                    break
+                }
+                ptr::write(
+                    ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)),
+                    BITS_INT | u64(u32.wrap(a) | u32.wrap(i64.wrap(i) >> 48)),
+                )
+                pc +%= 1
+            }
+            OP_SHL_INT => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 32) & 0xFFFF)))
+                if (a >> 48) != TAG_INT {
+                    break
+                }
+                ptr::write(
+                    ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)),
+                    BITS_INT | u64(u32.wrap(a) << (u32.wrap(i >> 48) & 31)),
+                )
+                pc +%= 1
+            }
+            OP_SHR_INT => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 32) & 0xFFFF)))
+                if (a >> 48) != TAG_INT {
+                    break
+                }
+                ptr::write(
+                    ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)),
+                    BITS_INT | u64(u32.wrap(i32.wrap(a) >> i32.wrap((i >> 48) & 31))),
+                )
+                pc +%= 1
+            }
+            OP_USHR_INT => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 32) & 0xFFFF)))
+                if (a >> 48) != TAG_INT {
+                    break
+                }
+                let n: i64 = i64(u32.wrap(a) >> (u32.wrap(i >> 48) & 31))
+                if n == i64(i32.wrap(n)) {
+                    ptr::write(
+                        ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)),
+                        BITS_INT | u64(u32.wrap(n)),
+                    )
+                } else {
+                    ptr::write(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)), f64.to_bits(f64(n)))
+                }
+                pc +%= 1
+            }
+            OP_INC => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 32) & 0xFFFF)))
+                if (a >> 48) != TAG_INT {
+                    break
+                }
+                let n: i64 = i64(i32.wrap(a)) +% 1
+                if n == i64(i32.wrap(n)) {
+                    ptr::write(
+                        ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)),
+                        BITS_INT | u64(u32.wrap(n)),
+                    )
+                } else {
+                    ptr::write(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)), f64.to_bits(f64(n)))
+                }
+                pc +%= 1
+            }
+            OP_DEC => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 32) & 0xFFFF)))
+                if (a >> 48) != TAG_INT {
+                    break
+                }
+                let n: i64 = i64(i32.wrap(a)) -% 1
+                if n == i64(i32.wrap(n)) {
+                    ptr::write(
+                        ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)),
+                        BITS_INT | u64(u32.wrap(n)),
+                    )
+                } else {
+                    ptr::write(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)), f64.to_bits(f64(n)))
+                }
+                pc +%= 1
+            }
+            OP_NEG => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 32) & 0xFFFF)))
+                if (a >> 48) != TAG_INT || u32.wrap(a) == 0 {
+                    break
+                }
+                let n: i64 = 0 -% i64(i32.wrap(a))
+                if n == i64(i32.wrap(n)) {
+                    ptr::write(
+                        ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)),
+                        BITS_INT | u64(u32.wrap(n)),
+                    )
+                } else {
+                    ptr::write(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)), f64.to_bits(f64(n)))
+                }
+                pc +%= 1
+            }
+            OP_TO_NUMBER, OP_TO_NUMERIC => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 32) & 0xFFFF)))
+                if a >= BITS_UNDEFINED {
+                    break
+                }
+                ptr::write(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)), a)
+                pc +%= 1
+            }
+            OP_TO_STRING => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 32) & 0xFFFF)))
+                if (a >> 48) != TAG_STRING {
+                    break
+                }
+                ptr::write(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)), a)
+                pc +%= 1
+            }
+            OP_NOT => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 32) & 0xFFFF)))
+                let yes: bool
+                if (a >> 48) == TAG_SPECIAL {
+                    yes = a == BITS_TRUE
+                } else if (a >> 48) == TAG_INT {
+                    yes = u32.wrap(a) != 0
+                } else if (a >> 48) == TAG_OBJECT {
+                    yes = true
+                } else if (a >> 48) == TAG_STRING {
+                    yes = (
+                        (ptr::read(ptr::add(ptr::add(h, usize.wrap((a) & 0xFFFF_FFFF)), 0)) >> 32)
+                        != 0
+                    )
+                } else {
+                    break
+                }
+                ptr::write(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)), BITS_FALSE +% u64(!yes))
+                pc +%= 1
+            }
+            OP_TYPEOF => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 32) & 0xFFFF)))
+                let name: u32
+                if (a >> 48) == TAG_OBJECT {
+                    if (
+                        (
+                            ptr::read(ptr::add(ptr::add(h, usize.wrap((a) & 0xFFFF_FFFF)), 0))
+                            & O_CALLABLE
+                        )
+                        != 0
+                    ) {
+                        name = A_FUNCTION
+                    } else {
+                        name = A_OBJECT
+                    }
+                } else if (a >> 48) == TAG_STRING {
+                    name = A_STRING
+                } else if a < BITS_UNDEFINED {
+                    name = A_NUMBER
+                } else if a == BITS_UNDEFINED {
+                    name = A_UNDEFINED
+                } else if a == BITS_NULL {
+                    name = A_OBJECT
+                } else {
+                    break
+                }
+                ptr::write(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)), BITS_STRING | u64(name))
+                pc +%= 1
+            }
+            OP_LT => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 32) & 0xFFFF)))
+                let b: u64 = ptr::read(ptr::add(r, usize.wrap(i >> 48)))
+                let yes: bool
+                if (a >> 48) == TAG_INT && (b >> 48) == TAG_INT {
+                    yes = i32.wrap(a) < i32.wrap(b)
+                } else if a < BITS_UNDEFINED && b < BITS_UNDEFINED {
+                    let x: f64
+                    if a >= BITS_INT {
+                        x = f64(i32.wrap(a))
+                    } else {
+                        x = f64.from_bits(a)
+                    }
+                    let y: f64
+                    if b >= BITS_INT {
+                        y = f64(i32.wrap(b))
+                    } else {
+                        y = f64.from_bits(b)
+                    }
+                    yes = x < y
+                } else {
+                    break
+                }
+                ptr::write(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)), BITS_FALSE +% u64(yes))
+                pc +%= 1
+            }
+            OP_LE => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 32) & 0xFFFF)))
+                let b: u64 = ptr::read(ptr::add(r, usize.wrap(i >> 48)))
+                let yes: bool
+                if (a >> 48) == TAG_INT && (b >> 48) == TAG_INT {
+                    yes = i32.wrap(a) <= i32.wrap(b)
+                } else if a < BITS_UNDEFINED && b < BITS_UNDEFINED {
+                    let x: f64
+                    if a >= BITS_INT {
+                        x = f64(i32.wrap(a))
+                    } else {
+                        x = f64.from_bits(a)
+                    }
+                    let y: f64
+                    if b >= BITS_INT {
+                        y = f64(i32.wrap(b))
+                    } else {
+                        y = f64.from_bits(b)
+                    }
+                    yes = x <= y
+                } else {
+                    break
+                }
+                ptr::write(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)), BITS_FALSE +% u64(yes))
+                pc +%= 1
+            }
+            OP_GT => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 32) & 0xFFFF)))
+                let b: u64 = ptr::read(ptr::add(r, usize.wrap(i >> 48)))
+                let yes: bool
+                if (a >> 48) == TAG_INT && (b >> 48) == TAG_INT {
+                    yes = i32.wrap(a) > i32.wrap(b)
+                } else if a < BITS_UNDEFINED && b < BITS_UNDEFINED {
+                    let x: f64
+                    if a >= BITS_INT {
+                        x = f64(i32.wrap(a))
+                    } else {
+                        x = f64.from_bits(a)
+                    }
+                    let y: f64
+                    if b >= BITS_INT {
+                        y = f64(i32.wrap(b))
+                    } else {
+                        y = f64.from_bits(b)
+                    }
+                    yes = x > y
+                } else {
+                    break
+                }
+                ptr::write(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)), BITS_FALSE +% u64(yes))
+                pc +%= 1
+            }
+            OP_GE => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 32) & 0xFFFF)))
+                let b: u64 = ptr::read(ptr::add(r, usize.wrap(i >> 48)))
+                let yes: bool
+                if (a >> 48) == TAG_INT && (b >> 48) == TAG_INT {
+                    yes = i32.wrap(a) >= i32.wrap(b)
+                } else if a < BITS_UNDEFINED && b < BITS_UNDEFINED {
+                    let x: f64
+                    if a >= BITS_INT {
+                        x = f64(i32.wrap(a))
+                    } else {
+                        x = f64.from_bits(a)
+                    }
+                    let y: f64
+                    if b >= BITS_INT {
+                        y = f64(i32.wrap(b))
+                    } else {
+                        y = f64.from_bits(b)
+                    }
+                    yes = x >= y
+                } else {
+                    break
+                }
+                ptr::write(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)), BITS_FALSE +% u64(yes))
+                pc +%= 1
+            }
+            OP_SAME => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 32) & 0xFFFF)))
+                let b: u64 = ptr::read(ptr::add(r, usize.wrap(i >> 48)))
+                let yes: bool
+                if ((a >> 48) == TAG_INT && (b >> 48) == TAG_INT) || (a == b && a >= BITS_INT) {
+                    yes = a == b
+                } else if a < BITS_UNDEFINED && b < BITS_UNDEFINED {
+                    let x: f64
+                    if a >= BITS_INT {
+                        x = f64(i32.wrap(a))
+                    } else {
+                        x = f64.from_bits(a)
+                    }
+                    let y: f64
+                    if b >= BITS_INT {
+                        y = f64(i32.wrap(b))
+                    } else {
+                        y = f64.from_bits(b)
+                    }
+                    yes = x == y
+                } else if (a >> 48) != (b >> 48) {
+                    yes = false
+                } else if (a >> 48) == TAG_STRING {
+                    // One text is one atom.
+                    let v: u64 = ptr::read(ptr::add(ptr::add(h, usize.wrap((a) & 0xFFFF_FFFF)), 0))
+                    let w: u64 = ptr::read(ptr::add(ptr::add(h, usize.wrap((b) & 0xFFFF_FFFF)), 0))
+                    if (v & w & S_ATOM) == 0 && (v >> 32) == (w >> 32) {
+                        break
+                    }
+                    yes = false
+                } else if (a >> 48) == TAG_BIGINT {
+                    break
+                } else {
+                    yes = false
+                }
+                ptr::write(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)), BITS_FALSE +% u64(yes))
+                pc +%= 1
+            }
+            OP_NOT_SAME => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 32) & 0xFFFF)))
+                let b: u64 = ptr::read(ptr::add(r, usize.wrap(i >> 48)))
+                let yes: bool
+                if ((a >> 48) == TAG_INT && (b >> 48) == TAG_INT) || (a == b && a >= BITS_INT) {
+                    yes = a == b
+                } else if a < BITS_UNDEFINED && b < BITS_UNDEFINED {
+                    let x: f64
+                    if a >= BITS_INT {
+                        x = f64(i32.wrap(a))
+                    } else {
+                        x = f64.from_bits(a)
+                    }
+                    let y: f64
+                    if b >= BITS_INT {
+                        y = f64(i32.wrap(b))
+                    } else {
+                        y = f64.from_bits(b)
+                    }
+                    yes = x == y
+                } else if (a >> 48) != (b >> 48) {
+                    yes = false
+                } else if (a >> 48) == TAG_STRING {
+                    // One text is one atom.
+                    let v: u64 = ptr::read(ptr::add(ptr::add(h, usize.wrap((a) & 0xFFFF_FFFF)), 0))
+                    let w: u64 = ptr::read(ptr::add(ptr::add(h, usize.wrap((b) & 0xFFFF_FFFF)), 0))
+                    if (v & w & S_ATOM) == 0 && (v >> 32) == (w >> 32) {
+                        break
+                    }
+                    yes = false
+                } else if (a >> 48) == TAG_BIGINT {
+                    break
+                } else {
+                    yes = false
+                }
+                ptr::write(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)), BITS_FALSE +% u64(!yes))
+                pc +%= 1
+            }
+            OP_JUMP => pc +%= usize.wrap(i64.wrap(i) >> 32)
+            OP_LOOP => {
+                if vm.loops == 0 {
+                    break
+                }
+                vm.loops -%= 1
+                pc +%= 1
+            }
+            OP_JUMP_TRUE => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)))
+                let yes: bool
+                if (a >> 48) == TAG_SPECIAL {
+                    yes = a == BITS_TRUE
+                } else if (a >> 48) == TAG_INT {
+                    yes = u32.wrap(a) != 0
+                } else if (a >> 48) == TAG_OBJECT {
+                    yes = true
+                } else if (a >> 48) == TAG_STRING {
+                    yes = (
+                        (ptr::read(ptr::add(ptr::add(h, usize.wrap((a) & 0xFFFF_FFFF)), 0)) >> 32)
+                        != 0
+                    )
+                } else {
+                    break
+                }
+                if yes {
+                    pc +%= usize.wrap(i64.wrap(i) >> 32)
+                } else {
+                    pc +%= 1
+                }
+            }
+            OP_JUMP_FALSE => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)))
+                let yes: bool
+                if (a >> 48) == TAG_SPECIAL {
+                    yes = a == BITS_TRUE
+                } else if (a >> 48) == TAG_INT {
+                    yes = u32.wrap(a) != 0
+                } else if (a >> 48) == TAG_OBJECT {
+                    yes = true
+                } else if (a >> 48) == TAG_STRING {
+                    yes = (
+                        (ptr::read(ptr::add(ptr::add(h, usize.wrap((a) & 0xFFFF_FFFF)), 0)) >> 32)
+                        != 0
+                    )
+                } else {
+                    break
+                }
+                if yes {
+                    pc +%= 1
+                } else {
+                    pc +%= usize.wrap(i64.wrap(i) >> 32)
+                }
+            }
+            OP_JUMP_NULLISH => {
+                if (ptr::read(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF))) | 1) == BITS_NULL {
+                    pc +%= usize.wrap(i64.wrap(i) >> 32)
+                } else {
+                    pc +%= 1
+                }
+            }
+            OP_JUMP_NOT_NULLISH => {
+                if (ptr::read(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF))) | 1) != BITS_NULL {
+                    pc +%= usize.wrap(i64.wrap(i) >> 32)
+                } else {
+                    pc +%= 1
+                }
+            }
+            OP_JUMP_DEFINED => {
+                if ptr::read(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF))) != BITS_UNDEFINED {
+                    pc +%= usize.wrap(i64.wrap(i) >> 32)
+                } else {
+                    pc +%= 1
+                }
+            }
+            OP_JUMP_UNDEFINED => {
+                if ptr::read(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF))) == BITS_UNDEFINED {
+                    pc +%= usize.wrap(i64.wrap(i) >> 32)
+                } else {
+                    pc +%= 1
+                }
+            }
+            OP_JUMP_IS => {
+                if (
+                    ptr::read(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)))
+                    == (BITS_INT | ((i >> 8) & 0xFF))
+                ) {
+                    pc +%= usize.wrap(i64.wrap(i) >> 32)
+                } else {
+                    pc +%= 1
+                }
+            }
+            OP_JUMP_LT => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 8) & 0xFFF)))
+                let b: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 20) & 0xFFF)))
+                let yes: bool
+                if (a >> 48) == TAG_INT && (b >> 48) == TAG_INT {
+                    yes = i32.wrap(a) < i32.wrap(b)
+                } else if a < BITS_UNDEFINED && b < BITS_UNDEFINED {
+                    let x: f64
+                    if a >= BITS_INT {
+                        x = f64(i32.wrap(a))
+                    } else {
+                        x = f64.from_bits(a)
+                    }
+                    let y: f64
+                    if b >= BITS_INT {
+                        y = f64(i32.wrap(b))
+                    } else {
+                        y = f64.from_bits(b)
+                    }
+                    yes = x < y
+                } else {
+                    break
+                }
+                if yes {
+                    pc +%= usize.wrap(i64.wrap(i) >> 32)
+                } else {
+                    pc +%= 1
+                }
+            }
+            OP_JUMP_NOT_LT => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 8) & 0xFFF)))
+                let b: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 20) & 0xFFF)))
+                let yes: bool
+                if (a >> 48) == TAG_INT && (b >> 48) == TAG_INT {
+                    yes = i32.wrap(a) < i32.wrap(b)
+                } else if a < BITS_UNDEFINED && b < BITS_UNDEFINED {
+                    let x: f64
+                    if a >= BITS_INT {
+                        x = f64(i32.wrap(a))
+                    } else {
+                        x = f64.from_bits(a)
+                    }
+                    let y: f64
+                    if b >= BITS_INT {
+                        y = f64(i32.wrap(b))
+                    } else {
+                        y = f64.from_bits(b)
+                    }
+                    yes = x < y
+                } else {
+                    break
+                }
+                if yes {
+                    pc +%= 1
+                } else {
+                    pc +%= usize.wrap(i64.wrap(i) >> 32)
+                }
+            }
+            OP_JUMP_LE => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 8) & 0xFFF)))
+                let b: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 20) & 0xFFF)))
+                let yes: bool
+                if (a >> 48) == TAG_INT && (b >> 48) == TAG_INT {
+                    yes = i32.wrap(a) <= i32.wrap(b)
+                } else if a < BITS_UNDEFINED && b < BITS_UNDEFINED {
+                    let x: f64
+                    if a >= BITS_INT {
+                        x = f64(i32.wrap(a))
+                    } else {
+                        x = f64.from_bits(a)
+                    }
+                    let y: f64
+                    if b >= BITS_INT {
+                        y = f64(i32.wrap(b))
+                    } else {
+                        y = f64.from_bits(b)
+                    }
+                    yes = x <= y
+                } else {
+                    break
+                }
+                if yes {
+                    pc +%= usize.wrap(i64.wrap(i) >> 32)
+                } else {
+                    pc +%= 1
+                }
+            }
+            OP_JUMP_NOT_LE => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 8) & 0xFFF)))
+                let b: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 20) & 0xFFF)))
+                let yes: bool
+                if (a >> 48) == TAG_INT && (b >> 48) == TAG_INT {
+                    yes = i32.wrap(a) <= i32.wrap(b)
+                } else if a < BITS_UNDEFINED && b < BITS_UNDEFINED {
+                    let x: f64
+                    if a >= BITS_INT {
+                        x = f64(i32.wrap(a))
+                    } else {
+                        x = f64.from_bits(a)
+                    }
+                    let y: f64
+                    if b >= BITS_INT {
+                        y = f64(i32.wrap(b))
+                    } else {
+                        y = f64.from_bits(b)
+                    }
+                    yes = x <= y
+                } else {
+                    break
+                }
+                if yes {
+                    pc +%= 1
+                } else {
+                    pc +%= usize.wrap(i64.wrap(i) >> 32)
+                }
+            }
+            OP_JUMP_GT => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 8) & 0xFFF)))
+                let b: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 20) & 0xFFF)))
+                let yes: bool
+                if (a >> 48) == TAG_INT && (b >> 48) == TAG_INT {
+                    yes = i32.wrap(a) > i32.wrap(b)
+                } else if a < BITS_UNDEFINED && b < BITS_UNDEFINED {
+                    let x: f64
+                    if a >= BITS_INT {
+                        x = f64(i32.wrap(a))
+                    } else {
+                        x = f64.from_bits(a)
+                    }
+                    let y: f64
+                    if b >= BITS_INT {
+                        y = f64(i32.wrap(b))
+                    } else {
+                        y = f64.from_bits(b)
+                    }
+                    yes = x > y
+                } else {
+                    break
+                }
+                if yes {
+                    pc +%= usize.wrap(i64.wrap(i) >> 32)
+                } else {
+                    pc +%= 1
+                }
+            }
+            OP_JUMP_NOT_GT => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 8) & 0xFFF)))
+                let b: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 20) & 0xFFF)))
+                let yes: bool
+                if (a >> 48) == TAG_INT && (b >> 48) == TAG_INT {
+                    yes = i32.wrap(a) > i32.wrap(b)
+                } else if a < BITS_UNDEFINED && b < BITS_UNDEFINED {
+                    let x: f64
+                    if a >= BITS_INT {
+                        x = f64(i32.wrap(a))
+                    } else {
+                        x = f64.from_bits(a)
+                    }
+                    let y: f64
+                    if b >= BITS_INT {
+                        y = f64(i32.wrap(b))
+                    } else {
+                        y = f64.from_bits(b)
+                    }
+                    yes = x > y
+                } else {
+                    break
+                }
+                if yes {
+                    pc +%= 1
+                } else {
+                    pc +%= usize.wrap(i64.wrap(i) >> 32)
+                }
+            }
+            OP_JUMP_GE => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 8) & 0xFFF)))
+                let b: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 20) & 0xFFF)))
+                let yes: bool
+                if (a >> 48) == TAG_INT && (b >> 48) == TAG_INT {
+                    yes = i32.wrap(a) >= i32.wrap(b)
+                } else if a < BITS_UNDEFINED && b < BITS_UNDEFINED {
+                    let x: f64
+                    if a >= BITS_INT {
+                        x = f64(i32.wrap(a))
+                    } else {
+                        x = f64.from_bits(a)
+                    }
+                    let y: f64
+                    if b >= BITS_INT {
+                        y = f64(i32.wrap(b))
+                    } else {
+                        y = f64.from_bits(b)
+                    }
+                    yes = x >= y
+                } else {
+                    break
+                }
+                if yes {
+                    pc +%= usize.wrap(i64.wrap(i) >> 32)
+                } else {
+                    pc +%= 1
+                }
+            }
+            OP_JUMP_NOT_GE => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 8) & 0xFFF)))
+                let b: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 20) & 0xFFF)))
+                let yes: bool
+                if (a >> 48) == TAG_INT && (b >> 48) == TAG_INT {
+                    yes = i32.wrap(a) >= i32.wrap(b)
+                } else if a < BITS_UNDEFINED && b < BITS_UNDEFINED {
+                    let x: f64
+                    if a >= BITS_INT {
+                        x = f64(i32.wrap(a))
+                    } else {
+                        x = f64.from_bits(a)
+                    }
+                    let y: f64
+                    if b >= BITS_INT {
+                        y = f64(i32.wrap(b))
+                    } else {
+                        y = f64.from_bits(b)
+                    }
+                    yes = x >= y
+                } else {
+                    break
+                }
+                if yes {
+                    pc +%= 1
+                } else {
+                    pc +%= usize.wrap(i64.wrap(i) >> 32)
+                }
+            }
+            OP_EQ => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 32) & 0xFFFF)))
+                let b: u64 = ptr::read(ptr::add(r, usize.wrap(i >> 48)))
+                let yes: bool
+                if a == b && a >= BITS_INT {
+                    yes = true
+                } else if (a >> 48) == TAG_INT && (b >> 48) == TAG_INT {
+                    yes = false
+                } else if (a | 1) == BITS_NULL || (b | 1) == BITS_NULL {
+                    yes = (a | 1) == (b | 1)
+                } else {
+                    break
+                }
+                ptr::write(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)), BITS_FALSE +% u64(yes))
+                pc +%= 1
+            }
+            OP_NE => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 32) & 0xFFFF)))
+                let b: u64 = ptr::read(ptr::add(r, usize.wrap(i >> 48)))
+                let yes: bool
+                if a == b && a >= BITS_INT {
+                    yes = true
+                } else if (a >> 48) == TAG_INT && (b >> 48) == TAG_INT {
+                    yes = false
+                } else if (a | 1) == BITS_NULL || (b | 1) == BITS_NULL {
+                    yes = (a | 1) == (b | 1)
+                } else {
+                    break
+                }
+                ptr::write(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)), BITS_FALSE +% u64(!yes))
+                pc +%= 1
+            }
+            OP_JUMP_EQ => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 8) & 0xFFF)))
+                let b: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 20) & 0xFFF)))
+                let yes: bool
+                if a == b && a >= BITS_INT {
+                    yes = true
+                } else if (a >> 48) == TAG_INT && (b >> 48) == TAG_INT {
+                    yes = false
+                } else if (a | 1) == BITS_NULL || (b | 1) == BITS_NULL {
+                    yes = (a | 1) == (b | 1)
+                } else {
+                    break
+                }
+                if yes {
+                    pc +%= usize.wrap(i64.wrap(i) >> 32)
+                } else {
+                    pc +%= 1
+                }
+            }
+            OP_JUMP_NE => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 8) & 0xFFF)))
+                let b: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 20) & 0xFFF)))
+                let yes: bool
+                if a == b && a >= BITS_INT {
+                    yes = true
+                } else if (a >> 48) == TAG_INT && (b >> 48) == TAG_INT {
+                    yes = false
+                } else if (a | 1) == BITS_NULL || (b | 1) == BITS_NULL {
+                    yes = (a | 1) == (b | 1)
+                } else {
+                    break
+                }
+                if yes {
+                    pc +%= 1
+                } else {
+                    pc +%= usize.wrap(i64.wrap(i) >> 32)
+                }
+            }
+            OP_JUMP_SAME => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 8) & 0xFFF)))
+                let b: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 20) & 0xFFF)))
+                let yes: bool
+                if ((a >> 48) == TAG_INT && (b >> 48) == TAG_INT) || (a == b && a >= BITS_INT) {
+                    yes = a == b
+                } else if a < BITS_UNDEFINED && b < BITS_UNDEFINED {
+                    let x: f64
+                    if a >= BITS_INT {
+                        x = f64(i32.wrap(a))
+                    } else {
+                        x = f64.from_bits(a)
+                    }
+                    let y: f64
+                    if b >= BITS_INT {
+                        y = f64(i32.wrap(b))
+                    } else {
+                        y = f64.from_bits(b)
+                    }
+                    yes = x == y
+                } else if (a >> 48) != (b >> 48) {
+                    yes = false
+                } else if (a >> 48) == TAG_STRING {
+                    // One text is one atom.
+                    let v: u64 = ptr::read(ptr::add(ptr::add(h, usize.wrap((a) & 0xFFFF_FFFF)), 0))
+                    let w: u64 = ptr::read(ptr::add(ptr::add(h, usize.wrap((b) & 0xFFFF_FFFF)), 0))
+                    if (v & w & S_ATOM) == 0 && (v >> 32) == (w >> 32) {
+                        break
+                    }
+                    yes = false
+                } else if (a >> 48) == TAG_BIGINT {
+                    break
+                } else {
+                    yes = false
+                }
+                if yes {
+                    pc +%= usize.wrap(i64.wrap(i) >> 32)
+                } else {
+                    pc +%= 1
+                }
+            }
+            OP_JUMP_NOT_SAME => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 8) & 0xFFF)))
+                let b: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 20) & 0xFFF)))
+                let yes: bool
+                if ((a >> 48) == TAG_INT && (b >> 48) == TAG_INT) || (a == b && a >= BITS_INT) {
+                    yes = a == b
+                } else if a < BITS_UNDEFINED && b < BITS_UNDEFINED {
+                    let x: f64
+                    if a >= BITS_INT {
+                        x = f64(i32.wrap(a))
+                    } else {
+                        x = f64.from_bits(a)
+                    }
+                    let y: f64
+                    if b >= BITS_INT {
+                        y = f64(i32.wrap(b))
+                    } else {
+                        y = f64.from_bits(b)
+                    }
+                    yes = x == y
+                } else if (a >> 48) != (b >> 48) {
+                    yes = false
+                } else if (a >> 48) == TAG_STRING {
+                    // One text is one atom.
+                    let v: u64 = ptr::read(ptr::add(ptr::add(h, usize.wrap((a) & 0xFFFF_FFFF)), 0))
+                    let w: u64 = ptr::read(ptr::add(ptr::add(h, usize.wrap((b) & 0xFFFF_FFFF)), 0))
+                    if (v & w & S_ATOM) == 0 && (v >> 32) == (w >> 32) {
+                        break
+                    }
+                    yes = false
+                } else if (a >> 48) == TAG_BIGINT {
+                    break
+                } else {
+                    yes = false
+                }
+                if yes {
+                    pc +%= 1
+                } else {
+                    pc +%= usize.wrap(i64.wrap(i) >> 32)
+                }
+            }
+            OP_JUMP_CONST => {
+                if (
+                    ptr::read(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)))
+                    == BITS_UNDEFINED +% ((i >> 8) & 0xFF)
+                ) {
+                    pc +%= usize.wrap(i64.wrap(i) >> 32)
+                } else {
+                    pc +%= 1
+                }
+            }
+            OP_JUMP_NOT_CONST => {
+                if (
+                    ptr::read(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)))
+                    != BITS_UNDEFINED +% ((i >> 8) & 0xFF)
+                ) {
+                    pc +%= usize.wrap(i64.wrap(i) >> 32)
+                } else {
+                    pc +%= 1
+                }
+            }
+            OP_JUMP_SAME_INT => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)))
+                let b: u64 = BITS_INT | ((i >> 8) & 0xFF)
+                if a != b && a < BITS_INT {
+                    // It may be the same as a double.
+                    break
+                }
+                if a == b {
+                    pc +%= usize.wrap(i64.wrap(i) >> 32)
+                } else {
+                    pc +%= 1
+                }
+            }
+            OP_JUMP_NOT_SAME_INT => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)))
+                let b: u64 = BITS_INT | ((i >> 8) & 0xFF)
+                if a != b && a < BITS_INT {
+                    // It may be the same as a double.
+                    break
+                }
+                if a != b {
+                    pc +%= usize.wrap(i64.wrap(i) >> 32)
+                } else {
+                    pc +%= 1
+                }
+            }
+            OP_JUMP_BITS => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)))
+                if (a >> 48) != TAG_INT {
+                    break
+                }
+                if (a & ptr::read(ptr::add(k, pc +% 1))) != 0 {
+                    pc +%= usize.wrap(i64.wrap(i) >> 32)
+                } else {
+                    pc +%= 2
+                }
+            }
+            OP_JUMP_NO_BITS => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)))
+                if (a >> 48) != TAG_INT {
+                    break
+                }
+                if (a & ptr::read(ptr::add(k, pc +% 1))) == 0 {
+                    pc +%= usize.wrap(i64.wrap(i) >> 32)
+                } else {
+                    pc +%= 2
+                }
+            }
+            OP_SWITCH_INT => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)))
+                if a < BITS_INT {
+                    break
+                }
+                let more: u64 = ptr::read(ptr::add(k, pc +% 1))
+                let n: u64 = u64(u32.wrap(a) -% u32.wrap(more))
+                if (a >> 48) != TAG_INT || n >= ((i >> 32) & 0xFFFF) {
+                    pc +%= usize.wrap(i64.wrap(more) >> 32)
+                    continue
+                }
+                let ways: u64 = ptr::read(ptr::add(k, pc +% 2 +% usize.wrap(n >> 1)))
+                pc +%= usize.wrap(i64.wrap(ways << (32 *% (1 -% (n & 1)))) >> 32)
+            }
+            OP_SWITCH_TEXT => {
+                let a: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)))
+                let more: u64 = ptr::read(ptr::add(k, pc +% 1))
+                if (a >> 48) != TAG_STRING {
+                    pc +%= usize.wrap(i64.wrap(more) >> 32)
+                    continue
+                }
+                var atom: u64 = a & 0xFFFF_FFFF
+                if (
+                    (ptr::read(ptr::add(ptr::add(h, usize.wrap((a) & 0xFFFF_FFFF)), 0)) & S_ATOM)
+                    == 0
+                ) {
+                    atom = ptr::read(ptr::add(ptr::add(h, usize.wrap((a) & 0xFFFF_FFFF)), 1)) >> 32
+                    if atom == 0 {
+                        break
+                    }
+                }
+                let mask: u64 = ((i >> 32) & 0xFFFF) -% 1
+                let ways: Ptr<u64> = ptr::add(k, pc +% 2)
+                var n: u64 = atom & mask
+                var w: u64 = ptr::read(ptr::add(ways, usize.wrap(n)))
+                for (w & 0xFFFF_FFFF) != atom && (w & 0xFFFF_FFFF) != 0 {
+                    n = (n +% 1) & mask
+                    w = ptr::read(ptr::add(ways, usize.wrap(n)))
+                }
+                pc +%= usize.wrap(i64.wrap(w) >> 32)
+            }
+            OP_GET => {
+                let o: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 32) & 0xFFFF)))
+                let want: u64 = ptr::read(ptr::add(k, pc +% 1))
+                var more: u64 = ptr::read(ptr::add(k, pc +% 2))
+                var slot: usize = usize.wrap(i >> 48)
+                if (o >> 48) == TAG_OBJECT {
+                    let c: Ptr<u64> = ptr::add(h, usize.wrap((o) & 0xFFFF_FFFF))
+                    let w: u64 = ptr::read(ptr::add(c, 0))
+                    if (w >> 32) != (want >> 32) {
+                        // What other instructions know of it: see `known_place`.
+                        let atom: u64 = want & 0xFFFF_FFFF
+                        let q: Ptr<u64> = ptr::add(
+                            t,
+                            usize.wrap(
+                                ((((w >> 32) ^ (atom *% 31)) *% 0x9E37_79B1) & 0xFFFF_FFFF) >> 22,
+                            )
+                            *% 3,
+                        )
+                        if (
+                            ptr::read(ptr::add(q, 0)) != ((w >> 32) | (atom << 32))
+                            || (w & O_EXOTIC) != 0
+                        ) {
+                            break
+                        }
+                        slot = usize.wrap(ptr::read(ptr::add(q, 1)))
+                        more = ptr::read(ptr::add(q, 2))
+                    }
+                    if more == 0 {
+                        ptr::write(
+                            ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)),
+                            ptr::read(
+                                ptr::add(
+                                    ptr::add(
+                                        h,
+                                        usize.wrap((ptr::read(ptr::add(c, 1))) & 0xFFFF_FFFF),
+                                    ),
+                                    slot,
+                                ),
+                            ),
+                        )
+                        pc +%= 3
+                        continue
+                    }
+                } else if (o >> 48) != TAG_STRING || (want >> 32) != u64(SORT_STRING) {
+                    break
+                }
+                // On a prototype, or nowhere.
+                if (more >> 32) != u64(vm.epoch) || u32.wrap(more) >= THROUGH_ACCESSOR {
+                    break
+                }
+                if u32.wrap(more) == 0 {
+                    ptr::write(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)), BITS_UNDEFINED)
+                } else {
+                    ptr::write(
+                        ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)),
+                        ptr::read(
+                            ptr::add(
+                                ptr::add(
+                                    h,
+                                    usize.wrap(
+                                        (
+                                            ptr::read(
+                                                ptr::add(
+                                                    ptr::add(h, usize.wrap((more) & 0xFFFF_FFFF)),
+                                                    1,
+                                                ),
+                                            )
+                                        )
+                                        & 0xFFFF_FFFF,
+                                    ),
+                                ),
+                                slot,
+                            ),
+                        ),
+                    )
+                }
+                pc +%= 3
+            }
+            OP_GET_LENGTH => {
+                let o: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 32) & 0xFFFF)))
+                if (o >> 48) == TAG_OBJECT {
+                    let c: Ptr<u64> = ptr::add(h, usize.wrap((o) & 0xFFFF_FFFF))
+                    let w: u64 = ptr::read(ptr::add(c, 0))
+                    if u8.wrap(w) == T_ARRAY {
+                        let n: u64 = ptr::read(ptr::add(c, 2)) & 0xFFFF_FFFF
+                        if n > 0x7FFF_FFFF {
+                            break
+                        }
+                        ptr::write(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)), BITS_INT | n)
+                    } else if (
+                        (w >> 32) == (ptr::read(ptr::add(k, pc +% 1)) >> 32)
+                        && ptr::read(ptr::add(k, pc +% 2)) == 0
+                    ) {
+                        ptr::write(
+                            ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)),
+                            ptr::read(
+                                ptr::add(
+                                    ptr::add(
+                                        h,
+                                        usize.wrap((ptr::read(ptr::add(c, 1))) & 0xFFFF_FFFF),
+                                    ),
+                                    usize.wrap(i >> 48),
+                                ),
+                            ),
+                        )
+                    } else {
+                        break
+                    }
+                } else if (o >> 48) == TAG_STRING {
+                    ptr::write(
+                        ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)),
+                        BITS_INT
+                        | (
+                            ptr::read(ptr::add(ptr::add(h, usize.wrap((o) & 0xFFFF_FFFF)), 0)) >> 32
+                        ),
+                    )
+                } else {
+                    break
+                }
+                pc +%= 3
+            }
+            OP_SET, OP_DEFINE => {
+                let o: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 32) & 0xFFFF)))
+                if (o >> 48) != TAG_OBJECT {
+                    break
+                }
+                let c: Ptr<u64> = ptr::add(h, usize.wrap((o) & 0xFFFF_FFFF))
+                let w: u64 = ptr::read(ptr::add(c, 0))
+                if (w >> 32) != (ptr::read(ptr::add(k, pc +% 1)) >> 32) {
+                    break
+                }
+                let more: u64 = ptr::read(ptr::add(k, pc +% 2))
+                if more != 0 {
+                    // It gets a property that it doesn't have, when there is room.
+                    if (
+                        (more >> 32) != u64(vm.epoch)
+                        || u32.wrap(more) >= THROUGH_ACCESSOR
+                        || (w & (O_NOT_EXTENSIBLE | O_PROTOTYPE | O_EXOTIC)) != 0
+                    ) {
+                        break
+                    }
+                    let slots: u64 = ptr::read(ptr::add(c, 1)) & 0xFFFF_FFFF
+                    if slots == 0 {
+                        break
+                    }
+                    let inside: u64 = slots -% (o & 0xFFFF_FFFF)
+                    let size: u64 = (w >> 16) & 0xFF
+                    let room: u64
+                    if inside < size {
+                        room = size -% inside
+                    } else {
+                        room = (
+                            ptr::read(
+                                ptr::add(ptr::add(h, usize.wrap((slots -% 1) & 0xFFFF_FFFF)), 0),
+                            )
+                            >> 32
+                        )
+                    }
+                    if (i >> 48) >= room {
+                        break
+                    }
+                    ptr::write(ptr::add(c, 0), (w & 0xFFFF_FFFF) | (more << 32))
+                }
+                ptr::write(
+                    ptr::add(
+                        ptr::add(h, usize.wrap((ptr::read(ptr::add(c, 1))) & 0xFFFF_FFFF)),
+                        usize.wrap(i >> 48),
+                    ),
+                    ptr::read(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF))),
+                )
+                pc +%= 3
+            }
+            OP_GET_INDEX => {
+                let o: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 32) & 0xFFFF)))
+                let key: u64 = ptr::read(ptr::add(r, usize.wrap(i >> 48)))
+                if (o >> 48) != TAG_OBJECT {
+                    break
+                }
+                let c: Ptr<u64> = ptr::add(h, usize.wrap((o) & 0xFFFF_FFFF))
+                let head: u64 = ptr::read(ptr::add(c, 0))
+                if (key >> 48) == TAG_INT {
+                    if u8.wrap(head) == T_TYPED_ARRAY {
+                        // Of bytes, in a buffer that keeps its size.
+                        let its: u64 = ptr::read(
+                            ptr::add(
+                                ptr::add(h, usize.wrap((ptr::read(ptr::add(c, 2))) & 0xFFFF_FFFF)),
+                                2,
+                            ),
+                        )
+                        if (
+                            ptr::read(ptr::add(c, 4)) != 1
+                            || (key & 0xFFFF_FFFF) >= (ptr::read(ptr::add(c, 3)) >> 32)
+                            || (its & 0xFFFF_FFFF) == 0
+                            || (its >> 32) != 0
+                        ) {
+                            break
+                        }
+                        let at: u64 = (
+                            (ptr::read(ptr::add(c, 3)) & 0xFFFF_FFFF) +% (key & 0xFFFF_FFFF)
+                        )
+                        let byte: u8 = (
+                            vm.buffers[usize.wrap((its & 0xFFFF_FFFF) -% 1)].bytes[usize.wrap(at)]
+                        )
+                        ptr::write(
+                            ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)),
+                            BITS_INT | u64(byte),
+                        )
+                        pc +%= 1
+                        continue
+                    }
+                    let e: Ptr<u64> = ptr::add(h, usize.wrap((ptr::read(ptr::add(c, 1))) >> 32))
+                    let w: u64 = ptr::read(ptr::add(e, 0))
+                    if (
+                        (head & O_EXOTIC) != 0
+                        || u8.wrap(w) != T_VALUES
+                        || (key & 0xFFFF_FFFF) >= (w >> 32)
+                    ) {
+                        break
+                    }
+                    let v: u64 = ptr::read(
+                        ptr::add(ptr::add(e, usize.wrap((key) & 0xFFFF_FFFF)), 1),
+                    )
+                    if v == BITS_HOLE {
+                        break
+                    }
+                    ptr::write(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)), v)
+                    pc +%= 1
+                    continue
+                }
+                if (key >> 48) != TAG_STRING || (head & O_EXOTIC) != 0 {
+                    break
+                }
+                var atom: u64 = key & 0xFFFF_FFFF
+                var w: u64 = ptr::read(ptr::add(ptr::add(h, usize.wrap((key) & 0xFFFF_FFFF)), 0))
+                if (w & S_ATOM) == 0 {
+                    atom = (
+                        ptr::read(ptr::add(ptr::add(h, usize.wrap((key) & 0xFFFF_FFFF)), 1)) >> 32
+                    )
+                    w = ptr::read(ptr::add(ptr::add(h, usize.wrap(atom)), 0))
+                }
+                if atom == 0 || (w & S_INDEX) != 0 {
+                    break
+                }
+                let q: Ptr<u64> = ptr::add(
+                    t,
+                    usize.wrap(((((head >> 32) ^ (atom *% 31)) *% 0x9E37_79B1) & 0xFFFF_FFFF) >> 22)
+                    *% 3,
+                )
+                if ptr::read(ptr::add(q, 0)) != ((head >> 32) | (atom << 32)) {
+                    break
+                }
+                let more: u64 = ptr::read(ptr::add(q, 2))
+                let its: Ptr<u64>
+                if more == 0 {
+                    its = c
+                } else {
+                    if (more >> 32) != u64(vm.epoch) || u32.wrap(more) >= THROUGH_ACCESSOR {
+                        break
+                    }
+                    if u32.wrap(more) == 0 {
+                        ptr::write(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)), BITS_UNDEFINED)
+                        pc +%= 1
+                        continue
+                    }
+                    its = ptr::add(h, usize.wrap((more) & 0xFFFF_FFFF))
+                }
+                ptr::write(
+                    ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)),
+                    ptr::read(
+                        ptr::add(
+                            ptr::add(h, usize.wrap((ptr::read(ptr::add(its, 1))) & 0xFFFF_FFFF)),
+                            usize.wrap(ptr::read(ptr::add(q, 1))),
+                        ),
+                    ),
+                )
+                pc +%= 1
+            }
+            OP_SET_INDEX => {
+                let o: u64 = ptr::read(ptr::add(r, usize.wrap((i >> 32) & 0xFFFF)))
+                let key: u64 = ptr::read(ptr::add(r, usize.wrap(i >> 48)))
+                if (o >> 48) != TAG_OBJECT || (key >> 48) != TAG_INT {
+                    break
+                }
+                let c: Ptr<u64> = ptr::add(h, usize.wrap((o) & 0xFFFF_FFFF))
+                if u8.wrap(ptr::read(ptr::add(c, 0))) == T_TYPED_ARRAY {
+                    let its: u64 = ptr::read(
+                        ptr::add(
+                            ptr::add(h, usize.wrap((ptr::read(ptr::add(c, 2))) & 0xFFFF_FFFF)),
+                            2,
+                        ),
+                    )
+                    if (
+                        ptr::read(ptr::add(c, 4)) != 1
+                        || (key & 0xFFFF_FFFF) >= (ptr::read(ptr::add(c, 3)) >> 32)
+                        || (its & 0xFFFF_FFFF) == 0
+                        || (its >> 32) != 0
+                        || (ptr::read(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF))) >> 48) != TAG_INT
+                    ) {
+                        break
+                    }
+                    let at: u64 = (ptr::read(ptr::add(c, 3)) & 0xFFFF_FFFF) +% (key & 0xFFFF_FFFF)
+                    vm.buffers[usize.wrap((its & 0xFFFF_FFFF) -% 1)].bytes[usize.wrap(
+                        at,
+                    )] = u8.wrap(ptr::read(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF))))
+                    pc +%= 1
+                    continue
+                }
+                let e: Ptr<u64> = ptr::add(h, usize.wrap((ptr::read(ptr::add(c, 1))) >> 32))
+                let w: u64 = ptr::read(ptr::add(e, 0))
+                let head: u64 = ptr::read(ptr::add(c, 0))
+                if (
+                    (head & (O_EXOTIC | O_FROZEN)) != 0
+                    || u8.wrap(w) != T_VALUES
+                    || (key & 0xFFFF_FFFF) >= (w >> 32)
+                ) {
+                    break
+                }
+                if (
+                    ptr::read(ptr::add(ptr::add(e, usize.wrap((key) & 0xFFFF_FFFF)), 1))
+                    == BITS_HOLE
+                ) {
+                    // Behind the last element of an array that has room.
+                    let length: u64 = ptr::read(ptr::add(c, 2))
+                    if (
+                        u8.wrap(head) != T_ARRAY
+                        || (head & (O_NOT_EXTENSIBLE | O_PROTOTYPE)) != 0
+                        || (key & 0xFFFF_FFFF) != (length & 0xFFFF_FFFF)
+                        || (length & A_FIXED_LENGTH) != 0
+                        || vm.inherited_elements
+                        || ptr::read(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF))) == BITS_HOLE
+                    ) {
+                        break
+                    }
+                    ptr::write(ptr::add(c, 2), length +% 1)
+                }
+                ptr::write(
+                    ptr::add(ptr::add(e, usize.wrap((key) & 0xFFFF_FFFF)), 1),
+                    ptr::read(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF))),
+                )
+                pc +%= 1
+            }
+            // New cells, as `alloc` makes them, when there is room.
+            OP_NEW_OBJECT => {
+                let c: u32 = vm.top
+                if vm.limit -% c < 6 {
+                    break
+                }
+                vm.top = c +% 6
+                let q: Ptr<u64> = ptr::add(h, usize(c))
+                ptr::write(ptr::add(q, 0), u64(T_OBJECT) | (6 << 16) | (u64(vm.object_shape) << 32))
+                ptr::write(ptr::add(q, 1), u64(c) +% 2)
+                ptr::write(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)), BITS_OBJECT | u64(c))
+                pc +%= 1
+            }
+            OP_OBJECT => {
+                let count: u64 = i >> 48
+                let shape: u64 = ptr::read(ptr::add(k, pc +% 1)) & 0xFFFF_FFFF
+                let c: u32 = vm.top
+                if shape == 0 || count == 0 || count > 64 || u64(vm.limit -% c) < count +% 2 {
+                    break
+                }
+                vm.top = c +% 2 +% u32.wrap(count)
+                let q: Ptr<u64> = ptr::add(h, usize(c))
+                ptr::write(ptr::add(q, 0), u64(T_OBJECT) | ((count +% 2) << 16) | (shape << 32))
+                ptr::write(ptr::add(q, 1), u64(c) +% 2)
+                let from: Ptr<u64> = ptr::add(r, usize.wrap((i >> 32) & 0xFFFF))
+                var n: u64 = 0
+                for n < count {
+                    ptr::write(
+                        ptr::add(q, usize.wrap(n +% 2)),
+                        ptr::read(ptr::add(from, usize.wrap(n))),
+                    )
+                    n +%= 1
+                }
+                ptr::write(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)), BITS_OBJECT | u64(c))
+                pc +%= 2 +% usize.wrap((count +% 1) >> 1)
+            }
+            OP_NEW_ARRAY => {
+                let count: u64 = i >> 48
+                let c: u32 = vm.top
+                if ((i >> 8) & 0xFF) != 0 || u64(vm.limit -% c) < count +% 4 {
+                    break
+                }
+                let q: Ptr<u64> = ptr::add(h, usize(c))
+                ptr::write(ptr::add(q, 0), u64(T_ARRAY) | (3 << 16) | (u64(vm.array_shape) << 32))
+                ptr::write(ptr::add(q, 2), count)
+                if count == 0 {
+                    ptr::write(ptr::add(q, 1), 0)
+                    vm.top = c +% 3
+                } else {
+                    // Its elements lie behind it.
+                    ptr::write(ptr::add(q, 1), (u64(c) +% 3) << 32)
+                    ptr::write(ptr::add(q, 3), u64(T_VALUES) | (count << 32))
+                    let from: Ptr<u64> = ptr::add(r, usize.wrap((i >> 32) & 0xFFFF))
+                    var n: u64 = 0
+                    for n < count {
+                        ptr::write(
+                            ptr::add(q, usize.wrap(n +% 4)),
+                            ptr::read(ptr::add(from, usize.wrap(n))),
+                        )
+                        n +%= 1
+                    }
+                    vm.top = c +% 4 +% u32.wrap(count)
+                }
+                ptr::write(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)), BITS_OBJECT | u64(c))
+                pc +%= 1
+            }
+            OP_CLOSURE => {
+                let me: Ptr<u64> = ptr::add(
+                    h,
+                    usize.wrap((ptr::read(ptr::add(r, 0))) & 0xFFFF_FFFF),
+                )
+                let code: u64 = ptr::read(ptr::add(me, 2))
+                let u: u64 = (
+                    ptr::read(ptr::add(ptr::add(h, usize.wrap((code) & 0xFFFF_FFFF)), 2)) >> 32
+                )
+                let f: u64 = (i >> 48) | (((i >> 8) & 0xFF) << 16)
+                let info: u32 = vm.files[usize.wrap(u)].infos[usize.wrap(f)]
+                let c: u32 = vm.top
+                if info == 0 || vm.limit -% c < 8 {
+                    break
+                }
+                let its: Ptr<u64> = ptr::add(h, usize(info))
+                let w: u64 = ptr::read(ptr::add(its, 6))
+                let size: u32 = u32.wrap(w >> 16) & 0xFF
+                vm.top = c +% size
+                let q: Ptr<u64> = ptr::add(h, usize(c))
+                ptr::write(ptr::add(q, 0), w)
+                ptr::write(ptr::add(q, 1), 0)
+                if usize.wrap((i >> 32) & 0xFFFF) == 0 {
+                    ptr::write(ptr::add(q, 2), u64(info) | (code & 0xFFFF_FFFF_0000_0000))
+                } else {
+                    ptr::write(
+                        ptr::add(q, 2),
+                        u64(info) | (ptr::read(ptr::add(r, usize.wrap((i >> 32) & 0xFFFF))) << 32),
+                    )
+                }
+                if (u32.wrap(ptr::read(ptr::add(its, 2))) & FN_ARROW) != 0 {
+                    // `super` in an arrow is that of the function around it.
+                    ptr::write(ptr::add(q, 3), ptr::read(ptr::add(me, 3)) & 0xFFFF_FFFF)
+                } else {
+                    ptr::write(ptr::add(q, 3), 0)
+                }
+                if size > 4 {
+                    ptr::write(ptr::add(q, 4), BITS_UNDEFINED)
+                }
+                ptr::write(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)), BITS_OBJECT | u64(c))
+                pc +%= 1
+            }
+            OP_NEW_SCOPE => {
+                let count: u64 = i >> 48
+                let more: u64 = ptr::read(ptr::add(k, pc +% 1))
+                let c: u32 = vm.top
+                if (more >> 32) != 0 || u64(vm.limit -% c) < count +% 2 {
+                    break
+                }
+                vm.top = c +% 2 +% u32.wrap(count)
+                let q: Ptr<u64> = ptr::add(h, usize(c))
+                ptr::write(ptr::add(q, 0), u64(T_SCOPE) | (count << 32))
+                if usize.wrap((i >> 32) & 0xFFFF) == 0 {
+                    ptr::write(
+                        ptr::add(q, 1),
+                        ptr::read(
+                            ptr::add(
+                                ptr::add(h, usize.wrap((ptr::read(ptr::add(r, 0))) & 0xFFFF_FFFF)),
+                                2,
+                            ),
+                        )
+                        >> 32,
+                    )
+                } else {
+                    ptr::write(
+                        ptr::add(q, 1),
+                        ptr::read(ptr::add(r, usize.wrap((i >> 32) & 0xFFFF))) & 0xFFFF_FFFF,
+                    )
+                }
+                var n: u64 = 0
+                for n < count {
+                    if n < more {
+                        ptr::write(ptr::add(q, usize.wrap(n +% 2)), BITS_HOLE)
+                    } else {
+                        ptr::write(ptr::add(q, usize.wrap(n +% 2)), BITS_UNDEFINED)
+                    }
+                    n +%= 1
+                }
+                ptr::write(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)), BITS_CELL | u64(c))
+                pc +%= 2
+            }
+            OP_CALL => {
+                let q: Ptr<u64> = ptr::add(r, usize.wrap((i >> 32) & 0xFFFF))
+                let f: u64 = ptr::read(ptr::add(q, 4))
+                if (f >> 48) != TAG_OBJECT {
+                    break
+                }
+                let c: Ptr<u64> = ptr::add(h, usize.wrap((f) & 0xFFFF_FFFF))
+                if u8.wrap(ptr::read(ptr::add(c, 0))) != T_FUNCTION {
+                    break
+                }
+                // Where its code begins, its registers and its parameters.
+                let sizes: u64 = ptr::read(
+                    ptr::add(ptr::add(h, usize.wrap((ptr::read(ptr::add(c, 2))) & 0xFFFF_FFFF)), 1),
+                )
+                let from: u32 = vm.fp +% u32.wrap(usize.wrap((i >> 32) & 0xFFFF)) +% FRAME_HEAD
+                let end: u32 = from +% (u32.wrap(sizes >> 32) & 0xFFFF)
+                if u32.wrap(sizes) == 0 || end +% 256 >= vm.stack_soft || vm.loops == 0 {
+                    break
+                }
+                vm.loops -%= 1
+                let count: u64 = i >> 48
+                var n: u64 = count
+                for n < (sizes >> 48) {
+                    ptr::write(ptr::add(q, usize.wrap(n +% 6)), BITS_UNDEFINED)
+                    n +%= 1
+                }
+                ptr::write(ptr::add(q, 0), BITS_UNDEFINED)
+                ptr::write(ptr::add(q, 1), u64(u32.wrap(pc +% 1)) | (((i >> 16) & 0xFFFF) << 32))
+                ptr::write(ptr::add(q, 2), u64(vm.fp) | (u64(vm.sp) << 32))
+                ptr::write(ptr::add(q, 3), count)
+                vm.fp = from
+                vm.sp = end
+                r = ptr::add(q, 4)
+                pc = usize.wrap(sizes & 0xFFFF_FFFF)
+            }
+            OP_RETURN, OP_RETURN_UNDEFINED => {
+                let q: Ptr<u64> = ptr::add(s, usize(vm.fp -% 3))
+                if (ptr::read(ptr::add(q, 2)) >> 32) != 0 {
+                    break
+                }
+                let v: u64
+                if u8.wrap(i) == OP_RETURN {
+                    v = ptr::read(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)))
+                } else {
+                    v = BITS_UNDEFINED
+                }
+                let back: u64 = ptr::read(ptr::add(q, 0))
+                let caller: u64 = ptr::read(ptr::add(q, 1))
+                vm.fp = u32.wrap(caller)
+                vm.sp = u32.wrap(caller >> 32)
+                r = ptr::add(s, usize.wrap(caller & 0xFFFF_FFFF))
+                ptr::write(ptr::add(r, usize.wrap(back >> 32)), v)
+                pc = usize.wrap(back & 0xFFFF_FFFF)
+            }
+            OP_NEXT => {
+                let q: Ptr<u64> = ptr::add(r, usize.wrap((i >> 32) & 0xFFFF))
+                let next: u64 = ptr::read(ptr::add(q, 1))
+                if (next >> 48) != TAG_INT {
+                    break
+                }
+                let c: Ptr<u64> = ptr::add(h, usize.wrap((ptr::read(ptr::add(q, 0))) & 0xFFFF_FFFF))
+                if (next & 0xFFFF_FFFF) >= (ptr::read(ptr::add(c, 2)) & 0xFFFF_FFFF) {
+                    ptr::write(ptr::add(q, 2), BITS_TRUE)
+                    pc +%= usize.wrap(i64(i32.wrap(ptr::read(ptr::add(k, pc +% 1)))))
+                    continue
+                }
+                let e: Ptr<u64> = ptr::add(h, usize.wrap((ptr::read(ptr::add(c, 1))) >> 32))
+                let w: u64 = ptr::read(ptr::add(e, 0))
+                if u8.wrap(w) != T_VALUES || (next & 0xFFFF_FFFF) >= (w >> 32) {
+                    break
+                }
+                let v: u64 = ptr::read(ptr::add(ptr::add(e, usize.wrap((next) & 0xFFFF_FFFF)), 1))
+                if v == BITS_HOLE {
+                    break
+                }
+                ptr::write(ptr::add(q, 1), next +% 1)
+                ptr::write(ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)), v)
+                pc +%= 2
+            }
+            OP_NEXT_NAME => {
+                let q: Ptr<u64> = ptr::add(r, usize.wrap((i >> 32) & 0xFFFF))
+                let c: Ptr<u64> = ptr::add(h, usize.wrap((ptr::read(ptr::add(q, 0))) & 0xFFFF_FFFF))
+                let o: u64 = ptr::read(ptr::add(q, 1))
+                let next: u64 = ptr::read(ptr::add(q, 2)) & 0xFFFF_FFFF
+                if (
+                    (o >> 48) != TAG_OBJECT
+                    || ptr::read(ptr::add(c, 1))
+                        != (
+                            BITS_CELL
+                            | (
+                                ptr::read(ptr::add(ptr::add(h, usize.wrap((o) & 0xFFFF_FFFF)), 0))
+                                >> 32
+                            )
+                        )
+                ) {
+                    break
+                }
+                if next > (ptr::read(ptr::add(c, 0)) >> 32) {
+                    pc +%= usize.wrap(i64(i32.wrap(ptr::read(ptr::add(k, pc +% 1)))))
+                    continue
+                }
+                ptr::write(
+                    ptr::add(r, usize.wrap((i >> 16) & 0xFFFF)),
+                    ptr::read(ptr::add(c, usize.wrap(next))),
+                )
+                ptr::write(ptr::add(q, 2), BITS_INT | (next +% 1))
+                pc +%= 2
+            }
+            _ => break
+        }
+    }
+    vm.pc = u32.wrap(pc)
+}
+
+// Which instructions `run_plain` knows.
+const IS_PLAIN: [256]bool = [
+    true,
+    true,
+    false,
+    false,
+    true,
+    true,
+    true,
+    true,
+    false,
+    false,
+    false,
+    true,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+    true,
+    true,
+    false,
+    true,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    true,
+    true,
+    true,
+    false,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+    true,
+    true,
+    false,
+    false,
+    false,
+    true,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+    true,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+]

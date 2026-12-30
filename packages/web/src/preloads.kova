@@ -1,0 +1,109 @@
+import net::chromium
+import jsvm
+
+// What `link rel=preload` fetches for whoever asks for the same next: that one sends nothing.
+
+pub struct Preload {
+    address: String,
+    destination: chromium::Destination,
+    mode: chromium::Mode,
+    credentials: chromium::Credentials,
+    // Its own load, and what came of it.
+    load: u32,
+    done: ?Load,
+    // The load that took it while it was on its way, 0 until then.
+    taker: u32,
+}
+
+fn (p: mut Page)->remember_preload(ask: chromium::Ask, load: u32) {
+    p.loads.preloads->push(
+        Preload{
+            address: ask.url.without_fragment().clone(),
+            destination: ask.destination,
+            mode: ask.mode,
+            credentials: ask.credentials,
+            load: load,
+            done: null,
+            taker: 0,
+        },
+    )
+}
+
+// Whether the load `id`, which would ask this, gets the answer of a preload instead.
+fn (p: mut Page)->take_preload(id: u32, ask: chromium::Ask) bool {
+    if p.loads.preloads.len() == 0 || ask.method != "GET" || ask.headers.len() > 0 {
+        return false
+    }
+    let address: String = ask.url.without_fragment()
+    for i in 0..<p.loads.preloads.len() {
+        let it: Preload = p.loads.preloads[i]
+        let fits: bool = (
+            it.taker == 0
+            && it.address == address
+            && it.destination == ask.destination
+            && it.mode == ask.mode
+            && it.credentials == ask.credentials
+        )
+        if !fits {
+            continue
+        }
+        let done: ?Load = it.done
+        if done != null {
+            let whole: Load = done.clone()
+            p.loads.preloads->remove_at(i)
+            p->give_load(id, whole)
+        } else {
+            p.loads.preloads[i].taker = id
+        }
+        let at: ?usize = p.loads.find(id)
+        if at != null {
+            // `performance` counts the preload.
+            p.loads.items[at].notes.kind = ""
+        }
+        return true
+    }
+    return false
+}
+
+// A preload is over.
+fn (p: mut Page)->end_preload(load: Load) {
+    for i in 0..<p.loads.preloads.len() {
+        if p.loads.preloads[i].load != load.id {
+            continue
+        }
+        let taker: u32 = p.loads.preloads[i].taker
+        if taker != 0 || load.failure != "" {
+            p.loads.preloads->remove_at(i)
+            p->give_load(taker, load)
+        } else {
+            p.loads.preloads[i].done = load.clone()
+        }
+        return
+    }
+}
+
+// The load `id` ends as another did.
+fn (p: mut Page)->give_load(id: u32, from: Load) {
+    let at: ?usize = p.loads.find(id)
+    if at == null {
+        return
+    }
+    let to: mut Load = mut p.loads.items[at]
+    to.answer = from.answer.clone()
+    to.body = from.body.clone()
+    to.failure = from.failure.clone()
+    p->post(STEP_LOCAL_ANSWER, 0, id, jsvm::UNDEFINED)
+}
+
+// Nothing shows before the load that took a preload is here: that says the entry of the preload.
+fn (p: mut Page)->mark_preload(taker: u32) {
+    for it in p.loads.preloads {
+        if it.taker == taker {
+            let at: ?usize = p.loads.find(it.load)
+            if at != null {
+                p.loads.items[at].notes.blocks = true
+            }
+            return
+        }
+    }
+}

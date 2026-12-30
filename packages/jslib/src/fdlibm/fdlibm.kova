@@ -1,0 +1,508 @@
+import c
+import std::math
+
+// The functions of `Math` to the last bit of V8, which has fdlibm's of 1993 for most. Kova's own
+// are musl's: newer algorithms with other last bits, except for those that musl took over from
+// fdlibm as they were, and those need nothing here.
+
+fn high_word(x: f64) i32 {
+    return i32.wrap(f64.to_bits(x) >> 32)
+}
+
+fn with_high_word(x: f64, high: i32) f64 {
+    return f64.from_bits((u64(u32.wrap(high)) << 32) | (f64.to_bits(x) & 0xFFFF_FFFF))
+}
+
+const LN2_HIGH: f64 = 6.93147180369123816490e-01
+
+const LN2_LOW: f64 = 1.90821492927058770002e-10
+
+const LN2: f64 = 6.93147180559945286227e-01
+
+const TWO_54: f64 = 18014398509481984.0
+
+pub fn exp(value: f64) f64 {
+    let is_negative: bool = value < 0.0
+    let hx: i32 = high_word(value) & 0x7FFF_FFFF
+    if hx >= 0x4086_2E42 {
+        if hx >= 0x7FF0_0000 {
+            if math::is_nan(value) {
+                return value
+            }
+            if is_negative {
+                return 0.0
+            }
+            return value
+        }
+        if value > 7.09782712893383973096e+02 {
+            return f64.INF
+        }
+        if value < -7.45133219101941108420e+02 {
+            return 0.0
+        }
+    }
+    var x: f64 = value
+    let high: f64
+    let low: f64
+    let k: i32
+    if hx > 0x3FD6_2E42 {
+        if hx < 0x3FF0_A2B2 {
+            if x == 1.0 {
+                return 2.718281828459045
+            }
+            if is_negative {
+                high = x + LN2_HIGH
+                low = -LN2_LOW
+                k = -1
+            } else {
+                high = x - LN2_HIGH
+                low = LN2_LOW
+                k = 1
+            }
+        } else {
+            let half: f64
+            if is_negative {
+                half = -0.5
+            } else {
+                half = 0.5
+            }
+            k = i32(math::trunc(1.44269504088896338700e+00 * x + half))
+            let t: f64 = f64(k)
+            high = x - t * LN2_HIGH
+            low = t * LN2_LOW
+        }
+        x = high - low
+    } else if hx < 0x3E30_0000 {
+        return 1.0 + x
+    } else {
+        high = 0.0
+        low = 0.0
+        k = 0
+    }
+    let t: f64 = x * x
+    var tail: f64 = 6.61375632143793436117e-05
+    tail += t * (-1.65339022054652515390e-06 + t * 4.13813679705723846039e-08)
+    tail = 1.66666666666666019037e-01 + t * (-2.77777777770155933842e-03 + t * tail)
+    let c: f64 = x - t * tail
+    if k == 0 {
+        return 1.0 - ((x * c) / (c - 2.0) - x)
+    }
+    let y: f64 = 1.0 - ((low - (x * c) / (2.0 - c)) - high)
+    if k == 1024 {
+        return y * 2.0 * f64.from_bits(0x7FE0_0000_0000_0000)
+    }
+    if k >= -1021 {
+        return y * f64.from_bits(u64(1023 + k) << 52)
+    }
+    return y * f64.from_bits(u64(1023 + k + 1000) << 52) * 9.33263618503218878990e-302
+}
+
+const LG1: f64 = 6.666666666666735130e-01
+
+const LG2: f64 = 3.999999999940941908e-01
+
+const LG3: f64 = 2.857142874366239149e-01
+
+const LG4: f64 = 2.222219843214978396e-01
+
+const LG5: f64 = 1.818357216161805012e-01
+
+const LG6: f64 = 1.531383769920937332e-01
+
+const LG7: f64 = 1.479819860511658591e-01
+
+// The value of a logarithm where it has no digits, or null.
+fn log_edge(x: f64) ?f64 {
+    if x == 0.0 {
+        return -f64.INF
+    }
+    if x < 0.0 {
+        return f64.NAN
+    }
+    if math::is_nan(x) || x == f64.INF {
+        return x
+    }
+    return null
+}
+
+pub fn log(value: f64) f64 {
+    let edge: ?f64 = log_edge(value)
+    if edge != null {
+        return edge
+    }
+    var x: f64 = value
+    var k: i32 = 0
+    if high_word(x) < 0x0010_0000 {
+        k -= 54
+        x *= TWO_54
+    }
+    var hx: i32 = high_word(x)
+    k += (hx >> 20) - 1023
+    hx = hx & 0x000F_FFFF
+    let i: i32 = (hx + 0x95F64) & 0x100000
+    x = with_high_word(x, hx | (i ^ 0x3FF0_0000))
+    k += i >> 20
+    let f: f64 = x - 1.0
+    let dk: f64 = f64(k)
+    if (0x000F_FFFF & (2 + hx)) < 3 {
+        if f == 0.0 {
+            if k == 0 {
+                return 0.0
+            }
+            return dk * LN2_HIGH + dk * LN2_LOW
+        }
+        let r: f64 = f * f * (0.5 - 0.33333333333333333 * f)
+        if k == 0 {
+            return f - r
+        }
+        return dk * LN2_HIGH - ((r - dk * LN2_LOW) - f)
+    }
+    let s: f64 = f / (2.0 + f)
+    let z: f64 = s * s
+    let w: f64 = z * z
+    let t1: f64 = w * (LG2 + w * (LG4 + w * LG6))
+    let t2: f64 = z * (LG1 + w * (LG3 + w * (LG5 + w * LG7)))
+    let r: f64 = t2 + t1
+    if ((hx - 0x6147A) | (0x6B851 - hx)) > 0 {
+        let half: f64 = 0.5 * f * f
+        if k == 0 {
+            return f - (half - s * (half + r))
+        }
+        return dk * LN2_HIGH - ((half - (s * (half + r) + dk * LN2_LOW)) - f)
+    }
+    if k == 0 {
+        return f - s * (f - r)
+    }
+    return dk * LN2_HIGH - ((s * (f - r) - dk * LN2_LOW) - f)
+}
+
+const LP: [7]f64 = [
+    6.666666666666735130e-01,
+    3.999999999940941908e-01,
+    2.857142874366239149e-01,
+    2.222219843214978396e-01,
+    1.818357216161805012e-01,
+    1.531383769920937332e-01,
+    1.479819860511658591e-01,
+]
+
+pub fn log1p(x: f64) f64 {
+    let hx: i32 = high_word(x)
+    let ax: i32 = hx & 0x7FFF_FFFF
+    if x <= -1.0 {
+        if x == -1.0 {
+            return -f64.INF
+        }
+        return f64.NAN
+    }
+    if hx >= 0x7FF0_0000 || math::is_nan(x) {
+        return x
+    }
+    var k: i32 = 1
+    var f: f64 = 0.0
+    var hu: i32 = 1
+    if hx < 0x3FDA_827A {
+        if ax < 0x3E20_0000 {
+            if ax < 0x3C90_0000 {
+                return x
+            }
+            return x - x * x * 0.5
+        }
+        if hx > 0 || hx <= i32(-1076707645) {
+            // From -0.2929 to 0.41422.
+            k = 0
+            f = x
+            hu = 1
+        }
+    }
+    var c: f64 = 0.0
+    if k != 0 {
+        var u: f64 = x
+        if hx < 0x4340_0000 {
+            u = 1.0 + x
+            hu = high_word(u)
+            k = (hu >> 20) - 1023
+            if k > 0 {
+                c = 1.0 - (u - x)
+            } else {
+                c = x - (u - 1.0)
+            }
+            c /= u
+        } else {
+            hu = high_word(u)
+            k = (hu >> 20) - 1023
+            c = 0.0
+        }
+        hu = hu & 0x000F_FFFF
+        if hu < 0x6A09E {
+            u = with_high_word(u, hu | 0x3FF0_0000)
+        } else {
+            k += 1
+            u = with_high_word(u, hu | 0x3FE0_0000)
+            hu = (0x0010_0000 - hu) >> 2
+        }
+        f = u - 1.0
+    }
+    let dk: f64 = f64(k)
+    let half: f64 = 0.5 * f * f
+    if hu == 0 {
+        if f == 0.0 {
+            if k == 0 {
+                return 0.0
+            }
+            c += dk * LN2_LOW
+            return dk * LN2_HIGH + c
+        }
+        let near: f64 = half * (1.0 - 0.66666666666666666 * f)
+        if k == 0 {
+            return f - near
+        }
+        return dk * LN2_HIGH - ((near - (dk * LN2_LOW + c)) - f)
+    }
+    let s: f64 = f / (2.0 + f)
+    let z: f64 = s * s
+    let r: f64 = (
+        z
+        * (LP[0] + z * (LP[1] + z * (LP[2] + z * (LP[3] + z * (LP[4] + z * (LP[5] + z * LP[6]))))))
+    )
+    if k == 0 {
+        return f - (half - s * (half + r))
+    }
+    return dk * LN2_HIGH - ((half - (s * (half + r) + (dk * LN2_LOW + c))) - f)
+}
+
+pub fn log2(value: f64) f64 {
+    let edge: ?f64 = log_edge(value)
+    if edge != null {
+        return edge
+    }
+    if value == 1.0 {
+        return 0.0
+    }
+    var x: f64 = value
+    var k: i32 = 0
+    if high_word(x) < 0x0010_0000 {
+        k -= 54
+        x *= TWO_54
+    }
+    var hx: i32 = high_word(x)
+    k += (hx >> 20) - 1023
+    hx = hx & 0x000F_FFFF
+    let i: i32 = (hx + 0x95F64) & 0x100000
+    x = with_high_word(x, hx | (i ^ 0x3FF0_0000))
+    k += i >> 20
+    let y: f64 = f64(k)
+    let f: f64 = x - 1.0
+    let half: f64 = 0.5 * f * f
+    let s: f64 = f / (2.0 + f)
+    let z: f64 = s * s
+    let w: f64 = z * z
+    let t1: f64 = w * (LG2 + w * (LG4 + w * LG6))
+    let t2: f64 = z * (LG1 + w * (LG3 + w * (LG5 + w * LG7)))
+    let r: f64 = s * (half + (t2 + t1))
+    let high: f64 = f64.from_bits(f64.to_bits(f - half) & 0xFFFF_FFFF_0000_0000)
+    let low: f64 = (f - high) - half + r
+    var value_high: f64 = high * 1.44269504072144627571e+00
+    var value_low: f64 = (
+        (low + high) * 1.67517131648865118353e-10 + low * 1.44269504072144627571e+00
+    )
+    let sum: f64 = y + value_high
+    value_low += (y - sum) + value_high
+    value_high = sum
+    return value_low + value_high
+}
+
+pub fn log10(value: f64) f64 {
+    let edge: ?f64 = log_edge(value)
+    if edge != null {
+        return edge
+    }
+    if value == 1.0 {
+        return 0.0
+    }
+    var x: f64 = value
+    var k: i32 = 0
+    if high_word(x) < 0x0010_0000 {
+        k -= 54
+        x *= TWO_54
+    }
+    let hx: i32 = high_word(x)
+    k += (hx >> 20) - 1023
+    let i: i32
+    if k < 0 {
+        i = 1
+    } else {
+        i = 0
+    }
+    x = with_high_word(x, (hx & 0x000F_FFFF) | ((0x3FF - i) << 20))
+    let y: f64 = f64(k + i)
+    let z: f64 = y * 3.69423907715893078616e-13 + 4.34294481903251816668e-01 * log(x)
+    return z + y * 3.01029995663611771306e-01
+}
+
+pub fn sinh(x: f64) f64 {
+    let half: f64
+    if x < 0.0 {
+        half = -0.5
+    } else {
+        half = 0.5
+    }
+    let ax: f64 = math::abs(x)
+    if ax < 22.0 {
+        if ax < 3.725290298461914e-9 {
+            return x
+        }
+        let t: f64 = math::expm1(ax)
+        if ax < 1.0 {
+            return half * (2.0 * t - t * t / (t + 1.0))
+        }
+        return half * (t + t / (t + 1.0))
+    }
+    if ax < 709.7822265625 {
+        return half * exp(ax)
+    }
+    if ax <= 710.4758600739439 {
+        let w: f64 = exp(0.5 * ax)
+        return half * w * w
+    }
+    return x * f64.INF
+}
+
+pub fn cosh(x: f64) f64 {
+    let ix: i32 = high_word(x) & 0x7FFF_FFFF
+    let ax: f64 = math::abs(x)
+    if ix < 0x3FD6_2E43 {
+        let t: f64 = math::expm1(ax)
+        let w: f64 = 1.0 + t
+        if ix < 0x3C80_0000 {
+            return w
+        }
+        return 1.0 + (t * t) / (w + w)
+    }
+    if ix < 0x4036_0000 {
+        let t: f64 = exp(ax)
+        return 0.5 * t + 0.5 / t
+    }
+    if ix < 0x4086_2E42 {
+        return 0.5 * exp(ax)
+    }
+    if ax <= 710.4758600739439 {
+        let w: f64 = exp(0.5 * ax)
+        return 0.5 * w * w
+    }
+    if math::is_nan(x) {
+        return x
+    }
+    return f64.INF
+}
+
+pub fn tanh(x: f64) f64 {
+    if math::is_nan(x) {
+        return x
+    }
+    let ix: i32 = high_word(x) & 0x7FFF_FFFF
+    let z: f64
+    if ix < 0x4036_0000 {
+        if ix < 0x3E30_0000 {
+            return x
+        }
+        if ix >= 0x3FF0_0000 {
+            let t: f64 = math::expm1(2.0 * math::abs(x))
+            z = 1.0 - 2.0 / (t + 2.0)
+        } else {
+            let t: f64 = math::expm1(-2.0 * math::abs(x))
+            z = -t / (t + 2.0)
+        }
+    } else {
+        z = 1.0
+    }
+    return math::copysign(z, x)
+}
+
+pub fn asinh(x: f64) f64 {
+    let ix: i32 = high_word(x) & 0x7FFF_FFFF
+    if ix >= 0x7FF0_0000 || ix < 0x3E30_0000 {
+        return x
+    }
+    let t: f64 = math::abs(x)
+    let w: f64
+    if ix > 0x41B0_0000 {
+        w = log(t) + LN2
+    } else if ix > 0x4000_0000 {
+        w = log(2.0 * t + 1.0 / (math::sqrt(x * x + 1.0) + t))
+    } else {
+        let square: f64 = x * x
+        w = log1p(t + square / (1.0 + math::sqrt(1.0 + square)))
+    }
+    return math::copysign(w, x)
+}
+
+pub fn acosh(x: f64) f64 {
+    if math::is_nan(x) || x < 1.0 {
+        return f64.NAN
+    }
+    if x == 1.0 {
+        return 0.0
+    }
+    let hx: i32 = high_word(x)
+    if hx >= 0x41B0_0000 {
+        if x == f64.INF {
+            return x
+        }
+        return log(x) + LN2
+    }
+    if hx > 0x4000_0000 {
+        return log(2.0 * x - 1.0 / (x + math::sqrt(x * x - 1.0)))
+    }
+    let t: f64 = x - 1.0
+    return log1p(t + math::sqrt(2.0 * t + t * t))
+}
+
+pub fn atanh(value: f64) f64 {
+    let x: f64 = math::abs(value)
+    if math::is_nan(value) || x > 1.0 {
+        return f64.NAN
+    }
+    if x == 1.0 {
+        return value * f64.INF
+    }
+    let ix: i32 = high_word(x)
+    if ix < 0x3E30_0000 {
+        return value
+    }
+    let t: f64
+    if ix < 0x3FE0_0000 {
+        let twice: f64 = x + x
+        t = 0.5 * log1p(twice + twice * x / (1.0 - x))
+    } else {
+        t = 0.5 * log1p((x + x) / (1.0 - x))
+    }
+    return math::copysign(t, value)
+}
+
+const PI_LOW: f64 = 1.2246467991473531772e-16
+
+pub fn atan2(y: f64, x: f64) f64 {
+    if math::is_nan(x) || math::is_nan(y) {
+        return f64.NAN
+    }
+    let is_far: bool = !math::is_inf(x) && !math::is_inf(y) && x != 0.0 && y != 0.0
+    let k: i32 = ((high_word(y) & 0x7FFF_FFFF) - (high_word(x) & 0x7FFF_FFFF)) >> 20
+    if is_far && k > 60 {
+        return math::copysign(math::PI / 2.0 + 0.5 * PI_LOW, y)
+    }
+    return math::atan2(y, x)
+}
+
+// `x ** y` of numbers: V8 calls the C library, so its last bit is that of the machine, but for
+// squares.
+#c(never_blocks)
+pub fn pow(x: f64, y: f64) f64 {
+    if math::is_nan(y) || (math::abs(x) == 1.0 && math::is_inf(y)) {
+        return f64.NAN
+    }
+    if y == 2.0 {
+        return x * x
+    }
+    return c::jslib_pow(x, y)
+}

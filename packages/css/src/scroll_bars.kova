@@ -1,0 +1,91 @@
+import dom
+import std::math
+
+// How thick `::-webkit-scrollbar` makes the bars of an element, as Blink's
+// `CustomScrollbar::RecalculateThickness` has it.
+
+// The usual bar, px: what `auto` is where only a limit says something.
+const USUAL_THICKNESS: f32 = 15.0
+
+// Whether `key` is that of a part of a scroll bar, or of a resizer. In Chromium nothing moves
+// these: neither transitions and animations of rules nor those of scripts.
+fn is_of_bar(key: u64) bool {
+    match pseudo_numbered(u8(key & 0xff)) {
+        PseudoElement.Scrollbar,
+        PseudoElement.ScrollbarThumb,
+        PseudoElement.ScrollbarTrack,
+        PseudoElement.ScrollbarButton,
+        PseudoElement.ScrollbarCorner,
+        PseudoElement.ScrollbarTrackPiece,
+        PseudoElement.Resizer => return true
+        _ => return false
+    }
+}
+
+// `style`, which is that of `node`, with what the style `bar` of its `::-webkit-scrollbar` says.
+fn (e: mut StyleEngine)->with_bars(
+    d: dom::Dom,
+    node: dom::NodeId,
+    parent: dom::NodeId,
+    style: StyleId,
+    bar: StyleId,
+) StyleId {
+    var s: Style = e.styles[usize(style)]
+    let of_viewport: bool = parent == 0 || d.node(node).name == BODY
+    if !of_viewport && !s.scrollbar_gutter_stable && !s.overflow_x.scrolls() {
+        return style
+    }
+    if s.scrollbar_width != 0 || !s.scrollbar_color_auto {
+        return style
+    }
+    let b: Style = e.styles[usize(bar)]
+    let scale: f32 = f32(e.environment.scale)
+    let hidden: bool = b.display == Display.None
+    let width: f32 = e.tables.thickness(hidden, b.width, b.min_width, b.max_width, scale)
+    let height: f32 = e.tables.thickness(hidden, b.height, b.min_height, b.max_height, scale)
+    if width < 0.0 && height < 0.0 {
+        return style
+    }
+    s.webkit_scrollbar_width = width
+    s.webkit_scrollbar_height = height
+    return e->keep_style(s)
+}
+
+// Both axes scroll, or neither does.
+fn (o: Overflow).scrolls() bool {
+    match o {
+        Overflow.Visible, Overflow.Clip => return false
+        _ => return true
+    }
+}
+
+// In px, or -1 where nothing is said.
+fn (t: StyleTables).thickness(
+    hidden: bool,
+    size: Length,
+    least: Length,
+    most: Length,
+    scale: f32,
+) f32 {
+    if hidden {
+        return 0.0
+    }
+    // Percentages are of nothing.
+    let said: ?f32 = t.resolve(size, 0.0)
+    let from: f32
+    match least {
+        Length.Auto => from = 0.0
+        _ => from = t.resolve(least, 0.0) ?? USUAL_THICKNESS
+    }
+    var out: f32 = said ?? USUAL_THICKNESS
+    match most {
+        Length.None => {}
+        _ => out = math::min(out, t.resolve(most, 0.0) ?? USUAL_THICKNESS)
+    }
+    out = math::max(out, from)
+    if said == null && out == USUAL_THICKNESS {
+        return -1.0
+    }
+    // Whole px of the screen.
+    return math::floor(out * scale) / scale
+}

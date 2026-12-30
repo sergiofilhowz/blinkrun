@@ -1,0 +1,148 @@
+import dom::names
+import layout
+import net::chromium
+import net::url
+
+// The images that styles name: `background-image`, `list-style-image`, `mask`, `cursor`… A rule
+// that applies to nothing asks for nothing: the style engine takes an image into its tables when it
+// computes the style of an element that has it. Styles are computed when something reads them, so a
+// page that nobody measures or paints asks for these later than Chromium, or never.
+
+// Asks for the images of styles that are new since the last time.
+fn (p: mut Page)->load_style_images() {
+    let count: usize = p.styled.engine.tables.wanted_files.len()
+    let from: usize = p.graphics.images.styles_seen
+    if count == from {
+        return
+    }
+    p.graphics.images.styles_seen = count
+    for i in from..<count {
+        let text: u32 = p.styled.engine.tables.wanted_files[i]
+        if p.graphics.images.styled.get(text) == null {
+            let file: u32 = p->file_of_style(
+                p.styled.engine.tables.texts[usize(text)].clone(),
+                p.styled.engine.tables.base_of_address(text).clone(),
+            )
+            p.graphics.images.styled->put(text, file)
+            p->show_style_image(text, file)
+        }
+    }
+}
+
+// The file of images of styles is there, or will never be.
+fn (p: mut Page)->style_image_came(file: u32) {
+    var texts = List<u32>.new()
+    for entry in p.graphics.images.styled.entries() {
+        if entry.value == file {
+            texts->push(entry.key)
+        }
+    }
+    for text in texts {
+        p->show_style_image(text, file)
+    }
+}
+
+// Layout asks for the size of those that are contents: of `content` and `list-style-image`.
+fn (p: mut Page)->show_style_image(text: u32, file: u32) {
+    let address: String = p.styled.engine.tables.texts[usize(text)].clone()
+    let state: FileState
+    if file == 0 {
+        state = FileState.Broken
+    } else {
+        state = p.graphics.images.files.at(file).state
+    }
+    match state {
+        FileState.Ready => {
+            let natural: layout::Natural = p.graphics.images.files.at(file).natural.for_layout(1.0)
+            p.view.contents.pictures->put(address.clone(), natural)
+            p.view.contents.loading->remove(address)
+            if p.graphics.images.files.at(file).svg {
+                p.view.contents.drawings->add(address.clone())
+            }
+        }
+        FileState.Broken => {
+            let was_known: bool = (
+                p.view.contents.pictures.contains(address)
+                || p.view.contents.loading.contains(address)
+            )
+            if !was_known {
+                return
+            }
+            p.view.contents.pictures->remove(address)
+            p.view.contents.loading->remove(address)
+        }
+        _ => p.view.contents.loading->add(address.clone())
+    }
+    if p.view.boxes.tree.shown_images.len() > 0 {
+        p.view.boxes->picture_changed(p.styled, address)
+        p->boxes_changed()
+    }
+}
+
+// The file at an address of a style, held for good; 0 for what is no address of a file. `base` is
+// what the sheet is relative to that names it.
+fn (p: mut Page)->file_of_style(text: String, base: String) u32 {
+    let address: ?url::Url = p.resolve(text)
+    if address == null || text.starts_with("#") {
+        return 0
+    }
+    let name: String = address.href()
+    // A part of this document: `mask: url(#shape)`.
+    if name.contains("#") && address.without_fragment() == p.fallback_base().without_fragment() {
+        return 0
+    }
+    let of_styles: ?u32 = p.graphics.images.by_style.get(name)
+    if of_styles != null && p.graphics.images.files.at(of_styles).state != FileState.Broken {
+        p->hold_file(of_styles)
+        return of_styles
+    }
+    let known: ?u32 = p.shared_file(name, name)
+    let file: u32
+    if known != null {
+        file = known
+        p->hold_file(file)
+    } else if address.scheme() == "data" {
+        file = p->file_of_data(address, name)
+    } else {
+        let plain: chromium::Ask = p.ask_for(
+            address,
+            chromium::Destination.Image,
+            chromium::Mode.NoCors,
+        )
+        let ask: chromium::Ask = p.ask_as_sheet(own plain, base)
+        let initiator: String
+        if p.is_backdrop(name) {
+            initiator = "body"
+        } else {
+            initiator = "css"
+        }
+        file = p->request_file(own ask, name, initiator)
+    }
+    p.graphics.images.by_style->put(name.clone(), file)
+    return file
+}
+
+// Whether `<body background>` names it; of the elements with that attribute only this one is told
+// apart from a style, by the timeline of resources.
+fn (p: Page).is_backdrop(name: String) bool {
+    let body: u32 = p.document_body(p.document)
+    if body == 0 {
+        return false
+    }
+    let written: ?String = p.dom.attribute(body, names::BACKGROUND)
+    if written == null {
+        return false
+    }
+    let address: ?url::Url = p.resolve(written)
+    return address != null && address.href() == name
+}
+
+// The file a computed image has by the place of its address in the tables' texts; 0 while it isn't
+// there.
+pub fn (p: Page).file_of_style_text(text: u32) u32 {
+    let file: u32 = p.graphics.images.styled.get(text) ?? 0
+    if file == 0 || p.graphics.images.files.at(file).state != FileState.Ready {
+        return 0
+    }
+    return file
+}

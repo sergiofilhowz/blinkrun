@@ -1,0 +1,267 @@
+import dom
+import dom::names
+import play::aria
+import play::selector
+import play::syntax
+import std
+import web
+
+// From a selector to elements, through frames.
+
+// Elements of one frame.
+struct Found {
+    frame: u32,
+    nodes: List<u32>,
+}
+
+// Ready to be asked for: the selector cut at frames.
+pub struct Wanted {
+    // As the test wrote it, "" for a handle's own element.
+    pub text: String,
+    parts: List<String>,
+    // Names of engines that aren't Playwright's.
+    engines: List<String>,
+}
+
+pub fn Wanted.parse(text: String) Wanted!syntax::SelectorError {
+    var parts = List<String>.new()
+    if text == "" {
+        return Wanted{ text: "", parts: own parts, engines: List<String>.new() }
+    }
+    let whole: syntax::Selector = try syntax::parse_selector(text)
+    if whole.nests_frames() {
+        return syntax::SelectorError{
+            message: "Frame locators are not allowed inside composite locators, while querying \"${as_locator(text)}\"",
+        }
+    }
+    for part in try whole.split_frames() {
+        parts->push(part.to_text())
+    }
+    return Wanted{ text: text.clone(), parts: own parts, engines: whole.unknown_engines() }
+}
+
+fn (w: Wanted).shown() String {
+    return as_locator(w.text)
+}
+
+// One run of the native engine; `all_in` is this and what engines of the test's own have to say.
+fn (p: mut Page)->run_query(frame: u32, root: u32, text: String) List<u32>!syntax::SelectorError {
+    let version: u64 = p.tab.version()
+    if !p.sights.contains(frame) {
+        p.sights->put(frame, Sight.new())
+    }
+    let sight: ?mut Sight = mut p.sights->get(frame)
+    let tab: ?mut web::Tab = mut p.tab->frame_tab_mut(frame)
+    if sight == null || tab == null {
+        return List<u32>.new()
+    }
+    if !sight.queries.contains(text) {
+        let fresh: selector::Query = try selector::Query.parse(text, mut tab.page.dom.atoms)
+        sight.queries->put(text.clone(), own fresh)
+    }
+    let query: ?selector::Query = sight.queries.get(text)
+    if query == null {
+        return List<u32>.new()
+    }
+    sight.engine->refresh(tab.page, version)
+    var from: u32 = root
+    if from == 0 {
+        from = tab.page.document
+    }
+    return sight.engine->all(tab.page, query, from)
+}
+
+// Goes down the frames of a selector: the frame of its last part, null when one on the way isn't
+// there yet.
+fn (p: mut Page)->last_frame(start: u32, root: u32, wanted: Wanted) ?u32!syntax::SelectorError {
+    var frame: u32 = start
+    var below: u32 = root
+    for i in 0..<(wanted.parts.len() - 1) {
+        let nodes: List<u32> = try p->all_in(frame, below, wanted.parts[i])
+        below = 0
+        if nodes.len() == 0 {
+            return null
+        }
+        if nodes.len() > 1 {
+            return syntax::SelectorError{
+                message: p->strict_message(frame, wanted.parts[i], nodes),
+            }
+        }
+        let inner: ?u32 = p.frame_inside(frame, nodes[0])
+        if inner == null {
+            let shown: String = p.preview(frame, nodes[0])
+            if p.is_frame_element(frame, nodes[0]) {
+                return null
+            }
+            return syntax::SelectorError{
+                message: "Selector \"${wanted.parts[i]}\" resolved to ${shown}, <iframe> was expected",
+            }
+        }
+        frame = inner
+    }
+    return frame
+}
+
+// Every match; null when a frame on the way isn't there.
+fn (p: mut Page)->find(start: u32, root: u32, wanted: Wanted) ?Found!syntax::SelectorError {
+    if wanted.parts.len() == 0 {
+        var nodes = List<u32>.new()
+        if root != 0 {
+            nodes->push(root)
+        }
+        return Found{ frame: start, nodes: own nodes }
+    }
+    if wanted.engines.len() > 0 {
+        let unknown: ?syntax::SelectorError = p.first_unknown(wanted)
+        if unknown != null {
+            return unknown
+        }
+    }
+    let frame: ?u32 = try p->last_frame(start, root, wanted)
+    if frame == null {
+        return null
+    }
+    let below: u32
+    if wanted.parts.len() == 1 {
+        below = root
+    } else {
+        below = 0
+    }
+    let nodes: List<u32> = try p->all_in(frame, below, wanted.parts[wanted.parts.len() - 1])
+    return Found{ frame: frame, nodes: own nodes }
+}
+
+// ---- frames
+
+pub fn (p: Page).is_frame_element(frame: u32, node: u32) bool {
+    let page: ?web::Page = p.tab.frame(frame)
+    if page == null || !page.dom.is_element(node) {
+        return false
+    }
+    let name: String = page.dom.name_text(node)
+    return name == "iframe" || name == "frame"
+}
+
+// The frame that an `iframe` element shows.
+pub fn (p: Page).frame_inside(frame: u32, node: u32) ?u32 {
+    for it in p.tab.frames() {
+        if it.parent == frame && it.owner == node {
+            return it.id
+        }
+    }
+    return null
+}
+
+pub fn (p: Page).preview(frame: u32, node: u32) String {
+    let page: ?web::Page = p.tab.frame(frame)
+    if page == null {
+        return ""
+    }
+    return selector::preview_node(page.dom, node)
+}
+
+// ---- strictness
+
+const SHOWN_MATCHES: usize = 10
+
+fn (p: mut Page)->strict_message(frame: u32, text: String, nodes: []u32) String {
+    var lines: String = ""
+    let test_id: String = p.test_id.clone()
+    let sight: ?mut Sight = mut p.sights->get(frame)
+    let page: ?web::Page = p.tab.frame(frame)
+    if sight != null && page != null {
+        var number: usize = 0
+        for node in nodes {
+            number += 1
+            if number > SHOWN_MATCHES {
+                lines->append("\n    ...")
+                break
+            }
+            let own_selector: String = sight.engine->describe(page, node, test_id)
+            let shown: String = selector::preview_node(page.dom, node)
+            lines->append("\n    ${number}) ${shown} aka ${as_locator(own_selector)}")
+        }
+    }
+    return "strict mode violation: ${as_locator(text)} resolved to ${nodes.len()} elements:${lines}\n"
+}
+
+// ---- which element an action is about
+
+pub enum Aim implements std::Equality {
+    Itself,
+    // The control of the label it is in.
+    FollowLabel,
+    NoFollowLabel,
+    ButtonOrLink,
+}
+
+fn role_in(d: dom::Dom, node: u32, roles: []String) bool {
+    let role: ?String = d.attribute(node, names::ROLE)
+    if role == null {
+        return false
+    }
+    return roles.contains(role)
+}
+
+fn is_field(d: dom::Dom, node: u32) bool {
+    let tag: dom::Atom = d.node(node).name
+    return tag == aria::TAG_INPUT || tag == aria::TAG_TEXTAREA || tag == aria::TAG_SELECT
+}
+
+// Playwright's `retarget`; 0 when there is no element.
+fn retarget(look: web::Look, node: u32, aim: Aim) u32 {
+    let d: dom::Dom = look.tree()
+    var element: u32 = node
+    if !d.is_element(node) {
+        element = d.parent_element(node)
+    }
+    if element == 0 || aim == Aim.Itself {
+        return element
+    }
+    if !is_field(d, element) && !is_content_editable(look, element) {
+        var at: u32 = element
+        for at != 0 {
+            let name: String = d.name_text(at)
+            if name == "button" || role_in(d, at, ["button"]) {
+                break
+            }
+            if aim == Aim.ButtonOrLink {
+                if name == "a" || role_in(d, at, ["link"]) {
+                    break
+                }
+            } else if role_in(d, at, ["checkbox", "radio"]) {
+                break
+            }
+            at = d.parent_element(at)
+        }
+        if at != 0 {
+            element = at
+        }
+    }
+    if aim == Aim.FollowLabel && !takes_input(d, element) && !is_content_editable(look, element) {
+        var at: u32 = element
+        for at != 0 && d.name_text(at) != "label" {
+            at = d.parent_element(at)
+        }
+        if at != 0 {
+            var labels = aria::Aria.new()
+            let control: u32 = labels->control_of(look, at)
+            if control != 0 {
+                element = control
+            }
+        }
+    }
+    return element
+}
+
+fn takes_input(d: dom::Dom, node: u32) bool {
+    match d.name_text(node) {
+        "a", "input", "textarea", "button", "select" => return true
+        _ => return role_in(d, node, ["link", "button", "checkbox", "radio"])
+    }
+}
+
+// `isContentEditable`: the nearest `contenteditable` says so.
+fn is_content_editable(look: web::Look, node: u32) bool {
+    return !is_field(look.tree(), node) && look.editable(node)
+}

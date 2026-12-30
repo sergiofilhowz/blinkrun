@@ -1,0 +1,89 @@
+import jslib
+import net::fetch
+import net::headers
+import std::testing
+
+fn rule_of(lines: []String) FrameRule {
+    var list: headers::Headers = headers::Headers.new()
+    for line in lines {
+        list->add("X-Frame-Options", line)
+    }
+    return frame_rule(list)
+}
+
+test "what `X-Frame-Options` says" {
+    testing::expect(rule_of([]) == FrameRule.None)
+    testing::expect(rule_of(["DENY"]) == FrameRule.Never && rule_of([" deny "]) == FrameRule.Never)
+    testing::expect(rule_of(["deny,deny"]) == FrameRule.Never)
+    testing::expect(rule_of(["deny", "deny"]) == FrameRule.Never)
+    testing::expect(rule_of(["SameOrigin"]) == FrameRule.SameOrigin)
+    testing::expect(rule_of(["allowall"]) == FrameRule.Any)
+    for odd in ["", "\"deny\"", "allow-from https://a.test/", "junk"] {
+        testing::expect(rule_of([odd]) == FrameRule.Unknown)
+    }
+    testing::expect(rule_of(["junk,deny"]) == FrameRule.Conflict)
+    testing::expect(rule_of(["sameorigin", "allowall"]) == FrameRule.Conflict)
+}
+
+test "`frame-ancestors` takes its place" {
+    var list: headers::Headers = headers::Headers.new()
+    list->add("Content-Security-Policy", "default-src *")
+    testing::expect(!names_ancestors(list))
+    list->add("Content-Security-Policy", "img-src *; frame-ancestors 'self'")
+    testing::expect(names_ancestors(list))
+}
+
+// What becomes of a frame of another origin whose document says `rule`, and of the one that it has
+// itself, whose document says `inner`.
+fn frame_told(rule: String, inner: String) String {
+    let template: Tab = Tab.template(jslib::template())
+    var tab: Tab = template.open(TabOptions{ .. })
+    tab->set_content(tab.page.frame, "<iframe src='http://b.test/in'></iframe>")
+    let begun: f64 = tab.page.clock.origin + 60000.0
+    var out = ""
+    for turn in 0..<9 {
+        tab->run_tasks(template, begun + 20.0 * f64(turn))
+        for request in tab->take_io() {
+            match request {
+                IoRequest.Fetch => {
+                    var answer: fetch::Answer = answer_as(request.request.ask.url, "text/html")
+                    let id: u32 = request.request.id
+                    if request.request.ask.url.pathname() == "/in" {
+                        answer.headers->add("X-Frame-Options", rule)
+                    } else {
+                        answer.headers->add("X-Frame-Options", inner)
+                    }
+                    tab->finish(IoEvent.Head{ id: id, answer: own answer })
+                    let text = "<iframe src=/deeper></iframe>"
+                    tab->finish(IoEvent.Body{ id: id, bytes: List<u8>.from(text.bytes()) })
+                    tab->finish(IoEvent.End{ id: id })
+                }
+                IoRequest.Refuse => out->append("${request.failure}\n")
+                _ => {}
+            }
+        }
+    }
+    for event in tab->take_events() {
+        match event {
+            PageEvent.Console => out->append("${event.text}\n")
+            _ => {}
+        }
+    }
+    return out
+}
+
+test "what may not be in a frame isn't shown there" {
+    let deny: String = frame_told("DENY", "")
+    testing::expect(
+        deny
+        == "net::ERR_BLOCKED_BY_RESPONSE\nRefused to display 'http://b.test/' in a frame because it set 'X-Frame-Options' to 'deny'.\n",
+    )
+    testing::expect(frame_told("sameorigin", "").contains("to 'sameorigin'."))
+}
+
+test "`sameorigin` is about every document around it" {
+    testing::expect(
+        frame_told("ALLOWALL", "SAMEORIGIN")
+        == "net::ERR_BLOCKED_BY_RESPONSE\nRefused to display 'http://b.test/' in a frame because it set 'X-Frame-Options' to 'sameorigin'.\n",
+    )
+}

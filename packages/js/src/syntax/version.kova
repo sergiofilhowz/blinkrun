@@ -1,0 +1,5 @@
+// Written by tools/expand.py: a digest of the compiler and the interpreter.
+// - ast.kova code.kova evaluate.kova expressions.kova generate.kova generate_classes.kova generate_statements.kova generate_values.kova image.kova lexer.kova numbers.kova opcodes.kova parser.kova render.kova scopes.kova statements.kova syntax.kova types.kova verify.kova words.kova
+
+// The first word of every image. Code of another version is none.
+pub const VERSION: u64 = 0xbf549b03ac051975

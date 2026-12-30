@@ -1,0 +1,490 @@
+import jsvm
+
+// `IDBCursor`: a place among the records of a store or an index, and the way to the next one.
+
+pub struct CursorState {
+    pub asked: Target,
+    // The store of the records, by its handle.
+    pub owner: u32,
+    pub index: u32,
+    pub transaction: u32,
+    pub request: u32,
+    pub range: VaultRange,
+    pub direction: Direction,
+    pub key_only: bool,
+    pub key: ?VaultKey = null,
+    pub primary: ?VaultKey = null,
+    // As scripts got them, holes while they didn't.
+    pub key_value: jsvm::Value = jsvm::HOLE,
+    pub primary_value: jsvm::Value = jsvm::HOLE,
+    pub value: jsvm::Value = jsvm::UNDEFINED,
+    // False while it moves and behind the end.
+    pub stands: bool = false,
+}
+
+const NO_VALUE: String = "The cursor is being iterated or has iterated past its end."
+
+const KEY_CURSOR: String = "The cursor is a key cursor."
+
+const SOURCE_LOST: String = "The cursor's source or effective object store has been deleted."
+
+// ---- opening ----------------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->idb_object_store_open_cursor(
+    vm: mut jsvm::Vm,
+    this: u32,
+    query: jsvm::Value,
+    direction: String,
+    where: u32,
+) u32!jsvm::Thrown {
+    try p->need_store(mut vm, this, false, where)
+    return try p->open_cursor(mut vm, p.asked_store(this), this, query, direction, false, where)
+}
+
+pub fn (p: mut Page)->idb_object_store_open_key_cursor(
+    vm: mut jsvm::Vm,
+    this: u32,
+    query: jsvm::Value,
+    direction: String,
+    where: u32,
+) u32!jsvm::Thrown {
+    try p->need_store(mut vm, this, false, where)
+    return try p->open_cursor(mut vm, p.asked_store(this), this, query, direction, true, where)
+}
+
+pub fn (p: mut Page)->idb_index_open_cursor(
+    vm: mut jsvm::Vm,
+    this: u32,
+    query: jsvm::Value,
+    direction: String,
+    where: u32,
+) u32!jsvm::Thrown {
+    try p->need_index(mut vm, this, where)
+    let owner: u32 = p.data.idb.indexes.at(this).owner
+    return try p->open_cursor(mut vm, p.asked_index(this), owner, query, direction, false, where)
+}
+
+pub fn (p: mut Page)->idb_index_open_key_cursor(
+    vm: mut jsvm::Vm,
+    this: u32,
+    query: jsvm::Value,
+    direction: String,
+    where: u32,
+) u32!jsvm::Thrown {
+    try p->need_index(mut vm, this, where)
+    let owner: u32 = p.data.idb.indexes.at(this).owner
+    return try p->open_cursor(mut vm, p.asked_index(this), owner, query, direction, true, where)
+}
+
+fn (p: mut Page)->open_cursor(
+    vm: mut jsvm::Vm,
+    it: Asked,
+    owner: u32,
+    query: jsvm::Value,
+    direction: String,
+    key_only: bool,
+    where: u32,
+) u32!jsvm::Thrown {
+    let range: VaultRange = try p->range_of(mut vm, query, false, where)
+    let class: u32
+    if key_only {
+        class = CLASS_IDB_CURSOR
+    } else {
+        class = CLASS_IDB_CURSOR_WITH_VALUE
+    }
+    let cursor: u32 = p.data.idb.cursors->add(
+        class,
+        CursorState{
+            asked: it.source,
+            owner: owner,
+            index: it.index,
+            transaction: it.transaction,
+            request: 0,
+            range: own range,
+            direction: Direction.of(direction),
+            key_only: key_only,
+            ..
+        },
+    )
+    p->wrap_idb_cursor(mut vm, cursor)
+    let request: u32 = p->ask_idb(
+        mut vm,
+        it.transaction,
+        it.source,
+        IdbWork.Walk{ cursor: cursor, steps: 1, wanted: null, wanted_primary: null },
+    )
+    p.data.idb.cursors->at(cursor).request = request
+    return request
+}
+
+pub fn (p: mut Page)->wrap_idb_cursor(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.data.idb.cursors->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_idb_cursor(handle: u32) {
+    p.data.idb.cursors->remove(handle)
+}
+
+// Where a cursor comes to stand.
+struct Stop {
+    key: VaultKey,
+    primary: VaultKey,
+    // Where the record is.
+    place: usize,
+    record: ?usize,
+}
+
+// The cursor's turn: null for its request when it is behind the end.
+fn (p: mut Page)->do_walk(
+    vm: mut jsvm::Vm,
+    at: usize,
+    cursor: u32,
+    steps: u32,
+    wanted: ?VaultKey,
+    wanted_primary: ?VaultKey,
+) Outcome {
+    let stop: ?Stop = p.cursor_stop(at, cursor, steps, wanted, wanted_primary)
+    if stop == null {
+        let ended: mut CursorState = mut p.data.idb.cursors->at(cursor)
+        ended.value = jsvm::UNDEFINED
+        return outcome_of(jsvm::NULL)
+    }
+    let value: jsvm::Value
+    if p.data.idb.cursors.at(cursor).key_only || stop.record == null {
+        value = jsvm::UNDEFINED
+    } else {
+        value = p->record_value(mut vm, at, stop.place, stop.record)
+    }
+    let state: mut CursorState = mut p.data.idb.cursors->at(cursor)
+    if state.key == null || state.key != stop.key {
+        state.key_value = jsvm::HOLE
+    }
+    state.primary_value = jsvm::HOLE
+    state.key = stop.key.clone()
+    state.primary = stop.primary.clone()
+    state.value = value
+    state.stands = true
+    return outcome_of(p->wrap_idb_cursor(mut vm, cursor))
+}
+
+fn (p: Page).cursor_stop(
+    at: usize,
+    cursor: u32,
+    steps: u32,
+    wanted: ?VaultKey,
+    wanted_primary: ?VaultKey,
+) ?Stop {
+    let state: CursorState = p.data.idb.cursors.at(cursor)
+    let d: VaultDatabase = p.shared.vault.databases[at]
+    let place: ?usize = d.store_at(p.data.idb.stores.at(state.owner).store)
+    if place == null {
+        return null
+    }
+    let store: VaultStore = d.stores[place]
+    let rows: ?usize = store.row_set(state.index)
+    let search = RowSearch{
+        direction: state.direction,
+        key: state.key.clone(),
+        primary: state.primary.clone(),
+        wanted: wanted.clone(),
+        wanted_primary: wanted_primary.clone(),
+    }
+    let row: ?usize = store.walk(rows, state.range, search, steps)
+    if row == null {
+        return null
+    }
+    return Stop{
+        key: store.row_key(rows, row).clone(),
+        primary: store.row_primary(rows, row).clone(),
+        place: place,
+        record: store.row_record(rows, row),
+    }
+}
+
+// The row that is so many steps on.
+fn (s: VaultStore).walk(rows: ?usize, range: VaultRange, from: RowSearch, steps: u32) ?usize {
+    var search: RowSearch = from.clone()
+    var left: u32 = steps
+    for {
+        let row: ?usize = s.next_row(rows, range, search)
+        if row == null {
+            return null
+        }
+        left -= 1
+        if left == 0 {
+            return row
+        }
+        search.key = s.row_key(rows, row).clone()
+        search.primary = s.row_primary(rows, row).clone()
+    }
+}
+
+// ---- members ----------------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->idb_cursor_source(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    let asked: Target = p.data.idb.cursors.at(this).asked
+    return p->target_value(mut vm, asked)
+}
+
+pub fn (p: Page).idb_cursor_direction(this: u32) String {
+    match p.data.idb.cursors.at(this).direction {
+        Direction.Next => return "next"
+        Direction.NextUnique => return "nextunique"
+        Direction.Prev => return "prev"
+        Direction.PrevUnique => return "prevunique"
+    }
+}
+
+pub fn (p: mut Page)->idb_cursor_key(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    let state: CursorState = p.data.idb.cursors.at(this)
+    if state.key == null {
+        return jsvm::UNDEFINED
+    }
+    if state.key_value.is_hole() {
+        let made: jsvm::Value = value_of_key(mut vm, state.key)
+        p.data.idb.cursors->at(this).key_value = made
+        return made
+    }
+    return state.key_value
+}
+
+pub fn (p: mut Page)->idb_cursor_primary_key(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    let state: CursorState = p.data.idb.cursors.at(this)
+    if state.primary == null {
+        return jsvm::UNDEFINED
+    }
+    if state.primary_value.is_hole() {
+        let made: jsvm::Value = value_of_key(mut vm, state.primary)
+        p.data.idb.cursors->at(this).primary_value = made
+        return made
+    }
+    return state.primary_value
+}
+
+pub fn (p: mut Page)->idb_cursor_advance(
+    vm: mut jsvm::Vm,
+    this: u32,
+    count: u32,
+    where: u32,
+) !jsvm::Thrown {
+    if count == 0 {
+        return p->fail_type(
+            mut vm,
+            where,
+            "A count argument with value 0 (zero) was supplied, must be greater than 0.",
+        )
+    }
+    try p->need_cursor(mut vm, this, where)
+    try p->need_place(mut vm, this, where)
+    p->move_cursor(this, count, null, null)
+}
+
+pub fn (p: mut Page)->idb_cursor_continue(
+    vm: mut jsvm::Vm,
+    this: u32,
+    key: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    try p->need_cursor(mut vm, this, where)
+    try p->need_place(mut vm, this, where)
+    if key.is_nullish() {
+        p->move_cursor(this, 1, null, null)
+        return
+    }
+    let wanted: VaultKey = try p->need_key(mut vm, key, where)
+    let state: CursorState = p.data.idb.cursors.at(this)
+    let here: VaultKey = state.key.clone() ?? wanted.clone()
+    if state.goes_back() {
+        if !(wanted < here) {
+            return p->fail_behind(mut vm, true, where)
+        }
+    } else if !(here < wanted) {
+        return p->fail_behind(mut vm, false, where)
+    }
+    p->move_cursor(this, 1, own wanted, null)
+}
+
+pub fn (p: mut Page)->idb_cursor_continue_primary_key(
+    vm: mut jsvm::Vm,
+    this: u32,
+    key: jsvm::Value,
+    primary_key: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    try p->need_cursor(mut vm, this, where)
+    let direction: Direction = p.data.idb.cursors.at(this).direction
+    if p.data.idb.cursors.at(this).index == 0 {
+        return p->fail(mut vm, where, "InvalidAccessError", "The cursor's source is not an index.")
+    }
+    if direction != Direction.Next && direction != Direction.Prev {
+        return p->fail(
+            mut vm,
+            where,
+            "InvalidAccessError",
+            "The cursor's direction is not 'next' or 'prev'.",
+        )
+    }
+    try p->need_place(mut vm, this, where)
+    let wanted: VaultKey = try p->need_key(mut vm, key, where)
+    let primary: VaultKey = try p->need_key(mut vm, primary_key, where)
+    let state: CursorState = p.data.idb.cursors.at(this)
+    let here: VaultKey = state.key.clone() ?? wanted.clone()
+    let here_primary: VaultKey = state.primary.clone() ?? primary.clone()
+    if state.goes_back() {
+        if !(wanted < here || (wanted == here && primary < here_primary)) {
+            return p->fail_behind(mut vm, true, where)
+        }
+    } else if !(here < wanted || (wanted == here && here_primary < primary)) {
+        return p->fail_behind(mut vm, false, where)
+    }
+    p->move_cursor(this, 1, own wanted, own primary)
+}
+
+fn (s: CursorState).goes_back() bool {
+    return s.direction == Direction.Prev || s.direction == Direction.PrevUnique
+}
+
+fn (p: mut Page)->fail_behind(vm: mut jsvm::Vm, goes_back: bool, where: u32) jsvm::Thrown {
+    if goes_back {
+        return p->fail(
+            mut vm,
+            where,
+            "DataError",
+            "The parameter is greater than or equal to this cursor's position.",
+        )
+    }
+    return p->fail(
+        mut vm,
+        where,
+        "DataError",
+        "The parameter is less than or equal to this cursor's position.",
+    )
+}
+
+fn (p: mut Page)->need_cursor(vm: mut jsvm::Vm, this: u32, where: u32) !jsvm::Thrown {
+    try p->need_active(mut vm, p.data.idb.cursors.at(this).transaction, where)
+    if p.is_cursor_lost(this) {
+        return p->fail(mut vm, where, "InvalidStateError", SOURCE_LOST)
+    }
+}
+
+fn (p: Page).is_cursor_lost(this: u32) bool {
+    let state: CursorState = p.data.idb.cursors.at(this)
+    if state.index != 0 && p.data.idb.indexes.at(state.asked.handle).lost {
+        return true
+    }
+    return p.data.idb.stores.at(state.owner).lost
+}
+
+fn (p: mut Page)->need_place(vm: mut jsvm::Vm, this: u32, where: u32) !jsvm::Thrown {
+    if !p.data.idb.cursors.at(this).stands {
+        return p->fail(mut vm, where, "InvalidStateError", NO_VALUE)
+    }
+}
+
+// The request that opened it is asked again.
+fn (p: mut Page)->move_cursor(
+    this: u32,
+    steps: u32,
+    wanted: own ?VaultKey,
+    wanted_primary: own ?VaultKey,
+) {
+    let state: mut CursorState = mut p.data.idb.cursors->at(this)
+    state.stands = false
+    let request: u32 = state.request
+    let t: u32 = state.transaction
+    let it: mut IdbRequest = mut p.data.idb.requests->at(request)
+    it.done = false
+    it.result = jsvm::UNDEFINED
+    it.fault = jsvm::NULL
+    p->push_turn(
+        t,
+        request,
+        IdbWork.Walk{
+            cursor: this,
+            steps: steps,
+            wanted: own wanted,
+            wanted_primary: own wanted_primary,
+        },
+    )
+}
+
+// Whether the record under the cursor may be changed.
+fn (p: mut Page)->need_writable(
+    vm: mut jsvm::Vm,
+    this: u32,
+    text: String,
+    where: u32,
+) !jsvm::Thrown {
+    let t: u32 = p.data.idb.cursors.at(this).transaction
+    try p->need_active(mut vm, t, where)
+    if p.data.idb.transactions.at(t).mode == TxMode.Read {
+        return p->fail(mut vm, where, "ReadOnlyError", text)
+    }
+    if p.is_cursor_lost(this) {
+        return p->fail(mut vm, where, "InvalidStateError", SOURCE_LOST)
+    }
+    try p->need_place(mut vm, this, where)
+    if p.data.idb.cursors.at(this).key_only {
+        return p->fail(mut vm, where, "InvalidStateError", KEY_CURSOR)
+    }
+}
+
+pub fn (p: mut Page)->idb_cursor_update(
+    vm: mut jsvm::Vm,
+    this: u32,
+    value: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    let text: String = "The record may not be updated inside a read-only transaction."
+    try p->need_writable(mut vm, this, text, where)
+    let state: CursorState = p.data.idb.cursors.at(this)
+    let key: VaultKey = state.primary.clone() ?? VaultKey{ bytes: List<u8>.new() }
+    let owner: u32 = state.owner
+    let source = Target{ class: p.data.idb.cursors.class(this), handle: this }
+    return try p->store_value(
+        mut vm,
+        owner,
+        source,
+        value,
+        FoundKey.Found{ key: own key },
+        PutKind.Update,
+        where,
+    )
+}
+
+pub fn (p: mut Page)->idb_cursor_delete(vm: mut jsvm::Vm, this: u32, where: u32) u32!jsvm::Thrown {
+    let text: String = "The record may not be deleted inside a read-only transaction."
+    try p->need_writable(mut vm, this, text, where)
+    let state: CursorState = p.data.idb.cursors.at(this)
+    let key: VaultKey = state.primary.clone() ?? VaultKey{ bytes: List<u8>.new() }
+    let store: u32 = p.data.idb.stores.at(state.owner).store
+    let source = Target{ class: p.data.idb.cursors.class(this), handle: this }
+    let t: u32 = state.transaction
+    return p->ask_idb(
+        mut vm,
+        t,
+        source,
+        IdbWork.Delete{ store: store, range: VaultRange.only(key) },
+    )
+}
+
+fn (p: Page).mark_cursors(marker: mut jsvm::Marker) {
+    let it: IdbState = p.data.idb
+    for handle in it.cursors.handles() {
+        let state: CursorState = it.cursors.at(handle)
+        // One that moves is held by the request that shall give it out.
+        if state.request != 0 && marker.is_marked(it.requests.object(state.request)) {
+            marker->mark(it.cursors.object(handle))
+        }
+        if marker.is_marked(it.cursors.object(handle)) {
+            marker->mark(state.key_value)
+            marker->mark(state.primary_value)
+            marker->mark(state.value)
+            marker->mark(it.requests.object(state.request))
+            p.mark_idb_target(mut marker, state.asked)
+            marker->mark(it.stores.object(state.owner))
+            marker->mark(it.transactions.object(state.transaction))
+        }
+    }
+}

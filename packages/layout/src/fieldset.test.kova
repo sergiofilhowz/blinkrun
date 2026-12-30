@@ -1,0 +1,71 @@
+import dom
+import dom::names
+import std::testing
+
+const STYLE_OF_FIELDSETS: String = "<!DOCTYPE html><body style='margin: 0'><style>fieldset { margin: 0; border: 1px solid; padding: 24px; width: 200px } i { display: block; height: 10px; width: 50px } legend { padding: 0; width: 30px; height: 18px }</style>"
+
+// The rects are Chromium's.
+test "a legend stands in the border, and the contents below it" {
+    let p: Page = Page.read(
+        "${STYLE_OF_FIELDSETS}<fieldset id=a><legend id=l></legend><i id=i></i></fieldset>",
+    )
+    testing::expect(
+        p.layout.bounding_rect(p.find("a")) == Bounds{ x: 0.0, y: 0.0, w: 250.0, h: 77.0 },
+    )
+    testing::expect(
+        p.layout.bounding_rect(p.find("l")) == Bounds{ x: 25.0, y: 0.0, w: 30.0, h: 18.0 },
+    )
+    testing::expect(
+        p.layout.bounding_rect(p.find("i")) == Bounds{ x: 25.0, y: 42.0, w: 50.0, h: 10.0 },
+    )
+    testing::expect(p.layout.scroll_range(p.layout.box_of(p.find("a"))).h == 58)
+}
+
+test "a fieldset scrolls below its legend" {
+    var p: Page = Page.read(
+        "${STYLE_OF_FIELDSETS}<fieldset id=a style='height: 100px; overflow: auto'><legend id=l></legend><i style='height: 300px'></i></fieldset>",
+    )
+    let scroller: BoxId = p.layout.scroller_of(p.find("a"))
+    let range: ScrollRange = p.layout.scroll_range(scroller)
+    testing::expect(p.layout.bounding_rect(p.find("a")).h == 150.0)
+    testing::expect(range.h == 348 && range.max_y == 217)
+    p.dom->set_attribute(p.find("a"), names::STYLE, "height: 100px; overflow: hidden")
+    p->follow()
+    p.dom->set_attribute(p.find("a"), names::STYLE, "display: grid; padding: 1%")
+    p->follow()
+    p.dom->set_attribute(p.find("a"), names::STYLE, "")
+    p->follow()
+}
+
+test "a flex container in a fieldset, and a legend in its middle" {
+    let p: Page = Page.read(
+        "${STYLE_OF_FIELDSETS}<fieldset style='display: flex; gap: 4px'><i id=a></i><legend id=l style='margin: 0 auto'></legend><i id=b></i></fieldset>",
+    )
+    testing::expect(
+        p.layout.bounding_rect(p.find("l")) == Bounds{ x: 110.0, y: 0.0, w: 30.0, h: 18.0 },
+    )
+    testing::expect(
+        p.layout.bounding_rect(p.find("a")) == Bounds{ x: 25.0, y: 42.0, w: 50.0, h: 10.0 },
+    )
+    testing::expect(
+        p.layout.bounding_rect(p.find("b")) == Bounds{ x: 79.0, y: 42.0, w: 50.0, h: 10.0 },
+    )
+}
+
+test "the line of a text field scrolls for the field" {
+    var p: Page = Page.read(
+        "<!DOCTYPE html><body style='margin: 0'><input id=a value='one two three four five six seven' style='width: 60px; padding: 1px 2px; border: 2px solid'><input id=b type=date>",
+    )
+    let field: dom::NodeId = p.find("a")
+    let b: BoxId = p.layout.box_of(field)
+    let scroller: BoxId = p.layout.scroller_of(field)
+    testing::expect(scroller != 0 && scroller != b)
+    let inner: ScrollRange = p.layout.scroll_range(scroller)
+    let outer: ScrollRange = p.layout.scroll_range(b)
+    testing::expect(inner.max_x > 60 && inner.max_x == inner.w - 60)
+    // With the padding of the field.
+    testing::expect(outer.w == inner.w + 4 && outer.max_x == inner.max_x)
+    testing::expect(p.layout->scroll_to(field, 100000, 0))
+    testing::expect(p.layout.scroll_of(scroller).x == inner.max_x * 64)
+    testing::expect(p.layout.scroller_of(p.find("b")) == 0)
+}

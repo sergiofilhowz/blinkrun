@@ -1,0 +1,100 @@
+import charset
+import jsvm
+import net::chromium
+import std::testing
+
+test "a URL and its parts" {
+    var s = Stage.at("http://localhost:5200/")
+    let text: jsvm::Value = s->text("../x?a=1&b=2#h")
+    let base: jsvm::Value = s->text("http://u:p@example.com:8080/one/two")
+    let made: jsvm::Value = s->make("URL", [text, base])
+    testing::expect(s->shown(made, "href") == "http://u:p@example.com:8080/x?a=1&b=2#h")
+    testing::expect(s->shown(made, "origin") == "http://example.com:8080")
+    testing::expect(s->shown(made, "host") == "example.com:8080")
+    testing::expect(s->shown(made, "hash") == "#h")
+    let params: jsvm::Value = s->get(made, "searchParams")
+    testing::expect(s->get(made, "searchParams") == params)
+    let c: jsvm::Value = s->text("c")
+    let d: jsvm::Value = s->text("d e")
+    s->call(params, "append", [c, d])
+    testing::expect(s->shown(made, "search") == "?a=1&b=2&c=d+e")
+    s->set(made, "search", "?z=9")
+    testing::expect(s->show(s->call(params, "toString", [])) == "z=9")
+    let z: jsvm::Value = s->text("z")
+    s->call(params, "delete", [z])
+    testing::expect(s->shown(made, "href") == "http://u:p@example.com:8080/x#h")
+    s->set(made, "port", "80")
+    testing::expect(s->show(s->call(made, "toJSON", [])) == "http://u:p@example.com/x#h")
+    let bad: jsvm::Value = s->text("nope")
+    testing::expect(s->show(s->make("URL", [bad])) == "Failed to construct 'URL': Invalid URL")
+    testing::expect(
+        s->show(s->make("URL", [bad, bad])) == "Failed to construct 'URL': Invalid base URL",
+    )
+}
+
+test "URLSearchParams from objects and lists" {
+    var s = Stage.at("http://localhost:5200/")
+    let one: jsvm::Value = s->text("1")
+    let record: jsvm::Value = s->object(["b", "a"], [one, jsvm::NULL])
+    let made: jsvm::Value = s->make("URLSearchParams", [record])
+    testing::expect(s->show(s->call(made, "toString", [])) == "b=1&a=null")
+    let pair: jsvm::Value = s.tab.vm->array([one, one])
+    let pairs: jsvm::Value = s.tab.vm->array([pair, pair])
+    let listed: jsvm::Value = s->make("URLSearchParams", [pairs])
+    testing::expect(s->shown(listed, "size") == "2")
+    let short: jsvm::Value = s.tab.vm->array([one])
+    let wrong: jsvm::Value = s.tab.vm->array([short])
+    testing::expect(
+        s->show(s->make("URLSearchParams", [wrong]))
+        == "Failed to construct 'URLSearchParams': Failed to construct 'URLSearchParams': Sequence initializer must only contain pair elements",
+    )
+    // Iterators see what changes meanwhile.
+    let steps: jsvm::Value = s->call(made, "entries", [])
+    let first: jsvm::Value = s->call(steps, "next", [])
+    let entry: jsvm::Value = s->get(first, "value")
+    testing::expect(s->show(s.tab.vm.element(entry, 0)) == "b")
+    let b: jsvm::Value = s->text("b")
+    s->call(made, "delete", [b])
+    let last: jsvm::Value = s->call(steps, "next", [])
+    testing::expect(s->shown(last, "done") == "true")
+    let heard: jsvm::Value = s->hearer()
+    s->call(made, "forEach", [heard])
+    let values: List<jsvm::Value> = s->heard()
+    testing::expect(values.len() == 1 && s->show(values[0]) == "null")
+    testing::expect(
+        s->show(s->call(made, "forEach", [jsvm::Value.int(1)]))
+        == "Failed to execute 'forEach' on 'URLSearchParams': parameter 1 is not of type 'Function'.",
+    )
+}
+
+test "addresses of blobs" {
+    var s = Stage.at("http://localhost:5200/a")
+    let word: jsvm::Value = s->text("abc")
+    let parts: jsvm::Value = s.tab.vm->array([word])
+    let blob: jsvm::Value = s->make("Blob", [parts])
+    let class: jsvm::Value = s->global("URL")
+    let address: jsvm::Value = s->call(class, "createObjectURL", [blob])
+    let text: String = s->show(address)
+    testing::expect(text.starts_with("blob:http://localhost:5200/") && text.len() == 63)
+    testing::expect(s.tab.page.blob_at_url("${text}#t=1") != null)
+    s->call(class, "revokeObjectURL", [address])
+    testing::expect(s.tab.page.blob_at_url(text) == null)
+    testing::expect(
+        s->show(s->call(class, "createObjectURL", [word]))
+        == "Failed to execute 'createObjectURL' on 'URL': Overload resolution failed.",
+    )
+}
+
+test "the query of a link in an old encoding" {
+    let latin: charset::Encoding = charset::find("latin1") ?? charset::UTF_8
+    testing::expect(
+        with_query_in(latin, "/é?é=\u{3042}&a b#é") == "/é?%E9=%26%2312354%3B&a%20b#é",
+    )
+    testing::expect(with_query_in(latin, "/é#?é") == "/é#?é")
+}
+
+test "the referrer policy that a meta names" {
+    testing::expect(policy_of_meta("nonsense, Never") == chromium::Policy.NoReferrer)
+    testing::expect(policy_of_meta("origin") == chromium::Policy.Origin)
+    testing::expect(policy_of_meta("") == null)
+}

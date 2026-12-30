@@ -1,0 +1,439 @@
+import jsvm::syntax
+import std::ptr
+
+// Units: the compiled files that a realm runs, and how their functions get into its code. A
+// function's instructions are copied when it runs for the first time; what they name by numbers of
+// the file, strings above all, they then name by cells of the heap.
+
+struct Unit {
+    // Its image: see `jsvm::syntax`, image.kova.
+    code: Code,
+    // The atom of each string, the info of each function and the array of each template; 0 for what
+    // nobody asked for yet.
+    atoms: List<u32>,
+    infos: List<u32>,
+    templates: List<u32>,
+    // The cells of its names tables.
+    tables: List<u32>,
+    // The cell with the variables of a module, or 0.
+    scope: u32,
+    // The number of the module, or 0.
+    module: u32,
+    // For the code of an `eval`: the info of the function that called it, or 0, and where.
+    origin: u32,
+    origin_place: u32,
+}
+
+// Flags of functions, as the compiler writes them.
+
+const FN_ARROW: u32 = syntax::FN_ARROW
+
+const FN_ASYNC: u32 = syntax::FN_ASYNC
+
+const FN_GENERATOR: u32 = syntax::FN_GENERATOR
+
+const FN_METHOD: u32 = syntax::FN_METHOD
+
+const FN_CLASS: u32 = syntax::FN_CLASS
+
+const FN_DERIVED: u32 = syntax::FN_DERIVED
+
+const FN_FIELDS: u32 = syntax::FN_FIELDS
+
+const FN_LIBRARY: u32 = syntax::FN_LIBRARY
+
+const FN_STRICT: u32 = syntax::FN_STRICT
+
+const FN_TOP: u32 = syntax::FN_TOP
+
+// What stands for no name in an image.
+const NO_NAME: u32 = 0xFFFF_FFFF
+
+// Words of a function in an image, and what they are.
+const RECORD_SIZE: u32 = 7
+
+const RECORD_FLAGS: u32 = 1
+
+const RECORD_NAME: u32 = 2
+
+const RECORD_SOURCE: u32 = 3
+
+const RECORD_HANDLERS: u32 = 4
+
+const RECORD_POSITIONS: u32 = 5
+
+const RECORD_BODY: u32 = 6
+
+// How instructions name things: see `OP_LINKS`.
+
+const LINK_HIGH: u8 = 1
+
+const LINK_WORD: u8 = 2
+
+const LINK_WORDS: u8 = 3
+
+const LINK_VALUE: u8 = 4
+
+const LINK_VARIABLE: u8 = 5
+
+const LINK_IMPORT: u8 = 6
+
+const LINK_NAMES: u8 = 7
+
+const LINK_CACHE: u8 = 8
+
+const LINK_CASES: u8 = 9
+
+// Takes a compiled file into the realm; gives the number of its unit.
+fn (vm: mut Vm)->add_unit(code: Code) u32 {
+    let p: Ptr<u64> = code.words()
+    let functions: u64 = rd(p, u32(syntax::IMAGE_FUNCTIONS))
+    let strings: u64 = rd(p, u32(syntax::IMAGE_STRINGS))
+    let templates: u64 = rd(p, u32(syntax::IMAGE_TEMPLATES))
+    let tables: u64 = rd(p, u32(syntax::IMAGE_TABLES))
+    vm.files->push(
+        Unit{
+            code: code.clone(),
+            atoms: List<u32>.filled(usize(high(strings)), 0),
+            infos: List<u32>.filled(usize(high(functions) / RECORD_SIZE), 0),
+            templates: List<u32>.filled(usize(high(templates)), 0),
+            tables: List<u32>.filled(usize(high(tables)), 0),
+            scope: 0,
+            module: 0,
+            origin: 0,
+            origin_place: 0,
+        },
+    )
+    return u32(vm.files.len() - 1)
+}
+
+fn (vm: Vm).image(u: u32) Ptr<u64> {
+    return vm.files[usize(u)].code.words()
+}
+
+// Where part `which` of an image begins.
+fn part_at(p: Ptr<u64>, which: usize) u32 {
+    return low(rd(p, u32(which)))
+}
+
+// The word `i` of the record of function `f`.
+fn (vm: Vm).record(u: u32, f: u32, i: u32) u64 {
+    let p: Ptr<u64> = vm.image(u)
+    return rd(p, part_at(p, syntax::IMAGE_FUNCTIONS) + f * RECORD_SIZE + i)
+}
+
+// Bytes of the text of an image: the source, the url, the names.
+fn (vm: Vm).image_bytes(u: u32, at: u32, length: u32) List<u8> {
+    let p: Ptr<u64> = vm.image(u)
+    let text: Ptr<u8> = ptr::cast(ptr::add(p, usize(part_at(p, syntax::IMAGE_TEXT))))
+    return ptr::read_bytes(ptr::add(text, usize(at)), usize(length))
+}
+
+fn (vm: Vm).unit_url(u: u32) String {
+    let p: Ptr<u64> = vm.image(u)
+    let sizes: u64 = rd(p, u32(syntax::IMAGE_SOURCE))
+    let bytes: List<u8> = vm.image_bytes(u, low(sizes) + 1, high(sizes))
+    return String.over(bytes).clone()
+}
+
+// The name the host gave unit `u`, whatever its source calls itself.
+fn (vm: Vm).given_url(u: u32) String {
+    let name: u64 = rd(vm.image(u), u32(syntax::IMAGE_GIVEN_NAME))
+    return String.over(vm.image_bytes(u, low(name), high(name))).clone()
+}
+
+// The atom of string `s` of a unit.
+fn (vm: mut Vm)->unit_atom(u: u32, s: u32) u32 {
+    if s == NO_NAME {
+        return 0
+    }
+    let known: u32 = vm.files[usize(u)].atoms[usize(s)]
+    if known != 0 {
+        return known
+    }
+    let p: Ptr<u64> = vm.image(u)
+    let place: u64 = rd(p, part_at(p, syntax::IMAGE_STRINGS) + s)
+    // Most names are atoms already, and thousands are asked for when a page starts.
+    let text: Ptr<u8> = ptr::cast(ptr::add(p, usize(part_at(p, syntax::IMAGE_TEXT))))
+    var a: u32 = vm.find_atom_at(ptr::add(text, usize(low(place))), high(place))
+    if a == 0 {
+        let bytes: List<u8> = vm.image_bytes(u, low(place), high(place))
+        if is_ascii(bytes) {
+            a = vm->atom_of(vm->new_latin1(bytes))
+        } else {
+            a = vm->atom_of(vm->new_utf16(utf16_of(bytes)))
+        }
+    }
+    vm.files[usize(u)].atoms[usize(s)] = a
+    return a
+}
+
+// The info of function `f` of a unit: see functions.kova.
+fn (vm: mut Vm)->info_of(u: u32, f: u32) u32 {
+    let known: u32 = vm.files[usize(u)].infos[usize(f)]
+    if known != 0 {
+        return known
+    }
+    let sizes: u64 = vm.record(u, f, RECORD_FLAGS)
+    let naming: u64 = vm.record(u, f, RECORD_NAME)
+    let name: u32 = vm->unit_atom(u, low(naming))
+    var flags: u32 = low(sizes)
+    if (rd(vm.image(u), u32(syntax::IMAGE_FLAGS)) & syntax::IMAGE_IS_LIBRARY) != 0 {
+        flags |= FN_LIBRARY
+    }
+    let info: u32 = vm->alloc(INFO_SIZE)
+    vm->put(info, header(T_INFO, 0, 0))
+    vm->put(info + 1, sizes & 0xFFFF_FFFF_0000_0000)
+    vm->put(info + 2, pair(flags, u))
+    vm->put(info + 3, u64(f))
+    vm->put(info + 4, pair(name, high(naming)))
+    vm->put(info + 5, 0)
+    vm->put(info + 6, vm.closure_header(flags))
+    vm.files[usize(u)].infos[usize(f)] = info
+    return info
+}
+
+// The first word of the objects of a function with these flags.
+fn (vm: Vm).closure_header(flags: u32) u64 {
+    let which: usize
+    var bits: u64 = O_CALLABLE | (4 << 16)
+    if (flags & FN_CLASS) != 0 {
+        which = SHAPE_CLASS
+        bits = O_CALLABLE | O_CONSTRUCTOR | (5 << 16)
+    } else if (flags & (FN_ASYNC | FN_GENERATOR)) == (FN_ASYNC | FN_GENERATOR) {
+        which = SHAPE_ASYNC_GENERATOR
+    } else if (flags & FN_GENERATOR) != 0 {
+        which = SHAPE_GENERATOR
+    } else if (flags & FN_ASYNC) != 0 {
+        which = SHAPE_ASYNC
+    } else if (flags & (FN_ARROW | FN_METHOD | FN_FIELDS | FN_TOP)) != 0 {
+        which = SHAPE_METHOD
+    } else {
+        which = SHAPE_PLAIN
+        bits |= O_CONSTRUCTOR
+    }
+    return header(T_FUNCTION, bits, vm.function_shapes[which].lazy)
+}
+
+// A function object of an info within a scope.
+fn (vm: mut Vm)->new_closure(info: u32, scope: u32, home: u32) u32 {
+    let w: u64 = vm.w(info + 6)
+    let size: u32 = low(w >> 16) & 0xFF
+    let c: u32 = vm->alloc(size)
+    let h: Ptr<u64> = vm.cells->words_mut()
+    wr(h, c, w)
+    wr(h, c + 1, 0)
+    wr(h, c + 2, pair(info, scope))
+    wr(h, c + 3, u64(home))
+    if size > 4 {
+        wr(h, c + 4, BITS_UNDEFINED)
+    }
+    return c
+}
+
+// Copies the instructions of a function into the code of the realm; gives where they begin.
+fn (vm: mut Vm)->load_function(info: u32) u32 {
+    let u: u32 = high(vm.w(info + 2))
+    let f: u32 = low(vm.w(info + 3))
+    let code: u64 = vm.record(u, f, 0)
+    let count: usize = usize(high(code))
+    let start: u32 = u32(vm.code.words.len())
+    if vm.code.words.len() + count > vm.code.room {
+        panic("JavaScript code out of memory")
+    }
+    let p: Ptr<u64> = vm.image(u)
+    let from: u32 = part_at(p, syntax::IMAGE_CODE) + low(code)
+    for i in 0..<u32(count) {
+        vm.code.words->push(rd(p, from + i))
+    }
+    vm->link_code(u, start, start + u32(count))
+    vm->put(info + 5, u64(start))
+    if (low(vm.w(info + 2)) & FN_CLASS) == 0 {
+        // Classes are only for `new`, which reads w5; a call of one goes the long way.
+        vm->put(info + 1, vm.w(info + 1) | u64(start))
+    }
+    return start
+}
+
+// How many words the instruction at `at` takes.
+fn instruction_size(k: Ptr<u64>, at: u32) u32 {
+    let i: u64 = rd(k, at)
+    let op: u8 = u8.wrap(i)
+    let words = u32(OP_WORDS[usize(op)])
+    if op == OP_OBJECT {
+        return words + (low(i >> 48) + 1) / 2
+    }
+    if op == OP_SWITCH_INT {
+        return words + ((high(i) & 0xFFFF) + 1) / 2
+    }
+    if op == OP_SWITCH_TEXT {
+        return words + (high(i) & 0xFFFF)
+    }
+    return words
+}
+
+fn (vm: mut Vm)->link_code(u: u32, from: u32, end: u32) {
+    let k: Ptr<u64> = vm.code->at()
+    let scope: u32 = vm.files[usize(u)].scope
+    var at: u32 = from
+    for at < end {
+        let i: u64 = rd(k, at)
+        let op: u8 = u8.wrap(i)
+        match OP_LINKS[usize(op)] {
+            LINK_HIGH => {
+                let a: u32 = vm->unit_atom(u, high(i))
+                wr(k, at, (i & 0xFFFF_FFFF) | (u64(a) << 32))
+            }
+            LINK_WORD, LINK_CACHE => {
+                let a: u32 = vm->unit_atom(u, low(rd(k, at + 1)))
+                wr(k, at + 1, u64(a))
+            }
+            LINK_WORDS => {
+                let w: u64 = rd(k, at + 1)
+                let a: u32 = vm->unit_atom(u, low(w))
+                let b: u32 = vm->unit_atom(u, high(w))
+                wr(k, at + 1, pair(a, b))
+            }
+            LINK_VALUE => {
+                let a: u32 = vm->unit_atom(u, low(rd(k, at + 1)))
+                wr(k, at, (i & ~0xFF) | u64(OP_LDK))
+                wr(k, at + 1, Value.string_at(a).bits)
+            }
+            LINK_VARIABLE => wr(k, at, (i & 0xFFFF_FFFF) | (u64(scope + 2 + high(i)) << 32))
+            LINK_IMPORT => {
+                // The variable holds where the exporter's is, or a namespace.
+                let mine: u32 = scope + 2 + high(i)
+                let v: Value = vm.value_at(mine)
+                let place: u32
+                if v.is_int() {
+                    place = low(v.bits)
+                } else {
+                    place = mine
+                }
+                wr(k, at, (i & 0xFFFF_FFFF) | (u64(place) << 32))
+                let a: u32 = vm->unit_atom(u, low(rd(k, at + 1)))
+                wr(k, at + 1, u64(a))
+            }
+            LINK_NAMES => {
+                let count: u32 = low(i >> 48)
+                for n in 0..<((count + 1) / 2) {
+                    let w: u64 = rd(k, at + 2 + n)
+                    let a: u32 = vm->unit_atom(u, low(w))
+                    let b: u32
+                    if n * 2 + 1 < count {
+                        b = vm->unit_atom(u, high(w))
+                    } else {
+                        b = 0
+                    }
+                    wr(k, at + 2 + n, pair(a, b))
+                }
+            }
+            LINK_CASES => vm->link_cases(u, k, at)
+            _ => {}
+        }
+        at += instruction_size(k, at)
+    }
+}
+
+// Puts the strings of a switch where their atoms belong in its table.
+fn (vm: mut Vm)->link_cases(u: u32, k: Ptr<u64>, at: u32) {
+    let count: u32 = high(rd(k, at)) & 0xFFFF
+    let others: u64 = rd(k, at + 1) & 0xFFFF_FFFF_0000_0000
+    var cases = List<u64>.new()
+    for n in 0..<count {
+        let w: u64 = rd(k, at + 2 + n)
+        if low(w) != NO_NAME {
+            cases->push(pair(vm->unit_atom(u, low(w)), high(w)))
+        }
+        wr(k, at + 2 + n, others)
+    }
+    for w in cases {
+        var n: u32 = low(w) & (count - 1)
+        for low(rd(k, at + 2 + n)) != 0 {
+            n = (n + 1) & (count - 1)
+        }
+        wr(k, at + 2 + n, w)
+    }
+}
+
+// What the units keep alive.
+fn (vm: Vm).mark_units(m: mut Marker) {
+    for u in vm.files {
+        for a in u.atoms {
+            m->reach(a)
+        }
+        for i in u.infos {
+            m->reach(i)
+        }
+        for t in u.templates {
+            m->reach(t)
+        }
+        for t in u.tables {
+            m->reach(t)
+        }
+        m->reach(u.scope)
+    }
+}
+
+// Inline caches forget the shapes that are about to go. Everything that they know about other
+// objects goes with the epoch.
+fn (vm: mut Vm)->sweep_code() {
+    vm.epoch +%= 1
+    for i in 0..<vm.known.len() {
+        vm.known[i] = 0
+    }
+    let k: Ptr<u64> = vm.code->at()
+    let end = u32(vm.code.words.len())
+    var at: u32 = 1
+    for at < end {
+        match u8.wrap(rd(k, at)) {
+            OP_GET, OP_GET_LENGTH, OP_SET, OP_DEFINE => {
+                let w: u64 = rd(k, at + 1)
+                let shape: u32 = high(w)
+                if shape >= HEAP_START && (vm.w(shape) & F_MARK) == 0 {
+                    wr(k, at + 1, w & 0xFFFF_FFFF)
+                    wr(k, at + 2, 0)
+                }
+            }
+            OP_OBJECT => {
+                let shape: u32 = low(rd(k, at + 1))
+                if shape != 0 && (vm.w(shape) & F_MARK) == 0 {
+                    wr(k, at + 1, 0)
+                }
+            }
+            _ => {}
+        }
+        at += instruction_size(k, at)
+    }
+}
+
+// The source text of a function, or of its class.
+pub fn (vm: Vm).function_source(f: Value) String {
+    let c: u32 = f.cell()
+    if kind_of(vm.w(c)) == T_BOUND || kind_of(vm.w(c)) == T_PROXY {
+        return "function () { [native code] }"
+    }
+    if kind_of(vm.w(c)) != T_FUNCTION {
+        return "function ${vm.native_name(c)}() { [native code] }"
+    }
+    let info: u32 = low(vm.w(c + 2))
+    let w: u64 = vm.w(info + 2)
+    let unit_flags: u64 = rd(vm.image(high(w)), u32(syntax::IMAGE_FLAGS))
+    if (
+        (unit_flags & (syntax::IMAGE_IS_LIBRARY | syntax::IMAGE_SHOWS_SOURCE))
+        == syntax::IMAGE_IS_LIBRARY
+    ) {
+        return "function ${vm.utf8_of(low(vm.w(info + 4)))}() { [native code] }"
+    }
+    let source: u64 = vm.record(high(w), low(vm.w(info + 3)), RECORD_SOURCE)
+    let bytes: List<u8> = vm.image_bytes(high(w), low(source), high(source) - low(source))
+    return String.over(bytes).clone()
+}
+
+// The name that a native was made with.
+fn (vm: Vm).native_name(c: u32) String {
+    if kind_of(vm.w(c)) != T_NATIVE {
+        return ""
+    }
+    return vm.utf8_of(low(vm.w(c + 4)))
+}

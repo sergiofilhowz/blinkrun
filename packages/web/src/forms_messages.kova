@@ -1,0 +1,193 @@
+// The browser's own words, from Chromium's tables: labels of controls and the messages of
+// validation. `$1` and `$2` are filled in. Chromium under Playwright speaks English whatever the
+// context's `locale` is; Portuguese is there for who asks for it (`TabOptions.ui_language`).
+
+pub enum FormWord {
+    Submit,
+    Reset,
+    ChooseFile,
+    ChooseFiles,
+    NoFile,
+    Files,
+    Selected,
+    MissingFiles,
+    BadType,
+    EmailEmpty,
+    EmailNoDomain,
+    EmailNoLocal,
+    EmailBadDomain,
+    EmailBadDots,
+    EmailBadLocal,
+    EmailNoAt,
+    BadEmails,
+    NotEqual,
+    Underflow,
+    TooEarly,
+    Overflow,
+    TooLate,
+    NotBetween,
+    RangeTurned,
+    DatesTurned,
+    BadDate,
+    BadNumber,
+    Missing,
+    MissingCheck,
+    MissingFile,
+    MissingRadio,
+    MissingChoice,
+    BadEmail,
+    BadUrl,
+    Pattern,
+    Step,
+    StepAtLimit,
+    TooLong,
+    TooShortOne,
+    TooShort,
+}
+
+pub fn (p: Page).words(word: FormWord) String {
+    if p.input.portuguese {
+        return word.in_portuguese()
+    }
+    return word.in_english()
+}
+
+fn (w: FormWord).in_english() String {
+    match w {
+        FormWord.Submit => return "Submit"
+        FormWord.Reset => return "Reset"
+        FormWord.ChooseFile => return "Choose File"
+        FormWord.ChooseFiles => return "Choose Files"
+        FormWord.NoFile => return "No file chosen"
+        FormWord.Files => return "$1 files"
+        FormWord.Selected => return "$1 selected"
+        FormWord.MissingFiles => return "Please select one or more files."
+        FormWord.BadType => return "Invalid value."
+        FormWord.EmailEmpty => return "Please enter a non-empty email address."
+        FormWord.EmailNoDomain => return "Please enter a part following '$1'. '$2' is incomplete."
+        FormWord.EmailNoLocal => return "Please enter a part followed by '$1'. '$2' is incomplete."
+        FormWord.EmailBadDomain => {
+            return "A part following '$1' should not contain the symbol '$2'."
+        }
+        FormWord.EmailBadDots => return "'$1' is used at a wrong position in '$2'."
+        FormWord.EmailBadLocal => {
+            return "A part followed by '$1' should not contain the symbol '$2'."
+        }
+        FormWord.EmailNoAt => {
+            return "Please include an '$1' in the email address. '$2' is missing an '$1'."
+        }
+        FormWord.BadEmails => return "Please enter a comma separated list of email addresses."
+        FormWord.NotEqual => return "Value must be $1."
+        FormWord.Underflow => return "Value must be greater than or equal to $1."
+        FormWord.TooEarly => return "Value must be $1 or later."
+        FormWord.Overflow => return "Value must be less than or equal to $1."
+        FormWord.TooLate => return "Value must be $1 or earlier."
+        FormWord.NotBetween => return "Value must be between $1 and $2."
+        FormWord.RangeTurned => {
+            return "Minimum value ($1) must be less than the maximum value ($2)."
+        }
+        FormWord.DatesTurned => return "Minimum date ($1) must come before Maximum date ($2)."
+        FormWord.BadDate => {
+            return "Please enter a valid value. The field is incomplete or has an invalid date."
+        }
+        FormWord.BadNumber => return "Please enter a number."
+        FormWord.Missing => return "Please fill out this field."
+        FormWord.MissingCheck => return "Please check this box if you want to proceed."
+        FormWord.MissingFile => return "Please select a file."
+        FormWord.MissingRadio => return "Please select one of these options."
+        FormWord.MissingChoice => return "Please select an item in the list."
+        FormWord.BadEmail => return "Please enter an email address."
+        FormWord.BadUrl => return "Please enter a URL."
+        FormWord.Pattern => return "Please match the requested format."
+        FormWord.Step => {
+            return "Please enter a valid value. The two nearest valid values are $1 and $2."
+        }
+        FormWord.StepAtLimit => return "Please enter a valid value. The nearest valid value is $1."
+        FormWord.TooLong => {
+            return "Please shorten this text to $1 characters or less (you are currently using $2 characters)."
+        }
+        FormWord.TooShortOne => {
+            return "Please lengthen this text to $1 characters or more (you are currently using 1 character)."
+        }
+        FormWord.TooShort => {
+            return "Please lengthen this text to $1 characters or more (you are currently using $2 characters)."
+        }
+    }
+}
+
+fn (w: FormWord).in_portuguese() String {
+    match w {
+        FormWord.Submit => return "Enviar"
+        FormWord.Reset => return "Redefinir"
+        FormWord.ChooseFile => return "Escolher arquivo"
+        FormWord.ChooseFiles => return "Escolher arquivos"
+        FormWord.NoFile => return "Nenhum arquivo escolhido"
+        FormWord.Files => return "$1 arquivos"
+        FormWord.Selected => return "$1 selecionados"
+        FormWord.MissingFiles => return "Selecione um ou mais arquivos."
+        FormWord.BadType => return "Valor inválido."
+        FormWord.EmailEmpty => return "Insira um endereço de e-mail que não esteja vazio."
+        FormWord.EmailNoDomain => {
+            return "Insira uma parte depois de \"$1\". \"$2\" está incompleto."
+        }
+        FormWord.EmailNoLocal => {
+            return "Insira uma parte seguida por \"$1\". \"$2\" está incompleto."
+        }
+        FormWord.EmailBadDomain => {
+            return "A parte depois de \"$1\" não deve conter o símbolo \"$2\"."
+        }
+        FormWord.EmailBadDots => {
+            return "\"$1\" está sendo usado em uma posição incorreta em \"$2\"."
+        }
+        FormWord.EmailBadLocal => {
+            return "Uma parte seguida por \"$1\" não deve conter o símbolo \"$2\"."
+        }
+        FormWord.EmailNoAt => {
+            return "Inclua um \"$1\" no endereço de e-mail. \"$2\" está com um \"$1\" faltando."
+        }
+        FormWord.BadEmails => {
+            return "Insira uma lista de endereços de e-mail separados por vírgula."
+        }
+        FormWord.NotEqual => return "O valor precisa ser $1."
+        FormWord.Underflow => return "O valor deve ser maior ou igual a $1."
+        FormWord.TooEarly => return "O valor deve ser $1 ou posterior."
+        FormWord.Overflow => return "O valor deve ser menor ou igual a $1."
+        FormWord.TooLate => return "O valor deve ser $1 ou anterior."
+        FormWord.NotBetween => return "O valor precisa estar entre $1 e $2."
+        FormWord.RangeTurned => return "O valor mínimo ($1) precisa ser menor que o máximo ($2)."
+        FormWord.DatesTurned => {
+            return "A data mínima ($1) precisa ser anterior à data máxima ($2)."
+        }
+        FormWord.BadDate => {
+            return "Insira um valor válido. O campo está incompleto ou tem uma data inválida."
+        }
+        FormWord.BadNumber => return "Insira um número."
+        FormWord.Missing => return "Preencha este campo."
+        FormWord.MissingCheck => return "Marque esta caixa se deseja continuar."
+        FormWord.MissingFile => return "Selecione um arquivo."
+        FormWord.MissingRadio => return "Selecione uma das opções."
+        FormWord.MissingChoice => return "Selecione um item da lista."
+        FormWord.BadEmail => return "Insira um endereço de e-mail."
+        FormWord.BadUrl => return "Insira um URL."
+        FormWord.Pattern => return "É preciso que o formato corresponda ao exigido."
+        FormWord.Step => {
+            return "Insira um valor válido. Os dois valores válidos mais próximos são $1 e $2."
+        }
+        FormWord.StepAtLimit => {
+            return "Insira um valor válido. O valor válido mais próximo é $1."
+        }
+        FormWord.TooLong => {
+            return "Reduza este texto para $1 caracteres ou menos (você está usando $2 caracteres)."
+        }
+        FormWord.TooShortOne => {
+            return "Aumente esse texto para $1 caracteres ou mais. No momento, você está usando 1 caractere."
+        }
+        FormWord.TooShort => {
+            return "Aumente este texto para $1 caracteres ou mais. No momento, você está usando $2 caracteres)."
+        }
+    }
+}
+
+pub fn (p: Page).words_with(word: FormWord, first: String, second: String) String {
+    return p.words(word).replace_all("$2", second).replace_all("$1", first)
+}

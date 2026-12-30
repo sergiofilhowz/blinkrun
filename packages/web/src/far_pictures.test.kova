@@ -1,0 +1,51 @@
+import std::testing
+
+// What a page asks for by itself when nobody measures it.
+
+fn (s: mut Street)->asks_after(code: String) String {
+    s.asked->clear()
+    s->run(0, code)
+    s->settle()
+    var out = List<String>.new()
+    for it in s.asked {
+        if it.starts_with("image ") {
+            out->push(it.trim_prefix("image ").clone())
+        }
+    }
+    return out.join(" ")
+}
+
+test "pictures of styles are asked for though nobody looks" {
+    var s = Street.open()
+    s->run(
+        0,
+        "const add = (html) => document.body.insertAdjacentHTML('beforeend', html); var el; 0",
+    )
+    testing::expect(s->asks_after("add('<p style=\"background: url(/a)\">x')") == "/a")
+    testing::expect(s->asks_after("add('<p style=\"mask-image: url(/b); display: none\">x')") == "")
+    testing::expect(
+        s->asks_after("el = document.body.lastChild; el.style.display = 'block'; 0") == "/b",
+    )
+    testing::expect(s->asks_after("el.style.borderImageSource = 'url(/c)'; 0") == "/c")
+    testing::expect(s->asks_after("el.style.color = 'red'; 0") == "")
+}
+
+test "pictures of rules are asked for once an element has them" {
+    var s = Street.open()
+    let sheet: String = "@font-face { font-family: f; src: url(/f.woff2) } .d { background: url('/d') } .e::before { content: url(\"/e\") } .g { cursor: url(data:image/png;base64,AA), auto }"
+    testing::expect(
+        s->asks_after(
+            "document.head.append(Object.assign(document.createElement('style'), { textContent: `${sheet}` }))",
+        )
+        == "",
+    )
+    testing::expect(s->asks_after("document.body.className = 'd'") == "/d")
+    testing::expect(s->asks_after("document.body.className = 'd e'") == "/e")
+    testing::expect(s.tabs[0].page.far_pictures.unasked.len() == 0)
+    testing::expect(
+        s->asks_after(
+            "document.styleSheets[0].insertRule('p { background: url(/h) }'); document.body.append(document.createElement('p'))",
+        )
+        == "/h",
+    )
+}

@@ -1,0 +1,168 @@
+import dom
+import jsvm
+
+// `CharacterData` and `Text`. Offsets are UTF-16 units.
+
+pub fn (p: Page).character_data_data(this: dom::NodeId) String in p {
+    return p.dom.node(this).data
+}
+
+pub fn (p: mut Page)->set_character_data_data(this: dom::NodeId, value: String) {
+    p.dom->set_data(this, value)
+}
+
+pub fn (p: Page).character_data_length(this: dom::NodeId) u32 {
+    return p.dom.data_length(this)
+}
+
+fn (p: mut Page)->check_offset(vm: mut jsvm::Vm, node: u32, offset: u32, where: u32) !jsvm::Thrown {
+    let length: u32 = p.dom.data_length(node)
+    if offset > length {
+        return p->fail(
+            mut vm,
+            where,
+            "IndexSizeError",
+            "The offset ${offset} is greater than the node's length (${length}).",
+        )
+    }
+}
+
+// `count` cut to what there is after `offset`.
+fn (p: Page).clamped_count(node: u32, offset: u32, count: u32) u32 {
+    let left: u32 = p.dom.data_length(node) - offset
+    if count > left {
+        return left
+    }
+    return count
+}
+
+pub fn (p: mut Page)->character_data_substring_data(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    offset: u32,
+    count: u32,
+    where: u32,
+) String!jsvm::Thrown {
+    try p->check_offset(mut vm, this, offset, where)
+    let end: u32 = offset + p.clamped_count(this, offset, count)
+    var out = ""
+    dom::append_utf16_range(mut out, p.dom.node(this).data, offset, end)
+    return out
+}
+
+pub fn (p: mut Page)->character_data_append_data(this: dom::NodeId, data: String) {
+    p.dom->replace_data(this, p.dom.data_length(this), 0, data)
+}
+
+pub fn (p: mut Page)->character_data_insert_data(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    offset: u32,
+    data: String,
+    where: u32,
+) !jsvm::Thrown {
+    try p->check_offset(mut vm, this, offset, where)
+    p.dom->replace_data(this, offset, 0, data)
+}
+
+pub fn (p: mut Page)->character_data_delete_data(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    offset: u32,
+    count: u32,
+    where: u32,
+) !jsvm::Thrown {
+    try p->check_offset(mut vm, this, offset, where)
+    p.dom->replace_data(this, offset, p.clamped_count(this, offset, count), "")
+}
+
+pub fn (p: mut Page)->character_data_replace_data(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    offset: u32,
+    count: u32,
+    data: String,
+    where: u32,
+) !jsvm::Thrown {
+    try p->check_offset(mut vm, this, offset, where)
+    p.dom->replace_data(this, offset, p.clamped_count(this, offset, count), data)
+}
+
+pub fn (p: mut Page)->new_text(data: own String) dom::NodeId {
+    return p.dom->create_text(p.document, own data)
+}
+
+pub fn (p: mut Page)->new_comment(data: own String) dom::NodeId {
+    return p.dom->create_comment(p.document, own data)
+}
+
+pub fn (p: mut Page)->text_split_text(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    offset: u32,
+    where: u32,
+) dom::NodeId!jsvm::Thrown {
+    let length: u32 = p.dom.data_length(this)
+    if offset > length {
+        return p->fail(
+            mut vm,
+            where,
+            "IndexSizeError",
+            "The offset ${offset} is larger than the Text node's length.",
+        )
+    }
+    return p->split_text(this, offset)
+}
+
+// Cuts a text in two; the second one is new and stands after the first. Ranges in the part that
+// moves go along.
+pub fn (p: mut Page)->split_text(node: u32, offset: u32) u32 {
+    let length: u32 = p.dom.data_length(node)
+    var rest = ""
+    dom::append_utf16_range(mut rest, p.dom.node(node).data, offset, length)
+    let made: u32 = p.dom->create_text(p.dom.node(node).document, own rest)
+    let parent: u32 = p.dom.node(node).parent
+    if parent != 0 {
+        p.dom->insert(parent, made, p.dom.node(node).next)
+        p->text_splits(node, made, offset)
+    }
+    p.dom->replace_data(node, offset, length - offset, "")
+    return made
+}
+
+pub fn (p: Page).text_whole_text(this: dom::NodeId) String {
+    var first: u32 = this
+    for p.dom.node(first).previous != 0 && p.dom.is_text(p.dom.node(first).previous) {
+        first = p.dom.node(first).previous
+    }
+    var out = ""
+    for first != 0 && p.dom.is_text(first) {
+        dom::append_joined(mut out, p.dom.node(first).data)
+        first = p.dom.node(first).next
+    }
+    return out
+}
+
+pub fn (p: Page).processing_instruction_target(this: dom::NodeId) dom::Atom {
+    return p.dom.node(this).name
+}
+
+pub fn (p: Page).document_type_name(this: dom::NodeId) dom::Atom {
+    return p.dom.node(this).name
+}
+
+pub fn (p: Page).document_type_public_id(this: dom::NodeId) String {
+    let info: ?dom::DoctypeInfo = p.dom.doctypes.get(this)
+    if info == null {
+        return ""
+    }
+    return info.public_id.clone()
+}
+
+pub fn (p: Page).document_type_system_id(this: dom::NodeId) String {
+    let info: ?dom::DoctypeInfo = p.dom.doctypes.get(this)
+    if info == null {
+        return ""
+    }
+    return info.system_id.clone()
+}

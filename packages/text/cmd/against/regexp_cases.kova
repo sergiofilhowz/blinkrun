@@ -1,0 +1,68 @@
+// Regular expressions: pattern, flags, subject and where to start; the answer is the message of the
+// SyntaxError or the places of the first matches.
+
+import std
+import text::regexp
+import text::utf16
+
+const MOST_MATCHES: usize = 6
+
+fn regexp_answers(inputs: []String) List<String> {
+    var out = List<String>.new()
+    let pattern: List<u16> = unescape(inputs[0])
+    let flags: ?regexp::Flags = regexp::Flags.parse(utf16::from_text(inputs[1]))
+    if flags == null {
+        out->push("Invalid flags supplied to RegExp constructor '${inputs[1]}'")
+        return out
+    }
+    let subject: List<u16> = unescape(inputs[2])
+    let start: usize = usize.parse(inputs[3]) ?? 0
+    let program: regexp::Program!regexp::RegexpError = regexp::Program.compile(pattern, flags)
+    if program.error != null {
+        out->push(escape(utf16::from_text(program.error.message)))
+        return out
+    }
+    let wide: String = all_matches(program, subject, start)
+    let bytes: ?List<u8> = utf16::to_latin1(subject)
+    if bytes != null {
+        let narrow: String = all_matches(program, bytes, start)
+        if narrow != wide {
+            out->push("latin1 ${narrow}, UTF-16 ${wide}")
+            return out
+        }
+    }
+    out->push(wide.clone())
+    return out
+}
+
+fn all_matches<T: std::Integer>(program: regexp::Program, subject: []T, start: usize) String {
+    var out = ""
+    var captures = List<i32>.new()
+    var at: usize = start
+    for _ in 0..<MOST_MATCHES {
+        if program.search_text(subject, at, mut captures) != regexp::Outcome.Matched {
+            break
+        }
+        if out.len() > 0 {
+            out->append(" ")
+        }
+        for i in 0..<(captures.len() / 2) {
+            if i > 0 {
+                out->append(",")
+            }
+            if captures[i * 2] < 0 {
+                out->append("-")
+            } else {
+                out->append("${captures[i * 2]}:${captures[i * 2 + 1]}")
+            }
+        }
+        at = usize(captures[1])
+        if captures[0] == captures[1] {
+            at += 1
+        }
+    }
+    if out.len() == 0 {
+        return "none"
+    }
+    return out
+}

@@ -1,0 +1,249 @@
+import dom
+import dom::names
+import jsvm
+
+// What a click on a control does beyond its listeners: activation.kova finds the control and calls
+// the functions here.
+
+// Whether a click on this HTML element does something of a control: input, button, label.
+fn (p: Page).has_form_activation(node: u32) bool {
+    match p.dom.node(node).name {
+        TAG_BUTTON, TAG_LABEL => return true
+        TAG_INPUT => {
+            let kind: InputKind = p.input_kind(node)
+            return (
+                kind.is_checkable()
+                || kind.is_button()
+                || kind == InputKind.File
+                || kind == InputKind.Color
+            )
+        }
+        _ => return false
+    }
+}
+
+// A checkbox changes before the listeners hear of the click.
+fn (p: mut Page)->before_form_activation(_: mut jsvm::Vm, node: u32, _: u32) FormActivation {
+    var was = FormActivation{ .. }
+    if !p.is_input(node) || p.is_off(node) {
+        return was
+    }
+    let kind: InputKind = p.input_kind(node)
+    if !kind.is_checkable() {
+        return was
+    }
+    was.is_check = true
+    was.checked = p.is_checked(node)
+    was.indeterminate = p.html_input_element_indeterminate(node)
+    p->touch(node).dirty_checked = true
+    if kind == InputKind.Checkbox {
+        was.changed = true
+        if was.indeterminate {
+            p->touch(node).indeterminate = false
+        }
+        p->put_checked(node, !was.checked)
+        return was
+    }
+    was.other = p.chosen_radio(node)
+    was.changed = was.other != node
+    p->put_checked(node, true)
+    return was
+}
+
+// No listener canceled the click. Whether the control has answered it.
+fn (p: mut Page)->activate_control(vm: mut jsvm::Vm, node: u32, event: u32) bool {
+    if p.is_off(node) || p.dom.is_html(node, names::LABEL) {
+        return false
+    }
+    let form: u32 = p.form_of(node)
+    if p.is_input(node) {
+        match p.input_kind(node) {
+            InputKind.Submit => {
+                if form != 0 {
+                    p->submit_form(mut vm, form, node)
+                    return true
+                }
+            }
+            InputKind.Image => {
+                p->note_image_place(event)
+                if form != 0 {
+                    p->submit_form(mut vm, form, node)
+                    return true
+                }
+            }
+            InputKind.Reset => {
+                if form != 0 {
+                    p->reset_by_click(mut vm, form)
+                    return true
+                }
+            }
+            InputKind.File => {
+                if p.has_activation() {
+                    p->ask_for_files(node)
+                } else {
+                    p->warn("File chooser dialog can only be shown with a user activation.")
+                }
+                return true
+            }
+            InputKind.Button => {}
+            _ => return false
+        }
+        p->invoke_popover(mut vm, node, event)
+        return false
+    }
+    if form != 0 {
+        match p.button_type(node) {
+            ButtonType.Submit => {
+                p->submit_form(mut vm, form, node)
+                return true
+            }
+            ButtonType.Reset => {
+                p->reset_by_click(mut vm, form)
+                return true
+            }
+            ButtonType.Button => {}
+        }
+    }
+    // A command and a popover leave the click to what is around the button.
+    if !p->invoke_command(mut vm, node) {
+        p->invoke_popover(mut vm, node, event)
+    }
+    return false
+}
+
+// Custom elements hear of it in a microtask, for no member of a script did it.
+fn (p: mut Page)->reset_by_click(vm: mut jsvm::Vm, form: u32) {
+    for node in p->reset_form(mut vm, form) {
+        let data: jsvm::Value = jsvm::Value.int(i32(node))
+        p->window_queue_microtask(
+            mut vm,
+            vm->native_closure(internal_id(INTERNAL_CUSTOM_RESET), "", 0, data),
+        )
+    }
+}
+
+fn (p: mut Page)->after_check(vm: mut jsvm::Vm, node: u32, before: FormActivation, went: bool) {
+    if !before.changed && !before.checked {
+        return
+    }
+    if !went {
+        if before.other != 0 && before.other != node {
+            // The one that was on may have left the group meanwhile.
+            if p.radio_group(node).contains(before.other) {
+                p->put_checked(before.other, true)
+            } else {
+                p->put_checked(node, false)
+            }
+        } else {
+            p->touch(node).indeterminate = before.indeterminate
+            p->put_checked(node, before.checked)
+        }
+        return
+    }
+    if before.changed && p.is_checked(node) != before.checked && p.dom.node(node).connected {
+        p->touch(node).touched = true
+        p->refresh_control(node)
+        p->fire_input_event(mut vm, node)
+        p->fire_change(mut vm, node)
+    }
+}
+
+// `input` of a control that is not typed into: an `Event` that bubbles out of shadow trees.
+pub fn (p: mut Page)->fire_input_event(vm: mut jsvm::Vm, node: u32) {
+    let flags = EventFlags{ bubbles: true, cancelable: false, composed: true }
+    p->fire(mut vm, Target.node(node), CLASS_EVENT, p.input.names.input, flags)
+}
+
+// `change` of a field that the user edited since the last one: when it loses the focus, and by
+// Enter.
+pub fn (p: mut Page)->fire_edit_change(vm: mut jsvm::Vm, node: u32) {
+    let state: ?Control = p.control(node)
+    if state == null || state.before_edit == null {
+        return
+    }
+    let changed: bool = state.before_edit != p.field_text(node)
+    p->touch(node).before_edit = null
+    if changed {
+        p->fire_change(mut vm, node)
+    }
+}
+
+pub fn (p: mut Page)->fire_change(vm: mut jsvm::Vm, node: u32) {
+    p->fire(mut vm, Target.node(node), CLASS_EVENT, p.names.change, EVENT_BUBBLES)
+}
+
+fn (p: mut Page)->note_image_place(event: u32) {
+    let node: u32 = p.dom_events.at(event).target.as_node()
+    p.input.image = node
+    if p.dom_events.at(event).pointer.id == -1 {
+        // `click()` has no place.
+        p.input.image_x = 0
+        p.input.image_y = 0
+        return
+    }
+    let mouse: MouseData = p.dom_events.at(event).mouse
+    if p.dom_events.at(event).pointer.id == -1 && mouse.client_x == 0.0 && mouse.client_y == 0.0 {
+        // By a key or `click()`.
+        p.input.image_x = 0
+        p.input.image_y = 0
+        return
+    }
+    let at: Point = p->place_in(node, Point{ x: mouse.client_x, y: mouse.client_y })
+    p.input.image_x = i32(at.x)
+    p.input.image_y = i32(at.y)
+}
+
+// ---- labels ---------------------------------------------------------------------------------------------------------------
+
+// Whether something between the click and the label takes clicks itself.
+fn (p: Page).is_interactive(node: u32) bool {
+    let it: dom::Node = p.dom.node(node)
+    if it.namespace != dom::Namespace.Html {
+        return false
+    }
+    match it.name {
+        TAG_BUTTON, TAG_DETAILS, TAG_EMBED, TAG_IFRAME, TAG_LABEL, TAG_SELECT, TAG_TEXTAREA => {
+            return true
+        }
+        TAG_A => return it.attribute(names::HREF) != null
+        TAG_INPUT => return p.input_kind(node) != InputKind.Hidden
+        TAG_AUDIO, TAG_VIDEO => return it.attribute(names::CONTROLS) != null
+        TAG_IMG, TAG_OBJECT => return it.attribute(names::USEMAP) != null
+        _ => return false
+    }
+}
+
+fn (p: mut Page)->click_label(vm: mut jsvm::Vm, label: u32, event: u32) bool {
+    let control: u32 = p.labeled_by(label)
+    if control == 0 || p.input.labels.contains(label) {
+        return false
+    }
+    let target: Target = p.dom_events.at(event).target
+    if target.is_node() {
+        var at: u32 = target.as_node()
+        if p.dom.contains_deep(control, at) {
+            return false
+        }
+        for at != 0 && at != label {
+            if p.is_interactive(at) {
+                return false
+            }
+            at = p.event_parent(at)
+        }
+    }
+    // Selecting the text of a label is no click on its control.
+    let detail: i32 = p.dom_events.at(event).detail
+    let selected: bool = p.input.dragged_selection && detail >= 1
+    if selected && detail == 1 {
+        return false
+    }
+    p.input.labels->push(label)
+    if !selected && (p.is_mouse_focusable(control) || p.delegates_focus(control)) {
+        p->focus_node(mut vm, control, focus_by_mouse())
+    }
+    p->simulate_click(mut vm, control, event)
+    p.input.labels->keep_where(fn(it: u32) bool {
+        return it != label
+    })
+    return true
+}

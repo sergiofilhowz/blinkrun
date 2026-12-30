@@ -1,0 +1,176 @@
+// Mixing px of a picture as Skia's pipeline in bytes does it (`bilerp_clamp_8888`
+// of SkRasterPipeline_opts.h): places in steps of 1/65536, shares in 1/32768 of what lies between
+// -1 and 1, and a result in whole steps of a byte.
+
+import gfx::raster
+import std::math
+
+// What the px of a run take from the rows of a picture that isn't turned, kept for as long as one
+// shape is filled.
+struct Rungs {
+    // The run of px the columns are for.
+    x: i32,
+    // For each px the two columns and how much the right one counts.
+    columns: List<u32>,
+    shares: List<i32>,
+    // Two rows of the picture, `usize.MAX` for none yet, mixed across: four channels a px,
+    // times 128.
+    held: [2]usize,
+    rows: List<i32>,
+}
+
+fn Rungs.new() Rungs {
+    return Rungs{
+        x: 0,
+        columns: List<u32>.new(),
+        shares: List<i32>.new(),
+        held: [2]usize.filled(usize.MAX),
+        rows: List<i32>.new(),
+    }
+}
+
+// In 1/65536, from the middle of the first px on.
+fn fine_place(at: f32) i64 {
+    return i64(math::floor(f64(math::clamp(at, -32000.0, 32000.0) * 65536.0 + 0.5))) - 32768
+}
+
+// How much the second of two px counts, from -1 for nothing to almost 1 for all.
+fn fine_share(place: i64) i32 {
+    return i32(place & 0xFFFF) - 32768
+}
+
+fn held_place(place: i64, size: usize) usize {
+    return usize(math::clamp(place, 0, i64(size) - 1))
+}
+
+fn wide_channels(p: u32) i32x4 {
+    return i32x4.load([i32(p & 0xFF), i32((p >> 8) & 0xFF), i32((p >> 16) & 0xFF), i32(p >> 24)])
+}
+
+// Half the sum of both and half their difference times `share`, without the last halving.
+fn twice_between(one: i32x4, two: i32x4, share: i32) i32x4 {
+    let apart: i32x4 = (
+        ((two -% one) *% i32x4.filled(share) +% i32x4.filled(1 << 14)) >> i32x4.filled(15)
+    )
+    return apart +% one +% two
+}
+
+fn mixed_across(left: u32, right: u32, share: i32) i32x4 {
+    let one: i32x4 = wide_channels(left) << i32x4.filled(7)
+    let two: i32x4 = wide_channels(right) << i32x4.filled(7)
+    return (twice_between(one, two, share) +% i32x4.filled(1)) >> i32x4.filled(1)
+}
+
+fn mixed_down(up: i32x4, down: i32x4, share: i32) u32 {
+    let sum: i32x4 = (twice_between(up, down, share) +% i32x4.filled(128)) >> i32x4.filled(8)
+    var out: [4]i32 = [4]i32.filled(0)
+    sum.store(mut out)
+    return u32(out[0]) | (u32(out[1]) << 8) | (u32(out[2]) << 16) | (u32(out[3]) << 24)
+}
+
+// The colours of a run of px from the four px of the picture around each. Edges go on.
+fn (s: Sampler).mix_bytes(
+    source: Surface,
+    m: raster::Matrix,
+    x: i32,
+    y: i32,
+    out: mut []u32,
+    rungs: mut Rungs,
+) {
+    let py: f32 = f32(y) + 0.5
+    let first_x: f32 = m.c * py + m.e
+    let first_y: f32 = m.d * py + m.f
+    if m.b != 0.0 || m.c != 0.0 {
+        for i in 0..<out.len() {
+            let px: f32 = f32(x) + f32(i) + 0.5
+            out[i] = s.mixed_at(source, m.a * px + first_x, m.b * px + first_y)
+        }
+        return
+    }
+    let count: usize = out.len()
+    if rungs.x != x || rungs.shares.len() != count {
+        rungs.x = x
+        rungs.held = [2]usize.filled(usize.MAX)
+        rungs.columns->clear()
+        rungs.shares->clear()
+        for i in 0..<count {
+            let at: i64 = fine_place(m.a * (f32(x) + f32(i) + 0.5) + first_x)
+            rungs.columns->push(u32(held_place(at >> 16, s.width)))
+            rungs.columns->push(u32(held_place((at >> 16) + 1, s.width)))
+            rungs.shares->push(fine_share(at))
+        }
+        if rungs.rows.len() < count * 8 {
+            rungs.rows = List<i32>.filled(count * 8, 0)
+        }
+    }
+    let at_y: i64 = fine_place(first_y)
+    let up_row: usize = held_place(at_y >> 16, s.height)
+    let down_row: usize = held_place((at_y >> 16) + 1, s.height)
+    let up: usize = rungs->mix_row(s, source, up_row, down_row, count)
+    let down: usize = rungs->mix_row(s, source, down_row, up_row, count)
+    let share: i32 = fine_share(at_y)
+    let rows: []i32 = rungs.rows
+    for i in 0..<count {
+        out[i] = mixed_down(
+            i32x4.load(rows[(up + i * 4)..<(up + i * 4 + 4)]),
+            i32x4.load(rows[(down + i * 4)..<(down + i * 4 + 4)]),
+            share,
+        )
+    }
+}
+
+// The same for a single px.
+fn (s: Sampler).mixed_at(source: Surface, x: f32, y: f32) u32 {
+    let at_x: i64 = fine_place(x)
+    let at_y: i64 = fine_place(y)
+    let left: usize = held_place(at_x >> 16, s.width)
+    let right: usize = held_place((at_x >> 16) + 1, s.width)
+    let up: usize = s.row_start(source, held_place(at_y >> 16, s.height))
+    let down: usize = s.row_start(source, held_place((at_y >> 16) + 1, s.height))
+    let share: i32 = fine_share(at_x)
+    return mixed_down(
+        mixed_across(source.pixels[up + left], source.pixels[up + right], share),
+        mixed_across(source.pixels[down + left], source.pixels[down + right], share),
+        fine_share(at_y),
+    )
+}
+
+fn (s: Sampler).row_start(source: Surface, row: usize) usize {
+    return (s.top + row) * usize(source.width) + s.left
+}
+
+// Where a row begins in `rows`; it is mixed when it isn't there, in place of the one that isn't
+// `other`.
+fn (r: mut Rungs)->mix_row(
+    s: Sampler,
+    source: Surface,
+    row: usize,
+    other: usize,
+    count: usize,
+) usize {
+    for k in 0..<2 {
+        if r.held[k] == row {
+            return k * count * 4
+        }
+    }
+    let free: usize
+    if r.held[0] == other {
+        free = 1
+    } else {
+        free = 0
+    }
+    r.held[free] = row
+    let from: usize = s.row_start(source, row)
+    let line: []u32 = source.pixels[from..<(from + s.width)]
+    let start: usize = free * count * 4
+    let to: mut []i32 = mut r.rows[start..<(start + count * 4)]
+    for i in 0..<count {
+        let mixed: i32x4 = mixed_across(
+            line[usize(r.columns[i * 2])],
+            line[usize(r.columns[i * 2 + 1])],
+            r.shares[i],
+        )
+        mixed.store(mut to[(i * 4)..<(i * 4 + 4)])
+    }
+    return start
+}

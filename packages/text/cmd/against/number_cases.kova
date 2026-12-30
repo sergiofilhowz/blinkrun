@@ -1,0 +1,38 @@
+// Numbers to text and back; a number is written as its 64 bits.
+
+import std::math
+import text::number
+
+fn show_bits(x: f64) String {
+    if math::is_nan(x) {
+        return "nan"
+    }
+    return "${f64.to_bits(x):016x}"
+}
+
+fn read_bits(text: String) f64 {
+    if text == "nan" {
+        return f64.NAN
+    }
+    return f64.from_bits(u64.parse_hex(text) ?? 0)
+}
+
+fn number_answers(kind: String, inputs: []String) List<String> {
+    var out = List<String>.new()
+    if kind == "read_number" {
+        let text: List<u16> = unescape(inputs[0])
+        out->push(show_bits(number::from_text(text)))
+        out->push(show_bits(number::parse_float(text)))
+        out->push(show_bits(number::parse_int(text, i32.parse(inputs[1]) ?? 0)))
+        return out
+    }
+    let x: f64 = read_bits(inputs[0])
+    let places: u32 = u32.parse(inputs[1]) ?? 0
+    out->push(number::to_text(x))
+    out->push(number::to_fixed(x, places))
+    out->push(number::to_exponential(x, places))
+    out->push(number::to_exponential(x, null))
+    out->push(number::to_precision(x, math::min(places + 1, 100)))
+    out->push(number::to_radix(x, u32.parse(inputs[2]) ?? 10))
+    return out
+}

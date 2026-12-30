@@ -1,0 +1,313 @@
+import std::math
+
+// SVG path data as `path()` takes and writes it: one letter for each segment, its numbers after it.
+
+struct PathReader {
+    at: usize,
+}
+
+fn (p: mut PathReader)->skip(text: String, comma: bool) {
+    for p.at < text.len() && has_class(text[p.at], SPACE) {
+        p.at += 1
+    }
+    if comma && p.at < text.len() && text[p.at] == ',' {
+        p.at += 1
+        for p.at < text.len() && has_class(text[p.at], SPACE) {
+            p.at += 1
+        }
+    }
+}
+
+fn is_digit_at(text: String, at: usize) bool {
+    return at < text.len() && has_class(text[at], DIGIT)
+}
+
+fn (p: mut PathReader)->number(text: String) ?f64 {
+    let start: usize = p.at
+    var at: usize = p.at
+    if at < text.len() && (text[at] == '+' || text[at] == '-') {
+        at += 1
+    }
+    let first: usize = at
+    for is_digit_at(text, at) {
+        at += 1
+    }
+    var digits: usize = at - first
+    if at < text.len() && text[at] == '.' {
+        at += 1
+        let after: usize = at
+        for is_digit_at(text, at) {
+            at += 1
+        }
+        digits += at - after
+        if at == after {
+            return null
+        }
+    }
+    if digits == 0 {
+        return null
+    }
+    if at < text.len() && (text[at] == 'e' || text[at] == 'E') {
+        var power: usize = at + 1
+        if power < text.len() && (text[power] == '+' || text[power] == '-') {
+            power += 1
+        }
+        if is_digit_at(text, power) {
+            at = power
+            for is_digit_at(text, at) {
+                at += 1
+            }
+        }
+    }
+    p.at = at
+    // `1.` isn't a number to the scanner, but `.5` and `1.5` are.
+    let s: Scanner = Scanner.open(text[start..<at])
+    // The scanner makes the largest float of what is too large for one. In a path that is an error.
+    if math::abs(s.number) >= F32_LARGEST {
+        return null
+    }
+    return s.number
+}
+
+fn argument_total(letter: u8) usize {
+    match lower_byte(letter) {
+        'm', 'l', 't' => return 2
+        'h', 'v' => return 1
+        'c' => return 6
+        's', 'q' => return 4
+        'a' => return 7
+        _ => return 0
+    }
+}
+
+// A number of a path with all the digits a float has: what is drawn is read from this text, and the
+// six digits that scripts read move the points of a path that lies far from the origin.
+fn append_exact(out: mut String, x: f64) {
+    let text: String = "${f32(x)}"
+    if text.ends_with(".0") {
+        out->append(text[..<(text.len() - 2)])
+    } else {
+        out->append(text)
+    }
+}
+
+// Six digits as JavaScript's `toPrecision` has them, which is how Blink writes paths, and paths
+// alone: halves go away from zero, and zeros at the end stay where there is an exponent.
+fn append_path_number(out: mut String, x: f64) {
+    if x == 0.0 {
+        out->append("0")
+        return
+    }
+    if x < 0.0 {
+        out->push('-')
+    }
+    let size: f64 = math::abs(x)
+    var exponent = i32(math::floor(math::log10(size)))
+    var digits: u64 = six_digits_up(size, exponent)
+    if digits < 100000 {
+        exponent -= 1
+        digits = six_digits_up(size, exponent)
+    } else if digits >= 1000000 {
+        exponent += 1
+        digits = six_digits_up(size, exponent)
+    }
+    if exponent < -6 || exponent >= 6 {
+        append_digits(mut out, digits / 100000, 1)
+        out->push('.')
+        append_digits(mut out, digits % 100000, 5)
+        out->push('e')
+        if exponent < 0 {
+            out->push('-')
+        } else {
+            out->push('+')
+        }
+        append_digits(mut out, u64(math::abs(f64(exponent))), 1)
+        return
+    }
+    var decimals: i32 = 5 - exponent
+    for decimals > 0 && digits % 10 == 0 {
+        digits /= 10
+        decimals -= 1
+    }
+    append_digits(mut out, digits / power_of_ten(decimals), 1)
+    if decimals > 0 {
+        out->push('.')
+        append_digits(mut out, digits % power_of_ten(decimals), decimals)
+    }
+}
+
+fn six_digits_up(x: f64, exponent: i32) u64 {
+    let shift: i32 = 5 - exponent
+    if shift >= 0 {
+        return u64(math::floor(x * ten_to(shift) + 0.5))
+    }
+    return u64(math::floor(x / ten_to(-shift) + 0.5))
+}
+
+// A normal path as scripts read it.
+fn append_path(out: mut String, text: String) {
+    var p = PathReader{ at: 0 }
+    for p.at < text.len() {
+        let b: u8 = text[p.at]
+        if is_digit_at(text, p.at) || b == '-' || b == '.' {
+            append_path_number(mut out, p->number(text) ?? 0.0)
+        } else {
+            out->push(b)
+            p.at += 1
+        }
+    }
+}
+
+// The path in its written form, null when it isn't one.
+fn normal_path(text: String) ?String {
+    var out = ""
+    var letter: u8 = 0
+    var p = PathReader{ at: 0 }
+    p->skip(text, false)
+    for p.at < text.len() {
+        if !p->segment(text, mut letter, mut out) {
+            return null
+        }
+    }
+    return out
+}
+
+// The segments of an attribute `d` before its first error: those are drawn.
+fn path_before_error(text: String) String {
+    var out = ""
+    var letter: u8 = 0
+    var p = PathReader{ at: 0 }
+    p->skip(text, false)
+    for p.at < text.len() {
+        let good: usize = out.len()
+        if !p->segment(text, mut letter, mut out) {
+            return out[..<good].clone()
+        }
+    }
+    return out
+}
+
+// Reads one segment and writes it at the end of `out`; false when there is none. `letter` is that
+// of the one before.
+fn (p: mut PathReader)->segment(text: String, letter: mut u8, out: mut String) bool {
+    let b: u8 = text[p.at]
+    var explicit = false
+    match lower_byte(b) {
+        'm', 'z', 'l', 'h', 'v', 'c', 's', 'q', 't', 'a' => {
+            letter.* = b
+            explicit = true
+            p.at += 1
+            p->skip(text, false)
+        }
+        _ => {
+            if letter == 0 || lower_byte(letter) == 'z' {
+                return false
+            }
+            // More pairs after a move are lines.
+            if letter == 'm' {
+                letter.* = 'l'
+            } else if letter == 'M' {
+                letter.* = 'L'
+            }
+        }
+    }
+    if out.len() == 0 && lower_byte(letter) != 'm' {
+        return false
+    }
+    if out.len() > 0 {
+        out->append(" ")
+    }
+    if lower_byte(letter) == 'z' {
+        out->append("Z")
+        return true
+    }
+    out->push(letter)
+    let count: usize = argument_total(letter)
+    for i in 0..<count {
+        if i > 0 || !explicit {
+            p->skip(text, i > 0 || !explicit)
+        }
+        if lower_byte(letter) == 'a' && (i == 3 || i == 4) {
+            if p.at >= text.len() || (text[p.at] != '0' && text[p.at] != '1') {
+                return false
+            }
+            out->append(" ")
+            out->push(text[p.at])
+            p.at += 1
+            continue
+        }
+        let x: ?f64 = p->number(text)
+        if x == null {
+            return false
+        }
+        out->append(" ")
+        append_exact(mut out, x)
+    }
+    p->skip(text, true)
+    return true
+}
+
+// A normal path with the same segments, all of them given from the origin.
+fn absolute_path(text: String) String {
+    var out = ""
+    var p = PathReader{ at: 0 }
+    var x: f64 = 0.0
+    var y: f64 = 0.0
+    var start_x: f64 = 0.0
+    var start_y: f64 = 0.0
+    for p.at < text.len() {
+        let letter: u8 = text[p.at]
+        p.at += 1
+        p->skip(text, false)
+        if out.len() > 0 {
+            out->append(" ")
+        }
+        let kind: u8 = lower_byte(letter)
+        out->push(kind - 32)
+        if kind == 'z' {
+            x = start_x
+            y = start_y
+            continue
+        }
+        let relative: bool = letter == kind
+        let count: usize = argument_total(letter)
+        var last_x: f64 = x
+        var last_y: f64 = y
+        for i in 0..<count {
+            var one: f64 = p->number(text) ?? 0.0
+            p->skip(text, true)
+            var axis: u32 = 2
+            match kind {
+                'h' => axis = 0
+                'v' => axis = 1
+                'a' => {
+                    if i >= 5 {
+                        axis = u32(i - 5)
+                    }
+                }
+                _ => axis = u32(i % 2)
+            }
+            // Blink adds floats here, and an arc that ends a quarter turn away shows the last bit.
+            if axis == 0 {
+                if relative {
+                    one = f64(f32(one) + f32(x))
+                }
+                last_x = one
+            } else if axis == 1 {
+                if relative {
+                    one = f64(f32(one) + f32(y))
+                }
+                last_y = one
+            }
+            out->append(" ")
+            append_exact(mut out, one)
+        }
+        x = last_x
+        y = last_y
+        if kind == 'm' {
+            start_x = x
+            start_y = y
+        }
+    }
+    return out
+}

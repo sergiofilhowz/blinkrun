@@ -1,0 +1,211 @@
+import dom::names
+import layout
+import std::ascii
+import std::math
+
+// `usemap`: a point of an image belongs to an `<area>` of its map. Shapes are measured from the
+// corner of the border, whatever the size of the picture; the first that holds the point wins, then
+// the first `default`.
+
+// What a hit on an image with a map means: its area, or the image itself.
+fn (p: Page).area_of_hit(hit: Hit, at: Point) u32 {
+    let node: u32 = hit.element
+    if node == 0 || !p.dom.is_html(node, names::IMG) {
+        return node
+    }
+    let wanted: ?String = p.dom.attribute(node, names::USEMAP)
+    if wanted == null {
+        return node
+    }
+    let map: u32 = p.image_map(p.dom.root(node), wanted)
+    let inside: ?layout::Point = p.into_box(p.box(node), layout::Point{ x: at.x, y: at.y })
+    if map == 0 || inside == null || p.is_on_sign(p.box(node), at) {
+        return node
+    }
+    let x: f64 = inside.x / UNIT
+    let y: f64 = inside.y / UNIT
+    var fallback: u32 = 0
+    var area: u32 = p.dom.next_in_tree(map, map)
+    for area != 0 {
+        if p.dom.is_html(area, names::AREA) {
+            let shape: String = ascii::lower(p.reflect_text(area, names::SHAPE))
+            if shape == "default" {
+                if fallback == 0 {
+                    fallback = area
+                }
+            } else if shape_holds(shape, p.reflect_text(area, names::COORDS), x, y) {
+                return area
+            }
+        }
+        area = p.dom.next_in_tree(area, map)
+    }
+    if fallback != 0 {
+        return fallback
+    }
+    return node
+}
+
+// Whether a point is on the sign of an image that failed, which is no part of the map.
+fn (p: Page).is_on_sign(b: layout::BoxId, at: Point) bool {
+    let tree: layout::Tree = p.view.boxes.tree
+    var sign: layout::BoxId = tree.first(b)
+    for sign != 0 && tree.kind(sign) != layout::BoxKind.Replaced {
+        sign = tree.next(sign)
+    }
+    if sign == 0 {
+        return false
+    }
+    let inside: ?layout::Point = p.into_box(sign, layout::Point{ x: at.x, y: at.y })
+    let g: layout::Geometry = p.geometry(sign)
+    return (
+        inside != null
+        && inside.x >= 0.0
+        && inside.y >= 0.0
+        && inside.x < f64(g.w)
+        && inside.y < f64(g.h)
+    )
+}
+
+// The map that `usemap` names, what stands before its `#` counting for nothing: the first of the
+// tree with the name or the id.
+fn (p: Page).image_map(root: u32, usemap: String) u32 {
+    let hash: ?usize = usemap.index_of("#")
+    if hash == null || hash + 1 == usemap.len() {
+        return 0
+    }
+    let name: String = usemap[(hash + 1)..]
+    var at: u32 = root
+    for at != 0 {
+        if p.dom.is_html(at, names::MAP) {
+            // A name may have the `#` itself.
+            let named: ?String = p.dom.attribute(at, names::NAME)
+            if named != null && named.trim_prefix("#") == name {
+                return at
+            }
+            if p.dom.attribute(at, names::ID) == name {
+                return at
+            }
+        }
+        at = p.dom.next_in_tree(at, root)
+    }
+    return 0
+}
+
+// Whether an image shows this area: without one it takes no focus.
+fn (p: Page).is_area_used(area: u32) bool {
+    var map: u32 = p.dom.node(area).parent
+    for map != 0 && !p.dom.is_html(map, names::MAP) {
+        map = p.dom.node(map).parent
+    }
+    let root: u32 = p.dom.root(area)
+    var at: u32 = root
+    for map != 0 && at != 0 {
+        if p.dom.is_html(at, names::IMG) {
+            let usemap: ?String = p.dom.attribute(at, names::USEMAP)
+            if usemap != null && p.image_map(root, usemap) == map {
+                return true
+            }
+        }
+        at = p.dom.next_in_tree(at, root)
+    }
+    return false
+}
+
+// The outline belongs to a shape. All words that name no other shape mean `rect`.
+fn shape_holds(shape: String, coords: String, x: f64, y: f64) bool {
+    let list: List<f64> = coordinates(coords)
+    match shape {
+        "circle", "circ" => {
+            if list.len() < 3 || list[2] <= 0.0 {
+                return false
+            }
+            let dx: f64 = x - list[0]
+            let dy: f64 = y - list[1]
+            return dx * dx + dy * dy <= list[2] * list[2]
+        }
+        "poly", "polygon" => return list.len() >= 6 && polygon_holds(list, x, y)
+        _ => {
+            return (
+                list.len() >= 4
+                && x >= math::min(list[0], list[2])
+                && x <= math::max(list[0], list[2])
+                && y >= math::min(list[1], list[3])
+                && y <= math::max(list[1], list[3])
+            )
+        }
+    }
+}
+
+// What two loops cover counts as outside.
+fn polygon_holds(list: List<f64>, x: f64, y: f64) bool {
+    let count: usize = list.len() / 2
+    var inside = false
+    var before: usize = count - 1
+    for i in 0..<count {
+        let ax: f64 = list[before * 2]
+        let ay: f64 = list[before * 2 + 1]
+        let bx: f64 = list[i * 2]
+        let by: f64 = list[i * 2 + 1]
+        before = i
+        let side: f64 = (bx - ax) * (y - ay) - (by - ay) * (x - ax)
+        if (
+            side == 0.0
+            && x >= math::min(ax, bx)
+            && x <= math::max(ax, bx)
+            && y >= math::min(ay, by)
+            && y <= math::max(ay, by)
+        ) {
+            return true
+        }
+        // The upper end of a line belongs to the next one.
+        if (ay > y) != (by > y) && (side > 0.0) == (by > ay) {
+            inside = !inside
+        }
+    }
+    return inside
+}
+
+// The numbers of `coords`: gaps, commas and semicolons separate, what else stands before a number
+// is skipped, and a word without one counts as 0.
+fn coordinates(text: String) List<f64> {
+    var out = List<f64>.new()
+    var at: usize = 0
+    for {
+        for at < text.len() && separates(text[at]) {
+            at += 1
+        }
+        if at >= text.len() {
+            return out
+        }
+        let start: usize = at
+        for at < text.len() && !separates(text[at]) {
+            at += 1
+        }
+        out->push(number_in(text[start..<at]))
+    }
+}
+
+fn separates(b: u8) bool {
+    return is_space(b) || b == ',' || b == ';'
+}
+
+fn number_in(word: String) f64 {
+    var start: usize = 0
+    for start < word.len() && !is_digit(word[start]) && word[start] != '.' && word[start] != '-' {
+        start += 1
+    }
+    // `.5` is a number here.
+    let digits: String = "0${word[start..].trim_prefix("-")}"
+    var end: usize = digits.len()
+    for end > 1 {
+        let number: ?f64 = f64.parse(digits[..<end])
+        if number != null && word[start] == '-' {
+            return -number
+        }
+        if number != null {
+            return number
+        }
+        end -= 1
+    }
+    return 0.0
+}

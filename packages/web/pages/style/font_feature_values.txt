@@ -1,0 +1,68 @@
+a | @styleset { a: 1; }	@font-feature-values a { @styleset { a: 1; } } || a
+\"a\" | @styleset { a: 1; }	@font-feature-values a { @styleset { a: 1; } } || a
+'a b' | @styleset { a: 1; }	@font-feature-values \"a b\" { @styleset { a: 1; } } || \"a b\"
+a b | @styleset { a: 1; }	@font-feature-values \"a b\" { @styleset { a: 1; } } || \"a b\"
+a, b | @styleset { a: 1; }	@font-feature-values a, b { @styleset { a: 1; } } || a, b
+a b, \"c d\" | @styleset { a: 1; }	@font-feature-values \"a b\", \"c d\" { @styleset { a: 1; } } || \"a b\", \"c d\"
+serif | @styleset { a: 1; }	none
+a, serif | @styleset { a: 1; }	none
+\"serif\" | @styleset { a: 1; }	@font-feature-values \"serif\" { @styleset { a: 1; } } || \"serif\"
+--a | @styleset { a: 1; }	@font-feature-values \"--a\" { @styleset { a: 1; } } || \"--a\"
+a,,b | @styleset { a: 1; }	none
+a,* | @styleset { a: 1; }	none
+ | @styleset { a: 1; }	none
+\"a\" b | @styleset { a: 1; }	none
+inherit | @styleset { a: 1; }	none
+\\62 ongo | @styleset { a: 1; }	@font-feature-values bongo { @styleset { a: 1; } } || bongo
+Example | @styleset { a: 1; }	@font-feature-values Example { @styleset { a: 1; } } || Example
+system-ui | @styleset { a: 1; }	none
+\"system-ui\" | @styleset { a: 1; }	@font-feature-values \"system-ui\" { @styleset { a: 1; } } || \"system-ui\"
+ui-serif | @styleset { a: 1; }	@font-feature-values ui-serif { @styleset { a: 1; } } || ui-serif
+a, | @styleset { a: 1; }	none
+毎日 | @styleset { a: 1; }	@font-feature-values 毎日 { @styleset { a: 1; } } || 毎日
+1a | @styleset { a: 1; }	none
+\"1a\" | @styleset { a: 1; }	@font-feature-values \"1a\" { @styleset { a: 1; } } || \"1a\"
+A  B | @styleset { a: 1; }	@font-feature-values \"A B\" { @styleset { a: 1; } } || \"A B\"
+default | @styleset { a: 1; }	none
+F | 	@font-feature-values F { } || F
+F | @swash {} @styleset {}	@font-feature-values F { } || F
+F | @swash { pretty: 1; } font-display: swap;	@font-feature-values F { @swash { pretty: 1; } } || F
+F | font-display: swap	@font-feature-values F { } || F
+F | font-display: auto	@font-feature-values F { } || F
+F | font-display: x	@font-feature-values F { } || F
+F | @styleset { a: 6; } @character-variant { a: 5 1; } @annotation { a: 4; } @ornaments { a: 3; } @stylistic { a: 2; } @swash { a: 1; }	@font-feature-values F { @annotation { a: 4; } @ornaments { a: 3; } @stylistic { a: 2; } @swash { a: 1; } @character-variant { a: 5 1; } @styleset { a: 6; } } || F
+F | @styleset { z: 1; a: 2; m: 3; }	@font-feature-values F { @styleset { z: 1; a: 2; m: 3; } } || F
+F | @styleset { a: 1; b: 2; a: 3; }	@font-feature-values F { @styleset { a: 3; b: 2; } } || F
+F | @styleset { a: -1; b: 2; a: 3; b: -1; }	@font-feature-values F { } || F
+F | @styleset { a: 1; A: 2; b: 3; \\61: 4; }	@font-feature-values F { @styleset { a: 4; A: 2; b: 3; } } || F
+F | @historical-forms { a: 1; } @styleset { b: 2; }	@font-feature-values F { @styleset { b: 2; } } || F
+F | @STYLESET { a: 1 }	@font-feature-values F { @styleset { a: 1; } } || F
+F | @styleset a { a: 1 }	@font-feature-values F { } || F
+F | @styleset { a: 1 } }	@font-feature-values F { @styleset { a: 1; } } || F
+F | @styleset { a:1 !important }	@font-feature-values F { } || F
+F | @styleset { a: calc(1) }	@font-feature-values F { @styleset { a: 1; } } || F
+F | @styleset { a: calc(1.5) 2 }	@font-feature-values F { @styleset { a: 2 2; } } || F
+F | @styleset { a: +1 }	@font-feature-values F { @styleset { a: 1; } } || F
+F | @styleset { a: 1e0 }	@font-feature-values F { } || F
+F | @styleset { a: 99999999999 }	@font-feature-values F { @styleset { a: 2147483647; } } || F
+F | @stylistic { a: 1 2 }	@font-feature-values F { } || F
+F | @swash { a: 1 2 }	@font-feature-values F { } || F
+F | @character-variant { a: 1 2 3 }	@font-feature-values F { } || F
+F | @character-variant { a: 1 2 }	@font-feature-values F { @character-variant { a: 1 2; } } || F
+F | @styleset { a: 1, 2 }	@font-feature-values F { } || F
+F | @styleset { \"a\": 1; b: 1 }	@font-feature-values F { } || F
+F | @styleset { a b: 1; c: 2 }	@font-feature-values F { } || F
+F | @styleset { @x {} c: 2 }	@font-feature-values F { } || F
+F | @styleset { x {} c: 2 }	@font-feature-values F { } || F
+F | @styleset { a: 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 }	@font-feature-values F { @styleset { a: 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21; } } || F
+F | @styleset { a: 0 }	@font-feature-values F { @styleset { a: 0; } } || F
+F | @styleset { c\\ d: 1 }	@font-feature-values F { @styleset { c\\ d: 1; } } || F
+F | @styleset { \\:e: 2 }	@font-feature-values F { @styleset { \\:e: 2; } } || F
+F | @styleset { Håkon: 3 }	@font-feature-values F { @styleset { Håkon: 3; } } || F
+F | @styleset { \\1f449: 4 }	@font-feature-values F { @styleset { 👉: 4; } } || F
+F | styleset { a: 1 } @swash { b: 2 }	@font-feature-values F { @swash { b: 2; } } || F
+F | x: 1; @swash { b: 2 }	@font-feature-values F { } || F
+F | @bongo { a: 1 } @swash { b: 2 }	@font-feature-values F { @swash { b: 2; } } || F
+F | @bongo; @swash { b: 2 }	@font-feature-values F { @swash { b: 2; } } || F
+F | @styleset { a: 1 } @media all { @swash { b: 2 } }	@font-feature-values F { @styleset { a: 1; } } || F
+F | @styleset { a: 1; } color: red; @swash { a: 1 }	@font-feature-values F { @styleset { a: 1; } } || F

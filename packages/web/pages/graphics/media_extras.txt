@@ -1,0 +1,53 @@
+counts	[0,0,0,0]
+quality	[\"[object VideoPlaybackQuality]\",\"number\",0,0,0,[\"creationTime\",\"totalVideoFrames\",\"droppedVideoFrames\",\"corruptedVideoFrames\"]]
+sink	[\"\",null]
+sink_bad	NotFoundError: Requested device not found
+keys	[null,null]
+remote	[\"[object RemotePlayback]\",true,\"disconnected\",\"disconnected\",false,[\"state\",\"onconnecting\",\"onconnect\",\"ondisconnect\",\"cancelWatchAvailability\",\"prompt\",\"watchAvailability\"]]
+remote_prompt	NotAllowedError: The prompt was dismissed.
+remote_watch	1
+remote_cancel	NotFoundError: Failed to execute 'cancelWatchAvailability' on 'RemotePlayback': A callback with the given id is not found.
+remote_disabled	[\"<video disableremoteplayback=\\\"\\\"></video>\",\"InvalidStateError: Failed to execute 'watchAvailability' on 'RemotePlayback': disableRemotePlayback attribute is present.\",\"InvalidStateError: Failed to execute 'prompt' on 'RemotePlayback': disableRemotePlayback attribute is present.\"]
+controls_list	[\"nofullscreen noremoteplayback\",true,true,false,\"nofullscreen noremoteplayback\"]
+pip	[true,null,false,null]
+pip_request	InvalidStateError: Failed to execute 'requestPictureInPicture' on 'HTMLVideoElement': Metadata for the video element are not loaded yet.
+pip_exit	InvalidStateError: Failed to execute 'exitPictureInPicture' on 'Document': There is no Picture-in-Picture element in this document.
+pip_disabled	[\"<video disablepictureinpicture=\\\"\\\"></video>\",\"InvalidStateError: Failed to execute 'requestPictureInPicture' on 'HTMLVideoElement': Metadata for the video element are not loaded yet.\"]
+stream	[\"[object MediaStream]\",false,36,[],[],null,true,null]
+src_object	[true,3,0,\"\"]
+src_object_bad	TypeError: Failed to set the 'srcObject' property on 'HTMLMediaElement': The provided value is not of type '(MediaSourceHandle or MediaStream)'.
+src_object_null	null
+capture	[true,1,\"[object CanvasCaptureMediaStreamTrack]\",\"video\",true,false,\"live\",\"\",true,\"ended\",false]
+capture_video	[\"[object MediaStream]\",0,false]
+devices	[\"[object MediaDevices]\",true,[],36,null]
+user_media	NotFoundError: Requested device not found
+user_audio	NotFoundError: Requested device not found
+user_nothing	TypeError: Failed to execute 'getUserMedia' on 'MediaDevices': At least one of audio and video must be requested
+session	[\"[object MediaSession]\",true,\"none\",null,[\"metadata\",\"playbackState\",\"setActionHandler\",\"setCameraActive\",\"setMicrophoneActive\",\"setPositionState\"]]
+session_state	playing
+session_action	[null,null]
+session_action_bad	TypeError: Failed to execute 'setActionHandler' on 'MediaSession': The provided value 'dance' is not a valid enum value of type MediaSessionAction.
+session_position	[null,null]
+session_position_0	TypeError: Failed to execute 'setPositionState' on 'MediaSession': The duration must be provided.
+session_position_1	TypeError: Failed to execute 'setPositionState' on 'MediaSession': The provided duration cannot be less than zero.
+session_position_2	TypeError: Failed to execute 'setPositionState' on 'MediaSession': The provided position cannot be greater than the duration.
+session_position_3	TypeError: Failed to execute 'setPositionState' on 'MediaSession': The provided position cannot be less than zero.
+session_position_4	TypeError: Failed to execute 'setPositionState' on 'MediaSession': The provided playbackRate cannot be equal to zero.
+metadata	[true,\"T\",\"A\",\"5\",[{\"sizes\":\"1x1\",\"src\":\"http://localhost:5200/a.png\",\"type\":\"image/png\"}],true,[\"title\",\"artist\",\"album\",\"artwork\",\"chapterInfo\"]]
+metadata_empty	[\"\",\"\",\"\",[]]
+metadata_bad	TypeError: Failed to construct 'MediaMetadata': Failed to read the 'artwork' property from 'MediaMetadataInit': Failed to read the 'src' property from 'MediaImage': Required member is undefined.
+metadata_bad_src	TypeError: Failed to construct 'MediaMetadata': 'http://' can't be resolved to a valid URL.
+metadata_set_bad	TypeError: Failed to set the 'metadata' property on 'MediaSession': Failed to convert value to 'MediaMetadata'.
+capabilities	[true,true,false,[\"keySystemAccess\",\"powerEfficient\",\"smooth\",\"supported\"]]
+capabilities_mp4	[true,true,false]
+capabilities_bad	TypeError: Failed to execute 'decodingInfo' on 'MediaCapabilities': The configuration dictionary has neither |video| nor |audio| specified and needs at least one of them.
+orphan	[\"number\",null]
+frame	[\"number\",[\"expectedDisplayTime\",\"height\",\"mediaTime\",\"presentationTime\",\"presentedFrames\",\"processingDuration\",\"width\"],64,48,true,true]
+frame_once	no other
+frame_seek	[true,true,0.5]
+frame_play	true
+frame_cancel	0
+film_counts	[true,0,true,true,true]
+film_pip	[\"[object PictureInPictureWindow]\",true,true,null,\"[object PictureInPictureEvent]\",true,true,true,\"[object PictureInPictureEvent]\",null,0]
+film_pip_disabled	InvalidStateError: Failed to execute 'requestPictureInPicture' on 'HTMLVideoElement': \"disablePictureInPicture\" attribute is present.
+film_stream	[true,[[\"audio\",\"live\",false,true],[\"video\",\"live\",false,true]]]

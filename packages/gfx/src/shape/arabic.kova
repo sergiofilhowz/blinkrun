@@ -1,0 +1,97 @@
+import gfx::ucd
+
+const NO_ACTION: u8 = 7
+
+// One step of the joining automaton: what the previous letter becomes, what this one is for now,
+// the next state.
+struct JoinStep {
+    previous: u8,
+    current: u8,
+    next: u8,
+}
+
+const ISOL: u8 = 0
+const FINA: u8 = 1
+const MEDI: u8 = 4
+const INIT: u8 = 6
+
+fn step(previous: u8, current: u8, next: u8) JoinStep {
+    return JoinStep{ previous: previous, current: current, next: next }
+}
+
+// HarfBuzz's table for the letters of Arabic; columns: joins nothing, left, right, both.
+fn join_step(state: u8, column: u32) JoinStep {
+    match state {
+        // Nothing before that joins.
+        0 => {
+            match column {
+                0 => return step(NO_ACTION, NO_ACTION, 0)
+                2 => return step(NO_ACTION, ISOL, 1)
+                _ => return step(NO_ACTION, ISOL, 2)
+            }
+        }
+        // The one before joins right only, isolated.
+        1 => {
+            match column {
+                0 => return step(NO_ACTION, NO_ACTION, 0)
+                2 => return step(NO_ACTION, ISOL, 1)
+                _ => return step(NO_ACTION, ISOL, 2)
+            }
+        }
+        // It can join this one: isolated so far.
+        2 => {
+            match column {
+                0 => return step(NO_ACTION, NO_ACTION, 0)
+                1 => return step(NO_ACTION, ISOL, 2)
+                2 => return step(INIT, FINA, 1)
+                _ => return step(INIT, FINA, 3)
+            }
+        }
+        // It can join this one: final so far.
+        _ => {
+            match column {
+                0 => return step(NO_ACTION, NO_ACTION, 0)
+                1 => return step(NO_ACTION, ISOL, 2)
+                2 => return step(MEDI, FINA, 1)
+                _ => return step(MEDI, FINA, 3)
+            }
+        }
+    }
+}
+
+// Gives each letter the feature of its position in the word.
+fn (buf: mut Buffer)->join_letters() {
+    var state: u8 = 0
+    var previous: usize = NOT_APPLIED
+    for i in 0..<buf.info.len() {
+        buf.info[i].class = NO_ACTION
+        let properties: u32 = ucd::properties(buf.info[i].code)
+        let kind: u32 = ucd::joining_type(properties)
+        if kind == ucd::JOIN_TRANSPARENT || (kind == 0 && ucd::is_nonspacing_mark(properties)) {
+            continue
+        }
+        let column: u32
+        if kind == ucd::JOINS_LEFT {
+            column = 1
+        } else if kind == ucd::JOINS_RIGHT {
+            column = 2
+        } else if kind == ucd::JOINS_BOTH || kind == ucd::JOIN_CAUSING {
+            column = 3
+        } else {
+            column = 0
+        }
+        let s: JoinStep = join_step(state, column)
+        if s.previous != NO_ACTION && previous != NOT_APPLIED {
+            buf.info[previous].class = s.previous
+            buf->mark_unsafe(previous, i + 1)
+        }
+        buf.info[i].class = s.current
+        previous = i
+        state = s.next
+    }
+    for i in mut buf.info {
+        if i.class < NO_ACTION {
+            i.mask |= u32(2) << u32(i.class)
+        }
+    }
+}

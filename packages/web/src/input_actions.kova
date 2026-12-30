@@ -1,0 +1,181 @@
+import jsvm
+
+// What a test does to an element without mouse or keys, as Playwright's page script does it with
+// the element's own members: they go past whatever a library put in place of these.
+
+enum ElementAct {
+    Focus,
+    Blur,
+    SelectAll,
+    Value {
+        text: String,
+    },
+    Checked {
+        on: bool,
+    },
+    Selected {
+        on: bool,
+    },
+    Files {
+        files: List<FileData>,
+        // With the events of a choice in the chooser.
+        by_user: bool,
+    },
+    Dispatch {
+        kind: String,
+        flags: EventFlags,
+    },
+}
+
+pub fn (t: mut Tab)->focus(frame: u32, node: u32) {
+    t->act_on(frame, node, ElementAct.Focus)
+}
+
+pub fn (t: mut Tab)->blur(frame: u32, node: u32) {
+    t->act_on(frame, node, ElementAct.Blur)
+}
+
+// Selects all text of a field, or all that an element holds.
+pub fn (t: mut Tab)->select_all_in(frame: u32, node: u32) {
+    t->act_on(frame, node, ElementAct.SelectAll)
+}
+
+// Sets the value of a control past any `value` property that a library put on the element. No
+// events.
+pub fn (t: mut Tab)->set_value(frame: u32, node: u32, text: String) {
+    t->act_on(frame, node, ElementAct.Value{ text: text.clone() })
+}
+
+pub fn (t: mut Tab)->set_checked(frame: u32, node: u32, on: bool) {
+    t->act_on(frame, node, ElementAct.Checked{ on: on })
+}
+
+pub fn (t: mut Tab)->set_selected(frame: u32, node: u32, on: bool) {
+    t->act_on(frame, node, ElementAct.Selected{ on: on })
+}
+
+// Chooses files, with the events a user's choice makes.
+pub fn (t: mut Tab)->set_files(frame: u32, node: u32, files: own List<FileData>) {
+    t->act_on(frame, node, ElementAct.Files{ files: files, by_user: true })
+}
+
+// Puts files into a file input as a script does that sets `files`, without events.
+pub fn (t: mut Tab)->place_files(frame: u32, node: u32, files: own List<FileData>) {
+    t->act_on(frame, node, ElementAct.Files{ files: files, by_user: false })
+}
+
+// An untrusted `Event`; false when it was canceled.
+pub fn (t: mut Tab)->dispatch(frame: u32, node: u32, kind: String, flags: EventFlags) bool {
+    return t->act_on(frame, node, ElementAct.Dispatch{ kind: kind.clone(), flags: flags })
+}
+
+fn (t: mut Tab)->act_on(frame: u32, node: u32, act: ElementAct) bool {
+    if !t->enter(frame) {
+        return true
+    }
+    let went: bool
+    let tab: ?mut Tab = mut t->frame_tab_mut(frame)
+    if tab != null && node != 0 {
+        went = tab.page->act_on_element(mut tab.vm, node, act)
+        tab.page->after_task(mut tab.vm)
+    } else {
+        went = true
+    }
+    t->leave(frame)
+    t.page->hear_from_all(mut t.vm)
+    return went
+}
+
+// The frames around one that took the focus hear of it.
+fn (p: mut Page)->hear_from_all(vm: mut jsvm::Vm) {
+    for frame in p.child_frames() {
+        let at: ?usize = p.child_of_frame(frame)
+        if at != null {
+            p->dive(mut vm, at)
+            p->hear_from_all(mut vm)
+            p->rise_after_turn(mut vm)
+        }
+    }
+}
+
+fn (p: mut Page)->act_on_element(vm: mut jsvm::Vm, node: u32, act: ElementAct) bool {
+    match act {
+        ElementAct.Focus => {
+            let now: u32 = p.focused()
+            if now != 0 && now != node && p.is_richly_editable(node) {
+                // Playwright does so, for Firefox's sake: the `relatedTarget`s are null then.
+                p->html_or_svg_element_blur(mut vm, now)
+            }
+            p->focus_node(mut vm, node, focus_by_script())
+        }
+        ElementAct.Blur => p->html_or_svg_element_blur(mut vm, node)
+        ElementAct.SelectAll => {
+            if p.is_input(node) || p.is_text_area(node) {
+                p->html_input_element_select(mut vm, node)
+            } else {
+                let end = Position{ node: node, offset: p.dom.child_count(node) }
+                p->select(Position{ node: node, offset: 0 }, end)
+            }
+        }
+        ElementAct.Value => {
+            if p.is_select(node) {
+                p->set_html_select_element_value(node, act.text)
+            } else if p.is_text_area(node) {
+                p->set_html_text_area_element_value(node, act.text)
+            } else if p.is_input(node) && p.input_kind(node) != InputKind.File {
+                let done: !jsvm::Thrown = p->set_html_input_element_value(mut vm, node, act.text, 0)
+                if done.error != null {}
+            }
+        }
+        ElementAct.Checked => {
+            if p.is_input(node) {
+                p->set_html_input_element_checked(node, act.on)
+            }
+        }
+        ElementAct.Selected => {
+            if p.is_option(node) {
+                p->set_html_option_element_selected(node, act.on)
+            }
+        }
+        ElementAct.Files => p->choose_files(mut vm, node, act.files, act.by_user)
+        ElementAct.Dispatch => {
+            let name: u32 = p.dom.atoms->intern(act.kind)
+            let event: u32 = p->make_event(CLASS_EVENT, name, act.flags)
+            return p->dispatch(mut vm, event, Target.node(node))
+        }
+    }
+    return true
+}
+
+// A choice of files: a user's in the chooser, or a script's.
+fn (p: mut Page)->choose_files(vm: mut jsvm::Vm, node: u32, files: []FileData, by_user: bool) {
+    if !p.is_input(node) || p.input_kind(node) != InputKind.File {
+        return
+    }
+    let is_same: bool = p.are_chosen(vm, node, files)
+    let array: jsvm::Value = vm->array([])
+    let held: u32 = p->keep_value(array)
+    var chosen = List<jsvm::Value>.new()
+    for i, file in files {
+        let made: jsvm::Value = p->make_file(mut vm, file)
+        vm->define(array, vm->key("${i}"), made, jsvm::PLAIN)
+        chosen->push(made)
+    }
+    p->put_files(vm, node, own chosen)
+    p->release_value(held)
+    if !by_user {
+        return
+    }
+    if is_same {
+        p->fire(mut vm, Target.node(node), CLASS_EVENT, p.input.names.cancel, EVENT_BUBBLES)
+        return
+    }
+    p->fire(
+        mut vm,
+        Target.node(node),
+        CLASS_EVENT,
+        p.input.names.input,
+        EventFlags{ bubbles: true, cancelable: false, composed: true },
+    )
+    p->fire(mut vm, Target.node(node), CLASS_EVENT, p.names.change, EVENT_BUBBLES)
+}

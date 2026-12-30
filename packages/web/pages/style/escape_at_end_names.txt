@@ -1,0 +1,21 @@
+#a\\	1
+.b\\	1
+.\\	1
+[id=\"a\\	0
+[id=a\\	1
+[id=\"a\\�\"]	1
+\\	0
+#\\	0
+:is(.b\\	1
+#a\\\n	SyntaxError
+#a\\ 	0
+animation-name a\\	animation-name: a�;
+animation-name \\	animation-name: �;
+background-image url(a\\	background-image: url(\"a�\");
+font-family \"a\\	font-family: a;
+width 1\\	
+width 1p\\	
+content \"\\	content: \"\";
+color red\\	
+color re\\64	color: red;
+color re\\64 	color: red;

@@ -1,0 +1,53 @@
+import std::utf8
+
+// The names a family goes by: the typographic one, the one of four styles and their translations,
+// each once.
+pub fn (f: Face).family_names() List<String> {
+    let b: []u8 = f.bytes()
+    var found = List<String>.new()
+    let count: usize = usize(be16(b, f.names.at + 2))
+    let texts: usize = f.names.at + usize(be16(b, f.names.at + 4))
+    for wanted in [_]u32([16, 1]) {
+        for i in 0..<count {
+            let at: usize = f.names.at + 6 + i * 12
+            if be16(b, at + 6) != wanted {
+                continue
+            }
+            let start: usize = texts + usize(be16(b, at + 10))
+            let len: usize = usize(be16(b, at + 8))
+            if start + len > b.len() {
+                continue
+            }
+            let name: String = read_name(b[start..<(start + len)], be16(b, at))
+            if name.len() > 0 && !found.contains(name) {
+                found->push(own name)
+            }
+        }
+    }
+    return found
+}
+
+// Platform 1 is Mac Roman, which is ASCII for the names that matter; the others are UTF-16.
+fn read_name(bytes: []u8, platform: u32) String {
+    var out = ""
+    if platform == 1 {
+        for b in bytes {
+            if b >= 0x80 {
+                return ""
+            }
+            out->push(b)
+        }
+        return out
+    }
+    var i: usize = 0
+    for i + 1 < bytes.len() {
+        var c: u32 = be16(bytes, i)
+        i += 2
+        if c >= 0xD800 && c < 0xDC00 && i + 1 < bytes.len() {
+            c = 0x10000 + ((c - 0xD800) << 10) + (be16(bytes, i) & 0x3FF)
+            i += 2
+        }
+        utf8::push(mut out, c)
+    }
+    return out
+}

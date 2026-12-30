@@ -1,0 +1,181 @@
+import net::headers
+import net::url
+import std::testing
+
+fn address(text: String) url::Url {
+    let u: ?url::Url = url::Url.parse(text, null)
+    if u == null {
+        panic("bad URL")
+    }
+    return u.clone()
+}
+
+fn names(h: headers::Headers) String {
+    var out = ""
+    for i in 0..<h.len() {
+        if i > 0 {
+            out->append(" ")
+        }
+        out->append(h.name(i))
+    }
+    return out
+}
+
+// The orders are Chromium 145's own, from `tools/check_fetch.py`.
+test "a page and what it fetches" {
+    let who: Identity = Identity.headless()
+    let nothing = Extras{ headers: headers::Headers.new(), .. }
+    let page = Ask{
+        url: address("https://a.test/"),
+        origin: null,
+        headers: headers::Headers.new(),
+        mode: Mode.Navigate,
+        destination: Destination.Document,
+        credentials: Credentials.Include,
+        by_user: true,
+        ..
+    }
+    let out: headers::Headers = page.headers_for(page.first_hop(), who, nothing)
+    testing::expect(out.get("sec-fetch-site") == "none" && out.get("sec-fetch-user") == "?1")
+    testing::expect(out.get("upgrade-insecure-requests") == "1" && !out.has("referer"))
+
+    let call = Ask{
+        url: address("https://b.test/x"),
+        origin: address("https://a.test").origin(),
+        headers: headers::Headers.new(),
+        mode: Mode.Cors,
+        referrer: address("https://a.test/dir/page?q#f"),
+        ..
+    }
+    let sent: headers::Headers = call.headers_for(call.first_hop(), who, nothing)
+    testing::expect(
+        sent.get("origin") == "https://a.test" && sent.get("referer") == "https://a.test/",
+    )
+    testing::expect(
+        sent.get("sec-fetch-site") == "cross-site" && sent.get("sec-fetch-mode") == "cors",
+    )
+    var plain: Ask = call.clone()
+    plain.url = address("http://b.test/x")
+    let bare: headers::Headers = plain.headers_for(plain.first_hop(), who, nothing)
+    testing::expect(!bare.has("sec-ch-ua") && bare.get("accept-encoding") == "gzip, deflate")
+}
+
+test "a preload of a service worker says so, behind Accept" {
+    let who = Identity.headless()
+    let nothing = Extras{ headers: headers::Headers.new(), .. }
+    var page = Ask{
+        url: address("https://a.test/"),
+        origin: address("https://a.test").origin(),
+        headers: headers::Headers.new(),
+        mode: Mode.Navigate,
+        destination: Destination.Iframe,
+        credentials: Credentials.Include,
+        ..
+    }
+    let plain: headers::Headers = page.headers_for(page.first_hop(), who, nothing)
+    page.headers->add("Service-Worker-Navigation-Preload", "hello")
+    // Any other that the asker set stays out of a navigation.
+    page.headers->add("X-Own", "1")
+    let sent: headers::Headers = page.headers_for(page.first_hop(), who, nothing)
+    // Where Chromium's own request has it; nothing else changes.
+    testing::expect(
+        names(sent)
+        == names(plain).replace_all(
+            " Accept Sec-Fetch-Site",
+            " Accept Service-Worker-Navigation-Preload Sec-Fetch-Site",
+        ),
+    )
+    testing::expect(sent.len() == plain.len() + 1)
+    testing::expect(sent.get("service-worker-navigation-preload") == "hello")
+    for i in 0..<plain.len() {
+        testing::expect(sent.get(plain.name(i)) == plain.value(i))
+    }
+}
+
+// Measured in Chromium 1208, whose workers and service workers say less than its documents.
+test "what workers ask for" {
+    let who = Identity.headless()
+    let nothing = Extras{ headers: headers::Headers.new(), .. }
+    let bare = Ask{
+        url: address("https://a.test/x"),
+        origin: address("https://a.test").origin(),
+        headers: headers::Headers.new(),
+        referrer: address("https://a.test/w.js"),
+        in_worker: true,
+        ..
+    }
+    let rest = "Sec-Fetch-Site Sec-Fetch-Mode Sec-Fetch-Dest Referer"
+    var script: Ask = bare.clone()
+    script.mode = Mode.SameOrigin
+    script.destination = Destination.ServiceWorker
+    script.cache = CacheMode.NoCache
+    let first: headers::Headers = script.headers_for(script.first_hop(), who, nothing)
+    testing::expect(
+        names(first) == "Cache-Control Accept Service-Worker ${rest} User-Agent Accept-Encoding",
+    )
+    testing::expect(first.get("service-worker") == "script")
+    script.destination = Destination.Worker
+    script.cache = CacheMode.Default
+    testing::expect(
+        names(script.headers_for(script.first_hop(), who, nothing))
+        == "Accept Accept-Language ${rest} User-Agent Accept-Encoding",
+    )
+    script.mode = Mode.Cors
+    testing::expect(
+        names(script.headers_for(script.first_hop(), who, nothing))
+        == "User-Agent Origin Accept ${rest} Accept-Encoding",
+    )
+
+    var put: Ask = bare.clone()
+    put.mode = Mode.Cors
+    put.method = "PUT"
+    put.has_body = true
+    put.headers->add("X-Own", "1")
+    put.headers->add("Content-Type", "application/json")
+    testing::expect(
+        names(put.headers_for(put.first_hop(), who, nothing))
+        == "User-Agent Content-Type X-Own Accept Origin ${rest} Accept-Encoding",
+    )
+    var part: Ask = bare.clone()
+    part.mode = Mode.Cors
+    part.headers->add("Range", "bytes=0-1")
+    part.headers->add("If-None-Match", "\"a\"")
+    part.headers->add("Accept", "text/a")
+    let sent: headers::Headers = part.headers_for(part.first_hop(), who, nothing)
+    testing::expect(names(sent) == "Accept User-Agent Range If-None-Match ${rest} Accept-Encoding")
+    testing::expect(sent.get("accept-encoding") == "identity")
+}
+
+test "referrers" {
+    let from: url::Url = address("https://u:p@a.test/dir/page?q=1#f")
+    let same: url::Url = address("https://a.test/")
+    let other: url::Url = address("https://b.test/")
+    let plain: url::Url = address("http://a.test/")
+    let whole: String = "https://a.test/dir/page?q=1"
+    testing::expect(Policy.StrictOriginWhenCrossOrigin.referrer(from, same) == whole)
+    testing::expect(Policy.StrictOriginWhenCrossOrigin.referrer(from, other) == "https://a.test/")
+    testing::expect(Policy.StrictOriginWhenCrossOrigin.referrer(from, plain) == "")
+    testing::expect(Policy.UnsafeUrl.referrer(from, plain) == whole)
+    testing::expect(
+        Policy.SameOrigin.referrer(from, other) == ""
+        && Policy.NoReferrer.referrer(from, same) == "",
+    )
+    testing::expect(Policy.from_header("bogus, no-referrer, nonsense") == Policy.NoReferrer)
+}
+
+test "a WebSocket's handshake" {
+    let out: headers::Headers = socket_headers(
+        address("ws://localhost:81/s"),
+        address("http://localhost").origin(),
+        ["a", "b"],
+        Identity.headless(),
+        Extras{ cookies: "c=1", headers: headers::Headers.new(), .. },
+    )
+    testing::expect(
+        names(out)
+        == "Host Connection Pragma Cache-Control User-Agent Upgrade Origin Sec-WebSocket-Version Accept-Encoding Cookie Sec-WebSocket-Key Sec-WebSocket-Extensions Sec-WebSocket-Protocol",
+    )
+    testing::expect(
+        out.get("host") == "localhost:81" && out.get("sec-websocket-protocol") == "a, b",
+    )
+}

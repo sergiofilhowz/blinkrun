@@ -1,0 +1,143 @@
+import css
+import jsvm
+import layout
+
+// While the user draws a selection near the edge of what scrolls, that goes on scrolling, a step a
+// frame, and the selection follows: `AutoscrollController`.
+
+// So near to an edge the mouse counts as this far beyond it.
+const BELT: f64 = 20.0
+
+// Called when the mouse has moved: the first scroller around where something was selected stays the
+// one of this press.
+fn (p: mut Page)->draw_near_edge(node: u32) {
+    if p.input.picking.may_scroll {
+        let it: ?PlaceRange = p.chosen_range()
+        if it == null || it.is_empty() {
+            return
+        }
+        p.input.picking.may_scroll = false
+        p->ensure_layout()
+        p.input.picking.scroller = p.user_scroller(node)
+    }
+    if p.input.picking.scroller != 0 {
+        p.frames.wanted = true
+    }
+}
+
+// The nearest scroller around a node that a user can move. What is fixed to the window has none
+// around it.
+fn (p: Page).user_scroller(node: u32) u32 {
+    var at: u32 = node
+    for at != 0 {
+        if p.has_way(at) {
+            return at
+        }
+        if at == p.document {
+            return 0
+        }
+        let b: layout::BoxId = p.own_box(at)
+        if b != 0 && p.box_style(b).position == css::Position.Fixed {
+            return 0
+        }
+        at = p.event_parent(at)
+        if at != 0 && at == p.dom.document_element(p.document) {
+            at = p.document
+        }
+    }
+    return 0
+}
+
+fn (p: Page).has_way(node: u32) bool {
+    let none = Point{ x: 0.0, y: 0.0 }
+    return (
+        p.way_open(node, Point{ x: 1.0, y: 1.0 }) != none
+        || p.way_open(node, Point{ x: -1.0, y: -1.0 }) != none
+    )
+}
+
+// The frame's part.
+fn (p: mut Page)->run_autoscroll(vm: mut jsvm::Vm) {
+    let of: u32 = p.input.picking.scroller
+    if of == 0 {
+        return
+    }
+    if !p.input.mouse.is_pressed || !p.input.picking.may_start || !p.dom.node(of).connected {
+        p.input.picking.scroller = 0
+        return
+    }
+    p->ensure_layout()
+    let at: Point = p.input.mouse.at
+    if p.input.picking.has_scrolled {
+        let node: u32 = p.pointed(at)
+        if node != 0 {
+            p->drag_selection(mut vm, node, at)
+        }
+    }
+    let b: layout::BoxId = p.scroller_box(of)
+    if b == 0 {
+        return
+    }
+    let edges: Rect = p.port_of(b)
+    let target = Rect{
+        x: at.x + beyond(at.x, edges.x, edges.width),
+        y: at.y + beyond(at.y, edges.y, edges.height),
+        width: 1.0,
+        height: 1.0,
+    }
+    p.input.picking.has_scrolled = p->scroll_for_user(b, target)
+    if p.input.picking.has_scrolled {
+        p.frames.wanted = true
+    }
+}
+
+fn beyond(at: f64, start: f64, size: f64) f64 {
+    if at < start + BELT {
+        return -BELT
+    }
+    if at > start + size - BELT {
+        return BELT
+    }
+    return 0.0
+}
+
+// Brings something in the window into a scroller and into those around it, as far as a user could
+// scroll them.
+fn (p: mut Page)->scroll_for_user(first: layout::BoxId, there: Rect) bool {
+    var target: Rect = there
+    var has_moved: bool = false
+    var b: layout::BoxId = first
+    for b != 0 {
+        let is_root: bool = b == p.view.boxes.tree.root
+        if is_root || p.box_style(b).scroll_container {
+            let node: u32
+            if is_root {
+                node = p.document
+            } else {
+                node = p.view.boxes.tree.boxes[usize(b)].node
+            }
+            let port: Rect = p.port_of(b)
+            let ask = Point{
+                x: way_into(target.x, target.width, port.x, port.width, ScrollPlace.Nearest),
+                y: way_into(target.y, target.height, port.y, port.height, ScrollPlace.Nearest),
+            }
+            let way: Point = p.way_open(node, ask)
+            let before: Point = p.scroll_offset(node)
+            if p->put_scroll(node, Point{ x: before.x + way.x, y: before.y + way.y }) {
+                let after: Point = p.scroll_offset(node)
+                target.x -= after.x - before.x
+                target.y -= after.y - before.y
+                has_moved = true
+            }
+        }
+        if is_root {
+            break
+        }
+        let up: layout::BoxId = p.geometry(b).container
+        if p.box_style(b).position == css::Position.Fixed && up == p.view.boxes.tree.root {
+            break
+        }
+        b = up
+    }
+    return has_moved
+}

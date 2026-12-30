@@ -1,0 +1,186 @@
+import gfx::raster
+import std::math
+import std::testing
+
+// What a page with a white ground shows of filters in a layer that covers all of it.
+fn on_white(m: raster::Matrix, filters: own List<Filter>) Painter {
+    var p = Painter.new(400, 300)
+    let all: raster::Rect = area(0.0, 0.0, 400.0, 300.0)
+    p->fill_rect(all, ink(0xFFFFFF, 1.0))
+    p->transform(m)
+    p->begin_layer(area(0.0, 0.0, 1.0, 1.0), LayerOptions{ filters: own filters, .. })
+    p->restore()
+    return p
+}
+
+fn (p: Painter).expect_near(x: usize, y: usize, wanted: []u32) {
+    for i in 0..<wanted.len() {
+        let c: u32 = wanted[i]
+        let bytes: u32 = 0xFF000000 | ((c & 255) << 16) | (c & 0xFF00) | (c >> 16)
+        testing::expect(distance(p.target.pixels[y * usize(p.target.width) + x + i], bytes) <= 1)
+    }
+}
+
+// All numbers here are of screenshots of `feTurbulence` in Chromium.
+test "noise counts from the user space and ends with its region" {
+    var filters = List<Filter>.new()
+    filters->push(
+        Filter.Noise{
+            x: 0.053,
+            y: 0.053,
+            octaves: 2,
+            seed: 3.0,
+            fractal: true,
+            region: area(40.0, 30.0, 200.0, 150.0),
+            stitched: true,
+        },
+    )
+    let p: Painter = on_white(raster::Matrix{ .. }, own filters)
+    p.expect_near(236, 177, [0xC5CBD8, 0xC5CCD4, 0xC7CDD1, 0xC8CECF, 0xFFFFFF, 0xFFFFFF])
+}
+
+test "turbulence moves with its matrix" {
+    var filters = List<Filter>.new()
+    filters->push(
+        Filter.Noise{
+            x: 0.05,
+            y: 0.02,
+            octaves: 3,
+            seed: 3.0,
+            fractal: false,
+            region: area(0.0, 0.0, 200.0, 150.0),
+            stitched: false,
+        },
+    )
+    let p: Painter = on_white(raster::Matrix{ e: 40.0, f: 30.0, .. }, own filters)
+    p.expect_near(120, 80, [0xE5E5E3, 0xDBD9D6, 0xD4D4CD, 0xCED4CB, 0xD0D7CB, 0xD6DCD1])
+}
+
+test "noise counts in linear light" {
+    var filters = List<Filter>.new()
+    filters->push(
+        Filter.Noise{
+            x: 0.05,
+            y: 0.05,
+            octaves: 2,
+            seed: 3.0,
+            fractal: true,
+            region: area(0.0, 0.0, 260.0, 200.0),
+            stitched: false,
+        },
+    )
+    filters->push(Filter.FromLinear)
+    let p: Painter = on_white(raster::Matrix{ .. }, own filters)
+    p.expect_near(100, 50, [0xDDD7E1, 0xDBD9E2, 0xDADBE3, 0xDADCE4, 0xDCDEE4, 0xDEE0E5])
+}
+
+// Sides within a px take all of it.
+test "a region goes out to whole px" {
+    var filters = List<Filter>.new()
+    filters->push(
+        Filter.Noise{
+            x: 0.05,
+            y: 0.05,
+            octaves: 1,
+            seed: 0.0,
+            fractal: true,
+            region: area(10.3, 10.6, 50.7, 30.5),
+            stitched: false,
+        },
+    )
+    let p: Painter = on_white(raster::Matrix{ .. }, own filters)
+    p.expect_near(9, 20, [0xFFFFFF])
+    p.expect_near(10, 10, [0xDAC6DB])
+    p.expect_near(60, 41, [0xBFBBB7, 0xFFFFFF])
+    p.expect_near(60, 42, [0xFFFFFF])
+}
+
+fn made_by(x: f32, y: f32, octaves: u32, fractal: bool) u32 {
+    var s = Surface.new(4, 4)
+    let noise: Noise = Noise.new(x, y, octaves, 1.0, fractal, null)
+    s->fill_with_noise(noise, raster::Matrix{ .. }, area(0.0, 0.0, 4.0, 4.0), 0, 0)
+    return s.pixels[5]
+}
+
+test "noise of nothing" {
+    // Half transparent grey, premultiplied.
+    testing::expect(made_by(0.3, 0.3, 0, true) == 0x80404040)
+    testing::expect(made_by(0.3, 0.3, 0, false) == 0)
+    testing::expect(made_by(0.3, -0.3, 2, true) == 0x80404040)
+    testing::expect(made_by(math::sqrt(-1.0), 0.3, 2, true) == 0x80404040)
+    testing::expect(made_by(0.3, 0.3, 9, false) == made_by(0.3, 0.3, 200, false))
+    testing::expect(made_by(1.0e30, 0.3, 2, true) != 0)
+}
+
+test "noise under matrices that lead nowhere" {
+    for m in [
+        raster::Matrix{ a: 0.8, b: 0.6, c: -0.6, d: 0.8, e: -300.0, f: 70.0 },
+        raster::Matrix{ a: 1.0e-30, d: 1.0e-30, .. },
+        raster::Matrix{ a: 1.0e-19, b: 1.0e-19, c: -1.0e-19, d: 1.0e-19, .. },
+        raster::Matrix{ a: 1.0e30, d: 1.0e30, .. },
+        raster::Matrix{ a: math::sqrt(-1.0), .. },
+        raster::Matrix{ a: 0.0, d: 0.0, .. },
+    ] {
+        for frequency in [_]f32([0.0, 0.1, 1.0e9]) {
+            var s = Surface.new(8, 8)
+            let noise: Noise = Noise.new(frequency, frequency, 9, 1.0e30, true, [3.0e9, 0.5])
+            s->fill_with_noise(noise, m, area(-1.0e6, -1.0e6, 2.0e6, 2.0e6), -500, 3)
+        }
+    }
+}
+
+fn sloped(slope: f32, intercept: f32) [256]u8 {
+    var out: [256]u8 = [256]u8.filled(0)
+    for i in 0..<256 {
+        out[i] = u8(math::clamp(slope * f32(i) + 255.0 * intercept, 0.0, 255.0))
+    }
+    return out
+}
+
+// The numbers are of a screenshot of `feComponentTransfer`.
+test "tables work on colours without their alpha" {
+    var p = Painter.new(30, 4)
+    let all: raster::Rect = area(0.0, 0.0, 30.0, 4.0)
+    p->fill_rect(all, ink(0xFFFFFF, 1.0))
+    var filters = List<Filter>.new()
+    filters->push(
+        Filter.Table{
+            r: sloped(0.5, 0.0),
+            g: sloped(1.5, 0.1),
+            b: sloped(-1.0, 1.0),
+            a: sloped(0.5, 0.25),
+        },
+    )
+    p->clip_rect(area(0.0, 0.0, 20.0, 4.0), true)
+    p->begin_layer(all, LayerOptions{ filters: own filters, .. })
+    p->fill_rect(area(0.0, 0.0, 10.0, 4.0), ink(0x6563C8, 1.0))
+    p->fill_rect(area(10.0, 0.0, 10.0, 4.0), ink(0xFF001F, 0.4))
+    p->restore()
+    p.expect_near(5, 2, [0x65C269])
+    p.expect_near(15, 2, [0xC698F2])
+    p.expect_near(25, 2, [0xFFFFFF])
+}
+
+// Skia rounds these four the other way than the curves on paper.
+test "bytes to linear light and back" {
+    var there = Surface.new(4, 1)
+    var back = Surface.new(4, 1)
+    let sent: [4]u32 = [220, 243, 110, 120]
+    for i in 0..<usize(4) {
+        there.pixels[i] = 0xFF000000 | sent[i]
+        back.pixels[i] = 0xFF000000 | sent[i]
+    }
+    there->recolored([Recolor.ToLight])
+    back->recolored([Recolor.FromLight])
+    testing::expect((there.pixels[0] & 255) == 182)
+    testing::expect((there.pixels[1] & 255) == 228)
+    testing::expect((back.pixels[2] & 255) == 176)
+    testing::expect((back.pixels[3] & 255) == 183)
+    for i in 0..<u32(256) {
+        var s = Surface.new(1, 1)
+        s.pixels[0] = 0xFF000000 | (i << 8)
+        // Without rounding between them they undo each other.
+        s->recolored([Recolor.ToLight, Recolor.FromLight])
+        testing::expect(s.pixels[0] == (0xFF000000 | (i << 8)))
+    }
+}

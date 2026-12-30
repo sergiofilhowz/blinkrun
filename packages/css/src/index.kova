@@ -1,0 +1,801 @@
+import dom
+import std
+
+// The rules of a tree's sheets, by what the last compound of each selector asks for: an element
+// looks only at the rules of its own id, classes, attributes and tag, and at those that ask for
+// none of them.
+
+// A complex selector of a style rule.
+struct IndexedRule {
+    // `Selectors.items` and `Sheets.rules`
+    selector: u32,
+    rule: u32,
+    // Origin, tree and layer, then specificity and order: a greater one wins.
+    high: u32,
+    low: u64,
+    pseudo: PseudoElement,
+    // The place in the index says all: there is nothing left to compare.
+    simple: bool,
+    // Its pseudo-element is asked for states of its own.
+    of_states: bool,
+    // `RuleIndex.gates`: the containers and scopes around the rule, 0 for none.
+    gate: u32,
+    // Four places of the ancestor filter that must be set, twelve bits each.
+    needs: u64,
+}
+
+struct Gate {
+    // The gate outside of this one.
+    outer: u32,
+    // A rule of the kind `Container`, `Scope` or `StartingStyle`.
+    rule: u32,
+    kind: RuleKind,
+    // It or one outside of it is `@starting-style`.
+    begins: bool,
+    // It or one outside of it is `@container`.
+    asks_size: bool,
+    // It or one outside of it is `@scope`.
+    scoped: bool,
+    // `Sheet.owner`
+    owner: dom::NodeId,
+}
+
+struct Span {
+    start: u32,
+    end: u32,
+}
+
+struct RuleIndex {
+    rules: List<IndexedRule>,
+    // Spans of `rules` by atom.
+    ids: List<Span>,
+    classes: List<Span>,
+    attributes: List<Span>,
+    tags: List<Span>,
+    universal: Span,
+    // Those that apply to all elements, or to a pseudo-element of all.
+    common: List<IndexedRule>,
+    // Rules of a shadow tree for its host, for what its slots show, and for the parts of hosts
+    // inside of it.
+    host: Span,
+    slotted: Span,
+    parts: Span,
+    gates: List<Gate>,
+    // The media conditions that were asked, and the answers.
+    asked: List<u32>,
+    answers: List<bool>,
+    // Rules of other kinds that hold: `Property`, `Keyframes`, `FontFace`.
+    others: List<u32>,
+    // The names of the layers in the order they rank, the weakest first.
+    layers: List<u32>,
+    // There are rules for `::highlight()`.
+    highlights: bool,
+    // For a document in quirks mode: ids and classes are filed by their names in lowercase.
+    quirks: bool,
+}
+
+// What a rule is filed under.
+enum Key implements std::Equality {
+    Common,
+    Id,
+    Class,
+    Attribute,
+    Tag,
+    Universal,
+    Host,
+    Slotted,
+    Part,
+}
+
+struct Filed {
+    // `RuleIndex.quirks`
+    quirks: bool,
+    key: Key,
+    atom: dom::Atom,
+    rule: IndexedRule,
+}
+
+const ORIGIN_SHIFT: u32 = 28
+const TREE_SHIFT: u32 = 20
+const LAYER_MASK: u32 = 0xFFFFF
+// What no layer holds: after all of them.
+const UNLAYERED: u32 = LAYER_MASK - 1
+// The style attribute stands above that, and its important declarations above all layers.
+const INLINE_LAYER: u32 = LAYER_MASK
+
+const ORIGIN_BROWSER: u32 = 0
+const ORIGIN_USER: u32 = 1
+const ORIGIN_HINTS: u32 = 2
+const ORIGIN_AUTHOR: u32 = 3
+
+// `low`: specificity, how near the start of the scope is, and the order.
+const ORDER_BITS: u64 = 34
+const NEAR_SHIFT: u64 = 24
+const MOST_NEAR: u32 = 0x3FF
+
+struct LayerNode {
+    // `StyleTables.texts`, 0 for one without a name.
+    name: u32,
+    children: List<u32>,
+    rank: u32,
+}
+
+struct Indexing {
+    filed: List<Filed>,
+    gates: List<Gate>,
+    asked: List<u32>,
+    answers: List<bool>,
+    others: List<u32>,
+    layers: List<LayerNode>,
+    // The layer of each filed rule, ranked at the end.
+    order: u32,
+    imports: u32,
+    highlights: bool,
+    // `Sheet.owner` of the sheet at hand, also in what it imports.
+    owner: dom::NodeId,
+    // `RuleIndex.quirks`
+    quirks: bool,
+}
+
+fn RuleIndex.empty() RuleIndex {
+    let none = Span{ start: 0, end: 0 }
+    return RuleIndex{
+        rules: List<IndexedRule>.new(),
+        ids: List<Span>.new(),
+        classes: List<Span>.new(),
+        attributes: List<Span>.new(),
+        tags: List<Span>.new(),
+        universal: none,
+        common: List<IndexedRule>.new(),
+        host: none,
+        slotted: none,
+        parts: none,
+        gates: List<Gate>.new(),
+        asked: List<u32>.new(),
+        answers: List<bool>.new(),
+        others: List<u32>.new(),
+        layers: List<u32>.new(),
+        highlights: false,
+        quirks: false,
+    }
+}
+
+// Files the rules of some sheets, in their order. `environment` decides which media rules hold.
+fn (x: Sheets).index_of(
+    t: mut StyleTables,
+    sheets: List<u32>,
+    imports: Map<u32, u32>,
+    environment: Environment,
+    quirks: bool,
+) RuleIndex {
+    var made = Indexing{
+        filed: List<Filed>.new(),
+        gates: List<Gate>.new(),
+        asked: List<u32>.new(),
+        answers: List<bool>.new(),
+        others: List<u32>.new(),
+        layers: List<LayerNode>.new(),
+        order: 0,
+        imports: 0,
+        highlights: false,
+        owner: 0,
+        quirks: quirks,
+    }
+    made.gates->push(
+        Gate{
+            outer: 0,
+            rule: 0,
+            kind: RuleKind.Removed,
+            begins: false,
+            asks_size: false,
+            scoped: false,
+            owner: 0,
+        },
+    )
+    made.layers->push(LayerNode{ name: 0, children: List<u32>.new(), rank: 0 })
+    for id in sheets {
+        let sheet: Sheet = x.sheets[usize(id)]
+        if sheet.disabled || !made->media_holds(x, t, sheet.media, environment) {
+            continue
+        }
+        let origin: u32
+        match sheet.origin {
+            Origin.UserAgent => origin = ORIGIN_BROWSER
+            Origin.User => origin = ORIGIN_USER
+            Origin.Hints => origin = ORIGIN_HINTS
+            _ => origin = ORIGIN_AUTHOR
+        }
+        made.owner = sheet.owner
+        made->file_rules(x, mut t, sheet.top, imports, environment, origin, 0, 0)
+    }
+    var next: u32 = 0
+    var names = List<u32>.new()
+    made->rank_layers(0, mut next, mut names)
+    return made.finished(names)
+}
+
+fn (i: mut Indexing)->media_holds(
+    x: Sheets,
+    t: StyleTables,
+    media: u32,
+    environment: Environment,
+) bool {
+    if media == 0 {
+        return true
+    }
+    for j, asked in i.asked {
+        if asked == media {
+            return i.answers[j]
+        }
+    }
+    let answer: bool = x.conditions.media_matches(media, t, environment)
+    i.asked->push(media)
+    i.answers->push(answer)
+    return answer
+}
+
+// Files the children of a rule.
+fn (i: mut Indexing)->file_rules(
+    x: Sheets,
+    t: mut StyleTables,
+    parent: u32,
+    imports: Map<u32, u32>,
+    environment: Environment,
+    origin: u32,
+    layer: u32,
+    gate: u32,
+) {
+    for id in x.rules[usize(parent)].children {
+        let rule: Rule = x.rules[usize(id)]
+        match rule.kind {
+            RuleKind.Style => {
+                i->file_selectors(x, rule.selectors, id, origin, layer, gate)
+                if rule.children.len() > 0 {
+                    i->file_rules(x, mut t, id, imports, environment, origin, layer, gate)
+                }
+            }
+            RuleKind.Declarations => {
+                var above: u32 = rule.parent
+                for (
+                    above != 0
+                    && x.rules[usize(above)].kind != RuleKind.Style
+                    && x.rules[usize(above)].kind != RuleKind.Scope
+                ) {
+                    above = x.rules[usize(above)].parent
+                }
+                if above != 0 && x.rules[usize(above)].kind == RuleKind.Style {
+                    i->file_selectors(x, x.rules[usize(above)].selectors, id, origin, layer, gate)
+                } else if above != 0 {
+                    i->file_selectors(x, SCOPE_ITSELF, id, origin, layer, gate)
+                }
+            }
+            RuleKind.Media => {
+                if i->media_holds(x, t, rule.condition, environment) {
+                    i->file_rules(x, mut t, id, imports, environment, origin, layer, gate)
+                }
+            }
+            RuleKind.Supports => {
+                if rule.holds {
+                    i->file_rules(x, mut t, id, imports, environment, origin, layer, gate)
+                }
+            }
+            RuleKind.LayerStatement => {
+                for name in rule.names {
+                    i->layer_at(mut t, layer, name)
+                }
+            }
+            RuleKind.LayerBlock => {
+                let inner: u32 = i->layer_at(mut t, layer, rule.name)
+                i->file_rules(x, mut t, id, imports, environment, origin, inner, gate)
+            }
+            RuleKind.Container, RuleKind.Scope, RuleKind.StartingStyle => {
+                let begins: bool = (
+                    rule.kind == RuleKind.StartingStyle || i.gates[usize(gate)].begins
+                )
+                let asks_size: bool = (
+                    rule.kind == RuleKind.Container || i.gates[usize(gate)].asks_size
+                )
+                i.gates->push(
+                    Gate{
+                        outer: gate,
+                        rule: id,
+                        kind: rule.kind,
+                        begins: begins,
+                        asks_size: asks_size,
+                        scoped: rule.kind == RuleKind.Scope || i.gates[usize(gate)].scoped,
+                        owner: i.owner,
+                    },
+                )
+                let inner: u32 = u32(i.gates.len() - 1)
+                i->file_rules(x, mut t, id, imports, environment, origin, layer, inner)
+            }
+            RuleKind.Import => {
+                let inner: u32
+                if rule.names.len() > 0 {
+                    inner = i->layer_at(mut t, layer, rule.names[0])
+                } else {
+                    inner = layer
+                }
+                let sheet: u32 = imports.get(id) ?? UNREAD
+                // Sheets that import each other end somewhere.
+                if (
+                    sheet != UNREAD
+                    && rule.holds
+                    && i.imports < 32
+                    && i->media_holds(x, t, rule.condition, environment)
+                ) {
+                    i.imports += 1
+                    i->file_rules(
+                        x,
+                        mut t,
+                        x.sheets[usize(sheet)].top,
+                        imports,
+                        environment,
+                        origin,
+                        inner,
+                        gate,
+                    )
+                    i.imports -= 1
+                }
+            }
+            RuleKind.Property, RuleKind.Keyframes, RuleKind.FontFace => i.others->push(id)
+            _ => {}
+        }
+    }
+}
+
+// The layer of a dotted name inside of another one, made when it is new.
+fn (i: mut Indexing)->layer_at(t: mut StyleTables, outer: u32, name: u32) u32 {
+    if name == 0 {
+        return i->new_layer(outer, 0)
+    }
+    var at: u32 = outer
+    let text: String = t.texts[usize(name)].clone()
+    for part in text.split(".") {
+        let id: u32 = t->text(part)
+        var found: u32 = 0
+        for child in i.layers[usize(at)].children {
+            if i.layers[usize(child)].name == id {
+                found = child
+            }
+        }
+        if found == 0 {
+            found = i->new_layer(at, id)
+        }
+        at = found
+    }
+    return at
+}
+
+fn (i: mut Indexing)->new_layer(outer: u32, name: u32) u32 {
+    i.layers->push(LayerNode{ name: name, children: List<u32>.new(), rank: 0 })
+    let id: u32 = u32(i.layers.len() - 1)
+    i.layers[usize(outer)].children->push(id)
+    return id
+}
+
+// A layer's own rules come after those of the layers inside of it.
+fn (i: mut Indexing)->rank_layers(layer: u32, next: mut u32, names: mut List<u32>) {
+    let children: List<u32> = i.layers[usize(layer)].children.clone()
+    for child in children {
+        i->rank_layers(child, mut next, mut names)
+    }
+    i.layers[usize(layer)].rank = next
+    names->push(i.layers[usize(layer)].name)
+    next.* = next + 1
+}
+
+fn (i: mut Indexing)->file_selectors(
+    x: Sheets,
+    list: u32,
+    rule: u32,
+    origin: u32,
+    layer: u32,
+    gate: u32,
+) {
+    let it: SelectorList = x.selectors.lists[usize(list)]
+    for item in it.start..<(it.start + it.count) {
+        let selector: Selector = x.selectors.items[usize(item)]
+        i.order += 1
+        if selector.pseudo == PseudoElement.Other {
+            continue
+        }
+        // The layer stands in for its rank until all layers are known.
+        var filed = Filed{
+            quirks: i.quirks,
+            key: Key.Universal,
+            atom: 0,
+            rule: IndexedRule{
+                selector: item,
+                rule: rule,
+                high: (origin << ORIGIN_SHIFT) | layer,
+                low: (u64(selector.specificity) << ORDER_BITS) | u64(i.order),
+                pseudo: selector.pseudo,
+                simple: false,
+                of_states: (selector.has | selector.hasnt) != 0,
+                gate: gate,
+                needs: 0,
+            },
+        }
+        x.selectors.file(mut filed, usize(selector.start))
+        // `:is(:host, a)` is filed for the host and for the others.
+        if (
+            filed.key.rank() != 0
+            && x.selectors.may_name_host(usize(selector.start), i.gates[usize(gate)].scoped)
+        ) {
+            var of_host: Filed = filed
+            of_host.key = Key.Host
+            i.filed->push(of_host)
+        }
+        if selector.pseudo == PseudoElement.Highlight {
+            // Each name is a pseudo-element of its own, so no rule is common to all.
+            i.highlights = true
+        } else if (
+            filed.key == Key.Universal && filed.rule.simple && !filed.rule.of_states && gate == 0
+        ) {
+            filed.key = Key.Common
+        }
+        i.filed->push(filed)
+        // Names in SVG keep their case; those of HTML are lowercase.
+        if filed.key == Key.Tag {
+            let part: Part = (
+                x.selectors.parts[usize(selector.start)
+                + x.selectors.place_of_tag(usize(selector.start))]
+            )
+            if part.name != part.lower {
+                filed.atom = part.name
+                i.filed->push(filed)
+            }
+        }
+    }
+}
+
+fn (x: Selectors).place_of_tag(start: usize) usize {
+    var at: usize = start
+    for x.parts[at].kind != PartKind.Tag && x.parts[at].relation == Relation.Same {
+        at += 1
+    }
+    return at - start
+}
+
+// Finds what a selector is filed under and what its ancestors must have.
+fn (x: Selectors).file(filed: mut Filed, start: usize) {
+    var at: usize = start
+    var parts: usize = 0
+    var plain_part = true
+    for {
+        let part: Part = x.parts[at]
+        parts += 1
+        x.offer_key(mut filed, part)
+        match part.kind {
+            PartKind.Id, PartKind.Class => {}
+            PartKind.HasAttribute => {
+                plain_part = plain_part && part.a == 0 && part.name == part.lower
+            }
+            PartKind.Tag, PartKind.Universal => {
+                plain_part = plain_part && part.mode == SPACE_ANY && part.name == part.lower
+            }
+            _ => plain_part = false
+        }
+        if part.relation != Relation.Same {
+            break
+        }
+        at += 1
+    }
+    // `.a` matches all that is filed under it.
+    filed.rule.simple = parts == 1 && plain_part && x.parts[at].relation == Relation.End
+    var needs = List<u32>.new()
+    x.ancestors_of(mut needs, at)
+    // A selector in `:is()` or `:where()` that stands alone asks for its ancestors too.
+    var i: usize = start
+    for i <= at {
+        let part: Part = x.parts[i]
+        if (
+            (part.kind == PartKind.Is || part.kind == PartKind.Where)
+            && x.lists[usize(part.list)].count == 1
+        ) {
+            let inner: Selector = x.items[usize(x.lists[usize(part.list)].start)]
+            var end = usize(inner.start)
+            for x.parts[end].relation == Relation.Same {
+                end += 1
+            }
+            x.ancestors_of(mut needs, end)
+        }
+        i += 1
+    }
+    for j, hash in needs {
+        if j < 4 {
+            filed.rule.needs |= u64(hash) << (u64(j) * 12)
+        }
+    }
+}
+
+// Collects what the compounds above ask for, from the last part of a compound on.
+fn (x: Selectors).ancestors_of(needs: mut List<u32>, last: usize) {
+    var at: usize = last
+    var above = false
+    for x.parts[at].relation != Relation.End {
+        match x.parts[at].relation {
+            Relation.Same => {}
+            Relation.Descendant, Relation.Child => above = true
+            // Siblings aren't in the filter, nor is what stands outside of a shadow tree.
+            Relation.Next, Relation.Later => above = false
+            _ => return
+        }
+        at += 1
+        if above {
+            let part: Part = x.parts[at]
+            match part.kind {
+                PartKind.Id => needs->push(filter_bit(part.lower, 1))
+                PartKind.Class => needs->push(filter_bit(part.lower, 2))
+                PartKind.Tag => {
+                    if part.name == part.lower {
+                        needs->push(filter_bit(part.name, 3))
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+// A place of the filter that is never 0, which stands for nothing asked.
+fn filter_bit(atom: dom::Atom, kind: u32) u32 {
+    let h: u32 = (atom *% 0x9E3779B1) ^ (kind *% 0x85EBCA6B)
+    return ((h ^ (h >> 15)) & 0xFFF) | 1
+}
+
+fn (x: Selectors).offer_key(filed: mut Filed, part: Part) {
+    match part.kind {
+        PartKind.Host, PartKind.HostContext => {
+            filed.key = Key.Host
+            filed.atom = 0
+        }
+        PartKind.Slotted => {
+            filed.key = Key.Slotted
+            filed.atom = 0
+        }
+        PartKind.PartName => {
+            filed.key = Key.Part
+            filed.atom = 0
+        }
+        PartKind.Id => filed->offer(Key.Id, part.filed_name(filed.quirks))
+        PartKind.Class => filed->offer(Key.Class, part.filed_name(filed.quirks))
+        PartKind.HasAttribute,
+        PartKind.AttributeIs,
+        PartKind.AttributeHasWord,
+        PartKind.AttributeHasDash,
+        PartKind.AttributeStarts,
+        PartKind.AttributeEnds,
+        PartKind.AttributeContains => {
+            if part.a == 0 {
+                filed->offer(Key.Attribute, part.lower)
+            }
+        }
+        PartKind.Tag => filed->offer(Key.Tag, part.lower)
+        PartKind.Is, PartKind.Where, PartKind.Nest => {
+            // One selector inside: its last compound is as good as the outer one.
+            if part.list != 0 && x.lists[usize(part.list)].count == 1 {
+                let inner: Selector = x.items[usize(x.lists[usize(part.list)].start)]
+                var at = usize(inner.start)
+                for {
+                    x.offer_key(mut filed, x.parts[at])
+                    if x.parts[at].relation != Relation.Same {
+                        break
+                    }
+                    at += 1
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn (part: Part).filed_name(quirks: bool) dom::Atom {
+    if quirks {
+        return part.lower
+    }
+    return part.name
+}
+
+// Takes the rarer of two keys.
+fn (f: mut Filed)->offer(key: Key, atom: dom::Atom) {
+    if key.rank() < f.key.rank() {
+        f.key = key
+        f.atom = atom
+    }
+}
+
+fn (k: Key).rank() u8 {
+    match k {
+        Key.Host, Key.Slotted, Key.Part => return 0
+        Key.Id => return 1
+        Key.Class => return 2
+        Key.Attribute => return 3
+        Key.Tag => return 4
+        Key.Universal, Key.Common => return 5
+    }
+}
+
+fn (i: Indexing).finished(names: List<u32>) RuleIndex {
+    var x: RuleIndex = RuleIndex.empty()
+    x.gates = i.gates.clone()
+    x.asked = i.asked.clone()
+    x.answers = i.answers.clone()
+    x.others = i.others.clone()
+    x.layers = names.clone()
+    x.highlights = i.highlights
+    x.quirks = i.quirks
+    x.rules->reserve(i.filed.len())
+    for key in [Key.Id, Key.Class, Key.Attribute, Key.Tag] {
+        i.lay_out(mut x, key)
+    }
+    x.universal = i.lay_out_all(mut x, Key.Universal)
+    for one in i.filed {
+        if one.key == Key.Common {
+            x.common->push(i.ranked(one.rule))
+        }
+    }
+    x.host = i.lay_out_all(mut x, Key.Host)
+    x.slotted = i.lay_out_all(mut x, Key.Slotted)
+    x.parts = i.lay_out_all(mut x, Key.Part)
+    return x
+}
+
+// The rule with its layer's rank in place of the layer.
+fn (i: Indexing).ranked(rule: IndexedRule) IndexedRule {
+    var made: IndexedRule = rule
+    let layer: u32 = rule.high & LAYER_MASK
+    let rank: u32
+    if layer == 0 {
+        rank = UNLAYERED
+    } else {
+        rank = i.layers[usize(layer)].rank
+    }
+    made.high = (rule.high & ~LAYER_MASK) | rank
+    return made
+}
+
+fn (i: Indexing).lay_out_all(x: mut RuleIndex, key: Key) Span {
+    let start: u32 = u32(x.rules.len())
+    for one in i.filed {
+        if one.key == key {
+            x.rules->push(i.ranked(one.rule))
+        }
+    }
+    return Span{ start: start, end: u32(x.rules.len()) }
+}
+
+// The rules of one kind of key, those of an atom side by side.
+fn (i: Indexing).lay_out(x: mut RuleIndex, key: Key) {
+    var counts = List<u32>.new()
+    for one in i.filed {
+        if one.key == key {
+            for counts.len() <= usize(one.atom) {
+                counts->push(0)
+            }
+            counts[usize(one.atom)] += 1
+        }
+    }
+    var spans = List<Span>.new()
+    spans->reserve(counts.len())
+    var at: u32 = u32(x.rules.len())
+    for count in counts {
+        spans->push(Span{ start: at, end: at })
+        at += count
+    }
+    let filler = IndexedRule{
+        selector: 0,
+        rule: 0,
+        high: 0,
+        low: 0,
+        pseudo: PseudoElement.None,
+        simple: false,
+        of_states: false,
+        gate: 0,
+        needs: 0,
+    }
+    for x.rules.len() < usize(at) {
+        x.rules->push(filler)
+    }
+    for one in i.filed {
+        if one.key == key {
+            let place: u32 = spans[usize(one.atom)].end
+            x.rules[usize(place)] = i.ranked(one.rule)
+            spans[usize(one.atom)].end = place + 1
+        }
+    }
+    match key {
+        Key.Id => x.ids = own spans
+        Key.Class => x.classes = own spans
+        Key.Attribute => x.attributes = own spans
+        _ => x.tags = own spans
+    }
+}
+
+fn span_at(spans: List<Span>, atom: dom::Atom) Span {
+    if usize(atom) < spans.len() {
+        return spans[usize(atom)]
+    }
+    return Span{ start: 0, end: 0 }
+}
+
+// The name an id or a class of an element is filed under.
+fn (index: RuleIndex).filed_name(d: dom::Dom, name: dom::Atom) dom::Atom {
+    if index.quirks {
+        return d.atoms.lower(name)
+    }
+    return name
+}
+
+// Whether one of the first classes of an element is this one in lowercase.
+fn is_class_before(d: dom::Dom, classes: List<dom::Atom>, lower: dom::Atom, before: usize) bool {
+    for i in 0..<before {
+        if d.atoms.lower(classes[i]) == lower {
+            return true
+        }
+    }
+    return false
+}
+
+// ---- the ancestors of the element at hand ----------------------------------------------
+
+// Counts what the ancestors have: a selector that asks for something no ancestor has is passed over
+// at once.
+struct Ancestors {
+    counts: List<u16>,
+    // The places each open ancestor added to, and how many each of them did.
+    added: List<u16>,
+    levels: List<u32>,
+    // Nothing is known about the ancestors: every rule may match.
+    off: bool,
+}
+
+fn Ancestors.new() Ancestors {
+    return Ancestors{
+        counts: List<u16>.filled(4096, 0),
+        added: List<u16>.new(),
+        levels: List<u32>.new(),
+        off: false,
+    }
+}
+
+fn (a: mut Ancestors)->add(bit: u32) {
+    a.counts[usize(bit)] += 1
+    a.added->push(u16(bit))
+}
+
+fn (a: mut Ancestors)->enter(d: dom::Dom, it: dom::Node) {
+    let before: usize = a.added.len()
+    if it.id != 0 {
+        a->add(filter_bit(d.atoms.lower(it.id), 1))
+    }
+    for class in it.classes {
+        a->add(filter_bit(d.atoms.lower(class), 2))
+    }
+    a->add(filter_bit(it.name, 3))
+    a.levels->push(u32(a.added.len() - before))
+}
+
+fn (a: mut Ancestors)->leave() {
+    var left: u32 = a.levels->pop() ?? 0
+    for left > 0 {
+        let bit: u16 = a.added->pop() ?? 0
+        a.counts[usize(bit)] -= 1
+        left -= 1
+    }
+}
+
+fn (a: Ancestors).may_have(needs: u64) bool {
+    if a.off {
+        return true
+    }
+    var rest: u64 = needs
+    for rest != 0 {
+        if a.counts[usize(rest & 0xFFF)] == 0 {
+            return false
+        }
+        rest = rest >> 12
+    }
+    return true
+}

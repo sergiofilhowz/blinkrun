@@ -1,0 +1,531 @@
+import css
+import jsvm
+
+// `CSSRule` and its kinds.
+
+pub struct RuleState {
+    // Its number in the style engine, which it keeps when it leaves its sheet.
+    pub rule: u32,
+    // The engine's number of the sheet it was in when a script asked for it.
+    pub sheet: u32,
+}
+
+pub struct StyleRules {
+    pub slab: Slab<RuleState>,
+    known: Map<u32, u32>,
+}
+
+pub fn StyleRules.new() StyleRules {
+    return StyleRules{ slab: Slab<RuleState>.new(), known: Map<u32, u32>.new() }
+}
+
+// The object of a rule by the engine's number.
+fn (p: mut Page)->rule_object(rule: u32) u32 {
+    let known: ?u32 = p.style_rules.known.get(rule)
+    if known != null {
+        return known
+    }
+    let made: u32 = p.style_rules.slab->add(
+        p.rule_class(rule),
+        RuleState{ rule: rule, sheet: p.styled.engine.sheets.sheet_of(rule) },
+    )
+    p.style_rules.known->put(rule, made)
+    return made
+}
+
+fn (p: Page).rule_class(rule: u32) u32 {
+    match p.styled.engine.rule(rule).kind {
+        css::RuleKind.Style => return CLASS_CSS_STYLE_RULE
+        css::RuleKind.Declarations => return CLASS_CSS_NESTED_DECLARATIONS
+        css::RuleKind.Media => return CLASS_CSS_MEDIA_RULE
+        css::RuleKind.Supports => return CLASS_CSS_SUPPORTS_RULE
+        css::RuleKind.LayerBlock => return CLASS_CSS_LAYER_BLOCK_RULE
+        css::RuleKind.LayerStatement => return CLASS_CSS_LAYER_STATEMENT_RULE
+        css::RuleKind.Container => return CLASS_CSS_CONTAINER_RULE
+        css::RuleKind.Scope => return CLASS_CSS_SCOPE_RULE
+        css::RuleKind.StartingStyle => return CLASS_CSS_STARTING_STYLE_RULE
+        css::RuleKind.Import => return CLASS_CSS_IMPORT_RULE
+        css::RuleKind.Property => return CLASS_CSS_PROPERTY_RULE
+        css::RuleKind.Keyframes => return CLASS_CSS_KEYFRAMES_RULE
+        css::RuleKind.Keyframe => return CLASS_CSS_KEYFRAME_RULE
+        css::RuleKind.FontFace => return CLASS_CSS_FONT_FACE_RULE
+        _ => {
+            match p.styled.engine.at_name(rule) {
+                "page" => return CLASS_CSS_PAGE_RULE
+                "namespace" => return CLASS_CSS_NAMESPACE_RULE
+                "counter-style" => return CLASS_CSS_COUNTER_STYLE_RULE
+                "font-feature-values" => return CLASS_CSS_FONT_FEATURE_VALUES_RULE
+                "font-palette-values" => return CLASS_CSS_FONT_PALETTE_VALUES_RULE
+                "view-transition" => return CLASS_CSS_VIEW_TRANSITION_RULE
+                _ => return CLASS_CSS_RULE
+            }
+        }
+    }
+}
+
+pub fn (p: mut Page)->wrap_css_rule(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.style_rules.slab->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_css_rule(handle: u32) {
+    p.style_rules.known->remove(p.style_rules.slab.at(handle).rule)
+    p.style_rules.slab->remove(handle)
+}
+
+// The declarations of a rule live as long as its object, and keep it.
+fn (p: Page).mark_style_rule(marker: mut jsvm::Marker, handle: u32, declarations: jsvm::Value) {
+    let object: jsvm::Value = p.style_rules.slab.object(handle)
+    if marker.is_marked(declarations) {
+        marker->mark(object)
+    } else if marker.is_marked(object) {
+        marker->mark(declarations)
+    }
+}
+
+fn (p: Page).rule_of(this: u32) u32 {
+    return p.style_rules.slab.at(this).rule
+}
+
+fn (p: Page).name_at(name: u32) String {
+    return p.styled.engine.tables.texts[usize(name)].clone()
+}
+
+// ---- `CSSRule` ------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->css_rule_css_text(this: u32) String {
+    return p.styled.engine->rule_text(p.dom.atoms, p.rule_of(this))
+}
+
+pub fn (_: Page).set_css_rule_css_text(_: u32, _: String) {}
+
+pub fn (p: mut Page)->css_rule_parent_rule(this: u32) u32 {
+    let parent: u32 = p.styled.engine.rule(p.rule_of(this)).parent
+    if parent == 0 || p.styled.engine.rule(parent).kind == css::RuleKind.Sheet {
+        return 0
+    }
+    return p->rule_object(parent)
+}
+
+pub fn (p: mut Page)->css_rule_parent_style_sheet(this: u32) u32 {
+    var at: u32 = p.rule_of(this)
+    for at != 0 && p.styled.engine.rule(at).kind != css::RuleKind.Sheet {
+        at = p.styled.engine.rule(at).parent
+    }
+    if at == 0 {
+        return 0
+    }
+    return p->sheet_object(p.styled.engine.sheets.sheet_of(at))
+}
+
+pub fn (p: Page).css_rule_type(this: u32) u32 {
+    let class: u32 = p.style_rules.slab.class(this)
+    if class == CLASS_CSS_STYLE_RULE {
+        return 1
+    }
+    if class == CLASS_CSS_IMPORT_RULE {
+        return 3
+    }
+    if class == CLASS_CSS_MEDIA_RULE {
+        return 4
+    }
+    if class == CLASS_CSS_FONT_FACE_RULE {
+        return 5
+    }
+    if class == CLASS_CSS_PAGE_RULE {
+        return 6
+    }
+    if class == CLASS_CSS_KEYFRAMES_RULE {
+        return 7
+    }
+    if class == CLASS_CSS_KEYFRAME_RULE {
+        return 8
+    }
+    if class == CLASS_CSS_NAMESPACE_RULE {
+        return 10
+    }
+    if class == CLASS_CSS_COUNTER_STYLE_RULE {
+        return 11
+    }
+    if class == CLASS_CSS_SUPPORTS_RULE {
+        return 12
+    }
+    if class == CLASS_CSS_FONT_FEATURE_VALUES_RULE {
+        return 14
+    }
+    return 0
+}
+
+// ---- lists ------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: Page).css_rule_list_length(this: u32) u32 {
+    return u32(p.styled.engine.rule(p.style_sheets.lists.at(this)).children.len())
+}
+
+pub fn (p: mut Page)->css_rule_list_item(this: u32, index: u32) u32 {
+    return p->child_rule(p.style_sheets.lists.at(this), index)
+}
+
+pub fn (p: mut Page)->css_rule_list_indexed(vm: mut jsvm::Vm, this: u32, index: u32) ?jsvm::Value {
+    let rule: u32 = p->css_rule_list_item(this, index)
+    if rule == 0 {
+        return null
+    }
+    return p->wrap_css_rule(mut vm, rule)
+}
+
+// The handle of a rule inside another, 0 past the end.
+fn (p: mut Page)->child_rule(parent: u32, index: u32) u32 {
+    let children: List<u32> = p.styled.engine.rule(parent).children
+    if usize(index) >= children.len() {
+        return 0
+    }
+    return p->rule_object(children[usize(index)])
+}
+
+// ---- rules with rules inside ------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->css_grouping_rule_css_rules(this: u32) u32 {
+    return p->rules_object(p.rule_of(this))
+}
+
+pub fn (p: mut Page)->css_grouping_rule_insert_rule(
+    vm: mut jsvm::Vm,
+    this: u32,
+    rule: String,
+    index: u32,
+    where: u32,
+) u32!jsvm::Thrown {
+    let parent: u32 = p.rule_of(this)
+    let count: usize = p.styled.engine.rule(parent).children.len()
+    if usize(index) > count {
+        return p->fail(
+            mut vm,
+            where,
+            "IndexSizeError",
+            "the index ${index} must be less than or equal to the length of the rule list.",
+        )
+    }
+    let made: u32!css::CssError = p.styled.engine->insert_rule(
+        mut p.dom.atoms,
+        parent,
+        usize(index),
+        rule,
+    )
+    if made.error != null {
+        match made.error {
+            css::CssError.Hierarchy => {
+                if lower_ascii(rule.trim()).starts_with("@import") {
+                    return p->fail(
+                        mut vm,
+                        where,
+                        "HierarchyRequestError",
+                        "'@import' rules cannot be inserted inside a group rule.",
+                    )
+                }
+                return p->fail(
+                    mut vm,
+                    where,
+                    "HierarchyRequestError",
+                    "the rule '${rule}' cannot be inserted here.",
+                )
+            }
+            _ => {
+                return p->fail(
+                    mut vm,
+                    where,
+                    "SyntaxError",
+                    "the rule '${rule}' is invalid and cannot be parsed.",
+                )
+            }
+        }
+    }
+    p->mind_rule(rule, p.styled.engine.sheets.sheet_of(p.rule_of(this)))
+    p->rule_changed(p.rule_of(this))
+    return index
+}
+
+pub fn (p: mut Page)->css_grouping_rule_delete_rule(
+    vm: mut jsvm::Vm,
+    this: u32,
+    index: u32,
+    where: u32,
+) !jsvm::Thrown {
+    let done: !css::CssError = p.styled.engine->delete_rule(p.rule_of(this), usize(index))
+    if done.error != null {
+        return p->fail(
+            mut vm,
+            where,
+            "IndexSizeError",
+            "the index ${index} is greated than the length of the rule list.",
+        )
+    }
+    p->rule_changed(p.rule_of(this))
+}
+
+pub fn (p: Page).css_condition_rule_condition_text(this: u32) String {
+    return p.styled.engine.condition_text(p.rule_of(this))
+}
+
+pub fn (p: mut Page)->css_media_rule_media(this: u32) u32 {
+    return p->media_object(0, p.rule_of(this))
+}
+
+pub fn (p: Page).css_container_rule_container_name(this: u32) String {
+    return p.styled.engine.name_text(p.rule_of(this))
+}
+
+pub fn (p: Page).css_container_rule_container_query(this: u32) String {
+    let whole: String = p.css_condition_rule_condition_text(this)
+    let name: String = p.css_container_rule_container_name(this)
+    if name != "" && whole.starts_with(name) {
+        return whole[name.len()..].trim().clone()
+    }
+    return whole
+}
+
+pub fn (p: Page).css_layer_block_rule_name(this: u32) String {
+    return p.styled.engine.name_text(p.rule_of(this))
+}
+
+pub fn (p: Page).css_layer_statement_rule_name_list(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    var names = List<jsvm::Value>.new()
+    for name in p.styled.engine.rule(p.rule_of(this)).names {
+        names->push(vm->string(p.name_at(name)))
+    }
+    return vm->array(names)
+}
+
+pub fn (p: Page).css_scope_rule_start(this: u32) ?String {
+    let list: u32 = p.styled.engine.rule(p.rule_of(this)).selectors
+    if list == 0 {
+        return null
+    }
+    return p.styled.engine.sheets.selectors.list_text(p.dom.atoms, list)
+}
+
+pub fn (p: Page).css_scope_rule_end(this: u32) ?String {
+    let list: u32 = p.styled.engine.rule(p.rule_of(this)).until
+    if list == 0 {
+        return null
+    }
+    return p.styled.engine.sheets.selectors.list_text(p.dom.atoms, list)
+}
+
+// ---- rules with declarations ------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: Page).css_style_rule_selector_text(this: u32) String {
+    return p.styled.engine.selector_text(p.dom.atoms, p.rule_of(this))
+}
+
+pub fn (p: mut Page)->set_css_style_rule_selector_text(this: u32, value: String) {
+    if p.styled.engine->set_selector(mut p.dom.atoms, p.rule_of(this), value) {
+        p->rule_changed(p.rule_of(this))
+    }
+}
+
+pub fn (p: mut Page)->css_style_rule_style(this: u32) u32 {
+    return p->declarations_of_rule(this)
+}
+
+pub fn (p: mut Page)->css_font_face_rule_style(this: u32) u32 {
+    return p->declarations_of_font_face(this)
+}
+
+pub fn (p: mut Page)->css_nested_declarations_style(this: u32) u32 {
+    return p->declarations_of_rule(this)
+}
+
+pub fn (p: mut Page)->css_page_rule_style(this: u32) u32 {
+    return p->declarations_of_rule(this)
+}
+
+pub fn (p: Page).css_page_rule_selector_text(this: u32) String {
+    return p.styled.engine.selector_text(p.dom.atoms, p.rule_of(this))
+}
+
+// ---- keyframes ------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->css_keyframe_rule_style(this: u32) u32 {
+    return p->declarations_of_rule(this)
+}
+
+pub fn (p: Page).css_keyframe_rule_key_text(this: u32) String {
+    return css::keyframe_key(p.styled.engine.rule(p.rule_of(this)).offsets)
+}
+
+pub fn (p: mut Page)->set_css_keyframe_rule_key_text(
+    vm: mut jsvm::Vm,
+    this: u32,
+    value: String,
+    where: u32,
+) !jsvm::Thrown {
+    if !p.styled.engine->set_keyframe_key(p.rule_of(this), value) {
+        return p->fail(
+            mut vm,
+            where,
+            "SyntaxError",
+            "The key '${value}' is invalid and cannot be parsed",
+        )
+    }
+    p->rule_changed(p.rule_of(this))
+}
+
+pub fn (p: Page).css_keyframes_rule_name(this: u32) String {
+    return p.styled.engine.name_text(p.rule_of(this))
+}
+
+pub fn (p: mut Page)->css_keyframes_rule_css_rules(this: u32) u32 {
+    return p->rules_object(p.rule_of(this))
+}
+
+pub fn (p: Page).css_keyframes_rule_length(this: u32) u32 {
+    return u32(p.styled.engine.rule(p.rule_of(this)).children.len())
+}
+
+pub fn (p: mut Page)->css_keyframes_rule_indexed(
+    vm: mut jsvm::Vm,
+    this: u32,
+    index: u32,
+) ?jsvm::Value {
+    let rule: u32 = p->child_rule(p.rule_of(this), index)
+    if rule == 0 {
+        return null
+    }
+    return p->wrap_css_rule(mut vm, rule)
+}
+
+pub fn (p: mut Page)->css_keyframes_rule_append_rule(this: u32, rule: String) {
+    let parent: u32 = p.rule_of(this)
+    let count: usize = p.styled.engine.rule(parent).children.len()
+    let made: u32!css::CssError = p.styled.engine->insert_rule(mut p.dom.atoms, parent, count, rule)
+    if made.error == null {
+        p->rule_changed(p.rule_of(this))
+    }
+}
+
+// The last keyframe with a key, as its place among them.
+fn (p: Page).find_keyframe(this: u32, key: String) ?usize {
+    let asked: String = lower_ascii(key)
+    var wanted = ""
+    for i, part in asked.split(",") {
+        if i > 0 {
+            wanted->append(", ")
+        }
+        match part.trim() {
+            "from" => wanted->append("0%")
+            "to" => wanted->append("100%")
+            _ => wanted->append(part.trim())
+        }
+    }
+    let children: List<u32> = p.styled.engine.rule(p.rule_of(this)).children
+    var found: ?usize = null
+    for i, child in children {
+        if css::keyframe_key(p.styled.engine.rule(child).offsets) == wanted {
+            found = i
+        }
+    }
+    return found
+}
+
+pub fn (p: mut Page)->css_keyframes_rule_find_rule(this: u32, select: String) u32 {
+    let at: ?usize = p.find_keyframe(this, select)
+    if at == null {
+        return 0
+    }
+    return p->child_rule(p.rule_of(this), u32(at))
+}
+
+pub fn (p: mut Page)->css_keyframes_rule_delete_rule(this: u32, select: String) {
+    let at: ?usize = p.find_keyframe(this, select)
+    if at == null {
+        return
+    }
+    let done: !css::CssError = p.styled.engine->delete_rule(p.rule_of(this), at)
+    if done.error == null {
+        p->rule_changed(p.rule_of(this))
+    }
+}
+
+// ---- `@import` ------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: Page).css_import_rule_href(this: u32) String {
+    return p.styled.engine.name_text(p.rule_of(this))
+}
+
+pub fn (p: mut Page)->css_import_rule_media(this: u32) u32 {
+    return p->media_object(0, p.rule_of(this))
+}
+
+pub fn (p: mut Page)->css_import_rule_style_sheet(this: u32) u32 {
+    let sheet: ?u32 = p.sheets.imported_by(p.rule_of(this))
+    if sheet == null {
+        return 0
+    }
+    return p->sheet_object(sheet)
+}
+
+pub fn (p: Page).css_import_rule_layer_name(this: u32) ?String {
+    let names: List<u32> = p.styled.engine.rule(p.rule_of(this)).names
+    if names.len() == 0 {
+        return null
+    }
+    return p.name_at(names[0])
+}
+
+pub fn (p: Page).css_import_rule_supports_text(this: u32) ?String {
+    let asked: u32 = p.styled.engine.rule(p.rule_of(this)).prelude
+    if asked == 0 {
+        return null
+    }
+    return p.name_at(asked)
+}
+
+// ---- `@property` and others ------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->css_font_feature_values_rule_font_family(this: u32) String {
+    let rule: u32 = p.rule_of(this)
+    return p.styled.engine->feature_families(rule)
+}
+
+pub fn (p: mut Page)->css_font_palette_values_rule_name(this: u32) String {
+    let rule: u32 = p.rule_of(this)
+    return p.styled.engine->palette_rule(rule).name.clone()
+}
+
+pub fn (p: mut Page)->css_font_palette_values_rule_font_family(this: u32) String {
+    return p->palette_says(this, "font-family")
+}
+
+pub fn (p: mut Page)->css_font_palette_values_rule_base_palette(this: u32) String {
+    return p->palette_says(this, "base-palette")
+}
+
+pub fn (p: mut Page)->css_font_palette_values_rule_override_colors(this: u32) String {
+    return p->palette_says(this, "override-colors")
+}
+
+fn (p: mut Page)->palette_says(this: u32, name: String) String {
+    let rule: u32 = p.rule_of(this)
+    for one in p.styled.engine->palette_rule(rule).said {
+        if one.name == name {
+            return one.text.clone()
+        }
+    }
+    return ""
+}
+
+pub fn (p: Page).css_property_rule_name(this: u32) String {
+    return p.styled.engine.name_text(p.rule_of(this))
+}
+
+pub fn (p: Page).css_property_rule_syntax(this: u32) String {
+    return p.styled.engine.property_rule(p.rule_of(this)).syntax ?? ""
+}
+
+pub fn (p: Page).css_property_rule_inherits(this: u32) bool {
+    return p.styled.engine.property_rule(p.rule_of(this)).inherits ?? false
+}
+
+pub fn (p: Page).css_property_rule_initial_value(this: u32) ?String {
+    return p.styled.engine.property_rule(p.rule_of(this)).initial
+}

@@ -1,0 +1,41 @@
+import gfx::codec
+import std::testing
+
+fn plain(width: u32, height: u32, colour: u32) codec::Picture {
+    let count: usize = usize(width) * usize(height)
+    return codec::Picture{ width: width, height: height, pixels: List<u32>.filled(count, colour) }
+}
+
+test "a picture is as another within the limits, and else the report says by how much" {
+    let white: codec::Picture = plain(20, 10, 0xFFFF_FFFF)
+    var other: codec::Picture = white.clone()
+    testing::expect(compare(white, other, Limits{ .. }) == null)
+    // A line of black: no edge smoothed.
+    for x in 0..<20 {
+        other.pixels[100 + usize(x)] = 0xFF00_0000
+    }
+    let apart: ?Difference = compare(other, white, Limits{ .. })
+    if apart == null {
+        testing::expect(false)
+        return
+    }
+    testing::expect(apart.message == "20 pixels (ratio 0.10 of all image pixels) are different.")
+    testing::expect(apart.diff.pixels[105] == 0xFF00_00FF)
+    testing::expect(apart.diff.pixels[0] == 0xFFFF_FFFF)
+    testing::expect(compare(other, white, Limits{ most_pixels: 20, .. }) == null)
+    testing::expect(compare(other, white, Limits{ most_ratio: 0.1, .. }) == null)
+    testing::expect(compare(other, white, Limits{ most_pixels: 3, most_ratio: 0.5, .. }) != null)
+}
+
+test "pictures of two sizes are never the same" {
+    let apart: ?Difference = compare(
+        plain(4, 4, 0xFFFF_FFFF),
+        plain(4, 5, 0xFFFF_FFFF),
+        Limits{ .. },
+    )
+    if apart == null {
+        testing::expect(false)
+        return
+    }
+    testing::expect(apart.message == "Expected an image 4px by 5px, received 4px by 4px. ")
+}

@@ -1,0 +1,152 @@
+// What is different between two pictures of a page, so that a frame of a video costs only what
+// moved in it.
+
+import gfx
+import gfx::raster
+import layout
+import std::mem
+
+// More parts than that are joined: each one is a walk through the list.
+const MOST_PARTS: usize = 6
+
+// The parts of `area` that look different, all in px of the list.
+pub fn (now: Prints).changes_since(before: Prints, area: raster::Rect) List<raster::Rect> {
+    if now.base != before.base {
+        return List<raster::Rect>.from([area])
+    }
+    var out: List<raster::Rect> = now.different(before, area)
+    // What changes near a filtered backdrop changes all of it, which may lie in the next one's
+    // reach.
+    for g in now.glasses {
+        for part in out.clone() {
+            if !part.intersect(g.rect.outset(g.room, g.room)).is_empty() {
+                add_part(mut out, g.rect.intersect(area))
+                break
+            }
+        }
+    }
+    return joined(out)
+}
+
+fn (now: Prints).different(before: Prints, area: raster::Rect) List<raster::Rect> {
+    var out = List<raster::Rect>.new()
+    // Most of a page stays: what comes first and last is the same.
+    var first: usize = 0
+    var end: usize = now.marks.len()
+    var old_end: usize = before.marks.len()
+    for first < end && first < old_end && now.marks[first] == before.marks[first] {
+        first += 1
+    }
+    for end > first && old_end > first && now.marks[end - 1] == before.marks[old_end - 1] {
+        end -= 1
+        old_end -= 1
+    }
+    // In between a mark stays when it is there in both, in the same order.
+    var places = Map<u64, u32>.new()
+    for i in first..<old_end {
+        if !places.contains(before.marks[i]) {
+            places->put(before.marks[i], u32(i))
+        }
+    }
+    var next: usize = first
+    for i in first..<end {
+        let there: ?u32 = places.get(now.marks[i])
+        if there == null || usize(there) < next {
+            add_part(mut out, now.boxes[i].intersect(area))
+            continue
+        }
+        for next < usize(there) {
+            add_part(mut out, before.boxes[next].intersect(area))
+            next += 1
+        }
+        next += 1
+    }
+    for next < old_end {
+        add_part(mut out, before.boxes[next].intersect(area))
+        next += 1
+    }
+    return out
+}
+
+// Parts that lie on each other would be painted twice.
+fn joined(parts: List<raster::Rect>) List<raster::Rect> {
+    var out = List<raster::Rect>.new()
+    for part in parts {
+        var all: raster::Rect = part
+        var i: usize = 0
+        for i < out.len() {
+            let both: raster::Rect = union(all, out[i])
+            if area_of(both) <= (area_of(all) + area_of(out[i])) * 1.1 {
+                all = both
+                out->remove_at(i)
+                // It may reach others now.
+                i = 0
+                continue
+            }
+            i += 1
+        }
+        out->push(all)
+    }
+    return out
+}
+
+fn add_part(out: mut List<raster::Rect>, box: raster::Rect) {
+    if box.is_empty() {
+        return
+    }
+    // The one that grows the least by it takes it in, if that is little or there are many.
+    var best: usize = 0
+    var least: f32 = 0.0
+    for i, r in out {
+        let grows: f32 = area_of(union(r, box)) - area_of(r)
+        if i == 0 || grows < least {
+            best = i
+            least = grows
+        }
+    }
+    if out.len() == 0 || (out.len() < MOST_PARTS && least > area_of(box) * 1.5 + 4096.0) {
+        out->push(box)
+        return
+    }
+    out[best] = union(out[best], box)
+}
+
+// Paints parts of a page again, those of `changes_since`, on the picture that `draw_with` made of
+// the same `area` at the same `scale` before they changed.
+pub fn (l: DisplayList).redraw(
+    on: mut gfx::Surface,
+    parts: []raster::Rect,
+    area: raster::Rect,
+    scale: f32,
+    under: gfx::Color,
+    state: State,
+    fonts: mut layout::Fonts,
+) {
+    let all = raster::Rect{ left: 0.0, top: 0.0, right: f32(on.width), bottom: f32(on.height) }
+    let view: raster::Matrix = view_of(area, scale)
+    var painter: gfx::Painter = gfx::Painter.over(mem::replace(mut on, gfx::Surface.new(0, 0)))
+    set_dense(mut fonts, scale)
+    for part in parts {
+        // Smooth edges, the hinting of letters and the px of turned layers go a little beyond what
+        // a mark covers.
+        let box: raster::Rect = whole_px(part.mapped(view).outset(2.0, 2.0)).intersect(all)
+        if box.is_empty() {
+            continue
+        }
+        var p: Player = l.player(gfx::Painter.new(1, 1), view, box, under.a >= 1.0)
+        p.screen = all
+        mem::swap(mut p.painter, mut painter)
+        p.painter->clear_paints()
+        p.painter->save()
+        p.painter->set_matrix(raster::Matrix{ .. })
+        p.painter->clip_rect(box, false)
+        var ground: gfx::Paint = gfx::Paint.solid(under)
+        ground.blend = gfx::Blend.Source
+        p.painter->fill_rect(box, ground)
+        p->all(l, state.pictures, state.drawings, mut fonts)
+        p.painter->restore()
+        mem::swap(mut p.painter, mut painter)
+    }
+    let made: gfx::Surface = painter->finish()
+    on.* = own made
+}

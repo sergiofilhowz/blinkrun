@@ -1,0 +1,55 @@
+import std::testing
+
+// What `packed_length` says of an array must be what a look at each element says.
+fn (vm: Vm).agrees(a: Value) bool {
+    let c: u32 = a.cell()
+    let e: u32 = vm.elements_of(c)
+    let n: u32 = low(vm.w(c + 2))
+    var full: bool = e == 0 || kind_of(vm.w(e)) == T_VALUES
+    if full {
+        for i in 0..<n {
+            if vm.element(a, i).is_hole() {
+                full = false
+            }
+        }
+    }
+    let said: ?u32 = vm.packed_length(a)
+    if full {
+        return said == n
+    }
+    return said == null
+}
+
+test "an array knows of its holes whatever is done to it" {
+    var vm: Vm = small_realm()
+    var h: TestHost = TestHost.new()
+    var seed: u64 = 7
+    for round in 0..<200 {
+        var a: Value = vm->array([])
+        if round % 4 == 1 {
+            a = vm->array_of_holes(6)
+        }
+        for _ in 0..<120 {
+            seed = seed *% 6364136223846793005 +% 1442695040888963407
+            let n: u32 = vm.array_length(a)
+            let i = u32((seed >> 40) % (u64(n) + 1))
+            let x: Value = Value.int(i32(i))
+            match (seed >> 33) % 8 {
+                0, 1 => vm->push_element(a, x)
+                2 => try vm->delete(mut h, a, Key.index(i))
+                3, 4 => try vm->set(mut h, a, Key.index(i), x)
+                5 => try vm->set(mut h, a, Key.index(i + 2), x)
+                6 => vm->set_array_length(a, i + 1)
+                _ => {
+                    let part: ?u32 = vm.packed_length(a)
+                    if part != null && part > 1 {
+                        vm->splice_elements(a, i / 2, 1, [x, x])
+                    } else {
+                        vm->fill_empty(a, x)
+                    }
+                }
+            }
+            testing::expect(vm.agrees(a))
+        }
+    }
+}

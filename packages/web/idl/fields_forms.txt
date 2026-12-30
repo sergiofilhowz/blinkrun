@@ -1,0 +1,102 @@
+# Members of controls that are only a field or one call.
+HTMLInputElement.willValidate: bool = p.will_validate(this)
+HTMLInputElement.validity: u32 = p->validity_of(this)
+HTMLInputElement.validationMessage: String = p.validation_message(this)
+HTMLInputElement.form: dom::NodeId = p.form_of(this)
+HTMLTextAreaElement.willValidate: bool = p.will_validate(this)
+HTMLTextAreaElement.validity: u32 = p->validity_of(this)
+HTMLTextAreaElement.validationMessage: String = p.validation_message(this)
+HTMLTextAreaElement.form: dom::NodeId = p.form_of(this)
+HTMLSelectElement.willValidate: bool = p.will_validate(this)
+HTMLSelectElement.validity: u32 = p->validity_of(this)
+HTMLSelectElement.validationMessage: String = p.validation_message(this)
+HTMLButtonElement.willValidate: bool = p.will_validate(this)
+HTMLButtonElement.validity: u32 = p->validity_of(this)
+HTMLButtonElement.validationMessage: String = p.validation_message(this)
+HTMLButtonElement.form: dom::NodeId = p.form_of(this)
+HTMLOutputElement.willValidate: bool = p.will_validate(this)
+HTMLOutputElement.validity: u32 = p->validity_of(this)
+HTMLOutputElement.validationMessage: String = p.validation_message(this)
+HTMLOutputElement.form: dom::NodeId = p.form_of(this)
+HTMLFieldSetElement.willValidate: bool = p.will_validate(this)
+HTMLFieldSetElement.validity: u32 = p->validity_of(this)
+HTMLFieldSetElement.validationMessage: String = p.validation_message(this)
+HTMLFieldSetElement.form: dom::NodeId = p.form_of(this)
+HTMLObjectElement.willValidate: bool = p.will_validate(this)
+HTMLObjectElement.validity: u32 = p->validity_of(this)
+HTMLObjectElement.validationMessage: String = p.validation_message(this)
+HTMLObjectElement.form: dom::NodeId = p.form_of(this)
+HTMLLegendElement.form: dom::NodeId = p.legend_form(this)
+HTMLLabelElement.control: dom::NodeId = p.labeled_by(this)
+HTMLLabelElement.form: dom::NodeId = p.label_form(this)
+HTMLTextAreaElement.labels: u32 = p->live_list(CollectionKind.Labels, this)
+HTMLButtonElement.labels: u32 = p->live_list(CollectionKind.Labels, this)
+HTMLOutputElement.labels: u32 = p->live_list(CollectionKind.Labels, this)
+HTMLMeterElement.labels: u32 = p->live_list(CollectionKind.Labels, this)
+HTMLProgressElement.labels: u32 = p->live_list(CollectionKind.Labels, this)
+ValidityState.valueMissing: bool = p.has_flaw(this, FLAW_MISSING)
+ValidityState.typeMismatch: bool = p.has_flaw(this, FLAW_TYPE)
+ValidityState.patternMismatch: bool = p.has_flaw(this, FLAW_PATTERN)
+ValidityState.tooLong: bool = p.has_flaw(this, FLAW_LONG)
+ValidityState.tooShort: bool = p.has_flaw(this, FLAW_SHORT)
+ValidityState.rangeUnderflow: bool = p.has_flaw(this, FLAW_UNDERFLOW)
+ValidityState.rangeOverflow: bool = p.has_flaw(this, FLAW_OVERFLOW)
+ValidityState.stepMismatch: bool = p.has_flaw(this, FLAW_STEP)
+ValidityState.badInput: bool = p.has_flaw(this, FLAW_BAD_INPUT)
+ValidityState.customError: bool = p.has_flaw(this, FLAW_CUSTOM)
+ValidityState.valid: bool = !p.has_flaw(this, 0xFFFF)
+HTMLFieldSetElement.type: String = "fieldset"
+HTMLOutputElement.type: String = "output"
+HTMLTextAreaElement.type: String = "textarea"
+HTMLFieldSetElement.elements: u32 = p->live_list(CollectionKind.FieldsetElements, this)
+HTMLFormElement.elements: u32 = p->live_list(CollectionKind.FormElements, this)
+HTMLInputElement.autocomplete: String = p.autofill_words(this)
+HTMLTextAreaElement.autocomplete: String = p.autofill_words(this)
+HTMLSelectElement.autocomplete: String = p.autofill_words(this)
+HTMLTextAreaElement.textLength: u32 = dom::utf16_length(p.field_value(this))
+HTMLInputElement.formAction: String = p.action_url(this, names::FORMACTION)
+HTMLInputElement.formEnctype: String = p.reflect_encoding(this, names::FORMENCTYPE, "")
+HTMLInputElement.formEnctype: String <- p.dom->set_attribute(this, names::FORMENCTYPE, value.clone())
+HTMLInputElement.formMethod: String = p.reflect_method(this, names::FORMMETHOD, "")
+HTMLInputElement.formMethod: String <- p.dom->set_attribute(this, names::FORMMETHOD, value.clone())
+HTMLButtonElement.formAction: String = p.action_url(this, names::FORMACTION)
+HTMLButtonElement.formEnctype: String = p.reflect_encoding(this, names::FORMENCTYPE, "")
+HTMLButtonElement.formEnctype: String <- p.dom->set_attribute(this, names::FORMENCTYPE, value.clone())
+HTMLButtonElement.formMethod: String = p.reflect_method(this, names::FORMMETHOD, "")
+HTMLButtonElement.formMethod: String <- p.dom->set_attribute(this, names::FORMMETHOD, value.clone())
+HTMLFormElement.action: String = p.action_url(this, names::ACTION)
+HTMLFormElement.enctype: String = p.reflect_encoding(this, names::ENCTYPE, PLAIN_ENCODING)
+HTMLFormElement.enctype: String <- p.dom->set_attribute(this, names::ENCTYPE, value.clone())
+HTMLFormElement.encoding: String = p.reflect_encoding(this, names::ENCTYPE, PLAIN_ENCODING)
+HTMLFormElement.encoding: String <- p.dom->set_attribute(this, names::ENCTYPE, value.clone())
+HTMLFormElement.method: String = p.reflect_method(this, names::METHOD, "get")
+HTMLFormElement.method: String <- p.dom->set_attribute(this, names::METHOD, value.clone())
+HTMLButtonElement.type: String = p.button_type(this).name()
+
+# Transfers.
+DataTransfer.dropEffect: String = p.input.transfers.all.at(this).drop_effect.clone()
+DataTransfer.effectAllowed: String = p.input.transfers.all.at(this).effect_allowed.clone()
+
+# Touches.
+Touch.identifier: i32 = p.input.touches.at(this).identifier
+Touch.screenX: f64 = p.input.touches.at(this).screen_x
+Touch.screenY: f64 = p.input.touches.at(this).screen_y
+Touch.clientX: f64 = p.input.touches.at(this).client_x
+Touch.clientY: f64 = p.input.touches.at(this).client_y
+Touch.pageX: f64 = p.input.touches.at(this).page_x
+Touch.pageY: f64 = p.input.touches.at(this).page_y
+Touch.radiusX: f64 = p.input.touches.at(this).radius_x
+Touch.radiusY: f64 = p.input.touches.at(this).radius_y
+Touch.rotationAngle: f64 = p.input.touches.at(this).rotation
+Touch.force: f64 = p.input.touches.at(this).force
+HTMLButtonElement.command: String = p.command_of(this)
+HTMLButtonElement.commandForElement: dom::NodeId = p.named_element(this, names::COMMANDFOR)
+HTMLButtonElement.commandForElement: dom::NodeId <- p->give_target(this, names::COMMANDFOR, value)
+HTMLButtonElement.popoverTargetElement: dom::NodeId = p.named_element(this, names::POPOVERTARGET)
+HTMLButtonElement.popoverTargetElement: dom::NodeId <- p->give_target(this, names::POPOVERTARGET, value)
+HTMLButtonElement.popoverTargetAction: String = p.target_action(this)
+HTMLButtonElement.popoverTargetAction: String <- p.dom->set_attribute(this, names::POPOVERTARGETACTION, value.clone())
+HTMLInputElement.popoverTargetElement: dom::NodeId = p.named_element(this, names::POPOVERTARGET)
+HTMLInputElement.popoverTargetElement: dom::NodeId <- p->give_target(this, names::POPOVERTARGET, value)
+HTMLInputElement.popoverTargetAction: String = p.target_action(this)
+HTMLInputElement.popoverTargetAction: String <- p.dom->set_attribute(this, names::POPOVERTARGETACTION, value.clone())

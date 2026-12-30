@@ -1,0 +1,259 @@
+// Sides of rounded borders, and the clips that part the sides at the corners.
+
+import css
+import gfx
+import gfx::raster
+import std::math
+
+// A side of a rounded border, all around the box: the clip leaves the side's part of it.
+fn (r: mut Recorder)->curved_side(
+    t: css::StyleTables,
+    s: css::Style,
+    job: BorderJob,
+    side: usize,
+    color: gfx::Color,
+) {
+    let e: Edge = job.edges[side]
+    match e.style {
+        css::BorderStyle.None, css::BorderStyle.Hidden => return
+        css::BorderStyle.Dotted, css::BorderStyle.Dashed => {
+            var half: [4]i32 = [0, 0, 0, 0]
+            for i in 0..<4 {
+                half[i] = job.edges[i].used_width() / 2 * 64
+            }
+            let middle: raster::RoundRect = job.stripe_round(t, s, half)
+            let path: raster::Path = round_from_top(middle)
+            // Blink keeps whole px.
+            let length: f32 = math::trunc(path_length(path))
+            let dotted: bool = e.style == css::BorderStyle.Dotted
+            let width: f32 = f32(e.width)
+            if dotted && e.width > 3 {
+                r->stroke(own path, broken_stroke(width, width, length, true, true), color)
+                return
+            }
+            var widest: i32 = e.width
+            if is_level(side) {
+                widest = most(
+                    widest,
+                    most(job.edges[LEFT].used_width(), job.edges[RIGHT].used_width()),
+                )
+            } else {
+                widest = most(
+                    widest,
+                    most(job.edges[TOP].used_width(), job.edges[BOTTOM].used_width()),
+                )
+            }
+            // Wide enough for the clips to cut both edges.
+            r->stroke(
+                own path,
+                broken_stroke(f32(widest) * 1.1 * 2.0, width, length, dotted, true),
+                color,
+            )
+        }
+        css::BorderStyle.Double => {
+            var outer_third: [4]i32 = [0, 0, 0, 0]
+            var inner_third: [4]i32 = [0, 0, 0, 0]
+            for i in 0..<4 {
+                outer_third[i] = outer_stripe(job.edges[i].used_width()) * 64
+                inner_third[i] = inner_stripe(job.edges[i].used_width()) * 64
+            }
+            r->save()
+            r->clip_to_round(job.stripe_round(t, s, inner_third))
+            r->fill(job.outer.rect, color)
+            r->restore()
+            r->save()
+            r->clip_out(job.stripe_round(t, s, outer_third))
+            r->fill(job.outer.rect, color)
+            r->restore()
+        }
+        css::BorderStyle.Groove, css::BorderStyle.Ridge => {
+            let near: css::BorderStyle
+            let far: css::BorderStyle
+            if e.style == css::BorderStyle.Groove {
+                near = css::BorderStyle.Inset
+                far = css::BorderStyle.Outset
+            } else {
+                near = css::BorderStyle.Outset
+                far = css::BorderStyle.Inset
+            }
+            r->fill(job.outer.rect, embossed_color(near, side, color))
+            var half: [4]i32 = [0, 0, 0, 0]
+            for i in 0..<4 {
+                half[i] = job.edges[i].used_width() / 2 * 64
+            }
+            r->save()
+            r->clip_to_round(job.stripe_round(t, s, half))
+            r->fill(job.outer.rect, embossed_color(far, side, color))
+            r->restore()
+        }
+        css::BorderStyle.Inset, css::BorderStyle.Outset => {
+            r->fill(job.outer.rect, embossed_color(e.style, side, color))
+        }
+        _ => r->fill(job.outer.rect, color)
+    }
+}
+
+// Where two lines cross.
+fn crossing(
+    p1: raster::Point,
+    p2: raster::Point,
+    d1: raster::Point,
+    d2: raster::Point,
+) raster::Point {
+    let px_length: f32 = p2.x - p1.x
+    let py_length: f32 = p2.y - p1.y
+    let dx: f32 = d2.x - d1.x
+    let dy: f32 = d2.y - d1.y
+    let denominator: f32 = px_length * dy - py_length * dx
+    if denominator == 0.0 {
+        return p2
+    }
+    let param: f32 = ((d1.x - p1.x) * dy - (d1.y - p1.y) * dx) / denominator
+    return raster::Point{ x: p1.x + param * px_length, y: p1.y + param * py_length }
+}
+
+fn corners_of(r: raster::Rect) [4]raster::Point {
+    return [
+        raster::Point{ x: r.left, y: r.top },
+        raster::Point{ x: r.right, y: r.top },
+        raster::Point{ x: r.right, y: r.bottom },
+        raster::Point{ x: r.left, y: r.bottom },
+    ]
+}
+
+// `ClipBorderSidePolygon`: the part of the border that belongs to a side, cut at the corners from
+// the outer to the inner edge.
+fn (r: mut Recorder)->clip_to_side(job: BorderJob, side: usize, first: Miter, second: Miter) {
+    let outer: [4]raster::Point = corners_of(job.outer.rect)
+    let inner: [4]raster::Point = corners_of(job.inner.rect)
+    // The corners at the first and second end of the side.
+    let a: usize
+    let b: usize
+    match side {
+        TOP => {
+            a = 0
+            b = 1
+        }
+        RIGHT => {
+            a = 1
+            b = 2
+        }
+        BOTTOM => {
+            a = 2
+            b = 3
+        }
+        _ => {
+            a = 3
+            b = 0
+        }
+    }
+    var q: [4]raster::Point = [outer[a], inner[a], inner[b], outer[b]]
+    q[1] = reach_of_corner(job.inner, a, q[0], q[1])
+    q[2] = reach_of_corner(job.inner, b, q[3], q[2])
+    // The miters are named by the neighbours in the order left, right or top, bottom; the points go
+    // clockwise.
+    var at_a: Miter = first
+    var at_b: Miter = second
+    if side == BOTTOM || side == LEFT {
+        at_a = second
+        at_b = first
+    }
+    if at_a == at_b {
+        r->clip_to_polygon(q, at_a == Miter.Soft)
+        return
+    }
+    // The corners of the box around the side, as far in as the deeper corner goes.
+    var near: raster::Point = q[1]
+    var far: raster::Point = q[2]
+    var push = raster::Point{ x: 0.0, y: 0.0 }
+    match side {
+        TOP => {
+            let y: f32 = math::max(q[1].y, q[2].y)
+            near = raster::Point{ x: q[0].x, y: y }
+            far = raster::Point{ x: q[3].x, y: y }
+            push.x = -0.1
+        }
+        RIGHT => {
+            let x: f32 = math::min(q[1].x, q[2].x)
+            near = raster::Point{ x: x, y: q[0].y }
+            far = raster::Point{ x: x, y: q[3].y }
+            push.y = -0.1
+        }
+        BOTTOM => {
+            let y: f32 = math::min(q[1].y, q[2].y)
+            near = raster::Point{ x: q[0].x, y: y }
+            far = raster::Point{ x: q[3].x, y: y }
+            push.x = 0.1
+        }
+        _ => {
+            let x: f32 = math::max(q[1].x, q[2].x)
+            near = raster::Point{ x: x, y: q[0].y }
+            far = raster::Point{ x: x, y: q[3].y }
+            push.y = 0.1
+        }
+    }
+    if at_a != Miter.None {
+        let cut: raster::Point = crossing(q[0], q[1], near, far)
+        r->clip_to_polygon(
+            [
+                raster::Point{ x: q[0].x + push.x, y: q[0].y + push.y },
+                raster::Point{ x: cut.x + push.x, y: cut.y + push.y },
+                far,
+                q[3],
+            ],
+            at_a == Miter.Soft,
+        )
+    }
+    if at_b != Miter.None {
+        let cut: raster::Point = crossing(q[2], q[3], near, far)
+        r->clip_to_polygon(
+            [
+                q[0],
+                near,
+                raster::Point{ x: cut.x - push.x, y: cut.y - push.y },
+                raster::Point{ x: q[3].x - push.x, y: q[3].y - push.y },
+            ],
+            at_b == Miter.Soft,
+        )
+    }
+}
+
+// Where the line from the outer to the inner corner leaves the curve of a rounded inner corner.
+fn reach_of_corner(
+    inner: raster::RoundRect,
+    corner: usize,
+    outer: raster::Point,
+    corner_point: raster::Point,
+) raster::Point {
+    let rx: f32 = inner.x[corner]
+    let ry: f32 = inner.y[corner]
+    if rx <= 0.0 || ry <= 0.0 {
+        return corner_point
+    }
+    let sx: f32
+    let sy: f32
+    match corner {
+        0 => {
+            sx = 1.0
+            sy = 1.0
+        }
+        1 => {
+            sx = -1.0
+            sy = 1.0
+        }
+        2 => {
+            sx = -1.0
+            sy = -1.0
+        }
+        _ => {
+            sx = 1.0
+            sy = -1.0
+        }
+    }
+    return crossing(
+        outer,
+        corner_point,
+        raster::Point{ x: corner_point.x + sx * rx, y: corner_point.y },
+        raster::Point{ x: corner_point.x, y: corner_point.y + sy * ry },
+    )
+}

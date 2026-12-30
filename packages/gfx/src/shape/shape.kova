@@ -1,0 +1,452 @@
+// OpenType shaping: characters to positioned glyphs, step by step as HarfBuzz does it, so that
+// widths are those of Chromium. `Shaper` keeps what it learned of each face: lookups and the plans
+// of each script and feature set.
+
+import gfx::sfnt
+
+pub const NO_GLYPH: u32 = 0xFFFF_FFFF
+
+// Bits of `Info.props`, those of a lookup's flags.
+const PROP_BASE: u32 = 2
+const PROP_LIGATURE: u32 = 4
+const PROP_MARK: u32 = 8
+const PROP_SUBSTITUTED: u32 = 0x10
+const PROP_LIGATED: u32 = 0x20
+const PROP_MULTIPLIED: u32 = 0x40
+
+const FLAG_IGNORABLE: u32 = 1
+const FLAG_ZWNJ: u32 = 2
+const FLAG_ZWJ: u32 = 4
+const FLAG_MARK: u32 = 8
+const FLAG_CONTINUATION: u32 = 16
+const FLAG_UNSAFE: u32 = 32
+const FLAG_HIDDEN: u32 = 64
+const FLAG_SPACE_FALLBACK: u32 = 128
+
+// A character on its way to being a glyph.
+pub struct Info {
+    pub glyph: u32,
+    pub cluster: u32,
+    pub code: u32,
+    mask: u32,
+    props: u32,
+    flags: u32,
+    // Ligature: `lig_id` ties marks to the ligature they are on, `lig_part` is the mark's component
+    // (or, in the ligature itself, how many it has).
+    lig_id: u8,
+    lig_part: u8,
+    lig_base: bool,
+    class: u8,
+}
+
+// Where a glyph goes, in 16.16 px, y up.
+pub struct Position {
+    pub advance: i32,
+    pub x: i32,
+    pub y: i32,
+    // The glyph it is attached to, relative; cursive attachments move only across the line.
+    chain: i32,
+    cursive: bool,
+}
+
+pub fn Position.at_advance(advance: i32) Position {
+    return Position{ advance: advance, x: 0, y: 0, chain: 0, cursive: false }
+}
+
+// The buffer glyphs are shaped in, reused from run to run.
+pub struct Buffer {
+    pub info: List<Info>,
+    pub pos: List<Position>,
+    pub rtl: bool,
+    // Advances lead down.
+    pub down: bool,
+    lig_serial: u32,
+    has_ignorable: bool,
+}
+
+pub fn Buffer.new() Buffer {
+    return Buffer{
+        info: List<Info>.new(),
+        pos: List<Position>.new(),
+        rtl: false,
+        down: false,
+        lig_serial: 0,
+        has_ignorable: false,
+    }
+}
+
+pub fn (b: mut Buffer)->clear(rtl: bool, down: bool) {
+    b.info->clear()
+    b.pos->clear()
+    b.rtl = rtl
+    b.down = down
+    b.lig_serial = 0
+    b.has_ignorable = false
+}
+
+// Adds a character at byte `cluster` of the text.
+pub fn (b: mut Buffer)->add(code: u32, cluster: u32) {
+    b.info->push(
+        Info{
+            glyph: 0,
+            cluster: cluster,
+            code: code,
+            mask: 1,
+            props: 0,
+            flags: 0,
+            lig_id: 0,
+            lig_part: 0,
+            lig_base: false,
+            class: 0,
+        },
+    )
+}
+
+// The glyph must not be separated from the one before it: a break there needs both sides shaped
+// again.
+pub fn (i: Info).unsafe_to_break() bool {
+    return (i.flags & FLAG_UNSAFE) != 0
+}
+
+// Shows as nothing, unless the font made something of it.
+pub fn (i: Info).is_ignorable() bool {
+    return (i.flags & FLAG_IGNORABLE) != 0 && (i.props & PROP_SUBSTITUTED) == 0
+}
+
+fn (b: mut Buffer)->merge_clusters(from: usize, to: usize) {
+    if to <= from + 1 || to > b.info.len() {
+        return
+    }
+    var first: u32 = b.info[from].cluster
+    for i in (from + 1)..<to {
+        if b.info[i].cluster < first {
+            first = b.info[i].cluster
+        }
+    }
+    var start: usize = from
+    var end: usize = to
+    for end < b.info.len() && b.info[end - 1].cluster == b.info[end].cluster {
+        end += 1
+    }
+    for start > 0 && b.info[start - 1].cluster == b.info[start].cluster {
+        start -= 1
+    }
+    for i in start..<end {
+        b.info[i].cluster = first
+    }
+}
+
+fn (b: mut Buffer)->mark_unsafe(from: usize, to: usize) {
+    var end: usize = to
+    if end > b.info.len() {
+        end = b.info.len()
+    }
+    if end <= from + 1 {
+        return
+    }
+    var first: u32 = b.info[from].cluster
+    for i in (from + 1)..<end {
+        if b.info[i].cluster < first {
+            first = b.info[i].cluster
+        }
+    }
+    for i in from..<end {
+        if b.info[i].cluster != first {
+            b.info[i].flags |= FLAG_UNSAFE
+        }
+    }
+}
+
+// A set of glyphs, one bit each.
+struct GlyphSet {
+    words: List<u64>,
+}
+
+fn GlyphSet.new(count: u32) GlyphSet {
+    return GlyphSet{ words: List<u64>.filled(usize(count / 64) + 1, 0) }
+}
+
+fn (s: mut GlyphSet)->add(glyph: u32) {
+    let word: usize = usize(glyph >> 6)
+    if word < s.words.len() {
+        s.words[word] |= u64(1) << u64(glyph & 63)
+    }
+}
+
+fn (s: GlyphSet).has(glyph: u32) bool {
+    let word: usize = usize(glyph >> 6)
+    return word < s.words.len() && ((s.words[word] >> u64(glyph & 63)) & 1) != 0
+}
+
+// One subtable, extensions already followed.
+struct Subtable {
+    at: usize,
+    kind: u32,
+    format: u32,
+}
+
+struct Lookup {
+    ready: bool,
+    kind: u32,
+    // The lookup's flags, with the mark filtering set in the high half.
+    flags: u32,
+    subtables: List<Subtable>,
+    // The glyphs some subtable starts with.
+    first: GlyphSet,
+}
+
+// The lookups of `GSUB` or `GPOS`, read when first used.
+struct LookupTable {
+    at: usize,
+    script_list: usize,
+    feature_list: usize,
+    lookup_list: usize,
+    variations: usize,
+    lookups: List<Lookup>,
+}
+
+fn LookupTable.open(b: []u8, table: sfnt::Table) LookupTable {
+    var t = LookupTable{
+        at: table.at,
+        script_list: 0,
+        feature_list: 0,
+        lookup_list: 0,
+        variations: 0,
+        lookups: List<Lookup>.new(),
+    }
+    if table.len < 10 {
+        return t
+    }
+    t.script_list = table.at + usize(sfnt::be16(b, table.at + 4))
+    t.feature_list = table.at + usize(sfnt::be16(b, table.at + 6))
+    t.lookup_list = table.at + usize(sfnt::be16(b, table.at + 8))
+    if sfnt::be16(b, table.at + 2) >= 1 {
+        let offset: usize = usize(sfnt::be32(b, table.at + 10))
+        if offset != 0 {
+            t.variations = table.at + offset
+        }
+    }
+    for _ in 0..<usize(sfnt::be16(b, t.lookup_list)) {
+        t.lookups->push(
+            Lookup{
+                ready: false,
+                kind: 0,
+                flags: 0,
+                subtables: List<Subtable>.new(),
+                first: GlyphSet{ words: List<u64>.new() },
+            },
+        )
+    }
+    return t
+}
+
+// Reads lookup `i` for good: its subtables and the glyphs it can start with.
+fn (t: mut LookupTable)->prepare(b: []u8, i: usize, extension: u32, glyphs: u32) {
+    if i >= t.lookups.len() || t.lookups[i].ready {
+        return
+    }
+    let at: usize = t.lookup_list + usize(sfnt::be16(b, t.lookup_list + 2 + i * 2))
+    var kind: u32 = sfnt::be16(b, at)
+    let count: usize = usize(sfnt::be16(b, at + 4))
+    var flags: u32 = sfnt::be16(b, at + 2)
+    if (flags & 0x10) != 0 {
+        flags |= sfnt::be16(b, at + 6 + count * 2) << 16
+    }
+    var subtables = List<Subtable>.new()
+    var first: GlyphSet = GlyphSet.new(glyphs)
+    for s in 0..<count {
+        var sub: usize = at + usize(sfnt::be16(b, at + 6 + s * 2))
+        let sub_kind: u32
+        if kind == extension {
+            sub_kind = sfnt::be16(b, sub + 2)
+            sub += usize(sfnt::be32(b, sub + 4))
+        } else {
+            sub_kind = kind
+        }
+        let format: u32 = sfnt::be16(b, sub)
+        subtables->push(Subtable{ at: sub, kind: sub_kind, format: format })
+        let context: bool = (
+            (extension == 7 && (sub_kind == 5 || sub_kind == 6))
+            || (extension == 9 && (sub_kind == 7 || sub_kind == 8))
+        )
+        var covered: usize = sub + usize(sfnt::be16(b, sub + 2))
+        if context && format == 3 {
+            let chained: bool = sub_kind == 6 || sub_kind == 8
+            if chained {
+                let back: usize = usize(sfnt::be16(b, sub + 2))
+                covered = sub + usize(sfnt::be16(b, sub + 6 + back * 2))
+            } else {
+                covered = sub + usize(sfnt::be16(b, sub + 6))
+            }
+        }
+        add_coverage(b, covered, mut first)
+    }
+    if kind == extension && subtables.len() > 0 {
+        kind = subtables[0].kind
+    }
+    t.lookups[i] = Lookup{
+        ready: true,
+        kind: kind,
+        flags: flags,
+        subtables: own subtables,
+        first: own first,
+    }
+}
+
+fn add_coverage(b: []u8, at: usize, set: mut GlyphSet) {
+    let count: usize = usize(sfnt::be16(b, at + 2))
+    match sfnt::be16(b, at) {
+        1 => {
+            for i in 0..<count {
+                set->add(sfnt::be16(b, at + 4 + i * 2))
+            }
+        }
+        2 => {
+            for i in 0..<count {
+                let range: usize = at + 4 + i * 6
+                let start: u32 = sfnt::be16(b, range)
+                let end: u32 = sfnt::be16(b, range + 2)
+                if start <= end {
+                    for g in start..=end {
+                        set->add(g)
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+// The place of a glyph in a coverage table, -1 when it isn't there.
+fn coverage(b: []u8, at: usize, glyph: u32) i32 {
+    var low: usize = 0
+    var high: usize = usize(sfnt::be16(b, at + 2))
+    if sfnt::be16(b, at) == 1 {
+        for low < high {
+            let middle: usize = (low + high) / 2
+            let value: u32 = sfnt::be16(b, at + 4 + middle * 2)
+            if value == glyph {
+                return i32(middle)
+            }
+            if value < glyph {
+                low = middle + 1
+            } else {
+                high = middle
+            }
+        }
+        return -1
+    }
+    for low < high {
+        let middle: usize = (low + high) / 2
+        let range: usize = at + 4 + middle * 6
+        if glyph < sfnt::be16(b, range) {
+            high = middle
+        } else if glyph > sfnt::be16(b, range + 2) {
+            low = middle + 1
+        } else {
+            return i32(sfnt::be16(b, range + 4) + glyph - sfnt::be16(b, range))
+        }
+    }
+    return -1
+}
+
+// The class of a glyph in a class definition table, 0 when it has none.
+fn class_of(b: []u8, at: usize, glyph: u32) u32 {
+    if sfnt::be16(b, at) == 1 {
+        let start: u32 = sfnt::be16(b, at + 2)
+        if glyph < start || glyph - start >= sfnt::be16(b, at + 4) {
+            return 0
+        }
+        return sfnt::be16(b, at + 6 + usize(glyph - start) * 2)
+    }
+    if sfnt::be16(b, at) != 2 {
+        return 0
+    }
+    var low: usize = 0
+    var high: usize = usize(sfnt::be16(b, at + 2))
+    for low < high {
+        let middle: usize = (low + high) / 2
+        let range: usize = at + 4 + middle * 6
+        if glyph < sfnt::be16(b, range) {
+            high = middle
+        } else if glyph > sfnt::be16(b, range + 2) {
+            low = middle + 1
+        } else {
+            return sfnt::be16(b, range + 4)
+        }
+    }
+    return 0
+}
+
+// What shaping knows of one face.
+pub struct FaceLayout {
+    gsub: LookupTable,
+    gpos: LookupTable,
+    glyphs: u32,
+    // Offsets in the file, 0 when the font has none.
+    glyph_classes: usize,
+    mark_classes: usize,
+    mark_sets: usize,
+    var_store: usize,
+    // The position on each axis of a variable font, -1 to 1; empty for the default one.
+    coords: List<f32>,
+    kern_subtables: List<usize>,
+    plans: List<Plan>,
+}
+
+pub fn FaceLayout.open(face: sfnt::Face, coords: []f32) FaceLayout {
+    let b: []u8 = face.bytes()
+    var classes: usize = 0
+    var marks: usize = 0
+    var sets: usize = 0
+    var store: usize = 0
+    if face.gdef.len >= 12 {
+        let at: usize = face.gdef.at
+        if sfnt::be16(b, at + 4) != 0 {
+            classes = at + usize(sfnt::be16(b, at + 4))
+        }
+        if sfnt::be16(b, at + 10) != 0 {
+            marks = at + usize(sfnt::be16(b, at + 10))
+        }
+        if sfnt::be16(b, at + 2) >= 2 && sfnt::be16(b, at + 12) != 0 {
+            sets = at + usize(sfnt::be16(b, at + 12))
+        }
+        if sfnt::be16(b, at + 2) >= 3 && sfnt::be32(b, at + 14) != 0 {
+            store = at + usize(sfnt::be32(b, at + 14))
+        }
+    }
+    return FaceLayout{
+        gsub: LookupTable.open(b, face.gsub),
+        gpos: LookupTable.open(b, face.gpos),
+        glyphs: face.glyph_count,
+        glyph_classes: classes,
+        mark_classes: marks,
+        mark_sets: sets,
+        var_store: store,
+        coords: coords.clone(),
+        kern_subtables: find_kern_subtables(b, face.kern),
+        plans: List<Plan>.new(),
+    }
+}
+
+fn (l: FaceLayout).props_of(b: []u8, glyph: u32) u32 {
+    match class_of(b, l.glyph_classes, glyph) {
+        1 => return PROP_BASE
+        2 => return PROP_LIGATURE
+        3 => {
+            if l.mark_classes == 0 {
+                return PROP_MARK
+            }
+            return PROP_MARK | (class_of(b, l.mark_classes, glyph) << 8)
+        }
+        _ => return 0
+    }
+}
+
+fn in_mark_set(b: []u8, sets: usize, set: u32, glyph: u32) bool {
+    if sets == 0 || set >= sfnt::be16(b, sets + 2) {
+        return false
+    }
+    let offset: usize = usize(sfnt::be32(b, sets + 4 + usize(set) * 4))
+    return coverage(b, sets + offset, glyph) >= 0
+}

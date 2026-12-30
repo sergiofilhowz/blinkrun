@@ -1,0 +1,59 @@
+// A picture of an HTML file as Chromium would take it.
+//
+// Usage: shot [--size 800x600] [--scale 1] [--dark] [--full] [--transparent] [--root <dir>]
+// [--fonts <dir>] <page.html> <out.png>
+
+import gfx
+import layout
+import paint::page
+import std
+import std::stdout
+
+fn main(args: []String, io: std::Io) u8!std::IoError {
+    var o = page::Options{ .. }
+    var fonts_dir: String = "fonts"
+    var files = List<String>.new()
+    var i: usize = 1
+    for i < args.len() {
+        let next: String = args.get(i + 1) ?? ""
+        match args[i] {
+            "--size" => {
+                let cross: usize = next.index_of("x") ?? next.len()
+                o.width = f32.parse(next[..<cross]) ?? 800.0
+                if cross < next.len() {
+                    o.height = f32.parse(next[(cross + 1)..]) ?? 600.0
+                }
+                i += 1
+            }
+            "--scale" => {
+                o.scale = f32.parse(next) ?? 1.0
+                i += 1
+            }
+            "--dark" => o.dark = true
+            "--full" => o.full_page = true
+            "--transparent" => o.transparent = true
+            "--root" => {
+                o.root = next.clone()
+                i += 1
+            }
+            "--fonts" => {
+                fonts_dir = next.clone()
+                i += 1
+            }
+            _ => files->push(args[i].clone())
+        }
+        i += 1
+    }
+    if files.len() != 2 {
+        try stdout::print(
+            "usage: shot [--size 800x600] [--scale 1] [--dark] [--full] [--transparent] <page.html> <out.png>\n",
+            io,
+        )
+        return 2
+    }
+    var fonts: layout::Fonts = layout::Fonts.over(try gfx::FontSystem.open([fonts_dir], io))
+    var p: page::Opened = try o.open(files[0], mut fonts, io)
+    let shot: gfx::Surface = try p->shot(mut fonts, io)
+    try page::write_file(files[1], shot.encode_png(), io)
+    return 0
+}

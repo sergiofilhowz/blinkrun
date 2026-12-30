@@ -1,0 +1,7 @@
+import std::testing
+
+test "the library is built in" {
+    let text: ?String = file("node/errors.ts")
+    testing::expect(text != null && text.contains("systemError"))
+    testing::expect(file("node/none.ts") == null)
+}

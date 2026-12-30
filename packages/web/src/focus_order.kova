@@ -1,0 +1,513 @@
+import jsvm
+
+// Where Tab goes. A document falls into scopes: its tree, each shadow tree, what stands in each
+// slot, and each popover with a button that opened it. A scope is walked by `tabindex` and tree
+// order, and stands where its owner does.
+
+// Where a walk stands before it began, and on what the scope is in: before all of it.
+const AT_NONE: i64 = -1
+const AT_ROOT: i64 = -2
+
+// The elements of a scope in tree order; `at` is the one the walk stands on.
+struct Scope {
+    // The host, the slot or the button it belongs to; 0 for the document.
+    owner: u32,
+    elements: List<u32>,
+    at: i64,
+}
+
+// An element's place in the order of its scope: 0 is tree order, negative ones Tab never comes to.
+fn (p: Page).adjusted_index(node: u32) i32 {
+    let index: ?i32 = p.tab_index(node)
+    if p.is_unfocusable_host(node) {
+        return 0
+    }
+    if index != null {
+        return index
+    }
+    if p.delegates_focus(node) || p.dom.is_html(node, TAG_SLOT) || p.is_focusable(node) {
+        return 0
+    }
+    return -1
+}
+
+// A shadow host that Tab doesn't stop at but goes through. The browser's own shadow trees are not
+// among them.
+fn (p: Page).is_unfocusable_host(node: u32) bool {
+    if p.dom.node(node).shadow == 0 || p.delegates_focus(node) {
+        return false
+    }
+    if !p.is_focusable(node) {
+        return true
+    }
+    if p.is_keyboard_focusable(node) {
+        return false
+    }
+    return (p.tab_index(node) ?? 0) >= 0
+}
+
+// An element that is no stop, but has stops in a scope of its own.
+fn (p: Page).is_passage(node: u32) bool {
+    return p.dom.is_html(node, TAG_SLOT) || p.is_unfocusable_host(node)
+}
+
+fn (p: Page).is_visited(node: u32) bool {
+    return p.is_keyboard_focusable(node) || p.delegates_focus(node) || p.is_passage(node)
+}
+
+// ---- scopes ------------------------------------------------------------------------------------------------------
+
+// Adds the elements below `top` that belong to its scope, and `top` itself when it does.
+fn (p: Page).fill_scope(out: mut List<u32>, top: u32, itself: bool) {
+    if itself {
+        out->push(top)
+        // What a slot shows in want of nodes has the slot's scope.
+        if p.dom.is_html(top, TAG_SLOT) {
+            return
+        }
+    }
+    var at: u32 = p.dom.first_element(top)
+    for at != 0 {
+        if !p.dom.slot_of.contains(at) && p.popover_invoker(at) == 0 {
+            p.fill_scope(mut out, at, true)
+        }
+        at = p.dom.next_element(at)
+    }
+}
+
+fn (p: Page).tree_scope(root: u32) Scope {
+    var elements = List<u32>.new()
+    p.fill_scope(mut elements, root, false)
+    return Scope{ owner: p.dom.node(root).host, elements: own elements, at: AT_NONE }
+}
+
+fn (p: Page).slot_scope(slot: u32) Scope {
+    var elements = List<u32>.new()
+    let assigned: ?List<u32> = p.dom.assigned.get(slot)
+    if assigned == null || assigned.len() == 0 {
+        p.fill_scope(mut elements, slot, false)
+    } else {
+        for node in assigned {
+            if p.dom.is_element(node) {
+                p.fill_scope(mut elements, node, true)
+            }
+        }
+    }
+    return Scope{ owner: slot, elements: own elements, at: AT_NONE }
+}
+
+fn (p: Page).popover_scope(popover: u32) Scope {
+    var elements = List<u32>.new()
+    p.fill_scope(mut elements, popover, false)
+    return Scope{ owner: p.popover_invoker(popover), elements: own elements, at: AT_NONE }
+}
+
+// The scope inside an element that has one.
+fn (p: Page).inner_scope(node: u32) Scope {
+    if p.dom.is_html(node, TAG_SLOT) {
+        return p.slot_scope(node)
+    }
+    return p.tree_scope(p.dom.node(node).shadow)
+}
+
+// The scope an element stands in, with the walk standing on it. A popover that a button opened
+// stands in its own.
+fn (p: Page).scope_of(node: u32) Scope {
+    var scope: Scope = p.scope_around(node)
+    if p.popover_invoker(node) != 0 && !p.dom.slot_of.contains(node) {
+        scope.at = AT_ROOT
+        return scope
+    }
+    for i in 0..<scope.elements.len() {
+        if scope.elements[i] == node {
+            scope.at = i64(i)
+        }
+    }
+    return scope
+}
+
+fn (p: Page).scope_around(node: u32) Scope {
+    var at: u32 = node
+    for at != 0 {
+        let slot: ?u32 = p.dom.slot_of.get(at)
+        if slot != null {
+            return p.slot_scope(slot)
+        }
+        if p.popover_invoker(at) != 0 {
+            return p.popover_scope(at)
+        }
+        let parent: u32 = p.dom.parent_element(at)
+        if parent != 0 && p.dom.is_html(parent, TAG_SLOT) {
+            let assigned: ?List<u32> = p.dom.assigned.get(parent)
+            if assigned == null || assigned.len() == 0 {
+                return p.slot_scope(parent)
+            }
+        }
+        at = parent
+    }
+    return p.tree_scope(p.dom.root(node))
+}
+
+// The scope that a scope's owner stands in. An element can own the scope that it is the root of, as
+// a button that is its own popover does: then the one around it counts.
+fn (p: Page).scope_outside(owner: u32) Scope {
+    var at: u32 = owner
+    for at != 0 {
+        let scope: Scope = p.scope_of(at)
+        if scope.owner != at {
+            return scope
+        }
+        at = p.dom.parent_element(at)
+    }
+    return p.tree_scope(p.dom.root(owner))
+}
+
+// ---- within a scope -------------------------------------------------------------------------------------------------
+
+fn (p: Page).exact_in(scope: mut Scope, from: i64, index: i32, forward: bool) u32 {
+    var i: i64 = from
+    for i >= 0 && i < i64(scope.elements.len()) {
+        let node: u32 = scope.elements[usize(i)]
+        if p.is_visited(node) {
+            let own_index: i32 = p.adjusted_index(node)
+            // Seen from an element that Tab skips, the order of the tree counts.
+            if own_index == index || (index < 0 && own_index >= 0) {
+                scope.at = i
+                return node
+            }
+        }
+        if forward {
+            i += 1
+        } else {
+            i -= 1
+        }
+    }
+    return 0
+}
+
+fn (p: Page).next_in(scope: mut Scope) u32 {
+    var index: i32 = 0
+    if scope.at >= 0 {
+        index = p.adjusted_index(scope.elements[usize(scope.at)])
+        let same: u32 = p.exact_in(mut scope, scope.at + 1, index, true)
+        if same != 0 || index == 0 {
+            return same
+        }
+        if index < 0 {
+            index = 0
+        }
+    }
+    // The lowest `tabindex` above this one, then those without.
+    var best: i32 = 2147483647
+    var found: i64 = -1
+    for i in 0..<scope.elements.len() {
+        let node: u32 = scope.elements[i]
+        let own_index: i32 = p.adjusted_index(node)
+        if own_index > index && (found < 0 || own_index < best) && p.is_visited(node) {
+            best = own_index
+            found = i64(i)
+        }
+    }
+    if found >= 0 {
+        scope.at = found
+        return scope.elements[usize(found)]
+    }
+    return p.exact_in(mut scope, 0, 0, true)
+}
+
+fn (p: Page).previous_in(scope: mut Scope) u32 {
+    let last: i64 = i64(scope.elements.len()) - 1
+    var index: i32 = 0
+    let from: i64
+    if scope.at >= 0 {
+        index = p.adjusted_index(scope.elements[usize(scope.at)])
+        from = scope.at - 1
+    } else if scope.at == AT_ROOT {
+        from = -1
+    } else {
+        from = last
+    }
+    let same: u32 = p.exact_in(mut scope, from, index, false)
+    if same != 0 {
+        return same
+    }
+    if index <= 0 {
+        index = 2147483647
+    }
+    var best: i32 = 0
+    var found: i64 = -1
+    var i: i64 = last
+    for i >= 0 {
+        let node: u32 = scope.elements[usize(i)]
+        let own_index: i32 = p.adjusted_index(node)
+        if own_index < index && own_index > best && p.is_visited(node) {
+            best = own_index
+            found = i
+        }
+        i -= 1
+    }
+    if found < 0 {
+        return 0
+    }
+    scope.at = found
+    return scope.elements[usize(found)]
+}
+
+// ---- through scopes ----------------------------------------------------------------------------------------------------
+
+fn (p: Page).find_forward(scope: mut Scope) u32 {
+    var found: u32 = p.next_in(mut scope)
+    for found != 0 {
+        if p.delegates_focus(found) {
+            if p.adjusted_index(found) >= 0 {
+                var inner: Scope = p.inner_scope(found)
+                let deep: u32 = p.find_forward(mut inner)
+                if deep != 0 {
+                    return deep
+                }
+            }
+        } else if p.is_passage(found) {
+            var inner: Scope = p.inner_scope(found)
+            let deep: u32 = p.find_forward(mut inner)
+            if deep != 0 {
+                return deep
+            }
+        } else {
+            return found
+        }
+        found = p.next_in(mut scope)
+    }
+    return 0
+}
+
+fn (p: Page).find_backward(scope: mut Scope) u32 {
+    var found: u32 = p.previous_in(mut scope)
+    for found != 0 {
+        let is_host: bool = p.dom.node(found).shadow != 0
+        if is_host || p.is_passage(found) {
+            let skipped: bool = p.delegates_focus(found) && p.adjusted_index(found) < 0
+            if !skipped {
+                var inner: Scope = p.inner_scope(found)
+                let deep: u32 = p.find_backward(mut inner)
+                if deep != 0 {
+                    return deep
+                }
+                if is_host && !p.delegates_focus(found) && p.is_keyboard_focusable(found) {
+                    return found
+                }
+            }
+        } else {
+            return found
+        }
+        found = p.previous_in(mut scope)
+    }
+    return 0
+}
+
+fn (p: Page).start_scope(start: u32) Scope {
+    if start == 0 {
+        return p.tree_scope(p.document)
+    }
+    return p.scope_of(start)
+}
+
+// The stop after or before `start` in this document, 0 when there is none; from its beginning or
+// end when `start` is 0.
+fn (p: Page).next_stop(start: u32, forward: bool) u32 {
+    var scope: Scope = p.start_scope(start)
+    var found: u32 = 0
+    if forward {
+        if start != 0 {
+            let popover: u32 = p.popover_opened_by(start)
+            if p.dom.node(start).shadow != 0 {
+                var inner: Scope = p.inner_scope(start)
+                found = p.find_forward(mut inner)
+            } else if popover != 0 {
+                var inner: Scope = p.popover_scope(popover)
+                found = p.find_forward(mut inner)
+            }
+        }
+        if found == 0 {
+            found = p.find_forward(mut scope)
+        }
+        for found == 0 && scope.owner != 0 {
+            scope = p.scope_outside(scope.owner)
+            found = p.find_forward(mut scope)
+        }
+        return found
+    }
+    found = p.find_backward(mut scope)
+    for found != 0 && p.popover_opened_by(found) != 0 {
+        var inner: Scope = p.popover_scope(p.popover_opened_by(found))
+        let deep: u32 = p.find_backward(mut inner)
+        if deep == 0 {
+            break
+        }
+        found = deep
+    }
+    for found == 0 && scope.owner != 0 {
+        let owner: u32 = scope.owner
+        let is_host: bool = p.dom.node(owner).shadow != 0 && !p.delegates_focus(owner)
+        if (is_host && p.is_keyboard_focusable(owner)) || p.popover_opened_by(owner) != 0 {
+            return owner
+        }
+        scope = p.scope_outside(owner)
+        found = p.find_backward(mut scope)
+    }
+    return found
+}
+
+// ---- the key ---------------------------------------------------------------------------------------------------------------
+
+// Tab goes on from here: what got the focus, or what was pressed.
+fn (p: mut Page)->start_tabbing_at(node: u32) {
+    let old: u32 = p.input.focus.start
+    p.input.focus.start = 0
+    if old != 0 {
+        p->free_range(old)
+    }
+    if node == 0 {
+        return
+    }
+    let first = Position{ node: node, offset: 0 }
+    let last = Position{ node: node, offset: p.length_of(node) }
+    p.input.focus.start = p->make_range(first, last)
+}
+
+// The element Tab goes on from; 0 for the beginning of the document. When what was pressed has left
+// the page, its neighbour stands in.
+fn (p: mut Page)->tabbing_start(forward: bool) u32 {
+    if p.input.focus.node != 0 {
+        return p.input.focus.node
+    }
+    if p.input.focus.start == 0 {
+        return 0
+    }
+    p->follow_ranges()
+    let range: RangeState = p.ranges.slab.at(p.input.focus.start)
+    let node: u32 = range.start.node
+    if node == p.document || !p.is_in_page(node) {
+        return 0
+    }
+    if range.start != range.end {
+        if p.dom.is_element(node) {
+            return node
+        }
+        return p.neighbour(node, forward)
+    }
+    var at: u32 = p.dom.child_at(node, range.start.offset)
+    if forward {
+        if at == 0 {
+            if p.length_of(node) == 0 {
+                at = node
+            } else {
+                at = p.dom.next_after(node, p.document)
+            }
+        }
+        if at == 0 {
+            return 0
+        }
+        return p.neighbour(at, true)
+    }
+    if range.start.offset == 0 {
+        return p.neighbour(node, false)
+    }
+    // The first element after the gap.
+    if at == 0 {
+        at = p.dom.next_after(node, p.document)
+    }
+    for at != 0 && !p.dom.is_element(at) {
+        at = p.dom.next_in_tree(at, p.document)
+    }
+    return at
+}
+
+// The element before a node in tree order when Tab goes on from it, the one after it when Tab goes
+// back; else its parent.
+fn (p: Page).neighbour(node: u32, forward: bool) u32 {
+    if !forward {
+        var at: u32 = p.dom.next_in_tree(node, 0)
+        for at != 0 && !p.dom.is_element(at) {
+            at = p.dom.next_in_tree(at, 0)
+        }
+        if at != 0 {
+            return at
+        }
+    }
+    let before: u32 = p.dom.previous_element(node)
+    if before == 0 {
+        return p.event_parent_element(node)
+    }
+    // Its last descendant.
+    var at: u32 = before
+    var deeper: u32 = p.dom.last_element(at)
+    for deeper != 0 {
+        at = deeper
+        deeper = p.dom.last_element(at)
+    }
+    return at
+}
+
+fn (p: Page).event_parent_element(node: u32) u32 {
+    let parent: u32 = p.dom.parent_element(node)
+    if parent != 0 {
+        return parent
+    }
+    return p.dom.node(p.dom.root(node)).host
+}
+
+// Tab was pressed: moves the focus through this document and its child frames. False when it leaves
+// the document.
+pub fn (p: mut Page)->tab_through(vm: mut jsvm::Vm, forward: bool) bool {
+    var start: u32 = 0
+    if p->tab_in_date(mut vm, forward) {
+        return true
+    }
+    let child: u32 = p.input.focus.child
+    if child != 0 {
+        let at: ?usize = p.child_of_frame(child)
+        if at != null {
+            let owner: u32 = p.children[at].owner
+            p->dive(mut vm, at)
+            let went: bool = p->tab_through(mut vm, forward)
+            p->rise(mut vm)
+            if went {
+                return true
+            }
+            start = owner
+        }
+    } else {
+        start = p->tabbing_start(forward)
+    }
+    return p->tab_from(mut vm, start, forward)
+}
+
+fn (p: mut Page)->tab_from(vm: mut jsvm::Vm, start: u32, forward: bool) bool {
+    p->ensure_layout()
+    let node: u32 = p.next_stop(start, forward)
+    if node == 0 {
+        return false
+    }
+    let kind: FocusKind
+    if forward {
+        kind = FocusKind.Forward
+    } else {
+        kind = FocusKind.Backward
+    }
+    let ask = FocusAsk{ kind: kind, selects: FocusSelection.All, source: SOURCE_STILL, .. }
+    let frame: u32 = p.frame_of_node(node)
+    if frame == 0 {
+        p->set_focus(mut vm, node, ask)
+        return true
+    }
+    // Into the frame: its first stop gets the focus, or the frame as a whole.
+    p->clear_focus(mut vm)
+    p->pass_tab_focus(mut vm, frame)
+    let at: ?usize = p.child_of_frame(frame)
+    if at != null {
+        p->dive(mut vm, at)
+        p->tab_from(mut vm, 0, forward)
+        p->rise(mut vm)
+    }
+    return true
+}

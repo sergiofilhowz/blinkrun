@@ -1,0 +1,198 @@
+import dom
+import dom::names
+import jsvm
+
+// The JavaScript objects of nodes, and the elements that need the page's care.
+
+// An `Attr`. The tree has no such nodes: it is a text node that stands for the attribute, and never
+// enters the tree.
+pub struct AttrState {
+    // The element it belongs to, 0 for none.
+    pub owner: u32,
+    // The qualified name and the namespace's address, as `dom::Attribute` has them.
+    pub name: u32,
+    pub namespace: u32,
+}
+
+// The object of a node, made when the first script asks for it.
+pub fn (p: mut Page)->wrap_node(vm: mut jsvm::Vm, node: u32) jsvm::Value {
+    if node == 0 {
+        return jsvm::NULL
+    }
+    let bits: u64 = p.dom.nodes[usize(node)].wrapper
+    if bits != 0 {
+        return jsvm::Value{ bits: bits }
+    }
+    let class: u32 = p.class_of_node(node)
+    let made: jsvm::Value = vm->host_object(p.realm.prototypes[usize(class)], class, u64(node))
+    if (CLASS_SHAPES[usize(class)] & 4) != 0 && class != CLASS_HTML_DOCUMENT {
+        vm->set_exotic(made)
+    }
+    p.dom.nodes[usize(node)].wrapper = made.bits
+    return made
+}
+
+pub fn (p: Page).class_of_node(node: u32) u32 {
+    let it: dom::Node = p.dom.node(node)
+    match it.kind {
+        dom::NodeKind.Element => {
+            match it.namespace {
+                dom::Namespace.Html => {
+                    let class: u32 = html_element_class(it.name)
+                    if class != 0 {
+                        return class
+                    }
+                    if p.dom.atoms.text(it.name).contains("-") {
+                        return CLASS_HTML_ELEMENT
+                    }
+                    return CLASS_HTML_UNKNOWN_ELEMENT
+                }
+                dom::Namespace.Svg => return svg_element_class(it.name)
+                dom::Namespace.MathMl => return CLASS_MATHML_ELEMENT
+                _ => return CLASS_ELEMENT
+            }
+        }
+        dom::NodeKind.Text => {
+            if p.attrs.len() > 0 && p.attrs.contains(node) {
+                return CLASS_ATTR
+            }
+            return CLASS_TEXT
+        }
+        dom::NodeKind.Comment => return CLASS_COMMENT
+        dom::NodeKind.CdataSection => return CLASS_CDATA_SECTION
+        dom::NodeKind.ProcessingInstruction => return CLASS_PROCESSING_INSTRUCTION
+        dom::NodeKind.Document => {
+            if p.is_html_document(node) {
+                return CLASS_HTML_DOCUMENT
+            }
+            return CLASS_XML_DOCUMENT
+        }
+        dom::NodeKind.DocumentType => return CLASS_DOCUMENT_TYPE
+        dom::NodeKind.ShadowRoot => return CLASS_SHADOW_ROOT
+        dom::NodeKind.DocumentFragment => return CLASS_DOCUMENT_FRAGMENT
+        dom::NodeKind.Free => panic("a node that is gone")
+    }
+}
+
+pub fn (p: Page).is_html_document(document: u32) bool {
+    let info: ?dom::DocumentInfo = p.dom.documents.get(document)
+    return info != null && info.html
+}
+
+pub fn (p: Page).is_attr(node: u32) bool {
+    return p.attrs.len() > 0 && p.attrs.contains(node)
+}
+
+// The body of a document, or its frameset; 0 for none.
+pub fn (p: Page).body_of(document: u32) u32 {
+    let root: u32 = p.dom.document_element(document)
+    if root == 0 || !p.dom.is_html(root, names::HTML) {
+        return 0
+    }
+    var at: u32 = p.dom.first_element(root)
+    for at != 0 {
+        if p.dom.is_html(at, names::BODY) || p.dom.is_html(at, names::FRAMESET) {
+            return at
+        }
+        at = p.dom.next_element(at)
+    }
+    return 0
+}
+
+// ---- elements that come, change and go -------------------------------------------------------------
+
+// Bits of `Page.node_flags`.
+const NODE_IN_PAGE: u8 = 1
+
+// A `MutationObserver` asked for its changes.
+const NODE_OBSERVED: u8 = 2
+
+// It is in `Page.snapshots.noted`.
+const NODE_NOTED: u8 = 4
+
+// Whether the browser does something when an element of this name enters or leaves the page.
+fn is_minded(name: u32) bool {
+    match name {
+        TAG_SCRIPT,
+        TAG_STYLE,
+        TAG_LINK,
+        TAG_BASE,
+        TAG_META,
+        TAG_TITLE,
+        TAG_IMG,
+        TAG_IFRAME,
+        TAG_FRAME,
+        TAG_OBJECT,
+        TAG_EMBED,
+        TAG_VIDEO,
+        TAG_AUDIO,
+        TAG_SOURCE,
+        TAG_TRACK,
+        TAG_DETAILS,
+        TAG_DIALOG,
+        TAG_INPUT,
+        TAG_TEXTAREA,
+        TAG_SELECT,
+        TAG_OPTION,
+        TAG_FORM,
+        TAG_CANVAS,
+        names::CAMEL_FE_IMAGE => return true
+        _ => return false
+    }
+}
+
+// Takes note of an element that the parser or a copy made with its attributes: those leave no
+// records.
+pub fn (p: mut Page)->element_born(vm: mut jsvm::Vm, node: u32) {
+    if p.dom.node(node).attributes.len() == 0 {
+        return
+    }
+    if p.dom.is_html(node, TAG_DETAILS) {
+        p->details_born(node)
+    }
+    for i in 0..<p.dom.node(node).attributes.len() {
+        let name: u32 = p.dom.node(node).attributes[i].name
+        if p.dom.atoms.text(name).starts_with("on") {
+            p->handler_attribute(node, name)
+        } else if name == names::NAME {
+            p->note_window_name(node)
+        }
+    }
+    if p.is_of_page(node) {
+        p->loads_begin(mut vm, node)
+    } else {
+        p->wait_for_page(node)
+    }
+}
+
+// Asks for the picture, sound or film that a new element names.
+fn (p: mut Page)->loads_begin(vm: mut jsvm::Vm, node: u32) {
+    if p.dom.is_html(node, names::IMG) || p.is_svg_image(node) {
+        p->image_changed(mut vm, node, 0)
+    } else if p.dom.is_html(node, names::INPUT) {
+        p->image_button_changed(mut vm, node, names::SRC)
+    } else if p.is_media(node) {
+        p->media_born(mut vm, node)
+    } else if p.is_use(node) {
+        p->use_changed(node, true)
+    }
+}
+
+// The same for a tree that was just made, with what its templates and shadow trees hold.
+pub fn (p: mut Page)->tree_born(vm: mut jsvm::Vm, top: u32) {
+    var at: u32 = top
+    for at != 0 {
+        if p.dom.is_element(at) {
+            p->element_born(mut vm, at)
+            let content: u32 = p.dom.node(at).content
+            if content != 0 {
+                p->tree_born(mut vm, content)
+            }
+            let shadow: u32 = p.dom.node(at).shadow
+            if shadow != 0 {
+                p->tree_born(mut vm, shadow)
+            }
+        }
+        at = p.dom.next_in_tree(at, top)
+    }
+}

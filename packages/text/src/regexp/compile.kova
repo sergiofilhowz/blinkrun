@@ -1,0 +1,783 @@
+// From the tree to a program: 32-bit words, an operation in the low 8 bits of the first and its
+// argument above.
+
+import text::utf16
+
+const OP_MATCH: u8 = 0
+const OP_CHAR: u8 = 1  // unit
+const OP_CHAR2: u8 = 2  // unit; the other unit
+const OP_SET: u8 = 3  // set
+const OP_STRING: u8 = 4  // how many units; two units in each word
+const OP_ASSERT: u8 = 5  // kind
+const OP_SPLIT: u8 = 6  // where to go on when what comes next fails
+const OP_SPLIT_JUMP: u8 = 7  // where to go; what comes next is for when that fails
+const OP_JUMP: u8 = 8
+const OP_SAVE: u8 = 9  // register
+const OP_PEEK: u8 = 10  // set; where to go when the next character is not in it
+const OP_RUN: u8 = 11  // set; least; most; a unit that must follow: possessive
+const OP_RUN_GREEDY: u8 = 12
+const OP_RUN_LAZY: u8 = 13
+const OP_RESET: u8 = 14  // first register; the one past the last
+const OP_ZERO: u8 = 15  // register
+const OP_LOOP: u8 = 16  // counter; least; most; where the loop ends, bit 31 when lazy
+const OP_COUNT: u8 = 17  // counter; where the loop starts
+const OP_MARK: u8 = 18  // register
+const OP_ADVANCED: u8 = 19  // register
+const OP_ADVANCED_PAST: u8 = 20  // register; counter; how often an empty round is fine
+const OP_LOOK: u8 = 21  // register
+const OP_LOOK_NOT: u8 = 22  // register; where to go when what comes next fails
+const OP_LOOK_DONE: u8 = 23  // register
+const OP_LOOK_FAIL: u8 = 24  // register
+const OP_BACK: u8 = 25  // flags; how many groups; the groups
+const OP_STEP_BACK: u8 = 26
+
+const BACK_FOLD: u32 = 1
+const BACK_WIDE: u32 = 2
+const BACK_BEHIND: u32 = 4
+
+const MOST_WORDS: usize = 1 << 23
+
+// How a set is stored in a program: a bit for each character below 256, ranges for the others.
+struct SetTable {
+    bits: u32,  // where its 8 words are in `Program.bits`
+    from: u32,  // its bounds in `Program.bounds`
+    to: u32,
+    high: u8,  // of the characters above 255, it holds: 0 none, 1 some, 2 all
+    points: bool,  // characters are code points: a pair of surrogates is one
+    everything: bool,
+    end: bool,  // for `OP_PEEK`: the end of the text will do too
+}
+
+pub struct Program {
+    code: List<u32>,
+    sets: List<SetTable>,
+    bits: List<u32>,
+    bounds: List<u32>,
+    registers: u32,
+    groups: u32,
+    names: List<GroupName>,
+    flags: Flags,
+    wide: bool,
+    search: u8,
+    search_unit: u32,
+    search_set: u32,
+    skips_runs: bool,
+}
+
+const SEARCH_ALL: u8 = 0
+const SEARCH_UNIT: u8 = 1
+const SEARCH_SET: u8 = 2
+const SEARCH_START: u8 = 3
+
+struct Compiler {
+    tree: Tree,
+    program: Program,
+    set_ids: List<?u32>,  // the table of each set of the tree
+    behind: bool,
+}
+
+pub fn Program.compile(pattern: []u16, flags: Flags) Program!RegexpError {
+    let parsed: Tree!Problem = parse_pattern(pattern, flags)
+    if parsed.error != null {
+        return RegexpError.at(pattern, flags, parsed.error.reason)
+    }
+    let wide: bool = flags.unicode || flags.unicode_sets
+    let names: List<GroupName> = parsed.names.clone()
+    var c = Compiler{
+        tree: own parsed,
+        program: Program{
+            code: List<u32>.new(),
+            sets: List<SetTable>.new(),
+            bits: List<u32>.new(),
+            bounds: List<u32>.new(),
+            registers: 0,
+            groups: 0,
+            names: own names,
+            flags: flags,
+            wide: wide,
+            search: SEARCH_ALL,
+            search_unit: 0,
+            search_set: 0,
+            skips_runs: false,
+        },
+        set_ids: List<?u32>.new(),
+        behind: false,
+    }
+    c.program.groups = c.tree.groups
+    c.program.registers = c.tree.groups * 2
+    c.set_ids = List<?u32>.filled(c.tree.sets.len(), null)
+    c->emit(c.tree.root, First.accepted())
+    c->op(OP_MATCH, 0)
+    if c.program.code.len() > MOST_WORDS {
+        return RegexpError.at(pattern, flags, "Regular expression too large")
+    }
+    c->plan_search()
+    return c.program
+}
+
+fn (c: mut Compiler)->plan_search() {
+    if c.tree.is_anchored(c.tree.root) {
+        c.program.search = SEARCH_START
+        return
+    }
+    let first: First = c.tree.first(c.tree.root, First.accepted())
+    if !first.open {
+        let unit: ?u32 = first.single()
+        if unit != null {
+            c.program.search = SEARCH_UNIT
+            c.program.search_unit = unit
+        } else {
+            c.program.search = SEARCH_SET
+            c.program.search_set = c->first_table(first)
+        }
+    }
+    // A run that nothing shortens: when the match fails after it, starting inside it can't do
+    // better.
+    let code: []u32 = c.program.code
+    var at: usize = 0
+    for u8(code[at] & 0xFF) == OP_SAVE {
+        at += 1
+    }
+    c.program.skips_runs = (
+        u8(code[at] & 0xFF) == OP_RUN
+        && code[at + 1] >= 1
+        && code[at + 2] == NO_LIMIT
+        && !c.tree.has_back()
+    )
+}
+
+fn (t: Tree).has_back() bool {
+    for n in t.nodes {
+        match n {
+            Node.Back => return true
+            _ => {}
+        }
+    }
+    return false
+}
+
+// The one character below 256 that may come first.
+fn (f: First).single() ?u32 {
+    if f.high || f.end {
+        return null
+    }
+    var found: ?u32 = null
+    for c in u32(0)..<256 {
+        if ((f.low[usize(c >> 6)] >> u64(c & 63)) & 1) == 1 {
+            if found != null {
+                return null
+            }
+            found = c
+        }
+    }
+    return found
+}
+
+// ---- writing words -------------------------------------------------------------
+
+fn (c: Compiler).here() u32 {
+    return u32(c.program.code.len())
+}
+
+fn (c: mut Compiler)->op(op: u8, argument: u32) u32 {
+    c.program.code->push(u32(op) | (argument << 8))
+    return u32(c.program.code.len() - 1)
+}
+
+fn (c: mut Compiler)->word(value: u32) {
+    c.program.code->push(value)
+}
+
+// Points a jump written before at the next word.
+fn (c: mut Compiler)->land(at: u32) {
+    let word: u32 = c.program.code[usize(at)]
+    if u8(word & 0xFF) == OP_PEEK || u8(word & 0xFF) == OP_LOOK_NOT {
+        c.program.code[usize(at) + 1] = c.here()
+        return
+    }
+    c.program.code[usize(at)] = (word & 0xFF) | (c.here() << 8)
+}
+
+fn (c: mut Compiler)->register() u32 {
+    c.program.registers += 1
+    return c.program.registers - 1
+}
+
+fn (c: mut Compiler)->push_bits(low: [4]u64) u32 {
+    let at: u32 = u32(c.program.bits.len())
+    for word in low {
+        c.program.bits->push(u32.wrap(word))
+        c.program.bits->push(u32.wrap(word >> 32))
+    }
+    return at
+}
+
+fn (c: mut Compiler)->set_table(set: u32) u32 {
+    let known: ?u32 = c.set_ids[usize(set)]
+    if known != null {
+        return known
+    }
+    let id: u32 = u32(c.program.sets.len())
+    let low: [4]u64 = First.of_set(c.tree.sets[usize(set)]).low
+    let bits: u32 = c->push_bits(low)
+    let from: u32 = u32(c.program.bounds.len())
+    let bounds: []u32 = c.tree.sets[usize(set)].bounds
+    var high: u8 = 0
+    var points: bool = false
+    for pair in bounds.chunks(2) {
+        if pair[1] <= 256 {
+            continue
+        }
+        high = 1
+        if pair[0] <= 256 && pair[1] == PAST_LAST {
+            high = 2
+        }
+        c.program.bounds->append(pair)
+        if c.program.wide && pair[1] > 0xD800 && !(pair[0] >= 0xE000 && pair[1] <= 0x10000) {
+            points = true
+        }
+    }
+    let everything: bool = bounds.len() == 2 && bounds[0] == 0 && bounds[1] == PAST_LAST
+    let to: u32 = u32(c.program.bounds.len())
+    c.program.sets->push(
+        SetTable{
+            bits: bits,
+            from: from,
+            to: to,
+            high: high,
+            points: points,
+            everything: everything,
+            end: false,
+        },
+    )
+    c.set_ids[usize(set)] = id
+    return id
+}
+
+fn (c: mut Compiler)->first_table(first: First) u32 {
+    let bits: u32 = c->push_bits(first.low)
+    let high: u8
+    if first.high {
+        high = 2
+    } else {
+        high = 0
+    }
+    c.program.sets->push(
+        SetTable{
+            bits: bits,
+            from: 0,
+            to: 0,
+            high: high,
+            points: false,
+            everything: false,
+            end: first.end,
+        },
+    )
+    return u32(c.program.sets.len() - 1)
+}
+
+// ---- nodes ---------------------------------------------------------------------
+
+// What a node is, without what it holds.
+const KIND_EMPTY: u8 = 0
+const KIND_CHARACTER: u8 = 1
+const KIND_SEQUENCE: u8 = 2
+const KIND_CHOICE: u8 = 3
+const KIND_CAPTURE: u8 = 4
+const KIND_REPEAT: u8 = 5
+const KIND_LOOK: u8 = 6
+const KIND_BACK: u8 = 7
+const KIND_ASSERT: u8 = 8
+
+fn (t: Tree).kind_of(index: u32) u8 {
+    let n: Node = t.at(index)
+    match n {
+        Node.Empty => return KIND_EMPTY
+        Node.Char, Node.Set => return KIND_CHARACTER
+        Node.Sequence => return KIND_SEQUENCE
+        Node.Choice => return KIND_CHOICE
+        Node.Capture => return KIND_CAPTURE
+        Node.Repeat => return KIND_REPEAT
+        Node.Look => return KIND_LOOK
+        Node.Back => return KIND_BACK
+        Node.Assert => return KIND_ASSERT
+    }
+}
+
+// Writes a node; `follow` is what may come first after it.
+fn (c: mut Compiler)->emit(index: u32, follow: First) {
+    let kind: u8 = c.tree.kind_of(index)
+    match kind {
+        KIND_CHARACTER => c->emit_character(index)
+        KIND_SEQUENCE => c->emit_sequence(index, follow)
+        KIND_CHOICE => c->emit_choice(index, follow)
+        KIND_CAPTURE => c->emit_capture(index, follow)
+        KIND_REPEAT => c->emit_repeat(index, follow)
+        KIND_LOOK => c->emit_look(index)
+        KIND_BACK => c->emit_back(index)
+        KIND_ASSERT => {
+            let assertion: u8 = c.tree.assertion_kind(index)
+            c->op(OP_ASSERT, u32(assertion))
+        }
+        _ => {}
+    }
+}
+
+fn (t: Tree).assertion_kind(index: u32) u8 {
+    let n: Node = t.at(index)
+    match n {
+        Node.Assert => return n.kind
+        _ => return 0
+    }
+}
+
+fn (t: Tree).items_of(index: u32) []u32 in t {
+    let n: Node = t.at(index)
+    match n {
+        Node.Sequence => return n.items
+        Node.Choice => return n.items
+        Node.Back => return n.groups
+        _ => return t.no_items()
+    }
+}
+
+fn (t: Tree).no_items() []u32 in t {
+    return t.sets[0].bounds[..<0]
+}
+
+// The character of a `Char` node, or null.
+fn (t: Tree).char_of(index: u32) ?u32 {
+    let n: Node = t.at(index)
+    match n {
+        Node.Char => return n.c
+        _ => return null
+    }
+}
+
+fn (t: Tree).set_of(index: u32) ?u32 {
+    let n: Node = t.at(index)
+    match n {
+        Node.Set => return n.set
+        _ => return null
+    }
+}
+
+fn (c: mut Compiler)->emit_character(index: u32) {
+    if c.behind {
+        c->op(OP_STEP_BACK, 0)
+    }
+    let one: ?u32 = c.tree.char_of(index)
+    if one != null {
+        if one > 0xFFFF {
+            c->op(OP_CHAR, 0xD7C0 + (one >> 10))
+            c->op(OP_CHAR, 0xDC00 | (one & 0x3FF))
+        } else if c.program.wide && utf16::is_surrogate(one) {
+            let table: u32 = c->table_of(CharSet.one(one))
+            c->op(OP_SET, table)
+        } else {
+            c->op(OP_CHAR, one)
+        }
+    }
+    let set: ?u32 = c.tree.set_of(index)
+    if set != null {
+        let bounds: List<u32> = c.tree.sets[usize(set)].bounds.clone()
+        let plain: bool = bounds.len() > 0 && bounds[bounds.len() - 1] <= 0xD800
+        if plain && bounds.len() == 4 && bounds[1] == bounds[0] + 1 && bounds[3] == bounds[2] + 1 {
+            c->op(OP_CHAR2, bounds[0])
+            c->word(bounds[2])
+        } else {
+            let table: u32 = c->set_table(set)
+            c->op(OP_SET, table)
+        }
+    }
+    if c.behind {
+        c->op(OP_STEP_BACK, 0)
+    }
+}
+
+// The table of a set that is not in the tree yet.
+fn (c: mut Compiler)->table_of(set: own CharSet) u32 {
+    c.tree.sets->push(own set)
+    c.set_ids->push(null)
+    return c->set_table(u32(c.tree.sets.len() - 1))
+}
+
+fn (c: mut Compiler)->emit_sequence(index: u32, follow: First) {
+    let items: List<u32> = c.tree.items_of(index).clone()
+    if c.behind {
+        for item in items.reversed() {
+            c->emit(item, First.anything())
+        }
+        return
+    }
+    var follows = List<First>.filled(items.len(), follow)
+    for i in (1..<items.len()).reversed() {
+        follows[i - 1] = c.tree.first(items[i], follows[i])
+    }
+    var i: usize = 0
+    for i < items.len() {
+        // Characters in a row are compared in one step.
+        var units = List<u16>.new()
+        var past: usize = i
+        for past < items.len() {
+            let one: ?u32 = c.tree.char_of(items[past])
+            if one == null || (c.program.wide && utf16::is_surrogate(one)) {
+                break
+            }
+            utf16::push(mut units, one)
+            past += 1
+        }
+        if units.len() >= 2 {
+            c->op(OP_STRING, u32(units.len()))
+            for pair in units.chunks(2) {
+                var word: u32 = u32(pair[0])
+                if pair.len() == 2 {
+                    word |= u32(pair[1]) << 16
+                }
+                c->word(word)
+            }
+            i = past
+            continue
+        }
+        c->emit(items[i], follows[i])
+        i += 1
+    }
+}
+
+fn (c: mut Compiler)->emit_choice(index: u32, follow: First) {
+    let items: List<u32> = c.tree.items_of(index).clone()
+    var firsts = List<First>.new()
+    for item in items {
+        if c.behind {
+            firsts->push(First.anything())
+        } else {
+            firsts->push(c.tree.first(item, follow))
+        }
+    }
+    // What the alternatives after each one may start with.
+    var later = List<First>.filled(items.len(), First.none())
+    for i in (1..<items.len()).reversed() {
+        later[i - 1] = later[i].with(firsts[i])
+    }
+    var ends = List<u32>.new()
+    for i, item in items {
+        let last: bool = i + 1 == items.len()
+        var peek: ?u32 = null
+        var split: ?u32 = null
+        if !last {
+            if !firsts[i].open {
+                let table: u32 = c->first_table(firsts[i])
+                peek = c->op(OP_PEEK, table)
+                c->word(0)
+            }
+            if !firsts[i].excludes(later[i]) {
+                split = c->op(OP_SPLIT, 0)
+            }
+        }
+        c->emit(item, follow)
+        if !last {
+            ends->push(c->op(OP_JUMP, 0))
+        }
+        if peek != null {
+            c->land(peek)
+        }
+        if split != null {
+            c->land(split)
+        }
+    }
+    for at in ends {
+        c->land(at)
+    }
+}
+
+fn (c: mut Compiler)->emit_capture(index: u32, follow: First) {
+    let n: Node = c.tree.at(index)
+    let group: u32
+    let body: u32
+    match n {
+        Node.Capture => {
+            group = n.group
+            body = n.body
+        }
+        _ => return
+    }
+    let late: u32 = u32(c.behind)
+    c->op(OP_SAVE, group * 2 + late)
+    c->emit(body, follow)
+    c->op(OP_SAVE, group * 2 + 1 - late)
+}
+
+fn (c: mut Compiler)->emit_look(index: u32) {
+    let n: Node = c.tree.at(index)
+    let body: u32
+    let ahead: bool
+    let negative: bool
+    match n {
+        Node.Look => {
+            body = n.body
+            ahead = n.ahead
+            negative = n.negative
+        }
+        _ => return
+    }
+    let behind: bool = c.behind
+    c.behind = !ahead
+    let register: u32 = c->register()
+    c->register()
+    if negative {
+        let at: u32 = c->op(OP_LOOK_NOT, register)
+        c->word(0)
+        c->emit(body, First.accepted())
+        c->op(OP_LOOK_FAIL, register)
+        c->land(at)
+    } else {
+        c->op(OP_LOOK, register)
+        c->emit(body, First.accepted())
+        c->op(OP_LOOK_DONE, register)
+    }
+    c.behind = behind
+}
+
+fn (t: Tree).back_folds(index: u32) bool {
+    let n: Node = t.at(index)
+    match n {
+        Node.Back => return n.fold
+        _ => return false
+    }
+}
+
+fn (c: mut Compiler)->emit_back(index: u32) {
+    let groups: List<u32> = c.tree.items_of(index).clone()
+    var flags: u32 = 0
+    if c.tree.back_folds(index) {
+        flags |= BACK_FOLD
+    }
+    if c.program.wide {
+        flags |= BACK_WIDE
+    }
+    if c.behind {
+        flags |= BACK_BEHIND
+    }
+    c->op(OP_BACK, flags)
+    c->word(u32(groups.len()))
+    for group in groups {
+        c->word(group)
+    }
+}
+
+// ---- loops ---------------------------------------------------------------------
+
+struct Loop {
+    body: u32,
+    min: u32,
+    max: u32,
+    greedy: bool,
+    first_group: u32,
+    past_group: u32,
+}
+
+const NO_UNIT: u32 = 0xFFFFFFFF
+
+fn (t: Tree).loop_of(index: u32) ?Loop {
+    let n: Node = t.at(index)
+    match n {
+        Node.Repeat => {
+            return Loop{
+                body: n.body,
+                min: n.min,
+                max: n.max,
+                greedy: n.greedy,
+                first_group: n.first_group,
+                past_group: n.past_group,
+            }
+        }
+        _ => return null
+    }
+}
+
+fn (c: mut Compiler)->emit_repeat(index: u32, follow: First) {
+    let found: ?Loop = c.tree.loop_of(index)
+    if found == null || found.max == 0 {
+        return
+    }
+    let one: ?u32 = c.tree.char_of(found.body)
+    let set: ?u32 = c.tree.set_of(found.body)
+    if !c.behind && (one != null || set != null) {
+        let table: u32
+        if set != null {
+            table = c->set_table(set)
+        } else {
+            table = c->table_of(CharSet.one(one ?? 0))
+        }
+        c->emit_run(found, table, c.tree.first(found.body, First.anything()), follow)
+        return
+    }
+    if found.min == 1 && found.max == 1 {
+        c->emit(found.body, follow)
+        return
+    }
+    c->emit_loop(found, follow)
+}
+
+// A loop over single characters.
+fn (c: mut Compiler)->emit_run(l: Loop, table: u32, body: First, follow: First) {
+    var op: u8 = OP_RUN
+    if l.min != l.max {
+        if !l.greedy {
+            op = OP_RUN_LAZY
+        } else if !follow.accept && !body.excludes(follow.without_end()) {
+            op = OP_RUN_GREEDY
+        }
+    }
+    c->op(op, table)
+    c->word(l.min)
+    c->word(l.max)
+    if op != OP_RUN {
+        // When only one character may follow, places without it are passed over.
+        let unit: u32
+        if !follow.open {
+            unit = follow.single() ?? NO_UNIT
+        } else {
+            unit = NO_UNIT
+        }
+        c->word(unit)
+    }
+}
+
+// Inside a run there is always a next character.
+fn (f: First).without_end() First {
+    var out: First = f
+    out.end = false
+    return out
+}
+
+fn (c: mut Compiler)->emit_reset(l: Loop) {
+    if l.past_group > l.first_group {
+        c->op(OP_RESET, l.first_group * 2)
+        c->word(l.past_group * 2)
+    }
+}
+
+const MOST_COPIES: u32 = 64  // words of a body written again and again instead of counted
+
+fn (c: mut Compiler)->emit_loop(l: Loop, follow: First) {
+    let empty: bool = c.tree.may_be_empty(l.body)
+    let body_first: First
+    if c.behind {
+        body_first = First.anything()
+    } else {
+        body_first = c.tree.first(l.body, First.anything())
+    }
+    let again: First = body_first.with(follow).unsure()
+    var min: u32 = l.min
+    var max: u32 = l.max
+    if min > 0 {
+        // Try the copies: when the first shows that they are long, count instead.
+        let start: u32 = c.here()
+        if min <= MOST_COPIES {
+            c->emit(l.body, again)
+        }
+        let size: u32 = c.here() - start
+        if min > MOST_COPIES || (min > 1 && size * (min - 1) > MOST_COPIES) {
+            c.program.code->keep_first(usize(start))
+            c->emit_counted(l, again, empty)
+            return
+        }
+        for _ in 1..<min {
+            c->emit_reset(l)
+            c->emit(l.body, again)
+        }
+        if max != NO_LIMIT {
+            max -= min
+        }
+        min = 0
+        if max == 0 {
+            return
+        }
+    }
+    if max > 1 && max != NO_LIMIT {
+        let rest = Loop{
+            body: l.body,
+            min: min,
+            max: max,
+            greedy: l.greedy,
+            first_group: l.first_group,
+            past_group: l.past_group,
+        }
+        c->emit_counted(rest, again, empty)
+        return
+    }
+    // `?` or `*`.
+    let start: u32 = c.here()
+    var peek: ?u32 = null
+    var split: ?u32 = null
+    if l.greedy {
+        if !body_first.open {
+            let table: u32 = c->first_table(body_first)
+            peek = c->op(OP_PEEK, table)
+            c->word(0)
+        }
+        if peek == null || !body_first.excludes(follow) {
+            split = c->op(OP_SPLIT, 0)
+        }
+    } else {
+        split = c->op(OP_SPLIT_JUMP, 0)
+    }
+    if l.max > 1 {
+        c->emit_reset(l)
+    }
+    let mark: u32
+    if empty {
+        mark = c->register()
+        c->op(OP_MARK, mark)
+    } else {
+        mark = 0
+    }
+    if max == 1 {
+        c->emit(l.body, follow.unsure())
+    } else {
+        c->emit(l.body, again)
+    }
+    if empty {
+        c->op(OP_ADVANCED, mark)
+    }
+    if max != 1 {
+        c->op(OP_JUMP, start)
+    }
+    if peek != null {
+        c->land(peek)
+    }
+    if split != null {
+        c->land(split)
+    }
+}
+
+fn (c: mut Compiler)->emit_counted(l: Loop, again: First, empty: bool) {
+    let counter: u32 = c->register()
+    c->op(OP_ZERO, counter)
+    let start: u32 = c->op(OP_LOOP, counter)
+    c->word(l.min)
+    c->word(l.max)
+    c->word(0)
+    c->emit_reset(l)
+    let mark: u32
+    if empty {
+        mark = c->register()
+        c->op(OP_MARK, mark)
+    } else {
+        mark = 0
+    }
+    c->emit(l.body, again)
+    if empty {
+        c->op(OP_ADVANCED_PAST, mark)
+        c->word(counter)
+        c->word(l.min)
+    }
+    c->op(OP_COUNT, counter)
+    c->word(start)
+    var end: u32 = c.here()
+    if !l.greedy {
+        end |= 0x80000000
+    }
+    c.program.code[usize(start) + 3] = end
+}

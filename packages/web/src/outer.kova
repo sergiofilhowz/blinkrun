@@ -1,0 +1,458 @@
+import jsvm
+import net::chromium
+import net::fetch
+import std
+
+// What the outside of a page says and hears: `docs/PLAY_NATIVE.md` is the agreement, these are the
+// types.
+
+pub struct Size implements std::Equality {
+    pub width: f64,
+    pub height: f64,
+}
+
+pub struct Point implements std::Equality {
+    pub x: f64,
+    pub y: f64,
+}
+
+pub struct Rect implements std::Equality {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+// The four corners of a box, clockwise from its top left, after transforms.
+pub struct Quad implements std::Equality {
+    pub a: Point,
+    pub b: Point,
+    pub c: Point,
+    pub d: Point,
+}
+
+pub enum ColorScheme implements std::Equality {
+    Light,
+    Dark,
+}
+
+pub enum Contrast implements std::Equality {
+    NoPreference,
+    More,
+    Less,
+}
+
+// What media queries see of the user's wishes.
+pub struct Media implements std::Equality {
+    pub color_scheme: ColorScheme = ColorScheme.Light,
+    pub reduced_motion: bool = false,
+    pub forced_colors: bool = false,
+    pub contrast: Contrast = Contrast.NoPreference,
+    pub print: bool = false,
+}
+
+// Runs before the scripts of every new document.
+pub struct InitScript {
+    pub source: String,
+    // The name it has in stack traces.
+    pub url: String = "",
+    // Compiled already, for whoever keeps it between documents; `source` is not read then.
+    pub code: ?jsvm::Code = null,
+}
+
+// How a tab is. Every field can change later, with the function of its name.
+pub struct TabOptions {
+    // How long the page may go on with its tasks before the outside has its turn, by the machine's
+    // clock.
+    pub turn_ms: f64 = 12.0,
+    pub viewport: Size = Size{ width: 1280.0, height: 720.0 },
+    pub screen: Size = Size{ width: 1280.0, height: 720.0 },
+    pub scale: f64 = 1.0,
+    pub mobile: bool = false,
+    pub touch: bool = false,
+    pub user_agent: String = "",
+    pub locale: String = "en-US",
+    // An IANA name; "" is the template's.
+    pub timezone: String = "",
+    pub media: Media = Media{ .. },
+    pub offline: bool = false,
+    // As with `Network.setCacheDisabled`, which Playwright sends while there are routes.
+    pub cache_off: bool = false,
+    // `javaScriptEnabled`.
+    pub scripts: bool = true,
+    pub bypass_csp: bool = false,
+    pub init_scripts: List<InitScript> = List<InitScript>.new(),
+    // Names of functions on the window whose calls come out as `PageEvent.Called`.
+    pub exposed: List<String> = List<String>.new(),
+    // Where `Math.random` starts.
+    pub seed: u64 = 0,
+    // The tab's number in its context, which names its `sessionStorage`: the first turn sets it,
+    // child frames have it too.
+    pub tab: u32 = 0,
+    // A script of a secure page opens it: so is its blank document, and what stays of the window
+    // when it goes to another one of the same origin.
+    pub is_of_secure: bool = false,
+}
+
+pub const MAIN_FRAME: u32 = 1
+
+// A frame of a tab. Its id stays through navigations; `document` and `owner` are nodes of its own
+// page and of its parent's.
+pub struct Frame {
+    pub id: u32,
+    pub parent: u32,
+    pub name: String,
+    pub url: String,
+    pub document: u32,
+    pub owner: u32,
+}
+
+// How a navigation counts in the history.
+pub enum NavigationKind implements std::Equality {
+    Push,
+    Replace,
+    Reload,
+}
+
+// What a request is for, with Playwright's names: "document", "script", "stylesheet", "image",
+// "font", "fetch", "xhr", "media", "manifest", "ping", "websocket", "eventsource", "texttrack",
+// "other".
+pub struct FetchRequest {
+    pub id: u32,
+    pub frame: u32,
+    // All that decides what goes over the wire: `net::fetch::Fetch.new` takes it as it is.
+    pub ask: chromium::Ask,
+    pub body: List<u8> = List<u8>.new(),
+    pub resource_type: String,
+    // It asks for the document of its frame.
+    pub navigation: bool = false,
+    // The word for the console: `fetch`, `XMLHttpRequest`, `script`, `font`, `image`,
+    // `CSS stylesheet`.
+    pub initiator: String = "",
+    // The frame has an ancestor of another site.
+    pub foreign: bool = false,
+    // Somebody wants to know how much of the body has gone out: `IoEvent.Sent`.
+    pub reports: bool = false,
+    // `keepalive`: it goes on when its document is gone.
+    pub survives: bool = false,
+    // The number of the service worker that asks, 0 for a document or a worker of one.
+    pub service: u32 = 0,
+    // For `page.fetch_now`: how many milliseconds it may take, 0 for as many as it needs.
+    pub within: f64 = 0,
+    // How many redirects of service workers led here.
+    pub hops: u32 = 0,
+    // How many of the events that `take_events` gives out with it were there before it was asked
+    // for.
+    pub place: usize = 0,
+    // For the `Request` that a service worker sees.
+    pub integrity: String = "",
+    // Back or forward in the history.
+    pub by_history: bool = false,
+}
+
+// What a page wants done outside; `page.io` holds them until the loop takes them.
+pub enum IoRequest {
+    Fetch {
+        request: FetchRequest,
+    },
+    Cancel {
+        id: u32,
+    },
+    // The same for an answer that may not be shown: to a test the request has failed, with
+    // `failure`.
+    Refuse {
+        id: u32,
+        failure: String,
+    },
+    // A `blob:` that the page has answered itself, or found to be none: nobody has to do anything
+    // for it, a test hears of it.
+    Answered {
+        request: FetchRequest,
+        // Null when there was none.
+        answer: ?fetch::Answer,
+        body: List<u8>,
+        // As in `IoEvent.Failed`, "" for none.
+        failure: String,
+    },
+    SocketOpen {
+        id: u32,
+        frame: u32,
+        url: String,
+        protocols: List<String>,
+    },
+    SocketSend {
+        id: u32,
+        binary: bool,
+        bytes: List<u8>,
+    },
+    SocketClose {
+        id: u32,
+        code: u16,
+        reason: String,
+    },
+}
+
+// What comes back: `tab->finish`.
+pub enum IoEvent {
+    // This many bytes more of the body have gone out, before `Head`.
+    Sent {
+        id: u32,
+        bytes: u64,
+    },
+    // What `Fetch.media` of net finds in the answer to `<video>` or `<audio>`, just before `Head`:
+    // that may hide it from script.
+    Media {
+        id: u32,
+        media: fetch::Media,
+    },
+    // What the page may see of the answer. A body that is there already comes as `Body` too,
+    // `answer.body` is not looked at.
+    Head {
+        id: u32,
+        answer: fetch::Answer,
+    },
+    Body {
+        id: u32,
+        bytes: List<u8>,
+    },
+    // Just before `End`, for `performance`, from those who know: how many bytes the body was on the
+    // way, before `Content-Encoding` was undone (of an answer from the cache, when it was fetched),
+    // and whether the server was asked about it, as it always is but for a cached answer that is
+    // still fresh.
+    Weighed {
+        id: u32,
+        encoded: u64,
+        was_asked: bool,
+    },
+    End {
+        id: u32,
+    },
+    // `text` is Chromium's: "net::ERR_CONNECTION_REFUSED"; for a socket what follows "failed: " in
+    // the console's line.
+    Failed {
+        id: u32,
+        text: String,
+    },
+    SocketOpened {
+        id: u32,
+        protocol: String,
+    },
+    SocketMessage {
+        id: u32,
+        binary: bool,
+        bytes: List<u8>,
+    },
+    // As `Failed`, with nothing for the console.
+    SocketFailed {
+        id: u32,
+    },
+    SocketClosed {
+        id: u32,
+        code: u16,
+        reason: String,
+        clean: bool,
+    },
+}
+
+pub enum LoadState implements std::Equality {
+    DomContentLoaded,
+    Load,
+}
+
+// What the outside hears of a page; `page.events` holds them until the loop takes them. JavaScript
+// values in them are of the realm of `frame`, which may be a worker, and live until the turn after
+// the one in which the list was taken: `keep` those that must live on.
+pub enum PageEvent {
+    Console {
+        frame: u32,
+        // "log", "error", "warning", "info", "debug", "dir", "table", "trace", "assert", "count",
+        // "timeEnd", "startGroup", …
+        kind: String,
+        args: List<jsvm::Value>,
+        text: String,
+        url: String,
+        line: u32,
+        column: u32,
+        worker: u32,
+    },
+    // An exception nobody caught, or a rejection nobody handled.
+    Thrown {
+        frame: u32,
+        value: jsvm::Value,
+    },
+    FrameAttached {
+        frame: u32,
+        parent: u32,
+    },
+    FrameDetached {
+        frame: u32,
+    },
+    // A frame shows a new document, or its address changed within the one it has.
+    Committed {
+        frame: u32,
+        navigation: u32,
+        // The request the document came from, 0 for none.
+        fetch: u32,
+        same_document: bool,
+        // The address it had then.
+        url: String,
+    },
+    NavigationFailed {
+        frame: u32,
+        navigation: u32,
+        url: String,
+        text: String,
+    },
+    Loaded {
+        frame: u32,
+        state: LoadState,
+    },
+    // `window.open`, `target=_blank`: the loop makes the tab.
+    Popup {
+        frame: u32,
+        url: String,
+        name: String,
+        features: String,
+        // The new tab's `TabOptions.tab`. It goes to `url` by itself.
+        tab: u32,
+    },
+    // `fetch` is the request whose body it is; 0: `bytes` are all of it.
+    Download {
+        frame: u32,
+        fetch: u32,
+        bytes: List<u8>,
+        url: String,
+        suggested_name: String,
+    },
+    // Only while `page.intercept_files`.
+    FileChooser {
+        frame: u32,
+        node: u32,
+        multiple: bool,
+    },
+    // A call of an exposed function, answered with `tab->answer(frame, call, …)`.
+    Called {
+        frame: u32,
+        name: String,
+        call: u32,
+        args: jsvm::Value,
+    },
+    WorkerStarted {
+        frame: u32,
+        worker: u32,
+        url: String,
+    },
+    WorkerEnded {
+        worker: u32,
+    },
+    // `window.close()`.
+    Closed,
+}
+
+pub enum DialogKind implements std::Equality {
+    Alert,
+    Confirm,
+    Prompt,
+    BeforeUnload,
+}
+
+pub struct DialogAnswer {
+    pub accept: bool,
+    pub text: ?String = null,
+}
+
+// Asks the outside while the script waits: `page.ask`, with `page.ask_token` as the first argument.
+pub type AskFn = fn(u64, DialogKind, String, String) DialogAnswer
+
+// Nobody listens: dialogs are dismissed, and leaving is allowed.
+pub fn ask_nobody(_: u64, kind: DialogKind, _: String, _: String) DialogAnswer {
+    return DialogAnswer{ accept: kind == DialogKind.BeforeUnload, .. }
+}
+
+pub enum MouseKind implements std::Equality {
+    Move,
+    Down,
+    Up,
+}
+
+pub enum TouchKind implements std::Equality {
+    Start,
+    Move,
+    End,
+    Cancel,
+}
+
+pub enum KeyKind implements std::Equality {
+    Down,
+    Up,
+}
+
+// A key as Playwright's layouts describe it.
+pub struct KeyInput {
+    pub key: String,
+    pub code: String,
+    pub key_code: u32 = 0,
+    pub location: u32 = 0,
+    // What it types, "" for nothing.
+    pub text: String = "",
+    pub repeat: bool = false,
+}
+
+// A file for an input or a drop.
+pub struct FileData {
+    pub name: String,
+    pub mime_type: String,
+    pub bytes: List<u8>,
+    // Milliseconds since 1970.
+    pub modified: f64 = 0.0,
+    // Where it is on the disk, "" for one that a test made up. The same file chosen again is no
+    // change.
+    pub path: String = "",
+}
+
+// Where `scroll_into_view` puts a box, as `scrollIntoView`'s options.
+pub enum ScrollPlace implements std::Equality {
+    // As little as it takes, the middle when the box was out of view: `scrollIntoViewIfNeeded`.
+    CenterIfNeeded,
+    // Only when it was out of view.
+    CenterIfHidden,
+    Start,
+    Center,
+    End,
+    Nearest,
+}
+
+// What to paint. `rect` is in CSS pixels, relative to the viewport, or to the page when
+// `full_page`.
+pub struct Paint {
+    pub rect: ?Rect = null,
+    pub full_page: bool = false,
+    pub scale: f64 = 1.0,
+    // Whether the default white stands behind the page.
+    pub background: bool = true,
+    pub hide_caret: bool = true,
+    pub stop_animations: bool = false,
+}
+
+// The generated text of `::before` or `::after`.
+pub struct PseudoText {
+    pub text: String,
+    pub display: bool,
+    pub visible: bool,
+    // Whether its computed `display` is `inline`.
+    pub inline: bool,
+}
+
+// What was painted: rows of RGBA, four bytes for each pixel, premultiplied as `gfx` has them.
+pub struct Picture {
+    pub width: u32,
+    pub height: u32,
+    pub pixels: List<u8>,
+}
+
+// How an event goes about, for `make_event` and `fire`.
+pub struct EventFlags {
+    pub bubbles: bool = false,
+    pub cancelable: bool = false,
+    pub composed: bool = false,
+}

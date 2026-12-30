@@ -1,0 +1,58 @@
+16px Arial ch	88.9844px
+16px Arial ex	84.5312px
+16px Arial cap	110.078px
+16px Arial ic	160px
+16px Arial lh	180px
+16px Arial em	160px
+16px Arial rch	80px
+16px Arial rex	73.4375px
+16px Times New Roman ch	80px
+16px Times New Roman ex	73.4375px
+16px Times New Roman cap	104.766px
+16px Times New Roman ic	160px
+16px Times New Roman lh	180px
+16px Times New Roman em	160px
+16px Times New Roman rch	80px
+16px Times New Roman rex	73.4375px
+20px monospace ch	100px
+20px monospace ex	110px
+20px monospace cap	150px
+20px monospace ic	200px
+20px monospace lh	270px
+20px monospace em	200px
+20px monospace rch	80px
+20px monospace rex	73.4375px
+bold 13px Arial ch	72.2969px
+bold 13px Arial ex	68.6719px
+bold 13px Arial cap	89.4375px
+bold 13px Arial ic	130px
+bold 13px Arial lh	150px
+bold 13px Arial em	130px
+bold 13px Arial rch	80px
+bold 13px Arial rex	73.4375px
+16px \"Noto Sans CJK JP\" ch	80px
+16px \"Noto Sans CJK JP\" ex	73.4375px
+16px \"Noto Sans CJK JP\" cap	104.766px
+16px \"Noto Sans CJK JP\" ic	160px
+16px \"Noto Sans CJK JP\" lh	180px
+16px \"Noto Sans CJK JP\" em	160px
+16px \"Noto Sans CJK JP\" rch	80px
+16px \"Noto Sans CJK JP\" rex	73.4375px
+italic 31px Georgia ch	155px
+italic 31px Georgia ex	142.281px
+italic 31px Georgia cap	202.969px
+italic 31px Georgia ic	310px
+italic 31px Georgia lh	360px
+italic 31px Georgia em	310px
+italic 31px Georgia rch	80px
+italic 31px Georgia rex	73.4375px
+15px system-ui ch	89.9375px
+15px system-ui ex	76.25px
+15px system-ui cap	102.812px
+15px system-ui ic	150px
+15px system-ui lh	190px
+15px system-ui em	150px
+15px system-ui rch	80px
+15px system-ui rex	73.4375px
+a size in ch	[\"17.7969px\",\"28.1965px\",\"62.7031px\"]
+canvas	[\"10.1563px Arial\",\"13.7188px Arial\",\"12px Arial\",\"15px Arial\"]

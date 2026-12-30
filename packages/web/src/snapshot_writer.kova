@@ -1,0 +1,544 @@
+import std::ascii
+import std::mem
+
+// Makes of the snapshots of a frame, in their order, what Playwright's `frameSnapshotStreamer` says
+// of each: the JSON of the whole tree, in which a part that is as it was is only a reference,
+// `[[ago, index]]`. It needs no page and may run on any thread. What is left out, renamed and added
+// is Playwright's 1.58.2, lib/server/trace/recorder/snapshotterInjected.js.
+
+// A snapshot as the trace has it.
+pub struct WrittenSnapshot {
+    pub frame: u32,
+    // The JSON text of the tree.
+    pub html: String,
+    pub doctype: ?String,
+    pub url: String,
+    pub viewport: Size,
+    // The JSON text of `resourceOverrides`: linked sheets whose rules scripts changed.
+    pub overrides: String,
+}
+
+struct WrittenNode {
+    // Which snapshot has its record, by number less one, and where in its bytes; `at` 0 for a node
+    // that nobody told of.
+    snapshot: u32 = 0,
+    at: u32 = 0,
+    length: u32 = 0,
+    parent: u32 = 0,
+    // The last snapshot in which it, or something in it, changed, and the last that told its
+    // parents.
+    changed: u32 = 0,
+    told: u32 = 0,
+    // Where it was written out last: the snapshot, 0 for none, and its place among the nodes of
+    // that one.
+    written: u32 = 0,
+    index: u32 = 0,
+}
+
+struct WrittenSheet {
+    address: String,
+    text: String,
+    changed: u32,
+    written: u32 = 0,
+    index: u32 = 0,
+}
+
+pub struct SnapshotWriter {
+    // The records of the document, those of each snapshot by themselves.
+    records: List<List<u8>>,
+    // By the number of the node.
+    nodes: List<WrittenNode>,
+    sheets: Map<u32, WrittenSheet>,
+    // Whoever has adopted sheets, for when one of these changes.
+    adopters: List<u32>,
+    // The names of the custom elements that are defined, and those of elements that the document
+    // had: `body` tells the ones that are both.
+    defined: List<String>,
+    dashed: List<String>,
+    custom: String,
+    place: SnapshotPlace,
+    // The `base` that a snapshot puts in the head.
+    base: WrittenNode,
+    head: u32,
+    body: u32,
+    root: u32,
+    // How many snapshots of the frame there were.
+    count: u32,
+    // How many nodes the one that is being written has so far.
+    counter: u32,
+}
+
+// Deeper trees than this end here.
+const DEEPEST_WRITTEN: u32 = 2500
+
+pub fn SnapshotWriter.new() SnapshotWriter {
+    return SnapshotWriter{
+        records: List<List<u8>>.new(),
+        nodes: List<WrittenNode>.new(),
+        sheets: Map<u32, WrittenSheet>.new(),
+        adopters: List<u32>.new(),
+        defined: List<String>.new(),
+        dashed: List<String>.new(),
+        custom: "",
+        place: SnapshotPlace{ url: "", base: "", doctype: null },
+        base: WrittenNode{ .. },
+        head: 0,
+        body: 0,
+        root: 0,
+        count: 0,
+        counter: 0,
+    }
+}
+
+// The next snapshot of the frame. All that `take_snapshots` gave have to come by here, in their
+// order.
+pub fn (w: mut SnapshotWriter)->write(snapshot: own Snapshot) WrittenSnapshot {
+    w.count += 1
+    if snapshot.is_whole {
+        let count: u32 = w.count
+        mem::replace(mut w, SnapshotWriter.new())
+        w.count = count
+    }
+    var taken: Snapshot = own snapshot
+    w->take_in(mut taken)
+    w.counter = 0
+    var out = ""
+    let records: List<List<u8>> = mem::replace(mut w.records, List<List<u8>>.new())
+    if w.root == 0 || !w->put_node(records, w.root, false, 0, mut out) {
+        out->append("[\"html\"]")
+    }
+    w.records = own records
+    return WrittenSnapshot{
+        frame: taken.frame,
+        html: own out,
+        doctype: w.place.doctype.clone(),
+        url: w.place.url.clone(),
+        viewport: taken.viewport,
+        overrides: w.overrides(),
+    }
+}
+
+// ---- reading a record -------------------------------------------------------------------------------------------------------------------
+
+fn u32_at(bytes: []u8, at: usize) u32 {
+    return (
+        u32(bytes[at])
+        | (u32(bytes[at + 1]) << 8)
+        | (u32(bytes[at + 2]) << 16)
+        | (u32(bytes[at + 3]) << 24)
+    )
+}
+
+struct RecordReader {
+    at: usize,
+}
+
+fn (r: mut RecordReader)->byte(bytes: []u8) u8 {
+    r.at += 1
+    return bytes[r.at - 1]
+}
+
+fn (r: mut RecordReader)->number(bytes: []u8) u32 {
+    r.at += 4
+    return u32_at(bytes, r.at - 4)
+}
+
+fn (r: mut RecordReader)->pass_text(bytes: []u8) {
+    r.at += 4 + usize(u32_at(bytes, r.at))
+}
+
+fn (r: mut RecordReader)->text(bytes: []u8) String in bytes {
+    let length = usize(u32_at(bytes, r.at))
+    let start: usize = r.at + 4
+    r.at = start + length
+    return String.over(bytes[start..<(start + length)])
+}
+
+// ---- taking in --------------------------------------------------------------------------------------------------------------------------
+
+fn (w: mut SnapshotWriter)->take_in(snapshot: mut Snapshot) {
+    w.root = snapshot.root
+    let place: ?SnapshotPlace = snapshot.place.clone()
+    let is_elsewhere: bool
+    if place != null {
+        is_elsewhere = place.base != w.place.base
+        w.place = place.clone()
+    } else {
+        is_elsewhere = false
+    }
+    let last = u32(w.records.len())
+    w.records->push(mem::replace(mut snapshot.bytes, List<u8>.new()))
+    let records: List<List<u8>> = mem::replace(mut w.records, List<List<u8>>.new())
+    let bytes: []u8 = records[usize(last)]
+    var came = List<u32>.new()
+    var at: usize = 0
+    for at < bytes.len() {
+        let node: u32 = u32_at(bytes, at)
+        let length: u32 = u32_at(bytes, at + 4)
+        at += 8
+        for w.nodes.len() <= usize(node) {
+            w.nodes->push(WrittenNode{ .. })
+        }
+        let before: WrittenNode = w.nodes[usize(node)]
+        if (
+            before.length == 0 || !is_same_record(records, before, bytes[at..<(at + usize(length))])
+        ) {
+            w.nodes[usize(node)].snapshot = last
+            w.nodes[usize(node)].at = u32(at)
+            w.nodes[usize(node)].length = length
+            came->push(node)
+        }
+        at += usize(length)
+    }
+    let known: usize = w.dashed.len()
+    for node in came {
+        w->look_into(records, node)
+    }
+    for node in came {
+        w->mark(node)
+    }
+    w.records = own records
+    if is_elsewhere {
+        w.base.changed = w.count
+        w->mark(w.head)
+    }
+    w->take_in_sheets(snapshot)
+    let defined: ?List<String> = snapshot.defined.clone()
+    if defined != null || w.dashed.len() != known {
+        if defined != null {
+            w.defined = defined.clone()
+        }
+        w->settle_custom()
+    }
+}
+
+fn is_same_record(records: List<List<u8>>, before: WrittenNode, now: []u8) bool {
+    let start = usize(before.at)
+    return records[usize(before.snapshot)][start..<(start + usize(before.length))] == now
+}
+
+// Tells the children of a new record who their parent is, and finds the few nodes that are asked
+// for by what they are.
+fn (w: mut SnapshotWriter)->look_into(records: List<List<u8>>, node: u32) {
+    let bytes: []u8 = records[usize(w.nodes[usize(node)].snapshot)]
+    var r = RecordReader{ at: usize(w.nodes[usize(node)].at) }
+    let kind: u8 = r->byte(bytes)
+    if kind != RECORD_ELEMENT && kind != RECORD_SHADOW {
+        return
+    }
+    if kind == RECORD_ELEMENT {
+        let name: String = r->text(bytes)
+        if name == "HEAD" {
+            w.head = node
+        } else if name == "BODY" {
+            w.body = node
+        } else if name.contains("-") {
+            let small: String = ascii::lower(name)
+            if !w.dashed.contains(small) {
+                w.dashed->push(own small)
+            }
+        }
+    }
+    var extra: u8 = r->byte(bytes)
+    for extra != 0 {
+        r->pass_text(bytes)
+        if extra == EXTRA_ADOPTED && !w.adopters.contains(node) {
+            w.adopters->push(node)
+        }
+        extra = r->byte(bytes)
+    }
+    if kind == RECORD_ELEMENT {
+        w->tell_parent(r->number(bytes), node)
+    }
+    let count: u32 = r->number(bytes)
+    for _ in 0..<count {
+        w->tell_parent(r->number(bytes), node)
+    }
+}
+
+fn (w: mut SnapshotWriter)->tell_parent(child: u32, parent: u32) {
+    if child == 0 {
+        return
+    }
+    for w.nodes.len() <= usize(child) {
+        w.nodes->push(WrittenNode{ .. })
+    }
+    w.nodes[usize(child)].parent = parent
+}
+
+// A node changed: it and all around it have to be written out.
+fn (w: mut SnapshotWriter)->mark(node: u32) {
+    var at: u32 = node
+    for at != 0 && w.nodes[usize(at)].told != w.count {
+        w.nodes[usize(at)].told = w.count
+        w.nodes[usize(at)].changed = w.count
+        at = w.nodes[usize(at)].parent
+    }
+}
+
+fn (w: mut SnapshotWriter)->take_in_sheets(snapshot: Snapshot) {
+    var is_adopted = false
+    for it in snapshot.sheets {
+        let known: ?mut WrittenSheet = mut w.sheets->get(it.sheet)
+        if known != null {
+            if known.text != it.text {
+                known.text = it.text.clone()
+                known.changed = w.count
+                is_adopted = is_adopted || it.address == ""
+            }
+            continue
+        }
+        is_adopted = is_adopted || it.address == ""
+        w.sheets->put(
+            it.sheet,
+            WrittenSheet{
+                address: it.address.clone(),
+                text: it.text.clone(),
+                changed: w.count,
+                ..
+            },
+        )
+    }
+    if is_adopted {
+        for node in w.adopters.clone() {
+            w->mark(node)
+        }
+    }
+}
+
+fn (w: mut SnapshotWriter)->settle_custom() {
+    var custom = ""
+    for name in w.dashed {
+        if w.defined.contains(name) {
+            if custom != "" {
+                custom->append(",")
+            }
+            custom->append(name)
+        }
+    }
+    if custom != w.custom {
+        w.custom = own custom
+        w->mark(w.body)
+    }
+}
+
+// ---- writing ----------------------------------------------------------------------------------------------------------------------------
+
+// Writes a node with all that is in it, or where it was written; nothing and false when snapshots
+// leave it out.
+fn (w: mut SnapshotWriter)->put_node(
+    records: List<List<u8>>,
+    node: u32,
+    in_head: bool,
+    depth: u32,
+    out: mut String,
+) bool {
+    if usize(node) >= w.nodes.len() || w.nodes[usize(node)].length == 0 || depth > DEEPEST_WRITTEN {
+        return false
+    }
+    let it: WrittenNode = w.nodes[usize(node)]
+    if it.written != 0 && it.changed <= it.written {
+        w.put_reference(it.written, it.index, mut out)
+        return true
+    }
+    let bytes: []u8 = records[usize(it.snapshot)]
+    var r = RecordReader{ at: usize(it.at) }
+    let kind: u8 = r->byte(bytes)
+    if kind == RECORD_NOTHING {
+        return false
+    }
+    if kind == RECORD_TEXT {
+        put_json(mut out, r->text(bytes))
+    } else {
+        let name: String
+        if kind == RECORD_ELEMENT {
+            name = r->text(bytes)
+        } else {
+            name = "template"
+        }
+        if is_unwanted(bytes, r.at, name, in_head) {
+            return false
+        }
+        out->push('[')
+        put_json(mut out, name)
+        if name == "STYLE" {
+            w->put_style(records, bytes, mut r, mut out)
+        } else {
+            w->put_inside(records, node, name, mut r, in_head, depth, mut out)
+        }
+        out->push(']')
+    }
+    w.nodes[usize(node)].written = w.count
+    w.nodes[usize(node)].index = w.counter
+    w.counter += 1
+    return true
+}
+
+fn (w: SnapshotWriter).put_reference(written: u32, index: u32, out: mut String) {
+    out->append("[[${w.count - written},${index}]]")
+}
+
+// What of an element comes after its name.
+fn (w: mut SnapshotWriter)->put_inside(
+    records: List<List<u8>>,
+    node: u32,
+    name: String,
+    r: mut RecordReader,
+    in_head: bool,
+    depth: u32,
+    out: mut String,
+) {
+    let bytes: []u8 = records[usize(w.nodes[usize(node)].snapshot)]
+    let is_root: bool = name == "template" && bytes[usize(w.nodes[usize(node)].at)] == RECORD_SHADOW
+    let start: usize = out.len()
+    out->append(",{")
+    let opened: usize = out.len()
+    if is_root {
+        out->append("\"__playwright_shadow_root_\":\"open\"")
+    }
+    let sheets: List<u32> = put_extras(bytes, mut r, opened, mut out)
+    if name == "BODY" && w.custom != "" {
+        put_attribute(mut out, opened, "__playwright_custom_elements__", w.custom)
+    }
+    let shadow: u32
+    if is_root {
+        shadow = 0
+    } else {
+        shadow = r->number(bytes)
+    }
+    let count: u32 = r->number(bytes)
+    let children: usize = r.at
+    if !is_root {
+        r.at += usize(count) * 4
+        put_attributes(bytes, mut r, name, opened, mut out)
+    }
+    out->push('}')
+    let has_attributes: bool = out.len() > opened + 1
+    let before: usize = out.len()
+    let inner_head: bool = in_head || name == "HEAD"
+    if shadow != 0 {
+        w->put_child(records, shadow, inner_head, depth, mut out)
+    }
+    if name == "HEAD" {
+        out->push(',')
+        w->put_base(mut out)
+    }
+    for i in 0..<usize(count) {
+        w->put_child(records, u32_at(bytes, children + i * 4), inner_head, depth, mut out)
+    }
+    for sheet in sheets {
+        w->put_adopted(sheet, mut out)
+    }
+    if !has_attributes && out.len() == before {
+        out->keep_first(start)
+    }
+}
+
+fn (w: mut SnapshotWriter)->put_child(
+    records: List<List<u8>>,
+    node: u32,
+    in_head: bool,
+    depth: u32,
+    out: mut String,
+) {
+    let start: usize = out.len()
+    out->push(',')
+    if !w->put_node(records, node, in_head, depth + 1, mut out) {
+        out->keep_first(start)
+    }
+}
+
+// The addresses in the document are relative to this.
+fn (w: mut SnapshotWriter)->put_base(out: mut String) {
+    if w.base.written != 0 && w.base.changed <= w.base.written {
+        w.put_reference(w.base.written, w.base.index, mut out)
+        return
+    }
+    out->append("[\"BASE\",{\"href\":")
+    put_json(mut out, w.place.base)
+    out->append("}]")
+    w.base.written = w.count
+    w.base.index = w.counter
+    w.counter += 1
+}
+
+fn (w: mut SnapshotWriter)->put_adopted(sheet: u32, out: mut String) {
+    let it: ?mut WrittenSheet = mut w.sheets->get(sheet)
+    if it == null {
+        return
+    }
+    out->push(',')
+    if it.written != 0 && it.changed <= it.written {
+        out->append("[[${w.count - it.written},${it.index}]]")
+        return
+    }
+    out->append("[\"template\",{\"__playwright_style_sheet_\":")
+    put_json(mut out, it.text)
+    out->append("}]")
+    it.written = w.count
+    it.index = w.counter
+    w.counter += 1
+}
+
+// A `style` element: the rules that a script left in it, or else its texts. The text counts as a
+// node.
+fn (w: mut SnapshotWriter)->put_style(
+    records: List<List<u8>>,
+    bytes: []u8,
+    r: mut RecordReader,
+    out: mut String,
+) {
+    var rules: ?String = null
+    var extra: u8 = r->byte(bytes)
+    for extra != 0 {
+        let text: String = r->text(bytes)
+        if extra == EXTRA_RULES && text != "" {
+            rules = text.clone()
+        }
+        extra = r->byte(bytes)
+    }
+    out->append(",{},")
+    if rules != null {
+        put_json(mut out, rules)
+    } else {
+        r.at += 4
+        var text = ""
+        let count: u32 = r->number(bytes)
+        for _ in 0..<count {
+            let child: WrittenNode = w.nodes[usize(r->number(bytes))]
+            if child.length > 0 {
+                let inner: []u8 = records[usize(child.snapshot)]
+                var at = RecordReader{ at: usize(child.at) }
+                if at->byte(inner) == RECORD_TEXT {
+                    text->append(at->text(inner))
+                }
+            }
+        }
+        put_json(mut out, text)
+    }
+    w.counter += 1
+}
+
+fn (w: SnapshotWriter).overrides() String {
+    var out = ""
+    out->push('[')
+    for it in w.sheets.values() {
+        if it.address == "" {
+            continue
+        }
+        if out.len() > 1 {
+            out->push(',')
+        }
+        out->append("{\"url\":")
+        put_json(mut out, it.address)
+        out->append(",\"content\":")
+        if it.changed == w.count {
+            put_json(mut out, it.text)
+        } else {
+            out->append("${w.count - it.changed}")
+        }
+        out->append(",\"contentType\":\"text/css\"}")
+    }
+    out->push(']')
+    return out
+}

@@ -1,0 +1,253 @@
+import jsvm
+
+// `IDBDatabase`: a connection, its stores and the transactions that begin at it.
+
+pub fn (p: mut Page)->wrap_idb_database(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.data.idb.bases->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_idb_database(handle: u32) {
+    p->close_base(handle)
+    p.data.idb.bases->remove(handle)
+}
+
+pub fn (p: mut Page)->idb_database_close(this: u32) {
+    p->close_base(this)
+}
+
+fn (p: mut Page)->close_base(handle: u32) {
+    let state: mut BaseState = mut p.data.idb.bases->at(handle)
+    if state.closing {
+        return
+    }
+    state.closing = true
+    let base: u32 = state.base
+    let connection: u32 = state.connection
+    p.shared.vault->close(base, connection)
+    p->send_notes()
+}
+
+pub fn (p: mut Page)->idb_database_object_store_names(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    let names: List<String> = p.data.idb.bases.at(this).names.clone()
+    return p->string_list(mut vm, own names)
+}
+
+// The transaction that changes the version of a database, for what may only be done in one.
+fn (p: mut Page)->need_upgrade(vm: mut jsvm::Vm, base: u32, where: u32) u32!jsvm::Thrown {
+    let t: u32 = p.data.idb.bases.at(base).upgrade
+    if t == 0 {
+        return p->fail(mut vm, where, "InvalidStateError", NO_UPGRADE)
+    }
+    return t
+}
+
+pub fn (p: mut Page)->idb_database_create_object_store(
+    vm: mut jsvm::Vm,
+    this: u32,
+    name: String,
+    options: IdbObjectStoreParameters,
+    where: u32,
+) u32!jsvm::Thrown {
+    let path: KeyPath
+    if options.key_path.is_nullish() {
+        path = KeyPath.None
+    } else {
+        path = try p->path_of(mut vm, options.key_path, where)
+    }
+    let t: u32 = try p->need_upgrade(mut vm, this, where)
+    try p->need_active(mut vm, t, where)
+    if !path.is_valid() {
+        return p->fail(mut vm, where, "SyntaxError", "The keyPath option is not a valid key path.")
+    }
+    if p.data.idb.bases.at(this).names.contains(name) {
+        return p->fail(
+            mut vm,
+            where,
+            "ConstraintError",
+            "An object store with the specified name already exists.",
+        )
+    }
+    if options.auto_increment && path.is_many_or_empty() {
+        return p->fail(
+            mut vm,
+            where,
+            "InvalidAccessError",
+            "The autoIncrement option was set but the keyPath option was empty or an array.",
+        )
+    }
+    let at: usize = p.base_at(this) ?? 0
+    let id: u32 = p.shared.vault->take_id()
+    p.shared.vault.databases[at].stores->push(
+        VaultStore{
+            id: id,
+            name: name.clone(),
+            path: path.clone(),
+            makes_keys: options.auto_increment,
+            ..
+        },
+    )
+    p->log_change(t, VaultUndo.StoreMade{ store: id })
+    p->refresh_names(this)
+    return p->add_store(mut vm, t, id)
+}
+
+fn (k: KeyPath).is_many_or_empty() bool {
+    match k {
+        KeyPath.None => return false
+        KeyPath.One => return k.path == ""
+        KeyPath.Many => return true
+    }
+}
+
+pub fn (p: mut Page)->idb_database_delete_object_store(
+    vm: mut jsvm::Vm,
+    this: u32,
+    name: String,
+    where: u32,
+) !jsvm::Thrown {
+    let t: u32 = try p->need_upgrade(mut vm, this, where)
+    try p->need_active(mut vm, t, where)
+    let at: usize = p.base_at(this) ?? 0
+    let place: ?usize = p.shared.vault.databases[at].store_named(name)
+    if place == null {
+        return p->fail(mut vm, where, "NotFoundError", "The specified object store was not found.")
+    }
+    let store: mut VaultStore = mut p.shared.vault.databases[at].stores[place]
+    store.removed = true
+    let id: u32 = store.id
+    for handle in p.data.idb.transactions.at(t).stores.clone() {
+        if p.data.idb.stores.at(handle).store == id {
+            p->lose_store(handle)
+        }
+    }
+    p->log_change(t, VaultUndo.StoreRemoved{ store: id })
+    p->refresh_names(this)
+    p->push_turn(t, 0, IdbWork.DropStore{ store: id })
+}
+
+fn (d: VaultDatabase).store_named(name: String) ?usize {
+    return d.stores.index_where(fn(it: VaultStore) bool {
+        return !it.removed && it.name == name
+    })
+}
+
+// Where the database of a connection is.
+fn (p: Page).base_at(base: u32) ?usize {
+    return p.shared.vault.at(p.data.idb.bases.at(base).base)
+}
+
+// The names of the stores changed.
+fn (p: mut Page)->refresh_names(base: u32) {
+    let at: ?usize = p.base_at(base)
+    let names: List<String>
+    let version: u64
+    if at == null {
+        names = List<String>.new()
+        version = 0
+    } else {
+        names = p.shared.vault.databases[at].store_names()
+        version = p.shared.vault.databases[at].version
+    }
+    let state: mut BaseState = mut p.data.idb.bases->at(base)
+    state.names = own names
+    state.version = version
+}
+
+pub fn (p: mut Page)->idb_database_transaction(
+    vm: mut jsvm::Vm,
+    this: u32,
+    store_names: jsvm::Value,
+    mode: String,
+    options: IdbTransactionOptions,
+    where: u32,
+) u32!jsvm::Thrown {
+    let names: List<String> = try p->names_of(mut vm, store_names, where)
+    let connection: u32 = p.data.idb.bases.at(this).connection
+    if p.data.idb.bases.at(this).upgrade != 0 {
+        return p->fail(
+            mut vm,
+            where,
+            "InvalidStateError",
+            "A version change transaction is running.",
+        )
+    }
+    if p.data.idb.bases.at(this).closing {
+        return p->fail(mut vm, where, "InvalidStateError", "The database connection is closing.")
+    }
+    if names.len() == 0 {
+        return p->fail(mut vm, where, "InvalidAccessError", "The storeNames parameter was empty.")
+    }
+    let at: usize = p.base_at(this) ?? 0
+    var scope = List<u32>.new()
+    for name in names {
+        let place: ?usize = p.shared.vault.databases[at].store_named(name)
+        if place == null {
+            return p->fail(
+                mut vm,
+                where,
+                "NotFoundError",
+                "One of the specified object stores was not found.",
+            )
+        }
+        scope->push(p.shared.vault.databases[at].stores[place].id)
+    }
+    if mode == "versionchange" {
+        return p->fail_type(
+            mut vm,
+            where,
+            "The mode provided ('versionchange') is not one of 'readonly' or 'readwrite'.",
+        )
+    }
+    let writes: bool = mode == "readwrite"
+    let kind: TxMode
+    if writes {
+        kind = TxMode.Write
+    } else {
+        kind = TxMode.Read
+    }
+    let id: u32 = p.shared.vault->take_id()
+    let document: u32 = p->page_number()
+    let started: bool = p.shared.vault.databases[at]->begin(
+        VaultTransaction{
+            id: id,
+            document: document,
+            connection: connection,
+            writes: writes,
+            scope: own scope,
+            ..
+        },
+    )
+    let t: u32 = p->add_transaction(
+        mut vm,
+        IdbTransaction{
+            id: id,
+            base: this,
+            mode: kind,
+            durability: options.durability.clone(),
+            names: own names,
+            started: started,
+            ..
+        },
+    )
+    p.data.idb.fresh->push(t)
+    return t
+}
+
+// One name or a list of them, sorted and each once.
+fn (p: mut Page)->names_of(vm: mut jsvm::Vm, v: jsvm::Value, where: u32) List<String>!jsvm::Thrown {
+    let given: KeyPath = try p->path_of(mut vm, v, where)
+    var names = List<String>.new()
+    match given {
+        KeyPath.None => {}
+        KeyPath.One => names->push(given.path.clone())
+        KeyPath.Many => {
+            for name in given.paths {
+                if !names.contains(name) {
+                    names->push(name.clone())
+                }
+            }
+            sort_names(mut names)
+        }
+    }
+    return names
+}

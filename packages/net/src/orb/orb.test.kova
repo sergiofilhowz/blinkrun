@@ -1,0 +1,171 @@
+import net::headers
+import std::testing
+
+// Whether Chromium 145 keeps a picture's answer with these bytes from the page, as `text/plain` and
+// all other types that are looked into: measured by `tools/kept/orb.spec.ts`, which has many more,
+// and types and statuses besides.
+test "bodies" {
+    let blocked: [_]String = [
+        "<!doctype html><p>gone",
+        "<!DOCTYPE HTML",
+        "\n\t <html>",
+        "<a",
+        "<B",
+        "<bogus>",
+        "<h1",
+        "<!-- x -->\n<p>",
+        "<!-- x --> y\n<p>",
+        "<!-- a -->\n<!-- b -->\n<div>",
+        "<?xml version=\"1.0\"?><a/>",
+        " <?xml",
+        "{\"a\":1}",
+        " { \"a\" : 1 }",
+        "{\"a\\\"b\":1}",
+        ")]}'\n{}",
+        ")]}',",
+        "{}&&x",
+        "{} &&x",
+        "for(;;);x",
+        "for (;;);x",
+        "while(1);x",
+        "while (1);x",
+    ]
+    let passed: [_]String = [
+        "",
+        " ",
+        "globalThis.ran = 1",
+        "<!doctype htm",
+        "<!doctype svg>",
+        "\x0C<html>",
+        "\u{FEFF}<html>",
+        "<",
+        "<h2>",
+        "<span>",
+        "<svg/>",
+        "<!-- x --><p>",
+        "<!-- x\n<p>",
+        "<!-- x -->\u{2028}<p>",
+        "<!-- a -->\nx = 1",
+        "<?XML",
+        "<?xm",
+        "{\"a\"",
+        "{\"a\" 1}",
+        "{a:1}",
+        "{'a':1}",
+        "{}",
+        "[1]",
+        "[{\"a\":1}]",
+        "\"a\"",
+        "{\"a\\",
+        ")]}",
+        " )]}'",
+        "{}  &&x",
+        "for(;;){}",
+        "while(1){}",
+        "for(",
+        "GIF89a",
+        "BM<html>",
+        "#define x",
+        "%PDF-1.4 <html>",
+    ]
+    for body in blocked {
+        testing::expect(by_bytes(body.bytes()) == Verdict.Block)
+    }
+    for body in passed {
+        // At the end what is undecided passes.
+        let whole: Verdict = by_bytes(body.bytes())
+        testing::expect(whole == Verdict.Pass || whole == Verdict.Look)
+        // Nothing is decided too early.
+        for n in 0..<body.len() {
+            testing::expect(by_bytes(body.bytes()[..<n]) != Verdict.Block)
+        }
+    }
+    // Enough to say that nothing will come of it.
+    testing::expect(by_bytes("globalThis.ran = 1".bytes()) == Verdict.Pass)
+    testing::expect(by_bytes("globalThis".bytes()) == Verdict.Look)
+}
+
+test "only the beginning counts" {
+    var body = List<u8>.new()
+    for _ in 0..<1018 {
+        body->push(' ')
+    }
+    body->append("<html>".bytes())
+    testing::expect(body.len() == LOOKED && by_bytes(body) == Verdict.Block)
+    // Of the last mark the `l` is missing.
+    body->insert_at(0, ' ')
+    body->insert_at(0, ' ')
+    testing::expect(by_bytes(body) == Verdict.Look)
+}
+
+test "audio and video" {
+    for body in ["ID3x", "OggS\x00", "RIFFxxxxWAVEfmt ", "<a>xftypisom", "<p >moov", "fLaC"] {
+        testing::expect(by_bytes(body.bytes()) == Verdict.Media)
+    }
+    testing::expect(
+        by_bytes([0xFF, 0xFB]) == Verdict.Media && by_bytes([0xFF, 0xD8]) == Verdict.Look,
+    )
+}
+
+fn head(kind: String, nosniff: String) headers::Headers {
+    var out: headers::Headers = headers::Headers.new()
+    if kind.len() > 0 {
+        out->add("Content-Type", kind)
+    }
+    if nosniff.len() > 0 {
+        out->add("X-Content-Type-Options", nosniff)
+    }
+    return out
+}
+
+test "types" {
+    for kind in [
+        "text/css",
+        "TEXT/CSS",
+        "image/svg+xml",
+        "application/dash+xml",
+        "text/vtt",
+        "audio/x",
+        "video/mp4",
+        "",
+        "oops",
+        "*/*",
+    ] {
+        testing::expect(by_head(head(kind, "nosniff"), false, false) == Verdict.Pass)
+    }
+    for kind in [
+        "application/pdf",
+        "text/csv; charset=x",
+        "APPLICATION/MSWORD",
+        "text/event-stream",
+        "application/vnd.ms-excel.sheet.macroEnabled.12",
+    ] {
+        testing::expect(by_head(head(kind, ""), false, false) == Verdict.Block)
+    }
+    for kind in [
+        "text/html",
+        "TEXT/HTML; charset=utf-8",
+        "text/html,",
+        "text/plain",
+        "application/xhtml+xml",
+        "application/ld+json",
+    ] {
+        testing::expect(by_head(head(kind, ""), false, false) == Verdict.Look)
+        testing::expect(by_head(head(kind, "NoSniff"), false, false) == Verdict.Block)
+        testing::expect(by_head(head(kind, "nosniff, nosniff"), false, false) == Verdict.Look)
+    }
+    for kind in [
+        "text/javascript",
+        "image/png",
+        "application/octet-stream",
+        "font/woff2",
+        "text/",
+        "/",
+    ] {
+        testing::expect(by_head(head(kind, "nosniff"), false, false) == Verdict.Look)
+    }
+    // Parts from the middle, of what is known and of what isn't.
+    testing::expect(by_head(head("text/javascript", ""), true, false) == Verdict.Block)
+    testing::expect(by_head(head("application/octet-stream", ""), true, true) == Verdict.Pass)
+    testing::expect(by_head(head("video/mp4", ""), true, false) == Verdict.Pass)
+}

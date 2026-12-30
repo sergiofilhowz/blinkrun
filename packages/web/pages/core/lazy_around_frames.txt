@@ -1,0 +1,7 @@
+window scrolls	scroll load
+frame moves	move load
+frame scrolls	scroll load
+frame in a hidden frame	show load
+far in a frame	scroll load
+back out	load true load true
+moved at once	false

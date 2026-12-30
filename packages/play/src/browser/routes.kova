@@ -1,0 +1,338 @@
+import net
+import net::fetch
+import net::headers
+import net::url
+
+// Requests that stop until the test has answered for them: `page.route`, `context.route`.
+
+// `patterns`: see `routing` in lib/native.d.ts.
+pub fn (b: mut Browser)->set_routing(target: u32, on: bool, patterns: own ?String) {
+    let page: ?Page = b.pages.get(target)
+    let whose: u32
+    if page != null {
+        whose = page.context
+    } else {
+        whose = target
+    }
+    let its: ?mut Context = mut b.contexts->get(whose)
+    if its == null {
+        return
+    }
+    if page != null {
+        let facts: mut PageFacts = mut its->facts_mut(target)
+        facts.routes = on
+        facts.route_patterns = own patterns
+    } else {
+        its.routes = on
+        its.route_patterns = own patterns
+    }
+    let pages: List<u32> = its.pages.clone()
+    for id in pages {
+        let shown: ?mut Page = mut b.pages->get(id)
+        if shown != null {
+            shown.is_routed = its.has_routes(id)
+            shown.tab->set_cache_off(shown.is_routed)
+        }
+    }
+}
+
+pub fn (b: mut Browser)->set_socket_routing(target: u32, on: bool) {
+    let page: ?Page = b.pages.get(target)
+    if page != null {
+        let its: ?mut Context = mut b.contexts->get(page.context)
+        if its != null {
+            its->facts_mut(target).routes_sockets = on
+        }
+        return
+    }
+    let context: ?mut Context = mut b.contexts->get(target)
+    if context != null {
+        context.routes_sockets = on
+    }
+}
+
+// An answer for a route whose request is gone is no error: the page may have been closed meanwhile.
+pub fn (b: mut Browser)->fulfill(
+    op: u32,
+    context: u32,
+    route: u32,
+    status: u16,
+    list: headers::Headers,
+    body: []u8,
+) {
+    let c: ?mut Context = mut b.contexts->get(context)
+    if c != null {
+        c->fulfill_route(mut b.ways, route, status, list, body)
+    }
+    b->hand_over()
+    b.ways->settle(op, Data.None)
+}
+
+pub fn (b: mut Browser)->go_on(op: u32, context: u32, route: u32, over: Overrides) {
+    let c: ?mut Context = mut b.contexts->get(context)
+    if c != null {
+        c->continue_route(mut b.ways, route, over)
+    }
+    b.ways->settle(op, Data.None)
+}
+
+pub fn (b: mut Browser)->abort(op: u32, context: u32, route: u32, code: String) {
+    if failure_text(code) == null {
+        b.ways->fail(op, Failure.plain("Unknown error code: ${code}"))
+        return
+    }
+    let c: ?mut Context = mut b.contexts->get(context)
+    if c != null {
+        c->abort_route(mut b.ways, route, code)
+    }
+    b->hand_over()
+    b.ways->settle(op, Data.None)
+}
+
+pub struct Overrides {
+    pub url: ?String = null,
+    pub method: ?String = null,
+    pub headers: ?headers::Headers = null,
+    pub body: ?List<u8> = null,
+}
+
+fn (c: mut Context)->held_by(route: u32) ?net::Request {
+    let flight: ?mut Flight = mut c.flights->get(route & ~ROUTE_BIT)
+    if flight == null {
+        return null
+    }
+    let held: ?net::Request = flight.held
+    if held == null {
+        return null
+    }
+    let request: net::Request = held.clone()
+    flight.held = null
+    return request
+}
+
+pub fn (c: mut Context)->continue_route(w: mut Ways, route: u32, over: Overrides) {
+    c->note_outcome(route, "continued")
+    let id: u32 = route & ~ROUTE_BIT
+    let held: ?net::Request = c->held_by(route)
+    if held == null {
+        return
+    }
+    var request: net::Request = held.clone()
+    if over.url != null {
+        let target: ?url::Url = url::Url.parse(over.url, request.url)
+        if target != null {
+            request.url = target.clone()
+        }
+    }
+    request.method = (over.method ?? request.method).clone()
+    if over.headers != null {
+        // Cookies are the jar's: Playwright keeps what the browser would have sent.
+        let cookie: ?String = request.headers.first("cookie")
+        var list: headers::Headers = headers::Headers.new()
+        for i in 0..<over.headers.len() {
+            if !over.headers.is_named(i, "cookie") {
+                list->add(over.headers.name(i), over.headers.value(i))
+            }
+        }
+        if cookie != null {
+            list->add("Cookie", cookie)
+        }
+        // What the route wasn't shown stays, unless it speaks of it.
+        for i in 0..<request.headers.len() {
+            let name: String = request.headers.name(i)
+            if (is_added_late(name) || is_about_cache(name)) && !list.has(name) {
+                list->add(name, request.headers.value(i))
+            }
+        }
+        request.headers = own list
+    }
+    if over.body != null {
+        var parts = List<net::BodyPart>.new()
+        parts->push(net::BodyPart.Bytes{ bytes: over.body.clone() })
+        request.body = own parts
+        request.headers->remove("content-length")
+    }
+    let flight: ?Flight = c.flights.get(id)
+    let was_caught: bool
+    if flight != null {
+        was_caught = flight.is_caught
+        let r: ?mut Exchange = mut c.records->get(flight.record)
+        if r != null {
+            r.url = request.url.without_fragment().clone()
+            r.method = request.method.clone()
+            r.headers = request.headers.clone()
+            if over.body != null {
+                r.body = over.body.clone()
+            }
+        }
+    } else {
+        was_caught = false
+    }
+    if was_caught {
+        c->dispatch(mut w, id, own request)
+    } else {
+        c->send_out(mut w, id, own request)
+    }
+}
+
+pub fn (c: mut Context)->fulfill_route(
+    w: mut Ways,
+    route: u32,
+    status: u16,
+    given: headers::Headers,
+    body: []u8,
+) {
+    c->note_outcome(route, "fulfilled")
+    let id: u32 = route & ~ROUTE_BIT
+    let request: ?net::Request = c->held_by(route)
+    if request == null {
+        return
+    }
+    var list: headers::Headers = given.clone()
+    let origin: ?String = request.headers.first("origin")
+    if origin != null && !list.has("access-control-allow-origin") {
+        list->add("access-control-allow-origin", origin)
+        list->add("access-control-allow-credentials", "true")
+        list->add("vary", "Origin")
+    }
+    let flight: ?mut Flight = mut c.flights->get(id)
+    if flight == null {
+        return
+    }
+    let record: u32 = flight.record
+    let reason: String = reason_of(status)
+    let step: fetch::Step = c.session->answered(
+        mut flight.fetch,
+        status,
+        reason,
+        list.clone(),
+        w.now / 1000,
+    )
+    let r: ?mut Exchange = mut c.records->get(record)
+    if r != null {
+        r.reply = Reply{
+            url: r.url.clone(),
+            status: status,
+            reason: reason.clone(),
+            headers: own list,
+            address: "",
+            is_stored: false,
+            timing: null,
+            end: -1,
+            request_head_bytes: 0,
+            head_bytes: 0,
+            body_bytes: u64(body.len()),
+        }
+    }
+    c->tell_head(mut w, record)
+    match step {
+        fetch::Step.Answer => {
+            c->answer(mut w, id, own step.answer)
+            if c->breaks_off(mut w, id, body) {
+                return
+            }
+            let whole = net::Completion{
+                encoded_bytes: u64(body.len()),
+                content_bytes: u64(body.len()),
+                trailers: headers::Headers.new(),
+                at: 0s,
+            }
+            c->take_body(mut w, id, body, whole)
+        }
+        fetch::Step.Send => {
+            c->close_record(mut w, record, "")
+            c->follow(mut w, id, own step)
+        }
+        _ => c->follow(mut w, id, own step)
+    }
+}
+
+// What Chromium calls the failure that `route.abort(code)` asks for; null for a code that there is
+// none of.
+pub fn failure_text(code: String) ?String {
+    match code {
+        "aborted" => return "net::ERR_ABORTED"
+        "accessdenied" => return "net::ERR_ACCESS_DENIED"
+        "addressunreachable" => return "net::ERR_ADDRESS_UNREACHABLE"
+        "blockedbyclient" => return "net::ERR_BLOCKED_BY_CLIENT.Inspector"
+        "blockedbyresponse" => return "net::ERR_BLOCKED_BY_RESPONSE"
+        "connectionaborted" => return "net::ERR_CONNECTION_ABORTED"
+        "connectionclosed" => return "net::ERR_CONNECTION_CLOSED"
+        "connectionfailed" => return "net::ERR_CONNECTION_FAILED"
+        "connectionrefused" => return "net::ERR_CONNECTION_REFUSED"
+        "connectionreset" => return "net::ERR_CONNECTION_RESET"
+        "internetdisconnected" => return "net::ERR_INTERNET_DISCONNECTED"
+        "namenotresolved" => return "net::ERR_NAME_NOT_RESOLVED"
+        "timedout" => return "net::ERR_TIMED_OUT"
+        "failed" => return "net::ERR_FAILED"
+        _ => return null
+    }
+}
+
+// `code`: one that `failure_text` knows.
+pub fn (c: mut Context)->abort_route(w: mut Ways, route: u32, code: String) {
+    c->note_outcome(route, "aborted")
+    if c->held_by(route) == null {
+        return
+    }
+    c->give_up(mut w, route & ~ROUTE_BIT, failure_text(code) ?? "net::ERR_FAILED")
+}
+
+fn reason_of(status: u16) String {
+    match status {
+        100 => return "Continue"
+        101 => return "Switching Protocols"
+        200 => return "OK"
+        201 => return "Created"
+        202 => return "Accepted"
+        203 => return "Non-Authoritative Information"
+        204 => return "No Content"
+        205 => return "Reset Content"
+        206 => return "Partial Content"
+        207 => return "Multi-Status"
+        300 => return "Multiple Choices"
+        301 => return "Moved Permanently"
+        302 => return "Found"
+        303 => return "See Other"
+        304 => return "Not Modified"
+        307 => return "Temporary Redirect"
+        308 => return "Permanent Redirect"
+        400 => return "Bad Request"
+        401 => return "Unauthorized"
+        402 => return "Payment Required"
+        403 => return "Forbidden"
+        404 => return "Not Found"
+        405 => return "Method Not Allowed"
+        406 => return "Not Acceptable"
+        407 => return "Proxy Authentication Required"
+        408 => return "Request Timeout"
+        409 => return "Conflict"
+        410 => return "Gone"
+        411 => return "Length Required"
+        412 => return "Precondition Failed"
+        413 => return "Payload Too Large"
+        414 => return "URI Too Long"
+        415 => return "Unsupported Media Type"
+        416 => return "Range Not Satisfiable"
+        417 => return "Expectation Failed"
+        418 => return "I'm a teapot"
+        421 => return "Misdirected Request"
+        422 => return "Unprocessable Entity"
+        423 => return "Locked"
+        424 => return "Failed Dependency"
+        425 => return "Too Early"
+        426 => return "Upgrade Required"
+        428 => return "Precondition Required"
+        429 => return "Too Many Requests"
+        431 => return "Request Header Fields Too Large"
+        451 => return "Unavailable For Legal Reasons"
+        500 => return "Internal Server Error"
+        501 => return "Not Implemented"
+        502 => return "Bad Gateway"
+        503 => return "Service Unavailable"
+        504 => return "Gateway Timeout"
+        505 => return "HTTP Version Not Supported"
+        511 => return "Network Authentication Required"
+        _ => return "Unknown"
+    }
+}

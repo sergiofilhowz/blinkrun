@@ -1,0 +1,28 @@
+p var w = open('/other', 'a1'), v = open('/away', 'a2'); w === v
+= "false"
+wait
+wait
+p w.eval('open("", "a2")') === v
+= "true"
+p w.eval('open("", "a2").document.title')
+= "away"
+p v.opener === window
+= "false"
+p w.eval('open("", "a2").opener === opener')
+= "false"
+p [v.opener === w, w.opener === window]
+= "true,true"
+p [open('', 'a2') === v, v.opener === window, w.opener === window]
+= "true,true,true"
+p document.body.append(document.createElement('iframe')); frames[0].eval('open("", "a2")') === v
+= "true"
+p [v.opener === frames[0], v.opener === window]
+= "true,false"
+p const n = open('/other', 'n1', 'noopener'); n
+= "null"
+wait
+p w.eval('var third = open("", "a3"); third.document.title = "3"; third.opener === window')
+= "true"
+p open('', 'a3').document.title
+= "3"
+wait

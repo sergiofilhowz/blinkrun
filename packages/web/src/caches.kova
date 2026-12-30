@@ -1,0 +1,748 @@
+import jsvm
+import net::headers
+import net::url
+
+// `caches`: what pages and service workers keep of requests and their answers, by origin, for as
+// long as the context lives.
+
+pub struct CacheStore {
+    pub id: u32,
+    pub origin: String,
+    pub name: String,
+    // `caches.delete` took its name away. Those who hold it still use it.
+    pub nameless: bool = false,
+    // In the order in which they came; there is one for an address.
+    pub entries: List<CacheEntry> = List<CacheEntry>.new(),
+}
+
+pub struct CacheEntry {
+    pub address: url::Url,
+    pub method: String,
+    // Of the request.
+    pub asked: headers::Headers,
+    pub kind: String,
+    pub url: String,
+    pub redirected: bool,
+    pub status: u16,
+    pub reason: String,
+    pub headers: headers::Headers,
+    // Null: the answer has none.
+    pub body: ?List<u8>,
+}
+
+// What `put` or `addAll` still waits for.
+pub struct CacheWait {
+    store: u32,
+    promise: jsvm::Value,
+    entries: List<CacheEntry>,
+    // How many bodies or answers are to come.
+    left: u32,
+    where: u32,
+}
+
+const INTERNAL_CACHE_FETCHED: u32 = 2012
+
+const INTERNAL_CACHE_UNREACHED: u32 = 2013
+
+const INTERNAL_CACHE_READ: u32 = 2014
+
+const INTERNAL_CACHE_BROKEN: u32 = 2015
+
+// ---- the storage ------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->window_caches(vm: mut jsvm::Vm, where: u32) jsvm::Value!jsvm::Thrown {
+    if p.origin.is_opaque() {
+        return p->fail(
+            mut vm,
+            where,
+            "SecurityError",
+            "Cache storage is disabled because the context is sandboxed and lacks the 'allow-same-origin' flag.",
+        )
+    }
+    return p->single(mut vm, CLASS_CACHE_STORAGE)
+}
+
+pub fn (p: mut Page)->wrap_cache_storage(vm: mut jsvm::Vm, _: u32) jsvm::Value {
+    return p->single(mut vm, CLASS_CACHE_STORAGE)
+}
+
+pub fn (p: mut Page)->wrap_cache(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.data.caches->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_cache(handle: u32) {
+    p.data.caches->remove(handle)
+}
+
+fn (p: Page).cache_named(name: String) ?usize {
+    let origin: String = p.origin.serialize()
+    return p.shared.caches.index_where(fn(it: CacheStore) bool {
+        return !it.nameless && it.name == name && it.origin == origin
+    })
+}
+
+pub fn (p: mut Page)->cache_storage_open(vm: mut jsvm::Vm, name: String) jsvm::Value {
+    let id: u32
+    let at: ?usize = p.cache_named(name)
+    if at == null {
+        id = p.shared->take_id()
+        p.shared.caches->push(
+            CacheStore{ id: id, origin: p.origin.serialize(), name: name.clone(), .. },
+        )
+    } else {
+        id = p.shared.caches[at].id
+    }
+    let handle: u32 = p.data.caches->add(CLASS_CACHE, id)
+    let made: jsvm::Value = p->wrap_cache(mut vm, handle)
+    return p->promise_soon(mut vm, made)
+}
+
+pub fn (p: mut Page)->cache_storage_has(vm: mut jsvm::Vm, name: String) jsvm::Value {
+    return p->promise_soon(mut vm, jsvm::Value.boolean(p.cache_named(name) != null))
+}
+
+pub fn (p: mut Page)->cache_storage_delete(vm: mut jsvm::Vm, name: String) jsvm::Value {
+    let at: ?usize = p.cache_named(name)
+    if at != null {
+        p.shared.caches[at].nameless = true
+    }
+    return p->promise_soon(mut vm, jsvm::Value.boolean(at != null))
+}
+
+pub fn (p: mut Page)->cache_storage_keys(vm: mut jsvm::Vm) jsvm::Value {
+    let origin: String = p.origin.serialize()
+    var names = List<jsvm::Value>.new()
+    for it in p.shared.caches {
+        if !it.nameless && it.origin == origin {
+            names->push(vm->string(it.name))
+        }
+    }
+    let list: jsvm::Value = vm->array(names)
+    return p->promise_soon(mut vm, list)
+}
+
+pub fn (p: mut Page)->cache_storage_match(
+    vm: mut jsvm::Vm,
+    request: jsvm::Value,
+    options: MultiCacheQueryOptions,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    let query: CacheQuery = try p->read_query(
+        mut vm,
+        request,
+        options.ignore_method,
+        options.ignore_search,
+        options.ignore_vary,
+        where,
+    )
+    let found: ?CacheEntry = p.first_cached(query, options.cache_name)
+    return p->found_soon(mut vm, found)
+}
+
+// ---- finding ------------------------------------------------------------------------------------------------------------
+
+struct CacheQuery {
+    // Null: all.
+    address: ?url::Url,
+    method: String,
+    asked: headers::Headers,
+    ignores_method: bool,
+    ignores_search: bool,
+    ignores_vary: bool,
+}
+
+fn (p: mut Page)->read_query(
+    vm: mut jsvm::Vm,
+    request: jsvm::Value,
+    ignores_method: bool,
+    ignores_search: bool,
+    ignores_vary: bool,
+    where: u32,
+) CacheQuery!jsvm::Thrown {
+    let parts: RequestParts = try p->plain_request(mut vm, request, where)
+    return CacheQuery{
+        address: parts.url.clone(),
+        method: parts.method.clone(),
+        asked: parts.list.clone(),
+        ignores_method: ignores_method,
+        ignores_search: ignores_search,
+        ignores_vary: ignores_vary,
+    }
+}
+
+// A `Request`, or what one would be for an address.
+fn (p: mut Page)->plain_request(
+    vm: mut jsvm::Vm,
+    input: jsvm::Value,
+    where: u32,
+) RequestParts!jsvm::Thrown {
+    let from: u32 = p.handle_of(vm, input, CLASS_REQUEST, CLASS_REQUEST)
+    var parts: RequestParts = try p->first_parts(mut vm, input, from, where)
+    if from != 0 {
+        parts.list = p.data.headers.at(p.data.requests.at(from).headers).list.clone()
+    }
+    return parts
+}
+
+fn (q: CacheQuery).finds(entry: CacheEntry) bool {
+    let address: ?url::Url = q.address
+    if address == null {
+        return true
+    }
+    if !q.ignores_method && q.method != "GET" {
+        return false
+    }
+    if q.ignores_search {
+        var one: url::Url = address.clone()
+        var other: url::Url = entry.address.clone()
+        one->set_search("")
+        other->set_search("")
+        if one.without_fragment() != other.without_fragment() {
+            return false
+        }
+    } else if address.without_fragment() != entry.address.without_fragment() {
+        return false
+    }
+    if q.ignores_vary {
+        return true
+    }
+    for name in vary_of(entry.headers) {
+        if q.asked.get(name) != entry.asked.get(name) {
+            return false
+        }
+    }
+    return true
+}
+
+fn (s: CacheStore).first(query: CacheQuery) ?CacheEntry {
+    for entry in s.entries {
+        if query.finds(entry) {
+            return entry.clone()
+        }
+    }
+    return null
+}
+
+// In the caches of the origin, or in the one with a name.
+fn (p: Page).first_cached(query: CacheQuery, name: ?String) ?CacheEntry {
+    return p.shared.cached_for(p.origin.serialize(), query, name)
+}
+
+fn (s: Shared).cached_for(origin: String, query: CacheQuery, name: ?String) ?CacheEntry {
+    for store in s.caches {
+        if store.nameless || store.origin != origin || (name != null && store.name != name) {
+            continue
+        }
+        let found: ?CacheEntry = store.first(query)
+        if found != null {
+            return found
+        }
+    }
+    return null
+}
+
+fn (p: mut Page)->found_soon(vm: mut jsvm::Vm, found: ?CacheEntry) jsvm::Value {
+    if found == null {
+        return p->promise_soon(mut vm, jsvm::UNDEFINED)
+    }
+    let response: jsvm::Value = p->cached_response(mut vm, found.clone())
+    return p->promise_soon(mut vm, response)
+}
+
+fn vary_of(list: headers::Headers) List<String> {
+    var out = List<String>.new()
+    let said: ?String = list.get("vary")
+    if said != null {
+        for name in said.split(",") {
+            if name.trim() != "" {
+                out->push(name.trim().clone())
+            }
+        }
+    }
+    return out
+}
+
+fn (p: Page).store_at(this: u32) usize {
+    let id: u32 = p.data.caches.at(this)
+    return (
+        p.shared.caches.index_where(fn(it: CacheStore) bool {
+            return it.id == id
+        })
+        ?? 0
+    )
+}
+
+fn (p: mut Page)->cached_response(vm: mut jsvm::Vm, entry: own CacheEntry) jsvm::Value {
+    let list: u32 = p->add_headers(entry.headers.clone(), Guard.Immutable)
+    let body: u32
+    let bytes: ?List<u8> = entry.body
+    if bytes == null {
+        body = 0
+    } else {
+        body = p->add_body(BodyState{ bytes: bytes.clone(), .. })
+    }
+    let made: u32 = p.data.responses->add(
+        CLASS_RESPONSE,
+        ResponseState{
+            kind: entry.kind.clone(),
+            url: entry.url.clone(),
+            redirected: entry.redirected,
+            status: entry.status,
+            reason: entry.reason.clone(),
+            headers: list,
+            body: body,
+            ..
+        },
+    )
+    return p->wrap_response(mut vm, made)
+}
+
+fn (p: mut Page)->cached_request(vm: mut jsvm::Vm, entry: own CacheEntry) jsvm::Value {
+    let list: u32 = p->add_headers(entry.asked.clone(), Guard.Immutable)
+    let made: u32 = p.data.requests->add(
+        CLASS_REQUEST,
+        RequestState{
+            url: entry.address.clone(),
+            method: entry.method.clone(),
+            mode: "no-cors",
+            credentials: "omit",
+            cache: "default",
+            redirect: "follow",
+            referrer: "",
+            policy: "",
+            integrity: "",
+            keepalive: false,
+            headers: list,
+            body: 0,
+            signal: 0,
+            follows: 0,
+            ..
+        },
+    )
+    return p->wrap_request(mut vm, made)
+}
+
+// ---- a cache ----------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->cache_match(
+    vm: mut jsvm::Vm,
+    this: u32,
+    request: jsvm::Value,
+    options: CacheQueryOptions,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    let query: CacheQuery = try p->read_query(
+        mut vm,
+        request,
+        options.ignore_method,
+        options.ignore_search,
+        options.ignore_vary,
+        where,
+    )
+    let found: ?CacheEntry = p.shared.caches[p.store_at(this)].first(query)
+    return p->found_soon(mut vm, found)
+}
+
+// The entries that a request finds, all of them without one.
+fn (p: mut Page)->found_in_cache(
+    vm: mut jsvm::Vm,
+    this: u32,
+    request: jsvm::Value,
+    options: CacheQueryOptions,
+    where: u32,
+) List<CacheEntry>!jsvm::Thrown {
+    let query: CacheQuery
+    if request.is_undefined() {
+        query = CacheQuery{
+            address: null,
+            method: "GET",
+            asked: headers::Headers.new(),
+            ignores_method: true,
+            ignores_search: true,
+            ignores_vary: true,
+        }
+    } else {
+        query = try p->read_query(
+            mut vm,
+            request,
+            options.ignore_method,
+            options.ignore_search,
+            options.ignore_vary,
+            where,
+        )
+    }
+    var out = List<CacheEntry>.new()
+    for entry in p.shared.caches[p.store_at(this)].entries {
+        if query.finds(entry) {
+            out->push(entry.clone())
+        }
+    }
+    return out
+}
+
+pub fn (p: mut Page)->cache_match_all(
+    vm: mut jsvm::Vm,
+    this: u32,
+    request: jsvm::Value,
+    options: CacheQueryOptions,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    let found: List<CacheEntry> = try p->found_in_cache(mut vm, this, request, options, where)
+    var out = List<jsvm::Value>.new()
+    for entry in found {
+        out->push(p->cached_response(mut vm, entry.clone()))
+    }
+    let list: jsvm::Value = vm->array(out)
+    return p->promise_soon(mut vm, list)
+}
+
+pub fn (p: mut Page)->cache_keys(
+    vm: mut jsvm::Vm,
+    this: u32,
+    request: jsvm::Value,
+    options: CacheQueryOptions,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    let found: List<CacheEntry> = try p->found_in_cache(mut vm, this, request, options, where)
+    var out = List<jsvm::Value>.new()
+    for entry in found {
+        out->push(p->cached_request(mut vm, entry.clone()))
+    }
+    let list: jsvm::Value = vm->array(out)
+    return p->promise_soon(mut vm, list)
+}
+
+pub fn (p: mut Page)->cache_delete(
+    vm: mut jsvm::Vm,
+    this: u32,
+    request: jsvm::Value,
+    options: CacheQueryOptions,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    let query: CacheQuery = try p->read_query(
+        mut vm,
+        request,
+        options.ignore_method,
+        options.ignore_search,
+        options.ignore_vary,
+        where,
+    )
+    let store: mut CacheStore = mut p.shared.caches[p.store_at(this)]
+    let before: usize = store.entries.len()
+    var kept = List<CacheEntry>.new()
+    for entry in store.entries {
+        if !query.finds(entry) {
+            kept->push(entry.clone())
+        }
+    }
+    let gone: bool = kept.len() < before
+    store.entries = own kept
+    return p->promise_soon(mut vm, jsvm::Value.boolean(gone))
+}
+
+// ---- putting -------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->cache_put(
+    vm: mut jsvm::Vm,
+    this: u32,
+    request: jsvm::Value,
+    response: u32,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    let parts: RequestParts = try p->plain_request(mut vm, request, where)
+    try p->need_cacheable(mut vm, parts, where)
+    let entry: CacheEntry = try p->entry_of(mut vm, parts, response, where)
+    let promise: jsvm::Value = vm->promise()
+    let wait: u32 = p.data.cache_waits->add(
+        0,
+        CacheWait{
+            store: p.data.caches.at(this),
+            promise: promise,
+            entries: List<CacheEntry>.from([own entry]),
+            left: 1,
+            where: where,
+        },
+    )
+    try p->read_for_cache(mut vm, wait, 0, response)
+    return promise
+}
+
+fn (p: mut Page)->need_cacheable(vm: mut jsvm::Vm, parts: RequestParts, where: u32) !jsvm::Thrown {
+    if !parts.url.is_http() {
+        return p->fail_type(mut vm, where, "Request scheme '${parts.url.scheme()}' is unsupported")
+    }
+    if parts.method != "GET" {
+        return p->fail_type(mut vm, where, "Request method '${parts.method}' is unsupported")
+    }
+}
+
+// All of an answer but its body.
+fn (p: mut Page)->entry_of(
+    vm: mut jsvm::Vm,
+    parts: RequestParts,
+    response: u32,
+    where: u32,
+) CacheEntry!jsvm::Thrown {
+    let state: ResponseState = p.data.responses.at(response).clone()
+    let list: headers::Headers = p.data.headers.at(state.headers).list.clone()
+    if state.status == 206 {
+        return p->fail_type(mut vm, where, "Partial response (status code 206) is unsupported")
+    }
+    if vary_of(list).contains("*") {
+        return p->fail_type(mut vm, where, "Vary header contains *")
+    }
+    if try p->is_body_taken(mut vm, state.body) {
+        return p->fail_type(mut vm, where, "Response body is already used")
+    }
+    return CacheEntry{
+        address: parts.url.clone(),
+        method: parts.method.clone(),
+        asked: parts.list.clone(),
+        kind: state.kind.clone(),
+        url: state.url.clone(),
+        redirected: state.redirected,
+        status: state.status,
+        reason: state.reason.clone(),
+        headers: own list,
+        body: null,
+    }
+}
+
+// Reads the body of the answer that belongs to the entry `at`.
+fn (p: mut Page)->read_for_cache(
+    vm: mut jsvm::Vm,
+    wait: u32,
+    at: u32,
+    response: u32,
+) !jsvm::Thrown {
+    if p.data.responses.at(response).body == 0 {
+        p->cache_got_one(mut vm, wait)
+        return
+    }
+    let where: u32 = p.data.cache_waits.at(wait).where
+    let bytes: jsvm::Value = try p->read_response(mut vm, response, BodyUse.Buffer, where)
+    try vm->then_native(
+        mut p,
+        bytes,
+        internal_id(INTERNAL_CACHE_READ),
+        internal_id(INTERNAL_CACHE_BROKEN),
+        cache_place(wait, at),
+    )
+}
+
+// Which wait and which of its entries, for a function that is called later.
+fn cache_place(wait: u32, at: u32) jsvm::Value {
+    return jsvm::Value.number(f64(wait) * 65_536.0 + f64(at))
+}
+
+pub fn (p: mut Page)->cache_add(
+    vm: mut jsvm::Vm,
+    this: u32,
+    request: jsvm::Value,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    return try p->fetch_into_cache(mut vm, this, [request], where)
+}
+
+pub fn (p: mut Page)->cache_add_all(
+    vm: mut jsvm::Vm,
+    this: u32,
+    requests: jsvm::Value,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    let list: List<jsvm::Value> = try p->value_list(mut vm, requests, where)
+    return try p->fetch_into_cache(mut vm, this, list, where)
+}
+
+fn no_init() RequestInit {
+    return RequestInit{
+        body: jsvm::UNDEFINED,
+        cache: null,
+        credentials: null,
+        duplex: null,
+        headers: jsvm::UNDEFINED,
+        integrity: null,
+        keepalive: null,
+        method: null,
+        mode: null,
+        priority: null,
+        redirect: null,
+        referrer: null,
+        referrer_policy: null,
+        signal: 0,
+        window: jsvm::UNDEFINED,
+    }
+}
+
+fn (p: mut Page)->fetch_into_cache(
+    vm: mut jsvm::Vm,
+    this: u32,
+    requests: []jsvm::Value,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    var entries = List<CacheEntry>.new()
+    for request in requests {
+        let parts: RequestParts = try p->plain_request(mut vm, request, where)
+        try p->need_cacheable(mut vm, parts, where)
+        let same: String = parts.url.without_fragment().clone()
+        for one in entries {
+            if one.address.without_fragment() == same {
+                return p->fail(
+                    mut vm,
+                    where,
+                    "InvalidStateError",
+                    "Cache.addAll(): duplicate requests (${parts.url.href()})",
+                )
+            }
+        }
+        entries->push(
+            CacheEntry{
+                address: parts.url.clone(),
+                method: "GET",
+                asked: parts.list.clone(),
+                kind: "",
+                url: "",
+                redirected: false,
+                status: 0,
+                reason: "",
+                headers: headers::Headers.new(),
+                body: null,
+            },
+        )
+    }
+    if requests.len() == 0 {
+        return p->promise_soon(mut vm, jsvm::UNDEFINED)
+    }
+    let promise: jsvm::Value = vm->promise()
+    let wait: u32 = p.data.cache_waits->add(
+        0,
+        CacheWait{
+            store: p.data.caches.at(this),
+            promise: promise,
+            entries: own entries,
+            left: u32(requests.len()),
+            where: where,
+        },
+    )
+    for i, request in requests {
+        let answer: jsvm::Value = try p->window_or_worker_global_scope_fetch(
+            mut vm,
+            request,
+            no_init(),
+            where,
+        )
+        try vm->then_native(
+            mut p,
+            answer,
+            internal_id(INTERNAL_CACHE_FETCHED),
+            internal_id(INTERNAL_CACHE_UNREACHED),
+            cache_place(wait, u32(i)),
+        )
+    }
+    return promise
+}
+
+// ---- what came meanwhile ------------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->cache_step(vm: mut jsvm::Vm, internal: u32, args: jsvm::Args) {
+    let place: f64 = vm.arg(args, 1).as_number()
+    let wait = u32(place / 65_536.0)
+    let at = usize(place) % 65_536
+    if !p.data.cache_waits.holds(wait) {
+        return
+    }
+    let where: u32 = p.data.cache_waits.at(wait).where
+    match internal {
+        INTERNAL_CACHE_FETCHED => {
+            let done: !jsvm::Thrown = p->cache_answer(mut vm, wait, at, vm.arg(args, 0), where)
+            if done.error != null {
+                let reason: jsvm::Value = vm->take_exception()
+                p->cache_fails(mut vm, wait, reason)
+            }
+        }
+        INTERNAL_CACHE_UNREACHED => p->cache_fails(mut vm, wait, vm.arg(args, 0))
+        INTERNAL_CACHE_READ => {
+            let held: ?[]u8 = vm.bytes_of(vm.arg(args, 0))
+            if held != null {
+                let state: mut CacheWait = mut p.data.cache_waits->at(wait)
+                state.entries[at].body = held.clone()
+            }
+            p->cache_got_one(mut vm, wait)
+        }
+        _ => {
+            let given: jsvm::Value = vm.arg(args, 0)
+            if p.handle_of(vm, given, CLASS_DOM_EXCEPTION, CLASS_DOM_EXCEPTION) != 0 {
+                // The request was aborted on the way.
+                p->cache_fails(mut vm, wait, given)
+                return
+            }
+            let reason: jsvm::Value = p->dom_exception(
+                mut vm,
+                "NetworkError",
+                "${place_text(where)}: Cache.put() encountered a network error",
+            )
+            p->cache_fails(mut vm, wait, reason)
+        }
+    }
+}
+
+fn (p: mut Page)->cache_answer(
+    vm: mut jsvm::Vm,
+    wait: u32,
+    at: usize,
+    value: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    let response: u32 = p.handle_of(vm, value, CLASS_RESPONSE, CLASS_RESPONSE)
+    let state: ResponseState = p.data.responses.at(response).clone()
+    if state.kind != "opaque" && (state.status < 200 || state.status > 299) {
+        return p->fail_type(mut vm, where, "Request failed")
+    }
+    let asked: CacheEntry = p.data.cache_waits.at(wait).entries[at].clone()
+    let address: jsvm::Value = vm->string(asked.address.href())
+    var parts: RequestParts = try p->first_parts(mut vm, address, 0, where)
+    parts.list = asked.asked.clone()
+    let entry: CacheEntry = try p->entry_of(mut vm, parts, response, where)
+    p.data.cache_waits->at(wait).entries[at] = own entry
+    try p->read_for_cache(mut vm, wait, u32(at), response)
+}
+
+fn (p: mut Page)->cache_got_one(vm: mut jsvm::Vm, wait: u32) {
+    let state: mut CacheWait = mut p.data.cache_waits->at(wait)
+    state.left -= 1
+    if state.left > 0 {
+        return
+    }
+    let all: CacheWait = p.data.cache_waits.at(wait).clone()
+    p.data.cache_waits->remove(wait)
+    let id: u32 = all.store
+    let at: ?usize = p.shared.caches.index_where(fn(it: CacheStore) bool {
+        return it.id == id
+    })
+    if at != null {
+        for entry in all.entries {
+            p.shared.caches[at]->put(entry.clone())
+        }
+    }
+    p->post(STEP_SETTLE, 0, 0, vm->array([all.promise, jsvm::UNDEFINED]))
+}
+
+fn (p: mut Page)->cache_fails(vm: mut jsvm::Vm, wait: u32, reason: jsvm::Value) {
+    let promise: jsvm::Value = p.data.cache_waits.at(wait).promise
+    p.data.cache_waits->remove(wait)
+    p->settle_wait(mut vm, promise, reason, true)
+}
+
+fn (s: mut CacheStore)->put(entry: own CacheEntry) {
+    let address: String = entry.address.without_fragment().clone()
+    s.entries->keep_where(fn(it: CacheEntry) bool {
+        return it.address.without_fragment() != address
+    })
+    s.entries->push(own entry)
+}
+
+fn (p: Page).mark_caches(marker: mut jsvm::Marker) {
+    for handle in p.data.cache_waits.handles() {
+        marker->mark(p.data.cache_waits.at(handle).promise)
+    }
+}

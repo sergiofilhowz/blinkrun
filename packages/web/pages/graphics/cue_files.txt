@@ -1,0 +1,222 @@
+heads0	[\"load\"]
+heads1	[\"load\",[\"\",0,1,\"a\",\"|auto|true|auto|100|center\"]]
+heads2	[\"load\",[\"\",0,1,\"a\",\"|auto|true|auto|100|center\"]]
+heads3	[\"load\",[\"\",0,1,\"a\",\"|auto|true|auto|100|center\"]]
+heads4	[\"error\"]
+heads5	[\"error\"]
+heads6	[\"load\",[\"\",0,1,\"a\",\"|auto|true|auto|100|center\"]]
+heads7	[\"error\"]
+heads8	[\"load\",[\"more\",0,1,\"a\",\"|auto|true|auto|100|center\"]]
+heads9	[\"error\"]
+heads10	[\"load\",[\"\",0,1,\"a\",\"|auto|true|auto|100|center\"]]
+heads11	[\"load\",[\"\",0,1,\"a\",\"|auto|true|auto|100|center\"]]
+heads12	[\"load\",[\"\",0,1,\"a\\nb\",\"|auto|true|auto|100|center\"]]
+heads13	[\"load\",[\"\",0,1,\"a\",\"|auto|true|auto|100|center\"]]
+heads14	[\"load\",[\"\",0,1,\"\",\"|auto|true|auto|100|center\"]]
+blocks0	[\"load\",[\"1\",0,1,\"a\\n2\",\"|auto|true|auto|100|center\"],[\"\",2,3,\"b\",\"|auto|true|auto|100|center\"]]
+blocks1	[\"load\",[\"\",0,1,\"a\",\"|auto|true|auto|100|center\"]]
+blocks2	[\"load\",[\"\",0,1,\"a\",\"|auto|true|auto|100|center\"]]
+blocks3	[\"load\",[\"\",0,1,\"a\",\"|auto|true|auto|100|center\"]]
+blocks4	[\"load\",[\"NOTE about\",0,1,\"a\",\"|auto|true|auto|100|center\"]]
+blocks5	[\"load\",[\"\",0,1,\"a\",\"|auto|true|auto|100|center\"]]
+blocks6	[\"load\",[\"\",0,1,\"a\",\"|auto|true|auto|100|center\"]]
+blocks7	[\"load\",[\"\",0,1,\"a\",\"|auto|true|auto|100|center\"]]
+blocks8	[\"load\",[\"\",0,1,\"a\",\"|auto|true|auto|100|center\"]]
+blocks9	[\"load\",[\"\",0,1,\"\",\"|auto|true|auto|100|center\"],[\"\",0,1,\"\",\"|auto|true|auto|100|center\"],[\"\",0,1,\"\",\"|auto|true|auto|100|center\"]]
+blocks10	[\"load\",[\"\",0,1,\"\",\"|auto|true|auto|100|center\"],[\"x\",0,1,\"b\",\"|auto|true|auto|100|center\"]]
+blocks11	[\"load\",[\"\",0,1,\"a\\n \\nb\",\"|auto|true|auto|100|center\"]]
+blocks12	[\"load\",[\"  id  \",0,1,\"  a  \",\"|auto|true|auto|100|center\"]]
+blocks13	[\"load\",[\"id\",0,1,\"\",\"|auto|true|auto|100|center\"]]
+blocks14	[\"load\",[\"\",0,1,\"b\",\"|auto|true|auto|100|center\"]]
+blocks15	[\"load\",[\"\",0,1,\"b\",\"|auto|true|auto|100|center\"]]
+blocks16	[\"load\",[\"\",0,1,\"a�b\",\"|auto|true|auto|100|center\"]]
+time 00:00.000 --> 00:01.000	[[0,1,\"|auto|true|auto|100|center\"]]
+time 0:00.000 --> 00:01.000	[]
+time 00:00:00.000 --> 00:00:01.000	[[0,1,\"|auto|true|auto|100|center\"]]
+time 0:00:00.000 --> 000:00:01.000	[[0,1,\"|auto|true|auto|100|center\"]]
+time 100:00:00.000 --> 360000:00:01.000	[[360000,1296000001,\"|auto|true|auto|100|center\"]]
+time 60:00.000 --> 61:00.000	[]
+time 00:60.000 --> 00:61.000	[]
+time 00:60:00.000 --> 02:00:00.000	[]
+time 00:00.00 --> 00:01.000	[]
+time 00:00.0000 --> 00:01.000	[]
+time 00:00,000 --> 00:01,000	[]
+time 00:00.000-->00:01.000	[[0,1,\"|auto|true|auto|100|center\"]]
+time 00:00.000 -->00:01.000line:5	[[0,1,\"|5|true|auto|100|center\"]]
+time   00:00.000   -->   00:01.000	[[0,1,\"|auto|true|auto|100|center\"]]
+time \t00:00.000\t-->\t00:01.000\tline:5	[[0,1,\"|5|true|auto|100|center\"]]
+time 00:00.000 --> 00:01.000 --> 00:02.000	[[0,1,\"|auto|true|auto|100|center\"]]
+time 00:05.000 --> 00:01.000	[[5,1,\"|auto|true|auto|100|center\"]]
+time -00:05.000 --> 00:01.000	[]
+time 00:00.000 -> 00:01.000	[]
+time 00:00.000 --> 00:01	[]
+time 00:00.000 --> 	[]
+time 00:00.000 --> 00:01.000.5	[[0,1,\"|auto|true|auto|100|center\"]]
+time 00:00.000 --> 00:01.000x	[[0,1,\"|auto|true|auto|100|center\"]]
+time 60:00:00.000 --> 60:00:01.000	[[216000,216001,\"|auto|true|auto|100|center\"]]
+time 00:00:00:00.000 --> 00:01.000	[]
+time ٠٠:00.000 --> 00:01.000	[]
+set line:0	[\"|0|true|auto|100|center\"]
+set line:-0	[\"|0|true|auto|100|center\"]
+set line:-1	[\"|-1|true|auto|100|center\"]
+set line:5	[\"|5|true|auto|100|center\"]
+set line:+5	[\"|auto|true|auto|100|center\"]
+set line:5.5	[\"|5.5|true|auto|100|center\"]
+set line:-5.5	[\"|-5.5|true|auto|100|center\"]
+set line:50%	[\"|50|false|auto|100|center\"]
+set line:-50%	[\"|auto|true|auto|100|center\"]
+set line:101%	[\"|auto|true|auto|100|center\"]
+set line:0%	[\"|0|false|auto|100|center\"]
+set line:-0%	[\"|auto|true|auto|100|center\"]
+set line:5.5%	[\"|5.5|false|auto|100|center\"]
+set line:5.55555%	[\"|5.55555|false|auto|100|center\"]
+set line:5%x	[\"|auto|true|auto|100|center\"]
+set line:5x	[\"|auto|true|auto|100|center\"]
+set line:	[\"|auto|true|auto|100|center\"]
+set line:%	[\"|auto|true|auto|100|center\"]
+set line:-	[\"|auto|true|auto|100|center\"]
+set line:.5	[\"|0.5|true|auto|100|center\"]
+set line:5.	[\"|5|true|auto|100|center\"]
+set line:5.%	[\"|5|false|auto|100|center\"]
+set line:1e2	[\"|auto|true|auto|100|center\"]
+set line:5,start	[\"|auto|true|auto|100|center\"]
+set line:5,center	[\"|auto|true|auto|100|center\"]
+set line:5,end	[\"|auto|true|auto|100|center\"]
+set line:5,foo	[\"|auto|true|auto|100|center\"]
+set line:50%,start	[\"|auto|true|auto|100|center\"]
+set line:5,	[\"|auto|true|auto|100|center\"]
+set line:500	[\"|500|true|auto|100|center\"]
+set line:99999999999	[\"|99999999999|true|auto|100|center\"]
+set line:--5	[\"|auto|true|auto|100|center\"]
+set line:auto	[\"|auto|true|auto|100|center\"]
+set position:50%	[\"|auto|true|50|100|center\"]
+set position:50	[\"|auto|true|auto|100|center\"]
+set position:0%	[\"|auto|true|0|100|center\"]
+set position:100%	[\"|auto|true|100|100|center\"]
+set position:101%	[\"|auto|true|auto|100|center\"]
+set position:-1%	[\"|auto|true|auto|100|center\"]
+set position:5.5%	[\"|auto|true|5.5|100|center\"]
+set position:5.55555%	[\"|auto|true|5.55555|100|center\"]
+set position:50%,line-left	[\"|auto|true|auto|100|center\"]
+set position:50%,center	[\"|auto|true|auto|100|center\"]
+set position:50%,foo	[\"|auto|true|auto|100|center\"]
+set position:50%,start	[\"|auto|true|auto|100|center\"]
+set position:auto	[\"|auto|true|auto|100|center\"]
+set position:%	[\"|auto|true|auto|100|center\"]
+set size:50%	[\"|auto|true|auto|50|center\"]
+set size:50	[\"|auto|true|auto|100|center\"]
+set size:0%	[\"|auto|true|auto|0|center\"]
+set size:101%	[\"|auto|true|auto|100|center\"]
+set size:5.5%	[\"|auto|true|auto|5.5|center\"]
+set size:	[\"|auto|true|auto|100|center\"]
+set align:start	[\"|auto|true|auto|100|start\"]
+set align:center	[\"|auto|true|auto|100|center\"]
+set align:middle	[\"|auto|true|auto|100|center\"]
+set align:end	[\"|auto|true|auto|100|end\"]
+set align:left	[\"|auto|true|auto|100|left\"]
+set align:right	[\"|auto|true|auto|100|right\"]
+set align:foo	[\"|auto|true|auto|100|center\"]
+set align:START	[\"|auto|true|auto|100|center\"]
+set vertical:rl	[\"rl|auto|true|auto|100|center\"]
+set vertical:lr	[\"lr|auto|true|auto|100|center\"]
+set vertical:x	[\"|auto|true|auto|100|center\"]
+set vertical:RL	[\"|auto|true|auto|100|center\"]
+set LINE:5	[\"|auto|true|auto|100|center\"]
+set line :5	[\"|auto|true|auto|100|center\"]
+set line: 5	[\"|auto|true|auto|100|center\"]
+set line=5	[\"|auto|true|auto|100|center\"]
+set region:x	[\"|auto|true|auto|100|center\"]
+set line:5line:6	[\"|auto|true|auto|100|center\"]
+set line:5  line:6	[\"|6|true|auto|100|center\"]
+set line:5\tposition:4%	[\"|5|true|4|100|center\"]
+set align:end align:foo	[\"|auto|true|auto|100|end\"]
+set line:5% line:7	[\"|7|true|auto|100|center\"]
+set line:7 line:5%	[\"|5|false|auto|100|center\"]
+set size:10% size:x	[\"|auto|true|auto|10|center\"]
+set foo line:5 bar	[\"|5|true|auto|100|center\"]
+set line:5 	[\"|auto|true|auto|100|center\"]
+set line:5\f position:7%	[\"|auto|true|7|100|center\"]
+mark 	(\"\")
+mark a	(\"a\")
+mark a\nb	(\"a\\nb\")
+mark <b>x</b>	(b(\"x\"))
+mark <b>x	(b(\"x\"))
+mark x</b>y	(\"x\",\"y\")
+mark <b>x</ b>y	(b(\"x\",\"y\"))
+mark < i>x</i>y	(\"x\",\"y\")
+mark <i >x</i >y	(i(\"x\",\"y\"))
+mark <c>x</c>	(span(\"x\"))
+mark <c.a>x</c>	(span[class=a](\"x\"))
+mark <c.a.b>x</c>	(span[class=a b](\"x\"))
+mark <c..a>x</c>	(span[class=a](\"x\"))
+mark <c.>x</c>	(span(\"x\"))
+mark <c.a b>x</c>	(span[class=a](\"x\"))
+mark <v>x</v>	(span[title=](\"x\"))
+mark <v Ann>x</v>	(span[title=Ann](\"x\"))
+mark <v  Ann  Lee >x</v>	(span[title= Ann  Lee ](\"x\"))
+mark <v.a.b Ann>x</v>	(span[title=Ann|class=a b](\"x\"))
+mark <v\tAnn>x</v>	(span[title=Ann](\"x\"))
+mark <v\nAnn>x</v>	(span[title=Ann](\"x\"))
+mark <v A&amp;B>x</v>	(span[title=A&B](\"x\"))
+mark <v A&lt;B>x	(span[title=A<B](\"x\"))
+mark <lang en>x</lang>	(span[lang=en](\"x\"))
+mark <lang en>a<b>x</b></lang>	(span[lang=en](\"a\",b(\"x\")))
+mark <lang en>a<lang pt>x</lang>y</lang>z	(span[lang=en](\"a\",span[lang=pt](\"x\"),\"y\"),\"z\")
+mark <lang>x</lang>	(span[lang=](\"x\"))
+mark <b lang>x</b>	(b(\"x\"))
+mark <ruby>a<rt>b</rt></ruby>c	(ruby(\"a\",rt(\"b\")),\"c\")
+mark <ruby>a<rt>b</ruby>c	(ruby(\"a\",rt(\"b\")),\"c\")
+mark <rt>b</rt>	(\"b\")
+mark <ruby><b><rt>x</rt></b></ruby>	(ruby(b(\"x\")))
+mark <ruby>a</rt>b	(ruby(\"a\",\"b\"))
+mark <u>a<i>b</u>c</i>d	(u(\"a\",i(\"b\",\"c\"),\"d\"))
+mark <foo>x</foo>	(\"x\")
+mark <B>x</B>	(\"x\")
+mark <b.x>y	(b[class=x](\"y\"))
+mark <00:01.000>x	(?timestamp 00:00:01.000,\"x\")
+mark <00:00:01.500>x	(?timestamp 00:00:01.500,\"x\")
+mark <1:00:00.000>	(?timestamp 01:00:00.000)
+mark <00:01>x	(\"x\")
+mark <0>x	(\"x\")
+mark < 00:01.000>x	(\"x\")
+mark <00:01.000 >x	(?timestamp 00:00:01.000,\"x\")
+mark <b	(b())
+mark <	()
+mark <>x	(\"x\")
+mark </>x	(\"x\")
+mark <b><	(b())
+mark a<b	(\"a\",b())
+mark <b/>x	(\"x\")
+mark <b />x	(b(\"x\"))
+mark &	(\"&\")
+mark &amp;	(\"&\")
+mark &amp	(\"&\")
+mark &amp;lt;	(\"&lt;\")
+mark &lt;b&gt;	(\"<b>\")
+mark &lt	(\"<\")
+mark &nbsp;|	(\" |\")
+mark &nbsp	(\" \")
+mark &lrm;&rlm;	(\"‎‏\")
+mark &copy;	(\"©\")
+mark &copy	(\"©\")
+mark &#65;	(\"A\")
+mark &#x41;	(\"A\")
+mark &eacute;	(\"é\")
+mark &foo;	(\"&foo;\")
+mark &;	(\"&;\")
+mark a&b	(\"a&b\")
+mark a & b	(\"a & b\")
+mark &amp;amp;	(\"&amp;\")
+mark <b>&amp;</b>	(b(\"&\"))
+mark &AMP;	(\"&\")
+mark &notit;	(\"¬it;\")
+mark x>y	(\"x>y\")
+mark <c.é>x	(span[class=é](\"x\"))
+mark <c.a&amp;b>x	(span[class=a&amp;b](\"x\"))
+mark <v a.b>x	(span[title=a.b](\"x\"))
+mark <c.a\tb>x	(span[class=a](\"x\"))
+mark a\r\nb	(\"a\\nb\")
+mark a\u0000b	(\"ab\")
+mark <b>1</b><b>2</b>	(b(\"1\"),b(\"2\"))
+mark a<00:01.000>b<00:02.000>	(\"a\",?timestamp 00:00:01.000,\"b\",?timestamp 00:00:02.000)
+kinds	[[\"HTMLSpanElement\",true,0,\"Ann\",\"\",\"x\"],[\"HTMLSpanElement\",true,0,\"\",\"\",\"y\"],[\"HTMLElement\",true,0,\"\",\"\",\"\"],[\"HTMLSpanElement\",true,0,\"\",\"pt\",\"\"]]

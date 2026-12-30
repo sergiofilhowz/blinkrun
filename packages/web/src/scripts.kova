@@ -1,0 +1,615 @@
+import dom
+import dom::names
+import jsvm
+import jsvm::syntax
+import net::chromium
+import net::mime
+import net::sri
+import net::url
+import std
+
+// `script` elements: what they are, when they run.
+
+pub enum ScriptKind implements std::Equality {
+    // Data, or a language nobody runs.
+    None,
+    Classic,
+    Module,
+    ImportMap,
+}
+
+// When a script that has to wait runs.
+pub enum ScriptOrder implements std::Equality {
+    // The parser stands still for it.
+    Blocking,
+    // After the parser, in the order of the document.
+    Deferred,
+    // As soon as it is here.
+    Async,
+    // As soon as it is here and those asked for before it have run.
+    Ordered,
+}
+
+pub struct PendingScript {
+    pub id: u32,
+    pub node: u32,
+    pub order: ScriptOrder,
+    pub kind: ScriptKind,
+    pub external: bool,
+    pub ready: bool,
+    // Of a classic script. Null with `failure`, or when it could not be loaded.
+    pub code: ?jsvm::Code,
+    pub failure: ?syntax::SyntaxError,
+    pub url: String,
+    // Its entry in the module map, 0 when it could not be made.
+    pub module: u32,
+}
+
+// What is known of an element, in bits.
+const SCRIPT_STARTED: u8 = 1
+
+const SCRIPT_BY_PARSER: u8 = 2
+
+// It is no longer `async` by itself.
+const SCRIPT_NOT_ASYNC: u8 = 4
+
+pub struct Scripts {
+    // The `script` whose code runs, for `document.currentScript`.
+    pub current: u32,
+    marks: Map<u32, u8>,
+    pending: List<PendingScript>,
+    next_id: u32,
+    // How many scripts from the network run that the parser does not wait for: they can't write.
+    foreign: u32,
+    // The addresses of scripts from other origins that didn't say who may read them: of what goes
+    // wrong there a page hears no more than that.
+    muted: Set<String>,
+}
+
+pub fn Scripts.new() Scripts {
+    return Scripts{
+        current: 0,
+        marks: Map<u32, u8>.new(),
+        pending: List<PendingScript>.new(),
+        next_id: 1,
+        foreign: 0,
+        muted: Set<String>.new(),
+    }
+}
+
+fn (s: Scripts).has_mark(node: u32, mark: u8) bool {
+    return ((s.marks.get(node) ?? 0) & mark) != 0
+}
+
+fn (s: mut Scripts)->set_mark(node: u32, mark: u8, on: bool) {
+    let known: u8 = s.marks.get(node) ?? 0
+    let next: u8
+    if on {
+        next = known | mark
+    } else {
+        next = known & ~mark
+    }
+    if next != known {
+        s.marks->put(node, next)
+    }
+}
+
+// The parser made it, and will say when it is whole.
+fn (s: mut Scripts)->mark_parsed(node: u32) {
+    s.marks->put(node, SCRIPT_BY_PARSER | SCRIPT_NOT_ASYNC)
+}
+
+// Scripts of `innerHTML` never run.
+pub fn (s: mut Scripts)->never_run(node: u32) {
+    s.marks->put(node, SCRIPT_STARTED | SCRIPT_NOT_ASYNC)
+}
+
+fn (_: Scripts).mark(_: mut jsvm::Marker) {}
+
+fn (s: Scripts).has_blocking() bool {
+    for it in s.pending {
+        if it.order == ScriptOrder.Blocking {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether scripts wait that hold back `load`.
+fn (s: Scripts).is_waiting() bool {
+    return s.pending.len() > 0
+}
+
+fn (s: Scripts).is_foreign_running() bool {
+    return s.foreign > 0
+}
+
+fn (s: mut Scripts)->stop() {
+    s.pending->clear()
+}
+
+fn (s: Scripts).find(id: u32) ?usize {
+    return s.pending.index_where(fn(it: PendingScript) bool {
+        return it.id == id
+    })
+}
+
+// Scripts that stood in a document without a window had their turn there and never run elsewhere,
+// unless there was nothing to run or a parser of XML made them. That is looked at when they leave
+// it: `node` is going from `parent`, or is copied there.
+fn (p: mut Page)->scripts_leave(node: u32, parent: u32) {
+    let root: u32 = p.dom.root(parent)
+    if root == p.document || p.dom.node(root).kind != dom::NodeKind.Document {
+        return
+    }
+    var at: u32 = node
+    for at != 0 {
+        if p.dom.node(at).name == names::SCRIPT && !p.scripts.has_mark(at, SCRIPT_BY_PARSER) {
+            if p.script_source(at) != null || p.child_text(at) != "" {
+                p.scripts->never_run(at)
+            }
+        }
+        at = p.dom.next_in_tree(at, node)
+    }
+}
+
+// A copy of a script that has run does not run again.
+fn (p: mut Page)->copy_script_marks(from: u32, to: u32) {
+    p->scripts_leave(from, from)
+    if p.scripts.marks.len() == 0 {
+        return
+    }
+    var a: u32 = from
+    var b: u32 = to
+    for a != 0 && b != 0 {
+        if p.scripts.has_mark(a, SCRIPT_STARTED) {
+            p.scripts->set_mark(b, SCRIPT_STARTED, true)
+        }
+        a = p.dom.next_in_tree(a, from)
+        b = p.dom.next_in_tree(b, to)
+    }
+}
+
+// ---- what a script is ---------------------------------------------------------------------------------------------
+
+pub fn (p: Page).script_kind(node: u32) ScriptKind {
+    let kind: ?String = p.dom.attribute(node, names::TYPE)
+    let essence: String
+    if kind == null {
+        let language: ?String = p.dom.attribute(node, names::LANGUAGE)
+        if language == null || language == "" {
+            return ScriptKind.Classic
+        }
+        essence = "text/${lower_ascii(language)}"
+    } else {
+        if kind == "" {
+            return ScriptKind.Classic
+        }
+        essence = lower_ascii(kind.trim())
+    }
+    if essence == "module" {
+        return ScriptKind.Module
+    }
+    if essence == "importmap" {
+        return ScriptKind.ImportMap
+    }
+    if mime::MimeType.of(essence).is_javascript() {
+        return ScriptKind.Classic
+    }
+    return ScriptKind.None
+}
+
+pub fn (_: Page).html_script_element_supports(kind: String) bool {
+    match kind {
+        "classic", "module", "importmap", "speculationrules" => return true
+        _ => return false
+    }
+}
+
+pub fn (p: Page).html_script_element_async(this: dom::NodeId) bool {
+    return !p.scripts.has_mark(this, SCRIPT_NOT_ASYNC) || p.dom.has_attribute(this, names::ASYNC)
+}
+
+pub fn (p: mut Page)->set_html_script_element_async(this: dom::NodeId, value: bool) {
+    p.scripts->set_mark(this, SCRIPT_NOT_ASYNC, true)
+    if value {
+        if !p.dom.has_attribute(this, names::ASYNC) {
+            p.dom->set_attribute(this, names::ASYNC, "")
+        }
+    } else {
+        p.dom->remove_attribute(this, names::ASYNC)
+    }
+}
+
+// The text of the script itself, without that of elements within it.
+pub fn (p: Page).html_script_element_text(this: dom::NodeId) String {
+    return p.child_text(this)
+}
+
+pub fn (p: mut Page)->set_html_script_element_text(this: dom::NodeId, value: String) {
+    p->replace_children_with_text(this, value)
+}
+
+// ---- preparing -----------------------------------------------------------------------------------------------------------
+
+// A script came into the page, or got its text or address there.
+fn (p: mut Page)->script_entered(vm: mut jsvm::Vm, node: u32) {
+    if p.scripts.has_mark(node, SCRIPT_STARTED | SCRIPT_BY_PARSER) {
+        return
+    }
+    p->prepare_script(mut vm, node, false)
+}
+
+// Runs a script, or sees to it that it runs in its time. The parser may have to wait:
+// `has_blocking`.
+fn (p: mut Page)->prepare_script(vm: mut jsvm::Vm, node: u32, by_parser: bool) {
+    if p.scripts.has_mark(node, SCRIPT_STARTED) {
+        return
+    }
+    // If it doesn't run now, it is like one that a script made.
+    p.scripts->set_mark(node, SCRIPT_BY_PARSER, false)
+    let has_async: bool = p.dom.has_attribute(node, names::ASYNC)
+    if by_parser && !has_async {
+        p.scripts->set_mark(node, SCRIPT_NOT_ASYNC, false)
+    }
+    let source: ?String = p.script_source(node).clone()
+    let has_source: bool = source != null
+    let text: String = p.child_text(node)
+    if (!has_source && text == "") || !p.is_in_page(node) {
+        return
+    }
+    let kind: ScriptKind = p.script_kind(node)
+    if kind == ScriptKind.None {
+        return
+    }
+    if by_parser {
+        p.scripts->set_mark(node, SCRIPT_NOT_ASYNC, true)
+    }
+    p.scripts->set_mark(node, SCRIPT_STARTED, true)
+    if !p.options.scripts || p.is_for_others(node, kind) {
+        return
+    }
+    if kind == ScriptKind.ImportMap {
+        if has_source {
+            p->post_fire(Target.node(node), CLASS_EVENT, p.names.failed, EVENT_PLAIN)
+        } else {
+            p->register_import_map(mut vm, text)
+        }
+        return
+    }
+    let is_async: bool = has_async || !p.scripts.has_mark(node, SCRIPT_NOT_ASYNC)
+    let id: u32 = p.scripts.next_id
+    p.scripts.next_id += 1
+    var pending = PendingScript{
+        id: id,
+        node: node,
+        order: ScriptOrder.Blocking,
+        kind: kind,
+        external: has_source,
+        ready: false,
+        code: null,
+        failure: null,
+        url: p.base_url.clone(),
+        module: 0,
+    }
+    if is_async {
+        pending.order = ScriptOrder.Async
+    } else if !by_parser {
+        pending.order = ScriptOrder.Ordered
+    } else if kind == ScriptKind.Module || p.dom.has_attribute(node, names::DEFER) {
+        pending.order = ScriptOrder.Deferred
+    }
+    if p.loading.is_xml && pending.order == ScriptOrder.Deferred {
+        // Chromium keeps none for the end of an XML document: a classic script runs at once, and
+        // the turn of a module never comes.
+        if kind == ScriptKind.Module {
+            return
+        }
+        pending.order = ScriptOrder.Blocking
+    }
+    if source != null {
+        let address: ?url::Url = p.resolve(source)
+        if source == "" || address == null {
+            p->post_fire(Target.node(node), CLASS_EVENT, p.names.failed, EVENT_PLAIN)
+            return
+        }
+        pending.url = address.href().clone()
+        p.scripts.pending->push(own pending)
+        if kind == ScriptKind.Module {
+            p->ask_module_script(mut vm, node, id, address)
+            return
+        }
+        let ask: chromium::Ask = p.ask_as_element(node, address, chromium::Destination.Script)
+        let blocks: bool = (
+            (
+                p.scripts.pending[p.scripts.pending.len() - 1].order == ScriptOrder.Blocking
+                && p.body_of(p.document) == 0
+            )
+            || p.says_blocking(node)
+        )
+        let load: u32 = p->load(own ask, "script", STEP_SCRIPT_LOADED, id, true)
+        p->describe_load(load, "", blocks)
+        return
+    }
+    if kind == ScriptKind.Module {
+        p.scripts.pending->push(own pending)
+        p->make_inline_module(mut vm, node, id, text)
+        return
+    }
+    // Only what stands in the text of a document has its address.
+    let name: String
+    if by_parser {
+        name = p.url.clone()
+    } else {
+        name = "<anonymous>"
+    }
+    let compiled: jsvm::Code!syntax::SyntaxError = p->compile(text, name, jsvm::Kind.Script)
+    pending.ready = true
+    pending.url = p.url.clone()
+    if compiled.error != null {
+        pending.failure = compiled.error.clone()
+    } else {
+        pending.code = compiled.clone()
+    }
+    if by_parser && p.sheets.blocks_scripts() {
+        pending.order = ScriptOrder.Blocking
+        p.scripts.pending->push(own pending)
+        return
+    }
+    p->run_script_element(mut vm, own pending)
+}
+
+fn (p: Page).script_source(node: u32) ?String in p {
+    if p.dom.node(node).namespace == dom::Namespace.Svg {
+        let plain: ?String = p.dom.attribute(node, names::HREF)
+        if plain != null {
+            return plain
+        }
+        return p.dom.attribute(node, names::XLINK_HREF)
+    }
+    return p.dom.attribute(node, names::SRC)
+}
+
+// `nomodule`, and the `for` and `event` of Internet Explorer.
+fn (p: Page).is_for_others(node: u32, kind: ScriptKind) bool {
+    if kind != ScriptKind.Classic {
+        return false
+    }
+    if p.dom.has_attribute(node, names::NOMODULE) {
+        return true
+    }
+    let event: ?String = p.dom.attribute(node, names::EVENT)
+    let who: ?String = p.dom.attribute(node, names::FOR)
+    if event == null || who == null {
+        return false
+    }
+    let name: String = lower_ascii(event.trim())
+    return lower_ascii(who.trim()) != "window" || (name != "onload" && name != "onload()")
+}
+
+const STEP_SCRIPT_LOADED: u32 = 8
+
+// The answer for a classic script is here.
+fn (p: mut Page)->script_loaded(vm: mut jsvm::Vm, id: u32, number: u32) {
+    let load: ?Load = p->take_load(number)
+    let at: ?usize = p.scripts.find(id)
+    if load == null || at == null {
+        return
+    }
+    let node: u32 = p.scripts.pending[at].node
+    let address: String = p.scripts.pending[at].url.clone()
+    let pending: mut PendingScript = mut p.scripts.pending[at]
+    pending.ready = true
+    if load.is_ok() && !p->is_refused(node, load, address) {
+        let label: String = (p.dom.attribute(node, names::CHARSET) ?? p.own_charset()).clone()
+        let text: String = load.text(label)
+        let final: String = load.url().href().clone()
+        if load.is_opaque() {
+            p.scripts.muted->add(final.clone())
+        }
+        let compiled: jsvm::Code!syntax::SyntaxError = p->compile(text, final, jsvm::Kind.Script)
+        let entry: mut PendingScript = mut p.scripts.pending[at]
+        entry.url = final.clone()
+        if compiled.error != null {
+            entry.failure = compiled.error.clone()
+        } else {
+            entry.code = compiled.clone()
+        }
+    }
+    p->scripts_ready(mut vm)
+}
+
+fn (p: Page).own_charset() String in p {
+    return p.document_state(p.document).charset
+}
+
+// Whether an answer may not run: the wrong type, or not what `integrity` names. The console hears
+// why.
+fn (p: mut Page)->is_refused(node: u32, load: Load, address: String) bool {
+    if p->is_no_script(load, address) {
+        return true
+    }
+    let integrity: String = (p.dom.attribute(node, names::INTEGRITY) ?? "").clone()
+    return integrity != "" && !p->is_whole(load, integrity, address)
+}
+
+fn (p: mut Page)->is_no_script(load: Load, address: String) bool {
+    let kind: ?mime::MimeType = load.mime_type()
+    let essence: String = load.essence()
+    let is_strict: bool = load.is_nosniff() && !(kind != null && kind.is_javascript())
+    if (
+        is_strict
+        || essence.starts_with("image/")
+        || essence.starts_with("audio/")
+        || essence.starts_with("video/")
+        || essence == "text/csv"
+    ) {
+        let why: String
+        if is_strict {
+            why = ", and strict MIME type checking is enabled"
+        } else {
+            why = ""
+        }
+        p->log_error(
+            "Refused to execute script from '${address}' because its MIME type ('${load.type_text()}') is not executable${why}.",
+        )
+        return true
+    }
+    return false
+}
+
+// Whether a body is what an `integrity` says. The console hears if not.
+fn (p: mut Page)->is_whole(load: Load, integrity: String, address: String) bool {
+    if load.is_opaque() && !sri::matches(integrity, []) {
+        p->log_error(
+            "Subresource Integrity: The resource '${address}' has an integrity attribute, but the resource requires the request to be CORS enabled to check the integrity, and it is not. The resource has been blocked because the integrity cannot be enforced.",
+        )
+        return false
+    }
+    if sri::matches(integrity, load.body) {
+        return true
+    }
+    p->log_error(sri::message(address, integrity, load.body))
+    return false
+}
+
+// ---- running ----------------------------------------------------------------------------------------------------------------
+
+// Something became ready: runs all whose turn it is, or wakes who waits for it.
+fn (p: mut Page)->scripts_ready(vm: mut jsvm::Vm) {
+    var at: usize = 0
+    var ordered = true
+    for at < p.scripts.pending.len() {
+        let it: PendingScript = p.scripts.pending[at]
+        let runs: bool
+        match it.order {
+            ScriptOrder.Async => runs = it.ready
+            ScriptOrder.Ordered => {
+                runs = it.ready && ordered
+                ordered = runs
+            }
+            _ => runs = false
+        }
+        if runs {
+            let script: PendingScript = p.scripts.pending->remove_at(at)
+            p->run_script_element(mut vm, own script)
+            p->checkpoint(mut vm)
+            // It may have changed the list.
+            at = 0
+            ordered = true
+        } else {
+            at += 1
+        }
+    }
+    if p.loading.phase == Phase.Parsing {
+        p->run_parser(mut vm)
+    } else {
+        p->advance_soon()
+    }
+}
+
+// Nobody waits any more for the file of a script.
+fn (p: mut Page)->forget_script(id: u32) {
+    let at: ?usize = p.loads.items.index_where(fn(it: Load) bool {
+        return it.owner == LoadOwner.Core && it.step == STEP_SCRIPT_LOADED && it.about == id
+    })
+    if at != null {
+        p->cancel_load(p.loads.items[at].id)
+    }
+}
+
+// Runs the script that the parser waits for; false when it isn't ready.
+fn (p: mut Page)->run_blocking_script(vm: mut jsvm::Vm) bool {
+    for {
+        let at: ?usize = p.scripts.pending.index_where(fn(it: PendingScript) bool {
+            return it.order == ScriptOrder.Blocking
+        })
+        if at == null {
+            return true
+        }
+        if !p.scripts.pending[at].ready || p.sheets.blocks_scripts() {
+            return false
+        }
+        let script: PendingScript = p.scripts.pending->remove_at(at)
+        p.loading.rests->push(null)
+        p->run_script_element(mut vm, own script)
+        p->give_rest_back()
+        p->checkpoint(mut vm)
+    }
+}
+
+enum Deferred implements std::Equality {
+    None,
+    Waits,
+    Ran,
+}
+
+fn (p: mut Page)->run_deferred_script(vm: mut jsvm::Vm) Deferred {
+    let at: ?usize = p.scripts.pending.index_where(fn(it: PendingScript) bool {
+        return it.order == ScriptOrder.Deferred
+    })
+    if at == null {
+        return Deferred.None
+    }
+    if !p.scripts.pending[at].ready || p.sheets.blocks_scripts() {
+        return Deferred.Waits
+    }
+    let script: PendingScript = p.scripts.pending->remove_at(at)
+    p->run_script_element(mut vm, own script)
+    return Deferred.Ran
+}
+
+fn (p: mut Page)->run_script_element(vm: mut jsvm::Vm, script: own PendingScript) {
+    let node: u32 = script.node
+    if p.dom.node(node).document != p.document {
+        return
+    }
+    let is_module: bool = script.kind == ScriptKind.Module
+    if (
+        (is_module && script.module == 0)
+        || (!is_module && script.code == null && script.failure == null)
+    ) {
+        p->fire(mut vm, Target.node(node), CLASS_EVENT, p.names.failed, EVENT_PLAIN)
+        return
+    }
+    let is_foreign: bool = (script.external && script.order != ScriptOrder.Blocking) || is_module
+    if is_foreign {
+        p.scripts.foreign += 1
+    }
+    if is_module {
+        let before: u32 = p.scripts.current
+        p.scripts.current = 0
+        p->run_module_script(mut vm, script.module)
+        p.scripts.current = before
+    } else {
+        let before: u32 = p.scripts.current
+        if p.dom.node(p.dom.root(node)).kind == dom::NodeKind.ShadowRoot {
+            p.scripts.current = 0
+        } else {
+            p.scripts.current = node
+        }
+        let failure: ?syntax::SyntaxError = script.failure
+        let code: ?jsvm::Code = script.code
+        if failure != null {
+            p->report_syntax_error(mut vm, failure, script.url.clone())
+        } else if code != null {
+            p->run_code(mut vm, code, script.url)
+        }
+        p.scripts.current = before
+    }
+    if is_foreign {
+        p.scripts.foreign -= 1
+    }
+    if script.external {
+        p->checkpoint(mut vm)
+        p->fire(mut vm, Target.node(node), CLASS_EVENT, p.names.load, EVENT_PLAIN)
+    }
+}
+
+// Runs a script of the page to its end, and tells what it throws.
+pub fn (p: mut Page)->run_code(vm: mut jsvm::Vm, code: jsvm::Code, url: String) {
+    let done: jsvm::Value!jsvm::Thrown = vm->run_script(mut p, code)
+    if done.error != null {
+        p->report_thrown_from(mut vm, done.error, url)
+    }
+}

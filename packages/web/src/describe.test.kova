@@ -1,0 +1,42 @@
+import jsvm
+import jslib
+import std::testing
+
+test "values on the console read as Chromium describes them" {
+    let template: Tab = Tab.template(jslib::template())
+    var tab: Tab = template.open(TabOptions{ .. })
+    tab->set_content(tab.page.frame, "<body><div id=a class='x y'>hi</div>")
+    tab->run_tasks(template, tab.page.clock.origin)
+    if tab->take_events().len() > 0 {}
+    let ran: jsvm::Value!jsvm::Thrown = tab.vm->evaluate(mut tab.page, """
+        const el = document.querySelector('#a');
+        console.log(el);
+        console.log(document.querySelectorAll('div'), el.classList, [el, el.firstChild], { n: document.body });
+        console.log([el.classList, new DOMException('m', 'AbortError')], new DOMException('m', 'AbortError'));
+        console.log(document, window, new Event('click'));
+        console.log('%s is %d, %i%% %f %o %z', 'Bob', 42.5, '7px', '1.5x', { a: 1 }, 2);
+        console.log();
+        console.group();
+        console.clear();
+        console.warn('%', 1);
+        """, "")
+    testing::expect(ran.error == null)
+    var told = ""
+    for event in tab->take_events() {
+        match event {
+            PageEvent.Console => told->append("${event.kind} ${event.text}\n")
+            _ => {}
+        }
+    }
+    testing::expect(told == """
+        log JSHandle@node
+        log [div#a.x.y] [x, y] [div#a.x.y, #text] {n: body}
+        log [DOMTokenList(2), AbortError: m] AbortError: m
+        log JSHandle@node Window Event
+        log %s is %d, %i%% %f %o %z Bob 42 7 1.5 {a: 1} 2
+        startGroup console.group
+        clear console.clear
+        warning % 1
+
+        """)
+}

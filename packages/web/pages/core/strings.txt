@@ -1,0 +1,10 @@
+link	[\"http://localhost:5200/x?y#z\",\"http://localhost:5200/x?y#z\",\"http://localhost:5200/x?y#z\",\"toString\",0,true,false]
+area	[\"http://localhost:5200/b\",\"http://localhost:5200/b\",\"http://localhost:5200/b\",\"toString\",0,true,false]
+media	[\"print, screen\",\"print, screen\",\"print, screen\",\"toString\",0,true,false]
+list	[\" a  b \",\" a  b \",\" a  b \",\"toString\",0,true,false]
+url	[\"http://a.example/b%20c\",\"http://a.example/b%20c\",\"http://a.example/b%20c\",\"toString\",0,true,false]
+location	[\"http://localhost:5200/\",\"http://localhost:5200/\",\"http://localhost:5200/\",\"toString\",0,null,true]
+params	[\"a=1&b=c+d\",\"a=1&b=c+d\",\"a=1&b=c+d\",\"toString\",0,true,false]
+relation	[\"icon\",\"icon\",\"icon\",\"toString\",0,true,false]
+same	[\"http://a.example/\",\"http://localhost:5200/\",\"http://localhost:5200/q\"]
+illegal	Illegal invocation

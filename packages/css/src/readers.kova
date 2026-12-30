@@ -1,0 +1,3513 @@
+// The readers of properties whose values are more than one keyword or number, one for each `@name`
+// of properties.txt.
+
+fn (r: mut Reader)->by_hand(t: mut StyleTables, property: u16, reader: u8) ?Value {
+    match reader {
+        READ_CONTENT_ALIGNMENT => return r->alignment(mut t, KW_NORMAL, true, false, true)
+        READ_CONTENT_JUSTIFICATION => return r->alignment(mut t, KW_NORMAL, true, true, false)
+        READ_SELF_ALIGNMENT => {
+            if property == P_ALIGN_ITEMS {
+                return r->alignment(mut t, KW_NORMAL, false, false, true)
+            }
+            return r->alignment(mut t, KW_AUTO, false, false, true)
+        }
+        READ_SELF_JUSTIFICATION => return r->alignment(mut t, KW_AUTO, false, true, true)
+        READ_JUSTIFY_ITEMS => return r->justify_items(mut t)
+        READ_NONE => return null
+        READ_DASHED_LIST => return r->names(mut t, TAKES_DASHED, KW_NONE, 0, Separator.Comma)
+        READ_DASHED_LIST_OR_ALL => {
+            return r->names(mut t, TAKES_DASHED, KW_NONE, KW_ALL, Separator.Comma)
+        }
+        READ_IDENT_LIST => return r->names(mut t, TAKES_IDENT, KW_NONE, 0, Separator.Space)
+        READ_CONTAINER_NAME => {
+            let names: ?Value = r->names(mut t, TAKES_IDENT, KW_NONE, 0, Separator.Space)
+            if names != null {
+                for name in t.items_of(names) {
+                    match name {
+                        Value.Ident => {
+                            match find_keyword(t.texts[usize(name.id)]) {
+                                KW_AND, KW_OR, KW_NOT => return null
+                                _ => {}
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            return names
+        }
+        READ_ANIMATION_RANGE => {
+            return r->animation_range(mut t, property == P_ANIMATION_RANGE_START)
+        }
+        READ_ANIMATION_TIMELINE => return r->animation_timeline(mut t)
+        READ_TIMING_FUNCTION => return r->timing_function(mut t)
+        READ_ASPECT_RATIO => return r->aspect_ratio(mut t)
+        READ_FILTER => return r->filter(mut t)
+        READ_BLEND_MODE => return r->blend_mode(property)
+        READ_POSITION_X => return r->position_axis(mut t, true)
+        READ_POSITION_Y => return r->position_axis(mut t, false)
+        READ_POSITION => return r->position(mut t)
+        READ_REPEAT => return r->background_repeat(mut t)
+        READ_BACKGROUND_SIZE => return r->background_size(mut t)
+        READ_SIZE => return r->size(mut t, KW_AUTO)
+        READ_MAX_SIZE => return r->size(mut t, KW_NONE)
+        READ_SIZE_OR => return r->size(mut t, 0)
+        READ_BORDER_STYLE => {
+            return r->one_of([
+                KW_NONE,
+                KW_HIDDEN,
+                KW_DOTTED,
+                KW_DASHED,
+                KW_SOLID,
+                KW_DOUBLE,
+                KW_GROOVE,
+                KW_RIDGE,
+                KW_INSET,
+                KW_OUTSET,
+            ])
+        }
+        READ_BORDER_WIDTH, READ_LINE_WIDTH => return r->line_width(mut t)
+        READ_CORNER_RADIUS => return r->corner_radius(mut t)
+        READ_IMAGE_OUTSET => {
+            return r->four(mut t, TAKES_NUMBER | TAKES_LENGTH | TAKES_NO_NEGATIVE, 0)
+        }
+        READ_IMAGE_WIDTH => {
+            return r->four(mut t, TAKES_NUMBER | TAKES_LENGTH_PERCENT | TAKES_NO_NEGATIVE, KW_AUTO)
+        }
+        READ_IMAGE_SLICE => return r->image_slice(mut t, property)
+        READ_IMAGE_REPEAT => return r->pair_of(mut t, [KW_STRETCH, KW_REPEAT, KW_ROUND, KW_SPACE])
+        READ_BORDER_IMAGE => return r->border_image(mut t)
+        READ_BOX_REFLECT => return r->box_reflect(mut t)
+        READ_SHADOW => return r->shadows(mut t, true)
+        READ_TEXT_SHADOW => return r->shadows(mut t, false)
+        READ_CLIP => return r->clip(mut t)
+        READ_CLIP_PATH => return r->clip_path(mut t)
+        READ_SHAPE_OUTSIDE => return r->shape_outside(mut t)
+        READ_OFFSET_PATH => return r->offset_path(mut t)
+        READ_VIEW_BOX => return r->view_box(mut t)
+        READ_COLOR_SCHEME => return r->color_scheme(mut t)
+        READ_CONTAIN => return r->contain(mut t)
+        READ_INTRINSIC_SIZE => return r->intrinsic_size(mut t)
+        READ_CONTAINER_TYPE => return r->container_type(mut t)
+        READ_CONTENT => return r->content(mut t)
+        READ_CORNER_SHAPE => return r->corner_shape(mut t)
+        READ_COUNTER_INCREMENT => return r->counters(mut t, 1.0)
+        READ_COUNTER_RESET => return r->counters(mut t, 0.0)
+        READ_CURSOR => return r->cursor(mut t)
+        READ_PATH => return r->path_property(mut t)
+        READ_DISPLAY => return r->display()
+        READ_PAINT => return r->paint(mut t)
+        READ_FONT_FAMILY => return r->font_family(mut t)
+        READ_FONT_FEATURES => return r->font_settings(mut t, false)
+        READ_FONT_VARIATIONS => return r->font_settings(mut t, true)
+        READ_FONT_SIZE => return r->font_size(mut t)
+        READ_FONT_SIZE_ADJUST => return r->font_size_adjust(mut t)
+        READ_FONT_STYLE => return r->font_style(mut t)
+        READ_FONT_LANGUAGE => return r->font_language(mut t)
+        READ_FONT_PALETTE => return r->palette_mix(mut t)
+        READ_FONT_ALTERNATES => return r->font_alternates(mut t)
+        READ_TEXT_JUSTIFY => {
+            if r->take_word(KW_DISTRIBUTE) {
+                return word(KW_INTER_CHARACTER)
+            }
+            return null
+        }
+        READ_BASELINE_SHIFT => {
+            if r.s.kind == Token.Number {
+                return r->typed(mut t, TAKES_NUMBER)
+            }
+            return r->typed(mut t, TAKES_LENGTH_PERCENT)
+        }
+        READ_ANIMATION_NAME => {
+            if r.s.kind != Token.Text {
+                return null
+            }
+            // A name in quotes is a name, but for the words that mean something without them.
+            let name: String = r.s.name().clone()
+            r.s->next()
+            if name != "" && (!is_custom_ident(name) || find_keyword(name) == KW_NONE) {
+                return Value.Text{ id: t->text(name) }
+            }
+            return Value.Ident{ id: t->text(name) }
+        }
+        READ_FONT_EAST_ASIAN => {
+            return r->any_order(
+                mut t,
+                KW_NORMAL,
+                [
+                    KW_JIS78,
+                    KW_JIS83,
+                    KW_JIS90,
+                    KW_JIS04,
+                    KW_SIMPLIFIED,
+                    KW_TRADITIONAL,
+                    0,
+                    KW_FULL_WIDTH,
+                    KW_PROPORTIONAL_WIDTH,
+                    0,
+                    KW_RUBY,
+                ],
+            )
+        }
+        READ_FONT_LIGATURES => {
+            if r->take_word(KW_NONE) {
+                return word(KW_NONE)
+            }
+            return r->words_of_groups(
+                mut t,
+                KW_NORMAL,
+                [
+                    KW_COMMON_LIGATURES,
+                    KW_NO_COMMON_LIGATURES,
+                    0,
+                    KW_DISCRETIONARY_LIGATURES,
+                    KW_NO_DISCRETIONARY_LIGATURES,
+                    0,
+                    KW_HISTORICAL_LIGATURES,
+                    KW_NO_HISTORICAL_LIGATURES,
+                    0,
+                    KW_CONTEXTUAL,
+                    KW_NO_CONTEXTUAL,
+                ],
+                true,
+            )
+        }
+        READ_FONT_NUMERIC => {
+            return r->words_of_groups(
+                mut t,
+                KW_NORMAL,
+                [
+                    KW_LINING_NUMS,
+                    KW_OLDSTYLE_NUMS,
+                    0,
+                    KW_PROPORTIONAL_NUMS,
+                    KW_TABULAR_NUMS,
+                    0,
+                    KW_DIAGONAL_FRACTIONS,
+                    KW_STACKED_FRACTIONS,
+                    0,
+                    KW_ORDINAL,
+                    0,
+                    KW_SLASHED_ZERO,
+                ],
+                true,
+            )
+        }
+        READ_GRID_AUTO_TRACKS => return r->auto_tracks(mut t)
+        READ_GRID_AUTO_FLOW => return r->auto_flow(mut t)
+        READ_GRID_LINE => return r->grid_line(mut t)
+        READ_GRID_AREAS => return r->grid_areas(mut t)
+        READ_GRID_TRACKS => return r->grid_tracks(mut t)
+        READ_HYPHENATE_LIMIT => return r->hyphenate_limit(mut t)
+        READ_INITIAL_LETTER => return r->initial_letter(mut t)
+        READ_MATH_DEPTH => return r->math_depth(mut t)
+        READ_OFFSET_ROTATE => return r->offset_rotate(mut t)
+        READ_CLIP_MARGIN => return r->clip_margin(mut t)
+        READ_PAINT_ORDER => return r->paint_order(mut t)
+        READ_POSITION_AREA => return r->position_area(mut t)
+        READ_POSITION_TRY_FALLBACKS => return r->position_try_fallbacks(mut t)
+        READ_QUOTES => return r->quotes(mut t)
+        READ_ROTATE => return r->rotate(mut t)
+        READ_SCALE => return r->scale(mut t)
+        READ_TRANSLATE => return r->translate(mut t)
+        READ_SCROLL_MARKER_GROUP => return r->scroll_marker_group(mut t)
+        READ_SNAP_ALIGN => return r->pair_of(mut t, [KW_NONE, KW_START, KW_END, KW_CENTER])
+        READ_SNAP_TYPE => return r->snap_type(mut t)
+        READ_SCROLLBAR_COLOR => return r->scrollbar_color(mut t)
+        READ_SCROLLBAR_GUTTER => return r->scrollbar_gutter(mut t)
+        READ_PAGE_SIZE => return r->page_size(mut t)
+        READ_DASH_LIST => return r->dash_list(mut t)
+        READ_TEXT_BOX_EDGE => return r->text_box_edge(mut t)
+        READ_DECORATION_LINE => return r->decoration_line(mut t)
+        READ_EMPHASIS_POSITION => return r->emphasis_position(mut t)
+        READ_EMPHASIS_STYLE => return r->emphasis_style(mut t)
+        READ_TEXT_INDENT => return r->typed(mut t, TAKES_LENGTH_PERCENT)
+        READ_TEXT_TRANSFORM => return r->text_transform(mut t)
+        READ_UNDERLINE_POSITION => return r->underline_position(mut t)
+        READ_TOUCH_ACTION => return r->touch_action(mut t)
+        READ_TRANSFORM => return r->transform(mut t)
+        READ_TRANSFORM_ORIGIN => return r->transform_origin(mut t)
+        READ_TRANSITION_PROPERTY => return r->transition_property(mut t)
+        READ_TIMELINE_INSET => return r->timeline_inset(mut t)
+        READ_WILL_CHANGE => return r->will_change(mut t)
+        _ => return null
+    }
+}
+
+// ---- common shapes ---------------------------------------------------------------------
+
+fn (r: mut Reader)->one_of(words: []u16) ?Value {
+    let id: u16 = r.word()
+    if id == 0 || !words.contains(id) {
+        return null
+    }
+    r.s->next()
+    return word(id)
+}
+
+// One or two of the words, one when both are the same.
+fn (r: mut Reader)->pair_of(t: mut StyleTables, words: []u16) ?Value {
+    let first: ?Value = r->one_of(words)
+    if first == null {
+        return null
+    }
+    let second: ?Value = r->one_of(words)
+    if second == null || second == first {
+        return first
+    }
+    return t->spaced([first, second])
+}
+
+// Words of different groups, `0` between groups, in any order; written in the order of the groups.
+fn (r: mut Reader)->any_order(t: mut StyleTables, alone: u16, words: []u16) ?Value {
+    return r->words_of_groups(mut t, alone, words, false)
+}
+
+// One word at most of each group, the groups divided by zeros: in the order of the groups, or as
+// they were written.
+fn (r: mut Reader)->words_of_groups(
+    t: mut StyleTables,
+    alone: u16,
+    words: []u16,
+    as_given: bool,
+) ?Value {
+    if alone != 0 && r->take_word(alone) {
+        return word(alone)
+    }
+    var taken: List<u16> = List<u16>.new()
+    for r.s.kind == Token.Ident {
+        let id: u16 = r.word()
+        if id == 0 || !words.contains(id) {
+            break
+        }
+        for other in taken {
+            if group_of(words, other) == group_of(words, id) {
+                return null
+            }
+        }
+        taken->push(id)
+        r.s->next()
+    }
+    if taken.len() == 0 {
+        return null
+    }
+    if as_given {
+        var given = List<Value>.new()
+        for id in taken {
+            given->push(word(id))
+        }
+        return t->single_or_spaced(given)
+    }
+    var items = List<Value>.new()
+    for id in words {
+        if id != 0 && taken.contains(id) {
+            items->push(word(id))
+        }
+    }
+    return t->single_or_spaced(items)
+}
+
+fn group_of(words: []u16, id: u16) u32 {
+    var group: u32 = 0
+    for one in words {
+        if one == 0 {
+            group += 1
+        }
+        if one == id {
+            return group
+        }
+    }
+    return group
+}
+
+fn (t: mut StyleTables)->single_or_spaced(items: []Value) Value {
+    if items.len() == 1 {
+        return items[0]
+    }
+    return t->spaced(items)
+}
+
+// Names an author chose, or a keyword alone.
+fn (r: mut Reader)->names(
+    t: mut StyleTables,
+    types: u32,
+    alone: u16,
+    also_alone: u16,
+    separator: Separator,
+) ?Value {
+    let id: u16 = r.word()
+    if id != 0 && (id == alone || id == also_alone) {
+        r.s->next()
+        return word(id)
+    }
+    var items = List<Value>.new()
+    for {
+        if r.word() == KW_NONE {
+            return null
+        }
+        let one: ?Value = r->typed(mut t, types)
+        if one == null {
+            return null
+        }
+        items->push(one)
+        if separator == Separator.Comma {
+            if !r->take_comma() {
+                break
+            }
+        } else if r.ends() {
+            break
+        }
+    }
+    if items.len() == 1 {
+        return items[0]
+    }
+    return Value.List{ id: t->list(separator, items) }
+}
+
+// One to four values for the sides, the fewest that say the same.
+fn (r: mut Reader)->four(t: mut StyleTables, types: u32, keyword: u16) ?Value {
+    var items = List<Value>.new()
+    for items.len() < 4 {
+        let one: ?Value
+        if keyword != 0 && r->take_word(keyword) {
+            one = word(keyword)
+        } else {
+            one = r->typed(mut t, types)
+        }
+        if one == null {
+            break
+        }
+        items->push(one)
+    }
+    if items.len() == 0 {
+        return null
+    }
+    return t->sides(items)
+}
+
+fn (t: mut StyleTables)->sides(given: []Value) Value {
+    var items: List<Value> = List<Value>.from(given)
+    if items.len() == 4 && items[3] == items[1] {
+        items->pop()
+    }
+    if items.len() == 3 && items[2] == items[0] {
+        items->pop()
+    }
+    if items.len() == 2 && items[1] == items[0] {
+        items->pop()
+    }
+    return t->single_or_spaced(items)
+}
+
+// Side `i` of what `sides` made.
+fn (t: StyleTables).side(v: Value, i: usize) Value {
+    match v {
+        Value.List => {
+            let items: []Value = t.values.of(v.id)
+            if i < items.len() {
+                return items[i]
+            }
+            if i == 3 {
+                return items[1]
+            }
+            return items[0]
+        }
+        _ => return v
+    }
+}
+
+// ---- alignment -------------------------------------------------------------------------
+
+fn (r: mut Reader)->alignment(
+    t: mut StyleTables,
+    alone: u16,
+    is_content: bool,
+    is_inline: bool,
+    has_baseline: bool,
+) ?Value {
+    let id: u16 = r.word()
+    if id == 0 {
+        return null
+    }
+    if id == alone || id == KW_NORMAL || id == KW_STRETCH {
+        r.s->next()
+        return word(id)
+    }
+    if id == KW_BASELINE || id == KW_FIRST || id == KW_LAST {
+        if !has_baseline {
+            return null
+        }
+        r.s->next()
+        if id != KW_BASELINE && !r->take_word(KW_BASELINE) {
+            return null
+        }
+        if id == KW_LAST {
+            if is_content {
+                return null
+            }
+            return t->spaced([word(KW_LAST), word(KW_BASELINE)])
+        }
+        return word(KW_BASELINE)
+    }
+    if is_content && (id == KW_SPACE_BETWEEN || id == KW_SPACE_AROUND || id == KW_SPACE_EVENLY) {
+        r.s->next()
+        return word(id)
+    }
+    let safety: u16
+    if id == KW_SAFE || id == KW_UNSAFE {
+        safety = id
+        r.s->next()
+    } else {
+        safety = 0
+    }
+    let place: u16 = r.word()
+    match place {
+        KW_CENTER, KW_START, KW_END, KW_FLEX_START, KW_FLEX_END => {}
+        KW_SELF_START, KW_SELF_END => {
+            if is_content {
+                return null
+            }
+        }
+        KW_ANCHOR_CENTER => {
+            if is_content || safety != 0 {
+                return null
+            }
+        }
+        KW_LEFT, KW_RIGHT => {
+            if !is_inline {
+                return null
+            }
+        }
+        _ => return null
+    }
+    r.s->next()
+    if safety != 0 {
+        return t->spaced([word(safety), word(place)])
+    }
+    return word(place)
+}
+
+fn (r: mut Reader)->justify_items(t: mut StyleTables) ?Value {
+    let first: u16 = r.word()
+    match first {
+        KW_LEGACY => {
+            r.s->next()
+            let side: ?Value = r->one_of([KW_LEFT, KW_RIGHT, KW_CENTER])
+            if side == null {
+                return word(KW_LEGACY)
+            }
+            return t->spaced([word(KW_LEGACY), side])
+        }
+        KW_LEFT, KW_RIGHT, KW_CENTER => {
+            r.s->next()
+            if r->take_word(KW_LEGACY) {
+                return t->spaced([word(KW_LEGACY), word(first)])
+            }
+            return word(first)
+        }
+        _ => return r->alignment(mut t, KW_NORMAL, false, true, true)
+    }
+}
+
+// ---- sizes and positions ---------------------------------------------------------------
+
+fn (r: mut Reader)->size(t: mut StyleTables, alone: u16) ?Value {
+    let id: u16 = r.word()
+    if id != 0 {
+        if id == alone {
+            r.s->next()
+            return word(id)
+        }
+        return r->one_of([
+            KW_MIN_CONTENT,
+            KW_MAX_CONTENT,
+            KW_FIT_CONTENT,
+            KW_STRETCH,
+            KW_WEBKIT_FILL_AVAILABLE,
+            KW_WEBKIT_MIN_CONTENT,
+            KW_WEBKIT_MAX_CONTENT,
+            KW_WEBKIT_FIT_CONTENT,
+            KW_INTRINSIC,
+            KW_MIN_INTRINSIC,
+        ])
+    }
+    if r.function_name() == KW_CALC_SIZE {
+        return r->calc_size(mut t, alone, 0)
+    }
+    return r->typed(mut t, TAKES_LENGTH_PERCENT | TAKES_NO_NEGATIVE)
+}
+
+// `calc-size(auto, size + 10px)`
+fn (r: mut Reader)->calc_size(t: mut StyleTables, alone: u16, depth: u32) ?Value {
+    r.s->next()
+    let basis: ?Value
+    let id: u16 = r.word()
+    match id {
+        KW_MIN_CONTENT, KW_MAX_CONTENT, KW_FIT_CONTENT, KW_STRETCH, KW_ANY => {
+            r.s->next()
+            basis = word(id)
+        }
+        KW_AUTO, KW_CONTENT => {
+            // Only where the property has the word, `flex-basis` both.
+            if (id == KW_AUTO) != (alone == KW_AUTO) && alone != 0 {
+                return null
+            }
+            r.s->next()
+            basis = word(id)
+        }
+        _ => {
+            if r.function_name() == KW_CALC_SIZE && depth < 16 {
+                basis = r->calc_size(mut t, alone, depth + 1)
+            } else {
+                basis = r->typed(mut t, TAKES_LENGTH_PERCENT)
+            }
+        }
+    }
+    if basis == null || !r->take_comma() {
+        return null
+    }
+    let outer: ?ColorFunction = r.channels
+    r.sized = id != KW_ANY
+    let term: ?Term = r->math_sum(mut t)
+    r.sized = false
+    r.channels = outer
+    if term == null || term.measure == Measure.Number || !r->close() {
+        return null
+    }
+    return t->call(KW_CALC_SIZE, [basis, term.v])
+}
+
+fn (r: mut Reader)->position_axis(t: mut StyleTables, is_x: bool) ?Value {
+    let id: u16 = r.word()
+    if id == KW_CENTER {
+        r.s->next()
+        return word(id)
+    }
+    if id != 0 {
+        if is_x && id != KW_LEFT && id != KW_RIGHT {
+            return null
+        }
+        if !is_x && id != KW_TOP && id != KW_BOTTOM {
+            return null
+        }
+        r.s->next()
+        let offset: ?Value = r->typed(mut t, TAKES_LENGTH_PERCENT)
+        if offset == null {
+            return word(id)
+        }
+        return t->spaced([word(id), offset])
+    }
+    return r->typed(mut t, TAKES_LENGTH_PERCENT)
+}
+
+fn (v: Value).is_x_side() bool {
+    return v.is_keyword(KW_LEFT) || v.is_keyword(KW_RIGHT)
+}
+
+fn (v: Value).is_y_side() bool {
+    return v.is_keyword(KW_TOP) || v.is_keyword(KW_BOTTOM)
+}
+
+// `<position>`: a list of the two axes, each a keyword, a length or a side with an offset.
+fn (r: mut Reader)->position(t: mut StyleTables) ?Value {
+    return r->position_with(mut t, false)
+}
+
+fn (r: mut Reader)->position_with(t: mut StyleTables, three: bool) ?Value {
+    var parts = List<Value>.new()
+    for parts.len() < 4 {
+        let id: u16 = r.word()
+        match id {
+            KW_LEFT, KW_RIGHT, KW_TOP, KW_BOTTOM, KW_CENTER => {
+                r.s->next()
+                parts->push(word(id))
+            }
+            _ => {
+                let one: ?Value = r->typed(mut t, TAKES_LENGTH_PERCENT)
+                if one == null {
+                    break
+                }
+                parts->push(one)
+            }
+        }
+    }
+    match parts.len() {
+        0 => return null
+        1 => {
+            if parts[0].is_y_side() {
+                return t->spaced([word(KW_CENTER), parts[0]])
+            }
+            return t->spaced([parts[0], word(KW_CENTER)])
+        }
+        2 => {
+            if parts[0].is_y_side() || parts[1].is_x_side() {
+                // The other order takes keywords only.
+                if (
+                    parts[0].keyword() == 0
+                    || parts[1].keyword() == 0
+                    || parts[0].is_x_side()
+                    || parts[1].is_y_side()
+                ) {
+                    return null
+                }
+                return t->spaced([parts[1], parts[0]])
+            }
+            return t->spaced([parts[0], parts[1]])
+        }
+        _ => {
+            if parts.len() == 3 && !three {
+                return null
+            }
+            return t->position_of_sides(parts)
+        }
+    }
+}
+
+// Three or four parts: a side with an offset each, one of which may be missing.
+fn (t: mut StyleTables)->position_of_sides(parts: List<Value>) ?Value {
+    var x: ?Value = null
+    var y: ?Value = null
+    var center: bool = false
+    var i: usize = 0
+    for i < parts.len() {
+        let side: Value = parts[i]
+        if side.keyword() == 0 {
+            return null
+        }
+        i += 1
+        var axis: Value = side
+        if i < parts.len() && parts[i].keyword() == 0 {
+            if side.is_keyword(KW_CENTER) {
+                return null
+            }
+            axis = t->spaced([side, parts[i]])
+            i += 1
+        }
+        if side.is_keyword(KW_CENTER) {
+            if center {
+                return null
+            }
+            center = true
+        } else if side.is_x_side() {
+            if x != null {
+                return null
+            }
+            x = axis
+        } else {
+            if y != null {
+                return null
+            }
+            y = axis
+        }
+    }
+    if center && x != null && y != null {
+        return null
+    }
+    return t->spaced([x ?? word(KW_CENTER), y ?? word(KW_CENTER)])
+}
+
+fn (r: mut Reader)->background_repeat(t: mut StyleTables) ?Value {
+    let id: u16 = r.word()
+    if id == KW_REPEAT_X || id == KW_REPEAT_Y {
+        r.s->next()
+        return word(id)
+    }
+    let pair: ?Value = r->pair_of(mut t, [KW_REPEAT, KW_NO_REPEAT, KW_SPACE, KW_ROUND])
+    if pair == null {
+        return null
+    }
+    let x: u16 = t.side(pair, 0).keyword()
+    let y: u16 = t.side(pair, 1).keyword()
+    if x == KW_REPEAT && y == KW_NO_REPEAT {
+        return word(KW_REPEAT_X)
+    }
+    if x == KW_NO_REPEAT && y == KW_REPEAT {
+        return word(KW_REPEAT_Y)
+    }
+    return pair
+}
+
+fn (r: mut Reader)->background_size(t: mut StyleTables) ?Value {
+    let id: u16 = r.word()
+    if id == KW_COVER || id == KW_CONTAIN {
+        r.s->next()
+        return word(id)
+    }
+    let first: ?Value = r->length_or_auto(mut t)
+    if first == null {
+        return null
+    }
+    let second: ?Value = r->length_or_auto(mut t)
+    if second == null || second.is_keyword(KW_AUTO) {
+        return first
+    }
+    return t->spaced([first, second])
+}
+
+fn (r: mut Reader)->length_or_auto(t: mut StyleTables) ?Value {
+    if r->take_word(KW_AUTO) {
+        return word(KW_AUTO)
+    }
+    return r->typed(mut t, TAKES_LENGTH_PERCENT | TAKES_NO_NEGATIVE)
+}
+
+fn (r: mut Reader)->line_width(t: mut StyleTables) ?Value {
+    let named: ?Value = r->one_of([KW_THIN, KW_MEDIUM, KW_THICK])
+    if named != null {
+        return named
+    }
+    return r->typed(mut t, TAKES_LENGTH | TAKES_NO_NEGATIVE)
+}
+
+fn (r: mut Reader)->corner_radius(t: mut StyleTables) ?Value {
+    let first: ?Value = r->typed(mut t, TAKES_LENGTH_PERCENT | TAKES_NO_NEGATIVE)
+    if first == null {
+        return null
+    }
+    let second: ?Value = r->typed(mut t, TAKES_LENGTH_PERCENT | TAKES_NO_NEGATIVE)
+    if second == null || second == first {
+        return first
+    }
+    return t->spaced([first, second])
+}
+
+fn (r: mut Reader)->aspect_ratio(t: mut StyleTables) ?Value {
+    var auto: bool = r->take_word(KW_AUTO)
+    let ratio: ?Value = r->ratio(mut t)
+    if ratio == null {
+        if auto && !r.failed {
+            return word(KW_AUTO)
+        }
+        return null
+    }
+    if !auto {
+        auto = r->take_word(KW_AUTO)
+    }
+    if auto {
+        return t->spaced([word(KW_AUTO), ratio])
+    }
+    return ratio
+}
+
+fn (r: mut Reader)->ratio(t: mut StyleTables) ?Value {
+    let width: ?Value = r->typed(mut t, TAKES_NUMBER | TAKES_NO_NEGATIVE)
+    if width == null {
+        return null
+    }
+    if !r->take_slash() {
+        return Value.List{ id: t->list(Separator.Slash, [width, Value.Number{ v: 1.0 }]) }
+    }
+    let height: ?Value = r->typed(mut t, TAKES_NUMBER | TAKES_NO_NEGATIVE)
+    if height == null {
+        r.failed = true
+        return null
+    }
+    return Value.List{ id: t->list(Separator.Slash, [width, height]) }
+}
+
+fn (r: mut Reader)->intrinsic_size(t: mut StyleTables) ?Value {
+    let auto: bool = r->take_word(KW_AUTO)
+    let size: ?Value
+    if r->take_word(KW_NONE) {
+        size = word(KW_NONE)
+    } else {
+        size = r->typed(mut t, TAKES_LENGTH | TAKES_NO_NEGATIVE)
+    }
+    if size == null {
+        return null
+    }
+    if auto {
+        return t->spaced([word(KW_AUTO), size])
+    }
+    return size
+}
+
+fn (r: mut Reader)->clip_margin(t: mut StyleTables) ?Value {
+    let boxes: [3]u16 = [KW_CONTENT_BOX, KW_PADDING_BOX, KW_BORDER_BOX]
+    var area: ?Value = r->one_of(boxes)
+    // Math isn't taken without a box before it.
+    let margin: ?Value
+    if r.s.kind == Token.Function && area == null {
+        margin = null
+    } else {
+        margin = r->typed(mut t, TAKES_LENGTH | TAKES_NO_NEGATIVE)
+    }
+    if area == null {
+        area = r->one_of(boxes)
+    }
+    if area == null {
+        return margin
+    }
+    if margin == null {
+        if area.is_keyword(KW_PADDING_BOX) {
+            return px(0.0)
+        }
+        return area
+    }
+    if area.is_keyword(KW_PADDING_BOX) {
+        return margin
+    }
+    if margin == px(0.0) {
+        return area
+    }
+    return t->spaced([area, margin])
+}
+
+// ---- borders ---------------------------------------------------------------------------
+
+fn (r: mut Reader)->image_slice(t: mut StyleTables, property: u16) ?Value {
+    var fill: bool = r->take_word(KW_FILL)
+    let slices: ?Value = r->four(mut t, TAKES_NUMBER | TAKES_PERCENT | TAKES_NO_NEGATIVE, 0)
+    if slices == null {
+        return null
+    }
+    if !fill {
+        fill = r->take_word(KW_FILL)
+    }
+    // The old property always fills.
+    if !fill && property != P_WEBKIT_MASK_BOX_IMAGE_SLICE {
+        return slices
+    }
+    var items = List<Value>.new()
+    match slices {
+        Value.List => items->append(t.values.of(slices.id))
+        _ => items->push(slices)
+    }
+    items->push(word(KW_FILL))
+    return t->spaced(items)
+}
+
+fn (r: mut Reader)->border_image(t: mut StyleTables) ?Value {
+    if r->take_word(KW_NONE) && r.ends() {
+        return word(KW_NONE)
+    }
+    let parts: ?BorderImageParts = r->border_image_parts(mut t)
+    if parts == null {
+        return null
+    }
+    let sizes = Value.List{ id: t->list(Separator.Slash, [parts.slice, parts.width, parts.outset]) }
+    return t->spaced([parts.source, sizes, parts.repeat])
+}
+
+// Source, slice, width, outset and repeat; the initial values where nothing is said.
+fn (r: mut Reader)->border_image_parts(t: mut StyleTables) ?BorderImageParts {
+    var source: ?Value = null
+    var slice: ?Value = null
+    var width: ?Value = null
+    var outset: ?Value = null
+    var repeat: ?Value = null
+    for !r.ends() {
+        if slice == null && !r.s.is_mark('/') {
+            slice = r->image_slice(mut t, 0)
+            if slice != null {
+                if r->take_slash() {
+                    width = r->by_hand(mut t, 0, READ_IMAGE_WIDTH)
+                    if r->take_slash() {
+                        outset = r->by_hand(mut t, 0, READ_IMAGE_OUTSET)
+                        if outset == null {
+                            return null
+                        }
+                    } else if width == null {
+                        return null
+                    }
+                }
+                continue
+            }
+        }
+        if repeat == null {
+            repeat = r->by_hand(mut t, 0, READ_IMAGE_REPEAT)
+            if repeat != null {
+                continue
+            }
+        }
+        if source != null {
+            return null
+        }
+        if r->take_word(KW_NONE) {
+            source = word(KW_NONE)
+        } else {
+            source = r->typed(mut t, TAKES_URL | TAKES_IMAGE)
+        }
+        if source == null {
+            return null
+        }
+    }
+    if source == null && slice == null && repeat == null {
+        return null
+    }
+    return BorderImageParts{
+        source: source ?? word(KW_NONE),
+        slice: slice ?? Value.Percent{ v: 100.0 },
+        width: width ?? Value.Number{ v: 1.0 },
+        outset: outset ?? Value.Number{ v: 0.0 },
+        repeat: repeat ?? word(KW_STRETCH),
+    }
+}
+
+struct BorderImageParts {
+    source: Value,
+    slice: Value,
+    width: Value,
+    outset: Value,
+    repeat: Value,
+}
+
+fn (r: mut Reader)->box_reflect(t: mut StyleTables) ?Value {
+    if r->take_word(KW_NONE) {
+        return word(KW_NONE)
+    }
+    let side: ?Value = r->one_of([KW_ABOVE, KW_BELOW, KW_LEFT, KW_RIGHT])
+    if side == null {
+        return null
+    }
+    let offset: Value = r->typed(mut t, TAKES_LENGTH_PERCENT) ?? px(0.0)
+    if r.ends() {
+        return t->spaced([side, offset])
+    }
+    let image: ?Value = r->typed(mut t, TAKES_URL | TAKES_IMAGE)
+    if image == null {
+        return null
+    }
+    return t->spaced([side, offset, image])
+}
+
+// ---- shadows and filters ---------------------------------------------------------------
+
+fn (r: mut Reader)->shadows(t: mut StyleTables, of_box: bool) ?Value {
+    if r->take_word(KW_NONE) {
+        return word(KW_NONE)
+    }
+    var items = List<Value>.new()
+    for {
+        let one: ?Value = r->one_shadow(mut t, of_box)
+        if one == null {
+            return null
+        }
+        items->push(one)
+        if !r->take_comma() {
+            break
+        }
+    }
+    return t->with_commas(items)
+}
+
+// `Empty` for the colour when there is none; then the lengths that were given, then `inset`.
+fn (r: mut Reader)->one_shadow(t: mut StyleTables, of_box: bool) ?Value {
+    var inset: bool = of_box && r->take_word(KW_INSET)
+    var color: ?Value = r->color(mut t)
+    if color != null && of_box && !inset {
+        inset = r->take_word(KW_INSET)
+    }
+    var lengths = List<Value>.new()
+    let most: usize
+    if of_box {
+        most = 4
+    } else {
+        most = 3
+    }
+    for lengths.len() < most {
+        var types: u32 = TAKES_LENGTH
+        if lengths.len() == 2 {
+            types |= TAKES_NO_NEGATIVE
+        }
+        let one: ?Value = r->typed(mut t, types)
+        if one == null {
+            break
+        }
+        lengths->push(one)
+    }
+    if lengths.len() < 2 {
+        return null
+    }
+    if of_box && !inset {
+        inset = r->take_word(KW_INSET)
+    }
+    if color == null {
+        color = r->color(mut t)
+        if color != null && of_box && !inset {
+            inset = r->take_word(KW_INSET)
+        }
+    }
+    var items = List<Value>.new()
+    items->push(color ?? Value.Empty)
+    items->append(own lengths)
+    if inset {
+        items->push(word(KW_INSET))
+    }
+    return t->spaced(items)
+}
+
+fn (r: mut Reader)->filter(t: mut StyleTables) ?Value {
+    if r->take_word(KW_NONE) {
+        return word(KW_NONE)
+    }
+    var items = List<Value>.new()
+    for !r.ends() {
+        let one: ?Value = r->one_filter(mut t)
+        if one == null {
+            return null
+        }
+        items->push(one)
+    }
+    if items.len() == 0 {
+        return null
+    }
+    return t->spaced(items)
+}
+
+fn (r: mut Reader)->one_filter(t: mut StyleTables) ?Value {
+    let name: u16 = r.function_name()
+    if name == KW_URL || r.s.kind == Token.Url {
+        return r->url(mut t)
+    }
+    if name == 0 {
+        return null
+    }
+    let types: u32
+    match name {
+        KW_BLUR => types = TAKES_LENGTH | TAKES_NO_NEGATIVE
+        KW_BRIGHTNESS, KW_CONTRAST, KW_SATURATE, KW_GRAYSCALE, KW_INVERT, KW_OPACITY, KW_SEPIA => {
+            types = TAKES_NUMBER | TAKES_PERCENT | TAKES_NO_NEGATIVE
+        }
+        KW_HUE_ROTATE => types = TAKES_ANGLE | TAKES_ZERO_ANGLE
+        KW_DROP_SHADOW => types = 0
+        _ => return null
+    }
+    r.s->next()
+    if name == KW_DROP_SHADOW {
+        let shadow: ?Value = r->one_shadow(mut t, false)
+        if shadow == null || !r->close() {
+            return null
+        }
+        return t->call(name, [shadow])
+    }
+    if r.s.kind == Token.CloseParen {
+        r.s->next()
+        return Value.Function{ name: name, list: 0 }
+    }
+    var amount: ?Value = r->typed(mut t, types)
+    if amount == null || !r->close() {
+        return null
+    }
+    // These go no further than 1.
+    match name {
+        KW_GRAYSCALE, KW_INVERT, KW_OPACITY, KW_SEPIA => {
+            match amount {
+                Value.Number => {
+                    if amount.v > 1.0 {
+                        amount = Value.Number{ v: 1.0 }
+                    }
+                }
+                Value.Percent => {
+                    if amount.v > 100.0 {
+                        amount = Value.Percent{ v: 100.0 }
+                    }
+                }
+                _ => {}
+            }
+        }
+        _ => {}
+    }
+    return t->call(name, [amount])
+}
+
+fn (r: mut Reader)->blend_mode(property: u16) ?Value {
+    let id: u16 = r.word()
+    if id == KW_PLUS_LIGHTER && property == P_MIX_BLEND_MODE {
+        r.s->next()
+        return word(id)
+    }
+    return r->one_of([
+        KW_NORMAL,
+        KW_MULTIPLY,
+        KW_SCREEN,
+        KW_OVERLAY,
+        KW_DARKEN,
+        KW_LIGHTEN,
+        KW_COLOR_DODGE,
+        KW_COLOR_BURN,
+        KW_HARD_LIGHT,
+        KW_SOFT_LIGHT,
+        KW_DIFFERENCE,
+        KW_EXCLUSION,
+        KW_HUE,
+        KW_SATURATION,
+        KW_COLOR,
+        KW_LUMINOSITY,
+    ])
+}
+
+// ---- clipping and shapes ---------------------------------------------------------------
+
+fn (r: mut Reader)->clip(t: mut StyleTables) ?Value {
+    if r->take_word(KW_AUTO) {
+        return word(KW_AUTO)
+    }
+    if r.function_name() != KW_RECT {
+        return null
+    }
+    r.s->next()
+    var items = List<Value>.new()
+    for i in 0..<4 {
+        if i > 0 {
+            r->take_comma()
+        }
+        let one: ?Value
+        if r->take_word(KW_AUTO) {
+            one = word(KW_AUTO)
+        } else {
+            one = r->typed(mut t, TAKES_LENGTH)
+        }
+        if one == null {
+            return null
+        }
+        items->push(one)
+    }
+    if !r->close() {
+        return null
+    }
+    return t->call(KW_RECT, items)
+}
+
+fn is_box(id: u16) bool {
+    match id {
+        KW_BORDER_BOX,
+        KW_PADDING_BOX,
+        KW_CONTENT_BOX,
+        KW_MARGIN_BOX,
+        KW_FILL_BOX,
+        KW_STROKE_BOX,
+        KW_VIEW_BOX => return true
+        _ => return false
+    }
+}
+
+fn (r: mut Reader)->clip_path(t: mut StyleTables) ?Value {
+    if r->take_word(KW_NONE) {
+        return word(KW_NONE)
+    }
+    if r.s.kind == Token.Url || r.function_name() == KW_URL {
+        return r->url(mut t)
+    }
+    return r->shape_and_box(mut t, KW_BORDER_BOX)
+}
+
+fn (r: mut Reader)->shape_and_box(t: mut StyleTables, default_box: u16) ?Value {
+    var area: u16 = r.word()
+    if is_box(area) {
+        r.s->next()
+    } else {
+        area = 0
+    }
+    if r.ends() {
+        if area == 0 {
+            return null
+        }
+        return word(area)
+    }
+    let shape: ?Value = r->shape(mut t)
+    if shape == null {
+        return null
+    }
+    if area == 0 && is_box(r.word()) {
+        area = r.word()
+        r.s->next()
+    }
+    if area == 0 || area == default_box {
+        return shape
+    }
+    return t->spaced([shape, word(area)])
+}
+
+fn (r: mut Reader)->shape_outside(t: mut StyleTables) ?Value {
+    if r->take_word(KW_NONE) {
+        return word(KW_NONE)
+    }
+    let id: u16 = r.word()
+    if id == KW_FILL_BOX || id == KW_STROKE_BOX || id == KW_VIEW_BOX {
+        return null
+    }
+    if r.s.kind == Token.Url {
+        return r->url(mut t)
+    }
+    let name: u16 = r.function_name()
+    if name == KW_RECT || name == KW_XYWH {
+        return null
+    }
+    if name != 0 && !is_shape(name) {
+        return r->typed(mut t, TAKES_URL | TAKES_IMAGE)
+    }
+    return r->shape_and_box(mut t, KW_MARGIN_BOX)
+}
+
+fn (r: mut Reader)->offset_path(t: mut StyleTables) ?Value {
+    if r->take_word(KW_NONE) {
+        return word(KW_NONE)
+    }
+    if r.s.kind == Token.Url || r.function_name() == KW_URL {
+        return r->url(mut t)
+    }
+    if r.function_name() == KW_RAY {
+        r.s->next()
+        var angle: ?Value = null
+        var size: ?Value = null
+        var contain = false
+        var place: ?Value = null
+        for !r.ends() {
+            if r->take_word(KW_AT) {
+                place = r->position(mut t)
+                if place == null {
+                    return null
+                }
+            } else if r->take_word(KW_CONTAIN) {
+                contain = true
+            } else if r.s.kind == Token.Ident {
+                size = r->one_of([
+                    KW_CLOSEST_SIDE,
+                    KW_CLOSEST_CORNER,
+                    KW_FARTHEST_SIDE,
+                    KW_FARTHEST_CORNER,
+                    KW_SIDES,
+                ])
+                if size == null {
+                    return null
+                }
+            } else {
+                angle = r->typed(mut t, TAKES_ANGLE | TAKES_ZERO_ANGLE)
+                if angle == null {
+                    return null
+                }
+            }
+        }
+        if angle == null || !r->close() {
+            return null
+        }
+        var items = List<Value>.new()
+        items->push(angle)
+        if size != null && !size.is_keyword(KW_CLOSEST_SIDE) {
+            items->push(size)
+        }
+        if contain {
+            items->push(word(KW_CONTAIN))
+        }
+        if place != null {
+            items->push(word(KW_AT))
+            items->push(place)
+        }
+        return t->call_spaced(KW_RAY, items)
+    }
+    return r->shape_and_box(mut t, KW_BORDER_BOX)
+}
+
+fn (r: mut Reader)->view_box(t: mut StyleTables) ?Value {
+    if r->take_word(KW_NONE) {
+        return word(KW_NONE)
+    }
+    match r.function_name() {
+        KW_INSET, KW_RECT, KW_XYWH => return r->shape(mut t)
+        _ => return null
+    }
+}
+
+fn is_shape(name: u16) bool {
+    match name {
+        KW_INSET, KW_CIRCLE, KW_ELLIPSE, KW_POLYGON, KW_PATH, KW_RECT, KW_XYWH, KW_SHAPE => {
+            return true
+        }
+        _ => return false
+    }
+}
+
+// `inset()`, `circle()` and the others. The arguments are one list, separated as they are written.
+fn (r: mut Reader)->shape(t: mut StyleTables) ?Value {
+    let name: u16 = r.function_name()
+    if !is_shape(name) {
+        return null
+    }
+    r.s->next()
+    let shape: ?Value
+    match name {
+        KW_INSET => {
+            let sides: ?Value = r->four(mut t, TAKES_LENGTH_PERCENT, 0)
+            if sides == null {
+                return null
+            }
+            shape = r->rounded(mut t, name, List<Value>.from([sides]))
+        }
+        KW_RECT => {
+            var items = List<Value>.new()
+            for _ in 0..<4 {
+                let one: ?Value
+                if r->take_word(KW_AUTO) {
+                    one = word(KW_AUTO)
+                } else {
+                    one = r->typed(mut t, TAKES_LENGTH_PERCENT)
+                }
+                if one == null {
+                    return null
+                }
+                items->push(one)
+            }
+            shape = r->rounded(mut t, name, own items)
+        }
+        KW_XYWH => {
+            var items = List<Value>.new()
+            for i in 0..<4 {
+                var types: u32 = TAKES_LENGTH_PERCENT
+                if i > 1 {
+                    types |= TAKES_NO_NEGATIVE
+                }
+                let one: ?Value = r->typed(mut t, types)
+                if one == null {
+                    return null
+                }
+                items->push(one)
+            }
+            shape = r->rounded(mut t, name, own items)
+        }
+        KW_CIRCLE, KW_ELLIPSE => shape = r->ellipse(mut t, name)
+        KW_POLYGON => shape = r->polygon(mut t)
+        KW_PATH => shape = r->path_function(mut t)
+        _ => return null
+    }
+    if shape == null || !r->close() {
+        return null
+    }
+    return shape
+}
+
+fn (r: mut Reader)->rounded(t: mut StyleTables, name: u16, given: own List<Value>) ?Value {
+    var items: List<Value> = own given
+    if r->take_word(KW_ROUND) {
+        let radii: ?Value = r->radii(mut t)
+        if radii == null {
+            return null
+        }
+        if radii != px(0.0) {
+            items->push(word(KW_ROUND))
+            items->push(radii)
+        }
+    }
+    return t->call_spaced(name, items)
+}
+
+// `border-radius` as one value: the horizontal radii, or `horizontal / vertical`.
+fn (r: mut Reader)->radii(t: mut StyleTables) ?Value {
+    let across: ?Value = r->four(mut t, TAKES_LENGTH_PERCENT | TAKES_NO_NEGATIVE, 0)
+    if across == null {
+        return null
+    }
+    if !r->take_slash() {
+        return across
+    }
+    let down: ?Value = r->four(mut t, TAKES_LENGTH_PERCENT | TAKES_NO_NEGATIVE, 0)
+    if down == null {
+        return null
+    }
+    if down == across {
+        return across
+    }
+    return Value.List{ id: t->list(Separator.Slash, [across, down]) }
+}
+
+fn (r: mut Reader)->shape_radius(t: mut StyleTables) ?Value {
+    let named: ?Value = r->one_of([
+        KW_CLOSEST_SIDE,
+        KW_FARTHEST_SIDE,
+        KW_CLOSEST_CORNER,
+        KW_FARTHEST_CORNER,
+    ])
+    if named != null {
+        return named
+    }
+    return r->typed(mut t, TAKES_LENGTH_PERCENT | TAKES_NO_NEGATIVE)
+}
+
+fn (r: mut Reader)->ellipse(t: mut StyleTables, name: u16) ?Value {
+    var items = List<Value>.new()
+    let first: ?Value = r->shape_radius(mut t)
+    if first != null {
+        if name == KW_ELLIPSE {
+            let second: ?Value = r->shape_radius(mut t)
+            if second == null {
+                return null
+            }
+            if !first.is_keyword(KW_CLOSEST_SIDE) || !second.is_keyword(KW_CLOSEST_SIDE) {
+                items->push(first)
+                items->push(second)
+            }
+        } else if !first.is_keyword(KW_CLOSEST_SIDE) {
+            items->push(first)
+        }
+    }
+    if r->take_word(KW_AT) {
+        let place: ?Value = r->position(mut t)
+        if place == null {
+            return null
+        }
+        items->push(word(KW_AT))
+        items->push(t->place_in_shape(place))
+    }
+    return t->call_spaced(name, items)
+}
+
+// The centre of a `circle()` without words: percentages, and distances from the start; one from the
+// end stays, and then the side of the other is written too. No distance is written as `0%`, but a
+// motion that begins there has no percentage in it.
+fn (t: mut StyleTables)->place_in_shape(place: Value) Value {
+    let axes: List<Value> = t.items_of(place)
+    let across: Value = t->from_start(axes[0])
+    let down: Value = t->from_start(axes[1])
+    let is_across: bool = across.is_from_end()
+    let is_down: bool = down.is_from_end()
+    if is_across == is_down {
+        return t->spaced([across, down])
+    }
+    if is_across {
+        return t->spaced([across, t->spaced([word(KW_TOP), down])])
+    }
+    return t->spaced([t->spaced([word(KW_LEFT), across]), down])
+}
+
+fn (axis: Value).is_from_end() bool {
+    match axis {
+        Value.List => return true
+        _ => return false
+    }
+}
+
+fn (t: mut StyleTables)->from_start(axis: Value) Value {
+    match axis {
+        Value.Keyword => return t->computed_axis(axis)
+        Value.List => {
+            let parts: List<Value> = t.items_of(axis)
+            if parts[0].is_keyword(KW_LEFT) || parts[0].is_keyword(KW_TOP) {
+                return parts[1]
+            }
+            let given: Value = t.nothing_as_share(parts[1])
+            if t.measure_of(given) == Measure.Percent {
+                return t->from_far_side(given)
+            }
+            return axis
+        }
+        _ => return axis
+    }
+}
+
+fn (r: mut Reader)->fill_rule() ?Value {
+    let rule: ?Value = r->one_of([KW_NONZERO, KW_EVENODD])
+    if rule == null {
+        return word(KW_NONZERO)
+    }
+    if !r->take_comma() {
+        return null
+    }
+    return rule
+}
+
+fn (r: mut Reader)->polygon(t: mut StyleTables) ?Value {
+    let rule: ?Value = r->fill_rule()
+    if rule == null {
+        return null
+    }
+    var items = List<Value>.new()
+    if rule.is_keyword(KW_EVENODD) {
+        items->push(rule)
+    }
+    if r->take_word(KW_ROUND) {
+        let radius: ?Value = r->typed(mut t, TAKES_LENGTH | TAKES_NO_NEGATIVE)
+        if radius == null || !r->take_comma() {
+            return null
+        }
+        items->push(t->spaced([word(KW_ROUND), radius]))
+    }
+    for {
+        let x: ?Value = r->typed(mut t, TAKES_LENGTH_PERCENT)
+        let y: ?Value = r->typed(mut t, TAKES_LENGTH_PERCENT)
+        if x == null || y == null {
+            return null
+        }
+        items->push(t->spaced([x, y]))
+        if !r->take_comma() {
+            break
+        }
+    }
+    return t->call(KW_POLYGON, items)
+}
+
+fn (r: mut Reader)->path_function(t: mut StyleTables) ?Value {
+    let rule: ?Value = r->fill_rule()
+    if rule == null || r.s.kind != Token.Text {
+        return null
+    }
+    let path: ?String = normal_path(r.s.name())
+    if path == null {
+        return null
+    }
+    let text = Value.Text{ id: t->text(path) }
+    r.s->next()
+    if rule.is_keyword(KW_EVENODD) {
+        return t->call(KW_PATH, [rule, text])
+    }
+    return t->call(KW_PATH, [text])
+}
+
+fn (r: mut Reader)->path_property(t: mut StyleTables) ?Value {
+    if r->take_word(KW_NONE) {
+        return word(KW_NONE)
+    }
+    if r.function_name() != KW_PATH {
+        return null
+    }
+    r.s->next()
+    if r.attribute && r.s.kind == Token.Text {
+        // The attribute, for which `hints_of` writes `path()`
+        let text: String = path_before_error(r.s.name())
+        r.s->next()
+        if !r->close() {
+            return null
+        }
+        if text == "" {
+            return word(KW_NONE)
+        }
+        return t->call(KW_PATH, [Value.Text{ id: t->text(text) }])
+    }
+    let path: ?Value = r->path_function(mut t)
+    if path == null || !r->close() {
+        return null
+    }
+    // An empty path is no path.
+    match path {
+        Value.Function => {
+            if t.values.of(path.list)[0] == Value.Text{ id: 0 } {
+                return word(KW_NONE)
+            }
+        }
+        _ => {}
+    }
+    return path
+}
+
+// ---- display, containment, content -----------------------------------------------------
+
+fn (r: mut Reader)->display() ?Value {
+    let single: ?Value = r->one_of([
+        KW_NONE,
+        KW_CONTENTS,
+        KW_INLINE_BLOCK,
+        KW_INLINE_TABLE,
+        KW_INLINE_FLEX,
+        KW_INLINE_GRID,
+        KW_TABLE_ROW_GROUP,
+        KW_TABLE_HEADER_GROUP,
+        KW_TABLE_FOOTER_GROUP,
+        KW_TABLE_ROW,
+        KW_TABLE_CELL,
+        KW_TABLE_COLUMN_GROUP,
+        KW_TABLE_COLUMN,
+        KW_TABLE_CAPTION,
+        KW_WEBKIT_BOX,
+        KW_WEBKIT_INLINE_BOX,
+        KW_WEBKIT_FLEX,
+        KW_WEBKIT_INLINE_FLEX,
+        KW_RUBY_TEXT,
+    ])
+    if single != null {
+        if single.is_keyword(KW_WEBKIT_FLEX) {
+            return word(KW_FLEX)
+        }
+        if single.is_keyword(KW_WEBKIT_INLINE_FLEX) {
+            return word(KW_INLINE_FLEX)
+        }
+        return single
+    }
+    var outside: u16 = 0
+    var inside: u16 = 0
+    var is_item = false
+    for r.s.kind == Token.Ident {
+        let id: u16 = r.word()
+        match id {
+            KW_BLOCK, KW_INLINE => {
+                if outside != 0 {
+                    return null
+                }
+                outside = id
+            }
+            KW_FLOW, KW_FLOW_ROOT, KW_TABLE, KW_FLEX, KW_GRID, KW_RUBY, KW_MATH => {
+                if inside != 0 {
+                    return null
+                }
+                inside = id
+            }
+            KW_LIST_ITEM => {
+                if is_item {
+                    return null
+                }
+                is_item = true
+            }
+            _ => return null
+        }
+        r.s->next()
+    }
+    if is_item {
+        if inside != 0 && inside != KW_FLOW && inside != KW_FLOW_ROOT {
+            return null
+        }
+        if outside == KW_INLINE {
+            if inside == KW_FLOW_ROOT {
+                return word(KW_INLINE_FLOW_ROOT_LIST_ITEM)
+            }
+            return word(KW_INLINE_LIST_ITEM)
+        }
+        if inside == KW_FLOW_ROOT {
+            return word(KW_FLOW_ROOT_LIST_ITEM)
+        }
+        return word(KW_LIST_ITEM)
+    }
+    if inside == 0 || inside == KW_FLOW {
+        if outside == 0 {
+            if inside == 0 {
+                return null
+            }
+            return word(KW_BLOCK)
+        }
+        return word(outside)
+    }
+    if outside == KW_INLINE {
+        match inside {
+            KW_FLOW_ROOT => return word(KW_INLINE_BLOCK)
+            KW_TABLE => return word(KW_INLINE_TABLE)
+            KW_FLEX => return word(KW_INLINE_FLEX)
+            KW_GRID => return word(KW_INLINE_GRID)
+            _ => return word(inside)
+        }
+    }
+    if outside == KW_BLOCK {
+        match inside {
+            KW_RUBY => return word(KW_BLOCK_RUBY)
+            KW_MATH => return word(KW_BLOCK_MATH)
+            _ => {}
+        }
+    }
+    return word(inside)
+}
+
+fn (r: mut Reader)->contain(t: mut StyleTables) ?Value {
+    let alone: ?Value = r->one_of([KW_NONE, KW_STRICT, KW_CONTENT])
+    if alone != null {
+        return alone
+    }
+    return r->any_order(mut t, 0, [KW_SIZE, KW_INLINE_SIZE, 0, KW_LAYOUT, 0, KW_STYLE, 0, KW_PAINT])
+}
+
+fn (r: mut Reader)->container_type(t: mut StyleTables) ?Value {
+    return r->any_order(
+        mut t,
+        KW_NORMAL,
+        [KW_SIZE, KW_INLINE_SIZE, 0, KW_SCROLL_STATE, 0, KW_ANCHORED],
+    )
+}
+
+fn (r: mut Reader)->color_scheme(t: mut StyleTables) ?Value {
+    if r->take_word(KW_NORMAL) {
+        return word(KW_NORMAL)
+    }
+    var items = List<Value>.new()
+    var only = false
+    for r.s.kind == Token.Ident {
+        let id: u16 = r.word()
+        if id == KW_ONLY {
+            if only {
+                return null
+            }
+            only = true
+            r.s->next()
+            if items.len() > 0 {
+                break
+            }
+        } else if id == KW_LIGHT || id == KW_DARK {
+            items->push(word(id))
+            r.s->next()
+        } else if id == KW_NORMAL || !is_custom_ident(r.s.name()) {
+            return null
+        } else {
+            items->push(r->take_ident(mut t))
+        }
+    }
+    if items.len() == 0 {
+        return null
+    }
+    if only {
+        items->push(word(KW_ONLY))
+    }
+    return t->single_or_spaced(items)
+}
+
+fn (r: mut Reader)->content(t: mut StyleTables) ?Value {
+    let alone: ?Value = r->one_of([KW_NORMAL, KW_NONE])
+    if alone != null {
+        return alone
+    }
+    var items = List<Value>.new()
+    for !r.ends() {
+        let one: ?Value = r->content_item(mut t)
+        if one == null {
+            return null
+        }
+        items->push(one)
+    }
+    if items.len() == 0 {
+        return null
+    }
+    let shown: Value = t->spaced(items)
+    if !r->take_slash() {
+        return shown
+    }
+    var words = List<Value>.new()
+    for !r.ends() {
+        let one: ?Value
+        if r.s.kind == Token.Text {
+            one = r->take_text(mut t)
+        } else {
+            one = r->counter_function(mut t)
+        }
+        if one == null {
+            return null
+        }
+        words->push(one)
+    }
+    if words.len() == 0 {
+        return null
+    }
+    let spoken: Value = t->spaced(words)
+    return Value.List{ id: t->list(Separator.Slash, [shown, spoken]) }
+}
+
+fn (r: mut Reader)->content_item(t: mut StyleTables) ?Value {
+    if r.s.kind == Token.Text {
+        return r->take_text(mut t)
+    }
+    if r.s.kind == Token.Ident {
+        return r->one_of([KW_OPEN_QUOTE, KW_CLOSE_QUOTE, KW_NO_OPEN_QUOTE, KW_NO_CLOSE_QUOTE])
+    }
+    let counter: ?Value = r->counter_function(mut t)
+    if counter != null {
+        return counter
+    }
+    return r->typed(mut t, TAKES_URL | TAKES_IMAGE)
+}
+
+fn (r: mut Reader)->counter_function(t: mut StyleTables) ?Value {
+    let name: u16 = r.function_name()
+    if name != KW_COUNTER && name != KW_COUNTERS {
+        return null
+    }
+    r.s->next()
+    if r.word() == KW_NONE {
+        return null
+    }
+    let counter: ?Value = r->typed(mut t, TAKES_IDENT)
+    if counter == null {
+        return null
+    }
+    var items: List<Value> = List<Value>.from([counter])
+    var plain_name: u16 = name
+    if name == KW_COUNTERS {
+        if !r->take_comma() || r.s.kind != Token.Text {
+            return null
+        }
+        if r.s.name() == "" {
+            // Without a text between them only the innermost is seen, as far as Chromium says.
+            r.s->next()
+            plain_name = KW_COUNTER
+        } else {
+            items->push(r->take_text(mut t))
+        }
+    }
+    if r->take_comma() {
+        let style: ?Value
+        if r->take_word(KW_NONE) {
+            style = word(KW_NONE)
+        } else {
+            style = r->typed(mut t, TAKES_IDENT)
+        }
+        if style == null {
+            return null
+        }
+        if style != Value.Ident{ id: t->text("decimal") } {
+            items->push(style)
+        }
+    }
+    if !r->close() {
+        return null
+    }
+    return t->call(plain_name, items)
+}
+
+fn (r: mut Reader)->counters(t: mut StyleTables, number: f64) ?Value {
+    if r->take_word(KW_NONE) {
+        return word(KW_NONE)
+    }
+    var items = List<Value>.new()
+    for !r.ends() {
+        if r.word() == KW_NONE {
+            return null
+        }
+        let name: ?Value = r->typed(mut t, TAKES_IDENT)
+        if name == null {
+            return null
+        }
+        let value: Value = r->typed(mut t, TAKES_INTEGER) ?? Value.Number{ v: number }
+        items->push(name)
+        items->push(value)
+    }
+    if items.len() == 0 {
+        return null
+    }
+    return t->spaced(items)
+}
+
+fn (r: mut Reader)->quotes(t: mut StyleTables) ?Value {
+    let alone: ?Value = r->one_of([KW_AUTO, KW_NONE])
+    if alone != null {
+        return alone
+    }
+    var items = List<Value>.new()
+    for r.s.kind == Token.Text {
+        items->push(r->take_text(mut t))
+    }
+    if items.len() == 0 || items.len() % 2 == 1 {
+        return null
+    }
+    return t->spaced(items)
+}
+
+fn (r: mut Reader)->corner_shape(t: mut StyleTables) ?Value {
+    let named: ?Value = r->one_of([KW_ROUND, KW_SCOOP, KW_BEVEL, KW_NOTCH, KW_SQUARE, KW_SQUIRCLE])
+    if named != null {
+        return named
+    }
+    if r.function_name() != KW_SUPERELLIPSE {
+        return null
+    }
+    r.s->next()
+    var curve: ?Value = r->one_of([KW_INFINITY, KW_NEGATIVE_INFINITY])
+    if curve == null {
+        curve = r->typed(mut t, TAKES_NUMBER)
+    }
+    if curve == null || !r->close() {
+        return null
+    }
+    return t->call(KW_SUPERELLIPSE, [curve])
+}
+
+fn (r: mut Reader)->cursor(t: mut StyleTables) ?Value {
+    var items = List<Value>.new()
+    for r.s.kind != Token.Ident {
+        match r.function_name() {
+            0, KW_URL, KW_IMAGE_SET, KW_WEBKIT_IMAGE_SET => {}
+            _ => return null
+        }
+        r.addresses_only = true
+        let image: ?Value = r->typed(mut t, TAKES_URL | TAKES_IMAGE)
+        r.addresses_only = false
+        if image == null {
+            return null
+        }
+        let x: ?Value = r->typed(mut t, TAKES_NUMBER)
+        if x != null {
+            let y: ?Value = r->typed(mut t, TAKES_NUMBER)
+            if y == null {
+                return null
+            }
+            items->push(t->spaced([image, t.plain_number(x), t.plain_number(y)]))
+        } else {
+            items->push(image)
+        }
+        if !r->take_comma() {
+            return null
+        }
+    }
+    let id: u16 = r.word()
+    if id == 0 || !is_cursor(id) {
+        return null
+    }
+    r.s->next()
+    if items.len() == 0 {
+        return word(id)
+    }
+    items->push(word(id))
+    return t->with_commas(items)
+}
+
+fn is_cursor(id: u16) bool {
+    match id {
+        KW_AUTO,
+        KW_CROSSHAIR,
+        KW_DEFAULT,
+        KW_POINTER,
+        KW_MOVE,
+        KW_VERTICAL_TEXT,
+        KW_CELL,
+        KW_CONTEXT_MENU,
+        KW_ALIAS,
+        KW_PROGRESS,
+        KW_NO_DROP,
+        KW_NOT_ALLOWED,
+        KW_ZOOM_IN,
+        KW_ZOOM_OUT,
+        KW_E_RESIZE,
+        KW_NE_RESIZE,
+        KW_NW_RESIZE,
+        KW_N_RESIZE,
+        KW_SE_RESIZE,
+        KW_SW_RESIZE,
+        KW_S_RESIZE,
+        KW_W_RESIZE,
+        KW_EW_RESIZE,
+        KW_NS_RESIZE,
+        KW_NESW_RESIZE,
+        KW_NWSE_RESIZE,
+        KW_COL_RESIZE,
+        KW_ROW_RESIZE,
+        KW_TEXT,
+        KW_WAIT,
+        KW_HELP,
+        KW_ALL_SCROLL,
+        KW_GRAB,
+        KW_GRABBING,
+        KW_COPY,
+        KW_NONE,
+        KW_WEBKIT_GRAB,
+        KW_WEBKIT_GRABBING,
+        KW_WEBKIT_ZOOM_IN,
+        KW_WEBKIT_ZOOM_OUT => return true
+        _ => return false
+    }
+}
+
+fn (r: mut Reader)->paint(t: mut StyleTables) ?Value {
+    let alone: ?Value = r->one_of([KW_NONE, KW_CONTEXT_FILL, KW_CONTEXT_STROKE])
+    if alone != null {
+        return alone
+    }
+    if r.s.kind == Token.Url || r.function_name() == KW_URL {
+        let address: ?Value = r->url(mut t)
+        if address == null {
+            return null
+        }
+        if r.ends() {
+            return address
+        }
+        let fallback: ?Value
+        if r->take_word(KW_NONE) {
+            fallback = word(KW_NONE)
+        } else {
+            fallback = r->color(mut t)
+        }
+        if fallback == null {
+            return null
+        }
+        return t->spaced([address, fallback])
+    }
+    return r->color(mut t)
+}
+
+// ---- fonts and text --------------------------------------------------------------------
+
+fn is_generic_family(id: u16) bool {
+    match id {
+        KW_SERIF,
+        KW_SANS_SERIF,
+        KW_CURSIVE,
+        KW_FANTASY,
+        KW_MONOSPACE,
+        KW_SYSTEM_UI,
+        KW_MATH,
+        KW_WEBKIT_BODY => return true
+        _ => return false
+    }
+}
+
+fn (r: mut Reader)->font_family(t: mut StyleTables) ?Value {
+    var items = List<Value>.new()
+    for {
+        let one: ?Value = r->one_family(mut t)
+        if one == null {
+            return null
+        }
+        items->push(one)
+        if !r->take_comma() {
+            break
+        }
+    }
+    return t->with_commas(items)
+}
+
+// A generic family is a keyword; a name is an `Ident` when it can be written without quotes.
+fn (r: mut Reader)->one_family(t: mut StyleTables) ?Value {
+    if r.s.kind == Token.Text {
+        let name: String = r.s.name().clone()
+        r.s->next()
+        // Only the generic names of the standard, as they are written, keep their quotes.
+        let known: u16 = find_keyword(name)
+        if (
+            is_identifier(name)
+            && !name.starts_with("--")
+            && (
+                !is_generic_family(known)
+                || known == KW_WEBKIT_BODY
+                || KEYWORD_TEXTS[usize(known)] != name
+            )
+            && is_custom_ident(name)
+        ) {
+            return Value.Ident{ id: t->text(name) }
+        }
+        return Value.Text{ id: t->text(name) }
+    }
+    if r.s.kind != Token.Ident {
+        return null
+    }
+    let id: u16 = r.word()
+    let first: String = r.s.name().clone()
+    r.s->next()
+    if r.s.kind != Token.Ident {
+        if is_generic_family(id) {
+            return word(id)
+        }
+        if !is_custom_ident(first) {
+            return null
+        }
+        if first.starts_with("--") {
+            return Value.Text{ id: t->text(first) }
+        }
+        return Value.Ident{ id: t->text(first) }
+    }
+    if is_generic_family(id) {
+        return null
+    }
+    var name: String = own first
+    for r.s.kind == Token.Ident {
+        name->append(" ")
+        name->append(r.s.name())
+        r.s->next()
+    }
+    return Value.Text{ id: t->text(name) }
+}
+
+// Whether a text is one identifier as it stands.
+fn is_identifier(text: String) bool {
+    if text.len() == 0 {
+        return false
+    }
+    for i, b in text.bytes() {
+        if i == 0 && !has_class(b, NAME_START) && b != '-' {
+            return false
+        }
+        if i == 1 && text[0] == '-' && !has_class(b, NAME_START) && b != '-' {
+            return false
+        }
+        if !has_class(b, NAME_PART) || b == 0 {
+            return false
+        }
+    }
+    return text != "-"
+}
+
+fn (r: mut Reader)->font_settings(t: mut StyleTables, is_variation: bool) ?Value {
+    if r->take_word(KW_NORMAL) {
+        return word(KW_NORMAL)
+    }
+    var items = List<Value>.new()
+    for {
+        if r.s.kind != Token.Text || r.s.name().len() != 4 {
+            return null
+        }
+        let tag: Value = r->take_text(mut t)
+        if is_variation {
+            let amount: ?Value = r->typed(mut t, TAKES_NUMBER)
+            if amount == null {
+                return null
+            }
+            items->push(t->spaced([tag, amount]))
+        } else {
+            let amount: Value
+            if r->take_word(KW_OFF) {
+                amount = Value.Number{ v: 0.0 }
+            } else if !r->take_word(KW_ON) && !r.ends() {
+                let given: ?Value = r->typed(mut t, TAKES_INTEGER | TAKES_NO_NEGATIVE)
+                if given == null {
+                    return null
+                }
+                amount = given
+            } else {
+                amount = Value.Number{ v: 1.0 }
+            }
+            if amount == Value.Number{ v: 1.0 } {
+                items->push(tag)
+            } else {
+                items->push(t->spaced([tag, amount]))
+            }
+        }
+        if !r->take_comma() {
+            break
+        }
+    }
+    return t->with_commas(items)
+}
+
+fn (r: mut Reader)->font_size(t: mut StyleTables) ?Value {
+    if r.s.kind == Token.Ident {
+        return r->one_of([
+            KW_XX_SMALL,
+            KW_X_SMALL,
+            KW_SMALL,
+            KW_MEDIUM,
+            KW_LARGE,
+            KW_X_LARGE,
+            KW_XX_LARGE,
+            KW_XXX_LARGE,
+            KW_LARGER,
+            KW_SMALLER,
+            KW_MATH,
+            KW_WEBKIT_XXX_LARGE,
+        ])
+    }
+    return r->typed(mut t, TAKES_LENGTH_PERCENT | TAKES_NO_NEGATIVE)
+}
+
+fn (r: mut Reader)->font_size_adjust(t: mut StyleTables) ?Value {
+    if r->take_word(KW_NONE) {
+        return word(KW_NONE)
+    }
+    let metric: ?Value = r->one_of([
+        KW_EX_HEIGHT,
+        KW_CAP_HEIGHT,
+        KW_CH_WIDTH,
+        KW_IC_WIDTH,
+        KW_IC_HEIGHT,
+    ])
+    let amount: ?Value
+    if r->take_word(KW_FROM_FONT) {
+        amount = word(KW_FROM_FONT)
+    } else {
+        amount = r->typed(mut t, TAKES_NUMBER | TAKES_NO_NEGATIVE)
+    }
+    if amount == null {
+        return null
+    }
+    if metric == null || metric.is_keyword(KW_EX_HEIGHT) {
+        return amount
+    }
+    return t->spaced([metric, amount])
+}
+
+fn (r: mut Reader)->font_style(t: mut StyleTables) ?Value {
+    let alone: ?Value = r->one_of([KW_NORMAL, KW_ITALIC])
+    if alone != null {
+        return alone
+    }
+    if !r->take_word(KW_OBLIQUE) {
+        return null
+    }
+    let angle: ?Value = r->typed(mut t, TAKES_ANGLE | TAKES_ZERO_ANGLE)
+    if angle == null {
+        return word(KW_OBLIQUE)
+    }
+    match angle {
+        Value.Dimension => {
+            let turned: f64 = angle.v * unit_factor(angle.unit)
+            if turned < -90.0 || turned > 90.0 {
+                return null
+            }
+            if turned == 0.0 {
+                return word(KW_NORMAL)
+            }
+        }
+        _ => {
+            // Math that is known is brought into the range at once.
+            let known: Value = t.inner_term(angle)
+            if known.is_numeric() {
+                let asked: f64 = known.canonical().amount()
+                let turned: f64 = bounded(asked, -90.0, 90.0)
+                if turned == asked {
+                    return t->spaced([word(KW_OBLIQUE), angle])
+                }
+                return t->spaced([word(KW_OBLIQUE), Value.Dimension{ v: turned, unit: U_DEG }])
+            }
+        }
+    }
+    return t->spaced([word(KW_OBLIQUE), angle])
+}
+
+// A language system's tag of one to four characters, without the spaces that fill it up.
+fn (r: mut Reader)->font_language(t: mut StyleTables) ?Value {
+    if r.s.kind != Token.Text {
+        return null
+    }
+    let tag: String = r.s.name().clone()
+    let kept: String = tag.trim_end().clone()
+    if tag.len() > 4 || kept.len() == 0 {
+        return null
+    }
+    for b in tag.bytes() {
+        if b < 0x20 || b > 0x7E {
+            return null
+        }
+    }
+    r.s->next()
+    return Value.Text{ id: t->text(kept) }
+}
+
+// `palette-mix(in oklab, light 30%, --mine)`
+fn (r: mut Reader)->palette_mix(t: mut StyleTables) ?Value {
+    if r.function_name() != KW_PALETTE_MIX {
+        return null
+    }
+    r.s->next()
+    let space: ?Value = r->interpolation(mut t)
+    if space == null {
+        return null
+    }
+    var shares: List<?Value> = List<?Value>.new()
+    var sides: List<Value> = List<Value>.new()
+    for sides.len() < 2 {
+        if !r->take_comma() {
+            return null
+        }
+        var share: ?Value = r->typed(mut t, TAKES_PERCENT | TAKES_NO_NEGATIVE)
+        let palette: ?Value
+        if r.function_name() == KW_PALETTE_MIX {
+            palette = r->palette_mix(mut t)
+        } else {
+            let named: ?Value = r->one_of([KW_NORMAL, KW_LIGHT, KW_DARK])
+            if named == null {
+                palette = r->typed(mut t, TAKES_DASHED)
+            } else {
+                palette = named
+            }
+        }
+        if palette == null {
+            return null
+        }
+        if share == null {
+            share = r->typed(mut t, TAKES_PERCENT | TAKES_NO_NEGATIVE)
+        }
+        if share != null && share.is_percent() && share.amount() > 100.0 {
+            return null
+        }
+        sides->push(palette)
+        shares->push(share)
+    }
+    if !r->close() {
+        return null
+    }
+    let one: ?Value = shares[0]
+    let other: ?Value = shares[1]
+    if one != null && other != null && one.is_percent() && other.is_percent() {
+        if one.amount() + other.amount() == 0.0 {
+            return null
+        }
+    }
+    return t->mixed_palettes(space, sides, one, other)
+}
+
+// Shares that make 100% are said once, at the first side, and halves not at all.
+fn (t: mut StyleTables)->mixed_palettes(
+    space: Value,
+    sides: List<Value>,
+    one: ?Value,
+    other: ?Value,
+) Value {
+    var first: ?Value = one
+    var second: ?Value = other
+    if other != null && other.is_percent() {
+        if one == null {
+            first = Value.Percent{ v: 100.0 - other.amount() }
+            second = null
+        } else if one.is_percent() && one.amount() + other.amount() == 100.0 {
+            second = null
+        }
+    }
+    if second == null && first != null && first.is_percent() && first.amount() == 50.0 {
+        first = null
+    }
+    var items: List<Value> = List<Value>.from([space])
+    if first == null {
+        items->push(sides[0])
+    } else {
+        items->push(t->spaced([sides[0], first]))
+    }
+    if second == null {
+        items->push(sides[1])
+    } else {
+        items->push(t->spaced([sides[1], second]))
+    }
+    return t->call(KW_PALETTE_MIX, items)
+}
+
+const ALTERNATES: [7]u16 = [
+    KW_STYLISTIC,
+    KW_HISTORICAL_FORMS,
+    KW_STYLESET,
+    KW_CHARACTER_VARIANT,
+    KW_SWASH,
+    KW_ORNAMENTS,
+    KW_ANNOTATION,
+]
+
+fn (r: mut Reader)->font_alternates(t: mut StyleTables) ?Value {
+    var found: List<Value> = List<Value>.new()
+    for !r.ends() {
+        let one: ?Value = r->font_alternate(mut t)
+        if one == null {
+            break
+        }
+        for other in found {
+            if t.alternate_name(other) == t.alternate_name(one) {
+                return null
+            }
+        }
+        found->push(one)
+    }
+    if found.len() == 0 {
+        return null
+    }
+    var items = List<Value>.new()
+    for name in ALTERNATES {
+        for one in found {
+            if t.alternate_name(one) == name {
+                items->push(one)
+            }
+        }
+    }
+    return t->single_or_spaced(items)
+}
+
+fn (_: StyleTables).alternate_name(v: Value) u16 {
+    match v {
+        Value.Function => return v.name
+        _ => return v.keyword()
+    }
+}
+
+fn (r: mut Reader)->font_alternate(t: mut StyleTables) ?Value {
+    if r->take_word(KW_HISTORICAL_FORMS) {
+        return word(KW_HISTORICAL_FORMS)
+    }
+    let name: u16 = r.function_name()
+    let many: bool
+    match name {
+        KW_STYLISTIC, KW_SWASH, KW_ORNAMENTS, KW_ANNOTATION => many = false
+        KW_STYLESET, KW_CHARACTER_VARIANT => many = true
+        _ => return null
+    }
+    r.s->next()
+    var names = List<Value>.new()
+    for {
+        let one: ?Value = r->typed(mut t, TAKES_IDENT)
+        if one == null {
+            return null
+        }
+        names->push(one)
+        if !many || !r->take_comma() {
+            break
+        }
+    }
+    if !r->close() {
+        return null
+    }
+    return t->call(name, names)
+}
+
+fn (r: mut Reader)->hyphenate_limit(t: mut StyleTables) ?Value {
+    var items = List<Value>.new()
+    for items.len() < 3 {
+        let one: ?Value
+        if r->take_word(KW_AUTO) {
+            one = word(KW_AUTO)
+        } else {
+            one = r->typed(mut t, TAKES_INTEGER | TAKES_FROM_ONE)
+        }
+        if one == null {
+            break
+        }
+        items->push(one)
+    }
+    if items.len() == 0 {
+        return null
+    }
+    return t->single_or_spaced(items)
+}
+
+fn (r: mut Reader)->initial_letter(t: mut StyleTables) ?Value {
+    if r->take_word(KW_NORMAL) {
+        return word(KW_NORMAL)
+    }
+    var sink: ?Value = r->one_of([KW_DROP, KW_RAISE])
+    let size: ?Value = r->typed(mut t, TAKES_NUMBER | TAKES_FROM_ONE)
+    if size == null {
+        return null
+    }
+    if sink == null {
+        sink = r->one_of([KW_DROP, KW_RAISE])
+    }
+    if sink == null {
+        sink = r->typed(mut t, TAKES_INTEGER | TAKES_FROM_ONE)
+    }
+    if sink == null {
+        return size
+    }
+    return t->spaced([size, sink])
+}
+
+fn (r: mut Reader)->math_depth(t: mut StyleTables) ?Value {
+    if r->take_word(KW_AUTO_ADD) {
+        return word(KW_AUTO_ADD)
+    }
+    if r.function_name() == KW_ADD {
+        r.s->next()
+        let one: ?Value = r->typed(mut t, TAKES_INTEGER)
+        if one == null || !r->close() {
+            return null
+        }
+        return t->call(KW_ADD, [one])
+    }
+    return r->typed(mut t, TAKES_INTEGER)
+}
+
+fn (r: mut Reader)->text_box_edge(t: mut StyleTables) ?Value {
+    if r->take_word(KW_AUTO) {
+        return word(KW_AUTO)
+    }
+    let over: ?Value = r->one_of([KW_TEXT, KW_CAP, KW_EX])
+    let under: ?Value = r->one_of([KW_TEXT, KW_ALPHABETIC])
+    if over == null {
+        return null
+    }
+    if under == null {
+        if !over.is_keyword(KW_TEXT) {
+            return null
+        }
+        return over
+    }
+    if under == over {
+        return over
+    }
+    return t->spaced([over, under])
+}
+
+fn (r: mut Reader)->decoration_line(t: mut StyleTables) ?Value {
+    let alone: ?Value = r->one_of([KW_NONE, KW_SPELLING_ERROR, KW_GRAMMAR_ERROR])
+    if alone != null {
+        return alone
+    }
+    return r->any_order(mut t, 0, [KW_UNDERLINE, 0, KW_OVERLINE, 0, KW_LINE_THROUGH, 0, KW_BLINK])
+}
+
+fn (r: mut Reader)->emphasis_position(t: mut StyleTables) ?Value {
+    let both: ?Value = r->any_order(mut t, 0, [KW_OVER, KW_UNDER, 0, KW_RIGHT, KW_LEFT])
+    if both == null {
+        return null
+    }
+    let first: Value = t.side(both, 0)
+    if first.is_keyword(KW_RIGHT) || first.is_keyword(KW_LEFT) {
+        return null
+    }
+    match both {
+        Value.List => {
+            if t.values.of(both.id)[1].is_keyword(KW_RIGHT) {
+                return first
+            }
+        }
+        _ => {}
+    }
+    return both
+}
+
+fn (r: mut Reader)->emphasis_style(t: mut StyleTables) ?Value {
+    if r->take_word(KW_NONE) {
+        return word(KW_NONE)
+    }
+    if r.s.kind == Token.Text {
+        return r->take_text(mut t)
+    }
+    let both: ?Value = r->any_order(
+        mut t,
+        0,
+        [KW_FILLED, KW_OPEN, 0, KW_DOT, KW_CIRCLE, KW_DOUBLE_CIRCLE, KW_TRIANGLE, KW_SESAME],
+    )
+    if both == null {
+        return null
+    }
+    // `filled` goes without saying next to a shape.
+    match both {
+        Value.List => {
+            let items: []Value = t.values.of(both.id)
+            if items[0].is_keyword(KW_FILLED) {
+                return items[1]
+            }
+        }
+        _ => {}
+    }
+    return both
+}
+
+fn (r: mut Reader)->text_transform(t: mut StyleTables) ?Value {
+    let alone: ?Value = r->one_of([KW_NONE, KW_MATH_AUTO])
+    if alone != null {
+        return alone
+    }
+    return r->any_order(mut t, 0, [KW_CAPITALIZE, KW_UPPERCASE, KW_LOWERCASE])
+}
+
+fn (r: mut Reader)->underline_position(t: mut StyleTables) ?Value {
+    if r->take_word(KW_AUTO) {
+        return word(KW_AUTO)
+    }
+    return r->any_order(mut t, 0, [KW_FROM_FONT, KW_UNDER, 0, KW_LEFT, KW_RIGHT])
+}
+
+// ---- transforms ------------------------------------------------------------------------
+
+fn (r: mut Reader)->transform(t: mut StyleTables) ?Value {
+    if r->take_word(KW_NONE) {
+        return word(KW_NONE)
+    }
+    var items = List<Value>.new()
+    for !r.ends() {
+        let one: ?Value = r->transform_function(mut t)
+        if one == null {
+            return null
+        }
+        items->push(one)
+    }
+    if items.len() == 0 {
+        return null
+    }
+    return t->spaced(items)
+}
+
+fn (r: mut Reader)->transform_function(t: mut StyleTables) ?Value {
+    let name: u16 = r.function_name()
+    let types: u32
+    var least: usize = 1
+    var most: usize = 1
+    match name {
+        KW_MATRIX => {
+            types = TAKES_NUMBER
+            least = 6
+            most = 6
+        }
+        KW_MATRIX3D => {
+            types = TAKES_NUMBER
+            least = 16
+            most = 16
+        }
+        KW_TRANSLATE => {
+            types = TAKES_LENGTH_PERCENT
+            most = 2
+        }
+        KW_TRANSLATEX, KW_TRANSLATEY => types = TAKES_LENGTH_PERCENT
+        KW_TRANSLATEZ => types = TAKES_LENGTH
+        KW_TRANSLATE3D => {
+            types = TAKES_LENGTH_PERCENT
+            least = 3
+            most = 3
+        }
+        KW_SCALE => {
+            types = TAKES_NUMBER | TAKES_PERCENT
+            most = 2
+        }
+        KW_SCALEX, KW_SCALEY, KW_SCALEZ => types = TAKES_NUMBER | TAKES_PERCENT
+        KW_SCALE3D => {
+            types = TAKES_NUMBER | TAKES_PERCENT
+            least = 3
+            most = 3
+        }
+        KW_ROTATE, KW_ROTATEX, KW_ROTATEY, KW_ROTATEZ, KW_SKEWX, KW_SKEWY => {
+            types = TAKES_ANGLE | TAKES_ZERO_ANGLE
+        }
+        KW_SKEW => {
+            types = TAKES_ANGLE | TAKES_ZERO_ANGLE
+            most = 2
+        }
+        KW_ROTATE3D => {
+            types = TAKES_NUMBER
+            least = 4
+            most = 4
+        }
+        KW_PERSPECTIVE => types = TAKES_LENGTH | TAKES_NO_NEGATIVE
+        _ => return null
+    }
+    r.s->next()
+    var items = List<Value>.new()
+    for items.len() < most {
+        if items.len() > 0 && !r->take_comma() {
+            break
+        }
+        let wanted: u32
+        if name == KW_ROTATE3D && items.len() == 3 {
+            wanted = TAKES_ANGLE | TAKES_ZERO_ANGLE
+        } else if name == KW_TRANSLATE3D && items.len() == 2 {
+            wanted = TAKES_LENGTH
+        } else {
+            wanted = types
+        }
+        let one: ?Value
+        if name == KW_PERSPECTIVE && r->take_word(KW_NONE) {
+            one = word(KW_NONE)
+        } else {
+            one = r->typed(mut t, wanted)
+        }
+        if one == null {
+            return null
+        }
+        items->push(one.as_scale(name))
+    }
+    if items.len() < least || !r->close() {
+        return null
+    }
+    return t->call(name, items)
+}
+
+// Percentages of scales are numbers.
+fn (v: Value).as_scale(name: u16) Value {
+    match name {
+        KW_SCALE, KW_SCALEX, KW_SCALEY, KW_SCALEZ, KW_SCALE3D => {
+            match v {
+                Value.Percent => return Value.Number{ v: v.v / 100.0 }
+                _ => return v
+            }
+        }
+        _ => return v
+    }
+}
+
+// One or two parts of a place, and a depth after two of them.
+fn (r: mut Reader)->transform_origin(t: mut StyleTables) ?Value {
+    let first: ?Value = r->origin_part(mut t)
+    if first == null {
+        return null
+    }
+    let second: ?Value = r->origin_part(mut t)
+    if second == null {
+        if first.is_y_side() {
+            return t->spaced([word(KW_CENTER), first])
+        }
+        return t->spaced([first, word(KW_CENTER)])
+    }
+    let x: Value
+    let y: Value
+    if first.is_y_side() || second.is_x_side() {
+        if (
+            first.keyword() == 0 || second.keyword() == 0 || first.is_x_side() || second.is_y_side()
+        ) {
+            return null
+        }
+        x = second
+        y = first
+    } else {
+        x = first
+        y = second
+    }
+    let depth: ?Value = r->typed(mut t, TAKES_LENGTH)
+    if depth == null {
+        return t->spaced([x, y])
+    }
+    return t->spaced([x, y, depth])
+}
+
+fn (r: mut Reader)->origin_part(t: mut StyleTables) ?Value {
+    let named: ?Value = r->one_of([KW_LEFT, KW_RIGHT, KW_TOP, KW_BOTTOM, KW_CENTER])
+    if named != null {
+        return named
+    }
+    return r->typed(mut t, TAKES_LENGTH_PERCENT)
+}
+
+// A number out of its `calc()`, where Chromium keeps no math.
+fn (t: StyleTables).plain_number(v: Value) Value {
+    let known: Value = t.inner_term(v)
+    if known.is_numeric() {
+        return known
+    }
+    return v
+}
+
+// What stands inside of `calc()`, or the value itself.
+fn (t: StyleTables).inner_term(v: Value) Value {
+    match v {
+        Value.Function => {
+            if v.name == KW_CALC {
+                return t.values.of(v.list)[0]
+            }
+        }
+        _ => {}
+    }
+    return v
+}
+
+fn (v: Value).list_id() u32 {
+    match v {
+        Value.List => return v.id
+        Value.Function => return v.list
+        _ => return 0
+    }
+}
+
+fn (r: mut Reader)->translate(t: mut StyleTables) ?Value {
+    if r->take_word(KW_NONE) {
+        return word(KW_NONE)
+    }
+    let x: ?Value = r->typed(mut t, TAKES_LENGTH_PERCENT)
+    if x == null {
+        return null
+    }
+    let y: ?Value = r->typed(mut t, TAKES_LENGTH_PERCENT)
+    if y == null {
+        return x
+    }
+    let z: ?Value = r->typed(mut t, TAKES_LENGTH)
+    if z == null || z == px(0.0) {
+        if y == px(0.0) {
+            return x
+        }
+        return t->spaced([x, y])
+    }
+    return t->spaced([x, y, z])
+}
+
+fn (r: mut Reader)->scale(t: mut StyleTables) ?Value {
+    if r->take_word(KW_NONE) {
+        return word(KW_NONE)
+    }
+    var items = List<Value>.new()
+    for items.len() < 3 {
+        let one: ?Value = r->typed(mut t, TAKES_NUMBER | TAKES_PERCENT)
+        if one == null {
+            break
+        }
+        items->push(one.as_scale(KW_SCALE))
+    }
+    if items.len() == 0 {
+        return null
+    }
+    if items.len() == 3 && items[2] == Value.Number{ v: 1.0 } {
+        items->pop()
+    }
+    if items.len() == 2 && items[1] == items[0] {
+        items->pop()
+    }
+    return t->single_or_spaced(items)
+}
+
+fn (r: mut Reader)->rotate(t: mut StyleTables) ?Value {
+    if r->take_word(KW_NONE) {
+        return word(KW_NONE)
+    }
+    var angle: ?Value = r->typed(mut t, TAKES_ANGLE)
+    var axis: ?Value = r->one_of([KW_X, KW_Y, KW_Z])
+    var parts = List<Value>.new()
+    if axis == null && !r.ends() {
+        for _ in 0..<3 {
+            let one: ?Value = r->typed(mut t, TAKES_NUMBER)
+            if one == null {
+                return null
+            }
+            parts->push(one)
+        }
+        axis = axis_of(parts)
+    }
+    if angle == null {
+        angle = r->typed(mut t, TAKES_ANGLE)
+    }
+    if angle == null {
+        return null
+    }
+    if axis != null {
+        if axis.is_keyword(KW_Z) {
+            return angle
+        }
+        return t->spaced([axis, angle])
+    }
+    if parts.len() == 3 {
+        parts->push(angle)
+        return t->spaced(parts)
+    }
+    return angle
+}
+
+// The name of a vector along an axis
+fn axis_of(parts: List<Value>) ?Value {
+    let x: f64 = parts[0].amount()
+    let y: f64 = parts[1].amount()
+    let z: f64 = parts[2].amount()
+    if x > 0.0 && y == 0.0 && z == 0.0 {
+        return word(KW_X)
+    }
+    if x == 0.0 && y > 0.0 && z == 0.0 {
+        return word(KW_Y)
+    }
+    if x == 0.0 && y == 0.0 && z > 0.0 {
+        return word(KW_Z)
+    }
+    return null
+}
+
+fn (r: mut Reader)->offset_rotate(t: mut StyleTables) ?Value {
+    var side: ?Value = r->one_of([KW_AUTO, KW_REVERSE])
+    let angle: ?Value = r->typed(mut t, TAKES_ANGLE)
+    if side == null {
+        side = r->one_of([KW_AUTO, KW_REVERSE])
+    }
+    if side == null {
+        return angle
+    }
+    if angle == null {
+        return side
+    }
+    return t->spaced([side, angle])
+}
+
+// ---- interaction -----------------------------------------------------------------------
+
+fn (r: mut Reader)->paint_order(t: mut StyleTables) ?Value {
+    if r->take_word(KW_NORMAL) {
+        return word(KW_NORMAL)
+    }
+    var ids = List<u16>.new()
+    for ids.len() < 3 {
+        let one: ?Value = r->one_of([KW_FILL, KW_STROKE, KW_MARKERS])
+        if one == null {
+            break
+        }
+        if ids.contains(one.keyword()) {
+            return null
+        }
+        ids->push(one.keyword())
+    }
+    if ids.len() == 0 {
+        return null
+    }
+    // The rest follows in the usual order, and what follows from the first ones isn't written.
+    let given: usize = ids.len()
+    for id in [_]u16([KW_FILL, KW_STROKE, KW_MARKERS]) {
+        if !ids.contains(id) {
+            ids->push(id)
+        }
+    }
+    var kept: usize = 3
+    if ids[0] == KW_FILL && ids[1] == KW_STROKE {
+        kept = 1
+    } else if ids[0] == KW_FILL {
+        kept = 2
+    } else if ids[0] == KW_STROKE && ids[1] == KW_FILL {
+        kept = 1
+    } else if ids[0] == KW_STROKE {
+        kept = 2
+    } else if ids[1] == KW_FILL {
+        kept = 1
+    } else {
+        kept = 2
+    }
+    if given < kept {
+        kept = given
+    }
+    var items = List<Value>.new()
+    for id in ids[..<kept] {
+        items->push(word(id))
+    }
+    return t->single_or_spaced(items)
+}
+
+fn (r: mut Reader)->snap_type(t: mut StyleTables) ?Value {
+    if r->take_word(KW_NONE) {
+        return word(KW_NONE)
+    }
+    let axis: ?Value = r->one_of([KW_X, KW_Y, KW_BLOCK, KW_INLINE, KW_BOTH])
+    if axis == null {
+        return null
+    }
+    if r->take_word(KW_MANDATORY) {
+        return t->spaced([axis, word(KW_MANDATORY)])
+    }
+    r->take_word(KW_PROXIMITY)
+    return axis
+}
+
+fn (r: mut Reader)->scroll_marker_group(t: mut StyleTables) ?Value {
+    if r->take_word(KW_NONE) {
+        return word(KW_NONE)
+    }
+    let side: ?Value = r->one_of([KW_BEFORE, KW_AFTER])
+    if side == null {
+        return null
+    }
+    let mode: ?Value = r->one_of([KW_LINKS, KW_TABS])
+    if mode == null {
+        return side
+    }
+    return t->spaced([side, mode])
+}
+
+fn (r: mut Reader)->scrollbar_color(t: mut StyleTables) ?Value {
+    if r->take_word(KW_AUTO) {
+        return word(KW_AUTO)
+    }
+    let thumb: ?Value = r->color(mut t)
+    let track: ?Value = r->color(mut t)
+    if thumb == null || track == null {
+        return null
+    }
+    return t->spaced([thumb, track])
+}
+
+fn (r: mut Reader)->scrollbar_gutter(t: mut StyleTables) ?Value {
+    if r->take_word(KW_AUTO) {
+        return word(KW_AUTO)
+    }
+    let both: ?Value = r->any_order(mut t, 0, [KW_STABLE, 0, KW_BOTH_EDGES])
+    if both == null || both.is_keyword(KW_BOTH_EDGES) {
+        return null
+    }
+    return both
+}
+
+fn (r: mut Reader)->touch_action(t: mut StyleTables) ?Value {
+    let alone: ?Value = r->one_of([KW_AUTO, KW_NONE, KW_MANIPULATION])
+    if alone != null {
+        return alone
+    }
+    return r->any_order(
+        mut t,
+        0,
+        [
+            KW_PAN_X,
+            KW_PAN_LEFT,
+            KW_PAN_RIGHT,
+            0,
+            KW_PAN_Y,
+            KW_PAN_UP,
+            KW_PAN_DOWN,
+            0,
+            KW_PINCH_ZOOM,
+        ],
+    )
+}
+
+fn (r: mut Reader)->will_change(t: mut StyleTables) ?Value {
+    if r->take_word(KW_AUTO) {
+        return word(KW_AUTO)
+    }
+    var items = List<Value>.new()
+    for {
+        if r.s.kind != Token.Ident || !is_custom_ident(r.s.name()) {
+            return null
+        }
+        match r.word() {
+            KW_AUTO, KW_NONE, KW_ALL, KW_WILL_CHANGE => return null
+            _ => {}
+        }
+        let name: String = lower_text(r.s.name())
+        let property: u16 = find_property(name)
+        if property != 0 {
+            items->push(Value.Ident{ id: t->text(PROPERTY_NAMES[usize(property)]) })
+            r.s->next()
+        } else {
+            items->push(r->take_ident(mut t))
+        }
+        if !r->take_comma() {
+            break
+        }
+    }
+    return t->with_commas(items)
+}
+
+fn (r: mut Reader)->position_area(t: mut StyleTables) ?Value {
+    if r->take_word(KW_NONE) {
+        return word(KW_NONE)
+    }
+    var items = List<Value>.new()
+    for items.len() < 2 && r.s.kind == Token.Ident {
+        let id: u16 = r.word()
+        if !is_area_side(id) {
+            return null
+        }
+        items->push(word(id))
+        r.s->next()
+    }
+    if items.len() == 0 {
+        return null
+    }
+    if items.len() == 2 {
+        let first_down: bool = is_down_side(items[0].keyword())
+        let second_down: bool = is_down_side(items[1].keyword())
+        // The horizontal or block part comes first.
+        if first_down && !second_down && is_across_side(items[1].keyword()) {
+            items->swap(0, 1)
+        }
+        if (
+            items[1].is_keyword(KW_SPAN_ALL)
+            && !is_across_side(items[0].keyword())
+            && !is_down_side(items[0].keyword())
+        ) {
+            return t->spaced(items)
+        }
+        if items[1].is_keyword(KW_SPAN_ALL) {
+            items->pop()
+        } else if items[0].is_keyword(KW_SPAN_ALL) {
+            items->remove_at(0)
+        } else if items[0] == items[1] {
+            items->pop()
+        }
+    }
+    return t->single_or_spaced(items)
+}
+
+fn is_across_side(id: u16) bool {
+    match id {
+        KW_LEFT,
+        KW_RIGHT,
+        KW_SPAN_LEFT,
+        KW_SPAN_RIGHT,
+        KW_X_START,
+        KW_X_END,
+        KW_SPAN_X_START,
+        KW_SPAN_X_END,
+        KW_BLOCK_START,
+        KW_BLOCK_END,
+        KW_SPAN_BLOCK_START,
+        KW_SPAN_BLOCK_END => return true
+        _ => return false
+    }
+}
+
+fn is_down_side(id: u16) bool {
+    match id {
+        KW_TOP,
+        KW_BOTTOM,
+        KW_SPAN_TOP,
+        KW_SPAN_BOTTOM,
+        KW_Y_START,
+        KW_Y_END,
+        KW_SPAN_Y_START,
+        KW_SPAN_Y_END,
+        KW_INLINE_START,
+        KW_INLINE_END,
+        KW_SPAN_INLINE_START,
+        KW_SPAN_INLINE_END => return true
+        _ => return false
+    }
+}
+
+fn is_area_side(id: u16) bool {
+    match id {
+        KW_CENTER,
+        KW_SPAN_ALL,
+        KW_START,
+        KW_END,
+        KW_SPAN_START,
+        KW_SPAN_END,
+        KW_SELF_START,
+        KW_SELF_END,
+        KW_SPAN_SELF_START,
+        KW_SPAN_SELF_END => return true
+        _ => return is_across_side(id) || is_down_side(id)
+    }
+}
+
+fn (r: mut Reader)->position_try_fallbacks(t: mut StyleTables) ?Value {
+    if r->take_word(KW_NONE) {
+        return word(KW_NONE)
+    }
+    var items = List<Value>.new()
+    for {
+        if is_area_side(r.word()) {
+            let area: ?Value = r->position_area(mut t)
+            if area == null {
+                return null
+            }
+            items->push(area)
+        } else {
+            var parts = List<Value>.new()
+            for !r.ends() && parts.len() < 4 {
+                let flip: ?Value = r->one_of([
+                    KW_FLIP_BLOCK,
+                    KW_FLIP_INLINE,
+                    KW_FLIP_START,
+                    KW_FLIP_X,
+                    KW_FLIP_Y,
+                ])
+                if flip != null {
+                    parts->push(flip)
+                    continue
+                }
+                let name: ?Value = r->typed(mut t, TAKES_DASHED)
+                if name == null {
+                    return null
+                }
+                parts->insert_at(0, name)
+            }
+            if parts.len() == 0 {
+                return null
+            }
+            items->push(t->single_or_spaced(parts))
+        }
+        if !r->take_comma() {
+            break
+        }
+    }
+    return t->with_commas(items)
+}
+
+fn (r: mut Reader)->page_size(t: mut StyleTables) ?Value {
+    if r->take_word(KW_AUTO) {
+        return word(KW_AUTO)
+    }
+    let first: ?Value = r->typed(mut t, TAKES_LENGTH | TAKES_NO_NEGATIVE)
+    if first != null {
+        let second: ?Value = r->typed(mut t, TAKES_LENGTH | TAKES_NO_NEGATIVE)
+        if second == null {
+            return first
+        }
+        return t->spaced([first, second])
+    }
+    return r->any_order(
+        mut t,
+        0,
+        [
+            KW_A5,
+            KW_A4,
+            KW_A3,
+            KW_B5,
+            KW_B4,
+            KW_JIS_B5,
+            KW_JIS_B4,
+            KW_LETTER,
+            KW_LEGAL,
+            KW_LEDGER,
+            0,
+            KW_PORTRAIT,
+            KW_LANDSCAPE,
+        ],
+    )
+}
+
+fn (r: mut Reader)->dash_list(t: mut StyleTables) ?Value {
+    if r->take_word(KW_NONE) {
+        return word(KW_NONE)
+    }
+    var items = List<Value>.new()
+    for {
+        let one: ?Value = r->typed(mut t, TAKES_NUMBER | TAKES_LENGTH_PERCENT | TAKES_NO_NEGATIVE)
+        if one == null {
+            return null
+        }
+        items->push(one)
+        if r->take_comma() {
+            continue
+        }
+        if r.ends() {
+            break
+        }
+    }
+    return t->with_commas(items)
+}
+
+// ---- animations ------------------------------------------------------------------------
+
+fn (r: mut Reader)->animation_range(t: mut StyleTables, is_start: bool) ?Value {
+    if r->take_word(KW_NORMAL) {
+        return word(KW_NORMAL)
+    }
+    let offset: ?Value = r->typed(mut t, TAKES_LENGTH_PERCENT)
+    if offset != null {
+        return offset
+    }
+    let name: ?Value = r->one_of([
+        KW_COVER,
+        KW_CONTAIN,
+        KW_ENTRY,
+        KW_EXIT,
+        KW_ENTRY_CROSSING,
+        KW_EXIT_CROSSING,
+        KW_SCROLL,
+    ])
+    if name == null {
+        return null
+    }
+    let at: ?Value = r->typed(mut t, TAKES_LENGTH_PERCENT)
+    let usual: f64
+    if is_start {
+        usual = 0.0
+    } else {
+        usual = 100.0
+    }
+    if at == null || t.inner_term(at) == Value.Percent{ v: usual } {
+        return name
+    }
+    return t->spaced([name, at])
+}
+
+fn (r: mut Reader)->animation_timeline(t: mut StyleTables) ?Value {
+    let alone: ?Value = r->one_of([KW_AUTO, KW_NONE])
+    if alone != null {
+        return alone
+    }
+    let name: u16 = r.function_name()
+    if name == KW_SCROLL {
+        r.s->next()
+        let both: ?Value = r->any_order(
+            mut t,
+            0,
+            [KW_NEAREST, KW_ROOT, KW_SELF, 0, KW_BLOCK, KW_INLINE, KW_X, KW_Y],
+        )
+        if !r->close() {
+            return null
+        }
+        var items = List<Value>.new()
+        if both != null {
+            for item in t.items_of(both) {
+                if !item.is_keyword(KW_NEAREST) && !item.is_keyword(KW_BLOCK) {
+                    items->push(item)
+                }
+            }
+        }
+        return t->call_spaced(name, items)
+    }
+    if name == KW_VIEW {
+        r.s->next()
+        var axis: ?Value = r->one_of([KW_BLOCK, KW_INLINE, KW_X, KW_Y])
+        let inset: ?Value = r->timeline_inset(mut t)
+        if axis == null {
+            axis = r->one_of([KW_BLOCK, KW_INLINE, KW_X, KW_Y])
+        }
+        if !r->close() {
+            return null
+        }
+        var items = List<Value>.new()
+        if axis != null && !axis.is_keyword(KW_BLOCK) {
+            items->push(axis)
+        }
+        if inset != null && !inset.is_keyword(KW_AUTO) {
+            items->push(inset)
+        }
+        return t->call_spaced(name, items)
+    }
+    return r->typed(mut t, TAKES_DASHED)
+}
+
+// The items of a list, or the value alone.
+fn (t: StyleTables).items_of(v: Value) List<Value> {
+    match v {
+        Value.List => return List<Value>.from(t.values.of(v.id))
+        _ => return List<Value>.from([v])
+    }
+}
+
+fn (r: mut Reader)->timeline_inset(t: mut StyleTables) ?Value {
+    let first: ?Value = r->inset_or_auto(mut t)
+    if first == null {
+        return null
+    }
+    let second: ?Value = r->inset_or_auto(mut t)
+    if second == null || second == first {
+        return first
+    }
+    return t->spaced([first, second])
+}
+
+fn (r: mut Reader)->inset_or_auto(t: mut StyleTables) ?Value {
+    if r->take_word(KW_AUTO) {
+        return word(KW_AUTO)
+    }
+    return r->typed(mut t, TAKES_LENGTH_PERCENT)
+}
+
+fn (r: mut Reader)->transition_property(t: mut StyleTables) ?Value {
+    let alone: ?Value = r->one_of([KW_NONE, KW_ALL])
+    if alone != null {
+        return alone
+    }
+    if r.s.kind != Token.Ident || !is_custom_ident(r.s.name()) {
+        return null
+    }
+    if !r.s.name().starts_with("--") {
+        let property: u16 = find_property(r.s.name())
+        if property != 0 {
+            r.s->next()
+            return Value.Ident{ id: t->text(PROPERTY_NAMES[usize(property)]) }
+        }
+    }
+    return r->take_ident(mut t)
+}
+
+fn (r: mut Reader)->timing_function(t: mut StyleTables) ?Value {
+    let alone: ?Value = r->one_of([
+        KW_EASE,
+        KW_LINEAR,
+        KW_EASE_IN,
+        KW_EASE_OUT,
+        KW_EASE_IN_OUT,
+        KW_STEP_START,
+        KW_STEP_END,
+    ])
+    if alone != null {
+        return alone
+    }
+    let name: u16 = r.function_name()
+    match name {
+        KW_CUBIC_BEZIER => {
+            r.s->next()
+            var items = List<Value>.new()
+            for i in 0..<4 {
+                if i > 0 && !r->take_comma() {
+                    return null
+                }
+                let one: ?Value = r->typed(mut t, TAKES_NUMBER)
+                if one == null {
+                    return null
+                }
+                let part: f64 = t->plain_amount(one)
+                if i % 2 == 0 && (part < 0.0 || part > 1.0) {
+                    return null
+                }
+                items->push(Value.Number{ v: part })
+            }
+            if !r->close() {
+                return null
+            }
+            return t->call(name, items)
+        }
+        KW_STEPS => {
+            r.s->next()
+            let count: ?Value = r->typed(mut t, TAKES_INTEGER | TAKES_FROM_ONE)
+            if count == null {
+                return null
+            }
+            var items: List<Value> = List<Value>.from([count])
+            if r->take_comma() {
+                let jump: ?Value = r->one_of([
+                    KW_JUMP_START,
+                    KW_JUMP_END,
+                    KW_JUMP_NONE,
+                    KW_JUMP_BOTH,
+                    KW_START,
+                    KW_END,
+                ])
+                if (
+                    jump == null
+                    || (jump.is_keyword(KW_JUMP_NONE) && count == Value.Number{ v: 1.0 })
+                ) {
+                    return null
+                }
+                if !jump.is_keyword(KW_END) && !jump.is_keyword(KW_JUMP_END) {
+                    items->push(jump)
+                }
+            }
+            if !r->close() {
+                return null
+            }
+            return t->call(name, items)
+        }
+        KW_LINEAR => return r->linear_function(mut t)
+        _ => return null
+    }
+}
+
+// `linear(0, 0.5 20% 40%, 1)`: kept as written, places given or not. `linear()` with every point
+// written out: a point without a place stands evenly between its neighbours, and one with two
+// places is two points.
+fn (r: mut Reader)->linear_function(t: mut StyleTables) ?Value {
+    r.s->next()
+    var heights = List<f64>.new()
+    var places = List<?f64>.new()
+    for {
+        var height: ?f64 = null
+        var own_places = List<f64>.new()
+        for _ in 0..<3 {
+            if r.ends() {
+                break
+            }
+            let one: ?Value = r->typed(mut t, TAKES_NUMBER)
+            if one != null {
+                if height != null {
+                    return null
+                }
+                height = t->plain_amount(one)
+                continue
+            }
+            let place: ?Value = r->typed(mut t, TAKES_PERCENT)
+            if place == null {
+                return null
+            }
+            own_places->push(t->plain_amount(place))
+        }
+        if height == null {
+            return null
+        }
+        heights->push(height)
+        if own_places.len() == 0 {
+            places->push(null)
+        } else {
+            places->push(own_places[0])
+        }
+        if own_places.len() > 1 {
+            heights->push(height)
+            places->push(own_places[1])
+        }
+        if !r->take_comma() {
+            break
+        }
+    }
+    let count: usize = heights.len()
+    if count < 2 || !r->close() {
+        return null
+    }
+    places[0] = places[0] ?? 0.0
+    places[count - 1] = places[count - 1] ?? 100.0
+    // No point stands before the one in front of it.
+    var furthest: f64 = -f64.INF
+    for i in 0..<count {
+        let place: ?f64 = places[i]
+        if place != null {
+            furthest = larger(place, furthest)
+            places[i] = furthest
+        }
+    }
+    var items = List<Value>.new()
+    var before: usize = 0
+    for i in 0..<count {
+        let place: f64
+        let given: ?f64 = places[i]
+        if given != null {
+            place = given
+            before = i
+        } else {
+            var after: usize = i
+            for places[after] == null {
+                after += 1
+            }
+            let from: f64 = places[before] ?? 0.0
+            let to: f64 = places[after] ?? 100.0
+            place = from + (to - from) * f64(i - before) / f64(after - before)
+        }
+        items->push(t->spaced([Value.Number{ v: heights[i] }, Value.Percent{ v: place }]))
+    }
+    return t->call(KW_LINEAR, items)
+}
+
+// The amount of a number, and of math that needs no lengths.
+fn (t: mut StyleTables)->plain_amount(v: Value) f64 {
+    match v {
+        Value.Function => {
+            let made: ?Value = t->percentages_done(v)
+            if made == null {
+                return 0.0
+            }
+            return finite(made.amount())
+        }
+        _ => return v.amount()
+    }
+}

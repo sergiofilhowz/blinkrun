@@ -1,0 +1,567 @@
+import std::math
+import std::ptr
+
+// ArrayBuffers, typed arrays and DataViews. The bytes of a buffer are a list of the `Vm`.
+//
+//   T_BUFFER       w2 = number of the list + 1, 0 when detached | BUFFER_* << 32; w3 = largest length
+//   T_TYPED_ARRAY  w2 = the buffer's value; w3 = offset | length << 32; w4 = kind | VIEW_TRACKS
+//   T_DATA_VIEW    the same; its elements are bytes
+
+const BUFFER_SHARED: u32 = 1
+
+const BUFFER_RESIZABLE: u32 = 2
+
+const VIEW_TRACKS: u64 = 1 << 8
+
+fn (kind: Elements).number() u8 {
+    match kind {
+        Elements.Int8 => return 0
+        Elements.Uint8 => return 1
+        Elements.Uint8Clamped => return 2
+        Elements.Int16 => return 3
+        Elements.Uint16 => return 4
+        Elements.Int32 => return 5
+        Elements.Uint32 => return 6
+        Elements.Float16 => return 7
+        Elements.Float32 => return 8
+        Elements.Float64 => return 9
+        Elements.BigInt64 => return 10
+        Elements.BigUint64 => return 11
+        Elements.View => return 12
+    }
+}
+
+fn elements_from(n: u8) Elements {
+    match n {
+        0 => return Elements.Int8
+        1 => return Elements.Uint8
+        2 => return Elements.Uint8Clamped
+        3 => return Elements.Int16
+        4 => return Elements.Uint16
+        5 => return Elements.Int32
+        6 => return Elements.Uint32
+        7 => return Elements.Float16
+        8 => return Elements.Float32
+        9 => return Elements.Float64
+        10 => return Elements.BigInt64
+        11 => return Elements.BigUint64
+        _ => return Elements.View
+    }
+}
+
+fn element_size(n: u8) u32 {
+    match n {
+        0, 1, 2, 12 => return 1
+        3, 4, 7 => return 2
+        5, 6, 8 => return 4
+        _ => return 8
+    }
+}
+
+// The bytes an element of `kind` takes.
+pub fn (e: Elements).size() u32 {
+    return element_size(e.number())
+}
+
+fn (kind: Elements).own_prototype() Intrinsic {
+    match kind {
+        Elements.Int8 => return Intrinsic.Int8ArrayPrototype
+        Elements.Uint8 => return Intrinsic.Uint8ArrayPrototype
+        Elements.Uint8Clamped => return Intrinsic.Uint8ClampedArrayPrototype
+        Elements.Int16 => return Intrinsic.Int16ArrayPrototype
+        Elements.Uint16 => return Intrinsic.Uint16ArrayPrototype
+        Elements.Int32 => return Intrinsic.Int32ArrayPrototype
+        Elements.Uint32 => return Intrinsic.Uint32ArrayPrototype
+        Elements.Float16 => return Intrinsic.Float16ArrayPrototype
+        Elements.Float32 => return Intrinsic.Float32ArrayPrototype
+        Elements.Float64 => return Intrinsic.Float64ArrayPrototype
+        Elements.BigInt64 => return Intrinsic.BigInt64ArrayPrototype
+        Elements.BigUint64 => return Intrinsic.BigUint64ArrayPrototype
+        Elements.View => return Intrinsic.DataViewPrototype
+    }
+}
+
+// A new ArrayBuffer that owns `bytes`.
+pub fn (vm: mut Vm)->array_buffer(bytes: own List<u8>) Value {
+    return vm->array_buffer_with(own bytes, null, false)
+}
+
+// An ArrayBuffer that can be resized up to `max` bytes when that isn't null, or a
+// SharedArrayBuffer.
+pub fn (vm: mut Vm)->array_buffer_with(bytes: own List<u8>, max: ?u32, shared: bool) Value {
+    vm.buffer_bytes += bytes.len()
+    let id: u32
+    let free: ?u32 = vm.free_buffers->pop()
+    if free == null {
+        id = u32(vm.buffers.len())
+        vm.buffers->push(Bytes{ bytes: own bytes })
+    } else {
+        id = free
+        vm.buffers[usize(id)] = Bytes{ bytes: own bytes }
+    }
+    var flags: u32 = 0
+    if shared {
+        flags |= BUFFER_SHARED
+    }
+    if max != null {
+        flags |= BUFFER_RESIZABLE
+    }
+    let proto: u32 = vm.intrinsic(Intrinsic.ArrayBufferPrototype).cell()
+    let c: u32 = vm->new_special(T_BUFFER, 0, proto, 2)
+    vm->put(c + 2, pair(id + 1, flags))
+    vm->put(c + 3, u64(max ?? 0))
+    return Value.object_at(c)
+}
+
+// Whether `v` is an ArrayBuffer or a SharedArrayBuffer.
+pub fn (vm: Vm).is_array_buffer(v: Value) bool {
+    return v.is_object() && kind_of(vm.w(v.cell())) == T_BUFFER
+}
+
+// Whether an ArrayBuffer is a SharedArrayBuffer.
+pub fn (vm: Vm).is_shared(v: Value) bool {
+    return (high(vm.w(v.cell() + 2)) & BUFFER_SHARED) != 0
+}
+
+// Whether an ArrayBuffer was detached.
+pub fn (vm: Vm).is_detached(v: Value) bool {
+    return low(vm.w(v.cell() + 2)) == 0
+}
+
+// The largest length of a buffer that can be resized, null for another.
+pub fn (vm: Vm).buffer_max(v: Value) ?u32 {
+    if (high(vm.w(v.cell() + 2)) & BUFFER_RESIZABLE) == 0 {
+        return null
+    }
+    return low(vm.w(v.cell() + 3))
+}
+
+fn (vm: Vm).buffer_length(c: u32) u32 {
+    let id: u32 = low(vm.w(c + 2))
+    if id == 0 {
+        return 0
+    }
+    return u32(vm.buffers[usize(id - 1)].bytes.len())
+}
+
+// Changes the length of a buffer that can be resized.
+pub fn (vm: mut Vm)->resize_buffer(v: Value, length: u32) {
+    let id: u32 = low(vm.w(v.cell() + 2))
+    if id == 0 {
+        return
+    }
+    let old: usize = vm.buffers[usize(id - 1)].bytes.len()
+    if usize(length) < old {
+        vm.buffers[usize(id - 1)].bytes->keep_first(usize(length))
+    } else {
+        for _ in old..<usize(length) {
+            vm.buffers[usize(id - 1)].bytes->push(0)
+        }
+    }
+}
+
+// Detaches an ArrayBuffer and gives its bytes, null when it was detached before.
+pub fn (vm: mut Vm)->detach(v: Value) ?List<u8> {
+    let w: u64 = vm.w(v.cell() + 2)
+    if low(w) == 0 {
+        return null
+    }
+    vm->put(v.cell() + 2, u64(high(w)) << 32)
+    let taken: List<u8> = vm->drop_buffer(low(w) - 1)
+    return taken
+}
+
+fn (vm: mut Vm)->drop_buffer(id: u32) List<u8> {
+    var taken = List<u8>.new()
+    taken->append(vm.buffers[usize(id)].bytes[0..])
+    vm.buffers[usize(id)] = Bytes{ bytes: List<u8>.new() }
+    vm.free_buffers->push(id)
+    vm.buffer_bytes -= taken.len()
+    return taken
+}
+
+// A new view on an ArrayBuffer: `length` counts elements, `offset` bytes.
+pub fn (vm: mut Vm)->typed_array(kind: Elements, buffer: Value, offset: u32, length: u32) Value {
+    return vm->view_with(kind, buffer, offset, length, vm.intrinsic(kind.own_prototype()))
+}
+
+// A typed array, or a DataView for `Elements.View`, with a prototype. A null length follows the
+// length of the buffer.
+pub fn (vm: mut Vm)->view_with(
+    kind: Elements,
+    buffer: Value,
+    offset: u32,
+    length: ?u32,
+    proto: Value,
+) Value {
+    let sort: u8
+    let flags: u64
+    if kind == Elements.View {
+        sort = T_DATA_VIEW
+        flags = 0
+    } else {
+        sort = T_TYPED_ARRAY
+        flags = O_EXOTIC
+    }
+    let c: u32 = vm->new_special(sort, flags, proto.cell(), 3)
+    vm->put(c + 2, buffer.bits)
+    vm->put(c + 3, pair(offset, length ?? 0))
+    var last = u64(kind.number())
+    if length == null {
+        last |= VIEW_TRACKS
+    }
+    vm->put(c + 4, last)
+    return Value.object_at(c)
+}
+
+// What a typed array holds, null when `v` is none.
+pub fn (vm: Vm).typed_array_kind(v: Value) ?Elements {
+    if !v.is_object() {
+        return null
+    }
+    let kind: u8 = kind_of(vm.w(v.cell()))
+    if kind != T_TYPED_ARRAY && kind != T_DATA_VIEW {
+        return null
+    }
+    return elements_from(u8.wrap(vm.w(v.cell() + 4)))
+}
+
+// The ArrayBuffer of a typed array or a DataView.
+pub fn (vm: Vm).view_buffer(v: Value) Value {
+    return vm.value_at(v.cell() + 2)
+}
+
+// The byte at which a view starts.
+pub fn (vm: Vm).view_offset(v: Value) u32 {
+    return low(vm.w(v.cell() + 3))
+}
+
+// Whether a view follows the length of its buffer.
+pub fn (vm: Vm).view_tracks(v: Value) bool {
+    return (vm.w(v.cell() + 4) & VIEW_TRACKS) != 0
+}
+
+// Whether the buffer of a view is detached or too short for it.
+pub fn (vm: Vm).view_is_out_of_bounds(v: Value) bool {
+    let c: u32 = v.cell()
+    let b: u32 = vm.value_at(c + 2).cell()
+    if low(vm.w(b + 2)) == 0 {
+        return true
+    }
+    let place: u64 = vm.w(c + 3)
+    let have: u64 = u64(vm.buffer_length(b))
+    if vm.view_tracks(v) {
+        return u64(low(place)) > have
+    }
+    return u64(low(place)) + u64(high(place)) * u64(element_size(u8.wrap(vm.w(c + 4)))) > have
+}
+
+// The length of a view now, in elements, in bytes for a DataView; 0 when it is out of bounds.
+pub fn (vm: Vm).view_length(v: Value) u32 {
+    if vm.view_is_out_of_bounds(v) {
+        return 0
+    }
+    let c: u32 = v.cell()
+    let place: u64 = vm.w(c + 3)
+    if vm.view_tracks(v) {
+        let have: u32 = vm.buffer_length(vm.value_at(c + 2).cell())
+        return (have - low(place)) / element_size(u8.wrap(vm.w(c + 4)))
+    }
+    return high(place)
+}
+
+// Whether elements of a view may come or go: then it can't be made non-extensible.
+fn (vm: Vm).view_can_change(v: Value) bool {
+    let b: Value = vm.view_buffer(v)
+    return vm.view_tracks(v) || (vm.buffer_max(b) != null && !vm.is_shared(b))
+}
+
+// The bytes of an ArrayBuffer, a typed array or a DataView; null when `v` is none or detached.
+pub fn (vm: Vm).bytes_of(v: Value) ?[]u8 in vm {
+    if !v.is_object() {
+        return null
+    }
+    let c: u32 = v.cell()
+    let kind: u8 = kind_of(vm.w(c))
+    if kind == T_BUFFER {
+        let id: u32 = low(vm.w(c + 2))
+        if id == 0 {
+            return null
+        }
+        return vm.buffers[usize(id - 1)].bytes[0..]
+    }
+    if (kind != T_TYPED_ARRAY && kind != T_DATA_VIEW) || vm.view_is_out_of_bounds(v) {
+        return null
+    }
+    let id: u32 = low(vm.w(vm.value_at(c + 2).cell() + 2))
+    let from = usize(vm.view_offset(v))
+    let n: usize = usize(vm.view_length(v)) * usize(element_size(u8.wrap(vm.w(c + 4))))
+    return vm.buffers[usize(id - 1)].bytes[from..<(from + n)]
+}
+
+// Copies `bytes` into a buffer, a typed array or a DataView from its byte `at` on. What would pass
+// the end is dropped, and a detached one takes nothing.
+pub fn (vm: mut Vm)->write_bytes(v: Value, at: usize, bytes: []u8) {
+    let room: ?[]u8 = vm.bytes_of(v)
+    if room == null {
+        return
+    }
+    let length: usize = room.len()
+    if at >= length {
+        return
+    }
+    var count: usize = bytes.len()
+    if count > length - at {
+        count = length - at
+    }
+    var from: usize = at
+    if kind_of(vm.w(v.cell())) != T_BUFFER {
+        from += usize(vm.view_offset(v))
+    }
+    let store: mut List<u8> = mut vm->buffer_store(v)
+    for i in 0..<count {
+        store[from + i] = bytes[i]
+    }
+}
+
+// The list that holds the bytes of a buffer or a view that isn't detached, for loops that write in
+// place. A view begins at byte `view_offset` of it.
+pub fn (vm: mut Vm)->buffer_store(v: Value) mut List<u8> in vm {
+    var c: u32 = v.cell()
+    if kind_of(vm.w(c)) != T_BUFFER {
+        c = vm.value_at(c + 2).cell()
+    }
+    return vm.buffers[usize(low(vm.w(c + 2)) - 1)].bytes
+}
+
+// The number a half-precision float stands for.
+pub fn float16_value(bits: u16) f64 {
+    let exponent: i32 = i32((bits >> 10) & 0x1F)
+    let fraction = f64(u32(bits & 0x3FF))
+    let n: f64
+    if exponent == 31 {
+        if fraction != 0.0 {
+            return f64.NAN
+        }
+        n = f64.INF
+    } else if exponent == 0 {
+        n = fraction / 16777216.0
+    } else {
+        n = (1.0 + fraction / 1024.0) * math::pow(2.0, f64(exponent - 15))
+    }
+    if (bits & 0x8000) != 0 {
+        return -n
+    }
+    return n
+}
+
+// The half-precision float nearest to a number, ties to even.
+pub fn float16_bits(n: f64) u16 {
+    if math::is_nan(n) {
+        return 0x7E00
+    }
+    let sign: u16
+    if (f64.to_bits(n) >> 63) != 0 {
+        sign = 0x8000
+    } else {
+        sign = 0
+    }
+    let a: f64 = math::abs(n)
+    if a >= 65520.0 {
+        return sign | 0x7C00
+    }
+    if a < 6.103515625e-5 {
+        // Subnormal: units of 2^-24.
+        return sign | u16(round_even(a * 16777216.0))
+    }
+    let bits: u64 = f64.to_bits(a)
+    let exponent: i32 = i32(bits >> 52) - 1023
+    let scaled: f64 = a * math::pow(2.0, f64(10 - exponent))
+    // 1024 to 2048: a carry moves on to the next exponent by itself.
+    return sign | u16((u32(exponent + 14) << 10) + u32(round_even(scaled)))
+}
+
+fn round_even(x: f64) f64 {
+    let whole: f64 = math::floor(x)
+    let rest: f64 = x - whole
+    if rest > 0.5 || (rest == 0.5 && whole % 2.0 == 1.0) {
+        return whole + 1.0
+    }
+    return whole
+}
+
+// The element `i` of a typed array, `HOLE` when there is none.
+fn (vm: mut Vm)->typed_get(c: u32, i: u32) Value {
+    if i >= vm.view_length(Value.object_at(c)) {
+        return HOLE
+    }
+    let sort: u8 = u8.wrap(vm.w(c + 4))
+    let id: u32 = low(vm.w(vm.value_at(c + 2).cell() + 2)) - 1
+    let at: usize = usize(low(vm.w(c + 3))) + usize(i) * usize(element_size(sort))
+    return vm->read_element(id, at, sort)
+}
+
+fn (vm: mut Vm)->read_element(id: u32, at: usize, sort: u8) Value {
+    // A pointer to a variable index doesn't build in release: see `byte_at`.
+    let first: Ptr<u8> = ptr::of(vm.buffers[usize(id)].bytes[0])
+    let p: Ptr<u8> = ptr::add(first, at)
+    match sort {
+        0 => {
+            let q: Ptr<i8> = ptr::cast(p)
+            return Value.int(i32(ptr::read(q)))
+        }
+        1, 2, 12 => return Value.int(i32(ptr::read(p)))
+        3 => {
+            let q: Ptr<i16> = ptr::cast(p)
+            return Value.int(i32(ptr::read(q)))
+        }
+        4 => {
+            let q: Ptr<u16> = ptr::cast(p)
+            return Value.int(i32(ptr::read(q)))
+        }
+        5 => {
+            let q: Ptr<i32> = ptr::cast(p)
+            return Value.int(ptr::read(q))
+        }
+        6 => {
+            let q: Ptr<u32> = ptr::cast(p)
+            return Value.count(usize(ptr::read(q)))
+        }
+        7 => {
+            let q: Ptr<u16> = ptr::cast(p)
+            return Value.number(float16_value(ptr::read(q)))
+        }
+        8 => {
+            let q: Ptr<f32> = ptr::cast(p)
+            return Value.number(f64(ptr::read(q)))
+        }
+        9 => {
+            let q: Ptr<f64> = ptr::cast(p)
+            return Value.number(ptr::read(q))
+        }
+        10 => {
+            let q: Ptr<i64> = ptr::cast(p)
+            return vm->bigint_from_i64(ptr::read(q))
+        }
+        _ => {
+            let q: Ptr<u64> = ptr::cast(p)
+            return vm->bigint_from_u64(ptr::read(q))
+        }
+    }
+}
+
+// `typedArray[i] = v`: converts first; nothing happens past the end.
+fn (vm: mut Vm)->typed_set(host: mut Host, c: u32, i: u32, v: Value) !Thrown {
+    let sort: u8 = u8.wrap(vm.w(c + 4))
+    var bits: u64 = 0
+    if sort >= 10 {
+        let b: Value = try vm->to_bigint(mut host, v)
+        bits = vm.bigint_to_u64(b)
+    } else if v.is_int() && sort < 7 {
+        bits = u64.wrap(i64(v.as_int()))
+        if sort == 2 {
+            bits = u64(clamped(f64(v.as_int())))
+        }
+    } else {
+        bits = number_bits(try vm->to_number(mut host, v), sort)
+    }
+    if i >= vm.view_length(Value.object_at(c)) {
+        return
+    }
+    let id: u32 = low(vm.w(vm.value_at(c + 2).cell() + 2)) - 1
+    let at: usize = usize(low(vm.w(c + 3))) + usize(i) * usize(element_size(sort))
+    vm->write_element(id, at, sort, bits)
+}
+
+fn clamped(n: f64) u8 {
+    if !(n > 0.0) {
+        return 0
+    }
+    if n >= 255.0 {
+        return 255
+    }
+    return u8(round_even(n))
+}
+
+// The bits that a number leaves in an element, low bits first.
+fn number_bits(n: f64, sort: u8) u64 {
+    match sort {
+        2 => return u64(clamped(n))
+        7 => return u64(float16_bits(n))
+        8 => return u64(f32.to_bits(f32_of(n)))
+        9 => return f64.to_bits(n)
+        _ => return u64(u32.wrap(int32_of(n)))
+    }
+}
+
+// The single-precision float nearest to a number, infinite past the largest.
+pub fn f32_of(n: f64) f32 {
+    if math::is_nan(n) {
+        return f32.NAN
+    }
+    let near: ?f32 = f32.checked(n)
+    if near != null {
+        return near
+    }
+    if n < 0.0 {
+        return -f32.INF
+    }
+    return f32.INF
+}
+
+fn (vm: mut Vm)->write_element(id: u32, at: usize, sort: u8, bits: u64) {
+    let p: Ptr<u8> = vm.buffers[usize(id)]->address(at)
+    match element_size(sort) {
+        1 => ptr::write(p, u8.wrap(bits))
+        2 => {
+            let q: Ptr<u16> = ptr::cast(p)
+            ptr::write(q, u16.wrap(bits))
+        }
+        4 => {
+            let q: Ptr<u32> = ptr::cast(p)
+            ptr::write(q, u32.wrap(bits))
+        }
+        _ => {
+            let q: Ptr<u64> = ptr::cast(p)
+            ptr::write(q, bits)
+        }
+    }
+}
+
+// The element of `kind` at a byte of a view that holds it, as a DataView reads it.
+pub fn (vm: mut Vm)->view_read(v: Value, kind: Elements, at: u32, little: bool) Value {
+    let sort: u8 = kind.number()
+    let n = usize(element_size(sort))
+    let id: u32 = low(vm.w(vm.view_buffer(v).cell() + 2)) - 1
+    let from: usize = usize(vm.view_offset(v)) + usize(at)
+    if little || n == 1 {
+        return vm->read_element(id, from, sort)
+    }
+    vm->swap_bytes(id, from, n)
+    let x: Value = vm->read_element(id, from, sort)
+    vm->swap_bytes(id, from, n)
+    return x
+}
+
+// Writes an element of `kind` at a byte of a view that has room for it. `x` is a number, or a
+// BigInt for the kinds that hold those.
+pub fn (vm: mut Vm)->view_write(v: Value, kind: Elements, at: u32, x: Value, little: bool) {
+    let sort: u8 = kind.number()
+    let n = usize(element_size(sort))
+    let id: u32 = low(vm.w(vm.view_buffer(v).cell() + 2)) - 1
+    let from: usize = usize(vm.view_offset(v)) + usize(at)
+    let bits: u64
+    if sort >= 10 && sort < 12 {
+        bits = vm.bigint_to_u64(x)
+    } else {
+        bits = number_bits(x.as_number(), sort)
+    }
+    vm->write_element(id, from, sort, bits)
+    if !little && n > 1 {
+        vm->swap_bytes(id, from, n)
+    }
+}
+
+fn (vm: mut Vm)->swap_bytes(id: u32, from: usize, n: usize) {
+    vm.buffers[usize(id)].bytes[from..<(from + n)]->reverse()
+}

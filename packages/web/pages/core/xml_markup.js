@@ -1,0 +1,54 @@
+(async () => {
+  // Markup in documents of XML, and what stands in `noscript` where no script runs.
+  const out = {}, tell = (n, f) => { try { out[n] = String(f()); } catch (e) { out[n] = `${e.name}: ${e.message}`; } };
+  const H = 'http://www.w3.org/1999/xhtml', S = 'http://www.w3.org/2000/svg';
+  const xml = (text = '<r/>', kind = 'text/xml') => new DOMParser().parseFromString(text, kind);
+  tell('html in xml', () => { const d = document.implementation.createDocument(null, ''); return ['a', 'br', 'script', 'noscript', 'textarea'].map((n) => { const e = d.createElementNS(H, n); return e.outerHTML; }).join(); });
+  tell('text', () => { const r = xml('<r a="&lt;&quot;&#10;">1 &amp; 2 &lt; 3 &gt; 4 \u00a0<b/><!--c--><?p d?><![CDATA[x<y]]></r>').documentElement; return r.outerHTML + ' ' + r.innerHTML; });
+  tell('spaces', () => { const r = xml('<r xmlns="urn:a" xmlns:p="urn:b"><p:c p:d="1"/><e xmlns=""/></r>').documentElement; return r.innerHTML + ' ' + r.firstChild.outerHTML + ' ' + r.lastChild.outerHTML; });
+  tell('svg in html', () => { const s = document.createElementNS(S, 'svg'); s.innerHTML = '<g/><path></path>'; return s.outerHTML; });
+  tell('svg in xml', () => { const d = xml(`<svg xmlns="${S}"/>`, 'image/svg+xml'); d.documentElement.innerHTML = '<g/><path></path>'; return d.documentElement.outerHTML + d.documentElement.firstChild.namespaceURI; });
+  const set = (n, root, value) => tell(n, () => { const d = xml(root), r = d.documentElement; try { r.innerHTML = value; } finally { out[n + ' after'] = new XMLSerializer().serializeToString(d); } return [...r.childNodes].map((c) => `${c.nodeType} ${c.nodeName} ${c.namespaceURI ?? ''} ${c.prefix ?? ''}`).join(' | '); });
+  set('set', '<r><old/></r>', '<a/>t<B x="1"><c/></B>');
+  set('set default', '<r xmlns="urn:a"><old/></r>', '<a/><b xmlns="urn:b"/>');
+  set('set prefix', '<r xmlns:p="urn:p"/>', '<p:a p:b="1"/>');
+  set('set outer prefix', '<p:r xmlns:p="urn:p"/>', '<p:a/><b/>');
+  set('set bad', '<r><old/></r>', '<a>');
+  set('set bad entity', '<r><old/></r>', '&nbsp;');
+  set('set bad prefix', '<r><old/></r>', '<q:a/>');
+  set('set text', '<r><old/></r>', 'only &lt; text');
+  set('set empty', '<r><old/></r>', '');
+  set('set cdata', '<r/>', '<![CDATA[a<b]]><!--c--><?p d?>');
+  set('set declaration', '<r/>', '<?xml version="1.0"?><a/>');
+  set('set doctype', '<r/>', '<!DOCTYPE a><a/>');
+  set('set closes', '<r/>', '</r><r>');
+  set('set xhtml', `<html xmlns="${H}"><body/></html>`, '<body><p>1<br/></p></body>');
+  set('set xhtml open', `<html xmlns="${H}"><body/></html>`, '<p>1<br></p>');
+  tell('nested', () => { const d = xml('<r xmlns="urn:a" xmlns:p="urn:p"><m xmlns:q="urn:q"><n/></m></r>'), n = d.querySelector('n'); n.innerHTML = '<p:a/><q:b/><c/>'; return new XMLSerializer().serializeToString(d) + [...n.children].map((c) => c.namespaceURI); });
+  tell('outer', () => { const d = xml('<r xmlns="urn:a"><m/></r>'); d.querySelector('m').outerHTML = '<x/>y<z/>'; return new XMLSerializer().serializeToString(d); });
+  tell('outer bad', () => { const d = xml('<r><m/></r>'); d.querySelector('m').outerHTML = '<x>'; });
+  tell('outer root', () => { const d = xml('<r><m/></r>'); d.documentElement.outerHTML = '<x/>'; });
+  for (const place of ['beforebegin', 'afterbegin', 'beforeend', 'afterend']) tell('adjacent ' + place, () => { const d = xml('<r xmlns="urn:a"><m>1</m></r>'); d.querySelector('m').insertAdjacentHTML(place, '<x/>'); return new XMLSerializer().serializeToString(d); });
+  tell('adjacent bad', () => { const d = xml('<r><m>1</m></r>'); d.querySelector('m').insertAdjacentHTML('beforeend', '<x>'); });
+  tell('unsafe', () => { const d = xml('<r><m>1</m></r>'); d.querySelector('m').setHTMLUnsafe('<x>'); return new XMLSerializer().serializeToString(d); });
+  tell('getHTML', () => { const d = xml('<r><m>1<br/></m></r>'); return d.querySelector('r').getHTML(); });
+  tell('fragment', () => { const d = xml('<r xmlns="urn:a"><m>1</m></r>'), g = d.createRange(); g.selectNode(d.querySelector('m')); const f = g.createContextualFragment('<x/>y'); return f.firstChild.namespaceURI + f.childNodes.length; });
+  tell('fragment bad', () => { const d = xml('<r><m>1</m></r>'), g = d.createRange(); g.selectNode(d.querySelector('m')); g.createContextualFragment('<x>'); });
+  tell('shadow', () => { const d = xml(`<div xmlns="${H}"/>`), s = d.documentElement.attachShadow({ mode: 'open' }); s.innerHTML = '<b/>1'; return s.innerHTML + s.firstChild.namespaceURI; });
+  tell('template', () => { const d = xml(`<template xmlns="${H}"><i/></template>`), t = d.documentElement; const was = [t.childNodes.length, t.content.childNodes.length, t.innerHTML]; t.innerHTML = '<b/>'; return was.concat(t.childNodes.length, t.content.childNodes.length, t.outerHTML).join('|'); });
+  tell('script', () => { const d = xml(`<html xmlns="${H}"/>`); window.ran = 0; d.documentElement.innerHTML = '<script>window.ran = 1</' + 'script>'; document.body.append(document.adoptNode(d.documentElement.firstChild)); return window.ran; });
+  // noscript
+  const escaped = '<noscript>&lt;b&gt;&amp;<i>x</i></noscript>', say = (it) => { const n = it.querySelector('noscript'); return `${n.childNodes.length} ${n.innerHTML} ${n.outerHTML} ${n.textContent}`; };
+  const made = document.implementation.createHTMLDocument('');
+  tell('noscript here', () => { const d = document.createElement('div'); d.innerHTML = escaped; return say(d); });
+  tell('noscript parsed', () => say(new DOMParser().parseFromString(escaped, 'text/html')));
+  tell('noscript unsafe', () => say(Document.parseHTMLUnsafe(escaped)));
+  tell('noscript_template', () => { const t = document.createElement('template'); t.innerHTML = escaped; return say(t.content) + t.innerHTML; });
+  tell('noscript made', () => { made.body.innerHTML = escaped; return say(made.body); });
+  tell('noscript made fragment', () => { const r = made.createRange(); r.selectNode(made.body); return say(r.createContextualFragment(escaped)); });
+  tell('noscript written', () => { const d = document.implementation.createHTMLDocument(''); d.open(); d.write(escaped); d.close(); return say(d); });
+  tell('noscript_written_open', () => { const d = document.implementation.createHTMLDocument(''); d.write(escaped); return say(d); });
+  tell('noscript moved', () => { const d = document.createElement('div'); d.innerHTML = '<noscript><b></noscript>'; const was = d.innerHTML; made.body.append(d); return was + d.innerHTML; });
+  tell('noscript getHTML', () => { made.body.innerHTML = escaped; return made.body.getHTML(); });
+  return out;
+})()

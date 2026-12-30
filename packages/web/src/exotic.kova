@@ -1,0 +1,204 @@
+import jsvm
+
+// `jsvm::Host`'s questions about objects whose properties the browser answers for: lists,
+// `dataset`, `style`, the names of elements on the window.
+
+// Bits of `exotic_traits`.
+const HAS_ITEMS: u8 = 1
+
+const SETS_ITEMS: u8 = 2
+
+const HAS_NAMES: u8 = 4
+
+const SETS_NAMES: u8 = 8
+
+const DELETES_NAMES: u8 = 16
+
+const HIDES_NAMES: u8 = 32
+
+// Nobody lists the names, nor hears that they can't be deleted.
+const KEEPS_NAMES: u8 = 64
+
+// Whether the names of a class go before the properties of its prototype:
+// `[LegacyOverrideBuiltIns]`.
+fn overrides_builtins(class: u32) bool {
+    return class == CLASS_DOM_STRING_MAP || class == CLASS_HTML_FORM_ELEMENT
+}
+
+pub fn (p: mut Page)->exotic_get(
+    vm: mut jsvm::Vm,
+    object: jsvm::Value,
+    key: jsvm::Key,
+) ?jsvm::Value!jsvm::Thrown {
+    let class: u32 = vm.host_class(object)
+    let this: u32 = u32.wrap(vm.host_data(object))
+    if key.is_index() {
+        let i: u32 = key.as_index()
+        if class == WINDOW_PROPERTIES_CLASS {
+            if usize(i) >= p.children.len() {
+                return null
+            }
+            return p->remote_window(mut vm, p.children[usize(i)].tab.page.frame)
+        }
+        let item: ?jsvm::Value = try p->exotic_item(mut vm, class, this, i)
+        if item != null || (exotic_traits(class) & HAS_ITEMS) != 0 {
+            return item
+        }
+        // A number is a name too: `localStorage[1]`, `dataset[1]`.
+        return try p->exotic_named(mut vm, class, this, "${i}")
+    }
+    let name: jsvm::Value = vm->key_value(key)
+    if !name.is_string() {
+        return null
+    }
+    if class == WINDOW_PROPERTIES_CLASS {
+        return p->named_on_window(mut vm, name)
+    }
+    if !overrides_builtins(class) {
+        let proto: jsvm::Value = vm.prototype(object)
+        if proto.is_object() {
+            if try vm->has(mut p, proto, key) {
+                return null
+            }
+        }
+    }
+    return try p->exotic_named(mut vm, class, this, vm.text(name))
+}
+
+pub fn (p: mut Page)->exotic_set(
+    vm: mut jsvm::Vm,
+    object: jsvm::Value,
+    key: jsvm::Key,
+    value: jsvm::Value,
+) bool!jsvm::Thrown {
+    let class: u32 = vm.host_class(object)
+    let this: u32 = u32.wrap(vm.host_data(object))
+    if class == WINDOW_PROPERTIES_CLASS {
+        if !key.is_index() {
+            return false
+        }
+        return try p->refuse_exotic(
+            mut vm,
+            "Failed to set an indexed property [${key.as_index()}] on 'Window': Indexed property setter is not supported.",
+        )
+    }
+    let traits: u8 = exotic_traits(class)
+    if key.is_index() {
+        let i: u32 = key.as_index()
+        if (traits & (HAS_ITEMS | SETS_ITEMS)) == HAS_ITEMS {
+            return try p->refuse_exotic(
+                mut vm,
+                "Failed to set an indexed property [${i}] on '${CLASS_NAMES[usize(class)]}': Indexed property setter is not supported.",
+            )
+        }
+        return try p->set_exotic_property(mut vm, class, this, i, "${i}", value)
+    }
+    let name: jsvm::Value = vm->key_value(key)
+    if !name.is_string() {
+        return false
+    }
+    if !overrides_builtins(class) {
+        let proto: jsvm::Value = vm.prototype(object)
+        if proto.is_object() {
+            if try vm->has(mut p, proto, key) {
+                return false
+            }
+        }
+    }
+    if (traits & (HAS_NAMES | SETS_NAMES)) == HAS_NAMES {
+        let text: String = vm.text(name).clone()
+        if try p->exotic_named(mut vm, class, this, text) == null {
+            return false
+        }
+        return try p->refuse_exotic(
+            mut vm,
+            "Failed to set a named property '${text}' on '${CLASS_NAMES[usize(class)]}': Named property setter is not supported.",
+        )
+    }
+    return try p->set_exotic_property(mut vm, class, this, null, vm.text(name), value)
+}
+
+// Sloppy code hears nothing of what an object refuses: the assignment counts as done.
+fn (_: mut Page)->refuse_exotic(vm: mut jsvm::Vm, text: String) bool!jsvm::Thrown {
+    if vm.throws_when_refused() {
+        return vm->throw_type(text)
+    }
+    return true
+}
+
+// The attributes of a property that `exotic_get` answers for: the engine asks where they matter.
+fn (_: Page).exotic_attributes(vm: jsvm::Vm, object: jsvm::Value, key: jsvm::Value) jsvm::Value {
+    let traits: u8 = exotic_traits(vm.host_class(object))
+    let is_place: bool = key.is_number() && (traits & HAS_ITEMS) != 0
+    var out: u32 = jsvm::CONFIGURABLE
+    if traits == 0 || (is_place && (traits & SETS_ITEMS) != 0) {
+        out |= jsvm::WRITABLE
+    } else if !is_place && (traits & SETS_NAMES) != 0 {
+        out |= jsvm::WRITABLE
+    }
+    if traits != 0 && (is_place || (traits & HIDES_NAMES) == 0) {
+        out |= jsvm::ENUMERABLE
+    }
+    return jsvm::Value.int(i32(out))
+}
+
+pub fn (p: mut Page)->exotic_delete(
+    vm: mut jsvm::Vm,
+    object: jsvm::Value,
+    key: jsvm::Key,
+) ?bool!jsvm::Thrown {
+    let class: u32 = vm.host_class(object)
+    if class == WINDOW_PROPERTIES_CLASS {
+        return null
+    }
+    let name: jsvm::Value = vm->key_value(key)
+    if name.is_symbol() {
+        return null
+    }
+    let this: u32 = u32.wrap(vm.host_data(object))
+    let traits: u8 = exotic_traits(class)
+    let shown: String
+    if key.is_index() && (traits & HAS_ITEMS) != 0 {
+        if try p->exotic_item(mut vm, class, this, key.as_index()) == null {
+            return null
+        }
+        shown = "an indexed property [${key.as_index()}] from '${CLASS_NAMES[usize(class)]}': Index property deleter is not supported."
+    } else if (traits & (HAS_NAMES | DELETES_NAMES)) == HAS_NAMES {
+        let text: String = try vm->to_text(mut p, name)
+        if try p->exotic_named(mut vm, class, this, text) == null {
+            return null
+        }
+        if (traits & KEEPS_NAMES) != 0 {
+            return true
+        }
+        shown = "a named property '${text}' from '${CLASS_NAMES[usize(class)]}': Named property deleter is not supported."
+    } else {
+        return try p->delete_exotic_property(mut vm, class, this, try vm->to_text(mut p, name))
+    }
+    if vm.throws_when_refused() {
+        return vm->throw_type("Failed to delete ${shown}")
+    }
+    return false
+}
+
+pub fn (p: mut Page)->exotic_keys(
+    vm: mut jsvm::Vm,
+    object: jsvm::Value,
+) List<jsvm::Key>!jsvm::Thrown {
+    var keys = List<jsvm::Key>.new()
+    let class: u32 = vm.host_class(object)
+    if class == WINDOW_PROPERTIES_CLASS {
+        return keys
+    }
+    let this: u32 = u32.wrap(vm.host_data(object))
+    for i in 0..<try p->exotic_length(mut vm, class, this) {
+        keys->push(jsvm::Key.index(i))
+    }
+    if (exotic_traits(class) & KEEPS_NAMES) != 0 {
+        return keys
+    }
+    for name in p->exotic_names(class, this) {
+        keys->push(vm->key(name))
+    }
+    return keys
+}

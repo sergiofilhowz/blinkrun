@@ -1,0 +1,122 @@
+// Decodes a picture: picture FILE [out.png] prints its header and, for a second name, writes the
+// first picture as PNG; a name that ends in `.rgba` gets the premultiplied px of all frames
+// instead, one in `.NN.jpg` a JPEG of quality NN, one in `.webp` a lossless WebP.
+// `picture --spoil N FILE…` decodes N spoilt copies of each file: none may stop the program,
+// whatever comes out.
+
+import gfx
+import gfx::codec
+import std
+import std::fs
+import std::math
+import std::stdout
+
+fn main(args: []String, io: std::Io) u8!std::IoError {
+    if args.len() < 2 {
+        return 2
+    }
+    if args[1] == "--spoil" {
+        for name in args[3..] {
+            var reader = try fs::FileReader.open(name, io)
+            let file: String = try reader->read_all(1 << 30, io)
+            spoil(file.bytes(), u32.parse(args[2]) ?? 100)
+        }
+        try stdout::print("fine\n", io)
+        return 0
+    }
+    var reader = try fs::FileReader.open(args[1], io)
+    let file: String = try reader->read_all(1 << 30, io)
+    let header: ?codec::Header = gfx::read_header(file.bytes())
+    if header == null {
+        try stdout::print("not a picture\n", io)
+        return 1
+    }
+    try stdout::print(
+        "${header.width}x${header.height} orientation ${header.orientation} frames ${header.frames} plays ${header.plays}\n",
+        io,
+    )
+    if args.len() < 3 {
+        return 0
+    }
+    if args[2].ends_with(".rgba") {
+        let frames: ?List<gfx::Frame> = gfx::decode_frames(file.bytes())
+        if frames == null {
+            return 1
+        }
+        var out = List<u8>.new()
+        for f in frames {
+            out->append(f.surface.bytes())
+            try stdout::print("${f.delay} ", io)
+        }
+        var writer = try fs::FileWriter.open(args[2], fs::IfExists.Truncate, io)
+        try writer->write(out, io)
+        return 0
+    }
+    let picture: ?gfx::Surface = gfx::decode(file.bytes())
+    if picture == null {
+        return 1
+    }
+    var writer = try fs::FileWriter.open(args[2], fs::IfExists.Truncate, io)
+    let parts: List<String> = pieces_of(args[2])
+    if args[2].ends_with(".jpg") && parts.len() > 2 {
+        let quality: ?u32 = u32.parse(parts[parts.len() - 2])
+        try writer->write(picture.encode_jpeg(quality ?? 92), io)
+        return 0
+    }
+    if args[2].ends_with(".webp") {
+        let webp: ?List<u8> = picture.encode_webp()
+        if webp == null {
+            return 1
+        }
+        try writer->write(webp, io)
+        return 0
+    }
+    try writer->write(picture.encode_png(), io)
+    return 0
+}
+
+fn pieces_of(name: String) List<String> {
+    var out = List<String>.new()
+    for p in name.split(".") {
+        out->push(p.clone())
+    }
+    return out
+}
+
+fn spoil(file: []u8, times: u32) {
+    var state: u64 = u64(file.len()) + 88172645463325252
+    for round in 0..<times {
+        var copy = List<u8>.new()
+        copy->append(file)
+        var changes: u64 = state % 6
+        for changes > 0 && copy.len() > 0 {
+            state ^= state << 13
+            state ^= state >> 7
+            state ^= state << 17
+            let at: usize = usize((state >> 8) % u64(copy.len()))
+            // Heads are short and matter most.
+            let head: usize = at % 64
+            match (state >> 3) % 4 {
+                0 => copy[at] = u8.wrap(state)
+                1 => copy[math::min(head, copy.len() - 1)] = u8.wrap(state)
+                2 => copy[at] = 0xFF
+                _ => copy[at] = 0
+            }
+            changes -= 1
+        }
+        if round % 5 == 0 {
+            copy->keep_first(usize((state >> 20) % u64(copy.len() + 1)))
+        }
+        state ^= state << 13
+        state ^= state >> 7
+        state ^= state << 17
+        let header: ?codec::Header = gfx::read_header(copy)
+        // Huge ones only cost time.
+        if header == null || u64(header.width) * u64(header.height) < (1 << 21) {
+            let frames: ?List<gfx::Frame> = gfx::decode_frames(copy)
+            if frames != null && frames.len() == 0 {
+                return
+            }
+        }
+    }
+}

@@ -1,0 +1,350 @@
+import jsvm
+import std::mem
+
+// `PerformanceObserver`: a task gives it what came since the last one.
+
+pub struct EntryObserver {
+    pub callback: jsvm::Value,
+    // One bit for each of `WATCHED`.
+    pub watches: u32 = 0,
+    // `observe({ entryTypes })` and `observe({ type })` don't mix.
+    pub takes_list: bool = false,
+    pub takes_one: bool = false,
+    // It hears once after each `observe` how many entries came too late to be kept.
+    pub is_fresh: bool = false,
+    pub queue: List<u32>,
+}
+
+pub const STEP_OBSERVED: u32 = 2011
+
+// All that Chromium names in `supportedEntryTypes`, in its order. Only those with a class ever
+// come.
+const WATCHED: [13]String = [
+    "element",
+    "event",
+    "first-input",
+    "largest-contentful-paint",
+    "layout-shift",
+    "long-animation-frame",
+    "longtask",
+    "mark",
+    "measure",
+    "navigation",
+    "paint",
+    "resource",
+    "visibility-state",
+]
+
+fn watch_bit(kind: String) u32 {
+    let at: ?usize = WATCHED.index_of(kind)
+    if at == null {
+        return 0
+    }
+    return 1 << u32(at)
+}
+
+pub fn (p: mut Page)->performance_observer_static_supported_entry_types(
+    vm: mut jsvm::Vm,
+) jsvm::Value {
+    let known: ?jsvm::Value = p.kept_single(SINGLE_ENTRY_TYPES)
+    if known != null {
+        return known
+    }
+    let list: jsvm::Value = vm->array([])
+    for i, name in WATCHED {
+        let text: jsvm::Value = vm->string(name)
+        vm->define(list, jsvm::Key.index(u32(i)), text, jsvm::PLAIN)
+    }
+    vm->close(list, true)
+    return p->keep_single(SINGLE_ENTRY_TYPES, list)
+}
+
+pub fn (p: mut Page)->new_performance_observer(callback: jsvm::Value) u32 {
+    return p.data.timeline.observers->add(
+        CLASS_PERFORMANCE_OBSERVER,
+        EntryObserver{ callback: callback, queue: List<u32>.new(), .. },
+    )
+}
+
+pub fn (p: mut Page)->wrap_performance_observer(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.data.timeline.observers->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_performance_observer(handle: u32) {
+    p.data.timeline.observers->remove(handle)
+}
+
+pub fn (p: mut Page)->performance_observer_observe(
+    vm: mut jsvm::Vm,
+    this: u32,
+    options: PerformanceObserverInit,
+    where: u32,
+) !jsvm::Thrown {
+    let kinds: ?List<String>
+    if options.entry_types.is_undefined() {
+        kinds = null
+    } else {
+        kinds = try p->text_list(mut vm, options.entry_types, where)
+    }
+    let kind: ?String = options.type.clone()
+    if kinds == null && kind == null {
+        return p->fail_type(
+            mut vm,
+            where,
+            "An observe() call must include either entryTypes or type arguments.",
+        )
+    }
+    if kinds != null && kind != null {
+        return p->fail_type(
+            mut vm,
+            where,
+            "An observe() call must not include both entryTypes and type arguments.",
+        )
+    }
+    if kinds != null {
+        if p.data.timeline.observers.at(this).takes_one {
+            return p->fail(
+                mut vm,
+                where,
+                "InvalidModificationError",
+                "This PerformanceObserver has performed observe({type:...}, therefore it cannot perform observe({entryTypes:...})",
+            )
+        }
+        var bits: u32 = 0
+        for name in kinds {
+            bits = bits | watch_bit(name)
+        }
+        if (bits & watch_bit("paint")) != 0 {
+            p->await_paint()
+        }
+        if bits != 0 {
+            let state: mut EntryObserver = mut p.data.timeline.observers->at(this)
+            state.takes_list = true
+            state.is_fresh = true
+            state.watches = bits
+        }
+        return
+    }
+    if p.data.timeline.observers.at(this).takes_list {
+        return p->fail(
+            mut vm,
+            where,
+            "InvalidModificationError",
+            "This observer has performed observe({entryTypes:...}, therefore it cannot perform observe({type:...})",
+        )
+    }
+    let name: String = own kind ?? ""
+    let bit: u32 = watch_bit(name)
+    if bit == 0 {
+        return
+    }
+    if name == "paint" {
+        p->await_paint()
+    }
+    let state: mut EntryObserver = mut p.data.timeline.observers->at(this)
+    state.takes_one = true
+    state.is_fresh = true
+    state.watches = state.watches | bit
+    if options.buffered ?? false {
+        p->give_earlier(this, name)
+    }
+}
+
+// `buffered`: what was noted before anybody observed comes too.
+fn (p: mut Page)->give_earlier(this: u32, kind: String) {
+    p->browser_entries()
+    var found = List<u32>.new()
+    for entry in [p.data.timeline.navigation, p.data.timeline.visibility] {
+        if p.fits_entry(entry, null, kind) {
+            found->push(entry)
+        }
+    }
+    for entry in p.data.timeline.kept {
+        if p.fits_entry(entry, null, kind) {
+            found->push(entry)
+        }
+    }
+    if found.len() == 0 {
+        return
+    }
+    p.data.timeline.observers->at(this).queue->append(own found)
+    p->deliver_soon()
+}
+
+fn (p: mut Page)->deliver_soon() {
+    if !p.data.timeline.delivers {
+        p.data.timeline.delivers = true
+        p->post(STEP_OBSERVED, 0, 0, jsvm::UNDEFINED)
+    }
+}
+
+// The entry goes into the list that scripts read, and to who waits for its type.
+fn (p: mut Page)->note_entry(entry: u32) {
+    p.data.timeline.kept->push(entry)
+    p->tell_watchers(entry)
+}
+
+fn (p: Page).is_observed(class: u32) bool {
+    let bit: u32 = watch_bit(entry_type(class))
+    for observer in p.data.timeline.observers.handles() {
+        if (p.data.timeline.observers.at(observer).watches & bit) != 0 {
+            return true
+        }
+    }
+    return false
+}
+
+// The entry of the navigation is whole when `load` is over: those hear of it who wait by then.
+fn (p: mut Page)->tell_of_navigation() {
+    if p.is_observed(CLASS_PERFORMANCE_NAVIGATION_TIMING) {
+        p->browser_entries()
+        p->tell_watchers(p.data.timeline.navigation)
+    }
+}
+
+fn (p: Page).is_queued(entry: u32) bool {
+    for observer in p.data.timeline.observers.handles() {
+        if p.data.timeline.observers.at(observer).queue.contains(entry) {
+            return true
+        }
+    }
+    return false
+}
+
+fn (p: mut Page)->tell_watchers(entry: u32) {
+    let bit: u32 = watch_bit(entry_type(p.data.timeline.entries.class(entry)))
+    var told = List<u32>.new()
+    for observer in p.data.timeline.observers.handles() {
+        if (p.data.timeline.observers.at(observer).watches & bit) != 0 {
+            told->push(observer)
+        }
+    }
+    for observer in told {
+        p.data.timeline.observers->at(observer).queue->push(entry)
+    }
+    if told.len() > 0 {
+        p->deliver_soon()
+    }
+}
+
+pub fn (p: mut Page)->performance_observer_disconnect(this: u32) {
+    let state: mut EntryObserver = mut p.data.timeline.observers->at(this)
+    state.watches = 0
+    state.takes_list = false
+    state.takes_one = false
+    state.queue = List<u32>.new()
+}
+
+pub fn (p: mut Page)->performance_observer_take_records(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    let queue: List<u32> = p->take_queue(this)
+    return p->entries_value(mut vm, queue)
+}
+
+fn (p: mut Page)->take_queue(this: u32) List<u32> {
+    let queue: List<u32> = mem::replace(
+        mut p.data.timeline.observers->at(this).queue,
+        List<u32>.new(),
+    )
+    return p.by_start(own queue)
+}
+
+fn (p: mut Page)->deliver_entries(vm: mut jsvm::Vm) {
+    p.data.timeline.delivers = false
+    var waiting = List<u32>.new()
+    for observer in p.data.timeline.observers.handles() {
+        if p.data.timeline.observers.at(observer).queue.len() > 0 {
+            waiting->push(observer)
+        }
+    }
+    for observer in waiting {
+        if !p.data.timeline.observers.holds(observer) {
+            continue
+        }
+        let queue: List<u32> = p->take_queue(observer)
+        if queue.len() == 0 {
+            continue
+        }
+        let callback: jsvm::Value = p.data.timeline.observers.at(observer).callback
+        let list: u32 = p.data.timeline.lists->add(CLASS_PERFORMANCE_OBSERVER_ENTRY_LIST, own queue)
+        let entries: jsvm::Value = p.data.timeline.lists->wrap(mut vm, p.realm, list)
+        let object: jsvm::Value = p.data.timeline.observers.object(observer)
+        let options: jsvm::Value = vm->object()
+        let state: mut EntryObserver = mut p.data.timeline.observers->at(observer)
+        if state.is_fresh {
+            state.is_fresh = false
+            var dropped: u32 = 0
+            // Of the others all are kept.
+            if (state.watches & watch_bit("resource")) != 0 {
+                dropped = p.data.timeline.dropped
+            }
+            let set: !jsvm::Thrown = vm->set_named(
+                mut p,
+                options,
+                "droppedEntriesCount",
+                jsvm::Value.number(f64(dropped)),
+            )
+            if set.error != null {
+                vm->take_exception()
+            }
+        }
+        let done: jsvm::Value!jsvm::Thrown = vm->call(
+            mut p,
+            callback,
+            object,
+            [entries, object, options],
+        )
+        if done.error != null {
+            p->report_thrown(mut vm, done.error)
+        }
+    }
+}
+
+pub fn (p: mut Page)->wrap_performance_observer_entry_list(
+    vm: mut jsvm::Vm,
+    handle: u32,
+) jsvm::Value {
+    return p.data.timeline.lists->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_performance_observer_entry_list(handle: u32) {
+    p.data.timeline.lists->remove(handle)
+}
+
+fn (p: mut Page)->list_entries(
+    vm: mut jsvm::Vm,
+    this: u32,
+    name: ?String,
+    kind: ?String,
+) jsvm::Value {
+    var found = List<u32>.new()
+    for entry in p.data.timeline.lists.at(this) {
+        if p.fits_entry(entry, name, kind) {
+            found->push(entry)
+        }
+    }
+    return p->entries_value(mut vm, found)
+}
+
+pub fn (p: mut Page)->performance_observer_entry_list_get_entries(
+    vm: mut jsvm::Vm,
+    this: u32,
+) jsvm::Value {
+    return p->list_entries(mut vm, this, null, null)
+}
+
+pub fn (p: mut Page)->performance_observer_entry_list_get_entries_by_type(
+    vm: mut jsvm::Vm,
+    this: u32,
+    kind: String,
+) jsvm::Value {
+    return p->list_entries(mut vm, this, null, kind)
+}
+
+pub fn (p: mut Page)->performance_observer_entry_list_get_entries_by_name(
+    vm: mut jsvm::Vm,
+    this: u32,
+    name: String,
+    kind: ?String,
+) jsvm::Value {
+    return p->list_entries(mut vm, this, name, kind)
+}

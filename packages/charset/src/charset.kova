@@ -1,0 +1,579 @@
+// The encodings of the Encoding Standard and their decoders, as `TextDecoder` and the parsers of
+// documents, styles and scripts need them. What each byte means comes from Chromium itself, see
+// tools/tables.py.
+
+import std
+import std::ascii
+
+// An encoding, by its place in `NAMES`.
+pub type Encoding = u8
+
+pub const UTF_8: u8 = 0
+
+pub const UTF_16LE: u8 = 1
+
+pub const UTF_16BE: u8 = 2
+
+// What a page that doesn't say is read as.
+pub const WINDOWS_1252: u8 = 30
+
+// Stands for encodings that browsers don't read any more, because pages were attacked with them:
+// whatever the bytes are, the text is one U+FFFD.
+pub const REPLACEMENT: u8 = 255
+
+const REPLACED: [6]String = [
+    "csiso2022kr",
+    "hz-gb-2312",
+    "iso-2022-cn",
+    "iso-2022-cn-ext",
+    "iso-2022-kr",
+    "replacement",
+]
+
+const X_USER_DEFINED: u8 = 3
+
+const ISO_2022_JP: u8 = 4
+
+const EUC_JP: u8 = 5
+
+const SHIFT_JIS: u8 = 6
+
+const EUC_KR: u8 = 7
+
+const BIG_5: u8 = 8
+
+const GBK: u8 = 9
+
+const GB_18030: u8 = 10
+
+const FIRST_SINGLE: u8 = 11
+
+pub enum CharsetError implements std::Error, std::Equality {
+    // Bytes that mean nothing, for a decoder that is fatal.
+    Invalid,
+}
+
+// The encoding a label names, in any case and with spaces around it.
+pub fn find(label: String) ?Encoding {
+    var wanted = ""
+    for b in label.bytes() {
+        if b >= 'A' && b <= 'Z' {
+            wanted->push(b + 32)
+        } else {
+            wanted->push(b)
+        }
+    }
+    // Only these are spaces here: a label with a vertical tab or a no-break space names nothing.
+    let spaces: String = "\t\n\u{c}\r "
+    var first: usize = 0
+    for first < wanted.len() && spaces.bytes().contains(wanted.bytes()[first]) {
+        first += 1
+    }
+    var end: usize = wanted.len()
+    for end > first && spaces.bytes().contains(wanted.bytes()[end - 1]) {
+        end -= 1
+    }
+    for i, known in LABELS {
+        if known == wanted[first..<end] {
+            return LABEL_ENCODINGS[i]
+        }
+    }
+    if REPLACED.contains(wanted[first..<end]) {
+        return REPLACEMENT
+    }
+    return null
+}
+
+// The name in lower case, as `TextDecoder.encoding` says it.
+pub fn name(encoding: Encoding) String {
+    if encoding == REPLACEMENT {
+        return "replacement"
+    }
+    return NAMES[usize(encoding)].clone()
+}
+
+// The name as the standard writes it, which `document.characterSet` gives.
+pub fn document_name(encoding: Encoding) String {
+    if encoding == REPLACEMENT {
+        return name(encoding)
+    }
+    let known: String = NAMES[usize(encoding)].clone()
+    if known.starts_with("windows-") || known.starts_with("x-") {
+        return known
+    }
+    match known {
+        "macintosh", "gb18030" => return known
+        "big5" => return "Big5"
+        "shift_jis" => return "Shift_JIS"
+        _ => return ascii::upper(known)
+    }
+}
+
+// The encoding that a byte order mark at the start tells.
+pub fn sniff(bytes: []u8) ?Encoding {
+    if bytes.starts_with([0xEF, 0xBB, 0xBF]) {
+        return UTF_8
+    }
+    if bytes.starts_with([0xFE, 0xFF]) {
+        return UTF_16BE
+    }
+    if bytes.starts_with([0xFF, 0xFE]) {
+        return UTF_16LE
+    }
+    return null
+}
+
+// All of `bytes` as UTF-8, without a byte order mark; what means nothing is U+FFFD.
+pub fn decode(encoding: Encoding, bytes: []u8) String {
+    var d: Decoder = Decoder.new(encoding, false, false)
+    let text: String!CharsetError = d->decode(bytes, false)
+    if text.error != null {
+        panic("a decoder that forgives failed")
+    }
+    return text
+}
+
+// Decodes in pieces.
+pub struct Decoder {
+    pub encoding: Encoding,
+    pub fatal: bool,
+    pub ignore_bom: bool,
+    // The bytes of a character that isn't whole yet.
+    waiting: List<u8> = List<u8>.new(),
+    // Whether anything came out since the start, after which U+FEFF is a character.
+    begun: bool = false,
+    // Of EUC-JP: the next pair is of JIS X 0212.
+    second_set: bool = false,
+    jis: JisState = JisState{ .. },
+}
+
+pub fn Decoder.new(encoding: Encoding, fatal: bool, ignore_bom: bool) Decoder {
+    return Decoder{ encoding: encoding, fatal: fatal, ignore_bom: ignore_bom, .. }
+}
+
+// What the next bytes are.
+struct Step {
+    used: usize,
+    point: u32,
+}
+
+// Not a code point: bytes that mean nothing.
+const WRONG: u32 = 0x110000
+
+// More bytes are needed.
+const MORE: u32 = 0x110001
+
+// From here on, the pairs of Big5: two code points for one character.
+const PAIRS: u32 = 0x110010
+
+// Decodes `bytes` after those of the calls before. `stream`: more will come.
+pub fn (d: mut Decoder)->decode(bytes: []u8, stream: bool) String!CharsetError {
+    if d.encoding == ISO_2022_JP {
+        return try d->decode_jis(bytes, stream)
+    }
+    if d.encoding == REPLACEMENT {
+        return try d->replace(bytes, stream)
+    }
+    var out = ""
+    var all: List<u8> = List<u8>.new()
+    if d.waiting.len() > 0 {
+        all->append(d.waiting.clone())
+        all->append(bytes.clone())
+        d.waiting->clear()
+    }
+    let rest: []u8
+    if all.len() > 0 {
+        rest = all
+    } else {
+        rest = bytes
+    }
+    var at: usize = 0
+    out->reserve(rest.len())
+    for at < rest.len() {
+        if d.encoding == UTF_8 {
+            // Runs of ASCII are the most of most texts.
+            let from: usize = at
+            for at < rest.len() && rest[at] < 0x80 {
+                at += 1
+            }
+            if at > from {
+                out->append(String.over(rest[from..<at]))
+                d.begun = true
+                continue
+            }
+        }
+        let step: Step = d->step(rest[at..])
+        if step.point == MORE {
+            if stream {
+                d.waiting = rest[at..].clone()
+                break
+            }
+            at = rest.len()
+            if d.fatal {
+                d->reset()
+                return CharsetError.Invalid
+            }
+            push_point(mut out, 0xFFFD)
+            continue
+        }
+        at += step.used
+        if step.point == WRONG {
+            if d.fatal {
+                d->reset()
+                return CharsetError.Invalid
+            }
+            push_point(mut out, 0xFFFD)
+        } else if step.point < WRONG {
+            if step.point == 0xFEFF && !d.begun && !d.ignore_bom && d.encoding <= UTF_16BE {
+                d.begun = true
+                continue
+            }
+            push_point(mut out, step.point)
+        } else if step.point >= PAIRS {
+            push_point(mut out, BIG5_PAIR_BASES[usize(step.point - PAIRS)])
+            push_point(mut out, BIG5_PAIR_MARKS[usize(step.point - PAIRS)])
+        }
+        d.begun = true
+    }
+    if !stream {
+        d->reset()
+    }
+    return out
+}
+
+fn (d: mut Decoder)->replace(bytes: []u8, stream: bool) String!CharsetError {
+    let says: bool = bytes.len() > 0 && !d.begun
+    d.begun = stream && (d.begun || says)
+    if !says {
+        return ""
+    }
+    if d.fatal {
+        return CharsetError.Invalid
+    }
+    return "\u{FFFD}"
+}
+
+fn (d: mut Decoder)->reset() {
+    d.waiting->clear()
+    d.begun = false
+    d.second_set = false
+    d.jis = JisState{ .. }
+}
+
+const BIG5_PAIR_BASES: [4]u32 = [0xCA, 0xCA, 0xEA, 0xEA]
+
+const BIG5_PAIR_MARKS: [4]u32 = [0x304, 0x30C, 0x304, 0x30C]
+
+pub fn push_point(out: mut String, point: u32) {
+    if point < 0x80 {
+        out->push(u8(point))
+    } else if point < 0x800 {
+        out->push(u8(0xC0 | (point >> 6)))
+        out->push(u8(0x80 | (point & 63)))
+    } else if point < 0x10000 {
+        out->push(u8(0xE0 | (point >> 12)))
+        out->push(u8(0x80 | ((point >> 6) & 63)))
+        out->push(u8(0x80 | (point & 63)))
+    } else {
+        out->push(u8(0xF0 | (point >> 18)))
+        out->push(u8(0x80 | ((point >> 12) & 63)))
+        out->push(u8(0x80 | ((point >> 6) & 63)))
+        out->push(u8(0x80 | (point & 63)))
+    }
+}
+
+// ---- one character ----------------------------------------------------------------------------------
+
+fn (d: mut Decoder)->step(rest: []u8) Step {
+    let b: u8 = rest[0]
+    match d.encoding {
+        UTF_8 => return utf8_step(rest)
+        UTF_16LE => return utf16_step(rest, 1)
+        UTF_16BE => return utf16_step(rest, 0)
+        _ => {}
+    }
+    if b < 0x80 {
+        return Step{ used: 1, point: u32(b) }
+    }
+    match d.encoding {
+        X_USER_DEFINED => return Step{ used: 1, point: 0xF700 + u32(b) }
+        EUC_JP => return d->euc_jp_step(rest)
+        SHIFT_JIS => return shift_jis_step(rest)
+        EUC_KR => {
+            if b == 0x80 || b == 0xFF {
+                return Step{ used: 1, point: WRONG }
+            }
+            if rest.len() < 2 {
+                return Step{ used: 0, point: MORE }
+            }
+            let t: u8 = rest[1]
+            if t < 0x41 || t == 0xFF {
+                return wrong_pair(t)
+            }
+            return pair(KOREAN, usize(b - 0x81) * 190 + usize(t - 0x41), t)
+        }
+        BIG_5 => return big5_step(rest)
+        GBK, GB_18030 => return gb18030_step(rest)
+        _ => {
+            let point = u32(SINGLE[usize(d.encoding - FIRST_SINGLE) * 128 + usize(b - 0x80)])
+            if point == 0 {
+                return Step{ used: 1, point: WRONG }
+            }
+            return Step{ used: 1, point: point }
+        }
+    }
+}
+
+// Two bytes that don't belong together. An ASCII byte behind a lead byte counts again on its own.
+fn wrong_pair(trail: u8) Step {
+    return Step{ used: 1 + usize(trail >= 0x80), point: WRONG }
+}
+
+fn pair(table: []u16, pointer: usize, trail: u8) Step {
+    if pointer >= table.len() || table[pointer] == 0 {
+        return wrong_pair(trail)
+    }
+    return Step{ used: 2, point: u32(table[pointer]) }
+}
+
+fn utf8_step(rest: []u8) Step {
+    let b: u8 = rest[0]
+    let need: usize
+    var point: u32 = 0
+    var low: u8 = 0x80
+    var high: u8 = 0xBF
+    if b < 0x80 {
+        return Step{ used: 1, point: u32(b) }
+    } else if b >= 0xC2 && b <= 0xDF {
+        need = 1
+        point = u32(b & 0x1F)
+    } else if b >= 0xE0 && b <= 0xEF {
+        need = 2
+        point = u32(b & 0x0F)
+        if b == 0xE0 {
+            low = 0xA0
+        }
+        if b == 0xED {
+            high = 0x9F
+        }
+    } else if b >= 0xF0 && b <= 0xF4 {
+        need = 3
+        point = u32(b & 0x07)
+        if b == 0xF0 {
+            low = 0x90
+        }
+        if b == 0xF4 {
+            high = 0x8F
+        }
+    } else {
+        return Step{ used: 1, point: WRONG }
+    }
+    for i in 1..=need {
+        if i >= rest.len() {
+            return Step{ used: 0, point: MORE }
+        }
+        if rest[i] < low || rest[i] > high {
+            return Step{ used: i, point: WRONG }
+        }
+        low = 0x80
+        high = 0xBF
+        point = (point << 6) | u32(rest[i] & 0x3F)
+    }
+    return Step{ used: need + 1, point: point }
+}
+
+// `high` is the place of the upper byte of a unit.
+fn utf16_step(rest: []u8, high: usize) Step {
+    if rest.len() < 2 {
+        return Step{ used: 0, point: MORE }
+    }
+    let unit: u32 = (u32(rest[high]) << 8) | u32(rest[1 - high])
+    if unit < 0xD800 || unit > 0xDFFF {
+        return Step{ used: 2, point: unit }
+    }
+    if unit >= 0xDC00 {
+        return Step{ used: 2, point: WRONG }
+    }
+    if rest.len() < 4 {
+        return Step{ used: 0, point: MORE }
+    }
+    let second: u32 = (u32(rest[2 + high]) << 8) | u32(rest[3 - high])
+    if second < 0xDC00 || second > 0xDFFF {
+        return Step{ used: 2, point: WRONG }
+    }
+    return Step{ used: 4, point: 0x10000 + ((unit - 0xD800) << 10) + (second - 0xDC00) }
+}
+
+// Chromium reads the second byte again when it can begin a character.
+fn big5_wrong(trail: u8) Step {
+    return Step{ used: 1 + usize(trail == 0xFF || (trail >= 0x80 && trail <= 0x86)), point: WRONG }
+}
+
+fn big5_step(rest: []u8) Step {
+    let b: u8 = rest[0]
+    if b == 0x80 || b == 0xFF {
+        return Step{ used: 1, point: WRONG }
+    }
+    if rest.len() < 2 {
+        return Step{ used: 0, point: MORE }
+    }
+    let t: u8 = rest[1]
+    let cell: usize
+    if t >= 0x40 && t <= 0x7E {
+        cell = usize(t) - 0x40
+    } else if t >= 0xA1 && t <= 0xFE {
+        cell = usize(t) - 0x62
+    } else {
+        return big5_wrong(t)
+    }
+    let pointer: usize = usize(b - 0x81) * 157 + cell
+    if pointer >= BIG5.len() || BIG5[pointer] == 0 {
+        return big5_wrong(t)
+    }
+    let point: u32 = BIG5[pointer]
+    if point <= 4 {
+        return Step{ used: 2, point: PAIRS + point - 1 }
+    }
+    return Step{ used: 2, point: point }
+}
+
+fn gb18030_step(rest: []u8) Step {
+    let b: u8 = rest[0]
+    if b == 0x80 {
+        return Step{ used: 1, point: 0x20AC }
+    }
+    if b == 0xFF {
+        return Step{ used: 1, point: WRONG }
+    }
+    if rest.len() < 2 {
+        return Step{ used: 0, point: MORE }
+    }
+    let t: u8 = rest[1]
+    if t >= 0x30 && t <= 0x39 {
+        return gb18030_long(rest)
+    }
+    let cell: usize
+    if t >= 0x40 && t <= 0x7E {
+        cell = usize(t) - 0x40
+    } else if t >= 0x80 && t <= 0xFE {
+        cell = usize(t) - 0x41
+    } else {
+        return wrong_pair(t)
+    }
+    return pair(CHINESE, usize(b - 0x81) * 190 + cell, t)
+}
+
+fn gb18030_long(rest: []u8) Step {
+    if rest.len() < 3 {
+        return Step{ used: 0, point: MORE }
+    }
+    if rest[2] < 0x81 || rest[2] > 0xFE {
+        return Step{ used: 1, point: WRONG }
+    }
+    if rest.len() < 4 {
+        return Step{ used: 0, point: MORE }
+    }
+    if rest[3] < 0x30 || rest[3] > 0x39 {
+        return Step{ used: 1, point: WRONG }
+    }
+    let pointer: u32 = (
+        (u32(rest[0]) - 0x81) * 12600
+        + (u32(rest[1]) - 0x30) * 1260
+        + (u32(rest[2]) - 0x81) * 10
+        + u32(rest[3])
+        - 0x30
+    )
+    if pointer >= 189000 && pointer <= 1237575 {
+        return Step{ used: 4, point: pointer - 189000 + 0x10000 }
+    }
+    if pointer >= 39420 {
+        return Step{ used: 4, point: WRONG }
+    }
+    var low: usize = 0
+    var high: usize = RANGE_POINTERS.len()
+    for low + 1 < high {
+        let middle: usize = (low + high) / 2
+        if u32(RANGE_POINTERS[middle]) <= pointer {
+            low = middle
+        } else {
+            high = middle
+        }
+    }
+    return Step{ used: 4, point: u32(RANGE_POINTS[low]) + pointer - u32(RANGE_POINTERS[low]) }
+}
+
+fn (d: mut Decoder)->euc_jp_step(rest: []u8) Step {
+    let b: u8 = rest[0]
+    if b != 0x8E && b != 0x8F && (b < 0xA1 || b == 0xFF) {
+        return Step{ used: 1, point: WRONG }
+    }
+    if rest.len() < 2 {
+        return Step{ used: 0, point: MORE }
+    }
+    let t: u8 = rest[1]
+    if b == 0x8E {
+        if t >= 0xA1 && t <= 0xDF {
+            return Step{ used: 2, point: 0xFF61 - 0xA1 + u32(t) }
+        }
+        return wrong_pair(t)
+    }
+    if t < 0xA1 || t == 0xFF {
+        return wrong_pair(t)
+    }
+    if b != 0x8F {
+        return d->euc_jp_pair(b, t)
+    }
+    if rest.len() < 3 {
+        return Step{ used: 0, point: MORE }
+    }
+    d.second_set = true
+    let u: u8 = rest[2]
+    var step: Step = wrong_pair(u)
+    if u >= 0xA1 && u != 0xFF {
+        step = d->euc_jp_pair(t, u)
+    }
+    return Step{ used: step.used + 1, point: step.point }
+}
+
+// After a broken character of JIS X 0212 the next pair is looked up there as well, as Chromium
+// does.
+fn (d: mut Decoder)->euc_jp_pair(lead: u8, trail: u8) Step {
+    let pointer: usize = usize(lead - 0xA1) * 94 + usize(trail - 0xA1)
+    if d.second_set {
+        d.second_set = false
+        return pair(JIS_0212, pointer, trail)
+    }
+    return pair(JIS_0208, pointer, trail)
+}
+
+fn shift_jis_step(rest: []u8) Step {
+    let b: u8 = rest[0]
+    if b == 0x80 {
+        return Step{ used: 1, point: 0x80 }
+    }
+    if b >= 0xA1 && b <= 0xDF {
+        return Step{ used: 1, point: 0xFF61 - 0xA1 + u32(b) }
+    }
+    if b == 0xA0 || b > 0xFC {
+        return Step{ used: 1, point: WRONG }
+    }
+    if rest.len() < 2 {
+        return Step{ used: 0, point: MORE }
+    }
+    let t: u8 = rest[1]
+    let cell: usize
+    if t >= 0x40 && t <= 0x7E {
+        cell = usize(t) - 0x40
+    } else if t >= 0x80 && t <= 0xFC {
+        cell = usize(t) - 0x41
+    } else {
+        return wrong_pair(t)
+    }
+    let row: usize
+    if b < 0xA0 {
+        row = usize(b) - 0x81
+    } else {
+        row = usize(b) - 0xC1
+    }
+    return pair(JIS_0208, row * 188 + cell, t)
+}

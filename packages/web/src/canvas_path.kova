@@ -1,0 +1,506 @@
+import gfx::raster
+import jsvm
+import std::math
+import text::number
+
+// Paths: `Path2D` and the current path of a context, which have the same methods.
+
+pub fn (p: mut Page)->wrap_path2_d(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.graphics.canvas.paths->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_path2_d(handle: u32) {
+    p.graphics.canvas.paths->remove(handle)
+}
+
+// `new Path2D()`, of another path, or of SVG path data.
+pub fn (p: mut Page)->new_path2_d(
+    vm: mut jsvm::Vm,
+    path: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    var made = raster::Path.new()
+    if !path.is_undefined() {
+        let other: u32 = p.handle_of(vm, path, CLASS_PATH2_D, CLASS_PATH2_D)
+        if other != 0 {
+            made = p.graphics.canvas.paths.at(other).clone()
+        } else {
+            read_path_data(try p->value_text(mut vm, path, where), mut made)
+        }
+    }
+    return p.graphics.canvas.paths->add(CLASS_PATH2_D, own made)
+}
+
+pub fn (p: mut Page)->path2_d_add_path(
+    vm: mut jsvm::Vm,
+    this: u32,
+    path: u32,
+    transform: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    let m: FlatMatrix = (try p->read_flat_matrix(mut vm, transform, where)).to_flat()
+    if !m.is_finite() {
+        return
+    }
+    let other: raster::Path = p.graphics.canvas.paths.at(path).clone()
+    p.graphics.canvas.paths->at(this)->add_path(other, m.to_raster())
+}
+
+// ---- which path a method means --------------------------------------------------------------------------------------
+
+// The path of a context, moved to where its matrix is now. Without an inverse a matrix has no
+// coordinates to say a point in: the path stays in px of the canvas then.
+pub fn (p: mut Page)->path_to_extend(this: u32) mut raster::Path in p {
+    let context: mut CanvasContext = mut p.graphics.canvas.contexts->at(this)
+    let now: FlatMatrix = context.state.path_space()
+    if context.path_matrix != now {
+        if !context.path.is_empty() {
+            let m: FlatMatrix = now.inverse() * context.path_matrix
+            context.path = context.path.mapped(m.to_raster())
+        }
+        context.path_matrix = now
+    }
+    return context.path
+}
+
+fn (s: CanvasState).path_space() FlatMatrix {
+    if s.matrix.has_inverse() {
+        return s.matrix
+    }
+    return FlatMatrix{ .. }
+}
+
+// A point as the path takes it.
+fn (p: Page).path_point(this: u32, x: f64, y: f64) FlatPoint {
+    let m: FlatMatrix = p.canvas_state(this).matrix
+    if m.has_inverse() {
+        return FlatPoint{ x: x, y: y }
+    }
+    return m.apply(FlatPoint{ x: x, y: y })
+}
+
+// A coordinate as f32, clamped.
+fn clamped_float(x: f64) f32 {
+    return f32(math::clamp(x, -f64(MOST_FLOAT), f64(MOST_FLOAT)))
+}
+
+fn all_finite(numbers: []f64) bool {
+    for x in numbers {
+        if !math::is_finite(x) {
+            return false
+        }
+    }
+    return true
+}
+
+// ---- lines and curves -------------------------------------------------------------------------------------------------
+
+fn extend_move(path: mut raster::Path, at: FlatPoint) {
+    path->move_to(clamped_float(at.x), clamped_float(at.y))
+}
+
+fn extend_line(path: mut raster::Path, at: FlatPoint) {
+    path->line_to(clamped_float(at.x), clamped_float(at.y))
+}
+
+pub fn (p: mut Page)->canvas_path_close_path(this: u32) {
+    let path: mut raster::Path = mut p->path_to_extend(this)
+    path->close()
+}
+
+pub fn (p: mut Page)->path2_d_close_path(this: u32) {
+    p.graphics.canvas.paths->at(this)->close()
+}
+
+pub fn (p: mut Page)->canvas_path_move_to(this: u32, x: f64, y: f64) {
+    if all_finite([x, y]) {
+        let at: FlatPoint = p.path_point(this, x, y)
+        let path: mut raster::Path = mut p->path_to_extend(this)
+        extend_move(mut path, at)
+    }
+}
+
+pub fn (p: mut Page)->path2_d_move_to(this: u32, x: f64, y: f64) {
+    if all_finite([x, y]) {
+        let path: mut raster::Path = mut p.graphics.canvas.paths->at(this)
+        extend_move(mut path, FlatPoint{ x: x, y: y })
+    }
+}
+
+pub fn (p: mut Page)->canvas_path_line_to(this: u32, x: f64, y: f64) {
+    if all_finite([x, y]) {
+        let at: FlatPoint = p.path_point(this, x, y)
+        let path: mut raster::Path = mut p->path_to_extend(this)
+        extend_line(mut path, at)
+    }
+}
+
+pub fn (p: mut Page)->path2_d_line_to(this: u32, x: f64, y: f64) {
+    if all_finite([x, y]) {
+        let path: mut raster::Path = mut p.graphics.canvas.paths->at(this)
+        extend_line(mut path, FlatPoint{ x: x, y: y })
+    }
+}
+
+pub fn (p: mut Page)->canvas_path_quadratic_curve_to(this: u32, x1: f64, y1: f64, x: f64, y: f64) {
+    if all_finite([x1, y1, x, y]) {
+        let a: FlatPoint = p.path_point(this, x1, y1)
+        let b: FlatPoint = p.path_point(this, x, y)
+        let path: mut raster::Path = mut p->path_to_extend(this)
+        path->quad_to(
+            clamped_float(a.x),
+            clamped_float(a.y),
+            clamped_float(b.x),
+            clamped_float(b.y),
+        )
+    }
+}
+
+pub fn (p: mut Page)->path2_d_quadratic_curve_to(this: u32, x1: f64, y1: f64, x: f64, y: f64) {
+    if all_finite([x1, y1, x, y]) {
+        p.graphics.canvas.paths->at(this)->quad_to(
+            clamped_float(x1),
+            clamped_float(y1),
+            clamped_float(x),
+            clamped_float(y),
+        )
+    }
+}
+
+pub fn (p: mut Page)->canvas_path_bezier_curve_to(
+    this: u32,
+    x1: f64,
+    y1: f64,
+    x2: f64,
+    y2: f64,
+    x: f64,
+    y: f64,
+) {
+    if all_finite([x1, y1, x2, y2, x, y]) {
+        let a: FlatPoint = p.path_point(this, x1, y1)
+        let b: FlatPoint = p.path_point(this, x2, y2)
+        let c: FlatPoint = p.path_point(this, x, y)
+        let path: mut raster::Path = mut p->path_to_extend(this)
+        path->cubic_to(
+            clamped_float(a.x),
+            clamped_float(a.y),
+            clamped_float(b.x),
+            clamped_float(b.y),
+            clamped_float(c.x),
+            clamped_float(c.y),
+        )
+    }
+}
+
+pub fn (p: mut Page)->path2_d_bezier_curve_to(
+    this: u32,
+    x1: f64,
+    y1: f64,
+    x2: f64,
+    y2: f64,
+    x: f64,
+    y: f64,
+) {
+    if all_finite([x1, y1, x2, y2, x, y]) {
+        let path: mut raster::Path = mut p.graphics.canvas.paths->at(this)
+        path->cubic_to(
+            clamped_float(x1),
+            clamped_float(y1),
+            clamped_float(x2),
+            clamped_float(y2),
+            clamped_float(x),
+            clamped_float(y),
+        )
+    }
+}
+
+pub fn (p: mut Page)->canvas_path_rect(this: u32, x: f64, y: f64, width: f64, height: f64) {
+    if !all_finite([x, y, width, height]) {
+        return
+    }
+    let m: FlatMatrix = p.canvas_state(this).matrix
+    let path: mut raster::Path = mut p->path_to_extend(this)
+    if m.has_inverse() {
+        extend_rect(mut path, x, y, width, height)
+        return
+    }
+    var piece = raster::Path.new()
+    extend_rect(mut piece, x, y, width, height)
+    path->add_path(piece, m.to_raster())
+}
+
+pub fn (p: mut Page)->path2_d_rect(this: u32, x: f64, y: f64, width: f64, height: f64) {
+    if all_finite([x, y, width, height]) {
+        let path: mut raster::Path = mut p.graphics.canvas.paths->at(this)
+        extend_rect(mut path, x, y, width, height)
+    }
+}
+
+// ---- arcs ---------------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->fail_radius(
+    vm: mut jsvm::Vm,
+    what: String,
+    radius: f64,
+    where: u32,
+) jsvm::Thrown {
+    return p->fail(
+        mut vm,
+        where,
+        "IndexSizeError",
+        "The ${what} provided (${number::to_text(radius)}) is negative.",
+    )
+}
+
+pub fn (p: mut Page)->canvas_path_arc_to(
+    vm: mut jsvm::Vm,
+    this: u32,
+    x1: f64,
+    y1: f64,
+    x2: f64,
+    y2: f64,
+    radius: f64,
+    where: u32,
+) !jsvm::Thrown {
+    if !all_finite([x1, y1, x2, y2, radius]) {
+        return
+    }
+    if radius < 0.0 {
+        return p->fail_radius(mut vm, "radius", radius, where)
+    }
+    let path: mut raster::Path = mut p->path_to_extend(this)
+    extend_corner(mut path, x1, y1, x2, y2, radius)
+}
+
+pub fn (p: mut Page)->path2_d_arc_to(
+    vm: mut jsvm::Vm,
+    this: u32,
+    x1: f64,
+    y1: f64,
+    x2: f64,
+    y2: f64,
+    radius: f64,
+    where: u32,
+) !jsvm::Thrown {
+    if !all_finite([x1, y1, x2, y2, radius]) {
+        return
+    }
+    if radius < 0.0 {
+        return p->fail_radius(mut vm, "radius", radius, where)
+    }
+    let path: mut raster::Path = mut p.graphics.canvas.paths->at(this)
+    extend_corner(mut path, x1, y1, x2, y2, radius)
+}
+
+pub fn (p: mut Page)->canvas_path_arc(
+    vm: mut jsvm::Vm,
+    this: u32,
+    x: f64,
+    y: f64,
+    radius: f64,
+    start: f64,
+    end: f64,
+    backwards: bool,
+    where: u32,
+) !jsvm::Thrown {
+    if !all_finite([x, y, radius, start, end]) {
+        return
+    }
+    if radius < 0.0 {
+        return p->fail_radius(mut vm, "radius", radius, where)
+    }
+    let path: mut raster::Path = mut p->path_to_extend(this)
+    extend_ellipse(mut path, x, y, radius, radius, 0.0, start, end, backwards)
+}
+
+pub fn (p: mut Page)->path2_d_arc(
+    vm: mut jsvm::Vm,
+    this: u32,
+    x: f64,
+    y: f64,
+    radius: f64,
+    start: f64,
+    end: f64,
+    backwards: bool,
+    where: u32,
+) !jsvm::Thrown {
+    if !all_finite([x, y, radius, start, end]) {
+        return
+    }
+    if radius < 0.0 {
+        return p->fail_radius(mut vm, "radius", radius, where)
+    }
+    let path: mut raster::Path = mut p.graphics.canvas.paths->at(this)
+    extend_ellipse(mut path, x, y, radius, radius, 0.0, start, end, backwards)
+}
+
+fn (p: mut Page)->check_radii(
+    vm: mut jsvm::Vm,
+    radius_x: f64,
+    radius_y: f64,
+    where: u32,
+) !jsvm::Thrown {
+    if radius_x < 0.0 {
+        return p->fail_radius(mut vm, "major-axis radius", radius_x, where)
+    }
+    if radius_y < 0.0 {
+        return p->fail_radius(mut vm, "minor-axis radius", radius_y, where)
+    }
+}
+
+pub fn (p: mut Page)->canvas_path_ellipse(
+    vm: mut jsvm::Vm,
+    this: u32,
+    x: f64,
+    y: f64,
+    radius_x: f64,
+    radius_y: f64,
+    rotation: f64,
+    start: f64,
+    end: f64,
+    backwards: bool,
+    where: u32,
+) !jsvm::Thrown {
+    if !all_finite([x, y, radius_x, radius_y, rotation, start, end]) {
+        return
+    }
+    try p->check_radii(mut vm, radius_x, radius_y, where)
+    let path: mut raster::Path = mut p->path_to_extend(this)
+    extend_ellipse(mut path, x, y, radius_x, radius_y, rotation, start, end, backwards)
+}
+
+pub fn (p: mut Page)->path2_d_ellipse(
+    vm: mut jsvm::Vm,
+    this: u32,
+    x: f64,
+    y: f64,
+    radius_x: f64,
+    radius_y: f64,
+    rotation: f64,
+    start: f64,
+    end: f64,
+    backwards: bool,
+    where: u32,
+) !jsvm::Thrown {
+    if !all_finite([x, y, radius_x, radius_y, rotation, start, end]) {
+        return
+    }
+    try p->check_radii(mut vm, radius_x, radius_y, where)
+    let path: mut raster::Path = mut p.graphics.canvas.paths->at(this)
+    extend_ellipse(mut path, x, y, radius_x, radius_y, rotation, start, end, backwards)
+}
+
+// ---- round rectangles -----------------------------------------------------------------------------------------------------
+
+// One radius: a number, or the x and y of a `DOMPointInit`. Null when it isn't finite.
+fn (p: mut Page)->read_radius(
+    vm: mut jsvm::Vm,
+    value: jsvm::Value,
+    where: u32,
+) ?FlatPoint!jsvm::Thrown {
+    if !value.is_object() {
+        let radius: f64 = try vm->to_number(mut p, value)
+        if !math::is_finite(radius) {
+            return null
+        }
+        if radius < 0.0 {
+            return vm->throw_range(
+                "${place_text(where)}: Radius value ${number::to_text(radius)} is negative.",
+            )
+        }
+        return FlatPoint{ x: radius, y: radius }
+    }
+    let point: DomPointInit = try p->read_dom_point_init(mut vm, value, where)
+    if !all_finite([point.x, point.y]) {
+        return null
+    }
+    if point.x < 0.0 {
+        return vm->throw_range(
+            "${place_text(where)}: X-radius value ${number::to_text(point.x)} is negative.",
+        )
+    }
+    if point.y < 0.0 {
+        return vm->throw_range(
+            "${place_text(where)}: Y-radius value ${number::to_text(point.y)} is negative.",
+        )
+    }
+    return FlatPoint{ x: point.x, y: point.y }
+}
+
+// The four radii that one to four values stand for; null when nothing is drawn.
+fn (p: mut Page)->read_radii(
+    vm: mut jsvm::Vm,
+    radii: jsvm::Value,
+    where: u32,
+) ?[4]FlatPoint!jsvm::Thrown {
+    var values = List<jsvm::Value>.new()
+    if radii.is_undefined() {
+        values->push(jsvm::Value.int(0))
+    } else if radii.is_object() && !(try p->is_not_iterable(mut vm, radii)) {
+        values = try p->value_list(mut vm, radii, where)
+    } else {
+        values->push(radii)
+    }
+    let count: usize = values.len()
+    if count == 0 || count > 4 {
+        return vm->throw_range(
+            "${place_text(where)}: ${count} radii provided. Between one and four radii are necessary.",
+        )
+    }
+    var read = List<FlatPoint>.new()
+    for value in values {
+        let one: ?FlatPoint = try p->read_radius(mut vm, value, where)
+        if one == null {
+            return null
+        }
+        read->push(one)
+    }
+    let a: FlatPoint = read[0]
+    match count {
+        1 => return [a, a, a, a]
+        2 => return [a, read[1], a, read[1]]
+        3 => return [a, read[1], read[2], read[1]]
+        _ => return [a, read[1], read[2], read[3]]
+    }
+}
+
+fn (p: mut Page)->is_not_iterable(vm: mut jsvm::Vm, value: jsvm::Value) bool!jsvm::Thrown {
+    let way: jsvm::Value = try vm->get(mut p, value, jsvm::Key.atom(jsvm::SYM_ITERATOR))
+    return way.is_nullish()
+}
+
+pub fn (p: mut Page)->canvas_path_round_rect(
+    vm: mut jsvm::Vm,
+    this: u32,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    radii: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    let read: ?[4]FlatPoint = try p->read_radii(mut vm, radii, where)
+    if read == null || !all_finite([x, y, width, height]) {
+        return
+    }
+    let path: mut raster::Path = mut p->path_to_extend(this)
+    extend_round_rect(mut path, x, y, width, height, read)
+}
+
+pub fn (p: mut Page)->path2_d_round_rect(
+    vm: mut jsvm::Vm,
+    this: u32,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    radii: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    let read: ?[4]FlatPoint = try p->read_radii(mut vm, radii, where)
+    if read == null || !all_finite([x, y, width, height]) {
+        return
+    }
+    let path: mut raster::Path = mut p.graphics.canvas.paths->at(this)
+    extend_round_rect(mut path, x, y, width, height, read)
+}

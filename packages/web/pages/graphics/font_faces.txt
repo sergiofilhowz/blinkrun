@@ -1,0 +1,42 @@
+def	[\"\\\"My Font\\\"\",\"normal\",\"normal\",\"normal\",\"U+0-10FFFF\",\"normal\",\"normal\",\"normal\",\"auto\",\"normal\",\"normal\",\"normal\",\"100%\",\"unloaded\"]
+keys	[\"family\",\"style\",\"weight\",\"stretch\",\"unicodeRange\",\"variant\",\"featureSettings\",\"display\",\"ascentOverride\",\"descentOverride\",\"lineGapOverride\",\"sizeAdjust\",\"status\",\"loaded\",\"load\",\"variationSettings\"]
+keys2	ReferenceError: FontFaceSet is not defined
+names	[[\"\\\"\\\\\\\"q r\\\\\\\"\\\"\",\"unloaded\"],[\"\\\"'x'\\\"\",\"unloaded\"],[\"\\\"a b\\\"\",\"unloaded\"],[\"\\\"1x\\\"\",\"unloaded\"],[\"\\\"inherit\\\"\",\"unloaded\"],[\"\\\"serif\\\"\",\"unloaded\"],[\"\\\"a,b\\\"\",\"unloaded\"],[\"\\\"\\\"\",\"unloaded\"],[\"\\\" z \\\"\",\"unloaded\"],[\"\\\"a\\\\\\\"b\\\"\",\"unloaded\"]]
+desc	[\"a\",\"oblique 10deg 20deg\",\"100 900\",\"75% 125%\",\"U+0-7F, U+400-4FF\",\"normal\",\"\\\"liga\\\" 0\",\"\\\"wght\\\" 5\",\"swap\",\"90%\",\"10%\",\"0%\",\"50%\",\"unloaded\"]
+desc2	[[\"bold\",\"unloaded\"],[\"normal\",\"unloaded\"],[\"normal\",\"error\"],[\"400 300\",\"unloaded\"],[\"1\",\"unloaded\"],[\"normal\",\"error\"],[\"normal\",\"error\"],[\"normal\",\"error\"]]
+desc3	SyntaxError: Failed to set 'x' as a property value.
+desc4	SyntaxError: Failed to set 'zz' as a property value.
+src	[\"error\",\"SyntaxError: The source provided ('nope') could not be parsed as a value list.\"]
+src2	[\"error\",\"SyntaxError: The source provided ('') could not be parsed as a value list.\"]
+buf	[\"error\",\"SyntaxError: Invalid font data in ArrayBuffer.\",\"error\"]
+buf2	[\"loaded\",true,\"loaded\",true]
+buf3	loaded
+nosrc	TypeError: Failed to construct 'FontFace': 2 arguments required, but only 1 present.
+badsrc	error
+set	[\"bold\",\"SyntaxError: Failed to set the 'weight' property on 'FontFace': Failed to set 'x' as a property value.\",\"q w\",\"\",\"SyntaxError: Failed to set the 'style' property on 'FontFace': Failed to set 'zz' as a property value.\",\"condensed\",\"U+41\",\"SyntaxError: Failed to set the 'display' property on 'FontFace': Failed to set 'zz' as a property value.\",\"block\",\"SyntaxError: Failed to set the 'sizeAdjust' property on 'FontFace': Failed to set '-1%' as a property value.\",\"normal\",\"normal\"]
+load	[\"unloaded\",\"loading\",true,true,\"loaded\"]
+loadbad	[\"unloaded\",\"NetworkError: A network error occurred.\",\"error\"]
+load2	loaded
+local	loaded
+local2	[\"NetworkError: A network error occurred.\",\"error\"]
+fs0	[0,\"loaded\",\"[object FontFaceSet]\",true]
+ready	true
+add	[true,1,true,\"loaded\",false,true,true,false,\"unloaded\",\"loaded\",\"loading\",false,1,true,\"loading\",true,true,\"[[\\\"loading\\\",\\\"FontFaceSetLoadEvent\\\",[],\\\"loading\\\",false],[\\\"loadingdone\\\",\\\"FontFaceSetLoadEvent\\\",[\\\"W\\\"],\\\"loaded\\\",false]]\",false]
+iter	[1,[\"W\",\"W\"],1,[true,true,false]]
+err	[\"NetworkError: A network error occurred.\",\"[[\\\"loading\\\",\\\"FontFaceSetLoadEvent\\\",[],\\\"loading\\\",false],[\\\"loadingdone\\\",\\\"FontFaceSetLoadEvent\\\",[],\\\"loaded\\\",false],[\\\"loadingerror\\\",\\\"FontFaceSetLoadEvent\\\",[\\\"E\\\"],\\\"loaded\\\",false]]\",false,\"error\"]
+lnone	[0,0]
+lbad	SyntaxError: Could not resolve 'nope' as a font.
+cbad	SyntaxError: Failed to execute 'check' on 'FontFaceSet': Could not resolve 'nope' as a font.
+cbad2	SyntaxError: Failed to execute 'check' on 'FontFaceSet': Could not resolve '' as a font.
+cinh	SyntaxError: Failed to execute 'check' on 'FontFaceSet': Could not resolve 'inherit' as a font.
+css	[4,[[\"C1\",\"normal\",\"300 500\",\"normal\",\"U+41-5A\",\"normal\",\"normal\",\"normal\",\"swap\",\"normal\",\"normal\",\"normal\",\"100%\",\"unloaded\"],[\"C2\",\"normal\",\"normal\",\"normal\",\"U+0-10FFFF\",\"normal\",\"normal\",\"normal\",\"auto\",\"normal\",\"normal\",\"normal\",\"100%\",\"unloaded\"],[\"C 4\",\"normal\",\"normal\",\"normal\",\"U+0-10FFFF\",\"normal\",\"normal\",\"normal\",\"auto\",\"normal\",\"normal\",\"normal\",\"100%\",\"unloaded\"],[\"W\",\"normal\",\"normal\",\"normal\",\"U+0-10FFFF\",\"normal\",\"normal\",\"normal\",\"auto\",\"normal\",\"normal\",\"normal\",\"100%\",\"loaded\"]]]
+cssdel	[false,4]
+cssadd	{}
+use	[\"unloaded\",\"loaded\",42,\"loaded\",\"loading\",42,\"loaded\",\"loaded\",\"[[\\\"loading\\\",\\\"FontFaceSetLoadEvent\\\",[],\\\"loading\\\",false],[\\\"loadingdone\\\",\\\"FontFaceSetLoadEvent\\\",[\\\"C1\\\"],\\\"loaded\\\",false]]\",\"[]\",28]
+can	[\"unloaded\",42,\"loaded\",\"loaded\",42]
+rm	[2,[\"W\",\"K\"]]
+clear	0
+clr2	true
+lse	[0,true,1]
+ctor	ReferenceError: FontFaceSet is not defined
+lse2	TypeError: Failed to construct 'FontFaceSetLoadEvent': Failed to read the 'fontfaces' property from 'FontFaceSetLoadEventInit': Failed to convert value to 'FontFace'.

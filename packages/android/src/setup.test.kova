@@ -1,0 +1,106 @@
+import std
+import std::testing
+
+test "a module's name" {
+    testing::expect((module_name("com.google.android.tzdata6.capex") ?? "") == "com.android.tzdata")
+    testing::expect((module_name("com.android.art.apex") ?? "") == "com.android.art")
+    testing::expect(module_name("com.google.android.adbd.apex") == null)
+    testing::expect(module_name("notes.txt") == null)
+}
+
+test "the jars a class path names" {
+    let text = "\n\x20/apex/com.android.art/javalib/core-oj.jar\x10\x01\n\x20/system/framework/framework.jar\x10\x01/system/framework/framework.jar"
+    let jars: List<String> = jars_in(text)
+    testing::expect(
+        jars.join(":")
+        == "/apex/com.android.art/javalib/core-oj.jar:/system/framework/framework.jar",
+    )
+}
+
+test "ranges of processors" {
+    testing::expect(numbers_in("0-2,8\n") == [0, 1, 2, 8])
+}
+
+test "a device takes the processor with the least on its core" {
+    var p = Processors{ list: List<Processor>.new(), asked: 0 }
+    for i in 0..<4 {
+        // 0 and 2 are one core, 1 and 3 the other.
+        let twins = List<usize>.from([i % 2, i % 2 + 2])
+        p.list->push(Processor{ number: i, twins: own twins, devices: 0, all: 0, idle: 0, free: 1 })
+    }
+    testing::expect((p->take("") ?? 9) == 0)
+    testing::expect((p->take("") ?? 9) == 1)
+    testing::expect((p->take("") ?? 9) == 2)
+    p->give_back(1)
+    testing::expect((p->take("") ?? 9) == 1)
+}
+
+fn stat_line(name: String, idle: u32, waiting: u32) String {
+    return "${name} 100 0 100 ${idle} ${waiting} 0 0 0 0 0\n"
+}
+
+test "the machine's counters may go back" {
+    var p = Processors{ list: List<Processor>.new(), asked: 0 }
+    for i in 0..<2 {
+        p.list->push(
+            Processor{
+                number: i,
+                twins: List<usize>.from([i]),
+                devices: 0,
+                all: 0,
+                idle: 0,
+                free: 1,
+            },
+        )
+    }
+    let before: String = "${stat_line("cpu ", 1000, 500)}${stat_line("cpu0", 500, 250)}${stat_line("cpu1", 500, 250)}"
+    let after: String = "${stat_line("cpu ", 1000, 400)}${stat_line("cpu0", 500, 200)}${stat_line("cpu1", 500, 200)}"
+    testing::expect(p->take(before) != null)
+    testing::expect(p->take(after) != null)
+    // Much later: the second one was idle all the while.
+    let later: String = "${stat_line("cpu ", 9000, 400)}cpu0 4000 0 100 500 200 0 0 0 0 0\n${stat_line("cpu1", 4500, 200)}"
+    testing::expect((p->take(later) ?? 9) == 1)
+}
+
+test "properties lie as bionic reads them" {
+    let area: List<u8> = property_area([
+        "ro.a=1\n# no\nro.build.version.sdk=36\n",
+        "ro.a=2\nro.b=two",
+    ])
+    testing::expect(area.len() == SIZE)
+    testing::expect(little(area, 8, 4) == 0x504F_5250)
+    let text: String = String.from(area.clone())
+    testing::expect(text.contains("1\0"))
+    testing::expect(text.contains("ro.build.version.sdk\0"))
+    testing::expect(text.contains("ro.product.model\0"))
+}
+
+test "the parts are in the program" {
+    testing::expect(String.from(part_bytes(1)).starts_with("\x7FELF"))
+    let hello: Archive = try Archive.read(String.from(part_bytes(3)))
+    testing::expect(hello.names().contains("AndroidManifest.xml"))
+    testing::expect(String.from(try hello.file("classes.dex")).starts_with("dex\n"))
+    testing::expect(hello.file("nothing").error != null)
+}
+
+test "the parts were made from the sources beside them" (io: std::Io) {
+    // Without the repository around the package there is nothing to compare.
+    if !is_there("../../android/host", io) {
+        return
+    }
+    var stale = List<String>.new()
+    var files: usize = 0
+    for line in (try read_whole("device/SOURCES", io)).lines() {
+        let entry: ?std::Cut = line.cut("  ")
+        if entry == null {
+            continue
+        }
+        files += 1
+        if (try hash_of(["../../${entry.after}"], io)) != entry.before {
+            stale->push(entry.after.clone())
+        }
+    }
+    testing::expect(files > 15)
+    // Else: android/tools/build.sh
+    testing::expect(stale.len() == 0)
+}

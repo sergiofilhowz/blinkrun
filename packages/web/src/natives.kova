@@ -1,0 +1,241 @@
+import jsvm
+
+// The id of one of the functions that only the `Page` makes, `INTERNAL_*`.
+pub fn internal_id(internal: u32) u32 {
+    return jsvm::HOST_NATIVES + FIRST_INTERNAL + internal
+}
+
+pub const INTERNAL_NEW_IMAGE: u32 = 0
+
+pub const INTERNAL_NEW_AUDIO: u32 = 1
+
+pub const INTERNAL_NEW_OPTION: u32 = 2
+
+pub const INTERNAL_LIBRARY_GLOBAL: u32 = 3
+
+pub const INTERNAL_SET_LIBRARY_GLOBAL: u32 = 4
+
+pub const INTERNAL_MODULE_FAILED: u32 = 6
+
+pub const INTERNAL_IMPORT_READY: u32 = 7
+
+pub const INTERNAL_IMPORT_FAILED: u32 = 8
+
+pub const INTERNAL_LIBRARY: u32 = 9
+
+pub const INTERNAL_CONSOLE: u32 = 10
+
+pub const INTERNAL_META_RESOLVE: u32 = 11
+
+pub const INTERNAL_OBSERVERS: u32 = 12
+
+pub const INTERNAL_MOTION_OVER: u32 = 13
+
+pub const INTERNAL_ILLEGAL: u32 = 14
+
+pub const INTERNAL_DESCRIBE: u32 = 15
+
+const INTERNAL_ATTRIBUTES: u32 = 16
+
+// The traps of remote_objects.kova, a hundred numbers.
+const INTERNAL_REMOTE: u32 = 100
+
+// From here on, the numbers of the other parts: each has a thousand of its own.
+pub const INTERNAL_INPUT: u32 = 1000
+
+pub const INTERNAL_DATA: u32 = 2000
+
+pub const INTERNAL_GRAPHICS: u32 = 3000
+
+// Functions of `play`: exposed bindings, matchers. `page.outside` gets the call.
+pub const INTERNAL_OUTSIDE: u32 = 4000
+
+fn (p: mut Page)->call_internal(
+    vm: mut jsvm::Vm,
+    internal: u32,
+    args: jsvm::Args,
+) jsvm::Value!jsvm::Thrown {
+    match internal {
+        0..=999 => return try p->call_internal_core(mut vm, internal, args)
+        1000..=1999 => return try p->call_internal_input(mut vm, internal, args)
+        2000..=2999 => return try p->call_internal_data(mut vm, internal, args)
+        3000..=3999 => return try p->call_internal_graphics(mut vm, internal, args)
+        _ => return try p->call_internal_outside(mut vm, internal, args)
+    }
+}
+
+fn (p: mut Page)->call_internal_core(
+    vm: mut jsvm::Vm,
+    internal: u32,
+    args: jsvm::Args,
+) jsvm::Value!jsvm::Thrown {
+    match internal {
+        INTERNAL_LIBRARY_GLOBAL => return try p->read_library_global(mut vm, args)
+        INTERNAL_SET_LIBRARY_GLOBAL => return try p.write_library_global(mut vm, args)
+        INTERNAL_LIBRARY => return try p->require_library(mut vm, args)
+        INTERNAL_CONSOLE => return try p->call_console(mut vm, args)
+        INTERNAL_MODULE_FAILED => {
+            p->report_module(mut vm, vm.arg(args, 0))
+            return jsvm::UNDEFINED
+        }
+        INTERNAL_IMPORT_READY => return try p->settle_import(mut vm, args, true)
+        INTERNAL_IMPORT_FAILED => return try p->settle_import(mut vm, args, false)
+        INTERNAL_META_RESOLVE => return try p->resolve_from_module(mut vm, args)
+        INTERNAL_OBSERVERS => {
+            p->tell_observers(mut vm)
+            return jsvm::UNDEFINED
+        }
+        INTERNAL_DESCRIBE => return p->describe_within(mut vm, vm.arg(args, 0))
+        INTERNAL_REMOTE..=199 => return try p->run_trap(mut vm, internal - INTERNAL_REMOTE, args)
+        INTERNAL_ATTRIBUTES => return p.exotic_attributes(vm, vm.arg(args, 0), vm.arg(args, 1))
+        INTERNAL_ILLEGAL => return vm->throw_type("Illegal constructor")
+        INTERNAL_MOTION_OVER => return p->settle_motion(mut vm, args)
+        INTERNAL_NEW_IMAGE => return try p->new_image(mut vm, args)
+        INTERNAL_NEW_AUDIO => return try p->new_audio(mut vm, args)
+        INTERNAL_NEW_OPTION => return try p->new_option(mut vm, args)
+        _ => return jsvm::UNDEFINED
+    }
+}
+
+// Runs a native of the host.
+pub fn (p: mut Page)->native(vm: mut jsvm::Vm, id: u32, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let n: u32 = id - jsvm::HOST_NATIVES
+    if n >= FIRST_INTERNAL {
+        return try p->call_internal(mut vm, n - FIRST_INTERNAL, args)
+    }
+    if n >= FIRST_CONSTRUCTOR {
+        return try p->construct_interface(mut vm, n - FIRST_CONSTRUCTOR, args)
+    }
+    let member = usize(n / 2)
+    let flags: u8 = MEMBER_FLAGS[member]
+    p.running += 1
+    let result: jsvm::Value!jsvm::Thrown = p->call_checked(mut vm, n, args)
+    if p.has_changed() {
+        p->changed(mut vm)
+    }
+    p.running -= 1
+    if result.error != null {
+        if result.error == jsvm::Thrown.Exception && p.remote.known.len() > 0 {
+            let far: ?jsvm::Value = try p->call_far(mut vm, id, args)
+            if far != null {
+                return far
+            }
+        }
+        if LENIENT_MEMBERS.contains(u16(member)) && result.error == jsvm::Thrown.Exception {
+            // `[LegacyLenientThis]`: on anything else they do nothing, and nothing else goes wrong
+            // there.
+            vm->take_exception()
+            return jsvm::UNDEFINED
+        }
+        if (flags & 64) != 0 && n % 2 == 0 && result.error == jsvm::Thrown.Exception {
+            // What a function that gives a promise throws is a rejection.
+            let reason: jsvm::Value = vm->take_exception()
+            let promise: jsvm::Value = vm->promise()
+            try vm->reject(mut p, promise, reason)
+            return promise
+        }
+        return result.error
+    }
+    return result
+}
+
+fn (p: mut Page)->call_checked(
+    vm: mut jsvm::Vm,
+    n: u32,
+    args: jsvm::Args,
+) jsvm::Value!jsvm::Thrown {
+    let member = usize(n / 2)
+    if n % 2 == 0 && (MEMBER_FLAGS[member] & 3) == 0 {
+        let needs = u32(MEMBER_VALUES[member])
+        if args.count < needs {
+            return p->fail_count(mut vm, n, needs, args.count)
+        }
+    }
+    return try p->call_member(mut vm, n, args)
+}
+
+fn (p: mut Page)->fail_count(vm: mut jsvm::Vm, where: u32, needs: u32, given: u32) jsvm::Thrown {
+    if needs == 1 {
+        return p->fail_type(mut vm, where, "1 argument required, but only ${given} present.")
+    }
+    return p->fail_type(mut vm, where, "${needs} arguments required, but only ${given} present.")
+}
+
+fn (p: mut Page)->construct_interface(
+    vm: mut jsvm::Vm,
+    class: u32,
+    args: jsvm::Args,
+) jsvm::Value!jsvm::Thrown {
+    let where: u32 = FIRST_CONSTRUCTOR + class
+    let kind: u8 = CLASS_CONSTRUCTORS[usize(class)]
+    if kind == 254 && !args.new_target.is_undefined() {
+        return try p->construct_element(mut vm, class, args)
+    }
+    if kind >= 250 {
+        return p->fail_type(mut vm, where, "Illegal constructor")
+    }
+    if args.new_target.is_undefined() {
+        return p->fail_type(
+            mut vm,
+            where,
+            "Please use the 'new' operator, this DOM object constructor cannot be called as a function.",
+        )
+    }
+    if args.count < u32(kind) {
+        return p->fail_count(mut vm, where, u32(kind), args.count)
+    }
+    p.running += 1
+    let handle: u32!jsvm::Thrown = p->call_constructor(mut vm, class, args)
+    p.running -= 1
+    if handle.error != null {
+        return handle.error
+    }
+    let object: jsvm::Value = p->object_value(mut vm, class, handle)
+    if args.new_target != p.realm.constructors[usize(class)] {
+        let proto: jsvm::Value = try vm->get(
+            mut p,
+            args.new_target,
+            jsvm::Key.atom(jsvm::A_PROTOTYPE),
+        )
+        if proto.is_object() {
+            try vm->set_prototype(mut p, object, proto)
+        }
+    }
+    return object
+}
+
+// Chromium has it and nobody wrote it: said aloud, and counted, so that a run tells what to write
+// next. Methods throw. Attributes read as undefined and take anything: pages ask that way whether
+// something is there.
+pub fn (p: mut Page)->missing_member(vm: mut jsvm::Vm, id: u32) jsvm::Value!jsvm::Thrown {
+    let member = usize(id / 2)
+    let class: String = CLASS_NAMES[usize(MEMBER_CLASSES[member])]
+    var name: String = "${class}.${MEMBER_NAMES[member]}"
+    if id % 2 == 1 {
+        name->append(" =")
+    }
+    if (MEMBER_FLAGS[member] & 3) != 0 {
+        p->count_missing(own name)
+        return jsvm::UNDEFINED
+    }
+    let thrown: jsvm::Thrown = vm->throw_type("blinkrun: ${name} is not there yet")
+    p->count_missing(own name)
+    return thrown
+}
+
+pub fn (p: mut Page)->missing_constructor(vm: mut jsvm::Vm, class: u32) jsvm::Thrown {
+    let name: String = "new ${CLASS_NAMES[usize(class)]}"
+    let thrown: jsvm::Thrown = vm->throw_type("blinkrun: ${name} is not there yet")
+    p->count_missing(name.clone())
+    return thrown
+}
+
+// Adds one to the uses of something that isn't there.
+pub fn (p: mut Page)->count_missing(name: own String) {
+    let known: ?mut u32 = mut p.missing->get(name)
+    if known != null {
+        known.* += 1
+        return
+    }
+    p.missing->put(own name, 1)
+}

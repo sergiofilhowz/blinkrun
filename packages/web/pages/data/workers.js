@@ -1,0 +1,124 @@
+(async () => {
+  // Each question is an expression or a body; its text is its name.
+  const show = (v) => {
+    try {
+      if (v instanceof DOMException) return `DOM ${v.name}: ${v.message}`;
+      if (v instanceof Error) return `${v.name}: ${v.message}`;
+      if (typeof v === "function") return `function ${v.name}`;
+      if (v && typeof v === "object") return Object.prototype.toString.call(v) + JSON.stringify(v);
+      return typeof v === "string" ? JSON.stringify(v) : typeof v === "bigint" ? `${v}n` : Object.is(v, -0) ? "-0" : String(v);
+    } catch { return "unshowable"; }
+  };
+  const out = {};
+  let count = 0;
+  const ask = async (f) => {
+    const name = `${++count} ${String(f).replace(/^async \(\) => \(?/, "").replace(/\s+/g, " ").slice(0, 70)}`;
+    let timer;
+    const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error("TIMEOUT")), 4000); });
+    try { out[name] = show(await Promise.race([f(), late])); } catch (e) { out[name] = "THROWS " + show(e); }
+    clearTimeout(timer);
+  };
+  // A worker with this text, and what it says until it answers `count` times or an error comes.
+  const made = [];
+  const start = (code, options) => {
+    const url = code.startsWith("/") ? code : URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
+    const w = new Worker(url, options);
+    made.push(w);
+    return w;
+  };
+  const told = (e) => e.type === "message" ? e.data : [e.type, e.constructor.name, e.message, (e.filename ?? "").replace(/^blob:.*/, "blob"), e.lineno, e.colno, e.error, e.cancelable, e.bubbles, e.isTrusted];
+  const hear = (w, count = 1) => new Promise((done) => {
+    const all = [];
+    const take = (e) => { if (e.type === "error") e.preventDefault(); all.push(told(e)); if (all.length >= count) done(count === 1 ? all[0] : all); };
+    w.addEventListener("message", take);
+    w.addEventListener("error", take);
+  });
+  const say = (code, options) => hear(start(`postMessage(${code})`, options));
+  const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+  await ask(async () => (hear(start("/workers/classic.js"))));
+  await ask(async () => (hear(start("/workers/module.js", { type: "module", name: "a name" }))));
+  await ask(async () => (hear(start("/workers/syntax.js"))));
+  await ask(async () => (hear(start("/workers/syntax.js", { type: "module" }))));
+  await ask(async () => (hear(start("/workers/throws.js"), 2)));
+  await ask(async () => (hear(start("/workers/none.js"))));
+  await ask(async () => (hear(start("/workers/none.js", { type: "module" }))));
+  await ask(async () => (hear(start("/workers/missing_import.js", { type: "module" }))));
+  await ask(async () => (new Worker()));
+  await ask(async () => (new Worker("http://[")));
+  await ask(async () => (new Worker("http://127.0.0.1:1/x.js")));
+  await ask(async () => (new Worker("/workers/classic.js", { type: "x" })));
+  await ask(async () => (new Worker("/workers/classic.js", 1)));
+  await ask(async () => (new Worker("/workers/classic.js", { type: "module", credentials: "x" })));
+  await ask(async () => (Worker("/workers/classic.js")));
+  await ask(async () => (Object.getOwnPropertyNames(Worker.prototype).sort().join()));
+  await ask(async () => ([String(Object.getPrototypeOf(Worker.prototype)), Worker.length, Worker.name]));
+  await ask(async () => { const w = start(""); return [String(w), w.onmessage, w.onerror, w.onmessageerror, w.terminate(), w.terminate(), w.postMessage(1)]; });
+  await ask(async () => { const w = start("onmessage = (e) => postMessage([e.data, e.origin, e.source, e.ports.length, e.lastEventId, e.target === self, e.currentTarget === self, e.isTrusted, e.constructor.name])"); w.postMessage({ a: [1, new Date(0)] }); return await hear(w); });
+  await ask(async () => { const w = start("postMessage(1)"); return await new Promise((r) => { w.onmessage = (e) => r([e.origin, e.source, e.ports.length, e.target === w, e.isTrusted, e.eventPhase]); }); });
+  await ask(async () => { const w = start("onmessage = (e) => { postMessage(e.data * 2); }"); const got = hear(w, 3); w.postMessage(1); w.postMessage(2); w.postMessage(3); return await got; });
+  await ask(async () => { const w = start("onmessage = (e) => postMessage(e.data.byteLength, [e.data])"); const b = new ArrayBuffer(8); w.postMessage(b, [b]); return [b.byteLength, await hear(w)]; });
+  await ask(async () => { const w = start("onmessage = (e) => { const b = e.data; postMessage(b, { transfer: [b] }); postMessage(b.byteLength); }"); const got = hear(w, 2); w.postMessage(new Uint8Array([1, 2]).buffer); const r = await got; return [r[0].byteLength, r[1]]; });
+  await ask(async () => { const w = start("onmessage = (e) => { const p = e.ports[0]; p.onmessage = (e) => p.postMessage(e.data + '!'); p.postMessage('ready'); }"); const c = new MessageChannel(); w.postMessage("take", [c.port2]); return await new Promise((r) => { const l = []; c.port1.onmessage = (e) => { l.push(e.data); if (l.length === 1) c.port1.postMessage("hello"); else r(l); }; }); });
+  await ask(async () => { const w = start("postMessage(() => 1)"); return await hear(w); });
+  await ask(async () => { const w = start("try { postMessage(() => 1) } catch (e) { postMessage(e.name + ': ' + e.message) }"); return await hear(w); });
+  await ask(async () => { const w = start("try { postMessage() } catch (e) { postMessage(e.name + ': ' + e.message) }"); return await hear(w); });
+  await ask(async () => { const w = start(""); w.postMessage(() => 1); });
+  await ask(async () => { const w = start(""); w.postMessage(); });
+  await ask(async () => { const w = start("onmessage = () => { throw new TypeError('in handler') }"); w.postMessage(1); return await hear(w); });
+  await ask(async () => { const w = start("setTimeout(() => { throw 'text' })"); return await hear(w); });
+  await ask(async () => { const w = start("setTimeout(() => { throw { a: 1 } })"); return await hear(w); });
+  await ask(async () => { const w = start("onerror = (...a) => { postMessage([a[0], a[2], a[3], String(a[4])]); return true }; setTimeout(() => { throw new Error('caught') })"); return await hear(w); });
+  await ask(async () => { const w = start("addEventListener('error', (e) => { postMessage([e.message, String(e.error)]); e.preventDefault() }); setTimeout(() => { throw new Error('caught') })"); return await hear(w); });
+  await ask(async () => { const w = start("onunhandledrejection = (e) => postMessage([e.type, String(e.reason)]); Promise.reject(new Error('no'))"); return await hear(w); });
+  await ask(async () => { const w = start("Promise.reject(new Error('no')); setTimeout(() => postMessage('after'), 20)"); return await hear(w); });
+  await ask(async () => { const l = []; const old = window.onerror; window.onerror = (...a) => { l.push([a[0], a[1].slice(0, 5), a[2], a[3], a[4]]); return true; }; const w = start("setTimeout(() => { throw new Error('up') })"); await new Promise((r) => { w.onerror = () => { setTimeout(r, 20); }; }); window.onerror = old; return l; });
+  await ask(async () => { const l = []; const old = window.onerror; window.onerror = (...a) => { l.push(a[0]); return true; }; const w = start("setTimeout(() => { throw new Error('up') })"); await new Promise((r) => { w.onerror = () => { setTimeout(r, 20); return true; }; }); window.onerror = old; return l; });
+  await ask(async () => { const w = start("postMessage(1); close(); postMessage(2); setTimeout(() => postMessage(3)); Promise.resolve().then(() => postMessage(4))"); const l = []; w.onmessage = (e) => l.push(e.data); await pause(60); return l; });
+  await ask(async () => { const w = start("onmessage = () => postMessage('late'); postMessage('ready')"); await hear(w); const l = []; w.onmessage = (e) => l.push(e.data); w.postMessage(1); w.terminate(); await pause(40); return l; });
+  await ask(async () => { const w = start("let n = 0; setInterval(() => postMessage(++n), 1)"); await hear(w); w.terminate(); let after = 0; w.onmessage = () => after++; await pause(30); return after; });
+  await ask(async () => (say("[location.href.slice(0, 5), location.origin, location.protocol, location.host, location.hostname, location.port, location.pathname.length > 10, location.search, location.hash, String(location) === location.href]")));
+  await ask(async () => (say("[Object.prototype.toString.call(self), Object.getPrototypeOf(self) === DedicatedWorkerGlobalScope.prototype, self instanceof WorkerGlobalScope, self instanceof EventTarget, String(DedicatedWorkerGlobalScope)]")));
+  await ask(async () => (say("Object.getOwnPropertyNames(WorkerGlobalScope.prototype).sort().join()")));
+  await ask(async () => (say("Object.getOwnPropertyNames(DedicatedWorkerGlobalScope.prototype).sort().join()")));
+  await ask(async () => (say("['name', 'onmessage', 'onmessageerror', 'close', 'postMessage', 'requestAnimationFrame', 'fetch', 'self', 'crypto', 'location'].map((n) => [n, Object.hasOwn(self, n), n in self])")));
+  await ask(async () => (say("['window', 'document', 'localStorage', 'alert', 'parent', 'top', 'frames', 'Window', 'Document', 'HTMLElement', 'Node', 'Element', 'Image', 'DOMParser', 'XMLSerializer', 'Storage', 'MutationObserver', 'getComputedStyle', 'history', 'screen', 'customElements', 'matchMedia', 'open', 'SVGElement', 'Range', 'Audio', 'Option', 'innerWidth', 'KeyboardEvent', 'visualViewport'].filter((n) => n in self)")));
+  await ask(async () => (say("['fetch', 'Request', 'Response', 'Headers', 'FormData', 'Blob', 'File', 'FileReader', 'URL', 'URLSearchParams', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'BroadcastChannel', 'MessageChannel', 'Worker', 'OffscreenCanvas', 'createImageBitmap', 'ImageBitmap', 'ImageData', 'Path2D', 'DOMMatrix', 'DOMPoint', 'TextEncoder', 'TextDecoder', 'ReadableStream', 'WritableStream', 'TransformStream', 'AbortController', 'Event', 'CustomEvent', 'ErrorEvent', 'MessageEvent', 'ProgressEvent', 'PromiseRejectionEvent', 'performance', 'PerformanceObserver', 'crypto', 'CryptoKey', 'SubtleCrypto', 'structuredClone', 'queueMicrotask', 'atob', 'setTimeout', 'reportError', 'FontFace', 'fonts', 'WebGL2RenderingContext', 'console', 'importScripts', 'requestAnimationFrame', 'DOMException', 'EventTarget'].filter((n) => !(n in self))")));
+  await ask(async () => (say("[navigator.constructor.name, navigator.userAgent === '', navigator.language, navigator.languages, navigator.hardwareConcurrency > 0, navigator.platform, navigator.appName, navigator.product]")));
+  await ask(async () => (say("[isSecureContext, crossOriginIsolated, origin, typeof performance.now(), performance.constructor.name, typeof performance.memory, 'timing' in performance]")));
+  await ask(async () => (say("(() => { try { new WorkerGlobalScope() } catch (e) { return e.message } })()")));
+  await ask(async () => (say("(() => { try { importScripts('http://[') } catch (e) { return [e.name, e.message] } })()")));
+  await ask(async () => (say("(() => { try { importScripts('http://localhost:5200/workers/none.js') } catch (e) { return [e.name, e.message] } })()")));
+  await ask(async () => (say("(() => { try { importScripts('http://localhost:5200/workers/syntax.js') } catch (e) { return [e.name, e.message] } })()")));
+  await ask(async () => (say("(() => { try { importScripts('http://localhost:5200/workers/throws.js') } catch (e) { return [e.name, e.message] } })()")));
+  await ask(async () => (say("(() => { importScripts('http://localhost:5200/workers/more.js', 'data:text/javascript,self.two=more+2'); return [more, two, importScripts()] })()")));
+  await ask(async () => (say("(() => { importScripts('data:text/javascript,var v=1;let w=2;const f=()=>v+w'); return [v, w, f(), self.v, self.w] })()")));
+  await ask(async () => (say("(() => { try { importScripts('data:text/plain,1') } catch (e) { return [e.name, e.message] } })()")));
+  await ask(async () => { const w = start("try { importScripts('x.js') } catch (e) { postMessage([e.name, e.message]) }", { type: "module" }); return await hear(w); });
+  await ask(async () => { const w = start("(async () => { const r = await fetch('http://localhost:5200/workers/more.js'); postMessage([r.status, r.url, await r.text()]) })()"); return await hear(w); });
+  await ask(async () => { const w = start("fetch('/x').catch((e) => postMessage([e.name, e.message]))"); return await hear(w); });
+  await ask(async () => { const w = start("const x = new XMLHttpRequest(); x.open('GET', 'http://localhost:5200/workers/more.js'); x.onload = () => postMessage([x.status, x.responseText, 'responseXML' in x]); x.send()"); return await hear(w); });
+  await ask(async () => { const w = start("const x = new XMLHttpRequest(); x.open('GET', 'http://localhost:5200/workers/more.js', false); x.send(); postMessage([x.status, x.responseText])"); return await hear(w); });
+  await ask(async () => { const w = start("const x = new XMLHttpRequest(); x.open('GET', 'http://localhost:5200/workers/more.js', false); x.responseType = 'arraybuffer'; x.send(); postMessage(x.response.byteLength)"); return await hear(w); });
+  await ask(async () => { const w = start("(async () => { const c = new OffscreenCanvas(20, 10); const x = c.getContext('2d'); x.fillStyle = 'red'; x.fillRect(0, 0, 10, 10); const b = await c.convertToBlob({ type: 'image/webp' }); const i = await createImageBitmap(b); postMessage([b.type, b.size > 0, i.width, i.height, [...x.getImageData(5, 5, 1, 1).data]]) })()"); return await hear(w); });
+  await ask(async () => { const w = start("const c = new OffscreenCanvas(4, 3); c.getContext('2d').fillRect(0, 0, 4, 3); const i = c.transferToImageBitmap(); postMessage(i, [i]); "); const i = await hear(w); return [String(i), i.width, i.height]; });
+  await ask(async () => { const c = document.createElement("canvas"); c.width = 7; const o = c.transferControlToOffscreen(); const w = start("onmessage = (e) => { const x = e.data.getContext('2d'); postMessage([e.data.width, x.canvas === e.data, String(x)]) }"); w.postMessage(o, [o]); return await hear(w); });
+  await ask(async () => { const w = start("requestAnimationFrame((t) => postMessage([typeof t, t >= 0]))"); return await hear(w); });
+  await ask(async () => { const w = start("const f = new FileReaderSync(); const b = new Blob(['h\u00e9'], { type: 'text/x' }); postMessage([f.readAsText(b), f.readAsDataURL(b), f.readAsBinaryString(b), f.readAsArrayBuffer(b).byteLength, String(f)])"); return await hear(w); });
+  await ask(async () => { const w = start("const c = new BroadcastChannel('ch'); c.onmessage = (e) => c.postMessage(e.data + ' back'); postMessage('ready')"); await hear(w); const c = new BroadcastChannel("ch"); return await new Promise((r) => { c.onmessage = (e) => { c.close(); r(e.data); }; c.postMessage("there"); }); });
+  await ask(async () => { const w = start("const inner = new Worker(URL.createObjectURL(new Blob(['postMessage(\"inner\"); onmessage = (e) => postMessage(e.data + 1)']))); inner.onmessage = (e) => { postMessage(e.data); if (e.data === 'inner') inner.postMessage(1) }"); return await hear(w, 2); });
+  await ask(async () => { const w = start("name = 'x'; self.performance = 1; self.origin = 'o'; postMessage([name, self.performance, origin, Object.hasOwn(self, 'performance'), Object.hasOwn(self, 'name')])"); return await hear(w); });
+  await ask(async () => { const w = start("setTimeout('postMessage(this === self)', 0)"); return await hear(w); });
+  await ask(async () => { const w = start("postMessage([typeof this, this === self, (function () { return this === self })(), (function () { 'use strict'; return this })()])"); return await hear(w); });
+  await ask(async () => { const w = start("postMessage([typeof this, (function () { return this })() === undefined, typeof await 1])", { type: "module" }); return await hear(w); });
+  await ask(async () => { const w = start("import { value } from 'http://localhost:5200/workers/part.js'; postMessage(value)", { type: "module" }); return await hear(w); });
+  await ask(async () => { const w = start("import { value } from './part.js'; postMessage(value)", { type: "module" }); return await hear(w); });
+  await ask(async () => { const w = start("import('http://localhost:5200/workers/none.js').catch((e) => postMessage([e.name, e.message]))"); return await hear(w); });
+  await ask(async () => { const w = start("import('http://localhost:5200/workers/part.js').then((m) => postMessage(m.value))"); return await hear(w); });
+  await ask(async () => { const w = start("throw new Error('soon')", { type: "module" }); return await hear(w); });
+  await ask(async () => { const w = start("await 1; throw new Error('later')", { type: "module" }); return await hear(w); });
+  await ask(async () => { const w = start("postMessage(new Error('sent'))"); const e = await hear(w); return [e.name, e.message, e instanceof Error]; });
+  await ask(async () => { const w = start("reportError(new Error('given'))"); return await hear(w); });
+  await ask(async () => { const w = start("console.log('x'); dispatchEvent(new Event('message')); onmessage = (e) => postMessage(e.type + e.data); dispatchEvent(new MessageEvent('message', { data: 5 }))"); return await hear(w); });
+  for (const w of made) w.terminate();
+  return out;
+})()

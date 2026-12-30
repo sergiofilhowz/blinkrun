@@ -1,0 +1,19 @@
+<!doctype html><!-- shot {"width": 500, "height": 340} -->
+<style>body{margin:0}img{position:absolute}</style>
+<body><script>
+// SVG images in boxes of other proportions and of broken px: laid out in the box as it is, then fitted into whole px.
+const shapes = '<rect width="100" height="60" fill="#c33"/><rect x="20" y="20" width="40" height="20" fill="#246"/></svg>'
+const start = '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="60"'
+const kinds = [' viewBox="0 0 100 60">', '>', ' viewBox="0 0 100 60" preserveAspectRatio="none">', ' viewBox="0 0 100 60" preserveAspectRatio="xMinYMax slice">']
+const sizes = [[100, 60], [100, 60.4], [120, 60.5], [100.5, 70], [47.3, 28.6]]
+kinds.forEach((kind, row) => {
+  let x = 4
+  for (const [width, height] of sizes) {
+    const image = new Image()
+    image.src = 'data:image/svg+xml,' + encodeURIComponent(start + kind + shapes)
+    image.style.cssText = `left:${x}px;top:${4 + row * 84}px;width:${width}px;height:${height}px`
+    document.body.append(image)
+    x += Math.ceil(width) + 4
+  }
+})
+</script>

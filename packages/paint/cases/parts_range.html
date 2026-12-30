@@ -1,0 +1,24 @@
+<!DOCTYPE html><!-- shot {"width": 520, "height": 330} --><meta charset="utf-8"><title>Ranges whose parts have styles</title>
+<style>
+body{margin:10px;font:12px/16px sans-serif}
+p{margin:0 0 8px;display:flex;gap:14px;align-items:center}
+input{width:110px}
+.a::-webkit-slider-thumb{appearance:none;width:18px;height:18px;border-radius:50%;background:#6d4aff;border:2px solid #fff;box-shadow:0 1px 4px #0008}
+.b{appearance:none;height:6px;border-radius:3px;background:linear-gradient(90deg,#39c,#ddd)}
+.b::-webkit-slider-thumb{appearance:none;width:14px;height:22px;border-radius:4px;background:#fff;border:1px solid #888}
+.c::-webkit-slider-runnable-track{background:#fc8;height:10px;border-radius:5px}
+.d{appearance:none;background:none}
+.d::-webkit-slider-runnable-track{background:#ccd;height:8px;border-radius:4px}
+.d::-webkit-slider-thumb{appearance:none;margin-top:-5px;width:18px;height:18px;border-radius:9px;background:#e33}
+.e::-webkit-slider-thumb{background:red;border:3px solid blue}
+.f::-webkit-slider-thumb{appearance:none}
+.g::-webkit-slider-container{background:#dfd;border:1px solid #393}
+.h::-webkit-slider-thumb{opacity:.5}
+.i::-webkit-slider-thumb{transform:scale(1.5);appearance:none;width:10px;height:10px;background:#393}
+.j{accent-color:#c33}.j::-webkit-slider-thumb{outline:2px solid #39c}
+.k{appearance:slider-vertical;width:16px;height:60px}.k::-webkit-slider-thumb{appearance:none;width:12px;height:12px;background:#333}
+</style>
+<p><input type=range class=a value=30><input type=range class=b value=70><input type=range class=c><input type=range class=d value=0></p>
+<p><input type=range class=e><input type=range class=f><input type=range class=g><input type=range class=h></p>
+<p><input type=range class=i><input type=range class=j><input type=range class=a disabled><input type=range class=c disabled value=80></p>
+<p><input type=range class=k><input type=range class=k value=0><input type=range class=a style="direction:rtl" value=20><input type=range class=d value=100 style="zoom:1.5"></p>

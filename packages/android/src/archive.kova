@@ -1,0 +1,106 @@
+import std
+import std::raw_deflate
+
+// The files of a ZIP archive: an APK, or a module of the system.
+
+struct Member {
+    name: String,
+    method: u32,
+    packed_size: usize,
+    size: usize,
+    // Of its local header.
+    at: usize,
+}
+
+pub struct Archive {
+    bytes: String,
+    members: List<Member>,
+}
+
+// A number of `count` bytes, the lowest first; 0 behind the end.
+pub fn little(bytes: []u8, at: usize, count: usize) u64 {
+    var out: u64 = 0
+    if at + count > bytes.len() {
+        return 0
+    }
+    for i in 0..<count {
+        out = out | (u64(bytes[at + i]) << (u64(i) * 8))
+    }
+    return out
+}
+
+const END: u64 = 0x0605_4B50
+const ENTRY: u64 = 0x0201_4B50
+
+pub fn Archive.read(bytes: own String) Archive!Failure {
+    let b: []u8 = bytes.bytes()
+    var members = List<Member>.new()
+    if b.len() < 22 {
+        return Failure{ message: "not a ZIP archive" }
+    }
+    // The end's record may have a comment of up to 64 KB behind it.
+    var end: usize = b.len() - 22
+    for little(b, end, 4) != END {
+        if end == 0 || b.len() - end > 65557 {
+            return Failure{ message: "not a ZIP archive" }
+        }
+        end -= 1
+    }
+    var at: usize = usize(little(b, end + 16, 4))
+    for _ in 0..<little(b, end + 10, 2) {
+        if little(b, at, 4) != ENTRY {
+            return Failure{ message: "a ZIP archive with a broken list of files" }
+        }
+        let name: usize = usize(little(b, at + 28, 2))
+        if at + 46 + name > b.len() {
+            return Failure{ message: "a ZIP archive with a broken list of files" }
+        }
+        members->push(
+            Member{
+                name: bytes[(at + 46)..<(at + 46 + name)].clone(),
+                method: u32(little(b, at + 10, 2)),
+                packed_size: usize(little(b, at + 20, 4)),
+                size: usize(little(b, at + 24, 4)),
+                at: usize(little(b, at + 42, 4)),
+            },
+        )
+        at += 46 + name + usize(little(b, at + 30, 2)) + usize(little(b, at + 32, 2))
+    }
+    return Archive{ bytes: own bytes, members: own members }
+}
+
+pub fn (a: Archive).names() List<String> {
+    var out = List<String>.new()
+    for m in a.members {
+        out->push(m.name.clone())
+    }
+    return out
+}
+
+pub fn (a: Archive).file(name: String) List<u8>!Failure {
+    let b: []u8 = a.bytes.bytes()
+    for m in a.members {
+        if m.name != name {
+            continue
+        }
+        let from: usize = (
+            m.at + 30 + usize(little(b, m.at + 26, 2)) + usize(little(b, m.at + 28, 2))
+        )
+        if from + m.packed_size > b.len() {
+            return Failure{ message: "${name} is cut off in its archive" }
+        }
+        let packed_bytes: []u8 = b[from..<(from + m.packed_size)]
+        if m.method == 0 {
+            return packed_bytes.clone()
+        }
+        if m.method != 8 {
+            return Failure{ message: "${name} is packed in a way unknown here (${m.method})" }
+        }
+        let whole: List<u8>!std::DecompressError = raw_deflate::decompress(packed_bytes, m.size)
+        if whole.error != null {
+            return Failure{ message: "${name} can't be unpacked: ${whole.error}" }
+        }
+        return whole
+    }
+    return Failure{ message: "no ${name} in the archive" }
+}

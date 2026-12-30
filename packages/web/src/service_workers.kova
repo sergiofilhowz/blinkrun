@@ -1,0 +1,718 @@
+import jsvm
+import net::url
+
+// `navigator.serviceWorker` and what pages see of registrations. The truth is in `Shared`
+// (services.kova); the objects of a page follow it by letters, so that what a script reads fits the
+// events that it has got.
+
+// What one document, or one service worker, knows.
+pub struct ServiceView {
+    pub registrations: Slab<RegistrationState>,
+    // Their handles by the number of the registration.
+    pub registration_of: Map<u32, u32>,
+    pub workers: Slab<ServiceState>,
+    pub worker_of: Map<u32, u32>,
+    // Of each `NavigationPreloadManager` the number of its registration.
+    pub preloads: Slab<u32>,
+    // Promises of `register()` and `update()`.
+    pub jobs: Map<u32, jsvm::Value>,
+    pub words: List<Heard>,
+    // Messages wait until the document is parsed, or `startMessages()`.
+    pub held: List<Heard>,
+    pub is_open: bool,
+    // The version that answers its requests, 0 for none.
+    pub controller: u32,
+    pub ready: jsvm::Value,
+    pub is_ready: bool,
+}
+
+pub fn ServiceView.new() ServiceView {
+    return ServiceView{
+        registrations: Slab<RegistrationState>.new(),
+        registration_of: Map<u32, u32>.new(),
+        workers: Slab<ServiceState>.new(),
+        worker_of: Map<u32, u32>.new(),
+        preloads: Slab<u32>.new(),
+        jobs: Map<u32, jsvm::Value>.new(),
+        words: List<Heard>.new(),
+        held: List<Heard>.new(),
+        is_open: false,
+        controller: 0,
+        ready: jsvm::UNDEFINED,
+        is_ready: false,
+    }
+}
+
+pub struct RegistrationState {
+    pub id: u32,
+    pub revision: u32,
+    pub scope: String,
+    pub via_cache: String,
+    // Handles of `ServiceWorker` objects, 0 for none.
+    pub installing: u32,
+    pub waiting: u32,
+    pub active: u32,
+    pub preload: u32 = 0,
+}
+
+pub struct ServiceState {
+    pub version: u32,
+    pub script: String,
+    pub state: String,
+}
+
+pub const STEP_SERVICE_WORD: u32 = 2014
+
+const CONTAINER_TARGET: Target = Target{ class: CLASS_SERVICE_WORKER_CONTAINER, handle: 1 }
+
+const CANNOT_REGISTER: String = "Failed to register a ServiceWorker"
+
+// ---- objects --------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->wrap_service_worker_registration(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.data.view.registrations->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_service_worker_registration(handle: u32) {
+    let id: u32 = p.data.view.registrations.at(handle).id
+    p.data.view.registration_of->remove(id)
+    p.data.view.registrations->remove(handle)
+}
+
+pub fn (p: mut Page)->wrap_service_worker(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.data.view.workers->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_service_worker(handle: u32) {
+    let version: u32 = p.data.view.workers.at(handle).version
+    p.data.view.worker_of->remove(version)
+    p.data.view.workers->remove(handle)
+}
+
+// The object of a version, 0 for none.
+fn (p: mut Page)->worker_seen(seen: ServiceSeen) u32 {
+    if seen.version == 0 {
+        return 0
+    }
+    let known: ?u32 = p.data.view.worker_of.get(seen.version)
+    if known != null {
+        return known
+    }
+    let made: u32 = p.data.view.workers->add(
+        CLASS_SERVICE_WORKER,
+        ServiceState{
+            version: seen.version,
+            script: seen.script.clone(),
+            state: seen.state.clone(),
+        },
+    )
+    p.data.view.worker_of->put(seen.version, made)
+    return made
+}
+
+// The object of a registration. One that is there already hears the news by letters.
+fn (p: mut Page)->registration_seen(seen: RegistrationSeen) u32 {
+    let known: ?u32 = p.data.view.registration_of.get(seen.id)
+    if known != null {
+        // `register()` resolves with what it found: the new version is there before `updatefound`
+        // tells of it.
+        p->registration_news(seen)
+        return known
+    }
+    let installing: u32 = p->worker_seen(seen.installing)
+    let waiting: u32 = p->worker_seen(seen.waiting)
+    let active: u32 = p->worker_seen(seen.active)
+    let made: u32 = p.data.view.registrations->add(
+        CLASS_SERVICE_WORKER_REGISTRATION,
+        RegistrationState{
+            id: seen.id,
+            revision: seen.revision,
+            scope: seen.scope.clone(),
+            via_cache: seen.via_cache.clone(),
+            installing: installing,
+            waiting: waiting,
+            active: active,
+            ..
+        },
+    )
+    p.data.view.registration_of->put(seen.id, made)
+    return made
+}
+
+fn (p: mut Page)->registration_news(seen: RegistrationSeen) {
+    let known: ?u32 = p.data.view.registration_of.get(seen.id)
+    if known == null || p.data.view.registrations.at(known).revision > seen.revision {
+        return
+    }
+    let installing: u32 = p->worker_seen(seen.installing)
+    let waiting: u32 = p->worker_seen(seen.waiting)
+    let active: u32 = p->worker_seen(seen.active)
+    let state: mut RegistrationState = mut p.data.view.registrations->at(known)
+    state.revision = seen.revision
+    state.via_cache = seen.via_cache.clone()
+    state.installing = installing
+    state.waiting = waiting
+    state.active = active
+}
+
+// All that a script has seen may have events to come, and there are few.
+fn (p: Page).mark_services(marker: mut jsvm::Marker) {
+    for handle in p.data.view.registrations.handles() {
+        marker->mark(p.data.view.registrations.object(handle))
+    }
+    for handle in p.data.view.workers.handles() {
+        marker->mark(p.data.view.workers.object(handle))
+    }
+    for handle in p.data.view.preloads.handles() {
+        marker->mark(p.data.view.preloads.object(handle))
+    }
+    for job in p.data.view.jobs.values() {
+        marker->mark(job)
+    }
+    marker->mark(p.data.view.ready)
+    p.mark_extended(mut marker)
+}
+
+// ---- `ServiceWorker` --------------------------------------------------------------------------------------------------------
+
+pub fn (p: Page).service_worker_script_url(this: u32) String {
+    return p.data.view.workers.at(this).script.clone()
+}
+
+pub fn (p: Page).service_worker_state(this: u32) String {
+    return p.data.view.workers.at(this).state.clone()
+}
+
+pub fn (p: mut Page)->service_worker_post_message(
+    vm: mut jsvm::Vm,
+    this: u32,
+    message: jsvm::Value,
+    options: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    if p.is_departed() {
+        return p->fail(
+            mut vm,
+            where,
+            "InvalidStateError",
+            "Failed to post a message: No associated provider is available.",
+        )
+    }
+    let moving: Moving = try p->given_transfers(mut vm, options, where)
+    let parcel: Parcel = try p->clone_value(mut vm, message, own moving, place_text(where))
+    let version: u32 = p.data.view.workers.at(this).version
+    if p.shared.services.version_at(version) == null {
+        return
+    }
+    let from: u32 = p->page_number()
+    p.shared.services.errands->push(
+        Errand.Message{
+            version: version,
+            parcel: own parcel,
+            origin: p.origin.serialize(),
+            from: from,
+        },
+    )
+}
+
+// ---- `ServiceWorkerRegistration` --------------------------------------------------------------------------------------------------
+
+pub fn (p: Page).service_worker_registration_installing(this: u32) ?u32 {
+    return some_handle(p.data.view.registrations.at(this).installing)
+}
+
+pub fn (p: Page).service_worker_registration_waiting(this: u32) ?u32 {
+    return some_handle(p.data.view.registrations.at(this).waiting)
+}
+
+pub fn (p: Page).service_worker_registration_active(this: u32) ?u32 {
+    return some_handle(p.data.view.registrations.at(this).active)
+}
+
+fn some_handle(handle: u32) ?u32 {
+    if handle == 0 {
+        return null
+    }
+    return handle
+}
+
+pub fn (p: Page).service_worker_registration_scope(this: u32) String {
+    return p.data.view.registrations.at(this).scope.clone()
+}
+
+pub fn (p: Page).service_worker_registration_update_via_cache(this: u32) String {
+    return p.data.view.registrations.at(this).via_cache.clone()
+}
+
+pub fn (p: mut Page)->service_worker_registration_unregister(
+    vm: mut jsvm::Vm,
+    this: u32,
+) jsvm::Value {
+    let id: u32 = p.data.view.registrations.at(this).id
+    let at: ?usize = p.shared.services.registration_at(id)
+    let promise: jsvm::Value = vm->promise()
+    let job: u32 = p.shared->take_id()
+    p.data.view.jobs->put(job, promise)
+    let leaving = Leaving{ registration: id, document: p->page_number(), job: job }
+    if at != null && p.shared.services.is_changing(id) {
+        p.shared.services.leaving->push(leaving)
+    } else {
+        p->leave_registration(leaving)
+    }
+    return promise
+}
+
+pub fn (p: mut Page)->service_worker_registration_update(
+    vm: mut jsvm::Vm,
+    this: u32,
+) jsvm::Value!jsvm::Thrown {
+    let id: u32 = p.data.view.registrations.at(this).id
+    let at: ?usize = p.shared.services.registration_at(id)
+    let newest: u32
+    if at == null {
+        newest = 0
+    } else {
+        newest = p.shared.services.registrations[at].newest()
+    }
+    let known: ?usize = p.shared.services.version_at(newest)
+    if known == null {
+        let scope: String = p.data.view.registrations.at(this).scope.clone()
+        return p->refuse_update(
+            mut vm,
+            "InvalidStateError",
+            "Failed to update a ServiceWorker for scope ('${scope}') with script ('Unknown'): The object is in an invalid state.",
+        )
+    }
+    let script: String = p.shared.services.versions[known].script.clone()
+    let scope: String = p.data.view.registrations.at(this).scope.clone()
+    let what = "Failed to update a ServiceWorker for scope ('${scope}') with script ('${script}'):"
+    if p.data.service.version != 0 && p.is_installing() {
+        // It would never come to an end.
+        return p->throw_dom(
+            mut vm,
+            "InvalidStateError",
+            "${what} The object is in an invalid state.",
+        )
+    }
+    let is_module: bool = p.shared.services.versions[known].is_module
+    let address: ?url::Url = url::Url.parse(script, null)
+    if at != null && p.shared.services.registrations[at].is_gone {
+        return p->refuse_update(mut vm, "TypeError", "${what} Not found")
+    }
+    let promise: jsvm::Value = vm->promise()
+    let job: u32 = p.shared->take_id()
+    p.data.view.jobs->put(job, promise)
+    if address != null {
+        p->start_version(id, address, is_module, job, true)
+    }
+    return promise
+}
+
+// The refusal comes as news, after those that are on their way: after `unregister()` the versions
+// are redundant by then.
+fn (p: mut Page)->refuse_update(vm: mut jsvm::Vm, name: String, message: String) jsvm::Value {
+    let promise: jsvm::Value = vm->promise()
+    let job: u32 = p.shared->take_id()
+    p.data.view.jobs->put(job, promise)
+    p->tell_document(
+        p.data.number,
+        ServiceWord.Refused{ job: job, name: name.clone(), message: message.clone() },
+    )
+    return promise
+}
+
+pub fn (p: mut Page)->service_worker_registration_navigation_preload(this: u32) u32 {
+    let known: u32 = p.data.view.registrations.at(this).preload
+    if known != 0 {
+        return known
+    }
+    let id: u32 = p.data.view.registrations.at(this).id
+    let made: u32 = p.data.view.preloads->add(CLASS_NAVIGATION_PRELOAD_MANAGER, id)
+    p.data.view.registrations->at(this).preload = made
+    return made
+}
+
+// ---- `NavigationPreloadManager` ------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->wrap_navigation_preload_manager(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.data.view.preloads->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_navigation_preload_manager(handle: u32) {
+    p.data.view.preloads->remove(handle)
+}
+
+// Where the registration is, if it has a service worker that is active.
+fn (p: mut Page)->preloading(vm: mut jsvm::Vm, this: u32, what: String) usize!jsvm::Thrown {
+    let at: ?usize = p.shared.services.registration_at(p.data.view.preloads.at(this))
+    if at == null || p.shared.services.registrations[at].active == 0 {
+        return p->throw_dom(
+            mut vm,
+            "InvalidStateError",
+            "Failed to ${what}: The registration does not have an active worker.",
+        )
+    }
+    return at
+}
+
+pub fn (p: mut Page)->navigation_preload_manager_enable(
+    vm: mut jsvm::Vm,
+    this: u32,
+) jsvm::Value!jsvm::Thrown {
+    let at: usize = try p->preloading(mut vm, this, "enable or disable navigation preload")
+    p.shared.services.registrations[at].preloads = true
+    return p->promise_soon(mut vm, jsvm::UNDEFINED)
+}
+
+pub fn (p: mut Page)->navigation_preload_manager_disable(
+    vm: mut jsvm::Vm,
+    this: u32,
+) jsvm::Value!jsvm::Thrown {
+    let at: usize = try p->preloading(mut vm, this, "enable or disable navigation preload")
+    p.shared.services.registrations[at].preloads = false
+    return p->promise_soon(mut vm, jsvm::UNDEFINED)
+}
+
+pub fn (p: mut Page)->navigation_preload_manager_set_header_value(
+    vm: mut jsvm::Vm,
+    this: u32,
+    value: String,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    for c in value.bytes() {
+        if c == 0 || c == '\r' || c == '\n' {
+            return p->fail_type(
+                mut vm,
+                where,
+                "The string provided to setHeaderValue ('${value}') is not a valid HTTP header field value.",
+            )
+        }
+    }
+    let at: usize = try p->preloading(mut vm, this, "set navigation preload header")
+    p.shared.services.registrations[at].preload_header = value.clone()
+    return p->promise_soon(mut vm, jsvm::UNDEFINED)
+}
+
+pub fn (p: mut Page)->navigation_preload_manager_get_state(
+    vm: mut jsvm::Vm,
+    this: u32,
+) jsvm::Value!jsvm::Thrown {
+    let at: ?usize = p.shared.services.registration_at(p.data.view.preloads.at(this))
+    if at == null {
+        return p->throw_dom(
+            mut vm,
+            "InvalidStateError",
+            "Failed to get navigation preload state: The registration does not have an active worker.",
+        )
+    }
+    let is_on: bool = p.shared.services.registrations[at].preloads
+    let header: jsvm::Value = vm->string(p.shared.services.registrations[at].preload_header)
+    let state: jsvm::Value = vm->object()
+    try vm->set_named(mut p, state, "enabled", jsvm::Value.boolean(is_on))
+    try vm->set_named(mut p, state, "headerValue", header)
+    return p->promise_soon(mut vm, state)
+}
+
+// ---- `ServiceWorkerContainer` ----------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->navigator_service_worker(
+    vm: mut jsvm::Vm,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    if p.origin.is_opaque() {
+        return p->fail(
+            mut vm,
+            where,
+            "SecurityError",
+            "Service worker is disabled because the context is sandboxed and lacks the 'allow-same-origin' flag.",
+        )
+    }
+    return p->single(mut vm, CLASS_SERVICE_WORKER_CONTAINER)
+}
+
+pub fn (p: mut Page)->wrap_service_worker_container(vm: mut jsvm::Vm, _: u32) jsvm::Value {
+    return p->single(mut vm, CLASS_SERVICE_WORKER_CONTAINER)
+}
+
+pub fn (p: mut Page)->service_worker_container_controller() ?u32 {
+    if p.is_departed() {
+        return null
+    }
+    let seen: ServiceSeen = p.shared.services.seen_version(p.data.view.controller)
+    return some_handle(p->worker_seen(seen))
+}
+
+pub fn (p: mut Page)->service_worker_container_ready(vm: mut jsvm::Vm) jsvm::Value {
+    if p.data.view.ready.is_undefined() {
+        p.data.view.ready = vm->promise()
+        let at: ?usize = p.shared.services.covering(p.address.href(), p.origin.serialize())
+        if at != null && p.shared.services.registrations[at].active != 0 {
+            let seen: RegistrationSeen = p.shared.services.seen(at)
+            p->is_ready(mut vm, seen)
+        }
+    }
+    return p.data.view.ready
+}
+
+// Settles `ready` with the registration, if it is the one for this document.
+fn (p: mut Page)->is_ready(vm: mut jsvm::Vm, seen: RegistrationSeen) {
+    if p.data.view.is_ready || p.data.view.ready.is_undefined() || seen.active.version == 0 {
+        return
+    }
+    let at: ?usize = p.shared.services.covering(p.address.href(), p.origin.serialize())
+    if at == null || p.shared.services.registrations[at].id != seen.id {
+        return
+    }
+    p.data.view.is_ready = true
+    let handle: u32 = p->registration_seen(seen)
+    let object: jsvm::Value = p->wrap_service_worker_registration(mut vm, handle)
+    let promise: jsvm::Value = p.data.view.ready
+    p->settle_wait(mut vm, promise, object, false)
+}
+
+pub fn (p: mut Page)->service_worker_container_get_registration(
+    vm: mut jsvm::Vm,
+    client_url: String,
+) jsvm::Value!jsvm::Thrown {
+    let address: ?url::Url = p.resolve_plainly(client_url)
+    let ours: String = p.origin.serialize()
+    let theirs: String
+    if address != null {
+        theirs = address.origin().serialize()
+    } else {
+        theirs = "null"
+    }
+    if address == null || ours != theirs {
+        return p->throw_dom(
+            mut vm,
+            "SecurityError",
+            "Failed to get a ServiceWorkerRegistration: The origin of the provided documentURL ('${theirs}') does not match the current origin ('${ours}').",
+        )
+    }
+    let at: ?usize = p.shared.services.covering(address.href(), ours)
+    if at == null {
+        return p->promise_soon(mut vm, jsvm::UNDEFINED)
+    }
+    let object: jsvm::Value = p->registration_object(mut vm, at)
+    return p->promise_soon(mut vm, object)
+}
+
+fn (p: mut Page)->registration_object(vm: mut jsvm::Vm, at: usize) jsvm::Value {
+    let seen: RegistrationSeen = p.shared.services.seen(at)
+    let handle: u32 = p->registration_seen(seen)
+    return p->wrap_service_worker_registration(mut vm, handle)
+}
+
+pub fn (p: mut Page)->service_worker_container_get_registrations(vm: mut jsvm::Vm) jsvm::Value {
+    let origin: String = p.origin.serialize()
+    var all = List<jsvm::Value>.new()
+    for i in 0..<p.shared.services.registrations.len() {
+        let it: ServiceRegistration = p.shared.services.registrations[i]
+        if it.origin == origin && !it.is_gone && it.is_known() {
+            all->push(p->registration_object(mut vm, i))
+        }
+    }
+    let list: jsvm::Value = vm->array(all)
+    return p->promise_soon(mut vm, list)
+}
+
+pub fn (p: mut Page)->service_worker_container_start_messages() {
+    p->open_service_messages()
+}
+
+// The document is parsed, or its script asks for them: messages that came before are given out.
+fn (p: mut Page)->open_service_messages() {
+    p.data.view.is_open = true
+    for p.data.view.held.len() > 0 {
+        let heard: Heard = p.data.view.held->remove_at(0)
+        p.data.view.words->push(own heard)
+        p->post(STEP_SERVICE_WORD, 0, 0, jsvm::UNDEFINED)
+    }
+}
+
+// ---- `register()` ----------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->service_worker_container_register(
+    vm: mut jsvm::Vm,
+    script_url: String,
+    options: RegistrationOptions,
+) jsvm::Value!jsvm::Thrown {
+    let base: url::Url = p.base.clone()
+    let script: url::Url = try p->service_address(mut vm, script_url, base, "script")
+    let given: ?String = options.scope
+    let scope: url::Url
+    if given == null {
+        scope = try p->service_address(mut vm, "./", script, "scope")
+    } else {
+        scope = try p->service_address(mut vm, given, base, "scope")
+    }
+    for it in [script, scope] {
+        let path: String = lower_ascii(it.pathname())
+        if path.contains("%2f") || path.contains("%5c") {
+            return vm->throw_type(
+                "${CANNOT_REGISTER}: The provided scope ('${scope.href()}') or scriptURL ('${script.href()}') includes a disallowed escape character.",
+            )
+        }
+    }
+    let promise: jsvm::Value = vm->promise()
+    let job: u32 = p.shared->take_id()
+    p.data.view.jobs->put(job, promise)
+    p->register_service(script, scope.without_fragment(), options, job)
+    return promise
+}
+
+// The address of a script or of a scope, which must be of this origin.
+fn (p: mut Page)->service_address(
+    vm: mut jsvm::Vm,
+    text: String,
+    base: url::Url,
+    what: String,
+) url::Url!jsvm::Thrown {
+    let found: ?url::Url = url::Url.parse(text, base)
+    if found == null || !found.is_http() {
+        let shown: String
+        if found != null {
+            shown = found.href().clone()
+        } else {
+            shown = unparsed_address(text)
+        }
+        return vm->throw_type(
+            "${CANNOT_REGISTER}: The URL protocol of the ${what} ('${shown}') is not supported.",
+        )
+    }
+    let ours: String = p.origin.serialize()
+    let theirs: String = found.origin().serialize()
+    if ours != theirs {
+        let name: String
+        if what == "script" {
+            name = "scriptURL"
+        } else {
+            name = what
+        }
+        return p->throw_dom(
+            mut vm,
+            "SecurityError",
+            "${CANNOT_REGISTER}: The origin of the provided ${name} ('${theirs}') does not match the current origin ('${ours}').",
+        )
+    }
+    return url::Url.parse(found.without_fragment(), null) ?? found.clone()
+}
+
+// How Chromium shows an address that is none: with a path when it has a host.
+fn unparsed_address(text: String) String {
+    let at: ?usize = text.index_of("://")
+    if at != null && !text[(at + 3)..].contains("/") {
+        return "${text}/"
+    }
+    return text.clone()
+}
+
+fn (r: ServiceRegistration).newest() u32 {
+    if r.installing != 0 {
+        return r.installing
+    }
+    if r.waiting != 0 {
+        return r.waiting
+    }
+    return r.active
+}
+
+fn (p: mut Page)->register_service(
+    script: url::Url,
+    scope: String,
+    options: RegistrationOptions,
+    job: u32,
+) {
+    let origin: String = p.origin.serialize()
+    let is_module: bool = options.type == "module"
+    let document: u32 = p->page_number()
+    let at: ?usize = p.shared.services.registrations.index_where(fn(it: ServiceRegistration) bool {
+        return it.scope == scope && it.origin == origin && !it.is_gone
+    })
+    if at == null {
+        let id: u32 = p.shared->take_id()
+        p.shared.services.registrations->push(
+            ServiceRegistration{
+                id: id,
+                origin: own origin,
+                scope: scope.clone(),
+                via_cache: options.update_via_cache.clone(),
+                ..
+            },
+        )
+        p->start_version(id, script, is_module, job, false)
+        return
+    }
+    let it: ServiceRegistration = p.shared.services.registrations[at].clone()
+    // Those that wait for their turn: another like the last joins it.
+    var coming: ?usize = null
+    for i, v in p.shared.services.versions {
+        if v.registration == it.id && v.state == "parsed" {
+            coming = i
+        }
+    }
+    if coming != null {
+        let last: ServiceVersion = p.shared.services.versions[coming]
+        if (
+            last.script == script.href()
+            && last.is_module == is_module
+            && it.via_cache == options.update_via_cache
+        ) {
+            p.shared.services.versions[coming].askers->push(
+                ServiceAsker{ document: document, job: job },
+            )
+            return
+        }
+    }
+    // The same script again changes nothing.
+    let known: ?usize = p.shared.services.version_at(it.newest())
+    if (
+        coming == null
+        && known != null
+        && !p.shared.services.is_leaving(it.id)
+        && p.shared.services.versions[known].script == script.href()
+        && p.shared.services.versions[known].is_module == is_module
+        && it.via_cache == options.update_via_cache
+    ) {
+        let seen: RegistrationSeen = p.shared.services.seen(at)
+        p->tell_document(document, ServiceWord.Registered{ job: job, seen: own seen })
+        return
+    }
+    p.shared.services.registrations[at].via_cache = options.update_via_cache.clone()
+    p->start_version(it.id, script, is_module, job, false)
+}
+
+// Another version of a registration: its realm is made at the end of this turn. `job` 0: nobody
+// waits for it.
+fn (p: mut Page)->start_version(
+    registration: u32,
+    script: url::Url,
+    is_module: bool,
+    job: u32,
+    compares: bool,
+) {
+    let version: u32 = p.shared->take_id()
+    let document: u32 = p->page_number()
+    var askers = List<ServiceAsker>.new()
+    if job != 0 {
+        askers->push(ServiceAsker{ document: document, job: job })
+    }
+    p.shared.services.versions->push(
+        ServiceVersion{
+            id: version,
+            registration: registration,
+            script: script.href().clone(),
+            is_module: is_module,
+            askers: own askers,
+            ..
+        },
+    )
+    p.shared.services.starts->push(
+        ServiceStart{
+            version: version,
+            address: script.clone(),
+            referrer: p.address.clone(),
+            compares: compares,
+        },
+    )
+}

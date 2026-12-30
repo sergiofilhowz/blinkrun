@@ -1,0 +1,269 @@
+import jsvm
+
+// `WeakMap`, `WeakSet`, `WeakRef` and `FinalizationRegistry`.
+
+pub fn install_weak(vm: mut Vm) {
+    let m: Value = hidden_class(mut vm, "WeakMap", 0, weak_map_constructor, R_WEAK_MAP)
+    method(mut vm, m, "delete", 1, weak_map_delete)
+    method(mut vm, m, "get", 1, weak_map_get)
+    vm.library.roots[R_WEAK_MAP_SET] = method_value(mut vm, m, "set", 2, weak_map_set)
+    method(mut vm, m, "has", 1, weak_map_has)
+    method(mut vm, m, "getOrInsert", 2, weak_map_get_or_insert)
+    method(mut vm, m, "getOrInsertComputed", 2, weak_map_get_or_insert_computed)
+    tag(mut vm, m, "WeakMap")
+    let s: Value = hidden_class(mut vm, "WeakSet", 0, weak_set_constructor, R_WEAK_SET)
+    method(mut vm, s, "delete", 1, weak_set_delete)
+    method(mut vm, s, "has", 1, weak_set_has)
+    vm.library.roots[R_WEAK_SET_ADD] = method_value(mut vm, s, "add", 1, weak_set_add)
+    tag(mut vm, s, "WeakSet")
+}
+
+pub fn install_weak_refs(vm: mut Vm) {
+    let r: Value = hidden_class(mut vm, "WeakRef", 1, weak_ref_constructor, R_WEAK_REF)
+    method(mut vm, r, "deref", 0, weak_ref_deref)
+    tag(mut vm, r, "WeakRef")
+    let name = "FinalizationRegistry"
+    let f: Value = hidden_class(mut vm, name, 1, registry_constructor, R_FINALIZATION_REGISTRY)
+    method(mut vm, f, "register", 2, registry_register)
+    method(mut vm, f, "unregister", 1, registry_unregister)
+    tag(mut vm, f, name)
+}
+
+// Whether a value can be held weakly: an object, or a symbol that `Symbol.for` doesn't know.
+pub fn can_be_weak(vm: Vm, v: Value) bool {
+    if v.is_symbol() {
+        return vm.symbol_key(v).is_undefined()
+    }
+    return v.is_object()
+}
+
+fn weak_key_error(vm: mut Vm) Thrown {
+    return vm->throw_type("Invalid value used as weak map key")
+}
+
+fn weak_map_constructor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    if args.new_target.is_undefined() {
+        return needs_new(mut vm, "WeakMap")
+    }
+    let proto: Value = try prototype_from(mut vm, mut host, args, R_WEAK_MAP)
+    let table: Value = vm->new_table(true)
+    let map: Value = new_map(mut vm, proto, C_WEAK_MAP, table)
+    let items: Value = vm.arg(args, 0)
+    if items.is_nullish() {
+        return map
+    }
+    let adder: Value = try vm->get(mut host, map, K_SET)
+    if !vm.is_callable(adder) {
+        return not_a_method(mut vm, mut host, map, "set", adder)
+    }
+    var it: Iter = try iterate(mut vm, mut host, items)
+    for let item = try next_item(mut vm, mut host, mut it) {
+        let e: Entry!Thrown = entry_of(mut vm, mut host, item)
+        if e.error != null {
+            return close_with(mut vm, mut host, it, e.error)
+        }
+        let r: Value!Thrown = vm->call(mut host, adder, map, [e.key, e.value])
+        if r.error != null {
+            return close_with(mut vm, mut host, it, r.error)
+        }
+    }
+    return map
+}
+
+fn weak_map_delete(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let t: Value = try table_of(mut vm, mut host, args, C_WEAK_MAP, "WeakMap.prototype.delete")
+    let key: Value = vm.arg(args, 0)
+    return jsvm::Value.boolean(can_be_weak(vm, key) && vm->table_remove(t, key))
+}
+
+fn weak_map_get(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let t: Value = try table_of(mut vm, mut host, args, C_WEAK_MAP, "WeakMap.prototype.get")
+    let key: Value = vm.arg(args, 0)
+    if !can_be_weak(vm, key) {
+        return UNDEFINED
+    }
+    let v: Value = vm->table_find(t, key)
+    if v.is_hole() {
+        return UNDEFINED
+    }
+    return v
+}
+
+fn weak_map_set(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let t: Value = try table_of(mut vm, mut host, args, C_WEAK_MAP, "WeakMap.prototype.set")
+    let key: Value = vm.arg(args, 0)
+    if !can_be_weak(vm, key) {
+        return weak_key_error(mut vm)
+    }
+    vm->table_put(t, key, vm.arg(args, 1))
+    return args.this
+}
+
+fn weak_map_has(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let t: Value = try table_of(mut vm, mut host, args, C_WEAK_MAP, "WeakMap.prototype.has")
+    let key: Value = vm.arg(args, 0)
+    return jsvm::Value.boolean(can_be_weak(vm, key) && contains(mut vm, t, key))
+}
+
+fn weak_map_get_or_insert(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let name = "WeakMap.prototype.getOrInsert"
+    let t: Value = try table_of(mut vm, mut host, args, C_WEAK_MAP, name)
+    let key: Value = vm.arg(args, 0)
+    if !can_be_weak(vm, key) {
+        return weak_key_error(mut vm)
+    }
+    let found: Value = vm->table_find(t, key)
+    if !found.is_hole() {
+        return found
+    }
+    vm->table_put(t, key, vm.arg(args, 1))
+    return vm.arg(args, 1)
+}
+
+fn weak_map_get_or_insert_computed(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let name = "WeakMap.prototype.getOrInsertComputed"
+    let t: Value = try table_of(mut vm, mut host, args, C_WEAK_MAP, name)
+    let key: Value = vm.arg(args, 0)
+    let f: Value = vm.arg(args, 1)
+    if !vm.is_callable(f) {
+        return vm->throw_type("${name} is not a function")
+    }
+    if !can_be_weak(vm, key) {
+        return weak_key_error(mut vm)
+    }
+    let found: Value = vm->table_find(t, key)
+    if !found.is_hole() {
+        return found
+    }
+    let v: Value = try vm->call(mut host, f, UNDEFINED, [key])
+    vm->table_put(t, key, v)
+    return v
+}
+
+fn weak_set_constructor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    if args.new_target.is_undefined() {
+        return needs_new(mut vm, "WeakSet")
+    }
+    let proto: Value = try prototype_from(mut vm, mut host, args, R_WEAK_SET)
+    let table: Value = vm->new_table(true)
+    let set: Value = new_map(mut vm, proto, C_WEAK_SET, table)
+    let items: Value = vm.arg(args, 0)
+    if items.is_nullish() {
+        return set
+    }
+    let adder: Value = try vm->get(mut host, set, K_ADD)
+    if !vm.is_callable(adder) {
+        return not_a_method(mut vm, mut host, set, "add", adder)
+    }
+    var it: Iter = try iterate(mut vm, mut host, items)
+    for let item = try next_item(mut vm, mut host, mut it) {
+        let r: Value!Thrown = vm->call(mut host, adder, set, [item])
+        if r.error != null {
+            return close_with(mut vm, mut host, it, r.error)
+        }
+    }
+    return set
+}
+
+fn weak_set_delete(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let t: Value = try table_of(mut vm, mut host, args, C_WEAK_SET, "WeakSet.prototype.delete")
+    let v: Value = vm.arg(args, 0)
+    return jsvm::Value.boolean(can_be_weak(vm, v) && vm->table_remove(t, v))
+}
+
+fn weak_set_has(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let t: Value = try table_of(mut vm, mut host, args, C_WEAK_SET, "WeakSet.prototype.has")
+    let v: Value = vm.arg(args, 0)
+    return jsvm::Value.boolean(can_be_weak(vm, v) && contains(mut vm, t, v))
+}
+
+fn weak_set_add(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let t: Value = try table_of(mut vm, mut host, args, C_WEAK_SET, "WeakSet.prototype.add")
+    let v: Value = vm.arg(args, 0)
+    if !can_be_weak(vm, v) {
+        return vm->throw_type("Invalid value used in weak set")
+    }
+    vm->table_put(t, v, TRUE)
+    return args.this
+}
+
+fn weak_ref_constructor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    if args.new_target.is_undefined() {
+        return needs_new(mut vm, "WeakRef")
+    }
+    let target: Value = vm.arg(args, 0)
+    if !can_be_weak(vm, target) {
+        return vm->throw_type("WeakRef: invalid target")
+    }
+    let proto: Value = try prototype_from(mut vm, mut host, args, R_WEAK_REF)
+    let cell: Value = vm->weak_cell(target)
+    return with_values(mut vm, proto, C_WEAK_REF, [cell])
+}
+
+fn weak_ref_deref(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    if vm.internal_class(args.this) != C_WEAK_REF {
+        return wrong_receiver(mut vm, mut host, "WeakRef.prototype.deref", args.this)
+    }
+    return vm.weak_target(vm.internal(args.this, 0))
+}
+
+fn registry_constructor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    if args.new_target.is_undefined() {
+        return needs_new(mut vm, "FinalizationRegistry")
+    }
+    let f: Value = vm.arg(args, 0)
+    if !vm.is_callable(f) {
+        return vm->throw_type("FinalizationRegistry: cleanup must be callable")
+    }
+    let proto: Value = try prototype_from(mut vm, mut host, args, R_FINALIZATION_REGISTRY)
+    return with_values(mut vm, proto, C_FINALIZATION_REGISTRY, [f])
+}
+
+fn registry_register(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let name = "FinalizationRegistry.prototype.register"
+    if vm.internal_class(args.this) != C_FINALIZATION_REGISTRY {
+        return wrong_receiver(mut vm, mut host, name, args.this)
+    }
+    let target: Value = vm.arg(args, 0)
+    if !can_be_weak(vm, target) {
+        return vm->throw_type("${name}: invalid target")
+    }
+    let held: Value = vm.arg(args, 1)
+    if vm.same_value(target, held) {
+        return vm->throw_type("${name}: target and holdings must not be same")
+    }
+    let token: Value = vm.arg(args, 2)
+    if !can_be_weak(vm, token) && !token.is_undefined() {
+        return bad_token(mut vm, mut host, token)
+    }
+    vm->register_final(args.this, target, held, token)
+    return UNDEFINED
+}
+
+fn bad_token(vm: mut Vm, host: mut Host, token: Value) Thrown {
+    let text: String = shown(mut vm, mut host, token)
+    return vm->throw_type("Invalid unregisterToken ('${text}')")
+}
+
+fn registry_unregister(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    if vm.internal_class(args.this) != C_FINALIZATION_REGISTRY {
+        let name = "FinalizationRegistry.prototype.unregister"
+        return wrong_receiver(mut vm, mut host, name, args.this)
+    }
+    let token: Value = vm.arg(args, 0)
+    if !can_be_weak(vm, token) {
+        return bad_token(mut vm, mut host, token)
+    }
+    return jsvm::Value.boolean(vm->unregister_final(args.this, token))
+}
+
+// Calls the cleanup callbacks for what collections freed: the host does it as a task of its own.
+pub fn run_finalizers(vm: mut Vm, host: mut Host) !Thrown {
+    let pairs: List<Value> = vm->take_finalized()
+    var i: usize = 0
+    for i + 1 < pairs.len() {
+        let f: Value = vm.internal(pairs[i], 0)
+        try vm->call(mut host, f, UNDEFINED, [pairs[i + 1]])
+        i += 2
+    }
+}

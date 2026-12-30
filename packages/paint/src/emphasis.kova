@@ -1,0 +1,105 @@
+// The marks of `text-emphasis` over or under each character, in half the size of the text: Blink's
+// `ShapeResultBloberizer::FillGlyphsAndEmphasisMarks`.
+
+import css
+import gfx
+import gfx::raster
+import layout
+import text::utf16
+
+// Words get marks, spaces and punctuation don't.
+fn gets_mark(c: u32) bool {
+    if c < 0x80 {
+        match u8(c) {
+            '#', '%', '&', '@', '$', '+', '<', '=', '>', '^', '`', '|', '~' => return true
+            _ => {}
+        }
+        let lower: u32 = c | 0x20
+        return (c >= 0x30 && c <= 0x39) || (lower >= 0x61 && lower <= 0x7A)
+    }
+    if c == 0xA0 || c == 0xAD || c == 0xA1 || c == 0xAB || c == 0xBB || c == 0xBF || c == 0xB7 {
+        return false
+    }
+    return (
+        !((c >= 0x2000 && c < 0x2070) || (c >= 0x3000 && c < 0x3004) || (c >= 0x3008 && c < 0x3012))
+    )
+}
+
+fn (r: mut Recorder)->marks_of(
+    page: Page,
+    source: layout::StyleSource,
+    root: layout::BoxId,
+    f: layout::Fragment,
+    s: css::Style,
+    look: layout::BoxStyle,
+    w: Words,
+    ink: ?gfx::Color,
+) {
+    if s.text_emphasis != 0 && f.kind == layout::FragmentKind.Text {
+        let text: List<u8> = page.layout.items_of(root).text
+        let shown: String = String.over(text[usize(f.start)..<usize(f.end)])
+        r->emphasis(source.tables(), s, look, w, shown, ink)
+    }
+}
+
+fn (r: mut Recorder)->emphasis(
+    t: css::StyleTables,
+    s: css::Style,
+    look: layout::BoxStyle,
+    w: Words,
+    shown: String,
+    ink: ?gfx::Color,
+) {
+    let sign: String = t.texts[usize(s.text_emphasis)]
+    var signs = List<gfx::GlyphRun>.new()
+    let up: f32
+    var middle: f32 = 0.0
+    let system: mut ?gfx::FontSystem = mut r.fonts.system
+    if system == null || sign.len() == 0 {
+        return
+    }
+    let half: f32 = look.font.px() / 2.0
+    system->shape(look.font.set, half, sign, gfx::TextOptions{ .. }, mut signs)
+    if signs.len() == 0 {
+        return
+    }
+    let own_size: gfx::Metrics = system->font_metrics(signs[0].font, half)
+    let box: raster::Rect = system->ink_box(signs[0])
+    middle = (box.left + box.right) / 2.0
+    if s.text_emphasis_under {
+        up = look.metrics.descent + own_size.ascent
+    } else {
+        up = -look.metrics.ascent - own_size.descent
+    }
+    let color: gfx::Color = ink ?? color_of(s.text_emphasis_color)
+    r.list.runs->push(signs[0].clone())
+    let run = u32(r.list.runs.len() - 1)
+    var pen: f32 = w.x
+    for at in w.first..<w.end {
+        let glyphs: List<gfx::Glyph> = r.list.runs[usize(at)].glyphs.clone()
+        var i: usize = 0
+        for i < glyphs.len() {
+            // A cluster is a character with what belongs to it.
+            let cluster: u32 = glyphs[i].cluster
+            let from: f32 = pen
+            for i < glyphs.len() && glyphs[i].cluster == cluster {
+                pen += glyphs[i].advance
+                i += 1
+            }
+            if usize(cluster) >= shown.len() {
+                continue
+            }
+            if !gets_mark(utf16::decode_at(shown, usize(cluster)).code_point) {
+                continue
+            }
+            var m: Mark = MarkKind.Text.plain_mark()
+            m.a = run
+            let x: f32 = from + (pen - from) / 2.0 - middle
+            m.rect = raster::Rect{ left: x, top: w.y + up, right: x, bottom: w.y + up }
+            m.bounds = w.box.outset(w.size, w.size * 1.5)
+            m.color = color
+            m.smooth = !r.stenciling
+            r.list.marks->push(m)
+        }
+    }
+}

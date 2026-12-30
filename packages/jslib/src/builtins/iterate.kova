@@ -1,0 +1,312 @@
+import jsvm
+import std
+
+// Iterator records and what built-ins do with iterables.
+
+// How an iterator is stepped.
+enum Walk implements std::Equality {
+    // By calling `next`.
+    Calls,
+    // An array, which `object` is itself, by index.
+    Array,
+    // An iterator of a map or set whose `next` is the original.
+    Table,
+}
+
+// An iterator with its `next`, or an array that nothing special happens to while it is walked.
+pub struct Iter {
+    pub object: Value,
+    pub next: Value,
+    pub done: bool,
+    // The next index of an array.
+    at: u32,
+    walk: Walk,
+}
+
+// A pair of an iterable of pairs, as `new Map` takes them.
+pub struct Entry {
+    pub key: Value,
+    pub value: Value,
+}
+
+// Throws "number 1 is not iterable (cannot read property Symbol(Symbol.iterator))".
+pub fn not_iterable(vm: mut Vm, v: Value) Thrown {
+    let text: String = call_text(vm, v)
+    if v.is_undefined() {
+        return vm->throw_type(
+            "undefined is not iterable (cannot read property Symbol(Symbol.iterator))",
+        )
+    }
+    return vm->throw_type("${text} is not iterable (cannot read property Symbol(Symbol.iterator))")
+}
+
+// Whether walking arrays calls only functions of the engine.
+pub fn arrays_walk_directly(vm: mut Vm, host: mut Host) bool {
+    let proto: Value = vm.intrinsic(jsvm::Intrinsic.ArrayIteratorPrototype)
+    let next: ?jsvm::Property!Thrown = vm->own_property(mut host, proto, K_NEXT)
+    if next.error != null || next == null {
+        return false
+    }
+    return next.value == vm.intrinsic(jsvm::Intrinsic.ArrayIteratorNext)
+}
+
+// `GetIterator(v, sync)`.
+pub fn iterate(vm: mut Vm, host: mut Host, v: Value) Iter!Thrown {
+    if v.is_nullish() {
+        return not_iterable(mut vm, v)
+    }
+    let f: Value = try vm->get(mut host, v, S_ITERATOR)
+    if f.is_nullish() || !vm.is_callable(f) {
+        return not_iterable(mut vm, v)
+    }
+    return try iterate_with(mut vm, mut host, v, f)
+}
+
+// `GetIteratorFromMethod`.
+pub fn iterate_with(vm: mut Vm, host: mut Host, v: Value, f: Value) Iter!Thrown {
+    if f == vm.intrinsic(jsvm::Intrinsic.ArrayValues) && vm.packed_length(v) != null {
+        if arrays_walk_directly(mut vm, mut host) {
+            return Iter{ object: v, next: UNDEFINED, done: false, at: 0, walk: Walk.Array }
+        }
+    }
+    let object: Value = try vm->call(mut host, f, v, [])
+    if !object.is_object() {
+        return vm->throw_type("Result of the Symbol.iterator method is not an object")
+    }
+    return try iterate_object(mut vm, mut host, object)
+}
+
+// `GetIteratorDirect`.
+pub fn iterate_object(vm: mut Vm, host: mut Host, object: Value) Iter!Thrown {
+    let next: Value = try vm->get(mut host, object, K_NEXT)
+    return iter_of(vm, object, next)
+}
+
+// The record of an iterator whose `next` was read before.
+pub fn iter_of(vm: Vm, object: Value, next: Value) Iter {
+    var walk: Walk = Walk.Calls
+    if next.is_object() {
+        let class: u8 = vm.internal_class(object)
+        if class == C_SET_ITERATOR && next == vm.library.roots[R_SET_NEXT] {
+            walk = Walk.Table
+        }
+        if class == C_MAP_ITERATOR && next == vm.library.roots[R_MAP_NEXT] {
+            walk = Walk.Table
+        }
+    }
+    return Iter{ object: object, next: next, done: false, at: 0, walk: walk }
+}
+
+// `IteratorStepValue`: null when the iterator is done.
+pub fn next_item(vm: mut Vm, host: mut Host, it: mut Iter) ?Value!Thrown {
+    if it.walk == Walk.Array {
+        return try next_direct(mut vm, mut host, mut it)
+    }
+    if it.walk == Walk.Table {
+        let v: Value = step_table(mut vm, it.object)
+        if v.is_hole() {
+            it.done = true
+            return null
+        }
+        return v
+    }
+    let result: ?Value = try next_result(mut vm, mut host, mut it)
+    if result == null {
+        return null
+    }
+    let value: Value!Thrown = vm->get(mut host, result, K_VALUE)
+    if value.error != null {
+        it.done = true
+        return value.error
+    }
+    return value
+}
+
+// `IteratorStep` of an iterator that isn't walked directly: the result object, null at the end.
+fn next_result(vm: mut Vm, host: mut Host, it: mut Iter) ?Value!Thrown {
+    let result: Value!Thrown = vm->call(mut host, it.next, it.object, [])
+    if result.error != null {
+        it.done = true
+        return result.error
+    }
+    if !result.is_object() {
+        it.done = true
+        let text: String = shown(mut vm, mut host, result)
+        return vm->throw_type("Iterator result ${text} is not an object")
+    }
+    let done: Value!Thrown = vm->get(mut host, result, K_DONE)
+    if done.error != null {
+        it.done = true
+        return done.error
+    }
+    if vm.truthy(done) {
+        it.done = true
+        return null
+    }
+    return result
+}
+
+// The callbacks between two items may do anything to the array, even take away its elements.
+fn next_direct(vm: mut Vm, host: mut Host, it: mut Iter) ?Value!Thrown {
+    if it.at >= vm.array_length(it.object) {
+        it.done = true
+        return null
+    }
+    let item: Value = vm.element(it.object, it.at)
+    if !item.is_hole() {
+        it.at += 1
+        return item
+    }
+    let v: Value!Thrown = vm->get(mut host, it.object, jsvm::Key.index(it.at))
+    if v.error != null {
+        it.done = true
+        return v.error
+    }
+    it.at += 1
+    return v
+}
+
+// `IteratorClose` after a normal end.
+pub fn close(vm: mut Vm, host: mut Host, it: Iter) !Thrown {
+    if it.walk == Walk.Array || it.done {
+        return
+    }
+    try close_object(mut vm, mut host, it.object)
+}
+
+pub fn close_object(vm: mut Vm, host: mut Host, object: Value) !Thrown {
+    let f: Value = try vm->get_method(mut host, object, K_RETURN)
+    if f.is_undefined() {
+        return
+    }
+    let r: Value = try vm->call(mut host, f, object, [])
+    if !r.is_object() {
+        let text: String = shown(mut vm, mut host, r)
+        return vm->throw_type("${text} is not an object")
+    }
+}
+
+// `IteratorClose` after something was thrown, which stays what is thrown.
+pub fn close_with(vm: mut Vm, host: mut Host, it: Iter, cause: Thrown) Thrown {
+    if it.walk == Walk.Array || it.done {
+        return cause
+    }
+    return close_object_with(mut vm, mut host, it.object, cause)
+}
+
+pub fn close_object_with(vm: mut Vm, host: mut Host, object: Value, cause: Thrown) Thrown {
+    if cause == jsvm::Thrown.Terminated {
+        return cause
+    }
+    let first: Value = vm->take_exception()
+    let f: Value!Thrown = vm->get_method(mut host, object, K_RETURN)
+    if f.error != null {
+        if f.error == jsvm::Thrown.Terminated {
+            return f.error
+        }
+        vm->take_exception()
+        return vm->throw_value(first)
+    }
+    if !f.is_undefined() {
+        let r: Value!Thrown = vm->call(mut host, f, object, [])
+        if r.error != null {
+            if r.error == jsvm::Thrown.Terminated {
+                return r.error
+            }
+            vm->take_exception()
+        }
+    }
+    return vm->throw_value(first)
+}
+
+// The key and the value of an entry object.
+pub fn entry_of(vm: mut Vm, host: mut Host, item: Value) Entry!Thrown {
+    if vm.packed_length(item) == 2 {
+        return Entry{ key: vm.element(item, 0), value: vm.element(item, 1) }
+    }
+    if !item.is_object() {
+        let text: String = shown(mut vm, mut host, item)
+        return vm->throw_type("Iterator value ${text} is not an entry object")
+    }
+    let key: Value = try vm->get(mut host, item, jsvm::Key.index(0))
+    let value: Value = try vm->get(mut host, item, jsvm::Key.index(1))
+    return Entry{ key: key, value: value }
+}
+
+// The items of one key of `groupBy`.
+struct Group {
+    key: Key,
+    value: Value,
+    items: List<Value>,
+}
+
+// `GroupBy`: by property key, or by SameValueZero.
+fn group_items(
+    vm: mut Vm,
+    host: mut Host,
+    args: Args,
+    name: String,
+    by_property: bool,
+) List<Group>!Thrown {
+    let items: Value = vm.arg(args, 0)
+    let f: Value = vm.arg(args, 1)
+    if items.is_nullish() {
+        return null_receiver(mut vm, name)
+    }
+    if !vm.is_callable(f) {
+        if by_property {
+            let text: String = shown(mut vm, mut host, f)
+            return vm->throw_type("${text} is not a function")
+        }
+        return not_callable(mut vm, f)
+    }
+    var groups = List<Group>.new()
+    let places: Value = vm->new_table(false)
+    var it: Iter = try iterate(mut vm, mut host, items)
+    var k: f64 = 0.0
+    for let item = try next_item(mut vm, mut host, mut it) {
+        let r: !Thrown = add_to_group(mut vm, mut host, f, item, k, by_property, places, mut groups)
+        if r.error != null {
+            return close_with(mut vm, mut host, it, r.error)
+        }
+        k += 1.0
+    }
+    return groups
+}
+
+fn add_to_group(
+    vm: mut Vm,
+    host: mut Host,
+    f: Value,
+    item: Value,
+    k: f64,
+    by_property: bool,
+    places: Value,
+    groups: mut List<Group>,
+) !Thrown {
+    var v: Value = try vm->call(mut host, f, UNDEFINED, [item, jsvm::Value.number(k)])
+    var key: Key = jsvm::Key.index(0)
+    if by_property {
+        key = try vm->to_key(mut host, v)
+        v = vm->key_value(key)
+    } else if v.is_number() && v.as_number() == 0.0 {
+        v = jsvm::Value.int(0)
+    }
+    let place: Value = vm->table_find(places, v)
+    if place.is_hole() {
+        vm->table_put(places, v, jsvm::Value.count(groups.len()))
+        groups->push(Group{ key: key, value: v, items: List<Value>.from([item]) })
+    } else {
+        groups[usize(place.as_int())].items->push(item)
+    }
+}
+
+// `IteratorToList(GetIterator(v))`, with this package's messages.
+pub fn items_of(vm: mut Vm, host: mut Host, v: Value) List<Value>!Thrown {
+    var it: Iter = try iterate(mut vm, mut host, v)
+    var out = List<Value>.new()
+    for let item = try next_item(mut vm, mut host, mut it) {
+        out->push(item)
+    }
+    return out
+}

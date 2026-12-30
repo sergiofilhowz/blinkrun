@@ -1,0 +1,209 @@
+import jsvm
+
+// Who hears that the user wants to close something: Escape asks what opened last. Those that opened
+// since the user last did anything close together, and only what the user had a hand in may refuse.
+
+pub struct WatcherState {
+    closed: bool = false,
+    // Its `cancel` event is on its way.
+    canceling: bool = false,
+    // The signal that ends it, 0 for none.
+    signal: u32 = 0,
+}
+
+pub struct Watching {
+    // Those that close together, the last ones first.
+    groups: List<List<Overlay>> = List<List<Overlay>>.new(),
+    // How many groups there may be: one more whenever the user did something after one of them
+    // opened.
+    allowed: usize = 1,
+    grows: bool = true,
+    // The user did something since one of them last refused.
+    may_refuse: bool = false,
+}
+
+// The user did something.
+fn (p: mut Page)->watching_saw_use() {
+    let it: mut Watching = mut p.input.overlays.watching
+    if it.grows {
+        it.allowed += 1
+        it.grows = false
+    }
+    it.may_refuse = true
+}
+
+fn (p: mut Page)->watch(overlay: Overlay) {
+    let it: mut Watching = mut p.input.overlays.watching
+    if it.groups.len() < it.allowed {
+        it.groups->push(List<Overlay>.from([overlay]))
+    } else {
+        it.groups[it.groups.len() - 1]->push(overlay)
+    }
+    it.grows = true
+}
+
+fn (p: mut Page)->unwatch(overlay: Overlay) {
+    let groups: mut List<List<Overlay>> = mut p.input.overlays.watching.groups
+    for i in 0..<groups.len() {
+        if groups[i].contains(overlay) {
+            groups[i]->keep_where(fn(it: Overlay) bool {
+                return it != overlay
+            })
+            if groups[i].len() == 0 {
+                groups->remove_at(i)
+            }
+            return
+        }
+    }
+}
+
+// Whether it closes when the user asks: a dialog may say otherwise.
+fn (p: Page).heeds_user(overlay: Overlay) bool {
+    return overlay.kind != OverlayKind.Dialog || p.closed_by(overlay.at) != ClosedBy.None
+}
+
+// Closes what Escape closes: a dialog, a popover, a watcher. False when nothing is open.
+fn (p: mut Page)->ask_to_close(vm: mut jsvm::Vm) bool {
+    var any = false
+    for group in p.input.overlays.watching.groups {
+        for it in group {
+            if p.heeds_user(it) {
+                any = true
+            }
+        }
+    }
+    if !any {
+        return false
+    }
+    let last: usize = p.input.overlays.watching.groups.len() - 1
+    let group: List<Overlay> = p.input.overlays.watching.groups[last].clone()
+    for overlay in group.reversed() {
+        if !p.heeds_user(overlay) {
+            continue
+        }
+        if !p->ask_overlay(mut vm, overlay, false) {
+            break
+        }
+    }
+    if p.input.overlays.watching.allowed > 1 {
+        p.input.overlays.watching.allowed -= 1
+    }
+    return true
+}
+
+// Asks one to close; it may refuse when `always`, or when the user had a hand in what is open.
+// False when it did.
+fn (p: mut Page)->ask_overlay(vm: mut jsvm::Vm, overlay: Overlay, always: bool) bool {
+    let watching: Watching = p.input.overlays.watching.clone()
+    let may: bool = always || (watching.groups.len() < watching.allowed && watching.may_refuse)
+    let flags = EventFlags{ cancelable: may, .. }
+    let at: u32 = overlay.at
+    match overlay.kind {
+        OverlayKind.Watcher => {
+            if !p.input.watchers.holds(at) {
+                return true
+            }
+            let state: WatcherState = p.input.watchers.at(at)
+            if state.closed || state.canceling {
+                return true
+            }
+            p.input.watchers->at(at).canceling = true
+            let target = Target{ class: CLASS_CLOSE_WATCHER, handle: at }
+            let went: bool = p->fire(mut vm, target, CLASS_EVENT, p.input.names.cancel, flags)
+            p.input.watchers->at(at).canceling = false
+            if !went {
+                p.input.overlays.watching.may_refuse = false
+                return false
+            }
+            p->close_watcher_close(mut vm, at)
+        }
+        OverlayKind.Dialog => {
+            if p->dialog_state(at).canceling {
+                return true
+            }
+            p->dialog_state(at).canceling = true
+            let went: bool = p->fire(
+                mut vm,
+                Target.node(at),
+                CLASS_EVENT,
+                p.input.names.cancel,
+                flags,
+            )
+            p->dialog_state(at).canceling = false
+            if !went {
+                p.input.overlays.watching.may_refuse = false
+                return false
+            }
+            if p.is_open_dialog(at) {
+                let asked: ?String = p->dialog_state(at).asked.clone()
+                let source: u32 = p->dialog_state(at).source
+                p->close_dialog(mut vm, at, asked, source)
+                p->dialog_state(at).source = 0
+            }
+        }
+        OverlayKind.Popover => p->hide_popover_of(mut vm, at, 0, true, false)
+        OverlayKind.Details => {}
+    }
+    return true
+}
+
+// ---- `CloseWatcher` -------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->new_close_watcher(_: mut jsvm::Vm, options: CloseWatcherOptions) u32 {
+    let signal: u32 = options.signal
+    let aborted: bool = signal != 0 && p.signals.at(signal).aborted
+    let made: u32 = p.input.watchers->add(CLASS_CLOSE_WATCHER, WatcherState{ closed: aborted, .. })
+    if !aborted {
+        p.input.watchers->at(made).signal = signal
+        if signal != 0 {
+            p.signals->at(signal).steps->push(Task{ step: STEP_WATCHER_ABORTED, a: made, .. })
+        }
+        p->watch(Overlay{ kind: OverlayKind.Watcher, at: made })
+    }
+    return made
+}
+
+pub fn (p: mut Page)->wrap_close_watcher(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.input.watchers->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_close_watcher(handle: u32) {
+    p->unwatch(Overlay{ kind: OverlayKind.Watcher, at: handle })
+    p.input.watchers->remove(handle)
+}
+
+pub fn (p: mut Page)->close_watcher_request_close(vm: mut jsvm::Vm, this: u32) {
+    p->ask_overlay(mut vm, Overlay{ kind: OverlayKind.Watcher, at: this }, true)
+}
+
+pub fn (p: mut Page)->close_watcher_close(vm: mut jsvm::Vm, this: u32) {
+    if p.input.watchers.at(this).closed {
+        return
+    }
+    p->close_watcher_destroy(this)
+    let target = Target{ class: CLASS_CLOSE_WATCHER, handle: this }
+    p->fire(mut vm, target, CLASS_EVENT, p.input.names.close, EVENT_PLAIN)
+}
+
+pub fn (p: mut Page)->close_watcher_destroy(this: u32) {
+    p.input.watchers->at(this).closed = true
+    let signal: u32 = p.input.watchers.at(this).signal
+    if signal != 0 && p.signals.holds(signal) {
+        p.input.watchers->at(this).signal = 0
+        p.signals->at(signal).steps->keep_where(fn(it: Task) bool {
+            return it.step != STEP_WATCHER_ABORTED || it.a != this
+        })
+    }
+    p->unwatch(Overlay{ kind: OverlayKind.Watcher, at: this })
+}
+
+// Those that wait for the user live as long as the page.
+fn (p: Page).mark_watchers(marker: mut jsvm::Marker) {
+    for group in p.input.overlays.watching.groups {
+        for it in group {
+            if it.kind == OverlayKind.Watcher {
+                marker->mark(p.input.watchers.object(it.at))
+            }
+        }
+    }
+}

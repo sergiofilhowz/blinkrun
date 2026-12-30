@@ -1,0 +1,963 @@
+// Written by tools/generate.py from properties.txt.
+
+// Puts a computed value into the field of `Style` that holds it. False when the property's field
+// needs more than that: `set_field` in compute.kova.
+fn (s: mut Style)->set_plain_field(t: mut StyleTables, property: u16, v: Value) bool {
+    match property {
+        P_ALIGN_CONTENT => {
+            s.align_content = t.alignment_of(v)
+            s->note_unsafe(UNSAFE_ALIGN_CONTENT, t.is_unsafe(v))
+        }
+        P_ALIGN_ITEMS => {
+            s.align_items = t.alignment_of(v)
+            s->note_unsafe(UNSAFE_ALIGN_ITEMS, t.is_unsafe(v))
+        }
+        P_ALIGN_SELF => {
+            s.align_self = t.alignment_of(v)
+            s->note_unsafe(UNSAFE_ALIGN_SELF, t.is_unsafe(v))
+        }
+        P_APPEARANCE => {
+            match v.keyword() {
+                KW_AUTO => s.appearance = Appearance.Auto
+                KW_BASE_SELECT => s.appearance = Appearance.BaseSelect
+                KW_BUTTON => s.appearance = Appearance.Button
+                KW_CHECKBOX => s.appearance = Appearance.Checkbox
+                KW_LISTBOX => s.appearance = Appearance.Listbox
+                KW_MENULIST => s.appearance = Appearance.Menulist
+                KW_MENULIST_BUTTON => s.appearance = Appearance.MenulistButton
+                KW_METER => s.appearance = Appearance.Meter
+                KW_PROGRESS_BAR => s.appearance = Appearance.ProgressBar
+                KW_RADIO => s.appearance = Appearance.Radio
+                KW_SEARCHFIELD => s.appearance = Appearance.Searchfield
+                KW_SLIDER_VERTICAL => s.appearance = Appearance.SliderVertical
+                KW_TEXTAREA => s.appearance = Appearance.Textarea
+                KW_TEXTFIELD => s.appearance = Appearance.Textfield
+                _ => s.appearance = Appearance.None
+            }
+        }
+        P_BACKFACE_VISIBILITY => s.backface_hidden = v.is_keyword(KW_HIDDEN)
+        P_BACKGROUND_COLOR => s.background_color = t->color_of(v, s.color)
+        P_BORDER_BOTTOM_COLOR => s.border_bottom_color = t->color_of(v, s.color)
+        P_BORDER_BOTTOM_STYLE => {
+            match v.keyword() {
+                KW_HIDDEN => s.border_bottom_style = BorderStyle.Hidden
+                KW_DOTTED => s.border_bottom_style = BorderStyle.Dotted
+                KW_DASHED => s.border_bottom_style = BorderStyle.Dashed
+                KW_SOLID => s.border_bottom_style = BorderStyle.Solid
+                KW_DOUBLE => s.border_bottom_style = BorderStyle.Double
+                KW_GROOVE => s.border_bottom_style = BorderStyle.Groove
+                KW_RIDGE => s.border_bottom_style = BorderStyle.Ridge
+                KW_INSET => s.border_bottom_style = BorderStyle.Inset
+                KW_OUTSET => s.border_bottom_style = BorderStyle.Outset
+                _ => s.border_bottom_style = BorderStyle.None
+            }
+        }
+        P_BORDER_COLLAPSE => s.border_collapse = v.is_keyword(KW_COLLAPSE)
+        P_BORDER_LEFT_COLOR => s.border_left_color = t->color_of(v, s.color)
+        P_BORDER_LEFT_STYLE => {
+            match v.keyword() {
+                KW_HIDDEN => s.border_left_style = BorderStyle.Hidden
+                KW_DOTTED => s.border_left_style = BorderStyle.Dotted
+                KW_DASHED => s.border_left_style = BorderStyle.Dashed
+                KW_SOLID => s.border_left_style = BorderStyle.Solid
+                KW_DOUBLE => s.border_left_style = BorderStyle.Double
+                KW_GROOVE => s.border_left_style = BorderStyle.Groove
+                KW_RIDGE => s.border_left_style = BorderStyle.Ridge
+                KW_INSET => s.border_left_style = BorderStyle.Inset
+                KW_OUTSET => s.border_left_style = BorderStyle.Outset
+                _ => s.border_left_style = BorderStyle.None
+            }
+        }
+        P_BORDER_RIGHT_COLOR => s.border_right_color = t->color_of(v, s.color)
+        P_BORDER_RIGHT_STYLE => {
+            match v.keyword() {
+                KW_HIDDEN => s.border_right_style = BorderStyle.Hidden
+                KW_DOTTED => s.border_right_style = BorderStyle.Dotted
+                KW_DASHED => s.border_right_style = BorderStyle.Dashed
+                KW_SOLID => s.border_right_style = BorderStyle.Solid
+                KW_DOUBLE => s.border_right_style = BorderStyle.Double
+                KW_GROOVE => s.border_right_style = BorderStyle.Groove
+                KW_RIDGE => s.border_right_style = BorderStyle.Ridge
+                KW_INSET => s.border_right_style = BorderStyle.Inset
+                KW_OUTSET => s.border_right_style = BorderStyle.Outset
+                _ => s.border_right_style = BorderStyle.None
+            }
+        }
+        P_BORDER_TOP_COLOR => s.border_top_color = t->color_of(v, s.color)
+        P_BORDER_TOP_STYLE => {
+            match v.keyword() {
+                KW_HIDDEN => s.border_top_style = BorderStyle.Hidden
+                KW_DOTTED => s.border_top_style = BorderStyle.Dotted
+                KW_DASHED => s.border_top_style = BorderStyle.Dashed
+                KW_SOLID => s.border_top_style = BorderStyle.Solid
+                KW_DOUBLE => s.border_top_style = BorderStyle.Double
+                KW_GROOVE => s.border_top_style = BorderStyle.Groove
+                KW_RIDGE => s.border_top_style = BorderStyle.Ridge
+                KW_INSET => s.border_top_style = BorderStyle.Inset
+                KW_OUTSET => s.border_top_style = BorderStyle.Outset
+                _ => s.border_top_style = BorderStyle.None
+            }
+        }
+        P_BOTTOM => s.bottom = t->length_of(v)
+        P_BOX_DECORATION_BREAK => s.box_decoration_break_clone = v.is_keyword(KW_CLONE)
+        P_BOX_SIZING => {
+            match v.keyword() {
+                KW_BORDER_BOX => s.box_sizing = BoxSizing.BorderBox
+                _ => s.box_sizing = BoxSizing.ContentBox
+            }
+        }
+        P_BREAK_AFTER => {
+            match v.keyword() {
+                KW_AVOID, KW_AVOID_COLUMN, KW_AVOID_PAGE => s.break_after = 1
+                KW_COLUMN, KW_LEFT, KW_PAGE, KW_RECTO, KW_RIGHT, KW_VERSO => s.break_after = 2
+                _ => s.break_after = 0
+            }
+        }
+        P_BREAK_BEFORE => {
+            match v.keyword() {
+                KW_AVOID, KW_AVOID_COLUMN, KW_AVOID_PAGE => s.break_before = 1
+                KW_COLUMN, KW_LEFT, KW_PAGE, KW_RECTO, KW_RIGHT, KW_VERSO => s.break_before = 2
+                _ => s.break_before = 0
+            }
+        }
+        P_BREAK_INSIDE => {
+            match v.keyword() {
+                KW_AVOID, KW_AVOID_COLUMN, KW_AVOID_PAGE => s.break_inside = 1
+                _ => s.break_inside = 0
+            }
+        }
+        P_CAPTION_SIDE => {
+            match v.keyword() {
+                KW_BOTTOM => s.caption_side = CaptionSide.Bottom
+                _ => s.caption_side = CaptionSide.Top
+            }
+        }
+        P_CLIP_RULE => {
+            match v.keyword() {
+                KW_EVENODD => s.clip_rule = FillRule.EvenOdd
+                _ => s.clip_rule = FillRule.NonZero
+            }
+        }
+        P_COLOR_INTERPOLATION => s.color_interpolation_linear = v.is_keyword(KW_LINEARRGB)
+        P_COLOR_INTERPOLATION_FILTERS => s.color_interpolation_filters_srgb = v.is_keyword(KW_SRGB)
+        P_COLUMN_FILL => s.column_fill_auto = v.is_keyword(KW_AUTO)
+        P_COLUMN_RULE_COLOR => s.column_rule_color = t->color_of(v, s.color)
+        P_COLUMN_RULE_STYLE => {
+            match v.keyword() {
+                KW_HIDDEN => s.column_rule_style = BorderStyle.Hidden
+                KW_DOTTED => s.column_rule_style = BorderStyle.Dotted
+                KW_DASHED => s.column_rule_style = BorderStyle.Dashed
+                KW_SOLID => s.column_rule_style = BorderStyle.Solid
+                KW_DOUBLE => s.column_rule_style = BorderStyle.Double
+                KW_GROOVE => s.column_rule_style = BorderStyle.Groove
+                KW_RIDGE => s.column_rule_style = BorderStyle.Ridge
+                KW_INSET => s.column_rule_style = BorderStyle.Inset
+                KW_OUTSET => s.column_rule_style = BorderStyle.Outset
+                _ => s.column_rule_style = BorderStyle.None
+            }
+        }
+        P_COLUMN_SPAN => s.column_span_all = v.is_keyword(KW_ALL)
+        P_COLUMN_WIDTH => s.column_width = t->length_of(v)
+        P_CONTENT_VISIBILITY => {
+            match v.keyword() {
+                KW_AUTO => s.content_visibility = ContentVisibility.Auto
+                KW_HIDDEN => s.content_visibility = ContentVisibility.Hidden
+                _ => s.content_visibility = ContentVisibility.Visible
+            }
+        }
+        P_CX => s.cx = t->length_of(v)
+        P_CY => s.cy = t->length_of(v)
+        P_DIRECTION => {
+            match v.keyword() {
+                KW_RTL => s.direction = Direction.Rtl
+                _ => s.direction = Direction.Ltr
+            }
+        }
+        P_EMPTY_CELLS => s.empty_cells_hide = v.is_keyword(KW_HIDE)
+        P_FIELD_SIZING => s.field_sizing_content = v.is_keyword(KW_CONTENT)
+        P_FILL_RULE => {
+            match v.keyword() {
+                KW_EVENODD => s.fill_rule = FillRule.EvenOdd
+                _ => s.fill_rule = FillRule.NonZero
+            }
+        }
+        P_FLEX_BASIS => s.flex_basis = t->length_of(v)
+        P_FLEX_DIRECTION => {
+            match v.keyword() {
+                KW_ROW_REVERSE => s.flex_direction = FlexDirection.RowReverse
+                KW_COLUMN => s.flex_direction = FlexDirection.Column
+                KW_COLUMN_REVERSE => s.flex_direction = FlexDirection.ColumnReverse
+                _ => s.flex_direction = FlexDirection.Row
+            }
+        }
+        P_FLEX_GROW => s.flex_grow = narrow(v.amount())
+        P_FLEX_SHRINK => s.flex_shrink = narrow(v.amount())
+        P_FLEX_WRAP => {
+            match v.keyword() {
+                KW_WRAP => s.flex_wrap = FlexWrap.Wrap
+                KW_WRAP_REVERSE => s.flex_wrap = FlexWrap.WrapReverse
+                _ => s.flex_wrap = FlexWrap.NoWrap
+            }
+        }
+        P_FLOOD_COLOR => s.flood_color = t->color_of(v, s.color)
+        P_HEIGHT => s.height = t->length_of(v)
+        P_HYPHENS => s.hyphens_none = v.is_keyword(KW_NONE)
+        P_IMAGE_RENDERING => {
+            s.image_pixelated = (
+                v.is_keyword(KW_PIXELATED)
+                || v.is_keyword(KW_CRISP_EDGES)
+                || v.is_keyword(KW_WEBKIT_OPTIMIZE_CONTRAST)
+            )
+        }
+        P_INTERACTIVITY => s.inert = v.is_keyword(KW_INERT)
+        P_ISOLATION => s.isolation = v.is_keyword(KW_ISOLATE)
+        P_JUSTIFY_CONTENT => {
+            s.justify_content = t.alignment_of(v)
+            s->note_unsafe(UNSAFE_JUSTIFY_CONTENT, t.is_unsafe(v))
+        }
+        P_JUSTIFY_SELF => {
+            s.justify_self = t.alignment_of(v)
+            s->note_unsafe(UNSAFE_JUSTIFY_SELF, t.is_unsafe(v))
+        }
+        P_LEFT => s.left = t->length_of(v)
+        P_LIGHTING_COLOR => s.lighting_color = t->color_of(v, s.color)
+        P_LINE_BREAK => {
+            match v.keyword() {
+                KW_LOOSE => s.line_break = 1
+                KW_NORMAL => s.line_break = 2
+                KW_STRICT => s.line_break = 3
+                KW_ANYWHERE => s.line_break = 4
+                KW_AFTER_WHITE_SPACE => s.line_break = 5
+                _ => s.line_break = 0
+            }
+        }
+        P_LIST_STYLE_POSITION => s.list_style_inside = v.is_keyword(KW_INSIDE)
+        P_MARGIN_BOTTOM => s.margin_bottom = t->length_of(v)
+        P_MARGIN_LEFT => s.margin_left = t->length_of(v)
+        P_MARGIN_RIGHT => s.margin_right = t->length_of(v)
+        P_MARGIN_TOP => s.margin_top = t->length_of(v)
+        P_MASK_TYPE => s.mask_type_alpha = v.is_keyword(KW_ALPHA)
+        P_MAX_HEIGHT => s.max_height = t->length_of(v)
+        P_MAX_WIDTH => s.max_width = t->length_of(v)
+        P_MIN_HEIGHT => s.min_height = t->length_of(v)
+        P_MIN_WIDTH => s.min_width = t->length_of(v)
+        P_OBJECT_FIT => {
+            match v.keyword() {
+                KW_CONTAIN => s.object_fit = ObjectFit.Contain
+                KW_COVER => s.object_fit = ObjectFit.Cover
+                KW_NONE => s.object_fit = ObjectFit.None
+                KW_SCALE_DOWN => s.object_fit = ObjectFit.ScaleDown
+                _ => s.object_fit = ObjectFit.Fill
+            }
+        }
+        P_ORDER => s.order = to_integer(v.amount())
+        P_OUTLINE_OFFSET => s.outline_offset = t.pixels_of(v)
+        P_OUTLINE_STYLE => {
+            match v.keyword() {
+                KW_NONE => s.outline_style = BorderStyle.None
+                KW_DOTTED => s.outline_style = BorderStyle.Dotted
+                KW_DASHED => s.outline_style = BorderStyle.Dashed
+                KW_SOLID => s.outline_style = BorderStyle.Solid
+                KW_DOUBLE => s.outline_style = BorderStyle.Double
+                KW_GROOVE => s.outline_style = BorderStyle.Groove
+                KW_RIDGE => s.outline_style = BorderStyle.Ridge
+                KW_INSET => s.outline_style = BorderStyle.Inset
+                KW_OUTSET => s.outline_style = BorderStyle.Outset
+                _ => s.outline_style = BorderStyle.Auto
+            }
+        }
+        P_OVERFLOW_ANCHOR => s.overflow_anchor_none = v.is_keyword(KW_NONE)
+        P_OVERFLOW_WRAP => {
+            match v.keyword() {
+                KW_BREAK_WORD => s.overflow_wrap = OverflowWrap.BreakWord
+                KW_ANYWHERE => s.overflow_wrap = OverflowWrap.Anywhere
+                _ => s.overflow_wrap = OverflowWrap.Normal
+            }
+        }
+        P_OVERSCROLL_BEHAVIOR_X => {
+            match v.keyword() {
+                KW_CONTAIN => s.overscroll_behavior_x = 1
+                KW_NONE => s.overscroll_behavior_x = 2
+                _ => s.overscroll_behavior_x = 0
+            }
+        }
+        P_OVERSCROLL_BEHAVIOR_Y => {
+            match v.keyword() {
+                KW_CONTAIN => s.overscroll_behavior_y = 1
+                KW_NONE => s.overscroll_behavior_y = 2
+                _ => s.overscroll_behavior_y = 0
+            }
+        }
+        P_PADDING_BOTTOM => s.padding_bottom = t->length_of(v)
+        P_PADDING_LEFT => s.padding_left = t->length_of(v)
+        P_PADDING_RIGHT => s.padding_right = t->length_of(v)
+        P_PADDING_TOP => s.padding_top = t->length_of(v)
+        P_POSITION => {
+            match v.keyword() {
+                KW_RELATIVE => s.position = Position.Relative
+                KW_ABSOLUTE => s.position = Position.Absolute
+                KW_FIXED => s.position = Position.Fixed
+                KW_STICKY => s.position = Position.Sticky
+                _ => s.position = Position.Static
+            }
+        }
+        P_R => s.r = t->length_of(v)
+        P_RIGHT => s.right = t->length_of(v)
+        P_RX => s.rx = t->length_of(v)
+        P_RY => s.ry = t->length_of(v)
+        P_SCROLL_BEHAVIOR => s.scroll_behavior_smooth = v.is_keyword(KW_SMOOTH)
+        P_SCROLL_MARGIN_BOTTOM => s.scroll_margin_bottom = t.pixels_of(v)
+        P_SCROLL_MARGIN_LEFT => s.scroll_margin_left = t.pixels_of(v)
+        P_SCROLL_MARGIN_RIGHT => s.scroll_margin_right = t.pixels_of(v)
+        P_SCROLL_MARGIN_TOP => s.scroll_margin_top = t.pixels_of(v)
+        P_SCROLL_PADDING_BOTTOM => s.scroll_padding_bottom = t->length_of(v)
+        P_SCROLL_PADDING_LEFT => s.scroll_padding_left = t->length_of(v)
+        P_SCROLL_PADDING_RIGHT => s.scroll_padding_right = t->length_of(v)
+        P_SCROLL_PADDING_TOP => s.scroll_padding_top = t->length_of(v)
+        P_SCROLLBAR_WIDTH => {
+            match v.keyword() {
+                KW_THIN => s.scrollbar_width = 1
+                KW_NONE => s.scrollbar_width = 2
+                _ => s.scrollbar_width = 0
+            }
+        }
+        P_SHAPE_RENDERING => {
+            match v.keyword() {
+                KW_OPTIMIZESPEED => s.shape_rendering = 1
+                KW_CRISPEDGES => s.shape_rendering = 2
+                KW_GEOMETRICPRECISION => s.shape_rendering = 3
+                _ => s.shape_rendering = 0
+            }
+        }
+        P_STOP_COLOR => s.stop_color = t->color_of(v, s.color)
+        P_STROKE_DASHOFFSET => s.stroke_dashoffset = t->length_of(v)
+        P_STROKE_LINECAP => {
+            match v.keyword() {
+                KW_ROUND => s.stroke_linecap = LineCap.Round
+                KW_SQUARE => s.stroke_linecap = LineCap.Square
+                _ => s.stroke_linecap = LineCap.Butt
+            }
+        }
+        P_STROKE_LINEJOIN => {
+            match v.keyword() {
+                KW_ROUND => s.stroke_linejoin = LineJoin.Round
+                KW_BEVEL => s.stroke_linejoin = LineJoin.Bevel
+                _ => s.stroke_linejoin = LineJoin.Miter
+            }
+        }
+        P_STROKE_MITERLIMIT => s.stroke_miterlimit = narrow(v.amount())
+        P_STROKE_WIDTH => s.stroke_width = t->length_of(v)
+        P_TABLE_LAYOUT => {
+            match v.keyword() {
+                KW_FIXED => s.table_layout = TableLayout.Fixed
+                _ => s.table_layout = TableLayout.Auto
+            }
+        }
+        P_TEXT_ANCHOR => {
+            match v.keyword() {
+                KW_MIDDLE => s.text_anchor = TextAnchor.Middle
+                KW_END => s.text_anchor = TextAnchor.End
+                _ => s.text_anchor = TextAnchor.Start
+            }
+        }
+        P_TEXT_DECORATION_COLOR => s.text_decoration_color = t->color_of(v, s.color)
+        P_TEXT_DECORATION_SKIP_INK => s.text_decoration_skip_ink_none = v.is_keyword(KW_NONE)
+        P_TEXT_DECORATION_STYLE => {
+            match v.keyword() {
+                KW_DOUBLE => s.text_decoration_style = 1
+                KW_DOTTED => s.text_decoration_style = 2
+                KW_DASHED => s.text_decoration_style = 3
+                KW_WAVY => s.text_decoration_style = 4
+                _ => s.text_decoration_style = 0
+            }
+        }
+        P_TEXT_EMPHASIS_COLOR => s.text_emphasis_color = t->color_of(v, s.color)
+        P_TEXT_INDENT => s.text_indent = t->length_of(v)
+        P_TEXT_ORIENTATION => {
+            match v.keyword() {
+                KW_UPRIGHT => s.text_orientation = 1
+                KW_SIDEWAYS, KW_SIDEWAYS_RIGHT => s.text_orientation = 2
+                _ => s.text_orientation = 0
+            }
+        }
+        P_TEXT_OVERFLOW => s.text_overflow_ellipsis = v.is_keyword(KW_ELLIPSIS)
+        P_TEXT_RENDERING => {
+            match v.keyword() {
+                KW_OPTIMIZESPEED => s.text_rendering = 1
+                KW_OPTIMIZELEGIBILITY => s.text_rendering = 2
+                KW_GEOMETRICPRECISION => s.text_rendering = 3
+                _ => s.text_rendering = 0
+            }
+        }
+        P_TEXT_UNDERLINE_OFFSET => s.text_underline_offset = t->length_of(v)
+        P_TEXT_WRAP_MODE => s.no_wrap = v.is_keyword(KW_NOWRAP)
+        P_TOP => s.top = t->length_of(v)
+        P_TRANSFORM_STYLE => s.preserve_3d = v.is_keyword(KW_PRESERVE_3D)
+        P_UNICODE_BIDI => {
+            match v.keyword() {
+                KW_EMBED => s.unicode_bidi = 1
+                KW_BIDI_OVERRIDE => s.unicode_bidi = 2
+                KW_ISOLATE, KW_WEBKIT_ISOLATE => s.unicode_bidi = 3
+                KW_ISOLATE_OVERRIDE, KW_WEBKIT_ISOLATE_OVERRIDE => s.unicode_bidi = 4
+                KW_PLAINTEXT, KW_WEBKIT_PLAINTEXT => s.unicode_bidi = 5
+                _ => s.unicode_bidi = 0
+            }
+        }
+        P_USER_SELECT => {
+            match v.keyword() {
+                KW_TEXT => s.user_select = UserSelect.Text
+                KW_NONE => s.user_select = UserSelect.None
+                KW_ALL => s.user_select = UserSelect.All
+                _ => s.user_select = UserSelect.Auto
+            }
+        }
+        P_VECTOR_EFFECT => s.vector_effect_non_scaling = v.is_keyword(KW_NON_SCALING_STROKE)
+        P_VISIBILITY => {
+            match v.keyword() {
+                KW_HIDDEN => s.visibility = Visibility.Hidden
+                KW_COLLAPSE => s.visibility = Visibility.Collapse
+                _ => s.visibility = Visibility.Visible
+            }
+        }
+        P_WHITE_SPACE_COLLAPSE => {
+            match v.keyword() {
+                KW_PRESERVE => s.white_space_collapse = WhiteSpaceCollapse.Preserve
+                KW_PRESERVE_BREAKS => s.white_space_collapse = WhiteSpaceCollapse.PreserveBreaks
+                KW_BREAK_SPACES => s.white_space_collapse = WhiteSpaceCollapse.BreakSpaces
+                _ => s.white_space_collapse = WhiteSpaceCollapse.Collapse
+            }
+        }
+        P_WIDTH => s.width = t->length_of(v)
+        P_WRITING_MODE => {
+            match v.keyword() {
+                KW_VERTICAL_RL => s.writing_mode = 1
+                KW_VERTICAL_LR => s.writing_mode = 2
+                KW_SIDEWAYS_RL => s.writing_mode = 3
+                KW_SIDEWAYS_LR => s.writing_mode = 4
+                _ => s.writing_mode = 0
+            }
+        }
+        P_X => s.x = t->length_of(v)
+        P_Y => s.y = t->length_of(v)
+        P_WEBKIT_BORDER_HORIZONTAL_SPACING => s.border_spacing_x = t.pixels_of(v)
+        P_WEBKIT_BORDER_VERTICAL_SPACING => s.border_spacing_y = t.pixels_of(v)
+        P_WEBKIT_BOX_ALIGN => {
+            match v.keyword() {
+                KW_START => s.webkit_box_align = Align.Start
+                KW_END => s.webkit_box_align = Align.End
+                KW_CENTER => s.webkit_box_align = Align.Center
+                KW_BASELINE => s.webkit_box_align = Align.Baseline
+                _ => s.webkit_box_align = Align.Stretch
+            }
+        }
+        P_WEBKIT_BOX_DIRECTION => s.webkit_box_reverse = v.is_keyword(KW_REVERSE)
+        P_WEBKIT_BOX_FLEX => s.webkit_box_flex = narrow(v.amount())
+        P_WEBKIT_BOX_ORIENT => {
+            s.webkit_box_orient_vertical = v.is_keyword(KW_VERTICAL) || v.is_keyword(KW_BLOCK_AXIS)
+        }
+        P_WEBKIT_BOX_PACK => {
+            match v.keyword() {
+                KW_CENTER => s.webkit_box_pack = 1
+                KW_END => s.webkit_box_pack = 2
+                KW_JUSTIFY => s.webkit_box_pack = 3
+                _ => s.webkit_box_pack = 0
+            }
+        }
+        P_WEBKIT_TEXT_FILL_COLOR => s.text_fill_color = t->color_of(v, s.color)
+        P_WEBKIT_TEXT_SECURITY => {
+            match v.keyword() {
+                KW_DISC => s.text_security = 1
+                KW_CIRCLE => s.text_security = 2
+                KW_SQUARE => s.text_security = 3
+                _ => s.text_security = 0
+            }
+        }
+        P_WEBKIT_TEXT_STROKE_COLOR => s.text_stroke_color = t->color_of(v, s.color)
+        P_WEBKIT_TEXT_STROKE_WIDTH => s.text_stroke_width = t.pixels_of(v)
+        _ => return false
+    }
+    return true
+}
+
+// What an element has from its parent before any rule.
+fn (s: mut Style)->take_inherited(parent: Style) {
+    s.zoom = parent.zoom
+    s.variables = parent.variables
+    s.decorations = parent.decorations
+    s.inert = parent.inert
+    s.inherited = parent.inherited
+    s.language = parent.language
+    s.font_keyword = parent.font_keyword
+    s.font_absolute = parent.font_absolute
+    s.accent_color = parent.accent_color
+    s.accent_color_auto = parent.accent_color_auto
+    s.border_collapse = parent.border_collapse
+    s.caption_side = parent.caption_side
+    s.caret_color = parent.caret_color
+    s.caret_color_auto = parent.caret_color_auto
+    s.clip_rule = parent.clip_rule
+    s.color = parent.color
+    s.color_interpolation_linear = parent.color_interpolation_linear
+    s.color_interpolation_filters_srgb = parent.color_interpolation_filters_srgb
+    s.color_scheme = parent.color_scheme
+    s.cursor = parent.cursor
+    s.direction = parent.direction
+    s.dominant_baseline = parent.dominant_baseline
+    s.empty_cells_hide = parent.empty_cells_hide
+    s.fill = parent.fill
+    s.fill_opacity = parent.fill_opacity
+    s.fill_rule = parent.fill_rule
+    s.font_family = parent.font_family
+    s.font_feature_settings = parent.font_feature_settings
+    s.font_variant = parent.font_variant
+    s.font_synthesis_off = parent.font_synthesis_off
+    s.font_size = parent.font_size
+    s.font_stretch = parent.font_stretch
+    s.font_style = parent.font_style
+    s.font_variation_settings = parent.font_variation_settings
+    s.font_weight = parent.font_weight
+    s.hyphens_none = parent.hyphens_none
+    s.image_pixelated = parent.image_pixelated
+    s.inert = parent.inert
+    s.letter_spacing = parent.letter_spacing
+    s.line_break = parent.line_break
+    s.line_height = parent.line_height
+    s.list_style_image = parent.list_style_image
+    s.list_style_inside = parent.list_style_inside
+    s.list_style_type = parent.list_style_type
+    s.marker_end = parent.marker_end
+    s.marker_mid = parent.marker_mid
+    s.marker_start = parent.marker_start
+    s.orphans = parent.orphans
+    s.overflow_wrap = parent.overflow_wrap
+    s.paint_order_stroke = parent.paint_order_stroke
+    s.pointer_events = parent.pointer_events
+    s.quotes = parent.quotes
+    s.scrollbar_color_auto = parent.scrollbar_color_auto
+    s.scrollbar_thumb = parent.scrollbar_thumb
+    s.scrollbar_track = parent.scrollbar_track
+    s.shape_rendering = parent.shape_rendering
+    s.stroke = parent.stroke
+    s.stroke_dasharray = parent.stroke_dasharray
+    s.stroke_dashoffset = parent.stroke_dashoffset
+    s.stroke_linecap = parent.stroke_linecap
+    s.stroke_linejoin = parent.stroke_linejoin
+    s.stroke_miterlimit = parent.stroke_miterlimit
+    s.stroke_opacity = parent.stroke_opacity
+    s.stroke_width = parent.stroke_width
+    s.tab_size = parent.tab_size
+    s.tab_size_px = parent.tab_size_px
+    s.text_align = parent.text_align
+    s.text_align_last = parent.text_align_last
+    s.text_align_last_auto = parent.text_align_last_auto
+    s.text_anchor = parent.text_anchor
+    s.text_decoration_skip_ink_none = parent.text_decoration_skip_ink_none
+    s.text_emphasis_color = parent.text_emphasis_color
+    s.text_emphasis_under = parent.text_emphasis_under
+    s.text_emphasis_left = parent.text_emphasis_left
+    s.text_emphasis = parent.text_emphasis
+    s.text_indent = parent.text_indent
+    s.text_orientation = parent.text_orientation
+    s.text_rendering = parent.text_rendering
+    s.text_shadow = parent.text_shadow
+    s.text_transform = parent.text_transform
+    s.text_underline_offset = parent.text_underline_offset
+    s.text_underline_under = parent.text_underline_under
+    s.no_wrap = parent.no_wrap
+    s.text_wrap = parent.text_wrap
+    s.user_select = parent.user_select
+    s.visibility = parent.visibility
+    s.white_space_collapse = parent.white_space_collapse
+    s.widows = parent.widows
+    s.word_break = parent.word_break
+    s.word_spacing = parent.word_spacing
+    s.writing_mode = parent.writing_mode
+    s.border_spacing_x = parent.border_spacing_x
+    s.border_spacing_y = parent.border_spacing_y
+    s.language = parent.language
+    s.text_fill_color = parent.text_fill_color
+    s.text_security = parent.text_security
+    s.text_stroke_color = parent.text_stroke_color
+    s.text_stroke_width = parent.text_stroke_width
+}
+
+// A style before any value is put into it.
+fn Style.empty() Style {
+    return Style{
+        display: Display.None,
+        list_item_flow_root: false,
+        list_item_inline: false,
+        original_display: Display.None,
+        position: Position.Static,
+        float: Float.None,
+        clear: Clear.None,
+        box_sizing: BoxSizing.ContentBox,
+        top: Length.Auto,
+        right: Length.Auto,
+        bottom: Length.Auto,
+        left: Length.Auto,
+        width: Length.Auto,
+        height: Length.Auto,
+        min_width: Length.Auto,
+        min_height: Length.Auto,
+        max_width: Length.Auto,
+        max_height: Length.Auto,
+        aspect_ratio: 0.0,
+        aspect_ratio_auto: false,
+        margin_top: Length.Auto,
+        margin_right: Length.Auto,
+        margin_bottom: Length.Auto,
+        margin_left: Length.Auto,
+        padding_top: Length.Auto,
+        padding_right: Length.Auto,
+        padding_bottom: Length.Auto,
+        padding_left: Length.Auto,
+        border_top_width: 0.0,
+        border_right_width: 0.0,
+        border_bottom_width: 0.0,
+        border_left_width: 0.0,
+        border_top_style: BorderStyle.None,
+        border_right_style: BorderStyle.None,
+        border_bottom_style: BorderStyle.None,
+        border_left_style: BorderStyle.None,
+        border_top_color: Color{
+            r: 0.0,
+            g: 0.0,
+            b: 0.0,
+            a: 0.0,
+            space: ColorSpace.Legacy,
+            exact: 0,
+        },
+        border_right_color: Color{
+            r: 0.0,
+            g: 0.0,
+            b: 0.0,
+            a: 0.0,
+            space: ColorSpace.Legacy,
+            exact: 0,
+        },
+        border_bottom_color: Color{
+            r: 0.0,
+            g: 0.0,
+            b: 0.0,
+            a: 0.0,
+            space: ColorSpace.Legacy,
+            exact: 0,
+        },
+        border_left_color: Color{
+            r: 0.0,
+            g: 0.0,
+            b: 0.0,
+            a: 0.0,
+            space: ColorSpace.Legacy,
+            exact: 0,
+        },
+        border_top_left_radius: Length.Auto,
+        border_top_left_radius_y: Length.Auto,
+        border_top_right_radius: Length.Auto,
+        border_top_right_radius_y: Length.Auto,
+        border_bottom_right_radius: Length.Auto,
+        border_bottom_right_radius_y: Length.Auto,
+        border_bottom_left_radius: Length.Auto,
+        border_bottom_left_radius_y: Length.Auto,
+        overflow_x: Overflow.Visible,
+        overflow_y: Overflow.Visible,
+        overflow_clip_box: BoxArea.ViewBox,
+        overflow_clip_margin: 0.0,
+        scrollbar_gutter_stable: false,
+        scrollbar_gutter_both: false,
+        scrollbar_width: 0,
+        webkit_scrollbar_width: -1.0,
+        webkit_scrollbar_height: -1.0,
+        visibility: Visibility.Visible,
+        opacity: 0.0,
+        z_index: 0,
+        z_index_auto: false,
+        isolation: false,
+        contain: 0,
+        container_type: ContainerType.Normal,
+        container_name: 0,
+        content_visibility: ContentVisibility.Visible,
+        vertical_align: VerticalAlign.Baseline,
+        object_fit: ObjectFit.Fill,
+        object_position_x: Length.Auto,
+        object_position_y: Length.Auto,
+        resize: Resize.None,
+        appearance: Appearance.Auto,
+        content: 0,
+        counter_reset: 0,
+        counter_increment: 0,
+        counter_set: 0,
+        flex_direction: FlexDirection.Row,
+        flex_wrap: FlexWrap.NoWrap,
+        flex_grow: 0.0,
+        flex_shrink: 0.0,
+        flex_basis: Length.Auto,
+        order: 0,
+        align_content: Alignment{ align: Align.Normal, safe: false },
+        align_items: Alignment{ align: Align.Normal, safe: false },
+        align_self: Alignment{ align: Align.Normal, safe: false },
+        justify_content: Alignment{ align: Align.Normal, safe: false },
+        justify_items: Alignment{ align: Align.Normal, safe: false },
+        justify_self: Alignment{ align: Align.Normal, safe: false },
+        unsafe_alignment: 0,
+        row_gap: Length.Auto,
+        column_gap: Length.Auto,
+        grid_template_columns: 0,
+        grid_template_rows: 0,
+        grid_auto_columns: 0,
+        grid_auto_rows: 0,
+        grid_template_areas: 0,
+        grid_auto_flow_column: false,
+        grid_auto_flow_dense: false,
+        grid_column_start: GridLine.Auto,
+        grid_column_end: GridLine.Auto,
+        grid_row_start: GridLine.Auto,
+        grid_row_end: GridLine.Auto,
+        webkit_box_orient_vertical: false,
+        line_clamp: 0,
+        table_layout: TableLayout.Auto,
+        border_collapse: false,
+        border_spacing_x: 0.0,
+        border_spacing_y: 0.0,
+        caption_side: CaptionSide.Top,
+        empty_cells_hide: false,
+        list_style_type: 0,
+        list_style_inside: false,
+        list_style_image: 0,
+        column_count: 0,
+        column_width: Length.Auto,
+        color: Color{ r: 0.0, g: 0.0, b: 0.0, a: 0.0, space: ColorSpace.Legacy, exact: 0 },
+        font_family: 0,
+        font_size: 0.0,
+        font_weight: 0.0,
+        font_style: FontStyle.Normal,
+        font_stretch: 0.0,
+        font_feature_settings: 0,
+        font_variation_settings: 0,
+        font_variant: 0,
+        line_height: LineHeight.Normal,
+        letter_spacing: 0.0,
+        word_spacing: 0.0,
+        text_align: TextAlign.Start,
+        text_align_last: TextAlign.Start,
+        text_align_last_auto: false,
+        text_indent: Length.Auto,
+        orphans: 0,
+        widows: 0,
+        text_transform: TextTransform.None,
+        white_space_collapse: WhiteSpaceCollapse.Collapse,
+        no_wrap: false,
+        text_wrap: TextWrap.Wrap,
+        word_break: WordBreak.Normal,
+        overflow_wrap: OverflowWrap.Normal,
+        hyphens_none: false,
+        tab_size: 0.0,
+        tab_size_px: false,
+        direction: Direction.Ltr,
+        unicode_bidi: 0,
+        text_overflow_ellipsis: false,
+        text_decoration_line: 0,
+        text_decoration_style: 0,
+        text_decoration_color: Color{
+            r: 0.0,
+            g: 0.0,
+            b: 0.0,
+            a: 0.0,
+            space: ColorSpace.Legacy,
+            exact: 0,
+        },
+        text_decoration_thickness: Length.Auto,
+        text_underline_offset: Length.Auto,
+        text_shadow: 0,
+        quotes: 0,
+        background_color: Color{
+            r: 0.0,
+            g: 0.0,
+            b: 0.0,
+            a: 0.0,
+            space: ColorSpace.Legacy,
+            exact: 0,
+        },
+        background: 0,
+        mask: 0,
+        border_image: 0,
+        box_shadow: 0,
+        outline_width: 0.0,
+        outline_style: BorderStyle.None,
+        outline_color: Color{ r: 0.0, g: 0.0, b: 0.0, a: 0.0, space: ColorSpace.Legacy, exact: 0 },
+        outline_offset: 0.0,
+        filter: 0,
+        backdrop_filter: 0,
+        clip_path: 0,
+        clip: 0,
+        mix_blend_mode: 0,
+        transform: 0,
+        translate: 0,
+        rotate: 0,
+        scale: 0,
+        transform_origin_x: Length.Auto,
+        transform_origin_y: Length.Auto,
+        transform_origin_z: 0.0,
+        transform_box: BoxArea.ViewBox,
+        transform_box_fill: false,
+        perspective: 0.0,
+        perspective_origin_x: Length.Auto,
+        perspective_origin_y: Length.Auto,
+        preserve_3d: false,
+        backface_hidden: false,
+        will_change: 0,
+        image_pixelated: false,
+        overflow_anchor_none: false,
+        cursor: 0,
+        pointer_events: PointerEvents.Auto,
+        user_select: UserSelect.Auto,
+        touch_action: 0,
+        caret_color: Color{ r: 0.0, g: 0.0, b: 0.0, a: 0.0, space: ColorSpace.Legacy, exact: 0 },
+        caret_color_auto: false,
+        accent_color: Color{ r: 0.0, g: 0.0, b: 0.0, a: 0.0, space: ColorSpace.Legacy, exact: 0 },
+        accent_color_auto: false,
+        color_scheme: 0,
+        scroll_behavior_smooth: false,
+        overscroll_behavior_x: 0,
+        overscroll_behavior_y: 0,
+        scroll_margin_top: 0.0,
+        scroll_margin_right: 0.0,
+        scroll_margin_bottom: 0.0,
+        scroll_margin_left: 0.0,
+        scroll_padding_top: Length.Auto,
+        scroll_padding_right: Length.Auto,
+        scroll_padding_bottom: Length.Auto,
+        scroll_padding_left: Length.Auto,
+        scroll_snap_type: 0,
+        scroll_snap_align: 0,
+        fill: SvgPaint.None,
+        fill_opacity: 0.0,
+        fill_rule: FillRule.NonZero,
+        clip_rule: FillRule.NonZero,
+        stroke: SvgPaint.None,
+        stroke_opacity: 0.0,
+        stroke_width: Length.Auto,
+        stroke_dasharray: 0,
+        stroke_dashoffset: Length.Auto,
+        stroke_linecap: LineCap.Butt,
+        stroke_linejoin: LineJoin.Miter,
+        stroke_miterlimit: 0.0,
+        stop_color: Color{ r: 0.0, g: 0.0, b: 0.0, a: 0.0, space: ColorSpace.Legacy, exact: 0 },
+        stop_opacity: 0.0,
+        flood_color: Color{ r: 0.0, g: 0.0, b: 0.0, a: 0.0, space: ColorSpace.Legacy, exact: 0 },
+        flood_opacity: 0.0,
+        vector_effect_non_scaling: false,
+        text_anchor: TextAnchor.Start,
+        dominant_baseline: 0,
+        paint_order_stroke: false,
+        path: 0,
+        x: Length.Auto,
+        y: Length.Auto,
+        r: Length.Auto,
+        rx: Length.Auto,
+        ry: Length.Auto,
+        cx: Length.Auto,
+        cy: Length.Auto,
+        field_sizing_content: false,
+        writing_mode: 0,
+        text_orientation: 0,
+        zoom: 0.0,
+        column_rule_width: 0.0,
+        column_rule_style: BorderStyle.None,
+        column_rule_color: Color{
+            r: 0.0,
+            g: 0.0,
+            b: 0.0,
+            a: 0.0,
+            space: ColorSpace.Legacy,
+            exact: 0,
+        },
+        column_fill_auto: false,
+        column_span_all: false,
+        break_before: 0,
+        break_after: 0,
+        break_inside: 0,
+        text_decoration_skip_ink_none: false,
+        text_underline_under: false,
+        font_synthesis_off: 0,
+        text_fill_color: Color{
+            r: 0.0,
+            g: 0.0,
+            b: 0.0,
+            a: 0.0,
+            space: ColorSpace.Legacy,
+            exact: 0,
+        },
+        text_stroke_color: Color{
+            r: 0.0,
+            g: 0.0,
+            b: 0.0,
+            a: 0.0,
+            space: ColorSpace.Legacy,
+            exact: 0,
+        },
+        text_stroke_width: 0.0,
+        text_security: 0,
+        line_break: 0,
+        decorations: 0,
+        given: 0,
+        scrollbar_color_auto: false,
+        scrollbar_thumb: Color{
+            r: 0.0,
+            g: 0.0,
+            b: 0.0,
+            a: 0.0,
+            space: ColorSpace.Legacy,
+            exact: 0,
+        },
+        scrollbar_track: Color{
+            r: 0.0,
+            g: 0.0,
+            b: 0.0,
+            a: 0.0,
+            space: ColorSpace.Legacy,
+            exact: 0,
+        },
+        language: 0,
+        contain_intrinsic_width: 0.0,
+        contain_intrinsic_height: 0.0,
+        box_decoration_break_clone: false,
+        webkit_box_align: Align.Auto,
+        webkit_box_flex: 0.0,
+        webkit_box_pack: 0,
+        webkit_box_reverse: false,
+        inert: false,
+        transition: 0,
+        animation: 0,
+        font_keyword: 0,
+        font_absolute: false,
+        text_emphasis: 0,
+        text_emphasis_color: Color{
+            r: 0.0,
+            g: 0.0,
+            b: 0.0,
+            a: 0.0,
+            space: ColorSpace.Legacy,
+            exact: 0,
+        },
+        text_emphasis_under: false,
+        text_emphasis_left: false,
+        marker_start: 0,
+        marker_mid: 0,
+        marker_end: 0,
+        shape_rendering: 0,
+        text_rendering: 0,
+        color_interpolation_linear: false,
+        color_interpolation_filters_srgb: false,
+        lighting_color: Color{ r: 0.0, g: 0.0, b: 0.0, a: 0.0, space: ColorSpace.Legacy, exact: 0 },
+        mask_type_alpha: false,
+        mask_border: 0,
+        author_background: false,
+        author_border: false,
+        author_border_radius: false,
+        variables: 0,
+        rare: 0,
+        inherited: 0,
+    }
+}

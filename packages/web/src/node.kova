@@ -1,0 +1,681 @@
+import dom
+import jsvm
+
+// `Node`. The pattern for all other interfaces: one function for each member, named after it, with
+// Kova types; natives that change the tree only change it (`p.dom->…`), and `changed` does the rest
+// when they return.
+
+pub fn (p: Page).node_node_type(this: dom::NodeId) u32 {
+    match p.dom.node(this).kind {
+        dom::NodeKind.Element => return 1
+        dom::NodeKind.Text => {
+            if p.is_attr(this) {
+                return 2
+            }
+            return 3
+        }
+        dom::NodeKind.CdataSection => return 4
+        dom::NodeKind.ProcessingInstruction => return 7
+        dom::NodeKind.Comment => return 8
+        dom::NodeKind.Document => return 9
+        dom::NodeKind.DocumentType => return 10
+        _ => return 11
+    }
+}
+
+pub fn (p: mut Page)->node_node_name(this: dom::NodeId) dom::Atom {
+    let it: dom::Node = p.dom.node(this)
+    match it.kind {
+        dom::NodeKind.Element => return p->element_tag_name(this)
+        dom::NodeKind.Text => {
+            let attr: ?AttrState = p.attrs.get(this)
+            if attr != null {
+                return attr.name
+            }
+            return p.dom.atoms->intern("#text")
+        }
+        dom::NodeKind.CdataSection => return p.dom.atoms->intern("#cdata-section")
+        dom::NodeKind.Comment => return p.dom.atoms->intern("#comment")
+        dom::NodeKind.Document => return p.dom.atoms->intern("#document")
+        dom::NodeKind.ProcessingInstruction, dom::NodeKind.DocumentType => return it.name
+        _ => return p.dom.atoms->intern("#document-fragment")
+    }
+}
+
+pub fn (p: Page).node_base_uri(this: dom::NodeId) String {
+    if p.is_of_page(this) {
+        return p.base_url.clone()
+    }
+    return p.base_of_node(this).href().clone()
+}
+
+pub fn (p: Page).node_is_connected(this: dom::NodeId) bool {
+    return p.dom.node(this).connected
+}
+
+pub fn (p: mut Page)->node_owner_document(this: dom::NodeId) dom::NodeId {
+    if p.dom.node(this).kind == dom::NodeKind.Document {
+        return 0
+    }
+    return p->home_of(this)
+}
+
+// The document a node belongs to.
+fn (p: mut Page)->home_of(this: u32) u32 {
+    if !p.dom.node(this).connected {
+        if p.is_attr(this) && p.attrs.at(this).owner != 0 {
+            return p->home_of(p.attrs.at(this).owner)
+        }
+        // What is in a `template` belongs to a document that nobody sees. Here it only seems so.
+        if p.is_inert(this) {
+            if p.inert_document == 0 {
+                p.inert_document = p.dom->create_document(p.is_html_document(p.document))
+                p.documents->put(p.inert_document, DocumentState{ .. })
+            }
+            return p.inert_document
+        }
+    }
+    return p.dom.node(this).document
+}
+
+pub fn (p: mut Page)->node_get_root_node(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    options: jsvm::Value,
+) dom::NodeId!jsvm::Thrown {
+    let composed: jsvm::Value = try p->dictionary_member(mut vm, options, "composed")
+    if !vm.truthy(composed) {
+        return p.dom.root(this)
+    }
+    return p.composed_root(this)
+}
+
+// The root of the tree that a node is in, out of the shadow trees around it.
+fn (p: Page).composed_root(node: u32) u32 {
+    var root: u32 = p.dom.root(node)
+    for p.dom.node(root).kind == dom::NodeKind.ShadowRoot {
+        root = p.dom.root(p.dom.node(root).host)
+    }
+    return root
+}
+
+pub fn (p: Page).node_parent_node(this: dom::NodeId) dom::NodeId {
+    return p.dom.node(this).parent
+}
+
+pub fn (p: Page).node_parent_element(this: dom::NodeId) dom::NodeId {
+    return p.dom.parent_element(this)
+}
+
+pub fn (p: Page).node_has_child_nodes(this: dom::NodeId) bool {
+    return p.dom.node(this).first_child != 0
+}
+
+pub fn (p: mut Page)->node_child_nodes(this: dom::NodeId) u32 {
+    return p->live_list(CollectionKind.ChildNodes, this)
+}
+
+pub fn (p: Page).node_first_child(this: dom::NodeId) dom::NodeId {
+    return p.dom.node(this).first_child
+}
+
+pub fn (p: Page).node_last_child(this: dom::NodeId) dom::NodeId {
+    return p.dom.node(this).last_child
+}
+
+pub fn (p: Page).node_previous_sibling(this: dom::NodeId) dom::NodeId {
+    return p.dom.node(this).previous
+}
+
+pub fn (p: Page).node_next_sibling(this: dom::NodeId) dom::NodeId {
+    return p.dom.node(this).next
+}
+
+// Whether the node has data of its own: text, comments, processing instructions, attributes.
+fn (p: Page).has_data(node: u32) bool {
+    match p.dom.node(node).kind {
+        dom::NodeKind.Text, dom::NodeKind.Comment, dom::NodeKind.CdataSection => return true
+        dom::NodeKind.ProcessingInstruction => return true
+        _ => return false
+    }
+}
+
+pub fn (p: Page).node_node_value(this: dom::NodeId) ?String {
+    if p.is_attr(this) {
+        return p.attr_value(this)
+    }
+    if p.has_data(this) {
+        return p.dom.node(this).data.clone()
+    }
+    return null
+}
+
+pub fn (p: mut Page)->set_node_node_value(this: dom::NodeId, value: ?String) {
+    if p.is_attr(this) {
+        p->set_attr_value(this, value ?? "")
+    } else if p.has_data(this) {
+        p.dom->set_data(this, value ?? "")
+    }
+}
+
+pub fn (p: Page).node_text_content(this: dom::NodeId) ?String {
+    match p.dom.node(this).kind {
+        dom::NodeKind.Document, dom::NodeKind.DocumentType => return null
+        dom::NodeKind.Element, dom::NodeKind.DocumentFragment, dom::NodeKind.ShadowRoot => {
+            return p.dom.text_content(this)
+        }
+        _ => return p.node_node_value(this)
+    }
+}
+
+pub fn (p: mut Page)->set_node_text_content(this: dom::NodeId, value: ?String) {
+    match p.dom.node(this).kind {
+        dom::NodeKind.Document, dom::NodeKind.DocumentType => {}
+        dom::NodeKind.Element, dom::NodeKind.DocumentFragment, dom::NodeKind.ShadowRoot => {
+            p->replace_children_with_text(this, value ?? "")
+        }
+        _ => p->set_node_node_value(this, value)
+    }
+}
+
+// The text of a node's own children, without that of elements among them.
+pub fn (p: Page).child_text(node: u32) String {
+    let first: u32 = p.dom.node(node).first_child
+    if first != 0 && p.dom.is_text(first) && p.dom.node(first).next == 0 {
+        return p.dom.node(first).data.clone()
+    }
+    var out = ""
+    var child: u32 = first
+    for child != 0 {
+        if p.dom.is_text(child) {
+            out->append(p.dom.node(child).data)
+        }
+        child = p.dom.node(child).next
+    }
+    return out
+}
+
+fn (p: mut Page)->replace_children_with_text(node: u32, text: String) {
+    // As Chromium, a lone text node with the same text stays.
+    let first: u32 = p.dom.node(node).first_child
+    if first != 0 && p.dom.is_text(first) && p.dom.node(first).next == 0 {
+        if text != "" && p.dom.node(first).data == text {
+            return
+        }
+    }
+    p->remove_children(node)
+    if text.len() > 0 {
+        let made: u32 = p.dom->create_text(p.dom.node(node).document, text.clone())
+        p.dom->append(node, made)
+    }
+}
+
+pub fn (p: mut Page)->remove_children(node: u32) {
+    var child: u32 = p.dom.node(node).first_child
+    for child != 0 {
+        p.dom->remove(child)
+        child = p.dom.node(node).first_child
+    }
+}
+
+pub fn (p: mut Page)->node_normalize(this: dom::NodeId) {
+    var at: u32 = p.dom.next_in_tree(this, this)
+    for at != 0 {
+        if p.dom.node(at).kind != dom::NodeKind.Text {
+            at = p.dom.next_in_tree(at, this)
+            continue
+        }
+        if p.dom.node(at).data.len() == 0 {
+            let empty: u32 = at
+            at = p.dom.next_after(at, this)
+            p.dom->remove(empty)
+            continue
+        }
+        var next: u32 = p.dom.node(at).next
+        for next != 0 && p.dom.node(next).kind == dom::NodeKind.Text {
+            let text: String = p.dom.node(next).data.clone()
+            // An empty one is only taken out, and ranges in it go to its place.
+            if text.len() > 0 {
+                let end: u32 = p.dom.data_length(at)
+                p.dom->replace_data(at, end, 0, text)
+                p->text_merges(next, at, end)
+            }
+            p.dom->remove(next)
+            next = p.dom.node(at).next
+        }
+        at = p.dom.next_in_tree(at, this)
+    }
+}
+
+pub fn (p: mut Page)->node_clone_node(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    subtree: bool,
+    where: u32,
+) dom::NodeId!jsvm::Thrown {
+    if p.dom.node(this).kind == dom::NodeKind.ShadowRoot {
+        return p->fail(mut vm, where, "NotSupportedError", "ShadowRoot nodes are not clonable.")
+    }
+    var document: u32 = p.dom.node(this).document
+    if p.dom.node(this).kind != dom::NodeKind.Document {
+        document = p->home_of(this)
+    }
+    let copy: u32 = p->copy_node(mut vm, this, document, subtree)
+    if document == p.document {
+        p->upgrade_tree(mut vm, copy)
+    }
+    return copy
+}
+
+// Copies a node into a document, with what the copy of an element keeps besides its attributes.
+pub fn (p: mut Page)->copy_node(vm: mut jsvm::Vm, node: u32, document: u32, deep: bool) u32 {
+    let attr: ?AttrState = p.attrs.get(node)
+    let copy: u32 = p.dom->clone_node(node, document, deep)
+    p->copy_script_marks(node, copy)
+    if attr != null {
+        p.attrs->put(copy, AttrState{ owner: 0, name: attr.name, namespace: attr.namespace })
+        return copy
+    }
+    if p.dom.node(node).kind == dom::NodeKind.Document {
+        p->copy_document_info(node, copy)
+    }
+    p->form_state_copied(node, copy)
+    p->tree_born(mut vm, copy)
+    return copy
+}
+
+pub fn (p: Page).node_is_equal_node(this: dom::NodeId, other: dom::NodeId) bool {
+    return other != 0 && p.are_equal(this, other)
+}
+
+fn (p: Page).are_equal(a: u32, b: u32) bool {
+    if a == b {
+        return true
+    }
+    let x: dom::Node = p.dom.node(a)
+    let y: dom::Node = p.dom.node(b)
+    if x.kind != y.kind || x.name != y.name || x.namespace != y.namespace || x.data != y.data {
+        return false
+    }
+    if x.kind == dom::NodeKind.DocumentType {
+        let i: ?dom::DoctypeInfo = p.dom.doctypes.get(a)
+        let j: ?dom::DoctypeInfo = p.dom.doctypes.get(b)
+        if i != null && j != null {
+            if i.public_id != j.public_id || i.system_id != j.system_id {
+                return false
+            }
+        }
+    }
+    if x.attributes.len() != y.attributes.len() {
+        return false
+    }
+    for one in x.attributes {
+        let other: ?String
+        if one.namespace == 0 {
+            other = y.attribute_in(0, one.name)
+        } else {
+            // Whatever the prefixes are.
+            let named: Named = p.attribute_with(
+                b,
+                p.dom.atoms.text(one.namespace),
+                split_qualified(p.dom.atoms.text(one.name)).local,
+            )
+            other = y.attribute_in(named.space, named.name)
+        }
+        if other == null || other != one.value {
+            return false
+        }
+    }
+    var c: u32 = x.first_child
+    var d: u32 = y.first_child
+    for c != 0 && d != 0 {
+        if !p.are_equal(c, d) {
+            return false
+        }
+        c = p.dom.node(c).next
+        d = p.dom.node(d).next
+    }
+    return c == 0 && d == 0
+}
+
+pub fn (_: Page).node_is_same_node(this: dom::NodeId, other: dom::NodeId) bool {
+    return this == other
+}
+
+pub fn (p: Page).node_compare_document_position(this: dom::NodeId, other: dom::NodeId) u32 {
+    return p.dom.position(this, other)
+}
+
+pub fn (p: Page).node_contains(this: dom::NodeId, other: dom::NodeId) bool {
+    return other != 0 && p.dom.contains(this, other)
+}
+
+// ---- namespaces ---------------------------------------------------------------------------------
+
+// The element whose namespaces a node sees, 0 for none.
+fn (p: Page).namespace_element(node: u32) u32 {
+    match p.dom.node(node).kind {
+        dom::NodeKind.Element => return node
+        dom::NodeKind.Document => return p.dom.document_element(node)
+        dom::NodeKind.DocumentType, dom::NodeKind.DocumentFragment => return 0
+        dom::NodeKind.ShadowRoot => return 0
+        _ => {
+            let attr: ?AttrState = p.attrs.get(node)
+            if attr != null {
+                return attr.owner
+            }
+            return p.dom.parent_element(node)
+        }
+    }
+}
+
+pub fn (p: Page).node_lookup_namespace_uri(this: dom::NodeId, prefix: ?String) ?String {
+    let wanted: String = (prefix ?? "").clone()
+    var at: u32 = p.namespace_element(this)
+    if at == 0 {
+        return null
+    }
+    if wanted == "xml" {
+        return "http://www.w3.org/XML/1998/namespace"
+    }
+    if wanted == "xmlns" {
+        return "http://www.w3.org/2000/xmlns/"
+    }
+    for at != 0 {
+        let address: ?String = p.element_namespace_uri(at)
+        if address != null && (p.element_prefix(at) ?? "") == wanted {
+            return address
+        }
+        for one in p.dom.node(at).attributes {
+            let name: String = p.dom.atoms.text(one.name)
+            let is_it: bool
+            if wanted == "" {
+                is_it = name == "xmlns"
+            } else {
+                is_it = name.starts_with("xmlns:") && name[6..] == wanted
+            }
+            if is_it {
+                if one.value == "" {
+                    return null
+                }
+                return one.value.clone()
+            }
+        }
+        at = p.dom.parent_element(at)
+    }
+    return null
+}
+
+pub fn (p: Page).node_is_default_namespace(this: dom::NodeId, namespace: ?String) bool {
+    let own_one: ?String = p.node_lookup_namespace_uri(this, null)
+    return (own_one.clone() ?? "") == (namespace ?? "")
+}
+
+pub fn (p: Page).node_lookup_prefix(this: dom::NodeId, namespace: ?String) ?String {
+    if namespace == null || namespace == "" {
+        return null
+    }
+    var at: u32 = p.namespace_element(this)
+    for at != 0 {
+        let prefix: ?String = p.element_prefix(at)
+        if prefix != null && (p.element_namespace_uri(at) ?? "") == namespace {
+            return prefix
+        }
+        for one in p.dom.node(at).attributes {
+            let name: String = p.dom.atoms.text(one.name)
+            if name.starts_with("xmlns:") && one.value == namespace {
+                return name[6..].clone()
+            }
+        }
+        at = p.dom.parent_element(at)
+    }
+    return null
+}
+
+// ---- changing the tree -----------------------------------------------------------------------------
+
+// Whether `node` may go under `parent` before `child`: the checks of the DOM's "ensure
+// pre-insertion validity". `replaced` is a child that leaves at the same time.
+fn (p: mut Page)->check_insertion(
+    vm: mut jsvm::Vm,
+    parent: u32,
+    node: u32,
+    child: u32,
+    replaced: u32,
+    where: u32,
+) !jsvm::Thrown {
+    let kind: dom::NodeKind = p.dom.node(parent).kind
+    match kind {
+        dom::NodeKind.Element,
+        dom::NodeKind.Document,
+        dom::NodeKind.DocumentFragment,
+        dom::NodeKind.ShadowRoot => {}
+        _ => {
+            return p->fail(
+                mut vm,
+                where,
+                "HierarchyRequestError",
+                "This node type does not support this method.",
+            )
+        }
+    }
+    let it: dom::Node = p.dom.node(node)
+    // Only what holds something can hold the parent; a host without children holds its shadow tree.
+    if it.first_child != 0 || it.shadow != 0 || it.content != 0 || node == parent {
+        if p.dom.contains_deep(node, parent) {
+            return p->fail(
+                mut vm,
+                where,
+                "HierarchyRequestError",
+                "The new child element contains the parent.",
+            )
+        }
+    }
+    if child != 0 && p.dom.node(child).parent != parent {
+        let what: String
+        if replaced != 0 {
+            what = "The node to be replaced is not a child of this node."
+        } else {
+            what = "The node before which the new node is to be inserted is not a child of this node."
+        }
+        return p->fail(mut vm, where, "NotFoundError", what)
+    }
+    let given: dom::NodeKind = p.dom.node(node).kind
+    if kind != dom::NodeKind.Document {
+        match given {
+            dom::NodeKind.Document, dom::NodeKind.DocumentType => {
+                return p->fail_child_type(mut vm, parent, node, where)
+            }
+            _ => {}
+        }
+        if p.is_attr(node) {
+            return p->fail_child_type(mut vm, parent, node, where)
+        }
+        return
+    }
+    try p->check_document_child(mut vm, parent, node, child, replaced, where)
+}
+
+fn (p: mut Page)->fail_child_type(
+    vm: mut jsvm::Vm,
+    parent: u32,
+    node: u32,
+    where: u32,
+) jsvm::Thrown {
+    let child_atom: u32 = p->node_node_name(node)
+    let child_name: String = p.dom.atoms.text(child_atom).clone()
+    let parent_atom: u32 = p->node_node_name(parent)
+    let parent_name: String = p.dom.atoms.text(parent_atom).clone()
+    return p->fail(
+        mut vm,
+        where,
+        "HierarchyRequestError",
+        "Nodes of type '${child_name}' may not be inserted inside nodes of type '${parent_name}'.",
+    )
+}
+
+// A document takes one element, one doctype before it, comments and instructions.
+fn (p: mut Page)->check_document_child(
+    vm: mut jsvm::Vm,
+    parent: u32,
+    node: u32,
+    child: u32,
+    replaced: u32,
+    where: u32,
+) !jsvm::Thrown {
+    let given: dom::NodeKind = p.dom.node(node).kind
+    if replaced != 0 && p.dom.node(replaced).kind == given {
+        return
+    }
+    var elements: u32 = 0
+    var doctypes: u32 = 0
+    var is_after = false
+    var element_after = false
+    var doctype_after = false
+    var at: u32 = p.dom.node(parent).first_child
+    for at != 0 {
+        is_after = is_after || at == child
+        if at != replaced {
+            if p.dom.is_element(at) {
+                elements += 1
+                element_after = is_after
+            } else if p.dom.node(at).kind == dom::NodeKind.DocumentType {
+                doctypes += 1
+                doctype_after = is_after
+            }
+        }
+        at = p.dom.node(at).next
+    }
+    var added = List<u32>.new()
+    if given == dom::NodeKind.DocumentFragment || given == dom::NodeKind.ShadowRoot {
+        at = p.dom.node(node).first_child
+        for at != 0 {
+            added->push(at)
+            at = p.dom.node(at).next
+        }
+    } else {
+        added->push(node)
+    }
+    var said = ""
+    for one in added {
+        match p.dom.node(one).kind {
+            dom::NodeKind.Element => {
+                elements += 1
+                if doctype_after {
+                    said = "Can't insert an element before a doctype."
+                }
+            }
+            dom::NodeKind.DocumentType => {
+                doctypes += 1
+                if elements > 0 && !element_after {
+                    said = "Can't insert a doctype after the root element."
+                }
+            }
+            dom::NodeKind.Comment, dom::NodeKind.ProcessingInstruction => {}
+            _ => return p->fail_child_type(mut vm, parent, one, where)
+        }
+        if said != "" {
+            break
+        }
+    }
+    if said == "" && elements > 1 {
+        said = "Only one element on document allowed."
+    }
+    if said == "" && doctypes > 1 {
+        said = "Only one doctype on document allowed."
+    }
+    if said != "" {
+        return p->fail(mut vm, where, "HierarchyRequestError", said)
+    }
+}
+
+// Puts a checked node into the tree, out of the document it came from.
+pub fn (p: mut Page)->put_node(parent: u32, node: u32, before: u32) {
+    let kind: dom::NodeKind = p.dom.node(node).kind
+    let is_shadow: bool = kind == dom::NodeKind.ShadowRoot
+    let first: u32 = p.dom.node(node).first_child
+    if (
+        is_shadow
+        || (
+            p.observers.any
+            && kind == dom::NodeKind.DocumentFragment
+            && first != p.dom.node(node).last_child
+        )
+    ) {
+        // All leave before the first comes in: observers are told once of each.
+        var children = List<u32>.new()
+        var at: u32 = first
+        for at != 0 {
+            children->push(at)
+            at = p.dom.node(at).next
+        }
+        p->remove_children(node)
+        for child in children {
+            p.dom->insert(parent, child, before)
+        }
+        return
+    }
+    p.dom->insert(parent, node, before)
+}
+
+pub fn (p: mut Page)->node_append_child(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    node: dom::NodeId,
+    where: u32,
+) dom::NodeId!jsvm::Thrown {
+    try p->check_insertion(mut vm, this, node, 0, 0, where)
+    p->put_node(this, node, 0)
+    return node
+}
+
+pub fn (p: mut Page)->node_insert_before(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    node: dom::NodeId,
+    child: dom::NodeId,
+    where: u32,
+) dom::NodeId!jsvm::Thrown {
+    try p->check_insertion(mut vm, this, node, child, 0, where)
+    var before: u32 = child
+    if before == node {
+        before = p.dom.node(node).next
+    }
+    p->put_node(this, node, before)
+    return node
+}
+
+pub fn (p: mut Page)->node_replace_child(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    node: dom::NodeId,
+    child: dom::NodeId,
+    where: u32,
+) dom::NodeId!jsvm::Thrown {
+    try p->check_insertion(mut vm, this, node, child, child, where)
+    var before: u32 = p.dom.node(child).next
+    if before == node {
+        before = p.dom.node(node).next
+    }
+    p.dom->remove(child)
+    p->put_node(this, node, before)
+    return child
+}
+
+pub fn (p: mut Page)->node_remove_child(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    child: dom::NodeId,
+    where: u32,
+) dom::NodeId!jsvm::Thrown {
+    if p.dom.node(child).parent != this {
+        return p->fail(
+            mut vm,
+            where,
+            "NotFoundError",
+            "The node to be removed is not a child of this node.",
+        )
+    }
+    p.dom->remove(child)
+    return child
+}

@@ -1,0 +1,52 @@
+import css
+import jsvm
+import jslib
+import paint
+import std::testing
+
+fn (tab: mut Tab)->marks_in(node: u32) String {
+    tab.page->ensure_layout()
+    var state: paint::State = paint::State.new()
+    tab.page->show_highlights(mut state)
+    var out = ""
+    let marks: ?List<paint::Marked> = state.selected.get(node)
+    if marks == null {
+        return out
+    }
+    for it in marks {
+        let style: css::Style = tab.page.styled.engine.style_at(it.style)
+        testing::expect(it.style != 0)
+        out->append("${it.start}-${it.end} ${i32(style.background_color.a * 100.0)}; ")
+    }
+    return out
+}
+
+test "highlighted parts lie as their priorities say" {
+    let template: Tab = Tab.template(jslib::template())
+    var tab: Tab = template.open(TabOptions{ .. })
+    tab->set_content(tab.page.frame, """
+        <style>::highlight(low) { background: rgb(1 2 3 / 25%) } ::highlight(high) { background: rgb(1 2 3 / 75%) }
+        ::highlight(last) { background: rgb(1 2 3 / 50%) }</style><p>été one two</p><script>
+        const text = document.querySelector('p').firstChild
+        const part = (from, to) => new StaticRange({ startContainer: text, startOffset: from, endContainer: text, endOffset: to })
+        CSS.highlights.set('high', new Highlight(part(0, 3)))
+        CSS.highlights.get('high').priority = 1
+        CSS.highlights.set('low', new Highlight(part(4, 7), part(1, 5), part(8, 9)))
+        CSS.highlights.set('last', new Highlight(part(6, 99)))
+        CSS.highlights.set('unstyled', new Highlight(part(0, 9)))</script>
+        """)
+    tab->run_tasks(template, tab.page.clock.origin + 20.0)
+    let found: jsvm::Value!jsvm::Thrown = tab.vm->evaluate(mut tab.page, "text", "")
+    if found.error != null {
+        panic("no text")
+    }
+    let node: u32 = tab.page.node_of(tab.vm, found)
+    testing::expect(tab->marks_in(node) == "2-9 25; 10-11 25; 8-13 50; 0-5 75; ")
+    let changed: jsvm::Value!jsvm::Thrown = tab.vm->evaluate(
+        mut tab.page,
+        "text.data = 'on'; CSS.highlights.delete('high')",
+        "",
+    )
+    testing::expect(changed.error == null)
+    testing::expect(tab->marks_in(node) == "1-2 25; ")
+}

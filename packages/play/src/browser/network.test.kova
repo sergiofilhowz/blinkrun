@@ -1,0 +1,311 @@
+import net
+import net::chromium
+import net::fetch
+import net::headers
+import net::url
+import std
+import std::testing
+import std::time
+import web
+
+fn address(text: String) url::Url {
+    let u: ?url::Url = url::Url.parse(text, null)
+    if u == null {
+        panic("no address")
+    }
+    return u.clone()
+}
+
+fn wanted(id: u32, text: String) web::FetchRequest {
+    return web::FetchRequest{
+        id: id,
+        frame: web::MAIN_FRAME,
+        ask: chromium::Ask{
+            url: address(text),
+            origin: address("http://a.test/").origin(),
+            headers: headers::Headers.new(),
+            mode: chromium::Mode.Cors,
+            referrer: address("http://a.test/"),
+            ..
+        },
+        resource_type: "fetch",
+        initiator: "fetch",
+        ..
+    }
+}
+
+fn response(at: std::Instant, status: u16, list: headers::Headers) net::Response {
+    return net::Response{
+        status: status,
+        reason: reason_of(status),
+        headers: list.clone(),
+        address: "127.0.0.1:80",
+        timing: net::Timing{
+            started: at,
+            connect_start: null,
+            secure_start: null,
+            connect_end: null,
+            request_start: 1ms,
+            request_end: 2ms,
+            first_byte: 3ms,
+            response_start: 3ms,
+        },
+        request_head_bytes: 100,
+        head_bytes: 50,
+    }
+}
+
+fn all_of(size: u64) net::Completion {
+    return net::Completion{
+        encoded_bytes: size,
+        content_bytes: size,
+        trailers: headers::Headers.new(),
+        at: 4ms,
+    }
+}
+
+struct Net {
+    context: Context,
+    ways: Ways,
+    at: std::Instant,
+}
+
+fn start(io: std::Io) Net {
+    var c: Context = Context.new(1, web::TabOptions{ .. })
+    let facts: mut PageFacts = mut c->facts_mut(2)
+    facts.top = address("http://a.test/")
+    c.listens = Listening{ request: true, response: true, finished: true, failed: true, .. }
+    var w: Ways = Ways.new()
+    w.now = 1_000_000
+    return Net{ context: own c, ways: own w, at: time::monotonic(io) }
+}
+
+// The names of what the test was told, in order.
+fn (n: mut Net)->said() String {
+    var out: String = ""
+    for let it = n.ways.out->pop_first() {
+        match it {
+            Out.Event => out->append("${it.name} ")
+            Out.Settled => out->append("settled ")
+            Out.Failed => out->append("failed:${it.failure.message} ")
+        }
+    }
+    return out
+}
+
+fn (n: mut Net)->sent() ?net::Request {
+    for let it = n.ways.errands->pop_first() {
+        match it {
+            Errand.Send => return it.request
+            _ => {}
+        }
+    }
+    return null
+}
+
+fn (n: mut Net)->got() String {
+    var out: String = ""
+    for let it = n.ways.deliveries->pop_first() {
+        match it.event {
+            web::IoEvent.Head => out->append("head:${it.event.answer.status} ")
+            web::IoEvent.Body => out->append("body:${it.event.bytes.len()} ")
+            web::IoEvent.End => out->append("end ")
+            web::IoEvent.Weighed => {}
+            web::IoEvent.Failed => out->append("failed:${it.event.text} ")
+            _ => out->append("other ")
+        }
+    }
+    return out
+}
+
+test "a request goes out, comes back, and the test hears of each step" (io: std::Io) {
+    var n: Net = start(io)
+    n.context->begin_request(mut n.ways, 2, wanted(7, "http://a.test/x"))
+    testing::expect(n->said() == "request ")
+    let out: ?net::Request = n->sent()
+    testing::expect(out != null && out.method == "GET")
+    n.context->hear_head(
+        mut n.ways,
+        7,
+        response(n.at, 200, headers::Headers.new()),
+        "ab".bytes(),
+        null,
+    )
+    n.context->take_body(mut n.ways, 7, "cde".bytes(), all_of(5))
+    testing::expect(n->said() == "response requestfinished ")
+    testing::expect(n->got() == "head:200 body:2 body:3 end ")
+    n.context->response_body(mut n.ways, 9, 7)
+    testing::expect(n->said() == "settled ")
+    testing::expect(n.context.flights.len() == 0)
+    testing::expect(n.ways.wires.len() == 0)
+}
+
+test "each hop of a redirect is a request of its own" (io: std::Io) {
+    var n: Net = start(io)
+    n.context->begin_request(mut n.ways, 2, wanted(7, "http://a.test/x"))
+    testing::expect(n->sent() != null)
+    var list: headers::Headers = headers::Headers.new()
+    list->add("Location", "/y")
+    n.context->hear_head(mut n.ways, 7, response(n.at, 302, list), "".bytes(), all_of(0))
+    testing::expect(n->said() == "request response requestfinished request ")
+    let next: ?net::Request = n->sent()
+    testing::expect(next != null && next.url.href() == "http://a.test/y")
+    let flight: ?Flight = n.context.flights.get(7)
+    testing::expect(flight != null && flight.record != 7)
+    n.context->hear_head(
+        mut n.ways,
+        7,
+        response(n.at, 404, headers::Headers.new()),
+        "".bytes(),
+        all_of(0),
+    )
+    testing::expect(n->got() == "head:404 end ")
+}
+
+test "a route stops a request until it is answered" (io: std::Io) {
+    var n: Net = start(io)
+    n.context.routes = true
+    n.context->begin_request(mut n.ways, 2, wanted(7, "http://a.test/x"))
+    testing::expect(n->said() == "request route ")
+    testing::expect(n->sent() == null)
+    n.context->fulfill_route(mut n.ways, 7 | ROUTE_BIT, 201, headers::Headers.new(), "made".bytes())
+    testing::expect(n->got() == "head:201 body:4 end ")
+    testing::expect(n->said() == "response requestfinished ")
+    n.context->begin_request(mut n.ways, 2, wanted(8, "http://a.test/x"))
+    n.context->abort_route(mut n.ways, 8 | ROUTE_BIT, "failed")
+    testing::expect(n->got() == "failed:net::ERR_FAILED ")
+    n.context->begin_request(mut n.ways, 2, wanted(9, "http://a.test/x"))
+    n.context->continue_route(
+        mut n.ways,
+        9 | ROUTE_BIT,
+        Overrides{ url: "http://a.test/other", method: "PUT", .. },
+    )
+    let out: ?net::Request = n->sent()
+    testing::expect(out != null && out.method == "PUT" && out.url.href() == "http://a.test/other")
+}
+
+test "preflights of routed requests are let pass" (io: std::Io) {
+    var n: Net = start(io)
+    n.context.routes = true
+    var ask: web::FetchRequest = wanted(7, "http://b.test/x")
+    ask.ask.headers->add("X-Own", "1")
+    n.context->begin_request(mut n.ways, 2, own ask)
+    testing::expect(n->sent() == null)
+    testing::expect(n->said() == "request route ")
+    n.context->fulfill_route(mut n.ways, 7 | ROUTE_BIT, 200, headers::Headers.new(), "".bytes())
+    testing::expect(n->got() == "head:200 end ")
+}
+
+test "data addresses are answered at once, and nobody hears of them" (io: std::Io) {
+    var n: Net = start(io)
+    n.context->begin_request(mut n.ways, 2, wanted(7, "data:text/plain,hello"))
+    testing::expect(n->got() == "head:200 body:5 end ")
+    testing::expect(n->said() == "")
+}
+
+test "what a page leaves behind is canceled" (io: std::Io) {
+    var n: Net = start(io)
+    n.context->begin_request(mut n.ways, 2, wanted(7, "http://a.test/x"))
+    n.context->drop_page(mut n.ways, 2)
+    testing::expect(n.context.flights.len() == 0)
+    testing::expect(n->said() == "request ")
+}
+
+test "cookies come and go as Playwright's do" (io: std::Io) {
+    var n: Net = start(io)
+    let given: List<GivenCookie> = List<GivenCookie>.from([
+        GivenCookie{ name: "a", value: "1", url: "http://a.test/deep/page", .. },
+        GivenCookie{ name: "b", value: "2", domain: ".a.test", path: "/", .. },
+    ])
+    testing::expect(n.context->add_cookies(given, n.ways.now) == null)
+    testing::expect(n.context.session.jar.len() == 2)
+    let bare = GivenCookie{ name: "c", value: "3", .. }
+    testing::expect(bare.cookie().error != null)
+    n.context->clear_cookies(Fits{ text: "a", .. }, null, null)
+    testing::expect(n.context.session.jar.len() == 1)
+}
+
+// A page has clicked "Save" and is at once told to load again: what it saves comes to the server
+// first.
+fn (n: mut Net)->navigate(id: u32) {
+    var next: web::FetchRequest = wanted(id, "http://a.test/next")
+    next.navigation = true
+    next.resource_type = "document"
+    n.context->begin_request(mut n.ways, 2, own next)
+}
+
+fn (n: mut Net)->write_out() {
+    var save: web::FetchRequest = wanted(7, "http://a.test/x")
+    save.ask.method = "DELETE"
+    n.context->begin_request(mut n.ways, 2, own save)
+    let out: ?net::Request = n->sent()
+    testing::expect(out != null && out.method == "DELETE")
+}
+
+test "the next document waits for the answer of a write" (io: std::Io) {
+    var n: Net = start(io)
+    n->write_out()
+    n->navigate(8)
+    testing::expect(n->sent() == null)
+    n.context->let_go_on(mut n.ways)
+    testing::expect(n->sent() == null)
+    n.context->hear_head(
+        mut n.ways,
+        7,
+        response(n.at, 200, headers::Headers.new()),
+        "".bytes(),
+        all_of(0),
+    )
+    n.context->let_go_on(mut n.ways)
+    let out: ?net::Request = n->sent()
+    testing::expect(out != null && out.url.href() == "http://a.test/next")
+    testing::expect(n.context.held.len() == 0)
+}
+
+test "but not for long, and not for what only reads" (io: std::Io) {
+    var n: Net = start(io)
+    n->write_out()
+    n->navigate(8)
+    testing::expect(n->sent() == null)
+    n.ways.now += HEAD_START
+    n.context->let_go_on(mut n.ways)
+    testing::expect(n->sent() != null)
+    var other: Net = start(io)
+    other.context->begin_request(mut other.ways, 2, wanted(7, "http://a.test/x"))
+    testing::expect(other->sent() != null)
+    other->navigate(8)
+    testing::expect(other->sent() != null)
+}
+
+fn blob_answer_of(text: String) fetch::Answer {
+    var list: headers::Headers = headers::Headers.new()
+    list->add("content-type", "text/plain")
+    return fetch::Answer{
+        kind: fetch::Kind.Basic,
+        status: 200,
+        reason: "OK",
+        headers: own list,
+        url: address(text),
+        is_redirected: false,
+        from_cache: false,
+        body: null,
+        ..
+    }
+}
+
+test "a test hears of a blob: that the page has answered itself, with routes only when it fails" (
+    io: std::Io,
+) {
+    var n: Net = start(io)
+    let request: web::FetchRequest = wanted(7, "blob:http://a.test/1")
+    let answer: fetch::Answer = blob_answer_of("blob:http://a.test/1")
+    n.context->note_answered(mut n.ways, 2, request, answer, "hello".bytes(), "")
+    testing::expect(n->said() == "request response requestfinished ")
+    testing::expect(n->sent() == null)
+    n.context->response_body(mut n.ways, 9, 7)
+    testing::expect(n->said() == "settled ")
+    n.context->facts_mut(2).routes = true
+    n.context->note_answered(mut n.ways, 2, wanted(8, "blob:http://a.test/1"), answer, [], "no")
+    testing::expect(n->said() == "request requestfailed ")
+    testing::expect(!is_told_of_blob(true, "") && is_told_of_blob(true, "no"))
+}

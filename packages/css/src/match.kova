@@ -1,0 +1,1485 @@
+import dom
+import std
+
+// Whether an element is what a selector names. The walk goes from the right: the element first,
+// then what the relations lead to. A failure says how far it reaches, so that a search upwards or
+// among siblings ends early.
+
+pub struct Matching {
+    // What `:scope` is; 0 stands for the root element.
+    pub scope: dom::NodeId,
+    // The host of the shadow tree the selectors are written in, 0 in a document.
+    pub host: dom::NodeId,
+    // The element `:has()` stands on.
+    pub anchor: dom::NodeId,
+    // In a copy that a `use` element shows, what the copy is of: nothing is above or beside it. 0
+    // elsewhere.
+    pub top: dom::NodeId,
+    // The document is in quirks mode: ids and classes match whatever their case.
+    pub quirks: bool,
+    // The selectors stand in an `@scope`, whose start is `scope`.
+    pub scoped: bool,
+}
+
+// For selectors written in the document.
+pub fn Matching.of(d: dom::Dom, scope: dom::NodeId) Matching {
+    let quirks: bool = d.quirks(d.node(scope).document) == dom::Quirks.Yes
+    return Matching{ scope: scope, host: 0, anchor: 0, top: 0, quirks: quirks, scoped: false }
+}
+
+// For selectors that a script asks for at a node.
+fn (x: Selectors).matching_at(d: dom::Dom, scope: dom::NodeId) Matching {
+    var m: Matching = Matching.of(d, scope)
+    if d.node(scope).kind == dom::NodeKind.Document {
+        // `:scope` is its root element.
+        m.scope = 0
+    }
+    for part in x.parts {
+        if part.kind.is_host() || part.kind == PartKind.Has {
+            let root: dom::Node = d.node(d.root(scope))
+            if root.kind == dom::NodeKind.ShadowRoot {
+                m.host = root.host
+            }
+            break
+        }
+    }
+    return m
+}
+
+enum Outcome implements std::Equality {
+    Matches,
+    // This element isn't it; another one may be.
+    Fails,
+    // Nor is any sibling before it.
+    FailsAmongSiblings,
+    // Nor is anything further up.
+    FailsAltogether,
+}
+
+// ---- the calls of `querySelector` ------------------------------------------------------
+
+pub fn (x: Selectors).matches(
+    d: dom::Dom,
+    node: dom::NodeId,
+    scope: dom::NodeId,
+    states: NodeStates,
+) bool {
+    let m: Matching = x.matching_at(d, scope)
+    var seen: HasMemory = HasMemory.new(m.scope)
+    return m.any_plain(x, d, states, u32(x.lists.len() - 1), node, mut seen)
+}
+
+// The first element below `root`, in tree order, 0 when there is none.
+pub fn (x: Selectors).first(d: dom::Dom, root: dom::NodeId, states: NodeStates) dom::NodeId {
+    let list: u32 = u32(x.lists.len() - 1)
+    let m: Matching = x.matching_at(d, root)
+    let id: dom::Atom = x.only_id(m)
+    if id != 0 {
+        return d.element_by_id(root, id)
+    }
+    var seen: HasMemory = HasMemory.new(m.scope)
+    var node: dom::NodeId = d.next_in_tree(root, root)
+    for node != 0 {
+        if d.is_element(node) && m.any_plain(x, d, states, list, node, mut seen) {
+            return node
+        }
+        node = d.next_in_tree(node, root)
+    }
+    return 0
+}
+
+pub fn (x: Selectors).all(d: dom::Dom, root: dom::NodeId, states: NodeStates) List<dom::NodeId> {
+    let list: u32 = u32(x.lists.len() - 1)
+    let m: Matching = x.matching_at(d, root)
+    var seen: HasMemory = HasMemory.new(m.scope)
+    var found = List<dom::NodeId>.new()
+    let id: dom::Atom = x.only_id(m)
+    if id != 0 {
+        let some: dom::NodeId = d.any_with_id(id)
+        if some == 0 {
+            return found
+        }
+        if d.next_with_id(some) == 0 {
+            if some != root && d.contains(root, some) {
+                found->push(some)
+            }
+            return found
+        }
+    }
+    var node: dom::NodeId = d.next_in_tree(root, root)
+    for node != 0 {
+        if d.is_element(node) && m.any_plain(x, d, states, list, node, mut seen) {
+            found->push(node)
+        }
+        node = d.next_in_tree(node, root)
+    }
+    return found
+}
+
+// The nearest of `node` and its ancestors, 0 when there is none.
+pub fn (x: Selectors).closest(d: dom::Dom, node: dom::NodeId, states: NodeStates) dom::NodeId {
+    let list: u32 = u32(x.lists.len() - 1)
+    let m: Matching = x.matching_at(d, node)
+    var seen: HasMemory = HasMemory.new(node)
+    var at: dom::NodeId = node
+    for at != 0 {
+        if m.any_plain(x, d, states, list, at, mut seen) {
+            return at
+        }
+        at = d.parent_element(at)
+    }
+    return 0
+}
+
+// The id when the selectors are `#id` and nothing else, and case counts in it.
+fn (x: Selectors).only_id(m: Matching) dom::Atom {
+    if (
+        !m.quirks
+        && x.parts.len() == 1
+        && x.parts[0].kind == PartKind.Id
+        && x.items[0].pseudo == PseudoElement.None
+    ) {
+        return x.parts[0].name
+    }
+    return 0
+}
+
+// ---- lists -----------------------------------------------------------------------------
+
+// Whether a selector of the list names the element itself, not a pseudo-element of it.
+fn (m: Matching).any_plain(
+    x: Selectors,
+    d: dom::Dom,
+    t: NodeStates,
+    list: u32,
+    node: dom::NodeId,
+    seen: mut HasMemory,
+) bool {
+    if m.host != 0 && node == m.host {
+        return m.list_on_host(x, d, t, list, mut seen) == Answer.Yes
+    }
+    let it: SelectorList = x.lists[usize(list)]
+    for i in it.start..<(it.start + it.count) {
+        let one: Selector = x.items[usize(i)]
+        if (
+            one.pseudo == PseudoElement.None
+            && m.walk(x, d, t, usize(one.start), node, mut seen) == Outcome.Matches
+        ) {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether the element, or the one a pseudo-element belongs to, is what a selector names.
+fn (m: Matching).one(
+    x: Selectors,
+    d: dom::Dom,
+    t: NodeStates,
+    item: u32,
+    node: dom::NodeId,
+    seen: mut HasMemory,
+) bool {
+    return m.walk(x, d, t, usize(x.items[usize(item)].start), node, mut seen) == Outcome.Matches
+}
+
+fn (m: Matching).walk(
+    x: Selectors,
+    d: dom::Dom,
+    t: NodeStates,
+    from: usize,
+    node: dom::NodeId,
+    seen: mut HasMemory,
+) Outcome {
+    var at: usize = from
+    if (m.host != 0 && node == m.host) || (m.scoped && !d.is_element(node)) {
+        // A document that is the start of a scope is as featureless as a host.
+        var around: Matching = m
+        around.host = node
+        if around.on_host(x, d, t, from, mut seen) != Answer.Yes {
+            return Outcome.FailsAltogether
+        }
+        for x.parts[at].relation == Relation.Same {
+            at += 1
+        }
+        // From inside of its tree nothing is seen around the host.
+        if x.parts[at].relation == Relation.End {
+            return Outcome.Matches
+        }
+        return Outcome.FailsAltogether
+    }
+    for {
+        let part: Part = x.parts[at]
+        if !m.simple(x, d, t, part, node, mut seen) {
+            return Outcome.Fails
+        }
+        at += 1
+        match part.relation {
+            Relation.Same => {}
+            Relation.End => return Outcome.Matches
+            Relation.Descendant => {
+                var up: dom::NodeId = m.above(d, node)
+                for up != 0 {
+                    let result: Outcome = m.walk(x, d, t, at, up, mut seen)
+                    if result == Outcome.Matches || result == Outcome.FailsAltogether {
+                        return result
+                    }
+                    up = m.above(d, up)
+                }
+                return Outcome.FailsAltogether
+            }
+            Relation.Child => {
+                let up: dom::NodeId = m.above(d, node)
+                if up == 0 {
+                    return Outcome.FailsAltogether
+                }
+                let result: Outcome = m.walk(x, d, t, at, up, mut seen)
+                if result == Outcome.Matches || result == Outcome.FailsAltogether {
+                    return result
+                }
+                return Outcome.FailsAmongSiblings
+            }
+            Relation.Next => {
+                let sibling: dom::NodeId = m.before(d, node)
+                if sibling == 0 {
+                    return Outcome.FailsAmongSiblings
+                }
+                return m.walk(x, d, t, at, sibling, mut seen)
+            }
+            Relation.Later => {
+                var sibling: dom::NodeId = m.before(d, node)
+                for sibling != 0 {
+                    let result: Outcome = m.walk(x, d, t, at, sibling, mut seen)
+                    if result != Outcome.Fails {
+                        return result
+                    }
+                    sibling = m.before(d, sibling)
+                }
+                return Outcome.FailsAmongSiblings
+            }
+            Relation.Slot => {
+                var slot: dom::NodeId = d.slot_of.get(node) ?? 0
+                for slot != 0 {
+                    if host_of(d, slot) == m.host {
+                        return m.walk(x, d, t, at, slot, mut seen)
+                    }
+                    slot = d.slot_of.get(slot) ?? 0
+                }
+                return Outcome.Fails
+            }
+            Relation.PartHost => {
+                let host: dom::NodeId = host_of(d, node)
+                if host == 0 || host_of(d, host) != m.host {
+                    return Outcome.Fails
+                }
+                return m.walk(x, d, t, at, host, mut seen)
+            }
+        }
+    }
+}
+
+// The element above, or the host from the top of the shadow tree the selectors belong to, or the
+// document when a scope starts there.
+fn (m: Matching).above(d: dom::Dom, node: dom::NodeId) dom::NodeId {
+    if node == m.top || node == m.host {
+        return 0
+    }
+    let up: dom::NodeId = d.node(node).parent
+    if up == 0 {
+        return 0
+    }
+    let parent: dom::Node = d.node(up)
+    if parent.kind == dom::NodeKind.Element {
+        return up
+    }
+    if parent.kind == dom::NodeKind.ShadowRoot && parent.host == m.host {
+        return parent.host
+    }
+    if m.scoped && up == m.scope {
+        return up
+    }
+    return 0
+}
+
+fn (m: Matching).before(d: dom::Dom, node: dom::NodeId) dom::NodeId {
+    if node == m.top {
+        return 0
+    }
+    var at: dom::NodeId = d.previous_element(node)
+    for m.top != 0 && at != 0 && !comes_along(d.node(at)) {
+        at = d.previous_element(at)
+    }
+    return at
+}
+
+fn (m: Matching).after(d: dom::Dom, node: dom::NodeId) dom::NodeId {
+    if node == m.top {
+        return 0
+    }
+    var at: dom::NodeId = d.next_element(node)
+    for m.top != 0 && at != 0 && !comes_along(d.node(at)) {
+        at = d.next_element(at)
+    }
+    return at
+}
+
+// The next node in tree order inside of `top`, without what a copy leaves out.
+fn (m: Matching).next_below(d: dom::Dom, node: dom::NodeId, top: dom::NodeId) dom::NodeId {
+    var at: dom::NodeId = d.next_in_tree(node, top)
+    for m.top != 0 && at != 0 && d.is_element(at) && !comes_along(d.node(at)) {
+        at = d.next_after(at, top)
+    }
+    return at
+}
+
+fn host_of(d: dom::Dom, node: dom::NodeId) dom::NodeId {
+    return d.node(d.root(node)).host
+}
+
+// ---- one part --------------------------------------------------------------------------
+
+fn (m: Matching).simple(
+    x: Selectors,
+    d: dom::Dom,
+    t: NodeStates,
+    part: Part,
+    node: dom::NodeId,
+    seen: mut HasMemory,
+) bool {
+    let it: dom::Node = d.node(node)
+    match part.kind {
+        PartKind.Universal => return part.mode == SPACE_ANY || part.in_space(d, node, it)
+        PartKind.Tag => {
+            let same: bool = (
+                it.name == part.name
+                || (it.name == part.lower && it.namespace == dom::Namespace.Html)
+            )
+            return same && (part.mode == SPACE_ANY || part.in_space(d, node, it))
+        }
+        PartKind.Id => {
+            // In quirks mode ids and classes are the same whatever their case.
+            return it.id == part.name || (m.quirks && d.atoms.lower(it.id) == part.lower)
+        }
+        PartKind.Class => {
+            for class in it.classes {
+                if class == part.name || (m.quirks && d.atoms.lower(class) == part.lower) {
+                    return true
+                }
+            }
+            return false
+        }
+        PartKind.HasAttribute => return part.has_attribute(d, it)
+        PartKind.AttributeIs,
+        PartKind.AttributeHasWord,
+        PartKind.AttributeHasDash,
+        PartKind.AttributeStarts,
+        PartKind.AttributeEnds,
+        PartKind.AttributeContains => return x.attribute_fits(d, part, it)
+        PartKind.State => {
+            return (
+                (t.get(node) & part.value) == part.value
+                && (!m.quirks || part.mode != STATE_BARE || is_link(d, node))
+            )
+        }
+        PartKind.Root => {
+            // What a `use` element shows is no root there, though it may be one in its file.
+            return (
+                it.parent != 0 && m.top != node && d.node(it.parent).kind == dom::NodeKind.Document
+            )
+        }
+        PartKind.Scope => {
+            if m.scope == 0 {
+                return d.node(it.parent).kind == dom::NodeKind.Document && it.parent != 0
+            }
+            return node == m.scope
+        }
+        PartKind.Anchor => return node == m.anchor
+        PartKind.Nest => {
+            if part.list == 0 {
+                return node == m.scope || (m.scope == 0 && d.document_element(it.document) == node)
+            }
+            return m.any_plain(x, d, t, part.list, node, mut seen)
+        }
+        PartKind.Empty => return is_empty(d, it, m.top != 0)
+        PartKind.FirstChild => return m.before(d, node) == 0
+        PartKind.LastChild => return m.after(d, node) == 0
+        PartKind.OnlyChild => return m.before(d, node) == 0 && m.after(d, node) == 0
+        PartKind.FirstOfType => return m.count_before(x, d, t, node, true, 0, 1, mut seen) == 0
+        PartKind.LastOfType => return m.count_after(x, d, t, node, true, 0, 1, mut seen) == 0
+        PartKind.OnlyOfType => {
+            return (
+                m.count_before(x, d, t, node, true, 0, 1, mut seen) == 0
+                && m.count_after(x, d, t, node, true, 0, 1, mut seen) == 0
+            )
+        }
+        PartKind.NthChild => {
+            return (
+                (part.list == 0 || m.any_plain(x, d, t, part.list, node, mut seen))
+                && fits_nth(m.count_before(x, d, t, node, false, part.list, 0, mut seen) + 1, part)
+            )
+        }
+        PartKind.NthLastChild => {
+            return (
+                (part.list == 0 || m.any_plain(x, d, t, part.list, node, mut seen))
+                && fits_nth(m.count_after(x, d, t, node, false, part.list, 0, mut seen) + 1, part)
+            )
+        }
+        PartKind.NthOfType => {
+            return fits_nth(m.count_before(x, d, t, node, true, 0, 0, mut seen) + 1, part)
+        }
+        PartKind.NthLastOfType => {
+            return fits_nth(m.count_after(x, d, t, node, true, 0, 0, mut seen) + 1, part)
+        }
+        PartKind.Is, PartKind.Where => return m.any_plain(x, d, t, part.list, node, mut seen)
+        PartKind.Not => return !m.any_plain(x, d, t, part.list, node, mut seen)
+        PartKind.Has => return m.has(x, d, t, part.list, node, mut seen)
+        PartKind.Host, PartKind.Never, PartKind.PseudoElement, PartKind.Unknown => return false
+        PartKind.HostContext => return false
+        PartKind.Slotted => return m.any_plain(x, d, t, part.list, node, mut seen)
+        PartKind.PartName => return x.has_part(part, it)
+        _ => return x.of_control(d, t, part, node, it)
+    }
+}
+
+// What a selector says of the host as it is seen from inside of its tree. There it has no features:
+// `div` and `.a` say nothing of it, and so `:not(.a)` doesn't match it either.
+enum Answer implements std::Equality {
+    Yes,
+    No,
+    Nothing,
+}
+
+fn (answer: Answer).turned() Answer {
+    match answer {
+        Answer.Yes => return Answer.No
+        Answer.No => return Answer.Yes
+        Answer.Nothing => return answer
+    }
+}
+
+fn answer_of(yes: bool) Answer {
+    if yes {
+        return Answer.Yes
+    }
+    return Answer.No
+}
+
+fn (m: Matching).list_on_host(
+    x: Selectors,
+    d: dom::Dom,
+    t: NodeStates,
+    list: u32,
+    seen: mut HasMemory,
+) Answer {
+    let it: SelectorList = x.lists[usize(list)]
+    var answer: Answer = Answer.Nothing
+    for i in it.start..<(it.start + it.count) {
+        let one: Selector = x.items[usize(i)]
+        var last = usize(one.start)
+        for x.parts[last].relation == Relation.Same {
+            last += 1
+        }
+        // One with relations asks for something around the host.
+        if one.pseudo == PseudoElement.None && x.parts[last].relation == Relation.End {
+            match m.on_host(x, d, t, usize(one.start), mut seen) {
+                Answer.Yes => return Answer.Yes
+                Answer.No => answer = Answer.No
+                Answer.Nothing => {}
+            }
+        }
+    }
+    return answer
+}
+
+// What the compound that starts at a part says of the host.
+fn (m: Matching).on_host(
+    x: Selectors,
+    d: dom::Dom,
+    t: NodeStates,
+    from: usize,
+    seen: mut HasMemory,
+) Answer {
+    var names_host = false
+    var at: usize = from
+    for {
+        names_host = names_host || x.parts[at].kind.is_host()
+        if x.parts[at].relation != Relation.Same {
+            break
+        }
+        at += 1
+    }
+    var answer: Answer = Answer.Yes
+    for i in from..<(at + 1) {
+        match m.part_on_host(x, d, t, x.parts[i], names_host, mut seen) {
+            Answer.Yes => {}
+            Answer.No => answer = Answer.No
+            Answer.Nothing => return Answer.Nothing
+        }
+    }
+    return answer
+}
+
+fn (m: Matching).part_on_host(
+    x: Selectors,
+    d: dom::Dom,
+    t: NodeStates,
+    part: Part,
+    names_host: bool,
+    seen: mut HasMemory,
+) Answer {
+    match part.kind {
+        PartKind.Host => {
+            if m.scoped {
+                return Answer.Nothing
+            }
+            return answer_of(
+                part.list == 0 || m.outside().any_plain(x, d, t, part.list, m.host, mut seen),
+            )
+        }
+        PartKind.HostContext => {
+            var at: dom::NodeId = m.host
+            for at != 0 && !m.scoped {
+                if m.outside().any_plain(x, d, t, part.list, at, mut seen) {
+                    return Answer.Yes
+                }
+                at = d.flat_parent(at)
+            }
+            return Answer.No
+        }
+        PartKind.Is, PartKind.Where => return m.list_on_host(x, d, t, part.list, mut seen)
+        PartKind.Nest => {
+            if part.list == 0 {
+                if m.scoped {
+                    return Answer.Nothing
+                }
+                return answer_of(m.host == m.scope)
+            }
+            return m.list_on_host(x, d, t, part.list, mut seen)
+        }
+        PartKind.Not => return m.list_on_host(x, d, t, part.list, mut seen).turned()
+        PartKind.Has => {
+            // Beside `:host` it looks into the shadow tree, elsewhere at the children the host has
+            // in its own.
+            if names_host {
+                return answer_of(m.has_inside(x, d, t, part.list, mut seen))
+            }
+            return answer_of(m.has(x, d, t, part.list, m.host, mut seen))
+        }
+        PartKind.Scope => return answer_of(m.scope == m.host)
+        PartKind.Anchor => return answer_of(m.anchor == m.host)
+        _ => return Answer.Nothing
+    }
+}
+
+// Whether the shadow tree has what a `:has()` at its host looks for.
+fn (m: Matching).has_inside(
+    x: Selectors,
+    d: dom::Dom,
+    t: NodeStates,
+    list: u32,
+    seen: mut HasMemory,
+) bool {
+    let it: SelectorList = x.lists[usize(list)]
+    let root: dom::NodeId = d.node(m.host).shadow
+    var inner: Matching = m
+    inner.anchor = m.host
+    var below: dom::NodeId = d.next_in_tree(root, root)
+    for below != 0 {
+        if d.is_element(below) {
+            for i in it.start..<(it.start + it.count) {
+                let start = usize(x.items[usize(i)].start)
+                if inner.walk(x, d, t, start, below, mut seen) == Outcome.Matches {
+                    return true
+                }
+            }
+        }
+        below = d.next_in_tree(below, root)
+    }
+    return false
+}
+
+// Whether the host may be what a compound names: rules for it are tried on their own. In `@scope`
+// `:scope` names it, too.
+fn (x: Selectors).may_name_host(from: usize, scoped: bool) bool {
+    var at: usize = from
+    for {
+        let part: Part = x.parts[at]
+        if part.kind.is_host() || (scoped && part.kind == PartKind.Scope) {
+            return true
+        }
+        if part.kind != PartKind.Slotted {
+            let it: SelectorList = x.lists[usize(part.list)]
+            for i in it.start..<(it.start + it.count) {
+                if x.may_name_host(usize(x.items[usize(i)].start), scoped) {
+                    return true
+                }
+            }
+        }
+        if part.relation != Relation.Same {
+            return false
+        }
+        at += 1
+    }
+}
+
+// The same selectors read as if the host were an ordinary element.
+fn (m: Matching).outside() Matching {
+    var other: Matching = m
+    other.host = 0
+    return other
+}
+
+// Whether an element is in the namespace of a type.
+fn (part: Part).in_space(d: dom::Dom, node: dom::NodeId, it: dom::Node) bool {
+    match part.mode {
+        SPACE_NONE => return it.namespace == dom::Namespace.None
+        SPACE_HTML => return it.namespace == dom::Namespace.Html
+        SPACE_SVG => return it.namespace == dom::Namespace.Svg
+        SPACE_MATHML => return it.namespace == dom::Namespace.MathMl
+        SPACE_OTHER => {
+            return it.namespace == dom::Namespace.Other && address_of(d, node) == u32(part.a)
+        }
+        _ => return true
+    }
+}
+
+// The address of a namespace that isn't one of the known ones.
+fn address_of(d: dom::Dom, node: dom::NodeId) dom::Atom {
+    let name: ?dom::QualifiedName = d.qualified.get(node)
+    if name == null {
+        return 0
+    }
+    return name.address
+}
+
+// `[a]` is for attributes without a namespace, `[*|a]` for those with one, too, and `[prefix|a]`
+// for those of one, by the name behind the prefix.
+fn (part: Part).names_attribute(d: dom::Dom, node: dom::Node, one: dom::Attribute) bool {
+    if part.a >= NAMED_SPACE && one.namespace != u32(part.b) {
+        return false
+    }
+    if part.a == 0 && one.namespace != 0 {
+        return false
+    }
+    let local: dom::Atom = d.local_name(one)
+    if node.namespace == dom::Namespace.Html {
+        if part.name == part.lower {
+            return local == part.name
+        }
+        return local == part.name || (local == part.lower && d.in_html_document(node.document))
+    }
+    // The names of a drawing's attributes keep their capitals (`viewBox`), and HTML documents don't
+    // mind them.
+    return (
+        local == part.name
+        || (d.atoms.lower(local) == part.lower && d.in_html_document(node.document))
+    )
+}
+
+fn (part: Part).has_attribute(d: dom::Dom, node: dom::Node) bool {
+    for one in node.attributes {
+        if part.names_attribute(d, node, one) {
+            return true
+        }
+    }
+    return false
+}
+
+fn (x: Selectors).attribute_fits(d: dom::Dom, part: Part, node: dom::Node) bool {
+    for one in node.attributes {
+        if part.names_attribute(d, node, one) && x.value_fits(d, part, node, one) {
+            return true
+        }
+    }
+    return false
+}
+
+fn (x: Selectors).value_fits(d: dom::Dom, part: Part, node: dom::Node, one: dom::Attribute) bool {
+    let value: String = one.value
+    let wanted: String = x.texts[usize(part.value)]
+    let folds: bool = (
+        part.mode == ATTRIBUTE_FOLDS
+        || (
+            part.mode == ATTRIBUTE_FOLDS_IN_HTML
+            && one.namespace == 0
+            && node.namespace == dom::Namespace.Html
+            && d.in_html_document(node.document)
+        )
+    )
+    match part.kind {
+        PartKind.AttributeIs => return same_text(value, wanted, folds)
+        PartKind.AttributeHasDash => {
+            if value.len() <= wanted.len() {
+                return same_text(value, wanted, folds)
+            }
+            return value[wanted.len()] == '-' && same_text(value[..<wanted.len()], wanted, folds)
+        }
+        PartKind.AttributeStarts => {
+            return (
+                wanted.len() > 0
+                && value.len() >= wanted.len()
+                && same_text(value[..<wanted.len()], wanted, folds)
+            )
+        }
+        PartKind.AttributeEnds => {
+            return (
+                wanted.len() > 0
+                && value.len() >= wanted.len()
+                && same_text(value[(value.len() - wanted.len())..], wanted, folds)
+            )
+        }
+        PartKind.AttributeContains => {
+            if wanted.len() == 0 || value.len() < wanted.len() {
+                return false
+            }
+            if !folds {
+                return value.contains(wanted)
+            }
+            for i in 0..<(value.len() - wanted.len() + 1) {
+                if same_folded(value[i..<(i + wanted.len())], wanted) {
+                    return true
+                }
+            }
+            return false
+        }
+        _ => {
+            if wanted.len() == 0 {
+                return false
+            }
+            var start: usize = 0
+            for i in 0..<(value.len() + 1) {
+                if i == value.len() || dom::is_html_space(value[i]) {
+                    if i > start && same_text(value[start..<i], wanted, folds) {
+                        return true
+                    }
+                    start = i + 1
+                }
+            }
+            return false
+        }
+    }
+}
+
+fn same_text(a: String, b: String, folds: bool) bool {
+    if a.len() != b.len() {
+        return false
+    }
+    if folds {
+        return same_folded(a, b)
+    }
+    return a == b
+}
+
+// Both have the same length.
+fn same_folded(a: String, b: String) bool {
+    for i, byte in a.bytes() {
+        if byte != b[i] && lower_byte(byte) != lower_byte(b[i]) {
+            return false
+        }
+    }
+    return true
+}
+
+fn is_empty(d: dom::Dom, node: dom::Node, in_copy: bool) bool {
+    var child: dom::NodeId = node.first_child
+    for child != 0 {
+        let it: dom::Node = d.node(child)
+        match it.kind {
+            dom::NodeKind.Element => {
+                if !in_copy || comes_along(it) {
+                    return false
+                }
+            }
+            dom::NodeKind.Text, dom::NodeKind.CdataSection => {
+                if it.data.len() > 0 {
+                    return false
+                }
+            }
+            _ => {}
+        }
+        child = it.next
+    }
+    return true
+}
+
+fn same_type(d: dom::Dom, a: dom::NodeId, b: dom::NodeId) bool {
+    let one: dom::Node = d.node(a)
+    let other: dom::Node = d.node(b)
+    return (
+        one.name == other.name
+        && one.namespace == other.namespace
+        && (one.namespace != dom::Namespace.Other || address_of(d, a) == address_of(d, b))
+    )
+}
+
+// The siblings before an element: of its type, or those a list names. Stops at `most` when that
+// isn't 0.
+fn (m: Matching).count_before(
+    x: Selectors,
+    d: dom::Dom,
+    t: NodeStates,
+    node: dom::NodeId,
+    of_type: bool,
+    list: u32,
+    most: i32,
+    seen: mut HasMemory,
+) i32 {
+    var count: i32 = 0
+    var at: dom::NodeId = m.before(d, node)
+    for at != 0 {
+        if (
+            (!of_type || same_type(d, at, node))
+            && (list == 0 || m.any_plain(x, d, t, list, at, mut seen))
+        ) {
+            count += 1
+            if count == most {
+                return count
+            }
+        }
+        at = m.before(d, at)
+    }
+    return count
+}
+
+fn (m: Matching).count_after(
+    x: Selectors,
+    d: dom::Dom,
+    t: NodeStates,
+    node: dom::NodeId,
+    of_type: bool,
+    list: u32,
+    most: i32,
+    seen: mut HasMemory,
+) i32 {
+    var count: i32 = 0
+    var at: dom::NodeId = m.after(d, node)
+    for at != 0 {
+        if (
+            (!of_type || same_type(d, at, node))
+            && (list == 0 || m.any_plain(x, d, t, list, at, mut seen))
+        ) {
+            count += 1
+            if count == most {
+                return count
+            }
+        }
+        at = m.after(d, at)
+    }
+    return count
+}
+
+// Chromium keeps the numbers of `:nth-child()` in 31 bits; a selector with a longer one matches
+// nothing.
+fn is_too_far(number: i32) bool {
+    return number < -1073741824 || number > 1073741823
+}
+
+fn fits_nth(index: i32, part: Part) bool {
+    if is_too_far(part.a) || is_too_far(part.b) {
+        return false
+    }
+    let rest: i32 = index - part.b
+    if part.a == 0 {
+        return rest == 0
+    }
+    return rest % part.a == 0 && rest / part.a >= 0
+}
+
+// What `:has()` found, for as long as nothing changes: a rule like `main:has(x) p` asks the same of
+// `main` for each `p`. Only for the elements of a document, with this `:scope`.
+struct HasMemory {
+    scope: dom::NodeId,
+    // By list and element.
+    known: Map<u64, bool>,
+    // Whether an `@scope` starts at an element, by rule and element, seen from this
+    // `Matching.host`.
+    starts: Map<u64, bool>,
+    starts_host: dom::NodeId,
+}
+
+fn (s: mut HasMemory)->forget() {
+    s.known->clear()
+    s.starts->clear()
+}
+
+fn HasMemory.new(scope: dom::NodeId) HasMemory {
+    return HasMemory{
+        scope: scope,
+        known: Map<u64, bool>.new(),
+        starts: Map<u64, bool>.new(),
+        starts_host: 0,
+    }
+}
+
+fn (m: Matching).has(
+    x: Selectors,
+    d: dom::Dom,
+    t: NodeStates,
+    list: u32,
+    node: dom::NodeId,
+    seen: mut HasMemory,
+) bool {
+    let holds: bool = m.top == 0 && m.host == 0 && m.scope == seen.scope
+    if holds {
+        let known: ?bool = seen.known.get(pair_key(list, node))
+        if known != null {
+            return known
+        }
+    }
+    let it: SelectorList = x.lists[usize(list)]
+    var inner: Matching = m
+    inner.anchor = node
+    var found = false
+    for i in it.start..<(it.start + it.count) {
+        if inner.has_one(x, d, t, x.items[usize(i)], node, mut seen) {
+            found = true
+            break
+        }
+    }
+    if holds {
+        seen.known->put(pair_key(list, node), found)
+    }
+    return found
+}
+
+fn (m: Matching).has_one(
+    x: Selectors,
+    d: dom::Dom,
+    t: NodeStates,
+    selector: Selector,
+    node: dom::NodeId,
+    seen: mut HasMemory,
+) bool {
+    // The relation next to the anchor says where to look.
+    var at: usize = usize(selector.start)
+    for x.parts[at + 1].kind != PartKind.Anchor || x.parts[at].relation == Relation.Same {
+        at += 1
+    }
+    let start: usize = usize(selector.start)
+    match x.parts[at].relation {
+        Relation.Descendant, Relation.Child => {
+            var below: dom::NodeId = m.next_below(d, node, node)
+            for below != 0 {
+                if (
+                    d.is_element(below)
+                    && m.walk(x, d, t, start, below, mut seen) == Outcome.Matches
+                ) {
+                    return true
+                }
+                below = m.next_below(d, below, node)
+            }
+            return false
+        }
+        _ => {
+            var sibling: dom::NodeId = m.after(d, node)
+            for sibling != 0 {
+                var below: dom::NodeId = sibling
+                for below != 0 {
+                    if (
+                        d.is_element(below)
+                        && m.walk(x, d, t, start, below, mut seen) == Outcome.Matches
+                    ) {
+                        return true
+                    }
+                    below = m.next_below(d, below, sibling)
+                }
+                sibling = m.after(d, sibling)
+            }
+            return false
+        }
+    }
+}
+
+// Every name of `::part(a b)` is one of the element's.
+fn (x: Selectors).has_part(part: Part, node: dom::Node) bool {
+    let own_names: ?String = node.attribute(PART)
+    if own_names == null {
+        return false
+    }
+    for token in x.texts[usize(part.value)].split("\0") {
+        var found = false
+        for name in own_names.words() {
+            if name == token {
+                found = true
+            }
+        }
+        if !found {
+            return false
+        }
+    }
+    return true
+}
+
+// ---- links and controls ----------------------------------------------------------------
+
+fn (x: Selectors).of_control(
+    d: dom::Dom,
+    t: NodeStates,
+    part: Part,
+    node: dom::NodeId,
+    it: dom::Node,
+) bool {
+    let bits: u32 = t.get(node)
+    let is_html: bool = it.namespace == dom::Namespace.Html
+    match part.kind {
+        PartKind.AnyLink => return is_link(d, node)
+        PartKind.Link => return is_link(d, node) && (bits & STATE_VISITED) == 0
+        PartKind.Lang => return x.has_language(d, part, node)
+        PartKind.Dir => {
+            let wanted: String = x.texts[usize(part.value)]
+            if t.is_rtl(d, node) {
+                return same_ignoring_case(wanted, "rtl")
+            }
+            return same_ignoring_case(wanted, "ltr")
+        }
+        PartKind.CustomState => {
+            let states: ?List<dom::Atom> = t.custom.get(node)
+            return states != null && states.contains(part.lower)
+        }
+        PartKind.ViewTransitionType => return t.has_view_type(d, node, x.names_of(part))
+        PartKind.Defined => {
+            return !is_html || (bits & STATE_DEFINED) != 0 || !waits_for_definition(d, node)
+        }
+        _ => {}
+    }
+    if !is_html {
+        return false
+    }
+    let live: bool = (bits & STATE_FORM_KNOWN) != 0
+    match part.kind {
+        PartKind.Checked => {
+            if live {
+                return (bits & STATE_CHECKED) != 0
+            }
+            return starts_checked(d, it)
+        }
+        PartKind.Indeterminate => {
+            if live {
+                return (bits & STATE_INDETERMINATE) != 0
+            }
+            return it.name == PROGRESS && it.attribute(VALUE) == null
+        }
+        PartKind.Disabled => return can_be_disabled(d, it, bits) && is_disabled(d, node)
+        PartKind.Enabled => return can_be_disabled(d, it, bits) && !is_disabled(d, node)
+        PartKind.Required => return can_be_required(it) && it.attribute(REQUIRED) != null
+        PartKind.Optional => {
+            // Buttons too, whatever they say.
+            return (
+                (is_field(it) || it.name == BUTTON)
+                && (!can_be_required(it) || it.attribute(REQUIRED) == null)
+            )
+        }
+        PartKind.ReadWrite => return is_editable(d, node)
+        PartKind.ReadOnly => return !is_editable(d, node)
+        PartKind.PlaceholderShown => {
+            if live {
+                return (bits & STATE_PLACEHOLDER_SHOWN) != 0
+            }
+            if it.attribute(PLACEHOLDER) == null {
+                return false
+            }
+            if it.name == TEXTAREA {
+                return is_empty(d, it, false)
+            }
+            return it.name == INPUT && (it.attribute(VALUE) ?? "").len() == 0
+        }
+        PartKind.Default => return is_default(d, node, it)
+        PartKind.InRange => {
+            return (
+                has_limits(it) && (bits & STATE_OUT_OF_RANGE) == 0 && is_validated(d, t, node, it)
+            )
+        }
+        PartKind.OutOfRange => {
+            return (
+                has_limits(it) && (bits & STATE_OUT_OF_RANGE) != 0 && is_validated(d, t, node, it)
+            )
+        }
+        PartKind.Valid => return is_validated(d, t, node, it) && !is_invalid(d, t, node, it)
+        PartKind.Invalid => return is_validated(d, t, node, it) && is_invalid(d, t, node, it)
+        PartKind.Open => {
+            match it.name {
+                DETAILS, DIALOG => return it.attribute(OPEN) != null
+                _ => return (bits & STATE_OPEN) != 0
+            }
+        }
+        _ => return false
+    }
+}
+
+fn is_link(d: dom::Dom, node: dom::NodeId) bool {
+    let it: dom::Node = d.node(node)
+    match it.namespace {
+        dom::Namespace.Html => {
+            return (it.name == TAG_A || it.name == AREA) && it.attribute(HREF) != null
+        }
+        dom::Namespace.Svg => {
+            return (
+                it.name == TAG_A
+                && (it.attribute(HREF) != null || d.has_attribute(node, XLINK_HREF))
+            )
+        }
+        _ => return false
+    }
+}
+
+fn input_type(it: dom::Node) String {
+    return lower_text(it.attribute(TYPE) ?? "text")
+}
+
+fn starts_checked(d: dom::Dom, it: dom::Node) bool {
+    if it.name == INPUT {
+        let kind: String = input_type(it)
+        return (kind == "checkbox" || kind == "radio") && it.attribute(CHECKED) != null
+    }
+    if it.name != OPTION {
+        return false
+    }
+    if it.attribute(SELECTED) != null {
+        return true
+    }
+    // A closed list shows its first option when none is marked.
+    var select: dom::NodeId = it.parent
+    if d.is_html(select, OPTGROUP) {
+        select = d.node(select).parent
+    }
+    if !d.is_html(select, SELECT) {
+        return false
+    }
+    let list: dom::Node = d.node(select)
+    let size: String = list.attribute(SIZE) ?? "1"
+    if list.attribute(MULTIPLE) != null || (size != "1" && size != "0") {
+        return false
+    }
+    var at: dom::NodeId = d.next_in_tree(select, select)
+    for at != 0 {
+        if d.is_html(at, OPTION) {
+            let option: dom::Node = d.node(at)
+            if option.attribute(SELECTED) != null {
+                return false
+            }
+        }
+        at = d.next_in_tree(at, select)
+    }
+    at = d.next_in_tree(select, select)
+    for at != 0 {
+        if d.is_html(at, OPTION) && !is_disabled(d, at) {
+            let option: dom::Node = d.node(at)
+            return option.parent == it.parent && option.previous == it.previous
+        }
+        at = d.next_in_tree(at, select)
+    }
+    return false
+}
+
+fn can_be_disabled(d: dom::Dom, it: dom::Node, bits: u32) bool {
+    match it.name {
+        BUTTON, INPUT, SELECT, TEXTAREA, FIELDSET, OPTGROUP, OPTION => return true
+        _ => return is_custom_control(d, it, bits)
+    }
+}
+
+// A custom element that belongs to forms. Only scripts make one, so somebody keeps its form states.
+fn is_custom_control(d: dom::Dom, it: dom::Node, bits: u32) bool {
+    return (bits & STATE_FORM_KNOWN) != 0 && d.atoms.text(it.name).contains("-")
+}
+
+// Whether a control is disabled, by itself, by its group or by a `fieldset` around it.
+pub fn is_disabled(d: dom::Dom, node: dom::NodeId) bool {
+    let it: dom::Node = d.node(node)
+    if it.attribute(DISABLED) != null {
+        return true
+    }
+    if it.name == OPTION {
+        var above: dom::NodeId = d.parent_element(node)
+        for above != 0 && !d.is_html(above, SELECT) {
+            if d.is_html(above, OPTGROUP) {
+                return d.has_attribute(above, DISABLED)
+            }
+            above = d.parent_element(above)
+        }
+        return false
+    }
+    if it.name == OPTGROUP {
+        return false
+    }
+    var below: dom::NodeId = node
+    var up: dom::NodeId = d.parent_element(node)
+    for up != 0 {
+        if d.is_html(up, FIELDSET) && d.has_attribute(up, DISABLED) {
+            // What is in the first `legend` stays enabled.
+            if !d.is_html(below, LEGEND) || has_legend_before(d, below) {
+                return true
+            }
+        }
+        below = up
+        up = d.parent_element(up)
+    }
+    return false
+}
+
+fn has_legend_before(d: dom::Dom, node: dom::NodeId) bool {
+    var at: dom::NodeId = d.previous_element(node)
+    for at != 0 {
+        if d.is_html(at, LEGEND) {
+            return true
+        }
+        at = d.previous_element(at)
+    }
+    return false
+}
+
+fn is_field(it: dom::Node) bool {
+    return it.name == INPUT || it.name == SELECT || it.name == TEXTAREA
+}
+
+// Whether `required` means something on it.
+fn can_be_required(it: dom::Node) bool {
+    if it.name != INPUT {
+        return is_field(it)
+    }
+    match input_type(it) {
+        "hidden", "range", "color", "submit", "image", "reset", "button" => return false
+        _ => return true
+    }
+}
+
+fn takes_text(kind: String) bool {
+    match kind {
+        "hidden",
+        "range",
+        "color",
+        "checkbox",
+        "radio",
+        "file",
+        "submit",
+        "image",
+        "reset",
+        "button" => return false
+        _ => return true
+    }
+}
+
+fn is_editable(d: dom::Dom, node: dom::NodeId) bool {
+    let it: dom::Node = d.node(node)
+    if it.name == TEXTAREA || (it.name == INPUT && takes_text(input_type(it))) {
+        return it.attribute(READONLY) == null && !is_disabled(d, node)
+    }
+    var at: dom::NodeId = node
+    for at != 0 {
+        let value: ?String = d.attribute(at, CONTENTEDITABLE)
+        if value != null {
+            let token: String = lower_text(value)
+            if token == "" || token == "true" || token == "plaintext-only" {
+                return true
+            }
+            if token == "false" {
+                return false
+            }
+        }
+        at = d.parent_element(at)
+    }
+    return false
+}
+
+fn is_default(d: dom::Dom, node: dom::NodeId, it: dom::Node) bool {
+    match it.name {
+        OPTION => return it.attribute(SELECTED) != null
+        INPUT, BUTTON => {
+            if it.name == INPUT {
+                let kind: String = input_type(it)
+                if kind == "checkbox" || kind == "radio" {
+                    return it.attribute(CHECKED) != null
+                }
+            }
+            if !is_submit(it) {
+                return false
+            }
+            // The first submit button of its form
+            var form: dom::NodeId = d.parent_element(node)
+            for form != 0 && !d.is_html(form, FORM) {
+                form = d.parent_element(form)
+            }
+            if form == 0 {
+                return false
+            }
+            var at: dom::NodeId = d.next_in_tree(form, form)
+            for at != 0 && at != node {
+                let other: dom::Node = d.node(at)
+                if other.namespace == dom::Namespace.Html && is_submit(other) {
+                    return false
+                }
+                at = d.next_in_tree(at, form)
+            }
+            return true
+        }
+        _ => return false
+    }
+}
+
+fn is_submit(it: dom::Node) bool {
+    if it.name == BUTTON {
+        let kind: String = lower_text(it.attribute(TYPE) ?? "submit")
+        return kind != "button" && kind != "reset"
+    }
+    if it.name != INPUT {
+        return false
+    }
+    let kind: String = input_type(it)
+    return kind == "submit" || kind == "image"
+}
+
+fn has_limits(it: dom::Node) bool {
+    if it.name != INPUT {
+        return false
+    }
+    match input_type(it) {
+        "range" => return true
+        "number", "date", "month", "week", "time", "datetime-local" => {
+            return it.attribute(MIN) != null || it.attribute(MAX) != null
+        }
+        _ => return false
+    }
+}
+
+fn is_validated(d: dom::Dom, t: NodeStates, node: dom::NodeId, it: dom::Node) bool {
+    match it.name {
+        FORM, FIELDSET => return true
+        SELECT, TEXTAREA => {
+            return (
+                !is_disabled(d, node) && it.attribute(READONLY) == null && !is_in_datalist(d, node)
+            )
+        }
+        BUTTON => return is_submit(it) && !is_disabled(d, node) && !is_in_datalist(d, node)
+        INPUT => {
+            let kind: String = input_type(it)
+            return (
+                kind != "hidden"
+                && kind != "button"
+                && kind != "reset"
+                && kind != "image"
+                && it.attribute(READONLY) == null
+                && !is_disabled(d, node)
+                && !is_in_datalist(d, node)
+            )
+        }
+        // Those of scripts are `:valid` while nothing validates them, too; the page sets
+        // STATE_INVALID only on the others.
+        _ => return is_custom_control(d, it, t.get(node))
+    }
+}
+
+fn is_in_datalist(d: dom::Dom, node: dom::NodeId) bool {
+    var at: dom::NodeId = d.node(node).parent
+    for at != 0 {
+        let it: dom::Node = d.node(at)
+        if it.name == DATALIST && it.namespace == dom::Namespace.Html {
+            return true
+        }
+        at = it.parent
+    }
+    return false
+}
+
+fn is_invalid(d: dom::Dom, t: NodeStates, node: dom::NodeId, it: dom::Node) bool {
+    let bits: u32 = t.get(node)
+    if (bits & STATE_FORM_KNOWN) != 0 {
+        return (bits & STATE_INVALID) != 0
+    }
+    if it.name == FORM || it.name == FIELDSET {
+        var at: dom::NodeId = d.next_in_tree(node, node)
+        for at != 0 {
+            let other: dom::Node = d.node(at)
+            let counts: bool = (
+                other.namespace == dom::Namespace.Html
+                && (is_field(other) || is_custom_control(d, other, t.get(at)))
+                && is_validated(d, t, at, other)
+            )
+            if counts && is_invalid(d, t, at, other) {
+                return true
+            }
+            at = d.next_in_tree(at, node)
+        }
+        return false
+    }
+    if it.attribute(REQUIRED) == null {
+        return false
+    }
+    match it.name {
+        TEXTAREA => return is_empty(d, it, false)
+        INPUT => {
+            let kind: String = input_type(it)
+            if kind == "checkbox" || kind == "radio" {
+                return it.attribute(CHECKED) == null
+            }
+            return takes_text(kind) && (it.attribute(VALUE) ?? "").len() == 0
+        }
+        _ => return false
+    }
+}
+
+// ---- language and direction ------------------------------------------------------------
+
+// The language an element gives itself: a real `xml:lang` counts before `lang`.
+fn own_language(d: dom::Dom, node: dom::NodeId) ?String in d {
+    let of_xml: ?String = d.attribute(node, XML_LANG)
+    if of_xml != null {
+        return of_xml
+    }
+    return d.attribute(node, LANG)
+}
+
+// The `lang` in effect on an element, empty when nobody said one.
+pub fn language_of(d: dom::Dom, node: dom::NodeId) String in d {
+    var at: dom::NodeId = node
+    for at != 0 {
+        let it: dom::Node = d.node(at)
+        if it.kind == dom::NodeKind.Element {
+            let own_one: ?String = own_language(d, at)
+            if own_one != null {
+                return own_one
+            }
+        }
+        if it.kind == dom::NodeKind.ShadowRoot {
+            at = it.host
+        } else {
+            at = it.parent
+        }
+    }
+    return d.atoms.text(0)
+}
+
+fn (x: Selectors).has_language(d: dom::Dom, part: Part, node: dom::NodeId) bool {
+    let language: String = language_of(d, node)
+    if language == "" {
+        return false
+    }
+    // Chromium knows no wildcards: `*-FR` is a language like any other.
+    let wanted: String = x.texts[usize(part.value)]
+    let length: usize = wanted.len()
+    return (
+        language.len() >= length
+        && same_text(language[..<length], wanted, true)
+        && (language.len() == length || language[length] == '-')
+    )
+}
+
+// Whether an element that no definition is known for could have one: its name has a dash, or it was
+// made as another by `is`.
+fn waits_for_definition(d: dom::Dom, node: dom::NodeId) bool {
+    let name: String = d.atoms.text(d.node(node).name)
+    if !name.contains("-") {
+        return d.is_values.contains(node)
+    }
+    match name {
+        // Names of SVG and MathML, which nobody can define.
+        "annotation-xml",
+        "color-profile",
+        "font-face",
+        "font-face-src",
+        "font-face-uri",
+        "font-face-format",
+        "font-face-name",
+        "missing-glyph" => return false
+        _ => return true
+    }
+}

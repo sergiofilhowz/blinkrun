@@ -1,0 +1,221 @@
+// The I/O that runs beside the loop: sockets, listeners, child processes, messages between
+// processes. Every task here tells what happened through one channel of `Event`s, and takes what it
+// shall write from a `Post`, so that the loop never waits for any of them.
+
+import net
+import std
+import std::mem
+import std::net as tcp
+import std::time
+
+pub enum SocketEvent {
+    Connected {
+        address: String,
+        port: u16,
+    },
+    // TLS is agreed on. `trouble` says why the certificate wouldn't do where none was asked for.
+    Secured {
+        trouble: String,
+        // "TLSv1.3"
+        protocol: String,
+        // DER.
+        certificate: List<u8>,
+    },
+    Data {
+        bytes: List<u8>,
+    },
+    // The peer writes no more.
+    Ended,
+    Failed {
+        // `ECONNREFUSED` and the like.
+        code: String,
+        message: String,
+    },
+    // Nothing comes after it.
+    Closed,
+}
+
+pub enum ProcessEvent {
+    // What it wrote to its fd 1 or 2.
+    Output {
+        fd: i32,
+        bytes: List<u8>,
+    },
+    OutputEnded {
+        fd: i32,
+    },
+    // `signal` 0: it ended by itself, with `code`.
+    Exited {
+        code: i32,
+        signal: i32,
+    },
+    Failed {
+        code: String,
+        message: String,
+    },
+}
+
+pub struct Address {
+    pub text: String,
+    // 4 or 6.
+    pub family: u32,
+}
+
+pub enum Event {
+    Net {
+        event: net::Event,
+    },
+    Socket {
+        id: u32,
+        event: SocketEvent,
+    },
+    // What was put for `id` has gone out, this many bytes of it.
+    Wrote {
+        id: u32,
+        bytes: usize,
+    },
+    Listening {
+        id: u32,
+        address: String,
+        port: u16,
+    },
+    ListenFailed {
+        id: u32,
+        code: String,
+        message: String,
+    },
+    Accepted {
+        id: u32,
+        connection: tcp::Connection,
+    },
+    Process {
+        id: u32,
+        event: ProcessEvent,
+    },
+    // One whole message of the process `id`, 0 for the parent.
+    Message {
+        id: u32,
+        bytes: List<u8>,
+    },
+    // No more messages come from there.
+    MessagesEnded {
+        id: u32,
+    },
+    Resolved {
+        id: u32,
+        host: String,
+        addresses: List<Address>,
+    },
+    Signal {
+        name: String,
+    },
+}
+
+// The error codes that Node gives what `std` tells by kinds.
+pub fn code_of(e: std::IoError) String {
+    match e {
+        std::IoError.Refused => return "ECONNREFUSED"
+        std::IoError.Reset => return "ECONNRESET"
+        std::IoError.UnknownHost => return "ENOTFOUND"
+        std::IoError.TimedOut => return "ETIMEDOUT"
+        std::IoError.AddressInUse => return "EADDRINUSE"
+        std::IoError.PermissionDenied => return "EACCES"
+        std::IoError.NotFound, std::IoError.UnknownProgram => return "ENOENT"
+        std::IoError.NotDir => return "ENOTDIR"
+        std::IoError.IsDir => return "EISDIR"
+        std::IoError.AlreadyExists => return "EEXIST"
+        std::IoError.NoSpace => return "ENOSPC"
+        std::IoError.UnexpectedEof => return "ECONNRESET"
+        std::IoError.CertificateExpired => return "CERT_HAS_EXPIRED"
+        std::IoError.CertificateUntrusted => return "UNABLE_TO_VERIFY_LEAF_SIGNATURE"
+        std::IoError.CertificateWrongName => return "ERR_TLS_CERT_ALTNAME_INVALID"
+        std::IoError.TlsFailed => return "EPROTO"
+        std::IoError.Cancelled => return "ECANCELED"
+        _ => return "EIO"
+    }
+}
+
+struct Held {
+    events: List<Event>,
+    // The loop sleeps, and wakes when this is requested.
+    asleep: ?std::Stop,
+    // Somebody waits until the loop has taken what is there.
+    crowd: ?std::Stop,
+}
+
+// Where the loop finds what happened. It takes all there is at once; a channel would give one at a
+// time and can't be asked whether there is more.
+pub struct Inbox {
+    held: std::Mutex<Held>,
+}
+
+pub fn Inbox.new() Inbox {
+    return Inbox{
+        held: std::Mutex<Held>.new(Held{ events: List<Event>.new(), asleep: null, crowd: null }),
+    }
+}
+
+pub fn (b: Inbox).tell(event: own Event) {
+    lock mut b.held {
+        b.held.events->push(own event)
+        let asleep: ?std::Stop = mem::replace(mut b.held.asleep, null)
+        if asleep != null {
+            asleep.request()
+        }
+    }
+}
+
+// Everything that happened since the last time; waits at most `limit` when there is nothing. Null
+// for no limit.
+pub fn (b: Inbox).take(limit: ?std::Duration, io: std::Io) List<Event> {
+    let asleep = std::Stop.new()
+    let called: std::Stop = asleep.after(0s)
+    lock mut b.held {
+        if b.held.events.len() > 0 || limit == 0s {
+            return b.held->empty()
+        }
+        b.held.asleep = own asleep
+    }
+    if time::sleep(limit ?? 3600s, io.until(called)).error != null {}
+    lock mut b.held {
+        b.held.asleep = null
+        return b.held->empty()
+    }
+}
+
+fn (h: mut Held)->empty() List<Event> {
+    let crowd: ?std::Stop = mem::replace(mut h.crowd, null)
+    if crowd != null {
+        crowd.request()
+    }
+    return mem::replace(mut h.events, List<Event>.new())
+}
+
+// Waits while more than `most` events are there, so that a fast sender can't fill the memory while
+// a script runs long.
+fn (b: Inbox).wait_for_room(most: usize, io: std::Io) {
+    let crowd = std::Stop.new()
+    let gone: std::Stop = crowd.after(0s)
+    lock mut b.held {
+        if b.held.events.len() <= most {
+            return
+        }
+        b.held.crowd = own crowd
+    }
+    if time::sleep(3600s, io.until(gone)).error != null {}
+}
+
+// Passes on what the tasks of `net` tell, which speak only their own language.
+pub fn forward(from: own std::Receiver<net::Event>, inbox: Inbox, io: std::Io) {
+    for let event = from.receive(io) {
+        inbox.tell(Event.Net{ event: own event })
+        inbox.wait_for_room(1024, io)
+    }
+}
+
+pub fn (e: SocketEvent).is_last() bool {
+    match e {
+        SocketEvent.Closed => return true
+        _ => return false
+    }
+}

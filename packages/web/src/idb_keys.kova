@@ -1,0 +1,529 @@
+import jsvm
+import std::math
+
+// Keys of IndexedDB as scripts have them: values that are keys, key paths, and `IDBKeyRange`.
+
+pub const NOT_A_KEY: String = "The parameter is not a valid key."
+
+// ---- values --------------------------------------------------------------------------------------------------------------------------
+
+// The key that a value is; null for a value that is none.
+pub fn (p: mut Page)->key_of(vm: mut jsvm::Vm, v: jsvm::Value) ?VaultKey!jsvm::Thrown {
+    var bytes = List<u8>.new()
+    var around = List<jsvm::Value>.new()
+    if !try p->write_key(mut vm, mut bytes, mut around, v) {
+        return null
+    }
+    return VaultKey{ bytes: own bytes }
+}
+
+// The key that an argument is.
+fn (p: mut Page)->need_key(vm: mut jsvm::Vm, v: jsvm::Value, where: u32) VaultKey!jsvm::Thrown {
+    let key: ?VaultKey = try p->key_of(mut vm, v)
+    if key == null {
+        return p->fail(mut vm, where, "DataError", NOT_A_KEY)
+    }
+    return key
+}
+
+fn (p: mut Page)->write_key(
+    vm: mut jsvm::Vm,
+    out: mut List<u8>,
+    around: mut List<jsvm::Value>,
+    v: jsvm::Value,
+) bool!jsvm::Thrown {
+    if v.is_number() {
+        let n: f64 = v.as_number()
+        if math::is_nan(n) {
+            return false
+        }
+        put_key_number(mut out, KEY_NUMBER, n)
+        return true
+    }
+    if v.is_string() {
+        put_key_text(mut out, vm.text_utf16(v))
+        return true
+    }
+    if !v.is_object() {
+        return false
+    }
+    if vm.is_array(v) {
+        return try p->write_array_key(mut vm, mut out, mut around, v)
+    }
+    if is_buffer_source(vm, v) {
+        let bytes: ?[]u8 = vm.bytes_of(v)
+        if bytes == null {
+            return false
+        }
+        put_key_bytes(mut out, bytes)
+        return true
+    }
+    if vm.internal_class(v) == jsvm::CLASS_DATE {
+        let time: f64 = vm.internal(v, 0).as_number()
+        if math::is_nan(time) {
+            return false
+        }
+        put_key_number(mut out, KEY_DATE, time)
+        return true
+    }
+    return false
+}
+
+fn (p: mut Page)->write_array_key(
+    vm: mut jsvm::Vm,
+    out: mut List<u8>,
+    around: mut List<jsvm::Value>,
+    v: jsvm::Value,
+) bool!jsvm::Thrown {
+    for outer in around {
+        if outer.bits == v.bits {
+            return false
+        }
+    }
+    around->push(v)
+    out->push(KEY_ARRAY)
+    for i in 0..<vm.array_length(v) {
+        let key: jsvm::Key = jsvm::Key.index(i)
+        if !try vm->has_own(mut p, v, key) {
+            return false
+        }
+        let item: jsvm::Value = try vm->get(mut p, v, key)
+        if !try p->write_key(mut vm, mut out, mut around, item) {
+            return false
+        }
+    }
+    out->push(0)
+    around->pop()
+    return true
+}
+
+// The value that a key is for scripts, made anew each time.
+pub fn value_of_key(vm: mut jsvm::Vm, key: VaultKey) jsvm::Value {
+    var r = KeyReader{ bytes: key.bytes.clone(), .. }
+    return r->value(mut vm)
+}
+
+fn (r: mut KeyReader)->value(vm: mut jsvm::Vm) jsvm::Value {
+    match r->byte() {
+        KEY_NUMBER => return jsvm::Value.number(r->number())
+        KEY_DATE => return date_value(mut vm, r->number())
+        KEY_TEXT => return vm->string_utf16(r->units())
+        KEY_BYTES => return vm->array_buffer(r->binary())
+        _ => {
+            let list: jsvm::Value = vm->array([])
+            var i: u32 = 0
+            for !r->ends() {
+                let item: jsvm::Value = r->value(mut vm)
+                vm->define(list, jsvm::Key.index(i), item, jsvm::PLAIN)
+                i += 1
+            }
+            return list
+        }
+    }
+}
+
+fn date_value(vm: mut jsvm::Vm, time: f64) jsvm::Value {
+    let proto: jsvm::Value = vm.intrinsic(jsvm::Intrinsic.DatePrototype)
+    let date: jsvm::Value = vm->internal_object(proto, jsvm::CLASS_DATE, 1)
+    vm->set_internal(date, 0, jsvm::Value.number(time))
+    return date
+}
+
+// ---- key paths ----------------------------------------------------------------------------------------------------------------------------
+
+// The `keyPath` of a dictionary or an argument: a string or a list of them. `Overload` picks as Web
+// IDL does: what can be iterated is a list.
+fn (p: mut Page)->path_of(vm: mut jsvm::Vm, v: jsvm::Value, where: u32) KeyPath!jsvm::Thrown {
+    if v.is_object() {
+        let method: jsvm::Value = try vm->get(mut p, v, jsvm::Key.atom(jsvm::SYM_ITERATOR))
+        if !method.is_nullish() {
+            let items: List<jsvm::Value> = try p->value_list(mut vm, v, where)
+            var paths = List<String>.new()
+            for item in items {
+                paths->push(try p->value_text(mut vm, item, where))
+            }
+            return KeyPath.Many{ paths: own paths }
+        }
+    }
+    return KeyPath.One{ path: try p->value_text(mut vm, v, where) }
+}
+
+fn (k: KeyPath).is_valid() bool {
+    match k {
+        KeyPath.None => return true
+        KeyPath.One => return is_key_path(k.path)
+        KeyPath.Many => {
+            for path in k.paths {
+                if !is_key_path(path) {
+                    return false
+                }
+            }
+            return k.paths.len() > 0
+        }
+    }
+}
+
+// Names with dots between them, or nothing.
+fn is_key_path(path: String) bool {
+    if path == "" {
+        return true
+    }
+    for name in path.split(".") {
+        let bytes: []u8 = name.bytes()
+        if bytes.len() == 0 || (bytes[0] >= '0' && bytes[0] <= '9') {
+            return false
+        }
+        for b in bytes {
+            let is_name: bool = (
+                (b >= '0' && b <= '9')
+                || (b >= 'a' && b <= 'z')
+                || (b >= 'A' && b <= 'Z')
+                || b == '_'
+                || b == '$'
+                || b >= 0x80
+            )
+            if !is_name {
+                return false
+            }
+        }
+    }
+    return true
+}
+
+// `keyPath` for scripts.
+fn (k: KeyPath).value(vm: mut jsvm::Vm) jsvm::Value {
+    match k {
+        KeyPath.None => return jsvm::NULL
+        KeyPath.One => return vm->string(k.path)
+        KeyPath.Many => {
+            var items = List<jsvm::Value>.new()
+            for path in k.paths {
+                items->push(vm->string(path))
+            }
+            return vm->array(items)
+        }
+    }
+}
+
+// What is at the path in a value that was cloned; a hole when there is nothing.
+fn (p: mut Page)->value_at(
+    vm: mut jsvm::Vm,
+    from: jsvm::Value,
+    path: String,
+) jsvm::Value!jsvm::Thrown {
+    var v: jsvm::Value = from
+    if path == "" {
+        return v
+    }
+    for name in path.split(".") {
+        if name == "length" && v.is_string() {
+            v = jsvm::Value.count(usize(vm.string_length(v)))
+            continue
+        }
+        if name == "length" && vm.is_array(v) {
+            v = jsvm::Value.count(usize(vm.array_length(v)))
+            continue
+        }
+        if !v.is_object() {
+            return jsvm::HOLE
+        }
+        let class: u32 = vm.host_class(v)
+        if class == CLASS_BLOB || class == CLASS_FILE {
+            let is_there: bool = (
+                name == "size"
+                || name == "type"
+                || (class == CLASS_FILE && (name == "name" || name == "lastModified"))
+            )
+            if !is_there {
+                return jsvm::HOLE
+            }
+            v = try vm->get_named(mut p, v, name)
+            continue
+        }
+        let key: jsvm::Key = vm->key(name)
+        if !try vm->has_own(mut p, v, key) {
+            return jsvm::HOLE
+        }
+        v = try vm->get(mut p, v, key)
+        if v.is_undefined() {
+            return jsvm::HOLE
+        }
+    }
+    return v
+}
+
+pub enum FoundKey {
+    Nothing,
+    Invalid,
+    Found {
+        key: VaultKey,
+    },
+}
+
+// The key at a path of a value that was cloned.
+fn (p: mut Page)->key_at(vm: mut jsvm::Vm, v: jsvm::Value, path: KeyPath) FoundKey!jsvm::Thrown {
+    match path {
+        KeyPath.None => return FoundKey.Nothing
+        KeyPath.One => {
+            let found: jsvm::Value = try p->value_at(mut vm, v, path.path)
+            if found.is_hole() {
+                return FoundKey.Nothing
+            }
+            let key: ?VaultKey = try p->key_of(mut vm, found)
+            if key == null {
+                return FoundKey.Invalid
+            }
+            return FoundKey.Found{ key: own key }
+        }
+        KeyPath.Many => {
+            var bytes = List<u8>.new()
+            bytes->push(KEY_ARRAY)
+            for one in path.paths {
+                let found: jsvm::Value = try p->value_at(mut vm, v, one)
+                if found.is_hole() {
+                    return FoundKey.Nothing
+                }
+                let key: ?VaultKey = try p->key_of(mut vm, found)
+                if key == null {
+                    return FoundKey.Invalid
+                }
+                bytes->append(key.bytes.clone())
+            }
+            bytes->push(0)
+            return FoundKey.Found{ key: VaultKey{ bytes: own bytes } }
+        }
+    }
+}
+
+fn names_in(path: String) List<String> {
+    var names = List<String>.new()
+    for name in path.split(".") {
+        names->push(name.clone())
+    }
+    return names
+}
+
+// Whether a generated key could be put at the path.
+fn (p: mut Page)->fits_key(vm: mut jsvm::Vm, from: jsvm::Value, path: String) bool!jsvm::Thrown {
+    var v: jsvm::Value = from
+    let names: List<String> = names_in(path)
+    for i, name in names {
+        if !v.is_object() || is_key_blind(vm, v) {
+            return false
+        }
+        if i + 1 == names.len() {
+            return true
+        }
+        let key: jsvm::Key = vm->key(name)
+        if !try vm->has_own(mut p, v, key) {
+            return true
+        }
+        v = try vm->get(mut p, v, key)
+    }
+    return true
+}
+
+// Objects of the browser have no properties of their own that a clone would keep.
+fn is_key_blind(vm: jsvm::Vm, v: jsvm::Value) bool {
+    return vm.host_class(v) != 0
+}
+
+// Puts a generated key at the path, with the objects on the way.
+fn (p: mut Page)->inject_key(
+    vm: mut jsvm::Vm,
+    from: jsvm::Value,
+    path: String,
+    key: VaultKey,
+) !jsvm::Thrown {
+    var v: jsvm::Value = from
+    let names: List<String> = names_in(path)
+    for i, name in names {
+        let at: jsvm::Key = vm->key(name)
+        if i + 1 == names.len() {
+            let value: jsvm::Value = value_of_key(mut vm, key)
+            vm->define(v, at, value, jsvm::PLAIN)
+            return
+        }
+        if !try vm->has_own(mut p, v, at) {
+            let made: jsvm::Value = vm->object()
+            vm->define(v, at, made, jsvm::PLAIN)
+        }
+        v = try vm->get(mut p, v, at)
+    }
+}
+
+// The keys that a value has in the indexes of its store.
+fn (p: mut Page)->index_keys(
+    vm: mut jsvm::Vm,
+    v: jsvm::Value,
+    indexes: []IndexRule,
+) List<IndexedKey>!jsvm::Thrown {
+    var keys = List<IndexedKey>.new()
+    for index in indexes {
+        var found = List<VaultKey>.new()
+        match index.path {
+            KeyPath.One => {
+                let it: jsvm::Value = try p->value_at(mut vm, v, index.path.path)
+                if it.is_hole() {
+                    continue
+                }
+                if index.multiple && vm.is_array(it) {
+                    found = try p->keys_in(mut vm, it)
+                } else {
+                    let key: ?VaultKey = try p->key_of(mut vm, it)
+                    if key != null {
+                        found->push(own key)
+                    }
+                }
+            }
+            _ => {
+                let key: FoundKey = try p->key_at(mut vm, v, index.path)
+                match key {
+                    FoundKey.Found => found->push(key.key.clone())
+                    _ => {}
+                }
+            }
+        }
+        for key in found {
+            keys->push(IndexedKey{ index: index.id, key: key.clone() })
+        }
+    }
+    return keys
+}
+
+// The items of an array that are keys, each once.
+fn (p: mut Page)->keys_in(vm: mut jsvm::Vm, list: jsvm::Value) List<VaultKey>!jsvm::Thrown {
+    var found = List<VaultKey>.new()
+    for i in 0..<vm.array_length(list) {
+        let at: jsvm::Key = jsvm::Key.index(i)
+        if !try vm->has_own(mut p, list, at) {
+            continue
+        }
+        let item: jsvm::Value = try vm->get(mut p, list, at)
+        let key: ?VaultKey = try p->key_of(mut vm, item)
+        if key != null && !found.contains(key) {
+            found->push(own key)
+        }
+    }
+    return found
+}
+
+// ---- `IDBKeyRange` ------------------------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->add_range(range: own VaultRange) u32 {
+    return p.data.idb.ranges->add(CLASS_IDB_KEY_RANGE, own range)
+}
+
+pub fn (p: mut Page)->wrap_idb_key_range(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.data.idb.ranges->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_idb_key_range(handle: u32) {
+    p.data.idb.ranges->remove(handle)
+}
+
+pub fn (p: mut Page)->idb_key_range_only(
+    vm: mut jsvm::Vm,
+    value: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    let key: VaultKey = try p->need_key(mut vm, value, where)
+    return p->add_range(VaultRange.only(key))
+}
+
+pub fn (p: mut Page)->idb_key_range_lower_bound(
+    vm: mut jsvm::Vm,
+    lower: jsvm::Value,
+    open: bool,
+    where: u32,
+) u32!jsvm::Thrown {
+    let key: VaultKey = try p->need_key(mut vm, lower, where)
+    return p->add_range(VaultRange{ lower: own key, lower_open: open, upper_open: true, .. })
+}
+
+pub fn (p: mut Page)->idb_key_range_upper_bound(
+    vm: mut jsvm::Vm,
+    upper: jsvm::Value,
+    open: bool,
+    where: u32,
+) u32!jsvm::Thrown {
+    let key: VaultKey = try p->need_key(mut vm, upper, where)
+    return p->add_range(VaultRange{ upper: own key, lower_open: true, upper_open: open, .. })
+}
+
+pub fn (p: mut Page)->idb_key_range_bound(
+    vm: mut jsvm::Vm,
+    lower: jsvm::Value,
+    upper: jsvm::Value,
+    lower_open: bool,
+    upper_open: bool,
+    where: u32,
+) u32!jsvm::Thrown {
+    let from: VaultKey = try p->need_key(mut vm, lower, where)
+    let to: VaultKey = try p->need_key(mut vm, upper, where)
+    if to < from {
+        return p->fail(mut vm, where, "DataError", "The lower key is greater than the upper key.")
+    }
+    if from == to && (lower_open || upper_open) {
+        return p->fail(
+            mut vm,
+            where,
+            "DataError",
+            "The lower key and upper key are equal and one of the bounds is open.",
+        )
+    }
+    return p->add_range(
+        VaultRange{
+            lower: own from,
+            upper: own to,
+            lower_open: lower_open,
+            upper_open: upper_open,
+        },
+    )
+}
+
+pub fn (p: Page).idb_key_range_lower(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    let key: ?VaultKey = p.data.idb.ranges.at(this).lower
+    if key == null {
+        return jsvm::UNDEFINED
+    }
+    return value_of_key(mut vm, key)
+}
+
+pub fn (p: Page).idb_key_range_upper(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    let key: ?VaultKey = p.data.idb.ranges.at(this).upper
+    if key == null {
+        return jsvm::UNDEFINED
+    }
+    return value_of_key(mut vm, key)
+}
+
+pub fn (p: mut Page)->idb_key_range_includes(
+    vm: mut jsvm::Vm,
+    this: u32,
+    key: jsvm::Value,
+    where: u32,
+) bool!jsvm::Thrown {
+    let wanted: VaultKey = try p->need_key(mut vm, key, where)
+    return p.data.idb.ranges.at(this).holds(wanted)
+}
+
+// What a `query` argument says. Nothing at all is everything, where that is allowed.
+fn (p: mut Page)->range_of(
+    vm: mut jsvm::Vm,
+    v: jsvm::Value,
+    needed: bool,
+    where: u32,
+) VaultRange!jsvm::Thrown {
+    if v.is_nullish() {
+        if needed {
+            return p->fail(mut vm, where, "DataError", "No key or key range specified.")
+        }
+        return VaultRange{ .. }
+    }
+    if vm.host_class(v) == CLASS_IDB_KEY_RANGE {
+        return p.data.idb.ranges.at(u32.wrap(vm.host_data(v))).clone()
+    }
+    let key: VaultKey = try p->need_key(mut vm, v, where)
+    return VaultRange.only(key)
+}

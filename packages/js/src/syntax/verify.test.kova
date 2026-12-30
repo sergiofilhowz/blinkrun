@@ -1,0 +1,281 @@
+import std::ptr
+import std::testing
+
+// Images with one thing wrong each are refused, and for that thing.
+
+fn image_of(source: String, kind: Kind) List<u64> {
+    let code: Code!SyntaxError = compile(source, "test.js", Options{ kind: kind, .. })
+    if code.error != null {
+        panic("${source}: ${code.error.message}")
+    }
+    var words = List<u64>.new()
+    for i in 0..<code.length {
+        words->push(ptr::read(ptr::add(code.words(), i)))
+    }
+    return words
+}
+
+// Where the instruction `op` is that comes `n` before the last one of its kind.
+fn place_of(w: []u64, op: u8, n: u32) usize {
+    var at = usize(low_half(w[IMAGE_CODE]))
+    let end: usize = at + usize(high_half(w[IMAGE_CODE]))
+    var found = List<usize>.new()
+    for at < end {
+        if u8.wrap(w[at]) == op {
+            found->push(at)
+        }
+        at += usize(words_of(w[at]))
+    }
+    if found.len() <= usize(n) {
+        panic("no instruction ${op}")
+    }
+    return found[found.len() - 1 - usize(n)]
+}
+
+fn refuses(w: []u64, wanted: String) {
+    let wrong: ?String = verify(w)
+    if wrong == null {
+        panic("accepted: ${wanted}")
+    }
+    if !wrong.contains(wanted) {
+        panic("${wrong}, not ${wanted}")
+    }
+}
+
+const FIELD_A: u64 = 16
+
+const FIELD_B: u64 = 32
+
+const FIELD_C: u64 = 48
+
+fn put_field(w: mut List<u64>, at: usize, field: u64, to: u32) {
+    w[at] = (w[at] & ~(0xFFFF << field)) | (u64(to) << field)
+}
+
+fn put_op(w: mut List<u64>, at: usize, op: u8) {
+    w[at] = (w[at] & ~0xFF) | u64(op)
+}
+
+fn script_of(source: String) List<u64> {
+    let w: List<u64> = image_of(source, Kind.Script)
+    let wrong: ?String = verify(w)
+    if wrong != null {
+        panic("${source}: ${wrong}")
+    }
+    return w
+}
+
+test "instructions are known and whole" {
+    let fine: List<u64> = script_of("log(1 + x)")
+    for op in [_]u8([166, 175, 255]) {
+        var w: List<u64> = fine.clone()
+        put_op(mut w, place_of(w, OP_GET_GLOBAL, 0), op)
+        refuses(w, "an instruction that isn't one")
+    }
+    // The last instruction becomes one that has more words than there are.
+    var w: List<u64> = fine.clone()
+    put_op(mut w, place_of(w, OP_RETURN, 0), OP_LDK)
+    refuses(w, "half an instruction")
+    w = fine.clone()
+    put_op(mut w, place_of(w, OP_RETURN, 0), OP_LOOP)
+    refuses(w, "a function without an end")
+}
+
+test "registers are those of the function, and hold what is read" {
+    let fine: List<u64> = script_of("log(1 + x)")
+    var w: List<u64> = fine.clone()
+    let at: usize = place_of(w, OP_ADD, 0)
+    put_field(mut w, at, FIELD_B, 0xFFFF)
+    refuses(w, "register 65535 read without a value")
+    w = fine.clone()
+    put_field(mut w, at, FIELD_A, 0xFFFF)
+    refuses(w, "register 65535 written")
+    w = fine.clone()
+    // The function that runs lies there.
+    put_field(mut w, at, FIELD_A, 0)
+    refuses(w, "register 0 written")
+    w = script_of("function f(a) { let b = a; return b } f(1)")
+    put_field(mut w, place_of(w, OP_RETURN, 0), FIELD_A, 9)
+    refuses(w, "register 9 read without a value")
+}
+
+test "jumps lead to an instruction of the same function" {
+    let fine: List<u64> = script_of("function f(a) { if (a) return x.y; return 2 } f(1)")
+    let at: usize = place_of(fine, OP_JUMP_FALSE, 0)
+    let to: u32 = high_half(fine[at])
+    for far in [_]u32([0x7FFF_0000, 0x8000_0000, 0xFFFF_FF00, 1000]) {
+        var w: List<u64> = fine.clone()
+        w[at] = u64(low_half(w[at])) | (u64(far) << 32)
+        refuses(w, "a jump into nothing")
+    }
+    var w: List<u64> = fine.clone()
+    // The word before is one of OP_GET's.
+    w[at] = u64(low_half(w[at])) | (u64(place_of(w, OP_GET, 0) + 1 - at) << 32)
+    refuses(w, "a jump into nothing")
+    testing::expect(to != 0)
+    // Itself, which isn't the head of a loop.
+    w = fine.clone()
+    w[at] = u64(low_half(w[at]))
+    refuses(w, "a jump back to where no loop is")
+}
+
+test "every case of a switch leads somewhere" {
+    let fine: List<u64> = script_of(
+        "switch (x) { case 1: log(1); case 2: log(2); case 3: log(3); case 4: log(4); case 5: log(5) }",
+    )
+    let at: usize = place_of(fine, OP_SWITCH_INT, 0)
+    for n in 1..<5 {
+        var w: List<u64> = fine.clone()
+        w[at + usize(n)] ^= 1 << 40
+        // Five ways in three words: the last half of the third is for nothing.
+        testing::expect(verify(w) != null || n == 4)
+    }
+    let texts: List<u64> = script_of(
+        "switch (x) { case 'a': log(1); case 'b': log(2); case 'c': log(3); case 'd': log(4); case 'e': log(5) }",
+    )
+    let table: usize = place_of(texts, OP_SWITCH_TEXT, 0)
+    var w: List<u64> = texts.clone()
+    for n in 0..<8 {
+        // Without a free place the search for a text would have no end.
+        if low_half(w[table + 2 + usize(n)]) == NO_NAME {
+            w[table + 2 + usize(n)] = u64(NO_NAME) + 1
+        }
+    }
+    testing::expect(verify(w) != null)
+}
+
+test "handlers cover whole instructions" {
+    let fine: List<u64> = script_of("try { log(x.y) } catch (e) { log(e) }")
+    let at = usize(low_half(fine[IMAGE_HANDLERS]))
+    testing::expect(high_half(fine[IMAGE_HANDLERS]) == 2)
+    for field in 0..<4 {
+        for value in [_]u64([0, 0xFFFF, 0xFFFF_FFFF]) {
+            var w: List<u64> = fine.clone()
+            let shift = u64(field % 2) * 32
+            let n: usize = at + usize(field / 2)
+            w[n] = (w[n] & ~(0xFFFF_FFFF << shift)) | (value << shift)
+            // From the function's start on is as good as from the `try` on.
+            if w[n] != fine[n] && (field != 0 || value != 0) {
+                testing::expect(verify(w) != null)
+            }
+        }
+    }
+}
+
+test "what an instruction names is there" {
+    let fine: List<u64> = script_of("log(x.y, 'text', `a\${x}`, f => f)")
+    var w: List<u64> = fine.clone()
+    w[place_of(w, OP_GET, 0) + 1] = u64(high_half(w[IMAGE_STRINGS]))
+    refuses(w, "what an instruction names")
+    w = fine.clone()
+    // The caches begin empty: what stands there would be taken for a place in an object.
+    w[place_of(w, OP_GET, 0) + 2] = 0x1_0000_0001
+    refuses(w, "what an instruction names")
+    w = fine.clone()
+    let at: usize = place_of(w, OP_CLOSURE, 0)
+    put_field(mut w, at, FIELD_C, 7)
+    refuses(w, "the number of a function")
+    // Its own number: a function doesn't lie in itself.
+    put_field(mut w, at, FIELD_C, 0)
+    refuses(w, "the number of a function")
+    w = script_of("log(1.5)")
+    // An object of the heap in place of a number.
+    w[place_of(w, OP_LDK, 0) + 1] = 0xFFFC_0000_0000_0001
+    refuses(w, "a constant that is no number")
+}
+
+test "variables are those of the scope" {
+    let fine: List<u64> = script_of(
+        "{ let a = 1, b = 2; log(() => a + b); { let c = 3; log(() => a + c) } }",
+    )
+    for op in [OP_GET_OUTER, OP_SET_SCOPED] {
+        var w: List<u64> = fine.clone()
+        put_field(mut w, place_of(w, op, 0), FIELD_C, 2)
+        refuses(w, "a variable that the scope hasn't")
+        w = fine.clone()
+        // More steps out than there are scopes.
+        w[place_of(w, op, 0)] |= 0xFF00
+        refuses(w, "a variable that the scope hasn't")
+    }
+}
+
+test "what the engine keeps in registers is of its kind" {
+    let source: String = "for (const x of list) { log(x); let y = 1; f(() => y) }"
+    let fine: List<u64> = script_of(source)
+    // A value for the iterator, the scope for the iterator, the iterator for a value.
+    var w: List<u64> = fine.clone()
+    let next: usize = place_of(w, OP_NEXT, 0)
+    put_field(mut w, next, FIELD_B, 1)
+    refuses(w, "register 1 isn't of the kind 2")
+    w = fine.clone()
+    let iterate: usize = place_of(w, OP_ITERATE, 0)
+    let walked: u32 = low_half(w[iterate]) >> 16
+    put_field(mut w, place_of(w, OP_SET_SCOPED, 0), FIELD_B, walked)
+    refuses(w, "register ${walked} isn't of the kind 1")
+    w = fine.clone()
+    put_field(mut w, place_of(w, OP_SET_SCOPED, 0), FIELD_A, walked)
+    refuses(w, "register ${walked} read without a value")
+    // An iterator that the way through the loop writes over is gone when it begins again.
+    w = script_of("for (const x of list) { let y = 1 }")
+    let first: u32 = low_half(w[place_of(w, OP_ITERATE, 0)]) >> 16
+    put_field(mut w, place_of(w, OP_LDI, 0), FIELD_A, first + 1)
+    refuses(w, "register ${first + 1} isn't of the kind 3")
+    // A register of a scope is a number of its own, not bits that look like the kind.
+    w = script_of("(function () { let a = 1; eval('a') })()")
+    let call: usize = place_of(w, OP_CALL_EVAL, 0)
+    let scope: u32 = low_half(w[call + 1])
+    testing::expect(scope != 0)
+    w[call + 1] = (w[call + 1] & ~0xFFFF_FFFF) | u64(scope) | 0x1_0000
+    refuses(w, "register ${scope + 0x1_0000} isn't of the kind 1")
+}
+
+test "a function that waits starts once" {
+    let fine: List<u64> = script_of("async function f(a) { log(await a) } f(1)")
+    var w: List<u64> = fine.clone()
+    let at: usize = place_of(w, OP_START_ASYNC, 0)
+    put_op(mut w, at, OP_START_GENERATOR)
+    testing::expect(verify(w) != null)
+    w = fine.clone()
+    // Its state is no value.
+    put_field(mut w, place_of(w, OP_AWAIT, 0), FIELD_B, low_half(w[at]) >> 16)
+    refuses(w, "read without a value")
+}
+
+test "imports are only read, and only through their module" {
+    let w: List<u64> = image_of("import {a} from 'm'; export let b = 1; b = a; log(b)", Kind.Module)
+    testing::expect(verify(w) == null)
+    var changed: List<u64> = w.clone()
+    let get: usize = place_of(w, OP_GET_IMPORT, 0)
+    let set: usize = place_of(w, OP_SET_UNIT, 0)
+    changed[set] = u64(low_half(w[set])) | (u64(high_half(w[get])) << 32)
+    refuses(changed, "what an instruction names")
+    changed = w.clone()
+    // A script has no variables of a module.
+    changed[IMAGE_FLAGS] &= ~IMAGE_IS_MODULE
+    refuses(changed, "variables without a module")
+}
+
+test "a direct eval may know the names of a module" {
+    let w: List<u64> = image_of(
+        "import {a} from 'm'; export let b = 1; function f(h) { for (const k of [1]) (() => k)(); eval(h) }",
+        Kind.Module,
+    )
+    testing::expect(verify(w) == null)
+}
+
+test "a label on a loop may be continued from within another" {
+    script_of("a: for (let i = 0; i < 3; i++) { for (;;) { if (i) continue a; else break } }")
+    script_of("a: do { for (const x of [1]) { try { continue a } finally { log(1) } } } while (x)")
+    script_of("a: b: while (x) { while (y) { if (z) continue a; continue b } }")
+}
+
+test "the parts of an image lie in it" {
+    let fine: List<u64> = script_of("function f(a) { return `x\${a}` } log(f(1), {a: 1, b: 2})")
+    for i in IMAGE_FUNCTIONS..=IMAGE_VARIABLES {
+        for value in [_]u64([0xFFFF_FFFF, 0xFFFF_FFFF_0000_0000, 1 << 62]) {
+            var w: List<u64> = fine.clone()
+            w[i] ^= value
+            testing::expect(verify(w) != null)
+        }
+    }
+}

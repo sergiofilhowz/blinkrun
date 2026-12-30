@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<style>
+body { font: 14px/20px Arial; margin: 8px }
+fieldset { margin: 0 0 8px }
+.p { border: 1px solid; padding: 24px }
+i { display: block; height: 10px; width: 50px; background: teal }
+</style>
+<fieldset class="p"><i></i>text</fieldset>
+<fieldset class="p"><legend>Legend</legend><i></i>text</fieldset>
+<fieldset><legend>Default</legend>text <b>bold</b></fieldset>
+<fieldset style="border: 30px solid"><legend>Low</legend>thick</fieldset>
+<fieldset style="border: 30px solid"><legend style="margin: 5px 7px 20px 9px">Margins</legend>thick</fieldset>
+<fieldset><i></i><legend>Late</legend>before<legend>Second</legend></fieldset>
+<fieldset class="p" style="display: flex; gap: 10px; align-items: center"><legend>Flex</legend><i></i><i style="height: 40px"></i>text</fieldset>
+<fieldset class="p" style="display: grid; grid-template-columns: 1fr 2fr; gap: 4px"><legend>Grid</legend><i></i><i></i><i style="width: auto"></i></fieldset>
+<fieldset class="p" style="display: inline-block; padding: 10px"><legend>A long legend here</legend>x</fieldset>
+<fieldset class="p" style="display: inline-block; width: 120px"><legend style="text-align: center">C</legend>x</fieldset>
+<fieldset class="p" style="display: inline-flex"><legend style="margin-left: auto">E</legend><i></i><i></i></fieldset> after
+<fieldset class="p"><legend style="margin: 0 auto">Middle</legend>x</fieldset>
+<fieldset class="p"><legend style="text-align: center">Center</legend>x</fieldset>
+<fieldset class="p"><legend style="text-align: right">Right</legend>x</fieldset>
+<fieldset class="p"><legend style="width: 100%">Full</legend>x</fieldset>
+<fieldset class="p"><legend style="width: 50%; padding: 5%">Half</legend>x</fieldset>
+<fieldset class="p" dir="rtl"><legend style="margin-right: 10px">Rtl</legend>x</fieldset>
+<fieldset class="p" style="height: 100px; overflow: auto"><legend>Scrolls</legend><i style="height: 300px"></i><p>end</p></fieldset>
+<fieldset class="p" style="max-height: 90px; overflow: hidden"><legend>Cut</legend><i style="height: 300px"></i></fieldset>
+<fieldset class="p" style="height: 10px"><legend>Small</legend><i style="height: 50%"></i></fieldset>
+<fieldset class="p" style="height: 200px"><legend>Percent</legend><i style="height: 50%"></i></fieldset>
+<fieldset class="p" style="min-height: 150px"><legend>Least</legend><i style="height: 50%"></i></fieldset>
+<fieldset class="p" style="position: relative"><legend style="position: relative; top: 3px">Rel</legend><i style="position: absolute; right: 0; bottom: 0"></i><i style="position: absolute; inset: 0; width: auto; height: auto"></i>x</fieldset>
+<fieldset class="p"><legend style="float: left">Floats</legend>x</fieldset>
+<fieldset class="p"><legend style="position: absolute">Absolute</legend>x<legend>Real</legend></fieldset>
+<fieldset class="p"><legend style="display: flex; gap: 5px"><i></i><i></i></legend>x</fieldset>
+<fieldset class="p"><legend style="display: inline">Inline<br>two</legend>x</fieldset>
+<fieldset style="display: contents"><legend>Contents</legend>x</fieldset>
+<div style="float: left; width: 60px; height: 30px"></div><fieldset class="p">beside a float</fieldset>
+<div style="width: 300px; display: flex; gap: 5px"><fieldset class="p"><legend>One</legend>item item item</fieldset><fieldset class="p" style="flex: 1">two</fieldset></div>
+<fieldset class="p" style="box-sizing: border-box; width: 200px; height: 90px"><legend>Box</legend><i style="width: 100%; height: 100%"></i></fieldset>
+<fieldset class="p" style="margin: 20px"><p>margins stay inside</p></fieldset>
+<fieldset class="p" style="padding: 5%"><legend>Percent</legend><i></i></fieldset>

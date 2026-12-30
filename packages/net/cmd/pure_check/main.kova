@@ -1,0 +1,226 @@
+// Answers questions, one JSON object a line, for `tools/check_pure.py`: URL globs, `data:`
+// addresses, forms, names of downloads.
+
+import net
+import net::chromium
+import net::data_url
+import net::fetch
+import net::form
+import net::glob
+import net::headers
+import net::login
+import net::sri
+import net::url
+import std
+import std::base64
+import std::fs
+import std::json
+import std::serde
+import std::stdout
+
+fn quoted(text: String) String {
+    let written: String!serde::SerializeError = json::serialize(text)
+    if written.error != null {
+        return "\"?\""
+    }
+    return written
+}
+
+fn text_of(v: json::Value, key: String) ?String {
+    let item: ?json::Value = v.get(key)
+    if item == null {
+        return null
+    }
+    let text: ?String = item.text()
+    if text == null {
+        return null
+    }
+    return text.clone()
+}
+
+fn answer(q: json::Value) String {
+    match text_of(q, "op") ?? "" {
+        "glob" => {
+            let socket: ?json::Value = q.get("socket")
+            let is_socket: bool = socket != null && (socket.boolean() ?? false)
+            let g: ?glob::Glob = glob::Glob.new(
+                text_of(q, "glob") ?? "",
+                text_of(q, "base"),
+                is_socket,
+            )
+            if g == null {
+                return "null"
+            }
+            return "${g.matches(text_of(q, "url") ?? "")}"
+        }
+        "base" => return quoted(glob::with_base(text_of(q, "base"), text_of(q, "url") ?? ""))
+        "data" => {
+            let u: ?url::Url = url::Url.parse(text_of(q, "url") ?? "", null)
+            if u == null {
+                return "null"
+            }
+            let d: ?data_url::Data = data_url::parse(u)
+            if d == null {
+                return "null"
+            }
+            return "{\"type\":${quoted(d.kind.serialize())},\"body\":${quoted(base64::encode(d.bytes))}}"
+        }
+        "download" => {
+            let u: ?url::Url = url::Url.parse(text_of(q, "url") ?? "", null)
+            if u == null {
+                return "null"
+            }
+            return quoted(
+                form::download_name(
+                    text_of(q, "disposition"),
+                    text_of(q, "suggested") ?? "",
+                    u,
+                    text_of(q, "type") ?? "",
+                ),
+            )
+        }
+        "bypass" => {
+            let u: ?url::Url = url::Url.parse(text_of(q, "url") ?? "", null)
+            return "${u != null && login::is_bypassed(text_of(q, "list") ?? "", u)}"
+        }
+        "sri" => {
+            return "${sri::matches(text_of(q, "integrity") ?? "", (text_of(q, "body") ?? "").bytes())}"
+        }
+        "media" => {
+            let u: ?url::Url = url::Url.parse(text_of(q, "url") ?? "", null)
+            if u == null {
+                return "null"
+            }
+            let ask = chromium::Ask{
+                url: u.clone(),
+                origin: u.origin(),
+                headers: headers::Headers.new(),
+                ..
+            }
+            var f: fetch::Fetch = fetch::Fetch.new(own ask, List<net::BodyPart>.new(), "", "video")
+            f.status = u16.parse(text_of(q, "status") ?? "") ?? 0
+            for name in ["Accept-Ranges", "Content-Range"] {
+                let value: ?String = text_of(q, name)
+                if value != null {
+                    f.answer->add(name, value)
+                }
+            }
+            match f.media() {
+                fetch::Media.Unusable => return "\"unusable\""
+                fetch::Media.Whole => return "\"whole\""
+                fetch::Media.Parts => return "\"parts\""
+            }
+        }
+        "agent" => {
+            var who: chromium::Identity = chromium::Identity.headless()
+            who->disguise(text_of(q, "agent") ?? "", false)
+            return quoted(who.platform)
+        }
+        "multipart" => {
+            var entries = List<form::Entry>.new()
+            let list: ?json::Value = q.get("entries")
+            var i: usize = 0
+            if list != null {
+                for let e = list.item(i) {
+                    i += 1
+                    let file: ?String = text_of(e, "file")
+                    let body: String = text_of(e, "value") ?? ""
+                    if file == null {
+                        entries->push(
+                            form::Entry{
+                                name: text_of(e, "name") ?? "",
+                                value: form::Value.Text{ text: own body },
+                            },
+                        )
+                    } else {
+                        entries->push(
+                            form::Entry{
+                                name: text_of(e, "name") ?? "",
+                                value: form::Value.File{
+                                    name: file.clone(),
+                                    kind: text_of(e, "type") ?? "",
+                                    body: net::BodyPart.Bytes{ bytes: List<u8>.from(body.bytes()) },
+                                },
+                            },
+                        )
+                    }
+                }
+            }
+            let coded: String = form::url_encoded(entries)
+            let plain: String = form::plain(entries)
+            let boundary: String = text_of(q, "boundary") ?? ""
+            var whole = List<u8>.new()
+            for part in form::multipart(own entries, boundary) {
+                match part {
+                    net::BodyPart.Bytes => whole->append(part.bytes[0..])
+                    net::BodyPart.File => {}
+                }
+            }
+            let back: ?List<form::Entry> = form::parse_multipart(whole, boundary)
+            let count: usize
+            if back != null {
+                count = back.len()
+            } else {
+                count = 0
+            }
+            return "{\"multipart\":${quoted(String.from(own whole))},\"coded\":${quoted(coded)},\"plain\":${quoted(plain)},\"back\":${count}}"
+        }
+        "read_form" => {
+            // The body has a character for each byte.
+            var bytes = List<u8>.new()
+            var high: u8 = 0
+            for b in (text_of(q, "body") ?? "").bytes() {
+                if b >= 0xC0 {
+                    high = b << 6
+                } else if b >= 0x80 {
+                    bytes->push(high | (b & 0x3F))
+                } else {
+                    bytes->push(b)
+                }
+            }
+            let read: ?List<form::Entry> = form::parse_multipart(bytes, "b")
+            if read == null {
+                return "\"refused\""
+            }
+            var out: String = "["
+            for one in read {
+                if out.len() > 1 {
+                    out->append(",")
+                }
+                match one.value {
+                    form::Value.Text => {
+                        out->append("[${quoted(one.name)},${quoted(one.value.text)}]")
+                    }
+                    form::Value.File => {
+                        let size: usize
+                        match one.value.body {
+                            net::BodyPart.Bytes => size = one.value.body.bytes.len()
+                            net::BodyPart.File => size = 0
+                        }
+                        out->append(
+                            "[${quoted(one.name)},${quoted(one.value.name)},${quoted(one.value.kind)},${size}]",
+                        )
+                    }
+                }
+            }
+            out->append("]")
+            return out
+        }
+        _ => return "null"
+    }
+}
+
+fn main(io: std::Io) !std::IoError {
+    var input: fs::FileReader = fs::FileReader.stdin(io)
+    let text: String = try input->read_all(1 << 28, io)
+    var out = ""
+    for line in text.lines() {
+        let q: json::Value!serde::DocumentError = json::deserialize<json::Value>(line.clone())
+        if q.error != null {
+            out->append("\"unreadable\"\n")
+            continue
+        }
+        out->append("${answer(q)}\n")
+    }
+    try stdout::print(out, io)
+}

@@ -1,0 +1,465 @@
+// Tables: the grounds of columns, sections and rows are laid under each cell, and collapsed borders
+// are drawn once, over all cells: Blink's `table_painters.cc`.
+
+import css
+import gfx::raster
+import layout
+
+fn is_table_part(kind: layout::BoxKind) bool {
+    return kind == layout::BoxKind.TableSection || kind == layout::BoxKind.TableRow
+}
+
+fn is_hidden_part(l: layout::Layout, b: layout::BoxId) bool {
+    return (l.work.geo[usize(b)].flags & layout::HIDDEN_PART) != 0
+}
+
+fn has_caption(l: layout::Layout, b: layout::BoxId) bool {
+    var child: layout::BoxId = l.tree.first(b)
+    for child != 0 {
+        if l.tree.style(child).display == css::Display.TableCaption {
+            return true
+        }
+        child = l.tree.next(child)
+    }
+    return false
+}
+
+// The part of a table's box that its background and borders go around: all but its captions.
+fn grid_of(l: layout::Layout, b: layout::BoxId, box: layout::Rect) layout::Rect {
+    let state: ?layout::TableState = l.work.table_of_box(b)
+    if state == null {
+        return box
+    }
+    let wd: u8 = l.tree.style(b).wd
+    if !layout::is_vertical(wd) {
+        return layout::Rect{ x: box.x, y: box.y + state.grid_start, w: box.w, h: state.grid_size }
+    }
+    if layout::is_flipped_blocks(wd) {
+        return layout::Rect{
+            x: box.x + box.w - state.grid_start - state.grid_size,
+            y: box.y,
+            w: state.grid_size,
+            h: box.h,
+        }
+    }
+    return layout::Rect{ x: box.x + state.grid_start, y: box.y, w: state.grid_size, h: box.h }
+}
+
+// The grounds of `col` and `colgroup`, right over that of the table.
+fn (r: mut Recorder)->column_grounds(page: Page, source: layout::StyleSource, b: layout::BoxId) {
+    let l: layout::Layout = page.layout
+    let state: ?layout::TableState = l.work.table_of_box(b)
+    if state == null || state.column_boxes.len() == 0 {
+        return
+    }
+    r.looks = LOOKS_AT_ITEM
+    // A `col` lies over its `colgroup`.
+    for is_group in [true, false] {
+        r->grounds_of_columns(page, source, b, state, is_group)
+    }
+    r.looks = ALL_LOOKS
+}
+
+fn (r: mut Recorder)->grounds_of_columns(
+    page: Page,
+    source: layout::StyleSource,
+    b: layout::BoxId,
+    state: layout::TableState,
+    is_group: bool,
+) {
+    let l: layout::Layout = page.layout
+    let at: Place = r.places[usize(b)]
+    for one in state.column_boxes {
+        if one.is_group != is_group {
+            continue
+        }
+        let s: css::Style = source.style(l.tree.style(one.box).id)
+        if (s.background_color.a <= 0.0 && s.background == 0) || !page.is_visible(one.box) {
+            continue
+        }
+        r->under_box(at)
+        let g: layout::Geometry = l.work.geo[usize(one.box)]
+        let part = layout::Rect{ x: at.x + g.x, y: at.y + g.y, w: g.w, h: g.h }
+        for row in state.rows {
+            if is_hidden_part(l, row.box) {
+                continue
+            }
+            let line: layout::Geometry = l.work.geo[usize(row.box)]
+            let around: layout::Geometry = l.work.geo[usize(line.container)]
+            for cell in state.cells[row.first_cell..<(row.first_cell + row.cells)] {
+                if cell.column < one.start || cell.column >= one.start + one.span {
+                    continue
+                }
+                let c: layout::Geometry = l.work.geo[usize(cell.box)]
+                let box = layout::Rect{
+                    x: at.x + around.x + line.x + c.x,
+                    y: at.y + around.y + line.y + c.y,
+                    w: c.w,
+                    h: c.h,
+                }
+                r->ground_in_cell(page, source, s, one.box, cell.box, box, part)
+            }
+        }
+    }
+}
+
+// The ground of a section or a row, of which each cell shows its part.
+fn (r: mut Recorder)->ground_in_cells(
+    page: Page,
+    source: layout::StyleSource,
+    s: css::Style,
+    b: layout::BoxId,
+    part: layout::Rect,
+) {
+    let l: layout::Layout = page.layout
+    r.looks = LOOKS_AT_ITEM
+    if l.tree.kind(b) == layout::BoxKind.TableRow {
+        r->ground_in_row(page, source, s, b, b, part.x, part.y, part)
+    } else {
+        var row: layout::BoxId = l.tree.first(b)
+        for row != 0 {
+            let g: layout::Geometry = l.work.geo[usize(row)]
+            r->ground_in_row(page, source, s, b, row, part.x + g.x, part.y + g.y, part)
+            row = l.tree.next(row)
+        }
+    }
+    r.looks = ALL_LOOKS
+}
+
+fn (r: mut Recorder)->ground_in_row(
+    page: Page,
+    source: layout::StyleSource,
+    s: css::Style,
+    of: layout::BoxId,
+    row: layout::BoxId,
+    x: i32,
+    y: i32,
+    part: layout::Rect,
+) {
+    let l: layout::Layout = page.layout
+    if l.tree.kind(row) != layout::BoxKind.TableRow || is_hidden_part(l, row) {
+        return
+    }
+    var cell: layout::BoxId = l.tree.first(row)
+    for cell != 0 {
+        if l.tree.kind(cell) == layout::BoxKind.TableCell {
+            let g: layout::Geometry = l.work.geo[usize(cell)]
+            let box = layout::Rect{ x: x + g.x, y: y + g.y, w: g.w, h: g.h }
+            r->ground_in_cell(page, source, s, of, cell, box, part)
+        }
+        cell = l.tree.next(cell)
+    }
+}
+
+// `box` is the cell where its row has it.
+fn (r: mut Recorder)->ground_in_cell(
+    page: Page,
+    source: layout::StyleSource,
+    s: css::Style,
+    of: layout::BoxId,
+    cell: layout::BoxId,
+    box: layout::Rect,
+    part: layout::Rect,
+) {
+    if !page.is_visible(cell) || is_hidden_part(page.layout, cell) {
+        return
+    }
+    let under: Place = r.places[usize(of)]
+    let own_place: Place = r.places[usize(cell)]
+    var shown: layout::Rect = box
+    if own_place.transform == under.transform {
+        // The ground goes along with a cell that `position: relative` moves.
+        shown.x = own_place.x
+        shown.y = own_place.y
+    }
+    let border: [4]i32 = page.layout.work.geo[usize(cell)].border
+    let cut: bool = page.leaves_lines(cell)
+    if cut {
+        let inside: raster::Rect = within_lines(shown, border)
+        r.cut = inside
+        r.looks -= 2
+        r->save()
+        r->clip_to(inside, false)
+    }
+    let look: css::Style = source.style(page.layout.tree.style(cell).id)
+    let round: bool = has_radius(look)
+    if round {
+        let shape: raster::RoundRect = border_round(source.tables(), look, shown, ALL_SIDES)
+        r.looks = 0
+        r->save()
+        r->clip_to_round(shape)
+    }
+    r->background(
+        page,
+        source,
+        s,
+        Ground{
+            box: shown,
+            sides: ALL_SIDES,
+            border: [0, 0, 0, 0],
+            padding: [0, 0, 0, 0],
+            bleed: Bleed.None,
+            whole: part,
+            view: r.view_from(page, source, s, cell, r.places[usize(cell)]),
+            root: false,
+            gap: NO_GAP,
+            mask: false,
+            text: TextOf{ box: of, from: 0, end: 0 },
+            ..
+        },
+    )
+    if round {
+        r->restore()
+    }
+    if cut {
+        r->restore()
+        // Blink stops where a clip ends.
+        r.looks = 0
+    }
+    r.cut = EVERYWHERE
+}
+
+// The table has painted its lines before the layers in it, which must not lay their grounds over
+// them.
+fn (page: Page).leaves_lines(part: layout::BoxId) bool {
+    let l: layout::Layout = page.layout
+    if !l.tree.style(part).border_collapse {
+        return false
+    }
+    var at: layout::BoxId = part
+    for at != 0 && l.tree.kind(at) != layout::BoxKind.Table {
+        if page.is_layer(at) {
+            return true
+        }
+        at = l.tree.parent(at)
+    }
+    return false
+}
+
+// A cell without its halves of the lines around it.
+fn within_lines(box: layout::Rect, border: [4]i32) raster::Rect {
+    return snapped(
+        box.x + border[3],
+        box.y + border[0],
+        box.w - border[1] - border[3],
+        box.h - border[0] - border[2],
+    )
+}
+
+// A cell with the table's lines around it instead of borders of its own.
+fn (r: mut Recorder)->cell_among_lines(
+    page: Page,
+    source: layout::StyleSource,
+    s: css::Style,
+    b: layout::BoxId,
+    box: layout::Rect,
+    ground: bool,
+) {
+    let g: layout::Geometry = page.layout.work.geo[usize(b)]
+    let t: css::StyleTables = source.tables()
+    if s.box_shadow != 0 {
+        r->outer_shadows(t, s, box, ALL_SIDES, ground && s.background_color.a >= 1.0)
+    }
+    if ground {
+        let cut: bool = page.leaves_lines(b)
+        if cut {
+            r->save()
+            r->clip_to(within_lines(box, g.border), false)
+        }
+        r->background(
+            page,
+            source,
+            s,
+            Ground{
+                box: box,
+                sides: ALL_SIDES,
+                border: g.border,
+                padding: g.padding,
+                bleed: Bleed.None,
+                whole: box,
+                view: r.view_from(page, source, s, b, r.places[usize(b)]),
+                root: false,
+                gap: NO_GAP,
+                mask: false,
+                text: TextOf{ box: b, from: 0, end: 0 },
+                ..
+            },
+        )
+        if cut {
+            r->restore()
+        }
+    }
+    if s.box_shadow != 0 {
+        r->inner_shadows(t, s, moved_round(t, s, box, g.border, ALL_SIDES), ALL_SIDES)
+    }
+}
+
+// ---- collapsed borders ---------------------------------------------------------------------------------------------------
+
+// Where lines meet: how wide those are that run each way, and which goes through.
+struct Joint {
+    along: i32,
+    across: i32,
+    best: usize,
+}
+
+fn joint_key(at: layout::Offset) u64 {
+    return (u64(u32.wrap(at.x)) << 32) | u64(u32.wrap(at.y))
+}
+
+fn runs_level(a: layout::CollapsedLine) bool {
+    return a.from.y == a.to.y
+}
+
+fn goes_over(a: layout::CollapsedLine, b: layout::CollapsedLine) bool {
+    if a.width != b.width {
+        return a.width > b.width
+    }
+    if a.rank != b.rank {
+        return a.rank > b.rank
+    }
+    return a.edge.order < b.edge.order
+}
+
+fn (r: mut Recorder)->collapsed_borders(page: Page, source: layout::StyleSource, b: layout::BoxId) {
+    let l: layout::Layout = page.layout
+    if !page.is_visible(b) {
+        return
+    }
+    let lines: List<layout::CollapsedLine> = l.collapsed_lines(b)
+    if lines.len() == 0 {
+        return
+    }
+    var joints = Map<u64, Joint>.new()
+    for i, line in lines {
+        for at in [_]layout::Offset([line.from, line.to]) {
+            let key: u64 = joint_key(at)
+            var j: Joint = joints.get(key) ?? Joint{ along: 0, across: 0, best: i }
+            if runs_level(line) {
+                j.along = largest(j.along, line.width)
+            } else {
+                j.across = largest(j.across, line.width)
+            }
+            if goes_over(line, lines[j.best]) {
+                j.best = i
+            }
+            joints->put(key, j)
+        }
+    }
+    let at: Place = r.places[usize(b)]
+    r->under_box(at)
+    let t: css::StyleTables = source.tables()
+    for line in lines {
+        let level: bool = runs_level(line)
+        var from: layout::Offset = line.from
+        var to: layout::Offset = line.to
+        if from.x > to.x || from.y > to.y {
+            from = line.to
+            to = line.from
+        }
+        let start: i32 = joint_room(joints, lines, line, from, level)
+        let end: i32 = joint_room(joints, lines, line, to, level)
+        let half: i32 = line.width / 2
+        let box: layout::Rect
+        let side: usize
+        if level {
+            box = layout::Rect{
+                x: at.x + from.x - start,
+                y: at.y + from.y - half,
+                w: to.x - from.x + start + end,
+                h: line.width,
+            }
+            side = TOP
+        } else {
+            box = layout::Rect{
+                x: at.x + from.x - half,
+                y: at.y + from.y - start,
+                w: line.width,
+                h: to.y - from.y + start + end,
+            }
+            side = LEFT
+        }
+        let s: css::Style = source.style(l.tree.style(line.edge.box).id)
+        let look: Edge = border_edges(s, ALL_SIDES)[usize(line.edge.side)]
+        let shown: raster::Rect = snapped(box.x, box.y, box.w, box.h)
+        if shown.is_empty() {
+            continue
+        }
+        var edge: Edge = look
+        edge.style = collapsed_style(look.style)
+        if level {
+            edge.width = i32(shown.bottom - shown.top)
+        } else {
+            edge.width = i32(shown.right - shown.left)
+        }
+        r->lone_side(t, s, edge, side, box, shown)
+    }
+}
+
+// One line on its own, painted as a side of a border around it.
+fn (r: mut Recorder)->lone_side(
+    t: css::StyleTables,
+    s: css::Style,
+    edge: Edge,
+    side: usize,
+    box: layout::Rect,
+    shown: raster::Rect,
+) {
+    let none = Edge{ width: 0, style: css::BorderStyle.None, color: edge.color, present: false }
+    var edges: [4]Edge = [none, none, none, none]
+    edges[side] = edge
+    r->border_of(
+        t,
+        s,
+        BorderJob{
+            edges: edges,
+            outer: raster::RoundRect.plain(shown),
+            inner: raster::RoundRect.plain(shown),
+            box: box,
+            outside: [0, 0],
+            sides: ALL_SIDES,
+            rounded: false,
+            clipped: false,
+            layered: false,
+        },
+    )
+}
+
+fn largest(a: i32, b: i32) i32 {
+    if a > b {
+        return a
+    }
+    return b
+}
+
+fn collapsed_style(style: css::BorderStyle) css::BorderStyle {
+    match style {
+        css::BorderStyle.Inset => return css::BorderStyle.Ridge
+        css::BorderStyle.Outset => return css::BorderStyle.Groove
+        _ => return style
+    }
+}
+
+// How far a line goes into the place where it meets others; less than nothing when it ends before.
+fn joint_room(
+    joints: Map<u64, Joint>,
+    lines: List<layout::CollapsedLine>,
+    line: layout::CollapsedLine,
+    at: layout::Offset,
+    level: bool,
+) i32 {
+    let j: ?Joint = joints.get(joint_key(at))
+    if j == null {
+        return 0
+    }
+    let room: i32
+    if level {
+        room = j.across / 2
+    } else {
+        room = j.along / 2
+    }
+    if goes_over(lines[j.best], line) {
+        return -room
+    }
+    return room
+}

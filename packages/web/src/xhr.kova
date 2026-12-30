@@ -1,0 +1,856 @@
+import charset
+import jsvm
+import net::chromium
+import net::fetch
+import net::headers
+import net::mime
+import net::url
+import std::ascii
+import std::math
+
+// `XMLHttpRequest`: what is asked, and the order of its events. What came back is in
+// xhr_response.kova.
+
+pub const XHR_UNSENT: u32 = 0
+
+pub const XHR_OPENED: u32 = 1
+
+pub const XHR_HEADERS: u32 = 2
+
+pub const XHR_LOADING: u32 = 3
+
+pub const XHR_DONE: u32 = 4
+
+pub struct XhrState {
+    pub state: u32 = XHR_UNSENT,
+    // `send` was called, and the answer isn't over.
+    pub sending: bool = false,
+    pub method: String = "",
+    pub address: ?url::Url = null,
+    // Behind a `blob:` address, see `held_blob`.
+    pub held: ?LocalContent = null,
+    pub waits: bool = false,
+    pub given: headers::Headers,
+    pub timeout: u32 = 0,
+    pub credentials: bool = false,
+    // `responseType`.
+    pub kind: String = "",
+    // What `overrideMimeType` said.
+    pub mime: ?mime::MimeType = null,
+    // The number of the load, 0 for none.
+    pub load: u32 = 0,
+    // Counts `open` and `abort`: what ran listeners looks whether it is still wanted.
+    pub turn: u32 = 0,
+    pub started: f64 = 0.0,
+    // The timer that waits for `timeout`, 0 for none.
+    pub timer: u32 = 0,
+    // That timer came late once, and waits a little longer.
+    pub is_late: bool = false,
+    // `shared.io_turn` when it was sent: as long as that is the same it hasn't gone out.
+    pub io_turn: u32 = 0,
+    // ---- upload ----
+    pub upload: u32 = 0,
+    pub upload_heard: bool = false,
+    pub upload_done: bool = true,
+    pub upload_size: f64 = 0.0,
+    // What has gone out, how much of it was told, and the timer that tells the rest.
+    pub upload_sent: f64 = 0.0,
+    pub upload_told: f64 = 0.0,
+    pub upload_timer: u32 = 0,
+    // ---- answer ----
+    pub answer: ?fetch::Answer = null,
+    pub bytes: List<u8>,
+    // How many bytes the head promised, -1 when it said nothing.
+    pub expected: f64 = -1.0,
+    // The text so far, and what reads on.
+    pub text: String = "",
+    pub decoder: ?charset::Decoder = null,
+    // `response` once it is an object, a hole until then.
+    pub response: jsvm::Value,
+    // `progress` goes out every 50 ms at most: when the last did, and whether one waits.
+    pub progressed: f64 = -1.0,
+    pub progress_waits: bool = false,
+    pub progress_timer: u32 = 0,
+}
+
+const PROGRESS_MS: f64 = 50.0
+
+// Chromium looks so often how much of a body has gone out.
+const UPLOAD_MS: f64 = 100.0
+
+pub const STEP_XHR_TIMEOUT: u32 = 2007
+
+// How many milliseconds a `timeout` may be late before that counts.
+const XHR_LATE: f64 = 5.0
+
+pub const STEP_XHR_PROGRESS: u32 = 2008
+
+pub const STEP_XHR_UPLOAD: u32 = 2033
+
+pub fn (p: mut Page)->new_xml_http_request() u32 {
+    return p.data.xhrs->add(
+        CLASS_XML_HTTP_REQUEST,
+        XhrState{ given: headers::Headers.new(), bytes: List<u8>.new(), response: jsvm::HOLE, .. },
+    )
+}
+
+pub fn (p: mut Page)->wrap_xml_http_request(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.data.xhrs->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_xml_http_request(handle: u32) {
+    p->stop_xhr(handle)
+    p.data.xhrs->remove(handle)
+}
+
+// The other end for listeners of what is sent. Its state is the number of its request.
+pub fn (p: mut Page)->xml_http_request_upload(this: u32) u32 {
+    if p.data.xhrs.at(this).upload == 0 {
+        let made: u32 = p.data.uploads->add(CLASS_XML_HTTP_REQUEST_UPLOAD, this)
+        p.data.xhrs->at(this).upload = made
+    }
+    return p.data.xhrs.at(this).upload
+}
+
+pub fn (p: mut Page)->wrap_xml_http_request_upload(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.data.uploads->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_xml_http_request_upload(handle: u32) {
+    p.data.uploads->remove(handle)
+}
+
+fn xhr_target(handle: u32) Target {
+    return Target{ class: CLASS_XML_HTTP_REQUEST, handle: handle }
+}
+
+// ---- asking ------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->xml_http_request_open(
+    vm: mut jsvm::Vm,
+    this: u32,
+    method: String,
+    url: String,
+    args: jsvm::Args,
+    where: u32,
+) !jsvm::Thrown {
+    if !headers::is_token(method) {
+        return p->fail(mut vm, where, "SyntaxError", "'${method}' is not a valid HTTP method.")
+    }
+    let upper: String = ascii::upper(method)
+    match upper {
+        "CONNECT", "TRACE", "TRACK" => {
+            return p->fail(
+                mut vm,
+                where,
+                "SecurityError",
+                "'${method}' HTTP method is unsupported.",
+            )
+        }
+        _ => {}
+    }
+    let address: ?url::Url = p.resolve(url)
+    if address == null {
+        return p->fail(mut vm, where, "SyntaxError", "Invalid URL")
+    }
+    let waits: bool = args.count > 2 && !vm.truthy(vm.arg(args, 2))
+    if waits && !p.is_worker() && p.data.xhrs.at(this).kind != "" {
+        return p->fail(
+            mut vm,
+            where,
+            "InvalidAccessError",
+            "Synchronous requests from a document must not set a response type.",
+        )
+    }
+    if waits && !p.is_worker() && p.data.xhrs.at(this).timeout > 0 {
+        return p->fail(
+            mut vm,
+            where,
+            "InvalidAccessError",
+            "Synchronous requests must not set a timeout.",
+        )
+    }
+    var to: url::Url = address.clone()
+    if !vm.arg(args, 3).is_nullish() {
+        to->set_username(try p->value_scalar_text(mut vm, vm.arg(args, 3), where))
+    }
+    if !vm.arg(args, 4).is_nullish() {
+        to->set_password(try p->value_scalar_text(mut vm, vm.arg(args, 4), where))
+    }
+    p->stop_xhr(this)
+    let held: ?LocalContent = p.held_blob(to)
+    let state: mut XhrState = mut p.data.xhrs->at(this)
+    state->forget()
+    match upper {
+        "DELETE", "GET", "HEAD", "OPTIONS", "POST", "PUT" => state.method = own upper
+        _ => state.method = method.clone()
+    }
+    state.address = own to
+    state.held = own held
+    state.waits = waits
+    state.given = headers::Headers.new()
+    state.sending = false
+    state.upload_done = true
+    p->change_xhr(mut vm, this, XHR_OPENED)
+}
+
+// Nothing of the last answer stays.
+fn (x: mut XhrState)->forget() {
+    x.answer = null
+    x.bytes = List<u8>.new()
+    x.expected = -1.0
+    x.text = ""
+    x.decoder = null
+    x.response = jsvm::HOLE
+    x.progressed = -1.0
+    x.progress_waits = false
+}
+
+// Ends what is under way without a word: other events of it won't come.
+fn (p: mut Page)->stop_xhr(this: u32) {
+    let load: u32 = p.data.xhrs.at(this).load
+    if load != 0 {
+        p->cancel_load(load)
+    }
+    p->stop_xhr_timers(this)
+    let state: mut XhrState = mut p.data.xhrs->at(this)
+    state.load = 0
+    state.turn += 1
+}
+
+fn (p: mut Page)->need_opened(vm: mut jsvm::Vm, this: u32, where: u32) !jsvm::Thrown {
+    if p.data.xhrs.at(this).state != XHR_OPENED || p.data.xhrs.at(this).sending {
+        return p->fail(mut vm, where, "InvalidStateError", "The object's state must be OPENED.")
+    }
+}
+
+pub fn (p: mut Page)->xml_http_request_set_request_header(
+    vm: mut jsvm::Vm,
+    this: u32,
+    name: String,
+    value: String,
+    where: u32,
+) !jsvm::Thrown {
+    try p->need_opened(mut vm, this, where)
+    let text: String = headers::trimmed(value)
+    if !headers::is_token(name) {
+        return p->fail(
+            mut vm,
+            where,
+            "SyntaxError",
+            "'${name}' is not a valid HTTP header field name.",
+        )
+    }
+    if !headers::is_value(text) {
+        return p->fail(
+            mut vm,
+            where,
+            "SyntaxError",
+            "'${text}' is not a valid HTTP header field value.",
+        )
+    }
+    if !Guard.Request.may_change(name, text) {
+        p->log_error("Refused to set unsafe header \"${name}\"")
+        return
+    }
+    let list: mut headers::Headers = mut p.data.xhrs->at(this).given
+    list->add(name, text)
+}
+
+pub fn (p: mut Page)->set_xml_http_request_timeout(
+    vm: mut jsvm::Vm,
+    this: u32,
+    value: u32,
+    where: u32,
+) !jsvm::Thrown {
+    if p.data.xhrs.at(this).waits && !p.is_worker() {
+        return p->fail(
+            mut vm,
+            where,
+            "InvalidAccessError",
+            "Timeouts cannot be set for synchronous requests made from a document.",
+        )
+    }
+    p.data.xhrs->at(this).timeout = value
+    if p.data.xhrs.at(this).load != 0 {
+        p->set_xhr_timer(this)
+    }
+}
+
+// Counted from `send`, also when it is set later.
+fn (p: mut Page)->set_xhr_timer(this: u32) {
+    let old: u32 = p.data.xhrs.at(this).timer
+    if old != 0 {
+        p->clear_timer(old)
+        p.data.xhrs->at(this).timer = 0
+    }
+    let wait: u32 = p.data.xhrs.at(this).timeout
+    if wait == 0 {
+        return
+    }
+    let due: f64 = p.data.xhrs.at(this).started + f64(wait)
+    let turn: u32 = p.data.xhrs.at(this).turn
+    p.data.xhrs->at(this).is_late = false
+    let timer: u32 = p.timers->add_step(due, Task{ step: STEP_XHR_TIMEOUT, a: this, b: turn, .. })
+    p.data.xhrs->at(this).timer = timer
+}
+
+pub fn (p: mut Page)->set_xml_http_request_with_credentials(
+    vm: mut jsvm::Vm,
+    this: u32,
+    value: bool,
+    where: u32,
+) !jsvm::Thrown {
+    let state: XhrState = p.data.xhrs.at(this)
+    if state.state > XHR_OPENED || state.sending {
+        return p->fail(
+            mut vm,
+            where,
+            "InvalidStateError",
+            "The value may only be set if the object's state is UNSENT or OPENED.",
+        )
+    }
+    p.data.xhrs->at(this).credentials = value
+}
+
+pub fn (p: mut Page)->xml_http_request_override_mime_type(
+    vm: mut jsvm::Vm,
+    this: u32,
+    text: String,
+    where: u32,
+) !jsvm::Thrown {
+    if p.data.xhrs.at(this).state >= XHR_LOADING {
+        return p->fail(
+            mut vm,
+            where,
+            "InvalidStateError",
+            "MimeType cannot be overridden when the state is LOADING or DONE.",
+        )
+    }
+    let kind: ?mime::MimeType
+    if is_media_type(text) {
+        kind = mime::MimeType.parse(text)
+    } else {
+        kind = null
+    }
+    let state: mut XhrState = mut p.data.xhrs->at(this)
+    if kind == null {
+        state.mime = mime::MimeType.of("application/octet-stream")
+    } else {
+        state.mime = kind.clone()
+    }
+}
+
+pub fn (p: mut Page)->xml_http_request_send(
+    vm: mut jsvm::Vm,
+    this: u32,
+    body: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    // Making a text of the body may run a script, which may open, send or abort this very request.
+    var given: ?GivenBody = null
+    if !body.is_nullish() {
+        given = try p->xhr_body(mut vm, body, where)
+    }
+    try p->need_opened(mut vm, this, where)
+    let method: String = p.data.xhrs.at(this).method.clone()
+    if method == "GET" || method == "HEAD" {
+        given = null
+    }
+    let address: ?url::Url = p.data.xhrs.at(this).address.clone()
+    if address == null {
+        return
+    }
+    // These two end at once, without a request.
+    let refused: String
+    if address.scheme() == "ftp" {
+        refused = "Making a request to a FTP URL is not supported."
+        p->log_error("FTP is not supported.")
+    } else if address.scheme() == "blob" && method != "GET" {
+        refused = "'GET' is the only method allowed for 'blob:' URLs."
+    } else {
+        refused = ""
+    }
+    if refused != "" {
+        if p.data.xhrs.at(this).waits {
+            return p->fail(
+                mut vm,
+                where,
+                "NetworkError",
+                "Failed to load '${address.href()}': ${refused}",
+            )
+        }
+        p->fail_xhr(mut vm, this, "error")
+        return
+    }
+    var ask: chromium::Ask = p.ask_for(address, chromium::Destination.Empty, chromium::Mode.Cors)
+    ask.method = own method
+    ask.headers = wire_headers(p.data.xhrs.at(this).given)
+    if p.data.xhrs.at(this).credentials {
+        ask.credentials = chromium::Credentials.Include
+    }
+    let bytes: List<u8>
+    if given == null {
+        bytes = List<u8>.new()
+    } else {
+        ask.has_body = true
+        bytes = given.bytes.clone()
+        name_type(mut ask.headers, given.mime)
+    }
+    if p.data.xhrs.at(this).waits {
+        try p->load_now(mut vm, this, own ask, own bytes, address, where)
+        return
+    }
+    let size = f64(bytes.len())
+    let upload: u32 = p.data.xhrs.at(this).upload
+    let heard: bool = (
+        upload != 0
+        && p.listeners.find(Target{ class: CLASS_XML_HTTP_REQUEST_UPLOAD, handle: upload }) != 0
+    )
+    let now: f64 = p.clock.time()
+    let state: mut XhrState = mut p.data.xhrs->at(this)
+    state.sending = true
+    state.started = now
+    state.io_turn = p.shared.io_turn
+    state.upload_done = size == 0.0
+    state.upload_heard = heard
+    state.upload_size = size
+    state.upload_sent = 0.0
+    state.upload_told = 0.0
+    let turn: u32 = state.turn
+    p->fire_progress(mut vm, xhr_target(this), "loadstart", false, 0.0, 0.0)
+    if !p.data.xhrs.at(this).upload_done {
+        p->tell_upload(mut vm, this, "loadstart", true, 0.0, size)
+    }
+    if p.data.xhrs.at(this).turn != turn {
+        return
+    }
+    let what = RequestFor{
+        owner: LoadOwner.Data,
+        token: TOKEN_XHR | this,
+        resource_type: "xhr",
+        initiator: "XMLHttpRequest",
+        reports: heard,
+        held: p.data.xhrs.at(this).held.clone(),
+        ..
+    }
+    let load: u32 = p->request(own ask, own bytes, what)
+    p.data.xhrs->at(this).load = load
+    p->set_xhr_timer(this)
+}
+
+// The type of the body, unless the script has named one: then only its `charset` follows the text.
+fn name_type(list: mut headers::Headers, kind: String) {
+    if kind == "" {
+        return
+    }
+    let named: ?String = list.get("content-type")
+    if named == null {
+        list->add("Content-Type", kind)
+        return
+    }
+    if !kind.ends_with("charset=UTF-8") {
+        return
+    }
+    let own_kind: ?mime::MimeType = mime::MimeType.parse(named)
+    if own_kind == null {
+        return
+    }
+    let said: ?String = own_kind.parameter("charset")
+    if said == null || lower_ascii(said) == "utf-8" {
+        return
+    }
+    var changed: mime::MimeType = own_kind.clone()
+    for one in mut changed.parameters {
+        if one.name == "charset" {
+            one.value = "UTF-8"
+        }
+    }
+    list->set("Content-Type", changed.serialize())
+}
+
+fn (p: mut Page)->xhr_body(
+    vm: mut jsvm::Vm,
+    given: jsvm::Value,
+    where: u32,
+) GivenBody!jsvm::Thrown {
+    let body: jsvm::Value = try p->near_copy(mut vm, given)
+    let node: u32 = p.handle_of(vm, body, CLASS_DOCUMENT, u32(CLASS_LASTS[usize(CLASS_DOCUMENT)]))
+    if node == 0 {
+        if body.is_object() && try p->stream_state(mut vm, body) != null {
+            // Streams are not taken here, so they are objects like any other.
+            let text: String = try p->value_scalar_text(mut vm, body, where)
+            return GivenBody{
+                bytes: List<u8>.from(text.bytes()),
+                mime: "text/plain;charset=UTF-8",
+                ..
+            }
+        }
+        return try p->read_body_init(mut vm, body, where)
+    }
+    let kind: String
+    let text: String
+    if p.dom.documents.at(node).html {
+        kind = "text/html;charset=UTF-8"
+        text = p->element_inner_html(node)
+    } else {
+        kind = "application/xml;charset=UTF-8"
+        text = p->xml_serializer_serialize_to_string(node)
+    }
+    let sent: String = scalar_text(own text)
+    return GivenBody{ bytes: List<u8>.from(sent.bytes()), mime: own kind, .. }
+}
+
+// `open(…, false)`: the script waits for all of it.
+fn (p: mut Page)->load_now(
+    vm: mut jsvm::Vm,
+    this: u32,
+    ask: own chromium::Ask,
+    body: own List<u8>,
+    address: url::Url,
+    where: u32,
+) !jsvm::Thrown {
+    let held: ?LocalContent = p.data.xhrs.at(this).held.clone()
+    let within = f64(p.data.xhrs.at(this).timeout)
+    let found: LoadedNow!LoadTrouble = p->load_at_once(own ask, own body, "xhr", held, within)
+    try p->go_on(mut vm)
+    if found.error != null {
+        p.data.xhrs->at(this).state = XHR_DONE
+        let name: String
+        if found.error == LoadTrouble.TimedOut && within > 0.0 {
+            name = "TimeoutError"
+        } else {
+            name = "NetworkError"
+        }
+        return p->fail(mut vm, where, name, "Failed to load '${address.href()}'.")
+    }
+    let state: mut XhrState = mut p.data.xhrs->at(this)
+    state.answer = found.answer.clone()
+    state.bytes = found.body.clone()
+    state.expected = f64(state.bytes.len())
+    p->end_xhr_text(this)
+    p->finish_xhr(mut vm, this)
+}
+
+// ---- events of the network ----------------------------------------------------------------------------------
+
+fn (p: mut Page)->xhr_event(vm: mut jsvm::Vm, this: u32, event: IoEvent) {
+    if !p.data.xhrs.holds(this) || p.data.xhrs.at(this).load != event.id() {
+        return
+    }
+    match event {
+        IoEvent.Sent => p->xhr_sent(this, f64(event.bytes))
+        IoEvent.Head => p->xhr_head(mut vm, this, event.answer)
+        IoEvent.Body => p->xhr_bytes(mut vm, this, event.bytes)
+        IoEvent.End => {
+            let turn: u32 = p.data.xhrs.at(this).turn
+            if p.data.xhrs.at(this).state < XHR_HEADERS {
+                p->change_xhr(mut vm, this, XHR_HEADERS)
+            }
+            if p.data.xhrs.at(this).turn != turn {
+                return
+            }
+            p->end_xhr_text(this)
+            p->finish_xhr(mut vm, this)
+        }
+        IoEvent.Failed => {
+            if event.text == "net::ERR_ABORTED" {
+                p->fail_xhr(mut vm, this, "abort")
+            } else {
+                p->fail_xhr(mut vm, this, "error")
+            }
+        }
+        _ => {}
+    }
+}
+
+// So many bytes of the body have gone out. It is told at the next look.
+fn (p: mut Page)->xhr_sent(this: u32, bytes: f64) {
+    p.data.xhrs->at(this).upload_sent += bytes
+    let state: XhrState = p.data.xhrs.at(this)
+    if state.upload_done || !state.upload_heard || state.upload_timer != 0 {
+        return
+    }
+    let looks: f64 = math::floor((p.clock.time() - state.started) / UPLOAD_MS) + 1.0
+    let timer: u32 = p.timers->add_step(
+        state.started + looks * UPLOAD_MS,
+        Task{ step: STEP_XHR_UPLOAD, a: this, b: state.turn, .. },
+    )
+    p.data.xhrs->at(this).upload_timer = timer
+}
+
+fn (p: mut Page)->late_xhr_upload(vm: mut jsvm::Vm, this: u32, turn: u32) {
+    if p.data.xhrs.holds(this) && p.data.xhrs.at(this).turn == turn {
+        p.data.xhrs->at(this).upload_timer = 0
+        p->tell_sent(mut vm, this)
+    }
+}
+
+fn (p: mut Page)->tell_sent(vm: mut jsvm::Vm, this: u32) {
+    let turn: u32 = p.data.xhrs.at(this).turn
+    let size: f64 = p.data.xhrs.at(this).upload_size
+    let sent: f64 = p.data.xhrs.at(this).upload_sent
+    if p.data.xhrs.at(this).upload_done || sent == p.data.xhrs.at(this).upload_told {
+        return
+    }
+    p.data.xhrs->at(this).upload_told = sent
+    p->tell_upload(mut vm, this, "progress", true, sent, size)
+    if p.data.xhrs.at(this).turn == turn && sent >= size {
+        p.data.xhrs->at(this).upload_done = true
+        p->tell_upload(mut vm, this, "load", true, size, size)
+        p->tell_upload(mut vm, this, "loadend", true, size, size)
+    }
+}
+
+// Only who listened when it was sent hears of the upload, as in Chromium.
+fn (p: mut Page)->tell_upload(
+    vm: mut jsvm::Vm,
+    this: u32,
+    name: String,
+    computable: bool,
+    loaded: f64,
+    total: f64,
+) {
+    let state: XhrState = p.data.xhrs.at(this)
+    if state.upload == 0 || !state.upload_heard {
+        return
+    }
+    let target = Target{ class: CLASS_XML_HTTP_REQUEST_UPLOAD, handle: state.upload }
+    p->fire_progress(mut vm, target, name, computable, loaded, total)
+}
+
+fn (p: mut Page)->xhr_head(vm: mut jsvm::Vm, this: u32, answer: fetch::Answer) {
+    let turn: u32 = p.data.xhrs.at(this).turn
+    if answer.trip != null && answer.trip.is_served {
+        // The body went to a service worker, and that is no upload.
+        p.data.xhrs->at(this).upload_done = true
+    }
+    if !p.data.xhrs.at(this).upload_done {
+        // The server has read all of it.
+        let size: f64 = p.data.xhrs.at(this).upload_size
+        p.data.xhrs->at(this).upload_sent = size
+        p->tell_sent(mut vm, this)
+        if p.data.xhrs.at(this).turn != turn {
+            return
+        }
+    }
+    let length: ?f64 = f64.parse(answer.headers.get("content-length") ?? "")
+    let state: mut XhrState = mut p.data.xhrs->at(this)
+    state.answer = answer.clone()
+    state.expected = length ?? -1.0
+    p->change_xhr(mut vm, this, XHR_HEADERS)
+}
+
+fn (p: mut Page)->xhr_bytes(vm: mut jsvm::Vm, this: u32, bytes: []u8) {
+    if bytes.len() == 0 {
+        return
+    }
+    let turn: u32 = p.data.xhrs.at(this).turn
+    let local: bool = p.data.xhrs.at(this).is_local()
+    let state: mut XhrState = mut p.data.xhrs->at(this)
+    if state.expected < 0.0 && local {
+        state.expected = f64(bytes.len())
+    }
+    state.bytes->append(bytes)
+    p->read_xhr_text(this, bytes, false)
+    p->change_xhr(mut vm, this, XHR_LOADING)
+    if p.data.xhrs.at(this).turn != turn {
+        // Chromium still tells it, of a request that is another one by now.
+        p->fire_xhr_progress(mut vm, this, "progress")
+        return
+    }
+    p->tell_xhr_progress(mut vm, this)
+}
+
+// `data:` comes whole, so its length is known without a header.
+fn (x: XhrState).is_local() bool {
+    let address: ?url::Url = x.address
+    return address != null && address.scheme() == "data"
+}
+
+// The first `progress` goes out at once, the next ones at most every 50 ms.
+fn (p: mut Page)->tell_xhr_progress(vm: mut jsvm::Vm, this: u32) {
+    let now: f64 = p.clock.time()
+    let last: f64 = p.data.xhrs.at(this).progressed
+    if last < 0.0 {
+        p.data.xhrs->at(this).progressed = now
+        p->fire_xhr_progress(mut vm, this, "progress")
+        return
+    }
+    if p.data.xhrs.at(this).progress_waits {
+        return
+    }
+    let turn: u32 = p.data.xhrs.at(this).turn
+    let timer: u32 = p.timers->add_step(
+        last + PROGRESS_MS,
+        Task{ step: STEP_XHR_PROGRESS, a: this, b: turn, .. },
+    )
+    let state: mut XhrState = mut p.data.xhrs->at(this)
+    state.progress_waits = true
+    state.progress_timer = timer
+}
+
+struct XhrProgress {
+    computable: bool,
+    loaded: f64,
+    total: f64,
+}
+
+fn (x: XhrState).progress() XhrProgress {
+    let loaded = f64(x.bytes.len())
+    if x.expected > 0.0 && loaded <= x.expected {
+        return XhrProgress{ computable: true, loaded: loaded, total: x.expected }
+    }
+    return XhrProgress{ computable: false, loaded: loaded, total: 0.0 }
+}
+
+fn (p: mut Page)->fire_xhr_progress(vm: mut jsvm::Vm, this: u32, name: String) {
+    let told: XhrProgress = p.data.xhrs.at(this).progress()
+    p->fire_progress(mut vm, xhr_target(this), name, told.computable, told.loaded, told.total)
+}
+
+// The `progress` that waited, with the `readystatechange` that Chromium sends before each but the
+// first.
+fn (p: mut Page)->late_xhr_progress(vm: mut jsvm::Vm, this: u32, turn: u32) {
+    if !p.data.xhrs.holds(this) || p.data.xhrs.at(this).turn != turn {
+        return
+    }
+    if !p.data.xhrs.at(this).progress_waits {
+        return
+    }
+    let now: f64 = p.clock.time()
+    let state: mut XhrState = mut p.data.xhrs->at(this)
+    state.progress_waits = false
+    state.progress_timer = 0
+    state.progressed = now
+    p->fire_named(mut vm, xhr_target(this), "readystatechange", EVENT_PLAIN)
+    if p.data.xhrs.at(this).turn == turn {
+        p->fire_xhr_progress(mut vm, this, "progress")
+    }
+}
+
+fn (p: mut Page)->change_xhr(vm: mut jsvm::Vm, this: u32, state: u32) {
+    if p.data.xhrs.at(this).state == state {
+        return
+    }
+    p.data.xhrs->at(this).state = state
+    p->fire_named(mut vm, xhr_target(this), "readystatechange", EVENT_PLAIN)
+}
+
+fn (p: mut Page)->finish_xhr(vm: mut jsvm::Vm, this: u32) {
+    let turn: u32 = p.data.xhrs.at(this).turn
+    p->late_xhr_progress(mut vm, this, turn)
+    if p.data.xhrs.at(this).turn != turn {
+        return
+    }
+    p->stop_xhr_timers(this)
+    let state: mut XhrState = mut p.data.xhrs->at(this)
+    state.load = 0
+    state.sending = false
+    p->change_xhr(mut vm, this, XHR_DONE)
+    if p.data.xhrs.at(this).turn != turn {
+        return
+    }
+    // `loadend` comes even when a listener of `load` opens it anew.
+    let told: XhrProgress = p.data.xhrs.at(this).progress()
+    for name in ["load", "loadend"] {
+        p->fire_progress(mut vm, xhr_target(this), name, told.computable, told.loaded, told.total)
+    }
+}
+
+fn (p: mut Page)->stop_xhr_timers(this: u32) {
+    let known: XhrState = p.data.xhrs.at(this)
+    let timers: [3]u32 = [known.timer, known.progress_timer, known.upload_timer]
+    for timer in timers {
+        if timer != 0 {
+            p->clear_timer(timer)
+        }
+    }
+    let state: mut XhrState = mut p.data.xhrs->at(this)
+    state.timer = 0
+    state.upload_timer = 0
+    state.progress_timer = 0
+    state.progress_waits = false
+}
+
+// It ends without an answer: "error", "abort" or "timeout". All of its events come, whatever a
+// listener does: even one that opens and sends it again.
+fn (p: mut Page)->fail_xhr(vm: mut jsvm::Vm, this: u32, name: String) {
+    p->stop_xhr(this)
+    let state: mut XhrState = mut p.data.xhrs->at(this)
+    state->forget()
+    state.sending = false
+    let uploads: bool = !state.upload_done
+    state.upload_done = true
+    p.data.xhrs->at(this).state = XHR_DONE
+    p->fire_named(mut vm, xhr_target(this), "readystatechange", EVENT_PLAIN)
+    if uploads {
+        p->tell_upload(mut vm, this, name, false, 0.0, 0.0)
+        p->tell_upload(mut vm, this, "loadend", false, 0.0, 0.0)
+    }
+    for each in [name, "loadend"] {
+        p->fire_progress(mut vm, xhr_target(this), each, false, 0.0, 0.0)
+    }
+}
+
+fn (p: mut Page)->xhr_timed_out(vm: mut jsvm::Vm, this: u32, turn: u32) {
+    if p.data.xhrs.holds(this) && p.data.xhrs.at(this).turn == turn {
+        let state: XhrState = p.data.xhrs.at(this)
+        let late: f64 = p.clock.time() - state.started - f64(state.timeout)
+        if late > XHR_LATE && !state.is_late {
+            // A script held everything up, and the answer may be waiting outside: it goes first. If
+            // the request itself is still here, its time begins only now, or it began when it went
+            // out at last.
+            var more: f64 = XHR_LATE
+            if state.io_turn == p.shared.io_turn {
+                more = f64(state.timeout)
+            } else if state.io_turn + 1 == p.shared.io_turn {
+                let gone: f64 = p.clock.time() - p.shared.io_time
+                more = math::max(f64(state.timeout) - gone, XHR_LATE)
+            }
+            p.data.xhrs->at(this).is_late = true
+            let again = Task{ step: STEP_XHR_TIMEOUT, a: this, b: turn, .. }
+            let timer: u32 = p.timers->add_step(p.clock.time() + more, again)
+            p.data.xhrs->at(this).timer = timer
+            return
+        }
+        p.data.xhrs->at(this).timer = 0
+        p->fail_xhr(mut vm, this, "timeout")
+    }
+}
+
+pub fn (p: mut Page)->xml_http_request_abort(vm: mut jsvm::Vm, this: u32) {
+    let state: u32 = p.data.xhrs.at(this).state
+    let open: bool = state == XHR_OPENED && p.data.xhrs.at(this).sending
+    if open || state == XHR_HEADERS || state == XHR_LOADING {
+        p->fail_xhr(mut vm, this, "abort")
+    } else {
+        p->stop_xhr(this)
+    }
+    let kept: mut XhrState = mut p.data.xhrs->at(this)
+    if kept.state == XHR_DONE {
+        kept->forget()
+        kept.state = XHR_UNSENT
+    }
+}
+
+fn (p: Page).mark_xhrs(marker: mut jsvm::Marker) {
+    for handle in p.data.xhrs.handles() {
+        let state: XhrState = p.data.xhrs.at(handle)
+        let object: jsvm::Value = p.data.xhrs.object(handle)
+        let upload: jsvm::Value
+        if state.upload == 0 {
+            upload = jsvm::UNDEFINED
+        } else {
+            upload = p.data.uploads.object(state.upload)
+        }
+        // Its events still come. The upload end holds the request as well, and it that.
+        if state.load != 0 || marker.is_marked(upload) {
+            marker->mark(object)
+        }
+        if marker.is_marked(object) {
+            marker->mark(state.response)
+            marker->mark(upload)
+        }
+    }
+}

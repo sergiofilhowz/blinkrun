@@ -1,0 +1,127 @@
+import jsvm
+import jslib::builtins
+import text::intl
+
+// `Intl.Locale`: an object keeps its canonical identifier.
+
+fn install_locale(vm: mut Vm, at: Installer) {
+    let p: Value = at.class(mut vm, C_LOCALE, 1, locale_constructor)
+    builtins::method(mut vm, p, "toString", 0, locale_to_string)
+    builtins::method(mut vm, p, "maximize", 0, locale_maximize)
+    builtins::method(mut vm, p, "minimize", 0, locale_minimize)
+    let id: u32 = vm->add_native(locale_part)
+    for i, name in PART_NAMES {
+        vm->getter_with(p, name, id, jsvm::Value.count(i))
+    }
+    install_locale_info(mut vm, p)
+    builtins::tag(mut vm, p, "Intl.Locale")
+}
+
+const PART_NAMES: [11]String = [
+    "language",
+    "script",
+    "region",
+    "baseName",
+    "calendar",
+    "caseFirst",
+    "collation",
+    "firstDayOfWeek",
+    "hourCycle",
+    "numeric",
+    "numberingSystem",
+]
+
+// The keyword behind each of `PART_NAMES`.
+const PART_KEYS: [11]String = ["", "", "", "", "ca", "kf", "co", "fw", "hc", "kn", "nu"]
+
+fn wrong_locale(vm: mut Vm) Thrown {
+    return vm->throw_range("Incorrect locale information provided")
+}
+
+fn locale_constructor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    try check_new(mut vm, args, C_LOCALE)
+    let proto: Value = try new_prototype(mut vm, mut host, args, C_LOCALE)
+    let v: Value = vm.arg(args, 0)
+    if !v.is_string() && !v.is_object() {
+        return vm->throw_type("First argument to Intl.Locale constructor can't be empty or missing")
+    }
+    let tag: String
+    if is_class(vm, v, C_LOCALE) {
+        tag = vm.text(vm.internal(v, 0))
+    } else {
+        tag = try vm->to_text(mut host, v)
+    }
+    let bag: Value = try coerced_options(mut vm, mut host, vm.arg(args, 1), "Intl.Locale")
+    if tag.len() == 0 {
+        return vm->throw_range(
+            "First argument to Intl.Locale constructor can't be empty or missing",
+        )
+    }
+    let options: String = try read_options(mut vm, mut host, "Locale", bag)
+    let made: intl::Locale!intl::IntlError = intl::Locale.new(
+        tag,
+        read_request(request_text("", [], options)),
+    )
+    if made.error != null {
+        return thrown(mut vm, made.error)
+    }
+    let text: Value = vm->string(made.text())
+    return builtins::with_values(mut vm, proto, C_LOCALE, [text])
+}
+
+// The locale of a receiver.
+fn this_locale(vm: mut Vm, host: mut Host, args: Args, name: String) intl::Locale!Thrown {
+    let v: Value = try receiver(mut vm, mut host, args, C_LOCALE, name)
+    let locale: ?intl::Locale = intl::Locale.parse(vm.text(vm.internal(v, 0)))
+    if locale == null {
+        return wrong_locale(mut vm)
+    }
+    return locale.clone()
+}
+
+fn new_locale(vm: mut Vm, locale: intl::Locale) Value {
+    let text: Value = vm->string(locale.text())
+    let proto: Value = vm.library.roots[root_of(C_LOCALE)]
+    return builtins::with_values(mut vm, proto, C_LOCALE, [text])
+}
+
+fn locale_to_string(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: Value = try receiver(mut vm, mut host, args, C_LOCALE, "toString")
+    return vm.internal(v, 0)
+}
+
+fn locale_maximize(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let locale: intl::Locale = try this_locale(mut vm, mut host, args, "maximize")
+    return new_locale(mut vm, locale.maximized())
+}
+
+fn locale_minimize(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let locale: intl::Locale = try this_locale(mut vm, mut host, args, "minimize")
+    return new_locale(mut vm, locale.minimized())
+}
+
+fn locale_part(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let which: usize = usize(vm.function_data(vm.callee(args)).as_int())
+    let locale: intl::Locale = try this_locale(mut vm, mut host, args, PART_NAMES[which])
+    let text: String
+    match which {
+        0 => text = locale.language.clone()
+        1 => text = locale.script.clone()
+        2 => text = locale.region.clone()
+        3 => text = locale.base_name()
+        _ => {
+            let value: ?String = locale.keyword(PART_KEYS[which])
+            if PART_KEYS[which] == "kn" {
+                return jsvm::Value.boolean(value != null && value != "false")
+            }
+            if value == null {
+                return jsvm::UNDEFINED
+            }
+            return vm->string(value)
+        }
+    }
+    if text.len() == 0 {
+        return jsvm::UNDEFINED
+    }
+    return vm->string(text)
+}

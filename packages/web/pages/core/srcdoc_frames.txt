@@ -1,0 +1,11 @@
+at_once	about:blank about:blank page base about:blank about: blank true true none  BackCompat
+loads	4
+first	about:srcdoc about:srcdoc page base about:srcdoc about: srcdoc true true page <p>one</p> CSS1Compat
+src_changes_nothing	about:srcdoc about:srcdoc page base about:srcdoc about: srcdoc true true page <p>one</p> CSS1Compat
+second	about:srcdoc about:srcdoc page base about:srcdoc about: srcdoc true true page <p>two</p> CSS1Compat
+empty	about:srcdoc about:srcdoc page base about:srcdoc about: srcdoc true true page  CSS1Compat
+hash	about:srcdoc#part about:srcdoc#part page base about:srcdoc#part about: srcdoc true true page  CSS1Compat
+gone	about:blank#other about:blank#other page base about:blank#other about: blank true true page  BackCompat
+by_script	about:srcdoc about:srcdoc page base about:srcdoc about: srcdoc true true page  CSS1Compat
+by_src	about:srcdoc about:srcdoc page base about:srcdoc about: srcdoc true true page  CSS1Compat
+deep	https://base.test/dir/ about:srcdoc https://base.test/dir/ https://base.test/dir/x

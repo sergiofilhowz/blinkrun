@@ -1,0 +1,102 @@
+// Styles and boxes that ask each other: measures of fonts for `ch` and the like, sizes of
+// containers for `@container`.
+
+import css
+import gfx
+import layout
+import std::mem
+
+// How often either may ask again.
+const ROUNDS: u32 = 4
+
+const MOST_MOTIONS: u32 = 2000
+
+fn (p: mut Opened)->update_styles(fonts: mut layout::Fonts) {
+    for _ in 0..<ROUNDS {
+        p.engine->update(mut p.dom, mut p.states)
+        if p.engine.wanted_metrics.len() == 0 {
+            return
+        }
+        let wanted: List<css::FontKey> = mem::replace(
+            mut p.engine.wanted_metrics,
+            List<css::FontKey>.new(),
+        )
+        for key in wanted {
+            var s: css::Style = p.engine.tables.initial_style()
+            s.font_family = key.family
+            s.font_size = key.size
+            s.font_weight = key.weight
+            s.font_stretch = key.stretch
+            s.font_style = key.style
+            let font: layout::FontKey = fonts->key(s, p.engine.tables)
+            let system: mut ?gfx::FontSystem = mut fonts.system
+            if system == null {
+                return
+            }
+            let m: gfx::Metrics = system->metrics(font.set, key.size)
+            let answer = css::FontMetrics{
+                zero_width: m.zero_width,
+                ideograph_width: m.ideograph_width,
+                x_height: m.x_height,
+                cap_height: m.cap_height,
+                line_height: m.line_spacing,
+            }
+            p.engine->set_font_metrics(key, answer)
+        }
+    }
+}
+
+// Screenshots of Playwright show animations at their end, and those without one as if there were
+// none.
+fn (p: mut Opened)->stop_motions() {
+    for id in u32(1)..<MOST_MOTIONS {
+        if !p.engine.motions.holds(id) {
+            continue
+        }
+        let done: !css::MotionError = p.engine.motions->finish(id)
+        if done.error != null {
+            p.engine.motions->cancel(id)
+        }
+    }
+}
+
+// The boxes, laid out anew as long as a container's size changes styles.
+pub fn (p: mut Opened)->laid_out(fonts: mut layout::Fonts) layout::Layout {
+    var l: layout::Layout = layout::Layout.new()
+    for _ in 0..<ROUNDS {
+        l = layout::Layout.new()
+        l->update(p.dom, p.document, p, p.contents, mut fonts, p.options.width, p.options.height)
+        if !p->tell_containers(l) {
+            break
+        }
+        p->update_styles(mut fonts)
+    }
+    return l
+}
+
+fn (p: mut Opened)->tell_containers(l: layout::Layout) bool {
+    var changed = false
+    for b in 1..<l.tree.boxes.len() {
+        let it: layout::BoxNode = l.tree.boxes[b]
+        if it.kind == layout::BoxKind.Free || it.part != layout::Part.Main {
+            continue
+        }
+        let s: layout::BoxStyle = l.tree.style(u32(b))
+        if s.container_type == css::ContainerType.Normal {
+            continue
+        }
+        let g: layout::Geometry = l.work.geo[b]
+        let size = css::ContainerSize{
+            width: layout::px_of(g.w - g.border[1] - g.border[3] - g.padding[1] - g.padding[3]),
+            height: layout::px_of(g.h - g.border[0] - g.border[2] - g.padding[0] - g.padding[2]),
+            inline_known: true,
+            block_known: s.container_type == css::ContainerType.Size,
+            vertical: layout::is_vertical(s.wd),
+        }
+        if p.engine.containers.get(it.node) != size {
+            p.engine.containers->put(it.node, size)
+            changed = true
+        }
+    }
+    return changed
+}

@@ -1,0 +1,20 @@
+{"job": "95318d22949d", "answer": {"steps": [null, null, "[\"i\",\"qwe\",0,0,\"#text\",1,\"\",\"Caret\",1]"], "errors": []}}
+{"job": "9711771ea5d5", "answer": {"steps": [null, null, "[\"i\",\"qwe\",0,0,\"#text\",1,\"\",\"Caret\",1]"], "errors": []}}
+{"job": "73ad7475cc06", "answer": {"steps": [null, null, "[\"i\",\"qwe\",0,0,\"#text\",1,\"\",\"Caret\",1]", "[\"i\",\"qwe\",0,0,\"#text\",1,\"\",\"Caret\",1]"], "errors": []}}
+{"job": "1cc864bdb74b", "answer": {"steps": [null, null, "[\"i\",\"qwe\",0,0,\"#text\",1,\"\",\"Caret\",1]", "[\"i\",\"qwe\",0,0,\"#text\",1,\"\",\"Caret\",1]"], "errors": []}}
+{"job": "4b3bb9575953", "answer": {"steps": [null, false, "[\"i\",\"qwe\",0,0,\"#text\",1,\"\",\"Caret\",1]"], "errors": []}}
+{"job": "9178b222a278", "answer": {"steps": [null, null, "[\"i\",\"qwe\",0,0,\"BODY\",0,\"\\npara bold\\n\\n\",\"Range\",1]", "[\"i\",\"xqwe\",1,1,\"BODY\",0,\"\",\"Caret\",1]"], "errors": []}}
+{"job": "2fa68e76e4b8", "answer": {"steps": [null, null, "[\"i\",\"qwe\",1,1,\"BODY\",0,\"\",\"Caret\",1]", "[\"i\",\"qxwe\",2,2,\"BODY\",0,\"\",\"Caret\",1]"], "errors": []}}
+{"job": "ba7a854c18f7", "answer": {"steps": [null, null, "[\"i\",\"qwe\",1,1,\"BODY\",0,\"\",\"Caret\",1]", "[\"i\",\"qxwe\",2,2,\"BODY\",0,\"\",\"Caret\",1]"], "errors": []}}
+{"job": "4293ee86b9d6", "answer": {"steps": [null, null, "[\"i\",\"qwe\",0,3,\"BODY\",0,\"qwe\",\"Range\",1]", "[\"i\",\"x\",1,1,\"BODY\",0,\"\",\"Caret\",1]"], "errors": []}}
+{"job": "287a738de692", "answer": {"steps": [null, null, "[\"i\",\"qwe\",0,0,\"#text\",1,\"\",\"Caret\",1]", "[\"i\",\"qwe\",0,0,\"#text\",1,\"\",\"Caret\",1]"], "errors": []}}
+{"job": "310739acb49d", "answer": {"steps": [null, null, "[\"i\",\"qwe\",0,0,\"BODY\",0,\"\",\"Caret\",1]", "[\"i\",\"xqwe\",1,1,\"BODY\",0,\"\",\"Caret\",1]"], "errors": []}}
+{"job": "818c4a561748", "answer": {"steps": [null, "new", "[\"i\",\"new\",3,3,\"BODY\",0,\"\",\"Caret\",1]", "[\"i\",\"newx\",4,4,\"BODY\",0,\"\",\"Caret\",1]"], "errors": []}}
+{"job": "751536fc4454", "answer": {"steps": [null, null, true, "[\"i\",\"qwe\",0,0,\"#text\",0,\"par\",\"Range\",1]"], "errors": []}}
+{"job": "c16501140eb9", "answer": {"steps": [null, null, "[\"i\",\"xqwe\",1,1,\"BODY\",0,\"\",\"Caret\",1]"], "errors": []}}
+{"job": "2df21198b131", "answer": {"steps": [null, null, "abc1", "[\"i\",\"xqwe\",1,1,\"BODY\",0,\"\",\"Caret\",1]"], "errors": []}}
+{"job": "9600c556ece7", "answer": {"steps": [null, null, "[\"i\",\"qwe\",0,0,\"P\",1,\"\",\"Caret\",1]", "[\"i\",\"qwe\",0,0,\"P\",1,\"\",\"Caret\",1]"], "errors": []}}
+{"job": "34b0b46f0ab1", "answer": {"steps": [null, null, "[\"i\",\"qwe\",0,0,\"#text\",1,\"\",\"Caret\",1]", "sent", "[\"i\",\"qwe\",0,0,\"#text\",1,\"\",\"Caret\",1]"], "errors": []}}
+{"job": "f0bbde2fa427", "answer": {"steps": [null, null, "[\"t\",\"qwe\",0,0,\"BODY\",2,\"\",\"Caret\",1]"], "errors": []}}
+{"job": "e1f0e693f259", "answer": {"steps": [null, null, "[\"i\",\"qwe\",0,0,\"#text\",1,\"\",\"Caret\",1]"], "errors": []}}
+{"job": "cd207b657702", "answer": {"steps": [null, null, "[\"i\",\"qwe\",0,0,\"#text\",1,\"\",\"Caret\",1]"], "errors": []}}

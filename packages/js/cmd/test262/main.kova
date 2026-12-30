@@ -1,0 +1,84 @@
+// Runs test262:
+//
+//     kova run --release cmd/test262 -- --parse <test262>/test/language
+//
+// With `--parse` it only reads the tests: those that must not parse are to be refused, and no
+// others.
+
+import jsvm::syntax
+import std
+import std::fs
+import std::stdout
+
+fn main(args: []String, io: std::Io) u8!std::IoError {
+    var files = List<String>.new()
+    for path in args[1..] {
+        if !path.starts_with("--") {
+            try collect(path, mut files, io)
+        }
+    }
+    files->sort()
+    return try read_all(files, io)
+}
+
+fn collect(path: String, files: mut List<String>, io: std::Io) !std::IoError {
+    if path.ends_with(".js") {
+        if !path.ends_with("_FIXTURE.js") {
+            files->push(path.clone())
+        }
+        return
+    }
+    for entry in try fs::readdir(path, io) ?? List<fs::DirEntry>.new() {
+        let below: String = "${path}/${entry.name}"
+        if entry.name.ends_with(".js") || entry.kind == fs::Kind.Dir {
+            try collect(below, mut files, io)
+        }
+    }
+}
+
+fn read_text(path: String, io: std::Io) String!std::IoError {
+    var file = try fs::FileReader.open(path, io)
+    return try file->read_all(64_000_000, io)
+}
+
+fn read_all(files: []String, io: std::Io) u8!std::IoError {
+    var passed: u32 = 0
+    var failed: u32 = 0
+    for path in files {
+        let text: String = try read_text(path, io)
+        let m: Metadata = Metadata.read(text)
+        let kind: syntax::Kind
+        if m.flags.contains("module") {
+            kind = syntax::Kind.Module
+        } else {
+            kind = syntax::Kind.Script
+        }
+        var sources = List<String>.new()
+        if m.flags.contains("raw") || m.flags.contains("noStrict") || m.flags.contains("module") {
+            sources->push(text.clone())
+        } else if m.flags.contains("onlyStrict") {
+            sources->push("'use strict';\n${text}")
+        } else {
+            sources->push(text.clone())
+            sources->push("'use strict';\n${text}")
+        }
+        for source in sources {
+            let e: ?syntax::SyntaxError = syntax::check(source, syntax::Options{ kind: kind, .. })
+            if (e != null) == (m.negative == "parse") {
+                passed += 1
+                continue
+            }
+            failed += 1
+            if e != null {
+                try stdout::print(
+                    "${path}: ${e.line}:${e.column} ${e.message} [${m.features.join(",")}]\n",
+                    io,
+                )
+            } else {
+                try stdout::print("${path}: not refused [${m.features.join(",")}]\n", io)
+            }
+        }
+    }
+    try stdout::print("${passed} passed, ${failed} failed\n", io)
+    return u8(failed > 0)
+}

@@ -1,0 +1,64 @@
+// Compiles JavaScript and TypeScript files and says which are refused, how large the code is and
+// how long it took. `--parse` only parses:
+//
+//     kova run --release cmd/parse -- [--parse] <file>…
+//
+// `.ts` and `.mts` files are TypeScript, `.cjs` scripts; all others are modules.
+
+import jsvm::syntax
+import std
+import std::fs
+import std::stdout
+import std::time
+
+fn main(args: []String, io: std::Io) u8!std::IoError {
+    var failed: u32 = 0
+    var bytes: usize = 0
+    var spent: i64 = 0
+    var size: usize = 0
+    var only_parse: bool = false
+    for path in args[1..] {
+        if path == "--parse" {
+            only_parse = true
+            continue
+        }
+        var file = try fs::FileReader.open(path, io)
+        let text: String = try file->read_all(64_000_000, io)
+        bytes += text.len()
+        let options = syntax::Options{
+            kind: kind_of_file(path),
+            typescript: path.ends_with(".ts") || path.ends_with(".mts"),
+            ..
+        }
+        let start: std::Instant = time::monotonic(io)
+        let mistake: ?syntax::SyntaxError
+        if only_parse {
+            mistake = syntax::check(text, options)
+        } else {
+            let code: syntax::Code!syntax::SyntaxError = syntax::compile(text, path, options)
+            if code.error != null {
+                mistake = code.error.clone()
+            } else {
+                mistake = null
+                size += code.size()
+            }
+        }
+        spent += (time::monotonic(io) - start) / 1us
+        if mistake != null {
+            failed += 1
+            try stdout::print("${path}:${mistake.line}:${mistake.column}: ${mistake.message}\n", io)
+        }
+    }
+    try stdout::print(
+        "${args.len() - 1} files, ${bytes} bytes, ${failed} refused, ${size} bytes of code, ${spent} us\n",
+        io,
+    )
+    return u8(failed > 0)
+}
+
+fn kind_of_file(path: String) syntax::Kind {
+    if path.ends_with(".cjs") {
+        return syntax::Kind.Script
+    }
+    return syntax::Kind.Module
+}

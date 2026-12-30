@@ -1,0 +1,489 @@
+import css
+import dom
+import dom::html
+import dom::names
+import jsvm
+
+// The `text/html` of a copy: the elements that the selection reaches into, those at the top with
+// the look they had, so that it survives in another page. Blink's `StyledMarkupSerializer` and
+// `HighestAncestorToWrapMarkup`; its answers are in `testdata/input/clipboard.txt`.
+
+// What the outermost nodes carry along, in Chromium's order (`kStaticEditingProperties`).
+const COPIED_PROPERTIES: [17]String = [
+    "color",
+    "font-family",
+    "font-size",
+    "font-style",
+    "font-variant-ligatures",
+    "font-variant-caps",
+    "font-weight",
+    "letter-spacing",
+    "orphans",
+    "text-align",
+    "text-indent",
+    "text-transform",
+    "widows",
+    "word-spacing",
+    "-webkit-text-stroke-width",
+    "white-space",
+    "background-color",
+]
+
+const NO_LINES: String = "text-decoration-thickness: initial; text-decoration-style: initial; text-decoration-color: initial;"
+
+struct Copying {
+    range: PlaceRange,
+    // The parent of the outermost nodes, whose look they carry.
+    context: u32,
+    look: List<StyleValue>,
+    out: String,
+    // The last node that was written, to know whether a break stands at the end already.
+    last: u32,
+}
+
+fn (p: mut Page)->markup_between(_: mut jsvm::Vm, start: Position, end: Position) String {
+    p->ensure_layout()
+    let common: u32 = p.common_ancestor(start.node, end.node)
+    let around: u32 = p.styled_at(common)
+    if common == 0 || around == 0 {
+        return ""
+    }
+    let top: u32 = p.kept_ancestor(common, start, end)
+    let context: u32
+    if top != 0 {
+        context = p.styled_at(p.dom.node(top).parent)
+    } else {
+        context = around
+    }
+    var c = Copying{
+        range: PlaceRange{ start: start, end: end },
+        context: context,
+        look: p->copied_look(context),
+        out: "",
+        last: 0,
+    }
+    let first: Passage = p.passage_at(start, around)
+    if common != start.node && p.offset_within(first, start) == u32(first.units.len()) {
+        // The selection begins with the end of a paragraph.
+        if first.break_by == PassageBreak.Block && first.units.len() > 0 {
+            c.out->append(PARAGRAPH_END)
+        }
+    }
+    if top != 0 {
+        p->write_copied(mut c, top)
+    } else if p.dom.is_element(common) {
+        var child: u32 = p.dom.node(common).first_child
+        for child != 0 {
+            p->write_copied(mut c, child)
+            child = p.dom.node(child).next
+        }
+    } else {
+        p->write_copied(mut c, common)
+    }
+    if c.last != 0 && !p.dom.is_html(c.last, names::BR) && p.ends_paragraph_before(start, end) {
+        c.out->append(PARAGRAPH_END)
+    }
+    return c.out
+}
+
+// Says that the end of a paragraph was selected with the words before or after it.
+const PARAGRAPH_END: String = "<br class=\"Apple-interchange-newline\">"
+
+// Whether a selection ends where a block begins, with the end of the one before in it.
+fn (p: Page).ends_paragraph_before(start: Position, end: Position) bool {
+    let root: u32 = p.common_ancestor(start.node, end.node)
+    if root == start.node && !p.dom.is_element(root) {
+        return false
+    }
+    let line: Passage = p.passage_at(end, root)
+    if p.offset_within(line, end) != 0 {
+        return false
+    }
+    let before: ?Passage = p.passage_before(line, root)
+    return before != null && before.break_by == PassageBreak.Block
+}
+
+// The ancestor that goes along though it isn't selected as a whole: a list, a table, a heading,
+// bold text, a link. 0 for none.
+fn (p: Page).kept_ancestor(common: u32, start: Position, end: Position) u32 {
+    var top: u32 = 0
+    let block: u32 = p.block_of(common, p.dom.root(common))
+    if p.dom.is_element(block) && p.dom.node(block).namespace == dom::Namespace.Html {
+        match p.dom.node(block).name {
+            TAG_TBODY, TAG_TR => top = p.around_with(block, TAG_TABLE)
+            TAG_OL, TAG_UL, TAG_TABLE, TAG_PRE, TAG_LISTING, TAG_XMP => top = block
+            TAG_H1, TAG_H2, TAG_H3, TAG_H4, TAG_H5 => top = block
+            _ => {}
+        }
+    }
+    let item: u32 = p.item_around(start.node, p.dom.root(common))
+    if item != 0 && p.dom.contains(item, end.node) {
+        let line: Passage = p.passage_at(start, item)
+        let last: Passage = p.passage_at(end, item)
+        if (
+            p.offset_within(line, start) == 0
+            && p.starts_block(line, item)
+            && p.offset_within(last, end) == u32(last.units.len())
+            && p.ends_block(last, item)
+        ) {
+            var list: u32 = p.dom.node(item).parent
+            for list != 0 && !p.is_list(list) {
+                list = p.dom.node(list).parent
+            }
+            top = list
+        }
+    }
+    var from: u32 = common
+    if top != 0 {
+        from = top
+    }
+    let edge: u32 = p.block_of(from, p.dom.root(common))
+    var bold: u32 = 0
+    var at: u32 = from
+    for at != 0 {
+        if p.is_look_element(at) {
+            bold = at
+        }
+        if at == edge {
+            break
+        }
+        at = p.dom.node(at).parent
+    }
+    if bold != 0 {
+        top = bold
+        from = bold
+    }
+    let link: u32 = p.around_with(from, TAG_A)
+    if link != 0 {
+        return link
+    }
+    return top
+}
+
+// The element of a tag that a node is or is in.
+fn (p: Page).around_with(node: u32, tag: u32) u32 {
+    var at: u32 = node
+    for at != 0 && !p.dom.is_html(at, tag) {
+        at = p.dom.node(at).parent
+    }
+    return at
+}
+
+fn (p: Page).is_look_element(node: u32) bool {
+    let it: dom::Node = p.dom.node(node)
+    if it.kind != dom::NodeKind.Element || it.namespace != dom::Namespace.Html {
+        return false
+    }
+    match it.name {
+        TAG_U, TAG_S, TAG_STRIKE, TAG_I, TAG_EM, TAG_B, TAG_STRONG => return true
+        _ => return false
+    }
+}
+
+fn (p: mut Page)->copied_look(element: u32) List<StyleValue> {
+    var out = List<StyleValue>.new()
+    if element == 0 {
+        return out
+    }
+    for name in COPIED_PROPERTIES {
+        let value: String
+        if name == "background-color" {
+            value = p->ground_of(element)
+            if value == "rgba(0, 0, 0, 0)" {
+                continue
+            }
+        } else {
+            value = p->computed_of(element, name)
+        }
+        if value != "" {
+            out->push(StyleValue{ name: name.clone(), value: own value })
+        }
+    }
+    return out
+}
+
+// ---- nodes -----------------------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->write_copied(c: mut Copying, node: u32) {
+    if !p.is_reached(c.range, node) || !p.holds_selectable(node) {
+        return
+    }
+    if p.dom.is_text(node) {
+        p.copy_text(mut c, node)
+        return
+    }
+    if !p.dom.is_element(node) || !p.is_walked(node) {
+        return
+    }
+    let is_html: bool = p.dom.node(node).namespace == dom::Namespace.Html
+    if p.is_only_entered(c.range, node) {
+        return
+    }
+    let name: String = p.dom.name_text(node).clone()
+    c.out->append("<")
+    c.out->append(name)
+    for attribute in p.dom.node(node).attributes {
+        if is_html && attribute.name == names::STYLE {
+            continue
+        }
+        let kind: String = p.dom.atoms.text(attribute.name).clone()
+        c.out->append(" ")
+        c.out->append(kind)
+        c.out->append("=\"")
+        let value: String
+        if is_address(attribute.name) {
+            value = p.absolute_url(attribute.value) ?? attribute.value.clone()
+        } else {
+            value = attribute.value.clone()
+        }
+        html::append_escaped(mut c.out, value, true)
+        c.out->append("\"")
+    }
+    let style: String = p->copied_style(c, node)
+    if style != "" {
+        c.out->append(" style=\"")
+        html::append_escaped(mut c.out, style, true)
+        c.out->append("\"")
+    }
+    c.out->append(">")
+    c.last = node
+    if is_html && is_void_name(p.dom.node(node).name) {
+        return
+    }
+    var child: u32 = p.dom.node(node).first_child
+    for child != 0 {
+        p->write_copied(mut c, child)
+        child = p.dom.node(child).next
+    }
+    c.out->append("</")
+    c.out->append(name)
+    c.out->append(">")
+    c.last = node
+}
+
+// Whether a selection can take in a node, or anything in it.
+fn (p: Page).holds_selectable(node: u32) bool {
+    if p.is_selectable(node) {
+        return true
+    }
+    var child: u32 = p.dom.node(node).first_child
+    for child != 0 {
+        if p.holds_selectable(child) {
+            return true
+        }
+        child = p.dom.node(child).next
+    }
+    return false
+}
+
+// Whether a selection ends with the way into a block, before all that it has.
+fn (p: Page).is_only_entered(range: PlaceRange, node: u32) bool {
+    if !p.dom.contains(node, range.end.node) || p.dom.contains(node, range.start.node) {
+        return false
+    }
+    let first: u32 = p.dom.node(node).first_child
+    if !p.is_block(node) || p.is_cell(node) || first == 0 || p.dom.is_html(first, names::BR) {
+        return false
+    }
+    let line: Passage = p.passage_at(range.end, node)
+    return p.offset_within(line, range.end) == 0 && p.starts_block(line, node)
+}
+
+fn is_address(name: u32) bool {
+    return (
+        name == names::HREF
+        || name == names::SRC
+        || name == names::ACTION
+        || name == names::CITE
+        || name == names::DATA
+        || name == names::POSTER
+    )
+}
+
+// Whether something of a node, or a node without contents, is between the ends.
+fn (p: Page).is_reached(range: PlaceRange, node: u32) bool {
+    let end = Position{ node: node, offset: p.length_of(node) }
+    if p.dom.is_text(node) {
+        let from = Position{ node: node, offset: 0 }
+        return p.compare_places(range.start, end) < 0 && p.compare_places(range.end, from) > 0
+    }
+    if p.dom.contains(node, range.start.node) || p.dom.contains(node, range.end.node) {
+        return true
+    }
+    return (
+        p.compare_places(range.start, p.before_node(node)) <= 0
+        && p.compare_places(range.end, p.after_node(node)) >= 0
+    )
+}
+
+fn (p: Page).copy_text(c: mut Copying, node: u32) {
+    var part = PlaceRange{
+        start: Position{ node: node, offset: 0 },
+        end: Position{ node: node, offset: p.length_of(node) },
+    }
+    if c.range.start.node == node {
+        part.start = c.range.start
+    }
+    if c.range.end.node == node {
+        part.end = c.range.end
+    }
+    let text: String = p.text_within(part, TextAsk{ as_written: true, .. })
+    if text == "" {
+        return
+    }
+    let parent: u32 = p.dom.node(node).parent
+    let is_top: bool = parent == c.context
+    if is_top {
+        c.out->append("<span style=\"")
+        html::append_escaped(
+            mut c.out,
+            "${look_text(c.look)} ${NO_LINES} display: inline !important; float: none;",
+            true,
+        )
+        c.out->append("\">")
+    }
+    var words = ""
+    html::append_escaped(mut words, text, false)
+    if p.spaces_of(node).feeds {
+        c.out->append(words)
+    } else {
+        append_shown_spaces(mut c.out, words)
+    }
+    if is_top {
+        c.out->append("</span>")
+    }
+    c.last = node
+}
+
+fn look_text(look: []StyleValue) String {
+    var out = ""
+    for it in look {
+        if out != "" {
+            out->append(" ")
+        }
+        out->append("${it.name}: ${it.value};")
+    }
+    return out
+}
+
+// Spaces at the ends would go where the text is read again: `ConvertHTMLTextToInterchangeFormat`.
+fn append_shown_spaces(out: mut String, text: String) {
+    let kept = "<span>\u{a0}</span>"
+    var i: usize = 0
+    for i < text.len() {
+        if text[i] != ' ' && text[i] != '\n' && text[i] != '\t' {
+            out->push(text[i])
+            i += 1
+            continue
+        }
+        var j: usize = i + 1
+        for j < text.len() && (text[j] == ' ' || text[j] == '\n' || text[j] == '\t') {
+            j += 1
+        }
+        var count: usize = j - i
+        for count > 0 {
+            let add: usize = count % 3
+            if add == 0 {
+                out->append("${kept} ${kept}")
+                count -= 3
+                continue
+            }
+            if add == 1 {
+                if i == 0 || i + 1 == text.len() {
+                    out->append(kept)
+                } else {
+                    out->append(" ")
+                }
+            } else if i > 0 && i + 2 == text.len() {
+                out->append("${kept}${kept}")
+            } else {
+                out->append("${kept} ")
+            }
+            count -= add
+        }
+        i = j
+    }
+}
+
+// The `style` that an element gets: what the page's rules and its own attribute say, and at the top
+// the look around it as far as the element doesn't change it.
+fn (p: mut Page)->copied_style(c: Copying, node: u32) String {
+    if p.dom.node(node).namespace != dom::Namespace.Html {
+        return (p.dom.node(node).attribute(names::STYLE) ?? "").clone()
+    }
+    var block: u32 = 0
+    for rule in p.styled.engine.authored_rules(
+        p.dom,
+        p.node_states,
+        node,
+        css::PseudoElement.None,
+    ) {
+        let given: u32 = p.styled.engine->rule_block(rule)
+        block = p->merge_block(block, given)
+    }
+    let own_block: u32 = p.styled.engine->inline_block(p.dom, node)
+    block = p->merge_block(block, own_block)
+    var text: String = p.styled.engine.block_text(block)
+    if p.dom.node(node).parent != c.context {
+        return text
+    }
+    for it in c.look {
+        if p.styled.engine.block_value(block, it.name) != "" {
+            continue
+        }
+        if it.name != "background-color" && p->computed_of(node, it.name) != it.value {
+            continue
+        }
+        if says_itself(p.dom.node(node).name, it.name) {
+            continue
+        }
+        if it.name == "background-color" {
+            // Only text draws the ground of what is around it.
+            continue
+        }
+        text = joined_style(text, "${it.name}: ${it.value};")
+    }
+    if !p.dom.is_html(node, TAG_A) {
+        text = joined_style(text, NO_LINES)
+    }
+    return text
+}
+
+fn joined_style(text: String, more: String) String {
+    if text == "" {
+        return more.clone()
+    }
+    return "${text} ${more}"
+}
+
+fn (p: mut Page)->merge_block(into: u32, from: u32) u32 {
+    var out: u32 = into
+    for i in 0..<p.styled.engine.block_len(from) {
+        let name: String = p.styled.engine.block_item(from, i)
+        let value: String = p.styled.engine.block_value(from, name)
+        let is_strong: bool = p.styled.engine.block_priority(from, name) != ""
+        let next: ?u32 = p.styled.engine->block_set(out, name, value, is_strong)
+        if next != null {
+            out = next
+        }
+    }
+    return out
+}
+
+// What the browser's own rules say of an element isn't said again.
+fn says_itself(tag: u32, property: String) bool {
+    match tag {
+        TAG_B, TAG_STRONG => return property == "font-weight"
+        TAG_I, TAG_EM, TAG_CITE, TAG_VAR, TAG_DFN, TAG_ADDRESS => return property == "font-style"
+        TAG_H1, TAG_H2, TAG_H3, TAG_H4, TAG_H5, TAG_H6 => {
+            return property == "font-weight" || property == "font-size"
+        }
+        TAG_PRE, TAG_LISTING, TAG_XMP => {
+            return property == "font-family" || property == "white-space"
+        }
+        TAG_CODE, TAG_KBD, TAG_SAMP, TAG_TT => return property == "font-family"
+        TAG_TABLE => return property == "text-indent"
+        TAG_A => return property == "color"
+        _ => return false
+    }
+}

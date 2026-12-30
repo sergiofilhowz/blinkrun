@@ -1,0 +1,246 @@
+// What layout reads besides the document: computed styles, and what only the page knows of its
+// elements.
+
+import css
+import dom
+import std
+import std::math
+
+pub enum Pseudo implements std::Equality {
+    Before,
+    After,
+    Marker,
+    Placeholder,
+    // `::file-selector-button`
+    FileButton,
+    Backdrop,
+    FirstLetter,
+    // What a built-in control is made of. Such parts have styles once a rule of the page names one
+    // of the control's.
+    Inside {
+        part: css::PseudoElement,
+    },
+}
+
+// The same in the words of `css`: `pseudo_of` of a page with a style engine is
+// `engine.pseudo_id(node, which.in_css())`, whatever kinds are added here.
+pub fn (which: Pseudo).in_css() css::PseudoElement {
+    match which {
+        Pseudo.Before => return css::PseudoElement.Before
+        Pseudo.After => return css::PseudoElement.After
+        Pseudo.Marker => return css::PseudoElement.Marker
+        Pseudo.Placeholder => return css::PseudoElement.Placeholder
+        Pseudo.FileButton => return css::PseudoElement.FileSelectorButton
+        Pseudo.Backdrop => return css::PseudoElement.Backdrop
+        Pseudo.FirstLetter => return css::PseudoElement.FirstLetter
+        Pseudo.Inside => return which.part
+    }
+}
+
+pub interface StyleSource {
+    // The style of an element; 0 when it has none, inside `display: none`.
+    fn (s: Self).style_of(node: dom::NodeId) css::StyleId
+    // What a `use` element shows is a copy, whose elements have styles of their own:
+    // `StyleEngine.copy_of`. The copy of a `use` that stands in the copy `within`, 0 for the
+    // document; 0 when it shows nothing. A source that knows of no copies answers 1, and `style_of`
+    // for the next.
+    fn (s: Self).copy_of(within: u32, user: dom::NodeId) u32
+    // The style of an element in a copy, 0 when it isn't shown there; copy 0 is the document.
+    fn (s: Self).style_in(copy: u32, node: dom::NodeId) css::StyleId
+    // The style of a pseudo-element; 0 when there is none to show.
+    fn (s: Self).pseudo_of(node: dom::NodeId, which: Pseudo) css::StyleId
+    fn (s: Self).style(id: css::StyleId) css::Style in s
+    fn (s: Self).tables() css::StyleTables in s
+}
+
+// What the page tells of elements whose contents aren't in the tree. What is missing comes from the
+// attributes.
+pub struct Contents {
+    // Images that have loaded, canvases, videos, embedded drawings: `Natural.px(w, h)`.
+    pub naturals: Map<dom::NodeId, Natural>,
+    // Images that styles ask for as contents, in `content` and `list-style-image`: their natural
+    // size by the address in the style, once they have loaded. Until then the first has no size,
+    // and a list item shows the sign of its `list-style-type`.
+    pub pictures: Map<String, Natural>,
+    // Those of them that are drawings: the density an `image-set()` gives doesn't make an SVG
+    // smaller.
+    pub drawings: Set<String>,
+    // The addresses that are still on their way: a list item keeps an empty place for the image.
+    pub loading: Set<String>,
+    // Images that failed: they show their `alt`.
+    pub broken: Set<dom::NodeId>,
+    // Each `object` and `embed` that has neither a picture nor a frame to show: an ordinary element
+    // with its children.
+    pub fallbacks: Set<dom::NodeId>,
+    // The text a control shows, once it isn't the one of its attributes or contents: the value of
+    // an `input` or `textarea`, the label of a `select`, the names of a file input.
+    pub values: Map<dom::NodeId, String>,
+    // How far the thumb of a range or the bar of a `progress` stands, 0 to 1.
+    pub fractions: Map<dom::NodeId, f32>,
+    // Elements in the top layer, lowest first.
+    pub top_layer: List<dom::NodeId>,
+}
+
+pub fn Contents.new() Contents {
+    return Contents{
+        naturals: Map<dom::NodeId, Natural>.new(),
+        pictures: Map<String, Natural>.new(),
+        drawings: Set<String>.new(),
+        loading: Set<String>.new(),
+        broken: Set<dom::NodeId>.new(),
+        fallbacks: Set<dom::NodeId>.new(),
+        values: Map<dom::NodeId, String>.new(),
+        fractions: Map<dom::NodeId, f32>.new(),
+        top_layer: List<dom::NodeId>.new(),
+    }
+}
+
+// A natural size with its ratio.
+pub fn Natural.px(w: f32, h: f32) Natural {
+    let width: i32 = lu(w)
+    let height: i32 = lu(h)
+    if width <= 0 || height <= 0 {
+        return Natural{ w: width, h: height, ratio_w: 0, ratio_h: 0 }
+    }
+    return Natural{ w: width, h: height, ratio_w: width, ratio_h: height }
+}
+
+fn (n: Natural).zoomed(zoom: f32) Natural {
+    if zoom == 1.0 {
+        return n
+    }
+    var out: Natural = n
+    if n.w != NONE {
+        out.w = i32(f64(n.w) * f64(zoom))
+    }
+    if n.h != NONE {
+        out.h = i32(f64(n.h) * f64(zoom))
+    }
+    return out
+}
+
+// The natural size of an image of a style, before `zoom`; null for one that isn't there. A gradient
+// has none to tell.
+fn (c: Contents).picture(tables: css::StyleTables, image: u32) ?Natural {
+    let it: css::Image = tables.images[usize(image)]
+    match it {
+        css::Image.Url => {
+            let known: ?Natural = c.pictures.get(tables.texts[usize(it.url)])
+            return known
+        }
+        css::Image.Gradient => return NO_NATURAL
+        css::Image.Scaled => {
+            let known: ?Natural = c.picture(tables, it.image)
+            if known == null {
+                return null
+            }
+            if c.is_drawing(tables, it.image) {
+                return known
+            }
+            return known.zoomed(1.0 / it.scale)
+        }
+        css::Image.CrossFade => {
+            let a: ?Natural = c.picture(tables, it.from)
+            let b: ?Natural = c.picture(tables, it.to)
+            if a == null || b == null {
+                return null
+            }
+            if a.w == NONE || a.h == NONE || b.w == NONE || b.h == NONE {
+                return NO_NATURAL
+            }
+            let share: f64 = f64(it.share)
+            let w: i32 = i32(f64(a.w) * (1.0 - share) + f64(b.w) * share)
+            let h: i32 = i32(f64(a.h) * (1.0 - share) + f64(b.h) * share)
+            return Natural{ w: w, h: h, ratio_w: w, ratio_h: h }
+        }
+        css::Image.None => return null
+    }
+}
+
+fn (c: Contents).is_drawing(tables: css::StyleTables, image: u32) bool {
+    let it: css::Image = tables.images[usize(image)]
+    match it {
+        css::Image.Url => return c.drawings.contains(tables.texts[usize(it.url)])
+        _ => return false
+    }
+}
+
+// Whether what an image of a style shows is still on its way.
+fn (c: Contents).is_loading(tables: css::StyleTables, image: u32) bool {
+    let it: css::Image = tables.images[usize(image)]
+    match it {
+        css::Image.Url => return c.loading.contains(tables.texts[usize(it.url)])
+        css::Image.Scaled => return c.is_loading(tables, it.image)
+        css::Image.CrossFade => return c.is_loading(tables, it.from) || c.is_loading(tables, it.to)
+        _ => return false
+    }
+}
+
+// The same for one that stands for an element: nothing while it isn't there, and for a gradient.
+fn (c: Contents).picture_or_nothing(tables: css::StyleTables, image: u32) Natural {
+    if is_gradient(tables, image) {
+        return Natural.px(0.0, 0.0)
+    }
+    return c.picture(tables, image) ?? Natural.px(0.0, 0.0)
+}
+
+// Whether an image of a style shows what is at `address`.
+fn shows_address(tables: css::StyleTables, image: u32, address: String) bool {
+    let it: css::Image = tables.images[usize(image)]
+    match it {
+        css::Image.Url => return tables.texts[usize(it.url)] == address
+        css::Image.Scaled => return shows_address(tables, it.image, address)
+        css::Image.CrossFade => {
+            return shows_address(tables, it.from, address) || shows_address(tables, it.to, address)
+        }
+        _ => return false
+    }
+}
+
+const NO_NATURAL: Natural = Natural{ w: NONE, h: NONE, ratio_w: 0, ratio_h: 0 }
+
+// `ConcreteObjectSize` for a square of `side`: what the picture lacks comes from its ratio, or else
+// from the square.
+fn (n: Natural).in_square(side: i32) Natural {
+    if (n.w > 0 && n.h > 0) || (n.w != NONE && n.h != NONE) {
+        return n
+    }
+    var w: i32 = side
+    var h: i32 = side
+    let has_ratio: bool = n.ratio_w > 0 && n.ratio_h > 0
+    if n.w != NONE {
+        w = n.w
+        if has_ratio {
+            h = mul_div(w, n.ratio_h, n.ratio_w)
+        }
+    } else if n.h != NONE {
+        h = n.h
+        if has_ratio {
+            w = mul_div(h, n.ratio_w, n.ratio_h)
+        }
+    } else if has_ratio {
+        w = imin(side, mul_div(side, n.ratio_w, n.ratio_h))
+        h = imin(side, mul_div(side, n.ratio_h, n.ratio_w))
+    }
+    return Natural{ w: w, h: h, ratio_w: w, ratio_h: h }
+}
+
+// The same for a picture that may lack a side (`NONE`), with a ratio of its own: two numbers, zeros
+// without one.
+pub fn Natural.with_ratio(w: i32, h: i32, across: f64, down: f64) Natural {
+    let sides: [2]f64 = [across * 64.0, down * 64.0]
+    let ratio: Size
+    if sides[0] <= 0.0 || sides[1] <= 0.0 {
+        ratio = Size{ w: 0, h: 0 }
+    } else if is_whole(sides[0]) && is_whole(sides[1]) {
+        // Exact where 1/64 px can say it.
+        ratio = Size{ w: i32(sides[0]), h: i32(sides[1]) }
+    } else {
+        ratio = ratio_terms(f32(across / down))
+    }
+    return Natural{ w: w, h: h, ratio_w: ratio.w, ratio_h: ratio.h }
+}
+
+fn is_whole(x: f64) bool {
+    return x < 2147483647.0 && math::floor(x) == x
+}

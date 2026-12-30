@@ -1,0 +1,9 @@
+// What lib/ asks of forms. Behaviour in src/forms_submit.kova.
+partial namespace Internals {
+  // The page stands behind the pictures of a view transition, whose types these are: every point of it is the root's. Null: no more.
+  undefined coverPage(any types);
+  // For `new FormData(form, submitter)`: an array of [name, value], a value being a string or a `File`.
+  any formEntries(HTMLFormElement form, any submitter);
+  // Called after the new object has taken the entries in: the `formdata` event, whose listeners may change it.
+  undefined fireFormData(HTMLFormElement form, any data);
+};

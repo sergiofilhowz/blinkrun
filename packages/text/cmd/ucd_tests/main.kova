@@ -1,0 +1,352 @@
+// Runs the test files of the Unicode Character Database against this package.
+// Usage: kova run --release cmd/ucd_tests -- <directory of the files>
+
+import std
+import std::fs
+import std::stdout
+import text::bidi
+import text::collation
+import text::segment
+import text::unicode
+import text::utf16
+
+struct Score {
+    passed: usize,
+    failed: usize,
+    shown: usize,
+}
+
+fn (s: mut Score)->count(good: bool, line: String, io: std::Io) !std::IoError {
+    if good {
+        s.passed += 1
+        return
+    }
+    s.failed += 1
+    if s.shown < 5 {
+        s.shown += 1
+        try stdout::print("  fails: ${line}\n", io)
+    }
+}
+
+fn read_file(folder: String, name: String, io: std::Io) String!std::IoError {
+    var file = try fs::FileReader.open("${folder}/${name}.txt", io)
+    return try file->read_all(1 << 26, io)
+}
+
+fn without_comment(line: String) String in line {
+    let at: ?usize = line.index_of("#")
+    if at == null {
+        return line.trim()
+    }
+    return line[..<at].trim()
+}
+
+fn points_of(text: String) List<u32> {
+    var out = List<u32>.new()
+    for word in text.words() {
+        out->push(u32.parse_hex(word) ?? 0)
+    }
+    return out
+}
+
+fn units_of(points: []u32) List<u16> {
+    var out = List<u16>.new()
+    for c in points {
+        utf16::push(mut out, c)
+    }
+    return out
+}
+
+// `÷ 0020 × 0308 ÷`: the units, and where they may be cut.
+struct Cuts {
+    units: List<u16>,
+    at: List<usize>,
+}
+
+fn cuts_of(line: String) Cuts {
+    var cuts = Cuts{ units: List<u16>.new(), at: List<usize>.new() }
+    for word in line.words() {
+        if word == "÷" {
+            cuts.at->push(cuts.units.len())
+        } else if word != "×" {
+            utf16::push(mut cuts.units, u32.parse_hex(word) ?? 0)
+        }
+    }
+    return cuts
+}
+
+fn graphemes(units: []u16) List<usize> {
+    var out = List<usize>.from([0])
+    var at: usize = 0
+    for at < units.len() {
+        at = segment::grapheme_end(units, at)
+        out->push(at)
+    }
+    return out
+}
+
+fn graphemes_backwards(units: []u16) List<usize> {
+    var out = List<usize>.from([units.len()])
+    var at: usize = units.len()
+    for at > 0 {
+        at = segment::grapheme_start(units, at)
+        out->push(at)
+    }
+    out->reverse()
+    return out
+}
+
+fn words(units: []u16) List<usize> {
+    var out = List<usize>.from([0])
+    for word in segment::words(units) {
+        out->push(word.end)
+    }
+    return out
+}
+
+fn sentences(units: []u16) List<usize> {
+    var out = List<usize>.from([0])
+    out->append(segment::sentences(units))
+    return out
+}
+
+fn lines(units: []u16) List<usize> {
+    var out: List<usize> = segment::standard_line_breaks(units)
+    out->push(units.len())
+    return out
+}
+
+fn run_cuts(folder: String, name: String, cut: fn([]u16) List<usize>, io: std::Io) !std::IoError {
+    let text: String = try read_file(folder, name, io)
+    var score = Score{ passed: 0, failed: 0, shown: 0 }
+    for line in text.lines() {
+        let body: String = without_comment(line)
+        if body.len() == 0 {
+            continue
+        }
+        let cuts: Cuts = cuts_of(body)
+        try score->count(cut(cuts.units) == cuts.at, line, io)
+    }
+    try stdout::print("${name}: ${score.passed} passed, ${score.failed} failed\n", io)
+}
+
+fn normal_forms(folder: String, io: std::Io) !std::IoError {
+    let text: String = try read_file(folder, "NormalizationTest", io)
+    var score = Score{ passed: 0, failed: 0, shown: 0 }
+    for line in text.lines() {
+        let body: String = without_comment(line)
+        if body.len() == 0 || body[0] == '@' {
+            continue
+        }
+        var columns = List<List<u16>>.new()
+        for part in body.split(";") {
+            if part.len() > 0 {
+                columns->push(units_of(points_of(part)))
+            }
+        }
+        var good: bool = true
+        for i in 0..<5 {
+            let composed: usize
+            let decomposed: usize
+            if i >= 3 {
+                composed = 3
+                decomposed = 4
+            } else {
+                composed = 1
+                decomposed = 2
+            }
+            let source: List<u16> = columns[i]
+            good = (
+                good
+                && unicode::normalize(source, unicode::Form.Nfc) == columns[composed]
+                && unicode::normalize(source, unicode::Form.Nfd) == columns[decomposed]
+                && unicode::normalize(source, unicode::Form.Nfkc) == columns[3]
+                && unicode::normalize(source, unicode::Form.Nfkd) == columns[4]
+            )
+        }
+        try score->count(good, line, io)
+    }
+    try stdout::print("NormalizationTest: ${score.passed} passed, ${score.failed} failed\n", io)
+}
+
+const CLASS_NAMES: [23]String = [
+    "L",
+    "R",
+    "AL",
+    "EN",
+    "ES",
+    "ET",
+    "AN",
+    "CS",
+    "NSM",
+    "BN",
+    "B",
+    "S",
+    "WS",
+    "ON",
+    "LRE",
+    "LRO",
+    "RLE",
+    "RLO",
+    "PDF",
+    "LRI",
+    "RLI",
+    "FSI",
+    "PDI",
+]
+
+// True when the levels are those the test wants, `x` standing for a character without one.
+fn same_levels(got: []u8, want: []String) bool {
+    if got.len() != want.len() {
+        return false
+    }
+    for i, level in got {
+        if want[i] != "x" && want[i] != "${level}" {
+            return false
+        }
+    }
+    return true
+}
+
+fn same_order(got: []u8, want: []String, reorder: []String) bool {
+    var places = List<usize>.new()
+    var levels = List<u8>.new()
+    for i, level in got {
+        if want[i] != "x" {
+            places->push(i)
+            levels->push(level)
+        }
+    }
+    let order: List<usize> = bidi::visual_order(levels)
+    if order.len() != reorder.len() {
+        return false
+    }
+    for k, at in order {
+        if reorder[k] != "${places[at]}" {
+            return false
+        }
+    }
+    return true
+}
+
+fn split_words(text: String) List<String> {
+    var out = List<String>.new()
+    for word in text.words() {
+        out->push(word.clone())
+    }
+    return out
+}
+
+fn bidi_classes(folder: String, io: std::Io) !std::IoError {
+    let text: String = try read_file(folder, "BidiTest", io)
+    var score = Score{ passed: 0, failed: 0, shown: 0 }
+    var levels = List<String>.new()
+    var reorder = List<String>.new()
+    for line in text.lines() {
+        let body: String = without_comment(line)
+        if body.starts_with("@Levels:") {
+            levels = split_words(body[8..])
+        } else if body.starts_with("@Reorder:") {
+            reorder = split_words(body[9..])
+        } else if body.len() > 0 && body[0] != '@' {
+            let parts: ?std::Cut = body.cut(";")
+            if parts == null {
+                continue
+            }
+            var classes = List<u8>.new()
+            for word in parts.before.words() {
+                classes->push(u8(CLASS_NAMES.index_of(word) ?? 0))
+            }
+            let set: u32 = u32.parse(parts.after.trim()) ?? 0
+            for bit in u32(0)..<3 {
+                if ((set >> bit) & 1) == 0 {
+                    continue
+                }
+                let base: bidi::Base
+                match bit {
+                    0 => base = bidi::Base.Auto
+                    1 => base = bidi::Base.LeftToRight
+                    _ => base = bidi::Base.RightToLeft
+                }
+                let got: bidi::Paragraph = bidi::resolve_classes(classes, base)
+                let good: bool = (
+                    same_levels(got.levels, levels) && same_order(got.levels, levels, reorder)
+                )
+                try score->count(good, line, io)
+            }
+        }
+    }
+    try stdout::print("BidiTest: ${score.passed} passed, ${score.failed} failed\n", io)
+}
+
+fn bidi_characters(folder: String, io: std::Io) !std::IoError {
+    let text: String = try read_file(folder, "BidiCharacterTest", io)
+    var score = Score{ passed: 0, failed: 0, shown: 0 }
+    for line in text.lines() {
+        let body: String = without_comment(line)
+        if body.len() == 0 {
+            continue
+        }
+        var parts = List<String>.new()
+        for part in body.split(";") {
+            parts->push(part.clone())
+        }
+        let base: bidi::Base
+        match parts[1] {
+            "0" => base = bidi::Base.LeftToRight
+            "1" => base = bidi::Base.RightToLeft
+            _ => base = bidi::Base.Auto
+        }
+        let got: bidi::Paragraph = bidi::resolve(points_of(parts[0]), base)
+        let want: List<String> = split_words(parts[3])
+        let good: bool = (
+            "${got.level}" == parts[2]
+            && same_levels(got.levels, want)
+            && same_order(got.levels, want, split_words(parts[4]))
+        )
+        try score->count(good, line, io)
+    }
+    try stdout::print("BidiCharacterTest: ${score.passed} passed, ${score.failed} failed\n", io)
+}
+
+// CLDR's own test of the root collation: each line comes after the one before it, or counts for the
+// same.
+fn collation_order(folder: String, io: std::Io) !std::IoError {
+    let text: String = try read_file(folder, "CollationTest_CLDR_NON_IGNORABLE_SHORT", io)
+    var score = Score{ passed: 0, failed: 0, shown: 0 }
+    let order = collation::Order{ .. }
+    var last = ""
+    for line in text.lines() {
+        let points: List<u32> = points_of(without_comment(line))
+        if points.len() == 0 {
+            continue
+        }
+        var next = ""
+        for point in points {
+            utf16::push_text(mut next, point)
+        }
+        try score->count(order.compare(last, next) <= 0, line, io)
+        last = own next
+    }
+    try stdout::print("CollationTest: ${score.passed} passed, ${score.failed} failed\n", io)
+}
+
+fn main(args: []String, io: std::Io) !std::IoError {
+    if args.len() == 3 && args[2] == "collation" {
+        try collation_order(args[1], io)
+        return
+    }
+    if args.len() != 2 {
+        try stdout::print("usage: ucd_tests <directory of the test files> [collation]\n", io)
+        return
+    }
+    let folder: String = args[1]
+    try normal_forms(folder, io)
+    try run_cuts(folder, "GraphemeBreakTest", graphemes, io)
+    try run_cuts(folder, "GraphemeBreakTest", graphemes_backwards, io)
+    try run_cuts(folder, "WordBreakTest", words, io)
+    try run_cuts(folder, "SentenceBreakTest", sentences, io)
+    try run_cuts(folder, "LineBreakTest", lines, io)
+    try bidi_classes(folder, io)
+    try bidi_characters(folder, io)
+}

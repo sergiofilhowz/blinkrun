@@ -1,0 +1,157 @@
+import net::chromium
+import net::headers
+import net::url
+import std::testing
+
+fn ask(target: String, language: String) chromium::Ask {
+    let u: ?url::Url = url::Url.parse(target, null)
+    if u == null {
+        panic("bad URL")
+    }
+    var list: headers::Headers = headers::Headers.new()
+    if language.len() > 0 {
+        list->add("X-Lang", language)
+    }
+    return chromium::Ask{ url: u.clone(), origin: u.origin(), headers: own list, .. }
+}
+
+fn (c: mut Cache)->keep(a: chromium::Ask, orders: String, vary: String, length: usize) bool {
+    return c->keep_as(200, a, orders, vary, length)
+}
+
+fn (c: mut Cache)->keep_as(
+    status: u16,
+    a: chromium::Ask,
+    orders: String,
+    vary: String,
+    length: usize,
+) bool {
+    var head: headers::Headers = headers::Headers.new()
+    if orders.len() > 0 {
+        head->add("Cache-Control", orders)
+    }
+    if vary.len() > 0 {
+        head->add("Vary", vary)
+    }
+    head->add("ETag", "\"1\"")
+    if !may_store(a, a.first_hop(), status, head) {
+        return false
+    }
+    c->store(
+        a,
+        a.first_hop(),
+        "p",
+        Stored{
+            status: status,
+            reason: "OK",
+            headers: own head,
+            body: List<u8>.filled(length, 7),
+            encoded: 0,
+            requested: 100.0,
+            received: 100.0,
+        },
+    )
+    return true
+}
+
+fn (c: mut Cache)->look(a: chromium::Ask, now: f64) String {
+    match c->find(a, a.first_hop(), "p", now) {
+        Found.Missing => return "missing"
+        Found.Fresh => return "fresh"
+        Found.Stale => return "stale"
+        Found.Refused => return "refused"
+    }
+}
+
+test "fresh, stale, never" {
+    var c: Cache = Cache.new(1 << 20)
+    var a: chromium::Ask = ask("https://a.test/x", "")
+    testing::expect(!c->keep(a, "no-store", "", 1) && c->look(a, 100.0) == "missing")
+    testing::expect(c->keep(a, "max-age=10", "", 1))
+    testing::expect(c->look(a, 109.0) == "fresh" && c->look(a, 111.0) == "stale")
+    a.cache = chromium::CacheMode.ForceCache
+    testing::expect(c->look(a, 999.0) == "fresh")
+    a.cache = chromium::CacheMode.NoCache
+    testing::expect(c->look(a, 101.0) == "stale")
+    a.cache = chromium::CacheMode.OnlyIfCached
+    c->forget("https://a.test/x", "p")
+    testing::expect(c->look(a, 101.0) == "refused")
+}
+
+test "an error or a redirect is used while it is fresh, and not asked after" {
+    var c: Cache = Cache.new(1 << 20)
+    let a: chromium::Ask = ask("https://a.test/x", "")
+    for status in [_]u16([404, 302]) {
+        testing::expect(c->keep_as(status, a, "max-age=10", "", 1))
+        testing::expect(c->look(a, 101.0) == "fresh" && c->look(a, 111.0) == "missing")
+    }
+}
+
+test "vary, and another top site" {
+    var c: Cache = Cache.new(1 << 20)
+    testing::expect(c->keep(ask("https://a.test/x", "de"), "max-age=10", "X-Lang", 1))
+    testing::expect(c->look(ask("https://a.test/x", "de"), 101.0) == "fresh")
+    testing::expect(c->look(ask("https://a.test/x", "pt"), 101.0) == "missing")
+    let a: chromium::Ask = ask("https://a.test/x", "de")
+    testing::expect(c->find(a, a.first_hop(), "q", 101.0) == Found.Missing)
+    testing::expect(!c->keep(a, "max-age=10", "*", 1))
+}
+
+test "what was meant for one connection or one asker isn't kept" {
+    var c: Cache = Cache.new(1000)
+    let a: chromium::Ask = ask("https://a.test/0", "")
+    testing::expect(c->keep(a, "max-age=10, no-cache=\"X-One, X-Two\"", "", 1))
+    testing::expect(c->look(a, 101.0) == "fresh")
+    var all: headers::Headers = headers::Headers.new()
+    all->add("Cache-Control", "no-cache=\"X-One, X-Two\"")
+    for name in ["X-One", "x-two", "X-Three", "Connection", "Keep-Alive", "Set-Cookie", "Server"] {
+        all->add(name, "1")
+    }
+    let left: headers::Headers = lasting(all)
+    testing::expect(left.len() == 3 && left.has("x-three") && left.has("server"))
+}
+
+test "script that asks after its own copy leaves the cache out" {
+    var c: Cache = Cache.new(1000)
+    var a: chromium::Ask = ask("https://a.test/0", "")
+    a.headers->add("If-None-Match", "\"9\"")
+    testing::expect(!c->keep(a, "max-age=10", "", 1))
+}
+
+test "`Pragma: no-cache` counts beside `Cache-Control`" {
+    var h: headers::Headers = headers::Headers.new()
+    h->add("Cache-Control", "max-age=100, public")
+    testing::expect(!orders_of(h).no_cache)
+    h->add("Pragma", "no-cache")
+    testing::expect(orders_of(h).no_cache && orders_of(h).max_age == 100.0)
+}
+
+test "a 304 renews, and the oldest makes room" {
+    var c: Cache = Cache.new(1000)
+    let a: chromium::Ask = ask("https://a.test/0", "")
+    c->keep(a, "max-age=10", "", 100)
+    let place: ?usize = c.place_of("https://a.test/0", "p")
+    testing::expect(place != null)
+    if place != null {
+        var news: headers::Headers = headers::Headers.new()
+        news->add("Cache-Control", "max-age=50")
+        news->add("Content-Length", "0")
+        news->add("ETag", "\"2\"")
+        news->add("Link", "</a>")
+        news->add("Link", "</b>")
+        c->renew(place, news, 200.0, 200.0)
+        testing::expect(!c.headers(place).has("content-length"))
+        testing::expect(c.headers(place).get("etag") == "\"1\"")
+        testing::expect(c.headers(place).get("link") == "</a>, </b>")
+    }
+    testing::expect(c->look(a, 249.0) == "fresh")
+    for i in 1..<10 {
+        c->keep(ask("https://a.test/${i}", ""), "max-age=10", "", 100)
+    }
+    c->look(a, 201.0)
+    c->keep(ask("https://a.test/10", ""), "max-age=10", "", 100)
+    testing::expect(c.len() == 10 && c->look(a, 201.0) == "fresh")
+    testing::expect(c->look(ask("https://a.test/1", ""), 101.0) == "missing")
+    c->keep(ask("https://a.test/big", ""), "max-age=10", "", 126)
+    testing::expect(c->look(ask("https://a.test/big", ""), 101.0) == "missing")
+}

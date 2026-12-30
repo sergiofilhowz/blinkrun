@@ -1,0 +1,32 @@
+1 [String(scheduler), scheduler === scheduler, Object.getOwnPropertyName	[object Array][\"[object Scheduler]\",true,\"constructor,postTask,yield\",\"constructor,setPriority\",\"constructor,onprioritychange,priority\",\"any,length,name,prototype\",\"constructor,previousPriority\",1,0]
+2 new Scheduler())	THROWS TypeError: Failed to construct 'Scheduler': Illegal constructor
+3 new TaskSignal())	THROWS TypeError: Failed to construct 'TaskSignal': Illegal constructor
+4 scheduler.postTask())	THROWS TypeError: Failed to execute 'postTask' on 'Scheduler': 1 argument required, but only 0 present.
+5 scheduler.postTask(1))	THROWS TypeError: Failed to execute 'postTask' on 'Scheduler': parameter 1 is not of type 'Function'.
+6 await scheduler.postTask(() => 5))	5
+7 await scheduler.postTask(async () => 6))	6
+8 await scheduler.postTask(() => { throw new RangeError('mine') }))	THROWS RangeError: mine
+9 await scheduler.postTask(() => 1, { priority: 'x' }))	THROWS TypeError: Failed to execute 'postTask' on 'Scheduler': Failed to read the 'priority' property from 'SchedulerPostTaskOptions': The provided value 'x' is not a valid enum value of type TaskPriority.
+10 await scheduler.postTask(() => 1, { delay: -1 }))	THROWS TypeError: Failed to execute 'postTask' on 'Scheduler': Failed to read the 'delay' property from 'SchedulerPostTaskOptions': Value is outside the 'unsigned long long' value range.
+11 await scheduler.postTask(() => 1, { signal: 1 }))	THROWS TypeError: Failed to execute 'postTask' on 'Scheduler': Failed to read the 'signal' property from 'SchedulerPostTaskOptions': Failed to convert value to 'AbortSignal'.
+12 await scheduler.postTask(() => 1, { signal: AbortSignal.abort() }))	THROWS DOM AbortError: signal is aborted without reason
+13 await scheduler.postTask(() => 1, { signal: AbortSignal.abort('why') }	THROWS \"why\"
+14 { const l = []; await Promise.all(['background', 'user-visible', 'user	[object Array][\"user-blocking2\",\"user-blocking5\",\"user-visible1\",\"user-visible4\",\"background0\",\"background3\"]
+15 { const l = []; const a = scheduler.postTask(() => l.push('late'), { d	[object Array][\"soon\",\"late\"]
+16 { const l = []; const c = new TaskController({ priority: 'background' 	[object Array][\"background\",\"[object TaskController]\",\"[object TaskSignal]\",true,true,\"TaskPriorityChangeEvent\",\"prioritychange\",\"background\",true,false,false,\"user-blocking\",\"controlled\",\"visible\"]
+17 { const l = []; const c = new TaskController(); l.push(c.signal.priori	[object Array][\"user-visible\",\"AbortError: signal is aborted without reason\",true]
+18 new TaskController({ priority: 'x' }))	THROWS TypeError: Failed to construct 'TaskController': Failed to read the 'priority' property from 'TaskControllerInit': The provided value 'x' is not a valid enum value of type TaskPriority.
+19 new TaskController(1))	THROWS TypeError: Failed to construct 'TaskController': The provided value is not of type 'TaskControllerInit'.
+20 { const c = new TaskController(); c.setPriority() }	THROWS TypeError: Failed to execute 'setPriority' on 'TaskController': 1 argument required, but only 0 present.
+21 { const c = new TaskController(); c.setPriority('x') }	THROWS TypeError: Failed to execute 'setPriority' on 'TaskController': The provided value 'x' is not a valid enum value of type TaskPriority.
+22 { const c = new TaskController(); c.signal.onprioritychange = () => c.	undefined
+23 { const l = []; scheduler.postTask(async () => { l.push('a1'); await s	[object Array][\"a1\",\"a2\",\"b\",\"c\"]
+24 { const l = []; scheduler.postTask(async () => { l.push('a1'); await s	[object Array][\"v\",\"a1\",\"a2\",\"b\",\"c\"]
+25 { const l = []; setTimeout(() => l.push('timer')); await scheduler.yie	[object Array][\"yielded\",\"timer\"]
+26 { const c = new TaskController({ priority: 'background' }); const s = 	[object Array][\"[object TaskSignal]\",\"user-blocking\",\"background\",\"changed user-visible\",true,\"x\",false]
+27 TaskSignal.any())	THROWS TypeError: Failed to execute 'any' on 'TaskSignal': 1 argument required, but only 0 present.
+28 TaskSignal.any([1]))	THROWS TypeError: Failed to execute 'any' on 'TaskSignal': Failed to convert value to 'AbortSignal'.
+29 { const e = new TaskPriorityChangeEvent('t', { previousPriority: 'back	[object Array][\"t\",\"background\",false]
+30 new TaskPriorityChangeEvent('t'))	THROWS TypeError: Failed to construct 'TaskPriorityChangeEvent': 2 arguments required, but only 1 present.
+31 new TaskPriorityChangeEvent('t', {}))	THROWS TypeError: Failed to construct 'TaskPriorityChangeEvent': Failed to read the 'previousPriority' property from 'TaskPriorityChangeEventInit': Required member is undefined.
+32 { const l = []; setTimeout(() => l.push('t1')); scheduler.postTask(() 	[object Array][\"blocking\",\"visible\",\"background\"]

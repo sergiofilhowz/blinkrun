@@ -1,0 +1,508 @@
+// How FreeType's autohinter fits ideographs, and every glyph that belongs to no script it knows:
+// boxes, arrows, stars. Stems move as little as it takes for one of their sides to lie on whole px,
+// sideways too.
+
+import gfx::sfnt
+import std::math
+
+// How far a stem may be off whole px, and how far it may move, when widths stay as they are.
+const LEVEL_GAP: i32 = 9
+const UPRIGHT_GAP: i32 = 15
+const FARTHEST: i32 = 14
+
+// Moves the points of a glyph in font units to where they belong at `scale`.
+fn (h: mut Hints)->fit_ideograph(
+    r: Ruler,
+    units: i32,
+    scale: i64,
+    mode: Mode,
+    points: mut sfnt::GlyphPoints,
+) {
+    h.heights->clear()
+    for k in r.heights {
+        h.heights->push(k.fit_square(scale))
+    }
+    h->load(points, units, scale, scale)
+    for axis in [_]Axis([Axis.Across, Axis.Down]) {
+        let stems: Stems
+        if axis == Axis.Across {
+            stems = r.across.clone()
+        } else {
+            stems = r.down.clone()
+        }
+        h->find_segments(axis, units)
+        h->pair_segments(axis, units, scale)
+        h->gather_edges(axis, scale, stems.standard / 5)
+        if axis == Axis.Down {
+            h->find_square_heights(r, scale, units)
+        }
+        let light: bool = mode == Mode.Light
+        h->fit_stems(axis, light, stems.widths.len() > 0)
+        h->start_moving(axis)
+        for s in h.segments {
+            if s.edge == NOBODY {
+                continue
+            }
+            let edge: Edge = h.edges[usize(s.edge)]
+            var at: usize = s.first
+            for {
+                h.nodes[at].u += edge.pos - edge.opos
+                h.nodes[at].touched = true
+                if at == s.last {
+                    break
+                }
+                at = h.nodes[at].next
+            }
+        }
+        h->move_others(axis)
+    }
+    for i, n in h.nodes {
+        points.x[i] = n.x
+        points.y[i] = n.y
+    }
+}
+
+fn (k: Height).fit_square(scale: i64) HeightFit {
+    let distance: i32 = scaled(k.flat - k.round, scale)
+    if math::abs(distance) > 48 {
+        return HeightFit{ active: false, flat: 0, round: 0 }
+    }
+    let flat: i32 = round_px(scaled(k.flat, scale))
+    let apart: i64 = divide(i64(flat), scale) - i64(k.round)
+    var step: i32 = scaled(i32(math::abs(apart)), scale)
+    if step < 32 {
+        step = 0
+    } else {
+        step = round_px(step)
+    }
+    if apart < 0 {
+        step = -step
+    }
+    return HeightFit{ active: true, flat: flat, round: flat - step }
+}
+
+// Finds the two sides of stems: the nearest lines that run beside each other for long enough.
+fn (h: mut Hints)->pair_segments(axis: Axis, units: i32, scale: i64) {
+    let least: i32 = 8 * units / 2048
+    let near: i64 = divide(192, scale)
+    let major: Way = h.major(axis)
+    let count: usize = h.segments.len()
+    for i in 0..<count {
+        if h.segments[i].way != major {
+            continue
+        }
+        for k in 0..<count {
+            let a: Segment = h.segments[i]
+            let b: Segment = h.segments[k]
+            if i == k || a.way != b.way.reverse() || b.pos < a.pos {
+                continue
+            }
+            let distance: i32 = b.pos - a.pos
+            let shared: i32 = math::min(a.high, b.high) - math::max(a.low, b.low)
+            if shared < least {
+                continue
+            }
+            if a.is_better(distance, shared) {
+                h.segments[i].score = distance
+                h.segments[i].shared = shared
+                h.segments[i].link = i32(k)
+            }
+            if b.is_better(distance, shared) {
+                h.segments[k].score = distance
+                h.segments[k].shared = shared
+                h.segments[k].link = i32(i)
+            }
+        }
+    }
+    for i in 0..<count {
+        h->drop_around(i, near)
+    }
+    for i in 0..<count {
+        let link: i32 = h.segments[i].link
+        if link == NOBODY || h.segments[usize(link)].link == i32(i) {
+            continue
+        }
+        let other: Segment = h.segments[usize(link)]
+        h.segments[i].link = NOBODY
+        if i64(other.score) < near || h.segments[i].score < other.score * 4 {
+            h.segments[i].serif = other.link
+        }
+    }
+}
+
+fn (s: Segment).is_better(distance: i32, shared: i32) bool {
+    return distance * 8 < s.score * 9 && (distance * 8 < s.score * 7 || s.shared < shared)
+}
+
+// Of two stems one inside the other only one is a stem: the inner, when it is much longer.
+fn (h: mut Hints)->drop_around(i: usize, near: i64) {
+    let a: Segment = h.segments[i]
+    if a.link == NOBODY {
+        return
+    }
+    let far: Segment = h.segments[usize(a.link)]
+    if far.link != i32(i) || far.pos <= a.pos || i64(a.score) >= near {
+        return
+    }
+    for k in 0..<h.segments.len() {
+        let b: Segment = h.segments[k]
+        if b.pos > a.pos || i == k || b.link == NOBODY {
+            continue
+        }
+        let end: Segment = h.segments[usize(b.link)]
+        if end.link != i32(k) || end.pos < far.pos || (a.pos == b.pos && far.pos == end.pos) {
+            continue
+        }
+        if b.score <= a.score || a.score * 4 <= b.score {
+            continue
+        }
+        if a.shared < b.shared * 3 {
+            h.segments[i].link = NOBODY
+            h.segments[usize(a.link)].link = NOBODY
+            return
+        }
+        for s in mut h.segments {
+            if s.link == i32(k) {
+                s.link = NOBODY
+                s.serif = a.link
+            } else if s.link == b.link {
+                s.link = NOBODY
+                s.serif = i32(i)
+            }
+        }
+    }
+}
+
+fn (h: mut Hints)->gather_edges(axis: Axis, scale: i64, distance: i32) {
+    h.edges->clear()
+    var near: i64 = i64(distance)
+    if scaled(distance, scale) > 16 {
+        near = divide(16, scale)
+    }
+    let major: Way = h.major(axis)
+    for i in 0..<h.segments.len() {
+        let s: Segment = h.segments[i]
+        var found: ?usize = null
+        var best: i64 = 0xFFFF
+        for k, e in h.edges {
+            let off: i64 = i64(math::abs(s.pos - e.fpos))
+            if e.way == s.way && off < near && off < best && !h.is_other_stem(e, s, near) {
+                best = off
+                found = k
+            }
+        }
+        if found != null {
+            h->extend_edge(found, i)
+        } else {
+            h->add_edge(i, scale, false, major)
+        }
+    }
+    h->join_edges()
+}
+
+// Whether the other sides of an edge's stems are too far from that of a segment.
+fn (h: Hints).is_other_stem(e: Edge, s: Segment, near: i64) bool {
+    if s.link == NOBODY {
+        return false
+    }
+    let place: i32 = h.segments[usize(s.link)].pos
+    var at: i32 = e.first
+    for {
+        let one: Segment = h.segments[usize(at)]
+        if one.link != NOBODY && i64(math::abs(place - h.segments[usize(one.link)].pos)) >= near {
+            return true
+        }
+        at = one.next_in_edge
+        if at == e.first {
+            return false
+        }
+    }
+}
+
+fn (h: mut Hints)->find_square_heights(r: Ruler, scale: i64, units: i32) {
+    let farthest: i32 = math::min(scaled(units / 40, scale), 32)
+    for e in mut h.edges {
+        var nearest: i32 = farthest
+        for i, k in r.heights {
+            if !h.heights[i].active || ((k.flags & TOP) != 0) == (e.way == h.major_down) {
+                continue
+            }
+            var place: i32 = k.flat
+            var id: i32 = i32(i) * 2
+            if math::abs(e.fpos - k.flat) > math::abs(e.fpos - k.round) {
+                place = k.round
+                id += 1
+            }
+            let distance: i32 = scaled(math::abs(e.fpos - place), scale)
+            if distance < nearest {
+                nearest = distance
+                e.height = id
+            }
+        }
+    }
+}
+
+fn stem_width(width: i32, light: bool, measured: bool) i32 {
+    if light {
+        return width
+    }
+    var size: i32 = math::abs(width)
+    // FreeType means to compare with the usual width of stems, but has not scaled it: it is 0.
+    if measured && size < 40 {
+        size = 48
+    } else if size < 54 {
+        size += (54 - size) / 2
+    } else if size < 192 {
+        let part: i32 = size & 63
+        size -= part
+        if part < 10 {
+            size += part
+        } else if part < 22 {
+            size += 10
+        } else if part < 42 {
+            size += part
+        } else if part < 54 {
+            size += 54
+        } else {
+            size += part
+        }
+    }
+    if width < 0 {
+        return -size
+    }
+    return size
+}
+
+// How far a stem moves so that one side of it lies on whole px.
+fn stem_shift(low: i32, width: i32, threshold: i32) i32 {
+    let high: i32 = low + width
+    let low_over: i32 = low & 63
+    let high_over: i32 = high & 63
+    let low_under: i32 = 64 - low_over
+    let high_under: i32 = 64 - high_over
+    if low_over == 0 || high_over == 0 {
+        return 0
+    }
+    if width <= threshold {
+        if high_over >= width {
+            return 0
+        }
+        if low_under <= high_over {
+            return low_under
+        }
+        return -high_over
+    }
+    if (
+        threshold < 64
+        && (
+            low_over >= threshold
+            || low_under >= threshold
+            || high_over >= threshold
+            || high_under >= threshold
+        )
+    ) {
+        return 0
+    }
+    var offset: i32 = width & 63
+    if offset < 32 {
+        if low_under <= offset || high_over <= offset {
+            return 0
+        }
+    } else {
+        offset = 64 - threshold
+    }
+    let low_down: i32 = threshold - low_under
+    var low_up: i32 = low_under - offset
+    var high_up: i32 = threshold - high_over
+    let high_down: i32 = high_over - offset
+    if low_down <= low_up {
+        low_up = -low_down
+    }
+    if high_down <= high_up {
+        high_up = -high_down
+    }
+    if math::abs(low_up) <= math::abs(high_up) {
+        return low_up
+    }
+    return high_up
+}
+
+fn (h: mut Hints)->place_stem(
+    e: usize,
+    k: usize,
+    moved: i32,
+    axis: Axis,
+    light: bool,
+    measured: bool,
+) i32 {
+    let a: Edge = h.edges[e]
+    let b: Edge = h.edges[k]
+    var threshold: i32 = 64
+    if light {
+        var gap: i32 = UPRIGHT_GAP
+        if axis == Axis.Down {
+            gap = LEVEL_GAP
+        }
+        if !a.round || !b.round {
+            gap /= 3
+        }
+        threshold -= gap
+    }
+    let width: i32 = stem_width(b.opos - a.opos, light, measured)
+    var low: i32 = (a.opos + b.opos) / 2 + moved - width / 2
+    var shift: i32 = stem_shift(low, width, threshold)
+    if light {
+        shift = math::clamp(shift, -FARTHEST, FARTHEST)
+    }
+    low += shift
+    if a.opos < b.opos {
+        h.edges[e].pos = low
+        h.edges[k].pos = low + width
+    } else {
+        h.edges[e].pos = low + width
+        h.edges[k].pos = low
+    }
+    return shift
+}
+
+fn (h: mut Hints)->place_other_side(base: usize, stem: usize, light: bool, measured: bool) {
+    let width: i32 = h.edges[stem].opos - h.edges[base].opos
+    h.edges[stem].pos = h.edges[base].pos + stem_width(width, light, measured)
+}
+
+fn (h: mut Hints)->fit_stems(axis: Axis, light: bool, measured: bool) {
+    let count: usize = h.edges.len()
+    var anchored: bool = false
+    for e in 0..<count {
+        if h.edges[e].done {
+            continue
+        }
+        var base: i32 = i32(e)
+        var other: i32 = h.edges[e].link
+        if h.edges[e].height == NOBODY {
+            if other == NOBODY || h.edges[usize(other)].height == NOBODY {
+                continue
+            }
+            base = other
+            other = i32(e)
+        }
+        h.edges[usize(base)].pos = h.height_place(h.edges[usize(base)].height)
+        h.edges[usize(base)].done = true
+        if other != NOBODY && h.edges[usize(other)].height == NOBODY {
+            h->place_other_side(usize(base), usize(other), light, measured)
+            h.edges[usize(other)].done = true
+        }
+        anchored = true
+    }
+    var skipped: bool = false
+    var last_stem: ?i32 = null
+    var moved: i32 = 0
+    for e in 0..<count {
+        if h.edges[e].done {
+            continue
+        }
+        if h.edges[e].link == NOBODY {
+            skipped = true
+            continue
+        }
+        let k: usize = usize(h.edges[e].link)
+        if (
+            last_stem != null
+            && (h.edges[e].pos < last_stem + 64 || h.edges[k].pos < last_stem + 64)
+        ) {
+            skipped = true
+            continue
+        }
+        if h.edges[k].height != NOBODY || k < e {
+            h->place_other_side(k, e, light, measured)
+            h.edges[e].done = true
+            if h.edges[k].height == NOBODY {
+                last_stem = h.edges[e].pos
+            }
+            continue
+        }
+        if axis == Axis.Across && !anchored {
+            moved = h->place_stem(e, k, 0, axis, light, measured)
+        } else {
+            h->place_stem(e, k, moved, axis, light, measured)
+        }
+        anchored = true
+        h.edges[e].done = true
+        h.edges[k].done = true
+        last_stem = h.edges[k].pos
+    }
+    if axis == Axis.Across {
+        h->even_ideograph()
+    }
+    if skipped {
+        h->place_rest()
+    }
+}
+
+// Three upright stems keep equal distances.
+fn (h: mut Hints)->even_ideograph() {
+    let count: usize = h.edges.len()
+    if count != 6 && count != 12 {
+        return
+    }
+    let first: usize
+    let step: usize
+    if count == 12 {
+        first = 1
+        step = 4
+    } else {
+        first = 0
+        step = 2
+    }
+    for i in 0..<3 {
+        let at: usize = first + i * step
+        if h.edges[at].link != i32(at) + 1 {
+            return
+        }
+    }
+    h->even_stems()
+}
+
+fn (h: mut Hints)->place_rest() {
+    let count: usize = h.edges.len()
+    for e in 0..<count {
+        let serif: i32 = h.edges[e].serif
+        if !h.edges[e].done && serif != NOBODY {
+            h->follow(usize(serif), e)
+            h.edges[e].done = true
+        }
+    }
+    for e in 0..<count {
+        if h.edges[e].done {
+            continue
+        }
+        let before: ?usize = h.done_before(e)
+        let next: ?usize = h.done_after(e)
+        if before == null && next == null {
+            continue
+        }
+        if before == null {
+            h->follow(next ?? 0, e)
+        } else if next == null {
+            h->follow(before, e)
+        } else {
+            let a: Edge = h.edges[before]
+            let b: Edge = h.edges[next]
+            if a.fpos == b.fpos {
+                h.edges[e].pos = a.pos
+            } else {
+                let part: i64 = multiply_divide(
+                    i64(h.edges[e].fpos - a.fpos),
+                    i64(b.pos - a.pos),
+                    i64(b.fpos - a.fpos),
+                )
+                h.edges[e].pos = a.pos + i32(part)
+            }
+        }
+    }
+}
+
+// Keeps the distance to an edge that is in place.
+fn (h: mut Hints)->follow(base: usize, e: usize) {
+    h.edges[e].pos = h.edges[base].pos + h.edges[e].opos - h.edges[base].opos
+}

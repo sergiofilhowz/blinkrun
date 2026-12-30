@@ -1,0 +1,195 @@
+import play::os
+import std
+import std::net
+import std::testing
+
+test "messages come whole, however they are cut" {
+    var stream = List<u8>.new()
+    for size in [_]usize([0, 1, 5, 300, 70_000]) {
+        stream->append(frame(List<u8>.filled(size, 'm')))
+    }
+    for step in [_]usize([1, 3, 4096, 100_000]) {
+        var frames = Frames.new()
+        var sizes = List<usize>.new()
+        for piece in stream.chunks(step) {
+            frames->push(piece)
+            for let message = frames->next() {
+                sizes->push(message.len())
+            }
+        }
+        testing::expect(sizes == [_]usize([0, 1, 5, 300, 70_000]))
+    }
+}
+
+struct Told {
+    text: String,
+    // How often it was written, connected, ended, closed.
+    ended: bool,
+    failed: String,
+}
+
+// Plays the loop for one client socket: puts `text` once it is connected, and ends.
+fn (post: Post).use_socket(port: u16, text: String, io: std::Io) Told {
+    let inbox: Inbox = Inbox.new()
+    var told = Told{ text: "", ended: false, failed: "" }
+    post.open(7)
+    let plan = SocketPlan{ id: 7, host: "localhost", port: port, tls: null }
+    taskgroup (io) {
+        spawn post.run_socket(own plan, std::Stop.new(), inbox, io)
+        var open: bool = true
+        for open {
+            for event in inbox.take(null, io) {
+                match event {
+                    Event.Socket => {
+                        match event.event {
+                            SocketEvent.Connected => {
+                                post.put(7, text.bytes())
+                                post.finish(7)
+                            }
+                            SocketEvent.Data => {
+                                told.text->append(String.from(event.event.bytes.clone()))
+                            }
+                            SocketEvent.Ended => told.ended = true
+                            SocketEvent.Failed => told.failed = event.event.code.clone()
+                            SocketEvent.Closed => open = false
+                            _ => {}
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    return told
+}
+
+// Answers each connection with what it says, between brackets.
+fn (post: Post).shout(ready: own std::Sender<u16>, stop: std::Stop, io: std::Io) {
+    let inbox: Inbox = Inbox.new()
+    let io_run: std::Io = io.until(stop)
+    let cpu: std::Cpu = io.cpu()
+    var next: u32 = 100
+    taskgroup (io_run) {
+        let opened: ?net::Listener = open_port(1, "127.0.0.1", 0, inbox, io_run)
+        if opened != null {
+            let open = std::Channel<bool>.new(1)
+            spawn listen(1, own opened, null, std::Stop.new(), own open.sender, inbox, io_run)
+        }
+        for !io_run.cancelled() {
+            var events: List<Event> = inbox.take(null, io_run)
+            for let event = events->pop_first() {
+                match event {
+                    Event.Listening => {
+                        if ready.send(event.port, cpu).error != null {}
+                    }
+                    Event.Accepted => {
+                        next += 1
+                        post.open(next)
+                        spawn post.run_accepted(
+                            next,
+                            own event.connection,
+                            std::Stop.new(),
+                            inbox,
+                            io_run,
+                        )
+                    }
+                    Event.Socket => {
+                        match event.event {
+                            SocketEvent.Data => {
+                                post.put(event.id, "<")
+                                post.put(event.id, event.event.bytes)
+                                post.put(event.id, ">")
+                            }
+                            SocketEvent.Ended => post.finish(event.id)
+                            _ => {}
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
+test "sockets" (io: std::Io) {
+    let post: Post = Post.new()
+    let theirs: Post = Post.new()
+    let ready = std::Channel<u16>.new(1)
+    let stop = std::Stop.new()
+    taskgroup (io) {
+        spawn theirs.shout(own ready.sender, stop, io)
+        let heard: ?u16 = ready.receiver.receive(io)
+        let port: u16 = heard ?? 0
+        let told: Told = post.use_socket(port, "hello", io)
+        testing::expect(told.text == "<hello>" && told.ended && told.failed == "")
+        let refused: Told = post.use_socket(1, "hello", io)
+        testing::expect(refused.failed == "ECONNREFUSED")
+        stop.request()
+    }
+}
+
+struct Heard {
+    output: String,
+    errors: String,
+    code: i32,
+    ended: u32,
+}
+
+fn (post: Post).run_child(program: os::Program, input: String, io: std::Io) Heard!os::OsError {
+    let started: os::Started = try program.start(false)
+    let inbox: Inbox = Inbox.new()
+    var heard = Heard{ output: "", errors: "", code: -1, ended: 0 }
+    post.open(3)
+    post.put(3, input.bytes())
+    post.finish(3)
+    taskgroup (io) {
+        spawn read_output(3, started.stdout, 1, inbox, io)
+        spawn read_output(3, started.stderr, 2, inbox, io)
+        spawn post.write_input(3, started.stdin, inbox, io)
+        spawn await_exit(3, started.pid, inbox)
+        for heard.ended < 3 {
+            for event in inbox.take(null, io) {
+                match event {
+                    Event.Process => {
+                        match event.event {
+                            ProcessEvent.Output => {
+                                if event.event.fd == 1 {
+                                    heard.output->append(String.from(event.event.bytes.clone()))
+                                } else {
+                                    heard.errors->append(String.from(event.event.bytes.clone()))
+                                }
+                            }
+                            ProcessEvent.Exited => {
+                                heard.code = event.event.code
+                                heard.ended += 1
+                            }
+                            ProcessEvent.OutputEnded => heard.ended += 1
+                            _ => {}
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    return heard
+}
+
+test "children" (io: std::Io) {
+    let post: Post = Post.new()
+    var arguments = List<String>.new()
+    arguments->append(["sh", "-c", "tr a-z A-Z; echo oops >&2; exit 4"])
+    var environment = List<String>.new()
+    environment->push("PATH=/usr/bin:/bin")
+    let program = os::Program{
+        file: "sh",
+        arguments: own arguments,
+        environment: own environment,
+        directory: null,
+        stdin: os::Channel.Pipe,
+        stdout: os::Channel.Pipe,
+        stderr: os::Channel.Pipe,
+    }
+    let heard: Heard = try post.run_child(program, "quiet", io)
+    testing::expect(heard.output == "QUIET" && heard.errors == "oops\n" && heard.code == 4)
+}

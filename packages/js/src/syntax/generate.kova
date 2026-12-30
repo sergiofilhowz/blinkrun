@@ -1,0 +1,1243 @@
+import std
+
+// From the tree to instructions. The functions are done one after the other, in the order of their
+// numbers: a function around another one always comes first.
+//
+// Registers of a function: 0 the function object, 1 `this`, then the parameters, then its variables
+// and temporary values as a stack: `top` is the first free one. A variable that functions within
+// use lives in the cell of its scope instead.
+
+struct Generator {
+    p: Parser,
+    code: List<u64>,
+    // Two words each: from | to << 32, handler | register << 32, all from the function's start.
+    handlers: List<u64>,
+    // Pairs of numbers: how far on in the code, how far on in the source.
+    positions: List<u8>,
+    records: List<u64>,
+    // The names that the code uses, by their numbers there.
+    strings: List<u32>,
+    // What the scopes that `eval` or `with` can see hold, one table after the other.
+    tables: List<u64>,
+    table_starts: List<u32>,
+    // The strings of tagged templates, likewise.
+    templates: List<u64>,
+    template_starts: List<u32>,
+    f: u32,
+    function: Function,
+    strict: bool,
+    // The first instruction of the function.
+    first: u32,
+    // How many scopes with cells there are around it.
+    depth: u32,
+    top: u32,
+    registers: u32,
+    // The register with the cell of the innermost scope, 0 for the function's own.
+    scope_register: u32,
+    // The register with the state of a generator or an async function.
+    state: u32,
+    // The register that keeps the value of a script's last statement, or 0.
+    completion: u32,
+    // A module's code after its functions are there.
+    body_entry: u32,
+    // Where each label lies, by its number.
+    labels: List<u32>,
+    patches: List<Patch>,
+    covers: List<Cover>,
+    blocks: List<Block>,
+    // The register of what the innermost `using` disposes of, and those around it.
+    resources: u32,
+    outer_resources: List<u32>,
+    // Labels of optional chains: where a missing link leads.
+    chains: List<u32>,
+    marked_at: u32,
+    marked_position: u32,
+    // What an error of V8 names when it is of a name that is called, or of the first instruction of
+    // a statement: the place of what came last, and where in the code a statement began.
+    latest: u32,
+    begun_at: u32,
+}
+
+// A jump of the instruction `at` whose distance waits for its label, in one half of `word`.
+struct Patch {
+    at: u32,
+    label: u32,
+    word: u32,
+    high: bool,
+}
+
+// A stretch of code whose exceptions go to a handler.
+struct Cover {
+    label: u32,
+    register: u32,
+    // Where it began, NO_PLACE while it is suspended.
+    from: u32,
+}
+
+const BLOCK_TARGET: u8 = 0
+
+const BLOCK_ITERATOR: u8 = 1
+
+const BLOCK_ASYNC_ITERATOR: u8 = 2
+
+const BLOCK_FINALLY: u8 = 3
+
+// What `break`, `continue` and `return` pass on their way out.
+struct Block {
+    kind: u8,
+    // Of a target.
+    node: u32,
+    break_label: u32,
+    continue_label: u32,
+    // Of the others: the cover that begins with it, and its registers: an iterator, or how the
+    // `finally` was reached and with what value.
+    cover: usize,
+    register: u32,
+    label: u32,
+    exits: List<Exit>,
+}
+
+const EXIT_BREAK: u8 = 0
+
+const EXIT_CONTINUE: u8 = 1
+
+const EXIT_RETURN: u8 = 2
+
+struct Exit implements std::Equality {
+    kind: u8,
+    node: u32,
+}
+
+// What a scope gives back when it ends.
+struct Mark {
+    top: u32,
+    scope_register: u32,
+}
+
+const CONST_UNDEFINED: u32 = 0
+
+const CONST_NULL: u32 = 1
+
+const CONST_FALSE: u32 = 2
+
+const CONST_TRUE: u32 = 3
+
+const CONST_HOLE: u32 = 4
+
+// No resources of `using` yet: nothing that JavaScript could have.
+const CONST_RESOURCES: u32 = 5
+
+fn instruction(op: u8, x: u32, a: u32, b: u32, c: u32) u64 {
+    return u64(op) | (u64(x) << 8) | (u64(a) << 16) | (u64(b) << 32) | (u64(c) << 48)
+}
+
+fn wide_instruction(op: u8, x: u32, a: u32, i: u32) u64 {
+    return u64(op) | (u64(x) << 8) | (u64(a) << 16) | (u64(i) << 32)
+}
+
+// Compiles a source text: see `jsvm::compile`.
+pub fn compile(source: String, url: String, options: Options) Code!SyntaxError {
+    var p: Parser = Parser.new(source, options.typescript, options.kind == Kind.Module)
+    if !options.binds_name {
+        p.nameless_in = 1 + u32(options.kind == Kind.Function)
+    }
+    p.first_line = options.first_line
+    p->parse_program(options.kind, options.parameters)
+    if p.failed {
+        return p.syntax_error()
+    }
+    return try (own p).generate(url, options)
+}
+
+fn (p: own Parser).generate(url: String, options: Options) Code!SyntaxError {
+    let none = Function{
+        flags: 0,
+        name: NO_NAME,
+        length: 0,
+        scope: 0,
+        body_scope: 0,
+        parameters: 0,
+        body: 0,
+        start: 0,
+        end: 0,
+        properties: 0,
+        class: 0,
+    }
+    var code = List<u64>.new()
+    code->reserve(p.nodes.len())
+    var g = Generator{
+        p: own p,
+        code: own code,
+        handlers: List<u64>.new(),
+        positions: List<u8>.new(),
+        records: List<u64>.new(),
+        strings: List<u32>.new(),
+        tables: List<u64>.new(),
+        table_starts: List<u32>.new(),
+        templates: List<u64>.new(),
+        template_starts: List<u32>.new(),
+        f: 0,
+        function: none,
+        strict: false,
+        first: 0,
+        depth: 0,
+        top: 0,
+        registers: 0,
+        scope_register: 0,
+        state: 0,
+        completion: 0,
+        body_entry: 0,
+        labels: List<u32>.new(),
+        patches: List<Patch>.new(),
+        covers: List<Cover>.new(),
+        blocks: List<Block>.new(),
+        resources: 0,
+        outer_resources: List<u32>.new(),
+        chains: List<u32>.new(),
+        marked_at: 0,
+        marked_position: 0,
+        latest: 0,
+        begun_at: NO_PLACE,
+    }
+    g->lay_out_scopes()
+    for f in 0..<g.p.functions.len() {
+        g->function_code(u32(f))
+        if g.p.failed {
+            return g.p.syntax_error()
+        }
+    }
+    return try g->image(url, options)
+}
+
+// Gives every variable that lives in a cell its place there.
+fn (g: mut Generator)->lay_out_scopes() {
+    for f in g.p.functions.clone() {
+        if (f.flags & (FN_SIGNATURE | FN_FIELDS | FN_DEFAULT)) == 0 {
+            g->share_arguments(f)
+        }
+    }
+    for s in 0..<g.p.scopes.len() {
+        let scope: Scope = g.p.scopes[s]
+        let depth: u32
+        if s == 0 {
+            depth = 0
+        } else {
+            depth = g.p.scopes[usize(scope.parent)].depth
+        }
+        if scope.kind == SCOPE_SCRIPT {
+            g.p.scopes[s].depth = depth
+            continue
+        }
+        var cells: u32 = 0
+        if scope.kind == SCOPE_WITH {
+            cells = 1
+        }
+        // The variables that must be ready before they are read come first.
+        for first in [true, false] {
+            var next: u32 = scope.first
+            for next != 0 {
+                let i = usize(next - 1)
+                let v: Variable = g.p.variables[i]
+                next = v.next
+                var flags: u16 = v.flags
+                if scope.kind == SCOPE_MODULE {
+                    if v.kind == VAR_FUNCTION {
+                        flags |= VF_CAPTURED
+                    }
+                    if is_lexical(v.kind) && v.kind != VAR_IMPORT && (flags & VF_EXPORTED) != 0 {
+                        flags |= VF_CHECKED
+                    }
+                    g.p.variables[i].flags = flags
+                }
+                if (flags & VF_CAPTURED) != 0 && ((flags & VF_CHECKED) != 0) == first {
+                    g.p.variables[i].slot = cells
+                    cells += 1
+                }
+            }
+            if first {
+                g.p.scopes[s].holes = cells
+            }
+        }
+        if (scope.flags & SF_GROWS) != 0 && scope.kind != SCOPE_EVAL {
+            cells += 1
+        }
+        if cells > 60000 {
+            g.p->fail(scope.start, "Too many variables declared (only 4194303 allowed)")
+        }
+        g.p.scopes[s].cells = cells
+        g.p.scopes[s].depth = depth + u32(cells != 0 || scope.kind == SCOPE_MODULE)
+    }
+}
+
+// In sloppy functions with plain parameters, `arguments` and the parameters are the same places.
+fn (g: mut Generator)->share_arguments(f: Function) {
+    if (f.flags & (FN_STRICT | FN_ARROW)) != 0 || (f.flags & FN_SIMPLE) == 0 {
+        return
+    }
+    var next: u32 = g.p.scopes[usize(f.scope)].first
+    var arguments_flags: u16 = 0
+    // The code of an `eval` may do anything to both.
+    var assigned: bool = (f.flags & FN_EVAL) != 0
+    for next != 0 {
+        let v: Variable = g.p.variables[usize(next - 1)]
+        next = v.next
+        if v.kind == VAR_ARGUMENTS {
+            arguments_flags = v.flags | VF_USED
+        } else if v.kind == VAR_PARAMETER && (v.flags & VF_ASSIGNED) != 0 {
+            assigned = true
+        }
+    }
+    if arguments_flags == 0 || (!assigned && (arguments_flags & VF_ESCAPES) == 0) {
+        return
+    }
+    next = g.p.scopes[usize(f.scope)].first
+    for next != 0 {
+        let i = usize(next - 1)
+        next = g.p.variables[i].next
+        if g.p.variables[i].kind == VAR_PARAMETER {
+            g.p.variables[i].flags |= VF_CAPTURED | VF_SHARED
+        }
+    }
+}
+
+// Emitting.
+
+fn (g: Generator).at() u32 {
+    return u32(g.code.len())
+}
+
+fn (g: mut Generator)->emit(op: u8, x: u32, a: u32, b: u32, c: u32) {
+    g.code->push(instruction(op, x, a, b, c))
+}
+
+fn (g: mut Generator)->emit_wide(op: u8, x: u32, a: u32, i: u32) {
+    g.code->push(wide_instruction(op, x, a, i))
+}
+
+fn (g: mut Generator)->emit_word(w: u64) {
+    g.code->push(w)
+}
+
+// Free registers; they stay taken until `top` goes back.
+fn (g: mut Generator)->take(count: u32) u32 {
+    let r: u32 = g.top
+    g.top += count
+    if g.top > g.registers {
+        g.registers = g.top
+        if g.top > 65000 {
+            g.p->fail(g.function.start, "Too many variables declared (only 4194303 allowed)")
+            g.top = 100
+            return 50
+        }
+    }
+    return r
+}
+
+fn (g: mut Generator)->move(to: u32, from: u32) {
+    if to != from {
+        g->emit(OP_MOV, 0, to, from, 0)
+    }
+}
+
+fn (g: mut Generator)->load_const(to: u32, which: u32) {
+    g->emit(OP_LDC, which, to, 0, 0)
+}
+
+fn (g: mut Generator)->load_int(to: u32, i: u32) {
+    g->emit_wide(OP_LDI, 0, to, i)
+}
+
+// The number of a name in the image.
+fn (g: mut Generator)->string(name: u32) u32 {
+    let known: u32 = g.p.names[usize(name)].output
+    if known != 0 {
+        return known - 1
+    }
+    g.strings->push(name)
+    g.p.names[usize(name)].output = u32(g.strings.len())
+    return u32(g.strings.len() - 1)
+}
+
+fn (g: mut Generator)->load_string(to: u32, name: u32) {
+    let s: u32 = g->string(name)
+    g->emit(OP_LDS, 0, to, 0, 0)
+    g->emit_word(u64(s))
+}
+
+fn (g: mut Generator)->throw_error(kind: u32, message: String) {
+    let name: u32 = g.p->intern_text(message)
+    let s: u32 = g->string(name)
+    g->emit_wide(OP_THROW_ERROR, kind, 0, s)
+}
+
+const ERROR_TYPE: u32 = 0
+
+const ERROR_REFERENCE: u32 = 1
+
+// Notes that what follows belongs to `position` of the source.
+fn (g: mut Generator)->mark(position: u32) {
+    let here: u32 = g.at() - g.first
+    g.latest = position
+    if position == g.marked_position || g.p.failed {
+        return
+    }
+    g->number(here - g.marked_at)
+    let far: i64 = i64(position) - i64(g.marked_position)
+    if far < 0 {
+        g->number(u32(-far) * 2 + 1)
+    } else {
+        g->number(u32(far) * 2)
+    }
+    g.marked_at = here
+    g.marked_position = position
+}
+
+// A statement begins here, or something that V8 takes for one: errors of its first instruction are
+// at its own place.
+fn (g: mut Generator)->begin(position: u32) {
+    g.latest = position
+    g.begun_at = g.at()
+}
+
+// Notes where a name is read, for the instruction that comes next.
+fn (g: mut Generator)->mark_read(position: u32) {
+    if g.begun_at == g.at() {
+        g->mark(g.latest)
+    } else {
+        g->mark(position)
+    }
+}
+
+// Where V8 says that an expression is: at its operator, when it has one.
+fn (g: Generator).place_of(node: u32) u32 {
+    let n: Node = g.p.nodes[usize(node)]
+    match n.kind {
+        E_BINARY, E_LOGICAL, E_ASSIGN, E_MEMBER, E_INDEX, E_PRIVATE => return n.pos
+        _ => return g.p.start_of(node)
+    }
+}
+
+fn (g: mut Generator)->number(n: u32) {
+    var left: u32 = n
+    for left >= 128 {
+        g.positions->push(u8(left & 127) | 128)
+        left >>= 7
+    }
+    g.positions->push(u8(left))
+}
+
+// Labels and jumps.
+
+fn (g: mut Generator)->new_label() u32 {
+    g.labels->push(NO_PLACE)
+    return u32(g.labels.len() - 1)
+}
+
+fn (g: mut Generator)->place(label: u32) {
+    g.labels[usize(label)] = g.at()
+}
+
+// A label here that jumps lead back to: only OP_LOOP may be that, see `Verifier->flow`. It is also
+// where code that doesn't end can be stopped.
+fn (g: mut Generator)->placed_label() u32 {
+    g.labels->push(g.at())
+    g->emit(OP_LOOP, 0, 0, 0, 0)
+    return u32(g.labels.len() - 1)
+}
+
+fn (g: mut Generator)->jump(label: u32) {
+    g->jump_on(OP_JUMP, 0, 0, label)
+}
+
+// An instruction whose high half is the way to `label`.
+fn (g: mut Generator)->jump_on(op: u8, x: u32, a: u32, label: u32) {
+    g.patches->push(Patch{ at: g.at(), label: label, word: g.at(), high: true })
+    g->emit_wide(op, x, a, 0)
+}
+
+// The word behind an instruction that says where it can go on.
+fn (g: mut Generator)->word_to(label: u32) {
+    g.patches->push(Patch{ at: g.at() - 1, label: label, word: g.at(), high: false })
+    g->emit_word(0)
+}
+
+fn (g: mut Generator)->patch_jumps() {
+    for i in 0..<g.patches.len() {
+        let x: Patch = g.patches[i]
+        let goal: u32 = g.labels[usize(x.label)]
+        if goal == NO_PLACE {
+            // A mistake of the generator: the program is refused before it jumps anywhere.
+            g.p->fail(g.function.start, "Internal error: a jump that leads nowhere")
+            break
+        }
+        let way: u32 = u32.wrap(goal -% x.at)
+        if x.high {
+            g.code[usize(x.word)] |= u64(way) << 32
+        } else {
+            g.code[usize(x.word)] |= u64(way)
+        }
+    }
+    g.patches->clear()
+}
+
+// Exceptions between here and `close_cover` go to `label`, with the value in `register`.
+fn (g: mut Generator)->open_cover(label: u32, register: u32) usize {
+    g.covers->push(Cover{ label: label, register: register, from: g.at() })
+    return g.covers.len() - 1
+}
+
+fn (g: mut Generator)->suspend_cover(i: usize) {
+    let c: Cover = g.covers[i]
+    if c.from != NO_PLACE && c.from < g.at() {
+        g.handlers->push(u64(c.from - g.first) | (u64(g.at() - g.first) << 32))
+        g.handlers->push(u64(c.label) | (u64(c.register) << 32))
+    }
+    g.covers[i].from = NO_PLACE
+}
+
+// Leaves the covers from `first` on for some code that they don't guard.
+fn (g: mut Generator)->suspend_covers(first: usize) {
+    for i in (first..<g.covers.len()).reversed() {
+        g->suspend_cover(i)
+    }
+}
+
+fn (g: mut Generator)->resume_covers(first: usize) {
+    for i in first..<g.covers.len() {
+        if g.covers[i].from == NO_PLACE {
+            g.covers[i].from = g.at()
+        }
+    }
+}
+
+fn (g: mut Generator)->close_cover() {
+    g->suspend_cover(g.covers.len() - 1)
+    g.covers->pop()
+}
+
+// Scopes.
+
+fn (g: Generator).marked() Mark {
+    return Mark{ top: g.top, scope_register: g.scope_register }
+}
+
+fn (g: mut Generator)->leave_scope(m: Mark) {
+    g.top = m.top
+    g.scope_register = m.scope_register
+}
+
+// Makes the cell of a scope, when it has one.
+fn (g: mut Generator)->make_cell(s: u32) {
+    let scope: Scope = g.p.scopes[usize(s)]
+    if scope.cells == 0 {
+        return
+    }
+    let r: u32 = g->take(1)
+    let table: u32
+    if (scope.flags & SF_DYNAMIC) != 0 {
+        table = g->names_table(s) + 1
+    } else {
+        table = 0
+    }
+    g->emit(OP_NEW_SCOPE, 0, r, g.scope_register, scope.cells)
+    g->emit_word(u64(scope.holes) | (u64(table) << 32))
+    g.p.scopes[usize(s)].register = r
+    g.scope_register = r
+}
+
+// Kinds of names tables.
+const TABLE_BLOCK: u64 = 0
+
+// The object of a `with` is in the first place.
+const TABLE_WITH: u64 = 1
+
+// `var` of an `eval` within is added here: the object with those variables is in the last place.
+const TABLE_GROWS: u64 = 2
+
+// The `var`s of a function: an `eval` may declare them again.
+const TABLE_FUNCTION: u64 = 3
+
+// Parameters whose expressions call `eval`: it can add variables, but not declare theirs again.
+const TABLE_PARAMETERS: u64 = 4
+
+// The names in a scope for code that looks them up as it runs: how many | kind << 32, then for each
+// its name | place << 32 | flags << 48.
+fn (g: mut Generator)->names_table(s: u32) u32 {
+    let scope: Scope = g.p.scopes[usize(s)]
+    g.table_starts->push(u32(g.tables.len()))
+    let kind: u64
+    if scope.kind == SCOPE_WITH {
+        kind = TABLE_WITH
+    } else if (scope.flags & SF_GROWS) != 0 && scope.kind != SCOPE_EVAL {
+        if scope.kind == SCOPE_FUNCTION && g.p.functions[usize(scope.function)].body_scope != 0 {
+            kind = TABLE_PARAMETERS
+        } else {
+            kind = TABLE_GROWS
+        }
+    } else if (
+        scope.kind == SCOPE_FUNCTION || scope.kind == SCOPE_BODY || scope.kind == SCOPE_FIELD
+    ) {
+        kind = TABLE_FUNCTION
+    } else {
+        kind = TABLE_BLOCK
+    }
+    let head: usize = g.tables.len()
+    g.tables->push(0)
+    var count: u64 = 0
+    var next: u32 = scope.first
+    for next != 0 {
+        let v: Variable = g.p.variables[usize(next - 1)]
+        next = v.next
+        if v.kind == VAR_HIDDEN || (v.flags & VF_CAPTURED) == 0 {
+            continue
+        }
+        var flags: u64 = 0
+        match v.kind {
+            VAR_CONST, VAR_USING, VAR_AWAIT_USING => flags = TABLE_CONST | TABLE_LEXICAL
+            VAR_IMPORT => flags = TABLE_CONST | TABLE_LEXICAL | TABLE_IMPORT
+            VAR_LET, VAR_CLASS => flags = TABLE_LEXICAL
+            VAR_SELF => flags = TABLE_SELF
+            VAR_CATCH => flags = TABLE_CATCH
+            VAR_PRIVATE => flags = TABLE_CONST
+            _ => {}
+        }
+        let name: u32 = g->string(v.name)
+        g.tables->push(u64(name) | (u64(v.slot) << 32) | (flags << 48))
+        count += 1
+    }
+    g.tables[head] = count | (kind << 32)
+    return u32(g.table_starts.len() - 1)
+}
+
+const TABLE_CONST: u64 = 1
+
+const TABLE_LEXICAL: u64 = 2
+
+// The name of a function expression: assignments to it do nothing in sloppy code.
+const TABLE_SELF: u64 = 4
+
+const TABLE_CATCH: u64 = 8
+
+const TABLE_IMPORT: u64 = 16
+
+// Enters a block's scope: its cell, registers for its variables, and its functions.
+fn (g: mut Generator)->enter_scope(s: u32) {
+    g->make_cell(s)
+    g->place_variables(s)
+    g->make_functions(s)
+}
+
+// Registers for the variables of a scope that aren't in its cell.
+fn (g: mut Generator)->place_variables(s: u32) {
+    var next: u32 = g.p.scopes[usize(s)].first
+    for next != 0 {
+        let i = usize(next - 1)
+        let v: Variable = g.p.variables[i]
+        next = v.next
+        if (v.flags & VF_CAPTURED) != 0 || v.kind == VAR_IMPORT {
+            continue
+        }
+        let r: u32 = g->take(1)
+        g.p.variables[i].slot = r
+        if (v.flags & VF_CHECKED) != 0 {
+            g->load_const(r, CONST_HOLE)
+        }
+    }
+}
+
+// The functions declared in a scope are there from its start.
+fn (g: mut Generator)->make_functions(s: u32) {
+    var found = List<u32>.new()
+    var next: u32 = g.p.scopes[usize(s)].functions
+    for next != 0 {
+        found->push(next)
+        next = g.p.nodes[usize(next)].c
+    }
+    for node in found.reversed() {
+        let n: Node = g.p.nodes[usize(node)]
+        let f: u32 = g.p.extra[usize(n.a)]
+        let v: Variable = g.p.variables[usize(n.b - 1)]
+        if g.p.scopes[usize(v.scope)].kind == SCOPE_SCRIPT || g.is_eval_var(v) {
+            let top: u32 = g.top
+            let r: u32 = g->take(1)
+            g->closure(r, f)
+            g->mark(n.pos)
+            g->declare_function(v.name, r)
+            g.top = top
+        } else if (v.flags & VF_CAPTURED) != 0 {
+            let top: u32 = g.top
+            let r: u32 = g->take(1)
+            g->closure(r, f)
+            g->write_variable(n.b - 1, r)
+            g.top = top
+        } else {
+            g->closure(v.slot, f)
+        }
+    }
+}
+
+// A `var` or a function of sloppy eval code: it goes to the scope that `eval` was called in.
+fn (g: Generator).is_eval_var(v: Variable) bool {
+    return (
+        g.p.scopes[usize(v.scope)].kind == SCOPE_EVAL
+        && (v.kind == VAR_VAR || v.kind == VAR_FUNCTION)
+        && (g.p.functions[0].flags & FN_STRICT) == 0
+    )
+}
+
+fn (g: mut Generator)->declare_function(name: u32, r: u32) {
+    let s: u32 = g->string(name)
+    if g.p.direct_eval {
+        g->emit(OP_DECLARE_DYNAMIC, 1, r, 0, 0)
+    } else {
+        g->emit(OP_DEFINE_GLOBAL, u32(g.p.eval), r, 0, 0)
+    }
+    g->emit_word(u64(s))
+}
+
+fn (g: mut Generator)->closure(to: u32, f: u32) {
+    g->emit(OP_CLOSURE, f >> 16, to, g.scope_register, f & 0xFFFF)
+}
+
+// Reads variable `v` into a register.
+fn (g: mut Generator)->read_variable(to: u32, v: u32) {
+    let x: Variable = g.p.variables[usize(v)]
+    let scope: Scope = g.p.scopes[usize(x.scope)]
+    if (x.flags & VF_CAPTURED) == 0 {
+        g->move(to, x.slot)
+    } else if scope.kind == SCOPE_MODULE {
+        if x.kind == VAR_IMPORT {
+            let s: u32 = g->string(x.name)
+            g->emit_wide(OP_GET_IMPORT, 0, to, x.slot)
+            g->emit_word(u64(s))
+        } else {
+            g->emit_wide(OP_GET_UNIT, 0, to, x.slot)
+        }
+    } else if scope.function == g.f {
+        g->emit(OP_GET_SCOPED, 0, to, scope.register, x.slot)
+    } else {
+        g->emit(OP_GET_OUTER, g->steps_to(scope), to, 0, x.slot)
+    }
+}
+
+// Writes variable `v` from a register.
+fn (g: mut Generator)->write_variable(v: u32, from: u32) {
+    let x: Variable = g.p.variables[usize(v)]
+    let scope: Scope = g.p.scopes[usize(x.scope)]
+    if (x.flags & VF_CAPTURED) == 0 {
+        g->move(x.slot, from)
+    } else if scope.kind == SCOPE_MODULE {
+        g->emit_wide(OP_SET_UNIT, 0, from, x.slot)
+    } else if scope.function == g.f {
+        g->emit(OP_SET_SCOPED, 0, from, scope.register, x.slot)
+    } else {
+        g->emit(OP_SET_OUTER, g->steps_to(scope), from, 0, x.slot)
+    }
+}
+
+fn (g: mut Generator)->steps_to(scope: Scope) u32 {
+    let steps: u32 = g.depth - scope.depth
+    if steps > 255 {
+        g.p->fail(g.function.start, "Maximum call stack size exceeded")
+        return 0
+    }
+    return steps
+}
+
+// Functions.
+
+fn (g: mut Generator)->function_code(f: u32) {
+    let function: Function = g.p.functions[usize(f)]
+    g.f = f
+    g.function = function
+    g.strict = (function.flags & FN_STRICT) != 0
+    g.first = g.at()
+    g.state = 0
+    g.completion = 0
+    g.scope_register = 0
+    g.marked_at = 0
+    g.marked_position = function.start
+    g.latest = function.start
+    g.begun_at = NO_PLACE
+    g.labels->clear()
+    g.registers = 0
+    let handlers: usize = g.handlers.len()
+    let positions: usize = g.positions.len()
+    var parameters: u32 = 0
+    if (function.flags & FN_SIGNATURE) != 0 {
+        g->emit(OP_RETURN_UNDEFINED, 0, 0, 0, 0)
+    } else if (function.flags & FN_DEFAULT) != 0 {
+        g.depth = g.p.scopes[usize(function.scope)].depth
+        g.top = 2
+        g->default_constructor(function)
+    } else if (function.flags & FN_FIELDS) != 0 {
+        // One that only has private methods has no scope of its own.
+        g.depth = g.p.scopes[usize(g.p.classes[usize(function.class - 1)].scope)].depth
+        g.top = 2
+        g->fields_code(function)
+    } else if (function.flags & FN_TOP) != 0 {
+        g.depth = g.p.scopes[0].depth
+        g.top = 2
+        g->program_code(function)
+    } else {
+        g.depth = g.p.scopes[usize(g.p.scopes[usize(function.scope)].parent)].depth
+        parameters = g->plain_code(function)
+    }
+    g->patch_jumps()
+    // Handlers were noted with their labels.
+    for i in 0..<((g.handlers.len() - handlers) / 2) {
+        let at: usize = handlers + i * 2 + 1
+        let w: u64 = g.handlers[at]
+        let goal: u32 = g.labels[usize(u32.wrap(w))]
+        if goal == NO_PLACE {
+            g.p->fail(g.function.start, "Internal error: a handler that is nowhere")
+            break
+        }
+        g.handlers[at] = (w & 0xFFFF_FFFF_0000_0000) | u64(goal - g.first)
+    }
+    let name: u32 = g->function_name(function)
+    if g.registers < g.top {
+        g.registers = g.top
+    }
+    let entry: u32
+    if f == 0 {
+        entry = g.body_entry
+    } else {
+        entry = 0
+    }
+    g.records->push(u64(g.first) | (u64(g.at() - g.first) << 32))
+    g.records->push(
+        u64(g.function.flags & 0x7FFF_FFFF) | (u64(g.registers) << 32) | (u64(parameters) << 48),
+    )
+    g.records->push(u64(name) | (u64(function.length) << 32))
+    g.records->push(u64(function.start) | (u64(function.end) << 32))
+    g.records->push(u64(handlers / 2) | (u64((g.handlers.len() - handlers) / 2) << 32))
+    g.records->push(u64(positions) | (u64(g.positions.len() - positions) << 32))
+    g.records->push(u64(entry))
+}
+
+fn (g: mut Generator)->function_name(f: Function) u32 {
+    if f.class != 0 && (f.flags & FN_CLASS) != 0 {
+        let c: Class = g.p.classes[usize(f.class - 1)]
+        if c.name == NO_NAME {
+            return g->string(W_EMPTY)
+        }
+        return g->string(c.name)
+    }
+    if f.name == NO_NAME {
+        return g->string(W_EMPTY)
+    }
+    if (f.flags & (FN_GETTER | FN_SETTER)) != 0 {
+        let word: String
+        if (f.flags & FN_GETTER) != 0 {
+            word = "get "
+        } else {
+            word = "set "
+        }
+        let text: String = g.p.name_text(f.name)
+        let name: u32 = g.p->intern_text("${word}${text}")
+        return g->string(name)
+    }
+    return g->string(f.name)
+}
+
+// The code of a script, a module or an `eval`.
+fn (g: mut Generator)->program_code(function: Function) {
+    let scope: u8 = g.p.scopes[0].kind
+    if scope == SCOPE_MODULE {
+        if (g.p.scopes[0].flags & SF_DYNAMIC) != 0 {
+            g->names_table(0)
+        }
+        // Its cell is there before it runs, and so are its functions: other modules may call them.
+        g->make_functions(0)
+        g->emit(OP_RETURN_UNDEFINED, 0, 0, 0, 0)
+        g.body_entry = g.at() - g.first
+        g->special_variables(0, 0)
+        g->place_variables_but_special(0)
+        if (function.flags & FN_AWAITS) == 0 {
+            // It runs through at once.
+            g.p.functions[0].flags &= ~FN_ASYNC
+            g.function.flags &= ~FN_ASYNC
+        }
+    } else {
+        g.completion = g->take(1)
+        g->load_const(g.completion, CONST_UNDEFINED)
+        if scope == SCOPE_EVAL {
+            g->make_cell(0)
+            g->check_eval_functions()
+            g->declare_eval_variables()
+            g->special_variables(0, 0)
+            g->place_variables_but_special(0)
+        }
+        g->make_functions(0)
+    }
+    g->start_async()
+    g->statements(function.body)
+    g->end_function()
+}
+
+// All the functions of eval code must be possible before the first `var` or function is made.
+fn (g: mut Generator)->check_eval_functions() {
+    var next: u32 = g.p.scopes[0].functions
+    if g.strict || !g.p.direct_eval {
+        return
+    }
+    for next != 0 {
+        let n: Node = g.p.nodes[usize(next)]
+        let name: u32 = g->string(g.p.variables[usize(n.b - 1)].name)
+        g->mark(n.pos)
+        g->emit(OP_DECLARE_DYNAMIC, 2, 0, 0, 0)
+        g->emit_word(u64(name))
+        next = n.c
+    }
+}
+
+// The `var`s of sloppy eval code belong to the code around the call.
+fn (g: mut Generator)->declare_eval_variables() {
+    if g.strict {
+        return
+    }
+    var next: u32 = g.p.scopes[0].first
+    for next != 0 {
+        let v: Variable = g.p.variables[usize(next - 1)]
+        next = v.next
+        if v.kind == VAR_VAR && g.p.direct_eval {
+            let s: u32 = g->string(v.name)
+            g->emit(OP_DECLARE_DYNAMIC, 0, 0, 0, 0)
+            g->emit_word(u64(s))
+        }
+    }
+}
+
+// Runs what the scope of a function has without declaring it into place: `this`, `arguments`.
+fn (g: mut Generator)->special_variables(s: u32, arguments: u32) {
+    var next: u32 = g.p.scopes[usize(s)].first
+    for next != 0 {
+        let i = usize(next - 1)
+        let v: Variable = g.p.variables[i]
+        next = v.next
+        let from: u32
+        match v.kind {
+            VAR_THIS => {
+                if (g.function.flags & FN_DERIVED) != 0 && (v.flags & VF_CAPTURED) != 0 {
+                    // Nobody can read it before `super()`.
+                    if (v.flags & VF_CHECKED) == 0 {
+                        g->write_variable(u32(i), 1)
+                    }
+                    continue
+                }
+                from = 1
+            }
+            VAR_SELF, VAR_CONSTRUCTOR => from = 0
+            VAR_ARGUMENTS => from = arguments
+            VAR_NEW_TARGET => {
+                from = g->take(1)
+                g->emit(OP_NEW_TARGET, 0, from, 0, 0)
+            }
+            _ => continue
+        }
+        if (v.flags & VF_CAPTURED) != 0 {
+            g->write_variable(u32(i), from)
+        } else {
+            g.p.variables[i].slot = from
+        }
+    }
+}
+
+fn is_special(kind: u8) bool {
+    match kind {
+        VAR_THIS, VAR_SELF, VAR_CONSTRUCTOR, VAR_ARGUMENTS, VAR_NEW_TARGET, VAR_IMPORT => {
+            return true
+        }
+        _ => return false
+    }
+}
+
+// Registers for the variables of a function: `var`s are undefined from the start.
+fn (g: mut Generator)->place_variables_but_special(s: u32) {
+    var next: u32 = g.p.scopes[usize(s)].first
+    let from: u32 = g.top
+    var checked = List<u32>.new()
+    for next != 0 {
+        let i = usize(next - 1)
+        let v: Variable = g.p.variables[i]
+        next = v.next
+        if (
+            (v.flags & VF_CAPTURED) != 0
+            || is_special(v.kind)
+            || v.kind == VAR_PARAMETER
+            || (g.is_eval_var(v))
+        ) {
+            continue
+        }
+        let r: u32 = g->take(1)
+        g.p.variables[i].slot = r
+        if (v.flags & VF_CHECKED) != 0 {
+            checked->push(r)
+        }
+    }
+    if g.top - from == 1 {
+        if checked.len() == 0 {
+            g->load_const(from, CONST_UNDEFINED)
+        }
+    } else if g.top > from {
+        g->emit(OP_FILL, CONST_UNDEFINED, from, g.top - from, 0)
+    }
+    for r in checked {
+        g->load_const(r, CONST_HOLE)
+    }
+}
+
+// An ordinary function; gives how many parameters it takes from the caller's registers.
+fn (g: mut Generator)->plain_code(function: Function) u32 {
+    let scope: u32 = function.scope
+    let flags: u32 = function.flags
+    let list: u32 = function.parameters
+    var count: u32 = g.p.extra[usize(list)]
+    if (flags & FN_REST) != 0 {
+        count -= 1
+    }
+    g.top = 2 + count
+    g.registers = g.top
+    // More arguments than parameters lie where the other registers are: they are read first.
+    var arguments_register: u32 = 0
+    var shared: u32 = 0
+    var uses_this: bool = (flags & (FN_THIS | FN_EVAL)) != 0
+    var next: u32 = g.p.scopes[usize(scope)].first
+    for next != 0 {
+        let v: Variable = g.p.variables[usize(next - 1)]
+        next = v.next
+        if v.kind == VAR_ARGUMENTS {
+            arguments_register = g->take(1)
+            g->emit(
+                OP_ARGUMENTS,
+                u32((flags & FN_STRICT) != 0 || (flags & FN_SIMPLE) == 0),
+                arguments_register,
+                0,
+                0,
+            )
+        } else if (v.flags & VF_SHARED) != 0 {
+            shared += 1
+        } else if v.kind == VAR_THIS {
+            uses_this = true
+        }
+    }
+    let rest: u32
+    if (flags & FN_REST) != 0 {
+        rest = g->take(1)
+        g->emit(OP_REST, 0, rest, count, arguments_register)
+    } else {
+        rest = 0
+    }
+    if (flags & (FN_STRICT | FN_ARROW)) == 0 && uses_this {
+        g->emit(OP_THIS, 0, 1, 0, 0)
+    }
+    if (flags & FN_GENERATOR) == 0 {
+        g->start_async()
+    }
+    g->make_cell(scope)
+    g->special_variables(scope, arguments_register)
+    if (flags & (FN_CLASS | FN_DERIVED)) == FN_CLASS {
+        g->run_fields(function)
+    }
+    if (flags & FN_SIMPLE) != 0 {
+        for i in 0..<count {
+            let v: u32 = g.p.nodes[usize(g.p.extra[usize(list + 1 + i)])].b - 1
+            if (g.p.variables[usize(v)].flags & VF_CAPTURED) != 0 {
+                g->write_variable(v, 2 + i)
+            } else {
+                g.p.variables[usize(v)].slot = 2 + i
+            }
+        }
+        if arguments_register != 0 && shared != 0 {
+            let first: u32 = g.p.nodes[usize(g.p.extra[usize(list + 1)])].b - 1
+            g->emit(OP_MAP_ARGUMENTS, 0, arguments_register, g.scope_register, count)
+            g->emit_word(u64(g.p.variables[usize(first)].slot))
+        }
+        g->place_variables_but_special(scope)
+        g->make_functions(scope)
+    } else {
+        g->bind_parameters(function, count, rest)
+    }
+    if (flags & (FN_CLASS | FN_DERIVED)) == FN_CLASS {
+        g->assign_properties(function)
+    }
+    if (flags & FN_GENERATOR) != 0 {
+        g.state = g->take(1)
+        g->emit(OP_START_GENERATOR, 0, g.state, 0, 0)
+    }
+    if (flags & FN_EXPRESSION) != 0 {
+        g->begin(g.p.start_of(g.function.body))
+        let r: u32 = g->operand(function.body, false)
+        g->return_value(r)
+        g->end_async()
+    } else {
+        g->statements(function.body)
+        g->end_function()
+    }
+    return count
+}
+
+// Parameters that are more than names: they take their values one after the other.
+fn (g: mut Generator)->bind_parameters(function: Function, count: u32, rest: u32) {
+    let list: u32 = function.parameters
+    let scope: u32 = function.scope
+    var next: u32 = g.p.scopes[usize(scope)].first
+    // Those that are names stay where the caller put them.
+    for i in 0..<count {
+        let node: u32 = g.p.extra[usize(list + 1 + i)]
+        let named: u32 = g.plain_parameter(node)
+        if named != 0 {
+            g.p.variables[usize(named - 1)].slot = 2 + i
+        }
+    }
+    for next != 0 {
+        let i = usize(next - 1)
+        let v: Variable = g.p.variables[i]
+        next = v.next
+        if v.kind == VAR_PARAMETER && v.slot == 0 && (v.flags & VF_CAPTURED) == 0 {
+            let r: u32 = g->take(1)
+            g.p.variables[i].slot = r
+            if (v.flags & VF_CHECKED) != 0 {
+                g->load_const(r, CONST_HOLE)
+            }
+        }
+    }
+    for i in 0..<count {
+        let node: u32 = g.p.extra[usize(list + 1 + i)]
+        let named: u32 = g.plain_parameter(node)
+        if named == 0 {
+            g->bind(node, 2 + i, 0)
+        } else if g.p.kind(node) == E_DEFAULT {
+            let done: u32 = g->new_label()
+            g->jump_on(OP_JUMP_DEFINED, 0, 2 + i, done)
+            g->value(g.p.nodes[usize(node)].b, 2 + i)
+            g->place(done)
+        }
+    }
+    if rest != 0 {
+        let node: u32 = g.p.extra[usize(list + 1 + count)]
+        g->bind(g.p.nodes[usize(node)].a, rest, 0)
+    }
+    g->place_variables_but_special(scope)
+    if function.body_scope == 0 {
+        g->make_functions(scope)
+        return
+    }
+    // The body's own variables; those named as a parameter begin with its value.
+    let body: u32 = function.body_scope - 1
+    g->make_cell(body)
+    g->place_variables_but_special(body)
+    next = g.p.scopes[usize(body)].first
+    for next != 0 {
+        let v: Variable = g.p.variables[usize(next - 1)]
+        let index: u32 = next - 1
+        next = v.next
+        if v.kind != VAR_VAR {
+            continue
+        }
+        var other: u32 = g.p.scopes[usize(scope)].first
+        for other != 0 {
+            let o: Variable = g.p.variables[usize(other - 1)]
+            if o.name == v.name && (o.kind == VAR_PARAMETER || o.kind == VAR_ARGUMENTS) {
+                let top: u32 = g.top
+                let r: u32 = g->take(1)
+                g->read_variable(r, other - 1)
+                g->write_variable(index, r)
+                g.top = top
+            }
+            other = o.next
+        }
+    }
+    g->make_functions(body)
+}
+
+// The variable + 1 of a parameter that is a name, maybe with a default value, and can stay in the
+// register it comes in; else 0.
+fn (g: Generator).plain_parameter(node: u32) u32 {
+    var n: Node = g.p.nodes[usize(node)]
+    if n.kind == E_DEFAULT {
+        n = g.p.nodes[usize(n.a)]
+    }
+    if n.kind != E_NAME || n.b == 0 {
+        return 0
+    }
+    if (g.p.variables[usize(n.b - 1)].flags & (VF_CAPTURED | VF_CHECKED)) != 0 {
+        return 0
+    }
+    return n.b
+}
+
+// The promise of an async function, which gets whatever is thrown from here on.
+fn (g: mut Generator)->start_async() {
+    if (g.function.flags & FN_ASYNC) == 0 || (g.function.flags & FN_GENERATOR) != 0 {
+        return
+    }
+    g.state = g->take(1)
+    g->emit(OP_START_ASYNC, 0, g.state, 0, 0)
+    let register: u32 = g->take(1)
+    let label: u32 = g->new_label()
+    g->open_cover(label, register)
+}
+
+// Behind the last statement of a function.
+fn (g: mut Generator)->end_function() {
+    let f: u32 = g.function.flags
+    if (f & FN_ASYNC) != 0 && (f & FN_GENERATOR) == 0 {
+        let r: u32 = g->take(1)
+        g->load_const(r, CONST_UNDEFINED)
+        g->emit(OP_END_ASYNC, 0, r, g.state, 0)
+        g->end_async()
+    } else if (f & FN_DERIVED) != 0 {
+        let r: u32 = g->take(1)
+        g->load_const(r, CONST_UNDEFINED)
+        g->return_value(r)
+    } else if g.completion != 0 {
+        g->emit(OP_RETURN, 0, g.completion, 0, 0)
+    } else {
+        g->emit(OP_RETURN_UNDEFINED, 0, 0, 0, 0)
+    }
+}
+
+// Where exceptions of an async function go: its promise is rejected.
+fn (g: mut Generator)->end_async() {
+    let f: u32 = g.function.flags
+    if (f & FN_ASYNC) == 0 || (f & FN_GENERATOR) != 0 {
+        return
+    }
+    let c: Cover = g.covers[0]
+    g->close_cover()
+    g->place(c.label)
+    g->emit(OP_END_ASYNC, 1, c.register, g.state, 0)
+}
+
+// Returns the value of a register, with nothing left to pass on the way.
+fn (g: mut Generator)->return_value(r: u32) {
+    let f: u32 = g.function.flags
+    if (f & FN_ASYNC) != 0 && (f & FN_GENERATOR) == 0 {
+        g->emit(OP_END_ASYNC, 0, r, g.state, 0)
+    } else if (f & FN_DERIVED) != 0 {
+        let top: u32 = g.top
+        let this: u32 = g->take(1)
+        g->load_this_raw(this)
+        g->mark(g.function.end - 1)
+        g->emit(OP_RETURN_NEW, 0, r, this, 0)
+        g.top = top
+    } else {
+        g->emit(OP_RETURN, 0, r, 0, 0)
+    }
+}
+
+// `this` of a constructor as it is, maybe not there yet.
+fn (g: mut Generator)->load_this_raw(to: u32) {
+    var next: u32 = g.p.scopes[usize(g.function.scope)].first
+    for next != 0 {
+        let v: Variable = g.p.variables[usize(next - 1)]
+        if v.kind == VAR_THIS {
+            g->read_variable(to, next - 1)
+            return
+        }
+        next = v.next
+    }
+    g->move(to, 1)
+}

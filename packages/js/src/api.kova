@@ -1,0 +1,31 @@
+// What a realm takes of the memory, in bytes.
+pub struct Memory {
+    // The heap: objects, strings and what the collector freed but did not give back.
+    pub heap: usize,
+    // The instructions of the functions that have run, with their caches.
+    pub code: usize,
+    // What `Code` the realm runs: every realm and clone that runs the same reads one copy.
+    pub shared: usize,
+    pub stack: usize,
+    // The bytes of ArrayBuffers.
+    pub buffers: usize,
+    // The rest: numbers of strings and functions, tables of the engine.
+    pub lists: usize,
+}
+
+pub fn (vm: Vm).memory() Memory {
+    var shared: usize = 0
+    var lists: usize = (vm.atoms.len() * 2 + vm.roots.len() + vm.runs.len()) * 4
+    for u in vm.files {
+        shared += u.code.size()
+        lists += (u.atoms.len() + u.infos.len() + u.templates.len() + u.tables.len()) * 4
+    }
+    return Memory{
+        heap: vm.cells.bytes.len(),
+        code: vm.code.words.len() * 8,
+        shared: shared,
+        stack: vm.stack.words.len() * 8,
+        buffers: vm.buffer_bytes,
+        lists: lists,
+    }
+}

@@ -1,0 +1,20 @@
+begin	 1 50px | Animationq 0.5 50px
+begin and end	 1 50px | Animationq 0.5 50px |  1 50px
+changed under	 1 50px | Animationq 0.5 50px | Animationq 0.5 50px |  0.3 50px
+changed with end	 1 50px | Animationq 0.5 50px |  0.3 50px
+changed with begin	 1 50px | Animationq 0.5 50px
+change then begin	 1 50px | Transitionopacity1>0.3 1 50px | Transitionopacity1>0.3,Animationq 0.5 50px | Transitionopacity1>0.3 1 50px
+swap	 1 50px | Animationq 0.5 50px | Animationo 0.55 50px |  1 50px
+other	 1 50px | Animationq 0.5 50px | Transitionwidth50px>80px,Animationq 0.5 50px | Transitionwidth50px>80px,Animationw 1 50px
+waapi	 1 50px | mationundefined 0.2 50px | mationundefined 0.2 50px |  0.3 50px
+waapi with end	 1 50px | mationundefined 0.2 50px |  0.3 50px
+waapi begins with change	 1 50px | mationundefined 0.2 50px
+waapi add	 1 50px | mationundefined 1 65px | mationundefined 1 115px |  1 100px
+important	 1 50px | Animationq 0.5 50px | Animationq 0.3 50px | Animationq 0.7 50px |  0.7 50px
+paused	 1 50px | Animationq 0.5 50px | Animationq 0.5 50px | Animationq 0.5 50px
+delay grows	 1 50px | Animationq 0.5 50px | Animationq 1 50px | Animationq 0.5 50px
+transition on after	 1 50px | Animationq 0.5 50px | Animationq 0.5 50px | Animationq 0.5 50px |  0.4 50px
+fills	 1 50px | Animationq 0.9 50px | Animationq 0.9 50px |  0.2 50px
+two	 1 50px | Animationq,Animationo 0.55 50px | Animationq 0.5 50px |  1 50px
+neutral	 1 50px | Animationq 0.5 50px | Animationq 0.5 50px | Animationq 0.5 50px
+class	 1 50px |  1 50px | Animationq 0.5 50px |  1 50px

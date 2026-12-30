@@ -1,0 +1,112 @@
+import jsvm
+import play::selector
+import play::syntax
+import web
+
+// `selectors.register`: engines of the test's own, in script. The native engine runs a selector as
+// ever, and notes what it would have to ask such an engine; the page answers, and it runs again,
+// until there is nothing left to ask.
+
+// An engine that is asked for what it found again, or changes the document each time, has no end.
+const MOST_ROUNDS_OF_QUESTIONS: usize = 100
+
+// `contentScript` makes no difference: script of the test has one realm here, the page's.
+pub fn (b: mut Browser)->register_engine(name: String, source: String) {
+    b.compiled.engines->put(name.clone(), "(${source}\n)")
+}
+
+fn (p: Page).first_unknown(wanted: Wanted) ?syntax::SelectorError {
+    for name in wanted.engines {
+        if !p.compiled.engines.contains(name) {
+            return syntax::unknown_engine(name, wanted.text)
+        }
+    }
+    return null
+}
+
+// All matches of a selector without frames, below `root` (0: the document).
+fn (p: mut Page)->all_in(frame: u32, root: u32, text: String) List<u32>!syntax::SelectorError {
+    var found: List<u32> = try p->run_query(frame, root, text)
+    for _ in 0..<MOST_ROUNDS_OF_QUESTIONS {
+        let questions: List<selector::Question> = p->take_questions(frame)
+        if questions.len() == 0 {
+            return found
+        }
+        for it in questions {
+            let nodes: List<u32> = try p->ask_engine(frame, it)
+            let sight: ?mut Sight = mut p.sights->get(frame)
+            if sight != null {
+                sight.engine.answers->push(
+                    selector::Answer{ question: it.clone(), nodes: own nodes },
+                )
+            }
+        }
+        found = try p->run_query(frame, root, text)
+    }
+    return syntax::SelectorError{ message: "Error: ${text} has no end" }
+}
+
+// Without any, the answers have done their work: the next look asks again.
+fn (p: mut Page)->take_questions(frame: u32) List<selector::Question> {
+    let sight: ?mut Sight = mut p.sights->get(frame)
+    if sight == null {
+        return List<selector::Question>.new()
+    }
+    let questions: List<selector::Question> = sight.engine->take_questions()
+    if questions.len() == 0 {
+        sight.engine.answers->clear()
+    }
+    return questions
+}
+
+fn (p: mut Page)->ask_engine(
+    frame: u32,
+    question: selector::Question,
+) List<u32>!syntax::SelectorError {
+    let answer: List<u32>!Failure = p->ask_engine_or_fail(frame, question)
+    if answer.error != null {
+        return syntax::SelectorError{ message: answer.error.message.clone() }
+    }
+    return answer
+}
+
+fn (p: mut Page)->ask_engine_or_fail(frame: u32, question: selector::Question) List<u32>!Failure {
+    let engine: jsvm::Value = try p->engine_in(frame, question.engine)
+    let body: jsvm::Value = p->string_in(frame, question.body)
+    let root: jsvm::Value = p.tab->wrap(frame, question.root)
+    let list: jsvm::Value = try p->ask_helper(frame, "matches", [engine, root, body])
+    var out = List<u32>.new()
+    let count: usize = usize(p->number_field(frame, list, "length"))
+    for i in 0..<count {
+        let element: jsvm::Value = p->field_of(frame, list, "${i}")
+        let tab: ?web::Tab = p.tab.frame_tab(frame)
+        if tab == null {
+            return detached()
+        }
+        let node: u32 = tab.page.node_of(tab.vm, element)
+        // Text and the like may be found on the way, but nothing can be done to it.
+        if node != 0 {
+            out->push(node)
+        }
+    }
+    return out
+}
+
+// Made once in each document.
+fn (p: mut Page)->engine_in(frame: u32, name: String) jsvm::Value!Failure {
+    let key: String = "engine ${name}"
+    let helper: jsvm::Value = try p->helper_in(frame)
+    let known: jsvm::Value = p->field_of(frame, helper, key)
+    if known.is_object() {
+        return known
+    }
+    let source: ?String = p.compiled.engines.get(name).clone()
+    if source == null {
+        return Failure.plain("Unknown engine \"${name}\"")
+    }
+    let code: jsvm::Code = try p->compile_text(source, true)
+    let made: jsvm::Value = try p->run_in(frame, code)
+    let word: jsvm::Value = p->string_in(frame, key)
+    try p->ask_helper(frame, "remember", [word, made])
+    return made
+}

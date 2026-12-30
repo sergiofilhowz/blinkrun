@@ -1,0 +1,11 @@
+<!DOCTYPE html><meta charset="utf-8"><title>The button of a file input in styles of its own</title>
+<style>
+body { margin: 8px; font: 14px Inter } input { display: block; margin-bottom: 10px }
+.g::file-selector-button { background: green; color: white }
+.n::file-selector-button { border: 0; background: transparent; font-weight: 500; color: #1d4ed8 }
+.r::file-selector-button { border: 0; border-radius: 9999px; background: linear-gradient(90deg, #2563eb, #9333ea); color: #fff; padding: 6px 14px; margin-right: 12px }
+.s::file-selector-button { border: 1px solid #94a3b8; border-radius: 6px; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .3) }
+.a::file-selector-button { appearance: none }
+.o::file-selector-button { opacity: .5; outline: 2px solid red }
+</style>
+<input type="file"><input type="file" class="g"><input type="file" class="n"><input type="file" class="r"><input type="file" class="s"><input type="file" class="a"><input type="file" class="o"><input type="file" class="r" disabled>

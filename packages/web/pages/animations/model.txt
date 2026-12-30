@@ -1,0 +1,60 @@
+frames	[[\"offset: null\",\"easing: linear\",\"composite: auto\",\"computedOffset: 0\",\"opacity: 0\",true],[\"offset: null\",\"easing: linear\",\"composite: auto\",\"computedOffset: 1\",\"marginLeft: 5px\",\"opacity: 1\",true]]
+frames2	[[\"offset: null\",\"easing: ease-in\",\"composite: auto\",\"computedOffset: 0\",\"margin: 1px\",\"opacity: 0\",true],[\"offset: 0.3\",\"easing: linear\",\"composite: auto\",\"computedOffset: 0.3\",\"color: red\",true],[\"offset: null\",\"easing: linear\",\"composite: auto\",\"computedOffset: 1\",\"opacity: 1\",true]]
+hyphen	[[\"offset: 0\",\"easing: linear\",\"composite: auto\",\"computedOffset: 0\",\"--x: 1\",\"cssFloat: left\",true],[\"offset: 1\",\"easing: linear\",\"composite: auto\",\"computedOffset: 1\",\"--x: 2\",\"cssFloat: right\",true]]
+invalid value	[[\"offset: null\",\"easing: linear\",\"composite: auto\",\"computedOffset: 0\",\"width: 10px\",true],[\"offset: null\",\"easing: linear\",\"composite: auto\",\"computedOffset: 1\",\"opacity: 1\",true]]
+important	[[\"offset: null\",\"easing: linear\",\"composite: auto\",\"computedOffset: 0\",true],[\"offset: null\",\"easing: linear\",\"composite: auto\",\"computedOffset: 1\",\"opacity: 1\",true]]
+var	[[\"offset: null\",\"easing: linear\",\"composite: auto\",\"computedOffset: 0\",\"margin: var(--b)\",\"width: var(--a)\",true],[\"offset: null\",\"easing: linear\",\"composite: auto\",\"computedOffset: 1\",\"opacity: 1\",true]]
+timing	{\"delay\":5,\"direction\":\"alternate\",\"duration\":100,\"easing\":\"ease-in\",\"endDelay\":0,\"fill\":\"both\",\"iterationStart\":0,\"iterations\":null}
+timing0	{\"delay\":0,\"direction\":\"normal\",\"duration\":\"auto\",\"easing\":\"linear\",\"endDelay\":0,\"fill\":\"auto\",\"iterationStart\":0,\"iterations\":1}
+timing1	{\"delay\":0,\"direction\":\"normal\",\"duration\":\"auto\",\"easing\":\"cubic-bezier(0.5, 0, 1, 1)\",\"endDelay\":0,\"fill\":\"auto\",\"iterationStart\":0,\"iterations\":1}
+steps	steps(2, start)
+linear	linear(0 0%, 0.5 30%, 1 100%)
+ct	{\"delay\":5,\"direction\":\"normal\",\"duration\":100,\"easing\":\"ease-in\",\"endDelay\":0,\"fill\":\"none\",\"iterationStart\":0,\"iterations\":3,\"activeDuration\":300.00000000000006,\"currentIteration\":null,\"endTime\":305.00000000000006,\"localTime\":0,\"progress\":null}
+ctinf	{\"delay\":0,\"direction\":\"normal\",\"duration\":100,\"easing\":\"linear\",\"endDelay\":0,\"fill\":\"none\",\"iterationStart\":0,\"iterations\":null,\"activeDuration\":null,\"currentIteration\":0,\"endTime\":null,\"localTime\":0,\"progress\":0}
+e1	!TypeError: Failed to execute 'animate' on 'Element': parameter 1 is not of type 'object'.
+e2	!TypeError: Failed to execute 'animate' on 'Element': Keyframes must be objects, or null or undefined
+e3	!TypeError: Failed to execute 'animate' on 'Element': Offsets must be null or in the range [0,1].
+e4	!TypeError: Failed to execute 'animate' on 'Element': Offsets must be monotonically non-decreasing.
+e5	!TypeError: Failed to execute 'animate' on 'Element': 'foo' is not a valid value for easing
+e6	!TypeError: Failed to execute 'animate' on 'Element': 'foo' is not a valid value for easing
+e7	!TypeError: Failed to execute 'animate' on 'Element': duration must be non-negative or auto
+e8	!TypeError: Failed to execute 'animate' on 'Element': duration must be non-negative or auto
+e9	!TypeError: Failed to execute 'animate' on 'Element': iterationCount must be non-negative
+e10	!TypeError: Failed to execute 'animate' on 'Element': iterationStart must be non-negative
+e11	!TypeError: Failed to execute 'animate' on 'Element': Failed to read the 'direction' property from 'EffectTiming': The provided value 'x' is not a valid enum value of type PlaybackDirection.
+e12	!TypeError: Failed to execute 'animate' on 'Element': duration must be non-negative or auto
+e13	!TypeError: Failed to execute 'animate' on 'Element': Failed to read the 'composite' property from 'BaseKeyframe': The provided value 'x' is not a valid enum value of type CompositeOperationOrAuto.
+e14	!SyntaxError: Failed to execute 'animate' on 'Element': before is a syntactically invalid pseudo-element
+e15	!SyntaxError: Failed to execute 'animate' on 'Element': ::foo is a syntactically invalid pseudo-element
+e16	!TypeError: Failed to execute 'animate' on 'Element': 1 argument required, but only 0 present.
+e17	{\"delay\":0,\"direction\":\"normal\",\"duration\":null,\"easing\":\"linear\",\"endDelay\":0,\"fill\":\"auto\",\"iterationStart\":0,\"iterations\":1}
+e18	!TypeError: Failed to execute 'animate' on 'Element': Failed to read the 'delay' property from 'EffectTiming': The provided double value is non-finite.
+e19	!TypeError: Failed to execute 'animate' on 'Element': iterationCount must be non-negative
+e20	!TypeError: Failed to execute 'animate' on 'Element': Offsets must be null or in the range [0,1].
+e21	!TypeError: Failed to execute 'animate' on 'Element': 'x' is not a valid value for easing
+f1	!InvalidStateError: Failed to execute 'finish' on 'Animation': Cannot finish Animation with an infinite target effect end.
+f2	-1
+f3	!InvalidStateError: Failed to execute 'reverse' on 'Animation': Cannot play reversed Animation with infinite target effect end.
+f4	!InvalidStateError: Failed to execute 'finish' on 'Animation': Cannot finish Animation with a playbackRate of 0.
+f5	!TypeError: Failed to set the 'currentTime' property on 'Animation': currentTime may not be changed from resolved to unresolved
+f6	!TypeError: Failed to set the 'currentTime' property on 'Animation': The provided double value is non-finite.
+f7	!TypeError: Failed to set the 'startTime' property on 'Animation': The provided double value is non-finite.
+f8	!TypeError: Failed to set the 'playbackRate' property on 'Animation': The provided double value is non-finite.
+f9	finished0nulltrue
+f10	!InvalidStateError: Failed to execute 'reverse' on 'Animation': Cannot reverse an animation with no active timeline
+f11	!InvalidStateError: Failed to execute 'commitStyles' on 'Animation': Target element is not rendered.
+f12	!NoModificationAllowedError: Failed to execute 'commitStyles' on 'Animation': Animation not associated with a styled element
+f13	!NoModificationAllowedError: Failed to execute 'commitStyles' on 'Animation': Animation not associated with a styled element
+f14	running
+f15	!InvalidStateError: Failed to execute 'pause' on 'Animation': Cannot play reversed Animation with infinite target effect end.
+f16	!InvalidStateError: Failed to execute 'play' on 'Animation': Cannot play reversed Animation with infinite target effect end.
+str	[object Animation][object DocumentTimeline][object KeyframeEffect]numbernull
+ctor	[true,null,\"replace\",{\"delay\":0,\"direction\":\"normal\",\"duration\":100,\"easing\":\"linear\",\"endDelay\":0,\"fill\":\"auto\",\"iterationStart\":0,\"iterations\":1},null]
+ctor2	!TypeError: Failed to construct 'KeyframeEffect': parameter 1 is not of type 'Element'.
+ctor3	!TypeError: Failed to construct 'KeyframeEffect': 1 argument required, but only 0 present.
+ctor4	!TypeError: Failed to construct 'KeyframeEffect': parameter 1 is not of type 'KeyframeEffect'.
+ctor5	!TypeError: Failed to construct 'Animation': parameter 1 is not of type 'AnimationEffect'.
+names	[[\"cancel\",\"commitStyles\",\"constructor\",\"currentTime\",\"effect\",\"finish\",\"finished\",\"id\",\"oncancel\",\"onfinish\",\"onremove\",\"overallProgress\",\"pause\",\"pending\",\"persist\",\"play\",\"playState\",\"playbackRate\",\"rangeEnd\",\"rangeStart\",\"ready\",\"replaceState\",\"reverse\",\"startTime\",\"timeline\",\"updatePlaybackRate\"],[\"composite\",\"constructor\",\"getKeyframes\",\"pseudoElement\",\"setKeyframes\",\"target\"],[\"constructor\",\"getComputedTiming\",\"getTiming\",\"updateTiming\"],[\"constructor\",\"currentTime\",\"duration\"],[\"constructor\"]]
+order	[\"Symbol(Symbol.iterator)\",\"composite\",\"easing\",\"offset\",\"ownKeys\",\"opacity\",\"width\"]
+order2	[\"composite\",\"easing\",\"offset\",\"ownKeys\",\"opacity\",\"width\"]
+elements	[1,1,1,\"x\",\"::before\"]

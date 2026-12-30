@@ -1,0 +1,37 @@
+import play::os
+import play::wire
+import std
+import std::testing
+import std::time
+
+fn tell_later(inbox: wire::Inbox, io: std::Io) !std::IoError {
+    for _ in 0..<3 {
+        try time::sleep(1ms, io)
+    }
+    inbox.tell(wire::Event.Signal{ name: "SIGHUP" })
+}
+
+test "what runs beside the loop has its turn though the loop has always more to do" (io: std::Io) {
+    var h: Host = Host.new(Role.Worker)
+    let inbox: wire::Inbox = wire::Inbox.new()
+    let over = std::Stop.new()
+    let io_run: std::Io = io.until(over)
+    var heard: usize = 0
+    let cpu_run: std::Cpu = io_run.cpu()
+    taskgroup (io_run) {
+        try spawn tell_later(inbox, io_run)
+        let asks = std::Channel<bool>.new(1)
+        let answers = std::Channel<bool>.new(1)
+        spawn wire::echo(own asks.receiver, own answers.sender, cpu_run)
+        let rest = wire::Rest{ ask: own asks.sender, back: own answers.receiver }
+        let end: f64 = os::monotonic_ms() + 2000
+        for heard == 0 && os::monotonic_ms() < end {
+            // A page that draws for longer than a frame lasts.
+            let until: f64 = os::monotonic_ms() + 5
+            for os::monotonic_ms() < until {}
+            heard = h->go_on(inbox, rest, io_run).len()
+        }
+        over.request()
+    }
+    testing::expect(heard == 1)
+}

@@ -1,0 +1,301 @@
+// What a list looks like, mark by mark, in numbers: enough to tell what is different in the next
+// one, without keeping either.
+
+import gfx
+import gfx::raster
+import std::math
+
+// A backdrop filter shows what is around it too.
+struct Glass {
+    rect: raster::Rect,
+    room: f32,
+}
+
+pub struct Prints {
+    // For each mark that leaves colour what it is and what it is under, and the px of the page it
+    // can touch.
+    marks: List<u64>,
+    boxes: List<raster::Rect>,
+    glasses: List<Glass>,
+    base: gfx::Color,
+}
+
+// Clips and effects of a list in numbers, which their chunks share.
+struct Surroundings {
+    transforms: List<raster::Matrix>,
+    clips: List<u64>,
+    seen: List<raster::Rect>,
+    effects: List<u64>,
+    // How far the filters of an effect and those around it carry px.
+    rooms: List<f32>,
+}
+
+fn (l: DisplayList).surroundings() Surroundings {
+    var out = Surroundings{
+        transforms: List<raster::Matrix>.new(),
+        clips: List<u64>.new(),
+        seen: List<raster::Rect>.new(),
+        effects: List<u64>.new(),
+        rooms: List<f32>.new(),
+    }
+    for i in 0..<l.transforms.len() {
+        out.transforms->push(flattened(l.screen_matrix(u32(i), 1.0)))
+    }
+    for i, c in l.clips {
+        if i == 0 {
+            out.clips->push(0)
+            out.seen->push(EVERYWHERE)
+            continue
+        }
+        let m: raster::Matrix = out.transforms[usize(c.transform)]
+        var d: Digest = Digest.new(out.clips[usize(c.parent)])
+        d->matrix(m)
+        d->rect(c.rect)
+        match c.kind {
+            ClipKind.Rect => d->number(1)
+            ClipKind.Hard => d->number(3)
+            ClipKind.Round => d->round(l.rounds[usize(c.shape)])
+            ClipKind.Path => d->path(l.paths[usize(c.shape)])
+            ClipKind.PathEvenOdd => {
+                d->number(2)
+                d->path(l.paths[usize(c.shape)])
+            }
+        }
+        out.clips->push(d.h)
+        let part: raster::Rect
+        if c.rect == EVERYWHERE {
+            part = EVERYWHERE
+        } else {
+            part = c.rect.mapped(m)
+        }
+        out.seen->push(part.intersect(out.seen[usize(c.parent)]))
+    }
+    for i, e in l.effects {
+        if i == 0 {
+            out.effects->push(0)
+            out.rooms->push(0.0)
+            continue
+        }
+        let m: raster::Matrix = out.transforms[usize(e.transform)]
+        var d: Digest = Digest.new(out.effects[usize(e.parent)])
+        d->number(out.clips[usize(e.clip)])
+        d->real(e.opacity)
+        d->blend(e.blend)
+        if e.filters.len() > 0 || e.backdrop.len() > 0 {
+            d->matrix(m)
+            d->filters(e.filters)
+            d->number(0)
+            d->filters(e.backdrop)
+        }
+        if e.backdrop.len() > 0 {
+            d->round(l.rounds[usize(e.backdrop_shape)])
+        }
+        out.effects->push(d.h)
+        out.rooms->push(out.rooms[usize(e.parent)] + room_of(e.filters, m))
+    }
+    return out
+}
+
+// How far filters carry px, in px of the page.
+fn room_of(filters: []gfx::Filter, m: raster::Matrix) f32 {
+    return carried(filters) * math::max(distance(m.a, m.b), distance(m.c, m.d))
+}
+
+// The same in the units that the filters count in.
+fn carried(filters: []gfx::Filter) f32 {
+    var room: f32 = 0.0
+    for f in filters {
+        match f {
+            gfx::Filter.Blur => room += math::max(f.x, f.y) * 3.0
+            gfx::Filter.DropShadow => {
+                room += f.sigma * 3.0 + math::max(math::abs(f.dx), math::abs(f.dy))
+            }
+            gfx::Filter.Graph => room += room_through(f.nodes)
+            _ => {}
+        }
+    }
+    return room
+}
+
+// `state` is what the list was recorded with. `on_ground` says whether it is drawn on something
+// opaque.
+pub fn (l: DisplayList).prints(state: State, on_ground: bool) Prints {
+    let around: Surroundings = l.surroundings()
+    let made: Compositor = l.layers(on_ground)
+    let sharp: List<bool> = l.sharp_chunks(made, made.laid(l, raster::Matrix{ .. }))
+    var out = Prints{
+        marks: List<u64>.new(),
+        boxes: List<raster::Rect>.new(),
+        glasses: List<Glass>.new(),
+        base: l.base,
+    }
+    // What pictures and drawings look like, 0 as long as nobody asked.
+    var pictures: List<u64> = List<u64>.filled(state.pictures.len(), 0)
+    var drawings: List<u64> = List<u64>.filled(state.drawings.len(), 0)
+    var gradients: List<u64> = List<u64>.filled(l.gradients.len(), 0)
+    // The clips and layers within the chunk that hold for a mark.
+    var nest = List<u64>.new()
+    for i, c in l.chunks {
+        if l.is_turned_away(c.transform) {
+            continue
+        }
+        let m: raster::Matrix = around.transforms[usize(c.transform)]
+        let room: f32 = around.rooms[usize(c.effect)]
+        let seen: raster::Rect = around.seen[usize(c.clip)]
+        var start: Digest = Digest.new(around.clips[usize(c.clip)])
+        start->number(around.effects[usize(c.effect)])
+        start->matrix(m)
+        nest->clear()
+        var under: u64 = start.h
+        for at in c.first..<c.end {
+            let k: Mark = l.marks[usize(at)]
+            match k.kind {
+                MarkKind.Save => {
+                    nest->push(under)
+                    continue
+                }
+                MarkKind.Restore => {
+                    under = nest->pop() ?? start.h
+                    continue
+                }
+                MarkKind.Layer => nest->push(under)
+                _ => {}
+            }
+            var d: Digest = Digest.new(under)
+            d->number(k.kind.hash())
+            d->rect(k.rect)
+            d->color(k.color)
+            d->real(k.amount)
+            d->blend(k.blend)
+            d->number(u64(k.smooth))
+            if k.b != 0 && k.kind != MarkKind.Picture && k.kind != MarkKind.Tiles {
+                let g: usize = usize(k.b) - 1
+                if gradients[g] == 0 {
+                    var one: Digest = Digest.new(1)
+                    one->gradient(l.gradients[g])
+                    gradients[g] = one.h
+                }
+                d->number(gradients[g])
+            }
+            match k.kind {
+                MarkKind.ClipRect, MarkKind.ClipRound, MarkKind.ClipOut, MarkKind.ClipPath => {
+                    if k.kind == MarkKind.ClipPath {
+                        d->path(l.paths[usize(k.a)])
+                        d->number(u64(k.c))
+                    } else if k.kind != MarkKind.ClipRect {
+                        d->round(l.rounds[usize(k.a)])
+                    }
+                    under = d.h
+                    continue
+                }
+                MarkKind.Turn => {
+                    d->matrix(l.turns[usize(k.a)])
+                    under = d.h
+                    continue
+                }
+                MarkKind.Layer => {
+                    d->number(u64(k.c))
+                    d->rect(k.bounds)
+                    under = d.h
+                    continue
+                }
+                MarkKind.Round, MarkKind.Shadow => d->round(l.rounds[usize(k.a)])
+                MarkKind.Ring => {
+                    d->round(l.rounds[usize(k.a)])
+                    d->round(l.rounds[usize(k.a) + 1])
+                }
+                MarkKind.Path, MarkKind.Blurred => {
+                    d->path(l.paths[usize(k.a)])
+                    d->number(u64(k.c))
+                }
+                MarkKind.Stroke => {
+                    d->path(l.paths[usize(k.a)])
+                    d->stroke(l.strokes[usize(k.c)])
+                }
+                MarkKind.Line => d->stroke(l.strokes[usize(k.c)])
+                MarkKind.Text, MarkKind.Edges => {
+                    d->run(l.runs[usize(k.a)])
+                    d->number(u64(sharp[i]))
+                    if k.kind == MarkKind.Edges {
+                        d->stroke(l.strokes[usize(k.c)])
+                    } else {
+                        d->number(u64(k.c))
+                    }
+                }
+                MarkKind.Picture => {
+                    d->number(state.look_of_picture(k.a, mut pictures))
+                    d->rect(l.rects[usize(k.c)])
+                    d->number(u64(k.b))
+                }
+                MarkKind.Frame => {
+                    d->number(state.look_of_drawing(k.a, on_ground, mut drawings))
+                    d->rect(l.rects[usize(k.c)])
+                }
+                MarkKind.Tiles => {
+                    let t: TileRun = l.tiles[usize(k.a)]
+                    d->rect(t.source)
+                    d->pair(t.x, t.y)
+                    d->pair(t.width, t.height)
+                    d->pair(t.step_x, t.step_y)
+                    d->number(u64(t.quality))
+                    if k.b != 0 {
+                        d->round(l.rounds[usize(k.b) - 1])
+                    }
+                    if t.gradient != 0 {
+                        d->gradient(l.gradients[usize(t.gradient) - 1])
+                    } else if t.path != 0 {
+                        d->path(l.paths[usize(t.path) - 1])
+                        d->stroke(l.strokes[usize(t.stroke) - 1])
+                    } else if t.is_drawing {
+                        d->number(state.look_of_drawing(t.picture, on_ground, mut drawings))
+                    } else {
+                        d->number(state.look_of_picture(t.picture, mut pictures))
+                    }
+                }
+                _ => {}
+            }
+            out.marks->push(d.h)
+            out.boxes->push(k.bounds.mapped(m).intersect(seen).outset(room, room))
+        }
+    }
+    for e in l.effects {
+        if e.backdrop.len() > 0 {
+            let m: raster::Matrix = around.transforms[usize(e.transform)]
+            out.glasses->push(
+                Glass{
+                    rect: l.rounds[usize(e.backdrop_shape)].rect
+                    .mapped(m)
+                    .intersect(around.seen[usize(e.clip)]),
+                    room: room_of(e.backdrop, m),
+                },
+            )
+        }
+    }
+    return out
+}
+
+fn (s: State).look_of_picture(at: u32, known: mut List<u64>) u64 {
+    let given: u64 = s.keys.get(usize(at)) ?? 0
+    if given != 0 {
+        return given
+    }
+    if known[usize(at)] == 0 {
+        var d: Digest = Digest.new(1)
+        d->pixels(s.pictures[usize(at)])
+        known[usize(at)] = d.h
+    }
+    return known[usize(at)]
+}
+
+fn (s: State).look_of_drawing(at: u32, on_ground: bool, known: mut List<u64>) u64 {
+    if known[usize(at)] == 0 {
+        let it: Drawing = s.drawings[usize(at)]
+        var d: Digest = Digest.new(1)
+        d->pair(it.width, it.height)
+        for h in it.list.prints(it.state, on_ground).marks {
+            d->number(h)
+        }
+        known[usize(at)] = d.h
+    }
+    return known[usize(at)]
+}

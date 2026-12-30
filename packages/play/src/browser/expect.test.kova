@@ -1,0 +1,144 @@
+import dom::names
+import play::fake
+import play::selector
+import std::testing
+import web
+
+fn by_id(f: fake::Fake, id: String) u32 {
+    for node in f.elements() {
+        if f.dom.attribute(node, names::ID) == id {
+            return node
+        }
+    }
+    return 0
+}
+
+fn exactly(text: String) ExpectedText {
+    return ExpectedText{ text: text.clone(), one_space: true, .. }
+}
+
+test "a text is folded, cut, matched and compared without case" {
+    let plain: Matcher = try Matcher.of(exactly("two  words "))
+    testing::expect(plain.fits("  two\n words"))
+    testing::expect(!plain.fits("two words more"))
+    let part: Matcher = try Matcher.of(
+        ExpectedText{ text: "Two W", is_part: true, ignore_case: true, one_space: true, .. },
+    )
+    testing::expect(part.fits("these are two   words"))
+    let pattern: Matcher = try Matcher.of(ExpectedText{ source: "^a+$", flags: "i", .. })
+    testing::expect(pattern.fits("AAA"))
+    // `ignoreCase: false` takes the flag away.
+    let strict: Matcher = try Matcher.of(
+        ExpectedText{ source: "^a+$", flags: "i", ignore_case: false, .. },
+    )
+    testing::expect(!strict.fits("AAA"))
+}
+
+test "classes: the whole attribute, or each wanted one among them" {
+    let whole: Matcher = try Matcher.of(ExpectedText{ text: "a b", .. })
+    testing::expect(try whole.fits_class_list("a b", false))
+    testing::expect(!(try whole.fits_class_list("a b c", false)))
+    let some: Matcher = try Matcher.of(ExpectedText{ text: "c a", .. })
+    testing::expect(try some.fits_class_list("a b c", true))
+    testing::expect(!(try some.fits_class_list("a b", true)))
+}
+
+test "states of elements are named as Playwright names them" {
+    var f: fake::Fake = fake::Fake.new(
+        "<button id=b disabled>x</button><label id=l><input id=i type=checkbox></label><input id=r readonly><p id=p>t</p>",
+    )
+    for node in f.elements() {
+        f->detail(node).rect = web::Rect{ x: 0, y: 0, width: 10, height: 10 }
+    }
+    f->detail(by_id(f, "i")).checked = true
+    let off: StateAnswer = try state_of(f, by_id(f, "b"), State.Enabled)
+    testing::expect(!off.matches)
+    testing::expect(off.received == "disabled")
+    // A label stands for its control.
+    let on: StateAnswer = try state_of(f, by_id(f, "l"), State.Checked)
+    testing::expect(on.matches)
+    let fixed: StateAnswer = try state_of(f, by_id(f, "r"), State.Editable)
+    testing::expect(!fixed.matches)
+    testing::expect(fixed.received == "readOnly")
+    testing::expect(state_of(f, by_id(f, "p"), State.Checked).error != null)
+    testing::expect(state_of(f, by_id(f, "p"), State.Editable).error != null)
+}
+
+test "assertions about one element" {
+    var f: fake::Fake = fake::Fake.new(
+        "<h1 id=h class='big  red' data-x=1> Hello <b>you</b></h1><input id=i aria-label=Name>",
+    )
+    f->detail(by_id(f, "i")).value = "typed"
+    var engine: selector::Engine = selector::Engine.new()
+    engine->refresh(f, 1)
+    let heading: u32 = by_id(f, "h")
+    let texts: List<ExpectedText> = List<ExpectedText>.from([exactly("Hello you")])
+    let text: ?Verdict = try Expectation{
+        expression: "to.have.text",
+        texts: texts.clone(),
+        ..
+    }.judge(f, mut engine, heading)
+    testing::expect(text != null && text.matches)
+    let role: ?Verdict = try Expectation{
+        expression: "to.have.role",
+        texts: List<ExpectedText>.from([exactly("heading")]),
+        ..
+    }.judge(f, mut engine, heading)
+    testing::expect(role != null && role.matches)
+    let name: ?Verdict = try Expectation{
+        expression: "to.have.accessible.name",
+        texts: List<ExpectedText>.from([exactly("Name")]),
+        ..
+    }.judge(f, mut engine, by_id(f, "i"))
+    testing::expect(name != null && name.matches)
+    let value: ?Verdict = try Expectation{
+        expression: "to.have.value",
+        texts: List<ExpectedText>.from([exactly("other")]),
+        ..
+    }.judge(f, mut engine, by_id(f, "i"))
+    testing::expect(value != null && !value.matches)
+    // What only script can tell.
+    let css: ?Verdict = try Expectation{ expression: "to.have.css", argument: "color", .. }.judge(
+        f,
+        mut engine,
+        heading,
+    )
+    testing::expect(css == null)
+}
+
+test "a missing element fails what needs one, and passes what wants none" {
+    let hidden: Verdict = Expectation{ expression: "to.be.hidden", .. }.judge_nothing()
+    testing::expect(hidden.matches)
+    let shown: Verdict = Expectation{
+        expression: "to.be.visible",
+        is_not: true,
+        ..
+    }.judge_nothing()
+    testing::expect(!shown.matches && !shown.missing)
+    let text: Verdict = Expectation{ expression: "to.have.text", .. }.judge_nothing()
+    testing::expect(!text.matches && text.missing)
+}
+
+test "lists: all of them in order, or each wanted one somewhere after the last" {
+    let shown: List<String> = List<String>.from(["one", "two", "three"])
+    let count: Verdict = try Expectation{ expression: "to.have.count", number: 3, .. }.judge_list(
+        shown,
+    )
+    testing::expect(count.matches)
+    let some: List<ExpectedText> = List<ExpectedText>.from([
+        ExpectedText{ text: "o", is_part: true, .. },
+        ExpectedText{ text: "th", is_part: true, .. },
+    ])
+    let contained: Verdict = try Expectation{
+        expression: "to.contain.text.array",
+        texts: some.clone(),
+        ..
+    }.judge_list(shown)
+    testing::expect(contained.matches)
+    let whole: Verdict = try Expectation{
+        expression: "to.have.text.array",
+        texts: some.clone(),
+        ..
+    }.judge_list(shown)
+    testing::expect(!whole.matches)
+}

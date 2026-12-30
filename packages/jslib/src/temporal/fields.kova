@@ -1,0 +1,448 @@
+import std::math
+import jsvm
+
+// The fields of a property bag: `PrepareCalendarFields`, and dates from them.
+
+pub struct Fields {
+    pub era: ?String,
+    pub era_year: ?i64,
+    pub year: ?i64,
+    pub month: ?i64,
+    pub code: ?MonthCode,
+    pub day: ?i64,
+    // Hour to nanosecond.
+    pub time: [6]?i64,
+    // In nanoseconds.
+    pub offset: ?i64,
+    pub zone: ?TimeZone,
+}
+
+pub const F_YEAR: u32 = 1
+
+pub const F_MONTH: u32 = 2
+
+pub const F_DAY: u32 = 4
+
+pub const F_TIME: u32 = 8
+
+pub const F_OFFSET: u32 = 16
+
+pub const F_ZONE: u32 = 32
+
+// A bag without a time zone is an error.
+pub const F_ZONE_NEEDED: u32 = 64
+
+// For `with`: some field has to be there, and the others stay as they are.
+pub const F_PARTIAL: u32 = 128
+
+pub const F_DATE: u32 = 7
+
+pub fn Fields.new() Fields {
+    return Fields{
+        era: null,
+        era_year: null,
+        year: null,
+        month: null,
+        code: null,
+        day: null,
+        time: [6]?i64.filled(null),
+        offset: null,
+        zone: null,
+    }
+}
+
+// Where the names of the bag go; they are read in the order of the alphabet.
+const FIELD_NAMES: [14]String = [
+    "day",
+    "era",
+    "eraYear",
+    "hour",
+    "microsecond",
+    "millisecond",
+    "minute",
+    "month",
+    "monthCode",
+    "nanosecond",
+    "offset",
+    "second",
+    "timeZone",
+    "year",
+]
+
+const WANTED: [14]u32 = [
+    F_DAY,
+    F_YEAR,
+    F_YEAR,
+    F_TIME,
+    F_TIME,
+    F_TIME,
+    F_TIME,
+    F_MONTH,
+    F_MONTH,
+    F_TIME,
+    F_OFFSET,
+    F_TIME,
+    F_ZONE,
+    F_YEAR,
+]
+
+// No field needs more, and arithmetic with it stays exact.
+const FAR: f64 = 1.0e15
+
+// Years beyond keep their place among the 400 after which leap years repeat: a PlainMonthDay asks
+// for no more of a year.
+fn bounded(n: f64) i64 {
+    if math::abs(n) <= FAR {
+        return i64(n)
+    }
+    let rest: f64 = n - math::trunc(n / 400.0) * 400.0
+    if n > 0.0 {
+        return i64(FAR + rest)
+    }
+    return i64(rest - FAR)
+}
+
+fn positive(vm: mut Vm, host: mut Host, v: Value) i64!Thrown {
+    let n: f64 = try truncated_integer(mut vm, mut host, v)
+    if n <= 0.0 {
+        return fail(mut vm, "Expected positive integer.")
+    }
+    return bounded(n)
+}
+
+pub fn read_fields(vm: mut Vm, host: mut Host, o: Value, c: Calendar, wanted: u32) Fields!Thrown {
+    var f: Fields = Fields.new()
+    var any = false
+    for i, name in FIELD_NAMES {
+        if (wanted & WANTED[i]) == 0 || ((i == 1 || i == 2) && !c.has_eras()) {
+            continue
+        }
+        let v: Value = try vm->get_named(mut host, o, name)
+        if v.is_undefined() {
+            if i == 12 && (wanted & F_ZONE_NEEDED) != 0 {
+                return fail_type(mut vm, "Must specify time zone.")
+            }
+            continue
+        }
+        any = true
+        match i {
+            0 => f.day = try positive(mut vm, mut host, v)
+            1 => f.era = try vm->to_text(mut host, v)
+            2 => f.era_year = bounded(try truncated_integer(mut vm, mut host, v))
+            3 => f.time[0] = bounded(try truncated_integer(mut vm, mut host, v))
+            4 => f.time[4] = bounded(try truncated_integer(mut vm, mut host, v))
+            5 => f.time[3] = bounded(try truncated_integer(mut vm, mut host, v))
+            6 => f.time[1] = bounded(try truncated_integer(mut vm, mut host, v))
+            7 => f.month = try positive(mut vm, mut host, v)
+            8 => f.code = try month_code(mut vm, mut host, v)
+            9 => f.time[5] = bounded(try truncated_integer(mut vm, mut host, v))
+            10 => f.offset = try offset_field(mut vm, mut host, v)
+            11 => f.time[2] = bounded(try truncated_integer(mut vm, mut host, v))
+            12 => f.zone = try to_zone(mut vm, v)
+            _ => f.year = bounded(try truncated_integer(mut vm, mut host, v))
+        }
+    }
+    if !any && (wanted & F_PARTIAL) != 0 {
+        return fail_type(mut vm, "Must specify at least one calendar field.")
+    }
+    return f
+}
+
+// `ToMonthCode`: `M05` or `M05L`, whether a calendar has it or not.
+fn month_code(vm: mut Vm, host: mut Host, v: Value) MonthCode!Thrown {
+    let p: Value = try vm->to_primitive(mut host, v, jsvm::Hint.Text)
+    if !p.is_string() {
+        return fail_type(mut vm, "Month code must be string.")
+    }
+    let text: String = vm.text(p)
+    let is_long: bool = text.len() == 4 && text[3] == 'L'
+    if (text.len() != 3 && !is_long) || text[0] != 'M' || !is_digit(text[1]) || !is_digit(text[2]) {
+        return fail(mut vm, "Month code out of range.")
+    }
+    let n: i64 = i64(text[1] - '0') * 10 + i64(text[2] - '0')
+    if n == 0 && !is_long {
+        return fail(mut vm, "Month code out of range.")
+    }
+    return MonthCode{ number: n, leap: is_long }
+}
+
+fn offset_field(vm: mut Vm, host: mut Host, v: Value) i64!Thrown {
+    let p: Value = try vm->to_primitive(mut host, v, jsvm::Hint.Text)
+    if !p.is_string() {
+        return fail_type(mut vm, "Offset must be string.")
+    }
+    let nanos: ?i64 = offset_nanos(vm.text(p))
+    if nanos == null {
+        return fail(mut vm, "UTC offset needs a sign")
+    }
+    return nanos
+}
+
+// The fields of a date that a method like `with` starts from.
+pub fn (c: Calendar).fields_of(days: i64, wanted: u32) Fields {
+    let d: CalendarDate = c.date_of(days)
+    var f: Fields = Fields.new()
+    f.code = c.code_of(d.year, d.month)
+    if (wanted & F_YEAR) != 0 {
+        f.year = d.year
+    }
+    if (wanted & F_DAY) != 0 {
+        f.day = d.day
+    }
+    return f
+}
+
+// `CalendarMergeFields`: what the bag has goes over the fields, with all that says the same.
+pub fn (f: mut Fields)->merge(c: Calendar, bag: Fields) {
+    let changes_date: bool = bag.day != null || bag.month != null || bag.code != null
+    if bag.month != null || bag.code != null {
+        f.month = bag.month
+        f.code = bag.code
+    }
+    if bag.day != null {
+        f.day = bag.day
+    }
+    if bag.era != null || bag.era_year != null || bag.year != null {
+        f.year = bag.year
+        f.era = bag.era.clone()
+        f.era_year = bag.era_year
+    } else if c == Calendar.Japanese && changes_date {
+        // An era may begin within the year: the year stands without it.
+        f.era = null
+        f.era_year = null
+    }
+    for i, n in bag.time {
+        if n != null {
+            f.time[i] = n
+        }
+    }
+    if bag.offset != null {
+        f.offset = bag.offset
+    }
+}
+
+// ---- dates from fields -----------------------------------------------------------------
+
+fn missing(vm: mut Vm, what: String) Thrown {
+    return fail_type(mut vm, "Required ${what} field is empty.")
+}
+
+// The year that the fields give, or none.
+fn (f: Fields).resolved_year(vm: mut Vm, c: Calendar) ?i64!Thrown {
+    if !c.has_eras() {
+        return f.year
+    }
+    if (f.era == null) != (f.era_year == null) {
+        return fail_type(mut vm, "Invalid PlainDate fields provided.")
+    }
+    if f.era == null || f.era_year == null {
+        return f.year
+    }
+    let year: ?i64 = c.year_of_era(f.era, f.era_year)
+    if year == null {
+        return fail(mut vm, "Unknown era.")
+    }
+    if f.year != null && f.year != year {
+        return fail(mut vm, "Inconsistent year.")
+    }
+    return year
+}
+
+// Whether the year, the month or the day is missing.
+pub fn (f: Fields).lacks_date() bool {
+    return (
+        (f.year == null && (f.era == null || f.era_year == null))
+        || f.day == null
+        || (f.month == null && f.code == null)
+    )
+}
+
+// The day of the fields, not checked against the limits. `wanted` says whether there has to be a
+// day: a year and month alone give the first.
+pub fn (f: Fields).days(vm: mut Vm, c: Calendar, wanted: u32, reject: bool) i64!Thrown {
+    // What is missing comes before what is wrong.
+    if f.year == null && (f.era == null || f.era_year == null) {
+        return missing(mut vm, "year")
+    }
+    if (wanted & F_DAY) != 0 && f.day == null {
+        return missing(mut vm, "day")
+    }
+    if f.month == null && f.code == null {
+        return missing(mut vm, "month/monthCode")
+    }
+    let year: i64 = (try f.resolved_year(mut vm, c)) ?? 0
+    if year < -400_000 || year > 400_000 {
+        return date_out_of_range(mut vm)
+    }
+    var month: i64 = f.month ?? 1
+    if f.code != null {
+        let code: MonthCode = f.code
+        if !c.has_code(code) {
+            return fail(mut vm, "MonthCode was not valid for the current calendar.")
+        }
+        let there: ?i64 = c.month_of(year, code)
+        if there == null && reject {
+            return fail(mut vm, "Month code not in year.")
+        }
+        month = there ?? c.nearest_month(year, code)
+        if f.month != null && f.month != month {
+            return fail(mut vm, "Month does not match monthCode.")
+        }
+    }
+    let months: i64 = c.months_in_year(year)
+    if month > months {
+        if reject {
+            return fail(mut vm, "Month out of range.")
+        }
+        month = months
+    }
+    var day: i64 = 1
+    if (wanted & F_DAY) != 0 {
+        day = f.day ?? 1
+    }
+    let last: i64 = c.days_in_month(year, month)
+    if day > last {
+        if reject {
+            return fail(mut vm, "day value is not in a valid range.")
+        }
+        day = last
+    }
+    return c.days_of(CalendarDate{ year: year, month: month, day: day })
+}
+
+// The reference day of the fields of a month and day: the last before 1973 that has them.
+pub fn (f: Fields).month_day(vm: mut Vm, c: Calendar, reject: bool) i64!Thrown {
+    if f.day == null {
+        return missing(mut vm, "day")
+    }
+    if f.month == null && f.code == null {
+        return missing(mut vm, "month/monthCode")
+    }
+    let has_year: bool = f.year != null || (f.era != null && f.era_year != null)
+    if c == Calendar.Iso {
+        var iso: Fields = f.clone()
+        if !has_year {
+            iso.year = 1972
+        }
+        // The year counts for the length of February only.
+        let year: i64 = iso.year ?? 1972
+        iso.year = floor_mod(year, 400) + 1600
+        let d: Day = day_of_days(try iso.days(mut vm, c, F_DATE, reject))
+        return Day{ year: 1972, month: d.month, day: d.day }.days()
+    }
+    if (f.era == null) != (f.era_year == null) {
+        return fail_type(mut vm, "Invalid PlainMonthDay fields provided.")
+    }
+    let code: MonthCode
+    var day: i64 = f.day
+    if has_year {
+        let days: i64 = try f.days(mut vm, c, F_DATE, reject)
+        if !is_date_in_limits(days) {
+            return date_out_of_range(mut vm)
+        }
+        let d: CalendarDate = c.date_of(days)
+        code = c.code_of(d.year, d.month)
+        day = d.day
+    } else {
+        // Where a month falls depends on the year.
+        if f.code == null || f.month != null {
+            return fail_type(mut vm, "Insufficient fields.")
+        }
+        code = f.code
+        if !c.has_code(code) {
+            return fail(mut vm, "Month code not in calendar.")
+        }
+    }
+    for {
+        let days: ?i64 = c.reference_day(code, day)
+        if days != null {
+            return days
+        }
+        if reject || day <= 1 {
+            return fail(mut vm, "day value is not in a valid range.")
+        }
+        day = i64(day > 32) * 31 + i64(day <= 32) * (day - 1)
+    }
+}
+
+// The years in which ICU4X looks up the leap months of the Chinese and Korean calendars, which are
+// rare: those of months of 29 days, and of 30.
+const LEAP_YEARS: [12]i64 = [1898, 1947, 1966, 1963, 1971, 1960, 1968, 1957, 2014, 1984, 2033, 1878]
+
+const LONG_LEAP_YEARS: [12]i64 = [
+    1898,
+    1830,
+    1955,
+    1944,
+    1952,
+    1941,
+    1938,
+    1691,
+    1843,
+    1737,
+    1889,
+    1783,
+]
+
+fn (c: Calendar).reference_day(code: MonthCode, day: i64) ?i64 {
+    if code.leap && c != Calendar.Hebrew {
+        var known: i64 = LEAP_YEARS[usize(code.number - 1)]
+        if day == 30 {
+            known = LONG_LEAP_YEARS[usize(code.number - 1)]
+        }
+        let month: ?i64 = c.month_of(known, code)
+        if month == null || day > 30 {
+            return null
+        }
+        return c.days_of(CalendarDate{ year: known, month: month, day: day })
+    }
+    let last: i64 = 1095
+    var year: i64 = c.date_of(last).year
+    for _ in 0..<60 {
+        let month: ?i64 = c.month_of(year, code)
+        if month != null && day <= c.days_in_month(year, month) {
+            let days: i64 = c.days_of(CalendarDate{ year: year, month: month, day: day })
+            if days <= last {
+                return days
+            }
+        }
+        year -= 1
+    }
+    return null
+}
+
+// The time of the fields; what is missing is 0.
+pub fn (f: Fields).time_of_day(vm: mut Vm, reject: bool) i64!Thrown {
+    var parts: [6]i64 = [0, 0, 0, 0, 0, 0]
+    for i in 0..<parts.len() {
+        parts[i] = f.time[i] ?? 0
+    }
+    return try regulated_time(mut vm, parts, reject)
+}
+
+// `RegulateTime`: hour to nanosecond, as nanoseconds of the day.
+pub fn regulated_time(vm: mut Vm, parts: [6]i64, reject: bool) i64!Thrown {
+    let most: [6]i64 = [23, 59, 59, 999, 999, 999]
+    var near: [6]i64 = parts
+    for i, n in parts {
+        if n >= 0 && n <= most[i] {
+            continue
+        }
+        if reject {
+            return fail(mut vm, "Invalid time")
+        }
+        near[i] = 0
+        if n > 0 {
+            near[i] = most[i]
+        }
+    }
+    let c = Clock{
+        hour: near[0],
+        minute: near[1],
+        second: near[2],
+        millisecond: near[3],
+        microsecond: near[4],
+        nanosecond: near[5],
+    }
+    return c.time()
+}

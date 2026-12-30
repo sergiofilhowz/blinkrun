@@ -1,0 +1,69 @@
+// Whole numbers of any size.
+
+import text::bigint
+
+fn read_big(text: String) bigint::BigInt {
+    return bigint::BigInt.parse(text.bytes()) ?? bigint::BigInt.zero()
+}
+
+fn show_big(x: ?bigint::BigInt) String {
+    if x == null {
+        return "none"
+    }
+    return x.to_text(10)
+}
+
+fn bigint_answers(kind: String, inputs: []String) List<String> {
+    var out = List<String>.new()
+    if kind == "read_bigint" {
+        out->push(show_big(bigint::BigInt.parse(unescape(inputs[0]))))
+        return out
+    }
+    let a: bigint::BigInt = read_big(inputs[0])
+    match kind {
+        "bigint" => {
+            let b: bigint::BigInt = read_big(inputs[1])
+            out->push(show_big(a.plus(b)))
+            out->push(show_big(a.minus(b)))
+            out->push(show_big(a.times(b)))
+            if b.is_zero() {
+                out->push("none")
+                out->push("none")
+            } else {
+                let parts: bigint::Quotient = a.divided(b)
+                out->push(show_big(parts.quotient))
+                out->push(show_big(parts.remainder))
+            }
+            out->push(show_big(a.bit_and(b)))
+            out->push(show_big(a.bit_or(b)))
+            out->push(show_big(a.bit_xor(b)))
+            out->push(show_big(a.bit_not()))
+            out->push("${a.compare(b)}")
+        }
+        "bigint_bits" => {
+            let bits: usize = usize.parse(inputs[1]) ?? 0
+            let by = bigint::BigInt.of_unsigned(u64(bits))
+            let radix: u32 = u32.parse(inputs[inputs.len() - 1]) ?? 10
+            out->push(show_big(a.shifted_left(by)))
+            out->push(show_big(a.shifted_right(by)))
+            out->push(show_big(a.as_signed(bits)))
+            out->push(show_big(a.as_unsigned(bits)))
+            out->push("${a.low_bits()}")
+            out->push(a.to_text(radix))
+            out->push("${radix}")
+        }
+        "bigint_float" => {
+            let x: f64 = read_bits(inputs[1])
+            out->push(show_bits(a.to_f64()))
+            let order: ?i32 = a.compare_f64(x)
+            if order == null {
+                out->push("none")
+            } else {
+                out->push("${order}")
+            }
+            out->push(show_big(bigint::BigInt.from_f64(x)))
+        }
+        _ => out->push(show_big(a.power(read_big(inputs[1]))))
+    }
+    return out
+}

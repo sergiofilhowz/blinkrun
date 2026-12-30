@@ -1,0 +1,313 @@
+import charset
+
+// Bytes of the network as text: documents, scripts and style sheets.
+
+// All of a body: by its byte order mark, else by the encoding named.
+pub fn decode_text(bytes: []u8, label: String) String {
+    let encoding: charset::Encoding = (
+        charset::sniff(bytes) ?? (charset::find(label) ?? charset::UTF_8)
+    )
+    return charset::decode(encoding, bytes)
+}
+
+// The text of the next bytes; with `last`, nothing waits any more.
+pub fn next_text(d: mut charset::Decoder, bytes: []u8, last: bool) String {
+    let text: String!charset::CharsetError = d->decode(bytes, !last)
+    if text.error != null {
+        panic("a decoder that forgives failed")
+    }
+    return text
+}
+
+// ---- what a document says of itself ---------------------------------------------------------------------
+
+// What is known of a document's encoding from its first bytes.
+pub enum CharsetSearch {
+    // It may still come.
+    Waiting,
+    // The document says nothing.
+    Silent,
+    Found {
+        charset: charset::Encoding,
+    },
+}
+
+// What a document of HTML says of its encoding itself: by a `<meta>`, else by a declaration as XML
+// has it.
+pub fn charset_in_document(bytes: []u8, last: bool) CharsetSearch {
+    if bytes.len() >= 6 {
+        // `<?x` in two bytes each, which is no text for a `<meta>` to stand in.
+        if bytes[..<6] == [u8('<'), 0, '?', 0, 'x', 0] {
+            return CharsetSearch.Found{ charset: charset::UTF_16LE }
+        }
+        if bytes[..<6] == [u8(0), '<', 0, '?', 0, 'x'] {
+            return CharsetSearch.Found{ charset: charset::UTF_16BE }
+        }
+    }
+    let search: CharsetSearch = charset_in_markup(bytes)
+    match search {
+        CharsetSearch.Found => return search
+        CharsetSearch.Waiting => {
+            if !last {
+                return search
+            }
+        }
+        CharsetSearch.Silent => {}
+    }
+    let declared: ?charset::Encoding = charset_in_declaration(bytes)
+    if declared != null {
+        return CharsetSearch.Found{ charset: declared }
+    }
+    return CharsetSearch.Silent
+}
+
+// `<?xml version="1.0" encoding="…"?>` at the very start of a document of HTML, as the standard
+// reads it there.
+fn charset_in_declaration(bytes: []u8) ?charset::Encoding {
+    let text: String = String.over(bytes)
+    if !text.starts_with("<?xml") {
+        return null
+    }
+    let end: usize = text.index_of(">") ?? 0
+    let at: ?usize = text[..<end].index_of("encoding")
+    if at == null {
+        return null
+    }
+    let rest: String = skip_controls(text[(at + 8)..<end])
+    if !rest.starts_with("=") {
+        return null
+    }
+    let value: String = skip_controls(rest[1..])
+    if !value.starts_with("\"") && !value.starts_with("'") {
+        return null
+    }
+    let close: ?usize = value[1..].index_of(value[..<1])
+    if close == null {
+        return null
+    }
+    let label: String = value[1..<(close + 1)]
+    for b in label.bytes() {
+        if b <= ' ' {
+            return null
+        }
+    }
+    return readable_charset(charset::find(label))
+}
+
+fn skip_controls(text: String) String in text {
+    var at: usize = 0
+    for at < text.len() && text[at] <= ' ' {
+        at += 1
+    }
+    return text[at..]
+}
+
+// A document that could be read this far is not UTF-16.
+fn readable_charset(found: ?charset::Encoding) ?charset::Encoding {
+    if found != null && (found == charset::UTF_16LE || found == charset::UTF_16BE) {
+        return charset::UTF_8
+    }
+    return found
+}
+
+// Looks for `<meta charset>` or `<meta http-equiv=content-type>` as Chromium does: in the first
+// kilobyte whatever stands there, and behind it for as long as only elements of the head came.
+pub fn charset_in_markup(bytes: []u8) CharsetSearch {
+    var in_head = true
+    var at: usize = 0
+    for {
+        if !in_head && at >= 1024 {
+            return CharsetSearch.Silent
+        }
+        let next: ?usize = String.over(bytes[at..]).index_of("<")
+        if next == null || at + next + 1 >= bytes.len() {
+            // Without elements of the body, text alone goes on: Chromium looks at tags only.
+            return CharsetSearch.Waiting
+        }
+        at += next
+        if !in_head && at >= 1024 {
+            // The text before it was looked at too.
+            return CharsetSearch.Silent
+        }
+        let rest: String = String.over(bytes[at..])
+        if rest.starts_with("<!--") {
+            let end: ?usize = rest[2..].index_of("-->")
+            if end == null {
+                return CharsetSearch.Waiting
+            }
+            at += end + 5
+            continue
+        }
+        let is_end: bool = bytes[at + 1] == '/'
+        if is_end && at + 2 >= bytes.len() {
+            return CharsetSearch.Waiting
+        }
+        let is_named: bool = (
+            is_ascii_letter(bytes[at + 1]) || (is_end && is_ascii_letter(bytes[at + 2]))
+        )
+        if (is_end && !is_named) || bytes[at + 1] == '!' || bytes[at + 1] == '?' {
+            // A comment to the parser, whatever stands in it.
+            let end: ?usize = rest.index_of(">")
+            if end == null {
+                return CharsetSearch.Waiting
+            }
+            at += end + 1
+            continue
+        }
+        if !is_named {
+            at += 1
+            continue
+        }
+        let length: ?usize = tag_length(bytes[at..])
+        if length == null {
+            return CharsetSearch.Waiting
+        }
+        let tag: String = lower_ascii(
+            charset::decode(charset::WINDOWS_1252, bytes[at..<(at + length)]),
+        )
+        at += length
+        let name: String = tag_name(tag)
+        if name == "meta" && !is_end {
+            let found: ?charset::Encoding = charset_of_meta(tag)
+            if found != null {
+                return CharsetSearch.Found{ charset: found }
+            }
+        }
+        match name {
+            "script", "style", "title" => {
+                if !is_end {
+                    // What is inside is text.
+                    let end: ?usize = end_tag_in(bytes[at..], name)
+                    if end == null {
+                        return CharsetSearch.Waiting
+                    }
+                    at += end
+                }
+            }
+            "noscript", "link", "meta", "object", "base" => {}
+            "html", "head" => {
+                if is_end {
+                    in_head = false
+                }
+            }
+            _ => in_head = false
+        }
+    }
+}
+
+// The bytes of the tag at the start, with its `>`; null when it goes on.
+fn tag_length(bytes: []u8) ?usize {
+    var quote: u8 = 0
+    for i, b in bytes {
+        if quote != 0 {
+            if b == quote {
+                quote = 0
+            }
+        } else if b == '>' {
+            return i + 1
+        } else if b == '"' || b == '\'' {
+            quote = b
+        }
+    }
+    return null
+}
+
+// `</meta >` and `<meta a=b>` are both `meta`.
+fn tag_name(tag: String) String {
+    let start: usize
+    if tag.starts_with("</") {
+        start = 2
+    } else {
+        start = 1
+    }
+    var end: usize = start
+    for end < tag.len() && !is_space(tag[end]) && tag[end] != '>' && tag[end] != '/' {
+        end += 1
+    }
+    return tag[start..<end].clone()
+}
+
+fn end_tag_in(bytes: []u8, name: String) ?usize {
+    let text: String = String.over(bytes)
+    var at: usize = 0
+    for {
+        let next: ?usize = text[at..].index_of("</")
+        if next == null {
+            return null
+        }
+        at += next
+        let stop: usize = at + 2 + name.len()
+        if stop >= bytes.len() {
+            return null
+        }
+        if lower_ascii(String.from(List<u8>.from(bytes[(at + 2)..<stop]))) == name {
+            return at
+        }
+        at += 2
+    }
+}
+
+fn is_ascii_letter(b: u8) bool {
+    return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+}
+
+fn charset_of_meta(tag: String) ?charset::Encoding {
+    let at: ?usize = tag.index_of("charset")
+    if at == null {
+        return null
+    }
+    let rest: String = tag[(at + 7)..].trim_start()
+    if !rest.starts_with("=") {
+        return null
+    }
+    var value: String = with_numbers(rest[1..].trim_start())
+    if value.starts_with("\"") || value.starts_with("'") {
+        value = value[1..].clone()
+    }
+    var end: usize = 0
+    for end < value.len() {
+        match value[end] {
+            '"', '\'', ';', ' ', '>', '/', '\t', '\n' => break
+            _ => {}
+        }
+        end += 1
+    }
+    let found: ?charset::Encoding = readable_charset(charset::find(value[..<end]))
+    if found == null {
+        return null
+    }
+    if charset::name(found) == "x-user-defined" {
+        return charset::WINDOWS_1252
+    }
+    return found
+}
+
+// Letters written as `&#119;`.
+fn with_numbers(text: String) String {
+    var out = ""
+    var at: usize = 0
+    for {
+        let next: ?usize = text[at..].index_of("&#")
+        if next == null {
+            break
+        }
+        let start: usize = at + next
+        let end: usize = text[start..].index_of(";") ?? 0
+        let letter: ?u8
+        if end > 2 {
+            letter = u8.parse(text[(start + 2)..<(start + end)])
+        } else {
+            letter = null
+        }
+        if letter == null || letter >= 0x80 {
+            out->append(text[at..<(start + 2)])
+            at = start + 2
+        } else {
+            out->append(text[at..<start])
+            out->push(letter)
+            at = start + end + 1
+        }
+    }
+    out->append(text[at..])
+    return out
+}

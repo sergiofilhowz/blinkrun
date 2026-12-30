@@ -1,0 +1,178 @@
+import c
+import jsvm
+import jslib::builtins
+
+// The host a test runs in: `print`, `$262` and modules from files.
+
+struct TestHost implements jsvm::Host {
+    // What `print` was given.
+    printed: List<String>,
+    // `import()` that wait for the loop, which can read files.
+    imports: List<Import>,
+    modules: Map<String, u32>,
+    seed: u64,
+}
+
+struct Import {
+    specifier: String,
+    referrer: u32,
+    promise: jsvm::Value,
+    kind: String,
+}
+
+const PRINT: u32 = jsvm::HOST_NATIVES
+
+const DETACH: u32 = jsvm::HOST_NATIVES + 1
+
+const EVAL_SCRIPT: u32 = jsvm::HOST_NATIVES + 2
+
+const COLLECT: u32 = jsvm::HOST_NATIVES + 3
+
+const UNSUPPORTED: u32 = jsvm::HOST_NATIVES + 4
+
+fn TestHost.new() TestHost {
+    return TestHost{
+        printed: List<String>.new(),
+        imports: List<Import>.new(),
+        modules: Map<String, u32>.new(),
+        seed: 88172645463325252,
+    }
+}
+
+// Gives a realm `print` and `$262`.
+fn install_host(vm: mut jsvm::Vm) {
+    builtins::install_shared_array_buffer(mut vm)
+    let g: jsvm::Value = vm.global()
+    vm->method(g, "print", PRINT, 1)
+    let o: jsvm::Value = vm->object()
+    vm->method(o, "createRealm", UNSUPPORTED, 0)
+    vm->method(o, "detachArrayBuffer", DETACH, 1)
+    vm->method(o, "evalScript", EVAL_SCRIPT, 1)
+    vm->method(o, "gc", COLLECT, 0)
+    let global_key: jsvm::Key = vm->key("global")
+    vm->define(o, global_key, g, jsvm::PLAIN)
+    let agent: jsvm::Value = vm->object()
+    for name in ["start", "broadcast", "getReport", "sleep", "monotonicNow"] {
+        vm->method(agent, name, UNSUPPORTED, 0)
+    }
+    let agent_key: jsvm::Key = vm->key("agent")
+    vm->define(o, agent_key, agent, jsvm::PLAIN)
+    let key: jsvm::Key = vm->key("$262")
+    vm->define(g, key, o, jsvm::HIDDEN)
+}
+
+pub fn (h: mut TestHost)->native(
+    vm: mut jsvm::Vm,
+    id: u32,
+    args: jsvm::Args,
+) jsvm::Value!jsvm::Thrown {
+    let v: jsvm::Value = vm.arg(args, 0)
+    match id {
+        PRINT => {
+            let text: String = try vm->to_text(mut h, v)
+            h.printed->push(own text)
+            return jsvm::UNDEFINED
+        }
+        DETACH => {
+            vm->detach(v)
+            return jsvm::NULL
+        }
+        EVAL_SCRIPT => {
+            let source: String = try vm->to_text(mut h, v)
+            let code: jsvm::Code!jsvm::SyntaxError = jsvm::compile(
+                source,
+                "evalScript",
+                jsvm::Options{ .. },
+            )
+            if code.error != null {
+                return vm->throw_syntax(code.error.message)
+            }
+            return try vm->run_script(mut h, code)
+        }
+        COLLECT => return jsvm::UNDEFINED
+        _ => return vm->throw_type("this host has one realm and one agent")
+    }
+}
+
+pub fn (_: mut TestHost)->exotic_get(
+    _: mut jsvm::Vm,
+    _: jsvm::Value,
+    _: jsvm::Key,
+) ?jsvm::Value!jsvm::Thrown {
+    return null
+}
+
+pub fn (_: mut TestHost)->exotic_set(
+    _: mut jsvm::Vm,
+    _: jsvm::Value,
+    _: jsvm::Key,
+    _: jsvm::Value,
+) bool!jsvm::Thrown {
+    return false
+}
+
+pub fn (_: mut TestHost)->exotic_delete(
+    _: mut jsvm::Vm,
+    _: jsvm::Value,
+    _: jsvm::Key,
+) ?bool!jsvm::Thrown {
+    return null
+}
+
+pub fn (_: mut TestHost)->exotic_keys(
+    _: mut jsvm::Vm,
+    _: jsvm::Value,
+) List<jsvm::Key>!jsvm::Thrown {
+    return List<jsvm::Key>.new()
+}
+
+pub fn (h: mut TestHost)->import_module(
+    _: mut jsvm::Vm,
+    specifier: String,
+    referrer: u32,
+    promise: jsvm::Value,
+    kind: String,
+) !jsvm::Thrown {
+    h.imports->push(
+        Import{
+            specifier: specifier.clone(),
+            referrer: referrer,
+            promise: promise,
+            kind: kind.clone(),
+        },
+    )
+}
+
+pub fn (_: mut TestHost)->import_meta(_: mut jsvm::Vm, _: u32, _: jsvm::Value) !jsvm::Thrown {}
+
+pub fn (_: mut TestHost)->rejection(_: mut jsvm::Vm, _: jsvm::Value, _: jsvm::Value, _: bool) {}
+
+#c(never_blocks)
+fn clock() f64 {
+    return c::jslib_clock()
+}
+
+pub fn (_: mut TestHost)->now(_: mut jsvm::Vm) f64 {
+    return clock()
+}
+
+pub fn (h: mut TestHost)->random(_: mut jsvm::Vm) f64 {
+    h.seed ^= h.seed << 13
+    h.seed ^= h.seed >> 7
+    h.seed ^= h.seed << 17
+    return f64(h.seed >> 11) / 9007199254740992.0
+}
+
+pub fn (_: mut TestHost)->write_object(_: mut jsvm::Vm, _: jsvm::Value) ?List<u8>!jsvm::Thrown {
+    return null
+}
+
+pub fn (_: mut TestHost)->read_object(_: mut jsvm::Vm, _: []u8) jsvm::Value!jsvm::Thrown {
+    return jsvm::UNDEFINED
+}
+
+pub fn (h: mut TestHost)->trace(marker: mut jsvm::Marker) {
+    for i in h.imports {
+        marker->mark(i.promise)
+    }
+}

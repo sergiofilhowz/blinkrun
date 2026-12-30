@@ -1,0 +1,55 @@
+import jsvm
+import std::testing
+
+test "structuredClone copies objects as they are" {
+    var s = Stage.at("http://localhost:5200/")
+    let inner: jsvm::Value = s->object(["n"], [jsvm::Value.int(-7)])
+    let word: jsvm::Value = s->text("h\u{e9}\u{20ac}")
+    let list: jsvm::Value = s.tab.vm->array([
+        jsvm::Value.int(1),
+        jsvm::Value.number(1.5),
+        jsvm::TRUE,
+        inner,
+    ])
+    let given: jsvm::Value = s->object(
+        ["a", "word", "list", "nothing"],
+        [inner, word, list, jsvm::NULL],
+    )
+    // A loop back to itself.
+    let key: jsvm::Key = s.tab.vm->key("self")
+    s.tab.vm->define(given, key, given, jsvm::PLAIN)
+    let made: jsvm::Value = s->run("structuredClone", [given])
+    testing::expect(made != given)
+    testing::expect(s->get(made, "self") == made)
+    testing::expect(s->shown(made, "word") == "h\u{e9}\u{20ac}")
+    let copied: jsvm::Value = s->get(made, "list")
+    let same: jsvm::Value = s->get(made, "a")
+    testing::expect(s.tab.vm.element(copied, 3) == same)
+    testing::expect(s->shown(same, "n") == "-7")
+    testing::expect(s->shown(copied, "length") == "4")
+    testing::expect(s->shown(made, "nothing") == "null")
+}
+
+test "structuredClone hands buffers over" {
+    var s = Stage.at("http://localhost:5200/")
+    let buffer: jsvm::Value = s.tab.vm->array_buffer(List<u8>.from([1, 2, 3, 4]))
+    let view: jsvm::Value = s.tab.vm->typed_array(jsvm::Elements.Uint16, buffer, 2, 1)
+    let transfer: jsvm::Value = s.tab.vm->array([buffer])
+    let options: jsvm::Value = s->object(["transfer"], [transfer])
+    let made: jsvm::Value = s->run("structuredClone", [view, options])
+    testing::expect(s.tab.vm.is_detached(buffer))
+    testing::expect(s.tab.vm.view_offset(made) == 2)
+    let whole: jsvm::Value = s.tab.vm.view_buffer(made)
+    testing::expect(s->shown(whole, "byteLength") == "4" || s.tab.vm.bytes_of(whole) != null)
+    let again: jsvm::Value = s->run("structuredClone", [jsvm::Value.int(1), options])
+    testing::expect(
+        s->show(again)
+        == "DataCloneError: Failed to execute 'structuredClone' on 'Window': ArrayBuffer at index 0 is already detached.",
+    )
+    let wrong: jsvm::Value = s->object(["transfer"], [jsvm::Value.int(1)])
+    let failed: jsvm::Value = s->run("structuredClone", [jsvm::NULL, wrong])
+    testing::expect(
+        s->show(failed)
+        == "Failed to execute 'structuredClone' on 'Window': Failed to read the 'transfer' property from 'StructuredSerializeOptions': The provided value cannot be converted to a sequence.",
+    )
+}

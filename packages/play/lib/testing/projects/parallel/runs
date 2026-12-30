@@ -1,0 +1,8 @@
+test --workers=1
+test --workers=1 --retries=1 serial.spec.ts
+test --workers=1 --fully-parallel hooks.spec.ts
+test --workers=1 -x
+test --workers=1 --max-failures=2
+test --shard=1/3 --workers=1
+test --shard=2/3 --workers=1
+test --shard=3/3 --workers=1

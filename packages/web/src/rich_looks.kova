@@ -1,0 +1,580 @@
+import dom
+import dom::names
+
+// What formats are made of: which elements stand for which style, what of a look a place lacks, and
+// how that is written, with elements or, after `styleWithCSS`, with `style`. After Blink's
+// `EditingStyle` and `StyleChange`.
+
+// The lines that an element's text has, from whatever element.
+const LINES: String = "-webkit-text-decorations-in-effect"
+
+const LINE: String = "text-decoration-line"
+
+// The style that an old element stands for.
+fn (p: Page).style_of_element(node: u32) ?StyleValue {
+    let it: dom::Node = p.dom.node(node)
+    if it.kind != dom::NodeKind.Element || it.namespace != dom::Namespace.Html {
+        return null
+    }
+    match it.name {
+        TAG_B, TAG_STRONG => return StyleValue{ name: "font-weight", value: "bold" }
+        TAG_I, TAG_EM => return StyleValue{ name: "font-style", value: "italic" }
+        TAG_SUB => return StyleValue{ name: "vertical-align", value: "sub" }
+        TAG_SUP => return StyleValue{ name: "vertical-align", value: "super" }
+        TAG_U => return StyleValue{ name: LINE, value: "underline" }
+        TAG_S, TAG_STRIKE => return StyleValue{ name: LINE, value: "line-through" }
+        _ => return null
+    }
+}
+
+// Whether an element is there for the look alone: a `span` or an old element, and nothing in its
+// attributes says more. Blink's `ElementIsStyledSpanOrHTMLEquivalent`.
+fn (p: mut Page)->only_gives_look(node: u32) bool {
+    if !p.is_html_element(node) || p.is_block(node) {
+        return false
+    }
+    let is_known: bool = p.dom.is_html(node, TAG_SPAN) || p.style_of_element(node) != null
+    let count: usize = p.dom.node(node).attributes.len()
+    var told: usize = p->styles_of_font(node).len()
+    if count == 0 || (!is_known && told == 0) {
+        return count == 0 && is_known
+    }
+    if p.dom.has_attribute(node, names::STYLE) {
+        for it in p->own_look(node) {
+            let is_edited: bool = it.name == LINE || it.name == LINES
+            if !is_edited && !EDITED_PROPERTIES.contains(it.name) {
+                return false
+            }
+        }
+        told += 1
+    }
+    return told >= count
+}
+
+// The same for an attribute of `font`.
+struct StyledAttribute {
+    attribute: dom::Atom,
+    style: StyleValue,
+}
+
+fn (p: mut Page)->styles_of_font(node: u32) List<StyledAttribute> {
+    var out = List<StyledAttribute>.new()
+    if !p.dom.is_html(node, TAG_FONT) {
+        return out
+    }
+    for attribute in [names::COLOR, names::FACE, names::SIZE] {
+        let text: String = p.reflect_text(node, attribute).clone()
+        if !p.dom.has_attribute(node, attribute) {
+            continue
+        }
+        let name: String
+        let value: ?String
+        if attribute == names::SIZE {
+            name = "font-size"
+            value = size_word(text)
+        } else {
+            if attribute == names::FACE {
+                name = "font-family"
+            } else {
+                name = "color"
+            }
+            value = p->style_value(name, text)
+        }
+        if value != null {
+            out->push(
+                StyledAttribute{
+                    attribute: attribute,
+                    style: StyleValue{ name: own name, value: own value },
+                },
+            )
+        }
+    }
+    return out
+}
+
+// The word for a size as `font size` has it: a number, or one more or less than 3; null when it is
+// none.
+fn size_word(text: String) ?String {
+    let words: String = text.trim()
+    var i: usize = 0
+    let goes_up: bool = words.starts_with("+")
+    let goes_down: bool = words.starts_with("-")
+    if goes_up || goes_down {
+        i += 1
+    }
+    var n: i32 = 0
+    let start: usize = i
+    for i < words.len() && is_digit(words[i]) {
+        if n < 1000 {
+            n = n * 10 + i32(words[i] - '0')
+        }
+        i += 1
+    }
+    if i == start {
+        return null
+    }
+    if goes_up {
+        n = 3 + n
+    } else if goes_down {
+        n = 3 - n
+    }
+    if n <= 1 {
+        return "x-small"
+    }
+    match n {
+        2 => return "small"
+        3 => return "medium"
+        4 => return "large"
+        5 => return "x-large"
+        6 => return "xx-large"
+        _ => return "xxx-large"
+    }
+}
+
+// A value as a style keeps it, read as in an old page; null when it isn't one for the property. A
+// color of hex digits without its `#`, as old pages write them: 3 or 6 as they are, others that
+// begin with a digit as a number with a unit, filled up to 6.
+fn with_hash(text: String) String {
+    var begins: usize = 0
+    var is_leading: bool = true
+    for i, c in text.bytes() {
+        let is_letter: bool = (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+        if (c < '0' || c > '9') && !is_letter {
+            return text.clone()
+        }
+        // The number is one without zeros before it, but for its last digit.
+        is_leading = is_leading && c == '0'
+        if is_leading {
+            begins = i
+        }
+    }
+    let count: usize = text.len()
+    if count == 3 || count == 6 {
+        return "#${text}"
+    }
+    if count == 0 || text.bytes()[0] > '9' || count - begins > 6 {
+        return text.clone()
+    }
+    return "#${"000000"[..<(6 + begins - count)]}${text[begins..]}"
+}
+
+fn (p: mut Page)->style_value(name: String, text: String) ?String {
+    for c in text.bytes() {
+        if c == ';' || c == '{' || c == '}' || c == '!' {
+            return null
+        }
+    }
+    let given: String
+    if name == "color" || name == "background-color" {
+        given = with_hash(text)
+    } else {
+        given = text.clone()
+    }
+    let block: u32 = p.styled.engine->parse_block("${name}: ${given}", true)
+    let value: String = p.styled.engine.block_value(block, name)
+    if value == "" {
+        return null
+    }
+    return value
+}
+
+// ---- the `style` attribute ---------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->own_style(element: u32) u32 {
+    if !p.dom.has_attribute(element, names::STYLE) {
+        return 0
+    }
+    return p.styled.engine->inline_block(p.dom, element)
+}
+
+fn (p: mut Page)->drop_own(element: u32, name: String) {
+    let block: u32 = p->own_style(element)
+    let left: u32 = p.styled.engine->block_remove(block, name)
+    if left != block {
+        p.styled.engine->set_inline(mut p.dom, element, left)
+    }
+}
+
+// The text of a `style` with these values.
+fn (p: mut Page)->style_text(look: []StyleValue) String {
+    var block: u32 = 0
+    for it in look {
+        block = p.styled.engine->block_set(block, it.name, it.value, false) ?? block
+    }
+    return p.styled.engine.block_text(block)
+}
+
+// What a `style` attribute says, as a look.
+fn (p: mut Page)->own_look(element: u32) List<StyleValue> {
+    let block: u32 = p->own_style(element)
+    var out = List<StyleValue>.new()
+    for i in 0..<p.styled.engine.block_len(block) {
+        let name: String = p.styled.engine.block_item(block, i)
+        let value: String = p.styled.engine.block_value(block, name)
+        out->push(StyleValue{ name: own name, value: own value })
+    }
+    return out
+}
+
+// Puts a value into a look. Lines come to those there are.
+fn put_value(look: mut List<StyleValue>, name: String, value: String) {
+    for i in 0..<look.len() {
+        if look[i].name != name {
+            continue
+        }
+        if (name == LINES || name == LINE) && look[i].value != "none" && value != "none" {
+            look[i].value = lines_with(look[i].value, value)
+        } else {
+            look[i].value = value.clone()
+        }
+        return
+    }
+    look->push(StyleValue{ name: name.clone(), value: value.clone() })
+}
+
+const ALL_LINES: [4]String = ["underline", "overline", "line-through", "blink"]
+
+fn lines_with(lines: String, more: String) String {
+    var out: String = ""
+    for line in ALL_LINES {
+        if lines.contains(line) || more.contains(line) {
+            if out != "" {
+                out->push(' ')
+            }
+            out->append(line)
+        }
+    }
+    return out
+}
+
+fn lines_without(lines: String, less: String) String {
+    var out = ""
+    for line in lines.split(" ") {
+        if !less.contains(line) {
+            if out != "" {
+                out->push(' ')
+            }
+            out->append(line)
+        }
+    }
+    return out
+}
+
+// ---- what a place has already -------------------------------------------------------------------------------------------------------
+
+fn is_bold(weight: String) bool {
+    return weight == "bold" || (f64.parse(weight) ?? 0.0) >= 600.0
+}
+
+fn (p: mut Page)->is_same_color(a: String, b: String) bool {
+    let one: ?CanvasColor = p->read_color(0, a)
+    let other: ?CanvasColor = p->read_color(0, b)
+    if one == null || other == null {
+        return a == b
+    }
+    return p.color_text(one) == p.color_text(other)
+}
+
+fn (p: mut Page)->is_clear(color: String) bool {
+    return p->is_same_color(color, "rgba(0, 0, 0, 0)")
+}
+
+// "start" and the names with a prefix, as what they come to.
+fn (p: mut Page)->side_of(align: String, element: u32) String {
+    let is_left: bool = p->computed_of(element, "direction") != "rtl"
+    match align {
+        "start" => {
+            if is_left {
+                return "left"
+            }
+            return "right"
+        }
+        "end" => {
+            if is_left {
+                return "right"
+            }
+            return "left"
+        }
+        "-webkit-center" => return "center"
+        "-webkit-left" => return "left"
+        "-webkit-right" => return "right"
+        _ => return align.clone()
+    }
+}
+
+// The value of a property that text right in an element has. `waiting` is a look that what is typed
+// there would get.
+fn (p: mut Page)->worn(element: u32, name: String, waiting: []StyleValue) String {
+    let there: String
+    if name == LINES {
+        there = p->lines_of(element)
+    } else {
+        there = p->computed_of(element, name)
+    }
+    for it in waiting {
+        if it.name == name || (name == LINES && it.name == LINE) {
+            if name == LINES && there != "none" && it.value != "none" {
+                return lines_with(there, it.value)
+            }
+            return it.value.clone()
+        }
+    }
+    return there
+}
+
+// The value of what isn't inherited, as an element without a style of its own has it; "" for the
+// rest.
+fn value_unset(name: String) String {
+    match name {
+        "background-color" => return "rgba(0, 0, 0, 0)"
+        "vertical-align" => return "baseline"
+        LINE => return "none"
+        _ => return ""
+    }
+}
+
+// What of a look a node's text doesn't have. With `is_new` it is asked for an element that would
+// come around the text.
+fn (p: mut Page)->lacking(
+    look: []StyleValue,
+    node: u32,
+    waiting: []StyleValue,
+    is_new: bool,
+) List<StyleValue> {
+    let element: u32 = p.styled_at(node)
+    var out = List<StyleValue>.new()
+    if element == 0 {
+        return out
+    }
+    for it in look {
+        var there: String = p->worn(element, it.name, waiting)
+        if is_new && value_unset(it.name) != "" {
+            there = value_unset(it.name)
+        }
+        var left: String = it.value.clone()
+        var has: bool = there == it.value
+        match it.name {
+            LINE, LINES => {
+                if !has && it.value != "none" {
+                    let lines: String = p->worn(element, LINES, waiting)
+                    if lines != "none" {
+                        left = lines_without(it.value, lines)
+                        has = left == ""
+                    }
+                }
+            }
+            "font-weight" => {
+                let is_beside: bool = it.value == "bolder" || it.value == "lighter"
+                has = has || (!is_beside && is_bold(there) == is_bold(it.value))
+            }
+            "color", "background-color" => has = has || p->is_same_color(there, it.value)
+            "font-size" => has = has || p->word_of_size(element) == it.value
+            "text-align" => has = has || p->side_of(there, element) == p->side_of(it.value, element)
+            _ => {}
+        }
+        if !has {
+            out->push(StyleValue{ name: it.name.clone(), value: own left })
+        }
+    }
+    return out
+}
+
+// ---- how it is written ---------------------------------------------------------------------------------------------------------------
+
+struct Change {
+    css: String = "",
+    bold: bool = false,
+    italic: bool = false,
+    under: bool = false,
+    through: bool = false,
+    shift: dom::Atom = 0,
+    color: String = "",
+    face: String = "",
+    size: String = "",
+}
+
+// What a node needs to get a look.
+fn (p: mut Page)->change_for(look: []StyleValue, node: u32) Change {
+    var out = Change{ .. }
+    var left = List<StyleValue>.new()
+    let element: u32 = p.styled_at(node)
+    for it in p->lacking(look, node, [], !p.dom.is_element(node)) {
+        var name: String = it.name.clone()
+        if name == LINES {
+            name = LINE
+        }
+        if name == LINE && it.value == "none" {
+            continue
+        }
+        if p.input.styles_with_css {
+            put_value(mut left, name, it.value)
+            continue
+        }
+        match name {
+            "font-weight" => {
+                if is_bold(it.value) {
+                    out.bold = true
+                    continue
+                }
+            }
+            "font-style" => {
+                if it.value == "italic" || it.value.starts_with("oblique") {
+                    out.italic = true
+                    continue
+                }
+            }
+            LINE => {
+                out.under = it.value.contains("underline")
+                out.through = it.value.contains("line-through")
+                let rest: String = lines_without(it.value, "underline line-through")
+                if rest != "" {
+                    put_value(mut left, name, rest)
+                }
+                continue
+            }
+            "vertical-align" => {
+                if it.value == "sub" {
+                    out.shift = TAG_SUB
+                    continue
+                }
+                if it.value == "super" {
+                    out.shift = TAG_SUP
+                    continue
+                }
+            }
+            "color" => {
+                let color: ?CanvasColor = p->read_color(0, it.value)
+                if color != null {
+                    out.color = p.color_text(color)
+                    continue
+                }
+            }
+            "font-family" => {
+                out.face = it.value.replace_all("\"", "")
+                continue
+            }
+            "font-size" => {
+                let size: u32 = old_size(it.value, p->is_monospace(element))
+                if size != 0 {
+                    out.size = "${size}"
+                    continue
+                }
+            }
+            _ => {}
+        }
+        put_value(mut left, name, it.value)
+    }
+    out.css = p->style_text(left)
+    return out
+}
+
+fn (p: mut Page)->is_monospace(element: u32) bool {
+    return p->computed_of(element, "font-family") == "monospace"
+}
+
+const SIZE_WORDS: [7]String = [
+    "x-small",
+    "small",
+    "medium",
+    "large",
+    "x-large",
+    "xx-large",
+    "xxx-large",
+]
+
+const SIZES: [7]f64 = [10.0, 13.0, 16.0, 18.0, 24.0, 32.0, 48.0]
+
+const FIXED_SIZES: [7]f64 = [10.0, 12.0, 13.0, 16.0, 20.0, 26.0, 39.0]
+
+fn sizes_of(fixed: bool) [7]f64 {
+    if fixed {
+        return FIXED_SIZES
+    }
+    return SIZES
+}
+
+fn pixels_of(value: String) ?f64 {
+    if !value.ends_with("px") {
+        return null
+    }
+    return f64.parse(value[..<(value.len() - 2)])
+}
+
+// The `size` of a `font` element that is exactly so large; 0 for none.
+fn old_size(value: String, fixed: bool) u32 {
+    for i, word in SIZE_WORDS {
+        if word == value {
+            return u32(i) + 1
+        }
+    }
+    let px: ?f64 = pixels_of(value)
+    if px == null {
+        return 0
+    }
+    for i, size in sizes_of(fixed) {
+        if px == size {
+            return u32(i) + 1
+        }
+    }
+    return 0
+}
+
+// The word that the size of an element's text was given as, as Chromium keeps it with the font; ""
+// when it was a length, or a size beside that around it. A style sheet isn't asked: a size from
+// there is a length, but for the one that all begin with.
+fn (p: mut Page)->word_of_size(element: u32) String {
+    let size: String = p->computed_of(element, "font-size")
+    var at: u32 = element
+    for at != 0 && p.dom.is_element(at) {
+        match p.dom.node(at).name {
+            TAG_BIG, TAG_SMALL => return ""
+            _ => {}
+        }
+        for it in p->styles_of_font(at) {
+            if it.style.name == "font-size" {
+                return it.style.value.clone()
+            }
+        }
+        let block: u32 = p->own_style(at)
+        let given: String = p.styled.engine.block_value(block, "font-size")
+        let is_word: bool = old_size(given, false) != 0 && pixels_of(given) == null
+        if given == "xx-small" || is_word {
+            return given
+        }
+        if given != "" {
+            return ""
+        }
+        at = p.dom.node(at).parent
+        if at != 0 && p.dom.is_element(at) && p->computed_of(at, "font-size") != size {
+            break
+        }
+    }
+    if size == "16px" || (size == "13px" && p->is_monospace(element)) {
+        return "medium"
+    }
+    return ""
+}
+
+// The size of an element's text, as the word that it was given as when there is one.
+fn (p: mut Page)->size_of(element: u32) String {
+    let word: String = p->word_of_size(element)
+    if word != "" {
+        return word
+    }
+    return p->computed_of(element, "font-size")
+}
+
+// The `size` that is nearest.
+fn nearest_size(value: String, fixed: bool) u32 {
+    let px: ?f64 = pixels_of(value)
+    if px == null {
+        return old_size(value, fixed)
+    }
+    let sizes: [7]f64 = sizes_of(fixed)
+    for i in 0..<6 {
+        if f64(i64(px)) * 2.0 < sizes[i] + sizes[i + 1] {
+            return u32(i) + 1
+        }
+    }
+    return 7
+}

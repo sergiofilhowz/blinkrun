@@ -1,0 +1,224 @@
+import std::math
+
+// The number that `text` spells as a decimal literal of JavaScript without separators ("1.", ".5",
+// "1e400"); null when it is none. No sign and no whitespace.
+pub fn decimal(text: String) ?f64 {
+    var i: usize = 0
+    let n: usize = text.len()
+    for i < n && text[i] >= '0' && text[i] <= '9' {
+        i += 1
+    }
+    let whole: usize = i
+    let end: usize
+    let fraction: usize
+    if i < n && text[i] == '.' {
+        i += 1
+        let from: usize = i
+        for i < n && text[i] >= '0' && text[i] <= '9' {
+            i += 1
+        }
+        fraction = i - from
+        end = i
+    } else {
+        end = i
+        fraction = 0
+    }
+    if whole + fraction == 0 {
+        return null
+    }
+    if i < n && (text[i] == 'e' || text[i] == 'E') {
+        i += 1
+        if i < n && (text[i] == '+' || text[i] == '-') {
+            i += 1
+        }
+        let from: usize = i
+        for i < n && text[i] >= '0' && text[i] <= '9' {
+            i += 1
+        }
+        if i == from {
+            return null
+        }
+    }
+    if i != n {
+        return null
+    }
+    if whole > 0 && (fraction > 0 || end == whole) {
+        return f64.parse(text) ?? f64.INF
+    }
+    // "1." and ".5" the way `f64.parse` takes them.
+    var plain = ""
+    if whole == 0 {
+        plain->append("0")
+    }
+    if fraction == 0 {
+        plain->append(text[..<whole])
+    } else {
+        plain->append(text[..<end])
+    }
+    plain->append(text[end..])
+    return f64.parse(plain) ?? f64.INF
+}
+
+// The number of the digits of a literal in base 2, 8 or 16, correctly rounded; null when a digit
+// isn't one or there is none.
+pub fn in_base(digits: String, base: u32) ?f64 {
+    if digits.len() == 0 {
+        return null
+    }
+    let bits: u32
+    if base == 2 {
+        bits = 1
+    } else if base == 8 {
+        bits = 3
+    } else {
+        bits = 4
+    }
+    // The first 60 bits or so exactly; what follows only decides the rounding.
+    var head: u64 = 0
+    var dropped: u32 = 0
+    var sticky: bool = false
+    for b in digits.bytes() {
+        let d: u32 = digit_value(b)
+        if d >= base {
+            return null
+        }
+        if head < (1 << 59) {
+            head = (head << u64(bits)) | u64(d)
+        } else {
+            dropped += bits
+            if d != 0 {
+                sticky = true
+            }
+        }
+    }
+    if sticky {
+        head |= 1
+    }
+    var n = f64(head)
+    for _ in 0..<dropped {
+        n = n * 2.0
+    }
+    return n
+}
+
+// The value of a digit of any base up to 36, 99 for another byte.
+pub fn digit_value(b: u8) u32 {
+    if b >= '0' && b <= '9' {
+        return u32(b - '0')
+    }
+    if b >= 'a' && b <= 'z' {
+        return u32(b - 'a') + 10
+    }
+    if b >= 'A' && b <= 'Z' {
+        return u32(b - 'A') + 10
+    }
+    return 99
+}
+
+// The decimal digits of a number and where its point stands: the value is 0.d1d2d3… * 10^point.
+struct Digits {
+    text: String,
+    point: i32,
+}
+
+fn digits_of(n: f64) Digits {
+    let all: String = "${n:e}"
+    var text = ""
+    var exponent: i32 = 0
+    for i, b in all.bytes() {
+        if b == 'e' {
+            exponent = i32.parse(all[(i + 1)..]) ?? 0
+            break
+        }
+        if b != '.' {
+            text->push(b)
+        }
+    }
+    for text.len() > 1 && text[text.len() - 1] == '0' {
+        text->pop()
+    }
+    return Digits{ text: own text, point: exponent + 1 }
+}
+
+// `Number::toString` in base 10.
+pub fn number_text(n: f64) String {
+    if math::is_nan(n) {
+        return "NaN"
+    }
+    if n == 0.0 {
+        return "0"
+    }
+    if n < 0.0 {
+        return "-${number_text(-n)}"
+    }
+    if n == f64.INF {
+        return "Infinity"
+    }
+    let d: Digits = digits_of(n)
+    let k: i32 = i32(d.text.len())
+    var out = ""
+    if d.point >= k && d.point <= 21 {
+        out->append(d.text)
+        for _ in 0..<(d.point - k) {
+            out->append("0")
+        }
+    } else if d.point > 0 && d.point <= 21 {
+        out->append(d.text[..<usize(d.point)])
+        out->append(".")
+        out->append(d.text[usize(d.point)..])
+    } else if d.point > -6 && d.point <= 0 {
+        out->append("0.")
+        for _ in 0..<-d.point {
+            out->append("0")
+        }
+        out->append(d.text)
+    } else {
+        out->append(d.text[..<1])
+        if k > 1 {
+            out->append(".")
+            out->append(d.text[1..])
+        }
+        let e: i32 = d.point - 1
+        if e < 0 {
+            out->append("e-${-e}")
+        } else {
+            out->append("e+${e}")
+        }
+    }
+    return out
+}
+
+// The decimal digits of a BigInt literal, which may begin with `0x`, `0o` or `0b`.
+fn bigint_digits(literal: String) String {
+    if literal.len() < 2 || literal[0] != '0' || (literal[1] >= '0' && literal[1] <= '9') {
+        return literal.clone()
+    }
+    let base: u64
+    match literal[1] {
+        'x', 'X' => base = 16
+        'o', 'O' => base = 8
+        _ => base = 2
+    }
+    // Nine digits each, the lowest first.
+    var parts = List<u64>.filled(1, 0)
+    for b in literal[2..].bytes() {
+        var carry = u64(digit_value(b))
+        for i in 0..<parts.len() {
+            let n: u64 = parts[i] * base + carry
+            parts[i] = n % 1_000_000_000
+            carry = n / 1_000_000_000
+        }
+        if carry != 0 {
+            parts->push(carry)
+        }
+    }
+    var out: String = "${parts[parts.len() - 1]}"
+    for i in (0..<(parts.len() - 1)).reversed() {
+        let part: String = "${parts[i]}"
+        for _ in part.len()..<9 {
+            out->push('0')
+        }
+        out->append(part)
+    }
+    return out
+}

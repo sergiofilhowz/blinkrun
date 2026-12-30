@@ -1,0 +1,63 @@
+import std::testing
+import text::utf16
+
+fn cut(text: String, ends: []usize) String {
+    var out = ""
+    var start: usize = 0
+    for end in ends {
+        out->append("${text[start..<end]}|")
+        start = end
+    }
+    out->append(text[start..])
+    return out
+}
+
+test "grapheme clusters both ways" {
+    let text = "e\u{301}👩‍💻🇧🇷\r\n각x"
+    var ends = List<usize>.new()
+    var at: usize = 0
+    for at < text.len() {
+        at = grapheme_end_text(text, at)
+        ends->push(at)
+    }
+    testing::expect(cut(text, ends) == "e\u{301}|👩‍💻|🇧🇷|\r\n|각|x|")
+    for i in (1..<ends.len()).reversed() {
+        testing::expect(grapheme_start_text(text, ends[i]) == ends[i - 1])
+    }
+}
+
+test "words" {
+    let text = "Can't stop example.com, 3.14!"
+    var ends = List<usize>.new()
+    var likes: usize = 0
+    for word in words_text(text) {
+        ends->push(word.end)
+        likes += usize(word.word_like)
+    }
+    testing::expect(cut(text, ends) == "Can't| |stop| |example|.|com|,| |3.14|!|")
+    testing::expect(likes == 5)
+}
+
+test "sentences" {
+    let text = "Mr. x said 3.5. Really? Yes.\nNext"
+    testing::expect(cut(text, sentences_text(text)) == "Mr. x said 3.5. |Really? |Yes.\n|Next|")
+}
+
+test "lines" {
+    let text = "well-known (e.g. http://a.b/c?d=e) 日本語、 10-20 “foo” 100%"
+    testing::expect(
+        cut(text, line_breaks_text(text, LineRules{ .. }))
+        == "well-|known |(e.g. |http://a.b/c?|d=e) |日|本|語、 |10-|20 |“foo” |100%",
+    )
+    let keep = LineRules{ word_break: WordBreak.KeepAll, .. }
+    testing::expect(
+        cut("日本語 abc", line_breaks_text("日本語 abc", keep)) == "日本語 |abc",
+    )
+    let all = LineRules{ word_break: WordBreak.BreakAll, .. }
+    testing::expect(cut("abc de.", line_breaks_text("abc de.", all)) == "a|b|c |d|e.")
+    let spaces = LineRules{ break_spaces: true, .. }
+    testing::expect(cut("a  b", line_breaks_text("a  b", spaces)) == "a | |b")
+    testing::expect(
+        line_breaks(utf16::from_text("ab cd"), LineRules{ .. }) == List<usize>.from([3]),
+    )
+}

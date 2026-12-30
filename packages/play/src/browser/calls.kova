@@ -1,0 +1,486 @@
+import net
+import net::cookies
+import net::headers
+import net::url
+import play::syntax
+import std
+import std::base64
+import std::math
+
+// `N.request`: requests of the test itself, as Playwright's APIRequestContext sends them, and
+// Node's `fetch`. No page, no CORS and no cache; cookies are the context's.
+
+pub struct Ask {
+    pub url: String,
+    pub method: String,
+    pub headers: headers::Headers,
+    pub body: List<u8>,
+    // Milliseconds; 0: as long as it takes.
+    pub timeout: f64 = 0,
+    // 0: a redirect is an error; -1: it is given back as it is.
+    pub max_redirects: i32 = 20,
+    pub any_certificate: bool = false,
+    pub username: String = "",
+    pub password: String = "",
+    // Only for this origin; "" for all.
+    pub login_origin: String = "",
+    pub has_login: bool = false,
+    // `send: 'always'`
+    pub login_first: bool = false,
+    // The library's own name for it, to cancel it.
+    pub token: u32 = 0,
+    // How often it is sent again after a connection that was reset.
+    pub max_retries: u32 = 0,
+}
+
+struct ApiCall {
+    context: u32,
+    ask: Ask,
+    target: url::Url,
+    wire: u64,
+    stop: ?std::Stop,
+    began: f64,
+    log: List<String>,
+    status: u16,
+    reason: String,
+    answer: headers::Headers,
+    received: List<u8>,
+    is_redirected: bool,
+    tried_login: bool,
+    // The realm's `fetch` has no cookies.
+    has_cookies: bool,
+    // What was asked for, before redirects and logins changed it; null when nothing is tried twice.
+    first: ?Ask,
+    attempts: u32,
+    // When the next attempt begins; 0: one is under way.
+    again_at: f64,
+}
+
+// Playwright waits so long before it tries again, and twice as long each time.
+const FIRST_PAUSE: f64 = 250
+
+const REDIRECTS: [5]u16 = [301, 302, 303, 307, 308]
+
+fn (ask: Ask).basic() String {
+    return "Basic ${base64::encode("${ask.username}:${ask.password}".bytes())}"
+}
+
+fn (call: ApiCall).may_log_in() bool {
+    let ask: Ask = call.ask
+    return (
+        ask.has_login
+        && (
+            ask.login_origin == ""
+            || ask.login_origin.trim_suffix("/") == call.target.origin().serialize()
+        )
+    )
+}
+
+// Begins it; its promise is `op`.
+pub fn (b: mut Browser)->request(op: u32, context: u32, ask: own Ask) {
+    let target: ?url::Url = url::Url.parse(ask.url, null)
+    if target == null || !target.is_http() {
+        b.ways->fail(op, Failure{ name: "TypeError", message: "Invalid URL", .. })
+        return
+    }
+    let first: ?Ask
+    if ask.max_retries > 0 {
+        first = ask.clone()
+    } else {
+        first = null
+    }
+    var call = ApiCall{
+        context: context,
+        ask: own ask,
+        target: target.clone(),
+        wire: 0,
+        stop: null,
+        began: b.ways.now,
+        log: List<String>.new(),
+        status: 0,
+        reason: "",
+        answer: headers::Headers.new(),
+        received: List<u8>.new(),
+        is_redirected: false,
+        tried_login: false,
+        has_cookies: context != 0,
+        first: own first,
+        attempts: 1,
+        again_at: 0,
+    }
+    call->log_in_first()
+    b.calls->put(op, own call)
+    b->send_call(op)
+}
+
+fn (call: mut ApiCall)->log_in_first() {
+    if call.ask.login_first && call.may_log_in() {
+        call.ask.headers->set("authorization", call.ask.basic())
+    }
+}
+
+// What went wrong with an attempt; another one follows if that may help.
+fn (b: mut Browser)->fail_attempt(op: u32, failure: own Failure) {
+    let call: ?mut ApiCall = mut b.calls->get(op)
+    if call == null {
+        return
+    }
+    let retries: u32 = call.ask.max_retries
+    if retries == 0 {
+        b->fail_call(op, own failure)
+        return
+    }
+    if call.attempts > retries {
+        let text: String = "Failed after ${call.attempts} attempt(s): ${failure.name}: ${failure.message}"
+        b->fail_call(op, Failure.plain(text))
+        return
+    }
+    if failure.code != "ECONNRESET" {
+        b->fail_call(op, own failure)
+        return
+    }
+    let pause: f64 = FIRST_PAUSE * f64(1 << (call.attempts - 1))
+    call.log->push("  Received ECONNRESET, will retry after ${pause}ms.")
+    call.again_at = b.ways.now + pause
+    b.ways->drop_wire(call.wire)
+    call.wire = 0
+}
+
+fn (b: mut Browser)->try_calls_again() {
+    var due = List<u32>.new()
+    for entry in b.calls.entries() {
+        if entry.value.again_at > 0 && entry.value.again_at <= b.ways.now {
+            due->push(entry.key)
+        }
+    }
+    for op in due {
+        let call: ?mut ApiCall = mut b.calls->get(op)
+        if call == null {
+            continue
+        }
+        call.again_at = 0
+        call.attempts += 1
+        let first: ?Ask = call.first
+        if first != null {
+            call.ask = first.clone()
+        }
+        let target: ?url::Url = url::Url.parse(call.ask.url, null)
+        if target != null {
+            call.target = target.clone()
+        }
+        call.is_redirected = false
+        call->log_in_first()
+        b->send_call(op)
+    }
+}
+
+fn (b: mut Browser)->send_call(op: u32) {
+    let call: ?mut ApiCall = mut b.calls->get(op)
+    if call == null {
+        return
+    }
+    let context: ?Context = b.contexts.get(call.context)
+    var list: headers::Headers = call.ask.headers.clone()
+    if context != null && !list.has("cookie") {
+        let access = cookies::Access{
+            url: call.target.clone(),
+            reach: cookies::Reach.SameSite,
+            now: b.ways.now / 1000,
+            ..
+        }
+        let cookie: String = context.session.jar.header_for(access)
+        if cookie != "" {
+            list->add("cookie", cookie)
+        }
+    }
+    call.log->push("\u{2192} ${call.ask.method} ${call.target.href()}")
+    for i in 0..<list.len() {
+        call.log->push("  ${list.name(i)}: ${list.value(i)}")
+    }
+    var parts = List<net::BodyPart>.new()
+    if call.ask.body.len() > 0 {
+        parts->push(net::BodyPart.Bytes{ bytes: call.ask.body.clone() })
+    }
+    b.ways->drop_wire(call.wire)
+    call.wire = b.ways->add_wire(Wire.Call{ id: op })
+    let stop = std::Stop.new()
+    let for_task: std::Stop = stop.after(0s)
+    call.stop = own stop
+    call.received = List<u8>.new()
+    let proxy: ?net::Proxy
+    if context != null {
+        proxy = context.session.proxy.clone()
+    } else {
+        proxy = null
+    }
+    let any: bool = call.ask.any_certificate || (context != null && context.session.any_certificate)
+    b.ways.errands->push(
+        Errand.Send{
+            request: net::Request{
+                id: call.wire,
+                method: call.ask.method.clone(),
+                url: call.target.clone(),
+                headers: own list,
+                body: own parts,
+                any_certificate: any,
+                proxy: own proxy,
+                is_sent_once: true,
+                ..
+            },
+            stop: own for_task,
+        },
+    )
+}
+
+fn (b: mut Browser)->hear_call(op: u32, event: own net::Event) {
+    match event {
+        net::Event.Responded => {
+            if b->hear_call_head(op, event.response) {
+                b->take_call_body(op, event.body, event.end != null)
+            }
+        }
+        net::Event.Data => b->take_call_body(op, event.bytes, event.end != null)
+        net::Event.Failed => {
+            let call: ?ApiCall = b.calls.get(op)
+            if call != null {
+                let failure: Failure = connection_failure(event.failure, call.target, event.detail)
+                b->fail_attempt(op, own failure)
+            }
+        }
+        _ => {}
+    }
+}
+
+// False when another request follows, or none.
+fn (b: mut Browser)->hear_call_head(op: u32, response: net::Response) bool {
+    let call: ?mut ApiCall = mut b.calls->get(op)
+    if call == null {
+        return false
+    }
+    call.log->push("\u{2190} ${response.status} ${response.reason}")
+    for i in 0..<response.headers.len() {
+        call.log->push(
+            "  ${syntax::lower_case(response.headers.name(i))}: ${response.headers.value(i)}",
+        )
+    }
+    if call.has_cookies {
+        let context: ?mut Context = mut b.contexts->get(call.context)
+        if context != null {
+            let access = cookies::Access{
+                url: call.target.clone(),
+                reach: cookies::Reach.SameSite,
+                now: b.ways.now / 1000,
+                ..
+            }
+            for i in 0..<response.headers.len() {
+                if response.headers.is_named(i, "set-cookie") {
+                    if context.session.jar->set(response.headers.value(i), access).error != null {}
+                }
+            }
+        }
+    }
+    call.status = response.status
+    call.reason = response.reason.clone()
+    call.answer = response.headers.clone()
+    let location: ?String = response.headers.first("location")
+    if REDIRECTS.contains(response.status) && call.ask.max_redirects >= 0 {
+        if call.ask.max_redirects == 0 {
+            b->fail_attempt(op, Failure.plain("Max redirect count exceeded"))
+            return false
+        }
+        if location != null && location != "" {
+            let next: ?url::Url = url::Url.parse(location, call.target)
+            if next == null {
+                b->fail_attempt(
+                    op,
+                    Failure.plain(
+                        "uri requested responds with an invalid redirect URL: ${location}",
+                    ),
+                )
+                return false
+            }
+            call->redirect(response.status, next)
+            b->send_call(op)
+            return false
+        }
+    }
+    if response.status == 401 && !call.ask.headers.has("authorization") && call.may_log_in() {
+        let asks: String = response.headers.first("www-authenticate") ?? ""
+        if asks.trim().starts_with("Basic") {
+            call.ask.headers->set("authorization", call.ask.basic())
+            b->send_call(op)
+            return false
+        }
+    }
+    return true
+}
+
+fn (call: mut ApiCall)->redirect(status: u16, next: url::Url) {
+    let method: String = call.ask.method
+    if (
+        ((status == 301 || status == 302) && method == "POST")
+        || (status == 303 && method != "GET" && method != "HEAD")
+    ) {
+        call.ask.method = "GET"
+        call.ask.body = List<u8>.new()
+        for name in [
+            "content-encoding",
+            "content-language",
+            "content-length",
+            "content-location",
+            "content-type",
+        ] {
+            call.ask.headers->remove(name)
+        }
+    }
+    call.ask.headers->remove("cookie")
+    if call.ask.headers.has("host") {
+        call.ask.headers->set("host", next.host())
+    }
+    call.ask.max_redirects -= 1
+    call.is_redirected = true
+    call.target = next.clone()
+}
+
+fn (b: mut Browser)->take_call_body(op: u32, bytes: []u8, ended: bool) {
+    let call: ?mut ApiCall = mut b.calls->get(op)
+    if call == null {
+        return
+    }
+    call.received->append(bytes)
+    if !ended {
+        return
+    }
+    let whole: ?ApiCall = b.calls->remove(op)
+    if whole == null {
+        return
+    }
+    b.ways->drop_wire(whole.wire)
+    var o = Record.new()
+    o->text("url", whole.target.href())
+    o->number("status", f64(whole.status))
+    o->text("statusText", whole.reason)
+    o->put("headers", header_list(whole.answer))
+    o->put("body", Data.Bytes{ bytes: whole.received.clone() })
+    o->flag("redirected", whole.is_redirected)
+    o->put("log", as_texts(whole.log))
+    b.ways->settle(op, o->data())
+}
+
+fn (b: mut Browser)->fail_call(op: u32, failure: own Failure) {
+    let call: ?ApiCall = b.calls->remove(op)
+    if call == null {
+        return
+    }
+    let stop: ?std::Stop = call.stop
+    if stop != null {
+        stop.request()
+    }
+    b.ways->drop_wire(call.wire)
+    failure.log = call.log.clone()
+    b.ways->fail(op, own failure)
+}
+
+pub fn (b: mut Browser)->cancel_call(token: u32) {
+    var found: u32 = 0
+    for entry in b.calls.entries() {
+        if entry.value.ask.token == token {
+            found = entry.key
+        }
+    }
+    b->fail_call(found, Failure{ name: "AbortError", message: "This operation was aborted", .. })
+}
+
+// Of a context that closes.
+fn (b: mut Browser)->end_calls(context: u32) {
+    var found = List<u32>.new()
+    for entry in b.calls.entries() {
+        if entry.value.context == context {
+            found->push(entry.key)
+        }
+    }
+    for op in found {
+        b->fail_call(op, Failure.plain("Request context disposed."))
+    }
+}
+
+fn (b: mut Browser)->end_late_calls() {
+    var late = List<u32>.new()
+    for entry in b.calls.entries() {
+        let timeout: f64 = entry.value.ask.timeout
+        if timeout > 0 && entry.value.began + timeout <= b.ways.now {
+            late->push(entry.key)
+        }
+    }
+    for op in late {
+        let call: ?ApiCall = b.calls.get(op)
+        if call != null {
+            b->fail_call(op, Failure.late(call.ask.timeout))
+        }
+    }
+}
+
+fn (b: Browser).next_call_deadline() f64 {
+    var first: f64 = f64.INF
+    for call in b.calls.values() {
+        if call.ask.timeout > 0 {
+            first = math::min(first, call.began + call.ask.timeout)
+        }
+        if call.again_at > 0 {
+            first = math::min(first, call.again_at)
+        }
+    }
+    return first
+}
+
+// In the words of Node's sockets, which Playwright passes on.
+fn connection_failure(why: net::Failure, target: url::Url, detail: String) Failure {
+    let place: String = "${target.hostname()}:${target.connection_port() ?? 80}"
+    let code: String
+    let message: String
+    match why {
+        net::Failure.ConnectionRefused => {
+            code = "ECONNREFUSED"
+            message = "connect ECONNREFUSED ${place}"
+        }
+        net::Failure.NameNotResolved => {
+            code = "ENOTFOUND"
+            message = "getaddrinfo ENOTFOUND ${target.hostname()}"
+        }
+        net::Failure.ConnectionReset => {
+            code = "ECONNRESET"
+            message = "read ECONNRESET"
+        }
+        net::Failure.EmptyResponse,
+        net::Failure.ConnectionClosed,
+        net::Failure.HeadersTruncated => {
+            code = "ECONNRESET"
+            message = "socket hang up"
+        }
+        net::Failure.TimedOut => {
+            code = "ETIMEDOUT"
+            message = "connect ETIMEDOUT ${place}"
+        }
+        net::Failure.CertificateUntrusted => {
+            code = "DEPTH_ZERO_SELF_SIGNED_CERT"
+            message = "self-signed certificate"
+        }
+        net::Failure.CertificateExpired => {
+            code = "CERT_HAS_EXPIRED"
+            message = "certificate has expired"
+        }
+        net::Failure.CertificateWrongName => {
+            code = "ERR_TLS_CERT_ALTNAME_INVALID"
+            message = "Hostname/IP does not match certificate's altnames"
+        }
+        net::Failure.BadEncoding => {
+            code = "Z_DATA_ERROR"
+            message = "failed to decompress encoding: ${detail}"
+        }
+        _ => {
+            code = ""
+            message = why.text()
+        }
+    }
+    return Failure{ name: "Error", message: own message, code: own code, .. }
+}

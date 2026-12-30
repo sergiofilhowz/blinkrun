@@ -1,0 +1,55 @@
+# Blinkrun
+
+Runs Playwright test suites with the browser inside the program: one native binary, written in [Kova](https://github.com/kovalang-org/kova), without Node, Chromium or the DevTools protocol. Where a standard
+and Chromium differ, it does what Chromium 145 does.
+
+```
+blinkrun test                 # or `blinkrun web test`; in a folder with a playwright.config.ts: the same configuration, specs and npm dependencies
+blinkrun test --help          # Playwright's options, and a few of our own (--serve, --worker-memory, --file-order)
+blinkrun android test APP.apk TESTS.apk    # an Android app's instrumented tests, without an emulator: android/README.md
+```
+
+## Build
+
+```
+kova build --release          # Kova 0.3.2; writes kova-out/release/blinkrun: 41 MB, 9 MB with zstd -19
+tools/check.sh --test         # what is committed: every package checked and tested; wants what docs/SUITES.md names
+```
+
+It runs on x86-64 Linux with glibc.
+
+## What it costs, measured
+
+One real suite, 370 desktop tests, 4 CPUs, trace and video on, a quiet machine (2026-12-28):
+
+| | Blinkrun, 12 workers | Playwright 1.58.2 and Chromium, 3 workers |
+| --- | --- | --- |
+| Time | 59 s | 311 and 335 s |
+| CPU | 157 s | 935 and 1,019 s |
+| Memory, peak of all | 2.6 GB | 2.7 GB |
+
+## What it doesn't do
+
+- Browsers other than Chromium; systems other than x86-64 Linux.
+- `file://` pages: `page.goto` answers `net::ERR_FILE_NOT_FOUND`. Serve the folder instead.
+- WebGL draws nothing but the colour of `clear`; no sound is computed.
+- The rest: [docs/PLAY_NATIVE.md](docs/PLAY_NATIVE.md#known-differences-from-playwright) and [packages/web/README.md](packages/web/README.md).
+
+**Chromium stays the judge**: what passes here and fails there is a bug here. Keep a run on Chromium, every night for example.
+
+## Where things are
+
+| | |
+| --- | --- |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | the parts and the contracts between them |
+| [docs/PLAY.md](docs/PLAY.md), [docs/PLAY_NATIVE.md](docs/PLAY_NATIVE.md) | the Playwright side |
+| [docs/WEB.md](docs/WEB.md) | the browser side |
+| [docs/KOVA_NOTES.md](docs/KOVA_NOTES.md) | what is easy to trip over in Kova |
+| [android/](android/README.md) | Android: what runs inside the device, and how to use it; the command is `packages/android` |
+| [docs/SUITES.md](docs/SUITES.md) | the public suites and the fonts that the tests want, and where to get them |
+| [site/](site/index.html) | the landing page; `cd site && ../kova-out/release/blinkrun test` tests it, `site/art/make.sh` makes its pictures again |
+
+## Licence
+
+[MIT](LICENSE), but for the code of others, which keeps its own. [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) names all of it, says where it is and has the
+texts; it goes with every copy of the program, also with the binary alone. Two files are under the LGPL: Blink's style sheet for HTML and the sine and cosine.

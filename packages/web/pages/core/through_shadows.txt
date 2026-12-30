@@ -1,0 +1,68 @@
+offset relative open	box 85 45
+offset relative open absolute	box 85 45
+offset relative open fixed	null 93 53
+offset border open	box 3 3
+offset border open absolute	box 3 3
+offset border open fixed	null 18 18
+offset two open	box 9 9
+offset two open absolute	box 9 9
+offset two open fixed	null 20 20
+offset fixed open	null 93 61
+offset fixed open absolute	null 93 61
+offset fixed open fixed	null 93 61
+offset fixed in a transform open	box 85 45
+offset fixed in a transform open absolute	box 85 45
+offset fixed in a transform open fixed	box 85 45
+offset static open	box 3 3
+offset static open absolute	box 3 3
+offset static open fixed	null 11 11
+offset relative closed	box 85 45
+offset relative closed absolute	box 85 45
+offset relative closed fixed	null 93 53
+offset border closed	box 3 3
+offset border closed absolute	box 3 3
+offset border closed fixed	null 18 18
+offset two closed	box 9 9
+offset two closed absolute	box 9 9
+offset two closed fixed	null 20 20
+offset fixed closed	null 93 61
+offset fixed closed absolute	null 93 61
+offset fixed closed fixed	null 93 61
+offset fixed in a transform closed	box 85 45
+offset fixed in a transform closed absolute	box 85 45
+offset fixed in a transform closed fixed	box 85 45
+offset static closed	box 3 3
+offset static closed absolute	box 3 3
+offset static closed fixed	null 11 11
+offset inside	p 9 9 | box 0 0
+point text inline	x-host | x-host | x-host,box,body,html | x-host,box,body,html
+point slotted inline	x-host | x-host | x-host,box,body,html | x-host,box,body,html
+point slotted element inline	b | b | b,x-host,box,body,html | b,x-host,box,body,html
+point fallback inline	x-host | slot | x-host,box,body,html | slot,x-host,box,body,html
+point inner element inline	x-host | b | x-host,box,body,html | b,x-host,box,body,html
+point slot in an element inline	x-host | x-host | x-host,box,body,html | u,x-host,box,body,html
+point text block	x-host | x-host | x-host,box,body,html | x-host,box,body,html
+point slotted block	x-host | x-host | x-host,box,body,html | x-host,box,body,html
+point slotted element block	b | b | b,x-host,box,body,html | b,x-host,box,body,html
+point fallback block	x-host | slot | x-host,box,body,html | slot,x-host,box,body,html
+point inner element block	x-host | b | x-host,box,body,html | b,x-host,box,body,html
+point slot in an element block	x-host | x-host | x-host,box,body,html | u,x-host,box,body,html
+point text inline-block	x-host | x-host | x-host,box,body,html | x-host,box,body,html
+point slotted inline-block	x-host | x-host | x-host,box,body,html | x-host,box,body,html
+point slotted element inline-block	b | b | b,x-host,box,body,html | b,x-host,box,body,html
+point fallback inline-block	x-host | slot | x-host,box,body,html | slot,x-host,box,body,html
+point inner element inline-block	x-host | b | x-host,box,body,html | b,x-host,box,body,html
+point slot in an element inline-block	x-host | x-host | x-host,box,body,html | u,x-host,box,body,html
+point two hosts	y-host | y-host | y-host,x-host,box,body,html | y-host,x-host,box,body,html
+point two hosts, the inner	y-host | y-host | y-host,x-host,box,body,html | y-host,x-host,box,body,html
+point two texts	x-host | x-host | x-host,box,body,html | x-host,box,body,html
+details	1100000 1111111 1111110
+remove a node of a frame	NotFoundError: Failed to execute 'removeChild' on 'Node': The node to be removed is not a child of this node.
+insert before one	NotFoundError: Failed to execute 'insertBefore' on 'Node': The node before which the new node is to be inserted is not a child of this node.
+replace one	NotFoundError: Failed to execute 'replaceChild' on 'Node': The node to be replaced is not a child of this node.
+insert ours before one	NotFoundError: Failed to execute 'insertBefore' on 'Node': The node before which the new node is to be inserted is not a child of this node.
+remove a detached one	NotFoundError: Failed to execute 'removeChild' on 'Node': The node to be removed is not a child of this node.
+insert before ours	fine <i></i><b></b>
+replace ours	fine <i></i><u></u> 
+with null	fine <i></i><u></u><q></q>
+of the frame	true,true

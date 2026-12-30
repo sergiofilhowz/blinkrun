@@ -1,0 +1,185 @@
+// Properties as sets of characters, for `\p{…}`. A set is a list of start and end (exclusive)
+// pairs, in order.
+
+const END: u32 = 0x110000
+
+fn push_range(out: mut List<u32>, from: u32, to: u32) {
+    let last: ?u32 = out.get_last()
+    if last != null && last == from {
+        out[out.len() - 1] = to
+        return
+    }
+    out->push(from)
+    out->push(to)
+}
+
+fn category_ranges(mask: u32) List<u32> {
+    var out = List<u32>.new()
+    for i, run in CATEGORY_RUNS {
+        if ((mask >> (run & 0xFF)) & 1) == 1 {
+            let to: u32
+            if i + 1 < CATEGORY_RUNS.len() {
+                to = CATEGORY_RUNS[i + 1] >> 8
+            } else {
+                to = END
+            }
+            push_range(mut out, run >> 8, to)
+        }
+    }
+    return out
+}
+
+// Characters whose Script is `value`, or whose Script_Extensions hold it.
+pub fn script_ranges(value: u8, extensions: bool) List<u32> {
+    var out = List<u32>.new()
+    var next: usize = 0
+    for i, run in SCRIPT_RUNS {
+        var from: u32 = run >> 8
+        let to: u32
+        if i + 1 < SCRIPT_RUNS.len() {
+            to = SCRIPT_RUNS[i + 1] >> 8
+        } else {
+            to = END
+        }
+        let matches: bool = u8(run & 0xFF) == value
+        if extensions {
+            // A character with extensions of its own has just those.
+            for next < EXTENSION_FROM.len() && EXTENSION_FROM[next] < to {
+                let start: u32 = EXTENSION_FROM[next]
+                let stop: u32 = EXTENSION_TO[next]
+                if matches && start > from {
+                    push_range(mut out, from, start)
+                }
+                if start >= from && set_holds(usize(EXTENSION_SET[next]), value) {
+                    push_range(mut out, start, stop)
+                }
+                if stop > from {
+                    from = stop
+                }
+                if stop > to {
+                    break
+                }
+                next += 1
+            }
+        }
+        if matches && from < to {
+            push_range(mut out, from, to)
+        }
+    }
+    return out
+}
+
+fn set_holds(set: usize, value: u8) bool {
+    let scripts: []u8 = EXTENSION_SCRIPTS[usize(EXTENSION_AT[set])..<usize(EXTENSION_AT[set + 1])]
+    return scripts.contains(value)
+}
+
+fn binary_ranges(id: usize) List<u32> {
+    var out = List<u32>.new()
+    var at: u32 = 0
+    var open: bool = false
+    for gap in BINARY_GAPS[usize(BINARY_AT[id])..<usize(BINARY_AT[id + 1])] {
+        at += u32(gap)
+        if gap == 0xFFFF {
+            continue
+        }
+        out->push(at)
+        open = !open
+    }
+    if open {
+        out->push(END)
+    }
+    return out
+}
+
+// The set of `\p{name}` (`value` null) or `\p{name=value}`; null when there is no such property.
+// Names match in their exact case, as ECMAScript asks.
+pub fn property_ranges(name: String, value: ?String) ?List<u32> {
+    if value == null {
+        let category_at: ?usize = find_name(CATEGORY_NAMES, name)
+        if category_at != null {
+            return category_ranges(CATEGORY_MASKS[category_at])
+        }
+        let binary_at: ?usize = find_name(BINARY_NAMES, name)
+        if binary_at == null {
+            return null
+        }
+        return binary_ranges(usize(BINARY_IDS[binary_at]))
+    }
+    match name {
+        "General_Category", "gc" => {
+            let at: ?usize = find_name(CATEGORY_NAMES, value)
+            if at == null {
+                return null
+            }
+            return category_ranges(CATEGORY_MASKS[at])
+        }
+        "Script", "sc", "Script_Extensions", "scx" => {
+            let wanted: ?u8 = script_by_name(value)
+            if wanted == null {
+                return null
+            }
+            return script_ranges(wanted, name == "Script_Extensions" || name == "scx")
+        }
+        _ => return null
+    }
+}
+
+// ---- properties of strings -----------------------------------------------------
+
+// The characters and the longer sequences of a property of strings, `\p{RGI_Emoji}` in `v` mode.
+pub struct Sequences {
+    pub ranges: List<u32>,
+    pub strings: List<String>,
+}
+
+pub fn property_sequences(name: String) ?Sequences {
+    var out = Sequences{ ranges: List<u32>.new(), strings: List<String>.new() }
+    let all: bool = name == "RGI_Emoji"
+    var known: bool = all
+    if all || name == "Basic_Emoji" {
+        // Every character with emoji presentation but the regional indicators, which stand in pairs
+        // only.
+        let shown: ?List<u32> = property_ranges("Emoji_Presentation", null)
+        if shown != null {
+            for pair in shown.chunks(2) {
+                if pair[0] == 0x1F1E6 {
+                    continue
+                }
+                push_range(mut out.ranges, pair[0], pair[1])
+            }
+        }
+        push_sequences(mut out.strings, BASIC_EMOJI)
+        known = true
+    }
+    if all || name == "Emoji_Keycap_Sequence" {
+        push_sequences(mut out.strings, EMOJI_KEYCAP_SEQUENCE)
+        known = true
+    }
+    if all || name == "RGI_Emoji_Modifier_Sequence" {
+        push_sequences(mut out.strings, MODIFIER_SEQUENCE)
+        known = true
+    }
+    if all || name == "RGI_Emoji_Flag_Sequence" {
+        push_sequences(mut out.strings, FLAG_SEQUENCE)
+        known = true
+    }
+    if all || name == "RGI_Emoji_Tag_Sequence" {
+        push_sequences(mut out.strings, TAG_SEQUENCE)
+        known = true
+    }
+    if all || name == "RGI_Emoji_ZWJ_Sequence" {
+        push_sequences(mut out.strings, ZWJ_SEQUENCE)
+        known = true
+    }
+    if !known {
+        return null
+    }
+    return out
+}
+
+fn push_sequences(out: mut List<String>, all: String) {
+    for sequence in all.split(" ") {
+        out->push(sequence.clone())
+    }
+}

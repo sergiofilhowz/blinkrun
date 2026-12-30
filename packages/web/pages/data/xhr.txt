@@ -1,0 +1,45 @@
+1 (await fetch('data:text/html;charset=utf-8;a=b,x')).headers.get('conte	\"text/html;charset=utf-8\"
+2 (await fetch('data:text/html;a=b;charset=UTF-8,x')).headers.get('conte	\"text/html;charset=UTF-8\"
+3 (await fetch('data:TEXT/html;charset=\"x y\",x')).headers.get('content-t	THROWS TypeError: Failed to fetch
+4 (await fetch('data:;charset=utf-8,x')).headers.get('content-type'))	\"text/plain;charset=utf-8\"
+5 (await fetch('data:;base64,eA==')).headers.get('content-type'))	\"text/plain;charset=US-ASCII\"
+6 (await fetch('data:image/png;base64,eA==')).headers.get('content-type'	\"image/png\"
+7 {const u=URL.createObjectURL(new Blob(['abc'])); const r=await fetch(u	THROWS TypeError: Failed to fetch
+8 {const u=URL.createObjectURL(new Blob(['abc'])); const r=await fetch(u	[object Array][206,\"OK\",\"bc\",[[\"content-length\",\"2\"],[\"content-range\",\"bytes 1-2/3\"],[\"content-type\",\"\"]]]
+9 {const u=URL.createObjectURL(new Blob(['abc'])); const r=await fetch(u	[object Array][200]
+10 {const u=URL.createObjectURL(new Blob(['abc'])); const r=await fetch(u	THROWS TypeError: Failed to fetch
+11 {const u=URL.createObjectURL(new Blob(['abc'])); const r=await fetch(u	[object Array][200,true,false]
+12 {const x=new XMLHttpRequest(); x.open('GET','data:,abc'); const l=[]; 	[object Array][\"loadstart1:0/0false\",\"sent\",\"readystatechange2:/\",\"readystatechange3:/\",\"progress3:3/3true\",\"readystatechange4:/\",\"load4:3/3true\",\"loadend4:3/3true\",200,\"OK\",\"data:,abc\",\"content-type: text/plain;charset=US-ASCII\\r\\n\",\"abc\"]
+13 {const x=new XMLHttpRequest(); x.open('GET','http://localhost:5200/zz'	[object Array][\"loadstart1:0/0false\",\"sent\",\"readystatechange4:/\",\"error4:0/0false\",\"loadend4:0/0false\",0,\"\",\"\",\"\",\"\"]
+14 {const x=new XMLHttpRequest(); x.open('POST','http://localhost:5200/zz	[object Array][\"loadstart1\",\"uploadstart1:0/3true\",\"sent\",\"readystatechange4\",\"upabort4:0/0false\",\"uploadend4:0/0false\",\"abort4\",\"loadend4\",\"aborted\",0,0]
+15 {const x=new XMLHttpRequest(); x.open('POST','http://localhost:5200/zz	[object Array][\"loadstart1\",\"uploadstart1:0/3true\",\"sent\",\"readystatechange4\",\"uperror4:0/0false\",\"uploadend4:0/0false\",\"error4\",\"loadend4\",0,4]
+16 {const x=new XMLHttpRequest(); return [x.readyState,x.timeout,x.withCr	[object Array][0,0,false,\"[object XMLHttpRequestUpload]\",true,\"\",0,\"\",\"\",\"\",\"\",null,\"\",null]
+17 {const x=new XMLHttpRequest(); x.send()}	THROWS DOM InvalidStateError: Failed to execute 'send' on 'XMLHttpRequest': The object's state must be OPENED.
+18 {const x=new XMLHttpRequest(); x.setRequestHeader('a','b')}	THROWS DOM InvalidStateError: Failed to execute 'setRequestHeader' on 'XMLHttpRequest': The object's state must be OPENED.
+19 {const x=new XMLHttpRequest(); x.open('a b','/x')}	THROWS DOM SyntaxError: Failed to execute 'open' on 'XMLHttpRequest': 'a b' is not a valid HTTP method.
+20 {const x=new XMLHttpRequest(); x.open('TRACE','/x')}	THROWS DOM SecurityError: Failed to execute 'open' on 'XMLHttpRequest': 'TRACE' HTTP method is unsupported.
+21 {const x=new XMLHttpRequest(); x.open('GET','http://')}	THROWS DOM SyntaxError: Failed to execute 'open' on 'XMLHttpRequest': Invalid URL
+22 {const x=new XMLHttpRequest(); x.open('GET')}	THROWS TypeError: Failed to execute 'open' on 'XMLHttpRequest': 2 arguments required, but only 1 present.
+23 {const x=new XMLHttpRequest(); x.open('GET','/x'); x.setRequestHeader(	THROWS DOM SyntaxError: Failed to execute 'setRequestHeader' on 'XMLHttpRequest': 'a b' is not a valid HTTP header field name.
+24 {const x=new XMLHttpRequest(); x.open('GET','/x'); x.setRequestHeader(	undefined
+25 {const x=new XMLHttpRequest(); x.open('GET','/x'); x.setRequestHeader(	undefined
+26 {const x=new XMLHttpRequest(); x.open('GET','/x'); x.send(); x.send()}	THROWS DOM InvalidStateError: Failed to execute 'send' on 'XMLHttpRequest': The object's state must be OPENED.
+27 {const x=new XMLHttpRequest(); x.open('GET','/x'); x.send(); x.setRequ	THROWS DOM InvalidStateError: Failed to execute 'setRequestHeader' on 'XMLHttpRequest': The object's state must be OPENED.
+28 {const x=new XMLHttpRequest(); x.open('GET','/x'); x.send(); x.withCre	THROWS DOM InvalidStateError: Failed to set the 'withCredentials' property on 'XMLHttpRequest': The value may only be set if the object's state is UNSENT or OPENED.
+29 {const x=new XMLHttpRequest(); x.open('GET','/x',false); x.send()}	THROWS DOM NetworkError: Failed to execute 'send' on 'XMLHttpRequest': Failed to load 'http://localhost:5200/x'.
+30 {const x=new XMLHttpRequest(); x.open('GET','data:,abc',false); x.send	[object Array][200,\"abc\",4]
+31 {const x=new XMLHttpRequest(); x.open('GET','/x',false); x.timeout=5}	THROWS DOM InvalidAccessError: Failed to set the 'timeout' property on 'XMLHttpRequest': Timeouts cannot be set for synchronous requests made from a document.
+32 {const x=new XMLHttpRequest(); x.open('GET','/x',false); x.responseTyp	THROWS DOM InvalidAccessError: Failed to set the 'responseType' property on 'XMLHttpRequest': The response type cannot be changed for synchronous requests made from a document.
+33 {const x=new XMLHttpRequest(); x.responseType='json'; x.open('GET','/x	THROWS DOM InvalidAccessError: Failed to execute 'open' on 'XMLHttpRequest': Synchronous requests from a document must not set a response type.
+34 {const x=new XMLHttpRequest(); x.responseType='foo'; return x.response	\"\"
+35 {const x=new XMLHttpRequest(); x.responseType='json'; return x.respons	THROWS DOM InvalidStateError: Failed to read the 'responseText' property from 'XMLHttpRequest': The value is only accessible if the object's 'responseType' is '' or 'text' (was 'json').
+36 {const x=new XMLHttpRequest(); x.responseType='json'; return x.respons	THROWS DOM InvalidStateError: Failed to read the 'responseXML' property from 'XMLHttpRequest': The value is only accessible if the object's 'responseType' is '' or 'document' (was 'json').
+37 {const x=new XMLHttpRequest(); x.open('GET','data:,abc'); x.send(); aw	THROWS DOM InvalidStateError: Failed to set the 'responseType' property on 'XMLHttpRequest': The response type cannot be set if the object's state is LOADING or DONE.
+38 {const x=new XMLHttpRequest(); x.open('GET','data:,abc'); x.send(); aw	THROWS DOM InvalidStateError: Failed to execute 'overrideMimeType' on 'XMLHttpRequest': MimeType cannot be overridden when the state is LOADING or DONE.
+39 {const g=async(t,u)=>{const x=new XMLHttpRequest(); x.open('GET',u); x	[object Array][\"text/html\",3,3,null,{\"a\":1},\"[object HTMLDocument]\",\"[object XMLDocument]\",\"null\",0]
+40 {const x=new XMLHttpRequest(); x.open('GET','data:,abc'); x.send(); aw	[object Array][\"abc\",0,0,\"\"]
+41 {const x=new XMLHttpRequest(); x.open('GET','data:text/xml,<a/>'); x.s	[object Array][\"[object XMLDocument]\",\"<a/>\"]
+42 {const x=new XMLHttpRequest(); x.open('GET','data:text/html,<a/>'); x.	[object Array][\"null\",\"<a/>\"]
+43 {const x=new XMLHttpRequest(); x.open('GET','data:text/html;charset=la	[object Array][65533,\"text/html;charset=latin1\"]
+44 {const x=new XMLHttpRequest(); x.open('GET','data:,'+'a'.repeat(300000	[object Array][2,3,\"300000/300000\",4]
+45 {const u=URL.createObjectURL(new Blob(['a'.repeat(300000)])); const x=	[object Array][2,3,\"300000/300000\",4,\"content-length: 300000\\r\\ncontent-type: \\r\\n\"]

@@ -1,0 +1,88 @@
+date dir=ltr	ltr | 1px | 1px | 0px | 0px | start | isolate | inline-block | 103.328px | 20px | default | clip
+date dir=rtl	ltr | 0px | 0px | 1px | 1px | start | isolate | inline-block | 103.328px | 20px | default | clip
+date dir=auto	ltr | 1px | 1px | 0px | 0px | start | isolate | inline-block | 103.328px | 20px | default | clip
+date dir=	ltr | 1px | 1px | 0px | 0px | start | normal | inline-block | 103.328px | 20px | default | clip
+datetime-local dir=ltr	ltr | 1px | 1px | 0px | 0px | start | isolate | inline-block | 173.328px | 20px | default | clip
+datetime-local dir=rtl	ltr | 0px | 0px | 1px | 1px | start | isolate | inline-block | 173.328px | 20px | default | clip
+datetime-local dir=auto	ltr | 1px | 1px | 0px | 0px | start | isolate | inline-block | 173.328px | 20px | default | clip
+datetime-local dir=	ltr | 1px | 1px | 0px | 0px | start | normal | inline-block | 173.328px | 20px | default | clip
+month dir=ltr	ltr | 1px | 1px | 0px | 0px | start | isolate | inline-block | 128.328px | 20px | default | clip
+month dir=rtl	ltr | 0px | 0px | 1px | 1px | start | isolate | inline-block | 128.328px | 20px | default | clip
+month dir=auto	ltr | 1px | 1px | 0px | 0px | start | isolate | inline-block | 128.328px | 20px | default | clip
+month dir=	ltr | 1px | 1px | 0px | 0px | start | normal | inline-block | 128.328px | 20px | default | clip
+time dir=ltr	ltr | 1px | 1px | 0px | 0px | start | isolate | inline-block | 84px | 20px | default | clip
+time dir=rtl	ltr | 0px | 0px | 1px | 1px | start | isolate | inline-block | 84px | 20px | default | clip
+time dir=auto	ltr | 1px | 1px | 0px | 0px | start | isolate | inline-block | 84px | 20px | default | clip
+time dir=	ltr | 1px | 1px | 0px | 0px | start | normal | inline-block | 84px | 20px | default | clip
+week dir=ltr	ltr | 1px | 1px | 0px | 0px | start | isolate | inline-block | 121.328px | 20px | default | clip
+week dir=rtl	ltr | 0px | 0px | 1px | 1px | start | isolate | inline-block | 121.328px | 20px | default | clip
+week dir=auto	ltr | 1px | 1px | 0px | 0px | start | isolate | inline-block | 121.328px | 20px | default | clip
+week dir=	ltr | 1px | 1px | 0px | 0px | start | normal | inline-block | 121.328px | 20px | default | clip
+text dir=ltr	ltr | 2px | 2px | 2px | 2px | start | isolate | inline-block | 177px | 15px | text | clip
+text dir=rtl	rtl | 2px | 2px | 2px | 2px | start | isolate | inline-block | 177px | 15px | text | clip
+text dir=auto	ltr | 2px | 2px | 2px | 2px | start | isolate | inline-block | 177px | 15px | text | clip
+text dir=	ltr | 2px | 2px | 2px | 2px | start | normal | inline-block | 177px | 15px | text | clip
+number dir=ltr	ltr | 2px | 2px | 2px | 2px | start | isolate | inline-block | 177px | 15px | text | clip
+number dir=rtl	rtl | 2px | 2px | 2px | 2px | start | isolate | inline-block | 177px | 15px | text | clip
+number dir=auto	ltr | 2px | 2px | 2px | 2px | start | isolate | inline-block | 177px | 15px | text | clip
+number dir=	ltr | 2px | 2px | 2px | 2px | start | normal | inline-block | 177px | 15px | text | clip
+range dir=ltr	ltr | 0px | 0px | 0px | 0px | start | isolate | inline-block | 129px | 16px | default | visible
+range dir=rtl	rtl | 0px | 0px | 0px | 0px | start | isolate | inline-block | 129px | 16px | default | visible
+range dir=auto	ltr | 0px | 0px | 0px | 0px | start | isolate | inline-block | 129px | 16px | default | visible
+range dir=	ltr | 0px | 0px | 0px | 0px | start | normal | inline-block | 129px | 16px | default | visible
+color dir=ltr	ltr | 2px | 2px | 2px | 2px | start | isolate | inline-block | 50px | 27px | default | clip
+color dir=rtl	rtl | 2px | 2px | 2px | 2px | start | isolate | inline-block | 50px | 27px | default | clip
+color dir=auto	ltr | 2px | 2px | 2px | 2px | start | isolate | inline-block | 50px | 27px | default | clip
+color dir=	ltr | 2px | 2px | 2px | 2px | start | normal | inline-block | 50px | 27px | default | clip
+tel dir=ltr	ltr | 2px | 2px | 2px | 2px | start | isolate | inline-block | 177px | 15px | text | clip
+tel dir=rtl	rtl | 2px | 2px | 2px | 2px | start | isolate | inline-block | 177px | 15px | text | clip
+tel dir=auto	ltr | 2px | 2px | 2px | 2px | start | plaintext | inline-block | 177px | 15px | text | clip
+tel dir=	ltr | 2px | 2px | 2px | 2px | start | normal | inline-block | 177px | 15px | text | clip
+email dir=ltr	ltr | 2px | 2px | 2px | 2px | start | isolate | inline-block | 177px | 15px | text | clip
+email dir=rtl	rtl | 2px | 2px | 2px | 2px | start | isolate | inline-block | 177px | 15px | text | clip
+email dir=auto	ltr | 2px | 2px | 2px | 2px | start | plaintext | inline-block | 177px | 15px | text | clip
+email dir=	ltr | 2px | 2px | 2px | 2px | start | normal | inline-block | 177px | 15px | text | clip
+url dir=ltr	ltr | 2px | 2px | 2px | 2px | start | isolate | inline-block | 177px | 15px | text | clip
+url dir=rtl	rtl | 2px | 2px | 2px | 2px | start | isolate | inline-block | 177px | 15px | text | clip
+url dir=auto	ltr | 2px | 2px | 2px | 2px | start | plaintext | inline-block | 177px | 15px | text | clip
+url dir=	ltr | 2px | 2px | 2px | 2px | start | normal | inline-block | 177px | 15px | text | clip
+search dir=ltr	ltr | 2px | 2px | 2px | 2px | start | isolate | inline-block | 185px | 21px | text | clip
+search dir=rtl	rtl | 2px | 2px | 2px | 2px | start | isolate | inline-block | 185px | 21px | text | clip
+search dir=auto	ltr | 2px | 2px | 2px | 2px | start | plaintext | inline-block | 185px | 21px | text | clip
+search dir=	ltr | 2px | 2px | 2px | 2px | start | normal | inline-block | 185px | 21px | text | clip
+password dir=ltr	ltr | 2px | 2px | 2px | 2px | start | isolate | inline-block | 177px | 15px | text | clip
+password dir=rtl	rtl | 2px | 2px | 2px | 2px | start | isolate | inline-block | 177px | 15px | text | clip
+password dir=auto	ltr | 2px | 2px | 2px | 2px | start | isolate | inline-block | 177px | 15px | text | clip
+password dir=	ltr | 2px | 2px | 2px | 2px | start | normal | inline-block | 177px | 15px | text | clip
+checkbox dir=ltr	ltr | 0px | 0px | 0px | 0px | start | isolate | inline-block | 13px | 13px | default | visible
+checkbox dir=rtl	rtl | 0px | 0px | 0px | 0px | start | isolate | inline-block | 13px | 13px | default | visible
+checkbox dir=auto	ltr | 0px | 0px | 0px | 0px | start | isolate | inline-block | 13px | 13px | default | visible
+checkbox dir=	ltr | 0px | 0px | 0px | 0px | start | normal | inline-block | 13px | 13px | default | visible
+button dir=ltr	ltr | 6px | 6px | 6px | 6px | center | isolate | inline-block | 16px | 21px | default | clip
+button dir=rtl	rtl | 6px | 6px | 6px | 6px | center | isolate | inline-block | 16px | 21px | default | clip
+button dir=auto	ltr | 6px | 6px | 6px | 6px | center | isolate | inline-block | 16px | 21px | default | clip
+button dir=	ltr | 6px | 6px | 6px | 6px | center | normal | inline-block | 16px | 21px | default | clip
+file dir=ltr	ltr | 0px | 0px | 0px | 0px | start | isolate | inline-block | 253px | 21px | default | clip
+file dir=rtl	rtl | 0px | 0px | 0px | 0px | start | isolate | inline-block | 253px | 21px | default | clip
+file dir=auto	ltr | 0px | 0px | 0px | 0px | start | isolate | inline-block | 253px | 21px | default | clip
+file dir=	ltr | 0px | 0px | 0px | 0px | start | normal | inline-block | 253px | 21px | default | clip
+date in rtl	ltr | 0px | 0px | 1px | 1px | start | normal | inline-block | 103.328px | 20px | default | clip
+date styled	ltr | 0px | 0px | 1px | 1px | start | normal | inline-block | 103.328px | 20px | default | clip
+date in styled	ltr | 0px | 0px | 1px | 1px | start | normal | inline-block | 103.328px | 20px | default | clip
+date ltr in rtl	ltr | 1px | 1px | 0px | 0px | start | isolate | inline-block | 103.328px | 20px | default | clip
+datetime-local in rtl	ltr | 0px | 0px | 1px | 1px | start | normal | inline-block | 173.328px | 20px | default | clip
+datetime-local styled	ltr | 0px | 0px | 1px | 1px | start | normal | inline-block | 173.328px | 20px | default | clip
+datetime-local in styled	ltr | 0px | 0px | 1px | 1px | start | normal | inline-block | 173.328px | 20px | default | clip
+datetime-local ltr in rtl	ltr | 1px | 1px | 0px | 0px | start | isolate | inline-block | 173.328px | 20px | default | clip
+month in rtl	ltr | 0px | 0px | 1px | 1px | start | normal | inline-block | 128.328px | 20px | default | clip
+month styled	ltr | 0px | 0px | 1px | 1px | start | normal | inline-block | 128.328px | 20px | default | clip
+month in styled	ltr | 0px | 0px | 1px | 1px | start | normal | inline-block | 128.328px | 20px | default | clip
+month ltr in rtl	ltr | 1px | 1px | 0px | 0px | start | isolate | inline-block | 128.328px | 20px | default | clip
+time in rtl	ltr | 0px | 0px | 1px | 1px | start | normal | inline-block | 84px | 20px | default | clip
+time styled	ltr | 0px | 0px | 1px | 1px | start | normal | inline-block | 84px | 20px | default | clip
+time in styled	ltr | 0px | 0px | 1px | 1px | start | normal | inline-block | 84px | 20px | default | clip
+time ltr in rtl	ltr | 1px | 1px | 0px | 0px | start | isolate | inline-block | 84px | 20px | default | clip
+week in rtl	ltr | 0px | 0px | 1px | 1px | start | normal | inline-block | 121.328px | 20px | default | clip
+week styled	ltr | 0px | 0px | 1px | 1px | start | normal | inline-block | 121.328px | 20px | default | clip
+week in styled	ltr | 0px | 0px | 1px | 1px | start | normal | inline-block | 121.328px | 20px | default | clip
+week ltr in rtl	ltr | 1px | 1px | 0px | 0px | start | isolate | inline-block | 121.328px | 20px | default | clip

@@ -1,0 +1,91 @@
+import net::fetch
+import net::headers
+import std
+
+// `X-Frame-Options`: documents that don't want to be in a frame, or only in one of their own
+// origin. The error page takes their place.
+
+const FRAME_REFUSED: String = "net::ERR_BLOCKED_BY_RESPONSE"
+
+enum FrameRule implements std::Equality {
+    // No header.
+    None,
+    Any,
+    SameOrigin,
+    Never,
+    // Words that nobody knows: as if there were none.
+    Unknown,
+    Conflict,
+}
+
+fn frame_rule(list: headers::Headers) FrameRule {
+    var out = FrameRule.None
+    for value in list.each("x-frame-options") {
+        for piece in value.split(",") {
+            let rule: FrameRule
+            match lower_ascii(headers::trimmed(piece)) {
+                "deny" => rule = FrameRule.Never
+                "sameorigin" => rule = FrameRule.SameOrigin
+                "allowall" => rule = FrameRule.Any
+                _ => rule = FrameRule.Unknown
+            }
+            if out == FrameRule.None {
+                out = rule
+            } else if out != rule {
+                return FrameRule.Conflict
+            }
+        }
+    }
+    return out
+}
+
+// Whoever says it with `frame-ancestors` means that alone.
+fn names_ancestors(list: headers::Headers) bool {
+    for value in list.each("content-security-policy") {
+        for policy in value.split(",") {
+            for directive in policy.split(";") {
+                let text: String = lower_ascii(headers::trimmed(directive))
+                if text == "frame-ancestors" || text.starts_with("frame-ancestors ") {
+                    return true
+                }
+            }
+        }
+    }
+    return false
+}
+
+// Whether this frame may not show the answer; the console hears why.
+fn (p: mut Page)->is_kept_from_frames(answer: fetch::Answer) bool {
+    if p.ancestor_origins.len() == 0 || names_ancestors(answer.headers) {
+        return false
+    }
+    let origin: String = answer.url.origin().serialize()
+    let said: String = answer.headers.get("X-Frame-Options") ?? ""
+    let intro = "Refused to display '${origin}/' in a frame because it set"
+    match frame_rule(answer.headers) {
+        FrameRule.None, FrameRule.Any => return false
+        FrameRule.Unknown => {
+            p->log_error(
+                "Invalid 'X-Frame-Options' header encountered when loading '${origin}/': '${said}' is not a recognized directive. The header will be ignored.",
+            )
+            return false
+        }
+        FrameRule.SameOrigin => {
+            var foreign: bool = false
+            for one in p.ancestor_origins {
+                foreign = foreign || one != origin
+            }
+            if foreign {
+                p->log_error("${intro} 'X-Frame-Options' to 'sameorigin'.")
+            }
+            return foreign
+        }
+        FrameRule.Never => p->log_error("${intro} 'X-Frame-Options' to 'deny'.")
+        FrameRule.Conflict => {
+            p->log_error(
+                "${intro} multiple 'X-Frame-Options' headers with conflicting values ('${said}'). Falling back to 'deny'.",
+            )
+        }
+    }
+    return true
+}

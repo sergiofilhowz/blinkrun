@@ -1,0 +1,256 @@
+import jsvm
+import net::headers
+import std::testing
+
+fn (s: mut Stage)->watch(target: jsvm::Value, kinds: []String) {
+    for kind in kinds {
+        s->listen(target, kind)
+    }
+}
+
+// The kinds of what was heard, with the numbers of `progress` events.
+fn (s: mut Stage)->story() String {
+    var out = ""
+    for event in s->heard() {
+        let kind: String = s->shown(event, "type")
+        let loaded: String = s->shown(event, "loaded")
+        out->append(kind)
+        if loaded != "undefined" {
+            out->append(" ${loaded}/${s->shown(event, "total")}")
+        }
+        out->push(';')
+    }
+    return out
+}
+
+const XHR_EVENTS: [8]String = [
+    "readystatechange",
+    "loadstart",
+    "progress",
+    "load",
+    "loadend",
+    "error",
+    "abort",
+    "timeout",
+]
+
+test "a request and its events" {
+    var s = Stage.at("http://localhost:5200/")
+    let x: jsvm::Value = s->make("XMLHttpRequest", [])
+    s->watch(x, XHR_EVENTS)
+    let get: jsvm::Value = s->text("get")
+    let address: jsvm::Value = s->text("/x#y")
+    s->call(x, "open", [get, address])
+    let name: jsvm::Value = s->text("X-A")
+    let one: jsvm::Value = s->text("1")
+    s->call(x, "setRequestHeader", [name, one])
+    s->call(x, "setRequestHeader", [name, one])
+    s->call(x, "send", [])
+    testing::expect(s->story() == "readystatechange;loadstart 0/0;")
+    let asked: List<FetchRequest> = s->asked()
+    testing::expect(asked[0].ask.method == "GET" && asked[0].resource_type == "xhr")
+    testing::expect(asked[0].ask.headers.first("x-a") == "1, 1")
+    let id: u32 = asked[0].id
+    let length = headers::Header{ name: "Content-Length", value: "5" }
+    let kind = headers::Header{ name: "Content-Type", value: "text/plain;charset=latin1" }
+    s->answers(id, 200, [length, kind])
+    testing::expect(s->shown(x, "readyState") == "2")
+    s.tab->finish(IoEvent.Body{ id: id, bytes: List<u8>.from([0x61, 0xE9]) })
+    testing::expect(s->shown(x, "responseText") == "aé")
+    testing::expect(s->story() == "readystatechange;readystatechange;progress 2/5;")
+    s.tab->finish(IoEvent.Body{ id: id, bytes: List<u8>.from([0x62, 0x63, 0x64]) })
+    s->ends(id)
+    testing::expect(
+        s->story() == "readystatechange;progress 5/5;readystatechange;load 5/5;loadend 5/5;",
+    )
+    testing::expect(s->shown(x, "response") == "aébcd" && s->shown(x, "status") == "200")
+    let all: jsvm::Value = s->call(x, "getAllResponseHeaders", [])
+    testing::expect(
+        s->show(all) == "content-length: 5\r\ncontent-type: text/plain;charset=latin1\r\n",
+    )
+}
+
+test "an upload is told to who listens" {
+    var s = Stage.at("http://localhost:5200/")
+    let x: jsvm::Value = s->make("XMLHttpRequest", [])
+    let post: jsvm::Value = s->text("POST")
+    let address: jsvm::Value = s->text("/x")
+    let body: jsvm::Value = s->text("abcd")
+    s->call(x, "open", [post, address])
+    let upload: jsvm::Value = s->get(x, "upload")
+    s->watch(upload, XHR_EVENTS)
+    s->call(x, "send", [body])
+    let id: u32 = s->asked()[0].id
+    s.tab->finish(IoEvent.Sent{ id: id, bytes: 1 })
+    s.tab->finish(IoEvent.Sent{ id: id, bytes: 2 })
+    testing::expect(s->story() == "loadstart 0/4;")
+    s->pass(100.0)
+    testing::expect(s->story() == "progress 3/4;")
+    s->answers(id, 204, [])
+    testing::expect(s->story() == "progress 4/4;load 4/4;loadend 4/4;")
+    s->ends(id)
+    testing::expect(s->shown(x, "readyState") == "4")
+}
+
+test "what goes wrong" {
+    var s = Stage.at("http://localhost:5200/")
+    let x: jsvm::Value = s->make("XMLHttpRequest", [])
+    let post: jsvm::Value = s->text("POST")
+    let address: jsvm::Value = s->text("/x")
+    testing::expect(
+        s->show(s->call(x, "send", []))
+        == "InvalidStateError: Failed to execute 'send' on 'XMLHttpRequest': The object's state must be OPENED.",
+    )
+    s->call(x, "open", [post, address])
+    s->watch(x, XHR_EVENTS)
+    s->watch(s->get(x, "upload"), XHR_EVENTS)
+    let body: jsvm::Value = s->text("abc")
+    s->call(x, "send", [body])
+    s->call(x, "abort", [])
+    testing::expect(
+        s->story()
+        == "loadstart 0/0;loadstart 0/3;readystatechange;abort 0/0;loadend 0/0;abort 0/0;loadend 0/0;",
+    )
+    testing::expect(s->shown(x, "readyState") == "0")
+    s->call(x, "open", [post, address])
+    s->call(x, "send", [])
+    s->story()
+    s.tab->take_io()
+    let id: u32 = s.tab.page.data.xhrs.at(1).load
+    s.tab->finish(IoEvent.Failed{ id: id, text: "net::ERR_FAILED" })
+    testing::expect(s->story() == "readystatechange;error 0/0;loadend 0/0;")
+    testing::expect(s->shown(x, "readyState") == "4" && s->shown(x, "status") == "0")
+}
+
+test "shapes of the answer" {
+    var s = Stage.at("http://localhost:5200/")
+    let x: jsvm::Value = s->make("XMLHttpRequest", [])
+    let get: jsvm::Value = s->text("GET")
+    let address: jsvm::Value = s->text("data:text/html;charset=utf-8,<p>abc")
+    s->call(x, "open", [get, address])
+    s->set(x, "responseType", "blob")
+    s->call(x, "send", [])
+    s->settle()
+    let blob: jsvm::Value = s->get(x, "response")
+    testing::expect(s->shown(blob, "type") == "text/html" && s->shown(blob, "size") == "6")
+    testing::expect(blob == s->get(x, "response"))
+    s->call(x, "open", [get, address])
+    s->set(x, "responseType", "document")
+    s->call(x, "send", [])
+    s->settle()
+    let document: jsvm::Value = s->get(x, "responseXML")
+    testing::expect(s->shown(s->get(document, "body"), "innerHTML") == "<p>abc</p>")
+    s->set(x, "responseType", "nope")
+    testing::expect(s->shown(x, "responseType") == "document")
+    let y: jsvm::Value = s->make("XMLHttpRequest", [])
+    s->call(y, "open", [get, address, jsvm::FALSE])
+    s->call(y, "send", [])
+    testing::expect(s->shown(y, "responseText") == "<p>abc")
+}
+
+// What a request to `http://localhost:5200/x` shows as text when its bytes come one after another.
+fn text_of(kind: String, forced: String, chunks: []List<u8>) String {
+    var s = Stage.at("http://localhost:5200/")
+    let x: jsvm::Value = s->make("XMLHttpRequest", [])
+    let get: jsvm::Value = s->text("GET")
+    let address: jsvm::Value = s->text("/x")
+    s->call(x, "open", [get, address])
+    if forced != "" {
+        let name: jsvm::Value = s->text(forced)
+        s->call(x, "overrideMimeType", [name])
+    }
+    s->call(x, "send", [])
+    let id: u32 = s->asked()[0].id
+    s->answers(id, 200, [headers::Header{ name: "Content-Type", value: kind.clone() }])
+    for chunk in chunks {
+        s.tab->finish(IoEvent.Body{ id: id, bytes: chunk.clone() })
+    }
+    s->ends(id)
+    return s->shown(x, "responseText")
+}
+
+test "how the text is written" {
+    let mark: List<u8> = List<u8>.from([0xEF])
+    let rest: List<u8> = List<u8>.from([0xBB, 0xBF, 0x50])
+    testing::expect(text_of("text/plain", "", [mark.clone(), rest.clone()]) == "P")
+    let wide: List<u8> = List<u8>.from([0xFF])
+    let after: List<u8> = List<u8>.from([0xFE, 0x50, 0])
+    testing::expect(text_of("text/plain", "", [wide.clone(), after.clone()]) == "P")
+    let gamma: List<u8> = List<u8>.from([0xC3])
+    testing::expect(text_of("text/plain;charset=windows-1253", "", [gamma.clone()]) == "Γ")
+    testing::expect(text_of("text/plain;charset=windows-1253", "text/xml", [gamma.clone()]) == "Γ")
+    testing::expect(text_of("text/plain;charset=windows-1253", "bogus", [gamma.clone()]) == "Γ")
+    let latin: String = text_of(
+        "text/plain;charset=windows-1253",
+        "a/b;charset=latin1",
+        [gamma.clone()],
+    )
+    testing::expect(latin == "Ã")
+    var head = List<u8>.new()
+    head->append("<?xml version='1.0' encod".bytes())
+    var tail = List<u8>.new()
+    tail->append("ing='windows-1253'?>".bytes())
+    tail->append([0xC3])
+    let whole: String = text_of("application/xml", "", [head.clone(), tail.clone()])
+    testing::expect(whole == "<?xml version='1.0' encoding='windows-1253'?>Γ")
+}
+
+// The name of the document element of the `responseXML` of what came from `address`.
+fn (s: mut Stage)->shown_document(address: String, kind: String, text: String) String {
+    let x: jsvm::Value = s->make("XMLHttpRequest", [])
+    let get: jsvm::Value = s->text("GET")
+    let place: jsvm::Value = s->text(address)
+    s->call(x, "open", [get, place])
+    s->call(x, "send", [])
+    for request in s->asked() {
+        s->answers(request.id, 200, [headers::Header{ name: "Content-Type", value: kind.clone() }])
+        s.tab->finish(IoEvent.Body{ id: request.id, bytes: List<u8>.from(text.bytes()) })
+        s->ends(request.id)
+    }
+    s->settle()
+    let document: jsvm::Value = s->get(x, "responseXML")
+    if document.is_null() {
+        return "null"
+    }
+    return s->shown(s->get(document, "documentElement"), "localName")
+}
+
+test "which answers have a `responseXML`" {
+    var s = Stage.at("http://localhost:5200/")
+    testing::expect(s->shown_document("/x", "application/xml", "<a/>") == "a")
+    testing::expect(s->shown_document("/x", "image/svg+xml", "<svg/>") == "svg")
+    testing::expect(s->shown_document("/x", "text/html", "<p>1</p>") == "null")
+    testing::expect(s->shown_document("/x", "text/plain", "<a/>") == "null")
+    testing::expect(s->shown_document("/x", "application/json", "<a/>") == "null")
+    // No server stands behind these, and their type counts for nothing but HTML.
+    testing::expect(s->shown_document("data:text/plain,<a/>", "", "") == "a")
+    testing::expect(s->shown_document("data:text/plain,a", "", "") == "null")
+    testing::expect(s->shown_document("data:text/html,<a/>", "", "") == "null")
+}
+
+test "a `timeout` counts from when the request went out" {
+    var s = Stage.at("http://localhost:5200/")
+    let x: jsvm::Value = s->make("XMLHttpRequest", [])
+    let get: jsvm::Value = s->text("GET")
+    let address: jsvm::Value = s->text("/x")
+    s->call(x, "open", [get, address])
+    s->set(x, "timeout", "150")
+    s->listen(x, "timeout")
+    s->call(x, "send", [])
+    // The script that sent it went on for 200 ms.
+    s->pass(200.0)
+    testing::expect(s->heard().len() == 0)
+    s->asked()
+    s->pass(140.0)
+    testing::expect(s->heard().len() == 0)
+    s->pass(11.0)
+    testing::expect(s->heard().len() == 1)
+    // Another one was out when a script held everything up: its answer gets a moment to come in.
+    s->call(x, "open", [get, address])
+    s->call(x, "send", [])
+    s->asked()
+    s->pass(700.0)
+    testing::expect(s->heard().len() == 0 && s->shown(x, "readyState") == "1")
+    s->pass(6.0)
+    testing::expect(s->heard().len() == 1)
+}

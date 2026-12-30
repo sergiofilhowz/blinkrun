@@ -1,0 +1,229 @@
+import dom
+import jsvm
+
+// The mixins `ParentNode`, `ChildNode` and `NonElementParentNode`: one function for the documents,
+// fragments, elements and texts that share a member.
+
+pub fn (p: mut Page)->parent_node_children(this: dom::NodeId) u32 {
+    return p->live_list(CollectionKind.Children, this)
+}
+
+pub fn (p: Page).parent_node_first_element_child(this: dom::NodeId) dom::NodeId {
+    return p.dom.first_element(this)
+}
+
+pub fn (p: Page).parent_node_last_element_child(this: dom::NodeId) dom::NodeId {
+    return p.dom.last_element(this)
+}
+
+pub fn (p: Page).parent_node_child_element_count(this: dom::NodeId) u32 {
+    var count: u32 = 0
+    var at: u32 = p.dom.first_element(this)
+    for at != 0 {
+        count += 1
+        at = p.dom.next_element(at)
+    }
+    return count
+}
+
+pub fn (p: Page).non_element_parent_node_get_element_by_id(
+    this: dom::NodeId,
+    id: dom::Atom,
+) dom::NodeId {
+    return p.dom.element_by_id(this, id)
+}
+
+// Nodes and texts as one node: a fragment when there are several.
+fn (p: mut Page)->nodes_from(
+    vm: mut jsvm::Vm,
+    values: []jsvm::Value,
+    document: u32,
+    where: u32,
+) u32!jsvm::Thrown {
+    var nodes = List<u32>.new()
+    let last = u32(CLASS_LASTS[usize(CLASS_NODE)])
+    for value in values {
+        var node: u32 = p.handle_of(vm, value, CLASS_NODE, last)
+        if node == 0 && p.remote.known.len() > 0 {
+            let came: jsvm::Value = try p->taken_over(mut vm, value)
+            node = p.handle_of(vm, came, CLASS_NODE, last)
+        }
+        if node == 0 {
+            let text: String = try p->value_text(mut vm, value, where)
+            node = p.dom->create_text(document, own text)
+        }
+        nodes->push(node)
+    }
+    if nodes.len() == 1 {
+        return nodes[0]
+    }
+    let fragment: u32 = p.dom->create_fragment(document)
+    for node in nodes {
+        try p->check_insertion(mut vm, fragment, node, 0, 0, where)
+        p->put_node(fragment, node, 0)
+    }
+    return fragment
+}
+
+pub fn (p: mut Page)->parent_node_append(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    nodes: List<jsvm::Value>,
+    where: u32,
+) !jsvm::Thrown {
+    let node: u32 = try p->nodes_from(mut vm, nodes, p.dom.node(this).document, where)
+    try p->check_insertion(mut vm, this, node, 0, 0, where)
+    p->put_node(this, node, 0)
+}
+
+pub fn (p: mut Page)->parent_node_prepend(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    nodes: List<jsvm::Value>,
+    where: u32,
+) !jsvm::Thrown {
+    let node: u32 = try p->nodes_from(mut vm, nodes, p.dom.node(this).document, where)
+    var first: u32 = p.dom.node(this).first_child
+    try p->check_insertion(mut vm, this, node, first, 0, where)
+    if first == node {
+        first = p.dom.node(node).next
+    }
+    p->put_node(this, node, first)
+}
+
+pub fn (p: mut Page)->parent_node_replace_children(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    nodes: List<jsvm::Value>,
+    where: u32,
+) !jsvm::Thrown {
+    let node: u32 = try p->nodes_from(mut vm, nodes, p.dom.node(this).document, where)
+    try p->check_insertion(mut vm, this, node, 0, 0, where)
+    p->remove_children(this)
+    p->put_node(this, node, 0)
+}
+
+pub fn (p: mut Page)->parent_node_move_before(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    node: dom::NodeId,
+    child: dom::NodeId,
+    where: u32,
+) !jsvm::Thrown {
+    if p.composed_root(node) != p.composed_root(this) {
+        return p->fail(
+            mut vm,
+            where,
+            "HierarchyRequestError",
+            "State-preserving atomic move cannot be performed on nodes participating in an invalid hierarchy.",
+        )
+    }
+    try p->check_insertion(mut vm, this, node, child, 0, where)
+    var before: u32 = child
+    if before == node {
+        before = p.dom.node(node).next
+    }
+    // What was there before must not look moved.
+    p->changed(mut vm)
+    p->put_node(this, node, before)
+    p.custom.moving = true
+    p->changed(mut vm)
+    p.custom.moving = false
+}
+
+// The first sibling after `node`, or before it, that is not among the given ones.
+fn (p: Page).other_sibling(vm: jsvm::Vm, node: u32, values: []jsvm::Value, after: bool) u32 {
+    let last = u32(CLASS_LASTS[usize(CLASS_NODE)])
+    var at: u32 = node
+    for {
+        if after {
+            at = p.dom.node(at).next
+        } else {
+            at = p.dom.node(at).previous
+        }
+        if at == 0 {
+            return 0
+        }
+        var given = false
+        for value in values {
+            if p.handle_of(vm, value, CLASS_NODE, last) == at {
+                given = true
+                break
+            }
+        }
+        if !given {
+            return at
+        }
+    }
+}
+
+pub fn (p: mut Page)->child_node_before(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    nodes: List<jsvm::Value>,
+    where: u32,
+) !jsvm::Thrown {
+    let parent: u32 = p.dom.node(this).parent
+    if parent == 0 {
+        return
+    }
+    let previous: u32 = p.other_sibling(vm, this, nodes, false)
+    let node: u32 = try p->nodes_from(mut vm, nodes, p.dom.node(this).document, where)
+    let next: u32
+    if previous == 0 {
+        next = p.dom.node(parent).first_child
+    } else {
+        next = p.dom.node(previous).next
+    }
+    try p->check_insertion(mut vm, parent, node, next, 0, where)
+    if next == node {
+        return
+    }
+    p->put_node(parent, node, next)
+}
+
+pub fn (p: mut Page)->child_node_after(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    nodes: List<jsvm::Value>,
+    where: u32,
+) !jsvm::Thrown {
+    let parent: u32 = p.dom.node(this).parent
+    if parent == 0 {
+        return
+    }
+    let next: u32 = p.other_sibling(vm, this, nodes, true)
+    let node: u32 = try p->nodes_from(mut vm, nodes, p.dom.node(this).document, where)
+    try p->check_insertion(mut vm, parent, node, next, 0, where)
+    p->put_node(parent, node, next)
+}
+
+pub fn (p: mut Page)->child_node_replace_with(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    nodes: List<jsvm::Value>,
+    where: u32,
+) !jsvm::Thrown {
+    let parent: u32 = p.dom.node(this).parent
+    if parent == 0 {
+        return
+    }
+    let next: u32 = p.other_sibling(vm, this, nodes, true)
+    let node: u32 = try p->nodes_from(mut vm, nodes, p.dom.node(this).document, where)
+    if p.dom.node(this).parent == parent {
+        if node != this {
+            try p->check_insertion(mut vm, parent, node, this, this, where)
+            p.dom->remove(this)
+        }
+    } else {
+        try p->check_insertion(mut vm, parent, node, next, 0, where)
+    }
+    if node == this {
+        return
+    }
+    p->put_node(parent, node, next)
+}
+
+pub fn (p: mut Page)->child_node_remove(this: dom::NodeId) {
+    p.dom->remove(this)
+}

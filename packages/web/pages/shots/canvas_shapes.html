@@ -1,0 +1,21 @@
+<!doctype html><!-- shot {"height":240,"differs":408} -->
+<style>body{margin:0}</style><canvas width="300" height="240"></canvas><img src="card.png" hidden>
+<script>
+onload = () => {
+const x = document.querySelector('canvas').getContext('2d'), img = document.querySelector('img')
+x.fillStyle = '#36c'; x.beginPath(); x.arc(30, 30, 20, 0, 5); x.fill(); x.strokeStyle = '#c33'; x.lineWidth = 4; x.lineJoin = 'round'; x.stroke()
+x.beginPath(); x.moveTo(60, 10); x.bezierCurveTo(90, 0, 60, 50, 100, 45); x.quadraticCurveTo(110, 20, 95, 10); x.closePath(); x.fill('evenodd'); x.setLineDash([6, 3]); x.stroke(); x.setLineDash([])
+x.fillStyle = '#6a3'; x.beginPath(); x.roundRect(115, 10, 50, 40, [4, 12, 20]); x.fill()
+let g = x.createRadialGradient(200, 30, 3, 200, 30, 25); g.addColorStop(0, 'yellow'); g.addColorStop(1, 'rgba(255,0,0,.2)'); x.fillStyle = g; x.fillRect(175, 5, 50, 50)
+g = x.createConicGradient(1, 260, 30); g.addColorStop(0, 'teal'); g.addColorStop(.5, 'white'); g.addColorStop(1, 'teal'); x.fillStyle = g; x.fillRect(235, 5, 50, 50)
+x.drawImage(img, 5, 60); x.drawImage(img, 70, 60, 30, 40); x.imageSmoothingEnabled = false; x.drawImage(img, 10, 5, 20, 10, 105, 60, 60, 40); x.imageSmoothingEnabled = true
+x.fillStyle = x.createPattern(img, 'repeat'); x.save(); x.translate(175, 60); x.scale(.5, .5); x.fillRect(0, 0, 100, 80); x.restore()
+x.save(); x.beginPath(); x.ellipse(260, 80, 25, 15, .5, 0, 7); x.clip(); x.fillStyle = 'purple'; x.fillRect(230, 60, 60, 20); x.fillStyle = 'orange'; x.fillRect(230, 80, 60, 20); x.restore()
+const ops = ['source-over', 'source-in', 'source-out', 'source-atop', 'destination-over', 'destination-in', 'destination-out', 'destination-atop', 'lighter', 'copy', 'xor', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn', 'hard-light', 'soft-light', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity']
+ops.forEach((op, i) => { const c = document.createElement('canvas'); c.width = c.height = 20; const y = c.getContext('2d'); y.fillStyle = 'rgba(200,60,20,.8)'; y.fillRect(0, 0, 14, 14); y.globalCompositeOperation = op; y.fillStyle = 'rgba(30,120,220,.7)'; y.fillRect(6, 6, 14, 14); x.drawImage(c, 5 + i % 13 * 22, 110 + (i / 13 | 0) * 22) })
+x.save(); x.shadowColor = 'rgba(0,0,0,.6)'; x.shadowBlur = 6; x.shadowOffsetY = 3; x.fillStyle = 'white'; x.fillRect(10, 165, 40, 30); x.restore()
+x.save(); x.filter = 'blur(2px)'; x.fillStyle = 'green'; x.fillRect(70, 165, 40, 30); x.filter = 'hue-rotate(90deg) saturate(2)'; x.drawImage(img, 125, 160); x.filter = 'drop-shadow(3px 3px 2px red)'; x.drawImage(img, 195, 160, 40, 30); x.restore()
+const d = x.getImageData(5, 5, 40, 40); for (let i = 0; i < d.data.length; i += 4) d.data[i] = 255 - d.data[i]; x.putImageData(d, 250, 160)
+x.globalAlpha = .4; x.lineWidth = 9; x.lineCap = 'round'; x.beginPath(); x.moveTo(20, 215); x.lineTo(120, 230); x.lineTo(220, 212); x.stroke(); x.lineCap = 'square'; x.lineJoin = 'miter'; x.lineWidth = 5; x.beginPath(); x.moveTo(240, 230); x.lineTo(260, 212); x.lineTo(280, 230); x.stroke()
+}
+</script>

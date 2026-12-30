@@ -1,0 +1,584 @@
+import css
+import dom
+import dom::names
+import jsvm
+import layout
+import std::math
+
+// Geometry and scrolling as scripts and the outside see them, in CSS pixels. What reads boxes calls
+// `ensure_layout` first.
+
+fn (_: Page).out(q: layout::Quad) Quad {
+    return Quad{
+        a: Point{ x: q.p[0].x, y: q.p[0].y },
+        b: Point{ x: q.p[1].x, y: q.p[1].y },
+        c: Point{ x: q.p[2].x, y: q.p[2].y },
+        d: Point{ x: q.p[3].x, y: q.p[3].y },
+    }
+}
+
+fn (_: Page).out_bounds(r: layout::Bounds) Rect {
+    return Rect{ x: r.x, y: r.y, width: r.w, height: r.h }
+}
+
+// Whether a node is part of what is shown: it has a box, or its contents stand in for it.
+pub fn (p: Page).is_rendered(node: u32) bool {
+    if p.dom.is_element(node) {
+        return p.styled.engine.style_id(node) != 0
+    }
+    return p.box(node) != 0
+}
+
+// The rect of a node's boxes in the window, transforms and all: `getBoundingClientRect`.
+pub fn (p: Page).rect(node: u32) Rect {
+    if p.view.boxes.box_of(node) != 0 || !p.is_svg(node) {
+        return p.out_bounds(p.view.boxes.bounding_rect(node))
+    }
+    let quad: ?layout::Quad = layout::Drawings{ layout: p.view.boxes, dom: p.dom }.quad(
+        p.styled,
+        node,
+    )
+    if quad == null {
+        return Rect{ x: 0.0, y: 0.0, width: 0.0, height: 0.0 }
+    }
+    return p.out_bounds(quad.bounds())
+}
+
+fn (p: Page).is_svg(node: u32) bool {
+    let it: dom::Node = p.dom.node(node)
+    return it.kind == dom::NodeKind.Element && it.namespace == dom::Namespace.Svg
+}
+
+// `getClientRects`, with transforms.
+pub fn (p: Page).quads(node: u32) List<Quad> {
+    var out = List<Quad>.new()
+    for q in p.own_quads(node) {
+        out->push(p.out(q))
+    }
+    return out
+}
+
+fn (p: Page).own_quads(node: u32) List<layout::Quad> {
+    var quads = List<layout::Quad>.new()
+    let b: layout::BoxId = p.box(node)
+    if b != 0 {
+        p.view.boxes.append_quads(b, mut quads)
+    } else if p.is_svg(node) {
+        // What is in a drawing has no box; `layout` finds its shape.
+        let quad: ?layout::Quad = layout::Drawings{ layout: p.view.boxes, dom: p.dom }.quad(
+            p.styled,
+            node,
+        )
+        if quad != null {
+            quads->push(quad)
+        }
+    }
+    return quads
+}
+
+// The deepest element at a point of the frame's viewport, through shadow roots, not into child
+// frames; 0 for none.
+pub fn (p: Page).hit(at: Point) u32 {
+    return p.hit_test(at).element
+}
+
+// The text node whose line has the point, 0 for none.
+pub fn (p: Page).hit_text(at: Point) u32 {
+    return p.hit_test(at).text
+}
+
+// The size of a frame: the content box of its element.
+pub fn (p: Page).frame_size(owner: u32) Size {
+    let b: layout::BoxId = p.box(owner)
+    if p.view.version == 0 {
+        return Size{ width: 300.0, height: 150.0 }
+    }
+    if b == 0 || p.is_in_lines(b) {
+        return Size{ width: 0.0, height: 0.0 }
+    }
+    let r: layout::Rect = p.content_box(b)
+    return Size{ width: math::round(f64(r.w) / UNIT), height: math::round(f64(r.h) / UNIT) }
+}
+
+// From the corner of the border box, in 1/64 px.
+fn (p: Page).content_box(b: layout::BoxId) layout::Rect {
+    let r: layout::Rect = p.view.boxes.work.padding_box(p.view.boxes.tree, b)
+    let g: layout::Geometry = p.geometry(b)
+    return layout::Rect{
+        x: r.x + g.padding[3],
+        y: r.y + g.padding[0],
+        w: layout::not_negative(r.w - g.padding[1] - g.padding[3]),
+        h: layout::not_negative(r.h - g.padding[0] - g.padding[2]),
+    }
+}
+
+// Where the window of a child frame begins in the border box of its element.
+fn (p: Page).frame_corner(owner: u32) Point {
+    let b: layout::BoxId = p.own_box(owner)
+    if b == 0 {
+        return Point{ x: 0.0, y: 0.0 }
+    }
+    let r: layout::Rect = p.content_box(b)
+    return Point{ x: f64(r.x) / UNIT, y: f64(r.y) / UNIT }
+}
+
+// Where a point of the window is in an element, from its padding edge and without its transforms:
+// `offsetX`. Elements without a box ask the nearest one that has one.
+pub fn (p: Page).offset_in(node: u32, at: Point) Point {
+    let there = layout::Point{ x: at.x, y: at.y }
+    var n: u32 = node
+    for n != 0 && p.box(n) == 0 {
+        n = p.dom.flat_parent(n)
+    }
+    if n == 0 {
+        return at
+    }
+    let b: layout::BoxId = p.box(n)
+    if p.is_in_lines(b) {
+        let root: layout::BoxId = p.view.boxes.tree.line_root(p.view.boxes.tree.parent(b))
+        let first: layout::Rect = p.first_piece(b) ?? layout::Rect{ x: 0, y: 0, w: 0, h: 0 }
+        let inside: ?layout::Point = p.into_box(root, there)
+        if inside == null {
+            return at
+        }
+        return Point{ x: (inside.x - f64(first.x)) / UNIT, y: (inside.y - f64(first.y)) / UNIT }
+    }
+    let inside: ?layout::Point = p.into_box(b, there)
+    if inside == null {
+        return at
+    }
+    let g: layout::Geometry = p.geometry(b)
+    return Point{ x: (inside.x - f64(g.border[3])) / UNIT, y: (inside.y - f64(g.border[0])) / UNIT }
+}
+
+// A point of the window as the window of a child frame sees it.
+pub fn (p: Page).point_in_frame(owner: u32, at: Point) Point {
+    let b: layout::BoxId = p.box(owner)
+    if b == 0 || p.is_in_lines(b) {
+        return at
+    }
+    let inside: ?layout::Point = p.into_box(b, layout::Point{ x: at.x, y: at.y })
+    if inside == null {
+        return at
+    }
+    let r: layout::Rect = p.content_box(b)
+    return Point{ x: (inside.x - f64(r.x)) / UNIT, y: (inside.y - f64(r.y)) / UNIT }
+}
+
+// The corner, in the window, of the nearest box around a node with a layer of its own: `layerX`
+// counts from there.
+fn (p: mut Page)->layer_corner(node: u32) Point {
+    p->ensure_layout()
+    var b: layout::BoxId = p.box(node)
+    for b != 0 && b != p.view.boxes.tree.root {
+        let is_layer: bool = p.box_style(b).positioned || p.view.boxes.tree.stacks(b)
+        if is_layer && !p.is_in_lines(b) {
+            let q: layout::Quad = p.out_of_box(b, layout::Rect{ x: 0, y: 0, w: 0, h: 0 })
+            return p.out(q).a
+        }
+        b = p.view.boxes.tree.parent(b)
+    }
+    let scroll: Point = p->window_offset()
+    return Point{ x: -scroll.x, y: -scroll.y }
+}
+
+// ---- sizes without the zoom ------------------------------------------------------------------------------------------------------
+
+// The members of CSSOM View count in the px of the element, which `zoom` made larger. The same for
+// a length of layout.
+fn without_zoom(v: i32, zoom: f32) i32 {
+    if zoom == 1.0 || zoom <= 0.0 {
+        return v
+    }
+    return i32(f64(v) / f64(zoom))
+}
+
+fn (p: Page).whole_px(v: i32, b: layout::BoxId) i32 {
+    return layout::round_px(without_zoom(v, p.box_style(b).zoom))
+}
+
+// ---- offsets ---------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->html_element_offset_parent(this: dom::NodeId) dom::NodeId {
+    p->ensure_layout()
+    return p.told_offset_parent(this)
+}
+
+// What a shadow tree has around an element isn't told to who is outside of it.
+fn (p: Page).told_offset_parent(node: u32) u32 {
+    if p.dom.shadows.len() == 0 {
+        return p.offset_parent(node)
+    }
+    let own_root: u32 = p.dom.root(node)
+    var at: u32 = p.offset_parent(node)
+    for at != 0 {
+        let root: u32 = p.dom.root(at)
+        if root == own_root || p.is_scope_of(root, node) {
+            return at
+        }
+        at = p.offset_parent(at)
+    }
+    return 0
+}
+
+// Whether `root` is the root of `node`'s tree or of one its hosts are in.
+fn (p: Page).is_scope_of(root: u32, node: u32) bool {
+    var at: u32 = p.dom.root(node)
+    for {
+        if at == root {
+            return true
+        }
+        let host: u32 = p.dom.node(at).host
+        if host == 0 || p.dom.node(at).kind != dom::NodeKind.ShadowRoot {
+            return false
+        }
+        at = p.dom.root(host)
+    }
+}
+
+fn (p: Page).offset_parent(node: u32) u32 {
+    let b: layout::BoxId = p.box(node)
+    if b == 0 || p.dom.document_element(p.document) == node || p.dom.is_html(node, names::BODY) {
+        return 0
+    }
+    let s: layout::BoxStyle = p.box_style(b)
+    if s.position == css::Position.Fixed {
+        let holder: layout::BoxId = p.view.boxes.tree.containing_box(b)
+        if holder == 0 || holder == p.view.boxes.tree.root {
+            return 0
+        }
+    }
+    var at: u32 = p.dom.flat_parent(node)
+    for at != 0 {
+        if p.dom.is_html(at, names::BODY) {
+            return at
+        }
+        let up: layout::BoxId = p.box(at)
+        if up != 0 {
+            let us: layout::BoxStyle = p.box_style(up)
+            // Where the zoom changes the px do too.
+            if us.positioned || us.contains_absolute || us.zoom != s.zoom {
+                return at
+            }
+            if s.position == css::Position.Static {
+                if (
+                    p.dom.is_html(at, names::TABLE)
+                    || p.dom.is_html(at, names::TD)
+                    || p.dom.is_html(at, names::TH)
+                ) {
+                    return at
+                }
+            }
+        }
+        at = p.dom.flat_parent(at)
+    }
+    return 0
+}
+
+// The corner of an element from the padding edge of its offset parent; from the page without one,
+// or below a `body` that isn't positioned.
+fn (p: Page).offset_corner(node: u32) layout::Offset {
+    let b: layout::BoxId = p.box(node)
+    if b == 0 || p.dom.is_html(node, names::BODY) || p.dom.document_element(p.document) == node {
+        return layout::Offset{ x: 0, y: 0 }
+    }
+    var at: layout::Offset = p.corner_in_page(b)
+    let parent: u32 = p.offset_parent(node)
+    if parent == 0 {
+        return at
+    }
+    let up: layout::BoxId = p.box(parent)
+    if up == 0 || (p.dom.is_html(parent, names::BODY) && !p.box_style(up).positioned) {
+        return at
+    }
+    let from: layout::Offset = p.corner_in_page(up)
+    at.x -= from.x
+    at.y -= from.y
+    if !p.is_in_lines(up) {
+        let g: layout::Geometry = p.geometry(up)
+        at.x -= g.border[3]
+        at.y -= g.border[0]
+    }
+    return at
+}
+
+// The same from the offset parent that scripts are told. Chromium adds up the ways from each one
+// that they aren't told to the next, and leaves out how wide their borders are.
+fn (p: Page).told_offset_corner(node: u32) layout::Offset {
+    var out: layout::Offset = p.offset_corner(node)
+    if p.dom.shadows.len() == 0 {
+        return out
+    }
+    let told: u32 = p.told_offset_parent(node)
+    var at: u32 = p.offset_parent(node)
+    for at != 0 && at != told {
+        let more: layout::Offset = p.offset_corner(at)
+        out.x += more.x
+        out.y += more.y
+        at = p.offset_parent(at)
+    }
+    return out
+}
+
+fn (p: Page).outer_size(b: layout::BoxId) layout::Size {
+    if p.is_in_lines(b) {
+        let r: layout::Rect = p.pieces_together(b)
+        return layout::Size{ w: r.w, h: r.h }
+    }
+    let g: layout::Geometry = p.geometry(b)
+    return layout::Size{ w: g.w, h: g.h }
+}
+
+pub fn (p: mut Page)->html_element_offset_left(this: dom::NodeId) i32 {
+    p->ensure_layout()
+    return p.whole_px(p.told_offset_corner(this).x, p.box(this))
+}
+
+pub fn (p: mut Page)->html_element_offset_top(this: dom::NodeId) i32 {
+    p->ensure_layout()
+    return p.whole_px(p.told_offset_corner(this).y, p.box(this))
+}
+
+pub fn (p: mut Page)->html_element_offset_width(this: dom::NodeId) i32 {
+    p->ensure_layout()
+    let b: layout::BoxId = p.box(this)
+    if b == 0 {
+        return 0
+    }
+    return p.whole_px(p.outer_size(b).w, b)
+}
+
+pub fn (p: mut Page)->html_element_offset_height(this: dom::NodeId) i32 {
+    p->ensure_layout()
+    let b: layout::BoxId = p.box(this)
+    if b == 0 {
+        return 0
+    }
+    return p.whole_px(p.outer_size(b).h, b)
+}
+
+// ---- the inside of a box -------------------------------------------------------------------------------------------------------------
+
+// The element that scrolls the page: `html`, in quirks mode `body`.
+fn (p: Page).is_page_scroller(node: u32) bool {
+    if p.is_quirky() {
+        return p.dom.is_html(node, names::BODY) && p.document_body(p.document) == node
+    }
+    return p.dom.document_element(p.document) == node
+}
+
+// The box of a node that has one of its own; 0 for those that only have pieces in lines.
+fn (p: Page).own_box(node: u32) layout::BoxId {
+    let b: layout::BoxId = p.box(node)
+    if b == 0 || p.is_in_lines(b) {
+        return 0
+    }
+    return b
+}
+
+pub fn (p: mut Page)->element_client_top(this: dom::NodeId) i32 {
+    p->ensure_layout()
+    let b: layout::BoxId = p.own_box(this)
+    if b == 0 {
+        return 0
+    }
+    return p.whole_px(p.view.boxes.work.padding_box(p.view.boxes.tree, b).y, b)
+}
+
+pub fn (p: mut Page)->element_client_left(this: dom::NodeId) i32 {
+    p->ensure_layout()
+    let b: layout::BoxId = p.own_box(this)
+    if b == 0 {
+        return 0
+    }
+    return p.whole_px(p.view.boxes.work.padding_box(p.view.boxes.tree, b).x, b)
+}
+
+pub fn (p: mut Page)->element_client_width(this: dom::NodeId) i32 {
+    p->ensure_layout()
+    if p.is_page_scroller(this) {
+        return i32(p.options.viewport.width)
+    }
+    let b: layout::BoxId = p.own_box(this)
+    if b == 0 {
+        return 0
+    }
+    let r: layout::Rect = p.view.boxes.work.padding_box(p.view.boxes.tree, b)
+    return p.whole_px(r.w, b)
+}
+
+pub fn (p: mut Page)->element_client_height(this: dom::NodeId) i32 {
+    p->ensure_layout()
+    if p.is_page_scroller(this) {
+        return i32(p.options.viewport.height)
+    }
+    let b: layout::BoxId = p.own_box(this)
+    if b == 0 {
+        return 0
+    }
+    let r: layout::Rect = p.view.boxes.work.padding_box(p.view.boxes.tree, b)
+    return p.whole_px(r.h, b)
+}
+
+pub fn (p: mut Page)->element_scroll_width(this: dom::NodeId) i32 {
+    p->ensure_layout()
+    if p.is_page_scroller(this) {
+        return p.page_range().w
+    }
+    let b: layout::BoxId = p.own_box(this)
+    if b == 0 {
+        return 0
+    }
+    return p.whole_px(p.view.boxes.scroll_range(b).exact_w, b)
+}
+
+pub fn (p: mut Page)->element_scroll_height(this: dom::NodeId) i32 {
+    p->ensure_layout()
+    if p.is_page_scroller(this) {
+        return p.page_range().h
+    }
+    let b: layout::BoxId = p.own_box(this)
+    if b == 0 {
+        return 0
+    }
+    return p.whole_px(p.view.boxes.scroll_range(b).exact_h, b)
+}
+
+pub fn (p: mut Page)->element_current_css_zoom(this: dom::NodeId) f64 {
+    p->ensure_style()
+    return f64(p.styled.engine.style(this).zoom)
+}
+
+// ---- rects -----------------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->element_get_bounding_client_rect(this: dom::NodeId) u32 {
+    p->ensure_layout()
+    let r: Rect = p.rect(this)
+    return p->add_rect(r.x, r.y, r.width, r.height)
+}
+
+pub fn (p: mut Page)->element_get_client_rects(this: dom::NodeId) u32 {
+    p->ensure_layout()
+    var rects = List<RectState>.new()
+    for q in p.own_quads(this) {
+        rects->push(p.out_bounds(q.bounds()).state())
+    }
+    return p->add_rect_list(rects)
+}
+
+fn (r: Rect).state() RectState {
+    return RectState{ x: r.x, y: r.y, width: r.width, height: r.height }
+}
+
+// As `checkVisibility()`: a box, and nothing around it that is skipped.
+pub fn (p: Page).has_box(node: u32) bool {
+    if p.styled.engine.style_id(node) == 0 {
+        return false
+    }
+    if p.styled.engine.style(node).display == css::Display.Contents {
+        return false
+    }
+    var inside: u32 = node
+    var at: u32 = p.dom.flat_parent(node)
+    for at != 0 && p.dom.is_element(at) {
+        if p.styled.engine.style(at).content_visibility == css::ContentVisibility.Hidden {
+            return false
+        }
+        let is_closed: bool = (
+            p.dom.is_html(at, names::DETAILS) && !p.dom.has_attribute(at, names::OPEN)
+        )
+        if is_closed && !p.is_main_summary(inside) {
+            return false
+        }
+        inside = at
+        at = p.dom.flat_parent(at)
+    }
+    return true
+}
+
+pub fn (p: mut Page)->element_check_visibility(
+    this: dom::NodeId,
+    options: CheckVisibilityOptions,
+) bool {
+    if !p.is_in_page(this) {
+        return false
+    }
+    p->ensure_style()
+    if !p.has_box(this) {
+        return false
+    }
+    let style: css::Style = p.styled.engine.style(this)
+    if options.visibility_property || options.check_visibility_css {
+        if style.visibility != css::Visibility.Visible {
+            return false
+        }
+    }
+    if options.opacity_property || options.check_opacity {
+        var at: u32 = this
+        for at != 0 && p.dom.is_element(at) {
+            if p.styled.engine.style(at).opacity == 0.0 {
+                return false
+            }
+            at = p.dom.flat_parent(at)
+        }
+    }
+    return true
+}
+
+// ---- the window ----------------------------------------------------------------------------------------------------------------------
+
+// The next frame lays out again, with `resize` and what media queries say of it.
+fn (p: mut Page)->viewport_changed() {
+    p.view.stale = true
+    p.view.may_move = true
+    if p.view.on_screen == null {
+        p.view.resized = true
+        p.graphics.images.window_changed = true
+    }
+    p.frames.wanted = true
+}
+
+fn (p: mut Page)->set_media(media: Media) {
+    if p.options.media != media {
+        p.options.media = media
+        p.graphics.images.window_changed = true
+        p.frames.wanted = true
+    }
+    for i in 0..<p.children.len() {
+        p.children[i].tab.page->set_media(media)
+    }
+}
+
+// The part of a frame between the timers and `requestAnimationFrame`: `resize`, then what scrolled.
+fn (p: mut Page)->run_view_events(vm: mut jsvm::Vm) {
+    if p.view.resized {
+        p.view.resized = false
+        p->fit_picture()
+        p->fire(mut vm, WINDOW_TARGET, CLASS_EVENT, p.names.resize, EVENT_PLAIN)
+        p->checkpoint(mut vm)
+    }
+    p->run_scrolling(mut vm)
+    p->images_see_window(mut vm)
+    p->run_media_queries(mut vm)
+}
+
+// ---- for events and controls -------------------------------------------------------------------------------------------------------
+
+// The rect of an element, after a layout.
+fn (p: mut Page)->box_of(node: u32) Rect {
+    p->ensure_layout()
+    return p.rect(node)
+}
+
+// `offset_in`, after a layout.
+fn (p: mut Page)->place_in(node: u32, at: Point) Point {
+    p->ensure_layout()
+    return p.offset_in(node, at)
+}
+
+// Another value stands in a control: its box shows it.
+fn (p: mut Page)->field_changed(node: u32) {
+    p.view.contents.values->put(node, p.shown_text(node))
+    p->tell_direction(node)
+    p->contents_changed(node)
+}

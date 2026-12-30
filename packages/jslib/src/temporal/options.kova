@@ -1,0 +1,309 @@
+import jsvm
+import std::math
+
+// Reading the options of Temporal's methods, in the order and with the messages of Chromium.
+
+pub const NO_OPTIONS: Value = jsvm::UNDEFINED
+
+// `GetOptionsObject`; `undefined` stands for an empty bag.
+pub fn options_object(vm: mut Vm, v: Value, first: String) Value!Thrown {
+    if v.is_undefined() || v.is_object() {
+        return v
+    }
+    return fail_type(mut vm, "Option must be object: ${first}.")
+}
+
+fn option(vm: mut Vm, host: mut Host, options: Value, name: String) Value!Thrown {
+    if options.is_undefined() {
+        return jsvm::UNDEFINED
+    }
+    return try vm->get_named(mut host, options, name)
+}
+
+// `GetOption` for a string of a list: its place, or `fallback`. `who` is the method, for the
+// message.
+pub fn choice(
+    vm: mut Vm,
+    host: mut Host,
+    options: Value,
+    name: String,
+    names: []String,
+    fallback: usize,
+    who: String,
+) usize!Thrown {
+    let v: Value = try option(mut vm, mut host, options, name)
+    if v.is_undefined() {
+        return fallback
+    }
+    let text: String = try vm->to_text(mut host, v)
+    for i, known in names {
+        if known == text {
+            return i
+        }
+    }
+    return vm->throw_range("Value ${text} out of range for ${who} options property ${name}")
+}
+
+// Whether `overflow` is `"reject"`.
+pub fn rejects(vm: mut Vm, host: mut Host, options: Value, who: String) bool!Thrown {
+    let names: [2]String = ["constrain", "reject"]
+    return try choice(mut vm, mut host, options, "overflow", names, 0, who) == 1
+}
+
+pub fn disambiguation(vm: mut Vm, host: mut Host, options: Value, who: String) usize!Thrown {
+    let names: [4]String = ["compatible", "earlier", "later", "reject"]
+    return try choice(mut vm, mut host, options, "disambiguation", names, COMPATIBLE, who)
+}
+
+pub const OFFSET_PREFER: usize = 0
+
+pub const OFFSET_USE: usize = 1
+
+pub const OFFSET_IGNORE: usize = 2
+
+pub const OFFSET_REJECT: usize = 3
+
+pub fn offset_option(
+    vm: mut Vm,
+    host: mut Host,
+    options: Value,
+    fallback: usize,
+    who: String,
+) usize!Thrown {
+    let names: [4]String = ["prefer", "use", "ignore", "reject"]
+    return try choice(mut vm, mut host, options, "offset", names, fallback, who)
+}
+
+pub fn rounding_mode(
+    vm: mut Vm,
+    host: mut Host,
+    options: Value,
+    fallback: Rounding,
+    who: String,
+) Rounding!Thrown {
+    let names: [9]String = [
+        "ceil",
+        "floor",
+        "expand",
+        "trunc",
+        "halfCeil",
+        "halfFloor",
+        "halfExpand",
+        "halfTrunc",
+        "halfEven",
+    ]
+    let i: usize = try choice(mut vm, mut host, options, "roundingMode", names, 9, who)
+    if i == 9 {
+        return fallback
+    }
+    return Rounding.named(names[i])
+}
+
+// `GetRoundingIncrementOption`.
+pub fn increment_option(vm: mut Vm, host: mut Host, options: Value) i64!Thrown {
+    let v: Value = try option(mut vm, mut host, options, "roundingIncrement")
+    if v.is_undefined() {
+        return 1
+    }
+    let n: f64 = try truncated_integer(mut vm, mut host, v)
+    if n < 1.0 || n > 1000000000.0 {
+        return fail(mut vm, "Integer out of range.")
+    }
+    return i64(n)
+}
+
+// `ToIntegerWithTruncation`: no NaN and no infinity.
+pub fn truncated_integer(vm: mut Vm, host: mut Host, v: Value) f64!Thrown {
+    let n: f64 = try vm->to_number(mut host, v)
+    if !math::is_finite(n) {
+        return fail(mut vm, "Expected finite integer.")
+    }
+    return math::trunc(n) + 0.0
+}
+
+// `ToIntegerIfIntegral`.
+pub fn integral(vm: mut Vm, host: mut Host, v: Value) f64!Thrown {
+    let n: f64 = try vm->to_number(mut host, v)
+    if !math::is_finite(n) || math::trunc(n) != n {
+        return fail(mut vm, "Expected finite integer.")
+    }
+    return n + 0.0
+}
+
+// `ValidateTemporalRoundingIncrement`.
+pub fn check_increment(vm: mut Vm, increment: i64, limit: i64, inclusive: bool) !Thrown {
+    if limit > 0 && (increment > limit || (increment == limit && !inclusive && limit > 1)) {
+        return fail(mut vm, "roundingIncrement exceeds maximum.")
+    }
+    if limit > 0 && limit % increment != 0 {
+        return fail(mut vm, "dividend is not divisible by roundingIncrement")
+    }
+}
+
+// `GetTemporalUnitValuedOption`: a unit, `AUTO` or `UNSET`.
+pub fn unit_option(
+    vm: mut Vm,
+    host: mut Host,
+    options: Value,
+    name: String,
+    who: String,
+) i32!Thrown {
+    let v: Value = try option(mut vm, mut host, options, name)
+    if v.is_undefined() {
+        return UNSET
+    }
+    let text: String = try vm->to_text(mut host, v)
+    let unit: i32 = unit_named(text)
+    if unit == UNSET {
+        return vm->throw_range("Value ${text} out of range for ${who} options property ${name}")
+    }
+    return unit
+}
+
+// `ValidateTemporalUnitValue`: the unit has to lie between two others, or to be unset.
+pub fn check_unit(vm: mut Vm, unit: i32, from: i32, to: i32) !Thrown {
+    if unit == UNSET || (unit >= from && unit <= to) {
+        return
+    }
+    if unit == AUTO {
+        return fail(mut vm, "Unit was not part of the date unit group.")
+    }
+    if from >= HOUR {
+        return fail(mut vm, "Found date unit, expect time unit")
+    }
+    return fail(mut vm, "Unit was not part of the date unit group.")
+}
+
+// `GetDifferenceSettings` for units from `from` to `to`.
+pub fn difference_settings(
+    vm: mut Vm,
+    host: mut Host,
+    options: Value,
+    since: bool,
+    from: i32,
+    to: i32,
+    largest_default: i32,
+    who: String,
+) RoundTo!Thrown {
+    var largest: i32 = try unit_option(mut vm, mut host, options, "largestUnit", who)
+    let increment: i64 = try increment_option(mut vm, mut host, options)
+    var mode: Rounding = try rounding_mode(mut vm, mut host, options, Rounding.Trunc, who)
+    var smallest: i32 = try unit_option(mut vm, mut host, options, "smallestUnit", who)
+    if largest == UNSET {
+        largest = AUTO
+    }
+    if largest != AUTO {
+        try check_unit(mut vm, largest, from, to)
+    }
+    if since {
+        mode = mode.mirrored()
+    }
+    try check_unit(mut vm, smallest, from, to)
+    if smallest == UNSET {
+        smallest = to
+    }
+    if largest == AUTO {
+        largest = math::min(largest_default, smallest)
+    }
+    if largest > smallest {
+        return fail(mut vm, "smallestUnit was larger than largestunit in DifferenceeSettings")
+    }
+    try check_increment(mut vm, increment, increment_limit(smallest), false)
+    return RoundTo{ largest: largest, smallest: smallest, increment: increment, mode: mode }
+}
+
+// `GetTemporalFractionalSecondDigitsOption`: `AUTO_DIGITS` or 0 to 9.
+pub fn digits_option(vm: mut Vm, host: mut Host, options: Value) i32!Thrown {
+    let v: Value = try option(mut vm, mut host, options, "fractionalSecondDigits")
+    if v.is_undefined() {
+        return AUTO_DIGITS
+    }
+    if !v.is_number() {
+        let text: String = try vm->to_text(mut host, v)
+        if text != "auto" {
+            return vm->throw_range("fractionalSecondDigits value is out of range.")
+        }
+        return AUTO_DIGITS
+    }
+    let n: f64 = math::floor(v.as_number())
+    if !(n >= 0.0 && n <= 9.0) {
+        return vm->throw_range("fractionalSecondDigits value is out of range.")
+    }
+    return i32(n)
+}
+
+// How a time is written: its digits, and what it is rounded to for them.
+pub struct Precision {
+    pub digits: i32,
+    pub step: Span,
+}
+
+// `ToSecondsStringPrecisionRecord`.
+pub fn precision(vm: mut Vm, smallest: i32, digits: i32) Precision!Thrown {
+    match smallest {
+        MINUTE => return Precision{ digits: MINUTES_ONLY, step: unit_span(MINUTE) }
+        SECOND => return Precision{ digits: 0, step: unit_span(SECOND) }
+        MILLISECOND => return Precision{ digits: 3, step: unit_span(MILLISECOND) }
+        MICROSECOND => return Precision{ digits: 6, step: unit_span(MICROSECOND) }
+        NANOSECOND => return Precision{ digits: 9, step: unit_span(NANOSECOND) }
+        UNSET => {}
+        _ => return fail(mut vm, "smallestUnit must be a valid time unit.")
+    }
+    if digits == AUTO_DIGITS {
+        return Precision{ digits: digits, step: unit_span(NANOSECOND) }
+    }
+    if digits == 0 {
+        return Precision{ digits: 0, step: unit_span(SECOND) }
+    }
+    var nanos: i64 = NANOS
+    for _ in 0..<digits {
+        nanos /= 10
+    }
+    return Precision{ digits: digits, step: Span{ seconds: 0, nanos: nanos } }
+}
+
+// What `toString` of a type with a time reads for it.
+pub struct TimeStyle {
+    pub digits: i32,
+    pub mode: Rounding,
+    pub smallest: i32,
+}
+
+pub const CALENDAR_AUTO: usize = 0
+
+pub const CALENDAR_ALWAYS: usize = 1
+
+pub const CALENDAR_NEVER: usize = 2
+
+pub const CALENDAR_CRITICAL: usize = 3
+
+pub fn calendar_name(vm: mut Vm, host: mut Host, options: Value, who: String) usize!Thrown {
+    let names: [4]String = ["auto", "always", "never", "critical"]
+    return try choice(mut vm, mut host, options, "calendarName", names, CALENDAR_AUTO, who)
+}
+
+// `[u-ca=gregory]`.
+pub fn push_calendar(out: mut String, c: Calendar, show: usize) {
+    if show == CALENDAR_NEVER || (show == CALENDAR_AUTO && c == Calendar.Iso) {
+        return
+    }
+    out->push('[')
+    if show == CALENDAR_CRITICAL {
+        out->push('!')
+    }
+    out->append("u-ca=${c.id()}]")
+}
+
+// The options of a `round`, which may be a string for the smallest unit.
+pub fn round_options(vm: mut Vm, v: Value, name: String, without: String) Value!Thrown {
+    if v.is_undefined() {
+        return fail_type(mut vm, without)
+    }
+    if v.is_string() {
+        let o: Value = vm->object_with(jsvm::NULL)
+        let key: Key = vm->key(name)
+        vm->define(o, key, v, jsvm::PLAIN)
+        return o
+    }
+    return try options_object(mut vm, v, name)
+}

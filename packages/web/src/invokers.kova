@@ -1,0 +1,189 @@
+import dom::names
+import jsvm
+
+// Buttons that act on another element: `popovertarget`, and `commandfor` with `command`.
+
+// ---- `popovertarget` ------------------------------------------------------------------------------------------------
+
+// The popover that a control shows and hides, 0 for none: also for one that submits its form
+// instead.
+fn (p: Page).popover_target(node: u32) u32 {
+    if !p.dom.has_attribute(node, names::POPOVERTARGET) || p.is_off(node) {
+        return 0
+    }
+    var submits = false
+    if p.dom.is_html(node, TAG_BUTTON) {
+        submits = p.button_type(node) == ButtonType.Submit
+    } else if p.is_input(node) {
+        match p.input_kind(node) {
+            InputKind.Submit, InputKind.Image => submits = true
+            InputKind.Button, InputKind.Reset => {}
+            _ => return 0
+        }
+    } else {
+        return 0
+    }
+    if submits && p.form_of(node) != 0 {
+        return 0
+    }
+    let target: u32 = p.named_element(node, names::POPOVERTARGET)
+    if target == 0 || p.popover_kind(target) == PopoverKind.None {
+        return 0
+    }
+    return target
+}
+
+// What a click on a control does with its popover. Clicks from inside a popover that stands in its
+// own button don't count; a button that is the popover itself answers them.
+fn (p: mut Page)->invoke_popover(vm: mut jsvm::Vm, node: u32, event: u32) {
+    let popover: u32 = p.popover_target(node)
+    if popover == 0 {
+        return
+    }
+    let from: u32 = p.dom_events.at(event).target.as_node()
+    if node != popover && p.dom.contains_deep(node, popover) && p.dom.contains_deep(popover, from) {
+        return
+    }
+    match lower_ascii(p.dom.attribute(node, names::POPOVERTARGETACTION) ?? "") {
+        "show" => p->command_popover(mut vm, node, popover, "show-popover")
+        "hide" => p->command_popover(mut vm, node, popover, "hide-popover")
+        _ => p->command_popover(mut vm, node, popover, "toggle-popover")
+    }
+}
+
+// Whether a command was one for popovers, and did something.
+fn (p: mut Page)->command_popover(
+    vm: mut jsvm::Vm,
+    invoker: u32,
+    popover: u32,
+    command: String,
+) bool {
+    if p.popover_kind(popover) == PopoverKind.None {
+        return false
+    }
+    let shows: bool = command == "show-popover" || command == "toggle-popover"
+    let hides: bool = command == "hide-popover" || command == "toggle-popover"
+    if hides && p.popover_refusal(popover, PopoverStep.Hide, true) == null {
+        p->hide_popover_of(mut vm, popover, invoker, true, false)
+        return true
+    }
+    if shows && p.popover_refusal(popover, PopoverStep.Show, true) == null {
+        p->show_popover(mut vm, popover, invoker)
+        return true
+    }
+    return false
+}
+
+// ---- `commandfor` ---------------------------------------------------------------------------------------------------
+
+// The command of a button, as it is meant; empty for a word that is none.
+fn (p: Page).command_of(node: u32) String {
+    if p.sends_form(node) {
+        return ""
+    }
+    let word: String = p.dom.attribute(node, names::COMMAND) ?? ""
+    if word.starts_with("--") {
+        return word.clone()
+    }
+    let lower: String = lower_ascii(word)
+    match lower {
+        "toggle-popover",
+        "show-popover",
+        "hide-popover",
+        "show-modal",
+        "close",
+        "request-close" => return lower.clone()
+        _ => return ""
+    }
+}
+
+// A button that is there to submit its form commands nothing.
+fn (p: Page).sends_form(node: u32) bool {
+    return (
+        p.dom.has_attribute(node, names::TYPE)
+        && p.button_type(node) == ButtonType.Submit
+        && p.form_of(node) != 0
+    )
+}
+
+fn (p: Page).command_target(node: u32) u32 {
+    if !p.dom.has_attribute(node, names::COMMANDFOR) || p.is_off(node) || p.sends_form(node) {
+        return 0
+    }
+    return p.named_element(node, names::COMMANDFOR)
+}
+
+// What a click on a button commands; false when it has no command.
+fn (p: mut Page)->invoke_command(vm: mut jsvm::Vm, node: u32) bool {
+    let target: u32 = p.command_target(node)
+    if target == 0 {
+        return false
+    }
+    if p.dom.has_attribute(node, names::POPOVERTARGET) {
+        p->warn("popovertarget is ignored on elements with commandfor.")
+    }
+    let command: String = p.command_of(node)
+    if command == "" {
+        return false
+    }
+    let init = CommandEventInit{
+        bubbles: false,
+        cancelable: true,
+        composed: false,
+        command: command.clone(),
+        source: node,
+    }
+    let event: u32 = p->new_command_event(mut vm, p.input.names.command, init)
+    p.dom_events->at(event).trusted = true
+    if !p->dispatch(mut vm, event, Target.node(target)) || command.starts_with("--") {
+        return true
+    }
+    if !p->command_popover(mut vm, node, target, command) && p.dom.is_html(target, TAG_DIALOG) {
+        p->command_dialog(mut vm, node, target, command)
+    }
+    return true
+}
+
+fn (p: mut Page)->command_dialog(vm: mut jsvm::Vm, node: u32, dialog: u32, command: String) {
+    if p.is_popover_open(dialog) {
+        p->log_line("error", "Dialog commands are ignored on open popovers.")
+        return
+    }
+    let connected: bool = p.dom.node(dialog).connected
+    let open: bool = p.is_open_dialog(dialog) && connected
+    let value: ?String = p.dom.attribute(node, names::VALUE).clone()
+    match command {
+        "close" => {
+            if open {
+                p->close_dialog(mut vm, dialog, value, node)
+            } else {
+                p->warn("A command attempted to close an already closed Dialog")
+            }
+        }
+        "request-close" => {
+            if open {
+                p->ask_dialog_to_close(mut vm, dialog, value, node)
+            } else {
+                p->warn("A command attempted to request to close an already closed Dialog")
+            }
+        }
+        "show-modal" => {
+            if connected && !open {
+                p->show_modal(mut vm, dialog, node)
+            } else {
+                p->warn("A command attempted to open an already open Dialog as a modal")
+            }
+        }
+        _ => {}
+    }
+}
+
+// ---- what scripts see -----------------------------------------------------------------------------------------------
+
+fn (p: Page).target_action(node: u32) String {
+    let word: String = lower_ascii(p.dom.attribute(node, names::POPOVERTARGETACTION) ?? "")
+    if word == "show" || word == "hide" {
+        return word.clone()
+    }
+    return "toggle"
+}

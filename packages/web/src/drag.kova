@@ -1,0 +1,495 @@
+import dom::names
+import jsvm
+import layout
+import std
+import std::math
+
+// Drag and drop of HTML, as Chromium does it with the drags that Playwright intercepts: from the
+// moment one begins the page gets no mouse events and no keys, only the drag's own events, one step
+// for each move of the mouse. Blink's `MouseEventManager::HandleDrag` and `DragController`; what
+// they send is in `testdata/input/drag.jsonl`. What a drop does by itself is in drag_drop.kova.
+//
+// A drag stays in the page it began in: a frame inside or around it hears nothing of it.
+
+pub struct DragState {
+    pub is_on: bool = false,
+    // What is dragged, or the text under the press for a selection.
+    pub source: u32 = 0,
+    // What the source gave: its own `DataTransfer`, which all its events share.
+    pub transfer: u32 = 0,
+    // The element that the last step was over.
+    pub target: u32 = 0,
+    // The last step told of a new target: the next one tells only that.
+    is_fresh: bool = false,
+    at: PointerInput = PointerInput{ .. },
+    // What a drop would do now: an `EFFECT_…`, 0 for nothing.
+    effect: u32 = 0,
+    // Nobody took the drop, but text can be put there.
+    edits: bool = false,
+}
+
+enum DragKind implements std::Equality {
+    Element,
+    Selection,
+    Link,
+    Image,
+}
+
+struct Grip {
+    node: u32,
+    kind: DragKind,
+}
+
+// So far the mouse goes from where it was pressed before a drag begins.
+const DRAG_DISTANCE: f64 = 4.0
+
+// ---- what can be dragged ---------------------------------------------------------------------------------------------
+
+// What the `draggable` attribute says, "" for nothing.
+fn (p: Page).drag_word(node: u32) String {
+    let text: String = lower_ascii(p.dom.attribute(node, names::DRAGGABLE) ?? "")
+    if text == "true" || text == "false" {
+        return text
+    }
+    return ""
+}
+
+// Whether a point is on what is selected.
+fn (p: Page).is_over_selection(at: Point) bool {
+    let now: ?Chosen = p.chosen()
+    if now == null || now.is_caret() {
+        return false
+    }
+    let node: u32 = p.pointed(at)
+    if node == 0 {
+        return false
+    }
+    if !p.is_selectable(node) {
+        // No caret goes there: what counts is whether it stands between what is seen of the
+        // selection.
+        let seen: PlaceRange = p.told_range(p.in_order(now.anchor, now.focus), p.document)
+        let there = Position{ node: node, offset: 0 }
+        return (
+            !seen.is_empty()
+            && !p.is_text_field(seen.start.node)
+            && p.has_same_root(there, seen.start)
+            && p.compare_places(seen.start, there) <= 0
+            && p.compare_places(there, seen.end) <= 0
+        )
+    }
+    let place: Position = p.pointed_place(at, p.root_pressed(node))
+    let held: PlaceRange = p.in_order(now.anchor, now.focus)
+    return (
+        place.node != 0
+        && p.has_same_root(place, held.start)
+        && p.compare_places(held.start, place) <= 0
+        && p.compare_places(place, held.end) <= 0
+    )
+}
+
+// What a drag from a point takes along: the selection there, else the nearest of an image, an
+// element that says so, a link.
+fn (p: Page).grip_at(at: Point) ?Grip {
+    let hit: Hit = p.hit_test(at)
+    if hit.element == 0 {
+        return null
+    }
+    if p.is_over_selection(at) {
+        let node: u32
+        if hit.text != 0 && !p.is_text_field(hit.element) {
+            node = hit.text
+        } else {
+            node = p.pointed(at)
+        }
+        return Grip{ node: node, kind: DragKind.Selection }
+    }
+    if p.is_input(hit.element) && p.input_kind(hit.element).is_temporal() {
+        return null
+    }
+    // Those of a textarea have no node. An input of one line is dragged by its words, too.
+    let is_on_words: bool = p.view.boxes.tree.kind(hit.box) == layout::BoxKind.Text
+    if is_on_words && p.selects_instead(hit.element) {
+        return null
+    }
+    var node: u32 = hit.element
+    for node != 0 {
+        if p.dom.is_element(node) {
+            let word: String = p.drag_word(node)
+            if word != "false" {
+                if p.dom.is_html(node, names::IMG) {
+                    return Grip{ node: node, kind: DragKind.Image }
+                }
+                if word == "true" {
+                    return Grip{ node: node, kind: DragKind.Element }
+                }
+                if p.dom.is_html(node, names::TAG_A) && p.is_link(node) && !p.is_editable(node) {
+                    return Grip{ node: node, kind: DragKind.Link }
+                }
+            }
+        }
+        node = p.event_parent(node)
+    }
+    return null
+}
+
+// Whether a drag from the text of an element selects it.
+fn (p: Page).selects_instead(element: u32) bool {
+    if p.is_editable(element) || p.is_text_area(element) {
+        return true
+    }
+    var at: u32 = element
+    for at != 0 {
+        if p.dom.is_element(at) && p.is_draggable(at) {
+            return false
+        }
+        at = p.dom.node(at).parent
+    }
+    return p.is_selectable(element)
+}
+
+// ---- how one begins --------------------------------------------------------------------------------------------------
+
+// The mouse moves after a press that may become a drag. True when the move belongs to one: it
+// began, or it will after a few pixels more, or a listener didn't want it.
+fn (p: mut Page)->drag_begins(vm: mut jsvm::Vm, m: PointerInput) bool {
+    p->ensure_layout()
+    let from: Point = p.input.mouse.press_at
+    let grip: ?Grip = p.grip_at(from)
+    if grip == null {
+        p.input.mouse.may_drag = false
+        return false
+    }
+    if (
+        math::abs(math::floor(m.at.x) - math::floor(from.x)) < DRAG_DISTANCE
+        && math::abs(math::floor(m.at.y) - math::floor(from.y)) < DRAG_DISTANCE
+    ) {
+        return true
+    }
+    p.input.mouse.may_drag = false
+    p.input.picking.may_start = false
+    let transfer: u32 = p->add_transfer(
+        TransferState{ dragged: true, effect_allowed: "uninitialized", .. },
+    )
+    p.input.drag = DragState{ source: grip.node, transfer: transfer, .. }
+    p->give_dragged(mut vm, grip, transfer)
+    var press: PointerInput = m
+    press.at = from
+    press.screen = Point{ x: m.screen.x - m.at.x + from.x, y: m.screen.y - m.at.y + from.y }
+    let went: bool = p->send_drag(mut vm, p.input.names.dragstart, grip.node, press, 0, transfer)
+    if !went || !p.is_in_page(grip.node) {
+        p->end_transfer()
+        return true
+    }
+    p.input.transfers.all->at(transfer).access = TransferAccess.Types
+    p.input.drag.is_on = true
+    // No click comes of this press any more, and its pointer is gone.
+    p.input.mouse.count = 0
+    p.input.mouse.down_node = 0
+    let over: u32 = p.pointer_target(MOUSE_POINTER, p.pointed(m.at))
+    p->send_pointer(
+        mut vm,
+        p.input.names.pointercancel,
+        over,
+        PointerInput{ button: 0, .. },
+        0,
+        MOUSE_POINTER,
+    )
+    let i: ?usize = p.pointer_index(MOUSE_POINTER)
+    if i != null {
+        p.input.pointers[i].pending = 0
+        p.input.pointers[i].pressed = false
+        p->settle_capture(mut vm, MOUSE_POINTER, PointerInput{ button: 0, .. })
+    }
+    if p.input.drag.is_on {
+        p->drag_over(mut vm, m)
+    }
+    return true
+}
+
+fn (p: mut Page)->end_transfer() {
+    let transfer: u32 = p.input.drag.transfer
+    p.input.drag = DragState{ .. }
+    if transfer != 0 {
+        p->close_transfer(transfer)
+    }
+}
+
+// What the browser puts into a drag itself. The words of a selection are those of a copy, and a
+// link is its address.
+fn (p: mut Page)->give_dragged(vm: mut jsvm::Vm, grip: Grip, transfer: u32) {
+    if grip.kind == DragKind.Selection {
+        let field: u32
+        if p.is_text_field(grip.node) {
+            field = grip.node
+        } else {
+            field = 0
+        }
+        let entries: List<ClipboardEntry> = p->selected_entries(mut vm, field)
+        for i in (0..<entries.len()).reversed() {
+            p.input.transfers.all->at(transfer)->put(entries[i].kind, entries[i].text)
+        }
+        return
+    }
+    if grip.kind == DragKind.Element {
+        return
+    }
+    let name: u32
+    if grip.kind == DragKind.Link {
+        name = names::HREF
+    } else {
+        name = names::SRC
+    }
+    let written: String = p.dom.attribute(grip.node, name) ?? ""
+    let address: String = p.absolute_url(written) ?? ""
+    if address == "" {
+        return
+    }
+    let markup: String = p->markup_of(grip.node)
+    let it: mut TransferState = mut p.input.transfers.all->at(transfer)
+    it->put("text/uri-list", address)
+    if grip.kind == DragKind.Link {
+        it->put("text/plain", address)
+    }
+    it->put("text/html", markup)
+}
+
+// An element's markup with its addresses made whole, so that they lead to the same from another
+// page.
+fn (p: mut Page)->markup_of(node: u32) String {
+    let copy: u32 = p.dom->clone_node(node, p.document, true)
+    var at: u32 = copy
+    for at != 0 {
+        if p.dom.is_element(at) {
+            for name in [names::HREF, names::SRC] {
+                let whole: ?String = p.absolute_url(p.dom.attribute(at, name) ?? "")
+                if whole != null && p.dom.has_attribute(at, name) {
+                    p.dom->set_attribute(at, name, whole.clone())
+                }
+            }
+        }
+        at = p.dom.next_in_tree(at, copy)
+    }
+    return p->element_outer_html(copy)
+}
+
+// ---- the events ------------------------------------------------------------------------------------------------------
+
+// Sends an event of a drag; false when a listener canceled it.
+fn (p: mut Page)->send_drag(
+    vm: mut jsvm::Vm,
+    kind: u32,
+    node: u32,
+    m: PointerInput,
+    related: u32,
+    transfer: u32,
+) bool {
+    if node == 0 || p.listeners.count(kind) == 0 || !p.is_in_page(node) {
+        return true
+    }
+    let flags: EventFlags
+    if kind == p.input.names.dragleave || kind == p.input.names.dragend {
+        flags = EventFlags{ bubbles: true, cancelable: false, composed: true }
+    } else {
+        flags = EVENT_INPUT
+    }
+    let data: jsvm::Value = p->wrap_data_transfer(mut vm, transfer)
+    let event: u32 = p->make_event(CLASS_DRAG_EVENT, kind, flags)
+    var step: PointerInput = m
+    if kind != p.input.names.dragstart {
+        step.buttons = 0
+    }
+    if kind == p.input.names.dragend {
+        step.modifiers = 0
+    }
+    p->fill_mouse(event, step, related)
+    let it: mut EventState = mut p.dom_events->at(event)
+    it.mouse.button = 0
+    it.value = data
+    return p->dispatch(mut vm, event, Target.node(node))
+}
+
+fn (p: mut Page)->tell_source(vm: mut jsvm::Vm, m: PointerInput) {
+    let transfer: u32 = p.input.drag.transfer
+    p.input.transfers.all->at(transfer).drop_effect = "none"
+    p->send_drag(mut vm, p.input.names.drag, p.input.drag.source, m, 0, transfer)
+}
+
+// The order in which Chromium lists what comes to a target.
+const TARGET_ORDER: [3]String = ["text/plain", "text/uri-list", "text/html"]
+
+// What a target sees: each event has its own.
+fn (p: mut Page)->target_transfer(access: TransferAccess) u32 {
+    let source: TransferState = p.transfer(p.input.drag.transfer)
+    let allowed: String
+    if source.effect_allowed == "uninitialized" {
+        allowed = "all"
+    } else {
+        allowed = source.effect_allowed.clone()
+    }
+    var items = List<TransferItem>.new()
+    for kind in TARGET_ORDER {
+        if source.find(kind) != null {
+            items->push(TransferItem{ kind: kind.clone(), text: source.text(kind), .. })
+        }
+    }
+    for item in source.items {
+        if item.file.is_undefined() && !TARGET_ORDER.contains(item.kind) {
+            items->push(TransferItem{ kind: item.kind.clone(), text: item.text.clone(), .. })
+        }
+    }
+    return p->add_transfer(
+        TransferState{
+            items: own items,
+            access: access,
+            dragged: true,
+            effect_allowed: own allowed,
+            ..
+        },
+    )
+}
+
+// ---- a step ----------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->drag_moves(vm: mut jsvm::Vm, m: PointerInput) {
+    p->drag_over(mut vm, m)
+}
+
+// One step over the page: the source and what is under the mouse hear of it, and what a drop would
+// do is settled anew.
+fn (p: mut Page)->drag_over(vm: mut jsvm::Vm, m: PointerInput) {
+    p->ensure_layout()
+    p.input.drag.at = m
+    let from: u32 = p.input.drag.target
+    let target: u32 = p.pointed(m.at)
+    let transfer: u32 = p->target_transfer(TransferAccess.Types)
+    p.input.drag.target = target
+    let went: bool
+    if target != from {
+        p->tell_source(mut vm, m)
+        went = p->send_drag(mut vm, p.input.names.dragenter, target, m, from, transfer)
+        if from != 0 {
+            let left: u32 = p->target_transfer(TransferAccess.Types)
+            p->send_drag(mut vm, p.input.names.dragleave, from, m, target, left)
+            p->close_transfer(left)
+        }
+        p.input.drag.is_fresh = true
+    } else {
+        if !p.input.drag.is_fresh {
+            p->tell_source(mut vm, m)
+        }
+        went = p->send_drag(mut vm, p.input.names.dragover, target, m, 0, transfer)
+        p.input.drag.is_fresh = false
+    }
+    if !p.input.drag.is_on {
+        p->close_transfer(transfer)
+        return
+    }
+    let allowed: u32 = effects_of(p.transfer(p.input.drag.transfer).effect_allowed)
+    p->ensure_layout()
+    p.input.drag.edits = went && p.takes_words(m.at)
+    let effect: u32
+    if !went {
+        effect = p.chosen_effect(transfer, allowed)
+    } else if !p.input.drag.edits {
+        effect = 0
+    } else if p.moves_words(m) {
+        effect = EFFECT_MOVE
+    } else {
+        effect = EFFECT_COPY
+    }
+    p.input.drag.effect = effect & allowed
+    p->close_transfer(transfer)
+}
+
+// What a target that took the drag wants: what it chose, or what the source prefers.
+fn (p: Page).chosen_effect(transfer: u32, allowed: u32) u32 {
+    let it: TransferState = p.transfer(transfer)
+    if it.is_effect_set {
+        return effects_of(it.drop_effect)
+    }
+    if allowed == effects_of("all") {
+        return EFFECT_COPY
+    }
+    for effect in [EFFECT_MOVE, EFFECT_COPY, EFFECT_LINK] {
+        if (allowed & effect) != 0 {
+            return effect
+        }
+    }
+    return 0
+}
+
+fn effect_name(effect: u32) String {
+    match effect {
+        EFFECT_COPY => return "copy"
+        EFFECT_LINK => return "link"
+        EFFECT_MOVE => return "move"
+        _ => return "none"
+    }
+}
+
+// ---- how it ends -----------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->drag_ends(vm: mut jsvm::Vm, m: PointerInput) {
+    p->drag_over(mut vm, m)
+    if !p.input.drag.is_on {
+        return
+    }
+    let effect: u32 = p.input.drag.effect
+    let target: u32 = p.input.drag.target
+    if effect != 0 {
+        let transfer: u32 = p->target_transfer(TransferAccess.Read)
+        let went: bool = p->send_drag(mut vm, p.input.names.drop, target, m, 0, transfer)
+        p->close_transfer(transfer)
+        if went && p.input.drag.is_on && p.input.drag.edits {
+            p->drop_words(mut vm, m)
+        }
+    } else {
+        p->tell_source(mut vm, m)
+        let transfer: u32 = p->target_transfer(TransferAccess.Types)
+        p->send_drag(mut vm, p.input.names.dragleave, target, m, 0, transfer)
+        p->close_transfer(transfer)
+    }
+    p->drag_is_over(mut vm, m, effect)
+    p.input.mouse.is_pressed = false
+    p.input.mouse.holder = 0
+    p->set_active(0)
+}
+
+fn (p: mut Page)->drag_is_over(vm: mut jsvm::Vm, m: PointerInput, effect: u32) {
+    if !p.input.drag.is_on {
+        return
+    }
+    let it: DragState = p.input.drag
+    p.input.drag.is_on = false
+    p.input.transfers.all->at(it.transfer).drop_effect = effect_name(effect)
+    p->send_drag(mut vm, p.input.names.dragend, it.source, m, 0, it.transfer)
+    p->end_transfer()
+}
+
+// Keys do nothing while something is dragged, but Escape gives it up. The button is still down
+// then.
+fn (p: mut Page)->drag_takes_key(vm: mut jsvm::Vm, kind: KeyKind, k: KeyStroke) bool {
+    if p.input.drag.is_on {
+        if kind == KeyKind.Down && k.key == "Escape" {
+            let at: PointerInput = p.input.drag.at
+            p->drag_is_over(mut vm, at, 0)
+        }
+        return true
+    }
+    let at: ?usize
+    if p.input.mouse.holder != 0 {
+        at = p.child_at(p.input.mouse.holder)
+    } else {
+        at = null
+    }
+    if at == null {
+        return false
+    }
+    p->dive(mut vm, at)
+    let took: bool = p->drag_takes_key(mut vm, kind, k)
+    if took {
+        p->after_task(mut vm)
+    }
+    p->rise_after_turn(mut vm)
+    return took
+}

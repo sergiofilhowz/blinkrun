@@ -1,0 +1,9 @@
+test --workers=1
+test --project=main --workers=1
+test --project=main --no-deps --workers=1
+test --project "m*" --workers=1 --grep second
+test --list --workers=2
+test --config=failing.config.ts --workers=1
+test --config=global.config.ts --workers=1
+test --config=global.config.ts --workers=1 --global-timeout=3000 --grep slow
+test --config=cycle.config.ts

@@ -1,0 +1,684 @@
+import css
+import gfx
+import jsvm
+import std
+import std::math
+
+// The state of a 2D context: what `save` keeps, and the attributes that change it. Drawing is
+// canvas_draw.kova.
+
+pub const CAPS: [3]String = ["butt", "round", "square"]
+pub const JOINS: [3]String = ["miter", "round", "bevel"]
+pub const ALIGNS: [5]String = ["start", "end", "left", "right", "center"]
+pub const BASELINES: [6]String = ["alphabetic", "top", "hanging", "middle", "ideographic", "bottom"]
+pub const CANVAS_DIRECTIONS: [3]String = ["inherit", "ltr", "rtl"]
+pub const KERNINGS: [3]String = ["auto", "normal", "none"]
+pub const STRETCHES: [9]String = [
+    "normal",
+    "ultra-condensed",
+    "extra-condensed",
+    "condensed",
+    "semi-condensed",
+    "semi-expanded",
+    "expanded",
+    "extra-expanded",
+    "ultra-expanded",
+]
+pub const CAPITALS: [7]String = [
+    "normal",
+    "small-caps",
+    "all-small-caps",
+    "petite-caps",
+    "all-petite-caps",
+    "unicase",
+    "titling-caps",
+]
+pub const RENDERINGS: [4]String = [
+    "auto",
+    "optimizeSpeed",
+    "optimizeLegibility",
+    "geometricPrecision",
+]
+pub const QUALITIES: [3]String = ["low", "medium", "high"]
+
+const OPERATORS: [26]String = [
+    "source-over",
+    "copy",
+    "destination-over",
+    "source-in",
+    "destination-in",
+    "source-out",
+    "destination-out",
+    "source-atop",
+    "destination-atop",
+    "xor",
+    "lighter",
+    "multiply",
+    "screen",
+    "overlay",
+    "darken",
+    "lighten",
+    "color-dodge",
+    "color-burn",
+    "hard-light",
+    "soft-light",
+    "difference",
+    "exclusion",
+    "hue",
+    "saturation",
+    "color",
+    "luminosity",
+]
+
+const OPERATOR_BLENDS: [26]gfx::Blend = [
+    gfx::Blend.SourceOver,
+    gfx::Blend.Source,
+    gfx::Blend.DestinationOver,
+    gfx::Blend.SourceIn,
+    gfx::Blend.DestinationIn,
+    gfx::Blend.SourceOut,
+    gfx::Blend.DestinationOut,
+    gfx::Blend.SourceAtop,
+    gfx::Blend.DestinationAtop,
+    gfx::Blend.Xor,
+    gfx::Blend.Plus,
+    gfx::Blend.Multiply,
+    gfx::Blend.Screen,
+    gfx::Blend.Overlay,
+    gfx::Blend.Darken,
+    gfx::Blend.Lighten,
+    gfx::Blend.ColorDodge,
+    gfx::Blend.ColorBurn,
+    gfx::Blend.HardLight,
+    gfx::Blend.SoftLight,
+    gfx::Blend.Difference,
+    gfx::Blend.Exclusion,
+    gfx::Blend.Hue,
+    gfx::Blend.Saturation,
+    gfx::Blend.Color,
+    gfx::Blend.Luminosity,
+]
+
+// What fills or strokes: a colour, a gradient or a pattern.
+pub struct CanvasInk implements std::Equality {
+    pub color: CanvasColor = CANVAS_BLACK,
+    // Handles, 0 for none.
+    pub gradient: u32 = 0,
+    pub pattern: u32 = 0,
+}
+
+pub struct CanvasColor implements std::Equality {
+    pub color: gfx::Color,
+    // How it reads back when it isn't a colour of the old kind, which writes itself; an atom.
+    pub text: u32 = 0,
+}
+
+pub const CANVAS_BLACK: CanvasColor = CanvasColor{
+    color: gfx::Color{ r: 0.0, g: 0.0, b: 0.0, a: 1.0 },
+    text: 0,
+}
+
+pub const CANVAS_CLEAR: CanvasColor = CanvasColor{
+    color: gfx::Color{ r: 0.0, g: 0.0, b: 0.0, a: 0.0 },
+    text: 0,
+}
+
+// `letterSpacing`, `wordSpacing`: a number and its unit, an atom.
+pub struct CanvasLength implements std::Equality {
+    pub amount: f64 = 0.0,
+    // 0 is px.
+    pub unit: u32 = 0,
+}
+
+pub struct CanvasState {
+    pub matrix: FlatMatrix = FlatMatrix{ .. },
+    // The last of the clips in effect, see `CanvasContext.clips`; 0 for none.
+    pub clip: u32 = 0,
+    pub fill: CanvasInk = CanvasInk{ .. },
+    pub stroke: CanvasInk = CanvasInk{ .. },
+    pub alpha: f64 = 1.0,
+    // The operator, a place in `OPERATORS`. The other small numbers are places in the lists above,
+    // too.
+    pub operator: u8 = 0,
+    pub smoothing: bool = true,
+    pub quality: u8 = 0,
+    pub shadow_x: f64 = 0.0,
+    pub shadow_y: f64 = 0.0,
+    pub shadow_blur: f64 = 0.0,
+    pub shadow_color: CanvasColor = CANVAS_CLEAR,
+    // An atom; 0 is `none`.
+    pub filter: u32 = 0,
+    pub line_width: f64 = 1.0,
+    pub cap: u8 = 0,
+    pub join: u8 = 0,
+    pub miter: f64 = 10.0,
+    pub dashes: List<f64> = List<f64>.new(),
+    pub dash_offset: f64 = 0.0,
+    // A place in `CanvasStore.fonts`; 0 is `10px sans-serif`.
+    pub font: u32 = 0,
+    pub align: u8 = 0,
+    pub baseline: u8 = 0,
+    pub direction: u8 = 0,
+    pub letter_spacing: CanvasLength = CanvasLength{ .. },
+    pub word_spacing: CanvasLength = CanvasLength{ .. },
+    pub kerning: u8 = 0,
+    pub stretch: u8 = 0,
+    pub capitals: u8 = 0,
+    pub rendering: u8 = 0,
+    // An atom; 0 is `inherit`.
+    pub language: u32 = 0,
+}
+
+fn place_of_name(names: []String, name: String) ?u8 {
+    for i, one in names {
+        if one == name {
+            return u8(i)
+        }
+    }
+    return null
+}
+
+pub fn (p: Page).context_at(this: u32) CanvasContext in p {
+    return p.graphics.canvas.contexts.at(this)
+}
+
+pub fn (p: Page).canvas_state(this: u32) CanvasState in p {
+    return p.graphics.canvas.contexts.at(this).state
+}
+
+// The state to change: what was recorded of it is old now.
+pub fn (p: mut Page)->change_state(this: u32) mut CanvasState in p {
+    let context: mut CanvasContext = mut p.graphics.canvas.contexts->at(this)
+    context.look = 0
+    return context.state
+}
+
+// ---- save, restore, reset -----------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->canvas_state_save(this: u32) {
+    let context: mut CanvasContext = mut p.graphics.canvas.contexts->at(this)
+    context.saved->push(context.state.clone())
+}
+
+pub fn (p: mut Page)->canvas_state_restore(this: u32) {
+    let context: mut CanvasContext = mut p.graphics.canvas.contexts->at(this)
+    let kept: ?CanvasState = context.saved->pop()
+    if kept != null {
+        context.state = own kept
+        context.look = 0
+    }
+}
+
+pub fn (p: mut Page)->canvas_state_reset(this: u32) {
+    p->reset_context(this)
+    p->clear_drawing(p.context_at(this).drawing)
+}
+
+// Back to how the context was made, but for its pixels.
+pub fn (p: mut Page)->reset_context(this: u32) {
+    let context: mut CanvasContext = mut p.graphics.canvas.contexts->at(this)
+    context.state = CanvasState{ .. }
+    context.saved->clear()
+    context.path->clear()
+    context.path_matrix = FlatMatrix{ .. }
+    context.clips->clear()
+    context.look = 0
+}
+
+pub fn (_: Page).canvas_state_is_context_lost(_: u32) bool {
+    return false
+}
+
+// ---- the matrix -----------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->append_matrix(this: u32, m: FlatMatrix) {
+    let state: mut CanvasState = mut p->change_state(this)
+    // One without an inverse stays: nothing brings back what it squashed.
+    if state.matrix.has_inverse() {
+        state.matrix = state.matrix * m
+    }
+}
+
+const LARGEST_SINGLE: f64 = 3.4028234663852886e38
+
+// What a context is given for its matrix it takes as single precision, and calculates on in double.
+fn single(n: f64) f64 {
+    return f64(f32(math::clamp(n, 0.0 - LARGEST_SINGLE, LARGEST_SINGLE)))
+}
+
+fn (m: FlatMatrix).in_single() FlatMatrix {
+    return FlatMatrix{
+        a: single(m.a),
+        b: single(m.b),
+        c: single(m.c),
+        d: single(m.d),
+        e: single(m.e),
+        f: single(m.f),
+    }
+}
+
+pub fn (p: mut Page)->canvas_transform_scale(this: u32, x: f64, y: f64) {
+    if math::is_finite(x) && math::is_finite(y) {
+        p->append_matrix(this, FlatMatrix{ a: single(x), d: single(y), .. })
+    }
+}
+
+pub fn (p: mut Page)->canvas_transform_rotate(this: u32, angle: f64) {
+    if math::is_finite(angle) {
+        let s: f64 = math::sin(angle)
+        let c: f64 = math::cos(angle)
+        p->append_matrix(this, FlatMatrix{ a: c, b: s, c: 0.0 - s, d: c, .. })
+    }
+}
+
+pub fn (p: mut Page)->canvas_transform_translate(this: u32, x: f64, y: f64) {
+    if math::is_finite(x) && math::is_finite(y) {
+        p->append_matrix(this, FlatMatrix{ e: single(x), f: single(y), .. })
+    }
+}
+
+fn (m: FlatMatrix).is_finite() bool {
+    return math::is_finite(m.a + m.b + m.c + m.d + m.e + m.f)
+}
+
+pub fn (p: mut Page)->canvas_transform_transform(
+    this: u32,
+    a: f64,
+    b: f64,
+    c: f64,
+    d: f64,
+    e: f64,
+    f: f64,
+) {
+    let m = FlatMatrix{ a: a, b: b, c: c, d: d, e: e, f: f }
+    if m.is_finite() {
+        p->append_matrix(this, m.in_single())
+    }
+}
+
+pub fn (p: mut Page)->canvas_transform_get_transform(this: u32) u32 {
+    return p->add_matrix(p.canvas_state(this).matrix.to_matrix4())
+}
+
+// `setTransform(a, b, c, d, e, f)` and `setTransform(matrix)`.
+pub fn (p: mut Page)->canvas_transform_set_transform(
+    vm: mut jsvm::Vm,
+    this: u32,
+    args: jsvm::Args,
+    where: u32,
+) !jsvm::Thrown {
+    let m: FlatMatrix
+    if args.count >= 6 {
+        var numbers: [6]f64 = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+        for i in 0..<6 {
+            numbers[i] = try vm->to_number(mut p, vm.arg(args, u32(i)))
+        }
+        m = FlatMatrix{
+            a: numbers[0],
+            b: numbers[1],
+            c: numbers[2],
+            d: numbers[3],
+            e: numbers[4],
+            f: numbers[5],
+        }
+    } else {
+        let read: Matrix4 = try p->read_flat_matrix(mut vm, vm.arg(args, 0), where)
+        m = read.to_flat()
+    }
+    if m.is_finite() {
+        p->change_state(this).matrix = m.in_single()
+    }
+}
+
+pub fn (p: mut Page)->canvas_transform_reset_transform(this: u32) {
+    p->change_state(this).matrix = FlatMatrix{ .. }
+}
+
+// ---- compositing, smoothing, shadows, filter --------------------------------------------------------------------
+
+pub fn (p: mut Page)->set_canvas_compositing_global_alpha(this: u32, value: f64) {
+    if value >= 0.0 && value <= 1.0 {
+        p->change_state(this).alpha = value
+    }
+}
+
+pub fn (p: mut Page)->set_canvas_compositing_global_composite_operation(this: u32, value: String) {
+    let place: ?u8 = place_of_name(OPERATORS, value)
+    if place != null {
+        p->change_state(this).operator = place
+    }
+}
+
+pub fn (p: mut Page)->set_canvas_image_smoothing_image_smoothing_quality(this: u32, value: String) {
+    let place: ?u8 = place_of_name(QUALITIES, value)
+    if place != null {
+        p->change_state(this).quality = place
+    }
+}
+
+const MOST_FLOAT: f32 = 340282346638528859811704183484516925440.0
+
+// As the f32 Blink keeps, clamped.
+fn as_float(value: f64) f64 {
+    return f64(f32(math::clamp(value, -f64(MOST_FLOAT), f64(MOST_FLOAT))))
+}
+
+pub fn (p: mut Page)->set_canvas_shadow_styles_shadow_offset_x(this: u32, value: f64) {
+    if math::is_finite(value) {
+        p->change_state(this).shadow_x = as_float(value)
+    }
+}
+
+pub fn (p: mut Page)->set_canvas_shadow_styles_shadow_offset_y(this: u32, value: f64) {
+    if math::is_finite(value) {
+        p->change_state(this).shadow_y = as_float(value)
+    }
+}
+
+pub fn (p: mut Page)->set_canvas_shadow_styles_shadow_blur(this: u32, value: f64) {
+    if math::is_finite(value) && value >= 0.0 {
+        p->change_state(this).shadow_blur = as_float(value)
+    }
+}
+
+pub fn (p: Page).canvas_shadow_styles_shadow_color(this: u32) String {
+    return p.color_text(p.canvas_state(this).shadow_color)
+}
+
+pub fn (p: mut Page)->set_canvas_shadow_styles_shadow_color(this: u32, value: String) {
+    let color: ?CanvasColor = p->read_color(this, value)
+    if color != null {
+        p->change_state(this).shadow_color = color
+    }
+}
+
+pub fn (p: Page).canvas_filters_filter(this: u32) String {
+    let filter: u32 = p.canvas_state(this).filter
+    if filter == 0 {
+        return "none"
+    }
+    return p.dom.atoms.text(filter).clone()
+}
+
+pub fn (p: mut Page)->set_canvas_filters_filter(this: u32, value: String) {
+    if value.trim() == "none" {
+        p->change_state(this).filter = 0
+    } else if p->is_filter(value) {
+        p->change_state(this).filter = p.dom.atoms->intern(value)
+    }
+}
+
+// ---- fill and stroke ------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->ink_value(vm: mut jsvm::Vm, ink: CanvasInk) jsvm::Value {
+    if ink.gradient != 0 {
+        return p->wrap_canvas_gradient(mut vm, ink.gradient)
+    }
+    if ink.pattern != 0 {
+        return p->wrap_canvas_pattern(mut vm, ink.pattern)
+    }
+    return vm->string(p.color_text(ink.color))
+}
+
+// Null when the value says nothing valid.
+fn (p: mut Page)->read_ink(
+    vm: mut jsvm::Vm,
+    this: u32,
+    value: jsvm::Value,
+) ?CanvasInk!jsvm::Thrown {
+    if value.is_object() {
+        let gradient: u32 = p.handle_of(vm, value, CLASS_CANVAS_GRADIENT, CLASS_CANVAS_GRADIENT)
+        if gradient != 0 {
+            return CanvasInk{ gradient: gradient, .. }
+        }
+        let pattern: u32 = p.handle_of(vm, value, CLASS_CANVAS_PATTERN, CLASS_CANVAS_PATTERN)
+        if pattern != 0 {
+            if p.graphics.canvas.patterns.at(pattern).tainted {
+                p->taint_drawing(p.context_at(this).drawing)
+            }
+            return CanvasInk{ pattern: pattern, .. }
+        }
+    }
+    let text: String = try vm->to_text(mut p, value)
+    let color: ?CanvasColor = p->read_color(this, text)
+    if color == null {
+        return null
+    }
+    return CanvasInk{ color: color, .. }
+}
+
+pub fn (p: mut Page)->canvas_fill_stroke_styles_fill_style(
+    vm: mut jsvm::Vm,
+    this: u32,
+) jsvm::Value {
+    let ink: CanvasInk = p.canvas_state(this).fill
+    return p->ink_value(mut vm, ink)
+}
+
+pub fn (p: mut Page)->canvas_fill_stroke_styles_stroke_style(
+    vm: mut jsvm::Vm,
+    this: u32,
+) jsvm::Value {
+    let ink: CanvasInk = p.canvas_state(this).stroke
+    return p->ink_value(mut vm, ink)
+}
+
+pub fn (p: mut Page)->set_canvas_fill_stroke_styles_fill_style(
+    vm: mut jsvm::Vm,
+    this: u32,
+    value: jsvm::Value,
+) !jsvm::Thrown {
+    let ink: ?CanvasInk = try p->read_ink(mut vm, this, value)
+    if ink != null {
+        p->change_state(this).fill = ink
+    }
+}
+
+pub fn (p: mut Page)->set_canvas_fill_stroke_styles_stroke_style(
+    vm: mut jsvm::Vm,
+    this: u32,
+    value: jsvm::Value,
+) !jsvm::Thrown {
+    let ink: ?CanvasInk = try p->read_ink(mut vm, this, value)
+    if ink != null {
+        p->change_state(this).stroke = ink
+    }
+}
+
+// ---- lines ------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->set_canvas_path_drawing_styles_line_width(this: u32, value: f64) {
+    if math::is_finite(value) && value > 0.0 {
+        p->change_state(this).line_width = as_float(value)
+    }
+}
+
+pub fn (p: mut Page)->set_canvas_path_drawing_styles_miter_limit(this: u32, value: f64) {
+    if math::is_finite(value) && value > 0.0 {
+        p->change_state(this).miter = as_float(value)
+    }
+}
+
+pub fn (p: mut Page)->set_canvas_path_drawing_styles_line_cap(this: u32, value: String) {
+    let place: ?u8 = place_of_name(CAPS, value)
+    if place != null {
+        p->change_state(this).cap = place
+    }
+}
+
+pub fn (p: mut Page)->set_canvas_path_drawing_styles_line_join(this: u32, value: String) {
+    let place: ?u8 = place_of_name(JOINS, value)
+    if place != null {
+        p->change_state(this).join = place
+    }
+}
+
+pub fn (p: mut Page)->set_canvas_path_drawing_styles_line_dash_offset(this: u32, value: f64) {
+    if math::is_finite(value) {
+        p->change_state(this).dash_offset = as_float(value)
+    }
+}
+
+pub fn (p: mut Page)->canvas_path_drawing_styles_set_line_dash(
+    vm: mut jsvm::Vm,
+    this: u32,
+    segments: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    var dashes = List<f64>.new()
+    for value in try p->value_list(mut vm, segments, where) {
+        dashes->push(as_float(try vm->to_number(mut p, value)))
+    }
+    for d in dashes {
+        if !math::is_finite(d) || d < 0.0 {
+            return
+        }
+    }
+    // An odd list counts twice.
+    if dashes.len() % 2 == 1 {
+        dashes->append(dashes.clone())
+    }
+    p->change_state(this).dashes = own dashes
+}
+
+pub fn (p: Page).canvas_path_drawing_styles_get_line_dash(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    var values = List<jsvm::Value>.new()
+    for d in p.canvas_state(this).dashes {
+        values->push(jsvm::Value.number(d))
+    }
+    return vm->array(values)
+}
+
+// ---- text -------------------------------------------------------------------------------------------------------
+
+pub fn (p: Page).canvas_text_drawing_styles_font(this: u32) String {
+    return p.graphics.canvas.fonts[usize(p.canvas_state(this).font)].text.clone()
+}
+
+pub fn (p: mut Page)->set_canvas_text_drawing_styles_font(this: u32, value: String) {
+    let font: ?u32 = p->read_canvas_font(this, value)
+    if font != null {
+        p->change_state(this).font = font
+    }
+}
+
+pub fn (p: mut Page)->set_canvas_text_drawing_styles_text_align(this: u32, value: String) {
+    let place: ?u8 = place_of_name(ALIGNS, value)
+    if place != null {
+        p->change_state(this).align = place
+    }
+}
+
+pub fn (p: mut Page)->set_canvas_text_drawing_styles_text_baseline(this: u32, value: String) {
+    let place: ?u8 = place_of_name(BASELINES, value)
+    if place != null {
+        p->change_state(this).baseline = place
+    }
+}
+
+// `inherit` reads as what is inherited.
+pub fn (p: mut Page)->canvas_text_drawing_styles_direction(this: u32) String {
+    if p->is_canvas_rtl(this) {
+        return "rtl"
+    }
+    return "ltr"
+}
+
+pub fn (p: mut Page)->set_canvas_text_drawing_styles_direction(this: u32, value: String) {
+    let place: ?u8 = place_of_name(CANVAS_DIRECTIONS, value)
+    if place != null {
+        p->change_state(this).direction = place
+    }
+}
+
+pub fn (p: mut Page)->set_canvas_text_drawing_styles_font_kerning(this: u32, value: String) {
+    // Unlike the others it takes names in any case.
+    let place: ?u8 = place_of_name(KERNINGS, lower_ascii(value))
+    if place != null {
+        p->change_state(this).kerning = place
+    }
+}
+
+pub fn (p: mut Page)->set_canvas_text_drawing_styles_font_stretch(this: u32, value: String) {
+    let place: ?u8 = place_of_name(STRETCHES, value)
+    if place != null {
+        p->change_state(this).stretch = place
+    }
+}
+
+pub fn (p: mut Page)->set_canvas_text_drawing_styles_font_variant_caps(this: u32, value: String) {
+    let place: ?u8 = place_of_name(CAPITALS, value)
+    if place != null {
+        p->change_state(this).capitals = place
+    }
+}
+
+pub fn (p: mut Page)->set_canvas_text_drawing_styles_text_rendering(this: u32, value: String) {
+    let place: ?u8 = place_of_name(RENDERINGS, value)
+    if place != null {
+        p->change_state(this).rendering = place
+    }
+}
+
+pub fn (p: Page).canvas_text_drawing_styles_lang(this: u32) String {
+    let language: u32 = p.canvas_state(this).language
+    if language == 0 {
+        return "inherit"
+    }
+    return p.dom.atoms.text(language).trim_prefix("=").clone()
+}
+
+pub fn (p: mut Page)->set_canvas_text_drawing_styles_lang(this: u32, value: String) {
+    let atom: u32
+    if value == "inherit" {
+        atom = 0
+    } else {
+        // Marked, so that the empty language isn't atom 0.
+        atom = p.dom.atoms->intern("=${value}")
+    }
+    p->change_state(this).language = atom
+}
+
+pub fn (p: Page).length_text(length: CanvasLength) String {
+    var out = ""
+    css::append_number(mut out, length.amount)
+    if length.unit == 0 {
+        out->append("px")
+    } else {
+        out->append(p.dom.atoms.text(length.unit))
+    }
+    return out
+}
+
+const LENGTH_UNITS: String = "|px|em|rem|ex|ch|ic|lh|rlh|cap|vw|vh|vi|vb|vmin|vmax|cm|mm|q|in|pt|pc|"
+
+fn (p: mut Page)->read_canvas_length(text: String) ?CanvasLength {
+    let trimmed: String = text.trim()
+    let digits: usize = css_number_length(trimmed)
+    let number: ?f64 = f64.parse(trimmed[..<digits].trim_prefix("+"))
+    if digits == 0 || number == null {
+        return null
+    }
+    let unit: String = lower_ascii(trimmed[digits..])
+    if unit == "px" {
+        return CanvasLength{ amount: number, .. }
+    }
+    if unit == "" || unit.contains("|") || !LENGTH_UNITS.contains("|${unit}|") {
+        return null
+    }
+    return CanvasLength{ amount: number, unit: p.dom.atoms->intern(unit) }
+}
+
+pub fn (p: mut Page)->set_canvas_text_drawing_styles_letter_spacing(this: u32, value: String) {
+    let length: ?CanvasLength = p->read_canvas_length(value)
+    if length != null {
+        p->change_state(this).letter_spacing = length
+    }
+}
+
+pub fn (p: mut Page)->set_canvas_text_drawing_styles_word_spacing(this: u32, value: String) {
+    let length: ?CanvasLength = p->read_canvas_length(value)
+    if length != null {
+        p->change_state(this).word_spacing = length
+    }
+}

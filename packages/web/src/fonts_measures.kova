@@ -1,0 +1,66 @@
+import css
+import gfx
+import layout
+import std::mem
+
+// What the style engine needs to know of fonts: `ch`, `ex`, `cap`, `ic` and `lh` count in their
+// measures.
+
+// How often a page may ask for one more font: a size in `ch` gives a font of another size.
+const FONT_ROUNDS: u32 = 4
+
+// Brings the styles up to date, with the measures of the fonts they count in.
+fn (p: mut Page)->update_styles() {
+    for _ in 0..<FONT_ROUNDS {
+        p.styled.engine->update(mut p.dom, mut p.node_states)
+        if p.styled.engine.wanted_metrics.len() == 0 {
+            return
+        }
+        p->measure_fonts()
+    }
+    p.styled.engine->update(mut p.dom, mut p.node_states)
+}
+
+fn (p: mut Page)->measure_fonts() {
+    var fonts: layout::Fonts = p->take_measures()
+    answer_measures(mut p.styled.engine, mut fonts)
+    p->give_measures(own fonts)
+}
+
+// Gives a style engine the measures it asks for.
+fn answer_measures(engine: mut css::StyleEngine, fonts: mut layout::Fonts) {
+    let none = List<css::FontKey>.new()
+    let wanted: List<css::FontKey> = mem::replace(mut engine.wanted_metrics, own none)
+    for key in wanted {
+        var s: css::Style = engine.tables.initial_style()
+        s.font_family = key.family
+        s.font_size = key.size
+        s.font_weight = key.weight
+        s.font_stretch = key.stretch
+        s.font_style = key.style
+        let font: layout::FontKey = fonts->key(s, engine.tables)
+        engine->set_font_metrics(key, measures_of(mut fonts, font, key.size))
+    }
+}
+
+fn measures_of(fonts: mut layout::Fonts, font: layout::FontKey, size: f32) css::FontMetrics {
+    let system: mut ?gfx::FontSystem = mut fonts.system
+    if system == null {
+        // As layout guesses without fonts.
+        return css::FontMetrics{
+            zero_width: size * 0.5,
+            ideograph_width: size,
+            x_height: size * 0.5,
+            cap_height: size * 0.7,
+            line_height: size,
+        }
+    }
+    let m: gfx::Metrics = system->metrics(font.set, size)
+    return css::FontMetrics{
+        zero_width: m.zero_width,
+        ideograph_width: m.ideograph_width,
+        x_height: m.x_height,
+        cap_height: m.cap_height,
+        line_height: m.line_spacing,
+    }
+}

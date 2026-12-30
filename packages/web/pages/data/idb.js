@@ -1,0 +1,52 @@
+(async () => {
+  // Each question is an expression or a body; its text is its name.
+  const show = (v) => {
+    try {
+      if (v instanceof DOMException) return `DOM ${v.name}: ${v.message}`;
+      if (v instanceof Error) return `${v.name}: ${v.message}`;
+      if (typeof v === "function") return `function ${v.name}`;
+      if (v && typeof v === "object") return Object.prototype.toString.call(v) + JSON.stringify(v);
+      return typeof v === "string" ? JSON.stringify(v) : typeof v === "bigint" ? `${v}n` : Object.is(v, -0) ? "-0" : String(v);
+    } catch { return "unshowable"; }
+  };
+  const out = {};
+  let count = 0;
+  const ask = async (f) => {
+    const name = `${++count} ${String(f).replace(/^async \(\) => \(?/, "").replace(/\s+/g, " ").slice(0, 70)}`;
+    let timer;
+    const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error("TIMEOUT")), 4000); });
+    try { out[name] = show(await Promise.race([f(), late])); } catch (e) { out[name] = "THROWS " + show(e); }
+    clearTimeout(timer);
+  };
+  await ask(async () => ([String(indexedDB), indexedDB === indexedDB, indexedDB instanceof IDBFactory, Object.getOwnPropertyNames(IDBFactory.prototype).sort().join()]));
+  await ask(async () => { globalThis.done = (r) => new Promise((yes, no) => { r.onsuccess = () => yes(r.result); r.onerror = (e) => { e.preventDefault?.(); no(r.error) } }); globalThis.make = async (name, up, version = 1) => { const r = indexedDB.open(name, version); r.onupgradeneeded = (e) => up(r.result, r.transaction, e); return await done(r) }; globalThis.ended = (t) => new Promise((d) => { t.oncomplete = () => d('complete'); t.onabort = () => d('abort ' + t.error) }); globalThis.fails = (f) => { try { const v = f(); return v === undefined ? 'none' : String(v) } catch (e) { return `${e.name}: ${e.message}` } }; return 1 });
+  await ask(async () => (indexedDB.open()));
+  await ask(async () => (indexedDB.open('a', 0)));
+  await ask(async () => (indexedDB.open('a', -1)));
+  await ask(async () => (indexedDB.open('a', 'x')));
+  await ask(async () => (indexedDB.open('a', 1.5) instanceof IDBOpenDBRequest));
+  await ask(async () => (indexedDB.open('b', 2 ** 53)));
+  await ask(async () => { const r = indexedDB.open('first', 3); const l = [String(r), r.readyState, r.source, r.transaction, r.onupgradeneeded, r.onblocked, fails(() => r.result), fails(() => r.error)]; r.onupgradeneeded = (e) => { l.push(e.constructor.name, e.type, e.oldVersion, e.newVersion, e.bubbles, e.cancelable, e.dataLoss, e.dataLossMessage, r.readyState, String(r.result), String(r.transaction), r.transaction.mode, r.error, r.result.version) }; r.onsuccess = (e) => l.push(e.constructor.name, e.bubbles, e.cancelable, r.transaction, e.target === r); await new Promise(d => r.addEventListener('success', d)); globalThis.first = r.result; return l });
+  await ask(async () => ([String(first), first.name, first.version, first.objectStoreNames.length, String(first.objectStoreNames), first.onabort, first.onclose, first.onerror, first.onversionchange]));
+  await ask(async () => { const r = indexedDB.open('first', 2); return await done(r) });
+  await ask(async () => (fails(() => first.createObjectStore('x'))));
+  await ask(async () => (fails(() => first.deleteObjectStore('x'))));
+  await ask(async () => (fails(() => first.transaction('x'))));
+  await ask(async () => (fails(() => first.transaction([]))));
+  await ask(async () => (fails(() => first.transaction())));
+  await ask(async () => (fails(() => first.transaction('x', 'versionchange'))));
+  await ask(async () => (fails(() => first.transaction('x', 'bad'))));
+  await ask(async () => (await indexedDB.databases()));
+  await ask(async () => { globalThis.db = await make('main', (db, t) => { globalThis.log = []; const s = db.createObjectStore('out'); const i = db.createObjectStore('in', { keyPath: 'id' }); const a = db.createObjectStore('auto', { autoIncrement: true }); const b = db.createObjectStore('both', { keyPath: 'a.b', autoIncrement: true }); const m = db.createObjectStore('many', { keyPath: ['x', 'y'] }); i.createIndex('by name', 'name'); i.createIndex('unique', 'mail', { unique: true }); i.createIndex('tags', 'tags', { multiEntry: true }); i.createIndex('pair', ['name', 'age']); log.push([String(s), s.name, s.keyPath, s.autoIncrement, i.keyPath, b.keyPath, m.keyPath, m.keyPath === m.keyPath, [...i.indexNames], [...db.objectStoreNames], s.transaction === t, i.index('tags') === i.index('tags')]); log.push(fails(() => db.createObjectStore('out')), fails(() => db.createObjectStore('z', { keyPath: 'a b' })), fails(() => db.createObjectStore('z', { keyPath: '', autoIncrement: true })), fails(() => db.createObjectStore('z', { keyPath: ['a'], autoIncrement: true })), fails(() => db.createObjectStore('z', { keyPath: [] })), fails(() => db.createObjectStore()), fails(() => db.deleteObjectStore('none')), fails(() => i.createIndex('tags', 'x')), fails(() => i.createIndex('q', 'a b')), fails(() => i.createIndex('q')), fails(() => i.createIndex('q', ['a', 'b'], { multiEntry: true })), fails(() => i.deleteIndex('none')), fails(() => i.index('none')), fails(() => db.transaction('in')), fails(() => t.objectStore('none')), fails(() => { i.name = 'out' }), fails(() => { i.index('tags').name = 'pair' }), fails(() => t.db === db), t.durability, [...t.objectStoreNames].join()) }); return log });
+  await ask(async () => { const t = db.transaction('in'); const s = t.objectStore('in'); const i = s.index('unique'); return [String(t), t.mode, t.durability, t.error, t.db === db, [...t.objectStoreNames], t.objectStore('in') === s, String(i), i.name, i.keyPath, i.unique, i.multiEntry, i.objectStore === s, s.index('unique') === i, s.index('pair').keyPath, fails(() => { s.name = 'x' }), fails(() => { i.name = 'x' }), fails(() => s.createIndex('a', 'a')), fails(() => s.deleteIndex('a')), fails(() => t.objectStore('out')), fails(() => s.put({ id: 1 })), fails(() => s.add({ id: 1 })), fails(() => s.delete(1)), fails(() => s.clear())] });
+  await ask(async () => { const t = db.transaction(['out', 'in'], 'readwrite', { durability: 'strict' }); const o = t.objectStore('out'); const i = t.objectStore('in'); return [t.durability, [...t.objectStoreNames], fails(() => o.put(1)), fails(() => o.put()), fails(() => o.put(1, {})), fails(() => o.put(1, null)), fails(() => o.put(1, NaN)), fails(() => o.put(1, true)), fails(() => o.put(1, undefined)), fails(() => i.put({ id: 1 }, 1)), fails(() => i.put({})), fails(() => i.put(1)), fails(() => i.put({ id: null })), fails(() => i.put({ id: {} })), fails(() => o.put(() => 1, 1)), fails(() => o.put(Symbol(), 1)), fails(() => o.get()), fails(() => o.get({})), fails(() => o.get(null)), fails(() => o.get(undefined)), fails(() => o.delete()), fails(() => o.delete(null)), fails(() => o.getKey()), fails(() => o.count({})), fails(() => o.openCursor({})), fails(() => o.openCursor(null, 'bad')), fails(() => o.getAll({})), fails(() => o.getAll(1, -1)), fails(() => o.getAll(null, 'x')), fails(() => o.openKeyCursor(NaN)), fails(() => i.index('tags').get()), fails(() => i.index('tags').getKey({})), fails(() => t.objectStore('in').put({ get id() { throw new RangeError('mine') } }))] });
+  await ask(async () => { const t = db.transaction('both', 'readwrite'); const s = t.objectStore('both'); return [fails(() => s.put(1)), fails(() => s.put({ a: 1 })), fails(() => s.put({ a: { b: {} } })), fails(() => s.put({}, 5)), await done(s.put({})), await done(s.put({ a: { c: 1 } })), await done(s.get(2)), await done(s.put({ a: { b: 10 } })), await done(s.put({})), await done(s.put({ a: { b: 'x' } })), await done(s.put({}))] });
+  await ask(async () => { const t = db.transaction('auto', 'readwrite'); const s = t.objectStore('auto'); const l = []; l.push(await done(s.put('a')), await done(s.put('b', 7.5)), await done(s.put('c')), await done(s.put('d', 2 ** 53 - 1)), await done(s.put('d2')), await done(s.put('e')).catch(e => `${e.name}: ${e.message}`)); return [l, await ended(t)] });
+  await ask(async () => { const t = db.transaction('in', 'readwrite'); const s = t.objectStore('in'); const l = [await done(s.add({ id: 1, name: 'b', mail: 'x', tags: ['p', 'q', 'p'], age: 3 })), await done(s.add({ id: 2, name: 'a', mail: 'y', tags: 'q', age: 1 })), await done(s.add({ id: 'k', name: 'b', tags: [1, {}, 'q'], age: 2 }))]; l.push(await ended(t)); return l });
+  await ask(async () => { const t = db.transaction('in', 'readwrite'); const s = t.objectStore('in'); const r = s.add({ id: 1 }); return [await done(r).catch(e => `${e.constructor.name} ${e.name}: ${e.message}`), await done(s.put({ id: 9, mail: 'x' })).catch(e => `${e.name}: ${e.message}`), r.readyState, fails(() => r.result), await ended(t)] });
+  await ask(async () => { const t = db.transaction('in', 'readwrite'); const s = t.objectStore('in'); const l = []; const end = new Promise(d => { t.onabort = (e) => { l.push('abort', e.bubbles, e.cancelable, String(t.error), t.error === r.error); d() } }); db.onerror = (e) => l.push('db', e.target === r, e.eventPhase, e.currentTarget === db); t.onerror = (e) => l.push('t', e.target === r, e.bubbles, e.cancelable, t.error); const r = s.add({ id: 1 }); r.onerror = () => l.push('r', r.error.name); const q = s.get(1); q.onsuccess = () => l.push('late success'); q.onerror = (e) => l.push('q', q.error.name, q.error.message); await end; db.onerror = null; return l });
+  await ask(async () => { const t = db.transaction('in'); const s = t.objectStore('in'); const l = []; for (const n of ['by name', 'unique', 'tags', 'pair']) { const i = s.index(n); l.push([n, await done(i.count()), await done(i.getAllKeys()), (await done(i.getAll())).map(v => v.id)]) } l.push(await done(s.index('tags').get('q')), await done(s.index('tags').getKey('q')), await done(s.index('by name').get('zz')), await done(s.index('by name').getKey('zz')), await done(s.count(IDBKeyRange.upperBound(5))), await done(s.getAll(null, 1)), await done(s.getAllKeys(undefined, 2)), await done(s.getKey(2)), await done(s.getKey(3))); return l });
+  // A listener that is an object without the function ends the transaction, as one that throws does.
+  await ask(async () => { const t = db.transaction('in'); const r = t.objectStore('in').get(1); r.addEventListener('success', { handleEvent: null }); return new Promise((d) => { t.oncomplete = () => d('complete'); t.onabort = () => d(String(t.error)); }); });
+  return out;
+})()

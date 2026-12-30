@@ -1,0 +1,180 @@
+import jsvm
+import jslib::builtins
+
+// `Temporal.PlainTime`.
+
+pub fn install_plain_time(vm: mut Vm, temporal: Value) {
+    let k: Class = new_kind(mut vm, temporal, C_TIME, 0, time_constructor, time_from)
+    builtins::method(mut vm, k.constructor, "compare", 2, time_compare)
+    let p: Value = k.prototype
+    field_getters(
+        mut vm,
+        p,
+        C_TIME,
+        ["hour", "minute", "second", "millisecond", "microsecond", "nanosecond"],
+    )
+    builtins::method(mut vm, p, "add", 1, time_add)
+    builtins::method(mut vm, p, "subtract", 1, time_subtract)
+    builtins::method(mut vm, p, "with", 1, time_with)
+    builtins::method(mut vm, p, "until", 1, time_until)
+    builtins::method(mut vm, p, "since", 1, time_since)
+    builtins::method(mut vm, p, "round", 1, time_round)
+    builtins::method(mut vm, p, "equals", 1, time_equals)
+    builtins::method(mut vm, p, "toLocaleString", 0, builtins::needs_intl)
+    builtins::method(mut vm, p, "toString", 0, time_to_string)
+    builtins::method(mut vm, p, "toJSON", 0, time_to_json)
+    finish_kind(mut vm, k, C_TIME)
+}
+
+fn time_constructor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    try check_new(mut vm, args, C_TIME)
+    let parts: [6]i64 = try time_parts(mut vm, mut host, args, 0)
+    let time: i64 = try regulated_time(mut vm, parts, true)
+    return try constructed(mut vm, mut host, args, new_time(mut vm, time))
+}
+
+fn time_from(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: Value = vm.arg(args, 0)
+    let who: String = "Temporal.PlainTime.from"
+    return new_time(mut vm, try to_time(mut vm, mut host, v, vm.arg(args, 1), who))
+}
+
+fn time_arg(vm: mut Vm, host: mut Host, args: Args, i: u32) i64!Thrown {
+    return try to_time(mut vm, mut host, vm.arg(args, i), NO_OPTIONS, "")
+}
+
+fn time_compare(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let a: i64 = try time_arg(mut vm, mut host, args, 0)
+    let b: i64 = try time_arg(mut vm, mut host, args, 1)
+    return jsvm::Value.int(sign_of(a - b))
+}
+
+fn this_time(vm: mut Vm, host: mut Host, args: Args, name: String) i64!Thrown {
+    let v: Value = try receiver(mut vm, mut host, args, C_TIME, name)
+    return time_of(vm, v)
+}
+
+fn time_add(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let time: i64 = try this_time(mut vm, mut host, args, "add")
+    let d: Duration = try duration_arg(mut vm, mut host, args, "add")
+    return new_time(mut vm, Moment.of_utc(d.time() + Span.of(0, time)).time)
+}
+
+fn time_subtract(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let time: i64 = try this_time(mut vm, mut host, args, "subtract")
+    let d: Duration = try duration_arg(mut vm, mut host, args, "subtract")
+    return new_time(mut vm, Moment.of_utc(d.time() + Span.of(0, time)).time)
+}
+
+fn time_with(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let time: i64 = try this_time(mut vm, mut host, args, "with")
+    let v: Value = vm.arg(args, 0)
+    try check_bag(mut vm, mut host, v)
+    let changes: [6]?i64 = try read_time(mut vm, mut host, v)
+    let bag: Value = try options_object(mut vm, vm.arg(args, 1), "overflow")
+    let who: String = "Temporal.PlainTime.prototype.with"
+    let reject: bool = try rejects(mut vm, mut host, bag, who)
+    var parts: [6]i64 = [0, 0, 0, 0, 0, 0]
+    for i in 0..<parts.len() {
+        parts[i] = changes[i] ?? i64(clock_part(time, i32(i)))
+    }
+    return new_time(mut vm, try regulated_time(mut vm, parts, reject))
+}
+
+fn time_until(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try time_difference(mut vm, mut host, args, "until")
+}
+
+fn time_since(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try time_difference(mut vm, mut host, args, "since")
+}
+
+fn time_difference(vm: mut Vm, host: mut Host, args: Args, name: String) Value!Thrown {
+    let time: i64 = try this_time(mut vm, mut host, args, name)
+    let other: i64 = try time_arg(mut vm, mut host, args, 0)
+    let bag: Value = try options_object(mut vm, vm.arg(args, 1), "largestUnit")
+    let since: bool = name == "since"
+    let who: String = "Temporal.PlainTime.prototype.${name}"
+    let round: RoundTo = try difference_settings(
+        mut vm,
+        mut host,
+        bag,
+        since,
+        HOUR,
+        NANOSECOND,
+        HOUR,
+        who,
+    )
+    let step: Span = unit_span(round.smallest) * round.increment
+    let way: Span = Span.of(0, other - time).rounded(step, round.mode, false)
+    let out = Internal{ date: DateDuration{ .. }, time: way }
+    return try difference_object(mut vm, out, round.largest, since)
+}
+
+// The settings of a `round`: the smallest unit, from `from` to nanoseconds, is needed.
+pub fn round_settings(vm: mut Vm, host: mut Host, v: Value, from: i32, who: String) RoundTo!Thrown {
+    let bag: Value = try round_options(
+        mut vm,
+        v,
+        "smallestUnit",
+        "Must specify a roundTo parameter.",
+    )
+    let increment: i64 = try increment_option(mut vm, mut host, bag)
+    let mode: Rounding = try rounding_mode(mut vm, mut host, bag, Rounding.HalfExpand, who)
+    let unit: i32 = try unit_option(mut vm, mut host, bag, "smallestUnit", who)
+    if unit == UNSET {
+        return vm->throw_range(
+            "Value undefined out of range for ${who} options property smallestUnit",
+        )
+    }
+    try check_unit(mut vm, unit, from, NANOSECOND)
+    return RoundTo{ largest: unit, smallest: unit, increment: increment, mode: mode }
+}
+
+fn time_round(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let time: i64 = try this_time(mut vm, mut host, args, "round")
+    // The messages name the method that Chromium wrote first.
+    let who: String = "Temporal.PlainDateTime.prototype.round"
+    let round: RoundTo = try round_settings(mut vm, mut host, vm.arg(args, 0), HOUR, who)
+    try check_increment(mut vm, round.increment, increment_limit(round.smallest), false)
+    let step: Span = unit_span(round.smallest) * round.increment
+    return new_time(mut vm, Moment.of_utc(Span.of(0, time).rounded(step, round.mode, false)).time)
+}
+
+fn time_equals(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let time: i64 = try this_time(mut vm, mut host, args, "equals")
+    return jsvm::Value.boolean(time == try time_arg(mut vm, mut host, args, 0))
+}
+
+// The options of a time as text that every `toString` reads together.
+pub fn time_style(vm: mut Vm, host: mut Host, bag: Value, who: String) TimeStyle!Thrown {
+    let digits: i32 = try digits_option(mut vm, mut host, bag)
+    let mode: Rounding = try rounding_mode(mut vm, mut host, bag, Rounding.Trunc, who)
+    let smallest: i32 = try unit_option(mut vm, mut host, bag, "smallestUnit", who)
+    return TimeStyle{ digits: digits, mode: mode, smallest: smallest }
+}
+
+// The precision of a style, whose unit has to be a minute or smaller.
+pub fn (s: TimeStyle).precision(vm: mut Vm) Precision!Thrown {
+    try check_unit(mut vm, s.smallest, HOUR, NANOSECOND)
+    return try precision(mut vm, s.smallest, s.digits)
+}
+
+fn time_to_string(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let time: i64 = try this_time(mut vm, mut host, args, "toString")
+    let bag: Value = try options_object(mut vm, vm.arg(args, 0), "fractionalSecondDigits")
+    let who: String = "Temporal.PlainTime.prototype.toString"
+    let style: TimeStyle = try time_style(mut vm, mut host, bag, who)
+    let p: Precision = try style.precision(mut vm)
+    let near: Span = Span.of(0, time).rounded(p.step, style.mode, false)
+    var out = ""
+    push_time(mut out, Moment.of_utc(near).time, p.digits)
+    return vm->string(out)
+}
+
+fn time_to_json(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let time: i64 = try this_time(mut vm, mut host, args, "toJSON")
+    var out = ""
+    push_time(mut out, time, AUTO_DIGITS)
+    return vm->string(out)
+}

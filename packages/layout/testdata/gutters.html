@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<title>What scrollbar-gutter keeps free</title>
+<style>
+.w { width: 200px; height: 40px; margin: 2px 0 }
+.a::-webkit-scrollbar{width:7px}
+.b::-webkit-scrollbar{width:0}
+.c::-webkit-scrollbar{width:auto}
+.d::-webkit-scrollbar{width:10%}
+.e::-webkit-scrollbar{width:2em}
+.f::-webkit-scrollbar{height:9px}
+.g::-webkit-scrollbar{display:none}
+.h::-webkit-scrollbar{width:7.6px}
+.i::-webkit-scrollbar{width:7px;height:9px}
+</style>
+<div class="w a" style="overflow:auto;scrollbar-gutter:stable"><div>x</div></div>
+<div class="w a" style="overflow:auto;scrollbar-gutter:stable both-edges;writing-mode:vertical-rl"><div>x</div></div>
+<div class="w b" style="overflow:auto;scrollbar-gutter:stable"><div>x</div></div>
+<div class="w b" style="overflow:auto;scrollbar-gutter:stable both-edges;writing-mode:vertical-rl"><div>x</div></div>
+<div class="w c" style="overflow:auto;scrollbar-gutter:stable"><div>x</div></div>
+<div class="w c" style="overflow:auto;scrollbar-gutter:stable both-edges;writing-mode:vertical-rl"><div>x</div></div>
+<div class="w d" style="overflow:auto;scrollbar-gutter:stable"><div>x</div></div>
+<div class="w d" style="overflow:auto;scrollbar-gutter:stable both-edges;writing-mode:vertical-rl"><div>x</div></div>
+<div class="w e" style="overflow:auto;scrollbar-gutter:stable"><div>x</div></div>
+<div class="w e" style="overflow:auto;scrollbar-gutter:stable both-edges;writing-mode:vertical-rl"><div>x</div></div>
+<div class="w f" style="overflow:auto;scrollbar-gutter:stable"><div>x</div></div>
+<div class="w f" style="overflow:auto;scrollbar-gutter:stable both-edges;writing-mode:vertical-rl"><div>x</div></div>
+<div class="w g" style="overflow:auto;scrollbar-gutter:stable"><div>x</div></div>
+<div class="w g" style="overflow:auto;scrollbar-gutter:stable both-edges;writing-mode:vertical-rl"><div>x</div></div>
+<div class="w h" style="overflow:auto;scrollbar-gutter:stable"><div>x</div></div>
+<div class="w h" style="overflow:auto;scrollbar-gutter:stable both-edges;writing-mode:vertical-rl"><div>x</div></div>
+<div class="w i" style="overflow:auto;scrollbar-gutter:stable"><div>x</div></div>
+<div class="w i" style="overflow:auto;scrollbar-gutter:stable both-edges;writing-mode:vertical-rl"><div>x</div></div>
+<div class="w " style="overflow:auto"><div>x</div></div>
+<div class="w " style="overflow:scroll"><div>x</div></div>
+<div class="w " style="overflow:auto;scrollbar-gutter:stable"><div>x</div></div>
+<div class="w " style="overflow:auto;scrollbar-gutter:stable both-edges"><div>x</div></div>
+<div class="w " style="overflow:hidden;scrollbar-gutter:stable"><div>x</div></div>
+<div class="w " style="scrollbar-gutter:stable"><div>x</div></div>
+<div class="w " style="overflow:clip;scrollbar-gutter:stable"><div>x</div></div>
+<div class="w " style="overflow-x:auto;overflow-y:hidden;scrollbar-gutter:stable"><div>x</div></div>
+<div class="w " style="overflow:auto;scrollbar-gutter:stable;scrollbar-width:thin"><div>x</div></div>
+<div class="w " style="overflow:auto;scrollbar-gutter:stable;scrollbar-width:none"><div>x</div></div>
+<div class="w " style="overflow:auto;scrollbar-gutter:stable both-edges;scrollbar-width:thin"><div>x</div></div>
+<div class="w " style="overflow:auto;scrollbar-gutter:stable;writing-mode:vertical-rl"><div>x</div></div>
+<div class="w " style="overflow:auto;scrollbar-gutter:stable;writing-mode:vertical-lr"><div>x</div></div>
+<div class="w " style="overflow:auto;scrollbar-gutter:stable;writing-mode:sideways-lr"><div>x</div></div>
+<div class="w " style="overflow:auto;scrollbar-gutter:stable both-edges;writing-mode:vertical-lr"><div>x</div></div>
+<div class="w " style="overflow:auto;scrollbar-gutter:stable;direction:rtl"><div>x</div></div>
+<div class="w " style="overflow:auto;scrollbar-gutter:stable both-edges;direction:rtl"><div>x</div></div>
+<div class="w " style="overflow:auto;scrollbar-gutter:stable;padding:5px;border:3px solid"><div>x</div></div>
+<div class="w " style="overflow:auto;scrollbar-gutter:stable;box-sizing:border-box;padding:5px;border:3px solid"><div>x</div></div>
+<div class="w " style="overflow:auto;scrollbar-gutter:stable;position:relative"><div style="position:absolute;inset:0">x</div></div>
+<div class="w " style="overflow:auto;scrollbar-gutter:stable both-edges;position:relative"><div style="position:absolute;right:0">x</div></div>
+<div class="w " style="overflow:auto;scrollbar-gutter:stable both-edges;display:flex"><div style="flex:1">x</div></div>
+<div class="w " style="overflow:auto;scrollbar-gutter:stable;display:grid;grid-template-columns:1fr 1fr"><div>x</div><div>y</div></div>
+<div class="w " style="overflow:auto;scrollbar-gutter:stable both-edges;width:fit-content"><div>some text</div></div>
+<div class="w " style="overflow:auto;scrollbar-gutter:stable both-edges;height:auto;width:min-content"><div>some text</div></div>
+<div class="w " style="overflow:auto;scrollbar-gutter:stable;direction:rtl;position:relative"><div style="position:absolute;left:0">x</div></div>

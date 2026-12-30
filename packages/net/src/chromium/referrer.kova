@@ -1,0 +1,103 @@
+// `Referer` and referrer policies.
+
+import net::url
+import std
+import std::ascii
+
+pub enum Policy implements std::Equality {
+    NoReferrer,
+    NoReferrerWhenDowngrade,
+    SameOrigin,
+    Origin,
+    StrictOrigin,
+    OriginWhenCrossOrigin,
+    // The default.
+    StrictOriginWhenCrossOrigin,
+    UnsafeUrl,
+}
+
+// One policy by its name, null for a name that is none. The names of `<meta name=referrer>` from
+// before the standard (`never`, `default`, `always`, `origin-when-crossorigin`) are for that caller
+// to translate.
+pub fn Policy.of(name: String) ?Policy {
+    match name {
+        "no-referrer" => return Policy.NoReferrer
+        "no-referrer-when-downgrade" => return Policy.NoReferrerWhenDowngrade
+        "same-origin" => return Policy.SameOrigin
+        "origin" => return Policy.Origin
+        "strict-origin" => return Policy.StrictOrigin
+        "origin-when-cross-origin" => return Policy.OriginWhenCrossOrigin
+        "strict-origin-when-cross-origin" => return Policy.StrictOriginWhenCrossOrigin
+        "unsafe-url" => return Policy.UnsafeUrl
+        _ => return null
+    }
+}
+
+// The policy that a `Referrer-Policy` header sets: the last one known in the list. Null keeps the
+// one there is.
+pub fn Policy.from_header(value: ?String) ?Policy {
+    if value == null {
+        return null
+    }
+    var found: ?Policy = null
+    for piece in value.split(",") {
+        let policy: ?Policy = Policy.of(ascii::lower(piece.trim()))
+        if policy != null {
+            found = policy
+        }
+    }
+    return found
+}
+
+const LONGEST_REFERRER: usize = 4096
+
+// What `Referer` says to `target` about `source`; empty for nothing.
+pub fn (p: Policy).referrer(source: url::Url, target: url::Url) String {
+    if !source.is_http() {
+        return ""
+    }
+    let here: url::Origin = source.origin()
+    let is_same: bool = here.is_same(target.origin())
+    let is_downgrade: bool = (
+        source.scheme() == "https" && target.scheme() != "https" && target.scheme() != "wss"
+    )
+    var whole: bool = false
+    match p {
+        Policy.NoReferrer => return ""
+        Policy.UnsafeUrl => whole = true
+        Policy.Origin => whole = false
+        Policy.StrictOrigin => {
+            if is_downgrade {
+                return ""
+            }
+        }
+        Policy.SameOrigin => {
+            if !is_same {
+                return ""
+            }
+            whole = true
+        }
+        Policy.OriginWhenCrossOrigin => whole = is_same
+        Policy.StrictOriginWhenCrossOrigin => {
+            if is_downgrade {
+                return ""
+            }
+            whole = is_same
+        }
+        Policy.NoReferrerWhenDowngrade => {
+            if is_downgrade {
+                return ""
+            }
+            whole = true
+        }
+    }
+    if whole {
+        var plain: url::Url = source.clone()
+        plain->remove_fragment()
+        plain->remove_credentials()
+        if plain.href().len() <= LONGEST_REFERRER {
+            return plain.href().clone()
+        }
+    }
+    return "${here.serialize()}/"
+}

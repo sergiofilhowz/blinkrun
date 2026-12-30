@@ -1,0 +1,248 @@
+import css
+import dom
+import play::aria
+import play::selector
+import std::math
+import web
+
+// Where to click: the point of an element, and whether the pointer would reach it there.
+
+fn length_of(l: css::Length) f64 {
+    match l {
+        css::Length.Px => return f64(l.v)
+        _ => return 0
+    }
+}
+
+// The top left corner of what a frame shows, in the viewport of the tab. Null when the frame is
+// gone.
+fn (p: Page).origin_of(frame: u32) ?web::Point {
+    var x: f64 = 0
+    var y: f64 = 0
+    var at: u32 = frame
+    for at != web::MAIN_FRAME {
+        let inside: ?web::Frame = p.frame_record(at)
+        if inside == null {
+            return null
+        }
+        let outer: ?web::Page = p.tab.frame(inside.parent)
+        if outer == null || inside.owner == 0 {
+            return null
+        }
+        let box: web::Rect = outer.rect(inside.owner)
+        let style: css::Style = outer.style(inside.owner)
+        x += box.x + f64(style.border_left_width) + length_of(style.padding_left)
+        y += box.y + f64(style.border_top_width) + length_of(style.padding_top)
+        at = inside.parent
+    }
+    return web::Point{ x: x, y: y }
+}
+
+fn (p: Page).frame_record(id: u32) ?web::Frame {
+    for it in p.tab.frames() {
+        if it.id == id {
+            return it.clone()
+        }
+    }
+    return null
+}
+
+fn corners_of(q: web::Quad) [4]web::Point {
+    return [q.a, q.b, q.c, q.d]
+}
+
+fn clamp(v: f64, most: f64) f64 {
+    if v < 0 {
+        return 0
+    }
+    if v > most {
+        return most
+    }
+    return v
+}
+
+// A page that is shown at a scale: Chromium gives the corners of elements by way of the window, in
+// single precision, and the middle of 20 and 120 is a bit before 70 then. Cut, that is 69.99.
+fn by_window(v: f64, scale: f64) f64 {
+    if scale == 1 {
+        return v
+    }
+    let narrow = f32(scale)
+    let back: f32 = 1.0 / narrow
+    return f64(f32(v * f64(narrow)) * back)
+}
+
+fn rounded(v: f64) f64 {
+    return math::trunc(v * 100) / 100
+}
+
+enum Spot {
+    At {
+        // In the viewport of the tab.
+        point: web::Point,
+    },
+    None {
+        trouble: Trouble,
+    },
+}
+
+fn not_now(reason: String) Trouble {
+    return Trouble.Not{ reason: reason.clone() }
+}
+
+fn no_spot(reason: String) Spot {
+    return Spot.None{ trouble: not_now(reason) }
+}
+
+// The middle of the first piece of the element that is in the viewport.
+fn (p: Page).clickable_point(frame: u32, node: u32) Spot {
+    let page: ?web::Page = p.tab.frame(frame)
+    let origin: ?web::Point = p.origin_of(frame)
+    if page == null || origin == null {
+        return Spot.None{ trouble: Trouble.Detached }
+    }
+    let quads: List<web::Quad> = page.quads(node)
+    if quads.len() == 0 {
+        return no_spot("element is not visible")
+    }
+    let size: web::Size = p.tab.page.inner_size()
+    let scale: f64 = p.tab.page.page_scale()
+    for quad in quads {
+        let corners: [4]web::Point = corners_of(quad)
+        var xs = [4]f64.filled(0)
+        var ys = [4]f64.filled(0)
+        for i in 0..<4 {
+            xs[i] = clamp(by_window(corners[i].x, scale) + origin.x, size.width)
+            ys[i] = clamp(by_window(corners[i].y, scale) + origin.y, size.height)
+        }
+        var area: f64 = 0
+        var x: f64 = 0
+        var y: f64 = 0
+        for i in 0..<4 {
+            let next: usize = (i + 1) % 4
+            area += (xs[i] * ys[next] - xs[next] * ys[i]) / 2
+            x += xs[i] / 4
+            y += ys[i] / 4
+        }
+        if math::abs(area) > 0.99 {
+            return Spot.At{ point: web::Point{ x: rounded(x), y: rounded(y) } }
+        }
+    }
+    return no_spot("element is outside of the viewport")
+}
+
+// `position`: counted from the element's padding box.
+fn (p: Page).offset_point(frame: u32, node: u32, offset: web::Point) Spot {
+    let page: ?web::Page = p.tab.frame(frame)
+    let origin: ?web::Point = p.origin_of(frame)
+    if page == null || origin == null {
+        return Spot.None{ trouble: Trouble.Detached }
+    }
+    if !page.has_box(node) {
+        return no_spot("element is not visible")
+    }
+    let box: web::Rect = page.rect(node)
+    let style: css::Style = page.style(node)
+    let left: f64 = math::trunc(f64(style.border_left_width))
+    let top: f64 = math::trunc(f64(style.border_top_width))
+    return Spot.At{
+        point: web::Point{
+            x: rounded(origin.x + box.x + left + offset.x),
+            y: rounded(origin.y + box.y + top + offset.y),
+        },
+    }
+}
+
+// The slot, the parent or the host.
+fn outer_of(d: dom::Dom, node: u32) u32 {
+    let slot: ?u32 = d.slot_of.get(node)
+    if slot != null && slot != 0 {
+        return slot
+    }
+    return aria::parent_or_host(d, node)
+}
+
+// Null when `hit` is the target or inside it; else what is in the way.
+fn in_the_way(d: dom::Dom, document: u32, hit: u32, target: u32) ?String {
+    var above = List<u32>.new()
+    var at: u32 = hit
+    for at != 0 && at != target {
+        above->push(at)
+        at = outer_of(d, at)
+    }
+    if at == target {
+        return null
+    }
+    var first: u32 = 0
+    if above.len() > 0 {
+        first = above[0]
+    } else {
+        first = d.node(document).first_child
+        for first != 0 && !d.is_element(first) {
+            first = d.node(first).next
+        }
+    }
+    let shown: String = selector::preview_node(d, first)
+    at = target
+    for at != 0 {
+        let index: ?usize = above.index_of(at)
+        if index != null {
+            if index > 1 {
+                return "${shown} from ${selector::preview_node(d, above[index - 1])} subtree"
+            }
+            break
+        }
+        at = aria::parent_or_host(d, at)
+    }
+    return shown
+}
+
+// Whether the pointer at a point of the tab reaches the element: through each frame on the way,
+// then in its own.
+fn (p: Page).blocker(frame: u32, node: u32, point: web::Point) ?Trouble {
+    var way = List<u32>.new()
+    var at: u32 = frame
+    for at != web::MAIN_FRAME {
+        way->push(at)
+        let inside: ?web::Frame = p.frame_record(at)
+        if inside == null {
+            return Trouble.Detached
+        }
+        at = inside.parent
+    }
+    for i in 0..<way.len() {
+        // From the outermost in.
+        let inner: u32 = way[way.len() - 1 - i]
+        let inside: ?web::Frame = p.frame_record(inner)
+        if inside == null {
+            return Trouble.Detached
+        }
+        let found: ?Trouble = p.blocker_in(inside.parent, inside.owner, point)
+        if found != null {
+            return found.clone()
+        }
+    }
+    let page: ?web::Page = p.tab.frame(frame)
+    if page == null {
+        return Trouble.Detached
+    }
+    let target: u32 = retarget(page, node, Aim.ButtonOrLink)
+    if target == 0 || !page.dom.node(target).connected {
+        return Trouble.Detached
+    }
+    return p.blocker_in(frame, target, point)
+}
+
+fn (p: Page).blocker_in(frame: u32, target: u32, point: web::Point) ?Trouble {
+    let page: ?web::Page = p.tab.frame(frame)
+    let origin: ?web::Point = p.origin_of(frame)
+    if page == null || origin == null {
+        return Trouble.Detached
+    }
+    let hit: u32 = page.hit(web::Point{ x: point.x - origin.x, y: point.y - origin.y })
+    let other: ?String = in_the_way(page.dom, page.document, hit, target)
+    if other == null {
+        return null
+    }
+    return not_now("${other} intercepts pointer events")
+}

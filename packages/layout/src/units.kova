@@ -1,0 +1,439 @@
+// Lengths in 1/64 px (Blink's LayoutUnit), sides and writing directions.
+//
+// Layout works on logical axes, inline and block, of the box at hand. Only offsets that are kept
+// (`Geometry`) are physical. Sums use wrapping operators nowhere: a length read from a style is
+// clamped to `LU_MAX`, a quarter of what an `i32` holds, so that a few of them can be added.
+
+import std
+import std::math
+
+// No size: Blink's `kIndefiniteSize`, which is -1px and so never a real size.
+pub const INDEFINITE: i32 = -64
+// No value: an offset or a baseline that isn't there.
+pub const NONE: i32 = -2_147_483_648
+pub const LU_MAX: i32 = 536_870_911
+pub const LU_MIN: i32 = -536_870_911
+
+const LU_MAX_F: f32 = 536_870_880.0
+
+pub fn lu(px: f32) i32 {
+    let raw: f32 = px * 64.0
+    if raw >= LU_MAX_F {
+        return LU_MAX
+    }
+    if raw <= -LU_MAX_F {
+        return LU_MIN
+    }
+    if math::is_nan(raw) {
+        return 0
+    }
+    return i32(raw)
+}
+
+pub fn lu_ceil(px: f32) i32 {
+    return lu_raw(math::ceil(px * 64.0))
+}
+
+pub fn lu_floor(px: f32) i32 {
+    return lu_raw(math::floor(px * 64.0))
+}
+
+pub fn lu_round(px: f32) i32 {
+    return lu_raw(math::round(px * 64.0))
+}
+
+pub fn lu_raw(raw: f32) i32 {
+    if raw >= LU_MAX_F {
+        return LU_MAX
+    }
+    if raw <= -LU_MAX_F {
+        return LU_MIN
+    }
+    if math::is_nan(raw) {
+        return 0
+    }
+    return i32(raw)
+}
+
+pub fn px_of(v: i32) f32 {
+    return f32(v) / 64.0
+}
+
+pub fn imax(a: i32, b: i32) i32 {
+    if a > b {
+        return a
+    }
+    return b
+}
+
+pub fn imin(a: i32, b: i32) i32 {
+    if a < b {
+        return a
+    }
+    return b
+}
+
+pub fn not_negative(v: i32) i32 {
+    if v < 0 {
+        return 0
+    }
+    return v
+}
+
+// `v`, with an indefinite size as 0.
+pub fn definite(v: i32) i32 {
+    if v == INDEFINITE {
+        return 0
+    }
+    return v
+}
+
+pub fn clamp_lu(v: i64) i32 {
+    if v > i64(LU_MAX) {
+        return LU_MAX
+    }
+    if v < i64(LU_MIN) {
+        return LU_MIN
+    }
+    return i32(v)
+}
+
+// `v * m / d` without overflow, as `LayoutUnit::MulDiv`.
+pub fn mul_div(v: i32, m: i32, d: i32) i32 {
+    if d == 0 {
+        return LU_MAX
+    }
+    return clamp_lu(i64(v) * i64(m) / i64(d))
+}
+
+// The integer px at or below `v`, in px.
+pub fn floor_px(v: i32) i32 {
+    return (v >> 6) * 64
+}
+
+pub fn ceil_px(v: i32) i32 {
+    return ((v + 63) >> 6) * 64
+}
+
+// `LayoutUnit::Round`: halves go up.
+pub fn round_px(v: i32) i32 {
+    return (v + 32) >> 6
+}
+
+// The size in whole px of a box at `location`, as `SnapSizeToPixel` paints it.
+pub fn snap_size(size: i32, location: i32) i32 {
+    let fraction: i32 = location % 64
+    var result: i32 = round_px(fraction + size) - round_px(fraction)
+    if result == 0 && (size > 4 || size < -4) {
+        if size > 0 {
+            result = 1
+        } else {
+            result = -1
+        }
+    }
+    return result
+}
+
+// The four sides of a box on its logical axes: inline start and end, block start and end.
+pub struct Edges implements std::Equality {
+    pub i0: i32 = 0,
+    pub i1: i32 = 0,
+    pub b0: i32 = 0,
+    pub b1: i32 = 0,
+}
+
+pub const NO_EDGES: Edges = Edges{ i0: 0, i1: 0, b0: 0, b1: 0 }
+
+pub fn (e: Edges).inline_sum() i32 {
+    return e.i0 + e.i1
+}
+
+pub fn (e: Edges).block_sum() i32 {
+    return e.b0 + e.b1
+}
+
+pub fn (a: Edges) + (b: Edges) Edges {
+    return Edges{ i0: a.i0 + b.i0, i1: a.i1 + b.i1, b0: a.b0 + b.b0, b1: a.b1 + b.b1 }
+}
+
+// The distance from the line's left to the content, given the direction.
+pub fn (e: Edges).line_left(wd: u8) i32 {
+    if is_rtl(wd) {
+        return e.i1
+    }
+    return e.i0
+}
+
+pub fn (e: Edges).line_right(wd: u8) i32 {
+    if is_rtl(wd) {
+        return e.i0
+    }
+    return e.i1
+}
+
+pub struct MinMax implements std::Equality {
+    pub min: i32,
+    pub max: i32,
+}
+
+pub fn (m: MinMax).clamp(v: i32) i32 {
+    return imax(m.min, imin(v, m.max))
+}
+
+pub fn (m: MinMax).shrink_to_fit(available: i32) i32 {
+    return imin(m.max, imax(m.min, available))
+}
+
+// Makes the range include `v`.
+pub fn (m: MinMax).encompass(v: i32) MinMax {
+    return MinMax{ min: imax(m.min, v), max: imax(m.max, v) }
+}
+
+pub fn (m: MinMax).constrain(v: i32) MinMax {
+    return MinMax{ min: imin(m.min, v), max: imin(m.max, v) }
+}
+
+// A writing direction: bit 0 is right-to-left, the bits above it the writing mode.
+pub const WD_HTB: u8 = 0
+pub const WD_VERTICAL_RL: u8 = 2
+pub const WD_VERTICAL_LR: u8 = 4
+pub const WD_SIDEWAYS_RL: u8 = 6
+pub const WD_SIDEWAYS_LR: u8 = 8
+
+pub fn is_rtl(wd: u8) bool {
+    return (wd & 1) != 0
+}
+
+pub fn is_vertical(wd: u8) bool {
+    return wd >= 2
+}
+
+pub fn is_parallel(a: u8, b: u8) bool {
+    return is_vertical(a) == is_vertical(b)
+}
+
+// Whether the block axis runs from right to left.
+pub fn is_flipped_blocks(wd: u8) bool {
+    let mode: u8 = wd & 0xFE
+    return mode == WD_VERTICAL_RL || mode == WD_SIDEWAYS_RL
+}
+
+// Whether the line's over side is at the block end: `vertical-lr` alone.
+pub fn is_flipped_lines(wd: u8) bool {
+    return (wd & 0xFE) == WD_VERTICAL_LR
+}
+
+// Logical sides, as indices of `physical_side`.
+pub const INLINE_START: usize = 0
+pub const INLINE_END: usize = 1
+pub const BLOCK_START: usize = 2
+pub const BLOCK_END: usize = 3
+
+// Physical sides: 0 top, 1 right, 2 bottom, 3 left.
+const SIDES: [40]u8 = [
+    3,
+    1,
+    0,
+    2,
+    1,
+    3,
+    0,
+    2,
+    0,
+    2,
+    1,
+    3,
+    2,
+    0,
+    1,
+    3,
+    0,
+    2,
+    3,
+    1,
+    2,
+    0,
+    3,
+    1,
+    0,
+    2,
+    1,
+    3,
+    2,
+    0,
+    1,
+    3,
+    2,
+    0,
+    3,
+    1,
+    0,
+    2,
+    3,
+    1,
+]
+
+pub fn physical_side(wd: u8, side: usize) usize {
+    return usize(SIDES[usize(wd) * 4 + side])
+}
+
+pub struct Offset implements std::Equality {
+    pub x: i32,
+    pub y: i32,
+}
+
+pub struct Size implements std::Equality {
+    pub w: i32,
+    pub h: i32,
+}
+
+pub struct Rect implements std::Equality {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+}
+
+pub const NO_RECT: Rect = Rect{ x: 0, y: 0, w: 0, h: 0 }
+
+pub fn (r: Rect).right() i32 {
+    return r.x + r.w
+}
+
+pub fn (r: Rect).bottom() i32 {
+    return r.y + r.h
+}
+
+pub fn (r: Rect).is_empty() bool {
+    return r.w <= 0 || r.h <= 0
+}
+
+pub fn (r: Rect).moved(dx: i32, dy: i32) Rect {
+    return Rect{ x: r.x + dx, y: r.y + dy, w: r.w, h: r.h }
+}
+
+pub fn (r: Rect).contains(x: i32, y: i32) bool {
+    return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h
+}
+
+// The smallest rect around both. An empty one doesn't count.
+pub fn (a: Rect).united(b: Rect) Rect {
+    if b.is_empty() {
+        return a
+    }
+    if a.is_empty() {
+        return b
+    }
+    return a.united_even_if_empty(b)
+}
+
+pub fn (a: Rect).united_even_if_empty(b: Rect) Rect {
+    let x: i32 = imin(a.x, b.x)
+    let y: i32 = imin(a.y, b.y)
+    return Rect{
+        x: x,
+        y: y,
+        w: imax(a.right(), b.right()) - x,
+        h: imax(a.bottom(), b.bottom()) - y,
+    }
+}
+
+pub fn (a: Rect).intersected(b: Rect) Rect {
+    let x: i32 = imax(a.x, b.x)
+    let y: i32 = imax(a.y, b.y)
+    let r: i32 = imin(a.right(), b.right())
+    let bottom: i32 = imin(a.bottom(), b.bottom())
+    if r <= x || bottom <= y {
+        return Rect{ x: x, y: y, w: 0, h: 0 }
+    }
+    return Rect{ x: x, y: y, w: r - x, h: bottom - y }
+}
+
+// Where a box of physical size `size`, at the logical offset (`i`, `b`) of a container of physical
+// size `outer`, has its top left corner.
+pub fn to_physical(wd: u8, i: i32, b: i32, outer: Size, size: Size) Offset {
+    match wd {
+        0 => return Offset{ x: i, y: b }
+        1 => return Offset{ x: outer.w - i - size.w, y: b }
+        2, 6 => return Offset{ x: outer.w - b - size.w, y: i }
+        3, 7 => return Offset{ x: outer.w - b - size.w, y: outer.h - i - size.h }
+        4 => return Offset{ x: b, y: i }
+        5, 8 => return Offset{ x: b, y: outer.h - i - size.h }
+        _ => return Offset{ x: b, y: i }
+    }
+}
+
+// The inverse of `to_physical`: `x` of the result is the inline offset, `y` the block offset.
+pub fn to_logical(wd: u8, x: i32, y: i32, outer: Size, size: Size) Offset {
+    match wd {
+        0 => return Offset{ x: x, y: y }
+        1 => return Offset{ x: outer.w - x - size.w, y: y }
+        2, 6 => return Offset{ x: y, y: outer.w - x - size.w }
+        3, 7 => return Offset{ x: outer.h - y - size.h, y: outer.w - x - size.w }
+        4 => return Offset{ x: y, y: x }
+        5, 8 => return Offset{ x: outer.h - y - size.h, y: x }
+        _ => return Offset{ x: y, y: x }
+    }
+}
+
+pub fn physical_size(wd: u8, i: i32, b: i32) Size {
+    if is_vertical(wd) {
+        return Size{ w: b, h: i }
+    }
+    return Size{ w: i, h: b }
+}
+
+// Collapsing margins, as Blink's MarginStrut.
+pub struct Strut implements std::Equality {
+    pub positive: i32 = 0,
+    pub negative: i32 = 0,
+    pub quirky: i32 = 0,
+    pub quirky_start: bool = false,
+    pub discard: bool = false,
+}
+
+pub const NO_STRUT: Strut = Strut{
+    positive: 0,
+    negative: 0,
+    quirky: 0,
+    quirky_start: false,
+    discard: false,
+}
+
+pub fn (s: mut Strut)->append(value: i32, is_quirky: bool) {
+    if s.quirky_start && is_quirky {
+        return
+    }
+    if value < 0 {
+        s.negative = imin(value, s.negative)
+        return
+    }
+    if is_quirky {
+        s.quirky = imax(value, s.quirky)
+    } else {
+        s.positive = imax(value, s.positive)
+    }
+}
+
+pub fn (s: Strut).sum() i32 {
+    if s.discard {
+        return 0
+    }
+    return imax(s.quirky, s.positive) + s.negative
+}
+
+pub fn (s: Strut).quirky_container_sum() i32 {
+    if s.discard {
+        return 0
+    }
+    return s.positive + s.negative
+}
+
+pub fn (s: Strut).is_empty() bool {
+    return s.discard || (s.positive == 0 && s.negative == 0 && s.quirky == 0)
+}
+
+// The width of Chromium's scroll bars on Linux, which gutters and text areas make room for even
+// where they are hidden.
+const BAR_WIDTH: i32 = 15 * 64
+const THIN_BAR_WIDTH: i32 = 10 * 64

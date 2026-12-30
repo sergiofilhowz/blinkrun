@@ -1,0 +1,645 @@
+// Runs tests of the Web Platform Tests in this browser.
+//
+//     kova run cmd/wpt -- [-v] [-f] [--tsv] [--after=TEST] [--memory=GB] [--time=SECONDS] [--root=DIR] <file or directory>...
+//
+// A line for each file, `passed/all  path`, and one for all of them. `-v` tells the tests that failed and why, `-f` only names
+// files that aren't whole. The suite is `.suites/wpt` of the repository. Files answer as `wptserve` gives them, as far as that needs no
+// Python: `x.any.js` and `x.window.js` get their page, `.sub.` files their names. The clock jumps to what is due next, so that
+// nothing waits. `--tsv` gives a line for each subtest as `chromium.sh` does, and `compare.py` holds the two together.
+//
+// A test may use 3 GB (`--memory=`) and 60 seconds (`--time=`). One that takes more, or crashes, is
+// named as stopped, and the run goes on after it: supervise.kova.
+
+import gfx
+import jsvm
+import jsvm::syntax
+import jslib
+import net::fetch
+import net::headers
+import net::url
+import std
+import std::fs
+import std::mem
+import std::stdout
+import std::time
+import web
+
+const ORIGIN: String = "http://localhost:8000"
+
+// In place of the suite's own: a line on the console for each test, which `live` picks up.
+const REPORT: String = """
+    setup({ output: false });
+    add_completion_callback((tests, status) => {
+        for (const test of tests) console.log("wpt\\t" + test.status + "\\t" + JSON.stringify(test.name) + "\\t" + (test.message || ""));
+        console.log("wpt\\tdone\\t" + status.status + "\\t" + (status.message || ""));
+    });
+    """
+
+// How `driver.js` hands its steps over: a line on the console too, and `live` calls `__performed`
+// when a step is done.
+const PERFORM: String = """
+    (() => {
+        const waiting = [];
+        globalThis.__perform = (step) => new Promise((done) => {
+            waiting.push(done);
+            console.log("wpt\tdo\t" + JSON.stringify(step));
+        });
+        globalThis.__performed = () => waiting.shift()?.();
+    })();
+
+    """
+
+struct Options {
+    root: String,
+    tells_failures: bool,
+    names_only: bool,
+    is_table: bool,
+    // The test after which to begin, empty for the first.
+    after: String,
+    // This is the process that runs the tests, and another one watches it.
+    is_worker: bool,
+    limits: Limits,
+    places: List<String>,
+}
+
+fn main(args: []String, io: std::Io) !std::IoError {
+    var o = Options{
+        root: "../../.suites/wpt",
+        tells_failures: false,
+        names_only: false,
+        is_table: false,
+        after: "",
+        is_worker: false,
+        limits: Limits{ memory: 3 << 30, time: 60s },
+        places: List<String>.new(),
+    }
+    for arg in args[1..] {
+        if arg == "-v" {
+            o.tells_failures = true
+        } else if arg == "-f" {
+            o.names_only = true
+        } else if arg == "--tsv" {
+            o.is_table = true
+        } else if arg == "--worker" {
+            o.is_worker = true
+        } else if arg.starts_with("--memory=") {
+            o.limits.memory = usize((f64.parse(arg[9..]) ?? 3.0) * 1073741824.0)
+        } else if arg.starts_with("--time=") {
+            o.limits.time = 1s.scaled(f64.parse(arg[7..]) ?? 60.0)
+        } else if arg.starts_with("--after=") {
+            o.after = arg.trim_prefix("--after=").clone()
+        } else if arg.starts_with("--root=") {
+            o.root = arg[7..].clone()
+        } else {
+            o.places->push(arg.trim_suffix("/").clone())
+        }
+    }
+    if !o.is_worker {
+        for place in o.places {
+            if try fs::stat("${o.root}/${place}", io) == null {
+                try stdout::print("no such file: ${place}\n", io)
+            }
+        }
+        try supervise(args[1..], o.limits, o.is_table, io)
+        return
+    }
+    var files = List<String>.new()
+    for place in o.places {
+        if try fs::stat("${o.root}/${place}", io) == null {
+            continue
+        }
+        try find_tests(o.root, place, mut files, io)
+    }
+    let driver_bytes: List<u8> = read("cmd/wpt/driver.js", io) ?? List<u8>.new()
+    let driver: String = String.over(driver_bytes).clone()
+    serve_from(o.root)
+    var runner = Runner{
+        root: o.root.clone(),
+        template: web::Tab.template(jslib::template()),
+        fonts: try gfx::FontSystem.open(["../../fonts"], io),
+        driver: own driver,
+    }
+    var waits: bool = o.after != ""
+    for file in files {
+        for variant in runner.variants(file, io) {
+            if waits {
+                waits = "${file}${variant}" != o.after
+                continue
+            }
+            try stdout::print("now\t${file}${variant}\n", io)
+            let result: Outcome = runner->run(address_of(file, variant), io)
+            try stdout::print("sum\t${result.passed}\t${result.all}\t1\n", io)
+            if o.is_table {
+                try print_table("${file}${variant}", result, io)
+                continue
+            }
+            if o.names_only && result.passed == result.all && result.all > 0 {
+                continue
+            }
+            try stdout::print(
+                "${result.passed}/${result.all}  ${file}${variant}${result.note}\n",
+                io,
+            )
+            if o.tells_failures {
+                for line in result.failures {
+                    try stdout::print("    ${line}\n", io)
+                }
+            }
+        }
+    }
+}
+
+fn print_table(file: String, result: Outcome, io: std::Io) !std::IoError {
+    if !result.is_done {
+        try stdout::print("never\t${file}\n", io)
+    }
+    for line in result.lines {
+        let part: ?std::Cut = line.cut("\t")
+        if part != null {
+            try stdout::print("${part.before}\t${file}\t${part.after}\n", io)
+        }
+    }
+}
+
+// ---- the tests there are ------------------------------------------------------------------------------------------------------
+
+fn find_tests(root: String, place: String, files: mut List<String>, io: std::Io) !std::IoError {
+    let found: ?fs::Stat = try fs::stat("${root}/${place}", io)
+    if found == null {
+        return
+    }
+    if found.kind != fs::Kind.Dir {
+        files->push(place.clone())
+        return
+    }
+    var names = List<String>.new()
+    let entries: ?List<fs::DirEntry> = try fs::readdir("${root}/${place}", io)
+    if entries == null {
+        return
+    }
+    for entry in entries {
+        names->push(entry.name.clone())
+    }
+    names->sort_by(fn(a: String, b: String) bool {
+        return a < b
+    })
+    for name in names {
+        if name == "resources" || name == "support" || name == "tools" || name.starts_with(".") {
+            continue
+        }
+        let inner: String = "${place}/${name}"
+        let kind: ?fs::Stat = try fs::stat("${root}/${inner}", io)
+        if kind != null && kind.kind == fs::Kind.Dir {
+            try find_tests(root, inner, mut files, io)
+        } else if name.ends_with(".any.js") || name.ends_with(".window.js") {
+            files->push(own inner)
+        } else if (
+            (name.ends_with(".html") || name.ends_with(".htm")) && !name.contains("-manual.")
+        ) {
+            let text: ?List<u8> = read("${root}/${inner}", io)
+            if text != null && String.over(text).contains("testharness.js") {
+                files->push(own inner)
+            }
+        }
+    }
+}
+
+fn address_of(file: String, variant: String) String {
+    if file.ends_with(".js") {
+        return "/${file[..<(file.len() - 3)]}.html${variant}"
+    }
+    return "/${file}${variant}"
+}
+
+// ---- running one -----------------------------------------------------------------------------------------------------------------
+
+struct Outcome {
+    passed: usize = 0,
+    all: usize = 0,
+    note: String = "",
+    is_done: bool = false,
+    failures: List<String>,
+    // `status \t name \t message` of each.
+    lines: List<String>,
+}
+
+struct Runner {
+    root: String,
+    template: web::Tab,
+    // Lent to the tab that runs.
+    fonts: ?gfx::FontSystem,
+    // The suite's `testdriver-vendor.js`.
+    driver: String,
+}
+
+fn (r: Runner).variants(file: String, io: std::Io) List<String> {
+    var out = List<String>.new()
+    let text: ?List<u8> = read("${r.root}/${file}", io)
+    if text != null {
+        let content: String = String.over(text)
+        for line in content.lines() {
+            if line.starts_with("// META: variant=") {
+                out->push(line[17..].trim().clone())
+            } else if line.contains("<meta name=\"variant\" content=\"") {
+                let after: ?std::Cut = line.cut("content=\"")
+                if after != null {
+                    let value: ?std::Cut = after.after.cut("\"")
+                    if value != null {
+                        out->push(value.before.clone())
+                    }
+                }
+            }
+        }
+    }
+    if out.len() == 0 {
+        out->push("")
+    }
+    return out
+}
+
+fn (r: mut Runner)->run(path: String, io: std::Io) Outcome {
+    // An hour ahead: a page takes a clock that is close to the machine's for the machine's, and
+    // this one jumps.
+    var now: f64 = f64(time::now(io).unix_seconds() + 3600) * 1000.0
+    var w: Windows = Windows.open(r.template)
+    mem::swap(mut w.tabs[0].page.shared.machine.fonts, mut r.fonts)
+    var out = Outcome{ failures: List<String>.new(), lines: List<String>.new(), .. }
+    w.tabs[0]->navigate(web::MAIN_FRAME, "${ORIGIN}${path}", "", web::NavigationKind.Push)
+    r.live(mut w, mut now, mut out, io)
+    mem::swap(mut w.tabs[0].page.shared.machine.fonts, mut r.fonts)
+    if !out.is_done && out.note == "" {
+        out.note = "  (never done)"
+    }
+    return out
+}
+
+// While a script ran, the clock that it sees went on: the loop's must not be behind it.
+fn catch_up(tab: web::Tab, now: mut f64) {
+    let seen: f64 = tab.page.clock.time()
+    if seen > now {
+        now.* = seen
+    }
+}
+
+// Lets the pages go on until the tests are done, nothing is due any more, or a minute of their
+// clock is over.
+fn (r: Runner).live(w: mut Windows, now: mut f64, out: mut Outcome, io: std::Io) {
+    catch_up(w.tabs[0], mut now)
+    let last: f64 = now + 60_000.0
+    var driver = Driver.new()
+    for _ in 0..<200_000 {
+        var moved = false
+        var told = Told{ .. }
+        // Those that open meanwhile have their turn in the next round.
+        var numbers = List<u32>.new()
+        for tab in w.tabs {
+            numbers->push(tab.page.options.tab)
+        }
+        for number in numbers {
+            let at: ?usize = w.place_of(number)
+            if at == null {
+                continue
+            }
+            w->begin_turn(at, r.template)
+            moved = r.turn(mut w.tabs[at], at == 0, mut now, mut told, mut out, io) || moved
+            w->end_turn(at)
+            for it in told.opened {
+                w->add(it, r.template)
+                moved = true
+            }
+            told.opened->clear()
+            for it in told.closed {
+                w->close(it)
+                moved = true
+            }
+            told.closed->clear()
+        }
+        if out.is_done {
+            return
+        }
+        moved = w->pass_letters() || moved
+        for step in told.steps {
+            w->begin_turn(0, r.template)
+            driver->perform(mut w.tabs[0], step.step)
+            w.tabs[0]->run_tasks(r.template, now)
+            w.tabs[0]->render(now)
+            w->end_turn(0)
+            let place: ?usize = w.place_of(step.tab)
+            if place != null {
+                w->begin_turn(place, r.template)
+                call_performed(mut w.tabs[place], step.frame)
+                w->end_turn(place)
+            }
+        }
+        if moved || told.steps.len() > 0 {
+            continue
+        }
+        let due: ?f64 = w.next_deadline()
+        if due == null || due > last {
+            return
+        }
+        if due > now {
+            now.* = due
+        }
+    }
+}
+
+// What pages said in a round.
+struct Told {
+    steps: List<Asked> = List<Asked>.new(),
+    // Numbers of tabs.
+    opened: List<u32> = List<u32>.new(),
+    closed: List<u32> = List<u32>.new(),
+}
+
+// The turn of one tab; whether it asked for anything.
+fn (r: Runner).turn(
+    tab: mut web::Tab,
+    is_test: bool,
+    now: mut f64,
+    told: mut Told,
+    out: mut Outcome,
+    io: std::Io,
+) bool {
+    let number: u32 = tab.page.options.tab
+    tab->run_tasks(r.template, now)
+    catch_up(tab, mut now)
+    var moved: bool = r.serve(mut tab, io)
+    // Each frame of the tab that wants to is drawn, and may ask for something too, as a lazy image
+    // that came near.
+    tab->render(now)
+    moved = r.serve(mut tab, io) || moved
+    catch_up(tab, mut now)
+    for event in tab->take_events() {
+        match event {
+            web::PageEvent.Console => {
+                if event.text.starts_with("wpt\tdo\t") {
+                    told.steps->push(
+                        Asked{ tab: number, frame: event.frame, step: event.text[7..].clone() },
+                    )
+                } else if event.text.starts_with("wpt\t") {
+                    // A window that a test opens may load the harness too.
+                    if is_test {
+                        out->note_line(event.text[4..])
+                    }
+                } else if event.kind == "error" {
+                    out.failures->push("console: ${event.text}")
+                }
+            }
+            web::PageEvent.Thrown => {
+                // The realm of a frame or a worker.
+                let there: ?mut web::Tab = mut tab->frame_tab_mut(event.frame)
+                if there == null {
+                    continue
+                }
+                let text: String!jsvm::Thrown = there.vm->to_text(mut there.page, event.value)
+                if text.error == null {
+                    out.failures->push("uncaught: ${text}")
+                }
+            }
+            web::PageEvent.Popup => told.opened->push(event.tab)
+            web::PageEvent.Closed => told.closed->push(number)
+            _ => {}
+        }
+    }
+    return moved
+}
+
+// A step, and the frame whose script waits for it.
+struct Asked {
+    tab: u32,
+    frame: u32,
+    step: String,
+}
+
+fn call_performed(tab: mut web::Tab, frame: u32) {
+    let code: syntax::Code!syntax::SyntaxError = jsvm::compile(
+        "globalThis.__performed?.()",
+        "wpt",
+        syntax::Options{ .. },
+    )
+    if code.error == null {
+        let done: jsvm::Value!jsvm::Thrown = tab->run_code(frame, code)
+        if done.error != null {
+            tab.vm->take_exception()
+        }
+    }
+}
+
+fn (o: mut Outcome)->note_line(line: String) {
+    let part: ?std::Cut = line.cut("\t")
+    if part == null {
+        return
+    }
+    if part.before == "done" {
+        o.is_done = true
+        if !part.after.starts_with("0") {
+            o.note = "  (harness: ${part.after})"
+        }
+        return
+    }
+    o.all += 1
+    o.lines->push(line.replace_all("\n", " "))
+    if part.before == "0" {
+        o.passed += 1
+    } else {
+        o.failures->push(part.after.clone())
+    }
+}
+
+// ---- the server ---------------------------------------------------------------------------------------------------------
+
+struct File {
+    body: List<u8>,
+    kind: String,
+    status: u16 = 200,
+}
+
+// Answers what the page asked for; whether there was anything.
+fn (r: Runner).serve(tab: mut web::Tab, io: std::Io) bool {
+    let requests: List<web::IoRequest> = tab->take_io()
+    for request in requests {
+        match request {
+            web::IoRequest.Fetch => {
+                let asked: web::FetchRequest = request.request
+                let to: url::Url = asked.ask.url
+                if to.origin().serialize() != ORIGIN {
+                    tab->finish(web::IoEvent.Failed{ id: asked.id, text: "net::ERR_FAILED" })
+                    continue
+                }
+                let file: File = r.file_at(to.pathname(), io)
+                var fields: headers::Headers = headers::Headers.new()
+                fields->add("content-type", file.kind)
+                fields->add("content-length", "${file.body.len()}")
+                let reason: String
+                if file.status == 200 {
+                    reason = "OK"
+                } else {
+                    reason = "Not Found"
+                }
+                tab->finish(
+                    web::IoEvent.Head{
+                        id: asked.id,
+                        answer: fetch::Answer{
+                            kind: fetch::Kind.Basic,
+                            status: file.status,
+                            reason: own reason,
+                            headers: own fields,
+                            url: to.clone(),
+                            is_redirected: false,
+                            from_cache: false,
+                            body: null,
+                            ..
+                        },
+                    },
+                )
+                tab->finish(web::IoEvent.Body{ id: asked.id, bytes: file.body.clone() })
+                tab->finish(web::IoEvent.End{ id: asked.id })
+            }
+            web::IoRequest.SocketOpen => tab->finish(web::IoEvent.SocketFailed{ id: request.id })
+            _ => {}
+        }
+    }
+    return requests.len() > 0
+}
+
+fn (r: Runner).file_at(path: String, io: std::Io) File {
+    if path == "/resources/testharnessreport.js" {
+        return File{ body: List<u8>.from(REPORT.bytes()), kind: "text/javascript", .. }
+    }
+    if path == "/resources/testdriver-vendor.js" {
+        let text: String = "${PERFORM}${r.driver}"
+        return File{ body: List<u8>.from(text.bytes()), kind: "text/javascript", .. }
+    }
+    if !path.contains("..") {
+        let found: ?List<u8> = read("${r.root}${path}", io)
+        if found != null {
+            let kind: String = type_of(path)
+            if path.contains(".sub.") {
+                return File{ body: with_names(String.over(found)), kind: own kind, .. }
+            }
+            return File{ body: own found, kind: own kind, .. }
+        }
+        for ending in [".any.html", ".window.html"] {
+            if path.ends_with(ending) {
+                let made: ?List<u8> = r.page_of(path[..<(path.len() - 5)], io)
+                if made != null {
+                    return File{ body: own made, kind: "text/html; charset=utf-8", .. }
+                }
+            }
+        }
+        if path.ends_with(".any.worker.js") {
+            let name: String = "${path[..<(path.len() - 10)]}.js"
+            let made: ?List<u8> = r.worker_of(name, io)
+            if made != null {
+                return File{ body: own made, kind: "text/javascript; charset=utf-8", .. }
+            }
+        }
+    }
+    return File{ body: List<u8>.new(), kind: "text/plain", status: 404 }
+}
+
+fn with_names(text: String) List<u8> {
+    let named: String = (
+        text
+        .replace_all("{{host}}", "localhost")
+        .replace_all("{{ports[http][0]}}", "8000")
+    )
+    return List<u8>.from(named.bytes())
+}
+
+// The page around a test that is only a script, as `wptserve` makes it.
+fn (r: Runner).page_of(name: String, io: std::Io) ?List<u8> {
+    let script: ?List<u8> = read("${r.root}${name}.js", io)
+    if script == null {
+        return null
+    }
+    var out = """
+        <!doctype html>
+        <meta charset=utf-8>
+
+        """
+    for line in String.over(script).lines() {
+        if line.starts_with("// META: title=") {
+            out->append("<title>${line[15..]}</title>\n")
+        }
+    }
+    out->append("""
+        <script>
+        self.GLOBAL = { isWindow: () => true, isWorker: () => false, isShadowRealm: () => false };
+        </script>
+        <script src="/resources/testharness.js"></script>
+        <script src="/resources/testharnessreport.js"></script>
+
+        """)
+    for line in String.over(script).lines() {
+        if line.starts_with("// META: script=") {
+            out->append("<script src=\"${line[16..].trim()}\"></script>\n")
+        }
+    }
+    out->append("<div id=log></div>\n<script src=\"${name}.js\"></script>\n")
+    return List<u8>.from(out.bytes())
+}
+
+fn (r: Runner).worker_of(name: String, io: std::Io) ?List<u8> {
+    let script: ?List<u8> = read("${r.root}${name}", io)
+    if script == null {
+        return null
+    }
+    var out = """
+        self.GLOBAL = { isWindow: () => false, isWorker: () => true, isShadowRealm: () => false };
+        importScripts("/resources/testharness.js");
+
+        """
+    for line in String.over(script).lines() {
+        if line.starts_with("// META: script=") {
+            out->append("importScripts(\"${line[16..].trim()}\");\n")
+        }
+    }
+    out->append("importScripts(\"${name}\");\ndone();\n")
+    return List<u8>.from(out.bytes())
+}
+
+fn read(name: String, io: std::Io) ?List<u8> {
+    let found: ?fs::Stat!std::IoError = fs::stat(name, io)
+    if found.error != null || found == null || found.kind == fs::Kind.Dir {
+        return null
+    }
+    return read_stream(name, io)
+}
+
+// Also of files whose size isn't known, as those of /proc.
+fn read_stream(name: String, io: std::Io) ?List<u8> {
+    let opened: fs::FileReader!std::IoError = fs::FileReader.open(name, io)
+    if opened.error != null {
+        return null
+    }
+    var file: fs::FileReader = own opened
+    let text: String!std::IoError = file->read_all(64_000_000, io)
+    if text.error != null {
+        return null
+    }
+    return text.bytes().clone()
+}
+
+fn type_of(path: String) String {
+    let at: ?usize = path.last_index_of(".")
+    if at == null {
+        return "text/plain"
+    }
+    match path[(at + 1)..] {
+        "html", "htm" => return "text/html"
+        "xhtml" => return "application/xhtml+xml"
+        "xml" => return "text/xml"
+        "js", "mjs" => return "text/javascript"
+        "css" => return "text/css"
+        "json" => return "application/json"
+        "svg" => return "image/svg+xml"
+        "png" => return "image/png"
+        "jpg" => return "image/jpeg"
+        "gif" => return "image/gif"
+        "ttf" => return "font/ttf"
+        "woff2" => return "font/woff2"
+        _ => return "text/plain"
+    }
+}

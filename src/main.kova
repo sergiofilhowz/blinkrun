@@ -1,0 +1,31 @@
+import android
+import play
+import play::browser
+import std
+
+// `blinkrun test`, `blinkrun show-report`, `blinkrun --version`…, with `web` before them or
+// without, and `blinkrun android …`.
+
+const VERSION: String = "0.1.0"
+
+fn main(args: []String, io: std::Io) u8 {
+    if args.len() > 1 && args[1] == "android" {
+        return android::run_android(args[2..], io)
+    }
+    if args.len() > 1 && args[1] == "web" {
+        var plain = List<String>.from([args[0].clone()])
+        for word in args[2..] {
+            plain->push(word.clone())
+        }
+        play::run_program(plain, VERSION, io)
+        return 0
+    }
+    play::run_program(args, VERSION, io)
+    return 0
+}
+
+// A request that a script waits for: C calls this where nobody has a `std::Io`, see
+// packages/play/at_once.c.
+export c fn blinkrun_fetch_at_once(job: mut browser::AtOnce, io: std::Io) {
+    job->fetch(io)
+}

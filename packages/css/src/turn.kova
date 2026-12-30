@@ -1,0 +1,969 @@
+import std::math
+
+// Between two lists of transform functions: function by function as far as they are alike, the rest
+// as matrices taken apart into moves, turns, slants and scales.
+
+const KIND_NONE: u8 = 0
+const KIND_MOVE: u8 = 1
+const KIND_SCALE: u8 = 2
+const KIND_TURN: u8 = 3
+const KIND_SLANT: u8 = 4
+const KIND_SLANT_X: u8 = 5
+const KIND_SLANT_Y: u8 = 6
+const KIND_DEPTH: u8 = 7
+const KIND_MATRIX: u8 = 8
+
+fn (call: Value).transform_kind() u8 {
+    match call {
+        Value.Function => {
+            match call.name {
+                KW_TRANSLATE, KW_TRANSLATEX, KW_TRANSLATEY, KW_TRANSLATEZ, KW_TRANSLATE3D => {
+                    return KIND_MOVE
+                }
+                KW_SCALE, KW_SCALEX, KW_SCALEY, KW_SCALEZ, KW_SCALE3D => return KIND_SCALE
+                KW_ROTATE, KW_ROTATEX, KW_ROTATEY, KW_ROTATEZ, KW_ROTATE3D => return KIND_TURN
+                KW_SKEW => return KIND_SLANT
+                KW_SKEWX => return KIND_SLANT_X
+                KW_SKEWY => return KIND_SLANT_Y
+                KW_PERSPECTIVE => return KIND_DEPTH
+                KW_MATRIX, KW_MATRIX3D => return KIND_MATRIX
+                _ => return KIND_NONE
+            }
+        }
+        _ => return KIND_NONE
+    }
+}
+
+fn are_alike(a: u8, b: u8) bool {
+    return a == b
+}
+
+fn (t: StyleTables).functions_in(v: Value) List<Value> {
+    if v.is_keyword(KW_NONE) {
+        return List<Value>.new()
+    }
+    return t.items_of(v)
+}
+
+fn (t: mut StyleTables)->transforms_between(a: Value, b: Value, how: Mix) ?Value {
+    let x: List<Value> = t.functions_in(a)
+    let y: List<Value> = t.functions_in(b)
+    if x.len() == 0 && y.len() == 0 {
+        return word(KW_NONE)
+    }
+    var out = List<Value>.new()
+    var i: usize = 0
+    for i < x.len() || i < y.len() {
+        if i < x.len() && i < y.len() {
+            if !are_alike(x[i].transform_kind(), y[i].transform_kind()) {
+                return t->rest_between(mut out, x, y, i, how)
+            }
+        }
+        let one: ?Value
+        if i >= x.len() {
+            one = t->function_between(Value.Empty, y[i], how)
+        } else if i >= y.len() {
+            one = t->function_between(x[i], Value.Empty, how)
+        } else {
+            one = t->function_between(x[i], y[i], how)
+        }
+        if one == null {
+            return null
+        }
+        out->push(one)
+        i += 1
+    }
+    return t->spaced(out)
+}
+
+// One function, `Empty` for one of the same kind that does nothing.
+fn (t: mut StyleTables)->function_between(a: Value, b: Value, how: Mix) ?Value {
+    var kind: u8 = a.transform_kind()
+    if kind == KIND_NONE {
+        kind = b.transform_kind()
+    }
+    let name: u16 = shared_name(a.call_name(), b.call_name())
+    match kind {
+        KIND_MOVE => {
+            let x: List<Value> = t.move_of(a)
+            let y: List<Value> = t.move_of(b)
+            var out = List<Value>.new()
+            for i in 0..<3 {
+                out->push(t->numbers_between(x[i], y[i], how) ?? px(0.0))
+            }
+            match name {
+                KW_TRANSLATEX => return t->call(name, [out[0]])
+                KW_TRANSLATEY => return t->call(name, [out[1]])
+                KW_TRANSLATEZ => return t->call(name, [out[2]])
+                KW_TRANSLATE => {
+                    if out[1].is_nothing() {
+                        return t->call(name, [out[0]])
+                    }
+                    return t->call(name, [out[0], out[1]])
+                }
+                _ => return t->call(name, out)
+            }
+        }
+        KIND_SCALE => {
+            let x: [3]f64 = t.scale_in(a)
+            let y: [3]f64 = t.scale_in(b)
+            let across = Value.Number{ v: how.of(x[0], y[0], 1.0) }
+            let down = Value.Number{ v: how.of(x[1], y[1], 1.0) }
+            let deep = Value.Number{ v: how.of(x[2], y[2], 1.0) }
+            match name {
+                KW_SCALEX => return t->call(name, [across])
+                KW_SCALEY => return t->call(name, [down])
+                KW_SCALEZ => return t->call(name, [deep])
+                KW_SCALE => {
+                    if across == down {
+                        return t->call(name, [across])
+                    }
+                    return t->call(name, [across, down])
+                }
+                _ => return t->call(name, [across, down, deep])
+            }
+        }
+        KIND_TURN => {
+            if name != 0 && name != KW_ROTATE3D {
+                let angle: f64 = how.of(t.turn_of(a).angle, t.turn_of(b).angle, 0.0)
+                return t->call(name, [Value.Dimension{ v: angle, unit: U_DEG }])
+            }
+            return t->turn_call(t.turn_of(a).towards(t.turn_of(b), how))
+        }
+        KIND_SLANT, KIND_SLANT_X, KIND_SLANT_Y => {
+            let x: [2]f64 = t.slants_of(a)
+            let y: [2]f64 = t.slants_of(b)
+            let across = Value.Dimension{ v: how.of(x[0], y[0], 0.0), unit: U_DEG }
+            let down = Value.Dimension{ v: how.of(x[1], y[1], 0.0), unit: U_DEG }
+            match name {
+                KW_SKEWX => return t->call(name, [across])
+                KW_SKEWY => return t->call(name, [down])
+                _ => return t->call(KW_SKEW, [across, down])
+            }
+        }
+        KIND_DEPTH => {
+            // Depths move by what is one over them: `none` is 0.
+            let nearness: f64 = how.of(t.nearness_of(a), t.nearness_of(b), 0.0)
+            if nearness <= 0.0 {
+                return t->call(KW_PERSPECTIVE, [word(KW_NONE)])
+            }
+            return t->call(KW_PERSPECTIVE, [px(1.0 / nearness)])
+        }
+        _ => {
+            // `Empty` gives the matrix that does nothing.
+            let made: ?Matrix = matrix_between(t.call_matrix(a), t.call_matrix(b), how)
+            if made == null {
+                return null
+            }
+            return t->matrix_call(made)
+        }
+    }
+}
+
+// 0px or 0%.
+fn (v: Value).is_nothing() bool {
+    match v {
+        Value.Dimension, Value.Percent => return v.amount() == 0.0
+        _ => return false
+    }
+}
+
+// What to call a function between two alike ones, 0 for one that isn't there; 0 for turns about
+// different axes.
+fn shared_name(a: u16, b: u16) u16 {
+    if a == b || b == 0 {
+        return a
+    }
+    if a == 0 {
+        return b
+    }
+    let deep: [4]u16 = [KW_TRANSLATEZ, KW_TRANSLATE3D, KW_SCALEZ, KW_SCALE3D]
+    match a {
+        KW_TRANSLATE, KW_TRANSLATEX, KW_TRANSLATEY, KW_TRANSLATEZ, KW_TRANSLATE3D => {
+            if deep.contains(a) || deep.contains(b) {
+                return KW_TRANSLATE3D
+            }
+            return KW_TRANSLATE
+        }
+        KW_SCALE, KW_SCALEX, KW_SCALEY, KW_SCALEZ, KW_SCALE3D => {
+            if deep.contains(a) || deep.contains(b) {
+                return KW_SCALE3D
+            }
+            return KW_SCALE
+        }
+        _ => return 0
+    }
+}
+
+// From the first functions that aren't alike on, both lists move as matrices.
+fn (t: mut StyleTables)->rest_between(
+    out: mut List<Value>,
+    x: List<Value>,
+    y: List<Value>,
+    first: usize,
+    how: Mix,
+) ?Value {
+    var from: Matrix = IDENTITY
+    var to: Matrix = IDENTITY
+    // A percentage reaches nothing but the place, which moves in a line: it is kept as moves of its
+    // own before the matrix, each turned as the functions before it turn it.
+    for i in first..<x.len() {
+        t->keep_percents(mut out, x[i], from, how.x)
+        from = matrix_product(from, t.call_matrix(x[i]))
+    }
+    for i in first..<y.len() {
+        t->keep_percents(mut out, y[i], to, how.y)
+        to = matrix_product(to, t.call_matrix(y[i]))
+    }
+    let made: ?Matrix = matrix_between(from, to, how)
+    if made == null {
+        return null
+    }
+    out->push(t->deep_matrix_call(made))
+    return t->spaced(out)
+}
+
+fn (t: mut StyleTables)->keep_percents(
+    out: mut List<Value>,
+    call: Value,
+    before: Matrix,
+    share: f64,
+) {
+    if call.transform_kind() != KIND_MOVE {
+        return
+    }
+    let places: List<Value> = t.move_of(call)
+    var moves = List<Value>.new()
+    var found = false
+    for i in 0..<2 {
+        let one: ?Linear = t.linear_of(places[i])
+        var rest: Value = px(0.0)
+        if one != null && one.has_percent {
+            rest = Value.Percent{ v: one.percent * share }
+            found = true
+        }
+        if one != null && one.others.len() > 0 {
+            var terms: List<Value> = List<Value>.from([rest])
+            for item in one.others {
+                terms->push(t->product([Value.Number{ v: share }, item]))
+            }
+            rest = t->sum(terms)
+            found = true
+        }
+        moves->push(rest)
+    }
+    if !found {
+        return
+    }
+    let a: f64 = before[0]
+    let b: f64 = before[1]
+    let c: f64 = before[4]
+    let d: f64 = before[5]
+    let size: f64 = a * d - b * c
+    let is_turned: bool = a != 1.0 || b != 0.0 || c != 0.0 || d != 1.0
+    if is_turned && size == 0.0 {
+        return
+    }
+    if is_turned {
+        var turn: Matrix = IDENTITY
+        turn[0] = a
+        turn[1] = b
+        turn[4] = c
+        turn[5] = d
+        out->push(t->matrix_call(turn))
+    }
+    out->push(t->call(KW_TRANSLATE, moves))
+    if is_turned {
+        var back: Matrix = IDENTITY
+        back[0] = d / size
+        back[1] = -b / size
+        back[4] = -c / size
+        back[5] = a / size
+        out->push(t->matrix_call(back))
+    }
+}
+
+// ---- functions as numbers --------------------------------------------------------------
+
+fn (call: Value).call_name() u16 {
+    match call {
+        Value.Function => return call.name
+        _ => return 0
+    }
+}
+
+fn (t: StyleTables).move_of(call: Value) List<Value> {
+    var out: List<Value> = List<Value>.from([px(0.0), px(0.0), px(0.0)])
+    let parts: List<Value> = t.items_of_call(call)
+    match call.call_name() {
+        KW_TRANSLATEX => out[0] = parts[0]
+        KW_TRANSLATEY => out[1] = parts[0]
+        KW_TRANSLATEZ => out[2] = parts[0]
+        _ => {
+            for i, part in parts {
+                out[i] = part
+            }
+        }
+    }
+    return out
+}
+
+fn (t: StyleTables).scale_in(call: Value) [3]f64 {
+    var out: [3]f64 = [1.0, 1.0, 1.0]
+    let parts: List<Value> = t.items_of_call(call)
+    match call.call_name() {
+        KW_SCALEX => out[0] = parts[0].share_of()
+        KW_SCALEY => out[1] = parts[0].share_of()
+        KW_SCALEZ => out[2] = parts[0].share_of()
+        KW_SCALE => {
+            out[0] = parts[0].share_of()
+            out[1] = parts[parts.len() - 1].share_of()
+        }
+        KW_SCALE3D => {
+            for i in 0..<3 {
+                out[i] = parts[i].share_of()
+            }
+        }
+        _ => {}
+    }
+    return out
+}
+
+fn (v: Value).share_of() f64 {
+    match v {
+        Value.Percent => return v.v / 100.0
+        _ => return v.amount()
+    }
+}
+
+fn (t: StyleTables).slants_of(call: Value) [2]f64 {
+    let parts: List<Value> = t.items_of_call(call)
+    match call.call_name() {
+        KW_SKEW => {
+            if parts.len() < 2 {
+                return [parts[0].degrees_of(), 0.0]
+            }
+            return [parts[0].degrees_of(), parts[1].degrees_of()]
+        }
+        KW_SKEWX => return [parts[0].degrees_of(), 0.0]
+        KW_SKEWY => return [0.0, parts[0].degrees_of()]
+        _ => return [0.0, 0.0]
+    }
+}
+
+fn (v: Value).degrees_of() f64 {
+    return v.canonical().amount()
+}
+
+fn (t: StyleTables).nearness_of(call: Value) f64 {
+    let parts: List<Value> = t.items_of_call(call)
+    if parts.len() == 0 || parts[0].is_keyword(KW_NONE) {
+        return 0.0
+    }
+    return 1.0 / larger(parts[0].amount(), 1.0)
+}
+
+// What a function does, with percentages as nothing.
+fn (t: StyleTables).call_matrix(call: Value) Matrix {
+    var m: Matrix = IDENTITY
+    let parts: List<Value> = t.items_of_call(call)
+    match call.transform_kind() {
+        KIND_MOVE => {
+            let places: List<Value> = t.move_of(call)
+            for i in 0..<3 {
+                let one: ?Linear = t.linear_of(places[i])
+                if one != null {
+                    m[12 + i] = one.amount
+                }
+            }
+        }
+        KIND_SCALE => {
+            let scales: [3]f64 = t.scale_in(call)
+            m[0] = scales[0]
+            m[5] = scales[1]
+            m[10] = scales[2]
+        }
+        KIND_TURN => {
+            let turn: Turn = t.turn_of(call)
+            return rotation(turn.x, turn.y, turn.z, turn.angle)
+        }
+        KIND_SLANT, KIND_SLANT_X, KIND_SLANT_Y => {
+            let slants: [2]f64 = t.slants_of(call)
+            m[4] = degrees_tangent(slants[0])
+            m[1] = degrees_tangent(slants[1])
+        }
+        KIND_DEPTH => m[11] = -t.nearness_of(call)
+        KIND_MATRIX => {
+            if parts.len() == 6 {
+                m[0] = parts[0].amount()
+                m[1] = parts[1].amount()
+                m[4] = parts[2].amount()
+                m[5] = parts[3].amount()
+                m[12] = parts[4].amount()
+                m[13] = parts[5].amount()
+            } else {
+                for i in 0..<16 {
+                    m[i] = parts[i].amount()
+                }
+            }
+        }
+        _ => {}
+    }
+    return m
+}
+
+fn (t: mut StyleTables)->matrix_call(m: Matrix) Value {
+    var parts = List<Value>.new()
+    if is_flat_matrix(m) {
+        for i in [_]usize([0, 1, 4, 5, 12, 13]) {
+            parts->push(Value.Number{ v: m[i] })
+        }
+        return t->call(KW_MATRIX, parts)
+    }
+    return t->deep_matrix_call(m)
+}
+
+fn (t: mut StyleTables)->deep_matrix_call(m: Matrix) Value {
+    var parts = List<Value>.new()
+    for x in m {
+        parts->push(Value.Number{ v: x })
+    }
+    return t->call(KW_MATRIX3D, parts)
+}
+
+// ---- turns -----------------------------------------------------------------------------
+
+// About an axis, in degrees.
+struct Turn {
+    x: f64,
+    y: f64,
+    z: f64,
+    angle: f64,
+}
+
+fn (t: StyleTables).turn_of(call: Value) Turn {
+    let parts: List<Value> = t.items_of_call(call)
+    match call.call_name() {
+        KW_ROTATE, KW_ROTATEZ => return Turn{ x: 0.0, y: 0.0, z: 1.0, angle: parts[0].degrees_of() }
+        KW_ROTATEX => return Turn{ x: 1.0, y: 0.0, z: 0.0, angle: parts[0].degrees_of() }
+        KW_ROTATEY => return Turn{ x: 0.0, y: 1.0, z: 0.0, angle: parts[0].degrees_of() }
+        KW_ROTATE3D => {
+            return Turn{
+                x: parts[0].amount(),
+                y: parts[1].amount(),
+                z: parts[2].amount(),
+                angle: parts[3].degrees_of(),
+            }
+        }
+        _ => return Turn{ x: 0.0, y: 0.0, z: 1.0, angle: 0.0 }
+    }
+}
+
+fn (a: Turn).is_nothing() bool {
+    return a.angle == 0.0 || (a.x == 0.0 && a.y == 0.0 && a.z == 0.0)
+}
+
+fn (a: Turn).towards(b: Turn, how: Mix) Turn {
+    if a.is_nothing() {
+        return Turn{ x: b.x, y: b.y, z: b.z, angle: b.angle * how.y }
+    }
+    if b.is_nothing() {
+        return Turn{ x: a.x, y: a.y, z: a.z, angle: a.angle * how.x }
+    }
+    let one: f64 = a.x * a.x + a.y * a.y + a.z * a.z
+    let other: f64 = b.x * b.x + b.y * b.y + b.z * b.z
+    let dot: f64 = a.x * b.x + a.y * b.y + a.z * b.z
+    if math::abs(1.0 - dot * dot / (one * other)) < 0.0001 {
+        // The same axis, which may point the other way.
+        var angle: f64 = b.angle
+        if dot < 0.0 {
+            angle = -angle
+        }
+        return Turn{ x: a.x, y: a.y, z: a.z, angle: how.of(a.angle, angle, 0.0) }
+    }
+    return a.quaternion().towards(b.quaternion(), how).turn()
+}
+
+// With an axis of the length 1.
+fn (a: Turn).unit() Turn {
+    let length: f64 = math::sqrt(a.x * a.x + a.y * a.y + a.z * a.z)
+    return Turn{ x: a.x / length, y: a.y / length, z: a.z / length, angle: a.angle }
+}
+
+fn (t: mut StyleTables)->turn_call(turn: Turn) Value {
+    let length: f64 = math::sqrt(turn.x * turn.x + turn.y * turn.y + turn.z * turn.z)
+    return t->call(
+        KW_ROTATE3D,
+        [
+            Value.Number{ v: turn.x / length },
+            Value.Number{ v: turn.y / length },
+            Value.Number{ v: turn.z / length },
+            Value.Dimension{ v: turn.angle, unit: U_DEG },
+        ],
+    )
+}
+
+struct Quaternion {
+    x: f64,
+    y: f64,
+    z: f64,
+    w: f64,
+}
+
+fn (a: Turn).quaternion() Quaternion {
+    let length: f64 = math::sqrt(a.x * a.x + a.y * a.y + a.z * a.z)
+    let half: f64 = a.angle * math::PI / 360.0
+    let sine: f64 = math::sin(half) / length
+    return Quaternion{ x: a.x * sine, y: a.y * sine, z: a.z * sine, w: math::cos(half) }
+}
+
+// A whole turn about another axis leaves less than this of it.
+fn without_noise(x: f64) f64 {
+    if math::abs(x) < 0.000000000001 {
+        return 0.0
+    }
+    return x
+}
+
+fn (a: Quaternion).turn() Turn {
+    let half: f64 = math::acos(bounded(a.w, -1.0, 1.0))
+    let sine: f64 = math::sqrt(larger(1.0 - a.w * a.w, 0.0))
+    if sine < 0.00001 {
+        return Turn{ x: 0.0, y: 0.0, z: 1.0, angle: 0.0 }
+    }
+    return Turn{
+        x: without_noise(a.x / sine),
+        y: without_noise(a.y / sine),
+        z: without_noise(a.z / sine),
+        angle: half * 360.0 / math::PI,
+    }
+}
+
+// The turn `b`, then `a`.
+fn (a: Quaternion).then(b: Quaternion) Quaternion {
+    return Quaternion{
+        x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+        y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+        z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+        w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
+    }
+}
+
+// The shortest way from one turn to another.
+fn (a: Quaternion).towards(b: Quaternion, how: Mix) Quaternion {
+    if how == SUM {
+        return a.then(b)
+    }
+    let from: Quaternion
+    var cosine: f64 = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w
+    if cosine < 0.0 {
+        from = Quaternion{ x: -a.x, y: -a.y, z: -a.z, w: -a.w }
+        cosine = -cosine
+    } else {
+        from = a
+    }
+    if cosine > 1.0 {
+        cosine = 1.0
+    }
+    let sine: f64 = math::sqrt(1.0 - cosine * cosine)
+    let p: f64
+    let q: f64
+    if sine >= 0.00001 {
+        let half: f64 = math::acos(cosine)
+        p = math::sin(how.x * half) / sine
+        q = math::sin(how.y * half) / sine
+    } else {
+        p = how.x
+        q = how.y
+    }
+    return Quaternion{
+        x: from.x * p + b.x * q,
+        y: from.y * p + b.y * q,
+        z: from.z * p + b.z * q,
+        w: from.w * p + b.w * q,
+    }
+}
+
+// ---- matrices taken apart --------------------------------------------------------------
+
+struct Parts {
+    move: [3]f64,
+    scale: [3]f64,
+    // x by y, x by z, y by z
+    slant: [3]f64,
+    depth: [4]f64,
+    turn: Quaternion,
+}
+
+fn matrix_between(a: Matrix, b: Matrix, how: Mix) ?Matrix {
+    let from: ?Parts = taken_apart(a)
+    if from == null {
+        return null
+    }
+    let to: ?Parts = taken_apart(b)
+    if to == null {
+        return null
+    }
+    var out: Parts = from
+    for i in 0..<3 {
+        out.move[i] = how.of(from.move[i], to.move[i], 0.0)
+        out.scale[i] = how.of(from.scale[i], to.scale[i], 1.0)
+        out.slant[i] = how.of(from.slant[i], to.slant[i], 0.0)
+    }
+    for i in 0..<4 {
+        out.depth[i] = how.of(from.depth[i], to.depth[i], f64(u32(i == 3)))
+    }
+    out.turn = from.turn.towards(to.turn, how)
+    return out.together()
+}
+
+fn taken_apart(m: Matrix) ?Parts {
+    if is_flat_matrix(m) {
+        return taken_apart_flat(m)
+    }
+    if m[15] == 0.0 {
+        return null
+    }
+    var column: [4][4]f64 = [
+        [0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0],
+    ]
+    for i in 0..<4 {
+        for j in 0..<4 {
+            column[i][j] = m[i * 4 + j] / m[15]
+        }
+    }
+    let depth: [4]f64 = [column[0][3], column[1][3], column[2][3], 1.0]
+    column[0][3] = 0.0
+    column[1][3] = 0.0
+    column[2][3] = 0.0
+    column[3][3] = 1.0
+    var flat: Matrix = IDENTITY
+    for i in 0..<4 {
+        for j in 0..<4 {
+            flat[i * 4 + j] = column[i][j]
+        }
+    }
+    let inverse: ?Matrix = inverse_matrix(flat)
+    if inverse == null {
+        return null
+    }
+    var out = Parts{
+        move: [column[3][0], column[3][1], column[3][2]],
+        scale: [1.0, 1.0, 1.0],
+        slant: [0.0, 0.0, 0.0],
+        depth: [0.0, 0.0, 0.0, 1.0],
+        turn: Quaternion{ x: 0.0, y: 0.0, z: 0.0, w: 1.0 },
+    }
+    if depth[0] != 0.0 || depth[1] != 0.0 || depth[2] != 0.0 {
+        for i in 0..<4 {
+            var sum: f64 = 0.0
+            for j in 0..<4 {
+                sum += depth[j] * inverse[i * 4 + j]
+            }
+            out.depth[i] = sum
+        }
+    }
+    var x: [3]f64 = [column[0][0], column[0][1], column[0][2]]
+    var y: [3]f64 = [column[1][0], column[1][1], column[1][2]]
+    var z: [3]f64 = [column[2][0], column[2][1], column[2][2]]
+    out.scale[0] = length_of_vector(x)
+    x = less(x, x, 0.0, out.scale[0])
+    let xy: f64 = dot_product(x, y)
+    y = less(y, x, xy, 1.0)
+    out.scale[1] = length_of_vector(y)
+    y = less(y, x, 0.0, out.scale[1])
+    let xz: f64 = dot_product(x, z)
+    z = less(z, x, xz, 1.0)
+    let yz: f64 = dot_product(y, z)
+    z = less(z, y, yz, 1.0)
+    out.scale[2] = length_of_vector(z)
+    z = less(z, x, 0.0, out.scale[2])
+    out.slant[0] = divided(xy, out.scale[1])
+    out.slant[1] = divided(xz, out.scale[2])
+    out.slant[2] = divided(yz, out.scale[2])
+    let cross: [3]f64 = [
+        y[1] * z[2] - y[2] * z[1],
+        y[2] * z[0] - y[0] * z[2],
+        y[0] * z[1] - y[1] * z[0],
+    ]
+    if dot_product(x, cross) < 0.0 {
+        // Mirrored
+        for i in 0..<3 {
+            out.scale[i] = -out.scale[i]
+            x[i] = -x[i]
+            y[i] = -y[i]
+            z[i] = -z[i]
+        }
+    }
+    let trace: f64 = x[0] + y[1] + z[2]
+    if trace > 0.0 {
+        let r: f64 = math::sqrt(1.0 + trace)
+        let s: f64 = 0.5 / r
+        out.turn = Quaternion{
+            x: (y[2] - z[1]) * s,
+            y: (z[0] - x[2]) * s,
+            z: (x[1] - y[0]) * s,
+            w: 0.5 * r,
+        }
+    } else if x[0] > y[1] && x[0] > z[2] {
+        let r: f64 = math::sqrt(1.0 + x[0] - y[1] - z[2])
+        let s: f64 = 0.5 / r
+        out.turn = Quaternion{
+            x: 0.5 * r,
+            y: (y[0] + x[1]) * s,
+            z: (z[0] + x[2]) * s,
+            w: (y[2] - z[1]) * s,
+        }
+    } else if y[1] > z[2] {
+        let r: f64 = math::sqrt(1.0 - x[0] + y[1] - z[2])
+        let s: f64 = 0.5 / r
+        out.turn = Quaternion{
+            x: (y[0] + x[1]) * s,
+            y: 0.5 * r,
+            z: (z[1] + y[2]) * s,
+            w: (z[0] - x[2]) * s,
+        }
+    } else {
+        let r: f64 = math::sqrt(1.0 - x[0] - y[1] + z[2])
+        let s: f64 = 0.5 / r
+        out.turn = Quaternion{
+            x: (z[0] + x[2]) * s,
+            y: (z[1] + y[2]) * s,
+            z: 0.5 * r,
+            w: (x[1] - y[0]) * s,
+        }
+    }
+    return out
+}
+
+fn taken_apart_flat(m: Matrix) ?Parts {
+    var m11: f64 = m[0]
+    var m12: f64 = m[1]
+    var m21: f64 = m[4]
+    var m22: f64 = m[5]
+    let size: f64 = m11 * m22 - m12 * m21
+    if size == 0.0 {
+        return null
+    }
+    var across: f64 = 1.0
+    var down: f64 = 1.0
+    if size < 0.0 {
+        if m11 < m22 {
+            across = -1.0
+        } else {
+            down = -1.0
+        }
+    }
+    across *= math::sqrt(m11 * m11 + m12 * m12)
+    m11 /= across
+    m12 /= across
+    let slant: f64 = m11 * m21 + m12 * m22
+    m21 -= m11 * slant
+    m22 -= m12 * slant
+    down *= math::sqrt(m21 * m21 + m22 * m22)
+    let half: f64 = math::atan2(m12, m11) / 2.0
+    return Parts{
+        move: [m[12], m[13], 0.0],
+        scale: [across, down, 1.0],
+        slant: [slant / down, 0.0, 0.0],
+        depth: [0.0, 0.0, 0.0, 1.0],
+        turn: Quaternion{ x: 0.0, y: 0.0, z: math::sin(half), w: math::cos(half) },
+    }
+}
+
+fn length_of_vector(v: [3]f64) f64 {
+    return math::sqrt(dot_product(v, v))
+}
+
+fn dot_product(a: [3]f64, b: [3]f64) f64 {
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+// `(a - b × times) / size`, not divided by nothing.
+fn less(a: [3]f64, b: [3]f64, times: f64, size: f64) [3]f64 {
+    var out: [3]f64 = a
+    for i in 0..<3 {
+        out[i] = a[i] - b[i] * times
+        if size != 0.0 {
+            out[i] /= size
+        }
+    }
+    return out
+}
+
+fn divided(a: f64, b: f64) f64 {
+    if b == 0.0 {
+        return a
+    }
+    return a / b
+}
+
+fn (p: Parts).together() Matrix {
+    var m: Matrix = IDENTITY
+    for i in 0..<4 {
+        m[i * 4 + 3] = p.depth[i]
+    }
+    var one: Matrix = IDENTITY
+    for i in 0..<3 {
+        one[12 + i] = p.move[i]
+    }
+    m = matrix_product(m, one)
+    let q: Quaternion = p.turn
+    one = IDENTITY
+    one[0] = 1.0 - 2.0 * (q.y * q.y + q.z * q.z)
+    one[1] = 2.0 * (q.x * q.y + q.z * q.w)
+    one[2] = 2.0 * (q.x * q.z - q.y * q.w)
+    one[4] = 2.0 * (q.x * q.y - q.z * q.w)
+    one[5] = 1.0 - 2.0 * (q.x * q.x + q.z * q.z)
+    one[6] = 2.0 * (q.y * q.z + q.x * q.w)
+    one[8] = 2.0 * (q.x * q.z + q.y * q.w)
+    one[9] = 2.0 * (q.y * q.z - q.x * q.w)
+    one[10] = 1.0 - 2.0 * (q.x * q.x + q.y * q.y)
+    m = matrix_product(m, one)
+    one = IDENTITY
+    one[9] = p.slant[2]
+    m = matrix_product(m, one)
+    one = IDENTITY
+    one[8] = p.slant[1]
+    m = matrix_product(m, one)
+    one = IDENTITY
+    one[4] = p.slant[0]
+    m = matrix_product(m, one)
+    one = IDENTITY
+    for i in 0..<3 {
+        one[i * 5] = p.scale[i]
+    }
+    return matrix_product(m, one)
+}
+
+// Null for a matrix that flattens.
+pub fn inverse_matrix(m: Matrix) ?Matrix {
+    var a: Matrix = m
+    var out: Matrix = IDENTITY
+    for i in 0..<4 {
+        // The largest number of the column comes to the diagonal.
+        var best: usize = i
+        for j in (i + 1)..<4 {
+            if math::abs(a[i * 4 + j]) > math::abs(a[i * 4 + best]) {
+                best = j
+            }
+        }
+        let pivot: f64 = a[i * 4 + best]
+        if pivot == 0.0 {
+            return null
+        }
+        for k in 0..<4 {
+            let x: f64 = a[k * 4 + best]
+            a[k * 4 + best] = a[k * 4 + i]
+            a[k * 4 + i] = x / pivot
+            let y: f64 = out[k * 4 + best]
+            out[k * 4 + best] = out[k * 4 + i]
+            out[k * 4 + i] = y / pivot
+        }
+        for j in 0..<4 {
+            if j == i {
+                continue
+            }
+            let times: f64 = a[i * 4 + j]
+            if times != 0.0 {
+                for k in 0..<4 {
+                    a[k * 4 + j] -= times * a[k * 4 + i]
+                    out[k * 4 + j] -= times * out[k * 4 + i]
+                }
+            }
+        }
+    }
+    return out
+}
+
+// ---- `translate`, `rotate` and `scale` -------------------------------------------------
+
+fn (t: StyleTables).three_moves(v: Value) List<Value> {
+    var out: List<Value> = List<Value>.from([px(0.0), px(0.0), px(0.0)])
+    if !v.is_keyword(KW_NONE) {
+        for i, part in t.items_of(v) {
+            out[i] = part
+        }
+    }
+    return out
+}
+
+fn (t: mut StyleTables)->shortest_move(given: List<Value>) Value {
+    var out: List<Value> = given.clone()
+    if out[2] == px(0.0) {
+        out->pop()
+        if out[1] == px(0.0) {
+            out->pop()
+        }
+    }
+    return t->spaced(out)
+}
+
+fn (t: StyleTables).three_scales(v: Value) [3]f64 {
+    if v.is_keyword(KW_NONE) {
+        return [1.0, 1.0, 1.0]
+    }
+    let parts: List<Value> = t.items_of(v)
+    let x: f64 = parts[0].share_of()
+    if parts.len() == 1 {
+        return [x, x, 1.0]
+    }
+    if parts.len() == 2 {
+        return [x, parts[1].share_of(), 1.0]
+    }
+    return [x, parts[1].share_of(), parts[2].share_of()]
+}
+
+fn (t: mut StyleTables)->shortest_scale(scales: [3]f64) Value {
+    var out: List<Value> = List<Value>.from([Value.Number{ v: scales[0] }])
+    if scales[2] != 1.0 || scales[1] != scales[0] {
+        out->push(Value.Number{ v: scales[1] })
+    }
+    if scales[2] != 1.0 {
+        out->push(Value.Number{ v: scales[2] })
+    }
+    return t->spaced(out)
+}
+
+fn (t: StyleTables).turn_in(v: Value) Turn {
+    if v.is_keyword(KW_NONE) {
+        return Turn{ x: 0.0, y: 0.0, z: 1.0, angle: 0.0 }
+    }
+    let parts: List<Value> = t.items_of(v)
+    let angle: f64 = parts[parts.len() - 1].degrees_of()
+    if parts.len() == 1 {
+        return Turn{ x: 0.0, y: 0.0, z: 1.0, angle: angle }
+    }
+    if parts.len() == 2 {
+        return Turn{
+            x: f64(u32(parts[0].is_keyword(KW_X))),
+            y: f64(u32(parts[0].is_keyword(KW_Y))),
+            z: f64(u32(parts[0].is_keyword(KW_Z))),
+            angle: angle,
+        }
+    }
+    return Turn{ x: parts[0].amount(), y: parts[1].amount(), z: parts[2].amount(), angle: angle }
+}
+
+fn (t: mut StyleTables)->rotations_between(a: Value, b: Value, how: Mix) Value {
+    let turn: Turn = t.turn_in(a).towards(t.turn_in(b), how).unit()
+    let angle = Value.Dimension{ v: turn.angle, unit: U_DEG }
+    if turn.x == 0.0 && turn.y == 0.0 {
+        return angle
+    }
+    if turn.x == 1.0 && turn.y == 0.0 && turn.z == 0.0 {
+        return t->spaced([word(KW_X), angle])
+    }
+    if turn.x == 0.0 && turn.y == 1.0 && turn.z == 0.0 {
+        return t->spaced([word(KW_Y), angle])
+    }
+    return t->spaced([
+        Value.Number{ v: turn.x },
+        Value.Number{ v: turn.y },
+        Value.Number{ v: turn.z },
+        angle,
+    ])
+}

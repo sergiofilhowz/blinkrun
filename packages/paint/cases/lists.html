@@ -1,0 +1,27 @@
+<!DOCTYPE html><!-- shot {"width": 700, "height": 420} -->
+<meta charset="utf-8">
+<style>
+body{margin:10px;font:16px Arial}
+.row{display:flex;gap:16px;align-items:flex-start}
+ul,ol{margin:0 0 8px;width:140px}
+</style>
+<div class="row">
+<ul><li>Disc</li><li style="list-style-type:circle">Circle</li><li style="list-style-type:square">Square</li></ul>
+<ol><li>One</li><li>Two</li><li value="10">Ten</li></ol>
+<ol type="a"><li>Alpha</li><li>Beta</li></ol>
+<ol style="list-style-type:upper-roman"><li>Roman</li><li>Two</li><li>Three</li></ol>
+</div>
+<div class="row">
+<ul style="list-style-position:inside"><li>Disc</li><li style="list-style-type:circle">Circle</li><li style="list-style-type:square">Square</li></ul>
+<ul style="font-size:24px"><li>Disc</li><li style="list-style-type:circle">Circle</li><li style="list-style-type:square">Square</li></ul>
+<ul style="font-size:12px;color:#c00"><li>Disc</li><li style="list-style-type:circle">Circle</li><li style="list-style-type:square">Square</li></ul>
+<ul class="m"><li>Colour</li><li style="list-style-type:'- '">Text</li><li style="list-style-type:'→ '">Arrow</li></ul>
+</div>
+<style>.m li::marker{color:#080;font-size:20px}</style>
+<div class="row">
+<ul dir="rtl"><li>Right</li><li style="list-style-type:circle">Circle</li><li style="list-style-type:square">Square</li></ul>
+<ul dir="rtl" style="list-style-position:inside"><li>Right</li><li style="list-style-type:circle">Circle</li></ul>
+<ul><li style="font-size:11px">Eleven</li><li style="font-size:13px">Thirteen</li><li style="font-size:14px">Fourteen</li><li style="font-size:18px">Eighteen</li><li style="font-size:32px">Big</li></ul>
+<details open><summary>Open</summary>shown</details><details><summary>Closed</summary>hidden</details>
+</div>
+<div style="position:absolute;left:400px;top:360px;width:120px"><details dir="rtl"><summary>Closed</summary>hidden</details><details open dir="rtl"><summary>Closed</summary>hidden</details></div>

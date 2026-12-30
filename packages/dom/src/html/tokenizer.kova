@@ -1,0 +1,984 @@
+import dom
+import std
+import std::ascii
+import std::utf8
+
+// The tokenizer of the HTML standard. It reads a token at a time from the text it has; when that
+// may not be the whole token and more may come, it goes back to the token's start and waits.
+
+pub enum ContentMode implements std::Equality {
+    Data,
+    // `title` and `textarea`: character references count, tags don't.
+    Rcdata,
+    // `style`, `xmp`, `iframe`, …
+    Rawtext,
+    ScriptData,
+    Plaintext,
+    Cdata,
+}
+
+pub enum TokenKind implements std::Equality {
+    // The text ran out and more may come.
+    Wait,
+    Text,
+    StartTag,
+    EndTag,
+    Comment,
+    Doctype,
+    End,
+}
+
+pub struct Tokenizer {
+    // What is left to read starts at `at`. Line ends are `\n` already.
+    text: String,
+    at: usize,
+    // Whether the last text ended in `\r`, so that a `\n` that follows is part of it.
+    after_return: bool,
+    // No more text will come.
+    closed: bool,
+    pub mode: ContentMode,
+    // The name of the last start tag, which its end tag must repeat to end raw text.
+    pub last_start: Atom,
+    // Whether `<![CDATA[` starts a section: the current node is foreign.
+    pub allow_cdata: bool,
+    // Inside a script: 0 plain, 1 after `<!--`, 2 in a `<script` within that.
+    escape: u8,
+
+    // The token
+    pub name: Atom,
+    pub attributes: List<dom::Attribute>,
+    pub self_closing: bool,
+    // The text, the comment, or the doctype's name.
+    pub data: String,
+    pub has_name: bool,
+    pub public_id: String,
+    pub has_public: bool,
+    pub system_id: String,
+    pub has_system: bool,
+    pub force_quirks: bool,
+}
+
+pub type Atom = dom::Atom
+
+pub fn Tokenizer.new() Tokenizer {
+    return Tokenizer{
+        text: "",
+        at: 0,
+        after_return: false,
+        closed: false,
+        mode: ContentMode.Data,
+        last_start: 0,
+        allow_cdata: false,
+        escape: 0,
+        name: 0,
+        attributes: List<dom::Attribute>.new(),
+        self_closing: false,
+        data: "",
+        has_name: false,
+        public_id: "",
+        has_public: false,
+        system_id: "",
+        has_system: false,
+        force_quirks: false,
+    }
+}
+
+// Adds text at the end of the input.
+pub fn (t: mut Tokenizer)->write(text: String) {
+    if t.at > 4_096 && t.at * 2 > t.text.len() {
+        let rest: String = t.text[t.at..].clone()
+        t.text = own rest
+        t.at = 0
+    }
+    var start: usize = 0
+    if t.after_return && text.len() > 0 {
+        t.after_return = false
+        if text[0] == '\n' {
+            start = 1
+        }
+    }
+    append_normalized(mut t.text, text[start..])
+    if text.get_last() == '\r' {
+        t.after_return = true
+    }
+}
+
+// Input that a script pushed aside.
+pub struct Rest {
+    text: String,
+    after_return: bool,
+    closed: bool,
+}
+
+// Takes away the text that isn't read yet, and leaves the input open.
+pub fn (t: mut Tokenizer)->take_rest() Rest {
+    let rest = Rest{ text: t.text[t.at..].clone(), after_return: t.after_return, closed: t.closed }
+    t.text->keep_first(t.at)
+    t.after_return = false
+    t.closed = false
+    return rest
+}
+
+// Puts it back behind what was written since.
+pub fn (t: mut Tokenizer)->give_rest(rest: Rest) {
+    t.text->append(rest.text)
+    t.after_return = rest.after_return
+    t.closed = rest.closed
+}
+
+// Puts text where the parser stands, as `document.write` of a running script does.
+pub fn (t: mut Tokenizer)->insert(text: String) {
+    var joined = ""
+    append_normalized(mut joined, text)
+    joined->append(t.text[t.at..])
+    t.text = own joined
+    t.at = 0
+}
+
+// How much text waits to be read.
+pub fn (t: Tokenizer).remaining() usize {
+    return t.text.len() - t.at
+}
+
+pub fn (t: mut Tokenizer)->close() {
+    t.closed = true
+}
+
+fn append_normalized(out: mut String, text: String) {
+    if text.len() == 0 {
+        return
+    }
+    if !text.contains("\r") {
+        out->append(text)
+        return
+    }
+    out->reserve(text.len())
+    var start: usize = 0
+    for i, b in text.bytes() {
+        if b == '\r' {
+            out->append(text[start..<i])
+            out->append("\n")
+            start = i + 1
+        } else if b == '\n' && i > 0 && text[i - 1] == '\r' {
+            start = i + 1
+        }
+    }
+    out->append(text[start..])
+}
+
+fn (t: Tokenizer).peek(at: usize) u8 {
+    return t.text.get(at) ?? 0
+}
+
+// Whether the text at `at` starts with `part` (lowercase) in any case.
+fn (t: Tokenizer).matches(at: usize, part: String) bool {
+    if at + part.len() > t.text.len() {
+        return false
+    }
+    return ascii::equal_ignore_case(t.text[at..<(at + part.len())], part)
+}
+
+// Whether what is left from `at` is shorter than `part` and may still become it.
+fn (t: Tokenizer).may_become(at: usize, part: String) bool {
+    let left: usize = t.text.len() - at
+    return !t.closed && left < part.len() && ascii::equal_ignore_case(t.text[at..], part[..<left])
+}
+
+pub fn (t: mut Tokenizer)->next(atoms: mut dom::Atoms) TokenKind {
+    t.data->clear()
+    if t.at >= t.text.len() {
+        if t.closed {
+            return TokenKind.End
+        }
+        return TokenKind.Wait
+    }
+    match t.mode {
+        ContentMode.Data => return t->read_data(mut atoms)
+        ContentMode.Rcdata, ContentMode.Rawtext => return t->read_raw(mut atoms)
+        ContentMode.ScriptData => return t->read_script(mut atoms)
+        ContentMode.Plaintext => {
+            append_replacing_nul(mut t.data, t.text[t.at..])
+            t.at = t.text.len()
+            return TokenKind.Text
+        }
+        ContentMode.Cdata => return t->read_cdata()
+    }
+}
+
+fn append_replacing_nul(out: mut String, text: String) {
+    if text.len() == 0 {
+        return
+    }
+    if !text.contains("\0") {
+        out->append(text)
+        return
+    }
+    var start: usize = 0
+    for i, b in text.bytes() {
+        if b == 0 {
+            out->append(text[start..<i])
+            out->append("\u{FFFD}")
+            start = i + 1
+        }
+    }
+    out->append(text[start..])
+}
+
+fn (t: mut Tokenizer)->read_data(atoms: mut dom::Atoms) TokenKind {
+    for {
+        var at: usize = t.at
+        let end: usize = t.text.len()
+        for at < end && t.text[at] != '<' && t.text[at] != '&' {
+            at += 1
+        }
+        t.data->append(t.text[t.at..<at])
+        t.at = at
+        if at == end {
+            break
+        }
+        if t.text[at] == '&' {
+            if !t->read_reference(false) {
+                break
+            }
+            continue
+        }
+        if t.data.len() > 0 {
+            return TokenKind.Text
+        }
+        let kind: ?TokenKind = t->read_markup(mut atoms)
+        if kind == null {
+            // A `<` that starts nothing.
+            t.data->append("<")
+            t.at += 1
+            continue
+        }
+        return kind
+    }
+    if t.data.len() > 0 {
+        return TokenKind.Text
+    }
+    if t.closed {
+        return TokenKind.End
+    }
+    return TokenKind.Wait
+}
+
+// What starts at a `<`; null when it is text.
+fn (t: mut Tokenizer)->read_markup(atoms: mut dom::Atoms) ?TokenKind {
+    let start: usize = t.at
+    if start + 1 >= t.text.len() {
+        if t.closed {
+            return null
+        }
+        return TokenKind.Wait
+    }
+    let b: u8 = t.text[start + 1]
+    if ascii::is_letter(b) {
+        return t->read_tag(mut atoms, start + 1, false)
+    }
+    if b == '/' {
+        if start + 2 >= t.text.len() {
+            if t.closed {
+                return null
+            }
+            return TokenKind.Wait
+        }
+        let c: u8 = t.text[start + 2]
+        if ascii::is_letter(c) {
+            return t->read_tag(mut atoms, start + 2, true)
+        }
+        if c == '>' {
+            t.at = start + 3
+            return t->next(mut atoms)
+        }
+        return t->read_bogus(start + 2)
+    }
+    if b == '?' {
+        return t->read_bogus(start + 1)
+    }
+    if b != '!' {
+        return null
+    }
+    if t.matches(start + 2, "--") {
+        return t->read_comment(start + 4)
+    }
+    if t.matches(start + 2, "doctype") {
+        return t->read_doctype(mut atoms, start + 9)
+    }
+    if t.allow_cdata && t.text[(start + 2)..].starts_with("[CDATA[") {
+        t.at = start + 9
+        t.mode = ContentMode.Cdata
+        return t->next(mut atoms)
+    }
+    let maybe_cdata: bool = t.allow_cdata && t.may_become(start + 2, "[CDATA[")
+    if maybe_cdata || t.may_become(start + 2, "--") || t.may_become(start + 2, "doctype") {
+        return TokenKind.Wait
+    }
+    return t->read_bogus(start + 2)
+}
+
+fn (t: mut Tokenizer)->read_bogus(from: usize) TokenKind {
+    let close: ?usize = t.text[from..].index_of(">")
+    if close == null {
+        if !t.closed {
+            return TokenKind.Wait
+        }
+        append_replacing_nul(mut t.data, t.text[from..])
+        t.at = t.text.len()
+        return TokenKind.Comment
+    }
+    append_replacing_nul(mut t.data, t.text[from..<(from + close)])
+    t.at = from + close + 1
+    return TokenKind.Comment
+}
+
+fn (t: mut Tokenizer)->read_comment(from: usize) TokenKind {
+    // `<!-->` and `<!--->`
+    if t.peek(from) == '>' {
+        t.at = from + 1
+        return TokenKind.Comment
+    }
+    if t.peek(from) == '-' && t.peek(from + 1) == '>' {
+        t.at = from + 2
+        return TokenKind.Comment
+    }
+    var at: usize = from
+    for at < t.text.len() {
+        let dashes: ?usize = t.text[at..].index_of("--")
+        if dashes == null {
+            break
+        }
+        let place: usize = at + dashes
+        if t.peek(place + 2) == '>' {
+            append_replacing_nul(mut t.data, t.text[from..<place])
+            t.at = place + 3
+            return TokenKind.Comment
+        }
+        if t.peek(place + 2) == '!' && t.peek(place + 3) == '>' {
+            append_replacing_nul(mut t.data, t.text[from..<place])
+            t.at = place + 4
+            return TokenKind.Comment
+        }
+        at = place + 1
+    }
+    if !t.closed {
+        return TokenKind.Wait
+    }
+    var end: usize = t.text.len()
+    let rest: String = t.text[from..]
+    if rest.ends_with("--!") {
+        end -= 3
+    } else if rest.ends_with("--") {
+        end -= 2
+    } else if rest.ends_with("-") {
+        end -= 1
+    }
+    append_replacing_nul(mut t.data, t.text[from..<end])
+    t.at = t.text.len()
+    return TokenKind.Comment
+}
+
+fn (t: mut Tokenizer)->read_cdata() TokenKind {
+    let close: ?usize = t.text[t.at..].index_of("]]>")
+    if close != null {
+        t.data->append(t.text[t.at..<(t.at + close)])
+        t.at += close + 3
+        t.mode = ContentMode.Data
+        if t.data.len() == 0 {
+            // An empty section is no token; an empty text does no harm.
+            return TokenKind.Text
+        }
+        return TokenKind.Text
+    }
+    var end: usize = t.text.len()
+    if !t.closed {
+        if t.text.ends_with("]]") {
+            end -= 2
+        } else if t.text.ends_with("]") {
+            end -= 1
+        }
+        if end <= t.at {
+            return TokenKind.Wait
+        }
+    }
+    t.data->append(t.text[t.at..<end])
+    t.at = end
+    return TokenKind.Text
+}
+
+// A tag whose name starts at `from`.
+fn (t: mut Tokenizer)->read_tag(atoms: mut dom::Atoms, from: usize, closing: bool) TokenKind {
+    let end: usize = t.text.len()
+    var at: usize = from
+    for at < end && !ends_tag_name(t.text[at]) {
+        at += 1
+    }
+    if at == end {
+        return t->cut_short()
+    }
+    t.name = intern_lower(mut atoms, t.text[from..<at])
+    t.attributes->clear()
+    t.self_closing = false
+    for {
+        // Before an attribute's name
+        for at < end && dom::is_html_space(t.text[at]) {
+            at += 1
+        }
+        if at == end {
+            return t->cut_short()
+        }
+        if t.text[at] == '>' {
+            at += 1
+            break
+        }
+        if t.text[at] == '/' {
+            at += 1
+            if at < end && t.text[at] == '>' {
+                t.self_closing = true
+                at += 1
+                break
+            }
+            continue
+        }
+        let name_start: usize = at
+        // A `=` that starts a name is part of it.
+        at += 1
+        for at < end && t.text[at] != '=' && !ends_tag_name(t.text[at]) {
+            at += 1
+        }
+        let name_end: usize = at
+        for at < end && dom::is_html_space(t.text[at]) {
+            at += 1
+        }
+        if at == end {
+            return t->cut_short()
+        }
+        var value = ""
+        if t.text[at] == '=' {
+            at += 1
+            for at < end && dom::is_html_space(t.text[at]) {
+                at += 1
+            }
+            if at == end {
+                return t->cut_short()
+            }
+            let quote: u8 = t.text[at]
+            let value_start: usize
+            if quote == '"' || quote == '\'' {
+                at += 1
+                value_start = at
+                for at < end && t.text[at] != quote {
+                    at += 1
+                }
+                if at == end {
+                    return t->cut_short()
+                }
+                t.append_attribute_value(mut value, value_start, at)
+                at += 1
+            } else if quote != '>' {
+                value_start = at
+                for at < end && !dom::is_html_space(t.text[at]) && t.text[at] != '>' {
+                    at += 1
+                }
+                if at == end {
+                    return t->cut_short()
+                }
+                t.append_attribute_value(mut value, value_start, at)
+            }
+        }
+        let name: Atom = intern_lower(mut atoms, t.text[name_start..<name_end])
+        let known: ?usize = t.attributes.index_where(fn(a: dom::Attribute) bool {
+            return a.name == name
+        })
+        if known == null {
+            t.attributes->push(dom::Attribute{ name: name, value: own value, namespace: 0 })
+        }
+    }
+    t.at = at
+    if closing {
+        return TokenKind.EndTag
+    }
+    t.last_start = t.name
+    return TokenKind.StartTag
+}
+
+// A tag the text ends in: it is dropped when no more comes.
+fn (t: mut Tokenizer)->cut_short() TokenKind {
+    if !t.closed {
+        return TokenKind.Wait
+    }
+    t.at = t.text.len()
+    return TokenKind.End
+}
+
+fn intern_lower(atoms: mut dom::Atoms, name: String) Atom {
+    var plain: bool = true
+    for b in name.bytes() {
+        if (b >= 'A' && b <= 'Z') || b == 0 {
+            plain = false
+            break
+        }
+    }
+    if plain {
+        return atoms->intern(name)
+    }
+    let lower: String = ascii::lower(name)
+    if !lower.contains("\0") {
+        return atoms->intern(lower)
+    }
+    return atoms->intern(lower.replace_all("\0", "\u{FFFD}"))
+}
+
+fn (t: Tokenizer).append_attribute_value(out: mut String, from: usize, to: usize) {
+    let raw: String = t.text[from..<to]
+    if raw.len() == 0 {
+        return
+    }
+    if !raw.contains("&") {
+        append_replacing_nul(mut out, raw)
+        return
+    }
+    var at: usize = 0
+    for at < raw.len() {
+        if raw[at] != '&' {
+            let start: usize = at
+            for at < raw.len() && raw[at] != '&' {
+                at += 1
+            }
+            append_replacing_nul(mut out, raw[start..<at])
+            continue
+        }
+        let taken: usize = append_reference(mut out, raw[at..], true)
+        if taken == 0 {
+            out->append("&")
+            at += 1
+        } else {
+            at += taken
+        }
+    }
+}
+
+// Reads the reference at `at` into `data`; false when more text could change it.
+fn (t: mut Tokenizer)->read_reference(in_attribute: bool) bool {
+    if !t.closed {
+        // No name is longer than 32 bytes; a number ends at its first other character.
+        var at: usize = t.at + 1
+        if t.peek(at) == '#' {
+            at += 1
+        }
+        for at < t.text.len() && (ascii::is_letter(t.text[at]) || ascii::is_digit(t.text[at])) {
+            at += 1
+        }
+        if at == t.text.len() {
+            return false
+        }
+    }
+    let taken: usize = append_reference(mut t.data, t.text[t.at..], in_attribute)
+    if taken == 0 {
+        t.data->append("&")
+        t.at += 1
+    } else {
+        t.at += taken
+    }
+    return true
+}
+
+// Windows-1252's characters for the numbers 0x80 to 0x9F.
+const C1_REPLACEMENTS: [32]u32 = [
+    0x20AC,
+    0x81,
+    0x201A,
+    0x0192,
+    0x201E,
+    0x2026,
+    0x2020,
+    0x2021,
+    0x02C6,
+    0x2030,
+    0x0160,
+    0x2039,
+    0x0152,
+    0x8D,
+    0x017D,
+    0x8F,
+    0x90,
+    0x2018,
+    0x2019,
+    0x201C,
+    0x201D,
+    0x2022,
+    0x2013,
+    0x2014,
+    0x02DC,
+    0x2122,
+    0x0161,
+    0x203A,
+    0x0153,
+    0x9D,
+    0x017E,
+    0x0178,
+]
+
+// Adds the character a reference at the start of `text` stands for and returns the reference's
+// length, 0 when it is none.
+fn append_reference(out: mut String, text: String, in_attribute: bool) usize {
+    if text.get(1) == '#' {
+        return append_numeric(mut out, text)
+    }
+    // Narrow the sorted names byte by byte and keep the longest whole one.
+    var low: usize = 0
+    var high: usize = ENTITY_NAMES.len()
+    var best: ?usize = null
+    var best_length: usize = 0
+    var length: usize = 0
+    for length + 1 < text.len() && low < high {
+        let b: u8 = text[length + 1]
+        let place: usize = length
+        let from: usize = low
+        let past: usize = high
+        low = (
+            from
+            + ENTITY_NAMES[from..<past].binary_search(fn(name: String) bool {
+                return (name.get(place) ?? 0) >= b
+            })
+        )
+        high = (
+            from
+            + ENTITY_NAMES[from..<past].binary_search(fn(name: String) bool {
+                return (name.get(place) ?? 0) > b
+            })
+        )
+        length += 1
+        if low < high && ENTITY_NAMES[low].len() == length {
+            best = low
+            best_length = length
+        }
+    }
+    if best == null {
+        return 0
+    }
+    if in_attribute && text[best_length] != ';' {
+        let after: u8 = text.get(best_length + 1) ?? 0
+        if after == '=' || ascii::is_letter(after) || ascii::is_digit(after) {
+            return 0
+        }
+    }
+    out->append(ENTITY_TEXTS[best])
+    return best_length + 1
+}
+
+fn append_numeric(out: mut String, text: String) usize {
+    var at: usize = 2
+    let hex: bool = text.get(2) == 'x' || text.get(2) == 'X'
+    if hex {
+        at = 3
+    }
+    let first: usize = at
+    var code: u32 = 0
+    for at < text.len() {
+        let b: u8 = text[at]
+        let digit: u32
+        if ascii::is_digit(b) {
+            digit = u32(b - '0')
+        } else if hex && ascii::is_hex_digit(b) {
+            digit = u32((b | 0x20) - 'a') + 10
+        } else {
+            break
+        }
+        if code <= 0x10FFFF {
+            if hex {
+                code = code * 16 + digit
+            } else {
+                code = code * 10 + digit
+            }
+        }
+        at += 1
+    }
+    if at == first {
+        return 0
+    }
+    if text.get(at) == ';' {
+        at += 1
+    }
+    if code == 0 || code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF) {
+        code = 0xFFFD
+    } else if code >= 0x80 && code <= 0x9F {
+        code = C1_REPLACEMENTS[usize(code - 0x80)]
+    }
+    utf8::push(mut out, code)
+    return at
+}
+
+// ---- raw text ---------------------------------------------------------------------------
+
+// Whether an end tag for `last_start` begins at the `<` at `at`; null when it takes more text to
+// tell.
+fn (t: Tokenizer).at_end_tag(atoms: dom::Atoms, at: usize) ?bool {
+    let name: String = atoms.text(t.last_start)
+    if name.len() == 0 {
+        return false
+    }
+    if t.may_become(at + 1, "/") || (t.peek(at + 1) == '/' && t.may_become(at + 2, name)) {
+        return null
+    }
+    if t.peek(at + 1) != '/' || !t.matches(at + 2, name) {
+        return false
+    }
+    let after: usize = at + 2 + name.len()
+    if after >= t.text.len() {
+        if t.closed {
+            return false
+        }
+        return null
+    }
+    return ends_tag_name(t.text[after])
+}
+
+fn (t: mut Tokenizer)->read_raw(atoms: mut dom::Atoms) TokenKind {
+    let references: bool = t.mode == ContentMode.Rcdata
+    for {
+        var at: usize = t.at
+        let end: usize = t.text.len()
+        for at < end && t.text[at] != '<' && (!references || t.text[at] != '&') {
+            at += 1
+        }
+        append_replacing_nul(mut t.data, t.text[t.at..<at])
+        t.at = at
+        if at == end {
+            break
+        }
+        if t.text[at] == '&' {
+            if !t->read_reference(false) {
+                break
+            }
+            continue
+        }
+        let ends: ?bool = t.at_end_tag(atoms, at)
+        if ends == null {
+            break
+        }
+        if ends {
+            if t.data.len() > 0 {
+                return TokenKind.Text
+            }
+            return t->read_raw_end(mut atoms, at)
+        }
+        t.data->append("<")
+        t.at += 1
+    }
+    if t.data.len() > 0 {
+        return TokenKind.Text
+    }
+    if t.closed && t.at >= t.text.len() {
+        return TokenKind.End
+    }
+    return TokenKind.Wait
+}
+
+fn (t: mut Tokenizer)->read_raw_end(atoms: mut dom::Atoms, at: usize) TokenKind {
+    let kind: TokenKind = t->read_tag(mut atoms, at + 2, true)
+    if kind == TokenKind.EndTag {
+        t.mode = ContentMode.Data
+        t.escape = 0
+    }
+    return kind
+}
+
+fn (t: mut Tokenizer)->read_script(atoms: mut dom::Atoms) TokenKind {
+    for {
+        var at: usize = t.at
+        let end: usize = t.text.len()
+        for at < end && t.text[at] != '<' && (t.escape == 0 || t.text[at] != '-') {
+            at += 1
+        }
+        append_replacing_nul(mut t.data, t.text[t.at..<at])
+        t.at = at
+        if at == end {
+            break
+        }
+        if t.text[at] == '-' {
+            // `-->` ends the escape, with any number of dashes.
+            if t.may_become(at, "-->") {
+                break
+            }
+            if t.text[at..].starts_with("-->") {
+                t.data->append("-->")
+                t.at += 3
+                t.escape = 0
+            } else {
+                t.data->append("-")
+                t.at += 1
+            }
+            continue
+        }
+        if t.escape == 0 {
+            if t.may_become(at, "<!--") {
+                break
+            }
+            if t.text[at..].starts_with("<!--") {
+                // The dashes may be those of a `-->` at once.
+                t.data->append("<!")
+                t.at += 2
+                t.escape = 1
+                continue
+            }
+        }
+        if t.escape == 2 {
+            if t.may_become(at, "</script>") {
+                break
+            }
+            if t.matches(at, "</script") && t.ends_name(at + 8) {
+                t.data->append(t.text[at..<(at + 9)])
+                t.at += 9
+                t.escape = 1
+                continue
+            }
+            t.data->append("<")
+            t.at += 1
+            continue
+        }
+        let ends: ?bool = t.at_end_tag(atoms, at)
+        if ends == null {
+            break
+        }
+        if ends {
+            if t.data.len() > 0 {
+                return TokenKind.Text
+            }
+            return t->read_raw_end(mut atoms, at)
+        }
+        if t.escape == 1 {
+            if t.may_become(at, "<script>") {
+                break
+            }
+            if t.matches(at, "<script") && t.ends_name(at + 7) {
+                t.data->append(t.text[at..<(at + 8)])
+                t.at += 8
+                t.escape = 2
+                continue
+            }
+        }
+        t.data->append("<")
+        t.at += 1
+    }
+    if t.data.len() > 0 {
+        return TokenKind.Text
+    }
+    if t.closed && t.at >= t.text.len() {
+        return TokenKind.End
+    }
+    return TokenKind.Wait
+}
+
+fn (t: Tokenizer).ends_name(at: usize) bool {
+    if at >= t.text.len() {
+        return false
+    }
+    return ends_tag_name(t.text[at])
+}
+
+fn ends_tag_name(b: u8) bool {
+    return b == '/' || b == '>' || dom::is_html_space(b)
+}
+
+// ---- doctype -----------------------------------------------------------------------------
+
+fn (t: mut Tokenizer)->read_doctype(atoms: mut dom::Atoms, from: usize) TokenKind {
+    t.has_name = false
+    t.has_public = false
+    t.has_system = false
+    t.public_id->clear()
+    t.system_id->clear()
+    t.force_quirks = false
+    // A `>` ends it even between quotes.
+    let close: ?usize = t.text[from..].index_of(">")
+    if close == null && !t.closed {
+        return TokenKind.Wait
+    }
+    let end: usize
+    if close == null {
+        end = t.text.len()
+        t.at = end
+    } else {
+        end = from + close
+        t.at = end + 1
+    }
+    // The document is quirky when the text ends before the doctype is complete.
+    let cut: bool = close == null
+    var at: usize = t.skip_spaces(from, end)
+    if at == end {
+        t.force_quirks = true
+        return TokenKind.Doctype
+    }
+    let name_start: usize = at
+    for at < end && !dom::is_html_space(t.text[at]) {
+        at += 1
+    }
+    t.has_name = true
+    append_replacing_nul(mut t.data, ascii::lower(t.text[name_start..<at]))
+    t.name = atoms->intern(t.data)
+    at = t.skip_spaces(at, end)
+    if at == end {
+        t.force_quirks = cut
+        return TokenKind.Doctype
+    }
+    let is_public: bool = at + 6 <= end && t.matches(at, "public")
+    if !is_public && !(at + 6 <= end && t.matches(at, "system")) {
+        t.force_quirks = true
+        return TokenKind.Doctype
+    }
+    at += 6
+    if is_public {
+        let after: ?usize = t->read_quoted(at, end, true)
+        if after == null {
+            t.force_quirks = true
+            return TokenKind.Doctype
+        }
+        at = t.skip_spaces(after, end)
+        if at == end {
+            t.force_quirks = cut
+            return TokenKind.Doctype
+        }
+    }
+    let after: ?usize = t->read_quoted(at, end, false)
+    if after == null {
+        t.force_quirks = true
+    } else if cut && t.skip_spaces(after, end) == end {
+        t.force_quirks = true
+    }
+    return TokenKind.Doctype
+}
+
+fn (t: Tokenizer).skip_spaces(from: usize, end: usize) usize {
+    var at: usize = from
+    for at < end && dom::is_html_space(t.text[at]) {
+        at += 1
+    }
+    return at
+}
+
+// Reads a quoted public or system identifier and returns the place after it, null when it isn't one
+// or isn't closed.
+fn (t: mut Tokenizer)->read_quoted(from: usize, end: usize, is_public: bool) ?usize {
+    var at: usize = t.skip_spaces(from, end)
+    if at == end || (t.text[at] != '"' && t.text[at] != '\'') {
+        return null
+    }
+    let quote: u8 = t.text[at]
+    let start: usize = at + 1
+    at = start
+    for at < end && t.text[at] != quote {
+        at += 1
+    }
+    if is_public {
+        t.has_public = true
+        append_replacing_nul(mut t.public_id, t.text[start..<at])
+    } else {
+        t.has_system = true
+        append_replacing_nul(mut t.system_id, t.text[start..<at])
+    }
+    if at == end {
+        return null
+    }
+    return at + 1
+}

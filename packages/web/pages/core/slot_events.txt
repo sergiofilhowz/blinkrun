@@ -1,0 +1,68 @@
+first	s3truefalse[a] n3truefalse[b]
+leaves	s3truefalse[]
+renamed	n3truefalse[] s3truefalse[b]
+back_at_once	s3truefalse[b]
+order	s3truefalse[d,b,c]
+slot_goes	
+slot_comes	q3truefalse[d,b,c]
+slot_before	p3truefalse[d,b,c] q3truefalse[]
+slot_named	p3truefalse[] q3truefalse[d,b,c]
+slot_in_a_box_goes	q3truefalse[d,b,c]
+box_goes	
+gone_shows	0 
+box_with_two	n3truefalse[e] x3truefalse[d,b,c]
+box_with_two_goes	
+text	s3truefalse[one,two]
+text_data	
+normalize	s3truefalse[threetwo]
+comment	
+host_moves	
+host_goes	
+loose	s3truefalse[threetwo,four]
+fallback	s3truefalse[]
+fallback_leaves	s3truefalse[]
+fallback_hidden	s3truefalse[a] |
+markup	
+nested	inner deep 1 inner s 1 s3truefalse[a]
+nested_fallback	inner s 0 s3truefalse[]
+replaced	inner s 2 s3truefalse[r,q]
+inner_html	inner s 0 new3truefalse[r,q]
+manual_nothing	
+assign	s3truefalse[a,b]
+assign_same	
+assign_order	s3truefalse[b,a]
+assign_there_and_back	s3truefalse[b,a]
+assign_to_other	s3truefalse[b] u3truefalse[a,c]
+assign_other_first	u3truefalse[] s3truefalse[c]
+assign_not_child	s3truefalse[]
+assign_child_comes	s3truefalse[late]
+assign_child_goes	s3truefalse[]
+assign_loose_slot	
+loose_slot_comes	
+loose_slot_goes	
+loose_shows	0
+across	s3truefalse[] far3truefalse[]
+across_shows	far3truefalse[b]
+across_back	s3truefalse[]
+across_home	s3truefalse[b]
+across_has	has s(b) far() |
+across_taken	far3truefalse[b] has s() far(b) | s3truefalse[] has s(b) far() | s3truefalse[b]
+strangers	s3truefalse[a] | s3truefalse[a] | s3truefalse[a]
+loose_comes_again	has l(a) s() | has l(a) s() |
+loose_in_a_box	has l(a) | l3truefalse[a] has l() |
+manual_fallback	u3truefalse[] u3truefalse[]
+manual_host_turns	s3truefalse[a,b] | s3truefalse[a,b]
+manual_leaves_and_back	s3truefalse[a,b] has s(a,b) |
+manual_name	
+wrong_attr	TypeError: Failed to execute 'assign' on 'HTMLSlotElement': The provided value is not of type '(Element or Text)'.
+wrong_comment	TypeError: Failed to execute 'assign' on 'HTMLSlotElement': The provided value is not of type '(Element or Text)'.
+wrong_doc	TypeError: Failed to execute 'assign' on 'HTMLSlotElement': The provided value is not of type '(Element or Text)'.
+wrong_fragment	TypeError: Failed to execute 'assign' on 'HTMLSlotElement': The provided value is not of type '(Element or Text)'.
+wrong_text	TypeError: Failed to execute 'assign' on 'HTMLSlotElement': The provided value is not of type '(Element or Text)'.
+wrong_nothing	TypeError: Failed to execute 'assign' on 'HTMLSlotElement': The provided value is not of type '(Element or Text)'.
+wrong_cdata	s3truefalse[a]
+named_assign	s3truefalse[a]
+named_assign_alone	s3truefalse[a]
+turns	sync job1 records1 s3truefalse[a] job2
+in_listener	records1 s3truefalse[a,b] records1 s3truefalse[a,b,more] records1 s3truefalse[a,b,more,more]
+property	records1 on Event true false s3truefalse[a,b,more,more,c]

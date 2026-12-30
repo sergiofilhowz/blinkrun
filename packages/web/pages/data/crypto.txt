@@ -1,0 +1,160 @@
+1 crypto.getRandomValues(new Uint8Array(3)).length)	3
+2 crypto.getRandomValues(new Float32Array(3)))	THROWS DOM TypeMismatchError: Failed to execute 'getRandomValues' on 'Crypto': The provided ArrayBufferView is of type 'Float32', which is not an integer array type.
+3 crypto.getRandomValues(new DataView(new ArrayBuffer(3))))	THROWS DOM TypeMismatchError: Failed to execute 'getRandomValues' on 'Crypto': The provided ArrayBufferView is of type 'DataView', which is not an integer array type.
+4 crypto.getRandomValues(new Uint8Array(65537)))	THROWS DOM QuotaExceededError: Failed to execute 'getRandomValues' on 'Crypto': The ArrayBufferView's byte length (65537) exceeds the number of bytes of entropy available via this API (65536).
+5 crypto.getRandomValues())	THROWS TypeError: Failed to execute 'getRandomValues' on 'Crypto': 1 argument required, but only 0 present.
+6 crypto.getRandomValues(5))	THROWS TypeError: Failed to execute 'getRandomValues' on 'Crypto': parameter 1 is not of type 'ArrayBufferView'.
+7 crypto.getRandomValues(new ArrayBuffer(4)))	THROWS TypeError: Failed to execute 'getRandomValues' on 'Crypto': parameter 1 is not of type 'ArrayBufferView'.
+8 String(crypto)+String(crypto.subtle))	\"[object Crypto][object SubtleCrypto]\"
+9 await crypto.subtle.digest('SHA-256',new Uint8Array(0)).then(b=>b.byte	32
+10 await crypto.subtle.digest('foo',new Uint8Array(0)))	THROWS DOM NotSupportedError: Failed to execute 'digest' on 'SubtleCrypto': Algorithm: Unrecognized name
+11 await crypto.subtle.digest({},new Uint8Array(0)))	THROWS TypeError: Failed to execute 'digest' on 'SubtleCrypto': Algorithm: name: Missing or not a string
+12 await crypto.subtle.digest({name:5},new Uint8Array(0)))	THROWS DOM NotSupportedError: Failed to execute 'digest' on 'SubtleCrypto': Algorithm: Unrecognized name
+13 await crypto.subtle.digest('AES-GCM',new Uint8Array(0)))	THROWS DOM NotSupportedError: Failed to execute 'digest' on 'SubtleCrypto': AES-GCM: Unsupported operation: digest
+14 await crypto.subtle.digest('sha-1',new Uint8Array(0)).then(b=>b.byteLe	20
+15 await crypto.subtle.digest('SHA-256'))	THROWS TypeError: Failed to execute 'digest' on 'SubtleCrypto': 2 arguments required, but only 1 present.
+16 await crypto.subtle.digest('SHA-256','a'))	THROWS TypeError: Failed to execute 'digest' on 'SubtleCrypto': The provided value is not of type '(ArrayBuffer or ArrayBufferView)'.
+17 await crypto.subtle.digest(null,new Uint8Array(0)))	THROWS DOM NotSupportedError: Failed to execute 'digest' on 'SubtleCrypto': Algorithm: Unrecognized name
+18 {const k=await crypto.subtle.generateKey({name:'AES-GCM',length:256},t	[object Array][\"[object CryptoKey]\",\"secret\",true,\"{\\\"name\\\":\\\"AES-GCM\\\",\\\"length\\\":256}\",\"[\\\"encrypt\\\",\\\"decrypt\\\"]\",false,false,\"[\\\"alg\\\",\\\"ext\\\",\\\"k\\\",\\\"key_ops\\\",\\\"kty\\\"]\"]
+19 await crypto.subtle.generateKey({name:'AES-GCM',length:100},true,['enc	THROWS DOM OperationError: AES key length must be 128 or 256 bits
+20 await crypto.subtle.generateKey({name:'AES-GCM'},true,['encrypt','decr	THROWS TypeError: Failed to execute 'generateKey' on 'SubtleCrypto': AesKeyGenParams: length: Missing required property
+21 await crypto.subtle.generateKey({name:'AES-GCM',length:-1},true,['encr	THROWS TypeError: Failed to execute 'generateKey' on 'SubtleCrypto': AesKeyGenParams: length: Outside of numeric range
+22 await crypto.subtle.generateKey({name:'AES-GCM',length:'x'},true,['enc	THROWS TypeError: Failed to execute 'generateKey' on 'SubtleCrypto': AesKeyGenParams: length: Is not a number
+23 await crypto.subtle.generateKey({name:'AES-GCM',length:70000},true,['e	THROWS TypeError: Failed to execute 'generateKey' on 'SubtleCrypto': AesKeyGenParams: length: Outside of numeric range
+24 await crypto.subtle.generateKey({name:'AES-GCM',length:256},true,[]))	THROWS DOM SyntaxError: Usages cannot be empty when creating a key.
+25 await crypto.subtle.generateKey({name:'AES-GCM',length:256},true,['sig	THROWS DOM SyntaxError: Cannot create a key using the specified key usages.
+26 await crypto.subtle.generateKey({name:'AES-GCM',length:256},true,['foo	THROWS TypeError: Failed to execute 'generateKey' on 'SubtleCrypto': Invalid keyUsages argument
+27 await crypto.subtle.generateKey({name:'AES-GCM',length:256},true))	THROWS TypeError: Failed to execute 'generateKey' on 'SubtleCrypto': 3 arguments required, but only 2 present.
+28 await crypto.subtle.generateKey({name:'SHA-1'},true,['sign']))	THROWS DOM NotSupportedError: Failed to execute 'generateKey' on 'SubtleCrypto': SHA-1: Unsupported operation: generateKey
+29 {const k=await crypto.subtle.generateKey({name:'HMAC',hash:'SHA-256'},	[object Array][\"secret\",false,\"{\\\"name\\\":\\\"HMAC\\\",\\\"hash\\\":{\\\"name\\\":\\\"SHA-256\\\"},\\\"length\\\":512}\",\"[\\\"sign\\\",\\\"verify\\\"]\"]
+30 {const k=await crypto.subtle.generateKey({name:'HMAC',hash:'SHA-512',l	[object Array][\"{\\\"name\\\":\\\"HMAC\\\",\\\"hash\\\":{\\\"name\\\":\\\"SHA-512\\\"},\\\"length\\\":100}\",\"[\\\"sign\\\",\\\"verify\\\"]\",13]
+31 await crypto.subtle.generateKey({name:'HMAC',hash:'SHA-256',length:0},	THROWS DOM OperationError: HMAC key length must not be zero
+32 await crypto.subtle.generateKey({name:'HMAC'},true,['sign']))	THROWS TypeError: Failed to execute 'generateKey' on 'SubtleCrypto': HmacKeyGenParams: hash: Missing or not an AlgorithmIdentifier
+33 await crypto.subtle.generateKey({name:'HMAC',hash:'foo'},true,['sign']	THROWS DOM NotSupportedError: Failed to execute 'generateKey' on 'SubtleCrypto': HmacKeyGenParams: hash: Algorithm: Unrecognized name
+34 {const k=await crypto.subtle.generateKey({name:'HMAC',hash:'SHA-256'},	THROWS DOM InvalidAccessError: Failed to execute 'exportKey' on 'SubtleCrypto': key is not extractable
+35 {const k=await crypto.subtle.generateKey({name:'HMAC',hash:'SHA-256'},	THROWS DOM NotSupportedError: Unsupported export key format for algorithm
+36 {const k=await crypto.subtle.generateKey({name:'HMAC',hash:'SHA-256'},	THROWS TypeError: Failed to execute 'exportKey' on 'SubtleCrypto': Invalid keyFormat argument
+37 {const k=await crypto.subtle.generateKey({name:'HMAC',hash:'SHA-256'},	THROWS DOM InvalidAccessError: key.usages does not permit this operation
+38 {const k=await crypto.subtle.generateKey({name:'HMAC',hash:'SHA-256'},	THROWS DOM NotSupportedError: Failed to execute 'sign' on 'SubtleCrypto': AES-GCM: Unsupported operation: sign
+39 {const k=await crypto.subtle.generateKey({name:'HMAC',hash:'SHA-256'},	THROWS DOM InvalidAccessError: key.algorithm does not match that of operation
+40 {const k=await crypto.subtle.generateKey({name:'AES-GCM',length:128},t	THROWS TypeError: Failed to execute 'encrypt' on 'SubtleCrypto': AeadParams: iv: Missing required property
+41 {const k=await crypto.subtle.generateKey({name:'AES-GCM',length:128},t	THROWS DOM OperationError: 
+42 {const k=await crypto.subtle.generateKey({name:'AES-GCM',length:128},t	THROWS DOM OperationError: The tag length is invalid: Must be 32, 64, 96, 104, 112, 120, or 128 bits
+43 {const k=await crypto.subtle.generateKey({name:'AES-GCM',length:128},t	THROWS TypeError: Failed to execute 'encrypt' on 'SubtleCrypto': AeadParams: iv: Not a BufferSource
+44 {const k=await crypto.subtle.generateKey({name:'AES-GCM',length:128},t	THROWS DOM OperationError: 
+45 {const k=await crypto.subtle.generateKey({name:'AES-GCM',length:128},t	THROWS DOM OperationError: The provided data is too small
+46 {const k=await crypto.subtle.generateKey({name:'AES-CBC',length:128},t	THROWS DOM OperationError: The \"iv\" has an unexpected length -- must be 16 bytes
+47 {const k=await crypto.subtle.generateKey({name:'AES-CBC',length:128},t	THROWS DOM OperationError: 
+48 {const k=await crypto.subtle.generateKey({name:'AES-CTR',length:128},t	THROWS DOM OperationError: The \"counter\" has an unexpected length -- must be 16 bytes
+49 {const k=await crypto.subtle.generateKey({name:'AES-CTR',length:128},t	THROWS DOM OperationError: The \"length\" member must be >= 1 and <= 128
+50 {const k=await crypto.subtle.generateKey({name:'AES-CTR',length:128},t	THROWS DOM DataError: The input is too large for the counter length.
+51 {const k=await crypto.subtle.generateKey({name:'AES-GCM',length:128},t	THROWS DOM InvalidAccessError: key.usages does not permit this operation
+52 await crypto.subtle.importKey('raw',new Uint8Array(5),'AES-GCM',true,[	THROWS DOM DataError: AES key data must be 128 or 256 bits
+53 await crypto.subtle.importKey('raw',new Uint8Array(16),'AES-GCM',true,	THROWS DOM SyntaxError: Cannot create a key using the specified key usages.
+54 await crypto.subtle.importKey('raw',new Uint8Array(16),'AES-GCM',true,	THROWS DOM SyntaxError: Usages cannot be empty when creating a key.
+55 await crypto.subtle.importKey('spki',new Uint8Array(16),'AES-GCM',true	THROWS DOM NotSupportedError: Unsupported import key format for algorithm
+56 await crypto.subtle.importKey('raw',{},'AES-GCM',true,['encrypt']))	THROWS TypeError: Failed to execute 'importKey' on 'SubtleCrypto': Key data must be a BufferSource for non-JWK formats
+57 await crypto.subtle.importKey('jwk',new Uint8Array(3),'AES-GCM',true,[	THROWS TypeError: Failed to execute 'importKey' on 'SubtleCrypto': Key data must be an object for JWK import
+58 await crypto.subtle.importKey('jwk',{},'AES-GCM',true,['encrypt']))	THROWS DOM DataError: The required JWK member \"kty\" was missing
+59 await crypto.subtle.importKey('jwk',{kty:'RSA'},'AES-GCM',true,['encry	THROWS DOM DataError: The JWK \"kty\" member was not \"oct\"
+60 await crypto.subtle.importKey('jwk',{kty:'oct'},'AES-GCM',true,['encry	THROWS DOM DataError: The required JWK member \"k\" was missing
+61 await crypto.subtle.importKey('jwk',{kty:'oct',k:'*'},'AES-GCM',true,[	THROWS DOM DataError: The JWK member \"k\" could not be base64url decoded or contained padding
+62 await crypto.subtle.importKey('jwk',{kty:'oct',k:'AAAAAAAAAAAAAAAAAAAA	THROWS DOM DataError: The JWK \"k\" member did not include the right length of key data for the given algorithm.
+63 await crypto.subtle.importKey('jwk',{kty:'oct',k:'AAAAAAAAAAAAAAAAAAAA	THROWS DOM DataError: The \"ext\" member of the JWK dictionary is inconsistent what that specified by the Web Crypto call
+64 await crypto.subtle.importKey('jwk',{kty:'oct',k:'AAAAAAAAAAAAAAAAAAAA	THROWS DOM DataError: The JWK \"use\" member was inconsistent with that specified by the Web Crypto call. The JWK usage must be a superset of those requested
+65 await crypto.subtle.importKey('jwk',{kty:'oct',k:'AAAAAAAAAAAAAAAAAAAA	THROWS DOM DataError: The JWK \"key_ops\" member was inconsistent with that specified by the Web Crypto call. The JWK usage must be a superset of those requested
+66 await crypto.subtle.importKey('raw',new Uint8Array(0),{name:'HMAC',has	THROWS DOM DataError: HMAC key data must not be empty
+67 {const k=await crypto.subtle.importKey('raw',new Uint8Array(5),{name:'	[object Array][\"{\\\"name\\\":\\\"HMAC\\\",\\\"hash\\\":{\\\"name\\\":\\\"SHA-1\\\"},\\\"length\\\":35}\",\"{\\\"alg\\\":\\\"HS1\\\",\\\"ext\\\":true,\\\"k\\\":\\\"AAAAAAA\\\",\\\"key_ops\\\":[\\\"sign\\\"],\\\"kty\\\":\\\"oct\\\"}\"]
+68 await crypto.subtle.importKey('raw',new Uint8Array(5),{name:'HMAC',has	THROWS DOM DataError: The optional HMAC key length must be shorter than the key data, and by no more than 7 bits.
+69 await crypto.subtle.importKey('raw',new Uint8Array(5),'PBKDF2',true,['	THROWS DOM SyntaxError: KDF keys must set extractable=false
+70 {const k=await crypto.subtle.importKey('raw',new Uint8Array(5),'PBKDF2	[object Array][\"{\\\"name\\\":\\\"PBKDF2\\\"}\",\"secret\",32]
+71 {const k=await crypto.subtle.importKey('raw',new Uint8Array(5),'PBKDF2	THROWS DOM OperationError: PBKDF2 requires iterations > 0
+72 {const k=await crypto.subtle.importKey('raw',new Uint8Array(5),'PBKDF2	THROWS DOM OperationError: Length for PBKDF2 key derivation must be a multiple of 8 bits.
+73 {const k=await crypto.subtle.importKey('raw',new Uint8Array(5),'PBKDF2	THROWS DOM OperationError: No length was specified for the PBKDF2 Derive Bits operation.
+74 {const k=await crypto.subtle.importKey('raw',new Uint8Array(5),'PBKDF2	THROWS DOM InvalidAccessError: key.usages does not permit this operation
+75 {const k=await crypto.subtle.importKey('raw',new Uint8Array(5),'HKDF',	[object Array][0]
+76 {const k=await crypto.subtle.importKey('raw',new Uint8Array(5),'HKDF',	THROWS DOM OperationError: The length provided for HKDF is too large.
+77 {const k=await crypto.subtle.importKey('raw',new Uint8Array(5),'HKDF',	\"{\\\"name\\\":\\\"HMAC\\\",\\\"hash\\\":{\\\"name\\\":\\\"SHA-256\\\"},\\\"length\\\":512}\"
+78 await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'foo'},true,[	THROWS DOM NotSupportedError: Failed to execute 'generateKey' on 'SubtleCrypto': EcKeyGenParams: Unrecognized namedCurve
+79 {const k=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-2	[object Array][\"[\\\"publicKey\\\",\\\"privateKey\\\"]\",true,false,\"[\\\"verify\\\"]\",\"[\\\"sign\\\"]\",\"{\\\"name\\\":\\\"ECDSA\\\",\\\"namedCurve\\\":\\\"P-256\\\"}\"]
+80 {const k=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-2	THROWS DOM InvalidAccessError: The key is not of the expected type
+81 {const k=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-2	THROWS DOM InvalidAccessError: The key is not of the expected type
+82 {const k=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-2	THROWS DOM InvalidAccessError: key.usages does not permit this operation
+83 await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true	THROWS DOM SyntaxError: Usages cannot be empty when creating a key.
+84 await crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'},true,	THROWS DOM SyntaxError: Cannot create a key using the specified key usages.
+85 {const a=await crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-25	THROWS DOM InvalidAccessError: The public parameter for ECDH key derivation is for a different named curve
+86 {const a=await crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-25	[object Array][32,17]
+87 {const a=await crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-25	THROWS DOM OperationError: Length specified for ECDH key derivation is too large. Maximum allowed is 256 bits
+88 {const a=await crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-25	THROWS DOM InvalidAccessError: The public parameter for ECDH key derivation is not a public EC key
+89 {const a=await crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-25	THROWS TypeError: Failed to execute 'deriveBits' on 'SubtleCrypto': EcdhKeyDeriveParams: public: Must be a CryptoKey
+90 await crypto.subtle.generateKey('Ed448',true,['sign','verify']))	THROWS DOM NotSupportedError: Failed to execute 'generateKey' on 'SubtleCrypto': Algorithm: Unrecognized name
+91 await crypto.subtle.generateKey({name:'RSA-PSS',modulusLength:100,publ	THROWS DOM OperationError: The modulus length must be a multiple of 8 bits and >= 256 and <= 8192
+92 await crypto.subtle.generateKey({name:'RSA-PSS',modulusLength:1024,pub	THROWS DOM OperationError: The \"publicExponent\" must be either 3 or 65537
+93 await crypto.subtle.generateKey({name:'RSA-PSS',modulusLength:1024,pub	THROWS TypeError: Failed to execute 'generateKey' on 'SubtleCrypto': RsaHashedKeyGenParams: publicExponent: Missing or not a Uint8Array
+94 {const k=await crypto.subtle.generateKey({name:'RSA-OAEP',modulusLengt	[object Array][\"{\\\"name\\\":\\\"RSA-OAEP\\\",\\\"hash\\\":{\\\"name\\\":\\\"SHA-1\\\"},\\\"modulusLength\\\":1024,\\\"publicExponent\\\":{\\\"0\\\":1,\\\"1\\\":0,\\\"2\\\":1}}\",\"[\\\"alg\\\",\\\"d\\\",\\\"dp\\\",\\\"dq\\\",\\\"e\\\",\\\"ext\\\",\\\"key_ops\\\",\\\"kty\\\",\\\"n\\\",\\\"p\\\",\\\"q\\\",\\\"qi\\\"]\",\"RSA-OAEP\"]
+95 {const k=await crypto.subtle.generateKey({name:'RSA-OAEP',modulusLengt	THROWS DOM OperationError: 
+96 await crypto.subtle.generateKey({name:'RSAES-PKCS1-v1_5'},true,['encry	THROWS DOM NotSupportedError: Failed to execute 'generateKey' on 'SubtleCrypto': Algorithm: Unrecognized name
+97 new CryptoKey())	THROWS TypeError: Failed to construct 'CryptoKey': Illegal constructor
+98 {const k=await crypto.subtle.importKey('raw',new Uint8Array(16),'AES-K	[object Array][72]
+99 {const k=await crypto.subtle.importKey('raw',new Uint8Array(16),'AES-K	THROWS DOM OperationError: 
+100 {const k=await crypto.subtle.importKey('raw',new Uint8Array(16),'AES-G	\"secretencrypt\"
+101 await crypto.subtle.encrypt('AES-GCM',5,new Uint8Array(3)))	THROWS TypeError: Failed to execute 'encrypt' on 'SubtleCrypto': parameter 2 is not of type 'CryptoKey'.
+102 await crypto.subtle.encrypt())	THROWS TypeError: Failed to execute 'encrypt' on 'SubtleCrypto': 3 arguments required, but only 0 present.
+103 await crypto.subtle.generateKey({name:'AES-GCM',length:192},true,['enc	THROWS DOM OperationError: 192-bit AES keys are not supported
+104 await crypto.subtle.importKey('raw',new Uint8Array(24),'AES-GCM',true,	THROWS DOM OperationError: 192-bit AES keys are not supported
+105 await crypto.subtle.importKey('jwk',{kty:'EC'},{name:'ECDSA',namedCurv	THROWS DOM DataError: The required JWK member \"crv\" was missing
+106 await crypto.subtle.importKey('jwk',{kty:'EC',crv:'foo'},{name:'ECDSA'	THROWS DOM DataError: The JWK's \"crv\" member specifies a different curve than requested
+107 await crypto.subtle.importKey('jwk',{kty:'EC',crv:'P-384'},{name:'ECDS	THROWS DOM DataError: The JWK's \"crv\" member specifies a different curve than requested
+108 await crypto.subtle.importKey('jwk',{kty:'EC',crv:'P-256'},{name:'ECDS	THROWS DOM DataError: The required JWK member \"x\" was missing
+109 await crypto.subtle.importKey('jwk',{kty:'EC',crv:'P-256',x:'AA',y:'AA	THROWS DOM DataError: The JWK's \"x\" member defines an octet string of length 1 bytes but should be 32
+110 await crypto.subtle.importKey('jwk',{kty:'EC',crv:'P-256',x:'A'.repeat	THROWS DOM DataError: 
+111 await crypto.subtle.importKey('jwk',{kty:'EC',crv:'P-256',x:'A'.repeat	THROWS DOM SyntaxError: Cannot create a key using the specified key usages.
+112 await crypto.subtle.importKey('raw',new Uint8Array(65),{name:'ECDSA',n	THROWS DOM DataError: 
+113 await crypto.subtle.importKey('spki',new Uint8Array(65),{name:'ECDSA',	THROWS DOM DataError: 
+114 await crypto.subtle.importKey('pkcs8',new Uint8Array(65),{name:'ECDSA'	THROWS DOM DataError: 
+115 await crypto.subtle.importKey('pkcs8',new Uint8Array(65),{name:'ECDSA'	THROWS DOM DataError: 
+116 {const k=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-2	THROWS DOM DataError: The imported EC key specifies a different curve than requested
+117 {const k=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-2	THROWS DOM DataError: 
+118 await crypto.subtle.importKey('jwk',{kty:'RSA'},{name:'RSA-PSS',hash:'	THROWS DOM DataError: The required JWK member \"n\" was missing
+119 await crypto.subtle.importKey('jwk',{kty:'RSA',n:'AQAB',e:''},{name:'R	THROWS DOM DataError: The JWK \"e\" member was empty.
+120 await crypto.subtle.importKey('jwk',{kty:'RSA',n:'AAAB',e:'AQAB'},{nam	THROWS DOM DataError: The JWK \"n\" member contained a leading zero.
+121 await crypto.subtle.importKey('jwk',{kty:'RSA',n:'AQAB',e:'AQAB',alg:'	THROWS DOM DataError: The JWK \"alg\" member was inconsistent with that specified by the Web Crypto call
+122 await crypto.subtle.importKey('jwk',{kty:'RSA',n:'AQAB',e:'AQAB',d:'AQ	THROWS DOM DataError: The required JWK member \"p\" was missing
+123 await crypto.subtle.importKey('raw',new Uint8Array(3),{name:'RSA-PSS',	THROWS DOM NotSupportedError: Unsupported import key format for algorithm
+124 await crypto.subtle.importKey('spki',new Uint8Array(3),{name:'RSA-PSS'	THROWS DOM DataError: 
+125 await crypto.subtle.importKey('pkcs8',new Uint8Array(3),{name:'RSA-PSS	THROWS DOM DataError: 
+126 await crypto.subtle.importKey('raw',new Uint8Array(31),'Ed25519',true,	THROWS DOM DataError: Ed25519 key data must be 256 bits
+127 await crypto.subtle.importKey('jwk',{kty:'OKP',crv:'foo'},'Ed25519',tr	THROWS DOM DataError: The JWK's \"crv\" member specifies a different curve than requested
+128 await crypto.subtle.importKey('jwk',{kty:'OKP',crv:'Ed25519',x:'AA'},'	THROWS DOM DataError: The JWK's \"x\" member defines an octet string of length 1 bytes but should be 32
+129 await crypto.subtle.importKey('jwk',{kty:'OKP',crv:'Ed25519'},'Ed25519	THROWS DOM DataError: The required JWK member \"x\" was missing
+130 {const k=await crypto.subtle.importKey('raw',new Uint8Array(32),'Ed255	[object Array][\"public\",false]
+131 {const a=await crypto.subtle.generateKey('X25519',true,['deriveBits'])	THROWS DOM OperationError: The length provided for X25519 is too large.
+132 {const a=await crypto.subtle.generateKey('X25519',true,['deriveBits'])	THROWS DOM OperationError: 
+133 {const a=await crypto.subtle.generateKey('X25519',true,['deriveBits'])	THROWS DOM InvalidAccessError: The public parameter for X25519 key derivation must be for X25519
+134 {const k=await crypto.subtle.importKey('raw',new Uint8Array(16),'AES-G	THROWS DOM InvalidAccessError: key.usages does not permit this operation
+135 {const k=await crypto.subtle.importKey('raw',new Uint8Array(16),'AES-G	[object Array][166,\"{\\\"name\\\":\\\"HMAC\\\",\\\"hash\\\":{\\\"name\\\":\\\"SHA-256\\\"},\\\"length\\\":512}\"]
+136 {const k=await crypto.subtle.importKey('raw',new Uint8Array(16),'AES-G	THROWS DOM InvalidAccessError: key is not extractable
+137 {const k=await crypto.subtle.importKey('raw',new Uint8Array(16),'AES-K	THROWS DOM OperationError: The provided data is too small
+138 await crypto.subtle.encrypt('AES-KW',await crypto.subtle.importKey('ra	THROWS DOM NotSupportedError: Failed to execute 'encrypt' on 'SubtleCrypto': AES-KW: Unsupported operation: encrypt
+139 await crypto.subtle.generateKey('PBKDF2',true,['deriveBits']))	THROWS DOM NotSupportedError: Failed to execute 'generateKey' on 'SubtleCrypto': PBKDF2: Unsupported operation: generateKey
+140 await crypto.subtle.importKey('spki',new Uint8Array(5),'PBKDF2',false,	THROWS DOM NotSupportedError: Unsupported import key format for algorithm
+141 await crypto.subtle.importKey('raw',new Uint8Array(5),'PBKDF2',false,[	THROWS DOM SyntaxError: Cannot create a key using the specified key usages.
+142 {const k=await crypto.subtle.importKey('raw',new Uint8Array(5),'HKDF',	THROWS DOM OperationError: AES key length must be 128 or 256 bits
+143 {const k=await crypto.subtle.importKey('raw',new Uint8Array(5),'HKDF',	THROWS DOM OperationError: No length was specified for the HKDF Derive Bits operation.
+144 {const k=await crypto.subtle.importKey('raw',new Uint8Array(5),'HKDF',	THROWS DOM NotSupportedError: Failed to execute 'deriveKey' on 'SubtleCrypto': ECDSA: Unsupported operation: get key length
+145 {const k=await crypto.subtle.importKey('raw',new Uint8Array(5),'HKDF',	THROWS DOM OperationError: The length provided for HKDF is not a multiple of 8 bits.
+146 {const k=await crypto.subtle.importKey('raw',new Uint8Array(5),'HKDF',	THROWS DOM OperationError: No length was specified for the HKDF Derive Bits operation.
+147 {const k=await crypto.subtle.importKey('raw',new Uint8Array(5),'HKDF',	THROWS DOM InvalidAccessError: Failed to execute 'exportKey' on 'SubtleCrypto': key is not extractable
+148 {const k=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-2	THROWS TypeError: Failed to execute 'sign' on 'SubtleCrypto': EcdsaParams: hash: Missing or not an AlgorithmIdentifier
+149 {const k=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-2	false
+150 {const k=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',mod	[object Array][128,\"RS256\",true]
+151 {const k=await crypto.subtle.generateKey({name:'RSA-PSS',modulusLength	[object Array][\"PS256\",\"OperationError\"]
+152 JSON.stringify(crypto.subtle.toString()))	\"\\\"[object SubtleCrypto]\\\"\"
+153 await crypto.subtle.generateKey('HMAC',true,['sign']))	THROWS TypeError: Failed to execute 'generateKey' on 'SubtleCrypto': HmacKeyGenParams: hash: Missing or not an AlgorithmIdentifier
+154 await crypto.subtle.importKey('jwk',{kty:'oct',k:'AAAA',alg:'HS512'},{	THROWS DOM DataError: The JWK \"alg\" member was inconsistent with that specified by the Web Crypto call
+155 await crypto.subtle.importKey('jwk',{kty:'oct',k:'AAAA',key_ops:['sign	THROWS DOM DataError: The \"key_ops\" member of the JWK dictionary contains duplicate usages.
+156 await crypto.subtle.importKey('jwk',{kty:'oct',k:'AAAA',key_ops:['sign	\"secret\"
+157 await crypto.subtle.importKey('jwk',{kty:'oct',k:'AAAA',key_ops:5},{na	THROWS TypeError: Failed to execute 'importKey' on 'SubtleCrypto': Failed to read the 'key_ops' property from 'JsonWebKey': The provided value cannot be converted to a sequence.
+158 JSON.stringify(await crypto.subtle.exportKey('jwk',(await crypto.subtl	\"[\\\"A128CBC\\\",[\\\"encrypt\\\",\\\"decrypt\\\",\\\"wrapKey\\\",\\\"unwrapKey\\\"]]\"
+159 JSON.stringify(await crypto.subtle.exportKey('jwk',(await crypto.subtl	\"[null,[\\\"deriveKey\\\",\\\"deriveBits\\\"],\\\"P-521\\\",88]\"
+160 {const o=[]; const p=crypto.subtle.digest('SHA-1',new Uint8Array(1)).t	[object Array][\"d\",\"t\"]

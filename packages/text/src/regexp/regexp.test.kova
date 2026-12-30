@@ -1,0 +1,126 @@
+import std::testing
+import text::utf16
+
+// The same search with a pause wherever it goes back; what it finds must be `whole`.
+fn (p: Program).in_parts(units: []u16, at: usize, whole: []i32) bool {
+    var search: Search = Search.new(at)
+    var captures = List<i32>.new()
+    for {
+        let outcome: Outcome = p.search_on(units, mut search, mut captures, 0)
+        if outcome != Outcome.Paused {
+            if outcome == Outcome.Matched {
+                testing::expect(captures == whole)
+            }
+            return outcome == Outcome.Matched
+        }
+    }
+}
+
+// The matches of a pattern over a subject, each as `start:end,group,…`.
+fn matches(pattern: String, flags: String, subject: String) String {
+    let compiled: Program!RegexpError = Program.compile(
+        utf16::from_text(pattern),
+        Flags.parse(utf16::from_text(flags)) ?? Flags{ .. },
+    )
+    if compiled.error != null {
+        return compiled.error.reason.clone()
+    }
+    let units: List<u16> = utf16::from_text(subject)
+    var out = ""
+    var captures = List<i32>.new()
+    var at: usize = 0
+    for {
+        let found: bool = compiled.exec(units, at, mut captures)
+        testing::expect(compiled.in_parts(units, at, captures) == found)
+        if !found {
+            break
+        }
+        if out.len() > 0 {
+            out->append(" ")
+        }
+        for i in 0..<(captures.len() / 2) {
+            if i > 0 {
+                out->append(",")
+            }
+            if captures[i * 2] < 0 {
+                out->append("-")
+            } else {
+                out->append("${captures[i * 2]}:${captures[i * 2 + 1]}")
+            }
+        }
+        at = usize(captures[1])
+        if captures[0] == captures[1] {
+            at += 1
+        }
+    }
+    return out
+}
+
+test "captures, alternatives and quantifiers" {
+    testing::expect(matches("(\\d+)-(\\d+)", "", "10-20 7-8") == "0:5,0:2,3:5 6:9,6:7,8:9")
+    testing::expect(matches("(z)((a+)?(b+)?(c))*", "", "zaacbbbcac") == "0:10,0:1,8:10,8:9,-,9:10")
+    testing::expect(matches("(?:a*?)*?b", "", "aab") == "0:3")
+    testing::expect(matches("(aa|aabaac|ba|b|c)*", "", "aabaac") == "0:4,2:4 4:4,- 5:6,5:6 6:6,-")
+    testing::expect(matches("a{2,3}?", "", "aaaaa") == "0:2 2:4")
+}
+
+test "lookaround and back references" {
+    testing::expect(matches("(?<=(\\d+)(\\d+))$", "", "1053") == "4:4,0:1,1:4")
+    testing::expect(matches("(.*?)a(?!(a+)b\\2c)\\2(.*)", "", "baaabaac") == "0:8,0:2,-,3:8")
+    testing::expect(matches("(?<y>.)\\k<y>", "", "abba") == "1:3,1:2")
+    testing::expect(matches("(?:(?<a>x)|(?<a>y))\\k<a>", "", "xxyyxy") == "0:2,0:1,- 2:4,-,2:3")
+}
+
+test "without case, by the rules of each mode" {
+    testing::expect(matches("ſ", "i", "sS") == "")
+    testing::expect(matches("ſ", "iu", "sS") == "0:1 1:2")
+    testing::expect(matches("(?i:a)b", "", "Ab AB") == "0:2")
+    testing::expect(matches("[^x]", "i", "Xy") == "1:2")
+}
+
+test "properties and sets" {
+    testing::expect(matches("\\p{Lu}\\p{Script=Greek}", "u", "Aσ") == "0:2")
+    testing::expect(matches("[\\p{L}--[a-z]]", "v", "aBc") == "1:2")
+    testing::expect(matches("^\\p{RGI_Emoji}$", "v", "👨‍👩‍👧") == "0:8")
+    testing::expect(matches("[\\q{abc|b}x]", "v", "abcbx") == "0:3 3:4 4:5")
+}
+
+test "what is not a pattern" {
+    let failed: Program!RegexpError = Program.compile(
+        utf16::from_text("/("),
+        Flags{ ignore_case: true, .. },
+    )
+    if failed.error != null {
+        testing::expect(
+            failed.error.message == "Invalid regular expression: //(/i: Unterminated group",
+        )
+    } else {
+        testing::expect(false)
+    }
+    testing::expect(matches("a**", "", "") == "Nothing to repeat")
+    testing::expect(matches("[b-a]", "", "") == "Range out of order in character class")
+    testing::expect(matches("(?<a>.)(?<a>.)", "", "") == "Duplicate capture group name")
+    testing::expect(Flags.parse(utf16::from_text("gg")) == null)
+    testing::expect(Flags.parse(utf16::from_text("uv")) == null)
+}
+
+test "a pattern that steps back a lot does not recurse" {
+    let long = List<u8>.filled(200_000, 'a')
+    let program = try Program.compile(utf16::from_text("(?:a|b)*c"), Flags{ .. })
+    var captures = List<i32>.new()
+    testing::expect(!program.exec_latin1(long[..<2000], 0, mut captures))
+    let greedy = try Program.compile(utf16::from_text("^(?:.|\\n)*$"), Flags{ .. })
+    testing::expect(greedy.exec_latin1(long, 0, mut captures))
+    testing::expect(captures[1] == 200_000)
+}
+
+test "a search that would never end can be left" {
+    let program = try Program.compile(utf16::from_text("(a+)+b"), Flags{ .. })
+    let subject = List<u8>.filled(60, 'a')
+    var search: Search = Search.new(0)
+    var captures = List<i32>.new()
+    for _ in 0..<100 {
+        let outcome: Outcome = program.search_on(subject, mut search, mut captures, 1000)
+        testing::expect(outcome == Outcome.Paused)
+    }
+}

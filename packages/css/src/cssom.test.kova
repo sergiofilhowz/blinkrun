@@ -1,0 +1,293 @@
+import dom
+import std::testing
+
+// The expected texts are Chromium 145's.
+
+fn engine_of(d: mut dom::Dom) StyleEngine {
+    let document: dom::NodeId = d->create_document(true)
+    return StyleEngine.new(document, Environment.desktop(1280.0, 720.0, 1.0))
+}
+
+test "rules change under a script" {
+    var d: dom::Dom = dom::Dom.new()
+    var e: StyleEngine = engine_of(mut d)
+    let sheet: u32 = e->add_sheet(
+        mut d.atoms,
+        "a{b{color:red}}@keyframes k{from{top:0}to{top:1px}}@media print{c{}}",
+        "",
+        "",
+        false,
+    )
+    let rules: List<u32> = e.rule(e.sheet_top(sheet)).children.clone()
+    testing::expect(e->set_selector(mut d.atoms, rules[0], "x, y"))
+    testing::expect(!e->set_selector(mut d.atoms, rules[0], "{"))
+    testing::expect(!e->set_selector(mut d.atoms, rules[0], "a b, "))
+    testing::expect(e->rule_text(d.atoms, rules[0]) == "x, y {\n  & b { color: red; }\n}")
+
+    let inner: u32 = e.rule(rules[0]).children[0]
+    testing::expect(e->set_selector(mut d.atoms, inner, ".z"))
+    let block: u32 = e->rule_block(rules[0])
+    e->set_rule_block(rules[0], e->block_set(block, "color", "blue", false) ?? 0)
+    testing::expect(
+        e->rule_text(d.atoms, rules[0]) == "x, y {\n  color: blue;\n  & .z { color: red; }\n}",
+    )
+
+    let first: u32 = e.rule(rules[1]).children[0]
+    testing::expect(e->set_keyframe_key(first, "10%, 20%"))
+    testing::expect(!e->set_keyframe_key(first, "foo"))
+    try e->insert_rule(mut d.atoms, rules[1], 2, "30%{left:0}")
+    try e->delete_rule(rules[1], 0)
+    testing::expect(
+        e->rule_text(d.atoms, rules[1])
+        == "@keyframes k { \n  100% { top: 1px; }\n  30% { left: 0px; }\n}",
+    )
+
+    e->set_rule_media(rules[2], "screen, tv")
+    testing::expect(e.condition_text(rules[2]) == "screen, tv")
+}
+
+test "what the browser supports" {
+    var d: dom::Dom = dom::Dom.new()
+    var e: StyleEngine = engine_of(mut d)
+    testing::expect(e->supports("color", "red"))
+    testing::expect(e->supports("COLOR", "RED"))
+    testing::expect(e->supports("margin", "1px 2px"))
+    testing::expect(e->supports("--a", "b"))
+    testing::expect(!e->supports("--a", ""))
+    testing::expect(!e->supports("foo", "b"))
+    testing::expect(!e->supports("color", "red !important"))
+    testing::expect(!e->supports(" color ", "red"))
+    for good in [_]String([
+        "color:red",
+        "(color:red) and (top:0)",
+        "selector(a:has(b))",
+        "color:red!important",
+        "selector(::details-content:not(:hover)::before)",
+        "selector(::picker-icon)",
+        "selector(::-webkit-slider-thumb:hover)",
+        "font-format(woff2)",
+        "not selector(:is(:foo, a))",
+    ]) {
+        testing::expect(e->supports_condition(mut d.atoms, good))
+    }
+    for bad in [_]String([
+        "selector(a:foo)",
+        "not (color:red)",
+        "color: red;",
+        "selector(a, b)",
+        "selector(:is(:foo, a))",
+        "selector(:has(:is(:has(a))))",
+        "selector(::-webkit-foo)",
+        "selector(::before:is(:hover))",
+        "font-format(woff, woff2)",
+    ]) {
+        testing::expect(!e->supports_condition(mut d.atoms, bad))
+    }
+}
+
+test "media queries of scripts" {
+    var d: dom::Dom = dom::Dom.new()
+    var e: StyleEngine = engine_of(mut d)
+    let lists: [6]String = [
+        "print",
+        "(width>0px)",
+        "screen and (min-width: 100px)",
+        "(prefers-color-scheme:dark)",
+        "junk junk",
+        " ALL ",
+    ]
+    var out = ""
+    for one in lists {
+        let query: u32 = e->media(one)
+        out->append("${e.media_text(query)}=${e.media_matches(query)} | ")
+    }
+    testing::expect(
+        out
+        == "print=false | (width > 0px)=true | screen and (min-width: 100px)=true | (prefers-color-scheme: dark)=false | not all=false | all=true | ",
+    )
+    // What a feature may be asked: neither the question nor its opposite holds for the rest.
+    for known in [_]String(["scan", "scan: interlace", "grid", "grid: 1", "resolution: 9x"]) {
+        let asked: u32 = e->media("(${known})")
+        let opposite: u32 = e->media("not all and (${known})")
+        testing::expect(!e.media_matches(asked) && e.media_matches(opposite))
+    }
+    for unknown in [_]String([
+        "min-grid: 0",
+        "grid: 2",
+        "resolution: -1x",
+        "overflow-block: optional-paged",
+    ]) {
+        let opposite: u32 = e->media("not all and (${unknown})")
+        testing::expect(!e.media_matches(opposite))
+    }
+}
+
+test "the screen isn't the viewport" {
+    var d: dom::Dom = dom::Dom.new()
+    var e: StyleEngine = engine_of(mut d)
+    var now: Environment = Environment.desktop(300.0, 200.0, 1.0)
+    now.screen_width = 1280.0
+    now.screen_height = 720.0
+    e->set_environment(now)
+    let there: u32 = e->media(
+        "(device-width: 1280px) and (device-aspect-ratio: 16/9) and (width: 300px)",
+    )
+    testing::expect(e.media_matches(there))
+}
+
+test "fonts that a sheet declares" {
+    var d: dom::Dom = dom::Dom.new()
+    var e: StyleEngine = engine_of(mut d)
+    let sheet: u32 = e->add_sheet(
+        mut d.atoms,
+        "@font-face{font-family:'A b';src:local(X y),url(a.woff2) format(woff2) tech(variations);font-weight:100 900;unicode-range:U+0-FF,U+4??;size-adjust:90%}",
+        "",
+        "http://x/y.css",
+        false,
+    )
+    e->set_sheets(d, e.document, List<u32>.from([sheet]))
+    var states: NodeStates = NodeStates.new()
+    e->update(mut d, mut states)
+    let faces: List<FontFace> = e->font_faces()
+    testing::expect(faces.len() == 1)
+    testing::expect(faces[0].family == "A b")
+    testing::expect(faces[0].base == "http://x/y.css")
+    testing::expect(faces[0].sources.len() == 2)
+    testing::expect(faces[0].sources[0].local)
+    testing::expect(faces[0].sources[0].text == "X y")
+    testing::expect(faces[0].sources[1].text == "a.woff2")
+    testing::expect(faces[0].sources[1].format == "woff2")
+    testing::expect(faces[0].weight_low == 100.0)
+    testing::expect(faces[0].weight_high == 900.0)
+    testing::expect(faces[0].ranges[1] == CodeRange{ first: 0x400, last: 0x4FF })
+    testing::expect(faces[0].size_adjust == 0.9)
+}
+
+// What Chromium 145 makes of each sheet: the text of its rules.
+const SHEETS: [50]String = [
+    "a;b{order:1} c{}",
+    "c { }",
+    "color:var(--x) {}",
+    "",
+    "div{--a:{b:c};order:1}",
+    "div { --a: {b:c}; order: 1; }",
+    "div{a:foo{order:1}order:2}",
+    "div { order: 2; }",
+    "div{a:hover{order:1}}",
+    "div {\n  & a:hover { order: 1; }\n}",
+    "div{a:hover;order:1}",
+    "div { order: 1; }",
+    "div{--a:hover{x:y};order:1}",
+    "div { --a: hover{x:y}; order: 1; }",
+    "div{color:red;a:hover{order:1}order:2}",
+    "div {\n  color: red;\n  & a:hover { order: 1; }\n  order: 2;\n}",
+    "div{:hover{order:1}}",
+    "div {\n  & :hover { order: 1; }\n}",
+    "@import \"x\";@namespace \"c\";q{}",
+    "@import url(\"x\"); ~ @namespace url(\"c\"); ~ q { }",
+    "@layer a;@namespace \"c\";q{}",
+    "@layer a; ~ @namespace url(\"c\"); ~ q { }",
+    "@namespace a \"b\";@namespace \"c\";a|p{order:1}",
+    "@namespace a url(\"b\"); ~ @namespace url(\"c\"); ~ a|p { order: 1; }",
+    "p{color:var(--x, {a})}",
+    "p { color: var(--x, {a}); }",
+    "p{color:var(--x){a}}",
+    "p { color: var(--x){a}; }",
+    "p{color:var(--x) !important}",
+    "p { color: var(--x) !important; }",
+    "p{color:var(--x,;)}",
+    "p { }",
+    "p{color:var(--x) !}",
+    "p { }",
+    "p{color:{var(--x)}}",
+    "p { color: {var(--x)}; }",
+    "p{}@namespace \"c\";q{}",
+    "p { } ~ q { }",
+    "@scope (.a,){a{}}",
+    "",
+    "@scope (.a){order:1}",
+    "@scope (.a) {\n  order: 1;\n}",
+    "@scope{a{}}",
+    "@scope {\n  a { }\n}",
+    "@scope(.a)to(.b){c{order:1}}",
+    "",
+    "@scope to (.b){a{}}",
+    "@scope to (.b) {\n  a { }\n}",
+    "x{} }y{order:1} z{}",
+    "x { } ~ z { }",
+]
+
+fn (x: mut StyleEngine)->text_of_sheet(atoms: dom::Atoms, sheet: u32) String {
+    var out = ""
+    let rules: List<u32> = x.rule(x.sheet_top(sheet)).children.clone()
+    for i, rule in rules {
+        if i > 0 {
+            out->append(" ~ ")
+        }
+        out->append(x->rule_text(atoms, rule))
+    }
+    return out
+}
+
+test "sheets are read as Chromium does" {
+    var d: dom::Dom = dom::Dom.new()
+    var e: StyleEngine = engine_of(mut d)
+    var i: usize = 0
+    for i < SHEETS.len() {
+        let sheet: u32 = e->add_sheet(mut d.atoms, SHEETS[i], "", "", false)
+        let got: String = e->text_of_sheet(d.atoms, sheet)
+        testing::expect("${SHEETS[i]}: ${got}" == "${SHEETS[i]}: ${SHEETS[i + 1]}")
+        i += 2
+    }
+}
+
+// A sheet, a rule and its place, and what comes of it.
+const INSERTED: [15][4]String = [
+    ["", "a|p{}", "0", "CssError.Syntax"],
+    ["@import \"x\";", "@namespace \"x\"", "0", "CssError.State"],
+    ["@import \"x\";", "@namespace \"x\"", "1", "@import url(\"x\"); ~ @namespace url(\"x\");"],
+    ["@layer a;@import \"x\";", "@import \"y\"", "0", "CssError.Hierarchy"],
+    ["@layer a;@import \"x\";", "@layer b;", "1", "@layer a; ~ @layer b; ~ @import url(\"x\");"],
+    ["@layer a;@import \"x\";", "@layer b;", "2", "@layer a; ~ @import url(\"x\"); ~ @layer b;"],
+    ["@layer a;@import \"x\";", "p{}", "1", "CssError.Hierarchy"],
+    ["@layer a;@import \"x\";", "p{}", "2", "@layer a; ~ @import url(\"x\"); ~ p { }"],
+    ["@layer a;", "@import \"y\"", "0", "@import url(\"y\"); ~ @layer a;"],
+    ["@layer a;", "@import \"y\"", "1", "CssError.Hierarchy"],
+    ["@namespace a \"x\";", "a|p{}", "1", "@namespace a url(\"x\"); ~ a|p { }"],
+    ["@namespace \"x\";", "@import \"y\"", "1", "CssError.Hierarchy"],
+    ["@namespace \"x\";", "p{}", "0", "CssError.Hierarchy"],
+    ["p{}", "@layer b;", "0", "@layer b; ~ p { }"],
+    ["p{}", "@namespace \"x\"", "0", "CssError.State"],
+]
+
+test "where a rule may be put" {
+    var d: dom::Dom = dom::Dom.new()
+    var e: StyleEngine = engine_of(mut d)
+    for one in INSERTED {
+        let sheet: u32 = e->add_sheet(mut d.atoms, one[0], "", "", false)
+        let top: u32 = e.sheet_top(sheet)
+        let at = usize(one[2][0] - '0')
+        let made: u32!CssError = e->insert_rule(mut d.atoms, top, at, one[1])
+        let got: String
+        if made.error != null {
+            got = "${made.error}"
+        } else {
+            got = e->text_of_sheet(d.atoms, sheet)
+        }
+        testing::expect(
+            "${one[0]} ${one[1]} ${one[2]}: ${got}" == "${one[0]} ${one[1]} ${one[2]}: ${one[3]}",
+        )
+    }
+}
+
+test "a namespace goes only while no other rule is there" {
+    var d: dom::Dom = dom::Dom.new()
+    var e: StyleEngine = engine_of(mut d)
+    let sheet: u32 = e->add_sheet(mut d.atoms, "@namespace a \"b\";p{}", "", "", false)
+    let top: u32 = e.sheet_top(sheet)
+    let refused: !CssError = e->delete_rule(top, 0)
+    testing::expect(refused.error == CssError.State)
+    try e->delete_rule(top, 1)
+    try e->delete_rule(top, 0)
+    testing::expect(e.rule(top).children.len() == 0)
+}

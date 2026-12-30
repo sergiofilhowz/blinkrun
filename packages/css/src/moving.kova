@@ -1,0 +1,243 @@
+// Motions in the cascade: which properties of an element they move now, and the values that come of
+// it.
+
+// Two keyframes of an effect that a property is between.
+struct Pull {
+    property: u16,
+    // The name of a custom property.
+    name: u32,
+    // Declared values, computed for the element as if they stood in its rules. `Empty` is what it
+    // has without the effect.
+    from: Value,
+    to: Value,
+    // 0 replace, 1 add, 2 accumulate
+    from_adds: u8,
+    to_adds: u8,
+    at: f64,
+    // Of a transition: the values are computed, and nothing is above them.
+    computed: bool,
+}
+
+// Names a property, custom ones too.
+fn (p: Pull).place() u64 {
+    return (u64(p.name) << 16) | u64(p.property)
+}
+
+fn (c: Cascade).is_pulled(property: u16) bool {
+    for one in c.pulls {
+        if one.property == property {
+            return true
+        }
+    }
+    return false
+}
+
+fn (c: Cascade).pulls_customs() bool {
+    return c.is_pulled(P_CUSTOM)
+}
+
+// Sets a property that no rule names to what it is anyway, weaker than any rule.
+fn (c: mut Cascade)->put_still(property: u16) {
+    let p = usize(property)
+    if c.marks[p] == c.run {
+        return
+    }
+    c.marks[p] = c.run
+    c.set->push(property)
+    if is_inherited(property) {
+        c.values[p] = word(KW_INHERIT)
+    } else {
+        c.values[p] = word(KW_INITIAL)
+    }
+    c.ranks[p] = 0
+    c.sources[p] = 0
+    c.important[p] = false
+}
+
+fn (c: mut Cascade)->put_pulled() {
+    for i in 0..<c.pulls.len() {
+        let property: u16 = c.pulls[i].property
+        if property != P_CUSTOM && LOGICAL_GROUP[usize(property)] == 0 {
+            c->put_still(property)
+        }
+    }
+}
+
+// What moves a logical property moves the one it stands for in this element.
+fn (c: mut Cascade)->map_pulls(writing_mode: u8, ltr: bool) {
+    for i in 0..<c.pulls.len() {
+        let property: u16 = c.pulls[i].property
+        if property == P_CUSTOM || LOGICAL_GROUP[usize(property)] == 0 {
+            continue
+        }
+        let physical: u16 = physical_of(property, writing_mode, ltr)
+        c->put_still(physical)
+        c.pulls[i].property = physical
+    }
+}
+
+fn physical_of(property: u16, writing_mode: u8, ltr: bool) u16 {
+    let p = usize(property)
+    if LOGICAL_GROUP[p] == 0 {
+        return property
+    }
+    let group = usize(LOGICAL_GROUP[p] - 1)
+    return LOGICAL_PHYSICAL[group * 4 + physical_part(LOGICAL_PART[p], writing_mode, ltr)]
+}
+
+// A computed value after all that moves the property.
+fn (c: Cascade).pulled(
+    t: mut StyleTables,
+    property: u16,
+    still: Value,
+    parent: Style,
+    m: mut Measures,
+) Value {
+    if c.pulls.len() == 0 {
+        return still
+    }
+    var v: Value = still
+    for one in c.pulls {
+        if one.property != property || (c.important[usize(property)] && !one.computed) {
+            continue
+        }
+        t.moving = true
+        t.moving_color = (
+            property == P_SCROLLBAR_COLOR || (PROPERTY_TYPES[usize(property)] & TAKES_COLOR) != 0
+        )
+        let from: Value = c.end_of_pull(mut t, one, one.from, one.from_adds, v, parent, mut m)
+        let to: Value = c.end_of_pull(mut t, one, one.to, one.to_adds, v, parent, mut m)
+        let current: u32
+        if property == P_COLOR {
+            current = m.current
+        } else {
+            current = c.color_id
+        }
+        let made: ?Value = t->between(property, from, to, one.at, current, f64(t.zoom))
+        if made != null {
+            v = made
+        } else if one.at < 0.5 {
+            v = from
+        } else {
+            v = to
+        }
+    }
+    if t.moving {
+        t.moving = false
+        t.moving_color = false
+        v = t->finished(property, v, f64(t.zoom))
+    }
+    return v
+}
+
+fn (c: Cascade).end_of_pull(
+    t: mut StyleTables,
+    one: Pull,
+    declared: Value,
+    adds: u8,
+    under: Value,
+    parent: Style,
+    m: mut Measures,
+) Value {
+    if declared == Value.Empty {
+        return under
+    }
+    if one.computed {
+        return declared
+    }
+    var v: Value = declared
+    match v {
+        Value.Raw, Value.Part => {
+            let made: ?Value = t->with_variables(one.property, v, c.seen_variables, c.attributes)
+            v = made ?? word(KW_UNSET)
+        }
+        _ => {}
+    }
+    match v.keyword() {
+        KW_REVERT_LAYER => return under
+        KW_UNSET, KW_REVERT => {
+            if is_inherited(one.property) {
+                v = word(KW_INHERIT)
+            } else {
+                v = word(KW_INITIAL)
+            }
+        }
+        _ => {}
+    }
+    match one.property {
+        P_FONT_SIZE => {
+            let before: f64 = t.value_in(parent, P_FONT_SIZE).amount()
+            m.moves_in_parent = m.moves_in_parent || v.has_percent_of(t)
+            match v.keyword() {
+                KW_INHERIT, KW_MATH => v = px(before)
+                0, KW_LARGER, KW_SMALLER => v = px(t->font_size_of(v, before, m.fixed_font, mut m))
+                _ => v = px(named_size(v.keyword(), m.fixed_font))
+            }
+        }
+        P_FONT_WEIGHT => v = t->weight_from(v, t.value_in(parent, P_FONT_WEIGHT), mut m)
+        P_COLOR => {
+            if v.is_keyword(KW_INITIAL) {
+                v = word(KW_CANVASTEXT)
+            }
+            v = t->computed_from(P_COLOR, v, parent, mut m)
+            if v.is_keyword(KW_CURRENTCOLOR) {
+                v = t.value_in(parent, P_COLOR)
+            }
+        }
+        _ => v = t->computed_from(one.property, v, parent, mut m)
+    }
+    if adds != 0 {
+        return t->added(one.property, under, v, adds == 2, c.color_id) ?? v
+    }
+    return v
+}
+
+// The sum of two computed values: `add` puts lists behind each other, `accumulate` adds item to
+// item. Null when they don't add up.
+fn (t: mut StyleTables)->added(
+    property: u16,
+    a: Value,
+    b: Value,
+    accumulates: bool,
+    current: u32,
+) ?Value {
+    match property {
+        P_TRANSFORM, P_FILTER, P_BACKDROP_FILTER, P_BOX_SHADOW, P_TEXT_SHADOW => {
+            if a.is_keyword(KW_NONE) {
+                return b
+            }
+            if b.is_keyword(KW_NONE) {
+                return a
+            }
+            if !accumulates {
+                var items: List<Value> = t.functions_in(a)
+                items->append(t.functions_in(b))
+                if property == P_BOX_SHADOW || property == P_TEXT_SHADOW {
+                    return t->with_commas(items)
+                }
+                return t->spaced(items)
+            }
+        }
+        P_SCALE => {
+            if !accumulates {
+                // Like the functions of `transform`, one after the other.
+                let x: [3]f64 = t.three_scales(a)
+                let y: [3]f64 = t.three_scales(b)
+                return t->shortest_scale([x[0] * y[0], x[1] * y[1], x[2] * y[2]])
+            }
+        }
+        P_DISPLAY, P_CONTENT_VISIBILITY, P_VISIBILITY => return null
+        _ => {}
+    }
+    if (PROPERTY_FLAGS[usize(property)] & MOVES) == 0 {
+        return null
+    }
+    let made: ?Value = t->way_between(property, a, b, SUM, current)
+    if made == null {
+        return null
+    }
+    if t.moving {
+        return made
+    }
+    return made.in_range(property, 1.0)
+}

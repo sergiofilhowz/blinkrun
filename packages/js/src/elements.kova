@@ -1,0 +1,430 @@
+// Elements: the properties of an object whose keys are array indices.
+//
+// Most lie in a T_VALUES cell, element `i` at word `i + 1`, `HOLE` where there is none and
+// everywhere past the last; they all have the attributes `PLAIN`, less what the flags O_SEALED and
+// O_FROZEN of the object take away. Anything else is a hash table:
+//
+//   T_SPARSE  header: capacity, a power of two; w1 = places used | elements << 32; then pairs:
+//             index | attributes << 32 | SPARSE_USED, and the value or accessor cell
+
+const SPARSE_AT: u32 = 2
+
+const SPARSE_USED: u64 = 1 << 40
+
+// A pair whose element was deleted.
+const SPARSE_GONE: u64 = 1 << 41
+
+// An index further than this behind the end of a list makes the elements sparse.
+const WIDEST_GAP: u32 = 1024
+
+// `new Array(n)` makes a list of holes up to this many.
+const MOST_HOLES: u32 = 1 << 20
+
+// The word of w2 of an array beside its length: `length` can't be written.
+const A_FIXED_LENGTH: u64 = 1 << 32
+
+// Above it the place of the first hole below the length of an array with a list, + 1; 0: there is
+// none. Whoever makes or fills a hole keeps it, so that nobody has to look through the list.
+const A_HOLE_SHIFT: u64 = 33
+
+const A_HOLE_MASK: u64 = 0xFFFF_FFFE_0000_0000
+
+// Where a property lies.
+struct Slot {
+    // The word of the heap that holds the value or the accessor cell; 0: no such property.
+    at: u32,
+    attributes: u32,
+}
+
+const NO_SLOT: Slot = Slot{ at: 0, attributes: 0 }
+
+fn (vm: Vm).elements_of(c: u32) u32 {
+    return high(vm.w(c + 1))
+}
+
+fn (vm: mut Vm)->set_elements(c: u32, cell: u32) {
+    vm->put(c + 1, pair(low(vm.w(c + 1)), cell))
+}
+
+// Element `i` of an array is a hole now.
+fn (vm: mut Vm)->note_hole(c: u32, i: u32) {
+    let w: u64 = vm.w(c + 2)
+    let first: u64 = w >> A_HOLE_SHIFT
+    if first == 0 || u64(i) + 1 < first {
+        vm->put(c + 2, (w & ~A_HOLE_MASK) | ((u64(i) + 1) << A_HOLE_SHIFT))
+    }
+}
+
+// The first hole of an array was filled: the next one is the first.
+fn (vm: mut Vm)->pass_hole(c: u32) {
+    let w: u64 = vm.w(c + 2)
+    let e: u32 = vm.elements_of(c)
+    var end: u32 = high(vm.w(e))
+    if end > low(w) {
+        end = low(w)
+    }
+    var i = u32(w >> A_HOLE_SHIFT)
+    for i < end && vm.w(e + 1 + i) != BITS_HOLE {
+        i += 1
+    }
+    let next: u64
+    if i < low(w) {
+        next = u64(i) + 1
+    } else {
+        next = 0
+    }
+    vm->put(c + 2, (w & ~A_HOLE_MASK) | (next << A_HOLE_SHIFT))
+}
+
+// The attributes of the elements in a list, by the flags of their object.
+fn listed_attributes(w: u64) u32 {
+    if (w & O_FROZEN) != 0 {
+        return ENUMERABLE
+    }
+    if (w & O_SEALED) != 0 {
+        return WRITABLE | ENUMERABLE
+    }
+    return PLAIN
+}
+
+// The own element `i` of an ordinary object.
+fn (vm: Vm).element_slot(c: u32, i: u32) Slot {
+    let e: u32 = vm.elements_of(c)
+    if e == 0 {
+        return NO_SLOT
+    }
+    let w: u64 = vm.w(e)
+    if kind_of(w) == T_VALUES {
+        if i < high(w) && vm.w(e + 1 + i) != BITS_HOLE {
+            return Slot{ at: e + 1 + i, attributes: listed_attributes(vm.w(c)) }
+        }
+        return NO_SLOT
+    }
+    let at: u32 = vm.sparse_place(e, i)
+    if at == 0 {
+        return NO_SLOT
+    }
+    return Slot{ at: at + 1, attributes: high(vm.w(at)) & 0xFF }
+}
+
+// The pair of index `i` in a sparse table, 0 when there is none.
+fn (vm: Vm).sparse_place(e: u32, i: u32) u32 {
+    let mask: u32 = high(vm.w(e)) - 1
+    var at: u32 = atom_hash(i) & mask
+    for {
+        let p: u64 = vm.w(e + SPARSE_AT + at * 2)
+        if p == 0 {
+            return 0
+        }
+        if low(p) == i && (p & SPARSE_USED) != 0 {
+            return e + SPARSE_AT + at * 2
+        }
+        at = (at + 1) & mask
+    }
+}
+
+fn (vm: mut Vm)->new_sparse(room: u32) u32 {
+    let e: u32 = vm->alloc(SPARSE_AT + room * 2)
+    vm->put(e, header(T_SPARSE, 0, room))
+    for i in 1..<(SPARSE_AT + room * 2) {
+        vm->put(e + i, 0)
+    }
+    return e
+}
+
+// Adds an index that the table doesn't have.
+fn (vm: mut Vm)->sparse_add(c: u32, i: u32, bits: u64, attributes: u32) {
+    var e: u32 = vm.elements_of(c)
+    let room: u32 = high(vm.w(e))
+    let used: u32 = low(vm.w(e + 1))
+    if (used + 1) * 2 > room {
+        let live: u32 = high(vm.w(e + 1))
+        var size: u32 = 8
+        for size < (live + 1) * 4 {
+            size *= 2
+        }
+        let table: u32 = vm->new_sparse(size)
+        for k in 0..<room {
+            let p: u64 = vm.w(e + SPARSE_AT + k * 2)
+            if (p & SPARSE_USED) != 0 {
+                vm->sparse_put(table, p, vm.w(e + SPARSE_AT + 1 + k * 2))
+            }
+        }
+        vm->set_elements(c, table)
+        e = table
+    }
+    vm->sparse_put(e, pair(i, attributes) | SPARSE_USED, bits)
+}
+
+fn (vm: mut Vm)->sparse_put(e: u32, p: u64, bits: u64) {
+    let mask: u32 = high(vm.w(e)) - 1
+    var at: u32 = atom_hash(low(p)) & mask
+    for vm.w(e + SPARSE_AT + at * 2) != 0 {
+        at = (at + 1) & mask
+    }
+    vm->put(e + SPARSE_AT + at * 2, p)
+    vm->put(e + SPARSE_AT + 1 + at * 2, bits)
+    let counts: u64 = vm.w(e + 1)
+    vm->put(e + 1, pair(low(counts) + 1, high(counts) + 1))
+}
+
+// Turns the list of an object into a table, so that elements can have attributes of their own.
+fn (vm: mut Vm)->make_sparse(c: u32) {
+    let e: u32 = vm.elements_of(c)
+    if e != 0 && kind_of(vm.w(e)) == T_SPARSE {
+        return
+    }
+    let n: u32
+    if e != 0 {
+        n = high(vm.w(e))
+    } else {
+        n = 0
+    }
+    var live: u32 = 0
+    for i in 0..<n {
+        if vm.w(e + 1 + i) != BITS_HOLE {
+            live += 1
+        }
+    }
+    var size: u32 = 8
+    for size < (live + 1) * 4 {
+        size *= 2
+    }
+    let attributes: u32 = listed_attributes(vm.w(c))
+    let table: u32 = vm->new_sparse(size)
+    for i in 0..<n {
+        let bits: u64 = vm.w(e + 1 + i)
+        if bits != BITS_HOLE {
+            vm->sparse_put(table, pair(i, attributes) | SPARSE_USED, bits)
+        }
+    }
+    vm->set_elements(c, table)
+}
+
+// Room for element `need - 1` in the list of an object.
+fn (vm: mut Vm)->grow_elements(c: u32, need: u32) u32 {
+    let e: u32 = vm.elements_of(c)
+    let old: u32
+    if e != 0 {
+        old = high(vm.w(e))
+    } else {
+        old = 0
+    }
+    var room: u32 = old + old / 2 + 4
+    if room < need {
+        room = need
+    }
+    if e != 0 && e + 1 + old == vm.top && vm.limit - vm.top >= room - old {
+        // The list is the last cell: it grows where it is.
+        vm.top += room - old
+        vm->put(e, values_header(room))
+        for i in old..<room {
+            vm->put(e + 1 + i, BITS_HOLE)
+        }
+        return e
+    }
+    let list: u32 = vm->alloc(room + 1)
+    let h: Ptr<u64> = vm.cells->words_mut()
+    wr(h, list, values_header(room))
+    for i in 0..<old {
+        wr(h, list + 1 + i, rd(h, e + 1 + i))
+    }
+    for i in old..<room {
+        wr(h, list + 1 + i, BITS_HOLE)
+    }
+    vm->set_elements(c, list)
+    if old >= 64 {
+        // Nothing else leads to the old list.
+        vm->free_run(e, e + old + 1)
+    }
+    return list
+}
+
+// Adds element `i`, which the object doesn't have, and lengthens an array.
+fn (vm: mut Vm)->add_element(c: u32, i: u32, bits: u64, attributes: u32) {
+    let w: u64 = vm.w(c)
+    if (w & O_PROTOTYPE) != 0 {
+        vm.inherited_elements = true
+        vm.epoch +%= 1
+    }
+    var e: u32 = vm.elements_of(c)
+    if e == 0 || kind_of(vm.w(e)) == T_VALUES {
+        let room: u32
+        if e != 0 {
+            room = high(vm.w(e))
+        } else {
+            room = 0
+        }
+        if attributes != listed_attributes(w) || i >= room + room / 2 + WIDEST_GAP {
+            vm->make_sparse(c)
+            vm->sparse_add(c, i, bits, attributes)
+        } else {
+            if i >= room {
+                e = vm->grow_elements(c, i + 1)
+            }
+            vm->put(e + 1 + i, bits)
+        }
+    } else {
+        vm->sparse_add(c, i, bits, attributes)
+    }
+    if kind_of(w) != T_ARRAY {
+        return
+    }
+    let length: u64 = vm.w(c + 2)
+    if i >= low(length) {
+        vm->put(c + 2, u64(i + 1) | (length & ~0xFFFF_FFFF))
+        if i > low(length) {
+            vm->note_hole(c, low(length))
+        }
+    } else if (
+        (length >> A_HOLE_SHIFT) == u64(i) + 1 && kind_of(vm.w(vm.elements_of(c))) == T_VALUES
+    ) {
+        vm->pass_hole(c)
+    }
+}
+
+// Removes element `i`, which the object has.
+fn (vm: mut Vm)->remove_element(c: u32, i: u32) {
+    let e: u32 = vm.elements_of(c)
+    if kind_of(vm.w(e)) == T_VALUES {
+        vm->put(e + 1 + i, BITS_HOLE)
+        if kind_of(vm.w(c)) == T_ARRAY {
+            vm->note_hole(c, i)
+        }
+        return
+    }
+    let at: u32 = vm.sparse_place(e, i)
+    vm->put(at, SPARSE_GONE)
+    vm->put(at + 1, 0)
+    let counts: u64 = vm.w(e + 1)
+    vm->put(e + 1, pair(low(counts), high(counts) - 1))
+}
+
+// The indices of the own elements in ascending order.
+fn (vm: Vm).element_indices(c: u32) List<u32> {
+    var out = List<u32>.new()
+    let e: u32 = vm.elements_of(c)
+    if e == 0 {
+        return out
+    }
+    let n: u32 = high(vm.w(e))
+    if kind_of(vm.w(e)) == T_VALUES {
+        for i in 0..<n {
+            if vm.w(e + 1 + i) != BITS_HOLE {
+                out->push(i)
+            }
+        }
+        return out
+    }
+    for k in 0..<n {
+        let p: u64 = vm.w(e + SPARSE_AT + k * 2)
+        if (p & SPARSE_USED) != 0 {
+            out->push(low(p))
+        }
+    }
+    out->sort()
+    return out
+}
+
+// Sets the length of an array; false when an element that can't be deleted keeps it longer.
+fn (vm: mut Vm)->resize_array(c: u32, length: u32) bool {
+    let w: u64 = vm.w(c + 2)
+    let old: u32 = low(w)
+    var end: u32 = length
+    var all: bool = true
+    let e: u32 = vm.elements_of(c)
+    if length < old && e != 0 {
+        if kind_of(vm.w(e)) == T_VALUES {
+            var last: u32 = high(vm.w(e))
+            if last > old {
+                last = old
+            }
+            if (vm.w(c) & (O_SEALED | O_FROZEN)) != 0 {
+                for last > length && vm.w(e + last) == BITS_HOLE {
+                    last -= 1
+                }
+                if last > length {
+                    end = last
+                    all = false
+                }
+            }
+            for i in end..<last {
+                vm->put(e + 1 + i, BITS_HOLE)
+            }
+        } else {
+            let indices: List<u32> = vm.element_indices(c)
+            for i in indices.reversed() {
+                if i < length {
+                    break
+                }
+                let at: u32 = vm.sparse_place(e, i)
+                if (high(vm.w(at)) & CONFIGURABLE) == 0 {
+                    end = i + 1
+                    all = false
+                    break
+                }
+                vm->remove_element(c, i)
+            }
+        }
+    }
+    vm->put(c + 2, u64(end) | (w & A_FIXED_LENGTH))
+    let first: u64 = w >> A_HOLE_SHIFT
+    if first != 0 && first <= u64(end) {
+        vm->note_hole(c, u32(first) - 1)
+    } else if end > old {
+        vm->note_hole(c, old)
+    }
+    return all
+}
+
+// An empty array with room for `room` elements, and `length` elements that the caller writes next;
+// `note_hole` if it leaves holes.
+fn (vm: mut Vm)->new_array(room: u32, length: u32) u32 {
+    let c: u32 = vm->alloc(3)
+    let e: u32
+    if room > 0 {
+        e = vm->new_values(room)
+    } else {
+        e = 0
+    }
+    let h: Ptr<u64> = vm.cells->words_mut()
+    wr(h, c, header(T_ARRAY, 3 << 16, vm.array_shape))
+    wr(h, c + 1, u64(e) << 32)
+    wr(h, c + 2, u64(length))
+    return c
+}
+
+fn (vm: mut Vm)->array_of(items: []Value) u32 {
+    let n: u32 = u32(items.len())
+    let c: u32 = vm->new_array(n, n)
+    let e: u32 = vm.elements_of(c)
+    let h: Ptr<u64> = vm.cells->words_mut()
+    for i, v in items {
+        wr(h, e + 1 + u32(i), v.bits)
+    }
+    return c
+}
+
+// Appends to an array whose elements are a list.
+fn (vm: mut Vm)->append_element(c: u32, bits: u64) {
+    let n: u32 = low(vm.w(c + 2))
+    var e: u32 = vm.elements_of(c)
+    let room: u32
+    if e != 0 {
+        room = high(vm.w(e))
+    } else {
+        room = 0
+    }
+    if (e == 0 || kind_of(vm.w(e)) == T_VALUES) && n < room + WIDEST_GAP {
+        if n >= room {
+            e = vm->grow_elements(c, n + 1)
+        }
+        vm->put(e + 1 + n, bits)
+        vm->put(c + 2, vm.w(c + 2) + 1)
+        if bits == BITS_HOLE {
+            vm->note_hole(c, n)
+        }
+        return
+    }
+    vm->add_element(c, n, bits, PLAIN)
+}

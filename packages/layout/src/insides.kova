@@ -1,0 +1,698 @@
+// What Chromium has inside form controls, in shadow trees of its own: the line of a text field with
+// its buttons, the fields of a date, the label of a `select`, the track and thumb of a range. Sizes
+// and margins are those of `html.css` and `input_multiple_fields.css`.
+
+import css
+import dom
+import dom::names
+import std::math
+
+// A box inside a control with a size of its own, on the axes of its text.
+struct Tool {
+    part: Part,
+    w: f32,
+    // Negative: as high as the line it stands on.
+    h: f32,
+    start: f32,
+    end: f32,
+    pad_i: f32,
+    pad_b: f32,
+    // Above and below, less than nothing for what may stick out of its line.
+    margin_b: f32,
+}
+
+fn (t: mut Tree)->keep_style(key: String, made: own BoxStyle) u32 {
+    let index = u32(t.styles.len())
+    t.styles->push(own made)
+    t.inner_styles->put(key.clone(), index)
+    return index
+}
+
+fn (s: BoxStyle).as_flex_container() BoxStyle {
+    var a: BoxStyle = s.inherited()
+    a.display = css::Display.Flex
+    a.original_display = css::Display.Flex
+    a.flex_direction = css::FlexDirection.Row
+    a.flex_wrap = css::FlexWrap.NoWrap
+    a.row_gap = LEN_NONE
+    a.column_gap = LEN_NONE
+    return a
+}
+
+// A flex container for what stands beside one another in a field, each in the middle.
+fn (t: mut Tree)->build_row(node: dom::NodeId, parent: BoxId) BoxId {
+    let from: u32 = t.boxes[usize(parent)].style
+    let key = "${from} row"
+    var style: u32 = t.inner_styles.get(key) ?? 0
+    if style == 0 {
+        var a: BoxStyle = t.styles[usize(from)].as_flex_container()
+        a.align_items = css::Alignment{ align: css::Align.Center, safe: false }
+        style = t->keep_style(key, own a)
+    }
+    let row: BoxId = t->new_box(BoxKind.Flex, Part.Anonymous, node, style)
+    t.boxes[usize(row)].flags |= NEW_CONTEXT
+    t->link(parent, row)
+    return row
+}
+
+// Around the track of a range with a `datalist`: at least as high as the ticks above and below
+// need.
+fn (t: mut Tree)->build_tick_row(node: dom::NodeId, parent: BoxId) BoxId {
+    let from: u32 = t.boxes[usize(parent)].style
+    let key = "${from} ticks"
+    var style: u32 = t.inner_styles.get(key) ?? 0
+    if style == 0 {
+        var a: BoxStyle = t.styles[usize(from)].as_flex_container()
+        a.flex_grow = 1.0
+        let along: usize = text_axis(a.wd)
+        a.min[along] = LEN_ZERO
+        a.min[1 - along] = len_px(22.0 * a.zoom)
+        style = t->keep_style(key, own a)
+    }
+    let row: BoxId = t->new_box(BoxKind.Flex, Part.Anonymous, node, style)
+    t.boxes[usize(row)].flags |= NEW_CONTEXT
+    t->link(parent, row)
+    return row
+}
+
+// Around the track of a range with `appearance: slider-vertical`, which turns it against the
+// writing mode of the field: its values grow upwards. `StyleAdjuster`'s part for slider containers.
+fn (t: mut Tree)->build_turned_row(node: dom::NodeId, parent: BoxId, has_list: bool) BoxId {
+    let from: u32 = t.boxes[usize(parent)].style
+    let key = "${from} turned ${has_list}"
+    var style: u32 = t.inner_styles.get(key) ?? 0
+    if style == 0 {
+        var a: BoxStyle = t.styles[usize(from)].as_flex_container()
+        a.flex_grow = 1.0
+        a.min[0] = LEN_ZERO
+        if has_list {
+            // The sheet asks for it before the turn.
+            a.min[1] = len_px(22.0 * a.zoom)
+        }
+        a.wd = WD_VERTICAL_RL | 1
+        // The font isn't turned.
+        a.central = false
+        style = t->keep_style(key, own a)
+    }
+    let row: BoxId = t->new_box(BoxKind.Flex, Part.Anonymous, node, style)
+    t.boxes[usize(row)].flags |= NEW_CONTEXT
+    t->link(parent, row)
+    t->give_size(row, lu(TRACK_LENGTH * t.style(row).zoom), NONE)
+    return row
+}
+
+// The same style on an item that takes what the others leave.
+fn (t: mut Tree)->growing(from: u32) u32 {
+    let key = "${from} grows"
+    let known: ?u32 = t.inner_styles.get(key)
+    if known != null {
+        return known
+    }
+    var a: BoxStyle = t.styles[usize(from)].clone()
+    a.flex_grow = 1.0
+    a.min[text_axis(a.wd)] = LEN_ZERO
+    return t->keep_style(key, own a)
+}
+
+fn text_axis(wd: u8) usize {
+    if is_vertical(wd) {
+        return 1
+    }
+    return 0
+}
+
+fn (t: mut Tree)->build_tool(node: dom::NodeId, parent: BoxId, tool: Tool) BoxId {
+    let from: u32 = t.boxes[usize(parent)].style
+    let key = "${from} tool ${tool.w} ${tool.h} ${tool.start} ${tool.end} ${tool.pad_i} ${tool.pad_b} ${tool.margin_b}"
+    var style: u32 = t.inner_styles.get(key) ?? 0
+    if style == 0 {
+        var a: BoxStyle = t.styles[usize(from)].inherited()
+        let along: usize = text_axis(a.wd)
+        a.size[along] = len_px(tool.w)
+        if tool.h >= 0.0 {
+            a.size[1 - along] = len_px(tool.h)
+        } else {
+            a.align_self = css::Alignment{ align: css::Align.Stretch, safe: false }
+        }
+        a.margin[physical_side(a.wd, INLINE_START)] = len_px(tool.start)
+        a.margin[physical_side(a.wd, INLINE_END)] = len_px(tool.end)
+        a.margin[physical_side(a.wd, BLOCK_START)] = len_px(tool.margin_b)
+        a.margin[physical_side(a.wd, BLOCK_END)] = len_px(tool.margin_b)
+        a.has_margin = true
+        a.padding[physical_side(a.wd, INLINE_START)] = len_px(tool.pad_i)
+        a.padding[physical_side(a.wd, INLINE_END)] = len_px(tool.pad_i)
+        a.padding[physical_side(a.wd, BLOCK_START)] = len_px(tool.pad_b)
+        a.padding[physical_side(a.wd, BLOCK_END)] = len_px(tool.pad_b)
+        a.has_padding = true
+        a.flex_shrink = 0.0
+        style = t->keep_style(key, own a)
+    }
+    let made: BoxId = t->new_box(BoxKind.Block, tool.part, node, style)
+    t.boxes[usize(made)].flags |= NEW_CONTEXT
+    t->link(parent, made)
+    return made
+}
+
+fn (s: BoxStyle).cross_side() f32 {
+    // Blink asks for the font's size in whole px.
+    return math::round(math::clamp(9.0 * math::floor(s.font.px() + 0.5) / 13.0, 5.0, 21.0))
+}
+
+// The buttons that a text field has at its end, none for most.
+fn (t: mut Tree)->field_tools(
+    d: dom::Dom,
+    node: dom::NodeId,
+    made: BoxId,
+    kind: String,
+    tools: mut List<Tool>,
+) {
+    let s: BoxStyle = t.style(made).clone()
+    let em: f32 = s.font.px()
+    if kind == "search" {
+        // `AdjustSearchFieldCancelButtonStyle`
+        let side: f32 = s.cross_side()
+        tools->push(
+            Tool{
+                part: Part.ClearButton,
+                w: side,
+                h: side,
+                start: s.zoom,
+                end: 3.0 * s.zoom,
+                pad_i: 0.0,
+                pad_b: 0.0,
+                margin_b: 0.0,
+            },
+        )
+    }
+    if kind != "password" && (t->list_of(d, node, made) & SUGGESTS) != 0 {
+        tools->push(
+            Tool{
+                part: Part.Picker,
+                w: 0.66 * em,
+                h: 0.66 * em,
+                start: 0.0,
+                end: 0.0,
+                pad_i: 0.34 * em,
+                pad_b: 0.34 * em,
+                margin_b: -0.17 * em,
+            },
+        )
+    }
+    if kind == "number" {
+        tools->push(
+            Tool{
+                part: Part.SpinButton,
+                w: SPIN_WIDTH * s.zoom,
+                h: -1.0,
+                start: 0.0,
+                end: 0.0,
+                pad_i: 0.0,
+                pad_b: 0.0,
+                margin_b: 0.0,
+            },
+        )
+    }
+}
+
+const SPIN_WIDTH: f32 = 15.0
+
+// What the `datalist` of a field is good for: its being there makes room for the ticks of a range,
+// and an option to choose shows the arrow at the end of a text field.
+const HAS_LIST: u8 = 1
+const SUGGESTS: u8 = 2
+
+// Remembers it too, for `ask_lists`.
+fn (t: mut Tree)->list_of(d: dom::Dom, node: dom::NodeId, made: BoxId) u8 {
+    if !d.has_attribute(node, names::LIST) {
+        return 0
+    }
+    let found: u8 = list_state(d, node)
+    t.listed->put(made, found)
+    return found
+}
+
+// `HasValidDataListOptions`
+fn list_state(d: dom::Dom, node: dom::NodeId) u8 {
+    let name: String = d.attribute(node, names::LIST) ?? ""
+    let list: dom::NodeId = d.element_by_id(d.root(node), d.atoms.find(name))
+    if list == 0 || !d.is_html(list, names::DATALIST) {
+        return 0
+    }
+    var at: dom::NodeId = d.next_in_tree(list, list)
+    for at != 0 {
+        if d.is_html(at, names::OPTION) && !is_disabled_option(d, at) {
+            let value: ?String = d.attribute(at, names::VALUE)
+            if value != null && value != "" {
+                return HAS_LIST | SUGGESTS
+            }
+            if value == null && d.text_content(at).trim() != "" {
+                return HAS_LIST | SUGGESTS
+            }
+        }
+        at = d.next_in_tree(at, list)
+    }
+    return HAS_LIST
+}
+
+fn is_disabled_option(d: dom::Dom, option: dom::NodeId) bool {
+    let group: dom::NodeId = d.node(option).parent
+    return (
+        d.has_attribute(option, names::DISABLED)
+        || (d.is_html(group, names::OPTGROUP) && d.has_attribute(group, names::DISABLED))
+    )
+}
+
+// Marks the fields whose `datalist` came, went, or has other options.
+fn (l: mut Layout)->ask_lists(d: dom::Dom) {
+    for field in l.tree.listed.entries() {
+        let node: dom::NodeId = l.tree.boxes[usize(field.key)].node
+        if list_state(d, node) != field.value {
+            l.marks->mark(node, MARK_SELF)
+        }
+    }
+}
+
+// How many characters a number field with `min`, `max` and `step` has room for, 0 when they don't
+// say: `NumberInputType::SizeShouldIncludeDecoration`.
+fn number_characters(d: dom::Dom, node: dom::NodeId) i32 {
+    var before: i32 = 0
+    var after: i32 = 0
+    for name in [_]u32([names::MIN, names::MAX, names::STEP]) {
+        let text: String = d.attribute(node, name) ?? ""
+        var whole: i32 = 0
+        var rest: i32 = 0
+        var minus: i32 = 0
+        var in_rest = false
+        for i, c in text.bytes() {
+            if c == '-' && i == 0 {
+                minus = 1
+            } else if c == '.' && !in_rest {
+                in_rest = true
+            } else if c >= '0' && c <= '9' {
+                if in_rest {
+                    rest += 1
+                } else if whole > 0 || c != '0' {
+                    whole += 1
+                }
+            } else {
+                return 0
+            }
+        }
+        if text == "" && name != names::STEP {
+            return 0
+        }
+        before = imax(before, minus + imax(whole, 1))
+        after = imax(after, rest)
+    }
+    if after > 0 {
+        after += 1
+    }
+    return before + after
+}
+
+// ---- Dates
+
+// A date or time field: a line of pieces, each as wide as its widest value and 1 px on both sides,
+// and the button that opens the picker. `contents.values` has the text as it is shown, in the
+// language of the page's user.
+fn is_date(kind: String) bool {
+    match kind {
+        "date", "time", "datetime-local", "month", "week" => return true
+        _ => return false
+    }
+}
+
+fn (t: mut Tree)->build_date(
+    source: StyleSource,
+    contents: Contents,
+    fonts: mut Fonts,
+    node: dom::NodeId,
+    made: BoxId,
+    kind: String,
+) {
+    let hint: String
+    match kind {
+        "date" => hint = "mm/dd/yyyy"
+        "time" => hint = "--:--\u{202F}--"
+        "datetime-local" => hint = "mm/dd/yyyy, --:--\u{202F}--"
+        "month" => hint = "--------- ----"
+        "week" => hint = "Week --, ----"
+        _ => hint = ""
+    }
+    let known: ?String = contents.values.get(node)
+    let text: String
+    if known != null && known != "" {
+        text = known.clone()
+    } else {
+        text = own hint
+    }
+    t.boxes[usize(made)].flags |= TEXT_FIELD
+    let row: BoxId = t->build_row(node, made)
+    if part_id(source, node, css::PseudoElement.DatetimeEdit) != 0 {
+        t->build_styled_date(source, mut fonts, made, row, kind, text)
+        t->build_part(
+            source,
+            mut fonts,
+            made,
+            row,
+            css::PseudoElement.PickerIndicator,
+            Part.Picker,
+            0.0,
+        )
+        return
+    }
+    let s: BoxStyle = t.style(row).clone()
+    let em: f32 = s.font.px()
+    let pieces: List<DatePart> = date_parts(text)
+    var width: i32 = 0
+    for part in pieces {
+        width += part.widest(text, s, mut fonts)
+    }
+    let key = "${t.boxes[usize(row)].style} date ${ceil_px(width)}"
+    var style: u32 = t.inner_styles.get(key) ?? 0
+    if style == 0 {
+        var a: BoxStyle = s.inherited()
+        let along: usize = text_axis(a.wd)
+        var length = f32(ceil_px(width)) / 64.0
+        if is_vertical(a.wd) {
+            // With the padding that is above and below.
+            length -= 2.0 * s.zoom
+        }
+        a.size[along] = len_px(length)
+        a.min[along] = LEN_ZERO
+        a.flex_grow = 1.0
+        a.flex_basis = LEN_ZERO
+        // Above and below, also when the parts stand below one another.
+        a.padding[0] = len_px(s.zoom)
+        a.padding[2] = len_px(s.zoom)
+        a.has_padding = true
+        a.overflow_x = css::Overflow.Hidden
+        a.overflow_y = css::Overflow.Hidden
+        a.scroll_container = true
+        a.collapse = css::WhiteSpaceCollapse.Preserve
+        a.no_wrap = true
+        style = t->keep_style(key, own a)
+    }
+    let edit: BoxId = t->new_box(BoxKind.Block, Part.InnerEditor, node, style)
+    t.boxes[usize(edit)].flags |= NEW_CONTEXT
+    t->link(row, edit)
+    let field_key = "${style} date part"
+    var field: u32 = t.inner_styles.get(field_key) ?? 0
+    if field == 0 {
+        var a: BoxStyle = t.styles[usize(style)].inherited()
+        a.display = css::Display.Inline
+        a.original_display = css::Display.Inline
+        let edge: Len = len_px(s.zoom)
+        a.padding = [edge, edge, edge, edge]
+        a.has_padding = true
+        field = t->keep_style(field_key, own a)
+    }
+    for part in pieces {
+        let shown: String = text[part.start..<part.end].clone()
+        if part.is_value {
+            let box: BoxId = t->new_box(BoxKind.Inline, Part.Anonymous, node, field)
+            t->link(edit, box)
+            t->build_generated(node, box, own shown)
+        } else {
+            t->build_generated(node, edit, own shown)
+        }
+    }
+    t->finish_children_of(edit)
+    let tool: Tool
+    if kind == "time" {
+        // Rounded, for sizes of fonts are kept a hair too small.
+        let clock: f32 = math::round(1.05 * em * 1024.0) / 1024.0
+        tool = Tool{
+            part: Part.Picker,
+            w: clock,
+            h: clock,
+            start: 8.0 * s.zoom,
+            end: 0.0,
+            pad_i: 3.0 * s.zoom,
+            pad_b: 3.0 * s.zoom,
+            margin_b: 0.0,
+        }
+    } else {
+        tool = Tool{
+            part: Part.Picker,
+            w: em,
+            h: em,
+            start: 0.0,
+            end: 0.0,
+            pad_i: 2.0 * s.zoom,
+            pad_b: 2.0 * s.zoom,
+            margin_b: 0.0,
+        }
+    }
+    t->build_tool(node, row, tool)
+}
+
+struct DatePart {
+    start: usize,
+    end: usize,
+    // What the user can change: a day, a month, an hour.
+    is_value: bool,
+}
+
+fn date_parts(text: String) List<DatePart> {
+    var found = List<DatePart>.new()
+    let bytes: []u8 = text.bytes()
+    var i: usize = 0
+    for i < bytes.len() {
+        let start: usize = i
+        let is_word: bool = separator_at(bytes, i) == 0
+        for i < bytes.len() && (separator_at(bytes, i) == 0) == is_word {
+            i += math::max(separator_at(bytes, i), 1)
+        }
+        let word: String = text[start..<i]
+        let is_value: bool = is_word && word != "Week" && word != "Semana" && word != "de"
+        let before: ?DatePart = found.get_last()
+        if before != null && !before.is_value && !is_value {
+            found[found.len() - 1].end = i
+        } else {
+            found->push(DatePart{ start: start, end: i, is_value: is_value })
+        }
+    }
+    return found
+}
+
+// How many bytes the separator at `i` has, 0 for none.
+fn separator_at(bytes: []u8, i: usize) usize {
+    match bytes[i] {
+        ' ', '/', ':', ',', '.' => return 1
+        0xE2 => return 3
+        _ => return 0
+    }
+}
+
+const MONTH_NAMES: [24]String = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+    "janeiro",
+    "fevereiro",
+    "março",
+    "abril",
+    "maio",
+    "junho",
+    "julho",
+    "agosto",
+    "setembro",
+    "outubro",
+    "novembro",
+    "dezembro",
+]
+
+// `DateTimeFieldElement::MaximumWidth`
+fn (part: DatePart).widest(text: String, s: BoxStyle, fonts: mut Fonts) i32 {
+    let shown: String = text[part.start..<part.end]
+    var width: i32 = fonts->text_width(s, shown)
+    if !part.is_value {
+        return width
+    }
+    if (
+        shown == "AM"
+        || shown == "PM"
+        || (shown == "--" && text[..<part.start].ends_with("\u{202F}"))
+    ) {
+        width = imax(fonts->text_width(s, "AM"), fonts->text_width(s, "PM"))
+        width = imax(width, fonts->text_width(s, "--"))
+    } else if shown.len() <= 2 {
+        width = imax(width, fonts->text_width(s, "00"))
+        if part.start == 0 && part.end < text.len() && text[part.end] == '/' {
+            width = imax(width, fonts->text_width(s, "mm"))
+        } else if part.start > 0 && text[part.start - 1] == '/' {
+            width = imax(width, fonts->text_width(s, "dd"))
+        }
+    } else if shown.len() == 4 && !(shown[0] >= 'A' && shown[0] <= 'Z') && shown != "maio" {
+        width = imax(width, fonts->text_width(s, "275760"))
+    } else if shown == "---" || (shown.len() == 3 && shown[0] >= '0' && shown[0] <= '9') {
+        width = imax(width, fonts->text_width(s, "000"))
+    } else {
+        let from: usize
+        if text.contains(" de ") {
+            from = 12
+        } else {
+            from = 0
+        }
+        width = imax(width, fonts->text_width(s, "---------"))
+        for name in MONTH_NAMES[from..<(from + 12)] {
+            width = imax(width, fonts->text_width(s, name))
+        }
+    }
+    // Whatever `zoom` is.
+    return width + 2 * 64
+}
+
+// ---- Ranges
+
+// The track of a range and the thumb on it, which `thumb_offset` places.
+fn (t: mut Tree)->build_range(
+    d: dom::Dom,
+    source: StyleSource,
+    contents: Contents,
+    fonts: mut Fonts,
+    node: dom::NodeId,
+    made: BoxId,
+) {
+    if part_id(source, node, css::PseudoElement.SliderContainer) != 0 {
+        t->build_styled_range(source, mut fonts, made, range_fraction(d, contents, node))
+        return
+    }
+    let has_list: bool = t->list_of(d, node, made) != 0
+    let s: BoxStyle = t.style(made)
+    let holder: BoxId
+    if s.appearance == css::Appearance.SliderVertical && !is_vertical(s.wd) {
+        holder = t->build_turned_row(node, made, has_list)
+    } else if has_list {
+        holder = t->build_tick_row(node, made)
+    } else {
+        holder = made
+    }
+    let from: u32 = t.boxes[usize(holder)].style
+    let key = "${from} track"
+    var style: u32 = t.inner_styles.get(key) ?? 0
+    if style == 0 {
+        var a: BoxStyle = t.styles[usize(from)].inherited()
+        a.flex_grow = 1.0
+        a.flex_basis = LEN_ZERO
+        a.min[text_axis(a.wd)] = LEN_ZERO
+        a.align_self = css::Alignment{ align: css::Align.Center, safe: false }
+        style = t->keep_style(key, own a)
+    }
+    let track: BoxId = t->new_box(BoxKind.Block, Part.Track, node, style)
+    t.boxes[usize(track)].flags |= NEW_CONTEXT
+    t->link(holder, track)
+    let zoom: f32 = t.style(made).zoom
+    let thumb: BoxId = t->build_tool(
+        node,
+        track,
+        Tool{
+            part: Part.Thumb,
+            w: 16.0 * zoom,
+            h: 16.0 * zoom,
+            start: 0.0,
+            end: 0.0,
+            pad_i: 0.0,
+            pad_b: 0.0,
+            margin_b: 0.0,
+        },
+    )
+    t.boxes[usize(thumb)].flags &= ~NEW_CONTEXT
+    t.thumbs->put(thumb, range_fraction(d, contents, node))
+}
+
+// Where between its ends the value of a range is, as `StepRange` cleans it.
+fn range_fraction(d: dom::Dom, contents: Contents, node: dom::NodeId) f64 {
+    let known: ?f32 = contents.fractions.get(node)
+    if known != null {
+        return f64(known)
+    }
+    let least: f64 = number_or(d.attribute(node, names::MIN), 0.0)
+    let most: f64 = math::max(
+        number_or(d.attribute(node, names::MAX), math::max(least, 100.0)),
+        least,
+    )
+    if most <= least {
+        return 0.0
+    }
+    var at: f64 = number_or(contents.value_of(d, node), (least + most) / 2.0)
+    at = math::clamp(at, least, most)
+    let step: f64 = number_or(d.attribute(node, names::STEP), 1.0)
+    if step > 0.0 && d.attribute(node, names::STEP) != "any" {
+        at = least + math::floor((at - least) / step + 0.5) * step
+        if at > most {
+            at -= step
+        }
+    }
+    return (at - least) / (most - least)
+}
+
+fn number_or(text: ?String, fallback: f64) f64 {
+    if text == null {
+        return fallback
+    }
+    // HTML's numbers may begin with the point.
+    let v: ?f64
+    if text.starts_with(".") {
+        v = f64.parse("0${text}")
+    } else if text.starts_with("-.") {
+        v = f64.parse("-0${text[1..]}")
+    } else {
+        v = f64.parse(text)
+    }
+    if v == null || !(v > -1.0e300 && v < 1.0e300) {
+        return fallback
+    }
+    return v
+}
+
+fn (t: Tree).thumb_offset(thumb: BoxId, free: i32) i32 {
+    let at: ?f64 = t.thumbs.get(thumb)
+    if at == null {
+        return 0
+    }
+    return i32(at * f64(free))
+}
+
+// ---- Placeholders
+
+// `HandleTextControlPlaceholder`: over the text, their baselines at one height. A field as large as
+// its contents makes room for it.
+fn (w: mut Work)->handle_placeholder(t: Tree, r: mut BlockRun, c: BoxId) {
+    let keeps_size: bool = !t.style(r.b).field_sizing_content
+    var room: BlockSpace = r.child
+    let beside: BoxId = t.boxes[usize(r.b)].last
+    if keeps_size && t.kind(beside) == BoxKind.Flex {
+        // As wide as the text, beside the buttons.
+        room.avail_i = w.size_in(t.first(beside), r.wd).w
+    }
+    var sp: Space = room.isolated(t, c)
+    sp.inline_auto = STRETCH_IMPLICIT
+    let out: Outcome = w->perform(t, c, sp)
+    let size: Size = w.size_in(c, r.wd)
+    var at: i32 = r.insets.b0
+    if !t.has(r.b, TEXT_AREA) && r.first_baseline != NONE && out.first_baseline != NONE {
+        at = r.first_baseline - out.first_baseline
+        if !keeps_size && at < r.insets.b0 {
+            at = r.insets.b0
+            let lower: i32 = at + out.first_baseline - r.first_baseline
+            w->shift_children(t, r.b, lower)
+            r.first_baseline += lower
+            r.last_baseline = r.first_baseline
+        }
+    }
+    w->place(c, r.b, r.insets.i0, at)
+    if !keeps_size {
+        r.at = imax(r.at, at + size.h)
+    }
+}

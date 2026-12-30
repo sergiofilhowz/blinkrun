@@ -1,0 +1,184 @@
+import css
+import dom
+import dom::html
+import dom::names
+import std
+import std::fs
+import std::stdout
+
+// Compares blocks of declarations with Chromium's: `tests/blocks.tsv` has the text of a block, its
+// `cssText`, its items (name, value and priority, with \x02 between them and \x01 behind each) and
+// the values of the shorthands it can say.
+//
+// `tests/computed.tsv` has the text of a `style` attribute and the shorthands `getComputedStyle`
+// answers for it.
+//
+// Usage: blocks [--show <text>] [--computed] [file]
+
+fn main(args: []String, io: std::Io) u8!std::IoError {
+    var path = "tests/blocks.tsv"
+    var show: ?String = null
+    var computed = false
+    var i: usize = 1
+    for i < args.len() {
+        if args[i] == "--computed" {
+            computed = true
+            path = "tests/computed.tsv"
+            i += 1
+        } else if args[i] == "--show" && i + 1 < args.len() {
+            show = args[i + 1].clone()
+            i += 2
+        } else {
+            path = args[i].clone()
+            i += 1
+        }
+    }
+    var file = try fs::FileReader.open(path, io)
+    let text: String = try file->read_all(64_000_000, io)
+    if computed {
+        try stdout::print(compare_computed(text, show), io)
+        return 0
+    }
+    var d: dom::Dom = dom::Dom.new()
+    let document: dom::NodeId = d->create_document(true)
+    var e: css::StyleEngine = css::StyleEngine.new(
+        document,
+        css::Environment.desktop(1280.0, 720.0, 1.0),
+    )
+    var all: u32 = 0
+    var wrong_texts: u32 = 0
+    var wrong_items: u32 = 0
+    var wrong_shorthands: u32 = 0
+    var out = ""
+    for line in text.split("\n") {
+        if line == "" {
+            continue
+        }
+        all += 1
+        var cells = List<String>.new()
+        for cell in line.split("\t") {
+            cells->push(unescaped(cell))
+        }
+        let block: u32 = e->parse_block(cells[0], false)
+        let shown: bool = show != null && (show == "" || cells[0].starts_with(show))
+        let ours: String = e.block_text(block)
+        if ours != cells[1] {
+            wrong_texts += 1
+            if shown {
+                out->append("text ${cells[0]}\n    ours   ${ours}\n    theirs ${cells[1]}\n")
+            }
+        }
+        var items = ""
+        for k in 0..<e.block_len(block) {
+            let name: String = e.block_item(block, k)
+            if k > 0 {
+                items->push(1)
+            }
+            items->append(name)
+            items->push(2)
+            items->append(e.block_value(block, name))
+            items->push(2)
+            items->append(e.block_priority(block, name))
+        }
+        if items != cells[2] {
+            wrong_items += 1
+            if shown {
+                out->append("items ${cells[0]}\n    ours   ${items}\n    theirs ${cells[2]}\n")
+            }
+        }
+        for pair in cells[3].split("\x01") {
+            let at: usize = pair.index_of("\x02") ?? 0
+            if at == 0 {
+                continue
+            }
+            let value: String = e.block_value(block, pair[..<at])
+            if value != pair[(at + 1)..] {
+                wrong_shorthands += 1
+                if shown {
+                    out->append(
+                        "value ${pair[..<at]} of ${cells[0]}\n    ours   ${value}\n    theirs ${pair[(at + 1)..]}\n",
+                    )
+                }
+            }
+        }
+    }
+    out->append(
+        "${all} blocks: ${wrong_texts} texts, ${wrong_items} lists of items and ${wrong_shorthands} shorthands unlike Chromium's\n",
+    )
+    try stdout::print(out, io)
+    if wrong_texts + wrong_items + wrong_shorthands == 0 {
+        return 0
+    }
+    return 1
+}
+
+fn unescaped(cell: String) String {
+    if !cell.contains("\\") || cell == "\\-" {
+        return cell.clone()
+    }
+    var out = ""
+    var i: usize = 0
+    for i < cell.len() {
+        if cell[i] == '\\' && i + 1 < cell.len() {
+            match cell[i + 1] {
+                'n' => out->push('\n')
+                't' => out->push('\t')
+                'r' => out->push('\r')
+                _ => out->push(cell[i + 1])
+            }
+            i += 2
+        } else {
+            out->push(cell[i])
+            i += 1
+        }
+    }
+    return out
+}
+
+fn compare_computed(text: String, show: ?String) String {
+    var d: dom::Dom = dom::Dom.new()
+    let document: dom::NodeId = d->create_document(true)
+    html::parse(mut d, document, "<!doctype html><body><div></div>", true)
+    let body: dom::NodeId = d.last_element(d.document_element(document))
+    let div: dom::NodeId = d.first_element(body)
+    var e: css::StyleEngine = css::StyleEngine.new(
+        document,
+        css::Environment.desktop(800.0, 600.0, 1.0),
+    )
+    var states: css::NodeStates = css::NodeStates.new()
+    var all: u32 = 0
+    var wrong: u32 = 0
+    var out = ""
+    for line in text.split("\n") {
+        let tab: usize = line.index_of("\t") ?? 0
+        if tab == 0 {
+            continue
+        }
+        let given: String = unescaped(line[..<tab])
+        d->set_attribute(div, names::STYLE, given.clone())
+        e->update(mut d, mut states)
+        for pair in unescaped(line[(tab + 1)..]).split("\x01") {
+            let at: usize = pair.index_of("\x02") ?? 0
+            all += 1
+            let name: String = pair[..<at]
+            let theirs: String = pair[(at + 1)..]
+            let value: ?String = e->computed_text(
+                d,
+                states,
+                div,
+                css::PseudoElement.None,
+                name,
+                null,
+            )
+            let ours: String = own value ?? "(none)"
+            if ours != theirs {
+                wrong += 1
+                if show != null && (show == "" || name == show) {
+                    out->append("${name} of ${given}\n    ours   ${ours}\n    theirs ${theirs}\n")
+                }
+            }
+        }
+    }
+    out->append("${all} computed values: ${wrong} unlike Chromium's\n")
+    return out
+}

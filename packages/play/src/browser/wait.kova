@@ -1,0 +1,574 @@
+import jsvm
+import play::clone
+import play::os
+import std
+import std::math
+import std::mem
+import web
+
+// Operations that wait. Each is a record: tried at once, and again when the page changed
+// (`tab.version()`) or when the time that Playwright lets pass between two tries has. A page where
+// nothing moves costs nothing.
+
+pub struct Pointer {
+    // As `MouseEvent.button`.
+    pub button: u32 = 0,
+    pub count: u32 = 1,
+    pub delay: f64 = 0,
+    pub position: ?web::Point = null,
+    // `ALT` and so on; null leaves them as they are.
+    pub modifiers: ?u32 = null,
+    pub steps: u32 = 1,
+}
+
+pub struct Choice {
+    pub value_or_label: ?String = null,
+    pub value: ?String = null,
+    pub label: ?String = null,
+    pub index: ?u32 = null,
+    // A handle of an `option`.
+    pub handle: u32 = 0,
+}
+
+pub enum SelectorState implements std::Equality {
+    Attached,
+    Detached,
+    Visible,
+    Hidden,
+}
+
+pub enum Action {
+    Click {
+        pointer: Pointer,
+    },
+    DoubleClick {
+        pointer: Pointer,
+    },
+    Tap {
+        pointer: Pointer,
+    },
+    Hover {
+        pointer: Pointer,
+    },
+    Fill {
+        text: String,
+    },
+    Type {
+        text: String,
+        delay: f64,
+    },
+    Press {
+        key: String,
+        delay: f64,
+    },
+    Check {
+        on: bool,
+        pointer: Pointer,
+    },
+    Select {
+        choices: List<Choice>,
+    },
+    Files {
+        files: List<web::FileData>,
+        is_directory: bool,
+        // The test made them up: Playwright's script puts them in. Those with a path are chosen as
+        // a person does.
+        are_made: bool,
+    },
+    Focus,
+    Blur,
+    Drag {
+        target: String,
+        from: ?web::Point,
+        to: ?web::Point,
+        steps: u32,
+    },
+    // The second half of a drag.
+    Drop {
+        to: ?web::Point,
+        steps: u32,
+    },
+    Dispatch {
+        kind: String,
+        init: clone::Packed,
+    },
+    ScrollIntoView,
+    SelectText,
+    Highlight,
+    TextContent,
+    InnerText,
+    InnerHtml,
+    InputValue,
+    Attribute {
+        name: String,
+    },
+    // `isEnabled` and the like.
+    IsState {
+        state: State,
+    },
+    Box,
+    AriaSnapshot {
+        for_reader: bool,
+        depth: u32,
+    },
+    Shot {
+        shot: Shot,
+    },
+    WaitForSelector {
+        state: SelectorState,
+        handle: bool,
+    },
+    WaitForState {
+        state: State,
+    },
+    ContentFrame,
+    OwnerFrame,
+    // `locator.evaluate`: once the element is there.
+    Evaluate {
+        call: Call,
+    },
+}
+
+// What a waiting operation is doing.
+enum Stage implements std::Equality {
+    // Looks for the element.
+    Find,
+    // Has it, and tries the action on it.
+    Try,
+    // Input is under way: `steps`.
+    Perform,
+    // Waits for the navigations that the action began.
+    Settle,
+    // Waits for a promise of the page.
+    Promise,
+}
+
+enum Work {
+    Act {
+        action: Action,
+    },
+    Expect {
+        expectation: Expectation,
+    },
+    // `waitForFunction`.
+    Function {
+        call: Call,
+        polling: f64,
+    },
+    // A promise of the page: `evaluate`.
+    Promise,
+    Load {
+        state: String,
+    },
+    Navigate {
+        navigation: u32,
+        until: String,
+        url: String,
+        // The frame shows the new document.
+        committed: bool,
+        request: u64,
+    },
+    // `setContent`.
+    Content {
+        until: String,
+    },
+    // Input at a page, with pauses.
+    Input,
+    Picture {
+        shot: Shot,
+    },
+    // `toHaveScreenshot`: see `Wait.watched`.
+    Watch,
+}
+
+pub struct Options {
+    // 0: no end.
+    pub timeout: f64 = 0,
+    pub strict: bool = true,
+    pub force: bool = false,
+    pub trial: bool = false,
+    pub no_wait_after: bool = false,
+}
+
+struct Wait {
+    // The promise.
+    id: u32,
+    work: Work,
+    options: Options,
+    deadline: f64,
+    began: f64,
+    // Where the selector begins: a frame, or an element in it.
+    frame: u32,
+    root: u32,
+    wanted: Wanted,
+    log: Log,
+    stage: Stage,
+    fresh: bool,
+    // The state of the page at the last try, and when to try again though nothing changed.
+    seen: u64,
+    wake_at: f64,
+    // When an assertion didn't hold for the first time, and until when it keeps to itself that it
+    // does now.
+    missed_at: ?f64 = null,
+    held_until: f64 = 0,
+    // How often the element was looked for.
+    looks: u32,
+    // The element, and how often the action was tried on it.
+    at_frame: u32,
+    at_node: u32,
+    tries: u32,
+    // Where the element was in the frame before, and that frame: it must stand still.
+    box: ?web::Rect,
+    box_frame: u64,
+    box_time: f64,
+    steady: bool,
+    // Try again when this frame has drawn so often; 0: that is nothing to it. `hurries`: it is
+    // drawn at once, not when it is due.
+    draws: u64 = 0,
+    draws_in: u32 = 0,
+    hurries: bool = false,
+    // Not before the page's own tasks have run once more: `Page.rounds` when it began to wait.
+    round: u64 = 0,
+    // The page is being left, see leaving.kova.
+    stalls: bool = false,
+    // It moved at the last try: until then it is followed, for as soon as it stands the pause is
+    // over.
+    follows_until: f64 = 0,
+    steps: List<InputStep>,
+    // The modifiers to be put back.
+    before: ?u32,
+    // A promise of the page's realm: `page.kept`'s number.
+    promise: u32,
+    value: jsvm::Value,
+    // The document it is of, and whether a `then` was looked for.
+    document: u32,
+    settled: bool,
+    want_handle: bool,
+    // What an assertion saw last.
+    last: ?Verdict,
+    // See checks.kova: the handler it waits for, whether what called it must hide now, and the
+    // document that is being left.
+    holdup: ?Hold,
+    hides: bool,
+    leaves: ?u32,
+    // It is held up within a try whose beginning the log has.
+    begun: bool,
+    watched: ?Watched,
+}
+
+fn never() f64 {
+    return f64.INF
+}
+
+fn Wait.new(id: u32, work: own Work, options: Options, now: f64) Wait {
+    var deadline: f64 = never()
+    if options.timeout > 0 {
+        deadline = now + options.timeout
+    }
+    return Wait{
+        id: id,
+        work: own work,
+        options: options,
+        deadline: deadline,
+        began: now,
+        frame: web::MAIN_FRAME,
+        root: 0,
+        wanted: Wanted{ text: "", parts: List<String>.new(), engines: List<String>.new() },
+        log: Log.new(),
+        stage: Stage.Find,
+        fresh: true,
+        seen: 0,
+        wake_at: never(),
+        missed_at: null,
+        held_until: 0,
+        looks: 0,
+        at_frame: 0,
+        at_node: 0,
+        tries: 0,
+        box: null,
+        box_frame: 0,
+        box_time: 0,
+        steady: false,
+        draws: 0,
+        draws_in: 0,
+        hurries: false,
+        round: 0,
+        stalls: false,
+        follows_until: 0,
+        steps: List<InputStep>.new(),
+        before: null,
+        promise: 0,
+        value: jsvm::UNDEFINED,
+        document: 0,
+        settled: false,
+        want_handle: false,
+        last: null,
+        holdup: null,
+        hides: false,
+        leaves: null,
+        begun: false,
+        watched: null,
+    }
+}
+
+// How a try ended.
+enum Outcome {
+    Done {
+        data: Data,
+    },
+    Failed {
+        failure: Failure,
+    },
+    // The stage changed: go on at once.
+    Onward,
+    // Try again when the page changes, or at `wake_at`.
+    Later,
+}
+
+fn done() Outcome {
+    return Outcome.Done{ data: Data.None }
+}
+
+// What Playwright's script in the page would throw: Chromium puts the error's name before the
+// message.
+fn refused(message: String) Outcome {
+    return failed("Error: ${message}")
+}
+
+fn failed(message: String) Outcome {
+    return Outcome.Failed{ failure: Failure.plain(message) }
+}
+
+// ---- the turn of all of them ---------------------------------------------------------------------------
+
+// Tries every operation that something happened for. True when one of them did something to the
+// page.
+fn (p: mut Page)->run_waits() bool {
+    var left: List<Wait> = mem::replace(mut p.waits, List<Wait>.new())
+    var acted: bool = false
+    for let next = left->pop_first() {
+        var wait: Wait = own next
+        if !p.is_due(wait) {
+            p.waits->push(own wait)
+            continue
+        }
+        var outcome: Outcome = p->advance(mut wait)
+        if p.is_stuck() && p.heard < wait.deadline && !wait.works_when_stuck() {
+            // What it says was said by a script that was ended.
+            outcome = Outcome.Later
+        }
+        p->jot_log(mut wait)
+        match outcome {
+            Outcome.Done, Outcome.Failed => p->let_go(mut wait)
+            _ => {}
+        }
+        match outcome {
+            Outcome.Done => {
+                p->settle(wait.id, own outcome.data)
+                acted = true
+            }
+            Outcome.Failed => {
+                var failure: Failure = own outcome.failure
+                if failure.log.len() == 0 {
+                    failure.log = own wait.log.lines
+                }
+                p->refuse(wait.id, own failure)
+                acted = true
+            }
+            _ => {
+                wait.fresh = false
+                wait.seen = p.tab.version()
+                p.waits->push(own wait)
+            }
+        }
+    }
+    return acted
+}
+
+fn (p: Page).is_due(wait: Wait) bool {
+    if wait.round == p.rounds {
+        return false
+    }
+    if wait.fresh || p.now >= wait.deadline || p.now >= wait.wake_at {
+        return true
+    }
+    if wait.stalls {
+        return !p.is_silent()
+    }
+    if wait.draws > 0 && p.frames_of(wait.draws_in) >= wait.draws {
+        return true
+    }
+    if wait.leaves != null {
+        return !p.loading.contains(web::MAIN_FRAME)
+    }
+    match wait.stage {
+        Stage.Perform => return false
+        // Promises settle and navigations end without a change that shows.
+        Stage.Promise, Stage.Settle => return true
+        _ => {}
+    }
+    match wait.work {
+        Work.Load, Work.Navigate, Work.Content => return true
+        _ => return wait.seen != p.tab.version() || (wait.held_until > 0 && !p.expects_answers())
+    }
+}
+
+// Playwright sees a change at its next look only, and a click takes it two frames: what comes
+// meanwhile is there when it acts, and tests and applications rely on it without knowing. So while
+// the page still waits for the network, what waited for the page holds back until Playwright would
+// have looked, and not a moment longer than the network needs.
+fn (p: Page).holds_back(w: mut Wait, look: f64) bool {
+    if w.held_until == 0 {
+        w.held_until = look
+    }
+    // Also when that has passed by now: first what has come is heard.
+    if p.heard < w.held_until && p.expects_answers() {
+        w.wake_at = w.held_until
+        return true
+    }
+    w.held_until = 0
+    return false
+}
+
+// The time as it is, not as the turn began: what the page has done meanwhile may have taken long,
+// and what the network brought in that time lies in the queue until the turn is over.
+fn (p: Page).clock() f64 {
+    let lag: ?f64 = p.lag
+    if lag == null {
+        return p.now
+    }
+    return math::max(p.now, os::monotonic_ms() + lag)
+}
+
+// How long something said on a WebSocket counts as a question. Not everything that is said there
+// gets an answer.
+const SOCKET_PATIENCE: f64 = 1000
+
+// Whether requests of the page are under way, or what it does with their answers. Applications ask
+// on their sockets too: a document that comes that way is still on its way when the page around it
+// stands.
+fn (p: Page).expects_answers() bool {
+    if p.fetches.len() > 0 || (p.asked_at > 0 && p.heard < p.asked_at + SOCKET_PATIENCE) {
+        return true
+    }
+    let due: ?f64 = p.tab.next_deadline()
+    return due != null && due <= p.now && !p.tab.page.wants_frame()
+}
+
+// When Playwright looks the next time: it looked first at `first`, and `pauses` lie between its
+// looks, the last again and again.
+fn next_look(first: f64, now: f64, pauses: []f64) f64 {
+    var at: f64 = first
+    for pause in pauses {
+        at += pause
+        if at > now {
+            return at
+        }
+    }
+    let last: f64 = pauses[pauses.len() - 1]
+    return at + (math::floor((now - at) / last) + 1) * last
+}
+
+fn (p: Page).frames_of(frame: u32) u64 {
+    let page: ?web::Page = p.tab.frame(frame)
+    if page == null {
+        return 0
+    }
+    return page.frames.count
+}
+
+// When an operation wants to be tried though nothing happens.
+fn (p: Page).next_wait() f64 {
+    var first: f64 = never()
+    for wait in p.waits {
+        if wait.fresh {
+            return 0
+        }
+        first = math::min(first, math::min(wait.deadline, wait.wake_at))
+    }
+    return first
+}
+
+fn (p: mut Page)->advance(w: mut Wait) Outcome {
+    // What a long script has brought about still gets its look.
+    if p.heard >= w.deadline && !w.fresh {
+        return p->give_up(mut w)
+    }
+    w.wake_at = never()
+    w.draws = 0
+    w.hurries = false
+    w.round = 0
+    w.stalls = p.is_leaving() && w.only_reads()
+    if w.stalls || (p.is_stuck() && !w.works_when_stuck()) {
+        return Outcome.Later
+    }
+    for {
+        let outcome: Outcome
+        match w.work {
+            Work.Act => outcome = p->go_on_acting(mut w)
+            Work.Expect => outcome = p->try_expect(mut w)
+            Work.Function => outcome = p->try_function(mut w)
+            Work.Promise => outcome = p->try_promise(mut w)
+            Work.Load => outcome = p.try_load(w)
+            Work.Navigate => outcome = p.try_navigate(w)
+            Work.Content => outcome = p.try_content(w)
+            Work.Input => outcome = p->go_on_with_input(mut w)
+            Work.Picture => outcome = p->try_picture(w)
+            Work.Watch => outcome = p->try_watch(mut w)
+        }
+        match outcome {
+            Outcome.Onward => {
+                // The step before called a script that was ended.
+                if p.is_stuck() && !w.works_when_stuck() {
+                    return Outcome.Later
+                }
+            }
+            _ => return outcome
+        }
+    }
+}
+
+// The time is over.
+fn (p: mut Page)->give_up(w: mut Wait) Outcome {
+    p->note_waste(w)
+    if w.promise != 0 {
+        p.tab->release(w.at_frame, w.promise)
+        w.promise = 0
+    }
+    match w.work {
+        Work.Expect => return w.expect_too_late()
+        Work.Navigate => {
+            var late: Failure = Failure.late(w.options.timeout)
+            late.message = "Timeout ${jsvm::number_text(w.options.timeout)}ms exceeded."
+            return Outcome.Failed{ failure: own late }
+        }
+        Work.Watch => {
+            let watched: ?Watched = w.watched
+            if watched != null {
+                return watched.report(
+                    w,
+                    "Timeout ${jsvm::number_text(w.options.timeout)}ms exceeded.",
+                )
+            }
+            return done()
+        }
+        _ => return Outcome.Failed{ failure: Failure.late(w.options.timeout) }
+    }
+}
+
+// A page that goes while something has waited in it for so long went because the test ran out of
+// time.
+const LONG_WAIT: f64 = 3000
+
+// The page is gone.
+pub fn (p: mut Page)->fail_all(why: Failure) {
+    var left: List<Wait> = mem::replace(mut p.waits, List<Wait>.new())
+    for let wait = left->pop_first() {
+        if p.now - wait.began > LONG_WAIT {
+            p->note_waste(wait)
+        }
+        var failure: Failure = why.clone()
+        failure.log = wait.log.lines.clone()
+        p->refuse(wait.id, own failure)
+    }
+}

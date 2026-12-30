@@ -1,0 +1,124 @@
+// A random number below `limit`, which isn't 0, and not 0 itself.
+pub fn (limit: Number).random_below(random: mut Random) Number {
+    let length: usize = limit.byte_length()
+    let spare: usize = length * 8 - limit.bit_length()
+    for {
+        var bytes: List<u8> = random->bytes(length)
+        bytes[0] &= u8(0xFF) >> u8(spare)
+        let n: Number = Number.from_bytes(bytes)
+        if !n.is_zero() && n.compare(limit) < 0 {
+            return n
+        }
+    }
+}
+
+fn small_primes() List<u32> {
+    var out = List<u32>.from([3])
+    var n: u32 = 5
+    for n < 4000 {
+        var prime = true
+        for p in out {
+            if p * p > n {
+                break
+            }
+            if n % p == 0 {
+                prime = false
+                break
+            }
+        }
+        if prime {
+            out->push(n)
+        }
+        n += 2
+    }
+    return out
+}
+
+fn (n: Number).rest_of(small: u32) u32 {
+    var rest: u64 = 0
+    for limb_ in n.limbs.reversed() {
+        rest = ((rest << 32) | u64(limb_)) % u64(small)
+    }
+    return u32(rest)
+}
+
+// Miller and Rabin's test with random bases, for an odd number above 4000.
+fn (n: Number).is_probably_prime(rounds: usize, random: mut Random) bool {
+    let m: Modulus = Modulus.new(n)
+    let one: Residue = m.one()
+    let minus_one: Residue = m.negated(one)
+    let less: Number = n.minus(Number.of(1))
+    var odd: Number = less.half()
+    var twos: usize = 1
+    for !odd.is_odd() {
+        odd = odd.half()
+        twos += 1
+    }
+    for _ in 0..<rounds {
+        var x: Residue = m.power(m.enter(less.random_below(mut random)), odd)
+        if x == one || x == minus_one {
+            continue
+        }
+        var passed = false
+        for _ in 1..<twos {
+            x = m.times(x, x)
+            if x == minus_one {
+                passed = true
+                break
+            }
+        }
+        if !passed {
+            return false
+        }
+    }
+    return true
+}
+
+// A random prime of exactly `bits` bits with the two uppermost set, and `p - 1` without a divisor
+// in common with `e`.
+pub fn random_prime(bits: usize, e: Number, random: mut Random) Number {
+    let primes: List<u32> = small_primes()
+    let length: usize = (bits + 7) / 8
+    let top = u32(bits - 1) % 8
+    for {
+        var bytes: List<u8> = random->bytes(length)
+        bytes[0] &= u8((u32(2) << top) - 1)
+        bytes[0] |= u8(u32(1) << top)
+        if top > 0 {
+            bytes[0] |= u8(u32(1) << (top - 1))
+        } else {
+            bytes[1] |= 0x80
+        }
+        bytes[length - 1] |= 1
+        let candidate: Number = Number.from_bytes(bytes)
+        // From here upwards, by the rests of the small primes.
+        var rests = List<u32>.new()
+        for p in primes {
+            rests->push(candidate.rest_of(p))
+        }
+        for step in 0..<2000 {
+            let more = u32(step * 2)
+            var divided = false
+            for i, p in primes {
+                if (rests[i] + more) % p == 0 {
+                    divided = true
+                    break
+                }
+            }
+            if divided {
+                continue
+            }
+            let n: Number = candidate.plus(Number.of(u64(more)))
+            if n.bit_length() != bits {
+                break
+            }
+            if n.minus(Number.of(1)).inverse(e) == null {
+                continue
+            }
+            // Random numbers this large pass a round by mistake once in 2^80 or less.
+            if n.is_probably_prime(8, mut random) {
+                return n
+            }
+        }
+    }
+}

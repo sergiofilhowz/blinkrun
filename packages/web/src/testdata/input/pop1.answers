@@ -1,0 +1,23 @@
+{"job": "bd564d23c6e5", "answer": {"steps": [true], "log": [], "errors": []}}
+{"job": "643c1e489534", "answer": {"steps": [false], "log": [], "errors": []}}
+{"job": "0cb937449193", "answer": {"steps": [false], "log": [], "errors": []}}
+{"job": "e4c6256f172b", "answer": {"steps": [true], "log": [], "errors": []}}
+{"job": "5c21954045ed", "answer": {"steps": [true], "log": [], "errors": []}}
+{"job": "d6d543ecd0db", "answer": {"steps": [true], "log": [], "errors": []}}
+{"job": "e8b006e754fe", "answer": {"steps": [true, true, true], "log": [], "errors": []}}
+{"job": "969ca56c18d1", "answer": {"steps": ["10"], "log": [], "errors": []}}
+{"job": "229dac9953ca", "answer": {"steps": ["100"], "log": [], "errors": []}}
+{"job": "b9bc1b24f1ab", "answer": {"steps": ["100"], "log": [], "errors": []}}
+{"job": "005fc1e3efa3", "answer": {"steps": ["1,10,100"], "log": [], "errors": []}}
+{"job": "e4b3e41ff25d", "answer": {"steps": ["01"], "log": [], "errors": []}}
+{"job": "50c290d1ecc1", "answer": {"steps": ["10"], "log": [], "errors": []}}
+{"job": "12de98665ed7", "answer": {"steps": [0, "trueclosedopennull"], "log": [], "errors": []}}
+{"job": "53d7c222ad2f", "answer": {"steps": ["trueclosedopen"], "log": [], "errors": []}}
+{"job": "3a156002874e", "answer": {"steps": [0, "false 15,15", "false 0,0", "false 0,0"], "log": [], "errors": []}}
+{"job": "610468e9189b", "answer": {"steps": ["true,false,,string,false,"], "log": [], "errors": []}}
+{"job": "0726e4791436", "answer": {"steps": ["false"], "log": [], "errors": []}}
+{"job": "ac79dcfa97ec", "answer": {"steps": ["falsev", "false"], "log": [], "errors": []}}
+{"job": "db7a13f53bae", "answer": {"steps": ["InvalidStateError: Failed to execute 'showModal' on 'HTMLDialogElement': Invalid for dialogs within documents that are not fully active.|ok|InvalidStateError: Failed to execute 'showPopover' on 'HTMLElement': Invalid for popovers within documents that are not fully active.|ok|true"], "log": [], "errors": []}}
+{"job": "096c8761dc2c", "answer": {"steps": ["false,true,DIV"], "log": [], "errors": []}}
+{"job": "4a8b681e9ceb", "answer": {"steps": ["I am selectable.", "Here is a text"], "log": [], "errors": []}}
+{"job": "186c1efbd0ca", "answer": {"steps": [0, "mousedownd,clickd"], "log": [], "errors": []}}

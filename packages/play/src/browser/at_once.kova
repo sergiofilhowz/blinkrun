@@ -1,0 +1,291 @@
+import c
+import net
+import net::fetch
+import net::url
+import play::os
+import play::pattern
+import std
+import std::math
+import std::mem
+import web
+
+// Requests that a script waits for: `importScripts`, and XMLHttpRequests that aren't asynchronous.
+// They go the way of all others, see flights.kova; only what the loop does in between, to send what
+// is to go out and to hear what comes, is done here, while the page's turn stands still and
+// everything else with it. So nobody can answer who needs the loop: a route, a DevTools session, a
+// server of this process.
+
+// What such a request needs of both sides.
+pub struct AtOnce {
+    page: u32,
+    // Until it has begun.
+    ask: ?web::FetchRequest,
+    id: u32,
+    // What the page was lent.
+    shared: web::Shared,
+    // The next thing to go out, and what came of it.
+    wire: ?net::Request = null,
+    heard: List<net::Event> = List<net::Event>.new(),
+    told: List<web::IoEvent> = List<web::IoEvent>.new(),
+    // On the clock of `os::monotonic_ms`.
+    ends: f64,
+    // When the head of the last answer came, on the same clock.
+    head_at: f64 = 0,
+    // Its connections are not the loop's, which may be taken by answers that nobody reads now. The
+    // context keeps them from one such request to the next.
+    pool: net::Pool,
+}
+
+// Chromium waits for as long as it takes. Here everything else stands still too.
+const LONGEST: f64 = 30_000
+
+// `page.fetch_now`; `line` is the page's, see dialogs.kova.
+#c(never_blocks)
+fn load_at_once(line: u64, shared: mut web::Shared, request: web::FetchRequest) List<web::IoEvent> {
+    let longest: f64
+    if request.within > 0 {
+        longest = request.within
+    } else {
+        longest = LONGEST
+    }
+    var job = AtOnce{
+        page: 0,
+        ask: request.clone(),
+        id: request.id,
+        shared: mem::replace(mut shared, web::Shared.new()),
+        ends: os::monotonic_ms() + longest,
+        pool: net::Pool.new(),
+        ..
+    }
+    c::kv_line_load(line, play_go_on_at_once, mut job)
+    shared.* = mem::replace(mut job.shared, web::Shared.new())
+    if !job.is_over() {
+        job.told->push(web::IoEvent.Failed{ id: job.id, text: "net::ERR_FAILED" })
+    }
+    return mem::replace(mut job.told, List<web::IoEvent>.new())
+}
+
+// For the turn of a page: what its requests at once work on. Both stay where they are until
+// `end_loan`.
+#c(never_blocks)
+fn lend_to_line(line: u64, context: mut Context, ways: mut Ways, page: u32) {
+    c::kv_line_lend(line, page, play_go_on_at_once, mut context, mut ways)
+}
+
+#c(never_blocks)
+fn end_loan(line: u64) {
+    c::kv_line_take_back(line)
+}
+
+fn (job: AtOnce).is_over() bool {
+    if job.told.len() == 0 {
+        return false
+    }
+    match job.told[job.told.len() - 1] {
+        web::IoEvent.End, web::IoEvent.Failed => return true
+        _ => return false
+    }
+}
+
+// Begins, or goes on with what was heard. True: something has to go out first, by `job->fetch`.
+export c fn play_go_on_at_once(
+    context: mut Context,
+    ways: mut Ways,
+    job: mut AtOnce,
+    page: u32,
+) bool {
+    job.page = page
+    if job.ask != null {
+        mem::swap(mut context.at_once, mut job.pool)
+    }
+    mem::swap(mut context.shared, mut job.shared)
+    mem::swap(mut context.session.jar, mut context.shared.cookies)
+    context->go_on_at_once(mut ways, mut job)
+    mem::swap(mut context.session.jar, mut context.shared.cookies)
+    mem::swap(mut context.shared, mut job.shared)
+    if job.wire == null {
+        mem::swap(mut context.at_once, mut job.pool)
+    }
+    return job.wire != null
+}
+
+fn (c: mut Context)->go_on_at_once(w: mut Ways, job: mut AtOnce) {
+    if w.lag != null {
+        w.now = math::max(w.now, os::monotonic_ms() + w.lag)
+        // The time of the test goes on meanwhile. A moment after its end the page knows that it
+        // waited for nothing.
+        job.ends = math::min(job.ends, c.shared.machine.until - w.lag + 1.0)
+    }
+    // What others have asked for, or are going to get, is the loop's.
+    let errands: usize = w.errands.len()
+    let deliveries: usize = w.deliveries.len()
+    let ask: ?web::FetchRequest = mem::replace(mut job.ask, null)
+    if ask != null {
+        if ask.ask.url.is_http() && ask.service == 0 && c.stops(job.page, ask.ask.url.href()) {
+            job->refuse("a request that a script waits for can't be routed")
+            return
+        }
+        c->start_flight(mut w, job.page, own ask, false)
+    }
+    for let next = job.heard->pop_first() {
+        var event: net::Event = own next
+        w.bodies->heard(mut event)
+        let whose: ?Wire = w.wires.get(event.id())
+        if whose != null {
+            c->hear_flight(mut w, job.id, own event)
+        }
+    }
+    for w.deliveries.len() > deliveries {
+        let delivery: Delivery = w.deliveries->remove_at(deliveries)
+        match delivery.event {
+            web::IoEvent.End => {
+                // The page can't tell it while it waits.
+                if delivery.record != 0 {
+                    c->close_record(mut w, delivery.record, "")
+                }
+            }
+            _ => {}
+        }
+        match delivery.event {
+            web::IoEvent.Head => {
+                let answer: fetch::Answer = job.with_rest(delivery.event.answer)
+                job.told->push(web::IoEvent.Head{ id: delivery.event.id, answer: own answer })
+            }
+            _ => job.told->push(own delivery.event)
+        }
+    }
+    if job.is_over() {
+        return
+    }
+    if w.errands.len() == errands {
+        c->cancel_request(mut w, job.id, "net::ERR_ABORTED")
+        job->refuse("nothing went out for a request that a script waits for")
+        return
+    }
+    let errand: Errand = w.errands->remove_at(errands)
+    match errand {
+        Errand.Send => {
+            if is_for_this_process(errand.request) {
+                c->cancel_request(mut w, job.id, "net::ERR_ABORTED")
+                job->refuse(
+                    "a server of the test's own process can't answer while a script waits for it",
+                )
+                return
+            }
+            job.wire = own errand.request
+        }
+        _ => {}
+    }
+}
+
+// Whether somebody answers for requests to `address` before they go out: that is done on the loop.
+fn (c: Context).stops(page: u32, address: String) bool {
+    let facts: PageFacts = c.facts_of(page)
+    if c.routes && fits_any(c.route_patterns, address) {
+        return true
+    }
+    if facts.routes && fits_any(facts.route_patterns, address) {
+        return true
+    }
+    for tools in c.tools {
+        if tools.page == page && tools.patterns != null {
+            return true
+        }
+    }
+    return false
+}
+
+fn fits_any(patterns: ?String, address: String) bool {
+    if patterns == null {
+        return true
+    }
+    for one in patterns.split("\0") {
+        let parts: ?std::Cut = one.cut("/")
+        if parts != null {
+            let read: pattern::Pattern!pattern::PatternError = pattern::compile(
+                parts.after,
+                parts.before,
+            )
+            if read.error != null || read.found_in(address) {
+                return true
+            }
+        }
+    }
+    return false
+}
+
+// The page hears of an answer when all of it is here, and is told how long ago its head came.
+fn (job: AtOnce).with_rest(answer: fetch::Answer) fetch::Answer {
+    var out: fetch::Answer = answer.clone()
+    let trip: ?fetch::Trip = answer.trip
+    if trip != null && job.head_at > 0 {
+        var timed: fetch::Trip = trip
+        timed.rest = math::max(os::monotonic_ms() - job.head_at, 0)
+        out.trip = timed
+    }
+    return out
+}
+
+fn (job: mut AtOnce)->refuse(why: String) {
+    job.told->push(web::IoEvent.Failed{ id: job.id, text: "net::ERR_FAILED\nBlinkrun: ${why}." })
+}
+
+#c(never_blocks)
+fn is_for_this_process(r: net::Request) bool {
+    let to: url::Url
+    if r.proxy != null {
+        to = r.proxy.url.clone()
+    } else {
+        to = r.url.clone()
+    }
+    let host: String = to.hostname()
+    if host != "localhost" && host != "[::1]" && !host.starts_with("127.") {
+        return false
+    }
+    return c::kv_listens(to.connection_port() ?? 0)
+}
+
+// Sends what is to go out and stays until all has come back, or until it is too late. C calls it by
+// way of the program, for only an `export c fn` of the program itself, called by its name, gets a
+// `std::Io` that nobody gave it.
+pub fn (job: mut AtOnce)->fetch(io: std::Io) {
+    let given: ?net::Request = mem::replace(mut job.wire, null)
+    if given == null {
+        return
+    }
+    let begun = std::Stop.new()
+    let late: std::Stop = begun.after(1ms.scaled(math::max(job.ends - os::monotonic_ms(), 0)))
+    begun.request()
+    let heard: List<net::Event> = hear_all(job.pool, own given, own late, mut job.head_at, io)
+    job.heard = own heard
+    if os::monotonic_ms() < job.ends || job.heard.len() == 0 {
+        return
+    }
+    let last: mut net::Event = mut job.heard[job.heard.len() - 1]
+    match last {
+        net::Event.Failed => last.failure = net::Failure.TimedOut
+        _ => {}
+    }
+}
+
+fn hear_all(
+    pool: net::Pool,
+    request: own net::Request,
+    stop: own std::Stop,
+    head_at: mut f64,
+    io: std::Io,
+) List<net::Event> {
+    let line = std::Channel<net::Event>.new(16)
+    var out = List<net::Event>.new()
+    taskgroup (io) {
+        spawn pool.run_request(own request, own stop, own line.sender, io)
+        for let event = line.receiver.receive(io) {
+            match event {
+                net::Event.Responded => head_at.* = os::monotonic_ms()
+                _ => {}
+            }
+            out->push(own event)
+        }
+    }
+    return out
+}

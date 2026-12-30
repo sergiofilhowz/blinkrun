@@ -1,0 +1,195 @@
+import dom
+import dom::names
+import jsvm
+import net::chromium
+import net::url
+
+// `<use href="icons.svg#a">`: an element of a file of its own. The file is a document in the same
+// `Dom` that nobody shows but the elements that point into it; the styles copy what `Dom.far_uses`
+// names.
+
+const STEP_FAR_FILE: u32 = 45
+
+struct FarFile {
+    // Without the fragment.
+    address: String,
+    // 0 until it is here, and for one that shows nothing.
+    document: u32 = 0,
+    is_over: bool = false,
+    // Elements that wait for it.
+    users: List<u32> = List<u32>.new(),
+}
+
+fn (p: Page).is_use(node: u32) bool {
+    let it: dom::Node = p.dom.node(node)
+    return (
+        it.name == names::USE
+        && it.namespace == dom::Namespace.Svg
+        && it.kind == dom::NodeKind.Element
+    )
+}
+
+// The address of an element of another file that a `use` element asks for, null when it means one
+// of the page.
+fn (p: Page).far_address(node: u32) ?url::Url {
+    let written: String = p.dom.use_address(node).trim().clone()
+    if written == "" || written.starts_with("#") {
+        return null
+    }
+    let address: ?url::Url = url::Url.parse(written, p.base_of_node(node))
+    if address == null || is_same_page(address, p.address) {
+        return null
+    }
+    return address
+}
+
+// A `use` element has another address, or is new.
+fn (p: mut Page)->use_changed(node: u32, is_new: bool) {
+    let address: ?url::Url = p.far_address(node)
+    if address == null {
+        p->show_far(node, null)
+        return
+    }
+    if !p->may_load(node) {
+        return
+    }
+    if address.scheme() == "data" || !address.origin().is_same(p.origin) {
+        p->refuse_far(node, address)
+        return
+    }
+    let name: String = address.without_fragment()
+    let known: ?usize = p.far_files.index_where(fn(it: FarFile) bool {
+        return it.address == name
+    })
+    let file: usize
+    if known == null {
+        file = p.far_files.len()
+        p.far_files->push(FarFile{ address: name.clone(), .. })
+        let ask: chromium::Ask = p.ask_for(
+            address,
+            chromium::Destination.Image,
+            chromium::Mode.SameOrigin,
+        )
+        p->load(own ask, "other", STEP_FAR_FILE, u32(file), true)
+    } else {
+        file = known
+    }
+    // Another place in the same file is no news.
+    let is_told: bool = !is_new && p.far_of.get(node) == file
+    p.far_of->put(node, file)
+    if p.far_files[file].is_over {
+        p->point_far(node, file, address, !is_told)
+        return
+    }
+    p->show_far(node, 0)
+    if !is_told {
+        p.far_files[file].users->push(node)
+    }
+}
+
+// What an element shows: one of another file, 0 for nothing, null for what its address means in the
+// page.
+fn (p: mut Page)->show_far(user: u32, target: ?u32) {
+    if target == null {
+        p.far_of->remove(user)
+        if p.dom.far_uses.len() == 0 {
+            return
+        }
+        p.dom->unset_far_use(user)
+    } else {
+        p.dom->set_far_use(user, target)
+    }
+    p->note(user)
+    p.frames.wanted = true
+}
+
+// The file is over: finds what the element points to in it, and tells the element unless it knows.
+fn (p: mut Page)->point_far(user: u32, file: usize, address: url::Url, tells: bool) {
+    let document: u32 = p.far_files[file].document
+    let mark: ?String = address.fragment()
+    let target: u32
+    if document == 0 {
+        target = 0
+    } else if mark == null {
+        target = p.dom.document_element(document)
+    } else {
+        target = p.dom.element_by_id(document, p.dom.atoms.find(mark))
+    }
+    p->show_far(user, target)
+    if !tells {
+        return
+    }
+    let kind: u32
+    if document == 0 {
+        kind = p.names.failed
+    } else {
+        kind = p.names.load
+    }
+    p->post_fire(Target.node(user), CLASS_EVENT, kind, EVENT_PLAIN)
+}
+
+// Chromium takes these only from the page's own origin, whatever the server allows, and none out of
+// `data:`.
+fn (p: mut Page)->refuse_far(user: u32, address: url::Url) {
+    p.far_of->remove(user)
+    p->show_far(user, 0)
+    var shown: String = address.href().clone()
+    if address.scheme() != "data" {
+        shown = address.without_fragment().clone()
+    }
+    p->log_error(
+        "Unsafe attempt to load URL ${shown} from frame with URL ${p.url}. Domains, protocols and ports must match.\n",
+    )
+    let id: u32 = p.shared->take_id()
+    let refused: Load = p.load_of(id, address, "other")
+    p->note_resource(refused)
+    p->post_fire(Target.node(user), CLASS_EVENT, p.names.failed, EVENT_PLAIN)
+}
+
+fn (p: mut Page)->far_file_is_here(vm: mut jsvm::Vm, file: u32, load: u32) {
+    let found: ?Load = p->take_load(load)
+    let at = usize(file)
+    if found == null || at >= p.far_files.len() {
+        return
+    }
+    p.far_files[at].is_over = true
+    if found.is_ok() && is_xml_type(found.essence()) {
+        let document: u32 = p.dom->create_document(false)
+        let address: String = p.far_files[at].address.clone()
+        p.documents->put(
+            document,
+            DocumentState{ content_type: found.essence(), url: address.clone(), .. },
+        )
+        p->parse_xml(document, found.text("utf-8"))
+        p->changed(mut vm)
+        p.styled.engine->load_far_styles(mut p.dom, document, address)
+        p.far_files[at].document = document
+    }
+    let users: List<u32> = p.far_files[at].users.clone()
+    p.far_files[at].users->clear()
+    for user in users {
+        // One may point elsewhere by now, or be gone.
+        if p.far_of.get(user) == at && p.is_use(user) {
+            let address: ?url::Url = p.far_address(user)
+            if address != null {
+                p->point_far(user, at, address, true)
+            }
+        }
+    }
+}
+
+fn is_xml_type(essence: String) bool {
+    match essence {
+        "image/svg+xml", "text/xml", "application/xml", "application/xhtml+xml" => return true
+        _ => return false
+    }
+}
+
+// The files stay for as long as the page does.
+fn (p: mut Page)->keep_far_files() {
+    for i in 0..<p.far_files.len() {
+        if p.far_files[i].document != 0 {
+            p->keep_tree(p.far_files[i].document)
+        }
+    }
+}

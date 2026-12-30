@@ -1,0 +1,126 @@
+import gfx
+import jslib
+import net::headers
+import std
+import std::testing
+import web
+
+fn (data: Data).event_count() usize {
+    match data {
+        Data.Items => return data.items.len()
+        _ => return 0
+    }
+}
+
+// A context whose page has loaded one thing; gives its trace.
+fn (b: mut Browser)->with_request(id: u32, io: std::Io) u32 {
+    var n: Net = start(io)
+    b.contexts->put(id, Context.new(id, web::TabOptions{ .. }))
+    let trace: u32 = b->start_trace(id, true, true, 0)
+    let c: ?mut Context = mut b.contexts->get(id)
+    if c == null {
+        return 0
+    }
+    c->begin_request(mut n.ways, 2, wanted(7, "http://a.test/x"))
+    c->hear_head(mut n.ways, 7, response(n.at, 200, headers::Headers.new()), "ab".bytes(), null)
+    c->take_body(mut n.ways, 7, "cde".bytes(), all_of(5))
+    c->drop_page(mut n.ways, 2)
+    return trace
+}
+
+fn (b: mut Browser)->body(context: u32) String {
+    // Answers of before.
+    b.ways.out->clear()
+    b->response_body(9, context, 7)
+    for let it = b.ways.out->pop_first() {
+        match it {
+            Out.Settled => return "given"
+            Out.Failed => return "failed"
+            _ => {}
+        }
+    }
+    return ""
+}
+
+test "a trace has the requests of a context that is closed, until it is thrown away" (io: std::Io) {
+    var b: Browser = Browser.new()
+    let traced: u32 = b->with_request(1, io)
+    let first: u32 = b->start_trace(1, true, true, 0)
+    let second: u32 = b->start_trace(1, true, true, 0)
+    // Each ends the one before.
+    testing::expect(b.kept_traces.contains(first) && !b.kept_traces.contains(second))
+    testing::expect(b->read_trace(traced, 0).event_count() == 1)
+    b->close_context(3, 1, "")
+    // More of them close than are kept without a trace.
+    for id in u32(20)..<30 {
+        let trace: u32 = b->with_request(id, io)
+        b->close_context(3, id, "")
+        b->free_trace(trace, false)
+    }
+    testing::expect(b.closed.len() == CLOSED_KEPT)
+    testing::expect(b.records_of(1) != null && b.records_of(20) == null)
+    testing::expect(b->body(1) == "given" && b->body(29) == "failed")
+    for id in [traced, first, second] {
+        b->free_trace(id, false)
+    }
+    testing::expect(b.kept_traces.len() == 0)
+    testing::expect(b->body(1) == "failed")
+    testing::expect(b->start_trace(1, true, true, 0) == 0)
+}
+
+test "the frame that an iframe shows has the number of the boundary" {
+    let html = "[\"P\",{},[\"IFRAME\",{\"src\":\"/snapshot/frame@5\",\"id\":\"a\"}],[\"IFRAME\",{\"src\":\"/snapshot/frame@12\"}]]"
+    let named = "[\"P\",{},[\"IFRAME\",{\"src\":\"/snapshot/frame@12884901893\",\"id\":\"a\"}],[\"IFRAME\",{\"src\":\"/snapshot/frame@12884901900\"}]]"
+    testing::expect(with_ids(html, 3) == named)
+    testing::expect(with_ids("[\"P\"]", 3) == "[\"P\"]")
+}
+
+// A page with a canvas of 6 MB in the colour of the number, and what it looks like.
+fn show_canvas(tab: mut web::Tab, template: web::Tab, number: usize) gfx::Surface {
+    let red: usize = 40 + number * 20
+    tab->set_content(
+        tab.page.frame,
+        "<body style='margin:0'><canvas id=c width=1500 height=1000></canvas><script>{const x = c.getContext('2d'); x.fillStyle = 'rgb(${red},0,90)'; x.fillRect(9, 9, 700, 500)}</script>",
+    )
+    for turn in 1..<4 {
+        let now: f64 = tab.page.clock.origin + f64(number * 100 + turn * 16)
+        tab->run_tasks(template, now)
+        tab->render(now)
+    }
+    let shown: web::Picture = tab->paint(small_paint())
+    var pixels = List<u32>.new()
+    for i in 0..<(shown.pixels.len() / 4) {
+        pixels->push(u32.from_little_endian(shown.pixels[(i * 4)..<(i * 4 + 4)]))
+    }
+    return gfx::Surface{ width: shown.width, height: shown.height, pixels: own pixels }
+}
+
+fn small_paint() web::Paint {
+    return web::Paint{ scale: 0.625, hide_caret: false, .. }
+}
+
+test "a film that is too large has its oldest pictures painted, and shows the same" {
+    let template: web::Tab = web::Tab.template(jslib::template())
+    var tab: web::Tab = template.open(web::TabOptions{ .. })
+    var index: web::SketchIndex = web::SketchIndex.new()
+    var reel: Reel = Reel.new()
+    var wanted_pictures = List<List<u8>>.new()
+    for i in 0..<9 {
+        wanted_pictures->push(as_jpeg(show_canvas(mut tab, template, i)))
+        let frame = FilmFrame{ number: u32(i) + 5, sketch: tab->sketch(small_paint(), mut index) }
+        reel->add(own frame, mut tab.page.shared.machine)
+        testing::expect(reel.waiting.size <= MOST_WAITING)
+    }
+    // The sixth was too much, and two have half the room.
+    testing::expect(reel.painted.len() == 4 && reel.waiting.sketches.len() == 5)
+    for i in 0..<9 {
+        let picture: ?List<u8> = reel.picture(u32(i) + 5, mut tab.page.shared.machine)
+        let is_same: bool = picture != null && picture == wanted_pictures[i]
+        if !is_same {
+            panic("picture ${i} is another one")
+        }
+        testing::expect(i == 0 || wanted_pictures[i] != wanted_pictures[i - 1])
+    }
+    testing::expect(reel.picture(4, mut tab.page.shared.machine) == null)
+    testing::expect(reel.picture(14, mut tab.page.shared.machine) == null)
+}

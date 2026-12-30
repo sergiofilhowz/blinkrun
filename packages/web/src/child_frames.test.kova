@@ -1,0 +1,28 @@
+import jslib
+import std::testing
+
+test "a page with an empty frame loads" {
+    let template: Tab = Tab.template(jslib::template())
+    var tab: Tab = template.open(TabOptions{ .. })
+    var now: f64 = tab.page.clock.origin + 60000.0
+    tab->run_tasks(template, now)
+    if tab->take_events().len() > 0 {}
+    var loaded = false
+    tab->set_content(tab.page.frame, "<p>one</p><iframe></iframe>")
+    for _ in 0..<4 {
+        now += 16.0
+        tab->run_tasks(template, now)
+        tab->render(now)
+        for event in tab->take_events() {
+            match event {
+                PageEvent.Loaded => {
+                    if event.frame == tab.page.frame && event.state == LoadState.Load {
+                        loaded = true
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    testing::expect(loaded && tab.page.children.len() == 1)
+}

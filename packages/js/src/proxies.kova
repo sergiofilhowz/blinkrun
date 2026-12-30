@@ -1,0 +1,596 @@
+// Proxies: every internal method asks the trap of the handler, then checks the invariants.
+
+// A new proxy object; both are objects.
+pub fn (vm: mut Vm)->proxy(target: Value, handler: Value) Value {
+    let flags: u64 = vm.w(target.cell()) & (O_CALLABLE | O_CONSTRUCTOR)
+    let c: u32 = vm->new_special(T_PROXY, flags | O_EXOTIC, 0, 2)
+    vm->put(c + 2, target.bits)
+    vm->put(c + 3, handler.bits)
+    return Value.object_at(c)
+}
+
+// Makes an object of the host the proxy that `vm->proxy` would give, in its place: everything that
+// holds the object, a Map as its key too, holds the proxy then. Its own properties, its class and
+// its data are gone. For natives, while no access to the object is under way.
+pub fn (vm: mut Vm)->become_proxy(object: Value, target: Value, handler: Value) {
+    let made: Value = vm->proxy(target, handler)
+    vm->take_the_place(object, made)
+}
+
+// The reverse: makes a proxy the object that `vm->host_object` would give.
+pub fn (vm: mut Vm)->become_host_object(proxy: Value, proto: Value, class: u32, data: u64) {
+    let made: Value = vm->host_object(proto, class, data)
+    vm->take_the_place(proxy, made)
+}
+
+// Puts `new`, which nobody has seen yet, in the cell of `old`. Both are a proxy or an object of the
+// host, whose cells have the same size; what is left of `new` is an object that nothing holds.
+fn (vm: mut Vm)->take_the_place(old: Value, new: Value) {
+    let c: u32 = old.cell()
+    let from: u32 = new.cell()
+    let kind: u8 = kind_of(vm.w(c))
+    if kind != T_PROXY && kind != T_HOST {
+        panic("js: only a proxy or an object of the host can become another object")
+    }
+    vm->touch(c)
+    vm->put(c, vm.w(from) | (vm.w(c) & O_PROTOTYPE))
+    for i in 1..<4 {
+        vm->put(c + u32(i), vm.w(from + u32(i)))
+    }
+    // Else the host would hear of the death of an object that lives.
+    vm->put(from, header(T_OBJECT, u64(4) << 16, vm->root_shape(0)))
+    vm->put(from + 1, 0)
+}
+
+// The target of a proxy, `undefined` when `v` is none, `null` when it was revoked.
+pub fn (vm: Vm).proxy_target(v: Value) Value {
+    if !v.is_object() || kind_of(vm.w(v.cell())) != T_PROXY {
+        return UNDEFINED
+    }
+    return vm.value_at(v.cell() + 2)
+}
+
+// The handler of a proxy, `undefined` when `v` is none, `null` when it was revoked.
+pub fn (vm: Vm).proxy_handler(v: Value) Value {
+    if !v.is_object() || kind_of(vm.w(v.cell())) != T_PROXY {
+        return UNDEFINED
+    }
+    return vm.value_at(v.cell() + 3)
+}
+
+// Revokes a proxy.
+pub fn (vm: mut Vm)->revoke_proxy(v: Value) {
+    vm->put(v.cell() + 2, BITS_NULL)
+    vm->put(v.cell() + 3, BITS_NULL)
+}
+
+// The trap `name` of a proxy, `undefined` when the target answers itself.
+fn (vm: mut Vm)->trap(host: mut Host, c: u32, name: u32) Value!Thrown {
+    let handler: Value = vm.value_at(c + 3)
+    if !handler.is_object() {
+        let what: String = vm.utf8_of(name)
+        return vm->throw_type("Cannot perform '${what}' on a proxy that has been revoked")
+    }
+    let f: Value = try vm->get_value(mut host, handler, Key.atom(name))
+    if f.is_nullish() {
+        return UNDEFINED
+    }
+    if !vm.is_callable(f) {
+        let what: String = vm.utf8_of(name)
+        return vm->throw_type(
+            "${vm.show(f)} returned for property '${what}' of object '#<Object>' is not a function",
+        )
+    }
+    return f
+}
+
+fn (vm: mut Vm)->proxy_get(host: mut Host, c: u32, key: Key, receiver: Value) Value!Thrown {
+    if !key.is_index() && vm.is_private_atom(key.as_atom()) {
+        let slot: Slot = vm->own_slot(c, key)
+        if slot.at == 0 {
+            return HOLE
+        }
+        return vm.value_at(slot.at)
+    }
+    let f: Value = try vm->trap(mut host, c, A_GET)
+    let target: Value = vm.value_at(c + 2)
+    if f.is_undefined() {
+        return try vm->get_from(mut host, target.cell(), key, receiver)
+    }
+    let handler: Value = vm.value_at(c + 3)
+    let v: Value = try vm->call(mut host, f, handler, [target, vm->key_value(key), receiver])
+    let mine: ?Property = try vm->own_property(mut host, target, key)
+    if mine != null && (mine.attributes & CONFIGURABLE) == 0 {
+        if (
+            !mine.is_accessor()
+            && (mine.attributes & WRITABLE) == 0
+            && !vm.same_value(v, mine.value)
+        ) {
+            return vm->throw_type(
+                "'get' on proxy: property '${vm.key_text(key)}' is a read-only and non-configurable data property on the proxy target but the proxy did not return its actual value (expected '${vm.show(mine.value)}' but got '${vm.show(v)}')",
+            )
+        }
+        if mine.is_accessor() && mine.getter.is_undefined() && !v.is_undefined() {
+            return vm->throw_type(
+                "'get' on proxy: property '${vm.key_text(key)}' is a non-configurable accessor property on the proxy target and does not have a getter function, but the trap did not return 'undefined' (got '${vm.show(v)}')",
+            )
+        }
+    }
+    return v
+}
+
+fn (vm: mut Vm)->proxy_set(
+    host: mut Host,
+    c: u32,
+    key: Key,
+    v: Value,
+    receiver: Value,
+) bool!Thrown {
+    let f: Value = try vm->trap(mut host, c, A_SET)
+    let target: Value = vm.value_at(c + 2)
+    if f.is_undefined() {
+        return try vm->set_on(mut host, target.cell(), key, v, receiver)
+    }
+    let handler: Value = vm.value_at(c + 3)
+    let r: Value = try vm->call(mut host, f, handler, [target, vm->key_value(key), v, receiver])
+    if !vm.truthy(r) {
+        return false
+    }
+    let mine: ?Property = try vm->own_property(mut host, target, key)
+    if mine != null && (mine.attributes & CONFIGURABLE) == 0 {
+        if (
+            !mine.is_accessor()
+            && (mine.attributes & WRITABLE) == 0
+            && !vm.same_value(v, mine.value)
+        ) {
+            return vm->throw_type(
+                "'set' on proxy: trap returned truish for property '${vm.key_text(key)}' which exists in the proxy target as a non-configurable and non-writable data property with a different value",
+            )
+        }
+        if mine.is_accessor() && mine.setter.is_undefined() {
+            return vm->throw_type(
+                "'set' on proxy: trap returned truish for property '${vm.key_text(key)}' which exists in the proxy target as a non-configurable and non-writable accessor property without a setter",
+            )
+        }
+    }
+    return true
+}
+
+fn (vm: mut Vm)->proxy_has(host: mut Host, c: u32, key: Key) bool!Thrown {
+    let f: Value = try vm->trap(mut host, c, A_HAS)
+    let target: Value = vm.value_at(c + 2)
+    if f.is_undefined() {
+        return try vm->has_on(mut host, target.cell(), key)
+    }
+    let handler: Value = vm.value_at(c + 3)
+    let r: Value = try vm->call(mut host, f, handler, [target, vm->key_value(key)])
+    if vm.truthy(r) {
+        return true
+    }
+    let mine: ?Property = try vm->own_property(mut host, target, key)
+    if mine != null {
+        if (mine.attributes & CONFIGURABLE) == 0 {
+            return vm->throw_type(
+                "'has' on proxy: trap returned falsish for property '${vm.key_text(key)}' which exists in the proxy target as non-configurable",
+            )
+        }
+        if !try vm->is_extensible(mut host, target) {
+            return vm->throw_type(
+                "'has' on proxy: trap returned falsish for property '${vm.key_text(key)}' but the proxy target is not extensible",
+            )
+        }
+    }
+    return false
+}
+
+fn (vm: mut Vm)->proxy_delete(host: mut Host, c: u32, key: Key) bool!Thrown {
+    let f: Value = try vm->trap(mut host, c, A_DELETE_PROPERTY)
+    let target: Value = vm.value_at(c + 2)
+    if f.is_undefined() {
+        return try vm->delete_on(mut host, target.cell(), key)
+    }
+    let handler: Value = vm.value_at(c + 3)
+    let r: Value = try vm->call(mut host, f, handler, [target, vm->key_value(key)])
+    if !vm.truthy(r) {
+        return false
+    }
+    let mine: ?Property = try vm->own_property(mut host, target, key)
+    if mine != null {
+        if (mine.attributes & CONFIGURABLE) == 0 {
+            return vm->throw_type(
+                "'deleteProperty' on proxy: trap returned truish for property '${vm.key_text(key)}' which is non-configurable in the proxy target",
+            )
+        }
+        if !try vm->is_extensible(mut host, target) {
+            return vm->throw_type(
+                "'deleteProperty' on proxy: trap returned truish for property '${vm.key_text(key)}' but the proxy target is non-extensible",
+            )
+        }
+    }
+    return true
+}
+
+fn (vm: mut Vm)->proxy_own_property(host: mut Host, c: u32, key: Key) ?Property!Thrown {
+    let f: Value = try vm->trap(mut host, c, A_GET_OWN_PROPERTY_DESCRIPTOR)
+    let target: Value = vm.value_at(c + 2)
+    if f.is_undefined() {
+        return try vm->own_property(mut host, target, key)
+    }
+    let handler: Value = vm.value_at(c + 3)
+    let name: String = vm.key_text(key)
+    let r: Value = try vm->call(mut host, f, handler, [target, vm->key_value(key)])
+    if !r.is_object() && !r.is_undefined() {
+        return vm->throw_type(
+            "'getOwnPropertyDescriptor' on proxy: trap returned neither object nor undefined for property '${name}'",
+        )
+    }
+    let mine: ?Property = try vm->own_property(mut host, target, key)
+    if r.is_undefined() {
+        if mine == null {
+            return null
+        }
+        if (mine.attributes & CONFIGURABLE) == 0 {
+            return vm->throw_type(
+                "'getOwnPropertyDescriptor' on proxy: trap returned undefined for property '${name}' which is non-configurable in the proxy target",
+            )
+        }
+        if !try vm->is_extensible(mut host, target) {
+            return vm->throw_type(
+                "'getOwnPropertyDescriptor' on proxy: trap returned undefined for property '${name}' which exists in the non-extensible proxy target",
+            )
+        }
+        return null
+    }
+    let extensible: bool = try vm->is_extensible(mut host, target)
+    let change: PropertyChange = try vm->change_from(mut host, r)
+    // The descriptor with its defaults filled in.
+    var full: PropertyChange = change
+    full.enumerable = change.enumerable ?? false
+    full.configurable = change.configurable ?? false
+    if change.getter != null || change.setter != null {
+        full.getter = change.getter ?? UNDEFINED
+        full.setter = change.setter ?? UNDEFINED
+    } else {
+        full.value = change.value ?? UNDEFINED
+        full.writable = change.writable ?? false
+    }
+    if !vm.may_change(mine, extensible, full) {
+        return vm->throw_type(
+            "'getOwnPropertyDescriptor' on proxy: trap returned descriptor for property '${name}' that is incompatible with the existing property in the proxy target",
+        )
+    }
+    if full.configurable == false {
+        if mine == null || (mine.attributes & CONFIGURABLE) != 0 {
+            return vm->throw_type(
+                "'getOwnPropertyDescriptor' on proxy: trap reported non-configurability for property '${name}' which is either non-existent or configurable in the proxy target",
+            )
+        }
+        if full.writable == false && !mine.is_accessor() && (mine.attributes & WRITABLE) != 0 {
+            return vm->throw_type(
+                "'getOwnPropertyDescriptor' on proxy: trap reported non-configurable and writable for property '${name}' which is non-configurable, non-writable in the proxy target",
+            )
+        }
+    }
+    var attributes: u32 = with_attribute(0, ENUMERABLE, full.enumerable)
+    attributes = with_attribute(attributes, CONFIGURABLE, full.configurable)
+    if full.getter != null {
+        return Property{
+            value: HOLE,
+            getter: full.getter,
+            setter: full.setter ?? UNDEFINED,
+            attributes: attributes,
+        }
+    }
+    attributes = with_attribute(attributes, WRITABLE, full.writable)
+    return Property{ value: full.value ?? UNDEFINED, attributes: attributes, .. }
+}
+
+// `ToPropertyDescriptor`.
+pub fn (vm: mut Vm)->change_from(host: mut Host, o: Value) PropertyChange!Thrown {
+    if !o.is_object() {
+        return vm->throw_type("Property description must be an object: ${vm.show(o)}")
+    }
+    var change = PropertyChange{ .. }
+    if try vm->has_on(mut host, o.cell(), Key.atom(A_ENUMERABLE)) {
+        let v: Value = try vm->get_value(mut host, o, Key.atom(A_ENUMERABLE))
+        change.enumerable = vm.truthy(v)
+    }
+    if try vm->has_on(mut host, o.cell(), Key.atom(A_CONFIGURABLE)) {
+        let v: Value = try vm->get_value(mut host, o, Key.atom(A_CONFIGURABLE))
+        change.configurable = vm.truthy(v)
+    }
+    if try vm->has_on(mut host, o.cell(), Key.atom(A_VALUE)) {
+        change.value = try vm->get_value(mut host, o, Key.atom(A_VALUE))
+    }
+    if try vm->has_on(mut host, o.cell(), Key.atom(A_WRITABLE)) {
+        let v: Value = try vm->get_value(mut host, o, Key.atom(A_WRITABLE))
+        change.writable = vm.truthy(v)
+    }
+    if try vm->has_on(mut host, o.cell(), Key.atom(A_GET)) {
+        let f: Value = try vm->get_value(mut host, o, Key.atom(A_GET))
+        if !f.is_undefined() && !vm.is_callable(f) {
+            return vm->throw_type("Getter must be a function: ${vm.show(f)}")
+        }
+        change.getter = f
+    }
+    if try vm->has_on(mut host, o.cell(), Key.atom(A_SET)) {
+        let f: Value = try vm->get_value(mut host, o, Key.atom(A_SET))
+        if !f.is_undefined() && !vm.is_callable(f) {
+            return vm->throw_type("Setter must be a function: ${vm.show(f)}")
+        }
+        change.setter = f
+    }
+    if (
+        (change.getter != null || change.setter != null)
+        && (change.value != null || change.writable != null)
+    ) {
+        return vm->throw_type(
+            "Invalid property descriptor. Cannot both specify accessors and a value or writable attribute",
+        )
+    }
+    return change
+}
+
+// `FromPropertyDescriptor` of a property that exists.
+pub fn (vm: mut Vm)->describe(p: Property) Value {
+    let o: u32 = vm->new_object(vm.object_shape, 4)
+    if p.is_accessor() {
+        vm->add_slot(o, A_GET, p.getter.bits, PLAIN)
+        vm->add_slot(o, A_SET, p.setter.bits, PLAIN)
+    } else {
+        vm->add_slot(o, A_VALUE, p.value.bits, PLAIN)
+        vm->add_slot(o, A_WRITABLE, Value.boolean((p.attributes & WRITABLE) != 0).bits, PLAIN)
+    }
+    vm->add_slot(o, A_ENUMERABLE, Value.boolean((p.attributes & ENUMERABLE) != 0).bits, PLAIN)
+    vm->add_slot(o, A_CONFIGURABLE, Value.boolean((p.attributes & CONFIGURABLE) != 0).bits, PLAIN)
+    return Value.object_at(o)
+}
+
+// `FromPropertyDescriptor` of a change, which may lack fields.
+pub fn (vm: mut Vm)->describe_change(change: PropertyChange) Value {
+    let o: u32 = vm->new_object(vm.object_shape, 4)
+    if change.value != null {
+        vm->add_slot(o, A_VALUE, change.value.bits, PLAIN)
+    }
+    if change.writable != null {
+        vm->add_slot(o, A_WRITABLE, Value.boolean(change.writable).bits, PLAIN)
+    }
+    if change.getter != null {
+        vm->add_slot(o, A_GET, change.getter.bits, PLAIN)
+    }
+    if change.setter != null {
+        vm->add_slot(o, A_SET, change.setter.bits, PLAIN)
+    }
+    if change.enumerable != null {
+        vm->add_slot(o, A_ENUMERABLE, Value.boolean(change.enumerable).bits, PLAIN)
+    }
+    if change.configurable != null {
+        vm->add_slot(o, A_CONFIGURABLE, Value.boolean(change.configurable).bits, PLAIN)
+    }
+    return Value.object_at(o)
+}
+
+fn (vm: mut Vm)->proxy_define(
+    host: mut Host,
+    c: u32,
+    key: Key,
+    change: PropertyChange,
+) bool!Thrown {
+    let f: Value = try vm->trap(mut host, c, A_DEFINE_PROPERTY)
+    let target: Value = vm.value_at(c + 2)
+    if f.is_undefined() {
+        return try vm->define_property(mut host, target, key, change)
+    }
+    let handler: Value = vm.value_at(c + 3)
+    let name: String = vm.key_text(key)
+    let described: Value = vm->describe_change(change)
+    let r: Value = try vm->call(mut host, f, handler, [target, vm->key_value(key), described])
+    if !vm.truthy(r) {
+        return false
+    }
+    let mine: ?Property = try vm->own_property(mut host, target, key)
+    let extensible: bool = try vm->is_extensible(mut host, target)
+    let fixed: bool = change.configurable == false
+    if mine == null {
+        if !extensible {
+            return vm->throw_type(
+                "'defineProperty' on proxy: trap returned truish for adding property '${name}'  to the non-extensible proxy target",
+            )
+        }
+        if fixed {
+            return vm->throw_type(
+                "'defineProperty' on proxy: trap returned truish for defining non-configurable property '${name}' which is either non-existent or configurable in the proxy target",
+            )
+        }
+        return true
+    }
+    if !vm.may_change(mine, extensible, change) {
+        return vm->throw_type(
+            "'defineProperty' on proxy: trap returned truish for adding property '${name}'  that is incompatible with the existing property in the proxy target",
+        )
+    }
+    if fixed && (mine.attributes & CONFIGURABLE) != 0 {
+        return vm->throw_type(
+            "'defineProperty' on proxy: trap returned truish for defining non-configurable property '${name}' which is either non-existent or configurable in the proxy target",
+        )
+    }
+    if (
+        !mine.is_accessor()
+        && (mine.attributes & (CONFIGURABLE | WRITABLE)) == WRITABLE
+        && change.writable == false
+    ) {
+        return vm->throw_type(
+            "'defineProperty' on proxy: trap returned truish for defining non-configurable property '${name}' which cannot be non-writable, unless there exists a corresponding non-configurable, non-writable own property of the target object.",
+        )
+    }
+    return true
+}
+
+// V8 makes no longer list of an object with a `length`.
+const MOST_LISTED: f64 = 134217727.0
+
+fn (vm: mut Vm)->proxy_keys(host: mut Host, c: u32) List<Key>!Thrown {
+    let f: Value = try vm->trap(mut host, c, A_OWN_KEYS)
+    let target: Value = vm.value_at(c + 2)
+    if f.is_undefined() {
+        return try vm->own_keys(mut host, target)
+    }
+    let r: Value = try vm->call(mut host, f, vm.value_at(c + 3), [target])
+    if !r.is_object() {
+        return vm->throw_type("CreateListFromArrayLike called on non-object")
+    }
+    let n: f64 = try vm->to_length(mut host, try vm->get_value(mut host, r, Key.atom(A_LENGTH)))
+    if n > MOST_LISTED {
+        return vm->throw_range("Invalid array length")
+    }
+    var keys = List<Key>.new()
+    var seen = Set<Key>.new()
+    for i in 0..<u32(n) {
+        let v: Value = try vm->get_value(mut host, r, Key.index(i))
+        if !v.is_string() && !v.is_symbol() {
+            return vm->throw_type("${vm.show(v)} is not a valid property name")
+        }
+        let k: Key = try vm->to_key(mut host, v)
+        if seen.contains(k) {
+            return vm->throw_type("'ownKeys' on proxy: trap returned duplicate entries")
+        }
+        seen->add(k)
+        keys->push(k)
+    }
+    let extensible: bool = try vm->is_extensible(mut host, target)
+    let mine: List<Key> = try vm->own_keys(mut host, target)
+    var held: usize = 0
+    for k in mine {
+        let p: ?Property = try vm->own_property(mut host, target, k)
+        let fixed: bool = p != null && (p.attributes & CONFIGURABLE) == 0
+        if seen.contains(k) {
+            held += 1
+        } else if fixed || !extensible {
+            return vm->throw_type(
+                "'ownKeys' on proxy: trap result did not include '${vm.key_text(k)}'",
+            )
+        }
+    }
+    if !extensible && held != keys.len() {
+        return vm->throw_type(
+            "'ownKeys' on proxy: trap returned extra keys but proxy target is non-extensible",
+        )
+    }
+    return keys
+}
+
+fn (vm: mut Vm)->proxy_prototype(host: mut Host, c: u32) Value!Thrown {
+    let f: Value = try vm->trap(mut host, c, A_GET_PROTOTYPE_OF)
+    let target: Value = vm.value_at(c + 2)
+    if f.is_undefined() {
+        return try vm->prototype_of(mut host, target)
+    }
+    let p: Value = try vm->call(mut host, f, vm.value_at(c + 3), [target])
+    if !p.is_object() && !p.is_null() {
+        return vm->throw_type("'getPrototypeOf' on proxy: trap returned neither object nor null")
+    }
+    if try vm->is_extensible(mut host, target) {
+        return p
+    }
+    let mine: Value = try vm->prototype_of(mut host, target)
+    if mine.bits != p.bits {
+        return vm->throw_type(
+            "'getPrototypeOf' on proxy: proxy target is non-extensible but the trap did not return its actual prototype",
+        )
+    }
+    return p
+}
+
+fn (vm: mut Vm)->proxy_set_prototype(host: mut Host, c: u32, proto: Value) bool!Thrown {
+    let f: Value = try vm->trap(mut host, c, A_SET_PROTOTYPE_OF)
+    let target: Value = vm.value_at(c + 2)
+    if f.is_undefined() {
+        return try vm->set_prototype(mut host, target, proto)
+    }
+    let r: Value = try vm->call(mut host, f, vm.value_at(c + 3), [target, proto])
+    if !vm.truthy(r) {
+        return false
+    }
+    if try vm->is_extensible(mut host, target) {
+        return true
+    }
+    let mine: Value = try vm->prototype_of(mut host, target)
+    if mine.bits != proto.bits {
+        return vm->throw_type(
+            "'setPrototypeOf' on proxy: trap returned truish for setting a new prototype on the non-extensible proxy target",
+        )
+    }
+    return true
+}
+
+fn (vm: mut Vm)->proxy_is_extensible(host: mut Host, c: u32) bool!Thrown {
+    let f: Value = try vm->trap(mut host, c, A_IS_EXTENSIBLE)
+    let target: Value = vm.value_at(c + 2)
+    let mine: bool = try vm->is_extensible(mut host, target)
+    if f.is_undefined() {
+        return mine
+    }
+    let r: Value = try vm->call(mut host, f, vm.value_at(c + 3), [target])
+    if vm.truthy(r) != mine {
+        return vm->throw_type(
+            "'isExtensible' on proxy: trap result does not reflect extensibility of proxy target (which is '${mine}')",
+        )
+    }
+    return mine
+}
+
+fn (vm: mut Vm)->proxy_prevent_extensions(host: mut Host, c: u32) bool!Thrown {
+    let f: Value = try vm->trap(mut host, c, A_PREVENT_EXTENSIONS)
+    let target: Value = vm.value_at(c + 2)
+    if f.is_undefined() {
+        return try vm->prevent_extensions(mut host, target)
+    }
+    let r: Value = try vm->call(mut host, f, vm.value_at(c + 3), [target])
+    if !vm.truthy(r) {
+        return false
+    }
+    if try vm->is_extensible(mut host, target) {
+        return vm->throw_type(
+            "'preventExtensions' on proxy: trap returned truish but the proxy target is extensible",
+        )
+    }
+    return true
+}
+
+fn (vm: mut Vm)->call_proxy(
+    host: mut Host,
+    c: u32,
+    at: u32,
+    count: u32,
+    constructing: bool,
+) Value!Thrown {
+    let name: u32
+    if constructing {
+        name = A_CONSTRUCT
+    } else {
+        name = A_APPLY
+    }
+    let f: Value = try vm->trap(mut host, c, name)
+    let target: Value = vm.value_at(c + 2)
+    var args = List<Value>.new()
+    for i in 0..<count {
+        args->push(vm.on_stack(at + 2 + i))
+    }
+    if constructing {
+        let new_target: Value = vm.on_stack(at - 4)
+        if f.is_undefined() {
+            return try vm->construct_with(mut host, target, args, new_target)
+        }
+        let list: Value = vm->array(args)
+        let r: Value = try vm->call(mut host, f, vm.value_at(c + 3), [target, list, new_target])
+        if !r.is_object() {
+            return vm->throw_type("proxy [[Construct]] must return an object")
+        }
+        return r
+    }
+    if f.is_undefined() {
+        return try vm->call(mut host, target, vm.on_stack(at + 1), args)
+    }
+    let list: Value = vm->array(args)
+    return try vm->call(mut host, f, vm.value_at(c + 3), [target, vm.on_stack(at + 1), list])
+}

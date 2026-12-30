@@ -1,0 +1,354 @@
+import jsvm::syntax
+
+// Names that are looked up as the program runs: within `with`, in functions that call `eval` by
+// name, and in the code of a direct `eval`. Scopes that such code can see have a table of their
+// names, a T_WORDS cell: what kind of scope it is, then for each name
+//   atom | the variable's place in the scope << 32 | flags << 48
+// What a name was resolved to is a value: the cell of a scope, the object of a `with`,
+// `undefined` for a global one, HOLE for none.
+
+const TABLE_BLOCK: u32 = 0
+
+// The object of a `with` is the first variable.
+const TABLE_WITH: u32 = 1
+
+// The object with the variables that an `eval` declared is the last variable.
+const TABLE_GROWS: u32 = 2
+
+// The same for the scope of parameters with expressions, whose names it can't have.
+const TABLE_PARAMETERS: u32 = 4
+
+const NAME_CONST: u32 = 1
+
+const NAME_LEXICAL: u32 = 2
+
+const NAME_SELF: u32 = 4
+
+const NAME_CATCH: u32 = 8
+
+const NAME_IMPORT: u32 = 16
+
+// The names table `n` of a unit as a cell.
+fn (vm: mut Vm)->names_table(u: u32, n: u32) u32 {
+    let known: u32 = vm.files[usize(u)].tables[usize(n)]
+    if known != 0 {
+        return known
+    }
+    let p: Ptr<u64> = vm.image(u)
+    let part: u64 = rd(p, u32(syntax::IMAGE_TABLES))
+    let at: u32 = low(part) + high(part) + low(rd(p, low(part) + n))
+    let head: u64 = rd(p, at)
+    let c: u32 = vm->new_words(low(head) + 1)
+    vm->put(c + 1, u64(high(head)))
+    for i in 0..<low(head) {
+        let e: u64 = rd(p, at + 1 + i)
+        let atom: u32 = vm->unit_atom(u, low(e))
+        vm->put(c + 2 + i, pair(atom, high(e)))
+    }
+    vm.files[usize(u)].tables[usize(n)] = c
+    return c
+}
+
+// The entry of a name in the table of scope `c`, or NOT_FOUND.
+fn (vm: Vm).name_in(c: u32, atom: u32) u64 {
+    let names: u32 = high(vm.w(c + 1))
+    for i in 1..<high(vm.w(names)) {
+        let e: u64 = vm.w(names + 1 + i)
+        if low(e) == atom {
+            return e
+        }
+    }
+    return NOT_FOUND
+}
+
+// The object with the variables that an `eval` declared in scope `c`, or 0.
+fn (vm: Vm).grown(c: u32) u32 {
+    let kind: u32 = low(vm.w(high(vm.w(c + 1)) + 1))
+    if kind != TABLE_GROWS && kind != TABLE_PARAMETERS {
+        return 0
+    }
+    let o: Value = vm.value_at(c + 1 + high(vm.w(c)))
+    if o.is_object() {
+        return o.cell()
+    }
+    return 0
+}
+
+// Names that no object has: `this`, `new.target`, the constructor of the class, private names.
+fn (vm: Vm).is_unspeakable(atom: u32) bool {
+    let name: String = vm.utf8_of(atom)
+    return name.starts_with("#") || name == "this*" || name == "new.target"
+}
+
+fn (vm: mut Vm)->resolve_dynamic(host: mut Host, scope: u32, atom: u32) Value!Thrown {
+    var c: u32 = scope
+    for c != 0 {
+        let names: u32 = high(vm.w(c + 1))
+        if names != 0 {
+            if low(vm.w(names + 1)) == TABLE_WITH {
+                let o: Value = vm.value_at(c + 2)
+                if (
+                    o.is_object()
+                    && !vm.is_unspeakable(atom)
+                    && try vm->is_in_with(mut host, o, atom)
+                ) {
+                    return o
+                }
+            } else if vm.name_in(c, atom) != NOT_FOUND {
+                return Value.cell_at(c)
+            } else {
+                let more: u32 = vm.grown(c)
+                if more != 0 && vm.find(high(vm.w(more)), atom) != NOT_FOUND {
+                    return Value.cell_at(c)
+                }
+            }
+        }
+        c = low(vm.w(c + 1))
+    }
+    if vm.global_slot(atom) != 0 {
+        return UNDEFINED
+    }
+    if try vm->has_on(mut host, vm.globals, Key.atom(atom)) {
+        return UNDEFINED
+    }
+    return HOLE
+}
+
+fn (vm: mut Vm)->is_in_with(host: mut Host, o: Value, atom: u32) bool!Thrown {
+    let key: Key = Key.atom(atom)
+    if !try vm->has_on(mut host, o.cell(), key) {
+        return false
+    }
+    let hidden: Value = try vm->get_value(mut host, o, Key.atom(SYM_UNSCOPABLES))
+    if hidden.is_object() {
+        let v: Value = try vm->get_value(mut host, hidden, key)
+        return !vm.truthy(v)
+    }
+    return true
+}
+
+// What a function gets as `this` that was found by its name.
+fn (_: Vm).this_for(place: Value) Value {
+    if place.is_object() {
+        return place
+    }
+    return UNDEFINED
+}
+
+fn (vm: mut Vm)->load_dynamic(host: mut Host, scope: u32, atom: u32, quiet: bool) Value!Thrown {
+    let place: Value = try vm->resolve_dynamic(mut host, scope, atom)
+    let strict: bool = vm.runs_strict()
+    return try vm->load_resolved(mut host, place, atom, strict, quiet)
+}
+
+fn (vm: mut Vm)->load_resolved(
+    host: mut Host,
+    place: Value,
+    atom: u32,
+    strict: bool,
+    quiet: bool,
+) Value!Thrown {
+    if place.is_hole() {
+        if quiet {
+            return UNDEFINED
+        }
+        if vm.is_unspeakable(atom) {
+            return vm.global()
+        }
+        return vm->throw_not_defined(atom)
+    }
+    if place.is_undefined() {
+        return try vm->global_value(mut host, atom, quiet)
+    }
+    if place.is_object() {
+        let key: Key = Key.atom(atom)
+        if !try vm->has_on(mut host, place.cell(), key) {
+            if strict && !quiet {
+                return vm->throw_not_defined(atom)
+            }
+            return UNDEFINED
+        }
+        return try vm->get_value(mut host, place, key)
+    }
+    let c: u32 = place.cell()
+    let e: u64 = vm.name_in(c, atom)
+    if e != NOT_FOUND {
+        var v: Value = vm.value_at(c + 2 + (high(e) & 0xFFFF))
+        if ((high(e) >> 16) & NAME_IMPORT) != 0 && v.is_int() {
+            v = vm.value_at(low(v.bits))
+        }
+        if v.is_hole() {
+            return vm->throw_not_ready(atom)
+        }
+        return v
+    }
+    let o: u32 = vm.grown(c)
+    if o == 0 {
+        return vm->throw_not_defined(atom)
+    }
+    return try vm->get_from(mut host, o, Key.atom(atom), Value.object_at(o))
+}
+
+fn (vm: mut Vm)->store_resolved(
+    host: mut Host,
+    place: Value,
+    atom: u32,
+    v: Value,
+    strict: bool,
+) !Thrown {
+    let key: Key = Key.atom(atom)
+    if place.is_hole() {
+        if strict {
+            return vm->throw_not_defined(atom)
+        }
+        try vm->set_value(mut host, vm.global(), key, v, false)
+        return
+    }
+    if place.is_undefined() {
+        try vm->set_global_value(mut host, atom, v, strict)
+        return
+    }
+    if place.is_object() {
+        let there: bool = try vm->has_on(mut host, place.cell(), key)
+        if !there && strict {
+            return vm->throw_not_defined(atom)
+        }
+        try vm->set_value(mut host, place, key, v, strict)
+        return
+    }
+    let c: u32 = place.cell()
+    let e: u64 = vm.name_in(c, atom)
+    if e == NOT_FOUND {
+        let o: u32 = vm.grown(c)
+        if o != 0 {
+            vm->put_property(o, key, v.bits, PLAIN)
+        }
+        return
+    }
+    let at: u32 = c + 2 + (high(e) & 0xFFFF)
+    let flags: u32 = high(e) >> 16
+    if (flags & NAME_IMPORT) != 0 {
+        // It holds the place of another module's variable, never a value.
+        return vm->throw_type("Assignment to constant variable.")
+    }
+    if vm.utf8_of(atom) == "this*" {
+        if vm.w(at) != BITS_HOLE {
+            return vm->throw_reference("Super constructor may only be called once")
+        }
+        vm->put(at, v.bits)
+        return
+    }
+    if (flags & NAME_LEXICAL) != 0 && vm.w(at) == BITS_HOLE {
+        return vm->throw_not_ready(atom)
+    }
+    if (flags & NAME_CONST) != 0 {
+        return vm->throw_type("Assignment to constant variable.")
+    }
+    if (flags & NAME_SELF) != 0 {
+        if strict {
+            return vm->throw_type("Assignment to constant variable.")
+        }
+        return
+    }
+    vm->put(at, v.bits)
+}
+
+fn (vm: mut Vm)->delete_dynamic(host: mut Host, scope: u32, atom: u32) bool!Thrown {
+    let place: Value = try vm->resolve_dynamic(mut host, scope, atom)
+    if place.is_hole() {
+        return true
+    }
+    let key: Key = Key.atom(atom)
+    if place.is_undefined() {
+        return try vm->delete_global(mut host, atom)
+    }
+    if place.is_object() {
+        return try vm->delete_as(mut host, place.cell(), key, false)
+    }
+    let c: u32 = place.cell()
+    if vm.name_in(c, atom) != NOT_FOUND {
+        return false
+    }
+    return vm->delete_ordinary(vm.grown(c), key)
+}
+
+fn (vm: mut Vm)->delete_global(host: mut Host, atom: u32) bool!Thrown {
+    if vm.find(high(vm.w(vm.lexicals)), atom) != NOT_FOUND {
+        return false
+    }
+    return try vm->delete_as(mut host, vm.globals, Key.atom(atom), false)
+}
+
+// A `var` (`v` is HOLE) or a function of sloppy eval code: it goes to the function around the call,
+// or it is global.
+fn (vm: mut Vm)->declare_dynamic(host: mut Host, scope: u32, atom: u32, v: Value) !Thrown {
+    var c: u32 = scope
+    for c != 0 {
+        let names: u32 = high(vm.w(c + 1))
+        if names == 0 {
+            c = low(vm.w(c + 1))
+            continue
+        }
+        let kind: u32 = low(vm.w(names + 1))
+        let e: u64 = vm.name_in(c, atom)
+        let flags: u32 = (high(e) >> 16) & 0xFFFF
+        if kind == TABLE_GROWS || kind == TABLE_PARAMETERS {
+            if e != NOT_FOUND {
+                if (flags & NAME_LEXICAL) != 0 || (kind == TABLE_PARAMETERS && flags == 0) {
+                    return vm->throw_declared(atom)
+                }
+                if (flags & NAME_SELF) == 0 {
+                    if !v.is_hole() {
+                        vm->put(c + 2 + (high(e) & 0xFFFF), v.bits)
+                    }
+                    return
+                }
+            }
+            let at: u32 = c + 1 + high(vm.w(c))
+            if !vm.value_at(at).is_object() {
+                let o: u32 = vm->new_object(vm->root_shape(0), 4)
+                vm->put(at, Value.object_at(o).bits)
+            }
+            let o: u32 = vm.value_at(at).cell()
+            if !v.is_hole() {
+                vm->put_property(o, Key.atom(atom), v.bits, PLAIN)
+            } else if vm.find(high(vm.w(o)), atom) == NOT_FOUND {
+                vm->put_property(o, Key.atom(atom), BITS_UNDEFINED, PLAIN)
+            }
+            return
+        }
+        if kind == TABLE_BLOCK && e != NOT_FOUND && (flags & NAME_CATCH) == 0 {
+            return vm->throw_declared(atom)
+        }
+        c = low(vm.w(c + 1))
+    }
+    if vm.find(high(vm.w(vm.lexicals)), atom) != NOT_FOUND {
+        return vm->throw_declared(atom)
+    }
+    if v.is_hole() {
+        try vm->declare_global_var(mut host, atom, true)
+    } else {
+        try vm->check_global_function(mut host, atom)
+        try vm->define_global_function(mut host, atom, v, true)
+    }
+}
+
+// Whether a function of eval code called in `scope` becomes a global one.
+fn (vm: Vm).declares_globally(scope: u32) bool {
+    var c: u32 = scope
+    for c != 0 {
+        let names: u32 = high(vm.w(c + 1))
+        if names != 0 {
+            let kind: u32 = low(vm.w(names + 1))
+            if kind == TABLE_GROWS || kind == TABLE_PARAMETERS {
+                return false
+            }
+        }
+        c = low(vm.w(c + 1))
+    }
+    return true
+}
+
+fn (vm: mut Vm)->throw_declared(atom: u32) Thrown {
+    return vm->throw_syntax("Identifier '${vm.utf8_of(atom)}' has already been declared")
+}

@@ -1,0 +1,704 @@
+import dom
+import std::mem
+
+// Bringing the styles up to date: which elements are visited, how one is matched, and its
+// pseudo-elements.
+
+// Brings all styles up to date with the tree, the states, the sheets and the environment.
+pub fn (e: mut StyleEngine)->update(d: mut dom::Dom, states: mut NodeStates) {
+    e->notice(d, mut states)
+    e.spare_found.has->forget()
+    e.copies.held = mem::replace(mut e.copies.files, List<FileStyles>.new())
+    if e.seen_sheets != e.sheets.version || e.wants_other_browser_rules(d) {
+        e->make_indexes(mut d)
+        e.made->clear()
+        e.everything = true
+    } else if e.stale {
+        var again: bool = e.tables.initials_in_view
+        for tree in e.trees {
+            again = again || e.media_changed(tree)
+        }
+        if again {
+            e->make_indexes(mut d)
+        }
+        e.made->clear()
+        e.everything = true
+    }
+    e.stale = false
+    if e.everything || e.fonts_moved {
+        e.copies->forget()
+    }
+    let root: dom::NodeId = d.document_element(e.document)
+    if root == 0 {
+        e.copies.held->clear()
+        return
+    }
+    e->make_room(d)
+    if e.fonts_moved {
+        e->notice_fonts(d)
+    }
+    if e.asks_containers && e.containers.len() > 0 {
+        e->notice_containers(d)
+    }
+    e->mark_touched(d)
+    if !e.everything && e.nodes[usize(root)].dirty == 0 {
+        e->style_letters(d, states)
+        e->copy_uses(d)
+        return
+    }
+    e.motions.generation += 1
+    e->update_below(d, states, root, e.everything)
+    e.everything = false
+    e.motions.seen_sheets = e.sheets.version
+    e.letters_due = e.letters.len() > 0
+    e->style_letters(d, states)
+    e->copy_uses(d)
+}
+
+// Has the next update match every element again.
+pub fn (e: mut StyleEngine)->style_again() {
+    e.everything = true
+}
+
+// An element whose children are being visited.
+struct Level {
+    node: dom::NodeId,
+    // All below is matched again.
+    rematch: bool,
+    // The children inherit something else.
+    moved: bool,
+}
+
+// Visits what is marked, from the root down, and what inherits from an element with a new style.
+// `rematch` matches all elements again.
+fn (e: mut StyleEngine)->update_below(
+    d: dom::Dom,
+    states: NodeStates,
+    top: dom::NodeId,
+    rematch: bool,
+) {
+    var above = List<Level>.new()
+    var node: dom::NodeId = top
+    var level = Level{ node: 0, rematch: rematch, moved: false }
+    // All styles are made anew from the rules known to match.
+    var remake = false
+    for {
+        if d.is_element(node) {
+            let was: NodeStyle = e.nodes[usize(node)]
+            let known: bool = was.valid && was.generation == d.node(node).generation
+            let matches: bool = level.rematch || !known || (was.dirty & DIRTY_ITSELF) != 0
+            if matches || level.moved || (was.dirty & DIRTY_MOTION) != 0 {
+                let root_font: RootFont = e.root_font
+                e->restyle(d, states, node, level.node, matches)
+                if node == top && e.root_font != root_font {
+                    // Lengths that count in the root's font were measured by the old one.
+                    e.made->clear()
+                    e.copies->forget()
+                    remake = true
+                }
+            }
+            let now: NodeStyle = e.nodes[usize(node)]
+            if e.asks_containers && !level.rematch && e.is_other_container(was.style, now.style) {
+                e->mark_gated(d, node)
+            }
+            let way: u8 = was.dirty | e.nodes[usize(node)].dirty
+            e.nodes[usize(node)].dirty = 0
+            let inner = Level{
+                node: node,
+                rematch: level.rematch || (was.dirty & DIRTY_BELOW) != 0,
+                moved: remake
+                || !known
+                || was.style != now.style
+                || was.items != now.items
+                || was.given != now.given,
+            }
+            if now.style != 0 && (inner.rematch || inner.moved || (way & DIRTY_WAY) != 0) {
+                let child: dom::NodeId = d.flat_first_child(node)
+                if child != 0 {
+                    above->push(level)
+                    level = inner
+                    e.ancestors->enter(d, d.node(node))
+                    node = child
+                    continue
+                }
+            }
+        }
+        for {
+            if above.len() == 0 {
+                return
+            }
+            let next: dom::NodeId = d.flat_next(node)
+            if next != 0 {
+                node = next
+                break
+            }
+            node = level.node
+            level = above->pop() ?? level
+            e.ancestors->leave()
+        }
+    }
+}
+
+// Whether `@container` rules find another container in an element than before.
+fn (e: StyleEngine).is_other_container(before: StyleId, after: StyleId) bool {
+    if before == after || before == 0 || after == 0 {
+        return false
+    }
+    let a: Style = e.styles[usize(before)]
+    let b: Style = e.styles[usize(after)]
+    return (
+        a.container_type != b.container_type
+        || a.container_name != b.container_name
+        || a.variables != b.variables
+        || a.writing_mode != b.writing_mode
+        || a.zoom != b.zoom
+        || (a.font_size != b.font_size && b.container_type != ContainerType.Normal)
+    )
+}
+
+// Marks the elements below that asked for the size, the name or the custom properties of a
+// container.
+fn (e: mut StyleEngine)->mark_gated(d: dom::Dom, top: dom::NodeId) {
+    var above = List<dom::NodeId>.new()
+    var at: dom::NodeId = d.flat_first_child(top)
+    for at != 0 || above.len() > 0 {
+        if at == 0 {
+            at = d.flat_next(above->pop() ?? 0)
+            continue
+        }
+        if d.is_element(at) {
+            let known: NodeStyle = e.nodes[usize(at)]
+            if known.gated {
+                e->mark(d, at, DIRTY_ITSELF)
+            }
+            if known.style != 0 {
+                above->push(at)
+                at = d.flat_first_child(at)
+                continue
+            }
+        }
+        at = d.flat_next(at)
+    }
+}
+
+// Marks what asked for the size of a container that layout found to be another one.
+fn (e: mut StyleEngine)->notice_containers(d: dom::Dom) {
+    for one in e.containers.entries() {
+        if e.seen_containers.get(one.key) != one.value {
+            e.moved_containers->push(one.key)
+        }
+    }
+    for i in 0..<e.moved_containers.len() {
+        let node: dom::NodeId = e.moved_containers[i]
+        let size: ?ContainerSize = e.containers.get(node)
+        if size == null {
+            continue
+        }
+        e.seen_containers->put(node, size)
+        e.copies.due = true
+        if usize(node) < e.nodes.len() && e.nodes[usize(node)].style != 0 {
+            e->mark_gated(d, node)
+            // Its own pseudo-elements ask it too.
+            if e.nodes[usize(node)].gated {
+                e->mark(d, node, DIRTY_ITSELF)
+            }
+        }
+    }
+    e.moved_containers->clear()
+}
+
+fn (e: mut StyleEngine)->drop_style(node: dom::NodeId) {
+    e->let_all_go(node, false)
+    e->clear_style(node)
+}
+
+fn (e: mut StyleEngine)->clear_style(node: dom::NodeId) {
+    let pseudos: u64 = e.nodes[usize(node)].pseudos
+    if pseudos != 0 {
+        for kind in 1..<usize(PSEUDO_KINDS) {
+            if (pseudos & (1 << u64(kind))) != 0 {
+                e.pseudos->remove((u64(node) << 8) | u64(kind))
+            }
+        }
+    }
+    if e.copies.users.len() > 0 && e.copies.users.get(node) != null {
+        e.copies.due = true
+    }
+    e.nodes[usize(node)] = NodeStyle.none()
+}
+
+// Drops the styles of all below an element that isn't shown any more.
+fn (e: mut StyleEngine)->drop_below(d: dom::Dom, top: dom::NodeId) {
+    var above = List<dom::NodeId>.new()
+    var at: dom::NodeId = d.flat_first_child(top)
+    for at != 0 || above.len() > 0 {
+        if at == 0 {
+            at = d.flat_next(above->pop() ?? 0)
+            continue
+        }
+        if d.is_element(at) && e.nodes[usize(at)].valid {
+            let shown: bool = e.nodes[usize(at)].style != 0
+            e->drop_style(at)
+            if shown {
+                above->push(at)
+                at = d.flat_first_child(at)
+                continue
+            }
+        }
+        at = d.flat_next(at)
+    }
+}
+
+// Finds the rules of an element, and returns the list of blocks for itself, its hints and inline
+// style among them.
+fn (e: mut StyleEngine)->match_node(
+    d: dom::Dom,
+    states: NodeStates,
+    node: dom::NodeId,
+    found: mut Found,
+) u32 {
+    let it: dom::Node = d.node(node)
+    let quirks: bool = e.far == 0 && d.quirks(e.document) == dom::Quirks.Yes
+    e.find_rules(d, states, node, mut found)
+    // Block 0 is empty, and so is the text of most elements' hints.
+    let hints: u32 = e.sheets->block_of_text(
+        mut e.tables,
+        hints_of(d, states, node),
+        quirks,
+        it.namespace == dom::Namespace.Svg,
+    )
+    let inline_block: u32 = e.sheets->block_of_text(
+        mut e.tables,
+        it.attribute(STYLE) ?? "",
+        quirks,
+        false,
+    )
+    return e->applied_list(found.list, PseudoElement.None, hints, inline_block)
+}
+
+fn making_of(d: dom::Dom, node: dom::NodeId, is_root: bool, is_item: bool, on_top: bool) Making {
+    let it: dom::Node = d.node(node)
+    return Making{
+        is_root: is_root,
+        is_item: is_item,
+        on_top: on_top && !is_root,
+        kind: kind_of(d, it),
+        inert: it.attribute(INERT) != null && it.namespace == dom::Namespace.Html,
+        of_pseudo: false,
+        highlights: false,
+        given: 0,
+        place: 0,
+    }
+}
+
+// Gives an element its style; `matches` tells that the rules it has may be others.
+fn (e: mut StyleEngine)->restyle(
+    d: dom::Dom,
+    states: NodeStates,
+    node: dom::NodeId,
+    parent: dom::NodeId,
+    matches: bool,
+) {
+    let it: dom::Node = d.node(node)
+    var was: NodeStyle = e.nodes[usize(node)]
+    if was.generation != it.generation {
+        e->drop_style(node)
+        was = e.nodes[usize(node)]
+    }
+    var found: Found = Found.new()
+    let list: u32
+    if matches || was.pseudo_rules {
+        found = mem::replace(mut e.spare_found, Found.new())
+        found.list->clear()
+        found.gated = false
+        found.begins = false
+        list = e->match_node(d, states, node, mut found)
+    } else {
+        list = was.matched
+    }
+    e.used_container = false
+    e.used_metrics = false
+    let making: Making = making_of(
+        d,
+        node,
+        parent == 0,
+        parent != 0 && e.nodes[usize(parent)].items,
+        states.is_on_top(node),
+    )
+    let above: StyleId = e.style_id(parent)
+    let base: StyleId = e->style_for(d, node, above, list, making)
+    let key: u64 = pseudo_key(node, PseudoElement.None)
+    var before: StyleId = was.style
+    if before == 0 && found.begins && e.styles[usize(base)].transition != 0 {
+        var starting: Found = Found.new()
+        e.begins = true
+        let from: u32 = e->match_node(d, states, node, mut starting)
+        e.begins = false
+        let from_above: StyleId = e->after_change(d, parent)
+        let begun: StyleId = e->style_for(d, node, from_above, from, making)
+        before = e.shown_style(begun)
+    }
+    e.lags = (was.dirty & DIRTY_MOTION) != 0
+    let style: StyleId = e->move_style(d, key, above, list, making, base, before)
+    var now = NodeStyle{
+        style: style,
+        matched: list,
+        pseudos: 0,
+        generation: it.generation,
+        dirty: 0,
+        valid: true,
+        items: false,
+        pseudo_rules: was.pseudo_rules,
+        gated: was.gated,
+        measured: false,
+        given: 0,
+        on_top: making.on_top,
+    }
+    let made: Style = e.styles[usize(style)]
+    if it.name == NOSCRIPT && e.environment.scripting {
+        // Its `display` says nothing of it, but with scripts it makes no box.
+        now.style = 0
+    }
+    match made.display {
+        Display.None => {
+            if !is_stop(it) {
+                now.style = 0
+            }
+        }
+        Display.Flex, Display.InlineFlex, Display.Grid, Display.InlineGrid => now.items = true
+        Display.Contents => now.items = making.is_item
+        _ => {}
+    }
+    if matches || was.pseudo_rules {
+        now.gated = found.gated
+    }
+    if e.used_container {
+        now.gated = true
+    }
+    if now.gated {
+        // Also when it isn't shown: a container of another size may show it.
+        e.asks_containers = true
+    }
+    if now.style == 0 {
+        if was.style != 0 || matches {
+            e->drop_below(d, node)
+        }
+        if was.style != 0 {
+            e->clear_style(node)
+            e->tell_change(node, PseudoElement.None, was.style, 0)
+        }
+        e->let_all_go(node, e.styles[usize(base)].display != Display.None)
+        now.pseudos = 0
+        e.nodes[usize(node)] = now
+        e.spare_found = own found
+        return
+    }
+    let is_list_item: bool = made.is_list_item()
+    // The `::selection` of the parent gives something to that of this element, or did.
+    let selects: bool = was.given != 0 || (parent != 0 && e.nodes[usize(parent)].given != 0)
+    let in_parts: bool = e.shows_its_parts(it, style)
+    if !matches && !was.pseudo_rules && (is_list_item || selects || in_parts) {
+        e.find_rules(d, states, node, mut found)
+    }
+    if matches || was.pseudo_rules || is_list_item || selects || in_parts {
+        let given: u32
+        if parent != 0 {
+            given = e.nodes[usize(parent)].given
+        } else {
+            given = 0
+        }
+        let kinds: u64 = e->restyle_pseudos(d, states, node, found, style, was, given)
+        now.pseudos = kinds & ~PSEUDO_RULES
+        if (kinds & SELECTION_BIT) != 0 {
+            now.given = (
+                e.styles[usize(e.pseudos.get(pseudo_key(node, PseudoElement.Selection)) ?? 0)].given
+            )
+        }
+        now.pseudo_rules = (kinds & PSEUDO_RULES) != 0
+        if (kinds & SCROLLBAR_BIT) != 0 {
+            let bar: StyleId = e.pseudos.get(pseudo_key(node, PseudoElement.Scrollbar)) ?? 0
+            now.style = e->with_bars(d, node, parent, style, bar)
+        }
+    }
+    if e.used_container && !now.gated {
+        // Its pseudo-elements did.
+        now.gated = true
+        e.asks_containers = true
+    }
+    now.measured = e.used_metrics
+    e.spare_found = own found
+    if was.style != now.style {
+        e->tell_change(node, PseudoElement.None, was.style, now.style)
+        if is_use(it) {
+            e.copies.users->put(node, true)
+            e.copies.due = true
+        }
+    }
+    e.nodes[usize(node)] = now
+}
+
+fn drawn_kind(name: u32) ElementKind {
+    match name {
+        SVG, TAG_G, USE, TSPAN => return ElementKind.DrawnGroup
+        CAMEL_FOREIGN_OBJECT, TEXT => return ElementKind.DrawnText
+        _ => return ElementKind.Drawn
+    }
+}
+
+fn kind_of(d: dom::Dom, it: dom::Node) ElementKind {
+    if it.namespace == dom::Namespace.Svg {
+        if it.name == SVG && d.node(it.parent).namespace != dom::Namespace.Svg {
+            return ElementKind.Picture
+        }
+        return drawn_kind(it.name)
+    }
+    if it.namespace == dom::Namespace.MathMl {
+        return ElementKind.Formula
+    }
+    if it.namespace != dom::Namespace.Html {
+        return ElementKind.Other
+    }
+    match it.name {
+        TABLE => return ElementKind.Table
+        METER, PROGRESS => return ElementKind.Control
+        TEXTAREA => return ElementKind.TextArea
+        SELECT => {
+            let size: ?String = it.attribute(SIZE)
+            let rows: u32 = u32.parse(size ?? "") ?? 0
+            if it.attribute(MULTIPLE) != null || rows > 1 {
+                return ElementKind.Control
+            }
+            return ElementKind.Menu
+        }
+        INPUT => {
+            if is_type(it, "file") || is_type(it, "image") || is_type(it, "hidden") {
+                return ElementKind.Replaced
+            }
+            if is_type(it, "checkbox") || is_type(it, "radio") {
+                return ElementKind.Checkbox
+            }
+            if is_type(it, "submit") || is_type(it, "button") || is_type(it, "reset") {
+                return ElementKind.InputButton
+            }
+            for dated in ["date", "datetime-local", "month", "time", "week"] {
+                if is_type(it, dated) {
+                    return ElementKind.Dated
+                }
+            }
+            return ElementKind.Control
+        }
+        BUTTON => return ElementKind.Button
+        BR, CANVAS, EMBED, IFRAME, IMG, OBJECT, VIDEO, WBR => return ElementKind.Replaced
+        LEGEND => return ElementKind.Legend
+        FRAME, FRAMESET => return ElementKind.Frame
+        _ => return ElementKind.Other
+    }
+}
+
+const EAGER_PSEUDOS: [17]PseudoElement = [
+    PseudoElement.Before,
+    PseudoElement.After,
+    PseudoElement.Marker,
+    PseudoElement.Selection,
+    PseudoElement.Placeholder,
+    PseudoElement.Backdrop,
+    PseudoElement.FirstLine,
+    PseudoElement.FirstLetter,
+    PseudoElement.FileSelectorButton,
+    PseudoElement.DetailsContent,
+    PseudoElement.Scrollbar,
+    PseudoElement.ScrollbarThumb,
+    PseudoElement.ScrollbarTrack,
+    PseudoElement.ScrollbarButton,
+    PseudoElement.ScrollbarCorner,
+    PseudoElement.ScrollbarTrackPiece,
+    PseudoElement.Resizer,
+]
+
+// Of `PseudoElement.Selection`.
+const SELECTION_BIT: u64 = 16
+
+// Of `PseudoElement.Scrollbar`.
+const SCROLLBAR_BIT: u64 = 1 << 11
+
+// Of `PseudoElement.FirstLine` and `PseudoElement.FirstLetter`.
+const LINE_BIT: u64 = 1 << 7
+const LETTER_BIT: u64 = 1 << 8
+
+// Among the bits of the kinds of pseudo-elements: there are rules for some, whose boxes depend on
+// the element's style.
+const PSEUDO_RULES: u64 = 1 << 63
+
+// The styles of the pseudo-elements that this element can have. Returns the bits of those that are
+// there.
+fn (e: mut StyleEngine)->restyle_pseudos(
+    d: dom::Dom,
+    states: NodeStates,
+    node: dom::NodeId,
+    found: Found,
+    style: StyleId,
+    was: NodeStyle,
+    given: u32,
+) u64 {
+    var kinds: Kinds = e.common_kinds
+    for one in found.list {
+        if one.pseudo != PseudoElement.None {
+            kinds->add(one, e->rule_sets_content(one))
+        }
+    }
+    let boxes: u64 = 6
+    // A `::before` without `content` is nothing.
+    let any: u64 = (kinds.any & ~(boxes | 1)) | (kinds.content & boxes)
+    let it: dom::Node = d.node(node)
+    let is_list_item: bool = e.styles[usize(style)].is_list_item()
+    var bits: u64 = 0
+    if (any & ~CONTROL_BITS) != 0 || is_list_item || given != 0 {
+        for pseudo in EAGER_PSEUDOS {
+            let bit: u64 = 1 << u64(pseudo.number())
+            let wanted: bool
+            match pseudo {
+                PseudoElement.Before, PseudoElement.After => wanted = (any & bit) != 0
+                PseudoElement.Marker => wanted = is_list_item
+                PseudoElement.Placeholder => {
+                    wanted = (
+                        it.namespace == dom::Namespace.Html
+                        && (it.name == INPUT || it.name == TEXTAREA)
+                        && it.attribute(PLACEHOLDER) != null
+                    )
+                }
+                PseudoElement.FileSelectorButton => wanted = it.name == INPUT && is_type(it, "file")
+                PseudoElement.DetailsContent => wanted = it.name == DETAILS && (any & bit) != 0
+                PseudoElement.Backdrop => {
+                    // Only what may be in the top layer has one.
+                    wanted = (
+                        it.name == DIALOG
+                        || it.attribute(POPOVER) != null
+                        || (states.get(node) & (STATE_FULLSCREEN | STATE_MODAL)) != 0
+                    )
+                }
+                PseudoElement.Selection => wanted = (kinds.authored & bit) != 0 || given != 0
+                _ => wanted = (kinds.authored & bit) != 0
+            }
+            if !wanted {
+                continue
+            }
+            bits |= PSEUDO_RULES
+            let matched: u32 = e->applied_list(found.list, pseudo, 0, 0)
+            if pseudo == PseudoElement.FirstLetter {
+                // Its style is made when all below has its own.
+                bits |= bit
+                e.letters->put(node, Lettered{ matched: matched, source: NO_SOURCE })
+                continue
+            }
+            let making: Making
+            match pseudo {
+                PseudoElement.Selection => making = Making.for_highlight(given)
+                PseudoElement.Before, PseudoElement.After => {
+                    making = Making.for_generated(e.lays_out_items(style))
+                }
+                PseudoElement.Marker => making = Making.for_marker(e.styles[usize(style)])
+                PseudoElement.Backdrop => making = Making.for_backdrop()
+                PseudoElement.FirstLine => {
+                    making = Making.for_line(PLACE_LINE)
+                    e.has_lines = true
+                }
+                _ => making = Making.for_part(pseudo, false)
+            }
+            if e->restyle_pseudo(d, states, node, found, style, pseudo, matched, making) != 0 {
+                bits |= bit
+            }
+        }
+    }
+    if (kinds.authored & CONTROL_BITS) != 0 || e.shows_its_parts(it, style) {
+        bits |= e->restyle_parts(d, states, node, found, style)
+    }
+    let gone: u64 = was.pseudos & ~bits
+    if gone != 0 {
+        for pseudo in EAGER_PSEUDOS {
+            if (gone & (1 << u64(pseudo.number()))) != 0 {
+                e->drop_pseudo(node, pseudo)
+            }
+        }
+        for part in FIRST_OF_CONTROLS..<PSEUDO_KINDS {
+            if (gone & (1 << u64(part))) != 0 {
+                e->drop_pseudo(node, pseudo_numbered(part))
+            }
+        }
+    }
+    return bits
+}
+
+fn (e: mut StyleEngine)->drop_pseudo(node: dom::NodeId, pseudo: PseudoElement) {
+    let key: u64 = pseudo_key(node, pseudo)
+    let before: StyleId = e.pseudos.get(key) ?? 0
+    e.pseudos->remove(key)
+    e->let_go(key)
+    e->tell_change(node, pseudo, before, 0)
+}
+
+// The new style of a pseudo-element, which inherits from `parent`. 0 when it has no box.
+fn (e: mut StyleEngine)->restyle_pseudo(
+    d: dom::Dom,
+    states: NodeStates,
+    node: dom::NodeId,
+    found: Found,
+    parent: StyleId,
+    pseudo: PseudoElement,
+    matched: u32,
+    making: Making,
+) StyleId {
+    let key: u64 = pseudo_key(node, pseudo)
+    let before: StyleId = e.pseudos.get(key) ?? 0
+    let base: StyleId = e->style_for(d, node, parent, matched, making)
+    let from: StyleId
+    if before == 0 && found.begins && e.styles[usize(base)].transition != 0 {
+        var starting: Found = Found.new()
+        e.begins = true
+        e.find_rules(d, states, node, mut starting)
+        e.begins = false
+        let list: u32 = e->applied_list(starting.list, pseudo, 0, 0)
+        let begun: StyleId = e->style_for(d, node, parent, list, making)
+        from = e.shown_style(begun)
+    } else {
+        from = before
+    }
+    var made: StyleId = e->move_style(d, key, parent, matched, making, base, from)
+    if pseudo == PseudoElement.PickerIndicator {
+        made = e->with_icon(made)
+    }
+    let s: Style = e.styles[usize(made)]
+    let makes_box: bool = pseudo == PseudoElement.Before || pseudo == PseudoElement.After
+    if (makes_box && s.content < 2) || (s.display == Display.None && makes_box) {
+        e->let_go(key)
+        return 0
+    }
+    if before != made {
+        e.pseudos->put(key, made)
+        e->tell_change(node, pseudo, before, made)
+    }
+    return made
+}
+
+fn (s: Style).is_list_item() bool {
+    return s.display == Display.ListItem || s.list_item_inline
+}
+
+// A colour of a gradient, which counts whatever its `display` says.
+fn is_stop(it: dom::Node) bool {
+    return it.name == STOP && it.namespace == dom::Namespace.Svg
+}
+
+// Nothing begins from `display: none`.
+fn (e: StyleEngine).shown_style(style: StyleId) StyleId {
+    match e.styles[usize(style)].display {
+        Display.None => return 0
+        _ => return style
+    }
+}
+
+fn (e: StyleEngine).lays_out_items(style: StyleId) bool {
+    match e.styles[usize(style)].display {
+        Display.Flex, Display.InlineFlex, Display.Grid, Display.InlineGrid => return true
+        _ => return false
+    }
+}

@@ -1,0 +1,297 @@
+// What only the page knows and painting shows: its pictures, the state of its controls, what is
+// selected.
+
+import css
+import dom
+import gfx
+import gfx::raster
+import layout
+import std
+import std::math
+
+// The state of a form control.
+pub struct Control implements std::Equality {
+    pub checked: bool = false,
+    pub indeterminate: bool = false,
+    pub disabled: bool = false,
+    pub focused: bool = false,
+    pub hovered: bool = false,
+    pub pressed: bool = false,
+    // Of a range or progress; negative for one that doesn't know.
+    pub fraction: f32 = 0.0,
+}
+
+// Bytes of a text node's data, or of what a field shows; a selected `br`, image or drawing has any.
+pub struct Marked implements std::Equality {
+    pub start: u32,
+    // Past the end of the text when what follows the node is marked too.
+    pub end: u32,
+    // The style of `::selection` or `::highlight()` for the element, 0 when the author gave a
+    // selection none.
+    pub style: css::StyleId,
+    // Of `::highlight()`: its ground is as high as the text, not as the line.
+    pub is_highlight: bool = false,
+}
+
+// A page recorded on its own, `width` by `height` px of its list large.
+pub struct Drawing {
+    pub list: DisplayList,
+    // What the list was recorded with: its pictures and drawings.
+    pub state: State,
+    pub width: f32,
+    pub height: f32,
+}
+
+// A drawing that this page shows in other proportions than its own and that has to be laid out anew
+// for that, `w` by `h` 1/64 px large.
+pub struct Wanted implements std::Equality {
+    pub drawing: u32,
+    pub w: i32,
+    pub h: i32,
+}
+
+pub struct Resized {
+    pub wanted: Wanted,
+    // In `State.drawings`: `width` by `height` whole px, as its `svg` is stretched to them.
+    pub place: u32,
+}
+
+pub struct State {
+    // Decoded pictures; `by_address` and `by_node` give places in this list.
+    pub pictures: List<gfx::Surface>,
+    // What tells them from others between one time and the next, such as the number of a file, by
+    // the same places. A picture without one, or with 0, is compared px by px: right for a canvas,
+    // slow for a photo.
+    pub keys: List<u64>,
+    // Other pages shown inside this one: SVG images and child frames.
+    pub drawings: List<Drawing>,
+    // Their places in `drawings`, by the address of an image and by the element that shows one.
+    pub drawing_by_address: Map<String, u32>,
+    pub drawing_by_node: Map<dom::NodeId, u32>,
+    // What images say of their own size where that isn't their drawing's: an SVG may lack a side or
+    // a ratio. By the places of drawings.
+    pub naturals: Map<u32, layout::Natural>,
+    // The drawings that `DisplayList.wanted` asked for. The caller makes them and records once
+    // more.
+    pub resized: List<Resized>,
+    // By the address as computed in the style or the element.
+    pub by_address: Map<String, u32>,
+    // What an `img`, `canvas` or `video` shows.
+    pub by_node: Map<dom::NodeId, u32>,
+    pub broken: Set<dom::NodeId>,
+    pub controls: Map<dom::NodeId, Control>,
+    // What an `input type=color` shows, where that isn't what its attribute says.
+    pub colors: Map<dom::NodeId, gfx::Color>,
+    pub selected: Map<dom::NodeId, List<Marked>>,
+    // Where the caret stands in something that can be edited, 0 for none. Also when it isn't shown,
+    // `caret.w` being 0: it is a layer of its own, which text painted later can tell. Not in what
+    // is only read, nor when a range is selected.
+    pub caret_node: dom::NodeId,
+    // In 1/64 px of the viewport's box.
+    pub caret: layout::Rect,
+    // Whether the page is the active one: selections are gray in others.
+    pub active: bool,
+}
+
+pub fn State.new() State {
+    return State{
+        pictures: List<gfx::Surface>.new(),
+        keys: List<u64>.new(),
+        drawings: List<Drawing>.new(),
+        drawing_by_address: Map<String, u32>.new(),
+        drawing_by_node: Map<dom::NodeId, u32>.new(),
+        naturals: Map<u32, layout::Natural>.new(),
+        resized: List<Resized>.new(),
+        by_address: Map<String, u32>.new(),
+        by_node: Map<dom::NodeId, u32>.new(),
+        broken: Set<dom::NodeId>.new(),
+        controls: Map<dom::NodeId, Control>.new(),
+        colors: Map<dom::NodeId, gfx::Color>.new(),
+        selected: Map<dom::NodeId, List<Marked>>.new(),
+        caret_node: 0,
+        caret: layout::Rect{ x: 0, y: 0, w: 0, h: 0 },
+        active: true,
+    }
+}
+
+enum PictureKind implements std::Equality {
+    None,
+    // `id` is a place in `State.pictures`
+    Pixels,
+    // `id` is a place in `State.drawings`
+    Drawing,
+    // `id` is a place in `StyleTables.images`
+    Gradient,
+}
+
+struct Picture {
+    kind: PictureKind,
+    id: u32,
+    // Its size in CSS px, which parts of it are told in.
+    size: Size,
+    // Its px in a CSS px: `image-set` has pictures with more than one.
+    density: f32,
+    // What it says of its size.
+    natural: layout::Natural,
+}
+
+const NO_NATURAL: layout::Natural = layout::Natural{
+    w: layout::NONE,
+    h: layout::NONE,
+    ratio_w: 0,
+    ratio_h: 0,
+}
+
+const NO_PICTURE: Picture = Picture{
+    kind: PictureKind.None,
+    id: 0,
+    size: Size{ w: 0.0, h: 0.0 },
+    density: 1.0,
+    natural: NO_NATURAL,
+}
+
+fn (page: Page).picture_of(source: layout::StyleSource, image: u32) Picture {
+    let t: css::StyleTables = source.tables()
+    let of: css::Image = t.images[usize(image)]
+    match of {
+        css::Image.None => return NO_PICTURE
+        css::Image.Gradient => {
+            var out: Picture = NO_PICTURE
+            out.kind = PictureKind.Gradient
+            out.id = image
+            return out
+        }
+        css::Image.Url => {
+            let drawn: ?u32 = page.state.drawing_by_address.get(t.texts[usize(of.url)])
+            if drawn != null {
+                let d: Drawing = page.state.drawings[usize(drawn)]
+                return Picture{
+                    kind: PictureKind.Drawing,
+                    id: drawn,
+                    size: d.shown_area(),
+                    density: 1.0,
+                    natural: page.natural_of(drawn),
+                }
+            }
+            let found: ?u32 = page.state.by_address.get(t.texts[usize(of.url)])
+            if found == null {
+                return NO_PICTURE
+            }
+            let s: gfx::Surface = page.state.pictures[usize(found)]
+            return Picture{
+                kind: PictureKind.Pixels,
+                id: found,
+                size: Size{ w: f32(s.width), h: f32(s.height) },
+                density: 1.0,
+                natural: layout::Natural.px(f32(s.width), f32(s.height)),
+            }
+        }
+        css::Image.Scaled => {
+            var out: Picture = page.picture_of(source, of.image)
+            if of.scale > 0.0 {
+                out.size.w /= of.scale
+                out.size.h /= of.scale
+                if out.kind == PictureKind.Pixels {
+                    out.density *= of.scale
+                }
+                if out.natural.w != layout::NONE {
+                    out.natural.w = layout::lu(px(out.natural.w) / of.scale)
+                }
+                if out.natural.h != layout::NONE {
+                    out.natural.h = layout::lu(px(out.natural.h) / of.scale)
+                }
+            }
+            return out
+        }
+        css::Image.CrossFade => return page.picture_of(source, of.to)
+    }
+}
+
+// A part of a picture in its own px.
+fn (p: Picture).in_px(part: raster::Rect) raster::Rect {
+    let k: f32 = p.density
+    return raster::Rect{
+        left: part.left * k,
+        top: part.top * k,
+        right: part.right * k,
+        bottom: part.bottom * k,
+    }
+}
+
+fn (page: Page).natural_of(drawing: u32) layout::Natural {
+    let known: ?layout::Natural = page.state.naturals.get(drawing)
+    if known != null {
+        return known
+    }
+    let d: Drawing = page.state.drawings[usize(drawing)]
+    return layout::Natural.px(d.width, d.height)
+}
+
+// The drawing for a place of `w` by `h` 1/64 px. It is laid out in that size
+// (`SVGImageForContainer`), and until the caller has done that it is stretched. One in its own
+// proportions and without letters needn't be: those are as far apart as their font has them in the
+// size they are seen in.
+fn (r: mut Recorder)->fitting(page: Page, drawing: u32, w: i32, h: i32) u32 {
+    if w <= 0 || h <= 0 {
+        return drawing
+    }
+    let d: Drawing = page.state.drawings[usize(drawing)]
+    if math::abs(px(w) - d.width) < 0.02 && math::abs(px(h) - d.height) < 0.02 {
+        return drawing
+    }
+    if page.natural_of(drawing).ratio_w > 0 && !r.lettered[usize(drawing)] {
+        let apart: f32 = math::abs(px(w) * d.height - px(h) * d.width)
+        if apart <= 0.01 * math::max(d.width, d.height) {
+            return drawing
+        }
+    }
+    let wanted = Wanted{ drawing: drawing, w: w, h: h }
+    for one in page.state.resized {
+        if one.wanted == wanted {
+            return one.place
+        }
+    }
+    if !r.list.wanted.contains(wanted) {
+        r.list.wanted->push(wanted)
+    }
+    return drawing
+}
+
+// What of a drawing is shown: its document is stretched to whole px, as others are.
+fn (d: Drawing).shown_area() Size {
+    return Size{ w: math::max(math::round(d.width), 1.0), h: math::max(math::round(d.height), 1.0) }
+}
+
+// The size of an image that nothing else gives one (`ConcreteObjectSize`), for which `room` is what
+// it may fill.
+fn concrete_size(n: layout::Natural, room: TileSize) TileSize {
+    let has_ratio: bool = n.ratio_w > 0 && n.ratio_h > 0
+    if n.w != layout::NONE && n.h != layout::NONE {
+        return TileSize{ w: n.w, h: n.h }
+    }
+    if n.w != layout::NONE {
+        if has_ratio {
+            return TileSize{ w: n.w, h: scaled(n.w, n.ratio_h, n.ratio_w) }
+        }
+        return TileSize{ w: n.w, h: room.h }
+    }
+    if n.h != layout::NONE {
+        if has_ratio {
+            return TileSize{ w: scaled(n.h, n.ratio_w, n.ratio_h), h: n.h }
+        }
+        return TileSize{ w: room.w, h: n.h }
+    }
+    if !has_ratio {
+        return room
+    }
+    let across: i32 = scaled(room.h, n.ratio_w, n.ratio_h)
+    if across <= room.w {
+        return TileSize{ w: across, h: room.h }
+    }
+    return TileSize{ w: room.w, h: scaled(room.w, n.ratio_h, n.ratio_w) }
+}
+
+// `LayoutUnit::MulDiv`
+fn scaled(v: i32, by: i32, of: i32) i32 {
+    return i32(i64(v) * i64(by) / i64(of))
+}

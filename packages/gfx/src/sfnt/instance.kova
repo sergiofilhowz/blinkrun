@@ -1,0 +1,198 @@
+// Variable fonts: places on the axes, and what they do to advances and metrics.
+
+import std
+import std::math
+
+pub struct Axis implements std::Equality {
+    pub tag: u32,
+    pub least: f32,
+    pub default: f32,
+    pub most: f32,
+}
+
+// A wish for an axis, as in `font-variation-settings`.
+pub struct AxisValue implements std::Equality {
+    pub tag: u32,
+    pub value: f32,
+}
+
+fn fixed(b: []u8, at: usize) f32 {
+    return f32(i32.wrap(be32(b, at))) / 65536.0
+}
+
+pub fn (f: Face).is_variable() bool {
+    return f.fvar.len > 0
+}
+
+pub fn (f: Face).axes() List<Axis> {
+    let b: []u8 = f.bytes()
+    var list = List<Axis>.new()
+    if f.fvar.len < 16 {
+        return list
+    }
+    let first: usize = f.fvar.at + usize(be16(b, f.fvar.at + 4))
+    let size: usize = usize(be16(b, f.fvar.at + 10))
+    for i in 0..<usize(be16(b, f.fvar.at + 8)) {
+        let at: usize = first + i * size
+        list->push(
+            Axis{
+                tag: be32(b, at),
+                least: fixed(b, at + 4),
+                default: fixed(b, at + 8),
+                most: fixed(b, at + 12),
+            },
+        )
+    }
+    return list
+}
+
+// Where wishes put the font: one number from -1 to 1 for each axis, empty when it is the font's
+// default. Of several wishes for an axis the last counts.
+pub fn (f: Face).place(wishes: []AxisValue) List<f32> {
+    let b: []u8 = f.bytes()
+    var coords = List<f32>.new()
+    var moved: bool = false
+    var segment: usize = f.avar.at + 8
+    let has_map: bool = f.avar.len >= 8 && be16(b, f.avar.at) == 1
+    for a in f.axes() {
+        var value: f32 = a.default
+        for w in wishes {
+            if w.tag == a.tag {
+                value = math::clamp(w.value, a.least, math::max(a.least, a.most))
+            }
+        }
+        var c: f32 = 0.0
+        if value < a.default && a.default > a.least {
+            c = (value - a.default) / (a.default - a.least)
+        } else if value > a.default && a.most > a.default {
+            c = (value - a.default) / (a.most - a.default)
+        }
+        if has_map {
+            let count: usize = usize(be16(b, segment))
+            c = map_axis(b, segment + 2, count, c)
+            segment += 2 + count * 4
+        }
+        c = math::floor(c * 16384.0 + 0.5) / 16384.0
+        if c != 0.0 {
+            moved = true
+        }
+        coords->push(c)
+    }
+    if !moved {
+        coords->clear()
+    }
+    return coords
+}
+
+// `avar` bends an axis by pairs of from and to.
+fn map_axis(b: []u8, at: usize, count: usize, c: f32) f32 {
+    for i in 0..<count {
+        let from: f32 = f2dot14(b, at + i * 4)
+        let to: f32 = f2dot14(b, at + i * 4 + 2)
+        if c == from {
+            return to
+        }
+        if c < from {
+            if i == 0 {
+                return c
+            }
+            let from_before: f32 = f2dot14(b, at + i * 4 - 4)
+            let to_before: f32 = f2dot14(b, at + i * 4 - 2)
+            return to_before + (to - to_before) * (c - from_before) / (from - from_before)
+        }
+    }
+    return c
+}
+
+// Outer and inner index of an item, by a map that may be missing.
+fn delta_index(b: []u8, map: usize, item: u32) u32 {
+    if map == 0 {
+        return item
+    }
+    let long: bool = byte_at(b, map) != 0
+    let format: u32 = byte_at(b, map + 1)
+    let count: u32
+    let first: usize
+    if long {
+        count = be32(b, map + 2)
+        first = map + 6
+    } else {
+        count = be16(b, map + 2)
+        first = map + 4
+    }
+    if count == 0 {
+        return item
+    }
+    let size: usize = usize((format >> 4) & 3) + 1
+    var entry: u32 = 0
+    let at: usize = first + usize(math::min(item, count - 1)) * size
+    for k in 0..<size {
+        entry = (entry << 8) | byte_at(b, at + k)
+    }
+    let bits: u32 = (format & 15) + 1
+    return ((entry >> bits) << 16) | (entry & ((1 << bits) - 1))
+}
+
+// The advance of a glyph in font units, at a place on the axes.
+pub fn (f: Face).advance_at(glyph: u32, coords: []f32) u32 {
+    let plain: u32 = f.advance(glyph)
+    if coords.len() == 0 {
+        return plain
+    }
+    let b: []u8 = f.bytes()
+    let delta: f32
+    if f.hvar.len >= 20 {
+        let store: usize = f.hvar.at + usize(be32(b, f.hvar.at + 4))
+        let map: usize = usize(be32(b, f.hvar.at + 8))
+        let index: u32
+        if map == 0 {
+            index = glyph
+        } else {
+            index = delta_index(b, f.hvar.at + map, glyph)
+        }
+        delta = store_delta(b, store, index >> 16, index & 0xFFFF, coords)
+    } else if f.gvar.len > 0 {
+        delta = f.phantom_delta(glyph, coords)
+    } else {
+        delta = 0.0
+    }
+    return u32(math::max(i32(plain) + i32(math::floor(delta + 0.5)), 0))
+}
+
+// The metrics of the font at a place on the axes.
+pub fn (f: Face).metrics_at(coords: []f32) FaceMetrics {
+    var m: FaceMetrics = f.metrics
+    if coords.len() == 0 || f.mvar.len < 12 {
+        return m
+    }
+    let b: []u8 = f.bytes()
+    let size: usize = usize(be16(b, f.mvar.at + 6))
+    let store_at: usize = usize(be16(b, f.mvar.at + 10))
+    if store_at == 0 {
+        return m
+    }
+    for i in 0..<usize(be16(b, f.mvar.at + 8)) {
+        let at: usize = f.mvar.at + 12 + i * size
+        let exact: f32 = store_delta(
+            b,
+            f.mvar.at + store_at,
+            be16(b, at + 4),
+            be16(b, at + 6),
+            coords,
+        )
+        let delta: i32 = i32(math::floor(exact + 0.5))
+        match be32(b, at) {
+            0x68617363 => m.ascent += delta
+            0x68647363 => m.descent += delta
+            0x686C6770 => m.line_gap += delta
+            0x78686774 => m.x_height += delta
+            0x63706874 => m.cap_height += delta
+            0x756E646F => m.underline_position += delta
+            0x756E6473 => m.underline_thickness += delta
+            0x73747273 => m.strike_thickness += delta
+            0x7374726F => m.strike_position += delta
+            _ => {}
+        }
+    }
+    return m
+}

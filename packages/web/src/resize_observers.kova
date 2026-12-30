@@ -1,0 +1,469 @@
+import dom
+import jsvm
+import layout
+import std
+import std::math
+
+// `ResizeObserver`: at the end of a frame it hears of the elements whose size is another than when
+// it last heard of them.
+
+// Which of an element's sizes an observer watches.
+enum SizeKind implements std::Equality {
+    Content,
+    Border,
+    Device,
+}
+
+struct SizePair implements std::Equality {
+    inline: f64,
+    block: f64,
+}
+
+// No size is that: what was just observed is always told.
+const NEVER_TOLD: SizePair = SizePair{ inline: -1.0, block: -1.0 }
+
+const NO_SIZE: SizePair = SizePair{ inline: 0.0, block: 0.0 }
+
+struct SizeWatch {
+    node: u32,
+    kind: SizeKind,
+    told: SizePair,
+    // For the round that is under way: the element has another size, and these are its sizes.
+    news: ?ElementSizes,
+}
+
+// All sizes of an element, in CSS pixels but `device`.
+struct ElementSizes {
+    // The content box from the padding edge.
+    content_rect: Rect,
+    content: SizePair,
+    border: SizePair,
+    device: SizePair,
+}
+
+struct SizeObserver {
+    callback: jsvm::Value,
+    watches: List<SizeWatch>,
+}
+
+// A `ResizeObserverEntry`. What it gives is made when a script asks, and is then always the same.
+struct SizeEntry {
+    target: u32,
+    sizes: ElementSizes,
+    rect: jsvm::Value,
+    content: jsvm::Value,
+    border: jsvm::Value,
+    device: jsvm::Value,
+}
+
+pub struct SizeObservers {
+    items: Slab<SizeObserver>,
+    // In the order they were made, which is the order they are called in.
+    order: List<u32>,
+    entries: Slab<SizeEntry>,
+    pairs: Slab<SizePair>,
+    // How many elements are watched, each as often as it has observers.
+    watched: usize,
+}
+
+pub fn SizeObservers.new() SizeObservers {
+    return SizeObservers{
+        items: Slab<SizeObserver>.new(),
+        order: List<u32>.new(),
+        entries: Slab<SizeEntry>.new(),
+        pairs: Slab<SizePair>.new(),
+        watched: 0,
+    }
+}
+
+// ---- the interface -------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->new_resize_observer(callback: jsvm::Value) u32 {
+    let handle: u32 = p.sizes.items->add(
+        CLASS_RESIZE_OBSERVER,
+        SizeObserver{ callback: callback, watches: List<SizeWatch>.new() },
+    )
+    p.sizes.order->push(handle)
+    return handle
+}
+
+pub fn (p: mut Page)->wrap_resize_observer(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.sizes.items->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_resize_observer(handle: u32) {
+    p.sizes.watched -= p.sizes.items.at(handle).watches.len()
+    p.sizes.items->remove(handle)
+    p.sizes.order->keep_where(fn(it: u32) bool {
+        return it != handle
+    })
+}
+
+pub fn (p: mut Page)->resize_observer_observe(
+    vm: mut jsvm::Vm,
+    this: u32,
+    target: dom::NodeId,
+    options: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    try p->check_dictionary(mut vm, options, "ResizeObserverOptions", where)
+    let given: jsvm::Value = try p->dictionary_member(mut vm, options, "box")
+    var kind: SizeKind = SizeKind.Content
+    if !given.is_undefined() {
+        let word: String = try p->value_text(mut vm, given, where)
+        match word {
+            "content-box" => {}
+            "border-box" => kind = SizeKind.Border
+            "device-pixel-content-box" => kind = SizeKind.Device
+            _ => {
+                return p->fail_type(
+                    mut vm,
+                    in_field(where, "ResizeObserverOptions", "box"),
+                    "The provided value '${word}' is not a valid enum value of type ResizeObserverBoxOptions.",
+                )
+            }
+        }
+    }
+    let watches: mut List<SizeWatch> = mut p.sizes.items->at(this).watches
+    let known: ?usize = watches.index_where(fn(it: SizeWatch) bool {
+        return it.node == target
+    })
+    if known != null {
+        if watches[known].kind == kind {
+            return
+        }
+        watches->remove_at(known)
+        p.sizes.watched -= 1
+    }
+    watches->push(SizeWatch{ node: target, kind: kind, told: NEVER_TOLD, news: null })
+    p.sizes.watched += 1
+    p.frames.wanted = true
+}
+
+pub fn (p: mut Page)->resize_observer_unobserve(this: u32, target: dom::NodeId) {
+    let watches: mut List<SizeWatch> = mut p.sizes.items->at(this).watches
+    let before: usize = watches.len()
+    watches->keep_where(fn(it: SizeWatch) bool {
+        return it.node != target
+    })
+    p.sizes.watched -= before - watches.len()
+}
+
+pub fn (p: mut Page)->resize_observer_disconnect(vm: mut jsvm::Vm, this: u32) !jsvm::Thrown {
+    p->stop_resize_observer(this)
+    let object: jsvm::Value = p->wrap_resize_observer(mut vm, this)
+    try p->leave_far(mut vm, object)
+}
+
+fn (p: mut Page)->stop_resize_observer(this: u32) {
+    p.sizes.watched -= p.sizes.items.at(this).watches.len()
+    p.sizes.items->at(this).watches->clear()
+}
+
+// ---- sizes ---------------------------------------------------------------------------------------------------------------------------
+
+// An element without a box of its own, as text in a line, has no size.
+fn (p: Page).element_sizes(node: u32) ElementSizes {
+    let b: layout::BoxId = p.own_box(node)
+    if b == 0 || !p.view.boxes.work.is_laid_out(b) {
+        return ElementSizes{
+            content_rect: Rect{ x: 0.0, y: 0.0, width: 0.0, height: 0.0 },
+            content: NO_SIZE,
+            border: NO_SIZE,
+            device: NO_SIZE,
+        }
+    }
+    let g: layout::Geometry = p.geometry(b)
+    let r: layout::Rect = p.content_box(b)
+    let s: layout::BoxStyle = p.box_style(b)
+    // In the element's own px but for those of the device.
+    let rect = Rect{
+        x: f64(without_zoom(g.padding[3], s.zoom)) / UNIT,
+        y: f64(without_zoom(g.padding[0], s.zoom)) / UNIT,
+        width: f64(without_zoom(r.w, s.zoom)) / UNIT,
+        height: f64(without_zoom(r.h, s.zoom)) / UNIT,
+    }
+    let corner: layout::Offset = p.corner_in_page(b)
+    let vertical: bool = layout::is_vertical(s.wd)
+    return ElementSizes{
+        content_rect: rect,
+        content: SizePair.of(rect.width, rect.height, vertical),
+        border: SizePair.of(
+            f64(without_zoom(g.w, s.zoom)) / UNIT,
+            f64(without_zoom(g.h, s.zoom)) / UNIT,
+            vertical,
+        ),
+        device: SizePair.of(
+            f64(layout::snap_size(r.w, corner.x + r.x)),
+            f64(layout::snap_size(r.h, corner.y + r.y)),
+            vertical,
+        ),
+    }
+}
+
+fn SizePair.of(width: f64, height: f64, vertical: bool) SizePair {
+    if vertical {
+        return SizePair{ inline: height, block: width }
+    }
+    return SizePair{ inline: width, block: height }
+}
+
+fn (s: ElementSizes).of_kind(kind: SizeKind) SizePair {
+    match kind {
+        SizeKind.Content => return s.content
+        SizeKind.Border => return s.border
+        SizeKind.Device => return s.device
+    }
+}
+
+// ---- the end of a frame ------------------------------------------------------------------------------------------------------------------
+
+const NOTHING_DEEPER: u32 = 0xFFFF_FFFF
+
+// Tells the observers, then those that hear of what the first ones changed, as long as that is
+// deeper in the tree: so it ends.
+fn (p: mut Page)->run_resize_observers(vm: mut jsvm::Vm) {
+    if p.sizes.watched == 0 {
+        return
+    }
+    var deeper_than: ?u32 = null
+    for {
+        p->ensure_layout()
+        let found: SizeNews = p->gather_sizes(deeper_than)
+        if found.least_depth == NOTHING_DEEPER {
+            if found.skipped {
+                p->report_loop(mut vm)
+                p.frames.wanted = true
+            }
+            return
+        }
+        deeper_than = found.least_depth
+        p->tell_sizes(mut vm)
+        p->checkpoint(mut vm)
+    }
+}
+
+struct SizeNews {
+    least_depth: u32,
+    // Some element changed that is not deep enough: it waits for the next frame.
+    skipped: bool,
+}
+
+fn (p: mut Page)->gather_sizes(deeper_than: ?u32) SizeNews {
+    var out = SizeNews{ least_depth: NOTHING_DEEPER, skipped: false }
+    for observer in p.sizes.order.clone() {
+        for i in 0..<p.sizes.items.at(observer).watches.len() {
+            let it: SizeWatch = p.sizes.items.at(observer).watches[i]
+            let sizes: ElementSizes = p.element_sizes(it.node)
+            if sizes.of_kind(it.kind) == it.told {
+                continue
+            }
+            let depth: u32 = p.depth_of(it.node)
+            if deeper_than != null && depth <= deeper_than {
+                out.skipped = true
+                continue
+            }
+            out.least_depth = math::min(out.least_depth, depth)
+            p.sizes.items->at(observer).watches[i].news = sizes
+        }
+    }
+    return out
+}
+
+fn (p: Page).depth_of(node: u32) u32 {
+    var out: u32 = 0
+    var at: u32 = p.dom.flat_parent(node)
+    for at != 0 {
+        out += 1
+        at = p.dom.flat_parent(at)
+    }
+    return out
+}
+
+fn (p: mut Page)->tell_sizes(vm: mut jsvm::Vm) {
+    for observer in p.sizes.order.clone() {
+        if !p.sizes.items.holds(observer) {
+            continue
+        }
+        var entries = List<jsvm::Value>.new()
+        // In a list that the collector sees.
+        let list: jsvm::Value = vm->array([])
+        for i in 0..<p.sizes.items.at(observer).watches.len() {
+            let news: ?ElementSizes = p.sizes.items.at(observer).watches[i].news
+            if news == null {
+                continue
+            }
+            let watch: mut SizeWatch = mut p.sizes.items->at(observer).watches[i]
+            watch.told = news.of_kind(watch.kind)
+            watch.news = null
+            let target: u32 = watch.node
+            let entry: u32 = p.sizes.entries->add(
+                CLASS_RESIZE_OBSERVER_ENTRY,
+                SizeEntry{
+                    target: target,
+                    sizes: news,
+                    rect: jsvm::UNDEFINED,
+                    content: jsvm::UNDEFINED,
+                    border: jsvm::UNDEFINED,
+                    device: jsvm::UNDEFINED,
+                },
+            )
+            let object: jsvm::Value = p.sizes.entries->wrap(mut vm, p.realm, entry)
+            vm->define(list, jsvm::Key.index(u32(entries.len())), object, jsvm::PLAIN)
+            entries->push(object)
+        }
+        if entries.len() == 0 {
+            continue
+        }
+        let object: jsvm::Value = p->wrap_resize_observer(mut vm, observer)
+        let callback: jsvm::Value = p.sizes.items.at(observer).callback
+        let done: jsvm::Value!jsvm::Thrown = vm->call(mut p, callback, object, [list, object])
+        if done.error != null {
+            p->report_thrown(mut vm, done.error)
+        }
+    }
+}
+
+const LOOP_TEXT: String = "ResizeObserver loop completed with undelivered notifications."
+
+fn (p: mut Page)->report_loop(vm: mut jsvm::Vm) {
+    let text: jsvm::Value = vm->string(LOOP_TEXT)
+    let place = SourcePlace{ url: p.url.clone(), line: 0, column: 0 }
+    p->report_error_as(mut vm, jsvm::NULL, text, LOOP_TEXT, place)
+    p->checkpoint(mut vm)
+}
+
+// ---- entries ------------------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->wrap_resize_observer_entry(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.sizes.entries->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_resize_observer_entry(handle: u32) {
+    p.sizes.entries->remove(handle)
+}
+
+pub fn (p: mut Page)->wrap_resize_observer_size(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.sizes.pairs->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_resize_observer_size(handle: u32) {
+    p.sizes.pairs->remove(handle)
+}
+
+pub fn (p: Page).resize_observer_size_inline_size(this: u32) f64 {
+    return p.sizes.pairs.at(this).inline
+}
+
+pub fn (p: Page).resize_observer_size_block_size(this: u32) f64 {
+    return p.sizes.pairs.at(this).block
+}
+
+pub fn (p: Page).resize_observer_entry_target(this: u32) dom::NodeId {
+    return p.sizes.entries.at(this).target
+}
+
+pub fn (p: mut Page)->resize_observer_entry_content_rect(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    let it: SizeEntry = p.sizes.entries.at(this)
+    if !it.rect.is_undefined() {
+        return it.rect
+    }
+    let r: Rect = it.sizes.content_rect
+    let handle: u32 = p->add_rect_read_only(r.x, r.y, r.width, r.height)
+    let object: jsvm::Value = p->wrap_dom_rect_read_only(mut vm, handle)
+    p.sizes.entries->at(this).rect = object
+    return object
+}
+
+fn (p: mut Page)->size_list(vm: mut jsvm::Vm, pair: SizePair) jsvm::Value {
+    let handle: u32 = p.sizes.pairs->add(CLASS_RESIZE_OBSERVER_SIZE, pair)
+    let object: jsvm::Value = p->wrap_resize_observer_size(mut vm, handle)
+    return frozen_array(mut vm, [object])
+}
+
+pub fn (p: mut Page)->resize_observer_entry_content_box_size(
+    vm: mut jsvm::Vm,
+    this: u32,
+) jsvm::Value {
+    if p.sizes.entries.at(this).content.is_undefined() {
+        let pair: SizePair = p.sizes.entries.at(this).sizes.content
+        let list: jsvm::Value = p->size_list(mut vm, pair)
+        p.sizes.entries->at(this).content = list
+    }
+    return p.sizes.entries.at(this).content
+}
+
+pub fn (p: mut Page)->resize_observer_entry_border_box_size(
+    vm: mut jsvm::Vm,
+    this: u32,
+) jsvm::Value {
+    if p.sizes.entries.at(this).border.is_undefined() {
+        let pair: SizePair = p.sizes.entries.at(this).sizes.border
+        let list: jsvm::Value = p->size_list(mut vm, pair)
+        p.sizes.entries->at(this).border = list
+    }
+    return p.sizes.entries.at(this).border
+}
+
+pub fn (p: mut Page)->resize_observer_entry_device_pixel_content_box_size(
+    vm: mut jsvm::Vm,
+    this: u32,
+) jsvm::Value {
+    if p.sizes.entries.at(this).device.is_undefined() {
+        let pair: SizePair = p.sizes.entries.at(this).sizes.device
+        let list: jsvm::Value = p->size_list(mut vm, pair)
+        p.sizes.entries->at(this).device = list
+    }
+    return p.sizes.entries.at(this).device
+}
+
+// ---- what lives ------------------------------------------------------------------------------------------------------------------------------
+
+fn (p: Page).mark_resize_observers(marker: mut jsvm::Marker) {
+    for observer in p.sizes.order {
+        let state: SizeObserver = p.sizes.items.at(observer)
+        let object: jsvm::Value = p.sizes.items.object(observer)
+        // The elements keep who watches them.
+        for it in state.watches {
+            if p.is_node_alive(marker, it.node) {
+                marker->mark(object)
+                break
+            }
+        }
+        if object.is_undefined() || marker.is_marked(object) {
+            marker->mark(state.callback)
+        }
+    }
+    for handle in p.sizes.entries.handles() {
+        if marker.is_marked(p.sizes.entries.object(handle)) {
+            let state: SizeEntry = p.sizes.entries.at(handle)
+            marker->mark(state.rect)
+            marker->mark(state.content)
+            marker->mark(state.border)
+            marker->mark(state.device)
+        }
+    }
+}
+
+fn (p: Page).held_by_resize_observers(out: mut List<u32>) {
+    for handle in p.sizes.entries.handles() {
+        out->push(p.sizes.entries.at(handle).target)
+    }
+}
+
+// Right after a collection, before the numbers of nodes that are gone name others.
+fn (p: mut Page)->resize_observers_forget() {
+    for i in 0..<p.sizes.order.len() {
+        let observer: u32 = p.sizes.order[i]
+        let before: usize = p.sizes.items.at(observer).watches.len()
+        for at in 0..<before {
+            let back: usize = before - 1 - at
+            if (
+                p.dom.node(p.sizes.items.at(observer).watches[back].node).kind == dom::NodeKind.Free
+            ) {
+                p.sizes.items->at(observer).watches->remove_at(back)
+                p.sizes.watched -= 1
+            }
+        }
+    }
+}

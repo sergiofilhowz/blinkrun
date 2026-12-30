@@ -1,0 +1,268 @@
+import jsvm
+
+// `Iterator` and the methods of `Iterator.prototype` that use an iterator up. Those that make
+// another iterator are in iterator_helpers.kova.
+
+pub fn install_iterator(vm: mut Vm) {
+    let id: u32 = vm->add_native(iterator_constructor)
+    let p: Value = vm.intrinsic(jsvm::Intrinsic.IteratorPrototype)
+    let c: Value = vm->native_constructor(id, "Iterator", 0, p)
+    vm.library.roots[R_ITERATOR_CONSTRUCTOR] = c
+    hidden(mut vm, vm.global(), "Iterator", c)
+    method(mut vm, c, "from", 1, iterator_from)
+    accessor(mut vm, p, "constructor", get_constructor, replace_constructor)
+    method(mut vm, p, "reduce", 1, iterator_reduce)
+    method(mut vm, p, "toArray", 0, iterator_to_array)
+    method(mut vm, p, "forEach", 1, iterator_for_each)
+    method(mut vm, p, "some", 1, iterator_some)
+    method(mut vm, p, "every", 1, iterator_every)
+    method(mut vm, p, "find", 1, iterator_find)
+    method(mut vm, p, "map", 1, iterator_map)
+    method(mut vm, p, "filter", 1, iterator_filter)
+    method(mut vm, p, "take", 1, iterator_take)
+    method(mut vm, p, "drop", 1, iterator_drop)
+    method(mut vm, p, "flatMap", 1, iterator_flat_map)
+    method(mut vm, p, "Symbol.iterator", 0, give_this)
+    accessor(mut vm, p, "Symbol.toStringTag", get_iterator_tag, set_iterator_tag)
+    method(mut vm, p, "Symbol.dispose", 0, iterator_dispose)
+    install_iterator_helpers(mut vm)
+}
+
+fn iterator_constructor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    if args.new_target.is_undefined() {
+        return needs_new(mut vm, "Iterator")
+    }
+    if args.new_target == vm.callee(args) {
+        return vm->throw_type("Abstract class Iterator not directly constructable")
+    }
+    let which: jsvm::Intrinsic = jsvm::Intrinsic.IteratorPrototype
+    let proto: Value = try vm->prototype_for(mut host, args.new_target, which)
+    return vm->object_with(proto)
+}
+
+fn get_constructor(vm: mut Vm, _: mut Host, _: Args) Value!Thrown {
+    reads_only(mut vm)
+    return vm.library.roots[R_ITERATOR_CONSTRUCTOR]
+}
+
+fn get_iterator_tag(vm: mut Vm, _: mut Host, _: Args) Value!Thrown {
+    return vm->string("Iterator")
+}
+
+// `SetterThatIgnoresPrototypeProperties`: code from before these were properties of
+// `Iterator.prototype` assigns to them on prototypes of its own.
+fn set_beside(
+    vm: mut Vm,
+    host: mut Host,
+    args: Args,
+    key: Key,
+    name: String,
+    shown_key: String,
+) Value!Thrown {
+    let o: Value = args.this
+    if !o.is_object() {
+        return non_object(mut vm, "set Iterator.prototype${name}")
+    }
+    if o == vm.intrinsic(jsvm::Intrinsic.IteratorPrototype) {
+        return vm->throw_type(
+            "Cannot assign to read only property '${shown_key}' of object '[object Object]'",
+        )
+    }
+    let p: ?jsvm::Property = try vm->own_property(mut host, o, key)
+    if p == null {
+        try vm->create_property(mut host, o, key, vm.arg(args, 0))
+    } else {
+        try vm->set(mut host, o, key, vm.arg(args, 0))
+    }
+    return UNDEFINED
+}
+
+fn replace_constructor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try set_beside(mut vm, mut host, args, K_CONSTRUCTOR, ".constructor", "constructor")
+}
+
+fn set_iterator_tag(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try set_beside(
+        mut vm,
+        mut host,
+        args,
+        S_TO_STRING_TAG,
+        "[Symbol.toStringTag]",
+        "Symbol(Symbol.toStringTag)",
+    )
+}
+
+fn iterator_dispose(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let f: Value = try vm->get_method(mut host, args.this, K_RETURN)
+    if !f.is_undefined() {
+        try vm->call(mut host, f, args.this, [])
+    }
+    return UNDEFINED
+}
+
+// `this` of a method, which must be an object.
+fn iterator_this(vm: mut Vm, args: Args, name: String) Value!Thrown {
+    if !args.this.is_object() {
+        return non_object(mut vm, "Iterator.prototype.${name}")
+    }
+    return args.this
+}
+
+// `this` of a method with a callback. A bad callback closes the iterator.
+fn iterator_visit(vm: mut Vm, host: mut Host, args: Args, name: String) Iter!Thrown {
+    let o: Value = try iterator_this(mut vm, args, name)
+    let f: Value = vm.arg(args, 0)
+    if !vm.is_callable(f) {
+        let cause: Thrown = not_callable(mut vm, f)
+        return close_object_with(mut vm, mut host, o, cause)
+    }
+    return try iterate_object(mut vm, mut host, o)
+}
+
+// Calls the callback of a method with an item and its number; closes the iterator if it throws.
+fn visit_item(vm: mut Vm, host: mut Host, it: Iter, f: Value, item: Value, k: f64) Value!Thrown {
+    let r: Value!Thrown = vm->call(mut host, f, UNDEFINED, [item, jsvm::Value.number(k)])
+    if r.error != null {
+        return close_with(mut vm, mut host, it, r.error)
+    }
+    return r
+}
+
+fn iterator_reduce(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    var it: Iter = try iterator_visit(mut vm, mut host, args, "reduce")
+    let f: Value = vm.arg(args, 0)
+    var sum: Value = vm.arg(args, 1)
+    var k: f64 = 0.0
+    if args.count < 2 {
+        let first: ?Value = try next_item(mut vm, mut host, mut it)
+        if first == null {
+            return vm->throw_type("Reduce of a done iterator with no initial value")
+        }
+        sum = first
+        k = 1.0
+    }
+    for let item = try next_item(mut vm, mut host, mut it) {
+        let r: Value!Thrown = vm->call(mut host, f, UNDEFINED, [sum, item, jsvm::Value.number(k)])
+        if r.error != null {
+            return close_with(mut vm, mut host, it, r.error)
+        }
+        sum = r
+        k += 1.0
+    }
+    return sum
+}
+
+fn iterator_to_array(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = try iterator_this(mut vm, args, "toArray")
+    var it: Iter = try iterate_object(mut vm, mut host, o)
+    var out = List<Value>.new()
+    for let item = try next_item(mut vm, mut host, mut it) {
+        out->push(item)
+    }
+    return vm->array(out)
+}
+
+fn iterator_for_each(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    var it: Iter = try iterator_visit(mut vm, mut host, args, "forEach")
+    var k: f64 = 0.0
+    for let item = try next_item(mut vm, mut host, mut it) {
+        try visit_item(mut vm, mut host, it, vm.arg(args, 0), item, k)
+        k += 1.0
+    }
+    return UNDEFINED
+}
+
+// The first item for which the callback gives `wanted`, or null.
+fn find_item(vm: mut Vm, host: mut Host, args: Args, name: String, wanted: bool) ?Value!Thrown {
+    var it: Iter = try iterator_visit(mut vm, mut host, args, name)
+    var k: f64 = 0.0
+    for let item = try next_item(mut vm, mut host, mut it) {
+        let r: Value = try visit_item(mut vm, mut host, it, vm.arg(args, 0), item, k)
+        if vm.truthy(r) == wanted {
+            try close(mut vm, mut host, it)
+            return item
+        }
+        k += 1.0
+    }
+    return null
+}
+
+fn iterator_some(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let found: ?Value = try find_item(mut vm, mut host, args, "some", true)
+    return jsvm::Value.boolean(found != null)
+}
+
+fn iterator_every(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let found: ?Value = try find_item(mut vm, mut host, args, "every", false)
+    return jsvm::Value.boolean(found == null)
+}
+
+fn iterator_find(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let found: ?Value = try find_item(mut vm, mut host, args, "find", true)
+    if found == null {
+        return UNDEFINED
+    }
+    return found
+}
+
+// `GetIteratorFlattenable`: an iterable, or an iterator itself.
+fn iterate_flattenable(
+    vm: mut Vm,
+    host: mut Host,
+    v: Value,
+    strings: bool,
+    name: String,
+) Iter!Thrown {
+    if !v.is_object() && !(strings && v.is_string()) {
+        return non_object(mut vm, name)
+    }
+    let f: Value
+    if v.is_object() {
+        f = try vm->get(mut host, v, S_ITERATOR)
+    } else {
+        f = try vm->get_method(mut host, v, S_ITERATOR)
+    }
+    if !f.is_nullish() && !vm.is_callable(f) {
+        return not_a_method(mut vm, mut host, v, "Symbol(Symbol.iterator)", f)
+    }
+    if f.is_nullish() {
+        return try iterate_object(mut vm, mut host, v)
+    }
+    let object: Value = try vm->call(mut host, f, v, [])
+    if !object.is_object() {
+        let text: String = shown(mut vm, mut host, v)
+        return vm->throw_type("${text} is not iterable")
+    }
+    return try iterate_object(mut vm, mut host, object)
+}
+
+fn iterator_from(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let it: Iter = try iterate_flattenable(mut vm, mut host, vm.arg(args, 0), true, "Iterator.from")
+    let c: Value = vm.library.roots[R_ITERATOR_CONSTRUCTOR]
+    if try vm->ordinary_has_instance(mut host, c, it.object) {
+        return it.object
+    }
+    let proto: Value = vm.intrinsic(jsvm::Intrinsic.WrapForValidIteratorPrototype)
+    return with_values(mut vm, proto, C_WRAPPED_ITERATOR, [it.object, it.next])
+}
+
+fn wrapped_next(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let w: Value = args.this
+    if vm.internal_class(w) != C_WRAPPED_ITERATOR {
+        return wrong_receiver(mut vm, mut host, "%WrapForValidIteratorPrototype%.next", w)
+    }
+    return try vm->call(mut host, vm.internal(w, 1), vm.internal(w, 0), [])
+}
+
+fn wrapped_return(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let w: Value = args.this
+    if vm.internal_class(w) != C_WRAPPED_ITERATOR {
+        return wrong_receiver(mut vm, mut host, "%WrapForValidIteratorPrototype%.return", w)
+    }
+    let object: Value = vm.internal(w, 0)
+    let f: Value = try vm->get_method(mut host, object, K_RETURN)
+    if f.is_undefined() {
+        return vm->iterator_result(UNDEFINED, true)
+    }
+    return try vm->call(mut host, f, object, [])
+}

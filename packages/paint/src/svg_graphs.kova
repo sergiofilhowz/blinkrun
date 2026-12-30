@@ -1,0 +1,442 @@
+// SVG filters whose primitives feed each other in other ways than a row: all of them as they are
+// written, for `gfx` to work through. Rows of filters and plain shadows are told by
+// `svg_filters.kova`, which is faster and to the bit.
+
+import css
+import dom
+import dom::names
+import gfx
+import gfx::raster
+import layout
+import std::math
+
+const IS_CAMEL_FE_MORPHOLOGY: u32 = names::CAMEL_FE_MORPHOLOGY
+const IS_CAMEL_FE_TILE: u32 = names::CAMEL_FE_TILE
+const IS_CAMEL_FE_IMAGE: u32 = names::CAMEL_FE_IMAGE
+const IS_CAMEL_FE_DISPLACEMENT_MAP: u32 = names::CAMEL_FE_DISPLACEMENT_MAP
+const IS_CAMEL_FE_CONVOLVE_MATRIX: u32 = names::CAMEL_FE_CONVOLVE_MATRIX
+const IS_CAMEL_FE_DIFFUSE_LIGHTING: u32 = names::CAMEL_FE_DIFFUSE_LIGHTING
+const IS_CAMEL_FE_SPECULAR_LIGHTING: u32 = names::CAMEL_FE_SPECULAR_LIGHTING
+
+fn is_primitive(name: dom::Atom) bool {
+    match name {
+        IS_CAMEL_FE_GAUSSIAN_BLUR, IS_CAMEL_FE_OFFSET, IS_CAMEL_FE_FLOOD => return true
+        IS_CAMEL_FE_DROP_SHADOW, IS_CAMEL_FE_COMPONENT_TRANSFER => return true
+        IS_CAMEL_FE_COLOR_MATRIX, IS_CAMEL_FE_COMPOSITE, IS_CAMEL_FE_BLEND => return true
+        IS_CAMEL_FE_MERGE, IS_CAMEL_FE_TURBULENCE, IS_CAMEL_FE_MORPHOLOGY => return true
+        IS_CAMEL_FE_TILE, IS_CAMEL_FE_IMAGE, IS_CAMEL_FE_DISPLACEMENT_MAP => return true
+        IS_CAMEL_FE_CONVOLVE_MATRIX, IS_CAMEL_FE_DIFFUSE_LIGHTING => return true
+        IS_CAMEL_FE_SPECULAR_LIGHTING => return true
+        _ => return false
+    }
+}
+
+// The parts as `gfx` takes them, and where what each primitive makes is among them.
+struct Wiring {
+    nodes: List<gfx::FilterNode>,
+    made: List<gfx::FilterInput>,
+    region: raster::Rect,
+}
+
+fn (w: mut Wiring)->add(
+    does: own gfx::Primitive,
+    inputs: own List<gfx::FilterInput>,
+    region: raster::Rect,
+    linear: bool,
+) gfx::FilterInput {
+    w.nodes->push(
+        gfx::FilterNode{ does: own does, inputs: own inputs, region: region, linear: linear },
+    )
+    return gfx::FilterInput.Node{ at: u32(w.nodes.len() - 1) }
+}
+
+// What a primitive takes under a name; those before it are all in `made`.
+fn (w: mut Wiring)->input(g: Graph, name: ?String) gfx::FilterInput {
+    let at: ?usize = g.place_of(name, w.made.len())
+    if at != null {
+        return w.made[at]
+    }
+    let all: raster::Rect = w.region
+    match name ?? "" {
+        "SourceAlpha" => {
+            var m: [20]f32 = [20]f32.filled(0.0)
+            m[18] = 1.0
+            return w->add(
+                row_of_one(gfx::Filter.Matrix{ m: m }),
+                List<gfx::FilterInput>.from([gfx::FilterInput.Source]),
+                all,
+                false,
+            )
+        }
+        "BackgroundImage", "BackgroundAlpha" => {
+            return w->add(
+                gfx::Primitive.Flood{ color: gfx::Color{ r: 0.0, g: 0.0, b: 0.0, a: 0.0 } },
+                List<gfx::FilterInput>.new(),
+                all,
+                false,
+            )
+        }
+        _ => return gfx::FilterInput.Source
+    }
+}
+
+// Which primitive of the first `before` a name means, null for what the filter was given
+// (`SVGFilterBuilder::GetEffectById`).
+fn (g: Graph).place_of(name: ?String, before: usize) ?usize {
+    if name != null {
+        match name {
+            "SourceGraphic", "SourceAlpha", "BackgroundImage", "BackgroundAlpha" => return null
+            _ => {}
+        }
+        var i: usize = before
+        for i > 0 {
+            i -= 1
+            if g.names[i] == name {
+                return i
+            }
+        }
+    }
+    if before == 0 {
+        return null
+    }
+    return before - 1
+}
+
+// A filter of `primitives` as a graph; null when one that the result needs can't be told. `drawn`
+// is the box of what is painted into the layer.
+fn (r: mut Recorder)->graph_filter(
+    page: Page,
+    source: layout::StyleSource,
+    primitives: List<dom::NodeId>,
+    g: Graph,
+    drawn: ?raster::Rect,
+    seen: FilterScene,
+) ?gfx::Filter {
+    var w = Wiring{
+        nodes: List<gfx::FilterNode>.new(),
+        made: List<gfx::FilterInput>.new(),
+        region: g.region,
+    }
+    // Nodes in the place of what can't be told.
+    var gaps = List<usize>.new()
+    // Which primitives a displacement map isn't taken from (`OriginTainted`).
+    var secret = List<bool>.new()
+    for i, node in primitives {
+        let s: css::Style = source.style(source.style_of(node))
+        var inputs: List<gfx::FilterInput> = page.inputs_of(node, g, mut w)
+        let name: dom::Atom = page.dom.node(node).name
+        var does: ?gfx::Primitive = null
+        if name == names::CAMEL_FE_IMAGE {
+            does = r->image_made(page, source, node, g.parts[i], seen)
+        } else {
+            does = page.work_of(node, s, g, i)
+        }
+        var region: raster::Rect = g.parts[i].intersect(g.region)
+        if name == names::CAMEL_FE_DISPLACEMENT_MAP {
+            let map: ?usize = g.place_of(page.dom.attribute(node, names::IN2), i)
+            if map != null && secret[map] {
+                inputs->keep_first(1)
+                does = gfx::Primitive.Merge
+                region = g.region
+            }
+        }
+        secret->push(
+            page.tells_secrets(node, source.tables(), s) || page.takes_secrets(node, g, secret),
+        )
+        if does == null {
+            gaps->push(w.nodes.len())
+        }
+        let made: gfx::FilterInput = w->add(
+            own does ?? gfx::Primitive.Merge,
+            own inputs,
+            region,
+            !s.color_interpolation_filters_srgb && name != names::CAMEL_FE_IMAGE,
+        )
+        w.made->push(made)
+    }
+    let used: List<bool> = needed_of(w.nodes)
+    for at in gaps {
+        if used[at] {
+            return null
+        }
+    }
+    return gfx::Filter.Graph{ nodes: only_needed(w.nodes, used), bounds: drawn }
+}
+
+// Which nodes the last one takes, and those that they take.
+fn needed_of(nodes: []gfx::FilterNode) List<bool> {
+    var out: List<bool> = List<bool>.filled(nodes.len(), false)
+    if nodes.len() > 0 {
+        out[nodes.len() - 1] = true
+    }
+    var i: usize = nodes.len()
+    for i > 0 {
+        i -= 1
+        if !out[i] {
+            continue
+        }
+        for input in nodes[i].inputs {
+            match input {
+                gfx::FilterInput.Node => out[usize(input.at)] = true
+                gfx::FilterInput.Source => {}
+            }
+        }
+    }
+    return out
+}
+
+fn only_needed(nodes: []gfx::FilterNode, used: []bool) List<gfx::FilterNode> {
+    var out = List<gfx::FilterNode>.new()
+    var place: List<u32> = List<u32>.filled(nodes.len(), 0)
+    for i, node in nodes {
+        if !used[i] {
+            continue
+        }
+        place[i] = u32(out.len())
+        var next: gfx::FilterNode = node.clone()
+        for k, input in node.inputs {
+            match input {
+                gfx::FilterInput.Node => {
+                    next.inputs[k] = gfx::FilterInput.Node{ at: place[usize(input.at)] }
+                }
+                gfx::FilterInput.Source => {}
+            }
+        }
+        out->push(own next)
+    }
+    return out
+}
+
+fn (page: Page).inputs_of(node: dom::NodeId, g: Graph, w: mut Wiring) List<gfx::FilterInput> {
+    let d: dom::Dom = page.dom
+    var out = List<gfx::FilterInput>.new()
+    match d.node(node).name {
+        IS_CAMEL_FE_FLOOD, IS_CAMEL_FE_IMAGE => {}
+        IS_CAMEL_FE_MERGE => {
+            var child: dom::NodeId = d.first_element(node)
+            for child != 0 {
+                if d.node(child).name == names::CAMEL_FE_MERGE_NODE {
+                    out->push(w->input(g, d.attribute(child, names::IN)))
+                }
+                child = d.next_element(child)
+            }
+        }
+        IS_CAMEL_FE_COMPOSITE, IS_CAMEL_FE_BLEND, IS_CAMEL_FE_DISPLACEMENT_MAP => {
+            out->push(w->input(g, d.attribute(node, names::IN)))
+            out->push(w->input(g, d.attribute(node, names::IN2)))
+        }
+        IS_CAMEL_FE_TURBULENCE => out->push(gfx::FilterInput.Source)
+        _ => out->push(w->input(g, d.attribute(node, names::IN)))
+    }
+    return out
+}
+
+// Whether one of the inputs of a primitive is `secret`.
+fn (page: Page).takes_secrets(node: dom::NodeId, g: Graph, secret: []bool) bool {
+    let d: dom::Dom = page.dom
+    var names_of = List<?String>.new()
+    match d.node(node).name {
+        IS_CAMEL_FE_FLOOD, IS_CAMEL_FE_IMAGE, IS_CAMEL_FE_TURBULENCE => return false
+        IS_CAMEL_FE_MERGE => {
+            var child: dom::NodeId = d.first_element(node)
+            for child != 0 {
+                names_of->push(d.attribute(child, names::IN).clone())
+                child = d.next_element(child)
+            }
+        }
+        IS_CAMEL_FE_COMPOSITE, IS_CAMEL_FE_BLEND, IS_CAMEL_FE_DISPLACEMENT_MAP => {
+            names_of->push(d.attribute(node, names::IN).clone())
+            names_of->push(d.attribute(node, names::IN2).clone())
+        }
+        _ => names_of->push(d.attribute(node, names::IN).clone())
+    }
+    for name in names_of {
+        let at: ?usize = g.place_of(name, secret.len())
+        if at != null && secret[at] {
+            return true
+        }
+    }
+    return false
+}
+
+// What the primitive with a number does; null for those that aren't followed.
+fn (page: Page).work_of(node: dom::NodeId, s: css::Style, g: Graph, index: usize) ?gfx::Primitive {
+    let d: dom::Dom = page.dom
+    let one: raster::Point = page.unit_of(node, g)
+    let linear: bool = !s.color_interpolation_filters_srgb
+    match d.node(node).name {
+        IS_CAMEL_FE_GAUSSIAN_BLUR => {
+            let by: raster::Point = pair_of(d.attribute(node, names::CAMEL_STD_DEVIATION))
+            if by.x < 0.0 || by.y < 0.0 {
+                return gfx::Primitive.Merge
+            }
+            return row_of_one(gfx::Filter.Blur{ x: by.x * one.x, y: by.y * one.y })
+        }
+        IS_CAMEL_FE_OFFSET => {
+            return gfx::Primitive.Offset{
+                dx: page.length(node, names::DX, 0.0, 0.0) * one.x,
+                dy: page.length(node, names::DY, 0.0, 0.0) * one.y,
+            }
+        }
+        IS_CAMEL_FE_FLOOD => {
+            return gfx::Primitive.Flood{ color: faded(color_of(s.flood_color), s.flood_opacity) }
+        }
+        IS_CAMEL_FE_DROP_SHADOW => return row_of_one(page.shadow_of(node, s, one, linear))
+        IS_CAMEL_FE_COMPONENT_TRANSFER => return row_of_one(page.transfer(node))
+        IS_CAMEL_FE_COLOR_MATRIX => {
+            let matrix: ?gfx::Filter = page.matrix_filter(node)
+            if matrix == null {
+                return gfx::Primitive.Merge
+            }
+            return row_of_one(own matrix)
+        }
+        IS_CAMEL_FE_COMPOSITE => return page.composite_of(node)
+        IS_CAMEL_FE_BLEND => {
+            return gfx::Primitive.Blend{ mode: named_blend(d.attribute(node, names::MODE) ?? "") }
+        }
+        IS_CAMEL_FE_MERGE => return gfx::Primitive.Merge
+        IS_CAMEL_FE_TURBULENCE => {
+            let noise: ?gfx::Filter = page.noise_of(node, g.parts[index].intersect(g.region))
+            if noise == null {
+                return gfx::Primitive.Flood{ color: gfx::Color{ r: 0.0, g: 0.0, b: 0.0, a: 0.0 } }
+            }
+            return row_of_one(own noise)
+        }
+        IS_CAMEL_FE_MORPHOLOGY => {
+            let by: raster::Point = pair_of(d.attribute(node, names::RADIUS))
+            return gfx::Primitive.Morphology{
+                x: math::max(by.x, 0.0) * one.x,
+                y: math::max(by.y, 0.0) * one.y,
+                grows: (d.attribute(node, names::OPERATOR) ?? "") == "dilate",
+            }
+        }
+        IS_CAMEL_FE_TILE => {
+            let from: ?usize = g.place_of(d.attribute(node, names::IN), index)
+            if from == null {
+                return gfx::Primitive.Tile{ part: g.region }
+            }
+            return gfx::Primitive.Tile{ part: g.parts[from] }
+        }
+        IS_CAMEL_FE_DISPLACEMENT_MAP => return page.displacement(node, one)
+        IS_CAMEL_FE_CONVOLVE_MATRIX => return page.convolution(node)
+        IS_CAMEL_FE_DIFFUSE_LIGHTING => return page.lighting(node, s, g, false)
+        IS_CAMEL_FE_SPECULAR_LIGHTING => return page.lighting(node, s, g, true)
+        _ => return null
+    }
+}
+
+fn row_of_one(filter: own gfx::Filter) gfx::Primitive {
+    return gfx::Primitive.Plain{ filters: List<gfx::Filter>.from([own filter]) }
+}
+
+fn (page: Page).composite_of(node: dom::NodeId) gfx::Primitive {
+    let mode: gfx::Blend
+    match page.dom.attribute(node, names::OPERATOR) ?? "over" {
+        "in" => mode = gfx::Blend.SourceIn
+        "out" => mode = gfx::Blend.SourceOut
+        "atop" => mode = gfx::Blend.SourceAtop
+        "xor" => mode = gfx::Blend.Xor
+        "lighter" => mode = gfx::Blend.Plus
+        "arithmetic" => {
+            var k: [4]f32 = [0.0, 0.0, 0.0, 0.0]
+            for i, name in [_]String(["k1", "k2", "k3", "k4"]) {
+                k[i] = page.length(node, page.dom.atoms.find(name), 0.0, 0.0)
+            }
+            return gfx::Primitive.Arithmetic{ k: k }
+        }
+        _ => mode = gfx::Blend.SourceOver
+    }
+    return gfx::Primitive.Blend{ mode: mode }
+}
+
+fn named_blend(name: String) gfx::Blend {
+    match name {
+        "multiply" => return gfx::Blend.Multiply
+        "screen" => return gfx::Blend.Screen
+        "overlay" => return gfx::Blend.Overlay
+        "darken" => return gfx::Blend.Darken
+        "lighten" => return gfx::Blend.Lighten
+        "color-dodge" => return gfx::Blend.ColorDodge
+        "color-burn" => return gfx::Blend.ColorBurn
+        "hard-light" => return gfx::Blend.HardLight
+        "soft-light" => return gfx::Blend.SoftLight
+        "difference" => return gfx::Blend.Difference
+        "exclusion" => return gfx::Blend.Exclusion
+        "hue" => return gfx::Blend.Hue
+        "saturation" => return gfx::Blend.Saturation
+        "color" => return gfx::Blend.Color
+        "luminosity" => return gfx::Blend.Luminosity
+        _ => return gfx::Blend.SourceOver
+    }
+}
+
+// Whether filters make something where nothing was. Those also count from the corner of the
+// element.
+fn fill_alone(filters: []gfx::Filter) bool {
+    for f in filters {
+        match f {
+            gfx::Filter.Noise => return true
+            gfx::Filter.Graph => {
+                for node in f.nodes {
+                    match node.does {
+                        gfx::Primitive.Flood => return true
+                        gfx::Primitive.Tile => return true
+                        gfx::Primitive.Image, gfx::Primitive.Light => return true
+                        gfx::Primitive.Convolve => {
+                            if node.does.bias > 0.0 && !node.does.keeps_alpha {
+                                return true
+                            }
+                        }
+                        gfx::Primitive.Arithmetic => {
+                            if node.does.k[3] > 0.0 {
+                                return true
+                            }
+                        }
+                        gfx::Primitive.Plain => {
+                            if fill_alone(node.does.filters) {
+                                return true
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    return false
+}
+
+// How far the parts of a graph carry px together, in the units of the filter.
+fn room_through(nodes: []gfx::FilterNode) f32 {
+    var all = List<f32>.new()
+    for node in nodes {
+        var room: f32 = 0.0
+        for input in node.inputs {
+            match input {
+                gfx::FilterInput.Node => room = math::max(room, all[usize(input.at)])
+                gfx::FilterInput.Source => {}
+            }
+        }
+        match node.does {
+            gfx::Primitive.Plain => room += carried(node.does.filters)
+            gfx::Primitive.Offset => {
+                room += math::max(math::abs(node.does.dx), math::abs(node.does.dy))
+            }
+            gfx::Primitive.Morphology => room += math::max(node.does.x, node.does.y)
+            gfx::Primitive.Displace => room += math::abs(node.does.scale) / 2.0
+            gfx::Primitive.Convolve => room += f32(math::max(node.does.columns, node.does.rows))
+            gfx::Primitive.Light => room += 1.0
+            gfx::Primitive.Tile => {
+                let part: raster::Rect = node.does.part
+                room += math::max(part.right - part.left, part.bottom - part.top)
+            }
+            _ => {}
+        }
+        all->push(room)
+    }
+    if all.len() == 0 {
+        return 0.0
+    }
+    return all[all.len() - 1]
+}

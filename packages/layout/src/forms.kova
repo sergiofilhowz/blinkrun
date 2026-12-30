@@ -1,0 +1,1175 @@
+// Elements whose boxes don't follow from their style alone: images, controls, `details`,
+// `fieldset`. What Chromium builds with shadow trees of its own is made here with boxes that stand
+// for no node.
+
+import css
+import dom
+import dom::names
+import std::math
+import text::number
+
+fn integer(text: ?String, fallback: i32) i32 {
+    if text == null {
+        return fallback
+    }
+    let v: f64 = number::parse_int(text.bytes(), 10)
+    if !(v > -1.0e9 && v < 1.0e9) {
+        return fallback
+    }
+    return i32(v)
+}
+
+fn (c: Contents).value_of(d: dom::Dom, node: dom::NodeId) String {
+    let known: ?String = c.values.get(node)
+    if known != null {
+        return known.clone()
+    }
+    let value: ?String = d.attribute(node, names::VALUE)
+    if value != null {
+        return value.clone()
+    }
+    return ""
+}
+
+// The text of an element with white space collapsed, as options and buttons show it.
+fn plain_text(text: String) String {
+    var out = ""
+    var gap = false
+    for c in parts(text, false) {
+        if gap {
+            out->append(" ")
+        }
+        out->append(c)
+        gap = true
+    }
+    return out
+}
+
+// The parts of a text between white space, and commas when they count.
+fn parts(text: String, commas: bool) List<String> {
+    var out = List<String>.new()
+    var start: usize = 0
+    for i in 0..<(text.len() + 1) {
+        if i < text.len() && !dom::is_html_space(text[i]) && !(commas && text[i] == ',') {
+            continue
+        }
+        if i > start {
+            out->push(text[start..<i].clone())
+        }
+        start = i + 1
+    }
+    return out
+}
+
+// Builds an HTML element that needs more than its style says. False for those that don't.
+fn (t: mut Tree)->build_special(
+    d: dom::Dom,
+    source: StyleSource,
+    contents: Contents,
+    fonts: mut Fonts,
+    b: mut Builder,
+    node: dom::NodeId,
+    made: BoxId,
+    parent: BoxId,
+) bool {
+    let name: dom::Atom = d.node(node).name
+    if name == names::HTML {
+        t.boxes[usize(made)].flags |= ROOT | NEW_CONTEXT
+    } else if name == names::BODY {
+        t.boxes[usize(made)].flags |= BODY
+        if t.quirks {
+            t.boxes[usize(made)].flags |= QUIRKY
+        }
+    } else if name == names::BR {
+        t.boxes[usize(made)].kind = BoxKind.Break
+        t->add_child(parent, made)
+        return true
+    } else if name == names::WBR {
+        t.boxes[usize(made)].kind = BoxKind.WordBreak
+        t->add_child(parent, made)
+        return true
+    } else if name == names::IMG {
+        t->build_image(d, source, contents, mut fonts, mut b, node, made, parent)
+        return true
+    } else if name == names::CANVAS {
+        let w: i32 = integer(d.attribute(node, names::WIDTH), 300)
+        let h: i32 = integer(d.attribute(node, names::HEIGHT), 150)
+        t->set_picture(made, contents.natural_of(node, Natural.px(f32(w), f32(h))))
+        t->add_child(parent, made)
+        return true
+    } else if name == names::VIDEO {
+        let plain = Natural{ w: 300 * 64, h: 150 * 64, ratio_w: 0, ratio_h: 0 }
+        t->set_picture(made, contents.natural_of(node, plain))
+        t->add_child(parent, made)
+        return true
+    } else if name == names::AUDIO {
+        let plain = Natural{ w: 300 * 64, h: 54 * 64, ratio_w: 0, ratio_h: 0 }
+        t->set_picture(made, plain)
+        t->add_child(parent, made)
+        return true
+    } else if (
+        name == names::IFRAME
+        || ((name == names::EMBED || name == names::OBJECT) && !contents.fallbacks.contains(node))
+    ) {
+        let plain = Natural{ w: NONE, h: NONE, ratio_w: 0, ratio_h: 0 }
+        t->set_picture(made, contents.natural_of(node, plain))
+        t->add_child(parent, made)
+        return true
+    } else if name == names::PROGRESS || name == names::METER {
+        t->add_child(parent, made)
+        t->build_gauge(d, source, contents, mut fonts, made)
+        return true
+    } else if name == names::INPUT {
+        return t->build_input(d, source, contents, mut fonts, mut b, node, made, parent)
+    } else if name == names::BUTTON {
+        t.boxes[usize(made)].flags |= CONTROL | NEW_CONTEXT
+        if t.kind(made) == BoxKind.Block {
+            t.boxes[usize(made)].flags |= BUTTON
+        }
+    } else if name == names::TEXTAREA {
+        t->build_text_area(d, source, contents, mut fonts, node, made)
+        t->add_child(parent, made)
+        return true
+    } else if name == names::SELECT {
+        t->build_select(d, source, contents, mut fonts, mut b, node, made)
+        t->add_child(parent, made)
+        return true
+    } else if (
+        (name == names::OPTION || name == names::OPTGROUP) && !is_in_base_select(d, source, node)
+    ) {
+        t->add_child(parent, made)
+        t->build_choice(d, source, contents, mut fonts, mut b, node, made)
+        t->finish_children_of(made)
+        return true
+    } else if name == names::DETAILS {
+        t->add_child(parent, made)
+        t->build_details(d, source, contents, mut fonts, mut b, node, made)
+        t->finish_children_of(made)
+        return true
+    } else if name == names::FIELDSET {
+        // Before it goes into `parent`: `display: table-cell` doesn't make a cell of it.
+        t.boxes[usize(made)].kind = BoxKind.Fieldset
+        t->add_child(parent, made)
+        t->build_fieldset(d, source, contents, mut fonts, mut b, node, made)
+        return true
+    } else if name == names::TD || name == names::TH {
+        if t.kind(made) == BoxKind.TableCell {
+            let span: i32 = integer(d.attribute(node, names::COLSPAN), 1)
+            let rows: i32 = integer(d.attribute(node, names::ROWSPAN), 1)
+            t.boxes[usize(made)].data = u32(imin(imax(span, 1), 1000))
+            // 0 is all rows that are left.
+            if rows == 0 {
+                t.boxes[usize(made)].extra = 65534
+            } else {
+                t.boxes[usize(made)].extra = u32(imin(imax(rows, 1), 65534))
+            }
+            if d.has_attribute(node, names::NOWRAP) {
+                t.boxes[usize(made)].flags |= NO_WRAP_CELL
+            }
+        }
+    } else if name == names::COL || name == names::COLGROUP {
+        let span: i32 = integer(d.attribute(node, names::SPAN), 1)
+        t.boxes[usize(made)].extra = u32(imin(imax(span, 1), 1000))
+    }
+    if t.kind(made) == BoxKind.TableCell && t.boxes[usize(made)].data == 0 {
+        t.boxes[usize(made)].data = 1
+        t.boxes[usize(made)].extra = 1
+    }
+    let written: ?String = d.attribute(node, names::STYLE)
+    if t.quirks && has_quirky_margins(name) && (written == null || !written.contains("margin")) {
+        // Their margins are the user agent's unless a sheet of the page changed them, which the
+        // style doesn't tell.
+        t.boxes[usize(made)].flags |= QUIRK_MARGIN_START | QUIRK_MARGIN_END
+    }
+    return false
+}
+
+fn has_quirky_margins(name: dom::Atom) bool {
+    if (
+        name == names::TAG_P
+        || name == names::UL
+        || name == names::OL
+        || name == names::DL
+        || name == names::PRE
+        || name == names::MENU
+    ) {
+        return true
+    } else if name == names::TAG_H1 || name == names::TAG_H2 || name == names::TAG_H3 {
+        return true
+    } else if name == names::TAG_H4 || name == names::TAG_H5 || name == names::TAG_H6 {
+        return true
+    } else {
+        return false
+    }
+}
+
+fn (c: Contents).natural_of(node: dom::NodeId, plain: Natural) Natural {
+    let known: ?Natural = c.naturals.get(node)
+    if known != null {
+        return known
+    }
+    return plain
+}
+
+// The text that stands for an image: `HTMLElement::AltText`.
+fn image_text(d: dom::Dom, node: dom::NodeId) String {
+    let alt: ?String = d.attribute(node, names::ALT)
+    if alt != null {
+        return alt.clone()
+    }
+    return (d.attribute(node, names::TITLE) ?? "").clone()
+}
+
+fn (t: mut Tree)->build_image(
+    d: dom::Dom,
+    source: StyleSource,
+    contents: Contents,
+    fonts: mut Fonts,
+    b: mut Builder,
+    node: dom::NodeId,
+    made: BoxId,
+    parent: BoxId,
+) {
+    let alt: ?String = d.attribute(node, names::ALT)
+    let text: String = image_text(d, node)
+    let address: ?String = d.attribute(node, names::SRC)
+    let candidates: ?String = d.attribute(node, names::SRCSET)
+    let is_without: bool = (
+        address == null
+        && (candidates == null || candidates == "")
+        && !d.is_html(d.node(node).parent, names::PICTURE)
+    )
+    // `ImageLoader::NoImageResourceToLoad`: nothing was asked for, so only a text to show makes it
+    // a failure.
+    var has_failed: bool = contents.naturals.get(node) == null
+    if is_without {
+        has_failed = has_failed && text.len() > 0
+    } else {
+        has_failed = has_failed && (contents.broken.contains(node) || address == "")
+    }
+    let s: BoxStyle = t.style(made)
+    // `HTMLImageFallbackHelper::CustomStyleForAltText`
+    let keeps_size: bool = (
+        !s.size[0].is_auto() && !s.size[1].is_auto() && (t.quirks || alt == null || alt == "")
+    )
+    if !has_failed || keeps_size {
+        t->set_picture(made, contents.natural_of(node, Natural.px(0.0, 0.0)))
+        if has_failed {
+            t.boxes[usize(made)].flags |= FAILED
+        }
+        t->add_child(parent, made)
+        return
+    }
+    if s.display == css::Display.Inline {
+        t.boxes[usize(made)].style = t->anonymous_style(t.boxes[usize(made)].style, FAILED_ON_LINE)
+        t.boxes[usize(made)].flags |= INLINE_LEVEL
+    }
+    t.boxes[usize(made)].kind = BoxKind.Block
+    t.boxes[usize(made)].flags |= NEW_CONTEXT | FAILED
+    t->add_child(parent, made)
+    t->build_pseudo(source, contents, mut fonts, mut b, node, Pseudo.Before, made)
+    // Without an address in `src` there is no sign, whatever `srcset` says.
+    if (alt == null && address != null && address != "") || text.len() > 0 {
+        t->build_failed(node, made, text)
+    }
+    t->build_pseudo(source, contents, mut fonts, mut b, node, Pseudo.After, made)
+    t->finish_children_of(made)
+}
+
+// The sign of an image that failed, and its text.
+fn (t: mut Tree)->build_failed(node: dom::NodeId, made: BoxId, text: String) {
+    let sign: BoxId = t->new_box(
+        BoxKind.Replaced,
+        Part.Anonymous,
+        node,
+        t->anonymous_style(t.boxes[usize(made)].style, FAILED_SIGN),
+    )
+    t.boxes[usize(sign)].data = t->keep_natural(Natural.px(16.0, 16.0).zoomed(t.style(made).zoom))
+    t->add_child(made, sign)
+    if text.len() > 0 {
+        t->build_generated(node, made, text.clone())
+    }
+}
+
+// Gives a control the size of its contents: `NONE` where the boxes inside decide.
+fn (t: mut Tree)->give_size(b: BoxId, w: i32, h: i32) {
+    if t.is_column(b) {
+        // `extra` is how many columns it stands for.
+        return
+    }
+    t.boxes[usize(b)].flags |= CONTENT_SIZE
+    t.boxes[usize(b)].extra = t->keep_natural(Natural{ w: w, h: h, ratio_w: 0, ratio_h: 0 })
+}
+
+// `layout_text_control::GetAvgCharWidth`, and the widest character when the font tells one worth
+// trusting.
+struct CharWidths {
+    average: f32,
+    widest: f32,
+}
+
+const DISTRUSTED: [8]String = [
+    "American Typewriter",
+    "Courier",
+    "Geneva",
+    "Gill Sans",
+    "Helvetica",
+    "Monaco",
+    "Symbol",
+    "Times",
+]
+
+fn (s: BoxStyle).char_widths(source: StyleSource) CharWidths {
+    let m: FontMetrics = s.metrics
+    var is_valid: bool = !(m.zero_width > 0.0 && m.average_width > m.zero_width * 1.7)
+    let families: css::FontFamilies = (
+        source.tables().families[usize(source.style(s.id).font_family)]
+    )
+    if families.names.len() > 0 {
+        for name in DISTRUSTED {
+            if name == families.names[0].name {
+                is_valid = false
+            }
+        }
+    }
+    if is_valid {
+        // Blink rounds, but only up.
+        let average: f32 = math::max(m.average_width, math::floor(m.average_width + 0.5))
+        return CharWidths{ average: average, widest: m.max_width }
+    }
+    return CharWidths{ average: m.zero_width, widest: 0.0 }
+}
+
+// The editable line of a text field, or the contents of a text area.
+fn (t: mut Tree)->build_editor(
+    d: dom::Dom,
+    source: StyleSource,
+    fonts: mut Fonts,
+    node: dom::NodeId,
+    made: BoxId,
+    text: own String,
+    kind: u32,
+    tools: List<Tool>,
+) {
+    var style: u32 = t->anonymous_style(t.boxes[usize(made)].style, kind)
+    if kind == EDITOR_LINE {
+        let s: BoxStyle = t.style(made).clone()
+        let size: Len = s.block_size(s.wd)
+        // A line height that the field has no use for is dropped. Blink compares whole px.
+        let line_height: i32 = s.line_height / 64
+        let is_free: bool = (
+            i32(s.font.px() + 0.5) >= line_height
+            || size.has_percent()
+            || (size.kind == LenKind.Px && size.n > line_height * 64)
+        )
+        if is_free && !s.line_height_normal {
+            style = t->anonymous_style(style, NORMAL_LINES)
+        }
+    }
+    let is_empty: bool = text.len() == 0
+    if is_empty {
+        t->build_placeholder(d, source, mut fonts, node, made)
+    }
+    let line: BoxId
+    let is_styled: bool = part_id(source, node, css::PseudoElement.FieldContainer) != 0
+    if tools.len() > 0 {
+        if is_styled {
+            line = t->build_part(
+                source,
+                mut fonts,
+                made,
+                made,
+                css::PseudoElement.FieldContainer,
+                Part.FieldFrame,
+                0.0,
+            )
+        } else {
+            line = t->build_row(node, made)
+        }
+        style = t->growing(style)
+    } else {
+        line = made
+    }
+    let editor: BoxId = t->new_box(BoxKind.Block, Part.InnerEditor, node, style)
+    if kind == EDITOR_LINE && t.has(made, CONTENT_SIZE) {
+        // `TextFieldIntrinsicBlockSize`: one line of the field's own font, whatever is written.
+        let at = usize(t.boxes[usize(made)].extra)
+        t.naturals[at].h = t.styles[usize(style)].line_height_cut
+    }
+    t.boxes[usize(editor)].flags |= LINE_IF_EMPTY | NEW_CONTEXT
+    fonts->ask(t.styles[usize(style)].font)
+    t->link(line, editor)
+    let has_open_end: bool = text.ends_with("\n")
+    if !is_empty {
+        t->build_generated(node, editor, own text)
+    }
+    if has_open_end && kind == EDITOR_AREA {
+        t->link(editor, t->new_box(BoxKind.Break, Part.Anonymous, node, style))
+    }
+    t->finish_children_of(editor)
+    for tool in tools {
+        if is_styled {
+            let part: css::PseudoElement = tool.part.as_tool()
+            let box: BoxId = t->build_part(source, mut fonts, made, line, part, tool.part, 0.0)
+            if box != 0 && box != line && tool.part == Part.Picker {
+                t->build_arrow(source, node, box)
+            }
+        } else {
+            t->build_tool(node, line, tool)
+        }
+    }
+}
+
+// What stands in an empty field.
+fn (t: mut Tree)->build_placeholder(
+    d: dom::Dom,
+    source: StyleSource,
+    fonts: mut Fonts,
+    node: dom::NodeId,
+    made: BoxId,
+) {
+    let id: css::StyleId = source.pseudo_of(node, Pseudo.Placeholder)
+    let hint: ?String = d.attribute(node, names::PLACEHOLDER)
+    if id == 0 || hint == null || hint == "" {
+        return
+    }
+    let placeholder: BoxId = t->new_box(
+        BoxKind.Block,
+        Part.Placeholder,
+        node,
+        t->style_index_of(id, source, mut fonts),
+    )
+    t.boxes[usize(placeholder)].flags |= NEW_CONTEXT
+    t.pseudos->put(pseudo_key(node, Part.Placeholder), placeholder)
+    t->link(made, placeholder)
+    t->build_generated(node, placeholder, hint.clone())
+    t->finish_children_of(placeholder)
+}
+
+// Of 1 px, which `zoom` makes a whole number of px again.
+fn sample_border(zoom: f32) i32 {
+    return imax(i32(zoom), 1) * 64
+}
+
+fn (t: mut Tree)->build_input(
+    d: dom::Dom,
+    source: StyleSource,
+    contents: Contents,
+    fonts: mut Fonts,
+    b: mut Builder,
+    node: dom::NodeId,
+    made: BoxId,
+    parent: BoxId,
+) bool {
+    let kind: String
+    let given: ?String = d.attribute(node, names::TYPE)
+    if given != null {
+        kind = css::lower_text(given)
+    } else {
+        kind = ""
+    }
+    t.boxes[usize(made)].flags |= CONTROL | NEW_CONTEXT
+    if t.kind(made).is_table() {
+        // No part of a table, whatever its `display`.
+        t.boxes[usize(made)].kind = BoxKind.Block
+    }
+    t->add_child(parent, made)
+    let s: BoxStyle = t.style(made).clone()
+    if kind == "checkbox" || kind == "radio" {
+        t.boxes[usize(made)].flags |= CHECKABLE
+        if s.appearance != css::Appearance.None {
+            t->give_size(made, lu(13.0 * s.zoom), lu(13.0 * s.zoom))
+        }
+        t->build_pseudo(source, contents, mut fonts, mut b, node, Pseudo.Before, made)
+        t->build_pseudo(source, contents, mut fonts, mut b, node, Pseudo.After, made)
+        t->finish_children_of(made)
+        return true
+    }
+    if kind == "range" {
+        t.boxes[usize(made)].flags |= RANGE | COMPRESSIBLE
+        t.boxes[usize(made)].kind = BoxKind.Flex
+        t->give_size(made, lu(TRACK_LENGTH * s.zoom), NONE)
+        t->build_pseudo(source, contents, mut fonts, mut b, node, Pseudo.Before, made)
+        t->build_range(d, source, contents, mut fonts, node, made)
+        t->build_pseudo(source, contents, mut fonts, mut b, node, Pseudo.After, made)
+        t->finish_children_of(made)
+        return true
+    }
+    if kind == "color" {
+        t.boxes[usize(made)].flags |= SWATCH
+        if part_id(source, node, css::PseudoElement.ColorSwatchWrapper) != 0 {
+            t->build_styled_color(source, mut fonts, made)
+            return true
+        }
+        t.boxes[usize(made)].kind = BoxKind.Block
+        // The padding of the wrapper and the border of the sample in it.
+        let edges: i32 = 2 * sample_border(s.zoom)
+        let across: i32 = lu(4.0 * s.zoom) + edges
+        let down: i32 = lu(8.0 * s.zoom) + edges
+        if is_vertical(s.wd) {
+            t->give_size(made, down, across)
+        } else {
+            t->give_size(made, across, down)
+        }
+        return true
+    }
+    if kind == "image" {
+        let has_failed: bool = contents.broken.contains(node) || !d.has_attribute(node, names::SRC)
+        if contents.naturals.get(node) != null || !has_failed {
+            t->set_picture(made, contents.natural_of(node, Natural.px(0.0, 0.0)))
+            return true
+        }
+        t.boxes[usize(made)].flags |= NEW_CONTEXT | FAILED
+        var text: String = image_text(d, node)
+        if text.len() == 0 {
+            text = (d.attribute(node, names::VALUE) ?? "Submit").clone()
+        }
+        t->build_failed(node, made, text)
+        t->finish_children_of(made)
+        return true
+    }
+    if kind == "submit" || kind == "reset" || kind == "button" {
+        if t.kind(made) == BoxKind.Block {
+            t.boxes[usize(made)].flags |= BUTTON | LINE_IF_EMPTY
+            fonts->ask(s.font)
+        }
+        var label: String = contents.value_of(d, node)
+        if label.len() == 0 && !d.has_attribute(node, names::VALUE) {
+            if kind == "submit" {
+                label = "Submit"
+            } else if kind == "reset" {
+                label = "Reset"
+            }
+        }
+        if label.len() > 0 {
+            t->build_generated(node, made, own label)
+        }
+        t->finish_children_of(made)
+        return true
+    }
+    if kind == "file" {
+        t->build_file(d, source, contents, mut fonts, mut b, node, made)
+        return true
+    }
+    if is_date(kind) {
+        t->build_pseudo(source, contents, mut fonts, mut b, node, Pseudo.Before, made)
+        t->build_date(source, contents, mut fonts, node, made, kind)
+        t->build_pseudo(source, contents, mut fonts, mut b, node, Pseudo.After, made)
+        t->finish_children_of(made)
+        return true
+    }
+    // A block, whatever its `display`.
+    t.boxes[usize(made)].kind = BoxKind.Block
+    t.boxes[usize(made)].flags |= TEXT_FIELD | COMPRESSIBLE
+    if !s.field_sizing_content {
+        let widths: CharWidths = s.char_widths(source)
+        var size: i32 = integer(d.attribute(node, names::SIZE), 20)
+        if size <= 0 {
+            size = 20
+        }
+        var is_exact = false
+        if kind == "number" {
+            let count: i32 = number_characters(d, node)
+            if count > 0 {
+                size = count
+                is_exact = true
+            }
+        }
+        var width: f32 = widths.average * f32(size)
+        if widths.widest > widths.average {
+            width += widths.widest - widths.average
+        }
+        var whole: i32 = ceil_px(lu_ceil(width))
+        if is_exact {
+            whole += t->spin_room(source, mut fonts, made, whole)
+        }
+        t->give_size(made, whole, NONE)
+    }
+    var tools = List<Tool>.new()
+    t->field_tools(d, node, made, kind, mut tools)
+    t->build_editor(
+        d,
+        source,
+        mut fonts,
+        node,
+        made,
+        contents.value_of(d, node),
+        EDITOR_LINE,
+        tools,
+    )
+    return true
+}
+
+// The button of a file input and the names beside it.
+fn (t: mut Tree)->build_file(
+    d: dom::Dom,
+    source: StyleSource,
+    contents: Contents,
+    fonts: mut Fonts,
+    b: mut Builder,
+    node: dom::NodeId,
+    made: BoxId,
+) {
+    t->build_pseudo(source, contents, mut fonts, mut b, node, Pseudo.Before, made)
+    let command: String
+    if d.has_attribute(node, names::MULTIPLE) {
+        command = "Choose Files"
+    } else {
+        command = "Choose File"
+    }
+    let known: ?String = contents.values.get(node)
+    let label: String
+    if known != null && known != "" {
+        label = known.clone()
+    } else {
+        label = "No file chosen"
+    }
+    let s_width: i32 = fonts->text_width(t.style(made), "No file chosen")
+    let zeros: i32 = fonts->text_width(t.style(made), "0")
+    let id: css::StyleId = source.pseudo_of(node, Pseudo.FileButton)
+    var button_width: i32 = 0
+    if id != 0 {
+        let style: u32 = t->style_index_of(id, source, mut fonts)
+        let button: BoxId = t->new_box(BoxKind.Block, Part.InnerButton, node, style)
+        t.boxes[usize(button)].flags |= INLINE_LEVEL | NEW_CONTEXT | CONTROL | BUTTON
+        t.pseudos->put(pseudo_key(node, Part.InnerButton), button)
+        t->add_child(made, button)
+        t->build_generated(node, button, command.clone())
+        t->finish_children_of(button)
+        let s: BoxStyle = t.style(button)
+        button_width = fonts->text_width(s, command) + 4 * 64
+        for side in 0..<4 {
+            if side == 1 || side == 3 {
+                button_width += t.resolve(s.padding[side], 0) + s.border[side]
+            }
+        }
+    }
+    t->build_generated(node, made, own label)
+    t->build_pseudo(source, contents, mut fonts, mut b, node, Pseudo.After, made)
+    t->finish_children_of(made)
+    if !t.style(made).field_sizing_content {
+        t.boxes[usize(made)].flags |= COMPRESSIBLE
+        t->give_size(made, ceil_px(imax(zeros * 34, s_width + button_width)), NONE)
+    }
+}
+
+fn (t: mut Tree)->build_text_area(
+    d: dom::Dom,
+    source: StyleSource,
+    contents: Contents,
+    fonts: mut Fonts,
+    node: dom::NodeId,
+    made: BoxId,
+) {
+    t.boxes[usize(made)].kind = BoxKind.Block
+    t.boxes[usize(made)].flags |= CONTROL | NEW_CONTEXT | TEXT_AREA | COMPRESSIBLE
+    let s: BoxStyle = t.style(made).clone()
+    if !s.field_sizing_content {
+        let widths: CharWidths = s.char_widths(source)
+        let columns: i32 = integer(d.attribute(node, names::COLS), 20)
+        let rows: i32 = integer(d.attribute(node, names::ROWS), 2)
+        let count: f32 = f32(imax(columns, 1))
+        var width: i32 = ceil_px(lu_ceil(widths.average * count))
+        var height: i32 = s.line_height_cut * imax(rows, 1)
+        // Room for scroll bars, even where they take none.
+        if s.overflow_y == css::Overflow.Auto || s.overflow_y == css::Overflow.Scroll {
+            width += BAR_WIDTH
+        }
+        if s.overflow_x == css::Overflow.Scroll {
+            height += BAR_WIDTH
+        }
+        t->give_size(made, width, height)
+    }
+    let text: String
+    let known: ?String = contents.values.get(node)
+    if known != null {
+        text = known.clone()
+    } else {
+        // Its own text, not that of elements in it.
+        var own_text = ""
+        var c: dom::NodeId = d.node(node).first_child
+        for c != 0 {
+            if d.is_text(c) {
+                own_text->append(d.node(c).data)
+            }
+            c = d.node(c).next
+        }
+        text = own own_text
+    }
+    t->build_editor(d, source, mut fonts, node, made, own text, EDITOR_AREA, List<Tool>.new())
+}
+
+fn option_label(d: dom::Dom, option: dom::NodeId) String {
+    let label: ?String = d.attribute(option, names::LABEL)
+    if label != null && label != "" {
+        return label.clone()
+    }
+    return plain_text(d.text_content(option))
+}
+
+// How many rows a `select` shows. One is a menu.
+fn list_size(d: dom::Dom, select: dom::NodeId) i32 {
+    let size: i32 = integer(d.attribute(select, names::SIZE), 0)
+    if size < 1 {
+        if d.has_attribute(select, names::MULTIPLE) {
+            return 4
+        }
+        return 1
+    }
+    return size
+}
+
+// Whether the page draws the `select` that an option is in by itself, `appearance: base-select`:
+// options show their contents.
+fn is_in_base_select(d: dom::Dom, source: StyleSource, option: dom::NodeId) bool {
+    var node: dom::NodeId = d.node(option).parent
+    for node != 0 && !d.is_html(node, names::SELECT) {
+        node = d.node(node).parent
+    }
+    if node == 0 {
+        return false
+    }
+    let id: css::StyleId = source.style_of(node)
+    return id != 0 && source.style(id).appearance == css::Appearance.BaseSelect
+}
+
+// What stays one piece on a line whatever is asked for. `css` gives those that ask for `inline` an
+// `inline-block`.
+fn is_form_control(d: dom::Dom, node: dom::NodeId) bool {
+    let it: dom::Node = d.node(node)
+    return (
+        it.namespace == dom::Namespace.Html
+        && (
+            it.name == names::INPUT
+            || it.name == names::BUTTON
+            || it.name == names::SELECT
+            || it.name == names::TEXTAREA
+            || it.name == names::FIELDSET
+            || it.name == names::PROGRESS
+            || it.name == names::METER
+        )
+    )
+}
+
+// `HTMLEmbedElement::LayoutObjectIsNeeded`
+fn is_empty_embed(d: dom::Dom, node: dom::NodeId) bool {
+    return (
+        d.is_html(node, names::EMBED)
+        && !d.has_attribute(node, names::SRC)
+        && !d.has_attribute(node, names::TYPE)
+    )
+}
+
+// The shadow tree of a `select` has no place for its own text and buttons.
+fn is_left_out_of_select(d: dom::Dom, source: StyleSource, node: dom::NodeId) bool {
+    return (
+        d.is_html(d.node(node).parent, names::SELECT)
+        && (d.is_text(node) || d.is_html(node, names::BUTTON))
+        && !is_in_base_select(d, source, node)
+    )
+}
+
+fn has_legend(d: dom::Dom, group: dom::NodeId) bool {
+    var c: dom::NodeId = d.first_element(group)
+    for c != 0 {
+        if d.is_html(c, names::LEGEND) {
+            return true
+        }
+        c = d.next_element(c)
+    }
+    return false
+}
+
+// An `option` shows its label, all in one style. An `optgroup` has its own on a line above what is
+// in it, empty or not, unless a `legend` stands for it.
+fn (t: mut Tree)->build_choice(
+    d: dom::Dom,
+    source: StyleSource,
+    contents: Contents,
+    fonts: mut Fonts,
+    b: mut Builder,
+    node: dom::NodeId,
+    made: BoxId,
+) {
+    if t.has(made, LIST_ITEM) {
+        t->build_marker(source, contents, mut fonts, mut b, node, made)
+    }
+    t->build_pseudo(source, contents, mut fonts, mut b, node, Pseudo.Before, made)
+    if d.is_html(node, names::OPTION) {
+        let label: String = option_label(d, node)
+        if label != "" {
+            t->build_generated(node, made, own label)
+        }
+    } else {
+        if !has_legend(d, node) {
+            let from: u32 = t.boxes[usize(made)].style
+            let key = "${from} group"
+            var style: u32 = t.inner_styles.get(key) ?? 0
+            if style == 0 {
+                var a: BoxStyle = t.styles[usize(from)].inherited()
+                a.padding[physical_side(a.wd, INLINE_START)] = len_px(2.0 * a.zoom)
+                a.padding[physical_side(a.wd, INLINE_END)] = len_px(2.0 * a.zoom)
+                a.padding[physical_side(a.wd, BLOCK_END)] = len_px(a.zoom)
+                a.has_padding = true
+                a.min[1] = len_px(1.2 * a.font.px())
+                style = t->keep_style(key, own a)
+            }
+            let line: BoxId = t->new_box(BoxKind.Block, Part.Anonymous, node, style)
+            t->add_child(made, line)
+            let label: String = plain_text(d.attribute(node, names::LABEL) ?? "")
+            if label != "" {
+                t->build_generated(node, line, own label)
+            }
+            t->finish_children_of(line)
+        }
+        var c: dom::NodeId = d.flat_first_child(node)
+        for c != 0 {
+            t->build_node(d, source, contents, mut fonts, mut b, c, made)
+            c = d.flat_next(c)
+        }
+    }
+    t->build_pseudo(source, contents, mut fonts, mut b, node, Pseudo.After, made)
+}
+
+// A list is as high as some of its highest rows: `ListBoxItemBlockSize`.
+fn (t: Tree).tallest_row(d: dom::Dom, select: dom::NodeId, made: BoxId) i32 {
+    let s: BoxStyle = t.style(made)
+    let plain: i32 = lu(s.metrics.ascent + s.metrics.descent) + 64
+    if (s.contain & CONTAIN_SIZE) != 0 {
+        return plain
+    }
+    var tallest: i32 = NONE
+    var c: dom::NodeId = d.next_in_tree(select, select)
+    for c != 0 {
+        let is_group: bool = d.is_html(c, names::OPTGROUP)
+        if is_group || d.is_html(c, names::OPTION) || d.is_html(c, names::HR) {
+            let b: BoxId = t.box_of(c)
+            // One in the top layer has its box elsewhere.
+            if t.is_below(b, made) && !(is_group && has_legend(d, c)) {
+                tallest = imax(tallest, t.row_height(b, is_group))
+            } else {
+                tallest = imax(tallest, plain)
+            }
+        }
+        c = d.next_in_tree(c, select)
+    }
+    if tallest == NONE {
+        return plain
+    }
+    return tallest
+}
+
+fn (t: Tree).is_below(b: BoxId, top: BoxId) bool {
+    var at: BoxId = b
+    for at != 0 && at != top {
+        at = t.parent(at)
+    }
+    return at == top
+}
+
+// The height of an option, or of the line of a group's label, as the style gives it.
+fn (t: Tree).row_height(b: BoxId, is_group: bool) i32 {
+    var line: BoxId = b
+    if is_group {
+        line = t.first(b)
+        for line != 0 && t.boxes[usize(line)].part != Part.Anonymous {
+            line = t.next(line)
+        }
+        if line == 0 {
+            return 0
+        }
+    }
+    let s: BoxStyle = t.style(line)
+    let border: Edges = s.border_edges(s.wd)
+    let edges: i32 = (
+        border.b0
+        + border.b1
+        + t.resolve(s.padding[physical_side(s.wd, BLOCK_START)], 0)
+        + t.resolve(s.padding[physical_side(s.wd, BLOCK_END)], 0)
+    )
+    var content: i32 = 0
+    let height: Len = s.block_size(s.wd)
+    if height.kind == LenKind.Px {
+        content = height.n
+        if s.border_box {
+            content -= edges
+        }
+    } else if t.first(line) != 0 {
+        content = s.line_height
+    }
+    var least: i32 = t.resolve(s.min_block(s.wd), 0)
+    if s.border_box {
+        least -= edges
+    }
+    return imax(imax(content, least), 0) + edges
+}
+
+fn (t: mut Tree)->build_select(
+    d: dom::Dom,
+    source: StyleSource,
+    contents: Contents,
+    fonts: mut Fonts,
+    b: mut Builder,
+    node: dom::NodeId,
+    made: BoxId,
+) {
+    t.boxes[usize(made)].flags |= CONTROL | NEW_CONTEXT | COMPRESSIBLE
+    let is_multiple: bool = d.has_attribute(node, names::MULTIPLE)
+    let size: i32 = list_size(d, node)
+    if size > 1 {
+        t.boxes[usize(made)].kind = BoxKind.Block
+        if !t.list_boxes.contains(made) {
+            t.list_boxes->push(made)
+        }
+        t->build_children(d, source, contents, mut fonts, mut b, node, made)
+        t->finish_children_of(made)
+        t->give_size(made, NONE, t.tallest_row(d, node, made) * size)
+        return
+    }
+    // The options are read, not laid out.
+    var widest: i32 = 0
+    var shown = ""
+    var first = ""
+    var has_first = false
+    var has_shown = false
+    var count: i32 = 0
+    var chosen: i32 = 0
+    let way: css::TextTransform = t.style(made).text_transform
+    var c: dom::NodeId = d.next_in_tree(node, node)
+    for c != 0 {
+        if d.is_html(c, names::OPTION) {
+            count += 1
+            let label: String = option_label(d, c)
+            var measured: String = label.clone()
+            if d.is_html(d.node(c).parent, names::OPTGROUP) {
+                // As the list that opens indents them.
+                measured = "    ${label}"
+            }
+            widest = imax(widest, fonts->text_width(t.style(made), in_case(measured, way)))
+            if d.has_attribute(c, names::SELECTED) {
+                chosen += 1
+                shown = label.clone()
+                has_shown = true
+            }
+            if !has_first && !d.has_attribute(c, names::DISABLED) {
+                first = label.clone()
+                has_first = true
+            }
+        }
+        c = d.next_in_tree(c, node)
+    }
+    if is_multiple {
+        widest = imax(widest, fonts->text_width(t.style(made), in_case("${count} selected", way)))
+        if chosen != 1 {
+            shown = "${chosen} selected"
+        }
+    } else if !has_shown {
+        shown = own first
+    }
+    let known: ?String = contents.values.get(node)
+    if known != null {
+        shown = known.clone()
+    }
+    let s: BoxStyle = t.style(made).clone()
+    let has_look: bool = (
+        s.appearance != css::Appearance.None && s.appearance != css::Appearance.BaseSelect
+    )
+    // By the text's direction: `PopupInternalPadding…`.
+    var pads: [4]f32 = [0.0, 0.0, 0.0, 0.0]
+    if has_look {
+        pads[INLINE_START] = 4.0 * s.zoom
+        pads[INLINE_END] = 16.0 * s.zoom
+        pads[BLOCK_START] = s.zoom
+        pads[BLOCK_END] = s.zoom
+    }
+    if (s.contain & CONTAIN_SIZE) != 0 {
+        widest = 0
+    }
+    if !s.field_sizing_content {
+        let height: i32
+        if has_look {
+            height = lu(s.metrics.ascent + s.metrics.descent) + lu(2.0 * s.zoom)
+        } else {
+            height = NONE
+        }
+        t->give_size(made, ceil_px(widest) + lu(pads[INLINE_START] + pads[INLINE_END]), height)
+    }
+    // The box is a flex container, and the text its item: `MenuListInnerElement`.
+    t.boxes[usize(made)].kind = BoxKind.Flex
+    let from: u32 = t.boxes[usize(made)].style
+    let key = "${from} label ${has_look}"
+    var style: u32 = t.inner_styles.get(key) ?? 0
+    if style == 0 {
+        var a: BoxStyle = t.styles[usize(from)].inherited()
+        a.flex_grow = 1.0
+        a.min[text_axis(a.wd)] = LEN_ZERO
+        a.has_padding = has_look
+        for side in BLOCK_START..<4 {
+            a.padding[physical_side(a.wd, side)] = len_px(pads[side])
+        }
+        for side in INLINE_START..<BLOCK_START {
+            a.margin[physical_side(a.wd, side)] = len_px(pads[side])
+        }
+        a.has_margin = true
+        if t.styles[usize(from)].align_items.align == css::Align.Center {
+            // Safely: what is too high stands at the top. The margins are those above and below in
+            // any writing mode, so vertical text isn't in the middle.
+            if !is_vertical(a.wd) {
+                a.margin[physical_side(a.wd, BLOCK_START)] = LEN_AUTO
+                a.margin[physical_side(a.wd, BLOCK_END)] = LEN_AUTO
+            }
+            a.align_self = css::Alignment{ align: css::Align.FlexStart, safe: false }
+        }
+        a.overflow_x = css::Overflow.Hidden
+        a.overflow_y = css::Overflow.Hidden
+        a.scroll_container = true
+        if a.line_height_normal {
+            // One line of the select's own font, whatever fonts the text takes.
+            a.line_height_normal = false
+            a.line_height = lu(a.metrics.ascent + a.metrics.descent)
+            a.line_height_cut = a.line_height
+        }
+        style = t->keep_style(key, own a)
+    }
+    let label: BoxId = t->new_box(BoxKind.Block, Part.InnerEditor, node, style)
+    t.boxes[usize(label)].flags |= NEW_CONTEXT | LINE_IF_EMPTY
+    fonts->ask(t.styles[usize(style)].font)
+    t->link(made, label)
+    if shown.len() > 0 {
+        t->build_generated(node, label, own shown)
+    }
+    t->finish_children_of(label)
+}
+
+// `details`: its first `summary`, then all else in a block that is skipped while it is closed.
+fn (t: mut Tree)->build_details(
+    d: dom::Dom,
+    source: StyleSource,
+    contents: Contents,
+    fonts: mut Fonts,
+    b: mut Builder,
+    node: dom::NodeId,
+    made: BoxId,
+) {
+    let was_locked: bool = b.locked
+    if t.has(made, LIST_ITEM) {
+        t->build_marker(source, contents, mut fonts, mut b, node, made)
+    }
+    t->build_pseudo(source, contents, mut fonts, mut b, node, Pseudo.Before, made)
+    var summary: dom::NodeId = d.flat_first_child(node)
+    for summary != 0 && !d.is_html(summary, names::SUMMARY) {
+        summary = d.flat_next(summary)
+    }
+    if summary != 0 {
+        t->build_node(d, source, contents, mut fonts, mut b, summary, made)
+    }
+    if t.is_column(made) {
+        return
+    }
+    if summary == 0 {
+        let line: BoxId = t->new_box(
+            BoxKind.Block,
+            Part.Anonymous,
+            node,
+            t->anonymous_style(t.boxes[usize(made)].style, ANONYMOUS_BLOCK),
+        )
+        t->add_child(made, line)
+        let sign: BoxId = t->new_box(
+            BoxKind.Inline,
+            Part.Anonymous,
+            node,
+            t->anonymous_style(t.boxes[usize(line)].style, INSIDE_DISCLOSURE),
+        )
+        t->link(line, sign)
+        if d.has_attribute(node, names::OPEN) {
+            t->build_sign(node, sign, "disclosure-open")
+        } else {
+            t->build_sign(node, sign, "disclosure-closed")
+        }
+        t->build_generated(node, line, "Details")
+        t->finish_children_of(line)
+    }
+    let rest: BoxId = t->new_box(
+        BoxKind.Block,
+        Part.DetailsContent,
+        node,
+        t->anonymous_style(t.boxes[usize(made)].style, ANONYMOUS_BLOCK),
+    )
+    t->add_child(made, rest)
+    if !d.has_attribute(node, names::OPEN) {
+        t.boxes[usize(rest)].flags |= LOCKED | NEW_CONTEXT
+        b.locked = true
+    }
+    var c: dom::NodeId = d.flat_first_child(node)
+    for c != 0 {
+        if c != summary {
+            t->build_node(d, source, contents, mut fonts, mut b, c, rest)
+        }
+        c = d.flat_next(c)
+    }
+    t->finish_children_of(rest)
+    b.locked = was_locked
+    t->build_pseudo(source, contents, mut fonts, mut b, node, Pseudo.After, made)
+}
+
+// `fieldset`: its legend, then a box with everything else that takes the padding and the inner
+// display.
+fn (t: mut Tree)->build_fieldset(
+    d: dom::Dom,
+    source: StyleSource,
+    contents: Contents,
+    fonts: mut Fonts,
+    b: mut Builder,
+    node: dom::NodeId,
+    made: BoxId,
+) {
+    let inner_kind: BoxKind = t.style(made).kind_of()
+    let kind: BoxKind
+    if inner_kind == BoxKind.Flex || inner_kind == BoxKind.Grid {
+        kind = inner_kind
+    } else {
+        kind = BoxKind.Block
+    }
+    t.boxes[usize(made)].flags |= NEW_CONTEXT
+    let style: u32 = t.boxes[usize(made)].style
+    let inside: u32 = t->anonymous_style(style, FIELDSET_CONTENT)
+    if !t.styles[usize(style)].shows_overflow() {
+        // The contents' box clips and scrolls for it.
+        t.boxes[usize(made)].style = t->anonymous_style(style, WITHOUT_OVERFLOW)
+    }
+    let inner: BoxId = t->new_box(kind, Part.FieldsetContent, node, inside)
+    t.boxes[usize(inner)].flags |= NEW_CONTEXT
+    var legend: dom::NodeId = 0
+    var c: dom::NodeId = d.flat_first_child(node)
+    for c != 0 && legend == 0 {
+        let stays: bool = !contents.top_layer.contains(c)
+        if d.is_html(c, names::LEGEND) && stays && source.style_of(c) != 0 {
+            let l: css::Style = source.style(source.style_of(c))
+            let is_out: bool = (
+                l.position == css::Position.Absolute || l.position == css::Position.Fixed
+            )
+            if l.float == css::Float.None && !is_out && l.display != css::Display.Contents {
+                legend = c
+            }
+        }
+        c = d.flat_next(c)
+    }
+    if legend != 0 {
+        t->build_node(d, source, contents, mut fonts, mut b, legend, made)
+        let l: BoxId = t.box_of(legend)
+        if l != 0 {
+            t.boxes[usize(l)].flags |= LEGEND | NEW_CONTEXT
+        }
+    }
+    t->link(made, inner)
+    t->build_pseudo(source, contents, mut fonts, mut b, node, Pseudo.Before, inner)
+    c = d.flat_first_child(node)
+    for c != 0 {
+        if c != legend {
+            t->build_node(d, source, contents, mut fonts, mut b, c, inner)
+        }
+        c = d.flat_next(c)
+    }
+    t->build_pseudo(source, contents, mut fonts, mut b, node, Pseudo.After, inner)
+    t->finish_children_of(inner)
+}

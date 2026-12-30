@@ -1,0 +1,301 @@
+import std
+import std::fs
+import std::process
+
+// One device: Android in a sandbox of `bwrap`, with the system at its own paths, `/data` in memory
+// and a network of its own.
+
+pub struct Device {
+    // Where the system lies, and what the program brings along for it.
+    pub home: String,
+    pub parts: String,
+    // The boot class path.
+    pub classes: String,
+    // The two APKs as `lay_app` leaves them, and whether the device may write there.
+    pub app: String,
+    pub app_is_open: bool = false,
+    // "1080x2400@420", "pt-BR,en-US", "1.3"; empty as the device comes.
+    pub screen: String = "",
+    pub locale: String = "",
+    pub font: String = "",
+    // Waiting takes no time.
+    pub jumps: bool = true,
+    // The machine's network instead of its own.
+    pub shares_net: bool = false,
+    // A folder that the device sees as /data/trace.
+    pub traces: String = "",
+    // "NAME=value", for the device's own switches.
+    pub switches: List<String>,
+}
+
+pub fn open_device(app: String, io: std::Io) Device!Failure {
+    let home: String = home_folder(io)
+    if !is_there("${home}/ready", io) {
+        return Failure{ message: "no Android in ${home} yet: run `blinkrun android setup` once" }
+    }
+    let classes: String = try read_whole("${home}/classes", io)
+    let parts: String = try lay_parts(home, io)
+    return Device{
+        home: own home,
+        parts: own parts,
+        classes: classes.trim().clone(),
+        app: app.clone(),
+        switches: List<String>.new(),
+        ..
+    }
+}
+
+const BEFORE: String = "--die-with-parent --uid 0 --gid 0 --unshare-pid --unshare-ipc"
+
+const FOLDERS: String = """
+    --dir /data/user/0 --dir /data/user_de/0 --dir /data/dalvik-cache --dir /data/local/tmp --dir /storage/emulated/0
+    --symlink /system/bin /bin --symlink /system/etc /etc --proc /proc --dev /dev --ro-bind /sys /sys
+    --dir /vendor --dir /product --dir /odm --dir /system_ext
+    """
+
+const VARIABLES: String = """
+    --clearenv --setenv PATH /apex/com.android.art/bin:/system/bin --setenv ANDROID_ROOT /system --setenv ANDROID_DATA /data
+    --setenv ANDROID_ART_ROOT /apex/com.android.art --setenv ANDROID_I18N_ROOT /apex/com.android.i18n
+    --setenv ANDROID_TZDATA_ROOT /apex/com.android.tzdata --setenv ANDROID_STORAGE /storage --setenv ANDROID_ASSETS /system/app
+    --setenv EXTERNAL_STORAGE /storage/emulated/0 --setenv LD_PRELOAD /data/kova/libkovashim.so
+    """
+
+fn add_words(out: mut List<String>, words: String) {
+    for word in words.words() {
+        out->push(word.clone())
+    }
+}
+
+fn add_bind(out: mut List<String>, how: String, from: String, to: String) {
+    out->push(how.clone())
+    out->push(from.clone())
+    out->push(to.clone())
+}
+
+fn add_variable(out: mut List<String>, name: String, value: String) {
+    if value != "" {
+        out->push("--setenv")
+        out->push(name.clone())
+        out->push(value.clone())
+    }
+}
+
+// The first jars of the boot class path are those the compiler's image has.
+const COMPILED: usize = 14
+
+// What stands between this program and a device, and ends it after so many seconds. The sandbox
+// dies with the thread that made it, and a thread of ours ends when it has no more tasks, also
+// while devices still run.
+fn between(seconds: i64) List<String> {
+    return List<String>.from(["-k", "2", "${seconds}", "nice", "-n", "5"])
+}
+
+// The command that runs `inside` in the device. `log`: a folder with the socket for Android's log.
+fn (d: Device).command(before: own List<String>, inside: []String, log: ?String) process::Command {
+    var out: List<String> = own before
+    out->push("bwrap")
+    add_words(mut out, BEFORE)
+    if d.shares_net {
+        out->push("--share-net")
+    } else {
+        out->push("--unshare-net")
+    }
+    add_bind(mut out, "--ro-bind", "${d.home}/root/system", "/system")
+    add_bind(mut out, "--ro-bind", "${d.home}/root/apex", "/apex")
+    add_words(mut out, "--tmpfs /data")
+    if d.app != "" {
+        var how = "--ro-bind"
+        if d.app_is_open {
+            how = "--bind"
+        }
+        add_bind(mut out, how, d.app, "/data/app")
+    }
+    add_bind(mut out, "--ro-bind", d.parts, "/data/kova")
+    add_bind(mut out, "--ro-bind", d.parts, "/kova")
+    add_bind(mut out, "--ro-bind", "${d.home}/linkerconfig", "/linkerconfig")
+    add_words(mut out, FOLDERS)
+    add_bind(mut out, "--ro-bind", "${d.home}/properties", "/dev/__properties__")
+    if log != null {
+        add_bind(mut out, "--bind", log, "/dev/socket")
+    }
+    if d.traces != "" {
+        add_bind(mut out, "--bind", d.traces, "/data/trace")
+    }
+    add_words(mut out, VARIABLES)
+    if !d.shares_net {
+        add_variable(mut out, "KOVA_ALONE", "1")
+    }
+    if d.jumps {
+        add_variable(mut out, "KOVA_CLOCK", "jump")
+    }
+    add_variable(mut out, "BOOTCLASSPATH", d.classes)
+    var compiled = List<String>.new()
+    for jar in d.classes.split(":") {
+        if compiled.len() < COMPILED {
+            compiled->push(jar.clone())
+        }
+    }
+    add_variable(mut out, "DEX2OATBOOTCLASSPATH", compiled.join(":"))
+    add_variable(mut out, "KOVA_SCREEN", d.screen)
+    add_variable(mut out, "KOVA_LOCALE", d.locale)
+    add_variable(mut out, "KOVA_FONT", d.font)
+    for text in d.switches {
+        let parts: ?std::Cut = text.cut("=")
+        if parts != null {
+            add_variable(mut out, parts.before, parts.after)
+        }
+    }
+    for word in inside {
+        out->push(word.clone())
+    }
+    return process::Command.new("timeout", out)
+}
+
+// What runs the instrumentation of the two APKs, with arguments as `am instrument -e` takes them.
+pub fn instrumentation(arguments: []String) List<String> {
+    var out = List<String>.new()
+    add_words(
+        mut out,
+        "/system/bin/app_process64 -Djava.class.path=/data/kova/device.jar /system/bin kova.Device /data/app/app/base.apk /data/app/tests/base.apk",
+    )
+    for i, word in arguments {
+        if i % 2 == 0 {
+            out->push("-e")
+        }
+        out->push(word.clone())
+    }
+    return out
+}
+
+// The exit code when a device had to be ended.
+pub const CUT: i64 = 124
+
+fn code_of(exit: process::Exit) i64 {
+    match exit {
+        process::Exit.Exited => return i64(exit.code)
+        process::Exit.Killed => return 128 + i64(exit.signal.number())
+    }
+}
+
+// A little more than the limit that is watched here.
+fn seconds_of(limit: std::Duration) i64 {
+    return limit / 1s + 5
+}
+
+fn wait_for(child: mut process::Child, limit: std::Duration, io: std::Io) i64!Failure {
+    let ended: process::Exit!std::IoError = child->wait(io.within(limit))
+    if ended.error == null {
+        return code_of(ended)
+    }
+    if io.cancelled() || ended.error != std::IoError.TimedOut {
+        return failed("the device", ended.error)
+    }
+    if child.signal(std::Signal.Kill, io).error != null {}
+    if child->wait(io.within(5s)).error != null {}
+    return CUT
+}
+
+fn start(command: process::Command, output: String, io: std::Io) process::Child!Failure {
+    let file: fs::FileWriter!std::IoError = fs::FileWriter.open(output, fs::IfExists.Truncate, io)
+    if file.error != null {
+        return failed(output, file.error)
+    }
+    let child: process::Child!std::IoError = process::Child.open(
+        command,
+        process::Stdin.Empty,
+        process::Stdout.File{ file: own file },
+        process::Stderr.Stdout,
+        io,
+    )
+    if child.error != null {
+        return failed(command.program, child.error)
+    }
+    return child
+}
+
+// Runs it and gives its exit code; what it prints goes to the file `output`, Android's log to the
+// file `log`.
+pub fn (d: Device).run(
+    inside: []String,
+    output: String,
+    log: ?String,
+    limit: std::Duration,
+    io: std::Io,
+) i64!Failure {
+    if log == null {
+        var child: process::Child = try start(
+            d.command(between(seconds_of(limit)), inside, null),
+            output,
+            io,
+        )
+        return try wait_for(mut child, limit, io)
+    }
+    let folder: String!std::IoError = fs::mkdtemp(io)
+    if folder.error != null {
+        return failed("a folder for the log", folder.error)
+    }
+    let socket: String = "${folder}/logdw"
+    let code: i64!Failure = d.run_logged(inside, output, folder, socket, log, limit, io)
+    if fs::remove_tree(folder, io).error != null {}
+    if code.error != null {
+        return code.error
+    }
+    return code
+}
+
+fn (d: Device).run_logged(
+    inside: []String,
+    output: String,
+    folder: String,
+    socket: String,
+    log: String,
+    limit: std::Duration,
+    io: std::Io,
+) i64!Failure {
+    let writer: LogSocket = try open_log(socket, log)
+    var code: i64!Failure = CUT
+    taskgroup (io) {
+        spawn writer.write_all()
+        code = d.run_beside(inside, output, folder, limit, io)
+        end_log(socket)
+    }
+    if code.error != null {
+        return code.error
+    }
+    return code
+}
+
+fn (d: Device).run_beside(
+    inside: []String,
+    output: String,
+    folder: String,
+    limit: std::Duration,
+    io: std::Io,
+) i64!Failure {
+    var child: process::Child = try start(
+        d.command(between(seconds_of(limit)), inside, folder),
+        output,
+        io,
+    )
+    return try wait_for(mut child, limit, io)
+}
+
+// A command in the system, with this program's own input and output.
+pub fn (d: Device).attach(inside: []String, io: std::Io) i64!Failure {
+    var child: process::Child!std::IoError = process::Child.open(
+        // 0: for as long as it takes; `--foreground`: it may read from the terminal.
+        d.command(List<String>.from(["--foreground", "0"]), inside, null),
+        process::Stdin.File{ file: fs::FileReader.stdin(io) },
+        process::Stdout.File{ file: fs::FileWriter.stdout(io) },
+        process::Stderr.File{ file: fs::FileWriter.stderr(io) },
+        io,
+    )
+    if child.error != null {
+        return failed("bwrap", child.error)
+    }
+    let ended: process::Exit!std::IoError = child->wait(io)
+    if ended.error != null {
+        return failed("the device", ended.error)
+    }
+    return code_of(ended)
+}

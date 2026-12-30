@@ -1,0 +1,591 @@
+import dom
+import dom::names
+import jsvm
+import net::fetch
+import net::url
+import std::mem
+
+// `iframe` and `frame`: each shows a tab of its own. The page that has the element runs it, lends
+// it what the context shares, and carries its requests, events and letters outside.
+
+// A frame that is to be made. Where no turn has left a realm in `shared.machine` it waits for the
+// next one, which has the template a document begins from.
+pub struct NewFrame {
+    pub id: u32,
+    pub owner: u32,
+    pub address: url::Url,
+    pub text: ?String,
+    pub name: String,
+    // See `Page.refuses`.
+    pub refuses: bool = false,
+}
+
+// A child that wants its parent, or the whole tab, to go elsewhere.
+pub struct UpwardNavigation {
+    // Null: `history.go(delta)`.
+    address: ?url::Url,
+    delta: i32 = 0,
+    pub top: bool,
+    how: NavigationAsk = NavigationAsk{ .. },
+}
+
+fn (p: mut Page)->go_above(address: url::Url, top: bool, how: own NavigationAsk) {
+    p.upward->push(
+        UpwardNavigation{
+            address: address.clone(),
+            top: top,
+            how: p.sent_from_here(address, own how),
+            ..
+        },
+    )
+}
+
+pub fn (p: Page).child_of_frame(frame: u32) ?usize {
+    return p.children.index_where(fn(it: Child) bool {
+        return it.tab.page.frame == frame
+    })
+}
+
+fn (p: Page).child_of_node(node: u32) ?usize {
+    return p.children.index_where(fn(it: Child) bool {
+        return it.owner == node
+    })
+}
+
+// The frame that an element shows, 0 for none.
+pub fn (p: Page).frame_of_node(node: u32) u32 {
+    let at: ?usize = p.child_of_node(node)
+    if at != null {
+        return p.children[at].tab.page.frame
+    }
+    for it in p.new_frames {
+        if it.owner == node {
+            return it.id
+        }
+    }
+    return 0
+}
+
+fn (p: mut Page)->frame_entered(vm: mut jsvm::Vm, node: u32) {
+    if is_object(p.dom.node(node).name) {
+        p->object_waits(mut vm, node)
+    } else if p.frame_of_node(node) == 0 && p.is_in_page(node) {
+        p->make_frame(mut vm, node)
+    }
+}
+
+// The element shows a frame from now on.
+fn (p: mut Page)->make_frame(vm: mut jsvm::Vm, node: u32) {
+    let id: u32 = p.shared->take_id()
+    let name: String = (p.dom.attribute(node, names::NAME) ?? "").clone()
+    let address: url::Url = p.frame_address(node)
+    let text: ?String = p.dom.attribute(node, names::SRCDOC).clone()
+    let new = NewFrame{
+        id: id,
+        owner: node,
+        address: address.clone(),
+        text: text.clone(),
+        name: own name,
+        refuses: p.dom.is_html(node, names::OBJECT),
+    }
+    p.events->push(PageEvent.FrameAttached{ frame: id, parent: p.frame })
+    if p.shared.machine.realm.len() > 0 {
+        p->open_child(mut vm, p.shared.machine.realm[0].clone(), new)
+    } else {
+        p.new_frames->push(own new)
+    }
+    if text == null && loads_nothing(address) {
+        // The first document of a frame is there at once.
+        let at: ?usize = p.child_of_frame(id)
+        if at != null {
+            p.children[at].tab.page.loading.in_load = true
+        }
+        p->frame_loaded(mut vm, node, id)
+    }
+}
+
+fn (p: Page).frame_address(node: u32) url::Url {
+    let source: String
+    if p.dom.is_html(node, names::OBJECT) {
+        source = p.object_address(node)
+    } else {
+        source = (p.dom.attribute(node, names::SRC) ?? "").trim().clone()
+    }
+    if source == "" {
+        return blank_address()
+    }
+    let found: ?url::Url = p.resolve(source)
+    // A page that shows itself would never end.
+    if found == null {
+        return blank_address()
+    }
+    if is_same_page(found, p.address) && p.has_parent && found.scheme() != "about" {
+        return blank_address()
+    }
+    return found.clone()
+}
+
+fn (p: mut Page)->frame_left(vm: mut jsvm::Vm, node: u32) {
+    if is_object(p.dom.node(node).name) {
+        p->object_forgets(node)
+    }
+    p->drop_frame(mut vm, node)
+}
+
+fn (p: mut Page)->drop_frame(vm: mut jsvm::Vm, node: u32) {
+    let id: u32 = p.frame_of_node(node)
+    if id == 0 {
+        return
+    }
+    p.gone_frames->push(id)
+    let at: ?usize = p.child_of_node(node)
+    if at == null {
+        p.new_frames->keep_where(fn(it: NewFrame) bool {
+            return it.owner != node
+        })
+        p.events->push(PageEvent.FrameDetached{ frame: id })
+        return
+    }
+    p->dive(mut vm, at)
+    p->unload(mut vm)
+    p->stop_loading()
+    p.loading.in_load = false
+    p->leave_data()
+    p->drop_navigation()
+    p->rise(mut vm)
+    let still: ?usize = p.child_of_frame(id)
+    // Its last words may have taken it out already.
+    if still == null {
+        return
+    }
+    p->take_from_child(still)
+    p->focus_left_frame(id)
+    let child: Child = p.children->remove_at(still)
+    child.tab.page.list_detached(mut p.events)
+    if (
+        child.tab.page.is_waiting()
+        || child.tab.page.is_held()
+        || p.shared.has_news_of(child.tab.page)
+    ) {
+        p.departed->push(own child)
+    } else {
+        child.tab.page.list_held(mut p.shared.remote_news)
+    }
+    p->advance_soon()
+}
+
+fn (p: mut Page)->frame_attribute_changed(vm: mut jsvm::Vm, node: u32, name: u32) {
+    if name == names::NAME {
+        let text: String = (p.dom.attribute(node, names::NAME) ?? "").clone()
+        let at: ?usize = p.child_of_node(node)
+        if at != null {
+            p.children[at].tab.page.name = text.clone()
+        }
+        return
+    }
+    if is_object(p.dom.node(node).name) {
+        p->object_attribute_changed(mut vm, node, name)
+        return
+    }
+    if name != names::SRC && name != names::SRCDOC {
+        return
+    }
+    let text: ?String = p.dom.attribute(node, names::SRCDOC)
+    if name == names::SRC && text != null {
+        return
+    }
+    let address: url::Url = p.frame_address(node)
+    let at: ?usize = p.child_of_node(node)
+    if at != null {
+        let how = NavigationAsk{
+            referrer: p.url.clone(),
+            policy: p.policy_at(node),
+            text: text.clone(),
+            by_owner: true,
+            ..
+        }
+        p->child_goes_to(mut vm, at, address, own how)
+        return
+    }
+    for i in 0..<p.new_frames.len() {
+        if p.new_frames[i].owner == node {
+            p.new_frames[i].address = address.clone()
+            p.new_frames[i].text = text.clone()
+        }
+    }
+}
+
+// The documents have an origin that nobody shares.
+const SANDBOX_ORIGIN: u8 = 1
+
+const SANDBOX_SCRIPTS: u8 = 2
+
+// What `sandbox` of a frame denies.
+fn (p: Page).sandbox_of(owner: u32) u8 {
+    let text: ?String = p.dom.attribute(owner, names::SANDBOX)
+    if text == null || p.dom.node(owner).name != names::IFRAME {
+        return 0
+    }
+    return sandbox_from(text)
+}
+
+// What `Content-Security-Policy: sandbox …` denies to the document that comes with it.
+fn sandbox_by_policy(answer: fetch::Answer) u8 {
+    var out: u8 = 0
+    // A comma parts policies, a semicolon the directives of one.
+    let given: String = answer.headers.get("Content-Security-Policy") ?? ""
+    for directive in lower_ascii(given).replace_all(",", ";").split(";") {
+        let text: String = directive.trim().clone()
+        if text == "sandbox" || text.starts_with("sandbox ") {
+            out |= sandbox_from(text)
+        }
+    }
+    return out
+}
+
+fn sandbox_from(text: String) u8 {
+    var out: u8 = SANDBOX_ORIGIN | SANDBOX_SCRIPTS
+    for word in lower_ascii(text).words() {
+        match word {
+            "allow-same-origin" => out &= ~SANDBOX_ORIGIN
+            "allow-scripts" => out &= ~SANDBOX_SCRIPTS
+            _ => {}
+        }
+    }
+    return out
+}
+
+fn (p: mut Page)->child_goes_to(
+    vm: mut jsvm::Vm,
+    at: usize,
+    address: url::Url,
+    how: own NavigationAsk,
+) {
+    let origin: url::Origin = p.origin.clone()
+    let base: url::Url = p.base.clone()
+    let controller: u32 = p.data.view.controller
+    let sandbox: u8 = p.sandbox | p.data.denied | p.sandbox_of(p.children[at].owner)
+    let scripts: bool = p.options.scripts && (sandbox & SANDBOX_SCRIPTS) == 0
+    let sent: NavigationAsk = p.sent_from_here(address, own how)
+    p->dive(mut vm, at)
+    p.sandbox = sandbox
+    p.options.scripts = scripts
+    p.embedder_origin = own origin
+    p.embedder_base = own base
+    p.embedder_controller = controller
+    p->go_as_asked(mut vm, address, own sent)
+    p->rise(mut vm)
+}
+
+// Swaps what only one page can have at a time: before a child runs, and again after it.
+pub fn (s: mut Shared)->lend(other: mut Page) {
+    mem::swap(mut s, mut other.shared)
+}
+
+fn (p: Page).child_frames() List<u32> {
+    var out = List<u32>.new()
+    for child in p.children {
+        out->push(child.tab.page.frame)
+    }
+    return out
+}
+
+// ---- their turns --------------------------------------------------------------------------------------------------------------------
+
+fn (t: mut Tab)->run_children(template: Tab, now: f64) {
+    for t.page.new_frames.len() > 0 {
+        let made: NewFrame = t.page.new_frames->remove_at(0)
+        t.page->open_child(mut t.vm, template.clone(), made)
+    }
+    for frame in t.page.child_frames() {
+        // One may have taken out another.
+        let at: ?usize = t.page.child_of_frame(frame)
+        if at != null {
+            t.page->dive(mut t.vm, at)
+            t->turn(template, now)
+            t.page->rise_after_turn(mut t.vm)
+            for t.page.tasks.next_step() == STEP_FRAME_LOADED {
+                t->run_one(template)
+            }
+        }
+    }
+    if t.page.departed.len() > 0 {
+        t.page->drop_departed(mut t.vm)
+    }
+    t.page->go_upward(mut t.vm)
+}
+
+// `fresh` is a clone of the template.
+fn (p: mut Page)->open_child(vm: mut jsvm::Vm, fresh: own Tab, new: NewFrame) {
+    var tab: Tab = own fresh
+    var options: TabOptions = p.options.clone()
+    options.viewport = p.frame_size(new.owner)
+    options.seed = p.dice->next_u64()
+    let sandbox: u8 = p.sandbox | p.data.denied | p.sandbox_of(new.owner)
+    options.scripts = options.scripts && (sandbox & SANDBOX_SCRIPTS) == 0
+    tab.page->begin(new.id, own options)
+    tab->take_place()
+    tab.page.name = new.name.clone()
+    tab.page.refuses = new.refuses
+    tab.page.data.is_embedded = is_object(p.dom.node(new.owner).name)
+    tab.page.has_parent = true
+    tab.page.input.focus.is_here = false
+    tab.page.parent_frame = p.frame
+    tab.page.sandbox = sandbox
+    tab.page.referrer_policy = p.referrer_policy
+    tab.page.snapshots.on = p.snapshots.on
+    tab.page.ask = p.ask
+    tab.page.ask_token = p.ask_token
+    tab.page.fetch_now = p.fetch_now
+    tab.page.open_now = p.open_now
+    tab.page.creator_base = p.base.clone()
+    tab.page.creator_origin = p.origin.clone()
+    tab.page.embedder_base = p.base.clone()
+    tab.page.embedder_origin = p.origin.clone()
+    tab.page.embedder_controller = p.data.view.controller
+    tab.page.ancestor_origins = p.ancestor_origins.clone()
+    tab.page.ancestor_origins->insert_at(0, p.origin.serialize())
+    let sent: NavigationAsk = p.sent_from_here(
+        new.address,
+        NavigationAsk{
+            kind: NavigationKind.Replace,
+            referrer: p.url.clone(),
+            policy: p.policy_at(new.owner),
+            text: new.text.clone(),
+            by_owner: true,
+            is_first: true,
+            ..
+        },
+    )
+    p.children->push(Child{ owner: new.owner, tab: own tab })
+    p->dive(mut vm, p.children.len() - 1)
+    p->show_blank(mut vm)
+    if new.text == null && new.address == blank_address() {
+        let around: String = sent.referrer.clone() ?? ""
+        p.documents->at(p.document).referrer = own around
+    }
+    if new.text == null && loads_nothing(new.address) {
+        p.events->push(
+            PageEvent.Committed{
+                frame: p.frame,
+                navigation: 0,
+                fetch: 0,
+                same_document: false,
+                url: p.url.clone(),
+            },
+        )
+    }
+    if new.text != null || !loads_nothing(new.address) {
+        p->go_to(mut vm, new.address, own sent)
+    }
+    let at: ?usize = p->rise(mut vm)
+    if at != null {
+        p->take_from_child(at)
+    }
+    // It learns with the next frame of the page how large it is.
+    p.frames.wanted = true
+    // One that is there at once holds nothing back any more.
+    p->advance_soon()
+}
+
+// What a child wants done outside goes with the parent's.
+fn (p: mut Page)->take_from_child(at: usize) {
+    var requests: List<IoRequest> = mem::replace(
+        mut p.children[at].tab.page.io,
+        List<IoRequest>.new(),
+    )
+    for i in 0..<requests.len() {
+        let it: mut IoRequest = mut requests[i]
+        match it {
+            IoRequest.Fetch => it.request.place += p.events.len()
+            IoRequest.Answered => it.request.place += p.events.len()
+            _ => {}
+        }
+    }
+    p.io->append(own requests)
+    p.events->append(mem::replace(mut p.children[at].tab.page.events, List<PageEvent>.new()))
+    // To the parent of the child, or on to the top.
+    p.wishes->append(mem::replace(mut p.children[at].tab.page.upward, List<UpwardNavigation>.new()))
+    p->note_child(at)
+    if p.children[at].tab.page.navigation.refused {
+        p.children[at].tab.page.navigation.refused = false
+        let frame: u32 = p.children[at].tab.page.frame
+        // The page is not there before the element heard of it.
+        p->hold_load()
+        p->post(STEP_OBJECT_REFUSED, p.children[at].owner, frame, jsvm::UNDEFINED)
+    }
+    if p.children[at].tab.page.navigation.fell_through {
+        p.children[at].tab.page.navigation.fell_through = false
+        p->advance_soon()
+    }
+    let child: Page = p.children[at].tab.page
+    let has_loaded: bool = child.loading.owes_load
+    // The page's own `load` comes after that of the element around the frame.
+    let is_waited_for: bool = child.loading.in_load
+    let is_over: bool = child.loading.phase == Phase.Complete
+    if has_loaded {
+        p.children[at].tab.page.loading.owes_load = false
+        p->object_loaded(at)
+        let owner: u32 = p.children[at].owner
+        let child_frame: u32 = p.children[at].tab.page.frame
+        p.tasks->push_early(Task{ step: STEP_FRAME_LOADED, a: owner, b: child_frame, .. })
+    }
+    if p.loading.phase == Phase.Waiting && is_over && !is_waited_for {
+        p->advance_soon()
+    }
+}
+
+const STEP_FRAME_LOADED: u32 = 44
+
+fn (p: mut Page)->frame_loaded(vm: mut jsvm::Vm, owner: u32, frame: u32) {
+    p->fire(mut vm, Target.node(owner), CLASS_EVENT, p.names.load, EVENT_PLAIN)
+    let at: ?usize = p.child_of_frame(frame)
+    if at != null {
+        p.children[at].tab.page.loading.in_load = false
+    }
+    p->advance_soon()
+}
+
+// What the page that asked for the document of a frame notes among its resources.
+pub struct FrameLoad {
+    address: url::Url,
+    asked: f64,
+    answered: f64,
+    ended: f64 = 0.0,
+    answer: fetch::Answer,
+    size: f64 = 0.0,
+    weight: ?Weight = null,
+}
+
+// The document of a frame is here, or its answer said that there is none.
+fn (p: mut Page)->note_child(at: usize) {
+    let refusal: ?FrameLoad = mem::replace(mut p.children[at].tab.page.navigation.refusal, null)
+    if refusal != null {
+        p->note_frame_load(p.children[at].owner, refusal)
+        return
+    }
+    let loading: Loading = p.children[at].tab.page.loading
+    let asked: ?f64 = loading.by_owner
+    let answer: ?fetch::Answer = loading.answer
+    let address: ?url::Url = loading.wanted
+    if asked == null || answer == null || address == null || !loading.closed {
+        return
+    }
+    let it = FrameLoad{
+        address: address.clone(),
+        asked: asked,
+        answered: loading.times.answered,
+        // What the document did at its end came after this.
+        ended: loading.times.ended,
+        answer: answer.clone(),
+        size: loading.size,
+        weight: loading.weight,
+    }
+    p.children[at].tab.page.loading.by_owner = null
+    p->note_frame_load(p.children[at].owner, it)
+}
+
+fn (p: mut Page)->note_frame_load(owner: u32, it: FrameLoad) {
+    let load = Load{
+        id: 0,
+        owner: LoadOwner.Core,
+        step: 0,
+        about: 0,
+        holds_load: false,
+        ended: true,
+        address: it.address.clone(),
+        answer: it.answer.clone(),
+        body: List<u8>.new(),
+        failure: "",
+        notes: LoadNotes{
+            kind: p.initiator_kind(owner, "document"),
+            asked: it.asked,
+            answered: it.answered,
+            ended: it.ended,
+            received: it.size,
+            weight: it.weight,
+            ..
+        },
+        ..
+    }
+    p->note_resource(load)
+}
+
+fn (p: mut Page)->go_upward(vm: mut jsvm::Vm) {
+    for p.wishes.len() > 0 {
+        let it: UpwardNavigation = p.wishes->remove_at(0)
+        if it.top && p.has_parent {
+            p.upward->push(own it)
+        } else {
+            let address: ?url::Url = it.address
+            if address == null {
+                p->traverse(mut vm, it.delta, false)
+            } else {
+                p->go_as_asked(mut vm, address, it.how.clone())
+            }
+        }
+    }
+}
+
+// ---- members -------------------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->html_iframe_element_content_window(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+) jsvm::Value {
+    let frame: u32 = p.frame_of_node(this)
+    if frame == 0 {
+        return jsvm::NULL
+    }
+    return p->remote_window(mut vm, frame)
+}
+
+pub fn (p: mut Page)->html_frame_element_content_window(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+) jsvm::Value {
+    return p->html_iframe_element_content_window(mut vm, this)
+}
+
+// The document of a frame, if scripts of this page may see it.
+pub fn (p: mut Page)->html_iframe_element_content_document(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+) jsvm::Value!jsvm::Thrown {
+    let frame: u32 = p.frame_of_node(this)
+    if frame == 0 || !p.sees_into(frame) {
+        return jsvm::NULL
+    }
+    return try p->ask_frame(mut vm, frame, ASK_DOCUMENT)
+}
+
+pub fn (p: mut Page)->html_frame_element_content_document(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+) jsvm::Value!jsvm::Thrown {
+    return try p->html_iframe_element_content_document(mut vm, this)
+}
+
+pub fn (p: mut Page)->html_iframe_element_get_svg_document(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+) jsvm::Value!jsvm::Thrown {
+    let there: ?Page = p.any_page(p.frame_of_node(this))
+    if there == null || !there.is_svg_document() {
+        return jsvm::NULL
+    }
+    return try p->html_iframe_element_content_document(mut vm, this)
+}
+
+fn (p: Page).is_svg_document() bool {
+    let root: u32 = p.dom.document_element(p.document)
+    return root != 0 && p.dom.node(root).namespace == dom::Namespace.Svg
+}
+
+pub fn (p: Page).html_iframe_element_srcdoc(this: dom::NodeId) String {
+    return (p.dom.attribute(this, names::SRCDOC) ?? "").clone()
+}
+
+pub fn (p: mut Page)->set_html_iframe_element_srcdoc(this: dom::NodeId, value: String) {
+    p.dom->set_attribute(this, names::SRCDOC, value.clone())
+}

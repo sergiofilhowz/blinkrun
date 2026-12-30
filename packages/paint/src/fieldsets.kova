@@ -1,0 +1,56 @@
+// The frame of a `fieldset` runs through the middle of its legend, and leaves out what lies behind
+// the legend: Blink's `FieldsetPaintInfo`.
+
+import layout
+
+struct LegendFrame {
+    // What the ground, the shadows and the border are painted around.
+    box: layout::Rect,
+    // What the border leaves out.
+    gap: layout::Rect,
+}
+
+const NO_GAP: layout::Rect = layout::Rect{ x: 0, y: 0, w: 0, h: 0 }
+
+fn legend_of(l: layout::Layout, fieldset: layout::BoxId) layout::BoxId {
+    var b: layout::BoxId = l.tree.first(fieldset)
+    for b != 0 && !l.tree.has(b, layout::LEGEND) {
+        b = l.tree.next(b)
+    }
+    return b
+}
+
+fn legend_frame(l: layout::Layout, fieldset: layout::BoxId, box: layout::Rect) LegendFrame {
+    let legend: layout::BoxId = legend_of(l, fieldset)
+    if legend == 0 {
+        return LegendFrame{ box: box, gap: NO_GAP }
+    }
+    let g: layout::Geometry = l.work.geo[usize(legend)]
+    let border: [4]i32 = l.work.geo[usize(fieldset)].border
+    let wd: u8 = l.tree.style(fieldset).wd
+    var out: layout::Rect = box
+    if !layout::is_vertical(wd) {
+        let deep: i32 = layout::imax(g.h, border[0])
+        let above: i32 = (deep - border[0]) / 2
+        out.y += above
+        out.h -= above
+        return LegendFrame{
+            box: out,
+            gap: layout::Rect{ x: box.x + g.x, y: box.y, w: g.w, h: deep },
+        }
+    }
+    let y: i32 = box.y + g.y
+    if layout::is_flipped_blocks(wd) {
+        let deep: i32 = layout::imax(g.w, border[1])
+        out.w -= (deep - border[1]) / 2
+        return LegendFrame{
+            box: out,
+            gap: layout::Rect{ x: box.x + box.w - deep, y: y, w: deep, h: g.h },
+        }
+    }
+    let deep: i32 = layout::imax(g.w, border[3])
+    let before: i32 = (deep - border[3]) / 2
+    out.x += before
+    out.w -= before
+    return LegendFrame{ box: out, gap: layout::Rect{ x: box.x, y: y, w: deep, h: g.h } }
+}

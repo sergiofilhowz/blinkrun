@@ -1,0 +1,259 @@
+import std
+import std::flags
+import std::stderr
+
+// `blinkrun android …`
+
+const HELP: String = """
+    Usage: blinkrun android <command>
+
+    Runs an Android app's instrumented tests in ordinary Linux processes: no emulator, no KVM, no root.
+
+    Commands:
+      setup                          take Android 16 out of the SDK's system image, once per machine (1.4 GB)
+      setup --check                  only say what is missing
+      test <app.apk> <tests.apk> [class[#test]…]
+                                     install the two and run the tests, each class in a device of its own
+      shell <app.apk> <tests.apk> [command…]
+                                     a shell, or a command, in a device with the two
+
+    Options of test:
+      -j, --workers <n>              devices at once (default: half the processors)
+      -g, --grep <pattern>           only classes whose full name has this
+      --test-list <file>             only the classes in the file, one in each line
+      --known <file>                 what is known to fail: Class.test, or a whole Class, then why
+      --timeout <seconds>            limit of a class, in seconds of its own work (default: 60)
+      --output <folder>              results.json, junit.xml and what each class printed (default: test-results/android)
+      --log                          keep each class's Android log there
+      -e <key> <value>               an argument for the runner, as in `am instrument -e`
+      --screen <size>                width x height @ dpi (default: 1080x2400@420)
+      --locale <languages>           pt-BR, or several in order: pt-BR,en-US (default: en-US)
+      --font <scale>                 the font size (default: 1)
+      --network                      the machine's network; without it a device has only itself
+      --real-time                    waiting takes as long as it says
+      --set <name=value>             a switch of the device: android/docs/REFERENCE.md
+      --traces <folder>              where the device leaves what some switches record
+
+    The system goes to BLINKRUN_ANDROID_HOME, or ~/.local/share/blinkrun/android. A library's tests have one APK: name it alone.
+
+    """
+
+fn wrong(text: String) Failure {
+    return Failure{ message: "${text}\nblinkrun android --help says more" }
+}
+
+struct Words {
+    order: Order,
+    // APKs and what follows them.
+    plain: List<String>,
+    checks_only: bool,
+    helps: bool,
+}
+
+fn default_workers(cpu: std::Cpu) usize {
+    let half: usize = cpu.parallelism() / 2
+    if half == 0 {
+        return 1
+    }
+    return half
+}
+
+fn number_of(name: String, text: String) u32!Failure {
+    let value: ?u32 = u32.parse(text)
+    if value == null || value == 0 {
+        return wrong("${name} wants a number above 0, not '${text}'")
+    }
+    return value
+}
+
+fn value_of(parser: mut flags::Parser) String!Failure {
+    let value: String!flags::FlagError = parser->value()
+    if value.error != null {
+        return wrong("${value.error}")
+    }
+    return value
+}
+
+fn read_words(args: []String, cpu: std::Cpu) Words!Failure {
+    var w = Words{
+        order: Order{
+            app: "",
+            tests: "",
+            wanted: List<String>.new(),
+            arguments: List<String>.new(),
+            switches: List<String>.new(),
+            output: "test-results/android",
+            workers: default_workers(cpu),
+            ..
+        },
+        plain: List<String>.new(),
+        checks_only: false,
+        helps: false,
+    }
+    var parser = flags::Parser.without_program(args)
+    for {
+        let given: ?flags::Argument!flags::FlagError = parser->next()
+        if given.error != null {
+            return wrong("${given.error}")
+        }
+        if given == null {
+            return w
+        }
+        match given {
+            flags::Argument.Positional => w.plain->push(given.value.clone())
+            flags::Argument.Flag => {
+                match given.name {
+                    "-h", "--help" => w.helps = true
+                    "--check" => w.checks_only = true
+                    "-j", "--workers" => {
+                        w.order.workers = usize(try number_of(given.name, try value_of(mut parser)))
+                    }
+                    "-g", "--grep" => w.order.pattern = try value_of(mut parser)
+                    "--test-list" => w.order.list_file = try value_of(mut parser)
+                    "--known" => w.order.known_file = try value_of(mut parser)
+                    "--timeout" => {
+                        w.order.limit = try number_of(given.name, try value_of(mut parser))
+                    }
+                    "--output" => w.order.output = try value_of(mut parser)
+                    "--log" => w.order.keeps_log = true
+                    "-e" => {
+                        w.order.arguments->push(try value_of(mut parser))
+                        w.order.arguments->push(try value_of(mut parser))
+                    }
+                    "--screen" => w.order.screen = try value_of(mut parser)
+                    "--locale" => w.order.locale = try value_of(mut parser)
+                    "--font" => w.order.font = try value_of(mut parser)
+                    "--traces" => w.order.traces = try value_of(mut parser)
+                    "--network" => w.order.network = true
+                    "--real-time" => w.order.real_time = true
+                    "--set" => w.order.switches->push(try value_of(mut parser))
+                    _ => return wrong("unknown option '${given.name}'")
+                }
+            }
+        }
+    }
+}
+
+// The one or two APKs in front of the other words.
+fn (w: mut Words)->take_apks(io: std::Io) !Failure {
+    var rest = List<String>.new()
+    for word in w.plain {
+        if !word.ends_with(".apk") || w.order.tests != "" {
+            rest->push(word.clone())
+            continue
+        }
+        if !is_there(word, io) {
+            return Failure{ message: "no file ${word}" }
+        }
+        if w.order.app == "" {
+            w.order.app = word.clone()
+        } else {
+            w.order.tests = word.clone()
+        }
+    }
+    if w.order.app == "" {
+        return wrong("which APKs? The app's and that of its tests")
+    }
+    if w.order.tests == "" {
+        w.order.tests = w.order.app.clone()
+    }
+    w.order.wanted = own rest
+}
+
+// The small app the program brings along, to see that this machine runs a device.
+fn try_machine(io: std::Io) u8!Failure {
+    let parts: String = try lay_parts(home_folder(io), io)
+    let output: String = "${home_folder(io)}/hello"
+    let cpu: std::Cpu = io.cpu()
+    let w: Words = try read_words(
+        ["${parts}/hello-app.apk", "${parts}/hello-tests.apk", "--output", output],
+        cpu,
+    )
+    var order: Order = w.order.clone()
+    order.app = "${parts}/hello-app.apk"
+    order.tests = "${parts}/hello-tests.apk"
+    return try order.run_tests(io)
+}
+
+fn set_up_and_try(checks_only: bool, io: std::Io) u8!Failure {
+    if !(try check_machine(io)) {
+        return 1
+    }
+    if checks_only {
+        try say("nothing is missing\n", io)
+        return 0
+    }
+    try set_up(io)
+    return try try_machine(io)
+}
+
+fn run_shell(args: []String, io: std::Io) u8!Failure {
+    var apks = List<String>.new()
+    var inside = List<String>.new()
+    for word in args {
+        if inside.len() == 0 && apks.len() < 2 && word.ends_with(".apk") {
+            apks->push(word.clone())
+        } else {
+            inside->push(word.clone())
+        }
+    }
+    if inside.len() == 0 {
+        inside->push("/system/bin/sh")
+    }
+    if apks.len() == 0 {
+        let d: Device = try open_device("", io)
+        return exit_byte(try d.attach(inside, io))
+    }
+    let laid: Laid = try lay_app(apks[0], apks[apks.len() - 1], io)
+    let d: Device = try open_device(laid.folder, io)
+    return exit_byte(try d.attach(inside, io))
+}
+
+fn exit_byte(code: i64) u8 {
+    if code < 0 || code > 255 {
+        return 1
+    }
+    return u8(code)
+}
+
+fn run_command(args: []String, io: std::Io) u8!Failure {
+    if args.len() == 0 {
+        try say(HELP, io)
+        return 1
+    }
+    if args[0] == "shell" {
+        return try run_shell(args[1..], io)
+    }
+    let cpu: std::Cpu = io.cpu()
+    var w: Words = try read_words(args, cpu)
+    if w.helps || args[0] == "help" {
+        try say(HELP, io)
+        return 0
+    }
+    if w.plain.len() == 0 {
+        return wrong("which command?")
+    }
+    let command: String = w.plain->remove_at(0)
+    match command {
+        "setup" => return try set_up_and_try(w.checks_only, io)
+        "test" => {
+            try w->take_apks(io)
+            return try w.order.run_tests(io)
+        }
+        _ => return wrong("unknown command '${command}'")
+    }
+}
+
+// Runs what the words behind `blinkrun android` ask for and gives the program's exit code.
+pub fn run_android(args: []String, io: std::Io) u8 {
+    let stop: std::Stop = std::Stop.on([std::Signal.Interrupt, std::Signal.Terminate], io)
+    let code: u8!Failure = run_command(args, io.until(stop))
+    if stop.requested() {
+        return 130
+    }
+    if code.error != null {
+        stderr::print("${code.error}\n", io)
+        return 2
+    }
+    return code
+}

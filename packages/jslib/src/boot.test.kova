@@ -1,0 +1,312 @@
+import jslib::builtins
+import jsvm
+import std::testing
+
+// A host that does nothing, for tests that call natives.
+struct QuietHost implements jsvm::Host {
+    clock: f64,
+    // How often it is asked for the time until it ends the realm; 0 is for ever.
+    patience: u32 = 0,
+}
+
+pub fn (_: mut QuietHost)->native(_: mut jsvm::Vm, _: u32, _: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    return jsvm::UNDEFINED
+}
+
+pub fn (_: mut QuietHost)->exotic_get(
+    _: mut jsvm::Vm,
+    _: jsvm::Value,
+    _: jsvm::Key,
+) ?jsvm::Value!jsvm::Thrown {
+    return null
+}
+
+pub fn (_: mut QuietHost)->exotic_set(
+    _: mut jsvm::Vm,
+    _: jsvm::Value,
+    _: jsvm::Key,
+    _: jsvm::Value,
+) bool!jsvm::Thrown {
+    return false
+}
+
+pub fn (_: mut QuietHost)->exotic_delete(
+    _: mut jsvm::Vm,
+    _: jsvm::Value,
+    _: jsvm::Key,
+) ?bool!jsvm::Thrown {
+    return null
+}
+
+pub fn (_: mut QuietHost)->exotic_keys(
+    _: mut jsvm::Vm,
+    _: jsvm::Value,
+) List<jsvm::Key>!jsvm::Thrown {
+    return List<jsvm::Key>.new()
+}
+
+pub fn (_: mut QuietHost)->import_module(
+    vm: mut jsvm::Vm,
+    specifier: String,
+    _: u32,
+    _: jsvm::Value,
+    _: String,
+) !jsvm::Thrown {
+    return vm->throw_type("no module ${specifier}")
+}
+
+pub fn (_: mut QuietHost)->import_meta(_: mut jsvm::Vm, _: u32, _: jsvm::Value) !jsvm::Thrown {}
+
+pub fn (_: mut QuietHost)->rejection(_: mut jsvm::Vm, _: jsvm::Value, _: jsvm::Value, _: bool) {}
+
+pub fn (h: mut QuietHost)->now(vm: mut jsvm::Vm) f64 {
+    if h.patience > 0 {
+        h.patience -= 1
+        if h.patience == 0 {
+            vm->terminate()
+        }
+    }
+    return h.clock
+}
+
+pub fn (_: mut QuietHost)->random(_: mut jsvm::Vm) f64 {
+    return 0.5
+}
+
+pub fn (_: mut QuietHost)->write_object(_: mut jsvm::Vm, _: jsvm::Value) ?List<u8>!jsvm::Thrown {
+    return null
+}
+
+pub fn (_: mut QuietHost)->read_object(_: mut jsvm::Vm, _: []u8) jsvm::Value!jsvm::Thrown {
+    return jsvm::UNDEFINED
+}
+
+pub fn (_: mut QuietHost)->trace(_: mut jsvm::Marker) {}
+
+// What was thrown, as text.
+fn thrown_text(vm: mut jsvm::Vm, h: mut jsvm::Host) String {
+    let e: jsvm::Value = vm->take_exception()
+    let text: String!jsvm::Thrown = vm->to_text(mut h, e)
+    if text.error != null {
+        return "threw"
+    }
+    return text
+}
+
+// `text.name(args…)` of the global `path`, or of its prototype, as JSON.
+fn run(vm: mut jsvm::Vm, this: jsvm::Value, name: String, args: []jsvm::Value) String {
+    var h = QuietHost{ clock: 0.0, .. }
+    let o: jsvm::Value!jsvm::Thrown = vm->to_object(mut h, this)
+    if o.error != null {
+        return "no object"
+    }
+    let f: jsvm::Value!jsvm::Thrown = vm->get_named(mut h, o, name)
+    if f.error != null {
+        return "no ${name}"
+    }
+    let v: jsvm::Value!jsvm::Thrown = vm->call(mut h, f, this, args)
+    if v.error != null {
+        return thrown_text(mut vm, mut h)
+    }
+    return builtins::json_text(mut vm, mut h, v)
+}
+
+test "a realm boots" {
+    let vm: jsvm::Vm = template()
+    let bytes: usize = vm.heap_bytes()
+    testing::expect(bytes < 1_500_000)
+}
+
+test "strings" {
+    var vm: jsvm::Vm = template()
+    let s: jsvm::Value = vm->string("Hello, World")
+    let comma: jsvm::Value = vm->string(", ")
+    testing::expect(run(mut vm, s, "split", [comma]) == "[\"Hello\",\"World\"]")
+    testing::expect(run(mut vm, s, "toUpperCase", []) == "\"HELLO, WORLD\"")
+    testing::expect(run(mut vm, s, "indexOf", [comma]) == "5")
+}
+
+fn global_at(vm: mut jsvm::Vm, path: []String) jsvm::Value {
+    var h = QuietHost{ clock: 0.0, .. }
+    var v: jsvm::Value = vm.global()
+    for name in path {
+        let next: jsvm::Value!jsvm::Thrown = vm->get_named(mut h, v, name)
+        if next.error != null {
+            return jsvm::UNDEFINED
+        }
+        v = next
+    }
+    return v
+}
+
+// Makes a Temporal object from text and calls a method of it with a text.
+fn ask(vm: mut jsvm::Vm, kind: String, from: String, name: String, arg: String) String {
+    var h = QuietHost{ clock: 0.0, .. }
+    let c: jsvm::Value = global_at(mut vm, ["Temporal", kind])
+    let make: jsvm::Value = global_at(mut vm, ["Temporal", kind, "from"])
+    let text: jsvm::Value = vm->string(from)
+    let o: jsvm::Value!jsvm::Thrown = vm->call(mut h, make, c, [text])
+    if o.error != null {
+        return "didn't parse"
+    }
+    var args = List<jsvm::Value>.new()
+    if arg != "" {
+        args->push(vm->string(arg))
+    }
+    return run(mut vm, o, name, args)
+}
+
+test "Temporal" {
+    var vm: jsvm::Vm = template()
+    testing::expect(ask(mut vm, "PlainDate", "2020-01-31", "add", "P1M") == "\"2020-02-29\"")
+    testing::expect(ask(mut vm, "PlainDate", "2020-01-31", "until", "2020-03-01") == "\"P30D\"")
+    testing::expect(ask(mut vm, "PlainTime", "23:59:30", "round", "minute") == "\"00:00:00\"")
+    let noon: String = "2026-12-28T12:00-03:00[America/Sao_Paulo]"
+    testing::expect(
+        ask(mut vm, "ZonedDateTime", noon, "toInstant", "") == "\"2026-12-28T15:00:00Z\"",
+    )
+    let spring: String = "2026-03-08T01:30-05:00[America/New_York]"
+    testing::expect(
+        ask(mut vm, "ZonedDateTime", spring, "add", "PT1H")
+        == "\"2026-03-08T03:30:00-04:00[America/New_York]\"",
+    )
+    testing::expect(ask(mut vm, "Duration", "PT36H", "round", "day") == "\"P2D\"")
+    testing::expect(ask(mut vm, "PlainMonthDay", "12-28", "toString", "") == "\"12-28\"")
+}
+
+// The text of a script's value.
+fn script(vm: mut jsvm::Vm, source: String) String {
+    var h = QuietHost{ clock: 0.0, .. }
+    let v: jsvm::Value!jsvm::Thrown = vm->evaluate(mut h, source, "test.js")
+    if v.error != null {
+        return thrown_text(mut vm, mut h)
+    }
+    return vm.text(v)
+}
+
+test "a reviver sees the sources of a wide text, of many keys and of keys written twice" {
+    var vm: jsvm::Vm = template()
+    let source: String = """
+        const o = {};
+        for (let i = 0; i < 300; i++) o['k' + i] = i / 4 + '日';
+        const text = JSON.stringify(o).slice(0, -1) + ',"k7":1.50,"n":[1e2,"é"]}';
+        const seen = [];
+        JSON.parse(text, (k, v, c) => { if ('source' in c) seen.push(k + c.source); return v });
+        [seen.length, seen[7], seen[299], seen[300], seen[301]].join(' ')
+        """
+    testing::expect(script(mut vm, source) == "302 k71.50 k299\"74.75日\" 01e2 1\"é\"")
+}
+
+test "what copies and freezes objects takes many properties, and setters that change the source" {
+    var vm: jsvm::Vm = template()
+    let source: String = """
+        const o = {};
+        for (let i = 0; i < 5000; i++) o['k' + i] = i;
+        const from = { a: 1, b: 2, c: 3 };
+        const to = { set a(v) { delete from.b; from.d = 4 } };
+        Object.assign(to, from);
+        [Object.isFrozen(Object.freeze(o)), Object.keys(Object.assign({}, o)).length, Object.keys(to)].join(' ')
+        """
+    testing::expect(script(mut vm, source) == "true 5000 a,c")
+}
+
+test "matchAll and flags see what a page changed" {
+    var vm: jsvm::Vm = template()
+    let source: String = """
+        const r = /./gi;
+        const before = r.flags + [...'ab'.matchAll(r)].length;
+        Object.defineProperty(RegExp.prototype, 'ignoreCase', { get: () => false });
+        before + r.flags + [...'ab'.matchAll(r)].length
+        """
+    testing::expect(script(mut vm, source) == "gi2g2")
+}
+
+test "short cuts see the setters and closed objects they must not pass" {
+    var vm: jsvm::Vm = template()
+    let source: String = """
+        const seen = [];
+        const tries = [Object.keys(Object.assign({}, JSON.parse('{"__proto__":{},"a":1}')))];
+        try { Object.assign(Object.preventExtensions({}), { a: 1 }) } catch (e) { tries.push(e.name) }
+        Object.defineProperty(Object.prototype, 'zz', { set(v) { seen.push(v) } });
+        Object.assign({}, { zz: 5 });
+        Object.defineProperty(Array, Symbol.species, { get: () => function () { this.mine = true } });
+        [tries, seen, [1].map((x) => x).mine, 'ab'.search(/b/)].join(' ')
+        """
+    testing::expect(script(mut vm, source) == "a,TypeError 5 true 1")
+}
+
+// Whether a script ends that waits for a native: the host ends the realm the third time it is
+// asked.
+fn ends(source: String) bool {
+    var vm: jsvm::Vm = template()
+    var h = QuietHost{ clock: 0.0, patience: 3 }
+    let r: jsvm::Value!jsvm::Thrown = vm->evaluate(mut h, source, "test.js")
+    return r.error == jsvm::Thrown.Terminated
+}
+
+test "natives that a page gives work without an end are left" {
+    let calls: [_]String = [
+        "join.call(far)",
+        "indexOf.call(far, 1)",
+        "fill.call(far, 1, 5)",
+        "reverse.call(far)",
+        "forEach.call(far, () => 0)",
+        "includes.call(holes, 1)",
+        "sort.call(holes)",
+    ]
+    for call in calls {
+        testing::expect(
+            ends(
+                "const far = { length: 2 ** 53 - 1 }, holes = []; holes.length = 2 ** 32 - 1; Array.prototype.${call}",
+            ),
+        )
+    }
+    testing::expect(ends("new Set({ [Symbol.iterator]: () => ({ next: () => ({ value: 1 }) }) })"))
+    testing::expect(ends("for (;;) 'a'.repeat(1e6).split('')"))
+    testing::expect(ends("for (;;) new Function('a;'.repeat(1e4))"))
+    testing::expect(ends("('a'.repeat(1e6) + 'b').lastIndexOf('b' + 'a'.repeat(1e5) + 'c')"))
+}
+
+test "a regular expression that goes back without an end is left" {
+    testing::expect(ends("/(a+)+$/.test('a'.repeat(40) + 'b')"))
+    testing::expect(ends("('a'.repeat(40) + 'b').replace(/(a|aa)+$/, '')"))
+    testing::expect(ends("('a'.repeat(40) + 'b').split(/(?:a*)*c/)"))
+}
+
+test "a search that is left for a moment finds what it would have found" {
+    var vm: jsvm::Vm = template()
+    let quadratic: String = "/a*?b(.)\\1/.exec('a'.repeat(3000) + 'bcc').index + ''"
+    testing::expect(script(mut vm, quadratic) == "0")
+    let nowhere: String = "/(x+x+)+y/.test('x'.repeat(20)) + '' + /(x+x+)+y/.exec('x'.repeat(14) + 'y')[1].length"
+    testing::expect(script(mut vm, nowhere) == "false14")
+}
+
+test "text is found in text of another width, short and long" {
+    var vm: jsvm::Vm = template()
+    let places: String = "const a = 'x'.repeat(299), found = (s, p, from) => [s.indexOf(p, from), s.lastIndexOf(p)]; [found(a + 'ab', 'ab'), found(a + '\\u6161ab', 'ab'), found(a + 'ab', '\\u6162'), found('\\u6161a\\u6161', 'a'), found('\\u6161\\u6100' + a, '\\u6100x', 1), found(a, '', 7), found('ab', '', 9)].join()"
+    testing::expect(script(mut vm, places) == "299,299,300,300,-1,-1,1,1,1,1,7,299,2,2")
+}
+
+test "an object whose prototype the host fixed refuses another one" {
+    var vm: jsvm::Vm = template()
+    let made: String = script(
+        mut vm,
+        "class Window {} globalThis.Window = Window; globalThis.w = new Window; ''",
+    )
+    testing::expect(made == "")
+    var h = QuietHost{ clock: 0.0, .. }
+    let g: jsvm::Value = vm.global()
+    let w: jsvm::Value!jsvm::Thrown = vm->get_named(mut h, g, "w")
+    if w.error != null {
+        panic("no w")
+    }
+    vm->fix_prototype(w)
+    let source: String = """
+        const all = [Reflect.setPrototypeOf(w, {}), Reflect.setPrototypeOf(w, Window.prototype)];
+        for (const f of [() => Object.setPrototypeOf(w, {}), () => { w.__proto__ = null }])
+          try { f() } catch (e) { all.push(e.message) }
+        all.join('|')
+        """
+    let text: String = "Immutable prototype object '#<Window>' cannot have their prototype set"
+    testing::expect(script(mut vm, source) == "false|true|${text}|${text}")
+}

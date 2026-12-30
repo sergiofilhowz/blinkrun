@@ -1,0 +1,33 @@
+import std::testing
+
+fn round(bytes: []u8) bool {
+    return (
+        hex_bytes(hex_text(bytes)) == bytes
+        && base64_bytes(base64_text(bytes, false)) == bytes
+        && base64_bytes(base64_text(bytes, true)) == bytes
+    )
+}
+
+test "hex and base64 as Buffer reads and writes them" {
+    var bytes = List<u8>.new()
+    for i in 0..<300 {
+        testing::expect(round(bytes))
+        bytes->push(u8(i * 37 % 256))
+    }
+    testing::expect(String.from(hex_text("\x00\xffk")) == "00ff6b")
+    testing::expect(hex_bytes("6B6azz6a") == "kj".bytes())
+    testing::expect(hex_bytes("6b6").len() == 1)
+    testing::expect(String.from(base64_text("ab", false)) == "YWI=")
+    testing::expect(String.from(base64_text("\xfb\xff", true)) == "-_8")
+    testing::expect(String.from(base64_bytes("YW Jj\nZA")) == "abcd")
+    testing::expect(String.from(base64_bytes("YWI=YWI=")) == "ab")
+    testing::expect(base64_length(4, 1) == 2)
+}
+
+test "utf-16 and latin1" {
+    let units: List<u16> = utf16_units("a\x00\xac\x20z")
+    testing::expect(units.len() == 2 && units[1] == 0x20AC)
+    testing::expect(utf16_bytes(units) == "a\x00\xac\x20".bytes())
+    testing::expect(latin1_bytes(units) == "a\xac".bytes())
+    testing::expect(ascii_text("\xe1") == "a".bytes())
+}

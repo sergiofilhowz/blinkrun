@@ -1,0 +1,759 @@
+import jsvm
+import net::fetch
+import net::headers
+import net::url
+import std
+import std::ascii
+import std::math
+
+// What the browser and scripts note down of a page's life: marks, measures, resources, the first
+// paint.
+
+pub struct EntryState {
+    pub name: String,
+    pub start: f64 = 0.0,
+    pub duration: f64 = 0.0,
+    // `detail` of marks and measures.
+    pub detail: jsvm::Value = jsvm::NULL,
+}
+
+// What only `PerformanceResourceTiming` has.
+pub struct ResourceTimes {
+    pub initiator: String,
+    pub answered: f64 = 0.0,
+    pub ended: f64 = 0.0,
+    pub transferred: f64 = 0.0,
+    pub encoded: f64 = 0.0,
+    pub decoded: f64 = 0.0,
+    pub encoding: String = "",
+    pub status: u32 = 0,
+    pub protocol: String = "",
+    pub delivery: String = "",
+    pub blocks: bool = false,
+    // When it went to a service worker, 0 for one that didn't.
+    pub worker: f64 = 0.0,
+    // When the last redirect came, 0 for none that the page may know of.
+    pub turned: f64 = 0.0,
+    // The header `Server-Timing`.
+    pub server: String = "",
+    pub steps: Steps = Steps{ .. },
+}
+
+pub struct Timeline {
+    pub entries: Slab<EntryState>,
+    pub resources: Map<u32, ResourceTimes>,
+    // Those that `getEntries` finds, in the order they were made.
+    pub kept: List<u32>,
+    pub kept_resources: u32,
+    pub resource_limit: u32,
+    // Entries of requests that found no room, until the page has heard of it.
+    pub waiting: List<u32>,
+    pub is_full: bool,
+    // How many found none.
+    pub dropped: u32,
+    pub observers: Slab<EntryObserver>,
+    pub lists: Slab<List<u32>>,
+    // The browser's own, 0 until somebody asks.
+    pub navigation: u32,
+    pub visibility: u32,
+    pub delivers: bool,
+    pub paint: PaintWatch,
+    // How the document came.
+    pub way: NavigationWay,
+}
+
+// What the navigation to a document leaves behind for `performance`, 0 for what has not been.
+pub struct NavigationWay {
+    // When the document before it had gone, and whose that was: only one of the same origin counts.
+    pub unloaded: f64 = 0.0,
+    pub from: ?url::Origin = null,
+    pub asked: f64 = 0.0,
+    pub worker: f64 = 0.0,
+    // The redirects within its origin, and when the last one came.
+    pub hops: u32 = 0,
+    pub turned: f64 = 0.0,
+    pub steps: Steps = Steps{ .. },
+    // How many bytes the text of `srcdoc` has.
+    pub text: f64 = 0.0,
+    // As `PerformanceNavigation.type`: 0 is a new address, 1 a reload, 2 the way through the
+    // history.
+    pub kind: u32 = 0,
+}
+
+// When the last address was asked for.
+fn (w: NavigationWay).fetched() f64 {
+    if w.turned > 0.0 {
+        return w.turned
+    }
+    return math::max(w.asked, w.worker)
+}
+
+fn (w: NavigationWay).kind_name() String {
+    match w.kind {
+        1 => return "reload"
+        2 => return "back_forward"
+        _ => return "navigate"
+    }
+}
+
+pub fn Timeline.new() Timeline {
+    return Timeline{
+        entries: Slab<EntryState>.new(),
+        resources: Map<u32, ResourceTimes>.new(),
+        kept: List<u32>.new(),
+        kept_resources: 0,
+        resource_limit: 250,
+        waiting: List<u32>.new(),
+        is_full: false,
+        dropped: 0,
+        observers: Slab<EntryObserver>.new(),
+        lists: Slab<List<u32>>.new(),
+        navigation: 0,
+        visibility: 0,
+        delivers: false,
+        paint: PaintWatch{ .. },
+        way: NavigationWay{ .. },
+    }
+}
+
+// The types of entries, as `entryType` names them.
+fn entry_type(class: u32) String {
+    match class {
+        CLASS_PERFORMANCE_MARK => return "mark"
+        CLASS_PERFORMANCE_MEASURE => return "measure"
+        CLASS_PERFORMANCE_NAVIGATION_TIMING => return "navigation"
+        CLASS_PERFORMANCE_PAINT_TIMING => return "paint"
+        CLASS_PERFORMANCE_RESOURCE_TIMING => return "resource"
+        CLASS_VISIBILITY_STATE_ENTRY => return "visibility-state"
+        _ => return ""
+    }
+}
+
+pub fn (p: mut Page)->wrap_performance_entry(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.data.timeline.entries->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->wrap_performance_mark(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p->wrap_performance_entry(mut vm, handle)
+}
+
+pub fn (p: mut Page)->wrap_performance_measure(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p->wrap_performance_entry(mut vm, handle)
+}
+
+pub fn (p: mut Page)->free_performance_entry(handle: u32) {
+    p.data.timeline.entries->remove(handle)
+    p.data.timeline.resources->remove(handle)
+}
+
+pub fn (p: Page).performance_entry_entry_type(this: u32) String {
+    return entry_type(p.data.timeline.entries.class(this))
+}
+
+pub fn (p: Page).performance_entry_duration(this: u32) f64 {
+    if this == p.data.timeline.navigation {
+        return p.load_since("loadEventEnd")
+    }
+    return p.data.timeline.entries.at(this).duration
+}
+
+// ---- marks and measures ----------------------------------------------------------------------------------------
+
+fn (p: mut Page)->make_mark(
+    vm: mut jsvm::Vm,
+    name: String,
+    options: PerformanceMarkOptions,
+    where: u32,
+) u32!jsvm::Thrown {
+    // A worker has no `PerformanceTiming`.
+    if !p.is_worker() && p.load_moment(name) != null {
+        return p->fail(
+            mut vm,
+            where,
+            "SyntaxError",
+            "'${name}' is part of the PerformanceTiming interface, and cannot be used as a mark name.",
+        )
+    }
+    let given: ?f64 = options.start_time
+    if given != null && given < 0.0 {
+        return p->fail_type(mut vm, where, "'${name}' cannot have a negative start time.")
+    }
+    let start: f64 = given ?? p.performance_now()
+    let detail: jsvm::Value = try p->entry_detail(mut vm, options.detail, where)
+    return p.data.timeline.entries->add(
+        CLASS_PERFORMANCE_MARK,
+        EntryState{ name: name.clone(), start: start, detail: detail, .. },
+    )
+}
+
+fn (p: mut Page)->entry_detail(
+    vm: mut jsvm::Vm,
+    detail: jsvm::Value,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    if detail.is_nullish() {
+        return jsvm::NULL
+    }
+    let parcel: Parcel = try p->clone_value(mut vm, detail, Moving{ .. }, place_text(where))
+    let opened: Opened = p->open_parcel(mut vm, own parcel)
+    return opened.value
+}
+
+pub fn (p: mut Page)->new_performance_mark(
+    vm: mut jsvm::Vm,
+    name: String,
+    options: PerformanceMarkOptions,
+    where: u32,
+) u32!jsvm::Thrown {
+    return try p->make_mark(mut vm, name, options, where)
+}
+
+pub fn (p: mut Page)->performance_mark(
+    vm: mut jsvm::Vm,
+    name: String,
+    options: PerformanceMarkOptions,
+    where: u32,
+) u32!jsvm::Thrown {
+    let mark: u32 = try p->make_mark(mut vm, name, options, where)
+    p->note_entry(mark)
+    return mark
+}
+
+// The time that `start` or `end` of a measure stands for: a number, the latest mark of that name,
+// or a moment of the loading.
+fn (p: mut Page)->measured_time(
+    vm: mut jsvm::Vm,
+    measure: String,
+    given: jsvm::Value,
+    where: u32,
+) f64!jsvm::Thrown {
+    if given.is_number() {
+        let time: f64 = given.as_number()
+        if time < 0.0 {
+            return p->fail_type(mut vm, where, "'${measure}' cannot have a negative time stamp.")
+        }
+        return time
+    }
+    let name: String = try p->value_text(mut vm, given, where)
+    let last: usize = p.data.timeline.kept.len()
+    for i in 0..<last {
+        let entry: u32 = p.data.timeline.kept[last - 1 - i]
+        if (
+            p.data.timeline.entries.class(entry) == CLASS_PERFORMANCE_MARK
+            && p.data.timeline.entries.at(entry).name == name
+        ) {
+            return p.data.timeline.entries.at(entry).start
+        }
+    }
+    let moment: ?f64 = p.load_moment(name)
+    if moment == null {
+        return p->fail(mut vm, where, "SyntaxError", "The mark '${name}' does not exist.")
+    }
+    if p.is_worker() {
+        return p->fail_type(
+            mut vm,
+            where,
+            "When converting a mark name ('${name}') to a timestamp given a name that is a read only attribute in the PerformanceTiming interface, the global object has to be a Window object.",
+        )
+    }
+    if moment == 0.0 {
+        return p->fail(
+            mut vm,
+            where,
+            "InvalidAccessError",
+            "'${name}' is empty: either the event hasn't happened yet, or it would provide cross-origin timing information.",
+        )
+    }
+    // `performance.timing` has whole numbers only, and it is what counts here.
+    return p.load_time(name) - p.load_time("navigationStart")
+}
+
+pub fn (p: mut Page)->performance_measure(
+    vm: mut jsvm::Vm,
+    name: String,
+    start_or_options: jsvm::Value,
+    end_mark: ?String,
+    where: u32,
+) u32!jsvm::Thrown {
+    let from: jsvm::Value
+    var to: jsvm::Value = jsvm::UNDEFINED
+    var length: jsvm::Value = jsvm::UNDEFINED
+    var detail: jsvm::Value = jsvm::UNDEFINED
+    if start_or_options.is_object() {
+        detail = try p->dictionary_member(mut vm, start_or_options, "detail")
+        length = try p->dictionary_member(mut vm, start_or_options, "duration")
+        to = try p->dictionary_member(mut vm, start_or_options, "end")
+        from = try p->dictionary_member(mut vm, start_or_options, "start")
+        let says: bool = (
+            !from.is_undefined()
+            || !to.is_undefined()
+            || !length.is_undefined()
+            || !detail.is_undefined()
+        )
+        let wrong: String
+        if says && end_mark != null {
+            wrong = "|end_mark| must not be passed."
+        } else if says && from.is_undefined() && to.is_undefined() {
+            wrong = "at least one of its 'start' or 'end' properties must be present."
+        } else if !from.is_undefined() && !to.is_undefined() && !length.is_undefined() {
+            wrong = "it must not have all of its 'start', 'duration', and 'end' properties defined"
+        } else {
+            wrong = ""
+        }
+        if wrong != "" {
+            return p->fail_type(
+                mut vm,
+                where,
+                "If a non-empty PerformanceMeasureOptions object was passed, ${wrong}",
+            )
+        }
+    } else if !start_or_options.is_nullish() {
+        from = vm->string(try p->value_text(mut vm, start_or_options, where))
+    } else {
+        from = jsvm::UNDEFINED
+    }
+    if end_mark != null {
+        to = vm->string(end_mark)
+    }
+    let spent: ?f64
+    if length.is_undefined() {
+        spent = null
+    } else {
+        spent = try p->value_finite(mut vm, length, where)
+    }
+    let end: f64
+    if !to.is_undefined() {
+        end = try p->measured_time(mut vm, name, to, where)
+    } else if !from.is_undefined() && spent != null {
+        end = try p->measured_time(mut vm, name, from, where) + spent
+    } else {
+        end = p.performance_now()
+    }
+    let start: f64
+    if !from.is_undefined() {
+        start = try p->measured_time(mut vm, name, from, where)
+    } else if spent != null {
+        start = end - spent
+    } else {
+        start = 0.0
+    }
+    let kept: jsvm::Value = try p->entry_detail(mut vm, detail, where)
+    let measure: u32 = p.data.timeline.entries->add(
+        CLASS_PERFORMANCE_MEASURE,
+        EntryState{ name: name.clone(), start: start, duration: end - start, detail: kept },
+    )
+    p->note_entry(measure)
+    return measure
+}
+
+pub fn (p: mut Page)->performance_clear_marks(name: ?String) {
+    p->clear_entries(CLASS_PERFORMANCE_MARK, name)
+}
+
+pub fn (p: mut Page)->performance_clear_measures(name: ?String) {
+    p->clear_entries(CLASS_PERFORMANCE_MEASURE, name)
+}
+
+pub fn (p: mut Page)->performance_clear_resource_timings() {
+    p->clear_entries(CLASS_PERFORMANCE_RESOURCE_TIMING, null)
+    p.data.timeline.kept_resources = 0
+}
+
+pub fn (p: mut Page)->performance_set_resource_timing_buffer_size(size: u32) {
+    p.data.timeline.resource_limit = size
+}
+
+fn (p: mut Page)->clear_entries(class: u32, name: ?String) {
+    var left = List<u32>.new()
+    var gone = List<u32>.new()
+    for entry in p.data.timeline.kept {
+        let goes: bool = (
+            p.data.timeline.entries.class(entry) == class
+            && (name == null || p.data.timeline.entries.at(entry).name == name)
+        )
+        if goes {
+            gone->push(entry)
+        } else {
+            left->push(entry)
+        }
+    }
+    p.data.timeline.kept = own left
+    for entry in gone {
+        p->forget_entry(entry)
+    }
+}
+
+// It is in no list any more: one that no script has seen has nobody else to free it.
+fn (p: mut Page)->forget_entry(entry: u32) {
+    if p.data.timeline.entries.seen(entry) || p.is_queued(entry) {
+        return
+    }
+    p->free_performance_entry(entry)
+}
+
+// ---- resources ----------------------------------------------------------------------------------------------------
+
+// Playwright's names for resources as `initiatorType`.
+fn initiator_type(resource_type: String) String {
+    match resource_type {
+        "stylesheet", "manifest", "link" => return "link"
+        "image" => return "img"
+        "svg image" => return "image"
+        "poster" => return "video"
+        "font", "css" => return "css"
+        "xhr" => return "xmlhttprequest"
+        "document" => return "iframe"
+        "media" => return "video"
+        "script", "fetch", "object", "embed", "input", "navigation" => return resource_type.clone()
+        "audio", "frame", "body", "beacon", "ping" => return resource_type.clone()
+        "texttrack" => return "track"
+        _ => return "other"
+    }
+}
+
+// A request is over.
+fn (p: mut Page)->note_resource(load: Load) {
+    let times: LoadNotes = load.notes
+    if !load.address.is_http() || times.kind == "" {
+        return
+    }
+    if p.is_own_script(load) {
+        p->keep_own_script(load)
+        return
+    }
+    if !p.wants_resources() {
+        p.data.timeline.dropped += 1
+        return
+    }
+    let start: f64 = p.since_origin(times.asked)
+    var end: f64 = p.since_origin(p.clock.time())
+    if times.ended != 0.0 {
+        end = math::max(p.since_origin(times.ended), start)
+    }
+    let answer: ?fetch::Answer = load.answer
+    var state = ResourceTimes{
+        initiator: initiator_type(times.kind),
+        ended: end,
+        blocks: times.blocks,
+        ..
+    }
+    if times.worker != 0.0 {
+        state.worker = p.since_origin(times.worker)
+    }
+    if answer != null && answer.kind == fetch::Kind.Cors {
+        state.status = u32(answer.status)
+    }
+    if answer != null && p.may_know_times(answer) {
+        let trip: ?fetch::Trip = answer.trip
+        if trip != null && trip.hops > 0 {
+            state.turned = math::max(p.since_origin(times.answered - trip.last_leg), start)
+        }
+        let from: f64 = math::max(start, math::max(state.worker, state.turned))
+        state.steps = steps_of(answer, p.since_origin(times.answered), from)
+        state.answered = state.steps.first
+        state.status = u32(answer.status)
+        state.server = (answer.headers.get("server-timing") ?? "").clone()
+        state->weigh(answer, times.received, times.weight, times.kind == "poster")
+    }
+    let entry: u32 = p.data.timeline.entries->add(
+        CLASS_PERFORMANCE_RESOURCE_TIMING,
+        EntryState{ name: load.address.href().clone(), start: start, duration: end - start, .. },
+    )
+    p.data.timeline.resources->put(entry, own state)
+    p->keep_resource(entry)
+    p->tell_watchers(entry)
+}
+
+// Whether the servers on the way to an answer let the page know its times.
+fn (p: Page).may_know_times(answer: fetch::Answer) bool {
+    let trip: ?fetch::Trip = answer.trip
+    if trip != null && !trip.is_served {
+        return trip.is_open
+    }
+    return answer.url.origin().is_same(p.origin) || allows_timing(answer.headers)
+}
+
+pub fn (p: Page).redirect_started(this: u32) f64 {
+    if this == p.data.timeline.navigation {
+        return p.load_since("redirectStart")
+    }
+    if p.resource(this).turned == 0.0 {
+        return 0.0
+    }
+    if p.resource(this).worker > 0.0 {
+        return p.resource(this).worker
+    }
+    return p.data.timeline.entries.at(this).start
+}
+
+pub fn (p: Page).fetch_started(this: u32) f64 {
+    if this == p.data.timeline.navigation {
+        return p.load_since("fetchStart")
+    }
+    let start: f64 = p.data.timeline.entries.at(this).start
+    if p.resource(this).turned > 0.0 {
+        return p.resource(this).turned
+    }
+    if p.resource(this).worker > start {
+        return p.resource(this).worker
+    }
+    return start
+}
+
+// `db;dur=53;desc="Database", cache`: what the server says it spent its time on.
+pub fn (p: mut Page)->performance_resource_timing_server_timing(
+    vm: mut jsvm::Vm,
+    this: u32,
+) jsvm::Value {
+    let header: String = p.resource(this).server
+    var values = List<jsvm::Value>.new()
+    for metric in header.split(",") {
+        var entry = EntryState{ name: "", detail: vm->string(""), .. }
+        for i, part in metric.split(";") {
+            if i == 0 {
+                entry.name = part.trim().clone()
+                continue
+            }
+            let pair: ?std::Cut = part.cut("=")
+            if pair == null {
+                continue
+            }
+            let given: String = pair.after.trim()
+            let value: String = given.trim_prefix("\"").trim_suffix("\"")
+            match ascii::lower(pair.before.trim()) {
+                "dur" => entry.duration = f64.parse(value) ?? 0.0
+                "desc" => entry.detail = vm->string(value)
+                _ => {}
+            }
+        }
+        if entry.name != "" {
+            let made: u32 = p.data.timeline.entries->add(CLASS_PERFORMANCE_SERVER_TIMING, own entry)
+            values->push(p->wrap_performance_entry(mut vm, made))
+        }
+    }
+    let list: jsvm::Value = vm->array(values)
+    vm->close(list, true)
+    return list
+}
+
+// Sizes, as Chromium tells them. Scripts, styles and images have a memory of their own there: of
+// one that the server says is the same it counts nothing. For everything else the cache of the
+// network stands.
+fn (r: mut ResourceTimes)->weigh(
+    answer: fetch::Answer,
+    received: f64,
+    weight: ?Weight,
+    is_poster: bool,
+) {
+    let encoding: String = answer.headers.get("content-encoding") ?? ""
+    r.encoding = encoding.clone()
+    r.decoded = received
+    r.encoded = received
+    if weight != null {
+        r.encoded = weight.encoded
+    } else if encoding != "" {
+        r.encoded = f64.parse(answer.headers.get("content-length") ?? "") ?? received
+    }
+    let in_memory: bool
+    match r.initiator {
+        "script", "link", "img", "image", "input", "css", "other" => in_memory = true
+        _ => in_memory = is_poster
+    }
+    let was_asked: bool = !answer.from_cache || (weight != null && weight.was_asked)
+    if in_memory && was_asked && answer.from_cache {
+        r.encoded = 0.0
+        r.decoded = 0.0
+    }
+    if was_asked {
+        r.transferred = 300.0
+    }
+    if !answer.from_cache {
+        r.transferred += r.encoded
+    }
+    if !answer.from_cache || in_memory {
+        r.protocol = "http/1.1"
+    }
+    if answer.from_cache && !(in_memory && was_asked) {
+        r.delivery = "cache"
+    }
+}
+
+fn allows_timing(list: headers::Headers) bool {
+    let said: ?String = list.get("timing-allow-origin")
+    return said != null && said.contains("*")
+}
+
+// The times of a resource, or of the document itself.
+fn (p: Page).resource(this: u32) ResourceTimes {
+    let known: ?ResourceTimes = p.data.timeline.resources.get(this)
+    if known != null {
+        return known.clone()
+    }
+    var state = ResourceTimes{
+        initiator: "navigation",
+        answered: p.load_since("responseStart"),
+        ended: p.load_since("responseEnd"),
+        encoded: p.data.timeline.way.text,
+        decoded: p.data.timeline.way.text,
+        delivery: "cache",
+        worker: p.since_origin(p.data.timeline.way.worker),
+        turned: p.since_origin(p.data.timeline.way.turned),
+        steps: Steps{
+            first: p.load_since("responseStart"),
+            sent: p.load_since("requestStart"),
+            connect: p.load_since("connectStart"),
+            secure: p.load_since("secureConnectionStart"),
+            connected: p.load_since("connectEnd"),
+        },
+        ..
+    }
+    if p.loading.answer != null {
+        state.delivery = ""
+        state.status = u32(p.loading.answer.status)
+        state->weigh(p.loading.answer, p.loading.size, p.loading.weight, false)
+        if !p.loading.answer.url.is_http() {
+            state.protocol = ""
+        }
+    }
+    return state
+}
+
+fn (p: Page).blocking_status(this: u32) String {
+    if p.resource(this).blocks {
+        return "blocking"
+    }
+    return "non-blocking"
+}
+
+// When it looked for the server: at once. 0 for what another origin doesn't let on.
+fn (p: Page).looked_up(this: u32) f64 {
+    if this != p.data.timeline.navigation && p.resource(this).answered == 0.0 {
+        return 0.0
+    }
+    return p.fetch_started(this)
+}
+
+// ---- finding --------------------------------------------------------------------------------------------------------
+
+// The entries of the browser come into being when somebody looks.
+fn (p: mut Page)->browser_entries() {
+    if p.data.timeline.navigation == 0 && !p.is_worker() {
+        p.data.timeline.navigation = p.data.timeline.entries->add(
+            CLASS_PERFORMANCE_NAVIGATION_TIMING,
+            EntryState{ name: p.url.clone(), .. },
+        )
+        p.data.timeline.visibility = p.data.timeline.entries->add(
+            CLASS_VISIBILITY_STATE_ENTRY,
+            EntryState{ name: "visible", .. },
+        )
+    }
+    p->recall_paint()
+}
+
+fn (p: Page).fits_entry(entry: u32, name: ?String, kind: ?String) bool {
+    if entry == 0 {
+        // A worker has no navigation, and is neither visible nor hidden.
+        return false
+    }
+    let entries: Slab<EntryState> = p.data.timeline.entries
+    return (
+        (kind == null || entry_type(entries.class(entry)) == kind)
+        && (name == null || entries.at(entry).name == name)
+    )
+}
+
+// By their start; those that began together stay in the order they were made.
+fn (p: Page).by_start(entries: own List<u32>) List<u32> {
+    var sorted: List<u32> = own entries
+    let known: Slab<EntryState> = p.data.timeline.entries
+    sorted->sort_by(fn(a: u32, b: u32) bool {
+        return known.at(a).start < known.at(b).start
+    })
+    return sorted
+}
+
+fn (p: mut Page)->entries_value(vm: mut jsvm::Vm, entries: []u32) jsvm::Value {
+    let list: jsvm::Value = vm->array([])
+    for i, entry in entries {
+        let object: jsvm::Value = p->wrap_performance_entry(mut vm, entry)
+        vm->define(list, jsvm::Key.index(u32(i)), object, jsvm::PLAIN)
+    }
+    return list
+}
+
+fn (p: mut Page)->find_entries(vm: mut jsvm::Vm, name: ?String, kind: ?String) jsvm::Value {
+    p->browser_entries()
+    var found = List<u32>.new()
+    for entry in [p.data.timeline.navigation, p.data.timeline.visibility] {
+        if p.fits_entry(entry, name, kind) {
+            found->push(entry)
+        }
+    }
+    for entry in p.data.timeline.kept {
+        if p.fits_entry(entry, name, kind) {
+            found->push(entry)
+        }
+    }
+    let sorted: List<u32> = p.by_start(own found)
+    return p->entries_value(mut vm, sorted)
+}
+
+pub fn (p: mut Page)->performance_get_entries(vm: mut jsvm::Vm) jsvm::Value {
+    return p->find_entries(mut vm, null, null)
+}
+
+pub fn (p: mut Page)->performance_get_entries_by_type(vm: mut jsvm::Vm, kind: String) jsvm::Value {
+    return p->find_entries(mut vm, null, kind)
+}
+
+pub fn (p: mut Page)->performance_get_entries_by_name(
+    vm: mut jsvm::Vm,
+    name: String,
+    kind: ?String,
+) jsvm::Value {
+    return p->find_entries(mut vm, name, kind)
+}
+
+fn (p: Page).mark_timeline(marker: mut jsvm::Marker) {
+    let line: Timeline = p.data.timeline
+    for entry in line.kept {
+        p.mark_entry(mut marker, entry)
+    }
+    for entry in line.waiting {
+        p.mark_entry(mut marker, entry)
+    }
+    for entry in [line.navigation, line.visibility] {
+        if entry != 0 {
+            p.mark_entry(mut marker, entry)
+        }
+    }
+    for observer in line.observers.handles() {
+        let state: EntryObserver = line.observers.at(observer)
+        if state.watches != 0 {
+            marker->mark(line.observers.object(observer))
+        }
+        if marker.is_marked(line.observers.object(observer)) {
+            marker->mark(state.callback)
+            for entry in state.queue {
+                p.mark_entry(mut marker, entry)
+            }
+        }
+    }
+    for list in line.lists.handles() {
+        if marker.is_marked(line.lists.object(list)) {
+            for entry in line.lists.at(list) {
+                p.mark_entry(mut marker, entry)
+            }
+        }
+    }
+    for entry in line.entries.handles() {
+        if marker.is_marked(line.entries.object(entry)) {
+            marker->mark(line.entries.at(entry).detail)
+        }
+    }
+}
+
+fn (p: Page).mark_entry(marker: mut jsvm::Marker, entry: u32) {
+    marker->mark(p.data.timeline.entries.object(entry))
+    marker->mark(p.data.timeline.entries.at(entry).detail)
+}

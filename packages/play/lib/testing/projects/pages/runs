@@ -1,0 +1,14 @@
+test --workers=1 --grep-invert "arguments|popups"
+test --workers=1 fixtures.spec.ts --reporter=json
+test --workers=1 snapshots.spec.ts
+test --workers=1 snapshots.spec.ts --update-snapshots
+test --workers=1 snapshots.spec.ts --update-snapshots=all --update-source-method=overwrite
+test --workers=1 snapshots.spec.ts --ignore-snapshots
+test --workers=1 aria.spec.ts
+test --workers=1 aria.spec.ts --update-snapshots
+test --workers=1 aria.spec.ts --update-snapshots --update-source-method=overwrite
+test --workers=1 aria.spec.ts --update-snapshots=all --update-source-method=3way
+test --workers=1 aria.spec.ts --update-snapshots=none
+test --workers=1 archives.spec.ts
+test --workers=1 --reporter=list checks.spec.ts
+test --workers=1 popups.spec.ts

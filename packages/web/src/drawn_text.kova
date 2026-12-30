@@ -1,0 +1,137 @@
+import dom::names
+import gfx::raster
+import layout
+import std::math
+import text::utf16
+
+// The text of drawings, for `innerText` and what a selection says. Layout has no boxes in them, but
+// pieces of their text: spaces are one there, those at the edges are gone, and each `<text>` is a
+// line of its own.
+
+// Whether a node shows as a part of a drawing; the outermost `<svg>` is one too. What is in a
+// `foreignObject` has boxes.
+fn (p: Page).is_drawn(node: u32) bool {
+    let element: u32
+    if p.dom.is_text(node) {
+        element = p.dom.flat_parent(node)
+        if element != 0 && p.dom.node(element).name == names::CAMEL_FOREIGN_OBJECT {
+            return false
+        }
+    } else {
+        element = node
+    }
+    return element != 0 && p.is_svg(element) && p.styled.engine.style_id(element) != 0
+}
+
+// The text that shows of a `<text>`: of one node in it from byte `from` to `to`, or of all for 0.
+fn (p: Page).drawn_text(top: u32, node: u32, from: usize, to: usize) String {
+    var out = ""
+    let pieces: ?List<layout::DrawnPiece> = p.view.boxes.drawn.texts.get(top)
+    if pieces == null {
+        return out
+    }
+    for piece in pieces {
+        if node != 0 && piece.node != node {
+            continue
+        }
+        let data: String = p.dom.node(piece.node).data
+        let first: usize
+        let last: usize
+        if node == 0 {
+            first = usize(piece.start)
+            last = usize(piece.end)
+        } else {
+            first = math::max(from, usize(piece.start))
+            last = math::min(to, usize(piece.end))
+        }
+        for i in first..<last {
+            if !is_space(data[i]) {
+                out->push(data[i])
+            } else if !out.ends_with(" ") {
+                out->push(' ')
+            }
+        }
+    }
+    return out
+}
+
+// The `<text>` that a node stands in, 0 for none.
+fn (p: Page).text_around(node: u32) u32 {
+    var top: u32 = p.dom.flat_parent(node)
+    for top != 0 && p.dom.node(top).name != names::TEXT {
+        top = p.dom.flat_parent(top)
+    }
+    return top
+}
+
+// What a selection says of a text node of a drawing.
+fn (p: Page).say_drawn(o: mut RangeText, node: u32, range: PlaceRange) {
+    let top: u32 = p.text_around(node)
+    let data: String = p.dom.node(node).data
+    let from: usize
+    if node == range.start.node {
+        from = utf16::byte_offset(data, usize(range.start.offset))
+    } else {
+        from = 0
+    }
+    let to: usize
+    if node == range.end.node {
+        to = utf16::byte_offset(data, usize(range.end.offset))
+    } else {
+        to = data.len()
+    }
+    let text: String = p.drawn_text(top, node, from, to)
+    if text != "" {
+        o.had_text = true
+        o->say(text)
+    }
+}
+
+// The rects in the window of a text node of a drawing from one offset to another, in UTF-16: one
+// for each of its pieces.
+fn (p: mut Page)->append_drawn_rects(node: u32, from: u32, to: u32, out: mut List<RectState>) {
+    let top: u32 = p.text_around(node)
+    if top == 0 {
+        return
+    }
+    let all: List<layout::DrawnCharacter> = p->drawn_characters(top)
+    let screen: ?layout::Affine = layout::Drawings{
+        layout: p.view.boxes,
+        dom: p.dom,
+    }.screen_matrix(p.styled, top)
+    if screen == null {
+        return
+    }
+    let data: String = p.dom.node(node).data
+    let start = u32(utf16::byte_offset(data, usize(from)))
+    let end: u32
+    if to == 0xFFFF_FFFF {
+        end = u32(data.len())
+    } else {
+        end = u32(utf16::byte_offset(data, usize(to)))
+    }
+    var i: usize = 0
+    for i < all.len() {
+        let it: layout::DrawnCharacter = all[i]
+        i += 1
+        // A place alone is where the character behind it starts.
+        if it.piece.node != node || it.byte < start || (it.byte >= end && it.byte > start) {
+            continue
+        }
+        var box: raster::Rect = it.piece.box()
+        box.left = it.from
+        box.right = it.from
+        if start < end {
+            box.right = it.to
+            for i < all.len() && all[i].piece == it.piece && all[i].byte < end {
+                box.right = math::max(box.right, all[i].to)
+                i += 1
+            }
+        }
+        let around: layout::Bounds = it.piece.matrix().then(screen).quad(box).bounds()
+        out->push(RectState{ x: around.x, y: around.y, width: around.w, height: around.h })
+        if start == end {
+            return
+        }
+    }
+}

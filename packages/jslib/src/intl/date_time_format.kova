@@ -1,0 +1,182 @@
+import jsvm
+import jslib::builtins
+import std::math
+import text::intl
+
+// `Intl.DateTimeFormat`.
+
+fn install_date_time_format(vm: mut Vm, at: Installer) {
+    let p: Value = at.class(mut vm, C_DATE_TIME_FORMAT, 0, date_time_format_constructor)
+    builtins::method(mut vm, p, "resolvedOptions", 0, date_format_resolved)
+    builtins::method(mut vm, p, "formatToParts", 1, date_format_to_parts)
+    builtins::getter(mut vm, p, "format", date_format_format)
+    builtins::method(mut vm, p, "formatRange", 2, date_format_range)
+    builtins::method(mut vm, p, "formatRangeToParts", 2, date_format_range_parts)
+    builtins::tag(mut vm, p, "Intl.DateTimeFormat")
+}
+
+fn date_time_format_constructor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let proto: Value = try new_prototype(mut vm, mut host, args, C_DATE_TIME_FORMAT)
+    let request: String = try date_request(
+        mut vm,
+        mut host,
+        DATES,
+        vm.arg(args, 0),
+        vm.arg(args, 1),
+    )
+    let o: Value = try with_formatter(mut vm, proto, C_DATE_TIME_FORMAT, request)
+    return try wrapped(mut vm, mut host, args, o)
+}
+
+fn date_request(
+    vm: mut Vm,
+    host: mut Host,
+    letter: String,
+    locales: Value,
+    options: Value,
+) String!Thrown {
+    let asked: List<String> = try requested_locales(mut vm, mut host, locales)
+    let bag: Value = try coerced_options(mut vm, mut host, options, "Intl.DateTimeFormat")
+    return request_text(letter, asked, try read_options(mut vm, mut host, "DateTimeFormat", bag))
+}
+
+fn date_format_resolved(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let f: Value = try unwrapped(mut vm, mut host, args, C_DATE_TIME_FORMAT, "resolvedOptions")
+    let place: usize = try formatter_of(mut vm, f)
+    return resolved_at(mut vm, place)
+}
+
+fn date_format_format(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let f: Value = try unwrapped(mut vm, mut host, args, C_DATE_TIME_FORMAT, "get format")
+    return bound_function(mut vm, f, 1, format_date)
+}
+
+fn format_date(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let f: Value = vm.function_data(vm.callee(args))
+    return vm->string((try formatted_date(mut vm, mut host, f, vm.arg(args, 0))).text)
+}
+
+fn date_format_to_parts(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let f: Value = try receiver(mut vm, mut host, args, C_DATE_TIME_FORMAT, "formatToParts")
+    let out: intl::Formatted = try formatted_date(mut vm, mut host, f, vm.arg(args, 0))
+    return parts_array(mut vm, out, "", false)
+}
+
+// What `format` writes: a time, or an object of Temporal with a formatter of its own.
+fn formatted_date(vm: mut Vm, host: mut Host, f: Value, v: Value) intl::Formatted!Thrown {
+    if v.is_undefined() {
+        let now: f64 = math::floor(host->now(mut vm))
+        let place: usize = try formatter_of(mut vm, f)
+        return date_at(vm, place, now)
+    }
+    let kind: u8 = temporal_kind(vm, v)
+    if kind != 0 {
+        let request: String = vm.text(vm.internal(f, 0))
+        let place: usize = try temporal_formatter(mut vm, request, v, kind)
+        return date_at(vm, place, temporal_time(vm, v, kind))
+    }
+    let t: f64 = try time_of(mut vm, mut host, v)
+    let place: usize = try formatter_of(mut vm, f)
+    return date_at(vm, place, t)
+}
+
+fn date_at(vm: Vm, place: usize, t: f64) intl::Formatted {
+    let kept: jsvm::Formatter = vm.library.formatters[place].formatter
+    match kept {
+        jsvm::Formatter.Dates => return kept.dates.formatted(t)
+        _ => return no_text()
+    }
+}
+
+// A quarter of a year, in milliseconds.
+const QUARTER: f64 = 7_884_000_000.0
+
+// The long name of the realm's time zone at a time, in its locale; "" for one without a name.
+fn zone_name(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    let request: String = "${DATES}${vm.library.locale}\ntimeZoneName=long\n"
+    let place: usize = try formatter_for(mut vm, request)
+    let t: f64 = named_time(mut vm, vm.arg(args, 0).as_number())
+    let written: intl::Formatted = date_at(vm, place, t)
+    for i, part in written.parts {
+        if part.kind == intl::PartKind.TimeZoneName {
+            return vm->string(written.part_text(i))
+        }
+    }
+    return vm->string("")
+}
+
+// Formatters give a zone the name it had at a time, `Date` the one of today: a time of late for
+// which the English name is that of `t`, or `t`.
+fn named_time(vm: mut Vm, t: f64) f64 {
+    let zone: usize = builtins::local_zone(mut vm)
+    let name: String = vm.library.zones[zone].zone.english_name(t).clone()
+    var at: f64 = 1_900_000_000_000.0
+    for at > 0.0 {
+        if vm.library.zones[zone].zone.english_name(at) == name {
+            return at
+        }
+        at -= QUARTER
+    }
+    return t
+}
+
+fn no_text() intl::Formatted {
+    return intl::Formatted{ text: "", parts: List<intl::Part>.new() }
+}
+
+// A time in milliseconds that a formatter can write.
+fn time_of(vm: mut Vm, host: mut Host, v: Value) f64!Thrown {
+    let n: f64 = try vm->to_number(mut host, v)
+    if math::is_nan(n) || math::abs(n) > 8.64e15 {
+        return vm->throw_range("Invalid time value")
+    }
+    return math::trunc(n) + 0.0
+}
+
+fn date_format_range(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return vm->string((try date_range(mut vm, mut host, args, "formatRange")).text)
+}
+
+fn date_format_range_parts(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let out: intl::Formatted = try date_range(mut vm, mut host, args, "formatRangeToParts")
+    return parts_array(mut vm, out, "", true)
+}
+
+fn date_range(vm: mut Vm, host: mut Host, args: Args, name: String) intl::Formatted!Thrown {
+    let f: Value = try receiver(mut vm, mut host, args, C_DATE_TIME_FORMAT, name)
+    let from: Value = vm.arg(args, 0)
+    let to: Value = vm.arg(args, 1)
+    if from.is_undefined() || to.is_undefined() {
+        return vm->throw_type("Invalid time value")
+    }
+    let kind: u8 = temporal_kind(vm, from)
+    let other: u8 = temporal_kind(vm, to)
+    var a: f64 = 0.0
+    var b: f64 = 0.0
+    if kind == 0 {
+        a = try vm->to_number(mut host, from)
+    }
+    if other == 0 {
+        b = try vm->to_number(mut host, to)
+    }
+    if kind != other {
+        return wrong_temporal(mut vm, mut host, to)
+    }
+    let place: usize
+    if kind != 0 {
+        let request: String = vm.text(vm.internal(f, 0))
+        place = try temporal_formatter(mut vm, request, from, kind)
+        try temporal_formatter(mut vm, request, to, kind)
+        a = temporal_time(vm, from, kind)
+        b = temporal_time(vm, to, kind)
+    } else {
+        a = try time_of(mut vm, mut host, jsvm::Value.number(a))
+        b = try time_of(mut vm, mut host, jsvm::Value.number(b))
+        place = try formatter_of(mut vm, f)
+    }
+    let kept: jsvm::Formatter = vm.library.formatters[place].formatter
+    match kept {
+        jsvm::Formatter.Dates => return kept.dates.formatted_range(kept.dates.ranges(), a, b)
+        _ => return no_text()
+    }
+}

@@ -1,0 +1,101 @@
+import jsvm
+
+// Objects that a page has once: `location`, `history`, `navigator`, `screen`… They have no state of
+// their own: the page is it.
+
+pub struct Singles {
+    objects: Map<u32, jsvm::Value>,
+}
+
+pub fn Singles.new() Singles {
+    return Singles{ objects: Map<u32, jsvm::Value>.new() }
+}
+
+// The object of a class, made at the first look.
+pub fn (p: mut Page)->single(vm: mut jsvm::Vm, class: u32) jsvm::Value {
+    let known: ?jsvm::Value = p.singles.objects.get(class)
+    if known != null {
+        return known
+    }
+    let made: jsvm::Value = vm->host_object(p.realm.prototypes[usize(class)], class, 1)
+    p.singles.objects->put(class, made)
+    if class == CLASS_LOCATION {
+        // Its members can't be changed: they are its own.
+        let maker: jsvm::Value = p.realm.constructors[usize(class)]
+        let ready: !jsvm::Thrown = p->install_members(mut vm, class, maker, made)
+        if ready.error != null {
+            vm->take_exception()
+        }
+        vm->fix_prototype(made)
+    }
+    return made
+}
+
+// A value of the page that is made once and kept: `navigator.languages`. The keys are beyond the
+// classes.
+fn (p: Page).kept_single(key: u32) ?jsvm::Value {
+    return p.singles.objects.get(key)
+}
+
+fn (p: mut Page)->keep_single(key: u32, value: jsvm::Value) jsvm::Value {
+    p.singles.objects->put(key, value)
+    return value
+}
+
+const SINGLE_LANGUAGES: u32 = 0x10000
+
+const SINGLE_ENTRY_TYPES: u32 = 0x10001
+
+fn (s: Singles).mark(marker: mut jsvm::Marker) {
+    for value in s.objects.values() {
+        marker->mark(value)
+    }
+}
+
+// Events at them need their objects.
+pub fn (p: mut Page)->wrap_visual_viewport(vm: mut jsvm::Vm, _: u32) jsvm::Value {
+    return p->single(mut vm, CLASS_VISUAL_VIEWPORT)
+}
+
+pub fn (p: mut Page)->wrap_screen(vm: mut jsvm::Vm, _: u32) jsvm::Value {
+    return p->single(mut vm, CLASS_SCREEN)
+}
+
+pub fn (p: mut Page)->wrap_screen_orientation(vm: mut jsvm::Vm, _: u32) jsvm::Value {
+    return p->single(mut vm, CLASS_SCREEN_ORIENTATION)
+}
+
+pub fn (p: mut Page)->wrap_network_information(vm: mut jsvm::Vm, _: u32) jsvm::Value {
+    return p->single(mut vm, CLASS_NETWORK_INFORMATION)
+}
+
+// ---- `DOMStringList` -----------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->string_list(vm: mut jsvm::Vm, items: own List<String>) jsvm::Value {
+    let handle: u32 = p.string_lists->add(CLASS_DOM_STRING_LIST, own items)
+    return p.string_lists->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->wrap_dom_string_list(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.string_lists->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_dom_string_list(handle: u32) {
+    p.string_lists->remove(handle)
+}
+
+pub fn (p: Page).dom_string_list_length(this: u32) u32 {
+    return u32(p.string_lists.at(this).len())
+}
+
+pub fn (p: Page).dom_string_list_item(this: u32, index: u32) ?String {
+    let found: ?String = p.string_lists.at(this).get(usize(index))
+    if found == null {
+        return null
+    }
+    return found.clone()
+}
+
+pub fn (p: Page).dom_string_list_contains(this: u32, string: String) bool {
+    return p.string_lists.at(this).contains(string)
+}

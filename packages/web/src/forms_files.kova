@@ -1,0 +1,264 @@
+import dom
+import jsvm
+
+// Files of an `<input type=file>` and of a `DataTransfer`: `FileList`, and what forms need of
+// `File` (blob.kova) and `FormData` (fetch_form_data.kova).
+
+// Files with their names, which `input.value` and what a file input shows are made of.
+pub struct FileListState {
+    pub files: List<jsvm::Value>,
+    pub names: List<String>,
+}
+
+pub fn (p: mut Page)->new_file_list(vm: jsvm::Vm, files: own List<jsvm::Value>) u32 {
+    let made: u32 = p.input.file_lists->add(
+        CLASS_FILE_LIST,
+        FileListState{ files: List<jsvm::Value>.new(), names: List<String>.new() },
+    )
+    p->fill_file_list(vm, made, own files)
+    return made
+}
+
+fn (p: mut Page)->fill_file_list(vm: jsvm::Vm, list: u32, files: own List<jsvm::Value>) {
+    var file_names = List<String>.new()
+    for file in files {
+        file_names->push(p.name_of_file(vm, file))
+    }
+    let state: mut FileListState = mut p.input.file_lists->at(list)
+    state.files = own files
+    state.names = own file_names
+}
+
+pub fn (p: mut Page)->wrap_file_list(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.input.file_lists->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_file_list(handle: u32) {
+    p.input.file_lists->remove(handle)
+}
+
+pub fn (p: Page).file_list_length(this: u32) u32 {
+    return u32(p.input.file_lists.at(this).files.len())
+}
+
+pub fn (p: Page).file_list_item(this: u32, index: u32) jsvm::Value {
+    return p.input.file_lists.at(this).files.get(usize(index)) ?? jsvm::NULL
+}
+
+fn (p: Page).files_of(node: u32) List<jsvm::Value> {
+    let state: ?Control = p.control(node)
+    if state == null || state.files == 0 {
+        return List<jsvm::Value>.new()
+    }
+    return p.input.file_lists.at(state.files).files.clone()
+}
+
+pub fn (p: mut Page)->html_input_element_files(vm: mut jsvm::Vm, this: dom::NodeId) jsvm::Value {
+    if p.input_kind(this) != InputKind.File {
+        return jsvm::NULL
+    }
+    if p->touch(this).files == 0 {
+        let made: u32 = p->new_file_list(vm, List<jsvm::Value>.new())
+        p->touch(this).files = made
+    }
+    return p->wrap_file_list(mut vm, p->touch(this).files)
+}
+
+pub fn (p: mut Page)->set_html_input_element_files(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    value: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    if value.is_null() || value.is_undefined() {
+        return
+    }
+    let list: u32 = p.handle_of(vm, value, CLASS_FILE_LIST, CLASS_FILE_LIST)
+    if list == 0 {
+        return p->fail_type(mut vm, where, "Failed to convert value to 'FileList'.")
+    }
+    if p.input_kind(this) != InputKind.File {
+        return
+    }
+    if p->touch(this).files == list {
+        return
+    }
+    // The list itself, not a copy.
+    p->drop_file_list(this)
+    p->touch(this).files = list
+    p->field_changed(this)
+    p->refresh_control(this)
+}
+
+// Gives an input other files. `input` and `change` are the caller's.
+fn (p: mut Page)->put_files(vm: jsvm::Vm, node: u32, files: own List<jsvm::Value>) {
+    p->drop_file_list(node)
+    let made: u32 = p->new_file_list(vm, own files)
+    p->touch(node).files = made
+    p->field_changed(node)
+    p->refresh_control(node)
+}
+
+// Whether these are the files that an input has: by path, size and time, as Chromium tells a new
+// choice from the old.
+fn (p: Page).are_chosen(vm: jsvm::Vm, node: u32, files: []FileData) bool {
+    let now: List<jsvm::Value> = p.files_of(node)
+    if now.len() != files.len() {
+        return false
+    }
+    for i, file in files {
+        let blob: u32 = p.blob_of(vm, now[i])
+        if blob == 0 || file.path == "" {
+            return false
+        }
+        let old: BlobState = p.data.blobs.at(blob)
+        if (
+            old.path != file.path
+            || old.modified != file.modified
+            || old.bytes.len() != file.bytes.len()
+        ) {
+            return false
+        }
+    }
+    return true
+}
+
+// Leaves an input without files. The list a script may hold keeps its own.
+pub fn (p: mut Page)->clear_files(node: u32) {
+    if p.file_names(node).len() == 0 {
+        return
+    }
+    p->drop_file_list(node)
+    p->field_changed(node)
+    p->refresh_control(node)
+}
+
+fn (p: mut Page)->drop_file_list(node: u32) {
+    let state: ?Control = p.control(node)
+    if state == null || state.files == 0 {
+        return
+    }
+    let list: u32 = state.files
+    p->touch(node).files = 0
+    if !p.input.file_lists.seen(list) {
+        p.input.file_lists->remove(list)
+    }
+}
+
+// The lists of controls live as long as these; their files as long as the lists.
+fn (p: Page).mark_files(marker: mut jsvm::Marker) {
+    for state in p.input.controls.values() {
+        if state.files != 0 {
+            marker->mark(p.input.file_lists.object(state.files))
+            for file in p.input.file_lists.at(state.files).files {
+                marker->mark(file)
+            }
+        }
+    }
+    for handle in p.input.file_lists.handles() {
+        let object: jsvm::Value = p.input.file_lists.object(handle)
+        if !object.is_undefined() && marker.is_marked(object) {
+            for file in p.input.file_lists.at(handle).files {
+                marker->mark(file)
+            }
+        }
+    }
+}
+
+pub fn (p: Page).file_names(node: u32) List<String> {
+    let state: ?Control = p.control(node)
+    if state == null || state.files == 0 {
+        return List<String>.new()
+    }
+    return p.input.file_lists.at(state.files).names.clone()
+}
+
+// ---- `File` and `FormData` ---------------------------------------------------------------------------------
+
+pub fn (p: Page).name_of_file(vm: jsvm::Vm, file: jsvm::Value) String {
+    let blob: u32 = p.blob_of(vm, file)
+    if blob == 0 {
+        return ""
+    }
+    return p.data.blobs.at(blob).name.clone() ?? ""
+}
+
+fn (p: Page).type_of_file(vm: jsvm::Vm, file: jsvm::Value) String {
+    let blob: u32 = p.blob_of(vm, file)
+    if blob == 0 {
+        return ""
+    }
+    return p.data.blobs.at(blob).mime.clone()
+}
+
+// A `File` of what the outside gave.
+pub fn (p: mut Page)->make_file(vm: mut jsvm::Vm, file: FileData) jsvm::Value {
+    let modified: f64
+    if file.modified == 0.0 {
+        modified = p.clock.time()
+    } else {
+        modified = file.modified
+    }
+    let blob: u32 = p->add_blob(
+        BlobState{
+            bytes: file.bytes.clone(),
+            mime: file.mime_type.clone(),
+            name: file.name.clone(),
+            modified: modified,
+            path: file.path.clone(),
+            ..
+        },
+    )
+    return p->wrap_blob(mut vm, blob)
+}
+
+fn (p: Page).file_bytes(vm: jsvm::Vm, v: jsvm::Value) List<u8> {
+    let blob: u32 = p.blob_of(vm, v)
+    if blob == 0 {
+        return List<u8>.new()
+    }
+    return p.data.blobs.at(blob).bytes.clone()
+}
+
+fn (p: Page).is_file(vm: jsvm::Vm, v: jsvm::Value) bool {
+    let blob: u32 = p.blob_of(vm, v)
+    return blob != 0 && p.data.blobs.at(blob).name != null
+}
+
+fn (p: mut Page)->collect_files(
+    vm: mut jsvm::Vm,
+    node: u32,
+    name: String,
+    out: mut List<FormEntry>,
+) !jsvm::Thrown {
+    let files: List<jsvm::Value> = p.files_of(node)
+    if files.len() == 0 {
+        // An input without files sends an empty one.
+        let none = FileData{
+            name: "",
+            mime_type: "application/octet-stream",
+            bytes: List<u8>.new(),
+            ..
+        }
+        let file: jsvm::Value = p->make_file(mut vm, none)
+        out->push(FormEntry{ name: name.clone(), text: "", file: file, .. })
+        return
+    }
+    for file in files {
+        out->push(FormEntry{ name: name.clone(), text: "", file: file, .. })
+    }
+}
+
+fn (p: mut Page)->form_data_object(vm: mut jsvm::Vm, entries: []FormEntry) jsvm::Value {
+    let handle: u32 = p->add_form_data(entries.clone())
+    return p->wrap_form_data(mut vm, handle)
+}
+
+// What a `FormData` holds, also for a request that sends one.
+pub fn (p: Page).form_data_entries(vm: jsvm::Vm, data: jsvm::Value) List<FormEntry> {
+    let handle: u32 = p.form_data_of(vm, data)
+    if handle == 0 {
+        return List<FormEntry>.new()
+    }
+    return p.data.forms.at(handle).clone()
+}

@@ -1,0 +1,407 @@
+import jsvm
+
+// `DisposableStack` and `AsyncDisposableStack`.
+
+// How a resource is let go: `method.call(value)`, `method(value)`, `method()`, or the first with
+// its result thrown away, for a `Symbol.dispose` that stands in for `Symbol.asyncDispose`.
+const DISPOSE_USE: i32 = 0
+
+const DISPOSE_ADOPT: i32 = 1
+
+const DISPOSE_DEFER: i32 = 2
+
+const DISPOSE_SYNC: i32 = 3
+
+// Three elements of the list of resources belong to one.
+const RESOURCE: u32 = 3
+
+pub fn install_disposable(vm: mut Vm) {
+    let s: Value = hidden_class(mut vm, "DisposableStack", 0, stack_constructor, R_DISPOSABLE_STACK)
+    method(mut vm, s, "use", 1, stack_use)
+    let dispose: Value = method_value(mut vm, s, "dispose", 0, stack_dispose)
+    method(mut vm, s, "adopt", 2, stack_adopt)
+    method(mut vm, s, "defer", 1, stack_defer)
+    method(mut vm, s, "move", 0, stack_move)
+    getter(mut vm, s, "disposed", stack_disposed)
+    vm->define(s, S_DISPOSE, dispose, jsvm::HIDDEN)
+    tag(mut vm, s, "DisposableStack")
+    let a: Value = hidden_class(
+        mut vm,
+        "AsyncDisposableStack",
+        0,
+        async_stack_constructor,
+        R_ASYNC_DISPOSABLE_STACK,
+    )
+    method(mut vm, a, "use", 1, async_stack_use)
+    let dispose_async: Value = method_value(mut vm, a, "disposeAsync", 0, async_stack_dispose)
+    method(mut vm, a, "adopt", 2, async_stack_adopt)
+    method(mut vm, a, "defer", 1, async_stack_defer)
+    method(mut vm, a, "move", 0, async_stack_move)
+    getter(mut vm, a, "disposed", async_stack_disposed)
+    vm->define(a, S_ASYNC_DISPOSE, dispose_async, jsvm::HIDDEN)
+    tag(mut vm, a, "AsyncDisposableStack")
+}
+
+// Which of the two classes a function belongs to.
+struct StackClass {
+    class: u8,
+    name: String,
+    root: usize,
+}
+
+fn sync_stack() StackClass {
+    return StackClass{
+        class: C_DISPOSABLE_STACK,
+        name: "DisposableStack",
+        root: R_DISPOSABLE_STACK,
+    }
+}
+
+fn async_stack() StackClass {
+    return StackClass{
+        class: C_ASYNC_DISPOSABLE_STACK,
+        name: "AsyncDisposableStack",
+        root: R_ASYNC_DISPOSABLE_STACK,
+    }
+}
+
+fn make_stack(vm: mut Vm, host: mut Host, args: Args, c: StackClass) Value!Thrown {
+    if args.new_target.is_undefined() {
+        return needs_new(mut vm, c.name)
+    }
+    let proto: Value = try prototype_from(mut vm, mut host, args, c.root)
+    let list: Value = vm->array([])
+    return with_values(mut vm, proto, c.class, [list, FALSE])
+}
+
+fn stack_constructor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try make_stack(mut vm, mut host, args, sync_stack())
+}
+
+fn async_stack_constructor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try make_stack(mut vm, mut host, args, async_stack())
+}
+
+// The resources of `this`, which must be a stack that isn't disposed.
+fn live_stack(
+    vm: mut Vm,
+    host: mut Host,
+    args: Args,
+    c: StackClass,
+    method_name: String,
+) Value!Thrown {
+    let name = "${c.name}.prototype.${method_name}"
+    if vm.internal_class(args.this) != c.class {
+        return wrong_receiver(mut vm, mut host, name, args.this)
+    }
+    if vm.internal(args.this, 1) == TRUE {
+        return vm->throw_reference("Cannot call ${name} on an already-disposed DisposableStack")
+    }
+    return vm.internal(args.this, 0)
+}
+
+fn add_resource(vm: mut Vm, list: Value, v: Value, f: Value, how: i32) {
+    vm->push_element(list, v)
+    vm->push_element(list, f)
+    vm->push_element(list, jsvm::Value.int(how))
+}
+
+fn bad_method(vm: mut Vm, name: String) Thrown {
+    return vm->throw_type("Symbol(${name}) is not a function")
+}
+
+// The method under a symbol, `undefined` when there is none.
+fn dispose_method(vm: mut Vm, host: mut Host, v: Value, key: Key, name: String) Value!Thrown {
+    let f: Value = try vm->get(mut host, v, key)
+    if f.is_nullish() {
+        return UNDEFINED
+    }
+    if !vm.is_callable(f) {
+        return bad_method(mut vm, name)
+    }
+    return f
+}
+
+fn use_checks(vm: mut Vm, v: Value) !Thrown {
+    if !v.is_object() {
+        return vm->throw_type("An object is expected with `using` declarations")
+    }
+}
+
+fn stack_use(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let list: Value = try live_stack(mut vm, mut host, args, sync_stack(), "use")
+    let v: Value = vm.arg(args, 0)
+    if v.is_nullish() {
+        return v
+    }
+    try use_checks(mut vm, v)
+    let f: Value = try dispose_method(mut vm, mut host, v, S_DISPOSE, "Symbol.dispose")
+    if f.is_undefined() {
+        return bad_method(mut vm, "Symbol.dispose")
+    }
+    add_resource(mut vm, list, v, f, DISPOSE_USE)
+    return v
+}
+
+fn async_stack_use(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let list: Value = try live_stack(mut vm, mut host, args, async_stack(), "use")
+    let v: Value = vm.arg(args, 0)
+    if v.is_nullish() {
+        // Nothing to call, but disposing waits once for it.
+        add_resource(mut vm, list, UNDEFINED, UNDEFINED, DISPOSE_USE)
+        return v
+    }
+    try use_checks(mut vm, v)
+    let how: i32
+    var f: Value = try dispose_method(mut vm, mut host, v, S_ASYNC_DISPOSE, "Symbol.asyncDispose")
+    if f.is_undefined() {
+        how = DISPOSE_SYNC
+        f = try dispose_method(mut vm, mut host, v, S_DISPOSE, "Symbol.dispose")
+        if f.is_undefined() {
+            return bad_method(mut vm, "Symbol.dispose")
+        }
+    } else {
+        how = DISPOSE_USE
+    }
+    add_resource(mut vm, list, v, f, how)
+    return v
+}
+
+fn plain_function(vm: mut Vm, host: mut Host, f: Value) !Thrown {
+    if !vm.is_callable(f) {
+        let text: String = shown(mut vm, mut host, f)
+        return vm->throw_type("${text} is not a function")
+    }
+}
+
+fn adopt_in(vm: mut Vm, host: mut Host, args: Args, c: StackClass) Value!Thrown {
+    let list: Value = try live_stack(mut vm, mut host, args, c, "adopt")
+    let f: Value = vm.arg(args, 1)
+    try plain_function(mut vm, mut host, f)
+    add_resource(mut vm, list, vm.arg(args, 0), f, DISPOSE_ADOPT)
+    return vm.arg(args, 0)
+}
+
+fn stack_adopt(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try adopt_in(mut vm, mut host, args, sync_stack())
+}
+
+fn async_stack_adopt(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try adopt_in(mut vm, mut host, args, async_stack())
+}
+
+fn defer_in(vm: mut Vm, host: mut Host, args: Args, c: StackClass) Value!Thrown {
+    let list: Value = try live_stack(mut vm, mut host, args, c, "defer")
+    let f: Value = vm.arg(args, 0)
+    try plain_function(mut vm, mut host, f)
+    add_resource(mut vm, list, UNDEFINED, f, DISPOSE_DEFER)
+    return UNDEFINED
+}
+
+fn stack_defer(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try defer_in(mut vm, mut host, args, sync_stack())
+}
+
+fn async_stack_defer(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try defer_in(mut vm, mut host, args, async_stack())
+}
+
+fn move_in(vm: mut Vm, host: mut Host, args: Args, c: StackClass) Value!Thrown {
+    let list: Value = try live_stack(mut vm, mut host, args, c, "move")
+    let proto: Value = vm.library.roots[c.root]
+    let to: Value = with_values(mut vm, proto, c.class, [list, FALSE])
+    let empty: Value = vm->array([])
+    vm->set_internal(args.this, 0, empty)
+    vm->set_internal(args.this, 1, TRUE)
+    return to
+}
+
+fn stack_move(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try move_in(mut vm, mut host, args, sync_stack())
+}
+
+fn async_stack_move(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try move_in(mut vm, mut host, args, async_stack())
+}
+
+fn disposed_in(vm: mut Vm, host: mut Host, args: Args, c: StackClass) Value!Thrown {
+    if vm.internal_class(args.this) != c.class {
+        let name = "get ${c.name}.prototype.disposed"
+        return wrong_receiver(mut vm, mut host, name, args.this)
+    }
+    return vm.internal(args.this, 1)
+}
+
+fn stack_disposed(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try disposed_in(mut vm, mut host, args, sync_stack())
+}
+
+fn async_stack_disposed(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try disposed_in(mut vm, mut host, args, async_stack())
+}
+
+// Lets go of the resource whose elements start at `at`; gives what its function gives.
+fn dispose_one(vm: mut Vm, host: mut Host, list: Value, at: u32) Value!Thrown {
+    let v: Value = vm.element(list, at)
+    let f: Value = vm.element(list, at + 1)
+    match vm.element(list, at + 2).as_int() {
+        DISPOSE_ADOPT => return try vm->call(mut host, f, UNDEFINED, [v])
+        DISPOSE_DEFER => return try vm->call(mut host, f, UNDEFINED, [])
+        DISPOSE_SYNC => {
+            try vm->call(mut host, f, v, [])
+            return UNDEFINED
+        }
+        _ => return try vm->call(mut host, f, v, [])
+    }
+}
+
+// What is thrown when `reason` comes while `before`, `HOLE` for nothing, is on its way.
+fn suppress(vm: mut Vm, before: Value, reason: Value) Value {
+    if before.is_hole() {
+        return reason
+    }
+    let e: Value = vm->error_object(vm.intrinsic(jsvm::Intrinsic.SuppressedErrorPrototype))
+    vm->capture_trace(e, UNDEFINED)
+    let message: Value = vm->string("An error was suppressed during disposal")
+    vm->define(e, K_MESSAGE, message, jsvm::HIDDEN)
+    hidden(mut vm, e, "error", reason)
+    hidden(mut vm, e, "suppressed", before)
+    return e
+}
+
+fn stack_dispose(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    if vm.internal_class(args.this) != C_DISPOSABLE_STACK {
+        return wrong_receiver(mut vm, mut host, "DisposableStack.prototype.dispose", args.this)
+    }
+    if vm.internal(args.this, 1) == TRUE {
+        return UNDEFINED
+    }
+    vm->set_internal(args.this, 1, TRUE)
+    let list: Value = vm.internal(args.this, 0)
+    var at: u32 = vm.array_length(list)
+    var cause: Value = HOLE
+    for at > 0 {
+        at -= RESOURCE
+        let r: Value!Thrown = dispose_one(mut vm, mut host, list, at)
+        if r.error != null {
+            if r.error == jsvm::Thrown.Terminated {
+                return r.error
+            }
+            let reason: Value = vm->take_exception()
+            cause = suppress(mut vm, cause, reason)
+        }
+    }
+    if !cause.is_hole() {
+        return vm->throw_value(cause)
+    }
+    return UNDEFINED
+}
+
+// The internal values of an async disposal.
+const D_LIST: u32 = 0
+
+// How many elements of the list are left.
+const D_LEFT: u32 = 1
+
+// What was thrown so far, `HOLE` for nothing.
+const D_CAUSE: u32 = 2
+
+const D_PROMISE: u32 = 3
+
+// Whether a `null` resource still asks for a wait, and whether there was one.
+const D_NEEDS_WAIT: u32 = 4
+
+const D_WAITED: u32 = 5
+
+fn async_stack_dispose(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let cap: Capability = plain_capability(mut vm)
+    if vm.internal_class(args.this) != C_ASYNC_DISPOSABLE_STACK {
+        let name = "AsyncDisposableStack.prototype.disposeAsync"
+        let cause: Thrown = wrong_receiver(mut vm, mut host, name, args.this)
+        return try cap.catch(mut vm, mut host, cause)
+    }
+    if vm.internal(args.this, 1) == TRUE {
+        try cap.fulfil(mut vm, mut host, UNDEFINED)
+        return cap.promise
+    }
+    vm->set_internal(args.this, 1, TRUE)
+    let list: Value = vm.internal(args.this, 0)
+    let left: Value = jsvm::Value.count(usize(vm.array_length(list)))
+    let s: Value = record(mut vm, [list, left, HOLE, cap.promise, FALSE, FALSE])
+    try dispose_go_on(mut vm, mut host, s)
+    return cap.promise
+}
+
+fn dispose_go_on(vm: mut Vm, host: mut Host, s: Value) !Thrown {
+    let list: Value = vm.internal(s, D_LIST)
+    var at = u32(vm.internal(s, D_LEFT).as_number())
+    for at > 0 {
+        at -= RESOURCE
+        vm->set_internal(s, D_LEFT, jsvm::Value.count(usize(at)))
+        if vm.element(list, at + 1).is_undefined() {
+            vm->set_internal(s, D_NEEDS_WAIT, TRUE)
+            continue
+        }
+        let waits: !Thrown = dispose_and_wait(mut vm, mut host, s, at)
+        if waits.error == null {
+            return
+        }
+        if waits.error == jsvm::Thrown.Terminated {
+            return waits.error
+        }
+        let reason: Value = vm->take_exception()
+        let cause: Value = suppress(mut vm, vm.internal(s, D_CAUSE), reason)
+        vm->set_internal(s, D_CAUSE, cause)
+    }
+    if vm.internal(s, D_NEEDS_WAIT) == TRUE && vm.internal(s, D_WAITED) == FALSE {
+        vm->set_internal(s, D_NEEDS_WAIT, FALSE)
+        try wait_disposed(mut vm, mut host, s, UNDEFINED)
+        return
+    }
+    let cause: Value = vm.internal(s, D_CAUSE)
+    if cause.is_hole() {
+        try vm->resolve(mut host, vm.internal(s, D_PROMISE), UNDEFINED)
+    } else {
+        try vm->reject(mut host, vm.internal(s, D_PROMISE), cause)
+    }
+}
+
+// Lets go of a resource, and goes on once what its function gave settles.
+fn dispose_and_wait(vm: mut Vm, host: mut Host, s: Value, at: u32) !Thrown {
+    let list: Value = vm.internal(s, D_LIST)
+    let r: Value!Thrown = dispose_one(mut vm, mut host, list, at)
+    if r.error == null {
+        try wait_disposed(mut vm, mut host, s, r)
+        return
+    }
+    if r.error == jsvm::Thrown.Terminated || vm.element(list, at + 2).as_int() != DISPOSE_SYNC {
+        return r.error
+    }
+    // The stand-in for `Symbol.asyncDispose` gives a rejected promise.
+    let reason: Value = vm->take_exception()
+    let p: Value = vm->promise()
+    try vm->reject(mut host, p, reason)
+    try wait_disposed(mut vm, mut host, s, p)
+}
+
+// Goes on once `r` settles.
+fn wait_disposed(vm: mut Vm, host: mut Host, s: Value, r: Value) !Thrown {
+    let p: Value = try vm->promise_of(mut host, r)
+    vm->set_internal(s, D_WAITED, TRUE)
+    let step: u32 = vm.library.natives[N_DISPOSE_STEP]
+    let error: u32 = vm.library.natives[N_DISPOSE_ERROR]
+    try vm->then_native(mut host, p, step, error, s)
+}
+
+fn dispose_step(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    try dispose_go_on(mut vm, mut host, vm.arg(args, 1))
+    return UNDEFINED
+}
+
+fn dispose_error(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let s: Value = vm.arg(args, 1)
+    let cause: Value = suppress(mut vm, vm.internal(s, D_CAUSE), vm.arg(args, 0))
+    vm->set_internal(s, D_CAUSE, cause)
+    try dispose_go_on(mut vm, mut host, s)
+    return UNDEFINED
+}

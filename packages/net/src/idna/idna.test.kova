@@ -1,0 +1,15 @@
+import std::testing
+
+test "Punycode both ways" {
+    testing::expect(to_ascii("bücher.de") == "xn--bcher-kva.de")
+    testing::expect(to_unicode("xn--bcher-kva.de") == "bücher.de")
+    testing::expect(to_ascii("faß.de") == "xn--fa-hia.de")
+    testing::expect(to_ascii("münchen.例え") == "xn--mnchen-3ya.xn--r8jz45g")
+}
+
+test "a domain that breaks a rule has no ASCII form" {
+    testing::expect(to_ascii("\u{200D}.example") == null)
+    testing::expect(to_ascii("\u{64A}a") == null)
+    testing::expect(to_ascii("\u{FFFD}.com") == null)
+    testing::expect(to_ascii("xn--a.ß") == null)
+}

@@ -1,0 +1,18 @@
+markup	wa: p true | wb: form true | wc: img true | wd: embed true | we: object true | wf: undefined false | wg: undefined false | wh: undefined false | wi: [object Window] true | wj: svg true | wk: undefined false | wl: list p#wl+p#wl+img true | wm: form true
+renamed	wa: undefined false | wc: undefined false | wn: img true | wo: p true
+bare	wn: undefined false | wo: undefined false
+both	wp: img true
+two	wp: list p#wp+img#wp true
+gone	wp: p true
+back	wp: list img#wp+p#wp true
+loose	wq: undefined false
+added	wq: form true
+copied	wq: list form+form true
+template	wr: undefined false | ws: undefined false
+cloned	wr: img true | ws: p true
+shadow	wt: undefined false | wu: undefined false
+elsewhere	wv: undefined false | ww: undefined false
+adopted	wv: img true | ww: p true
+written	wv: 5 true
+deleted	wv: img true
+empty	wa: undefined false | wb: undefined false | wl: undefined false | wp: undefined false | wq: undefined false | wr: undefined false | ws: undefined false | wv: undefined false

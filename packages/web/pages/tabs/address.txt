@@ -1,0 +1,46 @@
+p var w = open('/other', 'kid'); [w.document.URL, w.document.readyState, w.location.href]; var old = w.document; w.onload = () => log.push('early onload'); w.early = 1; w.addEventListener('load', () => log.push('early load')); [w.early, old.URL]
+= "1,about:blank"
+wait
+p [w.document.URL, w.document.title, w.early, old === w.document, old.URL, old.defaultView, w.location.pathname]
+= "https://a.test/other,other,1,false,about:blank,,/other"
+p log
+= "early onload,early load"
+p w.addEventListener('pagehide', () => log.push('gone ' + w.document.title)); w.location = '/away'; w.document.title
+= "other"
+wait
+wait
+p [w.document.title, log]
+= "away,early onload,early load,gone other"
+p [open('', 'kid') === w, w.document.title]
+= "true,away"
+wait
+p [w.document.title]
+= "away"
+p w.postMessage('x', '*'); w.onmessage = (e) => log.push([e.data, e.source === window, e.origin, e instanceof w.MessageEvent].join()); 0
+= "0"
+wait
+p log.at(-1)
+= "x,true,https://a.test,true"
+q opener.postMessage('up', '*'); opener.onmessage = (e) => opener.log.push([e.data, e.source === window, e.target === opener].join()); 0
+= "0"
+wait
+p log.at(-1)
+= "up,true,true"
+q opener = null; opener
+= "null"
+p [w.opener, w.document.title]
+= ",away"
+p w.location = 'https://b.test/other'; 0
+= "0"
+wait
+wait
+p [w.closed, w.length]
+= "false,0"
+p w.document
+= "SecurityError: Failed to read a named property 'document' from 'Window': Blocked a frame with origin \"https://a.test\" from accessing a cross-origin frame."
+p w.location.href
+= "SecurityError: Failed to read a named property 'href' from 'Location': Blocked a frame with origin \"https://a.test\" from accessing a cross-origin frame."
+p w.name
+= "SecurityError: Failed to read a named property 'name' from 'Window': Blocked a frame with origin \"https://a.test\" from accessing a cross-origin frame."
+q [document.URL, opener]
+= "https://b.test/other,"

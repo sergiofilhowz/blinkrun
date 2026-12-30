@@ -1,0 +1,794 @@
+// `filter: url(#id)`: the filters that drawings use most are blurs, matrices of colours and
+// shadows. Graphs of primitives that come down to a row of those are told here, others by
+// `svg_graphs.kova`.
+
+import css
+import dom
+import dom::names
+import gfx
+import gfx::raster
+import layout
+import std
+import std::math
+
+enum ShadeKind implements std::Equality {
+    // Nothing at all: a flood without colour, a background.
+    Empty,
+    // The element, with `filters`.
+    Source,
+    // Its outline in one colour, moved and blurred.
+    Shadow,
+    Flood,
+    // What `filters` make out of nothing.
+    Noise,
+    // Shadows with the element over them.
+    Shadowed,
+    // Something that isn't a row of filters.
+    Unknown,
+}
+
+// What a primitive gives.
+struct Shade {
+    kind: ShadeKind,
+    dx: f32,
+    dy: f32,
+    sigma: f32,
+    // Always as pages write it, whatever `linear` says.
+    color: gfx::Color,
+    filters: List<gfx::Filter>,
+    // Whether the px are in linear light after the filters.
+    linear: bool,
+}
+
+fn (kind: ShadeKind).shade() Shade {
+    return Shade{
+        kind: kind,
+        dx: 0.0,
+        dy: 0.0,
+        sigma: 0.0,
+        color: gfx::BLACK,
+        filters: List<gfx::Filter>.new(),
+        linear: false,
+    }
+}
+
+// The same with its px in linear light, or as pages have them.
+fn (s: own Shade).in_light(linear: bool) Shade {
+    var out: Shade = own s
+    if out.linear == linear {
+        return out
+    }
+    out.linear = linear
+    if out.filters.len() == 0 && (out.kind == ShadeKind.Shadow || out.kind == ShadeKind.Flood) {
+        return out
+    }
+    if linear {
+        out.filters->push(gfx::Filter.ToLinear)
+    } else {
+        out.filters->push(gfx::Filter.FromLinear)
+    }
+    return out
+}
+
+struct Graph {
+    // The box of the element, and the part of the page the filter works in.
+    box: raster::Rect,
+    region: raster::Rect,
+    names: List<String>,
+    shades: List<Shade>,
+    // The part of the page that each of them is cut to.
+    parts: List<raster::Rect>,
+}
+
+fn (g: Graph).input(name: ?String) Shade {
+    if name == null {
+        if g.shades.len() == 0 {
+            return ShadeKind.Source.shade()
+        }
+        return g.shades[g.shades.len() - 1].clone()
+    }
+    match name {
+        "SourceGraphic" => return ShadeKind.Source.shade()
+        "SourceAlpha" => return ShadeKind.Shadow.shade()
+        "BackgroundImage", "BackgroundAlpha" => return ShadeKind.Empty.shade()
+        _ => {}
+    }
+    var i: usize = g.names.len()
+    for i > 0 {
+        i -= 1
+        if g.names[i] == name {
+            return g.shades[i].clone()
+        }
+    }
+    if g.shades.len() > 0 {
+        return g.shades[g.shades.len() - 1].clone()
+    }
+    return ShadeKind.Source.shade()
+}
+
+// What an input is cut to: all that the filter works in for the element itself.
+fn (g: Graph).part(name: ?String) raster::Rect {
+    if g.shades.len() == 0 {
+        return g.region
+    }
+    let last: raster::Rect = g.parts[g.parts.len() - 1]
+    if name == null {
+        return last
+    }
+    match name {
+        "SourceGraphic", "SourceAlpha", "BackgroundImage", "BackgroundAlpha" => return g.region
+        _ => {}
+    }
+    var i: usize = g.names.len()
+    for i > 0 {
+        i -= 1
+        if g.names[i] == name {
+            return g.parts[i]
+        }
+    }
+    return last
+}
+
+// `DefaultFilterPrimitiveSubregion`: that of all inputs together.
+fn (page: Page).inputs_part(node: dom::NodeId, g: Graph) raster::Rect {
+    let d: dom::Dom = page.dom
+    match d.node(node).name {
+        IS_CAMEL_FE_TURBULENCE, IS_CAMEL_FE_FLOOD, IS_CAMEL_FE_TILE => return g.region
+        IS_CAMEL_FE_IMAGE => return g.region
+        IS_CAMEL_FE_COMPOSITE, IS_CAMEL_FE_BLEND, IS_CAMEL_FE_DISPLACEMENT_MAP => {
+            return union(
+                g.part(d.attribute(node, names::IN)),
+                g.part(d.attribute(node, names::IN2)),
+            )
+        }
+        IS_CAMEL_FE_MERGE => {
+            var out: raster::Rect = NOWHERE
+            var child: dom::NodeId = d.first_element(node)
+            for child != 0 {
+                out = union(out, g.part(d.attribute(child, names::IN)))
+                child = d.next_element(child)
+            }
+            return out
+        }
+        _ => return g.part(d.attribute(node, names::IN))
+    }
+}
+
+// Whether it is the element as it is, but for the light its px are in.
+fn (s: Shade).is_element() bool {
+    if s.kind != ShadeKind.Source {
+        return false
+    }
+    for f in s.filters {
+        match f {
+            gfx::Filter.ToLinear, gfx::Filter.FromLinear => {}
+            _ => return false
+        }
+    }
+    return true
+}
+
+// `top` over `below`.
+fn (top: Shade).stacked(below: Shade) Shade {
+    if below.kind == ShadeKind.Empty {
+        return top.clone()
+    }
+    if top.kind == ShadeKind.Empty {
+        return below.clone()
+    }
+    if top.is_element() && below.kind == ShadeKind.Shadow {
+        var out: Shade = top.clone()
+        out.kind = ShadeKind.Shadowed
+        out.filters->push(below.drop(false, top.linear))
+        return out
+    }
+    if top.is_element() && below.kind == ShadeKind.Shadowed {
+        // The element over all of its shadows is the last of the shadows' own.
+        return below.clone()
+    }
+    return ShadeKind.Unknown.shade()
+}
+
+fn (s: Shade).drop(only: bool, linear: bool) gfx::Filter {
+    return gfx::Filter.DropShadow{
+        dx: s.dx,
+        dy: s.dy,
+        sigma: s.sigma,
+        color: lit(s.color, linear),
+        only: only,
+    }
+}
+
+// Where a filter is used: what `feImage` needs to know of it.
+struct FilterScene {
+    // From the units of the filter to the px of the page.
+    matrix: raster::Matrix,
+    // The viewport that percentages count in.
+    w: f32,
+    h: f32,
+    // `Scene.depth`
+    depth: u32,
+}
+
+fn (r: Recorder).seen_from(transform: u32) raster::Matrix {
+    return flattened(r.list.screen_matrix(transform, 1.0))
+}
+
+fn (r: mut Recorder)->append_filters(
+    page: Page,
+    source: layout::StyleSource,
+    node: dom::NodeId,
+    from: css::Filters,
+    box: raster::Rect,
+    drawn: ?raster::Rect,
+    seen: FilterScene,
+    out: mut List<gfx::Filter>,
+) {
+    let texts: css::StyleTables = source.tables()
+    for f in from.items {
+        match f {
+            css::Filter.Url => {
+                let target: dom::NodeId = page.named(texts.texts[usize(f.url)], node)
+                if target != 0 && page.dom.node(target).name == names::FILTER {
+                    r->append_graph(page, source, target, box, drawn, seen, mut out)
+                }
+            }
+            _ => append_filter(f, mut out)
+        }
+    }
+}
+
+fn (r: mut Recorder)->append_graph(
+    page: Page,
+    source: layout::StyleSource,
+    filter: dom::NodeId,
+    box: raster::Rect,
+    drawn: ?raster::Rect,
+    seen: FilterScene,
+    out: mut List<gfx::Filter>,
+) {
+    var g = Graph{
+        box: box,
+        region: page.region_of(filter, box),
+        names: List<String>.new(),
+        shades: List<Shade>.new(),
+        parts: List<raster::Rect>.new(),
+    }
+    var primitives = List<dom::NodeId>.new()
+    var next: dom::NodeId = page.dom.first_element(filter)
+    for next != 0 {
+        if is_primitive(page.dom.node(next).name) {
+            primitives->push(next)
+        }
+        next = page.dom.next_element(next)
+    }
+    for i, child in primitives {
+        let part: raster::Rect = page.part_of(child, g, page.inputs_part(child, g))
+        var shade: Shade = page.primitive(source, child, g, part)
+        let is_last: bool = i + 1 == primitives.len()
+        // The layer isn't cut otherwise: a filter's region holds for its primitives, out to whole
+        // px.
+        if shade.filters.len() > 0 && (part != g.region || is_last || shade.spreads()) {
+            shade.filters->push(gfx::Filter.Crop{ region: part })
+        }
+        if (
+            part != g.region
+            && (shade.kind == ShadeKind.Shadow || (shade.kind == ShadeKind.Flood && !is_last))
+        ) {
+            shade.kind = ShadeKind.Unknown
+        }
+        g.shades->push(own shade)
+        g.parts->push(part)
+        g.names->push((page.dom.attribute(child, names::RESULT) ?? "").clone())
+    }
+    if g.shades.len() == 0 {
+        return
+    }
+    let last: Shade = g.shades[g.shades.len() - 1].clone().in_light(false)
+    match last.kind {
+        ShadeKind.Source, ShadeKind.Shadowed, ShadeKind.Noise => {
+            for f in last.filters {
+                out->push(f.clone())
+            }
+        }
+        ShadeKind.Shadow => {
+            out->push(last.drop(true, false))
+            out->push(gfx::Filter.Crop{ region: g.region })
+        }
+        ShadeKind.Empty => out->push(gfx::Filter.Opacity{ by: 0.0 })
+        ShadeKind.Flood => {
+            // One colour wherever the primitive works, whether anything was there or not.
+            var m: [20]f32 = [20]f32.filled(0.0)
+            m[4] = last.color.r
+            m[9] = last.color.g
+            m[14] = last.color.b
+            m[19] = last.color.a
+            out->push(gfx::Filter.Matrix{ m: m })
+            out->push(gfx::Filter.Crop{ region: g.parts[g.parts.len() - 1] })
+        }
+        ShadeKind.Unknown => {
+            let graph: ?gfx::Filter = r->graph_filter(page, source, primitives, g, drawn, seen)
+            if graph != null {
+                out->push(own graph)
+            }
+        }
+    }
+}
+
+// Whether the last filter paints beside of what it was given.
+fn (s: Shade).spreads() bool {
+    if s.filters.len() == 0 {
+        return false
+    }
+    match s.filters[s.filters.len() - 1] {
+        gfx::Filter.Blur, gfx::Filter.DropShadow => return true
+        _ => return false
+    }
+}
+
+// One or two numbers, the second like the first when it is missing.
+fn pair_of(text: ?String) raster::Point {
+    let v: List<f32> = numbers_of(text ?? "")
+    if v.len() == 0 {
+        return point(0.0, 0.0)
+    }
+    if v.len() == 1 {
+        return point(v[0], v[0])
+    }
+    return point(v[0], v[1])
+}
+
+fn (page: Page).primitive(
+    source: layout::StyleSource,
+    node: dom::NodeId,
+    g: Graph,
+    part: raster::Rect,
+) Shade {
+    let d: dom::Dom = page.dom
+    let id: css::StyleId = source.style_of(node)
+    let s: css::Style = source.style(id)
+    let first: ?String = d.attribute(node, names::IN)
+    let linear: bool = !s.color_interpolation_filters_srgb
+    let one: raster::Point = page.unit_of(node, g)
+    match d.node(node).name {
+        IS_CAMEL_FE_GAUSSIAN_BLUR => {
+            let share: raster::Point = pair_of(d.attribute(node, names::CAMEL_STD_DEVIATION))
+            let by: raster::Point = point(share.x * one.x, share.y * one.y)
+            return g.input(first).in_light(linear).blurred(by)
+        }
+        IS_CAMEL_FE_OFFSET => {
+            var out: Shade = g.input(first)
+            let dx: f32 = page.length(node, names::DX, 0.0, 0.0) * one.x
+            let dy: f32 = page.length(node, names::DY, 0.0, 0.0) * one.y
+            if dx == 0.0 && dy == 0.0 {
+                return out
+            }
+            if out.kind == ShadeKind.Shadow {
+                out.dx += dx
+                out.dy += dy
+                return out
+            }
+            if out.kind == ShadeKind.Empty {
+                return out
+            }
+            return ShadeKind.Unknown.shade()
+        }
+        IS_CAMEL_FE_FLOOD => {
+            var out: Shade = ShadeKind.Flood.shade()
+            out.color = faded(color_of(s.flood_color), s.flood_opacity)
+            if out.color.a <= 0.0 {
+                out.kind = ShadeKind.Empty
+            }
+            return out
+        }
+        IS_CAMEL_FE_DROP_SHADOW => {
+            var out: Shade = g.input(first).in_light(linear)
+            if out.kind == ShadeKind.Shadow {
+                out = (own out).as_chain()
+            }
+            if !out.is_chain() {
+                return ShadeKind.Unknown.shade()
+            }
+            out.filters->push(page.shadow_of(node, s, one, linear))
+            return out
+        }
+        IS_CAMEL_FE_COMPONENT_TRANSFER => {
+            var out: Shade = g.input(first).in_light(linear)
+            if out.kind == ShadeKind.Shadow || out.kind == ShadeKind.Empty {
+                out = (own out).as_chain()
+            }
+            if !out.is_chain() {
+                return ShadeKind.Unknown.shade()
+            }
+            out.filters->push(page.transfer(node))
+            return out
+        }
+        IS_CAMEL_FE_COLOR_MATRIX => return page.recolored(node, g.input(first).in_light(linear))
+        IS_CAMEL_FE_COMPOSITE => {
+            let a: Shade = g.input(first).in_light(linear)
+            let b: Shade = g.input(d.attribute(node, names::IN2)).in_light(linear)
+            match d.attribute(node, names::OPERATOR) ?? "over" {
+                "in" => {
+                    if a.kind == ShadeKind.Flood && b.kind == ShadeKind.Shadow {
+                        var out: Shade = b.clone()
+                        out.color = faded(a.color, b.color.a)
+                        return out
+                    }
+                    if a.kind == ShadeKind.Flood && b.kind == ShadeKind.Source {
+                        var out: Shade = ShadeKind.Shadow.shade()
+                        out.color = a.color
+                        return out
+                    }
+                    if a.kind == ShadeKind.Empty || b.kind == ShadeKind.Empty {
+                        return ShadeKind.Empty.shade()
+                    }
+                    return ShadeKind.Unknown.shade()
+                }
+                "over" => return a.stacked(b)
+                _ => return ShadeKind.Unknown.shade()
+            }
+        }
+        IS_CAMEL_FE_BLEND => {
+            let mode: String = d.attribute(node, names::MODE) ?? "normal"
+            if mode != "normal" {
+                return ShadeKind.Unknown.shade()
+            }
+            let below: Shade = g.input(d.attribute(node, names::IN2)).in_light(linear)
+            return g.input(first).in_light(linear).stacked(below)
+        }
+        IS_CAMEL_FE_MERGE => {
+            var out: Shade = ShadeKind.Empty.shade()
+            var child: dom::NodeId = d.first_element(node)
+            for child != 0 {
+                out = g.input(d.attribute(child, names::IN)).in_light(linear).stacked(out)
+                child = d.next_element(child)
+            }
+            return out
+        }
+        IS_CAMEL_FE_TURBULENCE => {
+            var out: Shade = ShadeKind.Noise.shade()
+            out.linear = linear
+            let noise: ?gfx::Filter = page.noise_of(node, part)
+            if noise == null {
+                return ShadeKind.Empty.shade()
+            }
+            out.filters->push(own noise)
+            return out
+        }
+        _ => return ShadeKind.Unknown.shade()
+    }
+}
+
+// `feDropShadow`, for px in linear light when they are.
+fn (page: Page).shadow_of(
+    node: dom::NodeId,
+    s: css::Style,
+    one: raster::Point,
+    linear: bool,
+) gfx::Filter {
+    var sigma: raster::Point = point(2.0, 2.0)
+    let given: ?String = page.dom.attribute(node, names::CAMEL_STD_DEVIATION)
+    if given != null {
+        sigma = pair_of(given)
+    }
+    return gfx::Filter.DropShadow{
+        dx: page.length(node, names::DX, 0.0, 2.0) * one.x,
+        dy: page.length(node, names::DY, 0.0, 2.0) * one.y,
+        sigma: sigma.x * one.x,
+        color: lit(faded(color_of(s.flood_color), s.flood_opacity), linear),
+        only: false,
+    }
+}
+
+// `feTurbulence` in its part of the page; null when it makes nothing.
+fn (page: Page).noise_of(node: dom::NodeId, part: raster::Rect) ?gfx::Filter {
+    let d: dom::Dom = page.dom
+    let octaves: f32 = page.length(node, names::CAMEL_NUM_OCTAVES, 0.0, 1.0)
+    if octaves < 0.0 {
+        return null
+    }
+    let often: raster::Point = pair_of(d.attribute(node, names::CAMEL_BASE_FREQUENCY))
+    return gfx::Filter.Noise{
+        x: often.x,
+        y: often.y,
+        octaves: u32(octaves),
+        seed: page.length(node, names::SEED, 0.0, 0.0),
+        fractal: (d.attribute(node, names::TYPE) ?? "") == "fractalNoise",
+        region: part,
+        stitched: (d.attribute(node, names::CAMEL_STITCH_TILES) ?? "") == "stitch",
+    }
+}
+
+// Whether the numbers of a primitive are shares of the element's box.
+fn (page: Page).shares_box(node: dom::NodeId) bool {
+    let units: ?String = page.dom.attribute(
+        page.dom.parent_element(node),
+        names::CAMEL_PRIMITIVE_UNITS,
+    )
+    return (units ?? "") == "objectBoundingBox"
+}
+
+// What a length of 1 is for a primitive.
+fn (page: Page).unit_of(node: dom::NodeId, g: Graph) raster::Point {
+    if page.shares_box(node) {
+        return point(g.box.right - g.box.left, g.box.bottom - g.box.top)
+    }
+    return point(1.0, 1.0)
+}
+
+// The subregion of a primitive: its own numbers, else those of `given`.
+fn (page: Page).part_of(node: dom::NodeId, g: Graph, given: raster::Rect) raster::Rect {
+    let w: f32 = g.box.right - g.box.left
+    let h: f32 = g.box.bottom - g.box.top
+    var out: raster::Rect = given
+    let wide: f32 = out.right - out.left
+    let high: f32 = out.bottom - out.top
+    if page.shares_box(node) {
+        out.left = (
+            page.length(node, names::TAG_X, 1.0, (out.left - g.box.left) / w) * w + g.box.left
+        )
+        out.top = page.length(node, names::TAG_Y, 1.0, (out.top - g.box.top) / h) * h + g.box.top
+        out.right = out.left + page.length(node, names::WIDTH, 1.0, wide / w) * w
+        out.bottom = out.top + page.length(node, names::HEIGHT, 1.0, high / h) * h
+    } else {
+        out.left = page.length(node, names::TAG_X, w, out.left)
+        out.top = page.length(node, names::TAG_Y, h, out.top)
+        out.right = out.left + page.length(node, names::WIDTH, w, wide)
+        out.bottom = out.top + page.length(node, names::HEIGHT, h, high)
+    }
+    return out
+}
+
+// Whether it is the element, or something out of nothing, through a row of filters.
+fn (s: Shade).is_chain() bool {
+    return s.kind == ShadeKind.Source || s.kind == ShadeKind.Shadowed || s.kind == ShadeKind.Noise
+}
+
+// A shadow as filters of the element.
+fn (s: own Shade).as_chain() Shade {
+    var out: Shade = own s
+    if out.kind == ShadeKind.Empty {
+        out.filters->push(gfx::Filter.Opacity{ by: 0.0 })
+    } else {
+        out.filters->push(out.drop(true, out.linear))
+    }
+    out.kind = ShadeKind.Source
+    return out
+}
+
+// `feComponentTransfer`: what becomes of each value of the four channels.
+fn (page: Page).transfer(node: dom::NodeId) gfx::Filter {
+    let d: dom::Dom = page.dom
+    var tables: [4][256]u8 = [4][256]u8.filled([256]u8.filled(0))
+    for i in 0..<256 {
+        for c in 0..<4 {
+            tables[c][i] = u8(i)
+        }
+    }
+    var child: dom::NodeId = d.first_element(node)
+    for child != 0 {
+        let c: usize
+        match d.node(child).name {
+            IS_CAMEL_FE_FUNC_R => c = 0
+            IS_CAMEL_FE_FUNC_G => c = 1
+            IS_CAMEL_FE_FUNC_B => c = 2
+            IS_CAMEL_FE_FUNC_A => c = 3
+            _ => c = 4
+        }
+        if c < 4 {
+            tables[c] = page.transferred(child)
+        }
+        child = d.next_element(child)
+    }
+    return gfx::Filter.Table{ r: tables[0], g: tables[1], b: tables[2], a: tables[3] }
+}
+
+// One channel, as `FEComponentTransfer` counts: what comes out is cut off, not rounded.
+fn (page: Page).transferred(node: dom::NodeId) [256]u8 {
+    let d: dom::Dom = page.dom
+    let kind: String = d.attribute(node, names::TYPE) ?? "identity"
+    let v: List<f32> = numbers_of(d.attribute(node, names::CAMEL_TABLE_VALUES) ?? "")
+    let slope: f64 = f64(page.length(node, names::SLOPE, 0.0, 1.0))
+    let intercept: f64 = f64(page.length(node, names::INTERCEPT, 0.0, 0.0))
+    let amplitude: f64 = f64(page.length(node, names::AMPLITUDE, 0.0, 1.0))
+    let exponent: f64 = f64(page.length(node, names::EXPONENT, 0.0, 1.0))
+    let shift: f64 = f64(page.length(node, names::OFFSET, 0.0, 0.0))
+    var out: [256]u8 = [256]u8.filled(0)
+    for i in 0..<256 {
+        let at: f64 = f64(i) / 255.0
+        var to: f64 = f64(i)
+        if kind == "table" && v.len() > 0 {
+            let place: f64 = at * f64(v.len() - 1)
+            let k: usize = usize(place)
+            let from: f64 = f64(v[k])
+            let next: f64 = f64(v[math::min(k + 1, v.len() - 1)])
+            to = 255.0 * (from + (place - f64(k)) * (next - from))
+        } else if kind == "discrete" && v.len() > 0 {
+            let k: usize = usize(f64(usize(i) * v.len()) / 255.0)
+            to = 255.0 * f64(v[math::min(k, v.len() - 1)])
+        } else if kind == "linear" {
+            to = slope * f64(i) + 255.0 * intercept
+        } else if kind == "gamma" {
+            to = 255.0 * (amplitude * math::pow(at, exponent) + shift)
+        }
+        out[usize(i)] = u8(math::clamp(to, 0.0, 255.0))
+    }
+    return out
+}
+
+fn (input: own Shade).blurred(by: raster::Point) Shade {
+    var out: Shade = own input
+    if by.x == 0.0 && by.y == 0.0 {
+        return out
+    }
+    match out.kind {
+        ShadeKind.Source, ShadeKind.Shadowed, ShadeKind.Noise => {
+            out.filters->push(gfx::Filter.Blur{ x: by.x, y: by.y })
+        }
+        ShadeKind.Shadow => {
+            if by.x != by.y {
+                return ShadeKind.Unknown.shade()
+            }
+            // Blurs after each other add up by their squares.
+            out.sigma = math::sqrt(out.sigma * out.sigma + by.x * by.x)
+        }
+        ShadeKind.Empty, ShadeKind.Flood => {}
+        _ => return ShadeKind.Unknown.shade()
+    }
+    return out
+}
+
+fn (page: Page).recolored(node: dom::NodeId, input: own Shade) Shade {
+    var out: Shade = own input
+    let filter: ?gfx::Filter = page.matrix_filter(node)
+    if filter == null {
+        return out
+    }
+    match filter {
+        gfx::Filter.Matrix => {
+            let v: [20]f32 = filter.m
+            // After a blur only a plain factor of the alpha leaves one colour.
+            let is_simple: bool = (
+                v[3] == 0.0 && v[8] == 0.0 && v[13] == 0.0 && v[19] == 0.0 && v[18] <= 1.0
+            )
+            if (
+                out.kind == ShadeKind.Shadow
+                && (out.sigma == 0.0 || is_simple)
+                && (page.dom.attribute(node, names::TYPE) ?? "matrix") == "matrix"
+            ) {
+                let from: gfx::Color = lit(out.color, out.linear)
+                let alpha: f32 = math::clamp(v[18] * from.a + v[19], 0.0, 1.0)
+                out.color = gfx::Color{
+                    r: filter_light(tint(v, 0, from), !out.linear),
+                    g: filter_light(tint(v, 5, from), !out.linear),
+                    b: filter_light(tint(v, 10, from), !out.linear),
+                    a: alpha,
+                }
+                if alpha <= 0.0 {
+                    out.kind = ShadeKind.Empty
+                }
+                return out
+            }
+        }
+        _ => {}
+    }
+    if out.kind == ShadeKind.Shadow {
+        out = (own out).as_chain()
+    }
+    match out.kind {
+        ShadeKind.Source, ShadeKind.Shadowed, ShadeKind.Noise => out.filters->push(own filter)
+        ShadeKind.Empty => {}
+        _ => return ShadeKind.Unknown.shade()
+    }
+    return out
+}
+
+// `feColorMatrix`; null when its numbers are wrong and it leaves all as it is.
+fn (page: Page).matrix_filter(node: dom::NodeId) ?gfx::Filter {
+    let v: List<f32> = numbers_of(page.dom.attribute(node, names::VALUES) ?? "")
+    match page.dom.attribute(node, names::TYPE) ?? "matrix" {
+        "saturate" => {
+            if v.len() != 1 {
+                return null
+            }
+            return gfx::Filter.saturate(v[0])
+        }
+        "hueRotate" => {
+            if v.len() != 1 {
+                return null
+            }
+            return gfx::Filter.hue_rotate(v[0] * f32(math::PI) / 180.0)
+        }
+        "luminanceToAlpha" => return gfx::Filter.luminance_to_alpha()
+        _ => {
+            if v.len() != 20 {
+                return null
+            }
+            var m: [20]f32 = [20]f32.filled(0.0)
+            for i in 0..<20 {
+                m[usize(i)] = v[usize(i)]
+            }
+            return gfx::Filter.Matrix{ m: m }
+        }
+    }
+}
+
+// A row of a matrix over one colour.
+fn tint(v: [20]f32, row: usize, c: gfx::Color) f32 {
+    let sum: f32 = v[row] * c.r + v[row + 1] * c.g + v[row + 2] * c.b + v[row + 3] * c.a
+    return math::clamp(sum + v[row + 4], 0.0, 1.0)
+}
+
+// A colour for px in linear light, when they are.
+fn lit(c: gfx::Color, linear: bool) gfx::Color {
+    if !linear {
+        return c
+    }
+    return gfx::Color{ r: light_of(c.r), g: light_of(c.g), b: light_of(c.b), a: c.a }
+}
+
+fn light_of(v: f32) f32 {
+    if v <= 0.040_45 {
+        return v / 12.92
+    }
+    return f32(math::pow((f64(v) + 0.055) / 1.055, 2.4))
+}
+
+// Filters count in linear light unless they are told not to.
+fn filter_light(v: f32, plain: bool) f32 {
+    if plain {
+        return v
+    }
+    if v <= 0.003_130_8 {
+        return v * 12.92
+    }
+    return f32(1.055 * math::pow(f64(v), 1.0 / 2.4) - 0.055)
+}
+
+// The part of the page that a referenced filter can reach, null when there is none. It has some
+// room to each side, as the filter itself is cut at whole px.
+fn (page: Page).filter_region(
+    source: layout::StyleSource,
+    node: dom::NodeId,
+    from: css::Filters,
+    box: raster::Rect,
+) ?raster::Rect {
+    let texts: css::StyleTables = source.tables()
+    for f in from.items {
+        match f {
+            css::Filter.Url => {
+                let filter: dom::NodeId = page.named(texts.texts[usize(f.url)], node)
+                if filter != 0 {
+                    let region: raster::Rect = page.region_of(filter, box)
+                    return region.outset(
+                        math::max((region.right - region.left) * 0.1, 2.0),
+                        math::max((region.bottom - region.top) * 0.1, 2.0),
+                    )
+                }
+            }
+            _ => {}
+        }
+    }
+    return null
+}
+
+fn (page: Page).region_of(filter: dom::NodeId, box: raster::Rect) raster::Rect {
+    let w: f32 = box.right - box.left
+    let h: f32 = box.bottom - box.top
+    let x: f32
+    let y: f32
+    let wide: f32
+    let high: f32
+    if (page.dom.attribute(filter, names::CAMEL_FILTER_UNITS) ?? "") == "userSpaceOnUse" {
+        x = page.length(filter, names::TAG_X, w, box.left - 0.1 * w)
+        y = page.length(filter, names::TAG_Y, h, box.top - 0.1 * h)
+        wide = page.length(filter, names::WIDTH, w, 1.2 * w)
+        high = page.length(filter, names::HEIGHT, h, 1.2 * h)
+    } else {
+        x = box.left + page.length(filter, names::TAG_X, 1.0, -0.1) * w
+        y = box.top + page.length(filter, names::TAG_Y, 1.0, -0.1) * h
+        wide = page.length(filter, names::WIDTH, 1.0, 1.2) * w
+        high = page.length(filter, names::HEIGHT, 1.0, 1.2) * h
+    }
+    return raster::Rect{ left: x, top: y, right: x + wide, bottom: y + high }
+}

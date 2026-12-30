@@ -1,0 +1,804 @@
+// The internal methods of ordinary objects, and where those of the others branch off.
+
+// `o[key]` for any value but `undefined` and `null`.
+fn (vm: mut Vm)->get_value(host: mut Host, o: Value, key: Key) Value!Thrown {
+    if o.is_object() {
+        return try vm->get_from(mut host, o.cell(), key, o)
+    }
+    if o.is_string() {
+        let mine: Value = vm->string_property(o.cell(), key)
+        if !mine.is_hole() {
+            return mine
+        }
+    }
+    let proto: Value = vm.primitive_prototype(o)
+    if proto.is_undefined() {
+        return vm->throw_no_property(o, key, "read")
+    }
+    return try vm->get_from(mut host, proto.cell(), key, o)
+}
+
+// Where the properties of a primitive come from; `undefined` for `undefined` and `null`.
+fn (vm: Vm).primitive_prototype(v: Value) Value {
+    if v.is_string() {
+        return vm.intrinsic(Intrinsic.StringPrototype)
+    }
+    if v.is_number() {
+        return vm.intrinsic(Intrinsic.NumberPrototype)
+    }
+    if v.is_boolean() {
+        return vm.intrinsic(Intrinsic.BooleanPrototype)
+    }
+    if v.is_symbol() {
+        return vm.intrinsic(Intrinsic.SymbolPrototype)
+    }
+    if v.is_bigint() {
+        return vm.intrinsic(Intrinsic.BigIntPrototype)
+    }
+    return UNDEFINED
+}
+
+// `length` and the characters of a string; `HOLE` for anything else.
+fn (vm: mut Vm)->string_property(c: u32, key: Key) Value {
+    if key.is_index() {
+        let i: u32 = key.as_index()
+        if i < vm.text_length(c) {
+            return Value.string_at(vm->part_of(c, i, i + 1))
+        }
+        return HOLE
+    }
+    if key.bits == u64(A_LENGTH) {
+        return Value.int(i32(vm.text_length(c)))
+    }
+    return HOLE
+}
+
+// Where objects of a shape find a property that they inherit, as long as the epoch lasts. Reads of
+// our code remember that themselves; this is for those of natives and of the engine.
+struct Inherited {
+    shape: u32,
+    atom: u32,
+    epoch: u32,
+    holder: u32,
+    slot: u32,
+    attributes: u32,
+}
+
+const INHERITED: usize = 256
+
+fn empty_inherited() List<Inherited> {
+    let none = Inherited{ shape: 0, atom: 0, epoch: 0, holder: 0, slot: 0, attributes: 0 }
+    return List<Inherited>.filled(INHERITED, none)
+}
+
+fn inherited_place(shape: u32, atom: u32) usize {
+    return usize(atom_hash(shape ^ (atom *% 31))) & (INHERITED - 1)
+}
+
+// `[[Get]]` of the object `start` for `receiver`.
+fn (vm: mut Vm)->get_from(host: mut Host, start: u32, key: Key, receiver: Value) Value!Thrown {
+    var c: u32 = start
+    let sort: u32 = high(vm.w(start))
+    var steady: bool = !key.is_index() && (vm.w(sort) & H_DICTIONARY) == 0
+    if steady && (vm.w(start) & O_EXOTIC) == 0 {
+        let place: usize = inherited_place(sort, key.as_atom())
+        let known: Inherited = vm.inheritance[place]
+        if known.shape == sort && known.atom == key.as_atom() && known.epoch == vm.epoch {
+            let v: Value = vm.value_at(low(vm.w(known.holder + 1)) + known.slot)
+            if (known.attributes & ACCESSOR) != 0 {
+                return try vm->run_getter(mut host, v.cell(), receiver)
+            }
+            return v
+        }
+    }
+    for {
+        let w: u64 = vm.w(c)
+        if (w & O_EXOTIC) != 0 {
+            let found: ?Value = try vm->exotic_get(mut host, c, key, receiver)
+            if found != null {
+                return found
+            }
+            steady = steady && !vm.hides_name(w, key.as_atom())
+        }
+        let slot: Slot = vm->own_slot(c, key)
+        if slot.at != 0 {
+            if steady && c != start {
+                vm.inheritance[inherited_place(sort, key.as_atom())] = Inherited{
+                    shape: sort,
+                    atom: key.as_atom(),
+                    epoch: vm.epoch,
+                    holder: c,
+                    slot: slot.at - low(vm.w(c + 1)),
+                    attributes: slot.attributes,
+                }
+            }
+            let v: Value = vm.value_at(slot.at)
+            if (slot.attributes & ACCESSOR) != 0 {
+                return try vm->run_getter(mut host, v.cell(), receiver)
+            }
+            return v
+        }
+        if key.bits == u64(A_LENGTH) && kind_of(w) == T_ARRAY {
+            return Value.count(usize(low(vm.w(c + 2))))
+        }
+        c = vm.shape_proto(high(vm.w(c)))
+        if c == 0 {
+            return UNDEFINED
+        }
+    }
+}
+
+fn (vm: mut Vm)->run_getter(host: mut Host, accessor: u32, receiver: Value) Value!Thrown {
+    let getter: Value = vm.value_at(accessor + 1)
+    if getter.is_undefined() {
+        return UNDEFINED
+    }
+    return try vm->call(mut host, getter, receiver, [])
+}
+
+fn (vm: mut Vm)->new_accessor(getter: Value, setter: Value) u32 {
+    let a: u32 = vm->alloc(3)
+    vm->put(a, header(T_ACCESSOR, 0, 0))
+    vm->put(a + 1, getter.bits)
+    vm->put(a + 2, setter.bits)
+    return a
+}
+
+// The own property of an object as its shape and elements say, whatever its type: `length` of an
+// array isn't found here.
+fn (vm: mut Vm)->own_slot(c: u32, key: Key) Slot {
+    if key.is_index() {
+        return vm.element_slot(c, key.as_index())
+    }
+    let shape: u32 = high(vm.w(c))
+    let e: u64 = vm.find(shape, key.as_atom())
+    if e == NOT_FOUND {
+        return NO_SLOT
+    }
+    if (vm.w(shape) & H_LAZY) != 0 {
+        vm->settle_function(c)
+    }
+    return Slot{ at: low(vm.w(c + 1)) + low(e), attributes: high(e) }
+}
+
+// How many slots an object has room for.
+fn (vm: Vm).slot_room(c: u32) u32 {
+    let slots: u32 = low(vm.w(c + 1))
+    if slots == 0 {
+        return 0
+    }
+    let size: u32 = low(vm.w(c) >> 16) & 0xFF
+    if slots > c && slots <= c + size {
+        return c + size - slots
+    }
+    return high(vm.w(slots - 1))
+}
+
+// Room for one slot more than `count`.
+fn (vm: mut Vm)->grow_slots(c: u32, count: u32) {
+    let old: u32 = low(vm.w(c + 1))
+    let room: u32 = count + count / 2 + 3
+    let cell: u32 = vm->alloc(room + 1)
+    let h: Ptr<u64> = vm.cells->words_mut()
+    wr(h, cell, values_header(room))
+    for i in 0..<count {
+        wr(h, cell + 1 + i, rd(h, old + i))
+    }
+    for i in count..<room {
+        wr(h, cell + 1 + i, BITS_HOLE)
+    }
+    wr(h, c + 1, pair(cell + 1, high(rd(h, c + 1))))
+}
+
+fn (vm: mut Vm)->set_shape(c: u32, shape: u32) {
+    vm->put(c, u64(low(vm.w(c))) | (u64(shape) << 32))
+}
+
+// Adds a property that the object doesn't have.
+fn (vm: mut Vm)->add_slot(c: u32, atom: u32, bits: u64, attributes: u32) {
+    let w: u64 = vm.w(c)
+    var shape: u32 = high(w)
+    if (vm.w(shape) & H_LAZY) != 0 {
+        vm->settle_function(c)
+        shape = high(vm.w(c))
+    }
+    let count: u32 = vm.shape_count(shape)
+    if count >= vm.slot_room(c) {
+        vm->grow_slots(c, count)
+    }
+    vm->put(low(vm.w(c + 1)) + count, bits)
+    if (vm.w(shape) & H_DICTIONARY) != 0 {
+        let proto: u64 = vm.w(shape + 1)
+        let table: u32 = vm->append_entry(high(proto), count, pair(atom, attributes))
+        vm->put(shape + 1, pair(low(proto), table))
+        vm->put(shape, vm.w(shape) + (1 << 32))
+    } else {
+        vm->set_shape(c, vm->shape_with(shape, atom, attributes))
+    }
+    if (w & O_PROTOTYPE) != 0 {
+        vm.epoch +%= 1
+    }
+}
+
+// Gives an object a shape of its own that changes in place.
+fn (vm: mut Vm)->make_dictionary(c: u32) {
+    let shape: u32 = high(vm.w(c))
+    if (vm.w(shape) & H_DICTIONARY) == 0 {
+        vm->set_shape(c, vm->own_shape(shape, vm.shape_proto(shape), H_DICTIONARY))
+        vm->touch(c)
+    }
+}
+
+const MOST_COPIED: u32 = 128
+
+// Changes the attributes of entry `i` of an object's shape.
+fn (vm: mut Vm)->change_attributes(c: u32, i: u32, attributes: u32) {
+    if vm.shape_count(high(vm.w(c))) > MOST_COPIED {
+        // One table changed again and again, in place of a copy for each change.
+        vm->make_dictionary(c)
+    }
+    let shape: u32 = high(vm.w(c))
+    let mine: u32
+    if (vm.w(shape) & H_DICTIONARY) == 0 {
+        mine = vm->own_shape(shape, vm.shape_proto(shape), 0)
+        vm->set_shape(c, mine)
+    } else {
+        mine = shape
+    }
+    let at: u32 = high(vm.w(mine + 1)) + PROPS_AT + i
+    vm->put(at, pair(low(vm.w(at)), attributes))
+    vm->touch(c)
+}
+
+// Removes entry `i` of an object's shape.
+fn (vm: mut Vm)->remove_slot(c: u32, i: u32) {
+    let shape: u32 = high(vm.w(c))
+    let count: u32 = vm.shape_count(shape)
+    let parent: u32 = high(vm.w(shape + 2))
+    if i + 1 == count && parent != 0 && (vm.w(shape) & H_DICTIONARY) == 0 {
+        vm->set_shape(c, parent)
+        vm->touch(c)
+        return
+    }
+    vm->make_dictionary(c)
+    let mine: u32 = high(vm.w(c))
+    let table: u32 = high(vm.w(mine + 1))
+    vm->put(table + PROPS_AT + i, 0)
+    let slots: u32 = low(vm.w(c + 1))
+    vm->put(slots + i, BITS_HOLE)
+    // The holes of deleted properties go when they are most of the table; w3 counts them.
+    let gone: u32 = low(vm.w(mine + 3)) + 1
+    vm->put(mine + 3, u64(gone))
+    if gone > 16 && gone * 2 > count {
+        var kept: u32 = 0
+        for k in 0..<count {
+            let e: u64 = vm.w(table + PROPS_AT + k)
+            if e != 0 {
+                vm->put(table + PROPS_AT + kept, e)
+                vm->put(slots + kept, vm.w(slots + k))
+                kept += 1
+            }
+        }
+        for k in kept..<count {
+            vm->put(slots + k, BITS_HOLE)
+        }
+        vm->put(mine, (vm.w(mine) & 0xFFFF_FFFF) | (u64(kept) << 32))
+        vm->put(mine + 3, 0)
+        vm->put(table + 1, u64(kept))
+        if kept > WALKED_ENTRIES {
+            vm->index_table(table)
+        }
+    } else if high(vm.w(table + 1)) != 0 {
+        // The index can't lose an entry, as others may lie behind it: it is made again.
+        vm->reindex(table, count)
+    }
+    vm->touch(c)
+}
+
+// Entries that were deleted keep their place in the index, under the atom 0.
+fn (vm: mut Vm)->reindex(table: u32, count: u32) {
+    if count > WALKED_ENTRIES {
+        return
+    }
+    vm->index_table(table)
+}
+
+// Adds a property to an ordinary object that doesn't have it.
+fn (vm: mut Vm)->add_property(c: u32, key: Key, bits: u64, attributes: u32) {
+    if key.is_index() {
+        vm->add_element(c, key.as_index(), bits, attributes)
+        return
+    }
+    vm->add_slot(c, key.as_atom(), bits, attributes)
+}
+
+// Makes or replaces an own data property of an ordinary object, whatever was there.
+fn (vm: mut Vm)->put_property(c: u32, key: Key, bits: u64, attributes: u32) {
+    let slot: Slot = vm->own_slot(c, key)
+    if slot.at == 0 {
+        vm->add_property(c, key, bits, attributes)
+        return
+    }
+    if slot.attributes != attributes {
+        if key.is_index() {
+            vm->make_sparse(c)
+            let at: u32 = vm.sparse_place(vm.elements_of(c), key.as_index())
+            vm->put(at, pair(key.as_index(), attributes) | SPARSE_USED)
+            vm->put(at + 1, bits)
+            return
+        }
+        vm->change_attributes(c, low(vm.find(high(vm.w(c)), key.as_atom())), attributes)
+    }
+    vm->put(slot.at, bits)
+    vm->forget_instances(c, key)
+}
+
+// The shape a constructor remembers for its instances goes with its `prototype`.
+fn (vm: mut Vm)->forget_instances(c: u32, key: Key) {
+    if key.bits == u64(A_PROTOTYPE) && kind_of(vm.w(c)) == T_FUNCTION {
+        vm->put(c + 3, u64(low(vm.w(c + 3))))
+    }
+}
+
+// `[[Set]]` of the object `start` for `receiver`; false when the assignment is refused.
+fn (vm: mut Vm)->set_on(
+    host: mut Host,
+    start: u32,
+    key: Key,
+    v: Value,
+    receiver: Value,
+) bool!Thrown {
+    var c: u32 = start
+    for {
+        let w: u64 = vm.w(c)
+        if (w & O_EXOTIC) != 0 {
+            let done: ?bool = try vm->exotic_set(mut host, c, key, v, receiver)
+            if done != null {
+                return done
+            }
+        }
+        let slot: Slot = vm->own_slot(c, key)
+        if slot.at != 0 {
+            if (slot.attributes & ACCESSOR) != 0 {
+                let setter: Value = vm.value_at(vm.value_at(slot.at).cell() + 2)
+                if setter.is_undefined() {
+                    return false
+                }
+                try vm->call(mut host, setter, receiver, [v])
+                return true
+            }
+            if (slot.attributes & WRITABLE) == 0 {
+                return false
+            }
+            if receiver.bits == Value.object_at(c).bits {
+                vm->put(slot.at, v.bits)
+                vm->forget_instances(c, key)
+                return true
+            }
+            break
+        }
+        if kind_of(w) == T_ARRAY && key.bits == u64(A_LENGTH) {
+            if (vm.w(c + 2) & A_FIXED_LENGTH) != 0 {
+                return false
+            }
+            if receiver.bits == Value.object_at(c).bits {
+                return try vm->assign_length(mut host, c, v)
+            }
+            break
+        }
+        c = vm.shape_proto(high(vm.w(c)))
+        if c == 0 {
+            break
+        }
+    }
+    if !receiver.is_object() {
+        return false
+    }
+    let r: u32 = receiver.cell()
+    let w: u64 = vm.w(r)
+    if r == start && (w & O_EXOTIC) == 0 {
+        // Nothing on the chain has it, so neither has the receiver.
+        if c == 0 && vm.can_add(r, w, key) {
+            vm->add_property(r, key, v.bits, PLAIN)
+            return true
+        }
+        if c == 0 {
+            return false
+        }
+    }
+    let mine: ?Property = try vm->own_property(mut host, receiver, key)
+    if mine != null {
+        if mine.is_accessor() || (mine.attributes & WRITABLE) == 0 {
+            return false
+        }
+        return try vm->define_on(mut host, receiver, key, PropertyChange{ value: v, .. })
+    }
+    return try vm->define_on(mut host, receiver, key, PropertyChange.plain(v))
+}
+
+// `set_on` for code that throws (`strict`) or doesn't when it is refused.
+fn (vm: mut Vm)->set_as(
+    host: mut Host,
+    start: u32,
+    key: Key,
+    v: Value,
+    receiver: Value,
+    strict: bool,
+) bool!Thrown {
+    let before: bool = vm.refusal_throws
+    vm.refusal_throws = strict
+    let done: bool!Thrown = vm->set_on(mut host, start, key, v, receiver)
+    vm.refusal_throws = before
+    if done.error != null {
+        return done.error
+    }
+    return done
+}
+
+// Whether an ordinary object takes a new property `key`.
+fn (vm: Vm).can_add(c: u32, w: u64, key: Key) bool {
+    if (w & O_NOT_EXTENSIBLE) != 0 {
+        return false
+    }
+    if key.is_index() && kind_of(w) == T_ARRAY {
+        let length: u64 = vm.w(c + 2)
+        if key.as_index() >= low(length) && (length & A_FIXED_LENGTH) != 0 {
+            return false
+        }
+    }
+    return true
+}
+
+fn PropertyChange.plain(v: Value) PropertyChange {
+    return PropertyChange{ value: v, writable: true, enumerable: true, configurable: true, .. }
+}
+
+// `array.length = v`.
+fn (vm: mut Vm)->assign_length(host: mut Host, c: u32, v: Value) bool!Thrown {
+    let n: u32 = try vm->to_uint32(mut host, v)
+    if f64(n) != try vm->to_number(mut host, v) {
+        return vm->throw_range("Invalid array length")
+    }
+    if (vm.w(c + 2) & A_FIXED_LENGTH) != 0 {
+        return n == low(vm.w(c + 2))
+    }
+    return vm->resize_array(c, n)
+}
+
+// `[[HasProperty]]`.
+fn (vm: mut Vm)->has_on(host: mut Host, start: u32, key: Key) bool!Thrown {
+    var c: u32 = start
+    for {
+        let w: u64 = vm.w(c)
+        if (w & O_EXOTIC) != 0 {
+            let known: ?bool = try vm->exotic_has(mut host, c, key)
+            if known != null {
+                return known
+            }
+        }
+        if vm->own_slot(c, key).at != 0 {
+            return true
+        }
+        if key.bits == u64(A_LENGTH) && kind_of(w) == T_ARRAY {
+            return true
+        }
+        c = vm.shape_proto(high(vm.w(c)))
+        if c == 0 {
+            return false
+        }
+    }
+}
+
+// `[[Delete]]`.
+fn (vm: mut Vm)->delete_on(host: mut Host, c: u32, key: Key) bool!Thrown {
+    let w: u64 = vm.w(c)
+    if (w & O_EXOTIC) != 0 {
+        let done: ?bool = try vm->exotic_delete(mut host, c, key)
+        if done != null {
+            return done
+        }
+    }
+    return vm->delete_ordinary(c, key)
+}
+
+// `delete_on` for code that throws (`strict`) or doesn't when it is refused.
+fn (vm: mut Vm)->delete_as(host: mut Host, c: u32, key: Key, strict: bool) bool!Thrown {
+    let before: bool = vm.refusal_throws
+    vm.refusal_throws = strict
+    let done: bool!Thrown = vm->delete_on(mut host, c, key)
+    vm.refusal_throws = before
+    if done.error != null {
+        return done.error
+    }
+    return done
+}
+
+fn (vm: mut Vm)->delete_ordinary(c: u32, key: Key) bool {
+    let slot: Slot = vm->own_slot(c, key)
+    if slot.at == 0 {
+        return !(key.bits == u64(A_LENGTH) && kind_of(vm.w(c)) == T_ARRAY)
+    }
+    if (slot.attributes & CONFIGURABLE) == 0 {
+        return false
+    }
+    if key.is_index() {
+        vm->remove_element(c, key.as_index())
+        return true
+    }
+    vm->remove_slot(c, low(vm.find(high(vm.w(c)), key.as_atom())))
+    vm->forget_instances(c, key)
+    return true
+}
+
+// The own property of an object whose type adds nothing to it.
+fn (vm: mut Vm)->ordinary_property(c: u32, key: Key) ?Property {
+    let slot: Slot = vm->own_slot(c, key)
+    if slot.at == 0 {
+        if key.bits == u64(A_LENGTH) && kind_of(vm.w(c)) == T_ARRAY {
+            let w: u64 = vm.w(c + 2)
+            let attributes: u32
+            if (w & A_FIXED_LENGTH) != 0 {
+                attributes = 0
+            } else {
+                attributes = WRITABLE
+            }
+            return Property{ value: Value.count(usize(low(w))), attributes: attributes, .. }
+        }
+        return null
+    }
+    let v: Value = vm.value_at(slot.at)
+    if (slot.attributes & ACCESSOR) != 0 {
+        let a: u32 = v.cell()
+        return Property{
+            value: HOLE,
+            getter: vm.value_at(a + 1),
+            setter: vm.value_at(a + 2),
+            attributes: slot.attributes & ~ACCESSOR,
+        }
+    }
+    return Property{ value: v, attributes: slot.attributes, .. }
+}
+
+// `ValidateAndApplyPropertyDescriptor` with an object: whether `change` may be made to `current`, a
+// property of an object that is `extensible`.
+fn (vm: Vm).may_change(current: ?Property, extensible: bool, change: PropertyChange) bool {
+    if current == null {
+        return extensible
+    }
+    if (current.attributes & CONFIGURABLE) == 0 {
+        if change.configurable != null && change.configurable {
+            return false
+        }
+        if (
+            change.enumerable != null
+            && change.enumerable != ((current.attributes & ENUMERABLE) != 0)
+        ) {
+            return false
+        }
+        let to_accessor: bool = change.getter != null || change.setter != null
+        let to_data: bool = change.value != null || change.writable != null
+        if current.is_accessor() {
+            if to_data {
+                return false
+            }
+            if change.getter != null && change.getter != current.getter {
+                return false
+            }
+            return change.setter == null || change.setter == current.setter
+        }
+        if to_accessor {
+            return false
+        }
+        if (current.attributes & WRITABLE) == 0 {
+            if change.writable != null && change.writable {
+                return false
+            }
+            if change.value != null && !vm.same_value(change.value, current.value) {
+                return false
+            }
+        }
+    }
+    return true
+}
+
+// `[[DefineOwnProperty]]` of an object whose type adds nothing to it.
+fn (vm: mut Vm)->define_ordinary(c: u32, key: Key, change: PropertyChange) bool {
+    let current: ?Property = vm->ordinary_property(c, key)
+    if !vm.may_change(current, vm.can_add(c, vm.w(c), key), change) {
+        return false
+    }
+    if current != null && key.bits == u64(A_LENGTH) && kind_of(vm.w(c)) == T_ARRAY {
+        // The value went through `resize_array` already.
+        if change.writable != null && !change.writable {
+            vm->put(c + 2, vm.w(c + 2) | A_FIXED_LENGTH)
+        }
+        return true
+    }
+    var attributes: u32 = 0
+    let was_accessor: bool
+    var getter: Value = UNDEFINED
+    var setter: Value = UNDEFINED
+    var value: Value = UNDEFINED
+    if current != null {
+        attributes = current.attributes
+        was_accessor = current.is_accessor()
+        if was_accessor {
+            getter = current.getter
+            setter = current.setter
+        } else {
+            value = current.value
+        }
+    } else {
+        was_accessor = false
+    }
+    let to_accessor: bool = change.getter != null || change.setter != null
+    let to_data: bool = change.value != null || change.writable != null
+    if (to_accessor && !was_accessor) || (to_data && was_accessor) {
+        attributes &= ~WRITABLE
+        value = UNDEFINED
+    }
+    if change.value != null {
+        value = change.value
+    }
+    if change.getter != null {
+        getter = change.getter
+    }
+    if change.setter != null {
+        setter = change.setter
+    }
+    attributes = with_attribute(attributes, WRITABLE, change.writable)
+    attributes = with_attribute(attributes, ENUMERABLE, change.enumerable)
+    attributes = with_attribute(attributes, CONFIGURABLE, change.configurable)
+    if to_accessor || (was_accessor && !to_data) {
+        attributes = (attributes & ~WRITABLE) | ACCESSOR
+        value = Value.cell_at(vm->new_accessor(getter, setter))
+    }
+    vm->put_property(c, key, value.bits, attributes)
+    return true
+}
+
+fn with_attribute(attributes: u32, bit: u32, wanted: ?bool) u32 {
+    if wanted == null {
+        return attributes
+    }
+    if wanted {
+        return attributes | bit
+    }
+    return attributes & ~bit
+}
+
+// The own keys of an object whose type adds nothing to them; private names stay out.
+fn (vm: Vm).ordinary_keys(c: u32, keys: mut List<Key>) {
+    for i in vm.element_indices(c) {
+        keys->push(Key.index(i))
+    }
+    if kind_of(vm.w(c)) == T_ARRAY {
+        keys->push(Key.atom(A_LENGTH))
+    }
+    let shape: u32 = high(vm.w(c))
+    let count: u32 = vm.shape_count(shape)
+    var symbols: bool = false
+    for i in 0..<count {
+        let a: u32 = low(vm.shape_entry(shape, i))
+        if a != 0 {
+            if vm.is_symbol_atom(a) {
+                symbols = true
+            } else {
+                keys->push(Key.atom(a))
+            }
+        }
+    }
+    if symbols {
+        for i in 0..<count {
+            let a: u32 = low(vm.shape_entry(shape, i))
+            if a != 0 && vm.is_symbol_atom(a) && !vm.is_private_atom(a) {
+                keys->push(Key.atom(a))
+            }
+        }
+    }
+}
+
+// Changes the prototype of an ordinary object; `proto` is an object's cell, or 0.
+fn (vm: mut Vm)->change_prototype(c: u32, proto: u32) {
+    let shape: u32 = high(vm.w(c))
+    if (vm.w(shape) & H_LAZY) != 0 {
+        vm->settle_function(c)
+    }
+    let settled: u32 = high(vm.w(c))
+    if vm.shape_count(settled) == 0 && (vm.w(settled) & H_DICTIONARY) == 0 {
+        vm->set_shape(c, vm->root_shape(proto))
+    } else {
+        vm->set_shape(c, vm->own_shape(settled, proto, vm.w(settled) & H_DICTIONARY))
+        // The count of deleted entries of a dictionary goes along.
+        vm->put(high(vm.w(c)) + 3, 0)
+    }
+    if proto != 0 && vm.elements_of(proto) != 0 {
+        vm.inherited_elements = true
+    }
+    vm->touch(c)
+}
+
+// Makes an object that can't be extended, and with `frozen` whose properties can't change.
+fn (vm: mut Vm)->close_object(c: u32, sealed: bool, frozen: bool) {
+    let shape: u32 = high(vm.w(c))
+    if (vm.w(shape) & H_LAZY) != 0 {
+        vm->settle_function(c)
+    }
+    var w: u64 = vm.w(c) | O_NOT_EXTENSIBLE
+    if sealed {
+        w |= O_SEALED
+        let e: u32 = vm.elements_of(c)
+        if frozen {
+            w |= O_FROZEN
+        }
+        if e != 0 && kind_of(vm.w(e)) == T_SPARSE {
+            for k in 0..<high(vm.w(e)) {
+                let p: u64 = vm.w(e + SPARSE_AT + k * 2)
+                if (p & SPARSE_USED) != 0 {
+                    let a: u32 = closed_attributes(high(p) & 0xFF, frozen)
+                    vm->put(e + SPARSE_AT + k * 2, pair(low(p), a) | SPARSE_USED)
+                }
+            }
+        }
+        let before: u32 = high(w)
+        let mine: u32 = vm->own_shape(before, vm.shape_proto(before), vm.w(before) & H_DICTIONARY)
+        let table: u32 = high(vm.w(mine + 1))
+        for i in 0..<vm.shape_count(mine) {
+            let e2: u64 = vm.w(table + PROPS_AT + i)
+            if e2 != 0 && !vm.is_private_atom(low(e2)) {
+                vm->put(table + PROPS_AT + i, pair(low(e2), closed_attributes(high(e2), frozen)))
+            }
+        }
+        w = (w & 0xFFFF_FFFF) | (u64(mine) << 32)
+        if frozen && kind_of(w) == T_ARRAY {
+            vm->put(c + 2, vm.w(c + 2) | A_FIXED_LENGTH)
+        }
+    }
+    vm->put(c, w)
+    vm->touch(c)
+}
+
+fn closed_attributes(attributes: u32, frozen: bool) u32 {
+    if frozen && (attributes & ACCESSOR) == 0 {
+        return attributes & ~(CONFIGURABLE | WRITABLE)
+    }
+    return attributes & ~CONFIGURABLE
+}
+
+// A new object of shape `shape` with room for `room` slots.
+fn (vm: mut Vm)->new_object(shape: u32, room: u32) u32 {
+    var n: u32 = room
+    if n > 64 {
+        n = 64
+    }
+    let c: u32 = vm->alloc(2 + n)
+    let h: Ptr<u64> = vm.cells->words_mut()
+    wr(h, c, header(T_OBJECT, u64(2 + n) << 16, shape))
+    if n == 0 {
+        wr(h, c + 1, 0)
+    } else {
+        wr(h, c + 1, u64(c + 2))
+    }
+    return c
+}
+
+// A new object of another type: `words` words of its own, all `undefined`, and no slots yet.
+fn (vm: mut Vm)->new_special(kind: u8, flags: u64, proto: u32, words: u32) u32 {
+    let shape: u32
+    if proto == 0 && (flags & O_EXOTIC) != 0 {
+        if vm.veiled_shape == 0 {
+            vm.veiled_shape = vm->new_shape(0, 0, 0, 0)
+        }
+        shape = vm.veiled_shape
+    } else {
+        shape = vm->root_shape(proto)
+    }
+    let c: u32 = vm->alloc(2 + words)
+    let h: Ptr<u64> = vm.cells->words_mut()
+    wr(h, c, header(kind, flags | (u64(2 + words) << 16), shape))
+    wr(h, c + 1, 0)
+    for i in 0..<words {
+        wr(h, c + 2 + i, BITS_UNDEFINED)
+    }
+    return c
+}

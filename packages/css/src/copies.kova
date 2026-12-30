@@ -1,0 +1,558 @@
+import dom
+import std::mem
+
+// What `use` elements show. Each shows a copy of the element it names, and in a copy everything has
+// a style of its own: it inherits from the `use` element, and selectors see nothing above or beside
+// the copy. So the symbols of a sheet with `display: none` show where they are used. A copy has no
+// nodes: its styles are told by the nodes they were made from.
+
+// One copy, told by its number. Numbers hold until the next update.
+struct Copy {
+    // The copy that the `use` element stands in itself, 0 for the document.
+    within: u32,
+    user: dom::NodeId,
+    target: dom::NodeId,
+    cast: u32,
+    // The `use` element of the document that it is below.
+    first: dom::NodeId,
+}
+
+// The styles in a copy. Copies of one element below one style share them.
+struct Cast {
+    styles: Map<dom::NodeId, StyleId>,
+    uses: List<dom::NodeId>,
+    // The round of `copy_uses` that saw it last; 0 when the place is free.
+    seen: u32,
+}
+
+fn Cast.empty() Cast {
+    return Cast{ styles: Map<dom::NodeId, StyleId>.new(), uses: List<dom::NodeId>.new(), seen: 0 }
+}
+
+struct Copies {
+    // The `use` elements with a style.
+    users: Map<dom::NodeId, bool>,
+    // By number; the first is none.
+    all: List<Copy>,
+    // By `within` and `user`.
+    index: Map<u64, u32>,
+    casts: List<Cast>,
+    free: List<u32>,
+    // Casts by their element and the style above. Those that asked for a container aren't here:
+    // they are right in one place only.
+    known: Map<u64, u32>,
+    round: u32,
+    // The ids that were looked for. `misses`: one of them is no atom yet.
+    wanted: Map<dom::Atom, bool>,
+    misses: bool,
+    targets: Map<dom::NodeId, bool>,
+    // The targets with a mutation in them.
+    touched: Map<dom::NodeId, bool>,
+    // Records were passed over: there may be a mutation in any.
+    all_touched: bool,
+    due: bool,
+    // No cast holds any more.
+    stale: bool,
+    // The files that copies are from, with what they refer to there.
+    files: List<FileStyles>,
+    // `files` during an update: a node of the page may have the number that one of a file had,
+    // which is gone.
+    held: List<FileStyles>,
+}
+
+fn Copies.new() Copies {
+    return Copies{
+        users: Map<dom::NodeId, bool>.new(),
+        all: List<Copy>.from([Copy{ within: 0, user: 0, target: 0, cast: 0, first: 0 }]),
+        index: Map<u64, u32>.new(),
+        casts: List<Cast>.from([Cast.empty()]),
+        free: List<u32>.new(),
+        known: Map<u64, u32>.new(),
+        round: 0,
+        wanted: Map<dom::Atom, bool>.new(),
+        misses: false,
+        targets: Map<dom::NodeId, bool>.new(),
+        touched: Map<dom::NodeId, bool>.new(),
+        all_touched: false,
+        due: false,
+        stale: false,
+        files: List<FileStyles>.new(),
+        held: List<FileStyles>.new(),
+    }
+}
+
+// Copies in copies grow by powers: a page that wants more than this shows no more.
+const MOST_COPIES: usize = 1 << 16
+
+fn pair_key(a: u32, b: u32) u64 {
+    return (u64(a) << 32) | u64(b)
+}
+
+// ---- reading ---------------------------------------------------------------------------
+
+// The copy that a `use` element shows, standing in the copy `within`, 0 for the document. 0 when it
+// shows nothing.
+pub fn (e: StyleEngine).copy_of(within: u32, user: dom::NodeId) u32 {
+    return e.copies.index.get(pair_key(within, user)) ?? 0
+}
+
+// The element that a copy was made from.
+pub fn (e: StyleEngine).copied(copy: u32) dom::NodeId {
+    return e.copies.all[usize(copy)].target
+}
+
+// The style of an element in a copy, 0 when it isn't shown there. Copy 0 is the document, as in
+// `style_id`.
+pub fn (e: StyleEngine).style_in(copy: u32, node: dom::NodeId) StyleId {
+    if copy == 0 {
+        return e.style_id(node)
+    }
+    return e.copies.casts[usize(e.copies.all[usize(copy)].cast)].styles.get(node) ?? 0
+}
+
+// ---- what has to be made again ---------------------------------------------------------
+
+fn is_use(it: dom::Node) bool {
+    return it.name == USE && it.namespace == dom::Namespace.Svg
+}
+
+// All casts are made again, and all names are looked for.
+fn (c: mut Copies)->forget() {
+    c.stale = true
+    c.due = true
+}
+
+fn (c: mut Copies)->notice(d: dom::Dom, r: dom::Mutation) {
+    if c.users.len() == 0 {
+        return
+    }
+    match r {
+        dom::Mutation.Inserted => {
+            c->touch(d, r.parent)
+            c->seek_names(d, r.node)
+        }
+        dom::Mutation.Removed => {
+            c->touch(d, r.parent)
+            c->seek_names(d, r.node)
+        }
+        dom::Mutation.Attribute => {
+            c->touch(d, r.node)
+            if r.name == ID && r.namespace == 0 {
+                c.due = true
+            } else if c.users.get(r.node) != null {
+                let one = dom::Attribute{ name: r.name, value: "", namespace: r.namespace }
+                c.due = c.due || d.is_attribute(one, HREF) || d.is_attribute(one, XLINK_HREF)
+            }
+        }
+        dom::Mutation.Text => c->touch(d, r.node)
+    }
+}
+
+fn (c: mut Copies)->touch(d: dom::Dom, node: dom::NodeId) {
+    var at: dom::NodeId = node
+    for at != 0 {
+        let it: dom::Node = d.node(at)
+        if it.kind == dom::NodeKind.Element && it.namespace != dom::Namespace.Svg {
+            return
+        }
+        if c.targets.get(at) != null {
+            c.touched->put(at, true)
+            c.due = true
+        }
+        at = it.parent
+    }
+}
+
+// Elements came or went. The copies are made again if a `use` element asked for the id of one of
+// them.
+fn (c: mut Copies)->seek_names(d: dom::Dom, top: dom::NodeId) {
+    var at: dom::NodeId = top
+    for at != 0 {
+        let id: dom::Atom = d.node(at).id
+        if id != 0 {
+            if c.misses || c.wanted.get(id) != null {
+                c.due = true
+                return
+            }
+        }
+        at = d.next_in_tree(at, top)
+    }
+}
+
+// ---- which element ---------------------------------------------------------------------
+
+// What there is a copy of, and in it.
+fn is_copied(it: dom::Node) bool {
+    if it.kind != dom::NodeKind.Element || it.namespace != dom::Namespace.Svg {
+        return false
+    }
+    match it.name {
+        TAG_A,
+        CIRCLE,
+        ELLIPSE,
+        TAG_G,
+        IMAGE,
+        LINE,
+        PATH,
+        POLYGON,
+        POLYLINE,
+        RECT,
+        SVG,
+        SWITCH,
+        SYMBOL,
+        TEXT,
+        CAMEL_TEXT_PATH,
+        TSPAN,
+        USE => return true
+        _ => return false
+    }
+}
+
+// What selectors see in a copy: these don't show, but they come along.
+fn comes_along(it: dom::Node) bool {
+    return (
+        is_copied(it)
+        || (
+            it.namespace == dom::Namespace.Svg
+            && (it.name == DESC || it.name == METADATA || it.name == TITLE)
+        )
+    )
+}
+
+fn (e: mut StyleEngine)->target_of_use(d: dom::Dom, user: dom::NodeId) dom::NodeId {
+    let far: ?dom::NodeId = d.far_uses.get(user)
+    if far != null {
+        if far == 0 || !is_copied(d.node(far)) {
+            return 0
+        }
+        return far
+    }
+    let address: String = d.use_address(user)
+    let mark: ?usize = address.index_of("#")
+    if mark == null || !e.is_own_address(address[..<mark]) {
+        return 0
+    }
+    let id: dom::Atom = d.atoms.find(address[(mark + 1)..].trim_end())
+    if id == 0 {
+        e.copies.misses = true
+        return 0
+    }
+    e.copies.wanted->put(id, true)
+    let found: dom::NodeId = d.element_by_id(d.root(user), id)
+    if found == 0 || !is_copied(d.node(found)) {
+        return 0
+    }
+    return found
+}
+
+// Whether what stands before the `#` of an address is this document.
+fn (e: StyleEngine).is_own_address(text: String) bool {
+    if text.trim() == "" {
+        return true
+    }
+    let base: String = e.tables.texts[usize(e.tables.base)]
+    let end: usize = base.index_of("#") ?? base.len()
+    return full_address(base, text) == base[..<end]
+}
+
+// Whether an element would show itself: it is around one of the `use` elements it is shown by.
+fn (c: Copies).goes_round(d: dom::Dom, target: dom::NodeId, within: u32, user: dom::NodeId) bool {
+    if d.contains(target, user) {
+        return true
+    }
+    var at: u32 = within
+    for at != 0 {
+        let it: Copy = c.all[usize(at)]
+        if d.contains(target, it.user) {
+            return true
+        }
+        at = it.within
+    }
+    return false
+}
+
+// ---- making them -----------------------------------------------------------------------
+
+// Makes the copies again when something they are made from changed, and tells the `use` elements
+// that show something else now.
+fn (e: mut StyleEngine)->copy_uses(d: dom::Dom) {
+    if !e.copies.due {
+        e.copies.files = mem::replace(mut e.copies.held, List<FileStyles>.new())
+        return
+    }
+    let is_stale: bool = e.copies.stale
+    e.copies.due = false
+    e.copies.round += 1
+    e.copies.misses = false
+    e.copies.wanted->clear()
+    e->drop_touched()
+    let before: List<Copy> = mem::replace(mut e.copies.all, List<Copy>.from([e.copies.all[0]]))
+    let index: Map<u64, u32> = mem::replace(mut e.copies.index, Map<u64, u32>.new())
+    let states: NodeStates = NodeStates.new()
+    var gone = List<dom::NodeId>.new()
+    var users = List<dom::NodeId>.new()
+    for one in e.copies.users.entries() {
+        if e.style_id(one.key) == 0 || !is_use(d.node(one.key)) {
+            gone->push(one.key)
+        } else {
+            users->push(one.key)
+        }
+    }
+    for user in gone {
+        e.copies.users->remove(user)
+    }
+    for user in users {
+        e->add_copy(d, states, 0, user, e.style_id(user), user)
+    }
+    var i: usize = 1
+    for i < e.copies.all.len() {
+        let it: Copy = e.copies.all[i]
+        e->follow_file(d, states, it, is_stale)
+        let uses: List<dom::NodeId> = e.copies.casts[usize(it.cast)].uses.clone()
+        for user in uses {
+            e->add_copy(d, states, u32(i), user, e.style_in(u32(i), user), it.first)
+        }
+        i += 1
+    }
+    e.copies.held->clear()
+    e->tell_copies(before, index)
+    e.copies.targets->clear()
+    for k in 1..<e.copies.all.len() {
+        e.copies.targets->put(e.copies.all[k].target, true)
+    }
+    e.copies.touched->clear()
+    e.copies.all_touched = false
+    for k in 1..<e.copies.casts.len() {
+        if e.copies.casts[k].seen != 0 && e.copies.casts[k].seen != e.copies.round {
+            e.copies.casts[k] = Cast.empty()
+            e.copies.free->push(u32(k))
+        }
+    }
+    var unused = List<u64>.new()
+    for one in e.copies.known.entries() {
+        if e.copies.casts[usize(one.value)].seen == 0 {
+            unused->push(one.key)
+        }
+    }
+    for key in unused {
+        e.copies.known->remove(key)
+    }
+}
+
+// Has no copy take the casts of elements that something changed in.
+fn (e: mut StyleEngine)->drop_touched() {
+    if e.copies.stale {
+        e.copies.known->clear()
+        e.copies.stale = false
+        return
+    }
+    if e.copies.touched.len() == 0 {
+        return
+    }
+    var old = List<u64>.new()
+    for one in e.copies.known.entries() {
+        if e.copies.touched.get(u32(one.key >> 32)) != null {
+            old->push(one.key)
+        }
+    }
+    for key in old {
+        e.copies.known->remove(key)
+    }
+}
+
+fn (e: mut StyleEngine)->add_copy(
+    d: dom::Dom,
+    states: NodeStates,
+    within: u32,
+    user: dom::NodeId,
+    above: StyleId,
+    first: dom::NodeId,
+) {
+    let target: dom::NodeId = e->target_of_use(d, user)
+    if (
+        target == 0
+        || e.copies.all.len() >= MOST_COPIES
+        || e.copies.goes_round(d, target, within, user)
+    ) {
+        return
+    }
+    let key: u64 = pair_key(target, above)
+    let known: ?u32 = e.copies.known.get(key)
+    let cast: u32
+    if known != null {
+        cast = known
+    } else {
+        var made: Cast = Cast.empty()
+        let asks_around: bool = e->style_cast(d, states, target, above, first, mut made)
+        let free: ?u32 = e.copies.free->pop()
+        if free != null {
+            cast = free
+            e.copies.casts[usize(free)] = own made
+        } else {
+            cast = u32(e.copies.casts.len())
+            e.copies.casts->push(own made)
+        }
+        if !asks_around {
+            e.copies.known->put(key, cast)
+        }
+    }
+    e.copies.casts[usize(cast)].seen = e.copies.round
+    e.copies.index->put(pair_key(within, user), u32(e.copies.all.len()))
+    e.copies.all->push(Copy{ within: within, user: user, target: target, cast: cast, first: first })
+}
+
+// Styles an element and what is in it as a copy below the style `above`. Tells whether it asked for
+// a container.
+fn (e: mut StyleEngine)->style_cast(
+    d: dom::Dom,
+    states: NodeStates,
+    target: dom::NodeId,
+    above: StyleId,
+    first: dom::NodeId,
+    out: mut Cast,
+) bool {
+    let around: Ancestors = mem::replace(mut e.ancestors, Ancestors.new())
+    e.top = target
+    e.far = e.file_of(d, target)
+    e.shown_by = first
+    e.used_container = false
+    var found: Found = Found.new()
+    var parents = List<StyleId>.new()
+    var parent: StyleId = above
+    var node: dom::NodeId = target
+    for node != 0 {
+        let it: dom::Node = d.node(node)
+        var next: dom::NodeId = 0
+        if is_copied(it) {
+            found.list->clear()
+            let list: u32 = e->match_node(d, states, node, mut found)
+            var making: Making = making_of(d, node, false, false, false)
+            making.kind = drawn_kind(it.name)
+            let style: StyleId = e->style_for(d, node, parent, list, making)
+            if e.shown_style(style) != 0 || is_stop(it) {
+                out.styles->put(node, style)
+                if it.name == USE {
+                    out.uses->push(node)
+                } else if it.first_child != 0 {
+                    e.ancestors->enter(d, it)
+                    parents->push(parent)
+                    parent = style
+                    next = it.first_child
+                }
+            }
+        }
+        for next == 0 && node != target {
+            next = d.node(node).next
+            if next == 0 {
+                node = d.node(node).parent
+                parent = parents->pop() ?? above
+                e.ancestors->leave()
+            }
+        }
+        node = next
+    }
+    e.top = 0
+    e.far = 0
+    e.shown_by = 0
+    e.ancestors = own around
+    if found.gated || e.used_container {
+        e.asks_containers = true
+        return true
+    }
+    return false
+}
+
+// ---- telling ---------------------------------------------------------------------------
+
+// Compares the copies with those of before, whose numbers `index` tells.
+fn (e: mut StyleEngine)->tell_copies(before: List<Copy>, index: Map<u64, u32>) {
+    // The number that each had.
+    var was = List<u32>.from([0])
+    var met: List<bool> = List<bool>.filled(before.len(), false)
+    var kinds = Map<dom::NodeId, ChangeKind>.new()
+    for i in 1..<e.copies.all.len() {
+        let it: Copy = e.copies.all[i]
+        let around: u32 = was[usize(it.within)]
+        let old: u32
+        if it.within != 0 && around == 0 {
+            old = 0
+        } else {
+            old = index.get(pair_key(around, it.user)) ?? 0
+        }
+        was->push(old)
+        met[usize(old)] = true
+        let from: Copy = before[usize(old)]
+        var kind: ChangeKind = ChangeKind.Paint
+        if old == 0 || from.target != it.target {
+            kind = ChangeKind.Tree
+        } else {
+            let is_touched: bool = e.copies.all_touched || e.copies.touched.get(it.target) != null
+            if from.cast == it.cast && !is_touched {
+                continue
+            }
+            if is_touched {
+                kind = ChangeKind.Layout
+            }
+            let seen: ?ChangeKind = e->kind_between_casts(from.cast, it.cast)
+            if seen != null {
+                kind = kind.or(seen)
+            } else if !is_touched {
+                continue
+            }
+        }
+        kinds->put(it.first, kind.or(kinds.get(it.first) ?? ChangeKind.Paint))
+    }
+    for i in 1..<before.len() {
+        if !met[i] {
+            kinds->put(before[i].first, ChangeKind.Tree)
+        }
+    }
+    for one in kinds.entries() {
+        let style: StyleId = e.style_id(one.key)
+        if style == 0 {
+            continue
+        }
+        var kind: ChangeKind = one.value
+        if kind == ChangeKind.Paint && !e.tells_paint {
+            kind = ChangeKind.Layout
+        }
+        e.changes->push(
+            StyleChange{
+                node: one.key,
+                pseudo: PseudoElement.None,
+                before: style,
+                after: style,
+                kind: kind,
+            },
+        )
+    }
+}
+
+// Null when all styles are the same.
+fn (e: mut StyleEngine)->kind_between_casts(a: u32, b: u32) ?ChangeKind {
+    if a == b {
+        return null
+    }
+    var kind: ?ChangeKind = null
+    var pairs = List<u64>.new()
+    let before: Cast = e.copies.casts[usize(a)]
+    let after: Cast = e.copies.casts[usize(b)]
+    var kept: usize = 0
+    for one in after.styles.entries() {
+        let old: StyleId = before.styles.get(one.key) ?? 0
+        if old != 0 {
+            kept += 1
+        }
+        if old != one.value {
+            pairs->push(pair_key(old, one.value))
+        }
+    }
+    if kept != before.styles.len() {
+        return ChangeKind.Tree
+    }
+    for pair in pairs {
+        let one: ChangeKind = e->kind_between(u32(pair >> 32), u32(pair & 0xFFFF_FFFF))
+        kind = one.or(kind ?? ChangeKind.Paint)
+    }
+    return kind
+}

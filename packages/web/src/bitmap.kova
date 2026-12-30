@@ -1,0 +1,601 @@
+import gfx
+import gfx::raster
+import jsvm
+import std::math
+
+// `ImageData` and `ImageBitmap`, and `createImageBitmap`.
+
+// ---- ImageData ----------------------------------------------------------------------------------------------------------
+
+pub struct ImageDataState {
+    pub width: u32,
+    pub height: u32,
+    // Four `Float16Array` numbers for each px instead of bytes.
+    pub float: bool,
+    // `colorSpace`, an atom.
+    pub space: u32,
+    // The array.
+    pub data: jsvm::Value,
+}
+
+pub fn (p: mut Page)->wrap_image_data(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    let fresh: bool = !p.graphics.image_data.seen(handle)
+    let object: jsvm::Value = p.graphics.image_data->wrap(mut vm, p.realm, handle)
+    if fresh {
+        // The array is a property of the object itself, too.
+        let name: jsvm::Key = jsvm::Key.atom(vm->atom("data"))
+        vm->define(object, name, p.graphics.image_data.at(handle).data, jsvm::ENUMERABLE)
+    }
+    return object
+}
+
+pub fn (p: mut Page)->free_image_data(handle: u32) {
+    p.graphics.image_data->remove(handle)
+}
+
+// What `ImageDataSettings` say.
+struct PixelSettings {
+    space: u32,
+    float: bool,
+}
+
+fn (p: mut Page)->read_pixel_settings(
+    vm: mut jsvm::Vm,
+    value: jsvm::Value,
+    where: u32,
+) PixelSettings!jsvm::Thrown {
+    try p->check_dictionary(mut vm, value, "ImageDataSettings", where)
+    var out = PixelSettings{ space: p.dom.atoms->intern("srgb"), float: false }
+    let space: jsvm::Value = try p->dictionary_member(mut vm, value, "colorSpace")
+    if !space.is_undefined() {
+        let text: String = try p->value_enum(
+            mut vm,
+            space,
+            "PredefinedColorSpace",
+            "|srgb|display-p3|srgb-linear|display-p3-linear|",
+            in_field(where, "ImageDataSettings", "colorSpace"),
+        )
+        out.space = p.dom.atoms->intern(text)
+    }
+    let format: jsvm::Value = try p->dictionary_member(mut vm, value, "pixelFormat")
+    if !format.is_undefined() {
+        let text: String = try p->value_enum(
+            mut vm,
+            format,
+            "ImageDataPixelFormat",
+            "|rgba-unorm8|rgba-float16|",
+            in_field(where, "ImageDataSettings", "pixelFormat"),
+        )
+        out.float = text == "rgba-float16"
+    }
+    return out
+}
+
+// The most bytes an `ArrayBuffer` of Chromium has.
+const MOST_BYTES: u64 = 0x7FE0_0000
+
+fn (p: mut Page)->add_image_data(
+    vm: mut jsvm::Vm,
+    width: u32,
+    height: u32,
+    settings: PixelSettings,
+    bytes: own List<u8>,
+) u32 {
+    let count: u32 = width * height * 4
+    let buffer: jsvm::Value = vm->array_buffer(own bytes)
+    let kind: jsvm::Elements
+    if settings.float {
+        kind = jsvm::Elements.Float16
+    } else {
+        kind = jsvm::Elements.Uint8Clamped
+    }
+    let data: jsvm::Value = vm->typed_array(kind, buffer, 0, count)
+    return p.graphics.image_data->add(
+        CLASS_IMAGE_DATA,
+        ImageDataState{
+            width: width,
+            height: height,
+            float: settings.float,
+            space: settings.space,
+            data: data,
+        },
+    )
+}
+
+// Transparent px, or the error that there is no room for them.
+fn (p: mut Page)->add_blank_image_data(
+    vm: mut jsvm::Vm,
+    width: u32,
+    height: u32,
+    settings: PixelSettings,
+    where: u32,
+    ending: String,
+) u32!jsvm::Thrown {
+    let one: u64
+    if settings.float {
+        one = 8
+    } else {
+        one = 4
+    }
+    let size: u64 = u64(width) * u64(height)
+    if size > MOST_BYTES / one {
+        return vm->throw_range("${place_text(where)}: Out of memory at ImageData creation${ending}")
+    }
+    let bytes: List<u8> = List<u8>.filled(usize(size * one), 0)
+    return p->add_image_data(mut vm, width, height, settings, own bytes)
+}
+
+fn (p: mut Page)->fail_size(vm: mut jsvm::Vm, side: String, where: u32) jsvm::Thrown {
+    return p->fail(mut vm, where, "IndexSizeError", "The source ${side} is zero or not a number.")
+}
+
+// `new ImageData(width, height, settings)` and `new ImageData(array, width, height, settings)`.
+pub fn (p: mut Page)->new_image_data(
+    vm: mut jsvm::Vm,
+    args: jsvm::Args,
+    where: u32,
+) u32!jsvm::Thrown {
+    let first: jsvm::Value = vm.arg(args, 0)
+    let kind: ?jsvm::Elements = vm.typed_array_kind(first)
+    if kind == jsvm::Elements.Uint8Clamped || kind == jsvm::Elements.Float16 {
+        return try p->image_data_over(mut vm, args, where)
+    }
+    let width: u32 = try p->value_u32(mut vm, first)
+    let height: u32 = try p->value_u32(mut vm, vm.arg(args, 1))
+    let settings: PixelSettings = try p->read_pixel_settings(mut vm, vm.arg(args, 2), where)
+    if width == 0 {
+        return p->fail_size(mut vm, "width", where)
+    }
+    if height == 0 {
+        return p->fail_size(mut vm, "height", where)
+    }
+    if u64(width) * u64(height) > MOST_BYTES / 4 {
+        return p->fail(
+            mut vm,
+            where,
+            "IndexSizeError",
+            "The requested image size exceeds the supported range.",
+        )
+    }
+    return try p->add_blank_image_data(mut vm, width, height, settings, where, ".")
+}
+
+fn (p: mut Page)->image_data_over(vm: mut jsvm::Vm, args: jsvm::Args, where: u32) u32!jsvm::Thrown {
+    let data: jsvm::Value = vm.arg(args, 0)
+    let float: bool = vm.typed_array_kind(data) == jsvm::Elements.Float16
+    let width: u32 = try p->value_u32(mut vm, vm.arg(args, 1))
+    let given: bool = !vm.arg(args, 2).is_undefined()
+    let height: u32
+    if given {
+        height = try p->value_u32(mut vm, vm.arg(args, 2))
+    } else {
+        height = 0
+    }
+    let settings: PixelSettings = try p->read_pixel_settings(mut vm, vm.arg(args, 3), where)
+    if float && !settings.float {
+        return p->fail(
+            mut vm,
+            where,
+            "InvalidStateError",
+            "Float16Array must use rgba-float16 pixelFormat.",
+        )
+    }
+    if !float && settings.float {
+        return p->fail(
+            mut vm,
+            where,
+            "InvalidStateError",
+            "Uint8ClampedArray must use rgba-unorm8 pixelFormat.",
+        )
+    }
+    let length: u32 = vm.view_length(data)
+    if length == 0 {
+        return p->fail(mut vm, where, "InvalidStateError", "The input data has zero elements.")
+    }
+    if length % 4 != 0 {
+        return p->fail(
+            mut vm,
+            where,
+            "InvalidStateError",
+            "The input data length is not a multiple of 4.",
+        )
+    }
+    if width == 0 {
+        return p->fail_size(mut vm, "width", where)
+    }
+    if (length / 4) % width != 0 {
+        return p->fail(
+            mut vm,
+            where,
+            "IndexSizeError",
+            "The input data length is not a multiple of (4 * width).",
+        )
+    }
+    let rows: u32 = length / 4 / width
+    if given && height != rows {
+        if height == 0 {
+            return p->fail_size(mut vm, "height", where)
+        }
+        return p->fail(
+            mut vm,
+            where,
+            "IndexSizeError",
+            "The input data length is not equal to (4 * width * height).",
+        )
+    }
+    return p.graphics.image_data->add(
+        CLASS_IMAGE_DATA,
+        ImageDataState{
+            width: width,
+            height: rows,
+            float: float,
+            space: settings.space,
+            data: data,
+        },
+    )
+}
+
+pub fn (p: Page).image_data_pixel_format(this: u32) String {
+    if p.graphics.image_data.at(this).float {
+        return "rgba-float16"
+    }
+    return "rgba-unorm8"
+}
+
+pub fn (p: Page).image_data_color_space(this: u32) String {
+    return p.dom.atoms.text(p.graphics.image_data.at(this).space).clone()
+}
+
+// Half precision.
+fn half_to_float(bits: u32) f32 {
+    let sign: f32
+    if (bits & 0x8000) != 0 {
+        sign = -1.0
+    } else {
+        sign = 1.0
+    }
+    let exponent: u32 = (bits >> 10) & 31
+    let part = f32(bits & 1023) / 1024.0
+    if exponent == 0 {
+        return sign * part / 16384.0
+    }
+    if exponent == 31 {
+        return sign * 65504.0
+    }
+    return sign * f32.from_bits(((exponent + 112) << 23) | ((bits & 1023) << 13))
+}
+
+// The px of an `ImageData`, not premultiplied, red in the lowest byte; null when its array was
+// given away.
+pub fn (p: Page).pixels_of_image_data(vm: jsvm::Vm, this: u32) ?List<u32> {
+    let state: ImageDataState = p.graphics.image_data.at(this)
+    let bytes: ?[]u8 = vm.bytes_of(state.data)
+    let count: usize = usize(state.width) * usize(state.height)
+    var out = List<u32>.new()
+    out->reserve(count)
+    if bytes == null {
+        return null
+    }
+    if !state.float {
+        if bytes.len() < count * 4 {
+            return null
+        }
+        for i in 0..<count {
+            out->push(u32.from_little_endian(bytes[(i * 4)..<(i * 4 + 4)]))
+        }
+        return out
+    }
+    if bytes.len() < count * 8 {
+        return null
+    }
+    for i in 0..<count {
+        var px: u32 = 0
+        for k in 0..<4 {
+            let at: usize = i * 8 + k * 2
+            let value: f32 = half_to_float(u32(bytes[at]) | (u32(bytes[at + 1]) << 8))
+            let byte = u32(math::clamp(value, 0.0, 1.0) * 255.0 + 0.5)
+            px |= byte << u32(k * 8)
+        }
+        out->push(px)
+    }
+    return out
+}
+
+// ---- ImageBitmap ---------------------------------------------------------------------------------------------------------
+
+pub struct BitmapState {
+    // In `pictures`, 0 once it is closed or given away.
+    pub picture: u32,
+}
+
+pub fn (p: mut Page)->wrap_image_bitmap(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.graphics.bitmaps->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_image_bitmap(handle: u32) {
+    p->image_bitmap_close(handle)
+    p.graphics.bitmaps->remove(handle)
+}
+
+// An `ImageBitmap` over a picture that the caller holds, and hands over.
+pub fn (p: mut Page)->add_bitmap(picture: u32) u32 {
+    return p.graphics.bitmaps->add(CLASS_IMAGE_BITMAP, BitmapState{ picture: picture })
+}
+
+pub fn (p: Page).image_bitmap_width(this: u32) u32 {
+    let picture: u32 = p.graphics.bitmaps.at(this).picture
+    if picture == 0 {
+        return 0
+    }
+    return p.graphics.canvas.pictures.at(picture).width
+}
+
+pub fn (p: Page).image_bitmap_height(this: u32) u32 {
+    let picture: u32 = p.graphics.bitmaps.at(this).picture
+    if picture == 0 {
+        return 0
+    }
+    return p.graphics.canvas.pictures.at(picture).height
+}
+
+pub fn (p: mut Page)->image_bitmap_close(this: u32) {
+    let picture: u32 = p->take_bitmap(this)
+    if picture != 0 {
+        p->drop_picture(picture)
+    }
+}
+
+// The picture of a bitmap, which is empty from now on.
+pub fn (p: mut Page)->take_bitmap(this: u32) u32 {
+    let picture: u32 = p.graphics.bitmaps.at(this).picture
+    p.graphics.bitmaps->at(this).picture = 0
+    return picture
+}
+
+// ---- createImageBitmap -----------------------------------------------------------------------------------------------------
+
+pub struct BitmapOptions {
+    // Cut out of the source; no width for all of it.
+    pub x: i32 = 0,
+    pub y: i32 = 0,
+    pub width: i32 = 0,
+    pub height: i32 = 0,
+    pub flip: bool = false,
+    // 0 when they weren't given.
+    pub to_width: u32 = 0,
+    pub to_height: u32 = 0,
+    pub quality: u8 = 1,
+}
+
+const BITMAP_SOURCES: String = "(Blob or HTMLCanvasElement or HTMLImageElement or HTMLVideoElement or ImageBitmap or ImageData or OffscreenCanvas or SVGImageElement or VideoFrame)"
+
+fn (p: mut Page)->read_bitmap_options(
+    vm: mut jsvm::Vm,
+    value: jsvm::Value,
+    where: u32,
+    out: mut BitmapOptions,
+) !jsvm::Thrown {
+    try p->check_dictionary(mut vm, value, "ImageBitmapOptions", where)
+    let space: jsvm::Value = try p->dictionary_member(mut vm, value, "colorSpaceConversion")
+    if !space.is_undefined() {
+        let place: u32 = in_field(where, "ImageBitmapOptions", "colorSpaceConversion")
+        try p->value_enum(mut vm, space, "ColorSpaceConversion", "|none|default|", place)
+    }
+    let turned: jsvm::Value = try p->dictionary_member(mut vm, value, "imageOrientation")
+    if !turned.is_undefined() {
+        let place: u32 = in_field(where, "ImageBitmapOptions", "imageOrientation")
+        let options: String = "|none|flipY|from-image|"
+        let text: String = try p->value_enum(mut vm, turned, "ImageOrientation", options, place)
+        out.flip = text == "flipY"
+    }
+    let alpha: jsvm::Value = try p->dictionary_member(mut vm, value, "premultiplyAlpha")
+    if !alpha.is_undefined() {
+        let place: u32 = in_field(where, "ImageBitmapOptions", "premultiplyAlpha")
+        let options: String = "|none|premultiply|default|"
+        try p->value_enum(mut vm, alpha, "PremultiplyAlpha", options, place)
+    }
+    let height: jsvm::Value = try p->dictionary_member(mut vm, value, "resizeHeight")
+    if !height.is_undefined() {
+        out.to_height = try p->value_enforced_u32(
+            mut vm,
+            height,
+            in_field(where, "ImageBitmapOptions", "resizeHeight"),
+        )
+        if out.to_height == 0 {
+            return p->fail_no_bitmap(mut vm, where)
+        }
+    }
+    let quality: jsvm::Value = try p->dictionary_member(mut vm, value, "resizeQuality")
+    if !quality.is_undefined() {
+        let place: u32 = in_field(where, "ImageBitmapOptions", "resizeQuality")
+        let options: String = "|pixelated|low|medium|high|"
+        match try p->value_enum(mut vm, quality, "ResizeQuality", options, place) {
+            "pixelated" => out.quality = 0
+            "medium" => out.quality = 2
+            "high" => out.quality = 3
+            _ => {}
+        }
+    }
+    let width: jsvm::Value = try p->dictionary_member(mut vm, value, "resizeWidth")
+    if !width.is_undefined() {
+        out.to_width = try p->value_enforced_u32(
+            mut vm,
+            width,
+            in_field(where, "ImageBitmapOptions", "resizeWidth"),
+        )
+        if out.to_width == 0 {
+            return p->fail_no_bitmap(mut vm, where)
+        }
+    }
+}
+
+fn (p: mut Page)->fail_no_bitmap(vm: mut jsvm::Vm, where: u32) jsvm::Thrown {
+    return p->fail(mut vm, where, "InvalidStateError", "The ImageBitmap could not be allocated.")
+}
+
+pub fn (p: mut Page)->window_or_worker_global_scope_create_image_bitmap(
+    vm: mut jsvm::Vm,
+    args: jsvm::Args,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    let image: jsvm::Value = vm.arg(args, 0)
+    let blob: u32 = p.blob_of(vm, image)
+    let data: u32 = p.handle_of(vm, image, CLASS_IMAGE_DATA, CLASS_IMAGE_DATA)
+    let source: ImageSource = Page.image_source_of(vm, image)
+    if blob == 0 && data == 0 && source.handle == 0 {
+        return p->fail_type(mut vm, where, "The provided value is not of type '${BITMAP_SOURCES}'.")
+    }
+    var options = BitmapOptions{ .. }
+    if args.count >= 5 {
+        options.x = try p->value_enforced_i32(mut vm, vm.arg(args, 1), where)
+        options.y = try p->value_enforced_i32(mut vm, vm.arg(args, 2), where)
+        options.width = try p->value_enforced_i32(mut vm, vm.arg(args, 3), where)
+        options.height = try p->value_enforced_i32(mut vm, vm.arg(args, 4), where)
+        try p->read_bitmap_options(mut vm, vm.arg(args, 5), where, mut options)
+        if options.width == 0 || options.height == 0 {
+            let side: String
+            if options.width == 0 {
+                side = "width"
+            } else {
+                side = "height"
+            }
+            return vm->throw_range("${place_text(where)}: The crop rect ${side} is 0.")
+        }
+    } else if args.count > 2 {
+        return vm->throw_type("${place_text(where)}: Overload resolution failed.")
+    } else {
+        try p->read_bitmap_options(mut vm, vm.arg(args, 1), where, mut options)
+    }
+    if blob != 0 {
+        // Its header is read later, as if it came from elsewhere.
+        let file: u32 = p->add_image_file(p.data.blobs.at(blob).bytes.clone())
+        let promise: jsvm::Value = vm->promise()
+        p.graphics.bitmap_jobs->push(BitmapJob{ file: file, options: options })
+        p->post(STEP_BITMAP, u32(p.graphics.bitmap_jobs.len() - 1), 0, promise)
+        return promise
+    }
+    let source_picture: u32
+    if data != 0 {
+        let pixels: ?List<u32> = p.pixels_of_image_data(vm, data)
+        let state: ImageDataState = p.graphics.image_data.at(data)
+        if pixels == null {
+            return p->fail(mut vm, where, "InvalidStateError", "The source data has been detached.")
+        }
+        source_picture = p->add_picture(
+            state.width,
+            state.height,
+            false,
+            PictureSource.Pixels{
+                surface: surface_of_plain(state.width, state.height, own pixels),
+            },
+        )
+    } else {
+        source_picture = try p->picture_for_bitmap(mut vm, source, options, where)
+    }
+    let picture: u32 = p->shaped_picture(source_picture, options)
+    let promise: jsvm::Value = vm->promise()
+    let bitmap: jsvm::Value = p->wrap_image_bitmap(mut vm, p->add_bitmap(picture))
+    try vm->resolve(mut p, promise, bitmap)
+    return promise
+}
+
+// A blob that becomes a bitmap in a task of its own.
+pub struct BitmapJob {
+    pub file: u32,
+    pub options: BitmapOptions,
+}
+
+fn (p: mut Page)->finish_bitmap(vm: mut jsvm::Vm, job: BitmapJob, promise: jsvm::Value) {
+    let width: u32 = p.graphics.images.files.at(job.file).width
+    if width == 0 || p.graphics.images.files.at(job.file).svg {
+        p->drop_file(job.file)
+        let reason: jsvm::Value = p->dom_exception(
+            mut vm,
+            "InvalidStateError",
+            "The source image could not be decoded.",
+        )
+        let done: !jsvm::Thrown = vm->reject(mut p, promise, reason)
+        if done.error != null {
+            p->report_thrown(mut vm, done.error)
+        }
+        return
+    }
+    var picture: u32 = p->picture_of_file(job.file)
+    p->drop_file(job.file)
+    picture = p->shaped_picture(picture, job.options)
+    let bitmap: jsvm::Value = p->wrap_image_bitmap(mut vm, p->add_bitmap(picture))
+    let done: !jsvm::Thrown = vm->resolve(mut p, promise, bitmap)
+    if done.error != null {
+        p->report_thrown(mut vm, done.error)
+    }
+}
+
+// A picture cut, flipped and resized. Takes one of the uses of `picture`.
+fn (p: mut Page)->shaped_picture(picture: u32, options: BitmapOptions) u32 {
+    let of: Picture2D = p.graphics.canvas.pictures.at(picture)
+    let tainted: bool = of.tainted
+    var from = raster::Rect{ left: 0.0, top: 0.0, right: f32(of.width), bottom: f32(of.height) }
+    if options.width != 0 {
+        let x = f32(math::min(i64(options.x), i64(options.x) + i64(options.width)))
+        let y = f32(math::min(i64(options.y), i64(options.y) + i64(options.height)))
+        from = raster::Rect{
+            left: x,
+            top: y,
+            right: x + f32(math::abs(i64(options.width))),
+            bottom: y + f32(math::abs(i64(options.height))),
+        }
+    }
+    let width: f32 = from.right - from.left
+    let height: f32 = from.bottom - from.top
+    var to_width: u32 = options.to_width
+    var to_height: u32 = options.to_height
+    // The side that wasn't given follows the other.
+    if to_width == 0 && to_height == 0 {
+        to_width = u32(width)
+        to_height = u32(height)
+    } else if to_width == 0 {
+        to_width = u32(math::ceil(width * f32(to_height) / height))
+    } else if to_height == 0 {
+        to_height = u32(math::ceil(height * f32(to_width) / width))
+    }
+    let same: bool = to_width == u32(width) && to_height == u32(height)
+    if options.width == 0 && !options.flip && same {
+        return picture
+    }
+    return p->add_picture(
+        to_width,
+        to_height,
+        tainted,
+        PictureSource.Cut{
+            picture: picture,
+            from: from,
+            flip: options.flip,
+            quality: options.quality,
+        },
+    )
+}
+
+// Px that aren't premultiplied, as a surface.
+pub fn surface_of_plain(width: u32, height: u32, pixels: own List<u32>) gfx::Surface {
+    var out: List<u32> = own pixels
+    for px in mut out {
+        px.* = premultiply(px)
+    }
+    return gfx::Surface{ width: width, height: height, pixels: own out }
+}
+
+fn premultiply(px: u32) u32 {
+    let a: u32 = px >> 24
+    if a == 255 {
+        return px
+    }
+    let r: u32 = scale_byte(px & 0xFF, a)
+    let g: u32 = scale_byte((px >> 8) & 0xFF, a)
+    let b: u32 = scale_byte((px >> 16) & 0xFF, a)
+    return gfx::pack(r, g, b, a)
+}
+
+fn scale_byte(x: u32, a: u32) u32 {
+    let product: u32 = x * a + 128
+    return (product + (product >> 8)) >> 8
+}

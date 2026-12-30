@@ -1,0 +1,58 @@
+import jsvm
+import std::testing
+
+test "blobs of texts, bytes and blobs" {
+    var s = Stage.at("http://localhost:5200/")
+    let word: jsvm::Value = s->text("a\r\nb\rc\n")
+    let buffer: jsvm::Value = s.tab.vm->array_buffer(List<u8>.from([0x31, 0x32, 0x33]))
+    let view: jsvm::Value = s.tab.vm->typed_array(jsvm::Elements.Uint8, buffer, 1, 1)
+    let first_parts: jsvm::Value = s.tab.vm->array([word])
+    let native: jsvm::Value = s->text("native")
+    let kind: jsvm::Value = s->text("Text/PLAIN")
+    let options: jsvm::Value = s->object(["type", "endings"], [kind, native])
+    let first: jsvm::Value = s->make("Blob", [first_parts, options])
+    testing::expect(s->shown(first, "type") == "text/plain")
+    testing::expect(s->shown(first, "size") == "6")
+    let parts: jsvm::Value = s.tab.vm->array([first, view, buffer, jsvm::Value.int(4)])
+    let blob: jsvm::Value = s->make("Blob", [parts])
+    testing::expect(s->shown(blob, "type") == "")
+    let promise: jsvm::Value = s->call(blob, "text", [])
+    let text: jsvm::Value = s->awaited(promise)
+    testing::expect(s->show(text) == "a\nb\nc\n21234")
+    let slice: jsvm::Value = s->call(
+        blob,
+        "slice",
+        [jsvm::Value.int(-4), jsvm::Value.int(-1), kind],
+    )
+    let sliced: jsvm::Value = s->awaited(s->call(slice, "text", []))
+    testing::expect(s->show(sliced) == "123")
+    testing::expect(s->shown(slice, "type") == "text/plain")
+    let bytes: jsvm::Value = s->awaited(s->call(slice, "arrayBuffer", []))
+    testing::expect(s.bytes(bytes) == [0x31, 0x32, 0x33])
+    let none: jsvm::Value = s->object([], [])
+    testing::expect(
+        s->show(s->make("Blob", [none]))
+        == "Failed to construct 'Blob': The object must have a callable @@iterator property.",
+    )
+    let wrong: jsvm::Value = s->object(["endings"], [jsvm::Value.int(1)])
+    let empty: jsvm::Value = s.tab.vm->array([])
+    testing::expect(
+        s->show(s->make("Blob", [empty, wrong]))
+        == "Failed to construct 'Blob': Failed to read the 'endings' property from 'BlobPropertyBag': The provided value '1' is not a valid enum value of type EndingType.",
+    )
+}
+
+test "files keep their names, also when cloned" {
+    var s = Stage.at("http://localhost:5200/")
+    let word: jsvm::Value = s->text("x")
+    let parts: jsvm::Value = s.tab.vm->array([word])
+    let name: jsvm::Value = s->text("a/b.txt")
+    let options: jsvm::Value = s->object(["lastModified"], [jsvm::Value.number(12.7)])
+    let file: jsvm::Value = s->make("File", [parts, name, options])
+    testing::expect(s->shown(file, "name") == "a/b.txt")
+    testing::expect(s->shown(file, "lastModified") == "12")
+    testing::expect(s->shown(file, "webkitRelativePath") == "")
+    let copy: jsvm::Value = s->run("structuredClone", [file])
+    testing::expect(copy != file && s->shown(copy, "name") == "a/b.txt")
+    testing::expect(s->shown(copy, "size") == "1")
+}

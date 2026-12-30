@@ -1,0 +1,22 @@
+begin	length 0 | one 0 null | one | null | 
+first goes to two	length 1 | two 1 null | one | null | 
+second goes to two by src	length 2 | two 2 null | two | null | 
+second goes to a fragment	length 3 | two 3 null | two#a | null | pop two null; hash two #a
+top pushes	length 4 | two 4 null | two#a | {\"n\":1} | 
+first pushes	length 5 | two 5 {\"n\":2} | two#a | {\"n\":1} | 
+back 1	length 5 | two 5 null | two#a | {\"n\":1} | pop two null
+back 2	length 5 | two 5 null | two#a | null | pop top null
+back 3 asked in a frame	length 5 | two 5 null | two | null | pop two null; hash two 
+back by two	length 5 | one 5 null | one | null | 
+forward	length 5 | two 5 null | one | null | 
+forward by four	length 5 | two 5 {\"n\":2} | two#a | {\"n\":1} | pop top {\"n\":1}; pop two {\"n\":2}
+forward at the end	length 5 | two 5 {\"n\":2} | two#a | {\"n\":1} | 
+back by three	length 5 | two 5 null | two | null | pop top null; pop two null; pop two null; hash two 
+first is replaced	length 5 | three 5 null | two | null | 
+forward after it	length 5 | two 5 null | two#a | null | pop two null; hash two #a
+first pushes in the middle	length 4 | one 4 null | two#a | null | 
+nothing is ahead	length 4 | one 4 null | two#a | null | 
+first is removed	length 4 | gone | two#a | null | 
+back over what is gone	length 4 | gone | two#a | null | 
+back once more	length 4 | gone | two | null | pop two null; hash two 
+second is removed	length 4 | gone | gone | null | 

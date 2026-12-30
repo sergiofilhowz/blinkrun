@@ -1,0 +1,56 @@
+mask data	url(\"P1\") | url(\"P1\") | url(\"P2\") | none
+mask gradient	linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255)) | linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255)) | url(\"P1\") | none
+mask none	none | none | url(\"P1\") | none
+mask two	url(\"P1\"), url(\"P1\") | url(\"P1\"), url(\"P1\") | url(\"P2\"), url(\"P2\") | none
+maskImage data	url(\"P1\") | url(\"P1\") | url(\"P2\") | none
+maskImage gradient	linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255)) | linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255)) | url(\"P1\") | none
+maskImage none	none | none | url(\"P1\") | none
+maskImage two	url(\"P1\"), url(\"P1\") | url(\"P1\"), url(\"P1\") | url(\"P2\"), url(\"P2\") | none
+webkitMaskImage data	none | none | none | none
+webkitMaskImage gradient	none | none | none | none
+webkitMaskImage none	none | none | none | none
+webkitMaskImage two	none | none | none | none
+backgroundImage data	url(\"P1\") | cross-fade(url(\"P1\") 70%, url(\"P2\")) | cross-fade(url(\"P1\") 40%, url(\"P2\")) | none
+backgroundImage gradient	linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255)) | linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255)) | url(\"P1\") | none
+backgroundImage none	none | none | url(\"P1\") | none
+backgroundImage two	url(\"P1\"), url(\"P1\") | cross-fade(url(\"P1\") 70%, url(\"P2\")), cross-fade(url(\"P1\") 70%, url(\"P2\")) | cross-fade(url(\"P1\") 40%, url(\"P2\")), cross-fade(url(\"P1\") 40%, url(\"P2\")) | none
+background data	rgba(0, 0, 0, 0) url(\"P1\") repeat scroll 0% 0% / auto padding-box border-box | rgba(0, 0, 0, 0) cross-fade(url(\"P1\") 70%, url(\"P2\")) repeat scroll 0% 0% / auto padding-box border-box | rgba(0, 0, 0, 0) cross-fade(url(\"P1\") 40%, url(\"P2\")) repeat scroll 0% 0% / auto padding-box border-box | rgba(0, 0, 0, 0) none repeat scroll 0% 0% / auto padding-box border-box
+background gradient	rgba(0, 0, 0, 0) linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255)) repeat scroll 0% 0% / auto padding-box border-box | rgba(0, 0, 0, 0) linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255)) repeat scroll 0% 0% / auto padding-box border-box | rgba(0, 0, 0, 0) url(\"P1\") repeat scroll 0% 0% / auto padding-box border-box | rgba(0, 0, 0, 0) none repeat scroll 0% 0% / auto padding-box border-box
+background none	rgba(0, 0, 0, 0) none repeat scroll 0% 0% / auto padding-box border-box | rgba(0, 0, 0, 0) none repeat scroll 0% 0% / auto padding-box border-box | rgba(0, 0, 0, 0) url(\"P1\") repeat scroll 0% 0% / auto padding-box border-box | rgba(0, 0, 0, 0) none repeat scroll 0% 0% / auto padding-box border-box
+background two	url(\"P1\") repeat scroll 0% 0% / auto padding-box border-box, rgba(0, 0, 0, 0) url(\"P1\") repeat scroll 0% 0% / auto padding-box border-box | cross-fade(url(\"P1\") 70%, url(\"P2\")) repeat scroll 0% 0% / auto padding-box border-box, rgba(0, 0, 0, 0) cross-fade(url(\"P1\") 70%, url(\"P2\")) repeat scroll 0% 0% / auto padding-box border-box | cross-fade(url(\"P1\") 40%, url(\"P2\")) repeat scroll 0% 0% / auto padding-box border-box, rgba(0, 0, 0, 0) cross-fade(url(\"P1\") 40%, url(\"P2\")) repeat scroll 0% 0% / auto padding-box border-box | rgba(0, 0, 0, 0) none repeat scroll 0% 0% / auto padding-box border-box
+borderImageSource data	url(\"P1\") | cross-fade(url(\"P1\") 70%, url(\"P2\")) | cross-fade(url(\"P1\") 40%, url(\"P2\")) | none
+borderImageSource gradient	linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255)) | cross-fade(linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255)) 70%, url(\"P1\")) | cross-fade(linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255)) 40%, url(\"P1\")) | none
+borderImageSource none	none | none | url(\"P1\") | none
+borderImageSource two	none | none | none | none
+listStyleImage data	url(\"P1\") | cross-fade(url(\"P1\") 70%, url(\"P2\")) | cross-fade(url(\"P1\") 40%, url(\"P2\")) | none
+listStyleImage gradient	linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255)) | cross-fade(linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255)) 70%, url(\"P1\")) | cross-fade(linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255)) 40%, url(\"P1\")) | none
+listStyleImage none	none | none | url(\"P1\") | none
+listStyleImage two	none | none | none | none
+webkitMaskBoxImageSource data	none | none | none | none
+webkitMaskBoxImageSource gradient	none | none | none | none
+webkitMaskBoxImageSource none	none | none | none | none
+webkitMaskBoxImageSource two	none | none | none | none
+borderImage data	url(\"P1\") 100% / 1 / 0 stretch | cross-fade(url(\"P1\") 70%, url(\"P2\")) 100% / 1 / 0 stretch | cross-fade(url(\"P1\") 40%, url(\"P2\")) 100% / 1 / 0 stretch | none
+borderImage gradient	linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255)) 100% / 1 / 0 stretch | cross-fade(linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255)) 70%, url(\"P1\")) 100% / 1 / 0 stretch | cross-fade(linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255)) 40%, url(\"P1\")) 100% / 1 / 0 stretch | none
+borderImage none	none | none | url(\"P1\") 100% / 1 / 0 stretch | none
+borderImage two	none | none | none | none
+listStyle data	outside url(\"P1\") disc | outside cross-fade(url(\"P1\") 70%, url(\"P2\")) disc | outside cross-fade(url(\"P1\") 40%, url(\"P2\")) disc | outside none disc
+listStyle gradient	outside linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255)) disc | outside cross-fade(linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255)) 70%, url(\"P1\")) disc | outside cross-fade(linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255)) 40%, url(\"P1\")) disc | outside none disc
+listStyle none	outside none none | outside none none | outside url(\"P1\") disc | outside none disc
+listStyle two	outside none disc | outside none disc | outside none disc | outside none disc
+webkitMaskBoxImage data	none | none | none | none
+webkitMaskBoxImage gradient	none | none | none | none
+webkitMaskBoxImage none	none | none | none | none
+webkitMaskBoxImage two	none | none | none | none
+content data	url(\"P1\") | url(\"P1\") | url(\"P2\") | normal
+content gradient	linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255)) | linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255)) | url(\"P1\") | normal
+content none	normal | normal | url(\"P1\") | normal
+content two	normal | normal | normal | normal
+shapeOutside data	url(\"P1\") | url(\"P1\") | url(\"P2\") | none
+shapeOutside gradient	linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255)) | linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255)) | url(\"P1\") | none
+shapeOutside none	none | none | url(\"P1\") | none
+shapeOutside two	none | none | none | none
+cursor data	auto | auto | auto | auto
+cursor gradient	auto | auto | auto | auto
+cursor none	none | none | auto | auto
+cursor two	auto | auto | auto | auto

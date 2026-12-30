@@ -1,0 +1,353 @@
+import jsvm
+import keys::hash
+import play::coding
+import play::os
+import play::library
+
+// Modules, scripts and what the realm asks of its engine.
+
+pub struct Modules {
+    by_url: Map<String, u32>,
+    // Where compiled files are kept, "" for nowhere.
+    cache: String,
+    // Tells this build of the program from others, whose code may differ.
+    stamp: String,
+    // `BLINKRUN_DEBUG`: stacks show the library too.
+    shows_library: bool,
+}
+
+fn Modules.new() Modules {
+    return Modules{ by_url: Map<String, u32>.new(), cache: "", stamp: "", shows_library: false }
+}
+
+const OURS: String = "blinkrun:"
+
+// The URL of a library module from one of its importers: `blinkrun:node/fs.ts` and `./errors.ts`.
+fn library_url(specifier: String, referrer: String) String {
+    if specifier.starts_with(OURS) {
+        return specifier.clone()
+    }
+    var parts = List<String>.new()
+    for part in referrer[OURS.len()..].split("/") {
+        parts->push(part.clone())
+    }
+    if parts->pop() == null {}
+    for part in specifier.split("/") {
+        if part == ".." {
+            if parts->pop() == null {}
+        } else if part != "." {
+            parts->push(part.clone())
+        }
+    }
+    return "${OURS}${parts.join("/")}"
+}
+
+fn is_ours(specifier: String, referrer: String) bool {
+    return specifier.starts_with(OURS) || (referrer.starts_with(OURS) && specifier.starts_with("."))
+}
+
+fn (h: mut Host)->resolve_url(
+    vm: mut jsvm::Vm,
+    specifier: String,
+    referrer: String,
+) String!jsvm::Thrown {
+    if is_ours(specifier, referrer) {
+        return library_url(specifier, referrer)
+    }
+    let f: jsvm::Value = field(mut vm, h.n, "resolveModule")
+    let a: jsvm::Value = vm->string(specifier)
+    let b: jsvm::Value = vm->string(referrer)
+    let url: jsvm::Value = try vm->call(mut h, f, jsvm::UNDEFINED, [a, b])
+    return vm.text(url)
+}
+
+fn (h: mut Host)->load_from(
+    vm: mut jsvm::Vm,
+    specifier: String,
+    referrer: String,
+) u32!jsvm::Thrown {
+    let url: String = try h->resolve_url(mut vm, specifier, referrer)
+    return try h->load_module(mut vm, url)
+}
+
+struct Source {
+    text: String,
+    typescript: bool,
+}
+
+fn (h: mut Host)->source_of(vm: mut jsvm::Vm, url: String) Source!jsvm::Thrown {
+    if url.starts_with(OURS) {
+        let text: ?String = library::file(url[OURS.len()..])
+        if text == null {
+            return vm->throw_error(jsvm::ErrorKind.Error, "Cannot find module '${url}'")
+        }
+        return Source{ text: own text, typescript: true }
+    }
+    let f: jsvm::Value = field(mut vm, h.n, "loadModule")
+    if !vm.is_callable(f) {
+        // A file run on its own, before the library is there.
+        let bytes: List<u8>!os::OsError = os::read_file(url.trim_prefix("file://"))
+        if bytes.error != null {
+            return throw_os(mut vm, bytes.error)
+        }
+        return Source{ text: String.from(bytes.clone()), typescript: true }
+    }
+    let given: jsvm::Value = vm->string(url)
+    let source: jsvm::Value = try vm->call(mut h, f, jsvm::UNDEFINED, [given])
+    return Source{
+        text: text_field(mut vm, source, "source") ?? "",
+        typescript: flag_field(mut vm, source, "typescript"),
+    }
+}
+
+// The module of a URL with all it imports, each loaded once.
+fn (h: mut Host)->load_module(vm: mut jsvm::Vm, url: String) u32!jsvm::Thrown {
+    let known: ?u32 = h.modules.by_url.get(url)
+    if known != null {
+        return known
+    }
+    let source: Source = try h->source_of(mut vm, url)
+    let options = jsvm::Options{
+        kind: jsvm::Kind.Module,
+        typescript: source.typescript,
+        library: url.starts_with(OURS) && !h.modules.shows_library,
+        // The library reads the parameters of its own fixtures as it reads the tests'.
+        shows_source: true,
+        ..
+    }
+    let code: jsvm::Code = try h.compile(mut vm, source.text, url, own options)
+    let m: u32 = vm->add_module(code, url)
+    // Before its imports, which may lead back to it.
+    h.modules.by_url->put(url.clone(), m)
+    let requests: List<String> = vm.module_requests(m)
+    for i in 0..<requests.len() {
+        let target: u32!jsvm::Thrown = h->load_from(mut vm, requests[i], url)
+        if target.error != null {
+            h.modules.by_url->remove(url)
+            return target.error
+        }
+        vm->set_module_target(m, i, target)
+    }
+    return m
+}
+
+// Compiles, or takes what an earlier run compiled.
+fn (h: Host).compile(
+    vm: mut jsvm::Vm,
+    source: String,
+    url: String,
+    options: own jsvm::Options,
+) jsvm::Code!jsvm::Thrown {
+    let kept: String = h.modules.kept_name(source, url, options)
+    if kept != "" {
+        let bytes: List<u8>!os::OsError = os::read_file(kept)
+        if bytes.error == null {
+            let code: ?jsvm::Code = jsvm::Code.from_bytes(bytes)
+            // A file that another program or a disk has mixed up may still hold sound code.
+            if code != null && code.is_module() == (options.kind == jsvm::Kind.Module) {
+                return code
+            }
+        }
+    }
+    let code: jsvm::Code!jsvm::SyntaxError = jsvm::compile(source, url, options)
+    if code.error != null {
+        return throw_syntax(mut vm, code.error, source, url)
+    }
+    if kept != "" {
+        keep_file(kept, code.to_bytes())
+    }
+    return code
+}
+
+// Whole or not at all: other processes read it at the same time.
+fn keep_file(path: String, bytes: []u8) {
+    let slash: usize = path.last_index_of("/") ?? 0
+    let beside: String = "${path}.${os::pid()}"
+    if os::make_directories(path[..<slash]).error != null {
+        return
+    }
+    if os::write_file(beside, bytes, os::open_flags("w") ?? 0, 0o644).error == null {
+        if os::rename(beside, path).error != null {}
+    }
+}
+
+// As Node shows a file that doesn't parse: where, the line, and a mark under it, in front of the
+// stack.
+fn throw_syntax(vm: mut jsvm::Vm, e: jsvm::SyntaxError, source: String, url: String) jsvm::Thrown {
+    let error: jsvm::Value = vm->error(jsvm::ErrorKind.Syntax, e.message)
+    var line_text: String = ""
+    var at: u32 = 1
+    for line in source.lines() {
+        if at == e.line {
+            line_text = line.clone()
+            break
+        }
+        at += 1
+    }
+    var mark: String = ""
+    for _ in 1..<e.column {
+        mark->append(" ")
+    }
+    let place: String = "${url.trim_prefix("file://")}:${e.line}"
+    let stack: jsvm::Value = vm->string(
+        "${place}\n${line_text}\n${mark}^\n\nSyntaxError: ${e.message}",
+    )
+    let key: jsvm::Key = vm->key("stack")
+    vm->define(error, key, stack, jsvm::HIDDEN)
+    put_number(mut vm, error, "line", f64(e.line))
+    put_number(mut vm, error, "column", f64(e.column))
+    return vm->throw_value(error)
+}
+
+// Runs a loaded module and settles `promise` with its namespace.
+fn (h: mut Host)->evaluate_into(vm: mut jsvm::Vm, m: u32, promise: jsvm::Value) !jsvm::Thrown {
+    let done: jsvm::Value!jsvm::Thrown = vm->evaluate_module(mut h, m)
+    if done.error != null {
+        if done.error == jsvm::Thrown.Terminated {
+            return done.error
+        }
+        let reason: jsvm::Value = vm->take_exception()
+        return try vm->reject(mut h, promise, reason)
+    }
+    let settle: jsvm::Resolving = vm->resolving_functions(promise)
+    let namespace: jsvm::Value = vm->module_namespace(m)
+    if vm.promise_state(done) == jsvm::PromiseState.Fulfilled {
+        return try vm->resolve(mut h, promise, namespace)
+    }
+    let bound: jsvm::Value = vm->bound_function(settle.resolve, jsvm::UNDEFINED, [namespace])
+    try vm->then(mut h, done, bound, settle.reject, jsvm::UNDEFINED)
+}
+
+fn (h: mut Host)->n_import_module(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let promise: jsvm::Value = vm->promise()
+    let m: u32!jsvm::Thrown = h->load_module(mut vm, text_at(vm, args, 0))
+    if m.error != null {
+        if m.error == jsvm::Thrown.Terminated {
+            return m.error
+        }
+        let reason: jsvm::Value = vm->take_exception()
+        try vm->reject(mut h, promise, reason)
+        return promise
+    }
+    try h->evaluate_into(mut vm, m, promise)
+    return promise
+}
+
+fn (h: mut Host)->n_require_module(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let url: String = text_at(vm, args, 0)
+    let m: u32 = try h->load_module(mut vm, url)
+    let done: jsvm::Value = try vm->evaluate_module(mut h, m)
+    match vm.promise_state(done) {
+        jsvm::PromiseState.Fulfilled => return vm->module_namespace(m)
+        jsvm::PromiseState.Rejected => {
+            // The one who required it hears of it.
+            try vm->then_native(mut h, done, 0, 0, jsvm::UNDEFINED)
+            return vm->throw_value(vm.promise_result(done))
+        }
+        jsvm::PromiseState.Pending => {
+            let text: String = "require() cannot be used on an ESM graph with top-level await. Use import() instead. (${url})"
+            return throw_failure(mut vm, text, "ERR_REQUIRE_ASYNC_MODULE")
+        }
+    }
+}
+
+fn (h: mut Host)->n_compile_function(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let options = jsvm::Options{
+        kind: jsvm::Kind.Function,
+        typescript: flag_at(vm, args, 3),
+        parameters: texts_of(vm, vm.arg(args, 2)),
+        ..
+    }
+    let code: jsvm::Code = try h.compile(
+        mut vm,
+        text_at(vm, args, 0),
+        text_at(vm, args, 1),
+        own options,
+    )
+    return try vm->run_script(mut h, code)
+}
+
+fn (h: mut Host)->n_run_script(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let code: jsvm::Code = try h.compile(
+        mut vm,
+        text_at(vm, args, 0),
+        text_at(vm, args, 1),
+        jsvm::Options{ .. },
+    )
+    return try vm->run_script(mut h, code)
+}
+
+fn (h: mut Host)->n_structured_clone(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let bytes: List<u8> = try vm->serialize(mut h, vm.arg(args, 0))
+    return try vm->deserialize(mut h, bytes)
+}
+
+fn (_: Host).n_get_async_context(vm: jsvm::Vm, _: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    return vm.async_context()
+}
+
+fn (_: Host).n_set_async_context(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    vm->set_async_context(vm.arg(args, 0))
+    return jsvm::UNDEFINED
+}
+
+// The collector can't run below a native function: the loop does it anyway when there is much to
+// collect.
+fn (_: mut Host)->n_collect_garbage(_: mut jsvm::Vm, _: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    return jsvm::UNDEFINED
+}
+
+fn (_: mut Host)->n_promise_state(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let p: jsvm::Value = vm.arg(args, 0)
+    let name: String
+    match vm.promise_state(p) {
+        jsvm::PromiseState.Pending => name = "pending"
+        jsvm::PromiseState.Fulfilled => name = "fulfilled"
+        jsvm::PromiseState.Rejected => name = "rejected"
+    }
+    let word: jsvm::Value = vm->string(name)
+    if name == "pending" {
+        return vm->array([word])
+    }
+    return vm->array([word, vm.promise_result(p)])
+}
+
+fn (_: mut Host)->n_proxy_details(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let v: jsvm::Value = vm.arg(args, 0)
+    let target: jsvm::Value = vm.proxy_target(v)
+    if !target.is_object() {
+        return jsvm::NULL
+    }
+    return vm->array([target, vm.proxy_handler(v)])
+}
+
+// Where compiled files are kept: in the cache of the project, beside those of other tools.
+pub fn cache_directory(start: String) String {
+    var directory: String = start.clone()
+    for directory != "" {
+        let there: ?os::FileStat!os::OsError = os::stat("${directory}/node_modules", true)
+        if there.error == null && there != null {
+            return "${directory}/node_modules/.cache/blinkrun"
+        }
+        directory = directory[..<(directory.last_index_of("/") ?? 0)].clone()
+    }
+    return ""
+}
+
+// The file of a compiled source, named by all that its code depends on: the source, how it is read,
+// its name, and this program.
+fn (m: Modules).kept_name(source: String, url: String, options: jsvm::Options) String {
+    if m.cache == "" {
+        return ""
+    }
+    var hasher: hash::Hasher = hash::Hasher.new(hash::Algorithm.Sha1)
+    let how: String = "${m.stamp}\0${options.kind == jsvm::Kind.Module}${options.kind == jsvm::Kind.Function}${options.typescript}${options.library}"
+    hasher->update(how.bytes())
+    for name in options.parameters {
+        hasher->update("\0${name}".bytes())
+    }
+    hasher->update("\0${url}\0".bytes())
+    hasher->update(source.bytes())
+    let name: String = String.from(coding::hex_text(hasher.digest()))
+    return "${m.cache}/${name[..<2]}/${name[2..]}"
+}

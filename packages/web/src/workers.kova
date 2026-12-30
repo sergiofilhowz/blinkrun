@@ -1,0 +1,378 @@
+import jsvm
+import net::chromium
+import net::url
+import std::mem
+
+// `Worker`: a realm of its own, kept as a tab without a document. The page that made it runs it in
+// the same turns, lends it what the context shares, and carries its requests, events and letters
+// outside, as it does for its frames.
+
+pub struct WorkerState {
+    // Its number among the frames and workers of the context.
+    pub id: u32,
+    // This side's end of the channel between the two.
+    pub port: u32,
+    pub ended: bool = false,
+    // What went wrong in there and nobody heard yet.
+    pub faults: List<Fault> = List<Fault>.new(),
+}
+
+// An error that the worker left to whoever made it.
+pub struct Fault {
+    // Without a message its script could not even begin.
+    pub message: String = "",
+    pub url: String = "",
+    pub line: u32 = 0,
+    pub column: u32 = 0,
+}
+
+// A worker that begins at the next turn: only the loop has the template its realm comes from.
+pub struct NewWorker {
+    pub id: u32,
+    // `CLASS_DEDICATED_WORKER_GLOBAL_SCOPE` and its kind.
+    pub kind: u32,
+    pub address: url::Url,
+    pub name: String,
+    pub is_module: bool,
+    pub credentials: chromium::Credentials,
+    // The worker's end of the channel; a shared one gets one for each of its documents.
+    pub end: ?PortEnd,
+    // What a `blob:` address stands for: pages take the address back at once.
+    pub text: ?BlobState,
+    // How much its maker says of itself, for the script and what a module imports.
+    pub policy: chromium::Policy = chromium::Policy.StrictOriginWhenCrossOrigin,
+}
+
+pub struct RunningWorker {
+    pub id: u32,
+    pub ended: bool,
+    pub tab: Tab,
+}
+
+pub const STEP_WORKER_SCRIPT: u32 = 2012
+
+pub const STEP_WORKER_FAULT: u32 = 2013
+
+// ---- `new Worker` ------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->new_worker(
+    vm: mut jsvm::Vm,
+    script_url: String,
+    options: WorkerOptions,
+    where: u32,
+) u32!jsvm::Thrown {
+    let address: url::Url = try p->worker_address(mut vm, script_url, where)
+    let ends: [2]u32 = p->make_ports()
+    let theirs: PortEnd = p->release_port(ends[1])
+    p.data.ports->remove(ends[1])
+    let id: u32 = p.shared->take_id()
+    let handle: u32 = p.data.workers->add(CLASS_WORKER, WorkerState{ id: id, port: ends[0], .. })
+    p.data.ports->at(ends[0]).target = Target{ class: CLASS_WORKER, handle: handle }
+    p.data.ports->at(ends[0]).started = true
+    p.data.new_workers->push(
+        NewWorker{
+            id: id,
+            kind: CLASS_DEDICATED_WORKER_GLOBAL_SCOPE,
+            address: address.clone(),
+            name: options.name.clone(),
+            is_module: options.type == "module",
+            credentials: credentials_of(options.credentials),
+            end: own theirs,
+            text: p.blob_behind(address),
+            policy: p.referrer_policy,
+        },
+    )
+    return handle
+}
+
+// Where the script of a worker is: at the page's own origin, or in the address itself.
+fn (p: mut Page)->worker_address(vm: mut jsvm::Vm, text: String, where: u32) url::Url!jsvm::Thrown {
+    let address: ?url::Url = p.resolve(text)
+    if address == null {
+        return p->fail(mut vm, where, "SyntaxError", "'${text}' is not a valid URL.")
+    }
+    let theirs: String = address.origin().serialize()
+    let ours: String = p.origin.serialize()
+    if address.scheme() != "data" && theirs != ours {
+        return p->fail(
+            mut vm,
+            where,
+            "SecurityError",
+            "Script at '${address.href()}' cannot be accessed from origin '${ours}'.",
+        )
+    }
+    return address.clone()
+}
+
+// What a `blob:` address stands for now.
+fn (p: Page).blob_behind(address: url::Url) ?BlobState {
+    if address.scheme() != "blob" {
+        return null
+    }
+    let found: ?BlobState = p.blob_at_url(address.without_fragment())
+    return found.clone()
+}
+
+pub fn (p: mut Page)->wrap_worker(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.data.workers->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_worker(handle: u32) {
+    p.data.workers->remove(handle)
+}
+
+pub fn (p: mut Page)->worker_post_message(
+    vm: mut jsvm::Vm,
+    this: u32,
+    message: jsvm::Value,
+    options: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    let moving: Moving = try p->given_transfers(mut vm, options, where)
+    let parcel: Parcel = try p->clone_value(mut vm, message, own moving, place_text(where))
+    if p.data.workers.at(this).ended {
+        return
+    }
+    let id: u32 = p.data.workers.at(this).id
+    for new in mut p.data.new_workers {
+        if new.id == id && new.end != null {
+            new.end.queue->push(own parcel)
+            return
+        }
+    }
+    p->send_to_port(p.data.workers.at(this).port, own parcel)
+}
+
+pub fn (p: mut Page)->worker_terminate(this: u32) {
+    let id: u32 = p.data.workers.at(this).id
+    p->worker_over(this)
+    p.data.new_workers->keep_where(fn(it: NewWorker) bool {
+        return it.id != id
+    })
+    p->end_worker(id)
+}
+
+// Its object hears nothing any more.
+fn (p: mut Page)->worker_over(handle: u32) {
+    let state: mut WorkerState = mut p.data.workers->at(handle)
+    if state.ended {
+        return
+    }
+    state.ended = true
+    state.faults->clear()
+    let port: u32 = state.port
+    p->release_port(port)
+    p.data.ports->remove(port)
+}
+
+// ---- their turns ------------------------------------------------------------------------------------------------
+
+// Those that ended go: the outside has heard what they said.
+fn (p: mut Page)->drop_ended() {
+    if p.data.has_ended {
+        p.data.has_ended = false
+        p.data.running->keep_where(fn(it: RunningWorker) bool {
+            return !it.ended
+        })
+    }
+}
+
+// Runs the workers of the page, after its frames.
+fn (t: mut Tab)->run_workers(template: Tab, now: f64) {
+    for t.page.data.new_workers.len() > 0 {
+        let made: NewWorker = t.page.data.new_workers->remove_at(0)
+        t.page->open_worker(template, own made)
+    }
+    for i in 0..<t.page.data.running.len() {
+        if t.page.data.running[i].ended {
+            continue
+        }
+        t.page.shared->lend(mut t.page.data.running[i].tab.page)
+        t.page.data.running[i].tab->turn(template, now)
+        t.page.shared->lend(mut t.page.data.running[i].tab.page)
+        t.page->take_from_worker(i)
+        if t.page.data.running[i].tab.page.data.scope.closing {
+            t.page->end_worker(t.page.data.running[i].id)
+        }
+    }
+}
+
+fn (p: mut Page)->open_worker(template: Tab, new: own NewWorker) {
+    var tab: Tab = p->new_realm(template, new.id)
+    tab.page.ask = p.ask
+    tab.page.ask_token = p.ask_token
+    tab.page.fetch_now = p.fetch_now
+    tab.page.is_foreign = p.is_foreign
+    if new.address.scheme() != "data" {
+        tab.page.data.view.controller = p.data.view.controller
+    }
+    if new.address.scheme() == "blob" {
+        tab.page.data.place = p.client_place()
+    }
+    let address: url::Url = new.address.clone()
+    p.events->push(
+        PageEvent.WorkerStarted{ frame: p.frame, worker: new.id, url: address.href().clone() },
+    )
+    let origin: url::Origin
+    if address.scheme() == "data" {
+        origin = url::Origin.Opaque{ id: u64(new.id) }
+    } else {
+        origin = p.origin.clone()
+    }
+    p.shared->lend(mut tab.page)
+    tab.page->begin_worker(mut tab.vm, new, own origin, p.address)
+    p.shared->lend(mut tab.page)
+    p.data.running->push(RunningWorker{ id: tab.page.frame, ended: false, tab: own tab })
+    p->take_from_worker(p.data.running.len() - 1)
+}
+
+// What a worker wants done outside goes with the page's, and under its frame.
+fn (p: mut Page)->take_from_worker(at: usize) {
+    let worker: mut Page = mut p.data.running[at].tab.page
+    var requests: List<IoRequest> = mem::replace(mut worker.io, List<IoRequest>.new())
+    for request in mut requests {
+        match request {
+            IoRequest.Fetch => request.request.frame = p.frame
+            IoRequest.Answered => request.request.frame = p.frame
+            IoRequest.SocketOpen => request.frame = p.frame
+            _ => {}
+        }
+    }
+    p.io->append(own requests)
+    p.events->append(mem::replace(mut worker.events, List<PageEvent>.new()))
+    let script: ?Load = mem::replace(mut p.data.running[at].tab.page.data.scope.own_script, null)
+    if script != null {
+        p->note_resource(script)
+    }
+    p->hear_of_sizes(at)
+}
+
+fn (p: Page).worker_at(id: u32) ?usize {
+    return p.data.running.index_where(fn(it: RunningWorker) bool {
+        return it.id == id && !it.ended
+    })
+}
+
+// It runs no more, and goes once the outside has heard what it said.
+fn (p: mut Page)->end_worker(id: u32) {
+    let at: ?usize = p.worker_at(id)
+    if at == null {
+        return
+    }
+    p->keep_placed(at)
+    p.shared->lend(mut p.data.running[at].tab.page)
+    let worker: mut Page = mut p.data.running[at].tab.page
+    worker->stop_loading()
+    worker->leave_data()
+    worker.tasks = Tasks.new()
+    p.shared->lend(mut p.data.running[at].tab.page)
+    p->take_from_worker(at)
+    p.data.running[at].ended = true
+    p.data.has_ended = true
+    p.events->push(PageEvent.WorkerEnded{ worker: id })
+}
+
+// The document is left: its workers go with it, at once.
+fn (p: mut Page)->leave_workers() {
+    p.data.new_workers->clear()
+    for i in 0..<p.data.running.len() {
+        p->end_worker(p.data.running[i].id)
+    }
+}
+
+// When something is due in a worker.
+fn (p: Page).next_worker_deadline() ?f64 {
+    if p.data.new_workers.len() > 0 {
+        return p.clock.time()
+    }
+    var next: ?f64 = null
+    for it in p.data.running {
+        if it.ended {
+            continue
+        }
+        let due: ?f64 = it.tab.page.next_deadline()
+        if due != null && (next == null || due < next) {
+            next = due
+        }
+    }
+    return next
+}
+
+fn (p: mut Page)->render_workers(now: f64) {
+    for i in 0..<p.data.running.len() {
+        if p.data.running[i].ended {
+            continue
+        }
+        p.shared->lend(mut p.data.running[i].tab.page)
+        let worker: mut RunningWorker = mut p.data.running[i]
+        worker.tab.page->render_frames(mut worker.tab.vm, now)
+        p.shared->lend(mut p.data.running[i].tab.page)
+        p->take_from_worker(i)
+    }
+}
+
+// Whether the event was for a worker of the page.
+fn (t: mut Tab)->finish_in_workers(event: IoEvent) bool {
+    for i in 0..<t.page.data.running.len() {
+        if (
+            t.page.data.running[i].ended || !t.page.data.running[i].tab.page.holds_event(event.id())
+        ) {
+            continue
+        }
+        t.page.shared->lend(mut t.page.data.running[i].tab.page)
+        t.page.data.running[i].tab->finish_in_frames(event)
+        t.page.shared->lend(mut t.page.data.running[i].tab.page)
+        t.page->take_from_worker(i)
+        return true
+    }
+    return false
+}
+
+// ---- what went wrong in there ----------------------------------------------------------------------------------------
+
+// Takes a fault from the worker at the other end of a port. Its task comes after those of the
+// messages before it.
+fn (p: mut Page)->take_fault(port: u32, fault: Fault) {
+    let target: Target = p.data.ports.at(port).target
+    if target.class == CLASS_WORKER && p.data.workers.holds(target.handle) {
+        p.data.workers->at(target.handle).faults->push(fault.clone())
+        p->post(STEP_WORKER_FAULT, target.handle, 0, jsvm::UNDEFINED)
+    }
+}
+
+fn (p: mut Page)->tell_fault(vm: mut jsvm::Vm, handle: u32) {
+    if !p.data.workers.holds(handle) || p.data.workers.at(handle).faults.len() == 0 {
+        return
+    }
+    let fault: Fault = p.data.workers->at(handle).faults->remove_at(0)
+    if fault.message == "" {
+        p->worker_over(handle)
+    }
+    p->fire_fault(mut vm, Target{ class: CLASS_WORKER, handle: handle }, fault)
+}
+
+// `error` at the object that stands for a worker.
+fn (p: mut Page)->fire_fault(vm: mut jsvm::Vm, target: Target, fault: Fault) {
+    let cancelable = EventFlags{ bubbles: false, cancelable: true, composed: false }
+    if fault.message == "" {
+        p->fire(mut vm, target, CLASS_EVENT, p.names.failed, cancelable)
+        return
+    }
+    let place = SourcePlace{ url: fault.url.clone(), line: fault.line, column: fault.column }
+    let e: u32 = p->make_error_event(jsvm::NULL, fault.message, place)
+    if p->dispatch(mut vm, e, target) {
+        // The outside heard of it from the worker.
+        p->report_error_as(mut vm, jsvm::NULL, null, fault.message, place)
+    }
+}
+
+// ---- the collector -----------------------------------------------------------------------------------------------------
+
+// The object of a worker that runs may still hear from it.
+fn (p: Page).mark_workers(marker: mut jsvm::Marker) {
+    for handle in p.data.workers.handles() {
+        if !p.data.workers.at(handle).ended && p.data.workers.seen(handle) {
+            marker->mark(p.data.workers.object(handle))
+        }
+    }
+}

@@ -1,0 +1,36 @@
+import std::testing
+
+test "the journal keeps the last lines, oldest first" {
+    var j: Journal = Journal.new("/nowhere")
+    for i in 0..<(MOST_LINES + 3) {
+        j->note(1000, 1, "${i}")
+    }
+    testing::expect(j.lines.len() == MOST_LINES)
+    testing::expect(j.lines[j.next].text == "3")
+    testing::expect(j.lines[j.next - 1].text == "${MOST_LINES + 2}")
+}
+
+test "without a folder it keeps nothing" {
+    var j: Journal = Journal.new(null)
+    j->note(1000, 1, "x")
+    testing::expect(!j.is_on() && j.lines.len() == 0)
+}
+
+test "a glimpse of a message ends between two characters, on one line" {
+    var text: String = ""
+    for _ in 0..<(MOST_BYTES - 1) {
+        text->append("a")
+    }
+    text->append("éé")
+    let shown: String = glimpse(false, text.bytes())
+    testing::expect(shown.len() == "103 ".len() + MOST_BYTES - 1)
+    testing::expect(glimpse(false, "a\nb".bytes()) == "3 a b")
+    testing::expect(glimpse(true, [1, 2]) == "2 bytes")
+}
+
+test "the connections that hold bytes nobody has read" {
+    let table: String = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when\n   0: 0100007F:1450 0100007F:D2F0 01 00000000:00000000 00:00000000\n   1: 0100007F:D2F0 0100007F:1450 01 00000000:000001A4 00:00000000\n"
+    let lines: List<String> = unread_in(table)
+    testing::expect(lines.len() == 1)
+    testing::expect(lines[0] == "0100007F:D2F0 0100007F:1450 01 00000000:000001A4")
+}

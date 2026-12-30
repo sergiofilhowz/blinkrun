@@ -1,0 +1,808 @@
+// The computed style of an element, the contract between the cascade, layout and painting. Plain
+// data: lists and texts live once in `StyleTables` and are named here by id (0 is none), so copying
+// or comparing a `Style` is cheap. Computed styles are hash-consed: elements hold a `StyleId`.
+
+import std
+
+pub type StyleId = u32
+
+pub enum Length implements std::Equality {
+    Auto,
+    Px {
+        v: f32,
+    },
+    // 100 is 100%.
+    Percent {
+        v: f32,
+    },
+    // `calc()` that mixes px and percentages, `min()`, `max()`, `clamp()`: `StyleTables.calcs`.
+    Calc {
+        id: u32,
+    },
+    MinContent,
+    MaxContent,
+    // The limit is infinite for the keyword.
+    FitContent {
+        limit: f32,
+    },
+    // `stretch` and `-webkit-fill-available`.
+    Stretch,
+    // `normal` (gaps, letter spacing) and `none` (maximum sizes).
+    None,
+}
+
+pub struct Color implements std::Equality {
+    // sRGB, 0 to 1, not premultiplied. `space` keeps the function it serialises as (`oklab()`,
+    // `color(srgb …)`).
+    pub r: f32,
+    pub g: f32,
+    pub b: f32,
+    pub a: f32,
+    pub space: ColorSpace,
+    // How it serialises beyond that: 0 nothing to add, 1 `currentcolor` (the other fields hold the
+    // colour it stands for), else an id of `StyleTables.colors` with the exact components.
+    pub exact: u32,
+}
+
+pub enum ColorSpace implements std::Equality {
+    Legacy,
+    Srgb,
+    Oklab,
+    Oklch,
+    Lab,
+    Lch,
+}
+
+pub enum Display implements std::Equality {
+    None,
+    Contents,
+    Block,
+    Inline,
+    InlineBlock,
+    FlowRoot,
+    ListItem,
+    Flex,
+    InlineFlex,
+    Grid,
+    InlineGrid,
+    Table,
+    InlineTable,
+    TableRowGroup,
+    TableHeaderGroup,
+    TableFooterGroup,
+    TableRow,
+    TableCell,
+    TableColumnGroup,
+    TableColumn,
+    TableCaption,
+    WebkitBox,
+    WebkitInlineBox,
+    Ruby,
+    RubyText,
+}
+
+pub enum Position implements std::Equality {
+    Static,
+    Relative,
+    Absolute,
+    Fixed,
+    Sticky,
+}
+
+pub enum Float implements std::Equality {
+    None,
+    Left,
+    Right,
+}
+
+pub enum Clear implements std::Equality {
+    None,
+    Left,
+    Right,
+    Both,
+}
+
+pub enum Overflow implements std::Equality {
+    Visible,
+    Hidden,
+    Clip,
+    Scroll,
+    Auto,
+}
+
+pub enum Visibility implements std::Equality {
+    Visible,
+    Hidden,
+    Collapse,
+}
+
+pub enum BoxSizing implements std::Equality {
+    ContentBox,
+    BorderBox,
+}
+
+pub enum BorderStyle implements std::Equality {
+    None,
+    Hidden,
+    Dotted,
+    Dashed,
+    Solid,
+    Double,
+    Groove,
+    Ridge,
+    Inset,
+    Outset,
+    Auto,
+}
+
+pub enum FlexDirection implements std::Equality {
+    Row,
+    RowReverse,
+    Column,
+    ColumnReverse,
+}
+
+pub enum FlexWrap implements std::Equality {
+    NoWrap,
+    Wrap,
+    WrapReverse,
+}
+
+// `align-*` and `justify-*`; `safe` and `unsafe` in `Alignment`.
+pub enum Align implements std::Equality {
+    Auto,
+    Normal,
+    Start,
+    End,
+    Center,
+    Stretch,
+    Baseline,
+    LastBaseline,
+    FlexStart,
+    FlexEnd,
+    SelfStart,
+    SelfEnd,
+    Left,
+    Right,
+    SpaceBetween,
+    SpaceAround,
+    SpaceEvenly,
+    AnchorCenter,
+    // `justify-items: legacy`
+    Legacy,
+}
+
+// Bits of `Style.unsafe_alignment`.
+pub const UNSAFE_ALIGN_CONTENT: u8 = 1
+pub const UNSAFE_ALIGN_ITEMS: u8 = 2
+pub const UNSAFE_ALIGN_SELF: u8 = 4
+pub const UNSAFE_JUSTIFY_CONTENT: u8 = 8
+pub const UNSAFE_JUSTIFY_ITEMS: u8 = 16
+pub const UNSAFE_JUSTIFY_SELF: u8 = 32
+
+pub struct Alignment implements std::Equality {
+    pub align: Align,
+    pub safe: bool,
+}
+
+pub enum TextAlign implements std::Equality {
+    Start,
+    End,
+    Left,
+    Right,
+    Center,
+    Justify,
+    WebkitLeft,
+    WebkitRight,
+    WebkitCenter,
+}
+
+pub enum WhiteSpaceCollapse implements std::Equality {
+    Collapse,
+    Preserve,
+    PreserveBreaks,
+    BreakSpaces,
+}
+
+pub enum WordBreak implements std::Equality {
+    Normal,
+    BreakAll,
+    KeepAll,
+    BreakWord,
+}
+
+pub enum OverflowWrap implements std::Equality {
+    Normal,
+    BreakWord,
+    Anywhere,
+}
+
+pub enum TextTransform implements std::Equality {
+    None,
+    Uppercase,
+    Lowercase,
+    Capitalize,
+}
+
+pub enum TextWrap implements std::Equality {
+    Wrap,
+    Balance,
+    Pretty,
+    Stable,
+}
+
+pub enum LineHeight implements std::Equality {
+    Normal,
+    Number {
+        v: f32,
+    },
+    Px {
+        v: f32,
+    },
+}
+
+pub enum VerticalAlign implements std::Equality {
+    Baseline,
+    Sub,
+    Super,
+    TextTop,
+    TextBottom,
+    Middle,
+    Top,
+    Bottom,
+    Length {
+        v: Length,
+    },
+}
+
+pub enum PointerEvents implements std::Equality {
+    Auto,
+    None,
+    // The rest are SVG's.
+    VisiblePainted,
+    VisibleFill,
+    VisibleStroke,
+    Visible,
+    Painted,
+    Fill,
+    Stroke,
+    All,
+    BoundingBox,
+}
+
+pub enum UserSelect implements std::Equality {
+    Auto,
+    Text,
+    None,
+    All,
+    Contain,
+}
+
+pub enum ObjectFit implements std::Equality {
+    Fill,
+    Contain,
+    Cover,
+    None,
+    ScaleDown,
+}
+
+pub enum TableLayout implements std::Equality {
+    Auto,
+    Fixed,
+}
+
+pub enum CaptionSide implements std::Equality {
+    Top,
+    Bottom,
+}
+
+pub enum ContainerType implements std::Equality {
+    Normal,
+    InlineSize,
+    Size,
+}
+
+pub enum ContentVisibility implements std::Equality {
+    Visible,
+    Auto,
+    Hidden,
+}
+
+pub enum Resize implements std::Equality {
+    None,
+    Both,
+    Horizontal,
+    Vertical,
+}
+
+pub enum FontStyle implements std::Equality {
+    Normal,
+    Italic,
+    Oblique,
+}
+
+pub enum Direction implements std::Equality {
+    Ltr,
+    Rtl,
+}
+
+pub enum Appearance implements std::Equality {
+    Auto,
+    None,
+    Textfield,
+    Button,
+    Checkbox,
+    Radio,
+    MenulistButton,
+    Menulist,
+    Listbox,
+    Meter,
+    ProgressBar,
+    Searchfield,
+    SliderVertical,
+    Textarea,
+    BaseSelect,
+}
+
+pub enum LineCap implements std::Equality {
+    Butt,
+    Round,
+    Square,
+}
+
+pub enum LineJoin implements std::Equality {
+    Miter,
+    Round,
+    Bevel,
+}
+
+pub enum FillRule implements std::Equality {
+    NonZero,
+    EvenOdd,
+}
+
+pub enum TextAnchor implements std::Equality {
+    Start,
+    Middle,
+    End,
+}
+
+// SVG's `fill` and `stroke`.
+pub enum SvgPaint implements std::Equality {
+    None,
+    Color {
+        v: Color,
+    },
+    // `url(#id)`: the text in `StyleTables.texts`, and what stands in when nothing has the id.
+    Reference {
+        url: u32,
+        fallback: Color,
+    },
+}
+
+// Where a grid item starts or ends.
+pub enum GridLine implements std::Equality {
+    Auto,
+    Line {
+        number: i32,
+    },
+    Span {
+        count: u32,
+    },
+    // `name` or `name 2`, and `span name`; the name in `StyleTables.texts`.
+    Named {
+        name: u32,
+        number: i32,
+    },
+    SpanNamed {
+        name: u32,
+        count: u32,
+    },
+}
+
+pub struct Style implements std::Equality {
+    // Boxes
+    pub display: Display,
+    // A `Display.ListItem` that is `flow-root list-item`.
+    pub list_item_flow_root: bool,
+    // A `Display.Inline` that is `inline list-item`, or a `Display.InlineBlock` that is
+    // `inline flow-root list-item`: it has a marker.
+    pub list_item_inline: bool,
+    // The display before `float`, `position` or a flex parent made it a block.
+    pub original_display: Display,
+    pub position: Position,
+    pub float: Float,
+    pub clear: Clear,
+    pub box_sizing: BoxSizing,
+    pub top: Length,
+    pub right: Length,
+    pub bottom: Length,
+    pub left: Length,
+    pub width: Length,
+    pub height: Length,
+    pub min_width: Length,
+    pub min_height: Length,
+    pub max_width: Length,
+    pub max_height: Length,
+    // Width over height; 0 is none. `auto 16 / 9` sets the flag.
+    pub aspect_ratio: f32,
+    pub aspect_ratio_auto: bool,
+    pub margin_top: Length,
+    pub margin_right: Length,
+    pub margin_bottom: Length,
+    pub margin_left: Length,
+    pub padding_top: Length,
+    pub padding_right: Length,
+    pub padding_bottom: Length,
+    pub padding_left: Length,
+    // Computed widths: 0 when the style is none, snapped to whole px as Blink does.
+    pub border_top_width: f32,
+    pub border_right_width: f32,
+    pub border_bottom_width: f32,
+    pub border_left_width: f32,
+    pub border_top_style: BorderStyle,
+    pub border_right_style: BorderStyle,
+    pub border_bottom_style: BorderStyle,
+    pub border_left_style: BorderStyle,
+    pub border_top_color: Color,
+    pub border_right_color: Color,
+    pub border_bottom_color: Color,
+    pub border_left_color: Color,
+    // Horizontal and vertical radius of each corner.
+    pub border_top_left_radius: Length,
+    pub border_top_left_radius_y: Length,
+    pub border_top_right_radius: Length,
+    pub border_top_right_radius_y: Length,
+    pub border_bottom_right_radius: Length,
+    pub border_bottom_right_radius_y: Length,
+    pub border_bottom_left_radius: Length,
+    pub border_bottom_left_radius_y: Length,
+    pub overflow_x: Overflow,
+    pub overflow_y: Overflow,
+    // `overflow-clip-margin`: the box it counts from, and px.
+    pub overflow_clip_box: BoxArea,
+    pub overflow_clip_margin: f32,
+    // `scrollbar-gutter: stable`, and whether it says `both-edges`.
+    pub scrollbar_gutter_stable: bool,
+    pub scrollbar_gutter_both: bool,
+    // `scrollbar-width`: 0 auto, 1 thin, 2 none.
+    pub scrollbar_width: u8,
+    // How thick the element's `::-webkit-scrollbar` makes the vertical bar and the horizontal one,
+    // px, or -1 where it doesn't say. Always -1 where `scrollbar-width` or `scrollbar-color` isn't
+    // `auto`: such an element has the usual bars. Only what has bars or a gutter gets them: scroll
+    // containers, `scrollbar-gutter: stable`, `html` and `body`. The bars of the viewport are those
+    // of `body` when its `::-webkit-scrollbar` has rules, else those of `html`.
+    pub webkit_scrollbar_width: f32,
+    pub webkit_scrollbar_height: f32,
+    pub visibility: Visibility,
+    pub opacity: f32,
+    pub z_index: i32,
+    pub z_index_auto: bool,
+    pub isolation: bool,
+    pub contain: u8,
+    pub container_type: ContainerType,
+    pub container_name: u32,
+    pub content_visibility: ContentVisibility,
+    pub vertical_align: VerticalAlign,
+    pub object_fit: ObjectFit,
+    pub object_position_x: Length,
+    pub object_position_y: Length,
+    pub resize: Resize,
+    pub appearance: Appearance,
+    // `content` of `::before`, `::after` and `::marker`: `StyleTables.contents`; 0 is `normal`, 1
+    // `none`.
+    pub content: u32,
+    pub counter_reset: u32,
+    pub counter_increment: u32,
+    pub counter_set: u32,
+
+    // Flex, grid and alignment
+    pub flex_direction: FlexDirection,
+    pub flex_wrap: FlexWrap,
+    pub flex_grow: f32,
+    pub flex_shrink: f32,
+    // `None` is `content`.
+    pub flex_basis: Length,
+    pub order: i32,
+    pub align_content: Alignment,
+    pub align_items: Alignment,
+    pub align_self: Alignment,
+    pub justify_content: Alignment,
+    pub justify_items: Alignment,
+    pub justify_self: Alignment,
+    // Which of them say `unsafe`: `UNSAFE_…` bits.
+    pub unsafe_alignment: u8,
+    pub row_gap: Length,
+    pub column_gap: Length,
+    // `StyleTables.tracks`: line names and track sizes.
+    pub grid_template_columns: u32,
+    pub grid_template_rows: u32,
+    pub grid_auto_columns: u32,
+    pub grid_auto_rows: u32,
+    pub grid_template_areas: u32,
+    pub grid_auto_flow_column: bool,
+    pub grid_auto_flow_dense: bool,
+    pub grid_column_start: GridLine,
+    pub grid_column_end: GridLine,
+    pub grid_row_start: GridLine,
+    pub grid_row_end: GridLine,
+    pub webkit_box_orient_vertical: bool,
+    pub line_clamp: u32,
+
+    // Tables and lists
+    pub table_layout: TableLayout,
+    pub border_collapse: bool,
+    pub border_spacing_x: f32,
+    pub border_spacing_y: f32,
+    pub caption_side: CaptionSide,
+    pub empty_cells_hide: bool,
+    // A counter style's name in `StyleTables.texts` (`disc`, `decimal`, …); 0 is `none`.
+    pub list_style_type: u32,
+    pub list_style_inside: bool,
+    pub list_style_image: u32,
+
+    // Columns
+    pub column_count: u32,
+    pub column_width: Length,
+
+    // Text
+    pub color: Color,
+    // `StyleTables.families`: the list of family names.
+    pub font_family: u32,
+    pub font_size: f32,
+    pub font_weight: f32,
+    pub font_style: FontStyle,
+    pub font_stretch: f32,
+    // `StyleTables.texts`: the computed text of `font-feature-settings` and
+    // `font-variation-settings`.
+    pub font_feature_settings: u32,
+    pub font_variation_settings: u32,
+    // Bits: 1 tabular-nums, 2 proportional-nums, 4 lining-nums, 8 oldstyle-nums, 16 slashed-zero,
+    // 32 ordinal, 64 diagonal-fractions, 128 stacked-fractions, 256 small-caps, 512 all-small-caps,
+    // 1024 no kerning, 2048 no common ligatures.
+    pub font_variant: u32,
+    pub line_height: LineHeight,
+    pub letter_spacing: f32,
+    pub word_spacing: f32,
+    pub text_align: TextAlign,
+    // `Start` with `auto` semantics when `text_align_last_auto`.
+    pub text_align_last: TextAlign,
+    pub text_align_last_auto: bool,
+    pub text_indent: Length,
+    // The fewest lines of a block before a break and after one, 1 at least.
+    pub orphans: u16,
+    pub widows: u16,
+    pub text_transform: TextTransform,
+    pub white_space_collapse: WhiteSpaceCollapse,
+    // `text-wrap-mode: nowrap`
+    pub no_wrap: bool,
+    pub text_wrap: TextWrap,
+    pub word_break: WordBreak,
+    pub overflow_wrap: OverflowWrap,
+    pub hyphens_none: bool,
+    pub tab_size: f32,
+    // Whether `tab_size` is a length rather than a count of spaces.
+    pub tab_size_px: bool,
+    pub direction: Direction,
+    // 0 normal, 1 embed, 2 bidi-override, 3 isolate, 4 isolate-override, 5 plaintext
+    pub unicode_bidi: u8,
+    pub text_overflow_ellipsis: bool,
+    // Bits: 1 underline, 2 overline, 4 line-through.
+    pub text_decoration_line: u8,
+    // 0 solid, 1 double, 2 dotted, 3 dashed, 4 wavy
+    pub text_decoration_style: u8,
+    pub text_decoration_color: Color,
+    // `Auto` is auto; `None` is from-font.
+    pub text_decoration_thickness: Length,
+    pub text_underline_offset: Length,
+    pub text_shadow: u32,
+    pub quotes: u32,
+
+    // Painting
+    pub background_color: Color,
+    // `StyleTables.backgrounds`: the layers with an image, first on top.
+    pub background: u32,
+    pub mask: u32,
+    pub border_image: u32,
+    pub box_shadow: u32,
+    pub outline_width: f32,
+    pub outline_style: BorderStyle,
+    pub outline_color: Color,
+    pub outline_offset: f32,
+    // `StyleTables.filters`
+    pub filter: u32,
+    pub backdrop_filter: u32,
+    pub clip_path: u32,
+    // `clip: rect(…)`, an id of `StyleTables.clips`.
+    pub clip: u32,
+    pub mix_blend_mode: u8,
+    // `StyleTables.transforms`: the functions of `transform`; then `translate`, `rotate` and
+    // `scale`.
+    pub transform: u32,
+    pub translate: u32,
+    pub rotate: u32,
+    pub scale: u32,
+    pub transform_origin_x: Length,
+    pub transform_origin_y: Length,
+    pub transform_origin_z: f32,
+    // What the origin and the percentages of the transform are of; `view-box`, the initial value,
+    // is the border box of what has a box. `transform_box_fill` says that it is `fill-box`.
+    pub transform_box: BoxArea,
+    pub transform_box_fill: bool,
+    pub perspective: f32,
+    pub perspective_origin_x: Length,
+    pub perspective_origin_y: Length,
+    pub preserve_3d: bool,
+    pub backface_hidden: bool,
+    // Bits: 1 transform, 2 opacity, 4 position, 8 scroll-position, 16 contents, 32 filter, 64 top,
+    // right, bottom or left, 128 something else that makes a stacking context.
+    pub will_change: u8,
+    pub image_pixelated: bool,
+    // `overflow-anchor: none`: nothing in it holds the place of a scrolled page.
+    pub overflow_anchor_none: bool,
+
+    // Interaction
+    pub cursor: u32,
+    pub pointer_events: PointerEvents,
+    pub user_select: UserSelect,
+    pub touch_action: u32,
+    pub caret_color: Color,
+    pub caret_color_auto: bool,
+    pub accent_color: Color,
+    pub accent_color_auto: bool,
+    // Bits: 1 light, 2 dark, 4 only.
+    pub color_scheme: u8,
+    pub scroll_behavior_smooth: bool,
+    pub overscroll_behavior_x: u8,
+    pub overscroll_behavior_y: u8,
+    pub scroll_margin_top: f32,
+    pub scroll_margin_right: f32,
+    pub scroll_margin_bottom: f32,
+    pub scroll_margin_left: f32,
+    pub scroll_padding_top: Length,
+    pub scroll_padding_right: Length,
+    pub scroll_padding_bottom: Length,
+    pub scroll_padding_left: Length,
+    // The computed text of `scroll-snap-type` and `scroll-snap-align`.
+    pub scroll_snap_type: u32,
+    pub scroll_snap_align: u32,
+
+    // SVG
+    pub fill: SvgPaint,
+    pub fill_opacity: f32,
+    pub fill_rule: FillRule,
+    pub clip_rule: FillRule,
+    pub stroke: SvgPaint,
+    pub stroke_opacity: f32,
+    pub stroke_width: Length,
+    pub stroke_dasharray: u32,
+    pub stroke_dashoffset: Length,
+    pub stroke_linecap: LineCap,
+    pub stroke_linejoin: LineJoin,
+    pub stroke_miterlimit: f32,
+    pub stop_color: Color,
+    pub stop_opacity: f32,
+    pub flood_color: Color,
+    pub flood_opacity: f32,
+    pub vector_effect_non_scaling: bool,
+    pub text_anchor: TextAnchor,
+    // The computed text of `dominant-baseline`.
+    pub dominant_baseline: u32,
+    // Whether `stroke` is painted before `fill`.
+    pub paint_order_stroke: bool,
+    // Geometry properties: `d` (a path, in `texts`), `x`, `y`, `r`, `rx`, `ry`, `cx`, `cy`.
+    pub path: u32,
+    pub x: Length,
+    pub y: Length,
+    pub r: Length,
+    pub rx: Length,
+    pub ry: Length,
+    pub cx: Length,
+    pub cy: Length,
+
+    // Added after the first version of this contract `field-sizing: content`
+    pub field_sizing_content: bool,
+    // 0 horizontal-tb, 1 vertical-rl, 2 vertical-lr, 3 sideways-rl, 4 sideways-lr. All other fields
+    // are physical: the cascade maps the logical properties by `writing_mode` and `direction`.
+    pub writing_mode: u8,
+    // 0 mixed, 1 upright, 2 sideways
+    pub text_orientation: u8,
+    // The product of the element's `zoom` and its ancestors'. Lengths of this style have it
+    // applied.
+    pub zoom: f32,
+    pub column_rule_width: f32,
+    pub column_rule_style: BorderStyle,
+    pub column_rule_color: Color,
+    pub column_fill_auto: bool,
+    pub column_span_all: bool,
+    // 0 auto, 1 avoid, 2 the page or column forced; for `break-before`, `break-after`,
+    // `break-inside`.
+    pub break_before: u8,
+    pub break_after: u8,
+    pub break_inside: u8,
+    pub text_decoration_skip_ink_none: bool,
+    // `text-underline-position: under`
+    pub text_underline_under: bool,
+    // `font-optical-sizing`, `font-synthesis-weight`, `font-synthesis-style`,
+    // `font-synthesis-small-caps` as bits 1, 2, 4, 8 when they are `none`.
+    pub font_synthesis_off: u8,
+    pub text_fill_color: Color,
+    pub text_stroke_color: Color,
+    pub text_stroke_width: f32,
+    // 0 none, 1 disc, 2 circle, 3 square
+    pub text_security: u8,
+    // 0 auto, 1 loose, 2 normal, 3 strict, 4 anywhere
+    pub line_break: u8,
+    // The decorations of the element and of the ancestors whose lines cross its text, outermost
+    // first: `StyleTables.decorations`.
+    pub decorations: u32,
+    // Of a `::selection` or a `::highlight()`: what those of the element's children have where
+    // their rules say nothing, a list of `StyleTables.rare`.
+    pub given: u32,
+    // `scrollbar-color`: thumb and track, when not `auto`.
+    pub scrollbar_color_auto: bool,
+    pub scrollbar_thumb: Color,
+    pub scrollbar_track: Color,
+    // The language of the element (`lang`), lowercase, in `StyleTables.texts`.
+    pub language: u32,
+    // `contain-intrinsic-width` and `-height` in px, or -1 when `none`.
+    pub contain_intrinsic_width: f32,
+    pub contain_intrinsic_height: f32,
+    pub box_decoration_break_clone: bool,
+    // Of a `-webkit-box`, which ignores `align-items` and the like: `webkit_box_pack` is 0 start, 1
+    // center, 2 end, 3 justify.
+    pub webkit_box_align: Align,
+    pub webkit_box_flex: f32,
+    pub webkit_box_pack: u8,
+    pub webkit_box_reverse: bool,
+    pub inert: bool,
+
+    // Motion: `StyleTables.transitions` and `StyleTables.animations`.
+    pub transition: u32,
+    pub animation: u32,
+
+    // How `font-size` came to be: from the keyword of this number (1 is `xx-small`), and whether a
+    // length that no font of an ancestor counts in did it. `monospace` alone has smaller sizes for
+    // the others.
+    pub font_keyword: u8,
+    pub font_absolute: bool,
+
+    // What is drawn over each character for `text-emphasis`, in `StyleTables.texts`, 0 for nothing;
+    // its colour, and the side: below in horizontal text, to the left in vertical.
+    pub text_emphasis: u32,
+    pub text_emphasis_color: Color,
+    pub text_emphasis_under: bool,
+    pub text_emphasis_left: bool,
+    // The addresses of `marker-start`, `marker-mid` and `marker-end` in `StyleTables.texts`, 0 for
+    // `none`.
+    pub marker_start: u32,
+    pub marker_mid: u32,
+    pub marker_end: u32,
+    // 0 auto, 1 optimizespeed, 2 crispedges, 3 geometricprecision
+    pub shape_rendering: u8,
+    // 0 auto, 1 optimizespeed, 2 optimizelegibility, 3 geometricprecision
+    pub text_rendering: u8,
+    // `color-interpolation: linearrgb` and `color-interpolation-filters: srgb`, which aren't the
+    // initial ones.
+    pub color_interpolation_linear: bool,
+    pub color_interpolation_filters_srgb: bool,
+    pub lighting_color: Color,
+    // `mask-type: alpha`
+    pub mask_type_alpha: bool,
+    // `-webkit-mask-box-image`, in `StyleTables.border_images`.
+    pub mask_border: u32,
+    // A declaration of the page itself decides on the background (but for `background-repeat` and
+    // `-blend-mode`), on a border, its image or its radius, and on a radius: controls lose their
+    // native look by it, whatever the values.
+    pub author_background: bool,
+    pub author_border: bool,
+    pub author_border_radius: bool,
+
+    // The custom properties in effect: `StyleTables.variables`.
+    pub variables: u32,
+    // The computed values that aren't the initial ones, as `Value`s, for `getComputedStyle`,
+    // inheritance and transitions: of the properties that don't inherit and of those that do.
+    // `StyleTables.rare`.
+    pub rare: u32,
+    pub inherited: u32,
+}

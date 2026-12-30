@@ -1,0 +1,106 @@
+import dom
+import dom::names
+
+// The `paint` entries. Nobody paints here unless there is something to look at, so a page has
+// "painted" when somebody asks and there is content, or in the first frame with content while an
+// observer waits.
+
+pub struct PaintWatch {
+    // An observer takes `paint` entries.
+    pub waits: bool = false,
+    pub done: bool = false,
+    // The tree in which the last frame found nothing.
+    pub seen: u64 = 0,
+}
+
+// Before the observer takes entries: what has been painted by now it gets with `buffered` only.
+fn (p: mut Page)->await_paint() {
+    p->recall_paint()
+    if !p.data.timeline.paint.done {
+        p.data.timeline.paint.waits = true
+        p.data.timeline.paint.seen = 0
+    }
+}
+
+fn (p: Page).wants_paint() bool {
+    let it: PaintWatch = p.data.timeline.paint
+    return it.waits && !it.done && it.seen != p.dom.version && !p.is_worker()
+}
+
+// In a frame, when an observer waits.
+fn (p: mut Page)->look_for_paint() {
+    if !p.data.timeline.paint.waits || p.data.timeline.paint.done {
+        return
+    }
+    p.data.timeline.paint.seen = p.dom.version
+    p->note_first_paint(p.performance_now())
+}
+
+// Somebody reads the entries: the first frame would have come with the document's end.
+fn (p: mut Page)->recall_paint() {
+    if p.data.timeline.paint.done || p.is_worker() || p.loading.times.interactive == 0.0 {
+        return
+    }
+    let now: f64 = p.performance_now()
+    let parsed: f64 = p.loading.times.interactive - p.clock.origin
+    if parsed < now {
+        p->note_first_paint(parsed)
+    } else {
+        p->note_first_paint(now)
+    }
+}
+
+fn (p: mut Page)->note_first_paint(time: f64) {
+    if !p.shows_content() {
+        return
+    }
+    p.data.timeline.paint.done = true
+    for name in ["first-paint", "first-contentful-paint"] {
+        let entry: u32 = p.data.timeline.entries->add(
+            CLASS_PERFORMANCE_PAINT_TIMING,
+            EntryState{ name: name.clone(), start: time, .. },
+        )
+        p->note_entry(entry)
+    }
+}
+
+// Text or a picture in the body, without a look at the styles.
+fn (p: Page).shows_content() bool {
+    let body: u32 = p.body_of(p.document)
+    var at: u32 = body
+    for at != 0 {
+        let node: dom::Node = p.dom.node(at)
+        match node.kind {
+            dom::NodeKind.Text => {
+                if node.data.trim() != "" {
+                    return true
+                }
+            }
+            dom::NodeKind.Element => {
+                if is_picture(node.name) {
+                    return true
+                }
+                if is_unseen(node.name) {
+                    at = p.dom.next_after(at, body)
+                    continue
+                }
+            }
+            _ => {}
+        }
+        at = p.dom.next_in_tree(at, body)
+    }
+    return false
+}
+
+fn is_picture(name: u32) bool {
+    return name == names::IMG || name == names::SVG || name == names::CANVAS || name == names::VIDEO
+}
+
+fn is_unseen(name: u32) bool {
+    return (
+        name == names::SCRIPT
+        || name == names::STYLE
+        || name == names::TEMPLATE
+        || name == names::NOSCRIPT
+    )
+}

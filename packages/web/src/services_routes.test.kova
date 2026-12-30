@@ -1,0 +1,213 @@
+import std::testing
+
+// Requests that a service worker has routes for, what `Referer` says, and which service worker a
+// document inside another one has.
+
+const ROUTES: String = """
+    var told = [];
+    const tell = (e, rules) => e.waitUntil(e.addRoutes(rules).then(() => told.push("ok"), (x) => told.push(x.message)));
+    addEventListener("install", (e) => {
+        e.addRoutes([
+            { condition: { urlPattern: "/net/*" }, source: "network" },
+            { condition: { urlPattern: new URLPattern({ pathname: "/c/:id" }) }, source: "cache" },
+            { condition: { not: { or: [{ requestMethod: "get" }, { requestMode: "navigate" }] } }, source: "network" },
+        ]);
+        tell(e, { condition: { urlPattern: "/(a+)" }, source: "network" });
+        tell(e, { condition: {}, source: "network" });
+        tell(e, { condition: { requestMethod: "GET" } });
+        tell(e, { source: "network" });
+        tell(e, { condition: { or: [], requestMethod: "GET" }, source: "network" });
+        e.waitUntil(caches.open("k").then((c) => c.put("/c/1", new Response("from the cache"))));
+    });
+    addEventListener("activate", (e) => e.waitUntil(clients.claim()));
+    addEventListener("message", (e) => e.source.postMessage(told.join("|")));
+    addEventListener("fetch", (e) => { if (e.request.mode !== "navigate") e.respondWith(new Response("worker " + new URL(e.request.url).pathname)) });
+    """
+
+const PRELOAD: String = """
+    addEventListener("activate", (e) => e.waitUntil(registration.navigationPreload.enable().then(() => clients.claim())));
+    addEventListener("fetch", (e) => { if (e.request.mode === "navigate") e.respondWith(e.preloadResponse) });
+    """
+
+const READ: String = "var read = (path, how) => fetch(path, how).then((r) => r.text()).then((t) => log.push(t), (e) => log.push(e.message));"
+
+fn (s: mut Street)->register_as(script: String) {
+    s->run(0, "navigator.serviceWorker.register('${script}')")
+    s->settle()
+    s.asked->clear()
+    s.referrers->clear()
+}
+
+test "routes decide who answers" {
+    var s = Street.open()
+    s->register_as("/routes.js")
+    s->run(0, READ)
+    for ask in ["read('/net/a')", "read('/c/1')", "read('/c/x/y')", "read('/x')"] {
+        s->run(0, ask)
+        s->settle()
+    }
+    testing::expect(
+        s->run(0, "log.join()") == "from the network,from the cache,worker /c/x/y,worker /x",
+    )
+    testing::expect(s.asked.join(", ") == "fetch /net/a")
+    // Not a GET, so it is for the network, which has nothing there.
+    s->run(0, "log.length = 0; read('/x', { method: 'POST' })")
+    s->settle()
+    testing::expect(s->run(0, "log.join()") == "Failed to fetch")
+}
+
+test "rules that are none" {
+    var s = Street.open()
+    s->register_as("/routes.js")
+    s->run(0, "navigator.serviceWorker.controller.postMessage(1)")
+    s->settle()
+    let told: String = s->run(0, "log.join()")
+    var lines = List<String>.new()
+    for line in told.split("|") {
+        lines->push(line.clone())
+    }
+    let ends: [_]String = [
+        "The pattern cannot contain regexp groups, but did in the following components: pathname (/(a+))",
+        "At least one condition must be set, but no condition has been set to the rule.",
+        "No input source has been set.",
+        "No input condition has been set.",
+        "Cannot set other conditions when the `or` condition is specified",
+    ]
+    testing::expect(lines.len() == ends.len())
+    for i, end in ends {
+        testing::expect(lines[i].ends_with(end))
+    }
+}
+
+test "elements say how much of the address goes along" {
+    var s = Street.open()
+    s.referrers->clear()
+    s->run(0, """
+        const add = (name, of) => document.head.append(Object.assign(document.createElement(name), of));
+        add('script', { src: 'https://b.test/1' });
+        add('script', { src: 'https://b.test/2', referrerPolicy: 'no-referrer' });
+        add('script', { src: 'https://b.test/3', referrerPolicy: 'unsafe-url' });
+        add('link', { rel: 'stylesheet', href: 'https://a.test/4', referrerPolicy: 'origin' });
+        add('script', { src: 'https://b.test/5', referrerPolicy: 'nonsense' });
+        document.body.append(Object.assign(document.createElement('iframe'), { src: 'https://b.test/6', referrerPolicy: 'no-referrer' }));
+        """)
+    s->settle()
+    s.referrers->sort()
+    testing::expect(
+        s.referrers.join(", ")
+        == "/1 from https://a.test/, /2 from , /3 from https://a.test/page, /4 from https://a.test/, /5 from https://a.test/, /6 from ",
+    )
+}
+
+test "a request sent ahead says where it comes from" {
+    var s = Street.open()
+    s->register_as("/preload.js")
+    s->run(0, "location.href = '/other'")
+    s->settle()
+    testing::expect(
+        s->run(0, "document.title + ' ' + document.referrer") == "other https://a.test/page",
+    )
+    testing::expect(s.referrers.join(", ") == "/other from https://a.test/page")
+}
+
+test "documents without an address of their own have the service worker around them" {
+    var s = Street.open()
+    s->register_as("/routes.js")
+    s->run(0, """
+        const into = (of) => document.body.append(Object.assign(document.createElement('iframe'), of));
+        into({ src: URL.createObjectURL(new Blob(["<!doctype html><script>fetch('https://a.test/y').then((r) => r.text()).then((t) => parent.log.push(t))</script>"], { type: 'text/html' })) });
+        into({ srcdoc: "<!doctype html>" });
+        into({ src: "https://b.test/other" });
+        """)
+    s->settle()
+    testing::expect(s->run(0, "log.join()") == "worker /y")
+    testing::expect(
+        s->run(
+            0,
+            "[...document.querySelectorAll('iframe')].slice(0, 2).map((f) => f.contentWindow.navigator.serviceWorker.controller !== null).join()",
+        )
+        == "true,true",
+    )
+}
+
+// Hands on whatever the network says, redirects included, and notes each document it was asked for.
+const MOVES: String = """
+    addEventListener("activate", (e) => e.waitUntil(clients.claim()));
+    var asked = [];
+    addEventListener("message", (e) => e.source.postMessage(asked.join()));
+    addEventListener("fetch", (e) => { if (e.request.mode === "navigate") { asked.push(new URL(e.request.url).pathname + " " + e.request.referrer); e.respondWith(fetch(e.request)) } });
+    """
+
+test "a document follows the redirect that its service worker hands on" {
+    var s = Street.open()
+    s->register_as("/moves.js")
+    s->run(0, "location.href = '/moved'")
+    s->settle()
+    testing::expect(
+        s->run(0, "location.pathname + ' ' + document.referrer") == "/other https://a.test/",
+    )
+    // Each address goes by the service worker, and nothing is asked twice.
+    testing::expect(
+        s.asked.join(", ") == "/moved for a service worker, /other for a service worker",
+    )
+    s->run(
+        0,
+        "var log = []; navigator.serviceWorker.onmessage = (e) => log.push(e.data); navigator.serviceWorker.controller.postMessage(1)",
+    )
+    s->settle()
+    testing::expect(s->run(0, "log.join()") == "/moved https://a.test/page,/other https://a.test/")
+}
+
+test "redirects that never end" {
+    var s = Street.open()
+    s->register_as("/moves.js")
+    s->run(0, "location.href = '/round'")
+    s->settle()
+    // The first address and the 19 redirects that a document may take.
+    testing::expect(s.asked.len() == 20)
+    testing::expect(s->run(0, "location.href") == "chrome-error://chromewebdata/")
+}
+
+test "who has no service worker of its own nor of another" {
+    var s = Street.open()
+    s->register_as("/routes.js")
+    s->run(0, """
+        const blank = document.body.appendChild(document.createElement('iframe'));
+        log.push(blank.contentWindow.navigator.serviceWorker.controller);
+        const w = new Worker("data:text/javascript,fetch('https://a.test/y').then((r) => r.text()).then(postMessage, (e) => postMessage(e.message))");
+        w.onmessage = (e) => log.push(e.data);
+        """)
+    s->settle()
+    // Chromium gives the blank document none, and what a `data:` worker fetches goes to the
+    // network.
+    testing::expect(s->run(0, "log.join()") == ",Failed to fetch")
+    testing::expect(s.asked.join(", ") == "fetch /y")
+}
+
+test "registrations of one scope follow each other" {
+    var s = Street.open()
+    s->run(0, """
+        var r; const on = navigator.serviceWorker, name = (w) => w ? w.scriptURL.slice(14) + ' ' + w.state : '-', all = () => log.push([r.installing, r.waiting, r.active].map(name).join());
+        on.register('/waits.js').then((it) => { r = it; all(); on.register('/empty.js').then(all); on.register('/other.js', { scope: '/x/' }).catch(() => log.push('other')) })
+        """)
+    s->settle()
+    testing::expect(
+        s->run(0, "all(); log.join(' | ')")
+        == "/waits.js installing,-,- | other | /waits.js installing,-,-",
+    )
+    s->run(0, "log.length = 0; r.installing.postMessage(1)")
+    s->settle()
+    testing::expect(s->run(0, "log[0]") == "/empty.js installing,-,/waits.js activated")
+    testing::expect(s->run(0, "log.length = 0; all(); log[0]") == "-,-,/empty.js activated")
+}
+
+test "one that fails lets the next one begin" {
+    var s = Street.open()
+    s->run(0, """
+        const on = navigator.serviceWorker;
+        on.register('/fails.js').catch((e) => log.push(e.name));
+        on.register('/empty.js').then((r) => log.push(r.installing.scriptURL));
+        """)
+    s->settle()
+    testing::expect(s->run(0, "log.join()") == "TypeError,https://a.test/empty.js")
+}

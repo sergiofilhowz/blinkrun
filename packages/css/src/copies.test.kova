@@ -1,0 +1,370 @@
+import dom
+import dom::html
+import std::testing
+
+const CIRCLE_C: String = "<circle class=c r=1 />"
+
+// The `r` of the first circle that the element `u` shows, in px, or why there is none.
+fn shown_radius(css: String, defs: String, use: String) String {
+    let page = "<style>${css}</style><svg class=sheet>${defs}</svg><svg class=page>${use}</svg>"
+    let p: StyledPage = styled(page)
+    var user: dom::NodeId = p.d.next_in_tree(p.e.document, p.e.document)
+    for user != 0 && p.d.attribute(user, ID) != "u" {
+        user = p.d.next_in_tree(user, p.e.document)
+    }
+    return p.e.radius_in(p.d, p.e.copy_of(0, user))
+}
+
+fn (e: StyleEngine).radius_in(d: dom::Dom, copy: u32) String {
+    if copy == 0 {
+        return "no copy"
+    }
+    let top: dom::NodeId = e.copied(copy)
+    var at: dom::NodeId = top
+    for at != 0 {
+        let style: StyleId = e.style_in(copy, at)
+        if style != 0 && d.node(at).name == CIRCLE {
+            return "${e.tables.resolve_or_zero(e.styles[usize(style)].r, 0.0)}"
+        }
+        if style != 0 && d.node(at).name == USE {
+            return e.radius_in(d, e.copy_of(copy, at))
+        }
+        at = d.next_in_tree(at, top)
+    }
+    return "none"
+}
+
+const PLAIN: String = "<g class=prev /><g id=s class=sym><circle class=c r=1 /></g><g class=next />"
+
+const USER: String = "<use id=u href='#s' class=user />"
+
+test "in a copy, selectors see nothing around it" {
+    // Chromium's answers.
+    let cases: [32][2]String = [
+        ["", "1.0"],
+        [".sheet{display:none}", "1.0"],
+        [".sheet{display:none} .c{r:5px}", "5.0"],
+        [".sym .c{r:5px}", "5.0"],
+        [".sheet .c{r:5px}", "1.0"],
+        [".page .c{r:5px}", "1.0"],
+        [".user .c, use > .sym .c{r:5px}", "1.0"],
+        [":root .c, body .c, svg > .sym .c{r:5px}", "1.0"],
+        ["g > .c{r:5px}", "5.0"],
+        ["* .c{r:5px}", "5.0"],
+        ["* * .c{r:5px}", "1.0"],
+        [":not(.sheet *).c{r:5px}", "5.0"],
+        [".sheet:has(.c) .c{r:5px}", "1.0"],
+        [".sym:has(.c) .c{r:5px}", "5.0"],
+        [".sym:has(+ .next) .c{r:5px}", "1.0"],
+        [".prev + .sym .c, .prev ~ .sym .c{r:5px}", "1.0"],
+        [".sym:first-child .c{r:5px}", "5.0"],
+        [".sym:last-child .c{r:5px}", "5.0"],
+        [".sym:only-child .c{r:5px}", "5.0"],
+        [".sym:first-of-type .c{r:5px}", "5.0"],
+        [".sym:nth-child(2) .c{r:5px}", "1.0"],
+        ["@scope (.sheet) { .c{r:5px} }", "1.0"],
+        ["@scope (.sym) { .c{r:5px} }", "5.0"],
+        [".c{r:1em} .sheet{font-size:3px} .user{font-size:9px}", "9.0"],
+        [".c{r:var(--r,4px)} .sheet{--r:2px} .page{--r:8px}", "8.0"],
+        [".c{r:var(--r,4px)} .sheet{--r:2px}", "4.0"],
+        [".sym{display:none}", "none"],
+        [".c{display:none}", "none"],
+        [".user{display:none}", "no copy"],
+        [".page{display:none}", "no copy"],
+        [".c:hover{r:5px}", "1.0"],
+        [".page{container-type:inline-size} @container (width > 0) { .c{r:5px} }", "1.0"],
+    ]
+    for one in cases {
+        testing::expect("${one[0]} ${shown_radius(one[0], PLAIN, USER)}" == "${one[0]} ${one[1]}")
+    }
+}
+
+// Chromium's answers.
+test "selectors in a copy see only what comes along" {
+    let cases: [18][2]String = [
+        ["<defs />C", ".c:first-child"],
+        ["<style></style>C", ".c:first-child"],
+        ["<foreignObject />C", ".c:first-child"],
+        ["<unknown />C", ".c:nth-last-child(1):nth-child(1)"],
+        ["text C", ".c:first-child"],
+        ["C<defs />", ".c:last-child"],
+        ["C<defs />", ".c:only-child"],
+        ["<g><defs /></g>C", ":empty + .c"],
+        ["<title>t</title>C", "* + .c"],
+        ["<desc>t</desc>C", ".c:nth-child(2)"],
+        ["<metadata />C", ":empty + .c"],
+        ["C<use />", ".c:nth-last-child(2)"],
+        ["<title>t</title>C", ".sym:has(:not(.c)) .c"],
+        ["<defs />C", "NOT * + .c"],
+        ["<defs><g /></defs>C", "NOT .sym:has(g) .c"],
+        ["<clipPath />C", "NOT .sym:has(:not(.c)) .c"],
+        ["<g>t</g>C", "NOT :empty + .c"],
+        ["<title>t</title>C", "NOT .c:first-child"],
+    ]
+    for one in cases {
+        let drawing: String = one[0].replace_all("C", CIRCLE_C)
+        let css = "${one[1].trim_prefix("NOT ")}{r:5px}"
+        let shown: String = shown_radius(css, "<g id=s class=sym>${drawing}</g>", USER)
+        let wanted: String
+        if one[1].starts_with("NOT ") {
+            wanted = "1.0"
+        } else {
+            wanted = "5.0"
+        }
+        testing::expect("${one[0]} ${one[1]} ${shown}" == "${one[0]} ${one[1]} ${wanted}")
+    }
+}
+
+test "what a `use` element shows, and circles of them" {
+    let css = ".c{r:1em} .user{font-size:9px} .two{font-size:4px}"
+    let two = "<g id=s><use class=two href='#k' /></g><g id=k>${CIRCLE_C}</g>"
+    testing::expect(shown_radius(css, two, USER) == "4.0")
+    testing::expect(shown_radius(".c{r:1em} .user{font-size:9px}", two, USER) == "9.0")
+    testing::expect(shown_radius(".two .c{r:4px}", two, USER) == "1.0")
+    let small = "<circle r=2 />"
+    let round = "<g id=s><use href='#k' /></g><g id=k>${small}<use href='#s' /></g>"
+    testing::expect(shown_radius("", round, USER) == "2.0")
+    testing::expect(shown_radius("", "<g id=s>${CIRCLE_C}${USER}</g>", "") == "no copy")
+    testing::expect(shown_radius("", "<g id=s><use href='#s' />${CIRCLE_C}</g>", USER) == "no copy")
+    testing::expect(shown_radius("", PLAIN, "<use id=u href='#none' />") == "no copy")
+    testing::expect(shown_radius("", PLAIN, "<use id=u xlink:href='#s' />") == "1.0")
+    let both = "<use id=u xlink:href='#s' href='#o' />"
+    testing::expect(shown_radius("", "${PLAIN}<circle id=o r=3 />", both) == "3.0")
+    testing::expect(shown_radius("", PLAIN, "<use id=u href='other.svg#s' />") == "no copy")
+    testing::expect(shown_radius("", "<clipPath id=s>${CIRCLE_C}</clipPath>", USER) == "no copy")
+    testing::expect(shown_radius("", "<g id=s><defs>${CIRCLE_C}</defs>${small}</g>", USER) == "2.0")
+    // Each shows two of the next: what a page can ask for has an end.
+    var many = ""
+    for i in 0..<40 {
+        many->append("<g id=g${i}><use href='#g${i + 1}' /><use href='#g${i + 1}' /></g>")
+    }
+    let p: StyledPage = styled("<svg>${many}<use id=u href='#g0' /></svg>")
+    testing::expect(p.e.copies.all.len() == MOST_COPIES && p.e.copies.casts.len() < 200)
+}
+
+// ---- changes ---------------------------------------------------------------------------
+
+const DRAWN: [7]String = ["g", "g", "symbol", "svg", "use", "use", "circle"]
+
+const NAMES_OF_DRAWN: [4]String = ["s", "k", "m", "n"]
+
+fn random_drawing(d: mut dom::Dom, document: dom::NodeId, r: mut Dice, depth: u32) dom::NodeId {
+    let tag: String = DRAWN[r->below(DRAWN.len())]
+    let made: dom::NodeId = d->create_element(document, dom::Namespace.Svg, d.atoms->intern(tag))
+    d->set_attribute(made, CLASS, NODE_CLASSES[r->below(NODE_CLASSES.len())].clone())
+    if r->below(3) == 0 {
+        d->set_attribute(made, ID, NAMES_OF_DRAWN[r->below(4)].clone())
+    }
+    if tag == "use" {
+        d->set_attribute(made, HREF, "#${NAMES_OF_DRAWN[r->below(4)]}")
+    } else if depth < 4 {
+        for _ in 0..<r->below(4) {
+            d->append(made, random_drawing(mut d, document, mut r, depth + 1))
+        }
+    }
+    return made
+}
+
+fn change_drawing(
+    d: mut dom::Dom,
+    states: mut NodeStates,
+    document: dom::NodeId,
+    body: dom::NodeId,
+    r: mut Dice,
+) String {
+    let at: dom::NodeId = random_element(d, body, mut r)
+    match r->below(11) {
+        0, 1, 2 => d->set_attribute(at, CLASS, NODE_CLASSES[r->below(NODE_CLASSES.len())].clone())
+        3 => states->set(at, STATE_HOVER, r->below(2) == 0)
+        4 => {
+            if d.node(at).namespace == dom::Namespace.Svg {
+                d->remove(at)
+            }
+        }
+        5, 6 => {
+            if d.node(at).namespace == dom::Namespace.Svg {
+                d->append(at, random_drawing(mut d, document, mut r, 3))
+            }
+        }
+        7 => {
+            let other: dom::NodeId = random_element(d, body, mut r)
+            if d.node(at).namespace == dom::Namespace.Svg && !d.contains(at, other) {
+                d->append(other, at)
+            }
+        }
+        8 => d->set_attribute(at, ID, NAMES_OF_DRAWN[r->below(4)].clone())
+        9 => d->set_attribute(at, HREF, "#${NAMES_OF_DRAWN[r->below(4)]}")
+        _ => d->set_attribute(at, STYLE, VALUES[r->below(VALUES.len())].clone())
+    }
+    return "change at ${at}; "
+}
+
+// All that a copy shows, with its styles.
+fn (e: mut StyleEngine)->tell_copy(d: dom::Dom, copy: u32, out: mut String) {
+    let top: dom::NodeId = e.copied(copy)
+    var at: dom::NodeId = top
+    for at != 0 {
+        let style: StyleId = e.style_in(copy, at)
+        if style != 0 {
+            out->append("${at}:")
+            for name in ["display", "color", "z-index", "font-size", "width", "--v"] {
+                out->append(" ${e->text_of_style(d, at, style, name, null) ?? ""}")
+            }
+            out->append("; ")
+            let inner: u32 = e.copy_of(copy, at)
+            if inner != 0 {
+                out->append("(")
+                e->tell_copy(d, inner, mut out)
+                out->append(")")
+            }
+        }
+        at = d.next_in_tree(at, top)
+    }
+}
+
+fn (e: mut StyleEngine)->tell_uses(d: dom::Dom) Map<dom::NodeId, String> {
+    var out = Map<dom::NodeId, String>.new()
+    for i in 0..<d.nodes.len() {
+        let node = u32(i)
+        let copy: u32 = e.copy_of(0, node)
+        if copy != 0 {
+            var text = ""
+            e->tell_copy(d, copy, mut text)
+            out->put(node, own text)
+        }
+    }
+    return out
+}
+
+test "copies follow what they are made from, and are told when they change" {
+    for seed in 1..<400 {
+        var r = Dice{ state: u64(seed) }
+        var d: dom::Dom = dom::Dom.new()
+        let document: dom::NodeId = d->create_document(true)
+        html::parse(
+            mut d,
+            document,
+            "<!doctype html><div class=a><svg></svg></div><svg></svg>",
+            true,
+        )
+        let body: dom::NodeId = d.last_element(d.document_element(document))
+        let first: dom::NodeId = d.first_element(d.first_element(body))
+        for _ in 0..<4 {
+            d->append(first, random_drawing(mut d, document, mut r, 0))
+            d->append(d.last_element(body), random_drawing(mut d, document, mut r, 0))
+        }
+        var states: NodeStates = NodeStates.new()
+        let text: String = r->random_sheet()
+        var e: StyleEngine = StyleEngine.new(document, Environment.desktop(1280.0, 720.0, 1.0))
+        let sheet: u32 = e->add_sheet(mut d.atoms, text, "", "", false)
+        e->set_sheets(d, document, List<u32>.from([sheet]))
+        e->update(mut d, mut states)
+        e.changes->clear()
+        var before: Map<dom::NodeId, String> = e->tell_uses(d)
+        for step in 0..<12 {
+            var done = ""
+            for _ in 0..<(1 + r->below(2)) {
+                done->append(change_drawing(mut d, mut states, document, body, mut r))
+            }
+            e->update(mut d, mut states)
+            var anew: StyleEngine = StyleEngine.new(
+                document,
+                Environment.desktop(1280.0, 720.0, 1.0),
+            )
+            let same: u32 = anew->add_sheet(mut d.atoms, text, "", "", false)
+            anew->set_sheets(d, document, List<u32>.from([same]))
+            var its_states: NodeStates = states.clone()
+            anew->update(mut d, mut its_states)
+            let now: Map<dom::NodeId, String> = e->tell_uses(d)
+            let wanted: Map<dom::NodeId, String> = anew->tell_uses(d)
+            for i in 0..<d.nodes.len() {
+                let node = u32(i)
+                let mine: String = now.get(node) ?? "nothing"
+                let theirs: String = wanted.get(node) ?? "nothing"
+                if mine != theirs {
+                    let page: String = html::serialize(d, document, true, true, false)
+                    panic("seed ${seed} step ${step}: ${node} shows ${mine}, not ${theirs}, after ${done}\n${text}\n${page}")
+                }
+                let had: String = before.get(node) ?? "nothing"
+                var told: bool = had == mine
+                for change in e.changes {
+                    told = told || change.node == node
+                }
+                if !told && e.style_id(node) != 0 {
+                    let page: String = html::serialize(d, document, true, true, false)
+                    panic("seed ${seed} step ${step}: ${node} went from ${had} to ${mine} untold, after ${done}\n${text}\n${page}")
+                }
+            }
+            before = own now
+            e.changes->clear()
+        }
+    }
+}
+
+// Another element takes the id while `u` isn't shown. `other` is a `use` element that is shown all
+// the time, or nothing.
+fn found_when_shown(other: String) bool {
+    var p: StyledPage = styled(
+        "<svg><g id=top></g><circle id=a /><g id=b />${other}<use id=u href='#a' /></svg>",
+    )
+    var nodes = Map<String, dom::NodeId>.new()
+    var at: dom::NodeId = p.e.document
+    for at != 0 {
+        let id: ?String = p.d.attribute(at, ID)
+        if id != null {
+            nodes->put(id.clone(), at)
+        }
+        at = p.d.next_in_tree(at, p.e.document)
+    }
+    let user: dom::NodeId = nodes.get("u") ?? 0
+    let top: dom::NodeId = nodes.get("top") ?? 0
+    var states: NodeStates = NodeStates.new()
+    let made: dom::NodeId = p.d->create_element(p.d.node(top).document, dom::Namespace.Svg, CIRCLE)
+    p.d->set_attribute(made, ID, "a")
+    p.d->set_attribute(user, STYLE, "display:none")
+    p.e->update(mut p.d, mut states)
+    p.d->append(top, made)
+    p.e->update(mut p.d, mut states)
+    p.d->set_attribute(user, STYLE, "")
+    p.e->update(mut p.d, mut states)
+    return p.e.copied(p.e.copy_of(0, user)) == made
+}
+
+test "a use element that is shown later finds what has the id then" {
+    testing::expect(found_when_shown(""))
+    testing::expect(found_when_shown("<use href='#b' />"))
+}
+
+test "a use element follows the href of XLink's namespace with any prefix" {
+    var p: StyledPage = styled("<svg><circle id=a /><use id=u /></svg>")
+    var states: NodeStates = NodeStates.new()
+    let user: dom::NodeId = p.d.element_by_id(p.e.document, p.d.atoms.find("u"))
+    let space: dom::Atom = dom::attribute_space(XLINK_HREF)
+    for name in ["href", "xlink:href", "other:href"] {
+        let href: dom::Atom = p.d.atoms->intern(name)
+        p.d->set_attribute_in(user, space, href, "#a")
+        p.e->update(mut p.d, mut states)
+        testing::expect(p.e.copy_of(0, user) != 0)
+        p.d->remove_attribute_in(user, space, href)
+        p.e->update(mut p.d, mut states)
+        testing::expect(p.e.copy_of(0, user) == 0)
+        p.d->set_attribute_in(user, p.d.atoms->intern("urn:x"), href, "#a")
+        p.d->set_attribute_in(user, 0, XLINK_HREF, "#a")
+        p.e->update(mut p.d, mut states)
+        testing::expect(p.e.copy_of(0, user) == 0)
+    }
+}
+
+test "an attribute in another namespace styles nothing" {
+    var p: StyledPage = styled("<p id=a>")
+    var states: NodeStates = NodeStates.new()
+    let node: dom::NodeId = p.d.element_by_id(p.e.document, p.d.atoms.find("a"))
+    let before: StyleId = p.e.style_id(node)
+    let space: dom::Atom = p.d.atoms->intern("urn:x")
+    p.d->set_attribute_in(node, space, STYLE, "color:red")
+    p.d->set_attribute_in(node, space, p.d.atoms->intern("hidden"), "")
+    p.d->set_attribute_in(node, space, DIR, "rtl")
+    p.d->set_attribute_in(node, space, LANG, "pt")
+    p.e->update(mut p.d, mut states)
+    testing::expect(p.e.style_id(node) == before)
+}

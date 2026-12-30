@@ -1,0 +1,297 @@
+// Runs test262 over `js` and `jslib`:
+//
+//     kova run --release cmd/test262 -- [--update] [--all] [--jobs=N] [test/built-ins/Map …]
+//
+// Without paths it runs `test/built-ins` and `test/intl402`. Failures that stand in
+// `cmd/test262/known.txt` are counted only; `--update` writes them anew for the paths given,
+// `--all` prints them too. `--messages` groups failures by what was thrown.
+
+import std
+import std::fs
+import std::process
+import std::stdout
+
+const KNOWN: String = "cmd/test262/known.txt"
+
+// Those that Chromium 145 fails too, as `tools/chromium262.py` finds them.
+const CHROMIUM: String = "cmd/test262/chromium.txt"
+
+// A test that takes longer hangs.
+const LIMIT: std::Duration = 20s
+
+struct TestResult {
+    path: String,
+    // `mode message` of each way it failed.
+    lines: List<String>,
+    passed: u32,
+    failed: u32,
+    skipped: u32,
+}
+
+fn main(args: []String, io: std::Io) u8!std::IoError {
+    if args.len() == 3 && args[1] == "--worker" {
+        try work(args[2], io)
+        return 0
+    }
+    var paths = List<String>.new()
+    var update = false
+    var all = false
+    var messages = false
+    var jobs: usize = 8
+    for arg in args[1..] {
+        if arg == "--update" {
+            update = true
+        } else if arg == "--all" {
+            all = true
+        } else if arg == "--messages" {
+            messages = true
+        } else if arg.starts_with("--jobs=") {
+            jobs = usize.parse(arg[7..]) ?? jobs
+        } else {
+            paths->push(arg.trim_suffix("/").clone())
+        }
+    }
+    if paths.len() == 0 {
+        paths->push("test/built-ins")
+        paths->push("test/intl402")
+    }
+    let suite: String = "../../.suites/test262"
+    var files = List<String>.new()
+    for path in paths {
+        try collect(suite, path, mut files, io)
+    }
+    files->sort()
+    let results: List<TestResult> = try run_all(args[0], suite, files, jobs, io)
+    let known: Map<String, bool> = try read_names(KNOWN, io)
+    let shared: Map<String, bool> = try read_names(CHROMIUM, io)
+    var both: u32 = 0
+    var passed: u32 = 0
+    var failed: u32 = 0
+    var skipped: u32 = 0
+    var regressions: u32 = 0
+    var groups = Map<String, u32>.new()
+    var still = List<String>.new()
+    for r in results {
+        passed += r.passed
+        failed += r.failed
+        skipped += r.skipped
+        for line in r.lines {
+            let cut: std::Cut = line.cut(" ") ?? std::Cut{ before: line, after: "" }
+            let name: String = "${r.path} ${cut.before}"
+            still->push(name.clone())
+            both += u32(shared.contains(name))
+            let is_known: bool = known.contains(name)
+            if !is_known {
+                regressions += 1
+            }
+            if messages {
+                let count: u32 = groups.get(cut.after) ?? 0
+                groups->put(cut.after.clone(), count + 1)
+            } else if all || !is_known {
+                try stdout::print("${name}: ${cut.after}\n", io)
+            }
+        }
+    }
+    if messages {
+        try print_groups(groups, io)
+    }
+    if update {
+        for entry in known.entries() {
+            if !is_below(entry.key, paths) {
+                still->push(entry.key.clone())
+            }
+        }
+        still->sort()
+        try write_known(still, io)
+    }
+    try stdout::print(
+        "${passed} passed, ${failed} failed (${both} fail in Chromium too), ${skipped} skipped; ${regressions} not known\n",
+        io,
+    )
+    return u8(regressions > 0 && !update)
+}
+
+fn is_below(name: String, paths: []String) bool {
+    for path in paths {
+        if name.starts_with(path) {
+            return true
+        }
+    }
+    return false
+}
+
+fn print_groups(groups: Map<String, u32>, io: std::Io) !std::IoError {
+    var lines = List<String>.new()
+    for g in groups.entries() {
+        var count: String = "${g.value}"
+        for count.len() < 6 {
+            count = " ${count}"
+        }
+        lines->push("${count} ${g.key}")
+    }
+    lines->sort()
+    for line in lines.reversed() {
+        try stdout::print("${line}\n", io)
+    }
+}
+
+// The lines of a file; none when it isn't there.
+fn read_names(path: String, io: std::Io) Map<String, bool>!std::IoError {
+    var names = Map<String, bool>.new()
+    let there: ?fs::Stat = try fs::stat(path, io)
+    if there == null {
+        return names
+    }
+    let text: String = try read_text(path, io)
+    for line in text.lines() {
+        if line != "" {
+            names->put(line.clone(), true)
+        }
+    }
+    return names
+}
+
+fn write_known(names: []String, io: std::Io) !std::IoError {
+    var text = ""
+    for name in names {
+        text->append(name)
+        text->push('\n')
+    }
+    var file = try fs::FileWriter.open(KNOWN, fs::IfExists.Truncate, io)
+    try file->write(text.bytes(), io)
+}
+
+fn collect(suite: String, path: String, files: mut List<String>, io: std::Io) !std::IoError {
+    if path.ends_with(".js") {
+        if !path.ends_with("_FIXTURE.js") {
+            files->push(path.clone())
+        }
+        return
+    }
+    for entry in try fs::readdir("${suite}/${path}", io) ?? List<fs::DirEntry>.new() {
+        if entry.name.ends_with(".js") || entry.kind == fs::Kind.Dir {
+            try collect(suite, "${path}/${entry.name}", mut files, io)
+        }
+    }
+}
+
+// Shares the tests out to `jobs` processes, which get one at a time.
+fn run_all(
+    program: String,
+    suite: String,
+    files: []String,
+    jobs: usize,
+    io: std::Io,
+) List<TestResult>!std::IoError {
+    let queue = std::Channel<String>.new(64)
+    var parts = List<List<TestResult>>.new()
+    let cpu: std::Cpu = io.cpu()
+    taskgroup (io) {
+        for _ in 0..<jobs {
+            let receiver: std::Receiver<String> = queue.receiver.clone()
+            parts->push(try spawn supervise(program, suite, own receiver, io))
+        }
+        spawn feed(files, own queue.sender, cpu)
+    }
+    var out = List<TestResult>.new()
+    for part in mut parts {
+        for part.len() > 0 {
+            let r: ?TestResult = part->pop()
+            if r != null {
+                out->push(own r)
+            }
+        }
+    }
+    out->sort_by(fn(a: TestResult, b: TestResult) bool {
+        return a.path < b.path
+    })
+    return out
+}
+
+fn feed(files: []String, out: own std::Sender<String>, cpu: std::Cpu) {
+    for file in files {
+        let sent: !std::ChannelError = out.send(file.clone(), cpu)
+        if sent.error != null {
+            return
+        }
+    }
+}
+
+struct Running {
+    child: process::Child,
+    input: fs::FileWriter,
+    output: std::BufferedReader<fs::FileReader>,
+}
+
+fn start(program: String, suite: String, io: std::Io) Running!std::IoError {
+    let input = try process::Pipe.open(io)
+    let output = try process::Pipe.open(io)
+    let child = try process::Child.open(
+        process::Command.new(program, ["--worker", suite]),
+        process::Stdin.File{ file: own input.reader },
+        process::Stdout.File{ file: own output.writer },
+        process::Stderr.Discard,
+        io,
+    )
+    return Running{
+        child: own child,
+        input: own input.writer,
+        output: std::BufferedReader<fs::FileReader>.new(own output.reader),
+    }
+}
+
+// Runs tests in one process, and in another when it dies.
+fn supervise(
+    program: String,
+    suite: String,
+    queue: own std::Receiver<String>,
+    io: std::Io,
+) List<TestResult>!std::IoError {
+    var out = List<TestResult>.new()
+    var worker: Running = try start(program, suite, io)
+    for let path = queue.receive(io) {
+        var r = TestResult{
+            path: path.clone(),
+            lines: List<String>.new(),
+            passed: 0,
+            failed: 0,
+            skipped: 0,
+        }
+        let asked: !std::IoError = worker.input->write("${path}\n".bytes(), io)
+        var died: bool = asked.error != null
+        for !died {
+            let io_test: std::Io = io.within(LIMIT)
+            let line: ?String!std::IoError = worker.output->read_line(1 << 20, io_test)
+            if line.error != null {
+                r.lines->push("any took too long")
+                r.failed += 1
+                died = true
+            } else if line == null {
+                r.lines->push("any crashed")
+                r.failed += 1
+                died = true
+            } else if line.starts_with("F ") {
+                r.lines->push(line[2..].clone())
+            } else if line.starts_with("D ") {
+                let counts: List<String> = split_words(line[2..])
+                r.passed = u32.parse(counts[0]) ?? 0
+                r.failed = u32.parse(counts[1]) ?? 0
+                r.skipped = u32.parse(counts[2]) ?? 0
+                break
+            }
+        }
+        out->push(own r)
+        if died {
+            worker = try start(program, suite, io)
+        }
+    }
+    return out
+}
+
+fn split_words(text: String) List<String> {
+    var out = List<String>.new()
+    for word in text.split(" ") {
+        out->push(word.clone())
+    }
+    return out
+}

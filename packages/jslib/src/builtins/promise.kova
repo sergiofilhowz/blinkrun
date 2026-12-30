@@ -1,0 +1,278 @@
+import jsvm
+
+// `Promise`: the constructor, `then` and what else hangs on one promise.
+
+pub fn install_promise(vm: mut Vm) {
+    let which: jsvm::Intrinsic = jsvm::Intrinsic.PromisePrototype
+    let c: Value = class_of(mut vm, "Promise", 1, promise_constructor, which)
+    vm->set_intrinsic(jsvm::Intrinsic.PromiseConstructor, c)
+    method(mut vm, c, "all", 1, promise_all)
+    method(mut vm, c, "allSettled", 1, promise_all_settled)
+    method(mut vm, c, "any", 1, promise_any)
+    method(mut vm, c, "race", 1, promise_race)
+    vm.library.roots[R_PROMISE_RESOLVE] = method_value(mut vm, c, "resolve", 1, promise_resolve)
+    method(mut vm, c, "reject", 1, promise_reject)
+    method(mut vm, c, "withResolvers", 0, promise_with_resolvers)
+    method(mut vm, c, "try", 1, promise_try)
+    species_getter(mut vm, c)
+    let p: Value = vm.intrinsic(which)
+    let then: Value = method_value(mut vm, p, "then", 2, promise_then)
+    vm.library.roots[R_PROMISE_THEN] = then
+    vm->set_intrinsic(jsvm::Intrinsic.PromiseThen, then)
+    method(mut vm, p, "catch", 1, promise_catch)
+    method(mut vm, p, "finally", 1, promise_finally)
+    tag(mut vm, p, "Promise")
+}
+
+// A promise with the functions that settle it. They are `undefined` for a plain promise that no
+// script gets the functions of.
+pub struct Capability {
+    pub promise: Value,
+    pub resolve: Value,
+    pub reject: Value,
+}
+
+// A plain promise.
+pub fn plain_capability(vm: mut Vm) Capability {
+    return Capability{ promise: vm->promise(), resolve: UNDEFINED, reject: UNDEFINED }
+}
+
+// `NewPromiseCapability(c)`, with functions for scripts.
+pub fn new_capability(vm: mut Vm, host: mut Host, c: Value) Capability!Thrown {
+    if c == vm.intrinsic(jsvm::Intrinsic.PromiseConstructor) {
+        let p: Value = vm->promise()
+        let f: jsvm::Resolving = vm->resolving_functions(p)
+        return Capability{ promise: p, resolve: f.resolve, reject: f.reject }
+    }
+    if !vm.is_constructor(c) {
+        return not_constructor(mut vm, mut host, c)
+    }
+    let data: Value = record(mut vm, [UNDEFINED, UNDEFINED])
+    let executor: Value = closure(mut vm, N_EXECUTOR, 2, data)
+    let p: Value = try vm->construct(mut host, c, [executor])
+    let resolve: Value = vm.internal(data, 0)
+    let reject: Value = vm.internal(data, 1)
+    if !vm.is_callable(resolve) || !vm.is_callable(reject) {
+        return vm->throw_type("Promise resolve or reject function is not callable")
+    }
+    return Capability{ promise: p, resolve: resolve, reject: reject }
+}
+
+fn capability_executor(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    let data: Value = closure_data(vm, args)
+    if !vm.internal(data, 0).is_undefined() || !vm.internal(data, 1).is_undefined() {
+        return vm->throw_type(
+            "Promise executor has already been invoked with non-undefined arguments",
+        )
+    }
+    vm->set_internal(data, 0, vm.arg(args, 0))
+    vm->set_internal(data, 1, vm.arg(args, 1))
+    return UNDEFINED
+}
+
+pub fn (c: Capability).fulfil(vm: mut Vm, host: mut Host, v: Value) !Thrown {
+    if c.resolve.is_undefined() {
+        try vm->resolve(mut host, c.promise, v)
+        return
+    }
+    try vm->call(mut host, c.resolve, UNDEFINED, [v])
+}
+
+pub fn (c: Capability).fail(vm: mut Vm, host: mut Host, reason: Value) !Thrown {
+    if c.reject.is_undefined() {
+        try vm->reject(mut host, c.promise, reason)
+        return
+    }
+    try vm->call(mut host, c.reject, UNDEFINED, [reason])
+}
+
+// `IfAbruptRejectPromise`: the promise, rejected with what was thrown.
+pub fn (c: Capability).catch(vm: mut Vm, host: mut Host, cause: Thrown) Value!Thrown {
+    if cause == jsvm::Thrown.Terminated {
+        return cause
+    }
+    let reason: Value = vm->take_exception()
+    try c.fail(mut vm, mut host, reason)
+    return c.promise
+}
+
+fn promise_constructor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    if args.new_target.is_undefined() {
+        return vm->throw_type("Promise constructor cannot be invoked without 'new'")
+    }
+    let executor: Value = vm.arg(args, 0)
+    if !vm.is_callable(executor) {
+        let text: String = shown(mut vm, mut host, executor)
+        return vm->throw_type("Promise resolver ${text} is not a function")
+    }
+    var proto: Value = vm.intrinsic(jsvm::Intrinsic.PromisePrototype)
+    if args.new_target != vm.callee(args) {
+        let which: jsvm::Intrinsic = jsvm::Intrinsic.PromisePrototype
+        proto = try vm->prototype_for(mut host, args.new_target, which)
+    }
+    let p: Value = vm->promise_with(proto)
+    let f: jsvm::Resolving = vm->resolving_functions(p)
+    let r: Value!Thrown = vm->call(mut host, executor, UNDEFINED, [f.resolve, f.reject])
+    if r.error != null {
+        if r.error == jsvm::Thrown.Terminated {
+            return r.error
+        }
+        let reason: Value = vm->take_exception()
+        try vm->call(mut host, f.reject, UNDEFINED, [reason])
+    }
+    return p
+}
+
+// `PromiseResolve(c, v)`.
+pub fn resolve_with(vm: mut Vm, host: mut Host, c: Value, v: Value) Value!Thrown {
+    if vm.is_promise(v) {
+        let made_by: Value = try vm->get(mut host, v, K_CONSTRUCTOR)
+        if made_by == c {
+            return v
+        }
+    }
+    if c == vm.intrinsic(jsvm::Intrinsic.PromiseConstructor) {
+        let p: Value = vm->promise()
+        try vm->resolve(mut host, p, v)
+        return p
+    }
+    let cap: Capability = try new_capability(mut vm, mut host, c)
+    try cap.fulfil(mut vm, mut host, v)
+    return cap.promise
+}
+
+fn promise_resolve(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    if !args.this.is_object() {
+        return non_object(mut vm, "PromiseResolve")
+    }
+    return try resolve_with(mut vm, mut host, args.this, vm.arg(args, 0))
+}
+
+fn promise_reject(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    if !args.this.is_object() {
+        return non_object(mut vm, "PromiseReject")
+    }
+    let cap: Capability = try new_capability(mut vm, mut host, args.this)
+    try cap.fail(mut vm, mut host, vm.arg(args, 0))
+    return cap.promise
+}
+
+fn promise_with_resolvers(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    if !args.this.is_object() {
+        return non_object(mut vm, "Promise.withResolvers")
+    }
+    let cap: Capability = try new_capability(mut vm, mut host, args.this)
+    let o: Value = vm->object()
+    plain(mut vm, o, "promise", cap.promise)
+    vm->define(o, K_RESOLVE, cap.resolve, jsvm::PLAIN)
+    plain(mut vm, o, "reject", cap.reject)
+    return o
+}
+
+fn promise_try(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    if !args.this.is_object() {
+        return non_object(mut vm, "Promise.try")
+    }
+    let cap: Capability = try new_capability(mut vm, mut host, args.this)
+    let rest: List<Value> = vm.args_from(args, 1)
+    let r: Value!Thrown = vm->call(mut host, vm.arg(args, 0), UNDEFINED, rest)
+    if r.error != null {
+        return try cap.catch(mut vm, mut host, r.error)
+    }
+    try cap.fulfil(mut vm, mut host, r)
+    return cap.promise
+}
+
+fn promise_then(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let p: Value = args.this
+    if !vm.is_promise(p) {
+        return wrong_receiver(mut vm, mut host, "Promise.prototype.then", p)
+    }
+    let usual: Value = vm.intrinsic(jsvm::Intrinsic.PromiseConstructor)
+    let c: Value = try species_constructor(mut vm, mut host, p, usual)
+    let ok: Value = vm.arg(args, 0)
+    let error: Value = vm.arg(args, 1)
+    if c == usual {
+        let result: Value = vm->promise()
+        try vm->then(mut host, p, ok, error, result)
+        return result
+    }
+    // The functions of the other class settle its promise: the handlers call them at their end.
+    let cap: Capability = try new_capability(mut vm, mut host, c)
+    let ok_data: Value = record(mut vm, [ok, cap.resolve, cap.reject])
+    let error_data: Value = record(mut vm, [error, cap.resolve, cap.reject])
+    let on_ok: Value = closure(mut vm, N_THEN_OK, 1, ok_data)
+    let on_error: Value = closure(mut vm, N_THEN_ERROR, 1, error_data)
+    try vm->then(mut host, p, on_ok, on_error, UNDEFINED)
+    return cap.promise
+}
+
+// Runs the handler of a reaction and settles the promise that follows with functions.
+fn react_with(vm: mut Vm, host: mut Host, args: Args, failed: bool) Value!Thrown {
+    let data: Value = closure_data(vm, args)
+    let handler: Value = vm.internal(data, 0)
+    let resolve: Value = vm.internal(data, 1)
+    let reject: Value = vm.internal(data, 2)
+    let v: Value = vm.arg(args, 0)
+    if !vm.is_callable(handler) {
+        if failed {
+            return try vm->call(mut host, reject, UNDEFINED, [v])
+        }
+        return try vm->call(mut host, resolve, UNDEFINED, [v])
+    }
+    let r: Value!Thrown = vm->call(mut host, handler, UNDEFINED, [v])
+    if r.error != null {
+        if r.error == jsvm::Thrown.Terminated {
+            return r.error
+        }
+        let reason: Value = vm->take_exception()
+        return try vm->call(mut host, reject, UNDEFINED, [reason])
+    }
+    return try vm->call(mut host, resolve, UNDEFINED, [r])
+}
+
+fn then_ok(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try react_with(mut vm, mut host, args, false)
+}
+
+fn then_error(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try react_with(mut vm, mut host, args, true)
+}
+
+fn promise_catch(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try invoke(mut vm, mut host, args.this, K_THEN, [UNDEFINED, vm.arg(args, 0)])
+}
+
+fn promise_finally(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let p: Value = args.this
+    if !p.is_object() {
+        return non_object(mut vm, "Promise.prototype.finally")
+    }
+    let usual: Value = vm.intrinsic(jsvm::Intrinsic.PromiseConstructor)
+    let c: Value = try species_constructor(mut vm, mut host, p, usual)
+    let f: Value = vm.arg(args, 0)
+    if !vm.is_callable(f) {
+        return try invoke(mut vm, mut host, p, K_THEN, [f, f])
+    }
+    let data: Value = record(mut vm, [f, c])
+    let on_ok: Value = closure(mut vm, N_THEN_FINALLY, 1, data)
+    let on_error: Value = closure(mut vm, N_CATCH_FINALLY, 1, data)
+    return try invoke(mut vm, mut host, p, K_THEN, [on_ok, on_error])
+}
+
+// Calls the handler of `finally`, waits for what it gives, then goes on with `after`.
+fn run_finally(vm: mut Vm, host: mut Host, args: Args, after: usize) Value!Thrown {
+    let data: Value = closure_data(vm, args)
+    let r: Value = try vm->call(mut host, vm.internal(data, 0), UNDEFINED, [])
+    let p: Value = try resolve_with(mut vm, mut host, vm.internal(data, 1), r)
+    let go_on: Value = closure(mut vm, after, 0, vm.arg(args, 0))
+    return try invoke(mut vm, mut host, p, K_THEN, [go_on])
+}
+
+fn then_finally(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try run_finally(mut vm, mut host, args, N_GIVE)
+}
+
+fn catch_finally(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try run_finally(mut vm, mut host, args, N_THROW)
+}

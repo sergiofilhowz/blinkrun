@@ -1,0 +1,500 @@
+import css
+import dom
+import dom::names
+import gfx
+import layout
+import std::math
+
+// Colours, fonts and filters of a canvas, read with the CSS parser, and how they read back.
+
+// What reads CSS values for the graphics part: a document of three elements, each in the one
+// before, styled as a page is. Made when the first value comes, and kept in the `Machine` for all
+// pages.
+pub struct ValueReader {
+    pub engine: css::StyleEngine,
+    pub plain: css::Style,
+    dom: dom::Dom,
+    root: u32,
+    outer: u32,
+    inner: u32,
+    states: css::NodeStates,
+}
+
+pub fn ValueReader.new() ValueReader {
+    var tree: dom::Dom = dom::Dom.new()
+    let document: u32 = tree->create_document(true)
+    let root: u32 = tree->create_element(document, dom::Namespace.Html, names::DIV)
+    let outer: u32 = tree->create_element(document, dom::Namespace.Html, names::DIV)
+    let inner: u32 = tree->create_element(document, dom::Namespace.Html, names::DIV)
+    tree->append(document, root)
+    tree->append(root, outer)
+    tree->append(outer, inner)
+    let engine: css::StyleEngine = css::StyleEngine.new(
+        document,
+        css::Environment.desktop(1280.0, 720.0, 1.0),
+    )
+    let plain: css::Style = engine.tables.initial_style()
+    return ValueReader{
+        engine: own engine,
+        plain: plain,
+        dom: own tree,
+        root: root,
+        outer: outer,
+        inner: inner,
+        states: css::NodeStates.new(),
+    }
+}
+
+// What `rem` counts by.
+pub fn (r: mut ValueReader)->set_root_size(size: f32) {
+    r.dom->set_attribute(r.root, names::STYLE, "font-size: ${size}px")
+}
+
+// The style of an element with these declarations in one with those.
+pub fn (r: mut ValueReader)->styled(outer: String, inner: String) css::Style {
+    r.dom->set_attribute(r.outer, names::STYLE, outer.clone())
+    r.dom->set_attribute(r.inner, names::STYLE, inner.clone())
+    r.engine->update(mut r.dom, mut r.states)
+    return r.engine.style(r.inner)
+}
+
+pub fn (p: mut Page)->value_reader() mut ValueReader in p {
+    let environment: css::Environment = p.media_environment()
+    if p.shared.machine.reader == null {
+        p.shared.machine.reader = ValueReader.new()
+    }
+    let reader: mut ?ValueReader = mut p.shared.machine.reader
+    if reader == null {
+        panic("a reader was just made")
+    }
+    reader.engine->set_environment(environment)
+    return reader
+}
+
+// Colours that are kept as read. An animation may go through any number of them.
+const MOST_COLORS: usize = 1024
+
+// A CSS colour, null when it is none, for the context `this`: 0 for what has no canvas to ask for
+// `currentcolor`.
+pub fn (p: mut Page)->read_color(this: u32, text: String) ?CanvasColor {
+    let known: ?CanvasColor = p.graphics.canvas.colors.get(text)
+    if known != null {
+        return known
+    }
+    let trimmed: String = text.trim()
+    let named: ?usize = lower_ascii(trimmed).index_of(CURRENT_COLOR)
+    if named != null {
+        let current: CanvasColor = p->current_color_of(this)
+        if trimmed.len() == CURRENT_COLOR.len() {
+            return current
+        }
+        // A part of another colour. What this says of `red` or a name it can't know it says of the
+        // colour's own text.
+        let after: String = trimmed[(named + CURRENT_COLOR.len())..]
+        return p->read_color(0, "${trimmed[..<named]}${p.color_text(current)}${after}")
+    }
+    let read: ?CanvasColor = p->parse_color(trimmed)
+    if read != null {
+        if p.graphics.canvas.colors.len() >= MOST_COLORS {
+            p.graphics.canvas.colors->clear()
+        }
+        p.graphics.canvas.colors->put(text.clone(), read)
+    }
+    return read
+}
+
+const CURRENT_COLOR: String = "currentcolor"
+
+fn (p: mut Page)->parse_color(text: String) ?CanvasColor {
+    let plain: ?CanvasColor = hex_color(text)
+    if plain != null {
+        return plain
+    }
+    if is_css_wide(text) {
+        return null
+    }
+    // The one function of colours that a canvas doesn't know.
+    if lower_ascii(text).contains("light-dark(") {
+        return null
+    }
+    let read: ?ColorAndText = p->value_reader()->color(text)
+    if read == null {
+        return null
+    }
+    if read.legacy {
+        return CanvasColor{ color: read.color, .. }
+    }
+    return CanvasColor{ color: read.color, text: p.dom.atoms->intern(read.text) }
+}
+
+pub struct ColorAndText {
+    pub color: gfx::Color,
+    // One of the kinds that read back as `rgb()`.
+    pub legacy: bool,
+    pub text: String,
+}
+
+pub fn (r: mut ValueReader)->color(text: String) ?ColorAndText {
+    var style: css::Style = r.plain
+    if !r.engine.tables->set_computed(mut style, "color", text) {
+        return null
+    }
+    let c: css::Color = style.color
+    return ColorAndText{
+        color: gfx::Color{ r: c.r, g: c.g, b: c.b, a: c.a },
+        legacy: c.space == css::ColorSpace.Legacy,
+        text: r.engine.tables.value_text(
+            r.engine.tables.value_in(style, css::find_property("color")),
+        ),
+    }
+}
+
+pub fn is_css_wide(text: String) bool {
+    match lower_ascii(text) {
+        "initial", "inherit", "unset", "revert", "revert-layer" => return true
+        _ => return false
+    }
+}
+
+fn hex_digit(b: u8) ?u32 {
+    if is_digit(b) {
+        return u32(b - '0')
+    }
+    let lower: u8 = b | 0x20
+    if lower >= 'a' && lower <= 'f' {
+        return u32(lower - 'a') + 10
+    }
+    return null
+}
+
+// `#rgb`, `#rgba`, `#rrggbb` and `#rrggbbaa`.
+fn hex_color(text: String) ?CanvasColor {
+    if text.len() < 4 || text[0] != '#' {
+        return null
+    }
+    var digits: [8]u32 = [0, 0, 0, 0, 0, 0, 15, 15]
+    let count: usize = text.len() - 1
+    if count > 8 {
+        return null
+    }
+    for i in 0..<count {
+        let digit: ?u32 = hex_digit(text[i + 1])
+        if digit == null {
+            return null
+        }
+        digits[i] = digit
+    }
+    var parts: [4]u32 = [0, 0, 0, 255]
+    match count {
+        3, 4 => {
+            for i in 0..<count {
+                parts[i] = digits[i] * 17
+            }
+        }
+        6, 8 => {
+            for i in 0..<4 {
+                parts[i] = digits[i * 2] * 16 + digits[i * 2 + 1]
+            }
+        }
+        _ => return null
+    }
+    return CanvasColor{
+        color: gfx::Color.from_bytes(u8(parts[0]), u8(parts[1]), u8(parts[2]), u8(parts[3])),
+        ..
+    }
+}
+
+fn byte_of(x: f32) u32 {
+    return u32(math::clamp(math::round(x * 255.0), 0.0, 255.0))
+}
+
+const HEX: String = "0123456789abcdef"
+
+// A colour as `fillStyle` reads: `#rrggbb` when it is opaque, else what CSS writes.
+pub fn (p: Page).color_text(c: CanvasColor) String {
+    if c.text != 0 {
+        return p.dom.atoms.text(c.text).clone()
+    }
+    let r: u32 = byte_of(c.color.r)
+    let g: u32 = byte_of(c.color.g)
+    let b: u32 = byte_of(c.color.b)
+    var out = ""
+    if c.color.a >= 1.0 {
+        out->push('#')
+        for part in [r, g, b] {
+            out->push(HEX[usize(part >> 4)])
+            out->push(HEX[usize(part & 15)])
+        }
+        return out
+    }
+    let color: css::ExactColor = css::ExactColor.rgb(f64(r), f64(g), f64(b), f64(c.color.a))
+    css::append_color(mut out, color)
+    return out
+}
+
+// ---- the element behind a context ---------------------------------------------------------------------------------
+
+// The element of a context when it is in the page, else 0.
+fn (p: Page).styled_owner(this: u32) u32 {
+    if this == 0 {
+        return 0
+    }
+    let node: u32 = p.context_at(this).owner.as_node()
+    if node == 0 || !p.dom.node(node).connected {
+        return 0
+    }
+    return node
+}
+
+// What a property computes to for an element of the page; also below `display: none`, where nothing
+// has a style at hand.
+fn (p: mut Page)->computed_of_hidden(node: u32, property: String) String {
+    let text: ?String = p.styled.engine->computed_text(
+        p.dom,
+        p.node_states,
+        node,
+        css::PseudoElement.None,
+        property,
+        null,
+    )
+    return own text ?? ""
+}
+
+fn (p: mut Page)->font_size_now(node: u32) f32 {
+    p->ensure_style()
+    if p.styled.engine.style_id(node) != 0 {
+        return p.styled.engine.style(node).font_size
+    }
+    let text: String = p->computed_of_hidden(node, "font-size")
+    return f32(f64.parse(text.trim_suffix("px")) ?? 16.0)
+}
+
+// What `currentcolor` is for a context. As Blink has it, only the canvas's own `style` attribute
+// tells: whatever it inherits or a sheet gives it counts as black.
+fn (p: mut Page)->current_color_of(this: u32) CanvasColor {
+    let node: u32 = p.styled_owner(this)
+    if node == 0 || !p.dom.has_attribute(node, names::STYLE) {
+        return CANVAS_BLACK
+    }
+    let block: u32 = p.styled.engine->inline_block(p.dom, node)
+    let text: String = p.styled.engine.block_value(block, "color").clone()
+    if text == "" || lower_ascii(text).contains(CURRENT_COLOR) {
+        return CANVAS_BLACK
+    }
+    return p->parse_color(text) ?? CANVAS_BLACK
+}
+
+pub fn (p: mut Page)->is_canvas_rtl(this: u32) bool {
+    match p.canvas_state(this).direction {
+        1 => return false
+        2 => return true
+        _ => {}
+    }
+    let node: u32 = p.styled_owner(this)
+    if node == 0 {
+        return false
+    }
+    p->ensure_style()
+    if p.styled.engine.style_id(node) == 0 {
+        return p->computed_of_hidden(node, "direction") == "rtl"
+    }
+    return p.styled.engine.style(node).direction == css::Direction.Rtl
+}
+
+// ---- fonts ----------------------------------------------------------------------------------------------------------
+
+pub struct CanvasFont {
+    // As `font` reads.
+    pub text: String,
+    pub families: List<String>,
+    pub size: f32,
+    pub weight: f32,
+    pub italic: bool,
+    pub stretch: f32,
+    pub small_caps: bool,
+}
+
+fn CanvasFont.standard() CanvasFont {
+    return CanvasFont{
+        text: "10px sans-serif",
+        families: List<String>.from(["sans-serif"]),
+        size: 10.0,
+        weight: 400.0,
+        italic: false,
+        stretch: 100.0,
+        small_caps: false,
+    }
+}
+
+// The place in `fonts` of what `font` says, null when it isn't valid.
+fn (p: mut Page)->read_canvas_font(this: u32, text: String) ?u32 {
+    let node: u32 = p.styled_owner(this)
+    let parent: String
+    if node != 0 && needs_parent_size(text) {
+        parent = "${p->font_size_now(node)}px ${p->computed_of_hidden(node, "font-family")}"
+    } else {
+        parent = "10px sans-serif"
+    }
+    let root_size: f32
+    if text.contains("rem") && p.document != 0 {
+        root_size = p->font_size_now(p.dom.document_element(p.document))
+    } else {
+        root_size = 16.0
+    }
+    let key = "${parent} ${root_size} ${text}"
+    let known: ?u32 = p.graphics.canvas.font_ids.get(key)
+    if known != null {
+        if known == NO_FONT {
+            return null
+        }
+        return known
+    }
+    p->value_reader()->set_root_size(root_size)
+    var font: ?CanvasFont = p->value_reader()->read_font(text, parent)
+    if p->value_reader().engine.wanted_metrics.len() > 0 {
+        // It counts in the measures of the font above.
+        var fonts: layout::Fonts = p->take_measures()
+        answer_measures(mut p->value_reader().engine, mut fonts)
+        p->give_measures(own fonts)
+        font = p->value_reader()->read_font(text, parent)
+    }
+    if font == null {
+        p.graphics.canvas.font_ids->put(own key, NO_FONT)
+        return null
+    }
+    let place = u32(p.graphics.canvas.fonts.len())
+    p.graphics.canvas.fonts->push(own font)
+    p.graphics.canvas.font_ids->put(own key, place)
+    return place
+}
+
+const NO_FONT: u32 = 0xFFFF_FFFF
+
+// Whether a font may name its size by another: `em`, `%`, `larger`.
+fn needs_parent_size(text: String) bool {
+    for part in ["em", "ex", "ch", "%", "larger", "smaller", "ic", "cap", "lh"] {
+        if text.contains(part) {
+            return true
+        }
+    }
+    return false
+}
+
+// Reads a `font` shorthand; `parent` is the font that `em` and `ex` count by.
+pub fn (r: mut ValueReader)->read_font(text: String, parent: String) ?CanvasFont {
+    let trimmed: String = text.trim()
+    if trimmed == "" || is_css_wide(trimmed) || trimmed.contains("var(") {
+        return null
+    }
+    var parts = List<css::Declaration>.new()
+    if !r.engine.tables->read_property("font", trimmed, false, false, mut parts) {
+        return null
+    }
+    let style: css::Style = r->styled("font: ${parent}", "font: ${trimmed}")
+    var font = CanvasFont{
+        text: "",
+        families: List<String>.new(),
+        size: style.font_size,
+        weight: style.font_weight,
+        italic: style.font_style != css::FontStyle.Normal,
+        stretch: style.font_stretch,
+        small_caps: (style.font_variant & 256) != 0,
+    }
+    var out = ""
+    if style.font_style == css::FontStyle.Italic {
+        out->append("italic ")
+    }
+    if style.font_weight == 700.0 {
+        out->append("bold ")
+    } else if style.font_weight != 400.0 {
+        css::append_number(mut out, f64(style.font_weight))
+        out->push(' ')
+    }
+    if font.small_caps {
+        out->append("small-caps ")
+    }
+    css::append_number(mut out, f64(style.font_size))
+    out->append("px ")
+    for i, family in r.engine.tables.families[usize(style.font_family)].names {
+        if i > 0 {
+            out->append(", ")
+        }
+        if family.generic || is_plain_family(family.name) {
+            out->append(family.name)
+        } else {
+            css::append_quoted(mut out, family.name)
+        }
+        font.families->push(family.name.clone())
+    }
+    font.text = own out
+    return font
+}
+
+// One identifier: written without quotes.
+fn is_plain_family(name: String) bool {
+    if name == "" {
+        return false
+    }
+    for i, b in name.bytes() {
+        let letter: bool = (b | 0x20) >= 'a' && (b | 0x20) <= 'z'
+        let fits: bool = letter || b == '-' || b == '_' || b >= 0x80 || (is_digit(b) && i > 0)
+        if !fits {
+            return false
+        }
+    }
+    return !(name[0] == '-' && name.len() > 1 && is_digit(name[1]))
+}
+
+// ---- filters --------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->is_filter(text: String) bool {
+    let trimmed: String = text.trim()
+    if trimmed == "" || is_css_wide(trimmed) {
+        return false
+    }
+    let reader: mut ValueReader = mut p->value_reader()
+    var style: css::Style = reader.plain
+    return reader.engine.tables->set_computed(mut style, "filter", trimmed)
+}
+
+// What the text of `ctx.filter` does, with `em` of a size. `url()` does nothing yet.
+pub fn (r: mut ValueReader)->filters_of(text: String, font_size: f32) List<gfx::Filter> {
+    var style: css::Style = r.plain
+    style.font_size = font_size
+    if !r.engine.tables->set_computed(mut style, "filter", text.trim()) {
+        return List<gfx::Filter>.new()
+    }
+    return canvas_filters(r.engine.tables.filters[usize(style.filter)])
+}
+
+// CSS's filter functions as the painter takes them.
+pub fn canvas_filters(filters: css::Filters) List<gfx::Filter> {
+    var out = List<gfx::Filter>.new()
+    for f in filters.items {
+        match f {
+            css::Filter.Blur => out->push(gfx::Filter.Blur{ x: f.v, y: f.v })
+            css::Filter.Brightness => out->push(gfx::Filter.brightness(f.v))
+            css::Filter.Contrast => out->push(gfx::Filter.contrast(f.v))
+            css::Filter.Grayscale => out->push(gfx::Filter.grayscale(f.v))
+            css::Filter.HueRotate => out->push(gfx::Filter.hue_rotate(f.v * f32(math::PI) / 180.0))
+            css::Filter.Invert => out->push(gfx::Filter.invert(f.v))
+            css::Filter.Opacity => out->push(gfx::Filter.Opacity{ by: f.v })
+            css::Filter.Saturate => out->push(gfx::Filter.saturate(f.v))
+            css::Filter.Sepia => out->push(gfx::Filter.sepia(f.v))
+            css::Filter.DropShadow => {
+                let c: css::Color = f.v.color
+                out->push(
+                    gfx::Filter.DropShadow{
+                        dx: f.v.x,
+                        dy: f.v.y,
+                        sigma: f.v.blur,
+                        color: gfx::Color{ r: c.r, g: c.g, b: c.b, a: c.a },
+                        only: false,
+                    },
+                )
+            }
+            css::Filter.Url => {}
+        }
+    }
+    return out
+}

@@ -1,0 +1,339 @@
+import jsvm
+import layout
+import std::math
+
+// Lists, as `select` elements of several lines are: which options keys and the mouse choose, as
+// Blink's `ListBoxSelectType` has it, and where they scroll.
+
+// Null for a list whose selection nobody moved yet.
+fn (p: Page).ends_of(select: u32) ?ListEnds in p {
+    return p.input.selects.ends.get(select)
+}
+
+// The option where the selection is, 0 for none.
+fn (p: Page).end_of_list(select: u32) u32 {
+    let ends: ?ListEnds = p.ends_of(select)
+    if ends == null || p.select_of(ends.end) != select {
+        return 0
+    }
+    return ends.end
+}
+
+fn (p: Page).anchor_of_list(select: u32) u32 {
+    let ends: ?ListEnds = p.ends_of(select)
+    if ends == null || p.select_of(ends.anchor) != select {
+        return 0
+    }
+    return ends.anchor
+}
+
+fn (p: mut Page)->ends_mut(select: u32) mut ListEnds in p {
+    let known: ?mut ListEnds = mut p.input.selects.ends->get(select)
+    if known != null {
+        return known
+    }
+    p.input.selects.ends->put(select, ListEnds{ .. })
+    return p.input.selects.ends->at(select)
+}
+
+// Begins a selection at an option.
+fn (p: mut Page)->put_anchor(select: u32, option: u32) {
+    let kept: List<u32> = p.options_on(select)
+    let it: mut ListEnds = mut p->ends_mut(select)
+    it.anchor = option
+    it.kept = own kept
+}
+
+fn (p: mut Page)->put_list_end(select: u32, option: u32) {
+    p->ends_mut(select).end = option
+}
+
+// A script or a letter chose an option, or unchose one: 0. The selection begins there when it chose
+// it alone, or when there was none yet, and the list shows its end.
+fn (p: mut Page)->option_was_chosen(select: u32, option: u32, alone: bool) {
+    if p.is_menu(select) {
+        return
+    }
+    if option != 0 {
+        if alone || p.anchor_of_list(select) == 0 {
+            p->put_anchor(select, option)
+        }
+        if alone || p.end_of_list(select) == 0 {
+            p->put_list_end(select, option)
+        }
+    }
+    p->show_end_soon(select)
+}
+
+// Chooses what lies between the ends of the selection. What is outside is off, or as it was when
+// the selection began.
+fn (p: mut Page)->spread_selection(select: u32, alone: bool) {
+    let anchor: u32 = p.anchor_of_list(select)
+    let end: u32 = p.end_of_list(select)
+    let on: bool = p.input.selects.turns_on
+    let kept: List<u32> = p->ends_mut(select).kept.clone()
+    var inside: bool = false
+    for option in p.options_of(select) {
+        let is_edge: bool = option == anchor || option == end
+        let is_in: bool = inside || is_edge
+        if is_edge && anchor != end && anchor != 0 && end != 0 {
+            inside = !inside
+        }
+        if !p.can_choose(option) {
+            continue
+        }
+        if is_in || alone {
+            p->touch(option).dirty_checked = true
+            p->mark_option(option, is_in && on)
+        } else {
+            p->mark_option(option, kept.contains(option))
+        }
+        p->refresh_control(option)
+    }
+    p->refresh_control(select)
+}
+
+// ---- keys ----------------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->list_keydown(vm: mut jsvm::Vm, select: u32, k: KeyStroke) bool {
+    var from: u32 = p.end_of_list(select)
+    if from == 0 {
+        from = p.edge_option(select, k.key == "ArrowDown" || k.key == "PageDown")
+    }
+    let page: u32 = math::max(p.select_size(select), 2) - 1
+    let next: u32
+    match k.key {
+        "ArrowDown" => next = p.option_on(select, from, true, 1)
+        "ArrowUp" => next = p.option_on(select, from, false, 1)
+        "PageDown" => next = p.option_on(select, from, true, page)
+        "PageUp" => next = p.option_on(select, from, false, page)
+        "Home" => next = p.option_on(select, 0, true, 1)
+        "End" => next = p.option_on(select, 0, false, 1)
+        "a", "A" => return k.holds(MODIFIER_CONTROL) && p->select_all_options(mut vm, select)
+        " " => {
+            if p.is_multiple(select) && k.has(MODIFIER_CONTROL) && p.end_of_list(select) != 0 {
+                p->toggle_option(mut vm, select, p.end_of_list(select))
+                return true
+            }
+            return false
+        }
+        _ => return false
+    }
+    if next == 0 {
+        return false
+    }
+    let several: bool = p.is_multiple(select)
+    let shift: bool = k.has(MODIFIER_SHIFT)
+    p.input.selects.before = p.options_on(select)
+    p->put_list_end(select, next)
+    p.input.selects.is_loose = several && k.has(MODIFIER_CONTROL)
+    let chooses: bool = !several || shift || !p.input.selects.is_loose
+    if chooses {
+        p.input.selects.turns_on = true
+    }
+    let alone: bool = !several || (!shift && chooses)
+    if alone {
+        for option in p.options_of(select) {
+            p->mark_option(option, false)
+        }
+    }
+    if alone || p.anchor_of_list(select) == 0 {
+        p->put_anchor(select, next)
+    }
+    p->show_end_soon(select)
+    if chooses {
+        p->spread_selection(select, alone)
+        p->tell_list(mut vm, select)
+    }
+    return true
+}
+
+// The last or the first option that is on.
+fn (p: Page).edge_option(select: u32, last: bool) u32 {
+    var found: u32 = 0
+    for option in p.options_of(select) {
+        if p.option_selected(option) {
+            if !last {
+                return option
+            }
+            found = option
+        }
+    }
+    return found
+}
+
+fn (p: Page).options_on(select: u32) List<u32> {
+    var out = List<u32>.new()
+    for option in p.options_of(select) {
+        if p.option_selected(option) {
+            out->push(option)
+        }
+    }
+    return out
+}
+
+fn (p: mut Page)->tell_list(vm: mut jsvm::Vm, select: u32) {
+    let now: List<u32> = p.options_on(select)
+    let same: bool = now == p.input.selects.before
+    p.input.selects.before = own now
+    if !same {
+        p->tell_select(mut vm, select)
+    }
+}
+
+// Turns an option on or off, and no other: Space, and Enter in the menu of a select that takes
+// several.
+fn (p: mut Page)->toggle_option(vm: mut jsvm::Vm, select: u32, option: u32) {
+    if option == 0 {
+        return
+    }
+    p.input.selects.before = p.options_on(select)
+    p->press_option(select, option, false, true)
+    p->tell_list(mut vm, select)
+}
+
+// Ctrl+A in a list that takes several.
+fn (p: mut Page)->select_all_options(vm: mut jsvm::Vm, select: u32) bool {
+    if p.is_menu(select) || !p.is_multiple(select) || p.is_off(select) {
+        return false
+    }
+    p.input.selects.before = p.options_on(select)
+    p.input.selects.turns_on = true
+    p->put_anchor(select, p.option_on(select, 0, true, 1))
+    p->put_list_end(select, p.option_on(select, 0, false, 1))
+    p->spread_selection(select, false)
+    p->tell_list(mut vm, select)
+    return true
+}
+
+// ---- the mouse ------------------------------------------------------------------------------------------------------------
+
+// An option was pressed: `draws` with Shift, `keeps` with Ctrl.
+fn (p: mut Page)->press_option(select: u32, option: u32, draws: bool, keeps: bool) {
+    p.input.selects.turns_on = !(keeps && p.option_selected(option))
+    if !draws && !keeps {
+        for other in p.options_of(select) {
+            if other != option {
+                p->mark_option(other, false)
+            }
+        }
+    }
+    if p.anchor_of_list(select) == 0 && !keeps {
+        let first: u32 = p.chosen_option(select)
+        if first != 0 {
+            p->put_anchor(select, first)
+        }
+    }
+    p->touch(option).dirty_checked = true
+    p->mark_option(option, p.input.selects.turns_on)
+    if p.anchor_of_list(select) == 0 || !draws {
+        p->put_anchor(select, option)
+    }
+    p->put_list_end(select, option)
+    p->spread_selection(select, !draws && !keeps)
+    p->show_end_soon(select)
+}
+
+// The default of a press of the left button on a select or an option in it. True when it was one.
+fn (p: mut Page)->press_select(vm: mut jsvm::Vm, node: u32, m: PointerInput) bool {
+    let select: u32
+    if p.is_select(node) {
+        select = node
+    } else if p.is_option(node) {
+        select = p.select_of(node)
+    } else {
+        select = 0
+    }
+    if select == 0 || m.button != BUTTON_LEFT {
+        return false
+    }
+    if p.is_off(select) {
+        return true
+    }
+    p->set_focus(mut vm, select, focus_by_mouse())
+    if !p.is_in_page(select) {
+        return true
+    }
+    if p.is_menu(select) {
+        if p.input.selects.open == select {
+            p->close_select(mut vm, false, false)
+        } else {
+            p->open_select(select)
+        }
+        return true
+    }
+    if !p.is_option(node) || !p.can_choose(node) {
+        return true
+    }
+    let several: bool = p.is_multiple(select)
+    p.input.selects.list = select
+    p.input.selects.before = p.options_on(select)
+    p.input.selects.is_loose = false
+    p.input.selects.is_pressed = true
+    let draws: bool = several && (m.modifiers & MODIFIER_SHIFT) != 0
+    let keeps: bool = several && !draws && (m.modifiers & MODIFIER_CONTROL) != 0
+    p->press_option(select, node, draws, keeps)
+    return true
+}
+
+// The mouse went on with its button down.
+fn (p: mut Page)->drag_in_select(node: u32) {
+    let select: u32 = p.input.selects.list
+    if select == 0 || !p.is_option(node) || p.select_of(node) != select || !p.can_choose(node) {
+        return
+    }
+    let several: bool = p.is_multiple(select)
+    if !several {
+        p->put_anchor(select, node)
+    } else if p.anchor_of_list(select) == 0 {
+        return
+    }
+    p->put_list_end(select, node)
+    p->spread_selection(select, !several)
+}
+
+// `input` and `change` of a list come with the release.
+fn (p: mut Page)->release_select(vm: mut jsvm::Vm, node: u32) {
+    let select: u32 = p.input.selects.list
+    let is_in: bool = p.is_select(node) || p.is_option(node)
+    let was_pressed: bool = p.input.selects.is_pressed
+    p.input.selects.is_pressed = false
+    if !was_pressed || select == 0 || !is_in || p.is_menu(select) {
+        return
+    }
+    p->tell_list(mut vm, select)
+}
+
+// ---- where it scrolls ---------------------------------------------------------------------------------------------------
+
+// A list scrolls to the end of its selection, or to its first choice, in a task of its own.
+fn (p: mut Page)->show_end_soon(select: u32) {
+    if p.is_menu(select) || p.input.selects.scrolls.contains(select) {
+        return
+    }
+    p.input.selects.scrolls->push(select)
+    p->post(STEP_LIST_SCROLL, select, 0, jsvm::UNDEFINED)
+}
+
+fn (p: mut Page)->show_end(select: u32) {
+    p.input.selects.scrolls->keep_where(fn(it: u32) bool {
+        return it != select
+    })
+    if !p.is_in_page(select) || !p.is_select(select) || p.is_menu(select) {
+        return
+    }
+    var option: u32 = p.end_of_list(select)
+    if option == 0 {
+        option = p.chosen_option(select)
+    }
+    if option == 0 {
+        return
+    }
+    p->ensure_layout()
+    let b: layout::BoxId = p.box(select)
+    if b == 0 || p.box(option) == 0 {
+        return
+    }
+    // Only the list moves, not what is around it.
+    p->bring_into(b, p.rect(option), ScrollPlace.Nearest, ScrollPlace.Nearest, false)
+}

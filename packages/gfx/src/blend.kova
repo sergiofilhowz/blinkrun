@@ -1,0 +1,401 @@
+import std
+import std::math
+
+// How a colour joins what lies under it: CSS's `mix-blend-mode` and the operators of canvas.
+pub enum Blend implements std::Equality {
+    SourceOver,
+    Clear,
+    Source,
+    Destination,
+    DestinationOver,
+    SourceIn,
+    DestinationIn,
+    SourceOut,
+    DestinationOut,
+    SourceAtop,
+    DestinationAtop,
+    Xor,
+    Plus,
+    Multiply,
+    Screen,
+    Overlay,
+    Darken,
+    Lighten,
+    ColorDodge,
+    ColorBurn,
+    HardLight,
+    SoftLight,
+    Difference,
+    Exclusion,
+    Hue,
+    Saturation,
+    Color,
+    Luminosity,
+}
+
+// A pixel as numbers from 0 to 1, premultiplied.
+struct Ink {
+    r: f32,
+    g: f32,
+    b: f32,
+    a: f32,
+}
+
+fn Ink.from_pixel(p: u32) Ink {
+    let k: f32 = 1.0 / 255.0
+    return Ink{
+        r: f32(p & 0xFF) * k,
+        g: f32((p >> 8) & 0xFF) * k,
+        b: f32((p >> 16) & 0xFF) * k,
+        a: f32(p >> 24) * k,
+    }
+}
+
+fn (i: Ink).pixel() u32 {
+    let a: u32 = unit_byte(i.a)
+    return pack(
+        math::min(unit_byte(i.r), a),
+        math::min(unit_byte(i.g), a),
+        math::min(unit_byte(i.b), a),
+        a,
+    )
+}
+
+// Whether pixels outside the shape change too, so that the operator works on all of the clip.
+pub fn (b: Blend).reaches_beyond() bool {
+    match b {
+        Blend.Clear => return true
+        Blend.Source => return true
+        Blend.SourceIn => return true
+        Blend.DestinationIn => return true
+        Blend.SourceOut => return true
+        Blend.DestinationAtop => return true
+        _ => return false
+    }
+}
+
+// One source pixel on one below it, both premultiplied.
+fn (b: Blend).join(source: u32, under: u32) u32 {
+    let sa: u32 = source >> 24
+    let da: u32 = under >> 24
+    match b {
+        Blend.SourceOver => return source +% fade_pixel(under, 255 - sa)
+        Blend.Clear => return 0
+        Blend.Source => return source
+        Blend.Destination => return under
+        Blend.DestinationOver => return under +% dim_pixel(source, 255 - da)
+        Blend.SourceIn => return fade_pixel(source, da)
+        Blend.DestinationIn => return fade_pixel(under, sa)
+        Blend.SourceOut => return fade_pixel(source, 255 - da)
+        Blend.DestinationOut => return fade_pixel(under, 255 - sa)
+        Blend.SourceAtop => return dim_both(source, da, under, 255 - sa)
+        Blend.DestinationAtop => return dim_both(under, sa, source, 255 - da)
+        Blend.Xor => return dim_both(source, 255 - da, under, 255 - sa)
+        Blend.Plus => return add_pixels(source, under)
+        _ => {}
+    }
+    if b.is_in_bytes() {
+        var out: u32 = (sa + dim_byte(da * (255 - sa))) << 24
+        if b == Blend.Multiply || b == Blend.Screen {
+            out = b.byte(sa, da, sa, da) << 24
+        }
+        for shift in [u32(0), 8, 16] {
+            out |= b.byte((source >> shift) & 0xFF, (under >> shift) & 0xFF, sa, da) << shift
+        }
+        return out
+    }
+    let s: Ink = Ink.from_pixel(source)
+    let d: Ink = Ink.from_pixel(under)
+    match b {
+        Blend.Hue => return s.tint(d, Blend.Hue).pixel()
+        Blend.Saturation => return s.tint(d, Blend.Saturation).pixel()
+        Blend.Color => return s.tint(d, Blend.Color).pixel()
+        Blend.Luminosity => return s.tint(d, Blend.Luminosity).pixel()
+        _ => {}
+    }
+    let out = Ink{
+        r: b.channel(s.r, d.r, s.a, d.a),
+        g: b.channel(s.g, d.g, s.a, d.a),
+        b: b.channel(s.b, d.b, s.a, d.a),
+        a: s.a + d.a - s.a * d.a,
+    }
+    return out.pixel()
+}
+
+// Sums of the channels, each at most 255.
+fn add_pixels(p: u32, q: u32) u32 {
+    let even: u32 = (p & PAIRS) + (q & PAIRS)
+    let odd: u32 = ((p >> 8) & PAIRS) + ((q >> 8) & PAIRS)
+    return pack(
+        math::min(even & 0xFFFF, 255),
+        math::min(odd & 0xFFFF, 255),
+        math::min(even >> 16, 255),
+        math::min(odd >> 16, 255),
+    )
+}
+
+// The modes that work on each channel alone and that Skia has in bytes, where each rounds in its
+// own way.
+fn (b: Blend).is_in_bytes() bool {
+    match b {
+        Blend.Multiply => return true
+        Blend.Screen => return true
+        Blend.Darken => return true
+        Blend.Lighten => return true
+        Blend.Difference => return true
+        Blend.Exclusion => return true
+        Blend.HardLight => return true
+        Blend.Overlay => return true
+        _ => return false
+    }
+}
+
+// Over 255 and rounded up, as Skia divides unless it has to be right.
+fn dim_byte(v: u32) u32 {
+    return (v + 255) >> 8
+}
+
+// One premultiplied channel, as `lowp` of SkRasterPipeline_opts.h has it. The first two are for
+// alpha itself too.
+fn (b: Blend).byte(s: u32, d: u32, sa: u32, da: u32) u32 {
+    let outside: u32 = s * (255 - da) + d * (255 - sa)
+    match b {
+        Blend.Multiply => return dim_byte(outside + s * d)
+        Blend.Screen => return s + d - fade_pixel(s, d)
+        Blend.Darken => return s + d - dim_byte(math::max(s * da, d * sa))
+        Blend.Lighten => return s + d - dim_byte(math::min(s * da, d * sa))
+        Blend.Difference => return s + d - 2 * dim_byte(math::min(s * da, d * sa))
+        Blend.Exclusion => return s + d - 2 * dim_byte(s * d)
+        _ => {}
+    }
+    let twice: u32
+    let whole: u32
+    if b == Blend.HardLight {
+        twice = 2 * s
+        whole = sa
+    } else {
+        twice = 2 * d
+        whole = da
+    }
+    if twice <= whole {
+        return dim_byte(outside + 2 * s * d)
+    }
+    return dim_byte(outside + sa * da - 2 * (da - d) * (sa - s))
+}
+
+// The separable modes that are left, on premultiplied channels, as Skia writes them. Whether px are
+// joined in real numbers even if they are given in bytes.
+fn (b: Blend).is_exact() bool {
+    match b {
+        Blend.ColorDodge, Blend.ColorBurn, Blend.SoftLight => return true
+        Blend.Hue, Blend.Saturation, Blend.Color, Blend.Luminosity => return true
+        _ => return false
+    }
+}
+
+fn (b: Blend).join_real(s: Ink, d: Ink) Ink {
+    match b {
+        Blend.Hue => return s.tint(d, Blend.Hue)
+        Blend.Saturation => return s.tint(d, Blend.Saturation)
+        Blend.Color => return s.tint(d, Blend.Color)
+        Blend.Luminosity => return s.tint(d, Blend.Luminosity)
+        _ => {}
+    }
+    let a: f32
+    match b {
+        Blend.Overlay, Blend.Darken, Blend.Lighten, Blend.ColorDodge, Blend.ColorBurn => {
+            a = s.a + d.a * (1.0 - s.a)
+        }
+        Blend.HardLight, Blend.SoftLight, Blend.Difference, Blend.Exclusion => {
+            a = s.a + d.a * (1.0 - s.a)
+        }
+        _ => a = b.channel(s.a, d.a, s.a, d.a)
+    }
+    return Ink{
+        r: b.channel(s.r, d.r, s.a, d.a),
+        g: b.channel(s.g, d.g, s.a, d.a),
+        b: b.channel(s.b, d.b, s.a, d.a),
+        a: a,
+    }
+}
+
+fn (b: Blend).channel(s: f32, d: f32, sa: f32, da: f32) f32 {
+    let outside: f32 = s * (1.0 - da) + d * (1.0 - sa)
+    match b {
+        Blend.ColorDodge => {
+            if d == 0.0 {
+                return s * (1.0 - da)
+            }
+            if s >= sa {
+                return s + d * (1.0 - sa)
+            }
+            return outside + sa * math::min(da, d * sa / (sa - s))
+        }
+        Blend.ColorBurn => {
+            if d >= da {
+                return d + s * (1.0 - da)
+            }
+            if s <= 0.0 {
+                return d * (1.0 - sa)
+            }
+            return outside + sa * (da - math::min(da, (da - d) * sa / s))
+        }
+        Blend.SoftLight => {
+            let m: f32
+            if da > 0.0 {
+                m = d / da
+            } else {
+                m = 0.0
+            }
+            let s2: f32 = 2.0 * s
+            let mixed: f32
+            if s2 <= sa {
+                mixed = d * (sa + (s2 - sa) * (1.0 - m))
+            } else if 4.0 * d <= da {
+                let m4: f32 = 4.0 * m
+                mixed = d * sa + da * (s2 - sa) * ((m4 * m4 + m4) * (m - 1.0) + 7.0 * m)
+            } else {
+                mixed = d * sa + da * (s2 - sa) * (math::sqrt(m) - m)
+            }
+            return outside + mixed
+        }
+        Blend.Clear => return 0.0
+        Blend.Source => return s
+        Blend.Destination => return d
+        Blend.SourceOver => return s + d * (1.0 - sa)
+        Blend.DestinationOver => return d + s * (1.0 - da)
+        Blend.SourceIn => return s * da
+        Blend.DestinationIn => return d * sa
+        Blend.SourceOut => return s * (1.0 - da)
+        Blend.DestinationOut => return d * (1.0 - sa)
+        Blend.SourceAtop => return s * da + d * (1.0 - sa)
+        Blend.DestinationAtop => return d * sa + s * (1.0 - da)
+        Blend.Xor => return outside
+        Blend.Plus => return math::min(s + d, 1.0)
+        Blend.Multiply => return outside + s * d
+        Blend.Screen => return s + d - s * d
+        Blend.Darken => return s + d - math::max(s * da, d * sa)
+        Blend.Lighten => return s + d - math::min(s * da, d * sa)
+        Blend.Difference => return s + d - 2.0 * math::min(s * da, d * sa)
+        Blend.Exclusion => return s + d - 2.0 * s * d
+        Blend.HardLight => {
+            if 2.0 * s <= sa {
+                return outside + 2.0 * s * d
+            }
+            return outside + sa * da - 2.0 * (da - d) * (sa - s)
+        }
+        Blend.Overlay => {
+            if 2.0 * d <= da {
+                return outside + 2.0 * s * d
+            }
+            return outside + sa * da - 2.0 * (da - d) * (sa - s)
+        }
+        _ => return s
+    }
+}
+
+fn (i: Ink).light() f32 {
+    return i.r * 0.30 + i.g * 0.59 + i.b * 0.11
+}
+
+fn (i: Ink).spread() f32 {
+    return math::max(math::max(i.r, i.g), i.b) - math::min(math::min(i.r, i.g), i.b)
+}
+
+fn (i: Ink).scaled(k: f32) Ink {
+    return Ink{ r: i.r * k, g: i.g * k, b: i.b * k, a: i.a }
+}
+
+// The colour with another range between its channels.
+fn (i: Ink).with_spread(spread: f32) Ink {
+    let low: f32 = math::min(math::min(i.r, i.g), i.b)
+    let range: f32 = i.spread()
+    if range == 0.0 {
+        return Ink{ r: 0.0, g: 0.0, b: 0.0, a: i.a }
+    }
+    let k: f32 = spread / range
+    return Ink{ r: (i.r - low) * k, g: (i.g - low) * k, b: (i.b - low) * k, a: i.a }
+}
+
+// The colour with another lightness, kept between 0 and `limit`.
+fn (i: Ink).with_light(light: f32, limit: f32) Ink {
+    let shift: f32 = light - i.light()
+    var out = Ink{ r: i.r + shift, g: i.g + shift, b: i.b + shift, a: i.a }
+    let low: f32 = math::min(math::min(out.r, out.g), out.b)
+    let high: f32 = math::max(math::max(out.r, out.g), out.b)
+    let middle: f32 = out.light()
+    if low < 0.0 && middle != low {
+        out = out.toward(middle, middle / (middle - low))
+    }
+    if high > limit && high != middle {
+        out = out.toward(middle, (limit - middle) / (high - middle))
+    }
+    return Ink{
+        r: math::max(out.r, 0.0),
+        g: math::max(out.g, 0.0),
+        b: math::max(out.b, 0.0),
+        a: i.a,
+    }
+}
+
+fn (i: Ink).toward(middle: f32, k: f32) Ink {
+    return Ink{
+        r: middle + (i.r - middle) * k,
+        g: middle + (i.g - middle) * k,
+        b: middle + (i.b - middle) * k,
+        a: i.a,
+    }
+}
+
+// The modes that take hue, saturation and lightness apart.
+fn (s: Ink).tint(d: Ink, b: Blend) Ink {
+    let both: f32 = s.a * d.a
+    let c: Ink
+    if b == Blend.Hue {
+        c = s.scaled(s.a).with_spread(d.spread() * s.a).with_light(d.light() * s.a, both)
+    } else if b == Blend.Saturation {
+        c = d.scaled(s.a).with_spread(s.spread() * d.a).with_light(d.light() * s.a, both)
+    } else if b == Blend.Color {
+        c = s.scaled(d.a).with_light(d.light() * s.a, both)
+    } else {
+        c = d.scaled(s.a).with_light(s.light() * d.a, both)
+    }
+    return Ink{
+        r: s.r * (1.0 - d.a) + d.r * (1.0 - s.a) + c.r,
+        g: s.g * (1.0 - d.a) + d.g * (1.0 - s.a) + c.g,
+        b: s.b * (1.0 - d.a) + d.b * (1.0 - s.a) + c.b,
+        a: s.a + d.a - both,
+    }
+}
+
+// Two pixels, each times a byte.
+fn dim_both(p: u32, by: u32, q: u32, with: u32) u32 {
+    let even: u32 = ((p & PAIRS) *% by +% (q & PAIRS) *% with +% PAIRS) >> 8
+    let odd: u32 = ((p >> 8) & PAIRS) *% by +% ((q >> 8) & PAIRS) *% with +% PAIRS
+    return (even & PAIRS) | (odd & ~PAIRS)
+}
+
+// Joins a pixel that is covered in part. Skia fades the source for the modes that come to the same
+// by it, and goes that part of the way for the others.
+fn (b: Blend).partly(source: u32, under: u32, coverage: u32) u32 {
+    if coverage == 0 {
+        return under
+    }
+    if coverage == 255 {
+        return b.join(source, under)
+    }
+    match b {
+        Blend.SourceOver => return b.join(fade_pixel(source, coverage), under)
+        Blend.DestinationOver => return b.join(dim_pixel(source, coverage), under)
+        Blend.DestinationOut => return b.join(dim_pixel(source, coverage), under)
+        Blend.SourceAtop => return b.join(dim_pixel(source, coverage), under)
+        Blend.Xor => return b.join(dim_pixel(source, coverage), under)
+        Blend.Plus => return b.join(dim_pixel(source, coverage), under)
+        _ => return dim_both(b.join(source, under), coverage, under, 255 - coverage)
+    }
+}
+
+// The pixel `coverage` of the way from one to another.
+fn between_pixels(from: u32, to: u32, coverage: u32) u32 {
+    return add_pixels(fade_pixel(from, 255 - coverage), fade_pixel(to, coverage))
+}

@@ -1,0 +1,62 @@
+// SVG drawings inside a page.
+
+import dom
+import dom::names
+import std::math
+import text::number
+
+// The numbers of a list such as `viewBox`.
+fn numbers(text: String) List<f64> {
+    var out = List<f64>.new()
+    for part in parts(text, true) {
+        out->push(number::parse_float(part.bytes()))
+    }
+    return out
+}
+
+// `LayoutSVGRoot::UnscaledNaturalSizingInfo`: the size the attributes and the view box give a
+// drawing. What the page's styles say of `width` and `height` has no part in it.
+fn Tree.svg_natural(d: dom::Dom, node: dom::NodeId, em: f32) Natural {
+    var n = Natural{ w: NONE, h: NONE, ratio_w: 0, ratio_h: 0 }
+    n.w = attribute_size(d.attribute(node, names::WIDTH), em)
+    n.h = attribute_size(d.attribute(node, names::HEIGHT), em)
+    if n.w > 0 && n.h > 0 {
+        n.ratio_w = n.w
+        n.ratio_h = n.h
+        return n
+    }
+    let box: ?String = d.attribute(node, names::CAMEL_VIEW_BOX)
+    if box != null {
+        let v: List<f64> = numbers(box)
+        if v.len() == 4 && v[2] > 0.0 && v[3] > 0.0 {
+            n.ratio_w = lu(f32(v[2]))
+            n.ratio_h = lu(f32(v[3]))
+        }
+    }
+    return n
+}
+
+// A percentage, `auto` and nonsense are no size.
+fn attribute_size(text: ?String, em: f32) i32 {
+    if text == null || text.trim_end().ends_with("%") {
+        return NONE
+    }
+    let size: ?f32 = drawn_length(text, 0.0, em)
+    if size == null {
+        return NONE
+    }
+    return lu(math::max(size, 0.0))
+}
+
+fn (t: mut Tree)->build_svg(d: dom::Dom, node: dom::NodeId, made: BoxId, em: f32) {
+    t->set_picture(made, Tree.svg_natural(d, node, em))
+    var n: dom::NodeId = d.next_in_tree(node, node)
+    for n != 0 {
+        let name: dom::Atom = d.node(n).name
+        if (name == names::TEXT || name == names::IMAGE) && d.is_element(n) {
+            t.drawings->push(made)
+            return
+        }
+        n = next_drawn(d, n, node)
+    }
+}

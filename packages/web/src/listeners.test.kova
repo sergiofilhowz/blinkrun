@@ -1,0 +1,14 @@
+import jslib
+import std::testing
+
+test "a listener may take the listeners of its own target away" {
+    let template: Tab = Tab.template(jslib::template())
+    var tab: Tab = template.open(TabOptions{ .. })
+    tab->run_tasks(template, tab.page.clock.origin)
+    tab->set_content(tab.page.frame, "<p>x")
+    // `document.open()` forgets what the document and the window had.
+    let told: String = tab->told_script(
+        "log = []; for (const n of [1, 2, 3]) document.addEventListener('x', () => { log.push(n); if (n === 1) { document.open(); document.addEventListener('x', () => log.push('new')); document.close() } }); document.dispatchEvent(new Event('x')); document.dispatchEvent(new Event('x')); log.join()",
+    )
+    testing::expect(told == "1,new")
+}

@@ -1,0 +1,73 @@
+import jsvm
+
+// The prototypes of generators, of async generators and of all async iterators.
+
+pub fn install_generators(vm: mut Vm) {
+    let g: Value = vm.intrinsic(jsvm::Intrinsic.GeneratorPrototype)
+    let of_generators: Value = vm.intrinsic(jsvm::Intrinsic.GeneratorFunctionPrototype)
+    vm->define(g, K_CONSTRUCTOR, of_generators, jsvm::CONFIGURABLE)
+    method(mut vm, g, "next", 1, generator_next)
+    method(mut vm, g, "return", 1, generator_return)
+    method(mut vm, g, "throw", 1, generator_throw)
+    tag(mut vm, g, "Generator")
+    let a: Value = vm.intrinsic(jsvm::Intrinsic.AsyncGeneratorPrototype)
+    let of_async: Value = vm.intrinsic(jsvm::Intrinsic.AsyncGeneratorFunctionPrototype)
+    vm->define(a, K_CONSTRUCTOR, of_async, jsvm::CONFIGURABLE)
+    method(mut vm, a, "next", 1, async_generator_next)
+    method(mut vm, a, "return", 1, async_generator_return)
+    method(mut vm, a, "throw", 1, async_generator_throw)
+    tag(mut vm, a, "AsyncGenerator")
+    let i: Value = vm.intrinsic(jsvm::Intrinsic.AsyncIteratorPrototype)
+    method(mut vm, i, "Symbol.asyncIterator", 0, give_this)
+    method(mut vm, i, "Symbol.asyncDispose", 0, async_iterator_dispose)
+}
+
+fn generator_next(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try vm->resume_generator(mut host, args.this, jsvm::Resume.Next, vm.arg(args, 0))
+}
+
+fn generator_return(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try vm->resume_generator(mut host, args.this, jsvm::Resume.Return, vm.arg(args, 0))
+}
+
+fn generator_throw(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try vm->resume_generator(mut host, args.this, jsvm::Resume.Throw, vm.arg(args, 0))
+}
+
+fn async_generator_next(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let how: jsvm::Resume = jsvm::Resume.Next
+    return try vm->resume_async_generator(mut host, args.this, how, vm.arg(args, 0))
+}
+
+fn async_generator_return(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let how: jsvm::Resume = jsvm::Resume.Return
+    return try vm->resume_async_generator(mut host, args.this, how, vm.arg(args, 0))
+}
+
+fn async_generator_throw(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let how: jsvm::Resume = jsvm::Resume.Throw
+    return try vm->resume_async_generator(mut host, args.this, how, vm.arg(args, 0))
+}
+
+fn async_iterator_dispose(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let cap: Capability = plain_capability(mut vm)
+    let f: Value!Thrown = vm->get_method(mut host, args.this, K_RETURN)
+    if f.error != null {
+        return try cap.catch(mut vm, mut host, f.error)
+    }
+    if f.is_undefined() {
+        try cap.fulfil(mut vm, mut host, UNDEFINED)
+        return cap.promise
+    }
+    let r: Value!Thrown = vm->call(mut host, f, args.this, [UNDEFINED])
+    if r.error != null {
+        return try cap.catch(mut vm, mut host, r.error)
+    }
+    let p: Value!Thrown = vm->promise_of(mut host, r)
+    if p.error != null {
+        return try cap.catch(mut vm, mut host, p.error)
+    }
+    let empty: Value = closure(mut vm, N_VOID, 1, UNDEFINED)
+    try vm->then(mut host, p, empty, UNDEFINED, cap.promise)
+    return cap.promise
+}

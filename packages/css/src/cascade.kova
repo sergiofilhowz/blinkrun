@@ -1,0 +1,1885 @@
+import std::math
+import std
+
+// From the declarations that an element's rules make to its computed style: the winner of each
+// property, custom properties replaced, values computed, and what one property does to another.
+
+// A block that applies to an element. `high` ranks its origin, tree and layer; blocks stand in the
+// order of the cascade, the weakest first.
+struct Applied implements std::Equality {
+    high: u32,
+    block: u32,
+}
+
+// Facts of an element that its rules don't tell.
+struct Making {
+    is_root: bool,
+    // The parent box lays its children out as flex or grid items.
+    is_item: bool,
+    // In the top layer, or a backdrop: never in the flow.
+    on_top: bool,
+    kind: ElementKind,
+    inert: bool,
+    of_pseudo: bool,
+    // A `::selection` or a `::highlight()`, with what the parent's gives it.
+    highlights: bool,
+    given: u32,
+    // `PLACE_…`: only the properties for this pseudo-element count. 0 is all.
+    place: u8,
+}
+
+fn Making.for_pseudo(is_item: bool) Making {
+    return Making{
+        is_root: false,
+        is_item: is_item,
+        on_top: false,
+        kind: ElementKind.Other,
+        inert: false,
+        of_pseudo: true,
+        highlights: false,
+        given: 0,
+        place: 0,
+    }
+}
+
+// `::file-selector-button` and the parts of controls
+fn Making.for_part(part: PseudoElement, is_item: bool) Making {
+    var made: Making = Making.for_pseudo(is_item)
+    match part {
+        PseudoElement.FileSelectorButton,
+        PseudoElement.SliderContainer,
+        PseudoElement.SliderThumb,
+        PseudoElement.SpinButton,
+        PseudoElement.SearchCancelButton,
+        PseudoElement.MeterInner => made.kind = ElementKind.NativePart
+        _ => {}
+    }
+    return made
+}
+
+// `::first-letter` or `::first-line`
+fn Making.for_line(place: u8) Making {
+    var made: Making = Making.for_pseudo(false)
+    made.place = place
+    return made
+}
+
+// `::before` and `::after`
+fn Making.for_generated(is_item: bool) Making {
+    var made: Making = Making.for_pseudo(is_item)
+    made.kind = ElementKind.Generated
+    return made
+}
+
+fn Making.for_backdrop() Making {
+    var made: Making = Making.for_pseudo(false)
+    made.on_top = true
+    return made
+}
+
+// `style` is that of the list item.
+fn Making.for_marker(style: Style) Making {
+    var made: Making = Making.for_line(PLACE_MARKER)
+    if !style.list_style_inside && style.is_list_item() && style.display != Display.Inline {
+        made.kind = ElementKind.OutsideMarker
+    }
+    return made
+}
+
+fn Making.for_highlight(given: u32) Making {
+    var made: Making = Making.for_pseudo(false)
+    made.highlights = true
+    made.given = given
+    return made
+}
+
+// Elements whose `display` and alignment follow rules of their own.
+enum ElementKind implements std::Equality {
+    Other,
+    // `align` of the elements around it doesn't reach into it.
+    Table,
+    // A form control: its box is never inline, a table's part or a list item.
+    Control,
+    // The same, with parts of their own in the way they are adjusted: a `select` that opens a menu,
+    // the inputs that are buttons, checkboxes and radio buttons, and `textarea`.
+    Menu,
+    InputButton,
+    Checkbox,
+    TextArea,
+    // The same, and read from left to right whatever the page says: the inputs for dates and times.
+    Dated,
+    // The same, but `contents` is allowed.
+    Button,
+    // Shown by itself, so that `display: contents` leaves nothing.
+    Replaced,
+    // The same, and the text decorations around it stay outside: `svg`.
+    Picture,
+    // Inside of a picture; then the ones that `display: contents` leaves out alone, and the ones
+    // that hold text.
+    Drawn,
+    DrawnGroup,
+    DrawnText,
+    Legend,
+    Frame,
+    // Of MathML, which alone can be `display: math`.
+    Formula,
+    // A `::marker` that stands outside of its list item.
+    OutsideMarker,
+    // `::before` and `::after`
+    Generated,
+    // A part of a control that the browser may draw, `::file-selector-button` among them: as
+    // `Button`, unless `appearance` is `none`.
+    NativePart,
+}
+
+struct Cascade {
+    // By longhand: the winning value, valid when `marks` has the number of the run.
+    values: List<Value>,
+    marks: List<u32>,
+    // Which declaration came later, for logical properties beside physical ones.
+    ranks: List<u32>,
+    sources: List<u32>,
+    important: List<bool>,
+    run: u32,
+    // The properties that are set, in no order until they are computed.
+    set: List<u16>,
+    customs: List<CustomValue>,
+    takes_customs: bool,
+    // The sets of custom properties made so far, by the parent's and the blocks that declare some.
+    known_sets: Map<u64, u32>,
+    // `USES_…`, for the font's size and for the line's height.
+    used_above: u32,
+    used_by_line: u32,
+    sequence: u32,
+    // What the last style asked of `Measures`: `USES_*`.
+    used: u32,
+    attributes: List<AttributeText>,
+    // What moves the element's properties, the weakest first.
+    pulls: List<Pull>,
+    // The set of custom properties that the values of keyframes see.
+    seen_variables: u32,
+    // The element's colour, once it is known.
+    color_id: u32,
+    // The properties whose values the highlight of the parent gave. They are computed.
+    from_above: List<u16>,
+    // Of a highlight, see `StyleTables.chooses_colors`.
+    picks_colors: bool,
+}
+
+fn Cascade.new() Cascade {
+    let count: usize = usize(LONGHANDS) + 1
+    return Cascade{
+        values: List<Value>.filled(count, Value.Empty),
+        marks: List<u32>.filled(count, 0),
+        ranks: List<u32>.filled(count, 0),
+        sources: List<u32>.filled(count, 0),
+        important: List<bool>.filled(count, false),
+        run: 0,
+        set: List<u16>.new(),
+        customs: List<CustomValue>.new(),
+        takes_customs: true,
+        known_sets: Map<u64, u32>.new(),
+        used_above: 0,
+        used_by_line: 0,
+        sequence: 0,
+        used: 0,
+        attributes: List<AttributeText>.new(),
+        pulls: List<Pull>.new(),
+        seen_variables: 0,
+        color_id: 0,
+        from_above: List<u16>.new(),
+        picks_colors: false,
+    }
+}
+
+// ---- winners ---------------------------------------------------------------------------
+
+fn (c: mut Cascade)->put(property: u16, v: Value, source: u32, important: bool) {
+    let p = usize(property)
+    if c.marks[p] != c.run {
+        c.marks[p] = c.run
+        c.set->push(property)
+    }
+    c.sequence += 1
+    c.values[p] = v
+    c.ranks[p] = c.sequence
+    c.sources[p] = source
+    c.important[p] = important
+}
+
+// Finds the winners. The custom properties are left out when `customs` is false.
+fn (c: mut Cascade)->apply(x: Sheets, applied: List<Applied>, customs: bool) {
+    c.takes_customs = customs
+    c.run += 1
+    c.sequence = 0
+    c.set->clear()
+    c.customs->clear()
+    var flags: u8 = 0
+    for i, one in applied {
+        let block: Block = x.blocks[usize(one.block)]
+        flags |= block.flags
+        if (block.flags & BLOCK_NORMAL) != 0 {
+            c->apply_block(x, block, u32(i), false)
+        }
+    }
+    if (flags & BLOCK_IMPORTANT) == 0 {
+        return
+    }
+    // Important ones win the other way round between origins, trees and layers, not within one.
+    // Only the style attribute wins over the layers of its tree here, too, so it waits for them.
+    var inline: ?usize = null
+    var end: usize = applied.len()
+    for end > 0 {
+        var start: usize = end - 1
+        if (
+            inline != null
+            && (applied[start].high >> TREE_SHIFT) != (applied[inline].high >> TREE_SHIFT)
+        ) {
+            c->apply_block(x, x.blocks[usize(applied[inline].block)], u32(inline), true)
+            inline = null
+        }
+        if (applied[start].high & LAYER_MASK) == INLINE_LAYER {
+            inline = start
+            end = start
+            continue
+        }
+        for start > 0 && applied[start - 1].high == applied[start].high {
+            start -= 1
+        }
+        for i in start..<end {
+            let block: Block = x.blocks[usize(applied[i].block)]
+            if (block.flags & BLOCK_IMPORTANT) != 0 {
+                c->apply_block(x, block, u32(i), true)
+            }
+        }
+        end = start
+    }
+    if inline != null {
+        c->apply_block(x, x.blocks[usize(applied[inline].block)], u32(inline), true)
+    }
+}
+
+fn (c: mut Cascade)->apply_block(x: Sheets, block: Block, source: u32, important: bool) {
+    let start = usize(block.start)
+    for i in start..<(start + usize(block.count)) {
+        let one: Declaration = x.declarations[i]
+        if one.important == important {
+            if one.property == P_CUSTOM {
+                if c.takes_customs {
+                    c->put_custom(one.name, one.value, source, important)
+                }
+            } else if one.property == P_ALL {
+                for property in 1..<LONGHANDS {
+                    if is_in_all(property) {
+                        c->put(property, one.value, source, important)
+                    }
+                }
+            } else {
+                c->put(one.property, one.value, source, important)
+            }
+        }
+    }
+}
+
+// Drops what isn't for this pseudo-element.
+fn (c: mut Cascade)->keep_place(place: u8) {
+    var kept: usize = 0
+    for i in 0..<c.set.len() {
+        let property: u16 = c.set[i]
+        if (PROPERTY_PLACES[usize(property)] & place) != 0 {
+            c.set[kept] = property
+            kept += 1
+        } else {
+            c.marks[usize(property)] = 0
+        }
+    }
+    c.set->keep_first(kept)
+}
+
+// Drops what doesn't move this pseudo-element. Of a `::first-letter` scripts move what rules can't
+// set, but for its `display`.
+fn (c: mut Cascade)->keep_pulls(place: u8) {
+    var kept = List<Pull>.new()
+    for one in c.pulls {
+        let moves: bool
+        if one.property == P_CUSTOM {
+            moves = true
+        } else if place == PLACE_LETTER {
+            moves = one.property != P_DISPLAY
+        } else {
+            moves = (PROPERTY_PLACES[usize(one.property)] & place) != 0
+        }
+        if moves {
+            kept->push(one)
+        }
+    }
+    c.pulls = own kept
+}
+
+// Whether `all` sets a property.
+fn is_in_all(property: u16) bool {
+    match property {
+        0, P_ALL, P_CUSTOM, P_DIRECTION, P_UNICODE_BIDI => return false
+        _ => return property < LONGHANDS
+    }
+}
+
+// What a property had before the origin (or the layer) of a declaration spoke: `revert` and
+// `revert-layer`.
+fn Cascade.before_source(
+    x: Sheets,
+    applied: List<Applied>,
+    property: u16,
+    name: u32,
+    source: u32,
+    important: bool,
+    whole_origin: bool,
+    sides: ?Sides,
+) Before {
+    let high: u32 = applied[usize(source)].high
+    var best = Before{ found: false, value: Value.Empty, source: 0, important: important }
+    var best_rank: u64 = 0
+    var i: usize = 0
+    for i < applied.len() {
+        let one: Applied = applied[i]
+        let earlier: bool
+        if whole_origin {
+            // Hints and the author's rules are one origin here.
+            earlier = (
+                author_or_less(one.high >> ORIGIN_SHIFT) < author_or_less(high >> ORIGIN_SHIFT)
+            )
+        } else {
+            earlier = one.high < high
+        }
+        if earlier {
+            let block: Block = x.blocks[usize(one.block)]
+            let start = usize(block.start)
+            for j in start..<(start + usize(block.count)) {
+                let it: Declaration = x.declarations[j]
+                let speaks: bool = (
+                    it.is_of(property, name)
+                    || (it.property == P_ALL && is_in_all(property))
+                    || (sides != null && sides.physical(it.property) == property)
+                )
+                if speaks && (!best.found || one.rank(it.important) >= best_rank) {
+                    best = Before{
+                        found: true,
+                        value: it.value,
+                        source: u32(i),
+                        important: it.important,
+                    }
+                    best_rank = one.rank(it.important)
+                }
+            }
+        }
+        i += 1
+    }
+    return best
+}
+
+// The place in the cascade of a block's declarations, the important ones over all others.
+fn (one: Applied).rank(important: bool) u64 {
+    if !important {
+        return u64(one.high)
+    }
+    var high: u64 = u64(one.high) + 1
+    if (one.high & LAYER_MASK) == INLINE_LAYER {
+        high = u64(one.high & ~LAYER_MASK)
+    }
+    return (1 << 40) - high
+}
+
+// A value that no declaration gave.
+const NO_DECLARATION: u32 = u32.MAX
+
+struct Before {
+    found: bool,
+    value: Value,
+    source: u32,
+    important: bool,
+}
+
+fn author_or_less(origin: u32) u32 {
+    if origin == ORIGIN_HINTS {
+        return ORIGIN_AUTHOR
+    }
+    return origin
+}
+
+// ---- values ----------------------------------------------------------------------------
+
+// The specified value behind the winner: functions replaced, `revert` followed, `unset` told apart.
+// What stays is a plain value, `inherit` or `initial`.
+fn (c: Cascade).settled(
+    t: mut StyleTables,
+    x: Sheets,
+    applied: List<Applied>,
+    property: u16,
+    variables: u32,
+    highlights: bool,
+    sides: ?Sides,
+) Settled {
+    var v: Value = c.values[usize(property)]
+    var source: u32 = c.sources[usize(property)]
+    var important: bool = c.important[usize(property)]
+    var rounds: u32 = 0
+    for rounds < 8 {
+        rounds += 1
+        match v {
+            Value.Raw, Value.Part => {
+                let base: u32 = t.base
+                t.base = x.base_of(applied, source, base)
+                v = t->with_variables(property, v, variables, c.attributes) ?? word(KW_UNSET)
+                t.base = base
+                continue
+            }
+            Value.Keyword => {}
+            _ => return Settled{ value: v, source: source }
+        }
+        match v.keyword() {
+            KW_REVERT, KW_REVERT_LAYER => {
+                let before: Before = Cascade.before_source(
+                    x,
+                    applied,
+                    property,
+                    0,
+                    source,
+                    important,
+                    v.keyword() == KW_REVERT,
+                    sides,
+                )
+                if !before.found {
+                    v = word(KW_UNSET)
+                    source = NO_DECLARATION
+                } else {
+                    v = before.value
+                    source = before.source
+                    important = before.important
+                }
+            }
+            KW_UNSET => {
+                if is_inherited(property) || highlights {
+                    return Settled{ value: word(KW_INHERIT), source: source }
+                }
+                return Settled{ value: word(KW_INITIAL), source: source }
+            }
+            _ => return Settled{ value: v, source: source }
+        }
+    }
+    return Settled{ value: word(KW_INITIAL), source: source }
+}
+
+struct Settled {
+    value: Value,
+    // The place in `applied` of the declaration it comes from, NO_DECLARATION for none.
+    source: u32,
+}
+
+// What the addresses in a declaration are relative to.
+fn (x: Sheets).base_of(applied: List<Applied>, source: u32, otherwise: u32) u32 {
+    if usize(source) >= applied.len() {
+        return otherwise
+    }
+    return x.blocks[usize(applied[usize(source)].block)].base
+}
+
+// Whether what a text says may depend on where it was written.
+fn has_addresses(text: String) bool {
+    return text.contains("url(") || text.contains("image-set(")
+}
+
+// Parses a value with `var()` in it for one longhand, null when it isn't valid with what the
+// variables hold.
+fn (t: mut StyleTables)->with_variables(
+    property: u16,
+    v: Value,
+    variables: u32,
+    attributes: List<AttributeText>,
+) ?Value {
+    let raw: u32 = v.text_id()
+    // The value follows from what the custom properties it names hold.
+    var whole: u64 = mix(mix(HASH_START, (u64(raw) << 16) | u64(property)), u64(t.base))
+    if !t.references.contains(raw) {
+        t.references->put(raw, t.names_in(raw))
+    }
+    let names: ?List<u32> = t.references.get(raw)
+    var keeps = false
+    if names != null {
+        keeps = true
+        for name in names {
+            keeps = keeps && name != 0
+            whole = mix(whole, u64(t.variable(variables, name)))
+        }
+    }
+    if keeps {
+        let known: ?Value = t.replaced.get(whole)
+        if known != null {
+            if known == Value.Empty {
+                return null
+            }
+            return known
+        }
+    }
+    let made: ?Value = t->parse_with_variables(property, v, variables, attributes)
+    if keeps {
+        t.replaced->put(whole, made ?? Value.Empty)
+    }
+    return made
+}
+
+fn (t: mut StyleTables)->parse_with_variables(
+    property: u16,
+    v: Value,
+    variables: u32,
+    attributes: List<AttributeText>,
+) ?Value {
+    let raw: u32 = v.text_id()
+    let text: ?u32 = t->substitute(raw, variables, List<Variable>.new(), attributes)
+    if text == null {
+        return null
+    }
+    let key: u64 = (u64(text) << 16) | u64(property)
+    let known: ?Value = t.parsed.get(key)
+    let is_known: bool = known != null && !has_addresses(t.texts[usize(text)])
+    if known != null && is_known {
+        if known == Value.Empty {
+            return null
+        }
+        return known
+    }
+    var out = List<Declaration>.new()
+    var asked: u16 = property
+    match v {
+        Value.Part => asked = v.shorthand
+        _ => {}
+    }
+    var r: Reader = Reader.new(t.texts[usize(text)], false)
+    r.resolves = true
+    if !r.s.at_end() {
+        r->declaration(mut t, asked, false, mut out)
+    }
+    if out.len() == 0 {
+        t.parsed->put(key, Value.Empty)
+        return null
+    }
+    // A shorthand gives all of its longhands at once.
+    var found: ?Value = null
+    for one in out {
+        t.parsed->put((u64(text) << 16) | u64(one.property), one.value)
+        if one.property == property {
+            found = one.value
+        }
+    }
+    return found
+}
+
+// ---- the style -------------------------------------------------------------------------
+
+// Which side `part` of a group names, 0 to 3 for top, right, bottom and left, or a corner
+// clockwise.
+fn physical_part(part: u8, writing_mode: u8, ltr: bool) usize {
+    // The sides block-start and inline-start are on.
+    let block_start: usize
+    let inline_start: usize
+    match writing_mode {
+        0 => {
+            block_start = 0
+            if ltr {
+                inline_start = 3
+            } else {
+                inline_start = 1
+            }
+        }
+        1, 3 => {
+            block_start = 1
+            if ltr {
+                inline_start = 0
+            } else {
+                inline_start = 2
+            }
+        }
+        _ => {
+            block_start = 3
+            // `sideways-lr` runs upwards.
+            if ltr == (writing_mode == 2) {
+                inline_start = 0
+            } else {
+                inline_start = 2
+            }
+        }
+    }
+    let vertical: bool = writing_mode != 0
+    match part {
+        0 => return block_start
+        1 => return (block_start + 2) % 4
+        2 => return inline_start
+        3 => return (inline_start + 2) % 4
+        // The groups of sizes hold height, width, height, width.
+        4 => return usize(vertical)
+        5 => return usize(!vertical)
+        6 => return corner_of(block_start, inline_start)
+        7 => return corner_of(block_start, (inline_start + 2) % 4)
+        8 => return corner_of((block_start + 2) % 4, (inline_start + 2) % 4)
+        _ => return corner_of((block_start + 2) % 4, inline_start)
+    }
+}
+
+// The corner between two sides: 0 top left, 1 top right, 2 bottom right, 3 bottom left.
+fn corner_of(a: usize, b: usize) usize {
+    let top: bool = a == 0 || b == 0
+    let right: bool = a == 1 || b == 1
+    if top {
+        return usize(right)
+    }
+    if right {
+        return 2
+    }
+    return 3
+}
+
+fn (c: Cascade).is_set(property: u16) bool {
+    return c.marks[usize(property)] == c.run
+}
+
+fn (c: mut Cascade)->settle(property: u16, made: Settled) {
+    c.values[usize(property)] = made.value
+    c.sources[usize(property)] = made.source
+}
+
+// Whether the author's sheets gave a property its value, once that is settled.
+fn (c: Cascade).is_by_author(applied: List<Applied>, property: u16) bool {
+    let source = usize(c.sources[usize(property)])
+    return source < applied.len() && (applied[source].high >> ORIGIN_SHIFT) == ORIGIN_AUTHOR
+}
+
+// What logical properties mean on an element.
+struct Sides {
+    writing_mode: u8,
+    ltr: bool,
+}
+
+// The physical property that a logical one stands for, 0 for any other.
+fn (s: Sides).physical(property: u16) u16 {
+    let p = usize(property)
+    if p >= LOGICAL_GROUP.len() || LOGICAL_GROUP[p] == 0 {
+        return 0
+    }
+    let group = usize(LOGICAL_GROUP[p] - 1)
+    return LOGICAL_PHYSICAL[group * 4 + physical_part(LOGICAL_PART[p], s.writing_mode, s.ltr)]
+}
+
+// Whether a property is a logical one, or may be what a logical one stands for.
+fn has_sides(property: u16) bool {
+    if LOGICAL_GROUP[usize(property)] != 0 {
+        return true
+    }
+    for one in LOGICAL_PHYSICAL {
+        if one == property {
+            return true
+        }
+    }
+    return false
+}
+
+fn (v: Value).is_reverting() bool {
+    return v.is_keyword(KW_REVERT) || v.is_keyword(KW_REVERT_LAYER)
+}
+
+// Puts a logical property's value in the place of the physical one it means, when it came later.
+fn (c: mut Cascade)->map_logical(property: u16, writing_mode: u8, ltr: bool) {
+    let p = usize(property)
+    let group = usize(LOGICAL_GROUP[p] - 1)
+    let physical: u16 = (
+        LOGICAL_PHYSICAL[group * 4 + physical_part(LOGICAL_PART[p], writing_mode, ltr)]
+    )
+    let q = usize(physical)
+    if c.marks[q] == c.run && c.ranks[q] > c.ranks[p] {
+        return
+    }
+    if c.marks[q] != c.run {
+        c.marks[q] = c.run
+        c.set->push(physical)
+    }
+    c.values[q] = c.values[p]
+    c.ranks[q] = c.ranks[p]
+    c.sources[q] = c.sources[p]
+    c.important[q] = c.important[p]
+}
+
+// What the native look of a control depends on.
+fn (s: mut Style)->note_author(property: u16) {
+    match property {
+        P_BACKGROUND_ATTACHMENT,
+        P_BACKGROUND_CLIP,
+        P_BACKGROUND_COLOR,
+        P_BACKGROUND_IMAGE,
+        P_BACKGROUND_ORIGIN,
+        P_BACKGROUND_POSITION_X,
+        P_BACKGROUND_POSITION_Y,
+        P_BACKGROUND_SIZE => s.author_background = true
+        P_BORDER_TOP_COLOR,
+        P_BORDER_RIGHT_COLOR,
+        P_BORDER_BOTTOM_COLOR,
+        P_BORDER_LEFT_COLOR,
+        P_BORDER_TOP_STYLE,
+        P_BORDER_RIGHT_STYLE,
+        P_BORDER_BOTTOM_STYLE,
+        P_BORDER_LEFT_STYLE,
+        P_BORDER_TOP_WIDTH,
+        P_BORDER_RIGHT_WIDTH,
+        P_BORDER_BOTTOM_WIDTH,
+        P_BORDER_LEFT_WIDTH,
+        P_BORDER_BLOCK_START_COLOR,
+        P_BORDER_BLOCK_END_COLOR,
+        P_BORDER_INLINE_START_COLOR,
+        P_BORDER_INLINE_END_COLOR,
+        P_BORDER_BLOCK_START_STYLE,
+        P_BORDER_BLOCK_END_STYLE,
+        P_BORDER_INLINE_START_STYLE,
+        P_BORDER_INLINE_END_STYLE,
+        P_BORDER_BLOCK_START_WIDTH,
+        P_BORDER_BLOCK_END_WIDTH,
+        P_BORDER_INLINE_START_WIDTH,
+        P_BORDER_INLINE_END_WIDTH,
+        P_BORDER_IMAGE_OUTSET,
+        P_BORDER_IMAGE_REPEAT,
+        P_BORDER_IMAGE_SLICE,
+        P_BORDER_IMAGE_SOURCE,
+        P_BORDER_IMAGE_WIDTH => s.author_border = true
+        P_BORDER_TOP_LEFT_RADIUS,
+        P_BORDER_TOP_RIGHT_RADIUS,
+        P_BORDER_BOTTOM_LEFT_RADIUS,
+        P_BORDER_BOTTOM_RIGHT_RADIUS,
+        P_BORDER_START_START_RADIUS,
+        P_BORDER_START_END_RADIUS,
+        P_BORDER_END_START_RADIUS,
+        P_BORDER_END_END_RADIUS => {
+            s.author_border = true
+            s.author_border_radius = true
+        }
+        _ => {}
+    }
+}
+
+// The old names of properties that are others now, and what they set.
+const SURROGATES: [10]u16 = [
+    P_WEBKIT_WRITING_MODE,
+    P_WRITING_MODE,
+    P_WEBKIT_TEXT_ORIENTATION,
+    P_TEXT_ORIENTATION,
+    P_WEBKIT_TEXT_COMBINE,
+    P_TEXT_COMBINE_UPRIGHT,
+    P_WEBKIT_RUBY_POSITION,
+    P_RUBY_POSITION,
+    P_WEBKIT_LINE_BREAK,
+    P_LINE_BREAK,
+]
+
+fn (c: mut Cascade)->settle_surrogates() {
+    var i: usize = 0
+    for i < SURROGATES.len() {
+        let from: u16 = SURROGATES[i]
+        let to: u16 = SURROGATES[i + 1]
+        i += 2
+        if !c.is_set(from) {
+            continue
+        }
+        if !c.is_set(to) || c.ranks[usize(from)] > c.ranks[usize(to)] {
+            c->force(to, c.values[usize(from)].of_surrogate())
+        }
+        // It is itself no property of a style.
+        c.marks[usize(from)] = 0
+        var kept: usize = 0
+        for k in 0..<c.set.len() {
+            if c.set[k] != from {
+                c.set[kept] = c.set[k]
+                kept += 1
+            }
+        }
+        c.set->keep_first(kept)
+    }
+}
+
+fn (v: Value).of_surrogate() Value {
+    match v.keyword() {
+        KW_VERTICAL_RIGHT => return word(KW_MIXED)
+        KW_HORIZONTAL => return word(KW_ALL)
+        KW_BEFORE => return word(KW_OVER)
+        KW_AFTER => return word(KW_UNDER)
+        _ => return v
+    }
+}
+
+// Whether one of two properties is a logical one that may stand for the same side or size as the
+// other, a physical one.
+fn share_a_group(a: u16, b: u16) bool {
+    if a == P_CUSTOM || b == P_CUSTOM {
+        return false
+    }
+    let first: u8 = LOGICAL_GROUP[usize(a)]
+    let second: u8 = LOGICAL_GROUP[usize(b)]
+    if (first == 0) == (second == 0) {
+        return false
+    }
+    let group: usize = usize(first + second - 1)
+    let physical: u16
+    if first == 0 {
+        physical = a
+    } else {
+        physical = b
+    }
+    for i in 0..<4 {
+        if LOGICAL_PHYSICAL[group * 4 + i] == physical {
+            return true
+        }
+    }
+    return false
+}
+
+// The computed value a property gets, from its settled one.
+fn (t: mut StyleTables)->computed_from(
+    property: u16,
+    v: Value,
+    parent: Style,
+    m: mut Measures,
+) Value {
+    match v.keyword() {
+        KW_INHERIT => {
+            if !is_inherited(property) {
+                m.used |= USES_PARENT
+            }
+            return t.value_in(parent, property)
+        }
+        KW_INITIAL => {
+            match property {
+                P_BORDER_TOP_WIDTH,
+                P_BORDER_RIGHT_WIDTH,
+                P_BORDER_BOTTOM_WIDTH,
+                P_BORDER_LEFT_WIDTH,
+                P_OUTLINE_WIDTH,
+                P_COLUMN_RULE_WIDTH => {
+                    // Taken back to nothing where the line has no style.
+                    return word(KW_MEDIUM).line_width_of(f64(t.zoom))
+                }
+                _ => return t.computed_initials[usize(property)]
+            }
+        }
+        _ => {
+            let made: Value = t->compute_property(property, v, mut m, f64(t.zoom))
+            match made {
+                Value.Number, Value.Percent, Value.Dimension => {
+                    if math::abs(made.amount()) <= LONGEST {
+                        return made
+                    }
+                    return made.within_limits(property)
+                }
+                _ => return made
+            }
+        }
+    }
+}
+
+fn (c: mut Cascade)->make_style(
+    t: mut StyleTables,
+    x: Sheets,
+    applied: List<Applied>,
+    parent: Style,
+    has_parent: bool,
+    making: Making,
+    m: mut Measures,
+    environment_dark: bool,
+) Style {
+    var s: Style = t.initial
+    if has_parent {
+        s->take_inherited(parent)
+    }
+    s.inert = s.inert || making.inert
+    // Elements with the same rules for custom properties and the same parent's share the set.
+    var h: u64 = mix(HASH_START, u64(s.variables))
+    var keeps = true
+    for one in applied {
+        let flags: u8 = x.blocks[usize(one.block)].flags
+        if (flags & BLOCK_CUSTOM) != 0 {
+            h = mix(h, (u64(one.high) << 32) | u64(one.block))
+            keeps = keeps && (flags & (BLOCK_ATTRIBUTES | BLOCK_REVERTS)) == 0
+        }
+    }
+    keeps = keeps && !c.pulls_customs()
+    let known: ?u32 = c.known_sets.get(h)
+    var by_customs: u32 = 0
+    if keeps && known != null {
+        c->apply(x, applied, false)
+        s.variables = known
+    } else {
+        c->apply(x, applied, true)
+        var w = Customs{
+            above: s.variables,
+            base: t->variable_set(s.variables, List<Variable>.new(), List<Variable>.new()),
+            depth: 0,
+            cycle: NO_CYCLE,
+            cycle_end: 0,
+            font: Awaited{ state: TO_DO, place: 0 },
+            line: Awaited{ state: TO_DO, place: 0 },
+            measured: 0,
+            early: false,
+            relative: false,
+            m: m,
+            parent: parent,
+            making: making,
+            dark: environment_dark,
+        }
+        s.variables = c->variables(mut t, x, applied, mut w)
+        by_customs = w.m.used
+        if keeps && !w.relative {
+            c.known_sets->put(h, s.variables)
+        }
+    }
+
+    if making.highlights {
+        c->keep_highlighting()
+    }
+    if making.place != 0 {
+        c->keep_place(making.place)
+    }
+    let is_over: bool = making.on_top && !making.of_pseudo
+    if is_over || c.is_set(P_OVERLAY) {
+        // The browser alone says it, of what is in the top layer.
+        let which: u16
+        if is_over {
+            which = KW_AUTO
+        } else {
+            which = KW_NONE
+        }
+        c->put(P_OVERLAY, word(which), u32.MAX, true)
+    }
+    if (
+        making.kind == ElementKind.Generated
+        && c.is_set(P_CONTENT)
+        && c.values[usize(P_CONTENT)].is_keyword(KW_INHERIT)
+    ) {
+        c.values[usize(P_CONTENT)] = word(KW_NONE)
+    }
+    // The values of the fonts, the direction and the colour measure or name all others.
+    c.picks_colors = false
+    var waits_for_sides = false
+    var i: usize = 0
+    for i < c.set.len() {
+        let property: u16 = c.set[i]
+        i += 1
+        if c.values[usize(property)].is_reverting() && has_sides(property) {
+            // What stood there before may be a logical property, or a physical one.
+            waits_for_sides = true
+            continue
+        }
+        let made: Settled = c.settled(
+            mut t,
+            x,
+            applied,
+            property,
+            s.variables,
+            making.highlights,
+            null,
+        )
+        c->settle(property, made)
+        if c.is_by_author(applied, property) {
+            s->note_author(property)
+            if property == P_COLOR || property == P_BACKGROUND_COLOR {
+                c.picks_colors = true
+            }
+        }
+    }
+    c.from_above->clear()
+    if making.highlights {
+        c->take_from_above(t, making.given)
+    }
+    if c.pulls.len() > 0 {
+        c.seen_variables = s.variables
+        c->put_pulled()
+    }
+    t.zoom = s.zoom
+    let parent_size: f64 = t.value_in(parent, P_FONT_SIZE).amount()
+    var inherited = List<RareValue>.new()
+    c->settle_surrogates()
+    c->fonts_of(mut t, mut s, mut inherited, parent, making, environment_dark, mut m)
+    m.used |= by_customs
+    c->color_value(mut t, mut s, mut inherited, parent, making, mut m)
+
+    // Logical properties by the direction that is known now.
+    let ltr: bool = s.direction == Direction.Ltr
+    i = 0
+    let count: usize = c.set.len()
+    for i < count {
+        let property: u16 = c.set[i]
+        if LOGICAL_GROUP[usize(property)] != 0 {
+            c->map_logical(property, s.writing_mode, ltr)
+        }
+        i += 1
+    }
+    if waits_for_sides {
+        let sides = Sides{ writing_mode: s.writing_mode, ltr: ltr }
+        for j in 0..<c.set.len() {
+            let property: u16 = c.set[j]
+            if LOGICAL_GROUP[usize(property)] == 0 && c.values[usize(property)].is_reverting() {
+                let made: Settled = c.settled(
+                    mut t,
+                    x,
+                    applied,
+                    property,
+                    s.variables,
+                    making.highlights,
+                    sides,
+                )
+                c->settle(property, made)
+                if c.is_by_author(applied, property) {
+                    s->note_author(property)
+                }
+            }
+        }
+    }
+    if c.pulls.len() > 0 {
+        c->map_pulls(s.writing_mode, ltr)
+    }
+    c.set->sort()
+
+    var own_values = List<RareValue>.new()
+    var groups: u32 = 0
+    t.hides = c.is_set(P_DISPLAY) && c.values[usize(P_DISPLAY)].is_keyword(KW_NONE)
+    for property in c.set {
+        if is_first(property) || LOGICAL_GROUP[usize(property)] != 0 {
+            continue
+        }
+        if c.from_above.contains(property) {
+            continue
+        }
+        let v: Value
+        if makes_font(property) && t.is_fluid(c.values[usize(property)]) {
+            // Fonts are made before anything counts in them.
+            var above: Measures = m
+            above.em = parent_size
+            t.measure_font(parent, mut above)
+            v = t->computed_from(property, c.values[usize(property)], parent, mut above)
+            m.used |= above.used
+        } else {
+            v = t->computed_from(property, c.values[usize(property)], parent, mut m)
+        }
+        c.values[usize(property)] = c.pulled(mut t, property, v, parent, mut m)
+    }
+    let line: LineHeight = s.line_height
+    let direction: Direction = s.direction
+    c->adjust(t, mut s, parent, making, has_parent)
+    if s.direction != direction {
+        // Its start and end were already those of the page's direction.
+        inherited->push(RareValue{ property: P_DIRECTION, value: word(KW_LTR) })
+    }
+    if s.line_height != line {
+        inherited->push(RareValue{ property: P_LINE_HEIGHT, value: word(KW_NORMAL) })
+    }
+    for property in c.set {
+        if is_first(property) || LOGICAL_GROUP[usize(property)] != 0 {
+            continue
+        }
+        let v: Value = c.values[usize(property)]
+        if is_inherited(property) {
+            if v != t.value_in(parent, property) || !has_parent {
+                inherited->push(RareValue{ property: property, value: v })
+                s->set_field(mut t, property, v)
+            }
+        } else if v != t.computed_initials[usize(property)] {
+            own_values->push(RareValue{ property: property, value: v })
+            s->set_field(mut t, property, v)
+            groups |= group_filled_by(property)
+        }
+    }
+    if c.is_set(P_ZOOM) && c.values[usize(P_ZOOM)] != t.computed_initials[usize(P_ZOOM)] {
+        set_value(mut own_values, P_ZOOM, c.values[usize(P_ZOOM)])
+    }
+    if inherited.len() > 0 {
+        s.inherited = t->with_values(s.inherited, inherited)
+    }
+    s.rare = t->keep_values(own_values)
+    if making.highlights {
+        s.given = c.given_below(mut t, s)
+    }
+    if groups != 0 {
+        t->fill_groups(mut s, groups)
+    }
+    if s.color != t.initial.color || s.color != parent.color || s.zoom != parent.zoom {
+        Cascade.refill(mut t, mut s, parent)
+    }
+    t.hides = false
+    t->decorate(mut s, making)
+    c.used = m.used
+    m.used |= c.used_above | c.used_by_line
+    return s
+}
+
+// The fonts that everything else is measured with: `m` is of the parent's before and of the
+// element's own after.
+fn (c: mut Cascade)->fonts_of(
+    t: mut StyleTables,
+    s: mut Style,
+    inherited: mut List<RareValue>,
+    parent: Style,
+    making: Making,
+    environment_dark: bool,
+    m: mut Measures,
+) {
+    m.used = 0
+    c.used_by_line = 0
+    let parent_size: f64 = t.value_in(parent, P_FONT_SIZE).amount()
+    m.em = parent_size
+    t.measure_font(parent, mut m)
+    t.zoom = s.zoom
+    c->first_values(mut t, mut s, mut inherited, parent, mut m)
+    m.dark = (s.color_scheme & 2) != 0 && (environment_dark || (s.color_scheme & 1) == 0)
+    c->font_values(mut t, mut s, mut inherited, parent, making, parent_size, mut m)
+    // What the parent's font was asked for.
+    c.used_above = m.used
+    m.used = 0
+    t.measure_font(s, mut m)
+    if making.is_root {
+        m->take_root(m.as_root())
+    }
+}
+
+// A list of values with some of them changed; what is initial again is left out.
+fn (t: mut StyleTables)->with_values(list: u32, changes: List<RareValue>) u32 {
+    var items: List<RareValue> = t.rare[usize(list)].items.clone()
+    for one in changes {
+        set_value(mut items, one.property, one.value)
+    }
+    var kept = List<RareValue>.new()
+    for one in items {
+        if one.value != t.computed_initials[usize(one.property)] {
+            kept->push(one)
+        }
+    }
+    return t->keep_values(kept)
+}
+
+// Properties of the font that nothing else waits for.
+fn makes_font(property: u16) bool {
+    match property {
+        P_FONT_SIZE_ADJUST, P_FONT_FEATURE_SETTINGS, P_FONT_VARIATION_SETTINGS => return true
+        _ => return false
+    }
+}
+
+fn is_first(property: u16) bool {
+    match property {
+        P_DIRECTION,
+        P_WRITING_MODE,
+        P_ZOOM,
+        P_COLOR_SCHEME,
+        P_FONT_FAMILY,
+        P_FONT_SIZE,
+        P_FONT_STRETCH,
+        P_FONT_STYLE,
+        P_FONT_WEIGHT,
+        P_LINE_HEIGHT,
+        P_COLOR => return true
+        _ => return false
+    }
+}
+
+// An inherited property that others depend on: computed, and put into the style at once.
+fn (c: Cascade).take_first(
+    t: mut StyleTables,
+    s: mut Style,
+    inherited: mut List<RareValue>,
+    parent: Style,
+    property: u16,
+    m: mut Measures,
+) {
+    if c.is_set(property) {
+        let still: Value = t->computed_from(property, c.values[usize(property)], parent, mut m)
+        let v: Value = c.pulled(mut t, property, still, parent, mut m)
+        if v != t.value_in(parent, property) {
+            inherited->push(RareValue{ property: property, value: v })
+            s->set_field(mut t, property, v)
+        }
+    }
+}
+
+fn (c: mut Cascade)->first_values(
+    t: mut StyleTables,
+    s: mut Style,
+    inherited: mut List<RareValue>,
+    parent: Style,
+    m: mut Measures,
+) {
+    c.take_first(mut t, mut s, mut inherited, parent, P_DIRECTION, mut m)
+    c.take_first(mut t, mut s, mut inherited, parent, P_WRITING_MODE, mut m)
+    c.take_first(mut t, mut s, mut inherited, parent, P_COLOR_SCHEME, mut m)
+    if c.is_set(P_ZOOM) {
+        // It doesn't inherit, but its effect does: the fields of a style have the product.
+        let still: Value = t->computed_from(P_ZOOM, c.values[usize(P_ZOOM)], parent, mut m)
+        let v: Value = c.pulled(mut t, P_ZOOM, still, parent, mut m)
+        c.values[usize(P_ZOOM)] = v
+        s.zoom = s.zoom * narrow(v.amount())
+        t.zoom = s.zoom
+    }
+    m.vertical = s.writing_mode != 0
+}
+
+fn (c: mut Cascade)->font_values(
+    t: mut StyleTables,
+    s: mut Style,
+    inherited: mut List<RareValue>,
+    parent: Style,
+    making: Making,
+    parent_size: f64,
+    m: mut Measures,
+) {
+    let was_fixed: bool = t.is_fixed_font(parent)
+    c.take_first(mut t, mut s, mut inherited, parent, P_FONT_FAMILY, mut m)
+    let fixed: bool = t.is_fixed_font(s)
+    // A keyframe that names a family too goes by the one from before.
+    m.fixed_font = fixed && !c.is_pulled(P_FONT_FAMILY)
+    var size: f64 = parent_size
+    if c.is_set(P_FONT_SIZE) {
+        let v: Value = c.values[usize(P_FONT_SIZE)]
+        match v {
+            Value.Keyword => {
+                match v.id {
+                    KW_INHERIT, KW_MATH => {}
+                    KW_LARGER, KW_SMALLER => {
+                        size = t->font_size_of(v, parent_size, fixed, mut m)
+                        s.font_keyword = 0
+                    }
+                    _ => {
+                        size = named_size(v.id, fixed)
+                        s.font_keyword = named_size_place(v.id) + 1
+                        s.font_absolute = false
+                    }
+                }
+            }
+            _ => {
+                size = smaller(t->font_size_of(v, parent_size, fixed, mut m), LARGEST_FONT)
+                s.font_keyword = 0
+                s.font_absolute = parent.font_absolute || !t.counts_in_parent(v)
+            }
+        }
+    }
+    if fixed != was_fixed && !s.font_absolute {
+        if s.font_keyword != 0 {
+            size = size_in_steps(s.font_keyword - 1, fixed)
+        } else if fixed {
+            size = size * 13.0 / 16.0
+        } else {
+            size = size * 16.0 / 13.0
+        }
+    }
+    if c.is_pulled(P_FONT_SIZE) {
+        m.moves_in_parent = false
+        size = c.pulled(mut t, P_FONT_SIZE, px(size), parent, mut m).amount()
+        s.font_keyword = 0
+        s.font_absolute = parent.font_absolute || !m.moves_in_parent
+    }
+    if size != parent_size {
+        inherited->push(RareValue{ property: P_FONT_SIZE, value: px(size) })
+    }
+    m.may_grow = !s.font_absolute
+    s.font_size = narrow(font_shown(size, m.may_grow)) * t.zoom
+    // The font is made before anything counts in it.
+    m.em = parent_size
+    if c.is_set(P_FONT_WEIGHT) {
+        let v: Value = c.values[usize(P_FONT_WEIGHT)]
+        let before: Value = t.value_in(parent, P_FONT_WEIGHT)
+        let still: Value = t->weight_from(v, before, mut m)
+        let weight: Value = c.pulled(mut t, P_FONT_WEIGHT, still, parent, mut m)
+        if weight != before {
+            inherited->push(RareValue{ property: P_FONT_WEIGHT, value: weight })
+            s->set_field(mut t, P_FONT_WEIGHT, weight)
+        }
+    }
+    c.take_first(mut t, mut s, mut inherited, parent, P_FONT_STYLE, mut m)
+    c.take_first(mut t, mut s, mut inherited, parent, P_FONT_STRETCH, mut m)
+    m.em = size
+    // `ch` counts in the font itself, `lh` still in the parent's lines.
+    if c.is_set(P_LINE_HEIGHT) {
+        let line: f64 = m.line
+        let used: u32 = m.used
+        m.used = 0
+        t.measure_font(s, mut m)
+        m.line = line
+        if making.is_root {
+            m.rem = size
+        }
+        c.take_first(mut t, mut s, mut inherited, parent, P_LINE_HEIGHT, mut m)
+        c.used_by_line = m.used
+        m.used = used
+    }
+}
+
+fn (t: mut StyleTables)->weight_from(v: Value, before: Value, m: mut Measures) Value {
+    match v.keyword() {
+        KW_INHERIT => return before
+        KW_INITIAL => return t.computed_initials[usize(P_FONT_WEIGHT)]
+        _ => {
+            let plain_value: Value = t->compute(v, mut m)
+            return Value.Number{ v: plain_value.weight_of(before.amount()) }
+        }
+    }
+}
+
+fn named_size_place(id: u16) u8 {
+    match id {
+        KW_XX_SMALL => return 0
+        KW_X_SMALL => return 1
+        KW_SMALL => return 2
+        KW_LARGE => return 4
+        KW_X_LARGE => return 5
+        KW_XX_LARGE => return 6
+        KW_XXX_LARGE, KW_WEBKIT_XXX_LARGE => return 7
+        _ => return 3
+    }
+}
+
+fn size_in_steps(place: u8, fixed: bool) f64 {
+    if fixed {
+        return NAMED_FIXED_SIZES[usize(place)]
+    }
+    return NAMED_SIZES[usize(place)]
+}
+
+// Whether a font size counts in the parent's: `em` and percentages. Math counts only when it has
+// nothing but percentages.
+fn (t: StyleTables).counts_in_parent(v: Value) bool {
+    match v {
+        Value.Percent => return true
+        Value.Dimension => {
+            match v.unit {
+                U_EM, U_EX, U_CH, U_CAP, U_IC, U_LH => return true
+                _ => return false
+            }
+        }
+        Value.Function => {
+            match t.measure_of(v) {
+                Measure.Percent => return true
+                _ => return false
+            }
+        }
+        _ => return false
+    }
+}
+
+// `monospace` and nothing else, whose sizes are smaller.
+fn (t: StyleTables).is_fixed_font(s: Style) bool {
+    let families: FontFamilies = t.families[usize(s.font_family)]
+    return (
+        families.names.len() == 1
+        && families.names[0].generic
+        && families.names[0].name == "monospace"
+    )
+}
+
+fn (c: mut Cascade)->color_value(
+    t: mut StyleTables,
+    s: mut Style,
+    inherited: mut List<RareValue>,
+    parent: Style,
+    making: Making,
+    m: mut Measures,
+) {
+    let before: Value = t.value_in(parent, P_COLOR)
+    c.color_id = before.color_id()
+    var given: Value = word(KW_INHERIT)
+    if c.is_set(P_COLOR) {
+        given = c.values[usize(P_COLOR)]
+    }
+    if given.is_keyword(KW_INITIAL) || (given.is_keyword(KW_INHERIT) && making.is_root) {
+        // It begins as the text of the colour scheme.
+        given = word(KW_CANVASTEXT)
+    }
+    if given.is_keyword(KW_INHERIT) && !c.is_pulled(P_COLOR) {
+        return
+    }
+    m.current = before.color_id()
+    var v: Value = t->computed_from(P_COLOR, given, parent, mut m)
+    if v.is_keyword(KW_CURRENTCOLOR) {
+        v = before
+    }
+    v = c.pulled(mut t, P_COLOR, v, parent, mut m)
+    c.color_id = v.color_id()
+    m.current = 0
+    if v != before {
+        inherited->push(RareValue{ property: P_COLOR, value: v })
+        s->set_field(mut t, P_COLOR, v)
+    }
+}
+
+// The fields that hold `currentcolor`, or lengths the zoom of this element changed, follow the
+// element.
+fn Cascade.refill(t: mut StyleTables, s: mut Style, parent: Style) {
+    for property in [
+        P_BORDER_TOP_COLOR,
+        P_BORDER_RIGHT_COLOR,
+        P_BORDER_BOTTOM_COLOR,
+        P_BORDER_LEFT_COLOR,
+        P_OUTLINE_COLOR,
+        P_TEXT_DECORATION_COLOR,
+        P_COLUMN_RULE_COLOR,
+        P_STOP_COLOR,
+        P_FLOOD_COLOR,
+        P_LIGHTING_COLOR,
+    ] {
+        let v: Value = t.value_in(s, property)
+        if v.is_keyword(KW_CURRENTCOLOR) {
+            s->set_field(mut t, property, v)
+        }
+    }
+    for property in [
+        P_WEBKIT_TEXT_FILL_COLOR,
+        P_WEBKIT_TEXT_STROKE_COLOR,
+        P_TEXT_EMPHASIS_COLOR,
+        P_CARET_COLOR,
+    ] {
+        let v: Value = t.value_in(s, property)
+        s->set_field(mut t, property, v)
+    }
+    let zoomed: bool = s.zoom != parent.zoom
+    let items: List<RareValue> = t.rare[usize(s.inherited)].items.clone()
+    for one in items {
+        match one.property {
+            P_COLOR => {}
+            P_FILL,
+            P_STROKE,
+            P_TEXT_SHADOW,
+            P_SCROLLBAR_COLOR,
+            P_ACCENT_COLOR,
+            P_LIST_STYLE_IMAGE => s->set_field(mut t, one.property, one.value)
+            _ => {
+                if zoomed {
+                    s->set_field(mut t, one.property, one.value)
+                }
+            }
+        }
+    }
+}
+
+// ---- what one property does to another -------------------------------------------------
+
+// The value of a property that is computed by now, the initial one when it isn't set.
+fn (c: Cascade).now(t: StyleTables, property: u16) Value {
+    if c.is_set(property) {
+        return c.values[usize(property)]
+    }
+    return t.computed_initials[usize(property)]
+}
+
+// The same for one that inherits.
+fn (c: Cascade).reached(t: StyleTables, parent: Style, property: u16) Value {
+    if c.is_set(property) {
+        return c.values[usize(property)]
+    }
+    return t.value_in(parent, property)
+}
+
+fn (c: mut Cascade)->change(property: u16, v: Value) {
+    if c.is_set(property) {
+        c.values[usize(property)] = v
+    }
+}
+
+fn (c: mut Cascade)->adjust(
+    t: StyleTables,
+    s: mut Style,
+    parent: Style,
+    making: Making,
+    has_parent: bool,
+) {
+    let display: u16 = c.now(t, P_DISPLAY).keyword()
+    s.original_display = display_of(display)
+    s.display = s.original_display
+    if making.kind.is_svg() {
+        c->plain_text_lines(making.kind)
+    }
+    if making.on_top && c.now(t, P_POSITION).keyword() != KW_FIXED {
+        c->force(P_POSITION, word(KW_ABSOLUTE))
+    }
+    let position: u16 = c.now(t, P_POSITION).keyword()
+    let is_out: bool = position == KW_ABSOLUTE || position == KW_FIXED
+    if is_out {
+        c->change(P_FLOAT, word(KW_NONE))
+    }
+    if display != KW_NONE {
+        let has_look: bool = !c.now(t, P_APPEARANCE).is_none()
+        var made: u16 = making.kind.display(display)
+        if (made == KW_MATH || made == KW_BLOCK_MATH) && making.kind != ElementKind.Formula {
+            made = either(made == KW_MATH, KW_INLINE, KW_BLOCK)
+        }
+        if has_look {
+            made = display_with_look(made)
+        }
+        if making.is_root && made == KW_CONTENTS {
+            made = KW_BLOCK
+        }
+        if (
+            (
+                making.is_root
+                || making.is_item
+                || is_out
+                || making.kind == ElementKind.Legend
+                || !c.now(t, P_FLOAT).is_keyword(KW_NONE)
+            )
+            && made != KW_CONTENTS
+            && made != KW_NONE
+        ) {
+            made = blockified(made)
+        }
+        if (
+            (made == KW_WEBKIT_BOX || made == KW_WEBKIT_INLINE_BOX)
+            && c.now(t, P_WEBKIT_BOX_ORIENT).is_keyword(KW_VERTICAL)
+            && !c.now(t, P_WEBKIT_LINE_CLAMP).is_keyword(KW_NONE)
+        ) {
+            made = either(made == KW_WEBKIT_BOX, KW_FLOW_ROOT, KW_INLINE_BLOCK)
+        }
+        if made != display {
+            c->force(P_DISPLAY, word(made))
+            s.display = display_of(made)
+        }
+        if !has_look && making.kind.is_control() {
+            // Scripts see what the page asked for, but the box of a control is none of those.
+            s.display = display_of(display_with_look(made))
+        }
+    }
+
+    match making.kind {
+        ElementKind.Checkbox => {
+            if !c.now(t, P_APPEARANCE).is_none() {
+                // The native look has no room for them.
+                for property in BOX_SIDES {
+                    c->change(property, t.computed_initials[usize(property)])
+                }
+            }
+        }
+        ElementKind.Menu, ElementKind.InputButton => c->plain_control(t, mut s, making.kind)
+        ElementKind.TextArea => {
+            for property in [P_OVERFLOW_X, P_OVERFLOW_Y] {
+                if c.now(t, property).is_keyword(KW_VISIBLE) {
+                    c->force(property, word(KW_AUTO))
+                }
+            }
+        }
+        ElementKind.Dated => s.direction = Direction.Ltr
+        ElementKind.OutsideMarker => {
+            // One line whose last space counts, whatever the page says.
+            c->force(P_WHITE_SPACE_COLLAPSE, word(KW_PRESERVE))
+            c->force(P_TEXT_WRAP_MODE, word(KW_NOWRAP))
+            c->force(P_DISPLAY, word(KW_INLINE_BLOCK))
+            s.display = Display.InlineBlock
+        }
+        ElementKind.Generated => {
+            if c.now(t, P_CONTENT).is_keyword(KW_NORMAL) {
+                c->force(P_CONTENT, word(KW_NONE))
+            }
+        }
+        _ => {}
+    }
+
+    if !making.of_pseudo && c.now(t, P_CONTENT).is_keyword(KW_NONE) {
+        c->change(P_CONTENT, word(KW_NORMAL))
+    }
+
+    c->line_width(t, P_BORDER_TOP_STYLE, P_BORDER_TOP_WIDTH)
+    c->line_width(t, P_BORDER_RIGHT_STYLE, P_BORDER_RIGHT_WIDTH)
+    c->line_width(t, P_BORDER_BOTTOM_STYLE, P_BORDER_BOTTOM_WIDTH)
+    c->line_width(t, P_BORDER_LEFT_STYLE, P_BORDER_LEFT_WIDTH)
+    c->line_width(t, P_OUTLINE_STYLE, P_OUTLINE_WIDTH)
+    c->line_width(t, P_COLUMN_RULE_STYLE, P_COLUMN_RULE_WIDTH)
+
+    // `visible` and `clip` beside a value that scrolls become `auto` and `hidden`.
+    if c.is_set(P_OVERFLOW_X) || c.is_set(P_OVERFLOW_Y) {
+        let across: u16 = c.now(t, P_OVERFLOW_X).keyword()
+        let down: u16 = c.now(t, P_OVERFLOW_Y).keyword()
+        let across_plain: bool = across == KW_VISIBLE || across == KW_CLIP
+        let down_plain: bool = down == KW_VISIBLE || down == KW_CLIP
+        if across_plain && !down_plain {
+            c->force(P_OVERFLOW_X, word(either(across == KW_CLIP, KW_HIDDEN, KW_AUTO)))
+        } else if down_plain && !across_plain {
+            c->force(P_OVERFLOW_Y, word(either(down == KW_CLIP, KW_HIDDEN, KW_AUTO)))
+        }
+    }
+
+    if s.display == Display.Table || s.display == Display.InlineTable {
+        c->table_overflow(t)
+    }
+
+    if making.kind == ElementKind.Table {
+        match c.reached(t, parent, P_TEXT_ALIGN).keyword() {
+            KW_WEBKIT_CENTER, KW_WEBKIT_LEFT, KW_WEBKIT_RIGHT => {
+                c->force(P_TEXT_ALIGN, word(KW_START))
+            }
+            _ => {}
+        }
+    }
+    if c.is_set(P_TEXT_ALIGN) {
+        let before: Value = t.value_in(parent, P_TEXT_ALIGN)
+        match c.values[usize(P_TEXT_ALIGN)].keyword() {
+            KW_MATCH_PARENT => c->change(P_TEXT_ALIGN, before)
+            KW_WEBKIT_MATCH_PARENT => {
+                var v: Value = before
+                if v.is_keyword(KW_START) {
+                    v = word(either(parent.direction == Direction.Ltr, KW_LEFT, KW_RIGHT))
+                } else if v.is_keyword(KW_END) {
+                    v = word(either(parent.direction == Direction.Ltr, KW_RIGHT, KW_LEFT))
+                }
+                if !has_parent {
+                    v = word(KW_START)
+                }
+                c->change(P_TEXT_ALIGN, v)
+            }
+            KW_INTERNAL_CENTER => {
+                // The header cells of tables are centred unless something above says how to align.
+                if before.is_keyword(KW_START) {
+                    c->change(P_TEXT_ALIGN, word(KW_CENTER))
+                } else {
+                    c->change(P_TEXT_ALIGN, before)
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+const BOX_SIDES: [16]u16 = [
+    P_PADDING_TOP,
+    P_PADDING_RIGHT,
+    P_PADDING_BOTTOM,
+    P_PADDING_LEFT,
+    P_BORDER_TOP_WIDTH,
+    P_BORDER_RIGHT_WIDTH,
+    P_BORDER_BOTTOM_WIDTH,
+    P_BORDER_LEFT_WIDTH,
+    P_BORDER_TOP_STYLE,
+    P_BORDER_RIGHT_STYLE,
+    P_BORDER_BOTTOM_STYLE,
+    P_BORDER_LEFT_STYLE,
+    P_BORDER_TOP_COLOR,
+    P_BORDER_RIGHT_COLOR,
+    P_BORDER_BOTTOM_COLOR,
+    P_BORDER_LEFT_COLOR,
+]
+
+// The native look of a menu and of a button has one line of its own height, and a menu never
+// scrolls.
+fn (c: mut Cascade)->plain_control(t: StyleTables, s: mut Style, kind: ElementKind) {
+    let look: Value = c.now(t, P_APPEARANCE)
+    let is_menu: bool = kind == ElementKind.Menu
+    let native: bool = (
+        !look.is_none()
+        && !look.is_keyword(KW_BASE_SELECT)
+        && (is_menu || (!s.author_background && !s.author_border))
+    )
+    if native {
+        s.line_height = LineHeight.Normal
+    }
+    if is_menu {
+        c->change(P_OVERFLOW_X, word(KW_VISIBLE))
+        c->change(P_OVERFLOW_Y, word(KW_VISIBLE))
+    }
+}
+
+// Tables cut what overflows but don't scroll it.
+fn (c: mut Cascade)->table_overflow(t: StyleTables) {
+    for property in [P_OVERFLOW_X, P_OVERFLOW_Y] {
+        let v: Value = c.now(t, property)
+        if v.is_keyword(KW_AUTO) || v.is_keyword(KW_SCROLL) {
+            c->change(property, word(KW_VISIBLE))
+        }
+    }
+    let across: bool = c.now(t, P_OVERFLOW_X).is_keyword(KW_HIDDEN)
+    let down: bool = c.now(t, P_OVERFLOW_Y).is_keyword(KW_HIDDEN)
+    if across != down {
+        c->change(P_OVERFLOW_X, word(KW_VISIBLE))
+        c->change(P_OVERFLOW_Y, word(KW_VISIBLE))
+    }
+}
+
+fn (k: ElementKind).is_svg() bool {
+    match k {
+        ElementKind.Picture, ElementKind.Drawn, ElementKind.DrawnGroup, ElementKind.DrawnText => {
+            return true
+        }
+        _ => return false
+    }
+}
+
+// Pictures have no use for these.
+fn (c: mut Cascade)->plain_text_lines(kind: ElementKind) {
+    c->change(P_TEXT_DECORATION_STYLE, word(KW_SOLID))
+    c->change(P_TEXT_DECORATION_THICKNESS, word(KW_AUTO))
+    c->change(P_TEXT_DECORATION_SKIP_INK, word(KW_AUTO))
+    c->change(P_TEXT_UNDERLINE_OFFSET, word(KW_AUTO))
+    c->change(P_TEXT_UNDERLINE_POSITION, word(KW_AUTO))
+    c->change(P_TEXT_EMPHASIS_STYLE, word(KW_NONE))
+    if kind != ElementKind.Picture {
+        c->change(P_POSITION, word(KW_STATIC))
+    }
+}
+
+fn (k: ElementKind).number() u8 {
+    match k {
+        ElementKind.Other => return 0
+        ElementKind.Table => return 1
+        ElementKind.Control => return 2
+        ElementKind.Menu => return 3
+        ElementKind.InputButton => return 4
+        ElementKind.Checkbox => return 5
+        ElementKind.TextArea => return 6
+        ElementKind.Button => return 7
+        ElementKind.Replaced => return 8
+        ElementKind.Picture => return 9
+        ElementKind.Legend => return 10
+        ElementKind.Frame => return 11
+        ElementKind.Drawn => return 12
+        ElementKind.DrawnGroup => return 13
+        ElementKind.DrawnText => return 14
+        ElementKind.OutsideMarker => return 15
+        ElementKind.Generated => return 16
+        ElementKind.NativePart => return 18
+        ElementKind.Dated => return 17
+        ElementKind.Formula => return 19
+    }
+}
+
+fn (k: ElementKind).display(display: u16) u16 {
+    match k {
+        ElementKind.Frame => return KW_BLOCK
+        ElementKind.Replaced, ElementKind.Picture, ElementKind.Drawn => {
+            if display == KW_CONTENTS {
+                return KW_NONE
+            }
+        }
+        ElementKind.DrawnText => {
+            match display {
+                KW_CONTENTS => return KW_NONE
+                KW_INLINE,
+                KW_INLINE_BLOCK,
+                KW_INLINE_FLEX,
+                KW_INLINE_GRID,
+                KW_INLINE_TABLE,
+                KW_WEBKIT_INLINE_BOX => return KW_BLOCK
+                _ => {}
+            }
+        }
+        ElementKind.Control,
+        ElementKind.Menu,
+        ElementKind.InputButton,
+        ElementKind.Checkbox,
+        ElementKind.TextArea,
+        ElementKind.Dated => {
+            if display == KW_CONTENTS {
+                return KW_NONE
+            }
+        }
+        _ => {}
+    }
+    return display
+}
+
+fn (k: ElementKind).is_control() bool {
+    match k {
+        ElementKind.Control,
+        ElementKind.Menu,
+        ElementKind.InputButton,
+        ElementKind.Checkbox,
+        ElementKind.TextArea,
+        ElementKind.Dated,
+        ElementKind.Button => return true
+        _ => return false
+    }
+}
+
+// The display of what `appearance` draws, of any element: never inline, a table or a part of one,
+// or a list item.
+fn display_with_look(display: u16) u16 {
+    match display {
+        KW_INLINE,
+        KW_TABLE_CELL,
+        KW_TABLE_ROW,
+        KW_TABLE_ROW_GROUP,
+        KW_TABLE_HEADER_GROUP,
+        KW_TABLE_FOOTER_GROUP,
+        KW_TABLE_COLUMN,
+        KW_TABLE_COLUMN_GROUP,
+        KW_TABLE_CAPTION,
+        KW_INLINE_TABLE => return KW_INLINE_BLOCK
+        KW_LIST_ITEM, KW_TABLE => return KW_BLOCK
+        _ => return display
+    }
+}
+
+// Gives a property a value whether it was set or not.
+fn (c: mut Cascade)->force(property: u16, v: Value) {
+    let p = usize(property)
+    if c.marks[p] != c.run {
+        c.marks[p] = c.run
+        var at: usize = c.set.len()
+        for at > 0 && c.set[at - 1] > property {
+            at -= 1
+        }
+        c.set->insert_at(at, property)
+    }
+    c.values[p] = v
+}
+
+// A border has no width without a style, and the medium one when it has a style only.
+fn (c: mut Cascade)->line_width(t: StyleTables, style: u16, width: u16) {
+    let kind: u16 = c.now(t, style).keyword()
+    if kind == KW_NONE || kind == KW_HIDDEN {
+        c->change(width, px(0.0))
+    } else if !c.is_set(width) {
+        c->force(width, word(KW_MEDIUM).line_width_of(f64(t.zoom)))
+    }
+}
+
+// The lines that cross the text of an element: its own after those of the boxes around it, which
+// don't reach into boxes that are laid out on their own.
+fn (t: mut StyleTables)->decorate(s: mut Style, making: Making) {
+    let apart: bool
+    match s.display {
+        Display.InlineBlock,
+        Display.InlineTable,
+        Display.InlineFlex,
+        Display.InlineGrid,
+        Display.WebkitInlineBox,
+        Display.RubyText => apart = true
+        _ => {
+            apart = (
+                making.is_root
+                || making.kind == ElementKind.Picture
+                || s.float != Float.None
+                || s.position == Position.Absolute
+                || s.position == Position.Fixed
+            )
+        }
+    }
+    if apart {
+        s.decorations = 0
+    }
+    if s.text_decoration_line == 0 {
+        return
+    }
+    // Lines without a colour of their own have that of the letters, which is not always `color`.
+    var color: Color = s.text_decoration_color
+    if t.value_in(s, P_TEXT_DECORATION_COLOR).is_keyword(KW_CURRENTCOLOR) {
+        color = s.text_fill_color
+        if s.text_stroke_width > 0.0 && s.text_stroke_color.a > 0.0 {
+            color = s.text_stroke_color
+        }
+    }
+    var all: Decorations = t.decorations[usize(s.decorations)].clone()
+    all.items->push(
+        Decoration{
+            line: s.text_decoration_line,
+            style: s.text_decoration_style,
+            color: color,
+            thickness: s.text_decoration_thickness,
+            offset: s.text_underline_offset,
+            font_size: s.font_size,
+        },
+    )
+    s.decorations = intern_in(mut t.decorations, own all)
+}

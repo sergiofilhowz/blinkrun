@@ -1,0 +1,2 @@
+{"job": "790d8da87303", "answer": {"steps": ["true,true,true,true,get fromElement,eadlessChrome/145.0.7632.6 Safari/537.36", "mouseover b a,mouseout a b,click b a,mouseleave a b,pointerout null null,click null null,mouseout null null,dragleave b a,wheel b a"], "log": [], "errors": []}}
+{"job": "d048795e8b53", "answer": {"steps": ["pointerover null null -,mouseover null a -,mousedown null a -,click null null -", "pointerout null null -,pointerover null null -,mouseout a b -,mouseover a b -,mousedown null b -,click null null -"], "log": [], "errors": []}}

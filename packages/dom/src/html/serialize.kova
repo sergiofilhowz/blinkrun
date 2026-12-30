@@ -1,0 +1,217 @@
+import dom
+
+// What `innerHTML` and `outerHTML` write, as Chromium does.
+
+// `outerHTML` when `inner` is false. `scripting` says whether scripts run in the node's document;
+// in what a template holds they never do. With `shadows`, the shadow roots that are serialisable
+// are written too, as `getHTML({ serializableShadowRoots: true })` does.
+pub fn serialize(
+    d: dom::Dom,
+    node: dom::NodeId,
+    inner: bool,
+    scripting: bool,
+    shadows: bool,
+) String {
+    var out = ""
+    let writer = Writer{ shadows: shadows, roots: List<NodeId>.new() }
+    let runs: bool = scripting && !d.is_in_template(node)
+    if inner {
+        writer.write_children(d, node, runs, mut out)
+    } else {
+        writer.write_node(d, node, runs, mut out)
+    }
+    return out
+}
+
+// `getHTML`: the contents with the shadow roots that are serialisable, if `shadows`, and with those
+// in `roots` in any case.
+pub fn serialize_with(
+    d: dom::Dom,
+    node: dom::NodeId,
+    scripting: bool,
+    shadows: bool,
+    roots: own List<dom::NodeId>,
+) String {
+    var out = ""
+    let writer = Writer{ shadows: shadows, roots: own roots }
+    writer.write_children(d, node, scripting && !d.is_in_template(node), mut out)
+    return out
+}
+
+struct Writer {
+    shadows: bool,
+    roots: List<NodeId>,
+}
+
+fn (w: Writer).write_children(d: dom::Dom, parent: NodeId, scripting: bool, out: mut String) {
+    let node: dom::Node = d.node(parent)
+    if node.kind == dom::NodeKind.Element {
+        if is_void(node) {
+            return
+        }
+        let info: ?dom::ShadowInfo = d.shadows.get(node.shadow)
+        if info != null && ((w.shadows && info.serializable) || w.roots.contains(node.shadow)) {
+            out->append("<template shadowrootmode=\"")
+            if info.open {
+                out->append("open\"")
+            } else {
+                out->append("closed\"")
+            }
+            if info.delegates_focus {
+                out->append(" shadowrootdelegatesfocus=\"\"")
+            }
+            if info.serializable {
+                out->append(" shadowrootserializable=\"\"")
+            }
+            if info.clonable {
+                out->append(" shadowrootclonable=\"\"")
+            }
+            out->append(">")
+            w.write_children(d, node.shadow, scripting, mut out)
+            out->append("</template>")
+        }
+    }
+    let holder: NodeId
+    if node.content != 0 {
+        holder = node.content
+    } else {
+        holder = parent
+    }
+    let runs: bool = scripting && node.content == 0
+    var child: NodeId = d.node(holder).first_child
+    for child != 0 {
+        w.write_node(d, child, runs, mut out)
+        child = d.node(child).next
+    }
+}
+
+fn is_void(node: dom::Node) bool {
+    if node.namespace != dom::Namespace.Html {
+        return false
+    }
+    match node.name {
+        AREA,
+        BASE,
+        BASEFONT,
+        BGSOUND,
+        BR,
+        COL,
+        EMBED,
+        FRAME,
+        HR,
+        IMG,
+        INPUT,
+        KEYGEN,
+        LINK,
+        META,
+        PARAM,
+        SOURCE,
+        TRACK,
+        WBR => return true
+        _ => return false
+    }
+}
+
+fn is_raw(node: dom::Node, scripting: bool) bool {
+    if node.namespace != dom::Namespace.Html {
+        return false
+    }
+    match node.name {
+        STYLE, SCRIPT, XMP, IFRAME, NOEMBED, NOFRAMES, PLAINTEXT => return true
+        NOSCRIPT => return scripting
+        _ => return false
+    }
+}
+
+fn (w: Writer).write_node(d: dom::Dom, id: NodeId, scripting: bool, out: mut String) {
+    let node: dom::Node = d.node(id)
+    match node.kind {
+        dom::NodeKind.Element => {
+            let qualified: ?dom::QualifiedName = d.qualified.get(id)
+            var name: String = d.name_text(id).clone()
+            if qualified != null && qualified.prefix != 0 {
+                name = "${d.atoms.text(qualified.prefix)}:${name}"
+            }
+            out->append("<")
+            out->append(name)
+            let is_value: ?dom::Atom = d.is_values.get(id)
+            if is_value != null && !d.has_attribute(id, IS) {
+                out->append(" is=\"")
+                append_escaped(mut out, d.atoms.text(is_value), true)
+                out->append("\"")
+            }
+            for attribute in node.attributes {
+                out->append(" ")
+                out->append(d.atoms.text(attribute.name))
+                out->append("=\"")
+                append_escaped(mut out, attribute.value, true)
+                out->append("\"")
+            }
+            out->append(">")
+            if is_void(node) {
+                return
+            }
+            w.write_children(d, id, scripting, mut out)
+            out->append("</")
+            out->append(name)
+            out->append(">")
+        }
+        dom::NodeKind.Text, dom::NodeKind.CdataSection => {
+            if is_raw(d.node(node.parent), scripting) {
+                out->append(node.data)
+            } else {
+                append_escaped(mut out, node.data, false)
+            }
+        }
+        dom::NodeKind.Comment => {
+            out->append("<!--")
+            out->append(node.data)
+            out->append("-->")
+        }
+        dom::NodeKind.ProcessingInstruction => {
+            out->append("<?")
+            out->append(d.atoms.text(node.name))
+            out->append(" ")
+            out->append(node.data)
+            out->append("?>")
+        }
+        dom::NodeKind.DocumentType => {
+            out->append("<!DOCTYPE ")
+            out->append(d.atoms.text(node.name))
+            out->append(">")
+        }
+        _ => w.write_children(d, id, scripting, mut out)
+    }
+}
+
+// Escapes text as HTML; `>` and `<` count in attributes too.
+pub fn append_escaped(out: mut String, text: String, is_attribute: bool) {
+    var start: usize = 0
+    for i, b in text.bytes() {
+        let entity: String
+        var width: usize = 1
+        match b {
+            '&' => entity = "&amp;"
+            '<' => entity = "&lt;"
+            '>' => entity = "&gt;"
+            '"' => {
+                if !is_attribute {
+                    continue
+                }
+                entity = "&quot;"
+            }
+            0xA0 => {
+                if i == 0 || text[i - 1] != 0xC2 {
+                    continue
+                }
+                entity = "&nbsp;"
+                width = 2
+            }
+            _ => continue
+        }
+        out->append(text[start..<(i + 1 - width)])
+        out->append(entity)
+        start = i + 1
+    }
+    out->append(text[start..])
+}

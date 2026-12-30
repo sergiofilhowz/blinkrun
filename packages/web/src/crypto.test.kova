@@ -1,0 +1,168 @@
+import jsvm
+import std::testing
+
+fn (s: mut Stage)->data(text: String) jsvm::Value {
+    return uint8_array(mut s.tab.vm, List<u8>.from(text.bytes()))
+}
+
+fn (s: mut Stage)->words(list: []String) jsvm::Value {
+    var values = List<jsvm::Value>.new()
+    for one in list {
+        values->push(s->text(one))
+    }
+    return s.tab.vm->array(values)
+}
+
+fn (s: Stage).hex(value: jsvm::Value) String {
+    var out = ""
+    for b in s.bytes(value) {
+        out->append("${b:02x}")
+    }
+    return out
+}
+
+fn (s: mut Stage)->subtle() jsvm::Value {
+    let crypto: jsvm::Value = s->global("crypto")
+    return s->get(crypto, "subtle")
+}
+
+test "digests, HMAC and derived bits" {
+    var s = Stage.at("http://localhost:5200/")
+    let subtle: jsvm::Value = s->subtle()
+    let abc: jsvm::Value = s->data("abc")
+    let sha: jsvm::Value = s->text("sha-256")
+    let digest: jsvm::Value = s->awaited(s->call(subtle, "digest", [sha, abc]))
+    testing::expect(
+        s.hex(digest) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    )
+    let raw: jsvm::Value = s->text("raw")
+    let hmac: jsvm::Value = s->text("HMAC")
+    let how: jsvm::Value = s->object(["name", "hash"], [hmac, sha])
+    let secret: jsvm::Value = s->data("Jefe")
+    let usages: jsvm::Value = s->words(["verify", "sign"])
+    let key: jsvm::Value = s->awaited(
+        s->call(subtle, "importKey", [raw, secret, how, jsvm::TRUE, usages]),
+    )
+    testing::expect(s->shown(key, "type") == "secret")
+    testing::expect(s->shown(s->get(key, "algorithm"), "length") == "32")
+    testing::expect(s->shown(s->get(key, "usages"), "0") == "sign")
+    let message: jsvm::Value = s->data("what do ya want for nothing?")
+    let mark: jsvm::Value = s->awaited(s->call(subtle, "sign", [hmac, key, message]))
+    testing::expect(
+        s.hex(mark) == "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843",
+    )
+    let right: jsvm::Value = s->call(subtle, "verify", [hmac, key, mark, message])
+    testing::expect(s->show(s->awaited(right)) == "true")
+    let wrong: jsvm::Value = s->call(subtle, "verify", [hmac, key, mark, abc])
+    testing::expect(s->show(s->awaited(wrong)) == "false")
+    let jwk: jsvm::Value = s->text("jwk")
+    let out: jsvm::Value = s->awaited(s->call(subtle, "exportKey", [jwk, key]))
+    testing::expect(s->shown(out, "k") == "SmVmZQ" && s->shown(out, "alg") == "HS256")
+    // PBKDF2, RFC 7914's vector.
+    let pbkdf2: jsvm::Value = s->text("PBKDF2")
+    let bits: jsvm::Value = s->words(["deriveBits"])
+    let password: jsvm::Value = s->data("passwd")
+    let base: jsvm::Value = s->awaited(
+        s->call(subtle, "importKey", [raw, password, pbkdf2, jsvm::FALSE, bits]),
+    )
+    let salt: jsvm::Value = s->data("salt")
+    let once: jsvm::Value = jsvm::Value.int(1)
+    let recipe: jsvm::Value = s->object(
+        ["name", "salt", "iterations", "hash"],
+        [pbkdf2, salt, once, sha],
+    )
+    let size: jsvm::Value = jsvm::Value.int(256)
+    let derived: jsvm::Value = s->awaited(s->call(subtle, "deriveBits", [recipe, base, size]))
+    testing::expect(
+        s.hex(derived) == "55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc",
+    )
+}
+
+test "AES there and back" {
+    var s = Stage.at("http://localhost:5200/")
+    let subtle: jsvm::Value = s->subtle()
+    let name: jsvm::Value = s->text("AES-GCM")
+    let bits: jsvm::Value = jsvm::Value.int(256)
+    let how: jsvm::Value = s->object(["name", "length"], [name, bits])
+    let usages: jsvm::Value = s->words(["encrypt", "decrypt"])
+    let key: jsvm::Value = s->awaited(s->call(subtle, "generateKey", [how, jsvm::TRUE, usages]))
+    let iv: jsvm::Value = s->data("twelve bytes")
+    let recipe: jsvm::Value = s->object(["name", "iv"], [name, iv])
+    let message: jsvm::Value = s->data("hello")
+    let sealed: jsvm::Value = s->awaited(s->call(subtle, "encrypt", [recipe, key, message]))
+    testing::expect(s.bytes(sealed).len() == 21)
+    let opened: jsvm::Value = s->awaited(s->call(subtle, "decrypt", [recipe, key, sealed]))
+    testing::expect(s.bytes(opened) == s.bytes(message))
+    let other: jsvm::Value = s->data("another nonce")
+    let bad: jsvm::Value = s->object(["name", "iv"], [name, other])
+    testing::expect(
+        s->rejected(s->call(subtle, "decrypt", [bad, key, sealed])) == "OperationError: ",
+    )
+    let raw: jsvm::Value = s->text("raw")
+    testing::expect(
+        s->rejected(s->call(subtle, "importKey", [raw, message, name, jsvm::TRUE, usages]))
+        == "DataError: AES key data must be 128 or 256 bits",
+    )
+}
+
+test "keys on curves" {
+    var s = Stage.at("http://localhost:5200/")
+    let subtle: jsvm::Value = s->subtle()
+    let name: jsvm::Value = s->text("ECDSA")
+    let curve: jsvm::Value = s->text("P-256")
+    let how: jsvm::Value = s->object(["name", "namedCurve"], [name, curve])
+    let usages: jsvm::Value = s->words(["sign", "verify"])
+    let pair: jsvm::Value = s->awaited(s->call(subtle, "generateKey", [how, jsvm::FALSE, usages]))
+    let private: jsvm::Value = s->get(pair, "privateKey")
+    let public: jsvm::Value = s->get(pair, "publicKey")
+    testing::expect(s->shown(private, "extractable") == "false")
+    testing::expect(s->shown(public, "extractable") == "true")
+    let sha: jsvm::Value = s->text("SHA-256")
+    let recipe: jsvm::Value = s->object(["name", "hash"], [name, sha])
+    let message: jsvm::Value = s->data("hello")
+    let mark: jsvm::Value = s->awaited(s->call(subtle, "sign", [recipe, private, message]))
+    testing::expect(s.bytes(mark).len() == 64)
+    // Out as JWK and SPKI, and in again.
+    let verify: jsvm::Value = s->words(["verify"])
+    for format in ["jwk", "spki", "raw"] {
+        let as_text: jsvm::Value = s->text(format)
+        let given: jsvm::Value = s->awaited(s->call(subtle, "exportKey", [as_text, public]))
+        let again: jsvm::Value = s->awaited(
+            s->call(subtle, "importKey", [as_text, given, how, jsvm::TRUE, verify]),
+        )
+        let good: jsvm::Value = s->call(subtle, "verify", [recipe, again, mark, message])
+        testing::expect(s->show(s->awaited(good)) == "true")
+    }
+    let pkcs8: jsvm::Value = s->text("pkcs8")
+    testing::expect(
+        s->rejected(s->call(subtle, "exportKey", [pkcs8, private]))
+        == "InvalidAccessError: Failed to execute 'exportKey' on 'SubtleCrypto': key is not extractable",
+    )
+}
+
+test "wrong arguments" {
+    var s = Stage.at("http://localhost:5200/")
+    let subtle: jsvm::Value = s->subtle()
+    let usages: jsvm::Value = s->words(["sign"])
+    let aes: jsvm::Value = s->text("AES-GCM")
+    let hmac: jsvm::Value = s->text("HMAC")
+    let foo: jsvm::Value = s->text("foo")
+    let with_foo: jsvm::Value = s->object(["name", "hash"], [hmac, foo])
+    let nameless: jsvm::Value = s->object([], [])
+    let place = "Failed to execute 'generateKey' on 'SubtleCrypto': "
+    let cases: [5]jsvm::Value = [aes, hmac, with_foo, foo, nameless]
+    let texts: [5]String = [
+        "AesKeyGenParams: length: Missing required property",
+        "HmacKeyGenParams: hash: Missing or not an AlgorithmIdentifier",
+        "HmacKeyGenParams: hash: Algorithm: Unrecognized name",
+        "Algorithm: Unrecognized name",
+        "Algorithm: name: Missing or not a string",
+    ]
+    for i, case in cases {
+        let got: String = s->rejected(s->call(subtle, "generateKey", [case, jsvm::TRUE, usages]))
+        testing::expect(got.ends_with("${place}${texts[i]}"))
+    }
+    let crypto: jsvm::Value = s->global("crypto")
+    let id: String = s->show(s->call(crypto, "randomUUID", []))
+    testing::expect(id.len() == 36 && id.bytes()[14] == '4')
+}

@@ -1,0 +1,340 @@
+import jsvm
+import jslib::builtins
+import std::math
+import text::intl
+
+// Locales and options as JavaScript gives them, and what goes back to it.
+
+// ---- locales ---------------------------------------------------------------------------
+
+// The canonical form of a locale's identifier. The usual ones are.
+fn canonical_tag(vm: mut Vm, tag: String) String!Thrown {
+    match tag {
+        "en-US", "pt-BR", "en", "pt", "en-GB", "de", "de-DE", "es", "fr" => return tag.clone()
+        _ => {}
+    }
+    let canonical: ?String = intl::canonical_locale(tag)
+    if canonical == null {
+        return vm->throw_range("Invalid language tag: ${tag}")
+    }
+    return canonical
+}
+
+// `CanonicalizeLocaleList`.
+fn requested_locales(vm: mut Vm, host: mut Host, v: Value) List<String>!Thrown {
+    var out = List<String>.new()
+    if v.is_undefined() {
+        return out
+    }
+    if v.is_string() {
+        out->push(try canonical_tag(mut vm, vm.text(v)))
+        return out
+    }
+    if is_class(vm, v, C_LOCALE) {
+        out->push(vm.text(vm.internal(v, 0)))
+        return out
+    }
+    if v.is_null() {
+        return builtins::null_object(mut vm)
+    }
+    let o: Value = try vm->to_object(mut host, v)
+    let length: f64 = try builtins::length_of(mut vm, mut host, o)
+    for i in 0..<u64(length) {
+        if !(try builtins::has_index(mut vm, mut host, o, f64(i))) {
+            continue
+        }
+        let item: Value = try builtins::get_index(mut vm, mut host, o, f64(i))
+        if !item.is_string() && !item.is_object() {
+            return vm->throw_type("Language ID should be string or object.")
+        }
+        let tag: String
+        if is_class(vm, item, C_LOCALE) {
+            tag = vm.text(vm.internal(item, 0))
+        } else {
+            let text: String = try vm->to_text(mut host, item)
+            tag = try canonical_tag(mut vm, text)
+        }
+        if !out.contains(tag) {
+            out->push(own tag)
+        }
+    }
+    return out
+}
+
+fn get_canonical_locales(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let locales: List<String> = try requested_locales(mut vm, mut host, vm.arg(args, 0))
+    return text_array(mut vm, locales)
+}
+
+// `Intl.X.supportedLocalesOf`: the function knows its name.
+fn supported_locales_of(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let name: String = vm.text(vm.function_data(vm.callee(args)))
+    let locales: List<String> = try requested_locales(mut vm, mut host, vm.arg(args, 0))
+    let bag: Value = try coerced_options(mut vm, mut host, vm.arg(args, 1), name)
+    if bag.is_object() {
+        let v: Value = try vm->get_named(mut host, bag, "localeMatcher")
+        if !v.is_undefined() {
+            let text: String = try vm->to_text(mut host, v)
+            if text != "lookup" && text != "best fit" {
+                return wrong_option(mut vm, text, name, "localeMatcher")
+            }
+        }
+    }
+    return text_array(mut vm, intl::supported_locales(locales, intl::Service.Formats))
+}
+
+// ---- options ---------------------------------------------------------------------------
+
+// `CoerceOptionsToObject`: `undefined` stays.
+fn coerced_options(vm: mut Vm, host: mut Host, v: Value, name: String) Value!Thrown {
+    if v.is_undefined() || v.is_object() {
+        return v
+    }
+    if v.is_null() {
+        return vm->throw_type("${name} called on null or undefined")
+    }
+    return try vm->to_object(mut host, v)
+}
+
+// `GetOptionsObject`, of the newer constructors.
+fn options_object(vm: mut Vm, v: Value) Value!Thrown {
+    if v.is_undefined() || v.is_object() {
+        return v
+    }
+    return vm->throw_type("invalid_argument")
+}
+
+// `name` is `Intl.NumberFormat`, or that and a method.
+fn wrong_option(vm: mut Vm, value: String, name: String, option: String) Thrown {
+    if name == "Intl.Locale" {
+        return vm->throw_range("Value ${value} out of range for locale options property ${option}")
+    }
+    return vm->throw_range("Value ${value} out of range for ${name} options property ${option}")
+}
+
+// Numbers that are read when they come up, and turn into numbers after `trailingZeroDisplay`.
+const LATE_NAMES: [4]String = [
+    "minimumSignificantDigits",
+    "maximumSignificantDigits",
+    "minimumFractionDigits",
+    "maximumFractionDigits",
+]
+
+// Reads the options of a constructor of `text`, as lines of a request.
+fn read_options(vm: mut Vm, host: mut Host, class: String, bag: Value) String!Thrown {
+    var out = ""
+    if bag.is_undefined() {
+        return out
+    }
+    let name: String = "Intl.${class}"
+    var late: [4]Value = [jsvm::UNDEFINED, jsvm::UNDEFINED, jsvm::UNDEFINED, jsvm::UNDEFINED]
+    var priority = "auto"
+    var is_compact = false
+    for rule in intl::option_rules(class) {
+        let v: Value = try vm->get_named(mut host, bag, rule.name)
+        if rule.name == "useGrouping" {
+            try read_grouping(mut vm, mut host, v, mut out)
+            continue
+        }
+        let place: ?usize = LATE_NAMES.index_of(rule.name)
+        if place != null {
+            late[place] = v
+            continue
+        }
+        if !v.is_undefined() {
+            match rule.kind {
+                intl::OptionType.Boolean => push_option(mut out, rule.name, "${vm.truthy(v)}")
+                intl::OptionType.Number => {
+                    var n: f64 = try vm->to_number(mut host, v)
+                    if rule.name == "fractionalSecondDigits" && n >= 1.0 && n <= 3.0 {
+                        n = math::floor(n)
+                    }
+                    push_option(mut out, rule.name, jsvm::number_text(n))
+                }
+                intl::OptionType.Text => {
+                    let text: String = try vm->to_text(mut host, v)
+                    if rule.values.len() > 0 && !rule.values.contains(text) {
+                        return wrong_option(mut vm, text, name, rule.name)
+                    }
+                    try check_code(mut vm, rule.name, text)
+                    if rule.name == "roundingPriority" {
+                        priority = text.clone()
+                    }
+                    is_compact = is_compact || (rule.name == "notation" && text == "compact")
+                    push_option(mut out, rule.name, text)
+                }
+            }
+        }
+        if rule.name == "trailingZeroDisplay" {
+            try read_digits(mut vm, mut host, late, priority, mut out)
+        }
+    }
+    return out
+}
+
+// Lines and commas would break a request, and no code has them.
+fn check_code(vm: mut Vm, name: String, text: String) !Thrown {
+    let is_empty: bool = text.len() == 0 && (name == "calendar" || name == "numberingSystem")
+    if is_empty || text.contains("\n") || text.contains(",") {
+        return vm->throw_range("Invalid ${name} : ${text}")
+    }
+}
+
+// Digits that `roundingPriority` leaves out are not even turned into numbers.
+fn read_digits(
+    vm: mut Vm,
+    host: mut Host,
+    late: [4]Value,
+    priority: String,
+    out: mut String,
+) !Thrown {
+    let has_significant: bool = !late[0].is_undefined() || !late[1].is_undefined()
+    let count: usize
+    if has_significant && priority == "auto" {
+        count = 2
+    } else {
+        count = 4
+    }
+    for i in 0..<count {
+        if !late[i].is_undefined() {
+            let n: f64 = try vm->to_number(mut host, late[i])
+            push_option(mut out, LATE_NAMES[i], jsvm::number_text(n))
+        }
+    }
+}
+
+// `useGrouping` was a boolean first.
+fn read_grouping(vm: mut Vm, host: mut Host, v: Value, out: mut String) !Thrown {
+    if v.is_undefined() {
+        return
+    }
+    if v == jsvm::TRUE {
+        push_option(mut out, "useGrouping", "always")
+        return
+    }
+    if !vm.truthy(v) {
+        push_option(mut out, "useGrouping", "false")
+        return
+    }
+    let text: String = try vm->to_text(mut host, v)
+    match text {
+        "true", "false" => {}
+        "min2", "auto", "always" => push_option(mut out, "useGrouping", text)
+        _ => return wrong_option(mut vm, text, "Intl.NumberFormat", "useGrouping")
+    }
+}
+
+// ---- what goes back --------------------------------------------------------------------
+
+fn text_array(vm: mut Vm, texts: []String) Value {
+    let out: Value = vm->array([])
+    for text in texts {
+        let v: Value = vm->string(text)
+        vm->push_element(out, v)
+    }
+    return out
+}
+
+// The object that `resolvedOptions` gives.
+fn resolved_object(vm: mut Vm, options: []intl::ResolvedOption) Value {
+    let out: Value = vm->object()
+    for option in options {
+        let v: Value
+        if option.name == "pluralCategories" {
+            var categories = List<String>.new()
+            for category in option.value.split(",") {
+                categories->push(category.clone())
+            }
+            v = text_array(mut vm, categories)
+        } else {
+            match option.kind {
+                intl::OptionType.Text => v = vm->string(option.value)
+                intl::OptionType.Number => v = jsvm::Value.number(f64.parse(option.value) ?? 0.0)
+                intl::OptionType.Boolean => v = jsvm::Value.boolean(option.value == "true")
+            }
+        }
+        builtins::plain(mut vm, out, option.name, v)
+    }
+    return out
+}
+
+// The parts of a formatted text, for `formatToParts`: with `unit` when that isn't empty, but not on
+// literals, and with the side of a range each is from.
+fn parts_array(vm: mut Vm, f: intl::Formatted, unit: String, is_range: bool) Value {
+    let out: Value = vm->array([])
+    for i, part in f.parts {
+        let o: Value = vm->object()
+        let kind: Value = vm->string(part.kind.name())
+        builtins::plain(mut vm, o, "type", kind)
+        let text: Value = vm->string(f.part_text(i))
+        builtins::plain(mut vm, o, "value", text)
+        if unit.len() > 0 && part.kind != intl::PartKind.Literal {
+            let name: Value = vm->string(unit)
+            builtins::plain(mut vm, o, "unit", name)
+        }
+        if is_range {
+            let source: Value = vm->string(part.source.name())
+            builtins::plain(mut vm, o, "source", source)
+        }
+        vm->push_element(out, o)
+    }
+    return out
+}
+
+// `ToIntlMathematicalValue`.
+fn to_decimal(vm: mut Vm, host: mut Host, v: Value) intl::Decimal!Thrown {
+    if v.is_number() {
+        return intl::Decimal.from_f64(v.as_number())
+    }
+    let p: Value = try vm->to_primitive(mut host, v, jsvm::Hint.Number)
+    if p.is_bigint() {
+        return intl::Decimal.from_bigint(builtins::big_of(vm, p))
+    }
+    if p.is_string() {
+        return intl::Decimal.from_text(vm.text_utf16(p))
+    }
+    return intl::Decimal.from_f64(try vm->to_number(mut host, p))
+}
+
+// `GetNumberOption`: whole, and in a range.
+fn number_option(
+    vm: mut Vm,
+    host: mut Host,
+    bag: Value,
+    name: String,
+    least: f64,
+    most: f64,
+) ?i32!Thrown {
+    let v: Value = try vm->get_named(mut host, bag, name)
+    if v.is_undefined() {
+        return null
+    }
+    let n: f64 = try vm->to_number(mut host, v)
+    if math::is_nan(n) || n < least || n > most {
+        return vm->throw_range("${name} value is out of range.")
+    }
+    return i32(math::floor(n))
+}
+
+// A text option that has to be one of `values`; null when it is undefined.
+fn text_option(
+    vm: mut Vm,
+    host: mut Host,
+    bag: Value,
+    class: String,
+    name: String,
+    values: []String,
+) ?String!Thrown {
+    if bag.is_undefined() {
+        return null
+    }
+    let v: Value = try vm->get_named(mut host, bag, name)
+    if v.is_undefined() {
+        return null
+    }
+    let text: String = try vm->to_text(mut host, v)
+    if values.len() > 0 && !values.contains(text) {
+        return wrong_option(mut vm, text, "Intl.${class}", name)
+    }
+    return text
+}

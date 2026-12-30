@@ -1,0 +1,471 @@
+import css
+import dom
+import dom::names
+import jsvm
+import std
+
+// `popover`: showing and hiding. `popover_nesting.kova` tells which popovers stand in which.
+
+pub enum PopoverKind implements std::Equality {
+    None,
+    Auto,
+    Hint,
+    Manual,
+}
+
+pub struct PopoverState {
+    pub showing: bool = false,
+    // What it was when it was shown, or began to be.
+    pub kind: PopoverKind = PopoverKind.None,
+    // Its events are on their way: another change meanwhile comes without any.
+    pub busy: bool = false,
+    pub invoker: u32 = 0,
+    // What had the focus before, 0 for none.
+    pub before: u32 = 0,
+}
+
+// Why something can't open or close. Without a name nothing is thrown: it is as wanted already.
+pub struct Refusal {
+    pub name: String = "",
+    pub text: String = "",
+}
+
+const CHANGED_MEANWHILE: String = " This might have been the result of the \"beforetoggle\" event handler changing the state of this popover."
+
+fn popover_kind_of(value: ?String) PopoverKind {
+    if value == null {
+        return PopoverKind.None
+    }
+    match lower_ascii(value) {
+        "", "auto" => return PopoverKind.Auto
+        "hint" => return PopoverKind.Hint
+        _ => return PopoverKind.Manual
+    }
+}
+
+// The kind of an element; one that shows keeps its own until it is hidden.
+pub fn (p: Page).popover_kind(node: u32) PopoverKind {
+    if p.dom.node(node).namespace != dom::Namespace.Html || !p.dom.is_element(node) {
+        return PopoverKind.None
+    }
+    let state: ?PopoverState = p.input.overlays.popovers.get(node)
+    if state != null && state.showing {
+        return state.kind
+    }
+    return popover_kind_of(p.dom.attribute(node, names::POPOVER))
+}
+
+pub fn (p: Page).is_popover_open(node: u32) bool {
+    let state: ?PopoverState = p.input.overlays.popovers.get(node)
+    return state != null && state.showing
+}
+
+fn (p: mut Page)->popover_state(node: u32) mut PopoverState in p {
+    if !p.input.overlays.popovers.contains(node) {
+        p.input.overlays.popovers->put(node, PopoverState{ .. })
+    }
+    return p.input.overlays.popovers->at(node)
+}
+
+enum PopoverStep implements std::Equality {
+    Show,
+    Hide,
+    Toggle,
+}
+
+// Whether a node stands in a document that no window shows.
+fn (p: Page).is_document_away(node: u32) bool {
+    var root: u32 = p.dom.root(node)
+    for p.dom.node(root).kind == dom::NodeKind.ShadowRoot {
+        root = p.dom.root(p.dom.node(root).host)
+    }
+    return p.dom.node(root).kind == dom::NodeKind.Document && root != p.document
+}
+
+// Null when it can be shown or hidden. `later`: scripts ran since it was asked for.
+fn (p: Page).popover_refusal(node: u32, step: PopoverStep, later: bool) ?Refusal {
+    var text: String = ""
+    var name: String = "InvalidStateError"
+    if p.popover_kind(node) == PopoverKind.None {
+        name = "NotSupportedError"
+        text = "Not supported on elements that are not popovers."
+    } else if p.is_document_away(node) {
+        text = "Invalid for popovers within documents that are not fully active."
+    } else if step == PopoverStep.Show && p.is_popover_open(node) {
+        return Refusal{ .. }
+    } else if step == PopoverStep.Hide && !p.is_popover_open(node) {
+        return Refusal{ .. }
+    } else if !p.dom.node(node).connected {
+        text = "Invalid on disconnected popover elements."
+    } else if step == PopoverStep.Show && p.is_modal(node) {
+        text = "The dialog is already open as a dialog, and therefore cannot be opened as a popover."
+    } else if step == PopoverStep.Show && p.has_state(node, css::STATE_FULLSCREEN) {
+        text = "This element is already in fullscreen mode, and therefore cannot be opened as a popover."
+    } else {
+        return null
+    }
+    if later {
+        text = "${text}${CHANGED_MEANWHILE}"
+    }
+    return Refusal{ name: own name, text: own text }
+}
+
+// ---- showing --------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->show_popover(vm: mut jsvm::Vm, node: u32, invoker: u32) ?Refusal {
+    let first: ?Refusal = p.popover_refusal(node, PopoverStep.Show, false)
+    if first != null {
+        return first.clone()
+    }
+    let silent: bool = p->popover_state(node).busy
+    p->popover_state(node).busy = true
+    let refusal: ?Refusal = p->show_popover_now(mut vm, node, invoker, silent)
+    if !silent {
+        p->popover_state(node).busy = false
+    }
+    return refusal.clone()
+}
+
+fn (p: mut Page)->show_popover_now(
+    vm: mut jsvm::Vm,
+    node: u32,
+    invoker: u32,
+    silent: bool,
+) ?Refusal {
+    let asks: u32 = p.input.names.beforetoggle
+    if !p->send_toggle(mut vm, node, asks, true, false, true, invoker) {
+        return null
+    }
+    let changed: ?Refusal = p.popover_refusal(node, PopoverStep.Show, true)
+    if changed != null {
+        return changed.clone()
+    }
+    let kind: PopoverKind = p.popover_kind(node)
+    let gives_back: bool
+    if kind != PopoverKind.Manual {
+        let among_hints: bool = p->make_room(mut vm, node, invoker, silent)
+        if p.popover_kind(node) != kind {
+            return Refusal{
+                name: "InvalidStateError",
+                text: "The value of the popover attribute was changed while hiding the popover.",
+            }
+        }
+        let again: ?Refusal = p.popover_refusal(node, PopoverStep.Show, true)
+        if again != null {
+            return again.clone()
+        }
+        gives_back = p.topmost_popover() == 0
+        if among_hints {
+            p.input.overlays.hints->push(node)
+        } else {
+            p.input.overlays.autos->push(node)
+        }
+        p->watch(Overlay{ kind: OverlayKind.Popover, at: node })
+    } else {
+        gives_back = false
+    }
+    let before: u32 = p.input.focus.node
+    p->enter_top_layer(node)
+    let state: mut PopoverState = mut p->popover_state(node)
+    state.showing = true
+    state.kind = kind
+    state.before = 0
+    state.invoker = invoker
+    p.node_states->set(node, css::STATE_POPOVER_OPEN, true)
+    p->note(node)
+    p->focus_popover(mut vm, node)
+    if gives_back && p.is_popover_open(node) {
+        p->popover_state(node).before = before
+    }
+    p->toggle_soon(Overlay{ kind: OverlayKind.Popover, at: node }, true, invoker)
+    return null
+}
+
+// Hides those that go when `node` shows. Tells whether its place is among the hints.
+fn (p: mut Page)->make_room(vm: mut jsvm::Vm, node: u32, invoker: u32, silent: bool) bool {
+    if p.popover_kind(node) == PopoverKind.Auto {
+        p->hide_all_hints(mut vm, false, silent)
+        let around: u32 = p.popover_around(node, p.input.overlays.autos, invoker, true)
+        p->hide_popovers_until(mut vm, around, false, silent)
+        return false
+    }
+    let hint: u32 = p.popover_around(node, p.input.overlays.hints, invoker, true)
+    if hint != 0 {
+        p->hide_popovers_until(mut vm, hint, false, silent)
+        return true
+    }
+    p->hide_all_hints(mut vm, false, silent)
+    let around: u32 = p.popover_around(node, p.input.overlays.autos, invoker, true)
+    if around == 0 {
+        return true
+    }
+    p->hide_popovers_until(mut vm, around, false, silent)
+    return false
+}
+
+// Only what asks for it with `autofocus` has the focus when a popover shows; a dialog does as
+// dialogs do.
+fn (p: mut Page)->focus_popover(vm: mut jsvm::Vm, node: u32) {
+    p->ensure_style()
+    if p.dom.is_html(node, TAG_DIALOG) {
+        p->focus_dialog(mut vm, node)
+        return
+    }
+    let control: u32
+    if p.dom.has_attribute(node, names::AUTOFOCUS) && p.is_focusable(node) {
+        control = node
+    } else {
+        control = p.autofocus_within(node)
+    }
+    if control != 0 {
+        p->focus_node(mut vm, control, focus_by_script())
+        p->end_autofocus()
+    }
+}
+
+// ---- hiding ---------------------------------------------------------------------------------------------------------
+
+// Hides a popover and all that stand in it. `focuses` gives the focus back to what had it before;
+// `silent` fires nothing.
+pub fn (p: mut Page)->hide_popover_of(
+    vm: mut jsvm::Vm,
+    node: u32,
+    invoker: u32,
+    focuses: bool,
+    silent: bool,
+) ?Refusal {
+    let first: ?Refusal = p.popover_refusal(node, PopoverStep.Hide, true)
+    if first != null {
+        return first.clone()
+    }
+    let was_busy: bool = p->popover_state(node).busy
+    p->popover_state(node).busy = true
+    let refusal: ?Refusal = p->hide_popover_now(mut vm, node, invoker, focuses, silent || was_busy)
+    if !was_busy {
+        p->popover_state(node).busy = false
+    }
+    return refusal.clone()
+}
+
+fn (p: mut Page)->hide_popover_now(
+    vm: mut jsvm::Vm,
+    node: u32,
+    invoker: u32,
+    focuses: bool,
+    silent: bool,
+) ?Refusal {
+    if p.popover_kind(node) != PopoverKind.Manual {
+        p->hide_popovers_until(mut vm, node, focuses, silent)
+        let changed: ?Refusal = p.popover_refusal(node, PopoverStep.Hide, true)
+        if changed != null {
+            return changed.clone()
+        }
+    }
+    if !silent {
+        p->send_toggle(mut vm, node, p.input.names.beforetoggle, false, true, false, invoker)
+        if p.popover_kind(node) != PopoverKind.Manual && p.topmost_popover() != node {
+            // One that was shown by the listener.
+            p->warn(SHOWN_MEANWHILE)
+            p->hide_popovers_until(mut vm, node, focuses, true)
+        }
+        let changed: ?Refusal = p.popover_refusal(node, PopoverStep.Hide, true)
+        if changed != null {
+            return changed.clone()
+        }
+        p->toggle_soon(Overlay{ kind: OverlayKind.Popover, at: node }, false, invoker)
+    }
+    p->close_popover(mut vm, node, focuses)
+    return null
+}
+
+const SHOWN_MEANWHILE: String = "The `beforetoggle` event handler for a popover triggered another popover to be shown. This is not recommended."
+
+// It is gone from the top layer and from all lists.
+fn (p: mut Page)->close_popover(vm: mut jsvm::Vm, node: u32, focuses: bool) {
+    p->leave_top_layer(node)
+    p.input.overlays.autos->keep_where(fn(it: u32) bool {
+        return it != node
+    })
+    p.input.overlays.hints->keep_where(fn(it: u32) bool {
+        return it != node
+    })
+    let state: mut PopoverState = mut p->popover_state(node)
+    let before: u32 = state.before
+    state.showing = false
+    state.invoker = 0
+    state.before = 0
+    p.node_states->set(node, css::STATE_POPOVER_OPEN, false)
+    p->note(node)
+    p->doubt_focus()
+    let focused: u32 = p.input.focus.node
+    if before != 0 && focuses && focused != 0 && p.dom.contains_deep(node, focused) {
+        p->focus_node(mut vm, before, FocusAsk{ kind: FocusKind.Script, prevents_scroll: true, .. })
+    }
+    p->unwatch(Overlay{ kind: OverlayKind.Popover, at: node })
+}
+
+// It left the page: all that stood in it closes too, and nobody is told.
+fn (p: mut Page)->drop_popover(vm: mut jsvm::Vm, node: u32) {
+    if !p.is_popover_open(node) {
+        return
+    }
+    if p.popover_kind(node) != PopoverKind.Manual {
+        p->hide_popovers_until(mut vm, node, false, true)
+    }
+    p->close_popover(mut vm, node, false)
+}
+
+fn (p: mut Page)->hide_all_hints(vm: mut jsvm::Vm, focuses: bool, silent: bool) {
+    p->hide_from(mut vm, true, 0, focuses, silent)
+}
+
+// Hides those above one of a list, the last first; all of them for 0.
+fn (p: mut Page)->hide_from(
+    vm: mut jsvm::Vm,
+    hints: bool,
+    until: u32,
+    focuses: bool,
+    silent: bool,
+) {
+    // Listeners may show others: those go without a word, or it would never end.
+    var told: usize = p.input.overlays.autos.len() + p.input.overlays.hints.len()
+    for {
+        let topmost: u32
+        if hints {
+            topmost = last_of(p.input.overlays.hints)
+        } else {
+            topmost = last_of(p.input.overlays.autos)
+        }
+        if topmost == 0 || topmost == until {
+            return
+        }
+        // A listener closed that one too: those below it stay.
+        if until != 0 && !p.is_popover_open(until) {
+            return
+        }
+        if p.dom.node(topmost).connected {
+            p->hide_popover_of(mut vm, topmost, 0, focuses, silent || told == 0)
+        }
+        if told > 0 {
+            told -= 1
+        }
+        if p.is_last(topmost) {
+            // Whatever kept it: it can't stay.
+            p->close_popover(mut vm, topmost, false)
+        }
+    }
+}
+
+fn last_of(list: List<u32>) u32 {
+    if list.len() == 0 {
+        return 0
+    }
+    return list[list.len() - 1]
+}
+
+fn (p: Page).is_last(node: u32) bool {
+    return last_of(p.input.overlays.hints) == node || last_of(p.input.overlays.autos) == node
+}
+
+// Hides all that opened after `until` and don't stand in it, all of them for 0.
+fn (p: mut Page)->hide_popovers_until(vm: mut jsvm::Vm, until: u32, focuses: bool, silent: bool) {
+    if until == 0 {
+        p->hide_from(mut vm, true, 0, focuses, silent)
+        p->hide_from(mut vm, false, 0, focuses, silent)
+        return
+    }
+    if !p.is_popover_open(until) {
+        return
+    }
+    if p.input.overlays.hints.contains(until) {
+        p->hide_from(mut vm, true, until, focuses, silent)
+        return
+    }
+    p->hide_from(mut vm, true, 0, focuses, silent)
+    if p.input.overlays.autos.contains(until) {
+        p->hide_from(mut vm, false, until, focuses, silent)
+    }
+}
+
+// ---- what scripts see -----------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->popover_attribute_changed(vm: mut jsvm::Vm, node: u32) {
+    let word: ?String = p.dom.attribute(node, names::POPOVER)
+    let kind: PopoverKind = popover_kind_of(word)
+    if kind == PopoverKind.Manual && word != null && lower_ascii(word) != "manual" {
+        p->warn("Found a 'popover' attribute with an invalid value.")
+    }
+    if p.is_popover_open(node) && p.popover_kind(node) != kind {
+        p->hide_popover_of(mut vm, node, 0, true, false)
+    }
+}
+
+pub fn (p: Page).html_element_popover(this: u32) ?String {
+    match popover_kind_of(p.dom.attribute(this, names::POPOVER)) {
+        PopoverKind.None => return null
+        PopoverKind.Auto => return "auto"
+        PopoverKind.Hint => return "hint"
+        PopoverKind.Manual => return "manual"
+    }
+}
+
+pub fn (p: mut Page)->set_html_element_popover(this: u32, value: ?String) {
+    if value == null {
+        p.dom->remove_attribute(this, names::POPOVER)
+    } else {
+        p.dom->set_attribute(this, names::POPOVER, value.clone())
+    }
+}
+
+fn (p: mut Page)->refuse(vm: mut jsvm::Vm, where: u32, refusal: ?Refusal) !jsvm::Thrown {
+    if refusal != null && refusal.name != "" {
+        return p->fail(mut vm, where, refusal.name, refusal.text)
+    }
+}
+
+pub fn (p: mut Page)->html_element_show_popover(
+    vm: mut jsvm::Vm,
+    this: u32,
+    options: ShowPopoverOptions,
+    where: u32,
+) !jsvm::Thrown {
+    let refusal: ?Refusal = p->show_popover(mut vm, this, options.source)
+    try p->refuse(mut vm, where, refusal)
+}
+
+pub fn (p: mut Page)->html_element_hide_popover(
+    vm: mut jsvm::Vm,
+    this: u32,
+    where: u32,
+) !jsvm::Thrown {
+    let refusal: ?Refusal = p->hide_popover_of(mut vm, this, 0, true, false)
+    try p->refuse(mut vm, where, refusal)
+}
+
+// Tells whether it shows now. `options` is a boolean, or `{force, source}`.
+pub fn (p: mut Page)->html_element_toggle_popover(
+    vm: mut jsvm::Vm,
+    this: u32,
+    options: jsvm::Value,
+    where: u32,
+) bool!jsvm::Thrown {
+    let was: bool = p.is_popover_open(this)
+    var wanted: bool = !was
+    var source: u32 = 0
+    if options.is_object() {
+        let read: TogglePopoverOptions = try p->read_toggle_popover_options(mut vm, options, where)
+        wanted = read.force ?? wanted
+        source = read.source
+    } else if !options.is_undefined() && !options.is_null() {
+        wanted = vm.truthy(options)
+    }
+    if was && !wanted {
+        try p->html_element_hide_popover(mut vm, this, where)
+    } else if !was && wanted {
+        let refusal: ?Refusal = p->show_popover(mut vm, this, source)
+        try p->refuse(mut vm, where, refusal)
+    } else {
+        try p->refuse(mut vm, where, p.popover_refusal(this, PopoverStep.Toggle, false))
+    }
+    return p.is_popover_open(this)
+}

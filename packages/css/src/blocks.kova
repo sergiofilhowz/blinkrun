@@ -1,0 +1,371 @@
+// Blocks of declarations as scripts see them: `CSSStyleDeclaration`. A block never changes: setting
+// a property makes another one, so that a rule or an element takes the new number and whatever
+// still holds the old one stays right.
+
+// The declarations that count, in the order Chromium lists them: the last of each property, those
+// with `!important` at the end.
+fn (x: mut Sheets)->settle_block(t: StyleTables, start: usize) u32 {
+    let given: List<Declaration> = List<Declaration>.from(x.declarations[start..])
+    if given.len() > 1 && !is_settled(given) {
+        var kept = List<usize>.new()
+        for important in [_]bool([true, false]) {
+            var i: usize = given.len()
+            for i > 0 {
+                i -= 1
+                if given[i].important == important && !has_one_like(given, kept, given[i]) {
+                    kept->push(i)
+                }
+            }
+        }
+        x.declarations->keep_first(start)
+        for i in (0..<kept.len()).reversed() {
+            x.declarations->push(given[kept[i]])
+        }
+    }
+    return x->close_block(t, start)
+}
+
+// Whether no property comes twice and the important ones stand at the end.
+fn is_settled(given: List<Declaration>) bool {
+    var important = false
+    for i, one in given {
+        if important && !one.important {
+            return false
+        }
+        important = one.important
+        for j in 0..<i {
+            if given[j].is_same_property(one) {
+                return false
+            }
+        }
+    }
+    return true
+}
+
+fn has_one_like(given: List<Declaration>, kept: List<usize>, one: Declaration) bool {
+    for i in kept {
+        if given[i].is_same_property(one) {
+            return true
+        }
+    }
+    return false
+}
+
+fn (d: Declaration).is_same_property(other: Declaration) bool {
+    return d.is_of(other.property, other.name)
+}
+
+fn (x: Sheets).declarations_of(block: u32) []Declaration in x {
+    let it: Block = x.blocks[usize(block)]
+    return x.declarations[usize(it.start)..<usize(it.start + it.count)]
+}
+
+fn (x: Sheets).find_in(block: u32, property: u16, name: u32) ?Declaration {
+    for one in x.declarations_of(block) {
+        if one.is_of(property, name) {
+            return one
+        }
+    }
+    return null
+}
+
+pub fn (x: Sheets).block_len(block: u32) usize {
+    return usize(x.blocks[usize(block)].count)
+}
+
+// The name of a block's property by its place, "" past the end.
+pub fn (x: Sheets).block_item(t: StyleTables, block: u32, i: usize) String {
+    let all: []Declaration = x.declarations_of(block)
+    if i >= all.len() {
+        return ""
+    }
+    if all[i].property == P_CUSTOM {
+        return t.texts[usize(all[i].name)].clone()
+    }
+    return property_name(all[i].property)
+}
+
+// The value of a property or shorthand in a block, "" when it isn't there or can't be said.
+pub fn (x: Sheets).block_value(t: StyleTables, block: u32, name: String) String {
+    if name.starts_with("--") {
+        let custom: ?u32 = t.text_index.get(name)
+        if custom == null {
+            return ""
+        }
+        let found: ?Declaration = x.find_in(block, P_CUSTOM, custom)
+        if found == null {
+            return ""
+        }
+        return t.value_text(found.value)
+    }
+    let property: u16 = find_property(name)
+    if property == 0 {
+        return ""
+    }
+    if !is_shorthand(property) {
+        let found: ?Declaration = x.find_in(block, property, 0)
+        if found == null {
+            return ""
+        }
+        return t.value_text(found.value)
+    }
+    return x.shorthand_in(t, block, property)
+}
+
+fn (x: Sheets).shorthand_in(t: StyleTables, block: u32, shorthand: u16) String {
+    var values = List<Value>.new()
+    var important: u32 = 0
+    for property in longhands_of(shorthand) {
+        let found: ?Declaration = x.find_in(block, property, 0)
+        if found == null {
+            return ""
+        }
+        values->push(found.value)
+        important += u32(found.important)
+    }
+    if important != 0 && usize(important) != values.len() {
+        return ""
+    }
+    let drawn: bool = (
+        shorthand == P_GRID
+        && !values[2].is_none()
+        && !values[2].is_wide()
+        && !values[2].is_unread()
+    )
+    if drawn {
+        // Rows drawn as texts are written as `grid-template` when the rest came on its own.
+        for one in x.declarations_of(block) {
+            if one.name == 0 {
+                match one.property {
+                    P_GRID_AUTO_FLOW, P_GRID_AUTO_ROWS, P_GRID_AUTO_COLUMNS => return ""
+                    _ => {}
+                }
+            }
+        }
+    }
+    return t.shorthand_text(shorthand, values)
+}
+
+pub fn (x: Sheets).block_priority(t: StyleTables, block: u32, name: String) String {
+    var important = false
+    if name.starts_with("--") {
+        let custom: ?u32 = t.text_index.get(name)
+        if custom != null {
+            let found: ?Declaration = x.find_in(block, P_CUSTOM, custom)
+            important = found != null && found.important
+        }
+    } else {
+        let property: u16 = find_property(name)
+        if property == 0 {
+            return ""
+        }
+        if is_shorthand(property) {
+            important = true
+            for one in longhands_of(property) {
+                let found: ?Declaration = x.find_in(block, one, 0)
+                if found == null || !found.important {
+                    important = false
+                    break
+                }
+            }
+        } else {
+            let found: ?Declaration = x.find_in(block, property, 0)
+            important = found != null && found.important
+        }
+    }
+    if important {
+        return "important"
+    }
+    return ""
+}
+
+// The block with a property set, null when the value isn't valid. An empty value isn't one: see
+// `block_remove`.
+pub fn (x: mut Sheets)->block_set(
+    t: mut StyleTables,
+    block: u32,
+    name: String,
+    value: String,
+    important: bool,
+) ?u32 {
+    var given = List<Declaration>.new()
+    // An address set on a rule is relative to its sheet, like the others there.
+    let document: u32 = t.base
+    if block != 0 {
+        t.base = x.blocks[usize(block)].base
+    }
+    let base: u32 = t.base
+    let fits: bool = t->read_property(name, value, important, false, mut given)
+    t.base = document
+    if !fits {
+        return null
+    }
+    var all: List<Declaration> = List<Declaration>.from(x.declarations_of(block))
+    var changed = false
+    for one in given {
+        var place: ?usize = null
+        for i, before in all {
+            if before.is_same_property(one) {
+                place = i
+                break
+            }
+        }
+        if place == null {
+            all->push(one)
+            changed = true
+            continue
+        }
+        if comes_before_its_group(all, place) {
+            // Among physical and logical ones the last counts.
+            all->remove_at(place)
+            all->push(one)
+            changed = true
+        } else if all[place] != one {
+            all[place] = one
+            changed = true
+        }
+    }
+    if !changed {
+        return block
+    }
+    let start: usize = x.declarations.len()
+    x.declarations->append(own all)
+    let made: u32 = x->close_block(t, start)
+    x.blocks[usize(made)].base = base
+    return made
+}
+
+// Whether a later declaration sets the same side in the other way of naming it.
+fn comes_before_its_group(all: List<Declaration>, place: usize) bool {
+    let one: u16 = all[place].property
+    for later in all[(place + 1)..] {
+        if share_a_group(one, later.property) {
+            return true
+        }
+    }
+    return false
+}
+
+pub fn (x: mut Sheets)->block_remove(t: StyleTables, block: u32, name: String) u32 {
+    var gone = List<u16>.new()
+    var custom: u32 = 0
+    if name.starts_with("--") {
+        custom = t.text_index.get(name) ?? 0
+        if custom == 0 {
+            return block
+        }
+    } else {
+        let property: u16 = find_property(name)
+        if property == 0 {
+            return block
+        }
+        if is_shorthand(property) {
+            gone = longhands_of(property)
+        } else {
+            gone->push(property)
+        }
+    }
+    var all = List<Declaration>.new()
+    for one in x.declarations_of(block) {
+        if custom != 0 {
+            if one.property == P_CUSTOM && one.name == custom {
+                continue
+            }
+        } else if gone.contains(one.property) {
+            continue
+        }
+        all->push(one)
+    }
+    if all.len() == x.block_len(block) {
+        return block
+    }
+    let start: usize = x.declarations.len()
+    x.declarations->append(own all)
+    let made: u32 = x->close_block(t, start)
+    if made != 0 {
+        x.blocks[usize(made)].base = x.blocks[usize(block)].base
+    }
+    return made
+}
+
+// `cssText`: shorthands where they can stand for their longhands.
+pub fn (x: Sheets).block_text(t: StyleTables, block: u32) String {
+    var out = ""
+    var done = List<u16>.new()
+    var tried = List<u16>.new()
+    let whole: ?Declaration = x.find_in(block, P_ALL, 0)
+    var after_all: bool = whole == null
+    for one in x.declarations_of(block) {
+        if whole != null {
+            if one.property == P_ALL {
+                after_all = true
+            } else if (
+                is_in_all(one.property)
+                && (
+                    (one.important == whole.important && !after_all)
+                    || (!one.important && whole.important)
+                )
+            ) {
+                // What `all` says again isn't said.
+                continue
+            }
+        }
+        if one.property == P_CUSTOM {
+            var name = ""
+            append_ident(mut name, t.texts[usize(one.name)])
+            append_item(mut out, name, t.value_text(one.value), one.important)
+            continue
+        }
+        if done.contains(one.property) {
+            continue
+        }
+        var said = false
+        for shorthand in shorthands_with(one.property) {
+            if tried.contains(shorthand) {
+                continue
+            }
+            tried->push(shorthand)
+            let longhands: List<u16> = longhands_of(shorthand)
+            var free = true
+            for longhand in longhands {
+                if done.contains(longhand) {
+                    free = false
+                    break
+                }
+            }
+            if !free {
+                continue
+            }
+            let text: String = x.shorthand_in(t, block, shorthand)
+            if text == "" {
+                continue
+            }
+            append_item(mut out, property_name(shorthand), text, one.important)
+            done->append(own longhands)
+            said = true
+            break
+        }
+        if !said {
+            append_item(
+                mut out,
+                property_name(one.property),
+                t.value_text(one.value),
+                one.important,
+            )
+        }
+    }
+    return out
+}
+
+fn append_item(out: mut String, name: String, value: String, important: bool) {
+    if out.len() > 0 {
+        out->append(" ")
+    }
+    out->append(name)
+    out->append(": ")
+    out->append(value)
+    if important {
+        out->append(" !important")
+    }
+    out->append(";")
+}

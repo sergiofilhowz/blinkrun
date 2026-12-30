@@ -1,0 +1,410 @@
+// `::first-letter`: once the boxes stand, the first text in a block container with such a style is
+// cut in two. What belongs to the letter moves into a box of the pseudo-element's, right before the
+// box of the text, which keeps the rest and says with `extra` where that starts.
+// `FirstLetterPseudoElement` finds the text and measures the letter.
+
+import css
+import dom
+import dom::names
+import std
+import text::segment
+import text::unicode
+import text::utf16
+
+// The first letter of a block container, whose box is the key in `Tree.letters`.
+struct Letter implements std::Equality {
+    // The style that it is to have, 0 when it is to go.
+    style: css::StyleId,
+    // What was made: with which style, the box around the letter, the box of the text it was cut
+    // from, and how many bytes.
+    made: css::StyleId,
+    holder: BoxId,
+    text: BoxId,
+    size: u32,
+}
+
+const NO_LETTER: Letter = Letter{ style: 0, made: 0, holder: 0, text: 0, size: 0 }
+
+// How the search for a letter stands: punctuation may come before it, not space after punctuation.
+struct LetterSearch {
+    text: BoxId,
+    size: usize,
+    // Punctuation that ends its text.
+    has_marks: bool,
+    is_over: bool,
+}
+
+const NOTHING_FOUND: LetterSearch = LetterSearch{
+    text: 0,
+    size: 0,
+    has_marks: false,
+    is_over: true,
+}
+
+fn is_letter_mark(c: u32) bool {
+    let kind: u8 = unicode::category(c)
+    return (
+        kind == unicode::GC_PS
+        || kind == unicode::GC_PE
+        || kind == unicode::GC_PI
+        || kind == unicode::GC_PF
+        || kind == unicode::GC_PO
+    )
+}
+
+fn is_letter_space(c: u8, keeps_breaks: bool) bool {
+    if c == '\n' || c == '\r' {
+        return !keeps_breaks
+    }
+    return c == ' ' || c == '\t' || c == 0x0C || c == 0x0B
+}
+
+// The byte after the marks from `at` on.
+fn after_marks(text: String, at: usize) usize {
+    var end: usize = at
+    for end < text.len() && is_letter_mark(utf16::decode_at(text, end).code_point) {
+        end = segment::grapheme_end_text(text, end)
+    }
+    return end
+}
+
+// `FirstLetterPseudoElement::FirstLetterLength`: looks at one more text. Leading spaces count as
+// part of the letter.
+fn (search: mut LetterSearch)->look(b: BoxId, text: String, keeps_breaks: bool) {
+    var at: usize = 0
+    for at < text.len() {
+        if is_letter_space(text[at], keeps_breaks) {
+            at += 1
+        } else {
+            let c: utf16::Decoded = utf16::decode_at(text, at)
+            if c.code_point != 0xA0 && unicode::bidi_class(c.code_point) != unicode::BIDI_WS {
+                break
+            }
+            at += usize(c.length)
+        }
+    }
+    if search.has_marks && at > 0 {
+        // Marks go with the letter right after them, and there is none without it.
+        search->give_up()
+        return
+    }
+    if at == text.len() {
+        return
+    }
+    let marks: usize = after_marks(text, at)
+    if marks == text.len() {
+        if !search.has_marks {
+            search.text = b
+            search.size = marks
+        }
+        search.has_marks = true
+        return
+    }
+    let c: u32 = utf16::decode_at(text, marks).code_point
+    if (
+        is_letter_space(text[marks], false)
+        || c == 0xA0
+        || unicode::bidi_class(c) == unicode::BIDI_WS
+    ) {
+        search->give_up()
+        return
+    }
+    search.is_over = true
+    if search.has_marks {
+        return
+    }
+    search.text = b
+    search.size = after_marks(text, segment::grapheme_end_text(text, marks))
+}
+
+fn (search: mut LetterSearch)->give_up() {
+    search.text = 0
+    search.size = 0
+    search.is_over = true
+}
+
+fn (t: Tree).can_have_letter(b: BoxId) bool {
+    let kind: BoxKind = t.kind(b)
+    return t.part(b) == Part.Main && (kind == BoxKind.Block || kind == BoxKind.TableCell)
+}
+
+// The whole text that a box is of, also what a letter took from it.
+fn (t: Tree).uncut_text(d: dom::Dom, b: BoxId, known: Letter) String {
+    let x: BoxNode = t.boxes[usize(b)]
+    if x.data == 0 {
+        return d.node(x.node).data.clone()
+    }
+    var out = ""
+    if known.text == b {
+        out->append(t.texts[usize(t.boxes[usize(t.first(known.holder))].data)])
+    }
+    out->append(t.texts[usize(x.data)])
+    return out
+}
+
+// `FirstLetterPseudoElement::FirstLetterTextLayoutObject`: the first line is the block's own, or
+// that of its first block child in the flow, and so on. When that one has no text, there is no
+// letter, whatever follows.
+fn (t: Tree).find_letter(d: dom::Dom, top: BoxId, known: Letter) LetterSearch {
+    var search = LetterSearch{ text: 0, size: 0, has_marks: false, is_over: false }
+    var block: BoxId = top
+    var b: BoxId = t.first(top)
+    for b != 0 && !search.is_over {
+        let s: BoxStyle = t.style(b)
+        let kind: BoxKind = t.kind(b)
+        let part: Part = t.part(b)
+        if kind == BoxKind.Text {
+            if s.text_security != 0 {
+                return NOTHING_FOUND
+            }
+            search->look(
+                b,
+                t.uncut_text(d, b, known),
+                !s.collapses_spaces() || s.preserves_breaks(),
+            )
+            b = t.next_beside(b, block)
+        } else if (
+            part == Part.FirstLetter
+            || part == Part.Marker
+            || t.is_floating(b)
+            || t.is_out_of_flow(b)
+        ) {
+            b = t.next_beside(b, block)
+        } else if kind == BoxKind.Inline {
+            b = t.next_box(b, block)
+        } else if (
+            (kind == BoxKind.Block || kind == BoxKind.Fieldset)
+            && !t.has(b, INLINE_LEVEL)
+            && part != Part.BlockInInline
+            && !t.letters.contains(b)
+        ) {
+            block = b
+            b = t.first(b)
+        } else {
+            return NOTHING_FOUND
+        }
+    }
+    if !search.is_over {
+        return NOTHING_FOUND
+    }
+    return search
+}
+
+// Notes the style that the letter of an element is to have.
+fn (t: mut Tree)->want_letter(d: dom::Dom, source: StyleSource, node: dom::NodeId, b: BoxId) {
+    let is_field: bool = (
+        d.is_html(node, names::INPUT)
+        || d.is_html(node, names::TEXTAREA)
+        || d.is_html(node, names::SELECT)
+    )
+    if b == 0 || is_field || !t.can_have_letter(b) {
+        return
+    }
+    let id: css::StyleId = source.pseudo_of(node, Pseudo.FirstLetter)
+    let known: ?Letter = t.letters.get(b)
+    if known != null {
+        var now: Letter = known
+        now.style = id
+        t.letters->put(b, now)
+    } else if id != 0 {
+        var now: Letter = NO_LETTER
+        now.style = id
+        t.letters->put(b, now)
+    }
+}
+
+// Forgets a box that goes. What stays of a block that goes may be put into another, so its texts
+// are made whole.
+fn (t: mut Tree)->forget_letter(b: BoxId, x: BoxNode) {
+    let own_letter: ?Letter = t.letters.get(b)
+    if own_letter != null {
+        t.letters->remove(b)
+        if own_letter.text != 0 {
+            t->put_letter_back(own_letter)
+        }
+    }
+    if x.part != Part.FirstLetter && x.kind != BoxKind.Text {
+        return
+    }
+    for e in t.letters.clone().entries() {
+        if e.value.holder == b || e.value.text == b {
+            var now: Letter = NO_LETTER
+            now.style = e.value.style
+            t.letters->put(e.key, now)
+        }
+    }
+}
+
+// Whether `text` is what a letter was cut from and what is left of it in `b`. Otherwise the
+// letter's part is emptied, as the caller writes the whole text into `b`.
+fn (t: mut Tree)->is_cut_from(b: BoxId, text: String) bool {
+    for e in t.letters.clone().entries() {
+        if e.value.text != b {
+            continue
+        }
+        let at: usize = usize(t.boxes[usize(t.first(e.value.holder))].data)
+        let cut: usize = t.texts[at].len()
+        if text.starts_with(t.texts[at]) && text[cut..] == t.texts[usize(t.boxes[usize(b)].data)] {
+            return true
+        }
+        t.texts[at] = ""
+        var now: Letter = e.value
+        now.size = 0
+        t.letters->put(e.key, now)
+    }
+    return false
+}
+
+// Cuts the letters off where they aren't as they should be, and puts together again what was cut
+// elsewhere. All that has other lines by that goes to `r`.
+fn (t: mut Tree)->place_letters(
+    d: dom::Dom,
+    source: StyleSource,
+    fonts: mut Fonts,
+    r: mut Renewal,
+) {
+    // Those without a style go first: the block around may find a letter there now.
+    for e in t.letters.clone().entries() {
+        if e.value.style == 0 {
+            if e.value.text != 0 {
+                t->put_letter_back(e.value)
+            }
+            t.letters->remove(e.key)
+        }
+    }
+    for e in t.letters.clone().entries() {
+        let known: Letter = e.value
+        let found: LetterSearch = t.find_letter(d, e.key, known)
+        let wanted: BoxId = found.text
+        if (
+            wanted == known.text
+            && (wanted == 0 || (u32(found.size) == known.size && known.style == known.made))
+        ) {
+            if wanted != 0 && t.has(known.holder, INLINE_CHILDREN) {
+                // The same number of bytes, but maybe other ones.
+                if r.gather.contains(t.lines_of(wanted)) {
+                    r.gather->push(known.holder)
+                    r.soiled->push(known.holder)
+                }
+            }
+            continue
+        }
+        if known.text != 0 {
+            t->put_letter_back(known)
+        }
+        var now = Letter{
+            style: known.style,
+            made: known.style,
+            holder: 0,
+            text: wanted,
+            size: u32(found.size),
+        }
+        if wanted != 0 {
+            let style: u32 = t->letter_style(t->style_index_of(known.style, source, mut fonts))
+            now.holder = t->cut_letter(e.key, wanted, found.size, style)
+            t.soil_letter(wanted, mut r)
+            if t.has(now.holder, INLINE_CHILDREN) {
+                r.gather->push(now.holder)
+            }
+        }
+        t.letters->put(e.key, now)
+    }
+    for b in t.made_whole {
+        t.soil_letter(b, mut r)
+    }
+    t.made_whole->clear()
+}
+
+fn (t: Tree).soil_letter(text: BoxId, r: mut Renewal) {
+    let lines: BoxId = t.lines_of(text)
+    if lines != 0 {
+        r.gather->push(lines)
+        r.soiled->push(lines)
+    }
+}
+
+fn (t: mut Tree)->put_letter_back(known: Letter) {
+    let x: BoxNode = t.boxes[usize(known.text)]
+    if x.data != 0 {
+        var whole: String = t.texts[usize(t.boxes[usize(t.first(known.holder))].data)].clone()
+        whole->append(t.texts[usize(x.data)])
+        t.texts[usize(x.data)] = own whole
+    } else {
+        t.boxes[usize(known.text)].extra = 0
+    }
+    t.made_whole->push(known.text)
+    t->drop_tree(known.holder)
+}
+
+// Returns the box around the letter.
+fn (t: mut Tree)->cut_letter(top: BoxId, text: BoxId, size: usize, style: u32) BoxId {
+    let parent: BoxId = t.parent(text)
+    let node: dom::NodeId = t.boxes[usize(top)].node
+    let kind: BoxKind = t.styles[usize(style)].kind_of()
+    let holder: BoxId = t->new_box(kind, Part.FirstLetter, node, style)
+    if kind != BoxKind.Inline {
+        t.boxes[usize(holder)].flags |= NEW_CONTEXT
+    }
+    t.pseudos->put(pseudo_key(node, Part.FirstLetter), holder)
+    t->link_before(parent, holder, text)
+    let x: BoxNode = t.boxes[usize(text)]
+    if x.data != 0 {
+        let whole: String = t.texts[usize(x.data)].clone()
+        t->build_generated(x.node, holder, whole[..<size].clone())
+        t.texts[usize(x.data)] = whole[size..].clone()
+    } else {
+        // It has the node as well, but `box_of` leads to the rest.
+        t->add_child(holder, t->new_box(BoxKind.Text, Part.Main, x.node, style))
+        t.boxes[usize(text)].extra = u32(size)
+    }
+    t->finish_children_of(holder)
+    return holder
+}
+
+// The style of a letter, which is inline or floats.
+fn (t: mut Tree)->letter_style(from: u32) u32 {
+    let s: BoxStyle = t.styles[usize(from)]
+    let is_inline: bool = s.float == css::Float.None
+    let fits: bool = (
+        (is_inline && s.display == css::Display.Inline)
+        || (!is_inline && s.display == css::Display.Block)
+    )
+    if fits && s.position == css::Position.Static {
+        return from
+    }
+    return t->anonymous_style(from, AS_LETTER)
+}
+
+// The text box of the letter that was cut off the text of `b`; 0 when all of it is in `b`.
+pub fn (t: Tree).letter_of(b: BoxId) BoxId {
+    let x: BoxNode = t.boxes[usize(b)]
+    if x.kind != BoxKind.Text || x.data != 0 || x.extra == 0 {
+        return 0
+    }
+    return t.first(x.previous)
+}
+
+// What a letter took from the text of `b`, empty when nothing.
+fn (t: Tree).text_before_rest(d: dom::Dom, b: BoxId) String {
+    if t.letters.len() == 0 {
+        return ""
+    }
+    let x: BoxNode = t.boxes[usize(b)]
+    if x.data == 0 {
+        return d.node(x.node).data[..<usize(x.extra)].clone()
+    }
+    if x.previous != 0 && t.part(x.previous) == Part.FirstLetter {
+        return t.texts[usize(t.boxes[usize(t.first(x.previous))].data)].clone()
+    }
+    return ""
+}
+
+// Where the text of a letter ends in its node's.
+fn (t: Tree).letter_end(d: dom::Dom, b: BoxId) usize {
+    let x: BoxNode = t.boxes[usize(b)]
+    let holder: BoxNode = t.boxes[usize(x.parent)]
+    if holder.part == Part.FirstLetter && holder.next != 0 {
+        return usize(t.boxes[usize(holder.next)].extra)
+    }
+    return d.node(x.node).data.len()
+}

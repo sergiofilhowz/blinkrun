@@ -1,0 +1,7 @@
+empty	top 0 [\"undefined/100px\",\"undefined/200px\"] ; left 0 [\"200px/undefined\",\"100px/undefined\"] = 200px
+empty no time	top 0 [\"undefined/100px\",\"undefined/200px\"] = 100px
+empty, top time	top 50000 [\"undefined/100px\",\"undefined/200px\"] = 100px
+other	top 60000 [\"100px/100px\",\"400px/200px\"] ; left 0 [\"280px/undefined\",\"100px/undefined\"] = 280px
+both	top 60000 [\"100px/100px\",\"400px/200px\"] = 280px
+both to 150	top 60000 [\"100px/100px\",\"400px/200px\"] ; left 0 [\"280px/undefined\",\"150px/undefined\"] = 280px
+both later	top 60000 [\"100px/100px\",\"400px/200px\"] = 280px

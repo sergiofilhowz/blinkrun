@@ -1,0 +1,670 @@
+import css
+import dom
+import dom::names
+import jsvm
+import std
+
+// Custom elements as controls of forms, and `ElementInternals`, through which their classes speak
+// to the form.
+//
+// Which form such an element belongs to and whether it is off follow from the tree; it hears of
+// both by callbacks, so what it was last told is kept, and compared where a change may have reached
+// it.
+
+// The microtask after a click on a button that resets; its data is the element.
+const INTERNAL_CUSTOM_RESET: u32 = 1003
+
+pub enum CustomValue {
+    None,
+    Text {
+        text: String,
+    },
+    File {
+        file: jsvm::Value,
+    },
+    Entries {
+        entries: List<FormEntry>,
+    },
+}
+
+pub struct CustomControl {
+    // `attachInternals()` was called: it gives the object once.
+    attached: bool = false,
+    // Its shadow tree is older than its class, which may not see it then.
+    hides_shadow: bool = false,
+    // What it sends.
+    value: CustomValue = CustomValue.None,
+    flaws: u32 = 0,
+    message: String = "",
+    // Where to show the message, 0 for the element itself.
+    anchor: u32 = 0,
+    // The form and the state it was told of last.
+    form: u32 = 0,
+    off: bool = false,
+}
+
+// ---- whether an element is one --------------------------------------------------------------------------------------------------
+
+// A custom element whose class said `static formAssociated = true`.
+pub fn (p: Page).is_form_custom(node: u32) bool {
+    if p.input.customs.len() == 0 || !p.input.customs.contains(node) {
+        return false
+    }
+    let definition: ?CustomDefinition = p.custom_definition(node)
+    return definition != null && definition.form_associated
+}
+
+// Whether the members about forms work: in its constructor already.
+fn (p: Page).speaks_to_forms(node: u32) bool {
+    let known: ?CustomDefinition = p.custom_definition(node)
+    if known != null {
+        return known.form_associated
+    }
+    let at: u32 = p.custom.definition_for(p.dom.node(node).name, 0)
+    return at != 0 && p.custom.definitions[usize(at - 1)].form_associated
+}
+
+fn (p: mut Page)->custom_control(node: u32) mut CustomControl in p {
+    if !p.input.customs.contains(node) {
+        p.input.customs->put(node, CustomControl{ .. })
+    }
+    return p.input.customs->at(node)
+}
+
+// The form it was told of last.
+fn (p: Page).custom_form(node: u32) u32 {
+    let it: ?CustomControl = p.input.customs.get(node)
+    if it == null {
+        return 0
+    }
+    return it.form
+}
+
+// ---- what the registry tells ------------------------------------------------------------------------------------------------------
+
+// The constructor of a class for forms begins on an element.
+fn (p: mut Page)->control_begins(node: u32) {
+    p->custom_control(node).off = false
+    p->refresh_control(node)
+}
+
+// An element that waited for its class gets it now.
+fn (p: mut Page)->control_waited(node: u32) {
+    if p.dom.node(node).shadow != 0 {
+        p->custom_control(node).hides_shadow = true
+    }
+}
+
+// The element has become one, wherever it stands.
+fn (p: mut Page)->control_ready(vm: mut jsvm::Vm, node: u32) {
+    if !p.is_form_custom(node) {
+        return
+    }
+    // Lists of controls that were gathered before lack it.
+    p.dom.version += 1
+    // Its own attribute is read before its place.
+    if p.dom.has_attribute(node, names::DISABLED) {
+        p->tell_custom(mut vm, node, p.custom_form(node), true)
+    }
+    p->follow_custom(mut vm, node)
+}
+
+// Tells an element of its form and of being off, if either is not as it was.
+fn (p: mut Page)->follow_custom(vm: mut jsvm::Vm, node: u32) {
+    if !p.is_form_custom(node) {
+        return
+    }
+    if p.dom.has_attribute(node, names::FORM) {
+        p.input.has_far_controls = true
+    }
+    p->tell_custom(mut vm, node, p.form_of(node), p.is_off(node))
+}
+
+fn (p: mut Page)->tell_custom(vm: mut jsvm::Vm, node: u32, form: u32, off: bool) {
+    p->refresh_control(node)
+    let it: mut CustomControl = mut p->custom_control(node)
+    let new_form: bool = it.form != form
+    let new_off: bool = it.off != off
+    it.form = form
+    it.off = off
+    if new_form {
+        let object: jsvm::Value
+        if form == 0 {
+            object = jsvm::NULL
+        } else {
+            object = p->wrap_node(mut vm, form)
+        }
+        p->call_custom(mut vm, node, CUSTOM_FORM_ASSOCIATED, List<jsvm::Value>.from([object]))
+    }
+    if new_off {
+        p->call_custom(
+            mut vm,
+            node,
+            CUSTOM_FORM_DISABLED,
+            List<jsvm::Value>.from([jsvm::Value.boolean(off)]),
+        )
+    }
+}
+
+// The element left the page with the tree `top`, which may stand elsewhere by now: what is around
+// `top` is no longer its own.
+fn (p: mut Page)->custom_control_left(vm: mut jsvm::Vm, node: u32, top: u32) {
+    if !p.is_form_custom(node) {
+        return
+    }
+    var form: u32 = 0
+    var off: bool = p.dom.has_attribute(node, names::DISABLED)
+    var at: u32 = node
+    for at != 0 {
+        if form == 0 && p.dom.is_html(at, names::FORM) {
+            form = at
+        }
+        if p.dom.is_html(at, names::FIELDSET) && p.dom.has_attribute(at, names::DISABLED) {
+            off = off || p.is_off(node)
+        }
+        if at == top {
+            break
+        }
+        at = p.dom.node(at).parent
+    }
+    p->tell_custom(mut vm, node, form, off)
+}
+
+fn (p: mut Page)->customs_follow_attribute(vm: mut jsvm::Vm, node: u32, name: u32) {
+    if name == names::DISABLED || name == names::FORM || name == names::READONLY {
+        p->follow_custom(mut vm, node)
+    }
+    if name == names::ID || (name == names::DISABLED && p.dom.is_html(node, names::FIELDSET)) {
+        p->follow_customs(mut vm, 0)
+    }
+}
+
+// The tree `node` came or went. Those within one that went were told by `custom_control_left`: it
+// may stand elsewhere by now.
+fn (p: mut Page)->customs_follow(vm: mut jsvm::Vm, node: u32, went: bool) {
+    let it: dom::Node = p.dom.node(node)
+    if it.kind != dom::NodeKind.Element {
+        return
+    }
+    if (
+        it.first_child == 0
+        && it.name != names::FORM
+        && it.name != names::FIELDSET
+        && it.name != names::LEGEND
+        && !p.input.customs.contains(node)
+    ) {
+        return
+    }
+    let but: u32
+    if went {
+        but = node
+    } else {
+        but = 0
+    }
+    p->follow_customs(mut vm, but)
+}
+
+// Compares all with what they were told last, but for those in the tree `but`.
+fn (p: mut Page)->follow_customs(vm: mut jsvm::Vm, but: u32) {
+    for known in p.custom_nodes() {
+        if but == 0 || !p.dom.contains(but, known) {
+            p->follow_custom(mut vm, known)
+        }
+    }
+}
+
+fn (p: Page).custom_nodes() List<u32> {
+    var out = List<u32>.new()
+    for it in p.input.customs.entries() {
+        out->push(it.key)
+    }
+    return out
+}
+
+fn (p: Page).mark_custom_controls(marker: mut jsvm::Marker) {
+    for it in p.input.customs.values() {
+        match it.value {
+            CustomValue.File => marker->mark(it.value.file)
+            CustomValue.Entries => {
+                for entry in it.value.entries {
+                    marker->mark(entry.file)
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+// ---- what forms ask -----------------------------------------------------------------------------------------------------------------
+
+fn (p: Page).custom_flaws(node: u32) u32 {
+    let it: ?CustomControl = p.input.customs.get(node)
+    if it == null {
+        return 0
+    }
+    return it.flaws
+}
+
+fn (p: Page).custom_message(node: u32) String {
+    let it: ?CustomControl = p.input.customs.get(node)
+    if it == null || it.flaws == 0 {
+        return ""
+    }
+    return it.message.clone()
+}
+
+// Where the message of a control is shown and the focus goes.
+fn (p: Page).flaw_anchor(node: u32) u32 {
+    let it: ?CustomControl = p.input.customs.get(node)
+    if it == null || it.anchor == 0 || !p.dom.contains_deep(node, it.anchor) {
+        return node
+    }
+    return it.anchor
+}
+
+fn (p: Page).collect_custom(node: u32, name: String, out: mut List<FormEntry>) {
+    let it: ?CustomControl = p.input.customs.get(node)
+    if it == null {
+        return
+    }
+    match it.value {
+        CustomValue.None => {}
+        CustomValue.Text => {
+            if name != "" {
+                out->push(FormEntry{ name: name.clone(), text: it.value.text.clone(), .. })
+            }
+        }
+        CustomValue.File => {
+            if name != "" {
+                out->push(FormEntry{ name: name.clone(), text: "", file: it.value.file, .. })
+            }
+        }
+        CustomValue.Entries => {
+            for entry in it.value.entries {
+                out->push(entry.clone())
+            }
+        }
+    }
+}
+
+// ---- ElementInternals -------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->html_element_attach_internals(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    where: u32,
+) u32!jsvm::Thrown {
+    if p.made_as(this) != 0 {
+        return p->fail(
+            mut vm,
+            where,
+            "NotSupportedError",
+            "Unable to attach ElementInternals to a customized built-in element.",
+        )
+    }
+    let at: u32 = p.custom.definition_for(p.dom.node(this).name, 0)
+    if at == 0 || p.dom.node(this).namespace != dom::Namespace.Html {
+        return p->fail(
+            mut vm,
+            where,
+            "NotSupportedError",
+            "Unable to attach ElementInternals to non-custom elements.",
+        )
+    }
+    if p.custom.definitions[usize(at - 1)].no_internals {
+        return p->fail(
+            mut vm,
+            where,
+            "NotSupportedError",
+            "ElementInternals is disabled by disabledFeature static field.",
+        )
+    }
+    let known: ?CustomControl = p.input.customs.get(this)
+    if known != null && known.attached {
+        return p->fail(
+            mut vm,
+            where,
+            "NotSupportedError",
+            "ElementInternals for the specified element was already attached.",
+        )
+    }
+    if !p.custom.has_begun(this) {
+        return p->fail(
+            mut vm,
+            where,
+            "NotSupportedError",
+            "The attachInternals() function cannot be called prior to the execution of the custom element constructor.",
+        )
+    }
+    p->custom_control(this).attached = true
+    return p->part_of(CLASS_ELEMENT_INTERNALS, this, 0)
+}
+
+pub fn (p: mut Page)->wrap_element_internals(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.parts.slab->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_element_internals(handle: u32) {
+    p->free_part(handle)
+}
+
+// The element behind the object, if the members about forms are for it.
+fn (p: mut Page)->form_target(vm: mut jsvm::Vm, this: u32, where: u32) u32!jsvm::Thrown {
+    let node: u32 = p.parts.slab.at(this).node
+    if !p.speaks_to_forms(node) {
+        return p->fail(
+            mut vm,
+            where,
+            "NotSupportedError",
+            "The target element is not a form-associated custom element.",
+        )
+    }
+    return node
+}
+
+pub fn (p: mut Page)->element_internals_set_form_value(
+    vm: mut jsvm::Vm,
+    this: u32,
+    value: jsvm::Value,
+    state: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    let read: CustomValue = try p->read_custom_value(mut vm, value, where)
+    // The state is for restoring a page's fields, which no context here does. It is read for its
+    // errors.
+    if !state.is_undefined() {
+        try p->read_custom_value(mut vm, state, where)
+    }
+    let node: u32 = try p->form_target(mut vm, this, where)
+    p->custom_control(node).value = own read
+}
+
+fn (p: mut Page)->read_custom_value(
+    vm: mut jsvm::Vm,
+    value: jsvm::Value,
+    where: u32,
+) CustomValue!jsvm::Thrown {
+    if value.is_null() || value.is_undefined() {
+        return CustomValue.None
+    }
+    if p.is_file(vm, value) {
+        return CustomValue.File{ file: value }
+    }
+    if p.form_data_of(vm, value) != 0 {
+        return CustomValue.Entries{ entries: p.form_data_entries(vm, value) }
+    }
+    return CustomValue.Text{ text: try p->value_scalar_text(mut vm, value, where) }
+}
+
+pub fn (p: mut Page)->element_internals_form(
+    vm: mut jsvm::Vm,
+    this: u32,
+    where: u32,
+) dom::NodeId!jsvm::Thrown {
+    let node: u32 = try p->form_target(mut vm, this, where)
+    if !p.is_form_custom(node) {
+        return 0
+    }
+    return p.form_of(node)
+}
+
+const FLAG_NAMES: [10]String = [
+    "badInput",
+    "customError",
+    "patternMismatch",
+    "rangeOverflow",
+    "rangeUnderflow",
+    "stepMismatch",
+    "tooLong",
+    "tooShort",
+    "typeMismatch",
+    "valueMissing",
+]
+
+const FLAG_BITS: [10]u32 = [
+    FLAW_BAD_INPUT,
+    FLAW_CUSTOM,
+    FLAW_PATTERN,
+    FLAW_OVERFLOW,
+    FLAW_UNDERFLOW,
+    FLAW_STEP,
+    FLAW_LONG,
+    FLAW_SHORT,
+    FLAW_TYPE,
+    FLAW_MISSING,
+]
+
+pub fn (p: mut Page)->element_internals_set_validity(
+    vm: mut jsvm::Vm,
+    this: u32,
+    flags: jsvm::Value,
+    message: ?String,
+    anchor: dom::NodeId,
+    where: u32,
+) !jsvm::Thrown {
+    var flaws: u32 = 0
+    for i, name in FLAG_NAMES {
+        let value: jsvm::Value = try p->dictionary_member(mut vm, flags, name)
+        if vm.truthy(value) {
+            flaws |= FLAG_BITS[i]
+        }
+    }
+    let node: u32 = try p->form_target(mut vm, this, where)
+    let text: String = message ?? ""
+    if flaws != 0 && text == "" {
+        return p->fail_type(
+            mut vm,
+            where,
+            "The second argument should not be empty if one or more flags in the first argument are true.",
+        )
+    }
+    if anchor != 0 && !p.dom.contains_deep(node, anchor) {
+        return p->fail(
+            mut vm,
+            where,
+            "NotFoundError",
+            "The Element argument should be a shadow-including inclusive descendant of the target element.",
+        )
+    }
+    let it: mut CustomControl = mut p->custom_control(node)
+    it.flaws = flaws
+    it.message = normal_lines(text)
+    it.anchor = anchor
+    p->refresh_control(node)
+}
+
+pub fn (p: mut Page)->element_internals_will_validate(
+    vm: mut jsvm::Vm,
+    this: u32,
+    where: u32,
+) bool!jsvm::Thrown {
+    let node: u32 = try p->form_target(mut vm, this, where)
+    return p.will_validate(node)
+}
+
+pub fn (p: mut Page)->element_internals_validity(
+    vm: mut jsvm::Vm,
+    this: u32,
+    where: u32,
+) u32!jsvm::Thrown {
+    let node: u32 = try p->form_target(mut vm, this, where)
+    return p->validity_of(node)
+}
+
+pub fn (p: mut Page)->element_internals_validation_message(
+    vm: mut jsvm::Vm,
+    this: u32,
+    where: u32,
+) String!jsvm::Thrown {
+    let node: u32 = try p->form_target(mut vm, this, where)
+    return p.custom_message(node)
+}
+
+pub fn (p: mut Page)->element_internals_check_validity(
+    vm: mut jsvm::Vm,
+    this: u32,
+    where: u32,
+) bool!jsvm::Thrown {
+    let node: u32 = try p->form_target(mut vm, this, where)
+    return p->check_validity(mut vm, node)
+}
+
+pub fn (p: mut Page)->element_internals_report_validity(
+    vm: mut jsvm::Vm,
+    this: u32,
+    where: u32,
+) bool!jsvm::Thrown {
+    let node: u32 = try p->form_target(mut vm, this, where)
+    return p->report_validity(mut vm, node)
+}
+
+pub fn (p: mut Page)->element_internals_labels(
+    vm: mut jsvm::Vm,
+    this: u32,
+    where: u32,
+) u32!jsvm::Thrown {
+    let node: u32 = try p->form_target(mut vm, this, where)
+    return p->live_list(CollectionKind.Labels, node)
+}
+
+pub fn (p: Page).element_internals_shadow_root(this: u32) dom::NodeId {
+    let node: u32 = p.parts.slab.at(this).node
+    let it: ?CustomControl = p.input.customs.get(node)
+    if it == null || it.hides_shadow {
+        return 0
+    }
+    return p.dom.node(node).shadow
+}
+
+// What ARIA says of the element by default. Nothing here reads it yet; a class finds what it wrote.
+pub fn (p: Page).internals_text(this: u32, name: u32) ?String in p {
+    return p.input.defaults.get(p.inner_key(this, name))
+}
+
+pub fn (p: mut Page)->set_internals_text(this: u32, name: u32, value: ?String) {
+    let key: LinkKey = p.inner_key(this, name)
+    if value == null {
+        p.input.defaults->remove(key)
+    } else {
+        p.input.defaults->put(key, value.clone())
+    }
+}
+
+// The element is gone.
+fn (p: mut Page)->forget_custom(node: u32) {
+    if p.input.customs->remove(node) == null {
+        return
+    }
+    p.input.defaults->keep_where(fn(it: std::MapEntry<LinkKey, String>) bool {
+        return it.key.node != node
+    })
+}
+
+// ---- its states: `:state()` --------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->element_internals_states(this: u32) u32 {
+    return p->part_of(CLASS_CUSTOM_STATE_SET, p.parts.slab.at(this).node, 0)
+}
+
+pub fn (p: mut Page)->wrap_custom_state_set(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.parts.slab->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_custom_state_set(handle: u32) {
+    p->free_part(handle)
+}
+
+fn (p: Page).states_of(this: u32) List<u32> {
+    let known: ?List<u32> = p.node_states.custom.get(p.parts.slab.at(this).node)
+    if known == null {
+        return List<u32>.new()
+    }
+    return known.clone()
+}
+
+fn (p: mut Page)->put_states(this: u32, states: own List<u32>) {
+    let node: u32 = p.parts.slab.at(this).node
+    p.node_states.custom->put(node, own states)
+    // The engine of styles looks at the bits of a state; one that turned is what makes it ask for
+    // `:state()` again.
+    let before: u32 = p.node_states.get(node) ^ css::STATE_FORM_KNOWN
+    p.node_states.changes->push(css::StateChange{ node: node, before: before })
+}
+
+pub fn (p: Page).custom_state_set_size(this: u32) u32 {
+    return u32(p.states_of(this).len())
+}
+
+pub fn (p: Page).custom_state_set_has(this: u32, value: String) bool {
+    return p.states_of(this).contains(p.dom.atoms.find(value))
+}
+
+pub fn (p: mut Page)->custom_state_set_add(this: u32, value: String) {
+    let atom: u32 = p.dom.atoms->intern(value)
+    var states: List<u32> = p.states_of(this)
+    if !states.contains(atom) {
+        states->push(atom)
+        p->put_states(this, own states)
+    }
+}
+
+pub fn (p: mut Page)->custom_state_set_delete(this: u32, value: String) bool {
+    let atom: u32 = p.dom.atoms.find(value)
+    var states: List<u32> = p.states_of(this)
+    let at: ?usize = states.index_where(fn(it: u32) bool {
+        return it == atom
+    })
+    if at == null {
+        return false
+    }
+    states->remove_at(at)
+    p->put_states(this, own states)
+    return true
+}
+
+pub fn (p: mut Page)->custom_state_set_clear(this: u32) {
+    p->put_states(this, List<u32>.new())
+}
+
+fn (p: mut Page)->state_values(vm: mut jsvm::Vm, this: u32) List<jsvm::Value> {
+    var out = List<jsvm::Value>.new()
+    for atom in p.states_of(this) {
+        out->push(p->name_value(mut vm, atom))
+    }
+    return out
+}
+
+pub fn (p: mut Page)->custom_state_set_values(
+    vm: mut jsvm::Vm,
+    this: u32,
+) jsvm::Value!jsvm::Thrown {
+    let values: List<jsvm::Value> = p->state_values(mut vm, this)
+    return try p->iterate(mut vm, values)
+}
+
+pub fn (p: mut Page)->custom_state_set_keys(vm: mut jsvm::Vm, this: u32) jsvm::Value!jsvm::Thrown {
+    return try p->custom_state_set_values(mut vm, this)
+}
+
+pub fn (p: mut Page)->custom_state_set_entries(
+    vm: mut jsvm::Vm,
+    this: u32,
+) jsvm::Value!jsvm::Thrown {
+    var pairs = List<jsvm::Value>.new()
+    for one in p->state_values(mut vm, this) {
+        pairs->push(vm->array([one, one]))
+    }
+    return try p->iterate(mut vm, pairs)
+}
+
+pub fn (p: mut Page)->custom_state_set_for_each(
+    vm: mut jsvm::Vm,
+    this: u32,
+    callback: jsvm::Value,
+    this_arg: jsvm::Value,
+) !jsvm::Thrown {
+    let set: jsvm::Value = p->wrap_custom_state_set(mut vm, this)
+    for one in p->state_values(mut vm, this) {
+        try vm->call(mut p, callback, this_arg, [one, one, set])
+    }
+}

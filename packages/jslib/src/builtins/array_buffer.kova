@@ -1,0 +1,340 @@
+import jsvm
+import std::math
+
+// `ArrayBuffer` and `SharedArrayBuffer`.
+
+// The longest buffer: views count bytes in 32 bits.
+const LONGEST_BUFFER: f64 = 4294967295.0
+
+// The longest V8 has a number for: past it the length is wrong, below it there is no memory.
+const V8_BUFFER_LIMIT: f64 = 1099511627775.0
+
+pub fn install_array_buffer(vm: mut Vm) {
+    let which: jsvm::Intrinsic = jsvm::Intrinsic.ArrayBufferPrototype
+    let c: Value = class_of(mut vm, "ArrayBuffer", 1, buffer_constructor, which)
+    method(mut vm, c, "isView", 1, buffer_is_view)
+    species_getter(mut vm, c)
+    let p: Value = vm.intrinsic(which)
+    getter(mut vm, p, "byteLength", buffer_byte_length)
+    method(mut vm, p, "slice", 2, buffer_slice)
+    getter(mut vm, p, "maxByteLength", buffer_max_byte_length)
+    getter(mut vm, p, "resizable", buffer_resizable)
+    method(mut vm, p, "resize", 1, buffer_resize)
+    method(mut vm, p, "transfer", 0, buffer_transfer)
+    method(mut vm, p, "transferToFixedLength", 0, buffer_transfer_to_fixed_length)
+    getter(mut vm, p, "detached", buffer_detached)
+    tag(mut vm, p, "ArrayBuffer")
+}
+
+// `SharedArrayBuffer`, which only pages of an isolated origin have as a global.
+pub fn install_shared_array_buffer(vm: mut Vm) {
+    let name = "SharedArrayBuffer"
+    let p: Value = hidden_class(mut vm, name, 1, shared_constructor, R_SHARED_BUFFER)
+    species_getter(mut vm, own_value(vm, p, K_CONSTRUCTOR))
+    getter(mut vm, p, "byteLength", shared_byte_length)
+    method(mut vm, p, "slice", 2, shared_slice)
+    getter(mut vm, p, "maxByteLength", shared_max_byte_length)
+    getter(mut vm, p, "growable", shared_growable)
+    method(mut vm, p, "grow", 1, shared_grow)
+    tag(mut vm, p, name)
+}
+
+fn bad_buffer_length(vm: mut Vm) Thrown {
+    return vm->throw_range("Invalid array buffer length")
+}
+
+fn no_memory(vm: mut Vm) Thrown {
+    return vm->throw_range("Array buffer allocation failed")
+}
+
+// Zeroed bytes for a new buffer.
+pub fn new_bytes(vm: mut Vm, n: f64) List<u8>!Thrown {
+    if n > V8_BUFFER_LIMIT {
+        return bad_buffer_length(mut vm)
+    }
+    if n > LONGEST_BUFFER {
+        return no_memory(mut vm)
+    }
+    return List<u8>.filled(usize(n), 0)
+}
+
+fn make_buffer(vm: mut Vm, host: mut Host, args: Args, shared: bool) Value!Thrown {
+    let length: ?f64 = try to_index(mut vm, mut host, vm.arg(args, 0))
+    if length == null {
+        return bad_buffer_length(mut vm)
+    }
+    var max: ?f64 = null
+    let options: Value = vm.arg(args, 1)
+    if options.is_object() {
+        let v: Value = try vm->get_named(mut host, options, "maxByteLength")
+        if !v.is_undefined() {
+            max = try to_index(mut vm, mut host, v)
+            if max == null || max < length || max > V8_BUFFER_LIMIT {
+                return vm->throw_range("Invalid array buffer max length")
+            }
+        }
+    }
+    let proto: Value
+    if shared {
+        proto = try prototype_from(mut vm, mut host, args, R_SHARED_BUFFER)
+    } else if args.new_target == vm.callee(args) {
+        proto = vm.intrinsic(jsvm::Intrinsic.ArrayBufferPrototype)
+    } else {
+        let which: jsvm::Intrinsic = jsvm::Intrinsic.ArrayBufferPrototype
+        proto = try vm->prototype_for(mut host, args.new_target, which)
+    }
+    let bytes: List<u8> = try new_bytes(mut vm, length)
+    let limit: ?u32
+    if max != null {
+        if max > LONGEST_BUFFER {
+            return no_memory(mut vm)
+        }
+        limit = u32(max)
+    } else {
+        limit = null
+    }
+    let b: Value = vm->array_buffer_with(own bytes, limit, shared)
+    vm->set_plain_prototype(b, proto)
+    return b
+}
+
+fn buffer_constructor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    if args.new_target.is_undefined() {
+        return needs_new(mut vm, "ArrayBuffer")
+    }
+    return try make_buffer(mut vm, mut host, args, false)
+}
+
+fn shared_constructor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    if args.new_target.is_undefined() {
+        return needs_new(mut vm, "SharedArrayBuffer")
+    }
+    return try make_buffer(mut vm, mut host, args, true)
+}
+
+fn buffer_is_view(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    reads_only(mut vm)
+    return jsvm::Value.boolean(vm.typed_array_kind(vm.arg(args, 0)) != null)
+}
+
+// `this`, which must be an ArrayBuffer, or a SharedArrayBuffer when `shared`.
+fn this_buffer(vm: mut Vm, host: mut Host, args: Args, shared: bool, name: String) Value!Thrown {
+    if !vm.is_array_buffer(args.this) || vm.is_shared(args.this) != shared {
+        let class: String
+        if shared {
+            class = "SharedArrayBuffer"
+        } else {
+            class = "ArrayBuffer"
+        }
+        let full: String
+        if name.starts_with("get ") {
+            full = "get ${class}.prototype.${name[4..]}"
+        } else {
+            full = "${class}.prototype.${name}"
+        }
+        return wrong_receiver(mut vm, mut host, full, args.this)
+    }
+    return args.this
+}
+
+pub fn detached_buffer(vm: mut Vm, name: String) Thrown {
+    return vm->throw_type("Cannot perform ${name} on a detached ArrayBuffer")
+}
+
+fn buffer_byte_length(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let b: Value = try this_buffer(mut vm, mut host, args, false, "get byteLength")
+    return jsvm::Value.count(usize(buffer_size(vm, b)))
+}
+
+fn shared_byte_length(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let b: Value = try this_buffer(mut vm, mut host, args, true, "get byteLength")
+    return jsvm::Value.count(usize(buffer_size(vm, b)))
+}
+
+// The bytes a buffer has, 0 when it is detached.
+pub fn buffer_size(vm: Vm, b: Value) u32 {
+    let bytes: ?[]u8 = vm.bytes_of(b)
+    if bytes == null {
+        return 0
+    }
+    return u32(bytes.len())
+}
+
+fn max_byte_length(vm: Vm, b: Value) Value {
+    let max: ?u32 = vm.buffer_max(b)
+    if max != null && !vm.is_detached(b) {
+        return jsvm::Value.count(usize(max))
+    }
+    return jsvm::Value.count(usize(buffer_size(vm, b)))
+}
+
+fn buffer_max_byte_length(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let b: Value = try this_buffer(mut vm, mut host, args, false, "get maxByteLength")
+    return max_byte_length(vm, b)
+}
+
+fn shared_max_byte_length(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let b: Value = try this_buffer(mut vm, mut host, args, true, "get maxByteLength")
+    return max_byte_length(vm, b)
+}
+
+fn buffer_resizable(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let b: Value = try this_buffer(mut vm, mut host, args, false, "get resizable")
+    return jsvm::Value.boolean(vm.buffer_max(b) != null)
+}
+
+fn shared_growable(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let b: Value = try this_buffer(mut vm, mut host, args, true, "get growable")
+    return jsvm::Value.boolean(vm.buffer_max(b) != null)
+}
+
+fn buffer_detached(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let b: Value = try this_buffer(mut vm, mut host, args, false, "get detached")
+    return jsvm::Value.boolean(vm.is_detached(b))
+}
+
+fn slice_buffer(vm: mut Vm, host: mut Host, args: Args, shared: bool) Value!Thrown {
+    let b: Value = try this_buffer(mut vm, mut host, args, shared, "slice")
+    let name = "ArrayBuffer.prototype.slice"
+    if vm.is_detached(b) {
+        return detached_buffer(mut vm, name)
+    }
+    let length = f64(buffer_size(vm, b))
+    let first: f64 = try relative_arg(mut vm, mut host, vm.arg(args, 0), length, 0.0)
+    let end: f64 = try relative_arg(mut vm, mut host, vm.arg(args, 1), length, length)
+    let count: f64 = math::max(end - first, 0.0)
+    let usual: Value
+    if shared {
+        usual = own_value(vm, vm.library.roots[R_SHARED_BUFFER], K_CONSTRUCTOR)
+    } else {
+        let p: Value = vm.intrinsic(jsvm::Intrinsic.ArrayBufferPrototype)
+        usual = own_value(vm, p, K_CONSTRUCTOR)
+    }
+    let c: Value = try species_constructor(mut vm, mut host, b, usual)
+    let to: Value = try vm->construct(mut host, c, [jsvm::Value.number(count)])
+    if !vm.is_array_buffer(to) || vm.is_shared(to) != shared {
+        return wrong_receiver(mut vm, mut host, name, to)
+    }
+    if vm.is_detached(to) || vm.is_detached(b) {
+        return detached_buffer(mut vm, name)
+    }
+    if to == b {
+        return vm->throw_type("ArrayBuffer subclass returned this from species constructor")
+    }
+    if f64(buffer_size(vm, to)) < count {
+        return vm->throw_type(
+            "Derived ArrayBuffer constructor created a buffer which was too small",
+        )
+    }
+    let have: u32 = buffer_size(vm, b)
+    if first < f64(have) {
+        let stop: u32 = math::min(u32(first + count), have)
+        copy_bytes(mut vm, b, u32(first), to, 0, stop - u32(first))
+    }
+    return to
+}
+
+// Copies bytes between buffers or views, which may be the same.
+pub fn copy_bytes(vm: mut Vm, from: Value, at: u32, to: Value, to_at: u32, count: u32) {
+    var taken = List<u8>.new()
+    let source: ?[]u8 = vm.bytes_of(from)
+    if source == null {
+        return
+    }
+    taken->append(source[usize(at)..<usize(at + count)])
+    vm->write_bytes(to, usize(to_at), taken)
+}
+
+fn buffer_slice(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try slice_buffer(mut vm, mut host, args, false)
+}
+
+fn shared_slice(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try slice_buffer(mut vm, mut host, args, true)
+}
+
+fn buffer_resize(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let b: Value = try this_buffer(mut vm, mut host, args, false, "resize")
+    let name = "ArrayBuffer.prototype.resize"
+    let max: ?u32 = vm.buffer_max(b)
+    if max == null {
+        return wrong_receiver(mut vm, mut host, name, b)
+    }
+    let n: ?f64 = try to_index(mut vm, mut host, vm.arg(args, 0))
+    if n == null {
+        return vm->throw_range("${name}: Invalid length parameter")
+    }
+    if vm.is_detached(b) {
+        return detached_buffer(mut vm, name)
+    }
+    if n > f64(max) {
+        return vm->throw_range("${name}: Invalid length parameter")
+    }
+    vm->resize_buffer(b, u32(n))
+    return UNDEFINED
+}
+
+fn shared_grow(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let b: Value = try this_buffer(mut vm, mut host, args, true, "grow")
+    let name = "SharedArrayBuffer.prototype.grow"
+    let max: ?u32 = vm.buffer_max(b)
+    if max == null {
+        return wrong_receiver(mut vm, mut host, name, b)
+    }
+    let n: ?f64 = try to_index(mut vm, mut host, vm.arg(args, 0))
+    if n == null || n > f64(max) || n < f64(buffer_size(vm, b)) {
+        return vm->throw_range("${name}: Invalid length parameter")
+    }
+    vm->resize_buffer(b, u32(n))
+    return UNDEFINED
+}
+
+fn transfer(vm: mut Vm, host: mut Host, args: Args, name: String, keeps_max: bool) Value!Thrown {
+    let b: Value = try this_buffer(mut vm, mut host, args, false, name)
+    let asked: Value = vm.arg(args, 0)
+    let length: f64
+    if asked.is_undefined() {
+        length = f64(buffer_size(vm, b))
+    } else {
+        let n: ?f64 = try to_index(mut vm, mut host, asked)
+        if n == null {
+            return bad_buffer_length(mut vm)
+        }
+        length = n
+    }
+    if vm.is_detached(b) {
+        return detached_buffer(mut vm, "ArrayBuffer.prototype.${name}")
+    }
+    let max: ?u32
+    if keeps_max {
+        max = vm.buffer_max(b)
+        if max != null && length > f64(max) {
+            return bad_buffer_length(mut vm)
+        }
+    } else {
+        max = null
+    }
+    if length > LONGEST_BUFFER {
+        return bad_buffer_length(mut vm)
+    }
+    var bytes: List<u8> = vm->detach(b) ?? List<u8>.new()
+    let n = usize(length)
+    if bytes.len() > n {
+        bytes->keep_first(n)
+    }
+    if bytes.len() < n {
+        bytes->reserve(n)
+        for _ in bytes.len()..<n {
+            bytes->push(0)
+        }
+    }
+    return vm->array_buffer_with(own bytes, max, false)
+}
+
+fn buffer_transfer(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try transfer(mut vm, mut host, args, "transfer", true)
+}
+
+fn buffer_transfer_to_fixed_length(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try transfer(mut vm, mut host, args, "transferToFixedLength", false)
+}

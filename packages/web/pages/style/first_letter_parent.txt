@@ -1,0 +1,96 @@
+plain	400 normal rgb(0, 0, 0) 32px auto none normal 1
+b	700 normal rgb(255, 0, 0) 40px auto uppercase normal 1
+b deep	700 italic rgb(0, 0, 255) 40px auto uppercase 3px 1
+b second	400 normal rgb(0, 0, 0) 32px auto none normal 1
+blank	700 normal rgb(255, 0, 0) 40px auto uppercase normal 1
+empty b	400 italic rgb(0, 0, 255) 32px auto none 3px 1
+blank b	400 italic rgb(0, 0, 255) 32px auto none 3px 1
+nbsp b	400 italic rgb(0, 0, 255) 32px auto none 3px 1
+punct b	700 normal rgb(255, 0, 0) 40px auto uppercase normal 1
+punct same	700 normal rgb(255, 0, 0) 40px auto uppercase normal 1
+punct only	400 normal rgb(0, 0, 0) 32px auto none normal 1
+digit	700 normal rgb(255, 0, 0) 40px auto uppercase normal 1
+float	700 normal rgb(255, 0, 0) 40px auto uppercase normal 1
+abs	700 normal rgb(255, 0, 0) 40px auto uppercase normal 1
+none	700 normal rgb(255, 0, 0) 40px auto uppercase normal 1
+contents	400 italic rgb(0, 0, 255) 32px auto none 3px 1
+contents deep	700 italic rgb(255, 0, 0) 40px auto uppercase 3px 1
+hidden	400 italic rgb(0, 0, 255) 32px auto none 3px 1
+ib	400 normal rgb(0, 0, 0) 32px auto none normal 1
+img	400 normal rgb(0, 0, 0) 32px auto none normal 1
+br	400 normal rgb(0, 0, 0) 32px auto none normal 1
+flex child	400 normal rgb(0, 0, 0) 32px auto none normal 1
+grid child	400 normal rgb(0, 0, 0) 32px auto none normal 1
+table child	400 normal rgb(0, 0, 0) 32px auto none normal 1
+iflex	400 normal rgb(0, 0, 0) 32px auto none normal 1
+input	400 normal rgb(0, 0, 0) 32px auto none normal 1
+button	400 normal rgb(0, 0, 0) 32px auto none normal 1
+wbr	400 normal rgb(0, 0, 0) 32px auto none normal 1
+svg	400 normal rgb(0, 0, 0) 32px auto none normal 1
+ruby	900 normal rgb(0, 255, 0) 32px auto none normal 1
+iframe	400 normal rgb(0, 0, 0) 32px auto none normal 1
+block	900 normal rgb(0, 255, 0) 32px auto none normal 1
+block b	700 normal rgb(255, 0, 0) 40px auto uppercase normal 1
+block empty	400 normal rgb(0, 0, 0) 32px auto none normal 1
+block empties	400 normal rgb(0, 0, 0) 32px auto none normal 1
+block own	400 normal rgb(0, 0, 0) 32px auto none normal 1
+block own inner	700 normal rgb(255, 0, 0) 40px auto uppercase normal 1
+list	900 normal rgb(0, 255, 0) 32px auto none normal 1
+li	700 normal rgb(255, 0, 0) 40px auto uppercase normal 1
+li inside	700 normal rgb(255, 0, 0) 40px auto uppercase normal 1
+columns	900 normal rgb(0, 255, 0) 32px auto none normal 1
+flow-root	900 normal rgb(0, 255, 0) 32px auto none normal 1
+block in inline	400 normal rgb(0, 0, 0) 32px auto none normal 1
+fieldset	900 normal rgb(0, 255, 0) 32px auto none normal 1
+fieldset own	900 normal rgb(0, 255, 0) 32px auto none normal 1
+fieldset nl	700 normal rgb(255, 0, 0) 40px auto uppercase normal 1
+before	200 normal rgb(0, 128, 128) 32px auto none normal 1
+before empty	700 normal rgb(255, 0, 0) 40px auto uppercase normal 1
+before b	200 normal rgb(0, 128, 128) 40px auto uppercase normal 1
+before block	400 normal rgb(0, 128, 128) 32px auto none normal 1
+before float	700 normal rgb(255, 0, 0) 40px auto uppercase normal 1
+before punct	400 normal rgb(0, 128, 128) 32px auto none normal 1
+after	400 normal rgb(0, 128, 128) 32px auto none normal 1
+counter	700 normal rgb(255, 0, 0) 40px auto uppercase normal 1
+before img	400 normal rgb(0, 0, 0) 32px auto none normal 1
+first-line	400 normal rgb(255, 0, 0) 40px auto uppercase normal 1
+first-line plain	200 normal rgb(0, 128, 128) 60px auto none normal 1
+own first-line	900 normal rgb(0, 128, 128) 32px auto none normal 1
+flex self	400 normal rgb(0, 0, 0) 32px auto none normal 1
+inline self	400 normal rgb(0, 0, 0) 32px auto none normal 1
+ib self	700 normal rgb(255, 0, 0) 40px auto uppercase normal 1
+cell self	700 normal rgb(255, 0, 0) 40px auto uppercase normal 1
+caption self	700 normal rgb(255, 0, 0) 40px auto uppercase normal 1
+none self	400 normal rgb(0, 0, 0) 32px auto none normal 1
+contents self	400 normal rgb(0, 0, 0) 32px auto none normal 1
+table self	400 normal rgb(0, 0, 0) 32px auto none normal 1
+grid self	400 normal rgb(0, 0, 0) 32px auto none normal 1
+button self	700 normal rgb(255, 0, 0) 40px auto uppercase normal 1
+flow-root self	700 normal rgb(255, 0, 0) 40px auto uppercase normal 1
+item self	700 normal rgb(255, 0, 0) 40px auto uppercase normal 1
+inline block	400 normal rgb(0, 0, 0) 32px auto none normal 1
+nothing	400 normal rgb(0, 0, 0) 32px auto none normal 1
+pre	700 normal rgb(255, 0, 0) 40px auto uppercase normal 1
+pre nl	400 normal rgb(0, 0, 0) 32px auto none normal 1
+pre-line	400 normal rgb(0, 0, 0) 32px auto none normal 1
+zoomed	700 normal rgb(255, 0, 0) 40px auto uppercase normal 1
+cdata	700 normal rgb(255, 0, 0) 40px auto uppercase normal 1
+emoji	700 normal rgb(255, 0, 0) 40px auto uppercase normal 1
+punct run	700 normal rgb(255, 0, 0) 40px auto uppercase normal 1
+punct space	400 normal rgb(0, 0, 0) 32px auto none normal 1
+punct split	700 normal rgb(255, 0, 0) 40px auto uppercase normal 1
+soft	700 normal rgb(255, 0, 0) 40px auto uppercase normal 1
+zws	700 normal rgb(255, 0, 0) 40px auto uppercase normal 1
+slot	700 italic rgb(255, 0, 0) 40px auto uppercase normal 1
+slot text	400 italic rgb(0, 128, 128) 32px auto none normal 1
+shadow text	400 italic rgb(0, 128, 128) 32px auto none normal 1
+step 0	700 normal rgb(255, 0, 0) 40px auto uppercase normal 1
+step 1	700 normal rgb(0, 128, 128) 40px auto uppercase normal 1
+step 2	100 normal rgb(0, 128, 128) 40px auto uppercase normal 1
+step 3	100 normal rgb(0, 128, 128) 40px auto uppercase normal 1
+step 4	400 normal rgb(0, 0, 0) 32px auto none normal 1
+step 5	100 normal rgb(0, 128, 128) 40px auto uppercase normal 1
+step 6	400 normal rgb(0, 0, 0) 32px auto none normal 1
+step 7	100 normal rgb(0, 128, 128) 40px auto uppercase normal 1
+step 8	400 normal rgb(0, 0, 0) 32px auto none normal 1
+transition	700 normal rgb(0, 0, 255) 40px auto uppercase normal 1 0

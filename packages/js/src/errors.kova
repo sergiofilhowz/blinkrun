@@ -1,0 +1,282 @@
+// Errors and their stack traces. An error object is T_ERROR: w2 names the cell of its trace, see
+// traces.kova; once `stack` was looked at it holds the text.
+
+fn (kind: ErrorKind).own_prototype() Intrinsic {
+    match kind {
+        ErrorKind.Error => return Intrinsic.ErrorPrototype
+        ErrorKind.Eval => return Intrinsic.EvalErrorPrototype
+        ErrorKind.Range => return Intrinsic.RangeErrorPrototype
+        ErrorKind.Reference => return Intrinsic.ReferenceErrorPrototype
+        ErrorKind.Syntax => return Intrinsic.SyntaxErrorPrototype
+        ErrorKind.Type => return Intrinsic.TypeErrorPrototype
+        ErrorKind.Uri => return Intrinsic.UriErrorPrototype
+        ErrorKind.Aggregate => return Intrinsic.AggregateErrorPrototype
+    }
+}
+
+// Throws a new TypeError: `return vm->throw_type("…")`.
+pub fn (vm: mut Vm)->throw_type(text: String) Thrown {
+    return vm->throw_error(ErrorKind.Type, text)
+}
+
+// Throws a new RangeError.
+pub fn (vm: mut Vm)->throw_range(text: String) Thrown {
+    return vm->throw_error(ErrorKind.Range, text)
+}
+
+// Throws a new SyntaxError.
+pub fn (vm: mut Vm)->throw_syntax(text: String) Thrown {
+    return vm->throw_error(ErrorKind.Syntax, text)
+}
+
+// Throws a new ReferenceError.
+pub fn (vm: mut Vm)->throw_reference(text: String) Thrown {
+    return vm->throw_error(ErrorKind.Reference, text)
+}
+
+// Throws a new error of `kind`.
+pub fn (vm: mut Vm)->throw_error(kind: ErrorKind, text: String) Thrown {
+    vm.exception = vm->error(kind, text)
+    vm->note_throw()
+    return Thrown.Exception
+}
+
+// Throws any value. A native that lets go on what it caught keeps the place it came from.
+pub fn (vm: mut Vm)->throw_value(v: Value) Thrown {
+    vm.exception = v
+    if vm.thrown.value != v {
+        vm->note_throw()
+    }
+    return Thrown.Exception
+}
+
+// The value that was thrown; it waits no more.
+pub fn (vm: mut Vm)->take_exception() Value {
+    let v: Value = vm.exception
+    vm.exception = UNDEFINED
+    return v
+}
+
+// A new error object, with its `stack`.
+pub fn (vm: mut Vm)->error(kind: ErrorKind, text: String) Value {
+    let e: Value = vm->error_object(vm.intrinsic(kind.own_prototype()))
+    let message: u32 = vm->new_string(text)
+    vm->add_slot(e.cell(), A_MESSAGE, Value.string_at(message).bits, HIDDEN)
+    return e
+}
+
+// Whether `v` is an object that an Error constructor or the engine made.
+pub fn (vm: Vm).is_error(v: Value) bool {
+    return v.is_object() && kind_of(vm.w(v.cell())) == T_ERROR
+}
+
+// An error object for a constructor of `jslib`: its trace is taken here.
+pub fn (vm: mut Vm)->error_object(proto: Value) Value {
+    let trace: u32 = vm->take_trace(UNDEFINED)
+    let c: u32 = vm->new_special(T_ERROR, 0, proto.cell(), 1)
+    vm->put(c + 2, Value.cell_at(trace).bits)
+    vm->add_slot(c, A_STACK, Value.cell_at(vm.stack_access).bits, CONFIGURABLE | ACCESSOR)
+    return Value.object_at(c)
+}
+
+// The text of a value for an error message, as V8 shows it.
+fn (vm: Vm).show(v: Value) String {
+    if v.is_string() {
+        return "\"${vm.utf8_of(v.cell())}\""
+    }
+    if v.is_symbol() {
+        return vm.symbol_text(v.cell())
+    }
+    if v.is_object() {
+        let w: u64 = vm.w(v.cell())
+        if (w & O_CALLABLE) != 0 {
+            return vm.function_source(v)
+        }
+        return vm.show_plain(v)
+    }
+    if v.is_number() {
+        return number_text(v.as_number())
+    }
+    if v.is_bigint() {
+        return vm.bigint_text(v.cell())
+    }
+    if v.is_undefined() {
+        return "undefined"
+    }
+    if v.is_null() {
+        return "null"
+    }
+    if v.as_boolean() {
+        return "true"
+    }
+    return "false"
+}
+
+// An object that isn't a function: by its class as long as `toString` is the one of `Object`.
+fn (vm: Vm).show_plain(v: Value) String {
+    let usual: Value = vm.plain_property(
+        vm.intrinsic(Intrinsic.ObjectPrototype),
+        Key.atom(A_TO_STRING),
+    )
+    if vm.is_error(v) {
+        let name: Value = vm.inherited(v, A_NAME)
+        let message: Value = vm.inherited(v, A_MESSAGE)
+        if name.is_string() && message.is_string() {
+            if vm.string_length(message) == 0 {
+                return vm.text(name)
+            }
+            return "${vm.text(name)}: ${vm.text(message)}"
+        }
+    }
+    if vm.inherited(v, A_TO_STRING) == usual {
+        let constructor: Value = vm.inherited(v, A_CONSTRUCTOR)
+        if vm.is_callable(constructor) {
+            let name: String = vm.plain_function_name(constructor.cell())
+            if name.len() > 0 {
+                return "#<${name}>"
+            }
+        }
+    }
+    let tag: Value = vm.inherited(v, SYM_TO_STRING_TAG)
+    if tag.is_string() {
+        return "[object ${vm.text(tag)}]"
+    }
+    let class: String
+    match kind_of(vm.w(v.cell())) {
+        T_ARRAY => class = "Array"
+        T_ARGUMENTS => class = "Arguments"
+        T_PRIMITIVE => class = vm.primitive_class(v)
+        T_INTERNAL => class = vm.internal_name(v)
+        _ => class = "Object"
+    }
+    return "[object ${class}]"
+}
+
+fn (vm: Vm).primitive_class(v: Value) String {
+    let inner: Value = vm.primitive_of(v)
+    if inner.is_string() {
+        return "String"
+    }
+    if inner.is_boolean() {
+        return "Boolean"
+    }
+    if inner.is_number() {
+        return "Number"
+    }
+    return "Object"
+}
+
+fn (vm: Vm).internal_name(v: Value) String {
+    match vm.internal_class(v) {
+        CLASS_DATE => return "Date"
+        CLASS_REGEXP => return "RegExp"
+        CLASS_MAP => return "Map"
+        CLASS_SET => return "Set"
+        _ => return "Object"
+    }
+}
+
+// The value of a data property of `v` or of what it inherits from, `HOLE` when there is none. Asks
+// nobody.
+fn (vm: Vm).inherited(v: Value, atom: u32) Value {
+    var o: Value = v
+    let target: Value = vm.proxy_target(v)
+    if target.is_object() {
+        o = target
+    }
+    for o.is_object() {
+        let e: u64 = vm.find(high(vm.w(o.cell())), atom)
+        if e != NOT_FOUND {
+            return vm.plain_property(o, Key.atom(atom))
+        }
+        o = vm.prototype(o)
+    }
+    return HOLE
+}
+
+// The name of the constructor of an object, without running anything.
+fn (vm: Vm).class_name(v: Value) String {
+    var c: u32 = v.cell()
+    for c != 0 {
+        let shape: u32 = high(vm.w(c))
+        let e: u64 = vm.find(shape, A_CONSTRUCTOR)
+        if e != NOT_FOUND && (vm.w(shape) & H_LAZY) == 0 && (high(e) & ACCESSOR) == 0 {
+            let f: Value = vm.value_at(low(vm.w(c + 1)) + low(e))
+            if f.is_object() {
+                let name: String = vm.plain_function_name(f.cell())
+                if name.len() > 0 {
+                    return name
+                }
+            }
+        }
+        c = vm.shape_proto(shape)
+    }
+    return "Object"
+}
+
+// The `name` of a function as far as it can be read without running anything.
+fn (vm: Vm).plain_function_name(c: u32) String {
+    let w: u64 = vm.w(c)
+    let shape: u32 = high(w)
+    if (vm.w(shape) & H_LAZY) != 0 {
+        if kind_of(w) == T_NATIVE {
+            return vm.utf8_of(low(vm.w(c + 4)))
+        }
+        return vm.utf8_of(low(vm.w(low(vm.w(c + 2)) + 4)))
+    }
+    let e: u64 = vm.find(shape, A_NAME)
+    if e != NOT_FOUND && (high(e) & ACCESSOR) == 0 {
+        let name: Value = vm.value_at(low(vm.w(c + 1)) + low(e))
+        if name.is_string() {
+            return vm.utf8_of(name.cell())
+        }
+    }
+    return ""
+}
+
+fn (vm: Vm).symbol_text(c: u32) String {
+    let d: u32 = low(vm.w(c + 1))
+    if d == 0 {
+        return "Symbol()"
+    }
+    return "Symbol(${vm.utf8_of(d)})"
+}
+
+// The text of a key for a message.
+fn (vm: Vm).key_text(key: Key) String {
+    if key.is_index() {
+        return "${key.as_index()}"
+    }
+    if vm.is_symbol_atom(key.as_atom()) {
+        return vm.symbol_text(key.as_atom())
+    }
+    return vm.utf8_of(key.as_atom())
+}
+
+fn (vm: mut Vm)->throw_no_property(o: Value, key: Key, what: String) Thrown {
+    if what == "read" && key == Key.atom(SYM_ITERATOR) {
+        return vm->throw_not_iterable(o)
+    }
+    let name: String = vm.key_text(key)
+    if what == "read" {
+        return vm->throw_type("Cannot read properties of ${vm.show(o)} (reading '${name}')")
+    }
+    return vm->throw_type("Cannot set properties of ${vm.show(o)} (setting '${name}')")
+}
+
+// What V8 calls a value for which the source has no text: "number 3", "object null". How V8 names a
+// value when it has no source text for it.
+fn (vm: Vm).show_typed(v: Value) String {
+    let kind: String = vm.typeof(v)
+    if v.is_string() || v.is_null() || v.is_boolean() || v.is_number() {
+        return "${kind} ${vm.show(v)}"
+    }
+    return kind.clone()
+}
+
+fn (vm: mut Vm)->throw_not_callable(f: Value, constructing: bool) Thrown {
+    if constructing {
+        return vm->throw_type("${vm.show_typed(f)} is not a constructor")
+    }
+    return vm->throw_type("${vm.show_typed(f)} is not a function")
+}

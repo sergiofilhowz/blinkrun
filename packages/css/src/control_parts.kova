@@ -1,0 +1,299 @@
+import dom
+
+// The styles of what the built-in controls are made of: the track and the thumb of a range, the
+// fields of a date. Chromium makes them of elements in a shadow tree, where the style of each goes
+// down to those inside of it.
+//
+// A control has these styles once a rule of the page names one of its parts; then all of its parts
+// have one. Without such a rule nothing about them can differ from what the browser makes of the
+// control's own style.
+
+const CONTROL_BITS: u64 = ((1 << u64(PSEUDO_KINDS)) - 1) & ~((1 << u64(FIRST_OF_CONTROLS)) - 1)
+
+// What a field with a list opens it with: Chromium says this in a `style` attribute.
+const ARROW_OF_LISTS: String = "display: list-item; list-style: inside disclosure-open; counter-increment: list-item 0; block-size: 1em"
+
+// Whether an element has the part, by its name and, for an `input`, its type in lowercase.
+fn (part: PseudoElement).is_in(it: dom::Node, kind: String) bool {
+    match part {
+        PseudoElement.ProgressInner, PseudoElement.ProgressBar, PseudoElement.ProgressValue => {
+            return it.name == PROGRESS
+        }
+        PseudoElement.MeterInner,
+        PseudoElement.MeterBar,
+        // One of these three shows, by where the value stands.
+        PseudoElement.MeterOptimum,
+        PseudoElement.MeterSuboptimum,
+        PseudoElement.MeterEvenLessGood => return it.name == METER
+        _ => {}
+    }
+    if it.name != INPUT {
+        return false
+    }
+    let has_date: bool = kind == "date" || kind == "datetime-local"
+    let has_time: bool = kind == "time" || kind == "datetime-local"
+    match part {
+        PseudoElement.SliderContainer, PseudoElement.SliderTrack, PseudoElement.SliderThumb => {
+            return kind == "range"
+        }
+        PseudoElement.ColorSwatchWrapper, PseudoElement.ColorSwatch => return kind == "color"
+        PseudoElement.SpinButton => return kind == "number"
+        PseudoElement.SearchCancelButton => return kind == "search"
+        PseudoElement.FieldContainer => {
+            return kind == "number" || kind == "search" || (is_text(kind) && has_list(it))
+        }
+        PseudoElement.PickerIndicator => return is_of_dates(kind) || (is_text(kind) && has_list(it))
+        PseudoElement.DatetimeEdit, PseudoElement.DatetimeFields, PseudoElement.DatetimeText => {
+            return is_of_dates(kind)
+        }
+        PseudoElement.DatetimeAmPm,
+        PseudoElement.DatetimeHour,
+        PseudoElement.DatetimeMinute,
+        PseudoElement.DatetimeSecond,
+        PseudoElement.DatetimeMillisecond => return has_time
+        PseudoElement.DatetimeDay => return has_date
+        PseudoElement.DatetimeMonth => return has_date || kind == "month"
+        PseudoElement.DatetimeWeek => return kind == "week"
+        PseudoElement.DatetimeYear => return has_date || kind == "month" || kind == "week"
+        _ => return false
+    }
+}
+
+fn is_of_dates(kind: String) bool {
+    match kind {
+        "date", "time", "datetime-local", "month", "week" => return true
+        _ => return false
+    }
+}
+
+// Whether an `input` of this type is a field for text. Types that nobody knows are.
+fn is_text(kind: String) bool {
+    match kind {
+        "range",
+        "color",
+        "hidden",
+        "checkbox",
+        "radio",
+        "file",
+        "submit",
+        "image",
+        "reset",
+        "button" => return false
+        _ => return !is_of_dates(kind)
+    }
+}
+
+fn has_list(it: dom::Node) bool {
+    return it.attribute(LIST) != null
+}
+
+// Whether the `list` of a field names a `datalist` of its tree.
+fn names_datalist(d: dom::Dom, node: dom::NodeId) bool {
+    let id: dom::Atom = d.atoms.find(d.node(node).attribute(LIST) ?? "")
+    if id == 0 {
+        return false
+    }
+    let list: dom::NodeId = d.element_by_id(d.root(node), id)
+    return list != 0 && d.is_html(list, DATALIST)
+}
+
+// A `datalist` may come after the field that names it, or go.
+fn (e: mut StyleEngine)->notice_lists(d: dom::Dom) {
+    var others = List<dom::NodeId>.new()
+    for one in e.listed.entries() {
+        let is_gone: bool = usize(one.key) >= d.nodes.len() || e.style_id(one.key) == 0
+        if is_gone || names_datalist(d, one.key) != one.value {
+            others->push(one.key)
+        }
+    }
+    for node in others {
+        e.listed->remove(node)
+        if usize(node) < d.nodes.len() && e.style_id(node) != 0 {
+            e->mark(d, node, DIRTY_ITSELF)
+        }
+    }
+}
+
+// The part that a part stands in, `None` when that is the control itself.
+fn (part: PseudoElement).is_within(kind: String) PseudoElement {
+    match part {
+        PseudoElement.SliderTrack => return PseudoElement.SliderContainer
+        PseudoElement.SliderThumb => return PseudoElement.SliderTrack
+        PseudoElement.SpinButton, PseudoElement.SearchCancelButton => {
+            return PseudoElement.FieldContainer
+        }
+        PseudoElement.PickerIndicator => {
+            if is_of_dates(kind) {
+                return PseudoElement.None
+            }
+            return PseudoElement.FieldContainer
+        }
+        PseudoElement.DatetimeFields => return PseudoElement.DatetimeEdit
+        PseudoElement.DatetimeText,
+        PseudoElement.DatetimeAmPm,
+        PseudoElement.DatetimeDay,
+        PseudoElement.DatetimeHour,
+        PseudoElement.DatetimeMillisecond,
+        PseudoElement.DatetimeMinute,
+        PseudoElement.DatetimeMonth,
+        PseudoElement.DatetimeSecond,
+        PseudoElement.DatetimeWeek,
+        PseudoElement.DatetimeYear => return PseudoElement.DatetimeFields
+        PseudoElement.ColorSwatch => return PseudoElement.ColorSwatchWrapper
+        PseudoElement.ProgressBar => return PseudoElement.ProgressInner
+        PseudoElement.ProgressValue => return PseudoElement.ProgressBar
+        PseudoElement.MeterBar => return PseudoElement.MeterInner
+        PseudoElement.MeterOptimum,
+        PseudoElement.MeterSuboptimum,
+        PseudoElement.MeterEvenLessGood => return PseudoElement.MeterBar
+        _ => return PseudoElement.None
+    }
+}
+
+// Whether what the browser draws for a bar or a gauge itself, all by itself, stands in for its
+// parts. For these two each `appearance` but `none` means `auto`.
+fn (s: Style).is_drawn_by_browser() bool {
+    return s.appearance != Appearance.None && !s.author_background && !s.author_border
+}
+
+// Whether a control is made of the boxes of its parts though no rule of the page names one: a bar
+// or a gauge that the browser doesn't draw.
+fn (e: StyleEngine).shows_its_parts(it: dom::Node, style: StyleId) bool {
+    return (
+        (it.name == PROGRESS || it.name == METER)
+        && it.namespace == dom::Namespace.Html
+        && !e.styles[usize(style)].is_drawn_by_browser()
+    )
+}
+
+// The rules of an element and its parts when more is so of these than `states` tells.
+fn (e: mut StyleEngine)->rules_with(
+    d: dom::Dom,
+    states: NodeStates,
+    node: dom::NodeId,
+    more: u32,
+) List<Match> {
+    var found: Found = Found.new()
+    e.part_states = more
+    e.find_rules(d, states, node, mut found)
+    e.part_states = 0
+    return found.list.clone()
+}
+
+// The style that `rules` give to a part that stands right in a control of the style `parent`.
+fn (e: mut StyleEngine)->style_of_part(
+    d: dom::Dom,
+    node: dom::NodeId,
+    rules: List<Match>,
+    parent: StyleId,
+    part: PseudoElement,
+) StyleId {
+    let making: Making = Making.for_part(part, e.lays_out_items(parent))
+    let matched: u32 = e->applied_list(rules, part, 0, 0)
+    return e->style_for(d, node, parent, matched, making)
+}
+
+// The styles of the parts of a control, whose own style is `style`. Returns the bits of their
+// kinds.
+fn (e: mut StyleEngine)->restyle_parts(
+    d: dom::Dom,
+    states: NodeStates,
+    node: dom::NodeId,
+    found: Found,
+    style: StyleId,
+) u64 {
+    let it: dom::Node = d.node(node)
+    let has_parts: bool = it.name == INPUT || it.name == PROGRESS || it.name == METER
+    if !has_parts || it.namespace != dom::Namespace.Html {
+        return 0
+    }
+    let kind: String = lower_text(it.attribute(TYPE) ?? "")
+    var rules: List<Match> = found.list.clone()
+    if it.name != INPUT {
+        if e.styles[usize(style)].is_drawn_by_browser() {
+            rules = e->rules_with(d, states, node, STATE_DRAWN)
+        }
+    } else if kind == "range" {
+        var more: u32 = 0
+        if has_list(it) {
+            let is_there: bool = names_datalist(d, node)
+            e.listed->put(node, is_there)
+            if is_there {
+                more = STATE_HAS_LIST
+                rules = e->rules_with(d, states, node, more)
+            }
+        }
+        // While the browser draws the container, some of its properties are nobody else's.
+        let around: StyleId = e->style_of_part(d, node, rules, style, PseudoElement.SliderContainer)
+        let s: Style = e.styles[usize(around)]
+        if s.appearance != Appearance.None {
+            if s.writing_mode != 0 {
+                more |= STATE_SLIDES_DOWN
+            } else if s.appearance == Appearance.SliderVertical {
+                more |= STATE_SLIDES_DOWN | STATE_TURNED
+            } else {
+                more |= STATE_SLIDES_ACROSS
+            }
+            rules = e->rules_with(d, states, node, more)
+        }
+    } else if kind == "number" {
+        let button: StyleId = e->style_of_part(d, node, rules, style, PseudoElement.SpinButton)
+        if e.styles[usize(button)].appearance != Appearance.None {
+            rules = e->rules_with(d, states, node, STATE_DRAWN)
+        }
+    }
+    var bits: u64 = 0
+    // The outer ones come first.
+    for number in FIRST_OF_CONTROLS..<PSEUDO_KINDS {
+        let part: PseudoElement = pseudo_numbered(number)
+        if !part.is_in(it, kind) {
+            continue
+        }
+        let within: PseudoElement = part.is_within(kind)
+        let parent: StyleId
+        let is_item: bool
+        if within == PseudoElement.None {
+            parent = style
+            // Around the parts of a date stands a flex container that no rule can name.
+            is_item = is_of_dates(kind) || e.lays_out_items(parent)
+        } else {
+            parent = e.pseudos.get(pseudo_key(node, within)) ?? style
+            is_item = e.lays_out_items(parent)
+        }
+        let inline: u32
+        if part == PseudoElement.PickerIndicator && within != PseudoElement.None {
+            inline = e->parse_block(ARROW_OF_LISTS, false)
+        } else {
+            inline = 0
+        }
+        let matched: u32 = e->applied_list(rules, part, 0, inline)
+        let making: Making = Making.for_part(part, is_item)
+        e->restyle_pseudo(d, states, node, found, parent, part, matched, making)
+        bits |= PSEUDO_RULES | (1 << u64(number))
+    }
+    return bits
+}
+
+// The icon that opens a calendar or a clock is a picture in Chromium. Here it is `appearance: auto`
+// as long as no rule sets another picture: `made` with that said instead of the address that stands
+// for the icon in the browser's sheet.
+fn (e: mut StyleEngine)->with_icon(made: StyleId) StyleId {
+    var s: Style = e.styles[usize(made)]
+    if s.background == 0 {
+        return made
+    }
+    let image: Image = (
+        e.tables.images[usize(e.tables.backgrounds[usize(s.background)].layers[0].image)]
+    )
+    match image {
+        Image.Url => {
+            if e.tables.texts[usize(image.url)] != "picker:" {
+                return made
+            }
+        }
+        _ => return made
+    }
+    s.background = 0
+    s.appearance = Appearance.Auto
+    return e->keep_style(s)
+}

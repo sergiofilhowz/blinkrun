@@ -1,0 +1,72 @@
+import c
+import net::fetch
+import net::headers
+import net::url
+import std::ptr
+import web
+
+// What a script gets that waits for a file: `importScripts`, and requests opened with `false`.
+
+#c(never_blocks)
+fn serve_from(root: String) {
+    let place: ?ptr::CString = ptr::CString.from(root.clone())
+    if place != null {
+        c::blinkrun_serve_from(place)
+    }
+}
+
+#c(never_blocks)
+fn read_waiting(path: String) ?List<u8> {
+    let name: ?ptr::CString = ptr::CString.from(path.clone())
+    if name == null {
+        return null
+    }
+    var none = List<u8>.new()
+    let size: i64 = c::blinkrun_served(name, mut none, 0)
+    if size < 0 {
+        return null
+    }
+    var out = List<u8>.filled(usize(size), 0)
+    if c::blinkrun_served(name, mut out, out.len()) != size {
+        return null
+    }
+    return out
+}
+
+fn fetch_waiting(_: u64, _: mut web::Shared, request: web::FetchRequest) List<web::IoEvent> {
+    return web::events_at_once(request.id, file_for(request))
+}
+
+fn file_for(request: web::FetchRequest) ?web::LoadedNow {
+    let to: url::Url = request.ask.url
+    let path: String = to.pathname()
+    if to.origin().serialize() != ORIGIN || path.contains("..") {
+        return null
+    }
+    var found: ?List<u8> = read_waiting(path)
+    if found != null && path.contains(".sub.") {
+        found = with_names(String.over(found))
+    }
+    let status: u16
+    if found == null {
+        status = 404
+    } else {
+        status = 200
+    }
+    var fields = headers::Headers.new()
+    fields->add("content-type", type_of(path))
+    return web::LoadedNow{
+        answer: fetch::Answer{
+            kind: fetch::Kind.Basic,
+            status: status,
+            reason: "",
+            headers: own fields,
+            url: to.clone(),
+            is_redirected: false,
+            from_cache: false,
+            body: null,
+            ..
+        },
+        body: own found ?? List<u8>.new(),
+    }
+}

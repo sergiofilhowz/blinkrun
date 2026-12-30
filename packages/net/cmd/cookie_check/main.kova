@@ -1,0 +1,85 @@
+// Plays the jobs of `tools/check_cookies.py` (one JSON object a line on stdin) against a jar, and
+// writes what `tools/oracle/net_oracle.mjs` writes for them: the `Cookie` of each navigation,
+// `document.cookie` after it, the jar at the end.
+
+import net::cookies
+import net::url
+import std
+import std::fs
+import std::json
+import std::serde
+import std::stdout
+import std::time
+
+fn quoted(text: String) String {
+    let written: String!serde::SerializeError = json::serialize(text)
+    if written.error != null {
+        return "\"\""
+    }
+    return written
+}
+
+fn play(job: json::Value, now: f64) String {
+    var jar: cookies::Jar = cookies::Jar.new()
+    var sent = "["
+    var read = "["
+    let given: ?json::Value = job.get("cookies")
+    if given != null {
+        for cookie in cookies::from_json(given) {
+            jar->put(cookie.clone(), now)
+        }
+    }
+    let visits: ?json::Value = job.get("goto")
+    let pages: ?json::Value = job.get("pages")
+    if visits == null || pages == null {
+        return "{}"
+    }
+    var i: usize = 0
+    for let visit = visits.item(i) {
+        i += 1
+        let address: String = visit.text() ?? ""
+        let u: ?url::Url = url::Url.parse(address, null)
+        if u == null {
+            continue
+        }
+        let access = cookies::Access{
+            url: u.clone(),
+            reach: cookies::Reach.SameSite,
+            now: now,
+            top_site: cookies::site_of(u.origin()),
+        }
+        if i > 1 {
+            sent->push(',')
+            read->push(',')
+        }
+        sent->append(quoted(jar.header_for(access)))
+        let page: ?json::Value = pages.get(address)
+        if page != null {
+            let headers: ?json::Value = page.get("headers")
+            var n: usize = 0
+            if headers != null {
+                for let pair = headers.item(n) {
+                    n += 1
+                    let value: ?json::Value = pair.item(1)
+                    if value != null && jar->set(value.text() ?? "", access).error != null {}
+                }
+            }
+        }
+        read->append(quoted(jar.document_cookie(access)))
+    }
+    return "{\"sent\":${sent}],\"evals\":${read}],\"cookies\":${cookies::to_json(jar.list([], now))}}"
+}
+
+fn main(io: std::Io) !std::IoError {
+    var input: fs::FileReader = fs::FileReader.stdin(io)
+    let text: String = try input->read_all(1 << 28, io)
+    let now: f64 = f64(time::now(io).unix_seconds())
+    for line in text.lines() {
+        let job: json::Value!serde::DocumentError = json::deserialize<json::Value>(line.clone())
+        if job.error != null {
+            try stdout::print("{}\n", io)
+            continue
+        }
+        try stdout::print("${play(job, now)}\n", io)
+    }
+}

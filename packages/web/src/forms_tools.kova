@@ -1,0 +1,356 @@
+import css
+import dom::names
+import jsvm
+import layout
+import std
+import std::math
+
+// What the mouse and fingers do with the parts of a field: the thumb and the track of a range, the
+// arrows of a number, the cross of a search. After Blink's `SliderThumbElement`,
+// `SpinButtonElement` and `SearchFieldCancelButtonElement`; Chromium's answers are in
+// `testdata/input/tools.jsonl`.
+
+pub enum ToolKind implements std::Equality {
+    None,
+    Thumb,
+    Track,
+    Arrows,
+    Cross,
+}
+
+pub struct FieldTool {
+    // The field with a part that is held, 0 for none.
+    pub node: u32,
+    pub kind: ToolKind,
+    // The arrow that is held: 1 up, -1 down.
+    pub way: f64,
+    // Steps on while an arrow is held.
+    pub timer: u32,
+}
+
+pub const NO_TOOL: FieldTool = FieldTool{ node: 0, kind: ToolKind.None, way: 0.0, timer: 0 }
+
+// Chromium's `ScrollbarTheme`: how long until a held arrow steps on, and how long from there to the
+// next step.
+const FIRST_REPEAT: f64 = 250.0
+const NEXT_REPEAT: f64 = 50.0
+
+const STEP_ARROW: u32 = 1007
+
+// The part of a field at a point. The arrows and the cross are there only while the field has the
+// focus or the pointer.
+fn (p: Page).tool_at(node: u32, at: Point) ToolKind {
+    if !p.is_input(node) || p.is_off(node) {
+        return ToolKind.None
+    }
+    match p.input_kind(node) {
+        InputKind.Range => {
+            if p.is_in_part(node, layout::Part.Thumb, at) {
+                return ToolKind.Thumb
+            }
+            return ToolKind.Track
+        }
+        InputKind.Number => {
+            if p.offers_tools(node) && p.is_in_part(node, layout::Part.SpinButton, at) {
+                return ToolKind.Arrows
+            }
+        }
+        InputKind.Search => {
+            if (
+                p.offers_tools(node)
+                && p.field_text(node) != ""
+                && p.is_in_part(node, layout::Part.ClearButton, at)
+            ) {
+                return ToolKind.Cross
+            }
+        }
+        _ => {}
+    }
+    return ToolKind.None
+}
+
+fn (p: Page).offers_tools(node: u32) bool {
+    if p.is_fixed(node) {
+        return false
+    }
+    return p.input.focus.node == node || p.has_state(node, css::STATE_HOVER)
+}
+
+// The box of a part of a field, 0 for none.
+fn (p: Page).part_box(field: u32, part: layout::Part) layout::BoxId {
+    let top: layout::BoxId = p.box(field)
+    if top == 0 {
+        return 0
+    }
+    return p.part_below(top, part)
+}
+
+fn (p: Page).part_below(box: layout::BoxId, part: layout::Part) layout::BoxId {
+    let t: layout::Tree = p.view.boxes.tree
+    var at: layout::BoxId = t.first(box)
+    for at != 0 {
+        if t.part(at) == part {
+            return at
+        }
+        let inside: layout::BoxId = p.part_below(at, part)
+        if inside != 0 {
+            return inside
+        }
+        at = t.next(at)
+    }
+    return 0
+}
+
+// Where a point is from the corner of a part, in the layout's units; null when the part isn't laid
+// out.
+fn (p: Page).in_part(box: layout::BoxId, at: Point) ?layout::Point {
+    if box == 0 || !p.view.boxes.work.is_laid_out(box) {
+        return null
+    }
+    return p.into_box(box, layout::Point{ x: at.x, y: at.y })
+}
+
+fn (p: Page).is_in_part(field: u32, part: layout::Part, at: Point) bool {
+    let box: layout::BoxId = p.part_box(field, part)
+    let inside: ?layout::Point = p.in_part(box, at)
+    if inside == null {
+        return false
+    }
+    let g: layout::Geometry = p.geometry(box)
+    return inside.x >= 0.0 && inside.y >= 0.0 && inside.x < f64(g.w) && inside.y < f64(g.h)
+}
+
+// ---- pressing, holding, letting go ------------------------------------------------------------------------------------------------
+
+// The track of a range takes the thumb to the pointer before the field has the focus.
+fn (p: mut Page)->press_track(vm: mut jsvm::Vm, node: u32, kind: ToolKind, at: Point) {
+    if kind != ToolKind.Thumb && kind != ToolKind.Track {
+        return
+    }
+    p.input.tool = FieldTool{ node: node, kind: kind, way: 0.0, timer: 0 }
+    if kind == ToolKind.Track {
+        p->slide_to(mut vm, node, at)
+    }
+    p->capture_for_tool()
+}
+
+// An arrow of a number steps once the field has it.
+fn (p: mut Page)->press_arrows(vm: mut jsvm::Vm, node: u32, kind: ToolKind, at: Point) {
+    if kind != ToolKind.Arrows || !p.is_in_page(node) {
+        return
+    }
+    p->ensure_layout()
+    let way: f64 = p.arrow_at(node, at)
+    // Before the step, whose listeners may end it.
+    let task = Task{ step: STEP_ARROW, a: node, b: 0, value: jsvm::UNDEFINED, .. }
+    let timer: u32 = p.timers->add_step(p.clock.time() + FIRST_REPEAT, task)
+    p.input.tool = FieldTool{ node: node, kind: kind, way: way, timer: timer }
+    p->step_by_user(mut vm, node, way)
+    p->capture_for_tool()
+}
+
+fn (p: mut Page)->capture_for_tool() {
+    let node: u32 = p.input.tool.node
+    if node == 0 {
+        return
+    }
+    if !p.dom.node(node).connected {
+        p->drop_tool()
+        return
+    }
+    p.input.pointers[0].pending = node
+}
+
+fn (p: Page).arrow_at(node: u32, at: Point) f64 {
+    let box: layout::BoxId = p.part_box(node, layout::Part.SpinButton)
+    let inside: ?layout::Point = p.in_part(box, at)
+    if inside == null {
+        return p.input.tool.way
+    }
+    let g: layout::Geometry = p.geometry(box)
+    let is_up: bool
+    if layout::is_vertical(p.box_style(box).wd) {
+        is_up = inside.x >= f64(g.w) / 2.0
+    } else {
+        is_up = inside.y < f64(g.h) / 2.0
+    }
+    if is_up {
+        return 1.0
+    }
+    return -1.0
+}
+
+// The pointer moves with a part held.
+fn (p: mut Page)->drag_tool(vm: mut jsvm::Vm, at: Point) {
+    let held: FieldTool = p.input.tool
+    p->ensure_layout()
+    if held.kind == ToolKind.Arrows {
+        p.input.tool.way = p.arrow_at(held.node, at)
+        return
+    }
+    p->slide_to(mut vm, held.node, at)
+}
+
+// A held arrow steps on.
+fn (p: mut Page)->repeat_arrow(vm: mut jsvm::Vm, node: u32) {
+    let held: FieldTool = p.input.tool
+    if held.node != node || held.kind != ToolKind.Arrows {
+        return
+    }
+    if !p.is_in_page(node) || p.is_fixed(node) {
+        p->drop_tool()
+        return
+    }
+    let task = Task{ step: STEP_ARROW, a: node, b: 0, value: jsvm::UNDEFINED, .. }
+    p.input.tool.timer = p.timers->add_step(p.clock.time() + NEXT_REPEAT, task)
+    p->step_by_user(mut vm, node, held.way)
+}
+
+fn (p: mut Page)->drop_tool() {
+    if p.input.tool.timer != 0 {
+        p->clear_timer(p.input.tool.timer)
+    }
+    p.input.tool = NO_TOOL
+}
+
+// The button goes up: now the field tells that it changed.
+fn (p: mut Page)->release_tool(vm: mut jsvm::Vm) {
+    let node: u32 = p.input.tool.node
+    if node == 0 {
+        return
+    }
+    p->drop_tool()
+    if p.is_in_page(node) {
+        p->fire_edit_change(mut vm, node)
+    }
+}
+
+// ---- what they do --------------------------------------------------------------------------------------------------------------
+
+// The writing direction that a range is drawn in: that of its thumb, for
+// `appearance: slider-vertical` turns it whatever the control's own is.
+fn (p: Page).way_of_range(node: u32) u8 {
+    let thumb: layout::BoxId = p.part_box(node, layout::Part.Thumb)
+    if thumb != 0 {
+        return p.box_style(thumb).wd
+    }
+    if p.is_rtl(node) {
+        return 1
+    }
+    return 0
+}
+
+fn goes_upward(way: u8) bool {
+    return (way & 0xFE) == layout::WD_SIDEWAYS_LR
+}
+
+// Whether the minimum is at the right, or at the bottom.
+fn runs_back(way: u8) bool {
+    return layout::is_rtl(way) != goes_upward(way)
+}
+
+// The thumb goes with its middle to a point, or as near as the track and the steps allow.
+fn (p: mut Page)->slide_to(vm: mut jsvm::Vm, node: u32, at: Point) {
+    let track: layout::BoxId = p.part_box(node, layout::Part.Track)
+    let thumb: layout::BoxId = p.part_box(node, layout::Part.Thumb)
+    let inside: ?layout::Point = p.in_part(track, at)
+    if inside == null || thumb == 0 {
+        return
+    }
+    let g: layout::Geometry = p.geometry(track)
+    let own_size: layout::Geometry = p.geometry(thumb)
+    let way: u8 = p.box_style(thumb).wd
+    let room: f64
+    let middle: f64
+    if layout::is_vertical(way) {
+        room = f64(g.h - g.padding[0] - g.padding[2] - own_size.h)
+        middle = inside.y - f64(own_size.h) / 2.0
+    } else {
+        room = f64(g.w - g.padding[1] - g.padding[3] - own_size.w)
+        middle = inside.x - f64(own_size.w) / 2.0
+    }
+    if room <= 0.0 {
+        return
+    }
+    let place: f64 = math::clamp(math::floor(middle), 0.0, room)
+    let is_turned: bool = runs_back(way)
+    var part: Decimal = Decimal.from_number(place / room)
+    if is_turned {
+        part = Decimal.of(1) - part
+    }
+    let range: StepRange = p.step_range(node, false)
+    let width: Decimal = range.maximum - range.minimum
+    var value: Decimal = range.clamp(range.minimum + width * part)
+    let mark: ?Decimal = p.nearest_mark(node, range, value)
+    if mark != null && !width.same(DECIMAL_ZERO) {
+        var share: f64 = ((mark - range.minimum) / width).to_number()
+        if is_turned {
+            share = 1.0 - share
+        }
+        if math::abs(room * share - place) <= SNAP * UNIT {
+            value = mark
+        }
+    }
+    let text: String = p.from_decimal(node, InputKind.Range, value)
+    if text != p.field_value(node) {
+        p->put_by_tool(mut vm, node, text)
+    }
+}
+
+// So near to a mark, in px, the thumb goes to it.
+const SNAP: f64 = 5.0
+
+// Of the options of its `list` that a range can have, the nearest to a number.
+fn (p: Page).nearest_mark(node: u32, range: StepRange, value: Decimal) ?Decimal {
+    let list: u32 = p.html_input_element_list(node)
+    if list == 0 {
+        return null
+    }
+    var best: ?Decimal = null
+    var at: u32 = p.dom.next_in_tree(list, list)
+    for at != 0 {
+        if p.dom.is_html(at, TAG_OPTION) && !p.dom.has_attribute(at, names::DISABLED) {
+            let n: Decimal = parse_field_decimal(p.option_value(at))
+            let fits: bool = (
+                n.is_finite()
+                && !n.below(range.minimum)
+                && !n.above(range.maximum)
+                && !range.mismatches(n)
+            )
+            if fits && (best == null || (n - value).magnitude().below((best - value).magnitude())) {
+                best = n
+            }
+        }
+        at = p.dom.next_in_tree(at, list)
+    }
+    return best
+}
+
+// A value from the user's hand. `change` waits for the release, or for the focus to go.
+fn (p: mut Page)->put_by_tool(vm: mut jsvm::Vm, node: u32, text: String) {
+    let before: String = p.field_text(node)
+    let it: mut Control = mut p->touch(node)
+    if it.before_edit == null {
+        it.before_edit = own before
+    }
+    p->put_value(node, text, CaretAfter.End)
+    p->touch(node).touched = true
+    p->fire_input_event(mut vm, node)
+}
+
+// A click on the cross of a search field empties it.
+fn (p: mut Page)->clear_search(vm: mut jsvm::Vm, node: u32) {
+    if !p.is_in_page(node) || p.is_fixed(node) || p.input_kind(node) != InputKind.Search {
+        return
+    }
+    if p.field_text(node) != "" {
+        p->put_value(node, "", CaretAfter.End)
+        p->touch(node).touched = true
+        if p.input.focus.node == node {
+            p->fire_input_event(mut vm, node)
+        } else {
+            p->fire_change(mut vm, node)
+        }
+    }
+    p->fire(mut vm, Target.node(node), CLASS_EVENT, p.input.names.search, EVENT_BUBBLES)
+}

@@ -1,0 +1,464 @@
+import jsvm
+import play::clone
+import std::mem
+import web
+
+// What the test asks of a page. The realm's half makes a command of each call, and the page obeys
+// them at the beginning of its next turn, when what it shares with the other pages of its context
+// is at hand. A page that stands in a dialog obeys later.
+
+pub enum Command {
+    Act {
+        id: u32,
+        target: u64,
+        selector: String,
+        action: Action,
+        options: Options,
+    },
+    Expect {
+        id: u32,
+        target: u64,
+        selector: String,
+        expectation: Expectation,
+        timeout: f64,
+    },
+    Query {
+        id: u32,
+        target: u64,
+        selector: String,
+        question: Question,
+        strict: bool,
+    },
+    Evaluate {
+        id: u32,
+        target: u64,
+        selector: String,
+        call: Call,
+        strict: bool,
+        // Waits for the selector's element; null: looks once.
+        timeout: ?f64,
+    },
+    WaitForFunction {
+        id: u32,
+        target: u64,
+        call: Call,
+        polling: f64,
+        timeout: f64,
+    },
+    HandleProperties {
+        id: u32,
+        handle: u64,
+    },
+    DropHandle {
+        handle: u64,
+    },
+    Goto {
+        id: u32,
+        frame: u32,
+        url: String,
+        how: Navigation,
+    },
+    Reload {
+        id: u32,
+        how: Navigation,
+    },
+    Go {
+        id: u32,
+        delta: i32,
+        how: Navigation,
+    },
+    SetContent {
+        id: u32,
+        frame: u32,
+        html: String,
+        how: Navigation,
+    },
+    Title {
+        id: u32,
+        frame: u32,
+    },
+    Content {
+        id: u32,
+        frame: u32,
+    },
+    FrameElement {
+        id: u32,
+        frame: u32,
+    },
+    AddTag {
+        id: u32,
+        frame: u32,
+        // `script`, `style` or `link`.
+        tag: String,
+        content: String,
+        url: String,
+        kind: String,
+    },
+    Screenshot {
+        id: u32,
+        shot: Shot,
+        timeout: f64,
+    },
+    ExpectPicture {
+        id: u32,
+        watched: Watched,
+        frame: u32,
+        selector: String,
+        timeout: f64,
+    },
+    Print {
+        id: u32,
+        print: Print,
+    },
+    // A DevTools session's, for the page to do.
+    Tools {
+        id: u32,
+        session: u64,
+        method: String,
+        words: ToolWords,
+    },
+    Input {
+        id: u32,
+        command: InputCommand,
+    },
+    Viewport {
+        id: u32,
+        size: web::Size,
+    },
+    Media {
+        id: u32,
+        change: MediaChange,
+    },
+    Offline {
+        on: bool,
+    },
+    // `shared.geolocation` is another one.
+    PlaceChanged,
+    InitScript {
+        script: web::InitScript,
+    },
+    // Runs at once in every frame, and in what comes later.
+    Everywhere {
+        id: u32,
+        source: String,
+    },
+    // `page.clock`: `run` in every document there is; what comes later gets the scripts of
+    // `InitScript`.
+    Clock {
+        id: u32,
+        run: String,
+    },
+    Expose {
+        exposed: Exposed,
+    },
+    Handler {
+        uid: u32,
+        selector: String,
+        no_wait_after: bool,
+    },
+    HandlerDone {
+        uid: u32,
+        remove: bool,
+    },
+    AnswerCall {
+        call: u64,
+        problem: ?Failure,
+        value: clone::Packed,
+    },
+    Close {
+        id: u32,
+        asks: bool,
+        reason: String,
+    },
+    StartTrace {
+        wish: TraceWish,
+    },
+    StopTrace,
+    // `N.traceSnapshot`
+    Show {
+        call: u32,
+        name: String,
+    },
+    // Settles when all before it is done.
+    Mark {
+        id: u32,
+    },
+}
+
+// What `emulateMedia` sets; null leaves a feature as it is.
+pub struct MediaChange {
+    pub is_print: ?bool = null,
+    pub color_scheme: ?web::ColorScheme = null,
+    pub reduced_motion: ?bool = null,
+    pub forced_colors: ?bool = null,
+    pub contrast: ?web::Contrast = null,
+}
+
+pub fn (c: MediaChange).over(media: web::Media) web::Media {
+    return web::Media{
+        color_scheme: c.color_scheme ?? media.color_scheme,
+        reduced_motion: c.reduced_motion ?? media.reduced_motion,
+        forced_colors: c.forced_colors ?? media.forced_colors,
+        contrast: c.contrast ?? media.contrast,
+        print: c.is_print ?? media.print,
+    }
+}
+
+fn (p: mut Page)->obey_all() {
+    var commands: List<Command> = mem::replace(mut p.commands, List<Command>.new())
+    for let command = commands->pop_first() {
+        p->begin_call(command.op())
+        if p.is_silent() && command.is_read_at_once() {
+            p.stalled->push(
+                Stalled{ command: own command, document: p.document_in(web::MAIN_FRAME) },
+            )
+            continue
+        }
+        if p.is_too_early(command) {
+            p.early->push(own command)
+            continue
+        }
+        p->obey(own command)
+        p->look_around()
+    }
+}
+
+// The page is gone: what waits in it fails, and what it hasn't begun.
+fn (p: mut Page)->end_all(reason: String) {
+    var why: Failure = Failure.closed()
+    if reason != "" {
+        why.message = reason.clone()
+    }
+    p->fail_all(why)
+    for let command = p.commands->pop_first() {
+        p->refuse(command.op(), why.clone())
+    }
+    for let it = p.stalled->pop_first() {
+        p->refuse(it.command.op(), why.clone())
+    }
+    for let command = p.early->pop_first() {
+        p->refuse(command.op(), why.clone())
+    }
+    for let id = p.unanswered->pop_first() {
+        p->refuse(id, why.clone())
+    }
+}
+
+fn (c: Command).op() u32 {
+    match c {
+        Command.Act => return c.id
+        Command.Expect => return c.id
+        Command.Query => return c.id
+        Command.Evaluate => return c.id
+        Command.WaitForFunction => return c.id
+        Command.Clock => return c.id
+        Command.HandleProperties => return c.id
+        Command.Goto => return c.id
+        Command.Reload => return c.id
+        Command.Go => return c.id
+        Command.SetContent => return c.id
+        Command.Title => return c.id
+        Command.Content => return c.id
+        Command.FrameElement => return c.id
+        Command.AddTag => return c.id
+        Command.Screenshot => return c.id
+        Command.ExpectPicture => return c.id
+        Command.Print => return c.id
+        Command.Tools => return c.id
+        Command.Input => return c.id
+        Command.Viewport => return c.id
+        Command.Media => return c.id
+        Command.Everywhere => return c.id
+        Command.Close => return c.id
+        Command.Mark => return c.id
+        _ => return 0
+    }
+}
+
+fn (p: mut Page)->obey(command: own Command) {
+    match command {
+        Command.Act => {
+            p->act(
+                command.id,
+                Target.of(command.target),
+                command.selector,
+                own command.action,
+                command.options,
+            )
+        }
+        Command.Expect => {
+            p->expect(
+                command.id,
+                Target.of(command.target),
+                command.selector,
+                own command.expectation,
+                command.timeout,
+            )
+        }
+        Command.Query => {
+            p->query(
+                command.id,
+                Target.of(command.target),
+                command.selector,
+                command.question,
+                command.strict,
+            )
+        }
+        Command.Evaluate => {
+            let timeout: ?f64 = command.timeout
+            if timeout == null || command.selector == "" {
+                p->evaluate(
+                    command.id,
+                    Target.of(command.target),
+                    command.selector,
+                    command.call,
+                    command.strict,
+                )
+            } else {
+                p->act(
+                    command.id,
+                    Target.of(command.target),
+                    command.selector,
+                    Action.Evaluate{ call: own command.call },
+                    Options{ timeout: timeout, strict: command.strict, .. },
+                )
+            }
+        }
+        Command.WaitForFunction => {
+            p->wait_for_function(
+                command.id,
+                Target.of(command.target),
+                command.call,
+                command.polling,
+                command.timeout,
+            )
+        }
+        Command.HandleProperties => p->handle_properties(command.id, command.handle)
+        Command.DropHandle => p->drop_handle(command.handle)
+        Command.Goto => p->goto(command.id, command.frame, command.url, command.how)
+        Command.Reload => p->reload(command.id, command.how)
+        Command.Go => p->go(command.id, command.delta, command.how)
+        Command.SetContent => p->set_content(command.id, command.frame, command.html, command.how)
+        Command.Title => p->title(command.id, command.frame)
+        Command.Content => p->content(command.id, command.frame)
+        Command.FrameElement => p->frame_element(command.id, command.frame)
+        Command.AddTag => {
+            p->add_tag(
+                command.id,
+                command.frame,
+                [command.tag, command.content, command.url, command.kind],
+            )
+        }
+        Command.ExpectPicture => {
+            p->expect_picture(
+                command.id,
+                own command.watched,
+                command.frame,
+                command.selector,
+                command.timeout,
+            )
+        }
+        Command.Tools => p->use_tools(command.id, command.session, command.method, command.words)
+        Command.Screenshot => p->screenshot(command.id, own command.shot, command.timeout)
+        Command.Print => p->print(command.id, command.print)
+        Command.Input => p->input(command.id, command.command)
+        Command.Viewport => {
+            p.tab->set_viewport(command.size)
+            p->settle(command.id, Data.None)
+        }
+        Command.Media => {
+            p.tab->set_media(command.change.over(p.tab.page.options.media))
+            p->settle(command.id, Data.None)
+        }
+        Command.Offline => p.tab->set_offline(command.on)
+        Command.PlaceChanged => p.tab->place_changed()
+        Command.InitScript => p.tab->add_init_script(own command.script)
+        Command.Everywhere => {
+            p->run_everywhere(command.source)
+            p.tab->add_init_script(p.compiled->init_script(command.source))
+            p->settle(command.id, Data.None)
+        }
+        Command.Clock => p->run_clock(command.id, command.run)
+        Command.Expose => {
+            p.tab->expose(command.exposed.name)
+            p.exposed->push(own command.exposed)
+        }
+        Command.Handler => p->add_handler(command.uid, command.selector, command.no_wait_after)
+        Command.HandlerDone => p->handler_done(command.uid, command.remove)
+        Command.AnswerCall => p->answer_call(command.call, command.problem, command.value)
+        Command.Close => {
+            // One that may ask the page (`runBeforeUnload`) waits for nothing.
+            var op: u32 = command.id
+            if command.asks {
+                op = 0
+                p->settle(command.id, Data.None)
+            } else {
+                p->end_call(op)
+            }
+            if p.tab->close(command.asks) {
+                p->ask(Asked.Close{ reason: own command.reason, op: op })
+            } else {
+                p->settle(op, Data.None)
+            }
+        }
+        Command.StartTrace => p->start_tracing(command.wish)
+        Command.StopTrace => p->stop_tracing()
+        Command.Show => p->show(command.call, command.name)
+        Command.Mark => p->settle(command.id, Data.None)
+    }
+}
+
+// `addScriptTag` and `addStyleTag`: the element, once it has loaded.
+fn (p: mut Page)->add_tag(id: u32, frame: u32, words: []String) {
+    var wait: Wait = Wait.new(id, Work.Promise, Options{ .. }, p.now)
+    if p.tab.frame(frame) == null {
+        p->fail(id, Failure.plain("Frame was detached"))
+        return
+    }
+    wait.frame = frame
+    wait.at_frame = frame
+    wait.want_handle = true
+    var args = List<jsvm::Value>.new()
+    for word in words {
+        args->push(p->string_in(frame, word))
+    }
+    let element: jsvm::Value!Failure = p->ask_helper(frame, "add", args)
+    if element.error != null {
+        p->fail(id, element.error.clone())
+        return
+    }
+    p->hold_promise(mut wait, element)
+    p.waits->push(own wait)
+}
+
+// A script in every frame there is; what it throws is nobody's business. The main document's answer
+// is the command's: fast-forwarding takes some turns of its timers.
+fn (p: mut Page)->run_clock(id: u32, run: String) {
+    for frame in p.tab.frames() {
+        if frame.id != web::MAIN_FRAME {
+            p->run_quietly(frame.id, run)
+        }
+    }
+    let call = Call{
+        source: run.clone(),
+        is_function: false,
+        argument: clone::Packed.undefined(),
+        ..
+    }
+    p->evaluate(id, Target.Frame{ frame: web::MAIN_FRAME }, "", call, false)
+}
+
+fn (p: mut Page)->run_quietly(frame: u32, source: String) {
+    let code: jsvm::Code!Failure = p->compile_text(source, false)
+    if code.error == null && p->run_in(frame, code).error != null {}
+}
+
+fn (p: mut Page)->run_everywhere(source: String) {
+    let code: jsvm::Code!Failure = p->compile_text(source, false)
+    if code.error != null {
+        return
+    }
+    for frame in p.tab.frames() {
+        if p->run_in(frame.id, code).error != null {}
+    }
+}

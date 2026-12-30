@@ -1,0 +1,122 @@
+import dom
+import std::testing
+
+fn (p: StyledPage).part(id: String, part: PseudoElement) Style {
+    let node: dom::NodeId = p.node_of(id)
+    let style: StyleId = p.e.pseudo_id(node, part)
+    if style == 0 {
+        panic("no ${part.number()} of ${id}")
+    }
+    return p.e.styles[usize(style)]
+}
+
+fn (p: StyledPage).has(id: String, part: PseudoElement) bool {
+    return p.e.pseudo_id(p.node_of(id), part) != 0
+}
+
+test "the parts of a control have styles once a rule names one of them" {
+    let page = "<input id=a type=number><input id=b type=range><input id=c><i id=d>x</i>"
+    let none: StyledPage = styled(page)
+    testing::expect(!none.has("a", PseudoElement.SpinButton))
+    let p: StyledPage = styled(
+        "<style>::-webkit-inner-spin-button{margin:0;color:red}input::-webkit-slider-runnable-track{color:blue}</style>${page}",
+    )
+    testing::expect(p.part("a", PseudoElement.SpinButton).color.r == 1.0)
+    testing::expect(p.part("a", PseudoElement.SpinButton).appearance == Appearance.Auto)
+    testing::expect(p.has("a", PseudoElement.FieldContainer))
+    testing::expect(!p.has("a", PseudoElement.SliderThumb))
+    // What the thumb inherits comes from the track.
+    testing::expect(p.part("b", PseudoElement.SliderThumb).color.b == 1.0)
+    testing::expect(!p.has("c", PseudoElement.SpinButton) && !p.has("d", PseudoElement.SpinButton))
+}
+
+test "the bar of a progress shows when the page decides on its look" {
+    let rule = "<style>::-webkit-progress-bar{color:red}</style>"
+    let p: StyledPage = styled(
+        "${rule}<progress id=a></progress><progress id=b style='appearance:none'></progress><progress id=c style='border:0'></progress>",
+    )
+    testing::expect(p.part("a", PseudoElement.ProgressValue).display == Display.None)
+    testing::expect(p.part("b", PseudoElement.ProgressValue).display == Display.Block)
+    testing::expect(p.part("c", PseudoElement.ProgressInner).display == Display.Block)
+}
+
+test "a bar that the browser doesn't draw is made of its parts, rules or none" {
+    var p: StyledPage = styled(
+        "<style>.x{appearance:inherit}</style><progress id=a></progress><progress id=b style='appearance:none'></progress><meter id=c style='background:red'></meter><p id=d style='appearance:auto'><meter id=e class=x></meter></p><input id=f type=range style='appearance:none'>",
+    )
+    testing::expect(!p.has("a", PseudoElement.ProgressBar))
+    testing::expect(p.part("b", PseudoElement.ProgressBar).display == Display.Block)
+    testing::expect(p.part("c", PseudoElement.MeterBar).display == Display.Block)
+    testing::expect(!p.has("e", PseudoElement.MeterBar) && !p.has("f", PseudoElement.SliderTrack))
+    var states: NodeStates = NodeStates.new()
+    p.d->set_attribute(p.node_of("a"), STYLE, "border:2px solid")
+    p.d->set_attribute(p.node_of("b"), STYLE, "")
+    p.d->set_attribute(p.node_of("d"), STYLE, "appearance:none")
+    p.e->update(mut p.d, mut states)
+    testing::expect(p.has("e", PseudoElement.MeterBar))
+    testing::expect(p.part("a", PseudoElement.ProgressValue).display == Display.Block)
+    testing::expect(!p.has("b", PseudoElement.ProgressBar))
+}
+
+test "the picture of a calendar is there until a rule sets another one" {
+    let p: StyledPage = styled(
+        "<style>input::-webkit-calendar-picker-indicator{background-color:red}#b::-webkit-calendar-picker-indicator{background:none}#c::-webkit-calendar-picker-indicator{background-image:url(a.png)}</style><input id=a type=date><input id=b type=date><input id=c type=time>",
+    )
+    let a: Style = p.part("a", PseudoElement.PickerIndicator)
+    testing::expect(a.appearance == Appearance.Auto && a.background == 0)
+    let b: Style = p.part("b", PseudoElement.PickerIndicator)
+    testing::expect(b.appearance == Appearance.None && b.background == 0)
+    let c: Style = p.part("c", PseudoElement.PickerIndicator)
+    testing::expect(c.appearance == Appearance.None && c.background != 0)
+}
+
+test "parts have states of their own" {
+    var p: StyledPage = styled(
+        "<style>::-webkit-slider-thumb{color:red}::-webkit-slider-thumb:hover:active{color:blue}::file-selector-button:not(:hover){color:red}::-webkit-scrollbar-thumb:hover{color:red}</style><input id=a type=range><input id=b type=file>",
+    )
+    let a: dom::NodeId = p.node_of("a")
+    let b: dom::NodeId = p.node_of("b")
+    testing::expect(p.part("a", PseudoElement.SliderThumb).color.r == 1.0)
+    testing::expect(p.part("b", PseudoElement.FileSelectorButton).color.r == 1.0)
+    testing::expect(!p.has("a", PseudoElement.ScrollbarThumb))
+    var states: NodeStates = NodeStates.new()
+    states->set_part(a, PseudoElement.SliderThumb, STATE_HOVER, true)
+    states->set_part(a, PseudoElement.ScrollbarThumb, STATE_HOVER, true)
+    states->set_part(b, PseudoElement.FileSelectorButton, STATE_HOVER, true)
+    p.e->update(mut p.d, mut states)
+    testing::expect(p.part("a", PseudoElement.SliderThumb).color.r == 1.0)
+    testing::expect(p.part("a", PseudoElement.ScrollbarThumb).color.r == 1.0)
+    testing::expect(p.part("b", PseudoElement.FileSelectorButton).color.r != 1.0)
+    states->set_part(a, PseudoElement.SliderThumb, STATE_ACTIVE, true)
+    p.e->update(mut p.d, mut states)
+    testing::expect(p.part("a", PseudoElement.SliderThumb).color.b == 1.0)
+    states->set_part(a, PseudoElement.SliderThumb, STATE_HOVER | STATE_ACTIVE, false)
+    states->set_part(b, PseudoElement.FileSelectorButton, STATE_HOVER, false)
+    p.e->update(mut p.d, mut states)
+    testing::expect(p.part("a", PseudoElement.SliderThumb).color.r == 1.0)
+    testing::expect(p.part("b", PseudoElement.FileSelectorButton).color.r == 1.0)
+}
+
+test "a range is taller while its list is there" {
+    var p: StyledPage = styled(
+        "<style>::-webkit-slider-thumb{color:red}</style><input id=a type=range list=l><i id=b></i>",
+    )
+    testing::expect(p.part("a", PseudoElement.SliderContainer).min_height != Length.Px{ v: 22.0 })
+    var states: NodeStates = NodeStates.new()
+    let list: dom::NodeId = p.d->create_element(p.e.document, dom::Namespace.Html, DATALIST)
+    p.d->set_attribute(list, ID, "l")
+    p.d->append(p.node_of("b"), list)
+    p.e->update(mut p.d, mut states)
+    testing::expect(p.part("a", PseudoElement.SliderContainer).min_height == Length.Px{ v: 22.0 })
+    p.d->set_attribute(list, ID, "m")
+    p.e->update(mut p.d, mut states)
+    testing::expect(p.part("a", PseudoElement.SliderContainer).min_height != Length.Px{ v: 22.0 })
+}
+
+test "what a list behind a pseudo-element asks of it" {
+    let p: StyledPage = styled(
+        "<!doctype html><style>p::before{content:'x'} p::before:not(:is()){order:1} p::before:is(.a){order:2} input::file-selector-button:not(:is(:hover, .a)){order:3} input::file-selector-button:is(:hover){order:4} input::file-selector-button:where(:not(:is())){order:5}</style><p id=a></p><input id=b type=file>",
+    )
+    testing::expect(p.part("a", PseudoElement.Before).order == 1)
+    testing::expect(p.part("b", PseudoElement.FileSelectorButton).order == 3)
+}

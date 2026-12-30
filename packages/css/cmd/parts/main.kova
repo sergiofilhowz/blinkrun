@@ -1,0 +1,125 @@
+import css
+import dom
+import dom::html
+import std
+import std::fs
+import std::stdout
+
+// Compares the styles of what controls are made of with Chromium's:
+//
+//     kova run --release cmd/parts [-- shown]
+//
+// `tests/control_parts.tsv` (written by `tools/control_parts.mjs`) names a control of
+// `tests/control_parts.html`, one of its parts, and the properties whose values differ from those
+// of the page's first `div`.
+
+const PAGE: String = "tests/control_parts.html"
+const ANSWERS: String = "tests/control_parts.tsv"
+
+fn main(args: []String, io: std::Io) u8!std::IoError {
+    let left: usize
+    if args.len() > 1 {
+        left = usize.parse(args[1]) ?? 60
+    } else {
+        left = 60
+    }
+    var d: dom::Dom = dom::Dom.new()
+    let document: dom::NodeId = d->create_document(true)
+    html::parse(mut d, document, try read_all(PAGE, io), true)
+    var e: css::StyleEngine = css::StyleEngine.new(
+        document,
+        css::Environment.desktop(1280.0, 720.0, 1.0),
+    )
+    var states: css::NodeStates = css::NodeStates.new()
+    e->load_style_elements(mut d)
+    e->update(mut d, mut states)
+    var ids: Map<String, dom::NodeId> = Map<String, dom::NodeId>.new()
+    var node: dom::NodeId = d.next_in_tree(document, document)
+    for node != 0 {
+        if d.is_element(node) {
+            ids->put((d.node(node).attribute(d.atoms.find("id")) ?? "").clone(), node)
+        }
+        node = d.next_in_tree(node, document)
+    }
+    let plain: dom::NodeId = ids.get("plain") ?? 0
+    var names = Set<String>.new()
+    let text: String = try read_all(ANSWERS, io)
+    for line in text.split("\n") {
+        for i, cell in line.split("\t") {
+            if i > 1 {
+                names->add(parts_of(cell, ": ")[0].clone())
+            }
+        }
+    }
+    var right: usize = 0
+    var wrong: usize = 0
+    var out = ""
+    for line in text.split("\n") {
+        if line.len() == 0 {
+            continue
+        }
+        let cells: List<String> = parts_of(line, "\t")
+        let of: dom::NodeId = ids.get(cells[0]) ?? 0
+        let part: css::PseudoElement = css::pseudo_element_named(cells[1])
+        if e.pseudo_id(of, part) == 0 {
+            wrong += 1
+            out->append("${cells[0]} ${cells[1]}: no style\n")
+            continue
+        }
+        for name in names.items() {
+            // The picture that opens a calendar is ours to draw.
+            if (
+                part == css::PseudoElement.PickerIndicator
+                && (name == "background-image" || name == "appearance")
+            ) {
+                continue
+            }
+            var want: String = (
+                e->computed_text(d, states, plain, css::PseudoElement.None, name, null) ?? ""
+            )
+            for i in 2..<cells.len() {
+                if cells[i].starts_with("${name}: ") {
+                    want = cells[i][(name.len() + 2)..].clone()
+                }
+            }
+            let got: String = e->computed_text(d, states, of, part, name, null) ?? ""
+            // `auto` is written so only for what stands in a flex or grid container, which is asked
+            // of elements alone.
+            let own_style: css::Style = e.style_at(e.pseudo_id(of, part))
+            let is_auto: bool = (
+                want == "auto"
+                && (
+                    (name == "min-height" && own_style.min_height == css::Length.Auto)
+                    || (name == "min-width" && own_style.min_width == css::Length.Auto)
+                )
+            )
+            if got == want || is_auto {
+                right += 1
+                continue
+            }
+            wrong += 1
+            if wrong <= left {
+                out->append("${cells[0]} ${cells[1]} ${name}: ${got}, not ${want}\n")
+            }
+        }
+    }
+    out->append("${right} of ${right + wrong} values are Chromium's\n")
+    try stdout::print(out, io)
+    if wrong > 0 {
+        return 1
+    }
+    return 0
+}
+
+fn parts_of(text: String, by: String) List<String> {
+    var parts = List<String>.new()
+    for part in text.split(by) {
+        parts->push(part.clone())
+    }
+    return parts
+}
+
+fn read_all(path: String, io: std::Io) String!std::IoError {
+    var file = try fs::FileReader.open(path, io)
+    return try file->read_all(8_000_000, io)
+}

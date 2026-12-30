@@ -1,0 +1,175 @@
+import net::headers
+import net::serve
+import net::url
+import net::ws
+import std
+import std::net
+import std::testing
+import std::time
+
+struct Heard {
+    opened: bool,
+    protocol: String,
+    texts: List<String>,
+    code: u16,
+    clean: bool,
+    detail: String,
+    sent: u64,
+}
+
+// Opens a socket at `path` of an echo server, sends `messages` once it is open, closes after as
+// many answers.
+fn converse(path: String, protocols: []String, messages: []String, io: std::Io) Heard!std::IoError {
+    var heard = Heard{
+        opened: false,
+        protocol: "",
+        texts: List<String>.new(),
+        code: 0,
+        clean: false,
+        detail: "",
+        sent: 0,
+    }
+    var listener: net::Listener = try net::Listener.open("app.test:80", io)
+    let u: ?url::Url = url::Url.parse(path, url::Url.parse("ws://app.test/", null))
+    if u == null {
+        panic("bad URL")
+    }
+    var h: headers::Headers = headers::Headers.new()
+    h->add("Connection", "Upgrade")
+    h->add("Upgrade", "websocket")
+    h->add("Sec-WebSocket-Version", "13")
+    h->add("Sec-WebSocket-Key", "")
+    var names = List<String>.new()
+    for name in protocols {
+        h->add("Sec-WebSocket-Protocol", name)
+        names->push(name.clone())
+    }
+    let request: Request = Request{ id: 7, method: "GET", url: u.clone(), headers: own h, .. }
+    let pool: Pool = Pool.new()
+    let done = std::Stop.new()
+    let stop = std::Stop.new()
+    let line = std::Channel<Event>.new(4)
+    let events: std::Receiver<Event> = own line.receiver
+    let sender: std::Sender<Event> = own line.sender
+    pool.add_socket(7)
+    taskgroup (io) {
+        spawn serve::echo(mut listener, done, io)
+        spawn pool.run_socket(own request, own names, own stop, own sender, io)
+        for let event = events.receive(io) {
+            match event {
+                Event.Opened => {
+                    heard.opened = true
+                    heard.protocol = own event.protocol
+                    for text in messages {
+                        pool.send(7, ws::Message.Text{ text: text.clone() })
+                    }
+                }
+                Event.Received => {
+                    for message in event.messages {
+                        match message {
+                            ws::Message.Text => heard.texts->push(message.text.clone())
+                            ws::Message.Binary => {}
+                        }
+                    }
+                    if heard.texts.len() == messages.len() {
+                        pool.close_socket(7, 1000, "bye")
+                    }
+                }
+                Event.Sent => heard.sent += event.bytes
+                Event.Closed => {
+                    heard.code = event.code
+                    heard.clean = event.clean
+                    heard.detail = own event.detail
+                }
+                Event.Failed => heard.detail = own event.detail
+                _ => {}
+            }
+        }
+        done.request()
+    }
+    lock pool.outboxes {
+        testing::expect(pool.outboxes.len() == 0)
+    }
+    return heard
+}
+
+test "messages of every size come back" (sim: testing::World) {
+    var messages = List<String>.new()
+    var bytes: u64 = 0
+    for length in [_]usize([0, 1, 125, 126, 65535, 65536, 200000]) {
+        messages->push("é".repeat(length / 2))
+        bytes += u64(messages[messages.len() - 1].len())
+    }
+    let heard: Heard = try converse("/ws", ["chat", "other"], messages, sim.io())
+    testing::expect(heard.opened && heard.protocol == "chat")
+    testing::expect(heard.texts == messages)
+    testing::expect(heard.sent == bytes)
+    testing::expect(heard.code == 1000 && heard.clean)
+}
+
+test "a server that closes, and one that isn't there" (sim: testing::World) {
+    let heard: Heard = try converse("/ws/close/4001", [], [], sim.io())
+    testing::expect(heard.code == 4001 && heard.clean)
+    let pool: Pool = Pool.new()
+    let sent: String = pool.trouble_at("ws://gone.test/", sim.io())
+    testing::expect(sent == "Error in connection establishment: net::ERR_NAME_NOT_RESOLVED")
+}
+
+fn (pool: Pool).trouble_at(address: String, io: std::Io) String {
+    var request: Request = get(address)
+    request.headers->add("Sec-WebSocket-Key", "")
+    var trouble = ""
+    let opened: OpenSocket!Failure = pool.open_socket(mut request, [], mut trouble, io)
+    testing::expect(opened.error == Failure.NameNotResolved)
+    return trouble
+}
+
+test "the name in an address is said to a server that asks for it" (sim: testing::World) {
+    let heard: Heard = try converse("/ws/login", [], ["x"], sim.io())
+    testing::expect(
+        heard.detail == "Error during WebSocket handshake: Unexpected response code: 401",
+    )
+    let named: Heard = try converse("//me:word@app.test/ws/login", [], ["x"], sim.io())
+    testing::expect(named.opened && named.texts == List<String>.from(["x"]))
+}
+
+test "sockets shake hands with a server one after the other" (sim: testing::World) {
+    let io: std::Io = sim.io()
+    var listener: net::Listener = try net::Listener.open("app.test:80", io)
+    let pool: Pool = Pool.new()
+    let done = std::Stop.new()
+    let start: std::Instant = time::monotonic(io)
+    var waits = List<std::Duration>.new()
+    let line = std::Channel<Event>.new(8)
+    let events: std::Receiver<Event> = own line.receiver
+    let sender: std::Sender<Event> = own line.sender
+    let given_up = std::Stop.new()
+    taskgroup (io) {
+        spawn serve::echo(mut listener, done, io)
+        for id in [_]u64([1, 2, 3]) {
+            var request: Request = get("ws://app.test/ws/wait/100")
+            request.id = id
+            request.headers->add("Upgrade", "websocket")
+            request.headers->add("Connection", "Upgrade")
+            pool.add_socket(id)
+            let stop: std::Stop = given_up.after(0s)
+            spawn pool.run_socket(own request, List<String>.new(), own stop, sender.clone(), io)
+        }
+        for waits.len() < 3 {
+            let event: ?Event = events.receive(io)
+            if event == null {
+                break
+            }
+            match event {
+                Event.Opened => waits->push(time::monotonic(io) - start)
+                _ => {}
+            }
+        }
+        given_up.request()
+        done.request()
+    }
+    testing::expect(waits[0] < 200ms && waits[1] >= 200ms && waits[2] >= 300ms)
+    lock pool.handshakes {
+        testing::expect(pool.handshakes.len() == 0)
+    }
+}

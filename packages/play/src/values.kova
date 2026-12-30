@@ -1,0 +1,201 @@
+import jsvm
+import play::os
+import std::math
+
+// Reading what a native function was given, and making what it gives. Options are plain objects of
+// the library, so that a missing property and `undefined` are the same and no getter has to run.
+
+fn text_of(vm: jsvm::Vm, v: jsvm::Value) String {
+    if v.is_string() {
+        return vm.text(v)
+    }
+    return ""
+}
+
+fn text_at(vm: jsvm::Vm, args: jsvm::Args, i: u32) String {
+    return text_of(vm, vm.arg(args, i))
+}
+
+fn number_of(v: jsvm::Value, otherwise: f64) f64 {
+    if v.is_number() {
+        return v.as_number()
+    }
+    return otherwise
+}
+
+fn number_at(vm: jsvm::Vm, args: jsvm::Args, i: u32) f64 {
+    return number_of(vm.arg(args, i), 0)
+}
+
+// An id, a count, a mode: 0 for what is none.
+fn whole_of(v: jsvm::Value) u32 {
+    let n: f64 = number_of(v, 0)
+    if n >= 1 && n <= 4_294_967_295.0 {
+        return u32(n)
+    }
+    return 0
+}
+
+// What a native function takes for a whole number: a script may give it anything, and a conversion
+// of what doesn't fit ends the program.
+fn within(n: f64, low: f64, high: f64) f64 {
+    if math::is_nan(n) {
+        return math::max(low, 0)
+    }
+    return math::max(low, math::min(high, n))
+}
+
+fn id_at(vm: jsvm::Vm, args: jsvm::Args, i: u32) u32 {
+    return whole_of(vm.arg(args, i))
+}
+
+fn flag_at(vm: jsvm::Vm, args: jsvm::Args, i: u32) bool {
+    return vm.arg(args, i) == jsvm::TRUE
+}
+
+// The bytes of a view or a buffer; none for anything else.
+fn bytes_of(vm: jsvm::Vm, v: jsvm::Value) List<u8> {
+    let bytes: ?[]u8 = vm.bytes_of(v)
+    if bytes == null {
+        return List<u8>.new()
+    }
+    return bytes.clone()
+}
+
+fn bytes_at(vm: jsvm::Vm, args: jsvm::Args, i: u32) List<u8> {
+    return bytes_of(vm, vm.arg(args, i))
+}
+
+fn has_bytes(vm: jsvm::Vm, v: jsvm::Value) bool {
+    return vm.bytes_of(v) != null
+}
+
+// ---- the properties of an options object
+
+fn field(vm: mut jsvm::Vm, o: jsvm::Value, name: String) jsvm::Value {
+    if !o.is_object() {
+        return jsvm::UNDEFINED
+    }
+    let key: jsvm::Key = vm->key(name)
+    let v: jsvm::Value = vm.plain_property(o, key)
+    if v.is_hole() {
+        return jsvm::UNDEFINED
+    }
+    return v
+}
+
+fn text_field(vm: mut jsvm::Vm, o: jsvm::Value, name: String) ?String {
+    let v: jsvm::Value = field(mut vm, o, name)
+    if !v.is_string() {
+        return null
+    }
+    return vm.text(v)
+}
+
+fn number_field(vm: mut jsvm::Vm, o: jsvm::Value, name: String, otherwise: f64) f64 {
+    return number_of(field(mut vm, o, name), otherwise)
+}
+
+fn flag_field(vm: mut jsvm::Vm, o: jsvm::Value, name: String) bool {
+    return field(mut vm, o, name) == jsvm::TRUE
+}
+
+fn bytes_field(vm: mut jsvm::Vm, o: jsvm::Value, name: String) ?List<u8> {
+    let v: jsvm::Value = field(mut vm, o, name)
+    if !has_bytes(vm, v) {
+        return null
+    }
+    return bytes_of(vm, v)
+}
+
+// The items of an array; none for anything else.
+fn items_of(vm: jsvm::Vm, v: jsvm::Value) List<jsvm::Value> {
+    var out = List<jsvm::Value>.new()
+    if v.is_object() && vm.is_array(v) {
+        for i in 0..<vm.array_length(v) {
+            out->push(vm.element(v, i))
+        }
+    }
+    return out
+}
+
+fn texts_of(vm: jsvm::Vm, v: jsvm::Value) List<String> {
+    var out = List<String>.new()
+    for item in items_of(vm, v) {
+        out->push(text_of(vm, item))
+    }
+    return out
+}
+
+fn items_field(vm: mut jsvm::Vm, o: jsvm::Value, name: String) List<jsvm::Value> {
+    let v: jsvm::Value = field(mut vm, o, name)
+    return items_of(vm, v)
+}
+
+fn texts_field(vm: mut jsvm::Vm, o: jsvm::Value, name: String) List<String> {
+    let v: jsvm::Value = field(mut vm, o, name)
+    return texts_of(vm, v)
+}
+
+// ---- making
+
+fn put(vm: mut jsvm::Vm, o: jsvm::Value, name: String, v: jsvm::Value) {
+    let key: jsvm::Key = vm->key(name)
+    vm->define(o, key, v, jsvm::PLAIN)
+}
+
+fn put_text(vm: mut jsvm::Vm, o: jsvm::Value, name: String, text: String) {
+    let v: jsvm::Value = vm->string(text)
+    put(mut vm, o, name, v)
+}
+
+fn put_number(vm: mut jsvm::Vm, o: jsvm::Value, name: String, n: f64) {
+    put(mut vm, o, name, jsvm::Value.number(n))
+}
+
+fn put_flag(vm: mut jsvm::Vm, o: jsvm::Value, name: String, on: bool) {
+    put(mut vm, o, name, jsvm::Value.boolean(on))
+}
+
+fn put_bytes(vm: mut jsvm::Vm, o: jsvm::Value, name: String, bytes: own List<u8>) {
+    let v: jsvm::Value = new_bytes(mut vm, own bytes)
+    put(mut vm, o, name, v)
+}
+
+// A `Uint8Array` with these bytes.
+fn new_bytes(vm: mut jsvm::Vm, bytes: own List<u8>) jsvm::Value {
+    let length: u32 = u32(bytes.len())
+    let buffer: jsvm::Value = vm->array_buffer(own bytes)
+    return vm->typed_array(jsvm::Elements.Uint8, buffer, 0, length)
+}
+
+fn new_texts(vm: mut jsvm::Vm, texts: []String) jsvm::Value {
+    var items = List<jsvm::Value>.new()
+    for text in texts {
+        items->push(vm->string(text))
+    }
+    return vm->array(items)
+}
+
+// ---- failures
+
+// The plain object that the library makes an Error of.
+fn failure(vm: mut jsvm::Vm, name: String, message: String, code: String) jsvm::Value {
+    let o: jsvm::Value = vm->object()
+    put_text(mut vm, o, "name", name)
+    put_text(mut vm, o, "message", message)
+    if code != "" {
+        put_text(mut vm, o, "code", code)
+    }
+    return o
+}
+
+fn throw_failure(vm: mut jsvm::Vm, message: String, code: String) jsvm::Thrown {
+    let o: jsvm::Value = failure(mut vm, "Error", message, code)
+    return vm->throw_value(o)
+}
+
+// Node's text for a system call is the library's to make; the code is what it needs.
+fn throw_os(vm: mut jsvm::Vm, e: os::OsError) jsvm::Thrown {
+    return throw_failure(mut vm, e.code(), e.code())
+}

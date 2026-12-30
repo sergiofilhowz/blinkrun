@@ -1,0 +1,13 @@
+<!doctype html><meta charset="utf-8">
+<style>body { margin: 8px; font: 14px Arial } p { margin: 0 0 10px }
+.box { display: flex; height: 36px; width: 240px; padding: 4px 12px; border: 1px solid #ccc; border-radius: 6px; font-size: 14px; line-height: 20px; box-sizing: border-box; background: transparent }
+.small::placeholder { font-size: 10px } .large::placeholder { font-size: 24px }</style>
+<p><input value="text field"> <input placeholder="placeholder"> <input placeholder="a hint much longer than the field is wide, by far"> <input type=password value="secret"></p>
+<p><input class=box placeholder="Search tasks"> <input class=box value="typed"> <input class="box small" placeholder="small"> <input class="box large" placeholder="large"></p>
+<p><input style="font: 16px/24px Arial; padding: 8px 12px; border: 0" placeholder="A hint"> <input style="line-height: 40px" placeholder="tall lines"> <input style="line-height: 10px" placeholder="low lines"> <input style="height: 60px" placeholder="tall field"></p>
+<p><input dir=rtl placeholder="from the right"> <input style="text-align: center" placeholder="centred"> <input style="text-align: right" value="right"></p>
+<p><input type=number value=12> <input type=number min=0 max=100> <input type=number min=-1.5 max=20 step=.25 placeholder=no> <input type=number style="width: 100px; height: 40px" placeholder="0"></p>
+<p><input type=search value=find> <input type=search placeholder="Search"> <input type=search style="font-size: 24px" placeholder="Large"> <input list=d placeholder="with a list"><datalist id=d><option>a</datalist></p>
+<p><input type=search class=box placeholder="Search" style="display: flex"> <input type=number class=box value=3></p>
+<p><textarea placeholder="A hint that is long enough to need two lines"></textarea> <textarea>Text</textarea> <textarea style="width: 300px; height: 80px; padding: 8px 12px; font: 14px/20px Arial" placeholder="Write a comment…"></textarea></p>
+<p><input style="field-sizing: content" placeholder="as wide as this"> <textarea style="field-sizing: content" placeholder="as wide as this"></textarea> <input style="field-sizing: content; padding: 0" class=large placeholder="tall"></p>

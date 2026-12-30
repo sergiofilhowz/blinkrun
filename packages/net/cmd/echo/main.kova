@@ -1,0 +1,20 @@
+// `echo [port]`: the server of `net::serve::echo`, on 127.0.0.1; port 0 takes a free one. Prints
+// the port.
+
+import net::serve
+import std
+import std::net
+import std::stdout
+
+fn main(args: []String, io: std::Io) !std::IoError {
+    let port: String
+    if args.len() > 1 {
+        port = args[1].clone()
+    } else {
+        port = "0"
+    }
+    var listener: net::Listener = try net::Listener.open("127.0.0.1:${port}", io)
+    try stdout::print("${listener.port()}\n", io)
+    let stop = std::Stop.on([std::Signal.Interrupt, std::Signal.Terminate], io)
+    serve::echo(mut listener, stop, io)
+}

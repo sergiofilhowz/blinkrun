@@ -1,0 +1,867 @@
+import css
+import gfx
+import jsvm
+import layout
+import net::chromium
+import net::url
+import std
+import std::mem
+import text::utf16
+
+// The faces of a page: those of its `@font-face` rules and those a script made with
+// `new FontFace()`, and their files. A file is asked for when text needs a face, or when a script
+// says so.
+
+pub enum FontStatus implements std::Equality {
+    Unloaded,
+    Loading,
+    Loaded,
+    Error,
+}
+
+pub struct FontFaceState {
+    // As `family` reads; `name` is what it means.
+    pub family: String,
+    pub name: String,
+    // By `FACE_*`.
+    pub values: List<String>,
+    pub ranges: List<u32>,
+    pub status: FontStatus = FontStatus.Unloaded,
+    // The rule it comes from, 0 for one of a script.
+    pub rule: u32 = 0,
+    pub rule_text: String = "",
+    // It is in `document.fonts`.
+    pub member: bool = false,
+    pub sources: List<FontSource>,
+    // The source that is tried.
+    pub at: usize = 0,
+    // What the sources' addresses are relative to; empty for the page's own base.
+    pub base: String = "",
+    // The file it waits for or uses, `PageFonts.files`.
+    pub file: u32 = 0,
+    // In the font system; 0 when there is none, as in tests.
+    pub face: u32 = 0,
+    // `loaded`, `undefined` until a script asks.
+    pub promise: jsvm::Value = jsvm::UNDEFINED,
+    // Why it failed, as the name and the message of a `DOMException`, and that exception once it is
+    // made.
+    pub failure: ?[2]String = null,
+    pub cause: jsvm::Value = jsvm::UNDEFINED,
+    // Tasks that have to tell of it.
+    busy: u32 = 0,
+}
+
+// A font file the page asked for. The next face with its address has it at once.
+pub struct FontFile {
+    pub address: String,
+    pub request: u32 = 0,
+    pub bytes: List<u8> = List<u8>.new(),
+    pub status: FontStatus = FontStatus.Loading,
+    pub face: u32 = 0,
+    // Faces that wait for it.
+    pub waiting: List<u32> = List<u32>.new(),
+}
+
+pub struct PageFonts {
+    // The scope of the page's faces in the font system; 0 while it has none.
+    pub scope: u32 = 0,
+    pub faces: Slab<FontFaceState>,
+    // In the order of `document.fonts`: those of rules before those of scripts.
+    pub members: List<u32>,
+    pub files: Slab<FontFile>,
+    pub known: Map<String, u32>,
+    // What the rules were read for.
+    sheets_seen: u64 = 0,
+    media_seen: css::Environment,
+    // What `document.fonts` tells: the faces it waits for, and those that came or failed since the
+    // last event.
+    loading: List<u32>,
+    loaded: List<u32>,
+    failed: List<u32>,
+    // Between `loading` and `loadingdone`.
+    is_loading: bool = false,
+    // `loading` is still to be told.
+    tells_loading: bool = false,
+    posted: bool = false,
+    // `document.fonts.ready`
+    ready: jsvm::Value = jsvm::UNDEFINED,
+    is_ready: bool = false,
+    // Calls of `document.fonts.load()` that wait.
+    calls: List<FontCall>,
+    // The object `document.fonts`.
+    set: Slab<bool>,
+}
+
+struct FontCall {
+    promise: jsvm::Value,
+    faces: List<u32>,
+}
+
+pub fn PageFonts.new() PageFonts {
+    return PageFonts{
+        faces: Slab<FontFaceState>.new(),
+        members: List<u32>.new(),
+        files: Slab<FontFile>.new(),
+        known: Map<String, u32>.new(),
+        media_seen: css::Environment.desktop(0.0, 0.0, 1.0),
+        loading: List<u32>.new(),
+        loaded: List<u32>.new(),
+        failed: List<u32>.new(),
+        calls: List<FontCall>.new(),
+        set: Slab<bool>.new(),
+        ..
+    }
+}
+
+// Whether there is a face that nothing asked for yet.
+fn (f: PageFonts).has_unloaded() bool {
+    for h in f.members {
+        if f.faces.at(h).status == FontStatus.Unloaded {
+            return true
+        }
+    }
+    return false
+}
+
+fn (f: PageFonts).mark(marker: mut jsvm::Marker) {
+    for h in f.members {
+        marker->mark(f.faces.object(h))
+    }
+    marker->mark(f.ready)
+    if f.set.last() != 0 {
+        marker->mark(f.set.object(FONT_SET))
+    }
+    for h in f.faces.handles() {
+        let it: FontFaceState = f.faces.at(h)
+        // A face that loads may still tell its promise.
+        let lives: bool = (
+            it.member
+            || it.busy > 0
+            || it.status == FontStatus.Loading
+            || marker.is_marked(f.faces.object(h))
+        )
+        if lives {
+            marker->mark(f.faces.object(h))
+            marker->mark(it.promise)
+            marker->mark(it.cause)
+        }
+    }
+    for call in f.calls {
+        marker->mark(call.promise)
+    }
+}
+
+// ---- loading --------------------------------------------------------------------------------------------------------
+
+// Starts to load a face, unless that happened already. The face of a file the page has is there at
+// once; scripts hear of it in tasks.
+pub fn (p: mut Page)->load_face(face: u32) {
+    let it: mut FontFaceState = mut p.graphics.fonts.faces->at(face)
+    if it.status != FontStatus.Unloaded {
+        return
+    }
+    it.status = FontStatus.Loading
+    if it.member {
+        p->face_starts(face)
+    }
+    p->try_sources(face)
+}
+
+// Tries the sources from the one at hand on, until one is there or has to be waited for.
+fn (p: mut Page)->try_sources(face: u32) {
+    for {
+        let it: FontFaceState = p.graphics.fonts.faces.at(face)
+        if it.at >= it.sources.len() {
+            p->face_failed(face, ["NetworkError", "A network error occurred."])
+            return
+        }
+        let source: FontSource = it.sources[it.at].clone()
+        if source.local {
+            let system: ?gfx::FontSystem = p.shared.machine.fonts
+            if system != null {
+                let found: ?u32 = system.local_face(source.place)
+                if found != null {
+                    p->face_came(face, found)
+                    return
+                }
+            }
+            p.graphics.fonts.faces->at(face).at += 1
+            continue
+        }
+        let base: String = it.base.clone()
+        let file: ?u32 = p->font_file(base, source.place)
+        if file == null || p.graphics.fonts.files.at(file).status == FontStatus.Error {
+            p.graphics.fonts.faces->at(face).at += 1
+            continue
+        }
+        p.graphics.fonts.faces->at(face).file = file
+        if p.graphics.fonts.files.at(file).status == FontStatus.Loaded {
+            p->face_came(face, p.graphics.fonts.files.at(file).face)
+            return
+        }
+        p.graphics.fonts.files->at(file).waiting->push(face)
+        return
+    }
+}
+
+// The file of an address, asked for when the page doesn't have it. Null for an address that is
+// none.
+fn (p: mut Page)->font_file(base: String, place: String) ?u32 {
+    let address: ?url::Url
+    if base == "" {
+        address = p.resolve(place)
+    } else {
+        let above: ?url::Url = url::Url.parse(base, null)
+        address = url::Url.parse(place, above)
+    }
+    if address == null {
+        return null
+    }
+    let name: String = address.without_fragment()
+    let known: ?u32 = p.graphics.fonts.known.get(name)
+    if known != null {
+        return known
+    }
+    let file: u32 = p.graphics.fonts.files->add(0, FontFile{ address: name.clone(), .. })
+    p.graphics.fonts.known->put(name.clone(), file)
+    let plain: chromium::Ask = p.ask_for(address, chromium::Destination.Font, chromium::Mode.Cors)
+    var ask: chromium::Ask = p.ask_as_sheet(own plain, base)
+    ask.credentials = chromium::Credentials.SameOrigin
+    let request: u32 = p->request(
+        own ask,
+        List<u8>.new(),
+        RequestFor{
+            owner: LoadOwner.Graphics,
+            token: TOKEN_FONT + file,
+            resource_type: "font",
+            initiator: "css",
+            holds_load: true,
+            ..
+        },
+    )
+    p.graphics.fonts.files->at(file).request = request
+    return file
+}
+
+fn (p: mut Page)->finish_font(event: IoEvent, file: u32) {
+    if !p.graphics.fonts.files.holds(file) {
+        return
+    }
+    let it: mut FontFile = mut p.graphics.fonts.files->at(file)
+    match event {
+        IoEvent.Head => {
+            if event.answer.status < 200 || event.answer.status >= 300 {
+                it.status = FontStatus.Error
+            }
+            return
+        }
+        IoEvent.Body => {
+            it.bytes->append(event.bytes.clone())
+            return
+        }
+        IoEvent.Failed => it.status = FontStatus.Error
+        IoEvent.End => {}
+        _ => return
+    }
+    let bytes: List<u8> = mem::replace(mut it.bytes, List<u8>.new())
+    let waiting: List<u32> = mem::replace(mut it.waiting, List<u32>.new())
+    it.request = 0
+    if it.status != FontStatus.Error {
+        let face: ?u32 = p.shared.machine->face_in(bytes)
+        if face == null {
+            p.graphics.fonts.files->at(file).status = FontStatus.Error
+        } else {
+            let done: mut FontFile = mut p.graphics.fonts.files->at(file)
+            done.status = FontStatus.Loaded
+            done.face = face
+        }
+    }
+    let face: u32 = p.graphics.fonts.files.at(file).face
+    let is_there: bool = p.graphics.fonts.files.at(file).status == FontStatus.Loaded
+    for one in waiting {
+        if !p.graphics.fonts.faces.holds(one) || p.graphics.fonts.faces.at(one).file != file {
+            continue
+        }
+        if is_there {
+            p->face_came(one, face)
+        } else {
+            p.graphics.fonts.faces->at(one).at += 1
+            p->try_sources(one)
+        }
+    }
+}
+
+// The face of a file; 0 for a font when there is no font system to hold it.
+fn (m: mut Machine)->face_in(bytes: List<u8>) ?u32 {
+    if m.fonts == null {
+        if is_font(bytes) {
+            return 0
+        }
+        return null
+    }
+    return m->face_of(bytes)
+}
+
+fn is_font(bytes: []u8) bool {
+    if bytes.len() < 12 {
+        return false
+    }
+    let kind: u32 = (
+        (u32(bytes[0]) << 24) | (u32(bytes[1]) << 16) | (u32(bytes[2]) << 8) | u32(bytes[3])
+    )
+    match kind {
+        0x0001_0000, 0x4F54_544F, 0x7474_6366, 0x774F_4646, 0x774F_4632, 0x7472_7565 => return true
+        _ => return false
+    }
+}
+
+fn (p: mut Page)->face_came(face: u32, number: u32) {
+    let it: mut FontFaceState = mut p.graphics.fonts.faces->at(face)
+    it.status = FontStatus.Loaded
+    it.face = number
+    if it.member {
+        p->declare_faces()
+        p->fonts_did_change()
+    }
+    p->tell_face_soon(face)
+}
+
+// `failure` is the name and the message of the exception.
+fn (p: mut Page)->face_failed(face: u32, failure: [2]String) {
+    let it: mut FontFaceState = mut p.graphics.fonts.faces->at(face)
+    it.status = FontStatus.Error
+    it.failure = failure.clone()
+    if it.member {
+        p->declare_faces()
+    }
+    p->tell_face_soon(face)
+}
+
+// As Blink does, a task settles the promise of the face, and one after it tells the set.
+fn (p: mut Page)->tell_face_soon(face: u32) {
+    p.graphics.fonts.faces->at(face).busy += 2
+    p->post(STEP_FACE_PROMISE, face, 0, jsvm::UNDEFINED)
+    p->post(STEP_FACE_ENDS, face, 0, jsvm::UNDEFINED)
+}
+
+// The task `STEP_FACE_PROMISE`.
+fn (p: mut Page)->tell_face(vm: mut jsvm::Vm, face: u32) {
+    p.graphics.fonts.faces->at(face).busy -= 1
+    let promise: jsvm::Value = p.graphics.fonts.faces.at(face).promise
+    // One that was asked for since then was told at once.
+    if !promise.is_object() || vm.promise_state(promise) != jsvm::PromiseState.Pending {
+        return
+    }
+    if p.graphics.fonts.faces.at(face).status == FontStatus.Error {
+        let reason: jsvm::Value = p->face_error(mut vm, face)
+        p->reject_with(mut vm, promise, reason)
+        return
+    }
+    let value: jsvm::Value = p->wrap_font_face(mut vm, face)
+    p->settle_with(mut vm, promise, value)
+}
+
+// The task `STEP_FACE_ENDS`.
+fn (p: mut Page)->end_face(vm: mut jsvm::Vm, face: u32) {
+    p.graphics.fonts.faces->at(face).busy -= 1
+    p->face_ends(face, p.graphics.fonts.faces.at(face).status == FontStatus.Error)
+    p->tell_calls(mut vm, face)
+    p->forget_face(face)
+}
+
+// Why a face failed: the same object for all who ask.
+fn (p: mut Page)->face_error(vm: mut jsvm::Vm, face: u32) jsvm::Value {
+    let it: FontFaceState = p.graphics.fonts.faces.at(face)
+    let failure: ?[2]String = it.failure.clone()
+    if it.cause.is_undefined() && failure != null {
+        let made: jsvm::Value = p->dom_exception(mut vm, failure[0], failure[1])
+        p.graphics.fonts.faces->at(face).cause = made
+        return made
+    }
+    return it.cause
+}
+
+fn (p: mut Page)->settle_with(vm: mut jsvm::Vm, promise: jsvm::Value, value: jsvm::Value) {
+    let done: !jsvm::Thrown = vm->resolve(mut p, promise, value)
+    if done.error != null {
+        p->report_thrown(mut vm, done.error)
+    }
+}
+
+fn (p: mut Page)->reject_with(vm: mut jsvm::Vm, promise: jsvm::Value, reason: jsvm::Value) {
+    let done: !jsvm::Thrown = vm->reject(mut p, promise, reason)
+    if done.error != null {
+        p->report_thrown(mut vm, done.error)
+    }
+}
+
+// ---- events, as Blink's `FontFaceSet` tells them ------------------------------------------------------------------------------------
+
+fn (p: mut Page)->face_starts(face: u32) {
+    let f: mut PageFonts = mut p.graphics.fonts
+    if !f.is_loading {
+        f.is_loading = true
+        f.tells_loading = true
+        if f.is_ready {
+            f.is_ready = false
+            f.ready = jsvm::UNDEFINED
+        }
+    }
+    f.loading->push(face)
+    p->tell_fonts_soon()
+}
+
+fn (p: mut Page)->face_ends(face: u32, failed: bool) {
+    let f: mut PageFonts = mut p.graphics.fonts
+    let at: ?usize = f.loading.index_of(face)
+    if at == null {
+        return
+    }
+    f.loading->remove_at(at)
+    if failed {
+        f.failed->push(face)
+    } else {
+        f.loaded->push(face)
+    }
+    p->tell_fonts_soon()
+}
+
+fn (p: mut Page)->tell_fonts_soon() {
+    if !p.graphics.fonts.posted {
+        p.graphics.fonts.posted = true
+        p->post(STEP_FONTS, 0, 0, jsvm::UNDEFINED)
+    }
+}
+
+// The task of `tell_fonts_soon`.
+fn (p: mut Page)->tell_fonts(vm: mut jsvm::Vm) {
+    p.graphics.fonts.posted = false
+    if p.graphics.fonts.tells_loading {
+        p.graphics.fonts.tells_loading = false
+        p->fire_fonts(mut vm, "loading", [])
+    }
+    if p.graphics.fonts.loading.len() > 0 {
+        return
+    }
+    let has_ended: bool = p.graphics.fonts.is_loading
+    if has_ended {
+        let f: mut PageFonts = mut p.graphics.fonts
+        let loaded: List<u32> = mem::replace(mut f.loaded, List<u32>.new())
+        let failed: List<u32> = mem::replace(mut f.failed, List<u32>.new())
+        f.is_loading = false
+        p->fire_fonts(mut vm, "loadingdone", loaded)
+        if failed.len() > 0 {
+            p->fire_fonts(mut vm, "loadingerror", failed)
+        }
+    }
+    if p.graphics.fonts.is_loading || p.graphics.fonts.is_ready {
+        return
+    }
+    if !has_ended && !p.fonts_may_be_ready() {
+        return
+    }
+    if !p.is_worker() && !p.is_dark() {
+        // Only a layout says which faces the text needs; Blink too settles `ready` after one.
+        p->ensure_layout()
+    }
+    if !p.graphics.fonts.is_loading {
+        p->settle_ready(mut vm)
+    }
+}
+
+fn (p: mut Page)->settle_ready(vm: mut jsvm::Vm) {
+    p.graphics.fonts.is_ready = true
+    if !p.graphics.fonts.ready.is_object() {
+        // Who asks from here on gets one that is fulfilled.
+        return
+    }
+    let set: jsvm::Value = p->font_set(mut vm)
+    let ready: jsvm::Value = p.graphics.fonts.ready
+    p->settle_with(mut vm, ready, set)
+}
+
+// Whether the page is ready though it loaded no font: once `load` was. Before that, and in workers,
+// `ready` is only fulfilled when fonts came.
+fn (p: Page).fonts_may_be_ready() bool {
+    return !p.is_worker() && p.has_loaded()
+}
+
+// `load` was: `ready` may be due.
+pub fn (p: mut Page)->fonts_may_go_on() {
+    if p.graphics.fonts.ready.is_object() && !p.graphics.fonts.is_ready {
+        p->tell_fonts_soon()
+    }
+}
+
+fn (p: mut Page)->fire_fonts(vm: mut jsvm::Vm, kind: String, faces: []u32) {
+    let list: jsvm::Value = p->face_list(mut vm, faces)
+    let event: u32 = p.dom_events->add(
+        CLASS_FONT_FACE_SET_LOAD_EVENT,
+        EventState{ kind: p.dom.atoms->intern(kind), trusted: true, value: list, .. },
+    )
+    p->dispatch(mut vm, event, FONT_SET_TARGET)
+}
+
+// ---- calls of `load()` ------------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->tell_calls(vm: mut jsvm::Vm, face: u32) {
+    if p.graphics.fonts.calls.len() == 0 {
+        return
+    }
+    let calls: List<FontCall> = mem::replace(mut p.graphics.fonts.calls, List<FontCall>.new())
+    for call in calls {
+        if !call.faces.contains(face) || !p->settle_call(mut vm, call) {
+            p.graphics.fonts.calls->push(call.clone())
+        }
+    }
+}
+
+// Tells the promise of a call when all faces are there or one failed.
+fn (p: mut Page)->settle_call(vm: mut jsvm::Vm, call: FontCall) bool {
+    var all = true
+    for face in call.faces {
+        let it: FontFaceState = p.graphics.fonts.faces.at(face)
+        if it.status == FontStatus.Error {
+            let reason: jsvm::Value = p->face_error(mut vm, face)
+            p->reject_with(mut vm, call.promise, reason)
+            return true
+        }
+        all = all && it.status == FontStatus.Loaded
+    }
+    if !all {
+        return false
+    }
+    var values = List<jsvm::Value>.new()
+    for face in call.faces {
+        values->push(p->wrap_font_face(mut vm, face))
+    }
+    let list: jsvm::Value = vm->array(values)
+    p->settle_with(mut vm, call.promise, list)
+    return true
+}
+
+// ---- which faces text needs --------------------------------------------------------------------------------------------------------
+
+// The faces of a family that fit a style best and have any of the characters.
+fn (f: PageFonts).faces_for(
+    family: String,
+    weight: f32,
+    italic: bool,
+    stretch: f32,
+    text: String,
+) List<u32> {
+    let wanted: String = lower_ascii(family)
+    var best: f32 = f32.INF
+    var out = List<u32>.new()
+    for h in f.members {
+        let it: FontFaceState = f.faces.at(h)
+        if lower_ascii(it.name) != wanted {
+            continue
+        }
+        let far: f32 = face_style(it.values).distance(weight, italic, stretch)
+        if far < best {
+            best = far
+            out->clear()
+        }
+        if far == best && covers_any(it.ranges, text) {
+            out->push(h)
+        }
+    }
+    return out
+}
+
+fn covers_any(ranges: []u32, text: String) bool {
+    if ranges.len() == 0 {
+        return true
+    }
+    for c in utf16::code_points(text.bytes()) {
+        for i in 0..<(ranges.len() / 2) {
+            if c >= ranges[2 * i] && c <= ranges[2 * i + 1] {
+                return true
+            }
+        }
+    }
+    return false
+}
+
+// How far a declared face is from a style, by CSS's font matching: width counts most, then slope,
+// then weight. As `gfx::WebFace` counts it.
+fn (face: FaceStyle).distance(weight: f32, italic: bool, stretch: f32) f32 {
+    var d: f32 = 0.0
+    if stretch < face.stretch_from {
+        d += (face.stretch_from - stretch) * 1000000.0
+        if stretch <= 100.0 {
+            d += 200000000.0
+        }
+    } else if stretch > face.stretch_to {
+        d += (stretch - face.stretch_to) * 1000000.0
+        if stretch > 100.0 {
+            d += 200000000.0
+        }
+    }
+    if italic != face.italic {
+        d += 100000.0
+    }
+    if weight >= face.weight_from && weight <= face.weight_to {
+        return d
+    }
+    let below: bool = face.weight_to < weight
+    let gap: f32
+    if below {
+        gap = weight - face.weight_to
+    } else {
+        gap = face.weight_from - weight
+    }
+    if weight >= 400.0 && weight <= 500.0 {
+        if !below && face.weight_from <= 500.0 {
+            return d + gap
+        }
+        if below {
+            return d + 1000.0 + gap
+        }
+        return d + 2000.0 + gap
+    }
+    if (weight < 400.0) == below {
+        return d + gap
+    }
+    return d + 1000.0 + gap
+}
+
+// Text is to be measured or drawn by a canvas: loads the faces it needs. Those of a known file are
+// there at once.
+fn (p: mut Page)->use_faces(font: CanvasFont, text: String) {
+    if p.graphics.fonts.members.len() == 0 {
+        return
+    }
+    var needed = List<u32>.new()
+    for family in font.families {
+        needed->append(
+            p.graphics.fonts.faces_for(family, font.weight, font.italic, font.stretch, text),
+        )
+    }
+    for face in needed {
+        p->load_face(face)
+    }
+}
+
+// Loads the faces that the last layout had text for and didn't find. Whether one was there at once,
+// so that another layout has to follow.
+fn (p: mut Page)->load_wanted_faces() bool {
+    if p.graphics.fonts.scope == 0 {
+        return false
+    }
+    let system: mut ?gfx::FontSystem = mut p.shared.machine.fonts
+    if system == null {
+        return false
+    }
+    var came = false
+    for face in system->take_wanted() {
+        // Text of another page may have asked before.
+        if p.graphics.fonts.faces.holds(face) && p.graphics.fonts.faces.at(face).member {
+            p->load_face(face)
+            came = came || p.graphics.fonts.faces.at(face).status == FontStatus.Loaded
+        }
+    }
+    return came
+}
+
+// Tells the font system which faces the page has.
+fn (p: mut Page)->declare_faces() {
+    let system: mut ?gfx::FontSystem = mut p.shared.machine.fonts
+    if system == null {
+        return
+    }
+    let f: mut PageFonts = mut p.graphics.fonts
+    if f.scope == 0 {
+        f.scope = system->add_scope()
+    } else {
+        system->clear_scope(f.scope)
+    }
+    for h in f.members {
+        let it: FontFaceState = f.faces.at(h)
+        let face: u32
+        match it.status {
+            FontStatus.Loaded => face = it.face
+            FontStatus.Error => continue
+            _ => face = gfx::PENDING_FACE + h
+        }
+        let style: FaceStyle = face_style(it.values)
+        let adjusted: u32 = system->adjusted_face(face, face_adjustment(it.values))
+        system->declare(
+            f.scope,
+            gfx::WebFace{
+                family: it.name.clone(),
+                weight_from: style.weight_from,
+                weight_to: style.weight_to,
+                italic: style.italic,
+                stretch_from: style.stretch_from,
+                stretch_to: style.stretch_to,
+                ranges: it.ranges.clone(),
+                face: adjusted,
+            },
+        )
+    }
+}
+
+// Text may look different: layout and canvases measure again.
+fn (p: mut Page)->fonts_did_change() {
+    let measures: mut ?layout::Fonts = mut p.shared.machine.measures
+    if measures != null {
+        measures->changed()
+    }
+    p.styled.engine->fonts_changed()
+    p.view.boxes->fonts_changed()
+    p->boxes_changed()
+    p.frames.wanted = true
+}
+
+// The page ends: its scope may be another's.
+pub fn (p: mut Page)->release_fonts() {
+    let system: mut ?gfx::FontSystem = mut p.shared.machine.fonts
+    if system != null && p.graphics.fonts.scope != 0 {
+        system->remove_scope(p.graphics.fonts.scope)
+    }
+    p.graphics.fonts.scope = 0
+}
+
+// ---- faces of rules -----------------------------------------------------------------------------------------------------------------
+
+pub struct FontRule {
+    // The rule's number and its text: a face stays the same object as long as both stay.
+    pub rule: u32,
+    pub text: String,
+    // The address of its sheet.
+    pub base: String,
+}
+
+// After an update of the styles: reads the `@font-face` rules when sheets or media changed.
+fn (p: mut Page)->fonts_follow_styles() {
+    let sheets: u64 = p.styled.engine.sheets.version
+    if (
+        sheets == p.graphics.fonts.sheets_seen
+        && p.styled.engine.environment == p.graphics.fonts.media_seen
+    ) {
+        return
+    }
+    p.graphics.fonts.sheets_seen = sheets
+    p.graphics.fonts.media_seen = p.styled.engine.environment
+    var rules = List<FontRule>.new()
+    for it in p.styled.engine->font_faces() {
+        rules->push(
+            FontRule{
+                rule: it.rule,
+                text: p.styled.engine->rule_text(p.dom.atoms, it.rule),
+                base: it.base.clone(),
+            },
+        )
+    }
+    p->set_font_rules(rules)
+}
+
+// The `@font-face` rules that hold now, in the order of the cascade.
+pub fn (p: mut Page)->set_font_rules(rules: []FontRule) {
+    let before: List<u32> = p.graphics.fonts.members.clone()
+    var now = List<u32>.new()
+    for one in rules {
+        var face: u32 = 0
+        for h in before {
+            let it: FontFaceState = p.graphics.fonts.faces.at(h)
+            if it.rule == one.rule && it.rule_text == one.text {
+                face = h
+            }
+        }
+        if face == 0 {
+            face = p->face_of_rule(one)
+        }
+        if face != 0 {
+            now->push(face)
+        }
+    }
+    var gone = List<u32>.new()
+    for h in before {
+        if p.graphics.fonts.faces.at(h).rule == 0 {
+            now->push(h)
+        } else if !now.contains(h) {
+            gone->push(h)
+        }
+    }
+    if now == before {
+        return
+    }
+    p.graphics.fonts.members = own now
+    for h in gone {
+        p->face_leaves(h)
+    }
+    p.far_pictures.has_faces = p.graphics.fonts.has_unloaded()
+    p->declare_faces()
+    p->fonts_did_change()
+}
+
+// 0 for a rule that declares nothing.
+fn (p: mut Page)->face_of_rule(rule: FontRule) u32 {
+    let from: usize = rule.text.index_of("{") ?? 0
+    let to: usize = rule.text.last_index_of("}") ?? rule.text.len()
+    let said: Map<String, String> = read_font_rule(rule.text[from..<to].trim_prefix("{"))
+    let family: ?String = read_font_family(said.get("font-family") ?? "")
+    let sources: ?List<FontSource> = read_font_sources(said.get("src") ?? "")
+    if family == null || sources == null {
+        return 0
+    }
+    var values = List<String>.new()
+    for i, name in DESCRIPTOR_NAMES {
+        let text: ?String = said.get(name)
+        let value: ?String
+        if text != null {
+            value = p->value_reader()->read_descriptor(i, text)
+        } else {
+            value = null
+        }
+        values->push(own value ?? DESCRIPTOR_DEFAULTS[i].clone())
+    }
+    let ranges: List<u32> = ranges_of(values)
+    return p.graphics.fonts.faces->add(
+        CLASS_FONT_FACE,
+        FontFaceState{
+            family: family.clone(),
+            name: family.clone(),
+            values: own values,
+            ranges: own ranges,
+            rule: rule.rule,
+            rule_text: rule.text.clone(),
+            member: true,
+            sources: own sources,
+            base: rule.base.clone(),
+            ..
+        },
+    )
+}
+
+// The characters a face has; empty for all.
+fn ranges_of(values: []String) List<u32> {
+    let text: String = values[FACE_UNICODE_RANGE]
+    if text == DESCRIPTOR_DEFAULTS[FACE_UNICODE_RANGE] {
+        return List<u32>.new()
+    }
+    return read_unicode_ranges(text) ?? List<u32>.new()
+}
+
+// A face isn't in `document.fonts` any more.
+fn (p: mut Page)->face_leaves(face: u32) {
+    p.graphics.fonts.faces->at(face).member = false
+    let f: mut PageFonts = mut p.graphics.fonts
+    let at: ?usize = f.loading.index_of(face)
+    if at != null {
+        f.loading->remove_at(at)
+        p->tell_fonts_soon()
+    }
+    p->forget_face(face)
+}
+
+// A face that no script saw and nobody needs goes.
+fn (p: mut Page)->forget_face(face: u32) {
+    let it: FontFaceState = p.graphics.fonts.faces.at(face)
+    let idle: bool = it.busy == 0 && it.status != FontStatus.Loading
+    if idle && !it.member && !p.graphics.fonts.faces.seen(face) {
+        p.graphics.fonts.faces->remove(face)
+    }
+}

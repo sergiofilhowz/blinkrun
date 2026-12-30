@@ -1,0 +1,793 @@
+// Where each box is painted: its corner, and the transform, clip and effect it and its contents are
+// under. One walk in tree order finds them, before painting jumps through the tree in painting
+// order (Blink's `PaintPropertyTreeBuilder`).
+
+import css
+import gfx::raster
+import layout
+import std::math
+
+// Offsets are in 1/64 px from the origin of the transform.
+struct Place {
+    x: i32,
+    y: i32,
+    transform: u32,
+    clip: u32,
+    effect: u32,
+    // For what is in the box: scrolled, clipped to the box, seen through its perspective.
+    inner_x: i32,
+    inner_y: i32,
+    inner_transform: u32,
+    inner_clip: u32,
+    // For a box that goes over the end of its column: the piece in `limits`, and the clip without
+    // the cut.
+    cut: u32,
+    uncut: u32,
+}
+
+const NO_PLACE: Place = Place{
+    x: 0,
+    y: 0,
+    transform: 0,
+    clip: 0,
+    effect: 0,
+    inner_x: 0,
+    inner_y: 0,
+    inner_transform: 0,
+    inner_clip: 0,
+    cut: 0,
+    uncut: 0,
+}
+
+// A box that its stacking context paints, not its parent: `z` orders them, then the tree.
+struct Stacked {
+    context: layout::BoxId,
+    box: layout::BoxId,
+    z: i32,
+    // The box with columns that shows it in pieces, or 0.
+    columns: layout::BoxId,
+}
+
+struct Spot {
+    transform: u32,
+    clip: u32,
+    // The nearest box with columns around it, or 0, and the piece of it that is placed, in
+    // `limits`.
+    columns: layout::BoxId,
+    piece: u32,
+}
+
+// What a box finds when the walk comes to it, by how it is positioned.
+struct Around {
+    flow: Spot,
+    absolute: Spot,
+    fixed: Spot,
+    effect: u32,
+    context: layout::BoxId,
+}
+
+const TOP_LAYER_Z: i32 = 2_147_483_647
+
+fn px(v: i32) f32 {
+    return f32(v) / 64.0
+}
+
+// A rect of whole px, as `ToPixelSnappedRect` rounds its sides.
+fn snapped(x: i32, y: i32, w: i32, h: i32) raster::Rect {
+    let left: i32 = layout::round_px(x)
+    let top: i32 = layout::round_px(y)
+    return raster::Rect{
+        left: f32(left),
+        top: f32(top),
+        right: f32(left + layout::snap_size(w, x)),
+        bottom: f32(top + layout::snap_size(h, y)),
+    }
+}
+
+fn exact(x: i32, y: i32, w: i32, h: i32) raster::Rect {
+    return raster::Rect{ left: px(x), top: px(y), right: px(x + w), bottom: px(y + h) }
+}
+
+fn (r: mut Recorder)->find_places(page: Page, source: layout::StyleSource) {
+    let l: layout::Layout = page.layout
+    r.places->clear()
+    r.places->reserve(l.tree.boxes.len())
+    for _ in 0..<l.tree.boxes.len() {
+        r.places->push(NO_PLACE)
+    }
+    let root: layout::BoxId = l.tree.root
+    if root == 0 {
+        return
+    }
+    r->find_isolated(page, source)
+    let still = Spot{ transform: 0, clip: 0, columns: 0, piece: 0 }
+    let start = Around{ flow: still, absolute: still, fixed: still, effect: 0, context: root }
+    var child: layout::BoxId = l.tree.first(root)
+    let first: layout::BoxId = child
+    let by: layout::Offset = r.root_scroll
+    r.places[usize(root)].inner_x = -by.x
+    r.places[usize(root)].inner_y = -by.y
+    for child != 0 {
+        let from: usize = r.stacked.len()
+        r->place(page, source, child, start)
+        if child != first {
+            // The top layer lies above all, in its own order.
+            for at in from..<r.stacked.len() {
+                if r.stacked[at].context == root {
+                    r.stacked[at].z = TOP_LAYER_Z
+                }
+            }
+        }
+        child = l.tree.next(child)
+    }
+    r.stacked->sort_by(fn(a: Stacked, b: Stacked) bool {
+        if a.context != b.context {
+            return a.context < b.context
+        }
+        return a.z < b.z
+    })
+    r.stacked_at->clear()
+    for i, s in r.stacked {
+        if i == 0 || r.stacked[i - 1].context != s.context {
+            r.stacked_at->put(s.context, u32(i))
+        }
+    }
+}
+
+fn is_geometric(kind: layout::BoxKind) bool {
+    match kind {
+        layout::BoxKind.Text, layout::BoxKind.Inline, layout::BoxKind.Break => return false
+        layout::BoxKind.WordBreak, layout::BoxKind.Free => return false
+        _ => return true
+    }
+}
+
+fn (r: mut Recorder)->place(
+    page: Page,
+    source: layout::StyleSource,
+    b: layout::BoxId,
+    around: Around,
+) {
+    let tree: layout::Tree = page.layout.tree
+    let before: u32 = r.seams.layers
+    r->place_one(page, source, b, around)
+    let kind: layout::BoxKind = tree.kind(b)
+    if r.places_again || kind == layout::BoxKind.Text || kind == layout::BoxKind.Break {
+        return
+    }
+    if paints_own_style(tree, b) && has_layer(tree, b, is_geometric(kind)) {
+        if r.seams.layers - before >= 2 {
+            r.seams.crowded->add(b)
+        }
+        r.seams.layers += 1
+    }
+}
+
+fn (r: mut Recorder)->place_one(
+    page: Page,
+    source: layout::StyleSource,
+    b: layout::BoxId,
+    around: Around,
+) {
+    let l: layout::Layout = page.layout
+    let kind: layout::BoxKind = l.tree.kind(b)
+    if kind == layout::BoxKind.Text || kind == layout::BoxKind.Break {
+        return
+    }
+    let geometric: bool = is_geometric(kind)
+    if geometric && !l.work.is_laid_out(b) {
+        return
+    }
+    let s: layout::BoxStyle = l.tree.style(b)
+    let shows: bool = paints_own_style(l.tree, b)
+    var at: Place = NO_PLACE
+    var spot: Spot = around.flow
+    if geometric {
+        let g: layout::Geometry = l.work.geo[usize(b)]
+        var holder: Place = r.places[usize(g.container)]
+        if l.tree.has(g.container, layout::MULTICOL) && l.tree.is_out_of_flow(b) {
+            // Not in the strip, so it counts from the box itself.
+            let around_it: ?ColumnScenes = r.scenes_of.get(g.container)
+            if around_it != null {
+                holder = around_it.home
+            }
+        }
+        let offset: layout::Offset = l.place_of(b)
+        at.x = holder.inner_x + offset.x
+        at.y = holder.inner_y + offset.y
+        if shows && s.position == css::Position.Fixed {
+            spot = around.fixed
+            if g.container == l.tree.root {
+                at.x = offset.x
+                at.y = offset.y
+            }
+        } else if shows && s.position == css::Position.Absolute {
+            spot = around.absolute
+        }
+    } else {
+        // An inline box has no place of its own: its fragments are measured from the block of its
+        // lines.
+        let lines: layout::BoxId = l.tree.line_root(b)
+        let holder: Place = r.places[usize(lines)]
+        let shift: layout::Offset = l.inline_shift(b)
+        at.x = holder.inner_x + shift.x
+        at.y = holder.inner_y + shift.y
+    }
+    at.transform = spot.transform
+    if spot.piece == 0 {
+        at.clip = spot.clip
+    } else if geometric {
+        let g: layout::Geometry = l.work.geo[usize(b)]
+        let offset: layout::Offset = l.place_of(b)
+        if offset.x != g.x || offset.y != g.y {
+            // Columns cut a box where it would be, before `position: relative` moves it.
+            spot.piece = r->moved_piece(spot.piece, offset.x - g.x, offset.y - g.y)
+        }
+        at.clip = r->clip_in_piece(l, b, at, spot)
+        if at.clip != spot.clip && at.clip != r.nowhere {
+            at.cut = spot.piece
+            at.uncut = spot.clip
+        }
+    } else {
+        at.clip = r.places[usize(l.tree.line_root(b))].inner_clip
+    }
+    at.effect = around.effect
+    var next: Around = around
+    let given: ?Place = r.given
+    if given != null {
+        r.given = null
+        at = given
+    }
+    let uncut: u32 = at.clip
+    if shows && given == null {
+        let full: css::Style = source.style(s.id)
+        if geometric {
+            let travel: ?raster::Rect = travel_under(l, b, s)
+            let draws: bool = page.is_drawing(l.tree.boxes[usize(b)].node)
+            if (
+                draws
+                || travel != null
+                || has_transform_nodes(s, full)
+                || has_deep_steps(source.tables(), full)
+            ) {
+                r->place_transform(l, b, source.tables(), full, travel, draws, mut at)
+            }
+        }
+        next.effect = r->place_effects(page, source, b, full, around, mut at)
+        let stacks: bool = l.tree.stacks(b)
+        if (stacks || s.positioned) && !r.places_again && !l.tree.is_island(b) {
+            r.stacked->push(
+                Stacked{
+                    context: around.context,
+                    box: b,
+                    z: l.tree.z_of(b),
+                    columns: spot.columns,
+                },
+            )
+        }
+        if stacks {
+            next.context = b
+        }
+    }
+    at.inner_x = at.x
+    at.inner_y = at.y
+    at.inner_transform = at.transform
+    at.inner_clip = at.clip
+    if geometric {
+        r->place_inside(page, source, b, mut at)
+    }
+    r.places[usize(b)] = at
+    next.flow = Spot{
+        transform: at.inner_transform,
+        clip: at.inner_clip,
+        columns: spot.columns,
+        piece: 0,
+    }
+    if spot.piece != 0 && at.inner_transform == spot.transform {
+        next.flow.piece = spot.piece
+        if at.inner_clip == uncut {
+            // What is in a box may be in another piece than its corner.
+            next.flow.clip = spot.clip
+        }
+    }
+    if geometric && l.tree.holds_absolute(b) {
+        next.absolute = next.flow
+    } else if at.effect != around.effect || at.clip != uncut {
+        // `clip-path` cuts what is positioned elsewhere too.
+        next.absolute = r->cut_along(around.absolute, uncut, at)
+    }
+    if geometric && l.tree.holds_fixed(b) {
+        next.fixed = next.flow
+    } else if at.effect != around.effect || at.clip != uncut {
+        next.fixed = r->cut_along(around.fixed, uncut, at)
+    }
+    if !geometric && l.tree.holds_absolute(b) {
+        next.absolute = next.flow
+    }
+    if !geometric && l.tree.holds_fixed(b) {
+        next.fixed = next.flow
+    }
+    let flow: ?layout::ColumnFlow = l.work.column_flow(l.tree, b)
+    if geometric && flow != null {
+        let g: layout::Geometry = l.work.geo[usize(b)]
+        let pieces: List<layout::ColumnPiece> = flow.pieces(layout::Size{ w: g.w, h: g.h })
+        if pieces.len() > 0 {
+            r->place_columns(page, source, b, pieces, next)
+            return
+        }
+    }
+    let from: usize = r.stacked.len()
+    var child: layout::BoxId = l.tree.first(b)
+    for child != 0 {
+        r->place(page, source, child, next)
+        child = l.tree.next(child)
+    }
+    r->sort_stacked(page, b, from)
+}
+
+// The clip of `clip-path` for a descendant that escapes the other clips.
+fn (r: mut Recorder)->cut_along(escaped: Spot, before: u32, at: Place) Spot {
+    if at.clip == before {
+        return escaped
+    }
+    if escaped.clip == before {
+        return Spot{
+            transform: escaped.transform,
+            clip: at.clip,
+            columns: escaped.columns,
+            piece: 0,
+        }
+    }
+    var cut: ClipNode = r.list.clips[usize(at.clip)]
+    cut.parent = escaped.clip
+    r.list.clips->push(cut)
+    return Spot{
+        transform: escaped.transform,
+        clip: u32(r.list.clips.len() - 1),
+        columns: escaped.columns,
+        piece: 0,
+    }
+}
+
+// Parts made up by layout show nothing of the style they are given, unless a rule gave it to them.
+fn paints_own_style(t: layout::Tree, b: layout::BoxId) bool {
+    match t.part(b) {
+        layout::Part.Anonymous, layout::Part.BlockInInline => return false
+        layout::Part.DetailsContent, layout::Part.FieldsetContent => return false
+        layout::Part.InnerEditor, layout::Part.Track, layout::Part.Thumb, layout::Part.Bar => {
+            return t.is_styled_part(b)
+        }
+        layout::Part.ClearButton, layout::Part.SpinButton, layout::Part.Picker => {
+            return t.is_styled_part(b)
+        }
+        _ => return true
+    }
+}
+
+// The bits of `will-change` for `transform` and its like, for `position`, and for `top`, `left` and
+// theirs.
+const MOVES: u8 = 1 | 4 | 64
+
+fn has_transform_nodes(s: layout::BoxStyle, full: css::Style) bool {
+    return s.transform != 0 || (full.will_change & MOVES) != 0 || full.backface_hidden
+}
+
+// Whether the transform is written with functions that could leave the plane, even if they don't.
+fn has_deep_steps(t: css::StyleTables, s: css::Style) bool {
+    if s.preserve_3d {
+        return true
+    }
+    for id in [s.transform, s.translate, s.rotate, s.scale] {
+        for step in t.transforms[usize(id)].items {
+            match step {
+                css::TransformFunction.TranslateZ, css::TransformFunction.Translate3d => return true
+                css::TransformFunction.ScaleZ, css::TransformFunction.Scale3d => return true
+                css::TransformFunction.RotateX, css::TransformFunction.RotateY => return true
+                css::TransformFunction.Rotate3d, css::TransformFunction.Matrix3d => return true
+                _ => {}
+            }
+        }
+    }
+    return false
+}
+
+// How far the page's places seen from a box can still scroll by, for a box that stays where it is.
+// Null for one that moves with the page.
+fn travel_under(l: layout::Layout, b: layout::BoxId, s: layout::BoxStyle) ?raster::Rect {
+    var scroller: layout::BoxId = 0
+    if s.position == css::Position.Fixed {
+        if l.work.geo[usize(b)].container != l.tree.root {
+            return null
+        }
+        scroller = l.tree.root
+    } else if s.position == css::Position.Sticky {
+        scroller = l.work.geo[usize(b)].container
+        for scroller != 0 && scroller != l.tree.root && !l.tree.style(scroller).scroll_container {
+            scroller = l.work.geo[usize(scroller)].container
+        }
+    }
+    if scroller == 0 {
+        return null
+    }
+    let range: layout::ScrollRange = l.scroll_range(scroller)
+    if (
+        s.position == css::Position.Sticky
+        && range.min_x == range.max_x
+        && range.min_y == range.max_y
+    ) {
+        return null
+    }
+    let at: layout::Offset = l.scroll_of(scroller)
+    return raster::Rect{
+        left: px(at.x) - f32(range.min_x),
+        top: px(at.y) - f32(range.min_y),
+        right: f32(range.max_x) - px(at.x),
+        bottom: f32(range.max_y) - px(at.y),
+    }
+}
+
+// The box moves to a transform of its own. Its corner is rounded to whole px there; what is left of
+// it stays with the marks unless they are turned or stretched, or will be. An `svg` always has one,
+// so that its ground and its contents are in one chunk when no `viewBox` stretches them
+// (`NeedsPaintOffsetTranslation`).
+fn (r: mut Recorder)->place_transform(
+    l: layout::Layout,
+    b: layout::BoxId,
+    tables: css::StyleTables,
+    full: css::Style,
+    travel: ?raster::Rect,
+    draws: bool,
+    at: mut Place,
+) {
+    let given: ?layout::Matrix = l.own_transform(b)
+    let turn: layout::Matrix = given ?? layout::IDENTITY
+    // What stays while the page scrolls and is turned has two nodes: the layer's, and in it that of
+    // the turn.
+    let nested: bool = travel != null && turn != layout::IDENTITY
+    let stands_out: bool = (
+        (travel != null && !nested)
+        || (full.will_change & MOVES) != 0
+        || full.backface_hidden
+        || is_deep(turn)
+    )
+    let direct: bool = stands_out || has_deep_steps(tables, full)
+    if turn == layout::IDENTITY && !direct && !draws {
+        return
+    }
+    let holder: layout::BoxId = l.work.geo[usize(b)].container
+    let x: i32 = layout::round_px(at.x)
+    let y: i32 = layout::round_px(at.y)
+    var matrix: layout::Matrix = layout::Matrix.translate(f64(x), f64(y), 0.0)
+    var around: raster::Rect = NOWHERE
+    if nested {
+        r.list.transforms->push(
+            TransformNode{
+                parent: at.transform,
+                matrix: matrix,
+                flattens: !r.keeps_depth(l, holder),
+                hides_back: false,
+                direct: true,
+                trivial: false,
+                wavers: false,
+                scrolls: false,
+                contents: NOWHERE,
+                opaque: false,
+                travel: travel ?? NOWHERE,
+            },
+        )
+        at.transform = u32(r.list.transforms.len() - 1)
+        matrix = turn
+    } else {
+        matrix = matrix * turn
+        if travel != null {
+            around = travel
+        }
+    }
+    r.list.transforms->push(
+        TransformNode{
+            parent: at.transform,
+            matrix: matrix,
+            flattens: !r.keeps_depth(l, holder),
+            hides_back: full.backface_hidden,
+            direct: direct,
+            trivial: direct && !stands_out,
+            wavers: (full.will_change & 1) != 0,
+            scrolls: false,
+            contents: NOWHERE,
+            opaque: false,
+            travel: around,
+        },
+    )
+    at.transform = u32(r.list.transforms.len() - 1)
+    // What may be moved at any time is painted as if its corner were on a whole px.
+    if is_translation(turn) && (full.will_change & 1) == 0 {
+        at.x -= x * 64
+        at.y -= y * 64
+    } else {
+        at.x = 0
+        at.y = 0
+    }
+}
+
+fn (_: Recorder).keeps_depth(l: layout::Layout, b: layout::BoxId) bool {
+    if b == 0 {
+        return false
+    }
+    let index: u32 = l.tree.style(b).transform
+    return index != 0 && l.tree.transforms[usize(index)].preserve_3d
+}
+
+fn is_translation(m: layout::Matrix) bool {
+    var plain: layout::Matrix = m
+    plain.m[3] = 0.0
+    plain.m[7] = 0.0
+    plain.m[11] = 0.0
+    return plain == layout::IDENTITY
+}
+
+// Whether the matrix leaves the plane.
+fn is_deep(m: layout::Matrix) bool {
+    return (
+        m.m[2] != 0.0
+        || m.m[6] != 0.0
+        || m.m[8] != 0.0
+        || m.m[9] != 0.0
+        || m.m[10] != 1.0
+        || m.m[11] != 0.0
+        || m.m[12] != 0.0
+        || m.m[13] != 0.0
+        || m.m[14] != 0.0
+    )
+}
+
+// What the contents of a box are under besides the box itself.
+fn (r: mut Recorder)->place_inside(
+    page: Page,
+    source: layout::StyleSource,
+    b: layout::BoxId,
+    at: mut Place,
+) {
+    let l: layout::Layout = page.layout
+    let s: layout::BoxStyle = l.tree.style(b)
+    let shows: bool = paints_own_style(l.tree, b)
+    // A fieldset leaves it to the box of its contents to clip and to scroll.
+    if !shows && l.tree.part(b) != layout::Part.FieldsetContent {
+        // What a field or a `select` shows is cut at its editor, which scrolls for it.
+        if l.tree.part(b) == layout::Part.InnerEditor && s.scroll_container {
+            let box: layout::Rect = l.work.padding_box(l.tree, b)
+            let area: raster::Rect = snapped(at.x + box.x, at.y + box.y, box.w, box.h)
+            at.inner_clip = r->clip_rect(at.inner_clip, at.transform, area)
+            let by: layout::Offset = l.scroll_of(b)
+            at.inner_x -= layout::round_px(by.x) * 64
+            at.inner_y -= layout::round_px(by.y) * 64
+        }
+        return
+    }
+    let full: css::Style = source.style(s.id)
+    if page.shows_picture(b) {
+        if has_radius(full) || page.is_always_cut(b) {
+            let g: layout::Geometry = l.work.geo[usize(b)]
+            let round: raster::RoundRect = moved_round(
+                source.tables(),
+                full,
+                layout::Rect{ x: at.x, y: at.y, w: g.w, h: g.h },
+                sum_of(g.border, g.padding),
+                ALL_SIDES,
+            )
+            at.inner_clip = r->clip_round(at.inner_clip, at.transform, round)
+        }
+        return
+    }
+    if shows && page.is_menu(l.tree.boxes[usize(b)].node) {
+        // `LayoutBox::HasControlClip`: its text ends where its contents do, before the arrow.
+        let g: layout::Geometry = l.work.geo[usize(b)]
+        let by: [4]i32 = sum_of(g.border, g.padding)
+        let area: raster::Rect = snapped(
+            at.x + by[LEFT],
+            at.y + by[TOP],
+            g.w - by[LEFT] - by[RIGHT],
+            g.h - by[TOP] - by[BOTTOM],
+        )
+        at.inner_clip = r->clip_rect(at.inner_clip, at.transform, area)
+    }
+    // Rows and their groups never clip (`AllowsNonVisibleOverflow`).
+    let kind: layout::BoxKind = l.tree.kind(b)
+    let cuts: bool = kind != layout::BoxKind.TableRow && kind != layout::BoxKind.TableSection
+    let clips_x: bool = cuts && s.overflow_x != css::Overflow.Visible
+    let clips_y: bool = cuts && s.overflow_y != css::Overflow.Visible
+    let contained: bool = shows && (full.contain & CONTAIN_PAINT) != 0
+    if (clips_x || clips_y || contained) && !page.passes_overflow(b) {
+        let g: layout::Geometry = l.work.geo[usize(b)]
+        // Where one axis alone clips, there are neither round corners nor a margin.
+        let both: bool = (clips_x && clips_y) || contained
+        let reach: i32
+        if both && !s.scroll_container && (s.overflow_x == css::Overflow.Clip || contained) {
+            reach = s.overflow_clip_margin
+        } else {
+            reach = 0
+        }
+        // How far the box that is reached out from lies in the one with the padding:
+        // `StyleOverflowClipMargin::ReferenceBox`.
+        var room: [4]i32 = [0, 0, 0, 0]
+        if both && !s.scroll_container {
+            match full.overflow_clip_box {
+                css::BoxArea.BorderBox => {
+                    for i in 0..<4 {
+                        room[i] = -g.border[i]
+                    }
+                }
+                css::BoxArea.ContentBox => room = g.padding
+                _ => {}
+            }
+        }
+        if shows && both && has_radius(full) {
+            // Moved twice: to the inner edge of the border, and then to where the clip is
+            // (`AdjustRoundedClipForOverflowClipMargin`).
+            let inner: raster::RoundRect = inner_round(
+                source.tables(),
+                full,
+                layout::Rect{ x: at.x, y: at.y, w: g.w, h: g.h },
+                ALL_SIDES,
+            )
+            var out_by: [4]f32 = [0.0, 0.0, 0.0, 0.0]
+            for i in 0..<4 {
+                out_by[i] = px(reach - room[i])
+            }
+            let round: raster::RoundRect = grown_sides(inner, out_by)
+            at.inner_clip = r->clip_round(at.inner_clip, at.transform, round)
+        }
+        let box: layout::Rect = l.work.padding_box(l.tree, b)
+        var area: raster::Rect = snapped(
+            at.x + box.x - reach + room[LEFT],
+            at.y + box.y - reach + room[TOP],
+            box.w + 2 * reach - room[LEFT] - room[RIGHT],
+            box.h + 2 * reach - room[TOP] - room[BOTTOM],
+        )
+        let table: ?layout::TableState = l.work.table_of_box(b)
+        if table != null {
+            // `LayoutTable::OverflowClipRect`: with collapsed borders and with captions it is the
+            // whole box.
+            let whole: raster::Rect = snapped(at.x, at.y, g.w, g.h)
+            if s.border_collapse || has_caption(l, b) {
+                area = whole
+            }
+        }
+        if !clips_x && !contained {
+            area.left = EVERYWHERE.left
+            area.right = EVERYWHERE.right
+        }
+        if !clips_y && !contained {
+            area.top = EVERYWHERE.top
+            area.bottom = EVERYWHERE.bottom
+        }
+        at.inner_clip = r->clip_rect(at.inner_clip, at.transform, area)
+    }
+    if s.transform != 0 && l.tree.transforms[usize(s.transform)].perspective >= 0.0 {
+        r->place_perspective(l, b, mut at)
+    }
+    if s.scroll_container {
+        let by: layout::Offset = l.scroll_of(b)
+        at.inner_x -= layout::round_px(by.x) * 64
+        at.inner_y -= layout::round_px(by.y) * 64
+        let range: layout::ScrollRange = l.scroll_range(b)
+        if (
+            (clips_x || clips_y)
+            // The viewport has the scrolling of a drawing that is the document.
+            && l.tree.kind(b) != layout::BoxKind.Replaced
+            && (
+                (takes_scrolling(s.overflow_x) && range.min_x != range.max_x)
+                || (takes_scrolling(s.overflow_y) && range.min_y != range.max_y)
+            )
+        ) {
+            // Whether it is a layer depends on what is in it.
+            r.list.transforms->push(
+                TransformNode{
+                    parent: at.inner_transform,
+                    matrix: layout::IDENTITY,
+                    flattens: false,
+                    hides_back: false,
+                    direct: r.prefers_layer(source.tables(), full, at.transform),
+                    trivial: false,
+                    wavers: false,
+                    scrolls: true,
+                    contents: NOWHERE,
+                    opaque: false,
+                    travel: NOWHERE,
+                },
+            )
+            at.inner_transform = u32(r.list.transforms.len() - 1)
+        }
+    }
+}
+
+// `ShouldForcePreferCompositingToLCDText`: whether a box scrolls as a layer whatever it is painted
+// on. `node` is the transform that the box is under.
+fn (r: Recorder).prefers_layer(t: css::StyleTables, s: css::Style, node: u32) bool {
+    let stays: bool = s.position == css::Position.Fixed || s.position == css::Position.Sticky
+    return (
+        (s.will_change & (MOVES | 2 | 8 | 32)) != 0
+        || s.backface_hidden
+        || s.backdrop_filter != 0
+        || has_deep_steps(t, s)
+        || (stays && !r.list.transforms[usize(node)].travel.is_empty())
+    )
+}
+
+// Whether the user can scroll: `overflow: hidden` is scrolled by scripts only.
+fn takes_scrolling(o: css::Overflow) bool {
+    return o == css::Overflow.Auto || o == css::Overflow.Scroll
+}
+
+// `contain` holds a bit for each kind.
+const CONTAIN_PAINT: u8 = 8
+
+fn (r: mut Recorder)->place_perspective(l: layout::Layout, b: layout::BoxId, at: mut Place) {
+    let g: layout::Geometry = l.work.geo[usize(b)]
+    let d: layout::TransformDef = l.tree.transforms[usize(l.tree.style(b).transform)]
+    let x: f64 = f64(at.x) / 64.0 + f64(px(l.tree.resolve(d.perspective_x, g.w)))
+    let y: f64 = f64(at.y) / 64.0 + f64(px(l.tree.resolve(d.perspective_y, g.h)))
+    var lens: layout::Matrix = layout::IDENTITY
+    // Nothing is seen from nearer than 1px.
+    lens.m[14] = -1.0 / math::max(f64(d.perspective), 1.0)
+    r.list.transforms->push(
+        TransformNode{
+            parent: at.inner_transform,
+            matrix: layout::Matrix.translate(x, y, 0.0)
+            * (lens * layout::Matrix.translate(-x, -y, 0.0)),
+            flattens: true,
+            hides_back: false,
+            direct: false,
+            trivial: false,
+            wavers: false,
+            scrolls: false,
+            contents: NOWHERE,
+            opaque: false,
+            travel: NOWHERE,
+        },
+    )
+    at.inner_transform = u32(r.list.transforms.len() - 1)
+}
+
+fn (r: mut Recorder)->clip_rect(parent: u32, transform: u32, rect: raster::Rect) u32 {
+    r.list.clips->push(
+        ClipNode{ parent: parent, transform: transform, kind: ClipKind.Rect, rect: rect, shape: 0 },
+    )
+    return u32(r.list.clips.len() - 1)
+}
+
+fn (r: mut Recorder)->clip_round(parent: u32, transform: u32, round: raster::RoundRect) u32 {
+    if round.is_plain() {
+        return r->clip_rect(parent, transform, round.rect)
+    }
+    let shape: u32 = r.list->round(round)
+    r.list.clips->push(
+        ClipNode{
+            parent: parent,
+            transform: transform,
+            kind: ClipKind.Round,
+            rect: round.rect,
+            shape: shape,
+        },
+    )
+    return u32(r.list.clips.len() - 1)
+}
+
+fn (r: mut Recorder)->clip_path(
+    parent: u32,
+    transform: u32,
+    path: own raster::Path,
+    even_odd: bool,
+) u32 {
+    let box: raster::Rect = path.bounds()
+    let shape: u32 = r.list->path(own path)
+    let kind: ClipKind
+    if even_odd {
+        kind = ClipKind.PathEvenOdd
+    } else {
+        kind = ClipKind.Path
+    }
+    r.list.clips->push(
+        ClipNode{ parent: parent, transform: transform, kind: kind, rect: box, shape: shape },
+    )
+    return u32(r.list.clips.len() - 1)
+}

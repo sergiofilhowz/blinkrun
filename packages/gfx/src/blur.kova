@@ -1,0 +1,288 @@
+import std::math
+
+// Gaussian blurs as Skia's software renderer approximates them: three box blurs in a row, but for
+// masks a true kernel below a sigma of 2.
+
+const LARGEST_SIGMA: f32 = 135.0
+
+fn box_window(sigma: f32) usize {
+    let exact: f64 = f64(sigma) * 3.0 * math::sqrt(2.0 * math::PI) / 4.0 + 0.5
+    return math::max(usize(math::floor(exact)), 1)
+}
+
+// How far a blur of a mask reaches, 0 for one too small to do anything.
+fn mask_reach(sigma: f32) usize {
+    if 3.0 * sigma <= 1.0 {
+        return 0
+    }
+    if sigma < 2.0 {
+        return bessel_kernel(sigma).len() - 1
+    }
+    return box_reach(sigma)
+}
+
+fn box_reach(sigma: f32) usize {
+    let window: usize = box_window(math::min(sigma, LARGEST_SIGMA))
+    if window % 2 == 1 {
+        return 3 * ((window - 1) / 2)
+    }
+    return 3 * (window / 2) - 1
+}
+
+// Half of a gaussian for whole steps, from its middle on: the discrete one, made of Bessel
+// functions.
+fn bessel_kernel(sigma: f32) List<f64> {
+    let v: f64 = f64(sigma) * f64(sigma)
+    var b = List<f64>.from([bessel(0, v), bessel(1, v)])
+    let d: f64 = math::exp(v)
+    var out = List<f64>.from([b[0] / d, b[1] / d])
+    var n: usize = 1
+    for out[n] > 0.01 {
+        let next: f64 = -(2.0 * f64(n) / v) * b[n] + b[n - 1]
+        b->push(next)
+        out->push(next / d)
+        n += 1
+    }
+    out->keep_first(n)
+    var sum: f64 = 0.0
+    for i in (1..<n).reversed() {
+        sum += 2.0 * out[i]
+    }
+    sum += out[0]
+    var rest: f64 = 0.0
+    for i in (1..<n).reversed() {
+        out[i] /= sum
+        rest += 2.0 * out[i]
+    }
+    out[0] = 1.0 - rest
+    return out
+}
+
+// The modified Bessel function of the first kind.
+fn bessel(order: usize, x: f64) f64 {
+    var term: f64 = 1.0
+    if order == 1 {
+        term = x / 2.0
+    }
+    var sum: f64 = term
+    for k in 1..<40 {
+        term *= x * x / 4.0 / (f64(k) * f64(k + order))
+        sum += term
+        if term < sum * 1.0e-17 {
+            break
+        }
+    }
+    return sum
+}
+
+// Turns rows of `size` bytes an item into columns.
+fn turned(data: []u8, width: usize, height: usize, size: usize) List<u8> {
+    var out = List<u8>.filled(data.len(), 0)
+    if size == 1 {
+        for y in 0..<height {
+            let row: []u8 = data[(y * width)..<((y + 1) * width)]
+            var at: usize = y
+            for b in row {
+                out[at] = b
+                at += height
+            }
+        }
+        return out
+    }
+    for y in 0..<height {
+        for x in 0..<width {
+            let from: usize = (y * width + x) * 4
+            let to: usize = (x * height + y) * 4
+            out[to] = data[from]
+            out[to + 1] = data[from + 1]
+            out[to + 2] = data[from + 2]
+            out[to + 3] = data[from + 3]
+        }
+    }
+    return out
+}
+
+// Blurs down the columns of rows of `width` bytes, which gain `reach` rows at each end.
+fn columns_by_boxes(data: []u8, width: usize, height: usize, sigma: f32) List<u8> {
+    let window: usize = box_window(sigma)
+    let reach: usize = box_reach(sigma)
+    let last: usize
+    if window % 2 == 1 {
+        last = window - 1
+    } else {
+        last = window
+    }
+    let rows: usize = height + 2 * reach
+    var out = List<u8>.filled(rows * width, 0)
+    var cube: u64 = u64(window) * u64(window) * u64(window)
+    if window % 2 == 0 {
+        cube += u64(window) * u64(window)
+    }
+    // Skia divides by multiplying with this and leaving out 32 bits.
+    let share: u64 = u64(math::round(4294967296.0 / f64(cube)))
+    let half: u64 = (cube + 1) / 2
+    // The sums of the three boxes, a column each, and what will leave them.
+    var sums = List<u32>.filled(width * 3, 0)
+    var ring0 = List<u32>.filled(width * (window - 1), 0)
+    var ring1 = List<u32>.filled(width * (window - 1), 0)
+    var ring2 = List<u32>.filled(width * last, 0)
+    var at: usize = 0
+    var at_last: usize = 0
+    var entering = List<u32>.filled(width, 0)
+    var line = List<u32>.filled(width, 0)
+    for y in 0..<rows {
+        if y < height {
+            let row: []u8 = data[(y * width)..<((y + 1) * width)]
+            for i, b in row {
+                entering[i] = u32(b)
+            }
+        } else if y == height {
+            for e in mut entering {
+                e.* = 0
+            }
+        }
+        cascade(
+            entering,
+            mut sums[0..<width],
+            mut ring0[(at * width)..<((at + 1) * width)],
+            mut line,
+        )
+        cascade_again(
+            mut line,
+            mut sums[width..<(2 * width)],
+            mut ring1[(at * width)..<((at + 1) * width)],
+        )
+        cascade_again(
+            mut line,
+            mut sums[(2 * width)..<(3 * width)],
+            mut ring2[(at_last * width)..<((at_last + 1) * width)],
+        )
+        let to: mut []u8 = mut out[(y * width)..<((y + 1) * width)]
+        for i in 0..<width {
+            to[i] = u8(((u64(line[i]) + half) * share) >> 32)
+        }
+        at += 1
+        if at == window - 1 {
+            at = 0
+        }
+        at_last += 1
+        if at_last == last {
+            at_last = 0
+        }
+    }
+    return out
+}
+
+// One box: `out` gets the sum with the new row, which then replaces the oldest in the ring.
+fn cascade(entering: []u32, sums: mut []u32, ring: mut []u32, out: mut []u32) {
+    let count: usize = out.len()
+    var i: usize = 0
+    for i + 8 <= count {
+        let new: u32x8 = u32x8.load(entering[i..<(i + 8)])
+        let sum: u32x8 = u32x8.load(sums[i..<(i + 8)]) +% new
+        sum.store(mut out[i..<(i + 8)])
+        (sum -% u32x8.load(ring[i..<(i + 8)])).store(mut sums[i..<(i + 8)])
+        new.store(mut ring[i..<(i + 8)])
+        i += 8
+    }
+    for k in i..<count {
+        let sum: u32 = sums[k] +% entering[k]
+        out[k] = sum
+        sums[k] = sum -% ring[k]
+        ring[k] = entering[k]
+    }
+}
+
+fn cascade_again(line: mut []u32, sums: mut []u32, ring: mut []u32) {
+    let count: usize = line.len()
+    var i: usize = 0
+    for i + 8 <= count {
+        let new: u32x8 = u32x8.load(line[i..<(i + 8)])
+        let sum: u32x8 = u32x8.load(sums[i..<(i + 8)]) +% new
+        sum.store(mut line[i..<(i + 8)])
+        (sum -% u32x8.load(ring[i..<(i + 8)])).store(mut sums[i..<(i + 8)])
+        new.store(mut ring[i..<(i + 8)])
+        i += 8
+    }
+    for k in i..<count {
+        let new: u32 = line[k]
+        let sum: u32 = sums[k] +% new
+        line[k] = sum
+        sums[k] = sum -% ring[k]
+        ring[k] = new
+    }
+}
+
+fn columns_by_kernel(data: []u8, width: usize, height: usize, kernel: []f64) List<u8> {
+    let reach: usize = kernel.len() - 1
+    let rows: usize = height + 2 * reach
+    var out = List<u8>.filled(rows * width, 0)
+    var line = List<f32>.filled(width, 0.0)
+    for y in 0..<rows {
+        for v in mut line {
+            v.* = 0.5
+        }
+        for k in 0..<(2 * reach + 1) {
+            // Row y of the result lies at y - reach in the source.
+            if y + k < 2 * reach || y + k - 2 * reach >= height {
+                continue
+            }
+            let from: usize = y + k - 2 * reach
+            let distance: usize = math::max(k, reach) - math::min(k, reach)
+            let weight: f32 = f32(kernel[distance])
+            let row: []u8 = data[(from * width)..<((from + 1) * width)]
+            for i, b in row {
+                if b != 0 {
+                    line[i] += f32(b) * weight
+                }
+            }
+        }
+        for i in 0..<width {
+            out[y * width + i] = u8(math::min(line[i], 255.0))
+        }
+    }
+    return out
+}
+
+// Blurs rows of px of `size` bytes both ways. The result is larger by the reach on every side.
+fn blur_bytes(
+    data: own List<u8>,
+    width: usize,
+    height: usize,
+    size: usize,
+    sigma_x: f32,
+    sigma_y: f32,
+) List<u8> {
+    let across: usize = blur_reach(size, sigma_x)
+    let down: usize = blur_reach(size, sigma_y)
+    var now: List<u8> = own data
+    var high: usize = height
+    // Skia takes the columns of masks first, but the rows of pictures.
+    if down > 0 && size == 1 {
+        now = blur_columns(now, width, height, size, sigma_y)
+        high += 2 * down
+    }
+    if across > 0 {
+        let flipped: List<u8> = turned(now, width, high, size)
+        let blurred: List<u8> = blur_columns(flipped, high * size, width, size, sigma_x)
+        now = turned(blurred, high, width + 2 * across, size)
+    }
+    if down > 0 && size == 4 {
+        now = blur_columns(now, (width + 2 * across) * size, height, size, sigma_y)
+    }
+    return now
+}
+
+fn blur_reach(size: usize, sigma: f32) usize {
+    if size == 4 {
+        return box_reach(math::max(sigma, 0.0))
+    }
+    return mask_reach(sigma)
+}
+
+fn blur_columns(data: []u8, width: usize, height: usize, size: usize, sigma: f32) List<u8> {
+    if sigma >= 2.0 || size == 4 {
+        return columns_by_boxes(data, width, height, math::min(sigma, LARGEST_SIGMA))
+    }
+    return columns_by_kernel(data, width, height, bessel_kernel(sigma))
+}

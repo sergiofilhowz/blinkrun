@@ -1,0 +1,131 @@
+element.part	Element get set true true
+element.part=	[object DOMTokenList]
+element.scrollIntoViewIfNeeded	Element value true true true
+element.scrollIntoViewIfNeeded=	function scrollIntoViewIfNeeded 0
+element.elementTiming	Element get set true true
+element.elementTiming=	\"\"
+mouse.fromElement	MouseEvent get true true
+mouse.fromElement=	null
+mouse.toElement	MouseEvent get true true
+mouse.toElement=	null
+screen.availLeft	Screen get true true
+screen.availLeft=	0
+screen.availTop	Screen get true true
+screen.availTop=	0
+screen.isExtended	Screen get true true
+screen.isExtended=	false
+screen.onchange	Screen get set true true
+screen.onchange=	null
+shadow.getSelection	ShadowRoot value true true true
+shadow.getSelection=	function getSelection 0
+shadow.pictureInPictureElement	ShadowRoot get true true
+shadow.pictureInPictureElement=	null
+script.async	SVGScriptElement get set true true
+script.async=	false
+mask.requiredExtensions	SVGMaskElement get true true
+mask.requiredExtensions=	[object SVGStringList]
+mask.systemLanguage	SVGMaskElement get true true
+mask.systemLanguage=	[object SVGStringList]
+pattern.requiredExtensions	SVGPatternElement get true true
+pattern.requiredExtensions=	[object SVGStringList]
+pattern.systemLanguage	SVGPatternElement get true true
+pattern.systemLanguage=	[object SVGStringList]
+input.webkitdirectory	HTMLInputElement get set true true
+input.webkitdirectory=	false
+input.incremental	HTMLInputElement get set true true
+input.incremental=	false
+document.wasDiscarded	Document get true true
+document.wasDiscarded=	false
+document.hasStorageAccess	Document value true true true
+document.hasStorageAccess=	function hasStorageAccess 0
+document.requestStorageAccess	Document value true true true
+document.requestStorageAccess=	function requestStorageAccess 0
+document.hasUnpartitionedCookieAccess	Document value true true true
+document.hasUnpartitionedCookieAccess=	function hasUnpartitionedCookieAccess 0
+document.oncontentvisibilityautostatechange	Document get set true true
+document.oncontentvisibilityautostatechange=	null
+document.onbeforexrselect	Document get set true true
+document.onbeforexrselect=	null
+document.onscrollsnapchange	Document get set true true
+document.onscrollsnapchange=	null
+document.onscrollsnapchanging	Document get set true true
+document.onscrollsnapchanging=	null
+navigator.webdriver	Navigator get true true
+navigator.webdriver=	true
+navigator.doNotTrack	Navigator get true true
+navigator.doNotTrack=	null
+navigator.deviceMemory	Navigator get true true
+navigator.deviceMemory=	8
+navigator.getBattery	Navigator value true true true
+navigator.getBattery=	function getBattery 0
+navigator.setAppBadge	Navigator value true true true
+navigator.setAppBadge=	function setAppBadge 0
+navigator.clearAppBadge	Navigator value true true true
+navigator.clearAppBadge=	function clearAppBadge 0
+html.oncontentvisibilityautostatechange	HTMLElement get set true true
+html.oncontentvisibilityautostatechange=	null
+html.onbeforexrselect	HTMLElement get set true true
+html.onbeforexrselect=	null
+html.onscrollsnapchange	HTMLElement get set true true
+html.onscrollsnapchange=	null
+html.onscrollsnapchanging	HTMLElement get set true true
+html.onscrollsnapchanging=	null
+html.virtualKeyboardPolicy	HTMLElement get set true true
+html.virtualKeyboardPolicy=	\"\"
+window.TEMPORARY	Window value true false false
+window.TEMPORARY=	0
+window.PERSISTENT	Window value true false false
+window.PERSISTENT=	1
+window.webkitRequestAnimationFrame	Window value true true true
+window.webkitRequestAnimationFrame=	function webkitRequestAnimationFrame 1
+window.webkitCancelAnimationFrame	Window value true true true
+window.webkitCancelAnimationFrame=	function webkitCancelAnimationFrame 1
+window.webkitURL	Window value false true true
+window.webkitURL=	function URL 1
+window.WebKitCSSMatrix	Window value false true true
+window.WebKitCSSMatrix=	function DOMMatrix 0
+window.oncontentvisibilityautostatechange	Window get set true true
+window.oncontentvisibilityautostatechange=	null
+window.onscrollsnapchange	Window get set true true
+window.onscrollsnapchange=	null
+connection.saveData	NetworkInformation get true true
+connection.saveData=	false
+file.lastModifiedDate	File get true true
+file.lastModifiedDate=	[object Date]
+rule.cssRules	CSSStyleRule get true true
+rule.cssRules=	[object CSSRuleList]
+rule.insertRule	CSSStyleRule value true true true
+rule.insertRule=	function insertRule 1
+rule.deleteRule	CSSStyleRule value true true true
+rule.deleteRule=	function deleteRule 1
+part	\"2 true true\"
+part_added	\"a b c\"
+part_set	\"z\"
+of_mouseover	b,a
+of_mouseout	a,b
+of_mouseenter	b,a
+of_mouseleave	a,b
+of_click	b,a
+of_pointerover	b,a
+input_text	<input webkitdirectory=\"\" incremental=\"\">
+script_async	false <script></script>
+script_async_on	true <script async=\"\"></script>
+no_track	null
+alias	\"true,true,false\"
+access	true
+unpartitioned	true
+badge	undefined
+badge_off	undefined
+badge_wrong	TypeError: Failed to execute 'setAppBadge' on 'Navigator': Value is outside the 'unsigned long long' value range.
+battery	true,0,Infinity,1,true,[object BatteryManager]
+handler	function,1
+centre	260,360
+stays	290,390
+nearest_below	220,320
+nearest_above	300,400
+partly	290,400
+partly_near	290,400
+tall	0,10
+tall_away	0,110
+tall_away_near	0,210
+centre_again	260,360

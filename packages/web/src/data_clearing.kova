@@ -1,0 +1,90 @@
+import net::cookies
+import net::fetch
+import net::url
+import std::ascii
+
+// `Clear-Site-Data`: a server takes back what it, or a script of it, left with the browser.
+
+// `answer` came for this page. It speaks for its own origin, whichever that is.
+fn (p: mut Page)->clear_by(answer: fetch::Answer) {
+    if answer.clears == "" || !answer.url.origin().is_trustworthy() {
+        return
+    }
+    let origin: String = answer.url.origin().serialize()
+    for word in answer.clears.split(",") {
+        // Only words in quotes are any.
+        match ascii::lower(word.trim()) {
+            "\"storage\"" => p->clear_storage_of(origin)
+            "\"cookies\"" => p->clear_cookies_of(answer.url)
+            "\"*\"" => {
+                p->clear_storage_of(origin)
+                p->clear_cookies_of(answer.url)
+            }
+            _ => {}
+        }
+    }
+}
+
+fn (p: mut Page)->clear_storage_of(origin: String) {
+    p.shared.storage->keep_where(fn(it: StorageArea) bool {
+        return it.origin != origin
+    })
+    p.shared.caches->keep_where(fn(it: CacheStore) bool {
+        return it.origin != origin
+    })
+    // A database that a page has open stays until nobody has.
+    p.shared.vault.databases->keep_where(fn(it: VaultDatabase) bool {
+        return it.origin != origin || it.connections.len() > 0 || it.jobs.len() > 0
+    })
+    var found = List<u32>.new()
+    for it in p.shared.services.registrations {
+        if it.origin == origin {
+            found->push(it.id)
+        }
+    }
+    for id in found {
+        p->wipe_registration(id)
+    }
+}
+
+// Cookies are those of the whole site.
+fn (p: mut Page)->clear_cookies_of(address: url::Url) {
+    let host: String = address.hostname().clone()
+    p.shared.cookies->remove_where(fn(it: cookies::Cookie) bool {
+        let domain: String = it.domain.trim_prefix(".")
+        return host == domain || host.ends_with(".${domain}")
+    })
+}
+
+// Ends a registration at once, whoever it controls.
+fn (p: mut Page)->wipe_registration(registration: u32) {
+    let at: ?usize = p.shared.services.registration_at(registration)
+    if at == null {
+        return
+    }
+    let scope: String = p.shared.services.registrations[at].scope.clone()
+    p.shared.services.registrations[at].installing = 0
+    p.shared.services.registrations[at].waiting = 0
+    p.shared.services.registrations[at].active = 0
+    for version in p.shared.services.versions.clone() {
+        if version.registration != registration {
+            continue
+        }
+        p->hand_clients(version.id, 0)
+        for it in version.askers {
+            p->tell_document(
+                it.document,
+                ServiceWord.Refused{
+                    job: it.job,
+                    name: "AbortError",
+                    message: "Failed to register a ServiceWorker for scope ('${scope}') with script ('${version.script}'): Operation has been aborted",
+                },
+            )
+        }
+        p->change_version(version.id, "redundant")
+        p->end_service(version.id)
+    }
+    p.shared.services.registrations->keep_where(fn(it: ServiceRegistration) bool {
+        return it.id != registration
+    })
+}

@@ -1,0 +1,9 @@
+import std::testing
+
+test "numbers of a script become whole ones without ending the program" {
+    testing::expect(within(f64.NAN, 0, 65_535) == 0)
+    testing::expect(within(f64.INF, 0, 65_535) == 65_535)
+    testing::expect(within(-3, 0, 65_535) == 0)
+    testing::expect(within(-3, -4, 4) == -3)
+    testing::expect(u16(within(80.5, 0, 65_535)) == 80)
+}

@@ -1,0 +1,598 @@
+// Where a line may be broken: UAX #14 as ICU 77 has it, below the rules Blink adds for ASCII text
+// and for `word-break`. Line ends in the text are left to the caller: they count as spaces here.
+
+import std
+import text::unicode
+import text::utf16
+
+pub enum WordBreak implements std::Equality {
+    Normal,
+    BreakAll,
+    KeepAll,
+}
+
+pub struct LineRules {
+    pub word_break: WordBreak = WordBreak.Normal,
+    pub break_spaces: bool = false,  // `white-space: break-spaces`: after every space, not after a run of them
+    pub ignore_soft_hyphens: bool = false,  // `hyphens: none`
+}
+
+// ---- UAX #14 -------------------------------------------------------------------
+
+const EAST_ASIAN: u8 = 1
+const OPENS: u8 = 2  // an opening quotation mark, Pi
+const CLOSES: u8 = 4  // a closing one, Pf
+const JOINER_LAST: u8 = 8
+const UNASSIGNED_PICTURE: u8 = 16
+const HYPHEN: u8 = 32  // U+2010
+const DOTTED_CIRCLE: u8 = 64
+
+// A character with the marks that follow it (LB9).
+struct Unit {
+    start: usize,
+    class: u8,
+    traits: u8,
+}
+
+fn (u: Unit).has(what: u8) bool {
+    return (u.traits & what) != 0
+}
+
+fn traits_of(c: u32, class: u8) u8 {
+    var traits: u8 = 0
+    if unicode::is_east_asian(c) {
+        traits |= EAST_ASIAN
+    }
+    if class == LB_QU {
+        match unicode::category(c) {
+            GC_PI => traits |= OPENS
+            GC_PF => traits |= CLOSES
+            _ => {}
+        }
+    }
+    if c == 0x2010 {
+        traits |= HYPHEN
+    }
+    if c == 0x25CC {
+        traits |= DOTTED_CIRCLE
+    }
+    if c > 0xFFFF && unicode::is_pictographic(c) && unicode::category(c) == GC_CN {
+        traits |= UNASSIGNED_PICTURE
+    }
+    return traits
+}
+
+// LB1: the classes that depend on more than the character. Small kana may start a line, as in ICU
+// without `lb=strict`.
+fn resolved_class(c: u32) u8 {
+    let class: u8 = unicode::line_break_class(c)
+    match class {
+        LB_AI, LB_SG, LB_XX => return LB_AL
+        LB_CJ => return LB_ID
+        LB_SA => {
+            let category: u8 = unicode::category(c)
+            if category == GC_MN || category == GC_MC {
+                return LB_CM
+            }
+            return LB_AL
+        }
+        _ => return class
+    }
+}
+
+fn takes_marks(class: u8) bool {
+    match class {
+        LB_BK, LB_CR, LB_LF, LB_NL, LB_SP, LB_ZW => return false
+        _ => return true
+    }
+}
+
+fn units_of<T>(text: []T, read: fn([]T, usize) utf16::Decoded) List<Unit> {
+    var units = List<Unit>.new()
+    var at: usize = 0
+    for at < text.len() {
+        let c: utf16::Decoded = read(text, at)
+        var class: u8 = resolved_class(c.code_point)
+        let joiner: bool = class == LB_ZWJ
+        if joiner || class == LB_CM {
+            if units.len() > 0 {
+                let last: mut Unit = mut units[units.len() - 1]
+                if takes_marks(last.class) {
+                    last.traits &= ~JOINER_LAST
+                    if joiner {
+                        last.traits |= JOINER_LAST
+                    }
+                    at += usize(c.length)
+                    continue
+                }
+            }
+            class = LB_AL
+        }
+        var traits: u8 = traits_of(c.code_point, class)
+        if joiner {
+            traits |= JOINER_LAST
+        }
+        units->push(Unit{ start: at, class: class, traits: traits })
+        at += usize(c.length)
+    }
+    return units
+}
+
+const END_CLASS: u8 = 254
+
+fn line_class(units: []Unit, at: usize) u8 {
+    if at < units.len() {
+        return units[at].class
+    }
+    return END_CLASS
+}
+
+fn is_line_letter(class: u8) bool {
+    return class == LB_AL || class == LB_HL
+}
+
+fn is_hangul(class: u8) bool {
+    match class {
+        LB_JL, LB_JV, LB_JT, LB_H2, LB_H3 => return true
+        _ => return false
+    }
+}
+
+fn (u: Unit).is_aksara() bool {
+    return u.class == LB_AK || u.class == LB_AS || u.has(DOTTED_CIRCLE)
+}
+
+// What stands before a quotation mark that opens (LB15a), or before a hyphen that begins a word
+// (LB20a).
+fn begins_after(class: u8) bool {
+    match class {
+        LB_BK, LB_CR, LB_LF, LB_NL, LB_SP => return true
+        LB_ZW, LB_GL => return true
+        _ => return false
+    }
+}
+
+fn ends_quote(class: u8) bool {
+    match class {
+        LB_SP, LB_GL, LB_WJ, LB_CL, LB_QU, LB_CP => return true
+        LB_EX, LB_IS, LB_SY, LB_BK, LB_CR, LB_LF => return true
+        LB_NL, LB_ZW, END_CLASS => return true
+        _ => return false
+    }
+}
+
+// A number with signs in it ends at `at`: NU (SY | IS)*.
+fn number_ends_at(units: []Unit, at: usize) bool {
+    for u in units[..=at].reversed() {
+        if u.class == LB_NU {
+            return true
+        }
+        if u.class != LB_SY && u.class != LB_IS {
+            return false
+        }
+    }
+    return false
+}
+
+// LB25.
+fn holds_number(units: []Unit, at: usize) bool {
+    let a: u8 = units[at - 1].class
+    let b: u8 = units[at].class
+    if b == LB_NU {
+        if a == LB_PO || a == LB_PR || a == LB_HY || a == LB_IS {
+            return true
+        }
+        return number_ends_at(units, at - 1)
+    }
+    if b == LB_PO || b == LB_PR {
+        if a == LB_CL || a == LB_CP {
+            return at >= 2 && number_ends_at(units, at - 2)
+        }
+        return number_ends_at(units, at - 1)
+    }
+    if b == LB_OP && (a == LB_PO || a == LB_PR) {
+        let next: u8 = line_class(units, at + 1)
+        return next == LB_NU || (next == LB_IS && line_class(units, at + 2) == LB_NU)
+    }
+    return false
+}
+
+// True when a line may be broken between units `at - 1` and `at`. `solid` is the last unit before
+// `at` that is no space, `regional` how many regional indicators stand just before `at`.
+fn breaks_between(units: []Unit, at: usize, solid: ?usize, regional: usize) bool {
+    let before: Unit = units[at - 1]
+    let after: Unit = units[at]
+    let a: u8 = before.class
+    let b: u8 = after.class
+    match a {
+        LB_BK, LB_LF, LB_NL => return true
+        LB_CR => return b != LB_LF
+        _ => {}
+    }
+    match b {
+        LB_BK, LB_CR, LB_LF, LB_NL, LB_SP, LB_ZW => return false
+        _ => {}
+    }
+    let c: u8
+    if solid != null {
+        c = units[solid].class
+    } else {
+        c = END_CLASS
+    }
+    if c == LB_ZW {
+        return true
+    }
+    if before.has(JOINER_LAST) || a == LB_WJ || b == LB_WJ || a == LB_GL {
+        return false
+    }
+    if b == LB_GL && a != LB_SP && a != LB_BA && a != LB_HY {
+        return false
+    }
+    if b == LB_CL || b == LB_CP || b == LB_EX || b == LB_SY {
+        return false
+    }
+    if c == LB_OP {
+        return false
+    }
+    if solid != null && units[solid].has(OPENS) {
+        if solid == 0 {
+            return false
+        }
+        let earlier: u8 = units[solid - 1].class
+        if begins_after(earlier) || earlier == LB_OP || earlier == LB_QU {
+            return false
+        }
+    }
+    let next: u8 = line_class(units, at + 1)
+    if after.has(CLOSES) && ends_quote(next) {
+        return false
+    }
+    if b == LB_IS {
+        return a == LB_SP && next == LB_NU
+    }
+    if b == LB_NS && (c == LB_CL || c == LB_CP) {
+        return false
+    }
+    if b == LB_B2 && c == LB_B2 {
+        return false
+    }
+    if a == LB_SP {
+        return true
+    }
+    if b == LB_QU {
+        if !after.has(OPENS) || !before.has(EAST_ASIAN) {
+            return false
+        }
+        if at + 1 == units.len() || !units[at + 1].has(EAST_ASIAN) {
+            return false
+        }
+    }
+    if a == LB_QU {
+        if !before.has(CLOSES) || !after.has(EAST_ASIAN) {
+            return false
+        }
+        if at < 2 || !units[at - 2].has(EAST_ASIAN) {
+            return false
+        }
+    }
+    if a == LB_CB || b == LB_CB {
+        return true
+    }
+    if (a == LB_HY || before.has(HYPHEN)) && b == LB_AL {
+        if at < 2 || begins_after(units[at - 2].class) || units[at - 2].class == LB_CB {
+            return false
+        }
+    }
+    if b == LB_BA || b == LB_HY || b == LB_NS || a == LB_BB {
+        return false
+    }
+    if b != LB_HL && at >= 2 && units[at - 2].class == LB_HL {
+        if a == LB_HY || (a == LB_BA && !before.has(EAST_ASIAN)) {
+            return false
+        }
+    }
+    if (a == LB_SY && b == LB_HL) || b == LB_IN {
+        return false
+    }
+    return !letters_hold(units, at, regional)
+}
+
+// LB23 to LB30b.
+fn letters_hold(units: []Unit, at: usize, regional: usize) bool {
+    let before: Unit = units[at - 1]
+    let after: Unit = units[at]
+    let a: u8 = before.class
+    let b: u8 = after.class
+    let next: u8 = line_class(units, at + 1)
+    let letter_before: bool = is_line_letter(a)
+    let letter_after: bool = is_line_letter(b)
+    if (letter_before && b == LB_NU) || (a == LB_NU && letter_after) {
+        return true
+    }
+    if a == LB_PR && (b == LB_ID || b == LB_EB || b == LB_EM) {
+        return true
+    }
+    if b == LB_PO && (a == LB_ID || a == LB_EB || a == LB_EM) {
+        return true
+    }
+    if (a == LB_PR || a == LB_PO) && letter_after {
+        return true
+    }
+    if letter_before && (b == LB_PR || b == LB_PO) {
+        return true
+    }
+    if holds_number(units, at) {
+        return true
+    }
+    if is_hangul(a) {
+        match a {
+            LB_JL => {
+                if b == LB_JL || b == LB_JV || b == LB_H2 || b == LB_H3 {
+                    return true
+                }
+            }
+            LB_JV, LB_H2 => {
+                if b == LB_JV || b == LB_JT {
+                    return true
+                }
+            }
+            _ => {
+                if b == LB_JT {
+                    return true
+                }
+            }
+        }
+        if b == LB_PO {
+            return true
+        }
+    }
+    if a == LB_PR && is_hangul(b) {
+        return true
+    }
+    if letter_before && letter_after {
+        return true
+    }
+    if a == LB_AP && after.is_aksara() {
+        return true
+    }
+    if before.is_aksara() {
+        if b == LB_VF || b == LB_VI {
+            return true
+        }
+        if after.is_aksara() && next == LB_VF {
+            return true
+        }
+    }
+    if a == LB_VI && at >= 2 && units[at - 2].is_aksara() && b != LB_AS && after.is_aksara() {
+        return true
+    }
+    if a == LB_IS && letter_after {
+        return true
+    }
+    if (letter_before || a == LB_NU) && b == LB_OP {
+        return !after.has(EAST_ASIAN)
+    }
+    if a == LB_CP && (letter_after || b == LB_NU) {
+        return !before.has(EAST_ASIAN)
+    }
+    if a == LB_RI && b == LB_RI {
+        return regional % 2 == 1
+    }
+    if b == LB_EM {
+        return a == LB_EB || before.has(UNASSIGNED_PICTURE)
+    }
+    return false
+}
+
+fn standard_breaks<T>(text: []T, read: fn([]T, usize) utf16::Decoded) List<usize> {
+    let units: List<Unit> = units_of(text, read)
+    var out = List<usize>.new()
+    var solid: ?usize = null
+    var regional: usize = 0
+    for i, unit in units {
+        if i > 0 && breaks_between(units, i, solid, regional) {
+            out->push(unit.start)
+        }
+        if unit.class != LB_SP {
+            solid = i
+        }
+        if unit.class == LB_RI {
+            regional += 1
+        } else {
+            regional = 0
+        }
+    }
+    return out
+}
+
+// Every place inside a text where UAX #14 allows a line to end, and those where it asks for it.
+pub fn standard_line_breaks(units: []u16) List<usize> {
+    return standard_breaks(units, unit_at)
+}
+
+// ---- Blink's layer -------------------------------------------------------------
+
+fn is_ascii_alphanumeric(c: u8) bool {
+    return (c >= '0' && c <= '9') || ((c | 0x20) >= 'a' && (c | 0x20) <= 'z')
+}
+
+// Between two printable ASCII characters Blink has a table of its own.
+fn ascii_breaks(earlier: u8, last: u8, c: u8) bool {
+    if last <= 0x20 || c <= 0x20 || last == 0x7F {
+        return false
+    }
+    if c == '(' || c == '<' || c == '[' || c == '{' {
+        match last {
+            '$',
+            '\'',
+            '(',
+            '/',
+            '0'..='9',
+            '<',
+            '@',
+            'A'..='Z',
+            '[',
+            '^',
+            '_',
+            '`',
+            'a'..='z',
+            '{' => return false
+            _ => return true
+        }
+    }
+    if last == '-' {
+        if c >= '0' && c <= '9' {
+            return is_ascii_alphanumeric(earlier)
+        }
+        match c {
+            '!', '$', ')', ',', '.', '/', ':', ';', '?', ']', '}' => return false
+            _ => return true
+        }
+    }
+    if last == '?' {
+        match c {
+            '!', '"', '\'', ')', ',', '.', '/', ':', ';', '?', ']', '}' => return false
+            _ => return true
+        }
+    }
+    return false
+}
+
+// Two latin1 characters are judged without what stands around them, but after a hyphen.
+fn latin1_breaks(last: u32, c: u32) bool {
+    let before: u8 = resolved_class(last)
+    let after: u8 = resolved_class(c)
+    let pair: [2]Unit = [
+        Unit{ start: 0, class: before, traits: traits_of(last, before) },
+        Unit{ start: 1, class: after, traits: traits_of(c, after) },
+    ]
+    return breaks_between(pair, 1, 0, 0)
+}
+
+fn is_breakable_space(c: u32) bool {
+    return c == 0x20 || c == 0x0A || c == 0x09
+}
+
+// The character when it is ASCII, else 0.
+fn low_byte(c: u32) u8 {
+    if c < 0x80 {
+        return u8(c)
+    }
+    return 0
+}
+
+fn blink_breaks<T>(text: []T, read: fn([]T, usize) utf16::Decoded, rules: LineRules) List<usize> {
+    var out = List<usize>.new()
+    var standard = List<usize>.new()
+    var looked: bool = false
+    var next: usize = 0
+    var at: usize = 0
+    var earlier: u32 = 0
+    var last: u32 = 0
+    var last_class: u8 = LB_XX
+    for at < text.len() {
+        let read_here: utf16::Decoded = read(text, at)
+        let c: u32 = read_here.code_point
+        var breaks: bool = false
+        if at > 0 {
+            if rules.break_spaces {
+                breaks = is_breakable_space(last) || is_other_space(last)
+            } else if is_breakable_space(last) && !is_breakable_space(c) {
+                breaks = true
+            }
+            if !breaks && c < 0x80 && last < 0x80 {
+                breaks = ascii_breaks(low_byte(earlier), low_byte(last), low_byte(c))
+            }
+        }
+        if rules.word_break == WordBreak.BreakAll {
+            let class: u8 = break_all_class(c)
+            if at > 0 && !breaks {
+                breaks = breaks_all(last_class, class)
+            }
+            if class != LB_CM {
+                last_class = class
+            }
+        }
+        let held: bool = rules.word_break == WordBreak.KeepAll && keeps_all(earlier, last, c)
+        if !breaks && !held && at > 0 && (c > 0x7F || last > 0x7F) {
+            if c < 0x100 && last < 0x100 && last != 0x2D {
+                breaks = latin1_breaks(last, c) && !is_breakable_space(last)
+            } else {
+                if !looked {
+                    standard = standard_breaks(text, read)
+                    looked = true
+                }
+                for next < standard.len() && standard[next] < at {
+                    next += 1
+                }
+                breaks = next < standard.len() && standard[next] == at && !is_breakable_space(last)
+            }
+            if rules.ignore_soft_hyphens && last == 0xAD {
+                breaks = false
+            }
+        }
+        if breaks {
+            out->push(at)
+        }
+        earlier = last
+        last = c
+        at += usize(read_here.length)
+    }
+    return out
+}
+
+fn is_other_space(c: u32) bool {
+    return c > 0xFF && unicode::category(c) == GC_ZS
+}
+
+fn break_all_class(c: u32) u8 {
+    if c == 0x2B {
+        return LB_AL
+    }
+    return unicode::line_break_class(c)
+}
+
+// `word-break: break-all` between two classes, measured in Chromium: the bits of a row are the
+// classes that may begin the next line.
+fn breaks_all(a: u8, b: u8) bool {
+    let row: u64
+    match a {
+        LB_EX => row = 0x1a00800088  // AL BA HY NU PO PR
+        LB_AL, LB_NU, LB_AI, LB_HL, LB_SA => row = 0x9600c0008a  // AI AL BA HL HY NU OP PR SA
+        LB_PO => row = 0x1a00c0008a  // AI AL BA HL HY NU PO PR
+        LB_CP => row = 0x9200c0008a  // AI AL BA HL HY NU PR SA
+        LB_IS => row = 0x200c0008a  // AI AL BA HL HY NU
+        LB_BA => row = 0x9e00c0008a  // AI AL BA HL HY NU OP PO PR SA
+        LB_HY => row = 0x200000000  // NU
+        LB_SY => row = 0x1600c00088  // AL BA HL HY NU OP PR
+        LB_CL => row = 0x1200800088  // AL BA HY NU PR
+        LB_PR => row = 0x800000000  // PO
+        _ => row = 0
+    }
+    return ((row >> u64(b)) & 1) == 1
+}
+
+fn is_letter_or_number(c: u32) bool {
+    let category: u8 = unicode::category(c)
+    let complex: bool = unicode::line_break_class(c) == LB_SA
+    return !complex && (category <= GC_LO || (category >= GC_ND && category <= GC_NO))
+}
+
+fn keeps_all(earlier: u32, last: u32, c: u32) bool {
+    let before: u32
+    if unicode::is_mark(last) {
+        before = earlier
+    } else {
+        before = last
+    }
+    return is_letter_or_number(before) && is_letter_or_number(c)
+}
+
+// Every offset inside a text where a line may end, as Blink finds them.
+pub fn line_breaks(units: []u16, rules: LineRules) List<usize> {
+    return blink_breaks(units, unit_at, rules)
+}
+
+pub fn line_breaks_text(text: String, rules: LineRules) List<usize> {
+    return blink_breaks(text.bytes(), utf16::decode_at, rules)
+}

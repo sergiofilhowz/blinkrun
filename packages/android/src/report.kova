@@ -1,0 +1,349 @@
+import std
+import std::json
+import std::regex
+import std::serde
+
+// What a device printed, read, and what is made of it: the results for programs, a report for CI,
+// and the reasons of what failed.
+
+pub enum Verdict implements std::Equality {
+    Passed,
+    Failed,
+    Broken,
+    Ignored,
+    Skipped,
+    // It began and never ended.
+    Crashed,
+}
+
+pub fn (v: Verdict).name() String {
+    match v {
+        Verdict.Passed => return "pass"
+        Verdict.Failed => return "fail"
+        Verdict.Broken => return "error"
+        Verdict.Ignored => return "ignored"
+        Verdict.Skipped => return "skipped"
+        Verdict.Crashed => return "crash"
+    }
+}
+
+pub fn (v: Verdict).is_bad() bool {
+    return v == Verdict.Failed || v == Verdict.Broken || v == Verdict.Crashed
+}
+
+pub struct TestResult {
+    pub name: String,
+    pub verdict: Verdict,
+    pub stack: String,
+}
+
+pub struct ClassResult {
+    pub name: String,
+    pub tests: List<TestResult>,
+    // How many the runner named.
+    pub declared: usize,
+    pub code: i64,
+    pub wall: std::Duration,
+    // Seconds.
+    pub cpu: f64,
+}
+
+// The status lines of `am instrument -r`, one block for each beginning and each end of a test.
+struct Status {
+    class: String,
+    name: String,
+    stack: String,
+    code: i64,
+}
+
+const STATUS: String = "INSTRUMENTATION_STATUS: "
+const STATUS_CODE: String = "INSTRUMENTATION_STATUS_CODE: "
+
+fn statuses(output: String) List<Status> {
+    var out = List<Status>.new()
+    var class = ""
+    var test_name = ""
+    var stack = ""
+    var in_stack = false
+    for line in output.lines() {
+        if line.starts_with(STATUS_CODE) {
+            out->push(
+                Status{
+                    class: class.clone(),
+                    name: test_name.clone(),
+                    stack: stack.clone(),
+                    code: i64.parse(line[STATUS_CODE.len()..].trim()) ?? 0,
+                },
+            )
+            stack = ""
+            in_stack = false
+        } else if line.starts_with(STATUS) {
+            let field: ?std::Cut = line[STATUS.len()..].cut("=")
+            in_stack = false
+            if field != null {
+                match field.before {
+                    "class" => class = field.after.clone()
+                    "test" => test_name = field.after.clone()
+                    "stack" => {
+                        stack = field.after.clone()
+                        in_stack = true
+                    }
+                    _ => {}
+                }
+            }
+        } else if line.starts_with("INSTRUMENTATION_") {
+            in_stack = false
+        } else if in_stack {
+            stack->append("\n${line}")
+        }
+    }
+    return out
+}
+
+pub struct Named {
+    pub class: String,
+    pub count: usize,
+}
+
+// The classes that a runner names when it is asked for a log only, each with how many tests it has.
+pub fn classes_in(output: String) List<Named> {
+    var out = List<Named>.new()
+    for one in statuses(output) {
+        if one.code != 1 {
+            continue
+        }
+        var known = false
+        for class in mut out {
+            if class.class == one.class {
+                class.count += 1
+                known = true
+            }
+        }
+        if !known {
+            out->push(Named{ class: one.class.clone(), count: 1 })
+        }
+    }
+    return out
+}
+
+fn verdict_of(code: i64) Verdict {
+    match code {
+        0 => return Verdict.Passed
+        -2 => return Verdict.Failed
+        -3 => return Verdict.Ignored
+        -4 => return Verdict.Skipped
+        _ => return Verdict.Broken
+    }
+}
+
+const LONGEST_STACK: usize = 4000
+
+pub fn tests_in(output: String) List<TestResult> {
+    var out = List<TestResult>.new()
+    for one in statuses(output) {
+        if one.name == "" {
+            continue
+        }
+        var at: ?usize = null
+        for i, known in out {
+            if known.name == one.name {
+                at = i
+            }
+        }
+        if at == null {
+            at = out.len()
+            out->push(TestResult{ name: one.name.clone(), verdict: Verdict.Crashed, stack: "" })
+        }
+        if one.code != 1 {
+            out[at].verdict = verdict_of(one.code)
+            out[at].stack = one.stack[..<min_length(one.stack.len(), LONGEST_STACK)].clone()
+        }
+    }
+    return out
+}
+
+// "kova: 206 ms, 62 frames, 0.252 s cpu, …"
+pub fn processor_seconds(output: String) f64 {
+    for line in output.lines() {
+        if line.starts_with("kova: ") && line.contains(" s cpu") {
+            for part in line.split(", ") {
+                if part.ends_with(" s cpu") {
+                    return f64.parse(part.trim_suffix(" s cpu")) ?? 0
+                }
+            }
+        }
+    }
+    return 0
+}
+
+// Why a class ended before its tests did.
+pub fn end_text(code: i64) String {
+    match code {
+        70 => return "the device couldn't start"
+        71 => return "the app crashed"
+        72 => {
+            return "it worked or stood still for longer than --timeout; the output has the stack of every thread"
+        }
+        124 => return "it took longer than three times --timeout by the clock on the wall"
+        134, 139 => return "native code crashed; --log keeps the backtrace"
+        _ => return "the device ended with ${code}"
+    }
+}
+
+// The first line of a stack; for Compose, whose first line is always the same, with the one that
+// says which node. Numbers that differ from run to run are left out.
+pub fn reason_of(stack: String) String {
+    var lines = List<String>.new()
+    for line in stack.lines() {
+        if line.trim() != "" {
+            lines->push(line.trim().clone())
+        }
+    }
+    if lines.len() == 0 {
+        return "no reason given"
+    }
+    var more = ""
+    for i, line in lines {
+        if i > 0 && i < 6 && more == "" && line.starts_with("Reason:") {
+            more = line.clone()
+        }
+    }
+    if more == "" && lines[0].len() < 60 && lines.len() > 1 && !lines[1].starts_with("at ") {
+        more = lines[1].clone()
+    }
+    let text: String = "${lines[0]} ${more}"
+    let varying = regex::Regex.new("[0-9]{3,}|0x\\w+|@\\w+")
+    let plain: String = varying.replace_all(text.trim(), "#")
+    return "${plain:.300}"
+}
+
+// ---- for programs
+
+fn number(value: f64) json::Value {
+    return json::Value.Number{ text: "${value:.3}" }
+}
+
+pub fn results_json(classes: []ClassResult) String {
+    var all = Map<String, json::Value>.new()
+    for class in classes {
+        var verdicts = Map<String, json::Value>.new()
+        var stacks = Map<String, json::Value>.new()
+        for one in class.tests {
+            verdicts->put(one.name.clone(), json::Value.Text{ value: one.verdict.name() })
+            if one.stack != "" {
+                stacks->put(one.name.clone(), json::Value.Text{ value: one.stack.clone() })
+            }
+        }
+        var row = Map<String, json::Value>.new()
+        row->put("tests", json::Value.Object{ members: own verdicts })
+        row->put("trace", json::Value.Object{ members: own stacks })
+        row->put("code", json::Value.Number{ text: "${class.code}" })
+        row->put("wall", number(milliseconds(class.wall) / 1000.0))
+        row->put("cpu", number(class.cpu))
+        row->put("declared", json::Value.Number{ text: "${class.declared}" })
+        all->put(class.name.clone(), json::Value.Object{ members: own row })
+    }
+    let text: String!serde::SerializeError = json::serialize_indented(
+        json::Value.Object{ members: own all },
+        1,
+    )
+    if text.error != null {
+        return "{}"
+    }
+    return text
+}
+
+// How long each class took in the round that left this file.
+pub fn past_times(text: String) Map<String, f64> {
+    var out = Map<String, f64>.new()
+    let read: json::Value!serde::DocumentError = json::deserialize<json::Value>(text.clone())
+    if read.error != null {
+        return out
+    }
+    match read {
+        json::Value.Object => {
+            for e in read.members.entries() {
+                let wall: ?json::Value = e.value.get("wall")
+                if wall != null {
+                    out->put(e.key.clone(), f64.parse(wall.number() ?? "") ?? 0)
+                }
+            }
+        }
+        _ => {}
+    }
+    return out
+}
+
+// ---- for CI
+
+fn escaped(text: String) String {
+    var out = ""
+    for b in text.bytes() {
+        match b {
+            '&' => out->append("&amp;")
+            '<' => out->append("&lt;")
+            '>' => out->append("&gt;")
+            '"' => out->append("&quot;")
+            '\t', '\n' => out->push(b)
+            _ => {
+                if b < ' ' {
+                    out->push('?')
+                } else {
+                    out->push(b)
+                }
+            }
+        }
+    }
+    return out
+}
+
+pub fn junit_xml(classes: []ClassResult, known: Set<String>) String {
+    var out = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<testsuites>\n"
+    for class in classes {
+        let name: String = escaped(class.name)
+        out->append(
+            "<testsuite name=\"${name}\" tests=\"${class.tests.len()}\" time=\"${milliseconds(class.wall) / 1000.0:.3}\">\n",
+        )
+        for one in class.tests {
+            out->append("<testcase classname=\"${name}\" name=\"${escaped(one.name)}\">")
+            if one.verdict == Verdict.Ignored || one.verdict == Verdict.Skipped {
+                out->append("<skipped message=\"${one.verdict.name()}\"/>")
+            } else if one.verdict.is_bad() {
+                if class.is_known(one.name, known) {
+                    out->append("<skipped message=\"known to fail\"/>")
+                } else {
+                    out->append(
+                        "<failure message=\"${one.verdict.name()}\">${escaped(one.stack)}</failure>",
+                    )
+                }
+            }
+            out->append("</testcase>\n")
+        }
+        let rest: usize = class.never_ran()
+        if rest > 0 {
+            let said: String = "${rest} of its tests never ran: ${end_text(class.code)}"
+            out->append("<testcase classname=\"${name}\" name=\"the rest\">")
+            if known.contains(class.name) {
+                out->append("<skipped message=\"known to fail: ${escaped(said)}\"/>")
+            } else {
+                out->append("<error message=\"${escaped(said)}\"/>")
+            }
+            out->append("</testcase>\n")
+        }
+        out->append("</testsuite>\n")
+    }
+    out->append("</testsuites>\n")
+    return out
+}
+
+pub fn (c: ClassResult).never_ran() usize {
+    if c.declared > c.tests.len() {
+        return c.declared - c.tests.len()
+    }
+    return 0
+}
+
+// Whether the list names the test, or the whole class.
+pub fn (c: ClassResult).is_known(test_name: String, known: Set<String>) bool {
+    return known.contains(c.name) || known.contains("${c.name}.${test_name}")
+}

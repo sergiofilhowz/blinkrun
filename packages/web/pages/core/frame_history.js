@@ -1,0 +1,40 @@
+(async () => {
+  // The history of a tab is one for all of its frames.
+  const out = {};
+  const pause = (ms = 60) => new Promise((done) => setTimeout(done, ms));
+  const page = (t) => URL.createObjectURL(new Blob([`<!doctype html><title>${t}</title><script>onpopstate = (e) => parent.log.push('pop ${t} ' + JSON.stringify(e.state)); onhashchange = () => parent.log.push('hash ${t} ' + location.hash)</script>${t}`], { type: 'text/html' }));
+  const one = page('one'), two = page('two'), three = page('three');
+  const names = { [one]: 'one', [two]: 'two', [three]: 'three' };
+  globalThis.log = [];
+  const begin = history.length;
+  addEventListener('popstate', (e) => log.push('pop top ' + JSON.stringify(e.state)));
+  const f = document.createElement('iframe');
+  const g = document.createElement('iframe');
+  const name = (w) => { const h = w.location.href, i = h.indexOf('#'); return (names[i < 0 ? h : h.slice(0, i)] ?? h) + (i < 0 ? '' : h.slice(i)); };
+  const say = (label) => { out[label] = [`length ${history.length - begin}`, f.isConnected ? `${name(f.contentWindow)} ${f.contentWindow.history.length - begin} ${JSON.stringify(f.contentWindow.history.state)}` : 'gone', g.isConnected ? name(g.contentWindow) : 'gone', JSON.stringify(history.state), log.join('; ')].join(' | '); log.length = 0; };
+  f.src = one; g.src = one;
+  document.body.append(f, g);
+  await pause(); say('begin');
+  f.contentWindow.location.href = two; await pause(); say('first goes to two');
+  g.src = two; await pause(); say('second goes to two by src');
+  g.contentWindow.location.hash = 'a'; await pause(); say('second goes to a fragment');
+  history.pushState({ n: 1 }, ''); say('top pushes');
+  f.contentWindow.history.pushState({ n: 2 }, ''); say('first pushes');
+  history.back(); await pause(); say('back 1');
+  history.back(); await pause(); say('back 2');
+  f.contentWindow.history.back(); await pause(); say('back 3 asked in a frame');
+  history.go(-2); await pause(); say('back by two');
+  history.forward(); await pause(); say('forward');
+  history.go(4); await pause(); say('forward by four');
+  history.go(1); await pause(); say('forward at the end');
+  history.go(-3); await pause(); say('back by three');
+  f.contentWindow.location.replace(three); await pause(); say('first is replaced');
+  history.go(1); await pause(); say('forward after it');
+  f.contentWindow.location.href = one; await pause(); say('first pushes in the middle');
+  history.forward(); await pause(); say('nothing is ahead');
+  f.remove(); say('first is removed');
+  history.back(); await pause(); say('back over what is gone');
+  history.back(); await pause(); say('back once more');
+  g.remove(); say('second is removed');
+  return out;
+})()

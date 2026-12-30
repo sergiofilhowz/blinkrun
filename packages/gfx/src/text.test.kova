@@ -1,0 +1,492 @@
+// Texts in many fonts and scripts beside what Chromium makes of them: `oracle/sentences.py` writes
+// the table of sizes and `oracle/letters.py` the picture. The fonts of Playwright's image aren't in
+// git; without them there is nothing to test.
+
+import gfx::raster
+import gfx::sfnt
+import gfx::shape
+import std
+import std::fs
+import std::math
+import std::testing
+
+const PAGE_FONT: String = "testdata/page.woff2"
+
+fn read_file(path: String, io: std::Io) List<u8>!std::IoError {
+    var reader = try fs::FileReader.open(path, io)
+    let bytes: String = try reader->read_all(1 << 24, io)
+    return bytes.bytes().clone()
+}
+
+fn (fonts: mut FontSystem)->declare_file(scope: u32, family: String, file: own List<u8>) {
+    let face: ?u32 = fonts->add_face(own file)
+    if face == null {
+        return
+    }
+    let weights: [2]f32
+    if fonts.is_variable(face) {
+        weights = [100.0, 900.0]
+    } else {
+        weights = [400.0, 400.0]
+    }
+    fonts->declare(
+        scope,
+        WebFace{
+            family: family.clone(),
+            weight_from: weights[0],
+            weight_to: weights[1],
+            italic: false,
+            stretch_from: 100.0,
+            stretch_to: 100.0,
+            ranges: List<u32>.new(),
+            face: face,
+        },
+    )
+}
+
+fn (fonts: mut FontSystem)->options_of(words: String) TextOptions {
+    var out = TextOptions{ .. }
+    var features = List<shape::Feature>.new()
+    for word in words.words() {
+        let pair: ?std::Cut = word.cut("=")
+        if pair == null {
+            out.rtl = word == "rtl"
+            out.latin = word == "latin"
+        } else if pair.before == "ls" {
+            out.letter_spacing = f32.parse(pair.after) ?? 0.0
+        } else if pair.before == "ws" {
+            out.word_spacing = f32.parse(pair.after) ?? 0.0
+        } else {
+            let value: u32 = u32.parse(pair.after) ?? 1
+            features->push(shape::Feature{ tag: sfnt::tag(pair.before), value: value })
+        }
+    }
+    out.features = fonts->features(features)
+    return out
+}
+
+test "texts of many scripts are as wide and high as in Chromium" (io: std::Io) {
+    if try fs::stat(FONTS, io) == null {
+        return
+    }
+    var fonts = try FontSystem.open([FONTS], io)
+    let scope: u32 = fonts->add_scope()
+    var loaded = List<String>.new()
+    let lines: String = String.from(try read_file("testdata/texts.txt", io))
+    var wrong = List<String>.new()
+    var count: usize = 0
+    for row in lines.lines() {
+        var parts = List<String>.new()
+        for p in row.split("|") {
+            parts->push(p.clone())
+        }
+        if parts.len() != 9 {
+            continue
+        }
+        var families = List<String>.new()
+        for family in parts[0].split(",") {
+            families->push(family.clone())
+            if family.starts_with("@") && !loaded.contains(family) {
+                loaded->push(family.clone())
+                fonts->declare_file(scope, family, try read_file(family[1..], io))
+            }
+        }
+        let set: FontSet = fonts->select_in(
+            scope,
+            families,
+            f32.parse(parts[1]) ?? 400.0,
+            parts[2] == "1",
+            100.0,
+            "en",
+            [],
+            false,
+        )
+        let size: f32 = f32.parse(parts[3]) ?? 16.0
+        let options: TextOptions = fonts->options_of(parts[4])
+        let width: f32 = math::ceil(fonts->width(set, size, parts[8], options) * 64.0) / 64.0
+        let m: Metrics = fonts->metrics(set, size)
+        count += 1
+        let found: String = "${width} ${m.ascent + m.descent} ${m.line_spacing}"
+        let sizes: [3]f32 = [
+            f32.parse(parts[5]) ?? 0.0,
+            f32.parse(parts[6]) ?? 0.0,
+            f32.parse(parts[7]) ?? 0.0,
+        ]
+        if found != "${sizes[0]} ${sizes[1]} ${sizes[2]}" {
+            wrong->push("${row}: ${found}")
+        }
+    }
+    testing::expect(count == 400)
+    testing::expect(wrong.join("\n") == "")
+}
+
+struct Line {
+    family: String,
+    size: f32,
+    weight: f32,
+    italic: bool,
+    color: Color,
+    text: String,
+}
+
+fn line(family: String, size: f32, color: Color, text: String) Line {
+    return Line{
+        family: family.clone(),
+        size: size,
+        weight: 400.0,
+        italic: false,
+        color: color,
+        text: text.clone(),
+    }
+}
+
+test "letters are drawn as in Chromium, whoever hints them" (io: std::Io) {
+    if try fs::stat(FONTS, io) == null {
+        return
+    }
+    var fonts = try FontSystem.open([FONTS], io)
+    let scope: u32 = fonts->add_scope()
+    fonts->declare_file(scope, "page", try read_file(PAGE_FONT, io))
+    fonts->declare_file(scope, "free", try read_file("${FONTS}/truetype/freefont/FreeSans.ttf", io))
+    fonts->declare_file(
+        scope,
+        "mono",
+        try read_file("${FONTS}/truetype/liberation/LiberationMono-Regular.ttf", io),
+    )
+    fonts->declare_file(scope, "loma", try read_file("${FONTS}/opentype/tlwg/Loma.otf", io))
+    var bold: Line = line("serif", 18.0, Color.from_bytes(160, 32, 64, 255), "Vow of Quartz")
+    bold.weight = 700.0
+    bold.italic = true
+    var between: Line = line("page", 17.0, BLACK, "Two AVATAR, 1,23")
+    between.weight = 650.0
+    let lines: List<Line> = List<Line>.from([
+        line("Arial", 16.0, BLACK, "Hamburg fjord 123"),
+        own bold,
+        line("monospace", 14.0, Color.from_bytes(17, 24, 39, 255), "let x = 漢字;"),
+        own between,
+        line("free", 15.0, Color.from_bytes(51, 68, 85, 255), "Hinted by FreeType"),
+        line("mono", 13.0, BLACK, "Run by its program"),
+        line("loma", 19.0, BLACK, "Adobe stems"),
+        line("Arial", 20.0, Color.from_bytes(20, 90, 200, 153), "a😀b 👍🏽"),
+        // Down and up the right side.
+        line("Arial", 16.0, BLACK, "Turned (after) fitting"),
+        line("free", 15.0, BLACK, "Mirrors, quarters 90"),
+    ])
+    let turns: [2]raster::Matrix = [
+        raster::Matrix{ a: 0.0, b: 1.0, c: -1.0, d: 0.0, e: 224.0, f: 4.0 },
+        raster::Matrix{ a: 0.0, b: -1.0, c: 1.0, d: 0.0, e: 226.0, f: 252.0 },
+    ]
+    let wanted: ?Surface = decode(try read_file("testdata/letters.png", io))
+    if wanted == null {
+        testing::expect(false)
+        return
+    }
+    var p = Painter.new(256, 256)
+    p->clear(WHITE)
+    for i, l in lines {
+        let set: FontSet = fonts->select_in(
+            scope,
+            [l.family],
+            l.weight,
+            l.italic,
+            100.0,
+            "en",
+            [],
+            false,
+        )
+        let m: Metrics = fonts->metrics(set, l.size)
+        let above: f32 = math::floor((28.0 - m.ascent - m.descent) / 2.0)
+        var base: f32 = above + m.ascent
+        var pen: f32 = 0.0
+        p->save()
+        if i < 8 {
+            base += f32(i) * 32.0 + 2.0
+            pen = 4.0
+        } else {
+            p->transform(turns[i - 8])
+        }
+        var runs = List<GlyphRun>.new()
+        fonts->shape(set, l.size, l.text, TextOptions{ .. }, mut runs)
+        for run in runs {
+            p->draw_glyphs(mut fonts, run, pen, base, Paint.solid(l.color), true)
+            pen += run.advance
+        }
+        p->restore()
+    }
+    let got: Surface = p->finish()
+    // The channels of masks have 32 levels, so that a hair more or less of an outline can be seen
+    // as 8.
+    var most: u32 = 0
+    var off: usize = 0
+    for i, want in wanted.pixels {
+        let by: u32 = distance(got.pixels[i], want)
+        most = math::max(most, by)
+        if by > 1 {
+            off += 1
+        }
+    }
+    testing::expect(most <= 8)
+    testing::expect(off <= 3)
+}
+
+test "letters stand upright in vertical lines as in Chromium" (io: std::Io) {
+    if try fs::stat(FONTS, io) == null {
+        return
+    }
+    var fonts = try FontSystem.open([FONTS], io)
+    let scope: u32 = fonts->add_scope()
+    fonts->declare_file(scope, "page", try read_file(PAGE_FONT, io))
+    fonts->declare_file(scope, "loma", try read_file("${FONTS}/opentype/tlwg/Loma.otf", io))
+    fonts->declare_file(
+        scope,
+        "ipa",
+        try read_file("${FONTS}/opentype/ipafont-gothic/ipag.ttf", io),
+    )
+    fonts->declare_file(
+        scope,
+        "mono",
+        try read_file("${FONTS}/truetype/liberation/LiberationMono-Regular.ttf", io),
+    )
+    let lines: List<Line> = List<Line>.from([
+        line("Arial", 16.0, BLACK, "Hg 漢字a"),
+        // Forms of the font for brackets and small letters.
+        line("IPAGothic", 16.0, BLACK, "縦「あ」ゃ。"),
+        // Half of its width is no whole px.
+        line("ipa", 19.0, BLACK, "縦書き—ー"),
+        // It has no such forms, and Unicode's characters for them instead.
+        line("WenQuanYi Zen Hei", 14.0, BLACK, "字、「水」…"),
+        line("page", 17.0, BLACK, "Agy 12"),
+        line("loma", 15.0, BLACK, "Stems"),
+        line("serif", 20.0, BLACK, "a😀b"),
+        line("mono", 13.0, BLACK, "far out"),
+    ])
+    let wanted: ?Surface = decode(try read_file("testdata/upright.png", io))
+    if wanted == null {
+        testing::expect(false)
+        return
+    }
+    var p = Painter.new(256, 128)
+    p->clear(WHITE)
+    for i, l in lines {
+        let set: FontSet = fonts->select_in(
+            scope,
+            [l.family],
+            l.weight,
+            l.italic,
+            100.0,
+            "en",
+            [],
+            false,
+        )
+        let m: Metrics = fonts->metrics(set, l.size)
+        // Lines go from right to left, and so do ascent and descent.
+        let above: f32 = math::floor((28.0 - m.ascent - m.descent) / 2.0)
+        let base: f32 = f32(i) * 32.0 + 30.0 - above - m.ascent
+        var pen: f32 = 3.0
+        var options = TextOptions{ upright: true, .. }
+        if i == 7 {
+            options.letter_spacing = 3.0
+        }
+        var runs = List<GlyphRun>.new()
+        fonts->shape(set, l.size, l.text, options, mut runs)
+        for run in runs {
+            testing::expect(run.upright)
+            p->draw_glyphs(mut fonts, run, base, pen, Paint.solid(l.color), true)
+            pen += run.advance
+        }
+    }
+    let got: Surface = p->finish()
+    var most: u32 = 0
+    for i, want in wanted.pixels {
+        most = math::max(most, distance(got.pixels[i], want))
+    }
+    testing::expect_near(f64(most), 0.0, 0.0)
+}
+
+// A row of a screenshot, through a text filled with a gradient and one stroked with it. The
+// contrast is that of the mean of the two colours.
+test "letters with a gradient have the colours of subpixels" (io: std::Io) {
+    if try fs::stat(FONTS, io) == null {
+        return
+    }
+    var fonts = try FontSystem.open([FONTS], io)
+    let set: FontSet = fonts->select(["Liberation Sans"], 400.0, false, 100.0, "en")
+    var runs = List<GlyphRun>.new()
+    fonts->shape(set, 20.0, "Hill", TextOptions{ .. }, mut runs)
+    let filled: [12]u32 = [
+        0xFFFFF9,
+        0xF2A16E,
+        0x99143E,
+        0x97457E,
+        0xC08198,
+        0xC38199,
+        0xC2819A,
+        0xC1829B,
+        0xC0829D,
+        0xBF829E,
+        0xBA7078,
+        0x931952,
+    ]
+    let stroked: [12]u32 = [
+        0xFFECCC,
+        0xC34B68,
+        0xC5ADA8,
+        0xB32340,
+        0x921543,
+        0x911545,
+        0x8F1747,
+        0x8E1749,
+        0x8C184C,
+        0x8A184D,
+        0x891950,
+        0x9E87C2,
+    ]
+    for wanted in [filled, stroked] {
+        var p = Painter.new(80, 30)
+        p->fill_rect(area(0.0, 0.0, 80.0, 30.0), ink(0xFFFFFF, 1.0))
+        var stops = List<Stop>.new()
+        stops->push(Stop{ at: 0.0, color: tone(0xA01030, 1.0) })
+        stops->push(Stop{ at: 1.0, color: tone(0x2040E0, 1.0) })
+        let across = GradientShape.Linear{ from: at(0.0, 0.0), to: at(80.0, 0.0) }
+        var paint: Paint = p->mixed(across, own stops)
+        paint.dither = true
+        if wanted == filled {
+            p->draw_glyphs(mut fonts, runs[0], 4.0, 22.0, paint, true)
+        } else {
+            let along = raster::Stroke{ width: 1.0, .. }
+            p->draw_stroked_glyphs(mut fonts, runs[0], 4.0, 22.0, along, paint, true)
+        }
+        p.expect_near(4, 15, wanted)
+    }
+}
+
+// The font kerns two ones as a pair of Latin all on the first, and halves it for other scripts.
+// What stands in the paragraph decides, not the digits.
+test "digits of a paragraph in Latin-1 are Latin" (io: std::Io) {
+    if try fs::stat(FONTS, io) == null {
+        return
+    }
+    var fonts = try FontSystem.open([FONTS], io)
+    let set: FontSet = fonts->select(["Liberation Serif"], 400.0, false, 100.0, "en")
+    for latin in [true, false, true] {
+        var runs = List<GlyphRun>.new()
+        fonts->shape(set, 16.0, "11", TextOptions{ latin: latin, .. }, mut runs)
+        let first: f32 = runs[0].glyphs[0].advance
+        if latin {
+            testing::expect_near(f64(first), 7.4063, 0.01)
+        } else {
+            testing::expect_near(f64(first), 7.7031, 0.01)
+        }
+        testing::expect_near(f64(runs[0].advance), 15.4063, 0.01)
+    }
+}
+
+// A text on white that begins 4 px from the left, on a page moved to the left by `scrolled`.
+fn (fonts: mut FontSystem)->strip_of(run: GlyphRun, scrolled: f32) List<u32> {
+    var p = Painter.new(700, 30)
+    p->fill_rect(area(0.0, 0.0, 700.0, 30.0), ink(0xFFFFFF, 1.0))
+    p->translate(-scrolled, 0.0)
+    p->draw_glyphs(mut fonts, run, scrolled + 4.0, 22.0, ink(0x000000, 1.0), true)
+    return p.target.pixels.clone()
+}
+
+// Blink cuts 18.72 to 18.71, for f32 has a little less than 18.72. Cut again it would be 18.70.
+test "letters are drawn at the size they were measured at" (io: std::Io) {
+    if try fs::stat(FONTS, io) == null {
+        return
+    }
+    var fonts = try FontSystem.open([FONTS], io)
+    let set: FontSet = fonts->select(["Liberation Sans"], 400.0, false, 100.0, "en")
+    var unlike: usize = 0
+    for letter in ["P", "a", "d", "r", "o", "B", "S", "g", "e", "A"] {
+        var runs = List<GlyphRun>.new()
+        fonts->shape(set, 18.72, letter, TextOptions{ .. }, mut runs)
+        testing::expect_near(f64(runs[0].size), 18.71, 0.0001)
+        fonts->shape(set, 18.705, letter, TextOptions{ .. }, mut runs)
+        testing::expect_near(f64(runs[1].size), 18.7, 0.0001)
+        if fonts->strip_of(runs[0], 0.0) != fonts->strip_of(runs[1], 0.0) {
+            unlike += 1
+        }
+    }
+    testing::expect(unlike > 0)
+}
+
+// Each glyph would lose a little if the way to it were counted from the page's corner.
+test "a text far to the right has the px of one at the left" (io: std::Io) {
+    if try fs::stat(FONTS, io) == null {
+        return
+    }
+    var fonts = try FontSystem.open([FONTS], io)
+    let set: FontSet = fonts->select(["Liberation Sans"], 400.0, false, 100.0, "en")
+    let text: String = "Every member of the organization may read the files of this folder and those in it"
+    for size in [13.0, 14.0, 16.0] {
+        var runs = List<GlyphRun>.new()
+        fonts->shape(set, f32(size), text, TextOptions{ .. }, mut runs)
+        testing::expect(fonts->strip_of(runs[0], 0.0) == fonts->strip_of(runs[0], 60000.0))
+    }
+}
+
+// An SVG text of 12 px, which Blink sets as large as it is seen and draws with what is left of the
+// matrix. Skia keeps that in steps of 1/1024, draws the pen in the space of the text, and fills the
+// outline from the corner of the letter's mask.
+test "letters under an uneven scale and drawn with a pen are as in Chromium" (io: std::Io) {
+    if try fs::stat(FONTS, io) == null {
+        return
+    }
+    var fonts = try FontSystem.open([FONTS], io)
+    let set: FontSet = fonts->select(["Liberation Sans"], 700.0, false, 100.0, "en")
+    let wanted: [3][20]u32 = [
+        [0, 0, 103, 255, 255, 113, 80, 147, 241, 255, 232, 80, 53, 246, 255, 183, 81, 81, 183, 255],
+        [0, 0, 117, 215, 248, 223, 176, 232, 250, 206, 219, 255, 255, 255, 216, 66, 0, 0, 0, 0],
+        [0, 0, 87, 170, 188, 146, 149, 191, 184, 146, 157, 183, 189, 156, 67, 0, 0, 0, 0, 0],
+    ]
+    let wide: [3]f32 = [1.5, 1.05, 1.0]
+    let pens: [3]f32 = [0.0, 2.0, 3.5]
+    // The row that is looked at, from the baseline.
+    let rows: [3]usize = [16, 18, 19]
+    for i in 0..<3 {
+        let seen: f32 = math::sqrt((wide[i] * wide[i] + 1.0) / 2.0)
+        var runs = List<GlyphRun>.new()
+        fonts->shape(set, 12.0 * seen, "a8", TextOptions{ .. }, mut runs)
+        var p = Painter.new(40, 30)
+        p->fill_rect(area(0.0, 0.0, 40.0, 30.0), ink(0x000000, 1.0))
+        p->set_matrix(
+            raster::Matrix{ a: wide[i] / seen, b: 0.0, c: 0.0, d: 1.0 / seen, e: 4.0, f: 18.0 },
+        )
+        let white: Paint = ink(0xFFFFFF, 1.0)
+        if pens[i] == 0.0 {
+            p->draw_glyphs(mut fonts, runs[0], 0.0, 0.0, white, false)
+        } else {
+            let pen = raster::Stroke{ width: pens[i] * seen, .. }
+            p->draw_stroked_glyphs(mut fonts, runs[0], 0.0, 0.0, pen, white, false)
+        }
+        for x in 0..<20 {
+            testing::expect((p.target.pixels[rows[i] * 40 + 2 + x] & 255) == wanted[i][x])
+        }
+    }
+}
+
+// A row through an "l" of which only the shadow is seen, 2 px wide. With coloured subpixels it is
+// the mean of the channels that is blurred.
+test "the shadow of a letter is that of its subpixels" (io: std::Io) {
+    if try fs::stat(FONTS, io) == null {
+        return
+    }
+    var fonts = try FontSystem.open([FONTS], io)
+    let set: FontSet = fonts->select(["Liberation Sans"], 400.0, false, 100.0, "en")
+    var runs = List<GlyphRun>.new()
+    fonts->shape(set, 40.0, "l", TextOptions{ .. }, mut runs)
+    let colored: [9]u32 = [250, 223, 146, 51, 21, 56, 154, 226, 251]
+    let gray: [9]u32 = [251, 226, 152, 51, 19, 55, 162, 230, 252]
+    for lcd in [true, false] {
+        var p: Painter = page_of(60, 60)
+        p->draw_blurred_glyphs(mut fonts, runs[0], 10.0, 38.0, 1.0, ink(0x000000, 1.0), lcd)
+        for i in 0..<9 {
+            if lcd {
+                testing::expect(p.red_at(10 + i, 25) == colored[i])
+            } else {
+                testing::expect(p.red_at(10 + i, 25) == gray[i])
+            }
+        }
+    }
+}

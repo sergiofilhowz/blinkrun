@@ -1,0 +1,686 @@
+// Which text gets the colours of subpixels. Chromium paints a page into layers and lays them over
+// each other; text is sharp only in a layer that knows an opaque ground below all of its text. This
+// finds the layers as Blink's `PaintArtifactCompositor` does, without making them: only text shows
+// the difference.
+
+import gfx
+import gfx::raster
+import std::math
+
+// How much empty room layers may gain by being joined, in px²: `kMergeSparsityAreaTolerance`.
+const ROOM_FOR_JOINING: f32 = 10_000.0
+
+// A layer in the making. All rects are in px of the page as it is seen.
+struct Pending {
+    // The state all its chunks share.
+    transform: u32,
+    clip: u32,
+    effect: u32,
+    // How large it is: only clips inside of its own cut that.
+    bounds: raster::Rect,
+    // Where something is painted in that.
+    painted: raster::Rect,
+    // What can be seen of it.
+    box: raster::Rect,
+    // The largest part that is known to be opaque.
+    opaque: raster::Rect,
+    has_text: bool,
+    // Whether all its text lies on an opaque ground.
+    on_ground: bool,
+    // More than fading is done to some of it, on its own surface.
+    mixes: bool,
+    // Whether it paints anything (`DrawsContent`).
+    draws: bool,
+    // It is one rect in one colour.
+    plain: bool = false,
+    // An effect that mixes colours with what is below was taken into it.
+    blends: bool = false,
+    // It only takes the scrolling of a box, and nothing joins it.
+    alone: bool = false,
+}
+
+// The layers of the page. `ground` says whether it lies on an opaque colour.
+fn (l: DisplayList).layers(ground: bool) Compositor {
+    var c = Compositor{
+        layers: List<Pending>.new(),
+        of_chunk: List<u32>.filled(l.chunks.len(), 0),
+        scrollers: l.sharp_scrollers(),
+        next: 0,
+    }
+    if ground {
+        c.layers->push(
+            Pending{
+                transform: 0,
+                clip: 0,
+                effect: 0,
+                bounds: l.ground,
+                painted: l.ground,
+                box: l.ground,
+                opaque: l.ground,
+                has_text: false,
+                on_ground: true,
+                mixes: false,
+                draws: true,
+                ..
+            },
+        )
+    }
+    c->group(l, 0)
+    return c
+}
+
+// For each chunk whether its text gets the colours of subpixels.
+fn (l: DisplayList).sharp_chunks(c: Compositor, laid: List<Laid>) List<bool> {
+    var out = List<bool>.new()
+    out->reserve(l.chunks.len())
+    for i, at in c.of_chunk {
+        let layer: Pending = c.layers[usize(at)]
+        let effect: u32 = l.chunks[i].effect
+        out->push(
+            // Without text cc has no reason to paint what fades over a copy of what lies below.
+            layer.has_text
+            && layer.on_ground
+            // cc keeps sharp text in what fades only where a layer does nothing but fade.
+            && (effect == layer.effect || !layer.mixes)
+            && !c.wavers(l, layer.transform)
+            && (!laid[usize(at)].apart || laid[usize(at)].meets)
+            && !l.greys_under(effect),
+        )
+    }
+    return out
+}
+
+// The tiles that Chromium paints each layer in: `view` leads from the page to the picture.
+fn (c: Compositor).grids(view: raster::Matrix) List<gfx::TileGrid> {
+    var out = List<gfx::TileGrid>.new()
+    for layer in c.layers {
+        out->push(tiles_of(layer.bounds.mapped(view), layer.painted.mapped(view)))
+    }
+    return out
+}
+
+// The clip each layer is under as a whole.
+fn (c: Compositor).homes() List<u32> {
+    var out = List<u32>.new()
+    for layer in c.layers {
+        out->push(layer.clip)
+    }
+    return out
+}
+
+// The effect each layer is in as a whole.
+fn (c: Compositor).surfaces() List<u32> {
+    var out = List<u32>.new()
+    for layer in c.layers {
+        out->push(layer.effect)
+    }
+    return out
+}
+
+// `CalculateTileSize` for software: less than 512x512 px are one tile. Long and thin layers are cut
+// every 512 px, others every 256, and neighbours share two px. Only what is `painted` in the layer
+// has tiles (`ComputeTilingRect`).
+fn tiles_of(box: raster::Rect, painted: raster::Rect) gfx::TileGrid {
+    var left: i32 = i32(math::clamp(math::floor(box.left), -FAR_AWAY, FAR_AWAY))
+    var top: i32 = i32(math::clamp(math::floor(box.top), -FAR_AWAY, FAR_AWAY))
+    var right: i32 = i32(math::clamp(math::ceil(box.right), -FAR_AWAY, FAR_AWAY))
+    var bottom: i32 = i32(math::clamp(math::ceil(box.bottom), -FAR_AWAY, FAR_AWAY))
+    let some: raster::Rect = painted.intersect(box)
+    if !some.is_empty() {
+        left += (i32(math::floor(some.left)) - left) / TILE_SNAP * TILE_SNAP
+        top += (i32(math::floor(some.top)) - top) / TILE_SNAP * TILE_SNAP
+        let last_x: i32 = i32(math::ceil(some.right))
+        let last_y: i32 = i32(math::ceil(some.bottom))
+        if last_x + TILE_SNAP <= right {
+            right = last_x
+        }
+        if last_y + TILE_SNAP <= bottom {
+            bottom = last_y
+        }
+    }
+    let wide: i32 = right - left
+    let high: i32 = bottom - top
+    let step: i32
+    if wide < 512 && high < 512 {
+        step = 0
+    } else if wide < 256 || high < 256 {
+        step = 510
+    } else {
+        step = 254
+    }
+    return gfx::TileGrid{ step: step, left: left, top: top, right: right, bottom: bottom }
+}
+
+// The tiles begin at a multiple of this, and reach the end of a layer that is nearer.
+const TILE_SNAP: i32 = 128
+const FAR_AWAY: f32 = 10_000_000.0
+
+// Which transforms scroll as layers (`ComputeNeedsCompositedScrolling`). Those whose text might
+// lose its colours don't: what is painted first in a box has to be an opaque ground for all that it
+// scrolls to. Whether there is any text isn't asked.
+fn (l: DisplayList).sharp_scrollers() List<bool> {
+    var out: List<bool> = List<bool>.filled(l.transforms.len(), false)
+    for i, c in l.chunks {
+        if c.scroller == 0 {
+            continue
+        }
+        let node: TransformNode = l.transforms[usize(c.scroller)]
+        out[usize(c.scroller)] = (
+            node.direct
+            || (
+                i + 1 < l.chunks.len()
+                && l.chunks[i + 1].transform == c.scroller
+                && holds(l.chunks[i + 1].opaque, node.contents)
+            )
+        )
+    }
+    return out
+}
+
+struct Compositor {
+    layers: List<Pending>,
+    of_chunk: List<u32>,
+    // The transforms that scroll as layers.
+    scrollers: List<bool>,
+    // The chunk at hand.
+    next: usize,
+}
+
+// `LayerizeGroup`: the chunks under an effect, those under effects inside of it as groups of their
+// own.
+fn (c: mut Compositor)->group(l: DisplayList, effect: u32) {
+    var first: usize = c.layers.len()
+    if effect == 0 {
+        first = 0
+    }
+    for c.next < l.chunks.len() {
+        let chunk: Chunk = l.chunks[c.next]
+        if chunk.effect == effect {
+            c.of_chunk[c.next] = u32(c.layers.len())
+            c.next += 1
+            var made: Pending = l.pending(chunk)
+            made.alone = chunk.scroller != 0 && c.scrollers[usize(chunk.scroller)]
+            c.layers->push(made)
+            if made.alone {
+                continue
+            }
+        } else {
+            let inner: u32 = l.effect_below(effect, chunk.effect)
+            if inner == 0 {
+                return
+            }
+            let inner_first: usize = c.layers.len()
+            c->group(l, inner)
+            if c.layers.len() != inner_first + 1 || !c->dissolve(l, inner, effect, first) {
+                continue
+            }
+        }
+        c->settle(l, first)
+    }
+}
+
+// `DecompositeEffect`: the only layer under an effect takes it in, and may be joined with those
+// before, the `first` of which is given.
+fn (c: mut Compositor)->dissolve(l: DisplayList, effect: u32, parent: u32, first: usize) bool {
+    let last: usize = c.layers.len() - 1
+    let e: EffectNode = l.effects[usize(effect)]
+    let layer: Pending = c.layers[last]
+    if (
+        layer.effect != effect
+        || e.direct
+        || c.direct_above(l, e.transform) != c.direct_above(l, layer.transform)
+    ) {
+        return false
+    }
+    let clip: u32 = l.common_clip(layer.clip, e.clip)
+    let seen: raster::Rect = l.seen_until(layer.clip, clip)
+    var out: Pending = layer
+    out.bounds = layer.bounds.intersect(seen)
+    out.painted = layer.painted.intersect(seen)
+    out.opaque = layer.opaque.intersect(l.held_until(layer.clip, clip))
+    out.clip = clip
+    out.effect = parent
+    out.transform = e.transform
+    if !e.only_fades() {
+        out.mixes = true
+    }
+    if e.opacity < 1.0 || !e.only_fades() {
+        out.opaque = NOWHERE
+    }
+    // What mixes its colours with those below has to be in one layer with all of them.
+    let before: usize = last - first
+    out.blends = layer.blends || e.blend != gfx::Blend.SourceOver
+    if e.blend != gfx::Blend.SourceOver && before > 0 {
+        if before > 2 || (before == 2 && c.layers[first].draws) {
+            return false
+        }
+        if c.layers[last - 1].draws && c.joined(l, c.layers[last - 1], out) == null {
+            return false
+        }
+    }
+    c.layers[last] = out
+    return true
+}
+
+// Joins the last layer with one before it, unless something that isn't joined lies between.
+fn (c: mut Compositor)->settle(l: DisplayList, first: usize) {
+    let last: usize = c.layers.len() - 1
+    var at: usize = last
+    for at > first {
+        at -= 1
+        let both: ?Pending = c.joined(l, c.layers[at], c.layers[last])
+        if both != null {
+            c.layers[at] = both
+            c.layers->pop()
+            var chunk: usize = c.next
+            for chunk > 0 {
+                chunk -= 1
+                if usize(c.of_chunk[chunk]) == last {
+                    c.of_chunk[chunk] = u32(at)
+                } else if usize(c.of_chunk[chunk]) < first {
+                    break
+                }
+            }
+            return
+        }
+        if c.may_overlap(l, c.layers[at], c.layers[last]) {
+            return
+        }
+    }
+}
+
+// `PendingLayer::Merge`: two layers as one, or null.
+fn (c: Compositor).joined(l: DisplayList, a: Pending, b: Pending) ?Pending {
+    if (
+        a.alone
+        || a.effect != b.effect
+        || c.direct_above(l, a.transform) != c.direct_above(l, b.transform)
+        || l.hides_back(a.transform) != l.hides_back(b.transform)
+    ) {
+        return null
+    }
+    let clip: u32 = l.common_clip(a.clip, b.clip)
+    if (
+        !c.clips_along(l, a.clip, clip, a.transform) || !c.clips_along(l, b.clip, clip, b.transform)
+    ) {
+        return null
+    }
+    // The room counts in the space that both are in, without what is never seen of it: that of a
+    // box that scrolls is as large as all that it scrolls to.
+    let space: u32 = l.common_transform(a.transform, b.transform)
+    let m: raster::Matrix = flattened(l.screen_matrix(space, 1.0))
+    let limit: raster::Rect = l.limit_of(space, clip).mapped(m)
+    let seen_a: raster::Rect = l.seen_until(a.clip, clip).intersect(limit)
+    let seen_b: raster::Rect = l.seen_until(b.clip, clip).intersect(limit)
+    let mine: raster::Rect = a.bounds.intersect(seen_a)
+    let its: raster::Rect = b.bounds.intersect(seen_b)
+    let both: raster::Rect = union(mine, its)
+    // What mixes its colours with those below has to be with them, whatever it costs.
+    let opaque: raster::Rect
+    var on_ground: bool = false
+    let plain: bool
+    if !b.blends {
+        let room: f32 = ROOM_FOR_JOINING * math::abs(m.a * m.d - m.b * m.c)
+        if area_of(both) - (area_of(mine) + area_of(its)) > room {
+            return null
+        }
+        opaque = covered_by(
+            a.opaque.intersect(l.held_until(a.clip, clip)),
+            b.opaque.intersect(l.held_until(b.clip, clip)),
+        )
+        on_ground = a.on_ground
+        if a.on_ground != b.on_ground {
+            if !a.on_ground {
+                on_ground = holds(opaque, mine)
+            } else {
+                on_ground = holds(opaque, its)
+            }
+        }
+        if !on_ground && ((a.has_text && a.on_ground) || (b.has_text && b.on_ground)) {
+            // Text would lose its colours.
+            return null
+        }
+        plain = (
+            (a.plain && !b.draws && holds(mine, both))
+            || (b.plain && holds(its, both) && (!a.draws || holds(b.opaque, both)))
+        )
+    } else {
+        opaque = NOWHERE
+        plain = false
+    }
+    var out: Pending = a
+    out.plain = plain
+    out.clip = clip
+    out.bounds = both
+    out.painted = union(a.painted.intersect(seen_a), b.painted.intersect(seen_b))
+    out.box = both.intersect(l.seen_until(clip, 0)).intersect(l.ground)
+    out.opaque = opaque
+    out.on_ground = on_ground
+    out.has_text = a.has_text || b.has_text
+    out.mixes = a.mixes || b.mixes
+    out.draws = a.draws || b.draws
+    out.transform = space
+    return out
+}
+
+// Whether a chunk is one rect in one colour.
+fn (l: DisplayList).is_plain(c: Chunk) bool {
+    if c.has_text || c.end != c.first + 1 {
+        return false
+    }
+    let mark: Mark = l.marks[usize(c.first)]
+    return mark.kind == MarkKind.Rect && mark.b == 0 && mark.rect == c.ink
+}
+
+fn (l: DisplayList).pending(c: Chunk) Pending {
+    let m: raster::Matrix = flattened(l.screen_matrix(c.transform, 1.0))
+    let opaque: raster::Rect
+    if m.b == 0.0 && m.c == 0.0 {
+        opaque = c.opaque.mapped(m)
+    } else {
+        opaque = NOWHERE
+    }
+    let t: TransformNode = l.transforms[usize(c.transform)]
+    let limit: raster::Rect = l.limit_of(c.transform, c.clip)
+    var bounds: raster::Rect = c.ink.intersect(limit).mapped(m)
+    var painted: raster::Rect = c.painted.intersect(limit).mapped(m)
+    if l.effects[usize(c.effect)].parts {
+        bounds = l.ground
+        painted = l.ground
+    }
+    var mixes: bool = false
+    for at in c.first..<c.end {
+        let mark: Mark = l.marks[usize(at)]
+        if mark.kind == MarkKind.Layer {
+            // What only fades, such as borders that can be seen through, does no harm
+            // (`SaveLayerAlphaOp`).
+            mixes = mixes || mark.blend != gfx::Blend.SourceOver || mark.c != 0
+        }
+    }
+    return Pending{
+        transform: c.transform,
+        clip: c.clip,
+        effect: c.effect,
+        bounds: bounds,
+        painted: painted,
+        box: bounds.intersect(l.seen_until(c.clip, 0)).intersect(l.ground),
+        opaque: opaque,
+        has_text: c.has_text,
+        // A layer that is opaque all over is one below its text too, wherever that reaches out.
+        on_ground: c.on_ground || (t.scrolls && !bounds.is_empty() && holds(opaque, bounds)),
+        mixes: mixes,
+        draws: c.end > c.first,
+        plain: l.is_plain(c),
+        ..
+    }
+}
+
+// What can be seen at any time of what is under a transform and a clip, in its own px
+// (`GeometryMapper::VisibilityLimit`): the clip, or what there is to scroll to. The page scrolls
+// too.
+fn (l: DisplayList).limit_of(node: u32, clip: u32) raster::Rect {
+    if clip != 0 && l.clips[usize(clip)].transform == node {
+        return l.clips[usize(clip)].rect
+    }
+    if node == 0 {
+        return l.ground
+    }
+    let t: TransformNode = l.transforms[usize(node)]
+    if t.scrolls && !t.contents.is_empty() {
+        return t.contents
+    }
+    return EVERYWHERE
+}
+
+// The nearest clip that both are in.
+fn (l: DisplayList).common_clip(a: u32, b: u32) u32 {
+    var one: u32 = a
+    for one != 0 {
+        var other: u32 = b
+        for other != 0 && other != one {
+            other = l.clips[usize(other)].parent
+        }
+        if other == one {
+            return one
+        }
+        one = l.clips[usize(one)].parent
+    }
+    return 0
+}
+
+// The nearest transform that both are in.
+fn (l: DisplayList).common_transform(a: u32, b: u32) u32 {
+    var one: u32 = a
+    for one != 0 {
+        var other: u32 = b
+        for other != 0 && other != one {
+            other = l.transforms[usize(other)].parent
+        }
+        if other == one {
+            return one
+        }
+        one = l.transforms[usize(one)].parent
+    }
+    return 0
+}
+
+// Whether the clips from one up to another move with the layer of a transform
+// (`ClipChainInTransformCompositingBoundary`).
+fn (c: Compositor).clips_along(l: DisplayList, clip: u32, end: u32, transform: u32) bool {
+    let home: u32 = c.direct_above(l, transform)
+    var at: u32 = clip
+    for at != end {
+        if c.direct_above(l, l.clips[usize(at)].transform) != home {
+            return false
+        }
+        at = l.clips[usize(at)].parent
+    }
+    return true
+}
+
+// What the clips from one up to another let through at most; that one doesn't count.
+fn (l: DisplayList).seen_until(clip: u32, end: u32) raster::Rect {
+    var out: raster::Rect = EVERYWHERE
+    var at: u32 = clip
+    for at != end {
+        let c: ClipNode = l.clips[usize(at)]
+        let m: raster::Matrix = flattened(l.screen_matrix(c.transform, 1.0))
+        out = out.intersect(c.rect.mapped(m))
+        at = c.parent
+    }
+    return out
+}
+
+// The same for what they let through for sure.
+fn (l: DisplayList).held_until(clip: u32, end: u32) raster::Rect {
+    var out: raster::Rect = EVERYWHERE
+    var at: u32 = clip
+    for at != end {
+        let c: ClipNode = l.clips[usize(at)]
+        let m: raster::Matrix = flattened(l.screen_matrix(c.transform, 1.0))
+        if m.b != 0.0 || m.c != 0.0 {
+            return NOWHERE
+        }
+        match c.kind {
+            ClipKind.Rect => out = out.intersect(c.rect.mapped(m))
+            // Not even the middle of a rounded one counts (`FloatClipRect::IsTight`).
+            _ => return NOWHERE
+        }
+        at = c.parent
+    }
+    return out
+}
+
+// The largest rect with the corners of the shape cut off.
+fn core_of(r: raster::RoundRect) raster::Rect {
+    // (2 - sqrt(2)) / 2 of the radius.
+    let part: f32 = 0.292_893_2
+    return raster::Rect{
+        left: r.rect.left + math::max(r.x[0], r.x[3]) * part,
+        top: r.rect.top + math::max(r.y[0], r.y[1]) * part,
+        right: r.rect.right - math::max(r.x[1], r.x[2]) * part,
+        bottom: r.rect.bottom - math::max(r.y[2], r.y[3]) * part,
+    }
+}
+
+// The transform that Chromium gives a layer of its own, nearest above; 0 for the page.
+fn (c: Compositor).direct_above(l: DisplayList, node: u32) u32 {
+    var at: u32 = node
+    for at != 0 && !l.transforms[usize(at)].direct && !c.scrollers[usize(at)] {
+        at = l.transforms[usize(at)].parent
+    }
+    return at
+}
+
+fn (l: DisplayList).hides_back(node: u32) bool {
+    var at: u32 = node
+    for at != 0 {
+        if l.transforms[usize(at)].hides_back {
+            return true
+        }
+        at = l.transforms[usize(at)].parent
+    }
+    return false
+}
+
+// A layer that says it will move never has sharp text.
+fn (c: Compositor).wavers(l: DisplayList, node: u32) bool {
+    var at: u32 = c.direct_above(l, node)
+    for at != 0 {
+        if l.transforms[usize(at)].wavers {
+            return true
+        }
+        at = c.direct_above(l, l.transforms[usize(at)].parent)
+    }
+    return false
+}
+
+fn (l: DisplayList).greys_under(effect: u32) bool {
+    var at: u32 = effect
+    for at != 0 {
+        if l.effects[usize(at)].greys {
+            return true
+        }
+        at = l.effects[usize(at)].parent
+    }
+    return false
+}
+
+// `MightOverlap`: also after the page was scrolled under a layer that stays.
+fn (c: Compositor).may_overlap(l: DisplayList, a: Pending, b: Pending) bool {
+    let under_a: u32 = c.direct_above(l, a.transform)
+    let under_b: u32 = c.direct_above(l, b.transform)
+    if under_a == under_b {
+        return !a.box.intersect(b.box).is_empty()
+    }
+    let first: raster::Rect = l.transforms[usize(under_a)].widened(a.box)
+    let second: raster::Rect = l.transforms[usize(under_b)].widened(b.box)
+    return !first.intersect(second).is_empty()
+}
+
+// All places that what is under a pinned box can be at, as seen from the page.
+fn (t: TransformNode).widened(box: raster::Rect) raster::Rect {
+    if box.is_empty() {
+        return box
+    }
+    return raster::Rect{
+        left: box.left - t.travel.left,
+        top: box.top - t.travel.top,
+        right: box.right + t.travel.right,
+        bottom: box.bottom + t.travel.bottom,
+    }
+}
+
+fn area_of(r: raster::Rect) f32 {
+    if r.is_empty() {
+        return 0.0
+    }
+    return (r.right - r.left) * (r.bottom - r.top)
+}
+
+fn holds(outer: raster::Rect, inner: raster::Rect) bool {
+    return (
+        inner.is_empty()
+        || (
+            inner.left >= outer.left
+            && inner.top >= outer.top
+            && inner.right <= outer.right
+            && inner.bottom <= outer.bottom
+        )
+    )
+}
+
+// `MaximumCoveredRect`: the largest rect that both cover together, as far as it is easy to tell.
+fn covered_by(a: raster::Rect, b: raster::Rect) raster::Rect {
+    if a.is_empty() {
+        return b
+    }
+    if b.is_empty() {
+        return a
+    }
+    var best: raster::Rect = a
+    if area_of(b) > area_of(best) {
+        best = b
+    }
+    let left: f32 = math::max(a.left, b.left)
+    let top: f32 = math::max(a.top, b.top)
+    let right: f32 = math::min(a.right, b.right)
+    let bottom: f32 = math::min(a.bottom, b.bottom)
+    if left > right || top > bottom {
+        return best
+    }
+    let all: raster::Rect = union(a, b)
+    let upright = raster::Rect{ left: left, top: all.top, right: right, bottom: all.bottom }
+    if area_of(upright) > area_of(best) {
+        best = upright
+    }
+    let level = raster::Rect{ left: all.left, top: top, right: all.right, bottom: bottom }
+    if area_of(level) > area_of(best) {
+        best = level
+    }
+    return best
+}
+
+// ---- while recording --------------------------------------------------------------------
+
+// Where nothing is counted.
+const ALL_LOOKS: i32 = 1_000_000
+// `kOpCountLimit`: Blink looks at so many steps of one display item for its opaque part. The ground
+// of a section or a row is one item for all of its cells.
+const LOOKS_AT_ITEM: i32 = 8
+
+// An opaque ground was painted.
+fn (r: mut Recorder)->covers(ground: raster::Rect) {
+    r.looks -= 1
+    if r.looks < 0 {
+        return
+    }
+    let last: usize = r.list.chunks.len() - 1
+    let inner: raster::Rect = within_px(ground.intersect(r.cut))
+    if !inner.is_empty() {
+        r.list.chunks[last].opaque = covered_by(r.list.chunks[last].opaque, inner)
+        r.list.chunks[last].ground = covered_by(r.list.chunks[last].ground, inner)
+    }
+}
+
+// A gradient without transparent colours: text on it is sharp, but it doesn't make its layer
+// opaque.
+fn (r: mut Recorder)->shades(ground: raster::Rect) {
+    let last: usize = r.list.chunks.len() - 1
+    let inner: raster::Rect = within_px(ground.intersect(r.cut))
+    if !inner.is_empty() {
+        r.list.chunks[last].ground = covered_by(r.list.chunks[last].ground, inner)
+    }
+}
+
+// Text was painted.
+fn (r: mut Recorder)->text_over(rect: raster::Rect) {
+    let last: usize = r.list.chunks.len() - 1
+    r.list.chunks[last].ink = union(r.list.chunks[last].ink, rect)
+    r.list.chunks[last].painted = union(r.list.chunks[last].painted, rect)
+    if !r.list.chunks[last].on_ground && r.list.chunks[last].has_text {
+        return
+    }
+    r.list.chunks[last].has_text = true
+    r.list.chunks[last].on_ground = holds(r.list.chunks[last].ground, whole_px(rect))
+}

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg"><defs>
+<linearGradient id="g"><stop offset="0" stop-color="#d22"/><stop offset="1" stop-color="#22d"/></linearGradient>
+<clipPath id="k"><circle cx="12" cy="12" r="9"/></clipPath><path id="leaf" d="M2 2h20v20h-20z"/></defs>
+<style>.own{fill:#2a2}</style>
+<symbol id="plain" viewBox="0 0 24 24"><path d="M4 4h16v10h-16z" fill="currentColor"/><path class="own" d="M4 16h16v4h-16z"/></symbol>
+<symbol id="grad" viewBox="0 0 24 24"><path d="M2 2h20v20h-20z" fill="url(#g)"/></symbol>
+<symbol id="clip" viewBox="0 0 24 24"><path clip-path="url(#k)" d="M2 2h20v20h-20z" fill="#a50"/></symbol>
+<symbol id="nest" viewBox="0 0 24 24"><use href="#leaf" fill="#08a"/></symbol>
+<g id="group"><rect width="30" height="20" fill="#a0a"/><use href="#leaf" x="5" y="25"/></g>
+</svg>

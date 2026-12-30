@@ -1,0 +1,74 @@
+import jsvm
+import jslib::builtins
+import std::math
+import text::intl
+
+// `Intl.RelativeTimeFormat`.
+
+fn install_relative_time_format(vm: mut Vm, at: Installer) {
+    let p: Value = at.class(mut vm, C_RELATIVE_TIME_FORMAT, 0, relative_time_constructor)
+    builtins::method(mut vm, p, "resolvedOptions", 0, relative_time_resolved)
+    builtins::method(mut vm, p, "format", 2, relative_time_format)
+    builtins::method(mut vm, p, "formatToParts", 2, relative_time_to_parts)
+    builtins::tag(mut vm, p, "Intl.RelativeTimeFormat")
+}
+
+fn relative_time_constructor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    try check_new(mut vm, args, C_RELATIVE_TIME_FORMAT)
+    let proto: Value = try new_prototype(mut vm, mut host, args, C_RELATIVE_TIME_FORMAT)
+    let asked: List<String> = try requested_locales(mut vm, mut host, vm.arg(args, 0))
+    let given: Value = vm.arg(args, 1)
+    let bag: Value = try coerced_options(mut vm, mut host, given, "Intl.RelativeTimeFormat")
+    let options: String = try read_options(mut vm, mut host, "RelativeTimeFormat", bag)
+    let request: String = request_text(RELATIVE_TIMES, asked, options)
+    return try with_formatter(mut vm, proto, C_RELATIVE_TIME_FORMAT, request)
+}
+
+fn relative_time_resolved(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let f: Value = try receiver(mut vm, mut host, args, C_RELATIVE_TIME_FORMAT, "resolvedOptions")
+    let place: usize = try formatter_of(mut vm, f)
+    return resolved_at(mut vm, place)
+}
+
+fn relative_time_format(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let f: Value = try receiver(mut vm, mut host, args, C_RELATIVE_TIME_FORMAT, "format")
+    let n: f64 = try vm->to_number(mut host, vm.arg(args, 0))
+    let unit: String = try vm->to_text(mut host, vm.arg(args, 1))
+    return vm->string((try relative_time(mut vm, f, n, unit, "format")).text)
+}
+
+fn relative_time_to_parts(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let f: Value = try receiver(mut vm, mut host, args, C_RELATIVE_TIME_FORMAT, "formatToParts")
+    let n: f64 = try vm->to_number(mut host, vm.arg(args, 0))
+    let unit: String = try vm->to_text(mut host, vm.arg(args, 1))
+    let out: intl::Formatted = try relative_time(mut vm, f, n, unit, "formatToParts")
+    let singular: String = intl::relative_unit(unit) ?? ""
+    return parts_array(mut vm, out, singular, false)
+}
+
+fn relative_time(
+    vm: mut Vm,
+    f: Value,
+    n: f64,
+    unit: String,
+    method: String,
+) intl::Formatted!Thrown {
+    let name: String = "Intl.RelativeTimeFormat.prototype.${method}()"
+    if intl::relative_unit(unit) == null {
+        return vm->throw_range("Invalid unit argument for ${name} '${unit}'")
+    }
+    if !math::is_finite(n) {
+        return vm->throw_range("Value need to be finite number for ${name}")
+    }
+    let place: usize = try formatter_of(mut vm, f)
+    let kept: jsvm::Formatter = vm.library.formatters[place].formatter
+    let out: intl::Formatted!intl::IntlError
+    match kept {
+        jsvm::Formatter.Relative => out = kept.relative.formatted(n, unit)
+        _ => out = intl::Formatted{ text: "", parts: List<intl::Part>.new() }
+    }
+    if out.error != null {
+        return thrown(mut vm, out.error)
+    }
+    return out
+}

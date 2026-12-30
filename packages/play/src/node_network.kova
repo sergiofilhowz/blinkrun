@@ -1,0 +1,257 @@
+import play::coding
+import jsvm
+import net::headers
+import play::browser
+import play::os
+
+// `N`: requests, routes, downloads, and the test's own requests.
+
+fn context_of(id: u64) u32 {
+    return u32(id >> 32)
+}
+
+fn number_in(id: u64) u32 {
+    return u32(id & 0xFFFF_FFFF)
+}
+
+fn (h: mut Host)->n_request_info(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let id: u64 = long_id_at(vm, args, 0)
+    let info: ?browser::Data = h.browser.request_info(context_of(id), number_in(id), h.origin)
+    if info == null {
+        return jsvm::UNDEFINED
+    }
+    return h->value_of(mut vm, info.clone())
+}
+
+fn (h: mut Host)->n_response_info(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let id: u64 = long_id_at(vm, args, 0)
+    let info: ?browser::Data = h.browser.response_info(context_of(id), number_in(id))
+    if info == null {
+        return jsvm::NULL
+    }
+    return h->value_of(mut vm, info.clone())
+}
+
+fn (h: mut Host)->n_wait_for_response(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let id: u64 = long_id_at(vm, args, 0)
+    let op: u32 = h->take_id()
+    let p: jsvm::Value = h->wait_for(mut vm, op)
+    h.browser->wait_for_response(op, context_of(id), number_in(id))
+    return p
+}
+
+fn (h: mut Host)->n_response_body(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let id: u64 = long_id_at(vm, args, 0)
+    let op: u32 = h->take_id()
+    let p: jsvm::Value = h->wait_for(mut vm, op)
+    h.browser->response_body(op, context_of(id), number_in(id))
+    return p
+}
+
+fn (h: mut Host)->n_routing(vm: jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let patterns: ?String
+    if args.count > 2 && vm.arg(args, 2).is_string() {
+        patterns = text_at(vm, args, 2)
+    } else {
+        patterns = null
+    }
+    h.browser->set_routing(id_at(vm, args, 0), flag_at(vm, args, 1), own patterns)
+    return jsvm::UNDEFINED
+}
+
+fn (h: mut Host)->n_web_socket_routing(vm: jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    h.browser->set_socket_routing(id_at(vm, args, 0), flag_at(vm, args, 1))
+    return jsvm::UNDEFINED
+}
+
+fn (h: mut Host)->n_route_fulfill(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    h->seat()
+    let id: u64 = long_id_at(vm, args, 0)
+    let o: jsvm::Value = vm.arg(args, 1)
+    let list: headers::Headers = headers_of(mut vm, field(mut vm, o, "headers"))
+    var body: List<u8> = bytes_field(mut vm, o, "body") ?? List<u8>.new()
+    let path: ?String = text_field(mut vm, o, "path")
+    if path != null {
+        let read: List<u8>!os::OsError = os::read_file(path)
+        if read.error != null {
+            return throw_os(mut vm, read.error)
+        }
+        body = own read
+    }
+    let status: u16 = u16(within(number_field(mut vm, o, "status", 200), 0, 65_535))
+    let op: u32 = h->take_id()
+    let p: jsvm::Value = h->wait_for(mut vm, op)
+    h.browser->fulfill(op, context_of(id), number_in(id), status, list, body)
+    return p
+}
+
+fn (h: mut Host)->n_route_continue(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    h->seat()
+    let id: u64 = long_id_at(vm, args, 0)
+    let o: jsvm::Value = vm.arg(args, 1)
+    let list: ?headers::Headers
+    let given: jsvm::Value = field(mut vm, o, "headers")
+    if given.is_object() {
+        list = headers_of(mut vm, given)
+    } else {
+        list = null
+    }
+    let over = browser::Overrides{
+        url: text_field(mut vm, o, "url"),
+        method: text_field(mut vm, o, "method"),
+        headers: own list,
+        body: bytes_field(mut vm, o, "body"),
+    }
+    let op: u32 = h->take_id()
+    let p: jsvm::Value = h->wait_for(mut vm, op)
+    h.browser->go_on(op, context_of(id), number_in(id), over)
+    return p
+}
+
+fn (h: mut Host)->n_route_abort(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    h->seat()
+    let id: u64 = long_id_at(vm, args, 0)
+    let op: u32 = h->take_id()
+    let p: jsvm::Value = h->wait_for(mut vm, op)
+    h.browser->abort(op, context_of(id), number_in(id), text_at(vm, args, 1))
+    return p
+}
+
+fn (h: mut Host)->n_web_socket_route(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let id: u64 = long_id_at(vm, args, 0)
+    let o: jsvm::Value = vm.arg(args, 2)
+    let message: jsvm::Value = field(mut vm, o, "message")
+    let is_binary: bool = has_bytes(vm, message)
+    let bytes: List<u8>
+    if is_binary {
+        bytes = bytes_of(vm, message)
+    } else {
+        bytes = text_of(vm, message).bytes().clone()
+    }
+    h.browser->route_socket(
+        context_of(id),
+        number_in(id),
+        text_at(vm, args, 1),
+        browser::SocketWords{
+            is_binary: is_binary,
+            bytes: bytes,
+            code: u16(within(number_field(mut vm, o, "code", 1005), 0, 65_535)),
+            reason: text_field(mut vm, o, "reason") ?? "",
+            is_clean: flag_field(mut vm, o, "wasClean"),
+        },
+    )
+    return jsvm::UNDEFINED
+}
+
+fn (h: mut Host)->n_dialog(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let given: jsvm::Value = vm.arg(args, 2)
+    let accept: bool = vm.arg(args, 1) == jsvm::TRUE
+    // Accepted without a text, a prompt gives an empty one.
+    let text: ?String
+    if given.is_string() {
+        text = vm.text(given).clone()
+    } else if accept {
+        text = ""
+    } else {
+        text = null
+    }
+    let op: u32 = h->take_id()
+    let p: jsvm::Value = h->wait_for(mut vm, op)
+    h->seat()
+    h.browser->answer_dialog(op, id_at(vm, args, 0), accept, text)
+    return p
+}
+
+fn (h: mut Host)->n_new_cdpsession(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let session: u64 = h.browser->open_tools(browser::page_of(long_id_at(vm, args, 0)))
+    if session == 0 {
+        let text: String = "Target page, context or browser has been closed"
+        return throw_failure(mut vm, text, "")
+    }
+    return jsvm::Value.number(f64(session))
+}
+
+fn (h: mut Host)->n_cdp(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let o: jsvm::Value = vm.arg(args, 2)
+    var patterns = List<String>.new()
+    for item in items_field(mut vm, o, "patterns") {
+        patterns->push(text_field(mut vm, item, "urlPattern") ?? "*")
+    }
+    if patterns.len() == 0 {
+        patterns->push("*")
+    }
+    let given: jsvm::Value = field(mut vm, o, "headers")
+    var over = browser::Overrides{
+        url: text_field(mut vm, o, "url"),
+        method: text_field(mut vm, o, "method"),
+        ..
+    }
+    if given.is_object() {
+        over.headers = headers_of(mut vm, given)
+    }
+    let sent: ?String = text_field(mut vm, o, "postData")
+    if sent != null {
+        over.body = coding::base64_bytes(sent.bytes())
+    }
+    let body: String = text_field(mut vm, o, "body") ?? ""
+    let words = browser::ToolWords{
+        request: text_field(mut vm, o, "requestId") ?? "",
+        patterns: own patterns,
+        status: u16(within(number_field(mut vm, o, "responseCode", 200), 0, 65_535)),
+        headers: headers_of(mut vm, field(mut vm, o, "responseHeaders")),
+        body: coding::base64_bytes(body.bytes()),
+        over: own over,
+        reason: text_field(mut vm, o, "errorReason") ?? "Failed",
+        is_jpeg: text_field(mut vm, o, "format") == "jpeg",
+        quality: u32(within(number_field(mut vm, o, "quality", 80), 0, 4_294_967_295)),
+    }
+    let op: u32 = h->take_id()
+    let p: jsvm::Value = h->wait_for(mut vm, op)
+    h.browser->use_tools(op, long_id_at(vm, args, 0), text_at(vm, args, 1), own words)
+    return p
+}
+
+fn (h: mut Host)->n_detach_cdpsession(vm: jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    h.browser->close_tools(long_id_at(vm, args, 0))
+    return jsvm::UNDEFINED
+}
+
+fn (h: mut Host)->n_download(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let op: u32 = h->take_id()
+    let p: jsvm::Value = h->wait_for(mut vm, op)
+    h.browser->wish_of_download(op, id_at(vm, args, 0), text_at(vm, args, 1), text_at(vm, args, 2))
+    return p
+}
+
+fn (h: mut Host)->n_request(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    h->seat()
+    let o: jsvm::Value = vm.arg(args, 1)
+    let login: jsvm::Value = field(mut vm, o, "httpCredentials")
+    let ask = browser::Ask{
+        url: text_field(mut vm, o, "url") ?? "",
+        method: text_field(mut vm, o, "method") ?? "GET",
+        headers: headers_of(mut vm, field(mut vm, o, "headers")),
+        body: bytes_field(mut vm, o, "body") ?? List<u8>.new(),
+        timeout: number_field(mut vm, o, "timeout", 0),
+        max_redirects: i32(
+            within(number_field(mut vm, o, "maxRedirects", 20), -2_147_483_648, 2_147_483_647)
+        ),
+        any_certificate: flag_field(mut vm, o, "ignoreHTTPSErrors"),
+        username: text_field(mut vm, login, "username") ?? "",
+        password: text_field(mut vm, login, "password") ?? "",
+        login_origin: text_field(mut vm, login, "origin") ?? "",
+        has_login: login.is_object(),
+        login_first: text_field(mut vm, login, "send") == "always",
+        token: whole_of(field(mut vm, o, "token")),
+        max_retries: u32(within(number_field(mut vm, o, "maxRetries", 0), 0, 4_294_967_295)),
+    }
+    let op: u32 = h->take_id()
+    let p: jsvm::Value = h->wait_for(mut vm, op)
+    h.browser->request(op, id_at(vm, args, 0), own ask)
+    return p
+}
+
+fn (h: mut Host)->n_cancel_request(vm: jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    h.browser->cancel_call(id_at(vm, args, 0))
+    return jsvm::UNDEFINED
+}

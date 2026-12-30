@@ -1,0 +1,135 @@
+import dom::names
+import std::testing
+
+const STYLE_OF_COLUMNS: String = "<!DOCTYPE html><body style='margin: 0'><style>#c { columns: 2; column-gap: 20px; width: 220px } i { display: block; height: 30px }</style>"
+
+// The rects are Chromium's.
+test "columns are as tall as their contents need" {
+    let p: Page = Page.read(
+        "${STYLE_OF_COLUMNS}<div id=c><i id=a></i><i id=b></i><i id=d></i></div>",
+    )
+    testing::expect(
+        p.layout.bounding_rect(p.find("c")) == Bounds{ x: 0.0, y: 0.0, w: 220.0, h: 45.0 },
+    )
+    testing::expect(
+        p.layout.client_rects(p.find("b"))
+        == [
+            Bounds{ x: 0.0, y: 30.0, w: 100.0, h: 15.0 },
+            Bounds{ x: 120.0, y: 0.0, w: 100.0, h: 15.0 },
+        ],
+    )
+    testing::expect(
+        p.layout.bounding_rect(p.find("d")) == Bounds{ x: 120.0, y: 15.0, w: 100.0, h: 30.0 },
+    )
+}
+
+test "a box across the columns, and what breaks before a box" {
+    let p: Page = Page.read(
+        "${STYLE_OF_COLUMNS}<div id=c><i></i><i id=a></i><h1 id=h style='column-span: all; margin: 10px 0; height: 20px'></h1><i></i><i id=b style='break-before: column'></i></div>",
+    )
+    testing::expect(
+        p.layout.bounding_rect(p.find("a")) == Bounds{ x: 120.0, y: 0.0, w: 100.0, h: 30.0 },
+    )
+    testing::expect(
+        p.layout.bounding_rect(p.find("h")) == Bounds{ x: 0.0, y: 40.0, w: 220.0, h: 20.0 },
+    )
+    testing::expect(
+        p.layout.bounding_rect(p.find("b")) == Bounds{ x: 120.0, y: 70.0, w: 100.0, h: 30.0 },
+    )
+}
+
+test "contents that go over a box, and columns over the container" {
+    let p: Page = Page.read(
+        "${STYLE_OF_COLUMNS}<div id=c style='height: 40px; column-fill: auto; overflow: auto'><div id=a style='height: 10px'><i style='height: 100px'></i></div></div>",
+    )
+    testing::expect(
+        p.layout.client_rects(p.find("a"))
+        == [
+            Bounds{ x: 0.0, y: 0.0, w: 100.0, h: 10.0 },
+            Bounds{ x: 120.0, y: 0.0, w: 100.0, h: 0.0 },
+            Bounds{ x: 240.0, y: 0.0, w: 100.0, h: 0.0 },
+        ],
+    )
+    testing::expect(p.layout.scroll_range(p.layout.box_of(p.find("c"))).w == 340)
+}
+
+test "columns follow a change" {
+    var p: Page = Page.read(
+        "${STYLE_OF_COLUMNS}<div id=c><i id=a></i><i id=b></i><i id=d></i></div>",
+    )
+    p.dom->set_attribute(p.find("a"), names::STYLE, "height: 60px")
+    p->follow()
+    testing::expect(p.layout.bounding_rect(p.find("c")).h == 60.0)
+    p.dom->set_attribute(p.find("c"), names::STYLE, "columns: auto")
+    p->follow()
+    testing::expect(p.layout.bounding_rect(p.find("c")).h == 120.0)
+}
+
+test "padding below that has no room takes the last piece with it" {
+    let p: Page = Page.read(
+        "${STYLE_OF_COLUMNS}<div id=c style='column-fill: auto; height: 50px'><div id=a style='padding-bottom: 30px'><p style='margin: 0; height: 20px'></p><p id=b style='margin: 0; height: 20px'></p></div></div>",
+    )
+    testing::expect(
+        p.layout.bounding_rect(p.find("a")) == Bounds{ x: 0.0, y: 0.0, w: 220.0, h: 50.0 },
+    )
+    testing::expect(
+        p.layout.bounding_rect(p.find("b")) == Bounds{ x: 120.0, y: 0.0, w: 100.0, h: 20.0 },
+    )
+}
+
+test "what has no height stays at the end of its column" {
+    let p: Page = Page.read(
+        "${STYLE_OF_COLUMNS}<div id=c style='columns: 1'><i></i><div id=a><div id=b></div></div><span id=s><div id=d></div></span><u id=o style='position: absolute'></u></div>",
+    )
+    for id in ["a", "b", "s", "d", "o"] {
+        let r: Bounds = p.layout.bounding_rect(p.find(id))
+        testing::expect(r.x == 0.0 && r.y == 30.0)
+    }
+}
+
+test "the pieces of the strip tell where each is shown" {
+    for style in ["", "direction: rtl", "writing-mode: vertical-rl", "writing-mode: vertical-lr"] {
+        let p: Page = Page.read(
+            "${STYLE_OF_COLUMNS}<div id=c style='width: auto; column-count: 2; inline-size: 220px; padding: 1px 2px 3px 4px; ${style}'><p id=a style='margin: 0; block-size: 30px; break-inside: avoid'></p><p id=b style='margin: 0; block-size: 30px; break-inside: avoid'></p></div>",
+        )
+        let c: BoxId = p.layout.box_of(p.find("c"))
+        let g: Geometry = p.layout.work.geo[usize(c)]
+        let flow: ?ColumnFlow = p.layout.work.column_flow(p.layout.tree, c)
+        if flow == null {
+            panic("no columns")
+        }
+        let pieces: List<ColumnPiece> = flow.pieces(Size{ w: g.w, h: g.h })
+        testing::expect(pieces.len() == 2)
+        for i, id in ["a", "b"] {
+            let child: Geometry = p.layout.work.geo[usize(p.layout.box_of(p.find(id)))]
+            let shown: Bounds = p.layout.bounding_rect(p.find(id))
+            testing::expect(shown.x == f64(child.x + pieces[i].by.x) / 64.0)
+            testing::expect(shown.y == f64(child.y + pieces[i].by.y) / 64.0)
+            testing::expect(shown.x == f64(pieces[i].shown.x) / 64.0)
+            testing::expect(shown.y == f64(pieces[i].shown.y) / 64.0)
+        }
+    }
+}
+
+test "columns that were measured without a height are cut again when they have one" {
+    var p: Page = Page.read(
+        "<!DOCTYPE html><style>body { font: 16px/18px serif } p { margin: 0 }</style><div style='display: flex; flex-direction: column'><div style='columns: 3; height: 60px'><svg width=20 height=90 style='display: block'></svg><p>one<br>two</p><p id=a>one<br>two</p></div><p id=o>word</p></div>",
+    )
+    let first: Bounds = p.layout.bounding_rect(p.find("a"))
+    // The second column has no room for it.
+    testing::expect(first.x > 541.0 && first.y == 8.0)
+    p.dom->set_attribute(p.find("o"), names::STYLE, "height: 40px")
+    p->follow()
+    testing::expect(p.layout.bounding_rect(p.find("a")) == first)
+}
+
+test "orphans and widows say how many lines stay together" {
+    let p: Page = Page.read(
+        "<!DOCTYPE html><style>body { margin: 0; line-height: 20px } main { columns: 2; width: 200px; column-gap: 0 }</style><main style='orphans: 1; widows: 1'><div>a<br><b id=a>b</b></div></main><main style='columns: 3; width: 300px; height: 60px; column-fill: auto; orphans: 2; widows: 5'><div>a<br>b<br>c</div><div>a<br>b<br><b id=b>c</b><br><b id=c>d</b></div></main>",
+    )
+    testing::expect(p.layout.bounding_rect(p.find("a")).x == 100.0)
+    // The second block starts after a break, so that its first three lines aren't `orphans` of it:
+    // not two and two.
+    testing::expect(p.layout.bounding_rect(p.find("b")).x == 100.0)
+    testing::expect(p.layout.bounding_rect(p.find("c")).x == 200.0)
+}

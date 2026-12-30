@@ -1,0 +1,211 @@
+import jsvm
+import play::os
+
+// `N.fs`.
+
+fn new_stat(vm: mut jsvm::Vm, s: os::FileStat) jsvm::Value {
+    let o: jsvm::Value = vm->object()
+    put_number(mut vm, o, "mode", f64(s.mode))
+    put_number(mut vm, o, "size", f64(s.size))
+    put_number(mut vm, o, "ino", f64(s.ino))
+    put_number(mut vm, o, "dev", f64(s.dev))
+    put_number(mut vm, o, "nlink", f64(s.nlink))
+    put_number(mut vm, o, "uid", f64(s.uid))
+    put_number(mut vm, o, "gid", f64(s.gid))
+    put_number(mut vm, o, "rdev", f64(s.rdev))
+    put_number(mut vm, o, "blksize", f64(s.blksize))
+    put_number(mut vm, o, "blocks", f64(s.blocks))
+    put_number(mut vm, o, "atimeMs", s.atime)
+    put_number(mut vm, o, "mtimeMs", s.mtime)
+    put_number(mut vm, o, "ctimeMs", s.ctime)
+    put_number(mut vm, o, "birthtimeMs", s.birthtime)
+    return o
+}
+
+// What most of them do: nothing, or an error.
+fn nothing_or(vm: mut jsvm::Vm, error: ?os::OsError) jsvm::Value!jsvm::Thrown {
+    if error != null {
+        return throw_os(mut vm, error)
+    }
+    return jsvm::UNDEFINED
+}
+
+fn (_: mut Host)->n_fs_read_file(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let bytes: List<u8>!os::OsError = os::read_file(text_at(vm, args, 0))
+    if bytes.error != null {
+        return throw_os(mut vm, bytes.error)
+    }
+    return new_bytes(mut vm, own bytes)
+}
+
+fn flags_at(vm: jsvm::Vm, args: jsvm::Args, i: u32) i32 {
+    return os::open_flags(text_at(vm, args, i)) ?? 0
+}
+
+fn (_: mut Host)->n_fs_write_file(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let path: String = text_at(vm, args, 0)
+    let flags: i32 = flags_at(vm, args, 2)
+    let mode: u32 = u32(within(number_at(vm, args, 3), 0, 4_294_967_295))
+    let bytes: ?[]u8 = vm.bytes_of(vm.arg(args, 1))
+    let done: !os::OsError
+    if bytes != null {
+        done = os::write_file(path, bytes, flags, mode)
+    } else {
+        done = os::write_file(path, "", flags, mode)
+    }
+    return try nothing_or(mut vm, done.error)
+}
+
+fn (_: mut Host)->n_fs_stat(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let s: ?os::FileStat!os::OsError = os::stat(text_at(vm, args, 0), flag_at(vm, args, 1))
+    if s.error != null {
+        return throw_os(mut vm, s.error)
+    }
+    if s == null {
+        return jsvm::NULL
+    }
+    return new_stat(mut vm, s)
+}
+
+fn (_: mut Host)->n_fs_readdir(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let entries: List<os::Entry>!os::OsError = os::read_directory(text_at(vm, args, 0))
+    if entries.error != null {
+        return throw_os(mut vm, entries.error)
+    }
+    var items = List<jsvm::Value>.new()
+    for entry in entries {
+        let name: jsvm::Value = vm->string(entry.name)
+        items->push(vm->array([name, jsvm::Value.number(f64(entry.kind))]))
+    }
+    return vm->array(items)
+}
+
+fn (_: mut Host)->n_fs_mkdir(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let mode: u32 = u32(within(number_at(vm, args, 1), 0, 4_294_967_295))
+    return try nothing_or(mut vm, os::make_directory(text_at(vm, args, 0), mode).error)
+}
+
+fn (_: mut Host)->n_fs_rmdir(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    return try nothing_or(mut vm, os::remove_directory(text_at(vm, args, 0)).error)
+}
+
+fn (_: mut Host)->n_fs_unlink(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    return try nothing_or(mut vm, os::unlink(text_at(vm, args, 0)).error)
+}
+
+fn (_: mut Host)->n_fs_remove(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    return try nothing_or(mut vm, os::remove(text_at(vm, args, 0)).error)
+}
+
+fn (_: mut Host)->n_fs_rename(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    return try nothing_or(mut vm, os::rename(text_at(vm, args, 0), text_at(vm, args, 1)).error)
+}
+
+fn (_: mut Host)->n_fs_copy_file(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    return try nothing_or(mut vm, os::copy_file(text_at(vm, args, 0), text_at(vm, args, 1)).error)
+}
+
+fn (_: mut Host)->n_fs_link(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    return try nothing_or(mut vm, os::link(text_at(vm, args, 0), text_at(vm, args, 1)).error)
+}
+
+fn (_: mut Host)->n_fs_symlink(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    return try nothing_or(mut vm, os::symlink(text_at(vm, args, 0), text_at(vm, args, 1)).error)
+}
+
+fn (_: mut Host)->n_fs_readlink(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let text: String!os::OsError = os::read_link(text_at(vm, args, 0))
+    if text.error != null {
+        return throw_os(mut vm, text.error)
+    }
+    return vm->string(text)
+}
+
+fn (_: mut Host)->n_fs_realpath(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let text: String!os::OsError = os::real_path(text_at(vm, args, 0))
+    if text.error != null {
+        return throw_os(mut vm, text.error)
+    }
+    return vm->string(text)
+}
+
+fn (_: mut Host)->n_fs_chmod(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let mode: u32 = u32(within(number_at(vm, args, 1), 0, 4_294_967_295))
+    return try nothing_or(mut vm, os::chmod(text_at(vm, args, 0), mode).error)
+}
+
+fn (_: mut Host)->n_fs_utimes(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let a: f64 = number_at(vm, args, 1)
+    let m: f64 = number_at(vm, args, 2)
+    return try nothing_or(mut vm, os::set_times(text_at(vm, args, 0), a, m).error)
+}
+
+fn (_: mut Host)->n_fs_access(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let mode: i32 = i32(within(number_at(vm, args, 1), -2_147_483_648, 2_147_483_647))
+    return try nothing_or(mut vm, os::access(text_at(vm, args, 0), mode).error)
+}
+
+fn (_: mut Host)->n_fs_open(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let mode: u32 = u32(within(number_at(vm, args, 2), 0, 4_294_967_295))
+    let fd: i32!os::OsError = os::open(text_at(vm, args, 0), flags_at(vm, args, 1), mode)
+    if fd.error != null {
+        return throw_os(mut vm, fd.error)
+    }
+    return jsvm::Value.int(fd)
+}
+
+fn fd_at(vm: jsvm::Vm, args: jsvm::Args) i32 {
+    return i32(within(number_at(vm, args, 0), -2_147_483_648, 2_147_483_647))
+}
+
+fn (_: mut Host)->n_fs_close(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    return try nothing_or(mut vm, os::close(fd_at(vm, args)).error)
+}
+
+fn (_: mut Host)->n_fs_fstat(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let s: os::FileStat!os::OsError = os::stat_open(fd_at(vm, args))
+    if s.error != null {
+        return throw_os(mut vm, s.error)
+    }
+    return new_stat(mut vm, s)
+}
+
+fn (_: mut Host)->n_fs_read(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let length: usize = usize(within(number_at(vm, args, 1), 0, 9_007_199_254_740_991))
+    let bytes: List<u8>!os::OsError = os::read(
+        fd_at(vm, args),
+        length,
+        i64(within(number_at(vm, args, 2), -9_007_199_254_740_991, 9_007_199_254_740_991)),
+    )
+    if bytes.error != null {
+        return throw_os(mut vm, bytes.error)
+    }
+    return new_bytes(mut vm, own bytes)
+}
+
+fn (_: mut Host)->n_fs_write(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let bytes: List<u8> = bytes_at(vm, args, 1)
+    let count: usize!os::OsError = os::write(
+        fd_at(vm, args),
+        bytes,
+        i64(within(number_at(vm, args, 2), -9_007_199_254_740_991, 9_007_199_254_740_991)),
+    )
+    if count.error != null {
+        return throw_os(mut vm, count.error)
+    }
+    return jsvm::Value.count(count)
+}
+
+fn (_: mut Host)->n_fs_truncate(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    return try nothing_or(
+        mut vm,
+        os::truncate(
+            fd_at(vm, args),
+            i64(within(number_at(vm, args, 1), -9_007_199_254_740_991, 9_007_199_254_740_991)),
+        ).error,
+    )
+}
+
+fn (_: mut Host)->n_fs_fsync(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    return try nothing_or(mut vm, os::sync(fd_at(vm, args)).error)
+}

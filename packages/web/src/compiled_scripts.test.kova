@@ -1,0 +1,45 @@
+import jsvm
+import std::testing
+
+test "a script is compiled once" {
+    var scripts: CompiledScripts = CompiledScripts{ .. }
+    let text: String = "var a = 1;".repeat(100)
+    let first: jsvm::Code!jsvm::syntax::SyntaxError = scripts->compile(
+        text,
+        "http://a.test/a.js",
+        jsvm::Kind.Script,
+    )
+    let again: jsvm::Code!jsvm::syntax::SyntaxError = scripts->compile(
+        text,
+        "http://a.test/a.js",
+        jsvm::Kind.Script,
+    )
+    testing::expect(first.error == null)
+    testing::expect(again.error == null)
+    testing::expect(scripts.kept.len() == 1)
+    // Another address, another kind: its stack traces and its scope are others.
+    let elsewhere: jsvm::Code!jsvm::syntax::SyntaxError = scripts->compile(
+        text,
+        "http://a.test/b.js",
+        jsvm::Kind.Script,
+    )
+    let module: jsvm::Code!jsvm::syntax::SyntaxError = scripts->compile(
+        text,
+        "http://a.test/a.js",
+        jsvm::Kind.Module,
+    )
+    testing::expect(elsewhere.error == null)
+    testing::expect(module.error == null)
+    testing::expect(scripts.kept.len() == 3)
+    let whole: usize = scripts.size
+    let broken: jsvm::Code!jsvm::syntax::SyntaxError = scripts->compile(
+        "${text}(",
+        "http://a.test/a.js",
+        jsvm::Kind.Script,
+    )
+    testing::expect(broken.error != null)
+    testing::expect(scripts.kept.len() == 3)
+    scripts->drop_oldest()
+    testing::expect(scripts.kept.len() == 2)
+    testing::expect(scripts.size > 0 && scripts.size < whole)
+}

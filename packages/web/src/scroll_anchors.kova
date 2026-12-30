@@ -1,0 +1,388 @@
+import css
+import layout
+import std
+import std::math
+
+// Scroll anchoring: what a user reads stays where it is when something above it comes, goes or
+// grows. As Chromium's `ScrollAnchor`: a scroller that isn't at its start holds on to the first
+// thing that is seen in it, and after a layout it scrolls by as far as that moved. Whatever else
+// scrolls it lets go.
+
+// What a scroller holds on to.
+struct ScrollAnchor {
+    scroller: u32,
+    // An element or a text.
+    node: u32,
+    // Where its corner was below the top of the scroller, or right of it when lines run down.
+    at: f64,
+}
+
+// Of an element between the anchor and the scroller, what says that a script moves things about
+// itself.
+struct AnchoringStyle {
+    node: u32,
+    style: layout::BoxStyle,
+}
+
+// A scroller whose anchor counts for the layout that begins.
+struct HeldScroller {
+    scroller: u32,
+    // How far it was scrolled.
+    from: f64,
+    way: List<AnchoringStyle>,
+}
+
+// A node was taken out of the tree. Its boxes are none to hold on to, also when it is back by now.
+fn (p: mut Page)->let_anchors_go(node: u32) {
+    // More than are ever seen at once.
+    if p.scrolling.gone.len() < 4096 {
+        p.scrolling.gone->push(node)
+    }
+    var freed: u32 = 0
+    for it in p.scrolling.anchors.entries() {
+        if p.dom.contains_deep(node, it.value.node) {
+            freed = it.key
+        }
+    }
+    if freed != 0 {
+        p.scrolling.anchors->remove(freed)
+    }
+}
+
+// How the search goes on after a box.
+enum AnchorSearch implements std::Equality {
+    // Not in it, but behind it.
+    Skip,
+    Continue,
+    Found,
+}
+
+// Before a layout, while boxes are where they were.
+fn (p: mut Page)->hold_anchors() {
+    p.scrolling.held->clear()
+    if p.view.boxes.scrolls.len() == 0 {
+        p.scrolling.gone->clear()
+        return
+    }
+    var scrollers = List<u32>.new()
+    for it in p.view.boxes.scrolls.entries() {
+        scrollers->push(it.key)
+    }
+    for scroller in scrollers {
+        let b: layout::BoxId = p.scroller_box(scroller)
+        if b == 0 || !p.is_anchoring(p.styled_scroller(scroller)) {
+            p.scrolling.anchors->remove(scroller)
+            continue
+        }
+        if p.anchoring_offset(b) == 0.0 {
+            p.scrolling.anchors->remove(scroller)
+            continue
+        }
+        let known: ?ScrollAnchor = p.scrolling.anchors.get(scroller)
+        if known == null || !p.still_anchors(known.node, p.styled_scroller(scroller)) {
+            let found: u32 = p->find_anchor(scroller, b)
+            if found == 0 {
+                p.scrolling.anchors->remove(scroller)
+                continue
+            }
+            let at: f64 = p.anchor_place(found, b) ?? 0.0
+            p.scrolling.anchors->put(
+                scroller,
+                ScrollAnchor{ scroller: scroller, node: found, at: at },
+            )
+        }
+        let anchor: u32 = p.scrolling.anchors.at(scroller).node
+        let way: List<AnchoringStyle> = p.anchoring_way(anchor, b)
+        p.scrolling.held->push(
+            HeldScroller{ scroller: scroller, from: p.anchoring_offset(b), way: own way },
+        )
+    }
+    p.scrolling.gone->clear()
+}
+
+// How far a scroller is in the direction in which its lines follow each other.
+fn (p: Page).anchoring_offset(b: layout::BoxId) f64 {
+    let by: layout::Offset = p.scrolled(b)
+    if p.lines_run_down(b) {
+        return f64(by.x) / UNIT
+    }
+    return f64(by.y) / UNIT
+}
+
+// After it: scrolls by as far as each anchor moved.
+fn (p: mut Page)->follow_anchors() {
+    if p.scrolling.held.len() == 0 {
+        return
+    }
+    let held: List<HeldScroller> = p.scrolling.held.clone()
+    p.scrolling.held->clear()
+    for it in held {
+        let b: layout::BoxId = p.scroller_box(it.scroller)
+        let anchor: ?ScrollAnchor = p.scrolling.anchors.get(it.scroller)
+        if b == 0 || anchor == null {
+            continue
+        }
+        let now: ?f64 = p.anchor_place(anchor.node, b)
+        if now == null || p.is_moved_by_style(it) {
+            p.scrolling.anchors->remove(it.scroller)
+            continue
+        }
+        // As both are painted, on whole pixels.
+        let by: f64 = math::round(now) - math::round(anchor.at)
+        if by == 0.0 {
+            if p.anchoring_offset(b) != it.from {
+                // The layout went the same way before, for there is less to scroll.
+                p->ask_scroll_event(it.scroller, false)
+            }
+            continue
+        }
+        var to: Point = p.scroll_offset(it.scroller)
+        if p.lines_run_down(b) {
+            to.x += by
+        } else {
+            to.y += by
+        }
+        p->put_scroll(it.scroller, to)
+        // It is still the same that is held.
+        p.scrolling.anchors->put(it.scroller, anchor)
+    }
+}
+
+// Whether a script would hear that a scroller followed its anchor: then a frame lays out what
+// changed without being asked.
+fn (p: Page).hears_anchors() bool {
+    return p.view.boxes.scrolls.len() > 0 && p.listeners.count(p.dom.atoms.find("scroll")) > 0
+}
+
+fn (p: Page).lines_run_down(b: layout::BoxId) bool {
+    let wd: u8 = p.box_style(b).wd
+    return layout::is_vertical(wd)
+}
+
+// Whether a box of the last layout will still be there after the next, as far as its node tells.
+fn (p: Page).may_anchor(node: u32) bool {
+    let element: u32
+    if p.dom.is_text(node) {
+        element = p.dom.node(node).parent
+    } else {
+        element = node
+    }
+    if element == 0 || !p.dom.node(element).connected {
+        return false
+    }
+    let style: css::StyleId = p.styled.engine.style_id(element)
+    return style != 0 && p.styled.engine.styles[usize(style)].display != css::Display.None
+}
+
+// Whether what is held may be held on to: nothing on the way up to the scroller says no since.
+fn (p: Page).still_anchors(node: u32, scroller: u32) bool {
+    if !p.may_anchor(node) {
+        return false
+    }
+    var at: u32 = node
+    for at != 0 && at != scroller {
+        if !p.is_anchoring(at) {
+            return false
+        }
+        at = p.dom.flat_parent(at)
+    }
+    return true
+}
+
+// Whether `overflow-anchor` lets an element be held on to, or do so.
+fn (p: Page).is_anchoring(element: u32) bool {
+    if element == 0 || !p.dom.is_element(element) {
+        return true
+    }
+    return !p.styled.engine.style(element).overflow_anchor_none
+}
+
+// The first thing that is seen in a scroller: as deep as it goes, but whole if it can be.
+fn (p: mut Page)->find_anchor(scroller: u32, b: layout::BoxId) u32 {
+    let area: layout::Rect = p.view.boxes.work.padding_box(p.view.boxes.tree, b)
+    let seen: Rect = p.without_scroll_padding(
+        scroller,
+        Rect{
+            x: f64(area.x) / UNIT,
+            y: f64(area.y) / UNIT,
+            width: f64(area.w) / UNIT,
+            height: f64(area.h) / UNIT,
+        },
+    )
+    var found: u32 = 0
+    p->search_anchor(b, b, seen, mut found)
+    return found
+}
+
+fn (p: mut Page)->search_anchor(
+    b: layout::BoxId,
+    scroller: layout::BoxId,
+    seen: Rect,
+    found: mut u32,
+) AnchorSearch {
+    var is_cut = false
+    if b != scroller {
+        let it: layout::BoxNode = p.view.boxes.tree.boxes[usize(b)]
+        let kind: layout::BoxKind = p.view.boxes.tree.kind(b)
+        let is_own: bool = it.part == layout::Part.Main && it.node != 0
+        if is_own {
+            if p.scrolling.gone.contains(it.node) || !p.may_anchor(it.node) {
+                return AnchorSearch.Skip
+            }
+            if !p.is_anchoring(it.node) {
+                return AnchorSearch.Skip
+            }
+        }
+        if is_own && kind != layout::BoxKind.Inline {
+            let position: css::Position = p.box_style(b).position
+            if position == css::Position.Fixed || position == css::Position.Sticky {
+                return AnchorSearch.Skip
+            }
+            let place: ?Rect = p.rect_in_scroller(it.node, b, scroller)
+            if place == null || place.width <= 0.0 || place.height <= 0.0 || !place.overlaps(seen) {
+                return AnchorSearch.Skip
+            }
+            found.* = it.node
+            if seen.contains_all(place) {
+                return AnchorSearch.Found
+            }
+            is_cut = true
+        }
+    }
+    var child: layout::BoxId = p.view.boxes.tree.first(b)
+    for child != 0 {
+        if p->search_anchor(child, scroller, seen, mut found) == AnchorSearch.Found {
+            return AnchorSearch.Found
+        }
+        child = p.view.boxes.tree.next(child)
+    }
+    if is_cut {
+        return AnchorSearch.Found
+    }
+    return AnchorSearch.Continue
+}
+
+fn (a: Rect).overlaps(b: Rect) bool {
+    return (
+        a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+    )
+}
+
+fn (outer: Rect).contains_all(inner: Rect) bool {
+    return (
+        inner.x >= outer.x
+        && inner.y >= outer.y
+        && inner.x + inner.width <= outer.x + outer.width
+        && inner.y + inner.height <= outer.y + outer.height
+    )
+}
+
+// Where a node's box is, from the corner of the scroller that shows it, in screen pixels; null when
+// it doesn't scroll with it.
+fn (p: Page).rect_in_scroller(node: u32, b: layout::BoxId, scroller: layout::BoxId) ?Rect {
+    if p.is_in_lines(b) {
+        let mine: Rect = p.rect(node)
+        if scroller == p.view.boxes.tree.root {
+            return mine
+        }
+        let around: layout::Bounds = p.view.boxes.bounding_rect(
+            p.view.boxes.tree.boxes[usize(scroller)].node,
+        )
+        let from: Rect = p.out_bounds(around)
+        return Rect{
+            x: mine.x - from.x,
+            y: mine.y - from.y,
+            width: mine.width,
+            height: mine.height,
+        }
+    }
+    var x: i32 = 0
+    var y: i32 = 0
+    var at: layout::BoxId = b
+    for at != scroller {
+        if (
+            at == 0
+            || at == p.view.boxes.tree.root
+            || p.box_style(at).position == css::Position.Fixed
+        ) {
+            return null
+        }
+        let place: layout::Offset = p.view.boxes.place_of(at)
+        x += place.x
+        y += place.y
+        at = p.geometry(at).container
+        if at != 0 {
+            let by: layout::Offset = p.scrolled(at)
+            x -= by.x
+            y -= by.y
+        }
+    }
+    let g: layout::Geometry = p.geometry(b)
+    return Rect{
+        x: f64(x) / UNIT,
+        y: f64(y) / UNIT,
+        width: f64(g.w) / UNIT,
+        height: f64(g.h) / UNIT,
+    }
+}
+
+fn (p: Page).anchor_place(node: u32, scroller: layout::BoxId) ?f64 {
+    let b: layout::BoxId = p.box(node)
+    if b == 0 {
+        return null
+    }
+    let place: ?Rect = p.rect_in_scroller(node, b, scroller)
+    if place == null {
+        return null
+    }
+    if p.lines_run_down(scroller) {
+        return place.x
+    }
+    return place.y
+}
+
+// The styles of the last layout from the anchor up to the scroller.
+fn (p: Page).anchoring_way(anchor: u32, scroller: layout::BoxId) List<AnchoringStyle> {
+    var way = List<AnchoringStyle>.new()
+    var b: layout::BoxId = p.box(anchor)
+    for b != 0 {
+        let it: layout::BoxNode = p.view.boxes.tree.boxes[usize(b)]
+        if it.part == layout::Part.Main && p.dom.is_element(it.node) {
+            way->push(AnchoringStyle{ node: it.node, style: p.box_style(b).clone() })
+        }
+        if b == scroller {
+            break
+        }
+        b = p.view.boxes.tree.parent(b)
+    }
+    return way
+}
+
+// Whether something on the way was moved or sized by its own style: then a script does the work of
+// the anchor.
+fn (p: Page).is_moved_by_style(held: HeldScroller) bool {
+    for it in held.way {
+        let b: layout::BoxId = p.box(it.node)
+        if b == 0 {
+            return true
+        }
+        let now: layout::BoxStyle = p.box_style(b)
+        let old: layout::BoxStyle = it.style
+        if now.id == old.id {
+            continue
+        }
+        if (
+            now.position != old.position
+            || now.inset != old.inset
+            || now.margin != old.margin
+            || now.padding != old.padding
+            || now.size != old.size
+            || now.min != old.min
+            || now.max != old.max
+            || now.transformed != old.transformed
+        ) {
+            return true
+        }
+    }
+    return false
+}

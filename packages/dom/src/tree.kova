@@ -1,0 +1,1254 @@
+import dom::names
+import std::ascii
+import std::mem
+
+pub fn Atoms.new() Atoms {
+    var atoms = Atoms{
+        texts: List<String>.new(),
+        index: Map<String, Atom>.new(),
+        lowers: List<Atom>.new(),
+    }
+    atoms.texts->reserve(names::NAMES.len() + 256)
+    atoms.index->reserve(names::NAMES.len() + 256)
+    for text in names::NAMES {
+        atoms.index->put(text.clone(), u32(atoms.texts.len()))
+        atoms.texts->push(text.clone())
+    }
+    // Only now: the names have fixed numbers.
+    let fixed: usize = atoms.texts.len()
+    for i in 0..<fixed {
+        atoms.lowers->push(u32(i))
+    }
+    for i in 0..<fixed {
+        atoms->note_lower(u32(i))
+    }
+    return atoms
+}
+
+fn (a: mut Atoms)->note_lower(atom: Atom) {
+    if has_capitals(a.texts[usize(atom)]) {
+        let lower: String = ascii::lower(a.texts[usize(atom)])
+        a.lowers[usize(atom)] = a->intern(lower)
+    }
+}
+
+fn has_capitals(text: String) bool {
+    for b in text.bytes() {
+        if b >= 'A' && b <= 'Z' {
+            return true
+        }
+    }
+    return false
+}
+
+// The number of a name, new or not.
+pub fn (a: mut Atoms)->intern(text: String) Atom {
+    let known: ?Atom = a.index.get(text)
+    if known != null {
+        return known
+    }
+    let atom: u32 = u32(a.texts.len())
+    a.texts->push(text.clone())
+    a.index->put(text.clone(), atom)
+    a.lowers->push(atom)
+    a->note_lower(atom)
+    return atom
+}
+
+// The same name in lowercase: names that differ in case alone have the same one.
+pub fn (a: Atoms).lower(atom: Atom) Atom {
+    return a.lowers[usize(atom)]
+}
+
+// The number of a name, 0 when nothing uses it.
+pub fn (a: Atoms).find(text: String) Atom {
+    return a.index.get(text) ?? 0
+}
+
+pub fn (a: Atoms).text(atom: Atom) String in a {
+    return a.texts[usize(atom)]
+}
+
+pub fn Dom.new() Dom {
+    var dom = Dom{
+        nodes: List<Node>.new(),
+        free: List<NodeId>.new(),
+        version: 1,
+        mutations: List<Mutation>.new(),
+        drained: 0,
+        atoms: Atoms.new(),
+        documents: Map<NodeId, DocumentInfo>.new(),
+        doctypes: Map<NodeId, DoctypeInfo>.new(),
+        shadows: Map<NodeId, ShadowInfo>.new(),
+        qualified: Map<NodeId, QualifiedName>.new(),
+        assigned: Map<NodeId, List<NodeId>>.new(),
+        slot_of: Map<NodeId, NodeId>.new(),
+        given: Map<NodeId, List<NodeId>>.new(),
+        given_to: Map<NodeId, NodeId>.new(),
+        far_uses: Map<NodeId, NodeId>.new(),
+        far_changed: 0,
+        reslotted: Map<NodeId, u64>.new(),
+        released_at: 0,
+        last_removal: Removal{ version: 0, previous: 0, next: 0, index: 0 },
+        with_id: Map<Atom, NodeId>.new(),
+        is_values: Map<NodeId, Atom>.new(),
+        parser_forms: Map<NodeId, NodeId>.new(),
+    }
+    dom.nodes->push(Node.empty())
+    return dom
+}
+
+fn Node.empty() Node {
+    return Node{
+        kind: NodeKind.Free,
+        namespace: Namespace.None,
+        name: 0,
+        parent: 0,
+        first_child: 0,
+        last_child: 0,
+        previous: 0,
+        next: 0,
+        document: 0,
+        connected: false,
+        data: "",
+        ascii: true,
+        attributes: List<Attribute>.new(),
+        id: 0,
+        classes: List<Atom>.new(),
+        id_before: 0,
+        id_after: 0,
+        shadow: 0,
+        content: 0,
+        host: 0,
+        wrapper: 0,
+        generation: 0,
+    }
+}
+
+// ---- making nodes --------------------------------------------------------------
+
+fn (d: mut Dom)->create(kind: NodeKind, document: NodeId, name: Atom) NodeId {
+    let reused: ?NodeId = d.free->pop()
+    let id: NodeId
+    if reused != null {
+        id = reused
+    } else {
+        id = u32(d.nodes.len())
+        d.nodes->push(Node.empty())
+    }
+    let node: mut Node = mut d.nodes[usize(id)]
+    node.kind = kind
+    node.document = document
+    node.name = name
+    return id
+}
+
+pub fn (d: mut Dom)->create_document(html: bool) NodeId {
+    let id: NodeId = d->create(NodeKind.Document, 0, 0)
+    d.nodes[usize(id)].document = id
+    d.nodes[usize(id)].connected = true
+    d.documents->put(id, DocumentInfo{ html: html, quirks: Quirks.No })
+    return id
+}
+
+pub fn (d: mut Dom)->create_element(document: NodeId, namespace: Namespace, name: Atom) NodeId {
+    let id: NodeId = d->create(NodeKind.Element, document, name)
+    d.nodes[usize(id)].namespace = namespace
+    if name == names::TEMPLATE && namespace == Namespace.Html {
+        let content: NodeId = d->create(NodeKind.DocumentFragment, document, 0)
+        d.nodes[usize(content)].host = id
+        d.nodes[usize(id)].content = content
+    }
+    return id
+}
+
+pub fn (d: mut Dom)->create_text(document: NodeId, data: own String) NodeId {
+    return d->create_data(NodeKind.Text, document, 0, own data)
+}
+
+pub fn (d: mut Dom)->create_comment(document: NodeId, data: own String) NodeId {
+    return d->create_data(NodeKind.Comment, document, 0, own data)
+}
+
+pub fn (d: mut Dom)->create_cdata(document: NodeId, data: own String) NodeId {
+    return d->create_data(NodeKind.CdataSection, document, 0, own data)
+}
+
+pub fn (d: mut Dom)->create_instruction(document: NodeId, target: Atom, data: own String) NodeId {
+    return d->create_data(NodeKind.ProcessingInstruction, document, target, own data)
+}
+
+fn (d: mut Dom)->create_data(
+    kind: NodeKind,
+    document: NodeId,
+    name: Atom,
+    data: own String,
+) NodeId {
+    let id: NodeId = d->create(kind, document, name)
+    let node: mut Node = mut d.nodes[usize(id)]
+    node.ascii = ascii::is_valid(data)
+    node.data = own data
+    return id
+}
+
+pub fn (d: mut Dom)->create_doctype(
+    document: NodeId,
+    name: Atom,
+    public_id: own String,
+    system_id: own String,
+) NodeId {
+    let id: NodeId = d->create(NodeKind.DocumentType, document, name)
+    d.doctypes->put(id, DoctypeInfo{ public_id: own public_id, system_id: own system_id })
+    return id
+}
+
+pub fn (d: mut Dom)->create_fragment(document: NodeId) NodeId {
+    return d->create(NodeKind.DocumentFragment, document, 0)
+}
+
+// Gives `host` a shadow root; null when it has one.
+pub fn (d: mut Dom)->attach_shadow(host: NodeId, info: ShadowInfo) ?NodeId {
+    if d.nodes[usize(host)].shadow != 0 {
+        return null
+    }
+    let document: NodeId = d.nodes[usize(host)].document
+    let root: NodeId = d->create(NodeKind.ShadowRoot, document, 0)
+    d.nodes[usize(root)].host = host
+    d.nodes[usize(root)].connected = d.nodes[usize(host)].connected
+    d.nodes[usize(host)].shadow = root
+    d.shadows->put(root, info)
+    d.version += 1
+    d->assign_slots(root)
+    // The host's children leave the rendered tree until a slot takes them.
+    d.mutations->push(Mutation.Inserted{ parent: host, node: root, previous: 0, next: 0 })
+    return root
+}
+
+// Frees a node that is in no tree, with all below it. The caller knows that no script holds any of
+// them.
+pub fn (d: mut Dom)->release(node: NodeId) {
+    d.released_at = d.drained + u64(d.mutations.len())
+    var pending = List<NodeId>.new()
+    pending->push(node)
+    for let id = pending->pop() {
+        var child: NodeId = d.nodes[usize(id)].first_child
+        for child != 0 {
+            pending->push(child)
+            child = d.nodes[usize(child)].next
+        }
+        if d.nodes[usize(id)].shadow != 0 {
+            pending->push(d.nodes[usize(id)].shadow)
+        }
+        if d.nodes[usize(id)].content != 0 {
+            pending->push(d.nodes[usize(id)].content)
+        }
+        match d.nodes[usize(id)].kind {
+            NodeKind.Document => d.documents->remove(id)
+            NodeKind.DocumentType => d.doctypes->remove(id)
+            NodeKind.ShadowRoot => d.shadows->remove(id)
+            NodeKind.Element => {
+                d->set_id(id, 0)
+                d.qualified->remove(id)
+                d.assigned->remove(id)
+                d.given->remove(id)
+                d.parser_forms->remove(id)
+                d.is_values->remove(id)
+                d.reslotted->remove(id)
+            }
+            _ => {}
+        }
+        d.slot_of->remove(id)
+        d.given_to->remove(id)
+        let generation: u32 = d.nodes[usize(id)].generation
+        d.nodes[usize(id)] = Node.empty()
+        d.nodes[usize(id)].generation = generation +% 1
+        d.free->push(id)
+    }
+    if d.far_uses.len() > 0 {
+        d->forget_far_uses()
+    }
+}
+
+// Forgets the uses that were released, and those whose file was.
+fn (d: mut Dom)->forget_far_uses() {
+    var gone = List<NodeId>.new()
+    for one in d.far_uses.entries() {
+        if !d.is_element(one.key) || (one.value != 0 && !d.is_element(one.value)) {
+            gone->push(one.key)
+        }
+    }
+    for user in gone {
+        d->unset_far_use(user)
+    }
+}
+
+// ---- reading -------------------------------------------------------------------
+
+pub fn (d: Dom).node(id: NodeId) Node in d {
+    return d.nodes[usize(id)]
+}
+
+pub fn (d: mut Dom)->edit(id: NodeId) mut Node in d {
+    return d.nodes[usize(id)]
+}
+
+pub fn (d: Dom).is_element(id: NodeId) bool {
+    return d.nodes[usize(id)].kind == NodeKind.Element
+}
+
+pub fn (d: Dom).is_html(id: NodeId, name: Atom) bool {
+    let node: Node = d.nodes[usize(id)]
+    return node.name == name && node.kind == NodeKind.Element && node.namespace == Namespace.Html
+}
+
+pub fn (d: Dom).is_text(id: NodeId) bool {
+    let kind: NodeKind = d.nodes[usize(id)].kind
+    return kind == NodeKind.Text || kind == NodeKind.CdataSection
+}
+
+pub fn (d: Dom).name_text(id: NodeId) String in d {
+    return d.atoms.texts[usize(d.nodes[usize(id)].name)]
+}
+
+pub fn (d: Dom).in_html_document(id: NodeId) bool {
+    let info: ?DocumentInfo = d.documents.get(d.nodes[usize(id)].document)
+    return info != null && info.html
+}
+
+pub fn (d: Dom).quirks(document: NodeId) Quirks {
+    let info: ?DocumentInfo = d.documents.get(document)
+    if info == null {
+        return Quirks.No
+    }
+    return info.quirks
+}
+
+// What an attribute says to the browser, which knows those without a namespace. `Dom.attribute`
+// finds `xlink:href` and its kind.
+pub fn (n: Node).attribute(name: Atom) ?String in n {
+    return n.attribute_in(0, name)
+}
+
+// The attribute with this very namespace, 0 for none.
+pub fn (n: Node).attribute_in(namespace: Atom, name: Atom) ?String in n {
+    for attribute in n.attributes {
+        if attribute.name == name && attribute.namespace == namespace {
+            return attribute.value
+        }
+    }
+    return null
+}
+
+// What `getAttribute` finds: the first of that name, whatever its namespace.
+pub fn (n: Node).named_attribute(name: Atom) ?Attribute in n {
+    for attribute in n.attributes {
+        if attribute.name == name {
+            return attribute
+        }
+    }
+    return null
+}
+
+const XLINK_HREF: Atom = names::XLINK_HREF
+
+const XLINK_TITLE: Atom = names::XLINK_TITLE
+
+const XLINK_ACTUATE: Atom = names::XLINK_ACTUATE
+
+const XLINK_ARCROLE: Atom = names::XLINK_ARCROLE
+
+const XLINK_ROLE: Atom = names::XLINK_ROLE
+
+const XLINK_SHOW: Atom = names::XLINK_SHOW
+
+const XLINK_TYPE: Atom = names::XLINK_TYPE
+
+const XML_LANG: Atom = names::XML_LANG
+
+const XML_SPACE: Atom = names::XML_SPACE
+
+const XMLNS: Atom = names::XMLNS
+
+const XMLNS_XLINK: Atom = names::XMLNS_XLINK
+
+// The namespace the HTML parser gives to an attribute of a drawing or formula, 0 for none.
+pub fn attribute_space(name: Atom) Atom {
+    match name {
+        XLINK_ACTUATE,
+        XLINK_ARCROLE,
+        XLINK_HREF,
+        XLINK_ROLE,
+        XLINK_SHOW,
+        XLINK_TITLE,
+        XLINK_TYPE => return names::XLINK_ADDRESS
+        XML_LANG, XML_SPACE => return names::XML_ADDRESS
+        XMLNS, XMLNS_XLINK => return names::XMLNS_ADDRESS
+        _ => return 0
+    }
+}
+
+// The name without its prefix, 0 when nobody ever asked for that name.
+pub fn (d: Dom).local_name(attribute: Attribute) Atom {
+    if attribute.namespace == 0 {
+        return attribute.name
+    }
+    let name: String = d.atoms.text(attribute.name)
+    let local: String = without_prefix(name)
+    if local.len() == name.len() {
+        return attribute.name
+    }
+    return d.atoms.find(local)
+}
+
+fn without_prefix(name: String) String in name {
+    let colon: ?usize = name.index_of(":")
+    if colon == null {
+        return name
+    }
+    return name[(colon + 1)..]
+}
+
+// Whether an attribute is the one that `name` means to the browser. `xlink:href` and its kind are
+// known by their namespace, and may have been written with another prefix, or without.
+pub fn (d: Dom).is_attribute(attribute: Attribute, name: Atom) bool {
+    let space: Atom = attribute_space(name)
+    if attribute.namespace != space {
+        return false
+    }
+    return (
+        attribute.name == name
+        || (
+            space != 0
+            && without_prefix(d.atoms.text(attribute.name)) == without_prefix(d.atoms.text(name))
+        )
+    )
+}
+
+fn (d: Dom).place_of(node: NodeId, name: Atom) ?usize {
+    for i, attribute in d.nodes[usize(node)].attributes {
+        if d.is_attribute(attribute, name) {
+            return i
+        }
+    }
+    return null
+}
+
+// What an attribute says to the browser: the one without a namespace, or in their own for
+// `xlink:href` and its kind.
+pub fn (d: Dom).attribute(id: NodeId, name: Atom) ?String in d {
+    let at: ?usize = d.place_of(id, name)
+    if at == null {
+        return null
+    }
+    return d.nodes[usize(id)].attributes[at].value
+}
+
+pub fn (d: Dom).has_attribute(id: NodeId, name: Atom) bool {
+    return d.place_of(id, name) != null
+}
+
+pub fn (n: Node).has_class(class: Atom) bool {
+    return n.classes.contains(class)
+}
+
+// Whether the node is in the contents of a `template`. Those belong to a document without a window,
+// where no script runs.
+pub fn (d: Dom).is_in_template(node: NodeId) bool {
+    var top: NodeId = d.root(node)
+    for d.nodes[usize(top)].kind == NodeKind.ShadowRoot {
+        top = d.root(d.nodes[usize(top)].host)
+    }
+    return d.nodes[usize(top)].kind == NodeKind.DocumentFragment && d.nodes[usize(top)].host != 0
+}
+
+// The next node of the tree in document order, within `root`; 0 at the end. Shadow trees are not
+// entered.
+pub fn (d: Dom).next_in_tree(node: NodeId, root: NodeId) NodeId {
+    let first: NodeId = d.nodes[usize(node)].first_child
+    if first != 0 {
+        return first
+    }
+    return d.next_after(node, root)
+}
+
+// The next node in document order that isn't below `node`.
+pub fn (d: Dom).next_after(node: NodeId, root: NodeId) NodeId {
+    var at: NodeId = node
+    for at != root && at != 0 {
+        let next: NodeId = d.nodes[usize(at)].next
+        if next != 0 {
+            return next
+        }
+        at = d.nodes[usize(at)].parent
+    }
+    return 0
+}
+
+pub fn (d: Dom).next_element(node: NodeId) NodeId {
+    var at: NodeId = d.nodes[usize(node)].next
+    for at != 0 && d.nodes[usize(at)].kind != NodeKind.Element {
+        at = d.nodes[usize(at)].next
+    }
+    return at
+}
+
+pub fn (d: Dom).previous_element(node: NodeId) NodeId {
+    var at: NodeId = d.nodes[usize(node)].previous
+    for at != 0 && d.nodes[usize(at)].kind != NodeKind.Element {
+        at = d.nodes[usize(at)].previous
+    }
+    return at
+}
+
+pub fn (d: Dom).first_element(node: NodeId) NodeId {
+    var at: NodeId = d.nodes[usize(node)].first_child
+    for at != 0 && d.nodes[usize(at)].kind != NodeKind.Element {
+        at = d.nodes[usize(at)].next
+    }
+    return at
+}
+
+pub fn (d: Dom).last_element(node: NodeId) NodeId {
+    var at: NodeId = d.nodes[usize(node)].last_child
+    for at != 0 && d.nodes[usize(at)].kind != NodeKind.Element {
+        at = d.nodes[usize(at)].previous
+    }
+    return at
+}
+
+// The parent when it is an element, else 0.
+pub fn (d: Dom).parent_element(node: NodeId) NodeId {
+    let parent: NodeId = d.nodes[usize(node)].parent
+    if d.nodes[usize(parent)].kind == NodeKind.Element {
+        return parent
+    }
+    return 0
+}
+
+// The topmost node above `node`, itself when it has no parent: a document, a shadow root, a
+// fragment.
+pub fn (d: Dom).root(node: NodeId) NodeId {
+    var at: NodeId = node
+    for d.nodes[usize(at)].parent != 0 {
+        at = d.nodes[usize(at)].parent
+    }
+    return at
+}
+
+pub fn (d: Dom).document_element(document: NodeId) NodeId {
+    return d.first_element(document)
+}
+
+// Whether `node` is `ancestor` or below it, in the same tree.
+pub fn (d: Dom).contains(ancestor: NodeId, node: NodeId) bool {
+    var at: NodeId = node
+    for at != 0 {
+        if at == ancestor {
+            return true
+        }
+        at = d.nodes[usize(at)].parent
+    }
+    return false
+}
+
+// As `contains`, seeing a shadow root as a child of its host and a template's contents as below it.
+pub fn (d: Dom).contains_deep(ancestor: NodeId, node: NodeId) bool {
+    var at: NodeId = node
+    for at != 0 {
+        if at == ancestor {
+            return true
+        }
+        let parent: NodeId = d.nodes[usize(at)].parent
+        if parent != 0 {
+            at = parent
+        } else {
+            at = d.nodes[usize(at)].host
+        }
+    }
+    return false
+}
+
+pub fn (d: Dom).index(node: NodeId) u32 {
+    var count: u32 = 0
+    var at: NodeId = d.nodes[usize(node)].previous
+    for at != 0 {
+        count += 1
+        at = d.nodes[usize(at)].previous
+    }
+    return count
+}
+
+pub fn (d: Dom).child_count(node: NodeId) u32 {
+    var count: u32 = 0
+    var at: NodeId = d.nodes[usize(node)].first_child
+    for at != 0 {
+        count += 1
+        at = d.nodes[usize(at)].next
+    }
+    return count
+}
+
+pub fn (d: Dom).child_at(node: NodeId, index: u32) NodeId {
+    var left: u32 = index
+    var at: NodeId = d.nodes[usize(node)].first_child
+    for at != 0 && left > 0 {
+        left -= 1
+        at = d.nodes[usize(at)].next
+    }
+    return at
+}
+
+// `textContent`: the data of a text or comment, else that of the texts below.
+pub fn (d: Dom).text_content(node: NodeId) String {
+    match d.nodes[usize(node)].kind {
+        NodeKind.Element, NodeKind.DocumentFragment, NodeKind.ShadowRoot => {}
+        NodeKind.Document, NodeKind.DocumentType, NodeKind.Free => return ""
+        _ => return d.nodes[usize(node)].data.clone()
+    }
+    var out = ""
+    var at: NodeId = d.next_in_tree(node, node)
+    for at != 0 {
+        if d.is_text(at) {
+            out->append(d.nodes[usize(at)].data)
+        }
+        at = d.next_in_tree(at, node)
+    }
+    return out
+}
+
+// The element with an id below `root`, the first in document order.
+pub fn (d: Dom).element_by_id(root: NodeId, id: Atom) NodeId {
+    if id == 0 {
+        return 0
+    }
+    var found: NodeId = 0
+    var one: NodeId = d.with_id.get(id) ?? 0
+    var seen: u32 = 0
+    for one != 0 {
+        if one != root && d.contains(root, one) && (found == 0 || d.comes_before(one, found)) {
+            found = one
+        }
+        seen += 1
+        if seen > MOST_WITH_ID {
+            return d.first_with_id(root, id)
+        }
+        one = d.nodes[usize(one)].id_after
+    }
+    return found
+}
+
+// With more elements of one id than this, a walk through the tree finds the first sooner.
+const MOST_WITH_ID: u32 = 16
+
+fn (d: Dom).first_with_id(root: NodeId, id: Atom) NodeId {
+    var at: NodeId = d.next_in_tree(root, root)
+    for at != 0 {
+        if d.nodes[usize(at)].id == id {
+            return at
+        }
+        at = d.next_in_tree(at, root)
+    }
+    return 0
+}
+
+// Some element with an id, in a tree or not, 0 when there is none; `next_with_id` gives the others,
+// in no order.
+pub fn (d: Dom).any_with_id(id: Atom) NodeId {
+    return d.with_id.get(id) ?? 0
+}
+
+pub fn (d: Dom).next_with_id(node: NodeId) NodeId {
+    return d.nodes[usize(node)].id_after
+}
+
+// What the address of a `use` element leads to: the element of another file that `far_uses` tells,
+// or else the one with the id behind the `#` in the tree of `user`. 0 when there is none. Whether
+// the address is one of this document only the styles know: `StyleEngine.copy_of` is 0 when it
+// isn't, and for all else that shows nothing.
+pub fn (d: Dom).use_target(user: NodeId) NodeId {
+    let far: ?NodeId = d.far_uses.get(user)
+    if far != null {
+        return far
+    }
+    let address: String = d.use_address(user)
+    let mark: ?usize = address.index_of("#")
+    if mark == null {
+        return 0
+    }
+    return d.element_by_id(d.root(user), d.atoms.find(address[(mark + 1)..].trim_end()))
+}
+
+// The address of a `use` element as written: `href`, or `xlink:href` without that.
+pub fn (d: Dom).use_address(user: NodeId) String in d {
+    return d.attribute(user, names::HREF) ?? (d.attribute(user, XLINK_HREF) ?? "")
+}
+
+// Has a `use` element show an element of another file, or nothing for 0, whatever its address says.
+pub fn (d: mut Dom)->set_far_use(user: NodeId, target: NodeId) {
+    if d.far_uses.get(user) != target {
+        d.far_uses->put(user, target)
+        d->far_use_changed()
+    }
+}
+
+// Its address is one of this document again.
+pub fn (d: mut Dom)->unset_far_use(user: NodeId) {
+    if d.far_uses->remove(user) != null {
+        d->far_use_changed()
+    }
+}
+
+fn (d: mut Dom)->far_use_changed() {
+    d.version += 1
+    d.far_changed = d.version
+}
+
+// Where `other` stands relative to `node`, as the bits of `compareDocumentPosition`.
+pub fn (d: Dom).position(node: NodeId, other: NodeId) u32 {
+    if node == other {
+        return 0
+    }
+    if d.root(node) != d.root(other) {
+        // Disconnected: any order that holds for good will do.
+        if other < node {
+            return 1 | 32 | 2
+        }
+        return 1 | 32 | 4
+    }
+    if d.contains(node, other) {
+        return 16 | 4
+    }
+    if d.contains(other, node) {
+        return 8 | 2
+    }
+    if d.comes_before(node, other) {
+        return 4
+    }
+    return 2
+}
+
+// Whether `a` stands before `b` in document order. Both are in one tree.
+pub fn (d: Dom).comes_before(a: NodeId, b: NodeId) bool {
+    if a == b {
+        return false
+    }
+    var above_a: List<NodeId> = d.path(a)
+    var above_b: List<NodeId> = d.path(b)
+    for {
+        let next_a: ?NodeId = above_a->pop()
+        let next_b: ?NodeId = above_b->pop()
+        if next_a == null {
+            return true
+        }
+        if next_b == null {
+            return false
+        }
+        if next_a == next_b {
+            continue
+        }
+        var at: NodeId = d.nodes[usize(next_a)].next
+        for at != 0 {
+            if at == next_b {
+                return true
+            }
+            at = d.nodes[usize(at)].next
+        }
+        return false
+    }
+}
+
+// `node` and those above it, the root last.
+fn (d: Dom).path(node: NodeId) List<NodeId> {
+    var out = List<NodeId>.new()
+    var at: NodeId = node
+    for at != 0 {
+        out->push(at)
+        at = d.nodes[usize(at)].parent
+    }
+    return out
+}
+
+// ---- changing the tree ----------------------------------------------------------
+
+pub fn (d: mut Dom)->append(parent: NodeId, node: NodeId) {
+    d->insert(parent, node, 0)
+}
+
+// Puts `node` among the children of `parent`, before the child `before` or last. A node that has a
+// parent leaves it first; a fragment gives its children. The caller has checked that the DOM allows
+// it.
+pub fn (d: mut Dom)->insert(parent: NodeId, node: NodeId, before: NodeId) {
+    if d.nodes[usize(node)].kind == NodeKind.DocumentFragment {
+        var child: NodeId = d.nodes[usize(node)].first_child
+        for child != 0 {
+            let next: NodeId = d.nodes[usize(child)].next
+            d->insert(parent, child, before)
+            child = next
+        }
+        return
+    }
+    var place: NodeId = before
+    if place == node {
+        place = d.nodes[usize(node)].next
+    }
+    if d.nodes[usize(node)].parent != 0 {
+        d->remove(node)
+    }
+    let previous: NodeId
+    if place == 0 {
+        previous = d.nodes[usize(parent)].last_child
+        d.nodes[usize(parent)].last_child = node
+    } else {
+        previous = d.nodes[usize(place)].previous
+        d.nodes[usize(place)].previous = node
+    }
+    if previous == 0 {
+        d.nodes[usize(parent)].first_child = node
+    } else {
+        d.nodes[usize(previous)].next = node
+    }
+    let inserted: mut Node = mut d.nodes[usize(node)]
+    inserted.parent = parent
+    inserted.previous = previous
+    inserted.next = place
+    let document: NodeId = d.nodes[usize(parent)].document
+    if d.nodes[usize(node)].document != document {
+        d->adopt(node, document)
+    }
+    if d.nodes[usize(parent)].connected {
+        d->connect(node, true)
+    }
+    d.version += 1
+    d.mutations->push(
+        Mutation.Inserted{ parent: parent, node: node, previous: previous, next: place },
+    )
+    d->slots_changed(parent, node)
+}
+
+// Takes `node` out of its parent.
+pub fn (d: mut Dom)->remove(node: NodeId) {
+    let parent: NodeId = d.nodes[usize(node)].parent
+    if parent == 0 {
+        return
+    }
+    let previous: NodeId = d.nodes[usize(node)].previous
+    let next: NodeId = d.nodes[usize(node)].next
+    let index: u32 = d.index_after_removal(node)
+    if previous == 0 {
+        d.nodes[usize(parent)].first_child = next
+    } else {
+        d.nodes[usize(previous)].next = next
+    }
+    if next == 0 {
+        d.nodes[usize(parent)].last_child = previous
+    } else {
+        d.nodes[usize(next)].previous = previous
+    }
+    let removed: mut Node = mut d.nodes[usize(node)]
+    removed.parent = 0
+    removed.previous = 0
+    removed.next = 0
+    if d.nodes[usize(node)].connected {
+        d->connect(node, false)
+    }
+    d.version += 1
+    d.mutations->push(
+        Mutation.Removed{
+            parent: parent,
+            node: node,
+            previous: previous,
+            next: next,
+            index: index,
+        },
+    )
+    d->slots_changed(parent, node)
+    d.last_removal = Removal{ version: d.version, previous: previous, next: next, index: index }
+}
+
+// `index`, without counting when `node` stood beside the last one that was taken out.
+fn (d: Dom).index_after_removal(node: NodeId) u32 {
+    let last: Removal = d.last_removal
+    if last.version == d.version && node == last.previous {
+        return last.index - 1
+    }
+    if last.version == d.version && node == last.next {
+        return last.index
+    }
+    return d.index(node)
+}
+
+fn (d: mut Dom)->connect(top: NodeId, connected: bool) {
+    if d.nodes[usize(top)].first_child == 0 && d.nodes[usize(top)].shadow == 0 {
+        d.nodes[usize(top)].connected = connected
+        return
+    }
+    var pending = List<NodeId>.new()
+    pending->push(top)
+    for let root = pending->pop() {
+        var at: NodeId = root
+        for at != 0 {
+            d.nodes[usize(at)].connected = connected
+            if d.nodes[usize(at)].shadow != 0 {
+                pending->push(d.nodes[usize(at)].shadow)
+            }
+            at = d.next_in_tree(at, root)
+        }
+    }
+}
+
+// Moves `top` and all below it to another document.
+pub fn (d: mut Dom)->adopt(top: NodeId, document: NodeId) {
+    var pending = List<NodeId>.new()
+    pending->push(top)
+    for let root = pending->pop() {
+        var at: NodeId = root
+        for at != 0 {
+            d.nodes[usize(at)].document = document
+            if d.nodes[usize(at)].shadow != 0 {
+                pending->push(d.nodes[usize(at)].shadow)
+            }
+            if d.nodes[usize(at)].content != 0 {
+                pending->push(d.nodes[usize(at)].content)
+            }
+            at = d.next_in_tree(at, root)
+        }
+    }
+}
+
+// The records of changes so far, which leave the tree. Style reads its own place in them, so drain
+// after an update of styles, or accept that all is styled anew.
+pub fn (d: mut Dom)->take_mutations() List<Mutation> {
+    d.drained += u64(d.mutations.len())
+    return mem::replace(mut d.mutations, List<Mutation>.new())
+}
+
+// ---- attributes -------------------------------------------------------------------
+
+// Changes or adds what `attribute` finds.
+pub fn (d: mut Dom)->set_attribute(node: NodeId, name: Atom, value: own String) {
+    d->put_attribute(node, d.place_of(node, name), attribute_space(name), name, own value)
+}
+
+// Changes the attribute with this very namespace, 0 for none, or adds it.
+pub fn (d: mut Dom)->set_attribute_in(
+    node: NodeId,
+    namespace: Atom,
+    name: Atom,
+    value: own String,
+) {
+    let known: ?usize = d.place_in(node, namespace, name)
+    d->put_attribute(node, known, namespace, name, own value)
+}
+
+// `setAttribute`: changes what `named_attribute` finds. A new attribute has no namespace.
+pub fn (d: mut Dom)->set_named_attribute(node: NodeId, name: Atom, value: own String) {
+    d->put_attribute(node, d.place_named(node, name), 0, name, own value)
+}
+
+fn (d: Dom).place_in(node: NodeId, namespace: Atom, name: Atom) ?usize {
+    return d.nodes[usize(node)].attributes.index_where(fn(a: Attribute) bool {
+        return a.name == name && a.namespace == namespace
+    })
+}
+
+fn (d: Dom).place_named(node: NodeId, name: Atom) ?usize {
+    return d.nodes[usize(node)].attributes.index_where(fn(a: Attribute) bool {
+        return a.name == name
+    })
+}
+
+fn (d: mut Dom)->put_attribute(
+    node: NodeId,
+    known: ?usize,
+    new_space: Atom,
+    name: Atom,
+    value: own String,
+) {
+    let namespace: Atom
+    if known == null {
+        namespace = new_space
+    } else {
+        namespace = d.nodes[usize(node)].attributes[known].namespace
+    }
+    if namespace == 0 {
+        d->index_attribute(node, name, value)
+    }
+    var old: ?String = null
+    if known == null {
+        d.nodes[usize(node)].attributes->push(
+            Attribute{ name: name, value: own value, namespace: namespace },
+        )
+    } else {
+        old = mem::replace(mut d.nodes[usize(node)].attributes[known].value, own value)
+    }
+    d->attribute_changed(node, name, namespace, own old)
+}
+
+fn (d: mut Dom)->attribute_changed(node: NodeId, name: Atom, namespace: Atom, old: own ?String) {
+    d.version += 1
+    d.mutations->push(
+        Mutation.Attribute{ node: node, name: name, namespace: namespace, old: own old },
+    )
+    if namespace == 0 && (name == names::SLOT || name == names::NAME) {
+        d->slot_name_changed(node)
+    }
+}
+
+// Takes away what `attribute` finds. Whether there was one.
+pub fn (d: mut Dom)->remove_attribute(node: NodeId, name: Atom) bool {
+    return d->take_attribute(node, d.place_of(node, name))
+}
+
+// Takes away the attribute with this very namespace, 0 for none.
+pub fn (d: mut Dom)->remove_attribute_in(node: NodeId, namespace: Atom, name: Atom) bool {
+    return d->take_attribute(node, d.place_in(node, namespace, name))
+}
+
+// `removeAttribute`: takes away what `named_attribute` finds.
+pub fn (d: mut Dom)->remove_named_attribute(node: NodeId, name: Atom) bool {
+    return d->take_attribute(node, d.place_named(node, name))
+}
+
+fn (d: mut Dom)->take_attribute(node: NodeId, known: ?usize) bool {
+    if known == null {
+        return false
+    }
+    let removed: Attribute = d.nodes[usize(node)].attributes->remove_at(known)
+    if removed.namespace == 0 {
+        d->index_attribute(node, removed.name, "")
+    }
+    d->attribute_changed(node, removed.name, removed.namespace, removed.value.clone())
+    return true
+}
+
+// Attributes the parser gives a new element: no records, the first of two equal names wins.
+pub fn (d: mut Dom)->give_attributes(node: NodeId, attributes: own List<Attribute>) {
+    for attribute in attributes {
+        if attribute.namespace == 0 {
+            d->index_attribute(node, attribute.name, attribute.value)
+        }
+    }
+    d.nodes[usize(node)].attributes = own attributes
+}
+
+fn (d: mut Dom)->index_attribute(node: NodeId, name: Atom, value: String) {
+    if name == names::ID {
+        let id: Atom
+        if value.len() == 0 {
+            id = 0
+        } else {
+            id = d.atoms->intern(value)
+        }
+        d->set_id(node, id)
+    } else if name == names::CLASS {
+        var classes: List<Atom> = mem::replace(mut d.nodes[usize(node)].classes, List<Atom>.new())
+        classes->clear()
+        d.atoms->split_names(value, mut classes)
+        d.nodes[usize(node)].classes = own classes
+    }
+}
+
+fn (d: mut Dom)->set_id(node: NodeId, id: Atom) {
+    let old: Atom = d.nodes[usize(node)].id
+    if old == id {
+        return
+    }
+    if old != 0 {
+        let before: NodeId = d.nodes[usize(node)].id_before
+        let after: NodeId = d.nodes[usize(node)].id_after
+        if after != 0 {
+            d.nodes[usize(after)].id_before = before
+        }
+        if before != 0 {
+            d.nodes[usize(before)].id_after = after
+        } else if after != 0 {
+            d.with_id->put(old, after)
+        } else {
+            d.with_id->remove(old)
+        }
+    }
+    let after: NodeId
+    if id == 0 {
+        after = 0
+    } else {
+        after = d.with_id.get(id) ?? 0
+        if after != 0 {
+            d.nodes[usize(after)].id_before = node
+        }
+        d.with_id->put(id, node)
+    }
+    d.nodes[usize(node)].id = id
+    d.nodes[usize(node)].id_before = 0
+    d.nodes[usize(node)].id_after = after
+}
+
+// The names of a list as `class` holds it, each once.
+pub fn (a: mut Atoms)->split_names(text: String, out: mut List<Atom>) {
+    var start: usize = 0
+    var at: usize = 0
+    for at <= text.len() {
+        if at == text.len() || is_html_space(text[at]) {
+            if at > start {
+                let name: Atom = a->intern(text[start..<at])
+                if !out.contains(name) {
+                    out->push(name)
+                }
+            }
+            start = at + 1
+        }
+        at += 1
+    }
+}
+
+// The whitespace of HTML: tab, line feed, form feed, carriage return and space.
+pub fn is_html_space(b: u8) bool {
+    return b == ' ' || b == '\n' || b == '\t' || b == '\r' || b == '\x0C'
+}
+
+// ---- character data ----------------------------------------------------------------
+
+pub fn (d: mut Dom)->set_data(node: NodeId, data: String) {
+    let removed: u32 = d.data_length(node)
+    d->replace_data(node, 0, removed, data)
+}
+
+// The length of the node's data in UTF-16 units.
+pub fn (d: Dom).data_length(node: NodeId) u32 {
+    let it: Node = d.nodes[usize(node)]
+    if it.ascii {
+        return u32(it.data.len())
+    }
+    return utf16_length(it.data)
+}
+
+// `CharacterData.replaceData`: offsets are UTF-16 units and within the data.
+pub fn (d: mut Dom)->replace_data(node: NodeId, offset: u32, count: u32, text: String) {
+    let it: Node = d.nodes[usize(node)]
+    var data = ""
+    let added: u32
+    let is_ascii: bool = it.ascii && ascii::is_valid(text)
+    if it.ascii {
+        data->append(it.data[..<usize(offset)])
+        data->append(text)
+        data->append(it.data[usize(offset + count)..])
+        if is_ascii {
+            added = u32(text.len())
+        } else {
+            added = utf16_length(text)
+        }
+    } else {
+        added = utf16_length(text)
+        append_utf16_range(mut data, it.data, 0, offset)
+        append_joined(mut data, text)
+        var tail = ""
+        append_utf16_range(mut tail, it.data, offset + count, utf16_length(it.data))
+        append_joined(mut data, tail)
+    }
+    let stored: mut Node = mut d.nodes[usize(node)]
+    let old: String = mem::replace(mut stored.data, own data)
+    stored.ascii = is_ascii || ascii::is_valid(stored.data)
+    d.version += 1
+    d.mutations->push(
+        Mutation.Text{ node: node, offset: offset, removed: count, added: added, old: own old },
+    )
+}
+
+// Adds the parser's text to a text node, without a record of the old data.
+pub fn (d: mut Dom)->extend_text(node: NodeId, text: String) {
+    let it: mut Node = mut d.nodes[usize(node)]
+    it.data->append(text)
+    if it.ascii {
+        it.ascii = ascii::is_valid(text)
+    }
+    d.version += 1
+}
+
+// ---- UTF-16 offsets in WTF-8 text ------------------------------------------------------
+
+pub fn utf16_length(text: String) u32 {
+    var count: u32 = 0
+    for b in text.bytes() {
+        // Bytes that continue a character don't count; four-byte characters are two units.
+        if (b & 0xC0) != 0x80 {
+            count += 1
+            if b >= 0xF0 {
+                count += 1
+            }
+        }
+    }
+    return count
+}
+
+// Adds the units from `start` to `end` of `text`. A pair cut in two leaves a lone surrogate, as
+// three bytes.
+pub fn append_utf16_range(out: mut String, text: String, start: u32, end: u32) {
+    var unit: u32 = 0
+    var at: usize = 0
+    for at < text.len() && unit < end {
+        let b: u8 = text[at]
+        let length: usize
+        if b < 0x80 {
+            length = 1
+        } else if b < 0xE0 {
+            length = 2
+        } else if b < 0xF0 {
+            length = 3
+        } else {
+            length = 4
+        }
+        if length < 4 {
+            if unit >= start {
+                out->append(text[at..<(at + length)])
+            }
+            unit += 1
+        } else {
+            let high: bool = unit >= start
+            let low: bool = unit + 1 >= start && unit + 1 < end
+            if high && low {
+                out->append(text[at..<(at + length)])
+            } else {
+                let code: u32 = (
+                    ((u32(b) & 7) << 18)
+                    | ((u32(text[at + 1]) & 63) << 12)
+                    | ((u32(text[at + 2]) & 63) << 6)
+                    | (u32(text[at + 3]) & 63)
+                )
+                let rest: u32 = code - 0x10000
+                if high {
+                    push_surrogate(mut out, 0xD800 + (rest >> 10))
+                }
+                if low {
+                    push_surrogate(mut out, 0xDC00 + (rest & 0x3FF))
+                }
+            }
+            unit += 2
+        }
+        at += length
+    }
+}
+
+fn push_surrogate(out: mut String, unit: u32) {
+    out->push(u8(0xE0 | (unit >> 12)))
+    out->push(u8(0x80 | ((unit >> 6) & 63)))
+    out->push(u8(0x80 | (unit & 63)))
+}
+
+// Adds WTF-8 text; a high surrogate at the end of `out` and a low one at the start of `text` become
+// one character.
+pub fn append_joined(out: mut String, text: String) {
+    let n: usize = out.len()
+    let whole: bool = n >= 3 && text.len() >= 3 && out[n - 3] == 0xED && text[0] == 0xED
+    if whole && out[n - 2] >= 0xA0 && out[n - 2] < 0xB0 && text[1] >= 0xB0 {
+        let high: u32 = ((u32(out[n - 2]) & 63) << 6) | (u32(out[n - 1]) & 63)
+        let low: u32 = ((u32(text[1]) & 63) << 6) | (u32(text[2]) & 63)
+        let code: u32 = 0x10000 + ((high & 0x3FF) << 10) + (low & 0x3FF)
+        out->keep_first(n - 3)
+        out->push(u8(0xF0 | (code >> 18)))
+        out->push(u8(0x80 | ((code >> 12) & 63)))
+        out->push(u8(0x80 | ((code >> 6) & 63)))
+        out->push(u8(0x80 | (code & 63)))
+        out->append(text[3..])
+        return
+    }
+    out->append(text)
+}

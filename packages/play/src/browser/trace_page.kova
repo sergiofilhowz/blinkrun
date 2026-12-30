@@ -1,0 +1,346 @@
+import jsvm
+import play::os
+import std
+import std::math
+import std::mem
+import web
+
+// What a page keeps while its context is traced: references, and copies of what changed, in the
+// order it happened. Nearly all of it goes with a test that passed, so no text is made here:
+// trace.kova makes them once a trace is read.
+
+// A call of the library, by the number of the promise that it waits for.
+pub struct TracedCall {
+    call: u32,
+    snapshots: bool,
+    // The elements it found, which have its mark.
+    marks: List<Mark> = List<Mark>.new(),
+    has_begun: bool = false,
+    // Lines of its log have been noted.
+    has_lines: bool = false,
+}
+
+struct Mark implements std::Equality {
+    frame: u32,
+    node: u32,
+}
+
+enum Noted {
+    Line {
+        call: u32,
+        text: String,
+    },
+    Input {
+        call: u32,
+        point: ?web::Point,
+    },
+    // All frames of the page at one moment, the main frame first.
+    Shown {
+        call: u32,
+        name: String,
+        frames: List<web::Snapshot>,
+        took: f64,
+    },
+    // `console`, `pageerror` and so on, with the fields that the library reads.
+    Told {
+        kind: String,
+        data: Data,
+    },
+    // For the film of the trace that takes it, whose notes tell of it as `Picture`.
+    Filmed {
+        frame: ?FilmFrame,
+    },
+    Picture {
+        number: u32,
+        // Width and height
+        sides: [2]u32,
+    },
+}
+
+struct Note {
+    // Milliseconds since 1970.
+    at: f64,
+    page: u32,
+    what: Noted,
+}
+
+// How a context is traced.
+pub struct TraceWish {
+    // Its number, by which what a page brings along from an earlier one is known.
+    trace: u32,
+    snapshots: bool,
+    pictures: bool,
+    // What the machine's steady clock lacks to milliseconds since 1970.
+    ahead: f64,
+}
+
+fn (w: TraceWish).now() f64 {
+    return os::monotonic_ms() + w.ahead
+}
+
+pub struct Tracing {
+    is_on: bool,
+    wish: TraceWish,
+    film: ?Film,
+    // How many pictures the page has had in all its traces: their names.
+    pictures: u32,
+    notes: List<Note>,
+    calls: Map<u32, TracedCall>,
+}
+
+fn Tracing.off() Tracing {
+    return Tracing{
+        is_on: false,
+        wish: TraceWish{ trace: 0, snapshots: false, pictures: false, ahead: 0 },
+        film: null,
+        pictures: 0,
+        notes: List<Note>.new(),
+        calls: Map<u32, TracedCall>.new(),
+    }
+}
+
+// Whatever the page kept for an earlier trace is over.
+fn (p: mut Page)->start_tracing(wish: TraceWish) {
+    p.tracing.is_on = true
+    p.tracing.wish = wish
+    p.tracing.notes->clear()
+    p.tracing.film = null
+    if wish.pictures {
+        p.tracing.film = Film.new(p.tab.page.window_size(), p.now)
+    }
+    if wish.snapshots {
+        p.tab->start_snapshots()
+    }
+}
+
+fn (p: mut Page)->stop_tracing() {
+    if p.tracing.is_on {
+        p.tab->stop_snapshots()
+        p.tracing.is_on = false
+        p.tracing.film = null
+        p.tracing.notes = List<Note>.new()
+    }
+}
+
+fn (p: mut Page)->jot(what: own Noted) {
+    p.tracing.notes->push(Note{ at: p.tracing.wish.now(), page: p.id, what: own what })
+}
+
+// ---- calls ------------------------------------------------------------------------------------------------------------------------
+
+// The next command with this number is a call of the library.
+fn (p: mut Page)->expect_call(op: u32, call: ?TracedCall) {
+    if call != null {
+        p.tracing.calls->put(op, call.clone())
+    }
+}
+
+// The page as it is before the call does anything.
+fn (p: mut Page)->begin_call(op: u32) {
+    if op == 0 || !p.tracing.is_on {
+        return
+    }
+    let it: ?mut TracedCall = mut p.tracing.calls->get(op)
+    if it == null || it.has_begun {
+        return
+    }
+    it.has_begun = true
+    let call: u32 = it.call
+    let snapshots: bool = it.snapshots
+    p->film_closely()
+    if snapshots {
+        p->show(call, "before")
+    }
+}
+
+// Its promise settles: the page as it is now, before it goes on.
+fn (p: mut Page)->end_call(op: u32) {
+    if op == 0 || p.tracing.calls.len() == 0 {
+        return
+    }
+    let it: ?TracedCall = p.tracing.calls->remove(op)
+    if it == null || !p.tracing.is_on {
+        return
+    }
+    p->film_closely()
+    if it.snapshots {
+        p->show(it.call, "after")
+    }
+}
+
+// One that failed before it became an operation has its log only here.
+fn (p: mut Page)->end_failed_call(op: u32, failure: Failure) {
+    if op == 0 || p.tracing.calls.len() == 0 {
+        return
+    }
+    let it: ?TracedCall = p.tracing.calls.get(op)
+    if it != null && p.tracing.is_on && !it.has_lines {
+        let call: u32 = it.call
+        for line in failure.log {
+            p->jot(Noted.Line{ call: call, text: line.clone() })
+        }
+    }
+    p->end_call(op)
+}
+
+fn (p: mut Page)->show(call: u32, name: String) {
+    if !p.tracing.is_on || !p.tracing.wish.snapshots {
+        return
+    }
+    let began: f64 = os::monotonic_ms()
+    let frames: List<web::Snapshot> = p.tab->take_snapshots()
+    let took: f64 = os::monotonic_ms() - began
+    p->jot(Noted.Shown{ call: call, name: name.clone(), frames: own frames, took: took })
+}
+
+// Right before the events of an action go out. `point` is in the viewport of the main frame.
+fn (p: mut Page)->jot_input(w: mut Wait, point: ?web::Point) {
+    if !p.tracing.is_on {
+        return
+    }
+    p->jot_log(mut w)
+    let it: ?TracedCall = p.tracing.calls.get(w.id)
+    if it == null {
+        return
+    }
+    let call: u32 = it.call
+    let snapshots: bool = it.snapshots
+    p->film_closely()
+    p->jot(Noted.Input{ call: call, point: point })
+    if snapshots {
+        p->show(call, "input")
+    }
+}
+
+// The elements that a call has found are marked in the snapshots, until another call finds them.
+fn (p: mut Page)->mark_found(op: u32, frame: u32, nodes: []u32) {
+    if !p.tracing.is_on {
+        return
+    }
+    let it: ?mut TracedCall = mut p.tracing.calls->get(op)
+    if it == null || !it.snapshots {
+        return
+    }
+    var marks = List<Mark>.new()
+    for node in nodes {
+        marks->push(Mark{ frame: frame, node: node })
+    }
+    if marks == it.marks {
+        return
+    }
+    let name: String = "call@${it.call}"
+    let before: List<Mark> = mem::replace(mut it.marks, marks.clone())
+    for mark in before {
+        if !marks.contains(mark) {
+            p.tab->mark_target(mark.frame, mark.node, "")
+        }
+    }
+    for mark in marks {
+        if !before.contains(mark) {
+            p.tab->mark_target(mark.frame, mark.node, name)
+        }
+    }
+}
+
+// The lines that an operation has written since it was tried the last time.
+fn (p: mut Page)->jot_log(w: mut Wait) {
+    if !p.tracing.is_on || w.log.is_repeating() {
+        return
+    }
+    let from: usize = math::min(w.log.told, w.log.lines.len())
+    w.log.told = w.log.lines.len()
+    let it: ?mut TracedCall = mut p.tracing.calls->get(w.id)
+    if it == null {
+        return
+    }
+    it.has_lines = true
+    let call: u32 = it.call
+    for i in from..<w.log.lines.len() {
+        p->jot(Noted.Line{ call: call, text: w.log.lines[i].clone() })
+    }
+}
+
+// Playwright waits for the element of these in a call of its own, whose log says whether it shows.
+fn (p: Page).seen_prefix(action: Action, frame: u32, node: u32) String {
+    match action {
+        Action.Box, Action.ScrollIntoView, Action.SelectText, Action.Shot, Action.Evaluate => {
+            if p.shows(frame, node) {
+                return "visible "
+            }
+            return "hidden "
+        }
+        _ => return ""
+    }
+}
+
+// ---- what the page tells ---------------------------------------------------------------------------------------------------------
+
+// Gives back what it was given.
+fn (p: mut Page)->jot_error(error: own Data) Data {
+    if p.tracing.is_on {
+        var data = Record.new()
+        data->put("error", error.clone())
+        p->jot(Noted.Told{ kind: "pageerror", data: data->data() })
+    }
+    return error
+}
+
+// Previews are texts, but a console that is written to is rare, and its values don't outlive the
+// document.
+fn (p: mut Page)->jot_console(event: web::PageEvent) {
+    if !p.tracing.is_on {
+        return
+    }
+    match event {
+        web::PageEvent.Console => {
+            var args = List<Data>.new()
+            for value in event.args {
+                args->push(p->jotted_value(event.frame, value))
+            }
+            var place = Record.new()
+            place->text("url", event.url)
+            place->number("lineNumber", f64(event.line))
+            place->number("columnNumber", f64(event.column))
+            var data = Record.new()
+            data->text("messageType", event.kind)
+            data->text("text", event.text)
+            data->put("args", Data.Items{ items: own args })
+            data->put("location", place->data())
+            p->jot(Noted.Told{ kind: "console", data: data->data() })
+        }
+        _ => {}
+    }
+}
+
+fn (p: mut Page)->jotted_value(frame: u32, value: jsvm::Value) Data {
+    var one = Record.new()
+    let shown: String = p->shown_value(frame, value)
+    let node: u32 = p.element_of(frame, value)
+    if node != 0 {
+        one->text("preview", "JSHandle@${p.preview(frame, node)}")
+    } else {
+        one->text("preview", shown)
+    }
+    if value.is_number() {
+        one->number("value", value.as_number())
+    } else if value == jsvm::TRUE || value == jsvm::FALSE {
+        one->flag("value", value == jsvm::TRUE)
+    } else if value == jsvm::NULL {
+        one->put("value", Data.Null)
+    } else if value.is_string() {
+        one->text("value", shown)
+    }
+    return one->data()
+}
+
+fn (p: Page).element_of(frame: u32, value: jsvm::Value) u32 {
+    let tab: ?web::Tab = p.tab.frame_tab(frame)
+    if tab == null {
+        return 0
+    }
+    let node: u32 = tab.page.node_of(tab.vm, value)
+    if node == 0 || !tab.page.dom.is_element(node) {
+        return 0
+    }
+    return node
+}

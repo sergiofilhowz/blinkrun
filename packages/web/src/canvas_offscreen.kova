@@ -1,0 +1,290 @@
+import dom
+import jsvm
+
+// `OffscreenCanvas`: a canvas that is no element, also for workers.
+
+pub fn (p: mut Page)->new_offscreen_canvas(width: u64, height: u64) u32 {
+    return p.graphics.canvas.offscreen->add(
+        CLASS_OFFSCREEN_CANVAS,
+        OffscreenState{ width: side_of(width), height: side_of(height), .. },
+    )
+}
+
+fn side_of(length: u64) u32 {
+    if length > 0xFFFF_FFFF {
+        return 0xFFFF_FFFF
+    }
+    return u32(length)
+}
+
+pub fn (p: mut Page)->wrap_offscreen_canvas(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.graphics.canvas.offscreen->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_offscreen_canvas(handle: u32) {
+    let state: OffscreenState = p.graphics.canvas.offscreen.at(handle)
+    if state.drawing != 0 && p.place_of_offscreen(handle) == NO_PLACE {
+        p->remove_drawing(state.drawing)
+    }
+    if is_gl(state.class) {
+        p.graphics.canvas.contexts->remove(state.context)
+    }
+    p.graphics.canvas.offscreen->remove(handle)
+}
+
+fn (p: mut Page)->resize_offscreen(this: u32) {
+    let state: OffscreenState = p.graphics.canvas.offscreen.at(this)
+    if state.drawing != 0 {
+        p->resize_drawing(state.drawing, state.width, state.height)
+    }
+    if state.class == CLASS_OFFSCREEN_CANVAS_RENDERING_CONTEXT2_D {
+        p->reset_context(state.context)
+    }
+    p->tell_place(this)
+}
+
+pub fn (p: mut Page)->set_offscreen_canvas_width(this: u32, value: u64) {
+    p.graphics.canvas.offscreen->at(this).width = side_of(value)
+    p->resize_offscreen(this)
+}
+
+pub fn (p: mut Page)->set_offscreen_canvas_height(this: u32, value: u64) {
+    p.graphics.canvas.offscreen->at(this).height = side_of(value)
+    p->resize_offscreen(this)
+}
+
+pub fn (p: mut Page)->offscreen_canvas_get_context(
+    vm: mut jsvm::Vm,
+    this: u32,
+    context_id: jsvm::Value,
+    options: jsvm::Value,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    let id: String = try p->value_text(mut vm, context_id, where)
+    let class: u32
+    match id {
+        "2d" => class = CLASS_OFFSCREEN_CANVAS_RENDERING_CONTEXT2_D
+        "bitmaprenderer" => class = CLASS_IMAGE_BITMAP_RENDERING_CONTEXT
+        "webgl" => class = CONTEXT_GL
+        "webgl2" => class = CONTEXT_GL2
+        "webgpu" => class = 0
+        _ => {
+            return p->fail_type(
+                mut vm,
+                where,
+                "The provided value '${id}' is not a valid enum value of type OffscreenRenderingContextType.",
+            )
+        }
+    }
+    let known: OffscreenState = p.graphics.canvas.offscreen.at(this)
+    if known.gone {
+        return p->fail(mut vm, where, "InvalidStateError", "OffscreenCanvas object is detached")
+    }
+    if class == 0 || (known.class != 0 && known.class != class) {
+        return jsvm::NULL
+    }
+    if known.class != 0 {
+        let context: u32 = known.context
+        try p->look_at_options(mut vm, class, options, where)
+        return p->context_object(mut vm, class, context)
+    }
+    let drawing: u32 = p->drawing_of_offscreen(this)
+    let owner = Target{ class: CLASS_OFFSCREEN_CANVAS, handle: this }
+    let context: u32 = try p->make_context(mut vm, class, drawing, owner, options, where)
+    let state: mut OffscreenState = mut p.graphics.canvas.offscreen->at(this)
+    state.class = class
+    state.context = context
+    return p->context_object(mut vm, class, context)
+}
+
+pub fn (p: mut Page)->offscreen_canvas_transfer_to_image_bitmap(
+    vm: mut jsvm::Vm,
+    this: u32,
+    where: u32,
+) u32!jsvm::Thrown {
+    let state: OffscreenState = p.graphics.canvas.offscreen.at(this)
+    if state.gone || state.class == 0 {
+        let why: String
+        if state.gone {
+            why = "a detached OffscreenCanvas"
+        } else {
+            why = "an OffscreenCanvas with no context"
+        }
+        return p->fail(
+            mut vm,
+            where,
+            "InvalidStateError",
+            "Cannot transfer an ImageBitmap from ${why}",
+        )
+    }
+    let drawing: u32 = state.drawing
+    let bitmap: u32 = p->add_bitmap(p->picture_of_drawing(drawing))
+    // The px went with the bitmap.
+    p->clear_drawing(drawing)
+    return bitmap
+}
+
+pub fn (p: mut Page)->offscreen_canvas_convert_to_blob(
+    vm: mut jsvm::Vm,
+    this: u32,
+    options: jsvm::Value,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    try p->check_dictionary(mut vm, options, "ImageEncodeOptions", where)
+    let quality: jsvm::Value = try p->dictionary_member(mut vm, options, "quality")
+    let number: f64
+    if quality.is_undefined() {
+        number = -1.0
+    } else {
+        number = try vm->to_number(mut p, quality)
+    }
+    let kind: jsvm::Value = try p->dictionary_member(mut vm, options, "type")
+    let mime: String
+    if kind.is_undefined() {
+        mime = "image/png"
+    } else {
+        mime = try p->value_text(mut vm, kind, where)
+    }
+    let state: OffscreenState = p.graphics.canvas.offscreen.at(this)
+    let invalid: String = "InvalidStateError"
+    if state.gone {
+        return p->fail(mut vm, where, invalid, "OffscreenCanvas object is detached.")
+    }
+    if state.class == 0 {
+        return p->fail(mut vm, where, invalid, "\"OffscreenCanvas\" has no rendering context.")
+    }
+    if state.width == 0 || state.height == 0 {
+        return p->fail(mut vm, where, "IndexSizeError", "The size of \"OffscreenCanvas\" is zero.")
+    }
+    if p.graphics.canvas.drawings.at(state.drawing).tainted {
+        return p->fail(
+            mut vm,
+            where,
+            "SecurityError",
+            "Tainted \"OffscreenCanvas\" may not be exported.",
+        )
+    }
+    let promise: jsvm::Value = vm->promise()
+    p->post_encoding(state.drawing, encode_options(mime, number), STEP_CONVERT, promise)
+    return promise
+}
+
+// ---- transfer ------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->html_canvas_element_transfer_control_to_offscreen(
+    vm: mut jsvm::Vm,
+    this: u32,
+    where: u32,
+) u32!jsvm::Thrown {
+    let known: ?CanvasElement = p.graphics.canvas.elements.get(this)
+    if known != null {
+        let why: String
+        if known.given_away {
+            why = "for more than one time."
+        } else {
+            why = "that has a rendering context."
+        }
+        if known.given_away || known.class != 0 {
+            return p->fail(
+                mut vm,
+                where,
+                "InvalidStateError",
+                "Cannot transfer control from a canvas ${why}",
+            )
+        }
+    }
+    let drawing: u32 = p->drawing_of_element(this)
+    let canvas: ?mut CanvasElement = mut p.graphics.canvas.elements->get(this)
+    if canvas != null {
+        canvas.given_away = true
+    }
+    let size: CanvasSize = p.canvas_size(this)
+    return p.graphics.canvas.offscreen->add(
+        CLASS_OFFSCREEN_CANVAS,
+        OffscreenState{
+            width: size.width,
+            height: size.height,
+            drawing: drawing,
+            element: this,
+            ..
+        },
+    )
+}
+
+// ---- what lives with a canvas ----------------------------------------------------------------------------------------------
+
+// A canvas keeps its context, a context its canvas, its gradients and its patterns.
+fn (c: CanvasStore).mark(p: Page, marker: mut jsvm::Marker) {
+    for it in c.elements.entries() {
+        let node: u32 = it.key
+        let canvas: CanvasElement = it.value
+        if canvas.class != 0 && p.node_lives(marker, node) {
+            marker->mark(c.context_value(canvas.class, canvas.context))
+        }
+    }
+    for handle in c.offscreen.handles() {
+        let state: OffscreenState = c.offscreen.at(handle)
+        if state.class != 0 && marker.is_marked(c.offscreen.object(handle)) {
+            marker->mark(c.context_value(state.class, state.context))
+        }
+    }
+    for handle in c.renderers.handles() {
+        if marker.is_marked(c.renderers.object(handle)) {
+            p.mark_canvas_owner(mut marker, c.renderers.at(handle).owner)
+        }
+    }
+    for handle in c.contexts.handles() {
+        if !marker.is_marked(c.contexts.object(handle)) {
+            continue
+        }
+        let context: CanvasContext = c.contexts.at(handle)
+        p.mark_canvas_owner(mut marker, context.owner)
+        c.mark_inks(mut marker, context.state)
+        for state in context.saved {
+            c.mark_inks(mut marker, state)
+        }
+    }
+}
+
+fn (c: CanvasStore).context_value(class: u32, context: u32) jsvm::Value {
+    if class == CLASS_IMAGE_BITMAP_RENDERING_CONTEXT {
+        return c.renderers.object(context)
+    }
+    return c.contexts.object(context)
+}
+
+fn (c: CanvasStore).mark_inks(marker: mut jsvm::Marker, state: CanvasState) {
+    for ink in [state.fill, state.stroke] {
+        if ink.gradient != 0 {
+            marker->mark(c.gradients.object(ink.gradient))
+        }
+        if ink.pattern != 0 {
+            marker->mark(c.patterns.object(ink.pattern))
+        }
+    }
+}
+
+fn (p: Page).mark_canvas_owner(marker: mut jsvm::Marker, owner: Target) {
+    if owner.is_node() {
+        p.mark_node(mut marker, owner.handle)
+    } else {
+        marker->mark(p.graphics.canvas.offscreen.object(owner.handle))
+    }
+}
+
+// Whether a node stays: it is in the page, or a script has something of its tree.
+fn (p: Page).node_lives(marker: jsvm::Marker, node: u32) bool {
+    let it: dom::Node = p.dom.node(node)
+    return (it.connected && it.document == p.document) || p.is_tree_marked(marker, p.top_of(node))
+}
+
+// A tree goes: what is known of its canvases goes with it.
+fn (p: mut Page)->canvas_forgets(node: u32) {
+    let known: ?CanvasElement = p.graphics.canvas.elements->remove(node)
+    if known != null && is_gl(known.class) {
+        p.graphics.canvas.contexts->remove(known.context)
+    }
+    if known != null && known.drawing != 0 && !known.given_away {
+        p->remove_drawing(known.drawing)
+    }
+}

@@ -1,0 +1,311 @@
+import gfx::raster
+import std::math
+
+// Perlin noise as Skia's `SkPerlinNoiseShader` computes it for SVG's `feTurbulence`. (Its tables
+// come from the reference code in SVG's specification, but its slopes are kept in 16 bits.)
+
+const LATTICE: usize = 256
+
+// More are too faint for 8 bits, so Blink stops here.
+const MOST_OCTAVES: u32 = 9
+
+// Beyond this a place has no digits left for its part below one. It keeps the whole parts within an
+// i32.
+const FARTHEST: f32 = 1073741824.0
+
+struct Noise {
+    // Whole numbers in a shuffled order.
+    order: [LATTICE]u32,
+    // Of each point of the lattice how much the four channels climb to the right, and how much
+    // down.
+    slopes_x: List<f32>,
+    slopes_y: List<f32>,
+    frequency_x: f32,
+    frequency_y: f32,
+    // How many points of the lattice there are before it begins again, 0 for no end.
+    period_x: f32,
+    period_y: f32,
+    octaves: u32,
+    fractal: bool,
+}
+
+// Numbers by chance of Park and Miller, by Schrage's method.
+struct Dice {
+    seed: i64,
+}
+
+fn Dice.new(seed: f32) Dice {
+    let most: i64 = 2147483647
+    var s: i64 = 0
+    // Not for NaN.
+    if seed >= -2147483520.0 {
+        s = i64(math::min(seed, 2147483520.0))
+    } else if seed < 0.0 {
+        s = -2147483520
+    }
+    if s <= 0 {
+        s = 1 - s % (most - 1)
+    }
+    return Dice{ seed: math::min(s, most - 1) }
+}
+
+fn (d: mut Dice)->roll() u32 {
+    var next: i64 = 16807 * (d.seed % 127773) - 2836 * (d.seed / 127773)
+    if next <= 0 {
+        next += 2147483647
+    }
+    d.seed = next
+    return u32(next)
+}
+
+fn Noise.new(x: f32, y: f32, octaves: u32, seed: f32, fractal: bool, tile: ?[2]f32) Noise {
+    var dice: Dice = Dice.new(seed)
+    var order: [LATTICE]u32 = [LATTICE]u32.filled(0)
+    var rolled: List<u32> = List<u32>.filled(LATTICE * 8, 0)
+    for channel in 0..<4 {
+        for i in 0..<LATTICE {
+            rolled[i * 8 + channel] = dice->roll() % 512
+            rolled[i * 8 + channel + 4] = dice->roll() % 512
+        }
+    }
+    for i in 0..<LATTICE {
+        order[i] = u32(i)
+    }
+    for i in (1..<LATTICE).reversed() {
+        let other: usize = usize(dice->roll() % 256)
+        let held: u32 = order[i]
+        order[i] = order[other]
+        order[other] = held
+    }
+    var slopes_x: List<f32> = List<f32>.filled(LATTICE * 4, 0.0)
+    var slopes_y: List<f32> = List<f32>.filled(LATTICE * 4, 0.0)
+    for i in 0..<LATTICE {
+        for channel in 0..<4 {
+            let from: usize = usize(order[i]) * 8 + channel
+            let across: f32 = (f32(rolled[from]) - 256.0) / 256.0
+            let down: f32 = (f32(rolled[from + 4]) - 256.0) / 256.0
+            let length: f64 = math::sqrt(f64(across) * f64(across) + f64(down) * f64(down))
+            if length > 0.0 {
+                slopes_x[i * 4 + channel] = in_16_bits(f32(f64(across) / length))
+                slopes_y[i * 4 + channel] = in_16_bits(f32(f64(down) / length))
+            } else {
+                slopes_x[i * 4 + channel] = in_16_bits(0.0)
+                slopes_y[i * 4 + channel] = in_16_bits(0.0)
+            }
+        }
+    }
+    var noise = Noise{
+        order: order,
+        slopes_x: own slopes_x,
+        slopes_y: own slopes_y,
+        frequency_x: 0.0,
+        frequency_y: 0.0,
+        period_x: 0.0,
+        period_y: 0.0,
+        octaves: math::min(octaves, MOST_OCTAVES),
+        fractal: fractal,
+    }
+    // One below zero makes Blink leave out both.
+    if x >= 0.0 && y >= 0.0 && x < FARTHEST && y < FARTHEST {
+        noise.frequency_x = x
+        noise.frequency_y = y
+    }
+    if tile != null {
+        let width: f32 = math::trunc(tile[0])
+        let height: f32 = math::trunc(tile[1])
+        if width > 0.0 && height > 0.0 {
+            noise.frequency_x = fitting_frequency(noise.frequency_x, width)
+            noise.frequency_y = fitting_frequency(noise.frequency_y, height)
+            noise.period_x = math::floor(width * noise.frequency_x + 0.5)
+            noise.period_y = math::floor(height * noise.frequency_y + 0.5)
+        }
+    }
+    return noise
+}
+
+fn in_16_bits(slope: f32) f32 {
+    return math::floor((slope + 1.0) * 32767.5 + 0.5) * (2.0 / 65535.0) - 1.0
+}
+
+// The nearest frequency with which a whole number of points fits in `length`.
+fn fitting_frequency(frequency: f32, length: f32) f32 {
+    if frequency == 0.0 {
+        return 0.0
+    }
+    let low: f32 = math::floor(length * frequency) / length
+    let high: f32 = math::ceil(length * frequency) / length
+    if low > 0.0 && frequency / low < high / frequency {
+        return low
+    }
+    return high
+}
+
+// The two points of the lattice around a place on one axis, how far it is from the first, and its
+// share of the second.
+struct Step {
+    first: usize,
+    second: usize,
+    past: f32,
+    share: f32,
+}
+
+fn Step.at(place: f32, period: f32) Step {
+    // This catches what isn't a number as well.
+    var p: f32 = -FARTHEST
+    if place > -FARTHEST {
+        p = math::min(place, FARTHEST)
+    }
+    var first: f32 = f32(i32(p))
+    if first > p {
+        first -= 1.0
+    }
+    let past: f32 = p - first
+    var second: f32 = first + 1.0
+    if period > 0.0 {
+        if first >= period {
+            first -= period
+        }
+        if second >= period {
+            second -= period
+        }
+    }
+    return Step{
+        first: usize(i32(first) & 255),
+        second: usize(i32(second) & 255),
+        past: past,
+        share: past * past * (3.0 - 2.0 * past),
+    }
+}
+
+fn (n: Noise).slope(at: usize, right: f32, below: f32) f32x4 {
+    let x: f32x4 = f32x4.load(n.slopes_x[at..<(at + 4)])
+    let y: f32x4 = f32x4.load(n.slopes_y[at..<(at + 4)])
+    return x * f32x4.filled(right) + y * f32x4.filled(below)
+}
+
+// The noise of one octave between four points of the lattice, about -1 to 1.
+fn (n: Noise).between(across: Step, down: Step) f32x4 {
+    let first: usize = usize(n.order[across.first])
+    let second: usize = usize(n.order[across.second])
+    let along: f32x4 = f32x4.filled(across.share)
+    let u: f32 = across.past
+    let v: f32 = down.past
+    let a: f32x4 = n.slope(((first + down.first) & 255) * 4, u, v)
+    let b: f32x4 = n.slope(((second + down.first) & 255) * 4, u - 1.0, v)
+    let above: f32x4 = a + (b - a) * along
+    let c: f32x4 = n.slope(((first + down.second) & 255) * 4, u, v - 1.0)
+    let d: f32x4 = n.slope(((second + down.second) & 255) * 4, u - 1.0, v - 1.0)
+    let below: f32x4 = c + (d - c) * along
+    let value: f32x4 = above + (below - above) * f32x4.filled(down.share)
+    if n.fractal {
+        return value
+    }
+    return (value < f32x4.filled(0.0)).select(f32x4.filled(0.0) - value, value)
+}
+
+// The steps of all octaves for places on one axis, those of a place one after another.
+fn (n: Noise).steps(places: []f32, frequency: f32, period: f32) List<Step> {
+    var all = List<Step>.new()
+    all->reserve(places.len() * usize(n.octaves))
+    for place in places {
+        // Skia looks half a unit further on.
+        var at: f32 = (place + 0.5) * frequency
+        var end: f32 = period
+        for _ in 0..<n.octaves {
+            all->push(Step.at(at, end))
+            at *= 2.0
+            end *= 2.0
+        }
+    }
+    return all
+}
+
+// The px, premultiplied, where these steps of all octaves meet.
+fn (n: Noise).pixel(across: []Step, down: []Step) u32 {
+    var sum: f32x4 = f32x4.filled(0.0)
+    var share: f32 = 1.0
+    for i in 0..<across.len() {
+        sum = sum + n.between(across[i], down[i]) * f32x4.filled(share)
+        share *= 0.5
+    }
+    if n.fractal {
+        sum = sum * f32x4.filled(0.5) + f32x4.filled(0.5)
+    }
+    var ink: [4]f32 = [4]f32.filled(0.0)
+    sum.store(mut ink[0..<4])
+    let alpha: f32 = math::clamp(ink[3], 0.0, 1.0)
+    return pack(
+        byte_near(math::clamp(ink[0], 0.0, 1.0) * alpha),
+        byte_near(math::clamp(ink[1], 0.0, 1.0) * alpha),
+        byte_near(math::clamp(ink[2], 0.0, 1.0) * alpha),
+        byte_near(alpha),
+    )
+}
+
+// `nearest_byte` of a number from 0 to 1: next to so large a number only whole ones are left.
+fn byte_near(x: f32) u32 {
+    return f32.to_bits(x * 255.0 + 12582912.0) & 255
+}
+
+// Puts noise in the place of all px. The first one is at (`left`, `top`) in the px that `m` leads
+// to; `box` holds the noise before `m`.
+fn (s: mut Surface)->fill_with_noise(
+    noise: Noise,
+    m: raster::Matrix,
+    box: raster::Rect,
+    left: i32,
+    top: i32,
+) {
+    fill_run(mut s.pixels, 0)
+    let back: ?raster::Matrix = m.inverse()
+    if back == null || (noise.octaves == 0 && !noise.fractal) {
+        return
+    }
+    let region: raster::Region = s.px_of(box.mapped(m), left, top)
+    if region.is_empty() {
+        return
+    }
+    let count: usize = usize(region.right - region.left)
+    let octaves: usize = usize(noise.octaves)
+    var across_places: List<f32> = List<f32>.filled(count, 0.0)
+    if back.b == 0.0 && back.c == 0.0 {
+        for x in 0..<count {
+            across_places[x] = back.a * (f32(region.left + i32(x)) + 0.5) + back.e
+        }
+        let columns: List<Step> = noise.steps(across_places, noise.frequency_x, noise.period_x)
+        for y in region.top..<region.bottom {
+            let place: [1]f32 = [back.d * (f32(y) + 0.5) + back.f]
+            let down: List<Step> = noise.steps(place[0..<1], noise.frequency_y, noise.period_y)
+            let from: usize = usize(y - top) * usize(s.width) + usize(region.left - left)
+            for x in 0..<count {
+                let at: usize = x * octaves
+                s.pixels[from + x] = noise.pixel(columns[at..<(at + octaves)], down)
+            }
+        }
+        return
+    }
+    var down_places: List<f32> = List<f32>.filled(count, 0.0)
+    for y in region.top..<region.bottom {
+        for x in 0..<count {
+            let at: raster::Point = back.apply(
+                raster::Point{ x: f32(region.left + i32(x)) + 0.5, y: f32(y) + 0.5 },
+            )
+            across_places[x] = at.x
+            down_places[x] = at.y
+        }
+        let columns: List<Step> = noise.steps(across_places, noise.frequency_x, noise.period_x)
+        let rows: List<Step> = noise.steps(down_places, noise.frequency_y, noise.period_y)
+        let from: usize = usize(y - top) * usize(s.width) + usize(region.left - left)
+        for x in 0..<count {
+            let u: f32 = across_places[x]
+            let v: f32 = down_places[x]
+            if u >= box.left && v >= box.top && u < box.right && v < box.bottom {
+                let at: usize = x * octaves
+                s.pixels[from + x] = noise.pixel(
+                    columns[at..<(at + octaves)],
+                    rows[at..<(at + octaves)],
+                )
+            }
+        }
+    }
+}

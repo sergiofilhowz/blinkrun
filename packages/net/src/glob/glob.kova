@@ -1,0 +1,200 @@
+// URL patterns as Playwright 1.58 matches them (`page.route("**/api/*")`, `waitForURL`,
+// `routeWebSocket`): `*` stays inside a path segment, `**` crosses them, `{a,b}` are alternatives,
+// `\` escapes, and `?` stands for itself. Regular expressions and functions are the caller's.
+
+import net::url
+import std::ascii
+import std::regex
+
+pub struct Glob {
+    pattern: regex::Regex,
+}
+
+// A pattern that is given to a page whose context has a `baseURL` (null for none). `is_socket`: it
+// is for WebSockets, so an `http` base means `ws`. Null when its braces don't pair, which
+// Playwright calls an invalid regular expression.
+pub fn Glob.new(text: String, base: ?String, is_socket: bool) ?Glob {
+    let compiled: regex::Regex!regex::SyntaxError = regex::Regex.compile(
+        to_regex(resolved(text, base, is_socket)),
+    )
+    if compiled.error != null {
+        return null
+    }
+    return Glob{ pattern: compiled.clone() }
+}
+
+pub fn (g: Glob).matches(address: String) bool {
+    return g.pattern.found_in(address)
+}
+
+fn push_plain(out: mut String, c: u8) {
+    match c {
+        '$', '^', '+', '.', '*', '(', ')', '|', '\\', '?', '{', '}', '[', ']' => out->push('\\')
+        _ => {}
+    }
+    out->push(c)
+}
+
+// The regular expression of a glob, already resolved.
+pub fn to_regex(glob: String) String {
+    var out = "^"
+    var in_group: bool = false
+    var i: usize = 0
+    for i < glob.len() {
+        let c: u8 = glob[i]
+        if c == '\\' && i + 1 < glob.len() {
+            push_plain(mut out, glob[i + 1])
+            i += 2
+            continue
+        }
+        if c == '*' {
+            let after_slash: bool = i > 0 && glob[i - 1] == '/'
+            let first: usize = i
+            for i + 1 < glob.len() && glob[i + 1] == '*' {
+                i += 1
+            }
+            if i == first {
+                out->append("([^/]*)")
+            } else if i + 1 < glob.len() && glob[i + 1] == '/' {
+                if after_slash {
+                    out->append("((.+/)|)")
+                } else {
+                    out->append("(.*/)")
+                }
+                i += 1
+            } else {
+                out->append("(.*)")
+            }
+            i += 1
+            continue
+        }
+        match c {
+            '{' => {
+                in_group = true
+                out->push('(')
+            }
+            '}' => {
+                in_group = false
+                out->push(')')
+            }
+            ',' => {
+                if in_group {
+                    out->push('|')
+                } else {
+                    out->push(',')
+                }
+            }
+            _ => push_plain(mut out, c)
+        }
+        i += 1
+    }
+    out->push('$')
+    return out
+}
+
+struct Token {
+    name: String,
+    text: String,
+}
+
+// A glob as an address: one that doesn't begin with `*` is resolved like a link, so that `./a`,
+// `/a` and `https://A.test` match what the browser shows. The parts with signs of a glob are kept
+// out of the URL parser's reach by names.
+fn resolved(text: String, base: ?String, is_socket: bool) String {
+    if text.starts_with("*") {
+        return text.clone()
+    }
+    let glob: String = text.replace_all("\\\\?", "?")
+    for scheme in ["about:", "data:", "chrome:", "edge:", "file:"] {
+        if glob.starts_with(scheme) {
+            return glob.clone()
+        }
+    }
+    var tokens = List<Token>.new()
+    var plain = ""
+    var index: usize = 0
+    for part in glob.split("/") {
+        if index > 0 {
+            plain->push('/')
+        }
+        if part == "." || part == ".." || part == "" {
+            plain->append(part)
+        } else if index == 0 && part.ends_with(":") {
+            if part.contains("*") || part.contains("{") {
+                tokens->push(Token{ name: "http:", text: part.clone() })
+                plain->append("http:")
+            } else {
+                plain->append(part)
+            }
+        } else {
+            let question: ?usize = part.index_of("?")
+            let name: String = "$_${index}_$"
+            if question == null {
+                tokens->push(Token{ name: name.clone(), text: part.clone() })
+                plain->append(name)
+            } else {
+                if question > 0 {
+                    tokens->push(Token{ name: name.clone(), text: part[..<question].clone() })
+                    plain->append(name)
+                }
+                tokens->push(Token{ name: "?${name}", text: part[question..].clone() })
+                plain->append("?${name}")
+            }
+        }
+        index += 1
+    }
+    let start: ?url::Url
+    if base != null {
+        var address: String = base.clone()
+        if is_socket && (base.starts_with("http://") || base.starts_with("https://")) {
+            address = "ws${base[4..]}"
+        }
+        start = url::Url.parse(address, null)
+        if start == null {
+            // As `new URL(x, "nonsense")` throws, whatever `x` is.
+            return with_tokens(plain, "", tokens)
+        }
+    } else {
+        start = null
+    }
+    let u: ?url::Url = url::Url.parse(plain, start)
+    if u == null {
+        return with_tokens(plain, "", tokens)
+    }
+    return with_tokens(u.href(), u.origin().serialize(), tokens)
+}
+
+fn with_tokens(address: String, origin: String, tokens: []Token) String {
+    var out: String = address.clone()
+    for t in tokens {
+        let at: ?usize = out.index_of(t.name)
+        if at == null {
+            continue
+        }
+        var text: String = t.text.clone()
+        if origin.contains(t.name) {
+            text = ascii::lower(text)
+        }
+        out = "${out[..<at]}${text}${out[at + t.name.len()..]}"
+    }
+    return out
+}
+
+// `new URL(given, baseURL)`, or `given` when that is no address: what `page.goto` and `request.get`
+// do.
+pub fn with_base(base: ?String, given: String) String {
+    let start: ?url::Url
+    if base != null {
+        start = url::Url.parse(base, null)
+        if start == null {
+            return given.clone()
+        }
+    } else {
+        start = null
+    }
+    let u: ?url::Url = url::Url.parse(given, start)
+    if u == null {
+        return given.clone()
+    }
+    return u.href().clone()
+}

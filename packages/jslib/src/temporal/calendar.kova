@@ -1,0 +1,637 @@
+import std
+import std::ascii
+
+// The calendars: years, months and days for days since 1970 and back.
+//
+// A year is counted as Temporal counts it: the Gregorian one for the calendars whose years begin
+// with it, the related one for the Chinese and Korean calendars, and one since the calendar's first
+// era elsewhere.
+
+pub enum Calendar implements std::Equality {
+    Iso,
+    Gregory,
+    Japanese,
+    Roc,
+    Buddhist,
+    Coptic,
+    Ethiopic,
+    Ethioaa,
+    Hebrew,
+    Indian,
+    IslamicCivil,
+    IslamicTbla,
+    IslamicUmalqura,
+    Persian,
+    Chinese,
+    Dangi,
+}
+
+const IDS: [16]String = [
+    "iso8601",
+    "gregory",
+    "japanese",
+    "roc",
+    "buddhist",
+    "coptic",
+    "ethiopic",
+    "ethioaa",
+    "hebrew",
+    "indian",
+    "islamic-civil",
+    "islamic-tbla",
+    "islamic-umalqura",
+    "persian",
+    "chinese",
+    "dangi",
+]
+
+pub fn (c: Calendar).id() String {
+    return IDS[usize(c.index())].clone()
+}
+
+pub fn (c: Calendar).index() u32 {
+    match c {
+        Calendar.Iso => return 0
+        Calendar.Gregory => return 1
+        Calendar.Japanese => return 2
+        Calendar.Roc => return 3
+        Calendar.Buddhist => return 4
+        Calendar.Coptic => return 5
+        Calendar.Ethiopic => return 6
+        Calendar.Ethioaa => return 7
+        Calendar.Hebrew => return 8
+        Calendar.Indian => return 9
+        Calendar.IslamicCivil => return 10
+        Calendar.IslamicTbla => return 11
+        Calendar.IslamicUmalqura => return 12
+        Calendar.Persian => return 13
+        Calendar.Chinese => return 14
+        Calendar.Dangi => return 15
+    }
+}
+
+pub fn Calendar.at(index: u32) Calendar {
+    match index {
+        0 => return Calendar.Iso
+        1 => return Calendar.Gregory
+        2 => return Calendar.Japanese
+        3 => return Calendar.Roc
+        4 => return Calendar.Buddhist
+        5 => return Calendar.Coptic
+        6 => return Calendar.Ethiopic
+        7 => return Calendar.Ethioaa
+        8 => return Calendar.Hebrew
+        9 => return Calendar.Indian
+        10 => return Calendar.IslamicCivil
+        11 => return Calendar.IslamicTbla
+        12 => return Calendar.IslamicUmalqura
+        13 => return Calendar.Persian
+        14 => return Calendar.Chinese
+        _ => return Calendar.Dangi
+    }
+}
+
+// The calendar with an identifier in any case, or one of its older names.
+pub fn Calendar.named(name: String) ?Calendar {
+    let id: String = ascii::lower(name)
+    if id == "islamicc" {
+        return Calendar.IslamicCivil
+    }
+    if id == "ethiopic-amete-alem" {
+        return Calendar.Ethioaa
+    }
+    for i, known in IDS {
+        if known == id {
+            return Calendar.at(u32(i))
+        }
+    }
+    return null
+}
+
+// A date in a calendar. `month` counts the months of the year; `code` is the month's name, which a
+// leap month shares with the one before it.
+pub struct CalendarDate {
+    pub year: i64,
+    pub month: i64,
+    pub day: i64,
+}
+
+pub struct MonthCode implements std::Equality {
+    pub number: i64,
+    pub leap: bool,
+}
+
+pub fn (m: MonthCode).text() String {
+    var out = "M"
+    push_padded(mut out, m.number, 2)
+    if m.leap {
+        out->push('L')
+    }
+    return out
+}
+
+// Before, at or after the other month in a year that has both.
+pub fn (a: MonthCode).compare(b: MonthCode) i32 {
+    return sign_of((a.number - b.number) * 2 + i64(a.leap) - i64(b.leap))
+}
+
+// Whether the calendar has ISO's months and days under other years.
+pub fn (c: Calendar).is_gregorian() bool {
+    return c.index() <= Calendar.Buddhist.index()
+}
+
+fn (c: Calendar).gregorian_offset() i64 {
+    match c {
+        Calendar.Roc => return -1911
+        Calendar.Buddhist => return 543
+        _ => return 0
+    }
+}
+
+pub fn (c: Calendar).is_lunisolar() bool {
+    return c == Calendar.Hebrew || c == Calendar.Chinese || c == Calendar.Dangi
+}
+
+// How many days since 1970 a year begins.
+pub fn (c: Calendar).year_start(year: i64) i64 {
+    match c {
+        Calendar.Coptic => return coptic_start(year)
+        Calendar.Ethiopic => return coptic_start(year - 276)
+        Calendar.Ethioaa => return coptic_start(year - 5776)
+        Calendar.Hebrew => return hebrew_start(year)
+        Calendar.Indian => {
+            return Day{ year: year + 78, month: 3, day: 22 - i64(is_leap_year(year + 78)) }.days()
+        }
+        Calendar.IslamicCivil => return islamic_start(year)
+        Calendar.IslamicTbla => return islamic_start(year) - 1
+        Calendar.IslamicUmalqura => {
+            if year >= 1300 && year <= 1600 {
+                return islamic_start(year) + i64(UMALQURA_YEARS[usize(year - 1300)] >> 12) - 4
+            }
+            return islamic_start(year)
+        }
+        Calendar.Persian => return persian_start(year)
+        Calendar.Chinese, Calendar.Dangi => return c.lunar_year(year).first
+        _ => return Day{ year: year - c.gregorian_offset(), month: 1, day: 1 }.days()
+    }
+}
+
+pub fn (c: Calendar).days_in_year(year: i64) i64 {
+    return c.year_start(year + 1) - c.year_start(year)
+}
+
+pub fn (c: Calendar).months_in_year(year: i64) i64 {
+    match c {
+        Calendar.Coptic, Calendar.Ethiopic, Calendar.Ethioaa => return 13
+        Calendar.Hebrew => return 12 + i64(is_hebrew_leap_year(year))
+        Calendar.Chinese, Calendar.Dangi => return 12 + i64(c.lunar_year(year).leap > 0)
+        _ => return 12
+    }
+}
+
+pub fn (c: Calendar).is_leap_year(year: i64) bool {
+    match c {
+        Calendar.Coptic, Calendar.Ethiopic, Calendar.Ethioaa, Calendar.Persian => {
+            return c.days_in_year(year) == 366
+        }
+        Calendar.Indian => return is_leap_year(year + 78)
+        Calendar.IslamicCivil, Calendar.IslamicTbla, Calendar.IslamicUmalqura => {
+            return c.days_in_year(year) == 355
+        }
+        Calendar.Hebrew, Calendar.Chinese, Calendar.Dangi => return c.months_in_year(year) == 13
+        _ => return is_leap_year(year - c.gregorian_offset())
+    }
+}
+
+pub fn (c: Calendar).days_in_month(year: i64, month: i64) i64 {
+    match c {
+        Calendar.Coptic, Calendar.Ethiopic, Calendar.Ethioaa => {
+            if month == 13 {
+                return c.days_in_year(year) - 360
+            }
+            return 30
+        }
+        Calendar.Hebrew => return hebrew_month(year, month)
+        Calendar.Indian => {
+            return 30 + i64((month > 1 && month < 7) || (month == 1 && c.is_leap_year(year)))
+        }
+        Calendar.IslamicCivil, Calendar.IslamicTbla => {
+            return 29 + i64(month % 2 == 1 || (month == 12 && c.is_leap_year(year)))
+        }
+        Calendar.IslamicUmalqura => {
+            if year >= 1300 && year <= 1600 {
+                return 29 + i64((UMALQURA_YEARS[usize(year - 1300)] >> u16(month - 1)) & 1)
+            }
+            return 29 + i64(month % 2 == 1 || (month == 12 && c.is_leap_year(year)))
+        }
+        Calendar.Persian => {
+            if month == 12 {
+                return c.days_in_year(year) - 336
+            }
+            return 30 + i64(month < 7)
+        }
+        Calendar.Chinese, Calendar.Dangi => {
+            return 29 + i64((c.lunar_year(year).long_months >> u32(month - 1)) & 1)
+        }
+        _ => return days_in_month(year - c.gregorian_offset(), month)
+    }
+}
+
+// The day of a date, which has to exist.
+pub fn (c: Calendar).days_of(d: CalendarDate) i64 {
+    if c.is_gregorian() {
+        return Day{ year: d.year - c.gregorian_offset(), month: d.month, day: d.day }.days()
+    }
+    var days: i64 = c.year_start(d.year) + d.day - 1
+    for m in 1..<d.month {
+        days += c.days_in_month(d.year, m)
+    }
+    return days
+}
+
+pub fn (c: Calendar).date_of(days: i64) CalendarDate {
+    if c.is_gregorian() {
+        let d: Day = day_of_days(days)
+        return CalendarDate{ year: d.year + c.gregorian_offset(), month: d.month, day: d.day }
+    }
+    // A guess from the mean year, which is off by one at most.
+    var year: i64 = c.guessed_year(days)
+    for c.year_start(year) > days {
+        year -= 1
+    }
+    for c.year_start(year + 1) <= days {
+        year += 1
+    }
+    var rest: i64 = days - c.year_start(year)
+    var month: i64 = 1
+    for {
+        let length: i64 = c.days_in_month(year, month)
+        if rest < length {
+            break
+        }
+        rest -= length
+        month += 1
+    }
+    return CalendarDate{ year: year, month: month, day: rest + 1 }
+}
+
+fn (c: Calendar).guessed_year(days: i64) i64 {
+    match c {
+        Calendar.IslamicCivil, Calendar.IslamicTbla, Calendar.IslamicUmalqura => {
+            return floor_quotient((days - islamic_start(1)) * 30, 10_631) + 1
+        }
+        Calendar.Hebrew => return floor_quotient((days - hebrew_start(1)) * 98_496, 35_975_351) + 1
+        _ => {
+            let year: i64 = day_of_days(days).year
+            match c {
+                Calendar.Coptic => return year - 284
+                Calendar.Ethiopic => return year - 8
+                Calendar.Ethioaa => return year + 5492
+                Calendar.Indian => return year - 78
+                Calendar.Persian => return year - 621
+                _ => return year
+            }
+        }
+    }
+}
+
+// ---- month codes -----------------------------------------------------------------------
+
+// Which month of the year is the leap month, or 0.
+fn (c: Calendar).leap_month(year: i64) i64 {
+    match c {
+        Calendar.Hebrew => return i64(is_hebrew_leap_year(year)) * 6
+        Calendar.Chinese, Calendar.Dangi => return c.lunar_year(year).leap
+        _ => return 0
+    }
+}
+
+pub fn (c: Calendar).code_of(year: i64, month: i64) MonthCode {
+    let leap: i64 = c.leap_month(year)
+    if leap == 0 || month < leap {
+        return MonthCode{ number: month, leap: false }
+    }
+    return MonthCode{ number: month - 1, leap: month == leap }
+}
+
+// Whether a year of the calendar can have the month.
+pub fn (c: Calendar).has_code(code: MonthCode) bool {
+    if code.leap {
+        return (
+            code.number >= 1
+            && (
+                (c == Calendar.Hebrew && code.number == 5)
+                || ((c == Calendar.Chinese || c == Calendar.Dangi) && code.number <= 12)
+            )
+        )
+    }
+    let most: i64 = (
+        12 + i64(c == Calendar.Coptic || c == Calendar.Ethiopic || c == Calendar.Ethioaa)
+    )
+    return code.number >= 1 && code.number <= most
+}
+
+// The month's place in a year, or none when the year lacks this leap month.
+pub fn (c: Calendar).month_of(year: i64, code: MonthCode) ?i64 {
+    let leap: i64 = c.leap_month(year)
+    if code.leap {
+        if leap == code.number + 1 {
+            return leap
+        }
+        return null
+    }
+    return code.number + i64(leap > 0 && code.number >= leap)
+}
+
+// The month that stands for one that the year lacks: Adar for Adar I, the month itself for a leap
+// month of the Chinese calendar.
+pub fn (c: Calendar).nearest_month(year: i64, code: MonthCode) i64 {
+    let there: ?i64 = c.month_of(year, code)
+    if there != null {
+        return there
+    }
+    let plain = MonthCode{ number: code.number + i64(c == Calendar.Hebrew), leap: false }
+    return c.month_of(year, plain) ?? 1
+}
+
+// ---- eras ------------------------------------------------------------------------------
+
+pub struct Era {
+    pub name: String,
+    pub year: i64,
+}
+
+const JAPANESE_ERAS: [5]String = ["reiwa", "heisei", "showa", "taisho", "meiji"]
+
+// The first year and the first day of each.
+const JAPANESE_YEARS: [5]i64 = [2019, 1989, 1926, 1912, 1868]
+
+const JAPANESE_DAYS: [5]i64 = [18_017, 6_947, -15_713, -20_974, -36_959]
+
+pub fn (c: Calendar).has_eras() bool {
+    return c != Calendar.Iso && c != Calendar.Chinese && c != Calendar.Dangi
+}
+
+// The era of a date, given with its days since 1970.
+pub fn (c: Calendar).era_of(year: i64, days: i64) Era {
+    match c {
+        Calendar.Gregory => return two_eras(year, "ce", "bce")
+        Calendar.Japanese => {
+            for i, name in JAPANESE_ERAS {
+                if days >= JAPANESE_DAYS[i] {
+                    return Era{ name: name.clone(), year: year - JAPANESE_YEARS[i] + 1 }
+                }
+            }
+            return two_eras(year, "ce", "bce")
+        }
+        Calendar.Roc => return two_eras(year, "roc", "broc")
+        Calendar.Buddhist => return Era{ name: "be", year: year }
+        Calendar.Coptic, Calendar.Hebrew => return Era{ name: "am", year: year }
+        Calendar.Ethiopic => {
+            if year > 0 {
+                return Era{ name: "am", year: year }
+            }
+            return Era{ name: "aa", year: year + 5500 }
+        }
+        Calendar.Ethioaa => return Era{ name: "aa", year: year }
+        Calendar.Indian => return Era{ name: "shaka", year: year }
+        Calendar.Persian => return Era{ name: "ap", year: year }
+        _ => return two_eras(year, "ah", "bh")
+    }
+}
+
+fn two_eras(year: i64, after: String, before: String) Era {
+    if year > 0 {
+        return Era{ name: after.clone(), year: year }
+    }
+    return Era{ name: before.clone(), year: 1 - year }
+}
+
+// The year of the calendar for a year of an era, or none for an era it doesn't have.
+pub fn (c: Calendar).year_of_era(era: String, year: i64) ?i64 {
+    match c {
+        Calendar.Gregory, Calendar.Japanese => {
+            if era == "ce" || era == "ad" {
+                return year
+            }
+            if era == "bce" || era == "bc" {
+                return 1 - year
+            }
+            if c == Calendar.Japanese {
+                for i, name in JAPANESE_ERAS {
+                    if name == era {
+                        return JAPANESE_YEARS[i] + year - 1
+                    }
+                }
+            }
+        }
+        Calendar.Roc => {
+            if era == "roc" {
+                return year
+            }
+            if era == "broc" {
+                return 1 - year
+            }
+        }
+        Calendar.IslamicCivil, Calendar.IslamicTbla, Calendar.IslamicUmalqura => {
+            if era == "ah" {
+                return year
+            }
+            if era == "bh" {
+                return 1 - year
+            }
+        }
+        Calendar.Ethiopic => {
+            if era == "am" {
+                return year
+            }
+            if era == "aa" {
+                return year - 5500
+            }
+        }
+        Calendar.Iso, Calendar.Chinese, Calendar.Dangi => {}
+        _ => {
+            if c.era_of(1, 0).name == era {
+                return year
+            }
+        }
+    }
+    return null
+}
+
+// ---- the arithmetic of each ------------------------------------------------------------
+
+fn coptic_start(year: i64) i64 {
+    return -615_558 + 365 * (year - 1) + floor_quotient(year, 4)
+}
+
+fn islamic_start(year: i64) i64 {
+    return -492_148 + (year - 1) * 354 + floor_quotient(3 + 11 * year, 30)
+}
+
+// 8 leap years in 33, but for some that the equinox moves.
+fn persian_start(year: i64) i64 {
+    let start: i64 = -492_268 + 365 * (year - 1) + floor_quotient(8 * year + 21, 33)
+    if year >= 1503 && year <= 2988 {
+        for early in PERSIAN_EARLY {
+            if i64(early) == year {
+                return start - 1
+            }
+        }
+    }
+    return start
+}
+
+fn is_hebrew_leap_year(year: i64) bool {
+    return floor_mod(7 * year + 1, 19) < 7
+}
+
+// The first of Tishri: the day of the mean new moon, put off so that no festival falls next to a
+// sabbath and that no year gets a length it can't have.
+fn hebrew_start(year: i64) i64 {
+    let day: i64 = hebrew_elapsed(year)
+    let late: i64
+    if hebrew_elapsed(year + 1) - day == 356 {
+        late = 2
+    } else if day - hebrew_elapsed(year - 1) == 382 {
+        late = 1
+    } else {
+        late = 0
+    }
+    return day + late - 2_092_590
+}
+
+fn hebrew_elapsed(year: i64) i64 {
+    let months: i64 = floor_quotient(235 * year - 234, 19)
+    let parts: i64 = 12_084 + 13_753 * months
+    let day: i64 = 29 * months + floor_quotient(parts, 25_920)
+    if floor_mod(3 * (day + 1), 7) < 3 {
+        return day + 1
+    }
+    return day
+}
+
+// Months count from Tishri; Adar I is the sixth of a leap year.
+fn hebrew_month(year: i64, month: i64) i64 {
+    let length: i64 = hebrew_start(year + 1) - hebrew_start(year)
+    if month == 2 {
+        return 29 + i64(length % 10 == 5)
+    }
+    if month == 3 {
+        return 30 - i64(length % 10 == 3)
+    }
+    if month < 6 {
+        return 29 + month % 2
+    }
+    if length > 360 {
+        if month == 6 {
+            return 30
+        }
+        return 30 - month % 2
+    }
+    return 29 + month % 2
+}
+
+struct LunarYear {
+    first: i64,
+    // A bit for each month of 30 days.
+    long_months: u32,
+    // The place of the leap month, or 0.
+    leap: i64,
+}
+
+fn (c: Calendar).lunar_year(year: i64) LunarYear {
+    if year < 1900 || year > 2102 {
+        return c.mean_lunar_year(year)
+    }
+    var bits: u32 = CHINESE_YEARS[usize(year - 1900)]
+    if c == Calendar.Dangi {
+        bits = DANGI_YEARS[usize(year - 1900)]
+    }
+    return LunarYear{
+        first: Day{ year: year, month: 1, day: 1 }.days() + i64(bits >> 17),
+        long_months: bits & 0x1fff,
+        leap: i64((bits >> 13) & 15),
+    }
+}
+
+const DAY_MS: i64 = 86_400_000
+
+// Of the mean month of 29.5305888531 days.
+const LUNATION_MS: i64 = 2_551_442_876
+
+// A new moon and a winter solstice: 6 January 2000 at 18:14, 22 December 1999 at 7:44.
+const NEW_MOON_MS: i64 = 947_182_440_000
+
+const SOLSTICE_MS: i64 = 945_848_640_000
+
+// Years without a table follow the mean moon and sun, as ICU4X's do.
+fn (c: Calendar).mean_lunar_year(year: i64) LunarYear {
+    // Beijing's mean time before 1900 for both, then the time of each capital's zone.
+    var offset: i64 = 27_940_000
+    if year > 1900 {
+        offset = 28_800_000
+        if c == Calendar.Dangi {
+            offset = 32_400_000
+        }
+    }
+    let first: LunarNewYear = new_year(year, offset)
+    let next: LunarNewYear = new_year(year + 1, offset)
+    var out = LunarYear{ first: moon_day(first.moon, offset), long_months: 0, leap: 0 }
+    for i in 0..<(next.moon - first.moon) {
+        let start: i64 = moon_day(first.moon + i, offset)
+        out.long_months |= u32(moon_day(first.moon + i + 1, offset) - start - 29) << u32(i)
+        if first.moon + i == first.leap || first.moon + i == next.leap {
+            out.leap = i + 1
+        }
+    }
+    return out
+}
+
+const NO_MOON: i64 = -1_000_000_000
+
+struct LunarNewYear {
+    // The new moons with which the first month and the leap month before the next winter start.
+    moon: i64,
+    leap: i64,
+}
+
+// The eleventh month has the winter solstice. Where thirteen begin from one to the next, the first
+// that the sun enters no sign in repeats the month before it.
+fn new_year(year: i64, offset: i64) LunarNewYear {
+    let solstice: i64 = (year - 2000) * 12
+    let eleventh: i64 = moon_before(sign_day(solstice, offset), offset)
+    let next: i64 = moon_before(sign_day(solstice + 12, offset), offset)
+    var leap: i64 = NO_MOON
+    if next - eleventh == 13 {
+        for i in 1..<i64(13) {
+            let start: i64 = moon_day(eleventh + i, offset)
+            let end: i64 = moon_day(eleventh + i + 1, offset)
+            var enters = false
+            for sign in 0..<i64(14) {
+                let day: i64 = sign_day(solstice + sign, offset)
+                enters = enters || (day >= start && day < end)
+            }
+            if !enters {
+                leap = eleventh + i
+                break
+            }
+        }
+    }
+    let early: bool = leap != NO_MOON && leap <= eleventh + 2
+    return LunarNewYear{ moon: eleventh + 2 + i64(early), leap: leap }
+}
+
+fn moon_day(n: i64, offset: i64) i64 {
+    return floor_quotient(NEW_MOON_MS + offset + n * LUNATION_MS, DAY_MS)
+}
+
+// The last new moon that isn't after a day.
+fn moon_before(day: i64, offset: i64) i64 {
+    return floor_quotient((day + 1) * DAY_MS - 1 - NEW_MOON_MS - offset, LUNATION_MS)
+}
+
+// The day of a mean solar term: a twelfth of a year each since the solstice.
+fn sign_day(n: i64, offset: i64) i64 {
+    return floor_quotient(SOLSTICE_MS + offset + n * 146_097 * (DAY_MS / 4800), DAY_MS)
+}

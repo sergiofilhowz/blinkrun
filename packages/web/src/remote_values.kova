@@ -1,0 +1,239 @@
+import gfx
+import jsvm
+
+// Things of another frame's realm that a native of here takes for what they hold: a buffer, a blob,
+// a picture. It gets a copy, and never knows; who has only things of his own never pays. A signal
+// gets one of here that follows it, a node goes to the observers of its own realm (lib/far.js).
+
+// What the object behind a name is there: its class, 0 for one that the browser didn't make.
+fn (p: mut Page)->class_far(vm: mut jsvm::Vm, name: RemoteName) u32!jsvm::Thrown {
+    let ask = RemoteAsk{ what: ASK_CLASS, name: name, given: List<Passed>.new(), property: null }
+    let answer: RemoteAnswer = try p->ask_realm(mut vm, name.frame, ask)
+    if answer.values.len() == 0 {
+        return 0
+    }
+    return u32(p->bring_in(mut vm, answer.values[0]).as_int())
+}
+
+// `value`, or a copy of what it holds when it lives in another realm.
+pub fn (p: mut Page)->here(vm: mut jsvm::Vm, value: jsvm::Value) jsvm::Value!jsvm::Thrown {
+    if p.remote.known.len() == 0 || !value.is_object() {
+        return value
+    }
+    return try p->copied_here(mut vm, value, ASK_VALUE, "")
+}
+
+// With `ASK_CLONE` a structured clone of any object; `place` begins the message when it can't be
+// cloned.
+fn (p: mut Page)->copied_here(
+    vm: mut jsvm::Vm,
+    value: jsvm::Value,
+    what: u32,
+    place: String,
+) jsvm::Value!jsvm::Thrown {
+    let opened: ?Opened = try p->ask_copy(mut vm, value, what, place, [])
+    if opened == null {
+        return value
+    }
+    return opened.value
+}
+
+// The same with its ports: those in `goods`, of the same realm, are handed over instead of cloned.
+// Null when there is no copy.
+fn (p: mut Page)->ask_copy(
+    vm: mut jsvm::Vm,
+    value: jsvm::Value,
+    what: u32,
+    place: String,
+    goods: []jsvm::Value,
+) ?Opened!jsvm::Thrown {
+    let name: ?RemoteName = p.remote_name(vm, value)
+    if name == null || name.realm == 0 || !p.sees_into(name.frame) {
+        return null
+    }
+    var ask = RemoteAsk{ what: what, name: name, given: List<Passed>.new(), property: null }
+    let text: jsvm::Value = vm->string(place)
+    ask.given->push(p->pass_out(mut vm, text))
+    for one in goods {
+        ask.given->push(p->pass_out(mut vm, one))
+    }
+    let found: RemoteAnswer!jsvm::Thrown = p->ask_realm(mut vm, name.frame, ask)
+    if found.error != null {
+        if what == ASK_CLONE && found.error == jsvm::Thrown.Exception {
+            return try p->refuse_here(mut vm)
+        }
+        return found.error
+    }
+    var answer: RemoteAnswer = own found
+    if answer.parcels.len() == 0 {
+        return null
+    }
+    return p->open_parcel(mut vm, answer.parcels->remove_at(0))
+}
+
+// An object that can't be cloned fails the native that wanted it, and so with an exception of the
+// native's realm. What a getter threw stays as it is.
+fn (p: mut Page)->refuse_here(vm: mut jsvm::Vm) ?Opened!jsvm::Thrown {
+    let thrown: jsvm::Value = vm->take_exception()
+    let name: ?RemoteName = p.remote_name(vm, thrown)
+    if name != null && try p->class_far(mut vm, name) == CLASS_DOM_EXCEPTION {
+        let kind: jsvm::Value = try vm->get_named(mut p, thrown, "name")
+        if try vm->to_text(mut p, kind) == "DataCloneError" {
+            let message: jsvm::Value = try vm->get_named(mut p, thrown, "message")
+            let text: String = try vm->to_text(mut p, message)
+            return p->throw_dom(mut vm, "DataCloneError", text)
+        }
+    }
+    return vm->throw_value(thrown)
+}
+
+// The handle of what stands here for `value`, which is of another realm; 0 when nothing can. For
+// natives that want an object of the classes from `first` to `last`.
+fn (p: mut Page)->handle_from_far(
+    vm: mut jsvm::Vm,
+    value: jsvm::Value,
+    first: u32,
+    last: u32,
+) u32!jsvm::Thrown {
+    let name: ?RemoteName = p.remote_name(vm, value)
+    if name == null || name.realm == 0 || !p.sees_into(name.frame) {
+        return 0
+    }
+    let class: u32 = try p->class_far(mut vm, name)
+    if class < first || class > last {
+        return 0
+    }
+    let here: jsvm::Value
+    if is_class(class, CLASS_ABORT_SIGNAL) {
+        here = try p->call_library(mut vm, "far.js", "signalHere", [value])
+    } else {
+        here = try p->copied_here(mut vm, value, ASK_VALUE, "")
+    }
+    return p.handle_of(vm, here, first, last)
+}
+
+// ---- in the realm that is asked ---------------------------------------------------------------------------------------------------
+
+// A copy of what counts only for what it holds; nothing for other objects.
+fn (p: mut Page)->copy_for_far(
+    vm: mut jsvm::Vm,
+    object: jsvm::Value,
+    what: u32,
+    place: String,
+    goods: []jsvm::Value,
+) RemoteAnswer!jsvm::Thrown {
+    var answer = RemoteAnswer{ .. }
+    if what == ASK_CLONE || is_buffer_source(vm, object) || is_value_class(vm.host_class(object)) {
+        var moving: Moving = try p->goods_of(mut vm, goods, place)
+        moving.to_native = what != ASK_CLONE
+        answer.parcels->push(try p->clone_value(mut vm, object, own moving, place))
+        return answer
+    }
+    let source: ImageSource = Page.image_source_of(vm, object)
+    if source.handle == 0 || (source.kind == SourceKind.Image && p.is_broken_image(source.handle)) {
+        return answer
+    }
+    let picture: u32 = try p->picture_of_source(mut vm, source, 0)
+    if picture == 0 {
+        return answer
+    }
+    let surface: gfx::Surface = p->surface_of_picture(picture)
+    let tainted: bool = p.graphics.canvas.pictures.at(picture).tainted
+    p->drop_picture(picture)
+    var parcel = Parcel{ .. }
+    parcel.bytes->push(PART_SURFACE)
+    parcel.bytes->push(0)
+    parcel.surfaces->push(
+        MovedSurface{ class: CLASS_IMAGE_BITMAP, surface: own surface, tainted: tainted, .. },
+    )
+    answer.parcels->push(own parcel)
+    return answer
+}
+
+fn is_value_class(class: u32) bool {
+    match class {
+        CLASS_BLOB,
+        CLASS_FILE,
+        CLASS_FILE_LIST,
+        CLASS_FORM_DATA,
+        CLASS_URL_SEARCH_PARAMS,
+        CLASS_CRYPTO_KEY,
+        CLASS_IMAGE_DATA,
+        CLASS_IMAGE_BITMAP,
+        CLASS_DOM_RECT,
+        CLASS_DOM_RECT_READ_ONLY,
+        CLASS_DOM_POINT,
+        CLASS_DOM_POINT_READ_ONLY,
+        CLASS_DOM_MATRIX,
+        CLASS_DOM_MATRIX_READ_ONLY,
+        CLASS_DOM_QUAD => return true
+        _ => return false
+    }
+}
+
+// ---- observers --------------------------------------------------------------------------------------------------------------------------
+
+// `observer.observe(node)` with a node of another frame: an observer of that realm watches it for
+// this one.
+fn (p: mut Page)->observe_far(
+    vm: mut jsvm::Vm,
+    member: String,
+    args: jsvm::Args,
+) ?jsvm::Value!jsvm::Thrown {
+    let node: jsvm::Value = vm.arg(args, 0)
+    let name: ?RemoteName = p.remote_name(vm, node)
+    if name == null || name.realm == 0 || !p.sees_into(name.frame) {
+        return null
+    }
+    let class: u32 = try p->class_far(mut vm, name)
+    if !is_class(class, CLASS_NODE) {
+        return null
+    }
+    let this: jsvm::Value = args.this
+    let handle: u32 = u32.wrap(vm.host_data(this))
+    let callback: jsvm::Value
+    var settings: jsvm::Value = jsvm::UNDEFINED
+    match vm.host_class(this) {
+        CLASS_MUTATION_OBSERVER => callback = p.observers.items.at(handle).callback
+        CLASS_RESIZE_OBSERVER => callback = p.sizes.items.at(handle).callback
+        CLASS_INTERSECTION_OBSERVER => {
+            callback = p.sights.items.at(handle).callback
+            settings = vm->object()
+            for key in ["rootMargin", "scrollMargin"] {
+                let value: jsvm::Value = try vm->get_named(mut p, this, key)
+                try vm->set(mut p, settings, vm->key(key), value)
+            }
+            let steps: jsvm::Value = try vm->get_named(mut p, this, "thresholds")
+            try vm->set(mut p, settings, vm->key("threshold"), steps)
+        }
+        _ => return null
+    }
+    vm->take_exception()
+    if member == "unobserve" {
+        return try p->call_library(mut vm, "far.js", "unobserve", [this, node])
+    }
+    let kind: jsvm::Value = vm->string(CLASS_NAMES[usize(vm.host_class(this))])
+    var given: List<jsvm::Value> = List<jsvm::Value>.from([this, callback, kind, settings, node])
+    if args.count > 1 {
+        given->push(vm.arg(args, 1))
+    }
+    return try p->call_library(mut vm, "far.js", "observe", given)
+}
+
+// The records of the observers that work for this one, behind its own.
+fn (p: mut Page)->records_from_far(
+    vm: mut jsvm::Vm,
+    this: jsvm::Value,
+    records: jsvm::Value,
+) jsvm::Value!jsvm::Thrown {
+    if !p.has_library("far.js") {
+        return records
+    }
+    return try p->call_library(mut vm, "far.js", "takeRecords", [this, records])
+}
+
+fn (p: mut Page)->leave_far(vm: mut jsvm::Vm, this: jsvm::Value) !jsvm::Thrown {
+    if p.has_library("far.js") {
+        try p->call_library(mut vm, "far.js", "disconnect", [this])
+    }
+}

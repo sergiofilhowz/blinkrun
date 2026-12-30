@@ -1,0 +1,228 @@
+import std
+import std::math
+import text::bigint
+
+// Durations: the ten numbers of a `Temporal.Duration`, and what the arithmetic works with, a number
+// of years, months, weeks and days beside an exact time.
+
+pub struct DateDuration implements std::Equality {
+    pub years: i64 = 0,
+    pub months: i64 = 0,
+    pub weeks: i64 = 0,
+    pub days: i64 = 0,
+}
+
+pub fn (d: DateDuration).sign() i32 {
+    for n in [d.years, d.months, d.weeks, d.days] {
+        if n != 0 {
+            return sign_of(n)
+        }
+    }
+    return 0
+}
+
+pub fn (d: DateDuration).with_days(days: i64) DateDuration {
+    return DateDuration{ years: d.years, months: d.months, weeks: d.weeks, days: days }
+}
+
+pub struct Internal {
+    pub date: DateDuration,
+    pub time: Span,
+}
+
+pub fn (d: Internal).sign() i32 {
+    let sign: i32 = d.date.sign()
+    if sign != 0 {
+        return sign
+    }
+    return d.time.sign()
+}
+
+// Whole numbers, in the order of the units: years first.
+pub struct Duration implements std::Equality {
+    pub parts: [10]f64,
+}
+
+pub fn Duration.zero() Duration {
+    return Duration{ parts: [10]f64.filled(0.0) }
+}
+
+pub fn (d: Duration).sign() i32 {
+    for n in d.parts {
+        if n != 0.0 {
+            return i32(n > 0.0) - i32(n < 0.0)
+        }
+    }
+    return 0
+}
+
+pub fn -(d: Duration) Duration {
+    var out: Duration = d
+    for i, n in d.parts {
+        // Not -0.
+        out.parts[i] = 0.0 - n
+    }
+    return out
+}
+
+// The largest unit that isn't 0.
+pub fn (d: Duration).largest_unit() i32 {
+    for i, n in d.parts {
+        if n != 0.0 {
+            return i32(i)
+        }
+    }
+    return NANOSECOND
+}
+
+// `IsValidDuration`: one sign, and no more than 2^32 calendar units and 2^53 seconds.
+pub fn (d: Duration).is_valid() bool {
+    let sign: i32 = d.sign()
+    for i, n in d.parts {
+        if (n < 0.0 && sign > 0) || (n > 0.0 && sign < 0) {
+            return false
+        }
+        if i < 3 && math::abs(n) >= 4294967296.0 {
+            return false
+        }
+        // Far more than 2^53 seconds of any unit.
+        if math::abs(n) > 1.0e25 {
+            return false
+        }
+    }
+    if math::abs(d.parts[3]) > 1.1e11 || math::abs(d.parts[4]) > 2.6e12 {
+        return false
+    }
+    if math::abs(d.parts[5]) > 1.6e14 || math::abs(d.parts[6]) > 9007199254740992.0 {
+        return false
+    }
+    return d.time().plus_days(i64(d.parts[3])).is_duration()
+}
+
+// Whether a time is one a duration can have: less than 2^53 seconds.
+pub fn (s: Span).is_duration() bool {
+    return s.magnitude().seconds < 9_007_199_254_740_992
+}
+
+// Hours and smaller units.
+pub fn (d: Duration).time() Span {
+    let seconds: i64 = i64(d.parts[4]) * 3600 + i64(d.parts[5]) * 60 + i64(d.parts[6])
+    let small: Span = Span.of_units(d.parts[7], 1000) + Span.of_units(d.parts[8], 1_000_000)
+    return small + Span.of_units(d.parts[9], NANOS) + Span{ seconds: seconds, nanos: 0 }
+}
+
+pub fn (d: Duration).date() DateDuration {
+    return DateDuration{
+        years: i64(d.parts[0]),
+        months: i64(d.parts[1]),
+        weeks: i64(d.parts[2]),
+        days: i64(d.parts[3]),
+    }
+}
+
+// `ToInternalDurationRecord`.
+pub fn (d: Duration).internal() Internal {
+    return Internal{ date: d.date(), time: d.time() }
+}
+
+// `ToInternalDurationRecordWith24HourDays`.
+pub fn (d: Duration).with_24_hour_days() Internal {
+    return Internal{ date: d.date().with_days(0), time: d.time().plus_days(i64(d.parts[3])) }
+}
+
+// `ToDateDurationRecordWithoutTime`.
+pub fn (d: Duration).without_time() DateDuration {
+    let time: Span = d.with_24_hour_days().time
+    return d.date().with_days(time.whole_days())
+}
+
+// Whole days towards zero.
+pub fn (a: Span).whole_days() i64 {
+    return a.magnitude().seconds / DAY_SECONDS * i64(a.sign())
+}
+
+// `TemporalDurationFromInternal`: the time as `largest` and smaller units. It may be invalid.
+pub fn (d: Internal).split(largest: i32) Duration {
+    var out: Duration = Duration.zero()
+    let sign = f64(d.time.sign())
+    let m: Span = d.time.magnitude()
+    var seconds: i64 = m.seconds
+    if largest <= DAY {
+        out.parts[3] = f64(seconds / DAY_SECONDS)
+        seconds %= DAY_SECONDS
+    }
+    if largest <= HOUR {
+        out.parts[4] = f64(seconds / 3600)
+        seconds %= 3600
+    }
+    if largest <= MINUTE {
+        out.parts[5] = f64(seconds / 60)
+        seconds %= 60
+    }
+    if largest <= SECOND {
+        out.parts[6] = f64(seconds)
+        out.parts[7] = f64(m.nanos / 1_000_000)
+        out.parts[8] = f64(m.nanos / 1000 % 1000)
+        out.parts[9] = f64(m.nanos % 1000)
+    } else if largest == MILLISECOND {
+        out.parts[7] = units_of(seconds, m.nanos, 1000)
+        out.parts[8] = f64(m.nanos / 1000 % 1000)
+        out.parts[9] = f64(m.nanos % 1000)
+    } else if largest == MICROSECOND {
+        out.parts[8] = units_of(seconds, m.nanos, 1_000_000)
+        out.parts[9] = f64(m.nanos % 1000)
+    } else {
+        out.parts[9] = units_of(seconds, m.nanos, NANOS)
+    }
+    for i in 0..<out.parts.len() {
+        out.parts[i] = out.parts[i] * sign + 0.0
+    }
+    out.parts[0] = f64(d.date.years)
+    out.parts[1] = f64(d.date.months)
+    out.parts[2] = f64(d.date.weeks)
+    out.parts[3] += f64(d.date.days)
+    return out
+}
+
+// The nearest double to the whole units of which `per_second` make a second.
+fn units_of(seconds: i64, nanos: i64, per_second: i64) f64 {
+    let all: bigint::BigInt = bigint::BigInt.of(seconds).times(bigint::BigInt.of(per_second))
+    return all.plus(bigint::BigInt.of(nanos / (NANOS / per_second))).to_f64()
+}
+
+// `TemporalDurationToString`.
+pub fn (d: Duration).text(digits: i32) String {
+    var out = ""
+    if d.sign() < 0 {
+        out->push('-')
+    }
+    out->push('P')
+    for i, letter in ["Y", "M", "W", "D"] {
+        if d.parts[i] != 0.0 {
+            out->append("${i64(math::abs(d.parts[i]))}")
+            out->append(letter)
+        }
+    }
+    var time = ""
+    if d.parts[4] != 0.0 {
+        time->append("${i64(math::abs(d.parts[4]))}H")
+    }
+    if d.parts[5] != 0.0 {
+        time->append("${i64(math::abs(d.parts[5]))}M")
+    }
+    var small: Duration = d
+    small.parts[4] = 0.0
+    small.parts[5] = 0.0
+    let rest: Span = small.time().magnitude()
+    let is_short: bool = out == "P" || out == "-P"
+    if rest.sign() != 0 || digits != AUTO_DIGITS || (is_short && time == "") {
+        time->append("${rest.seconds}")
+        push_fraction(mut time, rest.nanos, digits)
+        time->push('S')
+    }
+    if time != "" {
+        out->push('T')
+        out->append(time)
+    }
+    return out
+}

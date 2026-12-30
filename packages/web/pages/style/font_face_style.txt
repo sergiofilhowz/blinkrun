@@ -1,0 +1,39 @@
+0	[\"src: url(\\\"foo.ttf\\\")\",\"@font-face { src: url(\\\"foo.ttf\\\"); }\",\"src: url(\\\"foo.ttf\\\");\",1,\"src\",\"url(\\\"foo.ttf\\\")\",\"url(\\\"foo.ttf\\\")\",\"\"]
+1	[\"src: url(foo.ttf) format(\\\"woff2\\\"), local(A B)\",\"@font-face { src: url(\\\"foo.ttf\\\") format(\\\"woff2\\\"), local(\\\"A B\\\"); }\",\"src: url(\\\"foo.ttf\\\") format(\\\"woff2\\\"), local(\\\"A B\\\");\",1,\"src\",\"url(\\\"foo.ttf\\\") format(\\\"woff2\\\"), local(\\\"A B\\\")\",\"url(\\\"foo.ttf\\\") format(\\\"woff2\\\"), local(\\\"A B\\\")\",\"\"]
+2	[\"font-weight: 100 900\",\"@font-face { font-weight: 100 900; }\",\"font-weight: 100 900;\",1,\"font-weight\",\"100 900\",\"\",\"100 900\"]
+3	[\"font-weight: lighter\",\"@font-face { }\",\"\",0,null,\"\",\"\",\"\"]
+4	[\"font-weight: auto\",\"@font-face { font-weight: auto; }\",\"font-weight: auto;\",1,\"font-weight\",\"auto\",\"\",\"auto\"]
+5	[\"font-style: oblique 10deg 20deg\",\"@font-face { font-style: oblique 10deg 20deg; }\",\"font-style: oblique 10deg 20deg;\",1,\"font-style\",\"oblique 10deg 20deg\",\"\",\"\"]
+6	[\"font-stretch: 75% 125%\",\"@font-face { font-stretch: 75% 125%; }\",\"font-stretch: 75% 125%;\",1,\"font-stretch\",\"75% 125%\",\"\",\"\"]
+7	[\"font-display: swap\",\"@font-face { font-display: swap; }\",\"font-display: swap;\",1,\"font-display\",\"swap\",\"\",\"\"]
+8	[\"unicode-range: U+0-FF, U+4??\",\"@font-face { unicode-range: U+0-FF, U+400-4FF; }\",\"unicode-range: U+0-FF, U+400-4FF;\",1,\"unicode-range\",\"U+0-FF, U+400-4FF\",\"\",\"\"]
+9	[\"size-adjust: 110%\",\"@font-face { size-adjust: 110%; }\",\"size-adjust: 110%;\",1,\"size-adjust\",\"110%\",\"\",\"\"]
+10	[\"ascent-override: normal\",\"@font-face { ascent-override: normal; }\",\"ascent-override: normal;\",1,\"ascent-override\",\"normal\",\"\",\"\"]
+11	[\"font-feature-settings: \\\"liga\\\"\",\"@font-face { font-feature-settings: \\\"liga\\\"; }\",\"font-feature-settings: \\\"liga\\\";\",1,\"font-feature-settings\",\"\\\"liga\\\"\",\"\",\"\"]
+12	[\"font-variation-settings: \\\"wght\\\" 400\",\"@font-face { font-variation-settings: \\\"wght\\\" 400; }\",\"font-variation-settings: \\\"wght\\\" 400;\",1,\"font-variation-settings\",\"\\\"wght\\\" 400\",\"\",\"\"]
+13	[\"color: red\",\"@font-face { }\",\"\",0,null,\"\",\"\",\"\"]
+14	[\"font-family: serif\",\"@font-face { }\",\"\",0,null,\"\",\"\",\"\"]
+15	[\"font-family: \\\"A B\\\"\",\"@font-face { font-family: \\\"A B\\\"; }\",\"font-family: \\\"A B\\\";\",1,\"font-family\",\"\\\"A B\\\"\",\"\",\"\"]
+16	[\"font-family: A B\",\"@font-face { font-family: \\\"A B\\\"; }\",\"font-family: \\\"A B\\\";\",1,\"font-family\",\"\\\"A B\\\"\",\"\",\"\"]
+17	[\"font-weight: calc(100 + 200)\",\"@font-face { font-weight: calc(300); }\",\"font-weight: calc(300);\",1,\"font-weight\",\"calc(300)\",\"\",\"calc(300)\"]
+18	[\"src: url(a.woff2)format('woff2')tech(variations)\",\"@font-face { src: url(\\\"a.woff2\\\") format(\\\"woff2\\\") tech(variations); }\",\"src: url(\\\"a.woff2\\\") format(\\\"woff2\\\") tech(variations);\",1,\"src\",\"url(\\\"a.woff2\\\") format(\\\"woff2\\\") tech(variations)\",\"url(\\\"a.woff2\\\") format(\\\"woff2\\\") tech(variations)\",\"\"]
+19	[\"font-family: a !important\",\"@font-face { }\",\"\",0,null,\"\",\"\",\"\"]
+20	[\"FONT-FAMILY: x; Src: URL(y)\",\"@font-face { font-family: x; src: url(\\\"y\\\"); }\",\"font-family: x; src: url(\\\"y\\\");\",2,\"font-family\",\"x\",\"url(\\\"y\\\")\",\"\"]
+21	[\"set\",\"font-family\",\"x\",\"\",\"font-family: x;\"]
+22	[\"set\",\"src\",\"url(a)\",\"\",\"font-family: x; src: url(\\\"a\\\");\"]
+23	[\"set\",\"font-weight\",\"100 900\",\"\",\"font-family: x; src: url(\\\"a\\\"); font-weight: 100 900;\"]
+24	[\"set\",\"font-weight\",\"bolder\",\"\",\"font-family: x; src: url(\\\"a\\\"); font-weight: 100 900;\"]
+25	[\"set\",\"unicode-range\",\"U+20\",\"\",\"font-family: x; src: url(\\\"a\\\"); font-weight: 100 900; unicode-range: U+20;\"]
+26	[\"set\",\"src\",\"\",\"\",\"font-family: x; font-weight: 100 900; unicode-range: U+20;\"]
+27	\"font-family: x; font-weight: 300; unicode-range: U+20;\"
+28	\"font-family: x; font-weight: 300; unicode-range: U+20; src: url(\\\"q\\\");\"
+29	\"font-family: x; font-weight: 300; unicode-range: U+70-7F; src: url(\\\"q\\\");\"
+30	\"font-family: z; src: local(\\\"q\\\");\"
+31	\"local(\\\"q\\\")\"
+32	\"font-family: z;\"
+33	\"[object CSSStyleDeclaration]\"
+34	true
+35	true
+36	true
+37	true
+38	true

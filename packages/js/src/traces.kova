@@ -1,0 +1,698 @@
+import c
+import jsvm::syntax
+import std::ptr
+
+// Stack traces. What is kept of the stack when an error is made is a T_VALUES cell with three
+// values for each frame:
+//   its function
+//   where it was, from its first instruction, + TRACE_* | TRACE_NATIVE for a function of the engine
+//   `this`
+// or for an element of `Promise.all`: the text "Promise.all", its index + TRACE_*, `undefined`.
+// The text is made from it on the first look at `stack`, as V8 does.
+
+const TRACE_WORDS: u32 = 3
+
+const TRACE_PLACE: i32 = (1 << 28) - 1
+
+const TRACE_NEW: i32 = 1 << 28
+
+const TRACE_ASYNC: i32 = 1 << 29
+
+const TRACE_NATIVE: i32 = 1 << 30
+
+const USUAL_LIMIT: u32 = 10
+
+fn (vm: mut Vm)->make_trace_natives() {
+    let get: u32 = vm->add_native(Vm.get_stack)
+    let set: u32 = vm->add_native(Vm.set_stack)
+    let getter: u32 = vm->new_native(get, A_EMPTY, 0, UNDEFINED, 0)
+    let setter: u32 = vm->new_native(set, A_EMPTY, 1, UNDEFINED, 0)
+    let a: u32 = vm->new_accessor(Value.object_at(getter), Value.object_at(setter))
+    vm.stack_access = a
+    vm.kept->push(Value.cell_at(a))
+    let name: u32 = vm->pinned_atom("#trace")
+    vm.trace_name = vm->new_symbol(name, SYMBOL_PRIVATE)
+    vm.kept->push(Value.symbol_at(vm.trace_name))
+}
+
+// `Error.stackTraceLimit`; null: errors get no `stack`.
+fn (vm: mut Vm)->trace_limit() ?u32 {
+    let f: Value = vm.intrinsic(Intrinsic.ErrorConstructor)
+    if !f.is_object() {
+        return USUAL_LIMIT
+    }
+    let slot: Slot = vm->own_slot(f.cell(), Key.atom(A_STACK_TRACE_LIMIT))
+    if slot.at == 0 || (slot.attributes & ACCESSOR) != 0 {
+        return null
+    }
+    let v: Value = vm.value_at(slot.at)
+    if !v.is_number() {
+        return null
+    }
+    let n: f64 = v.as_number()
+    if !(n > 0.0) {
+        return 0
+    }
+    if n > 200.0 {
+        return 200
+    }
+    return u32(n)
+}
+
+// The frames that run now, from the innermost one on; without those above and of the function
+// `until`, if that isn't `undefined`.
+fn (vm: mut Vm)->take_trace(until: Value) u32 {
+    let limit: u32 = vm->trace_limit() ?? 0
+    var frames = List<Value>.new()
+    var fp: u32 = vm.fp
+    var pc: u32 = vm.pc
+    // The constructors of derived classes that lead to the one of `Error` don't count.
+    var constructor: Value = UNDEFINED
+    if fp != 0 && until.is_undefined() && vm.is_super_call(fp, pc) {
+        constructor = vm.on_stack(fp - 4)
+    }
+    let most: usize = usize(limit * TRACE_WORDS)
+    var library: bool = false
+    var last_frame: u32 = fp
+    for fp != 0 && frames.len() < most {
+        last_frame = fp
+        let f: Value = vm.on_stack(fp)
+        let head: u64 = vm.on_stack(fp - 1).bits
+        let info: u32 = low(vm.w(f.cell() + 2))
+        var place: i32 = i32(pc - 1 - low(vm.w(info + 5)))
+        if (head & FR_CONSTRUCT) != 0 {
+            place |= TRACE_NEW
+        }
+        if (low(vm.w(info + 2)) & FN_LIBRARY) != 0 {
+            library = true
+        } else {
+            library = false
+            frames->push(f)
+            frames->push(Value.int(place))
+            frames->push(vm.on_stack(fp + 1))
+            if constructor == f {
+                frames->clear()
+                constructor = UNDEFINED
+            }
+        }
+        let caller: u32 = low(vm.on_stack(fp - 2).bits)
+        pc = low(vm.on_stack(fp - 3).bits)
+        if caller != 0 && ((head & FR_ENTRY) != 0 || library) {
+            // A native called it: the caller's instruction says which.
+            let at: u32 = vm.called_at(caller, pc)
+            if at != 0 && at < fp && frames.len() < most {
+                let native: Value = vm.on_stack(at)
+                // `until` ends the list below, whether it would stand there or not.
+                if native.is_object() && (native == until || vm.shows_frame(native.cell())) {
+                    frames->push(native)
+                    frames->push(Value.int(TRACE_NATIVE | vm.new_flag(caller, pc)))
+                    frames->push(vm.on_stack(at + 1))
+                }
+            }
+        }
+        if !until.is_undefined() {
+            for k in 0..<(frames.len() / 3) {
+                if frames[k * 3] == until {
+                    frames->clear()
+                    break
+                }
+            }
+        }
+        fp = caller
+    }
+    if fp == 0 {
+        vm.add_waiting(vm.running_promise(last_frame), most, mut frames)
+    }
+    let cell: u32 = vm->new_values(u32(frames.len()))
+    for i, v in frames {
+        vm->put(cell + 1 + u32(i), v.bits)
+    }
+    return cell
+}
+
+// Whether a called object stands in traces: a native does, but not those that only pass a call on,
+// nor those of the host, as in Chromium.
+fn (vm: Vm).shows_frame(c: u32) bool {
+    if kind_of(vm.w(c)) != T_NATIVE || low(vm.w(c + 2)) >= HOST_NATIVES {
+        return false
+    }
+    match vm.plain_function_name(c) {
+        "call", "apply", "construct" => return false
+        _ => return true
+    }
+}
+
+// The first word of the instruction of the function at `fp` that word `pc - 1` belongs to.
+fn (vm: Vm).instruction_before(fp: u32, pc: u32) u64 {
+    let k: Ptr<u64> = base_of_words(vm.code.words)
+    var at: u32 = low(vm.w(low(vm.w(low(vm.on_stack(fp).bits) + 2)) + 5))
+    for at + instruction_size(k, at) < pc {
+        at += instruction_size(k, at)
+    }
+    return rd(k, at)
+}
+
+// Whether the instruction before `pc` is a call of `super(…)`.
+fn (vm: Vm).is_super_call(fp: u32, pc: u32) bool {
+    let i: u64 = vm.instruction_before(fp, pc)
+    let op: u8 = u8.wrap(i)
+    return (op == OP_NEW || op == OP_NEW_LIST) && rx(i) == 1
+}
+
+fn (vm: Vm).new_flag(fp: u32, pc: u32) i32 {
+    let op: u8 = u8.wrap(vm.instruction_before(fp, pc))
+    if op == OP_NEW || op == OP_NEW_LIST {
+        return TRACE_NEW
+    }
+    return 0
+}
+
+// The register of the function that the frame at `fp` calls before `pc`, or 0.
+fn (vm: Vm).called_at(fp: u32, pc: u32) u32 {
+    let i: u64 = vm.instruction_before(fp, pc)
+    match u8.wrap(i) {
+        OP_CALL, OP_NEW, OP_CALL_LIST, OP_NEW_LIST => return fp + rb(i) + FRAME_HEAD
+        _ => return 0
+    }
+}
+
+// A native that `Promise.all` and its like make for each element, and what traces call them.
+struct Element {
+    native: u32,
+    name: Value,
+}
+
+// Says that closures of native `id` take the result of an element of `Promise.all` and its like:
+// traces go through them, as "Promise.all (index 0)". `data` of such a closure is an internal
+// object: value 1 is the index, value 0 another one whose value 2 is the function that settles the
+// promise.
+pub fn (vm: mut Vm)->trace_element(id: u32, name: String) {
+    let text: Value = vm->string(name)
+    vm.kept->push(text)
+    vm.elements->push(Element{ native: id, name: text })
+}
+
+// The promise that settles when the code that runs now is done; `last_frame` is its outermost one.
+fn (vm: Vm).running_promise(last_frame: u32) Value {
+    if last_frame != 0 && (vm.on_stack(last_frame - 1).bits & FR_GENERATOR) != 0 {
+        return vm.generator_promise(high(vm.on_stack(last_frame - 3).bits))
+    }
+    if vm.reaction.is_undefined() {
+        return UNDEFINED
+    }
+    let r: u32 = vm.reaction.cell()
+    if vm.value_at(r + 1) != Value.int(REACT_CALL) {
+        return UNDEFINED
+    }
+    return vm.value_at(r + 4)
+}
+
+fn (vm: Vm).generator_promise(g: u32) Value {
+    let v: Value = vm.value_at(g + 5)
+    match class_of(vm.w(g)) {
+        G_ASYNC_FUNCTION => return v
+        G_ASYNC => {
+            if !v.is_object() || vm.array_length(v) == 0 {
+                return UNDEFINED
+            }
+            return vm.value_at(vm.elements_of(v.cell()) + 3)
+        }
+        _ => return UNDEFINED
+    }
+}
+
+// The async functions that wait for a promise, one for the other, as V8 finds them.
+fn (vm: Vm).add_waiting(first: Value, most: usize, frames: mut List<Value>) {
+    var p: Value = first
+    for frames.len() < most && vm.is_promise(p) && vm.w(p.cell() + 2) == PENDING {
+        let reaction: Value = vm.value_at(p.cell() + 4)
+        if reaction.is_undefined() || !vm.value_at(reaction.cell() + REACTION_NEXT).is_undefined() {
+            return
+        }
+        let r: u32 = reaction.cell()
+        match vm.value_at(r + 1).as_int() {
+            REACT_AWAIT => {
+                let waiting: u32 = vm.value_at(r + 2).cell()
+                if vm.w(waiting + 3) == BITS_UNDEFINED {
+                    return
+                }
+                let saved: u32 = vm.value_at(waiting + 3).cell()
+                let f: Value = vm.value_at(saved + 3)
+                let info: u32 = low(vm.w(f.cell() + 2))
+                if (low(vm.w(info + 2)) & FN_LIBRARY) == 0 {
+                    let place: i32 = i32(low(vm.w(waiting + 4)) - 1 - low(vm.w(info + 5)))
+                    frames->push(f)
+                    frames->push(Value.int(place | TRACE_ASYNC))
+                    frames->push(vm.value_at(saved + 4))
+                }
+                p = vm.generator_promise(waiting)
+            }
+            REACT_CALL => {
+                let on_ok: Value = vm.value_at(r + 2)
+                p = vm.end_of_element(on_ok, mut frames)
+                if p.is_undefined() {
+                    p = vm.end_of_element(vm.value_at(r + 3), mut frames)
+                }
+                if p.is_undefined() {
+                    p = vm.settled_by(on_ok)
+                }
+                if p.is_undefined() {
+                    p = vm.value_at(r + 4)
+                }
+            }
+            REACT_FOLLOW => p = vm.value_at(r + 4)
+            _ => return
+        }
+    }
+}
+
+// The promise that one of the functions an executor gets settles; `undefined` for other values.
+fn (vm: Vm).settled_by(f: Value) Value {
+    if !f.is_object() || kind_of(vm.w(f.cell())) != T_NATIVE {
+        return UNDEFINED
+    }
+    let id: u32 = low(vm.w(f.cell() + 2))
+    if id != NATIVE_RESOLVE && id != NATIVE_REJECT {
+        return UNDEFINED
+    }
+    return vm.value_at(vm.function_data(f).cell() + 1)
+}
+
+// Adds the frame of an element of `Promise.all` that a handler of a reaction stands for: gives the
+// promise of the whole. `undefined` for other handlers.
+fn (vm: Vm).end_of_element(f: Value, frames: mut List<Value>) Value {
+    if !f.is_object() || kind_of(vm.w(f.cell())) != T_NATIVE {
+        return UNDEFINED
+    }
+    let id: u32 = low(vm.w(f.cell() + 2))
+    for e in vm.elements {
+        if e.native == id {
+            let data: Value = vm.function_data(f)
+            let index: i32 = i32(vm.internal(data, 1).as_number())
+            frames->push(e.name)
+            frames->push(Value.int((index & TRACE_PLACE) | TRACE_ASYNC | TRACE_NATIVE))
+            frames->push(UNDEFINED)
+            let whole: Value = vm.settled_by(vm.internal(vm.internal(data, 0), 2))
+            if whole.is_undefined() {
+                return HOLE
+            }
+            return whole
+        }
+    }
+    return UNDEFINED
+}
+
+// `Error.captureStackTrace(o, until)`: defines `stack` on `o`, without the frames above and of the
+// function `until`, if that isn't `undefined`.
+pub fn (vm: mut Vm)->capture_trace(o: Value, until: Value) {
+    let c: u32 = o.cell()
+    let trace: u32 = vm->take_trace(until)
+    if kind_of(vm.w(c)) == T_ERROR {
+        vm->put(c + 2, Value.cell_at(trace).bits)
+    } else {
+        vm->put_property(c, Key.atom(vm.trace_name), Value.cell_at(trace).bits, WRITABLE)
+    }
+    let bits: u64 = Value.cell_at(vm.stack_access).bits
+    vm->put_property(c, Key.atom(A_STACK), bits, CONFIGURABLE | ACCESSOR)
+}
+
+// Where the trace of an object or of one that it inherits from is, 0 for none.
+fn (vm: mut Vm)->trace_place(o: Value) u32 {
+    if !o.is_object() {
+        return 0
+    }
+    var c: u32 = o.cell()
+    for c != 0 {
+        if kind_of(vm.w(c)) == T_ERROR {
+            return c + 2
+        }
+        let slot: Slot = vm->own_slot(c, Key.atom(vm.trace_name))
+        if slot.at != 0 {
+            return slot.at
+        }
+        c = vm.shape_proto(high(vm.w(c)))
+    }
+    return 0
+}
+
+// The getter `stack`.
+fn (vm: mut Vm)->get_stack(host: mut Host, args: Args) Value!Thrown {
+    let at: u32 = vm->trace_place(args.this)
+    if at == 0 {
+        return UNDEFINED
+    }
+    let v: Value = vm.value_at(at)
+    if v.tag() != TAG_CELL {
+        return v
+    }
+    let head: String = try vm->error_line(mut host, args.this)
+    var text = List<u8>.new()
+    text->append(head)
+    let c: u32 = v.cell()
+    for i in 0..<(high(vm.w(c)) / TRACE_WORDS) {
+        let first: u32 = c + 1 + i * TRACE_WORDS
+        text->append("\n    at ")
+        let line: String = vm.frame_line(
+            vm.value_at(first),
+            vm.value_at(first + 1).as_int(),
+            vm.value_at(first + 2),
+        )
+        text->append(line)
+    }
+    let s: Value = vm->string(String.over(text))
+    vm->put(at, s.bits)
+    return s
+}
+
+fn (vm: mut Vm)->set_stack(_: mut Host, args: Args) Value!Thrown {
+    let at: u32 = vm->trace_place(args.this)
+    if at != 0 {
+        vm->put(at, vm.arg(args, 0).bits)
+    }
+    return UNDEFINED
+}
+
+// The first line of a stack, as `Error.prototype.toString` puts it.
+fn (vm: mut Vm)->error_line(host: mut Host, e: Value) String!Thrown {
+    let line: String!Thrown = vm->error_text(mut host, e)
+    if line.error != null {
+        if line.error == Thrown.Terminated {
+            return line.error
+        }
+        vm->take_exception()
+        return "<error>"
+    }
+    return line
+}
+
+fn (vm: mut Vm)->error_text(host: mut Host, e: Value) String!Thrown {
+    let given_name: Value = try vm->get_value(mut host, e, Key.atom(A_NAME))
+    let name: String
+    if !given_name.is_undefined() {
+        let v: Value = try vm->to_string(mut host, given_name)
+        name = vm.utf8_of(v.cell())
+    } else {
+        name = "Error"
+    }
+    let given_message: Value = try vm->get_value(mut host, e, Key.atom(A_MESSAGE))
+    let message: String
+    if !given_message.is_undefined() {
+        let v: Value = try vm->to_string(mut host, given_message)
+        message = vm.utf8_of(v.cell())
+    } else {
+        message = ""
+    }
+    if name.len() == 0 {
+        return message
+    }
+    if message.len() == 0 {
+        return name
+    }
+    return "${name}: ${message}"
+}
+
+fn (vm: Vm).frame_line(f: Value, place: i32, this: Value) String {
+    if f.is_string() {
+        return "async ${vm.utf8_of(f.cell())} (index ${place & TRACE_PLACE})"
+    }
+    let native: bool = (place & TRACE_NATIVE) != 0
+    let info: u32 = low(vm.w(f.cell() + 2))
+    let flags: u32
+    let where_at: String
+    let unit: u32
+    if !native {
+        flags = low(vm.w(info + 2))
+        unit = high(vm.w(info + 2))
+        where_at = vm.place_text(info, u32(place & TRACE_PLACE), NO_URL)
+    } else {
+        flags = 0
+        where_at = "<anonymous>"
+        unit = 0
+    }
+    var name: String = vm.plain_function_name(f.cell())
+    if !native && vm.files[usize(unit)].origin != 0 {
+        // What has no name in code that was text, and what `new Function` made.
+        if (flags & FN_TOP) != 0 || name.len() == 0 || name == "anonymous" {
+            name = "eval"
+        }
+    }
+    if (flags & FN_FIELDS) != 0 {
+        if vm.is_callable(this) {
+            name = "<static_initializer>"
+        } else {
+            name = "<instance_members_initializer>"
+        }
+    }
+    var who: String = ""
+    if (place & TRACE_NEW) != 0 {
+        if name.len() == 0 {
+            who = "new <anonymous>"
+        } else {
+            who = "new ${name}"
+        }
+    } else if (
+        this.is_nullish()
+        || this.is_hole()
+        || this == vm.global()
+        || (flags & (FN_FIELDS | FN_TOP)) != 0
+    ) {
+        who = own name
+    } else {
+        who = vm.method_text(f, this, name)
+    }
+    if (place & TRACE_ASYNC) != 0 {
+        if who.len() == 0 {
+            return "async ${where_at}"
+        }
+        who = "async ${who}"
+    }
+    if who.len() == 0 {
+        return where_at
+    }
+    return "${who} (${where_at})"
+}
+
+// A call of a method: `Type.name [as key]`.
+fn (vm: Vm).method_text(f: Value, this: Value, name: String) String {
+    if name.starts_with("get ") || name.starts_with("set ") || name.starts_with("#") {
+        return name.clone()
+    }
+    let type_name: String
+    if this.is_object() {
+        if vm.is_callable(this) {
+            let its: String = vm.plain_function_name(this.cell())
+            if its.len() == 0 {
+                type_name = "Function"
+            } else {
+                type_name = own its
+            }
+        } else {
+            type_name = vm.class_name(this)
+        }
+    } else if this.is_string() {
+        type_name = "String"
+    } else if this.is_number() {
+        type_name = "Number"
+    } else if this.is_symbol() {
+        type_name = "Symbol"
+    } else if this.is_bigint() {
+        type_name = "BigInt"
+    } else {
+        type_name = "Boolean"
+    }
+    let key: String
+    if this.is_object() {
+        key = vm.key_of_method(this, f)
+    } else {
+        key = ""
+    }
+    if name.len() == 0 {
+        if key.len() == 0 {
+            return "${type_name}.<anonymous>"
+        }
+        return "${type_name}.${key}"
+    }
+    if key.len() == 0 || name.ends_with(key) {
+        if name.starts_with(type_name) {
+            return name.clone()
+        }
+        return "${type_name}.${name}"
+    }
+    return "${type_name}.${name} [as ${key}]"
+}
+
+// The name of the property through which `f` is a method of an object.
+fn (vm: Vm).key_of_method(o: Value, f: Value) String {
+    var c: u32 = o.cell()
+    for c != 0 {
+        let shape: u32 = high(vm.w(c))
+        if (vm.w(shape) & (H_LAZY | H_DICTIONARY)) == 0 {
+            let slots: u32 = low(vm.w(c + 1))
+            for i in 0..<vm.shape_count(shape) {
+                let e: u64 = vm.shape_entry(shape, i)
+                if (
+                    (high(e) & ACCESSOR) == 0
+                    && vm.value_at(slots + i) == f
+                    && !vm.is_symbol_atom(low(e))
+                ) {
+                    return vm.utf8_of(low(e))
+                }
+            }
+        }
+        c = vm.shape_proto(shape)
+    }
+    return ""
+}
+
+// `file:line:column` of an instruction of a function. `nameless` stands for a file whose name is
+// empty: V8 calls it `<anonymous>` in a frame, and nothing where it says what an `eval` is in.
+fn (vm: Vm).place_text(info: u32, offset: u32, nameless: String) String {
+    let u: u32 = high(vm.w(info + 2))
+    let at: u32 = vm.source_place(u, low(vm.w(info + 3)), offset)
+    let where_at: SourcePlace = vm.line_of(u, at)
+    var url: String = vm.unit_url(u)
+    if url.len() == 0 {
+        url = nameless.clone()
+    }
+    if vm.has_origin(u) {
+        return "${vm.origin_text(u)}, ${url}:${where_at.line}:${where_at.column}"
+    }
+    return "${url}:${where_at.line}:${where_at.column}"
+}
+
+// Whether unit `u` was text in a function and has no name of its own (`//# sourceURL=…`).
+fn (vm: Vm).has_origin(u: u32) bool {
+    return vm.files[usize(u)].origin != 0 && vm.unit_url(u) == NO_URL
+}
+
+// `eval at name (place)`: where unit `u` was text.
+fn (vm: Vm).origin_text(u: u32) String {
+    let origin: u32 = vm.files[usize(u)].origin
+    var name: String = vm.utf8_of(low(vm.w(origin + 4)))
+    if name.len() == 0 {
+        name = "<anonymous>"
+    }
+    let its: u32 = high(vm.w(origin + 2))
+    let around: String
+    if vm.has_origin(its) {
+        around = vm.origin_text(its)
+    } else {
+        around = vm.place_text(origin, vm.files[usize(u)].origin_place, "")
+    }
+    return "eval at ${name} (${around})"
+}
+
+// The name of code that has none.
+const NO_URL: String = "<anonymous>"
+
+struct SourcePlace {
+    line: u32,
+    column: u32,
+}
+
+// Where the last exception was thrown, as a unit + 1, one of its functions and an offset in that;
+// unit 0 is nowhere.
+struct ThrowPlace {
+    unit: u32,
+    function: u32,
+    offset: u32,
+    value: Value,
+}
+
+// Where in a source text something is. Text without a name has the `url` "".
+pub struct Place {
+    pub url: String,
+    pub line: u32,
+    pub column: u32,
+}
+
+// Keeps where the code of the page stands that throws `vm.exception`.
+fn (vm: mut Vm)->note_throw() {
+    vm.thrown = ThrowPlace{ unit: 0, function: 0, offset: 0, value: vm.exception }
+    var fp: u32 = vm.fp
+    var pc: u32 = vm.pc
+    for fp != 0 {
+        let info: u32 = low(vm.w(vm.on_stack(fp).cell() + 2))
+        let w: u64 = vm.w(info + 2)
+        if (low(w) & FN_LIBRARY) == 0 {
+            vm.thrown.unit = high(w) + 1
+            vm.thrown.function = low(vm.w(info + 3))
+            vm.thrown.offset = pc - 1 - low(vm.w(info + 5))
+            return
+        }
+        pc = low(vm.on_stack(fp - 3).bits)
+        fp = low(vm.on_stack(fp - 2).bits)
+    }
+}
+
+// Where the last exception was thrown: by the `throw` that did it last, or where the code of the
+// page stood when the engine or a native threw it. For what has no `stack`: any value can be
+// thrown. It holds until the next one is thrown; null when no code of the page ran.
+pub fn (vm: Vm).thrown_place() ?Place {
+    if vm.thrown.unit == 0 {
+        return null
+    }
+    let u: u32 = vm.thrown.unit - 1
+    let at: u32 = vm.source_place(u, vm.thrown.function, vm.thrown.offset)
+    let place: SourcePlace = vm.line_of(u, at)
+    var url: String = vm.unit_url(u)
+    if url == NO_URL {
+        url = ""
+    }
+    return Place{ url: own url, line: place.line, column: place.column }
+}
+
+// Where in the source the instruction at `offset` of function `f` of a unit comes from.
+fn (vm: Vm).source_place(u: u32, f: u32, offset: u32) u32 {
+    let p: Ptr<u64> = vm.image(u)
+    let run: u64 = vm.record(u, f, RECORD_POSITIONS)
+    let first: Ptr<u8> = ptr::cast(ptr::add(p, usize(part_at(p, syntax::IMAGE_POSITIONS))))
+    let bytes: List<u8> = ptr::read_bytes(ptr::add(first, usize(low(run))), usize(high(run)))
+    var place: u32 = low(vm.record(u, f, RECORD_SOURCE))
+    var at: u32 = 0
+    var i: usize = 0
+    for i < bytes.len() {
+        at +%= number_at(bytes, mut i)
+        if at > offset {
+            break
+        }
+        let far: u32 = number_at(bytes, mut i)
+        if (far & 1) != 0 {
+            place -%= far >> 1
+        } else {
+            place +%= far >> 1
+        }
+    }
+    // Nobody has proven that these numbers lead into the text: verify.kova leaves them to us.
+    let end: u32 = low(rd(p, u32(syntax::IMAGE_SOURCE)))
+    if place > end {
+        return end
+    }
+    return place
+}
+
+// A number in groups of seven bits, the last without the high one.
+fn number_at(bytes: []u8, i: mut usize) u32 {
+    var n: u32 = 0
+    var shift: u32 = 0
+    for i < bytes.len() && shift < 32 {
+        let b: u8 = bytes[i]
+        i.* += 1
+        n |= u32(b & 127) << shift
+        shift += 7
+        if b < 128 {
+            break
+        }
+    }
+    return n
+}
+
+// Lines and columns count from 1, columns in UTF-16 units.
+#c(never_blocks)
+fn (vm: Vm).line_of(u: u32, place: u32) SourcePlace {
+    let p: Ptr<u64> = vm.image(u)
+    let text: Ptr<u8> = ptr::cast(ptr::add(p, usize(part_at(p, syntax::IMAGE_TEXT))))
+    let found: u64 = c::js_place_after(text, usize(place))
+    let before: u32 = high(rd(p, u32(syntax::IMAGE_FLAGS)))
+    return SourcePlace{ line: high(found) +% before, column: low(found) }
+}

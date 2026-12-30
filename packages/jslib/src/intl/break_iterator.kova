@@ -1,0 +1,191 @@
+import jsvm
+import jslib::builtins
+import text::intl
+import text::segment
+import text::unicode
+import text::utf16
+
+// `Intl.v8BreakIterator`, which only Chromium has: an older `Segmenter` whose methods are bound to
+// their object. Its internal values are the locale, the type, the text, an array of the places
+// where it breaks with what comes before each, the place it stands at, and the five functions.
+
+const BREAK_TYPES: [4]String = ["character", "word", "sentence", "line"]
+
+// What `breakType` says of the text before a break.
+const BREAK_KINDS: [5]String = ["none", "number", "letter", "kana", "ideo"]
+
+const I_TEXT: u32 = 2
+
+const I_BREAKS: u32 = 3
+
+const I_AT: u32 = 4
+
+const I_FUNCTIONS: u32 = 5
+
+const FUNCTION_NAMES: [5]String = ["adoptText", "first", "next", "current", "breakType"]
+
+fn install_break_iterator(vm: mut Vm, at: Installer) {
+    let p: Value = at.class(mut vm, C_BREAK_ITERATOR, 0, break_iterator_constructor)
+    builtins::method(mut vm, p, "resolvedOptions", 0, break_iterator_resolved)
+    let id: u32 = vm->add_native(break_iterator_function)
+    for i, name in FUNCTION_NAMES {
+        vm->getter_with(p, name, id, jsvm::Value.count(i))
+    }
+}
+
+fn break_iterator_constructor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let proto: Value = try new_prototype(mut vm, mut host, args, C_BREAK_ITERATOR)
+    var asked: List<String> = try requested_locales(mut vm, mut host, vm.arg(args, 0))
+    let given: Value = vm.arg(args, 1)
+    let bag: Value = try coerced_options(mut vm, mut host, given, "Intl.v8BreakIterator")
+    let class: String = "v8BreakIterator"
+    try text_option(mut vm, mut host, bag, class, "localeMatcher", ["lookup", "best fit"])
+    let kind: ?String = try text_option(mut vm, mut host, bag, class, "type", BREAK_TYPES)
+    asked->push(vm.library.locale.clone())
+    let locale: Value = vm->string(intl::negotiate(asked, intl::Service.Formats).locale())
+    let kind_at: usize = BREAK_TYPES.index_of(own kind ?? "word") ?? 1
+    let breaks: Value = vm->array([jsvm::Value.int(0)])
+    return builtins::with_values(
+        mut vm,
+        proto,
+        C_BREAK_ITERATOR,
+        [
+            locale,
+            jsvm::Value.count(kind_at),
+            builtins::EMPTY,
+            breaks,
+            jsvm::Value.int(0),
+            jsvm::UNDEFINED,
+            jsvm::UNDEFINED,
+            jsvm::UNDEFINED,
+            jsvm::UNDEFINED,
+            jsvm::UNDEFINED,
+        ],
+    )
+}
+
+fn break_iterator_resolved(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let b: Value = try receiver(mut vm, mut host, args, C_BREAK_ITERATOR, "resolvedOptions")
+    let out: Value = vm->object()
+    builtins::plain(mut vm, out, "locale", vm.internal(b, 0))
+    let name: Value = vm->string(BREAK_TYPES[usize(vm.internal(b, 1).as_int())])
+    builtins::plain(mut vm, out, "type", name)
+    return out
+}
+
+// The getters: each gives a function for its object, always the same.
+fn break_iterator_function(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let which: u32 = u32(vm.function_data(vm.callee(args)).as_int())
+    let name: String = "get ${FUNCTION_NAMES[usize(which)]}"
+    let b: Value = try receiver(mut vm, mut host, args, C_BREAK_ITERATOR, name)
+    let known: Value = vm.internal(b, I_FUNCTIONS + which)
+    if known.is_object() {
+        return known
+    }
+    let id: u32
+    match which {
+        0 => id = vm->add_native(break_adopt_text)
+        1 => id = vm->add_native(break_first)
+        2 => id = vm->add_native(break_next)
+        3 => id = vm->add_native(break_current)
+        _ => id = vm->add_native(break_type)
+    }
+    let made: Value = vm->native_closure(id, "", u32(which == 0), b)
+    vm->set_internal(b, I_FUNCTIONS + which, made)
+    return made
+}
+
+fn break_adopt_text(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let b: Value = vm.function_data(vm.callee(args))
+    let text: Value = try vm->to_string(mut host, vm.arg(args, 0))
+    let units: List<u16> = vm.text_utf16(text)
+    let breaks: Value = vm->array([jsvm::Value.int(0)])
+    match vm.internal(b, 1).as_int() {
+        0 => {
+            var at: usize = 0
+            for at < units.len() {
+                at = segment::grapheme_end(units, at)
+                vm->push_element(breaks, jsvm::Value.count(at * 8))
+            }
+        }
+        1 => {
+            var start: usize = 0
+            for word in segment::words(units) {
+                let kind: usize = word_kind(units, start, word)
+                vm->push_element(breaks, jsvm::Value.count(word.end * 8 + kind))
+                start = word.end
+            }
+        }
+        2 => {
+            for end in segment::sentences(units) {
+                vm->push_element(breaks, jsvm::Value.count(end * 8))
+            }
+        }
+        _ => {
+            for at in segment::standard_line_breaks(units) {
+                vm->push_element(breaks, jsvm::Value.count(at * 8))
+            }
+            if units.len() > 0 {
+                vm->push_element(breaks, jsvm::Value.count(units.len() * 8))
+            }
+        }
+    }
+    vm->set_internal(b, I_TEXT, text)
+    vm->set_internal(b, I_BREAKS, breaks)
+    vm->set_internal(b, I_AT, jsvm::Value.int(0))
+    return jsvm::UNDEFINED
+}
+
+// Which of `BREAK_KINDS` a word is.
+fn word_kind(units: []u16, start: usize, word: segment::Word) usize {
+    if !word.word_like {
+        return 0
+    }
+    var kind: usize = 1
+    var at: usize = start
+    for at < word.end {
+        let c: utf16::Decoded = segment::unit_at(units, at)
+        at += usize(c.length)
+        let script: u8 = unicode::script(c.code_point)
+        if script == unicode::SCRIPT_HAN {
+            return 4
+        }
+        if script == unicode::SCRIPT_HIRAGANA || script == unicode::SCRIPT_KATAKANA {
+            return 3
+        }
+        if unicode::category(c.code_point) <= unicode::GC_LO {
+            kind = 2
+        }
+    }
+    return kind
+}
+
+fn break_first(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    let b: Value = vm.function_data(vm.callee(args))
+    vm->set_internal(b, I_AT, jsvm::Value.int(0))
+    return jsvm::Value.int(0)
+}
+
+fn break_next(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    let b: Value = vm.function_data(vm.callee(args))
+    let at: i32 = vm.internal(b, I_AT).as_int() + 1
+    let breaks: Value = vm.internal(b, I_BREAKS)
+    if u32(at) >= vm.array_length(breaks) {
+        return jsvm::Value.int(-1)
+    }
+    vm->set_internal(b, I_AT, jsvm::Value.int(at))
+    return jsvm::Value.int(vm.element(breaks, u32(at)).as_int() / 8)
+}
+
+fn break_current(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    builtins::reads_only(mut vm)
+    let b: Value = vm.function_data(vm.callee(args))
+    let at: Value = vm.element(vm.internal(b, I_BREAKS), u32(vm.internal(b, I_AT).as_int()))
+    return jsvm::Value.int(at.as_int() / 8)
+}
+
+fn break_type(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    let b: Value = vm.function_data(vm.callee(args))
+    let at: Value = vm.element(vm.internal(b, I_BREAKS), u32(vm.internal(b, I_AT).as_int()))
+    return vm->string(BREAK_KINDS[usize(at.as_int() % 8)])
+}

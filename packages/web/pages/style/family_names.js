@@ -1,0 +1,1 @@
+(() => { const out = {}; const d = document.createElement('div'); document.body.append(d); for (const v of ['--a','--','"--a"','-a','"-a"','--a b','a, --b','"_a"','"-1"','"a-b"','"a.b"','"é"','"\\61 b"','"a,b"','"a  b"','"A"','\\--a']) { d.style.cssText = ''; d.style.fontFamily = v; out[v] = d.style.fontFamily + ' | ' + getComputedStyle(d).fontFamily; } return out; })()

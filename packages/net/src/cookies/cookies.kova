@@ -1,0 +1,608 @@
+// Cookies: what a jar takes and gives, as Chromium does (RFC 6265bis with its additions). No clock
+// and no I/O: the caller says what time it is.
+
+import net::date
+import net::url
+import std
+import std::ascii
+
+pub enum SameSite implements std::Equality {
+    // Not said: treated as `Lax`, and sent with a cross-site form in its first two minutes.
+    Unspecified,
+    None,
+    Lax,
+    Strict,
+}
+
+pub struct Cookie implements std::Equality {
+    pub name: String,
+    pub value: String,
+    // `.example.com` when subdomains get it too, `example.com` when only this host does.
+    pub domain: String,
+    pub path: String,
+    // Seconds since 1970; null for a cookie of the session.
+    pub expires: ?f64,
+    pub http_only: bool,
+    pub secure: bool,
+    pub same_site: SameSite,
+    // The site of the top page, for a `Partitioned` cookie; empty for the others.
+    pub partition: String,
+    // When it was made: seconds, and a number that orders cookies of the same moment.
+    pub created: f64,
+    pub order: u64,
+}
+
+// What a request, or script, may see of the cookies that need the same site.
+pub enum Reach implements std::Equality {
+    // The page and the target are one site.
+    SameSite,
+    // Another site's link or `GET` form opens the page: `Strict` stays away.
+    TopLevel,
+    // Another site's form posts to the page.
+    TopLevelUnsafe,
+    CrossSite,
+}
+
+pub struct Access {
+    pub url: url::Url,
+    pub reach: Reach,
+    // Seconds since 1970.
+    pub now: f64,
+    // The site of the top page, as `site_of` writes it: which partition is open. Empty when nobody
+    // cares.
+    pub top_site: String = "",
+}
+
+// Why a jar refused a cookie, in the words of Chromium's devtools.
+pub enum Refusal implements std::Error, std::Equality {
+    // No name and no value, a control character, or more than 4096 bytes.
+    Malformed,
+    // Another site's `Domain`, or a public suffix.
+    Domain,
+    // `Secure` from a plain connection, or one that would hide a secure cookie.
+    Secure,
+    // `SameSite=None` without `Secure`.
+    NoneInsecure,
+    // The response came from another site.
+    CrossSite,
+    // `__Host-`, `__Secure-`, `__Http-` or `__Host-Http-` without what it promises.
+    Prefix,
+    // Script that touches an `HttpOnly` cookie.
+    HttpOnly,
+    // `Partitioned` without `Secure`.
+    Partition,
+    // The scheme has no cookies.
+    Scheme,
+}
+
+const LONGEST_PAIR: usize = 4096
+const LONGEST_ATTRIBUTE: usize = 1024
+const LONGEST_LIFE: f64 = 34560000.0
+const MOST_PER_SITE: usize = 180
+const KEPT_PER_SITE: usize = 150
+
+// A clone is a jar of its own.
+pub struct Jar {
+    cookies: List<Cookie>,
+    // The order of the next cookie. Each removal takes a number too, so that it tells whether
+    // anything has changed.
+    next: u64,
+}
+
+pub fn Jar.new() Jar {
+    return Jar{ cookies: List<Cookie>.new(), next: 1 }
+}
+
+struct Attributes {
+    name: String,
+    value: String,
+    domain: ?String,
+    path: ?String,
+    expires: ?String,
+    max_age: ?String,
+    secure: bool,
+    http_only: bool,
+    same_site: SameSite,
+    partitioned: bool,
+}
+
+fn is_blank(b: u8) bool {
+    return b == ' ' || b == '\t'
+}
+
+fn strip(text: String) String in text {
+    var from: usize = 0
+    var to: usize = text.len()
+    for from < to && is_blank(text[from]) {
+        from += 1
+    }
+    for to > from && is_blank(text[to - 1]) {
+        to -= 1
+    }
+    return text[from..<to]
+}
+
+fn parse_line(line: String) ?Attributes {
+    var end: usize = 0
+    for end < line.len() && line[end] != 0 && line[end] != '\r' && line[end] != '\n' {
+        end += 1
+    }
+    let text: String = line[..<end]
+    for b in text.bytes() {
+        if (b < 0x20 && b != '\t') || b == 0x7F {
+            return null
+        }
+    }
+    var out = Attributes{
+        name: "",
+        value: "",
+        domain: null,
+        path: null,
+        expires: null,
+        max_age: null,
+        secure: false,
+        http_only: false,
+        same_site: SameSite.Unspecified,
+        partitioned: false,
+    }
+    var first: bool = true
+    for piece in text.split(";") {
+        let cut: ?std::Cut = piece.cut("=")
+        if first {
+            first = false
+            if cut == null {
+                out.value = strip(piece).clone()
+            } else {
+                out.name = strip(cut.before).clone()
+                out.value = strip(cut.after).clone()
+            }
+            if out.name.contains("\t") || out.value.contains("\t") {
+                return null
+            }
+            if out.name.len() + out.value.len() > LONGEST_PAIR {
+                return null
+            }
+            if out.name.len() == 0 && out.value.len() == 0 {
+                return null
+            }
+            continue
+        }
+        var name: String = ascii::lower(strip(piece))
+        let value: String
+        if cut != null {
+            name = ascii::lower(strip(cut.before))
+            value = strip(cut.after).clone()
+        } else {
+            value = ""
+        }
+        if value.len() > LONGEST_ATTRIBUTE {
+            continue
+        }
+        match name {
+            "domain" => out.domain = own value
+            "path" => out.path = own value
+            "expires" => out.expires = own value
+            "max-age" => out.max_age = own value
+            "secure" => out.secure = true
+            "httponly" => out.http_only = true
+            "partitioned" => out.partitioned = true
+            "samesite" => {
+                match ascii::lower(value) {
+                    "strict" => out.same_site = SameSite.Strict
+                    "lax" => out.same_site = SameSite.Lax
+                    "none" => out.same_site = SameSite.None
+                    _ => out.same_site = SameSite.Unspecified
+                }
+            }
+            _ => {}
+        }
+    }
+    return out
+}
+
+// The directory of a URL's path: where a cookie without `Path` belongs.
+pub fn default_path(u: url::Url) String {
+    let path: String = u.pathname()
+    let slash: ?usize = path.last_index_of("/")
+    if !path.starts_with("/") || slash == null || slash == 0 {
+        return "/"
+    }
+    return path[..<slash].clone()
+}
+
+// The domain to keep for a `Domain` attribute, null when the host may not set it.
+fn domain_for(host: String, asked: ?String) ?String {
+    if asked == null || asked.len() == 0 {
+        return host.clone()
+    }
+    if url::is_ip_address(host) {
+        if asked == host {
+            return host.clone()
+        }
+        return null
+    }
+    let named: ?String = url::parse_host(asked.trim_prefix("."), true)
+    if named == null || named.len() == 0 {
+        return null
+    }
+    if url::registrable_domain(host) == null {
+        // A public suffix or a name like `localhost`: a cookie for itself only.
+        if named == host {
+            return host.clone()
+        }
+        return null
+    }
+    if url::registrable_domain(named) == null {
+        return null
+    }
+    if named == host || host.ends_with(".${named}") {
+        return ".${named}"
+    }
+    return null
+}
+
+fn has_prefix(text: String, prefix: String) bool {
+    return text.len() >= prefix.len() && ascii::equal_ignore_case(text[..<prefix.len()], prefix)
+}
+
+fn max_age_of(text: String) ?f64 {
+    var digits: String = text.clone()
+    let sign: f64
+    if text.starts_with("-") {
+        sign = -1.0
+        digits = text[1..].clone()
+    } else {
+        sign = 1.0
+    }
+    if digits.len() == 0 {
+        return null
+    }
+    var value: f64 = 0.0
+    for b in digits.bytes() {
+        if !ascii::is_digit(b) {
+            return null
+        }
+        value = value * 10.0 + f64(b - '0')
+    }
+    return sign * value
+}
+
+fn is_secure(u: url::Url) bool {
+    return u.origin().is_trustworthy()
+}
+
+fn takes_cookies(u: url::Url) bool {
+    match u.scheme() {
+        "http", "https", "ws", "wss" => return true
+        _ => return false
+    }
+}
+
+fn (c: Cookie).has_expired(now: f64) bool {
+    return c.expires != null && c.expires <= now
+}
+
+fn matches_path(asked: String, path: String) bool {
+    if !asked.starts_with(path) {
+        return false
+    }
+    return asked.len() == path.len() || path.ends_with("/") || asked[path.len()] == '/'
+}
+
+fn matches_host(host: String, domain: String) bool {
+    if domain.starts_with(".") {
+        return host == domain[1..] || host.ends_with(domain)
+    }
+    return host == domain
+}
+
+// Takes one `Set-Cookie` of a response. A cookie whose time is over removes the one it names.
+pub fn (jar: mut Jar)->set(header: String, access: Access) !Refusal {
+    try jar->store(header, access, false)
+}
+
+// `document.cookie = text`.
+pub fn (jar: mut Jar)->set_from_script(text: String, access: Access) !Refusal {
+    try jar->store(text, access, true)
+}
+
+fn (jar: mut Jar)->store(line: String, access: Access, script: bool) !Refusal {
+    if !takes_cookies(access.url) {
+        return Refusal.Scheme
+    }
+    let a: ?Attributes = parse_line(line)
+    if a == null {
+        return Refusal.Malformed
+    }
+    let host: String = access.url.hostname()
+    let secure_page: bool = is_secure(access.url)
+    let domain: ?String = domain_for(host, a.domain)
+    if domain == null {
+        return Refusal.Domain
+    }
+    if script && a.http_only {
+        return Refusal.HttpOnly
+    }
+    var path: String = default_path(access.url)
+    if a.path != null && a.path.starts_with("/") {
+        path = a.path.clone()
+    }
+    if a.secure && !secure_page {
+        return Refusal.Secure
+    }
+    try a.check_prefix(domain, path, script)
+    if a.same_site == SameSite.None && !a.secure {
+        return Refusal.NoneInsecure
+    }
+    if a.partitioned && !a.secure {
+        return Refusal.Partition
+    }
+    if access.reach == Reach.CrossSite && a.same_site != SameSite.None {
+        return Refusal.CrossSite
+    }
+    let partition: String
+    if a.partitioned {
+        partition = access.top_site.clone()
+    } else {
+        partition = ""
+    }
+    if !secure_page {
+        // A plain page can't hide a secure cookie behind its own.
+        for old in jar.cookies {
+            let related: bool = (
+                matches_host(host_of(old.domain), domain)
+                || matches_host(host_of(domain), old.domain)
+            )
+            if old.secure && old.name == a.name && related && matches_path(path, old.path) {
+                return Refusal.Secure
+            }
+        }
+    }
+    var expires: ?f64 = null
+    var over: bool = false
+    let age: ?f64
+    if a.max_age != null {
+        age = max_age_of(a.max_age)
+    } else {
+        age = null
+    }
+    if age != null {
+        if age <= 0.0 {
+            over = true
+        } else {
+            expires = access.now + age
+        }
+    } else if a.expires != null {
+        let at: ?std::Timestamp = date::parse(a.expires)
+        if at != null {
+            expires = f64(at.unix_seconds())
+        }
+    }
+    if expires != null {
+        if expires > access.now + LONGEST_LIFE {
+            expires = access.now + LONGEST_LIFE
+        }
+        over = over || expires <= access.now
+    }
+    var cookie = Cookie{
+        name: a.name.clone(),
+        value: a.value.clone(),
+        domain: own domain,
+        path: own path,
+        expires: expires,
+        http_only: a.http_only,
+        secure: a.secure,
+        same_site: a.same_site,
+        partition: own partition,
+        created: access.now,
+        order: jar.next,
+    }
+    let old: ?usize = jar.index_like(cookie)
+    if old != null {
+        if script && jar.cookies[old].http_only {
+            return Refusal.HttpOnly
+        }
+        if !over && jar.cookies[old].value == cookie.value {
+            cookie.created = jar.cookies[old].created
+            cookie.order = jar.cookies[old].order
+        }
+        jar.cookies->remove_at(old)
+        jar.next += 1
+    }
+    if over {
+        return
+    }
+    jar.next += 1
+    jar.cookies->push(own cookie)
+    jar->make_room(host, access.now)
+}
+
+fn (a: Attributes).check_prefix(domain: String, path: String, script: bool) !Refusal {
+    let wants_host: bool = has_prefix(a.name, "__Host-")
+    let wants_http: bool = has_prefix(a.name, "__Http-") || has_prefix(a.name, "__Host-Http-")
+    let wants_secure: bool = wants_host || wants_http || has_prefix(a.name, "__Secure-")
+    if wants_secure && !a.secure {
+        return Refusal.Prefix
+    }
+    // The path has to be written out.
+    if wants_host && (domain.starts_with(".") || path != "/" || a.path == null) {
+        return Refusal.Prefix
+    }
+    if wants_host && a.domain != null && a.domain.len() > 0 && !url::is_ip_address(domain) {
+        return Refusal.Prefix
+    }
+    if wants_http && (script || !a.http_only) {
+        return Refusal.Prefix
+    }
+    if a.name.len() == 0 {
+        for prefix in ["__Host-", "__Secure-", "__Http-", "__Host-Http-"] {
+            if has_prefix(a.value, prefix) {
+                return Refusal.Prefix
+            }
+        }
+    }
+}
+
+fn host_of(domain: String) String in domain {
+    return domain.trim_prefix(".")
+}
+
+fn (jar: Jar).index_like(c: Cookie) ?usize {
+    for i, old in jar.cookies {
+        if (
+            old.name == c.name
+            && old.domain == c.domain
+            && old.path == c.path
+            && old.partition == c.partition
+        ) {
+            return i
+        }
+    }
+    return null
+}
+
+// A site keeps 180 cookies at most: then the oldest go, those that are over first.
+fn (jar: mut Jar)->make_room(host: String, now: f64) {
+    let site: String = url::registrable_domain(host) ?? host.clone()
+    if jar.count_below(site) <= MOST_PER_SITE {
+        return
+    }
+    jar.cookies->keep_where(fn(c: Cookie) bool {
+        return c.expires == null || c.expires > now
+    })
+    for jar.count_below(site) > KEPT_PER_SITE {
+        var oldest: ?usize = null
+        for i, c in jar.cookies {
+            if !matches_host(host_of(c.domain), ".${site}") {
+                continue
+            }
+            if oldest == null || c.order < jar.cookies[oldest].order {
+                oldest = i
+            }
+        }
+        if oldest == null {
+            return
+        }
+        jar.cookies->remove_at(oldest)
+    }
+}
+
+fn (jar: Jar).count_below(site: String) usize {
+    let domain: String = ".${site}"
+    var count: usize = 0
+    for c in jar.cookies {
+        if matches_host(host_of(c.domain), domain) {
+            count += 1
+        }
+    }
+    return count
+}
+
+// The `Cookie` header for a request; empty for none.
+pub fn (jar: Jar).header_for(access: Access) String {
+    return jar.join(access, false)
+}
+
+// What `document.cookie` reads.
+pub fn (jar: Jar).document_cookie(access: Access) String {
+    return jar.join(access, true)
+}
+
+fn (jar: Jar).join(access: Access, script: bool) String {
+    if jar.cookies.len() == 0 || !takes_cookies(access.url) {
+        return ""
+    }
+    let host: String = access.url.hostname()
+    let path: String = access.url.pathname()
+    let secure: bool = is_secure(access.url)
+    var found = List<usize>.new()
+    for i, c in jar.cookies {
+        if (
+            matches_host(host, c.domain)
+            && matches_path(path, c.path)
+            && !c.has_expired(access.now)
+            && (secure || !c.secure)
+            && !(script && c.http_only)
+            && (c.partition.len() == 0 || c.partition == access.top_site)
+            && c.may_go(access)
+        ) {
+            found->push(i)
+        }
+    }
+    found->sort_by(fn(a: usize, b: usize) bool {
+        let first: usize = jar.cookies[a].path.len()
+        let second: usize = jar.cookies[b].path.len()
+        if first != second {
+            return first > second
+        }
+        return jar.cookies[a].order < jar.cookies[b].order
+    })
+    var out = ""
+    for i in found {
+        if out.len() > 0 {
+            out->append("; ")
+        }
+        if jar.cookies[i].name.len() > 0 {
+            out->append(jar.cookies[i].name)
+            out->push('=')
+        }
+        out->append(jar.cookies[i].value)
+    }
+    return out
+}
+
+fn (c: Cookie).may_go(access: Access) bool {
+    match access.reach {
+        Reach.SameSite => return true
+        Reach.TopLevel => return c.same_site != SameSite.Strict
+        Reach.TopLevelUnsafe => {
+            if c.same_site == SameSite.Unspecified {
+                return access.now - c.created < 120.0
+            }
+            return c.same_site == SameSite.None
+        }
+        Reach.CrossSite => return c.same_site == SameSite.None
+    }
+}
+
+// How far a request reaches: `site` is the page's origin, null for a page opened by hand (an
+// address typed, `page.goto`); `navigates` is whether it opens a page at the top.
+pub fn reach_of(target: url::Url, site: ?url::Origin, navigates: bool, method: String) Reach {
+    if site == null || is_one_site(site, target.origin()) {
+        return Reach.SameSite
+    }
+    if !navigates {
+        return Reach.CrossSite
+    }
+    match method {
+        "GET", "HEAD", "OPTIONS", "TRACE" => return Reach.TopLevel
+        _ => return Reach.TopLevelUnsafe
+    }
+}
+
+fn is_one_site(a: url::Origin, b: url::Origin) bool {
+    match a {
+        url::Origin.Opaque => return false
+        url::Origin.Tuple => {
+            match b {
+                url::Origin.Opaque => return false
+                url::Origin.Tuple => {
+                    // A socket is of its page's scheme: `ws` of `http`, `wss` of `https`.
+                    let first: String = a.scheme.trim_prefix("ws").trim_prefix("http")
+                    let second: String = b.scheme.trim_prefix("ws").trim_prefix("http")
+                    return first == second && url::are_same_site(a.host, b.host)
+                }
+            }
+        }
+    }
+}
+
+// A site as partitions are named: `https://example.com`.
+pub fn site_of(o: url::Origin) String {
+    match o {
+        url::Origin.Opaque => return ""
+        url::Origin.Tuple => {
+            return "${o.scheme}://${url::registrable_domain(o.host) ?? o.host.clone()}"
+        }
+    }
+}

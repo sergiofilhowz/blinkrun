@@ -1,0 +1,37 @@
+1 [typeof SharedWorker, SharedWorker.length, SharedWorker.name, Object.g	[object Array][\"function\",1,\"SharedWorker\",\"constructor,onerror,port\"]
+2 new SharedWorker())	THROWS TypeError: Failed to construct 'SharedWorker': 1 argument required, but only 0 present.
+3 SharedWorker('/shared/echo.js'))	THROWS TypeError: Failed to construct 'SharedWorker': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+4 new SharedWorker('http://['))	THROWS DOM SyntaxError: Failed to construct 'SharedWorker': 'http://[' is not a valid URL.
+5 new SharedWorker('http://other.test/x.js'))	THROWS DOM SecurityError: Failed to construct 'SharedWorker': Script at 'http://other.test/x.js' cannot be accessed from origin 'http://localhost:5200'.
+6 new SharedWorker('/shared/echo.js', { type: 'x' }))	THROWS TypeError: Failed to construct 'SharedWorker': Failed to read the 'type' property from 'WorkerOptions': The provided value 'x' is not a valid enum value of type WorkerType.
+7 new SharedWorker('/shared/echo.js', { credentials: 'x' }))	THROWS TypeError: Failed to construct 'SharedWorker': Failed to read the 'credentials' property from 'WorkerOptions': The provided value 'x' is not a valid enum value of type RequestCredentials.
+8 { const w = new SharedWorker('/shared/echo.js', 'first'); globalThis.w	[object Array][\"[object SharedWorker]\",\"[object MessagePort]\",true,null,true]
+9 await tell(w, 'count'))	1
+10 await tell(w, 'event'))	[object Array][\"MessageEvent\",\"connect\",\"null\",\"\",\"\",true,1,true,true,false,false]
+11 await tell(w, 'name'))	\"first\"
+12 { const x = new SharedWorker('/shared/echo.js', 'first'); const r = [a	[object Array][2,false,false]
+13 { const y = new SharedWorker('/shared/echo.js', { name: 'second' }); r	[object Array][1,\"second\"]
+14 { const y = new SharedWorker('/shared/echo.js'); return [await tell(y,	[object Array][1,\"\"]
+15 { const y = new SharedWorker('/shared/echo.js?1', 'first'); return [aw	[object Array][1,\"first\"]
+16 { const y = new SharedWorker('/shared/echo.js#a', 'first'); return [aw	[object Array][1,\"http://localhost:5200/shared/echo.js#a\"]
+17 { const y = new SharedWorker('/shared/echo.js', 'first'); const l = []	[object Array][\"w hear\",\"x hear\",\"y hear\"]
+18 await tell(w, '[typeof window, typeof document, typeof importScripts, 	\"undefined,undefined,function,function,function,undefined,undefined,object,object,undefined,function,undefined,undefined,function,function,undefined,function,function,undefined\"
+19 await tell(w, '[String(self), self.constructor.name, Object.getPrototy	\"[object SharedWorkerGlobalScope],SharedWorkerGlobalScope,WorkerGlobalScope,http://localhost:5200/shared/echo.js,http://localhost:5200/shared/echo.js,WorkerNavigator,true,http://localhost:5200,true,function,,false\"
+20 await tell(w, 'Object.getOwnPropertyNames(SharedWorkerGlobalScope.prot	\"PERSISTENT,TEMPORARY,constructor close,name,onconnect,webkitRequestFileSystem,webkitRequestFileSystemSync,webkitResolveLocalFileSystemSyncURL,webkitResolveLocalFileSystemURL\"
+21 await tell(w, '[performance.timeOrigin > 0, performance.now() > 0, per	\"true,true,true\"
+22 await tell(w, 'new Promise((d) => setTimeout(d, 5, \"later\"))'))	\"later\"
+23 await tell(w, 'name = \"other\"; name'))	\"other\"
+24 await tell(w, 'new Promise((d) => { const v = new Worker(URL.createObj	\"THROWS ReferenceError: Worker is not defined\"
+25 { const c = new BroadcastChannel('sw'); const got = new Promise(d => c	\"from shared\"
+26 { const y = new SharedWorker('/shared/module.js', { name: 'classic' })	[object Array][\"Event\",\"error\",null,false,true]
+27 { const y = new SharedWorker('/shared/module.js', 'm'); return await n	[object Array][\"Event\",\"error\",null,false,true]
+28 { const y = new SharedWorker('/shared/none.js'); return await new Prom	[object Array][\"Event\",\"error\",null,false,true]
+29 { const y = new SharedWorker('/shared/syntax.js'); return await new Pr	[object Array][\"Event\",\"error\",null,null,null,false,true]
+30 { const y = new SharedWorker('/shared/throws.js'); const l = []; y.por	[object Array][[\"ErrorEvent\",\"error\",\"Uncaught Error: at once\",\"http://localhost:5200/shared/throws.js\",1,false,true],\"lives\"]
+31 { const u = URL.createObjectURL(new Blob(['onconnect = (e) => e.ports[	[object Array][\"blob:\",\"b\",\"http://localhost:5200\"]
+32 { const y = new SharedWorker('data:text/javascript,onconnect = (e) => 	[object Array][\"data:\",\"d\",\"null\"]
+33 { const y = new SharedWorker('/shared/echo.js', 'gone'); const a = [aw	[object Array][1,\"closed\",1]
+34 { const y = new SharedWorker('/shared/echo.js', 'start'); const l = []	[object Array][\"before\",1]
+35 { const m = new MessageChannel(); const got = new Promise(d => m.port1	[object Array][0]
+36 { const s = new SharedWorker('/shared/echo.js', { name: 'ext', extende	\"ext\"
+37 { const s = new SharedWorker('/shared/echo.js', { name: 'first', crede	[object Array][\"Event\",\"error\",null]

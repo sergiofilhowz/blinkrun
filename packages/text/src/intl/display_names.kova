@@ -1,0 +1,196 @@
+// Intl.DisplayNames: what languages, regions, scripts, currencies, calendars and the fields of a
+// date are called.
+
+import std::ascii
+
+pub struct DisplayNames {
+    bundle: Bundle,
+    kind: String,
+    style: String,
+    is_exact: bool,  // a code without a name has none
+    is_dialect: bool,
+    options: Options,
+    negotiated: Negotiated,
+}
+
+pub fn DisplayNames.new(requested: []String, options: Options) DisplayNames!IntlError {
+    try options.check("DisplayNames")
+    let kind: ?String = options.find("type")
+    if kind == null {
+        return type_error("invalid_argument")
+    }
+    let negotiated: Negotiated = negotiate(requested, Service.Formats)
+    return DisplayNames{
+        bundle: Bundle.of(negotiated.data),
+        kind: own kind,
+        style: options.text("style", "long"),
+        is_exact: options.text("fallback", "code") == "none",
+        is_dialect: options.text("languageDisplay", "dialect") == "dialect",
+        options: options.clone(),
+        negotiated: own negotiated,
+    }
+}
+
+// The name of a code, or null when there is none and the option `fallback` is `none`.
+pub fn (f: DisplayNames).of(code: String) ?String!IntlError {
+    match f.kind {
+        "language" => {
+            let locale: ?Locale = Locale.parse(code)
+            if locale == null || locale.text() != locale.base_name() {
+                return range_error("invalid_argument")
+            }
+            let canonical: ?Locale = Locale.parse(canonical_locale(code) ?? "")
+            if canonical != null {
+                return f.language_name(canonical)
+            }
+        }
+        "region" => {
+            if !is_region(code) {
+                return range_error("invalid_argument")
+            }
+            // A country that is no more has the name of the first that took its place.
+            let now: String = supplement("region/${ascii::lower(code)}") ?? ""
+            if now.len() > 0 && ascii::upper(code) == code {
+                return f.or_code(f.part_name("r", first_word(now)), code)
+            }
+            return f.or_code(f.part_name("r", code), code)
+        }
+        "script" => {
+            if !is_script(code) {
+                return range_error("invalid_argument")
+            }
+            return f.or_code(f.part_name("s", code), code)
+        }
+        "currency" => {
+            if !is_currency_code(code) {
+                return range_error("invalid_argument")
+            }
+            return f.or_code(f.bundle.find("c/${ascii::upper(code)}/d"), code)
+        }
+        "calendar" => {
+            if !is_keyword_value(code) {
+                return range_error("invalid_argument")
+            }
+            var name: String = ascii::lower(code)
+            match name {
+                "gregory" => name = "gregorian"
+                "ethioaa" => name = "ethiopic-amete-alem"
+                _ => {}
+            }
+            return f.or_code(f.bundle.find("x/c/${name}"), code)
+        }
+        _ => {
+            let field: String = date_field(code)
+            if field.len() == 0 {
+                return range_error("invalid_argument")
+            }
+            let width: String
+            if f.style != "long" {
+                width = "-${f.style}"
+            } else {
+                width = ""
+            }
+            return f.or_code(f.bundle.find("r/${field}${width}/name"), code)
+        }
+    }
+    return null
+}
+
+// The name that CLDR has for a field of a date.
+fn date_field(code: String) String {
+    match code {
+        "era", "year", "quarter", "month", "weekday", "day", "hour", "minute", "second" => {
+            return code.clone()
+        }
+        "weekOfYear" => return "week"
+        "dayPeriod" => return "dayperiod"
+        "timeZoneName" => return "zone"
+        _ => return ""
+    }
+}
+
+fn (f: DisplayNames).or_code(name: ?String, code: String) ?String {
+    if name == null && !f.is_exact {
+        return code.clone()
+    }
+    return name.clone()
+}
+
+// Every style but `long` takes the short name where there is one.
+fn (f: DisplayNames).part_name(kind: String, code: String) ?String {
+    let key: String = "x/${kind}/${code}"
+    if f.style != "long" {
+        let short: ?String = f.bundle.find("${key}.short")
+        if short != null {
+            return short
+        }
+    }
+    return f.bundle.find(key)
+}
+
+// `Brazilian Portuguese`, or `Portuguese (Brazil)` in parts.
+fn (f: DisplayNames).language_name(locale: Locale) ?String {
+    var name: ?String = null
+    var script: String = locale.script.clone()
+    var region: String = locale.region.clone()
+    if f.is_dialect {
+        // With both a script and a region ICU looks for the name of the three, and stops there.
+        if script.len() > 0 && region.len() == 0 {
+            name = f.part_name("l", "${locale.language}-${script}")
+            if name != null {
+                script = ""
+            }
+        } else if region.len() > 0 && script.len() == 0 {
+            name = f.part_name("l", "${locale.language}-${region}")
+            if name != null {
+                region = ""
+            }
+        }
+    }
+    if name == null {
+        name = f.or_code(f.part_name("l", locale.language), locale.language)
+    }
+    if name == null {
+        return null
+    }
+    var details = List<String>.new()
+    if script.len() > 0 {
+        let part: ?String = f.or_code(f.part_name("s", script), script)
+        if part == null {
+            return null
+        }
+        details->push(part.clone())
+    }
+    if region.len() > 0 {
+        let part: ?String = f.or_code(f.part_name("r", region), region)
+        if part == null {
+            return null
+        }
+        details->push(part.clone())
+    }
+    if locale.variants.len() > 0 {
+        // Chromium has no names for these.
+        if f.is_exact {
+            return null
+        }
+        details->push(ascii::upper(locale.variants.join("_")))
+    }
+    if details.len() == 0 {
+        return name
+    }
+    // Parentheses inside of others are brackets.
+    let inside: String = details.join(", ").replace_all("(", "[").replace_all(")", "]")
+    return "${name} (${inside})"
+}
+
+pub fn (f: DisplayNames).resolved() List<ResolvedOption> {
+    var out = Resolved{ list: List<ResolvedOption>.new() }
+    out->text("locale", f.negotiated.locale())
+    out->text("style", f.style)
+    out->text("type", f.kind)
+    out->text("fallback", f.options.text("fallback", "code"))
+    if f.kind == "language" {
+        out->text("languageDisplay", f.options.text("languageDisplay", "dialect"))
+    }
+    return out.list
+}

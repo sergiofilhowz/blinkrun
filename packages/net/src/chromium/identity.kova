@@ -1,0 +1,57 @@
+// Who the browser says it is.
+
+import std::ascii
+
+pub struct Identity {
+    pub user_agent: String,
+    // `sec-ch-ua` and `navigator.userAgentData.brands`.
+    pub brands: String,
+    pub is_mobile: bool,
+    // Without its quotes: `Linux`.
+    pub platform: String,
+    // `Accept-Language`: `en-US`, or what `locale` says.
+    pub languages: String,
+}
+
+// Chromium 145 as Playwright 1.58 starts it on Linux.
+pub fn Identity.headless() Identity {
+    return Identity{
+        user_agent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/145.0.7632.6 Safari/537.36",
+        brands: "\"Not:A-Brand\";v=\"99\", \"HeadlessChrome\";v=\"145\", \"Chromium\";v=\"145\"",
+        is_mobile: false,
+        platform: "Linux",
+        languages: "en-US",
+    }
+}
+
+// Another user agent, as the option `userAgent` of a context sets it: the platform is read from it,
+// the brands stay.
+pub fn (i: mut Identity)->disguise(user_agent: String, is_mobile: bool) {
+    i.user_agent = user_agent.clone()
+    i.is_mobile = is_mobile
+    let has_number: bool = has_digit_after(user_agent, "Windows")
+    if user_agent.contains("Android ") && has_digit_after(user_agent, "Android ") {
+        i.platform = "Android"
+    } else if user_agent.contains("iPhone OS ") || user_agent.contains("iPad; CPU OS ") {
+        i.platform = "iOS"
+    } else if user_agent.contains("Mac OS X ") {
+        i.platform = "macOS"
+    } else if !has_number && ascii::lower(user_agent).contains("linux") {
+        i.platform = "Linux"
+    } else {
+        i.platform = "Windows"
+    }
+}
+
+fn has_digit_after(text: String, word: String) bool {
+    let at: ?usize = text.index_of(word)
+    if at == null {
+        return false
+    }
+    for b in text[(at + word.len())..].bytes() {
+        if ascii::is_digit(b) {
+            return true
+        }
+    }
+    return false
+}

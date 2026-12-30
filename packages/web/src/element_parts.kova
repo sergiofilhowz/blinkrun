@@ -1,0 +1,422 @@
+import dom
+import dom::names
+import jsvm
+import std
+
+// The objects that belong to an element: `classList` and other lists of tokens, `attributes`,
+// `dataset`. Each is a view of an attribute, made on first use, one for each element.
+
+pub struct PartState implements std::Equality, std::Hash {
+    pub class: u32,
+    pub node: u32,
+    // The attribute of a list of tokens.
+    pub name: u32,
+}
+
+pub struct Parts {
+    pub slab: Slab<PartState>,
+    known: Map<PartState, u32>,
+}
+
+pub fn Parts.new() Parts {
+    return Parts{ slab: Slab<PartState>.new(), known: Map<PartState, u32>.new() }
+}
+
+pub fn (p: mut Page)->part_of(class: u32, node: u32, name: u32) u32 {
+    let key = PartState{ class: class, node: node, name: name }
+    let known: ?u32 = p.parts.known.get(key)
+    if known != null {
+        return known
+    }
+    let made: u32 = p.parts.slab->add(class, key)
+    p.parts.known->put(key, made)
+    return made
+}
+
+fn (p: mut Page)->free_part(handle: u32) {
+    let key: PartState = p.parts.slab.at(handle)
+    p.parts.known->remove(key)
+    p.parts.slab->remove(handle)
+}
+
+fn (p: Page).mark_parts(marker: mut jsvm::Marker) {
+    for handle in p.parts.slab.handles() {
+        let object: jsvm::Value = p.parts.slab.object(handle)
+        let node: u32 = p.parts.slab.at(handle).node
+        let bits: u64 = p.dom.node(node).wrapper
+        if !object.is_undefined() && marker.is_marked(object) {
+            p.mark_node(mut marker, node)
+        } else if bits != 0 && marker.is_marked(jsvm::Value{ bits: bits }) {
+            // `element.classList` stays the same object, with what a script may have put on it.
+            marker->mark(object)
+        }
+    }
+}
+
+// ---- lists of tokens ---------------------------------------------------------------------------------
+
+// The `DOMTokenList` of an attribute.
+pub fn (p: mut Page)->token_list(node: u32, name: u32) u32 {
+    return p->part_of(CLASS_DOM_TOKEN_LIST, node, name)
+}
+
+pub fn (p: mut Page)->wrap_dom_token_list(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.parts.slab->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_dom_token_list(handle: u32) {
+    p->free_part(handle)
+}
+
+pub fn (p: mut Page)->element_class_list(this: dom::NodeId) u32 {
+    return p->token_list(this, names::CLASS)
+}
+
+// The tokens as names, each once, in order.
+fn (p: mut Page)->tokens(this: u32) List<u32> {
+    let part: PartState = p.parts.slab.at(this)
+    var words = List<u32>.new()
+    if part.name == names::CLASS {
+        words = p.dom.node(part.node).classes.clone()
+    } else {
+        let text: String = (p.dom.attribute(part.node, part.name) ?? "").clone()
+        p.dom.atoms->split_names(text, mut words)
+    }
+    var out = List<u32>.new()
+    for word in words {
+        if !out.contains(word) {
+            out->push(word)
+        }
+    }
+    return out
+}
+
+fn (p: mut Page)->set_tokens(this: u32, tokens: []u32) {
+    let part: PartState = p.parts.slab.at(this)
+    if tokens.len() == 0 && !p.dom.has_attribute(part.node, part.name) {
+        return
+    }
+    var text = ""
+    for i, token in tokens {
+        if i > 0 {
+            text->append(" ")
+        }
+        text->append(p.dom.atoms.text(token))
+    }
+    p.dom->set_attribute(part.node, part.name, own text)
+}
+
+pub fn (p: mut Page)->dom_token_list_length(this: u32) u32 {
+    return u32(p->tokens(this).len())
+}
+
+pub fn (p: mut Page)->dom_token_list_item(this: u32, index: u32) ?String {
+    let token: ?u32 = p->tokens(this).get(usize(index))
+    if token == null {
+        return null
+    }
+    return p.dom.atoms.text(token).clone()
+}
+
+pub fn (p: mut Page)->dom_token_list_contains(this: u32, token: dom::Atom) bool {
+    let part: PartState = p.parts.slab.at(this)
+    if part.name == names::CLASS {
+        return p.dom.node(part.node).classes.contains(token)
+    }
+    return p->tokens(this).contains(token)
+}
+
+fn has_space(text: String) bool {
+    for b in text.bytes() {
+        if is_space(b) {
+            return true
+        }
+    }
+    return false
+}
+
+fn (p: mut Page)->check_token(vm: mut jsvm::Vm, token: u32, where: u32) !jsvm::Thrown {
+    if p.dom.atoms.text(token).len() == 0 {
+        return p->fail(mut vm, where, "SyntaxError", "The token provided must not be empty.")
+    }
+    if has_space(p.dom.atoms.text(token)) {
+        let shown: String = p.dom.atoms.text(token).clone()
+        return p->fail(
+            mut vm,
+            where,
+            "InvalidCharacterError",
+            "The token provided ('${shown}') contains HTML space characters, which are not valid in tokens.",
+        )
+    }
+}
+
+fn (p: mut Page)->read_tokens(
+    vm: mut jsvm::Vm,
+    values: []jsvm::Value,
+    where: u32,
+) List<u32>!jsvm::Thrown {
+    var out = List<u32>.new()
+    for value in values {
+        out->push(try p->value_name(mut vm, value, where))
+    }
+    for token in out {
+        try p->check_token(mut vm, token, where)
+    }
+    return out
+}
+
+pub fn (p: mut Page)->dom_token_list_add(
+    vm: mut jsvm::Vm,
+    this: u32,
+    tokens: List<jsvm::Value>,
+    where: u32,
+) !jsvm::Thrown {
+    let given: List<u32> = try p->read_tokens(mut vm, tokens, where)
+    var now: List<u32> = p->tokens(this)
+    for token in given {
+        if !now.contains(token) {
+            now->push(token)
+        }
+    }
+    p->set_tokens(this, now)
+}
+
+pub fn (p: mut Page)->dom_token_list_remove(
+    vm: mut jsvm::Vm,
+    this: u32,
+    tokens: List<jsvm::Value>,
+    where: u32,
+) !jsvm::Thrown {
+    let given: List<u32> = try p->read_tokens(mut vm, tokens, where)
+    var now: List<u32> = p->tokens(this)
+    now->keep_where(fn(token: u32) bool {
+        return !given.contains(token)
+    })
+    p->set_tokens(this, now)
+}
+
+pub fn (p: mut Page)->dom_token_list_toggle(
+    vm: mut jsvm::Vm,
+    this: u32,
+    token: dom::Atom,
+    force: jsvm::Value,
+    where: u32,
+) bool!jsvm::Thrown {
+    try p->check_token(mut vm, token, where)
+    var now: List<u32> = p->tokens(this)
+    let at: ?usize = now.index_of(token)
+    if at != null {
+        if !force.is_undefined() && vm.truthy(force) {
+            return true
+        }
+        now->remove_at(at)
+        p->set_tokens(this, now)
+        return false
+    }
+    if !force.is_undefined() && !vm.truthy(force) {
+        return false
+    }
+    now->push(token)
+    p->set_tokens(this, now)
+    return true
+}
+
+pub fn (p: mut Page)->dom_token_list_replace(
+    vm: mut jsvm::Vm,
+    this: u32,
+    token: dom::Atom,
+    new_token: dom::Atom,
+    where: u32,
+) bool!jsvm::Thrown {
+    if p.dom.atoms.text(token).len() == 0 {
+        try p->check_token(mut vm, token, where)
+    }
+    if p.dom.atoms.text(new_token).len() == 0 {
+        try p->check_token(mut vm, new_token, where)
+    }
+    try p->check_token(mut vm, token, where)
+    try p->check_token(mut vm, new_token, where)
+    var now: List<u32> = p->tokens(this)
+    let at: ?usize = now.index_of(token)
+    if at == null {
+        return false
+    }
+    let other: ?usize = now.index_of(new_token)
+    if other == null || other == at {
+        now[at] = new_token
+    } else if other < at {
+        now->remove_at(at)
+    } else {
+        now[at] = new_token
+        now->remove_at(other)
+    }
+    p->set_tokens(this, now)
+    return true
+}
+
+pub fn (p: mut Page)->dom_token_list_supports(
+    vm: mut jsvm::Vm,
+    this: u32,
+    token: String,
+    where: u32,
+) bool!jsvm::Thrown {
+    let name: u32 = p.parts.slab.at(this).name
+    let word: String = lower_ascii(token)
+    match p.dom.atoms.text(name) {
+        "rel" => {
+            return "|alternate|canonical|dns-prefetch|expect|icon|manifest|modulepreload|next|noopener|noreferrer|opener|preconnect|prefetch|preload|prerender|stylesheet|".contains(
+                "|${word}|",
+            )
+        }
+        "sandbox" => return word.starts_with("allow-")
+        "blocking" => return word == "render"
+        "controlslist" => {
+            return "|nodownload|nofullscreen|noplaybackrate|noremoteplayback|".contains("|${word}|")
+        }
+        _ => return p->fail_type(mut vm, where, "DOMTokenList has no supported tokens.")
+    }
+}
+
+pub fn (p: Page).dom_token_list_value(this: u32) String {
+    let part: PartState = p.parts.slab.at(this)
+    return (p.dom.attribute(part.node, part.name) ?? "").clone()
+}
+
+pub fn (p: mut Page)->set_dom_token_list_value(this: u32, value: String) {
+    let part: PartState = p.parts.slab.at(this)
+    p.dom->set_attribute(part.node, part.name, value.clone())
+}
+
+pub fn (p: Page).dom_token_list_to_string(this: u32) String {
+    return p.dom_token_list_value(this)
+}
+
+// ---- dataset ---------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->html_or_svg_element_dataset(this: dom::NodeId) u32 {
+    return p->part_of(CLASS_DOM_STRING_MAP, this, 0)
+}
+
+pub fn (p: mut Page)->wrap_dom_string_map(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.parts.slab->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_dom_string_map(handle: u32) {
+    p->free_part(handle)
+}
+
+// `fooBar` -> `data-foo-bar`; null when no attribute can have the name.
+fn data_attribute(name: String) ?String {
+    var out = "data-"
+    for i, b in name.bytes() {
+        if b == '-' && i + 1 < name.len() && name[i + 1] >= 'a' && name[i + 1] <= 'z' {
+            return null
+        }
+        if b >= 'A' && b <= 'Z' {
+            out->push('-')
+            out->push(b + 32)
+        } else {
+            out->push(b)
+        }
+    }
+    return out
+}
+
+// `data-foo-bar` -> `fooBar`; null when it is no data attribute.
+fn data_property(attribute: String) ?String {
+    if !attribute.starts_with("data-") {
+        return null
+    }
+    var out = ""
+    var i: usize = 5
+    for i < attribute.len() {
+        let b: u8 = attribute[i]
+        if b >= 'A' && b <= 'Z' {
+            return null
+        }
+        if (
+            b == '-'
+            && i + 1 < attribute.len()
+            && attribute[i + 1] >= 'a'
+            && attribute[i + 1] <= 'z'
+        ) {
+            out->push(attribute[i + 1] - 32)
+            i += 2
+            continue
+        }
+        out->push(b)
+        i += 1
+    }
+    return out
+}
+
+pub fn (p: Page).dom_string_map_named(this: u32, name: String) ?String {
+    let attribute: ?String = data_attribute(name)
+    if attribute == null {
+        return null
+    }
+    let atom: u32 = p.dom.atoms.find(attribute)
+    if atom == 0 {
+        return null
+    }
+    let found: ?dom::Attribute = p.dom.node(p.parts.slab.at(this).node).named_attribute(atom)
+    if found == null {
+        return null
+    }
+    return found.value.clone()
+}
+
+pub fn (p: mut Page)->set_dom_string_map_named(
+    vm: mut jsvm::Vm,
+    this: u32,
+    name: String,
+    value: jsvm::Value,
+) !jsvm::Thrown {
+    let place = "Failed to set a named property '${name}' on 'DOMStringMap'"
+    let attribute: ?String = data_attribute(name)
+    if attribute == null {
+        return p->throw_dom(
+            mut vm,
+            "SyntaxError",
+            "${place}: '${name}' is not a valid property name.",
+        )
+    }
+    let text: String = try vm->to_text(mut p, value)
+    let atom: u32 = p.dom.atoms->intern(attribute)
+    if !p->is_attribute_name(atom) {
+        return p->throw_dom(
+            mut vm,
+            "InvalidCharacterError",
+            "${place}: '${attribute}' is not a valid attribute name.",
+        )
+    }
+    p.dom->set_named_attribute(p.parts.slab.at(this).node, atom, own text)
+    p->changed(mut vm)
+}
+
+pub fn (p: mut Page)->delete_dom_string_map_named(
+    vm: mut jsvm::Vm,
+    this: u32,
+    name: String,
+) ?bool!jsvm::Thrown {
+    let attribute: ?String = data_attribute(name)
+    if attribute != null {
+        let atom: u32 = p.dom.atoms.find(attribute)
+        if atom != 0 {
+            p.dom->remove_named_attribute(p.parts.slab.at(this).node, atom)
+            p->changed(mut vm)
+        }
+    }
+    return true
+}
+
+pub fn (p: Page).dom_string_map_names(this: u32) List<String> {
+    var out = List<String>.new()
+    for attribute in p.dom.node(p.parts.slab.at(this).node).attributes {
+        let name: ?String = data_property(p.dom.atoms.text(attribute.name))
+        if name != null && !out.contains(name) {
+            out->push(name.clone())
+        }
+    }
+    return out
+}

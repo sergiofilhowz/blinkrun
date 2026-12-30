@@ -1,0 +1,406 @@
+// Bodies of forms as Chromium writes them, and what a server's `Content-Disposition` says of a
+// download.
+
+import net
+import net::headers
+import net::mime
+import net::url
+import std
+import std::ascii
+import std::utf8
+
+pub enum Value {
+    Text {
+        text: String,
+    },
+    File {
+        name: String,
+        // Empty for none: `application/octet-stream`.
+        kind: String,
+        body: net::BodyPart,
+    },
+}
+
+pub struct Entry {
+    pub name: String,
+    pub value: Value,
+}
+
+const LETTERS: String = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789AB"
+
+// `----WebKitFormBoundary` and 16 letters.
+pub fn new_boundary(random: [16]u8) String {
+    var out = "----WebKitFormBoundary"
+    for b in random {
+        out->push(LETTERS[usize(b & 63)])
+    }
+    return out
+}
+
+// Every line end as CR LF.
+fn with_crlf(text: String) String {
+    if !text.contains("\n") && !text.contains("\r") {
+        return text.clone()
+    }
+    var out = ""
+    for i, b in text.bytes() {
+        if b == '\n' {
+            if i == 0 || text[i - 1] != '\r' {
+                out->push('\r')
+            }
+            out->push('\n')
+        } else {
+            if i > 0 && text[i - 1] == '\r' {
+                out->push('\n')
+            }
+            out->push(b)
+        }
+    }
+    if text.ends_with("\r") {
+        out->push('\n')
+    }
+    return out
+}
+
+fn append_escaped(out: mut List<u8>, name: String) {
+    for b in name.bytes() {
+        match b {
+            '"' => out->append("%22".bytes())
+            '\r' => out->append("%0D".bytes())
+            '\n' => out->append("%0A".bytes())
+            _ => out->push(b)
+        }
+    }
+}
+
+fn flush(out: mut List<net::BodyPart>, bytes: mut List<u8>) {
+    if bytes.len() > 0 {
+        var part: List<u8> = List<u8>.new()
+        part->append(bytes[0..])
+        bytes->clear()
+        out->push(net::BodyPart.Bytes{ bytes: own part })
+    }
+}
+
+// `multipart/form-data`. Files on the disk stay there until they are sent. The type of the body is
+// `multipart/form-data; boundary=${boundary}`.
+pub fn multipart(entries: own List<Entry>, boundary: String) List<net::BodyPart> {
+    var out = List<net::BodyPart>.new()
+    var text = List<u8>.new()
+    for let entry = entries->pop_first() {
+        text->append("--${boundary}\r\nContent-Disposition: form-data; name=\"".bytes())
+        append_escaped(mut text, with_crlf(entry.name))
+        text->push('"')
+        match entry.value {
+            Value.Text => {
+                text->append("\r\n\r\n".bytes())
+                text->append(with_crlf(entry.value.text).bytes())
+            }
+            Value.File => {
+                text->append("; filename=\"".bytes())
+                append_escaped(mut text, entry.value.name)
+                var kind: String = entry.value.kind.clone()
+                if kind.len() == 0 {
+                    kind = "application/octet-stream"
+                }
+                text->append("\"\r\nContent-Type: ${kind}\r\n\r\n".bytes())
+                flush(mut out, mut text)
+                out->push(own entry.value.body)
+            }
+        }
+        text->append("\r\n".bytes())
+    }
+    text->append("--${boundary}--\r\n".bytes())
+    flush(mut out, mut text)
+    return out
+}
+
+// `application/x-www-form-urlencoded` of a form: files are their names.
+pub fn url_encoded(entries: []Entry) String {
+    var params: url::SearchParams = url::SearchParams.new()
+    for entry in entries {
+        match entry.value {
+            Value.Text => params->append(with_crlf(entry.name), with_crlf(entry.value.text))
+            Value.File => params->append(with_crlf(entry.name), with_crlf(entry.value.name))
+        }
+    }
+    return params.serialize()
+}
+
+// `text/plain` of a form.
+pub fn plain(entries: []Entry) String {
+    var out = ""
+    for entry in entries {
+        out->append(with_crlf(entry.name))
+        out->push('=')
+        match entry.value {
+            Value.Text => out->append(with_crlf(entry.value.text))
+            Value.File => out->append(with_crlf(entry.value.name))
+        }
+        out->append("\r\n")
+    }
+    return out
+}
+
+// A `Content-Disposition` header.
+pub struct Disposition {
+    // `attachment`, `inline`; in small letters.
+    pub kind: String,
+    // The best file name it gives, decoded: `filename*`, else `filename`. Null for none.
+    pub filename: ?String,
+}
+
+pub fn Disposition.parse(value: String) Disposition {
+    var out = Disposition{ kind: "", filename: null }
+    var given: ?String = null
+    var extended: ?String = null
+    var i: usize = 0
+    var start: usize = 0
+    for i < value.len() && value[i] != ';' {
+        i += 1
+    }
+    let first: String = value[start..<i].trim()
+    // Some servers forget the type: `filename=a.txt`.
+    if first.contains("=") {
+        i = 0
+    } else {
+        out.kind = ascii::lower(first)
+        i += 1
+    }
+    for i < value.len() {
+        for i < value.len() && (value[i] == ';' || value[i] == ' ' || value[i] == '\t') {
+            i += 1
+        }
+        start = i
+        for i < value.len() && value[i] != '=' && value[i] != ';' {
+            i += 1
+        }
+        let name: String = ascii::lower(value[start..<i].trim())
+        if i >= value.len() || value[i] == ';' {
+            continue
+        }
+        i += 1
+        for i < value.len() && (value[i] == ' ' || value[i] == '\t') {
+            i += 1
+        }
+        var text = ""
+        if i < value.len() && value[i] == '"' {
+            i += 1
+            for i < value.len() && value[i] != '"' {
+                if value[i] == '\\' && i + 1 < value.len() {
+                    i += 1
+                }
+                text->push(value[i])
+                i += 1
+            }
+            for i < value.len() && value[i] != ';' {
+                i += 1
+            }
+        } else {
+            start = i
+            for i < value.len() && value[i] != ';' {
+                i += 1
+            }
+            text = value[start..<i].trim().clone()
+        }
+        match name {
+            "filename" => {
+                if given == null {
+                    given = own text
+                }
+            }
+            "filename*" => {
+                if extended == null {
+                    extended = extended_value(text)
+                }
+            }
+            _ => {}
+        }
+    }
+    if extended != null {
+        out.filename = extended.clone()
+    } else if given != null {
+        out.filename = legacy_name(given)
+    }
+    return out
+}
+
+// `UTF-8'en'%E2%82%AC.txt` (RFC 8187).
+fn extended_value(text: String) ?String {
+    let first: ?std::Cut = text.cut("'")
+    if first == null {
+        return null
+    }
+    let second: ?std::Cut = first.after.cut("'")
+    if second == null {
+        return null
+    }
+    let decoded: String = url::decode(second.after)
+    match ascii::lower(first.before) {
+        "utf-8" => {
+            if !utf8::is_valid(decoded.bytes()) {
+                return null
+            }
+            return decoded.clone()
+        }
+        "iso-8859-1" => return from_latin1(decoded)
+        _ => return null
+    }
+}
+
+fn from_latin1(text: String) String {
+    var out = ""
+    for b in text.bytes() {
+        if b < 0x80 {
+            out->push(b)
+        } else {
+            out->push(0xC0 | (b >> 6))
+            out->push(0x80 | (b & 0x3F))
+        }
+    }
+    return out
+}
+
+// What servers wrote before RFC 8187: UTF-8 as it is, percent codes, Latin-1.
+fn legacy_name(text: String) String {
+    var is_ascii: bool = true
+    for b in text.bytes() {
+        is_ascii = is_ascii && b < 0x80
+    }
+    if !is_ascii {
+        if utf8::is_valid(text.bytes()) {
+            return text.clone()
+        }
+        return from_latin1(text)
+    }
+    let decoded: String = url::decode(text)
+    if utf8::is_valid(decoded.bytes()) {
+        return decoded.clone()
+    }
+    return text.clone()
+}
+
+// Whether an answer is a download even in a page's own frame.
+pub fn is_attachment(answer: headers::Headers) bool {
+    let value: ?String = answer.first("content-disposition")
+    if value == null {
+        return false
+    }
+    let kind: String = Disposition.parse(value).kind
+    return kind.len() > 0 && kind != "inline"
+}
+
+fn is_only_underscores(name: String) bool {
+    for b in name.bytes() {
+        if b != '_' {
+            return false
+        }
+    }
+    return true
+}
+
+// Marks that show nothing and turn a name around: each becomes `_`.
+fn without_marks(name: String) String {
+    var out: String = name.clone()
+    for mark in [
+        "\u{AD}",
+        "\u{200B}",
+        "\u{200C}",
+        "\u{200D}",
+        "\u{200E}",
+        "\u{200F}",
+        "\u{202A}",
+        "\u{202B}",
+        "\u{202C}",
+        "\u{202D}",
+        "\u{202E}",
+        "\u{2060}",
+        "\u{FEFF}",
+    ] {
+        if out.contains(mark) {
+            out = out.replace_all(mark, "_")
+        }
+    }
+    return out
+}
+
+fn trimmed_dots(name: String) String in name {
+    var from: usize = 0
+    var to: usize = name.len()
+    for from < to && name[from] == '.' {
+        from += 1
+    }
+    for to > from && name[to - 1] == '.' {
+        to -= 1
+    }
+    return name[from..<to]
+}
+
+// The name that a download gets: from the header, from `<a download>`, from the address, else
+// `download`; without what a file system refuses. One from the address gets the extension of its
+// type when it has none.
+pub fn download_name(
+    disposition: ?String,
+    suggested: String,
+    address: url::Url,
+    kind: String,
+) String {
+    var name = ""
+    if disposition != null {
+        name = (Disposition.parse(disposition).filename ?? "").trim_start().clone()
+    }
+    if name.len() == 0 {
+        name = suggested.clone()
+    }
+    let is_of_address: bool
+    if name.len() == 0 && !address.has_opaque_path() {
+        is_of_address = true
+        let path: String = address.pathname()
+        let slash: ?usize = path.last_index_of("/")
+        if slash != null {
+            name = url::decode(path[(slash + 1)..])
+            if !utf8::is_valid(name.bytes()) {
+                name = path[(slash + 1)..].clone()
+            }
+        }
+    } else {
+        is_of_address = false
+    }
+    // Neither end may be a dot; a blank or a tilde there becomes `_`.
+    let core: String = without_marks(trimmed_dots(name))
+    var clean = ""
+    for i, b in core.bytes() {
+        let is_end: bool = i == 0 || i == core.len() - 1
+        match b {
+            '/', '\\', ':', '*', '?', '"', '<', '>', '|' => clean->push('_')
+            ' ', '~' => {
+                if is_end {
+                    clean->push('_')
+                } else {
+                    clean->push(b)
+                }
+            }
+            '\t' => clean->push(' ')
+            _ => {
+                if b >= 0x20 && b != 0x7F {
+                    clean->push(b)
+                } else {
+                    clean->push('_')
+                }
+            }
+        }
+    }
+    if is_only_underscores(core) {
+        clean = "download"
+    }
+    if is_of_address && !clean.contains(".") {
+        let known: ?mime::MimeType = mime::MimeType.parse(kind)
+        if known != null {
+            let extension: String = mime::extension_of(known.essence)
+            if extension.len() > 0 {
+                clean->append(".${extension}")
+            }
+        }
+    }
+    return clean
+}

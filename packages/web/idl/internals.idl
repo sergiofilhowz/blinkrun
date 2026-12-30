@@ -1,0 +1,9 @@
+// What lib/*.js may ask of the page: the `internals` of each file. Never on the window. Other parts add `partial namespace Internals`
+// in a file of their own (idl/internals_data.idl…), with the behaviour in `internals_name`.
+namespace Internals {
+  any classOf(any object);
+  undefined reportException(any reason);
+  // `adoptedStyleSheets`, lib/sheets.js.
+  undefined checkSheet(Node root, any sheet);
+  undefined adoptSheets(Node root, any sheets);
+};

@@ -1,0 +1,365 @@
+import css
+import dom
+import dom::names
+import jsvm
+import layout
+
+// What controls do with keys before the page does: buttons, links, radio buttons, ranges, numbers.
+// Selects are in selects_input.kova, dates in forms_segments.kova.
+
+// Whether Enter and Space press it.
+fn (p: Page).is_pressed_by_keys(node: u32) bool {
+    if p.dom.is_html(node, TAG_BUTTON) {
+        return !p.is_off(node)
+    }
+    if p.is_input(node) {
+        let kind: InputKind = p.input_kind(node)
+        return (
+            !p.is_off(node)
+            && (
+                kind.is_button()
+                || kind == InputKind.File
+                || kind == InputKind.Color
+                || kind == InputKind.Image
+            )
+        )
+    }
+    return p.dom.is_html(node, TAG_SUMMARY) && p.is_main_summary(node)
+}
+
+// The nearest one around a key: a `summary` around what has the focus counts too.
+fn (p: Page).pressed_by(node: u32) u32 {
+    if p.dom.is_element(node) && p.is_pressed_by_keys(node) {
+        // Also when its own label can be edited.
+        return node
+    }
+    if p.takes_text(node) || p.is_select(node) {
+        return 0
+    }
+    var at: u32 = node
+    for at != 0 {
+        if p.dom.is_element(at) && p.is_pressed_by_keys(at) {
+            return at
+        }
+        at = p.event_parent(at)
+    }
+    return 0
+}
+
+fn (p: mut Page)->control_keydown(vm: mut jsvm::Vm, node: u32, k: KeyStroke) bool {
+    if p.is_select(node) {
+        return p->select_keydown(mut vm, node, k)
+    }
+    if p.is_input(node) {
+        match p.input_kind(node) {
+            InputKind.Radio => {
+                if p->move_among_radios(mut vm, node, k) {
+                    return true
+                }
+            }
+            InputKind.Range => return p->range_keydown(mut vm, node, k)
+            InputKind.Number => return p->number_keydown(mut vm, node, k)
+            InputKind.Search => {
+                if k.key == "Escape" && !p.is_fixed(node) && p.field_text(node) != "" {
+                    let length: u32 = dom::utf16_length(p.field_text(node))
+                    p->user_value(mut vm, node, "", length)
+                    p->post_search(node)
+                    return true
+                }
+                return false
+            }
+            InputKind.Date,
+            InputKind.Month,
+            InputKind.Week,
+            InputKind.Time,
+            InputKind.DateTimeLocal => return p->date_keydown(mut vm, node, k)
+            _ => {}
+        }
+    }
+    if k.key == " " {
+        let button: u32 = p.pressed_by(node)
+        if button != 0 {
+            p->press_alone(button)
+        } else if p.is_input(node) && p.input_kind(node).is_checkable() && !p.is_off(node) {
+            p->press_alone(node)
+        }
+        return false
+    }
+    if k.key == "Enter" && !k.repeat && p.is_link(node) && !p.is_editable(node) {
+        p->click_by_key(mut vm, node, k.modifiers)
+        return true
+    }
+    return false
+}
+
+fn (p: mut Page)->control_keypress(vm: mut jsvm::Vm, node: u32, k: KeyStroke) bool {
+    if p.is_select(node) {
+        return p->select_keypress(mut vm, node, k)
+    }
+    if p.is_input(node) && p.input_kind(node).is_checkable() {
+        if k.key == "Enter" {
+            p->submit_from(mut vm, node, k.modifiers)
+            return true
+        }
+        return k.text == " "
+    }
+    if (
+        p.is_input(node)
+        && (p.input_kind(node).is_temporal() || p.input_kind(node) == InputKind.Range)
+    ) {
+        if k.key == "Enter" {
+            p->submit_from(mut vm, node, k.modifiers)
+            return true
+        }
+        return p.input_kind(node).is_temporal() && p->date_keypress(mut vm, node, k)
+    }
+    let button: u32 = p.pressed_by(node)
+    if button == 0 {
+        return false
+    }
+    if k.key == "Enter" {
+        p->click_by_key(mut vm, button, k.modifiers)
+        return true
+    }
+    // The page would scroll.
+    return k.text == " "
+}
+
+fn (p: mut Page)->control_keyup(vm: mut jsvm::Vm, node: u32, k: KeyStroke) {
+    if k.key != " " {
+        return
+    }
+    let button: u32 = p.pressed_by(node)
+    let was_down: bool = p.has_state(node, css::STATE_ACTIVE)
+    p->set_active(0)
+    if !was_down {
+        return
+    }
+    if button != 0 {
+        p->click_by_key(mut vm, button, k.modifiers)
+        return
+    }
+    if !p.is_input(node) {
+        return
+    }
+    match p.input_kind(node) {
+        InputKind.Checkbox => p->click_by_key(mut vm, node, k.modifiers)
+        InputKind.Radio => {
+            if !p.is_checked(node) {
+                p->click_by_key(mut vm, node, k.modifiers)
+            }
+        }
+        _ => {}
+    }
+}
+
+// Enter in a field sends its form; what was typed changes first.
+fn (p: mut Page)->submit_from(vm: mut jsvm::Vm, node: u32, modifiers: u32) {
+    p->fire_edit_change(mut vm, node)
+    let form: u32 = p.form_of(node)
+    if form != 0 {
+        p->submit_implicitly(mut vm, form, modifiers, p.triggers_submission(node))
+    }
+}
+
+// Neither typed into nor stepped.
+pub fn (p: Page).is_fixed(node: u32) bool {
+    return p.is_off(node) || p.dom.has_attribute(node, names::READONLY)
+}
+
+// ---- radio buttons -------------------------------------------------------------------------------------------------------
+
+// Arrows go to the next button of the group that can have the focus, around its ends, and choose
+// it.
+fn (p: mut Page)->move_among_radios(vm: mut jsvm::Vm, node: u32, k: KeyStroke) bool {
+    if k.has(ANY_COMMAND_KEY) {
+        return false
+    }
+    let is_rtl: bool = p.is_rtl(node)
+    let ahead: bool
+    match k.key {
+        "ArrowDown" => ahead = true
+        "ArrowUp" => ahead = false
+        "ArrowRight" => ahead = !is_rtl
+        "ArrowLeft" => ahead = is_rtl
+        _ => return false
+    }
+    p->ensure_layout()
+    var group = List<u32>.new()
+    var here: usize = 0
+    for it in p.radio_group(node) {
+        if it == node {
+            here = group.len()
+            group->push(it)
+        } else if p.is_focusable(it) {
+            group->push(it)
+        }
+    }
+    if group.len() < 2 {
+        return false
+    }
+    let next: usize
+    if ahead {
+        next = (here + 1) % group.len()
+    } else {
+        next = (here + group.len() - 1) % group.len()
+    }
+    p->set_focus(mut vm, group[next], FocusAsk{ .. })
+    p->click_by_key(mut vm, group[next], k.modifiers)
+    return true
+}
+
+fn (p: Page).is_rtl(node: u32) bool {
+    let style: ?css::Style = p.style_or_none(node)
+    return style != null && style.direction == css::Direction.Rtl
+}
+
+// ---- ranges and numbers ------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->range_keydown(vm: mut jsvm::Vm, node: u32, k: KeyStroke) bool {
+    if p.is_off(node) {
+        return false
+    }
+    let range: StepRange = p.step_range(node, false)
+    let current: Decimal = parse_field_decimal(p.field_value(node))
+    let width: Decimal = range.maximum - range.minimum
+    var step: Decimal = range.step
+    if lower_ascii(p.dom.attribute(node, names::STEP) ?? "") == "any" {
+        step = width / Decimal.from_number(100.0)
+    }
+    var big: Decimal = width / Decimal.from_number(10.0)
+    if big.below(step) {
+        big = step
+    }
+    // Up leads to the end that is up there; left and right don't turn with the direction of one
+    // that stands. Checked with testdata/input/vslide1.jsonl.
+    p->ensure_layout()
+    let way: u8 = p.way_of_range(node)
+    let ups: bool
+    let rights: bool
+    if layout::is_vertical(way) {
+        ups = runs_back(way)
+        rights = !goes_upward(way)
+    } else {
+        ups = true
+        rights = !runs_back(way)
+    }
+    let next: Decimal
+    match k.key {
+        "ArrowUp", "ArrowDown" => {
+            if (k.key == "ArrowUp") == ups {
+                next = current + step
+            } else {
+                next = current - step
+            }
+        }
+        "ArrowRight", "ArrowLeft" => {
+            if (k.key == "ArrowRight") == rights {
+                next = current + step
+            } else {
+                next = current - step
+            }
+        }
+        "PageUp" => next = current + big
+        "PageDown" => next = current - big
+        "Home" => next = range.minimum
+        "End" => next = range.maximum
+        _ => return false
+    }
+    p->user_range(mut vm, node, range.clamp(next))
+    return true
+}
+
+// A range goes to a number by the hand of the user.
+fn (p: mut Page)->user_range(vm: mut jsvm::Vm, node: u32, n: Decimal) {
+    let text: String = p.from_decimal(node, InputKind.Range, n)
+    if text == p.field_value(node) {
+        return
+    }
+    p->put_value(node, text, CaretAfter.End)
+    p->touch(node).touched = true
+    p->fire_input_event(mut vm, node)
+    p->fire_change(mut vm, node)
+}
+
+fn (p: mut Page)->number_keydown(vm: mut jsvm::Vm, node: u32, k: KeyStroke) bool {
+    if p.is_fixed(node) {
+        return false
+    }
+    match k.key {
+        "ArrowUp" => p->spin(mut vm, node, 1.0)
+        "ArrowDown" => {
+            if k.has(MODIFIER_ALT) {
+                return false
+            }
+            p->spin(mut vm, node, -1.0)
+        }
+        _ => return false
+    }
+    return true
+}
+
+// One step up or down by a key.
+fn (p: mut Page)->spin(vm: mut jsvm::Vm, node: u32, count: f64) {
+    p->step_by_user(mut vm, node, count)
+    if p.is_in_page(node) {
+        p->fire_edit_change(mut vm, node)
+    }
+}
+
+// One step up or down, by a key or the little arrows of a number field.
+fn (p: mut Page)->step_by_user(vm: mut jsvm::Vm, node: u32, count: f64) {
+    let kind: InputKind = p.input_kind(node)
+    let range: StepRange = p.step_range(node, true)
+    if !range.has_step {
+        return
+    }
+    let before: String = p.field_value(node)
+    var current: Decimal = kind.to_decimal(before)
+    if !current.is_finite() {
+        // From nothing it goes to the first number.
+        let step: Decimal = range.step * Decimal.from_number(count)
+        current = DECIMAL_ZERO
+        if current.below(range.minimum - step) {
+            current = range.minimum - step
+        }
+        if current.above(range.maximum - step) {
+            current = range.maximum - step
+        }
+    }
+    let next: Decimal
+    if count > 0.0 && current.below(range.minimum) {
+        next = range.minimum
+    } else if count < 0.0 && current.above(range.maximum) {
+        next = range.maximum
+    } else {
+        let is_last: bool = count > 0.0 && !current.below(range.maximum)
+        if is_last || (count < 0.0 && !current.above(range.minimum)) {
+            return
+        }
+        let any: bool = lower_ascii(p.dom.attribute(node, names::STEP) ?? "") == "any"
+        let found: ?Decimal = range.stepped(current, false, count, any)
+        if found == null {
+            return
+        }
+        next = found
+        let shown: String = p.from_decimal(node, kind, next)
+        if !p->ask_before_input(mut vm, node, "insertText", shown, null, jsvm::NULL) {
+            return
+        }
+    }
+    let text: String = p.from_decimal(node, kind, next)
+    if text != before {
+        p->put_by_tool(mut vm, node, text)
+    }
+}
+
+// ---- search ----------------------------------------------------------------------------------------------------------------
+
+const STEP_SEARCH: u32 = 1002
+
+fn (p: mut Page)->post_search(node: u32) {
+    if p.listeners.count(p.input.names.search) > 0 {
+        p->post(STEP_SEARCH, node, 0, jsvm::UNDEFINED)
+    }
+}

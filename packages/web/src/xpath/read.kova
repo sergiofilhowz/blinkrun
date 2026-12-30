@@ -1,0 +1,696 @@
+import dom
+import std
+import std::ascii
+
+// XPath 1.0 expressions, read as Chromium reads them. `run.kova` evaluates them.
+
+pub enum XpathError implements std::Error {
+    Syntax,
+    // A prefix that nobody knows the namespace of.
+    Namespace,
+}
+
+// What a prefix stands for, null when nobody knows.
+pub struct Space {
+    pub prefix: String,
+    pub address: ?String,
+}
+
+pub enum Operator implements std::Equality {
+    Or,
+    And,
+    Equal,
+    Differ,
+    Less,
+    LessEqual,
+    Greater,
+    GreaterEqual,
+    Add,
+    Subtract,
+    Multiply,
+    Divide,
+    Modulo,
+    Union,
+}
+
+pub enum Axis implements std::Equality {
+    Ancestor,
+    AncestorOrSelf,
+    Attribute,
+    Child,
+    Descendant,
+    DescendantOrSelf,
+    Following,
+    FollowingSibling,
+    Namespace,
+    Parent,
+    Preceding,
+    PrecedingSibling,
+    Itself,
+}
+
+pub enum NodeTest implements std::Equality {
+    Any,  // node()
+    Text,
+    Comment,
+    // `target` 0 for any.
+    Instruction {
+        target: dom::Atom,
+    },
+    AnyName,  // *
+    // `prefix:*`
+    AnyOf {
+        space: dom::Atom,
+    },
+    // `space` is 0 without a prefix.
+    Name {
+        name: dom::Atom,
+        lower: dom::Atom,
+        space: dom::Atom,
+    },
+}
+
+pub struct Step {
+    pub axis: Axis,
+    pub node_test: NodeTest,
+    pub predicates: List<Expression>,
+}
+
+pub enum Expression {
+    Number {
+        value: f64,
+    },
+    Text {
+        text: String,
+    },
+    Binary {
+        operator: Operator,
+        left: indirect Expression,
+        right: indirect Expression,
+    },
+    Negative {
+        of: indirect Expression,
+    },
+    Call {
+        name: String,
+        arguments: List<Expression>,
+    },
+    // From the root when `absolute`, else from the context node.
+    Path {
+        absolute: bool,
+        steps: List<Step>,
+    },
+    // `(…)[1]/a`
+    Filter {
+        base: indirect Expression,
+        predicates: List<Expression>,
+        steps: List<Step>,
+    },
+}
+
+pub struct Path {
+    pub expression: Expression,
+}
+
+// How deep brackets may stand within brackets: the reader calls itself for each.
+const DEEPEST: u32 = 500
+
+enum Lexeme implements std::Equality {
+    End,
+    Number,
+    Text,
+    Name,
+    Sign,
+}
+
+struct Reader {
+    source: String,
+    at: usize,
+    kind: Lexeme,
+    text: String,
+    // Whether what came before makes a name an operator.
+    after_operand: bool,
+    depth: u32 = 0,
+    spaces: List<Space>,
+}
+
+fn is_name_start(b: u8) bool {
+    return (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95 || b >= 0x80
+}
+
+fn is_name_part(b: u8) bool {
+    return is_name_start(b) || (b >= 48 && b <= 57) || b == 45 || b == 46
+}
+
+// Whether what was read last can stand on the left of an operator.
+fn (r: Reader).ends_operand() bool {
+    match r.kind {
+        Lexeme.Number, Lexeme.Text => return true
+        Lexeme.Name => return !r.after_operand
+        Lexeme.Sign => {
+            return (
+                r.text == ")"
+                || r.text == "]"
+                || r.text == "."
+                || r.text == ".."
+                || (r.text == "*" && !r.after_operand)
+            )
+        }
+        Lexeme.End => return false
+    }
+}
+
+fn (r: mut Reader)->advance() !XpathError {
+    let bytes: []u8 = r.source.bytes()
+    r.after_operand = r.ends_operand()
+    for r.at < bytes.len() && (bytes[r.at] == 32 || (bytes[r.at] >= 9 && bytes[r.at] <= 13)) {
+        r.at += 1
+    }
+    if r.at >= bytes.len() {
+        r.kind = Lexeme.End
+        r.text = ""
+        return
+    }
+    let from: usize = r.at
+    let b: u8 = bytes[from]
+    let next: u8 = bytes_at(bytes, from + 1)
+    if b == 34 || b == 39 {
+        let end: ?usize = r.source[(from + 1)..].index_of(r.source[from..<(from + 1)])
+        if end == null {
+            return XpathError.Syntax
+        }
+        r.kind = Lexeme.Text
+        r.text = r.source[(from + 1)..<(from + 1 + end)].clone()
+        r.at = from + end + 2
+        return
+    }
+    if is_digit(b) || (b == 46 && is_digit(next)) {
+        for r.at < bytes.len() && is_digit(bytes[r.at]) {
+            r.at += 1
+        }
+        if bytes_at(bytes, r.at) == 46 {
+            r.at += 1
+            for r.at < bytes.len() && is_digit(bytes[r.at]) {
+                r.at += 1
+            }
+        }
+        r.kind = Lexeme.Number
+        r.text = r.source[from..<r.at].clone()
+        return
+    }
+    if is_name_start(b) {
+        for r.at < bytes.len() && is_name_part(bytes[r.at]) {
+            r.at += 1
+        }
+        // `prefix:name` and `prefix:*`, but not `axis::`.
+        if bytes_at(bytes, r.at) == 58 && bytes_at(bytes, r.at + 1) != 58 {
+            r.at += 1
+            if bytes_at(bytes, r.at) == 42 {
+                r.at += 1
+            }
+            for r.at < bytes.len() && is_name_part(bytes[r.at]) {
+                r.at += 1
+            }
+        }
+        r.kind = Lexeme.Name
+        r.text = r.source[from..<r.at].clone()
+        return
+    }
+    r.kind = Lexeme.Sign
+    let length: usize
+    if (
+        (b == 47 && next == 47)
+        || (b == 46 && next == 46)
+        || (b == 58 && next == 58)
+        || (next == 61 && (b == 33 || b == 60 || b == 62))
+    ) {
+        length = 2
+    } else {
+        length = 1
+    }
+    r.at += length
+    r.text = r.source[from..<r.at].clone()
+}
+
+fn is_digit(b: u8) bool {
+    return b >= 48 && b <= 57
+}
+
+fn bytes_at(bytes: []u8, at: usize) u8 {
+    if at < bytes.len() {
+        return bytes[at]
+    }
+    return 0
+}
+
+fn (r: Reader).is_sign(text: String) bool {
+    return r.kind == Lexeme.Sign && r.text == text
+}
+
+fn (r: mut Reader)->expect_sign(text: String) !XpathError {
+    if !r.is_sign(text) {
+        return XpathError.Syntax
+    }
+    try r->advance()
+}
+
+// How strongly an operator binds, 0 for none.
+fn (r: Reader).operator_here() ?Operator {
+    if r.kind == Lexeme.Name && r.after_operand {
+        match r.text {
+            "or" => return Operator.Or
+            "and" => return Operator.And
+            "div" => return Operator.Divide
+            "mod" => return Operator.Modulo
+            _ => return null
+        }
+    }
+    if r.kind != Lexeme.Sign {
+        return null
+    }
+    match r.text {
+        "=" => return Operator.Equal
+        "!=" => return Operator.Differ
+        "<" => return Operator.Less
+        "<=" => return Operator.LessEqual
+        ">" => return Operator.Greater
+        ">=" => return Operator.GreaterEqual
+        "+" => return Operator.Add
+        "-" => return Operator.Subtract
+        "*" => return Operator.Multiply
+        "|" => return Operator.Union
+        _ => return null
+    }
+}
+
+fn (o: Operator).strength() u32 {
+    match o {
+        Operator.Or => return 1
+        Operator.And => return 2
+        Operator.Equal, Operator.Differ => return 3
+        Operator.Less, Operator.LessEqual, Operator.Greater, Operator.GreaterEqual => return 4
+        Operator.Add, Operator.Subtract => return 5
+        Operator.Multiply, Operator.Divide, Operator.Modulo => return 6
+        Operator.Union => return 8
+    }
+}
+
+fn (r: mut Reader)->read_expression(least: u32, atoms: mut dom::Atoms) Expression!XpathError {
+    r.depth += 1
+    if r.depth > DEEPEST {
+        return XpathError.Syntax
+    }
+    var left: Expression = try r->read_operand(mut atoms)
+    for {
+        let operator: ?Operator = r.operator_here()
+        if operator == null || operator.strength() < least {
+            r.depth -= 1
+            return left
+        }
+        try r->advance()
+        let right: Expression = try r->read_expression(operator.strength() + 1, mut atoms)
+        left = Expression.Binary{ operator: operator, left: own left, right: own right }
+    }
+}
+
+fn (r: mut Reader)->read_operand(atoms: mut dom::Atoms) Expression!XpathError {
+    if r.is_sign("-") {
+        try r->advance()
+        return Expression.Negative{ of: try r->read_expression(7, mut atoms) }
+    }
+    var base: ?Expression = null
+    match r.kind {
+        Lexeme.Number => {
+            // Kova wants digits on both sides of the point.
+            let value: ?f64 = f64.parse("0${r.text.trim_suffix(".")}")
+            base = Expression.Number{ value: value ?? f64.NAN }
+            try r->advance()
+        }
+        Lexeme.Text => {
+            base = Expression.Text{ text: r.text.clone() }
+            try r->advance()
+        }
+        Lexeme.Sign => {
+            if r.is_sign("(") {
+                try r->advance()
+                base = try r->read_expression(1, mut atoms)
+                try r->expect_sign(")")
+            } else if r.is_sign("$") {
+                // Nobody can give a variable a value: Chromium takes it for an empty text.
+                try r->advance()
+                if r.kind != Lexeme.Name {
+                    return XpathError.Syntax
+                }
+                base = Expression.Text{ text: "" }
+                try r->advance()
+            }
+        }
+        Lexeme.Name => {
+            if r.is_call() {
+                let name: String = r.text.clone()
+                try r->advance()
+                try r->advance()
+                var arguments = List<Expression>.new()
+                for !r.is_sign(")") {
+                    arguments->push(try r->read_expression(1, mut atoms))
+                    if !r.is_sign(")") {
+                        try r->expect_sign(",")
+                    }
+                }
+                try r->advance()
+                if !knows_function(name, arguments.len()) {
+                    return XpathError.Syntax
+                }
+                base = Expression.Call{ name: own name, arguments: own arguments }
+            }
+        }
+        Lexeme.End => return XpathError.Syntax
+    }
+    if base == null {
+        return try r->read_path(mut atoms)
+    }
+    var predicates = List<Expression>.new()
+    for r.is_sign("[") {
+        try r->advance()
+        predicates->push(try r->read_expression(1, mut atoms))
+        try r->expect_sign("]")
+    }
+    var steps = List<Step>.new()
+    if r.is_sign("/") || r.is_sign("//") {
+        try r->read_steps(mut steps, mut atoms)
+    }
+    if predicates.len() == 0 && steps.len() == 0 {
+        return base
+    }
+    return Expression.Filter{ base: own base, predicates: own predicates, steps: own steps }
+}
+
+// A name with `(` after it, unless it is a node test.
+fn (r: Reader).is_call() bool {
+    let bytes: []u8 = r.source.bytes()
+    var at: usize = r.at
+    for at < bytes.len() && bytes[at] <= 32 {
+        at += 1
+    }
+    if bytes_at(bytes, at) != 40 {
+        return false
+    }
+    match r.text {
+        "node", "text", "comment", "processing-instruction" => return false
+        _ => return true
+    }
+}
+
+fn knows_function(name: String, count: usize) bool {
+    match name {
+        "last", "position", "true", "false" => return count == 0
+        "count", "id", "boolean", "not", "sum", "floor", "ceiling", "round", "lang" => {
+            return count == 1
+        }
+        "local-name",
+        "name",
+        "namespace-uri",
+        "string",
+        "string-length",
+        "normalize-space",
+        "number" => return count <= 1
+        "starts-with", "contains", "substring-before", "substring-after" => return count == 2
+        "substring" => return count == 2 || count == 3
+        "translate" => return count == 3
+        "concat" => return count >= 2
+        _ => return false
+    }
+}
+
+fn everything() Step {
+    return Step{
+        axis: Axis.DescendantOrSelf,
+        node_test: NodeTest.Any,
+        predicates: List<Expression>.new(),
+    }
+}
+
+fn (r: mut Reader)->read_path(atoms: mut dom::Atoms) Expression!XpathError {
+    var steps = List<Step>.new()
+    if r.is_sign("//") {
+        try r->read_steps(mut steps, mut atoms)
+        return Expression.Path{ absolute: true, steps: own steps }
+    }
+    if r.is_sign("/") {
+        try r->advance()
+        if r.starts_step() {
+            steps->push(try r->read_step(mut atoms))
+            try r->read_steps(mut steps, mut atoms)
+        }
+        return Expression.Path{ absolute: true, steps: own steps }
+    }
+    steps->push(try r->read_step(mut atoms))
+    try r->read_steps(mut steps, mut atoms)
+    return Expression.Path{ absolute: false, steps: own steps }
+}
+
+fn (r: Reader).starts_step() bool {
+    if r.kind == Lexeme.Name {
+        return true
+    }
+    return r.is_sign("*") || r.is_sign("@") || r.is_sign(".") || r.is_sign("..")
+}
+
+// `/a//b…`
+fn (r: mut Reader)->read_steps(steps: mut List<Step>, atoms: mut dom::Atoms) !XpathError {
+    for r.is_sign("/") || r.is_sign("//") {
+        let deep: bool = r.is_sign("//")
+        try r->advance()
+        var step: Step = try r->read_step(mut atoms)
+        if deep {
+            if step.axis == Axis.Child && !counts_places(step.predicates) {
+                step.axis = Axis.Descendant
+            } else {
+                steps->push(everything())
+            }
+        }
+        steps->push(own step)
+    }
+}
+
+// Whether a predicate asks which one of its siblings a node is: then `//a[1]` isn't
+// `descendant::a[1]`.
+fn counts_places(predicates: []Expression) bool {
+    for predicate in predicates {
+        if predicate.gives_number() || predicate.asks_place() {
+            return true
+        }
+    }
+    return false
+}
+
+fn (e: Expression).gives_number() bool {
+    match e {
+        Expression.Number, Expression.Negative => return true
+        Expression.Binary => {
+            match e.operator {
+                Operator.Add,
+                Operator.Subtract,
+                Operator.Multiply,
+                Operator.Divide,
+                Operator.Modulo => return true
+                _ => return false
+            }
+        }
+        Expression.Call => {
+            match e.name {
+                "last",
+                "position",
+                "count",
+                "sum",
+                "floor",
+                "ceiling",
+                "round",
+                "number",
+                "string-length" => return true
+                _ => return false
+            }
+        }
+        _ => return false
+    }
+}
+
+fn (e: Expression).asks_place() bool {
+    match e {
+        Expression.Binary => return e.left.asks_place() || e.right.asks_place()
+        Expression.Negative => return e.of.asks_place()
+        Expression.Call => {
+            if e.name == "last" || e.name == "position" {
+                return true
+            }
+            for argument in e.arguments {
+                if argument.asks_place() {
+                    return true
+                }
+            }
+            return false
+        }
+        Expression.Filter => return e.base.asks_place()
+        _ => return false
+    }
+}
+
+fn axis_named(name: String) ?Axis {
+    match name {
+        "ancestor" => return Axis.Ancestor
+        "ancestor-or-self" => return Axis.AncestorOrSelf
+        "attribute" => return Axis.Attribute
+        "child" => return Axis.Child
+        "descendant" => return Axis.Descendant
+        "descendant-or-self" => return Axis.DescendantOrSelf
+        "following" => return Axis.Following
+        "following-sibling" => return Axis.FollowingSibling
+        "namespace" => return Axis.Namespace
+        "parent" => return Axis.Parent
+        "preceding" => return Axis.Preceding
+        "preceding-sibling" => return Axis.PrecedingSibling
+        "self" => return Axis.Itself
+        _ => return null
+    }
+}
+
+fn (r: mut Reader)->read_step(atoms: mut dom::Atoms) Step!XpathError {
+    if r.is_sign(".") || r.is_sign("..") {
+        let axis: Axis
+        if r.is_sign(".") {
+            axis = Axis.Itself
+        } else {
+            axis = Axis.Parent
+        }
+        try r->advance()
+        return Step{ axis: axis, node_test: NodeTest.Any, predicates: List<Expression>.new() }
+    }
+    let axis: Axis
+    if r.is_sign("@") {
+        axis = Axis.Attribute
+        try r->advance()
+    } else if r.kind == Lexeme.Name && r.source[r.at..].trim_start().starts_with("::") {
+        let named: ?Axis = axis_named(r.text)
+        if named == null {
+            return XpathError.Syntax
+        }
+        axis = named
+        try r->advance()
+        try r->advance()
+    } else {
+        axis = Axis.Child
+    }
+    let node_test: NodeTest = try r->read_node_test(mut atoms)
+    var predicates = List<Expression>.new()
+    for r.is_sign("[") {
+        try r->advance()
+        predicates->push(try r->read_expression(1, mut atoms))
+        try r->expect_sign("]")
+    }
+    return Step{ axis: axis, node_test: node_test, predicates: own predicates }
+}
+
+fn (r: mut Reader)->read_node_test(atoms: mut dom::Atoms) NodeTest!XpathError {
+    if r.is_sign("*") {
+        try r->advance()
+        return NodeTest.AnyName
+    }
+    if r.kind != Lexeme.Name {
+        return XpathError.Syntax
+    }
+    let name: String = r.text.clone()
+    if r.source[r.at..].trim_start().starts_with("(") {
+        try r->advance()
+        try r->advance()
+        let target: dom::Atom
+        if name == "processing-instruction" && r.kind == Lexeme.Text {
+            target = atoms->intern(r.text)
+            try r->advance()
+        } else {
+            target = 0
+        }
+        try r->expect_sign(")")
+        match name {
+            "node" => return NodeTest.Any
+            "text" => return NodeTest.Text
+            "comment" => return NodeTest.Comment
+            "processing-instruction" => return NodeTest.Instruction{ target: target }
+            _ => return XpathError.Syntax
+        }
+    }
+    try r->advance()
+    let colon: ?usize = name.index_of(":")
+    let space: dom::Atom
+    let local: String
+    if colon == null {
+        space = 0
+        local = name.clone()
+    } else {
+        space = atoms->intern(try r.space_of(name[..<colon]))
+        local = name[(colon + 1)..].clone()
+        if local == "*" {
+            return NodeTest.AnyOf{ space: space }
+        }
+        if local == "" {
+            return XpathError.Syntax
+        }
+    }
+    return NodeTest.Name{
+        name: atoms->intern(local),
+        lower: atoms->intern(ascii::lower(local)),
+        space: space,
+    }
+}
+
+fn (r: Reader).space_of(prefix: String) String!XpathError in r {
+    for it in r.spaces {
+        if it.prefix == prefix {
+            if it.address == null {
+                return XpathError.Namespace
+            }
+            return it.address
+        }
+    }
+    return XpathError.Namespace
+}
+
+fn Reader.new(source: String, spaces: []Space) Reader {
+    return Reader{
+        source: source.clone(),
+        at: 0,
+        kind: Lexeme.Sign,
+        text: "",
+        after_operand: false,
+        spaces: spaces.clone(),
+        ..
+    }
+}
+
+// The prefixes in an expression, each time one is written: whoever reads it says first what they
+// stand for.
+pub fn prefixes(source: String) List<String> {
+    var out = List<String>.new()
+    var r: Reader = Reader.new(source, [])
+    for {
+        let went: !XpathError = r->advance()
+        if went.error != null || r.kind == Lexeme.End {
+            return out
+        }
+        if r.kind == Lexeme.Name {
+            let colon: ?usize = r.text.index_of(":")
+            if colon != null {
+                out->push(r.text[..<colon].clone())
+            }
+        }
+    }
+}
+
+pub fn Path.parse(source: String, atoms: mut dom::Atoms, spaces: []Space) Path!XpathError {
+    var r: Reader = Reader.new(source, spaces)
+    try r->advance()
+    let read: Expression = try r->read_expression(1, mut atoms)
+    if r.kind != Lexeme.End {
+        return XpathError.Syntax
+    }
+    return Path{ expression: own read }
+}

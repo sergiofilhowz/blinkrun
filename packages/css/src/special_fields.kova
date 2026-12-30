@@ -1,0 +1,1582 @@
+// The fields of `Style` that no table can describe: several fields for one value, or one field for
+// several values.
+
+fn (t: StyleTables).pixels_of(v: Value) f32 {
+    return narrow(v.amount()) * t.zoom
+}
+
+// The address of a `url()`, in `texts`; 0 for anything else.
+fn (t: StyleTables).address(v: Value) u32 {
+    match v {
+        Value.Url => return t.addresses[usize(v.id)].full
+        _ => return 0
+    }
+}
+
+// The character that `text-emphasis-style` puts over each one of a text, in `texts`.
+fn (t: mut StyleTables)->emphasis_of(v: Value, vertical: bool) u32 {
+    var open = false
+    var shape: u16 = 0
+    for item in t.items_of(v) {
+        match item {
+            Value.Text => return item.id
+            _ => {
+                match item.keyword() {
+                    KW_NONE => return 0
+                    KW_OPEN => open = true
+                    KW_FILLED => {}
+                    _ => shape = item.keyword()
+                }
+            }
+        }
+    }
+    if shape == 0 {
+        shape = either(vertical, KW_SESAME, KW_DOT)
+    }
+    let filled: String
+    let outlined: String
+    match shape {
+        KW_DOT => {
+            filled = "\u{2022}"
+            outlined = "\u{25E6}"
+        }
+        KW_DOUBLE_CIRCLE => {
+            filled = "\u{25C9}"
+            outlined = "\u{25CE}"
+        }
+        KW_TRIANGLE => {
+            filled = "\u{25B2}"
+            outlined = "\u{25B3}"
+        }
+        KW_SESAME => {
+            filled = "\u{FE45}"
+            outlined = "\u{FE46}"
+        }
+        _ => {
+            filled = "\u{25CF}"
+            outlined = "\u{25CB}"
+        }
+    }
+    if open {
+        return t->text(outlined)
+    }
+    return t->text(filled)
+}
+
+fn (s: mut Style)->set_special_field(t: mut StyleTables, property: u16, v: Value) {
+    match property {
+        P_ACCENT_COLOR => {
+            s.accent_color_auto = v.is_keyword(KW_AUTO)
+            s.accent_color = t->color_of(v, s.color)
+        }
+        P_CARET_COLOR => {
+            s.caret_color_auto = v.is_keyword(KW_AUTO)
+            if s.caret_color_auto {
+                s.caret_color = t->color_of(word(KW_CURRENTCOLOR), s.color)
+            } else {
+                s.caret_color = t->color_of(v, s.color)
+            }
+        }
+        P_ASPECT_RATIO => {
+            s.aspect_ratio = 0.0
+            s.aspect_ratio_auto = false
+            for item in t.items_of(v) {
+                match item {
+                    Value.Keyword => s.aspect_ratio_auto = true
+                    Value.List => s.aspect_ratio = ratio_of(t.values.of(item.id))
+                    Value.Number => s.aspect_ratio = ratio_of(t.values.of(v.list_id()))
+                    _ => {}
+                }
+            }
+            // `auto` alone is no ratio at all.
+            if s.aspect_ratio == 0.0 {
+                s.aspect_ratio_auto = false
+            }
+        }
+        P_TEXT_EMPHASIS_STYLE => s.text_emphasis = t->emphasis_of(v, s.writing_mode != 0)
+        P_TEXT_EMPHASIS_POSITION => {
+            s.text_emphasis_under = false
+            s.text_emphasis_left = false
+            for item in t.items_of(v) {
+                if item.is_keyword(KW_UNDER) {
+                    s.text_emphasis_under = true
+                } else if item.is_keyword(KW_LEFT) {
+                    s.text_emphasis_left = true
+                }
+            }
+        }
+        P_MARKER_START => s.marker_start = t.address(v)
+        P_MARKER_MID => s.marker_mid = t.address(v)
+        P_MARKER_END => s.marker_end = t.address(v)
+        P_FILTER => s.filter = t->filters_of(v, s.color)
+        P_BACKDROP_FILTER => s.backdrop_filter = t->filters_of(v, s.color)
+        P_BORDER_TOP_LEFT_RADIUS => {
+            s.border_top_left_radius = t->length_of(t.side(v, 0))
+            s.border_top_left_radius_y = t->length_of(t.side(v, 1))
+        }
+        P_BORDER_TOP_RIGHT_RADIUS => {
+            s.border_top_right_radius = t->length_of(t.side(v, 0))
+            s.border_top_right_radius_y = t->length_of(t.side(v, 1))
+        }
+        P_BORDER_BOTTOM_LEFT_RADIUS => {
+            s.border_bottom_left_radius = t->length_of(t.side(v, 0))
+            s.border_bottom_left_radius_y = t->length_of(t.side(v, 1))
+        }
+        P_BORDER_BOTTOM_RIGHT_RADIUS => {
+            s.border_bottom_right_radius = t->length_of(t.side(v, 0))
+            s.border_bottom_right_radius_y = t->length_of(t.side(v, 1))
+        }
+        P_BORDER_TOP_WIDTH => s.border_top_width = t.pixels_of(v)
+        P_BORDER_RIGHT_WIDTH => s.border_right_width = t.pixels_of(v)
+        P_BORDER_BOTTOM_WIDTH => s.border_bottom_width = t.pixels_of(v)
+        P_BORDER_LEFT_WIDTH => s.border_left_width = t.pixels_of(v)
+        P_OUTLINE_WIDTH => s.outline_width = t.pixels_of(v)
+        P_COLUMN_RULE_WIDTH => s.column_rule_width = t.pixels_of(v)
+        P_OUTLINE_COLOR => s.outline_color = t->color_of(v, s.color)
+        P_BOX_SHADOW => s.box_shadow = t->shadows_of(v, s.color)
+        P_TEXT_SHADOW => s.text_shadow = t->shadows_of(v, s.color)
+        P_CLEAR => {
+            match v.keyword() {
+                KW_LEFT => s.clear = Clear.Left
+                KW_RIGHT => s.clear = Clear.Right
+                KW_BOTH => s.clear = Clear.Both
+                KW_INLINE_START => s.clear = s.start_or_end(Clear.Left, Clear.Right)
+                KW_INLINE_END => s.clear = s.start_or_end(Clear.Right, Clear.Left)
+                _ => s.clear = Clear.None
+            }
+        }
+        P_FLOAT => {
+            match v.keyword() {
+                KW_LEFT => s.float = Float.Left
+                KW_RIGHT => s.float = Float.Right
+                KW_INLINE_START => s.float = s.float_at(false)
+                KW_INLINE_END => s.float = s.float_at(true)
+                _ => s.float = Float.None
+            }
+        }
+        P_CLIP => {
+            if v.is_keyword(KW_AUTO) {
+                s.clip = 0
+            } else {
+                let sides: List<Value> = t.items_of_call(v)
+                let rect = ClipRect{
+                    top: t->length_of(sides[0]),
+                    right: t->length_of(sides[1]),
+                    bottom: t->length_of(sides[2]),
+                    left: t->length_of(sides[3]),
+                }
+                s.clip = intern_in(mut t.clips, rect)
+            }
+        }
+        P_CLIP_PATH => s.clip_path = t->clip_path_of(v)
+        P_COLOR => {
+            s.color = t->color_of(v, s.color)
+            // `currentcolor` in the other fields follows by itself: fields are set after this one.
+        }
+        P_COLOR_SCHEME => {
+            s.color_scheme = 0
+            for item in t.items_of(v) {
+                match item.keyword() {
+                    KW_LIGHT => s.color_scheme |= 1
+                    KW_DARK => s.color_scheme |= 2
+                    KW_ONLY => s.color_scheme |= 4
+                    _ => {}
+                }
+            }
+        }
+        P_TRANSFORM_BOX => {
+            s.transform_box = box_area_of(v.keyword(), BoxArea.ViewBox)
+            s.transform_box_fill = v.is_keyword(KW_FILL_BOX)
+        }
+        P_COLUMN_COUNT => s.column_count = count_of(v.amount(), 65535)
+        P_ORPHANS => s.orphans = u16(count_of(v.amount(), 32767))
+        P_WIDOWS => s.widows = u16(count_of(v.amount(), 32767))
+        P_COLUMN_GAP => s.column_gap = t->length_of(v)
+        P_ROW_GAP => s.row_gap = t->length_of(v)
+        P_CONTAIN => {
+            s.contain = 0
+            for item in t.items_of(v) {
+                match item.keyword() {
+                    KW_SIZE => s.contain |= CONTAIN_SIZE
+                    KW_INLINE_SIZE => s.contain |= CONTAIN_INLINE_SIZE
+                    KW_LAYOUT => s.contain |= CONTAIN_LAYOUT
+                    KW_PAINT => s.contain |= CONTAIN_PAINT
+                    KW_STYLE => s.contain |= CONTAIN_STYLE
+                    KW_CONTENT => s.contain |= CONTAIN_LAYOUT | CONTAIN_PAINT | CONTAIN_STYLE
+                    KW_STRICT => {
+                        s.contain |= CONTAIN_SIZE | CONTAIN_LAYOUT | CONTAIN_PAINT | CONTAIN_STYLE
+                    }
+                    _ => {}
+                }
+            }
+        }
+        P_CONTAIN_INTRINSIC_WIDTH => s.contain_intrinsic_width = t.intrinsic_of(v)
+        P_CONTAIN_INTRINSIC_HEIGHT => s.contain_intrinsic_height = t.intrinsic_of(v)
+        P_CONTAINER_NAME => {
+            var names = Names{ items: List<u32>.new() }
+            if !v.is_keyword(KW_NONE) {
+                for item in t.items_of(v) {
+                    names.items->push(item.text_id())
+                }
+            }
+            s.container_name = intern_in(mut t.names, own names)
+        }
+        P_CONTAINER_TYPE => {
+            s.container_type = ContainerType.Normal
+            for item in t.items_of(v) {
+                match item.keyword() {
+                    KW_SIZE => s.container_type = ContainerType.Size
+                    KW_INLINE_SIZE => s.container_type = ContainerType.InlineSize
+                    _ => {}
+                }
+            }
+        }
+        P_CONTENT => s.content = t->content_of(v)
+        P_COUNTER_INCREMENT => s.counter_increment = t->counters_of(v)
+        P_COUNTER_RESET => s.counter_reset = t->counters_of(v)
+        P_COUNTER_SET => s.counter_set = t->counters_of(v)
+        P_CURSOR => {
+            for item in t.items_of(v) {
+                let image: Value = t.items_of(item)[0]
+                match image {
+                    Value.Url => t->file_at(image)
+                    _ => {}
+                }
+            }
+            s.cursor = t->text_of(v, KW_AUTO)
+        }
+        P_D => {
+            s.path = 0
+            let items: List<Value> = t.items_of_call(v)
+            if items.len() > 0 {
+                s.path = items[items.len() - 1].text_id()
+            }
+        }
+        P_DISPLAY => {
+            let id: u16 = v.keyword()
+            s.display = display_of(id)
+            s.list_item_flow_root = id == KW_FLOW_ROOT_LIST_ITEM
+            s.list_item_inline = id == KW_INLINE_LIST_ITEM || id == KW_INLINE_FLOW_ROOT_LIST_ITEM
+        }
+        P_DOMINANT_BASELINE => s.dominant_baseline = t->text_of(v, KW_AUTO)
+        P_FILL => s.fill = t->paint_of(v, s.color)
+        P_STROKE => s.stroke = t->paint_of(v, s.color)
+        P_FILL_OPACITY => s.fill_opacity = narrow(v.amount())
+        P_STROKE_OPACITY => s.stroke_opacity = narrow(v.amount())
+        P_STOP_OPACITY => s.stop_opacity = narrow(v.amount())
+        P_FLOOD_OPACITY => s.flood_opacity = narrow(v.amount())
+        P_OPACITY => s.opacity = narrow(v.amount())
+        P_FONT_FAMILY => s.font_family = t->families_of(v)
+        P_FONT_FEATURE_SETTINGS => s.font_feature_settings = t->text_of(v, KW_NORMAL)
+        P_FONT_VARIATION_SETTINGS => s.font_variation_settings = t->text_of(v, KW_NORMAL)
+        P_FONT_KERNING => {
+            s.font_variant &= ~1024
+            if v.is_keyword(KW_NONE) {
+                s.font_variant |= 1024
+            }
+        }
+        P_FONT_VARIANT_LIGATURES => {
+            s.font_variant &= ~2048
+            for item in t.items_of(v) {
+                if item.is_keyword(KW_NONE) || item.is_keyword(KW_NO_COMMON_LIGATURES) {
+                    s.font_variant |= 2048
+                }
+            }
+        }
+        P_FONT_VARIANT_CAPS => {
+            s.font_variant &= ~768
+            match v.keyword() {
+                KW_SMALL_CAPS => s.font_variant |= 256
+                KW_ALL_SMALL_CAPS => s.font_variant |= 512
+                _ => {}
+            }
+        }
+        P_FONT_VARIANT_NUMERIC => {
+            s.font_variant &= ~255
+            for item in t.items_of(v) {
+                match item.keyword() {
+                    KW_TABULAR_NUMS => s.font_variant |= 1
+                    KW_PROPORTIONAL_NUMS => s.font_variant |= 2
+                    KW_LINING_NUMS => s.font_variant |= 4
+                    KW_OLDSTYLE_NUMS => s.font_variant |= 8
+                    KW_SLASHED_ZERO => s.font_variant |= 16
+                    KW_ORDINAL => s.font_variant |= 32
+                    KW_DIAGONAL_FRACTIONS => s.font_variant |= 64
+                    KW_STACKED_FRACTIONS => s.font_variant |= 128
+                    _ => {}
+                }
+            }
+        }
+        P_FONT_OPTICAL_SIZING => s->set_synthesis(1, v)
+        P_FONT_SYNTHESIS_WEIGHT => s->set_synthesis(2, v)
+        P_FONT_SYNTHESIS_STYLE => s->set_synthesis(4, v)
+        P_FONT_SYNTHESIS_SMALL_CAPS => s->set_synthesis(8, v)
+        P_FONT_SIZE => s.font_size = narrow(font_shown(v.amount(), !s.font_absolute)) * t.zoom
+        P_FONT_STRETCH => s.font_stretch = narrow(v.amount())
+        P_FONT_WEIGHT => s.font_weight = narrow(v.amount())
+        P_FONT_STYLE => {
+            match t.side(v, 0).keyword() {
+                KW_ITALIC => s.font_style = FontStyle.Italic
+                KW_OBLIQUE => s.font_style = FontStyle.Oblique
+                _ => s.font_style = FontStyle.Normal
+            }
+        }
+        P_GRID_AUTO_COLUMNS => s.grid_auto_columns = t->tracks_of(v)
+        P_GRID_AUTO_ROWS => s.grid_auto_rows = t->tracks_of(v)
+        P_GRID_TEMPLATE_COLUMNS => s.grid_template_columns = t->tracks_of(v)
+        P_GRID_TEMPLATE_ROWS => s.grid_template_rows = t->tracks_of(v)
+        P_GRID_TEMPLATE_AREAS => s.grid_template_areas = t->areas_of(v)
+        P_GRID_AUTO_FLOW => {
+            s.grid_auto_flow_column = false
+            s.grid_auto_flow_dense = false
+            for item in t.items_of(v) {
+                match item.keyword() {
+                    KW_COLUMN => s.grid_auto_flow_column = true
+                    KW_DENSE => s.grid_auto_flow_dense = true
+                    _ => {}
+                }
+            }
+        }
+        P_GRID_COLUMN_START => s.grid_column_start = t.line_of(v)
+        P_GRID_COLUMN_END => s.grid_column_end = t.line_of(v)
+        P_GRID_ROW_START => s.grid_row_start = t.line_of(v)
+        P_GRID_ROW_END => s.grid_row_end = t.line_of(v)
+        P_JUSTIFY_ITEMS => {
+            s.justify_items = t.alignment_of(v)
+            s->note_unsafe(UNSAFE_JUSTIFY_ITEMS, t.is_unsafe(v))
+        }
+        P_LETTER_SPACING => s.letter_spacing = t->spacing_of(v, s.font_size)
+        P_WORD_SPACING => s.word_spacing = t->spacing_of(v, s.font_size)
+        P_LINE_HEIGHT => {
+            match v {
+                Value.Number => s.line_height = LineHeight.Number{ v: narrow(v.v) }
+                Value.Dimension => s.line_height = LineHeight.Px{ v: t.pixels_of(v) }
+                _ => s.line_height = LineHeight.Normal
+            }
+        }
+        P_LIST_STYLE_IMAGE => s.list_style_image = t->image_of(v, s.color)
+        P_LIST_STYLE_TYPE => {
+            match v {
+                Value.Text => {
+                    // With its quotes, which no name has.
+                    s.list_style_type = t->text(t.value_text(v))
+                }
+                _ => s.list_style_type = v.text_id()
+            }
+        }
+        P_MIX_BLEND_MODE => s.mix_blend_mode = blend_of(v.keyword())
+        P_OBJECT_POSITION => {
+            let place: [2]Length = t->place_of(v)
+            s.object_position_x = place[0]
+            s.object_position_y = place[1]
+        }
+        P_PERSPECTIVE_ORIGIN => {
+            let place: [2]Length = t->place_of(v)
+            s.perspective_origin_x = place[0]
+            s.perspective_origin_y = place[1]
+        }
+        P_TRANSFORM_ORIGIN => {
+            let place: [2]Length = t->place_of(v)
+            s.transform_origin_x = place[0]
+            s.transform_origin_y = place[1]
+            let items: List<Value> = t.items_of(v)
+            if items.len() > 2 {
+                s.transform_origin_z = t.pixels_of(items[2])
+            } else {
+                s.transform_origin_z = 0.0
+            }
+        }
+        P_PERSPECTIVE => {
+            if v.is_keyword(KW_NONE) {
+                s.perspective = -1.0
+            } else {
+                s.perspective = t.pixels_of(v)
+            }
+        }
+        P_OVERFLOW_CLIP_MARGIN => {
+            s.overflow_clip_margin = 0.0
+            s.overflow_clip_box = BoxArea.PaddingBox
+            for item in t.items_of(v) {
+                if item.keyword() == 0 {
+                    s.overflow_clip_margin = t.pixels_of(item)
+                } else {
+                    s.overflow_clip_box = box_area_of(item.keyword(), BoxArea.PaddingBox)
+                }
+            }
+        }
+        P_OVERFLOW_X => s.overflow_x = overflow_of(v.keyword())
+        P_OVERFLOW_Y => s.overflow_y = overflow_of(v.keyword())
+        P_PAINT_ORDER => {
+            let first: u16 = t.side(v, 0).keyword()
+            s.paint_order_stroke = first == KW_STROKE
+            if first == KW_MARKERS {
+                let items: List<Value> = t.items_of(v)
+                s.paint_order_stroke = items.len() > 1 && items[1].is_keyword(KW_STROKE)
+            }
+        }
+        P_POINTER_EVENTS => s.pointer_events = pointer_events_of(v.keyword())
+        P_QUOTES => {
+            if v.is_keyword(KW_AUTO) {
+                s.quotes = 0
+            } else {
+                var quotes = Quotes{ none: v.is_keyword(KW_NONE), pairs: List<u32>.new() }
+                if !quotes.none {
+                    for item in t.items_of(v) {
+                        quotes.pairs->push(item.text_id())
+                    }
+                }
+                s.quotes = intern_in(mut t.quotes, own quotes)
+            }
+        }
+        P_RESIZE => {
+            match v.keyword() {
+                KW_BOTH => s.resize = Resize.Both
+                KW_HORIZONTAL => s.resize = Resize.Horizontal
+                KW_VERTICAL => s.resize = Resize.Vertical
+                KW_BLOCK => s.resize = s.resize_along(true)
+                KW_INLINE => s.resize = s.resize_along(false)
+                _ => s.resize = Resize.None
+            }
+        }
+        P_TRANSFORM => s.transform = t->transform_of(v)
+        P_TRANSLATE => s.translate = t->translate_of(v)
+        P_ROTATE => s.rotate = t->rotate_of(v)
+        P_SCALE => s.scale = t->scale_of(v)
+        P_SCROLL_SNAP_ALIGN => s.scroll_snap_align = t->text_of(v, KW_NONE)
+        P_SCROLL_SNAP_TYPE => s.scroll_snap_type = t->text_of(v, KW_NONE)
+        P_SCROLLBAR_COLOR => {
+            s.scrollbar_color_auto = v.is_keyword(KW_AUTO)
+            s.scrollbar_thumb = t->color_of(t.side(v, 0), s.color)
+            s.scrollbar_track = t->color_of(t.side(v, 1), s.color)
+        }
+        P_SCROLLBAR_GUTTER => {
+            s.scrollbar_gutter_stable = t.side(v, 0).is_keyword(KW_STABLE)
+            s.scrollbar_gutter_both = t.side(v, 1).is_keyword(KW_BOTH_EDGES)
+        }
+        P_STROKE_DASHARRAY => {
+            var dashes = Dashes{ items: List<Length>.new() }
+            if !v.is_keyword(KW_NONE) {
+                for item in t.items_of(v) {
+                    match item {
+                        Value.Number => dashes.items->push(Length.Px{ v: narrow(item.v) * t.zoom })
+                        _ => dashes.items->push(t->length_of(item))
+                    }
+                }
+            }
+            s.stroke_dasharray = intern_in(mut t.dashes, own dashes)
+        }
+        P_TAB_SIZE => {
+            match v {
+                Value.Dimension => {
+                    s.tab_size = t.pixels_of(v)
+                    s.tab_size_px = true
+                }
+                _ => {
+                    s.tab_size = narrow(v.amount())
+                    s.tab_size_px = false
+                }
+            }
+        }
+        P_TEXT_ALIGN => s.text_align = text_align_of(v.keyword())
+        P_TEXT_ALIGN_LAST => {
+            s.text_align_last_auto = v.is_keyword(KW_AUTO)
+            s.text_align_last = text_align_of(v.keyword())
+        }
+        P_TEXT_DECORATION_LINE => s.text_decoration_line = t.decoration_bits(v)
+        P_TEXT_DECORATION_THICKNESS => s.text_decoration_thickness = t->length_of(v)
+        P_TEXT_TRANSFORM => {
+            s.text_transform = TextTransform.None
+            for item in t.items_of(v) {
+                match item.keyword() {
+                    KW_UPPERCASE => s.text_transform = TextTransform.Uppercase
+                    KW_LOWERCASE => s.text_transform = TextTransform.Lowercase
+                    KW_CAPITALIZE => s.text_transform = TextTransform.Capitalize
+                    _ => {}
+                }
+            }
+        }
+        P_TEXT_UNDERLINE_POSITION => {
+            s.text_underline_under = false
+            for item in t.items_of(v) {
+                if item.is_keyword(KW_UNDER) {
+                    s.text_underline_under = true
+                }
+            }
+        }
+        P_TEXT_WRAP_STYLE => {
+            match v.keyword() {
+                KW_BALANCE => s.text_wrap = TextWrap.Balance
+                KW_PRETTY => s.text_wrap = TextWrap.Pretty
+                KW_STABLE => s.text_wrap = TextWrap.Stable
+                _ => s.text_wrap = TextWrap.Wrap
+            }
+        }
+        P_TOUCH_ACTION => s.touch_action = t->text_of(v, KW_AUTO)
+        P_VERTICAL_ALIGN => {
+            match v.keyword() {
+                0 => s.vertical_align = VerticalAlign.Length{ v: t->length_of(v) }
+                KW_SUB => s.vertical_align = VerticalAlign.Sub
+                KW_SUPER => s.vertical_align = VerticalAlign.Super
+                KW_TEXT_TOP => s.vertical_align = VerticalAlign.TextTop
+                KW_TEXT_BOTTOM => s.vertical_align = VerticalAlign.TextBottom
+                KW_MIDDLE, KW_WEBKIT_BASELINE_MIDDLE => s.vertical_align = VerticalAlign.Middle
+                KW_TOP => s.vertical_align = VerticalAlign.Top
+                KW_BOTTOM => s.vertical_align = VerticalAlign.Bottom
+                _ => s.vertical_align = VerticalAlign.Baseline
+            }
+        }
+        P_WILL_CHANGE => s.will_change = t.will_change_bits(v)
+        P_WORD_BREAK => {
+            match v.keyword() {
+                KW_BREAK_ALL => s.word_break = WordBreak.BreakAll
+                KW_KEEP_ALL => s.word_break = WordBreak.KeepAll
+                KW_BREAK_WORD => s.word_break = WordBreak.BreakWord
+                _ => s.word_break = WordBreak.Normal
+            }
+        }
+        P_Z_INDEX => {
+            s.z_index_auto = v.is_keyword(KW_AUTO)
+            s.z_index = to_integer(v.amount())
+        }
+        P_WEBKIT_LINE_CLAMP => s.line_clamp = count_of(v.amount(), 2147483647)
+        P_WEBKIT_LOCALE => {
+            match v {
+                Value.Text => s.language = t->text(lower_text(t.texts[usize(v.id)]))
+                _ => s.language = 0
+            }
+        }
+        _ => {}
+    }
+}
+
+pub const CONTAIN_SIZE: u8 = 1
+pub const CONTAIN_INLINE_SIZE: u8 = 2
+pub const CONTAIN_LAYOUT: u8 = 4
+pub const CONTAIN_PAINT: u8 = 8
+pub const CONTAIN_STYLE: u8 = 16
+
+fn (s: mut Style)->set_synthesis(bit: u8, v: Value) {
+    s.font_synthesis_off &= ~bit
+    if v.is_keyword(KW_NONE) {
+        s.font_synthesis_off |= bit
+    }
+}
+
+fn (s: Style).start_or_end(ltr: Clear, rtl: Clear) Clear {
+    if s.direction == Direction.Rtl {
+        return rtl
+    }
+    return ltr
+}
+
+fn (s: Style).float_at(end: bool) Float {
+    if (s.direction == Direction.Rtl) == end {
+        return Float.Left
+    }
+    return Float.Right
+}
+
+fn (s: Style).resize_along(block: bool) Resize {
+    if (s.writing_mode == 0) == block {
+        return Resize.Vertical
+    }
+    return Resize.Horizontal
+}
+
+fn ratio_of(parts: []Value) f32 {
+    if parts.len() != 2 || parts[1].amount() == 0.0 {
+        return 0.0
+    }
+    return narrow(parts[0].amount() / parts[1].amount())
+}
+
+// A value kept as text, 0 for its usual keyword.
+fn (t: mut StyleTables)->text_of(v: Value, usual: u16) u32 {
+    if v.is_keyword(usual) {
+        return 0
+    }
+    let text: String = t.value_text(v)
+    return t->text(text)
+}
+
+fn (t: StyleTables).intrinsic_of(v: Value) f32 {
+    for item in t.items_of(v) {
+        match item {
+            Value.Dimension => return t.pixels_of(item)
+            _ => {}
+        }
+    }
+    return -1.0
+}
+
+fn (t: mut StyleTables)->spacing_of(v: Value, font_size: f32) f32 {
+    if v.keyword() != 0 {
+        return 0.0
+    }
+    let length: Length = t->length_of(v)
+    return t.resolve_or_zero(length, font_size)
+}
+
+pub fn display_of(id: u16) Display {
+    match id {
+        KW_NONE => return Display.None
+        KW_CONTENTS => return Display.Contents
+        KW_BLOCK, KW_BLOCK_RUBY, KW_BLOCK_MATH => return Display.Block
+        KW_INLINE_BLOCK, KW_INLINE_FLOW_ROOT_LIST_ITEM => return Display.InlineBlock
+        KW_FLOW_ROOT => return Display.FlowRoot
+        KW_LIST_ITEM, KW_FLOW_ROOT_LIST_ITEM => return Display.ListItem
+        KW_FLEX => return Display.Flex
+        KW_INLINE_FLEX => return Display.InlineFlex
+        KW_GRID => return Display.Grid
+        KW_INLINE_GRID => return Display.InlineGrid
+        KW_TABLE => return Display.Table
+        KW_INLINE_TABLE => return Display.InlineTable
+        KW_TABLE_ROW_GROUP => return Display.TableRowGroup
+        KW_TABLE_HEADER_GROUP => return Display.TableHeaderGroup
+        KW_TABLE_FOOTER_GROUP => return Display.TableFooterGroup
+        KW_TABLE_ROW => return Display.TableRow
+        KW_TABLE_CELL => return Display.TableCell
+        KW_TABLE_COLUMN_GROUP => return Display.TableColumnGroup
+        KW_TABLE_COLUMN => return Display.TableColumn
+        KW_TABLE_CAPTION => return Display.TableCaption
+        KW_WEBKIT_BOX => return Display.WebkitBox
+        KW_WEBKIT_INLINE_BOX => return Display.WebkitInlineBox
+        KW_RUBY => return Display.Ruby
+        KW_RUBY_TEXT => return Display.RubyText
+        _ => return Display.Inline
+    }
+}
+
+fn overflow_of(id: u16) Overflow {
+    match id {
+        KW_HIDDEN => return Overflow.Hidden
+        KW_CLIP => return Overflow.Clip
+        KW_SCROLL => return Overflow.Scroll
+        KW_AUTO, KW_OVERLAY => return Overflow.Auto
+        _ => return Overflow.Visible
+    }
+}
+
+fn text_align_of(id: u16) TextAlign {
+    match id {
+        KW_END => return TextAlign.End
+        KW_LEFT => return TextAlign.Left
+        KW_RIGHT => return TextAlign.Right
+        KW_CENTER => return TextAlign.Center
+        KW_JUSTIFY => return TextAlign.Justify
+        KW_WEBKIT_LEFT => return TextAlign.WebkitLeft
+        KW_WEBKIT_RIGHT => return TextAlign.WebkitRight
+        KW_WEBKIT_CENTER => return TextAlign.WebkitCenter
+        _ => return TextAlign.Start
+    }
+}
+
+fn pointer_events_of(id: u16) PointerEvents {
+    match id {
+        KW_NONE => return PointerEvents.None
+        KW_VISIBLEPAINTED => return PointerEvents.VisiblePainted
+        KW_VISIBLEFILL => return PointerEvents.VisibleFill
+        KW_VISIBLESTROKE => return PointerEvents.VisibleStroke
+        KW_VISIBLE => return PointerEvents.Visible
+        KW_PAINTED => return PointerEvents.Painted
+        KW_FILL => return PointerEvents.Fill
+        KW_STROKE => return PointerEvents.Stroke
+        KW_ALL => return PointerEvents.All
+        KW_BOUNDING_BOX => return PointerEvents.BoundingBox
+        _ => return PointerEvents.Auto
+    }
+}
+
+// The numbers of `mix_blend_mode` and `blend_mode`: 0 normal, then in the order of CSS Compositing;
+// 16 is `plus-lighter`.
+fn blend_of(id: u16) u8 {
+    match id {
+        KW_MULTIPLY => return 1
+        KW_SCREEN => return 2
+        KW_OVERLAY => return 3
+        KW_DARKEN => return 4
+        KW_LIGHTEN => return 5
+        KW_COLOR_DODGE => return 6
+        KW_COLOR_BURN => return 7
+        KW_HARD_LIGHT => return 8
+        KW_SOFT_LIGHT => return 9
+        KW_DIFFERENCE => return 10
+        KW_EXCLUSION => return 11
+        KW_HUE => return 12
+        KW_SATURATION => return 13
+        KW_COLOR => return 14
+        KW_LUMINOSITY => return 15
+        KW_PLUS_LIGHTER => return 16
+        _ => return 0
+    }
+}
+
+fn (t: StyleTables).decoration_bits(v: Value) u8 {
+    var bits: u8 = 0
+    for item in t.items_of(v) {
+        match item.keyword() {
+            KW_UNDERLINE => bits |= 1
+            KW_OVERLINE => bits |= 2
+            KW_LINE_THROUGH => bits |= 4
+            _ => {}
+        }
+    }
+    return bits
+}
+
+fn (t: StyleTables).will_change_bits(v: Value) u8 {
+    var bits: u8 = 0
+    for item in t.items_of(v) {
+        match t.texts[usize(item.text_id())] {
+            "transform", "translate", "rotate", "scale", "perspective" => bits |= 1
+            "opacity" => bits |= 2
+            "position" => bits |= 4
+            "scroll-position" => bits |= 8
+            "contents" => bits |= 16
+            "filter", "backdrop-filter" => bits |= 32
+            "top", "right", "bottom", "left", "inset" => bits |= 64
+            "z-index",
+            "mask",
+            "mask-image",
+            "clip-path",
+            "mix-blend-mode",
+            "isolation",
+            "contain",
+            "transform-style",
+            "offset-path",
+            "offset-position",
+            "view-transition-name",
+            "-webkit-mask",
+            "-webkit-mask-box-image",
+            "-webkit-box-reflect" => bits |= 128
+            _ => {}
+        }
+    }
+    return bits
+}
+
+// ---- places ----------------------------------------------------------------------------
+
+// One axis of a position: a side, a length from the start, or a side and the length from it.
+fn (t: mut StyleTables)->axis_of_place(v: Value) Length {
+    match v {
+        Value.Keyword => {
+            match v.id {
+                KW_LEFT, KW_TOP => return Length.Percent{ v: 0.0 }
+                KW_RIGHT, KW_BOTTOM => return Length.Percent{ v: 100.0 }
+                _ => return Length.Percent{ v: 50.0 }
+            }
+        }
+        Value.List => {
+            let side: Value = t.values.of(v.id)[0]
+            let offset: Value = t.values.of(v.id)[1]
+            if side.is_keyword(KW_RIGHT) || side.is_keyword(KW_BOTTOM) {
+                let other: Value = t->from_far_side(offset)
+                return t->length_of(other)
+            }
+            return t->length_of(offset)
+        }
+        _ => return t->length_of(v)
+    }
+}
+
+// `100% - offset`
+fn (t: mut StyleTables)->from_far_side(offset: Value) Value {
+    if t.inner_term(offset) == px(0.0) {
+        return Value.Percent{ v: 100.0 }
+    }
+    let minus: Value = t->negate(offset)
+    let sum: Value = t->sum([Value.Percent{ v: 100.0 }, minus])
+    match sum {
+        Value.Function => {
+            if sum.name == KW_CALC_SUM {
+                let made: Value = t->finite_sum(sum, sum.list)
+                if made.is_call(KW_CALC_SUM) {
+                    return t->call_spaced(KW_CALC, [made])
+                }
+                return made
+            }
+        }
+        _ => {}
+    }
+    return sum
+}
+
+fn (t: mut StyleTables)->place_of(v: Value) [2]Length {
+    let axes: List<Value> = t.items_of(v)
+    if axes.len() < 2 {
+        let both: Length = Length.Percent{ v: 50.0 }
+        return [both, both]
+    }
+    let x: Length = t->axis_of_place(axes[0])
+    let y: Length = t->axis_of_place(axes[1])
+    return [x, y]
+}
+
+// ---- shadows, filters, paints ----------------------------------------------------------
+
+fn (t: mut StyleTables)->shadow_of(parts: List<Value>, current: Color) Shadow {
+    var shadow = Shadow{ x: 0.0, y: 0.0, blur: 0.0, spread: 0.0, color: current, inset: false }
+    shadow.color.exact = 1
+    var count: u32 = 0
+    for item in parts {
+        match item {
+            Value.Dimension => {
+                let x: f32 = t.pixels_of(item)
+                match count {
+                    0 => shadow.x = x
+                    1 => shadow.y = x
+                    2 => shadow.blur = x
+                    _ => shadow.spread = x
+                }
+                count += 1
+            }
+            Value.Keyword => {
+                if item.id == KW_INSET {
+                    shadow.inset = true
+                }
+            }
+            Value.Empty => {}
+            _ => shadow.color = t->color_of(item, current)
+        }
+    }
+    return shadow
+}
+
+fn (t: mut StyleTables)->shadows_of(v: Value, current: Color) u32 {
+    if v.is_keyword(KW_NONE) {
+        return 0
+    }
+    var made = Shadows{ items: List<Shadow>.new() }
+    for item in t.items_of(v) {
+        made.items->push(t->shadow_of(t.items_of(item), current))
+    }
+    return intern_in(mut t.shadows, own made)
+}
+
+fn (t: mut StyleTables)->filters_of(v: Value, current: Color) u32 {
+    if v.is_keyword(KW_NONE) {
+        return 0
+    }
+    var made = Filters{ items: List<Filter>.new() }
+    for item in t.items_of(v) {
+        match item {
+            Value.Url => made.items->push(Filter.Url{ url: t->file_at(item) })
+            Value.Function => {
+                let arguments: List<Value> = t.items_of_call(item)
+                var x: f32 = 1.0
+                if arguments.len() > 0 {
+                    match arguments[0] {
+                        Value.Percent => x = narrow(arguments[0].amount() / 100.0)
+                        Value.Dimension => x = narrow(arguments[0].amount())
+                        _ => x = narrow(arguments[0].amount())
+                    }
+                }
+                match item.name {
+                    KW_BLUR => {
+                        if arguments.len() == 0 {
+                            x = 0.0
+                        }
+                        made.items->push(Filter.Blur{ v: x * t.zoom })
+                    }
+                    KW_BRIGHTNESS => made.items->push(Filter.Brightness{ v: x })
+                    KW_CONTRAST => made.items->push(Filter.Contrast{ v: x })
+                    KW_GRAYSCALE => made.items->push(Filter.Grayscale{ v: x })
+                    KW_HUE_ROTATE => {
+                        if arguments.len() == 0 {
+                            x = 0.0
+                        }
+                        made.items->push(Filter.HueRotate{ v: x })
+                    }
+                    KW_INVERT => made.items->push(Filter.Invert{ v: x })
+                    KW_OPACITY => made.items->push(Filter.Opacity{ v: x })
+                    KW_SATURATE => made.items->push(Filter.Saturate{ v: x })
+                    KW_SEPIA => made.items->push(Filter.Sepia{ v: x })
+                    _ => made.items->push(Filter.DropShadow{ v: t->shadow_of(arguments, current) })
+                }
+            }
+            _ => {}
+        }
+    }
+    return intern_in(mut t.filters, own made)
+}
+
+fn (t: mut StyleTables)->paint_of(v: Value, current: Color) SvgPaint {
+    match v {
+        Value.Keyword => {
+            if v.id == KW_CURRENTCOLOR {
+                return SvgPaint.Color{ v: t->color_of(v, current) }
+            }
+            return SvgPaint.None
+        }
+        Value.Url => {
+            return SvgPaint.Reference{
+                url: t.address(v),
+                fallback: t->color_of(Value.Empty, current),
+            }
+        }
+        Value.List => {
+            let url: Value = t.values.of(v.id)[0]
+            let fallback: Value = t.values.of(v.id)[1]
+            return SvgPaint.Reference{
+                url: t.address(url),
+                fallback: t->color_of(fallback, current),
+            }
+        }
+        _ => return SvgPaint.Color{ v: t->color_of(v, current) }
+    }
+}
+
+// ---- content and counters --------------------------------------------------------------
+
+fn (t: mut StyleTables)->content_of(v: Value) u32 {
+    match v.keyword() {
+        KW_NORMAL => return 0
+        KW_NONE => return 1
+        _ => {}
+    }
+    var shown: Value = v
+    var made = Content{ items: List<ContentItem>.new(), alternative: 0 }
+    match v {
+        Value.List => {
+            if t.values.lists[usize(v.id)].separator == Separator.Slash {
+                shown = t.values.of(v.id)[0]
+                var spoken = ""
+                for item in t.items_of(t.values.of(v.id)[1]) {
+                    match item {
+                        Value.Text => spoken->append(t.texts[usize(item.id)])
+                        _ => {}
+                    }
+                }
+                made.alternative = t->text(spoken)
+            }
+        }
+        _ => {}
+    }
+    for item in t.items_of(shown) {
+        match item {
+            Value.Text => made.items->push(ContentItem.Text{ text: item.id })
+            Value.Keyword => {
+                match item.id {
+                    KW_OPEN_QUOTE => made.items->push(ContentItem.OpenQuote)
+                    KW_CLOSE_QUOTE => made.items->push(ContentItem.CloseQuote)
+                    KW_NO_OPEN_QUOTE => made.items->push(ContentItem.NoOpenQuote)
+                    KW_NO_CLOSE_QUOTE => made.items->push(ContentItem.NoCloseQuote)
+                    _ => {}
+                }
+            }
+            Value.Function => {
+                if item.name == KW_COUNTER || item.name == KW_COUNTERS {
+                    let parts: List<Value> = t.items_of_call(item)
+                    var style: u32 = t->text("decimal")
+                    let separator: u32
+                    let at: usize
+                    if item.name == KW_COUNTERS {
+                        separator = parts[1].text_id()
+                        at = 2
+                    } else {
+                        separator = 0
+                        at = 1
+                    }
+                    if parts.len() > at {
+                        style = parts[at].text_id()
+                    }
+                    if item.name == KW_COUNTERS {
+                        made.items->push(
+                            ContentItem.Counters{
+                                name: parts[0].text_id(),
+                                separator: separator,
+                                style: style,
+                            },
+                        )
+                    } else {
+                        made.items->push(
+                            ContentItem.Counter{ name: parts[0].text_id(), style: style },
+                        )
+                    }
+                } else {
+                    made.items->push(ContentItem.Image{ image: t->image_of(item, Color.black()) })
+                }
+            }
+            _ => made.items->push(ContentItem.Image{ image: t->image_of(item, Color.black()) })
+        }
+    }
+    return intern_in(mut t.contents, own made)
+}
+
+fn Color.black() Color {
+    return Color{ r: 0.0, g: 0.0, b: 0.0, a: 1.0, space: ColorSpace.Legacy, exact: 0 }
+}
+
+fn (t: mut StyleTables)->counters_of(v: Value) u32 {
+    if v.is_keyword(KW_NONE) {
+        return 0
+    }
+    var made = Counters{ items: List<CounterChange>.new() }
+    let items: List<Value> = t.items_of(v)
+    var i: usize = 0
+    for i + 1 < items.len() {
+        made.items->push(
+            CounterChange{
+                name: items[i].text_id(),
+                value: to_integer(items[i + 1].amount()),
+                reversed: false,
+            },
+        )
+        i += 2
+    }
+    return intern_in(mut t.counters, own made)
+}
+
+fn (t: mut StyleTables)->families_of(v: Value) u32 {
+    var made = FontFamilies{ names: List<FamilyName>.new() }
+    for item in t.items_of(v) {
+        match item {
+            Value.Keyword => {
+                made.names->push(
+                    FamilyName{ name: KEYWORD_TEXTS[usize(item.id)].clone(), generic: true },
+                )
+            }
+            _ => {
+                made.names->push(
+                    FamilyName{ name: t.texts[usize(item.text_id())].clone(), generic: false },
+                )
+            }
+        }
+    }
+    return intern_in(mut t.families, own made)
+}
+
+// ---- transforms ------------------------------------------------------------------------
+
+// Degrees: computed angles have no other unit.
+fn (v: Value).angle_of() f32 {
+    return narrow(v.canonical().amount())
+}
+
+fn (t: mut StyleTables)->transform_of(v: Value) u32 {
+    if v.is_keyword(KW_NONE) {
+        return 0
+    }
+    var made = Transform{ items: List<TransformFunction>.new() }
+    for item in t.items_of(v) {
+        match item {
+            Value.Function => {
+                let parts: List<Value> = t.items_of_call(item)
+                made.items->push(t->transform_function_of(item.name, parts))
+            }
+            _ => {}
+        }
+    }
+    return intern_in(mut t.transforms, own made)
+}
+
+fn (t: mut StyleTables)->transform_function_of(name: u16, parts: List<Value>) TransformFunction {
+    let zero = Length.Px{ v: 0.0 }
+    match name {
+        KW_TRANSLATE => {
+            let x: Length = t->length_of(parts[0])
+            if parts.len() < 2 {
+                return TransformFunction.Translate{ x: x, y: zero }
+            }
+            return TransformFunction.Translate{ x: x, y: t->length_of(parts[1]) }
+        }
+        KW_TRANSLATEX => return TransformFunction.TranslateX{ x: t->length_of(parts[0]) }
+        KW_TRANSLATEY => return TransformFunction.TranslateY{ y: t->length_of(parts[0]) }
+        KW_TRANSLATEZ => return TransformFunction.TranslateZ{ z: t.pixels_of(parts[0]) }
+        KW_TRANSLATE3D => {
+            return TransformFunction.Translate3d{
+                x: t->length_of(parts[0]),
+                y: t->length_of(parts[1]),
+                z: t.pixels_of(parts[2]),
+            }
+        }
+        KW_SCALE => {
+            let x: f32 = narrow(parts[0].amount())
+            if parts.len() < 2 {
+                return TransformFunction.Scale{ x: x, y: x }
+            }
+            return TransformFunction.Scale{ x: x, y: narrow(parts[1].amount()) }
+        }
+        KW_SCALEX => return TransformFunction.ScaleX{ x: narrow(parts[0].amount()) }
+        KW_SCALEY => return TransformFunction.ScaleY{ y: narrow(parts[0].amount()) }
+        KW_SCALEZ => return TransformFunction.ScaleZ{ z: narrow(parts[0].amount()) }
+        KW_SCALE3D => {
+            return TransformFunction.Scale3d{
+                x: narrow(parts[0].amount()),
+                y: narrow(parts[1].amount()),
+                z: narrow(parts[2].amount()),
+            }
+        }
+        KW_ROTATE => return TransformFunction.Rotate{ angle: parts[0].angle_of() }
+        KW_ROTATEX => return TransformFunction.RotateX{ angle: parts[0].angle_of() }
+        KW_ROTATEY => return TransformFunction.RotateY{ angle: parts[0].angle_of() }
+        KW_ROTATEZ => return TransformFunction.RotateZ{ angle: parts[0].angle_of() }
+        KW_ROTATE3D => {
+            return TransformFunction.Rotate3d{
+                x: narrow(parts[0].amount()),
+                y: narrow(parts[1].amount()),
+                z: narrow(parts[2].amount()),
+                angle: parts[3].angle_of(),
+            }
+        }
+        KW_SKEW => {
+            if parts.len() < 2 {
+                return TransformFunction.Skew{ x: parts[0].angle_of(), y: 0.0 }
+            }
+            return TransformFunction.Skew{ x: parts[0].angle_of(), y: parts[1].angle_of() }
+        }
+        KW_SKEWX => return TransformFunction.SkewX{ x: parts[0].angle_of() }
+        KW_SKEWY => return TransformFunction.SkewY{ y: parts[0].angle_of() }
+        KW_MATRIX => {
+            var m: [6]f32 = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
+            for i in 0..<6 {
+                m[i] = narrow(parts[i].amount())
+            }
+            m[4] *= t.zoom
+            m[5] *= t.zoom
+            return TransformFunction.Matrix{ m: m }
+        }
+        KW_MATRIX3D => {
+            var m: [16]f32 = [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+            ]
+            for i in 0..<16 {
+                m[i] = narrow(parts[i].amount())
+            }
+            m[12] *= t.zoom
+            m[13] *= t.zoom
+            m[14] *= t.zoom
+            return TransformFunction.Matrix3d{ m: m }
+        }
+        _ => {
+            if parts[0].is_keyword(KW_NONE) {
+                return TransformFunction.Perspective{ depth: f32.INF }
+            }
+            return TransformFunction.Perspective{ depth: t.pixels_of(parts[0]) }
+        }
+    }
+}
+
+fn (t: mut StyleTables)->one_transform(function: TransformFunction) u32 {
+    var made = Transform{ items: List<TransformFunction>.new() }
+    made.items->push(function)
+    return intern_in(mut t.transforms, own made)
+}
+
+fn (t: mut StyleTables)->translate_of(v: Value) u32 {
+    if v.is_keyword(KW_NONE) {
+        return 0
+    }
+    let parts: List<Value> = t.items_of(v)
+    let x: Length = t->length_of(parts[0])
+    if parts.len() == 1 {
+        return t->one_transform(TransformFunction.Translate{ x: x, y: Length.Px{ v: 0.0 } })
+    }
+    let y: Length = t->length_of(parts[1])
+    if parts.len() == 2 {
+        return t->one_transform(TransformFunction.Translate{ x: x, y: y })
+    }
+    return t->one_transform(TransformFunction.Translate3d{ x: x, y: y, z: t.pixels_of(parts[2]) })
+}
+
+fn (t: mut StyleTables)->rotate_of(v: Value) u32 {
+    if v.is_keyword(KW_NONE) {
+        return 0
+    }
+    let parts: List<Value> = t.items_of(v)
+    let angle: f32 = parts[parts.len() - 1].angle_of()
+    if parts.len() == 1 {
+        return t->one_transform(TransformFunction.Rotate{ angle: angle })
+    }
+    if parts.len() == 2 {
+        return t->one_transform(
+            TransformFunction.Rotate3d{
+                x: f32(u32(parts[0].is_keyword(KW_X))),
+                y: f32(u32(parts[0].is_keyword(KW_Y))),
+                z: f32(u32(parts[0].is_keyword(KW_Z))),
+                angle: angle,
+            },
+        )
+    }
+    return t->one_transform(
+        TransformFunction.Rotate3d{
+            x: narrow(parts[0].amount()),
+            y: narrow(parts[1].amount()),
+            z: narrow(parts[2].amount()),
+            angle: angle,
+        },
+    )
+}
+
+fn (t: mut StyleTables)->scale_of(v: Value) u32 {
+    if v.is_keyword(KW_NONE) {
+        return 0
+    }
+    let parts: List<Value> = t.items_of(v)
+    let x: f32 = narrow(parts[0].amount())
+    if parts.len() == 1 {
+        return t->one_transform(TransformFunction.Scale{ x: x, y: x })
+    }
+    let y: f32 = narrow(parts[1].amount())
+    if parts.len() == 2 {
+        return t->one_transform(TransformFunction.Scale{ x: x, y: y })
+    }
+    return t->one_transform(TransformFunction.Scale3d{ x: x, y: y, z: narrow(parts[2].amount()) })
+}
+
+// ---- grids -----------------------------------------------------------------------------
+
+fn (t: mut StyleTables)->breadth_of(v: Value) TrackBreadth {
+    match v {
+        Value.Dimension => {
+            if v.unit == U_FR {
+                return TrackBreadth.Fr{ v: narrow(v.v) }
+            }
+        }
+        _ => {}
+    }
+    return TrackBreadth.Length{ v: t->length_of(v) }
+}
+
+fn (t: mut StyleTables)->track_size_of(v: Value) TrackSize {
+    match v {
+        Value.Function => {
+            if v.name == KW_MINMAX {
+                let least: Value = t.values.of(v.list)[0]
+                let most: Value = t.values.of(v.list)[1]
+                return TrackSize{
+                    min: t->breadth_of(least),
+                    max: t->breadth_of(most),
+                    fit_content: false,
+                }
+            }
+            if v.name == KW_FIT_CONTENT {
+                let limit: Value = t.values.of(v.list)[0]
+                return TrackSize{
+                    min: TrackBreadth.Length{ v: Length.Auto },
+                    max: t->breadth_of(limit),
+                    fit_content: true,
+                }
+            }
+        }
+        _ => {}
+    }
+    let both: TrackBreadth = t->breadth_of(v)
+    return TrackSize{ min: both, max: both, fit_content: false }
+}
+
+fn (t: mut StyleTables)->track_items(out: mut List<TrackItem>, items: List<Value>) {
+    for item in items {
+        match item {
+            Value.Function => {
+                if item.name == KW_LINE_NAMES {
+                    var names = List<u32>.new()
+                    for name in t.values.of(item.list) {
+                        names->push(name.text_id())
+                    }
+                    out->push(TrackItem.Names{ names: own names })
+                    continue
+                }
+                if item.name == KW_REPEAT {
+                    let count: Value = t.values.of(item.list)[0]
+                    let inner: List<Value> = t.items_of(t.values.of(item.list)[1])
+                    var made = List<TrackItem>.new()
+                    t->track_items(mut made, inner)
+                    out->push(
+                        TrackItem.Repeat{
+                            count: count_of(count.amount(), 2147483647),
+                            fit: count.is_keyword(KW_AUTO_FIT),
+                            items: own made,
+                        },
+                    )
+                    continue
+                }
+            }
+            _ => {}
+        }
+        out->push(TrackItem.Track{ size: t->track_size_of(item) })
+    }
+}
+
+fn (t: mut StyleTables)->tracks_of(v: Value) u32 {
+    if v.is_keyword(KW_NONE) {
+        return 0
+    }
+    var items: List<Value> = t.items_of(v)
+    var made = TrackList{ subgrid: false, items: List<TrackItem>.new() }
+    if items[0].is_keyword(KW_SUBGRID) {
+        made.subgrid = true
+        items->remove_at(0)
+    }
+    t->track_items(mut made.items, items)
+    return intern_in(mut t.tracks, own made)
+}
+
+fn (t: mut StyleTables)->areas_of(v: Value) u32 {
+    if v.is_keyword(KW_NONE) {
+        return 0
+    }
+    let rows: List<Value> = t.items_of(v)
+    var columns: u32 = 0
+    let places: ?List<AreaPlace> = t.area_places(rows, mut columns)
+    if places == null {
+        return 0
+    }
+    var made = GridAreas{ rows: u32(rows.len()), columns: columns, items: List<GridAreaName>.new() }
+    for place in places {
+        made.items->push(
+            GridAreaName{
+                name: t->text(place.name),
+                row_start: place.row,
+                row_end: place.row_end,
+                column_start: place.column,
+                column_end: place.column_end,
+            },
+        )
+    }
+    return intern_in(mut t.areas, own made)
+}
+
+fn (t: StyleTables).line_of(v: Value) GridLine {
+    if v.is_keyword(KW_AUTO) {
+        return GridLine.Auto
+    }
+    var number: i32 = 0
+    var name: u32 = 0
+    var span = false
+    for item in t.items_of(v) {
+        match item {
+            Value.Keyword => span = true
+            Value.Ident => name = item.id
+            _ => number = to_integer(item.amount())
+        }
+    }
+    if span {
+        let count: u32 = u32(larger(f64(number), 1.0))
+        if name != 0 {
+            return GridLine.SpanNamed{ name: name, count: count }
+        }
+        return GridLine.Span{ count: count }
+    }
+    if name != 0 {
+        return GridLine.Named{ name: name, number: number }
+    }
+    return GridLine.Line{ number: number }
+}
+
+// ---- shapes ----------------------------------------------------------------------------
+
+fn box_area_of(id: u16, usual: BoxArea) BoxArea {
+    match id {
+        KW_BORDER_BOX => return BoxArea.BorderBox
+        KW_PADDING_BOX => return BoxArea.PaddingBox
+        KW_CONTENT_BOX => return BoxArea.ContentBox
+        KW_MARGIN_BOX => return BoxArea.MarginBox
+        KW_FILL_BOX => return BoxArea.FillBox
+        KW_STROKE_BOX => return BoxArea.StrokeBox
+        KW_VIEW_BOX => return BoxArea.ViewBox
+        KW_TEXT => return BoxArea.Text
+        KW_NO_CLIP => return BoxArea.NoClip
+        _ => return usual
+    }
+}
+
+fn extent_of(id: u16) GradientExtent {
+    match id {
+        KW_CLOSEST_SIDE => return GradientExtent.ClosestSide
+        KW_CLOSEST_CORNER => return GradientExtent.ClosestCorner
+        KW_FARTHEST_SIDE => return GradientExtent.FarthestSide
+        KW_FARTHEST_CORNER => return GradientExtent.FarthestCorner
+        _ => return GradientExtent.Explicit
+    }
+}
+
+fn (t: mut StyleTables)->clip_path_of(v: Value) u32 {
+    let made: ClipPath
+    match v {
+        Value.Url => made = ClipPath.Url{ url: t->file_at(v) }
+        Value.Keyword => {
+            if v.id == KW_NONE {
+                return 0
+            }
+            made = ClipPath.Box{ area: box_area_of(v.id, BoxArea.BorderBox) }
+        }
+        Value.List => {
+            let shape: Value = t.values.of(v.id)[0]
+            let area: u16 = t.values.of(v.id)[1].keyword()
+            made = ClipPath.Shape{
+                shape: t->shape_of(shape),
+                area: box_area_of(area, BoxArea.BorderBox),
+            }
+        }
+        _ => made = ClipPath.Shape{ shape: t->shape_of(v), area: BoxArea.BorderBox }
+    }
+    return intern_in(mut t.clip_paths, own made)
+}
+
+fn (t: mut StyleTables)->shape_of(v: Value) Shape {
+    let name: u16
+    match v {
+        Value.Function => name = v.name
+        _ => name = 0
+    }
+    let parts: List<Value> = t.items_of_call(v)
+    let zero = Length.Px{ v: 0.0 }
+    match name {
+        KW_CIRCLE, KW_ELLIPSE => {
+            var x: Length = Length.Percent{ v: 50.0 }
+            var y: Length = Length.Percent{ v: 50.0 }
+            var radii: [2]Length = [Length.Auto, Length.Auto]
+            var extents: [2]GradientExtent = [
+                GradientExtent.ClosestSide,
+                GradientExtent.ClosestSide,
+            ]
+            var count: usize = 0
+            var i: usize = 0
+            for i < parts.len() {
+                if parts[i].is_keyword(KW_AT) {
+                    let place: [2]Length = t->place_of(parts[i + 1])
+                    x = place[0]
+                    y = place[1]
+                    break
+                }
+                if parts[i].keyword() != 0 {
+                    extents[count] = extent_of(parts[i].keyword())
+                } else {
+                    radii[count] = t->length_of(parts[i])
+                }
+                count += 1
+                i += 1
+            }
+            if name == KW_CIRCLE {
+                return Shape.Circle{ radius: radii[0], extent: extents[0], x: x, y: y }
+            }
+            return Shape.Ellipse{
+                radius_x: radii[0],
+                extent_x: extents[0],
+                radius_y: radii[1],
+                extent_y: extents[1],
+                x: x,
+                y: y,
+            }
+        }
+        KW_POLYGON => {
+            var even_odd = false
+            var points = List<Length>.new()
+            for part in parts {
+                if part.is_keyword(KW_EVENODD) {
+                    even_odd = true
+                    continue
+                }
+                let pair: List<Value> = t.items_of(part)
+                if pair.len() != 2 || pair[0].keyword() != 0 {
+                    continue
+                }
+                points->push(t->length_of(pair[0]))
+                points->push(t->length_of(pair[1]))
+            }
+            return Shape.Polygon{ even_odd: even_odd, points: own points }
+        }
+        KW_PATH => {
+            return Shape.Path{
+                even_odd: parts[0].is_keyword(KW_EVENODD),
+                path: parts[parts.len() - 1].text_id(),
+            }
+        }
+        _ => {}
+    }
+    var radii: [8]Length = [zero, zero, zero, zero, zero, zero, zero, zero]
+    var sides: [4]Length = [zero, zero, zero, zero]
+    var count: usize = 0
+    for i, part in parts {
+        if part.is_keyword(KW_ROUND) {
+            radii = t->radii_of(parts[i + 1])
+            break
+        }
+        if name == KW_INSET {
+            for j in 0..<4 {
+                sides[j] = t->length_of(t.side(part, j))
+            }
+        } else {
+            let given: Value
+            if part.is_keyword(KW_AUTO) {
+                // The edge of the box
+                if count == 1 || count == 2 {
+                    given = Value.Percent{ v: 100.0 }
+                } else {
+                    given = px(0.0)
+                }
+            } else {
+                given = part
+            }
+            if name == KW_RECT && (count == 1 || count == 2) {
+                let far: Value = t->from_far_side(given)
+                sides[count] = t->length_of(far)
+            } else if name == KW_XYWH && count >= 2 {
+                // `x y width height`: the far sides are what is left.
+                let start: Value = parts[count - 2]
+                let end: Value = t->sum([start, given])
+                let far: Value = t->from_far_side(end)
+                if count == 2 {
+                    sides[1] = t->length_of(far)
+                } else {
+                    sides[2] = t->length_of(far)
+                }
+            } else if name == KW_XYWH {
+                // x is the left side, y the top one.
+                if count == 0 {
+                    sides[3] = t->length_of(given)
+                } else {
+                    sides[0] = t->length_of(given)
+                }
+            } else {
+                sides[count] = t->length_of(given)
+            }
+            count += 1
+        }
+    }
+    return Shape.Inset{
+        top: sides[0],
+        right: sides[1],
+        bottom: sides[2],
+        left: sides[3],
+        radii: radii,
+    }
+}
+
+fn (t: mut StyleTables)->radii_of(v: Value) [8]Length {
+    let zero = Length.Px{ v: 0.0 }
+    var radii: [8]Length = [zero, zero, zero, zero, zero, zero, zero, zero]
+    var across: Value = v
+    var down: Value = v
+    match v {
+        Value.List => {
+            if t.values.lists[usize(v.id)].separator == Separator.Slash {
+                across = t.values.of(v.id)[0]
+                down = t.values.of(v.id)[1]
+            }
+        }
+        _ => {}
+    }
+    for i in 0..<4 {
+        radii[i * 2] = t->length_of(t.side(across, i))
+        radii[i * 2 + 1] = t->length_of(t.side(down, i))
+    }
+    return radii
+}

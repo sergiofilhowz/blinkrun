@@ -1,0 +1,108 @@
+// Intl.ListFormat: `a, b, and c`.
+
+pub struct ListFormat {
+    pair: String,
+    start: String,
+    middle: String,
+    end: String,
+    is_spanish: bool,
+    options: Options,
+    negotiated: Negotiated,
+}
+
+pub fn ListFormat.new(requested: []String, options: Options) ListFormat!IntlError {
+    try options.check("ListFormat")
+    let negotiated: Negotiated = negotiate(requested, Service.Formats)
+    let bundle: Bundle = Bundle.of(negotiated.data)
+    var key = "l/standard"
+    match options.text("type", "conjunction") {
+        "disjunction" => key = "l/or"
+        "unit" => key = "l/unit"
+        _ => {}
+    }
+    let style: String = options.text("style", "long")
+    if style != "long" {
+        key->append("-${style}")
+    }
+    return ListFormat{
+        pair: bundle.text("${key}/2"),
+        start: bundle.text("${key}/start"),
+        middle: bundle.text("${key}/middle"),
+        end: bundle.text("${key}/end"),
+        is_spanish: bundle.language() == "es",
+        options: options.clone(),
+        negotiated: own negotiated,
+    }
+}
+
+// The parts are `Element` and `Literal`; an empty item has none.
+pub fn (f: ListFormat).formatted(items: []String) Formatted {
+    var out = Formatted.empty()
+    if items.len() == 0 {
+        return out
+    }
+    out->push(PartKind.Element, items[0])
+    for i in 1..<items.len() {
+        let item: String = items[i]
+        var pattern: String = f.middle.clone()
+        if items.len() == 2 {
+            pattern = f.for_last(f.pair, item)
+        } else if i == items.len() - 1 {
+            pattern = f.for_last(f.end, item)
+        } else if i == 1 {
+            pattern = f.start.clone()
+        }
+        // No pattern has anything before the first item or after the last.
+        out->push(PartKind.Literal, pattern.trim_prefix("{0}").trim_suffix("{1}"))
+        out->push(PartKind.Element, item)
+    }
+    return out
+}
+
+// In Spanish `y` is `e` before the sound of an i, and `o` is `u` before that of an o.
+fn (f: ListFormat).for_last(pattern: String, item: String) String {
+    if f.is_spanish && pattern == "{0} y {1}" && sounds_like_i(item) {
+        return "{0} e {1}"
+    }
+    if f.is_spanish && pattern == "{0} o {1}" && sounds_like_o(item) {
+        return "{0} u {1}"
+    }
+    return pattern.clone()
+}
+
+fn lower_at(text: String, at: usize) u8 {
+    if at >= text.len() {
+        return 0
+    }
+    let byte: u8 = text[at]
+    if byte >= 'A' && byte <= 'Z' {
+        return byte + 32
+    }
+    return byte
+}
+
+fn sounds_like_i(item: String) bool {
+    let first: u8 = lower_at(item, 0)
+    let third: u8 = lower_at(item, 2)
+    // Not `hielo` or `hiato`, which start with the sound of a y.
+    return (
+        first == 'i' || (first == 'h' && lower_at(item, 1) == 'i' && third != 'a' && third != 'e')
+    )
+}
+
+fn sounds_like_o(item: String) bool {
+    let first: u8 = lower_at(item, 0)
+    if first == 'o' || first == '8' || (first == 'h' && lower_at(item, 1) == 'o') {
+        return true
+    }
+    // Eleven, alone.
+    return item == "11" || item.starts_with("11 ")
+}
+
+pub fn (f: ListFormat).resolved() List<ResolvedOption> {
+    var out = Resolved{ list: List<ResolvedOption>.new() }
+    out->text("locale", f.negotiated.locale())
+    out->text("type", f.options.text("type", "conjunction"))
+    out->text("style", f.options.text("style", "long"))
+    return out.list
+}

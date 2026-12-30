@@ -1,0 +1,71 @@
+import std::testing
+
+// Date and time fields under the keys, as Chromium 145 has them.
+
+fn (s: mut Stage)->type_keys(names: []String) {
+    var keys: UsKeyboard = UsKeyboard.new()
+    for name in names {
+        keys->press(mut s.tab, name)
+        keys->let_go(mut s.tab, name)
+    }
+}
+
+test "digits fill a date from segment to segment" {
+    var s: Stage = Stage.of("<!doctype html><input type=date id=i>")
+    let i: u32 = s.id("i")
+    s->type_keys(["Tab", "1", "2"])
+    testing::expect(s.tab.page.field_value(i) == "")
+    testing::expect(s.tab.page.has_half_a_date(i))
+    s->type_keys(["3", "1", "2", "0", "2", "5"])
+    testing::expect(s.tab.page.field_value(i) == "2025-12-31")
+}
+
+test "arrows step a segment and go to the next" {
+    var s: Stage = Stage.of("<!doctype html><input type=date id=i value=2020-05-10>")
+    let i: u32 = s.id("i")
+    s->type_keys(["Tab", "ArrowUp"])
+    testing::expect(s.tab.page.field_value(i) == "2020-06-10")
+    s->type_keys(["ArrowRight", "ArrowDown"])
+    testing::expect(s.tab.page.field_value(i) == "2020-06-09")
+    s->type_keys(["Backspace"])
+    testing::expect(s.tab.page.field_value(i) == "")
+    testing::expect(s.tab.page.has_half_a_date(i))
+}
+
+test "a reset forgets a date written halfway" {
+    var s: Stage = Stage.of("<!doctype html><form id=f><input type=date id=i></form>")
+    let i: u32 = s.id("i")
+    s->type_keys(["Tab", "1", "2"])
+    testing::expect(s.tab.page.has_half_a_date(i))
+    s.tab.page->html_form_element_reset(mut s.tab.vm, s.id("f"))
+    testing::expect(!s.tab.page.has_half_a_date(i))
+}
+
+test "Tab stops at each segment and at the button" {
+    var s: Stage = Stage.of("<!doctype html><input type=date id=i><button id=b>b</button>")
+    s->type_keys(["Tab", "Tab", "Tab", "Tab"])
+    testing::expect(s->active() == "i")
+    s->type_keys(["Tab"])
+    testing::expect(s->active() == "b")
+}
+
+test "a press finds its segment when the page styles the signs between them" {
+    let style: String = "<style>body{margin:0}input{font:16px/20px monospace;border:0;padding:0;width:220px;display:block}::-webkit-datetime-edit-text{padding:0 5px}</style>"
+    var s: Stage = Stage.of("<!doctype html>${style}<input type=date id=i value=2020-05-10>")
+    let i: u32 = s.id("i")
+    s->type_keys(["Tab"])
+    s.tab.page->ensure_layout()
+    // What a pointer meets on its way over the field.
+    var met = List<String>.new()
+    for x in 0..<200 {
+        let hit: ?usize = s.tab.page.segment_at(i, Point{ x: f64(x), y: 10.0 })
+        var name: String = "-"
+        if hit != null {
+            name = "${hit}"
+        }
+        if met.get_last() != name {
+            met->push(own name)
+        }
+    }
+    testing::expect(met.join(" ") == "0 - 1 - 2 -")
+}

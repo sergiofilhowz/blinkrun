@@ -1,0 +1,210 @@
+div \"\"	host:0
+div \"abc\"	0t:0
+div \"<br>\"	host:0
+div \"<br><br>\"	host:0
+div \"<p>abc</p>\"	0p/0t:0
+div \"<p> abc</p>\"	0p/0t:1
+div \"<p style=\\\"white-space: pre\\\"> abc</p>\"	0p/0t:0
+div \"<p style=\\\"white-space: pre\\\">\\nabc</p>\"	0p/0t:0
+div \"<p style=\\\"white-space: pre-wrap\\\"> abc</p>\"	0p/0t:0
+div \"<p style=\\\"white-space: pre-wrap\\\">\\nabc</p>\"	0p/0t:0
+div \"<p><br></p>\"	0p:0
+div \"<p><br><br></p>\"	0p:0
+div \"<span>abc</span>\"	0span/0t:0
+div \"<span><br></span>\"	0span:0
+div \"<span><br><br></span>\"	0span:0
+div \"<span></span>\"	host:0
+div \"<b></b>\"	host:0
+div \"<i></i>\"	host:0
+div \"<u></u>\"	host:0
+div \"<s></s>\"	host:0
+div \"<code></code>\"	host:0
+div \"<a href=\\\"foo.html\\\"></a>\"	host:0
+div \"<foobar></foobar>\"	host:0
+div \"<input>\"	host:0
+div \"<img alt=\\\"foo\\\">\"	host:0
+div \"<span></span><span>abc</span>\"	1span/0t:0
+div \"<span></span><span><br></span>\"	1span:0
+div \"<span>abc</span><span>abc</span>\"	0span/0t:0
+div \"<span>abc</span><span><br></span>\"	0span/0t:0
+div \"<span><br></span><span><br></span>\"	0span:0
+div \"<span><br></span><span>abc</span>\"	0span:0
+div \"<span> </span><span>abc</span>\"	1span/0t:0
+div \"<span> </span><span><br></span>\"	1span:0
+div \" <span></span><span>abc</span>\"	2span/0t:0
+div \" <span></span><span><br></span>\"	2span:0
+div \"<p></p><p>abc</p>\"	1p/0t:0
+div \"<p><!-- comment --></p><p>abc</p>\"	1p/0t:0
+div \"<p></p><p><br></p>\"	1p:0
+div \"<p>abc</p><p>abc</p>\"	0p/0t:0
+div \"<p>abc</p><p><br></p>\"	0p/0t:0
+div \"<p><br></p><p><br></p>\"	0p:0
+div \"<p><br></p><p>abc</p>\"	0p:0
+div \"<p> </p><p>abc</p>\"	1p/0t:0
+div \"<p style=\\\"white-space: pre\\\"> </p><p>abc</p>\"	0p/0t:0
+div \"<p style=\\\"white-space: pre\\\">\\n</p><p>abc</p>\"	0p/0t:0
+div \"<p> </p><p><br></p>\"	1p:0
+div \" <p></p><p>abc</p>\"	2p/0t:0
+div \" <p></p><p><br></p>\"	2p:0
+div \"<p><span></span></p><p><span>abc</span></p>\"	1p/0span/0t:0
+div \"<p><span></span></p><p><span><br></span></p>\"	1p/0span:0
+div \"<p><span>abc</span></p><p><span>abc</span></p>\"	0p/0span/0t:0
+div \"<p><span>abc</span></p><p><span><br></span></p>\"	0p/0span/0t:0
+div \"<p><span><br></span></p><p><span><br></span></p>\"	0p/0span:0
+div \"<p><span><br></span></p><p><span>abc</span></p>\"	0p/0span:0
+div \"<span contenteditable=\\\"false\\\"></span>\"	host:0
+div \"<span contenteditable=\\\"false\\\">abc</span>\"	host:0
+div \"<span contenteditable=\\\"false\\\"><br></span>\"	host:0
+div \"<span contenteditable=\\\"false\\\"></span><span>abc</span>\"	host:0
+div \"<span contenteditable=\\\"false\\\">abc</span><span>def</span>\"	host:0
+div \"<span contenteditable=\\\"false\\\"><br></span><span>abc</span>\"	host:0
+div \"<span contenteditable=\\\"false\\\"></span><span><br></span>\"	host:0
+div \"<span contenteditable=\\\"false\\\">abc</span><span><br></span>\"	host:0
+div \"<span contenteditable=\\\"false\\\"><br></span><span><br></span>\"	host:0
+div \"<p contenteditable=\\\"false\\\"></p><p>abc</p>\"	host:0
+div \"<p contenteditable=\\\"false\\\">abc</p><p>def</p>\"	none
+div \"<p contenteditable=\\\"false\\\"><br></p><p>abc</p>\"	none
+div \"<p contenteditable=\\\"false\\\"></p><p><br></p>\"	host:0
+div \"<p contenteditable=\\\"false\\\">abc</p><p><br></p>\"	none
+div \"<p contenteditable=\\\"false\\\"><br></p><p><br></p>\"	none
+div \"<span></span><span contenteditable=\\\"false\\\"></span><span>abc</span>\"	host:0
+div \"<span></span><span contenteditable=\\\"false\\\">abc</span><span>def</span>\"	host:0
+div \"<span></span><span contenteditable=\\\"false\\\"><br></span><span>abc</span>\"	host:0
+div \"<span></span><span contenteditable=\\\"false\\\"></span><span><br></span>\"	host:0
+div \"<span></span><span contenteditable=\\\"false\\\">abc</span><span><br></span>\"	host:0
+div \"<span></span><span contenteditable=\\\"false\\\"><br></span><span><br></span>\"	host:0
+div \"<div><span></span><span contenteditable=\\\"false\\\"></span><span>abc</span></div>\"	0div:0
+div \"<div><span></span><span contenteditable=\\\"false\\\">abc</span><span>def</span></div>\"	0div:0
+div \"<div><span></span><span contenteditable=\\\"false\\\"><br></span><span>abc</span></div>\"	0div:0
+div \"<div><span></span><span contenteditable=\\\"false\\\"></span><span><br></span></div>\"	0div:0
+div \"<div><span></span><span contenteditable=\\\"false\\\">abc</span><span><br></span></div>\"	0div:0
+div \"<div><span></span><span contenteditable=\\\"false\\\"><br></span><span><br></span></div>\"	0div:0
+div \"<span>abc</span><span contenteditable=\\\"false\\\"></span>\"	0span/0t:0
+div \"<span>abc</span><span contenteditable=\\\"false\\\">def</span>\"	0span/0t:0
+div \"<span>abc</span><span contenteditable=\\\"false\\\"><br></span>\"	0span/0t:0
+div \"<span><br></span><span contenteditable=\\\"false\\\"></span>\"	0span:0
+div \"<span><br></span><span contenteditable=\\\"false\\\">abc</span>\"	0span:0
+div \"<span><br></span><span contenteditable=\\\"false\\\"><br></span>\"	0span:0
+div \"<p>abc</p><p contenteditable=\\\"false\\\"></p>\"	0p/0t:0
+div \"<p>abc</p><p contenteditable=\\\"false\\\">def</p>\"	0p/0t:0
+div \"<p>abc</p><p contenteditable=\\\"false\\\"><br></p>\"	0p/0t:0
+div \"<p><br></p><p contenteditable=\\\"false\\\"></p>\"	0p:0
+div \"<p><br></p><p contenteditable=\\\"false\\\">abc</p>\"	0p:0
+div \"<p><br></p><p contenteditable=\\\"false\\\"><br></p>\"	0p:0
+div \"<input>abc\"	host:0
+div \"<hr>abc\"	host:0
+div \"<textarea>abc</textarea>def\"	host:0
+div \"<div><input>abc</div>\"	0div:0
+div \"<div><hr>abc</div>\"	0div:0
+div \"<div><textarea>abc</textarea>def</div>\"	0div:0
+div \"<table><tr><td>abc</table>\"	host:0
+div \" <table><tr><td>abc</table>\"	host:1
+div \"<ul><li>abc</ul>\"	0ul/0li/0t:0
+div \"<ul>\\n <li>\\n  <b>abc</b></ul>\"	0ul/1li/1b/0t:0
+div \"<ul><li></ul>\"	0ul/0li:0
+div \"<h1></h1><p>abc\"	1p/0t:0
+div \"<!-- c -->abc\"	1t:0
+div \"<!-- c --><p>abc\"	1p/0t:0
+div \"\\n\\n\"	host:0
+div \"\\n\"	host:0
+div \"<div style=\\\"display:none\\\">x</div>abc\"	1t:0
+div \"<span style=\\\"display:none\\\">x</span><b>abc</b>\"	1b/0t:0
+div \"<div style=\\\"display:none\\\">x</div>\"	host:0
+div \"<span style=\\\"display:inline-block\\\"></span>abc\"	1t:0
+div \"<span style=\\\"display:inline-block\\\">x</span>abc\"	0span/0t:0
+div \"<div></div>\"	host:0
+div \"<div><div></div></div>\"	host:0
+div \"<div style=\\\"height:10px\\\"></div>abc\"	0div:0
+div \"<div style=\\\"height:10px\\\"></div>\"	0div:0
+div \"<div style=\\\"padding:4px\\\"></div>abc\"	0div:0
+div \"<div style=\\\"visibility:hidden\\\">x</div>abc\"	1t:0
+div \"<svg width=5 height=5></svg>abc\"	1t:0
+div \"<button>x</button>abc\"	0button/0t:0
+div \"<select><option>x</select>abc\"	host:0
+div \"<p><img></p>abc\"	0p:0
+div \"<p> <img></p>abc\"	0p:0
+div \"<details><summary>abc</summary>x</details>\"	0details/0summary/0t:0
+div \"<b><i></i></b>abc\"	1t:0
+div \"<b> <i> </i></b>abc\"	1t:0
+div \"<b><i> </i></b>\"	host:0
+div \"<wbr>abc\"	1t:0
+div \"<div>\\n<p>\\n\\n  abc\"	0div/1p/0t:4
+div \"<blockquote><div> abc\"	0blockquote/0div/0t:0
+div \"<div style=\\\"position:absolute\\\"></div>abc\"	1t:0
+div \"<div style=\\\"float:left\\\"></div>abc\"	1t:0
+div \"<div style=\\\"float:left\\\">x</div>abc\"	0div/0t:0
+div \"<p style=\\\"white-space:pre-line\\\">\\nabc\"	0p/0t:0
+div \"<p style=\\\"white-space:pre-line\\\">  abc\"	0p/0t:2
+div \"<ruby>a<rt>b</ruby>\"	0ruby/0t:0
+div \"​abc\"	0t:0
+div \"&#x1F469;abc\"	0t:0
+div \"<object></object>abc\"	host:0
+div \"<iframe></iframe>abc\"	host:0
+span \"\"	host:0
+span \"abc\"	0t:0
+span \"<br>\"	host:0
+span \"<br><br>\"	host:0
+span \"<span>abc</span>\"	0span/0t:0
+span \"<span><br></span>\"	0span:0
+span \"<span><br><br></span>\"	0span:0
+span \"<span></span>\"	host:0
+span \"<b></b>\"	host:0
+span \"<i></i>\"	host:0
+span \"<u></u>\"	host:0
+span \"<s></s>\"	host:0
+span \"<code></code>\"	host:0
+span \"<a href=\\\"foo.html\\\"></a>\"	host:0
+span \"<foobar></foobar>\"	host:0
+span \"<input>\"	host:0
+span \"<img alt=\\\"foo\\\">\"	host:0
+span \"<span></span><span>abc</span>\"	1span/0t:0
+span \"<span></span><span><br></span>\"	1span:0
+span \"<span>abc</span><span>abc</span>\"	0span/0t:0
+span \"<span>abc</span><span><br></span>\"	0span/0t:0
+span \"<span><br></span><span><br></span>\"	0span:0
+span \"<span><br></span><span>abc</span>\"	0span:0
+span \"<span> </span><span>abc</span>\"	1span/0t:0
+span \"<span> </span><span><br></span>\"	1span:0
+span \" <span></span><span>abc</span>\"	2span/0t:0
+span \" <span></span><span><br></span>\"	2span:0
+span \"<span contenteditable=\\\"false\\\"></span>\"	host:0
+span \"<span contenteditable=\\\"false\\\">abc</span>\"	host:0
+span \"<span contenteditable=\\\"false\\\"><br></span>\"	host:0
+span \"<span contenteditable=\\\"false\\\"></span><span>abc</span>\"	host:0
+span \"<span contenteditable=\\\"false\\\">abc</span><span>def</span>\"	host:0
+span \"<span contenteditable=\\\"false\\\"><br></span><span>abc</span>\"	host:0
+span \"<span contenteditable=\\\"false\\\"></span><span><br></span>\"	host:0
+span \"<span contenteditable=\\\"false\\\">abc</span><span><br></span>\"	host:0
+span \"<span contenteditable=\\\"false\\\"><br></span><span><br></span>\"	host:0
+span \"<span></span><span contenteditable=\\\"false\\\"></span><span>abc</span>\"	host:0
+span \"<span></span><span contenteditable=\\\"false\\\">abc</span><span>def</span>\"	host:0
+span \"<span></span><span contenteditable=\\\"false\\\"><br></span><span>abc</span>\"	host:0
+span \"<span></span><span contenteditable=\\\"false\\\"></span><span><br></span>\"	host:0
+span \"<span></span><span contenteditable=\\\"false\\\">abc</span><span><br></span>\"	host:0
+span \"<span></span><span contenteditable=\\\"false\\\"><br></span><span><br></span>\"	host:0
+span \"<span>abc</span><span contenteditable=\\\"false\\\"></span>\"	0span/0t:0
+span \"<span>abc</span><span contenteditable=\\\"false\\\">def</span>\"	0span/0t:0
+span \"<span>abc</span><span contenteditable=\\\"false\\\"><br></span>\"	0span/0t:0
+span \"<span><br></span><span contenteditable=\\\"false\\\"></span>\"	0span:0
+span \"<span><br></span><span contenteditable=\\\"false\\\">abc</span>\"	0span:0
+span \"<span><br></span><span contenteditable=\\\"false\\\"><br></span>\"	0span:0
+span \"<input>abc\"	host:0
+span \"<textarea>abc</textarea>def\"	host:0
+span \"<!-- c -->abc\"	1t:0
+span \"\\n\\n\"	host:0
+span \"\\n\"	host:0
+span \"<span style=\\\"display:none\\\">x</span><b>abc</b>\"	1b/0t:0
+span \"<span style=\\\"display:inline-block\\\"></span>abc\"	1t:0
+span \"<span style=\\\"display:inline-block\\\">x</span>abc\"	0span/0t:0
+span \"<svg width=5 height=5></svg>abc\"	1t:0
+span \"<button>x</button>abc\"	0button/0t:0
+span \"<select><option>x</select>abc\"	host:0
+span \"<b><i></i></b>abc\"	1t:0
+span \"<b> <i> </i></b>abc\"	1t:0
+span \"<b><i> </i></b>\"	host:0
+span \"<wbr>abc\"	1t:0
+span \"<ruby>a<rt>b</ruby>\"	0ruby/0t:0
+span \"​abc\"	0t:0
+span \"&#x1F469;abc\"	0t:0
+span \"<object></object>abc\"	host:0
+span \"<iframe></iframe>abc\"	host:0

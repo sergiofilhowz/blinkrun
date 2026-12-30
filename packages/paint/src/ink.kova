@@ -1,0 +1,197 @@
+// Where glyphs cross a line below or above them: `text-decoration-skip-ink`, as Skia's
+// `SkTextBlob::getIntercepts`.
+
+import gfx
+import gfx::raster
+import std::math
+
+// Glyphs are looked at in this size, where fonts have no hints.
+const INK_SIZE: f32 = 1024.0
+// Blink frees no more than this beside a glyph.
+const WIDEST_GAP: f32 = 13.0
+// Parts of a curve that are taken as straight.
+const CURVE_PARTS: usize = 16
+
+// Where a path is between two heights.
+struct Gap {
+    top: f32,
+    bottom: f32,
+    left: f32,
+    right: f32,
+}
+
+fn (g: mut Gap)->widen(x: f32) {
+    g.left = math::min(g.left, x)
+    g.right = math::max(g.right, x)
+}
+
+fn (g: mut Gap)->cross(a: raster::Point, b: raster::Point) {
+    if math::min(a.y, b.y) > g.bottom || math::max(a.y, b.y) < g.top {
+        return
+    }
+    for p in [a, b] {
+        if p.y > g.top && p.y < g.bottom {
+            g->widen(p.x)
+        }
+    }
+    if a.y == b.y {
+        return
+    }
+    for at in [g.top, g.bottom] {
+        let t: f32 = (at - a.y) / (b.y - a.y)
+        if t >= 0.0 && t < 1.0 {
+            g->widen(a.x + t * (b.x - a.x))
+        }
+    }
+}
+
+fn (g: mut Gap)->curve(points: []raster::Point, weight: f32) {
+    var from: raster::Point = points[0]
+    for i in 1..=CURVE_PARTS {
+        let t: f32 = f32(i) / f32(CURVE_PARTS)
+        let u: f32 = 1.0 - t
+        let to: raster::Point
+        if points.len() == 4 {
+            let a: f32 = u * u * u
+            let b: f32 = 3.0 * u * u * t
+            let c: f32 = 3.0 * u * t * t
+            let d: f32 = t * t * t
+            to = raster::Point{
+                x: a * points[0].x + b * points[1].x + c * points[2].x + d * points[3].x,
+                y: a * points[0].y + b * points[1].y + c * points[2].y + d * points[3].y,
+            }
+        } else {
+            let a: f32 = u * u
+            let b: f32 = 2.0 * u * t * weight
+            let c: f32 = t * t
+            let sum: f32 = a + b + c
+            to = raster::Point{
+                x: (a * points[0].x + b * points[1].x + c * points[2].x) / sum,
+                y: (a * points[0].y + b * points[1].y + c * points[2].y) / sum,
+            }
+        }
+        g->cross(from, to)
+        from = to
+    }
+}
+
+fn (g: mut Gap)->path(path: raster::Path) {
+    var at: usize = 0
+    var weight: usize = 0
+    var start = raster::Point{ x: 0.0, y: 0.0 }
+    for verb in path.verbs {
+        match verb {
+            raster::Verb.Move => {
+                start = path.points[at]
+                at += 1
+            }
+            raster::Verb.Line => {
+                g->cross(path.points[at - 1], path.points[at])
+                at += 1
+            }
+            raster::Verb.Quad => {
+                g->curve(path.points[(at - 1)..<(at + 2)], 1.0)
+                at += 2
+            }
+            raster::Verb.Conic => {
+                g->curve(path.points[(at - 1)..<(at + 2)], path.weights[weight])
+                weight += 1
+                at += 2
+            }
+            raster::Verb.Cubic => {
+                g->curve(path.points[(at - 1)..<(at + 3)], 1.0)
+                at += 3
+            }
+            raster::Verb.Close => {
+                if at > 0 {
+                    g->cross(path.points[at - 1], start)
+                }
+            }
+        }
+    }
+}
+
+// Cuts holes into what follows where the glyphs come near the line between `top` and `bottom`. Ends
+// with `restore`.
+fn (r: mut Recorder)->skip_ink(w: Words, top: f32, bottom: f32, thick: f32) {
+    r->save()
+    if r.fonts.system == null {
+        return
+    }
+    let beside: f32 = math::min(thick, WIDEST_GAP)
+    var pen: f32 = w.x
+    for index in w.first..<w.end {
+        let run: gfx::GlyphRun = r.list.runs[usize(index)].clone()
+        let shrink: f32 = run.size / INK_SIZE
+        for g in run.glyphs {
+            let x: f32 = pen + g.x
+            pen += g.advance
+            let shape: u32 = r->ink_shape(run, g.id)
+            if shape == 0 {
+                continue
+            }
+            // Parts of the line of less than half a px don't count.
+            var gap = Gap{
+                top: (top + 0.5 - w.y - g.y) / shrink,
+                bottom: (bottom - 0.5 - w.y - g.y) / shrink,
+                left: 1.0e9,
+                right: -1.0e9,
+            }
+            let ink: Ink = r.inks[usize(shape) - 1]
+            if ink.bounds.bottom < gap.top || ink.bounds.top > gap.bottom {
+                continue
+            }
+            gap->path(ink.path)
+            if gap.left <= gap.right {
+                r->cut_out(
+                    raster::Rect{
+                        left: x + gap.left * shrink - beside,
+                        top: top - 1.0,
+                        right: x + gap.right * shrink + beside,
+                        bottom: bottom + 1.0,
+                    },
+                )
+            }
+        }
+    }
+}
+
+// The outline of a glyph, kept for the next one like it.
+struct Ink {
+    path: raster::Path,
+    bounds: raster::Rect,
+}
+
+// Its place in `inks` plus one, 0 for one without an outline.
+fn (r: mut Recorder)->ink_shape(run: gfx::GlyphRun, id: u32) u32 {
+    let key: u64 = (u64(run.font) << 32) | u64(id)
+    let known: ?u32 = r.ink_places.get(key)
+    if known != null {
+        return known
+    }
+    var one = gfx::GlyphRun{
+        font: run.font,
+        size: INK_SIZE,
+        start: 0,
+        end: 0,
+        rtl: false,
+        advance: 0.0,
+        glyphs: List<gfx::Glyph>.new(),
+        upright: false,
+    }
+    one.glyphs->push(
+        gfx::Glyph{ id: id, cluster: 0, advance: 0.0, x: 0.0, y: 0.0, safe_to_break: true },
+    )
+    var place: u32 = 0
+    let system: mut ?gfx::FontSystem = mut r.fonts.system
+    if system != null {
+        let path: raster::Path = system->run_path(one, 0.0, 0.0)
+        if !path.is_empty() {
+            let bounds: raster::Rect = path.bounds()
+            r.inks->push(Ink{ path: own path, bounds: bounds })
+            place = u32(r.inks.len())
+        }
+    }
+    r.ink_places->put(key, place)
+    return place
+}

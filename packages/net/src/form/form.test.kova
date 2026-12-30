@@ -1,0 +1,100 @@
+import net
+import net::url
+import std::testing
+
+fn sample() List<Entry> {
+    var out = List<Entry>.new()
+    out->push(Entry{ name: "a\"b", value: Value.Text{ text: "x\ny" } })
+    out->push(
+        Entry{
+            name: "f",
+            value: Value.File{
+                name: "é\n.txt",
+                kind: "",
+                body: net::BodyPart.File{ path: "/tmp/x", offset: 0, length: 3 },
+            },
+        },
+    )
+    return out
+}
+
+test "multipart keeps files on the disk" {
+    let parts: List<net::BodyPart> = multipart(sample(), "B")
+    testing::expect(parts.len() == 3)
+    let first: net::BodyPart = parts[0].clone()
+    match first {
+        net::BodyPart.Bytes => {
+            testing::expect(
+                String.over(first.bytes)
+                == "--B\r\nContent-Disposition: form-data; name=\"a%22b\"\r\n\r\nx\r\ny\r\n--B\r\nContent-Disposition: form-data; name=\"f\"; filename=\"é%0A.txt\"\r\nContent-Type: application/octet-stream\r\n\r\n",
+            )
+        }
+        _ => panic("the text comes first")
+    }
+    testing::expect(url_encoded(sample()) == "a%22b=x%0D%0Ay&f=%C3%A9%0D%0A.txt")
+    testing::expect(plain(sample()) == "a\"b=x\r\ny\r\nf=é\r\n.txt\r\n")
+    testing::expect(
+        new_boundary([_]u8([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 61, 62, 255]))
+        == "----WebKitFormBoundaryABCDEFGHIJKLM9AB",
+    )
+}
+
+// The names and values that a body with the boundary `B` holds; "refused" for a broken one.
+fn read(body: String) String {
+    let entries: ?List<Entry> = parse_multipart(body.bytes(), "B")
+    if entries == null {
+        return "refused"
+    }
+    var out: String = ""
+    for one in entries {
+        match one.value {
+            Value.Text => out->append("${one.name}=${one.value.text}|")
+            Value.File => out->append("${one.name}=${one.value.name} ${one.value.kind}|")
+        }
+    }
+    return out
+}
+
+const FIRST_FIELD: String = "\r\nContent-Disposition: form-data; name=a"
+
+// Thousands more are compared with Chromium by `tools/check_pure.py`.
+test "reading multipart" {
+    let file: String = "\r\nContent-Disposition: form-data; name=\"f%22\"; filename=\"x\"\r\nContent-Type: image/png\r\n\r\n--\r\n"
+    testing::expect(
+        read("--B${FIRST_FIELD}\r\n\r\n1\r\n--B${file}\r\n--B--\r\n") == "a=1|f%22=x image/png|",
+    )
+    testing::expect(read("before\r\n--B \t${FIRST_FIELD}\r\n\r\n1\r\n--B--  \r\nafter") == "a=1|")
+    for end in ["", "--", "--x", "\r\n", " --"] {
+        testing::expect(
+            (read("--B${FIRST_FIELD}\r\n\r\n1\r\n--B${end}") == "refused") == (end != "--"),
+        )
+    }
+    for broken in [
+        "",
+        "--B--\r\n",
+        "--B\r\n\r\n1\r\n--B--",
+        "--B${FIRST_FIELD};\r\n\r\n1\r\n--B--",
+        "--B${FIRST_FIELD}\r\n\r\n\xff\r\n--B--",
+    ] {
+        testing::expect(read(broken) == "refused")
+    }
+    testing::expect(read("--B${FIRST_FIELD}; NAME=b, x\r\n\r\n1\r\n--B--") == "b=1|")
+    testing::expect(
+        read("--B${FIRST_FIELD}; filename=f\r\nno field\r\n\r\n1\r\n--B--") == "a=f text/plain|",
+    )
+}
+
+test "names of downloads" {
+    let u: ?url::Url = url::Url.parse("https://a.test/x/r%20p", null)
+    if u == null {
+        panic("bad URL")
+    }
+    testing::expect(
+        download_name("attachment; filename*=UTF-8''%e2%82%ac.txt; filename=x", "", u, "")
+        == "€.txt",
+    )
+    testing::expect(download_name("attachment; filename=\"../a\\\"b\"", "", u, "") == "_a_b")
+    testing::expect(download_name("attachment", "s.txt", u, "text/html") == "s.txt")
+    testing::expect(download_name(null, "", u, "application/pdf") == "r p.pdf")
+    testing::expect(Disposition.parse("Attachment ; filename = a.txt ; x").kind == "attachment")
+}

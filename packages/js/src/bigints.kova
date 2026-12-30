@@ -1,0 +1,348 @@
+import jsvm::syntax
+import std::math
+
+// BigInts: T_BIGINT cells of 64-bit limbs, lowest first, without leading zeros.
+
+fn (vm: mut Vm)->new_bigint(limbs: []u64, negative: bool) u32 {
+    var n: usize = limbs.len()
+    for n > 0 && limbs[n - 1] == 0 {
+        n -= 1
+    }
+    let flags: u64
+    if negative && n > 0 {
+        flags = B_NEGATIVE
+    } else {
+        flags = 0
+    }
+    let c: u32 = vm->alloc(1 + u32(n))
+    vm->put(c, header(T_BIGINT, flags, u32(n)))
+    for i in 0..<n {
+        vm->put(c + 1 + u32(i), limbs[i])
+    }
+    return c
+}
+
+// The BigInt of a magnitude, lowest limb first.
+pub fn (vm: mut Vm)->bigint(limbs: []u64, negative: bool) Value {
+    return Value.bigint_at(vm->new_bigint(limbs, negative))
+}
+
+// The magnitude of a BigInt, lowest limb first, empty for 0.
+pub fn (vm: Vm).bigint_limbs(v: Value) List<u64> {
+    var out = List<u64>.new()
+    for i in 0..<high(vm.w(v.cell())) {
+        out->push(vm.w(v.cell() + 1 + i))
+    }
+    return out
+}
+
+// Whether a BigInt is below 0.
+pub fn (vm: Vm).bigint_is_negative(v: Value) bool {
+    return (vm.w(v.cell()) & B_NEGATIVE) != 0
+}
+
+// The BigInt of an integer.
+pub fn (vm: mut Vm)->bigint_from_i64(n: i64) Value {
+    if n < 0 {
+        return vm->bigint([0 -% u64.wrap(n)], true)
+    }
+    return vm->bigint([u64(n)], false)
+}
+
+// The BigInt of an integer.
+pub fn (vm: mut Vm)->bigint_from_u64(n: u64) Value {
+    return vm->bigint([n], false)
+}
+
+// A BigInt modulo 2^64, in two's complement.
+pub fn (vm: Vm).bigint_to_u64(v: Value) u64 {
+    if high(vm.w(v.cell())) == 0 {
+        return 0
+    }
+    let n: u64 = vm.w(v.cell() + 1)
+    if vm.bigint_is_negative(v) {
+        return 0 -% n
+    }
+    return n
+}
+
+// The decimal digits of a BigInt.
+fn (vm: Vm).bigint_text(c: u32) String {
+    let v: Value = Value.bigint_at(c)
+    var limbs: List<u64> = vm.bigint_limbs(v)
+    if limbs.len() == 0 {
+        return "0"
+    }
+    // Nine digits at a time, from the lowest.
+    var groups = List<u32>.new()
+    for limbs.len() > 0 {
+        var rest: u64 = 0
+        for i in (0..<limbs.len()).reversed() {
+            let top: u64 = (rest << 32) | (limbs[i] >> 32)
+            let mid: u64 = ((top % 1_000_000_000) << 32) | (limbs[i] & 0xFFFF_FFFF)
+            limbs[i] = ((top / 1_000_000_000) << 32) | (mid / 1_000_000_000)
+            rest = mid % 1_000_000_000
+        }
+        groups->push(u32(rest))
+        for limbs.len() > 0 && limbs[limbs.len() - 1] == 0 {
+            limbs->pop()
+        }
+    }
+    var out = ""
+    if vm.bigint_is_negative(v) {
+        out->append("-")
+    }
+    out->append("${groups[groups.len() - 1]}")
+    for g in groups[..<(groups.len() - 1)].reversed() {
+        out->append("${g:09}")
+    }
+    return out
+}
+
+// `ToBigInt`.
+pub fn (vm: mut Vm)->to_bigint(host: mut Host, v: Value) Value!Thrown {
+    if v.is_bigint() {
+        return v
+    }
+    if v.is_object() {
+        let p: Value = try vm->to_primitive(mut host, v, Hint.Number)
+        return try vm->to_bigint(mut host, p)
+    }
+    if v.is_boolean() {
+        return vm->bigint_from_u64(u64(v == TRUE))
+    }
+    if v.is_string() {
+        let n: Value = vm->string_bigint(v.cell())
+        if n.is_undefined() {
+            return vm->throw_syntax("Cannot convert ${vm.utf8_of(v.cell())} to a BigInt")
+        }
+        return n
+    }
+    return vm->throw_type("Cannot convert ${vm.show(v)} to a BigInt")
+}
+
+// `StringToBigInt`: `undefined` for text that is none.
+pub fn (vm: mut Vm)->string_bigint(c: u32) Value {
+    let text: String = vm.utf8_of(c)
+    let digits: String = text.trim()
+    if digits.len() == 0 {
+        return vm->bigint([], false)
+    }
+    if digits.len() > 2 && digits[0] == '0' {
+        match digits[1] {
+            'x', 'X' => return vm->digits_bigint(digits[2..], 16, false)
+            'o', 'O' => return vm->digits_bigint(digits[2..], 8, false)
+            'b', 'B' => return vm->digits_bigint(digits[2..], 2, false)
+            _ => {}
+        }
+    }
+    if digits[0] == '-' {
+        return vm->digits_bigint(digits[1..], 10, true)
+    }
+    if digits[0] == '+' {
+        return vm->digits_bigint(digits[1..], 10, false)
+    }
+    return vm->digits_bigint(digits, 10, false)
+}
+
+fn (vm: mut Vm)->digits_bigint(digits: String, base: u32, negative: bool) Value {
+    if digits.len() == 0 {
+        return UNDEFINED
+    }
+    // Limbs of 32 bits here, so that a step can't overflow.
+    var small = List<u32>.new()
+    for b in digits.bytes() {
+        let d: u32 = syntax::digit_value(b)
+        if d >= base {
+            return UNDEFINED
+        }
+        var carry = u64(d)
+        for x in mut small {
+            let n: u64 = u64(x) * u64(base) + carry
+            x.* = u32.wrap(n)
+            carry = n >> 32
+        }
+        if carry != 0 {
+            small->push(u32(carry))
+        }
+    }
+    var limbs = List<u64>.new()
+    for two in small.chunks(2) {
+        var n = u64(two[0])
+        if two.len() == 2 {
+            n |= u64(two[1]) << 32
+        }
+        limbs->push(n)
+    }
+    return vm->bigint(limbs, negative)
+}
+
+// `==` where one side is a BigInt and neither an object, a boolean or nullish.
+fn (vm: mut Vm)->bigint_loose_equals(a: Value, b: Value) bool {
+    if !a.is_bigint() {
+        return vm->bigint_loose_equals(b, a)
+    }
+    if b.is_bigint() {
+        return vm.bigint_equal(a.cell(), b.cell())
+    }
+    if b.is_string() {
+        let n: Value = vm->string_bigint(b.cell())
+        return n.is_bigint() && vm.bigint_equal(a.cell(), n.cell())
+    }
+    return b.is_number() && vm.compare_bigint_number(a, b.as_number()) == 0
+}
+
+// Below 0, 0 or above it; 2 for NaN.
+fn (vm: Vm).compare_bigint_number(a: Value, n: f64) i32 {
+    if n != n + 0.0 && !(n == f64.INF) && !(n == -f64.INF) {
+        return 2
+    }
+    if n == f64.INF {
+        return -1
+    }
+    if n == -f64.INF {
+        return 1
+    }
+    let limbs: List<u64> = vm.bigint_limbs(a)
+    let below: bool = vm.bigint_is_negative(a)
+    if limbs.len() == 0 {
+        if n > 0.0 {
+            return -1
+        }
+        return i32(n < 0.0)
+    }
+    if below != (n < 0.0) || n == 0.0 {
+        if below {
+            return -1
+        }
+        return 1
+    }
+    let sign: i32
+    let m: f64
+    if below {
+        sign = -1
+        m = -n
+    } else {
+        sign = 1
+        m = n
+    }
+    // The magnitude of `n` as whole limbs, and whether a fraction is left.
+    let bits: u64 = f64.to_bits(m)
+    let exponent: i32 = i32((bits >> 52) & 0x7FF) - 1075
+    let mantissa: u64 = (bits & 0xF_FFFF_FFFF_FFFF) | 0x10_0000_0000_0000
+    var whole = List<u64>.new()
+    var rest: bool = false
+    if exponent < 0 {
+        if exponent > -53 {
+            whole->push(mantissa >> u64(-exponent))
+            rest = (mantissa & ((1 << u64(-exponent)) - 1)) != 0
+        } else {
+            rest = true
+        }
+    } else {
+        for _ in 0..<(exponent / 64) {
+            whole->push(0)
+        }
+        let shift = u64(exponent % 64)
+        whole->push(mantissa << shift)
+        if shift > 0 {
+            whole->push(mantissa >> (64 - shift))
+        }
+    }
+    for whole.len() > 0 && whole[whole.len() - 1] == 0 {
+        whole->pop()
+    }
+    if limbs.len() != whole.len() {
+        if limbs.len() < whole.len() {
+            return -sign
+        }
+        return sign
+    }
+    for i in (0..<limbs.len()).reversed() {
+        if limbs[i] != whole[i] {
+            if limbs[i] < whole[i] {
+                return -sign
+            }
+            return sign
+        }
+    }
+    if rest {
+        return -sign
+    }
+    return 0
+}
+
+// The BigInt of a whole number.
+pub fn (vm: mut Vm)->bigint_from_number(n: f64) Value {
+    let m: f64 = math::abs(n)
+    if m < 9007199254740992.0 {
+        return vm->bigint([u64(m)], n < 0.0)
+    }
+    let bits: u64 = f64.to_bits(m)
+    let exponent: u32 = u32(bits >> 52) - 1075
+    let mantissa: u64 = (bits & 0xF_FFFF_FFFF_FFFF) | 0x10_0000_0000_0000
+    var limbs = List<u64>.filled(usize(exponent / 64), 0)
+    let shift = u64(exponent % 64)
+    limbs->push(mantissa << shift)
+    if shift > 11 {
+        limbs->push(mantissa >> (64 - shift))
+    }
+    return vm->bigint(limbs, n < 0.0)
+}
+
+// The number nearest to a BigInt, ties to even; infinite past the largest.
+pub fn (vm: Vm).bigint_to_number(v: Value) f64 {
+    let limbs: List<u64> = vm.bigint_limbs(v)
+    let n: usize = limbs.len()
+    if n == 0 {
+        return 0.0
+    }
+    if n > 16 {
+        if vm.bigint_is_negative(v) {
+            return -f64.INF
+        }
+        return f64.INF
+    }
+    // The highest 64 bits, with the lowest of them set when anything is left below.
+    let top: u64 = limbs[n - 1]
+    let zeros = u64(leading_zeros(top))
+    var bits: u64 = top << zeros
+    var rest: bool = false
+    if n > 1 {
+        if zeros > 0 {
+            bits |= limbs[n - 2] >> (64 - zeros)
+        }
+        rest = (limbs[n - 2] << zeros) != 0
+        for x in limbs[..<(n - 2)] {
+            rest = rest || x != 0
+        }
+    }
+    // To 53 bits by hand, as the conversion from u64 would round twice.
+    var kept: u64 = bits >> 11
+    let cut: u64 = bits & 0x7FF
+    if cut > 0x400 || (cut == 0x400 && (rest || (kept & 1) == 1)) {
+        kept += 1
+    }
+    let r: f64 = f64(kept) * math::pow(2.0, f64(i64(n * 64) - 53 - i64(zeros)))
+    if vm.bigint_is_negative(v) {
+        return -r
+    }
+    return r
+}
+
+fn leading_zeros(x: u64) u32 {
+    if x == 0 {
+        return 64
+    }
+    var n: u32 = 0
+    var v: u64 = x
+    var step: u32 = 32
+    for step > 0 {
+        if (v >> u64(64 - step)) == 0 {
+            v <<= u64(step)
+            n += step
+        }
+        step /= 2
+    }
+    return n
+}

@@ -1,0 +1,116 @@
+import net::url
+import std::json
+import std::testing
+
+fn at(address: String, reach: Reach) Access {
+    let u: ?url::Url = url::Url.parse(address, null)
+    if u == null {
+        panic("bad URL")
+    }
+    return Access{ url: u.clone(), reach: reach, now: 1000000.0, top_site: "https://a.test" }
+}
+
+test "who gets what" {
+    var jar: Jar = Jar.new()
+    let home: Access = at("https://a.test/x/y", Reach.SameSite)
+    try jar->set("s=1; SameSite=Strict; Path=/", home)
+    try jar->set("l=1; SameSite=Lax; Path=/", home)
+    try jar->set("u=1; Path=/", home)
+    try jar->set("n=1; SameSite=None; Secure; Path=/", home)
+    try jar->set("h=1; HttpOnly; Path=/", home)
+    try jar->set("p=1; Partitioned; Secure; SameSite=None; Path=/", home)
+    testing::expect(jar.header_for(home) == "s=1; l=1; u=1; n=1; h=1; p=1")
+    testing::expect(jar.document_cookie(home) == "s=1; l=1; u=1; n=1; p=1")
+    testing::expect(
+        jar.header_for(at("https://a.test/", Reach.TopLevel)) == "l=1; u=1; n=1; h=1; p=1",
+    )
+    testing::expect(
+        jar.header_for(at("https://a.test/", Reach.TopLevelUnsafe)) == "u=1; n=1; h=1; p=1",
+    )
+    var later: Access = at("https://a.test/", Reach.TopLevelUnsafe)
+    later.now += 121.0
+    testing::expect(jar.header_for(later) == "n=1; p=1")
+    testing::expect(jar.header_for(at("https://a.test/", Reach.CrossSite)) == "n=1; p=1")
+    testing::expect(jar.header_for(at("wss://a.test/", Reach.CrossSite)) == "n=1; p=1")
+    testing::expect(jar.header_for(at("https://b.test/", Reach.SameSite)) == "")
+}
+
+test "refusals" {
+    var jar: Jar = Jar.new()
+    let cross: Access = at("https://a.test/", Reach.CrossSite)
+    testing::expect(jar->set("a=1", cross).error == Refusal.CrossSite)
+    testing::expect(jar->set("a=1; SameSite=None; Secure", cross).error == null)
+    let page: Access = at("https://a.test/", Reach.SameSite)
+    testing::expect(jar->set_from_script("a=1; HttpOnly", page).error == Refusal.HttpOnly)
+    testing::expect(jar->set("h=1; HttpOnly", page).error == null)
+    testing::expect(jar->set_from_script("h=2", page).error == Refusal.HttpOnly)
+    testing::expect(jar->set("a=1", at("http://a.test/", Reach.SameSite)).error == Refusal.Secure)
+    testing::expect(jar->set("a=1", at("file:///x", Reach.SameSite)).error == Refusal.Scheme)
+}
+
+test "how far a request reaches" {
+    let page: url::Origin = at("https://a.test/", Reach.SameSite).url.origin()
+    let sub: url::Url = at("https://x.a.test/", Reach.SameSite).url
+    let socket: url::Url = at("wss://x.a.test/", Reach.SameSite).url
+    let plain: url::Url = at("http://a.test/", Reach.SameSite).url
+    testing::expect(reach_of(sub, page, false, "GET") == Reach.SameSite)
+    testing::expect(reach_of(socket, page, false, "GET") == Reach.SameSite)
+    testing::expect(reach_of(plain, page, false, "GET") == Reach.CrossSite)
+    testing::expect(reach_of(plain, page, true, "GET") == Reach.TopLevel)
+    testing::expect(reach_of(plain, page, true, "POST") == Reach.TopLevelUnsafe)
+    testing::expect(reach_of(plain, null, true, "POST") == Reach.SameSite)
+}
+
+test "to Playwright and back" {
+    var jar: Jar = Jar.new()
+    try jar->set("a=\"1\"; Path=/x; Max-Age=60; HttpOnly", at("https://a.test/", Reach.SameSite))
+    try jar->set(
+        "b=2; Domain=a.test; Secure; SameSite=Strict",
+        at("https://a.test/", Reach.SameSite),
+    )
+    let text: String = to_json(jar.list([], 1000000.0))
+    testing::expect(
+        text
+        == "[{\"name\":\"a\",\"value\":\"\\\"1\\\"\",\"domain\":\"a.test\",\"path\":\"/x\",\"expires\":1000060.0,\"httpOnly\":true,\"secure\":false,\"sameSite\":\"Lax\"},{\"name\":\"b\",\"value\":\"2\",\"domain\":\".a.test\",\"path\":\"/\",\"expires\":-1.0,\"httpOnly\":false,\"secure\":true,\"sameSite\":\"Strict\"}]",
+    )
+    let read: json::Value = try json::deserialize<json::Value>(text.clone())
+    var other: Jar = Jar.new()
+    for cookie in from_json(read) {
+        other->put(cookie.clone(), 1000000.0)
+    }
+    testing::expect(to_json(other.list([], 1000000.0)) == text)
+    testing::expect(other.list([at("https://b.a.test/", Reach.SameSite).url], 1000000.0).len() == 1)
+}
+
+test "the revision tells of every change, and of nothing else" {
+    var jar: Jar = Jar.new()
+    let home: Access = at("https://a.test/", Reach.SameSite)
+    var last: u64 = jar.revision()
+    for line in ["a=1", "a=1", "a=2", "b=1; HttpOnly", "a=; Max-Age=0"] {
+        try jar->set(line, home)
+        testing::expect(jar.revision() > last)
+        last = jar.revision()
+    }
+    // Gone already, refused, only read, nothing to remove.
+    try jar->set("a=; Max-Age=0", home)
+    testing::expect(jar->set("c=1; Domain=b.test", home).error != null)
+    testing::expect(jar->set_from_script("b=2", home).error == Refusal.HttpOnly)
+    testing::expect(jar.header_for(home) == "b=1")
+    jar->remove_where(fn(c: Cookie) bool {
+        return c.name == "x"
+    })
+    testing::expect(jar.revision() == last)
+    let kept: List<Cookie> = jar.list([], home.now)
+    jar->remove_where(fn(c: Cookie) bool {
+        return c.name == "b"
+    })
+    testing::expect(jar.revision() > last)
+    last = jar.revision()
+    jar->clear()
+    testing::expect(jar.revision() == last)
+    jar->put(kept[0].clone(), home.now)
+    testing::expect(jar.revision() > last)
+    last = jar.revision()
+    jar->clear()
+    testing::expect(jar.revision() > last)
+}

@@ -1,0 +1,785 @@
+// `text-wrap: balance` and `pretty`: where the lines of a paragraph break when all of them are
+// looked at together. Blink's `ScoreLineBreaker` with `LineWidths` and `LineBreakCandidateContext`,
+// and, where that one gives up, the search for a narrower width of `ParagraphLineBreaker`.
+
+import css
+import std
+import std::math
+
+// A place in the contents: an item, and an offset in the text.
+struct TextSpot implements std::Equality {
+    item: u32,
+    at: u32,
+}
+
+fn (a: TextSpot).is_before(o: TextSpot) bool {
+    return a.item < o.item || (a.item == o.item && a.at < o.at)
+}
+
+const FIRST_SPOT: TextSpot = TextSpot{ item: 0, at: 0 }
+
+// Where a line was chosen to break: the next one starts at `next`; the spaces after `end` hang.
+struct ChosenBreak implements std::Equality {
+    next: TextSpot,
+    end: TextSpot,
+    hyphenated: bool,
+}
+
+// A place where the paragraph may break. Positions are in px along one endless line.
+struct Candidate implements std::Equality {
+    place: ChosenBreak,
+    next: f32,
+    end: f32,
+    penalty: f32,
+}
+
+struct Candidates {
+    list: List<Candidate>,
+    // In 1/65536 px, as the advances of the text.
+    position: i64,
+    // The last candidate isn't one yet: the word goes on.
+    is_open: bool,
+    // How much of the text was seen, when any was.
+    has_seen: bool,
+    seen: u32,
+    hyphen_penalty: f32,
+}
+
+// A line as the greedy breaker makes it.
+struct Guess {
+    pieces: List<Piece>,
+    // Where the next line starts.
+    after: LineStart,
+    width: i32,
+    available: i32,
+    indent: i32,
+    hyphenated: bool,
+}
+
+struct Plan {
+    // What is left to do: only the first paragraph is balanced.
+    wants: css::TextWrap,
+    // The width to break all lines at, or `NONE`.
+    width: i32,
+    // The next lines, looked at already.
+    guesses: List<Guess>,
+    // Nothing more to choose until the paragraph ends.
+    is_settled: bool,
+    chosen: List<ChosenBreak>,
+    chosen_at: usize,
+}
+
+// How wide the lines are: the first `count` go beside floats.
+struct LineWidths implements std::Equality {
+    found: bool,
+    beside: i32,
+    below: i32,
+    count: usize,
+}
+
+const NO_WIDTHS: LineWidths = LineWidths{ found: false, beside: 0, below: 0, count: 0 }
+
+fn (v: LineWidths).at(line: usize) i32 {
+    if line < v.count {
+        return v.beside
+    }
+    return v.below
+}
+
+const BALANCED_LINES: usize = 6
+const PRETTY_LINES: usize = 4
+
+fn (t: Tree).plan_lines(n: InlineItems) Plan {
+    let s: BoxStyle = t.style(n.root)
+    let wants: css::TextWrap
+    if !s.no_wrap && (s.text_wrap == css::TextWrap.Balance || s.text_wrap == css::TextWrap.Pretty) {
+        wants = s.text_wrap
+    } else {
+        wants = css::TextWrap.Wrap
+    }
+    return Plan{
+        wants: wants,
+        width: NONE,
+        guesses: List<Guess>.new(),
+        is_settled: false,
+        chosen: List<ChosenBreak>.new(),
+        chosen_at: 0,
+    }
+}
+
+// `ScoreLineBreakContext::DidCreateLine`
+fn (p: mut Plan)->next_line(ends_paragraph: bool) {
+    if ends_paragraph {
+        p.is_settled = false
+    }
+    if p.wants == css::TextWrap.Balance {
+        p.wants = css::TextWrap.Wrap
+    }
+    if p.guesses.len() > 0 {
+        p.guesses->remove_at(0)
+    }
+    if p.chosen.len() > 0 {
+        p.chosen_at += 1
+        if p.chosen_at == p.chosen.len() {
+            p.chosen->clear()
+            p.chosen_at = 0
+        }
+    }
+}
+
+// Has the breaker follow the plan on the next line.
+fn (b: mut Breaker)->follow(p: Plan) {
+    b.narrow = p.width
+    b.has_break = p.chosen.len() > 0
+    if b.has_break {
+        b.chosen = p.chosen[p.chosen_at]
+        b.narrow = LU_MAX
+    }
+}
+
+// Looks at the paragraph from this line on.
+fn (w: mut Work)->prepare_plan(
+    t: Tree,
+    n: InlineItems,
+    b: Breaker,
+    r: BlockRun,
+    rooms: List<Room>,
+    plan: mut Plan,
+) {
+    let balances: bool = plan.wants == css::TextWrap.Balance
+    if !n.no_score && !plan.is_settled && plan.chosen.len() == 0 {
+        let widths: LineWidths = t.line_widths(n, b, rooms)
+        if widths.found {
+            w->guess_lines(t, n, b, r, widths, balances, mut plan)
+        }
+    }
+    if balances && plan.chosen.len() == 0 {
+        plan.guesses->clear()
+        if rooms.len() == 1 && rooms[0].width() > 0 && !n.no_balance {
+            w->find_width(t, n, b, r, rooms[0], mut plan)
+        }
+    }
+}
+
+// `LineWidths::Set`: how wide each line is, as long as that can be told without laying them out.
+fn (t: Tree).line_widths(n: InlineItems, b: Breaker, rooms: List<Room>) LineWidths {
+    let first: i32 = not_negative(rooms[0].width())
+    if rooms.len() == 1 && !n.has_floats {
+        return LineWidths{ found: true, beside: first, below: first, count: 0 }
+    }
+    if rooms.len() > 2 {
+        return NO_WIDTHS
+    }
+    let root: BoxStyle = t.style(n.root)
+    let strut: Height = root.text_height()
+    var is_empty: bool = b.item == 0
+    for i in b.item..<n.items.len() {
+        let item: Item = n.items[i]
+        match item.kind {
+            ItemKind.Text => {
+                if item.start != item.end && !t.fits_strut(n, item, strut) {
+                    return NO_WIDTHS
+                }
+            }
+            ItemKind.Open => {
+                if t.styles[usize(item.style)].vertical_align != css::VerticalAlign.Baseline {
+                    return NO_WIDTHS
+                }
+            }
+            ItemKind.Float => {
+                if !is_empty {
+                    return NO_WIDTHS
+                }
+            }
+            ItemKind.Atomic, ItemKind.BlockInside, ItemKind.Marker => return NO_WIDTHS
+            _ => {}
+        }
+        is_empty = is_empty && item.has(ITEM_EMPTY)
+    }
+    if rooms.len() == 1 {
+        return LineWidths{ found: true, beside: first, below: first, count: 0 }
+    }
+    let height: i32 = strut.sum()
+    if height <= 0 {
+        return NO_WIDTHS
+    }
+    let count: f32 = math::ceil(px_of(rooms[1].top - rooms[0].top) / px_of(height))
+    return LineWidths{
+        found: true,
+        beside: first,
+        below: not_negative(rooms[1].width()),
+        count: usize(count),
+    }
+}
+
+// Whether text of other fonts leaves the line as high as the block's own font makes it.
+fn (t: Tree).fits_strut(n: InlineItems, item: Item, strut: Height) bool {
+    let s: BoxStyle = t.styles[usize(item.style)]
+    if item.style != t.boxes[usize(n.root)].style {
+        let own_height: Height = s.text_height()
+        if own_height.above > strut.above || own_height.below > strut.below {
+            return false
+        }
+    }
+    if !s.line_height_normal {
+        return true
+    }
+    for used in n.used_fonts {
+        if used.start < item.end && used.end > item.start {
+            let font: Height = font_height(used.ascent, used.descent, s.central)
+            let whole: Height = font.with_leading(lu(used.line_spacing))
+            if whole.above > strut.above || whole.below > strut.below {
+                return false
+            }
+        }
+    }
+    return true
+}
+
+// `ScoreLineBreaker::OptimalBreakPoints`: breaks the next lines greedily and, once the paragraph's
+// end is among them, chooses better places if that is worth it.
+fn (w: mut Work)->guess_lines(
+    t: Tree,
+    n: InlineItems,
+    b: Breaker,
+    r: BlockRun,
+    widths: LineWidths,
+    balances: bool,
+    plan: mut Plan,
+) {
+    let most: usize
+    if balances {
+        most = BALANCED_LINES
+    } else {
+        most = PRETTY_LINES
+    }
+    var trial: Breaker = Breaker.new(LineMode.Content, r.child, b.left, n.rtl, b.is_first)
+    trial.room = b.room
+    if plan.guesses.len() == 0 {
+        trial->return_to(b.start())
+        trial.leading = b.leading.clone()
+        trial.leading_end = b.leading_end
+    } else {
+        trial->return_to(plan.guesses[plan.guesses.len() - 1].after)
+    }
+    let first: TextSpot = TextSpot{ item: u32(b.item), at: b.at }
+    let mark: usize = w.float_mark()
+    for {
+        trial.narrow = widths.at(plan.guesses.len())
+        trial->update_available()
+        let available: i32 = trial.available
+        w->next_line(t, n, mut trial)
+        trial.is_first = trial.is_first && trial.is_empty
+        if trial.has_overflow || trial.override_anywhere || t.confuses_scores(n, trial) {
+            w->rewind_floats(mark)
+            plan.guesses->clear()
+            plan.is_settled = true
+            return
+        }
+        plan.guesses->push(
+            Guess{
+                pieces: trial.pieces.clone(),
+                after: trial.start(),
+                width: trial.width,
+                available: available,
+                indent: trial.indent,
+                hyphenated: trial.hyphen_at >= 0,
+            },
+        )
+        if (
+            trial.at_end(n)
+            || trial.has_forced
+            || (r.clamp == ClampState.ByLines && plan.guesses.len() == usize(not_negative(r.lines)))
+        ) {
+            break
+        }
+        if plan.guesses.len() >= most {
+            w->rewind_floats(mark)
+            return
+        }
+    }
+    w->rewind_floats(mark)
+    plan.is_settled = true
+    if plan.guesses.len() > 1 && (balances || t.is_worth_scoring(n, plan.guesses, mut trial)) {
+        w->choose_breaks(t, n, first, widths, balances, mut trial, mut plan)
+    }
+    plan.guesses->clear()
+}
+
+// `ShouldDisableScoreLineBreak`: spaces that take part in lines, and edges that each line has
+// again.
+fn (t: Tree).confuses_scores(n: InlineItems, trial: Breaker) bool {
+    if trial.clone_count > 0 {
+        return true
+    }
+    for p in trial.pieces {
+        let item: Item = n.items[usize(p.item)]
+        let s: BoxStyle = t.styles[usize(item.style)]
+        if item.kind == ItemKind.Open && s.decoration_clone {
+            return true
+        }
+        if item.kind == ItemKind.Text && s.breaks_spaces() {
+            return true
+        }
+    }
+    return false
+}
+
+// `ShouldOptimize`: a short last line of one word, or two hyphens above it.
+fn (t: Tree).is_worth_scoring(n: InlineItems, guesses: List<Guess>, trial: mut Breaker) bool {
+    let last: Guess = guesses[guesses.len() - 1]
+    if last.width < last.available / 3 && !t.can_break_inside(n, last.pieces, mut trial) {
+        return true
+    }
+    return (
+        guesses.len() >= 3
+        && guesses[guesses.len() - 2].hyphenated
+        && guesses[guesses.len() - 3].hyphenated
+    )
+}
+
+fn (t: Tree).can_break_inside(n: InlineItems, pieces: List<Piece>, trial: mut Breaker) bool {
+    var breaks = false
+    for p in pieces {
+        let kind: ItemKind = n.items[usize(p.item)].kind
+        if breaks && kind != ItemKind.Float && kind != ItemKind.OutOfFlow {
+            return true
+        }
+        breaks = breaks || p.breaks_after
+    }
+    for p in pieces {
+        let item: Item = n.items[usize(p.item)]
+        if item.kind != ItemKind.Text || !p.breaks_inside || p.start >= p.end {
+            continue
+        }
+        trial->set_style(t, item.style)
+        if !trial.wraps {
+            continue
+        }
+        if n.next_break(n.after_character(p.start), p.end, trial.by_character) < p.end {
+            return true
+        }
+    }
+    return false
+}
+
+// `ScoreLineBreaker::Optimize`
+fn (w: mut Work)->choose_breaks(
+    t: Tree,
+    n: InlineItems,
+    first: TextSpot,
+    widths: LineWidths,
+    balances: bool,
+    trial: mut Breaker,
+    plan: mut Plan,
+) {
+    let s: BoxStyle = t.style(n.root)
+    let unit: f32 = px_of(widths.below) * s.font.px() / s.zoom
+    let is_justified: bool = s.text_align == css::TextAlign.Justify
+    let hyphen_penalty: f32
+    let line_penalty: f32
+    if is_justified {
+        hyphen_penalty = unit / 2.0
+        line_penalty = 0.0
+    } else {
+        hyphen_penalty = unit * 2.0
+        line_penalty = hyphen_penalty * 2.0
+    }
+    let start = ChosenBreak{ next: first, end: first, hyphenated: false }
+    var c = Candidates{
+        list: List<Candidate>.new(),
+        position: 0,
+        is_open: false,
+        has_seen: false,
+        seen: 0,
+        hyphen_penalty: hyphen_penalty,
+    }
+    c.list->push(Candidate{ place: start, next: 0.0, end: 0.0, penalty: 0.0 })
+    for g in plan.guesses {
+        if !w->add_candidates(t, n, g, mut trial, mut c) {
+            return
+        }
+    }
+    let count: usize = c.list.len()
+    if count < 5 {
+        return
+    }
+    // Not one word alone at the end.
+    for i in (0..<(count - 1)).reversed() {
+        c.list[i].penalty += 10000.0 * s.zoom
+        if !c.list[i].place.hyphenated {
+            break
+        }
+    }
+    let scoring = Scoring{
+        widths: widths,
+        indent: plan.guesses[0].indent,
+        line_penalty: line_penalty,
+        zoom: s.zoom,
+        balances: balances,
+        is_justified: is_justified,
+    }
+    let scores: List<Score> = scoring.scores(c.list)
+    var i: usize = count - 1
+    for i > 0 {
+        plan.chosen->push(c.list[i].place)
+        i = scores[i].previous
+    }
+    plan.chosen->reverse()
+    plan.chosen_at = 0
+}
+
+struct Score implements std::Equality {
+    score: f32,
+    // The candidate the line before broke at, and the count of lines up to here.
+    previous: usize,
+    line: usize,
+}
+
+struct Scoring {
+    widths: LineWidths,
+    indent: i32,
+    line_penalty: f32,
+    zoom: f32,
+    balances: bool,
+    is_justified: bool,
+}
+
+const SCORE_OVERFULL: f32 = 1.0e12
+const SCORE_WORST: f32 = 3.0e38
+
+fn (g: Scoring).available(line: usize) f32 {
+    var v: i32 = g.widths.at(line)
+    if line == 0 {
+        v -= g.indent
+    }
+    return px_of(not_negative(v) + 1)
+}
+
+// `ComputeScores`: for each place the best line that ends there, and with it the best way there.
+fn (g: Scoring).scores(c: List<Candidate>) List<Score> {
+    var out = List<Score>.new()
+    out->push(Score{ score: 0.0, previous: 0, line: 0 })
+    var active: usize = 0
+    for end in 1..<c.len() {
+        let is_last: bool = end + 1 == c.len()
+        var best: f32 = SCORE_WORST
+        var previous: usize = 0
+        var line: usize = out[active].line
+        var available: f32 = g.available(line)
+        var start_edge: f32 = c[end].end - available
+        var best_hope: f32 = 0.0
+        for start in active..<end {
+            let from: Score = out[start]
+            if from.line != line {
+                line = from.line
+                let now: f32 = g.available(line)
+                if now != available {
+                    available = now
+                    start_edge = c[end].end - available
+                    best_hope = 0.0
+                }
+            }
+            if from.score + best_hope >= best {
+                continue
+            }
+            let delta: f32 = c[start].next - start_edge
+            var width_score: f32 = 0.0
+            var more: f32 = 0.0
+            if (is_last || !g.is_justified) && delta < 0.0 {
+                width_score = SCORE_OVERFULL
+            } else if is_last && !g.balances {
+                more = 4.0 * c[start].penalty
+            } else if delta < 0.0 {
+                width_score = SCORE_OVERFULL
+            } else {
+                width_score = delta * delta / g.zoom
+            }
+            if delta < 0.0 {
+                active = start + 1
+            } else {
+                best_hope = width_score
+            }
+            let score: f32 = from.score + width_score + more
+            if score <= best {
+                best = score
+                previous = start
+            }
+        }
+        out->push(
+            Score{
+                score: best + c[end].penalty + g.line_penalty,
+                previous: previous,
+                line: out[previous].line + 1,
+            },
+        )
+    }
+    return out
+}
+
+// ---- Places where the paragraph may break
+
+fn (c: mut Candidates)->push(is_open: bool, place: ChosenBreak, next: i64, end: i64, penalty: f32) {
+    let one = Candidate{
+        place: place,
+        next: f32(f64(next) / 65536.0),
+        end: f32(f64(end) / 65536.0),
+        penalty: penalty,
+    }
+    if c.is_open {
+        c.list->pop()
+    }
+    c.list->push(one)
+    c.position = next
+    c.is_open = is_open
+}
+
+// Spaces at the end belong to the break before them.
+fn (c: mut Candidates)->push_spaces(is_open: bool, next: TextSpot, position: i64) {
+    let last: usize = c.list.len() - 1
+    c.list[last].place.next = next
+    c.list[last].next = f32(f64(position) / 65536.0)
+    c.position = position
+    c.is_open = is_open
+}
+
+fn (c: mut Candidates)->saw(at: u32) {
+    c.has_seen = true
+    c.seen = at
+}
+
+fn (c: Candidates).after(size: i32) i64 {
+    return (((c.position + 1023) >> 10) + i64(size)) * 1024
+}
+
+// `LineBreakCandidateContext::AppendLine`; false when something on the line has a negative size.
+fn (w: mut Work)->add_candidates(
+    t: Tree,
+    n: InlineItems,
+    g: Guess,
+    trial: mut Breaker,
+    c: mut Candidates,
+) bool {
+    var last: usize = g.pieces.len()
+    for i in 0..<g.pieces.len() {
+        if n.items[usize(g.pieces[i].item)].kind != ItemKind.OutOfFlow {
+            last = i
+        }
+    }
+    for i in 0..<g.pieces.len() {
+        var p: Piece = g.pieces[i]
+        let item: Item = n.items[usize(p.item)]
+        if p.size < 0 {
+            return false
+        }
+        if i == last {
+            p.breaks_after = true
+        }
+        match item.kind {
+            ItemKind.Text => w->add_word_ends(t, n, p, item, g.after.at, mut trial, mut c)
+            ItemKind.Newline, ItemKind.BreakSpot, ItemKind.Tab => {
+                let next = TextSpot{ item: p.item, at: p.end }
+                c->push_spaces(!p.breaks_after, next, c.after(p.size))
+                c->saw(p.end)
+            }
+            ItemKind.OutOfFlow => {}
+            _ => {
+                let next = TextSpot{ item: p.item + 1, at: p.end }
+                let position: i64 = c.after(p.size)
+                if item.start == item.end {
+                    let before: Candidate = c.list[c.list.len() - 1]
+                    let place = ChosenBreak{ next: next, end: before.place.end, hyphenated: false }
+                    c->push(!p.breaks_after, place, position, 0, 0.0)
+                    c.list[c.list.len() - 1].end = before.end
+                } else {
+                    let place = ChosenBreak{ next: next, end: next, hyphenated: false }
+                    c->push(!p.breaks_after, place, position, position, 0.0)
+                }
+                c->saw(p.end)
+            }
+        }
+    }
+    return true
+}
+
+// `LineBreaker::AppendCandidates`: the ends of the words of a piece of text.
+fn (w: mut Work)->add_word_ends(
+    t: Tree,
+    n: InlineItems,
+    p: Piece,
+    item: Item,
+    line_end: u32,
+    trial: mut Breaker,
+    c: mut Candidates,
+) {
+    if item.start == item.end {
+        c->push_spaces(
+            c.is_open && !p.breaks_after,
+            TextSpot{ item: p.item, at: item.end },
+            c.position,
+        )
+        c->saw(item.end)
+        return
+    }
+    trial->set_style(t, item.style)
+    var start: u32 = p.start
+    // With the spaces that the breaker cut off.
+    let end: u32 = imax_u(p.end, imin_u(item.end, line_end))
+    if c.has_seen {
+        if c.seen >= end {
+            return
+        }
+        start = c.seen
+        let from: u32 = start
+        for start < end && n.is_space_at(start, false) {
+            start += 1
+        }
+        if start > from {
+            let position: i64 = c.position + n.units(from, start)
+            let next = TextSpot{ item: p.item, at: start }
+            if start == end {
+                c->push_spaces(!p.breaks_after, next, position)
+                c->saw(end)
+                return
+            }
+            c->push_spaces(!trial.wraps, next, position)
+        }
+    }
+    c->saw(end)
+    let most: u32 = imin_u(end + 1, n.length())
+    for {
+        var next: u32 = end + 1
+        if trial.wraps {
+            next = n.next_break(n.after_character(start), most, trial.by_character)
+        }
+        if p.breaks_after {
+            next = imin_u(next, end)
+        }
+        if next > end {
+            let place = TextSpot{ item: p.item, at: end }
+            let position: i64 = c.position + n.units(start, end)
+            c->push(
+                true,
+                ChosenBreak{ next: place, end: place, hyphenated: false },
+                position,
+                position,
+                0.0,
+            )
+            return
+        }
+        let is_open: bool = next == end && !p.breaks_after
+        let position: i64 = c.position + n.units(start, next)
+        var solid: u32 = next
+        for solid > start && n.is_space_before(solid, false) {
+            solid -= 1
+        }
+        let safe: u32
+        if is_open {
+            safe = solid
+        } else {
+            safe = imax_u(n.previous_safe(item, solid), start)
+        }
+        var width: i64 = c.position + n.units(start, safe)
+        if safe < solid {
+            width += w->measure_text(t, n, item, safe, solid)
+        }
+        let hyphenated: bool
+        if solid == p.end {
+            hyphenated = p.hyphenated
+        } else {
+            hyphenated = !is_open && n.is_soft_hyphen_before(solid)
+        }
+        let penalty: f32
+        if hyphenated {
+            let hyphen: i32 = w.fonts->hyphen_width(t.styles[usize(item.style)])
+            width += i64(hyphen) * 1024
+            penalty = c.hyphen_penalty
+        } else {
+            penalty = 0.0
+        }
+        let place = ChosenBreak{
+            next: TextSpot{ item: p.item, at: next },
+            end: TextSpot{ item: p.item, at: solid },
+            hyphenated: hyphenated,
+        }
+        c->push(is_open, place, position, width, penalty)
+        if next >= end {
+            return
+        }
+        start = next
+    }
+}
+
+// ---- A narrower width
+
+// `ParagraphLineBreaker::AttemptParagraphBalancing`: the smallest width that gives no more lines
+// than the whole width.
+fn (w: mut Work)->find_width(
+    t: Tree,
+    n: InlineItems,
+    b: Breaker,
+    r: BlockRun,
+    room: Room,
+    plan: mut Plan,
+) {
+    let available: i32 = r.child.avail_i
+    if room.width() != available || w.has_floats() || (r.clamp != ClampState.Off && r.lines <= 1) {
+        return
+    }
+    var trial: Breaker = Breaker.new(LineMode.Content, r.child, b.left, n.rtl, b.is_first)
+    trial.room = room
+    let lines: usize = w->count_lines_at(t, n, mut trial, available, NOTHING, b.is_first)
+    if lines <= 1 || lines == NOTHING || lines > BALANCED_LINES {
+        return
+    }
+    var low: i32 = 0
+    if lines == 2 {
+        low = available / 2
+    }
+    var high: i32 = available
+    // Whole px suffice: `kEpsilon`.
+    for high - low > 64 {
+        let middle: i32 = low + (high - low) / 2
+        let count: usize = w->count_lines_at(t, n, mut trial, middle, lines, b.is_first)
+        if count == NOTHING {
+            low = middle
+        } else {
+            high = middle
+        }
+    }
+    plan.width = high
+}
+
+// How many lines the text takes at a width; `NOTHING` when they are more than `most` or something
+// overflows.
+fn (w: mut Work)->count_lines_at(
+    t: Tree,
+    n: InlineItems,
+    trial: mut Breaker,
+    width: i32,
+    most: usize,
+    is_first: bool,
+) usize {
+    trial.item = 0
+    trial.at = 0
+    trial.was_forced = false
+    trial.is_first = is_first
+    trial.style = NO_STYLE
+    var count: usize = 0
+    for {
+        trial.narrow = width
+        trial->update_available()
+        w->next_line(t, n, mut trial)
+        trial.is_first = trial.is_first && trial.is_empty
+        count += 1
+        if trial.at_end(n) {
+            if most != NOTHING && (count > most || trial.has_overflow) {
+                return NOTHING
+            }
+            return count
+        }
+        if (most != NOTHING && (count >= most || trial.has_overflow)) || count > BALANCED_LINES {
+            return NOTHING
+        }
+    }
+}

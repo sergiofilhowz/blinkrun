@@ -1,0 +1,366 @@
+import jsvm
+import net::headers
+import net::site
+import net::url
+import play::wire
+import std::net
+
+// `N.net`: sockets and listeners of the test realm. Their tasks are `play::wire`'s; here is what
+// the realm sees of them.
+
+pub struct Socket {
+    callback: jsvm::Value,
+    // Bytes given to the writing task and not gone yet.
+    waiting: usize,
+    // `write` said false: `drain` is due when all is gone.
+    crowded: bool,
+    paused: bool,
+    // What came while it was paused.
+    held: List<wire::SocketEvent>,
+    // The other side, "" for one that connected to us.
+    host: String,
+}
+
+// More than this waiting makes `write` say false.
+const HIGH_WATER: usize = 65536
+
+fn Socket.new(callback: jsvm::Value) Socket {
+    return Socket{
+        callback: callback,
+        waiting: 0,
+        crowded: false,
+        paused: false,
+        held: List<wire::SocketEvent>.new(),
+        host: "",
+    }
+}
+
+fn read_wish(vm: mut jsvm::Vm, o: jsvm::Value, host: String) wire::TlsWish {
+    var authorities = List<String>.new()
+    let given: jsvm::Value = field(mut vm, o, "ca")
+    for item in items_of(vm, given) {
+        authorities->push(String.from(bytes_of(vm, item)))
+    }
+    // An address has no name to ask for, and the certificate must be of that address.
+    var name: String = text_field(mut vm, o, "servername") ?? ""
+    if name == "" {
+        name = host.clone()
+    }
+    return wire::TlsWish{
+        name: own name,
+        any_certificate: field(mut vm, o, "rejectUnauthorized") == jsvm::FALSE,
+        authorities: own authorities,
+    }
+}
+
+fn (h: mut Host)->n_net_connect(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let options: jsvm::Value = vm.arg(args, 0)
+    if field(mut vm, options, "path").is_string() {
+        return throw_failure(
+            mut vm,
+            "connect ENOTSUP: sockets with a path aren't supported",
+            "ENOTSUP",
+        )
+    }
+    let host: String = text_field(mut vm, options, "host") ?? "localhost"
+    let id: u32 = h->take_id()
+    let wish: ?wire::TlsWish
+    let tls: jsvm::Value = field(mut vm, options, "tls")
+    if tls.is_object() {
+        wish = read_wish(mut vm, tls, host)
+    } else {
+        wish = null
+    }
+    var socket: Socket = Socket.new(vm.arg(args, 1))
+    socket.host = host.clone()
+    h.sockets->put(id, own socket)
+    let port: u16 = u16(within(number_field(mut vm, options, "port", 0), 0, 65_535))
+    h.jobs->push(
+        Job.Connect{ plan: wire::SocketPlan{ id: id, host: own host, port: port, tls: own wish } },
+    )
+    return jsvm::Value.count(usize(id))
+}
+
+fn (h: mut Host)->n_net_start_tls(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let socket: ?Socket = h.sockets.get(id_at(vm, args, 0))
+    let host: String
+    if socket != null {
+        host = socket.host.clone()
+    } else {
+        host = ""
+    }
+    let wish: wire::TlsWish = read_wish(mut vm, vm.arg(args, 1), host)
+    h.jobs->push(Job.Secure{ id: id_at(vm, args, 0), wish: own wish })
+    return jsvm::UNDEFINED
+}
+
+fn (h: mut Host)->n_net_write(vm: jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let id: u32 = id_at(vm, args, 0)
+    let socket: ?mut Socket = mut h.sockets->get(id)
+    if socket == null {
+        return jsvm::TRUE
+    }
+    let bytes: List<u8> = bytes_at(vm, args, 1)
+    socket.waiting += bytes.len()
+    if socket.waiting > HIGH_WATER {
+        socket.crowded = true
+    }
+    let room: bool = !socket.crowded
+    h.jobs->push(Job.Write{ id: id, bytes: own bytes })
+    return jsvm::Value.boolean(room)
+}
+
+fn (h: mut Host)->n_net_end(vm: jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    h.jobs->push(Job.Finish{ id: id_at(vm, args, 0) })
+    return jsvm::UNDEFINED
+}
+
+fn (h: mut Host)->n_net_destroy(vm: jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    h.jobs->push(Job.Drop{ id: id_at(vm, args, 0) })
+    return jsvm::UNDEFINED
+}
+
+fn (h: mut Host)->n_net_pause(vm: jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let socket: ?mut Socket = mut h.sockets->get(id_at(vm, args, 0))
+    if socket != null {
+        socket.paused = flag_at(vm, args, 1)
+    }
+    return jsvm::UNDEFINED
+}
+
+// Every write goes out at once, and local connections need nobody to keep them alive.
+fn (_: mut Host)->n_net_option(_: mut jsvm::Vm, _: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    return jsvm::UNDEFINED
+}
+
+fn (h: mut Host)->n_net_listen(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let options: jsvm::Value = vm.arg(args, 0)
+    let id: u32 = h->take_id()
+    h.servers->put(id, vm.arg(args, 1))
+    let host: String = text_field(mut vm, options, "host") ?? "::"
+    let port: u16 = u16(within(number_field(mut vm, options, "port", 0), 0, 65_535))
+    h.jobs->push(Job.Listen{ id: id, host: own host, port: port, site: null })
+    return jsvm::Value.count(usize(id))
+}
+
+fn (h: mut Host)->n_net_accept(vm: jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let socket: ?mut Socket = mut h.sockets->get(id_at(vm, args, 0))
+    if socket != null {
+        socket.callback = vm.arg(args, 1)
+    }
+    return jsvm::UNDEFINED
+}
+
+fn (h: mut Host)->n_net_close_server(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let id: u32 = id_at(vm, args, 0)
+    h.jobs->push(Job.Drop{ id: id })
+    let callback: ?jsvm::Value = h.servers->remove(id)
+    if callback != null {
+        // Its `close` comes in a turn of its own.
+        let name: jsvm::Value = vm->string("close")
+        h.timers->set(
+            h->take_id(),
+            vm->bound_function(callback, jsvm::UNDEFINED, [name]),
+            h.clock(),
+            0,
+            false,
+        )
+    }
+    return jsvm::UNDEFINED
+}
+
+// A built app at an address of its own, from the program itself in place of `vite preview`.
+fn (h: mut Host)->n_serve(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let o: jsvm::Value = vm.arg(args, 0)
+    var rules = List<site::Rule>.new()
+    for it in items_field(mut vm, o, "proxies") {
+        let target: ?url::Url = url::Url.parse(text_field(mut vm, it, "target") ?? "", null)
+        if target != null {
+            rules->push(
+                site::Rule{
+                    prefix: text_field(mut vm, it, "prefix") ?? "/",
+                    target: target.clone(),
+                    strip: flag_field(mut vm, it, "stripPrefix"),
+                    ..
+                },
+            )
+        }
+    }
+    let served = site::Site{
+        root: text_field(mut vm, o, "directory") ?? ".",
+        base: text_field(mut vm, o, "base") ?? "/",
+        single_page: text_field(mut vm, o, "fallback") != null,
+        rules: own rules,
+        extra: headers::Headers.new(),
+    }
+    let id: u32 = h->take_id()
+    let port: u16 = u16(within(number_field(mut vm, o, "port", 0), 0, 65_535))
+    let host: String = text_field(mut vm, o, "host") ?? "localhost"
+    h.jobs->push(Job.Listen{ id: id, host: own host, port: port, site: own served })
+    return h->wait_for(mut vm, id)
+}
+
+fn (h: mut Host)->n_close_server(vm: jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    h.jobs->push(Job.Drop{ id: id_at(vm, args, 0) })
+    return jsvm::UNDEFINED
+}
+
+fn (h: mut Host)->n_net_lookup(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let id: u32 = h->take_id()
+    h.jobs->push(
+        Job.Lookup{
+            id: id,
+            host: text_at(vm, args, 0),
+            family: u32(within(number_at(vm, args, 1), 0, 4_294_967_295)),
+        },
+    )
+    return h->wait_for(mut vm, id)
+}
+
+// ---- events from the tasks
+
+fn (h: mut Host)->say(vm: mut jsvm::Vm, callback: jsvm::Value, event: String, data: jsvm::Value) {
+    if vm.is_callable(callback) {
+        let name: jsvm::Value = vm->string(event)
+        h->call(mut vm, callback, [name, data])
+    }
+}
+
+fn (h: mut Host)->hear_socket(vm: mut jsvm::Vm, id: u32, event: own wire::SocketEvent) {
+    let socket: ?mut Socket = mut h.sockets->get(id)
+    if socket == null {
+        return
+    }
+    // An error and the close don't wait behind what is held.
+    if socket.paused {
+        match event {
+            wire::SocketEvent.Data, wire::SocketEvent.Ended, wire::SocketEvent.Closed => {
+                socket.held->push(own event)
+                return
+            }
+            _ => {}
+        }
+    }
+    let callback: jsvm::Value = socket.callback
+    match event {
+        wire::SocketEvent.Connected => {
+            let o: jsvm::Value = vm->object()
+            put_text(mut vm, o, "address", event.address)
+            put_number(mut vm, o, "port", f64(event.port))
+            put_text(mut vm, o, "localAddress", "127.0.0.1")
+            put_number(mut vm, o, "localPort", 0)
+            h->say(mut vm, callback, "connect", o)
+        }
+        wire::SocketEvent.Secured => {
+            let o: jsvm::Value = vm->object()
+            put_flag(mut vm, o, "authorized", event.trouble == "")
+            put_text(mut vm, o, "protocol", event.protocol)
+            put_bytes(mut vm, o, "peerCertificate", own event.certificate)
+            h->say(mut vm, callback, "secure", o)
+        }
+        wire::SocketEvent.Data => {
+            let bytes: jsvm::Value = new_bytes(mut vm, own event.bytes)
+            h->say(mut vm, callback, "data", bytes)
+        }
+        wire::SocketEvent.Ended => h->say(mut vm, callback, "end", jsvm::UNDEFINED)
+        wire::SocketEvent.Failed => {
+            let error: jsvm::Value = failure(mut vm, "Error", event.message, event.code)
+            h->say(mut vm, callback, "error", error)
+        }
+        wire::SocketEvent.Closed => {
+            h.sockets->remove(id)
+            h->say(mut vm, callback, "close", jsvm::UNDEFINED)
+        }
+    }
+}
+
+// Gives what was held for sockets that are read again.
+fn (h: mut Host)->release_sockets(vm: mut jsvm::Vm) {
+    var ready = List<u32>.new()
+    for entry in h.sockets.entries() {
+        if !entry.value.paused && entry.value.held.len() > 0 {
+            ready->push(entry.key)
+        }
+    }
+    for id in ready {
+        for {
+            let socket: ?mut Socket = mut h.sockets->get(id)
+            if socket == null || socket.paused {
+                break
+            }
+            let event: ?wire::SocketEvent = socket.held->pop_first()
+            if event == null {
+                break
+            }
+            h->hear_socket(mut vm, id, own event)
+        }
+    }
+}
+
+fn (h: mut Host)->hear_written(vm: mut jsvm::Vm, id: u32, count: usize) {
+    let socket: ?mut Socket = mut h.sockets->get(id)
+    if socket == null {
+        return
+    }
+    if count < socket.waiting {
+        socket.waiting -= count
+    } else {
+        socket.waiting = 0
+    }
+    if socket.crowded && socket.waiting == 0 {
+        socket.crowded = false
+        let callback: jsvm::Value = socket.callback
+        h->say(mut vm, callback, "drain", jsvm::UNDEFINED)
+    }
+}
+
+fn (h: mut Host)->hear_accepted(vm: mut jsvm::Vm, server: u32, connection: own net::Connection) {
+    let callback: ?jsvm::Value = h.servers.get(server)
+    if callback == null {
+        return
+    }
+    let id: u32 = h->take_id()
+    h.sockets->put(id, Socket.new(jsvm::UNDEFINED))
+    h.jobs->push(Job.Adopt{ id: id, connection: own connection })
+    let o: jsvm::Value = vm->object()
+    put_number(mut vm, o, "socket", f64(id))
+    put_text(mut vm, o, "address", "127.0.0.1")
+    put_number(mut vm, o, "port", 0)
+    let f: jsvm::Value = callback
+    h->say(mut vm, f, "connection", o)
+}
+
+fn (h: mut Host)->hear_server(vm: mut jsvm::Vm, server: u32, event: String, data: jsvm::Value) {
+    let callback: ?jsvm::Value = h.servers.get(server)
+    if callback != null {
+        let f: jsvm::Value = callback
+        h->say(mut vm, f, event, data)
+    }
+}
+
+fn (h: mut Host)->hear_addresses(
+    vm: mut jsvm::Vm,
+    id: u32,
+    addresses: []wire::Address,
+    host: String,
+) {
+    if addresses.len() == 0 {
+        let reason: jsvm::Value = failure(
+            mut vm,
+            "Error",
+            "getaddrinfo ENOTFOUND ${host}",
+            "ENOTFOUND",
+        )
+        h->fail(mut vm, id, reason)
+        return
+    }
+    var items = List<jsvm::Value>.new()
+    for address in addresses {
+        let o: jsvm::Value = vm->object()
+        put_text(mut vm, o, "address", address.text)
+        put_number(mut vm, o, "family", f64(address.family))
+        items->push(o)
+    }
+    let list: jsvm::Value = vm->array(items)
+    h->settle(mut vm, id, list)
+}

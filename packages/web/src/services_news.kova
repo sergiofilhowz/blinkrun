@@ -1,0 +1,217 @@
+import jsvm
+import net::url
+
+// What documents hear of service workers, each in a task of its own.
+
+// The next word, in a task of its own.
+fn (p: mut Page)->hear_service(vm: mut jsvm::Vm) {
+    let next: ?Heard = p.data.view.words->pop_first()
+    if next == null {
+        return
+    }
+    let word: ServiceWord = next.word
+    match word {
+        ServiceWord.Registered => {
+            let promise: ?jsvm::Value = p.data.view.jobs->remove(word.job)
+            if promise != null {
+                let handle: u32 = p->registration_seen(word.seen)
+                let object: jsvm::Value = p->wrap_service_worker_registration(mut vm, handle)
+                p->settle_wait(mut vm, promise, object, false)
+            }
+        }
+        ServiceWord.Refused => {
+            let promise: ?jsvm::Value = p.data.view.jobs->remove(word.job)
+            if promise != null {
+                let reason: jsvm::Value
+                if word.name == "TypeError" {
+                    reason = vm->error(jsvm::ErrorKind.Type, word.message)
+                } else {
+                    reason = p->dom_exception(mut vm, word.name, word.message)
+                }
+                p->settle_wait(mut vm, promise, reason, true)
+            }
+        }
+        ServiceWord.Unregistered => {
+            let promise: ?jsvm::Value = p.data.view.jobs->remove(word.job)
+            if promise != null {
+                p->settle_wait(mut vm, promise, jsvm::Value.boolean(word.found), false)
+            }
+        }
+        ServiceWord.Found => {
+            p->registration_news(word.seen)
+            let known: ?u32 = p.data.view.registration_of.get(word.seen.id)
+            if known != null {
+                let target = Target{ class: CLASS_SERVICE_WORKER_REGISTRATION, handle: known }
+                p->fire_named(mut vm, target, "updatefound", EVENT_PLAIN)
+            }
+        }
+        ServiceWord.Changed => {
+            p->registration_news(word.seen)
+            p->is_ready(mut vm, word.seen)
+            p->change_service_state(mut vm, word.version, word.state)
+        }
+        ServiceWord.Controlled => {
+            p.data.view.controller = word.by.version
+            p->worker_seen(word.by)
+            p->fire_named(mut vm, CONTAINER_TARGET, "controllerchange", EVENT_PLAIN)
+        }
+        ServiceWord.Message => {
+            let from: u32 = p->worker_seen(word.from)
+            let source: jsvm::Value = p->wrap_service_worker(mut vm, from)
+            p->fire_message(mut vm, CONTAINER_TARGET, word.parcel.clone(), word.origin, source)
+        }
+        ServiceWord.Navigate => p->move_on(mut vm, word.to)
+        ServiceWord.Moved => {
+            let promise: ?jsvm::Value = p.data.view.jobs->remove(word.job)
+            if promise != null {
+                let object: jsvm::Value = p->client_object(mut vm, word.document)
+                p->settle_wait(mut vm, promise, object, false)
+            }
+        }
+        ServiceWord.Passed => {
+            if p.wants_event(word.request.id) {
+                p->ask_outside(word.request.clone())
+            }
+        }
+        ServiceWord.Onward => {
+            if !p.wants_event(word.request.id) {
+                return
+            }
+            if !word.request.navigation {
+                p->go_onward(word.request)
+            } else if p.navigation.pending != null {
+                p.navigation.pending.referrer = word.request.ask.first_hop().referrer
+                p->send_navigation(word.request.clone())
+            }
+        }
+        ServiceWord.Served => {
+            if p.wants_event(word.event.id()) {
+                p->finish_io(mut vm, word.event)
+            }
+        }
+    }
+}
+
+// A service worker answered with a redirect: the next address is asked for like the first. That of
+// a worker's own script says who controls the worker.
+fn (p: mut Page)->go_onward(request: FetchRequest) {
+    let at: ?usize = p.shared.services.client_at(p.data.number)
+    if p.is_worker() && p.data.scope.begins && at != null && request.ask.url.is_http() {
+        let version: u32 = p.active_for(request.ask.url)
+        p.data.view.controller = version
+        p.shared.services.clients[at].controller = version
+    }
+    p->send_request(request.clone())
+}
+
+// A service worker takes the document elsewhere.
+fn (p: mut Page)->move_on(vm: mut jsvm::Vm, to: url::Url) {
+    let document: u32 = p.data.number
+    let client: String = p->crypto_random_uuid()
+    p->go_to(mut vm, to, NavigationAsk{ .. })
+    for it in mut p.shared.services.moves {
+        if it.from == document {
+            it.client = client.clone()
+        }
+    }
+    if p.navigation.pending != null {
+        p.navigation.pending.client = client.clone()
+    }
+}
+
+// The document takes over the answers that are on their way to it.
+fn (p: mut Page)->inherit_answers(old: Page) {
+    p.data.is_embedded = old.data.is_embedded
+    if old.data.is_silenced {
+        p.options.scripts = true
+    }
+    for heard in old.data.view.words {
+        let word: ServiceWord = heard.word
+        match word {
+            ServiceWord.Served => {
+                p.data.view.words->push(heard.clone())
+                p->post(STEP_SERVICE_WORD, 0, 0, jsvm::UNDEFINED)
+            }
+            _ => {}
+        }
+    }
+}
+
+fn (p: mut Page)->change_service_state(vm: mut jsvm::Vm, version: u32, state: String) {
+    let known: ?u32 = p.data.view.worker_of.get(version)
+    if known == null || state_rank(p.data.view.workers.at(known).state) >= state_rank(state) {
+        return
+    }
+    p.data.view.workers->at(known).state = state.clone()
+    let target = Target{ class: CLASS_SERVICE_WORKER, handle: known }
+    p->fire_named(mut vm, target, "statechange", EVENT_PLAIN)
+}
+
+fn state_rank(state: String) u32 {
+    match state {
+        "parsed" => return 0
+        "installing" => return 1
+        "installed" => return 2
+        "activating" => return 3
+        "activated" => return 4
+        _ => return 5
+    }
+}
+
+// Whether a word is for this document. Answers go to whoever waits for them: a navigation begins in
+// one document and ends in the next.
+fn (p: Page).is_word_for(document: u32, word: ServiceWord) bool {
+    match word {
+        ServiceWord.Served => return p.wants_event(word.event.id())
+        ServiceWord.Passed => return p.wants_event(word.request.id)
+        ServiceWord.Onward => return p.wants_event(word.request.id)
+        _ => return p.data.number == document
+    }
+}
+
+// Takes a word that a letter brought.
+fn (p: mut Page)->take_word(heard: Heard) {
+    match heard.word {
+        ServiceWord.Message => {
+            if !p.data.view.is_open && !p.is_worker() {
+                p.data.view.held->push(heard.clone())
+                return
+            }
+        }
+        _ => {}
+    }
+    p.data.view.words->push(heard.clone())
+    p->post(STEP_SERVICE_WORD, 0, 0, jsvm::UNDEFINED)
+}
+
+// Whether another document of the tab has older news than this page's next task, which is news as
+// well: all of them hear it in the order in which it happened, so that a frame knows who controls
+// it before its parent learns that the service worker is ready.
+fn (p: Page).hears_too_early() bool {
+    if p.data.view.words.len() == 0 || p.tasks.next_step() != STEP_SERVICE_WORD {
+        return false
+    }
+    let turn: u32 = p.data.view.words[0].turn
+    if p.is_ahead_of_frames(turn) {
+        return true
+    }
+    for around in p.above {
+        if around.tab.page.has_news_before(turn) || around.tab.page.is_ahead_of_frames(turn) {
+            return true
+        }
+    }
+    return false
+}
+
+fn (p: Page).has_news_before(turn: u32) bool {
+    return p.data.view.words.len() > 0 && p.data.view.words[0].turn < turn
+}
+
+fn (p: Page).is_ahead_of_frames(turn: u32) bool {
+    for child in p.children {
+        if child.tab.page.has_news_before(turn) || child.tab.page.is_ahead_of_frames(turn) {
+            return true
+        }
+    }
+    return false
+}

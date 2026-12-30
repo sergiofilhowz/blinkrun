@@ -1,0 +1,31 @@
+import std
+import std::process
+import std::testing
+
+// Needs `bwrap`; no Android.
+
+fn sleep_in_box(seconds: u32, io: std::Io) i64!Failure {
+    var words: List<String> = between(60)
+    add_words(
+        mut words,
+        "bwrap --die-with-parent --unshare-pid --ro-bind / / --proc /proc --dev /dev sleep ${seconds}",
+    )
+    var child: process::Child = try start(process::Command.new("timeout", words), "/dev/null", io)
+    return try wait_for(mut child, 50s, io)
+}
+
+// Kova ends all but one of its threads that had nothing to do for 30 s, and what such a thread
+// started would go with it.
+test "devices outlive the threads that started them" (io: std::Io) {
+    let works: ?bool = try sandbox_works(io)
+    if works == null || !works {
+        return
+    }
+    var codes = List<i64>.new()
+    taskgroup (io) {
+        for _ in 0..<4 {
+            codes->push(try spawn sleep_in_box(33, io))
+        }
+    }
+    testing::expect(codes == [0, 0, 0, 0])
+}

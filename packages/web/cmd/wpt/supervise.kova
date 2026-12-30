@@ -1,0 +1,178 @@
+import std
+import std::fs
+import std::process
+import std::stdout
+import std::time
+
+// The tests run in a process of their own, the worker, which this one watches: a test that lets it
+// grow past the limit, takes too long or crashes it ends that process alone. It is named in the
+// report, and another worker goes on after it.
+//
+// The limit is on what the worker really uses. `RLIMIT_DATA` and `RLIMIT_AS` count what is
+// reserved, and every tab reserves 4 GB for its heap without touching them.
+
+struct Limits {
+    // Bytes of a worker's memory.
+    memory: usize,
+    // How long one test may take, by the machine's clock.
+    time: std::Duration,
+}
+
+// How often a worker that says nothing is looked at.
+const LOOK: std::Duration = 200ms
+
+struct Totals {
+    passed: usize = 0,
+    all: usize = 0,
+    files: usize = 0,
+    stopped: usize = 0,
+}
+
+struct Worker {
+    child: process::Child,
+    output: std::BufferedReader<fs::FileReader>,
+}
+
+fn start_worker(args: []String, after: String, io: std::Io) Worker!std::IoError {
+    let output = try process::Pipe.open(io)
+    // The kernel ends the worker with this process, however that ends; one that was too early to
+    // hear of it ends as it prints.
+    var program: String = try process::executable(io)
+    var all = List<String>.new()
+    if try process::find_program("setpriv", io) != null {
+        for arg in ["--pdeathsig", "KILL", program] {
+            all->push(arg.clone())
+        }
+        program = "setpriv"
+    }
+    all->push("--worker")
+    for arg in args {
+        if after == "" || !arg.starts_with("--after=") {
+            all->push(arg.clone())
+        }
+    }
+    if after != "" {
+        all->push("--after=${after}")
+    }
+    let child = try process::Child.open(
+        process::Command.new(program, all),
+        process::Stdin.Empty,
+        process::Stdout.File{ file: own output.writer },
+        process::Stderr.File{ file: fs::FileWriter.stderr(io) },
+        io,
+    )
+    return Worker{
+        child: own child,
+        output: std::BufferedReader<fs::FileReader>.new(own output.reader),
+    }
+}
+
+fn supervise(args: []String, limits: Limits, is_table: bool, io: std::Io) !std::IoError {
+    var sum = Totals{ .. }
+    var after = ""
+    for {
+        var worker: Worker = try start_worker(args, after, io)
+        var name = ""
+        let why: String = try worker->watch(limits, is_table, mut name, mut sum, io)
+        if why == "" {
+            break
+        }
+        if name == "" {
+            try stdout::print("the runner stopped before the first test: ${why}\n", io)
+            return
+        }
+        sum.stopped += 1
+        if is_table {
+            try stdout::print("killed\t${name}\t${why}\n", io)
+        } else {
+            try stdout::print("0/0  ${name}  (stopped: ${why})\n", io)
+        }
+        after = name.clone()
+    }
+    if !is_table {
+        let stopped: String
+        if sum.stopped > 0 {
+            stopped = ", ${sum.stopped} stopped"
+        } else {
+            stopped = ""
+        }
+        try stdout::print("${sum.passed} of ${sum.all} in ${sum.files} files${stopped}\n", io)
+    }
+}
+
+// Passes on what the worker prints until it ends; why it was stopped, empty when it went through.
+// `name` is the last it began.
+fn (w: mut Worker)->watch(
+    limits: Limits,
+    is_table: bool,
+    name: mut String,
+    sum: mut Totals,
+    io: std::Io,
+) String!std::IoError {
+    var began: std::Instant = time::monotonic(io)
+    var looked: std::Instant = began
+    for {
+        let line: ?String!std::IoError = w.output->read_line(1 << 22, io.within(LOOK))
+        if line.error != null {
+            if line.error != std::IoError.TimedOut {
+                return line.error
+            }
+        } else if line == null {
+            let end: process::Exit = try w.child->wait(io)
+            if end == process::Exit.Exited{ code: 0 } {
+                return ""
+            }
+            return "${end}"
+        } else if line.starts_with("now\t") {
+            name.* = line[4..].clone()
+            began = time::monotonic(io)
+            if is_table {
+                try stdout::print("${line}\n", io)
+            }
+        } else if line.starts_with("sum\t") {
+            sum->take(line)
+        } else {
+            try stdout::print("${line}\n", io)
+        }
+        let now: std::Instant = time::monotonic(io)
+        if now - looked < LOOK {
+            continue
+        }
+        looked = now
+        let used: usize = memory_of(w.child.pid(), io)
+        if used > limits.memory {
+            return "it uses ${used >> 20} MB"
+        }
+        if now - began > limits.time {
+            return "it takes longer than ${limits.time}"
+        }
+    }
+}
+
+fn (t: mut Totals)->take(line: String) {
+    var numbers = List<usize>.new()
+    for part in line.split("\t") {
+        numbers->push(usize.parse(part) ?? 0)
+    }
+    if numbers.len() == 4 {
+        t.passed += numbers[1]
+        t.all += numbers[2]
+        t.files += numbers[3]
+    }
+}
+
+// The bytes a process has in memory, 0 when it is gone.
+fn memory_of(pid: u32, io: std::Io) usize {
+    let bytes: ?List<u8> = read_stream("/proc/${pid}/statm", io)
+    if bytes == null {
+        return 0
+    }
+    var at: usize = 0
+    for part in String.over(bytes).split(" ") {
+        if at == 1 {
+            return (usize.parse(part) ?? 0) * 4096
+        }
+        at += 1
+    }
+    return 0
+}

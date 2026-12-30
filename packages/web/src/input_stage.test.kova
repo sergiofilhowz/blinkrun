@@ -1,0 +1,151 @@
+import dom
+import dom::html
+import dom::names
+import jsvm
+
+// A page made of HTML with its log: every event of the kinds asked for, as Chromium's log in
+// `testdata/input` has them.
+
+fn Stage.of(markup: String) Stage {
+    var s = Stage.at("http://localhost:5200/")
+    let document: u32 = s.tab.page.document
+    // What `show_blank` made goes.
+    let old: u32 = s.tab.page.dom.document_element(document)
+    if old != 0 {
+        s.tab.page.dom->remove(old)
+    }
+    html::parse(mut s.tab.page.dom, document, markup, true)
+    s.tab.page->changed(mut s.tab.vm)
+    s->settle()
+    s.tab.page.events->clear()
+    return s
+}
+
+fn (s: Stage).id(name: String) u32 {
+    let atom: u32 = s.tab.page.dom.atoms.find(name)
+    let found: u32 = s.tab.page.dom.element_by_id(s.tab.page.document, atom)
+    if found == 0 {
+        panic("no such element")
+    }
+    return found
+}
+
+fn (s: mut Stage)->node(name: String) jsvm::Value {
+    let node: u32 = s.id(name)
+    return s.tab.page->wrap_node(mut s.tab.vm, node)
+}
+
+// Runs a script and tells what comes of it as text.
+fn (s: mut Stage)->said(source: String) String {
+    let r: jsvm::Value!jsvm::Thrown = s.tab.vm->evaluate(mut s.tab.page, source, "")
+    if r.error != null {
+        panic("a script failed")
+    }
+    s->settle()
+    if r.is_number() {
+        return "${r.as_number()}"
+    }
+    if !r.is_string() {
+        return ""
+    }
+    return s.tab.vm.text(r).clone()
+}
+
+// Listens at the window, from the top down, so that also those that don't bubble are heard.
+fn (s: mut Stage)->log(kinds: String) {
+    let window: jsvm::Value = s.tab.page.realm.global
+    let heard: jsvm::Value = s->hearer()
+    for kind in kinds.split(" ") {
+        let name: jsvm::Value = s->text(kind)
+        s->call(window, "addEventListener", [name, heard, jsvm::TRUE])
+    }
+}
+
+// What was heard since the last time: `kind target(related)`.
+fn (s: mut Stage)->told() String {
+    var out = ""
+    for event in s->heard() {
+        if out != "" {
+            out->append(" ")
+        }
+        out->append(s->shown(event, "type"))
+        let target: jsvm::Value = s->get(event, "target")
+        out->append(" ")
+        out->append(s->name_of(target))
+        let related: jsvm::Value = s->get(event, "relatedTarget")
+        if related.is_object() {
+            out->append("(${s->name_of(related)})")
+        }
+    }
+    return out
+}
+
+fn (s: mut Stage)->name_of(target: jsvm::Value) String {
+    if target == s.tab.page.realm.global {
+        return "window"
+    }
+    if !target.is_object() {
+        return "null"
+    }
+    let node: u32 = s.tab.page.node_in(s.tab.vm, target)
+    let id: ?String = s.tab.page.dom.attribute(node, names::ID)
+    if id != null {
+        return id.clone()
+    }
+    return lower_ascii(s->shown(target, "nodeName"))
+}
+
+fn (s: mut Stage)->active() String {
+    let document: jsvm::Value = s->global("document")
+    let node: jsvm::Value = s->get(document, "activeElement")
+    return s->name_of(node)
+}
+
+// A frame of the screen.
+fn (s: mut Stage)->frame() {
+    s.tab.page->fire_fullscreen_events(mut s.tab.vm)
+    s.tab.page->fire_frame_events(mut s.tab.vm)
+    s.tab.page->settle_focus(mut s.tab.vm)
+    s->settle()
+}
+
+fn (s: mut Stage)->move_to(x: f64, y: f64, buttons: u32) {
+    s.tab->mouse(MouseKind.Move, Point{ x: x, y: y }, 0, buttons, 0, 0)
+}
+
+fn (s: mut Stage)->press(x: f64, y: f64, count: u32) {
+    s.tab->mouse(MouseKind.Down, Point{ x: x, y: y }, 0, 1, count, 0)
+}
+
+fn (s: mut Stage)->release(x: f64, y: f64, count: u32) {
+    s.tab->mouse(MouseKind.Up, Point{ x: x, y: y }, 0, 0, count, 0)
+}
+
+fn (s: mut Stage)->click(x: f64, y: f64, count: u32) {
+    s->move_to(x, y, 0)
+    for i in 1..=count {
+        s->press(x, y, i)
+        s->release(x, y, i)
+    }
+}
+
+// The selection: `start-end` in the text, and that of a field with the focus.
+fn (s: Stage).selected() String {
+    let it: ?Chosen = s.tab.page.chosen()
+    if it == null {
+        return "none"
+    }
+    return "${s.place_name(it.anchor)} ${s.place_name(it.focus)}"
+}
+
+fn (s: Stage).place_name(place: Position) String {
+    let node: dom::Node = s.tab.page.dom.node(place.node)
+    if node.kind == dom::NodeKind.Text {
+        return "'${node.data}':${place.offset}"
+    }
+    let id: ?String = s.tab.page.dom.attribute(place.node, names::ID)
+    if id != null {
+        return "${id}:${place.offset}"
+    }
+    return "${s.tab.page.dom.atoms.text(node.name)}:${place.offset}"
+}

@@ -1,0 +1,729 @@
+// The counter styles that Chromium knows without a rule: `ua_counter_style_map.cc` and the
+// algorithms of `counter_style.cc`. `@counter-style` has no effect yet: `css` keeps the rule as a
+// text.
+
+import std::utf8
+
+enum CountingSystem {
+    Cyclic,
+    // Only as many values as there are symbols.
+    Fixed,
+    Alphabetic,
+    // Digits, the first of them zero.
+    Numeric,
+    Roman,
+    Georgian,
+    Armenian,
+    Hebrew,
+    Japanese,
+    Chinese,
+    Korean,
+    Ethiopic,
+}
+
+struct CounterStyle {
+    system: CountingSystem,
+    // A symbol each; for Chinese, Japanese and Korean the ten digits and then the signs of 10, 100,
+    // 1,000 and, but for Japanese, 10,000, 10,000^2 and 10,000^3.
+    symbols: String,
+    // Upper case, or the way of writing numbers in documents.
+    is_formal: bool,
+    from: i32,
+    to: i32,
+    negative: String,
+    // What follows the number in a marker.
+    suffix: String,
+    // What values out of reach are written in: `cjk-decimal`, or else `decimal`.
+    falls_to_cjk: bool,
+}
+
+const CJK_DIGITS: String = "\u{3007}\u{4E00}\u{4E8C}\u{4E09}\u{56DB}\u{4E94}\u{516D}\u{4E03}\u{516B}\u{4E5D}"
+const GREEK: String = "\u{3B1}\u{3B2}\u{3B3}\u{3B4}\u{3B5}\u{3B6}\u{3B7}\u{3B8}\u{3B9}\u{3BA}\u{3BB}\u{3BC}\u{3BD}\u{3BE}\u{3BF}\u{3C0}\u{3C1}\u{3C3}\u{3C4}\u{3C5}\u{3C6}\u{3C7}\u{3C8}\u{3C9}"
+const HIRAGANA: String = "\u{3042}\u{3044}\u{3046}\u{3048}\u{304A}\u{304B}\u{304D}\u{304F}\u{3051}\u{3053}\u{3055}\u{3057}\u{3059}\u{305B}\u{305D}\u{305F}\u{3061}\u{3064}\u{3066}\u{3068}\u{306A}\u{306B}\u{306C}\u{306D}\u{306E}\u{306F}\u{3072}\u{3075}\u{3078}\u{307B}\u{307E}\u{307F}\u{3080}\u{3081}\u{3082}\u{3084}\u{3086}\u{3088}\u{3089}\u{308A}\u{308B}\u{308C}\u{308D}\u{308F}\u{3090}\u{3091}\u{3092}\u{3093}"
+const HIRAGANA_IROHA: String = "\u{3044}\u{308D}\u{306F}\u{306B}\u{307B}\u{3078}\u{3068}\u{3061}\u{308A}\u{306C}\u{308B}\u{3092}\u{308F}\u{304B}\u{3088}\u{305F}\u{308C}\u{305D}\u{3064}\u{306D}\u{306A}\u{3089}\u{3080}\u{3046}\u{3090}\u{306E}\u{304A}\u{304F}\u{3084}\u{307E}\u{3051}\u{3075}\u{3053}\u{3048}\u{3066}\u{3042}\u{3055}\u{304D}\u{3086}\u{3081}\u{307F}\u{3057}\u{3091}\u{3072}\u{3082}\u{305B}\u{3059}"
+const KATAKANA: String = "\u{30A2}\u{30A4}\u{30A6}\u{30A8}\u{30AA}\u{30AB}\u{30AD}\u{30AF}\u{30B1}\u{30B3}\u{30B5}\u{30B7}\u{30B9}\u{30BB}\u{30BD}\u{30BF}\u{30C1}\u{30C4}\u{30C6}\u{30C8}\u{30CA}\u{30CB}\u{30CC}\u{30CD}\u{30CE}\u{30CF}\u{30D2}\u{30D5}\u{30D8}\u{30DB}\u{30DE}\u{30DF}\u{30E0}\u{30E1}\u{30E2}\u{30E4}\u{30E6}\u{30E8}\u{30E9}\u{30EA}\u{30EB}\u{30EC}\u{30ED}\u{30EF}\u{30F0}\u{30F1}\u{30F2}\u{30F3}"
+const KATAKANA_IROHA: String = "\u{30A4}\u{30ED}\u{30CF}\u{30CB}\u{30DB}\u{30D8}\u{30C8}\u{30C1}\u{30EA}\u{30CC}\u{30EB}\u{30F2}\u{30EF}\u{30AB}\u{30E8}\u{30BF}\u{30EC}\u{30BD}\u{30C4}\u{30CD}\u{30CA}\u{30E9}\u{30E0}\u{30A6}\u{30F0}\u{30CE}\u{30AA}\u{30AF}\u{30E4}\u{30DE}\u{30B1}\u{30D5}\u{30B3}\u{30A8}\u{30C6}\u{30A2}\u{30B5}\u{30AD}\u{30E6}\u{30E1}\u{30DF}\u{30B7}\u{30F1}\u{30D2}\u{30E2}\u{30BB}\u{30B9}"
+const HALEHAME: String = "\u{1200}\u{1208}\u{1210}\u{1218}\u{1220}\u{1228}\u{1230}\u{1240}\u{1260}\u{1270}\u{1280}\u{1290}\u{12A0}\u{12A8}\u{12C8}\u{12D0}\u{12D8}\u{12E8}\u{12F0}\u{1308}\u{1320}\u{1330}\u{1338}\u{1340}\u{1348}\u{1350}"
+const HALEHAME_AM: String = "\u{1200}\u{1208}\u{1210}\u{1218}\u{1220}\u{1228}\u{1230}\u{1238}\u{1240}\u{1260}\u{1270}\u{1278}\u{1280}\u{1290}\u{1298}\u{12A0}\u{12A8}\u{12B8}\u{12C8}\u{12D0}\u{12D8}\u{12E0}\u{12E8}\u{12F0}\u{1300}\u{1308}\u{1320}\u{1328}\u{1330}\u{1338}\u{1340}\u{1348}\u{1350}"
+const HALEHAME_TI_ER: String = "\u{1200}\u{1208}\u{1210}\u{1218}\u{1228}\u{1230}\u{1238}\u{1240}\u{1250}\u{1260}\u{1270}\u{1278}\u{1290}\u{1298}\u{12A0}\u{12A8}\u{12B8}\u{12C8}\u{12D0}\u{12D8}\u{12E0}\u{12E8}\u{12F0}\u{1300}\u{1308}\u{1320}\u{1328}\u{1330}\u{1338}\u{1348}\u{1350}"
+const HALEHAME_TI_ET: String = "\u{1200}\u{1208}\u{1210}\u{1218}\u{1220}\u{1228}\u{1230}\u{1238}\u{1240}\u{1250}\u{1260}\u{1270}\u{1278}\u{1280}\u{1290}\u{1298}\u{12A0}\u{12A8}\u{12B8}\u{12C8}\u{12D0}\u{12D8}\u{12E0}\u{12E8}\u{12F0}\u{1300}\u{1308}\u{1320}\u{1328}\u{1330}\u{1338}\u{1340}\u{1348}\u{1350}"
+
+// The style of a name; `decimal` for all others.
+fn counter_style(name: String) CounterStyle {
+    var out = CounterStyle{
+        system: CountingSystem.Numeric,
+        symbols: "0123456789",
+        is_formal: false,
+        from: i32.MIN,
+        to: i32.MAX,
+        negative: "-",
+        suffix: ". ",
+        falls_to_cjk: false,
+    }
+    match name {
+        "disc" => {
+            out.system = CountingSystem.Cyclic
+            out.symbols = "\u{2022}"
+            out.suffix = " "
+        }
+        "circle" => {
+            out.system = CountingSystem.Cyclic
+            out.symbols = "\u{25E6}"
+            out.suffix = " "
+        }
+        "square" => {
+            out.system = CountingSystem.Cyclic
+            out.symbols = "\u{25A0}"
+            out.suffix = " "
+        }
+        "disclosure-open" => {
+            out.system = CountingSystem.Cyclic
+            out.symbols = "\u{25BE}"
+            out.suffix = " "
+        }
+        "disclosure-closed" => {
+            out.system = CountingSystem.Cyclic
+            out.symbols = "\u{25B8}"
+            out.suffix = " "
+        }
+        "arabic-indic" => {
+            out.system = CountingSystem.Numeric
+            out.symbols = "\u{660}\u{661}\u{662}\u{663}\u{664}\u{665}\u{666}\u{667}\u{668}\u{669}"
+        }
+        "bengali" => {
+            out.system = CountingSystem.Numeric
+            out.symbols = "\u{9E6}\u{9E7}\u{9E8}\u{9E9}\u{9EA}\u{9EB}\u{9EC}\u{9ED}\u{9EE}\u{9EF}"
+        }
+        "cambodian", "khmer" => {
+            out.system = CountingSystem.Numeric
+            out.symbols = "\u{17E0}\u{17E1}\u{17E2}\u{17E3}\u{17E4}\u{17E5}\u{17E6}\u{17E7}\u{17E8}\u{17E9}"
+        }
+        "devanagari" => {
+            out.system = CountingSystem.Numeric
+            out.symbols = "\u{966}\u{967}\u{968}\u{969}\u{96A}\u{96B}\u{96C}\u{96D}\u{96E}\u{96F}"
+        }
+        "gujarati" => {
+            out.system = CountingSystem.Numeric
+            out.symbols = "\u{AE6}\u{AE7}\u{AE8}\u{AE9}\u{AEA}\u{AEB}\u{AEC}\u{AED}\u{AEE}\u{AEF}"
+        }
+        "gurmukhi" => {
+            out.system = CountingSystem.Numeric
+            out.symbols = "\u{A66}\u{A67}\u{A68}\u{A69}\u{A6A}\u{A6B}\u{A6C}\u{A6D}\u{A6E}\u{A6F}"
+        }
+        "kannada" => {
+            out.system = CountingSystem.Numeric
+            out.symbols = "\u{CE6}\u{CE7}\u{CE8}\u{CE9}\u{CEA}\u{CEB}\u{CEC}\u{CED}\u{CEE}\u{CEF}"
+        }
+        "lao" => {
+            out.system = CountingSystem.Numeric
+            out.symbols = "\u{ED0}\u{ED1}\u{ED2}\u{ED3}\u{ED4}\u{ED5}\u{ED6}\u{ED7}\u{ED8}\u{ED9}"
+        }
+        "malayalam" => {
+            out.system = CountingSystem.Numeric
+            out.symbols = "\u{D66}\u{D67}\u{D68}\u{D69}\u{D6A}\u{D6B}\u{D6C}\u{D6D}\u{D6E}\u{D6F}"
+        }
+        "mongolian" => {
+            out.system = CountingSystem.Numeric
+            out.symbols = "\u{1810}\u{1811}\u{1812}\u{1813}\u{1814}\u{1815}\u{1816}\u{1817}\u{1818}\u{1819}"
+        }
+        "myanmar" => {
+            out.system = CountingSystem.Numeric
+            out.symbols = "\u{1040}\u{1041}\u{1042}\u{1043}\u{1044}\u{1045}\u{1046}\u{1047}\u{1048}\u{1049}"
+        }
+        "oriya" => {
+            out.system = CountingSystem.Numeric
+            out.symbols = "\u{B66}\u{B67}\u{B68}\u{B69}\u{B6A}\u{B6B}\u{B6C}\u{B6D}\u{B6E}\u{B6F}"
+        }
+        "persian", "urdu" => {
+            out.system = CountingSystem.Numeric
+            out.symbols = "\u{6F0}\u{6F1}\u{6F2}\u{6F3}\u{6F4}\u{6F5}\u{6F6}\u{6F7}\u{6F8}\u{6F9}"
+        }
+        "tamil" => {
+            out.system = CountingSystem.Numeric
+            out.symbols = "\u{BE6}\u{BE7}\u{BE8}\u{BE9}\u{BEA}\u{BEB}\u{BEC}\u{BED}\u{BEE}\u{BEF}"
+        }
+        "telugu" => {
+            out.system = CountingSystem.Numeric
+            out.symbols = "\u{C66}\u{C67}\u{C68}\u{C69}\u{C6A}\u{C6B}\u{C6C}\u{C6D}\u{C6E}\u{C6F}"
+        }
+        "thai" => {
+            out.system = CountingSystem.Numeric
+            out.symbols = "\u{E50}\u{E51}\u{E52}\u{E53}\u{E54}\u{E55}\u{E56}\u{E57}\u{E58}\u{E59}"
+        }
+        "tibetan" => {
+            out.system = CountingSystem.Numeric
+            out.symbols = "\u{F20}\u{F21}\u{F22}\u{F23}\u{F24}\u{F25}\u{F26}\u{F27}\u{F28}\u{F29}"
+        }
+        "cjk-decimal" => {
+            out.system = CountingSystem.Numeric
+            out.symbols = CJK_DIGITS
+            out.from = 0
+            out.suffix = "\u{3001}"
+        }
+        "lower-roman" => {
+            out.system = CountingSystem.Roman
+            out.from = 1
+            out.to = 3999
+        }
+        "upper-roman" => {
+            out.system = CountingSystem.Roman
+            out.is_formal = true
+            out.from = 1
+            out.to = 3999
+        }
+        "georgian" => {
+            out.system = CountingSystem.Georgian
+            out.from = 1
+            out.to = 19999
+        }
+        "armenian", "upper-armenian" => {
+            out.system = CountingSystem.Armenian
+            out.is_formal = true
+            out.from = 1
+            out.to = 99999999
+        }
+        "lower-armenian" => {
+            out.system = CountingSystem.Armenian
+            out.from = 1
+            out.to = 99999999
+        }
+        "hebrew" => {
+            out.system = CountingSystem.Hebrew
+            out.from = 0
+            out.to = 999999
+        }
+        "lower-alpha", "lower-latin" => {
+            out.system = CountingSystem.Alphabetic
+            out.symbols = "abcdefghijklmnopqrstuvwxyz"
+            out.from = 1
+        }
+        "upper-alpha", "upper-latin" => {
+            out.system = CountingSystem.Alphabetic
+            out.symbols = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+            out.from = 1
+        }
+        "lower-greek" => {
+            out.system = CountingSystem.Alphabetic
+            out.symbols = GREEK
+            out.from = 1
+        }
+        "hiragana" => {
+            out.system = CountingSystem.Alphabetic
+            out.symbols = HIRAGANA
+            out.from = 1
+            out.suffix = "\u{3001}"
+        }
+        "hiragana-iroha" => {
+            out.system = CountingSystem.Alphabetic
+            out.symbols = HIRAGANA_IROHA
+            out.from = 1
+            out.suffix = "\u{3001}"
+        }
+        "katakana" => {
+            out.system = CountingSystem.Alphabetic
+            out.symbols = KATAKANA
+            out.from = 1
+            out.suffix = "\u{3001}"
+        }
+        "katakana-iroha" => {
+            out.system = CountingSystem.Alphabetic
+            out.symbols = KATAKANA_IROHA
+            out.from = 1
+            out.suffix = "\u{3001}"
+        }
+        "ethiopic-halehame" => {
+            out.system = CountingSystem.Alphabetic
+            out.symbols = HALEHAME
+            out.from = 1
+            out.suffix = "\u{1366}"
+        }
+        "ethiopic-halehame-am" => {
+            out.system = CountingSystem.Alphabetic
+            out.symbols = HALEHAME_AM
+            out.from = 1
+            out.suffix = "\u{1366}"
+        }
+        "ethiopic-halehame-ti-er" => {
+            out.system = CountingSystem.Alphabetic
+            out.symbols = HALEHAME_TI_ER
+            out.from = 1
+            out.suffix = "\u{1366}"
+        }
+        "ethiopic-halehame-ti-et" => {
+            out.system = CountingSystem.Alphabetic
+            out.symbols = HALEHAME_TI_ET
+            out.from = 1
+            out.suffix = "\u{1366}"
+        }
+        "hangul" => {
+            out.system = CountingSystem.Alphabetic
+            out.symbols = "\u{AC00}\u{B098}\u{B2E4}\u{B77C}\u{B9C8}\u{BC14}\u{C0AC}\u{C544}\u{C790}\u{CC28}\u{CE74}\u{D0C0}\u{D30C}\u{D558}"
+            out.from = 1
+        }
+        "hangul-consonant" => {
+            out.system = CountingSystem.Alphabetic
+            out.symbols = "\u{3131}\u{3134}\u{3137}\u{3139}\u{3141}\u{3142}\u{3145}\u{3147}\u{3148}\u{314A}\u{314B}\u{314C}\u{314D}\u{314E}"
+            out.from = 1
+        }
+        "cjk-earthly-branch" => {
+            out.system = CountingSystem.Fixed
+            out.symbols = "\u{5B50}\u{4E11}\u{5BC5}\u{536F}\u{8FB0}\u{5DF3}\u{5348}\u{672A}\u{7533}\u{9149}\u{620C}\u{4EA5}"
+            out.from = 1
+            out.to = 12
+            out.suffix = "\u{3001}"
+            out.falls_to_cjk = true
+        }
+        "cjk-heavenly-stem" => {
+            out.system = CountingSystem.Fixed
+            out.symbols = "\u{7532}\u{4E59}\u{4E19}\u{4E01}\u{620A}\u{5DF1}\u{5E9A}\u{8F9B}\u{58EC}\u{7678}"
+            out.from = 1
+            out.to = 10
+            out.suffix = "\u{3001}"
+            out.falls_to_cjk = true
+        }
+        "japanese-informal" => {
+            out.system = CountingSystem.Japanese
+            out.symbols = "\u{3007}\u{4E00}\u{4E8C}\u{4E09}\u{56DB}\u{4E94}\u{516D}\u{4E03}\u{516B}\u{4E5D}\u{5341}\u{767E}\u{5343}"
+            out.from = -9999
+            out.to = 9999
+            out.negative = "\u{30DE}\u{30A4}\u{30CA}\u{30B9}"
+            out.suffix = "\u{3001}"
+            out.falls_to_cjk = true
+        }
+        "japanese-formal" => {
+            out.system = CountingSystem.Japanese
+            out.symbols = "\u{96F6}\u{58F1}\u{5F10}\u{53C2}\u{56DB}\u{4F0D}\u{516D}\u{4E03}\u{516B}\u{4E5D}\u{62FE}\u{767E}\u{9621}"
+            out.is_formal = true
+            out.from = -9999
+            out.to = 9999
+            out.negative = "\u{30DE}\u{30A4}\u{30CA}\u{30B9}"
+            out.suffix = "\u{3001}"
+            out.falls_to_cjk = true
+        }
+        "korean-hangul-formal" => {
+            out.system = CountingSystem.Korean
+            out.symbols = "\u{C601}\u{C77C}\u{C774}\u{C0BC}\u{C0AC}\u{C624}\u{C721}\u{CE60}\u{D314}\u{AD6C}\u{C2ED}\u{BC31}\u{CC9C}\u{B9CC}\u{C5B5}\u{C870}"
+            out.is_formal = true
+            out.negative = "\u{B9C8}\u{C774}\u{B108}\u{C2A4} "
+            out.suffix = ", "
+            out.falls_to_cjk = true
+        }
+        "korean-hanja-informal" => {
+            out.system = CountingSystem.Korean
+            out.symbols = "\u{96F6}\u{4E00}\u{4E8C}\u{4E09}\u{56DB}\u{4E94}\u{516D}\u{4E03}\u{516B}\u{4E5D}\u{5341}\u{767E}\u{5343}\u{842C}\u{5104}\u{5146}"
+            out.negative = "\u{B9C8}\u{C774}\u{B108}\u{C2A4} "
+            out.suffix = ", "
+            out.falls_to_cjk = true
+        }
+        "korean-hanja-formal" => {
+            out.system = CountingSystem.Korean
+            out.symbols = "\u{96F6}\u{58F9}\u{8CB3}\u{53C3}\u{56DB}\u{4E94}\u{516D}\u{4E03}\u{516B}\u{4E5D}\u{62FE}\u{767E}\u{4EDF}\u{842C}\u{5104}\u{5146}"
+            out.is_formal = true
+            out.negative = "\u{B9C8}\u{C774}\u{B108}\u{C2A4} "
+            out.suffix = ", "
+            out.falls_to_cjk = true
+        }
+        "simp-chinese-informal" => {
+            out.system = CountingSystem.Chinese
+            out.symbols = "\u{96F6}\u{4E00}\u{4E8C}\u{4E09}\u{56DB}\u{4E94}\u{516D}\u{4E03}\u{516B}\u{4E5D}\u{5341}\u{767E}\u{5343}\u{4E07}\u{4EBF}"
+            out.negative = "\u{8D1F}"
+            out.suffix = "\u{3001}"
+            out.falls_to_cjk = true
+        }
+        "simp-chinese-formal" => {
+            out.system = CountingSystem.Chinese
+            out.symbols = "\u{96F6}\u{58F9}\u{8D30}\u{53C1}\u{8086}\u{4F0D}\u{9646}\u{67D2}\u{634C}\u{7396}\u{62FE}\u{4F70}\u{4EDF}\u{4E07}\u{4EBF}"
+            out.is_formal = true
+            out.negative = "\u{8D1F}"
+            out.suffix = "\u{3001}"
+            out.falls_to_cjk = true
+        }
+        "trad-chinese-informal", "cjk-ideographic" => {
+            out.system = CountingSystem.Chinese
+            out.symbols = "\u{96F6}\u{4E00}\u{4E8C}\u{4E09}\u{56DB}\u{4E94}\u{516D}\u{4E03}\u{516B}\u{4E5D}\u{5341}\u{767E}\u{5343}\u{842C}\u{5104}\u{5146}"
+            out.negative = "\u{8CA0}"
+            out.suffix = "\u{3001}"
+            out.falls_to_cjk = true
+        }
+        "trad-chinese-formal" => {
+            out.system = CountingSystem.Chinese
+            out.symbols = "\u{96F6}\u{58F9}\u{8CB3}\u{53C3}\u{8086}\u{4F0D}\u{9678}\u{67D2}\u{634C}\u{7396}\u{62FE}\u{4F70}\u{4EDF}\u{842C}\u{5104}\u{5146}"
+            out.is_formal = true
+            out.negative = "\u{8CA0}"
+            out.suffix = "\u{3001}"
+            out.falls_to_cjk = true
+        }
+        "ethiopic-numeric" => {
+            out.system = CountingSystem.Ethiopic
+            out.from = 1
+            out.suffix = "/ "
+        }
+        _ => {}
+    }
+    return out
+}
+
+fn counter_text(value: i32, name: String) String {
+    if name == "none" {
+        return ""
+    }
+    // Two places, one of them for a minus.
+    if name == "decimal-leading-zero" && value >= 0 && value < 10 {
+        return "0${value}"
+    }
+    return counter_style(name).text_of(value)
+}
+
+fn (c: CounterStyle).text_of(value: i32) String {
+    if value < c.from || value > c.to {
+        if c.falls_to_cjk && value >= 0 {
+            return counter_style("cjk-decimal").text_of(value)
+        }
+        return "${value}"
+    }
+    let v: i64 = i64(value)
+    let size: i64
+    if v < 0 {
+        size = -v
+    } else {
+        size = v
+    }
+    var out = List<u32>.new()
+    if v < 0 {
+        out->append(points_of(c.negative))
+    }
+    let symbols: List<u32> = points_of(c.symbols)
+    let many = i64(symbols.len())
+    match c.system {
+        CountingSystem.Cyclic => return c.symbols.clone()
+        CountingSystem.Fixed => out->push(symbols[usize(size - 1)])
+        CountingSystem.Alphabetic => {
+            let at: usize = out.len()
+            var left: i64 = size
+            for left > 0 {
+                left -= 1
+                out->insert_at(at, symbols[usize(left % many)])
+                left /= many
+            }
+        }
+        CountingSystem.Numeric => {
+            let at: usize = out.len()
+            var left: i64 = size
+            for {
+                out->insert_at(at, symbols[usize(left % many)])
+                left /= many
+                if left == 0 {
+                    break
+                }
+            }
+        }
+        CountingSystem.Roman => return roman(value, c.is_formal)
+        CountingSystem.Georgian => add_georgian(mut out, size)
+        CountingSystem.Armenian => {
+            add_armenian(mut out, size / 10000, c.is_formal, true)
+            add_armenian(mut out, size % 10000, c.is_formal, false)
+        }
+        CountingSystem.Hebrew => add_hebrew(mut out, size)
+        CountingSystem.Japanese => add_japanese(mut out, size, symbols, c.is_formal)
+        CountingSystem.Chinese => add_ideographs(mut out, size, symbols, c.is_formal, true)
+        CountingSystem.Korean => add_ideographs(mut out, size, symbols, c.is_formal, false)
+        CountingSystem.Ethiopic => add_ethiopic(mut out, size)
+    }
+    return text_of_points(out)
+}
+
+const ROMAN_VALUES: [13]i32 = [1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1]
+const ROMAN_LOWER: [13]String = [
+    "m",
+    "cm",
+    "d",
+    "cd",
+    "c",
+    "xc",
+    "l",
+    "xl",
+    "x",
+    "ix",
+    "v",
+    "iv",
+    "i",
+]
+const ROMAN_UPPER: [13]String = [
+    "M",
+    "CM",
+    "D",
+    "CD",
+    "C",
+    "XC",
+    "L",
+    "XL",
+    "X",
+    "IX",
+    "V",
+    "IV",
+    "I",
+]
+
+fn roman(value: i32, upper: bool) String {
+    var out = ""
+    var v: i32 = value
+    for i in 0..<ROMAN_VALUES.len() {
+        for v >= ROMAN_VALUES[i] {
+            if upper {
+                out->append(ROMAN_UPPER[i])
+            } else {
+                out->append(ROMAN_LOWER[i])
+            }
+            v -= ROMAN_VALUES[i]
+        }
+    }
+    return out
+}
+
+// The letters of 1 to 9, 10 to 90, 100 to 900 and 1,000 to 9,000.
+const GEORGIAN: String = "\u{10D0}\u{10D1}\u{10D2}\u{10D3}\u{10D4}\u{10D5}\u{10D6}\u{10F1}\u{10D7}\u{10D8}\u{10D9}\u{10DA}\u{10DB}\u{10DC}\u{10F2}\u{10DD}\u{10DE}\u{10DF}\u{10E0}\u{10E1}\u{10E2}\u{10F3}\u{10E4}\u{10E5}\u{10E6}\u{10E7}\u{10E8}\u{10E9}\u{10EA}\u{10EB}\u{10EC}\u{10ED}\u{10EE}\u{10F4}\u{10EF}\u{10F0}"
+
+fn add_georgian(out: mut List<u32>, value: i64) {
+    if value >= 10000 {
+        out->push(0x10F5)
+    }
+    let letters: List<u32> = points_of(GEORGIAN)
+    var weight: i64 = 1000
+    for place in (0..<4).reversed() {
+        let digit: i64 = value / weight % 10
+        if digit > 0 {
+            out->push(letters[usize(place * 9) + usize(digit - 1)])
+        }
+        weight /= 10
+    }
+}
+
+const CIRCUMFLEX: u32 = 0x302
+
+// `ArmenianAlgorithmUnder10000`: in the upper half of a large number each letter has a circumflex.
+fn add_armenian(out: mut List<u32>, value: i64, upper: bool, is_marked: bool) {
+    // Those of the first digit of each place, the thousands before the others.
+    let starts: [4]u32 = [0x54C, 0x543, 0x53A, 0x531]
+    var weight: i64 = 1000
+    for start in starts {
+        let digit: i64 = value / weight % 10
+        weight /= 10
+        if digit == 0 {
+            continue
+        }
+        var letter: u32 = start + u32(digit) - 1
+        if start == 0x54C && digit == 7 {
+            letter = 0x552
+        }
+        if !upper {
+            letter += 0x30
+        }
+        out->push(letter)
+        if is_marked {
+            out->push(CIRCUMFLEX)
+        }
+    }
+}
+
+const HEBREW_TENS: String = "\u{5D9}\u{5DB}\u{5DC}\u{5DE}\u{5E0}\u{5E1}\u{5E2}\u{5E4}\u{5E6}"
+
+fn add_hebrew(out: mut List<u32>, value: i64) {
+    if value == 0 {
+        out->append(points_of("\u{5D0}\u{5E4}\u{5E1}"))
+        return
+    }
+    if value >= 1000 {
+        add_hebrew(mut out, value / 1000)
+        out->push(0x5F3)
+        if value % 1000 == 0 {
+            return
+        }
+    }
+    var left: i64 = value % 1000
+    for left >= 400 {
+        out->push(0x5EA)
+        left -= 400
+    }
+    if left >= 100 {
+        out->push(0x5E7 + u32(left / 100) - 1)
+        left %= 100
+    }
+    // 15 and 16 are written as 9 and what is left: the letters of 10 and 5 or 6 are of the name of
+    // God.
+    if left == 15 || left == 16 {
+        out->push(0x5CF + 9)
+        out->push(0x5CF + u32(left) - 9)
+        return
+    }
+    if left >= 10 {
+        out->push(points_of(HEBREW_TENS)[usize(left / 10 - 1)])
+    }
+    if left % 10 > 0 {
+        out->push(0x5CF + u32(left % 10))
+    }
+}
+
+fn add_japanese(out: mut List<u32>, value: i64, symbols: List<u32>, is_formal: bool) {
+    if value == 0 {
+        out->push(symbols[0])
+        return
+    }
+    var weight: i64 = 1000
+    for place in (0..<4).reversed() {
+        let digit: i64 = value / weight % 10
+        weight /= 10
+        if digit == 0 {
+            continue
+        }
+        if digit > 1 || is_formal || place == 0 {
+            out->push(symbols[usize(digit)])
+        }
+        if place > 0 {
+            out->push(symbols[usize(9 + place)])
+        }
+    }
+}
+
+const NO_SIGN: u32 = u32.MAX
+const SPACE: u32 = 0x20
+
+// `CJKIdeoGraphicAlgorithm`: groups of four digits, each digit and group with its sign.
+fn add_ideographs(
+    out: mut List<u32>,
+    value: i64,
+    symbols: List<u32>,
+    is_formal: bool,
+    is_chinese: bool,
+) {
+    if value == 0 {
+        out->push(symbols[0])
+        return
+    }
+    // Places in `symbols`, 0 for a zero, from the last group on: four times a digit and its sign,
+    // that of the group, and a zero after it.
+    var groups = List<[9]u32>.new()
+    var left: i64 = value
+    for left > 0 {
+        let group: i64 = left % 10000
+        left /= 10000
+        let above = u32(groups.len())
+        var it: [9]u32 = [
+            NO_SIGN,
+            NO_SIGN,
+            NO_SIGN,
+            NO_SIGN,
+            NO_SIGN,
+            NO_SIGN,
+            NO_SIGN,
+            NO_SIGN,
+            NO_SIGN,
+        ]
+        if group > 0 && above > 0 {
+            it[7] = 12 + above
+        }
+        let last = u32(group % 10)
+        var trails: bool = is_chinese && last == 0
+        // Chinese says zeros between digits, and Korean leaves out ones before a sign.
+        if last > 0 && (is_chinese || is_formal || last > 1 || above == 0) {
+            it[6] = last
+        }
+        var weight: i64 = 10
+        for place in 1..<4 {
+            let digit = u32(group / weight % 10)
+            if left > 0 || group >= weight {
+                let at = usize(6 - 2 * place)
+                if digit > 0 {
+                    if is_chinese || is_formal || digit > 1 {
+                        it[at] = digit
+                    }
+                    it[at + 1] = u32(9 + place)
+                    trails = false
+                } else if !trails {
+                    it[at] = 0
+                }
+            }
+            weight *= 10
+        }
+        if trails && above > 0 {
+            it[8] = 0
+        }
+        if is_chinese && !is_formal && group < 20 {
+            it[4] = NO_SIGN
+        }
+        groups->push(it)
+    }
+    var before: u32 = NO_SIGN
+    for group in groups.reversed() {
+        for at in group {
+            if at == NO_SIGN {
+                continue
+            }
+            if at != 0 || (is_chinese && before != 0) {
+                out->push(symbols[usize(at)])
+                if !is_chinese && at > 12 {
+                    out->push(SPACE)
+                }
+            }
+            before = at
+        }
+    }
+    if (is_chinese && before == 0) || out.get_last() == SPACE {
+        out->pop()
+    }
+}
+
+// `EthiopicNumericAlgorithm`: groups of two digits, by turns with the signs of 100 and 10,000 after
+// them.
+fn add_ethiopic(out: mut List<u32>, value: i64) {
+    let at: usize = out.len()
+    var left: i64 = value
+    var is_odd = false
+    var is_first = true
+    for left > 0 {
+        let group: i64 = left % 100
+        left /= 100
+        if !is_odd && !is_first {
+            out->insert_at(at, 0x137C)
+        } else if is_odd && group > 0 {
+            out->insert_at(at, 0x137B)
+        }
+        let is_plain_one: bool = group == 1 && (is_odd || left == 0) && value >= 10
+        if !is_plain_one {
+            if group % 10 > 0 {
+                out->insert_at(at, 0x1369 + u32(group % 10) - 1)
+            }
+            if group >= 10 {
+                out->insert_at(at, 0x1372 + u32(group / 10) - 1)
+            }
+        }
+        is_odd = !is_odd
+        is_first = false
+    }
+}
+
+fn points_of(text: String) List<u32> {
+    var out = List<u32>.new()
+    for c in utf8::code_points(text) {
+        out->push(c)
+    }
+    return out
+}
+
+fn text_of_points(points: List<u32>) String {
+    var out = ""
+    for c in points {
+        utf8::push(mut out, c)
+    }
+    return out
+}
+
+fn is_symbol_style(style: String) bool {
+    match style {
+        "disc", "circle", "square", "disclosure-open", "disclosure-closed" => return true
+        _ => return false
+    }
+}
+
+fn is_disclosure(style: String) bool {
+    return style == "disclosure-open" || style == "disclosure-closed"
+}

@@ -1,0 +1,14 @@
+<!doctype html><!-- shot {"scale": 2, "differs": 156} -->
+<style>body { margin: 0; background: #fff } img { position: absolute }</style>
+<!-- Pictures inside inline drawings: a raster one, one that is a drawing itself, and proportions that don't fit. -->
+<svg width="300" height="100" style="position: absolute; top: 0; left: 0">
+  <rect width="300" height="100" fill="#eef"/>
+  <image href="/card.png" x="5" y="5"/>
+  <image href="/card.png" x="75" y="5" width="40" height="80"/>
+  <image href="/card.png" x="125" y="5" width="40" height="80" preserveAspectRatio="none"/>
+  <image href="/card.png" x="175" y="5" width="40" height="80" preserveAspectRatio="xMidYMid slice"/>
+  <image x="225" y="5" width="60" height="30" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath fill='%23c33' d='M0 0h10v10z'/%3E%3C/svg%3E"/>
+  <image href="/card.png" x="225" y="45" width="40" height="40" opacity=".5" transform="rotate(10 240 60)"/>
+</svg>
+<!-- Pictures within pictures. -->
+<img style="top: 105px; left: 5px" width="120" height="90" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' viewBox='0 0 40 30'%3E%3Crect width='40' height='30' fill='%23dfd'/%3E%3Cimage x='2' y='2' width='16' height='16' style='image-rendering:pixelated' xlink:href='data:image/gif;base64,R0lGODdhAgACAIAAAP8AAAAA/yH5BAAAAAAALAAAAAACAAIAAAIDRAIFADs='/%3E%3C/svg%3E">

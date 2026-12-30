@@ -1,0 +1,166 @@
+// The network layer of Blinkrun: the I/O tasks of a browser, and what they say to its loop.
+//
+// The loop opens one `taskgroup (io)` and spawns `Pool.run_request` and `Pool.run_socket` in it.
+// Each sends `Event`s into one bounded channel that the loop reads. Code that waits in place calls
+// `Pool.start` and `Pool.read` instead. Neither knows anything of cookies, caches or CORS: a
+// request goes out exactly as it is given, one hop, and what came is reported. What needs decisions
+// lives in plain structs that the loop owns, in the modules without I/O.
+
+import net::headers
+import net::url
+import net::ws
+import std
+
+// A part of a request's body. What is on the disk stays there until it is sent.
+pub enum BodyPart {
+    Bytes {
+        bytes: List<u8>,
+    },
+    File {
+        path: String,
+        offset: u64,
+        length: u64,
+    },
+}
+
+// One request, as it goes out: one hop, without redirects.
+pub struct Request {
+    // The loop's name for it; every event of the request has it.
+    pub id: u64 = 0,
+    pub method: String,
+    pub url: url::Url,
+    // In the order and case they are sent. `Host`, `Connection` and `Content-Length` are added in
+    // front when missing.
+    pub headers: headers::Headers,
+    pub body: List<BodyPart> = List<BodyPart>.new(),
+    // Requests that wait for a connection to the same host go by this, the highest first.
+    pub priority: u8 = 1,
+    // Takes any certificate: `ignoreHTTPSErrors`.
+    pub any_certificate: bool = false,
+    // Whether to send `Event.Sent` as the body goes out.
+    pub report_upload: bool = false,
+    // Whether to undo `Content-Encoding`.
+    pub decode: bool = true,
+    pub proxy: ?Proxy = null,
+    // A page's request that a kept connection drops goes out once more over a new one, as Chromium
+    // does it. One that is sent once fails then, as with Node's agent.
+    pub is_sent_once: bool = false,
+}
+
+pub fn (r: Request).body_length() u64 {
+    var total: u64 = 0
+    for part in r.body {
+        match part {
+            BodyPart.Bytes => total += u64(part.bytes.len())
+            BodyPart.File => total += part.length
+        }
+    }
+    return total
+}
+
+// An HTTP proxy: `http` requests are sent to it whole, `https` and `wss` go through a tunnel it
+// opens.
+pub struct Proxy {
+    pub url: url::Url,
+    // The value of `Proxy-Authorization`; empty for none.
+    pub authorization: String = "",
+}
+
+// When each step of a request came, counted from its start.
+pub struct Timing implements std::Equality {
+    // When it began, on the clock of `time::monotonic`.
+    pub started: std::Instant,
+    // Null when the connection had served another request.
+    pub connect_start: ?std::Duration,
+    pub secure_start: ?std::Duration,
+    pub connect_end: ?std::Duration,
+    pub request_start: std::Duration,
+    pub request_end: std::Duration,
+    // The first byte of the answer, and the end of its head.
+    pub first_byte: std::Duration,
+    pub response_start: std::Duration,
+}
+
+pub struct Response {
+    pub status: u16,
+    pub reason: String,
+    pub headers: headers::Headers,
+    // `127.0.0.1:5201`, or `[::1]:5201`; empty when the name service chose it.
+    pub address: String,
+    pub timing: Timing,
+    // Bytes on the wire of the request's head and of this head.
+    pub request_head_bytes: u32,
+    pub head_bytes: u32,
+}
+
+// How a body ended.
+pub struct Completion {
+    // Bytes of the body on the wire, before `Content-Encoding` was undone.
+    pub encoded_bytes: u64,
+    // The same without the framing of chunks: the page's `encodedBodySize`.
+    pub content_bytes: u64,
+    pub trailers: headers::Headers,
+    // Since the request began.
+    pub at: std::Duration,
+}
+
+// What the tasks tell the loop. Each request ends with exactly one event that has an `end`, or with
+// `Failed`; each socket with one `Failed`, before it opened, or one `Closed`.
+pub enum Event {
+    // The head, with as much of the body as came along; all of it when `end` is there.
+    Responded {
+        id: u64,
+        response: Response,
+        body: List<u8>,
+        end: ?Completion,
+    },
+    Data {
+        id: u64,
+        bytes: List<u8>,
+        end: ?Completion,
+    },
+    // This many bytes more of a body or of a socket's batch have gone out.
+    Sent {
+        id: u64,
+        bytes: u64,
+    },
+    Failed {
+        id: u64,
+        failure: Failure,
+        // For the console, when there is more to say than the code.
+        detail: String,
+    },
+    // A socket is open. `protocol` is the subprotocol the server chose, empty for none.
+    Opened {
+        id: u64,
+        response: Response,
+        protocol: String,
+        extensions: String,
+    },
+    // Every message that one read of the socket completed, in order.
+    Received {
+        id: u64,
+        messages: List<ws::Message>,
+    },
+    Closed {
+        id: u64,
+        code: u16,
+        reason: String,
+        // Whether both sides closed as the protocol wants.
+        clean: bool,
+        // What the console says when the connection broke the protocol.
+        detail: String,
+    },
+}
+
+pub fn (e: Event).id() u64 {
+    match e {
+        Event.Responded => return e.id
+        Event.Data => return e.id
+        Event.Sent => return e.id
+        Event.Failed => return e.id
+        Event.Opened => return e.id
+        Event.Received => return e.id
+        Event.Closed => return e.id
+    }
+}

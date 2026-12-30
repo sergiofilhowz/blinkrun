@@ -1,0 +1,464 @@
+import dom
+import jsvm
+import web::xpath
+
+// `document.evaluate` and its objects. The expressions themselves are read and evaluated in xpath/.
+
+const XPATH_ANY: u32 = 0
+
+const XPATH_NUMBER: u32 = 1
+
+const XPATH_STRING: u32 = 2
+
+const XPATH_BOOLEAN: u32 = 3
+
+const XPATH_ITERATOR: u32 = 4
+
+const XPATH_ORDERED_ITERATOR: u32 = 5
+
+const XPATH_SNAPSHOT: u32 = 6
+
+const XPATH_ORDERED_SNAPSHOT: u32 = 7
+
+const XPATH_ANY_NODE: u32 = 8
+
+const XPATH_FIRST_NODE: u32 = 9
+
+pub struct XpathState {
+    pub results: Slab<XpathResult>,
+    pub expressions: Slab<xpath::Path>,
+}
+
+pub fn XpathState.new() XpathState {
+    return XpathState{ results: Slab<XpathResult>.new(), expressions: Slab<xpath::Path>.new() }
+}
+
+// An `XPathResult`.
+pub struct XpathResult {
+    kind: u32,
+    number: f64 = 0,
+    text: String = "",
+    on: bool = false,
+    nodes: List<u32> = List<u32>.new(),
+    // The next that an iterator gives.
+    at: usize = 0,
+    // How many changes the trees had seen by then: an iterator refuses to go on after one more.
+    seen: u64 = 0,
+}
+
+// ---- evaluating ---------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->document_evaluate(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    expression: String,
+    context_node: dom::NodeId,
+    resolver: jsvm::Value,
+    kind: u32,
+    _: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    if this == 0 {
+        return 0
+    }
+    return try p->evaluate_path(mut vm, expression, context_node, resolver, kind, where)
+}
+
+pub fn (p: mut Page)->x_path_evaluator_evaluate(
+    vm: mut jsvm::Vm,
+    _: u32,
+    expression: String,
+    context_node: dom::NodeId,
+    resolver: jsvm::Value,
+    kind: u32,
+    _: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    return try p->evaluate_path(mut vm, expression, context_node, resolver, kind, where)
+}
+
+fn (p: mut Page)->evaluate_path(
+    vm: mut jsvm::Vm,
+    expression: String,
+    node: u32,
+    resolver: jsvm::Value,
+    kind: u32,
+    where: u32,
+) u32!jsvm::Thrown {
+    try p->need_context(mut vm, node, where)
+    let path: xpath::Path = try p->read_path(mut vm, expression, resolver, where)
+    return try p->result_of(mut vm, path, node, kind, where)
+}
+
+fn (p: mut Page)->need_context(vm: mut jsvm::Vm, node: u32, where: u32) !jsvm::Thrown {
+    match p.dom.node(node).kind {
+        dom::NodeKind.DocumentFragment, dom::NodeKind.ShadowRoot, dom::NodeKind.DocumentType => {
+            let atom: u32 = p->node_node_name(node)
+            let name: String = p.dom.atoms.text(atom).clone()
+            return p->fail(
+                mut vm,
+                where,
+                "NotSupportedError",
+                "The node provided is '${name}', which is not a valid context node type.",
+            )
+        }
+        _ => {}
+    }
+}
+
+fn (p: mut Page)->read_path(
+    vm: mut jsvm::Vm,
+    expression: String,
+    resolver: jsvm::Value,
+    where: u32,
+) xpath::Path!jsvm::Thrown {
+    var spaces = List<xpath::Space>.new()
+    for prefix in xpath::prefixes(expression) {
+        let address: ?String = p->ask_resolver(mut vm, resolver, prefix)
+        spaces->push(xpath::Space{ prefix: prefix.clone(), address: own address })
+    }
+    let path: xpath::Path!xpath::XpathError = xpath::Path.parse(expression, mut p.dom.atoms, spaces)
+    if path.error != null {
+        match path.error {
+            xpath::XpathError.Syntax => {
+                return p->fail(
+                    mut vm,
+                    where,
+                    "SyntaxError",
+                    "The string '${expression}' is not a valid XPath expression.",
+                )
+            }
+            xpath::XpathError.Namespace => {
+                return p->fail(
+                    mut vm,
+                    where,
+                    "NamespaceError",
+                    "The string '${expression}' contains unresolvable namespaces.",
+                )
+            }
+        }
+    }
+    return path
+}
+
+// What the page's resolver says a prefix stands for. What it throws is told, and stops nothing.
+fn (p: mut Page)->ask_resolver(vm: mut jsvm::Vm, resolver: jsvm::Value, prefix: String) ?String {
+    if !resolver.is_object() {
+        return null
+    }
+    let said: jsvm::Value!jsvm::Thrown = p->call_resolver(mut vm, resolver, prefix)
+    if said.error != null {
+        p->report_thrown(mut vm, said.error)
+        return null
+    }
+    if said.is_nullish() {
+        return null
+    }
+    let text: String!jsvm::Thrown = vm->to_text(mut p, said)
+    if text.error != null {
+        p->report_thrown(mut vm, text.error)
+        return null
+    }
+    return text
+}
+
+fn (p: mut Page)->call_resolver(
+    vm: mut jsvm::Vm,
+    resolver: jsvm::Value,
+    prefix: String,
+) jsvm::Value!jsvm::Thrown {
+    let asked: jsvm::Value = vm->string(prefix)
+    if vm.is_callable(resolver) {
+        return try vm->call(mut p, resolver, jsvm::UNDEFINED, [asked])
+    }
+    let method: jsvm::Value = try vm->get_named(mut p, resolver, "lookupNamespaceURI")
+    if !vm.is_callable(method) {
+        return jsvm::NULL
+    }
+    return try vm->call(mut p, method, resolver, [asked])
+}
+
+fn (p: mut Page)->result_of(
+    vm: mut jsvm::Vm,
+    path: xpath::Path,
+    node: u32,
+    kind: u32,
+    where: u32,
+) u32!jsvm::Thrown {
+    let from: ?xpath::Item = p.item_of_node(node)
+    if from == null {
+        return p.xpath.results->add(CLASS_X_PATH_RESULT, XpathResult{ kind: XPATH_ITERATOR, .. })
+    }
+    let found: xpath::Outcome = path.evaluate(p.dom, from)
+    let natural: u32
+    match found {
+        xpath::Outcome.Number => natural = XPATH_NUMBER
+        xpath::Outcome.Text => natural = XPATH_STRING
+        xpath::Outcome.Boolean => natural = XPATH_BOOLEAN
+        xpath::Outcome.Nodes => natural = XPATH_ITERATOR
+    }
+    var result = XpathResult{ kind: natural, seen: p.tree_changes(), .. }
+    if kind != XPATH_ANY && kind <= XPATH_FIRST_NODE {
+        result.kind = kind
+    }
+    if result.kind >= XPATH_ITERATOR && natural != XPATH_ITERATOR {
+        return p->fail_type(
+            mut vm,
+            where,
+            "The result is not a node set, and therefore cannot be converted to the desired type.",
+        )
+    }
+    match result.kind {
+        XPATH_NUMBER => result.number = found.as_number(p.dom)
+        XPATH_STRING => result.text = found.as_text(p.dom)
+        XPATH_BOOLEAN => result.on = found.as_boolean()
+        _ => {
+            match found {
+                xpath::Outcome.Nodes => {
+                    for item in found.items {
+                        result.nodes->push(p->node_of_item(item))
+                        if result.kind >= XPATH_ANY_NODE {
+                            break
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    return p.xpath.results->add(CLASS_X_PATH_RESULT, own result)
+}
+
+// An `Attr` stands for an attribute of its element. Null for one of no element.
+fn (p: Page).item_of_node(node: u32) ?xpath::Item {
+    let attr: ?AttrState = p.attrs.get(node)
+    if attr == null {
+        return xpath::Item{ node: node, attribute: 0 }
+    }
+    if attr.owner == 0 {
+        return null
+    }
+    for i, one in p.dom.node(attr.owner).attributes {
+        if one.name == attr.name && one.namespace == attr.namespace {
+            return xpath::Item{ node: attr.owner, attribute: u32(i) + 1 }
+        }
+    }
+    return null
+}
+
+fn (p: mut Page)->node_of_item(item: xpath::Item) u32 {
+    if item.attribute == 0 {
+        return item.node
+    }
+    let one: dom::Attribute = p.dom.node(item.node).attributes[usize(item.attribute) - 1]
+    let name: u32 = one.name
+    let space: u32 = one.namespace
+    return p->attr_for(item.node, space, name)
+}
+
+fn (p: Page).tree_changes() u64 {
+    return p.dom.drained + u64(p.dom.mutations.len())
+}
+
+// ---- resolvers, expressions, evaluators --------------------------------------------------------------------------------------
+
+pub fn (_: Page).document_create_ns_resolver(
+    _: dom::NodeId,
+    node_resolver: dom::NodeId,
+) dom::NodeId {
+    return node_resolver
+}
+
+pub fn (_: Page).x_path_evaluator_create_ns_resolver(
+    _: u32,
+    node_resolver: dom::NodeId,
+) dom::NodeId {
+    return node_resolver
+}
+
+pub fn (p: mut Page)->document_create_expression(
+    vm: mut jsvm::Vm,
+    _: dom::NodeId,
+    expression: String,
+    resolver: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    let path: xpath::Path = try p->read_path(mut vm, expression, resolver, where)
+    return p.xpath.expressions->add(CLASS_X_PATH_EXPRESSION, own path)
+}
+
+pub fn (p: mut Page)->x_path_evaluator_create_expression(
+    vm: mut jsvm::Vm,
+    _: u32,
+    expression: String,
+    resolver: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    return try p->document_create_expression(mut vm, p.document, expression, resolver, where)
+}
+
+pub fn (p: mut Page)->wrap_x_path_expression(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.xpath.expressions->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_x_path_expression(handle: u32) {
+    p.xpath.expressions->remove(handle)
+}
+
+pub fn (p: mut Page)->x_path_expression_evaluate(
+    vm: mut jsvm::Vm,
+    this: u32,
+    context_node: dom::NodeId,
+    kind: u32,
+    _: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    try p->need_context(mut vm, context_node, where)
+    let path: xpath::Path = p.xpath.expressions.at(this).clone()
+    return try p->result_of(mut vm, path, context_node, kind, where)
+}
+
+pub fn (p: mut Page)->new_x_path_evaluator() u32 {
+    return p.tools->add(CLASS_X_PATH_EVALUATOR, true)
+}
+
+pub fn (p: mut Page)->wrap_x_path_evaluator(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.tools->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_x_path_evaluator(handle: u32) {
+    p.tools->remove(handle)
+}
+
+// ---- XPathResult ----------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->wrap_x_path_result(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.xpath.results->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_x_path_result(handle: u32) {
+    p.xpath.results->remove(handle)
+}
+
+fn (p: mut Page)->need_kind(
+    vm: mut jsvm::Vm,
+    this: u32,
+    kinds: [2]u32,
+    what: String,
+    where: u32,
+) !jsvm::Thrown {
+    let kind: u32 = p.xpath.results.at(this).kind
+    if kind != kinds[0] && kind != kinds[1] {
+        return p->fail_type(mut vm, where, "The result type is not ${what}.")
+    }
+}
+
+pub fn (p: Page).x_path_result_result_type(this: u32) u32 {
+    return p.xpath.results.at(this).kind
+}
+
+pub fn (p: mut Page)->x_path_result_number_value(
+    vm: mut jsvm::Vm,
+    this: u32,
+    where: u32,
+) f64!jsvm::Thrown {
+    try p->need_kind(mut vm, this, [XPATH_NUMBER, XPATH_NUMBER], "a number", where)
+    return p.xpath.results.at(this).number
+}
+
+pub fn (p: mut Page)->x_path_result_string_value(
+    vm: mut jsvm::Vm,
+    this: u32,
+    where: u32,
+) String!jsvm::Thrown {
+    try p->need_kind(mut vm, this, [XPATH_STRING, XPATH_STRING], "a string", where)
+    return p.xpath.results.at(this).text.clone()
+}
+
+pub fn (p: mut Page)->x_path_result_boolean_value(
+    vm: mut jsvm::Vm,
+    this: u32,
+    where: u32,
+) bool!jsvm::Thrown {
+    try p->need_kind(mut vm, this, [XPATH_BOOLEAN, XPATH_BOOLEAN], "a boolean", where)
+    return p.xpath.results.at(this).on
+}
+
+pub fn (p: mut Page)->x_path_result_single_node_value(
+    vm: mut jsvm::Vm,
+    this: u32,
+    where: u32,
+) dom::NodeId!jsvm::Thrown {
+    try p->need_kind(mut vm, this, [XPATH_ANY_NODE, XPATH_FIRST_NODE], "a single node", where)
+    return p.xpath.results.at(this).nodes.get(0) ?? 0
+}
+
+pub fn (p: Page).x_path_result_invalid_iterator_state(this: u32) bool {
+    let it: XpathResult = p.xpath.results.at(this)
+    if it.kind != XPATH_ITERATOR && it.kind != XPATH_ORDERED_ITERATOR {
+        return false
+    }
+    return it.seen != p.tree_changes()
+}
+
+pub fn (p: mut Page)->x_path_result_snapshot_length(
+    vm: mut jsvm::Vm,
+    this: u32,
+    where: u32,
+) u32!jsvm::Thrown {
+    try p->need_kind(mut vm, this, [XPATH_SNAPSHOT, XPATH_ORDERED_SNAPSHOT], "a snapshot", where)
+    return u32(p.xpath.results.at(this).nodes.len())
+}
+
+pub fn (p: mut Page)->x_path_result_snapshot_item(
+    vm: mut jsvm::Vm,
+    this: u32,
+    index: u32,
+    where: u32,
+) dom::NodeId!jsvm::Thrown {
+    try p->need_kind(mut vm, this, [XPATH_SNAPSHOT, XPATH_ORDERED_SNAPSHOT], "a snapshot", where)
+    return p.xpath.results.at(this).nodes.get(usize(index)) ?? 0
+}
+
+pub fn (p: mut Page)->x_path_result_iterate_next(
+    vm: mut jsvm::Vm,
+    this: u32,
+    where: u32,
+) dom::NodeId!jsvm::Thrown {
+    try p->need_kind(mut vm, this, [XPATH_ITERATOR, XPATH_ORDERED_ITERATOR], "an iterator", where)
+    if p.x_path_result_invalid_iterator_state(this) {
+        return p->fail(
+            mut vm,
+            where,
+            "InvalidStateError",
+            "The document has mutated since the result was returned.",
+        )
+    }
+    let it: mut XpathResult = mut p.xpath.results->at(this)
+    if it.at >= it.nodes.len() {
+        return 0
+    }
+    it.at += 1
+    return it.nodes[it.at - 1]
+}
+
+// ---- keeping alive ---------------------------------------------------------------------------------------------------------------
+
+fn (p: Page).held_by_paths(out: mut List<u32>) {
+    for handle in p.xpath.results.handles() {
+        for node in p.xpath.results.at(handle).nodes {
+            out->push(node)
+        }
+    }
+}
+
+fn (p: Page).mark_paths(marker: mut jsvm::Marker) {
+    for handle in p.xpath.results.handles() {
+        let object: jsvm::Value = p.xpath.results.object(handle)
+        if !object.is_undefined() && marker.is_marked(object) {
+            for node in p.xpath.results.at(handle).nodes {
+                p.mark_node(mut marker, node)
+            }
+        }
+    }
+}

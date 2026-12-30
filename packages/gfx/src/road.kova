@@ -1,0 +1,186 @@
+// How the colours of a picture are laid down. Skia has three ways, and each rounds in other places.
+
+import gfx::raster
+import std
+import std::math
+
+enum Road implements std::Equality {
+    // Its code from before the pipelines: upright pictures whose edges are alike. `join_run` does
+    // the rest.
+    Older,
+    // The pipeline in bytes: what is mixed from px of the picture is rounded, and so is each step
+    // after it.
+    Bytes,
+    // The pipeline in real numbers, which rounds once at the end. It is for all the other can't do:
+    // repeating pictures, sixteen px, two sizes at once, and mixing beside an edge with nothing
+    // beyond.
+    Reals,
+}
+
+// From px to the picture's, where steps that are one but for the last bits are one.
+fn (s: Sampler).steps() raster::Matrix {
+    var m: raster::Matrix = s.inverse
+    let same: bool = is_near(m.a, 1.0, 1.0 / 32768.0) && is_near(m.d, 1.0, 1.0 / 32768.0)
+    if same && m.b == 0.0 && m.c == 0.0 {
+        m.a = 1.0
+        m.d = 1.0
+    }
+    return m
+}
+
+fn (s: Sampler).road() Road {
+    let m: raster::Matrix = s.inverse
+    // Turned pictures too: Skia's older way has no code for them on x86.
+    let upright: bool = m.b == 0.0 && m.c == 0.0
+    let alike: bool = s.edge_x == s.edge_y && s.edge_x != Edge.Stop && s.taps != Taps.Sixteen
+    if s.depth == null && alike && upright && !s.exact {
+        return Road.Older
+    }
+    let repeats: bool = s.edge_x == Edge.Repeat || s.edge_y == Edge.Repeat
+    let stops: bool = s.edge_x == Edge.Stop || s.edge_y == Edge.Stop
+    let double: bool = s.deeper != null && s.share > 0.0
+    if repeats || double || s.taps == Taps.Sixteen || (stops && s.taps == Taps.Four) {
+        return Road.Reals
+    }
+    return Road.Bytes
+}
+
+// Whether a picture is drawn px by px, which Skia does with code of its own.
+fn (s: Sampler).is_sprite() bool {
+    let m: raster::Matrix = s.steps()
+    return (
+        s.image == 0
+        && s.road() == Road.Older
+        && s.edge_x == Edge.Clamp
+        && m.is_translation()
+        && (s.taps == Taps.One || is_whole_step(m))
+    )
+}
+
+fn is_full(coverage: []u8) bool {
+    for c in coverage {
+        if c != 255 {
+            return false
+        }
+    }
+    return true
+}
+
+// Lays a run of px of a picture over others by one of the two pipelines.
+fn (b: Brush).lay_picture(
+    target: mut []u32,
+    x: i32,
+    y: i32,
+    coverage: []u8,
+    inks: mut []u32,
+    sampler: Sampler,
+    picture: Surface,
+    threads: mut Threads,
+) {
+    if sampler.road() == Road.Bytes || sampler.width == 0 || sampler.height == 0 {
+        sampler.sample(picture, x, y, mut inks, mut threads)
+        join_bytes(mut target, inks, coverage, b.fade)
+        return
+    }
+    threads->make_room(target.len())
+    let copied: bool = sampler.all_tones(picture, sampler.steps(), x, y, mut inks, mut threads)
+    if copied && b.fade == 255 && is_full(coverage) {
+        join_copied(mut target, inks)
+        return
+    }
+    let tones: mut []f32 = mut threads.tones[0..<(target.len() * 4)]
+    if copied {
+        spread_tones(inks, mut tones)
+    }
+    join_tones(mut target, tones, coverage, math::clamp(b.color.a, 0.0, 1.0))
+}
+
+fn join_bytes(target: mut []u32, inks: []u32, coverage: []u8, fade: u32) {
+    for i in 0..<target.len() {
+        let c: u32 = u32(coverage[i])
+        var ink: u32 = inks[i]
+        if c == 0 || ink == 0 {
+            continue
+        }
+        if fade != 255 {
+            ink = dim_pixel(ink, fade)
+        }
+        if c != 255 {
+            ink = dim_pixel(ink, c)
+        }
+        let rest: u32 = 255 - (ink >> 24)
+        if rest == 0 {
+            target[i] = ink
+        } else {
+            target[i] = ink +% fade_pixel(target[i], rest)
+        }
+    }
+}
+
+// Times a byte, rounded up.
+fn dim_pixel(p: u32, by: u32) u32 {
+    let even: u32 = ((p & PAIRS) *% by +% PAIRS) >> 8
+    let odd: u32 = ((p >> 8) & PAIRS) *% by +% PAIRS
+    return (even & PAIRS) | (odd & ~PAIRS)
+}
+
+fn join_tones(target: mut []u32, tones: []f32, coverage: []u8, fade: f32) {
+    for i in 0..<target.len() {
+        let c: u32 = u32(coverage[i])
+        let alpha: f32 = tones[i * 4 + 3]
+        if c == 0 || alpha == 0.0 {
+            continue
+        }
+        if c == 255 && fade == 1.0 && alpha == 255.0 {
+            target[i] = rounded_pixel(f32x4.load(tones[(i * 4)..<(i * 4 + 4)]))
+            continue
+        }
+        let share: f32 = fade * (f32(c) * (1.0 / 255.0))
+        let rest: f32 = 1.0 - alpha * share * (1.0 / 255.0)
+        let ink: f32x4 = f32x4.load(tones[(i * 4)..<(i * 4 + 4)])
+        target[i] = rounded_pixel(
+            ink * f32x4.filled(share) + channels(target[i]) * f32x4.filled(rest),
+        )
+    }
+}
+
+// The same for px that are whole bytes: they come to what real numbers would.
+fn join_copied(target: mut []u32, inks: []u32) {
+    let count: usize = target.len()
+    var i: usize = 0
+    for i + 8 <= count {
+        let ink: u32x8 = u32x8.load(inks[i..<(i + 8)])
+        if ink.min() >= 0xFF000000 {
+            ink.store(mut target[i..<(i + 8)])
+        } else {
+            for k in i..<(i + 8) {
+                target[k] = inks[k] +% fade_pixel(target[k], 255 - (inks[k] >> 24))
+            }
+        }
+        i += 8
+    }
+    for k in i..<count {
+        target[k] = inks[k] +% fade_pixel(target[k], 255 - (inks[k] >> 24))
+    }
+}
+
+fn spread_tones(inks: []u32, tones: mut []f32) {
+    for i in 0..<inks.len() {
+        channels(inks[i]).store(mut tones[(i * 4)..<(i * 4 + 4)])
+    }
+}
+
+fn round_tones(tones: []f32, out: mut []u32) {
+    for i in 0..<out.len() {
+        out[i] = rounded_pixel(f32x4.load(tones[(i * 4)..<(i * 4 + 4)]))
+    }
+}
+
+// Channels from 0 to 255 to the nearest bytes. Turning a number into a whole one takes a while:
+// three go at once.
+fn rounded_pixel(tones: f32x4) u32 {
+    let big: f32x4 = f32x4.filled(PARTLESS)
+    var p: [4]f32 = [0.0, 0.0, 0.0, 0.0]
+    ((tones + big) - big).store(mut p[0..<4])
+    return u32(p[0] + p[1] * 256.0 + p[2] * 65536.0) | (u32(p[3]) << 24)
+}

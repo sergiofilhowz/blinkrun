@@ -1,0 +1,649 @@
+import jsvm
+import std
+
+// The mouse, as Chromium has it: each step moves its pointer, whose events come first, then the
+// mouse events, then what the page does by itself: focus, selection, clicks. A step belongs to the
+// frame under it, or to the one a button went down in.
+
+pub struct MouseState {
+    // Where it was last, in the window of the tab.
+    pub last: Point,
+    pub is_known: bool,
+    // Where it is in this frame.
+    pub at: Point,
+    // The element that the last mouse events told of, as `PointerTrack.under`.
+    pub under: u32,
+    pub hover: u32,
+    pub active: u32,
+    // A button is down that went down in this frame.
+    pub is_pressed: bool,
+    pub press_at: Point,
+    pub press_time: f64,
+    pub press_node: u32,
+    // The element of the last `mousedown`: what the click will be on.
+    pub down_node: u32,
+    pub count: u32,
+    pub may_drag: bool,
+    // The last press gave a field the focus: what is selected in it from before isn't shown yet.
+    has_focused: bool,
+    // The `iframe` it was over last, and the one a button went down in: 0 for none.
+    pub over_frame: u32,
+    pub holder: u32,
+    // What was held with the last step.
+    buttons: u32,
+    // For `follow_still_mouse`: something scrolled, went away or needs a layout; the layout of the
+    // last look; whether boxes may have changed since the last frame.
+    is_doubted: bool,
+    layout_seen: u64,
+    may_change: bool,
+    // Something moved by itself when the last frame ended, and the layout of then.
+    saw_motion: bool,
+    layout_then: u64,
+    // It stood here before the document came, and was not told of all that loaded yet.
+    came_along: bool,
+}
+
+pub fn MouseState.new() MouseState {
+    return MouseState{
+        last: Point{ x: 0.0, y: 0.0 },
+        is_known: false,
+        at: Point{ x: 0.0, y: 0.0 },
+        under: 0,
+        hover: 0,
+        active: 0,
+        is_pressed: false,
+        press_at: Point{ x: 0.0, y: 0.0 },
+        press_time: 0.0,
+        press_node: 0,
+        down_node: 0,
+        count: 0,
+        may_drag: false,
+        has_focused: false,
+        over_frame: 0,
+        holder: 0,
+        buttons: 0,
+        is_doubted: false,
+        layout_seen: 0,
+        may_change: false,
+        saw_motion: false,
+        layout_then: 0,
+        came_along: false,
+    }
+}
+
+const BUTTON_LEFT: i32 = 0
+
+const BUTTON_MIDDLE: i32 = 1
+
+const BUTTON_RIGHT: i32 = 2
+
+// Chromium keeps the places of its input events in single precision, which scripts can see.
+fn (at: Point).single() Point {
+    return Point{ x: f64(f32(at.x)), y: f64(f32(at.y)) }
+}
+
+pub fn (t: mut Tab)->mouse(
+    kind: MouseKind,
+    at: Point,
+    button: u32,
+    buttons: u32,
+    count: u32,
+    modifiers: u32,
+) {
+    let pressure: f64
+    if buttons == 0 || kind == MouseKind.Up {
+        // What is let go has no force, whatever else is held.
+        pressure = 0.0
+    } else {
+        pressure = 0.5
+    }
+    let place: Point = t.page.through_window(at)
+    var m = PointerInput{
+        at: place,
+        screen: t.page.on_screen(at),
+        button: i32(button),
+        buttons: buttons,
+        count: count,
+        modifiers: modifiers_from_outside(modifiers),
+        pressure: pressure,
+        ..
+    }
+    match kind {
+        MouseKind.Move => {
+            m.button = -1
+            t.page->mouse_moves(mut t.vm, m)
+        }
+        MouseKind.Down => t.page->mouse_goes_down(mut t.vm, m)
+        MouseKind.Up => t.page->mouse_goes_up(mut t.vm, m)
+    }
+    t.page->after_task(mut t.vm)
+}
+
+// ---- frames ----------------------------------------------------------------------------------------------------------
+
+enum MouseStep implements std::Equality {
+    Move,
+    Leave,
+    Down,
+    Up,
+}
+
+// Hands a step to the page in a frame element.
+fn (p: mut Page)->pass_mouse(vm: mut jsvm::Vm, owner: u32, step: MouseStep, m: PointerInput) {
+    let i: ?usize = p.child_at(owner)
+    if i == null {
+        return
+    }
+    var inner: PointerInput = m
+    inner.at = p.point_in_frame(owner, m.at)
+    p->dive(mut vm, i)
+    match step {
+        MouseStep.Move => p->mouse_moves(mut vm, inner)
+        MouseStep.Leave => p->mouse_leaves(mut vm, inner)
+        MouseStep.Down => p->mouse_goes_down(mut vm, inner)
+        MouseStep.Up => p->mouse_goes_up(mut vm, inner)
+    }
+    p->after_task(mut vm)
+    p->rise_after_turn(mut vm)
+}
+
+// The place of a frame element's page among the children.
+fn (p: Page).child_at(owner: u32) ?usize {
+    for i, child in p.children {
+        if child.owner == owner {
+            return i
+        }
+    }
+    return null
+}
+
+// ---- moving --------------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->follow_mouse(m: mut PointerInput) {
+    let it: mut MouseState = mut p.input.mouse
+    if it.is_known {
+        m.movement = Point{ x: m.screen.x - it.last.x, y: m.screen.y - it.last.y }
+    }
+    it.last = m.screen
+    it.at = m.at
+    it.buttons = m.buttons
+    it.is_known = true
+}
+
+fn (p: mut Page)->mouse_moves(vm: mut jsvm::Vm, asked: PointerInput) {
+    var m: PointerInput = asked
+    if p.input.drag.is_on {
+        p->drag_moves(mut vm, m)
+        return
+    }
+    if m.still && (p.input.pointers[0].captured != 0 || p.input.pointers[0].pending != 0) {
+        p->settle_capture(mut vm, MOUSE_POINTER, m)
+        return
+    }
+    p->follow_mouse(mut m)
+    if m.still {
+        m.movement = Point{ x: 0.0, y: 0.0 }
+    } else if m.buttons == 0 {
+        p.input.mouse.holder = 0
+        p.input.mouse.is_pressed = false
+        p.input.mouse.may_drag = false
+    }
+    p->ensure_layout()
+    p->trust_layouts()
+    let held: u32 = p.input.mouse.holder
+    let node: u32
+    if held != 0 && p.child_at(held) != null {
+        node = held
+    } else if p.input.pointers[0].pending != 0 {
+        node = p.input.pointers[0].pending
+    } else {
+        node = p.pointed(m.at)
+    }
+    p->set_hover(node)
+    let frame: u32
+    if p.child_at(node) != null {
+        frame = node
+    } else {
+        frame = 0
+    }
+    let before: u32 = p.input.mouse.over_frame
+    if before != 0 && before != frame {
+        p->pass_mouse(mut vm, before, MouseStep.Leave, m)
+    }
+    p.input.mouse.over_frame = frame
+    // A press of this frame's keeps the moves over a child to itself.
+    if frame != 0 && !p.input.mouse.is_pressed {
+        if held == 0 {
+            p->mouse_is_over(mut vm, node, m)
+        }
+        p->pass_mouse(mut vm, frame, MouseStep.Move, m)
+        return
+    }
+    if m.still {
+        p->mouse_is_over(mut vm, node, m)
+        return
+    }
+    let went: bool = p->send_mouse_step(mut vm, PointerStep.Move, node, m, false)
+    if p.input.mouse.is_pressed && went {
+        p->mouse_drags(mut vm, node, m)
+    }
+}
+
+// The mouse left this frame for another.
+fn (p: mut Page)->mouse_leaves(vm: mut jsvm::Vm, asked: PointerInput) {
+    var m: PointerInput = asked
+    m.button = -1
+    p->set_hover(0)
+    let frame: u32 = p.input.mouse.over_frame
+    if frame != 0 {
+        p.input.mouse.over_frame = 0
+        p->pass_mouse(mut vm, frame, MouseStep.Leave, m)
+    }
+    p->mouse_is_over(mut vm, 0, m)
+    p.input.mouse.is_known = false
+}
+
+// Boundary events of the pointer, then those of the mouse.
+fn (p: mut Page)->mouse_is_over(vm: mut jsvm::Vm, node: u32, m: PointerInput) {
+    p->settle_capture(mut vm, MOUSE_POINTER, m)
+    let target: u32 = p.pointer_target(MOUSE_POINTER, node)
+    p->move_pointer_over(mut vm, MOUSE_POINTER, target, m)
+    p->mouse_enters(mut vm, target, m)
+}
+
+fn (p: mut Page)->mouse_enters(vm: mut jsvm::Vm, node: u32, m: PointerInput) {
+    let from: u32 = p.input.mouse.under
+    p.input.mouse.under = node
+    let names: InputNames = p.input.names
+    let kinds = Crossing{
+        out: names.mouseout,
+        leave: names.mouseleave,
+        over: names.mouseover,
+        enter: names.mouseenter,
+        pointer: 0,
+    }
+    p->cross(mut vm, from, node, m, kinds)
+}
+
+// ---- one step ------------------------------------------------------------------------------------------------------------
+
+enum PointerStep implements std::Equality {
+    Move,
+    Down,
+    Up,
+}
+
+// The pointer event of a step, its mouse event, and the click that a release makes. False when a
+// listener canceled it.
+fn (p: mut Page)->send_mouse_step(
+    vm: mut jsvm::Vm,
+    step: PointerStep,
+    node: u32,
+    m: PointerInput,
+    no_click: bool,
+) bool {
+    let names: InputNames = p.input.names
+    // A button that goes down or up while another is down is a change of the pointer, no press.
+    var kind: u32 = names.pointermove
+    if step == PointerStep.Down && m.buttons == bit_of(m.button) {
+        kind = names.pointerdown
+        p.input.pointers[0].pressed = true
+    } else if step == PointerStep.Up && m.buttons == 0 {
+        kind = names.pointerup
+        p.input.pointers[0].pressed = false
+    }
+    if step == PointerStep.Move && m.buttons == 0 {
+        p.input.pointers[0].pressed = false
+        p.input.pointers[0].pending = 0
+        p->settle_capture(mut vm, MOUSE_POINTER, m)
+        p.input.pointers[0].is_muted = false
+    }
+    p->mouse_is_over(mut vm, node, m)
+    let target: u32 = p.input.pointers[0].under
+    if kind == names.pointermove && p.hears_raw_moves() {
+        p->send_pointer(mut vm, names.pointerrawupdate, target, m, 0, MOUSE_POINTER)
+    }
+    let around: List<u32>
+    if p.listeners.count(kind) > 0 {
+        around = p.crossed(target)
+    } else {
+        around = List<u32>.new()
+    }
+    var went: bool = p->send_pointer(mut vm, kind, target, m, 0, MOUSE_POINTER)
+    if !went && kind == names.pointerdown {
+        p.input.pointers[0].is_muted = true
+    }
+    var mouse_target: u32 = p.input.mouse.under
+    if around.len() > 0 {
+        p->changed(mut vm)
+        if !p.is_in_page(mouse_target) {
+            // A listener took it away, as menus do that close: the mouse event goes to what is left
+            // around it.
+            mouse_target = p.first_in_page(around)
+        }
+    }
+    if !p.input.pointers[0].is_muted {
+        let mouse_kind: u32
+        let detail: u32
+        match step {
+            PointerStep.Move => {
+                mouse_kind = names.mousemove
+                detail = 0
+            }
+            PointerStep.Down => {
+                mouse_kind = names.mousedown
+                detail = p.input.mouse.count
+            }
+            PointerStep.Up => {
+                mouse_kind = names.mouseup
+                detail = p.input.mouse.count
+            }
+        }
+        went = p->send_mouse(mut vm, mouse_kind, mouse_target, m, 0, detail) && went
+    }
+    if step != PointerStep.Up {
+        return went
+    }
+    if m.button == BUTTON_LEFT {
+        p->release_select(mut vm, mouse_target)
+        p->release_tool(mut vm)
+    }
+    let captured: u32 = p.input.pointers[0].captured
+    var over: u32 = node
+    if kind == names.pointerup {
+        p.input.pointers[0].pending = 0
+        p.input.pointers[0].is_muted = false
+        if captured != 0 {
+            p->ensure_layout()
+            over = p.pointed(m.at)
+            p->set_hover(over)
+        }
+    }
+    if !no_click && mouse_target != 0 {
+        p->settle_capture(mut vm, MOUSE_POINTER, m)
+        p->click_if_pressed(mut vm, mouse_target, captured, m)
+    }
+    if kind == names.pointerup {
+        if over == 0 || !p.is_in_page(over) {
+            over = p.input.pointers[0].under
+        }
+        p->mouse_is_over(mut vm, over, m)
+    }
+    return went
+}
+
+// The first of some nodes that is still in the page, 0 for none.
+fn (p: Page).first_in_page(nodes: []u32) u32 {
+    for node in nodes {
+        if p.dom.is_element(node) && p.is_in_page(node) {
+            return node
+        }
+    }
+    return 0
+}
+
+// The bit of a button in `buttons`.
+fn bit_of(button: i32) u32 {
+    match button {
+        BUTTON_LEFT => return 1
+        BUTTON_MIDDLE => return 4
+        BUTTON_RIGHT => return 2
+        3 => return 8
+        4 => return 16
+        _ => return 0
+    }
+}
+
+// ---- pressing -------------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->mouse_goes_down(vm: mut jsvm::Vm, asked: PointerInput) {
+    var m: PointerInput = asked
+    p->follow_mouse(mut m)
+    p.input.mouse.holder = 0
+    p->ensure_layout()
+    let node: u32 = p.pointed(m.at)
+    p->set_active(node)
+    p->set_hover(node)
+    p.input.mouse.press_node = node
+    p->start_tabbing_at(p.pressed_place(node, m.at))
+    p->note_use()
+    if p.child_at(node) != null {
+        p.input.mouse.down_node = 0
+        p.input.mouse.holder = node
+        p.input.mouse.over_frame = node
+        p->pass_mouse(mut vm, node, MouseStep.Down, m)
+        return
+    }
+    p.input.mouse.count = m.count
+    p.input.mouse.down_node = node
+    let tool: ToolKind = p.tool_at(node, m.at)
+    p.input.crossed = 0
+    if tool == ToolKind.Cross {
+        p.input.crossed = node
+    }
+    let went: bool = p->send_mouse_step(mut vm, PointerStep.Down, node, m, false)
+    let open: u32 = p.input.selects.open
+    if open != 0 && open != p.input.mouse.under {
+        p->close_select(mut vm, false, false)
+    }
+    if went && !p->press_select(mut vm, p.input.mouse.under, m) {
+        p.input.mouse.has_focused = false
+        let uses_tool: bool = m.button == BUTTON_LEFT && tool != ToolKind.None
+        if uses_tool {
+            p->press_track(mut vm, node, tool, m.at)
+        }
+        p->focus_by_mouse_at(mut vm, p.input.mouse.under, SOURCE_STILL)
+        p->press_segment(mut vm, p.input.mouse.under, m.at)
+        if uses_tool {
+            p->press_arrows(mut vm, node, tool, m.at)
+        }
+        if p.input.tool.node == 0 {
+            p->mouse_pressed(mut vm, node, m)
+        } else {
+            p.input.mouse.is_pressed = true
+            p.input.mouse.may_drag = false
+        }
+    } else if went {
+        p.input.mouse.is_pressed = true
+        p.input.mouse.may_drag = false
+    }
+    if m.button == BUTTON_RIGHT {
+        p->ensure_layout()
+        let now: u32 = p.pointed(m.at)
+        p->send_mouse(mut vm, p.input.names.contextmenu, now, m, 0, 0)
+    }
+}
+
+// What was pressed for Tab to go on from: the text rather than the element it is in.
+fn (p: Page).pressed_place(node: u32, at: Point) u32 {
+    if node == 0 || p.is_atomic(node) {
+        return node
+    }
+    let place: Position = p.caret_at(at)
+    if place.node != 0 && p.dom.node(place.node).parent == node {
+        return place.node
+    }
+    return node
+}
+
+// The default of `mousedown`: the nearest element that takes the focus gets it, else nobody has it.
+fn (p: mut Page)->focus_by_mouse_at(vm: mut jsvm::Vm, under: u32, source: u32) {
+    p->ensure_layout()
+    var at: u32 = under
+    for at != 0 {
+        if p.dom.is_element(at) {
+            if p.is_mouse_focusable(at) {
+                if p.input.focus.node == at {
+                    return
+                }
+                break
+            }
+            if p.delegates_focus(at) {
+                break
+            }
+        }
+        at = p.event_parent(at)
+    }
+    if at == 0 {
+        p->set_focus(mut vm, 0, focus_by_press(source))
+        return
+    }
+    let selected: ?PlaceRange = p.chosen_range()
+    if selected != null && !selected.is_empty() && p.input.focus.node != 0 {
+        // What is pressed within a selection may be dragged: the focus waits.
+        if p.is_inside(at, p.input.focus.node) && p.is_selected_whole(at, selected) {
+            return
+        }
+    }
+    if p.is_mouse_focusable(at) {
+        let had_it: bool = p.input.focus.node == at
+        p->set_focus(mut vm, at, focus_by_press(source))
+        p.input.mouse.has_focused = !had_it && p.focused_field() == at
+        return
+    }
+    let inner: u32 = p.focus_delegate(at, false)
+    if inner != 0 && inner != p.input.focus.node {
+        p->set_focus(mut vm, inner, focus_by_press(source))
+    }
+}
+
+fn (p: Page).is_selected_whole(node: u32, ends: PlaceRange) bool {
+    let parent: u32 = p.dom.node(node).parent
+    let index: u32 = p.dom.index(node)
+    return (
+        p.compare_places(ends.start, Position{ node: parent, offset: index }) <= 0
+        && p.compare_places(ends.end, Position{ node: parent, offset: index + 1 }) >= 0
+    )
+}
+
+// The press itself: a selection begins, or a drag.
+fn (p: mut Page)->mouse_pressed(vm: mut jsvm::Vm, node: u32, m: PointerInput) {
+    p.input.mouse.is_pressed = true
+    p.input.mouse.press_at = m.at
+    p.input.mouse.press_time = p.clock.time()
+    p.input.mouse.may_drag = m.count <= 1 && m.button == BUTTON_LEFT
+    p->ensure_layout()
+    p->selection_pressed(mut vm, node, m)
+}
+
+// The mouse moves with its button down: it drags something, or selects.
+fn (p: mut Page)->mouse_drags(vm: mut jsvm::Vm, node: u32, m: PointerInput) {
+    if (m.buttons & 1) == 0 {
+        p.input.mouse.may_drag = false
+        return
+    }
+    if p.input.tool.node != 0 {
+        p->drag_tool(mut vm, m.at)
+        return
+    }
+    if p.input.mouse.may_drag && p->drag_begins(mut vm, m) {
+        return
+    }
+    if p.input.selects.is_pressed {
+        p->drag_in_select(node)
+        return
+    }
+    p->ensure_layout()
+    p->selection_dragged(mut vm, node, m)
+}
+
+// ---- releasing -------------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->mouse_goes_up(vm: mut jsvm::Vm, asked: PointerInput) {
+    var m: PointerInput = asked
+    if p.input.drag.is_on {
+        p->drag_ends(mut vm, m)
+        return
+    }
+    p->follow_mouse(mut m)
+    p.input.mouse.is_pressed = false
+    p->ensure_layout()
+    let held: u32 = p.input.mouse.holder
+    let node: u32
+    if held != 0 && p.child_at(held) != null {
+        node = held
+    } else if p.input.pointers[0].pending != 0 {
+        node = p.input.pointers[0].pending
+    } else {
+        node = p.pointed(m.at)
+    }
+    p->set_active(0)
+    p->set_hover(node)
+    if p.child_at(node) != null {
+        p->pass_mouse(mut vm, node, MouseStep.Up, m)
+    } else {
+        let went: bool = p->send_mouse_step(mut vm, PointerStep.Up, node, m, false)
+        if went {
+            p->selection_released(mut vm, m)
+        }
+    }
+    p.input.mouse.down_node = 0
+    p.input.mouse.count = 0
+    p.input.mouse.may_drag = false
+    if m.buttons == 0 {
+        p.input.mouse.holder = 0
+    }
+}
+
+// A press and its release make a click on what holds both.
+fn (p: mut Page)->click_if_pressed(
+    vm: mut jsvm::Vm,
+    released: u32,
+    captured: u32,
+    m: PointerInput,
+) {
+    let pressed: u32 = p.input.mouse.down_node
+    if p.input.mouse.count == 0 || pressed == 0 || !p.is_in_page(pressed) {
+        return
+    }
+    let node: u32
+    if captured != 0 {
+        node = captured
+    } else {
+        node = p.shared_parent(released, pressed)
+    }
+    if node == 0 {
+        return
+    }
+    let kind: u32
+    if m.button == BUTTON_LEFT {
+        kind = p.names.click
+    } else {
+        kind = p.input.names.auxclick
+    }
+    let count: u32 = p.input.mouse.count
+    let clears: bool = (
+        m.button == BUTTON_LEFT
+        && p.input.crossed == node
+        && p.tool_at(node, m.at) == ToolKind.Cross
+    )
+    let went: bool = p->send_mouse(mut vm, kind, node, m, 0, count)
+    if went && clears {
+        p->clear_search(mut vm, node)
+    }
+    if m.button == BUTTON_LEFT && count == 2 {
+        p->send_mouse(mut vm, p.input.names.dblclick, node, m, 0, 2)
+    }
+}
+
+// The element that a step of the mouse tells: outside of the window's area it is the root.
+fn (p: Page).pointed(at: Point) u32 {
+    let node: u32 = p.hit(at)
+    if node != 0 {
+        return node
+    }
+    return p.dom.document_element(p.document)
+}
+
+// The nearest element around both, in and out of shadow trees.
+fn (p: Page).shared_parent(a: u32, b: u32) u32 {
+    let chain: List<u32> = p.around(b)
+    var at: u32 = a
+    for at != 0 {
+        if chain.contains(at) {
+            return at
+        }
+        at = p.event_parent(at)
+    }
+    return 0
+}

@@ -1,0 +1,1105 @@
+import dom
+import std
+import std::math
+
+// Animations as the Web Animations standard describes them: a motion plays an effect on a timeline.
+// Scripts make them, and so do transitions and `animation` rules. All is plain state: the caller
+// gives the time, asks what changed, and brings the styles up to date.
+//
+// The names of the operations are the standard's. What an operation does to the promises of the
+// object that a script holds is told by `notes`.
+
+// Names a motion or an effect, from 1 on; 0 is none.
+pub type MotionId = u32
+
+pub enum MotionKind implements std::Equality {
+    // In the order of their composition: the last one wins.
+    Transition,
+    Rule,
+    Script,
+}
+
+pub enum PlayState implements std::Equality {
+    Idle,
+    Running,
+    Paused,
+    Finished,
+}
+
+pub enum ReplaceState implements std::Equality {
+    Active,
+    Removed,
+    Persisted,
+}
+
+pub struct Motion {
+    pub kind: MotionKind,
+    // Its effect, 0 for none.
+    pub effect: u32,
+    // Where its timeline begins on the document's, in ms; null when it has none.
+    pub timeline: ?f64,
+    pub start: ?f64,
+    // The hold time of the standard.
+    stop: ?f64,
+    previous: ?f64,
+    pub rate: f64,
+    pending_rate: ?f64,
+    pending_play: bool,
+    pending_pause: bool,
+    // The `finished` promise is resolved.
+    pub is_done: bool,
+    // The caller was told that it is over, and didn't look yet.
+    told: bool,
+    pub replaced: ReplaceState,
+    // The order in which they were made, and in which pass over the styles.
+    order: u64,
+    generation: u64,
+    // A script holds it: it lives on when it is over.
+    pub held: bool,
+    // The element that transitions and rules made it for, with the pseudo-element; 0 once they let
+    // it go.
+    pub owner: u64,
+    // The name of the `@keyframes`, a text; for transitions of custom properties theirs.
+    pub name: u32,
+    // The property of a transition.
+    pub property: u16,
+    // The ends of a transition, computed.
+    from: Value,
+    to: Value,
+    // From where it would run back, and how much shorter it then is.
+    back_to: Value,
+    shortening: f64,
+    // The place among the names of `animation-name`, and the rule it was made from.
+    place: u32,
+    rule: u32,
+    given: ?AnimationRule,
+    // A script played or paused it: `animation-play-state` has no say any more.
+    is_steered: bool,
+    // What the events told last.
+    seen_phase: Phase,
+    seen_iteration: f64,
+    // The phase at the last frame.
+    was_in: Phase,
+    is_free: bool,
+}
+
+pub struct Keyframe {
+    // As it was given, null when it wasn't.
+    pub offset: ?f64,
+    pub place: f64,
+    pub timing: Timing,
+    // Null for the effect's: 0 replace, 1 add, 2 accumulate.
+    pub composite: ?u8,
+    // Its declarations.
+    pub block: u32,
+    // The same as a script said it, shorthands and all; nothing for those of rules.
+    pub said: List<Said>,
+}
+
+// A property by its CSS name, and its value.
+pub struct Said {
+    pub name: String,
+    pub value: String,
+}
+
+pub struct MotionEffect {
+    pub node: dom::NodeId,
+    pub pseudo: PseudoElement,
+    pub frames: List<Keyframe>,
+    pub timing: EffectTiming,
+    pub composite: u8,
+    // Who plays it.
+    pub motion: u32,
+    pub held: bool,
+    // Of a rule: its keyframes say `animation-timing-function` where they have one, and this where
+    // they don't.
+    rest: ?Timing,
+    // What a script set, which `animation-*` rules don't change any more.
+    pub kept: Kept,
+    is_free: bool,
+}
+
+pub struct Kept {
+    pub frames: bool = false,
+    pub composite: bool = false,
+    pub delay: bool = false,
+    pub duration: bool = false,
+    pub iterations: bool = false,
+    pub direction: bool = false,
+    pub fill: bool = false,
+}
+
+pub enum MotionNoteKind implements std::Equality {
+    // `ready` is another promise, still open.
+    NewReady,
+    // `ready` resolves.
+    Ready,
+    // `ready` rejects, and is another promise that has resolved.
+    ReadyAborted,
+    // `finished` is another promise.
+    NewFinished,
+    // It is over: `settle_finish` tells in a microtask whether it still is.
+    Finishing,
+    // The same, at once.
+    Finished,
+    // It was canceled: `finished` rejects and is another one, and a `cancel` event comes.
+    Canceled,
+    // Others like it cover it all: a `remove` event comes.
+    Removed,
+}
+
+pub struct MotionNote {
+    pub motion: u32,
+    pub kind: MotionNoteKind,
+}
+
+pub enum MotionEventKind implements std::Equality {
+    TransitionRun,
+    TransitionStart,
+    TransitionEnd,
+    TransitionCancel,
+    AnimationStart,
+    AnimationIteration,
+    AnimationEnd,
+    AnimationCancel,
+}
+
+// An event for an element, in the order in which they are to be fired.
+pub struct MotionEvent {
+    pub kind: MotionEventKind,
+    pub node: dom::NodeId,
+    pub pseudo: PseudoElement,
+    // The name of the animation, or of the property.
+    pub name: String,
+    // In seconds.
+    pub elapsed: f64,
+    pub motion: u32,
+}
+
+// What has motions: an element or one of its pseudo-elements, by `pseudo_key`.
+struct MotionTarget {
+    // The effects on it.
+    effects: List<u32>,
+    // The style without them.
+    base: StyleId,
+    // What others than transitions move, as `Pull.place`. No transition begins for that.
+    held: List<u64>,
+}
+
+pub enum MotionError implements std::Error, std::Equality {
+    // `InvalidStateError`: an endless one has no end to go to.
+    Endless,
+    // The same: it stands still.
+    Still,
+    // `InvalidStateError`: it has no timeline that runs.
+    NoTimeline,
+    // `TypeError`: a time can't be taken away.
+    NoTime,
+}
+
+pub struct Motions {
+    motions: List<Motion>,
+    effects: List<MotionEffect>,
+    targets: Map<u64, MotionTarget>,
+    // How many are in use, and how many of them are transitions.
+    count: u32,
+    transitions: u32,
+    next_order: u64,
+    generation: u64,
+    // The motion whose values are being written into a `style` attribute: until that is done, those
+    // above it don't count.
+    committed: u32,
+    // The time of the document's timeline.
+    pub now: f64,
+    pub notes: List<MotionNote>,
+    pub events: List<MotionEvent>,
+    // The elements, by `pseudo_key`, whose styles an operation changed.
+    touched: List<u64>,
+    // `Sheets.version` when `animation` rules looked for their `@keyframes`.
+    seen_sheets: u64,
+}
+
+pub fn Motions.new() Motions {
+    return Motions{
+        motions: List<Motion>.new(),
+        effects: List<MotionEffect>.new(),
+        targets: Map<u64, MotionTarget>.new(),
+        count: 0,
+        transitions: 0,
+        next_order: 1,
+        generation: 0,
+        committed: 0,
+        now: 0.0,
+        notes: List<MotionNote>.new(),
+        events: List<MotionEvent>.new(),
+        touched: List<u64>.new(),
+        seen_sheets: 0,
+    }
+}
+
+// ---- making and forgetting ---------------------------------------------------------------
+
+fn Motion.new(kind: MotionKind, order: u64) Motion {
+    return Motion{
+        kind: kind,
+        effect: 0,
+        timeline: 0.0,
+        start: null,
+        stop: null,
+        previous: null,
+        rate: 1.0,
+        pending_rate: null,
+        pending_play: false,
+        pending_pause: false,
+        is_done: false,
+        told: false,
+        replaced: ReplaceState.Active,
+        order: order,
+        generation: 0,
+        held: false,
+        owner: 0,
+        name: 0,
+        property: 0,
+        from: Value.Empty,
+        to: Value.Empty,
+        back_to: Value.Empty,
+        shortening: 1.0,
+        place: 0,
+        rule: 0,
+        given: null,
+        is_steered: false,
+        seen_phase: Phase.Idle,
+        seen_iteration: 0.0,
+        was_in: Phase.Idle,
+        is_free: false,
+    }
+}
+
+// A motion that a script made, without an effect and at rest.
+pub fn (s: mut Motions)->new_motion() MotionId {
+    return s->add_motion(MotionKind.Script)
+}
+
+fn (s: mut Motions)->add_motion(kind: MotionKind) MotionId {
+    var made: Motion = Motion.new(kind, s.next_order)
+    made.generation = s.generation
+    s.next_order += 1
+    s.count += 1
+    s.transitions += u32(kind == MotionKind.Transition)
+    for i in 0..<s.motions.len() {
+        if s.motions[i].is_free {
+            s.motions[i] = own made
+            return u32(i + 1)
+        }
+    }
+    s.motions->push(own made)
+    return u32(s.motions.len())
+}
+
+pub fn (s: mut Motions)->new_effect(
+    node: dom::NodeId,
+    pseudo: PseudoElement,
+    frames: own List<Keyframe>,
+    timing: own EffectTiming,
+    composite: u8,
+) u32 {
+    let made = MotionEffect{
+        node: node,
+        pseudo: pseudo,
+        frames: own frames,
+        timing: own timing,
+        composite: composite,
+        motion: 0,
+        held: false,
+        rest: null,
+        kept: Kept{ .. },
+        is_free: false,
+    }
+    for i in 0..<s.effects.len() {
+        if s.effects[i].is_free {
+            s.effects[i] = own made
+            return u32(i + 1)
+        }
+    }
+    s.effects->push(own made)
+    return u32(s.effects.len())
+}
+
+#also_mut
+pub fn (s: Motions).motion(id: MotionId) Motion in s {
+    return s.motions[usize(id - 1)]
+}
+
+#also_mut
+pub fn (s: Motions).effect(id: u32) MotionEffect in s {
+    return s.effects[usize(id - 1)]
+}
+
+pub fn (s: Motions).holds(id: MotionId) bool {
+    return id != 0 && usize(id) <= s.motions.len() && !s.motions[usize(id - 1)].is_free
+}
+
+// The motions whose effect is about an element or one of its pseudo-elements, in the order of their
+// composition.
+pub fn (s: Motions).motions_on(node: dom::NodeId) List<MotionId> {
+    var out = List<MotionId>.new()
+    for one in s.targets.entries() {
+        if u32(one.key >> 8) == node {
+            for effect in one.value.effects {
+                out->push(s.effect(effect).motion)
+            }
+        }
+    }
+    return out
+}
+
+// The script's object of a motion is gone; so is the motion, once nothing plays.
+pub fn (s: mut Motions)->release_motion(id: MotionId) {
+    s.motions[usize(id - 1)].held = false
+    s->drop_if_over(id)
+}
+
+pub fn (s: mut Motions)->release_effect(id: u32) {
+    s.effects[usize(id - 1)].held = false
+    if s.effects[usize(id - 1)].motion == 0 {
+        s.effects[usize(id - 1)].is_free = true
+        s.effects[usize(id - 1)].frames->clear()
+    }
+}
+
+fn (s: mut Motions)->drop_if_over(id: MotionId) {
+    let it: Motion = s.motion(id).clone()
+    if (
+        it.is_free
+        || it.held
+        || it.owner != 0
+        || s.is_relevant(id)
+        || it.pending_play
+        || it.pending_pause
+    ) {
+        return
+    }
+    let effect: u32 = it.effect
+    s->set_effect(id, 0)
+    if effect != 0 && !s.effect(effect).held {
+        s->release_effect(effect)
+    }
+    s.motions[usize(id - 1)].is_free = true
+    s.count -= 1
+    s.transitions -= u32(it.kind == MotionKind.Transition)
+}
+
+// Gives a motion another effect, which leaves the one that plays it. The caller marks the elements.
+pub fn (s: mut Motions)->set_effect(id: MotionId, effect: u32) {
+    let before: u32 = s.motion(id).effect
+    if before == effect {
+        return
+    }
+    if before != 0 {
+        s->touch_effect(before)
+        s->effect(before).motion = 0
+        s->leave_target(before)
+    }
+    s->motion(id).effect = effect
+    if effect != 0 {
+        s->effect(effect).motion = id
+        s->join_target(effect)
+        s->touch_effect(effect)
+    }
+}
+
+// What a script does with `animation.effect = …`: the one who played it before is left without.
+fn (s: mut Motions)->give_effect(id: MotionId, effect: u32) {
+    let before: u32
+    if effect != 0 {
+        before = s.effect(effect).motion
+    } else {
+        before = 0
+    }
+    if before == id {
+        return
+    }
+    if before != 0 {
+        s->set_effect(before, 0)
+        s->settle(before, false, false)
+    }
+    s->set_effect(id, effect)
+    s->settle(id, false, false)
+}
+
+pub fn (s: Motions).is_empty() bool {
+    return s.count == 0 && s.events.len() == 0
+}
+
+// A script played or paused it: from now on `animation-play-state` leaves it alone.
+pub fn (s: mut Motions)->steer(id: MotionId) {
+    s->motion(id).is_steered = true
+}
+
+pub fn (s: mut Motions)->persist(id: MotionId) {
+    s->motion(id).replaced = ReplaceState.Persisted
+    s->touch(id)
+}
+
+// Whether the object of a script may still hear something: it has to stay.
+pub fn (s: Motions).may_tell(id: MotionId) bool {
+    return s.motion(id).told || s.is_pending(id) || s.moves(id)
+}
+
+// Turns an effect to another element, or to one of its pseudo-elements; 0 for none.
+pub fn (s: mut Motions)->set_target(effect: u32, node: dom::NodeId, pseudo: PseudoElement) {
+    s->touch_effect(effect)
+    s->leave_target(effect)
+    s->effect(effect).node = node
+    s->effect(effect).pseudo = pseudo
+    s->join_target(effect)
+    s->touch_effect(effect)
+}
+
+// The timing of an effect was changed: what plays it may be over, or not any more.
+pub fn (s: mut Motions)->timing_changed(effect: u32) {
+    let motion: u32 = s.effect(effect).motion
+    if motion != 0 {
+        s->settle(motion, false, false)
+    }
+    s->touch_effect(effect)
+}
+
+// A tree is gone for good: the numbers of its nodes may mean others soon.
+pub fn (s: mut Motions)->forget_tree(d: dom::Dom, root: dom::NodeId) {
+    for i in 0..<s.effects.len() {
+        if s.effects[i].is_free || s.effects[i].node == 0 {
+            continue
+        }
+        var top: dom::NodeId = d.root(s.effects[i].node)
+        for d.node(top).host != 0 {
+            top = d.root(d.node(top).host)
+        }
+        if top == root {
+            s->leave_target(u32(i + 1))
+            s.effects[i].node = 0
+        }
+    }
+}
+
+fn (s: mut Motions)->join_target(effect: u32) {
+    let it: MotionEffect = s.effect(effect)
+    if it.node == 0 || it.motion == 0 {
+        return
+    }
+    let key: u64 = pseudo_key(it.node, it.pseudo)
+    let rank: u64 = s.rank_of(it.motion)
+    let known: ?MotionTarget = s.targets.get(key)
+    if known == null {
+        s.targets->put(
+            key,
+            MotionTarget{ effects: List<u32>.from([effect]), base: 0, held: List<u64>.new() },
+        )
+        return
+    }
+    // They stand in the order of their composition.
+    var others: List<u32> = known.effects.clone()
+    var at: usize = others.len()
+    for at > 0 && s.rank_of(s.effect(others[at - 1]).motion) > rank {
+        at -= 1
+    }
+    others->insert_at(at, effect)
+    let place: ?mut MotionTarget = mut s.targets->get(key)
+    if place != null {
+        place.effects = own others
+    }
+}
+
+fn (s: mut Motions)->leave_target(effect: u32) {
+    let it: MotionEffect = s.effect(effect)
+    if it.node == 0 {
+        return
+    }
+    let key: u64 = pseudo_key(it.node, it.pseudo)
+    let known: ?mut MotionTarget = mut s.targets->get(key)
+    if known != null {
+        known.effects->keep_where(fn(one: u32) bool {
+            return one != effect
+        })
+    }
+}
+
+// The place of a motion in the order of composition.
+fn (s: Motions).rank_of(id: MotionId) u64 {
+    let it: Motion = s.motion(id)
+    match it.kind {
+        MotionKind.Transition => return it.order
+        MotionKind.Rule => {
+            if it.owner == 0 {
+                return (1 << 60) | it.order
+            }
+            return (1 << 59) | u64(it.place)
+        }
+        MotionKind.Script => return (1 << 60) | it.order
+    }
+}
+
+// ---- times -------------------------------------------------------------------------------
+
+// The time of the motion's timeline, null without one.
+pub fn (s: Motions).timeline_time(id: MotionId) ?f64 {
+    let begins: ?f64 = s.motion(id).timeline
+    if begins == null {
+        return null
+    }
+    return s.now - begins
+}
+
+fn (s: Motions).time_without_hold(id: MotionId) ?f64 {
+    let it: Motion = s.motion(id)
+    let there: ?f64 = s.timeline_time(id)
+    if there == null || it.start == null {
+        return null
+    }
+    return (there - it.start) * it.rate
+}
+
+pub fn (s: Motions).current_time(id: MotionId) ?f64 {
+    let held: ?f64 = s.motion(id).stop
+    if held != null {
+        return held
+    }
+    return s.time_without_hold(id)
+}
+
+pub fn (s: Motions).end_time(id: MotionId) f64 {
+    let effect: u32 = s.motion(id).effect
+    if effect == 0 {
+        return 0.0
+    }
+    return s.effect(effect).timing.end_time()
+}
+
+fn (m: Motion).effective_rate() f64 {
+    return m.pending_rate ?? m.rate
+}
+
+pub fn (s: Motions).is_pending(id: MotionId) bool {
+    let it: Motion = s.motion(id)
+    return it.pending_play || it.pending_pause
+}
+
+pub fn (s: Motions).play_state(id: MotionId) PlayState {
+    let it: Motion = s.motion(id)
+    let time: ?f64 = s.current_time(id)
+    if time == null && it.start == null && !it.pending_play && !it.pending_pause {
+        return PlayState.Idle
+    }
+    if it.pending_pause || (it.start == null && !it.pending_play) {
+        return PlayState.Paused
+    }
+    if time != null {
+        let rate: f64 = it.effective_rate()
+        if (rate > 0.0 && time >= s.end_time(id)) || (rate < 0.0 && time <= 0.0) {
+            return PlayState.Finished
+        }
+    }
+    return PlayState.Running
+}
+
+// Where its effect is now.
+pub fn (s: Motions).progress_of(id: MotionId) Progress {
+    let it: Motion = s.motion(id)
+    if it.effect == 0 {
+        return EffectTiming.new().at(null, 1.0)
+    }
+    return s.effect(it.effect).timing.at(s.current_time(id), it.rate)
+}
+
+// Whether it plays, or will: `getAnimations` has it, and so has the element while its effect shows.
+pub fn (s: Motions).is_relevant(id: MotionId) bool {
+    let it: Motion = s.motion(id)
+    if it.effect == 0 || it.replaced == ReplaceState.Removed {
+        return false
+    }
+    let p: Progress = s.progress_of(id)
+    if p.active_time != null {
+        return true
+    }
+    return s.is_current(id, p.phase)
+}
+
+fn (s: Motions).is_current(id: MotionId, phase: Phase) bool {
+    let it: Motion = s.motion(id)
+    match phase {
+        Phase.Before => {
+            return it.rate > 0.0 || (it.rate < 0.0 && s.play_state(id) == PlayState.Running)
+        }
+        Phase.Active => return true
+        Phase.After => return it.rate < 0.0
+        Phase.Idle => return false
+    }
+}
+
+// ---- the operations ------------------------------------------------------------------------
+
+// Only the promises and events of an object that a script holds want to know.
+fn (s: mut Motions)->note(id: MotionId, kind: MotionNoteKind) {
+    if !s.motion(id).held {
+        return
+    }
+    s.notes->push(MotionNote{ motion: id, kind: kind })
+}
+
+fn (s: mut Motions)->stop_at(id: MotionId, time: ?f64) {
+    let it: mut Motion = mut s->motion(id)
+    it.stop = time
+}
+
+fn (s: mut Motions)->apply_pending_rate(id: MotionId) {
+    let it: mut Motion = mut s->motion(id)
+    it.rate = it.pending_rate ?? it.rate
+    it.pending_rate = null
+}
+
+pub fn (s: mut Motions)->play(id: MotionId, rewinds: bool) !MotionError {
+    let aborts_pause: bool = s.motion(id).pending_pause
+    let was_pending: bool = s.is_pending(id)
+    let rate: f64 = s.motion(id).effective_rate()
+    let end: f64 = s.end_time(id)
+    let time: ?f64 = s.current_time(id)
+    let seek: ?f64
+    if rate >= 0.0 && rewinds && (time == null || time < 0.0 || time >= end) {
+        seek = 0.0
+    } else if rate < 0.0 && rewinds && (time == null || time <= 0.0 || time > end) {
+        if end == f64.INF {
+            return MotionError.Endless
+        }
+        seek = end
+    } else if rate == 0.0 && time == null {
+        seek = 0.0
+    } else {
+        seek = null
+    }
+    if seek != null {
+        s->stop_at(id, seek)
+    }
+    let it: mut Motion = mut s->motion(id)
+    if it.stop != null {
+        it.start = null
+    }
+    it.pending_play = false
+    it.pending_pause = false
+    if it.stop == null && seek == null && !aborts_pause && it.pending_rate == null {
+        return
+    }
+    it.pending_play = true
+    if !was_pending {
+        s->note(id, MotionNoteKind.NewReady)
+    }
+    s->settle(id, false, false)
+}
+
+pub fn (s: mut Motions)->pause(id: MotionId) !MotionError {
+    if s.motion(id).pending_pause || s.play_state(id) == PlayState.Paused {
+        return
+    }
+    if s.current_time(id) == null {
+        if s.motion(id).effective_rate() >= 0.0 {
+            s->stop_at(id, 0.0)
+        } else {
+            let end: f64 = s.end_time(id)
+            if end == f64.INF {
+                return MotionError.Endless
+            }
+            s->stop_at(id, end)
+        }
+    }
+    let was_pending: bool = s.is_pending(id)
+    let it: mut Motion = mut s->motion(id)
+    it.pending_play = false
+    it.pending_pause = true
+    if !was_pending {
+        s->note(id, MotionNoteKind.NewReady)
+    }
+    s->settle(id, false, false)
+}
+
+// Does what waits for the first frame after `play` or `pause`.
+fn (s: mut Motions)->run_pending(id: MotionId) {
+    let there: ?f64 = s.timeline_time(id)
+    if there == null || !s.is_pending(id) {
+        return
+    }
+    let it: mut Motion = mut s->motion(id)
+    if it.pending_play {
+        it.pending_play = false
+        let held: ?f64 = it.stop
+        if held != null {
+            it.rate = it.pending_rate ?? it.rate
+            it.pending_rate = null
+            if it.rate == 0.0 {
+                it.start = there
+            } else {
+                it.start = there - held / it.rate
+                it.stop = null
+            }
+        } else if it.start != null && it.pending_rate != null {
+            let match_time: f64 = (there - it.start) * it.rate
+            it.rate = it.pending_rate
+            it.pending_rate = null
+            if it.rate == 0.0 {
+                it.stop = match_time
+                it.start = there
+            } else {
+                it.start = there - match_time / it.rate
+            }
+        }
+    } else {
+        it.pending_pause = false
+        if it.start != null && it.stop == null {
+            it.stop = (there - it.start) * it.rate
+        }
+        it.rate = it.pending_rate ?? it.rate
+        it.pending_rate = null
+        it.start = null
+    }
+    s->note(id, MotionNoteKind.Ready)
+    s->settle(id, false, false)
+}
+
+pub fn (s: mut Motions)->finish(id: MotionId) !MotionError {
+    let rate: f64 = s.motion(id).effective_rate()
+    let end: f64 = s.end_time(id)
+    if rate == 0.0 {
+        return MotionError.Still
+    }
+    if rate > 0.0 && end == f64.INF {
+        return MotionError.Endless
+    }
+    s->apply_pending_rate(id)
+    let limit: f64
+    if rate > 0.0 {
+        limit = end
+    } else {
+        limit = 0.0
+    }
+    s->seek(id, limit)
+    let there: ?f64 = s.timeline_time(id)
+    let it: mut Motion = mut s->motion(id)
+    if it.start == null && there != null {
+        it.start = there - limit / it.rate
+    }
+    if (it.pending_pause || it.pending_play) && it.start != null {
+        if it.pending_pause {
+            it.stop = null
+        }
+        it.pending_pause = false
+        it.pending_play = false
+        s->note(id, MotionNoteKind.Ready)
+    }
+    s->settle(id, true, true)
+}
+
+pub fn (s: mut Motions)->cancel(id: MotionId) {
+    if s.play_state(id) != PlayState.Idle {
+        if s.is_pending(id) {
+            s->apply_pending_rate(id)
+            s->motion(id).pending_play = false
+            s->motion(id).pending_pause = false
+            s->note(id, MotionNoteKind.ReadyAborted)
+        }
+        s->note(id, MotionNoteKind.Canceled)
+        s->motion(id).is_done = false
+        s->motion(id).told = false
+        s->touch(id)
+    }
+    let it: mut Motion = mut s->motion(id)
+    it.stop = null
+    it.start = null
+}
+
+// Whether `play` would have to begin at the end of what has none.
+fn (s: Motions).begins_at_no_end(id: MotionId) bool {
+    let time: ?f64 = s.current_time(id)
+    return (
+        s.motion(id).effective_rate() < 0.0
+        && (time == null || time <= 0.0)
+        && s.end_time(id) == f64.INF
+    )
+}
+
+pub fn (s: mut Motions)->reverse(id: MotionId) !MotionError {
+    if s.motion(id).timeline == null {
+        return MotionError.NoTimeline
+    }
+    let before: ?f64 = s.motion(id).pending_rate
+    // Not `-0` of 0.
+    let back: f64 = 0.0 - s.motion(id).effective_rate()
+    s->motion(id).pending_rate = back
+    if s.begins_at_no_end(id) {
+        s->motion(id).pending_rate = before
+        return MotionError.Endless
+    }
+    try s->play(id, true)
+}
+
+// Moves the current time without telling anybody.
+fn (s: mut Motions)->seek(id: MotionId, time: f64) {
+    let there: ?f64 = s.timeline_time(id)
+    let it: mut Motion = mut s->motion(id)
+    if it.stop != null || it.start == null || there == null || it.rate == 0.0 {
+        it.stop = time
+    } else {
+        it.start = there - time / it.rate
+    }
+    if there == null {
+        it.start = null
+    }
+    it.previous = null
+}
+
+pub fn (s: mut Motions)->set_current_time(id: MotionId, time: ?f64) !MotionError {
+    if time == null {
+        if s.current_time(id) != null {
+            return MotionError.NoTime
+        }
+        return
+    }
+    s->go_to(id, time)
+}
+
+fn (s: mut Motions)->go_to(id: MotionId, time: f64) {
+    s->seek(id, time)
+    if s.motion(id).pending_pause {
+        s->stop_at(id, time)
+        s->apply_pending_rate(id)
+        s->motion(id).start = null
+        s->motion(id).pending_pause = false
+        s->note(id, MotionNoteKind.Ready)
+    }
+    s->settle(id, true, false)
+}
+
+pub fn (s: mut Motions)->set_start_time(id: MotionId, time: ?f64) {
+    if s.motion(id).timeline == null && time != null {
+        s->stop_at(id, null)
+    }
+    let before: ?f64 = s.current_time(id)
+    s->apply_pending_rate(id)
+    let it: mut Motion = mut s->motion(id)
+    it.start = time
+    if time != null {
+        if it.rate != 0.0 {
+            it.stop = null
+        }
+    } else {
+        it.stop = before
+    }
+    if it.pending_play || it.pending_pause {
+        it.pending_play = false
+        it.pending_pause = false
+        s->note(id, MotionNoteKind.Ready)
+    }
+    s->settle(id, true, false)
+}
+
+pub fn (s: mut Motions)->set_rate(id: MotionId, rate: f64) {
+    let before: ?f64 = s.current_time(id)
+    let it: mut Motion = mut s->motion(id)
+    it.pending_rate = null
+    it.rate = rate
+    if before != null {
+        s->go_to(id, before)
+    }
+}
+
+pub fn (s: mut Motions)->update_rate(id: MotionId, rate: f64) !MotionError {
+    let state: PlayState = s.play_state(id)
+    s->motion(id).pending_rate = rate
+    if s.is_pending(id) {
+        return
+    }
+    match state {
+        PlayState.Idle, PlayState.Paused => s->apply_pending_rate(id)
+        PlayState.Finished => {
+            let time: ?f64 = s.time_without_hold(id)
+            let there: ?f64 = s.timeline_time(id)
+            if there != null {
+                if rate == 0.0 || time == null {
+                    s->motion(id).start = there
+                } else {
+                    s->motion(id).start = there - time / rate
+                }
+            }
+            s->apply_pending_rate(id)
+            s->settle(id, false, false)
+        }
+        PlayState.Running => try s->play(id, false)
+    }
+}
+
+// Puts it on another timeline, given by where it begins on the document's.
+pub fn (s: mut Motions)->set_timeline(id: MotionId, timeline: ?f64) {
+    let it: mut Motion = mut s->motion(id)
+    it.timeline = timeline
+    if it.start != null {
+        it.stop = null
+    }
+    s->settle(id, false, false)
+}
+
+// The standard's "update an animation's finished state".
+fn (s: mut Motions)->settle(id: MotionId, seeks: bool, at_once: bool) {
+    let time: ?f64
+    if seeks {
+        time = s.current_time(id)
+    } else {
+        time = s.time_without_hold(id)
+    }
+    let end: f64 = s.end_time(id)
+    let there: ?f64 = s.timeline_time(id)
+    let is_pending: bool = s.is_pending(id)
+    let it: mut Motion = mut s->motion(id)
+    if time != null && it.start != null && !is_pending {
+        if it.rate > 0.0 && time >= end {
+            if seeks {
+                it.stop = time
+            } else {
+                it.stop = larger(it.previous ?? end, end)
+            }
+        } else if it.rate < 0.0 && time <= 0.0 {
+            if seeks {
+                it.stop = time
+            } else {
+                it.stop = smaller(it.previous ?? 0.0, 0.0)
+            }
+        } else if it.rate != 0.0 && there != null {
+            let held: ?f64 = it.stop
+            if seeks && held != null {
+                it.start = there - held / it.rate
+            }
+            it.stop = null
+        }
+    }
+    let now: ?f64 = s.current_time(id)
+    s->motion(id).previous = now
+    s->touch(id)
+    if s.play_state(id) == PlayState.Finished {
+        if !s.motion(id).is_done {
+            if at_once {
+                s->motion(id).is_done = true
+                s->motion(id).told = false
+                s->note(id, MotionNoteKind.Finished)
+            } else if !s.motion(id).told {
+                s->motion(id).told = true
+                s->note(id, MotionNoteKind.Finishing)
+            }
+        }
+    } else if s.motion(id).is_done {
+        s->motion(id).is_done = false
+        s->note(id, MotionNoteKind.NewFinished)
+    }
+}
+
+// For the microtask after `Finishing`: whether it is still over, and `finished` may resolve.
+pub fn (s: mut Motions)->settle_finish(id: MotionId) bool {
+    if !s.holds(id) || !s.motion(id).told {
+        return false
+    }
+    s->motion(id).told = false
+    if s.is_pending(id) && s.play_state(id) == PlayState.Finished {
+        // What it waited for comes before its end.
+        s->run_pending(id)
+        s->motion(id).told = false
+    }
+    if s.motion(id).is_done || s.play_state(id) != PlayState.Finished {
+        return false
+    }
+    s->motion(id).is_done = true
+    return true
+}
+
+// ---- the clock -----------------------------------------------------------------------------
+
+// Whether any effect is to be moved by the clock.
+pub fn (s: Motions).is_moving() bool {
+    if s.count == 0 {
+        return false
+    }
+    for i in 0..<s.motions.len() {
+        if !s.motions[i].is_free && s.moves(u32(i + 1)) {
+            return true
+        }
+    }
+    return false
+}
+
+fn (s: Motions).moves(id: MotionId) bool {
+    let it: Motion = s.motion(id)
+    if it.timeline == null {
+        return false
+    }
+    if it.pending_play || it.pending_pause {
+        return true
+    }
+    return it.start != null && it.stop == null && it.rate != 0.0
+}
+
+// When something other than a value between two happens next, on the document's timeline: a start,
+// an end, an iteration of an `animation` rule. `now` or less means as soon as there is a frame;
+// null, never.
+pub fn (s: Motions).next_time() ?f64 {
+    if s.count == 0 {
+        return null
+    }
+    var next: ?f64 = null
+    for i in 0..<s.motions.len() {
+        let id = u32(i + 1)
+        if s.motions[i].is_free {
+            continue
+        }
+        if !s.moves(id) {
+            if s.has_news(id) {
+                // It was sent somewhere, and its events weren't told yet.
+                return s.now
+            }
+            continue
+        }
+        let it: Motion = s.motions[i]
+        if it.pending_play || it.pending_pause {
+            return s.now
+        }
+        let time: f64 = s.current_time(id) ?? 0.0
+        if s.play_state(id) == PlayState.Finished || s.progress_of(id).phase != it.was_in {
+            // The clock went on between frames.
+            return s.now
+        }
+        var left: f64 = f64.INF
+        if it.effect == 0 {
+            left = 0.0
+        } else {
+            let timing: EffectTiming = s.effect(it.effect).timing.clone()
+            var ends: [3]f64 = [
+                timing.delay,
+                timing.delay + timing.active_duration(),
+                timing.end_time(),
+            ]
+            if it.kind == MotionKind.Rule && timing.iteration_duration() > 0.0 {
+                let done: f64 = math::floor((time - timing.delay) / timing.iteration_duration())
+                if done >= 0.0 && done < timing.iterations {
+                    // The next iteration takes the place of the start.
+                    ends[0] = timing.delay + (done + 1.0) * timing.iteration_duration()
+                }
+            }
+            for place in ends {
+                let to_go: f64 = (place - time) / it.rate
+                if to_go > 0.0 {
+                    left = smaller(left, to_go)
+                }
+            }
+            if it.rate < 0.0 && time > 0.0 {
+                left = smaller(left, time / -it.rate)
+            }
+        }
+        if left != f64.INF {
+            next = smaller(next ?? f64.INF, s.now + left)
+        }
+    }
+    return next
+}

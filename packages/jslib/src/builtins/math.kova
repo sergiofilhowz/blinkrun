@@ -1,0 +1,382 @@
+import jsvm
+import jslib::fdlibm
+import std::math
+
+// `Math`.
+
+pub fn install_math(vm: mut Vm) {
+    let m: Value = vm->object()
+    hidden(mut vm, vm.global(), "Math", m)
+    method(mut vm, m, "abs", 1, math_abs)
+    method(mut vm, m, "acos", 1, math_acos)
+    method(mut vm, m, "acosh", 1, math_acosh)
+    method(mut vm, m, "asin", 1, math_asin)
+    method(mut vm, m, "asinh", 1, math_asinh)
+    method(mut vm, m, "atan", 1, math_atan)
+    method(mut vm, m, "atanh", 1, math_atanh)
+    method(mut vm, m, "atan2", 2, math_atan2)
+    method(mut vm, m, "ceil", 1, math_ceil)
+    method(mut vm, m, "cbrt", 1, math_cbrt)
+    method(mut vm, m, "expm1", 1, math_expm1)
+    method(mut vm, m, "clz32", 1, math_clz32)
+    method(mut vm, m, "cos", 1, math_cos)
+    method(mut vm, m, "cosh", 1, math_cosh)
+    method(mut vm, m, "exp", 1, math_exp)
+    method(mut vm, m, "floor", 1, math_floor)
+    method(mut vm, m, "fround", 1, math_fround)
+    method(mut vm, m, "hypot", 2, math_hypot)
+    method(mut vm, m, "imul", 2, math_imul)
+    method(mut vm, m, "log", 1, math_log)
+    method(mut vm, m, "log1p", 1, math_log1p)
+    method(mut vm, m, "log2", 1, math_log2)
+    method(mut vm, m, "log10", 1, math_log10)
+    method(mut vm, m, "max", 2, math_max)
+    method(mut vm, m, "min", 2, math_min)
+    method(mut vm, m, "pow", 2, math_pow)
+    method(mut vm, m, "random", 0, math_random)
+    method(mut vm, m, "round", 1, math_round)
+    method(mut vm, m, "sign", 1, math_sign)
+    method(mut vm, m, "sin", 1, math_sin)
+    method(mut vm, m, "sinh", 1, math_sinh)
+    method(mut vm, m, "sqrt", 1, math_sqrt)
+    method(mut vm, m, "tan", 1, math_tan)
+    method(mut vm, m, "tanh", 1, math_tanh)
+    method(mut vm, m, "trunc", 1, math_trunc)
+    constant(mut vm, m, "E", jsvm::Value.number(2.718281828459045))
+    constant(mut vm, m, "LN10", jsvm::Value.number(2.302585092994046))
+    constant(mut vm, m, "LN2", jsvm::Value.number(0.6931471805599453))
+    constant(mut vm, m, "LOG10E", jsvm::Value.number(0.4342944819032518))
+    constant(mut vm, m, "LOG2E", jsvm::Value.number(1.4426950408889634))
+    constant(mut vm, m, "PI", jsvm::Value.number(math::PI))
+    constant(mut vm, m, "SQRT1_2", jsvm::Value.number(0.7071067811865476))
+    constant(mut vm, m, "SQRT2", jsvm::Value.number(1.4142135623730951))
+    method(mut vm, m, "f16round", 1, math_f16round)
+    tag(mut vm, m, "Math")
+}
+
+// The first argument as a number.
+fn number_arg(vm: mut Vm, host: mut Host, args: Args) f64!Thrown {
+    let v: Value = vm.arg(args, 0)
+    if v.is_number() {
+        return v.as_number()
+    }
+    return try vm->to_number(mut host, v)
+}
+
+fn math_abs(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return jsvm::Value.number(math::abs(try number_arg(mut vm, mut host, args)))
+}
+
+fn math_acos(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return jsvm::Value.number(math::acos(try number_arg(mut vm, mut host, args)))
+}
+
+fn math_acosh(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return jsvm::Value.number(fdlibm::acosh(try number_arg(mut vm, mut host, args)))
+}
+
+fn math_asin(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return jsvm::Value.number(math::asin(try number_arg(mut vm, mut host, args)))
+}
+
+fn math_asinh(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return jsvm::Value.number(fdlibm::asinh(try number_arg(mut vm, mut host, args)))
+}
+
+fn math_atan(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return jsvm::Value.number(math::atan(try number_arg(mut vm, mut host, args)))
+}
+
+fn math_atanh(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return jsvm::Value.number(fdlibm::atanh(try number_arg(mut vm, mut host, args)))
+}
+
+fn math_atan2(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let y: f64 = try number_arg(mut vm, mut host, args)
+    let x: f64 = try vm->to_number(mut host, vm.arg(args, 1))
+    return jsvm::Value.number(fdlibm::atan2(y, x))
+}
+
+fn math_ceil(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: Value = vm.arg(args, 0)
+    if v.is_int() {
+        return v
+    }
+    return jsvm::Value.number(math::ceil(try number_arg(mut vm, mut host, args)))
+}
+
+fn math_cbrt(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return jsvm::Value.number(math::cbrt(try number_arg(mut vm, mut host, args)))
+}
+
+fn math_expm1(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return jsvm::Value.number(math::expm1(try number_arg(mut vm, mut host, args)))
+}
+
+fn math_clz32(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    var n: u32 = try vm->to_uint32(mut host, vm.arg(args, 0))
+    if n == 0 {
+        return jsvm::Value.int(32)
+    }
+    var zeros: i32 = 0
+    for n < 0x8000_0000 {
+        n <<= 1
+        zeros += 1
+    }
+    return jsvm::Value.int(zeros)
+}
+
+fn math_cos(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return jsvm::Value.number(fdlibm::cos(try number_arg(mut vm, mut host, args)))
+}
+
+fn math_cosh(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return jsvm::Value.number(fdlibm::cosh(try number_arg(mut vm, mut host, args)))
+}
+
+fn math_exp(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return jsvm::Value.number(fdlibm::exp(try number_arg(mut vm, mut host, args)))
+}
+
+fn math_floor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: Value = vm.arg(args, 0)
+    if v.is_int() {
+        return v
+    }
+    return jsvm::Value.number(math::floor(try number_arg(mut vm, mut host, args)))
+}
+
+fn math_fround(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return jsvm::Value.number(to_single(try number_arg(mut vm, mut host, args)))
+}
+
+// The single-precision number nearest to `x`.
+pub fn to_single(x: f64) f64 {
+    if math::abs(x) >= 3.4028235677973366e38 && math::is_finite(x) {
+        return math::copysign(f64.INF, x)
+    }
+    return f64(f32(x))
+}
+
+fn math_f16round(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let n: f64 = try number_arg(mut vm, mut host, args)
+    return jsvm::Value.number(from_half(to_half(n)))
+}
+
+// The bits of the half-precision number nearest to `x`, ties to even.
+pub fn to_half(x: f64) u16 {
+    let bits: u64 = f64.to_bits(x)
+    let sign: u16 = u16(bits >> 63) << 15
+    let a: f64 = math::abs(x)
+    if math::is_nan(x) {
+        return 0x7E00
+    }
+    if a >= 65520.0 {
+        return sign | 0x7C00
+    }
+    if a < 6.103515625e-5 {
+        // Subnormal: units of 2^-24.
+        return sign | u16(math::round_even(a * 16777216.0))
+    }
+    let exponent: u64 = ((bits >> 52) & 0x7FF) - 1008
+    let fraction: u64 = bits & 0xF_FFFF_FFFF_FFFF
+    var half: u64 = (exponent << 10) | (fraction >> 42)
+    let rest: u64 = fraction & 0x3FF_FFFF_FFFF
+    if rest > 0x200_0000_0000 || (rest == 0x200_0000_0000 && (half & 1) == 1) {
+        half += 1
+    }
+    return sign | u16(half)
+}
+
+// The value of half-precision bits.
+pub fn from_half(h: u16) f64 {
+    let exponent: u16 = (h >> 10) & 0x1F
+    let fraction = f64(h & 0x3FF)
+    let n: f64
+    if exponent == 0 {
+        n = fraction / 16777216.0
+    } else if exponent == 31 {
+        if fraction != 0.0 {
+            return f64.NAN
+        }
+        n = f64.INF
+    } else {
+        let scale: f64 = f64.from_bits((u64(exponent) + 1008) << 52)
+        n = scale * (1.0 + fraction / 1024.0)
+    }
+    if (h & 0x8000) != 0 {
+        return -n
+    }
+    return n
+}
+
+fn math_hypot(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    var values = List<f64>.new()
+    for i in 0..<args.count {
+        values->push(math::abs(try vm->to_number(mut host, vm.arg(args, i))))
+    }
+    var largest: f64 = 0.0
+    var is_nan = false
+    for v in values {
+        if math::is_inf(v) {
+            return jsvm::Value.number(f64.INF)
+        }
+        if math::is_nan(v) {
+            is_nan = true
+        } else if v > largest {
+            largest = v
+        }
+    }
+    if is_nan {
+        return jsvm::Value.number(f64.NAN)
+    }
+    if largest == 0.0 {
+        return jsvm::Value.int(0)
+    }
+    // Kahan's summation of the squares of what is left after scaling, as V8 does.
+    var sum: f64 = 0.0
+    var lost: f64 = 0.0
+    for v in values {
+        let n: f64 = v / largest
+        let summand: f64 = n * n - lost
+        let preliminary: f64 = sum + summand
+        lost = (preliminary - sum) - summand
+        sum = preliminary
+    }
+    return jsvm::Value.number(math::sqrt(sum) * largest)
+}
+
+fn math_imul(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let a: i32 = try vm->to_int32(mut host, vm.arg(args, 0))
+    let b: i32 = try vm->to_int32(mut host, vm.arg(args, 1))
+    return jsvm::Value.int(a *% b)
+}
+
+fn math_log(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return jsvm::Value.number(fdlibm::log(try number_arg(mut vm, mut host, args)))
+}
+
+fn math_log1p(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return jsvm::Value.number(fdlibm::log1p(try number_arg(mut vm, mut host, args)))
+}
+
+fn math_log2(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return jsvm::Value.number(fdlibm::log2(try number_arg(mut vm, mut host, args)))
+}
+
+fn math_log10(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return jsvm::Value.number(fdlibm::log10(try number_arg(mut vm, mut host, args)))
+}
+
+fn is_negative_zero(n: f64) bool {
+    return f64.to_bits(n) == 0x8000_0000_0000_0000
+}
+
+fn math_max(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    if args.count == 2 {
+        let a: Value = vm.arg(args, 0)
+        let b: Value = vm.arg(args, 1)
+        if a.is_int() && b.is_int() {
+            return jsvm::Value.int(math::max(a.as_int(), b.as_int()))
+        }
+    }
+    var best: f64 = -f64.INF
+    for i in 0..<args.count {
+        let n: f64 = try vm->to_number(mut host, vm.arg(args, i))
+        if math::is_nan(n) || math::is_nan(best) {
+            best = f64.NAN
+        } else if n > best || (n == best && is_negative_zero(best)) {
+            best = n
+        }
+    }
+    return jsvm::Value.number(best)
+}
+
+fn math_min(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    if args.count == 2 {
+        let a: Value = vm.arg(args, 0)
+        let b: Value = vm.arg(args, 1)
+        if a.is_int() && b.is_int() {
+            return jsvm::Value.int(math::min(a.as_int(), b.as_int()))
+        }
+    }
+    var best: f64 = f64.INF
+    for i in 0..<args.count {
+        let n: f64 = try vm->to_number(mut host, vm.arg(args, i))
+        if math::is_nan(n) || math::is_nan(best) {
+            best = f64.NAN
+        } else if n < best || (n == best && is_negative_zero(n)) {
+            best = n
+        }
+    }
+    return jsvm::Value.number(best)
+}
+
+fn math_pow(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let base: f64 = try number_arg(mut vm, mut host, args)
+    let exponent: f64 = try vm->to_number(mut host, vm.arg(args, 1))
+    return jsvm::Value.number(fdlibm::pow(base, exponent))
+}
+
+fn math_random(vm: mut Vm, host: mut Host, _: Args) Value!Thrown {
+    return jsvm::Value.number(host->random(mut vm))
+}
+
+fn math_round(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: Value = vm.arg(args, 0)
+    if v.is_int() {
+        return v
+    }
+    let n: f64 = try number_arg(mut vm, mut host, args)
+    if !math::is_finite(n) || n == 0.0 {
+        return jsvm::Value.number(n)
+    }
+    if n < 0.0 && n >= -0.5 {
+        return jsvm::Value.number(-0.0)
+    }
+    // Halves go up; `floor(n + 0.5)` alone would round the sum of large and tiny numbers.
+    let down: f64 = math::floor(n)
+    if n - down >= 0.5 {
+        return jsvm::Value.number(down + 1.0)
+    }
+    return jsvm::Value.number(down)
+}
+
+fn math_sign(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let n: f64 = try number_arg(mut vm, mut host, args)
+    if n > 0.0 {
+        return jsvm::Value.int(1)
+    }
+    if n < 0.0 {
+        return jsvm::Value.int(-1)
+    }
+    return jsvm::Value.number(n)
+}
+
+fn math_sin(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return jsvm::Value.number(fdlibm::sin(try number_arg(mut vm, mut host, args)))
+}
+
+fn math_sinh(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return jsvm::Value.number(fdlibm::sinh(try number_arg(mut vm, mut host, args)))
+}
+
+fn math_sqrt(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return jsvm::Value.number(math::sqrt(try number_arg(mut vm, mut host, args)))
+}
+
+fn math_tan(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return jsvm::Value.number(math::tan(try number_arg(mut vm, mut host, args)))
+}
+
+fn math_tanh(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return jsvm::Value.number(fdlibm::tanh(try number_arg(mut vm, mut host, args)))
+}
+
+fn math_trunc(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: Value = vm.arg(args, 0)
+    if v.is_int() {
+        return v
+    }
+    return jsvm::Value.number(math::trunc(try number_arg(mut vm, mut host, args)))
+}

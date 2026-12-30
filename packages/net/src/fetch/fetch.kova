@@ -1,0 +1,832 @@
+// A page's request from beginning to end, without any I/O: cookies, cache, preflights, redirects,
+// CORS and logins put together. The loop holds a `Session` for each browser context and a `Fetch`
+// for each request, and does as each `Step` says:
+//
+//     Send     give the request to `Pool.run_request`; its events come with `request.id`, which is `fetch.wire`, and go through
+//              `screen` before anything else
+//     Answer   here is what the page sees; the body follows in the events, unless it is in the answer already
+//     Fail     it is over; `text` is for the console
+//     Elsewhere   the address is `blob:`, `file:` or another that the loop itself answers
+//
+// Events of an older `wire` are the bodies of redirects and preflights: nobody waits for them.
+
+import net
+import net::cache
+import net::chromium
+import net::cookies
+import net::cors
+import net::data_url
+import net::headers
+import net::login
+import net::redirect
+import net::url
+import std
+import std::mem
+
+pub struct Session {
+    pub jar: cookies::Jar,
+    pub cache: cache::Cache,
+    pub preflights: cors::Preflights,
+    pub who: chromium::Identity,
+    // `extraHTTPHeaders`.
+    pub extra: headers::Headers,
+    pub login: ?login::Login,
+    pub any_certificate: bool,
+    pub offline: bool,
+    // Nothing is read from the cache, as while Playwright routes requests.
+    pub no_cache: bool,
+    pub proxy: ?net::Proxy,
+    pub proxy_bypass: String,
+    next: u64,
+    // Seeds the nonces of logins.
+    random: u64,
+    // Origins that took a login: it goes along from the first.
+    welcome: Map<String, String>,
+    // Addresses of other origins that turned out to be audio or video: parts of them may come.
+    media: Map<String, bool>,
+}
+
+pub fn Session.new(who: own chromium::Identity, cache_bytes: usize) Session {
+    return Session{
+        jar: cookies::Jar.new(),
+        cache: cache::Cache.new(cache_bytes),
+        preflights: cors::Preflights.new(),
+        who: own who,
+        extra: headers::Headers.new(),
+        login: null,
+        any_certificate: false,
+        offline: false,
+        no_cache: false,
+        proxy: null,
+        proxy_bypass: "",
+        next: 1,
+        random: 0x9E3779B97F4A7C15,
+        welcome: Map<String, String>.new(),
+        media: Map<String, bool>.new(),
+    }
+}
+
+enum Stage implements std::Equality {
+    Preflight,
+    Main,
+}
+
+// An address that the cache answered by itself. No server hears of it, but a test does: to it this
+// is a request like any other.
+pub struct Recalled {
+    // Where it is in `Fetch.addresses`.
+    pub place: usize,
+    pub method: String,
+    pub url: url::Url,
+    pub status: u16,
+    pub reason: String,
+    pub headers: headers::Headers,
+}
+
+pub struct Fetch {
+    pub ask: chromium::Ask,
+    pub hop: chromium::Hop,
+    // What goes out next, or went out last, by the id of its events.
+    pub wire: u64,
+    // The site of the page at the top, as `cookies::site_of` has it: cookies and cache are kept
+    // apart by it.
+    pub top_site: String,
+    // The page that asks sits in a frame of another site: its cookies are those of a third party.
+    pub is_foreign: bool,
+    // How the console names it: `fetch`, `XMLHttpRequest`, `script`, `font`, `image`,
+    // `CSS stylesheet`.
+    pub initiator: String,
+    // Every address so far.
+    pub addresses: List<String>,
+    // The status, its words and the headers of the last answer, as they came; after a 304 those of
+    // the answer that still holds.
+    pub status: u16,
+    pub reason: String,
+    pub answer: headers::Headers,
+    // `Completion.content_bytes` of the body. Whoever calls `received` sets it before the last
+    // piece; with an answer from the cache it is there already.
+    pub encoded: u64,
+    // Whether a server was asked for the last address: not when the cache had it fresh.
+    pub was_asked: bool,
+    // One for each address that the cache answered by itself, in order. For whoever tells of
+    // requests to look at with every step, and to empty: redirects lead to several between two
+    // steps, before the one that goes out as well.
+    pub recalled: List<Recalled>,
+    // The page is kept from the answer (`screen`): nothing that still comes of it is wanted, so
+    // that the request can be stopped.
+    pub is_withheld: bool,
+    held: ?Held,
+    body: List<net::BodyPart>,
+    stage: Stage,
+    tainting: cors::Tainting,
+    requested: f64,
+    received: f64,
+    // Asked after a stored answer.
+    checks: bool,
+    keeps: bool,
+    kept: List<u8>,
+    tried_login: bool,
+    // It said at once who was taken before.
+    said_login: bool,
+    trip: Trip,
+    // When the last redirect came.
+    turned: f64,
+}
+
+pub fn Fetch.new(
+    ask: own chromium::Ask,
+    body: own List<net::BodyPart>,
+    top_site: String,
+    initiator: String,
+) Fetch {
+    let hop: chromium::Hop = ask.first_hop()
+    return Fetch{
+        ask: own ask,
+        hop: own hop,
+        wire: 0,
+        top_site: top_site.clone(),
+        is_foreign: false,
+        initiator: initiator.clone(),
+        addresses: List<String>.new(),
+        status: 0,
+        reason: "",
+        answer: headers::Headers.new(),
+        encoded: 0,
+        was_asked: false,
+        recalled: List<Recalled>.new(),
+        is_withheld: false,
+        held: null,
+        body: own body,
+        stage: Stage.Main,
+        tainting: cors::Tainting.Basic,
+        requested: 0.0,
+        received: 0.0,
+        checks: false,
+        keeps: false,
+        kept: List<u8>.new(),
+        tried_login: false,
+        said_login: false,
+        trip: Trip{ .. },
+        turned: 0.0,
+    }
+}
+
+pub enum Kind implements std::Equality {
+    Basic,
+    Cors,
+    Opaque,
+    // `redirect: "manual"`: a page sees status 0; a navigation goes on by itself.
+    OpaqueRedirect,
+}
+
+pub fn (k: Kind).name() String {
+    match k {
+        Kind.Basic => return "basic"
+        Kind.Cors => return "cors"
+        Kind.Opaque => return "opaque"
+        Kind.OpaqueRedirect => return "opaqueredirect"
+    }
+}
+
+// What a server elsewhere said, of which script learns nothing.
+pub struct Outside {
+    pub status: u16,
+    // The words beside it, for the console: "Not Found".
+    pub reason: String,
+    // All of them, `Set-Cookie` too.
+    pub headers: headers::Headers,
+}
+
+// What the page sees of an answer. Playwright and the network panel see `fetch.answer`.
+pub struct Answer {
+    pub kind: Kind,
+    pub status: u16,
+    pub reason: String,
+    // Those that script may read.
+    pub headers: headers::Headers,
+    pub url: url::Url,
+    pub is_redirected: bool,
+    pub from_cache: bool,
+    // The whole body, when it is here already.
+    pub body: ?List<u8>,
+    // For the engine only: NOTHING of it may reach what a script of the page can read, not even by
+    // way of an error's text. It is there for an opaque answer, whose own status is 0 and whose
+    // headers are missing, so that a script element knows a 404 from a 200 and a style sheet its
+    // type; and for a redirect that is followed by hand, so that a document knows where its service
+    // worker's answer sends it, and with which policy. Null for every other kind, and for a `data:`
+    // address, whose answer has its status.
+    pub outside: ?Outside = null,
+    // What `Referer` said to the last address, redirects included; empty for nothing. For the
+    // engine only, as `outside`: who fetched may not learn of it. Only the document that a
+    // navigation makes shows it, as its own `document.referrer`.
+    pub referrer: String = "",
+    // What `Clear-Site-Data` said, empty for nothing: `headers` lacks it, as scripts never see it.
+    // Also of another origin's answer, whose own data it means, but not of one from the cache or to
+    // a request without credentials, which may not touch any.
+    pub clears: String = "",
+    // Null for an answer that didn't come by way of a `Fetch`.
+    pub trip: ?Trip = null,
+}
+
+pub enum Step {
+    Send {
+        request: net::Request,
+    },
+    Answer {
+        answer: Answer,
+    },
+    Fail {
+        failure: net::Failure,
+        text: String,
+    },
+    Elsewhere,
+}
+
+fn failed(failure: net::Failure) Step {
+    return Step.Fail{ failure: failure, text: "" }
+}
+
+// Whether a request opens a page at the top of its tab.
+fn (f: Fetch).opens_page() bool {
+    return (
+        f.ask.mode == chromium::Mode.Navigate && f.ask.destination == chromium::Destination.Document
+    )
+}
+
+fn (f: Fetch).access(now: f64) cookies::Access {
+    var reach: cookies::Reach = cookies::reach_of(
+        f.hop.url,
+        f.ask.origin,
+        f.opens_page(),
+        f.hop.method,
+    )
+    if f.is_foreign {
+        reach = cookies::Reach.CrossSite
+    }
+    return cookies::Access{
+        url: f.hop.url.clone(),
+        reach: reach,
+        now: now,
+        top_site: f.top_site.clone(),
+    }
+}
+
+fn (f: Fetch).uses_credentials() bool {
+    return f.ask.mode == chromium::Mode.Navigate || cors::uses_credentials(f.ask, f.tainting)
+}
+
+// The first step.
+pub fn (s: mut Session)->begin(f: mut Fetch, now: f64) Step {
+    if f.ask.mode != chromium::Mode.Navigate {
+        // As if the page had set them: they need a preflight too.
+        for i in 0..<s.extra.len() {
+            if !chromium::is_browsers_own(s.extra.name(i)) {
+                f.ask.headers->set(s.extra.name(i), s.extra.value(i))
+            }
+        }
+    }
+    f.addresses->push(f.hop.url.href().clone())
+    return s->go(mut f, now)
+}
+
+fn (s: mut Session)->go(f: mut Fetch, now: f64) Step {
+    let scheme: String = f.hop.url.scheme().clone()
+    if scheme == "data" {
+        let data: ?data_url::Data = data_url::parse(f.hop.url)
+        if data == null {
+            return failed(net::Failure.InvalidUrl)
+        }
+        let made: data_url::Answer = data.answer()
+        f.status = made.status
+        f.answer = made.headers.clone()
+        let kind: Kind
+        if f.ask.mode == chromium::Mode.NoCors {
+            kind = Kind.Opaque
+        } else {
+            kind = Kind.Basic
+        }
+        return Step.Answer{
+            answer: Answer{
+                kind: kind,
+                status: made.status,
+                reason: made.reason.clone(),
+                headers: made.headers.clone(),
+                url: f.hop.url.clone(),
+                is_redirected: false,
+                from_cache: false,
+                body: data.bytes.clone(),
+                ..
+            },
+        }
+    }
+    if !f.hop.url.is_http() {
+        if scheme == "blob" || scheme == "file" || scheme == "about" {
+            return Step.Elsewhere
+        }
+        if f.ask.mode == chromium::Mode.Cors && f.initiator == "fetch" {
+            return Step.Fail{
+                failure: net::Failure.Failed,
+                text: "Fetch API cannot load ${f.hop.url.href()}. URL scheme \"${scheme}\" is not supported.",
+            }
+        }
+        if f.ask.mode == chromium::Mode.Cors {
+            return Step.Fail{
+                failure: net::Failure.Failed,
+                text: f.blocked(
+                    "Cross origin requests are only supported for protocol schemes: chrome, chrome-untrusted, data, http, https.",
+                ),
+            }
+        }
+        return failed(net::Failure.UnknownScheme)
+    }
+    if url::is_unsafe_port(f.hop.url.connection_port() ?? 80) {
+        return failed(net::Failure.UnsafePort)
+    }
+    let tainting: ?cors::Tainting = cors::tainting_of(f.ask, f.hop)
+    if tainting == null {
+        return Step.Fail{
+            failure: net::Failure.Failed,
+            text: "Fetch API cannot load ${f.hop.url.href()}. Request mode is \"same-origin\" but the URL's origin is not same as the request origin ${f.origin_text()}.",
+        }
+    }
+    f.tainting = tainting
+    f.stage = Stage.Main
+    f.checks = false
+    if cors::needs_preflight(f.ask, f.hop) && !s.preflights->covers(f.ask, f.hop, now) {
+        f.stage = Stage.Preflight
+        let names: String = cors::joined(cors::unsafe_headers(f.ask.headers))
+        return s->send(mut f, "OPTIONS", f.ask.preflight_headers(f.hop, s.who, names, s.extra), now)
+    }
+    return s->go_on(mut f, now)
+}
+
+fn (f: Fetch).origin_text() String {
+    if f.hop.origin == null {
+        return "null"
+    }
+    return f.hop.origin.serialize()
+}
+
+fn (f: Fetch).blocked(why: String) String {
+    let way: String
+    if f.addresses.len() > 1 {
+        way = " (redirected from '${f.addresses[0]}')"
+    } else {
+        way = ""
+    }
+    let asker: String
+    if f.ask.origin != null {
+        asker = f.ask.origin.serialize()
+    } else {
+        asker = "null"
+    }
+    return "Access to ${f.initiator} at '${f.hop.url.href()}'${way} from origin '${asker}' has been blocked by CORS policy: ${why}"
+}
+
+// The hop itself, after a preflight if there was one: from the cache or from the server.
+fn (s: mut Session)->go_on(f: mut Fetch, now: f64) Step {
+    f.stage = Stage.Main
+    var given: headers::Headers = headers::Headers.new()
+    for i in 0..<s.extra.len() {
+        if f.ask.mode == chromium::Mode.Navigate || chromium::is_browsers_own(s.extra.name(i)) {
+            given->add(s.extra.name(i), s.extra.value(i))
+        }
+    }
+    var extras = chromium::Extras{ headers: own given, no_cache: s.no_cache, .. }
+    if !s.no_cache {
+        let found: cache::Found = s.cache->find(f.ask, f.hop, f.top_site, now)
+        match found {
+            cache::Found.Missing => {}
+            cache::Found.Refused => return failed(net::Failure.CacheMiss)
+            cache::Found.Fresh => {
+                f.was_asked = false
+                f.recalled->push(
+                    Recalled{
+                        place: f.addresses.len() - 1,
+                        method: f.hop.method.clone(),
+                        url: f.hop.url.clone(),
+                        status: s.cache.status(found.place),
+                        reason: s.cache.reason(found.place).clone(),
+                        headers: s.cache.headers(found.place).clone(),
+                    },
+                )
+                return s->stored(mut f, found.place, now)
+            }
+            cache::Found.Stale => {
+                f.checks = true
+                extras.etag = s.cache.etag(found.place)
+                extras.modified = s.cache.modified(found.place)
+            }
+        }
+    }
+    if s.offline {
+        return failed(net::Failure.InternetDisconnected)
+    }
+    if f.uses_credentials() {
+        extras.cookies = s.jar.header_for(f.access(now))
+        let known: ?String = s.welcome.get(f.hop.url.origin().serialize())
+        // A name in the address counts more, but is said only when asked for.
+        if known != null && !f.hop.url.has_credentials() {
+            extras.authorization = known.clone()
+            f.said_login = true
+        }
+    }
+    let list: headers::Headers = f.ask.headers_for(f.hop, s.who, extras)
+    return s->send(mut f, f.hop.method.clone(), own list, now)
+}
+
+fn (s: mut Session)->send(f: mut Fetch, method: String, list: own headers::Headers, now: f64) Step {
+    if s.offline {
+        return failed(net::Failure.InternetDisconnected)
+    }
+    f.wire = s.next
+    s.next += 1
+    f.was_asked = true
+    f.requested = now
+    f.keeps = false
+    f.kept->clear()
+    let body: List<net::BodyPart>
+    if f.stage == Stage.Main && f.hop.has_body {
+        body = f.body.clone()
+    } else {
+        body = List<net::BodyPart>.new()
+    }
+    let proxy: ?net::Proxy
+    if s.proxy != null && !login::is_bypassed(s.proxy_bypass, f.hop.url) {
+        proxy = s.proxy.clone()
+    } else {
+        proxy = null
+    }
+    return Step.Send{
+        request: net::Request{
+            id: f.wire,
+            method: method.clone(),
+            url: f.hop.url.clone(),
+            headers: own list,
+            body: own body,
+            priority: priority_of(f.ask.destination),
+            any_certificate: s.any_certificate,
+            proxy: own proxy,
+            ..
+        },
+    }
+}
+
+// Pages first, then what holds up painting, then what script asks for, pictures last.
+fn priority_of(d: chromium::Destination) u8 {
+    match d {
+        chromium::Destination.Document,
+        chromium::Destination.Iframe,
+        chromium::Destination.Style,
+        chromium::Destination.Font => return 4
+        chromium::Destination.Script, chromium::Destination.Worker => return 3
+        chromium::Destination.Empty, chromium::Destination.Json => return 3
+        chromium::Destination.Image => return 1
+        _ => return 1
+    }
+}
+
+// The head of the answer to what `f.wire` sent.
+pub fn (s: mut Session)->answered(
+    f: mut Fetch,
+    status: u16,
+    reason: String,
+    answer: own headers::Headers,
+    now: f64,
+) Step {
+    f.status = status
+    f.reason = reason.clone()
+    f.answer = own answer
+    f.received = now
+    if f.stage == Stage.Preflight {
+        let refused: ?String = s.preflights->judge(f.ask, f.hop, status, f.answer, now)
+        if refused != null {
+            return Step.Fail{ failure: net::Failure.BlockedByCors, text: f.blocked(refused) }
+        }
+        return s->go_on(mut f, now)
+    }
+    if f.uses_credentials() {
+        let access: cookies::Access = f.access(now)
+        s->take_cookies(f.answer, access)
+    }
+    if status == 401 && (f.tried_login || f.said_login) {
+        // Who was refused is forgotten, and so is who was taken before.
+        s.welcome->remove(f.hop.url.origin().serialize())
+        f.said_login = false
+    }
+    if status == 401 && f.may_log_in() {
+        let step: ?Step = s->log_in(mut f, now)
+        if step != null {
+            return step
+        }
+    }
+    if status != 401 && f.tried_login {
+        // It was taken: from now on it goes along at once.
+        let place: String = f.hop.url.origin().serialize()
+        let said: ?String = s.basic_for(f.hop.url)
+        if said != null {
+            s.welcome->put(own place, said.clone())
+        }
+    }
+    if status == 304 && f.checks {
+        let place: ?usize = s.cache.place_of(f.hop.url.without_fragment(), f.top_site)
+        if place != null {
+            s.cache->renew(place, f.answer, f.requested, now)
+            return s->stored(mut f, place, now)
+        }
+    }
+    // A `PUT` without a body leaves what is stored, in Chromium.
+    var changes: bool = false
+    match f.hop.method {
+        "POST", "DELETE", "PATCH" => changes = true
+        "PUT" => changes = f.hop.has_body
+        _ => {}
+    }
+    if changes && status >= 200 && status < 400 {
+        s.cache->forget(f.hop.url.without_fragment(), f.top_site)
+    }
+    f.keeps = !f.is_withheld && cache::may_store(f.ask, f.hop, status, f.answer)
+    if f.keeps && redirect::is_redirect(status) {
+        // Its body is never read again.
+        s->store(mut f)
+    }
+    return s->judge(mut f, now, false, null)
+}
+
+fn (s: Session).basic_for(target: url::Url) ?String {
+    let named: ?login::Login = login::Login.of(target)
+    if named != null {
+        return named.basic()
+    }
+    if s.login != null && s.login.is_for(target) {
+        return s.login.basic()
+    }
+    return null
+}
+
+fn (f: Fetch).may_log_in() bool {
+    // In Chromium a picture from another site asks nobody for a name.
+    if (
+        f.ask.destination == chromium::Destination.Image
+        && f.ask.mode == chromium::Mode.NoCors
+        && cookies::site_of(f.hop.url.origin()) != f.top_site
+    ) {
+        return false
+    }
+    return !f.tried_login && f.uses_credentials() && !f.ask.headers.has("authorization")
+}
+
+// What to say to a 401, with the nonce that `s.random` makes; null when nobody has a name for that
+// server or it wants another way.
+fn (s: Session).login_for(f: Fetch, answer: headers::Headers) ?String {
+    var who: ?login::Login = login::Login.of(f.hop.url)
+    if who == null && s.login != null && s.login.is_for(f.hop.url) {
+        who = s.login.clone()
+    }
+    if who == null {
+        return null
+    }
+    return who.answer(answer, f.hop.method, f.hop.url.request_target(), s.random)
+}
+
+fn (s: mut Session)->log_in(f: mut Fetch, now: f64) ?Step {
+    s.random = s.random *% 0x5851F42D4C957F2D +% 0x14057B7EF767814F
+    let said: ?String = s.login_for(f, f.answer)
+    if said == null {
+        return null
+    }
+    f.tried_login = true
+    var extras = chromium::Extras{
+        headers: s.extra.clone(),
+        authorization: said.clone(),
+        no_cache: s.no_cache,
+        ..
+    }
+    extras.cookies = s.jar.header_for(f.access(now))
+    return s->send(mut f, f.hop.method.clone(), f.ask.headers_for(f.hop, s.who, extras), now)
+}
+
+fn (s: mut Session)->stored(f: mut Fetch, place: usize, now: f64) Step {
+    f.status = s.cache.status(place)
+    f.reason = s.cache.reason(place).clone()
+    f.answer = s.cache.headers(place).clone()
+    f.keeps = false
+    f.encoded = 0
+    var body = List<u8>.new()
+    if f.hop.method != "HEAD" {
+        f.encoded = s.cache.encoded(place)
+        body->append(s.cache.body(place))
+    }
+    if !s->screen_stored(mut f, mut body) {
+        return failed(net::Failure.BlockedByOrb)
+    }
+    return s->judge(mut f, now, true, own body)
+}
+
+// CORS and redirects of an answer, from the server or from the cache.
+fn (s: mut Session)->judge(f: mut Fetch, now: f64, from_cache: bool, body: own ?List<u8>) Step {
+    let with_credentials: bool = f.ask.credentials == chromium::Credentials.Include
+    f->note_times()
+    if f.tainting == cors::Tainting.Cors {
+        let refused: ?String = cors::refusal(f.answer, f.origin_text(), with_credentials, false)
+        if refused != null {
+            f.keeps = false
+            return Step.Fail{ failure: net::Failure.BlockedByCors, text: f.blocked(refused) }
+        }
+    }
+    let next: ?chromium::Hop!redirect::Refusal = redirect::next_hop(
+        mut f.ask,
+        f.hop,
+        f.status,
+        f.answer,
+        u32(f.addresses.len()) - 1,
+    )
+    if next.error != null {
+        match next.error {
+            redirect::Refusal.Unwanted => return failed(net::Failure.Failed)
+            redirect::Refusal.Credentials => {
+                return Step.Fail{
+                    failure: net::Failure.BlockedByCors,
+                    text: f.blocked(
+                        "Redirect location '' contains a username and password, which is disallowed for cross-origin requests.",
+                    ),
+                }
+            }
+            redirect::Refusal.TooMany => return failed(net::Failure.TooManyRedirects)
+            redirect::Refusal.Invalid => return failed(net::Failure.InvalidRedirect)
+            redirect::Refusal.Unsafe => return failed(net::Failure.UnsafeRedirect)
+        }
+    }
+    if next != null {
+        f.hop = next.clone()
+        f.tried_login = false
+        f.trip.hops += 1
+        f.trip->forget_steps()
+        f.turned = now
+        f.addresses->push(f.hop.url.href().clone())
+        return s->go(mut f, now)
+    }
+    var kind: Kind = Kind.Basic
+    match f.tainting {
+        cors::Tainting.Basic => {}
+        cors::Tainting.Cors => kind = Kind.Cors
+        cors::Tainting.Opaque => kind = Kind.Opaque
+    }
+    // With or without a `Location`.
+    let is_manual: bool = (
+        redirect::is_redirect(f.status) && f.ask.redirect == chromium::RedirectMode.Manual
+    )
+    if is_manual {
+        kind = Kind.OpaqueRedirect
+    }
+    var status: u16 = f.status
+    var reason: String = f.reason.clone()
+    let outside: ?Outside
+    if kind == Kind.Opaque || kind == Kind.OpaqueRedirect {
+        status = 0
+        reason = ""
+        outside = Outside{ status: f.status, reason: f.reason.clone(), headers: f.answer.clone() }
+    } else {
+        outside = null
+    }
+    var seen: headers::Headers = cors::readable(f.answer, f.tainting, with_credentials)
+    if is_manual {
+        seen = headers::Headers.new()
+    }
+    let clears: String
+    if cors::uses_credentials(f.ask, f.tainting) && !from_cache {
+        clears = f.answer.get("Clear-Site-Data") ?? ""
+    } else {
+        clears = ""
+    }
+    if f.trip.hops > 0 {
+        f.trip.last_leg = (now - f.turned) * 1000.0
+    }
+    return Step.Answer{
+        answer: Answer{
+            kind: kind,
+            status: status,
+            reason: own reason,
+            headers: own seen,
+            url: f.hop.url.clone(),
+            is_redirected: f.addresses.len() > 1,
+            from_cache: from_cache,
+            body: own body,
+            outside: own outside,
+            referrer: f.hop.referrer.clone(),
+            clears: own clears,
+            trip: f.trip,
+        },
+    }
+}
+
+// A piece of the body, decoded. `ended`: nothing follows. What the cache wants is kept.
+pub fn (s: mut Session)->received(f: mut Fetch, bytes: []u8, ended: bool) {
+    if !f.keeps {
+        return
+    }
+    f.kept->append(bytes)
+    if ended {
+        s->store(mut f)
+    }
+}
+
+fn (s: mut Session)->store(f: mut Fetch) {
+    f.keeps = false
+    let body: List<u8> = mem::replace(mut f.kept, List<u8>.new())
+    s.cache->store(
+        f.ask,
+        f.hop,
+        f.top_site,
+        cache::Stored{
+            status: f.status,
+            reason: f.reason.clone(),
+            headers: f.answer.clone(),
+            body: own body,
+            encoded: f.encoded,
+            requested: f.requested,
+            received: f.received,
+        },
+    )
+}
+
+// The handshake that a page at `origin` sends to open a WebSocket, for `Pool.run_socket`.
+// `is_foreign` as in `Fetch`.
+pub fn (s: mut Session)->socket_request(
+    target: url::Url,
+    origin: url::Origin,
+    protocols: []String,
+    top_site: String,
+    is_foreign: bool,
+    now: f64,
+) net::Request {
+    let list: headers::Headers = chromium::socket_headers(
+        target,
+        origin,
+        protocols,
+        s.who,
+        chromium::Extras{
+            cookies: s.jar.header_for(socket_access(target, origin, top_site, is_foreign, now)),
+            headers: headers::Headers.new(),
+            ..
+        },
+    )
+    let proxy: ?net::Proxy
+    if s.proxy != null && !login::is_bypassed(s.proxy_bypass, target) {
+        proxy = s.proxy.clone()
+    } else {
+        proxy = null
+    }
+    let id: u64 = s.next
+    s.next += 1
+    return net::Request{
+        id: id,
+        method: "GET",
+        url: target.clone(),
+        headers: own list,
+        priority: 3,
+        any_certificate: s.any_certificate,
+        proxy: own proxy,
+        ..
+    }
+}
+
+// The answer to a handshake may set cookies.
+pub fn (s: mut Session)->socket_opened(
+    target: url::Url,
+    origin: url::Origin,
+    top_site: String,
+    is_foreign: bool,
+    answer: headers::Headers,
+    now: f64,
+) {
+    let access: cookies::Access = socket_access(target, origin, top_site, is_foreign, now)
+    s->take_cookies(answer, access)
+}
+
+fn (s: mut Session)->take_cookies(answer: headers::Headers, access: cookies::Access) {
+    for i in 0..<answer.len() {
+        if answer.is_named(i, "set-cookie") && s.jar->set(answer.value(i), access).error != null {
+            // Refused; the page never learns of it.
+        }
+    }
+}
+
+fn socket_access(
+    target: url::Url,
+    origin: url::Origin,
+    top_site: String,
+    is_foreign: bool,
+    now: f64,
+) cookies::Access {
+    var reach: cookies::Reach = cookies::reach_of(target, origin, false, "GET")
+    if is_foreign {
+        reach = cookies::Reach.CrossSite
+    }
+    return cookies::Access{
+        url: target.clone(),
+        reach: reach,
+        now: now,
+        top_site: top_site.clone(),
+    }
+}

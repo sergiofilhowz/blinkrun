@@ -1,0 +1,549 @@
+import jsvm
+import layout
+import std::math
+
+// Fingers: each is a pointer of its own that its element captures, and a touch in the lists of
+// touch events. A finger that goes up near where it went down made a tap, which is told once more
+// with mouse events and does what a click does. One that moves away scrolls instead, unless a
+// listener or `touch-action` keeps it from that.
+
+pub struct Finger {
+    // `touch.identifier`.
+    pub number: i32,
+    pub pointer: i32,
+    // The element it went down on: all its touch events go there.
+    pub node: u32,
+    pub at: Point,
+    // Where it was before the last move.
+    pub before: Point,
+    pub screen: Point,
+    pub start: Point,
+}
+
+pub struct TouchedState {
+    pub fingers: List<Finger>,
+    // The `iframe` that the first finger went down in: all of them are its.
+    pub holder: u32,
+    // Pointers get new ids all the time; the mouse has 1.
+    pub next_pointer: i32,
+    // A listener canceled the touch, or it became something else: no tap.
+    pub is_taken: bool,
+    // `pointerdown` was canceled: a tap without mouse events.
+    pub is_muted: bool,
+    // Somebody besides the page's own listeners could cancel a touch: `Tab.watch_touches`.
+    pub is_watched: bool,
+    pub scrolls: bool,
+    pub pan: Pan,
+    // The range whose thumb the finger moves, and whether it is found to go along the track.
+    pub slider: u32,
+    pub slides: bool,
+    // The last tap: another one soon after, nearby, is the second of two.
+    pub tap_time: f64,
+    pub tap_at: Point,
+    pub tap_count: u32,
+}
+
+pub fn TouchedState.new() TouchedState {
+    return TouchedState{
+        fingers: List<Finger>.new(),
+        holder: 0,
+        next_pointer: 2,
+        is_taken: false,
+        is_muted: false,
+        is_watched: false,
+        scrolls: false,
+        pan: Pan.new(),
+        slider: 0,
+        slides: false,
+        tap_time: -1000.0,
+        tap_at: Point{ x: 0.0, y: 0.0 },
+        tap_count: 0,
+    }
+}
+
+// How far a finger may stray in a tap, in pixels, and how long the next tap of a row may take.
+const TAP_REACH: f64 = 15.0
+
+const TAP_PAUSE: f64 = 300.0
+
+// Touches wait for somebody besides the page's listeners from now on. Playwright's own script has
+// listeners at the window that could cancel, once it is in the page: then every `touchstart` says
+// `cancelable`.
+pub fn (t: mut Tab)->watch_touches() {
+    t.page.input.touched.is_watched = true
+}
+
+// Touches of several fingers, by the places of all that are down, in the order they came: `Start`
+// tells of new ones after those that were there, `End` and `Cancel` are the end of all. A tap makes
+// its mouse events itself.
+pub fn (t: mut Tab)->touch(kind: TouchKind, points: []Point, modifiers: u32) {
+    var places = List<Point>.new()
+    var screens = List<Point>.new()
+    for point in points {
+        places->push(t.page.through_window(point))
+        screens->push(t.page.on_screen(point))
+    }
+    t.page->touched(mut t.vm, kind, places, screens, modifiers_from_outside(modifiers))
+    t.page->after_task(mut t.vm)
+}
+
+fn (p: mut Page)->touched(
+    vm: mut jsvm::Vm,
+    kind: TouchKind,
+    places: []Point,
+    screens: []Point,
+    modifiers: u32,
+) {
+    p->ensure_layout()
+    if kind == TouchKind.Start && p.input.touched.fingers.len() == 0 && places.len() > 0 {
+        let node: u32 = p.pointed(places[0])
+        if p.child_at(node) != null {
+            p.input.touched.holder = node
+        } else {
+            p.input.touched.holder = 0
+        }
+    }
+    let i: ?usize = p.child_at(p.input.touched.holder)
+    if i != null {
+        p->pass_touch(mut vm, i, kind, places, screens, modifiers)
+        return
+    }
+    let m = PointerInput{
+        button: 0,
+        buttons: 1,
+        modifiers: modifiers,
+        width: 2.0,
+        height: 2.0,
+        pressure: 1.0,
+        ..
+    }
+    match kind {
+        TouchKind.Start => {
+            let there: usize = p.input.touched.fingers.len()
+            for n, at in places {
+                if n >= there {
+                    p->finger_goes_down(mut vm, at, screens[n], m)
+                }
+            }
+        }
+        TouchKind.Move => p->fingers_move(mut vm, places, screens, m)
+        TouchKind.End => {
+            for p.input.touched.fingers.len() > 0 {
+                p->finger_goes_up(mut vm, modifiers)
+            }
+        }
+        TouchKind.Cancel => p->cancel_touches(mut vm, modifiers)
+    }
+}
+
+fn (p: mut Page)->pass_touch(
+    vm: mut jsvm::Vm,
+    i: usize,
+    kind: TouchKind,
+    places: []Point,
+    screens: []Point,
+    modifiers: u32,
+) {
+    let owner: u32 = p.children[i].owner
+    var inner = List<Point>.new()
+    for place in places {
+        inner->push(p.point_in_frame(owner, place))
+    }
+    p->dive(mut vm, i)
+    p->touched(mut vm, kind, inner, screens, modifiers)
+    p->after_task(mut vm)
+    p->rise_after_turn(mut vm)
+}
+
+// ---- one finger -----------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->finger_goes_down(
+    vm: mut jsvm::Vm,
+    at: Point,
+    screen: Point,
+    asked: PointerInput,
+) {
+    p->ensure_layout()
+    let node: u32 = p.pointed(at)
+    if node == 0 {
+        return
+    }
+    let is_first: bool = p.input.touched.fingers.len() == 0
+    if is_first {
+        p.input.touched.slider = 0
+        p.input.touched.slides = false
+        p.input.touched.is_taken = false
+        p.input.touched.is_muted = false
+        p.input.touched.scrolls = false
+        p.input.touched.pan = Pan.new()
+    } else {
+        p.input.touched.is_taken = true
+    }
+    p->pan_may_come(node)
+    let id: i32 = p.input.touched.next_pointer
+    p.input.touched.next_pointer = id + 1
+    var number: i32 = 0
+    for p.has_finger(number) {
+        number += 1
+    }
+    p.input.touched.fingers->push(
+        Finger{
+            number: number,
+            pointer: id,
+            node: node,
+            at: at,
+            before: at,
+            screen: screen,
+            start: at,
+        },
+    )
+    p.input.pointers->push(PointerTrack{ id: id, kind: 3, primary: is_first, pressed: true, .. })
+    var m: PointerInput = asked
+    m.at = at
+    m.screen = screen
+    p->note_use()
+    p->move_pointer_over(mut vm, id, node, m)
+    // Its element has all that comes of it, as if by `setPointerCapture`.
+    let i: ?usize = p.pointer_index(id)
+    if i != null {
+        p.input.pointers[i].pending = node
+    }
+    if !p->send_pointer(mut vm, p.input.names.pointerdown, node, m, 0, id) {
+        p.input.touched.is_muted = true
+    }
+    if !p->send_touch(mut vm, p.input.names.touchstart, [number], m.modifiers) {
+        p.input.touched.is_taken = true
+        p.input.touched.pan.is_kept = true
+    } else if (
+        is_first && p.is_input(node) && p.input_kind(node) == InputKind.Range && !p.is_off(node)
+    ) {
+        p.input.touched.slider = node
+        p->ensure_layout()
+        p->slide_to(mut vm, node, at)
+    }
+}
+
+fn (p: Page).has_finger(number: i32) bool {
+    for finger in p.input.touched.fingers {
+        if finger.number == number {
+            return true
+        }
+    }
+    return false
+}
+
+fn (p: mut Page)->fingers_move(
+    vm: mut jsvm::Vm,
+    places: []Point,
+    screens: []Point,
+    asked: PointerInput,
+) {
+    var moved = List<i32>.new()
+    var by = Point{ x: 0.0, y: 0.0 }
+    let count = f64(math::max(p.input.touched.fingers.len(), usize(1)))
+    for i in 0..<p.input.touched.fingers.len() {
+        if i >= places.len() || p.input.touched.fingers[i].at == places[i] {
+            continue
+        }
+        let finger: Finger = p.input.touched.fingers[i]
+        by.x += (finger.at.x - places[i].x) / count
+        by.y += (finger.at.y - places[i].y) / count
+        p.input.touched.fingers[i].before = finger.at
+        p.input.touched.fingers[i].at = places[i]
+        p.input.touched.fingers[i].screen = screens[i]
+        moved->push(finger.number)
+    }
+    if moved.len() == 0 {
+        return
+    }
+    if !p.input.touched.scrolls {
+        // The one that came last is told first.
+        for finger in p.input.touched.fingers.clone().reversed() {
+            if moved.contains(finger.number) {
+                p->finger_moves(mut vm, finger, asked)
+            }
+        }
+    }
+    if p.is_almost_still() {
+        return
+    }
+    if p.input.touched.fingers.len() == 0 {
+        return
+    }
+    let first: Finger = p.input.touched.fingers[0]
+    if !p.input.touched.pan.is_blocking && !p.input.touched.pan.is_begun {
+        p.input.touched.pan.is_blocking = p->waits_for_touch(first.node)
+    }
+    let went: bool = p->send_touch(mut vm, p.input.names.touchmove, moved, asked.modifiers)
+    if p.input.touched.scrolls {
+        p->pan_by(mut vm, by, true)
+        return
+    }
+    let far = Point{ x: first.start.x - first.at.x, y: first.start.y - first.at.y }
+    if went && p->finger_slides(mut vm, first, far) {
+        return
+    }
+    if far.x * far.x + far.y * far.y > TAP_REACH * TAP_REACH {
+        p.input.touched.is_taken = true
+    }
+    p->begin_pan(mut vm, went, asked.modifiers)
+}
+
+// What a pointer's listeners hear of a finger that moved.
+fn (p: mut Page)->finger_moves(vm: mut jsvm::Vm, finger: Finger, asked: PointerInput) {
+    var m: PointerInput = asked
+    m.at = finger.at
+    m.screen = finger.screen
+    m.button = -1
+    m.movement = Point{ x: finger.at.x - finger.before.x, y: finger.at.y - finger.before.y }
+    p->settle_capture(mut vm, finger.pointer, m)
+    p->ensure_layout()
+    let target: u32 = p.pointer_target(finger.pointer, p.pointed(m.at))
+    p->move_pointer_over(mut vm, finger.pointer, target, m)
+    if p.hears_raw_moves() {
+        p->send_pointer(mut vm, p.input.names.pointerrawupdate, target, m, 0, finger.pointer)
+    }
+    p->send_pointer(mut vm, p.input.names.pointermove, target, m, 0, finger.pointer)
+}
+
+// Moves the thumb of a range along with the finger, unless that goes across the track: that
+// scrolls.
+fn (p: mut Page)->finger_slides(vm: mut jsvm::Vm, finger: Finger, far: Point) bool {
+    let node: u32 = p.input.touched.slider
+    if node == 0 || !p.is_in_page(node) {
+        return false
+    }
+    p->ensure_layout()
+    if !p.input.touched.slides {
+        let track: layout::BoxId = p.part_box(node, layout::Part.Track)
+        let is_across: bool = math::abs(far.x) < math::abs(far.y)
+        if track == 0 || layout::is_vertical(p.box_style(track).wd) != is_across {
+            return false
+        }
+        p.input.touched.slides = true
+    }
+    p->slide_to(mut vm, node, finger.at)
+    return true
+}
+
+// The finger that went down first goes up.
+fn (p: mut Page)->finger_goes_up(vm: mut jsvm::Vm, modifiers: u32) {
+    let finger: Finger = p.input.touched.fingers[0]
+    let m = PointerInput{
+        at: finger.at,
+        screen: finger.screen,
+        button: 0,
+        modifiers: modifiers,
+        pointer: finger.pointer,
+        pointer_kind: 3,
+        ..
+    }
+    if !p.input.touched.scrolls {
+        p->end_pointer(mut vm, p.input.names.pointerup, finger, m)
+    }
+    let went: bool = p->send_touch(mut vm, p.input.names.touchend, [finger.number], modifiers)
+    p.input.touched.fingers->remove_at(0)
+    // The moves of those that stay down can't be canceled any more; the end can when none moved.
+    if !p.input.touched.pan.is_begun {
+        p.input.touched.pan.is_begun = true
+        p.input.touched.pan.is_thinner = finger.at == finger.start
+    }
+    let slider: u32 = p.input.touched.slider
+    if slider != 0 && !p.input.touched.scrolls {
+        // The finger was on a range all along: no tap comes of it.
+        p.input.touched.slider = 0
+        if p.is_in_page(slider) {
+            p->fire_edit_change(mut vm, slider)
+        }
+        return
+    }
+    if went && !p.input.touched.is_taken && p.input.touched.fingers.len() == 0 {
+        p->tap(mut vm, m)
+    }
+}
+
+// `pointerup` or `pointercancel` and all that ends with it.
+fn (p: mut Page)->end_pointer(vm: mut jsvm::Vm, kind: u32, finger: Finger, m: PointerInput) {
+    let id: i32 = finger.pointer
+    p->settle_capture(mut vm, id, m)
+    p->ensure_layout()
+    let target: u32 = p.pointer_target(id, p.pointed(m.at))
+    p->move_pointer_over(mut vm, id, target, m)
+    p->send_pointer(mut vm, kind, target, m, 0, id)
+    let i: ?usize = p.pointer_index(id)
+    if i == null {
+        return
+    }
+    p.input.pointers[i].pending = 0
+    p->settle_capture(mut vm, id, m)
+    p->move_pointer_over(mut vm, id, 0, m)
+    let now: ?usize = p.pointer_index(id)
+    if now != null {
+        p.input.pointers->remove_at(now)
+    }
+}
+
+fn (p: mut Page)->cancel_touches(vm: mut jsvm::Vm, modifiers: u32) {
+    var all = List<i32>.new()
+    for finger in p.input.touched.fingers.clone() {
+        all->push(finger.number)
+        if !p.input.touched.scrolls {
+            let m = PointerInput{ at: finger.at, screen: finger.screen, modifiers: modifiers, .. }
+            p->end_pointer(mut vm, p.input.names.pointercancel, finger, m)
+        }
+    }
+    p->send_touch(mut vm, p.input.names.touchcancel, all, modifiers)
+    p.input.touched.fingers->clear()
+}
+
+// ---- touch events ----------------------------------------------------------------------------------------------------------
+
+// Tells the element of each finger that changed; false when a listener canceled it. A finger that
+// goes up is in none of the lists but the last.
+fn (p: mut Page)->send_touch(vm: mut jsvm::Vm, kind: u32, changed: []i32, modifiers: u32) bool {
+    if p.listeners.count(kind) == 0 {
+        return true
+    }
+    let names: InputNames = p.input.names
+    let ends: bool = kind == names.touchend || kind == names.touchcancel
+    let fingers: List<Finger> = p.input.touched.fingers.clone()
+    var went = true
+    var told = List<u32>.new()
+    for finger in fingers {
+        if !changed.contains(finger.number) || told.contains(finger.node) {
+            continue
+        }
+        told->push(finger.node)
+        var all = List<u32>.new()
+        var here = List<u32>.new()
+        var news = List<u32>.new()
+        for it in fingers {
+            let is_changed: bool = changed.contains(it.number)
+            let touch: u32 = p->touch_of(it)
+            if !ends || !is_changed {
+                all->push(touch)
+                if it.node == finger.node {
+                    here->push(touch)
+                }
+            }
+            if is_changed && it.node == finger.node {
+                news->push(touch)
+            }
+        }
+        let touches: jsvm::Value = p->touch_list_value(mut vm, own all)
+        let targets: jsvm::Value = p->touch_list_value(mut vm, own here)
+        let changes: jsvm::Value = p->touch_list_value(mut vm, own news)
+        let flags = EventFlags{ bubbles: true, cancelable: p.touch_can_stop(kind), composed: true }
+        let event: u32 = p->make_event(CLASS_TOUCH_EVENT, kind, flags)
+        let it: mut EventState = mut p.dom_events->at(event)
+        it.trusted = true
+        it.view = true
+        it.source = SOURCE_TOUCH
+        it.modifiers = modifiers
+        it.value = touches
+        it.value2 = targets
+        it.value3 = changes
+        if !p->dispatch(mut vm, event, Target.node(finger.node)) {
+            went = false
+        }
+    }
+    return went
+}
+
+fn (p: mut Page)->touch_of(finger: Finger) u32 {
+    let scrolled: Point = p.scroll_offset(p.document)
+    return p.input.touches->add(
+        CLASS_TOUCH,
+        TouchState{
+            identifier: finger.number,
+            target: Target.node(finger.node),
+            screen_x: finger.screen.x,
+            screen_y: finger.screen.y,
+            client_x: finger.at.x,
+            client_y: finger.at.y,
+            page_x: finger.at.x + scrolled.x,
+            page_y: finger.at.y + scrolled.y,
+            radius_x: 1.0,
+            radius_y: 1.0,
+            force: 1.0,
+            ..
+        },
+    )
+}
+
+// ---- the mouse that a tap is -------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->tap(vm: mut jsvm::Vm, asked: PointerInput) {
+    var m: PointerInput = asked
+    m.count = p->count_tap(m.at)
+    // The gesture's place is a whole pixel, the nearest, where the mouse's own events are cut.
+    m.at = Point{ x: math::round(m.at.x), y: math::round(m.at.y) }
+    m.screen = Point{ x: math::round(m.screen.x), y: math::round(m.screen.y) }
+    p->ensure_layout()
+    let node: u32 = p.pointed(asked.at)
+    p->set_active(node)
+    p->set_hover(node)
+    p->mouse_enters(mut vm, node, m)
+    if p.input.touched.is_muted {
+        // What is left of a tap whose `pointerdown` was canceled.
+        p->send_mouse(mut vm, p.names.click, node, m, 0, 0)
+        p->set_active(0)
+        return
+    }
+    m.button = -1
+    p->send_mouse(mut vm, p.input.names.mousemove, node, m, 0, 0)
+    m.button = BUTTON_LEFT
+    p->ensure_layout()
+    let pressed: u32 = p.pointed(asked.at)
+    p.input.mouse.count = m.count
+    p.input.mouse.down_node = pressed
+    p.input.mouse.press_node = pressed
+    p->start_tabbing_at(p.pressed_place(pressed, m.at))
+    var down: PointerInput = m
+    down.buttons = 1
+    let went: bool = p->send_mouse(mut vm, p.input.names.mousedown, pressed, down, 0, m.count)
+    let open: u32 = p.input.selects.open
+    if open != 0 && open != pressed {
+        p->close_select(mut vm, false, false)
+    }
+    // A finger turns options of a list on and off one by one.
+    var pick: PointerInput = down
+    pick.modifiers |= MODIFIER_CONTROL
+    if went && !p->press_select(mut vm, pressed, pick) {
+        p->focus_by_mouse_at(mut vm, pressed, SOURCE_TOUCH)
+        p->mouse_pressed(mut vm, pressed, down)
+    }
+    p.input.mouse.is_pressed = false
+    p.input.mouse.may_drag = false
+    p->ensure_layout()
+    let released: u32 = p.pointed(asked.at)
+    if released != p.input.mouse.under {
+        p->set_hover(released)
+        p->mouse_enters(mut vm, released, m)
+    }
+    let let_go: bool = p->send_mouse(mut vm, p.input.names.mouseup, released, m, 0, m.count)
+    p->release_select(mut vm, released)
+    p->click_if_pressed(mut vm, released, 0, m)
+    if let_go {
+        p->selection_released(mut vm, m)
+    }
+    p.input.mouse.down_node = 0
+    p.input.mouse.count = 0
+    p->set_active(0)
+}
+
+// 1, 2, 3, and from the beginning.
+fn (p: mut Page)->count_tap(at: Point) u32 {
+    let now: f64 = p.clock.time()
+    let it: mut TouchedState = mut p.input.touched
+    let far = Point{ x: at.x - it.tap_at.x, y: at.y - it.tap_at.y }
+    let is_near: bool = far.x * far.x + far.y * far.y <= TAP_REACH * TAP_REACH
+    if is_near && now - it.tap_time <= TAP_PAUSE && it.tap_count < 3 {
+        it.tap_count += 1
+    } else {
+        it.tap_count = 1
+    }
+    it.tap_time = now
+    it.tap_at = at
+    return it.tap_count
+}

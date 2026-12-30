@@ -1,0 +1,244 @@
+import jsvm
+import net::url
+import std::json
+import std::serde
+
+// Import maps, and how the specifier of an `import` becomes an address.
+
+pub struct MappedName {
+    // A bare name, an address, or one that ends in `/` and stands for all below it.
+    name: String,
+    // Null: the map forbids it.
+    address: ?url::Url,
+}
+
+pub struct MapScope {
+    prefix: String,
+    names: List<MappedName>,
+}
+
+pub struct ImportMap {
+    // Longer names come first, so that the first that fits is the best.
+    names: List<MappedName>,
+    scopes: List<MapScope>,
+    // By address, what an `integrity` attribute would say.
+    integrity: Map<String, String>,
+}
+
+pub fn ImportMap.new() ImportMap {
+    return ImportMap{
+        names: List<MappedName>.new(),
+        scopes: List<MapScope>.new(),
+        integrity: Map<String, String>.new(),
+    }
+}
+
+fn is_relative(specifier: String) bool {
+    return specifier.starts_with("/") || specifier.starts_with("./") || specifier.starts_with("../")
+}
+
+// The address of a specifier that isn't bare.
+fn address_of(specifier: String, base: url::Url) ?url::Url {
+    if is_relative(specifier) {
+        return url::Url.parse(specifier, base)
+    }
+    return url::Url.parse(specifier, null)
+}
+
+// Reads the text of `<script type=importmap>` into the map there is: names that are known keep
+// their address.
+fn (p: mut Page)->register_import_map(vm: mut jsvm::Vm, text: String) {
+    let read: json::Value!serde::DocumentError = json::deserialize<json::Value>(text.clone())
+    var why = ""
+    if read.error != null {
+        why = "Failed to parse import map: invalid JSON"
+    } else {
+        match read {
+            json::Value.Object => {}
+            _ => why = "Failed to parse import map: not an object"
+        }
+    }
+    if why != "" {
+        let value: jsvm::Value = vm->error(jsvm::ErrorKind.Syntax, why)
+        p->report_exception(mut vm, value)
+        return
+    }
+    if read.error != null {
+        return
+    }
+    let map: ImportMap = read_import_map(read, p.base)
+    for name in map.names {
+        add_name(mut p.modules.map.names, name)
+    }
+    for scope in map.scopes {
+        let at: ?usize = p.modules.map.scopes.index_where(fn(it: MapScope) bool {
+            return it.prefix == scope.prefix
+        })
+        if at == null {
+            var place: usize = 0
+            for (
+                place < p.modules.map.scopes.len()
+                && p.modules.map.scopes[place].prefix > scope.prefix
+            ) {
+                place += 1
+            }
+            p.modules.map.scopes->insert_at(place, scope.clone())
+        } else {
+            for name in scope.names {
+                add_name(mut p.modules.map.scopes[at].names, name)
+            }
+        }
+    }
+    for it in map.integrity.entries() {
+        if !p.modules.map.integrity.contains(it.key) {
+            p.modules.map.integrity->put(it.key.clone(), it.value.clone())
+        }
+    }
+}
+
+fn read_import_map(value: json::Value, base: url::Url) ImportMap {
+    var map = ImportMap.new()
+    map.names = read_names(value.get("imports"), base)
+    let scopes: ?json::Value = value.get("scopes")
+    if scopes != null {
+        match scopes {
+            json::Value.Object => {
+                for it in scopes.members.entries() {
+                    let prefix: ?url::Url = url::Url.parse(it.key, base)
+                    if prefix != null {
+                        map.scopes->push(
+                            MapScope{
+                                prefix: prefix.href().clone(),
+                                names: read_names(it.value, base),
+                            },
+                        )
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let integrity: ?json::Value = value.get("integrity")
+    if integrity != null {
+        match integrity {
+            json::Value.Object => {
+                for it in integrity.members.entries() {
+                    let address: ?url::Url = address_of(it.key, base)
+                    let hash: ?String = it.value.text()
+                    if address != null && hash != null {
+                        map.integrity->put(address.href().clone(), hash.clone())
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    return map
+}
+
+fn read_names(value: ?json::Value, base: url::Url) List<MappedName> {
+    var names = List<MappedName>.new()
+    if value == null {
+        return names
+    }
+    match value {
+        json::Value.Object => {
+            for it in value.members.entries() {
+                let key: String = it.key
+                if key == "" {
+                    continue
+                }
+                let own_address: ?url::Url = address_of(key, base)
+                let name: String
+                if own_address != null {
+                    name = own_address.href().clone()
+                } else {
+                    name = key.clone()
+                }
+                var address: ?url::Url = null
+                let text: ?String = it.value.text()
+                if text != null {
+                    address = address_of(text, base)
+                }
+                if address != null && name.ends_with("/") && !address.href().ends_with("/") {
+                    address = null
+                }
+                add_name(mut names, MappedName{ name: name.clone(), address: address.clone() })
+            }
+        }
+        _ => {}
+    }
+    return names
+}
+
+fn add_name(names: mut List<MappedName>, name: MappedName) {
+    var at: usize = 0
+    for at < names.len() && names[at].name > name.name {
+        at += 1
+    }
+    if at < names.len() && names[at].name == name.name {
+        return
+    }
+    names->insert_at(at, name.clone())
+}
+
+// The address that `specifier` means to a script at `base`. Null: a bare name without a map, or one
+// that the map forbids.
+pub fn (m: ImportMap).resolve(specifier: String, base: url::Url) ?url::Url {
+    let direct: ?url::Url = address_of(specifier, base)
+    if m.names.len() == 0 && m.scopes.len() == 0 {
+        return direct.clone()
+    }
+    let name: String
+    let is_special: bool
+    if direct != null {
+        name = direct.href().clone()
+        is_special = direct.is_special()
+    } else {
+        name = specifier.clone()
+        is_special = true
+    }
+    let asker: String = base.href()
+    for scope in m.scopes {
+        if (
+            scope.prefix == asker
+            || (scope.prefix.ends_with("/") && asker.starts_with(scope.prefix))
+        ) {
+            let found: Match = find_name(scope.names, name, is_special)
+            if found.known {
+                return found.address.clone()
+            }
+        }
+    }
+    let found: Match = find_name(m.names, name, is_special)
+    if found.known {
+        return found.address.clone()
+    }
+    return direct.clone()
+}
+
+struct Match {
+    known: bool,
+    address: ?url::Url,
+}
+
+fn find_name(names: List<MappedName>, name: String, is_special: bool) Match {
+    for it in names {
+        if it.name == name {
+            return Match{ known: true, address: it.address.clone() }
+        }
+        if it.name.ends_with("/") && is_special && name.starts_with(it.name) {
+            let folder: ?url::Url = it.address
+            if folder == null {
+                return Match{ known: true, address: null }
+            }
+            let below: ?url::Url = url::Url.parse(name[it.name.len()..], folder)
+            // It may not climb out of the folder.
+            if below == null || !below.href().starts_with(folder.href()) {
+                return Match{ known: true, address: null }
+            }
+            return Match{ known: true, address: below.clone() }
+        }
+    }
+    return Match{ known: false, address: null }
+}

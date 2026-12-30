@@ -1,0 +1,43 @@
+<!DOCTYPE html><!-- shot {"width": 900, "height": 640} -->
+<style>
+body{margin:10px;font:14px Arial}
+.row{display:flex;gap:16px;margin-bottom:12px;align-items:flex-start}
+table{border-collapse:collapse}
+td,th{padding:4px 8px}
+.a td{border:1px solid #888}
+.b{border:4px solid #333;background:#eef}.b td{border:2px solid #f60}
+.c td{border:3px solid rgba(0,0,255,.4)}
+.d td{border:3px dashed #080}
+.dt td{border:4px dotted #808}
+.db td{border:5px double #a00}
+.gr td{border:6px groove #48c}
+.ri td{border:6px ridge #48c}
+.in td{border:5px inset #48c}
+.ou td{border:5px outset #48c}
+.m tr:nth-child(2){border-bottom:3px solid #0a0}
+.m td:nth-child(2){border-left:5px solid #00a;border-right:1px solid #a0a}
+.m thead{border-bottom:2px solid red;background:#ffd}
+.rr{border-radius:10px;background:#dfe;border:1px solid #333}.rr td{border-bottom:1px solid #aaa}
+</style>
+<div class=row>
+<table class=a><tr><td>a<td>b<td>c<tr><td>d<td>e<td>f</table>
+<table class=b><tr><td>a<td>b<td>c<tr><td>d<td>e<td>f</table>
+<table class=c><tr><td>a<td>b<td>c<tr><td>d<td>e<td>f</table>
+<table class=d><tr><td>a<td>b<td>c<tr><td>d<td>e<td>f</table>
+<table class=dt><tr><td>a<td>b<td>c<tr><td>d<td>e<td>f</table>
+<table class=db><tr><td>a<td>b<td>c<tr><td>d<td>e<td>f</table>
+</div><div class=row>
+<table class=gr><tr><td>a<td>b<td>c<tr><td>d<td>e<td>f</table>
+<table class=ri><tr><td>a<td>b<td>c<tr><td>d<td>e<td>f</table>
+<table class=in><tr><td>a<td>b<td>c<tr><td>d<td>e<td>f</table>
+<table class=ou><tr><td>a<td>b<td>c<tr><td>d<td>e<td>f</table>
+<table class=m><thead><tr><th>x<th>y<th>z</thead><tr><td>a<td>b<td>c<tr><td>d<td>e<td>f<tr><td>g<td>h<td>i</table>
+<table class=rr><tr><td>a<td>b<td>c<tr><td>d<td>e<td>f</table>
+</div><div class=row>
+<table class=a><tr><td rowspan=2>a<td>b<td>c<tr><td colspan=2>e<tr><td>g<td>h<td>i</table>
+<table class=a dir=rtl><tr><td>a<td>b<td style="border:3px solid red">c<tr><td>d<td>e<td>f</table>
+<table class=b><caption>Title</caption><tr><td>a<td style="border:4px solid #0a0">b<td>c<tr><td>d<td>e<td style="border-style:hidden">f</table>
+<table class=a border=1 rules=none><tr><td style="background:#fc8">a<td>b<tr><td>c<td style="background:#8cf">d</table>
+<table style="border:1px solid #ccc"><tr style="border-bottom:1px solid #ccc;background:#f6f6f6"><td>a<td>b<tr style="border-bottom:1px solid #ccc"><td>c<td>d<tr><td>c<td>d</table>
+<table class=c style="border:7px solid rgba(255,0,0,.4)"><tr><td>a<td>b<td>c<tr><td>d<td>e<td>f</table>
+</div>

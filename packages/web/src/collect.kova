@@ -1,0 +1,382 @@
+import dom
+import jsvm
+
+// What keeps JavaScript objects alive from our side, and what goes when they die.
+
+// A tree outside the page, by its top: a detached node, a fragment, a document of `DOMParser`.
+// Shadow trees and the contents of templates belong to the tree of their host.
+struct LooseTree {
+    root: u32,
+    live: bool,
+}
+
+// The state of a collection under way.
+pub struct Gathering {
+    trees: List<LooseTree>,
+    begun: bool,
+    // In the middle of microtasks: functions of ours that wait for their end may hold a node of any
+    // tree.
+    whole: bool,
+}
+
+pub fn Gathering.new() Gathering {
+    return Gathering{ trees: List<LooseTree>.new(), begun: false, whole: false }
+}
+
+// Collects garbage. Only between tasks.
+pub fn (p: mut Page)->collect(vm: mut jsvm::Vm) {
+    p.realm->forget_strings()
+    p.gathering = Gathering.new()
+    p->find_loose_trees()
+    vm->collect(mut p)
+    p.collected_bytes = vm.heap_bytes()
+    p->bury(mut vm)
+}
+
+// The same between two microtasks. `collected_bytes` stays: what counted as alive only for having
+// been there waits for a whole collection after the task.
+pub fn (p: mut Page)->collect_within(vm: mut jsvm::Vm) {
+    p.realm->forget_strings()
+    p.gathering = Gathering.new()
+    p.gathering.whole = true
+    p->find_loose_trees()
+    if vm->collect_within(mut p) {
+        p->bury(mut vm)
+    }
+}
+
+fn (p: mut Page)->bury(vm: mut jsvm::Vm) {
+    p.rejections->forget_dead()
+    for dead in vm->take_dead() {
+        let handle: u32 = u32.wrap(dead.data)
+        if is_class(dead.class, CLASS_NODE) {
+            p.dom.nodes[usize(handle)].wrapper = 0
+            p.listeners->forget(Target.node(handle))
+        } else if dead.class <= CLASS_COUNT {
+            if is_class(dead.class, CLASS_EVENT_TARGET) {
+                p.listeners->forget(Target{ class: dead.class, handle: handle })
+            }
+            p->free_object(dead.class, handle)
+        } else if dead.class == REMOTE_HANDLER_CLASS {
+            p->forget_remote(handle)
+        }
+    }
+    // The styles read what was removed while the nodes are still there: without it they'd match
+    // everything again.
+    p.styled.engine->notice(p.dom, mut p.node_states)
+    for tree in p.gathering.trees.clone() {
+        if !tree.live {
+            p->release_tree(tree.root)
+        }
+    }
+    p->forget_window_names()
+    p->observers_forget()
+    p->resize_observers_forget()
+    p->intersection_observers_forget()
+    p.gathering = Gathering.new()
+}
+
+fn (p: mut Page)->find_loose_trees() {
+    for id in 1..<p.dom.nodes.len() {
+        let it: dom::Node = p.dom.nodes[id]
+        let is_top: bool = it.kind != dom::NodeKind.Free && it.parent == 0 && it.host == 0
+        if is_top && u32(id) != p.document {
+            p.gathering.trees->push(LooseTree{ root: u32(id), live: false })
+        }
+    }
+}
+
+// Frees a tree that nobody holds.
+fn (p: mut Page)->release_tree(root: u32) {
+    // It may be gone with a document that was freed before.
+    if p.dom.node(root).kind == dom::NodeKind.Free {
+        return
+    }
+    if p.is_attr(root) {
+        p->own_attr(root, 0)
+        p.attrs->remove(root)
+    }
+    p.documents->remove(root)
+    if root == p.inert_document {
+        p.inert_document = 0
+    }
+    p->idle_sheets_forget(root)
+    p->input_forgets(root)
+    p->graphics_forgets(root)
+    p->custom_forgets(root)
+    p.styled.engine.motions->forget_tree(p.dom, root)
+    p.dom->release(root)
+}
+
+pub fn (p: mut Page)->trace(marker: mut jsvm::Marker) {
+    if !p.gathering.begun {
+        p.gathering.begun = true
+        p->trace_roots(mut marker)
+    }
+    // A pin by a live event, timer or observer may have come since the last call.
+    for i in 0..<p.gathering.trees.len() {
+        if (
+            !p.gathering.trees[i].live
+            && (p.gathering.whole || p.is_tree_marked(marker, p.gathering.trees[i].root))
+        ) {
+            p.gathering.trees[i].live = true
+            p.mark_tree(mut marker, p.gathering.trees[i].root)
+            // The document a detached node belongs to.
+            p->keep_tree(p.dom.node(p.gathering.trees[i].root).document)
+            p->keep_made(p.gathering.trees[i].root)
+        }
+    }
+    p.remote.mark(mut marker)
+    p.mark_listeners(mut marker)
+    p.mark_events(mut marker)
+    p.mark_collections(mut marker)
+    p.mark_parts(mut marker)
+    p.mark_declarations(mut marker)
+    p.mark_style_objects(mut marker)
+    p.mark_media_queries(mut marker)
+    p.mark_motions(mut marker)
+    p.mark_highlights(mut marker)
+    p.mark_ranges(mut marker)
+    p.mark_walks(mut marker)
+    p.mark_paths(mut marker)
+    p.mark_signals(mut marker)
+    p.mark_custom(mut marker)
+    p.mark_observers(mut marker)
+    p.mark_resize_observers(mut marker)
+    p.mark_intersection_observers(mut marker)
+    p.mark_input(mut marker)
+    p.mark_data(mut marker)
+    p.mark_graphics(mut marker)
+    p.rejections->note_alive(marker)
+}
+
+fn (p: mut Page)->keep_tree(root: u32) {
+    for tree in mut p.gathering.trees {
+        if tree.root == root {
+            tree.live = true
+        }
+    }
+}
+
+// What a document was made with may have left it, and what is written into it still goes on there.
+fn (p: mut Page)->keep_made(root: u32) {
+    let state: ?DocumentState = p.documents.get(root)
+    if state == null {
+        return
+    }
+    let parts: ?MadeParts = state.made
+    if parts != null {
+        for node in [parts.html, parts.head, parts.body] {
+            p->keep_tree(p.dom.root(node))
+        }
+    }
+}
+
+fn (p: mut Page)->trace_roots(marker: mut jsvm::Marker) {
+    marker->mark(p.realm.global)
+    p->keep_far_files()
+    for value in p.realm.prototypes {
+        marker->mark(value)
+    }
+    for value in p.realm.constructors {
+        marker->mark(value)
+    }
+    for value in p.kept {
+        if !value.is_hole() {
+            marker->mark(value)
+        }
+    }
+    for value in p.library.results {
+        if !value.is_hole() {
+            marker->mark(value)
+        }
+    }
+    for value in p.told {
+        marker->mark(value)
+    }
+    for task in p.tasks.items {
+        marker->mark(task.value)
+        if task.step == STEP_FIRE && p.dom_events.holds(task.a) {
+            mark_event(mut marker, p.dom_events.at(task.a))
+            marker->mark(p.dom_events.object(task.a))
+        }
+    }
+    p.timers.mark(mut marker)
+    p.frames.mark(mut marker)
+    p.outside.mark(mut marker)
+    p.places.mark(mut marker)
+    marker->mark(p.selection.object)
+    for it in p.selection.scoped {
+        marker->mark(it.object)
+    }
+    p.rejections.mark(mut marker)
+    p.scripts.mark(mut marker)
+    p.modules.mark(mut marker)
+    p.singles.mark(mut marker)
+    marker->mark(p.state_now)
+    marker->mark(p.opener)
+    for it in p.dom.nodes {
+        if it.wrapper != 0 && it.connected && it.document == p.document {
+            marker->mark(jsvm::Value{ bits: it.wrapper })
+        }
+    }
+    var held = List<u32>.new()
+    p.held_nodes(mut held)
+    for node in held {
+        p->keep_tree(p.top_of(node))
+    }
+    for tree in p.gathering.trees {
+        if tree.live {
+            p.mark_tree(mut marker, tree.root)
+        }
+    }
+}
+
+// The top of the tree a node belongs to, out of shadow trees and templates.
+pub fn (p: Page).top_of(node: u32) u32 {
+    var at: u32 = p.dom.root(node)
+    for p.dom.node(at).host != 0 {
+        at = p.dom.root(p.dom.node(at).host)
+    }
+    return at
+}
+
+fn (p: Page).is_tree_marked(marker: jsvm::Marker, top: u32) bool {
+    var roots = List<u32>.new()
+    roots->push(top)
+    for let root = roots->pop() {
+        var at: u32 = root
+        for at != 0 {
+            let it: dom::Node = p.dom.node(at)
+            if it.wrapper != 0 && marker.is_marked(jsvm::Value{ bits: it.wrapper }) {
+                return true
+            }
+            if it.shadow != 0 {
+                roots->push(it.shadow)
+            }
+            if it.content != 0 {
+                roots->push(it.content)
+            }
+            at = p.dom.next_in_tree(at, root)
+        }
+    }
+    return false
+}
+
+fn (p: Page).mark_tree(marker: mut jsvm::Marker, top: u32) {
+    var roots = List<u32>.new()
+    roots->push(top)
+    for let root = roots->pop() {
+        var at: u32 = root
+        for at != 0 {
+            let it: dom::Node = p.dom.node(at)
+            if it.wrapper != 0 {
+                marker->mark(jsvm::Value{ bits: it.wrapper })
+            }
+            if it.shadow != 0 {
+                roots->push(it.shadow)
+            }
+            if it.content != 0 {
+                roots->push(it.content)
+            }
+            at = p.dom.next_in_tree(at, root)
+        }
+    }
+}
+
+// Listeners live as long as their target.
+fn (p: Page).mark_listeners(marker: mut jsvm::Marker) {
+    for set in p.listeners.sets {
+        if set.items.len() == 0 {
+            continue
+        }
+        let alive: bool
+        if set.target.is_window() {
+            alive = true
+        } else if set.target.is_node() {
+            let it: dom::Node = p.dom.node(set.target.handle)
+            alive = (
+                (it.connected && it.document == p.document)
+                || (it.wrapper != 0 && marker.is_marked(jsvm::Value{ bits: it.wrapper }))
+            )
+        } else {
+            alive = !set.object.is_undefined() && marker.is_marked(set.object)
+        }
+        if !alive {
+            continue
+        }
+        for item in set.items {
+            if !item.callback.is_hole() {
+                marker->mark(item.callback)
+            }
+        }
+    }
+}
+
+fn (p: Page).mark_events(marker: mut jsvm::Marker) {
+    for handle in p.dom_events.handles() {
+        let object: jsvm::Value = p.dom_events.object(handle)
+        if !object.is_undefined() && marker.is_marked(object) {
+            mark_event(mut marker, p.dom_events.at(handle))
+            p.mark_source(mut marker, p.dom_events.at(handle).source)
+            p.mark_target(mut marker, p.dom_events.at(handle).target)
+            p.mark_target(mut marker, p.dom_events.at(handle).related)
+        }
+    }
+}
+
+fn mark_event(marker: mut jsvm::Marker, event: EventState) {
+    marker->mark(event.value)
+    marker->mark(event.value2)
+    marker->mark(event.value3)
+    marker->mark(event.other_view)
+}
+
+// A state that names a target keeps its object.
+pub fn (p: Page).mark_target(marker: mut jsvm::Marker, target: Target) {
+    let node: u32 = target.as_node()
+    if node != 0 {
+        p.mark_node(mut marker, node)
+    }
+}
+
+// Keeps the object of a node, if it has one. Nodes without objects are kept by `held_nodes`.
+pub fn (p: Page).mark_node(marker: mut jsvm::Marker, node: u32) {
+    let bits: u64 = p.dom.node(node).wrapper
+    if bits != 0 {
+        marker->mark(jsvm::Value{ bits: bits })
+    }
+}
+
+// The nodes that states of ours name: their trees stay, whether a script sees them or not.
+fn (p: Page).held_nodes(out: mut List<u32>) {
+    for handle in p.dom_events.handles() {
+        let state: EventState = p.dom_events.at(handle)
+        for target in [state.target, state.related] {
+            if target.as_node() != 0 {
+                out->push(target.as_node())
+            }
+        }
+    }
+    // Events that wait for their turn have a target, held by nobody else once the animation is
+    // gone.
+    for turn in p.motions.events {
+        if turn.of_style != null {
+            out->push(turn.of_style.node)
+        }
+    }
+    for event in p.styled.engine.motions.events {
+        out->push(event.node)
+    }
+    p.held_by_collections(mut out)
+    p.held_by_ranges(mut out)
+    p.held_by_walks(mut out)
+    p.held_by_paths(mut out)
+    p.held_by_core(mut out)
+    p.held_by_observers(mut out)
+    p.held_by_resize_observers(mut out)
+    p.held_by_intersection_observers(mut out)
+    p.held_by_input(mut out)
+    p.held_by_data(mut out)
+    p.held_by_graphics(mut out)
+}

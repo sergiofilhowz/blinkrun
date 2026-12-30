@@ -1,0 +1,31 @@
+<!doctype html><style>
+body{font-size:20px}
+.c{container-type:inline-size;width:500px;padding:10px;border:2px solid;font-size:18px}
+.b{box-sizing:border-box}
+.s{container-type:size;height:300px;width:40%}
+.n{container-name:side main}
+.v{writing-mode:vertical-rl}
+.z{zoom:2}
+p{color:gray}
+@container (width > 400px){p{color:red}}
+@container (min-width: 30em){p{border-top-width:3px;border-top-style:solid}}
+@container (inline-size < 20rem){p{color:green}}
+@container side (width > 100px){p{padding-left:5cqw}}
+@container (height > 200px){p{margin-top:3cqh}}
+@container (orientation: portrait){p{padding-right:7px}}
+@container (aspect-ratio > 1){p{padding-bottom:9px}}
+@container style(--x: y){p{outline-width:4px;outline-style:dotted}}
+@container not (width > 400px){p::before{content:"a";width:10cqi}}
+@container (100px <= width <= 450px) and (height){p{letter-spacing:1cqmin}}
+.c::before{content:"x";width:50cqw;height:1cqb;display:block}
+.d::after{content:"x";display:block}
+@container (width > 100px){.d::after{color:blue;padding-left:10cqmax}}
+.u{width:50cqw;height:10cqh;font-size:5cqi;text-indent:2cqb;margin-left:calc(10px + 1cqmin)}
+</style>
+<p>out<div class=u>1</div>
+<div class=c><p>1</p><div class=u></div><div class="c b n d"><p>2<div class=u></div></div></div>
+<div class="c n" style="--x:y"><p>3<div style="--x:z"><p>4</div></div>
+<div class="s d"><p>5<div class=u></div><div class="c z"><p>6<div class=u></div></div><div class=c style="width:90%"><p>7<div class="u z"></div></div></div>
+<div class="c v" style="height:200px"><p>8<div class=u></div></div>
+<div class="s v n"><p>9<div class=u></div><div class="z"><p>10<div class=u></div></div></div>
+<div class=z><div class="s n"><p>11<div class=u></div></div></div>

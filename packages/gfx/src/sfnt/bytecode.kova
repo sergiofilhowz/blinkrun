@@ -1,0 +1,1918 @@
+// The instructions TrueType fonts carry to fit their glyphs to the px of a size: a port of Skrifa's
+// interpreter, which follows FreeType's version 40. Heights are fitted as the font asks; its moves
+// along x are left out unless the font opts for them, as with ClearType.
+//
+// All places are in 1/64 px. A program that asks for something impossible stops there: what it
+// moved stays moved.
+
+import std
+import std::math
+
+// Why a program was stopped.
+enum Halt implements std::Error {
+    // It ends in the middle of something, or defines what it may not.
+    Code,
+    // More numbers or calls than the font said.
+    Stack,
+    // No such point, contour, zone or value.
+    Missing,
+    // A number the instruction can't use.
+    Number,
+    // It would run for ever.
+    Endless,
+}
+
+const MOST_INSTRUCTIONS: usize = 1000000
+const MOST_CALLS: usize = 32
+// The number of no point.
+const NOWHERE: usize = 0xFFFFFFFF
+const UNIT: i32 = 0x4000
+
+// The programs: that of the font, that of a size, that of a glyph.
+const OF_FONT: usize = 0
+const OF_SIZE: usize = 1
+const OF_GLYPH: usize = 2
+
+const TWILIGHT: usize = 0
+const GLYPH: usize = 1
+
+const TOUCHED_X: u8 = 1
+const TOUCHED_Y: u8 = 2
+
+// A place, or a direction in 2.14 numbers.
+struct Vector {
+    x: i32,
+    y: i32,
+}
+
+// Whether a direction follows an axis.
+enum Along implements std::Equality {
+    X,
+    Y,
+    Neither,
+}
+
+enum Rounding implements std::Equality {
+    Grid,
+    HalfGrid,
+    DoubleGrid,
+    Down,
+    Up,
+    Off,
+    Super,
+    Super45,
+}
+
+// Points that programs move: those of the glyph, or the ones between glyphs ("twilight") that a
+// size has for itself.
+struct PointZone {
+    // Font units; nothing for twilight points.
+    raw_x: List<i32>,
+    raw_y: List<i32>,
+    // Before any instruction.
+    from_x: List<i32>,
+    from_y: List<i32>,
+    x: List<i32>,
+    y: List<i32>,
+    touched: List<u8>,
+    on: List<bool>,
+    ends: List<u32>,
+}
+
+fn PointZone.with(count: usize) PointZone {
+    var zone = PointZone{
+        raw_x: List<i32>.new(),
+        raw_y: List<i32>.new(),
+        from_x: List<i32>.filled(count, 0),
+        from_y: List<i32>.filled(count, 0),
+        x: List<i32>.filled(count, 0),
+        y: List<i32>.filled(count, 0),
+        touched: List<u8>.filled(count, 0),
+        on: List<bool>.filled(count, false),
+        ends: List<u32>.new(),
+    }
+    zone.ends->push(u32(count))
+    return zone
+}
+
+fn (z: PointZone).now(point: usize) Vector!Halt {
+    if point >= z.x.len() {
+        return Halt.Missing
+    }
+    return Vector{ x: z.x[point], y: z.y[point] }
+}
+
+fn (z: PointZone).before(point: usize) Vector!Halt {
+    if point >= z.from_x.len() {
+        return Halt.Missing
+    }
+    return Vector{ x: z.from_x[point], y: z.from_y[point] }
+}
+
+fn (z: PointZone).raw(point: usize) Vector {
+    if point >= z.raw_x.len() {
+        return Vector{ x: 0, y: 0 }
+    }
+    return Vector{ x: z.raw_x[point], y: z.raw_y[point] }
+}
+
+fn (z: mut PointZone)->put(point: usize, to: Vector) !Halt {
+    if point >= z.x.len() {
+        return Halt.Missing
+    }
+    z.x[point] = to.x
+    z.y[point] = to.y
+}
+
+fn (z: mut PointZone)->put_before(point: usize, to: Vector) !Halt {
+    if point >= z.from_x.len() {
+        return Halt.Missing
+    }
+    z.from_x[point] = to.x
+    z.from_y[point] = to.y
+}
+
+// The part of the state a size's program leaves for the glyphs.
+struct Kept {
+    auto_flip: bool,
+    cut_in: i32,
+    delta_base: i32,
+    delta_shift: u32,
+    control: u32,
+    min_distance: i32,
+    single_cut_in: i32,
+    single_width: i32,
+}
+
+fn Kept.fresh() Kept {
+    return Kept{
+        auto_flip: true,
+        cut_in: 68,
+        delta_base: 9,
+        delta_shift: 3,
+        control: 0,
+        min_distance: 64,
+        single_cut_in: 0,
+        single_width: 0,
+    }
+}
+
+// The part of the state every program starts afresh.
+struct State {
+    projection: Vector,
+    projects: Along,
+    // The projection on the glyph as it was.
+    dual: Vector,
+    dual_projects: Along,
+    freedom: Vector,
+    frees: Along,
+    // The freedom's share of the projection.
+    share: i32,
+    rounding: Rounding,
+    threshold: i32,
+    phase: i32,
+    period: i32,
+    rp0: usize,
+    rp1: usize,
+    rp2: usize,
+    loops: usize,
+    zp0: usize,
+    zp1: usize,
+    zp2: usize,
+    // The way of fonts made before ClearType: nothing moves along x, nor after the points between
+    // were placed.
+    compatible: bool,
+    placed_x: bool,
+    placed_y: bool,
+}
+
+fn State.fresh() State {
+    let right = Vector{ x: UNIT, y: 0 }
+    return State{
+        projection: right,
+        projects: Along.X,
+        dual: right,
+        dual_projects: Along.X,
+        freedom: right,
+        frees: Along.X,
+        share: UNIT,
+        rounding: Rounding.Grid,
+        threshold: 0,
+        phase: 0,
+        period: 64,
+        rp0: 0,
+        rp1: 0,
+        rp2: 0,
+        loops: 1,
+        zp0: GLYPH,
+        zp1: GLYPH,
+        zp2: GLYPH,
+        compatible: true,
+        placed_x: false,
+        placed_y: false,
+    }
+}
+
+// A function of the font, or an instruction it adds.
+struct Definition {
+    key: i32,
+    program: usize,
+    start: usize,
+    used: bool,
+}
+
+struct Call {
+    program: usize,
+    back: usize,
+    count: usize,
+    start: usize,
+}
+
+// The interpreter for a face at a size, ready for any glyph after `prepared`.
+pub struct Machine {
+    // Whether the font wants its glyphs fitted at this size.
+    pub willing: bool,
+    pub scale: i64,
+    ppem: i32,
+    // For screens with px in three parts; otherwise for gray.
+    lcd: bool,
+    // The place on the axes in 2.14 numbers; empty for fonts without.
+    place: List<i32>,
+    code: [3]Table,
+    program: usize,
+    at: usize,
+    initial: usize,
+    calls: List<Call>,
+    stack: List<i32>,
+    most: usize,
+    functions: List<Definition>,
+    additions: List<Definition>,
+    cvt: List<i32>,
+    store: List<i32>,
+    // The two as the size's program left them, for the next glyph once one wrote to them.
+    first_cvt: List<i32>,
+    first_store: List<i32>,
+    first_twilight: PointZone,
+    spoilt: bool,
+    zones: [2]PointZone,
+    composite: bool,
+    kept: Kept,
+    first_kept: Kept,
+    s: State,
+    // Steps back and repeated calls, and how many there may be.
+    returns: usize,
+    repeats: usize,
+    limit: usize,
+    steps: usize,
+}
+
+// ---------------------------------------------------------------------------------------------------------- numbers
+
+// `a * b / by`, rounded.
+fn mul_div(a: i32, b: i32, by: i32) i32 {
+    var top: i64 = i64(a) * i64(b)
+    var low: i64 = i64(by)
+    var negative = false
+    if top < 0 {
+        top = -top
+        negative = true
+    }
+    if low < 0 {
+        low = -low
+        negative = !negative
+    }
+    var result: i64 = 0x7FFFFFFF
+    if low > 0 {
+        result = (top + (low >> 1)) / low
+    }
+    if negative {
+        result = -result
+    }
+    return i32.wrap(result)
+}
+
+fn mul_fix(a: i32, b: i64) i32 {
+    let product: i64 = i64(a) * b
+    if product < 0 {
+        return i32.wrap((product + 0x7FFF) >> 16)
+    }
+    return i32.wrap((product + 0x8000) >> 16)
+}
+
+// `a / b` as a 16.16 number, rounded.
+fn div_fix(a: i32, b: i32) i64 {
+    var top: i64 = i64(a) << 16
+    var low: i64 = i64(b)
+    if low == 0 {
+        return 0x7FFFFFFF
+    }
+    var negative = false
+    if top < 0 {
+        top = -top
+        negative = true
+    }
+    if low < 0 {
+        low = -low
+        negative = !negative
+    }
+    let result: i64 = (top + (low >> 1)) / low
+    if negative {
+        return i64(i32.wrap(-result))
+    }
+    return i64(i32.wrap(result))
+}
+
+fn mul14(a: i32, b: i32) i32 {
+    let v: i64 = i64(a) * i64(b)
+    return i32.wrap((v + 0x2000 + (v >> 63)) >> 14)
+}
+
+fn (a: Vector).dot(b: Vector) i32 {
+    let v: i64 = i64(a.x) * i64(b.x) + i64(a.y) * i64(b.y)
+    return i32.wrap((v + 0x2000 + (v >> 63)) >> 14)
+}
+
+fn (a: Vector) - (b: Vector) Vector {
+    return Vector{ x: a.x -% b.x, y: a.y -% b.y }
+}
+
+fn (a: Vector).along() Along {
+    if a.x == UNIT {
+        return Along.X
+    }
+    if a.y == UNIT {
+        return Along.Y
+    }
+    return Along.Neither
+}
+
+// The direction of a vector, by Newton's method with the steps of FreeType's.
+fn Vector.direction(x: i32, y: i32) Vector {
+    if x == 0 {
+        if y == 0 {
+            return Vector{ x: 0, y: 0 }
+        }
+        if y < 0 {
+            return Vector{ x: 0, y: -UNIT }
+        }
+        return Vector{ x: 0, y: UNIT }
+    }
+    if y == 0 {
+        if x < 0 {
+            return Vector{ x: -UNIT, y: 0 }
+        }
+        return Vector{ x: UNIT, y: 0 }
+    }
+    var ux: u32 = u32.wrap(math::abs(i64(x)))
+    var uy: u32 = u32.wrap(math::abs(i64(y)))
+    var length: u32 = rough_length(ux, uy)
+    var shift: i32 = 0
+    for shift < 31 && ((length << u32(shift)) & 0x80000000) == 0 {
+        shift += 1
+    }
+    if length >= (u32(0xAAAAAAAA) >> u32(shift)) {
+        shift -= 16
+    } else {
+        shift -= 15
+    }
+    if shift > 0 {
+        ux = ux << u32(shift)
+        uy = uy << u32(shift)
+        length = rough_length(ux, uy)
+    } else {
+        ux = ux >> u32(-shift)
+        uy = uy >> u32(-shift)
+        length = length >> u32(-shift)
+    }
+    var b: i32 = 0x10000 - i32.wrap(length)
+    let sx: i32 = i32.wrap(ux)
+    let sy: i32 = i32.wrap(uy)
+    var u: i32 = 0
+    var v: i32 = 0
+    for {
+        u = sx +% ((sx *% b) >> 16)
+        v = sy +% ((sy *% b) >> 16)
+        var z: i32 = (0 -% ((u *% u) +% (v *% v))) / 0x200
+        z = z *% ((0x10000 +% b) >> 8) / 0x10000
+        b = b +% z
+        if z <= 0 {
+            break
+        }
+    }
+    if x < 0 {
+        u = -u
+    }
+    if y < 0 {
+        v = -v
+    }
+    return Vector{ x: u / 4, y: v / 4 }
+}
+
+fn rough_length(x: u32, y: u32) u32 {
+    if x > y {
+        return x + (y >> 1)
+    }
+    return y + (x >> 1)
+}
+
+// The direction from one point to another, or across it.
+fn (a: Vector).to(b: Vector, across: bool) Vector {
+    let x: i32 = a.x -% b.x
+    let y: i32 = a.y -% b.y
+    if x == 0 && y == 0 {
+        return Vector.direction(UNIT, 0)
+    }
+    if across {
+        return Vector.direction(0 -% y, x)
+    }
+    return Vector.direction(x, y)
+}
+
+fn (s: State).round(distance: i32) i32 {
+    if s.rounding == Rounding.Off {
+        return distance
+    }
+    let size: i32
+    if distance < 0 {
+        size = 0 -% distance
+    } else {
+        size = distance
+    }
+    var result: i32 = size
+    match s.rounding {
+        Rounding.Grid => result = (size +% 32) & -64
+        Rounding.HalfGrid => result = (size & -64) +% 32
+        Rounding.DoubleGrid => result = (size +% 16) & -32
+        Rounding.Down => result = size & -64
+        Rounding.Up => result = (size +% 63) & -64
+        Rounding.Super => result = ((size +% (s.threshold -% s.phase)) & (0 -% s.period)) +% s.phase
+        Rounding.Super45 => {
+            let period: i32 = math::max(s.period, 1)
+            result = (size +% (s.threshold -% s.phase)) / period *% period +% s.phase
+        }
+        Rounding.Off => {}
+    }
+    if result < 0 {
+        if s.rounding == Rounding.Super || s.rounding == Rounding.Super45 {
+            result = s.phase
+        } else {
+            result = 0
+        }
+    }
+    if distance < 0 {
+        return 0 -% result
+    }
+    return result
+}
+
+// -------------------------------------------------------------------------------------------------------- the state
+
+fn (s: mut State)->turn() {
+    if s.freedom.x == UNIT {
+        s.share = s.projection.x
+    } else if s.freedom.y == UNIT {
+        s.share = s.projection.y
+    } else {
+        s.share = (s.projection.x * s.freedom.x + s.projection.y * s.freedom.y) >> 14
+    }
+    s.projects = s.projection.along()
+    s.dual_projects = s.dual.along()
+    s.frees = Along.Neither
+    if s.share == UNIT {
+        s.frees = s.freedom.along()
+    }
+    // Nearly at right angles, a point would fly off.
+    if math::abs(s.share) < 0x400 {
+        s.share = UNIT
+    }
+}
+
+fn (s: State).project(a: Vector, b: Vector) i32 {
+    match s.projects {
+        Along.X => return a.x -% b.x
+        Along.Y => return a.y -% b.y
+        Along.Neither => return (a - b).dot(s.projection)
+    }
+}
+
+fn (s: State).dual_project(a: Vector, b: Vector) i32 {
+    match s.dual_projects {
+        Along.X => return a.x -% b.x
+        Along.Y => return a.y -% b.y
+        Along.Neither => return (a - b).dot(s.dual)
+    }
+}
+
+fn (s: State).is_placed() bool {
+    return s.compatible && s.placed_x && s.placed_y
+}
+
+// How far a move of `distance` along the projection takes a point along its freedom.
+fn (s: State).step(distance: i32) Vector {
+    return Vector{
+        x: mul_div(distance, s.freedom.x, s.share),
+        y: mul_div(distance, s.freedom.y, s.share),
+    }
+}
+
+// ----------------------------------------------------------------------------------------------------- moving points
+
+fn (m: Machine).has(zone: usize, point: usize) bool {
+    return point < m.zones[zone].x.len()
+}
+
+fn (m: Machine).now(zone: usize, point: usize) Vector!Halt {
+    return try m.zones[zone].now(point)
+}
+
+fn (m: Machine).before(zone: usize, point: usize) Vector!Halt {
+    return try m.zones[zone].before(point)
+}
+
+fn (m: mut Machine)->move_point(zone: usize, point: usize, distance: i32) !Halt {
+    if point >= m.zones[zone].x.len() {
+        return Halt.Missing
+    }
+    let compatible: bool = m.s.compatible
+    let placed: bool = m.s.is_placed()
+    match m.s.frees {
+        Along.X => {
+            if !compatible {
+                m.zones[zone].x[point] = m.zones[zone].x[point] +% distance
+            }
+            m.zones[zone].touched[point] |= TOUCHED_X
+        }
+        Along.Y => {
+            if !placed {
+                m.zones[zone].y[point] = m.zones[zone].y[point] +% distance
+            }
+            m.zones[zone].touched[point] |= TOUCHED_Y
+        }
+        Along.Neither => {
+            let level: bool = m.s.projection.y == 0
+            let by: Vector = m.s.step(distance)
+            if m.s.freedom.x != 0 {
+                if !compatible || level {
+                    m.zones[zone].x[point] = m.zones[zone].x[point] +% by.x
+                }
+                m.zones[zone].touched[point] |= TOUCHED_X
+            }
+            if m.s.freedom.y != 0 {
+                if !placed || level {
+                    m.zones[zone].y[point] = m.zones[zone].y[point] +% by.y
+                }
+                m.zones[zone].touched[point] |= TOUCHED_Y
+            }
+        }
+    }
+}
+
+// Moves a point of the third zone as another one moved.
+fn (m: mut Machine)->shift_point(point: usize, by: Vector, touch: bool) !Halt {
+    let zone: usize = m.s.zp2
+    if point >= m.zones[zone].x.len() {
+        return Halt.Missing
+    }
+    var marks: u8 = 0
+    if m.s.freedom.x != 0 {
+        if !m.s.compatible {
+            m.zones[zone].x[point] = m.zones[zone].x[point] +% by.x
+        }
+        marks |= TOUCHED_X
+    }
+    if m.s.freedom.y != 0 {
+        if !m.s.is_placed() {
+            m.zones[zone].y[point] = m.zones[zone].y[point] +% by.y
+        }
+        marks |= TOUCHED_Y
+    }
+    if touch {
+        m.zones[zone].touched[point] |= marks
+    }
+}
+
+// The point others follow, and how far it was moved.
+struct Leader {
+    zone: usize,
+    point: usize,
+    by: Vector,
+}
+
+fn (m: Machine).leader(op: u32) Leader!Halt {
+    let zone: usize
+    let point: usize
+    if (op & 1) != 0 {
+        zone = m.s.zp0
+        point = m.s.rp1
+    } else {
+        zone = m.s.zp1
+        point = m.s.rp2
+    }
+    let distance: i32 = m.s.project(try m.now(zone, point), try m.before(zone, point))
+    return Leader{ zone: zone, point: point, by: m.s.step(distance) }
+}
+
+// Moves the points nothing touched along with those around them on their contour.
+fn (z: mut PointZone)->place_between(mark: u8) {
+    let across: bool = mark == TOUCHED_X
+    var point: usize = 0
+    for i in 0..<z.ends.len() {
+        let end: usize = math::min(usize(z.ends[i]) + 1, z.x.len())
+        let first: usize = point
+        for point < end && (z.touched[point] & mark) == 0 {
+            point += 1
+        }
+        if point >= end {
+            continue
+        }
+        let first_touched: usize = point
+        var last: usize = point
+        point += 1
+        for point < end {
+            if (z.touched[point] & mark) != 0 {
+                z->interpolate(across, last + 1, point, last, point)
+                last = point
+            }
+            point += 1
+        }
+        if last == first_touched {
+            z->shift_all(across, first, end, last)
+        } else {
+            z->interpolate(across, last + 1, end, last, first_touched)
+            z->interpolate(across, first, first_touched, last, first_touched)
+        }
+    }
+}
+
+fn (z: mut PointZone)->shift_all(across: bool, from: usize, end: usize, leader: usize) {
+    if across {
+        shift_list(z.from_x, from, end, leader, mut z.x)
+    } else {
+        shift_list(z.from_y, from, end, leader, mut z.y)
+    }
+}
+
+fn shift_list(before: []i32, from: usize, end: usize, leader: usize, now: mut []i32) {
+    let by: i32 = now[leader] -% before[leader]
+    for i in from..<end {
+        if i != leader {
+            now[i] = now[i] +% by
+        }
+    }
+}
+
+// Points from `from` up to `end`, between the touched points `a` and `b`.
+fn (z: mut PointZone)->interpolate(across: bool, from: usize, end: usize, a: usize, b: usize) {
+    if from >= end || end > z.raw_x.len() {
+        return
+    }
+    if across {
+        interpolate_list(z.raw_x, z.from_x, from, end, a, b, mut z.x)
+    } else {
+        interpolate_list(z.raw_y, z.from_y, from, end, a, b, mut z.y)
+    }
+}
+
+fn interpolate_list(
+    raw: []i32,
+    before: []i32,
+    from: usize,
+    end: usize,
+    a: usize,
+    b: usize,
+    now: mut []i32,
+) {
+    let low: usize
+    let high: usize
+    if raw[a] > raw[b] {
+        low = b
+        high = a
+    } else {
+        low = a
+        high = b
+    }
+    let raw_low: i32 = raw[low]
+    let raw_high: i32 = raw[high]
+    let old_low: i32 = before[low]
+    let old_high: i32 = before[high]
+    let new_low: i32 = now[low]
+    let new_high: i32 = now[high]
+    let by_low: i32 = new_low -% old_low
+    let by_high: i32 = new_high -% old_high
+    let flat: bool = new_low == new_high || raw_low == raw_high
+    let scale: i64
+    if flat {
+        scale = 0
+    } else {
+        scale = div_fix(new_high -% new_low, raw_high -% raw_low)
+    }
+    for i in from..<end {
+        let place: i32 = before[i]
+        if place <= old_low {
+            now[i] = place +% by_low
+        } else if place >= old_high {
+            now[i] = place +% by_high
+        } else if flat {
+            now[i] = new_low
+        } else {
+            now[i] = new_low +% mul_fix(raw[i] -% raw_low, scale)
+        }
+    }
+}
+
+// -------------------------------------------------------------------------------------------------------- the stack
+
+fn (m: mut Machine)->pop() i32 {
+    let value: ?i32 = m.stack->pop()
+    if value == null {
+        return 0
+    }
+    return value
+}
+
+fn (m: mut Machine)->pop_index() usize {
+    let value: i32 = m->pop()
+    if value < 0 {
+        return NOWHERE
+    }
+    return usize(value)
+}
+
+fn (m: mut Machine)->push(value: i32) !Halt {
+    if m.stack.len() >= m.most {
+        return Halt.Stack
+    }
+    m.stack->push(value)
+}
+
+fn (m: mut Machine)->push_test(yes: bool) !Halt {
+    if yes {
+        try m->push(1)
+    } else {
+        try m->push(0)
+    }
+}
+
+// The points of an instruction that repeats itself.
+fn (m: mut Machine)->take_loops() usize {
+    let count: usize = m.s.loops
+    m.s.loops = 1
+    return count
+}
+
+// ------------------------------------------------------------------------------------------------------ the programs
+
+// How many bytes the instruction at `at` takes; 0 past the end.
+fn (m: Machine).length_at(b: []u8, at: usize) usize {
+    let table: Table = m.code[m.program]
+    if at >= table.len {
+        return 0
+    }
+    let op: u32 = byte_at(b, table.at + at)
+    let length: usize
+    match op {
+        0x40 => length = 2 + usize(byte_at(b, table.at + at + 1))
+        0x41 => length = 2 + 2 * usize(byte_at(b, table.at + at + 1))
+        0xB0..=0xB7 => length = 2 + usize(op - 0xB0)
+        0xB8..=0xBF => length = 3 + 2 * usize(op - 0xB8)
+        _ => length = 1
+    }
+    if at + length > table.len {
+        return 0
+    }
+    return length
+}
+
+// Skips an instruction and gives it back.
+fn (m: mut Machine)->skip(b: []u8) u32!Halt {
+    let length: usize = m.length_at(b, m.at)
+    m.steps += 1
+    if length == 0 {
+        return Halt.Code
+    }
+    if m.steps > MOST_INSTRUCTIONS {
+        return Halt.Endless
+    }
+    let op: u32 = byte_at(b, m.code[m.program].at + m.at)
+    m.at += length
+    return op
+}
+
+fn (m: mut Machine)->run(b: []u8, program: usize) !Halt {
+    m.initial = program
+    m.program = program
+    m.at = 0
+    m.calls->clear()
+    m.stack->clear()
+    m.returns = 0
+    m.repeats = 0
+    m.steps = 0
+    for m.at < m.code[m.program].len {
+        let length: usize = m.length_at(b, m.at)
+        if length == 0 {
+            return Halt.Code
+        }
+        let from: usize = m.code[m.program].at + m.at
+        let op: u32 = byte_at(b, from)
+        m.at += length
+        m.steps += 1
+        if m.steps > MOST_INSTRUCTIONS {
+            return Halt.Endless
+        }
+        match op {
+            0x40 => try m->push_bytes(b, from + 2, length - 2)
+            0x41 => try m->push_words(b, from + 2, (length - 2) / 2)
+            0xB0..=0xB7 => try m->push_bytes(b, from + 1, length - 1)
+            0xB8..=0xBF => try m->push_words(b, from + 1, (length - 1) / 2)
+            0xC0..=0xDF => try m->move_by_outline(op)
+            0xE0..=0xFF => try m->move_by_value(op)
+            0x00..=0x0F, 0x86, 0x87 => try m->turn_vectors(op)
+            0x1B, 0x1C, 0x2A..=0x2D, 0x58, 0x78, 0x79, 0x89 => try m->go(b, op)
+            0x27, 0x29, 0x2E..=0x3C, 0x3E, 0x3F, 0x48, 0x5D, 0x71, 0x72, 0x80..=0x82 => {
+                try m->move_points(op)
+            }
+            0x20..=0x26,
+            0x42..=0x47,
+            0x49..=0x4C,
+            0x4F..=0x57,
+            0x59..=0x5C,
+            0x60..=0x70,
+            0x73..=0x75,
+            0x8A..=0x8C => try m->count_with(op)
+            0x88 => try m->tell()
+            0x91, 0x92 => {
+                if m.place.len() == 0 {
+                    try m->call(false, i32(op), 1)
+                } else if op == 0x92 {
+                    try m->push(17)
+                } else {
+                    for i in 0..<m.place.len() {
+                        try m->push(m.place[i])
+                    }
+                }
+            }
+            0x28, 0x7B, 0x83, 0x84, 0x8F, 0x90, 0x93..=0xAF => try m->call(false, i32(op), 1)
+            _ => try m->set_state(op)
+        }
+    }
+}
+
+fn (m: mut Machine)->push_bytes(b: []u8, from: usize, count: usize) !Halt {
+    if m.stack.len() + count > m.most {
+        return Halt.Stack
+    }
+    for i in 0..<count {
+        m.stack->push(i32(byte_at(b, from + i)))
+    }
+}
+
+fn (m: mut Machine)->push_words(b: []u8, from: usize, count: usize) !Halt {
+    if m.stack.len() + count > m.most {
+        return Halt.Stack
+    }
+    for i in 0..<count {
+        m.stack->push(be16s(b, from + i * 2))
+    }
+}
+
+// Conditions, jumps, definitions and calls.
+fn (m: mut Machine)->go(b: []u8, op: u32) !Halt {
+    match op {
+        0x58 => {
+            // IF: on to the ELSE or the end that belongs to it.
+            if m->pop() != 0 {
+                return
+            }
+            var depth: u32 = 1
+            for depth > 0 {
+                let next: u32 = try m->skip(b)
+                if next == 0x58 {
+                    depth += 1
+                } else if next == 0x59 {
+                    depth -= 1
+                } else if next == 0x1B && depth == 1 {
+                    return
+                }
+            }
+        }
+        0x1B => {
+            // ELSE after the part that ran.
+            var depth: u32 = 1
+            for depth > 0 {
+                let next: u32 = try m->skip(b)
+                if next == 0x58 {
+                    depth += 1
+                } else if next == 0x59 {
+                    depth -= 1
+                }
+            }
+        }
+        0x1C => try m->jump(true)
+        0x78 => {
+            let value: i32 = m->pop()
+            try m->jump(value != 0)
+        }
+        0x79 => {
+            let value: i32 = m->pop()
+            try m->jump(value == 0)
+        }
+        0x2A => {
+            let key: i32 = m->pop()
+            let count: i32 = m->pop()
+            if count > 0 {
+                m.repeats += usize(count)
+                if m.repeats > m.limit {
+                    return Halt.Endless
+                }
+                try m->call(true, key, usize(count))
+            }
+        }
+        0x2B => {
+            let key: i32 = m->pop()
+            try m->call(true, key, 1)
+        }
+        0x2C, 0x89 => {
+            let key: i32 = m->pop()
+            try m->define(b, op == 0x2C, key)
+        }
+        _ => {
+            // ENDF
+            let last: ?Call = m.calls->pop()
+            if last == null {
+                return Halt.Stack
+            }
+            if last.count > 1 {
+                m.at = last.start
+                m.calls->push(
+                    Call{
+                        program: last.program,
+                        back: last.back,
+                        count: last.count - 1,
+                        start: last.start,
+                    },
+                )
+            } else {
+                m.program = last.program
+                m.at = last.back
+            }
+        }
+    }
+}
+
+fn (m: mut Machine)->jump(wanted: bool) !Halt {
+    // From the instruction itself, which was passed already.
+    let by: i64 = i64(m->pop()) - 1
+    if !wanted {
+        return
+    }
+    if by < 0 {
+        if by == -1 {
+            return Halt.Number
+        }
+        m.returns += 1
+        if m.returns > m.limit {
+            return Halt.Endless
+        }
+    }
+    let to: i64 = i64(m.at) + by
+    if to < 0 {
+        m.at = NOWHERE
+    } else {
+        m.at = usize(to)
+    }
+}
+
+fn (m: mut Machine)->define(b: []u8, function: bool, key: i32) !Halt {
+    if m.initial == OF_GLYPH {
+        return Halt.Code
+    }
+    let made = Definition{ key: key, program: m.program, start: m.at, used: true }
+    for {
+        let op: u32 = try m->skip(b)
+        if op == 0x2C || op == 0x89 {
+            return Halt.Code
+        }
+        if op == 0x2D {
+            break
+        }
+    }
+    let kept: bool
+    if function {
+        kept = made.keep(mut m.functions)
+    } else {
+        kept = made.keep(mut m.additions)
+    }
+    if !kept {
+        return Halt.Stack
+    }
+}
+
+// Puts a definition at its own number, if that is free, otherwise at the last free one.
+fn (made: Definition).keep(list: mut []Definition) bool {
+    if made.key >= 0 && usize(made.key) < list.len() {
+        let at: usize = usize(made.key)
+        if !list[at].used || list[at].key == made.key {
+            list[at] = made
+            return true
+        }
+    }
+    var free: usize = NOWHERE
+    for i in (0..<list.len()).reversed() {
+        if list[i].used {
+            if list[i].key == made.key {
+                free = i
+                break
+            }
+        } else if free == NOWHERE {
+            free = i
+        }
+    }
+    if free == NOWHERE {
+        return false
+    }
+    list[free] = made
+    return true
+}
+
+fn (m: mut Machine)->call(function: bool, key: i32, count: usize) !Halt {
+    let found: ?Definition
+    if function {
+        found = find_definition(m.functions, key)
+    } else {
+        found = find_definition(m.additions, key)
+    }
+    if found == null {
+        return Halt.Missing
+    }
+    if m.calls.len() >= MOST_CALLS {
+        return Halt.Stack
+    }
+    m.calls->push(Call{ program: m.program, back: m.at, count: count, start: found.start })
+    m.program = found.program
+    m.at = found.start
+}
+
+fn find_definition(list: []Definition, key: i32) ?Definition {
+    if key >= 0 && usize(key) < list.len() && list[usize(key)].used && list[usize(key)].key == key {
+        return list[usize(key)]
+    }
+    for d in list.reversed() {
+        if d.used && d.key == key {
+            return d
+        }
+    }
+    return null
+}
+
+// ------------------------------------------------------------------------------------------------- the instructions
+
+// Directions of the projection and the freedom.
+fn (m: mut Machine)->turn_vectors(op: u32) !Halt {
+    match op {
+        0x00..=0x05 => {
+            let axis: Vector
+            if (op & 1) != 0 {
+                axis = Vector{ x: UNIT, y: 0 }
+            } else {
+                axis = Vector{ x: 0, y: UNIT }
+            }
+            if op < 4 {
+                m.s.projection = axis
+                m.s.dual = axis
+            }
+            if (op & 2) == 0 {
+                m.s.freedom = axis
+            }
+        }
+        0x06..=0x09 => {
+            let second: usize = m->pop_index()
+            let first: usize = m->pop_index()
+            let a: Vector = try m.now(m.s.zp1, first)
+            let b: Vector = try m.now(m.s.zp2, second)
+            let way: Vector = a.to(b, (op & 1) != 0)
+            if op < 8 {
+                m.s.projection = way
+                m.s.dual = way
+            } else {
+                m.s.freedom = way
+            }
+        }
+        0x86, 0x87 => {
+            let second: usize = m->pop_index()
+            let first: usize = m->pop_index()
+            let across: bool = (op & 1) != 0
+            let old_a: Vector = try m.before(m.s.zp1, first)
+            m.s.dual = old_a.to(try m.before(m.s.zp2, second), across)
+            let a: Vector = try m.now(m.s.zp1, first)
+            m.s.projection = a.to(try m.now(m.s.zp2, second), across)
+        }
+        0x0A, 0x0B => {
+            let y: i32 = i32(i16.wrap(m->pop()))
+            let x: i32 = i32(i16.wrap(m->pop()))
+            if x != 0 || y != 0 {
+                let way: Vector = Vector.direction(x, y)
+                if op == 0x0A {
+                    m.s.projection = way
+                    m.s.dual = way
+                } else {
+                    m.s.freedom = way
+                }
+            } else if op == 0x0A {
+                m.s.dual = m.s.projection
+            }
+        }
+        0x0C => {
+            try m->push(m.s.projection.x)
+            try m->push(m.s.projection.y)
+            return
+        }
+        0x0D => {
+            try m->push(m.s.freedom.x)
+            try m->push(m.s.freedom.y)
+            return
+        }
+        0x0E => m.s.freedom = m.s.projection
+        _ => {
+            try m->cross()
+            return
+        }
+    }
+    m.s->turn()
+}
+
+// ISECT: puts a point where two lines cross.
+fn (m: mut Machine)->cross() !Halt {
+    let b1: usize = m->pop_index()
+    let b0: usize = m->pop_index()
+    let a1: usize = m->pop_index()
+    let a0: usize = m->pop_index()
+    let point: usize = m->pop_index()
+    let from: Vector = try m.now(m.s.zp1, a0)
+    let to: Vector = try m.now(m.s.zp1, a1)
+    let other_from: Vector = try m.now(m.s.zp0, b0)
+    let other_to: Vector = try m.now(m.s.zp0, b1)
+    let a: Vector = to - from
+    let b: Vector = other_to - other_from
+    let d: Vector = other_from - from
+    let turned: i32 = 0 -% b.y
+    let discriminant: i32 = mul_div(a.x, turned, 0x40) +% mul_div(a.y, b.x, 0x40)
+    let product: i32 = mul_div(a.x, b.x, 0x40) +% mul_div(a.y, b.y, 0x40)
+    let place: Vector
+    // Lines at less than about 3 degrees don't count as crossing.
+    if math::abs(i64(discriminant)) * 19 > math::abs(i64(product)) {
+        let v: i32 = mul_div(d.x, turned, 0x40) +% mul_div(d.y, b.x, 0x40)
+        place = Vector{
+            x: from.x +% mul_div(v, a.x, discriminant),
+            y: from.y +% mul_div(v, a.y, discriminant),
+        }
+    } else {
+        place = Vector{
+            x: (from.x +% to.x +% other_from.x +% other_to.x) / 4,
+            y: (from.y +% to.y +% other_from.y +% other_to.y) / 4,
+        }
+    }
+    let zone: usize = m.s.zp2
+    try m.zones[zone]->put(point, place)
+    m.zones[zone].touched[point] |= TOUCHED_X | TOUCHED_Y
+}
+
+fn (m: mut Machine)->pop_zone() usize!Halt {
+    let zone: i32 = m->pop()
+    if zone == 0 {
+        // A glyph may move these too; the next one wants them as they were.
+        m.spoilt = true
+        return TWILIGHT
+    }
+    if zone == 1 {
+        return GLYPH
+    }
+    return Halt.Missing
+}
+
+fn (m: mut Machine)->set_state(op: u32) !Halt {
+    match op {
+        0x10 => m.s.rp0 = m->pop_index()
+        0x11 => m.s.rp1 = m->pop_index()
+        0x12 => m.s.rp2 = m->pop_index()
+        0x13 => m.s.zp0 = try m->pop_zone()
+        0x14 => m.s.zp1 = try m->pop_zone()
+        0x15 => m.s.zp2 = try m->pop_zone()
+        0x16 => {
+            let zone: usize = try m->pop_zone()
+            m.s.zp0 = zone
+            m.s.zp1 = zone
+            m.s.zp2 = zone
+        }
+        0x17 => {
+            let count: i32 = m->pop()
+            if count < 0 {
+                return Halt.Number
+            }
+            m.s.loops = usize(math::min(count, 0xFFFF))
+        }
+        0x18 => m.s.rounding = Rounding.Grid
+        0x19 => m.s.rounding = Rounding.HalfGrid
+        0x3D => m.s.rounding = Rounding.DoubleGrid
+        0x7A => m.s.rounding = Rounding.Off
+        0x7C => m.s.rounding = Rounding.Up
+        0x7D => m.s.rounding = Rounding.Down
+        0x76 => {
+            let how: i32 = m->pop()
+            m.s->round_as(0x4000, how)
+            m.s.rounding = Rounding.Super
+        }
+        0x77 => {
+            let how: i32 = m->pop()
+            m.s->round_as(0x2D41, how)
+            m.s.rounding = Rounding.Super45
+        }
+        0x1A => m.kept.min_distance = m->pop()
+        0x1D => m.kept.cut_in = m->pop()
+        0x1E => m.kept.single_cut_in = m->pop()
+        0x1F => m.kept.single_width = mul_fix(m->pop(), m.scale)
+        0x4D => m.kept.auto_flip = true
+        0x4E => m.kept.auto_flip = false
+        0x5E => m.kept.delta_base = m->pop() & 0xFFFF
+        0x5F => {
+            let shift: i32 = m->pop()
+            if shift < 0 || shift > 6 {
+                return Halt.Number
+            }
+            m.kept.delta_shift = u32(shift)
+        }
+        0x8E => {
+            let which: i32 = m->pop()
+            let value: i32 = m->pop()
+            if which < 1 || which > 3 {
+                return
+            }
+            let flag: i32 = 1 << (which - 1)
+            if value != 0 && value != flag {
+                return
+            }
+            if m.initial == OF_SIZE {
+                m.kept.control = (m.kept.control & ~u32(flag)) | u32(value)
+            } else if m.initial == OF_GLYPH && which == 3 {
+                m.s.compatible = value != 4
+            }
+        }
+        // SANGW and AA have no meaning any more; SCANCTRL and SCANTYPE are for glyphs without
+        // smooth edges.
+        _ => m->pop()
+    }
+}
+
+// The way of rounding packed in a byte.
+fn (s: mut State)->round_as(grid: i32, how: i32) {
+    let period: i32
+    match how & 0xC0 {
+        0 => period = grid / 2
+        0x80 => period = grid * 2
+        _ => period = grid
+    }
+    let phase: i32
+    match how & 0x30 {
+        0 => phase = 0
+        0x10 => phase = period / 4
+        0x20 => phase = period / 2
+        _ => phase = period * 3 / 4
+    }
+    let threshold: i32
+    if (how & 0x0F) == 0 {
+        threshold = period - 1
+    } else {
+        threshold = ((how & 0x0F) - 4) * period / 8
+    }
+    s.period = period >> 8
+    s.phase = phase >> 8
+    s.threshold = threshold >> 8
+}
+
+// Arithmetic, the stack itself, the store and what can be measured.
+fn (m: mut Machine)->count_with(op: u32) !Halt {
+    match op {
+        0x20 => {
+            if m.stack.len() == 0 {
+                try m->push(0)
+            } else {
+                try m->push(m.stack[m.stack.len() - 1])
+            }
+        }
+        0x21, 0x4F => m->pop()
+        0x22 => m.stack->clear()
+        0x23 => {
+            let a: i32 = m->pop()
+            let b: i32 = m->pop()
+            try m->push(a)
+            try m->push(b)
+        }
+        0x24 => try m->push(i32(m.stack.len()))
+        0x25, 0x26 => {
+            let back: usize = m->pop_index()
+            if back == 0 && op == 0x25 {
+                // The number itself.
+                try m->push(0)
+                return
+            }
+            if back == 0 || back > m.stack.len() {
+                return Halt.Stack
+            }
+            let at: usize = m.stack.len() - back
+            let value: i32 = m.stack[at]
+            if op == 0x25 {
+                try m->push(value)
+            } else {
+                for i in at..<(m.stack.len() - 1) {
+                    m.stack[i] = m.stack[i + 1]
+                }
+                m.stack[m.stack.len() - 1] = value
+            }
+        }
+        0x8A => {
+            let a: i32 = m->pop()
+            let b: i32 = m->pop()
+            let third: i32 = m->pop()
+            try m->push(b)
+            try m->push(a)
+            try m->push(third)
+        }
+        0x42 => {
+            let value: i32 = m->pop()
+            let at: usize = m->pop_index()
+            if at < m.store.len() {
+                m.store[at] = value
+                m.spoilt = true
+            }
+        }
+        0x43 => {
+            let at: usize = m->pop_index()
+            if at < m.store.len() {
+                try m->push(m.store[at])
+            } else {
+                try m->push(0)
+            }
+        }
+        0x44, 0x70 => {
+            var value: i32 = m->pop()
+            let at: usize = m->pop_index()
+            if op == 0x70 {
+                value = mul_fix(value, m.scale)
+            }
+            if at < m.cvt.len() {
+                m.cvt[at] = value
+                m.spoilt = true
+            }
+        }
+        0x45 => {
+            let at: usize = m->pop_index()
+            if at < m.cvt.len() {
+                try m->push(m.cvt[at])
+            } else {
+                try m->push(0)
+            }
+        }
+        0x73..=0x75 => {
+            let pairs: usize = math::min(usize(math::max(m->pop(), 0)), m.stack.len() / 2)
+            for _ in 0..<pairs {
+                let at: usize = m->pop_index()
+                let how: i32 = m->pop()
+                let by: ?i32 = m.exception(how, i32(op - 0x73) * 16)
+                if by != null {
+                    if at >= m.cvt.len() {
+                        return Halt.Missing
+                    }
+                    m.cvt[at] = m.cvt[at] +% by
+                    m.spoilt = true
+                }
+            }
+        }
+        0x46, 0x47 => {
+            let point: usize = m->pop_index()
+            let zone: usize = m.s.zp2
+            let origin = Vector{ x: 0, y: 0 }
+            if !m.has(zone, point) {
+                try m->push(0)
+            } else if (op & 1) != 0 {
+                try m->push(m.s.dual_project(try m.before(zone, point), origin))
+            } else {
+                try m->push(m.s.project(try m.now(zone, point), origin))
+            }
+        }
+        0x49, 0x4A => {
+            let second: usize = m->pop_index()
+            let first: usize = m->pop_index()
+            if !m.has(m.s.zp0, first) || !m.has(m.s.zp1, second) {
+                try m->push(0)
+            } else if (op & 1) != 0 {
+                let a: Vector = try m.now(m.s.zp0, first)
+                try m->push(m.s.project(a, try m.now(m.s.zp1, second)))
+            } else {
+                try m->push(try m.first_distance(m.s.zp0, first, m.s.zp1, second))
+            }
+        }
+        0x4B => try m->push(m.ppem)
+        0x4C => try m->push(m.ppem * 64)
+        0x56, 0x57 => {
+            let value: i32 = m->pop()
+            try m->push_test(((m.s.round(value) & 64) != 0) == (op == 0x56))
+        }
+        0x59 => {}
+        0x5C => {
+            let value: i32 = m->pop()
+            try m->push_test(value == 0)
+        }
+        0x64 => {
+            let value: i32 = m->pop()
+            if value < 0 {
+                try m->push(0 -% value)
+            } else {
+                try m->push(value)
+            }
+        }
+        0x65 => {
+            let value: i32 = m->pop()
+            try m->push(0 -% value)
+        }
+        0x66 => {
+            let value: i32 = m->pop()
+            try m->push(value & -64)
+        }
+        0x67 => {
+            let value: i32 = m->pop()
+            try m->push((value +% 63) & -64)
+        }
+        0x68..=0x6B => {
+            let value: i32 = m->pop()
+            try m->push(m.s.round(value))
+        }
+        0x6C..=0x6F => {}
+        _ => {
+            let b: i32 = m->pop()
+            let a: i32 = m->pop()
+            match op {
+                0x50 => try m->push_test(a < b)
+                0x51 => try m->push_test(a <= b)
+                0x52 => try m->push_test(a > b)
+                0x53 => try m->push_test(a >= b)
+                0x54 => try m->push_test(a == b)
+                0x55 => try m->push_test(a != b)
+                0x5A => try m->push_test(a != 0 && b != 0)
+                0x5B => try m->push_test(a != 0 || b != 0)
+                0x60 => try m->push(a +% b)
+                0x61 => try m->push(a -% b)
+                0x62 => {
+                    if b == 0 {
+                        return Halt.Number
+                    }
+                    // Towards zero.
+                    try m->push(i32.wrap(i64(a) * 64 / i64(b)))
+                }
+                0x63 => try m->push(mul_div(a, b, 64))
+                0x8B => try m->push(math::max(a, b))
+                _ => try m->push(math::min(a, b))
+            }
+        }
+    }
+}
+
+// The change a DELTA instruction makes, if it is meant for this size.
+fn (m: Machine).exception(packed_change: i32, more: i32) ?i32 {
+    if ((packed_change >> 4) & 0x0F) + more + m.kept.delta_base != m.ppem {
+        return null
+    }
+    var steps: i32 = (packed_change & 0x0F) - 8
+    if steps >= 0 {
+        steps += 1
+    }
+    return steps * (1 << i32(6 - m.kept.delta_shift))
+}
+
+// The distance between two points as the font drew them.
+fn (m: Machine).first_distance(
+    zone: usize,
+    point: usize,
+    other_zone: usize,
+    other: usize,
+) i32!Halt {
+    if zone == TWILIGHT || other_zone == TWILIGHT {
+        return m.s.dual_project(try m.before(zone, point), try m.before(other_zone, other))
+    }
+    let distance: i32 = m.s.dual_project(m.zones[zone].raw(point), m.zones[other_zone].raw(other))
+    if m.composite {
+        // Its parts were scaled already.
+        return distance
+    }
+    return mul_fix(distance, m.scale)
+}
+
+// GETINFO
+fn (m: mut Machine)->tell() !Halt {
+    let asked: i32 = m->pop()
+    var answer: i32 = 0
+    if (asked & 1) != 0 {
+        answer = 40
+    }
+    if (asked & 8) != 0 && m.place.len() > 0 {
+        answer |= 1 << 10
+    }
+    // Hinting for parts of px, their positions, and smoothing both ways.
+    for bit in [_]i32([6, 10, 11]) {
+        if (asked & (1 << bit)) != 0 {
+            answer |= 1 << (bit + 7)
+        }
+    }
+    if (asked & (1 << 12)) != 0 && !m.lcd {
+        answer |= 1 << 19
+    }
+    try m->push(answer)
+}
+
+// ------------------------------------------------------------------------------------------- instructions with points
+
+fn (m: mut Machine)->move_points(op: u32) !Halt {
+    match op {
+        0x27 => {
+            // ALIGNPTS
+            let second: usize = m->pop_index()
+            let first: usize = m->pop_index()
+            let a: Vector = try m.now(m.s.zp0, second)
+            let half: i32 = m.s.project(a, try m.now(m.s.zp1, first)) / 2
+            try m->move_point(m.s.zp1, first, half)
+            try m->move_point(m.s.zp0, second, 0 -% half)
+        }
+        0x29 => {
+            // UTP
+            let point: usize = m->pop_index()
+            if !m.has(m.s.zp0, point) {
+                return Halt.Missing
+            }
+            var marks: u8 = 0
+            if m.s.freedom.x != 0 {
+                marks |= TOUCHED_X
+            }
+            if m.s.freedom.y != 0 {
+                marks |= TOUCHED_Y
+            }
+            m.zones[m.s.zp0].touched[point] &= ~marks
+        }
+        0x2E, 0x2F => {
+            // MDAP
+            let point: usize = m->pop_index()
+            if m.has(m.s.zp0, point) {
+                let by: i32
+                if (op & 1) != 0 {
+                    let now: Vector = try m.now(m.s.zp0, point)
+                    let place: i32 = m.s.project(now, Vector{ x: 0, y: 0 })
+                    by = m.s.round(place) -% place
+                } else {
+                    by = 0
+                }
+                try m->move_point(m.s.zp0, point, by)
+            }
+            m.s.rp0 = point
+            m.s.rp1 = point
+        }
+        0x30, 0x31 => {
+            // IUP
+            let done: bool = m.s.is_placed()
+            var mark: u8 = TOUCHED_Y
+            if (op & 1) != 0 {
+                mark = TOUCHED_X
+                m.s.placed_x = true
+            } else {
+                m.s.placed_y = true
+            }
+            if !done {
+                m.zones[GLYPH]->place_between(mark)
+            }
+        }
+        0x32, 0x33 => {
+            // SHP
+            let leader: Leader = try m.leader(op)
+            for _ in 0..<m->take_loops() {
+                try m->shift_point(m->pop_index(), leader.by, true)
+            }
+        }
+        0x34..=0x37 => try m->shift_many(op)
+        0x38 => {
+            // SHPIX
+            let amount: i32 = m->pop()
+            let by = Vector{ x: mul14(amount, m.s.freedom.x), y: mul14(amount, m.s.freedom.y) }
+            let twilight: bool = m.touches_twilight()
+            for _ in 0..<m->take_loops() {
+                let point: usize = m->pop_index()
+                if !m.s.compatible || twilight || try m.may_except(m.s.zp2, point) {
+                    try m->shift_point(point, by, true)
+                }
+            }
+        }
+        0x39 => try m->keep_between()
+        0x3A, 0x3B => try m->move_from_reference(op)
+        0x3C => {
+            // ALIGNRP
+            for _ in 0..<m->take_loops() {
+                let point: usize = m->pop_index()
+                let a: Vector = try m.now(m.s.zp1, point)
+                let distance: i32 = m.s.project(a, try m.now(m.s.zp0, m.s.rp0))
+                try m->move_point(m.s.zp1, point, 0 -% distance)
+            }
+        }
+        0x3E, 0x3F => try m->move_to_value(op)
+        0x48 => {
+            // SCFS
+            let value: i32 = m->pop()
+            let point: usize = m->pop_index()
+            let zone: usize = m.s.zp2
+            let place: i32 = m.s.project(try m.now(zone, point), Vector{ x: 0, y: 0 })
+            try m->move_point(zone, point, value -% place)
+            if zone == TWILIGHT {
+                let now: Vector = try m.now(zone, point)
+                try m.zones[TWILIGHT]->put_before(point, now)
+            }
+        }
+        0x80 => {
+            // FLIPPT
+            for _ in 0..<m->take_loops() {
+                let point: usize = m->pop_index()
+                if m.s.is_placed() {
+                    continue
+                }
+                if !m.has(GLYPH, point) {
+                    return Halt.Missing
+                }
+                m.zones[GLYPH].on[point] = !m.zones[GLYPH].on[point]
+            }
+        }
+        0x81, 0x82 => {
+            // FLIPRGON, FLIPRGOFF
+            let last: usize = m->pop_index()
+            let first: usize = m->pop_index()
+            if m.s.is_placed() {
+                return
+            }
+            if !m.has(GLYPH, last) || first > last + 1 {
+                return Halt.Missing
+            }
+            for i in first..=last {
+                m.zones[GLYPH].on[i] = op == 0x81
+            }
+        }
+        _ => {
+            // DELTAP
+            let more: i32
+            if op == 0x5D {
+                more = 0
+            } else {
+                more = i32(op - 0x70) * 16
+            }
+            let pairs: usize = math::min(usize(math::max(m->pop(), 0)), m.stack.len() / 2)
+            for _ in 0..<pairs {
+                let point: usize = m->pop_index()
+                let how: i32 = m->pop()
+                let by: ?i32 = m.exception(how, more)
+                if by == null || !m.has(m.s.zp0, point) {
+                    continue
+                }
+                if !m.s.compatible || try m.may_except(m.s.zp0, point) {
+                    try m->move_point(m.s.zp0, point, by)
+                }
+            }
+        }
+    }
+}
+
+fn (m: Machine).touches_twilight() bool {
+    return m.s.zp0 == TWILIGHT || m.s.zp1 == TWILIGHT || m.s.zp2 == TWILIGHT
+}
+
+// Whether an old font may move a point by an exception for a size: only along y, and what was moved
+// already.
+fn (m: Machine).may_except(zone: usize, point: usize) bool!Halt {
+    if m.s.is_placed() {
+        return false
+    }
+    if m.composite && m.s.freedom.y != 0 {
+        return true
+    }
+    if !m.has(zone, point) {
+        return Halt.Missing
+    }
+    return (m.zones[zone].touched[point] & TOUCHED_Y) != 0
+}
+
+// SHC, SHZ: a contour or a whole zone follows a point.
+fn (m: mut Machine)->shift_many(op: u32) !Halt {
+    let zone: usize = m.s.zp2
+    let contours: usize = m.zones[zone].ends.len()
+    var start: usize = 0
+    var end: usize = m.zones[zone].x.len()
+    let one: bool = op < 0x36
+    if one {
+        let contour: usize = m->pop_index()
+        if contour >= contours {
+            return
+        }
+        if contour > 0 {
+            start = usize(m.zones[zone].ends[contour - 1]) + 1
+        }
+        if zone == GLYPH {
+            end = usize(m.zones[zone].ends[contour]) + 1
+        }
+    } else {
+        try m->pop_zone()
+        if zone == GLYPH {
+            end = 0
+            if contours > 0 {
+                end = usize(m.zones[zone].ends[contours - 1]) + 1
+            }
+        }
+    }
+    let leader: Leader = try m.leader(op)
+    for i in start..<end {
+        if leader.zone != zone || leader.point != i {
+            try m->shift_point(i, leader.by, one)
+        }
+    }
+}
+
+// MSIRP
+fn (m: mut Machine)->move_from_reference(op: u32) !Halt {
+    let distance: i32 = m->pop()
+    let point: usize = m->pop_index()
+    if !m.has(m.s.zp1, point) || !m.has(m.s.zp0, m.s.rp0) {
+        return
+    }
+    if m.s.zp1 == TWILIGHT {
+        let from: Vector = try m.before(m.s.zp0, m.s.rp0)
+        let by: Vector = m.s.step(distance)
+        let place = Vector{ x: from.x +% by.x, y: from.y +% by.y }
+        try m.zones[TWILIGHT]->put(point, place)
+        // The place before keeps its own start.
+        let old: Vector = try m.before(TWILIGHT, point)
+        try m.zones[TWILIGHT]->put_before(point, Vector{ x: old.x +% by.x, y: old.y +% by.y })
+        let new: Vector = try m.before(TWILIGHT, point)
+        try m.zones[TWILIGHT]->put(point, new)
+    }
+    let a: Vector = try m.now(m.s.zp1, point)
+    let here: i32 = m.s.project(a, try m.now(m.s.zp0, m.s.rp0))
+    try m->move_point(m.s.zp1, point, distance -% here)
+    m.s.rp1 = m.s.rp0
+    m.s.rp2 = point
+    if (op & 1) != 0 {
+        m.s.rp0 = point
+    }
+}
+
+// MIAP: a point goes to a value of the font.
+fn (m: mut Machine)->move_to_value(op: u32) !Halt {
+    let value: usize = m->pop_index()
+    let point: usize = m->pop_index()
+    if value >= m.cvt.len() {
+        return Halt.Missing
+    }
+    var distance: i32 = m.cvt[value]
+    if m.s.zp0 == TWILIGHT {
+        let place = Vector{ x: mul14(distance, m.s.freedom.x), y: mul14(distance, m.s.freedom.y) }
+        try m.zones[TWILIGHT]->put_before(point, place)
+        try m.zones[TWILIGHT]->put(point, place)
+    }
+    let here: i32 = m.s.project(try m.now(m.s.zp0, point), Vector{ x: 0, y: 0 })
+    if (op & 1) != 0 {
+        if math::abs(i64(distance) - i64(here)) > i64(m.kept.cut_in) {
+            distance = here
+        }
+        distance = m.s.round(distance)
+    }
+    try m->move_point(m.s.zp0, point, distance -% here)
+    m.s.rp0 = point
+    m.s.rp1 = point
+}
+
+fn (m: mut Machine)->follow(op: u32, point: usize) {
+    m.s.rp1 = m.s.rp0
+    m.s.rp2 = point
+    if (op & 16) != 0 {
+        m.s.rp0 = point
+    }
+}
+
+fn (m: Machine).at_least(op: u32, distance: i32, first: i32) i32 {
+    if (op & 8) == 0 {
+        return distance
+    }
+    if first >= 0 {
+        return math::max(distance, m.kept.min_distance)
+    }
+    return math::min(distance, 0 -% m.kept.min_distance)
+}
+
+// MDRP: a point keeps the distance it had.
+fn (m: mut Machine)->move_by_outline(op: u32) !Halt {
+    let point: usize = m->pop_index()
+    if !m.has(m.s.zp1, point) || !m.has(m.s.zp0, m.s.rp0) {
+        m->follow(op, point)
+        return
+    }
+    var first: i32 = try m.first_distance(m.s.zp1, point, m.s.zp0, m.s.rp0)
+    let cut_in: i32 = m.kept.single_cut_in
+    let width: i32 = m.kept.single_width
+    if cut_in > 0 && first < width +% cut_in && first > width -% cut_in {
+        if first >= 0 {
+            first = width
+        } else {
+            first = 0 -% width
+        }
+    }
+    var distance: i32 = first
+    if (op & 4) != 0 {
+        distance = m.s.round(first)
+    }
+    distance = m.at_least(op, distance, first)
+    let a: Vector = try m.now(m.s.zp1, point)
+    let here: i32 = m.s.project(a, try m.now(m.s.zp0, m.s.rp0))
+    try m->move_point(m.s.zp1, point, distance -% here)
+    m->follow(op, point)
+}
+
+// MIRP: a point goes to a distance the font states, if it isn't far from the one it had.
+fn (m: mut Machine)->move_by_value(op: u32) !Halt {
+    // One more, for -1 stands for no distance.
+    let value: i64 = i64(m->pop()) + 1
+    let point: usize = m->pop_index()
+    if !m.has(m.s.zp1, point) || !m.has(m.s.zp0, m.s.rp0) || value < 0 || value > i64(m.cvt.len()) {
+        m->follow(op, point)
+        return
+    }
+    var stated: i32 = 0
+    if value > 0 {
+        stated = m.cvt[usize(value - 1)]
+    }
+    let width: i32 = m.kept.single_width
+    if math::abs(i64(stated) - i64(width)) < i64(m.kept.single_cut_in) {
+        if stated >= 0 {
+            stated = width
+        } else {
+            stated = 0 -% width
+        }
+    }
+    let from: Vector = try m.before(m.s.zp0, m.s.rp0)
+    if m.s.zp1 == TWILIGHT {
+        let place = Vector{
+            x: from.x +% mul14(stated, m.s.freedom.x),
+            y: from.y +% mul14(stated, m.s.freedom.y),
+        }
+        try m.zones[TWILIGHT]->put_before(point, place)
+        try m.zones[TWILIGHT]->put(point, place)
+    }
+    let first: i32 = m.s.dual_project(try m.before(m.s.zp1, point), from)
+    let a: Vector = try m.now(m.s.zp1, point)
+    let here: i32 = m.s.project(a, try m.now(m.s.zp0, m.s.rp0))
+    if m.kept.auto_flip && (first < 0) != (stated < 0) {
+        stated = 0 -% stated
+    }
+    var distance: i32 = stated
+    if (op & 4) != 0 {
+        if m.s.zp0 == m.s.zp1 && math::abs(i64(stated) - i64(first)) > i64(m.kept.cut_in) {
+            distance = first
+        }
+        distance = m.s.round(distance)
+    }
+    distance = m.at_least(op, distance, first)
+    try m->move_point(m.s.zp1, point, distance -% here)
+    m->follow(op, point)
+}
+
+// IP: points keep their share of the way between two others.
+fn (m: mut Machine)->keep_between() !Halt {
+    let count: usize = m->take_loops()
+    let zp0: usize = m.s.zp0
+    let zp1: usize = m.s.zp1
+    let zp2: usize = m.s.zp2
+    if !m.has(zp0, m.s.rp1) || !m.has(zp1, m.s.rp2) {
+        return
+    }
+    let twilight: bool = m.touches_twilight()
+    let old_base: Vector = try m.unfitted(twilight, zp0, m.s.rp1)
+    let base: Vector = try m.now(zp0, m.s.rp1)
+    let old_range: i32 = m.s.dual_project(try m.unfitted(twilight, zp1, m.s.rp2), old_base)
+    let range: i32 = m.s.project(try m.now(zp1, m.s.rp2), base)
+    for _ in 0..<count {
+        let point: usize = m->pop_index()
+        if !m.has(zp2, point) {
+            continue
+        }
+        var distance: i32 = m.s.dual_project(try m.unfitted(twilight, zp2, point), old_base)
+        let here: i32 = m.s.project(try m.now(zp2, point), base)
+        if distance != 0 && old_range != 0 {
+            distance = mul_div(distance, range, old_range)
+        }
+        try m->move_point(zp2, point, distance -% here)
+    }
+}
+
+fn (m: Machine).unfitted(twilight: bool, zone: usize, point: usize) Vector!Halt {
+    if twilight {
+        return try m.before(zone, point)
+    }
+    return m.zones[zone].raw(point)
+}

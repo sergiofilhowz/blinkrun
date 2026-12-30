@@ -1,0 +1,745 @@
+// Whole numbers of any size, with the operations of ECMAScript's BigInt.
+//
+//     let a = bigint::BigInt.parse(units) ?? bigint::BigInt.zero()   // BigInt(text), null for a SyntaxError
+//     a.times(a).to_text(10)
+//     a.power(bigint::BigInt.of(3))                                 // null when it would pass MOST_BITS
+//
+// Division by zero is the caller's to refuse (`is_zero`): V8 throws `RangeError: Division by zero`.
+
+import std
+import std::math
+import text::number
+
+// V8's limit: past it, it throws `RangeError: Maximum BigInt size exceeded`.
+pub const MOST_BITS: usize = 1 << 30
+
+// Sign and magnitude: 32-bit limbs, the lowest first, none of them zero at the top; zero has none
+// and no sign.
+pub struct BigInt implements std::Equality {
+    negative: bool,
+    limbs: List<u32>,
+}
+
+pub struct Quotient {
+    pub quotient: BigInt,
+    pub remainder: BigInt,
+}
+
+pub fn BigInt.zero() BigInt {
+    return BigInt{ negative: false, limbs: List<u32>.new() }
+}
+
+pub fn BigInt.of(x: i64) BigInt {
+    if x < 0 {
+        return BigInt.of_parts(true, ~u64.wrap(x) +% 1)
+    }
+    return BigInt.of_parts(false, u64(x))
+}
+
+pub fn BigInt.of_unsigned(x: u64) BigInt {
+    return BigInt.of_parts(false, x)
+}
+
+// The number with this magnitude, lowest limb first.
+pub fn BigInt.from_limbs(limbs: []u64, negative: bool) BigInt {
+    var halves = List<u32>.new()
+    halves->reserve(limbs.len() * 2)
+    for limb in limbs {
+        halves->push(u32.wrap(limb))
+        halves->push(u32.wrap(limb >> 32))
+    }
+    return BigInt.made(negative, own halves)
+}
+
+// The magnitude, lowest limb first, empty for 0.
+pub fn (a: BigInt).to_limbs() List<u64> {
+    var out = List<u64>.new()
+    out->reserve(a.limbs.len() / 2 + 1)
+    for i in 0..<((a.limbs.len() + 1) / 2) {
+        var limb = u64(a.limbs[i * 2])
+        if i * 2 + 1 < a.limbs.len() {
+            limb |= u64(a.limbs[i * 2 + 1]) << 32
+        }
+        out->push(limb)
+    }
+    return out
+}
+
+fn BigInt.of_parts(negative: bool, size: u64) BigInt {
+    return BigInt.made(negative, List<u32>.from([u32.wrap(size), u32.wrap(size >> 32)]))
+}
+
+// Drops the zeros at the top.
+fn BigInt.made(negative: bool, limbs: own List<u32>) BigInt {
+    trim(mut limbs)
+    let below_zero: bool = negative && limbs.len() > 0
+    return BigInt{ negative: below_zero, limbs: own limbs }
+}
+
+fn trim(limbs: mut List<u32>) {
+    for limbs.len() > 0 && limbs[limbs.len() - 1] == 0 {
+        limbs->pop()
+    }
+}
+
+pub fn (a: BigInt).is_zero() bool {
+    return a.limbs.len() == 0
+}
+
+pub fn (a: BigInt).is_negative() bool {
+    return a.negative
+}
+
+// The bits of the magnitude: 0 for zero, 8 for 255 and -255.
+pub fn (a: BigInt).bit_length() usize {
+    if a.limbs.len() == 0 {
+        return 0
+    }
+    return (a.limbs.len() - 1) * 32 + usize(number::bit_length(a.limbs[a.limbs.len() - 1]))
+}
+
+// The value modulo 2^64, as `BigInt64Array` stores it.
+pub fn (a: BigInt).low_bits() u64 {
+    var out: u64 = 0
+    if a.limbs.len() > 0 {
+        out = u64(a.limbs[0])
+    }
+    if a.limbs.len() > 1 {
+        out |= u64(a.limbs[1]) << 32
+    }
+    if a.negative {
+        return ~out +% 1
+    }
+    return out
+}
+
+// ---- floats --------------------------------------------------------------------
+
+// Null when `x` is not a whole number: V8 throws a RangeError.
+pub fn BigInt.from_f64(x: f64) ?BigInt {
+    if !math::is_finite(x) || math::trunc(x) != x {
+        return null
+    }
+    let bits: u64 = f64.to_bits(math::abs(x))
+    let exponent: i32 = i32(bits >> 52) - 1075
+    if x == 0.0 {
+        return BigInt.zero()
+    }
+    let fraction: u64 = (bits & 0xFFFFFFFFFFFFF) | (1 << 52)
+    if exponent <= 0 {
+        return BigInt.of_parts(x < 0.0, fraction >> u64(-exponent))
+    }
+    let whole: BigInt = BigInt.of_parts(x < 0.0, fraction)
+    return BigInt.made(x < 0.0, shifted_up(whole.limbs, usize(exponent)))
+}
+
+// The nearest float, ties to even; an infinity past the largest.
+pub fn (a: BigInt).to_f64() f64 {
+    let length: usize = a.bit_length()
+    if length > 1024 {
+        if a.negative {
+            return -f64.INF
+        }
+        return f64.INF
+    }
+    // The top 64 bits, the last of them standing for all below: the conversion then rounds once.
+    let out: f64
+    if length <= 64 {
+        out = f64(magnitude_u64(a.limbs))
+    } else {
+        let drop: usize = length - 64
+        var top: u64 = magnitude_u64(shifted_down(a.limbs, drop))
+        if has_bits_below(a.limbs, drop) {
+            top |= 1
+        }
+        // In two steps: the first power alone may be too large.
+        out = f64(top) * math::exp2(f64(drop) - 1.0) * 2.0
+    }
+    if a.negative {
+        return -out
+    }
+    return out
+}
+
+fn magnitude_u64(limbs: []u32) u64 {
+    var out: u64 = 0
+    for i, limb in limbs {
+        if i < 2 {
+            out |= u64(limb) << (u64(i) * 32)
+        }
+    }
+    return out
+}
+
+fn has_bits_below(limbs: []u32, bits: usize) bool {
+    let whole: usize = bits / 32
+    for i in 0..<whole {
+        if limbs[i] != 0 {
+            return true
+        }
+    }
+    return bits % 32 != 0 && (limbs[whole] << (32 - u32(bits % 32))) != 0
+}
+
+// ---- comparing -----------------------------------------------------------------
+
+// -1, 0 or 1.
+fn compare_limbs(a: []u32, b: []u32) i32 {
+    if a.len() != b.len() {
+        if a.len() < b.len() {
+            return -1
+        }
+        return 1
+    }
+    for i in (0..<a.len()).reversed() {
+        if a[i] != b[i] {
+            if a[i] < b[i] {
+                return -1
+            }
+            return 1
+        }
+    }
+    return 0
+}
+
+// -1 when `a` is less than `b`, 0 when they are equal, 1 when it is more.
+pub fn (a: BigInt).compare(b: BigInt) i32 {
+    if a.negative != b.negative {
+        if a.negative {
+            return -1
+        }
+        return 1
+    }
+    let sizes: i32 = compare_limbs(a.limbs, b.limbs)
+    if a.negative {
+        return -sizes
+    }
+    return sizes
+}
+
+// The same against a float, exactly; null for NaN.
+pub fn (a: BigInt).compare_f64(x: f64) ?i32 {
+    if math::is_nan(x) {
+        return null
+    }
+    if math::is_inf(x) {
+        if x > 0.0 {
+            return -1
+        }
+        return 1
+    }
+    let whole: f64 = math::floor(x)
+    let order: i32 = a.compare(BigInt.from_f64(whole) ?? BigInt.zero())
+    if order == 0 && whole < x {
+        return -1
+    }
+    return order
+}
+
+// ---- sums and products ---------------------------------------------------------
+
+fn sum(a: []u32, b: []u32) List<u32> {
+    if a.len() < b.len() {
+        return sum(b, a)
+    }
+    var out = List<u32>.new()
+    out->reserve(a.len() + 1)
+    var carry: u64 = 0
+    for i, limb in a {
+        carry += u64(limb)
+        if i < b.len() {
+            carry += u64(b[i])
+        }
+        out->push(u32.wrap(carry))
+        carry >>= 32
+    }
+    if carry > 0 {
+        out->push(u32(carry))
+    }
+    return out
+}
+
+// `a - b`, where `a` is not less than `b`.
+fn difference(a: []u32, b: []u32) List<u32> {
+    var out = List<u32>.new()
+    out->reserve(a.len())
+    var borrow: i64 = 0
+    for i, limb in a {
+        borrow += i64(limb)
+        if i < b.len() {
+            borrow -= i64(b[i])
+        }
+        out->push(u32.wrap(borrow))
+        borrow >>= 32
+    }
+    trim(mut out)
+    return out
+}
+
+fn (a: BigInt).signed_sum(b: BigInt, b_negative: bool) BigInt {
+    if a.negative == b_negative {
+        return BigInt.made(a.negative, sum(a.limbs, b.limbs))
+    }
+    if compare_limbs(a.limbs, b.limbs) >= 0 {
+        return BigInt.made(a.negative, difference(a.limbs, b.limbs))
+    }
+    return BigInt.made(b_negative, difference(b.limbs, a.limbs))
+}
+
+pub fn (a: BigInt).plus(b: BigInt) BigInt {
+    return a.signed_sum(b, b.negative)
+}
+
+pub fn (a: BigInt).minus(b: BigInt) BigInt {
+    return a.signed_sum(b, !b.negative)
+}
+
+pub fn (a: BigInt).negated() BigInt {
+    return BigInt.made(!a.negative, a.limbs.clone())
+}
+
+fn product(a: []u32, b: []u32) List<u32> {
+    var out = List<u32>.filled(a.len() + b.len(), 0)
+    for i, x in a {
+        if x == 0 {
+            continue
+        }
+        var carry: u64 = 0
+        let row: mut []u32 = mut out[i..]
+        for j, y in b {
+            carry += u64(x) * u64(y) + u64(row[j])
+            row[j] = u32.wrap(carry)
+            carry >>= 32
+        }
+        row[b.len()] = u32(carry)
+    }
+    return out
+}
+
+pub fn (a: BigInt).times(b: BigInt) BigInt {
+    return BigInt.made(a.negative != b.negative, product(a.limbs, b.limbs))
+}
+
+// `a ** b`, for a `b` that is not negative (V8 throws `RangeError: Exponent must be non-negative`).
+// Null past the limit.
+pub fn (a: BigInt).power(b: BigInt) ?BigInt {
+    if b.is_zero() {
+        return BigInt.of(1)
+    }
+    if a.is_zero() || (a.limbs.len() == 1 && a.limbs[0] == 1) {
+        if a.negative && (b.limbs[0] & 1) == 0 {
+            return a.negated()
+        }
+        return a.clone()
+    }
+    let too_big: bool = (
+        b.limbs.len() > 1
+        || usize(b.limbs[0]) > MOST_BITS
+        || (a.bit_length() - 1) * usize(b.limbs[0]) > MOST_BITS
+    )
+    if too_big {
+        return null
+    }
+    var exponent: u32 = b.limbs[0]
+    if a.limbs.len() == 1 && a.limbs[0] == 2 {
+        return BigInt.made(a.negative && (exponent & 1) == 1, shifted_up([1], usize(exponent)))
+    }
+    var out = BigInt.of(1)
+    var square: BigInt = a.clone()
+    for {
+        if (exponent & 1) == 1 {
+            out = out.times(square)
+        }
+        exponent >>= 1
+        if exponent == 0 {
+            break
+        }
+        square = square.times(square)
+    }
+    if out.bit_length() > MOST_BITS {
+        return null
+    }
+    return out
+}
+
+// ---- division ------------------------------------------------------------------
+
+// Divides in place by one limb and gives what remains.
+fn divide_small(limbs: mut List<u32>, by: u32) u32 {
+    var rest: u64 = 0
+    for i in (0..<limbs.len()).reversed() {
+        rest = (rest << 32) | u64(limbs[i])
+        limbs[i] = u32(rest / u64(by))
+        rest %= u64(by)
+    }
+    trim(mut limbs)
+    return u32(rest)
+}
+
+struct Division {
+    quotient: List<u32>,
+    remainder: List<u32>,
+}
+
+// Knuth's algorithm D.
+fn divide(a: []u32, b: []u32) Division {
+    if compare_limbs(a, b) < 0 {
+        return Division{ quotient: List<u32>.new(), remainder: List<u32>.from(a.clone()) }
+    }
+    if b.len() == 1 {
+        var quotient = List<u32>.from(a.clone())
+        var remainder = List<u32>.from([divide_small(mut quotient, b[0])])
+        trim(mut remainder)
+        return Division{ quotient: own quotient, remainder: own remainder }
+    }
+    let n: usize = b.len()
+    // With its top bit set, a guess from two limbs is at most two too large.
+    let shift: usize = usize(32 - number::bit_length(b[n - 1]))
+    let divisor: List<u32> = shifted_up(b, shift)
+    var rest: List<u32> = shifted_up(a, shift)
+    for rest.len() <= a.len() {
+        rest->push(0)
+    }
+    let m: usize = a.len() - n
+    var quotient = List<u32>.filled(m + 1, 0)
+    let top: u64 = u64(divisor[n - 1])
+    let second: u64 = u64(divisor[n - 2])
+    for j in (0..=m).reversed() {
+        let two: u64 = (u64(rest[j + n]) << 32) | u64(rest[j + n - 1])
+        var guess: u64 = two / top
+        var over: u64 = two % top
+        for guess > 0xFFFFFFFF || guess * second > ((over << 32) | u64(rest[j + n - 2])) {
+            guess -= 1
+            over += top
+            if over > 0xFFFFFFFF {
+                break
+            }
+        }
+        var borrow: i64 = 0
+        var carry: u64 = 0
+        for i in 0..<n {
+            carry += guess * u64(divisor[i])
+            borrow += i64(rest[i + j]) - i64(carry & 0xFFFFFFFF)
+            rest[i + j] = u32.wrap(borrow)
+            borrow >>= 32
+            carry >>= 32
+        }
+        borrow += i64(rest[j + n]) - i64(carry)
+        rest[j + n] = u32.wrap(borrow)
+        if borrow < 0 {
+            guess -= 1
+            var back: u64 = 0
+            for i in 0..<n {
+                back += u64(rest[i + j]) + u64(divisor[i])
+                rest[i + j] = u32.wrap(back)
+                back >>= 32
+            }
+            rest[j + n] = u32.wrap(u64(rest[j + n]) + back)
+        }
+        quotient[j] = u32(guess)
+    }
+    trim(mut quotient)
+    trim(mut rest)
+    return Division{ quotient: own quotient, remainder: shifted_down(rest, shift) }
+}
+
+// Quotient towards zero and remainder with the sign of `a`; `b` is not zero.
+pub fn (a: BigInt).divided(b: BigInt) Quotient {
+    let parts: Division = divide(a.limbs, b.limbs)
+    return Quotient{
+        quotient: BigInt.made(a.negative != b.negative, parts.quotient.clone()),
+        remainder: BigInt.made(a.negative, parts.remainder.clone()),
+    }
+}
+
+// ---- shifts --------------------------------------------------------------------
+
+fn shifted_up(limbs: []u32, bits: usize) List<u32> {
+    var out = List<u32>.filled(bits / 32, 0)
+    let shift: u64 = u64(bits % 32)
+    var carry: u64 = 0
+    for limb in limbs {
+        carry |= u64(limb) << shift
+        out->push(u32.wrap(carry))
+        carry >>= 32
+    }
+    out->push(u32(carry))
+    trim(mut out)
+    return out
+}
+
+fn shifted_down(limbs: []u32, bits: usize) List<u32> {
+    var out = List<u32>.new()
+    let shift: u64 = u64(bits % 32)
+    for i in (bits / 32)..<math::max(limbs.len(), bits / 32) {
+        var pair: u64 = u64(limbs[i])
+        if i + 1 < limbs.len() {
+            pair |= u64(limbs[i + 1]) << 32
+        }
+        out->push(u32.wrap(pair >> shift))
+    }
+    trim(mut out)
+    return out
+}
+
+// `a << b`, and `a >> -b`; null past the limit.
+pub fn (a: BigInt).shifted_left(b: BigInt) ?BigInt {
+    if b.negative {
+        return a.shifted_right(b.negated())
+    }
+    if a.is_zero() || b.is_zero() {
+        return a.clone()
+    }
+    if b.limbs.len() > 1 || usize(b.limbs[0]) + a.bit_length() > MOST_BITS {
+        return null
+    }
+    return BigInt.made(a.negative, shifted_up(a.limbs, usize(b.limbs[0])))
+}
+
+// `a >> b`, rounding down; null past the limit, for a negative `b`.
+pub fn (a: BigInt).shifted_right(b: BigInt) ?BigInt {
+    if b.negative {
+        return a.shifted_left(b.negated())
+    }
+    if b.limbs.len() > 1 || (b.limbs.len() == 1 && usize(b.limbs[0]) >= a.bit_length()) {
+        if a.negative {
+            return BigInt.of(-1)
+        }
+        return BigInt.zero()
+    }
+    if b.is_zero() {
+        return a.clone()
+    }
+    let bits: usize = usize(b.limbs[0])
+    let down = BigInt.made(a.negative, shifted_down(a.limbs, bits))
+    if a.negative && has_bits_below(a.limbs, bits) {
+        return down.minus(BigInt.of(1))
+    }
+    return down
+}
+
+// ---- bits ----------------------------------------------------------------------
+
+// The lowest `count` limbs in two's complement.
+fn (a: BigInt).complement(count: usize) List<u32> {
+    var out = List<u32>.new()
+    out->reserve(count)
+    var carry: u64 = 1
+    for i in 0..<count {
+        var limb: u32 = 0
+        if i < a.limbs.len() {
+            limb = a.limbs[i]
+        }
+        if a.negative {
+            carry += u64(~limb)
+            limb = u32.wrap(carry)
+            carry >>= 32
+        }
+        out->push(limb)
+    }
+    return out
+}
+
+fn BigInt.from_complement(limbs: own List<u32>, negative: bool) BigInt {
+    if !negative {
+        return BigInt.made(false, own limbs)
+    }
+    let count: usize = limbs.len()
+    let raw = BigInt{ negative: true, limbs: own limbs }
+    return BigInt.made(true, raw.complement(count))
+}
+
+fn (a: BigInt).combined(b: BigInt, op: fn(u32, u32) u32) BigInt {
+    let count: usize = math::max(a.limbs.len(), b.limbs.len()) + 1
+    var out: List<u32> = a.complement(count)
+    let other: List<u32> = b.complement(count)
+    for i in 0..<count {
+        out[i] = op(out[i], other[i])
+    }
+    let negative: bool = out[count - 1] >= 0x80000000
+    return BigInt.from_complement(own out, negative)
+}
+
+pub fn (a: BigInt).bit_and(b: BigInt) BigInt {
+    return a.combined(b, fn(x: u32, y: u32) u32 {
+        return x & y
+    })
+}
+
+pub fn (a: BigInt).bit_or(b: BigInt) BigInt {
+    return a.combined(b, fn(x: u32, y: u32) u32 {
+        return x | y
+    })
+}
+
+pub fn (a: BigInt).bit_xor(b: BigInt) BigInt {
+    return a.combined(b, fn(x: u32, y: u32) u32 {
+        return x ^ y
+    })
+}
+
+pub fn (a: BigInt).bit_not() BigInt {
+    return a.negated().minus(BigInt.of(1))
+}
+
+// `BigInt.asUintN(bits, a)`; null when a negative number would need more than the limit.
+pub fn (a: BigInt).as_unsigned(bits: usize) ?BigInt {
+    if !a.negative && a.bit_length() <= bits {
+        return a.clone()
+    }
+    if bits > MOST_BITS {
+        return null
+    }
+    var out: List<u32> = a.complement((bits + 31) / 32)
+    cut(mut out, bits)
+    return BigInt.made(false, own out)
+}
+
+// `BigInt.asIntN(bits, a)`.
+pub fn (a: BigInt).as_signed(bits: usize) BigInt {
+    if a.bit_length() < bits {
+        return a.clone()
+    }
+    if bits == 0 {
+        return BigInt.zero()
+    }
+    var out: List<u32> = a.complement((bits + 31) / 32)
+    cut(mut out, bits)
+    let top: usize = bits - 1
+    if ((out[top / 32] >> u32(top % 32)) & 1) == 0 {
+        return BigInt.made(false, own out)
+    }
+    // The value less 2^bits.
+    return BigInt.made(true, difference(shifted_up([1], bits), trimmed(own out)))
+}
+
+fn trimmed(limbs: own List<u32>) List<u32> {
+    trim(mut limbs)
+    return limbs
+}
+
+// Leaves the lowest bits.
+fn cut(limbs: mut List<u32>, bits: usize) {
+    if bits % 32 != 0 {
+        let last: usize = bits / 32
+        limbs[last] = limbs[last] & ((u32(1) << u32(bits % 32)) - 1)
+    }
+}
+
+// ---- text ----------------------------------------------------------------------
+
+const DIGITS: String = "0123456789abcdefghijklmnopqrstuvwxyz"
+
+pub fn (a: BigInt).to_text(radix: u32) String {
+    if a.is_zero() {
+        return "0"
+    }
+    var digits = List<u8>.new()
+    if (radix & (radix - 1)) == 0 {
+        let width: usize = usize(number::bit_length(radix)) - 1
+        let bits: usize = a.bit_length()
+        var at: usize = 0
+        for at < bits {
+            var digit: u32 = 0
+            for i in 0..<width {
+                let place: usize = at + i
+                if place < bits {
+                    digit |= ((a.limbs[place / 32] >> u32(place % 32)) & 1) << u32(i)
+                }
+            }
+            digits->push(DIGITS[usize(digit)])
+            at += width
+        }
+    } else {
+        // As many digits at a time as one limb holds.
+        var chunk: u32 = radix
+        var count: usize = 1
+        for u64(chunk) * u64(radix) <= 0xFFFFFFFF {
+            chunk *= radix
+            count += 1
+        }
+        var rest: List<u32> = a.limbs.clone()
+        for rest.len() > 0 {
+            var part: u32 = divide_small(mut rest, chunk)
+            for _ in 0..<count {
+                if rest.len() == 0 && part == 0 {
+                    break
+                }
+                digits->push(DIGITS[usize(part % radix)])
+                part /= radix
+            }
+        }
+    }
+    var out = ""
+    if a.negative {
+        out->push('-')
+    }
+    for digit in digits.reversed() {
+        out->push(digit)
+    }
+    return out
+}
+
+// `BigInt(text)`: whitespace around, a sign only for decimals, `0x`, `0o`, `0b`; nothing at all is
+// zero. Null for anything else: V8 throws `SyntaxError: Cannot convert 1.5 to a BigInt`.
+pub fn BigInt.parse<T: std::Integer>(s: []T) ?BigInt {
+    var at: usize = 0
+    var end: usize = s.len()
+    for at < end && number::is_space(u32.wrap(s[at])) {
+        at += 1
+    }
+    for end > at && number::is_space(u32.wrap(s[end - 1])) {
+        end -= 1
+    }
+    if at == end {
+        return BigInt.zero()
+    }
+    let first: u32 = u32.wrap(s[at])
+    if first == 0x2B || first == 0x2D {
+        let size: ?BigInt = BigInt.parse_digits(s[(at + 1)..<end], 10)
+        if size != null && first == 0x2D {
+            return size.negated()
+        }
+        return size
+    }
+    if first == 0x30 && end - at > 2 {
+        let radix: u32 = number::prefix_radix(u32.wrap(s[at + 1]))
+        if radix != 0 {
+            return BigInt.parse_digits(s[(at + 2)..<end], radix)
+        }
+    }
+    return BigInt.parse_digits(s[at..<end], 10)
+}
+
+// Digits alone, as in a literal of source text; null when there is none or something else among
+// them.
+pub fn BigInt.parse_digits<T: std::Integer>(s: []T, radix: u32) ?BigInt {
+    if s.len() == 0 {
+        return null
+    }
+    var limbs = List<u32>.new()
+    var part: u32 = 0
+    var scale: u32 = 1
+    for i, unit in s {
+        let digit: u32 = number::digit_value(u32.wrap(unit))
+        if digit >= radix {
+            return null
+        }
+        part = part * radix + digit
+        scale *= radix
+        if i + 1 == s.len() || u64(scale) * u64(radix) > 0xFFFFFFFF {
+            var carry: u64 = u64(part)
+            for limb in mut limbs {
+                carry += u64(limb) * u64(scale)
+                limb.* = u32.wrap(carry)
+                carry >>= 32
+            }
+            if carry > 0 {
+                limbs->push(u32(carry))
+            }
+            part = 0
+            scale = 1
+        }
+    }
+    return BigInt.made(false, own limbs)
+}

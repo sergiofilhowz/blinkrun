@@ -1,0 +1,978 @@
+// Decompression of Zstandard (RFC 8878) from pieces of any size, without dictionaries.
+
+import std
+
+pub enum ZstdError implements std::Error, std::Equality {
+    Corrupt,
+    // The frame wants a larger window than HTTP allows (RFC 9659), or a dictionary.
+    Unsupported,
+}
+
+const MAGIC: u32 = 0xFD2F_B528
+const LARGEST_WINDOW: u64 = 8 * 1024 * 1024
+const LARGEST_BLOCK: usize = 128 * 1024
+
+const LITERAL_BASE: [36]u32 = [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    18,
+    20,
+    22,
+    24,
+    28,
+    32,
+    40,
+    48,
+    64,
+    128,
+    256,
+    512,
+    1024,
+    2048,
+    4096,
+    8192,
+    16384,
+    32768,
+    65536,
+]
+const LITERAL_BITS: String = "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x01\x01\x01\x02\x02\x03\x03\x04\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f\x10"
+const MATCH_BASE: [21]u32 = [
+    35,
+    37,
+    39,
+    41,
+    43,
+    47,
+    51,
+    59,
+    67,
+    83,
+    99,
+    131,
+    259,
+    515,
+    1027,
+    2051,
+    4099,
+    8195,
+    16387,
+    32771,
+    65539,
+]
+const MATCH_BITS: String = "\x01\x01\x01\x01\x02\x02\x03\x03\x04\x04\x05\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f\x10"
+
+// The predefined distributions, each count plus one so that -1 fits a byte.
+const LITERAL_DEFAULT: String = "\x05\x04\x03\x03\x03\x03\x03\x03\x03\x03\x03\x03\x03\x02\x02\x02\x03\x03\x03\x03\x03\x03\x03\x03\x03\x04\x03\x02\x02\x02\x02\x02\x00\x00\x00\x00"
+const MATCH_DEFAULT: String = "\x02\x05\x04\x03\x03\x03\x03\x03\x03\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x00\x00\x00\x00\x00\x00\x00"
+const OFFSET_DEFAULT: String = "\x02\x02\x02\x02\x02\x02\x03\x03\x03\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x00\x00\x00\x00\x00"
+
+struct Cell {
+    symbol: u8,
+    bits: u8,
+    base: u16,
+}
+
+// Without cells: no table has come yet.
+struct FseTable {
+    log: u32,
+    cells: List<Cell>,
+}
+
+fn FseTable.empty() FseTable {
+    return FseTable{ log: 0, cells: List<Cell>.new() }
+}
+
+enum Stage implements std::Equality {
+    Frame,
+    Skipping,
+    Block,
+    Checksum,
+}
+
+pub struct ZstdDecoder {
+    stage: Stage,
+    input: List<u8>,
+    at: usize,
+    to_skip: usize,
+    window_size: usize,
+    has_checksum: bool,
+    // A frame has ended and none has begun.
+    between_frames: bool,
+    seen_frame: bool,
+    // The last output, for matches that reach behind this piece's.
+    window: List<u8>,
+    // Symbol and length of a Huffman code, by its first `huffman_log` bits.
+    huffman: List<u16>,
+    huffman_log: u32,
+    literal_table: FseTable,
+    offset_table: FseTable,
+    match_table: FseTable,
+    offsets: [3]usize,
+    literals: List<u8>,
+}
+
+pub fn ZstdDecoder.new() ZstdDecoder {
+    return ZstdDecoder{
+        stage: Stage.Frame,
+        input: List<u8>.new(),
+        at: 0,
+        to_skip: 0,
+        window_size: 0,
+        has_checksum: false,
+        between_frames: true,
+        seen_frame: false,
+        window: List<u8>.new(),
+        huffman: List<u16>.new(),
+        huffman_log: 0,
+        literal_table: FseTable.empty(),
+        offset_table: FseTable.empty(),
+        match_table: FseTable.empty(),
+        offsets: [1, 4, 8],
+        literals: List<u8>.new(),
+    }
+}
+
+// Whether the input so far ends where a frame does.
+pub fn (z: ZstdDecoder).is_done() bool {
+    return z.seen_frame && z.between_frames && z.at == z.input.len()
+}
+
+// Appends to `out` what `piece` adds to the input so far.
+pub fn (z: mut ZstdDecoder)->push(piece: []u8, out: mut List<u8>) !ZstdError {
+    if z.at > 0 {
+        z.input->drop_first(z.at)
+        z.at = 0
+    }
+    z.input->append(piece)
+    let before: usize = out.len()
+    for {
+        if !try z->step(mut out, before) {
+            break
+        }
+    }
+    let produced: usize = out.len() - before
+    if produced >= z.window_size {
+        z.window->clear()
+        z.window->append(out[(out.len() - z.window_size)..])
+    } else {
+        let whole: usize = z.window.len() + produced
+        if whole > z.window_size {
+            z.window->drop_first(whole - z.window_size)
+        }
+        z.window->append(out[before..])
+    }
+}
+
+fn little_endian(bytes: []u8) u64 {
+    var value: u64 = 0
+    for b in bytes.reversed() {
+        value = (value << 8) | u64(b)
+    }
+    return value
+}
+
+fn (z: mut ZstdDecoder)->step(out: mut List<u8>, base: usize) bool!ZstdError {
+    let left: usize = z.input.len() - z.at
+    match z.stage {
+        Stage.Frame => return try z->frame_header()
+        Stage.Skipping => {
+            if left < z.to_skip {
+                z.to_skip -= left
+                z.at += left
+                return false
+            }
+            z.at += z.to_skip
+            z.stage = Stage.Frame
+            z.between_frames = true
+            return true
+        }
+        Stage.Checksum => {
+            if left < 4 {
+                return false
+            }
+            z.at += 4
+            z.stage = Stage.Frame
+            z.between_frames = true
+            return true
+        }
+        Stage.Block => {}
+    }
+    if left < 3 {
+        return false
+    }
+    let head: u32 = u32(little_endian(z.input[z.at..<(z.at + 3)]))
+    let size: usize = usize(head >> 3)
+    let kind: u32 = (head >> 1) & 3
+    let stored: usize
+    if kind == 1 {
+        stored = 1
+    } else {
+        stored = size
+    }
+    if size > LARGEST_BLOCK || kind == 3 {
+        return ZstdError.Corrupt
+    }
+    if left < 3 + stored {
+        return false
+    }
+    let from: usize = z.at + 3
+    match kind {
+        0 => out->append(z.input[from..<(from + size)])
+        1 => out->append(List<u8>.filled(size, z.input[from]))
+        _ => {
+            let block: List<u8> = z.input[from..<(from + size)].clone()
+            try z->compressed_block(block, mut out, base)
+        }
+    }
+    z.at = from + stored
+    if (head & 1) == 1 {
+        if z.has_checksum {
+            z.stage = Stage.Checksum
+        } else {
+            z.stage = Stage.Frame
+            z.between_frames = true
+        }
+    }
+    return true
+}
+
+fn (z: mut ZstdDecoder)->frame_header() bool!ZstdError {
+    let left: []u8 = z.input[z.at..]
+    if left.len() < 5 {
+        return false
+    }
+    let magic: u32 = u32(little_endian(left[..<4]))
+    if (magic & 0xFFFF_FFF0) == 0x184D_2A50 {
+        if left.len() < 8 {
+            return false
+        }
+        z.to_skip = usize(little_endian(left[4..<8]))
+        z.at += 8
+        z.stage = Stage.Skipping
+        z.between_frames = false
+        return true
+    }
+    if magic != MAGIC {
+        return ZstdError.Corrupt
+    }
+    let descriptor: u8 = left[4]
+    let single: bool = (descriptor & 0x20) != 0
+    let dictionary_bytes: usize = usize([_]u8([0, 1, 2, 4])[usize(descriptor & 3)])
+    var size_bytes: usize = usize([_]u8([0, 2, 4, 8])[usize(descriptor >> 6)])
+    if size_bytes == 0 && single {
+        size_bytes = 1
+    }
+    var i: usize = 5
+    if !single {
+        i += 1
+    }
+    let end: usize = i + dictionary_bytes + size_bytes
+    if left.len() < end {
+        return false
+    }
+    if (descriptor & 8) != 0 {
+        return ZstdError.Corrupt
+    }
+    if little_endian(left[i..<(i + dictionary_bytes)]) != 0 {
+        return ZstdError.Unsupported
+    }
+    var window: u64 = little_endian(left[(i + dictionary_bytes)..<end])
+    if size_bytes == 2 {
+        window += 256
+    }
+    if !single {
+        let exponent: u64 = u64(left[5] >> 3)
+        let whole: u64 = u64(1) << (10 + exponent)
+        window = whole + (whole / 8) * u64(left[5] & 7)
+    }
+    if window > LARGEST_WINDOW {
+        return ZstdError.Unsupported
+    }
+    z.window_size = usize(window)
+    z.window->clear()
+    z.has_checksum = (descriptor & 4) != 0
+    z.huffman_log = 0
+    z.literal_table = FseTable.empty()
+    z.offset_table = FseTable.empty()
+    z.match_table = FseTable.empty()
+    z.offsets = [1, 4, 8]
+    z.at += end
+    z.stage = Stage.Block
+    z.between_frames = false
+    z.seen_frame = true
+    return true
+}
+
+// Reads `count` bits (at most 56) that end just below bit `at.*` of `bytes`, as the backward
+// streams are read. What lies before the first byte is zero.
+fn take_back(bytes: []u8, at: mut i64, count: u32) u64 {
+    if count == 0 {
+        return 0
+    }
+    at.* -= i64(count)
+    var from: i64 = at
+    let shift: u32
+    let wanted: u32
+    if from < 0 {
+        if from + i64(count) <= 0 {
+            return 0
+        }
+        shift = u32(-from)
+        wanted = count - shift
+        from = 0
+    } else {
+        shift = 0
+        wanted = count
+    }
+    let first: usize = usize(from >> 3)
+    let skip: u64 = u64(from & 7)
+    let word: u64
+    if first + 8 <= bytes.len() {
+        word = u64.from_little_endian(bytes[first..<(first + 8)])
+    } else {
+        word = little_endian(bytes[first..])
+    }
+    return ((word >> skip) & ((u64(1) << u64(wanted)) - 1)) << u64(shift)
+}
+
+// Where a backward stream starts: below the highest set bit of its last byte. Null when that byte
+// is zero.
+fn back_start(bytes: []u8) ?i64 {
+    let last: ?u8 = bytes.get_last()
+    if last == null || last == 0 {
+        return null
+    }
+    var top: i64 = 7
+    for (last >> u8(top)) == 0 {
+        top -= 1
+    }
+    return i64(bytes.len() - 1) * 8 + top
+}
+
+fn log2(value: u32) u32 {
+    var n: u32 = 0
+    for (value >> n) > 1 {
+        n += 1
+    }
+    return n
+}
+
+struct FseHeader {
+    table: FseTable,
+    length: usize,
+}
+
+// Reads a table description from the start of `bytes`.
+fn read_fse(bytes: []u8, highest_log: u32, symbols: usize) FseHeader!ZstdError {
+    var at: usize = 0
+    var counts = List<i32>.new()
+    if bytes.len() == 0 {
+        return ZstdError.Corrupt
+    }
+    let log: u32 = u32(bytes[0] & 15) + 5
+    if log > highest_log {
+        return ZstdError.Corrupt
+    }
+    at = 4
+    var remaining: i32 = (i32(1) << i32(log)) + 1
+    var threshold: i32 = i32(1) << i32(log)
+    var width: u32 = log + 1
+    for remaining > 1 && counts.len() < symbols {
+        let bits: i32 = i32(peek_forward(bytes, at, width))
+        let highest: i32 = 2 * threshold - 1 - remaining
+        var count: i32 = bits & (threshold - 1)
+        if count < highest {
+            at += usize(width) - 1
+        } else {
+            count = bits & (2 * threshold - 1)
+            if count >= threshold {
+                count -= highest
+            }
+            at += usize(width)
+        }
+        count -= 1
+        counts->push(count)
+        if count < 0 {
+            remaining += count
+        } else {
+            remaining -= count
+        }
+        if remaining < 1 || at > bytes.len() * 8 {
+            return ZstdError.Corrupt
+        }
+        if count == 0 {
+            for {
+                let more: u32 = peek_forward(bytes, at, 2)
+                at += 2
+                for _ in 0..<more {
+                    counts->push(0)
+                }
+                if more != 3 {
+                    break
+                }
+                if at > bytes.len() * 8 {
+                    return ZstdError.Corrupt
+                }
+            }
+        }
+        for remaining < threshold {
+            width -= 1
+            threshold >>= 1
+        }
+    }
+    if remaining != 1 || counts.len() > symbols || at > bytes.len() * 8 {
+        return ZstdError.Corrupt
+    }
+    return FseHeader{ table: try build_fse(counts, log), length: (at + 7) / 8 }
+}
+
+fn peek_forward(bytes: []u8, at: usize, count: u32) u32 {
+    var value: u64 = 0
+    let first: usize = at / 8
+    for i in 0..<4 {
+        if first + i < bytes.len() {
+            value |= u64(bytes[first + i]) << (u64(i) * 8)
+        }
+    }
+    return u32((value >> u64(at % 8)) & ((u64(1) << u64(count)) - 1))
+}
+
+fn build_fse(counts: []i32, log: u32) FseTable!ZstdError {
+    let size: usize = usize(u32(1) << log)
+    var cells = List<Cell>.filled(size, Cell{ symbol: 0, bits: 0, base: 0 })
+    var high: usize = size
+    var next = List<u32>.new()
+    for symbol, count in counts {
+        if count == -1 {
+            if high == 0 {
+                return ZstdError.Corrupt
+            }
+            high -= 1
+            cells[high].symbol = u8(symbol)
+            next->push(1)
+        } else {
+            next->push(u32(count))
+        }
+    }
+    let step: usize = (size >> 1) + (size >> 3) + 3
+    var at: usize = 0
+    for symbol, count in counts {
+        for _ in 0..<count {
+            cells[at].symbol = u8(symbol)
+            at = (at + step) & (size - 1)
+            for at >= high {
+                if high == 0 {
+                    return ZstdError.Corrupt
+                }
+                at = (at + step) & (size - 1)
+            }
+        }
+    }
+    if at != 0 {
+        return ZstdError.Corrupt
+    }
+    for cell in mut cells {
+        let symbol: usize = usize(cell.symbol)
+        let state: u32 = next[symbol]
+        next[symbol] += 1
+        if state == 0 {
+            return ZstdError.Corrupt
+        }
+        let bits: u32 = log - log2(state)
+        cell.bits = u8(bits)
+        cell.base = u16((state << bits) - u32(size))
+    }
+    return FseTable{ log: log, cells: own cells }
+}
+
+fn default_table(counts: String, log: u32) FseTable!ZstdError {
+    var signed = List<i32>.new()
+    for b in counts.bytes() {
+        signed->push(i32(b) - 1)
+    }
+    return try build_fse(signed, log)
+}
+
+fn one_symbol(symbol: u8) FseTable {
+    return FseTable{ log: 0, cells: List<Cell>.filled(1, Cell{ symbol: symbol, bits: 0, base: 0 }) }
+}
+
+// Reads the Huffman table at the start of `bytes`; gives its length.
+fn (z: mut ZstdDecoder)->read_huffman(bytes: []u8) usize!ZstdError {
+    if bytes.len() == 0 {
+        return ZstdError.Corrupt
+    }
+    var weights = List<u8>.new()
+    var length: usize = 1 + usize(bytes[0])
+    if bytes[0] >= 128 {
+        let count: usize = usize(bytes[0]) - 127
+        length = 1 + (count + 1) / 2
+        if bytes.len() < length {
+            return ZstdError.Corrupt
+        }
+        for i in 0..<count {
+            let b: u8 = bytes[1 + i / 2]
+            if i % 2 == 0 {
+                weights->push(b >> 4)
+            } else {
+                weights->push(b & 15)
+            }
+        }
+    } else {
+        if bytes.len() < length {
+            return ZstdError.Corrupt
+        }
+        let head: FseHeader = try read_fse(bytes[1..<length], 6, 16)
+        try head.table.unpack_weights(bytes[(1 + head.length)..<length], mut weights)
+    }
+    // The last weight fills the sum up to a power of two.
+    var sum: u32 = 0
+    for w in weights {
+        if w > 12 {
+            return ZstdError.Corrupt
+        }
+        if w > 0 {
+            sum += u32(1) << (u32(w) - 1)
+        }
+    }
+    if sum == 0 || weights.len() > 255 {
+        return ZstdError.Corrupt
+    }
+    let log: u32 = log2(sum) + 1
+    let rest: u32 = (u32(1) << log) - sum
+    if log > 11 || (u32(1) << log2(rest)) != rest {
+        return ZstdError.Corrupt
+    }
+    weights->push(u8(log2(rest) + 1))
+    var table = List<u16>.filled(usize(u32(1) << log), 0)
+    var at: usize = 0
+    for weight in 1..<(log + 2) {
+        for symbol, w in weights {
+            if u32(w) != weight {
+                continue
+            }
+            let run: usize = usize(u32(1) << (weight - 1))
+            if at + run > table.len() {
+                return ZstdError.Corrupt
+            }
+            let entry: u16 = (u16(symbol) << 8) | u16(log + 1 - weight)
+            for i in at..<(at + run) {
+                table[i] = entry
+            }
+            at += run
+        }
+    }
+    z.huffman = own table
+    z.huffman_log = log
+    return length
+}
+
+fn (table: FseTable).unpack_weights(stream: []u8, weights: mut List<u8>) !ZstdError {
+    let start: ?i64 = back_start(stream)
+    if start == null {
+        return ZstdError.Corrupt
+    }
+    var at: i64 = start
+    // Two states take turns.
+    var states: [2]usize = [0, 0]
+    states[0] = usize(take_back(stream, mut at, table.log))
+    states[1] = usize(take_back(stream, mut at, table.log))
+    var turn: usize = 0
+    for weights.len() < 255 {
+        let cell: Cell = table.cells[states[turn]]
+        weights->push(cell.symbol)
+        if at < i64(cell.bits) {
+            // The other state still holds one symbol.
+            weights->push(table.cells[states[1 - turn]].symbol)
+            return
+        }
+        states[turn] = usize(cell.base) + usize(take_back(stream, mut at, u32(cell.bits)))
+        turn = 1 - turn
+    }
+    return ZstdError.Corrupt
+}
+
+fn (z: mut ZstdDecoder)->huffman_stream(stream: []u8, count: usize) !ZstdError {
+    let start: ?i64 = back_start(stream)
+    if start == null {
+        return ZstdError.Corrupt
+    }
+    var at: i64 = start
+    let log: u32 = z.huffman_log
+    var left: usize = count
+    for left > 0 {
+        var peeked: i64 = at
+        // Four codes of at most 11 bits from one load.
+        let word: u64 = take_back(stream, mut peeked, 4 * log)
+        var used: u32 = 0
+        for _ in 0..<4 {
+            let entry: u16 = (
+                z.huffman[usize((word >> u64(3 * log - used)) & ((u64(1) << u64(log)) - 1))]
+            )
+            z.literals->push(u8(entry >> 8))
+            used += u32(entry & 0xFF)
+            left -= 1
+            if left == 0 || used > 3 * log {
+                break
+            }
+        }
+        at -= i64(used)
+        if at < 0 {
+            return ZstdError.Corrupt
+        }
+    }
+    if at != 0 {
+        return ZstdError.Corrupt
+    }
+}
+
+// Fills `z.literals`; gives the length of the section.
+fn (z: mut ZstdDecoder)->read_literals(block: []u8) usize!ZstdError {
+    z.literals->clear()
+    if block.len() == 0 {
+        return ZstdError.Corrupt
+    }
+    let kind: u8 = block[0] & 3
+    let format: u8 = (block[0] >> 2) & 3
+    if kind < 2 {
+        let head: usize
+        var size: usize = usize(block[0] >> 3)
+        if (format & 1) == 1 {
+            head = 2 + usize(format >> 1)
+            if block.len() < head {
+                return ZstdError.Corrupt
+            }
+            size = usize(little_endian(block[..<head]) >> 4)
+        } else {
+            head = 1
+        }
+        let stored: usize
+        if kind == 1 {
+            stored = 1
+        } else {
+            stored = size
+        }
+        if size > LARGEST_BLOCK || block.len() < head + stored {
+            return ZstdError.Corrupt
+        }
+        if kind == 1 {
+            z.literals->append(List<u8>.filled(size, block[head]))
+        } else {
+            z.literals->append(block[head..<(head + size)])
+        }
+        return head + stored
+    }
+    let head: usize
+    let width: u64
+    if format >= 2 {
+        head = 2 + usize(format)
+        width = 6 + 4 * u64(format)
+    } else {
+        head = 3
+        width = 10
+    }
+    if block.len() < head {
+        return ZstdError.Corrupt
+    }
+    let sizes: u64 = little_endian(block[..<head]) >> 4
+    let size: usize = usize(sizes & ((u64(1) << width) - 1))
+    let stored: usize = usize((sizes >> width) & ((u64(1) << width) - 1))
+    let end: usize = head + stored
+    if size > LARGEST_BLOCK || block.len() < end {
+        return ZstdError.Corrupt
+    }
+    var from: usize = head
+    if kind == 2 {
+        from += try z->read_huffman(block[head..<end])
+    }
+    if z.huffman_log == 0 || from > end {
+        return ZstdError.Corrupt
+    }
+    if format == 0 {
+        try z->huffman_stream(block[from..<end], size)
+        return end
+    }
+    if end - from < 6 {
+        return ZstdError.Corrupt
+    }
+    let each: usize = (size + 3) / 4
+    var at: usize = from + 6
+    for i in 0..<4 {
+        var stream_end: usize = end
+        let count: usize
+        if i < 3 {
+            stream_end = (
+                at + usize(u16.from_little_endian(block[(from + 2 * i)..<(from + 2 * i + 2)]))
+            )
+            count = each
+        } else if size >= 3 * each {
+            count = size - 3 * each
+        } else {
+            count = 0
+        }
+        if stream_end > end || stream_end < at {
+            return ZstdError.Corrupt
+        }
+        try z->huffman_stream(block[at..<stream_end], count)
+        at = stream_end
+    }
+    return end
+}
+
+struct TableChange {
+    // Null: the table of the block before stays.
+    table: ?FseTable,
+    length: usize,
+}
+
+fn read_table(
+    mode: u8,
+    bytes: []u8,
+    defaults: String,
+    default_log: u32,
+    highest_log: u32,
+    symbols: usize,
+) TableChange!ZstdError {
+    match mode {
+        0 => return TableChange{ table: try default_table(defaults, default_log), length: 0 }
+        1 => {
+            if bytes.len() == 0 || usize(bytes[0]) >= symbols {
+                return ZstdError.Corrupt
+            }
+            return TableChange{ table: one_symbol(bytes[0]), length: 1 }
+        }
+        2 => {
+            let head: FseHeader = try read_fse(bytes, highest_log, symbols)
+            return TableChange{ table: own head.table, length: head.length }
+        }
+        _ => return TableChange{ table: null, length: 0 }
+    }
+}
+
+fn (z: mut ZstdDecoder)->compressed_block(block: []u8, out: mut List<u8>, base: usize) !ZstdError {
+    var at: usize = try z->read_literals(block)
+    if at >= block.len() {
+        return ZstdError.Corrupt
+    }
+    var count: usize = usize(block[at])
+    at += 1
+    if count == 255 {
+        if at + 2 > block.len() {
+            return ZstdError.Corrupt
+        }
+        count = usize(block[at]) + (usize(block[at + 1]) << 8) + 0x7F00
+        at += 2
+    } else if count >= 128 {
+        if at + 1 > block.len() {
+            return ZstdError.Corrupt
+        }
+        count = ((count - 128) << 8) + usize(block[at])
+        at += 1
+    }
+    if count == 0 {
+        out->append(z.literals[0..])
+        return
+    }
+    if at >= block.len() {
+        return ZstdError.Corrupt
+    }
+    let modes: u8 = block[at]
+    at += 1
+    let literal_change: TableChange = try read_table(
+        modes >> 6,
+        block[at..],
+        LITERAL_DEFAULT,
+        6,
+        9,
+        36,
+    )
+    at += literal_change.length
+    let offset_change: TableChange = try read_table(
+        (modes >> 4) & 3,
+        block[at..],
+        OFFSET_DEFAULT,
+        5,
+        8,
+        32,
+    )
+    at += offset_change.length
+    let match_change: TableChange = try read_table(
+        (modes >> 2) & 3,
+        block[at..],
+        MATCH_DEFAULT,
+        6,
+        9,
+        53,
+    )
+    at += match_change.length
+    if literal_change.table != null {
+        z.literal_table = own literal_change.table
+    }
+    if offset_change.table != null {
+        z.offset_table = own offset_change.table
+    }
+    if match_change.table != null {
+        z.match_table = own match_change.table
+    }
+    try z->run_sequences(block[at..], count, mut out, base)
+}
+
+fn (z: mut ZstdDecoder)->run_sequences(
+    stream: []u8,
+    count: usize,
+    out: mut List<u8>,
+    base: usize,
+) !ZstdError {
+    if (
+        z.literal_table.cells.len() == 0
+        || z.offset_table.cells.len() == 0
+        || z.match_table.cells.len() == 0
+    ) {
+        return ZstdError.Corrupt
+    }
+    let start: ?i64 = back_start(stream)
+    if start == null {
+        return ZstdError.Corrupt
+    }
+    var at: i64 = start
+    var literal_state: usize = usize(take_back(stream, mut at, z.literal_table.log))
+    var offset_state: usize = usize(take_back(stream, mut at, z.offset_table.log))
+    var match_state: usize = usize(take_back(stream, mut at, z.match_table.log))
+    var literals_at: usize = 0
+    let limit: usize = out.len() + LARGEST_BLOCK
+    for i in 0..<count {
+        let literal: Cell = z.literal_table.cells[literal_state]
+        let offset: Cell = z.offset_table.cells[offset_state]
+        let matched: Cell = z.match_table.cells[match_state]
+        if offset.symbol > 31 {
+            return ZstdError.Corrupt
+        }
+        let raw_offset: usize = (
+            usize(u64(1) << u64(offset.symbol))
+            + usize(take_back(stream, mut at, u32(offset.symbol)))
+        )
+        var match_length: usize = usize(matched.symbol) + 3
+        if matched.symbol >= 32 {
+            let code: usize = usize(matched.symbol) - 32
+            match_length = (
+                usize(MATCH_BASE[code]) + usize(take_back(stream, mut at, u32(MATCH_BITS[code])))
+            )
+        }
+        let code: usize = usize(literal.symbol)
+        let literal_length: usize = (
+            usize(LITERAL_BASE[code]) + usize(take_back(stream, mut at, u32(LITERAL_BITS[code])))
+        )
+        if at < 0 {
+            return ZstdError.Corrupt
+        }
+        if i + 1 < count {
+            literal_state = (
+                usize(literal.base) + usize(take_back(stream, mut at, u32(literal.bits)))
+            )
+            match_state = usize(matched.base) + usize(take_back(stream, mut at, u32(matched.bits)))
+            offset_state = usize(offset.base) + usize(take_back(stream, mut at, u32(offset.bits)))
+        }
+        let distance: usize = try z->distance_of(raw_offset, literal_length == 0)
+        if literals_at + literal_length > z.literals.len() {
+            return ZstdError.Corrupt
+        }
+        out->append(z.literals[literals_at..<(literals_at + literal_length)])
+        literals_at += literal_length
+        if out.len() + match_length > limit {
+            return ZstdError.Corrupt
+        }
+        try z.repeat(mut out, base, distance, match_length)
+    }
+    if at != 0 {
+        return ZstdError.Corrupt
+    }
+    out->append(z.literals[literals_at..])
+}
+
+// The distance that a raw offset stands for: 1 to 3 name the last distances.
+fn (z: mut ZstdDecoder)->distance_of(raw: usize, no_literals: bool) usize!ZstdError {
+    var distance: usize = 0
+    if raw > 3 {
+        distance = raw - 3
+        z.offsets = [distance, z.offsets[0], z.offsets[1]]
+        return distance
+    }
+    let index: usize = raw - 1 + usize(no_literals)
+    if index == 0 {
+        return z.offsets[0]
+    }
+    if index == 3 {
+        distance = z.offsets[0] - 1
+    } else {
+        distance = z.offsets[index]
+    }
+    if distance == 0 {
+        return ZstdError.Corrupt
+    }
+    if index != 1 {
+        z.offsets[2] = z.offsets[1]
+    }
+    z.offsets[1] = z.offsets[0]
+    z.offsets[0] = distance
+    return distance
+}
+
+fn (z: ZstdDecoder).repeat(
+    out: mut List<u8>,
+    base: usize,
+    distance: usize,
+    length: usize,
+) !ZstdError {
+    var left: usize = length
+    let here: usize = out.len() - base
+    if distance > here {
+        let behind: usize = distance - here
+        if behind > z.window.len() {
+            return ZstdError.Corrupt
+        }
+        let from: usize = z.window.len() - behind
+        var count: usize = behind
+        if count > left {
+            count = left
+        }
+        out->append(z.window[from..<(from + count)])
+        left -= count
+    }
+    if left == 0 {
+        return
+    }
+    let from: usize = out.len() - distance
+    if distance >= left {
+        let run: List<u8> = out[from..<(from + left)].clone()
+        out->append(own run)
+        return
+    }
+    for i in 0..<left {
+        out->push(out[from + i])
+    }
+}
+
+// All of a compressed text at once; null when it is broken or ends early.
+pub fn unpack(bytes: []u8) ?List<u8> {
+    var z: ZstdDecoder = ZstdDecoder.new()
+    var out = List<u8>.new()
+    if z->push(bytes, mut out).error != null || !z.is_done() {
+        return null
+    }
+    return out
+}

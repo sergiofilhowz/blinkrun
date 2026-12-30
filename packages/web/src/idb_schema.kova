@@ -1,0 +1,303 @@
+import jsvm
+
+// `IDBObjectStore` and `IDBIndex`: names, key paths, making and deleting indexes, and what an index
+// is asked.
+
+fn (p: mut Page)->need_change(vm: mut jsvm::Vm, t: u32, where: u32) !jsvm::Thrown {
+    if p.data.idb.transactions.at(t).mode != TxMode.Upgrade {
+        return p->fail(mut vm, where, "InvalidStateError", NO_UPGRADE)
+    }
+}
+
+pub fn (p: mut Page)->set_idb_object_store_name(
+    vm: mut jsvm::Vm,
+    this: u32,
+    value: String,
+    where: u32,
+) !jsvm::Thrown {
+    let state: StoreState = p.data.idb.stores.at(this)
+    let t: u32 = state.transaction
+    try p->need_change(mut vm, t, where)
+    if p.data.idb.stores.at(this).lost {
+        return p->fail(mut vm, where, "InvalidStateError", STORE_LOST)
+    }
+    try p->need_active(mut vm, t, where)
+    if p.data.idb.stores.at(this).name == value {
+        return
+    }
+    let base: u32 = p.data.idb.transactions.at(t).base
+    if p.data.idb.bases.at(base).names.contains(value) {
+        return p->fail(
+            mut vm,
+            where,
+            "ConstraintError",
+            "An object store with the specified name already exists.",
+        )
+    }
+    let place: ?Place = p.store_place(this)
+    if place == null {
+        return
+    }
+    let store: mut VaultStore = mut p.shared.vault.databases[place.base].stores[place.store]
+    let old: String = store.name.clone()
+    let id: u32 = store.id
+    store.name = value.clone()
+    p.data.idb.stores->at(this).name = value.clone()
+    p->log_change(t, VaultUndo.StoreNamed{ store: id, name: own old })
+    p->refresh_names(base)
+}
+
+pub fn (p: mut Page)->idb_object_store_key_path(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    let state: StoreState = p.data.idb.stores.at(this)
+    if state.path_value.is_hole() {
+        let made: jsvm::Value = state.path.value(mut vm)
+        p.data.idb.stores->at(this).path_value = made
+        return made
+    }
+    return state.path_value
+}
+
+pub fn (p: mut Page)->idb_object_store_index_names(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    let names: List<String> = p.data.idb.stores.at(this).index_names.clone()
+    return p->string_list(mut vm, own names)
+}
+
+pub fn (p: mut Page)->idb_object_store_index(
+    vm: mut jsvm::Vm,
+    this: u32,
+    name: String,
+    where: u32,
+) u32!jsvm::Thrown {
+    let state: StoreState = p.data.idb.stores.at(this)
+    if state.lost {
+        return p->fail(mut vm, where, "InvalidStateError", STORE_LOST)
+    }
+    if p.data.idb.transactions.at(state.transaction).stage.is_over() {
+        return p->fail(mut vm, where, "InvalidStateError", TX_FINISHED)
+    }
+    for handle in state.indexes {
+        let index: IndexState = p.data.idb.indexes.at(handle)
+        if !index.lost && index.name == name {
+            return handle
+        }
+    }
+    let place: ?Place = p.store_place(this)
+    if place != null {
+        let store: VaultStore = p.shared.vault.databases[place.base].stores[place.store]
+        let at: ?usize = store.index_named(name)
+        if at != null {
+            return p->add_index(mut vm, this, store.indexes[at].id)
+        }
+    }
+    return p->fail(mut vm, where, "NotFoundError", "The specified index was not found.")
+}
+
+fn (s: VaultStore).index_named(name: String) ?usize {
+    return s.indexes.index_where(fn(it: VaultIndex) bool {
+        return !it.removed && it.name == name
+    })
+}
+
+pub fn (p: mut Page)->idb_object_store_create_index(
+    vm: mut jsvm::Vm,
+    this: u32,
+    name: String,
+    key_path: jsvm::Value,
+    options: IdbIndexParameters,
+    where: u32,
+) u32!jsvm::Thrown {
+    let path: KeyPath = try p->path_of(mut vm, key_path, where)
+    let t: u32 = p.data.idb.stores.at(this).transaction
+    try p->need_change(mut vm, t, where)
+    try p->need_store(mut vm, this, false, where)
+    if p.data.idb.stores.at(this).index_names.contains(name) {
+        return p->fail(
+            mut vm,
+            where,
+            "ConstraintError",
+            "An index with the specified name already exists.",
+        )
+    }
+    if !path.is_valid() {
+        return p->fail(
+            mut vm,
+            where,
+            "SyntaxError",
+            "The keyPath argument contains an invalid key path.",
+        )
+    }
+    if options.multi_entry && path.is_many() {
+        return p->fail(
+            mut vm,
+            where,
+            "InvalidAccessError",
+            "The keyPath argument was an array and the multiEntry option is true.",
+        )
+    }
+    let place: Place = p.store_place(this) ?? Place{ base: 0, store: 0 }
+    let id: u32 = p.shared.vault->take_id()
+    let store: mut VaultStore = mut p.shared.vault.databases[place.base].stores[place.store]
+    let store_id: u32 = store.id
+    store.indexes->push(
+        VaultIndex{
+            id: id,
+            name: name.clone(),
+            path: own path,
+            unique: options.unique,
+            multiple: options.multi_entry,
+            ..
+        },
+    )
+    let names: List<String> = store.index_names()
+    p.data.idb.stores->at(this).index_names = own names
+    p->log_change(t, VaultUndo.IndexMade{ store: store_id, index: id })
+    p->push_turn(t, 0, IdbWork.Build{ store: store_id, index: id })
+    return p->add_index(mut vm, this, id)
+}
+
+fn (k: KeyPath).is_many() bool {
+    match k {
+        KeyPath.Many => return true
+        _ => return false
+    }
+}
+
+pub fn (p: mut Page)->idb_object_store_delete_index(
+    vm: mut jsvm::Vm,
+    this: u32,
+    name: String,
+    where: u32,
+) !jsvm::Thrown {
+    let t: u32 = p.data.idb.stores.at(this).transaction
+    try p->need_change(mut vm, t, where)
+    try p->need_store(mut vm, this, false, where)
+    let place: Place = p.store_place(this) ?? Place{ base: 0, store: 0 }
+    let store: mut VaultStore = mut p.shared.vault.databases[place.base].stores[place.store]
+    let at: ?usize = store.index_named(name)
+    if at == null {
+        return p->fail(mut vm, where, "NotFoundError", "The specified index was not found.")
+    }
+    store.indexes[at].removed = true
+    let id: u32 = store.indexes[at].id
+    let store_id: u32 = store.id
+    let names: List<String> = store.index_names()
+    p.data.idb.stores->at(this).index_names = own names
+    for handle in p.data.idb.stores.at(this).indexes.clone() {
+        if p.data.idb.indexes.at(handle).index == id {
+            p.data.idb.indexes->at(handle).lost = true
+        }
+    }
+    p->log_change(t, VaultUndo.IndexRemoved{ store: store_id, index: id })
+    p->push_turn(t, 0, IdbWork.DropIndex{ store: store_id, index: id })
+}
+
+// ---- `IDBIndex` -------------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->set_idb_index_name(
+    vm: mut jsvm::Vm,
+    this: u32,
+    value: String,
+    where: u32,
+) !jsvm::Thrown {
+    let owner: u32 = p.data.idb.indexes.at(this).owner
+    let t: u32 = p.data.idb.stores.at(owner).transaction
+    try p->need_change(mut vm, t, where)
+    try p->need_index(mut vm, this, where)
+    if p.data.idb.indexes.at(this).name == value {
+        return
+    }
+    if p.data.idb.stores.at(owner).index_names.contains(value) {
+        return p->fail(
+            mut vm,
+            where,
+            "ConstraintError",
+            "An index with the specified name already exists.",
+        )
+    }
+    let place: Place = p.store_place(owner) ?? Place{ base: 0, store: 0 }
+    let id: u32 = p.data.idb.indexes.at(this).index
+    let store: mut VaultStore = mut p.shared.vault.databases[place.base].stores[place.store]
+    let store_id: u32 = store.id
+    let at: ?usize = store.index_at(id)
+    if at == null {
+        return
+    }
+    let old: String = store.indexes[at].name.clone()
+    store.indexes[at].name = value.clone()
+    let names: List<String> = store.index_names()
+    p.data.idb.stores->at(owner).index_names = own names
+    p.data.idb.indexes->at(this).name = value.clone()
+    p->log_change(t, VaultUndo.IndexNamed{ store: store_id, index: id, name: own old })
+}
+
+pub fn (p: mut Page)->idb_index_key_path(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    let state: IndexState = p.data.idb.indexes.at(this)
+    if state.path_value.is_hole() {
+        let made: jsvm::Value = state.path.value(mut vm)
+        p.data.idb.indexes->at(this).path_value = made
+        return made
+    }
+    return state.path_value
+}
+
+pub fn (p: mut Page)->idb_index_get(
+    vm: mut jsvm::Vm,
+    this: u32,
+    query: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    try p->need_index(mut vm, this, where)
+    return try p->ask_get(mut vm, p.asked_index(this), query, false, where)
+}
+
+pub fn (p: mut Page)->idb_index_get_key(
+    vm: mut jsvm::Vm,
+    this: u32,
+    query: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    try p->need_index(mut vm, this, where)
+    return try p->ask_get(mut vm, p.asked_index(this), query, true, where)
+}
+
+pub fn (p: mut Page)->idb_index_get_all(
+    vm: mut jsvm::Vm,
+    this: u32,
+    query: jsvm::Value,
+    count: ?u32,
+    where: u32,
+) u32!jsvm::Thrown {
+    try p->need_index(mut vm, this, where)
+    return try p->ask_all(mut vm, p.asked_index(this), query, count, Gather.Values, where)
+}
+
+pub fn (p: mut Page)->idb_index_get_all_keys(
+    vm: mut jsvm::Vm,
+    this: u32,
+    query: jsvm::Value,
+    count: ?u32,
+    where: u32,
+) u32!jsvm::Thrown {
+    try p->need_index(mut vm, this, where)
+    return try p->ask_all(mut vm, p.asked_index(this), query, count, Gather.Keys, where)
+}
+
+pub fn (p: mut Page)->idb_index_get_all_records(
+    vm: mut jsvm::Vm,
+    this: u32,
+    options: IdbGetAllOptions,
+    where: u32,
+) u32!jsvm::Thrown {
+    try p->need_index(mut vm, this, where)
+    return try p->ask_all_by(mut vm, p.asked_index(this), options, Gather.Records, where)
+}
+
+pub fn (p: mut Page)->idb_index_count(
+    vm: mut jsvm::Vm,
+    this: u32,
+    query: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    try p->need_index(mut vm, this, where)
+    return try p->ask_count(mut vm, p.asked_index(this), query, where)
+}

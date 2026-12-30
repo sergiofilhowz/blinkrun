@@ -1,0 +1,203 @@
+import jsvm
+import jslib::builtins
+import std::ascii
+import text::date
+
+// Time zones as Temporal uses them: which instants a local time can mean.
+
+pub struct TimeZone {
+    // As it was asked for, in the case of the tz database, or `+03:00`.
+    pub id: String,
+    // Its place in the realm's zones.
+    index: usize,
+}
+
+// `America/Sao_Paulo` for the same name in any case.
+fn zone_in_its_case(id: String) ?String {
+    for name in date::ZONE_NAMES {
+        if ascii::equal_ignore_case(name, id) && name != "Factory" {
+            return name.clone()
+        }
+    }
+    return null
+}
+
+// Names of Java that ICU knows and the time zone database doesn't: only `Intl` takes them.
+const JAVA_ZONES: String = " ACT AET AGT ART AST BET BST CAT CNT CST CTT EAT ECT IET IST JST MIT NET NST PLT PNT PRT PST SST VST "
+
+// The zone with an identifier, or none.
+pub fn zone_of(vm: mut Vm, id: String) ?TimeZone {
+    let minutes: ?i64 = offset_minutes(id)
+    if minutes != null {
+        let name: String = builtins::offset_name(i32(minutes))
+        let index: ?usize = builtins::zone_named(mut vm, name)
+        if index == null {
+            return null
+        }
+        return TimeZone{ id: own name, index: index }
+    }
+    let name: ?String = zone_in_its_case(id)
+    if name == null || JAVA_ZONES.contains(" ${name} ") {
+        return null
+    }
+    let index: ?usize = builtins::zone_named(mut vm, name)
+    if index == null {
+        return null
+    }
+    return TimeZone{ id: own name, index: index }
+}
+
+pub fn system_zone(vm: mut Vm) TimeZone {
+    let index: usize = builtins::local_zone(mut vm)
+    return TimeZone{ id: vm.library.zones[index].zone.id.clone(), index: index }
+}
+
+// The zone of a ZonedDateTime, which keeps the identifier and the place.
+pub fn zone_at(vm: Vm, id: Value, index: Value) TimeZone {
+    return TimeZone{ id: vm.text(id), index: usize(index.as_int()) }
+}
+
+pub fn (z: TimeZone).place() Value {
+    return jsvm::Value.count(z.index)
+}
+
+pub fn (z: TimeZone).is_offset() bool {
+    return z.id[0] == '+' || z.id[0] == '-'
+}
+
+// `TimeZoneEquals`: two names of one zone are equal, but `UTC` is not `+00:00`.
+pub fn (a: TimeZone).equals(vm: Vm, b: TimeZone) bool {
+    if a.is_offset() || b.is_offset() {
+        return a.id == b.id
+    }
+    return vm.library.zones[a.index].zone.id == vm.library.zones[b.index].zone.id
+}
+
+// The seconds to add to UTC at an instant.
+pub fn (z: TimeZone).offset(vm: Vm, at: Span) i64 {
+    return i64(vm.library.zones[z.index].zone.offset_at(f64(at.seconds) * 1000.0).seconds)
+}
+
+pub fn (z: TimeZone).local(vm: Vm, at: Span) Moment {
+    return Moment.of_utc(at + Span{ seconds: z.offset(vm, at), nanos: 0 })
+}
+
+// `GetPossibleEpochNanoseconds`: none, one or two instants, the earlier first.
+fn (z: TimeZone).instants(vm: Vm, local: Moment) List<Span> {
+    var out = List<Span>.new()
+    let as_utc: Span = local.as_utc()
+    let before: i64 = z.offset(vm, as_utc.plus_days(-1))
+    let after: i64 = z.offset(vm, as_utc.plus_days(1))
+    for offset in [before, after] {
+        let at: Span = as_utc - Span{ seconds: offset, nanos: 0 }
+        if z.offset(vm, at) == offset && !(out.len() == 1 && out[0] == at) {
+            out->push(at)
+        }
+    }
+    if out.len() == 2 && out[1].compare(out[0]) < 0 {
+        out->swap(0, 1)
+    }
+    return out
+}
+
+pub const COMPATIBLE: usize = 0
+
+pub const EARLIER: usize = 1
+
+pub const LATER: usize = 2
+
+pub const REJECT: usize = 3
+
+// `GetEpochNanosecondsFor`: the instant of a local time, or none when the clock skips or repeats it
+// and it is to be rejected.
+pub fn (z: TimeZone).instant(vm: Vm, local: Moment, gap: usize) ?Span {
+    let found: List<Span> = z.instants(vm, local)
+    if found.len() == 1 {
+        return found[0]
+    }
+    if gap == REJECT {
+        return null
+    }
+    if found.len() == 2 {
+        if gap == LATER {
+            return found[1]
+        }
+        return found[0]
+    }
+    // Skipped: read it with the offset from before the change, or from after it.
+    let as_utc: Span = local.as_utc()
+    var offset: i64 = z.offset(vm, as_utc.plus_days(-1))
+    if gap == EARLIER {
+        offset = z.offset(vm, as_utc.plus_days(1))
+    }
+    return as_utc - Span{ seconds: offset, nanos: 0 }
+}
+
+// The first instant of a day, which may start after midnight.
+pub fn (z: TimeZone).start_of_day(vm: Vm, days: i64) Span {
+    let midnight = Moment{ days: days, time: 0 }
+    let found: List<Span> = z.instants(vm, midnight)
+    if found.len() > 0 {
+        return found[0]
+    }
+    let before: f64 = f64(midnight.as_utc().plus_days(-1).seconds) * 1000.0
+    let change: f64 = vm.library.zones[z.index].zone.next_change(before) ?? before
+    return Span{ seconds: i64(change / 1000.0), nanos: 0 }
+}
+
+// The instant that an offset names, if the zone has that offset then. Written without seconds, an
+// offset stands for one that rounds to it.
+pub fn (z: TimeZone).instant_with(vm: Vm, local: Moment, offset: i64, by_minutes: bool) ?Span {
+    let as_utc: Span = local.as_utc()
+    for at in z.instants(vm, local) {
+        let nanos: i64 = (as_utc.seconds - at.seconds) * NANOS
+        if nanos == offset {
+            return at
+        }
+        let minute: Span = unit_span(MINUTE)
+        let near: Span = Span.of(0, nanos).rounded(minute, Rounding.HalfExpand, false)
+        if by_minutes && near.seconds * NANOS == offset {
+            return at
+        }
+    }
+    return null
+}
+
+// The next change of the offset, or the one before.
+pub fn (z: TimeZone).change(vm: Vm, at: Span, next: bool) ?Span {
+    let found: ?f64
+    if next {
+        found = vm.library.zones[z.index].zone.next_change(f64(at.seconds) * 1000.0)
+    } else {
+        let until = f64(at.seconds + i64(at.nanos > 0)) * 1000.0
+        found = vm.library.zones[z.index].zone.previous_change(until)
+    }
+    if found == null {
+        return null
+    }
+    let change = Span{ seconds: i64(found / 1000.0), nanos: 0 }
+    if !change.is_instant() {
+        return null
+    }
+    return change
+}
+
+// `-03:00`, with seconds where a zone had some.
+pub fn offset_text(seconds: i64) String {
+    var out = "+"
+    let left: i64
+    if seconds < 0 {
+        out = "-"
+        left = -seconds
+    } else {
+        left = seconds
+    }
+    push_padded(mut out, left / 3600, 2)
+    out->push(':')
+    push_padded(mut out, left / 60 % 60, 2)
+    if left % 60 != 0 {
+        out->push(':')
+        push_padded(mut out, left % 60, 2)
+    }
+    return out
+}

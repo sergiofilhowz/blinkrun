@@ -1,0 +1,359 @@
+// Bodies that a server need not send again, shared by all contexts of the process. Each test has a
+// context whose cache is empty, so each asks for every file of the application anew; most servers
+// compress each of those answers again.
+//
+// It stands on the wire, between `Pool` and the loop, and nobody above can tell: when a context
+// asks for a file that some context got before, the request goes out as a question whether it has
+// changed (`If-None-Match`), and a 304 becomes the whole 200 that the server would have sent, sizes
+// included. The server is always asked: nothing old is shown, and the number and the order of the
+// requests stay. Only the server sees a difference.
+//
+//     bodies->sending(ask, mut request)    just before the request goes to the pool
+//     bodies->heard(mut event)             before anybody looks at the event
+//     bodies->drop(id)                     nobody waits for this request any more
+
+import net
+import net::cache
+import net::chromium
+import net::headers
+import std::ascii
+import std::mem
+
+struct Body {
+    address: String,
+    reason: String,
+    headers: headers::Headers,
+    head_bytes: u32,
+    bytes: List<u8>,
+    // How long it was on the wire, with the framing of chunks and without.
+    encoded_bytes: u64,
+    content_bytes: u64,
+    // What its request said in the headers that the answer depends on.
+    varied: headers::Headers,
+    used: u64,
+    // Requests under way that ask after it: it stays until they are answered, even if another took
+    // its place.
+    askers: u32,
+    is_current: bool,
+}
+
+// A request under way that may leave something here.
+struct Asked {
+    address: String,
+    sent: headers::Headers,
+    // The number of the body it asks after, 0 for none, and how many bytes that added to its head.
+    after: u64,
+    added: u32,
+    // What has come of an answer that is worth keeping.
+    made: ?Body,
+}
+
+pub struct Bodies {
+    limit: usize,
+    bytes: usize,
+    clock: u64,
+    next: u64,
+    kept: Map<u64, Body>,
+    // The number of the body that is current, by address.
+    current: Map<String, u64>,
+    asked: Map<u64, Asked>,
+}
+
+// Keeps bodies of `limit` bytes together, and forgets first what wasn't asked for longest. With 0
+// it does nothing at all.
+pub fn Bodies.new(limit: usize) Bodies {
+    return Bodies{
+        limit: limit,
+        bytes: 0,
+        clock: 0,
+        next: 1,
+        kept: Map<u64, Body>.new(),
+        current: Map<String, u64>.new(),
+        asked: Map<u64, Asked>.new(),
+    }
+}
+
+// How many bodies it holds.
+pub fn (b: Bodies).len() usize {
+    return b.kept.len()
+}
+
+// Whether the rules let a request ask here. What script fetches stays out: those are answers of an
+// API, not files.
+fn may_ask(ask: chromium::Ask, request: net::Request) bool {
+    match ask.destination {
+        chromium::Destination.Script,
+        chromium::Destination.Style,
+        chromium::Destination.Font,
+        chromium::Destination.Image => {}
+        _ => return false
+    }
+    if request.method != "GET" || request.body.len() > 0 || !request.decode {
+        return false
+    }
+    if ask.cache == chromium::CacheMode.NoStore || ask.cache == chromium::CacheMode.Reload {
+        return false
+    }
+    // The page's or the test's own words. When the browser itself says `no-cache`, because a test
+    // routes, it is no wish.
+    if ask.headers.has("cache-control") || ask.headers.has("pragma") {
+        return false
+    }
+    for i in 0..<request.headers.len() {
+        // `If-None-Match` is there too when the context asks after what its own cache has: that 304
+        // is the page's.
+        let name: String = ascii::lower(request.headers.name(i))
+        if name.starts_with("if-") || name == "range" || name == "authorization" {
+            return false
+        }
+    }
+    return true
+}
+
+// Whether the answer to one request serves another one too.
+fn (b: Body).fits(sent: headers::Headers) bool {
+    for i in 0..<b.varied.len() {
+        if (sent.get(b.varied.name(i)) ?? "") != b.varied.value(i) {
+            return false
+        }
+    }
+    return true
+}
+
+// A request is about to go out: remembers it, and lets it ask after the body that is here.
+pub fn (b: mut Bodies)->sending(ask: chromium::Ask, request: mut net::Request) {
+    if b.limit == 0 || !may_ask(ask, request) {
+        return
+    }
+    let address: String = request.url.without_fragment()
+    var one = Asked{
+        address: address.clone(),
+        sent: request.headers.clone(),
+        after: 0,
+        added: 0,
+        made: null,
+    }
+    let number: u64 = b.current.get(address) ?? 0
+    let known: ?mut Body = mut b.kept->get(number)
+    if known != null && known.fits(request.headers) {
+        b.clock += 1
+        known.used = b.clock
+        known.askers += 1
+        one.after = number
+        one.added = ask_after(mut request.headers, "If-None-Match", known.headers.first("etag"))
+        one.added += ask_after(
+            mut request.headers,
+            "If-Modified-Since",
+            known.headers.first("last-modified"),
+        )
+    }
+    b->drop(request.id)
+    b.asked->put(request.id, own one)
+}
+
+// Returns the bytes that the line takes.
+fn ask_after(list: mut headers::Headers, name: String, value: ?String) u32 {
+    if value == null {
+        return 0
+    }
+    list->add(name, value)
+    return line_bytes(name, value)
+}
+
+fn line_bytes(name: String, value: String) u32 {
+    return u32(name.len() + value.len() + 4)
+}
+
+fn size_of(list: headers::Headers) u32 {
+    var total: u32 = 0
+    for i in 0..<list.len() {
+        total += line_bytes(list.name(i), list.value(i))
+    }
+    return total
+}
+
+// What the pool tells of a request. An answer that says "unchanged" to our question becomes the one
+// with the body.
+pub fn (b: mut Bodies)->heard(event: mut net::Event) {
+    let id: u64 = event.id()
+    if b.asked.len() == 0 || !b.asked.contains(id) {
+        return
+    }
+    match event {
+        net::Event.Responded => {
+            b->judge(id, mut event.response, mut event.body, mut event.end)
+            b->take(id, event.body, event.end)
+        }
+        net::Event.Data => b->take(id, event.bytes, event.end)
+        net::Event.Failed => b->drop(id)
+        _ => {}
+    }
+}
+
+fn (b: mut Bodies)->judge(
+    id: u64,
+    response: mut net::Response,
+    body: mut List<u8>,
+    end: mut ?net::Completion,
+) {
+    let one: ?mut Asked = mut b.asked->get(id)
+    if one == null {
+        return
+    }
+    response.request_head_bytes -= one.added
+    let known: ?Body = b.kept.get(one.after)
+    if known != null && response.status == 304 {
+        response.status = 200
+        response.reason = known.reason.clone()
+        let shown: headers::Headers = known.with(response.headers)
+        response.head_bytes = known.head_bytes - size_of(known.headers) + size_of(shown)
+        response.headers = own shown
+        body->append(known.bytes[0..])
+        if end != null {
+            end.encoded_bytes = known.encoded_bytes
+            end.content_bytes = known.content_bytes
+        }
+        return
+    }
+    if cache::may_share(response.status, response.headers) {
+        one.made = Body{
+            address: one.address.clone(),
+            reason: response.reason.clone(),
+            headers: response.headers.clone(),
+            head_bytes: response.head_bytes,
+            bytes: List<u8>.new(),
+            encoded_bytes: 0,
+            content_bytes: 0,
+            varied: varied(response.headers, one.sent),
+            used: 0,
+            askers: 0,
+            is_current: true,
+        }
+    }
+    if known != null {
+        b->replace(one.address.clone())
+    }
+}
+
+// The headers of a whole answer, now that a 304 has said that the body is the same.
+fn (b: Body).with(news: headers::Headers) headers::Headers {
+    var out: headers::Headers = b.headers.clone()
+    cache::lay_over(mut out, news)
+    for i in 0..<news.len() {
+        // The whole answer would have had them too. They aren't kept: they are for whoever asked.
+        if news.is_named(i, "set-cookie") {
+            out->add(news.name(i), news.value(i))
+        }
+    }
+    return out
+}
+
+fn varied(answer: headers::Headers, sent: headers::Headers) headers::Headers {
+    var out: headers::Headers = headers::Headers.new()
+    // Not every server that compresses says that it depends on this.
+    out->add("Accept-Encoding", sent.get("accept-encoding") ?? "")
+    let vary: ?String = answer.get("vary")
+    if vary != null {
+        for piece in vary.split(",") {
+            let name: String = piece.trim()
+            if name != "" {
+                out->add(name, sent.get(name) ?? "")
+            }
+        }
+    }
+    return out
+}
+
+// A piece of the body.
+fn (b: mut Bodies)->take(id: u64, bytes: []u8, end: ?net::Completion) {
+    let one: ?mut Asked = mut b.asked->get(id)
+    if one == null {
+        return
+    }
+    if one.made != null {
+        one.made.bytes->append(bytes)
+        if one.made.bytes.len() > b.limit / 8 {
+            one.made = null
+        }
+    }
+    if end == null {
+        return
+    }
+    let made: ?Body = mem::replace(mut one.made, null)
+    b->drop(id)
+    if made != null {
+        var whole: Body = own made
+        whole.encoded_bytes = end.encoded_bytes
+        whole.content_bytes = end.content_bytes
+        b->keep(own whole)
+    }
+}
+
+fn (b: mut Bodies)->keep(body: own Body) {
+    b->replace(body.address)
+    let number: u64 = b.next
+    b.next += 1
+    b.clock += 1
+    body.used = b.clock
+    b.bytes += body.bytes.len()
+    b.current->put(body.address.clone(), number)
+    b.kept->put(number, own body)
+    for b.bytes > b.limit {
+        if !b->forget_oldest() {
+            return
+        }
+    }
+}
+
+// What is here for an address is out of date.
+fn (b: mut Bodies)->replace(address: String) {
+    let number: ?u64 = b.current->remove(address)
+    if number == null {
+        return
+    }
+    let old: ?mut Body = mut b.kept->get(number)
+    if old != null {
+        old.is_current = false
+        b->let_go(number)
+    }
+}
+
+// Removes a body that no request asks for or after any more.
+fn (b: mut Bodies)->let_go(number: u64) {
+    let body: ?Body = b.kept.get(number)
+    if body == null || body.is_current || body.askers > 0 {
+        return
+    }
+    b.bytes -= body.bytes.len()
+    b.kept->remove(number)
+}
+
+fn (b: mut Bodies)->forget_oldest() bool {
+    var oldest: ?String = null
+    var least: u64 = 0
+    for it in b.kept.entries() {
+        let body: Body = it.value
+        if body.is_current && body.askers == 0 && (oldest == null || body.used < least) {
+            oldest = body.address.clone()
+            least = body.used
+        }
+    }
+    if oldest == null {
+        return false
+    }
+    b->replace(oldest)
+    return true
+}
+
+// Nobody waits for this request any more, or it is over.
+pub fn (b: mut Bodies)->drop(id: u64) {
+    let one: ?Asked = b.asked->remove(id)
+    if one == null || one.after == 0 {
+        return
+    }
+    let body: ?mut Body = mut b.kept->get(one.after)
+    if body != null {
+        body.askers -= 1
+        b->let_go(one.after)
+    }
+}

@@ -1,0 +1,582 @@
+import gfx::sfnt
+import gfx::woff
+import std::math
+import std::mem
+import std::unicode
+
+fn family_key(name: String) String {
+    return unicode::case_fold(name)
+}
+
+// The defaults of headless Chromium, which the fonts of pages get, and those the system falls back
+// to.
+const NO_FONT: u32 = u32.MAX
+
+const DEFAULT_STYLE: RenderStyle = RenderStyle{
+    hinting: Hinting.Full,
+    subpixel: false,
+    lcd: true,
+    precise: false,
+    ..
+}
+
+// What the configuration of fontconfig in Playwright's image says of a family: slight hinting and
+// LCD for all but WenQuanYi Zen Hei, which is drawn as it is and in gray, and IPA's fonts, which
+// are drawn as they are while they are small.
+fn system_style(names: []String, face: sfnt::Face) RenderStyle {
+    if face.only_bitmaps {
+        return DEFAULT_STYLE
+    }
+    for n in names {
+        if n == "WenQuanYi Zen Hei" {
+            return RenderStyle{
+                hinting: Hinting.None,
+                subpixel: true,
+                lcd: false,
+                precise: false,
+                ..
+            }
+        }
+    }
+    var out = RenderStyle{ hinting: Hinting.Slight, subpixel: true, lcd: true, precise: false, .. }
+    if names.contains("IPAGothic") || names.contains("IPAPGothic") {
+        out.loose_to = 18
+    }
+    return out
+}
+
+// The families Chromium's settings and fontconfig's aliases lead a name to, best first, with `|`
+// between them.
+fn family_aliases(key: String) String {
+    match key {
+        "arial", "helvetica", "arimo", "sans-serif" => return "liberation sans|arimo"
+        "times new roman", "times", "tinos", "serif", "-webkit-standard" => {
+            return "liberation serif|tinos"
+        }
+        "courier new", "courier", "cousine" => return "liberation mono|cousine"
+        "monospace" => return "wenquanyi zen hei mono|dejavu sans mono|ipagothic|freemono"
+        "system-ui", "sans" => return "wenquanyi zen hei|dejavu sans|loma|freesans"
+        "emoji" => return "noto color emoji"
+        "gothicbbb" => return "ipapgothic"
+        _ => return ""
+    }
+}
+
+// The order fontconfig sorts the fonts in, for a character no family of the page has.
+fn fallback_order(language: String) String {
+    if language.starts_with("ja") {
+        return "wenquanyi zen hei|loma|ipapgothic|freesans|freeserif|freemono|liberation sans|liberation mono|liberation serif|unifont|unifont upper|noto color emoji"
+    }
+    if language.starts_with("zh") || language.starts_with("ko") {
+        return "wenquanyi zen hei|unifont|loma|ipagothic|freesans|freeserif|freemono|liberation sans|liberation mono|liberation serif|unifont upper|noto color emoji"
+    }
+    if language.starts_with("ar") || language.starts_with("fa") || language.starts_with("ur") {
+        return "freeserif|wenquanyi zen hei|loma|ipagothic|freesans|freemono|liberation sans|liberation mono|liberation serif|unifont|unifont upper|noto color emoji"
+    }
+    return "wenquanyi zen hei|loma|ipagothic|freesans|freeserif|freemono|liberation sans|liberation mono|liberation serif|unifont|unifont upper|noto color emoji"
+}
+
+// The face of a family closest to a style, by fontconfig's measure: slope first, then weight, then
+// width.
+fn (f: FontSystem).closest(ids: []u32, weight: f32, italic: bool, stretch: f32) u32 {
+    var best: u32 = ids[0]
+    var best_score: f32 = f32.INF
+    for id in ids {
+        let face: sfnt::Face = f.faces[usize(id)].face
+        var score: f32 = weight_distance(f32(face.weight), weight) * 100.0
+        if face.italic != italic {
+            score += 1000000.0
+        }
+        if face.stretch > stretch {
+            score += face.stretch - stretch
+        } else {
+            score += stretch - face.stretch
+        }
+        if score < best_score {
+            best_score = score
+            best = id
+        }
+    }
+    return best
+}
+
+// Fontconfig's scale of weights.
+const WEIGHT_STOPS: [11]f32 = [
+    0.0,
+    100.0,
+    200.0,
+    300.0,
+    350.0,
+    400.0,
+    500.0,
+    600.0,
+    700.0,
+    800.0,
+    900.0,
+]
+const WEIGHT_VALUES: [11]f32 = [0.0, 0.0, 40.0, 50.0, 55.0, 80.0, 100.0, 180.0, 200.0, 205.0, 210.0]
+
+fn fontconfig_weight(weight: f32) f32 {
+    for i in 1..<WEIGHT_STOPS.len() {
+        if weight <= WEIGHT_STOPS[i] {
+            let part: f32 = (weight - WEIGHT_STOPS[i - 1]) / (WEIGHT_STOPS[i] - WEIGHT_STOPS[i - 1])
+            return WEIGHT_VALUES[i - 1] + part * (WEIGHT_VALUES[i] - WEIGHT_VALUES[i - 1])
+        }
+    }
+    return 210.0
+}
+
+fn weight_distance(a: f32, b: f32) f32 {
+    return math::abs(fontconfig_weight(a) - fontconfig_weight(b))
+}
+
+// Chooses the fonts for text: the families in order (generic names are those of CSS), then the
+// standard font. The same request gives the same number. `language` is a BCP 47 tag or empty.
+pub fn (f: mut FontSystem)->select(
+    families: []String,
+    weight: f32,
+    italic: bool,
+    stretch: f32,
+    language: String,
+) FontSet {
+    return f->select_in(0, families, weight, italic, stretch, language, [], false)
+}
+
+// Like `select`, with the faces a page declared: `scope` is the number `add_scope` gave. `wishes`
+// are those of `font-variation-settings`, and `precise` is `text-rendering: geometricPrecision`.
+pub fn (f: mut FontSystem)->select_in(
+    scope: u32,
+    families: []String,
+    weight: f32,
+    italic: bool,
+    stretch: f32,
+    language: String,
+    wishes: []sfnt::AxisValue,
+    precise: bool,
+) FontSet {
+    var key = "${precise}/${f.dense}/${scope}/${weight}/${italic}/${stretch}/${language}"
+    for w in wishes {
+        key->append("/${w.tag}=${w.value}")
+    }
+    for name in families {
+        key->append("\0")
+        key->append(name)
+    }
+    let known: ?u32 = f.set_ids.get(key)
+    if known != null {
+        return known
+    }
+    var found = List<SetFont>.new()
+    for name in families {
+        f->add_family(scope, name, weight, italic, stretch, wishes, mut found)
+    }
+    f->add_family(0, "-webkit-standard", weight, italic, stretch, wishes, mut found)
+    if precise || f.dense {
+        for c in mut found {
+            if c.font >= PENDING_FACE {
+                continue
+            }
+            var font: Font = f.fonts[usize(c.font)]
+            // The fonts of pages keep their whole px on dense screens.
+            if !precise && !font.style.subpixel {
+                continue
+            }
+            font.style.hinting = Hinting.None
+            font.style.subpixel = true
+            font.style.precise = true
+            c.font = f->intern_font(font)
+        }
+    }
+    var primary: u32 = 0
+    var has_primary: bool = false
+    for c in found {
+        if !has_primary && c.font < PENDING_FACE && in_ranges(c.ranges, 0x20) {
+            primary = c.font
+            has_primary = true
+        }
+    }
+    let upright: u32 = f->upright_font(families, weight, italic)
+    let id: u32 = u32(f.sets.len())
+    f.sets->push(
+        FontChoice{
+            weight: weight,
+            italic: italic,
+            stretch: stretch,
+            language: language.clone(),
+            fonts: own found,
+            primary: primary,
+            upright: upright,
+        },
+    )
+    f.set_ids->put(own key, id)
+    return id
+}
+
+fn in_ranges(ranges: []u32, c: u32) bool {
+    if ranges.len() == 0 {
+        return true
+    }
+    for pair in ranges.chunks(2) {
+        if pair.len() == 2 && c >= pair[0] && c <= pair[1] {
+            return true
+        }
+    }
+    return false
+}
+
+// A place for the faces a page declares. Pages that declare the same family differently use
+// different scopes; 0 has none.
+pub fn (f: mut FontSystem)->add_scope() u32 {
+    let free: ?u32 = f.free_scopes->pop()
+    if free != null {
+        return free
+    }
+    f.web->push(List<WebFace>.new())
+    return u32(f.web.len())
+}
+
+// Declares a face in a scope. Later declarations win over earlier ones for the same characters.
+pub fn (f: mut FontSystem)->declare(scope: u32, face: own WebFace) {
+    f.web[usize(scope) - 1]->push(own face)
+    // Choices made before may be different now.
+    f.set_ids->clear()
+}
+
+// The numbers of the pending faces that text would have used since the last call, each once.
+pub fn (f: mut FontSystem)->take_wanted() List<u32> {
+    return mem::replace(mut f.wanted, List<u32>.new())
+}
+
+pub fn (f: mut FontSystem)->clear_scope(scope: u32) {
+    f.web[usize(scope) - 1]->clear()
+    f.set_ids->clear()
+}
+
+// Ends a scope: `add_scope` may give its number again. Its faces stay, for other scopes that have
+// them.
+pub fn (f: mut FontSystem)->remove_scope(scope: u32) {
+    f->clear_scope(scope)
+    f.free_scopes->push(scope)
+}
+
+// Adds a font file a page loaded (TrueType, OpenType, WOFF or WOFF2): the number to put in
+// `WebFace.face`, null when it is none of them.
+pub fn (f: mut FontSystem)->add_face(file: own List<u8>) ?u32 {
+    var bytes: List<u8> = own file
+    if woff::is_packed(bytes) {
+        let plain: ?List<u8> = woff::unpack(bytes)
+        if plain == null {
+            return null
+        }
+        bytes = own plain
+    }
+    let face: ?sfnt::Face = sfnt::Face.open(sfnt::FontBytes.Owned{ bytes: own bytes }, 0)
+    if face == null {
+        return null
+    }
+    var names: List<String> = face.family_names()
+    if names.len() == 0 {
+        names->push("")
+    }
+    f.faces->push(
+        FaceEntry{ face: own face, names: own names, path: "", web: true, style: DEFAULT_STYLE },
+    )
+    return u32(f.faces.len() - 1)
+}
+
+// The number to put in `WebFace.face` for a face that `@font-face` declares with other sizes than
+// its own.
+pub fn (f: mut FontSystem)->adjusted_face(face: u32, adjustment: Adjustment) u32 {
+    if adjustment == f.adjusted[0].adjustment || face >= ADJUSTED_FACE {
+        return face
+    }
+    let asked = AdjustedFace{ face: face, adjustment: adjustment }
+    for i, known in f.adjusted {
+        if i > 0 && known == asked {
+            return ADJUSTED_FACE + u32(i)
+        }
+    }
+    f.adjusted->push(asked)
+    return ADJUSTED_FACE + u32(f.adjusted.len() - 1)
+}
+
+// Whether a face has axes, so that one file serves many weights.
+pub fn (f: FontSystem).is_variable(face: u32) bool {
+    return f.faces[usize(face)].face.is_variable()
+}
+
+// The number of a system family's face for `local()`, null when there is none of that name.
+pub fn (f: FontSystem).local_face(name: String) ?u32 {
+    let ids: ?List<u32> = f.families.get(family_key(name))
+    if ids == null {
+        return null
+    }
+    return ids[0]
+}
+
+// The face the fonts of the system give for a family, null when there is none of that name.
+fn (f: FontSystem).system_face(name: String, weight: f32, italic: bool, stretch: f32) ?u32 {
+    let key: String = family_key(name)
+    let ids: ?List<u32> = f.families.get(key)
+    if ids != null {
+        return f.closest(ids, weight, italic, stretch)
+    }
+    for a in family_aliases(key).split("|") {
+        let others: ?List<u32> = f.families.get(a)
+        if others != null {
+            return f.closest(others, weight, italic, stretch)
+        }
+    }
+    return null
+}
+
+fn (f: mut FontSystem)->add_family(
+    scope: u32,
+    name: String,
+    weight: f32,
+    italic: bool,
+    stretch: f32,
+    wishes: []sfnt::AxisValue,
+    found: mut List<SetFont>,
+) {
+    let key: String = family_key(name)
+    if scope != 0 && f->add_web_family(scope, key, weight, italic, stretch, wishes, mut found) {
+        return
+    }
+    let face: ?u32 = f.system_face(name, weight, italic, stretch)
+    if face == null {
+        return
+    }
+    let font: u32 = f->style_face(face, weight, italic)
+    found->push(SetFont{ font: font, ranges: List<u32>.new() })
+}
+
+// What Blink tries before the fonts of the system when text is bold or slanted: the regular face of
+// the first name in the list, bold and slanted by drawing. It takes the name as it stands, so
+// `serif` is a name fontconfig knows.
+fn (f: mut FontSystem)->upright_font(families: []String, weight: f32, italic: bool) u32 {
+    if families.len() == 0 || (weight < 600.0 && !italic) {
+        return NO_FONT
+    }
+    var name: String = families[0].clone()
+    if name == "serif" {
+        name = "system-ui"
+    } else if name == "sans-serif" {
+        return NO_FONT
+    }
+    let face: ?u32 = f.system_face(name, 400.0, false, 100.0)
+    if face == null {
+        return NO_FONT
+    }
+    let entry: FaceEntry = f.faces[usize(face)]
+    let font: Font = make_font(face, entry.face, weight >= 600.0, italic, entry.style)
+    return f->intern_font(font)
+}
+
+fn make_font(id: u32, face: sfnt::Face, bold: bool, italic: bool, style: RenderStyle) Font {
+    var drawn: RenderStyle = style
+    // Skia hints no text that isn't upright.
+    if italic {
+        drawn.hinting = Hinting.None
+    }
+    return Font{
+        face: id,
+        variation: 0,
+        synthetic_bold: bold && !face.only_bitmaps,
+        synthetic_italic: italic,
+        style: drawn,
+        adjustment: 0,
+    }
+}
+
+fn (f: mut FontSystem)->style_face(face: u32, weight: f32, italic: bool) u32 {
+    let entry: FaceEntry = f.faces[usize(face)]
+    let bold: bool = weight > 200.0 + f32(entry.face.weight)
+    let font: Font = make_font(face, entry.face, bold, italic && !entry.face.italic, entry.style)
+    return f->intern_font(font)
+}
+
+// A face the system falls back to, by the rules of Blink for those.
+fn (f: mut FontSystem)->fallback_face(face: u32, weight: f32, italic: bool) u32 {
+    let entry: FaceEntry = f.faces[usize(face)]
+    let bold: bool = weight >= 600.0 && !entry.face.bold
+    let font: Font = make_font(face, entry.face, bold, italic && !entry.face.italic, DEFAULT_STYLE)
+    return f->intern_font(font)
+}
+
+// The number of a face's place on its axes: weight, width and slant, then the wishes of the page.
+fn (f: mut FontSystem)->place_face(face: u32, style: [3]f32, wishes: []sfnt::AxisValue) u32 {
+    if !f.faces[usize(face)].face.is_variable() {
+        return 0
+    }
+    var all = List<sfnt::AxisValue>.from([
+        sfnt::AxisValue{ tag: 0x77676874, value: style[0] },
+        sfnt::AxisValue{ tag: 0x77647468, value: style[1] },
+        sfnt::AxisValue{ tag: 0x736C6E74, value: style[2] },
+    ])
+    for w in wishes {
+        all->push(w)
+    }
+    let coords: List<f32> = f.faces[usize(face)].face.place(all)
+    for i, known in f.places {
+        if known == coords {
+            return u32(i)
+        }
+    }
+    f.places->push(own coords)
+    return u32(f.places.len() - 1)
+}
+
+// The declared faces of a family that fit best, by the font matching rules of CSS. True when the
+// page declares it.
+fn (f: mut FontSystem)->add_web_family(
+    scope: u32,
+    key: String,
+    weight: f32,
+    italic: bool,
+    stretch: f32,
+    wishes: []sfnt::AxisValue,
+    found: mut List<SetFont>,
+) bool {
+    let list: List<WebFace> = f.web[usize(scope) - 1]
+    var best: f32 = f32.INF
+    for w in list {
+        if family_key(w.family) == key {
+            best = math::min(best, w.distance(weight, italic, stretch))
+        }
+    }
+    if best == f32.INF {
+        return false
+    }
+    var chosen = List<SetFont>.new()
+    var faces = List<u32>.new()
+    var synthetic = List<bool>.new()
+    // Weight, width and slant each face is set to.
+    var places = List<[3]f32>.new()
+    for w in list.reversed() {
+        if family_key(w.family) == key && w.distance(weight, italic, stretch) == best {
+            chosen->push(SetFont{ font: 0, ranges: w.ranges.clone() })
+            faces->push(w.face)
+            let slant: f32
+            if italic && w.italic {
+                slant = -14.0
+            } else {
+                slant = 0.0
+            }
+            places->push([
+                math::clamp(weight, w.weight_from, w.weight_to),
+                math::clamp(stretch, w.stretch_from, w.stretch_to),
+                slant,
+            ])
+            synthetic->push(weight >= 600.0 && w.weight_to < 600.0)
+            synthetic->push(italic && !w.italic)
+        }
+    }
+    for i, c in mut chosen {
+        if faces[i] >= PENDING_FACE {
+            c.font = faces[i]
+            continue
+        }
+        let adjustment: u32
+        if faces[i] >= ADJUSTED_FACE {
+            adjustment = faces[i] - ADJUSTED_FACE
+            faces[i] = f.adjusted[usize(adjustment)].face
+        } else {
+            adjustment = 0
+        }
+        let variation: u32 = f->place_face(faces[i], places[i], wishes)
+        // A file that is bold or italic itself stays as it is, whatever the page says of it.
+        let face: sfnt::Face = f.faces[usize(faces[i])].face
+        let bold: bool = face.fvar.len == 0 && face.weight >= 600
+        var font: Font = make_font(
+            faces[i],
+            face,
+            synthetic[i * 2] && !bold,
+            synthetic[i * 2 + 1] && !face.italic,
+            DEFAULT_STYLE,
+        )
+        font.variation = variation
+        font.adjustment = adjustment
+        c.font = f->intern_font(font)
+    }
+    found->append(own chosen)
+    return true
+}
+
+// How far a declared face is from a style: width counts most, then slope, then weight.
+fn (w: WebFace).distance(weight: f32, italic: bool, stretch: f32) f32 {
+    var d: f32 = 0.0
+    if stretch < w.stretch_from {
+        d += (w.stretch_from - stretch) * 1000000.0
+        if stretch <= 100.0 {
+            d += 200000000.0
+        }
+    } else if stretch > w.stretch_to {
+        d += (stretch - w.stretch_to) * 1000000.0
+        if stretch > 100.0 {
+            d += 200000000.0
+        }
+    }
+    if italic != w.italic {
+        d += 100000.0
+    }
+    if weight >= w.weight_from && weight <= w.weight_to {
+        return d
+    }
+    let below: bool = w.weight_to < weight
+    let gap: f32
+    if below {
+        gap = weight - w.weight_to
+    } else {
+        gap = w.weight_from - weight
+    }
+    if weight >= 400.0 && weight <= 500.0 {
+        // First up to 500, then below, then above.
+        if !below && w.weight_from <= 500.0 {
+            return d + gap
+        }
+        if below {
+            return d + 1000.0 + gap
+        }
+        return d + 2000.0 + gap
+    }
+    if (weight < 400.0) == below {
+        return d + gap
+    }
+    return d + 1000.0 + gap
+}
+
+// The font of the system for a character no chosen font has, null when none has it.
+fn (f: mut FontSystem)->fallback_font(set: FontSet, c: u32) ?u32 {
+    let key: u64 = (u64(set) << 32) | u64(c)
+    let known: ?u32 = f.fallback.get(key)
+    if known != null {
+        if known == u32.MAX {
+            return null
+        }
+        return known
+    }
+    let weight: f32 = f.sets[usize(set)].weight
+    let italic: bool = f.sets[usize(set)].italic
+    let upright: u32 = f.sets[usize(set)].upright
+    if upright != NO_FONT && f.faces[usize(f.fonts[usize(upright)].face)].face->glyph(c) != 0 {
+        f.fallback->put(key, upright)
+        return upright
+    }
+    let order: String = fallback_order(f.sets[usize(set)].language)
+    for family in order.split("|") {
+        let ids: ?List<u32> = f.families.get(family)
+        if ids == null {
+            continue
+        }
+        let regular: u32 = f.closest(ids, 400.0, false, 100.0)
+        if f.faces[usize(regular)].face->glyph(c) == 0 {
+            continue
+        }
+        let font: u32 = f->fallback_face(regular, weight, italic)
+        f.fallback->put(key, font)
+        return font
+    }
+    f.fallback->put(key, u32.MAX)
+    return null
+}

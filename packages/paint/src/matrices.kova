@@ -1,0 +1,159 @@
+// Where transforms take their marks.
+
+import gfx::raster
+import layout
+import std::math
+
+// The matrix of a transform node, null for one whose back is to the viewer.
+fn (p: mut Player)->matrix_of(l: DisplayList, node: u32) raster::Matrix {
+    if node == p.base {
+        return p.view
+    }
+    let known: ?raster::Matrix = p.matrices[usize(node)]
+    if known != null {
+        return known
+    }
+    let flat: raster::Matrix = flattened(l.matrix_from(node, p.base, f64(p.view.a), p.lead)).then(
+        p.view,
+    )
+    p.matrices[usize(node)] = flat
+    return flat
+}
+
+fn flattened(m: layout::Matrix) raster::Matrix {
+    let w: f64 = m.m[15]
+    if w == 1.0 {
+        return raster::Matrix{
+            a: f32(m.m[0]),
+            b: f32(m.m[4]),
+            c: f32(m.m[1]),
+            d: f32(m.m[5]),
+            e: f32(m.m[3]),
+            f: f32(m.m[7]),
+        }
+    }
+    let by: f64
+    if w == 0.0 {
+        by = 1.0
+    } else {
+        by = 1.0 / w
+    }
+    return raster::Matrix{
+        a: f32(m.m[0] * by),
+        b: f32(m.m[4] * by),
+        c: f32(m.m[1] * by),
+        d: f32(m.m[5] * by),
+        e: f32(m.m[3] * by),
+        f: f32(m.m[7] * by),
+    }
+}
+
+// From a transform's space to the page, which is shown at `scale`.
+fn (l: DisplayList).screen_matrix(node: u32, scale: f64) layout::Matrix {
+    return l.matrix_within(node, 0, scale)
+}
+
+// From a transform's space to that of one around it.
+fn (l: DisplayList).matrix_within(node: u32, base: u32, scale: f64) layout::Matrix {
+    return l.matrix_from(node, base, scale, [0.0, 0.0])
+}
+
+// The same where the space around begins `lead` px into those of the screen.
+fn (l: DisplayList).matrix_from(node: u32, base: u32, scale: f64, lead: [2]f64) layout::Matrix {
+    if node == base {
+        return layout::IDENTITY
+    }
+    let t: TransformNode = l.transforms[usize(node)]
+    var m: layout::Matrix = t.matrix
+    if t.parent != base && t.parent != 0 {
+        var outer: layout::Matrix = l.matrix_from(t.parent, base, scale, lead)
+        if t.flattens {
+            outer = squashed(outer)
+        }
+        m = outer * t.matrix
+    }
+    if t.scrolls && is_upright(m) {
+        // What scrolls lies on whole px of the screen, wherever the box is that it scrolls in: cc's
+        // `UpdateSnapping`.
+        m.m[3] = (math::round(m.m[3] * scale + lead[0]) - lead[0]) / scale
+        m.m[7] = (math::round(m.m[7] * scale + lead[1]) - lead[1]) / scale
+    }
+    return m
+}
+
+// Whether a matrix does no more than to move and to stretch.
+fn is_upright(m: layout::Matrix) bool {
+    for i in 0..<16 {
+        let free: bool = i == 0 || i == 3 || i == 5 || i == 7 || i == 10 || i == 11 || i == 15
+        if !free && m.m[i] != 0.0 {
+            return false
+        }
+    }
+    return m.m[15] == 1.0
+}
+
+// The matrix without depth.
+fn squashed(given: layout::Matrix) layout::Matrix {
+    var m: layout::Matrix = given
+    m.m[2] = 0.0
+    m.m[6] = 0.0
+    m.m[8] = 0.0
+    m.m[9] = 0.0
+    m.m[10] = 1.0
+    m.m[11] = 0.0
+    m.m[14] = 0.0
+    return m
+}
+
+// Whether nothing of what `node` moves is seen, as it has no depth or shows its back and hides it.
+// Outside of a 3D scene only its own turn counts.
+fn (l: DisplayList).is_turned_away(node: u32) bool {
+    var up: u32 = node
+    for up != 0 {
+        if determinant(l.transforms[usize(up)].matrix) == 0.0 {
+            // `ancestors_are_invertible`
+            return true
+        }
+        up = l.transforms[usize(up)].parent
+    }
+    if node == 0 || !l.hides_back(node) {
+        return false
+    }
+    var at: u32 = node
+    for at != 0 && !l.transforms[usize(at)].hides_back {
+        at = l.transforms[usize(at)].parent
+    }
+    var m: layout::Matrix = l.transforms[usize(at)].matrix
+    for at != 0 && !l.transforms[usize(at)].flattens {
+        at = l.transforms[usize(at)].parent
+        m = l.transforms[usize(at)].matrix * m
+    }
+    // The normal of the plane, by the cofactor of its third row and column.
+    return minor(m, 2, 2) * determinant(m) < 0.0
+}
+
+// The determinant of what is left without a row and a column.
+fn minor(m: layout::Matrix, row: usize, column: usize) f64 {
+    var rest: [9]f64 = [9]f64.filled(0.0)
+    var n: usize = 0
+    for i in 0..<16 {
+        if i / 4 != row && i % 4 != column {
+            rest[n] = m.m[i]
+            n += 1
+        }
+    }
+    return (
+        rest[0] * (rest[4] * rest[8] - rest[5] * rest[7])
+        - rest[1] * (rest[3] * rest[8] - rest[5] * rest[6])
+        + rest[2] * (rest[3] * rest[7] - rest[4] * rest[6])
+    )
+}
+
+fn determinant(m: layout::Matrix) f64 {
+    return (
+        m.m[0] * minor(m, 0, 0)
+        - m.m[1] * minor(m, 0, 1)
+        + m.m[2] * minor(m, 0, 2)
+        - m.m[3] * minor(m, 0, 3)
+    )
+}

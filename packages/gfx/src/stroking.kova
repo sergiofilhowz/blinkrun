@@ -1,0 +1,478 @@
+// Strokes. Those wider than a px are filled outlines; thinner ones are drawn as Skia draws
+// hairlines, px by px along their length, with less ink the thinner they are.
+
+import gfx::raster
+import std::math
+
+const HALF: i32 = 1 << 15
+
+// A px that lost its last bits in a turn is still one.
+const NEARLY_ONE: f32 = 0.99999
+
+pub fn (p: mut Painter)->stroke_line(
+    from: raster::Point,
+    to: raster::Point,
+    stroke: raster::Stroke,
+    paint: Paint,
+) {
+    var path = raster::Path.new()
+    path->move_to(from.x, from.y)
+    path->line_to(to.x, to.y)
+    p->stroke_path(path, stroke, paint)
+}
+
+// Upright rectangles with sharp corners are drawn from their edges, to 1/256 of a px.
+pub fn (p: mut Painter)->stroke_rect(r: raster::Rect, stroke: raster::Stroke, paint: Paint) {
+    let m: raster::Matrix = p.state.matrix
+    let easy: bool = (
+        m.keeps_rects()
+        && paint.smooth
+        && stroke.join == raster::Join.Miter
+        && stroke.miter >= 1.4142135
+        && stroke.dashes.len() == 0
+        && stroke.width > 0.0
+        && !r.is_empty()
+    )
+    if !easy {
+        var path = raster::Path.new()
+        path->add_rect(r)
+        p->stroke_path(path, stroke, paint)
+        return
+    }
+    let brush: Brush = p.brush(paint)
+    if brush.is_blank() {
+        return
+    }
+    let wide: f32 = math::abs(m.a + m.c) * stroke.width
+    let high: f32 = math::abs(m.b + m.d) * stroke.width
+    p->frame(r.mapped(m), wide, high, brush)
+}
+
+pub fn (p: mut Painter)->stroke_path(path: raster::Path, stroke: raster::Stroke, paint: Paint) {
+    let m: raster::Matrix = p.state.matrix
+    let wide: f32 = math::sqrt(m.a * m.a + m.b * m.b)
+    let high: f32 = math::sqrt(m.c * m.c + m.d * m.d)
+    var scale: f32 = math::max(wide, high)
+    if !(scale > 0.0) || !math::is_finite(scale) {
+        scale = 1.0
+    }
+    if !paint.smooth && stroke.width > 0.0 && math::min(wide, high) * stroke.width < NEARLY_ONE {
+        // Chromium smooths lines of less than a px in spite of `shape-rendering: crispEdges`,
+        // unless they are that thin both ways and have the caps and joins a stroke has by itself.
+        var other: Paint = paint
+        if (
+            scale * stroke.width < 1.0
+            && stroke.cap == raster::Cap.Butt
+            && stroke.join == raster::Join.Miter
+        ) {
+            other.color.a *= math::sqrt(wide * high) * stroke.width
+            p->stroke_hairs(path, stroke, scale, p.brush(other), false)
+        } else {
+            other.smooth = true
+            p->stroke_path(path, stroke, other)
+        }
+        return
+    }
+    // How much of a px the stroke covers, by Skia's quick guess at a length.
+    let across: f32 = quick_length(m.a * stroke.width, m.b * stroke.width)
+    let down: f32 = quick_length(m.c * stroke.width, m.d * stroke.width)
+    let share: f32
+    let thin: bool = across <= 1.0 && down <= 1.0
+    if stroke.width <= 0.0 {
+        share = 1.0
+    } else {
+        share = (across + down) / 2.0
+    }
+    let hard: bool = !paint.smooth && stroke.width > 0.0
+    if !thin || hard || (share != 1.0 && !paint.blend.takes_coverage_as_alpha()) {
+        p->fill_path(path.stroked(stroke, scale), raster::FillRule.NonZero, paint)
+        return
+    }
+    var brush: Brush = p.brush(paint)
+    brush->fade_by(u32(share * 256.0))
+    p->stroke_hairs(path, stroke, scale, brush, paint.smooth)
+}
+
+// The path as lines without a width.
+fn (p: mut Painter)->stroke_hairs(
+    path: raster::Path,
+    stroke: raster::Stroke,
+    scale: f32,
+    brush: Brush,
+    smooth: bool,
+) {
+    if brush.is_blank() {
+        return
+    }
+    let m: raster::Matrix = p.state.matrix
+    if stroke.dashes.len() > 0 {
+        p->draw_hairs(path.dashes_only(stroke, scale), m, stroke.cap, brush, smooth)
+    } else {
+        p->draw_hairs(path, m, stroke.cap, brush, smooth)
+    }
+}
+
+fn quick_length(x: f32, y: f32) f32 {
+    let a: f32 = math::abs(x)
+    let b: f32 = math::abs(y)
+    return math::max(a, b) + math::min(a, b) / 2.0
+}
+
+// Whether covering a part is the same as painting that much fainter.
+fn (b: Blend).takes_coverage_as_alpha() bool {
+    match b {
+        Blend.SourceOver => return true
+        Blend.DestinationOver => return true
+        Blend.DestinationOut => return true
+        Blend.SourceAtop => return true
+        Blend.Xor => return true
+        Blend.Plus => return true
+        _ => return false
+    }
+}
+
+// Leaves `by` of 256 of the alpha.
+fn (b: mut Brush)->fade_by(by: u32) {
+    if by >= 256 {
+        return
+    }
+    let alpha: u32 = (b.fade * by) >> 8
+    b.fade = alpha
+    b.ink = pack(
+        times_byte(unit_byte(b.color.r), alpha),
+        times_byte(unit_byte(b.color.g), alpha),
+        times_byte(unit_byte(b.color.b), alpha),
+        alpha,
+    )
+}
+
+fn (p: mut Painter)->draw_hairs(
+    path: raster::Path,
+    m: raster::Matrix,
+    cap: raster::Cap,
+    brush: Brush,
+    smooth: bool,
+) {
+    let everywhere = raster::Region{ left: -BEYOND, top: -BEYOND, right: BEYOND, bottom: BEYOND }
+    let clip: raster::Region = p.state.region
+    // They reach a px beyond the line, and caps as far.
+    let touched: raster::Region = path.mapped(m).bounds().outset(2.0, 2.0).region(everywhere)
+    for part in p.tiles.parts(touched, clip, p.corner) {
+        p.state.region = part.shown
+        let there: raster::Path = path.mapped(m.moved(-part.left, -part.top))
+        p->draw_segments(there.segments(cap), part, brush, smooth)
+    }
+    p.state.region = clip
+}
+
+// Of segments that count from the tile's corner.
+fn (p: mut Painter)->draw_segments(
+    segments: []raster::Segment,
+    part: TilePart,
+    brush: Brush,
+    smooth: bool,
+) {
+    let cut: raster::Region = part.cut.moved(-part.left, -part.top)
+    let world = raster::Rect{ left: -32767.0, top: -32767.0, right: 32767.0, bottom: 32767.0 }
+    let slack: f32
+    if smooth {
+        slack = 1.0
+    } else {
+        slack = 0.0
+    }
+    let around: raster::Rect = raster::Rect{
+        left: f32(cut.left),
+        top: f32(cut.top),
+        right: f32(cut.right),
+        bottom: f32(cut.bottom),
+    }.outset(slack, slack)
+    for s in segments {
+        let near: ?raster::Segment = s.within(world)
+        if near == null {
+            continue
+        }
+        let inside: ?raster::Segment = near.within(around)
+        if inside == null {
+            continue
+        }
+        let ax: i32 = i32(inside.from.x * 64.0) + part.left * 64
+        let ay: i32 = i32(inside.from.y * 64.0) + part.top * 64
+        let bx: i32 = i32(inside.to.x * 64.0) + part.left * 64
+        let by: i32 = i32(inside.to.y * 64.0) + part.top * 64
+        if smooth {
+            p->draw_hair(ax, ay, bx, by, brush)
+        } else {
+            p->draw_hard_hair(ax, ay, bx, by, brush)
+        }
+    }
+}
+
+// One line without smoothing, in 1/64 of a px: a px for each step along its longer axis. Those of
+// two lines are painted twice.
+fn (p: mut Painter)->draw_hard_hair(ax: i32, ay: i32, bx: i32, by: i32, brush: Brush) {
+    let level: bool = math::abs(bx - ax) > math::abs(by - ay)
+    // Along the line and across it.
+    var from: i64 = i64(ay)
+    var to: i64 = i64(by)
+    var side: i64 = i64(ax)
+    var other: i64 = i64(bx)
+    if level {
+        from = i64(ax)
+        to = i64(bx)
+        side = i64(ay)
+        other = i64(by)
+    }
+    if from > to {
+        let kept_from: i64 = from
+        from = to
+        to = kept_from
+        let kept_side: i64 = side
+        side = other
+        other = kept_side
+    }
+    let first: i64 = (from + 32) >> 6
+    let end: i64 = (to + 32) >> 6
+    if first == end {
+        return
+    }
+    let slope: i64 = ((other - side) << 16) / (to - from)
+    var at: i64 = (side << 10) + ((slope * ((32 - from) & 63)) >> 6)
+    for i in first..<end {
+        if level {
+            p->blot(i32(i), i32(at >> 16), 1, 255, brush)
+        } else {
+            p->blot(i32(at >> 16), i32(i), 1, 255, brush)
+        }
+        at += slope
+    }
+}
+
+// One line, in 1/64 of a px: a step along its longer axis paints two px across it that share the
+// ink.
+fn (p: mut Painter)->draw_hair(ax: i32, ay: i32, bx: i32, by: i32, brush: Brush) {
+    if math::abs(bx - ax) > 511 * 64 || math::abs(by - ay) > 511 * 64 {
+        let x: i32 = (ax >> 1) + (bx >> 1)
+        let y: i32 = (ay >> 1) + (by >> 1)
+        p->draw_hair(ax, ay, x, y, brush)
+        p->draw_hair(x, y, bx, by, brush)
+        return
+    }
+    let level: bool = math::abs(bx - ax) > math::abs(by - ay)
+    // Along the line and across it.
+    var from: i32 = ay
+    var to: i32 = by
+    var side: i32 = ax
+    var other: i32 = bx
+    if level {
+        from = ax
+        to = bx
+        side = ay
+        other = by
+    }
+    if from > to {
+        let kept_from: i32 = from
+        from = to
+        to = kept_from
+        let kept_side: i32 = side
+        side = other
+        other = kept_side
+    }
+    if from == to {
+        return
+    }
+    let first: i32 = from >> 6
+    let end: i32 = (to + 63) >> 6
+    var at: i32 = side << 10
+    let slope: i32
+    if side != other {
+        slope = ((other - side) << 16) / (to - from)
+        at += (slope * (32 - (from & 63)) + 32) >> 6
+    } else {
+        slope = 0
+    }
+    var start_share: i32 = 64 - (from & 63)
+    let end_share: i32
+    if end - first == 1 {
+        start_share = to - from
+        end_share = 0
+    } else {
+        end_share = to & 63
+    }
+    let clip: raster::Region = p.state.region
+    let low: i32
+    let high: i32
+    if level {
+        low = clip.left
+        high = clip.right
+    } else {
+        low = clip.top
+        high = clip.bottom
+    }
+    for i in first..<end {
+        let share: i32
+        if i == first {
+            share = start_share
+        } else if i == end - 1 && end_share > 0 {
+            share = end_share
+        } else {
+            share = 64
+        }
+        if i >= low && i < high {
+            let middle: i32 = math::max(at + HALF, 0)
+            let part: i32 = (middle >> 8) & 0xFF
+            let place: i32 = middle >> 16
+            let near: u32 = u32(((255 - part) * share) >> 6)
+            let far: u32 = u32((part * share) >> 6)
+            if level {
+                p->blot(i, place - 1, 1, near, brush)
+                p->blot(i, place, 1, far, brush)
+            } else {
+                p->blot(place - 1, i, 1, near, brush)
+                p->blot(place, i, 1, far, brush)
+            }
+        }
+        at += slope
+    }
+}
+
+// Paints a run of px that are all covered the same.
+fn (p: mut Painter)->blot(x: i32, y: i32, count: i32, coverage: u32, brush: Brush) {
+    let clip: raster::Region = p.state.region
+    let left: i32 = math::max(x, clip.left)
+    let right: i32 = math::min(x + count, clip.right)
+    if coverage == 0 || y < clip.top || y >= clip.bottom || left >= right {
+        return
+    }
+    let wide: usize = usize(right - left)
+    for c in mut p.shade[0..<wide] {
+        c.* = u8(coverage)
+    }
+    if p.state.mask != 0 {
+        multiply_coverage(
+            mut p.shade[0..<wide],
+            p.masks[usize(p.state.mask) - 1].row(y, left, wide),
+        )
+    }
+    let to: usize = p.place(left, y)
+    var threads = Threads.new()
+    brush.lay(
+        mut p.target.pixels[to..<(to + wide)],
+        left,
+        y,
+        p.shade[0..<wide],
+        mut p.inks[0..<wide],
+        p.images,
+        Surface.new(0, 0),
+        mut threads,
+    )
+}
+
+// The frame of a rectangle, in px: whole px between its edges, and edges covered by how far they
+// reach into theirs.
+fn (p: mut Painter)->frame(r: raster::Rect, wide: f32, high: f32, brush: Brush) {
+    var outer_left: i32 = dot8(r.left - wide / 2.0)
+    var outer_top: i32 = dot8(r.top - high / 2.0)
+    var outer_right: i32 = dot8(r.right + wide / 2.0)
+    var outer_bottom: i32 = dot8(r.bottom + high / 2.0)
+    var left: i32 = dot8(r.left + wide / 2.0)
+    var top: i32 = dot8(r.top + high / 2.0)
+    var right: i32 = dot8(r.right - wide / 2.0)
+    var bottom: i32 = dot8(r.bottom - high / 2.0)
+    if wide < 1.0 || high < 1.0 {
+        // An edge within one px starts at its border, so that no px is painted twice.
+        settle(mut outer_left, mut left)
+        settle(mut outer_top, mut top)
+        settle(mut right, mut outer_right)
+        settle(mut bottom, mut outer_bottom)
+    }
+    let hollow: bool = left < right && top < bottom
+    let clip: raster::Region = p.state.region
+    let last: i32 = math::min((outer_bottom + 255) >> 8, clip.bottom)
+    for y in math::max(outer_top >> 8, clip.top)..<last {
+        let share: i32 = math::min((y + 1) * 256, outer_bottom) - math::max(y * 256, outer_top)
+        // How much of the row the hole takes.
+        let gap: i32
+        if hollow {
+            gap = math::min((y + 1) * 256, bottom) - math::max(y * 256, top)
+        } else {
+            gap = 0
+        }
+        if gap <= 0 {
+            p->frame_run(outer_left, outer_right, y, math::min(share, 255), brush)
+            continue
+        }
+        p->frame_edges(outer_left, left, right, outer_right, y, share, gap, brush)
+    }
+}
+
+fn settle(from: mut i32, to: mut i32) {
+    if (from >> 8) == (to >> 8) {
+        to.* -= from & 0xFF
+        from.* = (from >> 8) << 8
+    }
+}
+
+// A row from edge to edge.
+fn (p: mut Painter)->frame_run(left: i32, right: i32, y: i32, share: i32, brush: Brush) {
+    if left >= right {
+        return
+    }
+    let first: i32 = left >> 8
+    if first == ((right - 1) >> 8) {
+        p->blot(first, y, 1, u32((share * (right - left)) >> 8), brush)
+        return
+    }
+    var from: i32 = first
+    if (left & 0xFF) != 0 {
+        p->blot(first, y, 1, u32((share * (256 - (left & 0xFF))) >> 8), brush)
+        from += 1
+    }
+    let to: i32 = right >> 8
+    p->blot(from, y, to - from, u32(share), brush)
+    if (right & 0xFF) != 0 {
+        p->blot(to, y, 1, u32((share * (right & 0xFF)) >> 8), brush)
+    }
+}
+
+// A row with a hole from `left` to `right`, which takes `gap` of 256 of it.
+fn (p: mut Painter)->frame_edges(
+    outer_left: i32,
+    left: i32,
+    right: i32,
+    outer_right: i32,
+    y: i32,
+    share: i32,
+    gap: i32,
+    brush: Brush,
+) {
+    let full: i32 = math::min(share, 255)
+    let first: i32 = (left + 255) >> 8
+    let last: i32 = right >> 8
+    // What the hole leaves of its row above or below it.
+    let rest: i32 = math::max(share - gap, 0)
+    if (left >> 8) == ((right - 1) >> 8) {
+        // The hole lies in one px.
+        let open: i32 = ((right - left) * gap) >> 8
+        p->frame_run(outer_left, (left >> 8) << 8, y, full, brush)
+        p->blot(left >> 8, y, 1, u32(math::max(full - open, 0)), brush)
+        p->frame_run(((left >> 8) + 1) << 8, outer_right, y, full, brush)
+        return
+    }
+    p->frame_run(outer_left, (left >> 8) << 8, y, full, brush)
+    if (left & 0xFF) != 0 {
+        p->blot(left >> 8, y, 1, u32(either_share(rest, left & 0xFF)), brush)
+    }
+    p->blot(first, y, last - first, u32(math::min(rest, 255)), brush)
+    if (right & 0xFF) != 0 {
+        p->blot(last, y, 1, u32(either_share(rest, 255 - (right & 0xFF))), brush)
+        p->frame_run((last + 1) << 8, outer_right, y, full, brush)
+    } else {
+        p->frame_run(last << 8, outer_right, y, full, brush)
+    }
+}
+
+// Covered when either share covers it.
+fn either_share(a: i32, b: i32) i32 {
+    let open: i32 = 0xFFFF - (255 - math::min(a, 255)) * (255 - b)
+    return math::min((open + (open >> 7)) >> 8, 255)
+}

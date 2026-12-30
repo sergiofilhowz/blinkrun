@@ -1,0 +1,65 @@
+unheard b none	null null null null 0 0 | null null null null 0 0 | one one null null 0 0 | one one null null 0 0
+unheard b plain	null null null null 0 0 | null null null null 0 0 | one one plain null 0 0 | one one plain null 0 0
+unheard b b	null null null null 0 0 | null null null null 0 0 | null null null null 0 0 | null null null null 0 0
+unheard b p	null null null null 0 0 | null null null null 0 0 | null null null null 0 0 | null null null null 0 0
+unheard b closed	null null null null 0 0 | null null null null 0 0 | one one two null 0 0 | one one two null 0 0
+unheard b deep	null null null null 0 0 | null null null null 0 0 | one one nested null 0 0 | one one nested null 0 0
+unheard closed none	null null null null 0 0 | null null null null 0 0 | two two null null 0 0 | two two null null 0 0
+unheard closed plain	null null null null 0 0 | null null null null 0 0 | two two plain null 0 0 | two two plain null 0 0
+unheard closed b	null null null null 0 0 | null null null null 0 0 | two two one null 0 0 | two two one null 0 0
+unheard closed p	null null null null 0 0 | null null null null 0 0 | two two one null 0 0 | two two one null 0 0
+unheard closed closed	null null null null 0 0 | null null null null 0 0 | null null null null 0 0 | null null null null 0 0
+unheard closed deep	null null null null 0 0 | null null null null 0 0 | two two nested null 0 0 | two two nested null 0 0
+unheard deep none	null null null null 0 0 | null null null null 0 0 | nested nested null null 0 0 | nested nested null null 0 0
+unheard deep plain	null null null null 0 0 | null null null null 0 0 | nested nested plain null 0 0 | nested nested plain null 0 0
+unheard deep b	null null null null 0 0 | null null null null 0 0 | nested nested one null 0 0 | nested nested one null 0 0
+unheard deep p	null null null null 0 0 | null null null null 0 0 | nested nested one null 0 0 | nested nested one null 0 0
+unheard deep closed	null null null null 0 0 | null null null null 0 0 | nested nested two null 0 0 | nested nested two null 0 0
+unheard deep deep	null null null null 0 0 | null null null null 0 0 | null null null null 0 0 | null null null null 0 0
+unheard plain none	plain plain null null 0 0 | plain plain null null 0 0 | plain plain null null 0 0 | plain plain null null 0 0
+unheard plain plain	plain plain plain null 0 0 | plain plain plain null 0 0 | plain plain plain null 0 0 | plain plain plain null 0 0
+unheard plain b	plain plain one null 0 0 | plain plain one null 0 0 | plain plain one null 0 0 | plain plain one null 0 0
+unheard plain p	plain plain one null 0 0 | plain plain one null 0 0 | plain plain one null 0 0 | plain plain one null 0 0
+unheard plain closed	plain plain two null 0 0 | plain plain two null 0 0 | plain plain two null 0 0 | plain plain two null 0 0
+unheard plain deep	plain plain nested null 0 0 | plain plain nested null 0 0 | plain plain nested null 0 0 | plain plain nested null 0 0
+unheard slotted none	slotted slotted null null 0 0 | slotted slotted null null 0 0 | slotted slotted null null 0 0 | slotted slotted null null 0 0
+unheard slotted plain	slotted slotted plain null 0 0 | slotted slotted plain null 0 0 | slotted slotted plain null 0 0 | slotted slotted plain null 0 0
+unheard slotted b	slotted slotted one null 0 0 | slotted slotted one null 0 0 | slotted slotted one null 0 0 | slotted slotted one null 0 0
+unheard slotted p	slotted slotted one null 0 0 | slotted slotted one null 0 0 | slotted slotted one null 0 0 | slotted slotted one null 0 0
+unheard slotted closed	slotted slotted two null 0 0 | slotted slotted two null 0 0 | slotted slotted two null 0 0 | slotted slotted two null 0 0
+unheard slotted deep	slotted slotted nested null 0 0 | slotted slotted nested null 0 0 | slotted slotted nested null 0 0 | slotted slotted nested null 0 0
+heard b none	null null null null 0 0 | null null null null 0 0 | one one null null 0 0 | one one null null 0 0
+heard b plain	null null null null 0 0 | null null null null 0 0 | one one plain null 0 0 | one one plain null 0 0
+heard b b	null null null null 0 0 | null null null null 0 0 | null null null null 0 0 | null null null null 0 0
+heard b p	null null null null 0 0 | null null null null 0 0 | null null null null 0 0 | null null null null 0 0
+heard b closed	null null null null 0 0 | null null null null 0 0 | one one two null 0 0 | one one two null 0 0
+heard b deep	null null null null 0 0 | null null null null 0 0 | one one nested null 0 0 | one one nested null 0 0
+heard closed none	null null null null 0 0 | null null null null 0 0 | two two null null 0 0 | two two null null 0 0
+heard closed plain	null null null null 0 0 | null null null null 0 0 | two two plain null 0 0 | two two plain null 0 0
+heard closed b	null null null null 0 0 | null null null null 0 0 | two two one null 0 0 | two two one null 0 0
+heard closed p	null null null null 0 0 | null null null null 0 0 | two two one null 0 0 | two two one null 0 0
+heard closed closed	null null null null 0 0 | null null null null 0 0 | null null null null 0 0 | null null null null 0 0
+heard closed deep	null null null null 0 0 | null null null null 0 0 | two two nested null 0 0 | two two nested null 0 0
+heard deep none	null null null null 0 0 | null null null null 0 0 | nested nested null null 0 0 | nested nested null null 0 0
+heard deep plain	null null null null 0 0 | null null null null 0 0 | nested nested plain null 0 0 | nested nested plain null 0 0
+heard deep b	null null null null 0 0 | null null null null 0 0 | nested nested one null 0 0 | nested nested one null 0 0
+heard deep p	null null null null 0 0 | null null null null 0 0 | nested nested one null 0 0 | nested nested one null 0 0
+heard deep closed	null null null null 0 0 | null null null null 0 0 | nested nested two null 0 0 | nested nested two null 0 0
+heard deep deep	null null null null 0 0 | null null null null 0 0 | null null null null 0 0 | null null null null 0 0
+heard plain none	plain plain null null 0 0 | plain plain null null 0 0 | plain plain null null 0 0 | plain plain null null 0 0
+heard plain plain	plain plain plain null 0 0 | plain plain plain null 0 0 | plain plain plain null 0 0 | plain plain plain null 0 0
+heard plain b	plain plain one null 0 0 | plain plain one null 0 0 | plain plain one null 0 0 | plain plain one null 0 0
+heard plain p	plain plain one null 0 0 | plain plain one null 0 0 | plain plain one null 0 0 | plain plain one null 0 0
+heard plain closed	plain plain two null 0 0 | plain plain two null 0 0 | plain plain two null 0 0 | plain plain two null 0 0
+heard plain deep	plain plain nested null 0 0 | plain plain nested null 0 0 | plain plain nested null 0 0 | plain plain nested null 0 0
+heard slotted none	slotted slotted null null 0 0 | slotted slotted null null 0 0 | slotted slotted null null 0 0 | slotted slotted null null 0 0
+heard slotted plain	slotted slotted plain null 0 0 | slotted slotted plain null 0 0 | slotted slotted plain null 0 0 | slotted slotted plain null 0 0
+heard slotted b	slotted slotted one null 0 0 | slotted slotted one null 0 0 | slotted slotted one null 0 0 | slotted slotted one null 0 0
+heard slotted p	slotted slotted one null 0 0 | slotted slotted one null 0 0 | slotted slotted one null 0 0 | slotted slotted one null 0 0
+heard slotted closed	slotted slotted two null 0 0 | slotted slotted two null 0 0 | slotted slotted two null 0 0 | slotted slotted two null 0 0
+heard slotted deep	slotted slotted nested null 0 0 | slotted slotted nested null 0 0 | slotted slotted nested null 0 0 | slotted slotted nested null 0 0
+stopped	one one two null 0 0
+again	two-b null null null null 0 0
+late	one one - window 3 8 then one one - null 0 0
+inside	null null - null 0 0
+root	null null - null 0 0

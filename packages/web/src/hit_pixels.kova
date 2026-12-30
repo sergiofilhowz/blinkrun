@@ -1,0 +1,368 @@
+import css
+import layout
+import std::math
+
+// What a hit test asks with: not a point, but the square from it to a pixel right and down of it,
+// as Chromium's `HitTestLocation` does. So a box is hit a little before its edge, and one of less
+// than a pixel still can be. What stands in a transform is asked with what the pixel of the window
+// is there.
+
+// Further than anything is.
+const EVERYWHERE: f64 = 1.0e300
+
+// The bounds of such a square, from its point, in 1/64 px of the box at hand.
+struct Pixel {
+    left: f64,
+    top: f64,
+    right: f64,
+    bottom: f64,
+    // Its upper and its left side. They matter when it is `turned`, so that its bounds hold more
+    // than it does.
+    across: layout::Point,
+    down: layout::Point,
+    turned: bool,
+}
+
+struct Spot {
+    // From the corner of the border box, in 1/64 px.
+    at: layout::Point,
+    pixel: Pixel,
+}
+
+// Layout knows no less than 1/64 px: a point falls on the one before it.
+fn pixel_at(at: layout::Point) Pixel {
+    let left: f64 = math::floor(at.x) - at.x
+    let top: f64 = math::floor(at.y) - at.y
+    return Pixel{
+        left: left,
+        top: top,
+        right: left + UNIT,
+        bottom: top + UNIT,
+        across: layout::Point{ x: UNIT, y: 0.0 },
+        down: layout::Point{ x: 0.0, y: UNIT },
+        turned: false,
+    }
+}
+
+fn (s: Spot).moved(x: f64, y: f64) Spot {
+    return Spot{ at: layout::Point{ x: s.at.x + x, y: s.at.y + y }, pixel: s.pixel }
+}
+
+// The same pixel in the space that a matrix leads to.
+fn (s: Spot).mapped(by: layout::Matrix) Spot {
+    let at: layout::Point = by.map(layout::Point{ x: s.at.x / UNIT, y: s.at.y / UNIT })
+    let point = layout::Point{ x: at.x * UNIT, y: at.y * UNIT }
+    let across: layout::Point = side_mapped(by, s.at, s.pixel.across, point)
+    let down: layout::Point = side_mapped(by, s.at, s.pixel.down, point)
+    let left: f64 = math::min(0.0, across.x) + math::min(0.0, down.x)
+    let top: f64 = math::min(0.0, across.y) + math::min(0.0, down.y)
+    let right: f64 = math::max(0.0, across.x) + math::max(0.0, down.x)
+    let bottom: f64 = math::max(0.0, across.y) + math::max(0.0, down.y)
+    return Spot{
+        at: point,
+        pixel: Pixel{
+            left: math::floor(point.x + left) - point.x,
+            top: math::floor(point.y + top) - point.y,
+            right: math::ceil(point.x + right) - point.x,
+            bottom: math::ceil(point.y + bottom) - point.y,
+            across: across,
+            down: down,
+            turned: !(
+                (is_hair(across.y) && is_hair(down.x)) || (is_hair(across.x) && is_hair(down.y))
+            ),
+        },
+    }
+}
+
+fn side_mapped(
+    by: layout::Matrix,
+    at: layout::Point,
+    side: layout::Point,
+    point: layout::Point,
+) layout::Point {
+    let end: layout::Point = by.map(
+        layout::Point{ x: (at.x + side.x) / UNIT, y: (at.y + side.y) / UNIT },
+    )
+    return layout::Point{ x: end.x * UNIT - point.x, y: end.y * UNIT - point.y }
+}
+
+fn is_hair(x: f64) bool {
+    return math::abs(x) < 0.0001
+}
+
+// Whether the square at a point has something of a rect. Nothing has something of an empty one.
+fn (it: Pixel).meets(x: f64, y: f64, left: f64, top: f64, right: f64, bottom: f64) bool {
+    if left >= right || top >= bottom {
+        return false
+    }
+    if (
+        x + it.right <= left || x + it.left >= right || y + it.bottom <= top || y + it.top >= bottom
+    ) {
+        return false
+    }
+    if !it.turned {
+        return true
+    }
+    return (
+        !lies_past(it.across, it.down, left - x, top - y, right - x, bottom - y)
+        && !lies_past(it.down, it.across, left - x, top - y, right - x, bottom - y)
+    )
+}
+
+// Whether a rect lies beyond the line along one side of the square, or beyond the line along the
+// side across from it.
+fn lies_past(
+    side: layout::Point,
+    other: layout::Point,
+    left: f64,
+    top: f64,
+    right: f64,
+    bottom: f64,
+) bool {
+    var least: f64 = EVERYWHERE
+    var most: f64 = -EVERYWHERE
+    for px in [left, right] {
+        for py in [top, bottom] {
+            let far: f64 = px * -side.y + py * side.x
+            least = math::min(least, far)
+            most = math::max(most, far)
+        }
+    }
+    let width: f64 = other.x * -side.y + other.y * side.x
+    return most <= math::min(0.0, width) || least >= math::max(0.0, width)
+}
+
+// Whether the square has something of a box with round corners.
+fn (it: Pixel).meets_round(x: f64, y: f64, r: RoundBox) bool {
+    if !it.meets(x, y, r.left, r.top, r.right, r.bottom) {
+        return false
+    }
+    for i in 0..<4 {
+        let rx: f64 = r.across[i]
+        let ry: f64 = r.along[i]
+        if rx <= 0.0 || ry <= 0.0 {
+            continue
+        }
+        let at_left: bool = i == 0 || i == 3
+        let at_top: bool = i < 2
+        let cx: f64
+        if at_left {
+            cx = r.left + rx
+        } else {
+            cx = r.right - rx
+        }
+        let cy: f64
+        if at_top {
+            cy = r.top + ry
+        } else {
+            cy = r.bottom - ry
+        }
+        // The point of the square that is nearest to the middle of the corner's curve.
+        let nx: f64 = math::clamp(cx, x + it.left, x + it.right)
+        let ny: f64 = math::clamp(cy, y + it.top, y + it.bottom)
+        if (at_left && nx >= cx) || (!at_left && nx <= cx) {
+            continue
+        }
+        if (at_top && ny >= cy) || (!at_top && ny <= cy) {
+            continue
+        }
+        let ux: f64 = (nx - cx) / rx
+        let uy: f64 = (ny - cy) / ry
+        if ux * ux + uy * uy > 1.0 {
+            return false
+        }
+    }
+    return true
+}
+
+// A rect with round corners, in 1/64 px; the radii from the upper left corner around.
+struct RoundBox {
+    left: f64,
+    top: f64,
+    right: f64,
+    bottom: f64,
+    across: [4]f64,
+    along: [4]f64,
+}
+
+fn is_zero(length: css::Length) bool {
+    match length {
+        css::Length.Px => return length.v == 0.0
+        _ => return false
+    }
+}
+
+fn is_round(s: css::Style) bool {
+    return (
+        !is_zero(s.border_top_left_radius)
+        || !is_zero(s.border_top_right_radius)
+        || !is_zero(s.border_bottom_right_radius)
+        || !is_zero(s.border_bottom_left_radius)
+    )
+}
+
+// The border box of a box with its corners.
+fn (p: Page).round_box(b: layout::BoxId) RoundBox {
+    let g: layout::Geometry = p.geometry(b)
+    return p.round_rect(p.styled.engine.style_at(p.box_style(b).id), g.w, g.h)
+}
+
+// A fragment of an inline box, which has round corners only where the box begins and ends.
+fn (p: Page).round_fragment(s: css::Style, f: layout::Fragment) RoundBox {
+    var out: RoundBox = p.round_rect(s, f.w, f.h)
+    for i in 0..<4 {
+        let flag: u8
+        if i == 0 || i == 3 {
+            flag = layout::FRAGMENT_LEFT
+        } else {
+            flag = layout::FRAGMENT_RIGHT
+        }
+        if (f.flags & flag) == 0 {
+            out.across[i] = 0.0
+        }
+    }
+    out.left += f64(f.x)
+    out.right += f64(f.x)
+    out.top += f64(f.y)
+    out.bottom += f64(f.y)
+    return out
+}
+
+fn (p: Page).round_rect(s: css::Style, width: i32, height: i32) RoundBox {
+    let w: f32 = layout::px_of(width)
+    let h: f32 = layout::px_of(height)
+    let t: css::StyleTables = p.styled.engine.tables
+    var out = RoundBox{
+        left: 0.0,
+        top: 0.0,
+        right: f64(width),
+        bottom: f64(height),
+        across: [
+            f64(t.resolve_or_zero(s.border_top_left_radius, w)) * UNIT,
+            f64(t.resolve_or_zero(s.border_top_right_radius, w)) * UNIT,
+            f64(t.resolve_or_zero(s.border_bottom_right_radius, w)) * UNIT,
+            f64(t.resolve_or_zero(s.border_bottom_left_radius, w)) * UNIT,
+        ],
+        along: [
+            f64(t.resolve_or_zero(s.border_top_left_radius_y, h)) * UNIT,
+            f64(t.resolve_or_zero(s.border_top_right_radius_y, h)) * UNIT,
+            f64(t.resolve_or_zero(s.border_bottom_right_radius_y, h)) * UNIT,
+            f64(t.resolve_or_zero(s.border_bottom_left_radius_y, h)) * UNIT,
+        ],
+    }
+    // Corners that would overlap get smaller together.
+    var shrink: f64 = 1.0
+    shrink = less_of(shrink, out.right, out.across[0] + out.across[1])
+    shrink = less_of(shrink, out.right, out.across[2] + out.across[3])
+    shrink = less_of(shrink, out.bottom, out.along[0] + out.along[3])
+    shrink = less_of(shrink, out.bottom, out.along[1] + out.along[2])
+    for i in 0..<4 {
+        out.across[i] *= shrink
+        out.along[i] *= shrink
+    }
+    return out
+}
+
+fn less_of(shrink: f64, room: f64, wanted: f64) f64 {
+    if wanted > room {
+        return math::min(shrink, room / wanted)
+    }
+    return shrink
+}
+
+// Its padding box: the corners are as much less round as the borders are wide.
+fn (p: Page).round_padding(b: layout::BoxId) RoundBox {
+    var out: RoundBox = p.round_box(b)
+    let r: layout::Rect = p.view.boxes.work.padding_box(p.view.boxes.tree, b)
+    let sides: [4]f64 = [f64(r.x), out.right - f64(r.right()), out.right - f64(r.right()), f64(r.x)]
+    let ends: [4]f64 = [
+        f64(r.y),
+        f64(r.y),
+        out.bottom - f64(r.bottom()),
+        out.bottom - f64(r.bottom()),
+    ]
+    for i in 0..<4 {
+        out.across[i] = math::max(0.0, out.across[i] - sides[i])
+        out.along[i] = math::max(0.0, out.along[i] - ends[i])
+    }
+    out.left = f64(r.x)
+    out.top = f64(r.y)
+    out.right = f64(r.right())
+    out.bottom = f64(r.bottom())
+    return out
+}
+
+// ---- what cuts ----------------------------------------------------------------------------------------------------------
+
+// Whether what a box cuts off leaves something of the square, by the straight sides of its padding
+// box.
+fn (p: Page).lets_in(b: layout::BoxId, x: f64, y: f64, pixel: Pixel) bool {
+    let s: layout::BoxStyle = p.box_style(b)
+    if !cuts(s) {
+        return true
+    }
+    let r: layout::Rect = p.view.boxes.work.padding_box(p.view.boxes.tree, b)
+    let more = f64(s.overflow_clip_margin)
+    let left: f64
+    let right: f64
+    if s.overflow_x != css::Overflow.Visible {
+        left = f64(r.x) - more
+        right = f64(r.right()) + more
+    } else {
+        left = -EVERYWHERE
+        right = EVERYWHERE
+    }
+    let top: f64
+    let bottom: f64
+    if s.overflow_y != css::Overflow.Visible {
+        top = f64(r.y) - more
+        bottom = f64(r.bottom()) + more
+    } else {
+        top = -EVERYWHERE
+        bottom = EVERYWHERE
+    }
+    return pixel.meets(x, y, left, top, right, bottom)
+}
+
+// The same for what is in the flow of the box: for that the round corners count, for layers they
+// don't.
+fn (p: Page).lets_flow_in(b: layout::BoxId, x: f64, y: f64, pixel: Pixel) bool {
+    if !cuts(p.box_style(b)) {
+        return true
+    }
+    if !p.lets_in(b, x, y, pixel) {
+        return false
+    }
+    if !is_round(p.styled.engine.style_at(p.box_style(b).id)) {
+        return true
+    }
+    return pixel.meets_round(x, y, p.round_padding(b))
+}
+
+fn (p: Page).has_css_clip(b: layout::BoxId) bool {
+    let s: css::Style = p.styled.engine.style_at(p.box_style(b).id)
+    return (
+        s.clip != 0 && (s.position == css::Position.Absolute || s.position == css::Position.Fixed)
+    )
+}
+
+// Whether `clip: rect(…)` of a box leaves something of the pixel at a point of the window.
+fn (p: Page).is_in_css_clip(b: layout::BoxId, point: layout::Point) bool {
+    let spot: ?Spot = p.spot_in(b, point, false)
+    if spot == null {
+        return false
+    }
+    let g: layout::Geometry = p.geometry(b)
+    let t: css::StyleTables = p.styled.engine.tables
+    let c: css::ClipRect = t.clips[usize(p.styled.engine.style_at(p.box_style(b).id).clip)]
+    let w: f32 = layout::px_of(g.w)
+    let h: f32 = layout::px_of(g.h)
+    return spot.pixel.meets(
+        spot.at.x,
+        spot.at.y,
+        f64(layout::lu(t.resolve(c.left, w) ?? 0.0)),
+        f64(layout::lu(t.resolve(c.top, h) ?? 0.0)),
+        f64(layout::lu(t.resolve(c.right, w) ?? w)),
+        f64(layout::lu(t.resolve(c.bottom, h) ?? h)),
+    )
+}

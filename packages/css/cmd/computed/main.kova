@@ -1,0 +1,162 @@
+import css
+import dom
+import dom::html
+import std
+import std::fs
+import std::stdout
+
+// Prints the computed values of all elements of a page, for a comparison with Chromium: a line
+// `#<n> <tag>` for each element that has a style, then `property<tab>value` for each longhand.
+//
+// Usage: computed <file.html> [width height [dark|light [container…]]] A container is
+// `n,width,height,both,vertical`, by the number of its element. A font is `font;` with its
+// families, size, weight, stretch and style, then the width of `0` and of an ideograph, the height
+// of `x`, of capitals and of a line, all parted by `;`.
+
+fn main(args: []String, io: std::Io) u8!std::IoError {
+    if args.len() < 2 {
+        try stdout::print(
+            "usage: computed <file.html> [width height [dark|light [container...]]]\n",
+            io,
+        )
+        return 2
+    }
+    var file = try fs::FileReader.open(args[1], io)
+    let text: String = try file->read_all(64_000_000, io)
+    var environment: css::Environment = css::Environment.desktop(1280.0, 720.0, 1.0)
+    environment.dark = args.len() > 4 && args[4] == "dark"
+    var d: dom::Dom = dom::Dom.new()
+    let document: dom::NodeId = d->create_document(true)
+    html::parse(mut d, document, text, true)
+    var e: css::StyleEngine = css::StyleEngine.new(document, environment)
+    var states: css::NodeStates = css::NodeStates.new()
+    e->load_style_elements(mut d)
+    e->update(mut d, mut states)
+    answer_fonts(mut e, args)
+    e->update(mut d, mut states)
+    let elements: List<dom::NodeId> = elements_of(d, document)
+    for i in 5..<args.len() {
+        if args[i].starts_with("font;") {
+            continue
+        }
+        let parts: List<String> = parts_of(args[i], ",")
+        let n: usize = usize.parse(parts[0]) ?? 0
+        let size = css::ContainerSize{
+            width: f32.parse(parts[1]) ?? 0.0,
+            height: f32.parse(parts[2]) ?? 0.0,
+            inline_known: true,
+            block_known: parts[3] == "1",
+            vertical: parts[4] == "1",
+        }
+        e.containers->put(elements[n], size)
+        // One at a time, as inner ones change with outer ones.
+        e->update(mut d, mut states)
+        answer_fonts(mut e, args)
+        e->update(mut d, mut states)
+    }
+    // A font may be wanted only after another one was measured.
+    for _ in 0..<4 {
+        answer_fonts(mut e, args)
+        e->update(mut d, mut states)
+    }
+    var names: List<String> = css::computed_names()
+    for name in css::longhand_names() {
+        if !names.contains(name) {
+            names->push(name.clone())
+        }
+    }
+    var out = ""
+    var n: u32 = 0
+    var node: dom::NodeId = d.next_in_tree(document, document)
+    for node != 0 {
+        if d.is_element(node) {
+            out->append("#${n} ${d.name_text(node)}\n")
+            for name in names {
+                let value: ?String = e->computed_text(
+                    d,
+                    states,
+                    node,
+                    css::PseudoElement.None,
+                    name,
+                    null,
+                )
+                out->append("${name}\t${own value ?? "(none)"}\n")
+            }
+            n += 1
+        }
+        node = d.next_in_tree(node, document)
+    }
+    try stdout::print(out, io)
+    return 0
+}
+
+fn elements_of(d: dom::Dom, document: dom::NodeId) List<dom::NodeId> {
+    var all = List<dom::NodeId>.new()
+    var node: dom::NodeId = d.next_in_tree(document, document)
+    for node != 0 {
+        if d.is_element(node) {
+            all->push(node)
+        }
+        node = d.next_in_tree(node, document)
+    }
+    return all
+}
+
+fn parts_of(text: String, by: String) List<String> {
+    var parts = List<String>.new()
+    for part in text.split(by) {
+        parts->push(part.clone())
+    }
+    return parts
+}
+
+fn answer_fonts(e: mut css::StyleEngine, args: []String) {
+    let wanted: List<css::FontKey> = e.wanted_metrics.clone()
+    e.wanted_metrics->clear()
+    for key in wanted {
+        var family = ""
+        for i, name in e.tables.families[usize(key.family)].names {
+            if i > 0 {
+                family->append("|")
+            }
+            family->append(name.name)
+        }
+        let style: String
+        match key.style {
+            css::FontStyle.Normal => style = "normal"
+            css::FontStyle.Italic => style = "italic"
+            css::FontStyle.Oblique => style = "oblique"
+        }
+        for i in 5..<args.len() {
+            let p: List<String> = parts_of(args[i], ";")
+            if p[0] != "font" || p[1] != family || p[5] != style {
+                continue
+            }
+            // Chromium writes six digits of a size.
+            let apart: f32 = number(p[2]) / key.size
+            if (
+                apart > 1.0001
+                || apart < 0.9999
+                || number(p[3]) != key.weight
+                || number(p[4]) != key.stretch
+            ) {
+                continue
+            }
+            e->set_font_metrics(
+                key,
+                css::FontMetrics{
+                    zero_width: number(p[6]),
+                    ideograph_width: number(p[7]),
+                    x_height: number(p[8]),
+                    cap_height: number(p[9]),
+                    line_height: number(p[10]),
+                },
+            )
+            break
+        }
+    }
+}
+
+fn number(text: String) f32 {
+    return f32.parse(text) ?? 0.0
+}

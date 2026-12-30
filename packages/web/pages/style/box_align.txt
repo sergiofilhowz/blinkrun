@@ -1,0 +1,27 @@
+ 	stretch stretch
+ align-items:end	stretch stretch
+ direction:rtl	stretch stretch
+stretch 	stretch stretch
+stretch align-items:end	stretch stretch
+stretch direction:rtl	stretch stretch
+start 	start stretch
+start align-items:end	start stretch
+start direction:rtl	start stretch
+end 	end stretch
+end align-items:end	end stretch
+end direction:rtl	end stretch
+center 	center stretch
+center align-items:end	center stretch
+center direction:rtl	center stretch
+baseline 	baseline stretch
+baseline align-items:end	baseline stretch
+baseline direction:rtl	baseline stretch
+flex-start 	stretch stretch
+flex-start align-items:end	stretch stretch
+flex-start direction:rtl	stretch stretch
+inherit 	stretch stretch
+inherit align-items:end	stretch stretch
+inherit direction:rtl	stretch stretch
+normal 	stretch stretch
+normal align-items:end	stretch stretch
+normal direction:rtl	stretch stretch

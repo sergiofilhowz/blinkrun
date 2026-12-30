@@ -1,0 +1,28 @@
+(async () => { const out = {}; const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const run = async (name, html) => { window.told = []; window.say = (w) => told.push(w); const f = document.createElement('iframe'); const done = new Promise((r) => { f.onload = () => { told.push('frame load'); r(); }; }); f.srcdoc = `<!doctype html><script>const say = (w) => parent.told.push(w); addEventListener('DOMContentLoaded', () => say('dcl')); addEventListener('load', () => say('load'))<\/script><body>${html}`; document.body.append(f); const r = await Promise.race([done, wait(500).then(() => 'never')]); if (r) told.push(r); await wait(50); out[name] = told.join(' '); f.remove(); };
+  await run('js, then srcdoc', `<script>const i = document.createElement('iframe'); i.src = "javascript:void parent.say('js')"; document.body.append(i); i.srcdoc = 'PASS'; onload = () => say(i.contentDocument.body.innerText)<\/script>`);
+  await run('js, then a page', `<script>location.href = "javascript:void say('js')"; location.href = 'about:blank?1'; say('a')<\/script>`);
+  await run('js, then a fragment', `<script>location.href = "javascript:void say('js')"; location.hash = 'x'; say('a')<\/script>`);
+  await run('js, then stop', `<script>location.href = "javascript:void say('js')"; stop(); say('a')<\/script>`);
+  await run('js, then open', `<script>const i = document.createElement('iframe'); i.src = "javascript:void parent.say('js')"; document.body.append(i); i.contentDocument.open(); i.contentDocument.write('PASS'); i.contentDocument.close(); onload = () => say(i.contentDocument.body.innerText)<\/script>`);
+  await run('js after load', `<script>onload = () => { location.href = "javascript:void say('js')"; say('a'); setTimeout(() => say('timer')); }<\/script>`);
+  await run('js that loads', `<script>location.href = "javascript:document.body.append(Object.assign(new Image, {src: 'http://other.test/a.png', onerror: () => say('image')})); void say('js')"; say('a')<\/script>`);
+  await run('js with a text and a load', `<script>location.href = "javascript:'<script>parent.say(1); onload = () => parent.say(2)<\\/script>'"; say('a')<\/script>`);
+  await run('js with two texts', `<script>location.href = "javascript:'<p>one'"; location.href = "javascript:parent.say(document.body.innerText)"; say('a')<\/script>`);
+  await run('two frames', `<iframe srcdoc="<script>parent.parent.say(1); onload = () => { setTimeout(() => parent.parent.say('timer 1')); parent.parent.say('load 1') }<\/script>" onload="say('frame 1')"></iframe>`);
+  await run('a frame in a frame', `<iframe srcdoc="<iframe srcdoc='<script>onload = () => { setTimeout(() => parent.parent.parent.say(4)); parent.parent.parent.say(1) }<\/script>' onload='parent.parent.say(2)'></iframe><script>onload = () => parent.parent.say(3)<\/script>" onload="say('frame')"></iframe>`);
+  await run('open itself in load', `<script>onload = () => { const s = say; s('L'); document.open(); document.write('<script>parent.told.push(5); onload = () => parent.told.push(6)<\\/script>'); document.close(); s('closed'); }<\/script>`);
+  await run('message in load', `<iframe srcdoc="<script>onload = () => { parent.postMessage('m', '*'); Promise.resolve().then(() => parent.parent.say('micro')) }<\/script>" onload="say('frame')"></iframe><script>onmessage = () => say('message')<\/script>`);
+  await run('module with a bad address', `<script type=module src="http://[" onerror="say('error')"><\/script><script>say('a')<\/script>`);
+  await run('js url', `<script>location.href = "javascript:void say('js')"; setTimeout(() => say('timer')); say('a')<\/script><script>say('b')<\/script>`);
+  await run('js url in dcl', `<script>addEventListener('DOMContentLoaded', () => { location.href = "javascript:void say('js')"; say('a') })<\/script>`);
+  await run('js url of a frame', `<iframe src="javascript:void parent.parent.say('js')"></iframe><script>say('a')<\/script>`);
+  await run('js link', `<a id=a href="javascript:void say('js')">x</a><script>a.click(); say('a')<\/script>`);
+  await run('js url and open', `<script>const i = document.createElement('iframe'); i.src = "javascript:'FAIL'"; document.body.append(i); i.contentDocument.open(); i.contentDocument.write('PASS'); i.contentDocument.close(); onload = () => say(i.contentDocument.body.innerText)<\/script>`);
+  await run('js url and open, no close', `<script>const i = document.createElement('iframe'); i.src = "javascript:'FAIL'"; document.body.append(i); i.contentDocument.open(); i.contentDocument.write('PASS'); onload = () => say(i.contentDocument.body.innerText)<\/script>`);
+  await run('open, then js url', `<iframe id=i></iframe><script>i.contentDocument.open(); i.contentDocument.write('OLD'); i.contentDocument.close(); i.contentWindow.location.href = "javascript:'NEW'"; onload = () => say(i.contentDocument.body.innerText)<\/script>`);
+  await run('js text for itself', `<script>i = 0; location.href = "javascript:'<p>NEW'"; say('a')<\/script>`);
+  await run('js text after load', `<iframe id=i></iframe><script>onload = () => { say(i.contentDocument.body.innerText); i.onload = () => say('i load ' + i.contentDocument.body.innerText); i.contentWindow.location.href = "javascript:'NEW'"; }<\/script>`);
+  await run('js url with src after', `<script>const i = document.createElement('iframe'); i.src = "javascript:'FAIL'"; document.body.append(i); i.srcdoc = 'PASS'; onload = () => say(i.contentDocument.body.innerText)<\/script>`);
+  await run('js url that throws', `<iframe src="javascript:parent.parent.say('js'); null.x"></iframe>`);
+  return out; })()

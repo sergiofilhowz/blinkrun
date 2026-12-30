@@ -1,0 +1,681 @@
+import dom
+import jsvm
+import std
+import std::mem
+
+// `MutationObserver`, and `slotchange`, which comes at the same time. `changed` reads the tree's
+// records in order; what an observer asked for becomes a `MutationRecord` of its own, delivered in
+// a microtask.
+
+// Bits of `Registration.options`.
+const OBSERVE_CHILDREN: u32 = 1
+
+const OBSERVE_ATTRIBUTES: u32 = 2
+
+const OBSERVE_TEXT: u32 = 4
+
+const OBSERVE_SUBTREE: u32 = 8
+
+const OBSERVE_OLD_ATTRIBUTE: u32 = 16
+
+const OBSERVE_OLD_TEXT: u32 = 32
+
+const OBSERVE_FILTER: u32 = 64
+
+struct Registration {
+    observer: u32,
+    node: u32,
+    options: u32,
+    filter: List<u32>,
+    // On a tree that was taken out of an observed one: until the next delivery.
+    passing: bool,
+}
+
+pub struct ObserverState {
+    callback: jsvm::Value,
+    records: List<u32>,
+    // Later observers hear later.
+    order: u64,
+}
+
+pub enum RecordKind implements std::Equality {
+    Children,
+    Attributes,
+    Text,
+}
+
+pub struct RecordState {
+    kind: RecordKind,
+    target: u32,
+    added: List<u32>,
+    removed: List<u32>,
+    previous: u32,
+    next: u32,
+    // The local name of the attribute, and its namespace.
+    name: u32,
+    namespace: u32,
+    old: ?String,
+    // The lists as objects, once a script asked.
+    added_list: u32,
+    removed_list: u32,
+}
+
+// Changes of the children of one node that count as one: what a call took out at a place, and what
+// it put there.
+struct ChildChange {
+    target: u32,
+    added: List<u32>,
+    removed: List<u32>,
+    previous: u32,
+    next: u32,
+    last_added: u32,
+}
+
+pub struct Observers {
+    pub any: bool,
+    // The number of a change that observers don't hear of, plus one.
+    pub unheard: u64 = 0,
+    // The parser runs: each node it makes is a change of its own.
+    pub apart: bool,
+    items: Slab<ObserverState>,
+    records: Slab<RecordState>,
+    registrations: List<Registration>,
+    open: ?ChildChange,
+    asked: bool,
+    // The delivery waits among the microtasks.
+    told_soon: bool,
+    deliver: jsvm::Value,
+    next_order: u64,
+    // The nodes of each slot when it was last looked at, and the slots that hear of a change.
+    slots: Map<u32, List<u32>>,
+    changed_slots: List<u32>,
+}
+
+pub fn Observers.new() Observers {
+    return Observers{
+        any: false,
+        apart: false,
+        items: Slab<ObserverState>.new(),
+        records: Slab<RecordState>.new(),
+        registrations: List<Registration>.new(),
+        open: null,
+        asked: false,
+        told_soon: false,
+        deliver: jsvm::UNDEFINED,
+        next_order: 0,
+        slots: Map<u32, List<u32>>.new(),
+        changed_slots: List<u32>.new(),
+        ..
+    }
+}
+
+// ---- the interface -------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->new_mutation_observer(callback: jsvm::Value) u32 {
+    let order: u64 = p.observers.next_order
+    p.observers.next_order += 1
+    return p.observers.items->add(
+        CLASS_MUTATION_OBSERVER,
+        ObserverState{ callback: callback, records: List<u32>.new(), order: order },
+    )
+}
+
+pub fn (p: mut Page)->wrap_mutation_observer(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.observers.items->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_mutation_observer(handle: u32) {
+    p->stop_mutation_observer(handle)
+    p.observers.items->remove(handle)
+}
+
+fn (p: mut Page)->optional_flag(
+    vm: mut jsvm::Vm,
+    options: jsvm::Value,
+    name: String,
+) ?bool!jsvm::Thrown {
+    let value: jsvm::Value = try p->dictionary_member(mut vm, options, name)
+    if value.is_undefined() {
+        return null
+    }
+    return vm.truthy(value)
+}
+
+pub fn (p: mut Page)->mutation_observer_observe(
+    vm: mut jsvm::Vm,
+    this: u32,
+    target: dom::NodeId,
+    options: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    // Dictionaries are read in the order of the alphabet.
+    let filter: jsvm::Value = try p->dictionary_member(mut vm, options, "attributeFilter")
+    var names = List<u32>.new()
+    if !filter.is_undefined() {
+        for text in try p->text_list(mut vm, filter, where) {
+            names->push(p.dom.atoms->intern(text))
+        }
+    }
+    let old_attribute: ?bool = try p->optional_flag(mut vm, options, "attributeOldValue")
+    let attributes: ?bool = try p->optional_flag(mut vm, options, "attributes")
+    let text: ?bool = try p->optional_flag(mut vm, options, "characterData")
+    let old_text: ?bool = try p->optional_flag(mut vm, options, "characterDataOldValue")
+    let children: ?bool = try p->optional_flag(mut vm, options, "childList")
+    let subtree: ?bool = try p->optional_flag(mut vm, options, "subtree")
+    var bits: u32 = 0
+    if attributes ?? (old_attribute != null || !filter.is_undefined()) {
+        bits |= OBSERVE_ATTRIBUTES
+    }
+    if text ?? (old_text != null) {
+        bits |= OBSERVE_TEXT
+    }
+    if children ?? false {
+        bits |= OBSERVE_CHILDREN
+    }
+    if subtree ?? false {
+        bits |= OBSERVE_SUBTREE
+    }
+    if old_attribute ?? false {
+        bits |= OBSERVE_OLD_ATTRIBUTE
+    }
+    if old_text ?? false {
+        bits |= OBSERVE_OLD_TEXT
+    }
+    if !filter.is_undefined() {
+        bits |= OBSERVE_FILTER
+    }
+    let flaw: String
+    if (bits & OBSERVE_ATTRIBUTES) == 0 && (bits & OBSERVE_OLD_ATTRIBUTE) != 0 {
+        flaw = "The options object may only set 'attributeOldValue' to true when 'attributes' is true or not present."
+    } else if (bits & OBSERVE_ATTRIBUTES) == 0 && (bits & OBSERVE_FILTER) != 0 {
+        flaw = "The options object may only set 'attributeFilter' when 'attributes' is true or not present."
+    } else if (bits & OBSERVE_TEXT) == 0 && (bits & OBSERVE_OLD_TEXT) != 0 {
+        flaw = "The options object may only set 'characterDataOldValue' to true when 'characterData' is true or not present."
+    } else if (bits & (OBSERVE_CHILDREN | OBSERVE_ATTRIBUTES | OBSERVE_TEXT)) == 0 {
+        flaw = "The options object must set at least one of 'attributes', 'characterData', or 'childList' to true."
+    } else {
+        flaw = ""
+    }
+    if flaw != "" {
+        return p->fail_type(mut vm, where, flaw)
+    }
+    p.observers.registrations->keep_where(fn(it: Registration) bool {
+        return it.observer != this || (it.node != target && !it.passing)
+    })
+    p.observers.registrations->push(
+        Registration{
+            observer: this,
+            node: target,
+            options: bits,
+            filter: own names,
+            passing: false,
+        },
+    )
+    p->set_observed(target)
+    p.observers.any = true
+}
+
+fn (p: mut Page)->set_observed(node: u32) {
+    for p.node_flags.len() <= usize(node) {
+        p.node_flags->push(0)
+    }
+    p.node_flags[usize(node)] |= NODE_OBSERVED
+}
+
+pub fn (p: mut Page)->mutation_observer_disconnect(vm: mut jsvm::Vm, this: u32) !jsvm::Thrown {
+    p->stop_mutation_observer(this)
+    let object: jsvm::Value = p->wrap_mutation_observer(mut vm, this)
+    try p->leave_far(mut vm, object)
+}
+
+fn (p: mut Page)->stop_mutation_observer(this: u32) {
+    p.observers.registrations->keep_where(fn(it: Registration) bool {
+        return it.observer != this
+    })
+    p.observers.any = p.observers.registrations.len() > 0
+    p->drop_records(this)
+}
+
+fn (p: mut Page)->drop_records(observer: u32) {
+    let records: List<u32> = mem::replace(
+        mut p.observers.items->at(observer).records,
+        List<u32>.new(),
+    )
+    for record in records {
+        p.observers.records->remove(record)
+    }
+}
+
+pub fn (p: mut Page)->mutation_observer_take_records(
+    vm: mut jsvm::Vm,
+    this: u32,
+) jsvm::Value!jsvm::Thrown {
+    // What the running call changed before it asked counts too.
+    p->changed(mut vm)
+    let records: jsvm::Value = p->records_value(mut vm, this)
+    let object: jsvm::Value = p->wrap_mutation_observer(mut vm, this)
+    return try p->records_from_far(mut vm, object, records)
+}
+
+fn (p: mut Page)->records_value(vm: mut jsvm::Vm, observer: u32) jsvm::Value {
+    let records: List<u32> = mem::replace(
+        mut p.observers.items->at(observer).records,
+        List<u32>.new(),
+    )
+    let list: jsvm::Value = vm->array([])
+    for i, record in records {
+        let object: jsvm::Value = p->wrap_mutation_record(mut vm, record)
+        vm->define(list, jsvm::Key.index(u32(i)), object, jsvm::PLAIN)
+    }
+    return list
+}
+
+// ---- what is recorded --------------------------------------------------------------------------------------------------------------
+
+struct Interest {
+    observer: u32,
+    old: bool,
+}
+
+// Who asked for a kind of change at a node.
+fn (p: Page).interested(target: u32, wants: u32, name: u32) List<Interest> {
+    var out = List<Interest>.new()
+    var at: u32 = target
+    for at != 0 {
+        if ((p.node_flags.get(usize(at)) ?? 0) & NODE_OBSERVED) != 0 {
+            for it in p.observers.registrations {
+                let fits: bool = (
+                    it.node == at
+                    && (it.options & wants) != 0
+                    && (at == target || (it.options & OBSERVE_SUBTREE) != 0)
+                    && (
+                        wants != OBSERVE_ATTRIBUTES
+                        || (it.options & OBSERVE_FILTER) == 0
+                        || it.filter.contains(name)
+                    )
+                )
+                if !fits {
+                    continue
+                }
+                let old: bool = (
+                    (wants == OBSERVE_ATTRIBUTES && (it.options & OBSERVE_OLD_ATTRIBUTE) != 0)
+                    || (wants == OBSERVE_TEXT && (it.options & OBSERVE_OLD_TEXT) != 0)
+                )
+                let known: ?usize = out.index_where(fn(other: Interest) bool {
+                    return other.observer == it.observer
+                })
+                if known == null {
+                    out->push(Interest{ observer: it.observer, old: old })
+                } else if old {
+                    out[known].old = true
+                }
+            }
+        }
+        at = p.dom.node(at).parent
+    }
+    return out
+}
+
+fn (p: mut Page)->record(interested: List<Interest>, record: RecordState) {
+    for it in interested {
+        var one: RecordState = record.clone()
+        if !it.old {
+            one.old = null
+        }
+        let handle: u32 = p.observers.records->add(CLASS_MUTATION_RECORD, own one)
+        p.observers.items->at(it.observer).records->push(handle)
+    }
+    if interested.len() > 0 {
+        p.observers.asked = true
+    }
+}
+
+fn RecordState.blank(kind: RecordKind, target: u32) RecordState {
+    return RecordState{
+        kind: kind,
+        target: target,
+        added: List<u32>.new(),
+        removed: List<u32>.new(),
+        previous: 0,
+        next: 0,
+        name: 0,
+        namespace: 0,
+        old: null,
+        added_list: 0,
+        removed_list: 0,
+    }
+}
+
+// One of `added` and `removed` is 0.
+fn (p: mut Page)->observe_children(
+    target: u32,
+    added: u32,
+    removed: u32,
+    previous: u32,
+    next: u32,
+) {
+    if removed != 0 {
+        p->observe_taken(target, removed)
+    }
+    if p.interested(target, OBSERVE_CHILDREN, 0).len() == 0 {
+        return
+    }
+    let open: ?ChildChange = p.observers.open
+    let fits: bool
+    if open == null || p.observers.apart || open.target != target {
+        fits = false
+    } else if added != 0 {
+        fits = open.last_added == previous && open.next == next && !open.removed.contains(added)
+    } else {
+        fits = open.added.len() == 0 && open.next == removed
+    }
+    if !fits {
+        p->close_children()
+        p.observers.open = ChildChange{
+            target: target,
+            added: List<u32>.new(),
+            removed: List<u32>.new(),
+            previous: previous,
+            next: next,
+            last_added: previous,
+        }
+    }
+    if p.observers.open != null {
+        if added != 0 {
+            p.observers.open.added->push(added)
+            p.observers.open.last_added = added
+        } else {
+            p.observers.open.removed->push(removed)
+            p.observers.open.next = next
+        }
+    }
+}
+
+// Makes a record of the changes that belonged together.
+fn (p: mut Page)->close_children() {
+    let open: ?ChildChange = mem::replace(mut p.observers.open, null)
+    if open == null {
+        return
+    }
+    var record: RecordState = RecordState.blank(RecordKind.Children, open.target)
+    record.added = open.added.clone()
+    record.removed = open.removed.clone()
+    record.previous = open.previous
+    record.next = open.next
+    p->record(p.interested(open.target, OBSERVE_CHILDREN, 0), record)
+}
+
+// A tree that leaves an observed one stays observed until the next delivery.
+fn (p: mut Page)->observe_taken(target: u32, node: u32) {
+    var passing = List<Registration>.new()
+    var at: u32 = target
+    for at != 0 {
+        if ((p.node_flags.get(usize(at)) ?? 0) & NODE_OBSERVED) != 0 {
+            for it in p.observers.registrations {
+                if it.node == at && (it.options & OBSERVE_SUBTREE) != 0 {
+                    var copy: Registration = it.clone()
+                    copy.node = node
+                    copy.passing = true
+                    passing->push(own copy)
+                }
+            }
+        }
+        at = p.dom.node(at).parent
+    }
+    if passing.len() > 0 {
+        p->set_observed(node)
+        p.observers.registrations->append(own passing)
+        p.observers.asked = true
+    }
+}
+
+fn (p: mut Page)->observe_attribute(node: u32, space: u32, name: u32, before: ?String) {
+    p->close_children()
+    let local: u32 = p->local_atom(space, name)
+    // A filter names only attributes without a namespace.
+    let asked: u32
+    if space == 0 {
+        asked = local
+    } else {
+        asked = 0
+    }
+    let interested: List<Interest> = p.interested(node, OBSERVE_ATTRIBUTES, asked)
+    if interested.len() == 0 {
+        return
+    }
+    var record: RecordState = RecordState.blank(RecordKind.Attributes, node)
+    record.name = local
+    record.namespace = space
+    record.old = before.clone()
+    p->record(interested, record)
+}
+
+fn (p: mut Page)->observe_text(node: u32, before: String) {
+    p->close_children()
+    let interested: List<Interest> = p.interested(node, OBSERVE_TEXT, 0)
+    if interested.len() == 0 {
+        return
+    }
+    var record: RecordState = RecordState.blank(RecordKind.Text, node)
+    record.old = before.clone()
+    p->record(interested, record)
+}
+
+// At the end of `changed`: nothing more belongs to what is open, and who has records hears of them
+// soon.
+fn (p: mut Page)->settle_observers(vm: mut jsvm::Vm) {
+    p->close_children()
+    if !p.observers.asked && p.observers.changed_slots.len() == 0 {
+        return
+    }
+    p.observers.asked = false
+    if p.observers.deliver.is_undefined() {
+        p.observers.deliver = vm->native_closure(
+            internal_id(INTERNAL_OBSERVERS),
+            "",
+            0,
+            jsvm::UNDEFINED,
+        )
+    }
+    if !p.observers.told_soon {
+        p.observers.told_soon = true
+        vm->queue_job(p.observers.deliver, jsvm::UNDEFINED)
+    }
+}
+
+// The microtask of the observers.
+fn (p: mut Page)->tell_observers(vm: mut jsvm::Vm) {
+    p.observers.told_soon = false
+    var waiting = List<u32>.new()
+    for handle in p.observers.items.handles() {
+        let has_passing: bool = (
+            p.observers.registrations.index_where(fn(it: Registration) bool {
+                return it.observer == handle && it.passing
+            })
+            != null
+        )
+        if p.observers.items.at(handle).records.len() > 0 || has_passing {
+            waiting->push(handle)
+        }
+    }
+    let slots: List<u32> = mem::replace(mut p.observers.changed_slots, List<u32>.new())
+    p.observers.registrations->keep_where(fn(it: Registration) bool {
+        return !it.passing
+    })
+    p.observers.any = p.observers.registrations.len() > 0
+    // In the order they were made; numbers of the slab are used again.
+    for waiting.len() > 0 {
+        var first: usize = 0
+        for i in 1..<waiting.len() {
+            if p.observers.items.at(waiting[i]).order < p.observers.items.at(waiting[first]).order {
+                first = i
+            }
+        }
+        let handle: u32 = waiting->remove_at(first)
+        if p.observers.items.at(handle).records.len() == 0 {
+            continue
+        }
+        let records: jsvm::Value = p->records_value(mut vm, handle)
+        let object: jsvm::Value = p->wrap_mutation_observer(mut vm, handle)
+        let callback: jsvm::Value = p.observers.items.at(handle).callback
+        let done: jsvm::Value!jsvm::Thrown = vm->call(mut p, callback, object, [records, object])
+        if done.error != null {
+            p->report_thrown_by(mut vm, callback, done.error)
+        }
+    }
+    for slot in slots {
+        p->fire_named(mut vm, Target.node(slot), "slotchange", EVENT_BUBBLES)
+    }
+}
+
+// ---- `MutationRecord` ---------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->wrap_mutation_record(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.observers.records->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_mutation_record(handle: u32) {
+    p.observers.records->remove(handle)
+}
+
+pub fn (p: Page).mutation_record_type(this: u32) String {
+    match p.observers.records.at(this).kind {
+        RecordKind.Children => return "childList"
+        RecordKind.Attributes => return "attributes"
+        RecordKind.Text => return "characterData"
+    }
+}
+
+pub fn (p: Page).mutation_record_target(this: u32) dom::NodeId {
+    return p.observers.records.at(this).target
+}
+
+pub fn (p: mut Page)->mutation_record_added_nodes(this: u32) u32 {
+    let known: u32 = p.observers.records.at(this).added_list
+    if known != 0 {
+        return known
+    }
+    let list: u32 = p->fixed_list(p.observers.records.at(this).added.clone())
+    p.observers.records->at(this).added_list = list
+    return list
+}
+
+pub fn (p: mut Page)->mutation_record_removed_nodes(this: u32) u32 {
+    let known: u32 = p.observers.records.at(this).removed_list
+    if known != 0 {
+        return known
+    }
+    let list: u32 = p->fixed_list(p.observers.records.at(this).removed.clone())
+    p.observers.records->at(this).removed_list = list
+    return list
+}
+
+pub fn (p: Page).mutation_record_previous_sibling(this: u32) dom::NodeId {
+    return p.observers.records.at(this).previous
+}
+
+pub fn (p: Page).mutation_record_next_sibling(this: u32) dom::NodeId {
+    return p.observers.records.at(this).next
+}
+
+pub fn (p: Page).mutation_record_attribute_name(this: u32) ?String {
+    let it: RecordState = p.observers.records.at(this)
+    if it.kind != RecordKind.Attributes {
+        return null
+    }
+    return p.dom.atoms.text(it.name).clone()
+}
+
+pub fn (p: Page).mutation_record_attribute_namespace(this: u32) ?String {
+    let it: RecordState = p.observers.records.at(this)
+    if it.namespace == 0 {
+        return null
+    }
+    return p.dom.atoms.text(it.namespace).clone()
+}
+
+pub fn (p: Page).mutation_record_old_value(this: u32) ?String {
+    return p.observers.records.at(this).old.clone()
+}
+
+// ---- what lives ------------------------------------------------------------------------------------------------------------------------------
+
+fn (p: Page).mark_observers(marker: mut jsvm::Marker) {
+    marker->mark(p.observers.deliver)
+    // The nodes keep their observers.
+    for it in p.observers.registrations {
+        if p.is_node_alive(marker, it.node) {
+            marker->mark(p.observers.items.object(it.observer))
+        }
+    }
+    for handle in p.observers.items.handles() {
+        let object: jsvm::Value = p.observers.items.object(handle)
+        let state: ObserverState = p.observers.items.at(handle)
+        if state.records.len() > 0 && !object.is_undefined() {
+            marker->mark(object)
+        }
+        if object.is_undefined() || marker.is_marked(object) {
+            marker->mark(state.callback)
+        }
+    }
+    for handle in p.observers.records.handles() {
+        let object: jsvm::Value = p.observers.records.object(handle)
+        if object.is_undefined() || !marker.is_marked(object) {
+            continue
+        }
+        let state: RecordState = p.observers.records.at(handle)
+        for list in [state.added_list, state.removed_list] {
+            if list != 0 {
+                marker->mark(p.collections.slab.object(list))
+            }
+        }
+    }
+}
+
+// Whether a node stays: it is in the page, or a script has something of its tree.
+fn (p: Page).is_node_alive(marker: jsvm::Marker, id: u32) bool {
+    let node: dom::Node = p.dom.node(id)
+    return (node.connected && node.document == p.document) || p.is_tree_marked(marker, p.top_of(id))
+}
+
+fn (p: Page).held_by_observers(out: mut List<u32>) {
+    for handle in p.observers.records.handles() {
+        let state: RecordState = p.observers.records.at(handle)
+        out->push(state.target)
+        for node in state.added {
+            out->push(node)
+        }
+        for node in state.removed {
+            out->push(node)
+        }
+        for node in [state.previous, state.next] {
+            if node != 0 {
+                out->push(node)
+            }
+        }
+    }
+}
+
+// Forgets what is known of nodes that are gone. Right after a collection, before their numbers name
+// others.
+fn (p: mut Page)->observers_forget() {
+    var gone = List<u32>.new()
+    for it in p.observers.registrations {
+        if p.dom.node(it.node).kind == dom::NodeKind.Free {
+            gone->push(it.node)
+        }
+    }
+    p.observers.registrations->keep_where(fn(it: Registration) bool {
+        return !gone.contains(it.node)
+    })
+    p.observers.any = p.observers.registrations.len() > 0
+    gone->clear()
+    for it in p.observers.slots.entries() {
+        if p.dom.node(it.key).kind == dom::NodeKind.Free {
+            gone->push(it.key)
+        }
+    }
+    for slot in gone {
+        p.observers.slots->remove(slot)
+    }
+}

@@ -1,0 +1,195 @@
+import jsvm
+
+// `AbortController` and `AbortSignal`.
+
+pub struct SignalState {
+    pub aborted: bool = false,
+    pub reason: jsvm::Value = jsvm::UNDEFINED,
+    // Signals of `AbortSignal.any` that follow this one.
+    pub dependents: List<u32> = List<u32>.new(),
+    pub sources: List<u32> = List<u32>.new(),
+    pub listeners: List<SignalListener> = List<SignalListener>.new(),
+    // Steps to run when it aborts, before the event: `a` and `b` are theirs.
+    pub steps: List<Task> = List<Task>.new(),
+}
+
+// A listener that goes when the signal aborts.
+pub struct SignalListener {
+    pub target: Target,
+    pub kind: u32,
+    pub callback: jsvm::Value,
+    pub capture: bool,
+}
+
+pub fn (p: mut Page)->make_signal() u32 {
+    return p.signals->add(CLASS_ABORT_SIGNAL, SignalState{ .. })
+}
+
+pub fn (p: mut Page)->wrap_abort_signal(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.signals->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_abort_signal(handle: u32) {
+    p.signals->remove(handle)
+}
+
+// The controller's state is its signal.
+pub fn (p: mut Page)->new_abort_controller() u32 {
+    let signal: u32 = p->make_signal()
+    return p.controllers->add(CLASS_ABORT_CONTROLLER, signal)
+}
+
+pub fn (p: mut Page)->wrap_abort_controller(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.controllers->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_abort_controller(handle: u32) {
+    p.controllers->remove(handle)
+}
+
+pub fn (p: Page).abort_controller_signal(this: u32) u32 {
+    return p.controllers.at(this)
+}
+
+pub fn (p: mut Page)->abort_controller_abort(vm: mut jsvm::Vm, this: u32, reason: jsvm::Value) {
+    let signal: u32 = p.controllers.at(this)
+    p->abort_signal(mut vm, signal, reason)
+}
+
+// Aborts a signal and all that follow it. `undefined` stands for the usual reason.
+pub fn (p: mut Page)->abort_signal(vm: mut jsvm::Vm, signal: u32, reason: jsvm::Value) {
+    if p.signals.at(signal).aborted {
+        return
+    }
+    var why: jsvm::Value = reason
+    if reason.is_undefined() {
+        why = p->dom_exception(mut vm, "AbortError", "signal is aborted without reason")
+    }
+    var going: List<u32> = List<u32>.from([signal])
+    p->mark_aborted(signal, why)
+    for next in p.signals.at(signal).dependents.clone() {
+        if p.signals.holds(next) && !p.signals.at(next).aborted {
+            p->mark_aborted(next, why)
+            going->push(next)
+        }
+    }
+    for it in going {
+        p->run_abort(mut vm, it)
+    }
+}
+
+fn (p: mut Page)->mark_aborted(signal: u32, reason: jsvm::Value) {
+    let state: mut SignalState = mut p.signals->at(signal)
+    state.aborted = true
+    state.reason = reason
+}
+
+fn (p: mut Page)->run_abort(vm: mut jsvm::Vm, signal: u32) {
+    for listener in p.signals.at(signal).listeners.clone() {
+        p.listeners->remove(listener.target, listener.kind, listener.callback, listener.capture)
+    }
+    p.signals->at(signal).listeners->clear()
+    let steps: List<Task> = p.signals.at(signal).steps.clone()
+    p.signals->at(signal).steps->clear()
+    for step in steps {
+        p->run_step(mut vm, step)
+    }
+    let target = Target{ class: p.signals.class(signal), handle: signal }
+    p->fire(mut vm, target, CLASS_EVENT, p.names.abort, EVENT_PLAIN)
+}
+
+pub fn (p: Page).abort_signal_aborted(this: u32) bool {
+    return p.signals.at(this).aborted
+}
+
+pub fn (p: Page).abort_signal_reason(this: u32) jsvm::Value {
+    return p.signals.at(this).reason
+}
+
+pub fn (p: Page).abort_signal_throw_if_aborted(vm: mut jsvm::Vm, this: u32) !jsvm::Thrown {
+    if p.signals.at(this).aborted {
+        return vm->throw_value(p.signals.at(this).reason)
+    }
+}
+
+pub fn (p: mut Page)->abort_signal_abort(vm: mut jsvm::Vm, reason: jsvm::Value) u32 {
+    let signal: u32 = p->make_signal()
+    p->abort_signal(mut vm, signal, reason)
+    return signal
+}
+
+pub fn (p: mut Page)->abort_signal_timeout(milliseconds: u64) u32 {
+    let signal: u32 = p->make_signal()
+    let due: f64 = p.clock.time() + f64(milliseconds)
+    p.timers->add_step(due, Task{ step: STEP_SIGNAL_TIMEOUT, a: signal, .. })
+    return signal
+}
+
+pub const STEP_SIGNAL_TIMEOUT: u32 = 3
+
+fn (p: mut Page)->signal_timed_out(vm: mut jsvm::Vm, signal: u32) {
+    let reason: jsvm::Value = p->dom_exception(mut vm, "TimeoutError", "signal timed out")
+    p->abort_signal(mut vm, signal, reason)
+}
+
+pub fn (p: mut Page)->abort_signal_any(
+    vm: mut jsvm::Vm,
+    signals: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    let given: List<jsvm::Value> = try p->value_list(mut vm, signals, where + (1 << 15))
+    let last = u32(CLASS_LASTS[usize(CLASS_ABORT_SIGNAL)])
+    var handles = List<u32>.new()
+    for value in given {
+        handles->push(try p->value_object(mut vm, value, CLASS_ABORT_SIGNAL, last, where))
+    }
+    let made: u32 = p->make_signal()
+    for one in handles {
+        if p.signals.at(one).aborted {
+            let reason: jsvm::Value = p.signals.at(one).reason
+            p->mark_aborted(made, reason)
+            return made
+        }
+    }
+    for one in handles {
+        // Of a signal that follows others, those: chains stay one step long.
+        var sources: List<u32> = p.signals.at(one).sources.clone()
+        if sources.len() == 0 {
+            sources->push(one)
+        }
+        for source in sources {
+            if !p.signals.holds(source) || p.signals.at(made).sources.contains(source) {
+                continue
+            }
+            p.signals->at(made).sources->push(source)
+            p.signals->at(source).dependents->push(made)
+        }
+    }
+    return made
+}
+
+fn (p: Page).mark_signals(marker: mut jsvm::Marker) {
+    for handle in p.controllers.handles() {
+        if marker.is_marked(p.controllers.object(handle)) {
+            marker->mark(p.signals.object(p.controllers.at(handle)))
+        }
+    }
+    for handle in p.signals.handles() {
+        let object: jsvm::Value = p.signals.object(handle)
+        let state: SignalState = p.signals.at(handle)
+        if object.is_undefined() || marker.is_marked(object) {
+            marker->mark(state.reason)
+        }
+        for listener in state.listeners {
+            marker->mark(listener.callback)
+        }
+        if object.is_undefined() {
+            continue
+        }
+        // A signal that something may still abort lives while somebody listens to it.
+        let target = Target{ class: p.signals.class(handle), handle: handle }
+        if state.sources.len() > 0 && !state.aborted && p.listeners.find(target) != 0 {
+            marker->mark(object)
+        }
+    }
+}

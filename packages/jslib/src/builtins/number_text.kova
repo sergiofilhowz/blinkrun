@@ -1,0 +1,34 @@
+import text::bigint
+import text::number
+
+// Numbers and BigInts as text, over `text`.
+
+// `String(n)`.
+pub fn number_text(n: f64) String {
+    return number::to_text(n)
+}
+
+// The digits of a BigInt in a radix, with its sign.
+pub fn bigint_text(vm: Vm, v: Value, radix: u32) String {
+    let limbs: List<u64> = vm.bigint_limbs(v)
+    if limbs.len() == 0 {
+        return "0"
+    }
+    if limbs.len() == 1 && radix == 10 {
+        if vm.bigint_is_negative(v) {
+            return "-${limbs[0]}"
+        }
+        return "${limbs[0]}"
+    }
+    return big_of(vm, v).to_text(radix)
+}
+
+// A BigInt value as `text` computes with it.
+pub fn big_of(vm: Vm, v: Value) bigint::BigInt {
+    return bigint::BigInt.from_limbs(vm.bigint_limbs(v), vm.bigint_is_negative(v))
+}
+
+// The number that the characters of a decimal literal stand for.
+fn decimal_value(text: []u8) f64 {
+    return number::from_text(text)
+}

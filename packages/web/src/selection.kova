@@ -1,0 +1,480 @@
+import dom
+import jsvm
+
+// `Selection`: the one of the page's document. It holds a live range, the same object that
+// `getRangeAt` gives, and which of its ends is the anchor. The selection within a text field is the
+// field's own, see `field_selection_text`.
+
+pub struct SelectionState {
+    // The live range, 0 for no selection.
+    pub range: u32,
+    pub anchor: Position,
+    pub focus: Position,
+    // The anchor stands after the focus.
+    pub backward: bool,
+    // Where the focus was to be, when that is in another tree than the anchor: the focus stays in
+    // the anchor's. `node` 0 otherwise.
+    pub beyond: Position,
+    // A script gave the places.
+    pub is_given: bool,
+    // Where the ends are for `getComposedRanges` since the host that they were within went away.
+    pub fallen_anchor: Position,
+    pub fallen_focus: Position,
+    // The JavaScript object, `undefined` until asked for.
+    object: jsvm::Value,
+    // Those of shadow roots.
+    scoped: List<ScopedSelection>,
+    // The field that has the selection really: the place is where it stands. 0 for none.
+    pub field: u32,
+    // A `selectionchange` waits to be fired.
+    announced: bool,
+    // An edit that ends says itself whether the selection moved.
+    is_quiet: bool,
+}
+
+struct ScopedSelection {
+    root: u32,
+    object: jsvm::Value,
+}
+
+const NO_POSITION: Position = Position{ node: 0, offset: 0 }
+
+pub fn SelectionState.new() SelectionState {
+    return SelectionState{
+        range: 0,
+        anchor: NO_POSITION,
+        focus: NO_POSITION,
+        backward: false,
+        beyond: NO_POSITION,
+        is_given: false,
+        fallen_anchor: NO_POSITION,
+        fallen_focus: NO_POSITION,
+        object: jsvm::UNDEFINED,
+        scoped: List<ScopedSelection>.new(),
+        field: 0,
+        announced: false,
+        is_quiet: false,
+    }
+}
+
+pub fn (s: SelectionState).exists() bool {
+    return s.range != 0
+}
+
+pub const STEP_SELECTION_CHANGE: u32 = 4
+
+fn (p: mut Page)->announce_selection() {
+    if !p.selection.announced && !p.selection.is_quiet {
+        p.selection.announced = true
+        p->post(STEP_SELECTION_CHANGE, 0, 0, jsvm::UNDEFINED)
+    }
+}
+
+fn (p: mut Page)->fire_selection_change(vm: mut jsvm::Vm) {
+    p.selection.announced = false
+    let kind: u32 = p.dom.atoms->intern("selectionchange")
+    p->fire(mut vm, Target.node(p.document), CLASS_EVENT, kind, EVENT_PLAIN)
+}
+
+// The range that the selection holds was moved by a script, or by a change of the tree.
+fn (p: mut Page)->selection_moved() {
+    let range: RangeState = p.ranges.slab.at(p.selection.range)
+    if !p.is_selectable_place(range.start) {
+        p->drop_selection_range()
+        p->announce_selection()
+        return
+    }
+    p.selection.field = 0
+    p.selection.backward = false
+    p.selection.anchor = range.start
+    p.selection.focus = range.end
+    p->announce_selection()
+}
+
+// The tree changed around the selection: the ends follow the range.
+fn (p: mut Page)->selection_follows() {
+    if p.selection.range == 0 {
+        return
+    }
+    let range: RangeState = p.ranges.slab.at(p.selection.range)
+    if p.selection.backward {
+        p.selection.anchor = range.end
+        p.selection.focus = range.start
+    } else {
+        p.selection.anchor = range.start
+        p.selection.focus = range.end
+    }
+}
+
+fn (p: mut Page)->drop_selection_range() {
+    let range: u32 = p.selection.range
+    p.selection.range = 0
+    p.selection.field = 0
+    p.selection.anchor = NO_POSITION
+    p.selection.focus = NO_POSITION
+    p.selection.beyond = NO_POSITION
+    p.selection.is_given = false
+    p.selection.fallen_anchor = NO_POSITION
+    p.selection.fallen_focus = NO_POSITION
+    if range != 0 && !p.ranges.slab.seen(range) {
+        p->free_range(range)
+    }
+}
+
+// Selects from `anchor` to `focus`, whichever comes first in the page. Places outside the document
+// select nothing.
+pub fn (p: mut Page)->select(anchor: Position, asked: Position) {
+    p->follow_ranges()
+    if !p.is_selectable_place(anchor) || !p.is_selectable_place(asked) {
+        return
+    }
+    p.selection.is_given = false
+    let focus: Position = p.focus_in_tree(anchor, asked)
+    let is_there: bool = p.selection.anchor == anchor && p.selection.focus == focus
+    let is_same: bool = p.selection.range != 0 && is_there && p.selection.field == 0
+    if is_same && !p.ranges.slab.seen(p.selection.range) {
+        p->keep_beyond(asked)
+        return
+    }
+    // A range that a script holds isn't the selection's any more, wherever that goes.
+    p->drop_selection_range()
+    let backward: bool = p.compare_places(anchor, focus) > 0
+    let range: u32
+    if backward {
+        range = p->make_range(focus, anchor)
+    } else {
+        range = p->make_range(anchor, focus)
+    }
+    p.selection.range = range
+    p.selection.backward = backward
+    p.selection.anchor = anchor
+    p.selection.focus = focus
+    p->keep_beyond(asked)
+    if !is_same {
+        p->announce_selection()
+    }
+}
+
+fn (p: mut Page)->keep_beyond(asked: Position) {
+    if asked == p.selection.focus {
+        p.selection.beyond = NO_POSITION
+    } else {
+        p.selection.beyond = asked
+    }
+}
+
+// Selects with a range of its own, whatever a script holds of the one before.
+fn (p: mut Page)->select_anew(anchor: Position, focus: Position) {
+    if !p.is_selectable_place(anchor) || !p.is_selectable_place(focus) {
+        return
+    }
+    let range: u32 = p.selection.range
+    p->select(anchor, focus)
+    if range != 0 && p.selection.range == range && p.ranges.slab.seen(range) {
+        let now: RangeState = p.ranges.slab.at(range)
+        p.selection.range = p->make_range(now.start, now.end)
+    }
+}
+
+pub fn (p: mut Page)->select_nothing() {
+    if p.selection.range != 0 {
+        p->drop_selection_range()
+        p->announce_selection()
+    }
+}
+
+// ---- the object -------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->selection_value(vm: mut jsvm::Vm) jsvm::Value {
+    if p.selection.object.is_undefined() {
+        let prototype: jsvm::Value = p.prototype_of_class(CLASS_SELECTION)
+        p.selection.object = vm->host_object(prototype, CLASS_SELECTION, 1)
+    }
+    return p.selection.object
+}
+
+pub fn (p: mut Page)->window_get_selection(vm: mut jsvm::Vm) jsvm::Value {
+    if p.is_departed() {
+        return jsvm::NULL
+    }
+    return p->selection_value(mut vm)
+}
+
+pub fn (p: mut Page)->document_get_selection(vm: mut jsvm::Vm, this: dom::NodeId) jsvm::Value {
+    if this != p.document || p.is_departed() {
+        return jsvm::NULL
+    }
+    return p->selection_value(mut vm)
+}
+
+pub fn (p: Page).selection_anchor_node(this: u32) dom::NodeId {
+    return p.told_ends(this).anchor.node
+}
+
+pub fn (p: Page).selection_anchor_offset(this: u32) u32 {
+    return p.told_ends(this).anchor.offset
+}
+
+pub fn (p: Page).selection_focus_node(this: u32) dom::NodeId {
+    return p.told_ends(this).focus.node
+}
+
+pub fn (p: Page).selection_focus_offset(this: u32) u32 {
+    return p.told_ends(this).focus.offset
+}
+
+// WebKit's names for the same.
+pub fn (p: Page).selection_base_node(this: u32) dom::NodeId {
+    return p.told_ends(this).anchor.node
+}
+
+pub fn (p: Page).selection_base_offset(this: u32) u32 {
+    return p.told_ends(this).anchor.offset
+}
+
+pub fn (p: Page).selection_extent_node(this: u32) dom::NodeId {
+    return p.told_ends(this).focus.node
+}
+
+pub fn (p: Page).selection_extent_offset(this: u32) u32 {
+    return p.told_ends(this).focus.offset
+}
+
+pub fn (p: Page).selection_is_collapsed(this: u32) bool {
+    let ends: ToldEnds = p.told_ends(this)
+    return ends.anchor == ends.focus
+}
+
+pub fn (p: Page).selection_range_count(this: u32) u32 {
+    if p.told_ends(this).anchor.node == 0 {
+        return 0
+    }
+    return 1
+}
+
+pub fn (p: Page).selection_type(this: u32) String {
+    if p.told_ends(this).anchor.node == 0 {
+        return "None"
+    }
+    if p.selection.anchor == p.selection.focus && !p.has_field_range() {
+        return "Caret"
+    }
+    return "Range"
+}
+
+pub fn (p: Page).selection_direction() String {
+    if p.selection.range != 0 && p.has_field_range() {
+        match p.field_selection(p.selection.field).direction {
+            FieldDirection.Forward => return "forward"
+            FieldDirection.Backward => return "backward"
+        }
+    }
+    if p.selection.range == 0 || p.selection.anchor == p.selection.focus {
+        return "none"
+    }
+    if p.selection.backward {
+        return "backward"
+    }
+    return "forward"
+}
+
+pub fn (p: mut Page)->selection_get_range_at(
+    vm: mut jsvm::Vm,
+    this: u32,
+    index: u32,
+    where: u32,
+) u32!jsvm::Thrown {
+    if index != 0 || p.told_ends(this).anchor.node == 0 {
+        return p->fail(mut vm, where, "IndexSizeError", "${index} is not a valid index.")
+    }
+    return p->told_selection_range(this)
+}
+
+// A script selected something: typing begins anew, and the editor that the selection is in takes
+// the focus, whatever had it. Its events come before the call returns.
+fn (p: mut Page)->script_selected(vm: mut jsvm::Vm) {
+    p.selection.is_given = true
+    p->close_step()
+    p.input.typing_style = null
+    if p.selection.range == 0 || !p.input.focus.is_here {
+        return
+    }
+    p->ensure_layout()
+    let host: u32 = p.editing_host(p.selection.anchor.node)
+    if host != 0 && host != p.input.focus.node && p.is_focusable(host) {
+        p->set_focus(mut vm, host, FocusAsk{ selects: FocusSelection.None, .. })
+    }
+}
+
+pub fn (p: mut Page)->selection_add_range(vm: mut jsvm::Vm, range: u32) {
+    let state: RangeState = p.ranges.slab.at(range)
+    if p.selection.range != 0 || !p.is_selectable_place(state.start) {
+        return
+    }
+    p.selection.range = range
+    p.selection.anchor = state.start
+    p.selection.focus = state.end
+    p.selection.backward = false
+    p->announce_selection()
+    p->script_selected(mut vm)
+}
+
+pub fn (p: mut Page)->selection_remove_range(range: u32) {
+    if p.selection.range == range {
+        p->select_nothing()
+    }
+}
+
+pub fn (p: mut Page)->selection_remove_all_ranges() {
+    p->select_nothing()
+}
+
+pub fn (p: mut Page)->selection_empty() {
+    p->select_nothing()
+}
+
+pub fn (p: mut Page)->selection_collapse(
+    vm: mut jsvm::Vm,
+    node: dom::NodeId,
+    offset: u32,
+    where: u32,
+) !jsvm::Thrown {
+    if node == 0 {
+        p->select_nothing()
+        return
+    }
+    try p->check_place(mut vm, node, offset, where)
+    let place = Position{ node: node, offset: offset }
+    p->select(place, place)
+    p->script_selected(mut vm)
+}
+
+pub fn (p: mut Page)->selection_set_position(
+    vm: mut jsvm::Vm,
+    node: dom::NodeId,
+    offset: u32,
+    where: u32,
+) !jsvm::Thrown {
+    try p->selection_collapse(mut vm, node, offset, where)
+}
+
+pub fn (p: mut Page)->selection_collapse_to_start(vm: mut jsvm::Vm, where: u32) !jsvm::Thrown {
+    if p.selection.range == 0 {
+        return p->fail(mut vm, where, "InvalidStateError", "there is no selection.")
+    }
+    let place: Position = p.ranges.slab.at(p.selection.range).start
+    p->select(place, place)
+    p->script_selected(mut vm)
+}
+
+pub fn (p: mut Page)->selection_collapse_to_end(vm: mut jsvm::Vm, where: u32) !jsvm::Thrown {
+    if p.selection.range == 0 {
+        return p->fail(mut vm, where, "InvalidStateError", "there is no selection.")
+    }
+    let place: Position = p.ranges.slab.at(p.selection.range).end
+    p->select(place, place)
+    p->script_selected(mut vm)
+}
+
+pub fn (p: mut Page)->selection_extend(
+    vm: mut jsvm::Vm,
+    node: dom::NodeId,
+    offset: u32,
+    where: u32,
+) !jsvm::Thrown {
+    if !p.is_inside(node, p.document) {
+        return
+    }
+    if p.selection.range == 0 {
+        return p->fail(
+            mut vm,
+            where,
+            "InvalidStateError",
+            "This Selection object doesn't have any Ranges.",
+        )
+    }
+    try p->check_place(mut vm, node, offset, where)
+    let anchor: Position = p.selection.anchor
+    p->select_anew(anchor, Position{ node: node, offset: offset })
+    p->script_selected(mut vm)
+}
+
+pub fn (p: mut Page)->selection_set_base_and_extent(
+    vm: mut jsvm::Vm,
+    anchor_node: dom::NodeId,
+    anchor_offset: u32,
+    focus_node: dom::NodeId,
+    focus_offset: u32,
+    where: u32,
+) !jsvm::Thrown {
+    if anchor_node == 0 {
+        p->select_nothing()
+        return
+    }
+    try p->check_place(mut vm, anchor_node, anchor_offset, where)
+    if focus_node == 0 {
+        // Chromium takes this for a caret.
+        let caret = Position{ node: anchor_node, offset: anchor_offset }
+        p->select(caret, caret)
+        p->script_selected(mut vm)
+        return
+    }
+    try p->check_place(mut vm, focus_node, focus_offset, where)
+    p->select(
+        Position{ node: anchor_node, offset: anchor_offset },
+        Position{ node: focus_node, offset: focus_offset },
+    )
+    p->script_selected(mut vm)
+}
+
+pub fn (p: mut Page)->selection_select_all_children(
+    vm: mut jsvm::Vm,
+    node: dom::NodeId,
+    where: u32,
+) !jsvm::Thrown {
+    try p->check_place(mut vm, node, 0, where)
+    let end = Position{ node: node, offset: p.dom.child_count(node) }
+    p->select_anew(Position{ node: node, offset: 0 }, end)
+    p->script_selected(mut vm)
+}
+
+pub fn (p: mut Page)->selection_delete_from_document(vm: mut jsvm::Vm, where: u32) !jsvm::Thrown {
+    // Nothing between two trees goes.
+    if p.selection.range != 0 && p.selection.beyond.node == 0 {
+        try p->range_delete_contents(mut vm, p.selection.range, where)
+    }
+}
+
+pub fn (p: Page).selection_contains_node(node: dom::NodeId, allow_partial: bool) bool {
+    if p.selection.range == 0 || p.dom.root(node) != p.dom.root(p.selection.anchor.node) {
+        return false
+    }
+    if allow_partial {
+        return p.range_intersects_node(p.selection.range, node)
+    }
+    let range: RangeState = p.ranges.slab.at(p.selection.range)
+    if p.dom.node(node).parent == 0 {
+        return false
+    }
+    let before: Position = p.place_before(node)
+    let after = Position{ node: before.node, offset: before.offset + 1 }
+    return p.compare_places(range.start, before) <= 0 && p.compare_places(range.end, after) >= 0
+}
+
+// What is selected as the user sees it.
+pub fn (p: mut Page)->selection_to_string() String {
+    let field: ?String = p.field_selection_text()
+    if field != null {
+        return field.clone()
+    }
+    if p.selection.range == 0 {
+        return ""
+    }
+    let range: RangeState = p.ranges.slab.at(p.selection.range)
+    p->ensure_layout()
+    var ends = PlaceRange{ start: range.start, end: range.end }
+    if !p.is_drawn(range.start.node) && !p.is_drawn(range.end.node) {
+        ends = p.told_range(ends, p.document)
+    }
+    return p.text_within(ends, TextAsk{ selectable: true, .. })
+}

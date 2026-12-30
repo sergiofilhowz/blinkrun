@@ -1,0 +1,133 @@
+// Which popovers stand in which: by the tree, and by the button that showed them. The one around
+// another stays when that one shows; a press in it, or on its button, doesn't close it.
+
+fn (p: Page).topmost_popover() u32 {
+    let hint: u32 = last_of(p.input.overlays.hints)
+    if hint != 0 {
+        return hint
+    }
+    return last_of(p.input.overlays.autos)
+}
+
+// The nearest open popover from a node outwards, itself too; 0 for none. Those that are `manual`
+// don't count.
+fn (p: Page).popover_from(node: u32) u32 {
+    var at: u32 = node
+    for at != 0 {
+        if p.is_popover_open(at) && p.popover_kind(at) != PopoverKind.Manual {
+            return at
+        }
+        at = p.dom.flat_parent(at)
+    }
+    return 0
+}
+
+// The nearest open popover that a button around a node would show or hide.
+fn (p: Page).popover_invoked_from(node: u32) u32 {
+    var at: u32 = node
+    for at != 0 {
+        if p.dom.is_element(at) {
+            var target: u32 = 0
+            if p.dom.is_html(at, TAG_BUTTON) {
+                target = p.command_target(at)
+            }
+            if target == 0 || p.popover_kind(target) == PopoverKind.None {
+                target = p.popover_target(at)
+            }
+            if (
+                target != 0
+                && p.is_popover_open(target)
+                && p.popover_kind(target) != PopoverKind.Manual
+            ) {
+                return target
+            }
+        }
+        at = p.dom.flat_parent(at)
+    }
+    return 0
+}
+
+// The topmost popover that a node belongs to, for a press on it.
+fn (p: Page).related_popover(node: u32) u32 {
+    let around: u32 = p.popover_from(node)
+    let invoked: u32 = p.popover_invoked_from(node)
+    if invoked == 0 || p.popover_place(around) > p.popover_place(invoked) {
+        return around
+    }
+    return invoked
+}
+
+// How high it stands, 0 for one that is in no list.
+fn (p: Page).popover_place(node: u32) usize {
+    let hints: List<u32> = p.input.overlays.hints
+    for i in 0..<hints.len() {
+        if hints[i] == node {
+            return p.input.overlays.autos.len() + i + 1
+        }
+    }
+    let autos: List<u32> = p.input.overlays.autos
+    for i in 0..<autos.len() {
+        if autos[i] == node {
+            return i + 1
+        }
+    }
+    return 0
+}
+
+// The topmost popover of `list` that `node` stands in, by the tree or through its invoker; 0 for
+// none.
+fn (p: Page).popover_around(node: u32, list: List<u32>, invoker: u32, is_popover: bool) u32 {
+    let takes_hints: bool = !is_popover || p.popover_kind(node) == PopoverKind.Hint
+    var best: u32 = 0
+    var place: usize = 0
+    for start in [p.dom.flat_parent(node), invoker] {
+        var at: u32 = p.popover_from(start)
+        // An `auto` one can't stand in a hint.
+        for at != 0 && list.contains(at) && !takes_hints && p.popover_kind(at) != PopoverKind.Auto {
+            at = p.popover_from(p.dom.flat_parent(at))
+        }
+        if at == 0 || !list.contains(at) {
+            continue
+        }
+        let its: usize = p.popover_place(at)
+        if its > place {
+            best = at
+            place = its
+        }
+    }
+    return best
+}
+
+// Those that stay when a dialog opens: the ones around it.
+fn (p: Page).popover_around_dialog(node: u32) u32 {
+    let hint: u32 = p.popover_around(node, p.input.overlays.hints, 0, false)
+    if hint != 0 {
+        return hint
+    }
+    return p.popover_around(node, p.input.overlays.autos, 0, false)
+}
+
+// ---- for the order of Tab -------------------------------------------------------------------------------------------
+
+// The button that showed an open popover, 0 for none: Tab goes from it into the popover.
+fn (p: Page).popover_invoker(node: u32) u32 {
+    let state: ?PopoverState = p.input.overlays.popovers.get(node)
+    if state == null || !state.showing {
+        return 0
+    }
+    return state.invoker
+}
+
+// The open popover that a button showed, 0 for none: also for a button that can't have the focus
+// any more.
+fn (p: Page).popover_opened_by(node: u32) u32 {
+    if p.input.overlays.popovers.len() == 0 || !p.is_focusable(node) {
+        return 0
+    }
+    for entry in p.input.overlays.popovers.entries() {
+        if entry.value.showing && entry.value.invoker == node {
+            return entry.key
+        }
+    }
+    return 0
+}

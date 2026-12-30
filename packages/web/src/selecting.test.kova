@@ -1,0 +1,27 @@
+import std::testing
+
+// Presses and drags where nothing can be selected, as Chromium 145 answers them:
+// testdata/input/unsel2.jsonl.
+
+const FIELD_OF_NONE: String = "<!doctype html><style>body{margin:0;font:16px/20px monospace}p{margin:0}#c{height:100px;user-select:none}</style><p id=a>before</p><div id=c></div><p id=b>after</p>"
+
+test "a drag where nothing can be selected leaves what is selected" {
+    var s = Stage.of(FIELD_OF_NONE)
+    s->said("getSelection().selectAllChildren(a)")
+    let before: String = s.selected()
+    s->press(100.0, 60.0, 1)
+    s->move_to(140.0, 80.0, 1)
+    s->move_to(30.0, 10.0, 1)
+    s->release(30.0, 10.0, 1)
+    testing::expect(s.selected() == before)
+}
+
+test "a selection is dragged along only from within it" {
+    var s = Stage.of(FIELD_OF_NONE)
+    s->said("getSelection().selectAllChildren(a)")
+    s.tab.page->ensure_layout()
+    testing::expect(s.tab.page.is_over_selection(Point{ x: 20.0, y: 10.0 }))
+    testing::expect(!s.tab.page.is_over_selection(Point{ x: 100.0, y: 60.0 }))
+    s->said("getSelection().selectAllChildren(document.body)")
+    testing::expect(s.tab.page.is_over_selection(Point{ x: 100.0, y: 60.0 }))
+}

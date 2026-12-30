@@ -1,0 +1,628 @@
+import net::url
+import dom
+import dom::names
+import jsvm
+import std
+import text::regexp
+import text::utf16
+
+// Whether what a control holds is allowed, and the browser's words about it.
+
+pub const FLAW_MISSING: u32 = 1
+
+pub const FLAW_TYPE: u32 = 2
+
+pub const FLAW_PATTERN: u32 = 4
+
+pub const FLAW_LONG: u32 = 8
+
+pub const FLAW_SHORT: u32 = 0x10
+
+pub const FLAW_UNDERFLOW: u32 = 0x20
+
+pub const FLAW_OVERFLOW: u32 = 0x40
+
+pub const FLAW_STEP: u32 = 0x80
+
+pub const FLAW_BAD_INPUT: u32 = 0x100
+
+pub const FLAW_CUSTOM: u32 = 0x200
+
+// Whether the browser checks the control at all.
+pub fn (p: Page).will_validate(node: u32) bool {
+    let it: dom::Node = p.dom.node(node)
+    if it.namespace != dom::Namespace.Html {
+        return false
+    }
+    match it.name {
+        TAG_INPUT => {
+            match p.input_kind(node) {
+                InputKind.Hidden, InputKind.Reset, InputKind.Button => return false
+                _ => {}
+            }
+            if it.attribute(names::READONLY) != null {
+                return false
+            }
+        }
+        TAG_TEXTAREA => {
+            if it.attribute(names::READONLY) != null {
+                return false
+            }
+        }
+        TAG_BUTTON => {
+            if p.button_type(node) != ButtonType.Submit {
+                return false
+            }
+        }
+        TAG_SELECT => {}
+        _ => {
+            if !p.is_form_custom(node) {
+                return false
+            }
+            if it.attribute(names::READONLY) != null {
+                return false
+            }
+        }
+    }
+    if p.is_off(node) {
+        return false
+    }
+    // Nothing inside a list of suggestions takes part.
+    var at: u32 = it.parent
+    for at != 0 {
+        if p.dom.is_html(at, names::DATALIST) {
+            return false
+        }
+        at = p.dom.node(at).parent
+    }
+    return true
+}
+
+pub fn (p: Page).is_required(node: u32) bool {
+    if !p.dom.has_attribute(node, names::REQUIRED) {
+        return false
+    }
+    return !p.is_input(node) || p.input_kind(node).supports_required()
+}
+
+// A limit of length, null without one.
+fn (p: Page).length_limit(node: u32, name: u32) ?u32 {
+    return whole_number(p.dom.attribute(node, name) ?? "")
+}
+
+// HTML's rules for a number that isn't negative.
+pub fn whole_number(text: String) ?u32 {
+    let n: ?f64 = parse_html_integer(text)
+    if n == null || n < 0.0 || n > 2_147_483_647.0 {
+        return null
+    }
+    return u32(n)
+}
+
+// All that is wrong with a control, `FLAW_*`; 0 for nothing.
+pub fn (p: Page).flaws(node: u32) u32 {
+    var out: u32 = 0
+    let state: ?Control = p.control(node)
+    if state != null && state.custom_error != "" {
+        out |= FLAW_CUSTOM
+    }
+    if p.is_select(node) {
+        if p.is_required(node) && p.misses_choice(node) {
+            out |= FLAW_MISSING
+        }
+        return out
+    }
+    if p.is_text_area(node) {
+        let value: String = p.field_value(node)
+        let mutable: bool = !p.is_off(node) && !p.dom.has_attribute(node, names::READONLY)
+        if value == "" && mutable && p.is_required(node) {
+            out |= FLAW_MISSING
+        }
+        return out | p.length_flaws(node, value)
+    }
+    if p.is_input(node) {
+        return out | p.input_flaws(node)
+    }
+    return out | p.custom_flaws(node)
+}
+
+fn (p: Page).length_flaws(node: u32, value: String) u32 {
+    let state: ?Control = p.control(node)
+    if state == null || !state.dirty || !state.typed || value == "" {
+        return 0
+    }
+    var out: u32 = 0
+    let length: u32 = dom::utf16_length(value)
+    let most: ?u32 = p.length_limit(node, names::MAXLENGTH)
+    if most != null && length > most {
+        out |= FLAW_LONG
+    }
+    let least: ?u32 = p.length_limit(node, names::MINLENGTH)
+    if least != null && length < least {
+        out |= FLAW_SHORT
+    }
+    return out
+}
+
+fn (p: Page).misses_choice(select: u32) bool {
+    let chosen: u32 = p.chosen_option(select)
+    if chosen == 0 {
+        return true
+    }
+    if p.is_multiple(select) || p.select_size(select) > 1 {
+        return false
+    }
+    // The first option stands for "none" when its value is empty.
+    let all: List<u32> = p.options_of(select)
+    if all[0] != chosen || p.dom.is_html(p.dom.node(chosen).parent, names::OPTGROUP) {
+        return false
+    }
+    return p.option_value(chosen) == ""
+}
+
+// Whether the user can't change an input: it is off, or read only if its kind knows that.
+pub fn (p: Page).is_fixed_input(node: u32) bool {
+    let kind: InputKind = p.input_kind(node)
+    let heeds: bool = kind.is_text() || kind.is_temporal()
+    return p.is_off(node) || (heeds && p.dom.has_attribute(node, names::READONLY))
+}
+
+fn (p: Page).input_flaws(node: u32) u32 {
+    let kind: InputKind = p.input_kind(node)
+    var out: u32 = 0
+    if kind.is_checkable() {
+        if kind == InputKind.Checkbox {
+            if p.is_required(node) && !p.is_checked(node) {
+                out |= FLAW_MISSING
+            }
+            return out
+        }
+        var needed = false
+        if (p.dom.attribute(node, names::NAME) ?? "") == "" {
+            return out
+        }
+        for other in p.radio_group(node) {
+            if p.is_checked(other) {
+                return 0
+            }
+            if p.is_required(other) {
+                needed = true
+            }
+        }
+        if needed {
+            out |= FLAW_MISSING
+        }
+        return out
+    }
+    let value: String = p.field_value(node)
+    // Nothing is missing in a field that nobody can write into; of files something is.
+    if value == "" && p.is_required(node) && (kind == InputKind.File || !p.is_fixed_input(node)) {
+        out |= FLAW_MISSING
+    }
+    let state: ?Control = p.control(node)
+    if state != null && state.raw != null && value == "" && kind == InputKind.Number {
+        out |= FLAW_BAD_INPUT
+    }
+    if kind.is_temporal() && value == "" && p.has_half_a_date(node) {
+        out |= FLAW_BAD_INPUT
+    }
+    if value == "" {
+        return out
+    }
+    if kind.has_length() {
+        if kind == InputKind.Email && p.bad_address(node, value) != null {
+            out |= FLAW_TYPE
+        }
+        if kind == InputKind.Url && !is_full_address(value) {
+            out |= FLAW_TYPE
+        }
+        if p.mismatches_pattern(node, kind, value) {
+            out |= FLAW_PATTERN
+        }
+        return out | p.length_flaws(node, value)
+    }
+    if !kind.is_steppable() {
+        return out
+    }
+    let n: Decimal = kind.to_decimal(value)
+    if !n.is_finite() {
+        return out
+    }
+    let range: StepRange = p.step_range(node, false)
+    if range.turned {
+        // From evening to morning: what lies between is both too late and too early.
+        if n.below(range.minimum) && n.above(range.maximum) {
+            out |= FLAW_UNDERFLOW | FLAW_OVERFLOW
+        }
+    } else {
+        if n.below(range.minimum) {
+            out |= FLAW_UNDERFLOW
+        }
+        if n.above(range.maximum) {
+            out |= FLAW_OVERFLOW
+        }
+    }
+    if range.mismatches(n) {
+        out |= FLAW_STEP
+    }
+    return out
+}
+
+// ---- addresses and patterns ----------------------------------------------------------------------------
+
+fn is_alphanumeric(b: u8) bool {
+    return (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+}
+
+fn is_local_part(b: u8) bool {
+    return is_alphanumeric(b) || "!#$%&'*+/=?^_`{|}~.-".bytes().contains(b)
+}
+
+// What HTML calls a valid e-mail address, which is less than the mail standards allow and some that
+// they don't.
+pub fn is_email(text: String) bool {
+    let parts: ?std::Cut = text.cut("@")
+    if parts == null || parts.before == "" {
+        return false
+    }
+    for b in parts.before.bytes() {
+        if !is_local_part(b) {
+            return false
+        }
+    }
+    for label in parts.after.split(".") {
+        if label.len() == 0 || label.len() > 63 {
+            return false
+        }
+        if !is_alphanumeric(label[0]) || !is_alphanumeric(label[label.len() - 1]) {
+            return false
+        }
+        for b in label.bytes() {
+            if !is_alphanumeric(b) && b != '-' {
+                return false
+            }
+        }
+    }
+    return true
+}
+
+// The first address that is none, null when all are good.
+fn (p: Page).bad_address(node: u32, value: String) ?String {
+    if value == "" {
+        return null
+    }
+    if !p.dom.has_attribute(node, names::MULTIPLE) {
+        if is_email(value) {
+            return null
+        }
+        return value.clone()
+    }
+    for part in value.split(",") {
+        let address: String = trim_spaces(part)
+        if !is_email(address) {
+            return address
+        }
+    }
+    return null
+}
+
+fn (p: Page).mismatches_pattern(node: u32, kind: InputKind, value: String) bool {
+    let pattern: ?String = p.dom.attribute(node, names::PATTERN)
+    if pattern == null || value == "" {
+        return false
+    }
+    let flags: ?regexp::Flags = regexp::Flags.parse(utf16::from_text("v"))
+    if flags == null {
+        return false
+    }
+    // As it stands it must be an expression: `)(` would become one between the brackets.
+    let alone: regexp::Program!regexp::RegexpError = regexp::Program.compile(
+        utf16::from_text(pattern),
+        flags,
+    )
+    if alone.error != null {
+        return false
+    }
+    let program: regexp::Program!regexp::RegexpError = regexp::Program.compile(
+        utf16::from_text("^(?:${pattern})$"),
+        flags,
+    )
+    if program.error != null {
+        return false
+    }
+    if kind != InputKind.Email || !p.dom.has_attribute(node, names::MULTIPLE) {
+        return !matches_all(program, value)
+    }
+    for part in value.split(",") {
+        if part.len() > 0 && !matches_all(program, part) {
+            return true
+        }
+    }
+    return false
+}
+
+fn matches_all(program: regexp::Program, value: String) bool {
+    var captures = List<i32>.new()
+    return program.exec(utf16::from_text(value), 0, mut captures)
+}
+
+// ---- messages --------------------------------------------------------------------------------------------
+
+// The browser's message, "" when all is well.
+pub fn (p: Page).validation_message(node: u32) String {
+    if !p.will_validate(node) {
+        return ""
+    }
+    let state: ?Control = p.control(node)
+    if state != null && state.custom_error != "" {
+        return state.custom_error.clone()
+    }
+    let flaws: u32 = p.flaws(node)
+    if flaws == 0 {
+        return ""
+    }
+    if p.is_select(node) {
+        return p.words(FormWord.MissingChoice).clone()
+    }
+    if p.is_text_area(node) {
+        if (flaws & FLAW_MISSING) != 0 {
+            return p.words(FormWord.Missing).clone()
+        }
+        return p.length_message(node, flaws)
+    }
+    if !p.is_input(node) {
+        return p.custom_message(node)
+    }
+    let kind: InputKind = p.input_kind(node)
+    if (flaws & FLAW_BAD_INPUT) != 0 {
+        if kind.is_temporal() {
+            return p.words(FormWord.BadDate).clone()
+        }
+        return p.words(FormWord.BadNumber).clone()
+    }
+    if (flaws & FLAW_MISSING) != 0 {
+        match kind {
+            InputKind.Checkbox => return p.words(FormWord.MissingCheck).clone()
+            InputKind.Radio => return p.words(FormWord.MissingRadio).clone()
+            InputKind.File => {
+                if p.dom.has_attribute(node, names::MULTIPLE) {
+                    return p.words(FormWord.MissingFiles).clone()
+                }
+                return p.words(FormWord.MissingFile).clone()
+            }
+            _ => return p.words(FormWord.Missing).clone()
+        }
+    }
+    if (flaws & FLAW_TYPE) != 0 {
+        if kind == InputKind.Url {
+            return p.words(FormWord.BadUrl).clone()
+        }
+        return p.address_message(node)
+    }
+    if (flaws & FLAW_PATTERN) != 0 {
+        return p.words(FormWord.Pattern).clone()
+    }
+    if (flaws & (FLAW_LONG | FLAW_SHORT)) != 0 {
+        return p.length_message(node, flaws)
+    }
+    return p.range_message(node, kind)
+}
+
+fn (p: Page).length_message(node: u32, flaws: u32) String {
+    let length: u32 = dom::utf16_length(p.field_value(node))
+    if (flaws & FLAW_LONG) != 0 {
+        let most: u32 = p.length_limit(node, names::MAXLENGTH) ?? 0
+        return p.words_with(FormWord.TooLong, "${most}", "${length}")
+    }
+    let least: u32 = p.length_limit(node, names::MINLENGTH) ?? 0
+    if length == 1 {
+        return p.words_with(FormWord.TooShortOne, "${least}", "")
+    }
+    return p.words_with(FormWord.TooShort, "${least}", "${length}")
+}
+
+// Whether a text is an address by itself, without the page's.
+fn is_full_address(text: String) bool {
+    let found: ?url::Url = url::Url.parse(text, null)
+    return found != null
+}
+
+fn (p: Page).address_message(node: u32) String {
+    let address: String = p.bad_address(node, p.field_value(node)) ?? ""
+    if address == "" {
+        return p.words(FormWord.EmailEmpty).clone()
+    }
+    let parts: ?std::Cut = address.cut("@")
+    if parts == null {
+        return p.words_with(FormWord.EmailNoAt, "@", address)
+    }
+    if parts.before == "" {
+        return p.words_with(FormWord.EmailNoLocal, "@", address)
+    }
+    if parts.after == "" {
+        return p.words_with(FormWord.EmailNoDomain, "@", address)
+    }
+    let odd: ?String = odd_letter(parts.before, true)
+    if odd != null {
+        return p.words_with(FormWord.EmailBadLocal, "@", odd)
+    }
+    let other: ?String = odd_letter(parts.after, false)
+    if other != null {
+        return p.words_with(FormWord.EmailBadDomain, "@", other)
+    }
+    let domain: String = parts.after
+    if domain.starts_with(".") || domain.ends_with(".") || domain.contains("..") {
+        return p.words_with(FormWord.EmailBadDots, ".", domain)
+    }
+    if p.dom.has_attribute(node, names::MULTIPLE) {
+        return p.words(FormWord.BadEmails).clone()
+    }
+    return p.words(FormWord.BadEmail).clone()
+}
+
+// The first letter that may not stand in this part of an address.
+fn odd_letter(part: String, local: bool) ?String {
+    var i: usize = 0
+    for i < part.len() {
+        let b: u8 = part[i]
+        let good: bool = (local && is_local_part(b)) || is_alphanumeric(b) || b == '.' || b == '-'
+        if !good {
+            var end: usize = i + 1
+            for end < part.len() && (part[end] & 0xC0) == 0x80 {
+                end += 1
+            }
+            return part[i..<end].clone()
+        }
+        i += 1
+    }
+    return null
+}
+
+// A number as the messages write it: a date in the browser's way, a number as it is.
+fn (p: Page).number_shown(node: u32, kind: InputKind, n: Decimal) String {
+    let text: String = p.from_decimal(node, kind, n)
+    if !kind.is_temporal() {
+        if p.input.portuguese {
+            return text.replace_all(".", ",")
+        }
+        return text
+    }
+    let date: ?FieldDate = FieldDate.parse(kind, text)
+    if date == null {
+        return text
+    }
+    return date.shown(p.input.portuguese, date.second != 0 || date.ms != 0)
+}
+
+fn (p: Page).range_message(node: u32, kind: InputKind) String {
+    let n: Decimal = kind.to_decimal(p.field_value(node))
+    let range: StepRange = p.step_range(node, false)
+    let low: String = p.number_shown(node, kind, range.minimum)
+    let high: String = p.number_shown(node, kind, range.maximum)
+    let dated: bool = kind.is_temporal()
+    if range.minimum.above(range.maximum) && !range.turned {
+        if dated {
+            return p.words_with(FormWord.DatesTurned, low, high)
+        }
+        return p.words_with(FormWord.RangeTurned, low, high)
+    }
+    if range.turned && n.below(range.minimum) && n.above(range.maximum) {
+        return p.words_with(FormWord.NotBetween, low, high)
+    }
+    if range.minimum.same(range.maximum) && !n.same(range.minimum) {
+        return p.words_with(FormWord.NotEqual, low, "")
+    }
+    if n.below(range.minimum) && !range.turned {
+        if dated {
+            return p.words_with(FormWord.TooEarly, low, "")
+        }
+        return p.words_with(FormWord.Underflow, low, "")
+    }
+    if n.above(range.maximum) && !range.turned {
+        if dated {
+            return p.words_with(FormWord.TooLate, high, "")
+        }
+        return p.words_with(FormWord.Overflow, high, "")
+    }
+    if !range.mismatches(n) {
+        return ""
+    }
+    let near: Decimal = range.clamp(n)
+    let other: Decimal
+    if near.below(n) {
+        other = near + range.step
+    } else {
+        other = near - range.step
+    }
+    let first: String = p.number_shown(node, kind, near)
+    if !other.is_finite() || other.below(range.minimum) || other.above(range.maximum) {
+        return p.words_with(FormWord.StepAtLimit, first, "")
+    }
+    let second: String = p.number_shown(node, kind, other)
+    if near.below(other) {
+        return p.words_with(FormWord.Step, first, second)
+    }
+    return p.words_with(FormWord.Step, second, first)
+}
+
+// ---- checking -------------------------------------------------------------------------------------------
+
+// Whether a control may be sent; one that may not gets an `invalid` event. Pushes it to `out` when
+// no listener canceled that.
+fn (p: mut Page)->check_control(vm: mut jsvm::Vm, node: u32, out: mut List<u32>) bool {
+    if !p.will_validate(node) || p.flaws(node) == 0 {
+        return true
+    }
+    let kind: u32 = p.input.names.invalid
+    if p->fire(mut vm, Target.node(node), CLASS_EVENT, kind, INVALID_FLAGS) {
+        out->push(node)
+    }
+    return false
+}
+
+const INVALID_FLAGS: EventFlags = EventFlags{ bubbles: false, cancelable: true, composed: false }
+
+pub fn (p: mut Page)->check_validity(vm: mut jsvm::Vm, node: u32) bool {
+    var unseen = List<u32>.new()
+    return p->check_control(mut vm, node, mut unseen)
+}
+
+// The same, and shows the message: the control gets the focus.
+pub fn (p: mut Page)->report_validity(vm: mut jsvm::Vm, node: u32) bool {
+    var unseen = List<u32>.new()
+    if p->check_control(mut vm, node, mut unseen) {
+        return true
+    }
+    if unseen.len() > 0 {
+        p->show_flaw(mut vm, node)
+    }
+    return false
+}
+
+// Chromium scrolls to the control, focuses it and puts a bubble beside it; the bubble is not of the
+// page.
+fn (p: mut Page)->show_flaw(vm: mut jsvm::Vm, node: u32) {
+    let at: u32 = p.flaw_anchor(node)
+    if p.is_focusable(at) || p.delegates_focus(at) {
+        p->focus_node(mut vm, at, focus_by_script())
+    }
+}
+
+// Every control of a form gets its event; whether all may be sent.
+pub fn (p: mut Page)->check_form(vm: mut jsvm::Vm, form: u32, show: bool) bool {
+    var unseen = List<u32>.new()
+    var good = true
+    for node in p.controls_of(form, false) {
+        if p.form_of(node) == form && !p->check_control(mut vm, node, mut unseen) {
+            good = false
+        }
+    }
+    if show {
+        for node in unseen {
+            let at: u32 = p.flaw_anchor(node)
+            if p.is_in_page(node) && (p.is_focusable(at) || p.delegates_focus(at)) {
+                p->show_flaw(mut vm, node)
+                break
+            }
+        }
+    }
+    return good
+}
+
+// ---- ValidityState --------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->validity_of(node: u32) u32 {
+    return p->part_of(CLASS_VALIDITY_STATE, node, 0)
+}
+
+pub fn (p: mut Page)->wrap_validity_state(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.parts.slab->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_validity_state(handle: u32) {
+    p->free_part(handle)
+}
+
+fn (p: Page).has_flaw(this: u32, mask: u32) bool {
+    return (p.flaws(p.parts.slab.at(this).node) & mask) != 0
+}

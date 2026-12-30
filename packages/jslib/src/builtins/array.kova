@@ -1,0 +1,283 @@
+import jsvm
+
+// The `Array` constructor, how the methods make new arrays, and `Array.prototype`'s table.
+
+pub fn install_array(vm: mut Vm) {
+    let c: Value = class_of(mut vm, "Array", 1, array_constructor, jsvm::Intrinsic.ArrayPrototype)
+    vm.library.roots[R_ARRAY_CONSTRUCTOR] = c
+    method(mut vm, c, "isArray", 1, array_is_array)
+    method(mut vm, c, "from", 1, array_from)
+    method(mut vm, c, "fromAsync", 1, array_from_async)
+    method(mut vm, c, "of", 0, array_of)
+    species_getter(mut vm, c)
+    let p: Value = vm.intrinsic(jsvm::Intrinsic.ArrayPrototype)
+    method(mut vm, p, "at", 1, array_at)
+    method(mut vm, p, "concat", 1, array_concat)
+    method(mut vm, p, "copyWithin", 2, array_copy_within)
+    method(mut vm, p, "fill", 1, array_fill)
+    method(mut vm, p, "find", 1, array_find)
+    method(mut vm, p, "findIndex", 1, array_find_index)
+    method(mut vm, p, "findLast", 1, array_find_last)
+    method(mut vm, p, "findLastIndex", 1, array_find_last_index)
+    method(mut vm, p, "lastIndexOf", 1, array_last_index_of)
+    method(mut vm, p, "pop", 0, array_pop)
+    method(mut vm, p, "push", 1, array_push)
+    method(mut vm, p, "reverse", 0, array_reverse)
+    method(mut vm, p, "shift", 0, array_shift)
+    method(mut vm, p, "unshift", 1, array_unshift)
+    method(mut vm, p, "slice", 2, array_slice)
+    method(mut vm, p, "sort", 1, array_sort)
+    method(mut vm, p, "splice", 2, array_splice)
+    method(mut vm, p, "includes", 1, array_includes)
+    method(mut vm, p, "indexOf", 1, array_index_of)
+    method(mut vm, p, "join", 1, array_join)
+    method(mut vm, p, "keys", 0, array_keys)
+    method(mut vm, p, "entries", 0, array_entries)
+    method(mut vm, p, "values", 0, array_values)
+    method(mut vm, p, "forEach", 1, array_for_each)
+    method(mut vm, p, "filter", 1, array_filter)
+    method(mut vm, p, "flat", 0, array_flat)
+    method(mut vm, p, "flatMap", 1, array_flat_map)
+    method(mut vm, p, "map", 1, array_map)
+    method(mut vm, p, "every", 1, array_every)
+    method(mut vm, p, "some", 1, array_some)
+    method(mut vm, p, "reduce", 1, array_reduce)
+    method(mut vm, p, "reduceRight", 1, array_reduce_right)
+    method(mut vm, p, "toReversed", 0, array_to_reversed)
+    method(mut vm, p, "toSorted", 1, array_to_sorted)
+    method(mut vm, p, "toSpliced", 2, array_to_spliced)
+    method(mut vm, p, "with", 2, array_with)
+    method(mut vm, p, "toLocaleString", 0, array_to_locale_string)
+    method(mut vm, p, "toString", 0, array_to_string)
+    let key: Key = name_key(mut vm, "values")
+    let values: Value = own_value(vm, p, key)
+    vm->define(p, S_ITERATOR, values, jsvm::HIDDEN)
+    vm->set_intrinsic(jsvm::Intrinsic.ArrayValues, values)
+    install_unscopables(mut vm, p)
+    install_array_iterator(mut vm)
+}
+
+fn install_unscopables(vm: mut Vm, p: Value) {
+    let o: Value = vm->object_with(NULL)
+    let names: [16]String = [
+        "at",
+        "copyWithin",
+        "entries",
+        "fill",
+        "find",
+        "findIndex",
+        "findLast",
+        "findLastIndex",
+        "flat",
+        "flatMap",
+        "includes",
+        "keys",
+        "toReversed",
+        "toSorted",
+        "toSpliced",
+        "values",
+    ]
+    for name in names {
+        plain(mut vm, o, name, TRUE)
+    }
+    vm->define(p, S_UNSCOPABLES, o, jsvm::CONFIGURABLE)
+}
+
+pub fn wrong_length(vm: mut Vm) Thrown {
+    return vm->throw_range("Invalid array length")
+}
+
+fn array_constructor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    var proto: Value = vm.intrinsic(jsvm::Intrinsic.ArrayPrototype)
+    if !args.new_target.is_undefined() && args.new_target != vm.callee(args) {
+        let which: jsvm::Intrinsic = jsvm::Intrinsic.ArrayPrototype
+        proto = try vm->prototype_for(mut host, args.new_target, which)
+    }
+    if args.count != 1 {
+        let items: List<Value> = vm.args_from(args, 0)
+        return vm->array_with(proto, items)
+    }
+    let v: Value = vm.arg(args, 0)
+    if !v.is_number() {
+        return vm->array_with(proto, [v])
+    }
+    let n: f64 = v.as_number()
+    if !(n >= 0.0 && n <= INDEX_LIMIT) || n != f64(u32.wrap(i64(n))) {
+        return wrong_length(mut vm)
+    }
+    let a: Value = vm->array_with(proto, [])
+    vm->set_array_length(a, u32(n))
+    return a
+}
+
+fn array_is_array(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    return jsvm::Value.boolean(try is_array_like_array(mut vm, vm.arg(args, 0)))
+}
+
+// `ArrayCreate(n)`.
+pub fn new_array(vm: mut Vm, n: f64) Value!Thrown {
+    if n > INDEX_LIMIT {
+        return wrong_length(mut vm)
+    }
+    let a: Value = vm->array([])
+    if n > 0.0 {
+        vm->set_array_length(a, u32(n))
+    }
+    return a
+}
+
+// Whether `o` is an array without named properties, and nobody changed whose arrays it makes.
+fn is_plain_array(vm: Vm, o: Value) bool {
+    let mine: Value = vm.library.roots[R_ARRAY_INSTANCE]
+    if vm.shape_id(o) != vm.shape_id(mine) || !vm.is_array(o) {
+        return false
+    }
+    let p: Value = vm.intrinsic(jsvm::Intrinsic.ArrayPrototype)
+    let c: Value = vm.library.roots[R_ARRAY_CONSTRUCTOR]
+    return vm.plain_property(p, K_CONSTRUCTOR) == c && is_untouched(vm, R_ARRAY_KEPT)
+}
+
+// The constructor `ArraySpeciesCreate` asks for; `undefined` for a plain array.
+pub fn array_species(vm: mut Vm, host: mut Host, o: Value) Value!Thrown {
+    if is_plain_array(vm, o) || (!vm.is_array(o) && !(try is_array_like_array(mut vm, o))) {
+        return UNDEFINED
+    }
+    var c: Value = try vm->get(mut host, o, K_CONSTRUCTOR)
+    if c.is_object() {
+        c = try vm->get(mut host, c, S_SPECIES)
+        if c.is_null() {
+            return UNDEFINED
+        }
+    }
+    if c == vm.library.roots[R_ARRAY_CONSTRUCTOR] || c.is_undefined() {
+        return UNDEFINED
+    }
+    if !vm.is_constructor(c) {
+        return vm->throw_type("object.constructor[Symbol.species] is not a constructor")
+    }
+    return c
+}
+
+// `ArraySpeciesCreate(o, n)`.
+pub fn species_array(vm: mut Vm, host: mut Host, o: Value, n: f64) Value!Thrown {
+    let c: Value = try array_species(mut vm, mut host, o)
+    if c.is_undefined() {
+        return try new_array(mut vm, n)
+    }
+    return try vm->construct(mut host, c, [jsvm::Value.number(n)])
+}
+
+fn array_of(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let c: Value = args.this
+    if c == vm.library.roots[R_ARRAY_CONSTRUCTOR] || !vm.is_constructor(c) {
+        let items: List<Value> = vm.args_from(args, 0)
+        return vm->array(items)
+    }
+    let o: Value = try vm->construct(mut host, c, [jsvm::Value.count(usize(args.count))])
+    for i in 0..<args.count {
+        try vm->create_property(mut host, o, jsvm::Key.index(i), vm.arg(args, i))
+    }
+    try vm->set(mut host, o, K_LENGTH, jsvm::Value.count(usize(args.count)))
+    return o
+}
+
+fn array_from(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let items: Value = vm.arg(args, 0)
+    let f: Value = vm.arg(args, 1)
+    let this: Value = vm.arg(args, 2)
+    if !f.is_undefined() && !vm.is_callable(f) {
+        return not_callable(mut vm, f)
+    }
+    if items.is_nullish() {
+        return not_iterable(mut vm, items)
+    }
+    let c: Value = args.this
+    let plain_result: bool = c == vm.library.roots[R_ARRAY_CONSTRUCTOR] || !vm.is_constructor(c)
+    let using: Value = try vm->get(mut host, items, S_ITERATOR)
+    if !using.is_nullish() {
+        if !vm.is_callable(using) {
+            return vm->throw_type(
+                "%Array%.from requires that the property of the first argument, items[Symbol.iterator], when exists, be a function",
+            )
+        }
+        if plain_result {
+            return try collect_iterable(mut vm, mut host, items, using, f, this)
+        }
+        let o: Value = try vm->construct(mut host, c, [])
+        return try fill_from_iterable(mut vm, mut host, o, items, using, f, this)
+    }
+    let source: Value = try vm->to_object(mut host, items)
+    let length: f64 = try length_of(mut vm, mut host, source)
+    let o: Value
+    if plain_result {
+        o = try new_array(mut vm, length)
+    } else {
+        o = try vm->construct(mut host, c, [jsvm::Value.number(length)])
+    }
+    var k: f64 = 0.0
+    for k < length {
+        var v: Value = try get_index(mut vm, mut host, source, k)
+        if !f.is_undefined() {
+            v = try vm->call(mut host, f, this, [v, jsvm::Value.number(k)])
+        }
+        try create_index(mut vm, mut host, o, k, v)
+        k += 1.0
+    }
+    try vm->set(mut host, o, K_LENGTH, jsvm::Value.number(length))
+    return o
+}
+
+// `Array.from` of an iterable into a plain array.
+fn collect_iterable(
+    vm: mut Vm,
+    host: mut Host,
+    items: Value,
+    using: Value,
+    f: Value,
+    this: Value,
+) Value!Thrown {
+    var it: Iter = try iterate_with(mut vm, mut host, items, using)
+    var out = List<Value>.new()
+    for let item = try next_item(mut vm, mut host, mut it) {
+        if f.is_undefined() {
+            out->push(item)
+            continue
+        }
+        let v: Value!Thrown = vm->call(mut host, f, this, [item, jsvm::Value.count(out.len())])
+        if v.error != null {
+            return close_with(mut vm, mut host, it, v.error)
+        }
+        out->push(v)
+    }
+    return vm->array(out)
+}
+
+fn fill_from_iterable(
+    vm: mut Vm,
+    host: mut Host,
+    o: Value,
+    items: Value,
+    using: Value,
+    f: Value,
+    this: Value,
+) Value!Thrown {
+    var it: Iter = try iterate_with(mut vm, mut host, items, using)
+    var k: f64 = 0.0
+    for let item = try next_item(mut vm, mut host, mut it) {
+        var v: Value = item
+        if !f.is_undefined() {
+            let r: Value!Thrown = vm->call(mut host, f, this, [item, jsvm::Value.number(k)])
+            if r.error != null {
+                return close_with(mut vm, mut host, it, r.error)
+            }
+            v = r
+        }
+        let done: !Thrown = create_index(mut vm, mut host, o, k, v)
+        if done.error != null {
+            return close_with(mut vm, mut host, it, done.error)
+        }
+        k += 1.0
+    }
+    try vm->set(mut host, o, K_LENGTH, jsvm::Value.number(k))
+    return o
+}

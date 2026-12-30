@@ -1,0 +1,250 @@
+import jsvm
+import jslib::builtins
+import std
+import std::testing
+
+// Makes `new Intl.X(locale, options)`; options are `name=value` words, and numbers are numbers.
+fn formatter(vm: mut jsvm::Vm, class: String, locale: String, options: String) jsvm::Value {
+    var h = QuietHost{ clock: 0.0, .. }
+    let c: jsvm::Value = global_at(mut vm, ["Intl", class])
+    let bag: jsvm::Value = object_of(mut vm, options)
+    let tag: jsvm::Value = vm->string(locale)
+    let o: jsvm::Value!jsvm::Thrown = vm->construct(mut h, c, [tag, bag])
+    if o.error != null {
+        let e: jsvm::Value = vm->take_exception()
+        let text: String!jsvm::Thrown = vm->to_text(mut h, e)
+        if text.error != null {
+            return jsvm::UNDEFINED
+        }
+        return vm->string(text)
+    }
+    return o
+}
+
+fn object_of(vm: mut jsvm::Vm, words: String) jsvm::Value {
+    let bag: jsvm::Value = vm->object()
+    for word in words.words() {
+        let halves: ?std::Cut = word.cut("=")
+        if halves == null {
+            continue
+        }
+        let number: ?f64 = f64.parse(halves.after)
+        let v: jsvm::Value
+        if number != null {
+            v = jsvm::Value.number(number)
+        } else {
+            v = vm->string(halves.after)
+        }
+        builtins::plain(mut vm, bag, halves.before, v)
+    }
+    return bag
+}
+
+fn n(x: f64) jsvm::Value {
+    return jsvm::Value.number(x)
+}
+
+test "Intl.NumberFormat" {
+    var vm: jsvm::Vm = template()
+    let real: jsvm::Value = formatter(
+        mut vm,
+        "NumberFormat",
+        "pt-BR",
+        "style=currency currency=BRL",
+    )
+    testing::expect(
+        run(mut vm, real, "formatToParts", [n(-1234.5)])
+        == "[{\"type\":\"minusSign\",\"value\":\"-\"},{\"type\":\"currency\",\"value\":\"R$\"},{\"type\":\"literal\",\"value\":\"\u{A0}\"},{\"type\":\"integer\",\"value\":\"1\"},{\"type\":\"group\",\"value\":\".\"},{\"type\":\"integer\",\"value\":\"234\"},{\"type\":\"decimal\",\"value\":\",\"},{\"type\":\"fraction\",\"value\":\"50\"}]",
+    )
+    testing::expect(run(mut vm, real, "formatRange", [n(1.0), n(2.0)]) == "\"R$\u{A0}1,00–2,00\"")
+    let wrong: jsvm::Value = formatter(mut vm, "NumberFormat", "en", "style=currency")
+    testing::expect(vm.text(wrong) == "TypeError: Currency code is required with currency style.")
+    let digits: jsvm::Value = object_of(mut vm, "minimumFractionDigits=2")
+    let tag: jsvm::Value = vm->string("de")
+    testing::expect(run(mut vm, n(1234.5), "toLocaleString", [tag, digits]) == "\"1.234,50\"")
+    testing::expect(run(mut vm, n(1234.5), "toLocaleString", []) == "\"1,234.5\"")
+}
+
+test "Intl.DurationFormat" {
+    var vm: jsvm::Vm = template()
+    let f: jsvm::Value = formatter(mut vm, "DurationFormat", "pt-BR", "style=digital")
+    let d: jsvm::Value = object_of(
+        mut vm,
+        "days=4 hours=5 minutes=6 seconds=7 milliseconds=8 microseconds=9 nanoseconds=10",
+    )
+    testing::expect(run(mut vm, f, "format", [d]) == "\"4 dias e 5:06:07,00800901\"")
+    let long: jsvm::Value = formatter(mut vm, "DurationFormat", "en", "style=long")
+    let short: jsvm::Value = object_of(mut vm, "hours=1 seconds=1000")
+    testing::expect(run(mut vm, long, "format", [short]) == "\"1 hour, 1,000 seconds\"")
+    let back: jsvm::Value = object_of(mut vm, "minutes=-5")
+    testing::expect(run(mut vm, f, "format", [back]) == "\"-0:05:00\"")
+}
+
+test "Intl's other classes" {
+    var vm: jsvm::Vm = template()
+    let plural: jsvm::Value = formatter(mut vm, "PluralRules", "en", "type=ordinal")
+    testing::expect(run(mut vm, plural, "select", [n(22.0)]) == "\"two\"")
+    let list: jsvm::Value = formatter(mut vm, "ListFormat", "pt-BR", "")
+    let a: jsvm::Value = vm->string("a")
+    let items: jsvm::Value = vm->array([a, a, a])
+    testing::expect(run(mut vm, list, "format", [items]) == "\"a, a e a\"")
+    let relative: jsvm::Value = formatter(mut vm, "RelativeTimeFormat", "pt-BR", "numeric=auto")
+    let day: jsvm::Value = vm->string("day")
+    testing::expect(run(mut vm, relative, "format", [n(-1.0), day]) == "\"ontem\"")
+    let names: jsvm::Value = formatter(mut vm, "DisplayNames", "pt-BR", "type=region")
+    let region: jsvm::Value = vm->string("DE")
+    testing::expect(run(mut vm, names, "of", [region]) == "\"Alemanha\"")
+    let words: jsvm::Value = formatter(mut vm, "Segmenter", "en", "granularity=word")
+    let text: jsvm::Value = vm->string("Hi, 3.5")
+    var h = QuietHost{ clock: 0.0, .. }
+    let segment: jsvm::Value = global_at(mut vm, ["Intl", "Segmenter", "prototype", "segment"])
+    let segments: jsvm::Value!jsvm::Thrown = vm->call(mut h, segment, words, [text])
+    testing::expect(segments.error == null)
+    if segments.error != null {
+        return
+    }
+    testing::expect(
+        run(mut vm, segments, "containing", [n(5.0)])
+        == "{\"segment\":\"3.5\",\"index\":4,\"input\":\"Hi, 3.5\",\"isWordLike\":true}",
+    )
+}
+
+test "Intl.Locale" {
+    var vm: jsvm::Vm = template()
+    let l: jsvm::Value = formatter(
+        mut vm,
+        "Locale",
+        "en-u-ca-roc",
+        "language=pt region=BR hourCycle=h12",
+    )
+    testing::expect(run(mut vm, l, "toString", []) == "\"pt-BR-u-ca-roc-hc-h12\"")
+    testing::expect(run(mut vm, l, "maximize", []) == "{}")
+    testing::expect(run(mut vm, l, "getWeekInfo", []) == "{\"firstDay\":7,\"weekend\":[6,7]}")
+    testing::expect(run(mut vm, l, "getCalendars", []) == "[\"roc\"]")
+    let zones: jsvm::Value = formatter(mut vm, "Locale", "ja-JP", "")
+    testing::expect(run(mut vm, zones, "getTimeZones", []) == "[\"Asia/Tokyo\"]")
+}
+
+test "Intl.DateTimeFormat" {
+    var vm: jsvm::Vm = template()
+    let f: jsvm::Value = formatter(
+        mut vm,
+        "DateTimeFormat",
+        "pt-BR",
+        "dateStyle=medium timeStyle=short timeZone=America/Sao_Paulo",
+    )
+    let bound: jsvm::Value = global_at(
+        mut vm,
+        ["Intl", "DateTimeFormat", "prototype", "formatToParts"],
+    )
+    testing::expect(bound.is_object())
+    let parts: String = run(mut vm, f, "formatToParts", [n(1.7e12)])
+    testing::expect(parts.contains("{\"type\":\"month\",\"value\":\"nov.\"}"))
+    var h = QuietHost{ clock: 0.0, .. }
+    let date_class: jsvm::Value = global_at(mut vm, ["Date"])
+    let date: jsvm::Value!jsvm::Thrown = vm->construct(mut h, date_class, [n(0.0)])
+    if date.error != null {
+        testing::expect(false)
+        return
+    }
+    testing::expect(run(mut vm, date, "toLocaleString", []) == "\"1/1/1970, 12:00:00 AM\"")
+    let tag: jsvm::Value = vm->string("pt-BR")
+    let words: jsvm::Value = object_of(mut vm, "weekday=long")
+    testing::expect(run(mut vm, date, "toLocaleDateString", [tag, words]) == "\"quinta-feira\"")
+    testing::expect(run(mut vm, date, "toLocaleTimeString", [tag]) == "\"00:00:00\"")
+}
+
+test "Temporal in the words of a locale" {
+    var vm: jsvm::Vm = template()
+    testing::expect(
+        ask(mut vm, "PlainDate", "2020-01-02", "toLocaleString", "pt-BR") == "\"02/01/2020\"",
+    )
+    testing::expect(
+        ask(mut vm, "PlainTime", "10:20:30", "toLocaleString", "pt-BR") == "\"10:20:30\"",
+    )
+    testing::expect(
+        ask(mut vm, "PlainDateTime", "2020-01-02T10:20", "toLocaleString", "en")
+        == "\"1/2/2020, 10:20:00 AM\"",
+    )
+    let zoned: String = "2020-01-02T10:20:30-03:00[America/Sao_Paulo]"
+    testing::expect(
+        ask(mut vm, "ZonedDateTime", zoned, "toLocaleString", "en")
+        == "\"1/2/2020, 10:20:30 AM GMT-3\"",
+    )
+    testing::expect(
+        ask(mut vm, "PlainMonthDay", "1972-01-02[u-ca=gregory]", "toLocaleString", "en")
+        == "\"1/2\"",
+    )
+    testing::expect(
+        ask(mut vm, "PlainMonthDay", "01-02", "toLocaleString", "en")
+        == "RangeError: Mismatched calendars.",
+    )
+}
+
+test "collators order texts by letter, accent and case" {
+    var vm: jsvm::Vm = template()
+    for pair in [
+        "a|b -1",
+        "b|a 1",
+        "a|A -1",
+        "é|f -1",
+        "e|é -1",
+        "resume|résumé -1",
+        "10|9 -1",
+        "-a|a -1",
+        "Aé|ab 1",
+        "a\u{301}|b -1",
+        "a|a\u{301} -1",
+        "\u{1}a|a 0",
+        "Z|a 1",
+        "_|- -1",
+        "ab|A 1",
+        "co-op|coop -1",
+    ] {
+        let halves: ?std::Cut = pair.cut(" ")
+        let sides: ?std::Cut = pair.cut("|")
+        if halves == null || sides == null {
+            continue
+        }
+        let a: jsvm::Value = vm->string(sides.before)
+        let b: jsvm::Value = vm->string(sides.after.replace_all(" ${halves.after}", ""))
+        testing::expect(run(mut vm, a, "localeCompare", [b]) == halves.after)
+    }
+    let ten: jsvm::Value = vm->string("a10")
+    let nine: jsvm::Value = vm->string("a9")
+    let pt: jsvm::Value = vm->string("pt-BR")
+    let numeric: jsvm::Value = object_of(mut vm, "numeric=true")
+    testing::expect(run(mut vm, ten, "localeCompare", [nine, pt, numeric]) == "1")
+    let c: jsvm::Value = formatter(mut vm, "Collator", "de", "usage=search")
+    testing::expect(
+        run(mut vm, c, "resolvedOptions", [])
+        == "{\"locale\":\"de\",\"usage\":\"search\",\"sensitivity\":\"variant\",\"ignorePunctuation\":false,\"collation\":\"default\",\"numeric\":false,\"caseFirst\":\"false\"}",
+    )
+}
+
+test "the zone of the realm, by its name and in its language" {
+    var vm: jsvm::Vm = template()
+    vm.library.locale = "pt-BR"
+    vm.library.time_zone = "America/Sao_Paulo"
+    let proto: jsvm::Value = vm.intrinsic(jsvm::Intrinsic.DatePrototype)
+    let d: jsvm::Value = builtins::date_object(mut vm, proto, 1.8e12)
+    testing::expect(
+        run(mut vm, d, "toString", [])
+        == "\"Fri Jan 15 2027 05:00:00 GMT-0300 (Horário Padrão de Brasília)\"",
+    )
+    let locale: jsvm::Value = vm->string("en")
+    let options: jsvm::Value = object_of(mut vm, "timeZone=America/Sao_Paulo")
+    testing::expect(
+        run(mut vm, d, "toLocaleString", [locale, options]) == "\"1/15/2027, 5:00:00 AM\"",
+    )
+}
+
+test "ranges of dates" {
+    var vm: jsvm::Vm = template()
+    let f: jsvm::Value = formatter(mut vm, "DateTimeFormat", "pt-BR", "dateStyle=long")
+    let later: jsvm::Value = n(86400000.0 * 4.0)
+    testing::expect(
+        run(mut vm, f, "formatRange", [n(0.0), later])
+        == "\"1\u{2009}–\u{2009}5 de janeiro de 1970\"",
+    )
+}

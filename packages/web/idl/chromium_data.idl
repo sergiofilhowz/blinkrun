@@ -1,0 +1,94 @@
+// What Chromium has beside the specifications, of the "data" part. A member named here replaces the one of the same name.
+
+partial interface File {
+  readonly attribute USVString webkitRelativePath;
+};
+
+partial interface IDBVersionChangeEvent {
+  readonly attribute DOMString dataLoss;
+  readonly attribute DOMString dataLossMessage;
+};
+
+partial interface Performance {
+  readonly attribute MemoryInfo memory;
+  readonly attribute unsigned long long interactionCount;
+};
+
+interface MemoryInfo {
+  readonly attribute unsigned long long totalJSHeapSize;
+  readonly attribute unsigned long long usedJSHeapSize;
+  readonly attribute unsigned long long jsHeapSizeLimit;
+};
+
+[Exposed=(Window,Worker)]
+interface VisibilityStateEntry : PerformanceEntry {
+};
+
+partial interface PerformanceNavigationTiming {
+  readonly attribute DOMHighResTimeStamp activationStart;
+};
+
+partial interface FetchEvent {
+  readonly attribute boolean isReload;
+};
+
+partial interface ServiceWorkerGlobalScope {
+  attribute EventHandler onabortpayment;
+  attribute EventHandler onbackgroundfetchabort;
+  attribute EventHandler onbackgroundfetchclick;
+  attribute EventHandler onbackgroundfetchfail;
+  attribute EventHandler onbackgroundfetchsuccess;
+  attribute EventHandler oncanmakepayment;
+  attribute EventHandler oncookiechange;
+  attribute EventHandler onnotificationclick;
+  attribute EventHandler onnotificationclose;
+  attribute EventHandler onpaymentrequest;
+  attribute EventHandler onperiodicsync;
+  attribute EventHandler onpush;
+  attribute EventHandler onpushsubscriptionchange;
+  attribute EventHandler onsync;
+};
+
+// An unknown format has a text of its own.
+[Exposed=*]
+partial interface CompressionStream {
+  constructor(DOMString format);
+};
+
+[Exposed=*]
+partial interface DecompressionStream {
+  constructor(DOMString format);
+};
+
+partial interface Notification {
+  [SameObject] readonly attribute FrozenArray<unsigned long> vibrate;
+  static Promise<NotificationPermission> requestPermission(optional NotificationPermissionCallback? deprecatedCallback);
+};
+
+partial dictionary NotificationOptions {
+  any vibrate;
+};
+
+// In lib/files.js, like the other classes of the files of an origin.
+[Exposed=(Window,DedicatedWorker,SharedWorker), SecureContext]
+interface FileSystemObserver {
+  constructor(any callback);
+};
+
+partial interface Window {
+  Promise<any> showDirectoryPicker(optional DirectoryPickerOptions options = {});
+  Promise<any> showOpenFilePicker(optional OpenFilePickerOptions options = {});
+  Promise<any> showSaveFilePicker(optional SaveFilePickerOptions options = {});
+};
+
+dictionary DirectoryPickerOptions {
+  any mode;
+};
+
+dictionary OpenFilePickerOptions {
+  any types;
+};
+
+dictionary SaveFilePickerOptions {
+  any types;
+};

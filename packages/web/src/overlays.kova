@@ -1,0 +1,265 @@
+import css
+import dom::names
+import jsvm
+import std
+
+// What opens over the page: dialogs, popovers, and what else closes with Escape. Here is their
+// state, the events that all of them fire, and what a press elsewhere closes. `dialog_element.kova`
+// and `popovers.kova` have the rest.
+
+pub enum OverlayKind implements std::Equality {
+    // A `CloseWatcher` of the page.
+    Watcher,
+    Dialog,
+    Popover,
+    Details,
+}
+
+// Something that is open, or was: an element, or the handle of a `CloseWatcher`.
+pub struct Overlay implements std::Equality {
+    pub kind: OverlayKind,
+    pub at: u32,
+}
+
+// A `toggle` event that is to come. Changes until then make one event of it, from the first state
+// to the last.
+pub struct PendingToggle {
+    overlay: Overlay,
+    // The task that fires it.
+    number: u32,
+    was_open: bool,
+    is_open: bool,
+    source: u32,
+}
+
+pub struct OverlayState {
+    pub dialogs: Map<u32, DialogState> = Map<u32, DialogState>.new(),
+    pub popovers: Map<u32, PopoverState> = Map<u32, PopoverState>.new(),
+    // Dialogs of the page with `open`, in the order they opened.
+    pub open_dialogs: List<u32> = List<u32>.new(),
+    // Open popovers that close each other: of `auto`, and of `hint` that stand in none of those.
+    pub autos: List<u32> = List<u32>.new(),
+    pub hints: List<u32> = List<u32>.new(),
+    // Where the pointer went down, for those that close when it is pressed elsewhere.
+    pub pressed_dialog: u32 = 0,
+    pub pressed_popover: u32 = 0,
+    pub toggles: List<PendingToggle> = List<PendingToggle>.new(),
+    pub toggle_count: u32 = 0,
+    pub watching: Watching = Watching{ .. },
+}
+
+// ---- their events ---------------------------------------------------------------------------------------------------
+
+fn open_word(open: bool) String {
+    if open {
+        return "open"
+    }
+    return "closed"
+}
+
+// Fires `beforetoggle` or `toggle`; false when a listener refused.
+fn (p: mut Page)->send_toggle(
+    vm: mut jsvm::Vm,
+    node: u32,
+    kind: u32,
+    cancelable: bool,
+    was: bool,
+    is: bool,
+    source: u32,
+) bool {
+    if p.listeners.count(kind) == 0 {
+        return true
+    }
+    let init = ToggleEventInit{
+        bubbles: false,
+        cancelable: cancelable,
+        composed: false,
+        new_state: open_word(is),
+        old_state: open_word(was),
+        source: source,
+    }
+    let event: u32 = p->new_toggle_event(mut vm, kind, init)
+    p.dom_events->at(event).trusted = true
+    return p->dispatch(mut vm, event, Target.node(node))
+}
+
+fn (p: mut Page)->toggle_soon(overlay: Overlay, open: bool, source: u32) {
+    var was: bool = !open
+    for it in p.input.overlays.toggles {
+        if it.overlay == overlay {
+            was = it.was_open
+        }
+    }
+    p.input.overlays.toggles->keep_where(fn(it: PendingToggle) bool {
+        return it.overlay != overlay
+    })
+    p.input.overlays.toggle_count += 1
+    let number: u32 = p.input.overlays.toggle_count
+    p.input.overlays.toggles->push(
+        PendingToggle{
+            overlay: overlay,
+            number: number,
+            was_open: was,
+            is_open: open,
+            source: source,
+        },
+    )
+    p->post(STEP_TOGGLE, number, 0, jsvm::UNDEFINED)
+}
+
+fn (p: mut Page)->fire_toggle(vm: mut jsvm::Vm, number: u32) {
+    for i in 0..<p.input.overlays.toggles.len() {
+        if p.input.overlays.toggles[i].number == number {
+            let it: PendingToggle = p.input.overlays.toggles->remove_at(i)
+            p->send_toggle(
+                mut vm,
+                it.overlay.at,
+                p.names.toggle,
+                false,
+                it.was_open,
+                it.is_open,
+                it.source,
+            )
+            return
+        }
+    }
+}
+
+// ---- the top layer --------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->enter_top_layer(node: u32) {
+    p.top_layer->keep_where(fn(it: u32) bool {
+        return it != node
+    })
+    p.top_layer->push(node)
+    p->boxes_changed()
+}
+
+fn (p: mut Page)->leave_top_layer(node: u32) {
+    if !p.top_layer.contains(node) {
+        return
+    }
+    p.top_layer->keep_where(fn(it: u32) bool {
+        return it != node
+    })
+    p->boxes_changed()
+}
+
+// ---- a press elsewhere ----------------------------------------------------------------------------------------------
+
+// A pointer went down or up at `node`: when both were outside, what is open closes. Comes before
+// the event.
+fn (p: mut Page)->light_dismiss(vm: mut jsvm::Vm, node: u32, at: Point, down: bool) {
+    let over: u32 = p.topmost_popover()
+    if over != 0 {
+        let related: u32 = p.related_popover(node)
+        if down {
+            p.input.overlays.pressed_popover = related
+        } else {
+            let same: bool = related == p.input.overlays.pressed_popover
+            p.input.overlays.pressed_popover = 0
+            if same {
+                p->hide_popovers_until(mut vm, related, false, false)
+            }
+        }
+    }
+    if p.input.overlays.open_dialogs.len() == 0 {
+        return
+    }
+    let inside: u32 = p.nearest_dialog(node, at)
+    if down {
+        p.input.overlays.pressed_dialog = inside
+        return
+    }
+    let same: bool = inside == p.input.overlays.pressed_dialog
+    p.input.overlays.pressed_dialog = 0
+    let topmost: u32 = p.input.overlays.open_dialogs[p.input.overlays.open_dialogs.len() - 1]
+    if same && inside != topmost && p.closed_by(topmost) == ClosedBy.Any {
+        p->ask_dialog_to_close(mut vm, topmost, null, 0)
+    }
+}
+
+// The dialog around a node, 0 for none: also when the place is on the backdrop of a modal one.
+fn (p: Page).nearest_dialog(node: u32, at: Point) u32 {
+    if p.is_open_dialog(node) && p.has_state(node, css::STATE_MODAL) {
+        let box: Rect = p.rect(node)
+        if at.x < box.x || at.y < box.y || at.x >= box.x + box.width || at.y >= box.y + box.height {
+            return 0
+        }
+    }
+    var up: u32 = node
+    for up != 0 {
+        if p.is_open_dialog(up) {
+            return up
+        }
+        up = p.dom.flat_parent(up)
+    }
+    return 0
+}
+
+// ---- keeping house --------------------------------------------------------------------------------------------------
+
+// A tree left the page: its popovers close without a word.
+fn (p: mut Page)->overlays_leave(vm: mut jsvm::Vm) {
+    if p.input.overlays.popovers.len() == 0 {
+        return
+    }
+    var gone = List<u32>.new()
+    for entry in p.input.overlays.popovers.entries() {
+        let node: u32 = entry.key
+        if entry.value.showing && !p.dom.node(node).connected {
+            gone->push(node)
+        }
+    }
+    for node in gone {
+        p->drop_popover(mut vm, node)
+    }
+}
+
+// Elements that wait for an event, or to have the focus back.
+fn (p: Page).held_by_overlays(out: mut List<u32>) {
+    for it in p.input.overlays.toggles {
+        out->push(it.overlay.at)
+        if it.source != 0 {
+            out->push(it.source)
+        }
+    }
+    for state in p.input.overlays.dialogs.values() {
+        if state.before != 0 {
+            out->push(state.before)
+        }
+        if state.source != 0 {
+            out->push(state.source)
+        }
+    }
+    for state in p.input.overlays.popovers.values() {
+        if state.before != 0 {
+            out->push(state.before)
+        }
+        if state.invoker != 0 {
+            out->push(state.invoker)
+        }
+    }
+}
+
+fn (p: Page).has_overlays() bool {
+    let it: OverlayState = p.input.overlays
+    return it.dialogs.len() + it.popovers.len() > 0
+}
+
+// What is known of a node that is no more.
+fn (p: mut Page)->forget_overlay(node: u32) {
+    p.input.overlays.dialogs->remove(node)
+    p.input.overlays.popovers->remove(node)
+}
+
+// An attribute of an element changed that one of them reads.
+fn (p: mut Page)->overlay_attribute_changed(vm: mut jsvm::Vm, node: u32, name: u32, old: ?String) {
+    if name == names::OPEN {
+        if p.dom.is_html(node, TAG_DIALOG) {
+            p->dialog_open_changed(node, old)
+        }
+    } else if name == names::POPOVER {
+        p->popover_attribute_changed(mut vm, node)
+    }
+}

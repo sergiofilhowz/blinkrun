@@ -1,0 +1,79 @@
+m1	TypeError: Failed to construct 'DOMMatrix': The sequence must contain 6 elements for a 2D matrix or 16 elements for a 3D matrix.
+m2	matrix(0.7071067811865476, 0.7071067811865476, -0.7071067811865476, 0.7071067811865476, 10, 20)
+m3	SyntaxError: Failed to construct 'DOMMatrix': Values must be resolvable at parse time
+m4	SyntaxError: Failed to construct 'DOMMatrix': Failed to parse 'foo'.
+m5	SyntaxError: Failed to construct 'DOMMatrix': Values must be resolvable at parse time
+m6	matrix3d(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -0.01, 1, 2, 3, 0.97)
+m7	InvalidStateError: Failed to execute 'toString' on 'DOMMatrixReadOnly': DOMMatrix cannot be serialized with NaN or Infinity values.
+m7b	{\"a\":1,\"b\":2,\"c\":3,\"d\":4,\"e\":5,\"f\":null,\"m11\":1,\"m12\":2,\"m13\":0,\"m14\":0,\"m21\":3,\"m22\":4,\"m23\":0,\"m24\":0,\"m31\":0,\"m32\":0,\"m33\":1,\"m34\":0,\"m41\":5,\"m42\":null,\"m43\":0,\"m44\":1,\"is2D\":true,\"isIdentity\":false}
+m8	{\"a\":1,\"b\":2,\"c\":3,\"d\":4,\"e\":5,\"f\":6,\"m11\":1,\"m12\":2,\"m13\":0,\"m14\":0,\"m21\":3,\"m22\":4,\"m23\":0,\"m24\":0,\"m31\":0,\"m32\":0,\"m33\":1,\"m34\":0,\"m41\":5,\"m42\":6,\"m43\":0,\"m44\":1,\"is2D\":true,\"isIdentity\":false}
+m9	TypeError: Failed to execute 'fromMatrix' on 'DOMMatrix': Property mismatch on matrix initialization.
+m10	TypeError: Failed to execute 'fromMatrix' on 'DOMMatrix': The is2D member is set to true but the input matrix is a 3d matrix.
+m11	InvalidStateError: Failed to execute 'toString' on 'DOMMatrixReadOnly': DOMMatrix cannot be serialized with NaN or Infinity values.
+m11b	{\"a\":null,\"b\":null,\"c\":null,\"d\":null,\"e\":null,\"f\":null,\"m11\":null,\"m12\":null,\"m13\":null,\"m14\":null,\"m21\":null,\"m22\":null,\"m23\":null,\"m24\":null,\"m31\":null,\"m32\":null,\"m33\":null,\"m34\":null,\"m41\":null,\"m42\":null,\"m43\":null,\"m44\":null,\"is2D\":false,\"isIdentity\":false}
+m12	matrix(0.8660254037844387, 0.49999999999999994, -0.49999999999999994, 0.8660254037844387, 0, 0)
+m13	matrix3d(0.8137976813493738, 0.46984631039295416, -0.3420201433256687, 0, -0.44096961052988237, 0.8825641192593856, 0.16317591116653482, 0, 0.37852230636979245, 0.01802831123629725, 0.9254165783983234, 0, 0, 0, 0, 1)
+m14	matrix3d(0.7827555543247653, 0.5487988669638042, -0.2934510960841245, 0, -0.4819544221406551, 0.8328888879421271, 0.2720588820854669, 0, 0.3937177633188483, -0.07152554761601948, 0.9164444439710636, 0, 0, 0, 0, 1)
+m15	matrix(1, 0, 0.5773502691896257, 1, 0, 0)
+m16	matrix(0.6, 0.8, -0.8, 0.6, 0, 0)
+m17	matrix(2, 0, 0, 3, -5, -12)
+m18	InvalidStateError: Failed to execute 'toString' on 'DOMMatrixReadOnly': DOMMatrix cannot be serialized with NaN or Infinity values.
+m19	matrix3d(2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 0, -1, -2, -3, 1)
+m20	matrix(-2, 1, 1.5, -0.5, 1, -2)
+m21	matrix3d(0.9992386149554825, -0.019769709268469198, 0.03363553147029306, 0, 0.03489418134011367, 0.8384914013484216, -0.5437964379925297, 0, -0.017452406437283508, 0.5445560838519758, 0.8385428343557337, 0, 0, 0, 0, 1)
+m22	matrix(-1, -2, 3, 4, 5, 6)
+m23	TypeError: Failed to execute 'fromFloat32Array' on 'DOMMatrix': The sequence must contain 6 elements for a 2D matrix or 16 elements for a 3D matrix.
+m24	TypeError: Failed to execute 'fromFloat64Array' on 'DOMMatrixReadOnly': The sequence must contain 6 elements for a 2D matrix or 16 elements for a 3D matrix.
+m25	{\"x\":12,\"y\":16,\"z\":0,\"w\":1}
+m26	matrix(1, 0, 0, 1, 0, 0)
+m27	matrix(1, 0, 0, 1, 0, 0)
+m28	matrix(1, 0, 0, 1, 0, 0)
+m29	matrix(2, 0, 0, 2, 0, 0)
+m30	SyntaxError: Failed to execute 'setMatrixValue' on 'DOMMatrix': Failed to parse 'x'.
+m31	false
+m32	true
+m33	true
+m34	matrix(1e+21, 1e-7, 0.3333333333333333, 4, 5, 6)
+m35	false
+m36	matrix(2, 0, 0, 1, 3, 0)
+m37	matrix(2, 0, 0, 2, 4, 1)
+m38	true
+m39	false
+m40	SyntaxError: Failed to construct 'DOMMatrix': Failed to parse '5'.
+m41	NaN
+m42	InvalidStateError: Failed to execute 'toString' on 'DOMMatrixReadOnly': DOMMatrix cannot be serialized with NaN or Infinity values.
+m43	TypeError: Failed to execute 'fromMatrix' on 'DOMMatrix': Property mismatch on matrix initialization.
+m44	0
+m45	matrix3d(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 2, 3, 1)
+m46	matrix(0, 1, -1, 0, 0, 0)
+m47	1
+m48	0
+m49	0.7071067811865476
+m50	true
+m51	16
+m52	matrix(2.3660254037844384, 3.732050807568877, 2.098076211353316, 2.464101615137755, 5, 6)
+m53	matrix(2.732050807568877, 4.309401076758503, 3, 4, 5, 6)
+m54	true
+m55	matrix(1, 0, 0, 1, 0, 0)
+m56	matrix(1, 0, 0, 1, 0, 0)
+m57	true
+m58	false
+m59	false
+m60	matrix3d(1, 2, 2, 0, 3, 4, 0, 0, 0, 0, 1, 0, 5, 6, 0, 1)
+r1	{\"x\":1,\"y\":2,\"width\":-3,\"height\":-4,\"top\":-2,\"right\":1,\"bottom\":2,\"left\":-2}
+r2	NaN
+r3	{\"x\":1,\"y\":0,\"width\":2,\"height\":0,\"top\":0,\"right\":3,\"bottom\":0,\"left\":1}
+r4	{\"x\":null,\"y\":0,\"width\":0,\"height\":0,\"top\":0,\"right\":null,\"bottom\":0,\"left\":null}
+q1	{\"p1\":{\"x\":1,\"y\":0,\"z\":0,\"w\":1},\"p2\":{\"x\":2,\"y\":0,\"z\":0,\"w\":1},\"p3\":{\"x\":3,\"y\":0,\"z\":0,\"w\":1},\"p4\":{\"x\":4,\"y\":0,\"z\":0,\"w\":1}}
+q2	{\"x\":1,\"y\":2,\"width\":3,\"height\":4,\"top\":2,\"right\":4,\"bottom\":6,\"left\":1}
+q3	{\"p1\":{\"x\":3,\"y\":0,\"z\":0,\"w\":1},\"p2\":{\"x\":0,\"y\":0,\"z\":0,\"w\":1},\"p3\":{\"x\":0,\"y\":0,\"z\":0,\"w\":1},\"p4\":{\"x\":0,\"y\":0,\"z\":0,\"w\":1}}
+q4	true
+q5	{\"x\":null,\"y\":0,\"width\":null,\"height\":0,\"top\":0,\"right\":null,\"bottom\":0,\"left\":null}
+p1	{\"x\":2,\"y\":2,\"z\":0,\"w\":1}
+p2	{\"x\":1,\"y\":0,\"z\":0,\"w\":1}
+p3	{\"x\":1,\"y\":2,\"z\":11,\"w\":12}
+p4	{\"x\":null,\"y\":2,\"z\":0,\"w\":1}
+p5	TypeError: Failed to execute 'matrixTransform' on 'DOMPointReadOnly': Property mismatch on matrix initialization.
+p6	true
+p7	TypeError: Failed to execute 'fromPoint' on 'DOMPointReadOnly': The provided value is not of type 'DOMPointInit'.
+p8	[object DOMMatrix]

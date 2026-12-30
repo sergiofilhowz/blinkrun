@@ -1,0 +1,5 @@
+# test.step.box: the name that V8 finds for a function in Babel's output.
+for zip in ../test-results/*/trace.zip */*/trace.zip; do
+  [ -f "$zip" ] || continue
+  echo "== $zip"; name=unpacked-$(basename "$(dirname "$zip")"); mkdir "$name"; (cd "$name" && unzip -qo "$OLDPWD/$zip"); node --no-warnings "$D/trace/compare.ts" "$name" test calls files | sed -E "s#$W#<work>#g; s#\"function\":\"test.step.box\",##"
+done

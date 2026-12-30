@@ -1,0 +1,27 @@
+import std::testing
+
+test "a line of Hebrew with a number" {
+    let text = "abc אבג 123 דה (x)"
+    let runs: List<Run> = runs_of_text(text, Base.Auto)
+    var levels = List<u8>.new()
+    for run in runs {
+        levels->push(run.level)
+    }
+    testing::expect(levels == List<u8>.from([0, 1, 2, 1, 0]))
+    testing::expect(visual_order(levels) == List<usize>.from([0, 3, 2, 1, 4]))
+    testing::expect(text[runs[2].start..<runs[2].end] == "123")
+}
+
+test "plain text is one run" {
+    testing::expect(
+        runs_of_text("olá, mundo", Base.Auto)
+        == List<Run>.from([Run{ start: 0, end: 11, level: 0 }]),
+    )
+    testing::expect(runs_of_text("", Base.Auto).len() == 0)
+}
+
+test "the paragraph's direction and brackets" {
+    let points: [6]u32 = [0x5D0, 0x28, 0x61, 0x29, 0x5D1, 0x21]
+    let p: Paragraph = resolve(points, Base.Auto)
+    testing::expect(p.level == 1 && p.levels == List<u8>.from([1, 1, 2, 1, 1, 1]))
+}

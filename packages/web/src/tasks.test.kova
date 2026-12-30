@@ -1,0 +1,116 @@
+import jslib
+import jsvm
+import std::testing
+
+test "what a turn had no time for is due when the loop comes round again" {
+    let template: Tab = Tab.template(jslib::template())
+    // One task, and the time is up.
+    var tab: Tab = template.open(TabOptions{ turn_ms: 0.0, .. })
+    var now: f64 = tab.page.clock.time()
+    tab->run_tasks(template, now)
+    let ran: jsvm::Value!jsvm::Thrown = tab.vm->evaluate(
+        mut tab.page,
+        "globalThis.heard = 0; onmessage = () => { heard++; const t = performance.now(); while (performance.now() - t < 2); }; for (let i = 0; i < 8; i++) postMessage(i, '*');",
+        "test",
+    )
+    testing::expect(ran.error == null)
+    var turns: u32 = 0
+    for turns < 100 {
+        // As the loop does it: it reads the time, then asks who is due.
+        now = tab.page.clock.time()
+        let due: ?f64 = tab.next_deadline()
+        if due == null || due > now {
+            break
+        }
+        tab->run_tasks(template, now)
+        turns += 1
+    }
+    let heard: jsvm::Value!jsvm::Thrown = tab.vm->evaluate(mut tab.page, "heard", "test")
+    testing::expect(heard.error == null && heard.as_number() == 8.0)
+    testing::expect(turns >= 8)
+}
+
+const TOOLS: String = "<!doctype html><p id=p>words</p><script>window.lg = []; const say = t => lg.push(t); const busy = ms => { const t = performance.now(); while (performance.now() - t < ms); }; const ch = new MessageChannel(); ch.port1.onmessage = e => say(e.data); const post = t => ch.port2.postMessage(t); document.onselectionchange = () => say('sel')</script>"
+
+// What a script's timers and messages told, in their order, once all of `count` did: how many turns
+// that takes hangs on how full the machine is.
+fn order_of(count: u32, script: String) String {
+    let template: Tab = Tab.template(jslib::template())
+    var tab: Tab = template.open(TabOptions{ .. })
+    var now: f64 = tab.page.clock.origin + 60000.0
+    tab->set_content(tab.page.frame, "${TOOLS}<script>setTimeout(() => { ${script} }, 5)</script>")
+    for _ in 0..<2000 {
+        now += 6.0
+        tab->run_tasks(template, now)
+        tab->render(now)
+        let said: jsvm::Value!jsvm::Thrown = tab.vm->evaluate(mut tab.page, "lg.length", "")
+        if said.error == null && said.as_number() >= f64(count) {
+            break
+        }
+    }
+    let told: jsvm::Value!jsvm::Thrown = tab.vm->evaluate(mut tab.page, "lg.join()", "")
+    if told.error != null {
+        return "it threw"
+    }
+    return tab.vm.text(told).clone()
+}
+
+// As measured in Chromium 145 (testdata/input/order1.jsonl).
+test "a timer that falls due while a task runs comes after what the task posts" {
+    testing::expect(order_of(2, "setTimeout(say, 2, 't'); busy(4); post('m')") == "m,t")
+    testing::expect(
+        order_of(2, "setTimeout(say, 2, 't'); busy(4); getSelection().collapse(p, 1)") == "sel,t",
+    )
+    testing::expect(
+        order_of(3, "setTimeout(say, 3, 'b'); setTimeout(say, 1, 'a'); busy(5); post('m')")
+        == "m,a,b",
+    )
+}
+
+test "a timer without a delay has the place where it was asked for" {
+    testing::expect(order_of(2, "setTimeout(say, 0, 't'); post('m')") == "t,m")
+    testing::expect(order_of(2, "post('m'); setTimeout(say, 0, 't')") == "m,t")
+    testing::expect(
+        order_of(3, "setTimeout(say, 2, 't'); busy(4); setTimeout(say, 0, '0'); post('m')")
+        == "0,m,t",
+    )
+}
+
+// What a task told that ran late in a turn, when the clock goes back after every turn to where it
+// stood, as one does that a test holds.
+fn order_when_still(script: String) String {
+    let template: Tab = Tab.template(jslib::template())
+    // Time for two of the tasks below in a turn.
+    var tab: Tab = template.open(TabOptions{ turn_ms: 15.0, .. })
+    let now: f64 = tab.page.clock.origin + 60000.0
+    // A page that wants no frame has a turn only when something is due.
+    tab->run_tasks(template, now)
+    tab->render(now)
+    let ran: jsvm::Value!jsvm::Thrown = tab.vm->evaluate(
+        mut tab.page,
+        "globalThis.lg = []; const busy = () => { const t = performance.now(); while (performance.now() - t < 10); }; onmessage = e => { if (e.data == 'm') return lg.push('m'); busy(); if (e.data == 2) { ${script} } }; postMessage(1, '*'); postMessage(2, '*')",
+        "test",
+    )
+    if ran.error != null {
+        return "it threw"
+    }
+    for _ in 0..<8 {
+        let due: ?f64 = tab.next_deadline()
+        if due != null && due <= now {
+            tab->run_tasks(template, now)
+        }
+    }
+    let told: jsvm::Value!jsvm::Thrown = tab.vm->evaluate(mut tab.page, "lg.join()", "test")
+    if told.error != null {
+        return "it threw"
+    }
+    return tab.vm.text(told).clone()
+}
+
+test "a timer without a delay runs under a clock that stands still" {
+    testing::expect(
+        order_when_still("setTimeout(() => lg.push('0')); postMessage('m', '*')") == "0,m",
+    )
+    testing::expect(order_when_still("setTimeout(() => lg.push('0'))") == "0")
+    testing::expect(order_when_still("setTimeout(() => lg.push('t'), 500)") == "")
+}

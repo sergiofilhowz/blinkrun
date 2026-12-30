@@ -1,0 +1,55 @@
+import std
+import std::crypto
+import std::fs
+import std::testing
+
+test "what tools/expand.py writes is what it makes of its sources" (io: std::Io) {
+    for name in ["interpret.kova", "plain.kova"] {
+        var there = try fs::FileReader.open(name, io)
+        let text: String = try there->read_all(4_000_000, io)
+        var from = try fs::FileReader.open("../tools/${name}", io)
+        let source: String = try from->read_all(4_000_000, io)
+        var lines = List<String>.new()
+        for line in text.split("\n") {
+            if lines.len() < 3 {
+                lines->push(line.clone())
+            }
+        }
+        testing::expect(lines[1] == "// - source ${hash_of(source)}")
+        let head: usize = lines[0].len() + lines[1].len() + lines[2].len() + 3
+        testing::expect(lines[2] == "// - text ${hash_of(text[head..])}")
+    }
+}
+
+test "the version is that of the compiler as it stands" (io: std::Io) {
+    var version = try fs::FileReader.open("syntax/version.kova", io)
+    let text: String = try version->read_all(10_000, io)
+    var names: String = ""
+    for line in text.split("\n") {
+        if line.starts_with("// ") && line.contains("opcodes.kova") {
+            names = line.trim_prefix("// - ").clone()
+        }
+    }
+    testing::expect(names != "")
+    var all: String = ""
+    for name in names.split(" ") {
+        var file = try fs::FileReader.open("syntax/${name}", io)
+        all->append(try file->read_all(4_000_000, io))
+    }
+    for name in ["interpret.kova", "plain.kova"] {
+        var from = try fs::FileReader.open("../tools/${name}", io)
+        all->append(try from->read_all(4_000_000, io))
+    }
+    if !text.contains(hash_of(all)[..<16]) {
+        panic("run tools/expand.py")
+    }
+}
+
+fn hash_of(text: String) String {
+    var out: String = ""
+    let digest: [32]u8 = crypto::sha256(text)
+    for b in digest {
+        out->append("${b:02x}")
+    }
+    return out
+}

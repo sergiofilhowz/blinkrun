@@ -1,0 +1,541 @@
+import jsvm
+import std::math
+import text::utf16
+
+// `String`: the constructor, its functions, the methods that take strings apart and put them
+// together, and iteration. Searching is in string_search.kova, case and Unicode in
+// string_case.kova.
+
+pub fn install_string(vm: mut Vm) {
+    let c: Value = class_of(
+        mut vm,
+        "String",
+        1,
+        string_constructor,
+        jsvm::Intrinsic.StringPrototype,
+    )
+    method(mut vm, c, "fromCharCode", 1, string_from_char_code)
+    method(mut vm, c, "fromCodePoint", 1, string_from_code_point)
+    method(mut vm, c, "raw", 1, string_raw)
+
+    let p: Value = vm.intrinsic(jsvm::Intrinsic.StringPrototype)
+    method(mut vm, p, "anchor", 1, string_anchor)
+    method(mut vm, p, "at", 1, string_at)
+    method(mut vm, p, "big", 0, string_big)
+    method(mut vm, p, "blink", 0, string_blink)
+    method(mut vm, p, "bold", 0, string_bold)
+    method(mut vm, p, "charAt", 1, string_char_at)
+    method(mut vm, p, "charCodeAt", 1, string_char_code_at)
+    method(mut vm, p, "codePointAt", 1, string_code_point_at)
+    method(mut vm, p, "concat", 1, string_concat)
+    method(mut vm, p, "endsWith", 1, string_ends_with)
+    method(mut vm, p, "fontcolor", 1, string_fontcolor)
+    method(mut vm, p, "fontsize", 1, string_fontsize)
+    method(mut vm, p, "fixed", 0, string_fixed)
+    method(mut vm, p, "includes", 1, string_includes)
+    method(mut vm, p, "indexOf", 1, string_index_of)
+    method(mut vm, p, "isWellFormed", 0, string_is_well_formed)
+    method(mut vm, p, "italics", 0, string_italics)
+    method(mut vm, p, "lastIndexOf", 1, string_last_index_of)
+    method(mut vm, p, "link", 1, string_link)
+    method(mut vm, p, "localeCompare", 1, needs_intl)
+    method(mut vm, p, "match", 1, string_match)
+    method(mut vm, p, "matchAll", 1, string_match_all)
+    method(mut vm, p, "normalize", 0, string_normalize)
+    method(mut vm, p, "padEnd", 1, string_pad_end)
+    method(mut vm, p, "padStart", 1, string_pad_start)
+    method(mut vm, p, "repeat", 1, string_repeat)
+    method(mut vm, p, "replace", 2, string_replace)
+    method(mut vm, p, "replaceAll", 2, string_replace_all)
+    method(mut vm, p, "search", 1, string_search)
+    method(mut vm, p, "slice", 2, string_slice)
+    method(mut vm, p, "small", 0, string_small)
+    method(mut vm, p, "split", 2, string_split)
+    method(mut vm, p, "strike", 0, string_strike)
+    method(mut vm, p, "sub", 0, string_sub)
+    method(mut vm, p, "substr", 2, string_substr)
+    method(mut vm, p, "substring", 2, string_substring)
+    method(mut vm, p, "sup", 0, string_sup)
+    method(mut vm, p, "startsWith", 1, string_starts_with)
+    method(mut vm, p, "toString", 0, string_to_string)
+    method(mut vm, p, "toWellFormed", 0, string_to_well_formed)
+    method(mut vm, p, "trim", 0, string_trim)
+    let start: Value = method_value(mut vm, p, "trimStart", 0, string_trim_start)
+    hidden(mut vm, p, "trimLeft", start)
+    let end: Value = method_value(mut vm, p, "trimEnd", 0, string_trim_end)
+    hidden(mut vm, p, "trimRight", end)
+    method(mut vm, p, "toLocaleLowerCase", 0, needs_intl)
+    method(mut vm, p, "toLocaleUpperCase", 0, needs_intl)
+    method(mut vm, p, "toLowerCase", 0, string_to_lower)
+    method(mut vm, p, "toUpperCase", 0, string_to_upper)
+    method(mut vm, p, "valueOf", 0, string_value_of)
+    method(mut vm, p, "Symbol.iterator", 0, string_iterator)
+
+    let i: Value = iterator_prototype(mut vm, R_STRING_ITERATOR)
+    method(mut vm, i, "next", 0, string_iterator_next)
+    tag(mut vm, i, "String Iterator")
+}
+
+fn string_constructor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let s: Value
+    if args.count > 0 {
+        let v: Value = vm.arg(args, 0)
+        if args.new_target.is_undefined() && v.is_symbol() {
+            let text: String = shown(mut vm, mut host, v)
+            return vm->string(text)
+        }
+        s = try vm->to_string(mut host, v)
+    } else {
+        s = EMPTY
+    }
+    if args.new_target.is_undefined() {
+        return s
+    }
+    let proto: Value = try vm->prototype_for(
+        mut host,
+        args.new_target,
+        jsvm::Intrinsic.StringPrototype,
+    )
+    return vm->primitive_object(proto, s)
+}
+
+fn string_from_char_code(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    if args.count == 1 {
+        let v: Value = vm.arg(args, 0)
+        if v.is_int() && v.as_int() >= 0 && v.as_int() < 256 {
+            return vm->string_latin1([u8(v.as_int())])
+        }
+    }
+    var out = Builder.new()
+    for i in 0..<args.count {
+        let n: u32 = try vm->to_uint32(mut host, vm.arg(args, i))
+        out->push_unit(u16.wrap(n))
+    }
+    return try out.finish(mut vm)
+}
+
+fn string_from_code_point(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    var out = Builder.new()
+    for i in 0..<args.count {
+        let v: Value = vm.arg(args, i)
+        let n: f64 = try vm->to_number(mut host, v)
+        if !(n >= 0.0) || n > 1114111.0 || math::trunc(n) != n {
+            return vm->throw_range("Invalid code point ${number_text(n)}")
+        }
+        out->push_code_point(u32(n))
+    }
+    return try out.finish(mut vm)
+}
+
+fn string_raw(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let cooked: Value = vm.arg(args, 0)
+    if cooked.is_nullish() {
+        return null_object(mut vm)
+    }
+    let o: Value = try vm->to_object(mut host, cooked)
+    let raw: Value = try vm->get(mut host, o, K_RAW)
+    if raw.is_nullish() {
+        return null_object(mut vm)
+    }
+    let literals: Value = try vm->to_object(mut host, raw)
+    let n: f64 = try length_of(mut vm, mut host, literals)
+    var out = Builder.new()
+    var i: f64 = 0.0
+    for i < n {
+        let part: Value = try get_index(mut vm, mut host, literals, i)
+        let text: Value = try vm->to_string(mut host, part)
+        out->push_string(mut vm, text)
+        i += 1.0
+        if i < n && i < f64(args.count) {
+            let given: Value = try vm->to_string(mut host, vm.arg(args, u32(i)))
+            out->push_string(mut vm, given)
+        }
+        if out.len() > LONGEST {
+            break
+        }
+    }
+    return try out.finish(mut vm)
+}
+
+// `ToString(RequireObjectCoercible(this))` of a method of `String.prototype`.
+pub fn this_string(vm: mut Vm, host: mut Host, args: Args, name: String) Value!Thrown {
+    if args.this.is_string() {
+        return args.this
+    }
+    if args.this.is_nullish() {
+        return null_receiver(mut vm, "String.prototype.${name}")
+    }
+    return try vm->to_string(mut host, args.this)
+}
+
+fn this_string_value(vm: mut Vm, args: Args, name: String) Value!Thrown {
+    if args.this.is_string() {
+        return args.this
+    }
+    if args.this.is_object() {
+        let v: Value = vm.primitive_of(args.this)
+        if v.is_string() {
+            return v
+        }
+    }
+    return wrong_this(mut vm, "String.prototype.${name}", "String")
+}
+
+fn string_to_string(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    return try this_string_value(mut vm, args, "toString")
+}
+
+fn string_value_of(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    return try this_string_value(mut vm, args, "valueOf")
+}
+
+fn string_at(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let s: Value = try this_string(mut vm, mut host, args, "at")
+    let n = f64(vm.string_length(s))
+    var at: f64 = try vm->to_integer(mut host, vm.arg(args, 0))
+    if at < 0.0 {
+        at += n
+    }
+    if at < 0.0 || at >= n {
+        return UNDEFINED
+    }
+    return vm->substring(s, u32(at), u32(at) + 1)
+}
+
+fn string_char_at(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let s: Value = try this_string(mut vm, mut host, args, "charAt")
+    let at: f64 = try vm->to_integer(mut host, vm.arg(args, 0))
+    if at < 0.0 || at >= f64(vm.string_length(s)) {
+        return EMPTY
+    }
+    return vm->substring(s, u32(at), u32(at) + 1)
+}
+
+fn string_char_code_at(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let given: Value = vm.arg(args, 0)
+    if args.this.is_string() && given.is_int() {
+        let i: i32 = given.as_int()
+        if i >= 0 && u32(i) < vm.string_length(args.this) {
+            return jsvm::Value.int(i32(vm->unit_at(args.this, u32(i))))
+        }
+    }
+    let s: Value = try this_string(mut vm, mut host, args, "charCodeAt")
+    let at: f64 = try vm->to_integer(mut host, given)
+    if at < 0.0 || at >= f64(vm.string_length(s)) {
+        return jsvm::Value.number(f64.NAN)
+    }
+    return jsvm::Value.int(i32(vm->unit_at(s, u32(at))))
+}
+
+fn string_code_point_at(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let s: Value = try this_string(mut vm, mut host, args, "codePointAt")
+    let at: f64 = try vm->to_integer(mut host, vm.arg(args, 0))
+    if at < 0.0 || at >= f64(vm.string_length(s)) {
+        return UNDEFINED
+    }
+    let u: jsvm::Units = vm->units(s)
+    return jsvm::Value.int(i32(code_point_of(vm, u, u32(at))))
+}
+
+// The character at a unit: a pair of surrogates counts as one.
+pub fn code_point_of(vm: Vm, u: jsvm::Units, at: u32) u32 {
+    let a = u32(vm.unit_of(u, at))
+    if utf16::is_high_surrogate(a) && at + 1 < u.len() {
+        let b = u32(vm.unit_of(u, at + 1))
+        if utf16::is_low_surrogate(b) {
+            return utf16::join_surrogates(a, b)
+        }
+    }
+    return a
+}
+
+fn string_concat(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    var s: Value = try this_string(mut vm, mut host, args, "concat")
+    for i in 0..<args.count {
+        let next: Value = try vm->to_string(mut host, vm.arg(args, i))
+        s = try vm->concat(s, next)
+    }
+    return s
+}
+
+fn string_slice(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let s: Value = try this_string(mut vm, mut host, args, "slice")
+    let n = f64(vm.string_length(s))
+    let from: f64 = try relative_arg(mut vm, mut host, vm.arg(args, 0), n, 0.0)
+    let to: f64 = try relative_arg(mut vm, mut host, vm.arg(args, 1), n, n)
+    if from >= to {
+        return EMPTY
+    }
+    return vm->substring(s, u32(from), u32(to))
+}
+
+fn string_substring(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let s: Value = try this_string(mut vm, mut host, args, "substring")
+    let n = f64(vm.string_length(s))
+    let first: f64 = try vm->to_integer(mut host, vm.arg(args, 0))
+    let a: f64 = math::clamp(first, 0.0, n)
+    let b: f64
+    if !vm.arg(args, 1).is_undefined() {
+        let second: f64 = try vm->to_integer(mut host, vm.arg(args, 1))
+        b = math::clamp(second, 0.0, n)
+    } else {
+        b = n
+    }
+    return vm->substring(s, u32(math::min(a, b)), u32(math::max(a, b)))
+}
+
+fn string_substr(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let s: Value = try this_string(mut vm, mut host, args, "substr")
+    let n = f64(vm.string_length(s))
+    let from: f64 = try relative_arg(mut vm, mut host, vm.arg(args, 0), n, 0.0)
+    let count: f64
+    if !vm.arg(args, 1).is_undefined() {
+        count = try vm->to_integer(mut host, vm.arg(args, 1))
+    } else {
+        count = n
+    }
+    let to: f64 = math::min(from + math::clamp(count, 0.0, n), n)
+    if from >= to {
+        return EMPTY
+    }
+    return vm->substring(s, u32(from), u32(to))
+}
+
+fn string_repeat(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let s: Value = try this_string(mut vm, mut host, args, "repeat")
+    let given: Value = vm.arg(args, 0)
+    let count: f64 = try vm->to_integer(mut host, given)
+    if count < 0.0 || count == f64.INF {
+        let text: String = shown(mut vm, mut host, given)
+        return vm->throw_range("Invalid count value: ${text}")
+    }
+    let n: u32 = vm.string_length(s)
+    if n == 0 || count == 0.0 {
+        return EMPTY
+    }
+    if count * f64(n) > f64(LONGEST) {
+        return vm->throw_range("Invalid string length")
+    }
+    return try repeated(mut vm, s, u32(count))
+}
+
+// `s` as often as asked, by doubling: the engine keeps it as a rope until it is read.
+fn repeated(vm: mut Vm, s: Value, count: u32) Value!Thrown {
+    var out: Value = EMPTY
+    var part: Value = s
+    var left: u32 = count
+    for left > 0 {
+        if (left & 1) != 0 {
+            out = try vm->concat(out, part)
+        }
+        left >>= 1
+        if left > 0 {
+            part = try vm->concat(part, part)
+        }
+    }
+    return out
+}
+
+fn string_pad_start(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let s: Value = try this_string(mut vm, mut host, args, "padStart")
+    let padding: Value = try padding_of(mut vm, mut host, args, s)
+    return try vm->concat(padding, s)
+}
+
+fn string_pad_end(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let s: Value = try this_string(mut vm, mut host, args, "padEnd")
+    let padding: Value = try padding_of(mut vm, mut host, args, s)
+    return try vm->concat(s, padding)
+}
+
+fn padding_of(vm: mut Vm, host: mut Host, args: Args, s: Value) Value!Thrown {
+    let wanted: f64 = try vm->to_length(mut host, vm.arg(args, 0))
+    let n = f64(vm.string_length(s))
+    if wanted <= n {
+        return EMPTY
+    }
+    var filler: Value = vm.arg(args, 1)
+    if filler.is_undefined() {
+        filler = vm->string(" ")
+    } else {
+        filler = try vm->to_string(mut host, filler)
+    }
+    let size: u32 = vm.string_length(filler)
+    if size == 0 {
+        return EMPTY
+    }
+    if wanted > f64(LONGEST) {
+        return vm->throw_range("Invalid string length")
+    }
+    let missing = u32(wanted - n)
+    let all: Value = try repeated(mut vm, filler, missing / size + 1)
+    return vm->substring(all, 0, missing)
+}
+
+fn string_trim(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let s: Value = try this_string(mut vm, mut host, args, "trim")
+    return without_spaces(mut vm, s, true, true)
+}
+
+// V8 names both after their old names.
+fn string_trim_start(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let s: Value = try this_string(mut vm, mut host, args, "trimLeft")
+    return without_spaces(mut vm, s, true, false)
+}
+
+fn string_trim_end(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let s: Value = try this_string(mut vm, mut host, args, "trimRight")
+    return without_spaces(mut vm, s, false, true)
+}
+
+fn without_spaces(vm: mut Vm, s: Value, at_start: bool, at_end: bool) Value {
+    let u: jsvm::Units = vm->units(s)
+    var from: u32 = 0
+    var to: u32 = u.len()
+    for at_start && from < to && is_space_unit(vm.unit_of(u, from)) {
+        from += 1
+    }
+    for at_end && to > from && is_space_unit(vm.unit_of(u, to - 1)) {
+        to -= 1
+    }
+    if from == 0 && to == u.len() {
+        return s
+    }
+    return vm->substring(s, from, to)
+}
+
+fn string_is_well_formed(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let s: Value = try this_string(mut vm, mut host, args, "isWellFormed")
+    let u: jsvm::Units = vm->units(s)
+    return jsvm::Value.boolean(u.is_latin1() || utf16::is_well_formed(vm.text_utf16(s)))
+}
+
+fn string_to_well_formed(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let s: Value = try this_string(mut vm, mut host, args, "toWellFormed")
+    let u: jsvm::Units = vm->units(s)
+    if u.is_latin1() {
+        return s
+    }
+    return vm->string_utf16(utf16::to_well_formed(vm.text_utf16(s)))
+}
+
+// ---- iteration -----------------------------------------------------------------
+
+fn string_iterator(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    if args.this.is_nullish() {
+        return null_receiver(mut vm, "String.prototype[Symbol.iterator]")
+    }
+    let s: Value = try vm->to_string(mut host, args.this)
+    let p: Value = vm.library.roots[R_STRING_ITERATOR]
+    return with_values(mut vm, p, C_STRING_ITERATOR, [s, jsvm::Value.int(0)])
+}
+
+fn string_iterator_next(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let it: Value = args.this
+    if vm.internal_class(it) != C_STRING_ITERATOR {
+        return wrong_receiver(mut vm, mut host, "String Iterator.prototype.next", it)
+    }
+    let s: Value = vm.internal(it, 0)
+    let at = u32(vm.internal(it, 1).as_int())
+    if at >= vm.string_length(s) {
+        return vm->iterator_result(UNDEFINED, true)
+    }
+    let u: jsvm::Units = vm->units(s)
+    var end: u32 = at + 1
+    if code_point_of(vm, u, at) > 0xFFFF {
+        end += 1
+    }
+    vm->set_internal(it, 1, jsvm::Value.int(i32(end)))
+    let part: Value = vm->substring(s, at, end)
+    return vm->iterator_result(part, false)
+}
+
+// ---- HTML of the nineties --------------------------------------------------------
+
+fn html(vm: mut Vm, host: mut Host, args: Args, name: String, element: String) Value!Thrown {
+    return try html_with(mut vm, mut host, args, name, element, "")
+}
+
+// `CreateHTML`: with the attribute `attribute` from the first argument unless it is empty.
+fn html_with(
+    vm: mut Vm,
+    host: mut Host,
+    args: Args,
+    name: String,
+    element: String,
+    attribute: String,
+) Value!Thrown {
+    let s: Value = try this_string(mut vm, mut host, args, name)
+    var out = Builder.new()
+    out->push_ascii("<${element}")
+    if attribute.len() > 0 {
+        let v: Value = try vm->to_string(mut host, vm.arg(args, 0))
+        out->push_ascii(" ${attribute}=\"")
+        let u: jsvm::Units = vm->units(v)
+        for i in 0..<u.len() {
+            let c: u16 = vm.unit_of(u, i)
+            if c == 0x22 {
+                out->push_ascii("&quot;")
+            } else {
+                out->push_unit(c)
+            }
+        }
+        out->push_ascii("\"")
+    }
+    out->push_ascii(">")
+    out->push_string(mut vm, s)
+    out->push_ascii("</${element}>")
+    return try out.finish(mut vm)
+}
+
+fn string_anchor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try html_with(mut vm, mut host, args, "anchor", "a", "name")
+}
+
+fn string_big(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try html(mut vm, mut host, args, "big", "big")
+}
+
+fn string_blink(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try html(mut vm, mut host, args, "blink", "blink")
+}
+
+fn string_bold(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try html(mut vm, mut host, args, "bold", "b")
+}
+
+fn string_fixed(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try html(mut vm, mut host, args, "fixed", "tt")
+}
+
+fn string_fontcolor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try html_with(mut vm, mut host, args, "fontcolor", "font", "color")
+}
+
+fn string_fontsize(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try html_with(mut vm, mut host, args, "fontsize", "font", "size")
+}
+
+fn string_italics(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try html(mut vm, mut host, args, "italics", "i")
+}
+
+fn string_link(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try html_with(mut vm, mut host, args, "link", "a", "href")
+}
+
+fn string_small(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try html(mut vm, mut host, args, "small", "small")
+}
+
+fn string_strike(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try html(mut vm, mut host, args, "strike", "strike")
+}
+
+fn string_sub(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try html(mut vm, mut host, args, "sub", "sub")
+}
+
+fn string_sup(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try html(mut vm, mut host, args, "sup", "sup")
+}

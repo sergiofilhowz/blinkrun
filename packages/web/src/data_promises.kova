@@ -1,0 +1,50 @@
+import jsvm
+
+// Promises for the files of `lib/`.
+
+pub fn (_: mut Page)->internals_promise(vm: mut jsvm::Vm) jsvm::Value {
+    return vm->promise()
+}
+
+pub fn (p: mut Page)->internals_resolve(
+    vm: mut jsvm::Vm,
+    promise: jsvm::Value,
+    value: jsvm::Value,
+) {
+    p->settle_wait(mut vm, promise, value, false)
+}
+
+pub fn (p: mut Page)->internals_reject(
+    vm: mut jsvm::Vm,
+    promise: jsvm::Value,
+    reason: jsvm::Value,
+) {
+    p->settle_wait(mut vm, promise, reason, true)
+}
+
+pub fn (p: mut Page)->internals_promise_of(
+    vm: mut jsvm::Vm,
+    value: jsvm::Value,
+) jsvm::Value!jsvm::Thrown {
+    return try vm->promise_of(mut p, value)
+}
+
+pub fn (p: mut Page)->internals_upon(
+    vm: mut jsvm::Vm,
+    promise: jsvm::Value,
+    fulfilled: jsvm::Value,
+    rejected: jsvm::Value,
+) !jsvm::Thrown {
+    try vm->then(mut p, promise, fulfilled, rejected, jsvm::UNDEFINED)
+}
+
+pub fn (p: mut Page)->internals_then(
+    vm: mut jsvm::Vm,
+    promise: jsvm::Value,
+    fulfilled: jsvm::Value,
+    rejected: jsvm::Value,
+) jsvm::Value!jsvm::Thrown {
+    let result: jsvm::Value = vm->promise()
+    try vm->then(mut p, promise, fulfilled, rejected, result)
+    return result
+}

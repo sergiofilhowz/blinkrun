@@ -1,0 +1,558 @@
+// The strings of Temporal: ISO 8601 with the annotations of RFC 9557.
+
+pub struct Parsed {
+    // -1 for what isn't there.
+    pub year: i64,
+    pub has_year: bool,
+    pub month: i64,
+    pub day: i64,
+    // Nanoseconds of the day; -1 for none.
+    pub time: i64,
+    pub utc: bool,
+    pub has_offset: bool,
+    // In nanoseconds, and whether it had seconds.
+    pub offset: i64,
+    pub offset_has_seconds: bool,
+    // The annotations: "" for none.
+    pub zone: String,
+    pub calendar: String,
+}
+
+fn Parsed.new() Parsed {
+    return Parsed{
+        year: 0,
+        has_year: false,
+        month: 1,
+        day: 1,
+        time: -1,
+        utc: false,
+        has_offset: false,
+        offset: 0,
+        offset_has_seconds: false,
+        zone: "",
+        calendar: "",
+    }
+}
+
+struct Reader {
+    text: String,
+    at: usize,
+    ok: bool,
+}
+
+fn Reader.new(text: String) Reader {
+    return Reader{ text: text.clone(), at: 0, ok: true }
+}
+
+fn (r: Reader).peek() u8 {
+    if r.at < r.text.len() {
+        return r.text[r.at]
+    }
+    return 0
+}
+
+fn (r: Reader).is_done() bool {
+    return r.at >= r.text.len()
+}
+
+fn (r: mut Reader)->take(b: u8) bool {
+    if r.at < r.text.len() && r.text[r.at] == b {
+        r.at += 1
+        return true
+    }
+    return false
+}
+
+fn is_digit(b: u8) bool {
+    return b >= '0' && b <= '9'
+}
+
+// How many digits follow.
+fn (r: Reader).digits_ahead() usize {
+    var n: usize = 0
+    for r.at + n < r.text.len() && is_digit(r.text[r.at + n]) {
+        n += 1
+    }
+    return n
+}
+
+// A number of exactly `count` digits.
+fn (r: mut Reader)->number(count: usize) i64 {
+    var n: i64 = 0
+    for _ in 0..<count {
+        let b: u8 = r.peek()
+        if !is_digit(b) {
+            r.ok = false
+            return 0
+        }
+        n = n * 10 + i64(b - '0')
+        r.at += 1
+    }
+    return n
+}
+
+// `2026-12-28`, `20261228`, `+012026-12-28`.
+fn (r: mut Reader)->date(out: mut Parsed) {
+    r->year(mut out)
+    let dashed: bool = r->take('-')
+    out.month = r->number(2)
+    if r->take('-') != dashed {
+        r.ok = false
+    }
+    out.day = r->number(2)
+    r->check_date(out)
+}
+
+fn (r: mut Reader)->year(out: mut Parsed) {
+    out.has_year = true
+    let sign: u8 = r.peek()
+    if sign == '+' || sign == '-' {
+        r.at += 1
+        out.year = r->number(6)
+        if sign == '-' {
+            // -000000 is no year.
+            if out.year == 0 {
+                r.ok = false
+            }
+            out.year = -out.year
+        }
+        return
+    }
+    out.year = r->number(4)
+}
+
+fn (r: mut Reader)->check_date(d: Parsed) {
+    if d.month < 1 || d.month > 12 || d.day < 1 || d.day > days_in_month(d.year, d.month) {
+        r.ok = false
+    }
+}
+
+// Digits after a point or a comma, as nanoseconds; -1 for none.
+fn (r: mut Reader)->fraction() i64 {
+    if r.peek() != '.' && r.peek() != ',' {
+        return -1
+    }
+    r.at += 1
+    let count: usize = r.digits_ahead()
+    if count == 0 || count > 9 {
+        r.ok = false
+        return -1
+    }
+    var n: i64 = r->number(count)
+    for _ in count..<9 {
+        n *= 10
+    }
+    return n
+}
+
+// `12`, `12:34`, `123456.789`: nanoseconds.
+fn (r: mut Reader)->time() i64 {
+    let hour: i64 = r->number(2)
+    let minute: i64
+    var second: i64 = 0
+    var nanos: i64 = 0
+    let has_colons: bool = r.peek() == ':'
+    if has_colons || is_digit(r.peek()) {
+        if has_colons {
+            r.at += 1
+        }
+        minute = r->number(2)
+        if (has_colons && r.peek() == ':') || (!has_colons && is_digit(r.peek())) {
+            if has_colons {
+                r.at += 1
+            }
+            second = r->number(2)
+            let part: i64 = r->fraction()
+            if part > 0 {
+                nanos = part
+            }
+        }
+    } else {
+        minute = 0
+    }
+    if hour > 23 || minute > 59 || second > 60 {
+        r.ok = false
+    }
+    if second == 60 {
+        second = 59
+    }
+    return (hour * 3600 + minute * 60 + second) * NANOS + nanos
+}
+
+// `Z` or `+03:00`.
+fn (r: mut Reader)->offset(out: mut Parsed) {
+    let b: u8 = r.peek()
+    if b == 'Z' || b == 'z' {
+        r.at += 1
+        out.utc = true
+        return
+    }
+    if b != '+' && b != '-' {
+        return
+    }
+    r.at += 1
+    let start: usize = r.at
+    let time: i64 = r->time()
+    out.has_offset = true
+    out.offset = time
+    if b == '-' {
+        out.offset = -time
+    }
+    // Longer than hours and minutes, and no leap second.
+    let width: usize = r.at - start
+    out.offset_has_seconds = width > 5 || (width > 4 && r.text[start + 2] != ':')
+    if out.offset_has_seconds && r.text[start..<r.at].contains(":60") {
+        r.ok = false
+    }
+}
+
+fn is_name_byte(b: u8, first: bool) bool {
+    let letter: bool = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b == '.' || b == '_'
+    return letter || (!first && (is_digit(b) || b == '+' || b == '-'))
+}
+
+// `America/Sao_Paulo`: whether a text can name a time zone.
+fn is_zone_name(text: String) bool {
+    var first = true
+    for b in text.bytes() {
+        if b == '/' {
+            if first {
+                return false
+            }
+            first = true
+            continue
+        }
+        if !is_name_byte(b, first) {
+            return false
+        }
+        first = false
+    }
+    return !first
+}
+
+// `[America/Sao_Paulo][u-ca=gregory]`: all that ends a string.
+fn (r: mut Reader)->annotations(out: mut Parsed) {
+    var is_first = true
+    var calendars: u32 = 0
+    var any_critical = false
+    for r->take('[') {
+        let critical: bool = r->take('!')
+        let start: usize = r.at
+        for !r.is_done() && r.peek() != ']' {
+            r.at += 1
+        }
+        let body: String = r.text[start..<r.at].clone()
+        if !r->take(']') {
+            r.ok = false
+            return
+        }
+        let equals: ?usize = body.index_of("=")
+        if equals == null {
+            if !is_first || !(is_zone_name(body) || offset_minutes(body) != null) {
+                r.ok = false
+                return
+            }
+            out.zone = own body
+            is_first = false
+            continue
+        }
+        is_first = false
+        let key: String = body[..<equals].clone()
+        let value: String = body[(equals + 1)..].clone()
+        if !is_key(key) || !is_annotation_value(value) {
+            r.ok = false
+            return
+        }
+        if key == "u-ca" {
+            calendars += 1
+            any_critical = any_critical || critical
+            if calendars == 1 {
+                out.calendar = own value
+            }
+        } else if critical {
+            r.ok = false
+        }
+    }
+    if calendars > 1 && any_critical {
+        r.ok = false
+    }
+    if !r.is_done() {
+        r.ok = false
+    }
+}
+
+fn is_key(text: String) bool {
+    for i, b in text.bytes() {
+        let starts: bool = (b >= 'a' && b <= 'z') || b == '_'
+        if !starts && (i == 0 || !(is_digit(b) || b == '-')) {
+            return false
+        }
+    }
+    return text != ""
+}
+
+// Letters and digits in groups that hyphens part.
+pub fn is_annotation_value(text: String) bool {
+    var was_dash = true
+    for b in text.bytes() {
+        if b == '-' {
+            if was_dash {
+                return false
+            }
+            was_dash = true
+            continue
+        }
+        if !(is_digit(b) || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')) {
+            return false
+        }
+        was_dash = false
+    }
+    return !was_dash
+}
+
+// The minutes of `+03:00`, `+0300` or `+03`; none for another text.
+pub fn offset_minutes(text: String) ?i64 {
+    if text == "" || (text[0] != '+' && text[0] != '-') {
+        return null
+    }
+    var r: Reader = Reader.new(text)
+    var out: Parsed = Parsed.new()
+    r->offset(mut out)
+    if !r.ok || !r.is_done() || out.offset_has_seconds {
+        return null
+    }
+    return out.offset / 60_000_000_000
+}
+
+// The nanoseconds of an offset of any precision.
+pub fn offset_nanos(text: String) ?i64 {
+    if text == "" || (text[0] != '+' && text[0] != '-') {
+        return null
+    }
+    var r: Reader = Reader.new(text)
+    var out: Parsed = Parsed.new()
+    r->offset(mut out)
+    if !r.ok || !r.is_done() {
+        return null
+    }
+    return out.offset
+}
+
+// A date, with a time and an offset if it has them. `Z` is for the caller to refuse.
+pub fn parse_date_time(text: String) ?Parsed {
+    var r: Reader = Reader.new(text)
+    var out: Parsed = Parsed.new()
+    r->date(mut out)
+    let b: u8 = r.peek()
+    if b == 'T' || b == 't' || b == ' ' {
+        r.at += 1
+        out.time = r->time()
+        r->offset(mut out)
+    }
+    r->annotations(mut out)
+    if !r.ok {
+        return null
+    }
+    return out
+}
+
+pub fn parse_time(text: String) ?Parsed {
+    let whole: ?Parsed = parse_date_time(text)
+    if whole != null {
+        if whole.time < 0 || whole.utc {
+            return null
+        }
+        return whole
+    }
+    var r: Reader = Reader.new(text)
+    var out: Parsed = Parsed.new()
+    let marked: bool = r->take('T') || r->take('t')
+    out.time = r->time()
+    r->offset(mut out)
+    let end: usize = r.at
+    r->annotations(mut out)
+    if !r.ok || out.utc {
+        return null
+    }
+    if !marked && (is_month_day(text[..<end]) || is_year_month(text[..<end])) {
+        return null
+    }
+    return out
+}
+
+fn is_month_day(text: String) bool {
+    var r: Reader = Reader.new(text)
+    var out: Parsed = Parsed.new()
+    r->month_day(mut out)
+    return r.ok && r.is_done()
+}
+
+fn is_year_month(text: String) bool {
+    var r: Reader = Reader.new(text)
+    var out: Parsed = Parsed.new()
+    r->year_month(mut out)
+    return r.ok && r.is_done()
+}
+
+// `12-28`, `--12-28`, `1228`.
+fn (r: mut Reader)->month_day(out: mut Parsed) {
+    if r->take('-') && !r->take('-') {
+        r.ok = false
+    }
+    out.year = 1972
+    out.month = r->number(2)
+    r->take('-')
+    out.day = r->number(2)
+    r->check_date(out)
+}
+
+fn (r: mut Reader)->year_month(out: mut Parsed) {
+    r->year(mut out)
+    r->take('-')
+    out.month = r->number(2)
+    r->check_date(out)
+}
+
+pub fn parse_year_month(text: String) ?Parsed {
+    let whole: ?Parsed = parse_date_time(text)
+    if whole != null {
+        if whole.utc {
+            return null
+        }
+        return whole
+    }
+    var r: Reader = Reader.new(text)
+    var out: Parsed = Parsed.new()
+    r->year_month(mut out)
+    r->annotations(mut out)
+    if !r.ok || (out.calendar != "" && Calendar.named(out.calendar) != Calendar.Iso) {
+        return null
+    }
+    return out
+}
+
+pub fn parse_month_day(text: String) ?Parsed {
+    let whole: ?Parsed = parse_date_time(text)
+    if whole != null {
+        if whole.utc {
+            return null
+        }
+        return whole
+    }
+    var r: Reader = Reader.new(text)
+    var out: Parsed = Parsed.new()
+    r->month_day(mut out)
+    r->annotations(mut out)
+    if !r.ok || (out.calendar != "" && Calendar.named(out.calendar) != Calendar.Iso) {
+        return null
+    }
+    return out
+}
+
+// A string of any of the kinds, for the calendar or the time zone it names.
+pub fn parse_any(text: String) ?Parsed {
+    let whole: ?Parsed = parse_date_time(text)
+    if whole != null {
+        return whole
+    }
+    let time: ?Parsed = parse_time(text)
+    if time != null {
+        return time
+    }
+    let month_day: ?Parsed = parse_month_day(text)
+    if month_day != null {
+        return month_day
+    }
+    return parse_year_month(text)
+}
+
+// ---- durations -------------------------------------------------------------------------
+
+// `P1Y2M3W4DT5H6M7.8S`.
+pub fn parse_duration(text: String) ?Duration {
+    var r: Reader = Reader.new(text)
+    let negative: bool = r.peek() == '-'
+    if negative || r.peek() == '+' {
+        r.at += 1
+    }
+    if !r->take('P') && !r->take('p') {
+        return null
+    }
+    var out: Duration = Duration.zero()
+    var next: usize = 0
+    var any = false
+    for r.digits_ahead() > 0 {
+        let n: f64 = r->long_number()
+        let unit: ?usize = unit_letter(r.peek(), "YMWD", next)
+        if unit == null {
+            return null
+        }
+        r.at += 1
+        out.parts[unit] = n
+        next = unit + 1
+        any = true
+    }
+    if r->take('T') || r->take('t') {
+        any = false
+        next = 0
+        for r.digits_ahead() > 0 {
+            let n: f64 = r->long_number()
+            let part: i64 = r->fraction()
+            let unit: ?usize = unit_letter(r.peek(), "HMS", next)
+            if unit == null || !r.ok {
+                return null
+            }
+            r.at += 1
+            out.parts[unit + 4] = n
+            next = unit + 1
+            any = true
+            if part >= 0 {
+                out->put_fraction(unit, part)
+                break
+            }
+        }
+    }
+    if !any || !r.is_done() || !r.ok {
+        return null
+    }
+    if negative {
+        return -out
+    }
+    return out
+}
+
+fn unit_letter(b: u8, letters: String, from: usize) ?usize {
+    for i in from..<letters.len() {
+        if b == letters[i] || b == letters[i] + 32 {
+            return i
+        }
+    }
+    return null
+}
+
+fn (r: mut Reader)->long_number() f64 {
+    let count: usize = r.digits_ahead()
+    let digits: String = r.text[r.at..<(r.at + count)].clone()
+    r.at += count
+    return f64.parse(digits) ?? f64.INF
+}
+
+// Billionths of an hour, a minute or a second, as smaller units.
+fn (d: mut Duration)->put_fraction(unit: usize, part: i64) {
+    var rest: i64 = part
+    if unit == 0 {
+        rest *= 3600
+    } else if unit == 1 {
+        rest *= 60
+    }
+    let c: Clock = clock_of(rest)
+    if unit == 0 {
+        d.parts[5] = f64(c.minute)
+    }
+    if unit < 2 {
+        d.parts[6] = f64(c.second)
+    }
+    d.parts[7] = f64(c.millisecond)
+    d.parts[8] = f64(c.microsecond)
+    d.parts[9] = f64(c.nanosecond)
+}

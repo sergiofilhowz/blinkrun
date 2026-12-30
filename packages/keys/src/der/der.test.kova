@@ -1,0 +1,68 @@
+import std
+import std::fs
+import std::testing
+
+test "keys as OpenSSL writes them" (io: std::Io) {
+    var file = try fs::FileReader.open("testdata/keys.txt", io)
+    let text: String = try file->read_all(1_000_000, io)
+    var last: AnyKey = AnyKey{ kind: KeyKind.Rsa, .. }
+    var count: usize = 0
+    for part in text.split("== ") {
+        if part == "" {
+            continue
+        }
+        count += 1
+        let end: usize = part.index_of("\n") ?? 0
+        let name: String = part[..<end]
+        let pem: String = part[(end + 1)..]
+        let block: Pem = read_pem_block(pem) ?? Pem{ label: "", der: List<u8>.new() }
+        testing::expect(block.to_text() == pem)
+        match name {
+            "pkcs8" => {
+                last = try read_pem(pem, null)
+                testing::expect(last.private)
+                testing::expect(last.to_pkcs8() == block.der)
+            }
+            "spki" => {
+                testing::expect(try read_pem(pem, null) == last.public_half())
+                testing::expect(last.to_spki() == block.der)
+            }
+            "pkcs1" => {
+                let key: AnyKey = try read_pem(pem, null)
+                testing::expect(key == last || key == last.public_half())
+                testing::expect(key.to_pkcs1() == block.der)
+            }
+            "sec1" => {
+                testing::expect(try read_pem(pem, null) == last)
+                testing::expect(last.to_sec1() == block.der)
+            }
+            "encrypted" => {
+                testing::expect(try read_pem(pem, "open") == last)
+                testing::expect(read_pem(pem, null).error == KeyError.NeedsPassphrase)
+                testing::expect(read_pem(pem, "shut").error == KeyError.BadPassphrase)
+            }
+            _ => {
+                let key: AnyKey = try read_pem(pem, null)
+                testing::expect(key.kind == KeyKind.Ec && !key.private)
+            }
+        }
+        // Whatever is cut off or changed is an error or another key, and never a crash.
+        for cut in 0..<block.der.len() {
+            let shorter: []u8 = block.der[..<cut]
+            testing::expect(read_pkcs8(shorter).error != null)
+            testing::expect(read_spki(shorter).error != null)
+            testing::expect(read_certificate(shorter).error != null)
+        }
+    }
+    testing::expect(count == 39)
+}
+
+test "ECDSA signatures between DER and halves" {
+    var raw: List<u8> = List<u8>.filled(64, 0x81)
+    raw[0] = 0
+    raw[1] = 5
+    let der: List<u8> = signature_to_der(raw)
+    testing::expect(signature_from_der(der, 32) == raw)
+    testing::expect(signature_from_der(der[..<20], 32) == null)
+    testing::expect(signature_from_der(der, 8) == null)
+}

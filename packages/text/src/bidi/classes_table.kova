@@ -1,0 +1,25 @@
+// Written by tools/unicode_tables.py from the Unicode Character Database 16.0.0. Don't edit.
+
+pub const BIDI_L: u8 = 0
+pub const BIDI_R: u8 = 1
+pub const BIDI_AL: u8 = 2
+pub const BIDI_EN: u8 = 3
+pub const BIDI_ES: u8 = 4
+pub const BIDI_ET: u8 = 5
+pub const BIDI_AN: u8 = 6
+pub const BIDI_CS: u8 = 7
+pub const BIDI_NSM: u8 = 8
+pub const BIDI_BN: u8 = 9
+pub const BIDI_B: u8 = 10
+pub const BIDI_S: u8 = 11
+pub const BIDI_WS: u8 = 12
+pub const BIDI_ON: u8 = 13
+pub const BIDI_LRE: u8 = 14
+pub const BIDI_LRO: u8 = 15
+pub const BIDI_RLE: u8 = 16
+pub const BIDI_RLO: u8 = 17
+pub const BIDI_PDF: u8 = 18
+pub const BIDI_LRI: u8 = 19
+pub const BIDI_RLI: u8 = 20
+pub const BIDI_FSI: u8 = 21
+pub const BIDI_PDI: u8 = 22

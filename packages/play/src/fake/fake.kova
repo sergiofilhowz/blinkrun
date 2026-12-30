@@ -1,0 +1,198 @@
+// A page without a layout: a tree, and what a test or Chromium says of each element. It stands for
+// `web::Page` where the selector engine is tested or measured.
+
+import css
+import dom
+import dom::html
+import web
+
+pub struct Fake implements web::Look {
+    pub dom: dom::Dom,
+    pub document: u32,
+    styles: List<css::Style>,
+    // By node.
+    pub details: List<Detail>,
+    pub focus: u32,
+    nothing: Detail,
+    bits: css::NodeStates,
+}
+
+pub struct Detail {
+    // Its place in `styles`.
+    style: u32,
+    pub rect: web::Rect,
+    pub box: bool,
+    // `cursor: pointer`.
+    pub points: bool,
+    pub value: String,
+    pub checked: bool,
+    pub indeterminate: bool,
+    pub selected: bool,
+    pub valid: bool,
+    pub editable: bool,
+    pub before: ?web::PseudoText,
+    pub after: ?web::PseudoText,
+}
+
+fn plain_detail() Detail {
+    return Detail{
+        style: 0,
+        rect: web::Rect{ x: 0, y: 0, width: 0, height: 0 },
+        box: true,
+        points: false,
+        value: "",
+        checked: false,
+        indeterminate: false,
+        selected: false,
+        valid: true,
+        editable: false,
+        before: null,
+        after: null,
+    }
+}
+
+pub fn Fake.new(source: String) Fake {
+    var d: dom::Dom = dom::Dom.new()
+    let document: u32 = d->create_document(true)
+    html::parse(mut d, document, source, true)
+    var styles = List<css::Style>.new()
+    styles->push(css::Style.initial())
+    return Fake{
+        dom: own d,
+        document: document,
+        styles: own styles,
+        details: List<Detail>.new(),
+        focus: 0,
+        nothing: plain_detail(),
+        bits: css::NodeStates.new(),
+    }
+}
+
+// The elements in tree order, a shadow tree after the children of its host: how Chromium's side
+// numbers them.
+pub fn (f: Fake).elements() List<u32> {
+    var out = List<u32>.new()
+    add_elements(f.dom, f.document, mut out)
+    return out
+}
+
+fn add_elements(d: dom::Dom, node: u32, out: mut List<u32>) {
+    if d.is_element(node) {
+        out->push(node)
+    }
+    var at: u32 = d.node(node).first_child
+    for at != 0 {
+        if d.is_element(at) {
+            add_elements(d, at, mut out)
+        }
+        at = d.node(at).next
+    }
+    if d.node(node).shadow != 0 {
+        add_elements(d, d.node(node).shadow, mut out)
+    }
+}
+
+pub fn (f: mut Fake)->detail(node: u32) mut Detail in f {
+    for f.details.len() <= usize(node) {
+        f.details->push(plain_detail())
+    }
+    return f.details[usize(node)]
+}
+
+// Gives an element the display and the visibility a selector engine asks for.
+pub fn (f: mut Fake)->set_style(
+    node: u32,
+    display: css::Display,
+    visibility: css::Visibility,
+    pointer_events: css::PointerEvents,
+) {
+    var found: usize = f.styles.len()
+    for i in 0..<f.styles.len() {
+        if (
+            f.styles[i].display == display
+            && f.styles[i].visibility == visibility
+            && f.styles[i].pointer_events == pointer_events
+        ) {
+            found = i
+            break
+        }
+    }
+    if found == f.styles.len() {
+        var style: css::Style = css::Style.initial()
+        style.display = display
+        style.visibility = visibility
+        style.pointer_events = pointer_events
+        f.styles->push(style)
+    }
+    f->detail(node).style = u32(found)
+}
+
+pub fn (f: Fake).detail_of(node: u32) Detail in f {
+    if usize(node) < f.details.len() {
+        return f.details[usize(node)]
+    }
+    return f.nothing
+}
+
+pub fn (f: Fake).tree() dom::Dom in f {
+    return f.dom
+}
+
+pub fn (f: Fake).document_node() u32 {
+    return f.document
+}
+
+pub fn (f: Fake).style(node: u32) css::Style in f {
+    return f.styles[usize(f.detail_of(node).style)]
+}
+
+pub fn (f: Fake).pseudo_text(node: u32, after: bool) ?web::PseudoText {
+    if after {
+        return f.detail_of(node).after.clone()
+    }
+    return f.detail_of(node).before.clone()
+}
+
+pub fn (f: Fake).has_box(node: u32) bool {
+    return f.detail_of(node).box
+}
+
+pub fn (f: Fake).rect(node: u32) web::Rect {
+    return f.detail_of(node).rect
+}
+
+pub fn (f: Fake).value(node: u32) String {
+    return f.detail_of(node).value.clone()
+}
+
+pub fn (f: Fake).checked(node: u32) bool {
+    return f.detail_of(node).checked
+}
+
+pub fn (f: Fake).indeterminate(node: u32) bool {
+    return f.detail_of(node).indeterminate
+}
+
+pub fn (f: Fake).selected(node: u32) bool {
+    return f.detail_of(node).selected
+}
+
+pub fn (f: Fake).valid(node: u32) bool {
+    return f.detail_of(node).valid
+}
+
+pub fn (f: Fake).editable(node: u32) bool {
+    return f.detail_of(node).editable
+}
+
+pub fn (f: Fake).focused() u32 {
+    return f.focus
+}
+
+pub fn (f: Fake).states() css::NodeStates in f {
+    return f.bits
+}
+
+pub fn (f: Fake).points(node: u32) bool {
+    return f.detail_of(node).points
+}

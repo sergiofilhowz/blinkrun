@@ -1,0 +1,186 @@
+// Where text may be cut: characters as a reader sees them (grapheme clusters), words, sentences and
+// lines, by UAX #29 and UAX #14 as ICU 77 in Chromium 145 has them. Thai, Lao, Khmer and Burmese
+// are not cut into words, and Chinese and Japanese text is cut by script alone: ICU's dictionaries
+// are not here.
+//
+// Text is UTF-16 units or UTF-8 bytes; the functions take a `Read` for the kind: `units` or
+// `bytes`.
+
+import text::unicode
+import text::utf16
+
+// Reads the character at an offset: `utf16::decode_at` for bytes, `unit_at` for UTF-16.
+pub fn unit_at(units: []u16, at: usize) utf16::Decoded {
+    let c: u32 = utf16::code_point_at(units, at)
+    if c >= 0x10000 {
+        return utf16::Decoded{ code_point: c, length: 2 }
+    }
+    return utf16::Decoded{ code_point: c, length: 1 }
+}
+
+// ---- grapheme clusters ---------------------------------------------------------
+
+// What the rules must remember of the cluster so far.
+struct Cluster {
+    last: u8,
+    pictographic: bool,  // GB11: a picture and extenders so far
+    joined: bool,  // … and a joiner after them
+    consonant: bool,  // GB9c: a consonant and extenders so far
+    linked: bool,  // … with a linker among them
+    regional: bool,  // GB12: an odd number of regional indicators
+}
+
+fn Cluster.start(c: u32) Cluster {
+    let class: u8 = unicode::grapheme_break(c)
+    return Cluster{
+        last: class,
+        pictographic: unicode::is_pictographic(c),
+        joined: false,
+        consonant: unicode::conjunct_break(c) == INCB_CONSONANT,
+        linked: false,
+        regional: class == GCB_REGIONAL_INDICATOR,
+    }
+}
+
+// True when `c` goes on the cluster, which then holds it.
+fn (s: mut Cluster)->takes(c: u32) bool {
+    let last: u8 = s.last
+    let class: u8 = unicode::grapheme_break(c)
+    let conjunct: u8 = unicode::conjunct_break(c)
+    let picture: bool = unicode::is_pictographic(c)
+    var joins: bool = false
+    if last == GCB_CR {
+        joins = class == GCB_LF
+    } else if last == GCB_LF || last == GCB_CONTROL {
+        joins = false
+    } else {
+        match class {
+            GCB_CONTROL, GCB_CR, GCB_LF => joins = false
+            GCB_EXTEND, GCB_ZWJ, GCB_SPACINGMARK => joins = true
+            _ => {
+                joins = last == GCB_PREPEND || hangul_joins(last, class) || (s.joined && picture)
+                if s.linked && conjunct == INCB_CONSONANT {
+                    joins = true
+                }
+                if s.regional && class == GCB_REGIONAL_INDICATOR {
+                    joins = true
+                }
+            }
+        }
+    }
+    if !joins {
+        return false
+    }
+    s.joined = s.pictographic && class == GCB_ZWJ
+    s.pictographic = picture || (s.pictographic && class == GCB_EXTEND)
+    if conjunct == INCB_CONSONANT {
+        s.consonant = true
+        s.linked = false
+    } else if conjunct == INCB_NONE {
+        s.consonant = false
+        s.linked = false
+    } else if s.consonant && conjunct == INCB_LINKER {
+        s.linked = true
+    }
+    s.regional = class == GCB_REGIONAL_INDICATOR && !s.regional
+    s.last = class
+    return true
+}
+
+fn hangul_joins(last: u8, class: u8) bool {
+    match last {
+        GCB_L => return class == GCB_L || class == GCB_V || class == GCB_LV || class == GCB_LVT
+        GCB_LV, GCB_V => return class == GCB_V || class == GCB_T
+        GCB_LVT, GCB_T => return class == GCB_T
+        _ => return false
+    }
+}
+
+// The end of the cluster that starts at `at`, which must be inside the text and on a boundary.
+fn cluster_end<T>(text: []T, at: usize, read: fn([]T, usize) utf16::Decoded) usize {
+    let first: utf16::Decoded = read(text, at)
+    var cluster = Cluster.start(first.code_point)
+    var end: usize = at + usize(first.length)
+    for end < text.len() {
+        let next: utf16::Decoded = read(text, end)
+        if !cluster->takes(next.code_point) {
+            break
+        }
+        end += usize(next.length)
+    }
+    return end
+}
+
+pub fn grapheme_end(units: []u16, at: usize) usize {
+    if at + 1 < units.len() && is_plain(u32(units[at])) && is_plain(u32(units[at + 1])) {
+        return at + 1
+    }
+    return cluster_end(units, at, unit_at)
+}
+
+pub fn grapheme_end_text(text: String, at: usize) usize {
+    if at + 1 < text.len() && is_plain(u32(text[at])) && is_plain(u32(text[at + 1])) {
+        return at + 1
+    }
+    return cluster_end(text.bytes(), at, utf16::decode_at)
+}
+
+// Never part of a longer cluster beside another like it.
+fn is_plain(c: u32) bool {
+    return c >= 0x20 && c < 0x7F
+}
+
+// The start of the cluster that ends at `end`, which must be above 0 and on a boundary.
+pub fn grapheme_start(units: []u16, end: usize) usize {
+    var from: usize = end
+    // Back to a character that surely starts a cluster, then on again.
+    for from > 0 {
+        let c: u32 = utf16::code_point_before(units, from)
+        from -= utf16::unit_length(c)
+        if c == 10 && from > 0 && units[from - 1] == 13 {
+            from -= 1
+            break
+        }
+        if is_plain(c) && (from == 0 || !is_prepend(utf16::code_point_before(units, from))) {
+            break
+        }
+    }
+    for from < end {
+        let next: usize = grapheme_end(units, from)
+        if next >= end {
+            return from
+        }
+        from = next
+    }
+    return from
+}
+
+fn is_prepend(c: u32) bool {
+    return c >= 0x600 && unicode::grapheme_break(c) == GCB_PREPEND
+}
+
+pub fn grapheme_start_text(text: String, end: usize) usize {
+    var from: usize = end
+    for from > 0 {
+        let c: utf16::Decoded = utf16::decode_before(text, from)
+        from -= usize(c.length)
+        if c.code_point == 10 && from > 0 && text[from - 1] == 13 {
+            from -= 1
+            break
+        }
+        if (
+            is_plain(c.code_point)
+            && (from == 0 || !is_prepend(utf16::decode_before(text, from).code_point))
+        ) {
+            break
+        }
+    }
+    for from < end {
+        let next: usize = grapheme_end_text(text, from)
+        if next >= end {
+            return from
+        }
+        from = next
+    }
+    return from
+}

@@ -1,0 +1,77 @@
+import std::testing
+
+// When `selectionchange` comes for what the user does in an editor. Chromium 145's answers, from
+// testdata/input/{selev1,nl1,wrap1}.jsonl.
+
+fn (s: mut Stage)->changes(script: String) String {
+    s->said("globalThis.changes = 0; 0")
+    s->said("${script}; 0")
+    return s->said("String(changes)")
+}
+
+test "an edit tells of the selection when that is elsewhere afterwards" {
+    var s = Stage.of("<!doctype html><div id=e contenteditable>abcd</div>")
+    s->said("document.addEventListener('selectionchange', () => changes++); 0")
+    s->said("e.focus(); getSelection().collapse(e.firstChild, 2); 0")
+    testing::expect(s->changes("document.execCommand('delete')") == "1")
+    testing::expect(s->changes("document.execCommand('forwardDelete')") == "0")
+    testing::expect(s->changes("document.execCommand('insertText', false, 'x')") == "1")
+    testing::expect(s->said("e.innerHTML") == "axd")
+}
+
+test "a new line at the end of kept white space is held by a line break" {
+    let style: String = "<style>#e{white-space:pre-wrap}</style>"
+    var s = Stage.of("<!doctype html>${style}<div id=e contenteditable></div>")
+    s->said(
+        "e.append('one\\ntwo'.slice(0, 5)); e.focus(); getSelection().collapse(e.firstChild, 5); 0",
+    )
+    s->said("document.execCommand('delete'); 0")
+    testing::expect(s->said("e.innerHTML") == "one\n<br>")
+}
+
+test "commands know no document of XML" {
+    var s = Stage.of("<!doctype html><p id=e>x</p>")
+    s->said("globalThis.x = new DOMParser().parseFromString('<a/>', 'text/xml'); 0")
+    let tried: String = "try { x.queryCommandSupported('bold') } catch (e) { e.name }"
+    testing::expect(s->said(tried) == "InvalidStateError")
+}
+
+test "what belongs in a head isn't inserted" {
+    var s = Stage.of("<!doctype html><div id=e contenteditable>ab</div>")
+    s->said("e.focus(); getSelection().collapse(e.firstChild, 1); 0")
+    s->said(
+        "document.execCommand('insertHTML', false, '<style>p{}</style><title>t</title><b>x</b>'); 0",
+    )
+    testing::expect(s->said("e.innerHTML") == "a<b>x</b>b")
+}
+
+test "a control's autocapitalize goes by its form" {
+    var s = Stage.of("<!doctype html><form autocapitalize=words><input id=i></form>")
+    testing::expect(s->said("i.autocapitalize") == "words")
+}
+
+test "a press beside an editor puts no caret into it" {
+    let style: String = "<style>body{margin:0}#e{margin:40px 60px;width:200px}</style>"
+    var s = Stage.of("<!doctype html>${style}<div id=e contenteditable>one two</div>")
+    s->click(80.0, 50.0, 1)
+    testing::expect(s->said("getSelection().anchorNode.data") == "one two")
+    s->click(100.0, 10.0, 1)
+    testing::expect(s->said("getSelection().type") == "None")
+    // Where the page has a text of its own, that has it.
+    s->said("document.body.append('after'); 0")
+    s->click(100.0, 300.0, 1)
+    testing::expect(s->said("getSelection().anchorNode.data") == "after")
+}
+
+test "a line that broke between two texts is gone through by its own start" {
+    let style: String = "<style>body{margin:0}#e{font-size:20px;line-height:30px;width:1px;word-break:break-all}</style>"
+    var s = Stage.of("<!doctype html>${style}<div id=e contenteditable>a<b>b</b>c</div>")
+    let place: String = "[getSelection().focusNode.data, getSelection().focusOffset].join(' ')"
+    s->said("e.focus(); getSelection().collapse(e.firstChild, 0); 0")
+    s->said("getSelection().modify('move', 'forward', 'line'); 0")
+    testing::expect(s->said(place) == "a 1")
+    s->said("getSelection().modify('move', 'forward', 'line'); 0")
+    testing::expect(s->said(place) == "b 1")
+    s->said("getSelection().modify('move', 'backward', 'line'); 0")
+    testing::expect(s->said(place) == "a 1")
+}

@@ -1,0 +1,568 @@
+import dom
+import std
+
+// What a change of an element can do to the styles of others, read from the selectors: for each
+// class, id, attribute and state the elements that some rule may choose anew. The element itself is
+// always matched again, so only what lies beyond it is kept, and what the structure of the tree or
+// `:has()` does to it.
+
+// Keys: an atom or a bit's number, with its kind in the low bits. 0 is no key.
+const KEY_ID: u32 = 1
+const KEY_CLASS: u32 = 2
+const KEY_ATTRIBUTE: u32 = 3
+const KEY_TAG: u32 = 4
+const KEY_STATE: u32 = 5
+const KEY_OTHER: u32 = 6
+
+fn key_of(kind: u32, name: u32) u32 {
+    return (name << 3) | kind
+}
+
+// What a control is in, told by its attributes and by the page.
+const ON_FORM: u32 = (1 << 3) | KEY_OTHER
+const ON_EMPTY: u32 = (2 << 3) | KEY_OTHER
+const ON_FIRST: u32 = (3 << 3) | KEY_OTHER
+const ON_LAST: u32 = (4 << 3) | KEY_OTHER
+// Places counted from the start, which change for all that follows, and from the end.
+const ON_COUNT: u32 = (5 << 3) | KEY_OTHER
+const ON_COUNT_BACK: u32 = (6 << 3) | KEY_OTHER
+
+// An element that came or went before others.
+const ON_BESIDE: u32 = (7 << 3) | KEY_OTHER
+// The text runs the other way.
+const ON_DIR: u32 = (8 << 3) | KEY_OTHER
+
+const EVERY_SIBLING: u32 = 0xFFFFFFFF
+const LATER_SIBLINGS: u32 = 0xFFFFFFFE
+
+// The way from the element that changed to those that a selector is about.
+struct Way implements std::Equality {
+    // How many siblings behind it; `EVERY_SIBLING` are those before it too.
+    siblings: u32,
+    below: bool,
+}
+
+struct Effect {
+    way: Way,
+    // A key the changed element must have for this to count, 0 for none.
+    needs: u32,
+    // What is meant has one of these keys, unless it is `any`.
+    any: bool,
+    targets: List<u32>,
+}
+
+// A `:has()`: what happens to an element that begins or ceases to have something.
+struct HasUse {
+    needs: u32,
+    // It looks at siblings behind the element too.
+    beside: bool,
+    effect: u32,
+}
+
+struct Effects {
+    list: List<Effect>,
+    // By key.
+    of: Map<u32, List<u32>>,
+    index: Map<u64, u32>,
+    // The effects among siblings, which count when an element comes or goes.
+    beside: List<u32>,
+    uses: List<HasUse>,
+    uses_of: Map<u32, List<u32>>,
+    // Those that any change of the tree may touch.
+    open_uses: List<u32>,
+    // The bits of `NodeStates` that some rule asks an element itself for.
+    states: u32,
+}
+
+const STRAIGHT: Way = Way{ siblings: 0, below: false }
+const BELOW: Way = Way{ siblings: 0, below: true }
+
+// First this way, then that one.
+fn (a: Way).then(b: Way) Way {
+    if a.below {
+        return BELOW
+    }
+    if a.siblings == EVERY_SIBLING || b.siblings == EVERY_SIBLING {
+        return Way{ siblings: EVERY_SIBLING, below: b.below }
+    }
+    if a.siblings == LATER_SIBLINGS || b.siblings == LATER_SIBLINGS {
+        return Way{ siblings: LATER_SIBLINGS, below: b.below }
+    }
+    return Way{ siblings: a.siblings + b.siblings, below: b.below }
+}
+
+struct Subject {
+    any: bool,
+    keys: List<u32>,
+}
+
+fn Effects.new() Effects {
+    return Effects{
+        list: List<Effect>.new(),
+        of: Map<u32, List<u32>>.new(),
+        index: Map<u64, u32>.new(),
+        beside: List<u32>.new(),
+        uses: List<HasUse>.new(),
+        uses_of: Map<u32, List<u32>>.new(),
+        open_uses: List<u32>.new(),
+        states: 0,
+    }
+}
+
+// Adds what the rules of an index depend on.
+fn (f: mut Effects)->read_index(x: Sheets, index: RuleIndex) {
+    for one in index.rules {
+        if !one.simple {
+            let start = usize(x.selectors.items[usize(one.selector)].start)
+            f->read(x.selectors, start, STRAIGHT, x.selectors.subject_at(start))
+        }
+    }
+    // What starts or ends a scope decides about all below it.
+    for gate in index.gates {
+        if gate.kind == RuleKind.Scope {
+            let rule: Rule = x.rules[usize(gate.rule)]
+            let all = Subject{ any: true, keys: List<u32>.new() }
+            f->read_list(x.selectors, rule.selectors, BELOW, all)
+            f->read_list(x.selectors, rule.until, BELOW, all)
+        }
+    }
+}
+
+fn (f: mut Effects)->read_list(x: Selectors, list: u32, way: Way, subject: Subject) {
+    let it: SelectorList = x.lists[usize(list)]
+    for i in it.start..<(it.start + it.count) {
+        f->read(x, usize(x.items[usize(i)].start), way, subject)
+    }
+}
+
+// Reads a selector whose last compound is this way from the subject.
+fn (f: mut Effects)->read(x: Selectors, start: usize, outer: Way, subject: Subject) {
+    var way: Way = outer
+    var at: usize = start
+    for {
+        let needs: u32 = x.key_at(at)
+        for {
+            f->read_part(x, x.parts[at], way, needs, subject)
+            if x.parts[at].relation != Relation.Same {
+                break
+            }
+            at += 1
+        }
+        match x.parts[at].relation {
+            Relation.End => return
+            Relation.Next => way = Way{ siblings: 1, below: false }.then(way)
+            Relation.Later => way = Way{ siblings: LATER_SIBLINGS, below: false }.then(way)
+            _ => way = BELOW
+        }
+        if way.siblings != 0 {
+            f->effect(ON_BESIDE, way, 0, subject)
+        }
+        at += 1
+    }
+}
+
+fn (f: mut Effects)->read_part(x: Selectors, part: Part, way: Way, needs: u32, subject: Subject) {
+    match part.kind {
+        PartKind.Id => f->add(key_of(KEY_ID, part.lower), way, 0, subject)
+        PartKind.Class => f->add(key_of(KEY_CLASS, part.lower), way, 0, subject)
+        PartKind.HasAttribute,
+        PartKind.AttributeIs,
+        PartKind.AttributeHasWord,
+        PartKind.AttributeHasDash,
+        PartKind.AttributeStarts,
+        PartKind.AttributeEnds,
+        PartKind.AttributeContains => f->add(key_of(KEY_ATTRIBUTE, part.lower), way, 0, subject)
+        PartKind.PartName => f->add(key_of(KEY_ATTRIBUTE, PART), way, 0, subject)
+        PartKind.AnyLink, PartKind.Link => f->add(key_of(KEY_ATTRIBUTE, HREF), way, 0, subject)
+        PartKind.State => f->read_states(part.value, way, needs, subject)
+        PartKind.ViewTransitionType => f->read_states(STATE_VIEW_TRANSITION, way, needs, subject)
+        PartKind.Checked,
+        PartKind.Indeterminate,
+        PartKind.Disabled,
+        PartKind.Enabled,
+        PartKind.Required,
+        PartKind.Optional,
+        PartKind.ReadOnly,
+        PartKind.ReadWrite,
+        PartKind.PlaceholderShown,
+        PartKind.Default,
+        PartKind.InRange,
+        PartKind.OutOfRange,
+        PartKind.Valid,
+        PartKind.Invalid,
+        PartKind.Defined,
+        PartKind.Open,
+        PartKind.CustomState => f->add(ON_FORM, way, needs, subject)
+        PartKind.Dir => f->add(ON_DIR, way, needs, subject)
+        PartKind.Empty => f->add(ON_EMPTY, way, needs, subject)
+        PartKind.FirstChild => f->add(ON_FIRST, way, needs, subject)
+        PartKind.LastChild => f->add(ON_LAST, way, needs, subject)
+        PartKind.OnlyChild => {
+            f->add(ON_FIRST, way, needs, subject)
+            f->add(ON_LAST, way, needs, subject)
+        }
+        PartKind.FirstOfType, PartKind.NthOfType => f->add(ON_COUNT, way, needs, subject)
+        PartKind.LastOfType, PartKind.NthLastOfType => f->add(ON_COUNT_BACK, way, needs, subject)
+        PartKind.OnlyOfType => {
+            f->add(ON_COUNT, way, needs, subject)
+            f->add(ON_COUNT_BACK, way, needs, subject)
+        }
+        PartKind.NthChild, PartKind.NthLastChild => {
+            if part.kind == PartKind.NthChild {
+                f->add(ON_COUNT, way, needs, subject)
+            } else {
+                f->add(ON_COUNT_BACK, way, needs, subject)
+            }
+            if part.list != 0 {
+                let all = Way{ siblings: EVERY_SIBLING, below: false }
+                f->read_list(x, part.list, all.then(way), subject)
+            }
+        }
+        PartKind.HostContext => f->read_list(x, part.list, BELOW, subject)
+        PartKind.Has => f->read_has(x, part.list, way, needs, subject)
+        _ => {
+            if part.list != 0 {
+                f->read_list(x, part.list, way, subject)
+            }
+        }
+    }
+}
+
+fn (f: mut Effects)->read_states(bits: u32, way: Way, needs: u32, subject: Subject) {
+    if way == STRAIGHT {
+        f.states |= bits
+    }
+    var bit: u32 = 0
+    for (bits >> bit) != 0 {
+        if ((bits >> bit) & 1) != 0 {
+            f->add(key_of(KEY_STATE, bit), way, needs, subject)
+        }
+        bit += 1
+    }
+}
+
+fn (f: mut Effects)->add(key: u32, way: Way, needs: u32, subject: Subject) {
+    if way == STRAIGHT && (key & 7) != KEY_OTHER {
+        return
+    }
+    let id: u32 = f->effect(key, way, needs, subject)
+    let known: ?mut List<u32> = mut f.of->get(key)
+    if known != null {
+        if !known.contains(id) {
+            known->push(id)
+        }
+    } else {
+        f.of->put(key, List<u32>.from([id]))
+    }
+}
+
+// The effect of a key that goes this way, with these targets added.
+fn (f: mut Effects)->effect(key: u32, way: Way, needs: u32, subject: Subject) u32 {
+    var h: u64 = mix(HASH_START, (u64(key) << 32) | u64(needs))
+    h = mix(h, (u64(way.siblings) << 1) | u64(way.below))
+    let known: ?u32 = f.index.get(h)
+    let id: u32
+    if known != null {
+        id = known
+    } else {
+        id = u32(f.list.len())
+        f.list->push(Effect{ way: way, needs: needs, any: false, targets: List<u32>.new() })
+        f.index->put(h, id)
+        if key == ON_BESIDE {
+            f.beside->push(id)
+        }
+    }
+    let it: mut Effect = mut f.list[usize(id)]
+    it.any = it.any || subject.any
+    for target in subject.keys {
+        it.targets->push(target)
+    }
+    return id
+}
+
+fn (f: mut Effects)->read_has(x: Selectors, list: u32, way: Way, needs: u32, subject: Subject) {
+    let use = u32(f.uses.len())
+    var beside = false
+    let it: SelectorList = x.lists[usize(list)]
+    for i in it.start..<(it.start + it.count) {
+        let start = usize(x.items[usize(i)].start)
+        beside = f->read_sought(x, start, use) || beside
+        f->read_around(x, start, way, subject)
+    }
+    let effect: u32 = f->effect(0, way, needs, subject)
+    f.uses->push(HasUse{ needs: needs, beside: beside, effect: effect })
+}
+
+// `a:has(:is(b c))` also depends on what is above or before `a`: reads the lists in a selector of a
+// `:has()` for what they ask of elements out there. `way` is that from `a` to the subject.
+fn (f: mut Effects)->read_around(x: Selectors, start: usize, way: Way, subject: Subject) {
+    var at: usize = start
+    for {
+        let part: Part = x.parts[at]
+        let it: SelectorList = x.lists[usize(part.list)]
+        for i in it.start..<(it.start + it.count) {
+            f->read_outside(x, usize(x.items[usize(i)].start), way, subject)
+        }
+        if part.relation == Relation.End {
+            return
+        }
+        at += 1
+    }
+}
+
+// Reads all but the last compound of a selector that stands in a `:has()`.
+fn (f: mut Effects)->read_outside(x: Selectors, start: usize, way: Way, subject: Subject) {
+    let siblings = Way{ siblings: LATER_SIBLINGS, below: false }
+    let below_them = Way{ siblings: LATER_SIBLINGS, below: true }
+    f->read_around(x, start, way, subject)
+    var at: usize = start
+    var beside = false
+    for {
+        for x.parts[at].relation == Relation.Same {
+            at += 1
+        }
+        match x.parts[at].relation {
+            Relation.End => break
+            Relation.Next, Relation.Later => beside = true
+            _ => {}
+        }
+        at += 1
+        let needs: u32 = x.key_at(at)
+        var i: usize = at
+        for {
+            f->read_part(x, x.parts[i], BELOW, needs, subject)
+            if beside {
+                f->read_part(x, x.parts[i], siblings.then(way), needs, subject)
+                f->read_part(x, x.parts[i], below_them, needs, subject)
+            }
+            if x.parts[i].relation != Relation.Same {
+                break
+            }
+            i += 1
+        }
+    }
+    if beside {
+        f->effect(ON_BESIDE, siblings.then(way), 0, subject)
+        f->effect(ON_BESIDE, below_them, 0, subject)
+    }
+}
+
+// Files a use of `:has()` under all that its selector asks for. Returns whether that is among
+// siblings.
+fn (f: mut Effects)->read_sought(x: Selectors, start: usize, use: u32) bool {
+    var at: usize = start
+    var beside = false
+    for {
+        let compound: usize = at
+        var anchor = false
+        for {
+            let part: Part = x.parts[at]
+            anchor = anchor || part.kind == PartKind.Anchor
+            f->read_sought_part(x, part, use)
+            if part.relation != Relation.Same {
+                break
+            }
+            at += 1
+        }
+        if !anchor && x.key_at(compound) == 0 {
+            f->file_use(0, use)
+        }
+        match x.parts[at].relation {
+            Relation.End => return beside
+            Relation.Next, Relation.Later => {
+                // What comes or goes between two makes them neighbours, or parts them.
+                f->file_use(0, use)
+                beside = true
+            }
+            _ => beside = false
+        }
+        at += 1
+    }
+}
+
+fn (f: mut Effects)->read_sought_part(x: Selectors, part: Part, use: u32) {
+    match part.kind {
+        PartKind.Id => f->file_use(key_of(KEY_ID, part.lower), use)
+        PartKind.Class => f->file_use(key_of(KEY_CLASS, part.lower), use)
+        PartKind.HasAttribute,
+        PartKind.AttributeIs,
+        PartKind.AttributeHasWord,
+        PartKind.AttributeHasDash,
+        PartKind.AttributeStarts,
+        PartKind.AttributeEnds,
+        PartKind.AttributeContains => f->file_use(key_of(KEY_ATTRIBUTE, part.lower), use)
+        PartKind.Tag => {
+            f->file_use(key_of(KEY_TAG, part.name), use)
+            f->file_use(key_of(KEY_TAG, part.lower), use)
+        }
+        PartKind.AnyLink, PartKind.Link => f->file_use(key_of(KEY_ATTRIBUTE, HREF), use)
+        PartKind.State => {
+            var bit: u32 = 0
+            for (part.value >> bit) != 0 {
+                if ((part.value >> bit) & 1) != 0 {
+                    f->file_use(key_of(KEY_STATE, bit), use)
+                }
+                bit += 1
+            }
+        }
+        PartKind.Universal, PartKind.Root, PartKind.Anchor, PartKind.Scope => {}
+        PartKind.Dir => f->file_use(ON_DIR, use)
+        PartKind.Is, PartKind.Where, PartKind.Nest => f->read_sought_list(x, part.list, use)
+        PartKind.Not => {
+            f->read_sought_list(x, part.list, use)
+            f->file_use(0, use)
+        }
+        PartKind.Empty,
+        PartKind.FirstChild,
+        PartKind.LastChild,
+        PartKind.OnlyChild,
+        PartKind.FirstOfType,
+        PartKind.LastOfType,
+        PartKind.OnlyOfType,
+        PartKind.NthChild,
+        PartKind.NthLastChild,
+        PartKind.NthOfType,
+        PartKind.NthLastOfType => {
+            f->read_sought_list(x, part.list, use)
+            f->file_use(0, use)
+        }
+        _ => {
+            f->read_sought_list(x, part.list, use)
+            f->file_use(ON_FORM, use)
+        }
+    }
+}
+
+fn (f: mut Effects)->read_sought_list(x: Selectors, list: u32, use: u32) {
+    let it: SelectorList = x.lists[usize(list)]
+    for i in it.start..<(it.start + it.count) {
+        f->read_sought(x, usize(x.items[usize(i)].start), use)
+    }
+}
+
+// Key 0 is any change of the tree.
+fn (f: mut Effects)->file_use(key: u32, use: u32) {
+    if key == 0 {
+        if (f.open_uses.get_last() ?? 0xFFFFFFFF) != use {
+            f.open_uses->push(use)
+        }
+        return
+    }
+    let known: ?mut List<u32> = mut f.uses_of->get(key)
+    if known != null {
+        if (known.get_last() ?? 0) != use {
+            known->push(use)
+        }
+    } else {
+        f.uses_of->put(key, List<u32>.from([use]))
+    }
+}
+
+// ---- the keys of a compound ------------------------------------------------------------
+
+// Something every element of the compound at `start` has, the rarest kind of it, 0 when nothing is
+// sure.
+fn (x: Selectors).key_at(start: usize) u32 {
+    var best: u32 = 0
+    var at: usize = start
+    for {
+        let part: Part = x.parts[at]
+        var key: u32 = 0
+        match part.kind {
+            PartKind.Id => key = key_of(KEY_ID, part.lower)
+            PartKind.Class => key = key_of(KEY_CLASS, part.lower)
+            PartKind.HasAttribute,
+            PartKind.AttributeIs,
+            PartKind.AttributeHasWord,
+            PartKind.AttributeHasDash,
+            PartKind.AttributeStarts,
+            PartKind.AttributeEnds,
+            PartKind.AttributeContains => {
+                if part.name == part.lower && part.a == 0 {
+                    key = key_of(KEY_ATTRIBUTE, part.name)
+                }
+            }
+            PartKind.Tag => {
+                if part.name == part.lower {
+                    key = key_of(KEY_TAG, part.name)
+                }
+            }
+            PartKind.Is, PartKind.Where, PartKind.Nest => {
+                if part.list != 0 && x.lists[usize(part.list)].count == 1 {
+                    let inner: Selector = x.items[usize(x.lists[usize(part.list)].start)]
+                    key = x.key_at(usize(inner.start))
+                }
+            }
+            _ => {}
+        }
+        if key != 0 && (best == 0 || (key & 7) < (best & 7)) {
+            best = key
+        }
+        if part.relation != Relation.Same {
+            return best
+        }
+        at += 1
+    }
+}
+
+// What the elements that a selector is about have: one of some keys, or `any`.
+fn (x: Selectors).subject_at(start: usize) Subject {
+    let key: u32 = x.key_at(start)
+    if key != 0 {
+        return Subject{ any: false, keys: List<u32>.from([key]) }
+    }
+    var at: usize = start
+    for {
+        let part: Part = x.parts[at]
+        match part.kind {
+            PartKind.Is, PartKind.Where, PartKind.Nest, PartKind.Slotted => {
+                let it: SelectorList = x.lists[usize(part.list)]
+                var keys = List<u32>.new()
+                var any: bool = part.list == 0
+                for i in it.start..<(it.start + it.count) {
+                    let inner: Subject = x.subject_at(usize(x.items[usize(i)].start))
+                    any = any || inner.any
+                    for one in inner.keys {
+                        keys->push(one)
+                    }
+                }
+                if !any {
+                    return Subject{ any: false, keys: own keys }
+                }
+            }
+            PartKind.PartName => {
+                return Subject{ any: false, keys: List<u32>.from([key_of(KEY_ATTRIBUTE, PART)]) }
+            }
+            _ => {}
+        }
+        if part.relation != Relation.Same {
+            return Subject{ any: true, keys: List<u32>.new() }
+        }
+        at += 1
+    }
+}
+
+fn has_key(d: dom::Dom, it: dom::Node, key: u32) bool {
+    let name: u32 = key >> 3
+    match key & 7 {
+        KEY_ID => return d.atoms.lower(it.id) == name
+        KEY_CLASS => {
+            for class in it.classes {
+                if d.atoms.lower(class) == name {
+                    return true
+                }
+            }
+            return false
+        }
+        KEY_ATTRIBUTE => {
+            for one in it.attributes {
+                if d.atoms.lower(d.local_name(one)) == name {
+                    return true
+                }
+            }
+            return false
+        }
+        KEY_TAG => return it.name == name
+        _ => return true
+    }
+}

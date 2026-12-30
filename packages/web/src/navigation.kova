@@ -1,0 +1,1128 @@
+import charset
+import dom
+import dom::names
+import jsvm
+import net::chromium
+import net::fetch
+import net::headers
+import net::mime
+import net::url
+import std::mem
+
+// Going to other addresses: asking for the document, and putting a new page in the place of the old
+// one.
+
+// A navigation under way.
+pub struct PendingNavigation {
+    pub id: u32,
+    pub kind: NavigationKind,
+    pub address: url::Url,
+    // The entry of the history it goes to; null for a new one.
+    item: ?u32,
+    // The way through the history that it is a part of.
+    stride: ?Stride,
+    // Its load, 0 when the document needs no request.
+    load: u32,
+    answer: ?fetch::Answer,
+    bytes: List<u8>,
+    ended: bool,
+    // The text of `srcdoc`; null for all others.
+    text: ?String,
+    referrer: String,
+    // The document can take the place of the old one.
+    ready: bool,
+    // `net::ERR_…`: the error page comes instead.
+    failure: String,
+    // Whose origin and base `about:blank` in a tab takes over; null: nobody's, the outside asked.
+    maker: ?Sender = null,
+    // What a service worker calls the document that will come, "" when it was not asked.
+    client: String = "",
+    weight: ?Weight = null,
+    // When it was asked for, if the page around this frame did, whose `performance` counts it.
+    by_owner: ?f64 = null,
+    is_first: bool = false,
+    // When it began: the document that comes counts its time from here.
+    started: f64 = 0.0,
+    // When it was asked for, when a service worker was, 0 for never, and when the head of the
+    // answer came.
+    asked: f64 = 0.0,
+    worker: f64 = 0.0,
+    answered: f64 = 0.0,
+}
+
+pub struct Navigation {
+    pub pending: ?PendingNavigation,
+    // Forms that wait for their task, one for each frame.
+    sending: List<FormSending>,
+    // The document was ready, and stayed a turn longer for what the old one had said.
+    waited: bool,
+    // The document heard that it goes.
+    unloaded: bool,
+    // A script closed the window: the page goes once what runs has ended.
+    leaves: bool = false,
+    // There is no document at the address, and the element around the frame shows something else:
+    // `Page.refuses`.
+    refused: bool = false,
+    // The answer that said so, for the page around it.
+    refusal: ?FrameLoad = null,
+    // The answer was no document: the one there is stays, and the page around it waits no longer.
+    fell_through: bool = false,
+}
+
+pub fn Navigation.new() Navigation {
+    return Navigation{
+        pending: null,
+        sending: List<FormSending>.new(),
+        waited: false,
+        unloaded: false,
+        ..
+    }
+}
+
+fn (n: Navigation).commits(_: Page) bool {
+    let pending: ?PendingNavigation = n.pending
+    return pending != null && pending.ready
+}
+
+// Whether the frame still loads for its parent.
+fn (n: Navigation).holds_parent() bool {
+    return n.pending != null
+}
+
+// What a navigation is, beside its address.
+pub struct NavigationAsk {
+    pub kind: NavigationKind = NavigationKind.Push,
+    // Null: the document's own, "" sends none.
+    pub referrer: ?String = null,
+    // Null: as the document has it.
+    pub policy: ?chromium::Policy = null,
+    pub method: String = "GET",
+    pub body: List<u8> = List<u8>.new(),
+    pub content_type: String = "",
+    // The outside or the user asks, not a script.
+    pub by_user: bool = false,
+    pub from_outside: bool = false,
+    pub entry: ?u32 = null,
+    pub stride: ?Stride = null,
+    // Asked to leave no entry behind.
+    pub replaces: bool = false,
+    // `window.open`: an entry of its own, even while the page loads.
+    pub adds: bool = false,
+    pub text: ?String = null,
+    pub by_owner: bool = false,
+    // Where the window goes that is made for it: `open(address)`, a frame that comes with its
+    // `src`.
+    pub is_first: bool = false,
+    // Null: the frame's own document.
+    pub sender: ?Sender = null,
+    // What another window had behind a `blob:` address when it sent this one there: by now the
+    // address may be revoked.
+    pub held: ?LocalContent = null,
+}
+
+// ---- asking ------------------------------------------------------------------------------------------------------------
+
+// Whether the browser itself shows what addresses of a scheme lead to; `mailto:` and `tel:` are for
+// others.
+fn is_browsed(scheme: String) bool {
+    match scheme {
+        "http", "https", "file", "about", "data", "blob", "chrome-error" => return true
+        _ => return false
+    }
+}
+
+// Goes to an address: at once when only the fragment differs. Returns the number of the navigation,
+// 0 when nothing came of it.
+pub fn (p: mut Page)->go_to(vm: mut jsvm::Vm, address: url::Url, how: own NavigationAsk) u32 {
+    // `srcdoc` goes before whatever `src` says.
+    if address.scheme() == "javascript" && how.text == null {
+        p->run_address(address)
+        return 0
+    }
+    if address.scheme() == "data" && !p.has_parent && !how.from_outside {
+        p->log_error("Not allowed to navigate top frame to data URL: ${address.href()}")
+        return 0
+    }
+    let id: u32 = p.shared->take_id()
+    let is_fragment: bool = (
+        how.method == "GET"
+        && how.kind != NavigationKind.Reload
+        && how.text == null
+        && address.fragment() != null
+        && is_same_page(address, p.address)
+    )
+    if is_fragment {
+        p->go_to_fragment(mut vm, address, how.kind, id)
+        return id
+    }
+    if !p->may_leave(mut vm) {
+        return 0
+    }
+    p.navigation_scripts->clear()
+    if !how.from_outside && how.stride == null && how.entry == null {
+        p->cut_short(mut vm)
+        if how.text == null && !is_browsed(address.scheme()) {
+            // For another program: the page stays. There is none here.
+            p->drop_navigation()
+            return 0
+        }
+    }
+    p->drop_navigation()
+    var text: ?String = how.text.clone()
+    if text == null && p.has_parent && address.scheme() == "about" && !loads_nothing(address) {
+        text = p.text_of_owner()
+    }
+    let place: url::Url
+    if how.text != null {
+        place = srcdoc_address()
+    } else {
+        place = address.clone()
+    }
+    var pending = PendingNavigation{
+        id: id,
+        kind: how.kind,
+        address: own place,
+        item: how.entry,
+        stride: how.stride,
+        load: 0,
+        answer: null,
+        bytes: List<u8>.new(),
+        ended: false,
+        text: text.clone(),
+        referrer: "",
+        ready: false,
+        failure: "",
+        is_first: how.is_first,
+        started: p.clock.time(),
+        ..
+    }
+    if address.scheme() == "about" || how.text != null {
+        pending.ended = true
+        pending.ready = true
+        pending.referrer = p.referrer_of_blank(how, pending.address)
+        if !p.has_parent && !how.from_outside {
+            let sender: ?Sender = how.sender
+            if sender != null {
+                pending.maker = sender.clone()
+            } else {
+                pending.maker = p.as_sender()
+            }
+        }
+        p.navigation.pending = own pending
+        return id
+    }
+    let is_top: bool = p.frame == MAIN_FRAME
+    let destination: chromium::Destination
+    if is_top {
+        destination = chromium::Destination.Document
+    } else {
+        destination = chromium::Destination.Iframe
+    }
+    var ask: chromium::Ask = p.ask_for(address, destination, chromium::Mode.Navigate)
+    ask.credentials = chromium::Credentials.Include
+    ask.method = how.method.clone()
+    ask.by_user = how.by_user || p.has_activation()
+    ask.is_reload = how.kind == NavigationKind.Reload
+    if how.from_outside {
+        ask.origin = null
+        ask.referrer = null
+    }
+    if how.entry != null {
+        // Back and forward take what the cache has, however old.
+        ask.cache = chromium::CacheMode.of("force-cache")
+    }
+    let sender: ?Sender = how.sender
+    if sender != null {
+        ask.origin = sender.origin.clone()
+        ask.referrer = sender.address.clone()
+        ask.policy = sender.policy
+    }
+    ask.policy = how.policy ?? ask.policy
+    let referrer: ?String = how.referrer
+    if referrer != null {
+        ask.referrer = url::Url.parse(referrer, null)
+    }
+    if how.content_type != "" {
+        ask.headers->add("Content-Type", how.content_type)
+    }
+    ask.has_body = how.method == "POST"
+    let from: ?url::Url = ask.referrer
+    if from != null {
+        pending.referrer = ask.policy.referrer(from, address)
+    }
+    pending.load = id
+    if how.by_owner {
+        pending.by_owner = p.clock.time()
+    }
+    p.navigation.pending = own pending
+    if address.scheme() == "data" || address.scheme() == "blob" {
+        let request = FetchRequest{
+            id: id,
+            frame: p.frame,
+            ask: own ask,
+            body: how.body.clone(),
+            resource_type: "document",
+            navigation: true,
+            ..
+        }
+        p->answer_navigation_here(own request, how.held)
+        return id
+    }
+    p.navigation.pending.asked = p.clock.time()
+    p->send_navigation(
+        FetchRequest{
+            id: id,
+            frame: p.frame,
+            ask: own ask,
+            body: how.body.clone(),
+            resource_type: "document",
+            navigation: true,
+            by_history: how.entry != null && how.kind != NavigationKind.Reload,
+            ..
+        },
+    )
+    return id
+}
+
+fn (p: mut Page)->answer_navigation_here(request: own FetchRequest, held: ?LocalContent) {
+    let address: url::Url = request.ask.url.clone()
+    let local: ?LocalContent
+    if held != null {
+        local = held.clone()
+    } else {
+        local = p.local_content(address)
+    }
+    if address.scheme() == "blob" {
+        // It has the whole blob, whatever the method.
+        request.ask.method = "GET"
+        var found: BlobAnswer = blob_answer(local, request.ask)
+        if found.answer != null && !can_show(document_type(found.answer.headers)) {
+            // It is a file to keep: `judge_answer`.
+            found.failure = "net::ERR_ABORTED"
+        }
+        p->tell_answered(own request, own found)
+    }
+    if p.navigation.pending == null {
+        return
+    }
+    p.navigation.pending.load = 0
+    p.navigation.pending.asked = p.clock.time()
+    p.navigation.pending.ended = true
+    p.navigation.pending.ready = true
+    if local == null {
+        p.navigation.pending.failure = "net::ERR_FILE_NOT_FOUND"
+        return
+    }
+    var given = headers::Headers.new()
+    given->add("Content-Type", local.kind)
+    p.navigation.pending.answer = local_answer(address, own given)
+    p.navigation.pending.bytes = local.bytes.clone()
+    p->judge_answer()
+    p.navigation.fell_through = p.navigation.pending == null
+}
+
+// Forgets a navigation that has not come to its document.
+fn (p: mut Page)->drop_navigation() {
+    let pending: ?PendingNavigation = p.navigation.pending
+    if pending == null {
+        return
+    }
+    if pending.load != 0 && !pending.ended {
+        p.io->push(IoRequest.Cancel{ id: pending.load })
+    }
+    p.events->push(
+        PageEvent.NavigationFailed{
+            frame: p.frame,
+            navigation: pending.id,
+            url: pending.address.href().clone(),
+            text: "net::ERR_ABORTED",
+        },
+    )
+    p.trail->go_back_on(pending.stride)
+    p.navigation.pending = null
+}
+
+// Runs what a `javascript:` address says, in a task of its own, which `load` waits for. Going
+// elsewhere, `stop()` and another document before then take it back.
+fn (p: mut Page)->run_address(address: url::Url) {
+    p.navigation_scripts->push(address.href().clone())
+    p->post(STEP_RUN_ADDRESS, 0, 0, jsvm::UNDEFINED)
+}
+
+const STEP_RUN_ADDRESS: u32 = 12
+
+fn (p: mut Page)->run_next_address(vm: mut jsvm::Vm) {
+    if p.navigation_scripts.len() == 0 {
+        return
+    }
+    let address: String = p.navigation_scripts->remove_at(0)
+    p->advance_soon()
+    if !p.options.scripts {
+        return
+    }
+    let source: String = url::decode(address["javascript:".len()..])
+    let result: jsvm::Value!jsvm::Thrown = vm->evaluate(mut p, source, address)
+    if result.error != null {
+        p->report_thrown(mut vm, result.error)
+        return
+    }
+    if result.is_string() {
+        // The text becomes the document.
+        let text: String = vm.text(result).clone()
+        p->replace_content(mut vm, text)
+    }
+}
+
+// Asks the page and those in its frames, and the user if one of them wants, whether they may be
+// left.
+fn (p: mut Page)->may_leave(vm: mut jsvm::Vm) bool {
+    p.leaving = true
+    var may: bool = p->lets_leave(mut vm)
+    for frame in p.child_frames() {
+        let at: ?usize = p.child_of_frame(frame)
+        if may && at != null {
+            p->dive(mut vm, at)
+            may = p->may_leave(mut vm)
+            p->rise(mut vm)
+        }
+    }
+    p.leaving = false
+    return may
+}
+
+fn (p: mut Page)->lets_leave(vm: mut jsvm::Vm) bool {
+    let kind: u32 = p.dom.atoms->intern("beforeunload")
+    if p.listeners.count(kind) == 0 {
+        return true
+    }
+    let event: u32 = p->make_event(
+        CLASS_BEFORE_UNLOAD_EVENT,
+        kind,
+        EventFlags{ cancelable: true, .. },
+    )
+    p.dom_events->at(event).trusted = true
+    p.dom_events->at(event).of_document = true
+    p.dom_events->at(event).text = ""
+    p.unloading = true
+    let object: jsvm::Value = p->wrap_event(mut vm, event)
+    let went: bool = p->dispatch(mut vm, event, WINDOW_TARGET)
+    p.unloading = false
+    // The object keeps the state alive: a handler may have set `returnValue`.
+    let asked: bool = !went || p->text_of(mut vm, object, "returnValue") != ""
+    if !asked || !p.input.was_touched() {
+        return true
+    }
+    let ask: AskFn = p.ask
+    let answer: DialogAnswer = ask(p.ask_token, DialogKind.BeforeUnload, "", "")
+    return answer.accept
+}
+
+// ---- the answer --------------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->navigation_event(event: IoEvent) bool {
+    if (
+        p.navigation.pending == null
+        || p.navigation.pending.load == 0
+        || p.navigation.pending.load != event.id()
+    ) {
+        return false
+    }
+    match event {
+        IoEvent.Head => {
+            p.navigation.pending.answer = event.answer.clone()
+            p.navigation.pending.answered = p.clock.time()
+            p.navigation.pending.ready = true
+            if event.answer.status >= 400 && p.refuses {
+                p->tell_of_status(event.answer)
+                p->keep_refusal(event.answer)
+                p->drop_navigation()
+                p.navigation.refused = true
+                return true
+            }
+            if p->is_kept_from_frames(event.answer) {
+                p.io->push(IoRequest.Refuse{ id: event.id, failure: FRAME_REFUSED })
+                p->navigation_failed(FRAME_REFUSED)
+                return true
+            }
+            p->judge_answer()
+            p.navigation.fell_through = p.navigation.pending == null
+        }
+        IoEvent.Body => p.navigation.pending.bytes->append(event.bytes.clone())
+        IoEvent.Weighed => p.navigation.pending.weight = event.weight()
+        IoEvent.End => p.navigation.pending.ended = true
+        IoEvent.Failed => p->navigation_failed(event.text)
+        _ => {}
+    }
+    return true
+}
+
+fn (p: mut Page)->navigation_failed(why: String) {
+    if p.navigation.pending == null {
+        return
+    }
+    p.navigation.pending.ended = true
+    p.navigation.pending.ready = true
+    p.navigation.pending.failure = why.clone()
+    if p.refuses {
+        p.trail->go_back_on(p.navigation.pending.stride)
+        p.navigation.pending = null
+        p.navigation.refused = true
+    }
+}
+
+// For the entry that the page around a frame has of a document that isn't there.
+fn (p: mut Page)->keep_refusal(answer: fetch::Answer) {
+    let pending: ?PendingNavigation = p.navigation.pending
+    if pending == null {
+        return
+    }
+    let asked: ?f64 = pending.by_owner
+    if asked == null {
+        return
+    }
+    p.navigation.refusal = FrameLoad{
+        address: pending.address.clone(),
+        asked: asked,
+        answered: pending.answered,
+        answer: answer.clone(),
+        ..
+    }
+}
+
+// Whether the answer is a document. An empty one and a file to keep leave the page as it is.
+fn (p: mut Page)->judge_answer() {
+    let pending: ?PendingNavigation = p.navigation.pending
+    if pending == null {
+        return
+    }
+    let answer: ?fetch::Answer = pending.answer
+    if answer == null {
+        return
+    }
+    if answer.status == 204 || answer.status == 205 {
+        p->drop_navigation()
+        return
+    }
+    let kind: String = document_type(answer.headers)
+    let disposition: String = lower_ascii((answer.headers.get("Content-Disposition") ?? "").trim())
+    let is_file: bool = disposition != "" && !disposition.starts_with("inline")
+    if !is_file && can_show(kind) {
+        return
+    }
+    p.events->push(
+        PageEvent.Download{
+            frame: p.frame,
+            fetch: pending.load,
+            // Nothing yet, but for a `blob:` and `data:`.
+            bytes: pending.bytes.clone(),
+            url: answer.url.href().clone(),
+            suggested_name: "",
+        },
+    )
+    p.events->push(
+        PageEvent.NavigationFailed{
+            frame: p.frame,
+            navigation: pending.id,
+            url: pending.address.href().clone(),
+            text: "net::ERR_ABORTED",
+        },
+    )
+    p.trail->go_back_on(pending.stride)
+    p.navigation.pending = null
+}
+
+fn document_type(headers: headers::Headers) String {
+    let kind: ?mime::MimeType = mime::from_headers(headers)
+    if kind == null {
+        return "text/html"
+    }
+    return kind.essence.clone()
+}
+
+fn is_json(kind: String) bool {
+    return kind == "application/json" || kind == "text/json" || kind.ends_with("+json")
+}
+
+fn is_markup(kind: String) bool {
+    return kind == "text/xml" || kind == "application/xml" || kind.ends_with("+xml")
+}
+
+fn can_show(kind: String) bool {
+    if kind.starts_with("text/") {
+        return kind != "text/csv" && kind != "text/calendar"
+    }
+    return (
+        is_json(kind)
+        || is_markup(kind)
+        || kind.starts_with("image/")
+        || kind.starts_with("audio/")
+        || kind.starts_with("video/")
+        || mime::MimeType.of(kind).is_javascript()
+    )
+}
+
+// ---- the change --------------------------------------------------------------------------------------------------------------------
+
+// Tells the old document that it goes.
+fn (p: mut Page)->unload(vm: mut jsvm::Vm) {
+    p.leavings += 1
+    if p.leavings > 1 {
+        return
+    }
+    p.leaving = true
+    for frame in p.child_frames() {
+        let at: ?usize = p.child_of_frame(frame)
+        if at != null {
+            p->dive(mut vm, at)
+            p->unload(mut vm)
+            p->rise(mut vm)
+        }
+    }
+    let hide: u32 = p.dom.atoms->intern("pagehide")
+    p->fire_for_document(
+        mut vm,
+        CLASS_PAGE_TRANSITION_EVENT,
+        hide,
+        EventFlags{ bubbles: true, cancelable: true, .. },
+    )
+    // A listener took the frame away that was on its way out.
+    if p.leavings > 1 {
+        return
+    }
+    p.is_hidden = true
+    p->fire_named(
+        mut vm,
+        Target.node(p.document),
+        "visibilitychange",
+        EventFlags{ bubbles: true, .. },
+    )
+    let unload: u32 = p.dom.atoms->intern("unload")
+    p->fire_for_document(mut vm, CLASS_EVENT, unload, EVENT_PLAIN)
+}
+
+// Puts the document that was waited for in the place of the one there is, in a new realm.
+fn (t: mut Tab)->commit_navigation(template: Tab) {
+    let taken: ?PendingNavigation = mem::replace(mut t.page.navigation.pending, null)
+    if taken == null {
+        return
+    }
+    let pending: PendingNavigation = taken
+    if t.page.keeps_window(pending) {
+        t.page->stop_loading()
+        t.page->detach_children()
+        t.page->renew_document(mut t.vm)
+        t.page->arrive(mut t.vm, pending, true)
+        return
+    }
+    t.page->stop_loading()
+    t.page->leave_data()
+    if pending.failure != "" {
+        t.page.events->push(
+            PageEvent.NavigationFailed{
+                frame: t.page.frame,
+                navigation: pending.id,
+                url: pending.address.href().clone(),
+                text: pending.failure.clone(),
+            },
+        )
+    }
+    t.page->detach_children()
+    var next: Tab = template.clone()
+    next.page->inherit(mut t.page)
+    next.page->keep_mouse(t.page, pending.address)
+    next->take_place()
+    mem::swap(mut t, mut next)
+    t.page->arrive(mut t.vm, pending, false)
+}
+
+fn (p: mut Page)->detach_children() {
+    for child in p.children {
+        child.tab.page.list_detached(mut p.events)
+    }
+    p.children->clear()
+}
+
+fn (p: Page).list_detached(out: mut List<PageEvent>) {
+    for child in p.children {
+        child.tab.page.list_detached(mut out)
+    }
+    out->push(PageEvent.FrameDetached{ frame: p.frame })
+}
+
+// Takes over from the page before it what belongs to the frame.
+fn (p: mut Page)->inherit(old: mut Page) {
+    p.above = mem::replace(mut old.above, List<Above>.new())
+    p.remote.watched = old.remote.watched
+    var losses = List<RemoteNews>.new()
+    old.list_held(mut losses)
+    for it in losses {
+        old.shared.remote_news->push(it)
+    }
+    p.frame = old.frame
+    p.options = old.options.clone()
+    if old.phone != null {
+        p->begin_phone(old.window_size())
+    }
+    p.name = old.name.clone()
+    p.io = mem::replace(mut old.io, List<IoRequest>.new())
+    p.events = mem::replace(mut old.events, List<PageEvent>.new())
+    p.missing = mem::replace(mut old.missing, Map<String, u32>.new())
+    p.history = mem::replace(mut old.history, SessionHistory.new())
+    p.trail = mem::replace(mut old.trail, Trail{ .. })
+    mem::swap(mut p.shared, mut old.shared)
+    p->inherit_answers(old)
+    p.ask = old.ask
+    p.ask_token = old.ask_token
+    p.fetch_now = old.fetch_now
+    p.open_now = old.open_now
+    p.was_visited = old.was_visited
+    p.intercept_files = old.intercept_files
+    p.clock = old.clock
+    p.clock.origin = p.clock.time()
+    if old.loading.times.started > 0.0 {
+        // Not the blank document that a frame begins with.
+        p.data.timeline.way.unloaded = p.clock.origin
+        p.data.timeline.way.from = old.origin.clone()
+    }
+    // Not the same numbers again on every page.
+    p.dice = old.dice
+    p.snapshots.on = old.snapshots.on
+    p.has_parent = old.has_parent
+    p.refuses = old.refuses
+    p.input.focus.is_here = old.has_tab_focus()
+    p.parent_frame = old.parent_frame
+    p.opener_frame = old.opener_frame
+    p.creator_base = old.base.clone()
+    p.creator_origin = old.origin.clone()
+    p.embedder_base = old.embedder_base.clone()
+    p.embedder_origin = old.embedder_origin.clone()
+    p.ancestor_origins = old.ancestor_origins.clone()
+    p.embedder_controller = old.embedder_controller
+    p.sandbox = old.sandbox
+    p.referrer_policy = old.referrer_policy
+}
+
+// The first moments of a document: its address, its scripts from outside, its text.
+fn (p: mut Page)->arrive(vm: mut jsvm::Vm, pending: PendingNavigation, is_renewed: bool) {
+    var address: url::Url = pending.address.clone()
+    var kind = "text/html"
+    var charset: ?charset::Encoding = null
+    let answer: ?fetch::Answer = pending.answer
+    let is_failed: bool = pending.failure != ""
+    if is_failed {
+        address = url::Url.parse("chrome-error://chromewebdata/", null) ?? address.clone()
+        charset = charset::UTF_8
+    } else if answer != null {
+        // A redirect keeps the fragment that was asked for.
+        let asked: ?String = pending.address.fragment()
+        address = answer.url.clone()
+        if address.fragment() == null && asked != null {
+            address->set_hash(asked)
+        }
+        let declared: ?mime::MimeType = mime::from_headers(answer.headers)
+        if declared != null {
+            kind = declared.essence.clone()
+            let named: ?String = declared.parameter("charset")
+            if named != null {
+                charset = charset::find(named)
+            }
+        }
+        let policy: ?chromium::Policy = chromium::Policy.from_header(
+            answer.headers.get("Referrer-Policy"),
+        )
+        // Blank documents and `srcdoc` keep the policy of who made them.
+        p.referrer_policy = policy ?? chromium::Policy.StrictOriginWhenCrossOrigin
+        p.data.denied = sandbox_by_policy(answer)
+        p.data.is_with_site = answer.headers.get("Origin-Agent-Cluster") == "?0"
+        if (p.data.denied & SANDBOX_SCRIPTS) != 0 && p.options.scripts {
+            p.options.scripts = false
+            p.data.is_silenced = true
+        }
+    } else {
+        charset = charset::UTF_8
+    }
+    p.address = address.clone()
+    if !p.has_parent {
+        let maker: ?Sender = pending.maker
+        if maker != null {
+            p.creator_origin = maker.origin.clone()
+            p.creator_base = maker.base.clone()
+        } else {
+            p.creator_origin = url::Origin.Opaque{ id: u64(p.shared.next_id) }
+        }
+    }
+    p.origin = p.origin_for(address, is_failed)
+    p->inherit_domain()
+    p.url = address.href().clone()
+    p.is_srcdoc = pending.text != null
+    p->base_changed()
+    // A document in a sandbox is worth what its base is.
+    if !is_renewed {
+        p->leave_out_secure(mut vm)
+        p->add_optional_members(mut vm)
+    }
+    p->enter_client(pending.client)
+    p->note_window()
+    let state: mut DocumentState = mut p.documents->at(p.document)
+    state.url = p.url.clone()
+    state.content_type = kind.clone()
+    state.referrer = pending.referrer.clone()
+    if answer != null && answer.is_redirected {
+        // The way here may have cut it.
+        state.referrer = answer.referrer.clone()
+    }
+    if answer != null {
+        state.last_modified = net_time(answer.headers.get("Last-Modified"))
+    }
+    p->count_from(pending)
+    p.loading.weight = pending.weight
+    p.loading.answer = answer.clone()
+    if pending.load != 0 {
+        p.loading.by_owner = pending.by_owner
+        p.loading.wanted = pending.address.clone()
+    }
+    p->enter_history(address, pending.kind, pending.item)
+    p.events->push(
+        PageEvent.Committed{
+            frame: p.frame,
+            navigation: pending.id,
+            fetch: pending.load,
+            same_document: false,
+            url: p.url.clone(),
+        },
+    )
+    if answer != null && answer.status >= 400 {
+        p->tell_of_status(answer)
+    }
+    if answer != null {
+        let refresh: ?String = answer.headers.get("Refresh")
+        if refresh != null {
+            p->refresh_said(refresh.clone())
+        }
+    }
+    p->restore_state(mut vm)
+    p.documents->at(p.document).ready = "loading"
+    if !is_renewed {
+        // They belong to the window.
+        p->run_outside_scripts(mut vm)
+    }
+    let text: ?String = pending.text
+    if text != null {
+        p->begin_document(charset::UTF_8, 0)
+        let head: usize = doctype_end(text)
+        if head == 0 {
+            p->begin_standard()
+        } else {
+            p->begin_with_doctype(text[..<head])
+        }
+        p->feed_text(text[head..], true)
+        p->run_parser(mut vm)
+        return
+    }
+    if is_failed || answer == null {
+        p->begin_document(charset::UTF_8, 0)
+        p->feed_text("", true)
+        p->run_parser(mut vm)
+        return
+    }
+    p->begin_answer(mut vm, kind, charset, pending)
+}
+
+// Scripts of the outside come before all of the document's.
+fn (p: mut Page)->run_outside_scripts(vm: mut jsvm::Vm) {
+    for name in p.options.exposed.clone() {
+        p.expose_function(mut vm, name)
+    }
+    // Out of the page while they run, as they change it and compiled ones are large.
+    let scripts: List<InitScript> = mem::replace(mut p.options.init_scripts, List<InitScript>.new())
+    for script in scripts {
+        let result: jsvm::Value!jsvm::Thrown = p->run_outside_script(mut vm, script)
+        if result.error != null {
+            p->report_thrown(mut vm, result.error)
+        }
+        p->checkpoint(mut vm)
+    }
+    p.options.init_scripts = own scripts
+}
+
+fn (p: mut Page)->run_outside_script(
+    vm: mut jsvm::Vm,
+    script: InitScript,
+) jsvm::Value!jsvm::Thrown {
+    if script.code != null {
+        return try vm->run_script(mut p, script.code)
+    }
+    return try vm->evaluate(mut p, script.source, script.url)
+}
+
+// Who the document belongs to: `about:` and `srcdoc` ones to whoever made them.
+fn (p: Page).origin_for(address: url::Url, is_failed: bool) url::Origin {
+    if is_failed || ((p.sandbox | p.data.denied) & SANDBOX_ORIGIN) != 0 {
+        return url::Origin.Opaque{ id: u64(p.shared.next_id) }
+    }
+    if address.scheme() == "about" {
+        let maker: ?url::Origin = p.embedder_origin
+        if maker != null {
+            return maker.clone()
+        }
+        return p.creator_origin.clone()
+    }
+    let known: url::Origin = address.origin()
+    if known.is_opaque() {
+        return url::Origin.Opaque{ id: u64(p.shared.next_id) }
+    }
+    return known
+}
+
+// ---- links --------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: Page).is_link(node: u32) bool {
+    return p.dom.has_attribute(node, names::HREF)
+}
+
+// What a click on a link does, unless a script canceled it.
+fn (p: mut Page)->follow_link(vm: mut jsvm::Vm, node: u32, event: u32) {
+    let address: ?url::Url = p.link_address(node)
+    if address == null {
+        return
+    }
+    p->send_pings(node, address)
+    let download: ?String = p.dom.attribute(node, names::DOWNLOAD)
+    if download != null {
+        p->download_link(address, download.clone())
+        return
+    }
+    var target: String = p.base_target()
+    let own_target: ?String = p.dom.attribute(node, names::TARGET)
+    if own_target != null {
+        target = own_target.clone()
+    }
+    if (
+        p.has_modifier(event, MODIFIER_CONTROL)
+        || p.has_modifier(event, MODIFIER_META)
+        || (p.dom_events.at(event).mouse.button == 1)
+    ) {
+        target = "_blank"
+    }
+    let rel: String = lower_ascii(p.dom.attribute(node, names::REL) ?? "")
+    var how = NavigationAsk{ policy: p.policy_at(node), .. }
+    if rel.contains("noreferrer") {
+        how.referrer = ""
+    }
+    p->go_in_target(mut vm, address, target, own how, rel)
+}
+
+// What the element around this frame has as its `srcdoc` now.
+fn (p: Page).text_of_owner() String {
+    if p.above.len() == 0 {
+        return ""
+    }
+    let around: Above = p.above[p.above.len() - 1]
+    return (around.tab.page.dom.attribute(around.owner, names::SRCDOC) ?? "").clone()
+}
+
+// Where the doctype ends that a text begins with, after spaces and comments; 0 without one.
+fn doctype_end(text: String) usize {
+    let rest: String = text.trim_start()
+    let before: usize = text.len() - rest.len()
+    if rest.starts_with("<!--") {
+        let end: ?usize = rest.index_of("-->")
+        if end == null {
+            return 0
+        }
+        let more: usize = doctype_end(rest[(end + 3)..])
+        if more == 0 {
+            return 0
+        }
+        return before + end + 3 + more
+    }
+    if rest.len() < 9 || lower_ascii(rest[..<9]) != "<!doctype" {
+        return 0
+    }
+    // Nothing hides the sign that ends it, quotes neither.
+    let end: ?usize = rest.index_of(">")
+    if end == null {
+        return text.len()
+    }
+    return before + end + 1
+}
+
+// The text of an attribute needs no doctype to be read as the standards want: the parser sees one
+// that is gone again.
+fn (p: mut Page)->begin_standard() {
+    if p.loading.parser == null {
+        return
+    }
+    p.loading.parser->write("<!doctype html>")
+    p.loading.parser->run(mut p.dom)
+    let doctype: u32 = p.dom.node(p.document).first_child
+    if doctype != 0 {
+        p.dom->remove(doctype)
+    }
+}
+
+// An old doctype, or one that is none, changes nothing in the text of an attribute.
+fn (p: mut Page)->begin_with_doctype(head: String) {
+    if p.loading.parser == null {
+        return
+    }
+    p.loading.parser->write(head)
+    if !head.ends_with(">") {
+        // The text ends in it.
+        p.loading.parser->write(">")
+    }
+    p.loading.parser->run(mut p.dom)
+    p.dom.documents->at(p.document).quirks = dom::Quirks.No
+}
+
+// What a document without a request has as its `referrer`.
+fn (p: Page).referrer_of_blank(how: NavigationAsk, address: url::Url) String {
+    let policy: chromium::Policy
+    var from: ?url::Url = p.address.clone()
+    let sender: ?Sender = how.sender
+    if sender != null {
+        from = sender.address.clone()
+        policy = sender.policy
+    } else {
+        policy = p.referrer_policy
+    }
+    let said: ?String = how.referrer
+    if said != null {
+        from = url::Url.parse(said, null)
+    }
+    if from == null {
+        return ""
+    }
+    return (how.policy ?? policy).referrer(from, address)
+}
+
+// Whether a target means the page itself.
+fn (p: Page).is_own_name(target: String) bool {
+    let name: String = lower_ascii(target)
+    return (
+        name == ""
+        || name == "_self"
+        || target == p.name
+        || (!p.has_parent && (name == "_parent" || name == "_top"))
+    )
+}
+
+// Goes to an address in the frame that `target` names, or in a new tab.
+pub fn (p: mut Page)->go_in_target(
+    vm: mut jsvm::Vm,
+    address: url::Url,
+    target: String,
+    how: own NavigationAsk,
+    features: String,
+) {
+    if p.is_own_name(target) {
+        p->go_to(mut vm, address, own how)
+        return
+    }
+    let name: String = lower_ascii(target)
+    if name == "_parent" || name == "_top" {
+        p->go_above(address, name == "_top", own how)
+        return
+    }
+    for i in 0..<p.children.len() {
+        if p.children[i].tab.page.name == target {
+            p->child_goes_to(mut vm, i, address, own how)
+            return
+        }
+    }
+    let there: u32 = p.named_tab(target)
+    if there != 0 {
+        p->order_window(
+            there,
+            WindowOrder.Go{ address: address.clone(), how: p.sent_from_here(address, own how) },
+        )
+        return
+    }
+    // A new tab without a name of its own knows its opener only if the link says so.
+    let is_known: bool = (
+        !features.contains("noopener")
+        && !features.contains("noreferrer")
+        && (name != "_blank" || features.contains("opener"))
+    )
+    p->open_tab(address, target, features, own how, is_known)
+}
+
+// Leaves for where a form goes. As in Chromium in a task: of several forms that are sent at once
+// the last one counts. The user sends a form that a script has just sent: that one stays.
+fn (p: mut Page)->unsend_form(form: u32) {
+    p.navigation.sending->keep_where(fn(it: FormSending) bool {
+        return it.form != form
+    })
+}
+
+// Two forms sent to one frame before it leaves: the last one wins.
+fn (p: mut Page)->send_form(vm: mut jsvm::Vm, sending: own FormSending) {
+    let target: String = sending.target.clone()
+    // The page is on its way out from here on, though it asks for the next one in a task of its
+    // own.
+    if p.is_own_name(target) {
+        sending.replaces = !p.loading.is_over() && !p.input.was_touched()
+        p->cut_short(mut vm)
+    }
+    p->post(STEP_SEND_FORM, 0, 0, jsvm::UNDEFINED)
+    p.navigation.sending->keep_where(fn(it: FormSending) bool {
+        return it.target != target || target == "_blank"
+    })
+    p.navigation.sending->push(own sending)
+}
+
+const STEP_SEND_FORM: u32 = 16
+
+fn (p: mut Page)->forms_sent(vm: mut jsvm::Vm) {
+    let all: List<FormSending> = mem::replace(mut p.navigation.sending, List<FormSending>.new())
+    for sending in all {
+        p->form_sent(mut vm, sending)
+    }
+}
+
+fn (p: mut Page)->form_sent(vm: mut jsvm::Vm, sending: FormSending) {
+    let address: ?url::Url = url::Url.parse(sending.url, null)
+    if address == null {
+        return
+    }
+    var how = NavigationAsk{ referrer: p.url.clone(), .. }
+    if sending.post {
+        how.method = "POST"
+        how.body = sending.body.clone()
+        how.content_type = sending.content_type.clone()
+    }
+    if sending.replaces {
+        how.kind = NavigationKind.Replace
+    }
+    p->go_in_target(mut vm, address, sending.target.clone(), own how, "")
+}
+
+fn (p: mut Page)->download_link(address: url::Url, name: String) {
+    let local: ?LocalContent = p.local_content(address)
+    if local != null {
+        p.events->push(
+            PageEvent.Download{
+                frame: p.frame,
+                fetch: 0,
+                bytes: local.bytes.clone(),
+                url: address.href().clone(),
+                suggested_name: name.clone(),
+            },
+        )
+        return
+    }
+    let ask: chromium::Ask = p.ask_for(address, chromium::Destination.Empty, chromium::Mode.NoCors)
+    let id: u32 = p.shared->take_id()
+    p->ask_outside(
+        FetchRequest{ id: id, frame: p.frame, ask: own ask, resource_type: "document", .. },
+    )
+    p.events->push(
+        PageEvent.Download{
+            frame: p.frame,
+            fetch: id,
+            bytes: List<u8>.new(),
+            url: address.href().clone(),
+            suggested_name: name.clone(),
+        },
+    )
+}

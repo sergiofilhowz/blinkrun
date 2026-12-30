@@ -1,0 +1,15 @@
+blank	about:blank about:blank HOME UTF-8 BackCompat complete HOME 1 true | open HOME HOME HOME UTF-8 CSS1Compat loading HOME 0 true | write HOME HOME HOME UTF-8 BackCompat loading HOME 1 true | close HOME HOME HOME UTF-8 BackCompat complete HOME 1 true | later HOME HOME HOME UTF-8 BackCompat complete HOME 1 true loads 1
+srcdoc	about:srcdoc about:srcdoc HOME UTF-8 CSS1Compat complete HOME 1 true | open HOME HOME HOME UTF-8 CSS1Compat loading HOME 0 true | write HOME HOME HOME UTF-8 CSS1Compat loading HOME 1 true | close HOME HOME HOME UTF-8 CSS1Compat complete HOME 1 true | later HOME HOME HOME UTF-8 CSS1Compat complete HOME 1 true loads 0
+blob	BLOB BLOB BLOB Shift_JIS CSS1Compat complete HOME 2 true | open HOME HOME HOME Shift_JIS CSS1Compat loading HOME 0 true | write HOME HOME HOME Shift_JIS BackCompat loading HOME 1 true | close HOME HOME HOME Shift_JIS BackCompat complete HOME 1 true | later HOME HOME HOME Shift_JIS BackCompat complete HOME 1 true loads 0
+own	HOME HOME HOME UTF-8 BackCompat complete HOME 1 true
+own_then	HOME HOME HOME UTF-8 CSS1Compat loading HOME 0 true
+own_timer	HOME HOME HOME UTF-8 BackCompat complete HOME 1 true
+write_only	HOME HOME HOME UTF-8 BackCompat loading HOME 1 true
+hash	HOME HOME HOME UTF-8 CSS1Compat loading HOME 0 true
+listeners	loose
+locked	made open InvalidStateError: Failed to execute 'open' on 'Document': Custom Element constructor should not use open(). | made write InvalidStateError: Failed to execute 'write' on 'Document': Custom Element constructor should not use write(). | made writeln InvalidStateError: Failed to execute 'writeln' on 'Document': Custom Element constructor should not use write(). | made close InvalidStateError: Failed to execute 'close' on 'Document': Custom Element constructor should not use close(). | attribute open InvalidStateError: Failed to execute 'open' on 'Document': Custom Element constructor should not use open(). | attribute write InvalidStateError: Failed to execute 'write' on 'Document': Custom Element constructor should not use write(). | attribute writeln InvalidStateError: Failed to execute 'writeln' on 'Document': Custom Element constructor should not use write(). | attribute close InvalidStateError: Failed to execute 'close' on 'Document': Custom Element constructor should not use close(). 0
+made	made open ok | made write ok | made writeln ok | made close ok
+windowless	true | InvalidAccessError: Failed to execute 'open' on 'Document': The document has no window associated. | true | InvalidStateError: Failed to execute 'open' on 'Document': Only HTML documents support open(). | InvalidAccessError: Failed to execute 'open' on 'Document': The document has no window associated. | InvalidStateError: Failed to execute 'open' on 'Document': Only HTML documents support open().
+once	1 1
+told	pagehide 1,0
+rejected	there 1 true,there 2 true

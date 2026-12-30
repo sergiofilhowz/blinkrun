@@ -1,0 +1,20 @@
+<!doctype html><!-- shot {"width": 640, "height": 420} -->
+<style>
+body { margin: 0; font: 13px Arial }
+table { float: left; margin: 8px; border: 12px solid green; border-spacing: 2px; background: #eee }
+.h { overflow: hidden }
+.x { overflow: clip visible; overflow-clip-margin: 5px }
+.c { border-collapse: collapse }
+caption { background: lightblue; height: 24px }
+td { padding: 0; width: 60px; height: 50px }
+.in { width: 60px; height: 50px }
+.in div { width: 300px; height: 300px; background: rgb(255 0 0 / .3) }
+</style>
+<table class="h"><caption>top</caption><tr><td><div class="in"><div></div></div></table>
+<table class="h"><caption style="caption-side: bottom">bottom</caption><tr><td><div class="in"><div></div></div></table>
+<table class="h"><tr><td><div class="in"><div></div></div></table>
+<table class="h c"><tr><td><div class="in"><div></div></div></table>
+<br style="clear: both">
+<table class="h c"><caption>both</caption><tr><td><div class="in"><div></div></div></table>
+<table class="h" style="border-radius: 20px"><caption>round</caption><tr><td><div class="in"><div></div></div></table>
+<table class="x"><tr><td><div class="in"><div></div></div></table>

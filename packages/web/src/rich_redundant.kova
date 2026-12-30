@@ -1,0 +1,178 @@
+import dom::names
+import jsvm
+
+// Styles that say nothing: what was copied carries the look it had, and in its new place much of
+// that is so anyway. Blink's `RemoveRedundantStylesAndKeepStyleSpanInline`, done by trying: what
+// looks the same without a declaration doesn't need it.
+
+// What may go: the inherited properties that editing carries, and the lines of text.
+fn is_carried(property: String) bool {
+    match property {
+        "color", "font-family", "font-size", "font-style", "font-weight" => return true
+        "font-variant-ligatures", "font-variant-caps", "letter-spacing" => return true
+        "orphans", "widows", "text-align", "text-indent", "text-transform" => return true
+        "word-spacing", "-webkit-text-stroke-width", "background-color" => return true
+        "white-space-collapse", "text-wrap-mode", "text-decoration-line" => return true
+        "text-decoration-thickness", "text-decoration-style" => return true
+        "text-decoration-color" => return true
+        _ => return false
+    }
+}
+
+// The elements in a fragment that have a `style`, in the order of the tree.
+fn (p: Page).styled_within(fragment: u32) List<u32> {
+    var out = List<u32>.new()
+    var node: u32 = p.dom.next_in_tree(fragment, fragment)
+    for node != 0 {
+        if p.dom.is_element(node) && p.dom.node(node).attribute(names::STYLE) != null {
+            out->push(node)
+        }
+        node = p.dom.next_in_tree(node, fragment)
+    }
+    return out
+}
+
+struct TriedStyle {
+    node: u32,
+    // Its attribute, which stays as it was when all of it is needed.
+    text: String,
+    // The block with all that it said.
+    whole: u32,
+    // How the element looked with it.
+    look: List<StyleValue>,
+}
+
+// Words that came along from another paragraph say of their look only what they need there.
+// Chromium makes them again from markup, so their `style` attributes are written anew too, and an
+// old element whose `style` says otherwise becomes a `span`.
+fn (p: mut Page)->tidy_moved(vm: mut jsvm::Vm, nodes: []u32) {
+    var styled = List<u32>.new()
+    for top in nodes {
+        if p.dom.is_element(top) && p.dom.node(top).attribute(names::STYLE) != null {
+            styled->push(top)
+        }
+        for node in p.styled_within(top) {
+            styled->push(node)
+        }
+    }
+    if styled.len() == 0 {
+        return
+    }
+    for i in 0..<styled.len() {
+        let block: u32 = p.styled.engine->inline_block(p.dom, styled[i])
+        if p.styled.engine.block_len(block) == 0 {
+            p.dom->remove_attribute(styled[i], names::STYLE)
+            continue
+        }
+        p.styled.engine->set_inline(mut p.dom, styled[i], block)
+        let meant: ?StyleValue = p.style_of_element(styled[i])
+        if meant != null {
+            let said: String = p.styled.engine.block_value(block, meant.name)
+            if said != "" && said != meant.value {
+                styled[i] = p->turn_to_span(styled[i])
+            }
+        }
+    }
+    p->drop_needless_styles(mut vm, styled, true)
+}
+
+// `keeps_pixels`: a font size in pixels stays, though it changes nothing.
+fn (p: mut Page)->drop_needless_styles(vm: mut jsvm::Vm, nodes: []u32, keeps_pixels: bool) {
+    p->settle_edit(mut vm)
+    // From the outside in: what an element inherits must be settled before it is tried. Those with
+    // as many around them go together.
+    var left = List<u32>.new()
+    for node in nodes {
+        if p.is_in_page(node) {
+            left->push(node)
+        }
+    }
+    for left.len() > 0 {
+        var now = List<u32>.new()
+        var later = List<u32>.new()
+        for node in left {
+            var is_inner = false
+            for other in now {
+                if p.dom.contains(other, node) {
+                    is_inner = true
+                    break
+                }
+            }
+            if is_inner {
+                later->push(node)
+            } else {
+                now->push(node)
+            }
+        }
+        p->try_without(mut vm, now, keeps_pixels)
+        left = own later
+    }
+}
+
+fn (p: mut Page)->try_without(vm: mut jsvm::Vm, nodes: []u32, keeps_pixels: bool) {
+    var tried = List<TriedStyle>.new()
+    for node in nodes {
+        let whole: u32 = p.styled.engine->inline_block(p.dom, node)
+        let text: String = (p.dom.node(node).attribute(names::STYLE) ?? "").clone()
+        var look = List<StyleValue>.new()
+        var rest: u32 = whole
+        for i in 0..<p.styled.engine.block_len(whole) {
+            let name: String = p.styled.engine.block_item(whole, i)
+            let is_kept: bool = (
+                keeps_pixels
+                && name == "font-size"
+                && p.styled.engine.block_value(whole, name).ends_with("px")
+            )
+            if is_carried(name) && !is_kept {
+                look->push(StyleValue{ name: name.clone(), value: p->computed_of(node, name) })
+                rest = p.styled.engine->block_remove(rest, name)
+            }
+        }
+        if p.dom.is_html(node, TAG_SPAN) {
+            // Only so that no rule for spans shows where it was copied from.
+            if p.styled.engine.block_value(whole, "display") == "inline" {
+                rest = p.styled.engine->block_remove(rest, "display")
+            }
+            if p.styled.engine.block_value(whole, "float") == "none" {
+                rest = p.styled.engine->block_remove(rest, "float")
+            }
+        }
+        if rest == whole {
+            continue
+        }
+        p.styled.engine->set_inline(mut p.dom, node, rest)
+        tried->push(TriedStyle{ node: node, text: own text, whole: whole, look: own look })
+    }
+    if tried.len() == 0 {
+        return
+    }
+    p->settle_edit(mut vm)
+    var changed = List<u32>.new()
+    for one in tried {
+        var kept: u32 = p.styled.engine->inline_block(p.dom, one.node)
+        let without: u32 = kept
+        for it in one.look {
+            if p->computed_of(one.node, it.name) == it.value {
+                continue
+            }
+            let value: String = p.styled.engine.block_value(one.whole, it.name)
+            let is_strong: bool = p.styled.engine.block_priority(one.whole, it.name) != ""
+            kept = p.styled.engine->block_set(kept, it.name, value, is_strong) ?? kept
+        }
+        if p.styled.engine.block_len(kept) == p.styled.engine.block_len(one.whole) {
+            p.dom->set_attribute(one.node, names::STYLE, one.text.clone())
+        } else if kept != without {
+            p.styled.engine->set_inline(mut p.dom, one.node, kept)
+        }
+        if p.styled.engine.block_len(kept) == 0 {
+            p.dom->remove_attribute(one.node, names::STYLE)
+            if p.dom.is_html(one.node, TAG_SPAN) && p.dom.node(one.node).attributes.len() == 0 {
+                changed->push(one.node)
+            }
+        }
+    }
+    for node in changed {
+        p->unwrap(node)
+    }
+    p->settle_edit(mut vm)
+}

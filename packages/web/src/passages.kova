@@ -1,0 +1,731 @@
+import css
+import dom
+import std
+import std::math
+import text::utf16
+
+// A passage is what stands between two breaks: the text and the things in it as one line of a
+// paragraph would show them, white space collapsed. `<br>`, the edge of a block and a line feed
+// that counts each end one. Carets move, words are found and deletions join along passages. The
+// text of a field is made of passages too, one for each line.
+
+pub struct Passage {
+    // Where it begins and ends in the tree, the break left out.
+    pub start: Position,
+    pub end: Position,
+    // What ended it.
+    pub break_by: PassageBreak,
+    // The `br`, 0 when it ended otherwise.
+    pub break_node: u32,
+    pub units: List<u16>,
+    pieces: List<Piece>,
+}
+
+pub enum PassageBreak implements std::Equality {
+    // The edge of a block, or of what the walk stays in.
+    Block,
+    LineBreak,
+    // A line feed that the style keeps.
+    LineFeed,
+    // It is a thing that stands as a block.
+    Thing,
+}
+
+// A stretch of a passage's text: that of a text node from `from`, or one thing.
+struct Piece {
+    // Where it stands in `units`, and how long it is.
+    at: u32,
+    length: u32,
+    node: u32,
+    from: u32,
+    is_thing: bool,
+}
+
+pub struct PlaceRange {
+    pub start: Position,
+    pub end: Position,
+}
+
+pub fn (r: PlaceRange).is_empty() bool {
+    return r.start == r.end
+}
+
+// Stands for a picture, a button and the like in `units`.
+const THING: u16 = 0xFFFC
+
+// ---- the walk -------------------------------------------------------------------------------------------------------
+
+// Where a walk is: at a node's beginning or its end.
+struct Walk {
+    node: u32,
+    leaves: bool,
+}
+
+// The next edge after `at`, within `root`; null past its end.
+fn (p: Page).next_edge(at: Walk, root: u32) ?Walk {
+    if !at.leaves {
+        let first: u32 = p.dom.node(at.node).first_child
+        if first != 0 && !p.is_closed_to_carets(at.node, root) {
+            return Walk{ node: first, leaves: false }
+        }
+        return Walk{ node: at.node, leaves: true }
+    }
+    if at.node == root {
+        return null
+    }
+    let next: u32 = p.dom.node(at.node).next
+    if next != 0 {
+        return Walk{ node: next, leaves: false }
+    }
+    let parent: u32 = p.dom.node(at.node).parent
+    if parent == 0 {
+        return null
+    }
+    return Walk{ node: parent, leaves: true }
+}
+
+fn (p: Page).previous_edge(at: Walk, root: u32) ?Walk {
+    if at.leaves {
+        let last: u32 = p.dom.node(at.node).last_child
+        if last != 0 && !p.is_closed_to_carets(at.node, root) {
+            return Walk{ node: last, leaves: true }
+        }
+        return Walk{ node: at.node, leaves: false }
+    }
+    if at.node == root {
+        return null
+    }
+    let previous: u32 = p.dom.node(at.node).previous
+    if previous != 0 {
+        return Walk{ node: previous, leaves: true }
+    }
+    let parent: u32 = p.dom.node(at.node).parent
+    if parent == 0 {
+        return null
+    }
+    return Walk{ node: parent, leaves: false }
+}
+
+// A thing that a caret goes past: a picture, a control, or what may not be edited among what may.
+fn (p: Page).is_closed_to_carets(node: u32, root: u32) bool {
+    if !p.dom.is_element(node) || node == root {
+        return false
+    }
+    if p.is_thing(node) {
+        return true
+    }
+    return root != 0 && p.is_editable(root) && !p.is_editable(node)
+}
+
+// An element whose insides belong to nobody's text.
+pub fn (p: Page).is_thing(node: u32) bool {
+    let it: dom::Node = p.dom.node(node)
+    if it.namespace != dom::Namespace.Html {
+        return it.kind == dom::NodeKind.Element
+    }
+    match it.name {
+        TAG_IMG,
+        TAG_HR,
+        TAG_INPUT,
+        TAG_TEXTAREA,
+        TAG_SELECT,
+        TAG_IFRAME,
+        TAG_VIDEO,
+        TAG_AUDIO,
+        TAG_CANVAS,
+        TAG_EMBED,
+        TAG_METER,
+        TAG_PROGRESS => return true
+        TAG_OBJECT => return !p.shows_fallback(node)
+        _ => return false
+    }
+}
+
+fn (p: Page).display_of(node: u32) css::Display {
+    let style: ?css::Style = p.style_or_none(node)
+    if style == null {
+        return css::Display.None
+    }
+    return style.display
+}
+
+// Whether an element makes a new line before and after itself.
+pub fn (p: Page).is_block(node: u32) bool {
+    if !p.dom.is_element(node) {
+        return node == p.document || p.dom.node(node).kind == dom::NodeKind.ShadowRoot
+    }
+    match p.display_of(node) {
+        css::Display.None,
+        css::Display.Contents,
+        css::Display.Inline,
+        css::Display.InlineBlock,
+        css::Display.InlineFlex,
+        css::Display.InlineGrid,
+        css::Display.InlineTable,
+        css::Display.WebkitInlineBox,
+        css::Display.Ruby,
+        css::Display.RubyText => return false
+        _ => return true
+    }
+}
+
+// A picture, a line across and the like that stand as blocks: such a one is a passage of its own.
+fn (p: Page).is_block_thing(node: u32, root: u32) bool {
+    return node != root && p.dom.is_element(node) && p.is_thing(node) && p.is_block(node)
+}
+
+struct Spaces {
+    // Line feeds are kept.
+    feeds: bool,
+    // All of them are.
+    all: bool,
+}
+
+fn (p: Page).spaces_of(text: u32) Spaces {
+    return p.spaces_in(p.dom.node(text).parent)
+}
+
+fn (p: Page).keeps_feeds(element: u32) bool {
+    return p.spaces_in(element).feeds
+}
+
+fn (p: Page).spaces_in(holder: u32) Spaces {
+    if holder == 0 || !p.dom.is_element(holder) {
+        return Spaces{ feeds: false, all: false }
+    }
+    let style: ?css::Style = p.style_or_none(holder)
+    if style == null {
+        return Spaces{ feeds: false, all: false }
+    }
+    match style.white_space_collapse {
+        css::WhiteSpaceCollapse.Collapse => return Spaces{ feeds: false, all: false }
+        css::WhiteSpaceCollapse.PreserveBreaks => return Spaces{ feeds: true, all: false }
+        _ => return Spaces{ feeds: true, all: true }
+    }
+}
+
+fn is_blank(unit: u16) bool {
+    return unit == 0x20 || unit == 0x09 || unit == 0x0A || unit == 0x0D || unit == 0x0C
+}
+
+// ---- finding passages ------------------------------------------------------------------------------------------------------
+
+// The edge that a place stands before.
+fn (p: Page).edge_at(place: Position) Walk {
+    if p.dom.node(place.node).kind != dom::NodeKind.Text {
+        let child: u32 = p.dom.child_at(place.node, place.offset)
+        if child != 0 {
+            return Walk{ node: child, leaves: false }
+        }
+        return Walk{ node: place.node, leaves: true }
+    }
+    return Walk{ node: place.node, leaves: false }
+}
+
+// The place before an edge.
+fn (p: Page).place_at(edge: Walk) Position {
+    if edge.leaves {
+        return Position{ node: edge.node, offset: p.length_of(edge.node) }
+    }
+    return Position{ node: p.dom.node(edge.node).parent, offset: p.dom.index(edge.node) }
+}
+
+// Where the passage around a place begins.
+fn (p: Page).passage_start(place: Position, root: u32) Position {
+    let it: dom::Node = p.dom.node(place.node)
+    if it.kind == dom::NodeKind.Text && p.spaces_of(place.node).feeds {
+        let units: List<u16> = utf16::from_text(it.data)
+        for i in (0..<usize(place.offset)).reversed() {
+            if units[i] == 0x0A {
+                return Position{ node: place.node, offset: u32(i) + 1 }
+            }
+        }
+    }
+    var at: Walk = p.edge_at(place)
+    for {
+        // What stands right before `at`.
+        let before: ?Walk = p.previous_edge(at, root)
+        if before == null {
+            return Position{ node: root, offset: 0 }
+        }
+        let node: u32 = before.node
+        if p.dom.is_element(node) {
+            if p.is_closed_to_carets(node, root) {
+                if p.is_block(node) {
+                    return p.place_at(at)
+                }
+            } else if p.is_block(node) || (before.leaves && p.dom.is_html(node, TAG_BR)) {
+                return p.place_at(at)
+            }
+        } else if !before.leaves {
+            // The whole text stands before, unless the walk began in it.
+        } else if p.dom.is_text(node) && p.spaces_of(node).feeds {
+            let units: List<u16> = utf16::from_text(p.dom.node(node).data)
+            for i in (0..<units.len()).reversed() {
+                if units[i] == 0x0A {
+                    return Position{ node: node, offset: u32(i) + 1 }
+                }
+            }
+        } else if node == p.document {
+            return p.place_at(at)
+        }
+        at = before
+    }
+}
+
+// The passage that begins at a place.
+fn (p: Page).passage_from(start: Position, root: u32) Passage {
+    var out = Passage{
+        start: start,
+        end: start,
+        break_by: PassageBreak.Block,
+        break_node: 0,
+        units: List<u16>.new(),
+        pieces: List<Piece>.new(),
+    }
+    var from: u32 = 0
+    if p.dom.is_text(start.node) {
+        from = start.offset
+    }
+    var at: Walk = p.edge_at(start)
+    // A space that waits to be shown until something follows it.
+    var space: ?Piece = null
+    for {
+        if !at.leaves && p.dom.is_text(at.node) {
+            if p.show_text(mut out, mut space, at.node, from) {
+                return out
+            }
+            from = 0
+        } else if p.dom.is_element(at.node) || at.node == root || at.node == p.document {
+            let closed: bool = p.is_closed_to_carets(at.node, root)
+            if at.node == root && at.leaves {
+                out.end = p.place_at(at)
+                return out
+            }
+            if closed && !at.leaves && p.is_block_thing(at.node, root) {
+                out.end = p.place_at(at)
+                if out.pieces.len() > 0 {
+                    return out
+                }
+                out.start = out.end
+                out.pieces->push(Piece{ at: 0, length: 1, node: at.node, from: 0, is_thing: true })
+                out.units->push(THING)
+                out.end.offset += 1
+                out.break_by = PassageBreak.Thing
+                return out
+            }
+            if closed && !p.is_block(at.node) {
+                let is_shown: bool = p.display_of(at.node) != css::Display.None
+                if !at.leaves && is_shown && p.is_selectable(p.event_parent(at.node)) {
+                    out->show(mut space)
+                    out.pieces->push(
+                        Piece{
+                            at: u32(out.units.len()),
+                            length: 1,
+                            node: at.node,
+                            from: 0,
+                            is_thing: true,
+                        },
+                    )
+                    out.units->push(THING)
+                }
+            } else if p.is_block(at.node) || at.node == p.document {
+                out.end = p.place_at(at)
+                return out
+            } else if !at.leaves && p.dom.is_html(at.node, TAG_BR) {
+                out.end = p.place_at(at)
+                out.break_by = PassageBreak.LineBreak
+                out.break_node = at.node
+                return out
+            } else if !at.leaves && p.display_of(at.node) == css::Display.None {
+                // Nothing of it shows.
+                at.leaves = true
+            }
+        }
+        let next: ?Walk = p.next_edge(at, root)
+        if next == null {
+            out.end = p.place_at(at)
+            return out
+        }
+        at = next
+    }
+}
+
+fn (o: mut Passage)->show(space: mut ?Piece) {
+    if space == null {
+        return
+    }
+    var it: Piece = space
+    it.at = u32(o.units.len())
+    o.pieces->push(it)
+    o.units->push(0x20)
+    space.* = null
+}
+
+// Whether a character is the one after the last.
+fn (o: Passage).runs_on(node: u32, from: u32) bool {
+    let last: ?Piece = o.pieces.get_last()
+    return last != null && !last.is_thing && last.node == node && last.from + last.length == from
+}
+
+// Whether `visibility` lets a text be seen: no caret goes into one that isn't.
+fn (p: Page).is_seen(text: u32) bool {
+    let style: ?css::Style = p.style_or_none(p.dom.node(text).parent)
+    return style == null || style.visibility == css::Visibility.Visible
+}
+
+// Adds what shows of a text; true when a line feed ended the passage.
+fn (p: Page).show_text(out: mut Passage, space: mut ?Piece, node: u32, from: u32) bool {
+    let keeps: Spaces = p.spaces_of(node)
+    if !p.is_seen(node) || !p.is_selectable(node) {
+        return false
+    }
+    let units: List<u16> = utf16::from_text(p.dom.node(node).data)
+    var i: usize = usize(from)
+    for i < units.len() {
+        let unit: u16 = units[i]
+        if unit == 0x0A && keeps.feeds {
+            out.end = Position{ node: node, offset: u32(i) }
+            out.break_by = PassageBreak.LineFeed
+            return true
+        }
+        if !keeps.all && is_blank(unit) {
+            // At the beginning of a line and after another space it doesn't show.
+            let is_first: bool = out.units.len() == 0
+            if !is_first && space == null && out.units[out.units.len() - 1] != 0x20 {
+                space.* = Piece{ at: 0, length: 1, node: node, from: u32(i), is_thing: false }
+            }
+            i += 1
+            continue
+        }
+        out->show(mut space)
+        let at: u32 = u32(out.units.len())
+        if out.runs_on(node, u32(i)) {
+            let last: usize = out.pieces.len() - 1
+            out.pieces[last].length += 1
+        } else {
+            out.pieces->push(Piece{ at: at, length: 1, node: node, from: u32(i), is_thing: false })
+        }
+        out.units->push(unit)
+        i += 1
+    }
+    return false
+}
+
+// The passage around a place, within `root`: an editing host, or the document.
+pub fn (p: Page).passage_at(place: Position, root: u32) Passage {
+    if p.is_text_field(place.node) {
+        return p.field_passage(place)
+    }
+    if !p.dom.is_text(place.node) {
+        // Right before and after a thing that is a block the place is the thing's.
+        let next: u32 = p.dom.child_at(place.node, place.offset)
+        if next != 0 && p.is_block_thing(next, root) {
+            return p.passage_from(place, root)
+        }
+        if place.offset > 0 {
+            let last: u32 = p.dom.child_at(place.node, place.offset - 1)
+            if p.is_block_thing(last, root) {
+                return p.passage_from(p.place_at(Walk{ node: last, leaves: false }), root)
+            }
+        }
+    }
+    let start: Position = p.passage_start(place, root)
+    return p.passage_from(start, root)
+}
+
+// A line of the text of a field.
+fn (p: Page).field_passage(place: Position) Passage {
+    let units: List<u16> = utf16::from_text(p.field_text(place.node))
+    var start: usize = math::min(usize(place.offset), units.len())
+    var end: usize = start
+    for start > 0 && units[start - 1] != 0x0A {
+        start -= 1
+    }
+    for end < units.len() && units[end] != 0x0A {
+        end += 1
+    }
+    let by: PassageBreak
+    if end < units.len() {
+        by = PassageBreak.LineFeed
+    } else {
+        by = PassageBreak.Block
+    }
+    var pieces = List<Piece>.new()
+    pieces->push(
+        Piece{
+            at: 0,
+            length: u32(end - start),
+            node: place.node,
+            from: u32(start),
+            is_thing: false,
+        },
+    )
+    var part = List<u16>.new()
+    part->append(units[start..<end])
+    return Passage{
+        start: Position{ node: place.node, offset: u32(start) },
+        end: Position{ node: place.node, offset: u32(end) },
+        break_by: by,
+        break_node: 0,
+        units: own part,
+        pieces: own pieces,
+    }
+}
+
+// Whether a caret can stand in it: something shows there, or a `br` or line feed holds the line
+// open.
+pub fn (it: Passage).is_visible() bool {
+    return it.pieces.len() > 0 || it.break_by != PassageBreak.Block
+}
+
+// The next passage after one that a caret can stand in; null at the end of `root`.
+pub fn (p: Page).passage_after(it: Passage, root: u32) ?Passage {
+    if p.is_text_field(it.start.node) {
+        if it.break_by == PassageBreak.Block {
+            return null
+        }
+        return p.field_passage(Position{ node: it.end.node, offset: it.end.offset + 1 })
+    }
+    var now: Passage = it.clone()
+    for {
+        let start: ?Position = p.start_after(now, root)
+        if start == null {
+            return null
+        }
+        let next: Passage = p.passage_from(start, root)
+        // After a `br` or a line feed right before the edge of the block nothing begins.
+        if next.is_visible() {
+            return next
+        }
+        now = own next
+    }
+}
+
+fn (p: Page).start_after(it: Passage, root: u32) ?Position {
+    match it.break_by {
+        PassageBreak.LineFeed => return Position{ node: it.end.node, offset: it.end.offset + 1 }
+        PassageBreak.LineBreak => {
+            let edge: ?Walk = p.next_edge(Walk{ node: it.break_node, leaves: true }, root)
+            if edge == null {
+                return null
+            }
+            return p.place_at(edge)
+        }
+        PassageBreak.Thing => return it.end
+        PassageBreak.Block => {
+            var edge: Walk = p.edge_at(it.end)
+            if edge.node == root && edge.leaves {
+                return null
+            }
+            if !edge.leaves && p.is_block_thing(edge.node, root) {
+                return it.end
+            }
+            // Past the edges of the block, a thing that is one as a whole.
+            if !edge.leaves && p.is_closed_to_carets(edge.node, root) {
+                edge.leaves = true
+            }
+            let next: ?Walk = p.next_edge(edge, root)
+            if next == null {
+                return null
+            }
+            return p.place_at(next)
+        }
+    }
+}
+
+// The passage before one, in which a caret can stand; null at the beginning of `root`.
+pub fn (p: Page).passage_before(it: Passage, root: u32) ?Passage {
+    if p.is_text_field(it.start.node) {
+        if it.start.offset == 0 {
+            return null
+        }
+        return p.field_passage(Position{ node: it.start.node, offset: it.start.offset - 1 })
+    }
+    var start: Position = it.start
+    for {
+        let before: ?Position = p.place_before_passage(start, root)
+        if before == null {
+            return null
+        }
+        let found: Passage = p.passage_at(before, root)
+        if found.is_visible() {
+            return found
+        }
+        start = found.start
+    }
+}
+
+// The last place of what ends right before a passage begins.
+fn (p: Page).place_before_passage(start: Position, root: u32) ?Position {
+    if p.dom.is_text(start.node) && start.offset > 0 {
+        return Position{ node: start.node, offset: start.offset - 1 }
+    }
+    var edge: Walk = p.edge_at(start)
+    for {
+        let next: ?Walk = p.previous_edge(edge, root)
+        if next == null || (next.node == root && !next.leaves) {
+            return null
+        }
+        edge = next
+        if edge.leaves && p.is_closed_to_carets(edge.node, root) {
+            // Past the whole of it.
+            edge.leaves = false
+            if !p.is_thing(edge.node) {
+                continue
+            }
+        }
+        return p.place_at(edge)
+    }
+}
+
+// ---- places in a passage ------------------------------------------------------------------------------------------------------
+
+// How far into the text of a passage a place is.
+pub fn (p: Page).offset_within(it: Passage, place: Position) u32 {
+    if p.is_text_field(place.node) {
+        return math::min(place.offset - it.start.offset, u32(it.units.len()))
+    }
+    for piece in it.pieces {
+        if piece.is_thing {
+            let before: Position = p.place_at(Walk{ node: piece.node, leaves: false })
+            if p.compare_places(place, before) <= 0 {
+                return piece.at
+            }
+            continue
+        }
+        if piece.node == place.node {
+            if place.offset < piece.from {
+                return piece.at
+            }
+            if place.offset <= piece.from + piece.length {
+                return piece.at + place.offset - piece.from
+            }
+            continue
+        }
+        if p.compare_places(place, Position{ node: piece.node, offset: piece.from }) <= 0 {
+            return piece.at
+        }
+    }
+    return u32(it.units.len())
+}
+
+// The place at an offset of a passage. Between two nodes it is the end of the first, as Chromium
+// has it; between something that isn't edited and a text it is the text's.
+pub fn (p: Page).place_within(it: Passage, offset: u32) Position {
+    if it.pieces.len() == 0 {
+        if it.break_by == PassageBreak.Block {
+            return it.start
+        }
+        return it.end
+    }
+    for i, piece in it.pieces {
+        if offset > piece.at + piece.length {
+            continue
+        }
+        let is_end: bool = offset == piece.at + piece.length
+        if is_end && i + 1 < it.pieces.len() {
+            let next: Piece = it.pieces[i + 1]
+            let is_island: bool = piece.is_thing && !p.is_thing(piece.node)
+            if is_island && !next.is_thing {
+                return Position{ node: next.node, offset: next.from }
+            }
+        }
+        if piece.is_thing {
+            var place: Position = p.place_at(Walk{ node: piece.node, leaves: false })
+            if is_end {
+                place.offset += 1
+            }
+            return place
+        }
+        return Position{ node: piece.node, offset: piece.from + offset - piece.at }
+    }
+    return it.end
+}
+
+// Where a selection that begins at an offset does: before what follows, in the tree as near to it
+// as can be.
+pub fn (p: Page).place_starting(it: Passage, offset: u32) Position {
+    if offset >= u32(it.units.len()) {
+        if it.break_by == PassageBreak.LineBreak || it.break_by == PassageBreak.LineFeed {
+            return it.end
+        }
+        return p.past_unseen(it, p.place_within(it, offset))
+    }
+    for i, piece in it.pieces {
+        if offset < piece.at || offset >= piece.at + piece.length {
+            continue
+        }
+        if piece.is_thing {
+            if i > 0 && !p.is_thing(piece.node) && !it.pieces[i - 1].is_thing {
+                // It isn't edited: the way there ends with the text before it.
+                return p.place_within(it, offset)
+            }
+            return p.place_at(Walk{ node: piece.node, leaves: false })
+        }
+        return Position{ node: piece.node, offset: piece.from + offset - piece.at }
+    }
+    return p.place_within(it, offset)
+}
+
+// Where a selection that ends at an offset does: right after what stands before, be it a `br` or
+// the edge of the block.
+pub fn (p: Page).place_ending(it: Passage, offset: u32) Position {
+    if offset > 0 {
+        return p.place_within(it, offset)
+    }
+    if p.dom.is_text(it.start.node) || it.start.offset == 0 {
+        return it.start
+    }
+    let before: u32 = p.dom.child_at(it.start.node, it.start.offset - 1)
+    if p.dom.is_html(before, TAG_BR) {
+        return it.start
+    }
+    var at: Position = p.place_within(it, 0)
+    if !p.dom.is_text(at.node) {
+        return at
+    }
+    // Back past white space that doesn't show, and out of the elements that begin here.
+    at.offset = 0
+    for {
+        let parent: u32 = p.dom.node(at.node).parent
+        if parent == it.start.node || p.dom.node(at.node).previous != 0 {
+            return at
+        }
+        at.node = parent
+    }
+}
+
+// The end of the last text of a passage, though it be white space that doesn't show; `seen` when
+// there is none past that.
+fn (p: Page).past_unseen(it: Passage, seen: Position) Position {
+    if p.dom.is_text(it.end.node) {
+        return seen
+    }
+    var at: Walk = p.edge_at(it.end)
+    for {
+        let before: ?Walk = p.previous_edge(at, 0)
+        if before == null || p.compare_places(p.place_at(before), seen) <= 0 {
+            return seen
+        }
+        at = before
+        if !at.leaves {
+            continue
+        }
+        if p.dom.is_text(at.node) {
+            return Position{ node: at.node, offset: p.length_of(at.node) }
+        }
+        if p.dom.is_element(at.node) && p.display_of(at.node) == css::Display.None {
+            at.leaves = false
+        }
+    }
+}
+
+// Where a caret stands for a place that a script or a press gave.
+pub fn (p: Page).caret_place(place: Position, root: u32) Position {
+    let it: Passage = p.passage_at(place, root)
+    if !it.is_visible() {
+        return place
+    }
+    return p.place_within(it, p.offset_within(it, place))
+}

@@ -1,0 +1,1204 @@
+import gfx::raster
+import std::math
+import std::mem
+
+// How a shape is painted: with one colour, or with a gradient or pattern of the painter's.
+pub struct Paint {
+    pub color: Color,
+    // From `add_gradient` or `add_pattern`, 0 for none. The alpha of `color` still counts.
+    pub shader: u32 = 0,
+    pub blend: Blend = Blend.SourceOver,
+    // Whether edges are smoothed.
+    pub smooth: bool = true,
+    // Whether a gradient gets the fine pattern that hides its steps. Pages have it and canvases
+    // don't.
+    pub dither: bool = false,
+}
+
+// The part of the surface a clip leaves.
+struct State {
+    matrix: raster::Matrix,
+    region: raster::Region,
+    // Its shape in `Painter.masks` plus one, 0 when it is the region itself.
+    mask: u32,
+    masks: usize,
+    // How many of `Painter.cuts` there were.
+    cuts: usize,
+    // Whether leaving it ends a layer.
+    layer: bool,
+}
+
+// How far each px of a region is inside a clip.
+struct ClipMask {
+    region: raster::Region,
+    coverage: List<u8>,
+}
+
+pub struct LayerOptions {
+    pub opacity: f32 = 1.0,
+    pub blend: Blend = Blend.SourceOver,
+    // Run over the layer in this order before it joins what lies below.
+    pub filters: List<Filter> = List<Filter>.new(),
+    // Whether the layer starts as a copy of what lies below instead of clear. Chromium paints
+    // layers of pages this way that do nothing but fade, for their text to keep the colours of
+    // subpixels.
+    pub keep_below: bool = false,
+    // The filters see the px inside of this box mirrored at its edges instead of what lies outside,
+    // as those of CSS's `backdrop-filter` do. In the units of the current matrix.
+    pub mirror: ?raster::Rect = null,
+}
+
+struct Layer {
+    // What the layer lies on, waiting, and its px.
+    target: Surface,
+    area: raster::Region,
+    options: LayerOptions,
+    // The px of `options.mirror`, empty without it.
+    mirror: raster::Region,
+    corner: LayerCorner,
+}
+
+// Draws on a surface as Skia's software renderer does. Coordinates pass through the current matrix.
+pub struct Painter {
+    target: Surface,
+    // The px of the page that `target` holds.
+    area: raster::Region,
+    state: State,
+    saved: List<State>,
+    layers: List<Layer>,
+    masks: List<ClipMask>,
+    cuts: List<Cut>,
+    // Their ids are odd, and those of patterns even.
+    gradients: List<Gradient>,
+    patterns: List<Tiles>,
+    images: List<Surface>,
+    filler: raster::Filler,
+    // One row each, for coverage under a mask and for colours that change from px to px.
+    shade: List<u8>,
+    line: List<u8>,
+    inks: List<u32>,
+    path: raster::Path,
+    // See `set_tiles`.
+    tiles: TileGrid,
+    corner: LayerCorner,
+}
+
+pub fn Paint.solid(color: Color) Paint {
+    return Paint{ color: color, .. }
+}
+
+// With a gradient or pattern of the painter's.
+pub fn Paint.shaded(id: u32, alpha: f32) Paint {
+    return Paint{ color: Color{ r: 0.0, g: 0.0, b: 0.0, a: alpha }, shader: id, .. }
+}
+
+// A painter on a transparent surface.
+pub fn Painter.new(width: u32, height: u32) Painter {
+    return Painter.over(Surface.new(width, height))
+}
+
+// A painter that goes on with what is on a surface.
+pub fn Painter.over(ground: own Surface) Painter {
+    let width: u32 = ground.width
+    let all = raster::Region{ left: 0, top: 0, right: i32(width), bottom: i32(ground.height) }
+    return Painter{
+        target: own ground,
+        area: all,
+        state: State{
+            matrix: raster::Matrix{ .. },
+            region: all,
+            mask: 0,
+            masks: 0,
+            cuts: 0,
+            layer: false,
+        },
+        saved: List<State>.new(),
+        layers: List<Layer>.new(),
+        masks: List<ClipMask>.new(),
+        cuts: List<Cut>.new(),
+        gradients: List<Gradient>.new(),
+        patterns: List<Tiles>.new(),
+        images: List<Surface>.new(),
+        filler: raster::Filler.new(),
+        shade: List<u8>.filled(usize(width), 0),
+        line: List<u8>.filled(usize(width), 0),
+        inks: List<u32>.filled(usize(width), 0),
+        path: raster::Path.new(),
+        tiles: TileGrid{ step: 0, left: 0, top: 0, right: all.right, bottom: all.bottom },
+        corner: NO_LAYER,
+    }
+}
+
+// Ends all layers and gives the surface away, leaving the painter on an empty one of the same size.
+pub fn (p: mut Painter)->finish() Surface {
+    for p.saved.len() > 0 {
+        p->restore()
+    }
+    p->end_cuts(0)
+    let all: raster::Region = p.area
+    p.state = State{
+        matrix: raster::Matrix{ .. },
+        region: all,
+        mask: 0,
+        masks: 0,
+        cuts: 0,
+        layer: false,
+    }
+    p.masks->clear()
+    p.gradients->clear()
+    let empty: Surface = Surface.new(p.target.width, p.target.height)
+    return mem::replace(mut p.target, own empty)
+}
+
+pub fn (p: Painter).surface() Surface in p {
+    return p.target
+}
+
+// Fills the whole surface or layer, whatever the clip and what was there.
+pub fn (p: mut Painter)->clear(color: Color) {
+    fill_run(mut p.target.pixels, color.premultiplied())
+}
+
+// Forgets the gradients and patterns added so far, whose ids are given again. Images stay.
+pub fn (p: mut Painter)->clear_paints() {
+    p.gradients->clear()
+    p.patterns->clear()
+}
+
+pub fn (p: mut Painter)->add_gradient(gradient: own Gradient) u32 {
+    p.gradients->push(own gradient)
+    return u32(p.gradients.len()) * 2 - 1
+}
+
+pub fn (p: mut Painter)->save() {
+    var kept: State = p.state
+    kept.masks = p.masks.len()
+    kept.cuts = p.cuts.len()
+    p.saved->push(kept)
+    p.state.layer = false
+}
+
+// Back to the matrix and clip of the matching `save` or `begin_layer`; a layer joins what lies
+// below.
+pub fn (p: mut Painter)->restore() {
+    let state: ?State = p.saved->pop()
+    if state == null {
+        return
+    }
+    p->end_cuts(state.cuts)
+    let was_layer: bool = p.state.layer
+    p.state = state
+    if was_layer {
+        p->end_layer()
+    }
+    p.masks->keep_first(state.masks)
+}
+
+pub fn (p: Painter).matrix() raster::Matrix {
+    return p.state.matrix
+}
+
+pub fn (p: mut Painter)->set_matrix(m: raster::Matrix) {
+    p.state.matrix = m
+}
+
+// What is drawn next goes through `m` first, then through the matrix there was.
+pub fn (p: mut Painter)->transform(m: raster::Matrix) {
+    p.state.matrix = m.then(p.state.matrix)
+}
+
+pub fn (p: mut Painter)->translate(x: f32, y: f32) {
+    p->transform(raster::Matrix.translation(x, y))
+}
+
+pub fn (p: mut Painter)->scale(x: f32, y: f32) {
+    p->transform(raster::Matrix.scaling(x, y))
+}
+
+// The px the clip leaves.
+pub fn (p: Painter).clip_region() raster::Region {
+    return p.state.region
+}
+
+pub fn (p: mut Painter)->clip_rect(r: raster::Rect, smooth: bool) {
+    let m: raster::Matrix = p.state.matrix
+    if !m.keeps_rects() {
+        var path = raster::Path.new()
+        path->add_rect(r)
+        p->clip_path(path, raster::FillRule.NonZero, smooth)
+        return
+    }
+    let box: raster::Rect = r.mapped(m)
+    let sharp = raster::Rect{
+        left: math::floor(box.left + 0.5),
+        top: math::floor(box.top + 0.5),
+        right: math::floor(box.right + 0.5),
+        bottom: math::floor(box.bottom + 0.5),
+    }
+    // Skia takes edges next to whole px for whole ones, unless the clip has soft edges already.
+    let near: bool = p.state.mask == 0 && box.is_near(sharp)
+    if !smooth || box == sharp || near {
+        p.state.region = sharp.region(p.state.region)
+        return
+    }
+    var path = raster::Path.new()
+    path->add_rect(box)
+    p->clip_shape(path, raster::IDENTITY, raster::FillRule.NonZero, false, true)
+}
+
+// Leaves only what is outside of the shape.
+pub fn (p: mut Painter)->clip_out(r: raster::RoundRect, smooth: bool) {
+    var path = raster::Path.new()
+    path->add_round_rect(r)
+    let m: raster::Matrix = p.state.matrix
+    p->clip_shape(path, m, raster::FillRule.NonZero, true, smooth)
+}
+
+pub fn (p: mut Painter)->clip_round_rect(r: raster::RoundRect, smooth: bool) {
+    if r.is_plain() {
+        p->clip_rect(r.rect, smooth)
+        return
+    }
+    var path = raster::Path.new()
+    path->add_round_rect(r)
+    p->clip_path(path, raster::FillRule.NonZero, smooth)
+}
+
+pub fn (p: mut Painter)->clip_path(path: raster::Path, rule: raster::FillRule, smooth: bool) {
+    let m: raster::Matrix = p.state.matrix
+    p->clip_shape(path, m, rule, false, smooth)
+}
+
+// Clips to a path, or to what lies outside of it.
+fn (p: mut Painter)->clip_shape(
+    path: raster::Path,
+    m: raster::Matrix,
+    rule: raster::FillRule,
+    outside: bool,
+    smooth: bool,
+) {
+    p.path->clear()
+    p.path->add_path(path, m)
+    var region: raster::Region = p.path.bounds().region(p.state.region)
+    if outside {
+        if region.is_empty() {
+            return
+        }
+        region = p.state.region
+    }
+    if region.is_empty() {
+        p.state.region = raster::Region{ left: 0, top: 0, right: 0, bottom: 0 }
+        return
+    }
+    let width: usize = usize(region.right - region.left)
+    var mask = ClipMask{
+        region: region,
+        coverage: List<u8>.filled(width * usize(region.bottom - region.top), 0),
+    }
+    for part in p.tiles.parts(region, region, p.corner) {
+        p->go_to_tile(path, m, part)
+        let cut: raster::Region = part.cut.moved(-part.left, -part.top)
+        if smooth {
+            p.filler->start_clip(p.path, rule, cut)
+        } else {
+            p.filler->start_hard(p.path, rule, cut)
+        }
+        for let full = p.filler->next_row() {
+            let row: raster::Row = full.moved(part.left, part.top).within(part.shown)
+            if row.left >= row.right {
+                continue
+            }
+            let start: usize = usize(row.y - region.top) * width + usize(row.left - region.left)
+            let coverage: []u8 = p.filler.coverage(row.moved(-part.left, -part.top))
+            copy_bytes(mut mask.coverage[start..<(start + coverage.len())], coverage)
+        }
+    }
+    if outside {
+        for c in mut mask.coverage {
+            c.* = 255 - c
+        }
+    }
+    if p.state.mask != 0 {
+        mask->intersect(p.masks[usize(p.state.mask) - 1])
+    }
+    p.masks->push(own mask)
+    p.state.mask = u32(p.masks.len())
+    p.state.region = region
+}
+
+fn (m: mut ClipMask)->intersect(other: ClipMask) {
+    let width: usize = usize(m.region.right - m.region.left)
+    for y in m.region.top..<m.region.bottom {
+        let start: usize = usize(y - m.region.top) * width
+        multiply_coverage(
+            mut m.coverage[start..<(start + width)],
+            other.row(y, m.region.left, width),
+        )
+    }
+}
+
+// Whether px in `area` keep all of their ink, by what Skia asks: the rows of `area` and the one
+// below it are the same, and full there. `seen` is what of the mask counts.
+fn (m: ClipMask).lets_through(area: raster::Region, seen: raster::Region) bool {
+    let bounds: raster::Region = m.region.intersect(seen)
+    if area.is_empty() || area.bottom >= bounds.bottom {
+        return false
+    }
+    let width: usize = usize(bounds.right - bounds.left)
+    let first: []u8 = m.row(area.top, bounds.left, width)
+    let from: usize = usize(area.left - bounds.left)
+    if !all_full(first[from..<(from + usize(area.right - area.left))]) {
+        return false
+    }
+    for y in (area.top + 1)..<(area.bottom + 1) {
+        if m.row(y, bounds.left, width) != first {
+            return false
+        }
+    }
+    return true
+}
+
+fn all_full(coverage: []u8) bool {
+    for c in coverage {
+        if c != 255 {
+            return false
+        }
+    }
+    return true
+}
+
+fn (m: ClipMask).row(y: i32, left: i32, count: usize) []u8 in m {
+    let width: usize = usize(m.region.right - m.region.left)
+    let start: usize = usize(y - m.region.top) * width + usize(left - m.region.left)
+    return m.coverage[start..<(start + count)]
+}
+
+fn multiply_coverage(row: mut []u8, by: []u8) {
+    for i in 0..<row.len() {
+        let c: u32 = u32(by[i])
+        if c != 255 {
+            row[i] = u8(times_byte(u32(row[i]), c))
+        }
+    }
+}
+
+// Starts a layer that covers `bounds` (all of the clip when null) and ends with the matching
+// `restore`.
+pub fn (p: mut Painter)->begin_layer(bounds: ?raster::Rect, options: own LayerOptions) {
+    // What a filter draws from may lie outside of the clip.
+    let reach: i32 = reach_of(options.filters, p.state.matrix)
+    var region: raster::Region = p.state.region.outset(reach)
+    if bounds != null {
+        let held: raster::Rect = hold_made(
+            bounds.mapped(p.state.matrix),
+            options.filters,
+            p.state.matrix,
+        )
+        region = held.outset(f32(reach), f32(reach)).region(region)
+    }
+    if region.is_empty() {
+        region = raster::Region{ left: 0, top: 0, right: 0, bottom: 0 }
+    }
+    let content: ?raster::Region
+    if bounds != null {
+        content = layer_with(options.filters, bounds, p.state.matrix)
+    } else {
+        content = null
+    }
+    let lead: [2]i32 = lead_of(options.filters, p.state.matrix, 1.0)
+    let trail: [2]i32 = lead_of(options.filters, p.state.matrix, -1.0)
+    let corner: LayerCorner = p.corner.inner(
+        p.state.region,
+        content,
+        lead,
+        trail,
+        options.filters.len() > 0,
+    )
+    p->save()
+    var fresh: Surface = Surface.new(
+        u32(region.right - region.left),
+        u32(region.bottom - region.top),
+    )
+    if options.keep_below {
+        let shared: raster::Region = region.intersect(p.area)
+        let count: usize = usize(math::max(shared.right - shared.left, 0))
+        for y in shared.top..<shared.bottom {
+            let from: usize = p.place(shared.left, y)
+            let to: usize = (
+                usize(y - region.top) * usize(fresh.width) + usize(shared.left - region.left)
+            )
+            copy_pixels(mut fresh.pixels[to..<(to + count)], p.target.pixels[from..<(from + count)])
+        }
+    }
+    let below: Surface = mem::replace(mut p.target, own fresh)
+    var mirror = raster::Region{ left: 0, top: 0, right: 0, bottom: 0 }
+    let box: ?raster::Rect = options.mirror
+    if box != null {
+        let b: raster::Rect = box.mapped(p.state.matrix)
+        mirror = raster::Rect{
+            left: math::round(b.left),
+            top: math::round(b.top),
+            right: math::round(b.right),
+            bottom: math::round(b.bottom),
+        }.region(region)
+        if options.keep_below {
+            mirror = mirror.intersect(p.area)
+        }
+    }
+    p.layers->push(
+        Layer{
+            target: own below,
+            area: p.area,
+            options: own options,
+            mirror: mirror,
+            corner: p.corner,
+        },
+    )
+    p.corner = corner
+    p.area = region
+    p.state.layer = true
+    p.state.region = region
+    p.state.mask = 0
+    p->make_room(usize(region.right - region.left))
+}
+
+fn (p: mut Painter)->make_room(width: usize) {
+    if width > p.shade.len() {
+        p.shade = List<u8>.filled(width, 0)
+        p.line = List<u8>.filled(width, 0)
+        p.inks = List<u32>.filled(width, 0)
+    }
+}
+
+// The state below is back in place, but for the surface.
+fn (p: mut Painter)->end_layer() {
+    let layer: ?Layer = p.layers->pop()
+    if layer == null {
+        return
+    }
+    let area: raster::Region = p.area
+    var top: Surface = mem::replace(mut p.target, own layer.target)
+    p.area = layer.area
+    p.corner = layer.corner
+    if !layer.mirror.is_empty() {
+        let m: raster::Region = layer.mirror
+        top->mirror_at(
+            raster::Region{
+                left: m.left - area.left,
+                top: m.top - area.top,
+                right: m.right - area.left,
+                bottom: m.bottom - area.top,
+            },
+        )
+    }
+    var pending: Pending = top->filter_all(
+        layer.options.filters,
+        p.state.matrix,
+        area.left,
+        area.top,
+        p.tiles.parts(p.state.region, p.state.region, p.corner),
+    )
+    let rounded: bool = pending.steps.len() == 0 && pending.soft.len() > 0
+    if rounded || layer.options.blend != Blend.SourceOver {
+        top->run(mut pending, area.left, area.top)
+    }
+    let region: raster::Region = p.state.region
+    let limit: ?raster::Region = pending.limit
+    if limit != null {
+        p.state.region = region.intersect(limit)
+    }
+    p->lay_surface(top, area, layer.options.opacity, layer.options.blend, pending)
+    p.state.region = region
+}
+
+// Joins a surface that holds the px of `area` with what is there.
+fn (p: mut Painter)->lay_surface(
+    top: Surface,
+    area: raster::Region,
+    opacity: f32,
+    blend: Blend,
+    pending: Pending,
+) {
+    let region: raster::Region = p.state.region.intersect(area)
+    if region.is_empty() {
+        return
+    }
+    if p.state.mask == 0 {
+        p->lay_part(top, area, region, true, opacity, blend, pending)
+        return
+    }
+    for part in p.tiles.parts(region, p.state.region, p.corner) {
+        let whole: bool = p.is_unclipped(region, part)
+        p->lay_part(top, area, region.intersect(part.shown), whole, opacity, blend, pending)
+    }
+}
+
+// Whether Skia lays a picture down as if there were no clip, as it does where that has no soft px
+// in its way.
+fn (p: Painter).is_unclipped(area: raster::Region, part: TilePart) bool {
+    // The px at a tile's sides are its neighbours' here, which see the clip a little differently.
+    var seen: raster::Region = part.cut
+    seen.left = part.shown.left
+    seen.right = part.shown.right
+    return p.masks[usize(p.state.mask) - 1].lets_through(area.intersect(seen), seen)
+}
+
+// Of the px of `area` those in `region`. `whole` when the clip has no soft px there as far as Skia
+// sees.
+fn (p: mut Painter)->lay_part(
+    top: Surface,
+    area: raster::Region,
+    region: raster::Region,
+    whole: bool,
+    opacity: f32,
+    blend: Blend,
+    pending: Pending,
+) {
+    let count: usize = usize(region.right - region.left)
+    let from_width: usize = usize(area.right - area.left)
+    let fade: u32 = unit_byte(opacity)
+    for y in region.top..<region.bottom {
+        let from: usize = usize(y - area.top) * from_width + usize(region.left - area.left)
+        let to: usize = p.place(region.left, y)
+        let inks: []u32 = top.pixels[from..<(from + count)]
+        if pending.steps.len() > 0 {
+            let shade: mut []u8 = mut p.shade[0..<count]
+            if p.state.mask == 0 {
+                fill_bytes(mut shade, 255)
+            } else {
+                copy_bytes(mut shade, p.masks[usize(p.state.mask) - 1].row(y, region.left, count))
+            }
+            for e in pending.soft {
+                let across: [2]usize = e.across(y, region.left, count)
+                for x in across[0]..<across[1] {
+                    shade[x] = u8(fade_pixel(u32(shade[x]), e.byte()))
+                }
+            }
+            lay_through(mut p.target.pixels[to..<(to + count)], inks, shade, pending.steps, opacity)
+            continue
+        }
+        if !whole {
+            let clip: []u8 = p.masks[usize(p.state.mask) - 1].row(y, region.left, count)
+            join_shaded(mut p.target.pixels[to..<(to + count)], inks, clip, fade, blend)
+        } else {
+            join_whole(mut p.target.pixels[to..<(to + count)], inks, fade, blend)
+        }
+    }
+}
+
+// Puts px in place of those that are there, whatever the clip and the matrix are, as a canvas's
+// `putImageData` does. They are rows of `width`, premultiplied; what lies outside of the picture is
+// left out.
+pub fn (p: mut Painter)->put_pixels(x: i32, y: i32, width: u32, height: u32, pixels: []u32) {
+    if width == 0 || width > (1 << 20) || pixels.len() / usize(width) < usize(height) {
+        return
+    }
+    let from_left: i64 = i64(math::max(x, p.area.left))
+    let count: i64 = math::min(i64(x) + i64(width), i64(p.area.right)) - from_left
+    let from_top: i64 = i64(math::max(y, p.area.top))
+    let bottom: i64 = math::min(i64(y) + i64(height), i64(p.area.bottom))
+    if count <= 0 || bottom <= from_top {
+        return
+    }
+    let start: usize = usize(from_left - i64(x))
+    for line in from_top..<bottom {
+        let from: usize = usize(line - i64(y)) * usize(width) + start
+        let to: usize = p.place(i32(from_left), i32(line))
+        copy_pixels(
+            mut p.target.pixels[to..<(to + usize(count))],
+            pixels[from..<(from + usize(count))],
+        )
+    }
+}
+
+// Where px (x, y) of the page lies in the target.
+fn (p: Painter).place(x: i32, y: i32) usize {
+    return usize(y - p.area.top) * usize(p.area.right - p.area.left) + usize(x - p.area.left)
+}
+
+// A paint ready to lay down rows.
+struct Brush {
+    color: Color,
+    // The colour, premultiplied.
+    ink: u32,
+    shader: ?Shader,
+    sampler: ?Sampler,
+    // The alpha that a picture takes; gradients have theirs in them.
+    fade: u32,
+    blend: Blend,
+}
+
+// Says that what is drawn from now on lies in a layer Chromium paints in tiles, `step` px apart;
+// see `TileGrid`. At first the picture is in one piece, and so it is with 0.
+pub fn (p: mut Painter)->set_tile_grid(grid: TileGrid) {
+    p.tiles = grid
+}
+
+// The same for a layer that begins at the picture's corner and is as large.
+pub fn (p: mut Painter)->set_tiles(step: i32) {
+    var all: raster::Region = p.area
+    if p.layers.len() > 0 {
+        all = p.layers[0].area
+    }
+    p.tiles = TileGrid{
+        step: step,
+        left: all.left,
+        top: all.top,
+        right: all.right,
+        bottom: all.bottom,
+    }
+}
+
+fn (p: Painter).brush(paint: Paint) Brush {
+    var out = Brush{
+        color: paint.color,
+        ink: paint.color.premultiplied(),
+        shader: null,
+        sampler: null,
+        fade: unit_byte(paint.color.a),
+        blend: paint.blend,
+    }
+    if paint.shader == 0 {
+        return out
+    }
+    // What a gradient without extent and a pattern without picture paint: nothing.
+    out.ink = 0
+    let at: usize = usize(paint.shader - 1) / 2
+    if (paint.shader & 1) != 0 {
+        if at < p.gradients.len() {
+            let grid = Grid{ corner: p.corner, tiles: p.tiles }
+            out.shader = p.gradients[at].shader(p.state.matrix, paint.color.a, grid, paint.dither)
+            out.fade = 255
+        }
+    } else if at < p.patterns.len() {
+        let sampler: ?Sampler = p.pattern_sampler(p.patterns[at])
+        if sampler != null {
+            out.sampler = sampler.for_blend(paint.blend)
+        }
+    }
+    return out
+}
+
+// Whether nothing of what is drawn could show.
+fn (b: Brush).is_blank() bool {
+    return b.is_plain() && b.ink == 0 && !b.blend.reaches_beyond()
+}
+
+// Whether all is one colour.
+fn (b: Brush).is_plain() bool {
+    return b.shader == null && b.sampler == null
+}
+
+// Lays a run of px from (x, y) on, each as far as it is covered. `source` is the picture of a
+// sampler without id.
+fn (b: Brush).lay(
+    target: mut []u32,
+    x: i32,
+    y: i32,
+    coverage: []u8,
+    inks: mut []u32,
+    images: List<Surface>,
+    source: Surface,
+    threads: mut Threads,
+) {
+    if b.is_plain() {
+        if b.blend == Blend.SourceOver {
+            cover_partly(mut target, b.ink, coverage)
+        } else {
+            for i in 0..<target.len() {
+                target[i] = b.blend.partly(b.ink, target[i], u32(coverage[i]))
+            }
+        }
+        return
+    }
+    let shader: ?Shader = b.shader
+    if shader != null && shader.dither && b.blend == Blend.SourceOver {
+        shader.cover(x, y, mut target, coverage)
+        return
+    }
+    let sampler: ?Sampler = b.sampler
+    if sampler != null && b.blend == Blend.SourceOver && sampler.road() != Road.Older {
+        if sampler.image > 0 {
+            let picture: Surface = images[sampler.image - 1]
+            b.lay_picture(mut target, x, y, coverage, mut inks, sampler, picture, mut threads)
+        } else {
+            b.lay_picture(mut target, x, y, coverage, mut inks, sampler, source, mut threads)
+        }
+        return
+    }
+    b.mix(x, y, mut inks, images, source, mut threads)
+    if sampler == null && b.blend == Blend.SourceOver {
+        join_bytes(mut target, inks, coverage, b.fade)
+        return
+    }
+    if sampler != null && b.fade != 255 && sampler.is_sprite() && is_full(coverage) {
+        join_whole(mut target, inks, b.fade, b.blend)
+        return
+    }
+    join_run(mut target, inks, coverage, b.fade, b.blend)
+}
+
+// The colours of a run of px.
+fn (b: Brush).mix(
+    x: i32,
+    y: i32,
+    inks: mut []u32,
+    images: List<Surface>,
+    source: Surface,
+    threads: mut Threads,
+) {
+    let shader: ?Shader = b.shader
+    if shader != null {
+        shader.shade(x, y, mut inks)
+        return
+    }
+    let sampler: ?Sampler = b.sampler
+    if sampler != null {
+        if sampler.image > 0 {
+            sampler.sample(images[sampler.image - 1], x, y, mut inks, mut threads)
+        } else {
+            sampler.sample(source, x, y, mut inks, mut threads)
+        }
+    }
+}
+
+fn join_run(target: mut []u32, inks: []u32, coverage: []u8, fade: u32, blend: Blend) {
+    let count: usize = target.len()
+    var i: usize = 0
+    if blend == Blend.SourceOver {
+        for i + 8 <= count {
+            let shares: u64 = u64.from_little_endian(coverage[i..<(i + 8)])
+            if shares == 0 {
+                i += 8
+                continue
+            }
+            var ink: u32x8 = u32x8.load(inks[i..<(i + 8)])
+            if fade != 255 {
+                // Rounded down, as Skia's older way does.
+                ink = mix_lanes(ink, u32x8.filled(fade + 1), ink, u32x8.filled(0))
+            }
+            if shares != u64.MAX {
+                let by: u32x8 = byte_lanes(coverage[i..<(i + 8)]) +% u32x8.filled(1)
+                let under: u32x8 = u32x8.load(target[i..<(i + 8)])
+                let none: mask32x8 = by == u32x8.filled(1)
+                ink = none.select(under, blend_lanes(ink, by, under))
+                ink.store(mut target[i..<(i + 8)])
+                i += 8
+                continue
+            }
+            if ink.min() < 0xFF000000 {
+                ink = over_lanes(ink, u32x8.load(target[i..<(i + 8)]))
+            }
+            ink.store(mut target[i..<(i + 8)])
+            i += 8
+        }
+    }
+    for k in i..<count {
+        let c: u32 = u32(coverage[k])
+        if c == 0 {
+            continue
+        }
+        var ink: u32 = inks[k]
+        if blend == Blend.SourceOver {
+            if fade != 255 {
+                ink = scale_pixel(ink, fade + 1)
+            }
+            if c != 255 {
+                target[k] = blend_pixel(ink, c + 1, target[k])
+            } else {
+                target[k] = over(ink, target[k])
+            }
+        } else {
+            target[k] = blend.partly(dim_pixel(ink, fade), target[k], c)
+        }
+    }
+}
+
+// The same where a clip has soft px: Skia fades the ink first then, and rounds that down.
+fn join_shaded(target: mut []u32, inks: []u32, coverage: []u8, fade: u32, blend: Blend) {
+    if blend != Blend.SourceOver {
+        join_run(mut target, inks, coverage, fade, blend)
+        return
+    }
+    let count: usize = target.len()
+    let pairs: u32x8 = u32x8.filled(PAIRS)
+    let eight: u32x8 = u32x8.filled(8)
+    let scale: u32x8 = u32x8.filled(fade + 1)
+    var i: usize = 0
+    for i + 8 <= count {
+        let shares: u64 = u64.from_little_endian(coverage[i..<(i + 8)])
+        if shares == 0 {
+            i += 8
+            continue
+        }
+        var ink: u32x8 = u32x8.load(inks[i..<(i + 8)])
+        let low: u32x8 = ((ink & pairs) *% scale) >> eight
+        let high: u32x8 = ((ink >> eight) & pairs) *% scale
+        ink = (low & pairs) | (high & ~pairs)
+        let below: u32x8 = u32x8.load(target[i..<(i + 8)])
+        if shares == u64.MAX {
+            over_lanes(ink, below).store(mut target[i..<(i + 8)])
+            i += 8
+            continue
+        }
+        for k in i..<(i + 8) {
+            target[k] = shaded(times_scale(inks[k], fade + 1), target[k], u32(coverage[k]))
+        }
+        i += 8
+    }
+    for k in i..<count {
+        target[k] = shaded(times_scale(inks[k], fade + 1), target[k], u32(coverage[k]))
+    }
+}
+
+fn times_scale(p: u32, scale: u32) u32 {
+    return ((((p & PAIRS) * scale) >> 8) & PAIRS) | ((((p >> 8) & PAIRS) * scale) & ~PAIRS)
+}
+
+fn shaded(ink: u32, below: u32, coverage: u32) u32 {
+    if coverage == 0 {
+        return below
+    }
+    if coverage == 255 {
+        return over(ink, below)
+    }
+    let rest: u32 = 65535 - (ink >> 24) * (coverage + 1)
+    return mix_pixels(ink, coverage + 1, below, (rest + (rest >> 8)) >> 8)
+}
+
+fn join_whole(target: mut []u32, inks: []u32, fade: u32, blend: Blend) {
+    let count: usize = target.len()
+    if blend != Blend.SourceOver {
+        for i in 0..<count {
+            target[i] = blend.join(dim_pixel(inks[i], fade), target[i])
+        }
+        return
+    }
+    let scale: u32 = fade + 1
+    var i: usize = 0
+    for i + 8 <= count {
+        var ink: u32x8 = u32x8.load(inks[i..<(i + 8)])
+        if fade != 255 {
+            ink = blend_lanes(ink, u32x8.filled(scale), u32x8.load(target[i..<(i + 8)]))
+        } else if ink.min() < 0xFF000000 {
+            ink = over_lanes(ink, u32x8.load(target[i..<(i + 8)]))
+        }
+        ink.store(mut target[i..<(i + 8)])
+        i += 8
+    }
+    for k in i..<count {
+        let ink: u32 = inks[k]
+        if fade == 255 {
+            target[k] = over(ink, target[k])
+            continue
+        }
+        target[k] = blend_pixel(ink, scale, target[k])
+    }
+}
+
+pub fn (p: mut Painter)->fill_path(path: raster::Path, rule: raster::FillRule, paint: Paint) {
+    let m: raster::Matrix = p.state.matrix
+    p->fill_shape(path, m, rule, paint)
+}
+
+fn (p: mut Painter)->fill_shape(
+    path: raster::Path,
+    m: raster::Matrix,
+    rule: raster::FillRule,
+    paint: Paint,
+) {
+    let brush: Brush = p.brush(paint)
+    p->fill_shape_with(path, m, rule, brush, paint.smooth, Surface.new(0, 0))
+}
+
+fn (p: mut Painter)->fill_shape_with(
+    path: raster::Path,
+    m: raster::Matrix,
+    rule: raster::FillRule,
+    brush: Brush,
+    smooth: bool,
+    source: Surface,
+) {
+    if brush.is_blank() {
+        return
+    }
+    p.path->clear()
+    p.path->add_path(path, m)
+    for part in p.touched_tiles() {
+        p->go_to_tile(path, m, part)
+        p->fill_part(rule, brush, smooth, source, part)
+    }
+}
+
+// Makes `p.path` the path as the tile sees it. The first tile comes first, and there it is already.
+fn (p: mut Painter)->go_to_tile(path: raster::Path, m: raster::Matrix, part: TilePart) {
+    if part.left == 0 && part.top == 0 {
+        return
+    }
+    p.path->clear()
+    p.path->add_path(path, m.moved(-part.left, -part.top))
+}
+
+// The tiles that `p.path` reaches, which is in px.
+fn (p: Painter).touched_tiles() List<TilePart> {
+    let everywhere = raster::Region{ left: -BEYOND, top: -BEYOND, right: BEYOND, bottom: BEYOND }
+    let touched: raster::Region = p.path.bounds().region(everywhere)
+    if touched.is_empty() {
+        return List<TilePart>.new()
+    }
+    // Skia may paint a px beyond the path.
+    return p.tiles.parts(touched.outset(1), p.state.region, p.corner)
+}
+
+fn (p: mut Painter)->fill_part(
+    rule: raster::FillRule,
+    brush: Brush,
+    smooth: bool,
+    source: Surface,
+    part: TilePart,
+) {
+    var threads = Threads.new()
+    let cut: raster::Region = part.cut.moved(-part.left, -part.top)
+    if smooth {
+        p.filler->start(p.path, rule, cut)
+    } else {
+        p.filler->start_hard(p.path, rule, cut)
+    }
+    for let full = p.filler->next_row() {
+        let row: raster::Row = full.moved(part.left, part.top).within(part.shown)
+        if row.left >= row.right {
+            continue
+        }
+        let coverage: []u8 = p.filler.coverage(row.moved(-part.left, -part.top))
+        let count: usize = coverage.len()
+        let to: usize = p.place(row.left, row.y)
+        if p.state.mask == 0 {
+            let pairs: usize
+            if brush.is_plain() && brush.blend == Blend.SourceOver {
+                pairs = math::min(p.filler.pair_count(), count / 2)
+            } else {
+                pairs = 0
+            }
+            // A brush for one colour leaves the room for others free.
+            for i in 0..<pairs {
+                let at: i32 = p.filler.pair_at(i) + part.left - row.left
+                for k in 0..<2 {
+                    if at + i32(k) >= 0 && at + i32(k) < i32(count) {
+                        p.inks[2 * i + k] = p.target.pixels[to + usize(at + i32(k))]
+                    }
+                }
+            }
+            brush.lay(
+                mut p.target.pixels[to..<(to + count)],
+                row.left,
+                row.y,
+                coverage,
+                mut p.inks[0..<count],
+                p.images,
+                source,
+                mut threads,
+            )
+            for i in 0..<pairs {
+                let at: i32 = p.filler.pair_at(i) + part.left - row.left
+                for k in 0..<2 {
+                    if at + i32(k) >= 0 && at + i32(k) < i32(count) {
+                        let place: usize = usize(at + i32(k))
+                        p.target.pixels[to + place] = lay_of_pair(
+                            brush.ink,
+                            p.inks[2 * i + k],
+                            u32(coverage[place]),
+                        )
+                    }
+                }
+            }
+            continue
+        }
+        copy_bytes(mut p.shade[0..<count], coverage)
+        multiply_coverage(
+            mut p.shade[0..<count],
+            p.masks[usize(p.state.mask) - 1].row(row.y, row.left, count),
+        )
+        brush.lay(
+            mut p.target.pixels[to..<(to + count)],
+            row.left,
+            row.y,
+            p.shade[0..<count],
+            mut p.inks[0..<count],
+            p.images,
+            source,
+            mut threads,
+        )
+    }
+}
+
+// What Skia's brushes for one colour make of the two px at a side of a shape.
+fn lay_of_pair(ink: u32, below: u32, coverage: u32) u32 {
+    if (ink >> 24) != 255 {
+        return blend_pixel(ink, coverage + 1, below)
+    }
+    if ink == 0xFF000000 {
+        return over(coverage << 24, below)
+    }
+    let scale: u32 = coverage + (coverage >> 7)
+    return mix_pixels(ink, scale, below, 256 - scale)
+}
+
+fn copy_bytes(to: mut []u8, from: []u8) {
+    var i: usize = 0
+    for i + 32 <= to.len() {
+        u8x32.load(from[i..<(i + 32)]).store(mut to[i..<(i + 32)])
+        i += 32
+    }
+    for k in i..<to.len() {
+        to[k] = from[k]
+    }
+}
+
+pub fn (p: mut Painter)->fill_rect(r: raster::Rect, paint: Paint) {
+    let m: raster::Matrix = p.state.matrix
+    if !m.keeps_rects() {
+        var path = raster::Path.new()
+        path->add_rect(r)
+        p->fill_shape(path, m, raster::FillRule.NonZero, paint)
+        return
+    }
+    p->fill_box(r.mapped(m), paint)
+}
+
+// In 1/256 of a px, the fraction cut off as Skia does.
+fn dot8(x: f32) i32 {
+    return i32(math::floor(math::clamp(x, -4.0e6, 4.0e6) * 256.0 + 0.5))
+}
+
+// Fills an upright rectangle of px.
+fn (p: mut Painter)->fill_box(r: raster::Rect, paint: Paint) {
+    let brush: Brush = p.brush(paint)
+    p->fill_box_with(r, brush, paint.smooth, Surface.new(0, 0))
+}
+
+fn (p: mut Painter)->fill_box_with(r: raster::Rect, brush: Brush, smooth: bool, source: Surface) {
+    if brush.is_blank() {
+        return
+    }
+    var left: i32 = dot8(r.left)
+    var top: i32 = dot8(r.top)
+    var right: i32 = dot8(r.right)
+    var bottom: i32 = dot8(r.bottom)
+    if !smooth {
+        left = i32(math::floor(r.left + 0.5)) * 256
+        top = i32(math::floor(r.top + 0.5)) * 256
+        right = i32(math::floor(r.right + 0.5)) * 256
+        bottom = i32(math::floor(r.bottom + 0.5)) * 256
+    }
+    if left >= right || top >= bottom {
+        return
+    }
+    let whole = raster::Region{
+        left: left >> 8,
+        top: top >> 8,
+        right: (right + 255) >> 8,
+        bottom: (bottom + 255) >> 8,
+    }
+    let region: raster::Region = whole.intersect(p.state.region)
+    if region.is_empty() {
+        return
+    }
+    let count: usize = usize(region.right - region.left)
+    var laid: i32 = -1
+    var threads = Threads.new()
+    for y in region.top..<region.bottom {
+        // How much of the row is inside, of 256.
+        var share: i32 = math::min((y + 1) * 256, bottom) - math::max(y * 256, top)
+        if (top >> 8) == ((bottom - 1) >> 8) {
+            share -= 1
+        }
+        let to: usize = p.place(region.left, y)
+        let plain: bool = brush.is_plain() && brush.blend == Blend.SourceOver && p.state.mask == 0
+        if plain && share == 256 && (left & 0xFF) == 0 && (right & 0xFF) == 0 {
+            cover_run(mut p.target.pixels[to..<(to + count)], brush.ink)
+            continue
+        }
+        if share != laid {
+            box_row(mut p.line[0..<count], region.left, left, right, share)
+            laid = share
+        }
+        if p.state.mask == 0 {
+            brush.lay(
+                mut p.target.pixels[to..<(to + count)],
+                region.left,
+                y,
+                p.line[0..<count],
+                mut p.inks[0..<count],
+                p.images,
+                source,
+                mut threads,
+            )
+            continue
+        }
+        copy_bytes(mut p.shade[0..<count], p.line[0..<count])
+        multiply_coverage(
+            mut p.shade[0..<count],
+            p.masks[usize(p.state.mask) - 1].row(y, region.left, count),
+        )
+        brush.lay(
+            mut p.target.pixels[to..<(to + count)],
+            region.left,
+            y,
+            p.shade[0..<count],
+            mut p.inks[0..<count],
+            p.images,
+            source,
+            mut threads,
+        )
+    }
+}
+
+// The coverage of a row of an upright rectangle, `share` of 256 of which lies inside. The roundings
+// are Skia's.
+fn box_row(line: mut []u8, from: i32, left: i32, right: i32, share: i32) {
+    if share == 256 && (left >> 8) == ((right - 1) >> 8) {
+        line[usize((left >> 8) - from)] = u8(right - left - 1)
+        return
+    }
+    for i in 0..<line.len() {
+        let x: i32 = from + i32(i)
+        let part: i32 = math::min((x + 1) * 256, right) - math::max(x * 256, left)
+        line[i] = u8(math::min((share * part) >> 8, 255))
+    }
+}
+
+pub fn (p: mut Painter)->fill_round_rect(r: raster::RoundRect, paint: Paint) {
+    if r.is_plain() {
+        p->fill_rect(r.rect, paint)
+        return
+    }
+    var path = raster::Path.new()
+    path->add_round_rect(r)
+    p->fill_path(path, raster::FillRule.NonZero, paint)
+}
+
+// Fills what lies in one rounded rectangle and not in the other: borders of one colour.
+pub fn (p: mut Painter)->fill_between(
+    outer: raster::RoundRect,
+    inner: raster::RoundRect,
+    paint: Paint,
+) {
+    var path = raster::Path.new()
+    path->add_round_rect(outer)
+    if !inner.rect.is_empty() {
+        path->add_round_rect(inner)
+    }
+    p->fill_path(path, raster::FillRule.EvenOdd, paint)
+}
+
+// Paints all the clip leaves.
+pub fn (p: mut Painter)->fill_all(paint: Paint) {
+    let all: raster::Region = p.state.region
+    let whole = raster::Rect{
+        left: f32(all.left),
+        top: f32(all.top),
+        right: f32(all.right),
+        bottom: f32(all.bottom),
+    }
+    p->fill_box_with(whole, p.brush(paint), false, Surface.new(0, 0))
+}

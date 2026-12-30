@@ -1,0 +1,333 @@
+// Runs the public URL tests of WPT: `kova run cmd/wpt_url -- <.suites/wpt/url/resources> [-v]`.
+
+import net::url
+import std
+import std::fs
+import std::json
+import std::serde
+import std::stdout
+
+struct Score {
+    name: String,
+    passed: usize,
+    failed: usize,
+    // What failed, for `-v`.
+    details: List<String>,
+}
+
+fn Score.new(name: String) Score {
+    return Score{ name: name.clone(), passed: 0, failed: 0, details: List<String>.new() }
+}
+
+fn (s: mut Score)->add(ok: bool, detail: String) {
+    if ok {
+        s.passed += 1
+    } else {
+        s.failed += 1
+        s.details->push(detail.clone())
+    }
+}
+
+fn text_of(v: json::Value, key: String) ?String {
+    let found: ?json::Value = v.get(key)
+    if found == null {
+        return null
+    }
+    return found.text().clone()
+}
+
+fn part(u: url::Url, name: String) String {
+    match name {
+        "href" => return u.href().clone()
+        "protocol" => return u.protocol().clone()
+        "username" => return u.username().clone()
+        "password" => return u.password().clone()
+        "host" => return u.host().clone()
+        "hostname" => return u.hostname().clone()
+        "port" => return u.port_text()
+        "pathname" => return u.pathname().clone()
+        "search" => return u.search().clone()
+        "hash" => return u.hash_text().clone()
+        "origin" => return u.origin().serialize()
+        "searchParams" => return url::SearchParams.parse(u.query() ?? "").serialize()
+        _ => return "?"
+    }
+}
+
+// The escape at `i` as a UTF-16 unit; null when there is none.
+fn unit_at(text: String, i: usize) ?u16 {
+    if i + 6 > text.len() || text[i] != '\\' || text[i + 1] != 'u' {
+        return null
+    }
+    return u16.parse_hex(text[(i + 2)..<(i + 6)])
+}
+
+// `std::json` refuses half a surrogate pair; a URL parser sees U+FFFD there.
+fn without_lone_surrogates(text: String) String {
+    var out = ""
+    var i: usize = 0
+    for i < text.len() {
+        let unit: ?u16 = unit_at(text, i)
+        if unit == null || unit < 0xD800 || unit > 0xDFFF {
+            out->push(text[i])
+            i += 1
+            if text[i - 1] == '\\' && i < text.len() {
+                out->push(text[i])
+                i += 1
+            }
+            continue
+        }
+        let next: ?u16 = unit_at(text, i + 6)
+        if unit < 0xDC00 && next != null && next >= 0xDC00 && next <= 0xDFFF {
+            out->append(text[i..<(i + 12)])
+            i += 12
+        } else {
+            out->append("\u{FFFD}")
+            i += 6
+        }
+    }
+    return out
+}
+
+fn load(dir: String, name: String, io: std::Io) json::Value!std::IoError {
+    var file = try fs::FileReader.open("${dir}/${name}", io)
+    let text: String = try file->read_all(16 * 1024 * 1024, io)
+    let doc: json::Value!serde::DocumentError = json::deserialize<json::Value>(
+        without_lone_surrogates(text),
+    )
+    if doc.error != null {
+        try stdout::print("${name}: ${doc.error}\n", io)
+        return json::Value.Null
+    }
+    return doc
+}
+
+iterator objects(v: json::Value) json::Value in v {
+    var i: usize = 0
+    for let entry = v.item(i) {
+        i += 1
+        if entry.get("input") != null || entry.get("href") != null {
+            yield entry
+        }
+    }
+}
+
+fn parser(cases: json::Value) Score {
+    var score = Score.new("urltestdata")
+    for case in objects(cases) {
+        let input: String = text_of(case, "input") ?? ""
+        let base: ?String = text_of(case, "base")
+        let parsed_base: ?url::Url
+        if base != null {
+            parsed_base = url::Url.parse(base, null)
+        } else {
+            parsed_base = null
+        }
+        let parsed: ?url::Url
+        if base == null || parsed_base != null {
+            parsed = url::Url.parse(input, parsed_base)
+        } else {
+            parsed = null
+        }
+        if case.get("failure") != null {
+            score->add(parsed == null, "${input:?} against ${base:?} should fail")
+            continue
+        }
+        if parsed == null {
+            score->add(false, "${input:?} against ${base:?} failed")
+            continue
+        }
+        var ok: bool = true
+        var detail = "${input:?} against ${base:?}:"
+        for name in [
+            "href",
+            "origin",
+            "protocol",
+            "username",
+            "password",
+            "host",
+            "hostname",
+            "port",
+            "pathname",
+            "search",
+            "searchParams",
+            "hash",
+        ] {
+            let want: ?String = text_of(case, name)
+            let got: String = part(parsed, name)
+            if want != null && want != got {
+                ok = false
+                detail->append(" ${name} ${got:?} for ${want:?}")
+            }
+        }
+        let again: ?url::Url = url::Url.parse(parsed.href(), null)
+        if again == null || again != parsed {
+            ok = false
+            detail->append(" isn't stable")
+        }
+        score->add(ok, detail)
+    }
+    return score
+}
+
+fn setters(cases: json::Value) Score {
+    var score = Score.new("setters_tests")
+    for name in [
+        "protocol",
+        "username",
+        "password",
+        "host",
+        "hostname",
+        "port",
+        "pathname",
+        "search",
+        "hash",
+        "href",
+    ] {
+        let group: ?json::Value = cases.get(name)
+        if group == null {
+            continue
+        }
+        for case in objects(group) {
+            let href: String = text_of(case, "href") ?? ""
+            let value: String = text_of(case, "new_value") ?? ""
+            var parsed: ?url::Url = url::Url.parse(href, null)
+            if parsed == null {
+                score->add(false, "${href} failed")
+                continue
+            }
+            match name {
+                "protocol" => parsed->set_protocol(value)
+                "username" => parsed->set_username(value)
+                "password" => parsed->set_password(value)
+                "host" => parsed->set_host(value)
+                "hostname" => parsed->set_hostname(value)
+                "port" => parsed->set_port(value)
+                "pathname" => parsed->set_pathname(value)
+                "search" => parsed->set_search(value)
+                "hash" => parsed->set_hash(value)
+                _ => parsed->set_href(value)
+            }
+            var ok: bool = true
+            var detail = "${href}, ${name} = ${value:?}:"
+            let expected: ?json::Value = case.get("expected")
+            if expected == null {
+                continue
+            }
+            for key in [
+                "href",
+                "protocol",
+                "username",
+                "password",
+                "host",
+                "hostname",
+                "port",
+                "pathname",
+                "search",
+                "hash",
+            ] {
+                let want: ?String = text_of(expected, key)
+                let got: String = part(parsed, key)
+                if want != null && want != got {
+                    ok = false
+                    detail->append(" ${key} ${got:?} for ${want:?}")
+                }
+            }
+            score->add(ok, detail)
+        }
+    }
+    return score
+}
+
+fn ascii_domains(name: String, cases: json::Value) Score {
+    var score = Score.new(name)
+    for case in objects(cases) {
+        let input: String = text_of(case, "input") ?? ""
+        let output: ?String = text_of(case, "output")
+        // As `toascii.window.js`: through the host of a URL.
+        let parsed: ?url::Url = url::Url.parse("https://${input}/x", null)
+        if parsed == null {
+            score->add(output == null || output == "", "${input:?} failed for ${output:?}")
+        } else {
+            score->add(
+                output != null && parsed.host() == output,
+                "${input:?} gave ${parsed.host():?} for ${output:?}",
+            )
+        }
+    }
+    return score
+}
+
+fn percent(cases: json::Value) Score {
+    var score = Score.new("percent-encoding")
+    for case in objects(cases) {
+        let input: String = text_of(case, "input") ?? ""
+        let outputs: ?json::Value = case.get("output")
+        if outputs == null {
+            continue
+        }
+        for charset in [
+            "utf-8",
+            "windows-1252",
+            "big5",
+            "euc-kr",
+            "iso-2022-jp",
+            "gb18030",
+            "shift_jis",
+            "iso-8859-2",
+        ] {
+            let want: ?String = text_of(outputs, charset)
+            if want == null {
+                continue
+            }
+            let kind: url::Charset
+            if charset != "utf-8" {
+                kind = url::Charset.Windows1252
+            } else {
+                kind = url::Charset.Utf8
+            }
+            let parsed: ?url::Url = url::Url.parse_in(
+                "https://doesnotmatter.invalid/?${input}",
+                null,
+                kind,
+            )
+            if parsed == null {
+                score->add(false, "${input:?} failed")
+            } else {
+                score->add(
+                    parsed.search() == "?${want}",
+                    "${charset}: ${input:?} gave ${parsed.search():?} for ${want:?}",
+                )
+            }
+        }
+    }
+    return score
+}
+
+fn main(args: []String, io: std::Io) u8!std::IoError {
+    if args.len() < 2 {
+        try stdout::print("usage: wpt_url <wpt/url/resources> [-v]\n", io)
+        return 2
+    }
+    let dir: String = args[1]
+    let verbose: bool = args.contains("-v")
+    var scores = List<Score>.new()
+    scores->push(parser(try load(dir, "urltestdata.json", io)))
+    scores->push(setters(try load(dir, "setters_tests.json", io)))
+    scores->push(ascii_domains("toascii", try load(dir, "toascii.json", io)))
+    scores->push(ascii_domains("IdnaTestV2", try load(dir, "IdnaTestV2.json", io)))
+    scores->push(ascii_domains("IdnaTestV2-removed", try load(dir, "IdnaTestV2-removed.json", io)))
+    scores->push(percent(try load(dir, "percent-encoding.json", io)))
+    for score in scores {
+        try stdout::print(
+            "${score.name:<20} ${score.passed} of ${score.passed + score.failed}\n",
+            io,
+        )
+        if verbose {
+            for detail in score.details {
+                try stdout::print("    ${detail}\n", io)
+            }
+        }
+    }
+    return 0
+}

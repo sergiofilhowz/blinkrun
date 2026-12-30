@@ -1,0 +1,325 @@
+import css
+import dom
+import dom::html
+import jsvm
+
+// `Element`: its names, its place among elements, and the queries by selector.
+
+pub fn (p: Page).element_namespace_uri(this: dom::NodeId) ?String {
+    match p.dom.node(this).namespace {
+        dom::Namespace.Html => return "http://www.w3.org/1999/xhtml"
+        dom::Namespace.Svg => return "http://www.w3.org/2000/svg"
+        dom::Namespace.MathMl => return "http://www.w3.org/1998/Math/MathML"
+        dom::Namespace.None => return null
+        dom::Namespace.Other => {
+            let info: ?dom::QualifiedName = p.dom.qualified.get(this)
+            if info == null {
+                return null
+            }
+            return p.dom.atoms.text(info.address).clone()
+        }
+    }
+}
+
+pub fn (p: Page).element_prefix(this: dom::NodeId) ?String {
+    if p.dom.qualified.len() == 0 {
+        return null
+    }
+    let info: ?dom::QualifiedName = p.dom.qualified.get(this)
+    if info == null || info.prefix == 0 {
+        return null
+    }
+    return p.dom.atoms.text(info.prefix).clone()
+}
+
+pub fn (p: Page).element_local_name(this: dom::NodeId) dom::Atom {
+    return p.dom.node(this).name
+}
+
+// Whether `prefix:local` is `name`.
+fn (p: Page).has_qualified_name(node: u32, name: u32) bool {
+    let prefix: ?String = p.element_prefix(node)
+    if prefix == null {
+        return p.dom.node(node).name == name
+    }
+    return "${prefix}:${p.dom.name_text(node)}" == p.dom.atoms.text(name)
+}
+
+// The qualified name, in capitals for HTML.
+pub fn (p: mut Page)->element_tag_name(this: dom::NodeId) dom::Atom {
+    var name: u32 = p.dom.node(this).name
+    let prefix: ?String = p.element_prefix(this)
+    if prefix != null {
+        let whole: String = "${prefix}:${p.dom.atoms.text(name)}"
+        name = p.dom.atoms->intern(whole)
+    }
+    let it: dom::Node = p.dom.node(this)
+    if it.namespace == dom::Namespace.Html && p.is_html_document(it.document) {
+        return p->upper_name(name)
+    }
+    return name
+}
+
+pub fn (p: Page).non_document_type_child_node_previous_element_sibling(
+    this: dom::NodeId,
+) dom::NodeId {
+    return p.dom.previous_element(this)
+}
+
+pub fn (p: Page).non_document_type_child_node_next_element_sibling(this: dom::NodeId) dom::NodeId {
+    return p.dom.next_element(this)
+}
+
+// ---- collections -------------------------------------------------------------------------------------
+
+fn (p: mut Page)->tag_collection(root: u32, name: u32) u32 {
+    if p.dom.atoms.text(name) == "*" {
+        return p->live_collection(CollectionKind.TagName, root, 0, 0)
+    }
+    let lower: u32 = p->lower_name(name)
+    return p->live_collection(CollectionKind.TagName, root, name, lower)
+}
+
+fn (p: mut Page)->tag_ns_collection(root: u32, namespace: ?String, name: u32) u32 {
+    let address: u32
+    if namespace == "*" {
+        address = ANY_NAME
+    } else if namespace != null {
+        address = p.dom.atoms->intern(namespace)
+    } else {
+        address = 0
+    }
+    let local: u32
+    if p.dom.atoms.text(name) == "*" {
+        local = ANY_NAME
+    } else {
+        local = name
+    }
+    return p->live_collection(CollectionKind.TagNameNs, root, local, address)
+}
+
+pub fn (p: mut Page)->element_get_elements_by_tag_name(this: dom::NodeId, name: dom::Atom) u32 {
+    return p->tag_collection(this, name)
+}
+
+pub fn (p: mut Page)->element_get_elements_by_tag_name_ns(
+    this: dom::NodeId,
+    namespace: ?String,
+    name: dom::Atom,
+) u32 {
+    return p->tag_ns_collection(this, namespace, name)
+}
+
+pub fn (p: mut Page)->element_get_elements_by_class_name(this: dom::NodeId, names: dom::Atom) u32 {
+    return p->live_collection(CollectionKind.ClassName, this, names, 0)
+}
+
+pub fn (p: mut Page)->document_get_elements_by_tag_name(this: dom::NodeId, name: dom::Atom) u32 {
+    return p->tag_collection(this, name)
+}
+
+pub fn (p: mut Page)->document_get_elements_by_tag_name_ns(
+    this: dom::NodeId,
+    namespace: ?String,
+    name: dom::Atom,
+) u32 {
+    return p->tag_ns_collection(this, namespace, name)
+}
+
+pub fn (p: mut Page)->document_get_elements_by_class_name(this: dom::NodeId, names: dom::Atom) u32 {
+    return p->live_collection(CollectionKind.ClassName, this, names, 0)
+}
+
+pub fn (p: mut Page)->document_get_elements_by_name(this: dom::NodeId, name: dom::Atom) u32 {
+    return p->live_collection(CollectionKind.Named, this, name, 0)
+}
+
+// ---- selectors ----------------------------------------------------------------------------------------------
+
+// How many compiled selectors are kept.
+const SELECTORS_KEPT: usize = 512
+
+// Compiles a selector once. The caller reads it with `p.selectors.at(text)`.
+pub fn (p: mut Page)->need_selectors(vm: mut jsvm::Vm, text: String, where: u32) !jsvm::Thrown {
+    if p.selectors.contains(text) {
+        return
+    }
+    if text == "" {
+        return p->fail(mut vm, where, "SyntaxError", "The provided selector is empty.")
+    }
+    let made: css::Selectors!css::SelectorError = css::parse_selectors(text, mut p.dom.atoms)
+    if made.error != null {
+        return p->fail(mut vm, where, "SyntaxError", "'${text}' is not a valid selector.")
+    }
+    if p.selectors.len() >= SELECTORS_KEPT {
+        p.selectors->clear()
+    }
+    p.selectors->put(text.clone(), own made)
+}
+
+pub fn (p: mut Page)->parent_node_query_selector(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    selectors: String,
+    where: u32,
+) dom::NodeId!jsvm::Thrown {
+    try p->need_selectors(mut vm, selectors, where)
+    return p.selectors.at(selectors).first(p.dom, this, p.node_states)
+}
+
+pub fn (p: mut Page)->parent_node_query_selector_all(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    selectors: String,
+    where: u32,
+) u32!jsvm::Thrown {
+    try p->need_selectors(mut vm, selectors, where)
+    let found: List<u32> = p.selectors.at(selectors).all(p.dom, this, p.node_states)
+    return p->fixed_list(own found)
+}
+
+pub fn (p: mut Page)->element_matches(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    selectors: String,
+    where: u32,
+) bool!jsvm::Thrown {
+    try p->need_selectors(mut vm, selectors, where)
+    return p.selectors.at(selectors).matches(p.dom, this, this, p.node_states)
+}
+
+pub fn (p: mut Page)->element_webkit_matches_selector(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    selectors: String,
+    where: u32,
+) bool!jsvm::Thrown {
+    return try p->element_matches(mut vm, this, selectors, where)
+}
+
+pub fn (p: mut Page)->element_closest(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    selectors: String,
+    where: u32,
+) dom::NodeId!jsvm::Thrown {
+    try p->need_selectors(mut vm, selectors, where)
+    return p.selectors.at(selectors).closest(p.dom, this, p.node_states)
+}
+
+// ---- shadow trees ----------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->element_attach_shadow(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    init: ShadowRootInit,
+    where: u32,
+) dom::NodeId!jsvm::Thrown {
+    if !html::can_host(p.dom, this) {
+        return p->fail(
+            mut vm,
+            where,
+            "NotSupportedError",
+            "This element does not support attachShadow",
+        )
+    }
+    if p.lacks_shadow(this) {
+        return p->fail(
+            mut vm,
+            where,
+            "NotSupportedError",
+            "attachShadow() is disabled by disabledFeatures static field.",
+        )
+    }
+    let known: u32 = p.dom.node(this).shadow
+    // One of the markup's is handed over once, empty.
+    if known != 0 && !p.scripted_shadows.contains(known) {
+        let its: ?dom::ShadowInfo = p.dom.shadows.get(known)
+        if its != null && its.open != (init.mode == "open") {
+            return p->fail(
+                mut vm,
+                where,
+                "NotSupportedError",
+                "The requested mode does not match the existing declarative shadow root's mode",
+            )
+        }
+        p->remove_children(known)
+        p.scripted_shadows->add(known)
+        return known
+    }
+    if known != 0 {
+        return p->fail(
+            mut vm,
+            where,
+            "NotSupportedError",
+            "Shadow root cannot be created on a host which already hosts a shadow tree.",
+        )
+    }
+    let info = dom::ShadowInfo{
+        open: init.mode == "open",
+        delegates_focus: init.delegates_focus,
+        manual_slots: init.slot_assignment == "manual",
+        clonable: init.clonable,
+        serializable: init.serializable,
+    }
+    let made: u32 = p.dom->attach_shadow(this, info) ?? 0
+    p.scripted_shadows->add(made)
+    p->note(this)
+    return made
+}
+
+pub fn (p: Page).element_shadow_root(this: dom::NodeId) dom::NodeId {
+    let root: u32 = p.dom.node(this).shadow
+    let info: ?dom::ShadowInfo = p.dom.shadows.get(root)
+    if info == null || !info.open || p.is_built_in_shadow(root) {
+        return 0
+    }
+    return root
+}
+
+pub fn (p: Page).slottable_assigned_slot(this: dom::NodeId) dom::NodeId {
+    let slot: u32 = p.dom.slot_of.get(this) ?? 0
+    if slot == 0 {
+        return 0
+    }
+    let info: ?dom::ShadowInfo = p.dom.shadows.get(p.dom.root(slot))
+    if info == null || !info.open {
+        return 0
+    }
+    return slot
+}
+
+pub fn (p: Page).shadow_root_mode(this: dom::NodeId) String {
+    let info: ?dom::ShadowInfo = p.dom.shadows.get(this)
+    if info != null && info.open {
+        return "open"
+    }
+    return "closed"
+}
+
+pub fn (p: Page).shadow_root_delegates_focus(this: dom::NodeId) bool {
+    let info: ?dom::ShadowInfo = p.dom.shadows.get(this)
+    return info != null && info.delegates_focus
+}
+
+pub fn (p: Page).shadow_root_serializable(this: dom::NodeId) bool {
+    let info: ?dom::ShadowInfo = p.dom.shadows.get(this)
+    return info != null && info.serializable
+}
+
+pub fn (p: Page).shadow_root_clonable(this: dom::NodeId) bool {
+    let info: ?dom::ShadowInfo = p.dom.shadows.get(this)
+    return info != null && info.clonable
+}
+
+pub fn (p: Page).shadow_root_slot_assignment(this: dom::NodeId) String {
+    let info: ?dom::ShadowInfo = p.dom.shadows.get(this)
+    if info != null && info.manual_slots {
+        return "manual"
+    }
+    return "named"
+}
+
+pub fn (p: Page).shadow_root_host(this: dom::NodeId) dom::NodeId {
+    return p.dom.node(this).host
+}

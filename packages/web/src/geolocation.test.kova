@@ -1,0 +1,76 @@
+import std::testing
+
+// The answers are Chromium 145's, for contexts with and without the permission and a place.
+
+const PLACE_SAYS: String = "var said = [], place = navigator.geolocation; const ok = (v) => said.push(v.coords.latitude + ' ' + v.coords.accuracy), no = (e) => said.push(e.code + ' ' + e.message)"
+
+fn Street.with_place(is_granted: bool, latitude: ?f64) Street {
+    var s = Street.open()
+    if is_granted {
+        s.tabs[0].page.shared.permissions->push(Permission{ origin: "*", name: "geolocation" })
+    }
+    s->move_to(latitude)
+    s->run(0, PLACE_SAYS)
+    return s
+}
+
+fn (s: mut Street)->move_to(latitude: ?f64) {
+    let shared: mut Shared = mut s.tabs[0].page.shared
+    if latitude == null {
+        shared.geolocation = null
+    } else {
+        shared.geolocation = Geolocation{ latitude: latitude, longitude: 2.0, .. }
+    }
+    s.tabs[0]->place_changed()
+}
+
+fn (s: mut Street)->said_of(code: String) String {
+    s->run(0, "said.length = 0; ${code}")
+    s->settle()
+    return s->run(0, "said.join('|')")
+}
+
+test "who wasn't granted it is refused, and who gives no time gets no answer in time" {
+    var s = Street.with_place(false, 1.0)
+    testing::expect(s->said_of("place.getCurrentPosition(ok, no)") == "1 User denied Geolocation")
+    testing::expect(
+        s->said_of("place.getCurrentPosition(ok, no, { timeout: 0 })") == "3 Timeout expired",
+    )
+    testing::expect(s->said_of("place.getCurrentPosition(ok)") == "")
+}
+
+test "a place is told once, or at each change to those who watch" {
+    var s = Street.with_place(true, 1.5)
+    testing::expect(s->said_of("place.getCurrentPosition(ok, no)") == "1.5 0")
+    testing::expect(
+        s->said_of("var a = place.watchPosition(ok, no), b = place.watchPosition(ok, no)")
+        == "1.5 0|1.5 0",
+    )
+    testing::expect(s->run(0, "[a, b]") == "1,2")
+    s->run(0, "said.length = 0; place.clearWatch(b)")
+    s->move_to(3.0)
+    s->settle()
+    testing::expect(s->run(0, "said.join('|')") == "2 |3 0")
+}
+
+test "without a place there is no answer, but the end of the time" {
+    var s = Street.with_place(true, null)
+    testing::expect(s->said_of("place.getCurrentPosition(ok, no)") == "")
+    testing::expect(
+        s->said_of("place.getCurrentPosition(ok, no, { timeout: 200 })") == "3 Timeout expired",
+    )
+    s->move_to(1.0)
+    testing::expect(s->said_of("place.getCurrentPosition(ok, no)") == "2 |1 0")
+    s->move_to(null)
+    testing::expect(s->said_of("place.getCurrentPosition(ok, no, { maximumAge: 1e6 })") == "1 0")
+}
+
+test "what a place looks like as JSON" {
+    var s = Street.with_place(true, 1.0)
+    testing::expect(
+        s->said_of(
+            "place.getCurrentPosition((v) => said.push(String(v), String(v.coords), Object.keys(v.toJSON()), Object.keys(v.coords.toJSON()), v.coords === v.coords, v.timestamp % 1))",
+        )
+        == "[object GeolocationPosition]|[object GeolocationCoordinates]|timestamp,coords|accuracy,latitude,longitude,altitude,altitudeAccuracy,heading,speed|true|0",
+    )
+}

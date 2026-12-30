@@ -1,0 +1,44 @@
+import gfx::inflate
+import std::testing
+
+fn check(data: []u8) usize {
+    let small: List<u8> = zlib(data)
+    let back: ?List<u8> = inflate::inflate(small, inflate::Wrapper.Deflate)
+    testing::expect(back != null)
+    if back != null {
+        testing::expect(back.len() == data.len())
+        testing::expect(back == data)
+    }
+    return small.len()
+}
+
+test "what is compressed comes back" {
+    testing::expect(check([]) < 20)
+    testing::expect(check([7]) < 20)
+    testing::expect(check("abcabcabcabcabcabcabcabc".bytes()) < 30)
+    testing::expect(check(List<u8>.filled(100000, 0)) < 200)
+    var noise = List<u8>.new()
+    var mixed = List<u8>.new()
+    var x: u32 = 1
+    for i in 0..<300000 {
+        x = x *% 1664525 +% 1013904223
+        noise->push(u8(x >> 24))
+        if (i / 1000) % 3 == 0 {
+            mixed->push(u8(x >> 30))
+        } else {
+            mixed->push(u8(i % 7))
+        }
+    }
+    testing::expect(check(noise) < 303000)
+    testing::expect(check(mixed) < 60000)
+}
+
+test "a checksum known from elsewhere" {
+    testing::expect(adler32("Wikipedia".bytes()) == 0x11E60398)
+    // As Python's zlib gives it.
+    var long = List<u8>.new()
+    for i in 0..<20000 {
+        long->push(u8((i * 7) % 256))
+    }
+    testing::expect(adler32(long) == 0x37D1E8CB)
+}

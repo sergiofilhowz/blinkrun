@@ -1,0 +1,210 @@
+import jsvm
+import std::math
+
+// The set algebra of `Set.prototype`: union, intersection and the others.
+
+// What a method reads of its argument.
+struct SetRecord {
+    object: Value,
+    size: f64,
+    has: Value,
+    keys: Value,
+}
+
+// `GetSetRecord`.
+fn set_record(vm: mut Vm, host: mut Host, args: Args, name: String) SetRecord!Thrown {
+    let o: Value = vm.arg(args, 0)
+    if !o.is_object() {
+        return vm->throw_type("${name} argument must be an object")
+    }
+    let raw: Value = try vm->get(mut host, o, K_SIZE)
+    let n: f64 = try vm->to_number(mut host, raw)
+    if math::is_nan(n) {
+        return vm->throw_type("The .size property is NaN")
+    }
+    let size: f64 = math::trunc(n)
+    if size < 0.0 {
+        return vm->throw_range("'${number_text(size)}' is an invalid size")
+    }
+    let has: Value = try vm->get(mut host, o, K_HAS)
+    if !vm.is_callable(has) {
+        return vm->throw_type("string \"has\" is not a function")
+    }
+    let keys: Value = try vm->get(mut host, o, K_KEYS)
+    if !vm.is_callable(keys) {
+        return vm->throw_type("string \"keys\" is not a function")
+    }
+    return SetRecord{ object: o, size: size, has: has, keys: keys }
+}
+
+fn (r: SetRecord).contains(vm: mut Vm, host: mut Host, v: Value) bool!Thrown {
+    let found: Value = try vm->call(mut host, r.has, r.object, [v])
+    return vm.truthy(found)
+}
+
+fn (r: SetRecord).walk(vm: mut Vm, host: mut Host) Iter!Thrown {
+    let it: Value = try vm->call(mut host, r.keys, r.object, [])
+    if !it.is_object() {
+        return vm->throw_type("Result of the keys method is not an object")
+    }
+    return try iterate_object(mut vm, mut host, it)
+}
+
+// A new set with the keys of a table.
+fn copy_table(vm: mut Vm, t: Value) Value {
+    let to: Value = vm->new_table(false)
+    var at: u32 = vm->table_next(t, 0)
+    for at != u32.MAX {
+        vm->table_put(to, vm.table_key(t, at), TRUE)
+        at = vm->table_next(t, at + 1)
+    }
+    return to
+}
+
+fn set_from(vm: mut Vm, table: Value) Value {
+    let proto: Value = vm.intrinsic(jsvm::Intrinsic.SetPrototype)
+    return new_map(mut vm, proto, jsvm::CLASS_SET, table)
+}
+
+fn contains(vm: mut Vm, t: Value, v: Value) bool {
+    let found: Value = vm->table_find(t, v)
+    return !found.is_hole()
+}
+
+fn set_union(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let name = "Set.prototype.union"
+    let t: Value = try table_of(mut vm, mut host, args, jsvm::CLASS_SET, name)
+    let other: SetRecord = try set_record(mut vm, mut host, args, name)
+    var it: Iter = try other.walk(mut vm, mut host)
+    let out: Value = copy_table(mut vm, t)
+    for let v = try next_item(mut vm, mut host, mut it) {
+        vm->table_put(out, table_key_of(v), TRUE)
+    }
+    return set_from(mut vm, out)
+}
+
+fn set_intersection(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let name = "Set.prototype.intersection"
+    let t: Value = try table_of(mut vm, mut host, args, jsvm::CLASS_SET, name)
+    let other: SetRecord = try set_record(mut vm, mut host, args, name)
+    let out: Value = vm->new_table(false)
+    if f64(vm.table_size(t)) <= other.size {
+        var at: u32 = vm->table_next(t, 0)
+        for at != u32.MAX {
+            let v: Value = vm.table_key(t, at)
+            if try other.contains(mut vm, mut host, v) {
+                vm->table_put(out, v, TRUE)
+            }
+            at = vm->table_next(t, at + 1)
+        }
+        return set_from(mut vm, out)
+    }
+    var it: Iter = try other.walk(mut vm, mut host)
+    for let v = try next_item(mut vm, mut host, mut it) {
+        let key: Value = table_key_of(v)
+        if contains(mut vm, t, key) {
+            vm->table_put(out, key, TRUE)
+        }
+    }
+    return set_from(mut vm, out)
+}
+
+fn set_difference(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let name = "Set.prototype.difference"
+    let t: Value = try table_of(mut vm, mut host, args, jsvm::CLASS_SET, name)
+    let other: SetRecord = try set_record(mut vm, mut host, args, name)
+    if f64(vm.table_size(t)) <= other.size {
+        let out: Value = copy_table(mut vm, t)
+        var at: u32 = vm->table_next(t, 0)
+        for at != u32.MAX {
+            let v: Value = vm.table_key(t, at)
+            if try other.contains(mut vm, mut host, v) {
+                vm->table_remove(out, v)
+            }
+            at = vm->table_next(t, at + 1)
+        }
+        return set_from(mut vm, out)
+    }
+    var it: Iter = try other.walk(mut vm, mut host)
+    let out: Value = copy_table(mut vm, t)
+    for let v = try next_item(mut vm, mut host, mut it) {
+        vm->table_remove(out, table_key_of(v))
+    }
+    return set_from(mut vm, out)
+}
+
+fn set_symmetric_difference(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let name = "Set.prototype.symmetricDifference"
+    let t: Value = try table_of(mut vm, mut host, args, jsvm::CLASS_SET, name)
+    let other: SetRecord = try set_record(mut vm, mut host, args, name)
+    var it: Iter = try other.walk(mut vm, mut host)
+    let out: Value = copy_table(mut vm, t)
+    for let v = try next_item(mut vm, mut host, mut it) {
+        // `this` as it is now decides, which the iterator may have changed.
+        let key: Value = table_key_of(v)
+        if contains(mut vm, t, key) {
+            vm->table_remove(out, key)
+        } else {
+            vm->table_put(out, key, TRUE)
+        }
+    }
+    return set_from(mut vm, out)
+}
+
+fn set_is_subset_of(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let name = "Set.prototype.isSubsetOf"
+    let t: Value = try table_of(mut vm, mut host, args, jsvm::CLASS_SET, name)
+    let other: SetRecord = try set_record(mut vm, mut host, args, name)
+    if f64(vm.table_size(t)) > other.size {
+        return FALSE
+    }
+    var at: u32 = vm->table_next(t, 0)
+    for at != u32.MAX {
+        if !(try other.contains(mut vm, mut host, vm.table_key(t, at))) {
+            return FALSE
+        }
+        at = vm->table_next(t, at + 1)
+    }
+    return TRUE
+}
+
+fn set_is_superset_of(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let name = "Set.prototype.isSupersetOf"
+    let t: Value = try table_of(mut vm, mut host, args, jsvm::CLASS_SET, name)
+    let other: SetRecord = try set_record(mut vm, mut host, args, name)
+    if f64(vm.table_size(t)) < other.size {
+        return FALSE
+    }
+    var it: Iter = try other.walk(mut vm, mut host)
+    for let v = try next_item(mut vm, mut host, mut it) {
+        if !contains(mut vm, t, table_key_of(v)) {
+            try close(mut vm, mut host, it)
+            return FALSE
+        }
+    }
+    return TRUE
+}
+
+fn set_is_disjoint_from(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let name = "Set.prototype.isDisjointFrom"
+    let t: Value = try table_of(mut vm, mut host, args, jsvm::CLASS_SET, name)
+    let other: SetRecord = try set_record(mut vm, mut host, args, name)
+    if f64(vm.table_size(t)) <= other.size {
+        var at: u32 = vm->table_next(t, 0)
+        for at != u32.MAX {
+            if try other.contains(mut vm, mut host, vm.table_key(t, at)) {
+                return FALSE
+            }
+            at = vm->table_next(t, at + 1)
+        }
+        return TRUE
+    }
+    var it: Iter = try other.walk(mut vm, mut host)
+    for let v = try next_item(mut vm, mut host, mut it) {
+        if contains(mut vm, t, table_key_of(v)) {
+            try close(mut vm, mut host, it)
+            return FALSE
+        }
+    }
+    return TRUE
+}

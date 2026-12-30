@@ -1,0 +1,28 @@
+{"job": "ee4e48713141", "answer": {"steps": [null, true, true, true, "<div contenteditable=\"\" style=\"white-space:pre\">abc\n<i>def</i></div> | #def:3 | input insertLineBreak ; input insertText "], "errors": []}}
+{"job": "9487b6a3cfd5", "answer": {"steps": [null, true, true, true, "<div contenteditable=\"\">abc<br><i>def</i></div> | #def:3 | input insertLineBreak ; input insertText "], "errors": []}}
+{"job": "2ed1ef549fe7", "answer": {"steps": [null, true, true, true, "<div contenteditable=\"\">a<i><br>def</i>bc</div> | #def:3 | input insertLineBreak ; input insertText "], "errors": []}}
+{"job": "90e2bb369815", "answer": {"steps": [null, true, true, true, "<div contenteditable=\"\" style=\"white-space:pre;display:inline\">abc\n<i>def</i>\n</div> | #def:3 | input insertParagraph ; input insertText "], "errors": []}}
+{"job": "9462a49038c5", "answer": {"steps": [null, true, true, true, "<div contenteditable=\"\" style=\"white-space:pre-line;display:inline-block\">ab<i>\ndef</i>c</div> | #def:3 | input insertParagraph ; input insertText "], "errors": []}}
+{"job": "1503620bb0cd", "answer": {"steps": [null, true, true, true, "<div contenteditable=\"\"><p>abc</p><p><i>def</i></p></div> | #def:3 | input insertParagraph ; input insertText "], "errors": []}}
+{"job": "8d49360b5a40", "answer": {"steps": [null, true, true, true, "<div contenteditable=\"\"><p>ab</p><p><i>def</i>c</p></div> | #def:3 | input insertParagraph ; input insertText "], "errors": []}}
+{"job": "34a4b5f49417", "answer": {"steps": [null, true, true, true, "<div contenteditable=\"\"><p><br></p><p><i>def</i>abc</p></div> | #def:3 | input insertParagraph ; input insertText "], "errors": []}}
+{"job": "c14993b92bf4", "answer": {"steps": [null, true, "<span contenteditable=\"\" style=\"display:block; white-space:normal\">a<br>b</span> | #b:0 | input insertParagraph "], "errors": []}}
+{"job": "4e940d65c0e8", "answer": {"steps": [null, "<span contenteditable=\"\" style=\"display:block; white-space:normal\">a<br>b</span> | #b:0 | beforeinput insertParagraph #ab:1~#ab:1; input insertParagraph "], "errors": []}}
+{"job": "d3e1506cd80e", "answer": {"steps": [null, true, "<span contenteditable=\"\" style=\"display:block; white-space:pre\">a\nb</span> | #b:0 | input insertParagraph "], "errors": []}}
+{"job": "7be8c17fa78c", "answer": {"steps": [null, true, "<div contenteditable=\"plaintext-only\"><p><br></p><p>AB</p></div> | #AB:0 | input insertParagraph "], "errors": []}}
+{"job": "ed089b0b5e2a", "answer": {"steps": [null, true, true, "<div contenteditable=\"plaintext-only\"><p>A</p><p>xB</p></div> | #xB:1 | input insertParagraph ; input insertText "], "errors": []}}
+{"job": "04b05f403f50", "answer": {"steps": [null, true, true, "<div contenteditable=\"plaintext-only\"><p style=\"white-space:pre\">A</p><p style=\"white-space:pre\">xB</p></div> | #xB:1 | input insertParagraph ; input insertText "], "errors": []}}
+{"job": "976aaed3a582", "answer": {"steps": [null, true, true, "<div contenteditable=\"plaintext-only\"><b>AB</b><div><b>x</b></div></div> | #x:1 | input insertParagraph ; input insertText "], "errors": []}}
+{"job": "358fb72ce3b5", "answer": {"steps": [null, true, true, "<div contenteditable=\"plaintext-only\">A<div>xB</div></div> | #xB:1 | input insertParagraph ; input insertText "], "errors": []}}
+{"job": "1af5891450aa", "answer": {"steps": [null, "<div contenteditable=\"plaintext-only\"><p>A\nxB</p></div> | #xB:1 | beforeinput insertLineBreak ; input insertLineBreak ; beforeinput insertText ; input insertText "], "errors": []}}
+{"job": "64ab362d454f", "answer": {"steps": [null, "<div contenteditable=\"plaintext-only\"><p>A\nxB</p></div> | #xB:1 | beforeinput insertLineBreak ; input insertLineBreak ; beforeinput insertText ; input insertText "], "errors": []}}
+{"job": "72cca5a36a21", "answer": {"steps": [null, true, "<span contenteditable=\"\">\\n<br></span> | #\\n:2 | input insertText "], "errors": []}}
+{"job": "bea7e6fb4c93", "answer": {"steps": [null, true, "<div contenteditable=\"\">ax<div>yb</div></div> | #yb:1 | input insertText ; input insertText ; input insertText "], "errors": []}}
+{"job": "b8f74cb151c4", "answer": {"steps": [null, true, "<span contenteditable=\"\">ax<br>yb</span> | #yb:1 | input insertText ; input insertText ; input insertText "], "errors": []}}
+{"job": "63ecc3fe71b1", "answer": {"steps": [null, true, "<span contenteditable=\"\"><br><br></span> | span:1 | input insertText "], "errors": []}}
+{"job": "548628e067c9", "answer": {"steps": [null, true, true, true, "<div contenteditable=\"\">abc<p>x</p></div> | #x:1 | input insertParagraph ; input insertText "], "errors": []}}
+{"job": "5fa09eba6930", "answer": {"steps": [null, true, true, true, "<div contenteditable=\"\"><h1>abc</h1><p>x</p></div> | #x:1 | input insertParagraph ; input insertText "], "errors": []}}
+{"job": "75c26598e358", "answer": {"steps": [null, true, true, true, "<div contenteditable=\"\"><p><br></p><p><br></p><ol><li>b</li></ol></div> | p:0 | input insertParagraph ; input insertParagraph "], "errors": []}}
+{"job": "40d1670c0917", "answer": {"steps": [null, true, true, "<div contenteditable=\"\"><div>abc</div><div><br></div></div> | div:0 | input insertParagraph "], "errors": []}}
+{"job": "54e54f0efbad", "answer": {"steps": [null, true, true, "<div contenteditable=\"\">a<p>b</p></div> | #b:0 | input insertParagraph "], "errors": []}}
+{"job": "b3b8989bb49e", "answer": {"steps": [null, "div", "<div contenteditable=\"\">ab</div> | #ab:1 | "], "errors": []}}

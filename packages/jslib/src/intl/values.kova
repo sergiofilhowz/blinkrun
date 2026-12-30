@@ -1,0 +1,12 @@
+import text::intl
+
+// `Intl.supportedValuesOf`.
+
+fn supported_values_of(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let key: String = try vm->to_text(mut host, vm.arg(args, 0))
+    let values: ?List<String> = intl::supported_values(key)
+    if values == null {
+        return vm->throw_range("Invalid key : ${key}")
+    }
+    return text_array(mut vm, values)
+}

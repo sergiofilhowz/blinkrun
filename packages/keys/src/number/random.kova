@@ -1,0 +1,26 @@
+import keys::hash
+
+// Random bytes stretched from a seed: SHA-256 over the seed and a counter. From 32 bytes of the
+// system's generator nobody can predict them; from a fixed seed a run repeats itself.
+pub struct Random {
+    seed: List<u8>,
+    count: u64 = 0,
+    left: List<u8> = List<u8>.new(),
+}
+
+pub fn Random.new(seed: []u8) Random {
+    return Random{ seed: seed.clone(), .. }
+}
+
+pub fn (r: mut Random)->bytes(length: usize) List<u8> {
+    for r.left.len() < length {
+        var h: hash::Hasher = hash::Hasher.new(hash::Algorithm.Sha256)
+        h->update(r.seed)
+        h->update(u64.to_little_endian(r.count))
+        r.left->append(h.digest())
+        r.count += 1
+    }
+    let out: List<u8> = r.left[..<length].clone()
+    r.left->drop_first(length)
+    return out
+}

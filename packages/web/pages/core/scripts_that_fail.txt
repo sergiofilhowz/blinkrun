@@ -1,0 +1,37 @@
+bracket 	a dcl load frame load error
+bracket defer	a dcl load frame load error
+bracket async	a dcl load frame load error
+bracket type=module	a dcl load frame load error
+bracket type=module async	a dcl load frame load error
+braces 	a dcl load frame load error
+braces defer	a dcl load frame load error
+braces async	a dcl load frame load error
+braces type=module	a dcl load frame load error
+braces type=module async	a dcl load frame load error
+port 	a dcl load frame load error
+port defer	a dcl load frame load error
+port async	a dcl load frame load error
+port type=module	a dcl load frame load error
+port type=module async	a dcl load frame load error
+empty 	a dcl load frame load error
+empty defer	a dcl load frame load error
+empty async	a dcl load frame load error
+empty type=module	a dcl load frame load error
+empty type=module async	a dcl load frame load error
+far 	error a dcl load frame load
+far defer	a error dcl load frame load
+far async	a dcl error load frame load
+far type=module	a error dcl load frame load
+far type=module async	a dcl error load frame load
+scheme 	error a dcl load frame load
+scheme defer	a error dcl load frame load
+scheme async	a dcl error load frame load
+scheme type=module	a error dcl load frame load
+scheme type=module async	a dcl error load frame load
+made script bracket	a dcl load frame load error
+made module bracket	a dcl load frame load error
+made script empty	a dcl load frame load error
+made module empty	a dcl load frame load error
+made script far	a dcl error load frame load
+made module far	a dcl error load frame load
+urls	TypeError TypeError TypeError http://a{b}.test/ TypeError

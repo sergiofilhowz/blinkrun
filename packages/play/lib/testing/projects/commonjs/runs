@@ -1,0 +1,4 @@
+test
+test --list
+test places.spec.ts:6:5 --list
+test places.spec.ts:6:1 --list

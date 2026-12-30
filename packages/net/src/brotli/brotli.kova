@@ -1,0 +1,1136 @@
+// Decompression of Brotli (RFC 7932) from pieces of any size. The module depends on nothing but
+// `std`, so that it can move to where fonts need it too.
+
+import std
+
+pub enum BrotliError implements std::Error, std::Equality {
+    Corrupt,
+    // Inside this module only: the step needs more input and will be done again.
+    Starved,
+}
+
+// Which of the three kinds of block a symbol belongs to.
+const LITERALS: usize = 0
+const COMMANDS: usize = 1
+const DISTANCES: usize = 2
+
+const ROOT: u32 = 8
+const SLACK: usize = 16
+const ROOM: usize = 65536
+const LONGEST_CODE: usize = 15
+
+const BLOCK_BASE: [26]u32 = [
+    1,
+    5,
+    9,
+    13,
+    17,
+    25,
+    33,
+    41,
+    49,
+    65,
+    81,
+    97,
+    113,
+    145,
+    177,
+    209,
+    241,
+    305,
+    369,
+    497,
+    753,
+    1265,
+    2289,
+    4337,
+    8433,
+    16625,
+]
+const BLOCK_BITS: String = "\x02\x02\x02\x02\x03\x03\x03\x03\x04\x04\x04\x04\x05\x05\x05\x05\x06\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x18"
+const INSERT_BASE: [24]u32 = [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    8,
+    10,
+    14,
+    18,
+    26,
+    34,
+    50,
+    66,
+    98,
+    130,
+    194,
+    322,
+    578,
+    1090,
+    2114,
+    6210,
+    22594,
+]
+const INSERT_BITS: String = "\x00\x00\x00\x00\x00\x00\x01\x01\x02\x02\x03\x03\x04\x04\x05\x05\x06\x07\x08\x09\x0a\x0c\x0e\x18"
+const COPY_BASE: [24]u32 = [
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    12,
+    14,
+    18,
+    22,
+    30,
+    38,
+    54,
+    70,
+    102,
+    134,
+    198,
+    326,
+    582,
+    1094,
+    2118,
+]
+const COPY_BITS: String = "\x00\x00\x00\x00\x00\x00\x00\x00\x01\x01\x02\x02\x03\x03\x04\x04\x05\x05\x06\x07\x08\x09\x0a\x18"
+// For each 64 command symbols, the first insert code and the first copy code.
+const CELL_INSERT: String = "\x00\x00\x00\x00\x08\x08\x00\x10\x08\x10\x10"
+const CELL_COPY: String = "\x00\x08\x00\x08\x00\x08\x10\x00\x10\x08\x10"
+const CODE_ORDER: String = "\x01\x02\x03\x04\x00\x05\x11\x06\x10\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f"
+// The fixed code of the lengths of the code lengths, by four bits.
+const LENGTH_LENGTH: String = "\x02\x02\x02\x03\x02\x02\x02\x04\x02\x02\x02\x03\x02\x02\x02\x04"
+const LENGTH_VALUE: String = "\x00\x04\x03\x02\x00\x04\x03\x01\x00\x04\x03\x02\x00\x04\x03\x05"
+
+enum Stage implements std::Equality {
+    Start,
+    BlockHeader,
+    Skipping,
+    Stored,
+    Command,
+    Literals,
+    Distance,
+    Done,
+}
+
+struct Blocks {
+    count: usize,
+    // The current type and the one before it.
+    kind: usize,
+    previous: usize,
+    left: usize,
+    // Tables of the codes for types and lengths, when there is more than one type.
+    kinds: usize,
+    lengths: usize,
+}
+
+fn Blocks.one() Blocks {
+    return Blocks{ count: 1, kind: 0, previous: 1, left: usize.MAX, kinds: 0, lengths: 0 }
+}
+
+// What the header of a meta-block says.
+struct Meta {
+    left: usize,
+    last: bool,
+    blocks: [3]Blocks,
+    postfix: u32,
+    direct: u32,
+    modes: List<u8>,
+    literal_map: List<u8>,
+    // For each kind of literal block, whether one tree serves all its contexts.
+    single: List<bool>,
+    distance_map: List<u8>,
+    // All decoding tables, one after another. An entry has the length of its code in the low byte
+    // and the symbol in bits 16 up; a link to a second table has bit 15, the bits of that table,
+    // and its place from the start.
+    tables: List<u32>,
+    // Where the table of each tree starts.
+    trees: [3]List<u32>,
+}
+
+fn Meta.empty() Meta {
+    return Meta{
+        left: 0,
+        last: false,
+        blocks: [Blocks.one(), Blocks.one(), Blocks.one()],
+        postfix: 0,
+        direct: 0,
+        modes: List<u8>.new(),
+        literal_map: List<u8>.new(),
+        single: List<bool>.new(),
+        distance_map: List<u8>.new(),
+        tables: List<u32>.new(),
+        trees: [List<u32>.new(), List<u32>.new(), List<u32>.new()],
+    }
+}
+
+pub struct BrotliDecoder {
+    stage: Stage,
+    input: List<u8>,
+    at: usize,
+    bits: u64,
+    bit_count: u32,
+    window_size: usize,
+    // The last output, for distances that reach behind this piece's.
+    window: List<u8>,
+    // How much came out before this piece.
+    total: usize,
+    meta: Meta,
+    literals_left: usize,
+    copy_length: usize,
+    // The command repeats the last distance without saying so.
+    same_distance: bool,
+    // The last four distances, the newest at `newest`.
+    ring: [4]usize,
+    newest: usize,
+    // The last two bytes of the output, the newest first.
+    recent: [2]u8,
+    // While a piece is read: where the output ends. What `out` has past it is room, so that copies
+    // can write in blocks.
+    end: usize,
+}
+
+pub fn BrotliDecoder.new() BrotliDecoder {
+    return BrotliDecoder{
+        stage: Stage.Start,
+        input: List<u8>.new(),
+        at: 0,
+        bits: 0,
+        bit_count: 0,
+        window_size: 0,
+        window: List<u8>.new(),
+        total: 0,
+        meta: Meta.empty(),
+        literals_left: 0,
+        copy_length: 0,
+        same_distance: false,
+        ring: [16, 15, 11, 4],
+        newest: 3,
+        recent: [0, 0],
+        end: 0,
+    }
+}
+
+pub fn (d: BrotliDecoder).is_done() bool {
+    return d.stage == Stage.Done
+}
+
+// Appends to `out` what `piece` adds to the input so far.
+pub fn (d: mut BrotliDecoder)->push(piece: []u8, out: mut List<u8>) !BrotliError {
+    if d.stage == Stage.Done {
+        return
+    }
+    if d.at > 0 {
+        d.input->drop_first(d.at)
+        d.at = 0
+    }
+    d.input->append(piece)
+    let before: usize = out.len()
+    d.end = before
+    for d.stage != Stage.Done {
+        let raw: bool = d.stage == Stage.Stored || d.stage == Stage.Skipping
+        if raw && d.meta.left > 0 && d.at == d.input.len() {
+            break
+        }
+        // A step reads all it needs before it changes anything else, so it can be done again from
+        // here.
+        let at: usize = d.at
+        let bits: u64 = d.bits
+        let bit_count: u32 = d.bit_count
+        let stepped: !BrotliError = d->step(mut out, before)
+        if stepped.error == BrotliError.Starved {
+            d.at = at
+            d.bits = bits
+            d.bit_count = bit_count
+            break
+        }
+        if stepped.error != null {
+            out->keep_first(d.end)
+            return stepped.error
+        }
+    }
+    out->keep_first(d.end)
+    let produced: usize = d.end - before
+    d.total += produced
+    if produced >= d.window_size {
+        d.window->clear()
+        d.window->append(out[(out.len() - d.window_size)..])
+    } else {
+        let whole: usize = d.window.len() + produced
+        if whole > d.window_size {
+            d.window->drop_first(whole - d.window_size)
+        }
+        d.window->append(out[before..])
+    }
+}
+
+// Makes sure that `out` has `count` bytes past the end, and those that a copy in blocks writes too
+// many.
+fn (d: BrotliDecoder).make_room(out: mut List<u8>, count: usize) {
+    if out.len() < d.end + count + SLACK {
+        out->append(List<u8>.filled(count + ROOM, 0))
+    }
+}
+
+// Writes `bytes`, which are not of `out`, at the end.
+fn (d: mut BrotliDecoder)->put(bytes: []u8, out: mut List<u8>) {
+    d.make_room(mut out, bytes.len())
+    copy_into(mut out[d.end..<(d.end + bytes.len())], bytes)
+    d.end += bytes.len()
+}
+
+fn copy_into(to: mut []u8, from: []u8) {
+    for i, b in from {
+        to[i] = b
+    }
+}
+
+// Loads bytes until `count` bits (at most 56) are there or the input ends.
+fn (d: mut BrotliDecoder)->fill(count: u32) {
+    for d.bit_count < count && d.at < d.input.len() {
+        d.bits |= u64(d.input[d.at]) << u64(d.bit_count)
+        d.at += 1
+        d.bit_count += 8
+    }
+}
+
+fn (d: mut BrotliDecoder)->take(count: u32) u32!BrotliError {
+    if d.bit_count < count {
+        d->fill(count)
+        if d.bit_count < count {
+            return BrotliError.Starved
+        }
+    }
+    let value: u32 = u32(d.bits & ((u64(1) << u64(count)) - 1))
+    d.bits >>= u64(count)
+    d.bit_count -= count
+    return value
+}
+
+// Reads one symbol of the code whose table starts at `table` of `tables`.
+fn (d: mut BrotliDecoder)->symbol(tables: []u32, table: usize) usize!BrotliError {
+    d->fill(u32(LONGEST_CODE))
+    var entry: u32 = tables[table + usize(d.bits & 0xFF)]
+    let used: u32
+    if (entry & 0x8000) != 0 {
+        let more: u32 = (entry >> 8) & 15
+        let second: usize = usize((d.bits >> u64(ROOT)) & ((u64(1) << u64(more)) - 1))
+        entry = tables[table + usize(entry >> 16) + second]
+        used = ROOT + (entry & 0xFF)
+    } else {
+        used = entry & 0xFF
+    }
+    if used > d.bit_count {
+        return BrotliError.Starved
+    }
+    d.bits >>= u64(used)
+    d.bit_count -= used
+    return usize(entry >> 16)
+}
+
+// The same with a table of the current meta-block.
+fn (d: mut BrotliDecoder)->meta_symbol(table: usize) usize!BrotliError {
+    d->fill(u32(LONGEST_CODE))
+    var entry: u32 = d.meta.tables[table + usize(d.bits & 0xFF)]
+    let used: u32
+    if (entry & 0x8000) != 0 {
+        let more: u32 = (entry >> 8) & 15
+        let second: usize = usize((d.bits >> u64(ROOT)) & ((u64(1) << u64(more)) - 1))
+        entry = d.meta.tables[table + usize(entry >> 16) + second]
+        used = ROOT + (entry & 0xFF)
+    } else {
+        used = entry & 0xFF
+    }
+    if used > d.bit_count {
+        return BrotliError.Starved
+    }
+    d.bits >>= u64(used)
+    d.bit_count -= used
+    return usize(entry >> 16)
+}
+
+fn (d: mut BrotliDecoder)->step(out: mut List<u8>, base: usize) !BrotliError {
+    match d.stage {
+        Stage.Start => {
+            d.window_size = (usize(1) << usize(try d->window_bits())) - 16
+            d.stage = Stage.BlockHeader
+        }
+        Stage.BlockHeader => try d->block_header()
+        Stage.Skipping => {
+            let count: usize = d->pass_over()
+            d.meta.left -= count
+            if d.meta.left == 0 {
+                try d->end_block()
+            }
+        }
+        Stage.Stored => {
+            var count: usize = d.input.len() - d.at
+            if count > d.meta.left {
+                count = d.meta.left
+            }
+            d.make_room(mut out, count)
+            copy_into(mut out[d.end..<(d.end + count)], d.input[d.at..<(d.at + count)])
+            d.end += count
+            d.at += count
+            d.meta.left -= count
+            d->note_recent(out, base)
+            if d.meta.left == 0 {
+                try d->end_block()
+            }
+        }
+        Stage.Command => try d->command()
+        Stage.Literals => try d->run_literals(mut out)
+        Stage.Distance => try d->copy_match(mut out, base)
+        Stage.Done => {}
+    }
+}
+
+fn (d: mut BrotliDecoder)->pass_over() usize {
+    var count: usize = d.input.len() - d.at
+    if count > d.meta.left {
+        count = d.meta.left
+    }
+    d.at += count
+    return count
+}
+
+fn (d: mut BrotliDecoder)->note_recent(out: []u8, base: usize) {
+    let count: usize = d.end
+    if count - base >= 2 {
+        d.recent = [out[count - 1], out[count - 2]]
+    } else if count > base {
+        d.recent = [out[count - 1], d.recent[0]]
+    }
+}
+
+fn (d: mut BrotliDecoder)->end_block() !BrotliError {
+    if d.meta.last {
+        // Nothing but zeros may fill the last byte.
+        try d->align()
+        d.stage = Stage.Done
+    } else {
+        d.stage = Stage.BlockHeader
+    }
+}
+
+fn (d: mut BrotliDecoder)->window_bits() u32!BrotliError {
+    if try d->take(1) == 0 {
+        return 16
+    }
+    let high: u32 = try d->take(3)
+    if high != 0 {
+        return 17 + high
+    }
+    let low: u32 = try d->take(3)
+    if low == 0 {
+        return 17
+    }
+    if low == 1 {
+        return BrotliError.Corrupt
+    }
+    return 8 + low
+}
+
+fn (d: mut BrotliDecoder)->align() !BrotliError {
+    let spare: u32 = d.bit_count % 8
+    if try d->take(spare) != 0 {
+        return BrotliError.Corrupt
+    }
+    // Whole bytes go back to the input.
+    d.at -= usize(d.bit_count / 8)
+    d.bits = 0
+    d.bit_count = 0
+}
+
+fn (d: mut BrotliDecoder)->block_header() !BrotliError {
+    let last: bool = try d->take(1) == 1
+    if last && try d->take(1) == 1 {
+        try d->align()
+        d.stage = Stage.Done
+        return
+    }
+    let nibbles: u32 = 4 + try d->take(2)
+    if nibbles == 7 {
+        if try d->take(1) != 0 {
+            return BrotliError.Corrupt
+        }
+        let bytes: u32 = try d->take(2)
+        let skip: usize
+        if bytes > 0 {
+            skip = usize(try d->take(8 * bytes)) + 1
+        } else {
+            skip = 0
+        }
+        try d->align()
+        var meta: Meta = Meta.empty()
+        meta.left = skip
+        meta.last = last
+        d.meta = own meta
+        d.stage = Stage.Skipping
+        return
+    }
+    let length: usize = usize(try d->take(4 * nibbles)) + 1
+    if nibbles > 4 && ((length - 1) >> usize(4 * (nibbles - 1))) == 0 {
+        return BrotliError.Corrupt
+    }
+    if !last && try d->take(1) == 1 {
+        try d->align()
+        var stored: Meta = Meta.empty()
+        stored.left = length
+        d.meta = own stored
+        d.stage = Stage.Stored
+        return
+    }
+    var meta: Meta = Meta.empty()
+    meta.left = length
+    meta.last = last
+    for i in 0..<3 {
+        let count: usize = try d->small_count()
+        if count < 2 {
+            continue
+        }
+        let kinds: usize = try d->read_code(count + 2, mut meta.tables)
+        let lengths: usize = try d->read_code(26, mut meta.tables)
+        let left: usize = try d->block_length(meta.tables, lengths)
+        meta.blocks[i] = Blocks{
+            count: count,
+            kind: 0,
+            previous: 1,
+            left: left,
+            kinds: kinds,
+            lengths: lengths,
+        }
+    }
+    meta.postfix = try d->take(2)
+    meta.direct = (try d->take(4)) << meta.postfix
+    for _ in 0..<meta.blocks[LITERALS].count {
+        meta.modes->push(u8(try d->take(2)))
+    }
+    let literal_trees: usize = try d->small_count()
+    meta.literal_map = try d->context_map(64 * meta.blocks[LITERALS].count, literal_trees)
+    for trees in meta.literal_map.chunks(64) {
+        var single: bool = true
+        for tree in trees {
+            single = single && tree == trees[0]
+        }
+        meta.single->push(single)
+    }
+    let distance_trees: usize = try d->small_count()
+    meta.distance_map = try d->context_map(4 * meta.blocks[DISTANCES].count, distance_trees)
+    for _ in 0..<literal_trees {
+        meta.trees[LITERALS]->push(u32(try d->read_code(256, mut meta.tables)))
+    }
+    for _ in 0..<meta.blocks[COMMANDS].count {
+        meta.trees[COMMANDS]->push(u32(try d->read_code(704, mut meta.tables)))
+    }
+    let distances: usize = 16 + usize(meta.direct) + (usize(48) << usize(meta.postfix))
+    for _ in 0..<distance_trees {
+        meta.trees[DISTANCES]->push(u32(try d->read_code(distances, mut meta.tables)))
+    }
+    d.meta = own meta
+    d.stage = Stage.Command
+}
+
+// A number from 1 to 256, as counts of types and trees are written.
+fn (d: mut BrotliDecoder)->small_count() usize!BrotliError {
+    if try d->take(1) == 0 {
+        return 1
+    }
+    let bits: u32 = try d->take(3)
+    return 1 + (usize(1) << usize(bits)) + usize(try d->take(bits))
+}
+
+fn (d: mut BrotliDecoder)->block_length(tables: []u32, table: usize) usize!BrotliError {
+    let code: usize = try d->symbol(tables, table)
+    return usize(BLOCK_BASE[code]) + usize(try d->take(u32(BLOCK_BITS[code])))
+}
+
+fn (d: mut BrotliDecoder)->context_map(size: usize, trees: usize) List<u8>!BrotliError {
+    var map = List<u8>.filled(size, 0)
+    if trees < 2 {
+        return map
+    }
+    let longest: usize
+    if try d->take(1) == 1 {
+        longest = usize(try d->take(4)) + 1
+    } else {
+        longest = 0
+    }
+    var tables = List<u32>.new()
+    let table: usize = try d->read_code(trees + longest, mut tables)
+    var i: usize = 0
+    for i < size {
+        let code: usize = try d->symbol(tables, table)
+        if code == 0 {
+            i += 1
+        } else if code <= longest {
+            // A run of zeros.
+            i += (usize(1) << code) + usize(try d->take(u32(code)))
+            if i > size {
+                return BrotliError.Corrupt
+            }
+        } else {
+            map[i] = u8(code - longest)
+            i += 1
+        }
+    }
+    if try d->take(1) == 1 {
+        // Undo the move-to-front.
+        var order = [256]u8.filled(0)
+        for n in 0..<256 {
+            order[n] = u8(n)
+        }
+        for item in mut map {
+            let index: usize = usize(item)
+            let value: u8 = order[index]
+            for k in (1..=index).reversed() {
+                order[k] = order[k - 1]
+            }
+            order[0] = value
+            item.* = value
+        }
+    }
+    return map
+}
+
+// Reads a prefix code and appends its table; gives where the table starts.
+fn (d: mut BrotliDecoder)->read_code(alphabet: usize, tables: mut List<u32>) usize!BrotliError {
+    var lengths = List<u8>.filled(alphabet, 0)
+    let skip: usize = usize(try d->take(2))
+    if skip == 1 {
+        try d->simple_code(alphabet, mut lengths)
+        return try build(lengths, mut tables)
+    }
+    var length_lengths = [18]u8.filled(0)
+    var space: i32 = 32
+    var used: usize = 0
+    for order in CODE_ORDER.bytes()[skip..] {
+        if space <= 0 {
+            break
+        }
+        d->fill(4)
+        let index: usize = usize(d.bits & 15)
+        let length: u32 = u32(LENGTH_LENGTH[index])
+        try d->take(length)
+        let value: u8 = LENGTH_VALUE[index]
+        length_lengths[usize(order)] = value
+        if value != 0 {
+            space -= i32(32) >> i32(value)
+            used += 1
+        }
+    }
+    if space != 0 && used != 1 {
+        return BrotliError.Corrupt
+    }
+    var length_tables = List<u32>.new()
+    let table: usize = try build(length_lengths, mut length_tables)
+    var i: usize = 0
+    var room: i32 = 32768
+    var previous: u8 = 8
+    // The run that a repeat code goes on with.
+    var run: usize = 0
+    var run_code: usize = 0
+    for i < alphabet && room > 0 {
+        let code: usize = try d->symbol(length_tables, table)
+        if code < 16 {
+            lengths[i] = u8(code)
+            i += 1
+            run = 0
+            if code != 0 {
+                previous = u8(code)
+                room -= i32(32768) >> i32(code)
+            }
+            continue
+        }
+        let extra: u32 = u32(code) - 14
+        if code != run_code {
+            run = 0
+        }
+        run_code = code
+        let before: usize = run
+        if run > 0 {
+            run = (run - 2) << usize(extra)
+        }
+        run += usize(try d->take(extra)) + 3
+        let count: usize = run - before
+        if i + count > alphabet {
+            return BrotliError.Corrupt
+        }
+        if code == 16 {
+            for j in i..<(i + count) {
+                lengths[j] = previous
+            }
+            room -= i32(count) * (i32(32768) >> i32(previous))
+        }
+        i += count
+    }
+    if room != 0 {
+        return BrotliError.Corrupt
+    }
+    return try build(lengths, mut tables)
+}
+
+// One to four symbols, written out.
+fn (d: mut BrotliDecoder)->simple_code(alphabet: usize, lengths: mut List<u8>) !BrotliError {
+    let count: usize = usize(try d->take(2)) + 1
+    var width: u32 = 0
+    for ((alphabet - 1) >> usize(width)) != 0 {
+        width += 1
+    }
+    var symbols: [4]usize = [0, 0, 0, 0]
+    for i in 0..<count {
+        let symbol: usize = usize(try d->take(width))
+        if symbol >= alphabet || symbols[..<i].contains(symbol) {
+            return BrotliError.Corrupt
+        }
+        symbols[i] = symbol
+    }
+    let shape: [4]u8
+    match count {
+        1 => shape = [1, 0, 0, 0]
+        2 => shape = [1, 1, 0, 0]
+        3 => shape = [1, 2, 2, 0]
+        _ => {
+            if try d->take(1) == 1 {
+                shape = [1, 2, 3, 3]
+            } else {
+                shape = [2, 2, 2, 2]
+            }
+        }
+    }
+    for i in 0..<count {
+        lengths[symbols[i]] = shape[i]
+    }
+}
+
+fn reversed_bits(code: u32, length: u32) u32 {
+    var from: u32 = code
+    var out: u32 = 0
+    for _ in 0..<length {
+        out = (out << 1) | (from & 1)
+        from >>= 1
+    }
+    return out
+}
+
+// Appends the decoding table of a canonical code; gives where it starts. A single symbol takes no
+// bits.
+fn build(lengths: []u8, tables: mut List<u32>) usize!BrotliError {
+    let start: usize = tables.len()
+    var counts = [16]u32.filled(0)
+    var only: usize = 0
+    var used: u32 = 0
+    for symbol, length in lengths {
+        if length != 0 {
+            counts[usize(length)] += 1
+            only = symbol
+            used += 1
+        }
+    }
+    if used <= 1 {
+        tables->append(List<u32>.filled(1 << usize(ROOT), u32(only) << 16))
+        return start
+    }
+    tables->append(List<u32>.filled(1 << usize(ROOT), 0))
+    var next = [16]u32.filled(0)
+    var code: u32 = 0
+    var space: i32 = 1
+    for length in 1..<16 {
+        code = (code + counts[length - 1]) << 1
+        next[length] = code
+        space = space * 2 - i32(counts[length])
+    }
+    if space != 0 {
+        return BrotliError.Corrupt
+    }
+    // The longest code below each first look-up, to size the second tables.
+    var turned = List<u32>.filled(lengths.len(), 0)
+    var deepest = [256]u8.filled(0)
+    for symbol, length in lengths {
+        if length == 0 {
+            continue
+        }
+        let bits: u32 = reversed_bits(next[usize(length)], u32(length))
+        next[usize(length)] += 1
+        turned[symbol] = bits
+        let slot: usize = usize(bits & 0xFF)
+        if u32(length) > ROOT && length > deepest[slot] {
+            deepest[slot] = length
+        }
+    }
+    for symbol, length in lengths {
+        let bits: u32 = u32(length)
+        let entry: u32 = u32(symbol) << 16
+        if bits == 0 {
+            continue
+        }
+        if bits <= ROOT {
+            var i: u32 = turned[symbol]
+            for i < 256 {
+                tables[start + usize(i)] = entry | bits
+                i += u32(1) << bits
+            }
+            continue
+        }
+        let slot: usize = usize(turned[symbol] & 0xFF)
+        let more: u32 = u32(deepest[slot]) - ROOT
+        if tables[start + slot] == 0 {
+            tables[start + slot] = (u32(tables.len() - start) << 16) | 0x8000 | (more << 8) | ROOT
+            tables->append(List<u32>.filled(1 << usize(more), 0))
+        }
+        let second: usize = start + usize(tables[start + slot] >> 16)
+        var i: u32 = turned[symbol] >> ROOT
+        for i < (u32(1) << more) {
+            tables[second + usize(i)] = entry | (bits - ROOT)
+            i += u32(1) << (bits - ROOT)
+        }
+    }
+    return start
+}
+
+// Goes on to the next block of a kind when the current one has ended.
+fn (d: mut BrotliDecoder)->switch_block(which: usize) !BrotliError {
+    let blocks: Blocks = d.meta.blocks[which]
+    if blocks.count < 2 {
+        return BrotliError.Corrupt
+    }
+    let code: usize = try d->meta_symbol(blocks.kinds)
+    var kind: usize = 0
+    match code {
+        0 => kind = blocks.previous
+        1 => {
+            kind = blocks.kind + 1
+            if kind == blocks.count {
+                kind = 0
+            }
+        }
+        _ => kind = code - 2
+    }
+    let length_code: usize = try d->meta_symbol(blocks.lengths)
+    let left: usize = (
+        usize(BLOCK_BASE[length_code]) + usize(try d->take(u32(BLOCK_BITS[length_code])))
+    )
+    d.meta.blocks[which].previous = blocks.kind
+    d.meta.blocks[which].kind = kind
+    d.meta.blocks[which].left = left
+}
+
+fn (d: mut BrotliDecoder)->command() !BrotliError {
+    if d.meta.left == 0 {
+        try d->end_block()
+        return
+    }
+    if d.meta.blocks[COMMANDS].left == 0 {
+        // A step of its own: what it read stays read.
+        try d->switch_block(COMMANDS)
+        return
+    }
+    let table: usize = usize(d.meta.trees[COMMANDS][d.meta.blocks[COMMANDS].kind])
+    let code: usize = try d->meta_symbol(table)
+    let cell: usize = code >> 6
+    let insert: usize = usize(CELL_INSERT[cell]) + ((code >> 3) & 7)
+    let copy: usize = usize(CELL_COPY[cell]) + (code & 7)
+    let inserted: usize = usize(INSERT_BASE[insert]) + usize(try d->take(u32(INSERT_BITS[insert])))
+    let copied: usize = usize(COPY_BASE[copy]) + usize(try d->take(u32(COPY_BITS[copy])))
+    if inserted > d.meta.left {
+        return BrotliError.Corrupt
+    }
+    d.meta.blocks[COMMANDS].left -= 1
+    d.literals_left = inserted
+    d.copy_length = copied
+    d.same_distance = cell < 2
+    d.stage = Stage.Literals
+}
+
+fn (d: mut BrotliDecoder)->run_literals(out: mut List<u8>) !BrotliError {
+    if d.literals_left > 0 && d.meta.blocks[LITERALS].left == 0 {
+        try d->switch_block(LITERALS)
+        return
+    }
+    var count: usize = d.literals_left
+    if count > d.meta.blocks[LITERALS].left {
+        count = d.meta.blocks[LITERALS].left
+    }
+    let kind: usize = d.meta.blocks[LITERALS].kind
+    let mode: usize = usize(d.meta.modes[kind]) << 9
+    let map: usize = kind << 6
+    let first_tree: u8 = d.meta.literal_map[map]
+    let single: bool = d.meta.single[kind]
+    d.make_room(mut out, count)
+    var table: usize = usize(d.meta.trees[LITERALS][usize(first_tree)])
+    var bits: u64 = d.bits
+    var held: u32 = d.bit_count
+    var at: usize = d.at
+    var last: u8 = d.recent[0]
+    var second_last: u8 = d.recent[1]
+    var done: usize = 0
+    let input: []u8 = d.input
+    let tables: []u32 = d.meta.tables
+    let contexts: []u8 = CONTEXTS.bytes()[mode..<(mode + 512)]
+    let from: usize = d.end
+    for done < count {
+        if held < 15 {
+            if at + 8 <= input.len() {
+                bits |= u64.from_little_endian(input[at..<(at + 8)]) << u64(held)
+                at += usize((63 - held) >> 3)
+                held |= 56
+            } else {
+                for held <= 56 && at < input.len() {
+                    bits |= u64(input[at]) << u64(held)
+                    at += 1
+                    held += 8
+                }
+            }
+        }
+        if !single {
+            let context: usize = usize(contexts[usize(last)] | contexts[256 + usize(second_last)])
+            table = usize(d.meta.trees[LITERALS][usize(d.meta.literal_map[map + context])])
+        }
+        var entry: u32 = tables[table + usize(bits & 0xFF)]
+        let used: u32
+        if (entry & 0x8000) != 0 {
+            let more: u32 = (entry >> 8) & 15
+            let second: usize = usize((bits >> u64(ROOT)) & ((u64(1) << u64(more)) - 1))
+            entry = tables[table + usize(entry >> 16) + second]
+            used = ROOT + (entry & 0xFF)
+        } else {
+            used = entry & 0xFF
+        }
+        if used > held {
+            break
+        }
+        bits >>= u64(used)
+        held -= used
+        second_last = last
+        last = u8(entry >> 16)
+        out[from + done] = last
+        done += 1
+    }
+    d.end = from + done
+    let spare: u32 = held / 8
+    held -= spare * 8
+    d.at = at - usize(spare)
+    d.bits = bits & ((u64(1) << u64(held)) - 1)
+    d.bit_count = held
+    d.recent = [last, second_last]
+    d.literals_left -= done
+    d.meta.left -= done
+    d.meta.blocks[LITERALS].left -= done
+    if d.literals_left == 0 {
+        if d.meta.left == 0 {
+            d.stage = Stage.Command
+        } else {
+            d.stage = Stage.Distance
+        }
+    } else if done == 0 {
+        return BrotliError.Starved
+    }
+}
+
+struct Distance {
+    value: usize,
+    // Whether it joins the ring of the last distances.
+    fresh: bool,
+}
+
+fn (d: mut BrotliDecoder)->read_distance() Distance!BrotliError {
+    if d.same_distance {
+        return Distance{ value: d.ring[d.newest], fresh: false }
+    }
+    let blocks: Blocks = d.meta.blocks[DISTANCES]
+    let context: usize
+    if d.copy_length < 5 {
+        context = d.copy_length - 2
+    } else {
+        context = 3
+    }
+    let tree: u8 = d.meta.distance_map[4 * blocks.kind + context]
+    let code: usize = try d->meta_symbol(usize(d.meta.trees[DISTANCES][usize(tree)]))
+    if code == 0 {
+        return Distance{ value: d.ring[d.newest], fresh: false }
+    }
+    if code < 4 {
+        return Distance{ value: d.ring[(d.newest + 4 - code) % 4], fresh: true }
+    }
+    if code < 16 {
+        var near: usize = d.ring[d.newest]
+        var step: usize = (code - 4) / 2 + 1
+        if code >= 10 {
+            near = d.ring[(d.newest + 3) % 4]
+            step = (code - 10) / 2 + 1
+        }
+        if code % 2 == 1 {
+            return Distance{ value: near + step, fresh: true }
+        }
+        if near <= step {
+            return BrotliError.Corrupt
+        }
+        return Distance{ value: near - step, fresh: true }
+    }
+    let direct: usize = usize(d.meta.direct)
+    if code < 16 + direct {
+        return Distance{ value: code - 15, fresh: true }
+    }
+    let postfix: usize = usize(d.meta.postfix)
+    let rest: usize = code - direct - 16
+    let bits: usize = 1 + (rest >> (postfix + 1))
+    let high: usize = rest >> postfix
+    let low: usize = rest & ((usize(1) << postfix) - 1)
+    let offset: usize = ((2 + (high & 1)) << bits) - 4
+    let extra: usize = usize(try d->take(u32(bits)))
+    return Distance{ value: ((offset + extra) << postfix) + low + direct + 1, fresh: true }
+}
+
+fn (d: mut BrotliDecoder)->copy_match(out: mut List<u8>, base: usize) !BrotliError {
+    if !d.same_distance && d.meta.blocks[DISTANCES].left == 0 {
+        try d->switch_block(DISTANCES)
+        return
+    }
+    let distance: Distance = try d->read_distance()
+    if !d.same_distance {
+        d.meta.blocks[DISTANCES].left -= 1
+    }
+    d.stage = Stage.Command
+    let here: usize = d.end - base
+    var reach: usize = d.total + here
+    if reach > d.window_size {
+        reach = d.window_size
+    }
+    let before: usize = d.end
+    if distance.value > reach {
+        var word: List<u8> = List<u8>.new()
+        try push_word(mut word, d.copy_length, distance.value - reach - 1)
+        if word.len() > d.meta.left {
+            return BrotliError.Corrupt
+        }
+        d->put(word, mut out)
+    } else {
+        if distance.fresh {
+            d.newest = (d.newest + 1) % 4
+            d.ring[d.newest] = distance.value
+        }
+        if d.copy_length > d.meta.left {
+            return BrotliError.Corrupt
+        }
+        d->repeat(mut out, here, distance.value, d.copy_length)
+    }
+    d.meta.left -= d.end - before
+    d->note_recent(out, base)
+}
+
+fn (d: mut BrotliDecoder)->repeat(out: mut List<u8>, here: usize, distance: usize, length: usize) {
+    var left: usize = length
+    d.make_room(mut out, length)
+    if distance > here {
+        let behind: usize = distance - here
+        let from: usize = d.window.len() - behind
+        var count: usize = behind
+        if count > left {
+            count = left
+        }
+        copy_into(mut out[d.end..<(d.end + count)], d.window[from..<(from + count)])
+        d.end += count
+        left -= count
+    }
+    let to: usize = d.end
+    d.end += left
+    if distance >= SLACK {
+        var i: usize = 0
+        for i < left {
+            let from: usize = to + i - distance
+            let block: u8x16 = u8x16.load(out[from..<(from + 16)])
+            block.store(mut out[(to + i)..<(to + i + 16)])
+            i += 16
+        }
+        return
+    }
+    for i in 0..<left {
+        out[to + i] = out[to + i - distance]
+    }
+}
+
+// Appends a word of the dictionary, transformed.
+fn push_word(out: mut List<u8>, length: usize, address: usize) !BrotliError {
+    if length < 4 || length > 24 {
+        return BrotliError.Corrupt
+    }
+    var start: usize = 0
+    for shorter in 4..<length {
+        start += shorter << usize(WORD_BITS[shorter])
+    }
+    let bits: usize = usize(WORD_BITS[length])
+    let index: usize = address & ((usize(1) << bits) - 1)
+    let transform: usize = (address >> bits) * 3
+    if transform >= TRANSFORMS.len() {
+        return BrotliError.Corrupt
+    }
+    let from: usize = start + index * length
+    let word: String = DICTIONARY[from..<(from + length)]
+    push_affix(mut out, usize(TRANSFORMS[transform]))
+    let kind: usize = usize(TRANSFORMS[transform + 1])
+    if kind == 0 {
+        out->append(word.bytes())
+    } else if kind <= 9 {
+        if kind < length {
+            out->append(word[..<(length - kind)].bytes())
+        }
+    } else if kind >= 12 {
+        if kind - 11 < length {
+            out->append(word[(kind - 11)..].bytes())
+        }
+    } else {
+        let first: usize = out.len()
+        out->append(word.bytes())
+        var i: usize = first
+        for i < out.len() {
+            i += capitalise(mut out, i)
+            if kind == 10 {
+                break
+            }
+        }
+    }
+    push_affix(mut out, usize(TRANSFORMS[transform + 2]))
+}
+
+fn push_affix(out: mut List<u8>, at: usize) {
+    let length: usize = usize(AFFIXES[at])
+    out->append(AFFIXES[(at + 1)..<(at + 1 + length)].bytes())
+}
+
+// Upper-cases the UTF-8 character at `i` as the format does; gives its length.
+fn capitalise(out: mut List<u8>, i: usize) usize {
+    if out[i] < 0xC0 {
+        if out[i] >= 'a' && out[i] <= 'z' {
+            out[i] ^= 32
+        }
+        return 1
+    }
+    if out[i] < 0xE0 {
+        if i + 1 < out.len() {
+            out[i + 1] ^= 32
+        }
+        return 2
+    }
+    if i + 2 < out.len() {
+        out[i + 2] ^= 5
+    }
+    return 3
+}
+
+// All of a compressed text at once; null when it is broken or ends early.
+pub fn unpack(bytes: []u8) ?List<u8> {
+    var d: BrotliDecoder = BrotliDecoder.new()
+    var out = List<u8>.new()
+    if d->push(bytes, mut out).error != null || !d.is_done() {
+        return null
+    }
+    return out
+}

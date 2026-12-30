@@ -1,0 +1,117 @@
+import jsvm
+
+// Property descriptors: from objects, to objects, and the errors of definitions that are refused.
+
+// A key as messages write it.
+pub fn key_text(vm: mut Vm, key: Key) String {
+    let v: Value = vm->key_value(key)
+    if v.is_symbol() {
+        let d: Value = vm.symbol_description(v)
+        if d.is_undefined() {
+            return "Symbol()"
+        }
+        return "Symbol(${vm.text(d)})"
+    }
+    return vm.text(v)
+}
+
+fn read_field(vm: mut Vm, host: mut Host, o: Value, key: Key) ?Value!Thrown {
+    if !(try vm->has(mut host, o, key)) {
+        return null
+    }
+    return try vm->get(mut host, o, key)
+}
+
+fn read_flag(vm: mut Vm, host: mut Host, o: Value, key: Key) ?bool!Thrown {
+    let v: ?Value = try read_field(mut vm, mut host, o, key)
+    if v == null {
+        return null
+    }
+    return vm.truthy(v)
+}
+
+// `ToPropertyDescriptor`.
+pub fn change_from(vm: mut Vm, host: mut Host, o: Value) jsvm::PropertyChange!Thrown {
+    if !o.is_object() {
+        let text: String = shown(mut vm, mut host, o)
+        return vm->throw_type("Property description must be an object: ${text}")
+    }
+    let enumerable: ?bool = try read_flag(mut vm, mut host, o, K_ENUMERABLE)
+    let configurable: ?bool = try read_flag(mut vm, mut host, o, K_CONFIGURABLE)
+    let value: ?Value = try read_field(mut vm, mut host, o, K_VALUE)
+    let writable: ?bool = try read_flag(mut vm, mut host, o, K_WRITABLE)
+    let getter_value: ?Value = try read_field(mut vm, mut host, o, K_GET)
+    if getter_value != null && !getter_value.is_undefined() && !vm.is_callable(getter_value) {
+        let text: String = shown(mut vm, mut host, getter_value)
+        return vm->throw_type("Getter must be a function: ${text}")
+    }
+    let setter_value: ?Value = try read_field(mut vm, mut host, o, K_SET)
+    if setter_value != null && !setter_value.is_undefined() && !vm.is_callable(setter_value) {
+        let text: String = shown(mut vm, mut host, setter_value)
+        return vm->throw_type("Setter must be a function: ${text}")
+    }
+    if (getter_value != null || setter_value != null) && (value != null || writable != null) {
+        let text: String = shown(mut vm, mut host, o)
+        return vm->throw_type(
+            "Invalid property descriptor. Cannot both specify accessors and a value or writable attribute, ${text}",
+        )
+    }
+    return jsvm::PropertyChange{
+        value: value,
+        getter: getter_value,
+        setter: setter_value,
+        writable: writable,
+        enumerable: enumerable,
+        configurable: configurable,
+    }
+}
+
+// `FromPropertyDescriptor`.
+pub fn descriptor_object(vm: mut Vm, p: ?jsvm::Property) Value {
+    if p == null {
+        return UNDEFINED
+    }
+    let o: Value = vm->object()
+    if p.is_accessor() {
+        vm->define(o, K_GET, p.getter, jsvm::PLAIN)
+        vm->define(o, K_SET, p.setter, jsvm::PLAIN)
+    } else {
+        vm->define(o, K_VALUE, p.value, jsvm::PLAIN)
+        let writable: Value = jsvm::Value.boolean((p.attributes & jsvm::WRITABLE) != 0)
+        vm->define(o, K_WRITABLE, writable, jsvm::PLAIN)
+    }
+    let enumerable: Value = jsvm::Value.boolean((p.attributes & jsvm::ENUMERABLE) != 0)
+    vm->define(o, K_ENUMERABLE, enumerable, jsvm::PLAIN)
+    let configurable: Value = jsvm::Value.boolean((p.attributes & jsvm::CONFIGURABLE) != 0)
+    vm->define(o, K_CONFIGURABLE, configurable, jsvm::PLAIN)
+    return o
+}
+
+// `DefinePropertyOrThrow`.
+pub fn define_or_throw(
+    vm: mut Vm,
+    host: mut Host,
+    o: Value,
+    key: Key,
+    change: jsvm::PropertyChange,
+) !Thrown {
+    if try vm->define_property(mut host, o, key, change) {
+        return
+    }
+    let name: String = key_text(mut vm, key)
+    if !vm.proxy_target(o).is_undefined() {
+        return vm->throw_type(
+            "'defineProperty' on proxy: trap returned falsish for property '${name}'",
+        )
+    }
+    if vm.typed_array_kind(o) != null && key.is_index() {
+        if key.as_index() >= vm.view_length(o) {
+            return vm->throw_type("Invalid typed array index")
+        }
+        return vm->throw_type("Cannot redefine property: ${name}")
+    }
+    if (try vm->own_property(mut host, o, key)) == null {
+        return vm->throw_type("Cannot define property ${name}, object is not extensible")
+    }
+    return vm->throw_type("Cannot redefine property: ${name}")
+}

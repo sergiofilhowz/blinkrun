@@ -1,0 +1,45 @@
+import dom::names
+import jsvm
+
+// Elements that are not of the page: in a document that a script made, or in a `template`. Their
+// pictures and films are asked for when they come to the page.
+
+// Whether an element may load now; one that may not is remembered until it can.
+fn (p: mut Page)->may_load(node: u32) bool {
+    if p.is_of_page(node) {
+        return true
+    }
+    p.graphics.away->add(node)
+    return false
+}
+
+// Remembers an element out of the page, if it is one that loads something.
+fn (p: mut Page)->wait_for_page(node: u32) {
+    if (
+        p.dom.is_html(node, names::IMG)
+        || p.dom.is_html(node, names::INPUT)
+        || p.is_media(node)
+        || p.is_svg_image(node)
+        || p.is_use(node)
+    ) {
+        p.graphics.away->add(node)
+    }
+}
+
+// A tree came to another place, perhaps out of a `template` or from another document.
+fn (p: mut Page)->loads_come_home(vm: mut jsvm::Vm, top: u32) {
+    if p.graphics.away.len() == 0 || !p.is_of_page(top) {
+        return
+    }
+    var at: u32 = top
+    for at != 0 {
+        if p.graphics.away->remove(at) != null {
+            p->loads_begin(mut vm, at)
+        }
+        let shadow: u32 = p.dom.node(at).shadow
+        if shadow != 0 {
+            p->loads_come_home(mut vm, shadow)
+        }
+        at = p.dom.next_in_tree(at, top)
+    }
+}

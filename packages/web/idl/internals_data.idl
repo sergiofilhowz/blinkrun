@@ -1,0 +1,53 @@
+// What lib/*.js of the "data" part asks of the page. The behaviour is in `internals_…`.
+
+partial namespace Internals {
+  // The body of a `Request` or a `Response`, for the `pull` of its stream: a promise of a `Uint8Array`, or of null at the end.
+  any readBody(any owner);
+  undefined cancelBody(any owner);
+  boolean isBodyOver(any owner);
+
+  // Promises as the standards handle them: no script can change what they do.
+  any promise();
+  undefined resolve(any promise, any value);
+  undefined reject(any promise, any reason);
+  // A promise of the value: the value itself if it is one.
+  any promiseOf(any value);
+  // `then` whose result nobody looks at, and with a promise of the result. A handler that isn't there is `undefined`.
+  undefined upon(any promise, any fulfilled, any rejected);
+  any then(any promise, any fulfilled, any rejected);
+  // A part of what a blob holds, shorter at its end. Null when its file changed.
+  any blobBytes(Blob blob, unsigned long long from, unsigned long long to);
+  // An array of the chunks that a chunk turns into in a `CompressionStream` or its kind, and of those left at the end.
+  any codecStep(any codec, any chunk);
+  any codecEnd(any codec);
+  // The parts of an address without the signs between them, or null.
+  any urlParts(USVString text, USVString? base);
+  // One part alone in its canonical form, or null.
+  USVString? urlPart(DOMString kind, USVString value, DOMString scheme);
+  // Throws what was wrong with the last chunk, for after its good part.
+  undefined codecCheck(any codec);
+  // A promise that a task settles with the value, or that it rejects with it.
+  any soon(any value, boolean fails);
+  // Whether it is an `ArrayBuffer` or a view of one.
+  boolean isBytes(any value);
+  // Whether it lives in the realm of another frame.
+  boolean isFar(any value);
+
+  // The files of the origin, for lib/files.js: places are names between slashes, "" the root. What fails gives the name of its error.
+  any fileFind(DOMString path, boolean folder, boolean create);
+  // The names in a folder, each with whether it is a folder itself.
+  any fileNames(DOMString path);
+  any fileRemove(DOMString path, boolean all);
+  any fileMove(DOMString path, DOMString to);
+  any fileSnapshot(DOMString path);
+  // Opens a file for a stream ("siloed", "exclusive") or a handle ("readwrite", "read-only", "readwrite-unsafe"): its number.
+  any fileOpen(DOMString path, DOMString mode, boolean keep);
+  // Gives up what was opened. `keep`: what a stream wrote becomes the file.
+  any fileClose(double open, boolean keep);
+  double fileSize(double open);
+  double fileRead(double open, double at, any buffer);
+  any fileWrite(double open, double at, any data);
+  any fileTruncate(double open, double size);
+  any fileWatch(DOMString path, boolean folder, boolean deep);
+  undefined fileUnwatch(double watch);
+};

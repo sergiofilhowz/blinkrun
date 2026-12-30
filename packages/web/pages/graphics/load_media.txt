@@ -1,0 +1,27 @@
+a video	loadstart video, loadedmetadata video, loadeddata video, load, canplay video, canplaythrough video
+a video of which only the head is asked for	loadstart video, loadedmetadata video, loadeddata video, load, canplay video, canplaythrough video
+a video that waits	loadstart video, load
+an audio	loadstart audio, loadedmetadata audio, loadeddata audio, load, canplay audio, canplaythrough audio
+a video that is not there	loadstart video, error video, load
+a video that is none	loadstart video, error video, load
+a source that is not there	loadstart video, error source a, load
+two that are not there	loadstart video, error source a, error source b, load
+the second is there	loadstart video, error source a, loadedmetadata video, loadeddata video, load, canplay video, canplaythrough video
+a video of a script	its error, load
+ready without a face	load, ready
+ready without a face, with a picture	load, ready
+ready without a face, with a sheet	load, ready
+ready asked for by load	load, message, ready
+a face that is wanted after load, though nobody measures	load, ready, came 1
+ready in a worker: nothing	not in 700 ms
+ready in a worker: a face that nobody loads	not in 700 ms
+ready in a worker: a face that loads	ready loaded
+ready in a worker: asked for after it loaded	ready loaded
+ready in a worker: a face that loads but is no member	not in 700 ms
+ready in a worker: fonts.load()	ready
+a face in a worker	unloaded loaded 1
+no track	loadeddata 4, canplay 4
+a track that nobody wants	loadeddata 4, canplay 4
+a default track	load, canplay
+a default track that is not there	error, canplay
+a default track without an address	error, canplay

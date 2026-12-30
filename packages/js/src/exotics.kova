@@ -1,0 +1,574 @@
+// Objects whose types add something to the ordinary internal methods: strings, typed arrays, mapped
+// arguments, module namespaces, the host's objects; proxies are in proxies.kova.
+//
+// The functions here answer for the object itself and give null where the ordinary way goes on.
+
+// `HOLE` in a result means "not there, and don't look further".
+fn (vm: mut Vm)->exotic_get(host: mut Host, c: u32, key: Key, receiver: Value) ?Value!Thrown {
+    match kind_of(vm.w(c)) {
+        T_PROXY => return try vm->proxy_get(mut host, c, key, receiver)
+        T_PRIMITIVE => {
+            let v: Value = vm->string_property(vm.value_at(c + 2).cell(), key)
+            if v.is_hole() {
+                return null
+            }
+            return v
+        }
+        T_TYPED_ARRAY => {
+            let i: u32 = vm.typed_index(key)
+            if i == NO_INDEX {
+                return null
+            }
+            let v: Value = vm->typed_get(c, i)
+            if v.is_hole() {
+                return UNDEFINED
+            }
+            return v
+        }
+        T_ARGUMENTS => {
+            let at: u32 = vm.mapped_argument(c, key)
+            if at == 0 {
+                return null
+            }
+            return vm.value_at(at)
+        }
+        T_NAMESPACE => return try vm->namespace_get(c, key)
+        T_HOST => return try host->exotic_get(mut vm, Value.object_at(c), key)
+        _ => return null
+    }
+}
+
+fn (vm: mut Vm)->exotic_set(
+    host: mut Host,
+    c: u32,
+    key: Key,
+    v: Value,
+    receiver: Value,
+) ?bool!Thrown {
+    match kind_of(vm.w(c)) {
+        T_PROXY => return try vm->proxy_set(mut host, c, key, v, receiver)
+        T_PRIMITIVE => {
+            if vm->string_property(vm.value_at(c + 2).cell(), key).is_hole() {
+                return null
+            }
+            return false
+        }
+        T_TYPED_ARRAY => {
+            let i: u32 = vm.typed_index(key)
+            if i == NO_INDEX {
+                return null
+            }
+            if receiver.bits == Value.object_at(c).bits {
+                try vm->typed_set(mut host, c, i, v)
+                return true
+            }
+            if vm->typed_get(c, i).is_hole() {
+                return true
+            }
+            return try vm->set_receiver(mut host, receiver, key, v)
+        }
+        T_ARGUMENTS => {
+            let at: u32 = vm.mapped_argument(c, key)
+            if at != 0 && receiver.bits == Value.object_at(c).bits {
+                vm->put(at, v.bits)
+                // The element keeps its attributes, so it takes the value too.
+                let slot: Slot = vm->own_slot(c, key)
+                vm->put(slot.at, v.bits)
+                return true
+            }
+            return null
+        }
+        T_NAMESPACE => return false
+        T_HOST => {
+            if try host->exotic_set(mut vm, Value.object_at(c), key, v) {
+                return true
+            }
+            return null
+        }
+        _ => return null
+    }
+}
+
+// The end of `OrdinarySet`: makes or changes a data property of the receiver.
+fn (vm: mut Vm)->set_receiver(host: mut Host, receiver: Value, key: Key, v: Value) bool!Thrown {
+    if !receiver.is_object() {
+        return false
+    }
+    let mine: ?Property = try vm->own_property(mut host, receiver, key)
+    if mine != null {
+        if mine.is_accessor() || (mine.attributes & WRITABLE) == 0 {
+            return false
+        }
+        return try vm->define_on(mut host, receiver, key, PropertyChange{ value: v, .. })
+    }
+    return try vm->define_on(mut host, receiver, key, PropertyChange.plain(v))
+}
+
+fn (vm: mut Vm)->exotic_has(host: mut Host, c: u32, key: Key) ?bool!Thrown {
+    match kind_of(vm.w(c)) {
+        T_PROXY => return try vm->proxy_has(mut host, c, key)
+        T_PRIMITIVE => {
+            if vm->string_property(vm.value_at(c + 2).cell(), key).is_hole() {
+                return null
+            }
+            return true
+        }
+        T_TYPED_ARRAY => {
+            let i: u32 = vm.typed_index(key)
+            if i == NO_INDEX {
+                return null
+            }
+            return !vm->typed_get(c, i).is_hole()
+        }
+        T_NAMESPACE => {
+            if vm.namespace_slot(c, key) != 0 {
+                return true
+            }
+            return null
+        }
+        T_HOST => {
+            let v: ?Value = try host->exotic_get(mut vm, Value.object_at(c), key)
+            if v == null {
+                return null
+            }
+            return true
+        }
+        _ => return null
+    }
+}
+
+fn (vm: mut Vm)->exotic_delete(host: mut Host, c: u32, key: Key) ?bool!Thrown {
+    match kind_of(vm.w(c)) {
+        T_PROXY => return try vm->proxy_delete(mut host, c, key)
+        T_PRIMITIVE => {
+            if vm->string_property(vm.value_at(c + 2).cell(), key).is_hole() {
+                return null
+            }
+            return false
+        }
+        T_TYPED_ARRAY => {
+            let i: u32 = vm.typed_index(key)
+            if i == NO_INDEX {
+                return null
+            }
+            return vm->typed_get(c, i).is_hole()
+        }
+        T_ARGUMENTS => {
+            if (vm->own_slot(c, key).attributes & CONFIGURABLE) != 0 {
+                vm->unmap_argument(c, key)
+            }
+            return null
+        }
+        T_NAMESPACE => {
+            if vm.namespace_slot(c, key) != 0 {
+                return false
+            }
+            return null
+        }
+        T_HOST => return try host->exotic_delete(mut vm, Value.object_at(c), key)
+        _ => return null
+    }
+}
+
+// Mapped arguments. The scope whose variables are the parameters is w2; w3 is a T_WORDS cell with
+// the variable of each argument, + 1, or 0 for an argument that has none (any more).
+
+fn (vm: Vm).mapped_argument(c: u32, key: Key) u32 {
+    if !key.is_index() {
+        return 0
+    }
+    let map: u32 = vm.value_at(c + 3).cell()
+    let i: u32 = key.as_index()
+    if i >= high(vm.w(map)) {
+        return 0
+    }
+    let variable: u32 = low(vm.w(map + 1 + i))
+    if variable == 0 {
+        return 0
+    }
+    return vm.value_at(c + 2).cell() + 2 + variable - 1
+}
+
+fn (vm: mut Vm)->unmap_argument(c: u32, key: Key) {
+    if vm.mapped_argument(c, key) != 0 {
+        vm->put(vm.value_at(c + 3).cell() + 1 + key.as_index(), 0)
+    }
+}
+
+// The atoms that `CanonicalNumericIndexString` takes for numbers, beside the indices.
+fn (vm: Vm).is_numeric_atom(a: u32) bool {
+    if vm.is_symbol_atom(a) {
+        return false
+    }
+    let t: Text = vm.flat_text(a)
+    if t.length == 0 || t.wide {
+        return false
+    }
+    let b: u16 = vm.unit(t, 0)
+    if b != u16('-') && b != u16('I') && b != u16('N') && (b < u16('0') || b > u16('9')) {
+        return false
+    }
+    let text: String = vm.utf8_of(a)
+    return text == "-0" || number_text(text_number(text)) == text
+}
+
+// The element a key names in a typed array: the index, `u32.MAX - 1` for a number that is never
+// one, `NO_INDEX` for a key that is no number.
+fn (vm: Vm).typed_index(key: Key) u32 {
+    if key.is_index() {
+        return key.as_index()
+    }
+    if vm.is_numeric_atom(key.as_atom()) {
+        return NO_INDEX - 1
+    }
+    return NO_INDEX
+}
+
+// `[[GetOwnProperty]]`.
+pub fn (vm: mut Vm)->own_property(host: mut Host, o: Value, key: Key) ?Property!Thrown {
+    let c: u32 = o.cell()
+    let w: u64 = vm.w(c)
+    if (w & O_EXOTIC) == 0 {
+        return vm->ordinary_property(c, key)
+    }
+    match kind_of(w) {
+        T_PROXY => return try vm->proxy_own_property(mut host, c, key)
+        T_PRIMITIVE => {
+            let v: Value = vm->string_property(vm.value_at(c + 2).cell(), key)
+            if !v.is_hole() {
+                let attributes: u32
+                if key.is_index() {
+                    attributes = ENUMERABLE
+                } else {
+                    attributes = 0
+                }
+                return Property{ value: v, attributes: attributes, .. }
+            }
+        }
+        T_TYPED_ARRAY => {
+            let i: u32 = vm.typed_index(key)
+            if i != NO_INDEX {
+                let v: Value = vm->typed_get(c, i)
+                if v.is_hole() {
+                    return null
+                }
+                return Property{ value: v, attributes: PLAIN, .. }
+            }
+        }
+        T_ARGUMENTS => {
+            let at: u32 = vm.mapped_argument(c, key)
+            if at != 0 {
+                let slot: Slot = vm->own_slot(c, key)
+                return Property{ value: vm.value_at(at), attributes: slot.attributes, .. }
+            }
+        }
+        T_NAMESPACE => {
+            if vm.namespace_slot(c, key) != 0 {
+                let v: ?Value = try vm->namespace_get(c, key)
+                return Property{ value: v ?? UNDEFINED, attributes: WRITABLE | ENUMERABLE, .. }
+            }
+        }
+        T_HOST => {
+            let v: ?Value = try host->exotic_get(mut vm, o, key)
+            if v != null {
+                let attributes: u32 = try vm->exotic_attributes(mut host, o, key)
+                return Property{ value: v, attributes: attributes, .. }
+            }
+        }
+        _ => {}
+    }
+    return vm->ordinary_property(c, key)
+}
+
+// The attributes of a property that `Host->exotic_get` answered for.
+fn (vm: mut Vm)->exotic_attributes(host: mut Host, o: Value, key: Key) u32!Thrown {
+    if vm.attributes_native == 0 {
+        return PLAIN
+    }
+    let name: Value
+    if key.is_index() {
+        name = Value.count(usize(key.as_index()))
+    } else {
+        name = vm->key_value(key)
+    }
+    let r: Value = try vm->ask_native(mut host, vm.attributes_native, [o, name])
+    if !r.is_number() {
+        return PLAIN
+    }
+    return u32(r.as_number()) & PLAIN
+}
+
+// `[[DefineOwnProperty]]`: false when it is refused.
+pub fn (vm: mut Vm)->define_property(
+    host: mut Host,
+    o: Value,
+    key: Key,
+    change: PropertyChange,
+) bool!Thrown {
+    let before: bool = vm.refusal_throws
+    vm.refusal_throws = true
+    let done: bool!Thrown = vm->define_on(mut host, o, key, change)
+    vm.refusal_throws = before
+    if done.error != null {
+        return done.error
+    }
+    return done
+}
+
+// The same as a part of what may be sloppy code's assignment.
+fn (vm: mut Vm)->define_on(host: mut Host, o: Value, key: Key, change: PropertyChange) bool!Thrown {
+    let c: u32 = o.cell()
+    let w: u64 = vm.w(c)
+    if kind_of(w) == T_ARRAY && key.bits == u64(A_LENGTH) && change.value != null {
+        // `ArraySetLength`.
+        let n: u32 = try vm->to_uint32(mut host, change.value)
+        if f64(n) != try vm->to_number(mut host, change.value) {
+            return vm->throw_range("Invalid array length")
+        }
+        let same: bool = n == low(vm.w(c + 2))
+        var rest: PropertyChange = change
+        rest.value = Value.count(usize(n))
+        let now: ?Property = vm->ordinary_property(c, key)
+        if !vm.may_change(now, true, rest) {
+            return false
+        }
+        let done: bool
+        if !same {
+            done = vm->resize_array(c, n)
+        } else {
+            done = true
+        }
+        vm->define_ordinary(c, key, rest)
+        return done
+    }
+    if (w & O_EXOTIC) == 0 {
+        return vm->define_ordinary(c, key, change)
+    }
+    match kind_of(w) {
+        T_PROXY => return try vm->proxy_define(mut host, c, key, change)
+        T_PRIMITIVE => {
+            if !vm->string_property(vm.value_at(c + 2).cell(), key).is_hole() {
+                let mine: ?Property = try vm->own_property(mut host, o, key)
+                return vm.may_change(mine, true, change)
+            }
+        }
+        T_TYPED_ARRAY => {
+            let i: u32 = vm.typed_index(key)
+            if i != NO_INDEX {
+                if vm->typed_get(c, i).is_hole() || change.getter != null || change.setter != null {
+                    return false
+                }
+                if (
+                    change.configurable == false
+                    || change.enumerable == false
+                    || change.writable == false
+                ) {
+                    return false
+                }
+                if change.value != null {
+                    try vm->typed_set(mut host, c, i, change.value)
+                }
+                return true
+            }
+        }
+        T_ARGUMENTS => {
+            let at: u32 = vm.mapped_argument(c, key)
+            if at != 0 {
+                var rest: PropertyChange = change
+                if change.value == null && change.writable == false {
+                    rest.value = vm.value_at(at)
+                }
+                // The element may lag behind the parameter.
+                let slot: Slot = vm->own_slot(c, key)
+                vm->put(slot.at, vm.w(at))
+                if !vm->define_ordinary(c, key, rest) {
+                    return false
+                }
+                if change.getter != null || change.setter != null {
+                    vm->unmap_argument(c, key)
+                } else {
+                    if change.value != null {
+                        vm->put(at, change.value.bits)
+                    }
+                    if change.writable == false {
+                        vm->unmap_argument(c, key)
+                    }
+                }
+                return true
+            }
+        }
+        T_NAMESPACE => {
+            if !key.is_index() && vm.is_symbol_atom(key.as_atom()) {
+                return vm->define_ordinary(c, key, change)
+            }
+            let mine: ?Property = try vm->own_property(mut host, o, key)
+            if mine == null {
+                return false
+            }
+            if (
+                change.configurable == true
+                || change.enumerable == false
+                || change.getter != null
+                || change.setter != null
+                || change.writable == false
+            ) {
+                return false
+            }
+            return change.value == null || vm.same_value(change.value, mine.value)
+        }
+        T_HOST => {
+            if change.value != null && try host->exotic_set(mut vm, o, key, change.value) {
+                return true
+            }
+        }
+        _ => {}
+    }
+    return vm->define_ordinary(c, key, change)
+}
+
+// The own keys in the order of the specification: indices, strings, symbols.
+pub fn (vm: mut Vm)->own_keys(host: mut Host, o: Value) List<Key>!Thrown {
+    let c: u32 = o.cell()
+    let w: u64 = vm.w(c)
+    var keys = List<Key>.new()
+    if (w & O_EXOTIC) != 0 {
+        match kind_of(w) {
+            T_PROXY => return try vm->proxy_keys(mut host, c)
+            T_PRIMITIVE => {
+                for i in 0..<vm.text_length(vm.value_at(c + 2).cell()) {
+                    keys->push(Key.index(i))
+                }
+                vm.ordinary_keys(c, mut keys)
+                // `length` stands behind the indices and before the other names.
+                var at: usize = 0
+                for at < keys.len() && keys[at].is_index() {
+                    at += 1
+                }
+                keys->insert_at(at, Key.atom(A_LENGTH))
+                return keys
+            }
+            T_TYPED_ARRAY => {
+                for i in 0..<vm.view_length(o) {
+                    keys->push(Key.index(i))
+                }
+            }
+            T_NAMESPACE => vm.namespace_keys(c, mut keys)
+            T_HOST => {
+                keys = try host->exotic_keys(mut vm, o)
+                let named: usize = keys.len()
+                var mine = List<Key>.new()
+                vm.ordinary_keys(c, mut mine)
+                for k in mine {
+                    if named == 0 || !keys[..<named].contains(k) {
+                        keys->push(k)
+                    }
+                }
+                return keys
+            }
+            _ => {}
+        }
+    }
+    vm.ordinary_keys(c, mut keys)
+    return keys
+}
+
+// The prototype of an ordinary object, or `null`; `prototype_of` asks proxies.
+pub fn (vm: Vm).prototype(o: Value) Value {
+    let p: u32 = vm.shape_proto(high(vm.w(o.cell())))
+    if p == 0 {
+        return NULL
+    }
+    return Value.object_at(p)
+}
+
+// `[[GetPrototypeOf]]`.
+pub fn (vm: mut Vm)->prototype_of(host: mut Host, o: Value) Value!Thrown {
+    if kind_of(vm.w(o.cell())) == T_PROXY {
+        return try vm->proxy_prototype(mut host, o.cell())
+    }
+    return vm.prototype(o)
+}
+
+// From now on `o` keeps the prototype it has: an "immutable prototype exotic object", as the global
+// object of a page is one. It is never collected.
+pub fn (vm: mut Vm)->fix_prototype(o: Value) {
+    if !vm.has_fixed_prototype(o) {
+        vm.fixed_prototypes->push(o)
+    }
+}
+
+pub fn (vm: Vm).has_fixed_prototype(o: Value) bool {
+    if o.bits == vm.intrinsic(Intrinsic.ObjectPrototype).bits {
+        return true
+    }
+    for it in vm.fixed_prototypes {
+        if it.bits == o.bits {
+            return true
+        }
+    }
+    return false
+}
+
+// `[[SetPrototypeOf]]`: false when it is refused.
+pub fn (vm: mut Vm)->set_prototype(host: mut Host, o: Value, proto: Value) bool!Thrown {
+    let c: u32 = o.cell()
+    let w: u64 = vm.w(c)
+    if kind_of(w) == T_PROXY {
+        return try vm->proxy_set_prototype(mut host, c, proto)
+    }
+    if vm.prototype(o).bits == proto.bits {
+        return true
+    }
+    if (w & O_NOT_EXTENSIBLE) != 0 || vm.has_fixed_prototype(o) {
+        return false
+    }
+    if kind_of(w) == T_NAMESPACE {
+        return false
+    }
+    let cell: u32
+    if proto.is_object() {
+        cell = proto.cell()
+        var p: u32 = cell
+        for p != 0 && kind_of(vm.w(p)) != T_PROXY {
+            if p == c {
+                return false
+            }
+            p = vm.shape_proto(high(vm.w(p)))
+        }
+    } else {
+        cell = 0
+    }
+    vm->change_prototype(c, cell)
+    return true
+}
+
+// `[[IsExtensible]]`.
+pub fn (vm: mut Vm)->is_extensible(host: mut Host, o: Value) bool!Thrown {
+    let w: u64 = vm.w(o.cell())
+    if kind_of(w) == T_PROXY {
+        return try vm->proxy_is_extensible(mut host, o.cell())
+    }
+    return (w & O_NOT_EXTENSIBLE) == 0
+}
+
+// `[[PreventExtensions]]`: false when it is refused.
+pub fn (vm: mut Vm)->prevent_extensions(host: mut Host, o: Value) bool!Thrown {
+    if kind_of(vm.w(o.cell())) == T_PROXY {
+        return try vm->proxy_prevent_extensions(mut host, o.cell())
+    }
+    if kind_of(vm.w(o.cell())) == T_TYPED_ARRAY && vm.view_can_change(o) {
+        return false
+    }
+    vm->close_object(o.cell(), false, false)
+    return true
+}
+
+// `Object.freeze` (`frozen`) and `Object.seal` of an object whose type adds nothing to it, at once;
+// false when the caller must go the way of the specification, key by key.
+pub fn (vm: mut Vm)->close(o: Value, frozen: bool) bool {
+    if (vm.w(o.cell()) & O_EXOTIC) != 0 {
+        return false
+    }
+    vm->close_object(o.cell(), true, frozen)
+    return true
+}

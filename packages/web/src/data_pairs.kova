@@ -1,0 +1,165 @@
+import jsvm
+import net::headers
+import net::url
+
+// `entries`, `keys`, `values`, `forEach` and `@@iterator` of the classes that IDL calls
+// `iterable<K, V>`: `URLSearchParams`, `Headers`, `FormData`. An iterator asks the object again at
+// each step, so changes under way show.
+
+// The class of an iterator among the internal objects of the engine: 0 the object, 1 the place, 2
+// what to give.
+const PAIR_ITERATOR: u8 = 250
+
+// Internal functions, whose data is the class they are of.
+const INTERNAL_PAIR_ENTRIES: u32 = 2000
+
+const INTERNAL_PAIR_KEYS: u32 = 2001
+
+const INTERNAL_PAIR_VALUES: u32 = 2002
+
+const INTERNAL_PAIR_EACH: u32 = 2003
+
+const INTERNAL_PAIR_NEXT: u32 = 2004
+
+pub struct PairValue {
+    pub key: jsvm::Value,
+    pub value: jsvm::Value,
+}
+
+// The pair at a place in the order of iteration, null past the end.
+fn (p: Page).pair_at(vm: mut jsvm::Vm, class: u32, this: u32, at: u32) ?PairValue {
+    match class {
+        CLASS_URL_SEARCH_PARAMS => {
+            let pairs: []url::Pair = p.data.params.at(this).list.pairs
+            if usize(at) >= pairs.len() {
+                return null
+            }
+            return PairValue{
+                key: vm->string(pairs[usize(at)].name),
+                value: vm->string(pairs[usize(at)].value),
+            }
+        }
+        CLASS_HEADERS => {
+            let list: List<headers::Header> = p.data.headers.at(this).list.sorted_and_combined()
+            if usize(at) >= list.len() {
+                return null
+            }
+            return PairValue{
+                key: vm->string(list[usize(at)].name),
+                value: vm->string(list[usize(at)].value),
+            }
+        }
+        CLASS_FORM_DATA => {
+            let entries: List<FormEntry> = p.data.forms.at(this)
+            if usize(at) >= entries.len() {
+                return null
+            }
+            return PairValue{
+                key: vm->string(entries[usize(at)].name),
+                value: entry_value(mut vm, entries[usize(at)]),
+            }
+        }
+        _ => return null
+    }
+}
+
+// Adds the methods to a prototype, once for the template.
+fn (p: mut Page)->install_pairs(vm: mut jsvm::Vm, class: u32, prototype: jsvm::Value) {
+    let data: jsvm::Value = jsvm::Value.int(i32(class))
+    let entries: jsvm::Value = vm->native_closure(
+        internal_id(INTERNAL_PAIR_ENTRIES),
+        "entries",
+        0,
+        data,
+    )
+    vm->define(prototype, vm->key("entries"), entries, jsvm::PLAIN)
+    vm->define(prototype, jsvm::Key.atom(jsvm::SYM_ITERATOR), entries, jsvm::HIDDEN)
+    let each: jsvm::Value = vm->native_closure(internal_id(INTERNAL_PAIR_EACH), "forEach", 1, data)
+    vm->define(prototype, vm->key("forEach"), each, jsvm::PLAIN)
+    let keys_of: jsvm::Value = vm->native_closure(internal_id(INTERNAL_PAIR_KEYS), "keys", 0, data)
+    vm->define(prototype, vm->key("keys"), keys_of, jsvm::PLAIN)
+    let values_of: jsvm::Value = vm->native_closure(
+        internal_id(INTERNAL_PAIR_VALUES),
+        "values",
+        0,
+        data,
+    )
+    vm->define(prototype, vm->key("values"), values_of, jsvm::PLAIN)
+    let above: jsvm::Value = vm.intrinsic(jsvm::Intrinsic.IteratorPrototype)
+    let steps: jsvm::Value = vm->object_with(above)
+    let next: jsvm::Value = vm->native_closure(internal_id(INTERNAL_PAIR_NEXT), "next", 0, data)
+    vm->define(steps, vm->key("next"), next, jsvm::PLAIN)
+    p->tag_object(mut vm, steps, "${CLASS_NAMES[usize(class)]} Iterator")
+    p.data.pair_iterators->put(class, steps)
+}
+
+fn (p: mut Page)->call_pairs(
+    vm: mut jsvm::Vm,
+    internal: u32,
+    args: jsvm::Args,
+) jsvm::Value!jsvm::Thrown {
+    let class = u32(vm.function_data(vm.callee(args)).as_int())
+    if internal == INTERNAL_PAIR_NEXT {
+        return try p.next_pair(mut vm, class, args.this)
+    }
+    if vm.host_class(args.this) != class {
+        return vm->throw_type("Illegal invocation")
+    }
+    if internal == INTERNAL_PAIR_EACH {
+        try p->each_pair(mut vm, class, args)
+        return jsvm::UNDEFINED
+    }
+    let proto: jsvm::Value = p.data.pair_iterators.get(class) ?? jsvm::NULL
+    let made: jsvm::Value = vm->internal_object(proto, PAIR_ITERATOR, 3)
+    vm->set_internal(made, 0, args.this)
+    vm->set_internal(made, 1, jsvm::Value.int(0))
+    vm->set_internal(made, 2, jsvm::Value.int(i32(internal)))
+    return made
+}
+
+fn (p: Page).next_pair(vm: mut jsvm::Vm, class: u32, this: jsvm::Value) jsvm::Value!jsvm::Thrown {
+    if vm.internal_class(this) != PAIR_ITERATOR || vm.host_class(vm.internal(this, 0)) != class {
+        return vm->throw_type("Illegal invocation")
+    }
+    let object: jsvm::Value = vm.internal(this, 0)
+    let at = u32(vm.internal(this, 1).as_int())
+    let pair: ?PairValue = p.pair_at(mut vm, class, u32.wrap(vm.host_data(object)), at)
+    if pair == null {
+        return vm->iterator_result(jsvm::UNDEFINED, true)
+    }
+    vm->set_internal(this, 1, jsvm::Value.int(i32(at + 1)))
+    let value: jsvm::Value
+    match u32(vm.internal(this, 2).as_int()) {
+        INTERNAL_PAIR_KEYS => value = pair.key
+        INTERNAL_PAIR_VALUES => value = pair.value
+        _ => value = vm->array([pair.key, pair.value])
+    }
+    return vm->iterator_result(value, false)
+}
+
+fn (p: mut Page)->each_pair(vm: mut jsvm::Vm, class: u32, args: jsvm::Args) !jsvm::Thrown {
+    let place: String = "Failed to execute 'forEach' on '${CLASS_NAMES[usize(class)]}'"
+    if args.count == 0 {
+        return vm->throw_type("${place}: 1 argument required, but only 0 present.")
+    }
+    let callback: jsvm::Value = vm.arg(args, 0)
+    if !vm.is_callable(callback) {
+        return vm->throw_type("${place}: parameter 1 is not of type 'Function'.")
+    }
+    let object: jsvm::Value = args.this
+    let on: jsvm::Value = vm.arg(args, 1)
+    let this: u32 = u32.wrap(vm.host_data(object))
+    for at in 0..<u32.MAX {
+        let pair: ?PairValue = p.pair_at(mut vm, class, this, at)
+        if pair == null {
+            return
+        }
+        try vm->call(mut p, callback, on, [pair.value, pair.key, object])
+    }
+}
+
+fn (p: Page).mark_pairs(marker: mut jsvm::Marker) {
+    for proto in p.data.pair_iterators.values() {
+        marker->mark(proto)
+    }
+}

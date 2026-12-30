@@ -1,0 +1,54 @@
+import jsvm
+import std::testing
+
+const OVERLAY_KINDS: String = "beforetoggle toggle cancel close focus"
+
+fn (s: mut Stage)->escape() {
+    let key = KeyInput{ key: "Escape", code: "Escape", key_code: 27, .. }
+    s.tab->key(KeyKind.Down, key, 0)
+    s->settle()
+}
+
+// What Chromium 145 told for the same pages: `testdata/input/dialogs.jsonl` has more of them.
+
+test "a modal dialog takes the focus and gives it back on Escape" {
+    var s = Stage.of("<button id=o>o</button><dialog id=d><button id=a>a</button></dialog>")
+    let o: jsvm::Value = s->node("o")
+    let d: jsvm::Value = s->node("d")
+    s->call(o, "focus", [])
+    s->log(OVERLAY_KINDS)
+    s->call(d, "showModal", [])
+    testing::expect(s->active() == "a")
+    testing::expect(s->told() == "beforetoggle d focus a(o) toggle d")
+    testing::expect(s.tab.page.is_modal(s.id("d")))
+    testing::expect(s.tab.page.is_blocked(s.id("o")))
+    s->escape()
+    s->frame()
+    testing::expect(s->active() == "o")
+    testing::expect(s->told() == "cancel d beforetoggle d focus o(a) toggle d close d")
+    testing::expect(!s.tab.page.is_blocked(s.id("o")))
+    testing::expect(s.tab.page.modal_dialog() == 0)
+}
+
+test "a popover that opens closes those it doesn't stand in" {
+    var s = Stage.of("<div id=p popover><div id=q popover></div></div><div id=r popover></div>")
+    let p: jsvm::Value = s->node("p")
+    let q: jsvm::Value = s->node("q")
+    let r: jsvm::Value = s->node("r")
+    s.tab.page->note_use()
+    s->call(p, "showPopover", [])
+    // One that opens after the user did something closes by itself.
+    s.tab.page->note_use()
+    s->call(q, "showPopover", [])
+    testing::expect(s.tab.page.topmost_popover() == s.id("q"))
+    testing::expect(s.tab.page.is_popover_open(s.id("p")))
+    s->escape()
+    testing::expect(s.tab.page.topmost_popover() == s.id("p"))
+    s->call(r, "showPopover", [])
+    testing::expect(!s.tab.page.is_popover_open(s.id("p")))
+    testing::expect(s.tab.page.topmost_popover() == s.id("r"))
+    // One that leaves the page is closed.
+    s->call(r, "remove", [])
+    testing::expect(s.tab.page.topmost_popover() == 0)
+    testing::expect(s.tab.page.top_layer.len() == 0)
+}

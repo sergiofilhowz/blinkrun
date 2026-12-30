@@ -1,0 +1,86 @@
+import std::testing
+
+const PRINTED: String = """
+    INSTRUMENTATION_STATUS: class=com.example.CartTest
+    INSTRUMENTATION_STATUS: test=addsOne
+    INSTRUMENTATION_STATUS_CODE: 1
+    INSTRUMENTATION_STATUS: class=com.example.CartTest
+    INSTRUMENTATION_STATUS: test=addsOne
+    INSTRUMENTATION_STATUS_CODE: 0
+    INSTRUMENTATION_STATUS: class=com.example.CartTest
+    INSTRUMENTATION_STATUS: test=isEmpty
+    INSTRUMENTATION_STATUS_CODE: 1
+    INSTRUMENTATION_STATUS: class=com.example.CartTest
+    INSTRUMENTATION_STATUS: stack=java.lang.AssertionError: expected:<0> but was:<12345>
+    	at com.example.CartTest.isEmpty(CartTest.kt:12)
+    INSTRUMENTATION_STATUS: test=isEmpty
+    INSTRUMENTATION_STATUS_CODE: -2
+    INSTRUMENTATION_STATUS: class=com.example.CartTest
+    INSTRUMENTATION_STATUS: test=stops
+    INSTRUMENTATION_STATUS_CODE: 1
+    kova: 206 ms, 62 frames, 0.252 s cpu, peak 211 MB, clock 62820 ms
+    """
+
+fn cart(declared: usize) ClassResult {
+    return ClassResult{
+        name: "com.example.CartTest",
+        tests: tests_in(PRINTED),
+        declared: declared,
+        code: 71,
+        wall: 1500ms,
+        cpu: processor_seconds(PRINTED),
+    }
+}
+
+test "what a device printed" {
+    let tests: List<TestResult> = tests_in(PRINTED)
+    testing::expect(tests.len() == 3)
+    testing::expect(tests[0].verdict == Verdict.Passed)
+    testing::expect(tests[1].verdict == Verdict.Failed)
+    testing::expect(tests[1].stack.contains("CartTest.kt:12"))
+    testing::expect(tests[2].verdict == Verdict.Crashed)
+    testing::expect(processor_seconds(PRINTED) == 0.252)
+    let found: List<Named> = classes_in(PRINTED)
+    testing::expect(found.len() == 1)
+    testing::expect(found[0].count == 3)
+}
+
+test "a reason has nothing that changes from run to run" {
+    let tests: List<TestResult> = tests_in(PRINTED)
+    testing::expect(
+        reason_of(tests[1].stack) == "java.lang.AssertionError: expected:<0> but was:<#>",
+    )
+    testing::expect(
+        reason_of("Failed to assert the following: (Text)\nCan't find the node")
+        == "Failed to assert the following: (Text) Can't find the node",
+    )
+}
+
+test "tests that never ran count as failures, unless the list names the class" {
+    let known: Set<String> = Set<String>.new()
+    let open: Summary = summary_of([cart(5)], known)
+    testing::expect(open.failures.len() == 3)
+    testing::expect(open.failures[2].title == "com.example.CartTest: 2 tests")
+    let listed: Set<String> = Set<String>.from(["com.example.CartTest"])
+    testing::expect(summary_of([cart(5)], listed).failures.len() == 0)
+    let one: Set<String> = Set<String>.from(["com.example.CartTest.isEmpty"])
+    testing::expect(summary_of([cart(3)], one).failures.len() == 1)
+}
+
+test "the report for CI" {
+    let known: Set<String> = Set<String>.from(["com.example.CartTest.isEmpty"])
+    let xml: String = junit_xml([cart(4)], known)
+    testing::expect(
+        xml.contains("<testcase classname=\"com.example.CartTest\" name=\"addsOne\"></testcase>"),
+    )
+    testing::expect(xml.contains("<skipped message=\"known to fail\"/>"))
+    testing::expect(xml.contains("<failure message=\"crash\"></failure>"))
+    testing::expect(xml.contains("1 of its tests never ran: the app crashed"))
+}
+
+test "a round's times are read again" {
+    let text: String = results_json([cart(3)])
+    let past: Map<String, f64> = past_times(text)
+    testing::expect((past.get("com.example.CartTest") ?? 0) == 1.5)
+    testing::expect(past_times("").len() == 0)
+}

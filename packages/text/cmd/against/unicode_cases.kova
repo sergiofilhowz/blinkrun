@@ -1,0 +1,116 @@
+import text::segment
+import text::unicode
+
+fn one(answer: String) List<String> {
+    return List<String>.from([answer.clone()])
+}
+
+fn unicode_answers(kind: String, inputs: []String) List<String> {
+    if kind == "property" {
+        return one(property_text(inputs[0]))
+    }
+    let units: List<u16> = unescape(inputs[0])
+    var out = List<String>.new()
+    match kind {
+        "case" => {
+            out->push(escape(unicode::upper(units, unicode::CaseRules.Root)))
+            out->push(escape(unicode::lower(units, unicode::CaseRules.Root)))
+        }
+        "text_case" => {
+            for tag in ["en", "tr", "lt"] {
+                out->push(escape(unicode::upper(units, unicode::CaseRules.of(tag))))
+                out->push(escape(unicode::lower(units, unicode::CaseRules.of(tag))))
+            }
+        }
+        _ => {
+            out->push(escape(unicode::normalize(units, unicode::Form.Nfc)))
+            out->push(escape(unicode::normalize(units, unicode::Form.Nfd)))
+            out->push(escape(unicode::normalize(units, unicode::Form.Nfkc)))
+            out->push(escape(unicode::normalize(units, unicode::Form.Nfkd)))
+        }
+    }
+    return out
+}
+
+fn property_ranges_of(expression: String) ?List<u32> {
+    let at: ?usize = expression.index_of("=")
+    if at == null {
+        return unicode::property_ranges(expression, null)
+    }
+    let value: String = expression[(at + 1)..].clone()
+    return unicode::property_ranges(expression[..<at], value)
+}
+
+// Runs as the engine gives them: surrogates are not among its characters, so a run ends before
+// them.
+fn property_text(expression: String) String {
+    let ranges: ?List<u32> = property_ranges_of(expression)
+    if ranges == null {
+        return "none"
+    }
+    var out = List<String>.new()
+    for pair in ranges.chunks(2) {
+        var from: u32 = pair[0]
+        var to: u32 = pair[1]
+        if from >= 0xD800 && from < 0xE000 {
+            from = 0xE000
+        }
+        if to > 0xD800 && to <= 0xE000 {
+            to = 0xD800
+        }
+        if from < to {
+            out->push("${from:x}-${to:x}")
+        }
+    }
+    return out.join(" ")
+}
+
+fn segment_answers(kind: String, inputs: []String) List<String> {
+    let units: List<u16> = unescape(inputs[0])
+    var out = List<String>.new()
+    match kind {
+        "grapheme" => {
+            var at: usize = 0
+            for at < units.len() {
+                out->push("${at}")
+                at = segment::grapheme_end(units, at)
+            }
+        }
+        "word" => {
+            var start: usize = 0
+            for word in segment::words(units) {
+                if word.word_like {
+                    out->push("${start}w")
+                } else {
+                    out->push("${start}")
+                }
+                start = word.end
+            }
+        }
+        "sentence" => {
+            var start: usize = 0
+            for end in segment::sentences(units) {
+                out->push("${start}")
+                start = end
+            }
+        }
+        "blink_line" => {
+            let mode: segment::WordBreak
+            match inputs[1] {
+                "all" => mode = segment::WordBreak.BreakAll
+                "keep" => mode = segment::WordBreak.KeepAll
+                _ => mode = segment::WordBreak.Normal
+            }
+            for at in segment::line_breaks(units, segment::LineRules{ word_break: mode, .. }) {
+                out->push("${at}")
+            }
+        }
+        _ => {
+            for at in segment::standard_line_breaks(units) {
+                out->push("${at}")
+            }
+            out->push("${units.len()}")
+        }
+    }
+    return one(out.join(" "))
+}

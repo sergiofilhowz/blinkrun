@@ -1,0 +1,426 @@
+// Transforms: the functions of `transform`, `translate`, `rotate` and `scale` as matrices, and
+// points and rects through them.
+
+import css
+import std
+import std::math
+
+// Four rows of four: `m[row * 4 + column]`, for column vectors.
+pub struct Matrix implements std::Equality {
+    pub m: [16]f64,
+}
+
+pub const IDENTITY: Matrix = Matrix{
+    m: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0],
+}
+
+pub struct Point implements std::Equality {
+    pub x: f64,
+    pub y: f64,
+}
+
+// Four corners, clockwise from the one at the box's top left.
+pub struct Quad implements std::Equality {
+    pub p: [4]Point,
+}
+
+pub struct Bounds implements std::Equality {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+pub const NO_BOUNDS: Bounds = Bounds{ x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+
+pub enum TransformStep implements std::Equality {
+    // Percentages are of the reference box.
+    Move {
+        x: Len,
+        y: Len,
+        z: f32,
+    },
+    Turn {
+        matrix: Matrix,
+    },
+}
+
+pub struct TransformDef {
+    pub steps: List<TransformStep>,
+    pub origin_x: Len,
+    pub origin_y: Len,
+    pub origin_z: f32,
+    // Origin and percentages are of the content box, else of the border box.
+    pub of_content: bool,
+    // -1 for `none`.
+    pub perspective: f32,
+    pub perspective_x: Len,
+    pub perspective_y: Len,
+    pub preserve_3d: bool,
+}
+
+fn TransformDef.none() TransformDef {
+    return TransformDef{
+        steps: List<TransformStep>.new(),
+        origin_x: LEN_ZERO,
+        origin_y: LEN_ZERO,
+        origin_z: 0.0,
+        of_content: false,
+        perspective: -1.0,
+        perspective_x: LEN_ZERO,
+        perspective_y: LEN_ZERO,
+        preserve_3d: false,
+    }
+}
+
+pub fn Matrix.translate(x: f64, y: f64, z: f64) Matrix {
+    var out: Matrix = IDENTITY
+    out.m[3] = x
+    out.m[7] = y
+    out.m[11] = z
+    return out
+}
+
+pub fn Matrix.scale(x: f64, y: f64, z: f64) Matrix {
+    var out: Matrix = IDENTITY
+    out.m[0] = x
+    out.m[5] = y
+    out.m[10] = z
+    return out
+}
+
+pub fn Matrix.affine(a: f64, b: f64, c: f64, d: f64, e: f64, f: f64) Matrix {
+    var out: Matrix = IDENTITY
+    out.m[0] = a
+    out.m[4] = b
+    out.m[1] = c
+    out.m[5] = d
+    out.m[3] = e
+    out.m[7] = f
+    return out
+}
+
+// Sine and cosine of an angle in degrees, exact at quarter turns.
+fn sine_cosine(degrees: f64) Point {
+    let turns: f64 = degrees - math::floor(degrees / 360.0) * 360.0
+    if turns == 0.0 {
+        return Point{ x: 0.0, y: 1.0 }
+    }
+    if turns == 90.0 {
+        return Point{ x: 1.0, y: 0.0 }
+    }
+    if turns == 180.0 {
+        return Point{ x: 0.0, y: -1.0 }
+    }
+    if turns == 270.0 {
+        return Point{ x: -1.0, y: 0.0 }
+    }
+    let radians: f64 = degrees * math::PI / 180.0
+    return Point{ x: math::sin(radians), y: math::cos(radians) }
+}
+
+pub fn Matrix.rotate(ax: f64, ay: f64, az: f64, degrees: f64) Matrix {
+    let length: f64 = math::sqrt(ax * ax + ay * ay + az * az)
+    if length == 0.0 {
+        return IDENTITY
+    }
+    let x: f64 = ax / length
+    let y: f64 = ay / length
+    let z: f64 = az / length
+    let swing: Point = sine_cosine(degrees)
+    let s: f64 = swing.x
+    let c: f64 = swing.y
+    let k: f64 = 1.0 - c
+    return Matrix{
+        m: [
+            x * x * k + c,
+            x * y * k - z * s,
+            x * z * k + y * s,
+            0.0,
+            y * x * k + z * s,
+            y * y * k + c,
+            y * z * k - x * s,
+            0.0,
+            z * x * k - y * s,
+            z * y * k + x * s,
+            z * z * k + c,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+        ],
+    }
+}
+
+pub fn (a: Matrix) * (b: Matrix) Matrix {
+    var out: Matrix = IDENTITY
+    for row in 0..<4 {
+        for column in 0..<4 {
+            var sum: f64 = 0.0
+            for i in 0..<4 {
+                sum += a.m[row * 4 + i] * b.m[i * 4 + column]
+            }
+            out.m[row * 4 + column] = sum
+        }
+    }
+    return out
+}
+
+// Drops the third dimension, as a box without `preserve-3d` does with what is in it.
+pub fn (a: Matrix).flat() Matrix {
+    var out: Matrix = a
+    for i in 0..<4 {
+        out.m[8 + i] = 0.0
+        out.m[i * 4 + 2] = 0.0
+    }
+    out.m[10] = 1.0
+    return out
+}
+
+pub fn (a: Matrix).map(p: Point) Point {
+    let x: f64 = a.m[0] * p.x + a.m[1] * p.y + a.m[3]
+    let y: f64 = a.m[4] * p.x + a.m[5] * p.y + a.m[7]
+    let w: f64 = a.m[12] * p.x + a.m[13] * p.y + a.m[15]
+    if w == 1.0 || w == 0.0 {
+        return Point{ x: x, y: y }
+    }
+    return Point{ x: x / w, y: y / w }
+}
+
+pub fn (a: Matrix).map_quad(q: Quad) Quad {
+    return Quad{ p: [a.map(q.p[0]), a.map(q.p[1]), a.map(q.p[2]), a.map(q.p[3])] }
+}
+
+// The matrix that undoes the flattened one; null when it squeezes the plane into a line.
+pub fn (a: Matrix).inverse() ?Matrix {
+    // As a 3 by 3 matrix of the plane.
+    let m: [9]f64 = [a.m[0], a.m[1], a.m[3], a.m[4], a.m[5], a.m[7], a.m[12], a.m[13], a.m[15]]
+    let c0: f64 = m[4] * m[8] - m[5] * m[7]
+    let c1: f64 = m[5] * m[6] - m[3] * m[8]
+    let c2: f64 = m[3] * m[7] - m[4] * m[6]
+    let det: f64 = m[0] * c0 + m[1] * c1 + m[2] * c2
+    if det == 0.0 || math::is_nan(det) {
+        return null
+    }
+    var out: Matrix = IDENTITY
+    out.m[0] = c0 / det
+    out.m[1] = (m[2] * m[7] - m[1] * m[8]) / det
+    out.m[3] = (m[1] * m[5] - m[2] * m[4]) / det
+    out.m[4] = c1 / det
+    out.m[5] = (m[0] * m[8] - m[2] * m[6]) / det
+    out.m[7] = (m[2] * m[3] - m[0] * m[5]) / det
+    out.m[12] = c2 / det
+    out.m[13] = (m[1] * m[6] - m[0] * m[7]) / det
+    out.m[15] = (m[0] * m[4] - m[1] * m[3]) / det
+    return out
+}
+
+pub fn Quad.of(x: f64, y: f64, w: f64, h: f64) Quad {
+    return Quad{
+        p: [
+            Point{ x: x, y: y },
+            Point{ x: x + w, y: y },
+            Point{ x: x + w, y: y + h },
+            Point{ x: x, y: y + h },
+        ],
+    }
+}
+
+pub fn (q: Quad).bounds() Bounds {
+    var left: f64 = q.p[0].x
+    var right: f64 = left
+    var top: f64 = q.p[0].y
+    var bottom: f64 = top
+    for p in q.p {
+        left = math::min(left, p.x)
+        right = math::max(right, p.x)
+        top = math::min(top, p.y)
+        bottom = math::max(bottom, p.y)
+    }
+    return Bounds{ x: left, y: top, w: right - left, h: bottom - top }
+}
+
+// The union as `getBoundingClientRect` makes it: rects without area count too, unless all of it is.
+pub fn (a: Bounds).joined(b: Bounds) Bounds {
+    let left: f64 = math::min(a.x, b.x)
+    let top: f64 = math::min(a.y, b.y)
+    return Bounds{
+        x: left,
+        y: top,
+        w: math::max(a.x + a.w, b.x + b.w) - left,
+        h: math::max(a.y + a.h, b.y + b.h) - top,
+    }
+}
+
+fn (t: mut Tree)->transform_of(s: css::Style, tables: css::StyleTables) u32 {
+    if (
+        s.transform == 0
+        && s.translate == 0
+        && s.rotate == 0
+        && s.scale == 0
+        && s.perspective < 0.0
+        && !s.preserve_3d
+    ) {
+        return 0
+    }
+    var steps = List<TransformStep>.new()
+    // In the order in which they apply: `translate`, `rotate`, `scale`, `transform`.
+    for id in [s.translate, s.rotate, s.scale, s.transform] {
+        if id != 0 {
+            for f in tables.transforms[usize(id)].items {
+                steps->push(t->step_of(f, tables))
+            }
+        }
+    }
+    let def = TransformDef{
+        steps: own steps,
+        origin_x: t->length(s.transform_origin_x, tables),
+        origin_y: t->length(s.transform_origin_y, tables),
+        origin_z: s.transform_origin_z,
+        of_content: s.transform_box == css::BoxArea.ContentBox
+        || s.transform_box == css::BoxArea.FillBox,
+        perspective: s.perspective,
+        perspective_x: t->length(s.perspective_origin_x, tables),
+        perspective_y: t->length(s.perspective_origin_y, tables),
+        preserve_3d: s.preserve_3d,
+    }
+    t.transforms->push(own def)
+    return u32(t.transforms.len() - 1)
+}
+
+fn (t: mut Tree)->step_of(f: css::TransformFunction, tables: css::StyleTables) TransformStep {
+    match f {
+        css::TransformFunction.TranslateX => {
+            return TransformStep.Move{ x: t->length(f.x, tables), y: LEN_ZERO, z: 0.0 }
+        }
+        css::TransformFunction.TranslateY => {
+            return TransformStep.Move{ x: LEN_ZERO, y: t->length(f.y, tables), z: 0.0 }
+        }
+        css::TransformFunction.TranslateZ => {
+            return TransformStep.Move{ x: LEN_ZERO, y: LEN_ZERO, z: f.z }
+        }
+        css::TransformFunction.Translate => {
+            return TransformStep.Move{
+                x: t->length(f.x, tables),
+                y: t->length(f.y, tables),
+                z: 0.0,
+            }
+        }
+        css::TransformFunction.Translate3d => {
+            return TransformStep.Move{
+                x: t->length(f.x, tables),
+                y: t->length(f.y, tables),
+                z: f.z,
+            }
+        }
+        css::TransformFunction.ScaleX => return Matrix.scale(f64(f.x), 1.0, 1.0).turned()
+        css::TransformFunction.ScaleY => return Matrix.scale(1.0, f64(f.y), 1.0).turned()
+        css::TransformFunction.ScaleZ => return Matrix.scale(1.0, 1.0, f64(f.z)).turned()
+        css::TransformFunction.Scale => return Matrix.scale(f64(f.x), f64(f.y), 1.0).turned()
+        css::TransformFunction.Scale3d => return Matrix.scale(f64(f.x), f64(f.y), f64(f.z)).turned()
+        css::TransformFunction.Rotate => return Matrix.rotate(0.0, 0.0, 1.0, f64(f.angle)).turned()
+        css::TransformFunction.RotateX => return Matrix.rotate(1.0, 0.0, 0.0, f64(f.angle)).turned()
+        css::TransformFunction.RotateY => return Matrix.rotate(0.0, 1.0, 0.0, f64(f.angle)).turned()
+        css::TransformFunction.RotateZ => return Matrix.rotate(0.0, 0.0, 1.0, f64(f.angle)).turned()
+        css::TransformFunction.Rotate3d => {
+            return Matrix.rotate(f64(f.x), f64(f.y), f64(f.z), f64(f.angle)).turned()
+        }
+        css::TransformFunction.SkewX => return skewed(f64(f.x), 0.0).turned()
+        css::TransformFunction.SkewY => return skewed(0.0, f64(f.y)).turned()
+        css::TransformFunction.Skew => return skewed(f64(f.x), f64(f.y)).turned()
+        css::TransformFunction.Matrix => {
+            return (
+                Matrix
+                .affine(
+                    f64(f.m[0]),
+                    f64(f.m[1]),
+                    f64(f.m[2]),
+                    f64(f.m[3]),
+                    f64(f.m[4]),
+                    f64(f.m[5]),
+                )
+                .turned()
+            )
+        }
+        css::TransformFunction.Matrix3d => {
+            var out: Matrix = IDENTITY
+            for row in 0..<4 {
+                for column in 0..<4 {
+                    out.m[row * 4 + column] = f64(f.m[column * 4 + row])
+                }
+            }
+            return out.turned()
+        }
+        css::TransformFunction.Perspective => return deep(f64(f.depth)).turned()
+    }
+}
+
+fn (matrix: Matrix).turned() TransformStep {
+    return TransformStep.Turn{ matrix: matrix }
+}
+
+fn skewed(x: f64, y: f64) Matrix {
+    return Matrix.affine(
+        1.0,
+        math::tan(y * math::PI / 180.0),
+        math::tan(x * math::PI / 180.0),
+        1.0,
+        0.0,
+        0.0,
+    )
+}
+
+// A depth under 1px counts as 1px.
+fn deep(depth: f64) Matrix {
+    var out: Matrix = IDENTITY
+    if math::is_finite(depth) {
+        out.m[14] = -1.0 / math::max(depth, 1.0)
+    }
+    return out
+}
+
+fn (t: Tree).length_f(l: Len, base: f64) f64 {
+    match l.kind {
+        LenKind.Px => return f64(l.v)
+        LenKind.Percent => return f64(l.v) * base / 100.0
+        LenKind.Calc => return f64(t.calc(l.n, f32(base)))
+        _ => return 0.0
+    }
+}
+
+// The transform of a box about its origin, from the corner of its border box.
+pub fn (t: Tree).transform_matrix(d: TransformDef, g: Geometry) Matrix {
+    if d.steps.len() == 0 {
+        return IDENTITY
+    }
+    let area: Rect
+    if d.of_content {
+        let left: i32 = g.border[3] + g.padding[3]
+        let top: i32 = g.border[0] + g.padding[0]
+        area = Rect{
+            x: left,
+            y: top,
+            w: not_negative(g.w - left - g.border[1] - g.padding[1]),
+            h: not_negative(g.h - top - g.border[2] - g.padding[2]),
+        }
+    } else {
+        area = Rect{ x: 0, y: 0, w: g.w, h: g.h }
+    }
+    let w: f64 = f64(area.w) / 64.0
+    let h: f64 = f64(area.h) / 64.0
+    let ox: f64 = t.length_f(d.origin_x, w) + f64(area.x) / 64.0
+    let oy: f64 = t.length_f(d.origin_y, h) + f64(area.y) / 64.0
+    let oz: f64 = f64(d.origin_z)
+    var out: Matrix = Matrix.translate(ox, oy, oz)
+    for s in d.steps {
+        match s {
+            TransformStep.Move => {
+                let by: Matrix = Matrix.translate(t.length_f(s.x, w), t.length_f(s.y, h), f64(s.z))
+                out = out * (by)
+            }
+            TransformStep.Turn => out = out * (s.matrix)
+        }
+    }
+    return out * (Matrix.translate(-ox, -oy, -oz))
+}

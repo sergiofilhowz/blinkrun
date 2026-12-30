@@ -1,0 +1,1052 @@
+import jsvm::syntax
+
+// The instructions that aren't in the loop of the interpreter. Each reads its registers itself and
+// leaves `vm.pc` behind its words.
+
+// What the word behind an instruction holds, and steps over it.
+fn (vm: mut Vm)->next_word() u64 {
+    let w: u64 = vm.code.words[usize(vm.pc)]
+    vm.pc += 1
+    return w
+}
+
+// verify.kova proves what registers hold, but not of which type a value is. What the generator
+// writes never gets here; code that was changed in a file may.
+fn (vm: mut Vm)->throw_damaged() Thrown {
+    return vm->throw_syntax("Internal error: damaged code")
+}
+
+fn (vm: Vm).is_of(v: Value, kind: u8) bool {
+    return v.is_object() && kind_of(vm.w(v.cell())) == kind
+}
+
+fn (vm: Vm).is_private_name(v: Value) bool {
+    return v.is_symbol() && vm.is_private_atom(v.cell())
+}
+
+fn (vm: mut Vm)->operate(host: mut Host, i: u64) !Thrown {
+    let a: u32 = ra(i)
+    let b: u32 = rb(i)
+    let c: u32 = rc(i)
+    let x: u32 = rx(i)
+    match u8.wrap(i) {
+        OP_BIGINT => {
+            let v: Value = vm->string_bigint(high(i))
+            vm->set_register(a, v)
+        }
+        OP_CHECK_NEW => {
+            if !vm.register(a).is_hole() {
+                return vm->throw_reference("Super constructor may only be called once")
+            }
+        }
+        OP_THROW_CONST => return vm->throw_type("Assignment to constant variable.")
+        OP_THROW_ERROR => {
+            let text: String = vm.utf8_of(high(i))
+            match x {
+                0 => return vm->throw_type(text)
+                1 => return vm->throw_reference(text)
+                _ => return vm->throw_syntax(text)
+            }
+        }
+        OP_INIT_GLOBAL => {
+            let atom: u32 = low(vm->next_word())
+            let e: u64 = vm.find(high(vm.w(vm.lexicals)), atom)
+            if e != NOT_FOUND {
+                vm->put(low(vm.w(vm.lexicals + 1)) + low(e), vm.register(a).bits)
+            }
+        }
+        OP_DEFINE_GLOBAL => {
+            let atom: u32 = low(vm->next_word())
+            let f: Value = vm.register(a)
+            try vm->define_global_function(mut host, atom, f, x != 0)
+        }
+        OP_GET_DYNAMIC => {
+            let atom: u32 = low(vm->next_word())
+            let scope: u32 = vm.scope_in(vm.fp, b)
+            let v: Value = try vm->load_dynamic(mut host, scope, atom, x != 0)
+            vm->set_register(a, v)
+        }
+        OP_CALLEE_DYNAMIC => {
+            let atom: u32 = low(vm->next_word())
+            let scope: u32 = vm.scope_in(vm.fp, b)
+            let place: Value = try vm->resolve_dynamic(mut host, scope, atom)
+            let v: Value = try vm->load_resolved(mut host, place, atom, true, false)
+            vm->set_register(a, v)
+            vm->set_register(a + 1, vm.this_for(place))
+        }
+        OP_RESOLVE => {
+            let atom: u32 = low(vm->next_word())
+            let scope: u32 = vm.scope_in(vm.fp, b)
+            let place: Value = try vm->resolve_dynamic(mut host, scope, atom)
+            vm->set_register(a, place)
+        }
+        OP_GET_RESOLVED => {
+            let atom: u32 = low(vm->next_word())
+            let place: Value = vm.register(b)
+            let strict: bool = vm.runs_strict()
+            let v: Value = try vm->load_resolved(mut host, place, atom, strict, false)
+            vm->set_register(a, v)
+        }
+        OP_SET_RESOLVED => {
+            let atom: u32 = low(vm->next_word())
+            let v: Value = vm.register(a)
+            let place: Value = vm.register(b)
+            try vm->store_resolved(mut host, place, atom, v, x != 0)
+        }
+        OP_DELETE_DYNAMIC => {
+            let atom: u32 = low(vm->next_word())
+            let scope: u32 = vm.scope_in(vm.fp, b)
+            let done: bool = try vm->delete_dynamic(mut host, scope, atom)
+            vm->set_register(a, Value.boolean(done))
+        }
+        OP_DECLARE_DYNAMIC => {
+            let atom: u32 = low(vm->next_word())
+            let scope: u32 = vm.scope_in(vm.fp, b)
+            if x == 2 {
+                if vm.declares_globally(scope) {
+                    try vm->check_global_function(mut host, atom)
+                }
+                return
+            }
+            let v: Value
+            if x != 0 {
+                v = vm.register(a)
+            } else {
+                v = HOLE
+            }
+            try vm->declare_dynamic(mut host, scope, atom, v)
+        }
+        OP_POW => {
+            let v: Value = try vm->binary(mut host, OP_POW, vm.register(b), vm.register(c))
+            vm->set_register(a, v)
+        }
+        OP_BIT_NOT => {
+            let v: Value = try vm->bit_not(mut host, vm.register(b))
+            vm->set_register(a, v)
+        }
+        OP_TO_KEY => {
+            let v: Value = vm.register(b)
+            if v.is_symbol() || (v.is_string() && a == b) {
+                vm->set_register(a, v)
+                return
+            }
+            let key: Key = try vm->to_key(mut host, v)
+            vm->set_register(a, vm->key_value(key))
+        }
+        OP_TO_OBJECT => {
+            let v: Value = try vm->to_object(mut host, vm.register(b))
+            vm->set_register(a, v)
+        }
+        OP_IN => {
+            let o: Value = vm.register(c)
+            let v: Value = vm.register(b)
+            if !o.is_object() {
+                let name: String = vm.show_in(v)
+                return vm->throw_type(
+                    "Cannot use 'in' operator to search for '${name}' in ${vm.show_in(o)}",
+                )
+            }
+            let key: Key = try vm->to_key(mut host, v)
+            let yes: bool = try vm->has_on(mut host, o.cell(), key)
+            vm->set_register(a, Value.boolean(yes))
+        }
+        OP_INSTANCEOF => {
+            let yes: bool = try vm->instance_of(mut host, vm.register(b), vm.register(c))
+            vm->set_register(a, Value.boolean(yes))
+        }
+        OP_DEFINE_INDEX => {
+            let key: Key = try vm->to_key(mut host, vm.register(c))
+            if !vm.register(b).is_object() {
+                return vm->throw_damaged()
+            }
+            try vm->create_property(mut host, vm.register(b), key, vm.register(a))
+        }
+        OP_METHOD => {
+            let atom: u32 = low(vm->next_word())
+            let o: Value = vm.register(b)
+            try vm->define_method(mut host, vm.register(a), o, Key.atom(atom), x)
+        }
+        OP_METHOD_INDEX => {
+            let key: Key = try vm->to_key(mut host, vm.register(c))
+            let f: Value = vm.register(a)
+            if !vm.is_of(f, T_FUNCTION) {
+                return vm->throw_damaged()
+            }
+            match x & 3 {
+                1 => vm->name_computed(f, key, "get ")
+                2 => vm->name_computed(f, key, "set ")
+                _ => vm->name_computed(f, key, "")
+            }
+            try vm->define_method(mut host, f, vm.register(b), key, x)
+        }
+        OP_DELETE => {
+            let atom: u32 = low(vm->next_word())
+            let done: bool = try vm->delete_from(mut host, vm.register(b), Key.atom(atom), x != 0)
+            vm->set_register(a, Value.boolean(done))
+        }
+        OP_DELETE_INDEX => {
+            let o: Value = vm.register(b)
+            if o.is_nullish() {
+                return vm->throw_type("Cannot convert undefined or null to object")
+            }
+            let key: Key = try vm->to_key(mut host, vm.register(c))
+            let done: bool = try vm->delete_from(mut host, o, key, x != 0)
+            vm->set_register(a, Value.boolean(done))
+        }
+        OP_GET_SUPER => {
+            let key: Key = Key.atom(low(vm->next_word()))
+            let v: Value = try vm->load_super(mut host, vm.register(b), key)
+            vm->set_register(a, v)
+        }
+        OP_GET_SUPER_INDEX => {
+            let start: Value = try vm->super_base(mut host)
+            let key: Key = try vm->first_key(mut host, vm.register(c))
+            let v: Value = try vm->load_super_from(mut host, start, vm.register(b), key)
+            vm->set_register(a, v)
+        }
+        OP_SET_SUPER => {
+            let key: Key = Key.atom(low(vm->next_word()))
+            let start: Value = try vm->super_base(mut host)
+            let this: Value = vm.register(b)
+            try vm->store_super(mut host, start, this, key, vm.register(a), x != 0)
+        }
+        OP_SET_SUPER_INDEX => {
+            let start: Value = try vm->super_base(mut host)
+            let key: Key = try vm->second_key(mut host, vm.register(c))
+            let this: Value = vm.register(b)
+            try vm->store_super(mut host, start, this, key, vm.register(a), (x & 1) != 0)
+        }
+        OP_GET_PRIVATE => {
+            if !vm.is_private_name(vm.register(c)) {
+                return vm->throw_damaged()
+            }
+            let v: Value = try vm->load_private(mut host, vm.register(b), vm.register(c))
+            vm->set_register(a, v)
+        }
+        OP_SET_PRIVATE => {
+            if !vm.is_private_name(vm.register(c)) {
+                return vm->throw_damaged()
+            }
+            try vm->store_private(mut host, vm.register(b), vm.register(c), vm.register(a))
+        }
+        OP_ADD_PRIVATE => {
+            if !vm.is_private_name(vm.register(c)) || !vm.register(b).is_object() {
+                return vm->throw_damaged()
+            }
+            try vm->add_private(vm.register(b), vm.register(c), vm.register(a), x)
+        }
+        OP_HAS_PRIVATE => {
+            let o: Value = vm.register(b)
+            if !vm.is_private_name(vm.register(c)) {
+                return vm->throw_damaged()
+            }
+            if !o.is_object() {
+                let its: Value = vm.register(c)
+                let name: String
+                if high(vm.w(its.cell())) == 1 {
+                    name = vm.private_class(its)
+                } else {
+                    name = vm.private_text(its)
+                }
+                return vm->throw_type(
+                    "Cannot use 'in' operator to search for '${name}' in ${vm.show_in(o)}",
+                )
+            }
+            let e: u64 = vm.find(high(vm.w(o.cell())), vm.register(c).cell())
+            vm->set_register(a, Value.boolean(e != NOT_FOUND))
+        }
+        OP_PRIVATE_NAME => {
+            let names: u64 = vm->next_word()
+            let symbol: u32 = vm->new_symbol(low(names), SYMBOL_PRIVATE)
+            // For messages: the class, and whether it is a method.
+            vm->put(symbol + 1, names)
+            vm->put(symbol, vm.w(symbol) | (u64(x) << 32))
+            vm->set_register(a, Value.symbol_at(symbol))
+        }
+        OP_PUSH => {
+            if !vm.is_of(vm.register(a), T_ARRAY) {
+                return vm->throw_damaged()
+            }
+            vm->append_element(vm.register(a).cell(), vm.register(b).bits)
+        }
+        OP_PUSH_ALL => {
+            if !vm.is_of(vm.register(a), T_ARRAY) || vm.register(a) == vm.register(b) {
+                return vm->throw_damaged()
+            }
+            try vm->push_all(mut host, vm.register(a), vm.register(b))
+        }
+        OP_COPY_PROPERTIES => {
+            if !vm.is_of(vm.register(a), T_OBJECT) {
+                return vm->throw_damaged()
+            }
+            try vm->copy_properties(mut host, vm.register(a), vm.register(b), c, x)
+        }
+        OP_CLASS => {
+            let f: u32 = low(vm->next_word())
+            try vm->make_class(mut host, a, b, f, x != 0)
+        }
+        OP_SET_PROTOTYPE => {
+            let proto: Value = vm.register(b)
+            if !vm.is_of(vm.register(a), T_OBJECT) {
+                return vm->throw_damaged()
+            }
+            if proto.is_object() || proto.is_null() {
+                if !try vm->set_prototype(mut host, vm.register(a), proto) {
+                    return vm->throw_damaged()
+                }
+            }
+        }
+        OP_HOME => {
+            if !vm.is_of(vm.register(a), T_FUNCTION) || !vm.register(b).is_object() {
+                return vm->throw_damaged()
+            }
+            vm->set_home(vm.register(a), vm.register(b))
+        }
+        OP_SET_FIELDS => {
+            // Only the function of a class has the place.
+            let f: Value = vm.register(a)
+            if !vm.is_of(f, T_FUNCTION) || (low(vm.w(f.cell()) >> 16) & 0xFF) <= 4 {
+                return vm->throw_damaged()
+            }
+            vm->put(f.cell() + 4, vm.register(b).bits)
+        }
+        OP_GET_FIELDS => {
+            if !vm.register(b).is_object() {
+                return vm->throw_damaged()
+            }
+            let f: u32 = vm.register(b).cell()
+            if kind_of(vm.w(f)) == T_FUNCTION && (low(vm.w(f) >> 16) & 0xFF) > 4 {
+                vm->set_register(a, vm.value_at(f + 4))
+            } else {
+                vm->set_register(a, UNDEFINED)
+            }
+        }
+        OP_NAME_FUNCTION => {
+            let f: Value = vm.register(a)
+            if vm.is_nameless(f) {
+                let key: Key = try vm->to_key(mut host, vm.register(b))
+                vm->name_computed(f, key, "")
+            }
+        }
+        OP_REGEXP => {
+            let w: u64 = vm->next_word()
+            let make: Value = vm.intrinsic(Intrinsic.MakeRegExp)
+            let source: Value = Value.string_at(low(w))
+            let flags: Value = Value.string_at(high(w))
+            let v: Value = try vm->call(mut host, make, UNDEFINED, [source, flags])
+            vm->set_register(a, v)
+        }
+        OP_TEMPLATE => {
+            let v: Value = vm->template_object(vm.running_unit(), high(i))
+            vm->set_register(a, v)
+        }
+        OP_CONCAT => {
+            for n in b..<(b + c) {
+                if !vm.register(n).is_string() {
+                    return vm->throw_damaged()
+                }
+            }
+            let v: Value = try vm->concat_registers(b, c)
+            vm->set_register(a, v)
+        }
+        OP_CALL_LIST, OP_NEW_LIST => try vm->call_list(mut host, i)
+        OP_CALL_EVAL => try vm->call_eval(mut host, i)
+        OP_PARENT => {
+            if !vm.register(b).is_object() {
+                return vm->throw_damaged()
+            }
+            let v: Value = try vm->prototype_of(mut host, vm.register(b))
+            vm->set_register(a, v)
+        }
+        OP_ARGUMENTS => vm->set_register(a, vm->arguments_object(x != 0))
+        OP_MAP_ARGUMENTS => {
+            let first: u32 = low(vm->next_word())
+            if !vm.is_of(vm.register(a), T_ARGUMENTS) {
+                return vm->throw_damaged()
+            }
+            vm->map_arguments(vm.register(a).cell(), vm.register(b).cell(), c, first)
+        }
+        OP_REST => vm->set_register(a, vm->rest_array(b, c))
+        OP_THIS => {
+            let this: Value = vm.register(1)
+            if this.is_nullish() {
+                vm->set_register(1, vm.global())
+            } else if !this.is_object() {
+                let o: Value = try vm->to_object(mut host, this)
+                vm->set_register(1, o)
+            }
+        }
+        OP_NEW_TARGET => {
+            let v: Value = vm.on_stack(vm.fp - 4)
+            vm->set_register(a, v)
+        }
+        OP_ITERATE => try vm->iterate(mut host, a, vm.register(b), x != 0)
+        OP_NEXT_VALUE => {
+            let v: Value = try vm->next_or_undefined(mut host, vm.fp + b)
+            vm->set_register(a, v)
+        }
+        OP_NEXT_REST => {
+            let list: Value = Value.object_at(vm->new_array(0, 0))
+            for !vm.is_done(vm.fp + b) {
+                let v: Value = try vm->next_value(mut host, vm.fp + b)
+                if vm.is_done(vm.fp + b) {
+                    break
+                }
+                vm->append_element(list.cell(), v.bits)
+            }
+            vm->set_register(a, list)
+        }
+        OP_NEXT_RESULT => {
+            let v: Value = try vm->call(mut host, vm.register(b + 1), vm.register(b), [])
+            vm->set_register(a, v)
+        }
+        OP_OPEN_RESULT => try vm->open_result(mut host, i)
+        OP_CLOSE => try vm->close_iterator(mut host, vm.fp + a, x != 0)
+        OP_CLOSE_ASYNC => try vm->close_async_iterator(mut host, a, vm.fp + b)
+        OP_DELEGATE => try vm->delegate_step(mut host, i)
+        OP_CHECK_RESULT => {
+            if !vm.register(a).is_object() {
+                return vm->throw_not_result(vm.register(a))
+            }
+        }
+        OP_FOR_IN => try vm->start_names(mut host, a, vm.register(b))
+        OP_NEXT_NAME => {
+            let v: Value = try vm->next_name(mut host, b)
+            if v.is_hole() {
+                vm.pc = vm.pc -% 1 +% low(vm.code.words[usize(vm.pc)])
+            } else {
+                vm->set_register(a, v)
+                vm.pc += 1
+            }
+        }
+        OP_CHECK_OBJECT => {
+            let v: Value = vm.register(a)
+            let names: u64 = vm->next_word()
+            if v.is_nullish() {
+                return vm->throw_not_destructured(v, low(names), x != 0)
+            }
+        }
+        OP_IMPORT => {
+            let v: Value = try vm->import_dynamic(mut host, vm.register(b), vm.register(c))
+            vm->set_register(a, v)
+        }
+        OP_IMPORT_META => {
+            let v: Value = try vm->module_meta(mut host)
+            vm->set_register(a, v)
+        }
+        OP_USE => try vm->use_resource(mut host, a, vm.register(b), x != 0)
+        OP_DISPOSE => try vm->dispose_next(mut host, a, b)
+        OP_DISPOSE_FAILED => {
+            let e: Value = vm->suppressed_error(vm.register(b), vm.register(a))
+            vm->set_register(a, e)
+        }
+        OP_DEBUGGER => {}
+        _ => panic("js: an instruction that isn't one")
+    }
+}
+
+// Whether the function that runs is strict code.
+fn (vm: Vm).runs_strict() bool {
+    return (low(vm.w(vm.running_info() + 2)) & FN_STRICT) != 0
+}
+
+// A value in the message of the operator `in`: strings stand there bare.
+fn (vm: Vm).show_in(v: Value) String {
+    if v.is_string() {
+        return vm.utf8_of(v.cell())
+    }
+    return vm.show(v)
+}
+
+fn (vm: mut Vm)->concat_registers(first: u32, count: u32) Value!Thrown {
+    var out: Value = vm.register(first)
+    for n in 1..<count {
+        out = try vm->concat(out, vm.register(first + n))
+    }
+    return out
+}
+
+// `delete o[key]`.
+fn (vm: mut Vm)->delete_from(host: mut Host, o: Value, key: Key, strict: bool) bool!Thrown {
+    if o.is_nullish() {
+        return vm->throw_type("Cannot convert undefined or null to object")
+    }
+    let target: Value = try vm->to_object(mut host, o)
+    let done: bool = try vm->delete_as(mut host, target.cell(), key, strict)
+    if !done && strict {
+        let name: String = vm.key_text(key)
+        if kind_of(vm.w(target.cell())) == T_PROXY {
+            return vm->throw_type(
+                "'deleteProperty' on proxy: trap returned falsish for property '${name}'",
+            )
+        }
+        return vm->throw_type("Cannot delete property '${name}' of ${vm.show(target)}")
+    }
+    return done
+}
+
+// Methods, classes, `super`.
+
+const METHOD_GET: u32 = 1
+
+const METHOD_SET: u32 = 2
+
+const METHOD_ENUMERABLE: u32 = 4
+
+fn (vm: mut Vm)->set_home(f: Value, home: Value) {
+    let c: u32 = f.cell()
+    vm->put(c + 3, pair(home.cell(), high(vm.w(c + 3))))
+}
+
+fn (vm: mut Vm)->define_method(host: mut Host, f: Value, o: Value, key: Key, x: u32) !Thrown {
+    if !vm.is_of(f, T_FUNCTION) || !o.is_object() {
+        return vm->throw_damaged()
+    }
+    vm->set_home(f, o)
+    var change = PropertyChange{ enumerable: (x & METHOD_ENUMERABLE) != 0, configurable: true, .. }
+    if (x & METHOD_GET) != 0 {
+        change.getter = f
+    } else if (x & METHOD_SET) != 0 {
+        change.setter = f
+    } else {
+        change.value = f
+        change.writable = true
+    }
+    if !try vm->define_property(mut host, o, key, change) {
+        return vm->throw_type("Cannot redefine property: ${vm.key_text(key)}")
+    }
+}
+
+// Whether `f` is a function whose `name` nobody gave.
+fn (vm: Vm).is_nameless(f: Value) bool {
+    if !f.is_object() || kind_of(vm.w(f.cell())) != T_FUNCTION {
+        return false
+    }
+    let shape: u32 = high(vm.w(f.cell()))
+    if (vm.w(shape) & H_LAZY) != 0 {
+        return low(vm.w(low(vm.w(f.cell() + 2)) + 4)) == A_EMPTY
+    }
+    let e: u64 = vm.find(shape, A_NAME)
+    return (
+        e != NOT_FOUND
+        && high(e) == CONFIGURABLE
+        && vm.value_at(low(vm.w(f.cell() + 1)) + low(e)) == Value.string_at(A_EMPTY)
+    )
+}
+
+// Gives a function the name of a key that was worked out as the program ran.
+fn (vm: mut Vm)->name_computed(f: Value, key: Key, prefix: String) {
+    let c: u32 = f.cell()
+    vm->settle_function(c)
+    var text: Value = vm->key_value(key)
+    if text.is_symbol() {
+        let d: Value = vm.symbol_description(text)
+        if d.is_undefined() {
+            text = Value.string_at(A_EMPTY)
+        } else {
+            let name: String = vm.utf8_of(d.cell())
+            if vm.is_private_atom(text.cell()) {
+                text = vm->string(name)
+            } else {
+                text = vm->string("[${name}]")
+            }
+        }
+    }
+    if prefix.len() > 0 {
+        let name: String = vm.utf8_of(text.cell())
+        text = vm->string("${prefix}${name}")
+    }
+    vm->put_property(c, Key.atom(A_NAME), text.bits, CONFIGURABLE)
+}
+
+// The class whose constructor is function `f` of the unit, in register `a`, with its prototype
+// behind it and what it extends behind that.
+fn (vm: mut Vm)->make_class(host: mut Host, a: u32, b: u32, f: u32, derived: bool) !Thrown {
+    var above: u32 = vm.intrinsic(Intrinsic.ObjectPrototype).cell()
+    var parent: u32 = 0
+    if derived {
+        let v: Value = vm.register(a + 2)
+        if v.is_null() {
+            above = 0
+        } else {
+            if !vm.is_constructor(v) {
+                return vm->throw_type(
+                    "Class extends value ${vm.show(v)} is not a constructor or null",
+                )
+            }
+            let proto: Value = try vm->get_value(mut host, v, Key.atom(A_PROTOTYPE))
+            if proto.is_object() {
+                above = proto.cell()
+            } else if proto.is_null() {
+                above = 0
+            } else {
+                return vm->throw_type(
+                    "Class extends value does not have valid prototype property ${vm.show(proto)}",
+                )
+            }
+            parent = v.cell()
+        }
+    }
+    let info: u32 = vm->info_of(vm.running_unit(), f)
+    let proto: u32 = vm->new_object(vm->root_shape(above), 4)
+    let class: u32 = vm->new_closure(info, vm.scope_in(vm.fp, b), proto)
+    vm->settle_with(class, Value.object_at(proto))
+    vm->add_slot(proto, A_CONSTRUCTOR, Value.object_at(class).bits, HIDDEN)
+    if parent != 0 {
+        vm->change_prototype(class, parent)
+    }
+    vm->set_register(a, Value.object_at(class))
+    vm->set_register(a + 1, Value.object_at(proto))
+}
+
+// Where `super` of the running function looks: the prototype of its home object.
+fn (vm: mut Vm)->super_base(host: mut Host) Value!Thrown {
+    let home: u32 = low(vm.w(vm.on_stack(vm.fp).cell() + 3))
+    if home == 0 {
+        return vm->throw_syntax("'super' keyword unexpected here")
+    }
+    return try vm->prototype_of(mut host, Value.object_at(home))
+}
+
+fn (vm: mut Vm)->load_super(host: mut Host, this: Value, key: Key) Value!Thrown {
+    let start: Value = try vm->super_base(mut host)
+    return try vm->load_super_from(mut host, start, this, key)
+}
+
+fn (vm: mut Vm)->load_super_from(host: mut Host, start: Value, this: Value, key: Key) Value!Thrown {
+    if !start.is_object() {
+        return vm->throw_no_property(start, key, "read")
+    }
+    return try vm->get_from(mut host, start.cell(), key, this)
+}
+
+fn (vm: mut Vm)->store_super(
+    host: mut Host,
+    start: Value,
+    this: Value,
+    key: Key,
+    v: Value,
+    strict: bool,
+) !Thrown {
+    if !start.is_object() {
+        return vm->throw_no_property(start, key, "set")
+    }
+    if !try vm->set_as(mut host, start.cell(), key, v, this, strict) && strict {
+        return try vm->throw_refused(mut host, this, key)
+    }
+}
+
+// Private names: properties whose key is a symbol of the kind SYMBOL_PRIVATE. A method has no
+// attribute at all.
+
+fn (vm: Vm).private_text(name: Value) String {
+    return vm.utf8_of(low(vm.w(name.cell() + 1)))
+}
+
+fn (vm: mut Vm)->load_private(host: mut Host, o: Value, name: Value) Value!Thrown {
+    if o.is_object() {
+        let e: u64 = vm.find(high(vm.w(o.cell())), name.cell())
+        if e != NOT_FOUND {
+            let v: Value = vm.value_at(low(vm.w(o.cell() + 1)) + low(e))
+            if (high(e) & ACCESSOR) == 0 {
+                return v
+            }
+            if vm.value_at(v.cell() + 1).is_undefined() {
+                let text: String = vm.private_text(name)
+                return vm->throw_type("'${text}' was defined without a getter")
+            }
+            return try vm->run_getter(mut host, v.cell(), o)
+        }
+    } else if o.is_nullish() {
+        return vm->throw_nothing_private(o, name, "read")
+    }
+    return vm->throw_not_private(name, "read", "from")
+}
+
+// The class of a private method.
+fn (vm: Vm).private_class(name: Value) String {
+    if high(vm.w(name.cell())) >= 3 {
+        return "anonymous"
+    }
+    return vm.utf8_of(high(vm.w(name.cell() + 1)))
+}
+
+// The TypeError of `null` and `undefined`, which for a method speaks of its class, as V8's does.
+fn (vm: mut Vm)->throw_nothing_private(o: Value, name: Value, verb: String) Thrown {
+    match high(vm.w(name.cell())) {
+        0 => return vm->throw_no_property(o, Key.atom(low(vm.w(name.cell() + 1))), verb)
+        2, 6 => return vm->throw_not_private(name, verb, "")
+        _ => return vm->throw_no_property(o, Key.atom(high(vm.w(name.cell() + 1))), "read")
+    }
+}
+
+// The TypeError of an object that has nothing of a private name.
+fn (vm: mut Vm)->throw_not_private(name: Value, verb: String, preposition: String) Thrown {
+    let sort: u32 = high(vm.w(name.cell()))
+    if sort != 0 {
+        let class: String = vm.private_class(name)
+        if sort == 2 || sort == 6 {
+            return vm->throw_type("Receiver must be class ${class}")
+        }
+        return vm->throw_type("Receiver must be an instance of class ${class}")
+    }
+    let text: String = vm.private_text(name)
+    return vm->throw_type(
+        "Cannot ${verb} private member ${text} ${preposition} an object whose class did not declare it",
+    )
+}
+
+fn (vm: mut Vm)->store_private(host: mut Host, o: Value, name: Value, v: Value) !Thrown {
+    if o.is_object() {
+        let e: u64 = vm.find(high(vm.w(o.cell())), name.cell())
+        if e != NOT_FOUND {
+            let at: u32 = low(vm.w(o.cell() + 1)) + low(e)
+            if (high(e) & ACCESSOR) != 0 {
+                let setter: Value = vm.value_at(vm.value_at(at).cell() + 2)
+                if setter.is_undefined() {
+                    let text: String = vm.private_text(name)
+                    return vm->throw_type("'${text}' was defined without a setter")
+                }
+                try vm->call(mut host, setter, o, [v])
+                return
+            }
+            if (high(e) & WRITABLE) == 0 {
+                let text: String = vm.private_text(name)
+                return vm->throw_type("Private method '${text}' is not writable")
+            }
+            vm->put(at, v.bits)
+            return
+        }
+    } else if o.is_nullish() {
+        return vm->throw_nothing_private(o, name, "set")
+    }
+    return vm->throw_not_private(name, "write", "to")
+}
+
+const PRIVATE_FIELD: u32 = 0
+
+const PRIVATE_METHOD: u32 = 1
+
+const PRIVATE_GET: u32 = 2
+
+fn (vm: mut Vm)->add_private(o: Value, name: Value, v: Value, sort: u32) !Thrown {
+    let c: u32 = o.cell()
+    let e: u64 = vm.find(high(vm.w(c)), name.cell())
+    if sort >= PRIVATE_GET {
+        if e != NOT_FOUND && (high(e) & ACCESSOR) != 0 {
+            let a: u32 = vm.value_at(low(vm.w(c + 1)) + low(e)).cell()
+            let half: u32 = a + sort - 1
+            if vm.w(half) == BITS_UNDEFINED {
+                vm->put(half, v.bits)
+                return
+            }
+        }
+    }
+    if e != NOT_FOUND {
+        if sort == PRIVATE_FIELD {
+            let text: String = vm.private_text(name)
+            return vm->throw_type("Cannot initialize ${text} twice on the same object")
+        }
+        return vm->throw_type(
+            "Cannot initialize private methods of class ${vm.private_class(name)} twice on the same object",
+        )
+    }
+    match sort {
+        PRIVATE_FIELD => vm->add_slot(c, name.cell(), v.bits, WRITABLE)
+        PRIVATE_METHOD => vm->add_slot(c, name.cell(), v.bits, 0)
+        PRIVATE_GET => {
+            let a: u32 = vm->new_accessor(v, UNDEFINED)
+            vm->add_slot(c, name.cell(), Value.cell_at(a).bits, ACCESSOR)
+        }
+        _ => {
+            let a: u32 = vm->new_accessor(UNDEFINED, v)
+            vm->add_slot(c, name.cell(), Value.cell_at(a).bits, ACCESSOR)
+        }
+    }
+}
+
+// Objects.
+
+// `{...from}`, or a rest pattern without the `count` keys from register `first` on. `{ ...from }`
+// for an empty `to` when both are plain objects of `Object`: the copy has the shape of the one it
+// is from. False when it isn't so.
+fn (vm: mut Vm)->copy_all(to: u32, from: u32) bool {
+    let w: u64 = vm.w(from)
+    let shape: u32 = high(w)
+    let sort: u64 = vm.w(shape)
+    if (
+        high(vm.w(to)) != vm.object_shape
+        || kind_of(w) != T_OBJECT
+        || (w & O_EXOTIC) != 0
+        || vm.elements_of(from) != 0
+        || (sort & (H_DICTIONARY | H_LAZY)) != 0
+        || vm.shape_proto(shape) != vm.shape_proto(vm.object_shape)
+    ) {
+        return false
+    }
+    let count: u32 = high(sort)
+    for i in 0..<count {
+        let e: u64 = vm.shape_entry(shape, i)
+        if high(e) != PLAIN || (vm.is_symbol_atom(low(e)) && vm.is_private_atom(low(e))) {
+            return false
+        }
+    }
+    if count > vm.slot_room(to) {
+        vm->grow_slots(to, count)
+    }
+    let h: Ptr<u64> = vm.cells->words_mut()
+    let source: u32 = low(rd(h, from + 1))
+    let target: u32 = low(rd(h, to + 1))
+    for i in 0..<count {
+        wr(h, target + i, rd(h, source + i))
+    }
+    vm->set_shape(to, shape)
+    return true
+}
+
+fn (vm: mut Vm)->copy_properties(
+    host: mut Host,
+    to: Value,
+    from: Value,
+    first: u32,
+    count: u32,
+) !Thrown {
+    if from.is_nullish() {
+        return
+    }
+    let o: Value = try vm->to_object(mut host, from)
+    var without = List<Key>.new()
+    for n in 0..<count {
+        without->push(try vm->to_key(mut host, vm.register(first + n)))
+    }
+    if count == 0 && vm->copy_all(to.cell(), o.cell()) {
+        return
+    }
+    let plain: ?u32 = vm.plain_count(o)
+    if plain != null {
+        // Nothing here can run a script.
+        for n in 0..<plain {
+            let key: Key = vm.plain_key(o, n)
+            if (vm.plain_attributes(o, n) & ENUMERABLE) != 0 && !without.contains(key) {
+                vm->put_property(to.cell(), key, vm.plain_value(o, n).bits, PLAIN)
+            }
+        }
+        return
+    }
+    for key in try vm->own_keys(mut host, o) {
+        if without.contains(key) {
+            continue
+        }
+        let p: ?Property = try vm->own_property(mut host, o, key)
+        if p != null && (p.attributes & ENUMERABLE) != 0 {
+            let v: Value = try vm->get_value(mut host, o, key)
+            vm->put_property(to.cell(), key, v.bits, PLAIN)
+        }
+    }
+}
+
+// The strings object of tagged template `n` of a unit: the same one every time.
+fn (vm: mut Vm)->template_object(u: u32, n: u32) Value {
+    let known: u32 = vm.files[usize(u)].templates[usize(n)]
+    if known != 0 {
+        return Value.object_at(known)
+    }
+    var cooked = List<Value>.new()
+    var raw = List<Value>.new()
+    for w in vm.image_table(u, syntax::IMAGE_TEMPLATES, n) {
+        if low(w) == NO_NAME {
+            cooked->push(UNDEFINED)
+        } else {
+            cooked->push(Value.string_at(vm->unit_atom(u, low(w))))
+        }
+        raw->push(Value.string_at(vm->unit_atom(u, high(w))))
+    }
+    let list: u32 = vm->array_of(cooked)
+    let raw_list: u32 = vm->array_of(raw)
+    vm->close_object(raw_list, true, true)
+    let key: Key = vm->key("raw")
+    vm->add_slot(list, key.as_atom(), Value.object_at(raw_list).bits, 0)
+    vm->close_object(list, true, true)
+    vm.files[usize(u)].templates[usize(n)] = list
+    return Value.object_at(list)
+}
+
+// The entries of table `n` in a part of an image that holds tables, behind their count.
+fn (vm: Vm).image_table(u: u32, which: usize, n: u32) List<u64> {
+    let p: Ptr<u64> = vm.image(u)
+    let part: u64 = rd(p, u32(which))
+    let at: u32 = low(part) + high(part) + low(rd(p, low(part) + n))
+    var out = List<u64>.new()
+    for i in 0..<low(rd(p, at)) {
+        out->push(rd(p, at + 1 + i))
+    }
+    return out
+}
+
+// Arguments.
+
+// Where the running frame's arguments are, and how many.
+fn (vm: Vm).argument_count() u32 {
+    return low(vm.on_stack(vm.fp - 1).bits)
+}
+
+fn (vm: mut Vm)->arguments_object(strict: bool) Value {
+    let count: u32 = vm.argument_count()
+    let list: u32
+    if count > 0 {
+        list = vm->new_values(count)
+    } else {
+        list = 0
+    }
+    let callee: u64
+    if strict {
+        let thrower: Value = vm.intrinsic(Intrinsic.ThrowTypeError)
+        callee = Value.cell_at(vm->new_accessor(thrower, thrower)).bits
+    } else {
+        callee = vm.register(0).bits
+    }
+    // Two words of a mapped one, then the slots.
+    let c: u32 = vm->alloc(7)
+    let h: Ptr<u64> = vm.cells->words_mut()
+    if strict {
+        let class: u64 = u64(CLASS_ARGUMENTS) << 24
+        wr(h, c, header(T_INTERNAL, class | (7 << 16), vm.strict_arguments_shape))
+    } else {
+        wr(h, c, header(T_ARGUMENTS, 7 << 16, vm.arguments_shape))
+    }
+    wr(h, c + 1, u64(c + 4))
+    wr(h, c + 2, BITS_UNDEFINED)
+    wr(h, c + 3, BITS_UNDEFINED)
+    wr(h, c + 4, Value.count(usize(count)).bits)
+    wr(h, c + 5, callee)
+    wr(h, c + 6, vm.intrinsic(Intrinsic.ArrayValues).bits)
+    if count > 0 {
+        let s: Ptr<u64> = vm.stack->at()
+        for n in 0..<count {
+            wr(h, list + 1 + n, rd(s, vm.fp + 2 + n))
+        }
+        vm->set_elements(c, list)
+    }
+    return Value.object_at(c)
+}
+
+// Makes the first elements of sloppy `arguments` the variables of a scope from place `first` on.
+fn (vm: mut Vm)->map_arguments(c: u32, scope: u32, parameters: u32, first: u32) {
+    var count: u32 = vm.argument_count()
+    if count > parameters {
+        count = parameters
+    }
+    let map: u32 = vm->new_words(count)
+    for n in 0..<count {
+        vm->put(map + 1 + n, u64(first + n + 1))
+    }
+    vm->put(c + 2, Value.cell_at(scope).bits)
+    vm->put(c + 3, Value.cell_at(map).bits)
+    vm->put(c, vm.w(c) | O_EXOTIC)
+}
+
+fn (vm: mut Vm)->rest_array(from: u32, arguments: u32) Value {
+    let count: u32 = vm.argument_count()
+    if count <= from {
+        return Value.object_at(vm->new_array(0, 0))
+    }
+    var items = List<Value>.new()
+    for n in from..<count {
+        if arguments != 0 {
+            items->push(vm.value_at(vm.elements_of(vm.register(arguments).cell()) + 1 + n))
+        } else {
+            items->push(vm.register(2 + n))
+        }
+    }
+    return Value.object_at(vm->array_of(items))
+}
+
+// Calls whose arguments are in an array: `f(...list)` and `new f(...list)`.
+fn (vm: mut Vm)->call_list(host: mut Host, i: u64) !Thrown {
+    let at: u32 = vm.fp + rb(i) + FRAME_HEAD
+    let constructing: bool = u8.wrap(i) == OP_NEW_LIST
+    let count: u32 = try vm->spread_arguments(at)
+    let s: Ptr<u64> = vm.stack->at()
+    if constructing {
+        if rx(i) != 0 {
+            if !vm.on_stack(at + 1).is_object() {
+                return vm->throw_damaged()
+            }
+            wr(s, at - 4, rd(s, at + 1))
+        } else {
+            wr(s, at - 4, rd(s, at))
+        }
+    }
+    try vm->call_laid_out(mut host, at, count, constructing, ra(i))
+}
+
+// Lays out the elements of the array behind a function and its `this` as arguments.
+fn (vm: mut Vm)->spread_arguments(at: u32) u32!Thrown {
+    // The code before the call made it, so nobody else has it.
+    let array: Value = vm.on_stack(at + 2)
+    if !vm.is_of(array, T_ARRAY) {
+        return vm->throw_damaged()
+    }
+    let list: u32 = array.cell()
+    let count: u32 = low(vm.w(list + 2))
+    let items: u32 = vm.elements_of(list)
+    if count != 0 && (items == 0 || kind_of(vm.w(items)) != T_VALUES || count > high(vm.w(items))) {
+        return vm->throw_damaged()
+    }
+    if at + count + 256 > vm.stack_soft {
+        try vm->use_stack(at + count + 256)
+    }
+    let s: Ptr<u64> = vm.stack->at()
+    for n in 0..<count {
+        let bits: u64 = vm.w(items + 1 + n)
+        if bits == BITS_HOLE {
+            wr(s, at + 2 + n, BITS_UNDEFINED)
+        } else {
+            wr(s, at + 2 + n, bits)
+        }
+    }
+    return count
+}
+
+// The call that lies at register `at`: that of a function of ours goes on in the interpreter.
+fn (vm: mut Vm)->call_laid_out(
+    host: mut Host,
+    at: u32,
+    count: u32,
+    constructing: bool,
+    result: u32,
+) !Thrown {
+    let f: Value = vm.on_stack(at)
+    if f.is_object() && kind_of(vm.w(f.cell())) == T_FUNCTION {
+        if !constructing {
+            try vm->enter(mut host, at, count, 0, result)
+            return
+        }
+        if (vm.w(f.cell()) & O_CONSTRUCTOR) != 0 {
+            try vm->enter(mut host, at, count, FR_CONSTRUCT, result)
+            return
+        }
+    }
+    let v: Value = try vm->call_other(mut host, at, count, constructing)
+    vm->set_register(result, v)
+}
+
+fn (vm: mut Vm)->throw_not_destructured(v: Value, first: u32, reads: bool) Thrown {
+    if reads && first != 0 {
+        return vm->throw_no_property(v, Key.atom(first), "read")
+    }
+    let site: syntax::Site = vm->find_site(syntax::Complaint.Destructure)
+    let what: String
+    if site.manner == syntax::Manner.Unknown {
+        what = vm.show_typed(v)
+    } else {
+        what = site.text.clone()
+    }
+    if first == 0 {
+        return vm->throw_type("Cannot destructure '${what}' as it is ${vm.show(v)}.")
+    }
+    let name: String = vm.utf8_of(first)
+    return vm->throw_type(
+        "Cannot destructure property '${name}' of '${what}' as it is ${vm.show(v)}.",
+    )
+}

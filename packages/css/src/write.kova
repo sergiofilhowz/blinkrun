@@ -1,0 +1,508 @@
+import std::math
+
+// Values as text, the way Chromium writes them.
+
+// Six significant digits, as `%g`.
+pub fn append_number(out: mut String, x: f64) {
+    if x == 0.0 {
+        out->append("0")
+        return
+    }
+    if math::is_nan(x) {
+        out->append("NaN")
+        return
+    }
+    if math::is_inf(x) {
+        if x > 0.0 {
+            out->append("infinity")
+        } else {
+            out->append("-infinity")
+        }
+        return
+    }
+    let size: f64 = math::abs(x)
+    if x < 0.0 {
+        out->push('-')
+    }
+    if size < 1000000.0 && math::floor(size) == size {
+        append_digits(mut out, u64(size), 1)
+        return
+    }
+    // The place of the first digit, corrected after rounding to six.
+    var exponent = i32(math::floor(math::log10(size)))
+    var digits: u64 = six_digits(size, exponent)
+    if digits < 100000 {
+        exponent -= 1
+        digits = six_digits(size, exponent)
+    } else if digits >= 1000000 {
+        exponent += 1
+        digits = six_digits(size, exponent)
+    }
+    var count: i32 = 6
+    for count > 1 && digits % 10 == 0 {
+        digits /= 10
+        count -= 1
+    }
+    if exponent < -4 || exponent >= 6 {
+        let first: u64 = digits / power_of_ten(count - 1)
+        append_digits(mut out, first, 1)
+        if count > 1 {
+            out->push('.')
+            append_digits(mut out, digits % power_of_ten(count - 1), count - 1)
+        }
+        out->push('e')
+        if exponent < 0 {
+            out->push('-')
+            append_digits(mut out, u64(-exponent), 2)
+        } else {
+            out->push('+')
+            append_digits(mut out, u64(exponent), 2)
+        }
+        return
+    }
+    let decimals: i32 = count - 1 - exponent
+    if decimals <= 0 {
+        append_digits(mut out, digits * power_of_ten(-decimals), 1)
+        return
+    }
+    append_digits(mut out, digits / power_of_ten(decimals), 1)
+    out->push('.')
+    append_digits(mut out, digits % power_of_ten(decimals), decimals)
+}
+
+fn six_digits(x: f64, exponent: i32) u64 {
+    let shift: i32 = 5 - exponent
+    let value: f64
+    if shift >= 0 {
+        value = x * f64(ten_to(shift))
+    } else {
+        value = x / f64(ten_to(-shift))
+    }
+    // To even when it is halfway, as printf does.
+    let below: f64 = math::floor(value)
+    let rest: f64 = value - below
+    if rest > 0.5 || (rest == 0.5 && u64(below) % 2 == 1) {
+        return u64(below) + 1
+    }
+    return u64(below)
+}
+
+fn ten_to(n: i32) f64 {
+    if n <= 22 {
+        return POWERS[usize(n)]
+    }
+    return math::pow(10.0, f64(n))
+}
+
+fn power_of_ten(n: i32) u64 {
+    var x: u64 = 1
+    for _ in 0..<n {
+        x *= 10
+    }
+    return x
+}
+
+fn append_digits(out: mut String, x: u64, width: i32) {
+    var digits: [20]u8 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    var rest: u64 = x
+    var count: i32 = 0
+    for rest > 0 || count < width {
+        digits[usize(count)] = '0' + u8(rest % 10)
+        rest /= 10
+        count += 1
+    }
+    for i in (0..<count).reversed() {
+        out->push(digits[usize(i)])
+    }
+}
+
+pub fn (t: StyleTables).value_text(v: Value) String {
+    var out = ""
+    t.append_value(mut out, v)
+    return out
+}
+
+fn is_finite_number(x: f64) bool {
+    return !math::is_nan(x) && !math::is_inf(x)
+}
+
+pub fn (t: StyleTables).append_value(out: mut String, v: Value) {
+    match v {
+        Value.Empty => {}
+        Value.Keyword => {
+            match v.id {
+                KW_FLOW_ROOT_LIST_ITEM => out->append("flow-root list-item")
+                KW_INLINE_LIST_ITEM => out->append("inline list-item")
+                KW_INLINE_FLOW_ROOT_LIST_ITEM => out->append("inline flow-root list-item")
+                KW_BLOCK_RUBY => out->append("block ruby")
+                _ => out->append(KEYWORD_TEXTS[usize(v.id)])
+            }
+        }
+        Value.Number => {
+            if is_finite_number(v.v) {
+                append_number(mut out, v.v)
+            } else {
+                out->append("calc(")
+                append_number(mut out, v.v)
+                out->append(")")
+            }
+        }
+        Value.Percent => {
+            if is_finite_number(v.v) {
+                append_number(mut out, v.v)
+                out->append("%")
+            } else {
+                out->append("calc(")
+                t.append_term(mut out, v)
+                out->append(")")
+            }
+        }
+        Value.Dimension => {
+            if v.unit == U_INTEGER {
+                if v.v < 0.0 {
+                    out->push('-')
+                }
+                append_digits(mut out, u64(math::abs(v.v)), 1)
+                return
+            }
+            if is_finite_number(v.v) {
+                append_number(mut out, v.v)
+                out->append(UNIT_TEXTS[usize(v.unit)])
+            } else {
+                out->append("calc(")
+                t.append_term(mut out, v)
+                out->append(")")
+            }
+        }
+        Value.Color => append_color(mut out, t.colors[usize(v.id)])
+        Value.Text => append_quoted(mut out, t.texts[usize(v.id)])
+        Value.Ident => append_ident(mut out, t.texts[usize(v.id)])
+        Value.Url => {
+            out->append("url(")
+            append_quoted(mut out, t.texts[usize(t.addresses[usize(v.id)].written)])
+            out->append(")")
+        }
+        Value.List => t.append_items(mut out, v.id)
+        Value.Function => {
+            if v.is_math() {
+                if v.name == KW_CALC_SUM || v.name == KW_CALC_PRODUCT || v.name == KW_CALC_INVERT {
+                    out->append("calc(")
+                    t.append_term(mut out, v)
+                    out->append(")")
+                } else {
+                    t.append_term(mut out, v)
+                }
+                return
+            }
+            t.append_call(mut out, v.name, v.list)
+        }
+        Value.Raw => out->append(t.texts[usize(v.id)])
+        Value.Part => {}
+    }
+}
+
+// The centre of a `circle()`, where no distance is `0%`.
+fn (t: StyleTables).append_centre(out: mut String, place: Value) {
+    for i, axis in t.items_of(place) {
+        if i > 0 {
+            out->append(" ")
+        }
+        match axis {
+            Value.List => t.append_centre(mut out, axis)
+            _ => t.append_value(mut out, t.nothing_as_share(axis))
+        }
+    }
+}
+
+// A length of 0 as `0%`.
+fn (t: StyleTables).nothing_as_share(v: Value) Value {
+    let inner: Value = t.inner_term(v)
+    match inner {
+        Value.Dimension => {
+            if inner.v == 0.0 {
+                return Value.Percent{ v: 0.0 }
+            }
+        }
+        _ => {}
+    }
+    return v
+}
+
+fn (t: StyleTables).append_items(out: mut String, list: u32) {
+    let it: ValueList = t.values.lists[usize(list)]
+    var first = true
+    for item in t.values.of(list) {
+        if item == Value.Empty {
+            continue
+        }
+        if !first {
+            match it.separator {
+                Separator.Space => out->append(" ")
+                Separator.Comma => out->append(", ")
+                Separator.Slash => out->append(" / ")
+                Separator.None => {}
+            }
+        }
+        first = false
+        t.append_value(mut out, item)
+    }
+}
+
+fn (t: StyleTables).append_call(out: mut String, name: u16, list: u32) {
+    match name {
+        KW_RGB_FROM,
+        KW_HSL_FROM,
+        KW_HWB_FROM,
+        KW_LAB_FROM,
+        KW_LCH_FROM,
+        KW_OKLAB_FROM,
+        KW_OKLCH_FROM,
+        KW_COLOR_FROM => {
+            let text: String = KEYWORD_TEXTS[usize(name)]
+            out->append(text[..<(text.len() - 5)])
+            out->append("(from ")
+            let items: []Value = t.values.of(list)
+            let parts: usize
+            if name == KW_COLOR_FROM {
+                parts = 5
+            } else {
+                parts = 4
+            }
+            for i, item in items {
+                if i == parts {
+                    out->append(" / ")
+                } else if i > 0 {
+                    out->append(" ")
+                }
+                t.append_value(mut out, item)
+            }
+            out->append(")")
+        }
+        KW_RGB, KW_RGBA, KW_HSL, KW_HSLA, KW_HWB, KW_LAB, KW_LCH, KW_OKLAB, KW_OKLCH, KW_COLOR => {
+            out->append(KEYWORD_TEXTS[usize(name)])
+            out->append("(")
+            let parts: usize
+            if name == KW_COLOR {
+                parts = 4
+            } else {
+                parts = 3
+            }
+            for i, item in t.values.of(list) {
+                if i == parts {
+                    out->append(" / ")
+                } else if i > 0 {
+                    out->append(" ")
+                }
+                match item {
+                    Value.Dimension => append_number(mut out, item.v)
+                    _ => t.append_value(mut out, item)
+                }
+            }
+            out->append(")")
+        }
+        KW_TRANSLATEX,
+        KW_TRANSLATEY,
+        KW_TRANSLATEZ,
+        KW_SCALEX,
+        KW_SCALEY,
+        KW_SCALEZ,
+        KW_ROTATEX,
+        KW_ROTATEY,
+        KW_ROTATEZ,
+        KW_SKEWX,
+        KW_SKEWY => {
+            // The axis is a capital.
+            let text: String = KEYWORD_TEXTS[usize(name)]
+            out->append(text[..<(text.len() - 1)])
+            out->push(text[text.len() - 1] - 32)
+            out->append("(")
+            t.append_items(mut out, list)
+            out->append(")")
+        }
+        KW_COLOR_MIX => {
+            out->append("color-mix(")
+            let items: []Value = t.values.of(list)
+            // Oklab is where they are mixed when nothing is said.
+            let way: []Value = t.values.of(items[0].list_id())
+            if way.len() > 2 || !way[1].is_keyword(KW_OKLAB) {
+                t.append_value(mut out, items[0])
+                out->append(", ")
+            }
+            t.append_value(mut out, items[1])
+            out->append(", ")
+            t.append_value(mut out, items[2])
+            out->append(")")
+        }
+        KW_CALC_SIZE => {
+            let items: []Value = t.values.of(list)
+            out->append("calc-size(")
+            t.append_value(mut out, items[0])
+            out->append(", ")
+            t.append_term(mut out, items[1])
+            out->append(")")
+        }
+        KW_PATH => {
+            out->append("path(")
+            for i, item in t.values.of(list) {
+                if i > 0 {
+                    out->append(", ")
+                }
+                match item {
+                    Value.Text => {
+                        out->push('"')
+                        append_path(mut out, t.texts[usize(item.id)])
+                        out->push('"')
+                    }
+                    _ => t.append_value(mut out, item)
+                }
+            }
+            out->append(")")
+        }
+        KW_LINE_NAMES => {
+            out->append("[")
+            t.append_items(mut out, list)
+            out->append("]")
+        }
+        KW_CIRCLE, KW_ELLIPSE => {
+            out->append(KEYWORD_TEXTS[usize(name)])
+            out->append("(")
+            let items: []Value = t.values.of(list)
+            for i, item in items {
+                if i > 0 {
+                    out->append(" ")
+                }
+                if i > 0 && items[i - 1].is_keyword(KW_AT) {
+                    t.append_centre(mut out, item)
+                } else {
+                    t.append_value(mut out, item)
+                }
+            }
+            out->append(")")
+        }
+        _ => {
+            out->append(KEYWORD_TEXTS[usize(name)])
+            out->append("(")
+            t.append_items(mut out, list)
+            out->append(")")
+        }
+    }
+}
+
+// A term inside of a math function.
+fn (t: StyleTables).append_term(out: mut String, v: Value) {
+    match v {
+        Value.Number => append_number(mut out, v.v)
+        Value.Percent => {
+            if is_finite_number(v.v) {
+                append_number(mut out, v.v)
+                out->append("%")
+            } else {
+                append_number(mut out, v.v)
+                out->append(" * 1%")
+            }
+        }
+        Value.Dimension => {
+            append_number(mut out, v.v)
+            if !is_finite_number(v.v) {
+                out->append(" * 1")
+            }
+            if v.unit == U_X {
+                // Its other name, in math alone.
+                out->append(UNIT_TEXTS[usize(U_DPPX)])
+            } else {
+                out->append(UNIT_TEXTS[usize(v.unit)])
+            }
+        }
+        Value.Function => {
+            let items: []Value = t.values.of(v.list)
+            match v.name {
+                KW_CALC_SUM => {
+                    for i, item in items {
+                        if i == 0 {
+                            t.append_nested_term(mut out, item)
+                            continue
+                        }
+                        let minus: ?Value = t.without_minus(item)
+                        if minus != null {
+                            out->append(" - ")
+                            t.append_nested_term(mut out, minus)
+                        } else if t.starts_with_minus_one(item) {
+                            out->append(" - ")
+                            t.append_product(mut out, item, true)
+                        } else {
+                            out->append(" + ")
+                            t.append_nested_term(mut out, item)
+                        }
+                    }
+                }
+                KW_CALC_PRODUCT => t.append_product(mut out, v, false)
+                KW_CALC_INVERT => {
+                    out->append("1 / ")
+                    t.append_nested_term(mut out, items[0])
+                }
+                _ => {
+                    out->append(KEYWORD_TEXTS[usize(v.name)])
+                    out->append("(")
+                    for i, item in items {
+                        if i > 0 {
+                            out->append(", ")
+                        }
+                        t.append_term(mut out, item)
+                    }
+                    out->append(")")
+                }
+            }
+        }
+        _ => t.append_value(mut out, v)
+    }
+}
+
+fn (t: StyleTables).starts_with_minus_one(v: Value) bool {
+    match v {
+        Value.Function => {
+            return v.name == KW_CALC_PRODUCT && t.values.of(v.list)[0] == Value.Number{ v: -1.0 }
+        }
+        _ => return false
+    }
+}
+
+fn (t: StyleTables).append_product(out: mut String, v: Value, skip_first: bool) {
+    match v {
+        Value.Function => {
+            var first = true
+            for i, item in t.values.of(v.list) {
+                if i == 0 && skip_first {
+                    continue
+                }
+                if !first {
+                    out->append(" * ")
+                }
+                t.append_nested_term(mut out, item)
+                first = false
+            }
+        }
+        _ => {}
+    }
+}
+
+fn (_: StyleTables).without_minus(v: Value) ?Value {
+    if v.is_numeric() && v.amount() < 0.0 {
+        return v.with_amount(-v.amount())
+    }
+    return null
+}
+
+fn (t: StyleTables).append_nested_term(out: mut String, v: Value) {
+    match v {
+        Value.Function => {
+            if v.name == KW_CALC_SUM || v.name == KW_CALC_PRODUCT || v.name == KW_CALC_INVERT {
+                out->append("(")
+                t.append_term(mut out, v)
+                out->append(")")
+                return
+            }
+        }
+        _ => {}
+    }
+    t.append_term(mut out, v)
+}

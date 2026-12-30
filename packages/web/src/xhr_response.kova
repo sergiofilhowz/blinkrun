@@ -1,0 +1,444 @@
+import charset
+import jsvm
+import net::fetch
+import net::headers
+import net::mime
+import std
+import std::ascii
+import std::mem
+
+// What an `XMLHttpRequest` got, in the shape its `responseType` asks for.
+
+// The type of the answer, or the one that stands for it. Without any it counts as XML, but a blob
+// that names none is text.
+fn (x: XhrState).final_mime() ?mime::MimeType {
+    let own_mime: ?mime::MimeType = x.mime
+    if own_mime != null {
+        return own_mime.clone()
+    }
+    let answer: ?fetch::Answer = x.answer
+    if answer == null {
+        return null
+    }
+    let kind: ?mime::MimeType = mime::from_headers(answer.headers)
+    if kind == null && answer.url.scheme() == "blob" {
+        return mime::MimeType.of("text/plain")
+    }
+    return kind
+}
+
+// Chromium takes a type of `overrideMimeType` only when all of it is written right:
+// `type/subtype; name=value; name="value"`.
+fn is_media_type(text: String) bool {
+    var rest: String = text.trim().clone()
+    let end: usize = rest.index_of(";") ?? rest.len()
+    let essence: ?std::Cut = rest[..<end].trim_end().cut("/")
+    if essence == null || !headers::is_token(essence.before) || !headers::is_token(essence.after) {
+        return false
+    }
+    rest = rest[end..].clone()
+    for rest != "" {
+        let named: ?std::Cut = rest[1..].cut("=")
+        if named == null || !headers::is_token(named.before.trim_start()) {
+            return false
+        }
+        let value: String = named.after
+        var stop: usize = value.index_of(";") ?? value.len()
+        if value.starts_with("\"") {
+            let close: ?usize = value[1..].index_of("\"")
+            if close == null {
+                return false
+            }
+            stop = close + 2
+        } else if !headers::is_token(value[..<stop].trim_end()) {
+            return false
+        }
+        rest = value[stop..].trim_start().clone()
+        if rest != "" && !rest.starts_with(";") {
+            return false
+        }
+    }
+    return true
+}
+
+fn (x: XhrState).is_text() bool {
+    return x.kind == "" || x.kind == "text"
+}
+
+// Reads on the text of the answer, while a script may look at it.
+fn (p: mut Page)->read_xhr_text(this: u32, bytes: []u8, last: bool) {
+    if !p.data.xhrs.at(this).is_text() {
+        return
+    }
+    if p.data.xhrs.at(this).decoder == null {
+        // The start of the bytes may say how they are written, so they wait until there are enough
+        // of them.
+        let all: List<u8> = p.data.xhrs.at(this).bytes.clone()
+        let encoding: ?charset::Encoding = p.data.xhrs.at(this).encoding(all, last)
+        if encoding == null {
+            return
+        }
+        var decoder: charset::Decoder = charset::Decoder.new(encoding, false, false)
+        let text: String = next_text(mut decoder, all, last)
+        let kept: mut XhrState = mut p.data.xhrs->at(this)
+        kept.text = own text
+        kept.decoder = own decoder
+        return
+    }
+    let state: mut XhrState = mut p.data.xhrs->at(this)
+    let taken: ?charset::Decoder = mem::replace(mut state.decoder, null)
+    if taken == null {
+        return
+    }
+    var decoder: charset::Decoder = own taken
+    state.text->append(next_text(mut decoder, bytes, last))
+    state.decoder = own decoder
+}
+
+fn (p: mut Page)->end_xhr_text(this: u32) {
+    let nothing: [0]u8 = []
+    if p.data.xhrs.at(this).bytes.len() != 0 {
+        p->read_xhr_text(this, nothing, true)
+    }
+}
+
+// By the byte order mark; by the `charset` that `overrideMimeType` named, else by that of the
+// answer; by what the document says itself when it is one; else UTF-8. Null when more bytes are
+// needed to know.
+fn (x: XhrState).encoding(bytes: []u8, last: bool) ?charset::Encoding {
+    let marked: ?charset::Encoding = charset::sniff(bytes)
+    if marked != null {
+        return marked
+    }
+    if !last && may_be_mark(bytes) {
+        return null
+    }
+    let named: ?String = x.named_charset()
+    if named != null {
+        let found: ?charset::Encoding = charset::find(named)
+        if found != null {
+            return found
+        }
+    }
+    let kind: ?mime::MimeType = x.final_mime()
+    if x.kind != "text" && (kind == null || kind.is_xml()) {
+        return encoding_of_xml(bytes, last)
+    }
+    if x.kind == "document" {
+        let search: CharsetSearch = charset_in_document(bytes, last)
+        match search {
+            CharsetSearch.Found => return search.charset
+            _ => {}
+        }
+    }
+    return charset::UTF_8
+}
+
+fn (x: XhrState).named_charset() ?String {
+    let own_mime: ?mime::MimeType = x.mime
+    if own_mime != null {
+        let named: ?String = own_mime.parameter("charset")
+        if named != null {
+            return named.clone()
+        }
+    }
+    let answer: ?fetch::Answer = x.answer
+    if answer == null {
+        return null
+    }
+    let kind: ?mime::MimeType = mime::from_headers(answer.headers)
+    if kind == null {
+        return null
+    }
+    return kind.parameter("charset").clone()
+}
+
+// Whether these first bytes may still become a byte order mark.
+fn may_be_mark(bytes: []u8) bool {
+    match bytes.len() {
+        0 => return true
+        1 => return bytes[0] == 0xEF || bytes[0] == 0xFE || bytes[0] == 0xFF
+        2 => return bytes[0] == 0xEF && bytes[1] == 0xBB
+        _ => return false
+    }
+}
+
+const XML_START: String = "<?xml"
+
+// What `<?xml … encoding="…"?>` says. As in Chromium, UTF-16 shows by its bytes alone.
+fn encoding_of_xml(bytes: []u8, last: bool) ?charset::Encoding {
+    if bytes.starts_with([0x3C, 0, 0x3F, 0, 0x78, 0]) {
+        return charset::UTF_16LE
+    }
+    if bytes.starts_with([0, 0x3C, 0, 0x3F, 0, 0x78]) {
+        return charset::UTF_16BE
+    }
+    let text: String = String.over(bytes)
+    if text.len() < XML_START.len() && !last {
+        if XML_START.starts_with(text) {
+            return null
+        }
+    }
+    if !text.starts_with(XML_START) {
+        return charset::UTF_8
+    }
+    let end: ?usize = text.index_of("?>")
+    if end == null {
+        if last {
+            return charset::UTF_8
+        }
+        return null
+    }
+    let head: String = text[..<end]
+    let at: ?usize = head.index_of("encoding")
+    if at == null {
+        return charset::UTF_8
+    }
+    let rest: String = head[(at + 8)..].trim_start()
+    if !rest.starts_with("=") {
+        return charset::UTF_8
+    }
+    let value: String = rest[1..].trim_start()
+    if !value.starts_with("\"") && !value.starts_with("'") {
+        return charset::UTF_8
+    }
+    let stop: usize = value[1..].index_of(value[..<1]) ?? (value.len() - 1)
+    let found: charset::Encoding = charset::find(value[1..<(stop + 1)]) ?? charset::UTF_8
+    if found == charset::UTF_16LE || found == charset::UTF_16BE {
+        return charset::UTF_8
+    }
+    return found
+}
+
+// ---- members ----------------------------------------------------------------------------------------------------
+
+pub fn (p: Page).xml_http_request_status(this: u32) u32 {
+    let answer: ?fetch::Answer = p.data.xhrs.at(this).answer
+    if answer == null {
+        return 0
+    }
+    return u32(answer.status)
+}
+
+pub fn (p: Page).xml_http_request_status_text(this: u32) String {
+    let answer: ?fetch::Answer = p.data.xhrs.at(this).answer
+    if answer == null {
+        return ""
+    }
+    return script_text(answer.reason)
+}
+
+pub fn (p: Page).xml_http_request_response_url(this: u32) String {
+    let answer: ?fetch::Answer = p.data.xhrs.at(this).answer
+    if answer == null {
+        return ""
+    }
+    return answer.url.without_fragment().clone()
+}
+
+pub fn (p: Page).xml_http_request_get_response_header(this: u32, name: String) ?String {
+    let answer: ?fetch::Answer = p.data.xhrs.at(this).answer
+    if answer == null {
+        return null
+    }
+    match lower_ascii(name) {
+        "set-cookie", "set-cookie2" => return null
+        _ => {}
+    }
+    let value: ?String = answer.headers.get(name)
+    if value == null {
+        return null
+    }
+    return script_text(value)
+}
+
+pub fn (p: Page).xml_http_request_get_all_response_headers(this: u32) String {
+    let answer: ?fetch::Answer = p.data.xhrs.at(this).answer
+    var out = ""
+    if answer == null {
+        return out
+    }
+    // By their names in capitals: `_` comes behind the letters.
+    var list: List<headers::Header> = answer.headers.sorted_and_combined()
+    list->sort_by(fn(a: headers::Header, b: headers::Header) bool {
+        return ascii::upper(a.name) < ascii::upper(b.name)
+    })
+    for one in list {
+        if one.name != "set-cookie" && one.name != "set-cookie2" {
+            out->append("${one.name}: ${script_text(one.value)}\r\n")
+        }
+    }
+    return out
+}
+
+pub fn (p: mut Page)->set_xml_http_request_response_type(
+    vm: mut jsvm::Vm,
+    this: u32,
+    value: String,
+    where: u32,
+) !jsvm::Thrown {
+    if value == "document" && p.is_worker() {
+        return
+    }
+    if p.data.xhrs.at(this).state >= XHR_LOADING {
+        return p->fail(
+            mut vm,
+            where,
+            "InvalidStateError",
+            "The response type cannot be set if the object's state is LOADING or DONE.",
+        )
+    }
+    if p.data.xhrs.at(this).waits && !p.is_worker() {
+        return p->fail(
+            mut vm,
+            where,
+            "InvalidAccessError",
+            "The response type cannot be changed for synchronous requests made from a document.",
+        )
+    }
+    p.data.xhrs->at(this).kind = value.clone()
+}
+
+pub fn (p: mut Page)->xml_http_request_response_text(
+    vm: mut jsvm::Vm,
+    this: u32,
+    where: u32,
+) String!jsvm::Thrown {
+    let kind: String = p.data.xhrs.at(this).kind.clone()
+    if !p.data.xhrs.at(this).is_text() {
+        return p->fail(
+            mut vm,
+            where,
+            "InvalidStateError",
+            "The value is only accessible if the object's 'responseType' is '' or 'text' (was '${kind}').",
+        )
+    }
+    return p.data.xhrs.at(this).text.clone()
+}
+
+pub fn (p: mut Page)->xml_http_request_response_xml(
+    vm: mut jsvm::Vm,
+    this: u32,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    let kind: String = p.data.xhrs.at(this).kind.clone()
+    if kind != "" && kind != "document" {
+        return p->fail(
+            mut vm,
+            where,
+            "InvalidStateError",
+            "The value is only accessible if the object's 'responseType' is '' or 'document' (was '${kind}').",
+        )
+    }
+    if p.data.xhrs.at(this).state != XHR_DONE {
+        return jsvm::NULL
+    }
+    return p->xhr_document(mut vm, this)
+}
+
+pub fn (p: mut Page)->xml_http_request_response(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    if p.data.xhrs.at(this).is_text() {
+        return vm->string(p.data.xhrs.at(this).text)
+    }
+    if p.data.xhrs.at(this).state != XHR_DONE || p.data.xhrs.at(this).answer == null {
+        return jsvm::NULL
+    }
+    let known: jsvm::Value = p.data.xhrs.at(this).response
+    if !known.is_hole() {
+        return known
+    }
+    let made: jsvm::Value
+    match p.data.xhrs.at(this).kind {
+        "arraybuffer" => made = vm->array_buffer(p.data.xhrs.at(this).bytes.clone())
+        "blob" => {
+            let kind: ?mime::MimeType = p.data.xhrs.at(this).final_mime()
+            let name: String
+            if kind == null {
+                name = "text/xml"
+            } else {
+                name = kind.essence.clone()
+            }
+            let blob: u32 = p->add_blob(
+                BlobState{ bytes: p.data.xhrs.at(this).bytes.clone(), mime: own name, .. },
+            )
+            made = p->wrap_blob(mut vm, blob)
+        }
+        "json" => {
+            let text: String = charset::decode(charset::UTF_8, p.data.xhrs.at(this).bytes)
+            let read: jsvm::Value!jsvm::Thrown = p->parse_json(mut vm, text)
+            if read.error == null {
+                made = read
+            } else {
+                vm->take_exception()
+                made = jsvm::NULL
+            }
+        }
+        _ => return p->xhr_document(mut vm, this)
+    }
+    p.data.xhrs->at(this).response = made
+    return made
+}
+
+// The answer as a document: HTML only when it was asked for, and XML when it is well formed.
+fn (p: mut Page)->xhr_document(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    let known: jsvm::Value = p.data.xhrs.at(this).response
+    if !known.is_hole() {
+        return known
+    }
+    let answer: ?fetch::Answer = p.data.xhrs.at(this).answer.clone()
+    if answer == null {
+        return jsvm::NULL
+    }
+    let kind: ?mime::MimeType = p.data.xhrs.at(this).final_mime()
+    let essence: String
+    if kind == null {
+        essence = "text/xml"
+    } else {
+        essence = kind.essence.clone()
+    }
+    let bytes: List<u8> = p.data.xhrs.at(this).bytes.clone()
+    let made: jsvm::Value
+    let is_document: bool
+    if essence == "text/html" {
+        is_document = p.data.xhrs.at(this).kind == "document"
+    } else {
+        // Only servers are taken at their word: what `data:` and `blob:` bring is read as XML
+        // whatever it says it is.
+        is_document = !answer.url.is_http() || mime::MimeType.of(essence).is_xml()
+    }
+    if bytes.len() == 0 || !is_document {
+        made = jsvm::NULL
+    } else {
+        let encoding: charset::Encoding = (
+            p.data.xhrs.at(this).encoding(bytes, true) ?? charset::UTF_8
+        )
+        let text: String = charset::decode(encoding, bytes)
+        let document: u32 = p->dom_parser_parse_from_string(mut vm, text, essence)
+        p->name_xhr_document(this, document, encoding)
+        if p.documents.at(document).broken {
+            made = jsvm::NULL
+        } else {
+            made = p->wrap_node(mut vm, document)
+        }
+    }
+    p.data.xhrs->at(this).response = made
+    return made
+}
+
+// It has the address of the answer; one of HTML keeps its encoding, and has not run its scripts.
+fn (p: mut Page)->name_xhr_document(this: u32, document: u32, encoding: charset::Encoding) {
+    let answer: ?fetch::Answer = p.data.xhrs.at(this).answer
+    if answer == null {
+        return
+    }
+    let address: String = answer.url.href().clone()
+    let modified: f64 = net_time(answer.headers.get("Last-Modified"))
+    let html: bool = p.dom.documents.at(document).html
+    let state: mut DocumentState = mut p.documents->at(document)
+    state.url = own address
+    state.last_modified = modified
+    if html {
+        state.charset = charset::document_name(encoding)
+        state.ready = "interactive"
+    }
+}

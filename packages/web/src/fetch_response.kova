@@ -1,0 +1,340 @@
+import jsvm
+import net::fetch
+import net::headers
+import net::mime
+import net::url
+
+// `Response`.
+
+pub struct ResponseState {
+    // "default", "basic", "cors", "opaque", "opaqueredirect" or "error".
+    pub kind: String = "default",
+    pub url: String = "",
+    pub redirected: bool = false,
+    pub status: u16 = 200,
+    pub reason: String = "",
+    pub headers: u32,
+    pub body: u32 = 0,
+    // Of an opaque answer, whose `body` is null: 0 for none.
+    pub hidden: u32 = 0,
+    // Where a redirect leads that is followed by hand. For a document that is given this answer; no
+    // script may learn of it.
+    pub outside: ?fetch::Outside = null,
+}
+
+pub fn (p: mut Page)->wrap_response(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.data.responses->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_response(handle: u32) {
+    let list: u32 = p.data.responses.at(handle).headers
+    let body: u32 = p.data.responses.at(handle).body
+    let hidden: u32 = p.data.responses.at(handle).hidden
+    p.data.responses->remove(handle)
+    p->drop_message(list, body)
+    p->drop_body(hidden)
+}
+
+// The headers and the body go with their object. Headers that a script has go on their own.
+fn (p: mut Page)->drop_message(list: u32, body: u32) {
+    if p.data.headers.holds(list) && !p.data.headers.seen(list) {
+        p.data.headers->remove(list)
+    }
+    p->drop_body(body)
+}
+
+fn has_no_body(status: u16) bool {
+    return status == 101 || status == 103 || status == 204 || status == 205 || status == 304
+}
+
+pub fn (p: mut Page)->new_response(
+    vm: mut jsvm::Vm,
+    body: jsvm::Value,
+    init: ResponseInit,
+    where: u32,
+) u32!jsvm::Thrown {
+    if body.is_nullish() {
+        return try p->make_response(mut vm, null, init, where)
+    }
+    let given: GivenBody = try p->read_body_init(mut vm, body, where)
+    return try p->make_response(mut vm, given, init, where)
+}
+
+fn (p: mut Page)->make_response(
+    vm: mut jsvm::Vm,
+    given: ?GivenBody,
+    init: ResponseInit,
+    where: u32,
+) u32!jsvm::Thrown {
+    let wanted: List<headers::Header>
+    if init.headers.is_undefined() {
+        wanted = List<headers::Header>.new()
+    } else {
+        let place: u32 = in_field(where, "ResponseInit", "headers")
+        wanted = try p->read_headers(mut vm, init.headers, place, where)
+    }
+    if init.status < 200 || init.status > 599 {
+        return vm->throw_range(
+            "${place_text(where)}: The status provided (${init.status}) is outside the range [200, 599].",
+        )
+    }
+    if !is_reason(init.status_text) {
+        return p->fail_type(mut vm, where, "Invalid statusText")
+    }
+    var list = headers::Headers.new()
+    try p->fill_headers(mut vm, mut list, Guard.Response, wanted, where)
+    let status = u16(init.status)
+    let body: u32
+    if given == null {
+        body = 0
+    } else {
+        if has_no_body(status) {
+            return p->fail_type(mut vm, where, "Response with null body status cannot have body")
+        }
+        if given.mime != "" && !list.has("content-type") {
+            list->add("Content-Type", given.mime)
+        }
+        body = p->add_body(
+            BodyState{
+                bytes: given.bytes.clone(),
+                failure: given.failure,
+                stream: given.stream,
+                given: !given.stream.is_undefined(),
+                ..
+            },
+        )
+    }
+    let kept: u32 = p->add_headers(own list, Guard.Response)
+    return p.data.responses->add(
+        CLASS_RESPONSE,
+        ResponseState{
+            status: status,
+            reason: init.status_text.clone(),
+            headers: kept,
+            body: body,
+            ..
+        },
+    )
+}
+
+fn is_reason(text: String) bool {
+    for b in text.bytes() {
+        if b != '\t' && (b < 0x20 || b == 0x7F) {
+            return false
+        }
+    }
+    return true
+}
+
+pub fn (p: mut Page)->response_error() u32 {
+    let list: u32 = p->add_headers(headers::Headers.new(), Guard.Immutable)
+    return p.data.responses->add(
+        CLASS_RESPONSE,
+        ResponseState{ kind: "error", status: 0, headers: list, .. },
+    )
+}
+
+pub fn (p: mut Page)->response_redirect(
+    vm: mut jsvm::Vm,
+    url: String,
+    status: u32,
+    where: u32,
+) u32!jsvm::Thrown {
+    let address: ?url::Url = p.resolve_plainly(url)
+    if address == null {
+        return p->fail_type(mut vm, where, "Failed to parse URL from ${url}")
+    }
+    match status {
+        301, 302, 303, 307, 308 => {}
+        _ => return vm->throw_range("${place_text(where)}: Invalid status code")
+    }
+    var list = headers::Headers.new()
+    list->add("Location", address.href())
+    let kept: u32 = p->add_headers(own list, Guard.Immutable)
+    return p.data.responses->add(
+        CLASS_RESPONSE,
+        ResponseState{ status: u16(status), headers: kept, .. },
+    )
+}
+
+// `Response.json(data, init)`; the method of the same name is `response_json`.
+pub fn (p: mut Page)->response_static_json(
+    vm: mut jsvm::Vm,
+    data: jsvm::Value,
+    init: ResponseInit,
+    where: u32,
+) u32!jsvm::Thrown {
+    let write: jsvm::Value = p.data.json_write
+    let text: jsvm::Value!jsvm::Thrown = vm->call(mut p, write, jsvm::UNDEFINED, [data])
+    if text.error != null {
+        if text.error == jsvm::Thrown.Terminated {
+            return text.error
+        }
+        let error: jsvm::Value = vm->take_exception()
+        let message: String = p->text_of(mut vm, error, "message")
+        if p->text_of(mut vm, error, "name") != "TypeError" || message == "" {
+            return vm->throw_value(error)
+        }
+        return p->fail_type(mut vm, where, message)
+    }
+    if !text.is_string() {
+        return p->fail_type(mut vm, where, "The data is not JSON serializable")
+    }
+    let written: String = scalar_text(vm.text(text))
+    return try p->make_response(
+        mut vm,
+        GivenBody{ bytes: List<u8>.from(written.bytes()), mime: "application/json", .. },
+        init,
+        where,
+    )
+}
+
+// The object for what the network answered. The body follows.
+fn (p: mut Page)->response_of(answer: fetch::Answer, body: u32) u32 {
+    let list: u32 = p->add_headers(script_headers(answer.headers), Guard.Immutable)
+    let shows: bool = answer.kind == fetch::Kind.Basic || answer.kind == fetch::Kind.Cors
+    let address: String
+    if shows || answer.kind == fetch::Kind.OpaqueRedirect {
+        address = answer.url.without_fragment()
+    } else {
+        address = ""
+    }
+    let reason: String
+    if answer.url.scheme() == "blob" {
+        // Chromium says so of a part as well; `XMLHttpRequest` tells them apart.
+        reason = "OK"
+    } else {
+        reason = script_text(answer.reason)
+    }
+    let outside: ?fetch::Outside
+    if answer.kind == fetch::Kind.OpaqueRedirect {
+        outside = answer.outside.clone()
+    } else {
+        outside = null
+    }
+    return p.data.responses->add(
+        CLASS_RESPONSE,
+        ResponseState{
+            kind: answer.kind.name(),
+            url: address.clone(),
+            redirected: shows && answer.is_redirected,
+            status: answer.status,
+            reason: own reason,
+            headers: list,
+            body: body,
+            outside: own outside,
+            ..
+        },
+    )
+}
+
+pub fn (p: Page).response_ok(this: u32) bool {
+    let status: u16 = p.data.responses.at(this).status
+    return status >= 200 && status <= 299
+}
+
+pub fn (p: mut Page)->response_clone(vm: mut jsvm::Vm, this: u32, where: u32) u32!jsvm::Thrown {
+    let body: u32 = p.data.responses.at(this).body
+    if try p->is_body_taken(mut vm, body) {
+        return p->fail_type(mut vm, where, "Response body is already used")
+    }
+    let copy: u32 = try p->clone_body(mut vm, body)
+    var state: ResponseState = p.data.responses.at(this).clone()
+    let list: headers::Headers = p.data.headers.at(state.headers).list.clone()
+    let guard: Guard = p.data.headers.at(state.headers).guard
+    state.headers = p->add_headers(own list, guard)
+    state.body = copy
+    if state.hidden != 0 {
+        state.hidden = try p->clone_body(mut vm, state.hidden)
+    }
+    return p.data.responses->add(CLASS_RESPONSE, own state)
+}
+
+pub fn (p: mut Page)->response_body(vm: mut jsvm::Vm, this: u32) jsvm::Value!jsvm::Thrown {
+    let owner: jsvm::Value = p->wrap_response(mut vm, this)
+    return try p->body_stream(mut vm, owner, p.data.responses.at(this).body)
+}
+
+pub fn (p: mut Page)->response_body_used(vm: mut jsvm::Vm, this: u32) bool!jsvm::Thrown {
+    return try p->is_body_used(mut vm, p.data.responses.at(this).body)
+}
+
+fn (p: mut Page)->read_response(
+    vm: mut jsvm::Vm,
+    this: u32,
+    use: BodyUse,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    let owner: jsvm::Value = p->wrap_response(mut vm, this)
+    let state: ResponseState = p.data.responses.at(this)
+    let kind: String = p.message_type(state.headers, use, state.kind != "default")
+    return try p->read_body(mut vm, owner, state.body, use, kind, where)
+}
+
+// What `blob()` gives for a type, and `formData()` reads: the headers as they are. `fetched`: the
+// network has read the type already, and Chromium then keeps no parameters for a blob.
+fn (p: Page).message_type(list: u32, use: BodyUse, fetched: bool) String {
+    let given: headers::Headers = p.data.headers.at(list).list
+    match use {
+        BodyUse.Form => return given.get("content-type") ?? ""
+        BodyUse.Blob => {
+            if !fetched {
+                return lower_ascii(given.get("content-type") ?? "")
+            }
+            let known: ?mime::MimeType = mime::from_headers(given)
+            if known == null {
+                return ""
+            }
+            return known.essence.clone()
+        }
+        _ => return ""
+    }
+}
+
+pub fn (p: mut Page)->response_text(
+    vm: mut jsvm::Vm,
+    this: u32,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    return try p->read_response(mut vm, this, BodyUse.Text, where)
+}
+
+pub fn (p: mut Page)->response_json(
+    vm: mut jsvm::Vm,
+    this: u32,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    return try p->read_response(mut vm, this, BodyUse.Json, where)
+}
+
+pub fn (p: mut Page)->response_array_buffer(
+    vm: mut jsvm::Vm,
+    this: u32,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    return try p->read_response(mut vm, this, BodyUse.Buffer, where)
+}
+
+pub fn (p: mut Page)->response_bytes(
+    vm: mut jsvm::Vm,
+    this: u32,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    return try p->read_response(mut vm, this, BodyUse.Bytes, where)
+}
+
+pub fn (p: mut Page)->response_blob(
+    vm: mut jsvm::Vm,
+    this: u32,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    return try p->read_response(mut vm, this, BodyUse.Blob, where)
+}
+
+pub fn (p: mut Page)->response_form_data(
+    vm: mut jsvm::Vm,
+    this: u32,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    return try p->read_response(mut vm, this, BodyUse.Form, where)
+}

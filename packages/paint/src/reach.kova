@@ -1,0 +1,257 @@
+// How the painter gets from the clips and effects of one chunk to those of the next.
+
+import gfx
+import gfx::raster
+
+struct Entry {
+    effect: bool,
+    // A clip or an effect
+    node: u32,
+    // A rounded clip that was entered without its corners: nothing of what it held for came near
+    // them.
+    plain: bool,
+    // How a clip cuts: see `way_of`.
+    way: u32,
+}
+
+// Whether the clip or effect is on the way from `node` to the root.
+fn (l: DisplayList).clip_is_under(node: u32, clip: u32) bool {
+    var at: u32 = clip
+    for at != 0 {
+        if at == node {
+            return true
+        }
+        at = l.clips[usize(at)].parent
+    }
+    return node == 0
+}
+
+fn (l: DisplayList).effect_is_under(node: u32, effect: u32) bool {
+    var at: u32 = effect
+    for at != 0 {
+        if at == node {
+            return true
+        }
+        at = l.effects[usize(at)].parent
+    }
+    return node == 0
+}
+
+fn (p: mut Player)->leave_to(count: usize) {
+    for p.stack.len() > count {
+        p.stack->pop()
+        p.painter->restore()
+    }
+}
+
+// Leaves the clips and effects that don't hold for the next marks, and enters those that do. `box`
+// is what they touch.
+fn (p: mut Player)->reach(l: DisplayList, effect: u32, clip: u32, box: raster::Rect) {
+    var keep: usize = 0
+    var inside: u32 = p.base_effect
+    // The clips that hold must lie on the way to what is wanted: the target's own, or those around
+    // its effects.
+    for i, e in p.stack {
+        if e.effect {
+            if !l.effect_is_under(e.node, effect) {
+                break
+            }
+            inside = e.node
+            keep = i + 1
+            continue
+        }
+        // The next effect to enter says which clips it needs.
+        let next: u32 = l.effect_below(inside, effect)
+        let wanted: u32
+        let part: raster::Rect
+        if next != 0 {
+            wanted = l.effects[usize(next)].clip
+            part = p.outside_of(l, next)
+        } else {
+            wanted = clip
+            part = box
+        }
+        if !l.clip_is_under(e.node, wanted) {
+            break
+        }
+        let by: u32 = p.cut_by(l, next)
+        if e.way != p.way_of(l, e.node, by) || (e.plain && !p.has_plain(l, e, part)) {
+            break
+        }
+        keep = i + 1
+    }
+    p->leave_to(keep)
+    inside = p.base_effect
+    for e in p.stack {
+        if e.effect {
+            inside = e.node
+        }
+    }
+    for inside != effect {
+        let next: u32 = l.effect_below(inside, effect)
+        if next == 0 {
+            break
+        }
+        let e: EffectNode = l.effects[usize(next)]
+        p->enter_clip(l, e.clip, p.outside_of(l, next), p.cut_by(l, next))
+        p->enter_effect(l, next)
+        inside = next
+    }
+    p->enter_clip(l, clip, box, p.cut_by(l, 0))
+}
+
+// The effect right under `above` on the way to `effect`; 0 when there is none.
+fn (l: DisplayList).effect_below(above: u32, effect: u32) u32 {
+    var at: u32 = effect
+    for at != 0 && at != above {
+        let up: u32 = l.effects[usize(at)].parent
+        if up == above {
+            return at
+        }
+        at = up
+    }
+    return 0
+}
+
+fn (p: Player).has_clip(node: u32) bool {
+    for e in p.stack {
+        if !e.effect && e.node == node {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether a clip that was entered as a plain rect is one for `box` too.
+fn (p: Player).has_plain(l: DisplayList, e: Entry, box: raster::Rect) bool {
+    let c: ClipNode = l.clips[usize(e.node)]
+    let m: raster::Matrix = p.matrices[usize(c.transform)] ?? p.view
+    let shape: raster::RoundRect = l.rounds[usize(c.shape)]
+    if e.way == SOFT {
+        return is_plain_for(shape, m, box)
+    }
+    return p.misses_corners(shape_in(shape, m), box, e.way)
+}
+
+fn (p: mut Player)->enter_clip(l: DisplayList, clip: u32, box: raster::Rect, by: u32) {
+    if clip == 0 || clip == p.base_clip || p.has_clip(clip) {
+        return
+    }
+    let c: ClipNode = l.clips[usize(clip)]
+    p->enter_clip(l, c.parent, box, by)
+    let m: raster::Matrix = p->matrix_of(l, c.transform)
+    let way: u32 = p.way_of(l, clip, by)
+    p.painter->save()
+    p.painter->set_matrix(m)
+    p->use_tiles(!l.clip_is_under(clip, p.homes[p.layer]))
+    var plain: bool = false
+    match c.kind {
+        ClipKind.Rect => {
+            if way == SOFT {
+                p.painter->clip_rect(p.near_part(c.rect, m), true)
+            } else {
+                p.painter->set_matrix(raster::Matrix{ .. })
+                p.painter->clip_rect(px_around(c.rect.mapped(m)), false)
+            }
+        }
+        ClipKind.Hard => p.painter->clip_rect(p.near_part(c.rect, m), false)
+        ClipKind.Round => {
+            let shape: raster::RoundRect = l.rounds[usize(c.shape)]
+            if way == SOFT {
+                plain = is_plain_for(shape, m, box)
+                if plain {
+                    p.painter->clip_rect(shape.rect, true)
+                } else {
+                    p.painter->clip_round_rect(shape, true)
+                }
+            } else {
+                let seen: raster::RoundRect = shape_in(shape, m)
+                p.painter->set_matrix(raster::Matrix{ .. })
+                plain = p.misses_corners(seen, box, way)
+                if plain {
+                    p.painter->clip_rect(px_around(seen.rect), false)
+                } else {
+                    p.painter->clip_once(seen, p.whole_tiles(seen, way))
+                }
+            }
+        }
+        ClipKind.Path => {
+            p.painter->clip_path(l.paths[usize(c.shape)], raster::FillRule.NonZero, true)
+        }
+        ClipKind.PathEvenOdd => {
+            p.painter->clip_path(l.paths[usize(c.shape)], raster::FillRule.EvenOdd, true)
+        }
+    }
+    p->use_tiles(true)
+    p.stack->push(Entry{ effect: false, node: clip, plain: plain, way: way })
+}
+
+// A rect without end would lose its px when mapped.
+fn (p: Player).near_part(r: raster::Rect, m: raster::Matrix) raster::Rect {
+    if r.left > -1.0e8 && r.right < 1.0e8 && r.top > -1.0e8 && r.bottom < 1.0e8 {
+        return r
+    }
+    let back: ?raster::Matrix = m.inverse()
+    if back == null {
+        return r
+    }
+    return r.intersect(p.area.outset(16.0, 16.0).mapped(back))
+}
+
+fn (p: mut Player)->enter_effect(l: DisplayList, node: u32) {
+    let e: EffectNode = l.effects[usize(node)]
+    let m: raster::Matrix = p->matrix_of(l, e.transform)
+    p.painter->set_matrix(m)
+    if e.folds {
+        p.painter->save()
+        p.stack->push(Entry{ effect: true, node: node, plain: false, way: SOFT })
+        return
+    }
+    if e.backdrop.len() > 0 {
+        // What lies below is seen through the box's own glass.
+        p.painter->save()
+        p.painter->clip_round_rect(l.rounds[usize(e.backdrop_shape)], true)
+        p.painter->begin_layer(
+            null,
+            gfx::LayerOptions{
+                opacity: e.opacity,
+                filters: e.backdrop.clone(),
+                keep_below: true,
+                mirror: l.rounds[usize(e.backdrop_shape)].rect,
+                ..
+            },
+        )
+        p.painter->restore()
+        p.painter->restore()
+    }
+    let extent: ?raster::Rect = p.extent(e, node, m)
+    let opacity: f32
+    let blend: gfx::Blend
+    let filters: List<gfx::Filter>
+    if node == p.lent {
+        filters = steps_of(e.filters, false)
+        opacity = 1.0
+        blend = gfx::Blend.SourceOver
+    } else {
+        filters = e.filters.clone()
+        opacity = e.opacity
+        blend = e.blend
+    }
+    p.painter->begin_layer(
+        extent,
+        gfx::LayerOptions{
+            opacity: opacity,
+            blend: blend,
+            filters: own filters,
+            // Text with the colours of subpixels needs to know what lies below it. What mixes
+            // colours in it must not.
+            keep_below: p.is_sharp && e.only_fades() && !e.isolates,
+            ..
+        },
+    )
+    p.stack->push(Entry{ effect: true, node: node, plain: false, way: SOFT })
+}
+
+fn (e: EffectNode).only_fades() bool {
+    return e.blend == gfx::Blend.SourceOver && e.filters.len() == 0
+}

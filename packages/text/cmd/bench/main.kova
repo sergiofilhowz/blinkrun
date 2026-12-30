@@ -1,0 +1,83 @@
+// Times of the expressions of tools/against/bench_regexp.js, which writes them
+// (`node bench_regexp.js cases`).
+
+import std
+import std::fs
+import std::stdout
+import std::time
+import text::regexp
+import text::utf16
+
+const LONG_ENOUGH: u64 = 40_000_000
+
+fn unescape(text: String) List<u16> {
+    var out = List<u16>.new()
+    var at: usize = 0
+    for at < text.len() {
+        if text[at] == '\\' && at + 6 <= text.len() {
+            out->push(u16.parse_hex(text[(at + 2)..<(at + 6)]) ?? 0)
+            at += 6
+        } else {
+            out->push(u16(text[at]))
+            at += 1
+        }
+    }
+    return out
+}
+
+fn count<T: std::Integer>(program: regexp::Program, subject: []T, captures: mut List<i32>) usize {
+    var at: usize = 0
+    var matches: usize = 0
+    for program.search_text(subject, at, mut captures) == regexp::Outcome.Matched {
+        matches += 1
+        at = usize(captures[1])
+        if captures[0] == captures[1] {
+            at += 1
+        }
+    }
+    return matches
+}
+
+fn main(args: []String, io: std::Io) !std::IoError {
+    var file = try fs::FileReader.open(args[1], io)
+    let text: String = try file->read_all(1 << 30, io)
+    var captures = List<i32>.new()
+    for line in text.lines() {
+        var fields = List<String>.new()
+        for field in line.split("\t") {
+            fields->push(field.clone())
+        }
+        let flags: regexp::Flags = (
+            regexp::Flags.parse(utf16::from_text(fields[1])) ?? regexp::Flags{ .. }
+        )
+        let compiled: regexp::Program!regexp::RegexpError = regexp::Program.compile(
+            unescape(fields[2]),
+            flags,
+        )
+        if compiled.error != null {
+            try stdout::print("${fields[0]}: ${compiled.error.message}\n", io)
+            continue
+        }
+        let wide: List<u16> = unescape(fields[3])
+        let narrow: ?List<u8> = utf16::to_latin1(wide)
+        var rounds: u64 = 1
+        var matches: usize = 0
+        for {
+            let start: std::Instant = time::monotonic(io)
+            for _ in 0..<rounds {
+                if narrow != null {
+                    matches = count(compiled, narrow, mut captures)
+                } else {
+                    matches = count(compiled, wide, mut captures)
+                }
+            }
+            let spent: u64 = u64((time::monotonic(io) - start) / 1ns)
+            if spent > LONG_ENOUGH {
+                let each: f64 = f64(spent) / f64(rounds) / 1000.0
+                try stdout::print("${fields[0]:<16} ${matches:>6} ${each:>12.2} us\n", io)
+                break
+            }
+            rounds *= 2
+        }
+    }
+}

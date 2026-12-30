@@ -1,0 +1,232 @@
+import dom
+import dom::html
+import play::selector
+import play::syntax
+import std
+import web
+
+// Questions that are answered at once: what one element is or says, and `N.query`.
+
+fn (p: mut Page)->read_element(w: mut Wait, action: Action) Outcome {
+    let outcome: Outcome = p->read_now(w, action)
+    match outcome {
+        Outcome.Failed => w.log->take_back("  locator resolved")
+        _ => {}
+    }
+    return outcome
+}
+
+fn (p: mut Page)->read_now(w: Wait, action: Action) Outcome {
+    let frame: u32 = w.at_frame
+    let node: u32 = w.at_node
+    let version: u64 = p.tab.version()
+    let origin: ?web::Point = p.origin_of(frame)
+    let page: ?web::Page = p.tab.frame(frame)
+    if page == null || origin == null {
+        return failed("Frame was detached")
+    }
+    let d: dom::Dom = page.dom
+    match action {
+        Action.TextContent => return Outcome.Done{ data: as_text(d.text_content(node)) }
+        Action.InnerText => {
+            if d.node(node).namespace != dom::Namespace.Html {
+                return refused("Node is not an HTMLElement")
+            }
+            return Outcome.Done{ data: as_text(page.inner_text(node)) }
+        }
+        Action.InnerHtml => return Outcome.Done{ data: as_text(inner_html(d, node)) }
+        Action.InputValue => {
+            let field: u32 = retarget(page, node, Aim.FollowLabel)
+            if field == 0 || !is_field(d, field) {
+                return refused("Node is not an <input>, <textarea> or <select> element")
+            }
+            return Outcome.Done{ data: as_text(page.value(field)) }
+        }
+        Action.Attribute => {
+            let name: dom::Atom = d.atoms.find(syntax::lower_case(action.name))
+            if name == 0 || !d.has_attribute(node, name) {
+                return Outcome.Done{ data: Data.Null }
+            }
+            return Outcome.Done{ data: as_text(d.attribute(node, name) ?? "") }
+        }
+        Action.IsState => {
+            let answer: StateAnswer!ElementError = state_of(page, node, action.state)
+            if answer.error != null {
+                return refused(answer.error.message)
+            }
+            if answer.received == NOT_CONNECTED {
+                return failed("Element is not attached to the DOM")
+            }
+            return Outcome.Done{ data: Data.Flag{ on: answer.matches } }
+        }
+        Action.Box => {
+            if !page.has_box(node) {
+                return Outcome.Done{ data: Data.Null }
+            }
+            let box: web::Rect = page.rect(node)
+            var out = Record.new()
+            out->number("x", box.x + origin.x)
+            out->number("y", box.y + origin.y)
+            out->number("width", box.width)
+            out->number("height", box.height)
+            return Outcome.Done{ data: out->data() }
+        }
+        Action.AriaSnapshot => {
+            let mode: selector::SnapshotMode
+            if action.for_reader {
+                mode = selector::SnapshotMode.Ai
+            } else {
+                mode = selector::SnapshotMode.Expect
+            }
+            let sight: ?mut Sight = mut p.sights->get(frame)
+            if sight == null {
+                return failed("Frame was detached")
+            }
+            sight.engine->refresh(page, version)
+            var refs = selector::AriaRefs.new("")
+            let tree: selector::AriaNode = sight.engine->aria_tree(page, node, mode, mut refs)
+            return Outcome.Done{ data: as_text(tree.to_yaml(page, mode)) }
+        }
+        Action.ContentFrame => {
+            let inner: ?u32 = p.frame_inside(frame, node)
+            if inner == null {
+                return Outcome.Done{ data: Data.Number{ n: 0 } }
+            }
+            return Outcome.Done{ data: Data.Number{ n: f64(p.frame_id(inner)) } }
+        }
+        Action.OwnerFrame => return Outcome.Done{ data: Data.Number{ n: f64(p.frame_id(frame)) } }
+        _ => return done()
+    }
+}
+
+// ---- N.query ----------------------------------------------------------------------------------------------------
+
+pub enum Question implements std::Equality {
+    Count,
+    IsVisible,
+    IsHidden,
+    TextContents,
+    InnerTexts,
+    Handle,
+    Handles,
+}
+
+pub fn (p: mut Page)->query(
+    id: u32,
+    target: Target,
+    selector_text: String,
+    question: Question,
+    strict: bool,
+) {
+    var wait: Wait = Wait.new(id, Work.Promise, Options{ strict: strict, .. }, p.now)
+    if !p->begin_at(mut wait, target) {
+        return
+    }
+    let wanted: Wanted!syntax::SelectorError = Wanted.parse(selector_text)
+    if wanted.error != null {
+        p->fail(id, Failure.plain(wanted.error.message))
+        return
+    }
+    wait.wanted = own wanted
+    p.tab->ensure_layout()
+    let found: ?Found!syntax::SelectorError = p->find(wait.frame, wait.root, wait.wanted)
+    if found.error != null {
+        p->fail(id, Failure.plain(found.error.message))
+        return
+    }
+    let nodes: List<u32>
+    let frame: u32
+    if found != null {
+        nodes = found.nodes.clone()
+        frame = found.frame
+    } else {
+        nodes = List<u32>.new()
+        frame = wait.frame
+    }
+    let is_single: bool = (
+        question == Question.Handle
+        || question == Question.IsVisible
+        || question == Question.IsHidden
+    )
+    if is_single && strict && nodes.len() > 1 {
+        var failure: Failure = Failure.plain("Error: ${p->strict_error(wait, frame, nodes)}")
+        if question != Question.Handle {
+            failure.log->push("  checking visibility of ${wait.wanted.shown()}")
+        }
+        p->fail(id, own failure)
+        return
+    }
+    match question {
+        Question.Count => p->settle(id, Data.Number{ n: f64(nodes.len()) })
+        Question.IsVisible => {
+            p->settle(id, Data.Flag{ on: nodes.len() > 0 && p.shows(frame, nodes[0]) })
+        }
+        Question.IsHidden => {
+            p->settle(id, Data.Flag{ on: nodes.len() == 0 || !p.shows(frame, nodes[0]) })
+        }
+        Question.TextContents => {
+            var out = List<Data>.new()
+            let page: ?web::Page = p.tab.frame(frame)
+            if page != null {
+                for node in nodes {
+                    out->push(as_text(page.dom.text_content(node)))
+                }
+            }
+            p->settle(id, Data.Items{ items: own out })
+        }
+        Question.InnerTexts => {
+            var out = List<Data>.new()
+            let page: ?web::Page = p.tab.frame(frame)
+            if page != null {
+                for node in nodes {
+                    out->push(as_text(page.inner_text(node)))
+                }
+            }
+            p->settle(id, Data.Items{ items: own out })
+        }
+        Question.Handle => {
+            if nodes.len() == 0 {
+                p->settle(id, Data.Null)
+                return
+            }
+            p->settle(id, p->node_handle(frame, nodes[0]))
+        }
+        Question.Handles => {
+            var out = List<Data>.new()
+            for node in nodes {
+                out->push(p->node_handle(frame, node))
+            }
+            p->settle(id, Data.Items{ items: own out })
+        }
+    }
+}
+
+// ---- the page itself --------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->title(id: u32, frame: u32) {
+    let page: ?web::Page = p.tab.frame(frame)
+    if page == null {
+        p->fail(id, Failure.plain("Frame was detached"))
+        return
+    }
+    p->settle(id, as_text(page.document_title(page.document)))
+}
+
+// `page.content()`: the doctype and the document element.
+pub fn (p: mut Page)->content(id: u32, frame: u32) {
+    let page: ?web::Page = p.tab.frame(frame)
+    if page == null {
+        p->fail(id, Failure.plain("Frame was detached"))
+        return
+    }
+    p->settle(id, as_text(html::serialize(page.dom, page.document, true, true, false)))
+}
+
+pub fn (p: mut Page)->frame_element(id: u32, frame: u32) {
+    let it: ?web::Frame = p.frame_record(frame)
+    if it == null || it.owner == 0 {
+        p->fail(id, Failure.plain("Frame has been detached."))
+        return
+    }
+    p->settle(id, p->node_handle(it.parent, it.owner))
+}

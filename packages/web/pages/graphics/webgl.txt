@@ -1,0 +1,42 @@
+same	[true,null,null,true]
+kinds	[\"[object WebGL2RenderingContext]\",true,false,\"function\",4,4,4]
+illegal	TypeError: Failed to construct 'WebGLRenderingContext': Illegal constructor
+illegal_buffer	TypeError: Failed to construct 'WebGLBuffer': Illegal constructor
+old	[\"[object WebGLRenderingContext]\",true,false,null]
+attributes	{\"alpha\":false,\"antialias\":true,\"depth\":true,\"desynchronized\":false,\"failIfMajorPerformanceCaveat\":false,\"powerPreference\":\"default\",\"premultipliedAlpha\":true,\"preserveDrawingBuffer\":false,\"stencil\":true,\"xrCompatible\":false}
+chain	[\"WebGLBuffer\",\"WebGLBuffer\",\"WebGLObject\",\"Object\"]
+size	[40,20,[\"Int32Array\",0,0,300,150]]
+shader	[true,\"\",35632,true,false]
+unlinked	[false,\"\",null,\"INVALID_OPERATION\",null,\"INVALID_OPERATION\"]
+linked	[true,\"\",12,2,1,2,false,2]
+uniforms	[[\"Camera.eye\",1,35665],[\"Camera.projection\",1,35676],[\"grid\",1,35667],[\"lights[0].color\",1,35665],[\"lights[0].power\",1,5126],[\"lights[1].color\",1,35665],[\"lights[1].power\",1,5126],[\"map\",1,35678],[\"on\",1,35670],[\"sky\",1,35680],[\"view\",1,35676],[\"weights[0]\",3,5126]]
+attribs	[[\"position\",1,35665,\"[object WebGLActiveInfo]\"],[\"uv\",1,35664,\"[object WebGLActiveInfo]\"]]
+attrib_at	[2,true,-1,-1]
+locations	[\"[object WebGLUniformLocation]\",null,\"[object WebGLUniformLocation]\",\"[object WebGLUniformLocation]\",\"[object WebGLUniformLocation]\",null,\"[object WebGLUniformLocation]\",null,\"[object WebGLUniformLocation]\",null,null,null,\"[object WebGLUniformLocation]\"]
+block	[0,\"Camera\",76,2,4294967295]
+no_program	INVALID_OPERATION
+uniform_values	[\"NO_ERROR\",1,3,3,true,[\"Int32Array\",4,5],[\"Float32Array\",1,0.5,0.25],[\"Float32Array\",2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2],0]
+uniform_errors	[\"INVALID_OPERATION\",\"INVALID_OPERATION\",\"NO_ERROR\",\"INVALID_VALUE\",\"NO_ERROR\",\"INVALID_OPERATION\"]
+uniform_type	TypeError: Failed to execute 'uniform1f' on 'WebGL2RenderingContext': parameter 1 is not of type 'WebGLUniformLocation'.
+broken	[false,true]
+empty	[false,\"No compiled shaders.\\n\\u0000\"]
+enum	[\"INVALID_ENUM\",\"NO_ERROR\",null,\"INVALID_ENUM\",null,\"INVALID_ENUM\",null,\"INVALID_ENUM\",null,\"INVALID_OPERATION\"]
+state	[true,770,770,771,32776,[\"Float32Array\",0.10000000149011612,0.5,2,1],[\"Int32Array\",1,2,3,4],[\"Int32Array\",5,6,7,8],516,[true,false,true,false],1028,513,3,3,255,true,\"[object WebGLProgram]\",true,\"NO_ERROR\"]
+buffer	[false,true,true,16,35044,[1,9,3,4],\"INVALID_VALUE\",\"INVALID_OPERATION\",false,null,\"INVALID_OPERATION\"]
+attrib	[true,3,12,true,[\"Float32Array\",0,0,0,1],0,null,\"INVALID_VALUE\",null,\"INVALID_VALUE\"]
+vertex_array	[false,true,false,true,true]
+texture	[9986,10497,9729,\"NO_ERROR\",\"NO_ERROR\",\"INVALID_OPERATION\",\"NO_ERROR\",\"INVALID_OPERATION\",\"INVALID_ENUM\"]
+framebuffer	[36053,36055,36053,5890,36053,4,\"NO_ERROR\"]
+pixels	[[51,102,153,255,51,102,153,255],[51,102,153,255],true,\"NO_ERROR\"]
+scissored	[[255,0,0,255],[51,102,153,255],[255,0,0,255],[51,102,153,255]]
+sync	[\"[object WebGLSync]\",true,true,\"number\"]
+query	[true,false,\"NO_ERROR\"]
+extension	[true,\"[object EXTTextureFilterAnisotropic]\",16,null,[\"Uint32Array\"],true,[\"Uint32Array\",36196]]
+renderer	[\"Google Inc. (Google)\",\"ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)\"]
+arguments	TypeError: Failed to execute 'bindBuffer' on 'WebGL2RenderingContext': 2 arguments required, but only 1 present.
+wrong	TypeError: Failed to execute 'bindBuffer' on 'WebGL2RenderingContext': parameter 2 is not of type 'WebGLBuffer'.
+foreign	INVALID_OPERATION
+event	[\"x\",\"m\",true,\"[object WebGLContextEvent]\",true]
+lost	[true,0,\"CONTEXT_LOST_WEBGL\",\"NO_ERROR\",null,\"[object WebGLBuffer]\",null,null,null,36061]
+events	[[\"webglcontextlost\",true,\"WebGLContextEvent\",\"\",true],[\"webglcontextrestored\",true,\"WebGLContextEvent\",\"\",false]]
+restored	[false,null,false,\"WebGL 2.0 (OpenGL ES 3.0 Chromium)\"]

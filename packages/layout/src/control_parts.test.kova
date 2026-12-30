@@ -1,0 +1,125 @@
+import css
+import dom
+import dom::names
+import std::testing
+
+// The box of a part of a control, 0 when there is none.
+fn (p: Page).part_of(id: String, which: css::PseudoElement) BoxId {
+    let t: Tree = p.layout.tree
+    var all = List<BoxId>.new()
+    t.list_control_parts(t.box_of(p.find(id)), mut all)
+    for b in all {
+        if t.control_part(b) == which {
+            return b
+        }
+    }
+    return 0
+}
+
+fn (p: Page).part_size(id: String, which: css::PseudoElement) [2]i32 {
+    let g: Geometry = p.layout.work.geo[usize(p.part_of(id, which))]
+    return [g.w, g.h]
+}
+
+// The sizes and places are what Chromium 145 shows, by `cmd/compare`.
+test "a range is as high as its track, and the thumb hangs over it" {
+    let p: Page = Page.read(
+        "<!DOCTYPE html><style>input{appearance:none;width:200px} ::-webkit-slider-thumb{appearance:none;width:12px;height:30px;margin-top:-5px} ::-webkit-slider-runnable-track{height:8px}</style><body><input id=a type=range value=25></body>",
+    )
+    let g: Geometry = p.layout.work.geo[usize(p.layout.box_of(p.find("a")))]
+    testing::expect(g.w == 200 * 64 && g.h == 8 * 64)
+    let thumb: BoxId = p.part_of("a", css::PseudoElement.SliderThumb)
+    let at: Geometry = p.layout.work.geo[usize(thumb)]
+    testing::expect(at.x == 47 * 64 && at.y == -5 * 64 && at.w == 12 * 64 && at.h == 30 * 64)
+    testing::expect(p.layout.tree.part(thumb) == Part.Thumb)
+}
+
+test "a thumb that the browser draws is 16 px wide, whatever its rule says" {
+    let p: Page = Page.read(
+        "<!DOCTYPE html><style>::-webkit-slider-thumb{appearance:none;width:30px;height:20px;margin:3px} .plain{appearance:none}</style><body><input id=a type=range><input id=b type=range class=plain></body>",
+    )
+    let thumb: css::PseudoElement = css::PseudoElement.SliderThumb
+    testing::expect(p.part_size("a", thumb) == [16 * 64, 16 * 64])
+    testing::expect(p.part_size("b", thumb) == [30 * 64, 20 * 64])
+}
+
+test "the bar of a value is as long as the value, and follows it" {
+    var p: Page = Page.read(
+        "<!DOCTYPE html><style>progress{appearance:none;width:100px;height:8px} ::-webkit-progress-value{color:red} ::-webkit-meter-bar{height:5px}</style><body><progress id=a value=.25></progress><meter id=b value=3 max=4></meter></body>",
+    )
+    let value: css::PseudoElement = css::PseudoElement.ProgressValue
+    testing::expect(p.part_size("a", value) == [25 * 64, 8 * 64])
+    p.dom->set_attribute(p.find("a"), names::VALUE, ".5")
+    p->follow()
+    testing::expect(p.part_size("a", value) == [50 * 64, 8 * 64])
+    p.dom->remove_attribute(p.find("a"), names::VALUE)
+    p->follow()
+    testing::expect(p.part_size("a", value) == [0, 8 * 64])
+    testing::expect(p.part_of("b", css::PseudoElement.MeterOptimum) != 0)
+    p.dom->set_attribute(p.find("b"), names::HIGH, "2")
+    p->follow()
+    testing::expect(p.part_of("b", css::PseudoElement.MeterOptimum) == 0)
+    testing::expect(p.part_of("b", css::PseudoElement.MeterSuboptimum) != 0)
+}
+
+test "a part that only looks otherwise has nothing laid out" {
+    var p: Page = Page.read(
+        "<!DOCTYPE html><style>::-webkit-inner-spin-button{height:auto} .dim::-webkit-inner-spin-button{opacity:.5} .none::-webkit-inner-spin-button{display:none}</style><body><input id=a type=number></body>",
+    )
+    let arrows: css::PseudoElement = css::PseudoElement.SpinButton
+    testing::expect(p.part_size("a", arrows)[0] == 15 * 64)
+    p.dom->set_attribute(p.find("a"), names::CLASS, "dim")
+    testing::expect(p->follow() == 0)
+    p.dom->set_attribute(p.find("a"), names::CLASS, "none")
+    testing::expect(p->follow() > 0)
+    testing::expect(p.part_of("a", arrows) == 0)
+    p.dom->set_attribute(p.find("a"), names::CLASS, "")
+    p->follow()
+    testing::expect(p.part_of("a", arrows) != 0)
+}
+
+test "a field shows that it has a list once an option can be chosen" {
+    var p: Page = Page.read(
+        "<!DOCTYPE html><style>::-webkit-calendar-picker-indicator{color:red}</style><body><input id=a list=l><datalist id=l><option disabled>one</option></datalist></body>",
+    )
+    let arrow: css::PseudoElement = css::PseudoElement.PickerIndicator
+    testing::expect(p.part_of("a", arrow) == 0)
+    let option: dom::NodeId = p.dom->create_element(p.document, dom::Namespace.Html, names::OPTION)
+    p.dom->set_attribute(option, names::VALUE, "two")
+    p.dom->append(p.find("l"), option)
+    p->follow()
+    testing::expect(p.part_of("a", arrow) != 0)
+    p.dom->set_attribute(option, names::VALUE, "")
+    p->follow()
+    testing::expect(p.part_of("a", arrow) == 0)
+}
+
+test "without a rule for them the parts have no style of their own" {
+    let p: Page = Page.read("<!DOCTYPE html><body><input id=a type=range></body>")
+    let t: Tree = p.layout.tree
+    let track: BoxId = t.first(p.layout.box_of(p.find("a")))
+    testing::expect(t.part(track) == Part.Track && !t.is_styled_part(track))
+}
+
+test "a thumb that a rule makes `inline` stands on a line of the track" {
+    let p: Page = Page.read(
+        "<!DOCTYPE html><style>::-webkit-slider-thumb{display:inline}</style><body><input id=a type=range></body>",
+    )
+    testing::expect(p.part_size("a", css::PseudoElement.SliderThumb)[1] == 16 * 64)
+    testing::expect(p.part_size("a", css::PseudoElement.SliderTrack)[1] == 19 * 64)
+}
+
+test "`slider-vertical` turns a range against its writing mode, with rules for its parts and without" {
+    for rule in ["", "::-webkit-slider-thumb{color:red}"] {
+        let p: Page = Page.read(
+            "<!DOCTYPE html><style>body{margin:0} input{margin:0} ${rule}</style><body><input id=a type=range value=0 style='appearance:slider-vertical;width:40px;height:90px'></body>",
+        )
+        let t: Tree = p.layout.tree
+        let row: BoxId = t.first(p.layout.box_of(p.find("a")))
+        let track: BoxId = t.first(row)
+        let g: Geometry = p.layout.work.geo[usize(track)]
+        testing::expect(t.part(track) == Part.Track && g.w == 16 * 64 && g.h == 90 * 64)
+        // The least value is at the lower end.
+        testing::expect(p.layout.work.geo[usize(t.first(track))].y == 74 * 64)
+    }
+}

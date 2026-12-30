@@ -1,0 +1,53 @@
+import std::random
+import std::testing
+
+fn some(rng: mut random::PredictableGenerator, limbs: usize) Number {
+    var bytes = List<u8>.new()
+    for _ in 0..<limbs {
+        // Limbs of all ones and of zeros find the carries that random ones don't.
+        match rng->below(u32(4)) {
+            0 => bytes->append([0, 0, 0, 0])
+            1 => bytes->append([255, 255, 255, 255])
+            _ => bytes->append(u32.to_big_endian(u32.wrap(rng->next_u64())))
+        }
+    }
+    return Number.from_bytes(bytes)
+}
+
+test "division undoes multiplication" {
+    var rng = random::PredictableGenerator.new(7)
+    for round in 0..<400 {
+        let a: Number = some(mut rng, 1 + round % 9)
+        let b: Number = some(mut rng, 1 + round % 5)
+        if b.is_zero() {
+            continue
+        }
+        let d: Division = a.divided(b)
+        testing::expect(d.rest.compare(b) < 0)
+        testing::expect(d.quotient.times(b).plus(d.rest) == a)
+        testing::expect(a.plus(b).minus(b) == a)
+        testing::expect(Number.from_bytes(a.to_bytes(40)) == a)
+    }
+}
+
+test "powers and inverses modulo an odd number" {
+    // 2^255 - 19
+    var bytes: List<u8> = List<u8>.filled(32, 255)
+    bytes[0] = 127
+    bytes[31] = 237
+    let p: Number = Number.from_bytes(bytes)
+    let a: Number = Number.of(1234567890123456789)
+    testing::expect(a.power(p.minus(Number.of(1)), p) == Number.of(1))
+    let inverse: Number = a.inverse(p) ?? Number.zero()
+    testing::expect(a.times(inverse).modulo(p) == Number.of(1))
+    testing::expect(Number.of(6).inverse(Number.of(9)) == null)
+    testing::expect(Number.of(3).inverse(Number.of(65537 * 2)) != null)
+}
+
+test "composites are not primes" {
+    var dice: Random = Random.new("a test")
+    testing::expect(Number.of(1_000_003).is_probably_prime(3, mut dice))
+    testing::expect(!Number.of(1_000_001).is_probably_prime(3, mut dice))
+    // A number of Carmichael's.
+    testing::expect(!Number.of(10585).is_probably_prime(3, mut dice))
+}

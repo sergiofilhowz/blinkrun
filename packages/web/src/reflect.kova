@@ -1,0 +1,193 @@
+import jsvm
+import std::math
+
+// Attributes seen as properties: what `[Reflect]` in the IDL asks for.
+
+pub fn (p: Page).reflect_text(node: u32, name: u32) String in p {
+    return p.dom.attribute(node, name) ?? ""
+}
+
+pub fn (p: Page).reflect_text_or_null(node: u32, name: u32) ?String in p {
+    return p.dom.attribute(node, name)
+}
+
+// One of the known words (`"|ltr|rtl|"`), whatever its letters' case; `missing` without the
+// attribute, `other` for an unknown word.
+pub fn (p: Page).reflect_known(
+    node: u32,
+    name: u32,
+    known: String,
+    missing: String,
+    other: String,
+) String {
+    let text: ?String = p.dom.attribute(node, name)
+    if text == null {
+        return missing.clone()
+    }
+    let word: String = lower_ascii(text)
+    if known.contains("|${word}|") {
+        return word
+    }
+    return other.clone()
+}
+
+// The same where no attribute is null: `crossOrigin`.
+pub fn (p: Page).reflect_known_or_null(node: u32, name: u32, known: String, other: String) ?String {
+    if !p.dom.has_attribute(node, name) {
+        return null
+    }
+    return p.reflect_known(node, name, known, "", other)
+}
+
+// An address, made absolute.
+pub fn (p: Page).reflect_url(node: u32, name: u32) String {
+    let text: ?String = p.dom.attribute(node, name)
+    if text == null {
+        return ""
+    }
+    return p.absolute_at(node, text) ?? text.clone()
+}
+
+pub fn (p: Page).reflect_bool(node: u32, name: u32) bool {
+    return p.dom.has_attribute(node, name)
+}
+
+pub fn (p: Page).reflect_number(node: u32, name: u32, default: f64, unsigned: bool) f64 {
+    let text: ?String = p.dom.attribute(node, name)
+    if text == null {
+        return default
+    }
+    let n: ?f64 = parse_html_integer(text)
+    if n == null || (unsigned && n < 0.0) || n > 2147483647.0 || n < -2147483648.0 {
+        return default
+    }
+    return n
+}
+
+// The same for a number that is cut to a range: `colSpan`.
+pub fn (p: Page).reflect_clamped(node: u32, name: u32, default: f64, least: f64, most: f64) f64 {
+    let text: ?String = p.dom.attribute(node, name)
+    if text == null {
+        return default
+    }
+    let n: ?f64 = parse_html_integer(text)
+    if n == null || n < 0.0 {
+        return default
+    }
+    return clamped(n, least, most)
+}
+
+// The rules for parsing integers of HTML: space, a sign, digits, and anything after them.
+pub fn parse_html_integer(text: String) ?f64 {
+    var i: usize = 0
+    let bytes: []u8 = text.bytes()
+    for i < bytes.len() && is_space(bytes[i]) {
+        i += 1
+    }
+    let negative: bool
+    if i < bytes.len() && (bytes[i] == '-' || bytes[i] == '+') {
+        negative = bytes[i] == '-'
+        i += 1
+    } else {
+        negative = false
+    }
+    let first: usize = i
+    var n: f64 = 0.0
+    for i < bytes.len() && bytes[i] >= '0' && bytes[i] <= '9' {
+        n = n * 10.0 + f64(bytes[i] - '0')
+        i += 1
+    }
+    if i == first {
+        return null
+    }
+    if negative && n != 0.0 {
+        return -n
+    }
+    return n
+}
+
+pub fn is_space(b: u8) bool {
+    return b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == 0x0C
+}
+
+pub fn (p: mut Page)->set_reflect_text(node: u32, name: u32, value: String) {
+    p.dom->set_attribute(node, name, value.clone())
+}
+
+pub fn (p: mut Page)->set_reflect_text_or_null(node: u32, name: u32, value: ?String) {
+    if value == null {
+        p.dom->remove_attribute(node, name)
+    } else {
+        p.dom->set_attribute(node, name, value.clone())
+    }
+}
+
+pub fn (p: mut Page)->set_reflect_bool(node: u32, name: u32, value: bool) {
+    if !value {
+        p.dom->remove_attribute(node, name)
+    } else if !p.dom.has_attribute(node, name) {
+        p.dom->set_attribute(node, name, "")
+    }
+}
+
+pub fn (p: mut Page)->set_reflect_number(
+    node: u32,
+    name: u32,
+    value: f64,
+    default: f64,
+    unsigned: bool,
+) {
+    // As `ToInt32` and `ToUint32` cut it.
+    var n: f64 = 0.0
+    if math::is_finite(value) {
+        n = math::trunc(value) % 4294967296.0
+        if unsigned && n < 0.0 {
+            n += 4294967296.0
+        }
+        if !unsigned && n >= 2147483648.0 {
+            n -= 4294967296.0
+        }
+        if !unsigned && n < -2147483648.0 {
+            n += 4294967296.0
+        }
+    }
+    if unsigned && n > 2147483647.0 {
+        n = default
+    }
+    p.dom->set_attribute(node, name, "${i64(n)}")
+}
+
+// A `double`. Other numbers make a positive attribute 1.
+fn (p: mut Page)->set_reflect_double(node: u32, name: u32, value: f64, positive: bool) {
+    if positive && value <= 0.0 {
+        p.dom->set_attribute(node, name, "1")
+    } else {
+        p.dom->set_attribute(node, name, jsvm::number_text(value))
+    }
+}
+
+// The setter of a `[Replaceable]` attribute: from then on it is a plain property.
+pub fn (p: Page).replace_property(vm: mut jsvm::Vm, args: jsvm::Args, name: String) {
+    var on: jsvm::Value = args.this
+    if !on.is_object() {
+        on = p.realm.global
+    }
+    vm->define(on, vm->key(name), vm.arg(args, 0), jsvm::PLAIN)
+}
+
+// The setter of a `[PutForwards]` attribute: `element.style = x` is `element.style.cssText = x`.
+pub fn (p: mut Page)->put_forwards(
+    vm: mut jsvm::Vm,
+    args: jsvm::Args,
+    name: String,
+    forward: String,
+) !jsvm::Thrown {
+    var on: jsvm::Value = args.this
+    if !on.is_object() {
+        on = p.realm.global
+    }
+    let object: jsvm::Value = try vm->get_named(mut p, on, name)
+    if object.is_object() {
+        try vm->set_named(mut p, object, forward, vm.arg(args, 0))
+    }
+}

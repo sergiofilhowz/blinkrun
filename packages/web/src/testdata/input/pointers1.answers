@@ -1,0 +1,2 @@
+{"job": "36ac5d91067c", "answer": {"steps": ["[\"pointer:fine any-pointer:fine hover:hover any-hover:hover\",0,false,\"NotSupportedError\",\"pointer:fine any-pointer:fine hover:hover any-hover:hover\",0,false,\"NotSupportedError\"]"], "log": [], "errors": []}}
+{"job": "8ac25de403e1", "answer": {"steps": ["[\"pointer:coarse any-pointer:coarse hover:none any-hover:none\",1,false,\"NotSupportedError\",\"pointer:coarse any-pointer:coarse hover:none any-hover:none\",1,true,\"made\"]"], "log": [], "errors": []}}

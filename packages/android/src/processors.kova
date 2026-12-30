@@ -1,0 +1,168 @@
+import std
+import std::math
+
+// A processor for each device, the least busy of those free when it starts: a device stays on the
+// one it is given.
+
+struct Processor {
+    number: usize,
+    // The processors of the same core, itself included.
+    twins: List<usize>,
+    devices: usize,
+    // What /proc/stat said last: all of its time, and what of it was idle.
+    all: u64,
+    idle: u64,
+    // The part of the time it was idle, from then to the time before.
+    free: f64,
+}
+
+pub struct Processors {
+    list: List<Processor>,
+    // When it was asked last, in the time of all processors.
+    asked: u64,
+}
+
+// "0-3,8" is 0, 1, 2, 3 and 8.
+fn numbers_in(text: String) List<usize> {
+    var out = List<usize>.new()
+    for run in text.trim().split(",") {
+        let ends: ?std::Cut = run.cut("-")
+        let first: ?usize = usize.parse(run)
+        if ends != null {
+            let from: ?usize = usize.parse(ends.before)
+            let to: ?usize = usize.parse(ends.after)
+            if from != null && to != null {
+                for n in from..=to {
+                    out->push(n)
+                }
+            }
+        } else if first != null {
+            out->push(first)
+        }
+    }
+    return out
+}
+
+fn small_file(file: String, io: std::Io) String {
+    let text: String!Failure = read_whole(file, io)
+    if text.error != null {
+        return ""
+    }
+    return text
+}
+
+pub fn Processors.new(io: std::Io) Processors {
+    var list = List<Processor>.new()
+    for line in small_file("/proc/self/status", io).lines() {
+        if !line.starts_with("Cpus_allowed_list:") {
+            continue
+        }
+        for n in numbers_in(line.trim_prefix("Cpus_allowed_list:")) {
+            let twins: List<usize> = numbers_in(
+                small_file("/sys/devices/system/cpu/cpu${n}/topology/thread_siblings_list", io),
+            )
+            list->push(
+                Processor{ number: n, twins: own twins, devices: 0, all: 0, idle: 0, free: 1 },
+            )
+        }
+    }
+    return Processors{ list: own list, asked: 0 }
+}
+
+// How many ticks each processor must have gone on for a new measure.
+const ENOUGH: u64 = 50
+
+fn (p: mut Processors)->measure(stat: String) {
+    var now: u64 = 0
+    for line in stat.lines() {
+        if line.starts_with("cpu ") {
+            for i, word in line.words() {
+                if i > 0 && i < 9 {
+                    now += u64.parse(word) ?? 0
+                }
+            }
+        }
+    }
+    // The time that Linux counts as waiting for a disk may go back.
+    if p.asked != 0 && now < p.asked + ENOUGH * u64(p.list.len()) {
+        return
+    }
+    p.asked = now
+    for line in stat.lines() {
+        if !line.starts_with("cpu") || line.starts_with("cpu ") {
+            continue
+        }
+        var which: ?usize = null
+        var all: u64 = 0
+        var idle: u64 = 0
+        for i, word in line.words() {
+            if i == 0 {
+                which = usize.parse(word[3..])
+            } else if i < 9 {
+                let ticks: u64 = u64.parse(word) ?? 0
+                all += ticks
+                if i == 4 || i == 5 {
+                    idle += ticks
+                }
+            }
+        }
+        for one in mut p.list {
+            if which == one.number {
+                if all > one.all {
+                    one.free = f64(idle - math::min(idle, one.idle)) / f64(all - one.all)
+                }
+                one.all = all
+                one.idle = idle
+            }
+        }
+    }
+}
+
+fn (p: Processors).devices_on(numbers: []usize) usize {
+    var out: usize = 0
+    for one in p.list {
+        if numbers.contains(one.number) {
+            out += one.devices
+        }
+    }
+    return out
+}
+
+// Null where the system doesn't say which there are.
+pub fn (p: mut Processors)->take(stat: String) ?usize {
+    p->measure(stat)
+    var best: ?usize = null
+    for i, one in p.list {
+        if best == null {
+            best = i
+            continue
+        }
+        let other: Processor = p.list[best]
+        let mine: usize = p.devices_on(one.twins)
+        let its: usize = p.devices_on(other.twins)
+        if one.devices != other.devices {
+            if one.devices < other.devices {
+                best = i
+            }
+        } else if mine != its {
+            if mine < its {
+                best = i
+            }
+        } else if one.free > other.free {
+            best = i
+        }
+    }
+    if best == null {
+        return null
+    }
+    p.list[best].devices += 1
+    return p.list[best].number
+}
+
+pub fn (p: mut Processors)->give_back(which: usize) {
+    for one in mut p.list {
+        if one.number == which && one.devices > 0 {
+            one.devices -= 1
+        }
+    }
+}

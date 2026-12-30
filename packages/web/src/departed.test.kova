@@ -1,0 +1,20 @@
+import std::testing
+
+// Frames that left the page while somebody still holds something of theirs.
+
+test "a frame that was taken out lives on as long as somebody holds something of it" {
+    var s = Street.open()
+    s->run(
+        0,
+        "var log = []; { const f = document.body.appendChild(document.createElement('iframe')); var count = f.contentWindow.eval('let n = 0; () => ++n'); f.remove() } count()",
+    )
+    s->settle()
+    s->settle()
+    testing::expect(s.tabs[0].page.departed.len() == 1)
+    testing::expect(s->run(0, "count()") == "2")
+    s->run(0, "count = null; 0")
+    s->lend(0)
+    s.tabs[0].page->collect(mut s.tabs[0].vm)
+    s->settle()
+    testing::expect(s.tabs[0].page.departed.len() == 0)
+}

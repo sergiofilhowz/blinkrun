@@ -1,0 +1,335 @@
+// The primitives of SVG filters that look at more than one px, or bring something of their own:
+// `feDisplacementMap`, `feConvolveMatrix`, the two lightings and `feImage`.
+
+import css
+import dom
+import dom::names
+import gfx
+import gfx::raster
+import layout
+import std::math
+import std::mem
+
+const IS_CAMEL_FE_DISTANT_LIGHT: u32 = names::CAMEL_FE_DISTANT_LIGHT
+const IS_CAMEL_FE_POINT_LIGHT: u32 = names::CAMEL_FE_POINT_LIGHT
+const IS_CAMEL_FE_SPOT_LIGHT: u32 = names::CAMEL_FE_SPOT_LIGHT
+
+// What a primitive gives that can't work: transparent black.
+fn nothing_made() gfx::Primitive {
+    return gfx::Primitive.Flood{ color: CLEAR }
+}
+
+// `FEDisplacementMap`: only the scale across counts, for both ways.
+fn (page: Page).displacement(node: dom::NodeId, one: raster::Point) gfx::Primitive {
+    let d: dom::Dom = page.dom
+    return gfx::Primitive.Displace{
+        scale: page.length(node, names::SCALE, 0.0, 0.0) * one.x,
+        x: channel_of(d.attribute(node, names::CAMEL_X_CHANNEL_SELECTOR)),
+        y: channel_of(d.attribute(node, names::CAMEL_Y_CHANNEL_SELECTOR)),
+    }
+}
+
+fn channel_of(name: ?String) gfx::Channel {
+    match name ?? "" {
+        "R" => return gfx::Channel.Red
+        "G" => return gfx::Channel.Green
+        "B" => return gfx::Channel.Blue
+        _ => return gfx::Channel.Alpha
+    }
+}
+
+// Whether what a primitive makes tells of colours that a page may not read. A displacement map of
+// that kind moves nothing.
+fn (page: Page).tells_secrets(node: dom::NodeId, t: css::StyleTables, s: css::Style) bool {
+    let property: u16
+    match page.dom.node(node).name {
+        IS_CAMEL_FE_FLOOD, IS_CAMEL_FE_DROP_SHADOW => property = css::P_FLOOD_COLOR
+        IS_CAMEL_FE_DIFFUSE_LIGHTING, IS_CAMEL_FE_SPECULAR_LIGHTING => {
+            property = css::P_LIGHTING_COLOR
+        }
+        IS_CAMEL_FE_IMAGE => return !page.state.by_node.contains(node)
+        _ => return false
+    }
+    return t.value_in(s, property).is_keyword(css::KW_CURRENTCOLOR)
+}
+
+// `SVGFEConvolveMatrixElement::Build` and `FEConvolveMatrix::ParametersValid`.
+fn (page: Page).convolution(node: dom::NodeId) gfx::Primitive {
+    let d: dom::Dom = page.dom
+    var columns: i32 = 3
+    var rows: i32 = 3
+    if d.has_attribute(node, names::ORDER) {
+        let order: raster::Point = pair_of(d.attribute(node, names::ORDER))
+        columns = i32(math::clamp(order.x, 0.0, MOST_NUMBERS))
+        rows = i32(math::clamp(order.y, 0.0, MOST_NUMBERS))
+    }
+    let kernel: List<f32> = numbers_of(d.attribute(node, names::CAMEL_KERNEL_MATRIX) ?? "")
+    let across: i32 = page.whole_number(node, names::CAMEL_TARGET_X, columns / 2)
+    let down: i32 = page.whole_number(node, names::CAMEL_TARGET_Y, rows / 2)
+    let is_inside: bool = across >= 0 && across < columns && down >= 0 && down < rows
+    if !is_inside || kernel.len() != usize(columns * rows) {
+        return nothing_made()
+    }
+    var divisor: f32 = page.length(node, names::DIVISOR, 0.0, 0.0)
+    if divisor == 0.0 {
+        for v in kernel {
+            divisor += v
+        }
+        if divisor == 0.0 {
+            divisor = 1.0
+        }
+    }
+    let edges: gfx::KernelEdge
+    match d.attribute(node, names::CAMEL_EDGE_MODE) ?? "" {
+        "wrap" => edges = gfx::KernelEdge.Wrap
+        "none" => edges = gfx::KernelEdge.None
+        _ => edges = gfx::KernelEdge.Duplicate
+    }
+    return gfx::Primitive.Convolve{
+        columns: u32(columns),
+        rows: u32(rows),
+        kernel: own kernel,
+        divisor: divisor,
+        bias: page.length(node, names::BIAS, 0.0, 0.0),
+        target_x: u32(across),
+        target_y: u32(down),
+        edges: edges,
+        keeps_alpha: (d.attribute(node, names::CAMEL_PRESERVE_ALPHA) ?? "") == "true",
+    }
+}
+
+// More than Skia takes in a kernel.
+const MOST_NUMBERS: f32 = 1000.0
+
+fn (page: Page).whole_number(node: dom::NodeId, name: dom::Atom, otherwise: i32) i32 {
+    return i32(math::clamp(page.length(node, name, 0.0, f32(otherwise)), -1.0e6, 1.0e6))
+}
+
+// `FELighting`: a specular light of constant 0 is a diffuse one, which leaves black.
+fn (page: Page).lighting(
+    node: dom::NodeId,
+    s: css::Style,
+    g: Graph,
+    is_specular: bool,
+) gfx::Primitive {
+    let from: ?gfx::LightSource = page.light_in(node, g)
+    if from == null {
+        return nothing_made()
+    }
+    let name: dom::Atom
+    if is_specular {
+        name = names::CAMEL_SPECULAR_CONSTANT
+    } else {
+        name = names::CAMEL_DIFFUSE_CONSTANT
+    }
+    let constant: f32 = math::max(page.length(node, name, 0.0, 1.0), 0.0)
+    var exponent: ?f32 = null
+    if is_specular && constant > 0.0 {
+        exponent = page.shine_of(node)
+    }
+    return gfx::Primitive.Light{
+        from: from,
+        color: color_of(s.lighting_color),
+        surface_scale: page.length(node, names::CAMEL_SURFACE_SCALE, 0.0, 1.0),
+        constant: constant,
+        exponent: exponent,
+    }
+}
+
+fn (page: Page).shine_of(node: dom::NodeId) f32 {
+    return math::clamp(page.length(node, names::CAMEL_SPECULAR_EXPONENT, 0.0, 1.0), 1.0, 128.0)
+}
+
+// The first light among the children counts.
+fn (page: Page).light_in(node: dom::NodeId, g: Graph) ?gfx::LightSource {
+    var child: dom::NodeId = page.dom.first_element(node)
+    for child != 0 {
+        match page.dom.node(child).name {
+            IS_CAMEL_FE_DISTANT_LIGHT => {
+                return gfx::LightSource.Distant{
+                    azimuth: page.length(child, names::AZIMUTH, 0.0, 0.0),
+                    elevation: page.length(child, names::ELEVATION, 0.0, 0.0),
+                }
+            }
+            IS_CAMEL_FE_POINT_LIGHT => {
+                return gfx::LightSource.Point{
+                    at: page.spot(node, child, g, [names::TAG_X, names::TAG_Y, names::TAG_Z]),
+                }
+            }
+            IS_CAMEL_FE_SPOT_LIGHT => {
+                let angle: f32 = page.length(child, names::CAMEL_LIMITING_CONE_ANGLE, 0.0, 0.0)
+                var cone: ?f32 = null
+                if angle != 0.0 && math::abs(angle) <= 90.0 {
+                    cone = math::abs(angle)
+                }
+                let towards: [3]u32 = [
+                    names::CAMEL_POINTS_AT_X,
+                    names::CAMEL_POINTS_AT_Y,
+                    names::CAMEL_POINTS_AT_Z,
+                ]
+                return gfx::LightSource.Spot{
+                    at: page.spot(node, child, g, [names::TAG_X, names::TAG_Y, names::TAG_Z]),
+                    to: page.spot(node, child, g, towards),
+                    exponent: page.shine_of(child),
+                    cone: cone,
+                }
+            }
+            _ => {}
+        }
+        child = page.dom.next_element(child)
+    }
+    return null
+}
+
+// `Filter::Resolve3dPoint`: a place in the units of the primitive.
+fn (page: Page).spot(node: dom::NodeId, light: dom::NodeId, g: Graph, axes: [3]u32) [3]f32 {
+    var at: [3]f32 = [0.0, 0.0, 0.0]
+    for i, axis in axes {
+        at[i] = page.length(light, axis, 0.0, 0.0)
+    }
+    if page.shares_box(node) {
+        let w: f32 = g.box.right - g.box.left
+        let h: f32 = g.box.bottom - g.box.top
+        at[0] = at[0] * w + g.box.left
+        at[1] = at[1] * h + g.box.top
+        at[2] *= math::sqrt((w * w + h * h) / 2.0)
+    }
+    return at
+}
+
+// What a `feImage` shows: a picture that fills its part of the filter as `preserveAspectRatio`
+// says, or an element of the document. Null for the file of a drawing, which isn't followed.
+fn (r: mut Recorder)->image_made(
+    page: Page,
+    source: layout::StyleSource,
+    node: dom::NodeId,
+    part: raster::Rect,
+    seen: FilterScene,
+) ?gfx::Primitive {
+    let w: f32 = part.right - part.left
+    let h: f32 = part.bottom - part.top
+    if w <= 0.0 || h <= 0.0 {
+        return nothing_made()
+    }
+    let found: ?u32 = page.state.by_node.get(node)
+    if found == null {
+        if page.state.drawing_by_node.contains(node) {
+            return null
+        }
+        let target: dom::NodeId = page.link(node)
+        if target == 0 || page.dom.node(target).namespace != dom::Namespace.Svg {
+            return nothing_made()
+        }
+        return r->element_made(page, source, target, part, seen)
+    }
+    let picture: gfx::Surface = page.state.pictures[usize(found)]
+    let full = raster::Rect{
+        left: 0.0,
+        top: 0.0,
+        right: f32(picture.width),
+        bottom: f32(picture.height),
+    }
+    if full.is_empty() {
+        return nothing_made()
+    }
+    let shown: PictureRects = page.picture_rects(node, full, part.left, part.top, w, h)
+    return gfx::Primitive.Image{ picture: picture.clone(), from: shown.from, to: shown.to }
+}
+
+// `FEImage::CreateImageFilterForLayoutObject`: the element, painted from the corner of the
+// primitive's part, as large as it is seen and on the px of the page.
+fn (r: mut Recorder)->element_made(
+    page: Page,
+    source: layout::StyleSource,
+    target: dom::NodeId,
+    part: raster::Rect,
+    seen: FilterScene,
+) gfx::Primitive {
+    let scale: f32 = math::max(
+        distance(seen.matrix.a, seen.matrix.b),
+        distance(seen.matrix.c, seen.matrix.d),
+    )
+    if scale <= 0.0 || seen.depth >= DEEPEST {
+        return nothing_made()
+    }
+    // What follows the viewport is made as much smaller as the part is.
+    let w: f32 = part.right - part.left
+    let h: f32 = part.bottom - part.top
+    var inner: raster::Matrix = STILL
+    if page.follows_viewport(target) && seen.w > 0.0 && seen.h > 0.0 {
+        inner = raster::Matrix{ a: w / seen.w, b: 0.0, c: 0.0, d: h / seen.h, e: 0.0, f: 0.0 }
+    }
+    // The picture begins on a whole px of the page.
+    let corner: raster::Point = seen.matrix.apply(point(part.left, part.top))
+    let left: f32 = (math::floor(corner.x) - corner.x) / scale
+    let top: f32 = (math::floor(corner.y) - corner.y) / scale
+    let wide: f32 = math::clamp(math::ceil((w - left) * scale), 1.0, MOST_PX)
+    let high: f32 = math::clamp(math::ceil((h - top) * scale), 1.0, MOST_PX)
+    let area = raster::Rect{
+        left: left,
+        top: top,
+        right: left + wide / scale,
+        bottom: top + high / scale,
+    }
+    var held: layout::Fonts = layout::Fonts.fixed(0.5, 0.8, 0.2)
+    mem::swap(mut held, mut r.fonts)
+    var apart: Recorder = Recorder.new(own held)
+    apart.places = r.places.clone()
+    apart.lettered = r.lettered.clone()
+    apart.list.width = area.right
+    apart.list.height = area.bottom
+    var at: Scene = plain_scene(0, 0, 0, seen.w, seen.h)
+    at.depth = seen.depth + 1
+    at = apart->turned(at, inner)
+    apart->element(page, source, target, at)
+    apart->close_chunk()
+    apart.list->fold()
+    mem::swap(mut apart.fonts, mut r.fonts)
+    let picture: gfx::Surface = apart.list.draw_with(area, scale, CLEAR, page.state, mut r.fonts)
+    let from = raster::Rect{ left: 0.0, top: 0.0, right: wide, bottom: high }
+    return gfx::Primitive.Image{
+        picture: own picture,
+        from: from,
+        to: moved(raster::RoundRect.plain(area), part.left, part.top).rect,
+    }
+}
+
+const MOST_PX: f32 = 4096.0
+
+// `LayoutObject::HasViewportDependence`: an element with lengths in percent, with text, or with
+// something of the kind in it.
+fn (page: Page).follows_viewport(node: dom::NodeId) bool {
+    let it: dom::Node = page.dom.node(node)
+    if it.namespace == dom::Namespace.Svg && it.name == names::TEXT {
+        return true
+    }
+    for name in LENGTHS {
+        if (page.dom.attribute(node, name) ?? "").contains("%") {
+            return true
+        }
+    }
+    var child: dom::NodeId = page.dom.first_element(node)
+    for child != 0 {
+        if page.follows_viewport(child) {
+            return true
+        }
+        child = page.dom.next_element(child)
+    }
+    return false
+}
+
+const LENGTHS: [13]u32 = [
+    names::TAG_X,
+    names::TAG_Y,
+    names::WIDTH,
+    names::HEIGHT,
+    names::CX,
+    names::CY,
+    names::TAG_R,
+    names::RX,
+    names::RY,
+    names::TAG_X1,
+    names::TAG_Y1,
+    names::TAG_X2,
+    names::TAG_Y2,
+]

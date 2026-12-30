@@ -1,0 +1,155 @@
+// ISO-2022-JP: escape sequences say what the bytes after them stand for. What becomes of broken
+// ones is Chromium's way, which differs from the standard's: the bytes of a failed sequence are
+// read again, but their own errors don't show when it had two bytes.
+
+const MODE_ASCII: u8 = 0
+
+const MODE_ROMAN: u8 = 1
+
+const MODE_KATAKANA: u8 = 2
+
+const MODE_KANJI: u8 = 3
+
+struct JisState {
+    mode: u8 = MODE_ASCII,
+    // The bytes of an escape sequence so far, 0 to 2, and the second of them.
+    escape: u8 = 0,
+    second: u8 = 0,
+    // The first byte of a kanji, 0 for none.
+    lead: u8 = 0,
+    // Whether an escape sequence came last.
+    escaped: bool = false,
+    failed: bool = false,
+}
+
+fn (d: mut Decoder)->decode_jis(bytes: []u8, stream: bool) String!CharsetError {
+    var out = ""
+    for b in bytes {
+        d.jis->take(mut out, b, false)
+    }
+    if !stream {
+        d.jis->finish(mut out)
+    }
+    let failed: bool = d.jis.failed
+    d.jis.failed = false
+    if !stream {
+        d->reset()
+    }
+    if failed && d.fatal {
+        d->reset()
+        return CharsetError.Invalid
+    }
+    return out
+}
+
+fn (j: mut JisState)->wrong(out: mut String, quiet: bool) {
+    j.failed = true
+    if !quiet {
+        push_point(mut out, 0xFFFD)
+    }
+}
+
+fn (j: mut JisState)->finish(out: mut String) {
+    if j.escape == 2 {
+        j->wrong(mut out, false)
+        j.escape = 0
+        j->take(mut out, j.second, true)
+    }
+    if j.escape == 1 || j.lead != 0 {
+        j->wrong(mut out, false)
+    }
+}
+
+fn (j: mut JisState)->take(out: mut String, b: u8, quiet: bool) {
+    match j.escape {
+        1 => {
+            if b == '$' || b == '(' {
+                j.second = b
+                j.escape = 2
+                return
+            }
+            j.escape = 0
+            j.escaped = false
+            j->wrong(mut out, quiet)
+            j->take(mut out, b, quiet)
+            return
+        }
+        2 => {
+            j.escape = 0
+            let mode: ?u8 = escaped_mode(j.second, b)
+            if mode != null {
+                j.mode = mode
+                if j.escaped {
+                    j->wrong(mut out, quiet)
+                }
+                j.escaped = true
+                return
+            }
+            j.escaped = false
+            j->wrong(mut out, quiet)
+            j->take(mut out, j.second, true)
+            j->take(mut out, b, true)
+            return
+        }
+        _ => {}
+    }
+    if b == 0x1B {
+        j.escape = 1
+        if j.lead != 0 {
+            j.lead = 0
+            j->wrong(mut out, quiet)
+        }
+        return
+    }
+    j.escaped = false
+    match j.mode {
+        MODE_KANJI => j->take_kanji(mut out, b, quiet)
+        MODE_KATAKANA => {
+            if b >= 0x21 && b <= 0x5F {
+                push_point(mut out, 0xFF61 - 0x21 + u32(b))
+            } else {
+                j->wrong(mut out, quiet)
+            }
+        }
+        _ => {
+            if b >= 0x80 || b == 0x0E || b == 0x0F {
+                j->wrong(mut out, quiet)
+            } else if j.mode == MODE_ROMAN && b == 0x5C {
+                push_point(mut out, 0xA5)
+            } else if j.mode == MODE_ROMAN && b == 0x7E {
+                push_point(mut out, 0x203E)
+            } else {
+                out->push(b)
+            }
+        }
+    }
+}
+
+fn (j: mut JisState)->take_kanji(out: mut String, b: u8, quiet: bool) {
+    let lead: u8 = j.lead
+    j.lead = 0
+    if b < 0x21 || b > 0x7E {
+        j->wrong(mut out, quiet)
+        return
+    }
+    if lead == 0 {
+        j.lead = b
+        return
+    }
+    let step: Step = pair(JIS_0208, usize(lead - 0x21) * 94 + usize(b - 0x21), 0xFF)
+    if step.point == WRONG {
+        j->wrong(mut out, quiet)
+    } else {
+        push_point(mut out, step.point)
+    }
+}
+
+fn escaped_mode(second: u8, third: u8) ?u8 {
+    match (u32(second) << 8) | u32(third) {
+        0x2842 => return MODE_ASCII
+        0x284A => return MODE_ROMAN
+        0x2849 => return MODE_KATAKANA
+        0x2440, 0x2442 => return MODE_KANJI
+        _ => return null
+    }
+}

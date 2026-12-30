@@ -1,0 +1,237 @@
+import dom
+import dom::html
+import dom::names
+import play::aria
+import play::syntax
+import std
+import web
+
+// What Playwright asks an element: its state, and whether it can take text. Pure reading.
+
+pub enum State implements std::Equality {
+    Visible,
+    Hidden,
+    Enabled,
+    Disabled,
+    Editable,
+    Checked,
+    Unchecked,
+    Indeterminate,
+    Stable,
+}
+
+pub fn State.parse(text: String) ?State {
+    match text {
+        "visible" => return State.Visible
+        "hidden" => return State.Hidden
+        "enabled" => return State.Enabled
+        "disabled" => return State.Disabled
+        "editable" => return State.Editable
+        "checked" => return State.Checked
+        "unchecked" => return State.Unchecked
+        "indeterminate" => return State.Indeterminate
+        "stable" => return State.Stable
+        _ => return null
+    }
+}
+
+pub fn (s: State).text() String {
+    match s {
+        State.Visible => return "visible"
+        State.Hidden => return "hidden"
+        State.Enabled => return "enabled"
+        State.Disabled => return "disabled"
+        State.Editable => return "editable"
+        State.Checked => return "checked"
+        State.Unchecked => return "unchecked"
+        State.Indeterminate => return "indeterminate"
+        State.Stable => return "stable"
+    }
+}
+
+// What stands in the way of an action, for good or for now.
+pub enum Trouble {
+    // Gone from the document: the selector is looked up again.
+    Detached,
+    // Not now: the words of the call log.
+    Not {
+        reason: String,
+    },
+    // An error of the action itself.
+    Broken {
+        message: String,
+    },
+}
+
+struct StateAnswer {
+    matches: bool,
+    received: String,
+    is_radio: bool = false,
+}
+
+struct ElementError implements std::Error, std::Format {
+    message: String,
+}
+
+fn (e: ElementError).format(out: mut String) {
+    out->append(e.message)
+}
+
+fn broken(message: String) ElementError {
+    return ElementError{ message: message.clone() }
+}
+
+const NOT_CONNECTED: String = "error:notconnected"
+
+// Playwright's `elementState`.
+fn state_of(look: web::Look, node: u32, state: State) StateAnswer!ElementError {
+    let d: dom::Dom = look.tree()
+    let aim: Aim
+    if state == State.Visible || state == State.Hidden {
+        aim = Aim.Itself
+    } else {
+        aim = Aim.FollowLabel
+    }
+    let element: u32 = retarget(look, node, aim)
+    if element == 0 || !d.node(element).connected {
+        if state == State.Hidden {
+            return StateAnswer{ matches: true, received: "hidden", .. }
+        }
+        return StateAnswer{ matches: false, received: NOT_CONNECTED, .. }
+    }
+    match state {
+        State.Visible, State.Hidden => {
+            let shown: bool = aria::is_visible(look, element)
+            let received: String
+            if shown {
+                received = "visible"
+            } else {
+                received = "hidden"
+            }
+            return StateAnswer{
+                matches: shown == (state == State.Visible),
+                received: own received,
+                ..
+            }
+        }
+        State.Enabled, State.Disabled => {
+            let off: bool = aria::is_disabled(d, element)
+            let received: String
+            if off {
+                received = "disabled"
+            } else {
+                received = "enabled"
+            }
+            return StateAnswer{
+                matches: off == (state == State.Disabled),
+                received: own received,
+                ..
+            }
+        }
+        State.Editable => {
+            let off: bool = aria::is_disabled(d, element)
+            let fixed: ?bool = aria::is_readonly(look, element)
+            if fixed == null {
+                return broken(
+                    "Element is not an <input>, <textarea>, <select> or [contenteditable] and does not have a role allowing [aria-readonly]",
+                )
+            }
+            let received: String
+            if off {
+                received = "disabled"
+            } else if fixed {
+                received = "readOnly"
+            } else {
+                received = "editable"
+            }
+            return StateAnswer{ matches: !off && !fixed, received: own received, .. }
+        }
+        State.Checked, State.Unchecked => {
+            let on: ?aria::Tri = aria::checked_state(look, element, false)
+            if on == null {
+                return broken("Not a checkbox or radio button")
+            }
+            let received: String
+            if on == aria::Tri.On {
+                received = "checked"
+            } else {
+                received = "unchecked"
+            }
+            return StateAnswer{
+                matches: (on == aria::Tri.On) == (state == State.Checked),
+                received: own received,
+                is_radio: d.node(element).name == aria::TAG_INPUT
+                && aria::input_type(d, element) == aria::InputType.Radio,
+            }
+        }
+        State.Indeterminate => {
+            let on: ?aria::Tri = aria::checked_state(look, element, true)
+            if on == null {
+                return broken("Not a checkbox or radio button")
+            }
+            let received: String
+            if on == aria::Tri.On {
+                received = "checked"
+            } else if on == aria::Tri.Mixed {
+                received = "mixed"
+            } else {
+                received = "unchecked"
+            }
+            return StateAnswer{ matches: on == aria::Tri.Mixed, received: own received, .. }
+        }
+        State.Stable => return StateAnswer{ matches: true, received: "stable", .. }
+    }
+}
+
+// The first of the states that the element isn't in; null when it is in all.
+fn missing_state(look: web::Look, node: u32, states: []State) ?Trouble {
+    for state in states {
+        let answer: StateAnswer!ElementError = state_of(look, node, state)
+        if answer.error != null {
+            return Trouble.Broken{ message: answer.error.message.clone() }
+        }
+        if answer.received == NOT_CONNECTED {
+            return Trouble.Detached
+        }
+        if !answer.matches {
+            return Trouble.Not{ reason: "element is not ${state.text()}" }
+        }
+    }
+    return null
+}
+
+// ---- texts --------------------------------------------------------------------------------
+
+pub fn inner_html(d: dom::Dom, node: u32) String {
+    return html::serialize(d, node, true, true, false)
+}
+
+// `input.type`, in small letters, "text" for what isn't known.
+fn type_of(d: dom::Dom, node: u32) String {
+    let written: String = syntax::lower_case(d.attribute(node, names::TYPE) ?? "")
+    match written {
+        "hidden",
+        "text",
+        "search",
+        "tel",
+        "url",
+        "email",
+        "password",
+        "date",
+        "month",
+        "week",
+        "time",
+        "datetime-local",
+        "number",
+        "range",
+        "color",
+        "checkbox",
+        "radio",
+        "file",
+        "submit",
+        "image",
+        "reset",
+        "button" => return written
+        _ => return "text"
+    }
+}

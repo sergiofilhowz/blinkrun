@@ -1,0 +1,1517 @@
+// What changed since the last layout, and which boxes have to be made again for it. The tree's
+// records, new styles and new contents mark nodes; `renew` turns the marks into changed boxes, and
+// into what `Work` has to lay out again.
+
+import css
+import dom
+import dom::names
+import std
+import std::mem
+
+// The element, or one of its pseudo-elements, has another style.
+const MARK_STYLE: u8 = 1
+const MARK_PSEUDO: u8 = 2
+// The list of the boxes inside has to be made again.
+const MARK_CHILDREN: u8 = 4
+// The box has to be made again; `MARK_DEEP`: and all that is in it.
+const MARK_SELF: u8 = 8
+const MARK_DEEP: u8 = 16
+// A text node has another text.
+const MARK_TEXT: u8 = 32
+
+struct Marks {
+    // By node, and the nodes that have some.
+    of: List<u8>,
+    nodes: List<dom::NodeId>,
+    // Nothing is worth keeping.
+    everything: bool,
+    // Counters may count otherwise.
+    recounts: bool,
+    // The place in the tree's records up to which they were read, and the tree's version then.
+    seen: u64,
+    version: u64,
+}
+
+fn Marks.new() Marks {
+    return Marks{
+        of: List<u8>.new(),
+        nodes: List<dom::NodeId>.new(),
+        everything: true,
+        recounts: false,
+        seen: 0,
+        version: 0,
+    }
+}
+
+fn (m: mut Marks)->mark(node: dom::NodeId, bits: u8) {
+    if node == 0 {
+        return
+    }
+    for m.of.len() <= usize(node) {
+        m.of->push(0)
+    }
+    if m.of[usize(node)] == 0 {
+        m.nodes->push(node)
+    }
+    m.of[usize(node)] |= bits
+}
+
+fn (m: Marks).has(node: dom::NodeId, bits: u8) bool {
+    return usize(node) < m.of.len() && (m.of[usize(node)] & bits) != 0
+}
+
+fn (m: mut Marks)->wipe() {
+    for node in m.nodes {
+        m.of[usize(node)] = 0
+    }
+    m.nodes->clear()
+    m.everything = false
+    m.recounts = false
+}
+
+// Reads the tree's records since the last call. `update` calls it; whoever drains `Dom.mutations`
+// calls it before that, or else the next update makes all boxes again.
+pub fn (l: mut Layout)->notice(d: dom::Dom) {
+    let end: u64 = d.drained + u64(d.mutations.len())
+    if l.marks.seen < d.drained {
+        l.marks.everything = true
+    }
+    if l.marks.everything {
+        l.marks.seen = end
+        l.marks.version = d.version
+        return
+    }
+    for i in usize(l.marks.seen - d.drained)..<d.mutations.len() {
+        let r: dom::Mutation = d.mutations[i]
+        match r {
+            dom::Mutation.Inserted => l.marks->mark(boxed_parent(d, r.parent), MARK_CHILDREN)
+            dom::Mutation.Removed => l.marks->mark(boxed_parent(d, r.parent), MARK_CHILDREN)
+            dom::Mutation.Attribute => l.marks->mark_attribute(d, r.node, r.name)
+            dom::Mutation.Text => {
+                if d.is_text(r.node) {
+                    l.marks->mark(r.node, MARK_TEXT)
+                }
+            }
+        }
+    }
+    if d.version != l.marks.version {
+        // The records don't tell which slots took other nodes.
+        for host in d.reslotted.entries() {
+            if host.value > l.marks.version {
+                l.marks->mark(host.key, MARK_SELF | MARK_DEEP)
+            }
+        }
+    }
+    if l.marks.seen != end && l.tree.listed.len() > 0 {
+        l->ask_lists(d)
+    }
+    l.marks.seen = end
+    l.marks.version = d.version
+}
+
+// The host of a shadow root: the node whose box holds what is in the root.
+fn boxed_parent(d: dom::Dom, parent: dom::NodeId) dom::NodeId {
+    if d.node(parent).kind == dom::NodeKind.ShadowRoot {
+        return d.node(parent).host
+    }
+    return parent
+}
+
+// The attributes that boxes are made from. All others reach them through styles.
+fn (m: mut Marks)->mark_attribute(d: dom::Dom, node: dom::NodeId, name: dom::Atom) {
+    let it: dom::Node = d.node(node)
+    if it.namespace == dom::Namespace.Svg {
+        if is_inside_drawing(d, node) {
+            m->mark(node, MARK_STYLE)
+            return
+        }
+        if name != names::CLASS && name != names::STYLE && name != names::ID {
+            m->mark(node, MARK_SELF)
+        }
+        return
+    }
+    if it.namespace != dom::Namespace.Html {
+        return
+    }
+    if name == names::CONTENTEDITABLE {
+        m->mark(node, MARK_SELF | MARK_DEEP)
+        return
+    }
+    let tag: dom::Atom = it.name
+    let counts: bool
+    if tag == names::INPUT {
+        counts = (
+            name == names::TYPE
+            || name == names::SIZE
+            || name == names::VALUE
+            || name == names::PLACEHOLDER
+            || name == names::MULTIPLE
+            || name == names::SRC
+            || name == names::SRCSET
+            || name == names::ALT
+            || name == names::MIN
+            || name == names::MAX
+            || name == names::STEP
+            || name == names::LIST
+        )
+    } else if tag == names::TEXTAREA {
+        counts = name == names::ROWS || name == names::COLS || name == names::PLACEHOLDER
+    } else if tag == names::SELECT {
+        counts = name == names::SIZE || name == names::MULTIPLE
+    } else if tag == names::OPTION || tag == names::OPTGROUP {
+        counts = name == names::LABEL || name == names::SELECTED || name == names::DISABLED
+    } else if tag == names::IMG {
+        counts = (
+            name == names::SRC
+            || name == names::SRCSET
+            || name == names::ALT
+            || name == names::TITLE
+        )
+    } else if tag == names::EMBED {
+        counts = name == names::SRC || name == names::TYPE
+    } else if tag == names::PROGRESS || tag == names::METER {
+        if (
+            name == names::VALUE
+            || name == names::MAX
+            || name == names::MIN
+            || name == names::LOW
+            || name == names::HIGH
+            || name == names::OPTIMUM
+        ) {
+            // It is drawn, unless its parts have boxes.
+            m->mark(node, MARK_PSEUDO)
+        }
+        return
+    } else if tag == names::CANVAS {
+        counts = name == names::WIDTH || name == names::HEIGHT
+    } else if tag == names::DETAILS {
+        counts = name == names::OPEN
+    } else if tag == names::TD || tag == names::TH {
+        counts = name == names::COLSPAN || name == names::ROWSPAN || name == names::NOWRAP
+    } else if tag == names::COL || tag == names::COLGROUP {
+        counts = name == names::SPAN
+    } else if tag == names::OL {
+        if name == names::START || name == names::REVERSED {
+            m->mark(node, MARK_CHILDREN)
+        }
+        return
+    } else if tag == names::LI {
+        counts = name == names::VALUE
+    } else {
+        return
+    }
+    if !counts {
+        return
+    }
+    if tag == names::OPTION || tag == names::OPTGROUP {
+        // The menu shows it.
+        m->mark(it.parent, MARK_CHILDREN)
+    }
+    m->mark(node, MARK_SELF)
+}
+
+// Tells of new styles, from `css::StyleEngine.changes`.
+pub fn (l: mut Layout)->styles_changed(changes: []css::StyleChange) {
+    for change in changes {
+        if change.kind == css::ChangeKind.Tree {
+            // Elements without boxes of their own count too: those of a drawing.
+            l.marks.recounts = true
+        }
+        match change.pseudo {
+            css::PseudoElement.None => {
+                l.marks->mark(change.node, MARK_STYLE)
+                if change.after == 0 {
+                    // All below it and its pseudo-elements went with it, which isn't told apart. It
+                    // may be back already, elsewhere.
+                    l.marks->mark(change.node, MARK_SELF | MARK_DEEP)
+                }
+            }
+            css::PseudoElement.Before,
+            css::PseudoElement.After,
+            css::PseudoElement.Marker,
+            css::PseudoElement.Placeholder,
+            css::PseudoElement.FileSelectorButton,
+            css::PseudoElement.FirstLetter,
+            css::PseudoElement.Backdrop => l.marks->mark(change.node, MARK_PSEUDO)
+            _ => {
+                if is_part_of_control(change.pseudo) {
+                    l.marks->mark(change.node, MARK_PSEUDO)
+                }
+            }
+        }
+    }
+}
+
+// Tells that `Contents` says something else of an element: a loaded image, what was typed.
+pub fn (l: mut Layout)->contents_changed(node: dom::NodeId) {
+    l.marks->mark(node, MARK_SELF)
+}
+
+// Tells that `Contents` has another picture at an address, none any more, or one that is on its
+// way.
+pub fn (l: mut Layout)->picture_changed(source: StyleSource, address: String) {
+    for e in l.tree.shown_images.entries() {
+        if shows_address(source.tables(), e.value, address) {
+            let node: dom::NodeId = l.tree.boxes[usize(e.key)].node
+            if l.tree.kind(l.tree.parent(l.tree.box_of(node))) == BoxKind.Replaced {
+                // A `foreignObject`, whose own box is the drawing's.
+                l.marks->mark(node, MARK_PSEUDO)
+            } else {
+                l.marks->mark(node, MARK_SELF)
+            }
+        }
+    }
+}
+
+// The next update makes all boxes again.
+pub fn (l: mut Layout)->all_changed() {
+    l.marks.everything = true
+}
+
+// Fonts came or went: texts are measured again, and lengths in `ex` and the like. Tell
+// `Fonts.changed()` as well.
+pub fn (l: mut Layout)->fonts_changed() {
+    let view: Size = l.tree.view
+    l.tree = Tree.new()
+    l.tree.view = view
+    l.tree.fixed_view = l.fixed_view
+    l.marks.everything = true
+}
+
+// What `renew` leaves for `Work`, and for its own later steps.
+struct Renewal {
+    // Boxes whose list of children has to be made again.
+    lists: List<BoxId>,
+    // The view's own: the root element and the top layer.
+    view: bool,
+    // Blocks whose lines' contents are gathered again, and those where only styles of items are
+    // others.
+    gather: List<BoxId>,
+    refresh: List<BoxId>,
+    // To be laid out again.
+    soiled: List<BoxId>,
+    // Moved or turned, which their containers' overflow follows.
+    moved: List<BoxId>,
+    // Only the overflow around the boxes that moved is new: all boxes stand where they stood.
+    turned: List<BoxId>,
+    // Some box has another `position`.
+    relist: bool,
+    everything: bool,
+}
+
+fn Renewal.new() Renewal {
+    return Renewal{
+        lists: List<BoxId>.new(),
+        view: false,
+        gather: List<BoxId>.new(),
+        refresh: List<BoxId>.new(),
+        soiled: List<BoxId>.new(),
+        moved: List<BoxId>.new(),
+        turned: List<BoxId>.new(),
+        relist: false,
+        everything: false,
+    }
+}
+
+// Whether anything has to be laid out or placed again, or only to be painted.
+fn (r: Renewal).moves() bool {
+    return r.soiled.len() > 0 || r.moved.len() > 0 || r.relist || r.view
+}
+
+// Whether `turned` is all there is: no box stands elsewhere, only the overflow is new.
+fn (r: Renewal).only_turns() bool {
+    return !r.moves() && r.turned.len() > 0
+}
+
+fn (t: Tree).shows_top(contents: Contents) bool {
+    return t.top_layer == contents.top_layer
+}
+
+// Applies the marks. When `everything` comes back set, nothing here holds and all boxes have to be
+// made again.
+fn (t: mut Tree)->renew(
+    d: dom::Dom,
+    document: dom::NodeId,
+    source: StyleSource,
+    contents: Contents,
+    fonts: mut Fonts,
+    m: mut Marks,
+) Renewal {
+    var r: Renewal = Renewal.new()
+    t->renew_top(contents, mut m, mut r)
+    var i: usize = 0
+    // Marks set on the way are seen as well.
+    for i < m.nodes.len() && !r.everything {
+        let node: dom::NodeId = m.nodes[i]
+        i += 1
+        if d.node(node).connected && d.node(node).document == document {
+            t->renew_node(d, source, contents, mut fonts, node, mut m, mut r)
+        }
+    }
+    if r.everything {
+        return r
+    }
+    if t.top_layer.len() > 0 && r.lists.len() > 0 {
+        // Elements of the top layer show or not with the ones they are in.
+        r.view = true
+    }
+    var b = Builder{ has_generated: false, editable: false, locked: false }
+    if r.view {
+        for top in contents.top_layer {
+            // All that is in a node is made again, also what shows elsewhere.
+            var n: dom::NodeId = d.flat_parent(top)
+            for n != 0 && !m.has(n, MARK_DEEP) {
+                n = d.flat_parent(n)
+            }
+            if n != 0 {
+                m->mark(top, MARK_SELF | MARK_DEEP)
+            }
+        }
+        t->take_apart(d, m, t.root)
+        t->fill_view(d, source, contents, mut fonts, mut b, d.document_element(document))
+        t->settle_list(t.root, mut r)
+    }
+    if r.lists.len() > 0 {
+        for one in t.by_depth(r.lists) {
+            // An outer list may have made this one already.
+            if !t.has(one, ASKED) {
+                continue
+            }
+            t.boxes[usize(one)].flags &= ~ASKED
+            let node: dom::NodeId = t.boxes[usize(one)].node
+            t->take_apart(d, m, one)
+            b.editable = is_editable(d, node)
+            t->build_children(d, source, contents, mut fonts, mut b, node, one)
+            t->finish_children_of(one)
+            t->settle_list(one, mut r)
+        }
+        r.relist = true
+    }
+    if t.list_boxes.len() > 0 && r.moves() {
+        t->measure_lists(d, mut r)
+    }
+    if t.counted > 0 && (r.view || r.lists.len() > 0 || m.recounts) {
+        t.rewritten->clear()
+        t.recounted = true
+        t->number(d, source, d.document_element(document))
+        for text in t.rewritten {
+            let lines: BoxId = t.lines_of(text)
+            if lines != 0 {
+                r.gather->push(lines)
+                r.soiled->push(lines)
+            }
+        }
+    }
+    t->place_letters(d, source, mut fonts, mut r)
+    r.gather->sort()
+    var done: BoxId = 0
+    for one in r.gather {
+        if one == done {
+            continue
+        }
+        done = one
+        if t.kind(one) != BoxKind.Free && t.has(one, INLINE_CHILDREN) {
+            t->collect_at(d, one, mut fonts)
+        }
+    }
+    for one in r.refresh {
+        if t.kind(one) != BoxKind.Free && t.has(one, INLINE_CHILDREN) {
+            t->refresh_items(one)
+        }
+    }
+    if r.relist || r.view {
+        t->list_positioned()
+    }
+    return r
+}
+
+// Elements that came into the top layer or left it.
+fn (t: mut Tree)->renew_top(contents: Contents, m: mut Marks, r: mut Renewal) {
+    if t.shows_top(contents) {
+        return
+    }
+    let before: List<dom::NodeId> = mem::replace(mut t.top_layer, contents.top_layer.clone())
+    for node in before {
+        if !contents.top_layer.contains(node) {
+            m->mark(node, MARK_SELF)
+        }
+    }
+    for node in contents.top_layer {
+        if !before.contains(node) {
+            m->mark(node, MARK_SELF)
+        }
+    }
+    r.view = true
+}
+
+fn (t: mut Tree)->renew_node(
+    d: dom::Dom,
+    source: StyleSource,
+    contents: Contents,
+    fonts: mut Fonts,
+    node: dom::NodeId,
+    m: mut Marks,
+    r: mut Renewal,
+) {
+    let bits: u8 = m.of[usize(node)]
+    if is_inside_drawing(d, node) {
+        t->ask_drawing(d, source, node, mut m, mut r)
+        if (
+            is_foreign(d, node)
+            && t.box_of(node) != 0
+            && (bits & (MARK_CHILDREN | MARK_PSEUDO)) != 0
+        ) {
+            t->want_letter(d, source, node, t.box_of(node))
+            t->ask_list(d, source, node, mut m, mut r)
+        }
+        if d.is_text(node) || (bits & MARK_CHILDREN) != 0 {
+            // The text of an option may stand in a drawing.
+            t->ask_select(d, source, node, mut m, mut r)
+        }
+        return
+    }
+    if d.is_text(node) {
+        t->renew_text(d, source, node, mut m, mut r)
+        return
+    }
+    if !d.is_element(node) {
+        return
+    }
+    if (bits & MARK_SELF) != 0 {
+        if d.is_html(node, names::HTML) || d.is_html(node, names::BODY) {
+            // The window took its overflow from it.
+            r.everything = true
+            return
+        }
+        if (bits & MARK_DEEP) != 0 {
+            t.mark_shown_through(d, source, node, mut m)
+        }
+        t->ask_around(d, source, node, mut m, mut r)
+        return
+    }
+    if (bits & MARK_STYLE) != 0 {
+        t->renew_style(d, source, mut fonts, node, mut m, mut r)
+    }
+    if (bits & MARK_PSEUDO) != 0 && !m.has(node, MARK_SELF) {
+        t->renew_pseudos(d, source, contents, mut fonts, node, mut m, mut r)
+    }
+    if (bits & MARK_CHILDREN) != 0 {
+        t->ask_list(d, source, node, mut m, mut r)
+    }
+}
+
+// An element with `display: contents` has no box whose fall takes all with it: the boxes of its
+// children fall instead.
+fn (t: Tree).mark_shown_through(d: dom::Dom, source: StyleSource, node: dom::NodeId, m: mut Marks) {
+    if t.box_of(node) != 0 || source.style_of(node) == 0 {
+        return
+    }
+    var c: dom::NodeId = d.flat_first_child(node)
+    for c != 0 {
+        if d.is_element(c) && !m.has(c, MARK_DEEP) {
+            m->mark(c, MARK_SELF | MARK_DEEP)
+            t.mark_shown_through(d, source, c, mut m)
+        }
+        c = d.flat_next(c)
+    }
+}
+
+// Whether text below `node` stands in elements without a box.
+fn (t: Tree).has_boxless_text(d: dom::Dom, source: StyleSource, node: dom::NodeId) bool {
+    var c: dom::NodeId = d.flat_first_child(node)
+    for c != 0 {
+        if d.is_element(c) && t.box_of(c) == 0 && source.style_of(c) != 0 {
+            var x: dom::NodeId = d.flat_first_child(c)
+            for x != 0 {
+                if t.box_of(x) != 0 && d.is_text(x) {
+                    return true
+                }
+                x = d.flat_next(x)
+            }
+            if t.has_boxless_text(d, source, c) {
+                return true
+            }
+        }
+        c = d.flat_next(c)
+    }
+    return false
+}
+
+// Asks for the texts and pictures of the drawing that a node is in.
+fn (t: mut Tree)->ask_drawing(
+    d: dom::Dom,
+    source: StyleSource,
+    node: dom::NodeId,
+    m: mut Marks,
+    r: mut Renewal,
+) {
+    var n: dom::NodeId = d.flat_parent(node)
+    for n != 0 && t.box_of(n) == 0 {
+        n = d.flat_parent(n)
+    }
+    let b: BoxId = t.box_of(n)
+    let count: usize = t.drawings.len()
+    if b != 0 && (count == 0 || t.drawings[count - 1] != b) {
+        t.drawings->push(b)
+        if (
+            t.kind(b) == BoxKind.Replaced
+            && !m.has(n, MARK_SELF)
+            && !t.has_foreign(d, source, b, shown_foreign(d, source, n), mut m)
+        ) {
+            m->mark(n, MARK_SELF)
+            t->ask_around(d, source, n, mut m, mut r)
+        }
+    }
+}
+
+fn (t: mut Tree)->renew_text(
+    d: dom::Dom,
+    source: StyleSource,
+    node: dom::NodeId,
+    m: mut Marks,
+    r: mut Renewal,
+) {
+    let b: BoxId = t.box_of(node)
+    let data: String = d.node(node).data
+    if b == 0 || data.len() == 0 || is_blank(data) {
+        // Whether a text has a box depends on its neighbours when it is blank.
+        let holder: dom::NodeId = d.flat_parent(node)
+        if holder != d.node(node).parent {
+            // No slot takes it, or one that may be hidden: an option around its host has the text
+            // all the same.
+            t->ask_select(d, source, node, mut m, mut r)
+        }
+        t->ask_list(d, source, holder, mut m, mut r)
+        return
+    }
+    if t.top_layer.len() > 0 {
+        t->ask_select(d, source, node, mut m, mut r)
+    }
+    let lines: BoxId = t.lines_of(b)
+    if lines == 0 || t.decides_blank(d, node, lines) {
+        t->ask_list(d, source, d.flat_parent(node), mut m, mut r)
+        return
+    }
+    r.gather->push(lines)
+    r.soiled->push(lines)
+}
+
+// Whether the end of a text says if blank text after it has a box: see `keeps_white_space`.
+fn (t: Tree).decides_blank(d: dom::Dom, node: dom::NodeId, lines: BoxId) bool {
+    if t.part(lines) != Part.Anonymous {
+        return false
+    }
+    let around: BoxId = t.parent(lines)
+    if t.kind(around) == BoxKind.Block {
+        return false
+    }
+    if d.flat_parent(node) != t.boxes[usize(around)].node {
+        return true
+    }
+    var c: dom::NodeId = d.flat_next(node)
+    for c != 0 {
+        if d.node(c).kind == dom::NodeKind.Text {
+            return is_blank(d.node(c).data)
+        }
+        let b: BoxId = t.box_of(c)
+        if b != 0 && t.is_in_flow(b) && !t.top_layer.contains(c) {
+            return false
+        }
+        c = d.flat_next(c)
+    }
+    return false
+}
+
+// The block on whose lines a box stands, 0 when it stands on none.
+fn (t: Tree).lines_of(b: BoxId) BoxId {
+    var p: BoxId = t.parent(b)
+    for p != 0 && (t.kind(p) == BoxKind.Inline || t.part(p) == Part.BlockInInline) {
+        p = t.parent(p)
+    }
+    if p != 0 && t.has(p, INLINE_CHILDREN) {
+        return p
+    }
+    return 0
+}
+
+// Asks for the list that an element's box is in.
+fn (t: mut Tree)->ask_around(
+    d: dom::Dom,
+    source: StyleSource,
+    node: dom::NodeId,
+    m: mut Marks,
+    r: mut Renewal,
+) {
+    if t.top_layer.contains(node) {
+        r.view = true
+    }
+    t->ask_list(d, source, d.flat_parent(node), mut m, mut r)
+}
+
+// Asks for the list of boxes that the children of a node are in: that of the next box around which
+// isn't inline.
+fn (t: mut Tree)->ask_list(
+    d: dom::Dom,
+    source: StyleSource,
+    parent: dom::NodeId,
+    m: mut Marks,
+    r: mut Renewal,
+) {
+    var node: dom::NodeId = parent
+    for node != 0 {
+        if d.node(node).kind == dom::NodeKind.Document {
+            r.everything = true
+            return
+        }
+        if !d.is_element(node) || m.has(node, MARK_SELF) {
+            // On its way to be made again with all that hangs on it.
+            return
+        }
+        if source.style_of(node) == 0 {
+            t->ask_select(d, source, node, mut m, mut r)
+            return
+        }
+        let b: BoxId = t.box_of(node)
+        if is_own_kind(d, node) || (b != 0 && t.shown_images.contains(b)) {
+            if !is_inside_drawing(d, node) {
+                m->mark(node, MARK_SELF)
+                t->ask_around(d, source, node, mut m, mut r)
+                return
+            }
+        } else if b != 0 && t.kind(b) != BoxKind.Inline {
+            if !t.is_same_node(d, node) {
+                m->mark(node, MARK_SELF | MARK_DEEP)
+                t->ask_around(d, source, node, mut m, mut r)
+                return
+            }
+            if !t.has(b, ASKED) {
+                t.boxes[usize(b)].flags |= ASKED
+                r.lists->push(b)
+            }
+            if t.top_layer.len() > 0 {
+                // What is in the top layer has boxes even when it stands in an option.
+                t->ask_select(d, source, node, mut m, mut r)
+            }
+            return
+        }
+        if t.top_layer.contains(node) {
+            r.view = true
+            t->ask_select(d, source, node, mut m, mut r)
+            return
+        }
+        node = d.flat_parent(node)
+    }
+}
+
+// An option has the text of all that is in it, shown or not: asks for the options and the `select`
+// around a node.
+fn (t: mut Tree)->ask_select(
+    d: dom::Dom,
+    source: StyleSource,
+    inside: dom::NodeId,
+    m: mut Marks,
+    r: mut Renewal,
+) {
+    // Its options are those below it in the document, shown there or not: in a slot that shows
+    // others, say.
+    var node: dom::NodeId = inside
+    for node != 0 {
+        let is_list: bool = d.is_html(node, names::SELECT)
+        if (is_list || d.is_html(node, names::OPTION)) && source.style_of(node) != 0 {
+            if !m.has(node, MARK_SELF) {
+                m->mark(node, MARK_SELF)
+                t->ask_around(d, source, node, mut m, mut r)
+            }
+            if is_list {
+                return
+            }
+        }
+        node = d.node(node).parent
+    }
+}
+
+// The rows of a list box may be deep in it, and decide its height by their styles.
+fn (t: mut Tree)->measure_lists(d: dom::Dom, r: mut Renewal) {
+    var i: usize = 0
+    for i < t.list_boxes.len() {
+        let b: BoxId = t.list_boxes[i]
+        let node: dom::NodeId = t.boxes[usize(b)].node
+        if t.kind(b) == BoxKind.Free || t.box_of(node) != b || !d.is_html(node, names::SELECT) {
+            t.list_boxes->remove_at(i)
+            continue
+        }
+        i += 1
+        if t.kind(b) != BoxKind.Block {
+            // A menu now.
+            continue
+        }
+        let height: i32 = t.tallest_row(d, node, b) * list_size(d, node)
+        let place: usize = usize(t.boxes[usize(b)].extra)
+        if t.naturals[place].h != height {
+            t.naturals[place].h = height
+            r.soiled->push(b)
+        }
+    }
+}
+
+// An SVG element that isn't the root of its drawing.
+fn is_inside_drawing(d: dom::Dom, node: dom::NodeId) bool {
+    let up: dom::NodeId = d.flat_parent(node)
+    return (
+        (d.node(node).namespace == dom::Namespace.Svg || d.is_text(node))
+        && d.is_element(up)
+        && d.node(up).namespace == dom::Namespace.Svg
+        && !is_in_foreign(d, node)
+    )
+}
+
+// Elements whose boxes inside aren't simply those of their children: `build_special`.
+fn is_own_kind(d: dom::Dom, node: dom::NodeId) bool {
+    let it: dom::Node = d.node(node)
+    if it.namespace != dom::Namespace.Html {
+        return it.namespace == dom::Namespace.Svg && !is_foreign(d, node)
+    }
+    let name: dom::Atom = it.name
+    return (
+        name == names::INPUT
+        || name == names::TEXTAREA
+        || name == names::SELECT
+        || name == names::OPTION
+        || name == names::OPTGROUP
+        || name == names::DETAILS
+        || name == names::FIELDSET
+        || name == names::IMG
+        || name == names::CANVAS
+        || name == names::VIDEO
+        || name == names::AUDIO
+        || name == names::IFRAME
+        || name == names::EMBED
+        || name == names::OBJECT
+        || name == names::PROGRESS
+        || name == names::METER
+        || name == names::BR
+        || name == names::WBR
+    )
+}
+
+fn is_editable(d: dom::Dom, node: dom::NodeId) bool {
+    var n: dom::NodeId = node
+    for n != 0 {
+        if d.is_element(n) && d.node(n).namespace == dom::Namespace.Html {
+            let editing: ?String = d.attribute(n, names::CONTENTEDITABLE)
+            if editing != null {
+                return editing != "false"
+            }
+        }
+        n = d.flat_parent(n)
+    }
+    return false
+}
+
+// ---- Styles
+
+// How far a new style reaches.
+enum Difference implements std::Equality {
+    // Only painting reads what is different.
+    Paint,
+    // Another transform.
+    Turn,
+    // Where the box stands or how it is turned, but no size.
+    Place,
+    // The box is laid out again.
+    Box,
+    // Its texts are measured again.
+    Text,
+    // It is another box.
+    Kind,
+}
+
+fn (t: mut Tree)->renew_style(
+    d: dom::Dom,
+    source: StyleSource,
+    fonts: mut Fonts,
+    node: dom::NodeId,
+    m: mut Marks,
+    r: mut Renewal,
+) {
+    let id: css::StyleId = source.style_of(node)
+    let b: BoxId = t.box_of(node)
+    if id == 0 {
+        if b != 0 {
+            m->mark(node, MARK_SELF)
+        }
+        t->ask_around(d, source, node, mut m, mut r)
+        return
+    }
+    let it: dom::Node = d.node(node)
+    if is_inside_drawing(d, node) {
+        // Painted, not laid out.
+        return
+    }
+    var style: u32 = t->style_index_of(id, source, mut fonts)
+    if d.is_html(node, names::HTML) || d.is_html(node, names::BODY) {
+        let html: dom::NodeId = d.document_element(it.document)
+        let before: u32 = t.html_style
+        let was_viewport: dom::NodeId = t.viewport_node
+        let view_overflow: [2]css::Overflow = t.view_overflow
+        let view_gutter: [4]i32 = t.view_gutter
+        t->find_viewport_element(d, source, mut fonts, html)
+        if (
+            t.html_style != before
+            || t.viewport_node != was_viewport
+            || t.view_gutter != view_gutter
+        ) {
+            r.everything = true
+            return
+        }
+        r.moved->push(t.root)
+        if t.view_overflow != view_overflow {
+            r.soiled->push(t.root)
+        }
+        if node == html {
+            style = t.html_style
+        }
+    }
+    if b == 0 {
+        t->ask_around(d, source, node, mut m, mut r)
+        return
+    }
+    if !t.styles[usize(style)].shows_overflow() {
+        if t.kind(b) == BoxKind.Fieldset {
+            // The box of its contents clips for it, and has its style from one that this box
+            // doesn't get.
+            m->mark(node, MARK_SELF)
+            t->ask_around(d, source, node, mut m, mut r)
+            return
+        }
+        if node == t.viewport_node {
+            style = t->anonymous_style(style, WITHOUT_OVERFLOW)
+        }
+    }
+    if !t.is_same_node(d, node) {
+        m->mark(node, MARK_SELF | MARK_DEEP)
+        t->ask_around(d, source, node, mut m, mut r)
+        return
+    }
+    if t.has_boxless && style != t.boxes[usize(b)].style && t.has_boxless_text(d, source, node) {
+        // Whether its text needs a box of its own depends on this style too.
+        m->mark(node, MARK_SELF | MARK_DEEP)
+        t->ask_around(d, source, node, mut m, mut r)
+        return
+    }
+    // An image that failed has a style of its own, and which one it takes depends on its sizes.
+    let is_special: bool = is_own_kind(d, node) || t.shown_images.contains(b)
+    if t.has(b, FAILED) || !t->change_style(source, b, style, is_special, mut r) {
+        m->mark(node, MARK_SELF)
+        t->ask_around(d, source, node, mut m, mut r)
+    }
+}
+
+// Gives a box another style. False when that takes another box.
+fn (t: mut Tree)->change_style(
+    source: StyleSource,
+    b: BoxId,
+    style: u32,
+    special: bool,
+    r: mut Renewal,
+) bool {
+    let old: u32 = t.boxes[usize(b)].style
+    if style == old {
+        return true
+    }
+    let a: css::Style = source.style(t.styles[usize(old)].id)
+    let c: css::Style = source.style(t.styles[usize(style)].id)
+    if (
+        a.counter_reset != c.counter_reset
+        || a.counter_increment != c.counter_increment
+        || a.counter_set != c.counter_set
+        || a.quotes != c.quotes
+        || a.content != c.content
+        || contains_style(a) != contains_style(c)
+    ) {
+        return false
+    }
+    if (
+        t.has(b, LIST_ITEM)
+        && (a.list_style_type != c.list_style_type || a.list_style_image != c.list_style_image)
+    ) {
+        return false
+    }
+    let is_inline: bool = t.kind(b) == BoxKind.Inline
+    let what: Difference = t->difference(old, style, is_inline)
+    if (
+        what == Difference.Kind
+        || (
+            special
+            && what != Difference.Paint
+            && what != Difference.Turn
+            && what != Difference.Place
+        )
+    ) {
+        return false
+    }
+    if (
+        what == Difference.Text
+        && t.styles[usize(old)].preserves_breaks() != t.styles[usize(style)].preserves_breaks()
+    ) {
+        // White space alone gets a box, or loses it.
+        return false
+    }
+    var swaps: List<StyleSwap> = List<StyleSwap>.from([StyleSwap{ from: old, to: style }])
+    if !t->dress(b, mut swaps) {
+        return false
+    }
+    t.boxes[usize(b)].style = style
+    let parent: BoxId = t.parent(b)
+    if what == Difference.Box || what == Difference.Text {
+        let before: u32 = t.boxes[usize(b)].flags
+        t->renew_context_flag(b, parent)
+        let now: u32 = t.boxes[usize(b)].flags
+        if ((before ^ now) & NEW_CONTEXT) != 0 && t.has_spanners {
+            t.soil_spanners(b, mut r)
+        }
+    }
+    let on_lines: BoxId = t.lines_of(b)
+    if on_lines != 0 {
+        if what == Difference.Text {
+            r.gather->push(on_lines)
+            r.soiled->push(on_lines)
+        } else {
+            r.refresh->push(on_lines)
+        }
+    }
+    if is_inline {
+        // A `details` can be inline; what it holds stands in blocks.
+        t.renew_lines_below(b, what, mut r)
+    } else {
+        t.renew_lines_in(b, what, mut r)
+    }
+    match what {
+        Difference.Paint => r.refresh->push(b)
+        Difference.Turn => {
+            r.refresh->push(b)
+            r.turned->push(b)
+        }
+        Difference.Place => {
+            r.moved->push(b)
+            r.relist = true
+        }
+        _ => {
+            r.soiled->push(b)
+            r.moved->push(b)
+            r.relist = true
+        }
+    }
+    return true
+}
+
+// What is in `b` may span columns now, or no longer: the narrowest and widest contents of what
+// holds it tell.
+fn (t: Tree).soil_spanners(b: BoxId, r: mut Renewal) {
+    var c: BoxId = b
+    for c != 0 {
+        if t.style(c).column_span_all {
+            r.soiled->push(c)
+        }
+        c = t.next_box(c, b)
+    }
+}
+
+// The lines that a block holds itself or in anonymous blocks: these and the texts have its style.
+fn (t: Tree).renew_lines_in(b: BoxId, what: Difference, r: mut Renewal) {
+    if what == Difference.Text || what == Difference.Box {
+        r.soiled->push(b)
+    }
+    if t.has(b, INLINE_CHILDREN) {
+        if what == Difference.Text {
+            r.gather->push(b)
+        } else {
+            r.refresh->push(b)
+        }
+        return
+    }
+    t.renew_lines_below(b, what, mut r)
+}
+
+fn (t: Tree).renew_lines_below(b: BoxId, what: Difference, r: mut Renewal) {
+    var c: BoxId = t.first(b)
+    for c != 0 {
+        let part: Part = t.part(c)
+        if part != Part.Main && part != Part.Before && part != Part.After && part != Part.Marker {
+            t.renew_lines_in(c, what, mut r)
+        }
+        c = t.next(c)
+    }
+}
+
+// Whether a box starts a formatting context, for its style and for where it stands.
+fn (t: mut Tree)->renew_context_flag(b: BoxId, parent: BoxId) {
+    if t.kind(b) == BoxKind.Replaced || t.kind(b) == BoxKind.Fieldset {
+        return
+    }
+    let s: BoxStyle = t.style(b)
+    let is_item: bool = (
+        (t.kind(parent) == BoxKind.Flex || t.kind(parent) == BoxKind.Grid)
+        && t.kind(b) == BoxKind.Block
+        && t.is_in_flow(b)
+    )
+    if (
+        t.starts_context(s, parent)
+        || is_item
+        || t.has(b, CONTROL)
+        || t.has(b, FAILED)
+        || t.has(b, ROOT)
+        || t.has(b, LEGEND)
+    ) {
+        t.boxes[usize(b)].flags |= NEW_CONTEXT
+    } else {
+        t.boxes[usize(b)].flags &= ~NEW_CONTEXT
+    }
+}
+
+// A style that gives way to another one.
+struct StyleSwap {
+    from: u32,
+    to: u32,
+}
+
+// Gives the texts and anonymous boxes in `b`, which inherit from it or from one another, the styles
+// that follow from its new one; `swaps` are those of the boxes around, innermost last. False when
+// some box has a style that can't be derived again.
+fn (t: mut Tree)->dress(b: BoxId, swaps: mut List<StyleSwap>) bool {
+    var c: BoxId = t.first(b)
+    for c != 0 {
+        let x: BoxNode = t.boxes[usize(c)]
+        match x.part {
+            Part.Before,
+            Part.After,
+            Part.Marker,
+            Part.Placeholder,
+            Part.Backdrop,
+            Part.FirstLetter => {}
+            Part.InnerButton => {}
+            _ => {
+                if t.control_parts.contains(c) {
+                    // `css` tells of its style, but what is written in may be inside.
+                    if !t->dress(c, mut swaps) {
+                        return false
+                    }
+                } else if x.kind == BoxKind.Text {
+                    for one in swaps {
+                        if one.from == x.style {
+                            t.boxes[usize(c)].style = one.to
+                            break
+                        }
+                    }
+                } else if x.part != Part.Main {
+                    let mine: u32 = t->derive_again(x.style, swaps)
+                    if mine == NOT_DERIVED {
+                        return false
+                    }
+                    swaps->push(StyleSwap{ from: x.style, to: mine })
+                    let done: bool = t->dress(c, mut swaps)
+                    swaps->pop()
+                    if !done {
+                        return false
+                    }
+                    t.boxes[usize(c)].style = mine
+                }
+            }
+        }
+        c = t.next(c)
+    }
+    return true
+}
+
+const NOT_DERIVED: u32 = 0xFFFF_FFFF
+
+fn (t: mut Tree)->derive_again(style: u32, swaps: []StyleSwap) u32 {
+    for one in swaps.reversed() {
+        let kind: ?u32 = t.derived_kind(one.from, style)
+        if kind != null {
+            return t->anonymous_style(one.to, kind)
+        }
+    }
+    return NOT_DERIVED
+}
+
+// How an anonymous style was derived from another one: the `kind` given to `anonymous_style`.
+fn (t: Tree).derived_kind(from: u32, style: u32) ?u32 {
+    for kind in ANONYMOUS_BLOCK..<(WITH_MODE + 20) {
+        let known: ?u32 = t.anonymous_index.get((u64(from) << 8) | u64(kind))
+        if known == style {
+            return kind
+        }
+    }
+    return null
+}
+
+// The items of lines know the styles of their boxes.
+fn (t: mut Tree)->refresh_items(b: BoxId) {
+    let at: usize = usize(t.boxes[usize(b)].lines)
+    for i in 0..<t.inlines[at].items.len() {
+        let box: BoxId = t.inlines[at].items[i].box
+        t.inlines[at].items[i].style = t.boxes[usize(box)].style
+    }
+}
+
+fn (t: mut Tree)->difference(old: u32, style: u32, is_inline: bool) Difference {
+    let key: u64 = (u64(old) << 32) | (u64(style) << 1) | u64(is_inline)
+    let known: ?Difference = t.differences.get(key)
+    if known != null {
+        return known
+    }
+    let found: Difference = t.styles[usize(old)].compare(t.styles[usize(style)], is_inline)
+    t.differences->put(key, found)
+    return found
+}
+
+fn (a: BoxStyle).compare(b: BoxStyle, is_inline: bool) Difference {
+    let is_other_kind: bool = (
+        a.display != b.display
+        || a.original_display != b.original_display
+        || a.list_item != b.list_item
+        || a.flow_root != b.flow_root
+        || a.is_out_of_flow() != b.is_out_of_flow()
+        || (a.float == css::Float.None) != (b.float == css::Float.None)
+        || a.appearance != b.appearance
+        || a.wd != b.wd
+        || a.line_clamp != b.line_clamp
+        || a.box_orient_vertical != b.box_orient_vertical
+        || a.column_count != b.column_count
+        || a.column_width != b.column_width
+        || a.column_span_all != b.column_span_all
+        || a.content_visibility != b.content_visibility
+        || a.list_style_inside != b.list_style_inside
+        || a.field_sizing_content != b.field_sizing_content
+    )
+    if is_other_kind {
+        return Difference.Kind
+    }
+    // What is left once all that a kind of difference explains is taken away tells the kind. A
+    // property that is missing here makes for more work, never for less.
+    var rest: BoxStyle = a.clone()
+    rest.id = b.id
+    rest.z_index = b.z_index
+    rest.z_auto = b.z_auto
+    rest.z_waits = b.z_waits
+    rest.opacity_layer = b.opacity_layer
+    rest.object_fit = b.object_fit
+    let collapses: bool = (
+        a.visibility == css::Visibility.Collapse || b.visibility == css::Visibility.Collapse
+    )
+    if !collapses {
+        rest.visibility = b.visibility
+    }
+    if !is_inline {
+        rest.stacking = b.stacking
+        rest.shows_box = b.shows_box
+        rest.decorated = b.decorated
+    }
+    if rest == b {
+        return Difference.Paint
+    }
+    rest.transform = b.transform
+    rest.transformed = b.transformed
+    if rest == b {
+        return Difference.Turn
+    }
+    rest.transform_related = b.transform_related
+    rest.filtered = b.filtered
+    // An out-of-flow child of a grid stands in a grid area once the grid is its containing block.
+    let is_grid: bool = a.display == css::Display.Grid || a.display == css::Display.InlineGrid
+    if !is_inline && !is_grid {
+        rest.contains_fixed = b.contains_fixed
+        rest.contains_absolute = b.contains_absolute
+    }
+    rest.inset = b.inset
+    rest.position = b.position
+    rest.positioned = b.positioned
+    if rest == b {
+        return Difference.Place
+    }
+    if is_inline {
+        return Difference.Text
+    }
+    rest.float = b.float
+    rest.clear = b.clear
+    rest.border_box = b.border_box
+    rest.overflow_x = b.overflow_x
+    rest.overflow_y = b.overflow_y
+    rest.scroll_container = b.scroll_container
+    rest.is_scroller = b.is_scroller
+    rest.gutter_stable = b.gutter_stable
+    rest.gutter_both = b.gutter_both
+    rest.scrollbar_width = b.scrollbar_width
+    rest.overflow_clip_margin = b.overflow_clip_margin
+    rest.overflow_clip_box = b.overflow_clip_box
+    rest.margin = b.margin
+    rest.has_margin = b.has_margin
+    rest.padding = b.padding
+    rest.has_padding = b.has_padding
+    rest.border = b.border
+    rest.has_border = b.has_border
+    rest.border_styles = b.border_styles
+    rest.size = b.size
+    rest.min = b.min
+    rest.max = b.max
+    rest.ratio_w = b.ratio_w
+    rest.ratio_h = b.ratio_h
+    rest.ratio_auto = b.ratio_auto
+    rest.contain = b.contain
+    rest.container_type = b.container_type
+    rest.contain_width = b.contain_width
+    rest.contain_height = b.contain_height
+    rest.flex_direction = b.flex_direction
+    rest.flex_wrap = b.flex_wrap
+    rest.flex_grow = b.flex_grow
+    rest.flex_shrink = b.flex_shrink
+    rest.flex_basis = b.flex_basis
+    rest.order = b.order
+    rest.align_content = b.align_content
+    rest.align_items = b.align_items
+    rest.align_self = b.align_self
+    rest.justify_content = b.justify_content
+    rest.justify_items = b.justify_items
+    rest.justify_self = b.justify_self
+    rest.row_gap = b.row_gap
+    rest.column_gap = b.column_gap
+    rest.grid_columns = b.grid_columns
+    rest.grid_rows = b.grid_rows
+    rest.grid_auto_columns = b.grid_auto_columns
+    rest.grid_auto_rows = b.grid_auto_rows
+    rest.grid_areas = b.grid_areas
+    rest.grid_flow_column = b.grid_flow_column
+    rest.grid_flow_dense = b.grid_flow_dense
+    rest.grid_column_start = b.grid_column_start
+    rest.grid_column_end = b.grid_column_end
+    rest.grid_row_start = b.grid_row_start
+    rest.grid_row_end = b.grid_row_end
+    rest.text_align = b.text_align
+    rest.text_align_last = b.text_align_last
+    rest.text_align_last_auto = b.text_align_last_auto
+    rest.text_indent = b.text_indent
+    rest.ellipsis = b.ellipsis
+    if rest == b {
+        return Difference.Box
+    }
+    return Difference.Text
+}
+
+fn (t: mut Tree)->renew_pseudos(
+    d: dom::Dom,
+    source: StyleSource,
+    contents: Contents,
+    fonts: mut Fonts,
+    node: dom::NodeId,
+    m: mut Marks,
+    r: mut Renewal,
+) {
+    let id: css::StyleId = source.style_of(node)
+    if id == 0 {
+        return
+    }
+    t->want_letter(d, source, node, t.box_of(node))
+    let simple: [3]Pseudo = [Pseudo.Before, Pseudo.After, Pseudo.Marker]
+    for which in simple {
+        let made: BoxId = t.pseudo_box(node, which)
+        let to: css::StyleId = source.pseudo_of(node, which)
+        if made == 0 && to == 0 {
+            continue
+        }
+        if made == 0 || to == 0 {
+            // `content: none` has a style, but no box.
+            if made == 0 && (source.style(to).content <= 1 && which != Pseudo.Marker) {
+                continue
+            }
+            t->ask_list(d, source, node, mut m, mut r)
+            return
+        }
+        let is_drawn: bool = which == Pseudo.Marker
+        var style: u32 = t->style_index_of(to, source, mut fonts)
+        if is_drawn {
+            let item: css::Style = source.style(id)
+            style = t->marker_style(source, contents, item, source.style(to).content, style)
+        }
+        // One that is a list item has a marker, which inherits from it.
+        let is_item: bool = t.has(made, LIST_ITEM) && style != t.boxes[usize(made)].style
+        if is_item || !t->change_style(source, made, style, is_drawn, mut r) {
+            t->ask_list(d, source, node, mut m, mut r)
+            return
+        }
+    }
+    if source.pseudo_of(node, Pseudo.Backdrop) != 0 && t.top_layer.contains(node) {
+        r.view = true
+    }
+    if is_own_kind(d, node) && !t->renew_parts(d, source, contents, mut fonts, node, mut r) {
+        m->mark(node, MARK_SELF)
+        t->ask_around(d, source, node, mut m, mut r)
+    }
+}
+
+// ---- Lists of boxes
+
+// Takes the boxes out of `b`, whose list is made anew. Those of elements that stay as they are wait
+// to be put back.
+fn (t: mut Tree)->take_apart(d: dom::Dom, m: Marks, b: BoxId) {
+    var c: BoxId = t.first(b)
+    for c != 0 {
+        let after: BoxId = t.next(c)
+        let x: BoxNode = t.boxes[usize(c)]
+        let is_element: bool = x.part == Part.Main && d.is_element(x.node)
+        if x.part == Part.Main && !is_element {
+            // A text, or what is left of a released element.
+            t->drop_tree(c)
+        } else if is_element && (m.has(x.node, MARK_DEEP) || !t.is_same_node(d, x.node)) {
+            t->drop_tree(c)
+        } else if is_element && x.kind != BoxKind.Inline && !m.has(x.node, MARK_SELF) {
+            t->unlink(c)
+            t.boxes[usize(c)].flags |= DONOR
+            t.donors->push(c)
+        } else {
+            t->take_apart(d, m, c)
+            t->drop_box(c)
+        }
+        c = after
+    }
+}
+
+// After a list is made: drops what nobody took, and notes what has to be gathered and laid out.
+fn (t: mut Tree)->settle_list(b: BoxId, r: mut Renewal) {
+    for i in 0..<t.donors.len() {
+        let c: BoxId = t.donors[i]
+        if t.has(c, DONOR) {
+            t->drop_tree(c)
+        }
+    }
+    t.donors->clear()
+    var c: BoxId = b
+    for c != 0 {
+        if c != b && t.has(c, KEPT) {
+            t.boxes[usize(c)].flags &= ~KEPT
+            if t.has_spanners {
+                t.soil_spanners(c, mut r)
+            }
+            c = t.next_beside(c, b)
+            continue
+        }
+        if t.has(c, INLINE_CHILDREN) {
+            r.gather->push(c)
+        } else {
+            t->drop_lines(c)
+        }
+        c = t.next_box(c, b)
+    }
+    r.soiled->push(b)
+}
+
+// Whether a node is the one its box was made for, not a later one with its id.
+fn (t: Tree).is_same_node(d: dom::Dom, node: dom::NodeId) bool {
+    return t.generations[usize(node)] == d.node(node).generation
+}
+
+// Puts the box that a node had into a new list. False when there is none to put back.
+fn (t: mut Tree)->put_back(node: dom::NodeId, parent: BoxId) bool {
+    let c: BoxId = t.box_of(node)
+    if c == 0 || !t.has(c, DONOR) {
+        return false
+    }
+    t.boxes[usize(c)].flags &= ~(DONOR | LEGEND)
+    t.boxes[usize(c)].flags |= KEPT
+    t->renew_context_flag(c, parent)
+    t->add_child(parent, c)
+    return true
+}
+
+fn (t: mut Tree)->drop_tree(b: BoxId) {
+    var c: BoxId = t.first(b)
+    for c != 0 {
+        let after: BoxId = t.next(c)
+        t->drop_tree(c)
+        c = after
+    }
+    t->drop_box(b)
+}
+
+fn (t: mut Tree)->drop_lines(b: BoxId) {
+    let at: u32 = t.boxes[usize(b)].lines
+    if at != 0 {
+        t.inlines[usize(at)] = InlineItems.new()
+        t.free_inlines->push(at)
+        t.dropped_lines->push(at)
+        t.boxes[usize(b)].lines = 0
+    }
+}
+
+fn (t: mut Tree)->drop_box(b: BoxId) {
+    t->unlink(b)
+    t->drop_lines(b)
+    let x: BoxNode = t.boxes[usize(b)]
+    if x.kind == BoxKind.Text && x.part == Part.Anonymous && x.data != 0 {
+        t.texts[usize(x.data)] = ""
+        t.free_texts->push(x.data)
+    }
+    if (x.flags & COUNTED) != 0 {
+        t.counted -= 1
+    }
+    if x.kind == BoxKind.Replaced && x.data != 0 {
+        t.free_naturals->push(x.data)
+    }
+    if (x.flags & CONTENT_SIZE) != 0 {
+        t.free_naturals->push(x.extra)
+    }
+    if x.part == Part.Main {
+        if t.box_of(x.node) == b {
+            t.by_node[usize(x.node)] = 0
+        }
+    } else {
+        let key: u64 = pseudo_key(x.node, x.part)
+        if key % 8 != 0 && t.pseudos.get(key) == b {
+            t.pseudos->remove(key)
+        }
+    }
+    if x.part == Part.Marker || x.part == Part.Anonymous {
+        t.symbols->remove(b)
+    }
+    if t.shown_images.len() > 0 {
+        t.shown_images->remove(b)
+    }
+    if t.letters.len() > 0 {
+        t->forget_letter(b, x)
+    }
+    if x.part == Part.Thumb {
+        t.thumbs->remove(b)
+    }
+    if t.control_parts.len() > 0 {
+        t.control_parts->remove(b)
+    }
+    if t.parts_left_out.len() > 0 {
+        t.parts_left_out->remove(b)
+    }
+    if t.listed.len() > 0 {
+        t.listed->remove(b)
+    }
+    t.boxes[usize(b)] = NO_BOX
+    t.free->push(b)
+    t.dropped->push(b)
+}
+
+// Outer boxes before inner ones.
+fn (t: Tree).by_depth(boxes: List<BoxId>) List<BoxId> {
+    var keys = List<u64>.new()
+    for b in boxes {
+        var depth: u64 = 0
+        var p: BoxId = t.parent(b)
+        for p != 0 {
+            depth += 1
+            p = t.parent(p)
+        }
+        keys->push((depth << 32) | u64(b))
+    }
+    keys->sort()
+    var out = List<BoxId>.new()
+    for one in keys {
+        out->push(u32(one & 0xFFFF_FFFF))
+    }
+    return out
+}

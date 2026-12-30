@@ -1,0 +1,172 @@
+import jsvm
+import net::fetch
+import std::math
+
+// `performance`: the clock, and what became of the document's own loading. The entries are in
+// performance_entries.kova.
+
+pub fn (p: mut Page)->window_or_worker_global_scope_performance(vm: mut jsvm::Vm) jsvm::Value {
+    return p->single(mut vm, CLASS_PERFORMANCE)
+}
+
+pub fn (p: mut Page)->wrap_performance(vm: mut jsvm::Vm, _: u32) jsvm::Value {
+    return p->single(mut vm, CLASS_PERFORMANCE)
+}
+
+pub fn (p: mut Page)->performance_timing(vm: mut jsvm::Vm) jsvm::Value {
+    return p->single(mut vm, CLASS_PERFORMANCE_TIMING)
+}
+
+pub fn (p: mut Page)->performance_navigation(vm: mut jsvm::Vm) jsvm::Value {
+    return p->single(mut vm, CLASS_PERFORMANCE_NAVIGATION)
+}
+
+pub fn (p: mut Page)->performance_memory(vm: mut jsvm::Vm) jsvm::Value {
+    return p->single(mut vm, CLASS_MEMORY_INFO)
+}
+
+// In steps of 100 KB, so that nobody measures single objects.
+fn rounded_bytes(n: usize) f64 {
+    return math::ceil(f64(n) / 100_000.0) * 100_000.0
+}
+
+pub fn (_: Page).memory_info_used_js_heap_size(vm: jsvm::Vm) f64 {
+    return rounded_bytes(vm.heap_bytes())
+}
+
+pub fn (_: Page).memory_info_total_js_heap_size(vm: jsvm::Vm) f64 {
+    return rounded_bytes(vm.heap_bytes())
+}
+
+// What `[Default] toJSON()` gives: the attributes of an object by their names.
+pub fn (p: mut Page)->default_json(
+    vm: mut jsvm::Vm,
+    object: jsvm::Value,
+    names: []String,
+) jsvm::Value!jsvm::Thrown {
+    let out: jsvm::Value = vm->object()
+    for name in names {
+        let value: jsvm::Value = try vm->get_named(mut p, object, name)
+        try vm->set_named(mut p, out, name, value)
+    }
+    return out
+}
+
+// The document of a navigation is here. Its time began with the navigation, and with it that of its
+// scripts, frames, events and animations.
+fn (p: mut Page)->count_from(pending: PendingNavigation) {
+    let time: f64 = p.clock.time()
+    // Whoever sets the clock may have set it back since.
+    if pending.started > 0.0 && pending.started < time {
+        p.clock.origin = pending.started
+    }
+    let origin: f64 = p.clock.origin
+    p.loading.times.started = origin
+    let way: mut NavigationWay = mut p.data.timeline.way
+    match pending.kind {
+        NavigationKind.Reload => way.kind = 1
+        _ => {
+            if pending.item != null {
+                way.kind = 2
+            }
+        }
+    }
+    let text: ?String = pending.text
+    if text != null {
+        way.text = f64(text.len())
+    }
+    let answer: ?fetch::Answer = pending.answer
+    if answer != null {
+        // Blank documents and `srcdoc` were not asked for. For the others there is always a moment
+        // before.
+        way.asked = math::max(pending.asked, origin + 0.1)
+        p.loading.times.answered = math::max(pending.answered, way.asked)
+        // Where the network was redirected to no service worker was asked.
+        let went_on: bool = answer.trip != null && answer.trip.hops > 0
+        if pending.worker != 0.0 && !went_on {
+            // It is asked at once, and still that was after the start.
+            way.worker = math::max(pending.worker, origin + 0.1)
+            way.asked = math::max(way.asked, way.worker)
+        }
+        let trip: ?fetch::Trip = answer.trip
+        if trip != null && !trip.is_near {
+            way.unloaded = 0.0
+        } else if trip != null && trip.hops > 0 {
+            way.hops = trip.hops
+            way.turned = math::max(p.loading.times.answered - trip.last_leg, way.asked)
+        }
+        way.steps = steps_of(answer, p.loading.times.answered, way.fetched())
+    }
+    if way.from == null || !way.from.is_same(p.origin) {
+        way.unloaded = 0.0
+    }
+}
+
+// ---- the document's loading ----------------------------------------------------------------------------------
+
+// Milliseconds since the page began, 0 for what has not been.
+fn (p: Page).since_origin(time: f64) f64 {
+    if time == 0.0 {
+        return 0.0
+    }
+    return math::max(0.0, fine_time(time - p.clock.origin))
+}
+
+// A tenth of a millisecond fine, like Chromium's.
+fn fine_time(ms: f64) f64 {
+    return math::floor(ms * 10.0 + 0.000_01) / 10.0
+}
+
+// A moment of the loading by its name in `PerformanceTiming`, in milliseconds since 1970; null for
+// a name it doesn't have.
+fn (p: Page).load_moment(name: String) ?f64 {
+    let times: LoadTimes = p.loading.times
+    if times.started == 0.0 && !name.starts_with("navigation") && !p.is_worker() {
+        // The blank document that a frame begins with is complete from the start; it was never
+        // asked for.
+        match name {
+            "responseEnd", "domLoading", "domInteractive", "domComplete" => {
+                return p.clock.origin + 0.1
+            }
+            "domContentLoadedEventStart", "domContentLoadedEventEnd" => return p.clock.origin + 0.1
+            "loadEventStart", "loadEventEnd" => return p.clock.origin + 0.1
+            _ => {}
+        }
+    }
+    match name {
+        "navigationStart" => return p.clock.origin
+        "unloadEventStart", "unloadEventEnd" => return p.data.timeline.way.unloaded
+        "redirectStart" => {
+            if p.data.timeline.way.turned == 0.0 {
+                return 0.0
+            }
+            return p.data.timeline.way.asked
+        }
+        "redirectEnd" => return p.data.timeline.way.turned
+        "fetchStart", "domainLookupStart" => return p.data.timeline.way.fetched()
+        "domainLookupEnd", "connectStart" => return p.data.timeline.way.steps.connect
+        "secureConnectionStart" => return p.data.timeline.way.steps.secure
+        "connectEnd" => return p.data.timeline.way.steps.connected
+        "requestStart" => return p.data.timeline.way.steps.sent
+        "responseStart" => return p.data.timeline.way.steps.first
+        "responseEnd" => return times.ended
+        "domLoading" => return times.parsing
+        "domInteractive" => return times.interactive
+        "domContentLoadedEventStart" => return times.content_loaded
+        "domContentLoadedEventEnd" => return times.content_loaded_end
+        "domComplete" => return times.complete
+        "loadEventStart" => return times.load
+        "loadEventEnd" => return times.load_end
+        _ => return null
+    }
+}
+
+// The same as a whole number, as `PerformanceTiming` has it.
+fn (p: Page).load_time(name: String) f64 {
+    return math::floor(p.load_moment(name) ?? 0.0)
+}
+
+// The same since the page began, as `PerformanceNavigationTiming` has it.
+fn (p: Page).load_since(name: String) f64 {
+    return p.since_origin(p.load_moment(name) ?? 0.0)
+}

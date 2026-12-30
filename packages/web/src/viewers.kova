@@ -1,0 +1,157 @@
+import charset
+import jsvm
+import net::date
+import net::url
+import std
+
+// Documents that are no HTML: text, JSON, pictures, XML.
+
+// Begins to read an answer as a document of its type.
+fn (p: mut Page)->begin_answer(
+    vm: mut jsvm::Vm,
+    kind: String,
+    declared: ?charset::Encoding,
+    pending: PendingNavigation,
+) {
+    let bytes: []u8 = pending.bytes
+    let source: u32
+    if pending.ended {
+        source = 0
+    } else {
+        source = pending.load
+    }
+    if kind.starts_with("image/") && kind != "image/svg+xml" {
+        p->begin_picture(mut vm, pending)
+        return
+    }
+    if is_markup(kind) {
+        p->begin_xml(mut vm, bytes, declared, source, kind)
+        return
+    }
+    let is_html: bool = kind == "text/html"
+    if declared == null && is_json(kind) {
+        p->begin_document(charset::UTF_8, source)
+    } else {
+        p->begin_document(declared ?? charset::WINDOWS_1252, source)
+    }
+    // A byte order mark is worth more than what the server says.
+    p.loading.is_undecided = true
+    p.loading.is_declared = declared != null || is_json(kind)
+    if !is_html {
+        if is_json(kind) {
+            p.loading.tail = "</pre><div class=\"json-formatter-container\"></div>"
+            p->feed_text(
+                "<!doctype html><html><head><meta name=\"color-scheme\" content=\"light dark\"><meta charset=\"utf-8\"></head><body><pre>",
+                false,
+            )
+        } else {
+            p.loading.tail = "</pre>"
+            p->feed_text(
+                "<!doctype html><html><head><meta name=\"color-scheme\" content=\"light dark\"></head><body><pre style=\"word-wrap: break-word; white-space: pre-wrap;\">",
+                false,
+            )
+        }
+        p.loading.is_plain = true
+    }
+    p->feed_document(mut vm, bytes, pending.ended)
+}
+
+// Whether the encoding is known with these first bytes; then the decoder is the right one for them.
+fn (p: mut Page)->decide_charset(bytes: []u8, last: bool) bool {
+    if bytes.len() < 3 && !last {
+        return false
+    }
+    let charset: charset::Encoding
+    let mark: ?charset::Encoding = charset::sniff(bytes)
+    if mark != null {
+        charset = mark
+    } else if p.loading.is_declared {
+        return true
+    } else if p.loading.is_xml {
+        let found: ?charset::Encoding = encoding_of_xml(bytes, last)
+        if found == null {
+            return false
+        }
+        charset = found
+    } else if p.loading.is_plain {
+        charset = p.unnamed_charset(bytes)
+    } else {
+        let search: CharsetSearch = charset_in_document(bytes, last)
+        match search {
+            CharsetSearch.Found => charset = search.charset
+            CharsetSearch.Silent => charset = p.unnamed_charset(bytes)
+            CharsetSearch.Waiting => return false
+        }
+    }
+    p.loading.decoder = charset::Decoder.new(charset, false, false)
+    let state: mut DocumentState = mut p.documents->at(p.document)
+    state.charset = charset::document_name(charset)
+    return true
+}
+
+// Without a word of the server or the document: a frame takes that of the page around it, if both
+// are of one origin.
+fn (p: Page).unnamed_charset(bytes: []u8) charset::Encoding {
+    if p.address.scheme() == "file" {
+        return guess_charset(bytes)
+    }
+    let outer_origin: ?url::Origin = p.embedder_origin
+    if p.above.len() > 0 && outer_origin != null && p.origin.is_same(outer_origin) {
+        let around: Page = p.above[0].tab.page
+        return (
+            charset::find(around.document_state(around.document).charset) ?? charset::WINDOWS_1252
+        )
+    }
+    return charset::WINDOWS_1252
+}
+
+// Of files on this machine Chromium looks at the bytes. UTF-8 that says so nowhere is taken for it
+// only there.
+fn guess_charset(bytes: []u8) charset::Encoding {
+    let plain: bool = (
+        bytes.index_where(fn(b: u8) bool {
+            return b >= 0x80
+        })
+        == null
+    )
+    var strict = charset::Decoder.new(charset::UTF_8, true, false)
+    let read: String!charset::CharsetError = strict->decode(bytes, true)
+    if plain || read.error != null {
+        return charset::WINDOWS_1252
+    }
+    return charset::UTF_8
+}
+
+// Text that the parser takes as text.
+fn escape_markup(text: String) String {
+    return text.replace_all("&", "&amp;").replace_all("<", "&lt;")
+}
+
+fn (p: mut Page)->begin_xml(
+    vm: mut jsvm::Vm,
+    bytes: []u8,
+    declared: ?charset::Encoding,
+    source: u32,
+    kind: String,
+) {
+    p.dom.documents->at(p.document).html = false
+    p->begin_document(declared ?? charset::UTF_8, source)
+    p.loading.parser = null
+    p.loading.is_xml = true
+    p.loading.is_undecided = true
+    p.loading.is_declared = declared != null
+    p.documents->at(p.document).content_type = kind.clone()
+    p->feed_document(mut vm, bytes, source == 0)
+}
+
+// Milliseconds since 1970 of a date in a header, 0 for none.
+fn net_time(text: ?String) f64 {
+    if text == null {
+        return 0.0
+    }
+    let time: ?std::Timestamp = date::parse(text)
+    if time == null {
+        return 0.0
+    }
+    return f64(time.unix_seconds()) * 1000.0
+}

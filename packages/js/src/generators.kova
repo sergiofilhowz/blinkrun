@@ -1,0 +1,601 @@
+import std::stack
+
+// Functions that stop and go on: generators, async functions and async generators.
+//
+// T_GENERATOR is the generator object, or for an async function a cell that no script sees:
+//   the header's class   what it is, G_*
+//   w2 = its status      STATUS_*, an integer
+//   w3 = its frame       a T_VALUES cell while it doesn't run: new.target, the number of arguments,
+//                        the registers
+//   w4 = where it goes on: the instruction | the register for what it gets << 32 | flags << 48
+//   w5 = an async function's promise; the requests that wait for an async generator, an array of
+//        how, value and promise for each
+
+const G_SYNC: u8 = 0
+
+const G_ASYNC_FUNCTION: u8 = 1
+
+const G_ASYNC: u8 = 2
+
+const STATUS_START: u64 = BITS_INT
+
+const STATUS_YIELDED: u64 = BITS_INT + 1
+
+const STATUS_AWAITING: u64 = BITS_INT + 2
+
+const STATUS_RUNNING: u64 = BITS_INT + 3
+
+const STATUS_DONE: u64 = BITS_INT + 4
+
+// An async generator that is done waits for the value given to its `return`.
+const STATUS_DRAINING: u64 = BITS_INT + 5
+
+// How a generator goes on: what a `yield` gives beside the value.
+const HOW_NEXT: i32 = 0
+
+const HOW_THROW: i32 = 1
+
+const HOW_RETURN: i32 = 2
+
+const YIELD_RESULT: u32 = 1
+
+const YIELD_THROWS: u32 = 2
+
+const NO_REGISTER: u32 = 0xFFFF
+
+fn (vm: mut Vm)->new_generator(sort: u8, proto: u32) u32 {
+    let g: u32 = vm->new_special(T_GENERATOR, u64(sort) << 24, proto, 4)
+    vm->put(g + 2, STATUS_RUNNING)
+    return g
+}
+
+// The instructions that may leave the frame. True: the interpreter returns `vm.result`, else it
+// goes on with the frame at `vm.fp`.
+fn (vm: mut Vm)->suspend(host: mut Host, i: u64) bool!Thrown {
+    let a: u32 = ra(i)
+    match u8.wrap(i) {
+        OP_START_GENERATOR => {
+            let f: Value = vm.register(0)
+            let proto: Value = try vm->get_value(mut host, f, Key.atom(A_PROTOTYPE))
+            let async: bool = (low(vm.w(vm.running_info() + 2)) & FN_ASYNC) != 0
+            var parent: Value = proto
+            let sort: u8
+            if async {
+                sort = G_ASYNC
+            } else {
+                sort = G_SYNC
+            }
+            if !proto.is_object() {
+                if async {
+                    parent = vm.intrinsic(Intrinsic.AsyncGeneratorPrototype)
+                } else {
+                    parent = vm.intrinsic(Intrinsic.GeneratorPrototype)
+                }
+            }
+            let g: u32 = vm->new_generator(sort, parent.cell())
+            vm->set_register(a, Value.object_at(g))
+            vm->save_frame(g, NO_REGISTER, 0)
+            vm->put(g + 2, STATUS_START)
+            return vm->leave(Value.object_at(g))
+        }
+        OP_START_ASYNC => {
+            let proto: u32 = vm.intrinsic(Intrinsic.ObjectPrototype).cell()
+            let g: u32 = vm->new_generator(G_ASYNC_FUNCTION, proto)
+            let p: Value = vm->promise()
+            vm->put(g + 5, p.bits)
+            vm->set_register(a, Value.object_at(g))
+            return false
+        }
+        OP_AWAIT => {
+            let g: u32 = vm.register(rc(i)).cell()
+            let v: Value = vm.register(rb(i))
+            let p: Value = try vm->promise_of(mut host, v)
+            vm->save_frame(g, a, rx(i))
+            vm->put(g + 2, STATUS_AWAITING)
+            vm->react(mut host, p, REACT_AWAIT, Value.object_at(g), UNDEFINED, UNDEFINED)
+            if (vm.on_stack(vm.fp - 1).bits & FR_GENERATOR) != 0 {
+                vm.result = UNDEFINED
+                return true
+            }
+            return vm->leave(vm.value_at(g + 5))
+        }
+        OP_YIELD => {
+            let g: u32 = vm.register(rc(i)).cell()
+            let v: Value = vm.register(rb(i))
+            vm->save_frame(g, a, rx(i))
+            vm->put(g + 2, STATUS_YIELDED)
+            if class_of(vm.w(g)) == G_ASYNC {
+                try vm->complete_request(mut host, g, v, false, false)
+                vm.result = UNDEFINED
+            } else if (rx(i) & YIELD_RESULT) != 0 {
+                vm.result = v
+            } else {
+                vm.result = vm->iterator_result(v, false)
+            }
+            return true
+        }
+        OP_END_ASYNC => {
+            let g: u32 = vm.register(rb(i)).cell()
+            let p: Value = vm.value_at(g + 5)
+            let v: Value = vm.register(a)
+            vm->finish_generator(g)
+            if rx(i) != 0 {
+                try vm->reject(mut host, p, v)
+            } else {
+                try vm->resolve(mut host, p, v)
+            }
+            if (vm.on_stack(vm.fp - 1).bits & FR_GENERATOR) != 0 {
+                vm.result = UNDEFINED
+                return true
+            }
+            return vm->leave(p)
+        }
+        _ => {
+            // The return of a derived constructor.
+            var v: Value = vm.register(a)
+            if !v.is_object() {
+                if !v.is_undefined() {
+                    return vm->throw_type(
+                        "Derived constructors may only return object or undefined",
+                    )
+                }
+                v = vm.register(rb(i))
+                if v.is_hole() {
+                    return vm->throw_not_ready(A_THIS)
+                }
+            }
+            vm->learn_instance(vm.fp, v.bits)
+            return vm->leave(v)
+        }
+    }
+}
+
+// Ends the running frame with a value: true when a native waits for it.
+fn (vm: mut Vm)->leave(v: Value) bool {
+    let s: Ptr<u64> = vm.stack->at()
+    let fp: u32 = vm.fp
+    if (rd(s, fp - 1) & FR_ENTRY) != 0 {
+        vm.result = v
+        return true
+    }
+    let back: u64 = rd(s, fp - 3)
+    let caller: u64 = rd(s, fp - 2)
+    wr(s, low(caller) + high(back), v.bits)
+    vm.fp = low(caller)
+    vm.sp = high(caller)
+    vm.pc = low(back)
+    return false
+}
+
+// Keeps the running frame in a generator, to go on behind the instruction that runs.
+fn (vm: mut Vm)->save_frame(g: u32, register: u32, flags: u32) {
+    let count: u32 = high(vm.w(vm.running_info() + 1)) & 0xFFFF
+    let cell: u32
+    if vm.w(g + 3) != BITS_UNDEFINED {
+        cell = vm.value_at(g + 3).cell()
+    } else {
+        cell = vm->alloc(count + 3)
+        vm->put(cell, values_header(count + 2))
+        vm->put(g + 3, Value.cell_at(cell).bits)
+    }
+    let h: Ptr<u64> = vm.cells->words_mut()
+    let s: Ptr<u64> = vm.stack->at()
+    wr(h, cell + 1, rd(s, vm.fp - 4))
+    wr(h, cell + 2, u64(low(rd(s, vm.fp - 1))))
+    for n in 0..<count {
+        wr(h, cell + 3 + n, rd(s, vm.fp + n))
+    }
+    vm->put(g + 4, pair(vm.pc, register | (flags << 16)))
+}
+
+fn (vm: mut Vm)->finish_generator(g: u32) {
+    vm->put(g + 2, STATUS_DONE)
+    vm->put(g + 3, BITS_UNDEFINED)
+}
+
+// Puts the frame of a generator back on the stack and runs it until it stops again.
+fn (vm: mut Vm)->continue_frame(host: mut Host, g: u32, how: i32, v: Value) Value!Thrown {
+    if stack::is_low() {
+        return vm->throw_too_deep()
+    }
+    let cell: u32 = vm.value_at(g + 3).cell()
+    let count: u32 = high(vm.w(cell)) - 2
+    let at: u32 = vm.sp + FRAME_HEAD
+    if at + count + FRAME_ROOM > vm.stack_soft {
+        try vm->use_stack(at + count + FRAME_ROOM)
+    }
+    let h: Ptr<u64> = vm.cells->words_mut()
+    let s: Ptr<u64> = vm.stack->at()
+    wr(s, at - 4, rd(h, cell + 1))
+    wr(s, at - 3, pair(vm.pc, g))
+    wr(s, at - 2, pair(vm.fp, vm.sp))
+    wr(s, at - 1, rd(h, cell + 2) | FR_ENTRY | FR_GENERATOR)
+    for n in 0..<count {
+        wr(s, at + n, rd(h, cell + 3 + n))
+    }
+    let status: u64 = vm.w(g + 2)
+    let on: u64 = vm.w(g + 4)
+    let register: u32 = high(on) & 0xFFFF
+    let throwing: bool
+    if status == STATUS_AWAITING {
+        let returns: bool = ((high(on) >> 16) & YIELD_THROWS) != 0
+        throwing = how == HOW_THROW && !returns
+        if returns {
+            let after: i32
+            if how == HOW_THROW {
+                after = HOW_THROW
+            } else {
+                after = HOW_RETURN
+            }
+            wr(s, at + register + 1, Value.int(after).bits)
+        }
+    } else if status == STATUS_YIELDED {
+        throwing = how == HOW_THROW && ((high(on) >> 16) & YIELD_THROWS) == 0
+        if !throwing {
+            wr(s, at + register + 1, Value.int(how).bits)
+        }
+    } else {
+        throwing = false
+    }
+    if throwing {
+        vm.exception = v
+    } else if register != NO_REGISTER {
+        wr(s, at + register, v.bits)
+    }
+    vm.fp = at
+    vm.sp = at + count
+    vm.pc = low(on)
+    if throwing {
+        vm->note_throw()
+    }
+    vm->put(g + 2, STATUS_RUNNING)
+    return try vm->run_from(mut host, at, throwing)
+}
+
+fn (how: Resume).number() i32 {
+    match how {
+        Resume.Next => return HOW_NEXT
+        Resume.Return => return HOW_RETURN
+        Resume.Throw => return HOW_THROW
+    }
+}
+
+fn (vm: Vm).is_generator(v: Value, sort: u8) bool {
+    return (
+        v.is_object() && kind_of(vm.w(v.cell())) == T_GENERATOR && class_of(vm.w(v.cell())) == sort
+    )
+}
+
+// Goes on with a generator: gives `{value, done}`, a TypeError when `g` is none or runs already.
+pub fn (vm: mut Vm)->resume_generator(
+    host: mut Host,
+    g: Value,
+    how: Resume,
+    v: Value,
+) Value!Thrown {
+    if !vm.is_generator(g, G_SYNC) {
+        return vm->throw_type(
+            "Method [Generator].prototype.${how.name()} called on incompatible receiver ${vm.show(g)}",
+        )
+    }
+    let c: u32 = g.cell()
+    let status: u64 = vm.w(c + 2)
+    if status == STATUS_RUNNING {
+        return vm->throw_type("Generator is already running")
+    }
+    if status == STATUS_DONE || (status == STATUS_START && how != Resume.Next) {
+        vm->finish_generator(c)
+        match how {
+            Resume.Next => return vm->iterator_result(UNDEFINED, true)
+            Resume.Return => return vm->iterator_result(v, true)
+            Resume.Throw => return vm->throw_value(v)
+        }
+    }
+    let r: Value!Thrown = vm->continue_frame(mut host, c, how.number(), v)
+    if r.error != null {
+        vm->finish_generator(c)
+        return r.error
+    }
+    if vm.w(c + 2) == STATUS_RUNNING {
+        vm->finish_generator(c)
+        return vm->iterator_result(r, true)
+    }
+    return r
+}
+
+// What an `await` waited for is there.
+fn (vm: mut Vm)->wake(host: mut Host, x: Value, v: Value, failed: bool) !Thrown {
+    let g: u32 = x.cell()
+    let how: i32
+    if failed {
+        how = HOW_THROW
+    } else {
+        how = HOW_NEXT
+    }
+    let r: Value!Thrown = vm->continue_frame(mut host, g, how, v)
+    if class_of(vm.w(g)) == G_ASYNC {
+        let out: Value
+        if r.error == null {
+            out = r
+        } else if r.error == Thrown.Terminated {
+            return r.error
+        } else {
+            out = HOLE
+        }
+        try vm->after_step(mut host, g, out)
+        try vm->pump(mut host, g)
+        return
+    }
+    if r.error != null {
+        return r.error
+    }
+}
+
+// Async generators.
+
+// Goes on with an async generator: gives the promise of `{value, done}`.
+pub fn (vm: mut Vm)->resume_async_generator(
+    host: mut Host,
+    g: Value,
+    how: Resume,
+    v: Value,
+) Value!Thrown {
+    let p: Value = vm->promise()
+    if !vm.is_generator(g, G_ASYNC) {
+        let e: Value = vm->error(
+            ErrorKind.Type,
+            "Method [AsyncGenerator].prototype.${how.name()} called on incompatible receiver ${vm.show(g)}",
+        )
+        try vm->reject(mut host, p, e)
+        return p
+    }
+    let c: u32 = g.cell()
+    if vm.w(c + 5) == BITS_UNDEFINED {
+        vm->put(c + 5, Value.object_at(vm->new_array(0, 0)).bits)
+    }
+    let queue: u32 = vm.value_at(c + 5).cell()
+    vm->append_element(queue, Value.int(how.number()).bits)
+    vm->append_element(queue, v.bits)
+    vm->append_element(queue, p.bits)
+    try vm->pump(mut host, c)
+    return p
+}
+
+// Settles the promise of the first request of an async generator.
+fn (vm: mut Vm)->complete_request(
+    host: mut Host,
+    g: u32,
+    v: Value,
+    done: bool,
+    failed: bool,
+) !Thrown {
+    let queue: Value = vm.value_at(g + 5)
+    let p: Value = vm.value_at(vm.elements_of(queue.cell()) + 3)
+    vm->splice_elements(queue, 0, 3, [])
+    if failed {
+        try vm->reject(mut host, p, v)
+    } else {
+        try vm->resolve(mut host, p, vm->iterator_result(v, done))
+    }
+}
+
+// Looks at how the frame of an async generator stopped: `r` is what it gave, HOLE when it threw.
+fn (vm: mut Vm)->after_step(host: mut Host, g: u32, r: Value) !Thrown {
+    if vm.w(g + 2) != STATUS_RUNNING {
+        return
+    }
+    vm->finish_generator(g)
+    if r.is_hole() {
+        let reason: Value = vm->take_exception()
+        try vm->complete_request(mut host, g, reason, false, true)
+        return
+    }
+    try vm->complete_request(mut host, g, r, true, false)
+}
+
+// Serves the requests of an async generator as long as it is free to.
+fn (vm: mut Vm)->pump(host: mut Host, g: u32) !Thrown {
+    for {
+        let queue: Value = vm.value_at(g + 5)
+        if !queue.is_object() || vm.array_length(queue) == 0 {
+            return
+        }
+        let first: u32 = vm.elements_of(queue.cell()) + 1
+        let how: i32 = vm.value_at(first).as_int()
+        let v: Value = vm.value_at(first + 1)
+        let status: u64 = vm.w(g + 2)
+        match status {
+            STATUS_RUNNING, STATUS_AWAITING, STATUS_DRAINING => return
+            STATUS_DONE => {
+                if how == HOW_NEXT {
+                    try vm->complete_request(mut host, g, UNDEFINED, true, false)
+                } else if how == HOW_THROW {
+                    try vm->complete_request(mut host, g, v, false, true)
+                } else {
+                    vm->put(g + 2, STATUS_DRAINING)
+                    let p: Value!Thrown = vm->promise_of(mut host, v)
+                    if p.error == null {
+                        let x: Value = Value.object_at(g)
+                        vm->react(mut host, p, REACT_RETURN, x, UNDEFINED, UNDEFINED)
+                        return
+                    }
+                    if p.error == Thrown.Terminated {
+                        return p.error
+                    }
+                    let reason: Value = vm->take_exception()
+                    vm->put(g + 2, STATUS_DONE)
+                    try vm->complete_request(mut host, g, reason, false, true)
+                }
+            }
+            _ => {
+                if status == STATUS_START && how != HOW_NEXT {
+                    vm->finish_generator(g)
+                    continue
+                }
+                let r: Value!Thrown = vm->continue_frame(mut host, g, how, v)
+                let out: Value
+                if r.error == null {
+                    out = r
+                } else if r.error == Thrown.Terminated {
+                    return r.error
+                } else {
+                    out = HOLE
+                }
+                try vm->after_step(mut host, g, out)
+            }
+        }
+    }
+}
+
+// The value given to `return` of an async generator that is done has settled.
+fn (vm: mut Vm)->drained(host: mut Host, x: Value, v: Value, failed: bool) !Thrown {
+    let g: u32 = x.cell()
+    vm->put(g + 2, STATUS_DONE)
+    try vm->complete_request(mut host, g, v, true, failed)
+    try vm->pump(mut host, g)
+}
+
+// Iterators of `for await` over what has only plain ones (%AsyncFromSyncIteratorPrototype%): an
+// internal object with the iterator and its `next`.
+
+const CLASS_ASYNC_FROM_SYNC: u8 = 254
+
+fn (vm: mut Vm)->make_async_from_sync() {
+    let proto: Value = vm->object_with(vm.intrinsic(Intrinsic.AsyncIteratorPrototype))
+    vm->method(proto, "next", vm->add_native(Vm.async_from_sync_next), 1)
+    vm->method(proto, "return", vm->add_native(Vm.async_from_sync_return), 1)
+    vm->method(proto, "throw", vm->add_native(Vm.async_from_sync_throw), 1)
+    vm.unwrap_native = vm->add_native(Vm.unwrap_result)
+    vm.close_native = vm->add_native(Vm.close_and_rethrow)
+    vm.async_from_sync_prototype = proto
+}
+
+fn (vm: mut Vm)->async_from_sync(w: Walker) Value {
+    let proto: Value = vm.async_from_sync_prototype
+    let o: Value = vm->internal_object(proto, CLASS_ASYNC_FROM_SYNC, 2)
+    vm->set_internal(o, 0, w.walked)
+    vm->set_internal(o, 1, w.next)
+    return o
+}
+
+fn (vm: mut Vm)->async_from_sync_next(host: mut Host, args: Args) Value!Thrown {
+    let p: Value = vm->promise()
+    let walked: Value = vm.internal(args.this, 0)
+    let next: Value = vm.internal(args.this, 1)
+    let given: List<Value> = vm.args_from(args, 0)
+    let r: Value!Thrown = vm->call(mut host, next, walked, given)
+    if r.error != null {
+        try vm->reject_thrown(mut host, p, r.error)
+        return p
+    }
+    try vm->settle_sync_result(mut host, p, r, walked, true)
+    return p
+}
+
+fn (vm: mut Vm)->async_from_sync_return(host: mut Host, args: Args) Value!Thrown {
+    let p: Value = vm->promise()
+    let walked: Value = vm.internal(args.this, 0)
+    let f: Value!Thrown = vm->get_method(mut host, walked, Key.atom(A_RETURN))
+    if f.error != null {
+        try vm->reject_thrown(mut host, p, f.error)
+        return p
+    }
+    if f.is_undefined() {
+        try vm->resolve(mut host, p, vm->iterator_result(vm.arg(args, 0), true))
+        return p
+    }
+    let given: List<Value> = vm.args_from(args, 0)
+    let r: Value!Thrown = vm->call(mut host, f, walked, given)
+    if r.error != null {
+        try vm->reject_thrown(mut host, p, r.error)
+        return p
+    }
+    try vm->settle_sync_result(mut host, p, r, walked, false)
+    return p
+}
+
+fn (vm: mut Vm)->async_from_sync_throw(host: mut Host, args: Args) Value!Thrown {
+    let p: Value = vm->promise()
+    let walked: Value = vm.internal(args.this, 0)
+    let f: Value!Thrown = vm->get_method(mut host, walked, Key.atom(A_THROW))
+    if f.error != null {
+        try vm->reject_thrown(mut host, p, f.error)
+        return p
+    }
+    if f.is_undefined() {
+        let closed: !Thrown = vm->close_value(mut host, walked, false)
+        if closed.error != null {
+            try vm->reject_thrown(mut host, p, closed.error)
+            return p
+        }
+        let e: Value = vm->error(ErrorKind.Type, "The iterator does not provide a 'throw' method")
+        try vm->reject(mut host, p, e)
+        return p
+    }
+    let given: List<Value> = vm.args_from(args, 0)
+    let r: Value!Thrown = vm->call(mut host, f, walked, given)
+    if r.error != null {
+        try vm->reject_thrown(mut host, p, r.error)
+        return p
+    }
+    try vm->settle_sync_result(mut host, p, r, walked, true)
+    return p
+}
+
+// `AsyncFromSyncIteratorContinuation`.
+fn (vm: mut Vm)->settle_sync_result(
+    host: mut Host,
+    p: Value,
+    r: Value,
+    walked: Value,
+    closes: bool,
+) !Thrown {
+    let settled: !Thrown = vm->follow_sync_result(mut host, p, r, walked, closes)
+    if settled.error != null {
+        try vm->reject_thrown(mut host, p, settled.error)
+    }
+}
+
+fn (vm: mut Vm)->follow_sync_result(
+    host: mut Host,
+    p: Value,
+    r: Value,
+    walked: Value,
+    closes: bool,
+) !Thrown {
+    if !r.is_object() {
+        return vm->throw_not_result(r)
+    }
+    let last: Value = try vm->get_value(mut host, r, Key.atom(A_DONE))
+    let done: bool = vm.truthy(last)
+    let v: Value = try vm->get_value(mut host, r, Key.atom(A_VALUE))
+    let inner: Value!Thrown = vm->promise_of(mut host, v)
+    if inner.error != null {
+        if !done && closes && inner.error == Thrown.Exception {
+            try vm->close_value(mut host, walked, true)
+        }
+        return inner.error
+    }
+    let unwrap: u32 = vm.unwrap_native
+    let ok: Value = vm->native_closure(unwrap, "", 1, Value.boolean(done))
+    let mistake: Value
+    if !done && closes {
+        let id: u32 = vm.close_native
+        mistake = vm->native_closure(id, "", 1, walked)
+    } else {
+        mistake = UNDEFINED
+    }
+    vm->react(mut host, inner, REACT_CALL, ok, mistake, p)
+}
+
+fn (vm: mut Vm)->unwrap_result(_: mut Host, args: Args) Value!Thrown {
+    let done: Value = vm.function_data(vm.callee(args))
+    return vm->iterator_result(vm.arg(args, 0), done == TRUE)
+}
+
+fn (vm: mut Vm)->close_and_rethrow(host: mut Host, args: Args) Value!Thrown {
+    let walked: Value = vm.function_data(vm.callee(args))
+    vm.exception = vm.arg(args, 0)
+    try vm->close_value(mut host, walked, true)
+    return vm->throw_value(vm.arg(args, 0))
+}

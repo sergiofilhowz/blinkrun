@@ -1,0 +1,590 @@
+// CSS gradients as gfx draws them: Blink's `CSSGradientValue`.
+
+import css
+import gfx
+import gfx::raster
+import std::math
+
+fn unit(degrees: f64) f64 {
+    return degrees * math::PI / 180.0
+}
+
+struct Ends {
+    from: raster::Point,
+    to: raster::Point,
+}
+
+fn point(x: f32, y: f32) raster::Point {
+    return raster::Point{ x: x, y: y }
+}
+
+fn ends_of_angle(degrees: f32, w: f32, h: f32) Ends {
+    var angle: f32 = degrees % 360.0
+    if angle < 0.0 {
+        angle += 360.0
+    }
+    if angle == 0.0 {
+        return Ends{ from: point(0.0, h), to: point(0.0, 0.0) }
+    }
+    if angle == 90.0 {
+        return Ends{ from: point(0.0, 0.0), to: point(w, 0.0) }
+    }
+    if angle == 180.0 {
+        return Ends{ from: point(0.0, 0.0), to: point(0.0, h) }
+    }
+    if angle == 270.0 {
+        return Ends{ from: point(w, 0.0), to: point(0.0, 0.0) }
+    }
+    let slope = f32(math::tan(unit(90.0 - f64(angle))))
+    let across: f32 = -1.0 / slope
+    let half_w: f32 = w / 2.0
+    let half_h: f32 = h / 2.0
+    let x: f32
+    var y: f32 = half_h
+    if angle > 180.0 {
+        x = -half_w
+    } else {
+        x = half_w
+    }
+    if angle > 90.0 && angle < 270.0 {
+        y = -half_h
+    }
+    let c: f32 = y - across * x
+    let end_x: f32 = c / (slope - across)
+    let end_y: f32 = across * end_x + c
+    return Ends{
+        from: point(half_w - end_x, half_h + end_y),
+        to: point(half_w + end_x, half_h - end_y),
+    }
+}
+
+fn linear_ends(g: css::Gradient, w: f32, h: f32) Ends {
+    if g.to_x == 0 && g.to_y == 0 {
+        return ends_of_angle(g.angle, w, h)
+    }
+    if g.to_x == 0 {
+        if g.to_y < 0 {
+            return Ends{ from: point(0.0, h), to: point(0.0, 0.0) }
+        }
+        return Ends{ from: point(0.0, 0.0), to: point(0.0, h) }
+    }
+    if g.to_y == 0 {
+        if g.to_x < 0 {
+            return Ends{ from: point(w, 0.0), to: point(0.0, 0.0) }
+        }
+        return Ends{ from: point(0.0, 0.0), to: point(w, 0.0) }
+    }
+    // Towards a corner the colours of the middle lie on the line between the other two.
+    var rise: f32 = w
+    var run: f32 = h
+    if g.to_x < 0 {
+        run = -run
+    }
+    if g.to_y > 0 {
+        rise = -rise
+    }
+    let angle: f64 = 90.0 - math::atan2(f64(rise), f64(run)) * 180.0 / math::PI
+    return ends_of_angle(f32(angle), w, h)
+}
+
+struct Radii {
+    x: f32,
+    y: f32,
+}
+
+fn radii_to_side(at: raster::Point, w: f32, h: f32, circle: bool, far: bool) Radii {
+    let left: f32 = math::abs(at.x)
+    let right: f32 = math::abs(w - at.x)
+    let top: f32 = math::abs(at.y)
+    let bottom: f32 = math::abs(h - at.y)
+    let x: f32
+    let y: f32
+    if far {
+        x = math::max(left, right)
+        y = math::max(top, bottom)
+        if circle {
+            return Radii{ x: math::max(x, y), y: math::max(x, y) }
+        }
+    } else {
+        x = math::min(left, right)
+        y = math::min(top, bottom)
+        if circle {
+            return Radii{ x: math::min(x, y), y: math::min(x, y) }
+        }
+    }
+    return Radii{ x: x, y: y }
+}
+
+fn distance(x: f32, y: f32) f32 {
+    return math::sqrt(x * x + y * y)
+}
+
+fn radii_to_corner(at: raster::Point, w: f32, h: f32, circle: bool, far: bool) Radii {
+    let xs: [4]f32 = [0.0, w, w, 0.0]
+    let ys: [4]f32 = [0.0, 0.0, h, h]
+    var best: usize = 0
+    var reach: f32 = distance(at.x, at.y)
+    for i in 1..<4 {
+        let d: f32 = distance(at.x - xs[i], at.y - ys[i])
+        if (far && d > reach) || (!far && d < reach) {
+            best = i
+            reach = d
+        }
+    }
+    if circle {
+        return Radii{ x: reach, y: reach }
+    }
+    // The ellipse has the ratio of the one that ends at the sides.
+    let side: Radii = radii_to_side(at, w, h, false, far)
+    if side.x == 0.0 || side.y == 0.0 {
+        return Radii{ x: 0.0, y: 0.0 }
+    }
+    let ratio: f32 = side.x / side.y
+    let dx: f32 = xs[best] - at.x
+    let dy: f32 = ys[best] - at.y
+    let a: f32 = math::sqrt(dx * dx + dy * dy * ratio * ratio)
+    return Radii{ x: a, y: a / ratio }
+}
+
+fn radial_radii(t: css::StyleTables, g: css::Gradient, at: raster::Point, w: f32, h: f32) Radii {
+    match g.extent {
+        css::GradientExtent.Explicit => {
+            let x: f32 = math::max(t.resolve_or_zero(g.radius_x, w), 0.0)
+            if g.circle {
+                return Radii{ x: x, y: x }
+            }
+            return Radii{ x: x, y: math::max(t.resolve_or_zero(g.radius_y, h), 0.0) }
+        }
+        css::GradientExtent.ClosestSide => return radii_to_side(at, w, h, g.circle, false)
+        css::GradientExtent.FarthestSide => return radii_to_side(at, w, h, g.circle, true)
+        css::GradientExtent.ClosestCorner => return radii_to_corner(at, w, h, g.circle, false)
+        _ => return radii_to_corner(at, w, h, g.circle, true)
+    }
+}
+
+// A stop at its place on the gradient's line, 0 to 1 from its start to its end.
+struct Placed {
+    at: f32,
+    color: gfx::Color,
+    hint: bool,
+}
+
+fn place_stops(t: css::StyleTables, g: css::Gradient, length: f32) List<Placed> {
+    var out = List<Placed>.new()
+    let count: usize = g.stops.len()
+    out->reserve(count)
+    var known = List<bool>.new()
+    var last: f32 = 0.0
+    for i, s in g.stops {
+        var at: f32 = 0.0
+        var here: bool = true
+        match s.position {
+            css::Length.Percent => at = s.position.v / 100.0
+            css::Length.Px, css::Length.Calc => {
+                if length > 0.0 {
+                    at = t.resolve_or_zero(s.position, length) / length
+                }
+            }
+            _ => {
+                here = i == 0 || i + 1 == count
+                if i > 0 && i + 1 == count {
+                    at = 1.0
+                }
+            }
+        }
+        if here {
+            // No stop comes before the one it follows.
+            if i > 0 {
+                at = math::max(at, last)
+            }
+            last = at
+        }
+        known->push(here)
+        out->push(Placed{ at: at, color: color_of(s.color), hint: s.hint })
+    }
+    var i: usize = 1
+    for i < count {
+        if known[i] {
+            i += 1
+            continue
+        }
+        let first: usize = i - 1
+        for !known[i] {
+            i += 1
+        }
+        let step: f32 = (out[i].at - out[first].at) / f32(i - first)
+        for k in (first + 1)..<i {
+            out[k].at = out[first].at + f32(k - first) * step
+        }
+    }
+    return out
+}
+
+fn mixed(a: gfx::Color, b: gfx::Color, by: f32) gfx::Color {
+    let alpha: f32 = a.a + (b.a - a.a) * by
+    if alpha <= 0.0 {
+        return CLEAR
+    }
+    return gfx::Color{
+        r: (a.r * a.a + (b.r * b.a - a.r * a.a) * by) / alpha,
+        g: (a.g * a.a + (b.g * b.a - a.g * a.a) * by) / alpha,
+        b: (a.b * a.a + (b.b * b.a - a.b * a.a) * by) / alpha,
+        a: alpha,
+    }
+}
+
+// Hints become nine stops on the curve CSS asks for.
+fn without_hints(g: css::Gradient, stops: own List<Placed>) List<Placed> {
+    var any: bool = false
+    for s in stops {
+        any = any || s.hint
+    }
+    if !any {
+        return stops
+    }
+    var out = List<Placed>.new()
+    for i, s in stops {
+        if !s.hint || i == 0 || i + 1 >= stops.len() {
+            out->push(s)
+            continue
+        }
+        let a: Placed = stops[i - 1]
+        let b: Placed = stops[i + 1]
+        let left: f32 = s.at - a.at
+        let right: f32 = b.at - s.at
+        let whole: f32 = b.at - a.at
+        if math::abs(left - right) < 0.000_001 {
+            continue
+        }
+        if left <= 0.0 {
+            out->push(Placed{ at: s.at, color: b.color, hint: false })
+            continue
+        }
+        if right <= 0.0 {
+            out->push(Placed{ at: s.at, color: a.color, hint: false })
+            continue
+        }
+        var ats: [9]f32 = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+        if left > right {
+            for k in 0..<7 {
+                ats[k] = a.at + left * (7.0 + f32(k)) / 13.0
+            }
+            ats[7] = s.at + right / 3.0
+            ats[8] = s.at + right * 2.0 / 3.0
+        } else {
+            ats[0] = a.at + left / 3.0
+            ats[1] = a.at + left * 2.0 / 3.0
+            for k in 0..<7 {
+                ats[k + 2] = s.at + right * f32(k) / 13.0
+            }
+        }
+        let power: f64 = math::log(0.5) / math::log(f64(left / whole))
+        for at in ats {
+            let share: f64 = math::pow(f64((at - a.at) / whole), power)
+            out->push(
+                Placed{
+                    at: at,
+                    color: mix_in(g.space, g.hue, a.color, b.color, f32(share)),
+                    hint: false,
+                },
+            )
+        }
+    }
+    return out
+}
+
+fn is_plain_space(space: css::ColorFunction) bool {
+    return space == css::ColorFunction.Rgb || space == css::ColorFunction.Srgb
+}
+
+fn mix_in(
+    space: css::ColorFunction,
+    hue: css::HuePath,
+    a: gfx::Color,
+    b: gfx::Color,
+    by: f32,
+) gfx::Color {
+    if is_plain_space(space) {
+        return mixed(a, b, by)
+    }
+    let one: Parts = to_space(space, a)
+    var two: Parts = to_space(space, b)
+    let round: ?usize = hue_part(space)
+    var from: Parts = one
+    if round != null {
+        // A gray has no hue of its own.
+        let chroma: usize = 1
+        if one.v[chroma] < 0.000_1 {
+            from.v[round] = two.v[round]
+        }
+        if two.v[chroma] < 0.000_1 {
+            two.v[round] = from.v[round]
+        }
+        var turn: f32 = two.v[round] - from.v[round]
+        match hue {
+            css::HuePath.Shorter => {
+                if turn > 180.0 {
+                    turn -= 360.0
+                } else if turn < -180.0 {
+                    turn += 360.0
+                }
+            }
+            css::HuePath.Longer => {
+                if turn > 0.0 && turn < 180.0 {
+                    turn -= 360.0
+                } else if turn > -180.0 && turn <= 0.0 {
+                    turn += 360.0
+                }
+            }
+            css::HuePath.Increasing => {
+                if turn < 0.0 {
+                    turn += 360.0
+                }
+            }
+            css::HuePath.Decreasing => {
+                if turn > 0.0 {
+                    turn -= 360.0
+                }
+            }
+        }
+        two.v[round] = from.v[round] + turn
+    }
+    let alpha: f32 = a.a + (b.a - a.a) * by
+    if alpha <= 0.0 {
+        return CLEAR
+    }
+    var out = Parts{ v: [0.0, 0.0, 0.0] }
+    for i in 0..<3 {
+        if round != null && round == i {
+            out.v[i] = from.v[i] + (two.v[i] - from.v[i]) * by
+        } else {
+            out.v[i] = (from.v[i] * a.a + (two.v[i] * b.a - from.v[i] * a.a) * by) / alpha
+        }
+    }
+    return from_space(space, out, alpha)
+}
+
+// The curve through another colour space as straight pieces, fine enough to round to the same
+// colours.
+const PIECES: usize = 24
+
+fn bent(g: css::Gradient, stops: own List<Placed>) List<Placed> {
+    if is_plain_space(g.space) {
+        return stops
+    }
+    var out = List<Placed>.new()
+    for i, s in stops {
+        if i > 0 && stops[i - 1].at < s.at && stops[i - 1].color != s.color {
+            let a: Placed = stops[i - 1]
+            for k in 1..<PIECES {
+                let by: f32 = f32(k) / f32(PIECES)
+                out->push(
+                    Placed{
+                        at: a.at + (s.at - a.at) * by,
+                        color: mix_in(g.space, g.hue, a.color, s.color, by),
+                        hint: false,
+                    },
+                )
+            }
+        }
+        out->push(s)
+    }
+    return out
+}
+
+// The gradient that fills a box of `w` by `h` px with its corner at (x, y).
+fn gradient_for(
+    t: css::StyleTables,
+    g: css::Gradient,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+) gfx::Gradient {
+    let matrix = raster::Matrix.translation(x, y)
+    let length: f32
+    var ends: Ends = Ends{ from: point(0.0, 0.0), to: point(0.0, 0.0) }
+    var center: raster::Point = point(0.0, 0.0)
+    var radii = Radii{ x: 0.0, y: 0.0 }
+    match g.kind {
+        css::GradientKind.Linear => {
+            ends = linear_ends(g, w, h)
+            length = distance(ends.to.x - ends.from.x, ends.to.y - ends.from.y)
+        }
+        css::GradientKind.Radial => {
+            center = point(t.resolve_or_zero(g.center_x, w), t.resolve_or_zero(g.center_y, h))
+            radii = radial_radii(t, g, center, w, h)
+            length = radii.x
+        }
+        css::GradientKind.Conic => {
+            center = point(t.resolve_or_zero(g.center_x, w), t.resolve_or_zero(g.center_y, h))
+            length = 1.0
+        }
+    }
+    var placed: List<Placed> = bent(g, without_hints(g, place_stops(t, g, length)))
+    var out = gfx::Gradient{
+        shape: gfx::GradientShape.Linear{ from: ends.from, to: ends.to },
+        stops: List<gfx::Stop>.new(),
+        spread: gfx::Spread.Pad,
+        premultiplied: true,
+        matrix: matrix,
+    }
+    if placed.len() == 0 {
+        out.stops->push(gfx::Stop{ at: 0.0, color: CLEAR })
+        return out
+    }
+    if g.repeating {
+        out.spread = gfx::Spread.Repeat
+    }
+    if g.kind == css::GradientKind.Conic {
+        fill_conic(mut out, g, placed, center)
+        return out
+    }
+    // The ends move to the first and last stop, which stand at 0 and 1 then.
+    var first: f32 = placed[0].at
+    let last: f32 = placed[placed.len() - 1].at
+    let radial: bool = g.kind == css::GradientKind.Radial
+    var span: f32 = last - first
+    let outside: bool = first < 0.0 || last > 1.0
+    if span <= 0.000_001 {
+        let at: f32 = math::clamp(first, 0.0, 1.0)
+        if !g.repeating {
+            out.stops->push(gfx::Stop{ at: at, color: placed[0].color })
+        }
+        out.stops->push(gfx::Stop{ at: at, color: placed[placed.len() - 1].color })
+        first = 0.0
+        span = 1.0
+    } else if g.repeating || outside {
+        if radial && first < 0.0 && !g.repeating {
+            // Nothing is nearer than the centre: the part before it is cut off.
+            placed = cut_before_zero(own placed)
+            first = 0.0
+            span = last
+        }
+        for s in placed {
+            out.stops->push(
+                gfx::Stop{ at: math::clamp((s.at - first) / span, 0.0, 1.0), color: s.color },
+            )
+        }
+    } else {
+        for s in placed {
+            out.stops->push(gfx::Stop{ at: s.at, color: s.color })
+        }
+        first = 0.0
+        span = 1.0
+    }
+    if !radial {
+        let dx: f32 = ends.to.x - ends.from.x
+        let dy: f32 = ends.to.y - ends.from.y
+        out.shape = gfx::GradientShape.Linear{
+            from: point(ends.from.x + first * dx, ends.from.y + first * dy),
+            to: point(ends.from.x + (first + span) * dx, ends.from.y + (first + span) * dy),
+        }
+        return out
+    }
+    var inner: f32 = first * radii.x
+    var outer: f32 = (first + span) * radii.x
+    if g.repeating && inner < 0.0 {
+        // Whole rounds further out look the same.
+        let rounds: f32 = math::ceil(-inner / (outer - inner))
+        let by: f32 = rounds * (outer - inner)
+        inner += by
+        outer += by
+    }
+    out.shape = gfx::GradientShape.Radial{
+        from: center,
+        from_radius: inner,
+        to: center,
+        to_radius: math::max(outer, 0.000_01),
+    }
+    if radii.x != radii.y && radii.y > 0.0 {
+        let ratio: f32 = radii.y / radii.x
+        out.matrix = raster::Matrix{
+            a: 1.0,
+            b: 0.0,
+            c: 0.0,
+            d: ratio,
+            e: x,
+            f: y + center.y * (1.0 - ratio),
+        }
+    }
+    return out
+}
+
+fn cut_before_zero(stops: own List<Placed>) List<Placed> {
+    var out = List<Placed>.new()
+    for i, s in stops {
+        if s.at < 0.0 {
+            if i + 1 < stops.len() && stops[i + 1].at > 0.0 {
+                let b: Placed = stops[i + 1]
+                out->push(
+                    Placed{
+                        at: 0.0,
+                        color: mixed(s.color, b.color, -s.at / (b.at - s.at)),
+                        hint: false,
+                    },
+                )
+            }
+            continue
+        }
+        out->push(s)
+    }
+    return out
+}
+
+// The turn begins at `angle` from the top. Repeating stops are written out over the whole turn.
+fn fill_conic(
+    out: mut gfx::Gradient,
+    g: css::Gradient,
+    placed: List<Placed>,
+    center: raster::Point,
+) {
+    out.shape = gfx::GradientShape.Conic{ center: center, start: f32(unit(f64(g.angle) - 90.0)) }
+    out.spread = gfx::Spread.Pad
+    let first: f32 = placed[0].at
+    let last: f32 = placed[placed.len() - 1].at
+    let span: f32 = last - first
+    let turns: f32
+    let rounds: usize
+    if g.repeating && span <= 0.000_001 {
+        out.stops->push(gfx::Stop{ at: 0.0, color: placed[placed.len() - 1].color })
+        return
+    }
+    if g.repeating {
+        turns = -math::ceil(first / span)
+        rounds = usize(math::min(math::ceil(1.0 / span) + 2.0, 4000.0))
+    } else {
+        turns = 0.0
+        rounds = 1
+    }
+    var before: ?Placed = null
+    for k in 0..<rounds {
+        let by: f32 = (turns + f32(k)) * span
+        for s in placed {
+            let at: f32 = s.at + by
+            let here = Placed{ at: at, color: s.color, hint: false }
+            if at < 0.0 {
+                before = here
+                continue
+            }
+            if before != null && before.at < 0.0 && at > 0.0 {
+                let color: gfx::Color = mixed(before.color, s.color, -before.at / (at - before.at))
+                out.stops->push(gfx::Stop{ at: 0.0, color: color })
+            }
+            if at > 1.0 {
+                if before != null && before.at < 1.0 {
+                    let share: f32 = (1.0 - before.at) / (at - before.at)
+                    out.stops->push(
+                        gfx::Stop{ at: 1.0, color: mixed(before.color, s.color, share) },
+                    )
+                }
+                return
+            }
+            out.stops->push(gfx::Stop{ at: at, color: s.color })
+            before = here
+        }
+    }
+    if out.stops.len() == 0 {
+        out.stops->push(gfx::Stop{ at: 0.0, color: placed[placed.len() - 1].color })
+    }
+}

@@ -1,0 +1,37 @@
+import std::testing
+
+// Scripts without an end stop when the host's `now` ends the realm, and nothing of it runs after
+// that.
+fn ends(source: String) bool {
+    var vm: Vm = small_realm()
+    var h: TestHost = TestHost.new()
+    h.patience = 3
+    let code: Code!SyntaxError = compile(source, "test.js", Options{ .. })
+    if code.error != null {
+        panic("${code.error.message}")
+    }
+    let r: Value!Thrown = vm->run_script(mut h, code)
+    var thrown: ?Thrown = r.error
+    if thrown == null {
+        let jobs: !Thrown = vm->run_jobs(mut h)
+        thrown = jobs.error
+    }
+    let more: Code!SyntaxError = compile("1", "test.js", Options{ .. })
+    if more.error != null {
+        return false
+    }
+    let after: Value!Thrown = vm->run_script(mut h, more)
+    return thrown == Thrown.Terminated && after.error == Thrown.Terminated && vm.is_terminated()
+}
+
+test "a loop without an end" {
+    testing::expect(ends("while (true);"))
+    testing::expect(ends("for (;;) { try { null.x } catch { } finally { } }"))
+    testing::expect(ends("let n = 0; do { n++ } while (n > 0)"))
+    testing::expect(ends("(function f() { try { while (true); } finally { while (true); } })()"))
+}
+
+test "calls without an end" {
+    testing::expect(ends("(function f(n) { return n < 2 ? n : f(n - 1) + f(n - 2) })(90)"))
+    testing::expect(ends("function f() { try { f() } catch { } f() } f()"))
+}

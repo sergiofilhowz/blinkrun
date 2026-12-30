@@ -1,0 +1,585 @@
+// Names the engine knows by number: `intern_known` puts them in the first cells of every heap, in
+// this order, `KNOWN_STRIDE` words apart, so their atoms are constants. A test checks each against
+// `KNOWN`.
+
+// The cells of the 256 strings of one Latin-1 character, three words each.
+const ONE_CHARACTER: u32 = 8
+
+const KNOWN_AT: u32 = 776
+
+const KNOWN_STRIDE: u32 = 6
+
+// The empty string.
+pub const A_EMPTY: u32 = 776
+
+// `length`
+pub const A_LENGTH: u32 = 782
+
+// `name`
+pub const A_NAME: u32 = 788
+
+// `prototype`
+pub const A_PROTOTYPE: u32 = 794
+
+// `constructor`
+pub const A_CONSTRUCTOR: u32 = 800
+
+// `message`
+pub const A_MESSAGE: u32 = 806
+
+// `stack`
+pub const A_STACK: u32 = 812
+
+// `cause`
+pub const A_CAUSE: u32 = 818
+
+// `errors`
+pub const A_ERRORS: u32 = 824
+
+// `value`
+pub const A_VALUE: u32 = 830
+
+// `done`
+pub const A_DONE: u32 = 836
+
+// `next`
+pub const A_NEXT: u32 = 842
+
+// `return`
+pub const A_RETURN: u32 = 848
+
+// `throw`
+pub const A_THROW: u32 = 854
+
+// `then`
+pub const A_THEN: u32 = 860
+
+// `get`
+pub const A_GET: u32 = 866
+
+// `set`
+pub const A_SET: u32 = 872
+
+// `enumerable`
+pub const A_ENUMERABLE: u32 = 878
+
+// `configurable`
+pub const A_CONFIGURABLE: u32 = 884
+
+// `writable`
+pub const A_WRITABLE: u32 = 890
+
+// `toString`
+pub const A_TO_STRING: u32 = 896
+
+// `valueOf`
+pub const A_VALUE_OF: u32 = 902
+
+// `toJSON`
+pub const A_TO_JSON: u32 = 908
+
+// `callee`
+pub const A_CALLEE: u32 = 914
+
+// `caller`
+pub const A_CALLER: u32 = 920
+
+// `arguments`
+pub const A_ARGUMENTS: u32 = 926
+
+// `eval`
+pub const A_EVAL: u32 = 932
+
+// `__proto__`
+pub const A_PROTO: u32 = 938
+
+// `default`
+pub const A_DEFAULT: u32 = 944
+
+// `raw`
+pub const A_RAW: u32 = 950
+
+// `index`
+pub const A_INDEX: u32 = 956
+
+// `input`
+pub const A_INPUT: u32 = 962
+
+// `groups`
+pub const A_GROUPS: u32 = 968
+
+// `indices`
+pub const A_INDICES: u32 = 974
+
+// `lastIndex`
+pub const A_LAST_INDEX: u32 = 980
+
+// `flags`
+pub const A_FLAGS: u32 = 986
+
+// `source`
+pub const A_SOURCE: u32 = 992
+
+// `undefined`
+pub const A_UNDEFINED: u32 = 998
+
+// `null`
+pub const A_NULL: u32 = 1004
+
+// `true`
+pub const A_TRUE: u32 = 1010
+
+// `false`
+pub const A_FALSE: u32 = 1016
+
+// `NaN`
+pub const A_NA_N: u32 = 1022
+
+// `Infinity`
+pub const A_INFINITY: u32 = 1028
+
+// `-Infinity`
+pub const A_MINUS_INFINITY: u32 = 1034
+
+// `-0`
+pub const A_MINUS_ZERO: u32 = 1040
+
+// `number`
+pub const A_NUMBER: u32 = 1046
+
+// `string`
+pub const A_STRING: u32 = 1052
+
+// `boolean`
+pub const A_BOOLEAN: u32 = 1058
+
+// `object`
+pub const A_OBJECT: u32 = 1064
+
+// `function`
+pub const A_FUNCTION: u32 = 1070
+
+// `symbol`
+pub const A_SYMBOL: u32 = 1076
+
+// `bigint`
+pub const A_BIGINT: u32 = 1082
+
+// `Object`
+pub const A_OBJECT_CLASS: u32 = 1088
+
+// `Function`
+pub const A_FUNCTION_CLASS: u32 = 1094
+
+// `Array`
+pub const A_ARRAY: u32 = 1100
+
+// `String`
+pub const A_STRING_CLASS: u32 = 1106
+
+// `Number`
+pub const A_NUMBER_CLASS: u32 = 1112
+
+// `Boolean`
+pub const A_BOOLEAN_CLASS: u32 = 1118
+
+// `Symbol`
+pub const A_SYMBOL_CLASS: u32 = 1124
+
+// `BigInt`
+pub const A_BIG_INT: u32 = 1130
+
+// `Promise`
+pub const A_PROMISE: u32 = 1136
+
+// `Proxy`
+pub const A_PROXY: u32 = 1142
+
+// `Reflect`
+pub const A_REFLECT: u32 = 1148
+
+// `Generator`
+pub const A_GENERATOR: u32 = 1154
+
+// `GeneratorFunction`
+pub const A_GENERATOR_FUNCTION: u32 = 1160
+
+// `AsyncFunction`
+pub const A_ASYNC_FUNCTION: u32 = 1166
+
+// `AsyncGeneratorFunction`
+pub const A_ASYNC_GENERATOR_FUNCTION: u32 = 1172
+
+// `AsyncGenerator`
+pub const A_ASYNC_GENERATOR: u32 = 1178
+
+// `Module`
+pub const A_MODULE: u32 = 1184
+
+// `Arguments`
+pub const A_ARGUMENTS_CLASS: u32 = 1190
+
+// `Map`
+pub const A_MAP: u32 = 1196
+
+// `Set`
+pub const A_SET_CLASS: u32 = 1202
+
+// `WeakMap`
+pub const A_WEAK_MAP: u32 = 1208
+
+// `WeakSet`
+pub const A_WEAK_SET: u32 = 1214
+
+// `Date`
+pub const A_DATE: u32 = 1220
+
+// `RegExp`
+pub const A_REG_EXP: u32 = 1226
+
+// `Error`
+pub const A_ERROR: u32 = 1232
+
+// `EvalError`
+pub const A_EVAL_ERROR: u32 = 1238
+
+// `RangeError`
+pub const A_RANGE_ERROR: u32 = 1244
+
+// `ReferenceError`
+pub const A_REFERENCE_ERROR: u32 = 1250
+
+// `SyntaxError`
+pub const A_SYNTAX_ERROR: u32 = 1256
+
+// `TypeError`
+pub const A_TYPE_ERROR: u32 = 1262
+
+// `URIError`
+pub const A_URIERROR: u32 = 1268
+
+// `AggregateError`
+pub const A_AGGREGATE_ERROR: u32 = 1274
+
+// `SuppressedError`
+pub const A_SUPPRESSED_ERROR: u32 = 1280
+
+// `globalThis`
+pub const A_GLOBAL_THIS: u32 = 1286
+
+// `anonymous`
+pub const A_ANONYMOUS: u32 = 1292
+
+// `resolve`
+pub const A_RESOLVE: u32 = 1298
+
+// `reject`
+pub const A_REJECT: u32 = 1304
+
+// `promise`
+pub const A_PROMISE_NAME: u32 = 1310
+
+// `getPrototypeOf`
+pub const A_GET_PROTOTYPE_OF: u32 = 1316
+
+// `setPrototypeOf`
+pub const A_SET_PROTOTYPE_OF: u32 = 1322
+
+// `isExtensible`
+pub const A_IS_EXTENSIBLE: u32 = 1328
+
+// `preventExtensions`
+pub const A_PREVENT_EXTENSIONS: u32 = 1334
+
+// `getOwnPropertyDescriptor`
+pub const A_GET_OWN_PROPERTY_DESCRIPTOR: u32 = 1340
+
+// `defineProperty`
+pub const A_DEFINE_PROPERTY: u32 = 1346
+
+// `has`
+pub const A_HAS: u32 = 1352
+
+// `deleteProperty`
+pub const A_DELETE_PROPERTY: u32 = 1358
+
+// `ownKeys`
+pub const A_OWN_KEYS: u32 = 1364
+
+// `apply`
+pub const A_APPLY: u32 = 1370
+
+// `construct`
+pub const A_CONSTRUCT: u32 = 1376
+
+// `size`
+pub const A_SIZE: u32 = 1382
+
+// `keys`
+pub const A_KEYS: u32 = 1388
+
+// `add`
+pub const A_ADD: u32 = 1394
+
+// `delete`
+pub const A_DELETE: u32 = 1400
+
+// `call`
+pub const A_CALL: u32 = 1406
+
+// `bind`
+pub const A_BIND: u32 = 1412
+
+// `url`
+pub const A_URL: u32 = 1418
+
+// `join`
+pub const A_JOIN: u32 = 1424
+
+// `slice`
+pub const A_SLICE: u32 = 1430
+
+// `push`
+pub const A_PUSH: u32 = 1436
+
+// `concat`
+pub const A_CONCAT: u32 = 1442
+
+// `this`
+pub const A_THIS: u32 = 1448
+
+// `new.target`
+pub const A_NEW_TARGET: u32 = 1454
+
+// `exec`
+pub const A_EXEC: u32 = 1460
+
+// `lastIndexOf`
+pub const A_LAST_INDEX_OF: u32 = 1466
+
+// `indexOf`
+pub const A_INDEX_OF: u32 = 1472
+
+// `at`
+pub const A_AT: u32 = 1478
+
+// `stackTraceLimit`
+pub const A_STACK_TRACE_LIMIT: u32 = 1484
+
+// `captureStackTrace`
+pub const A_CAPTURE_STACK_TRACE: u32 = 1490
+
+// `type`
+pub const A_TYPE: u32 = 1496
+
+// `*default*`
+pub const A_DEFAULT_EXPORT: u32 = 1502
+
+// `status`
+pub const A_STATUS: u32 = 1508
+
+// `fulfilled`
+pub const A_FULFILLED: u32 = 1514
+
+// `rejected`
+pub const A_REJECTED: u32 = 1520
+
+// `reason`
+pub const A_REASON: u32 = 1526
+
+// The well-known symbols, three words each, behind the names.
+const SYMBOLS_AT: u32 = 1622
+
+// `Symbol.asyncIterator`, as an atom: `Key.atom(SYM_ASYNC_ITERATOR)`.
+pub const SYM_ASYNC_ITERATOR: u32 = 1622
+
+// `Symbol.hasInstance`, as an atom: `Key.atom(SYM_HAS_INSTANCE)`.
+pub const SYM_HAS_INSTANCE: u32 = 1625
+
+// `Symbol.isConcatSpreadable`, as an atom: `Key.atom(SYM_IS_CONCAT_SPREADABLE)`.
+pub const SYM_IS_CONCAT_SPREADABLE: u32 = 1628
+
+// `Symbol.iterator`, as an atom: `Key.atom(SYM_ITERATOR)`.
+pub const SYM_ITERATOR: u32 = 1631
+
+// `Symbol.match`, as an atom: `Key.atom(SYM_MATCH)`.
+pub const SYM_MATCH: u32 = 1634
+
+// `Symbol.matchAll`, as an atom: `Key.atom(SYM_MATCH_ALL)`.
+pub const SYM_MATCH_ALL: u32 = 1637
+
+// `Symbol.replace`, as an atom: `Key.atom(SYM_REPLACE)`.
+pub const SYM_REPLACE: u32 = 1640
+
+// `Symbol.search`, as an atom: `Key.atom(SYM_SEARCH)`.
+pub const SYM_SEARCH: u32 = 1643
+
+// `Symbol.species`, as an atom: `Key.atom(SYM_SPECIES)`.
+pub const SYM_SPECIES: u32 = 1646
+
+// `Symbol.split`, as an atom: `Key.atom(SYM_SPLIT)`.
+pub const SYM_SPLIT: u32 = 1649
+
+// `Symbol.toPrimitive`, as an atom: `Key.atom(SYM_TO_PRIMITIVE)`.
+pub const SYM_TO_PRIMITIVE: u32 = 1652
+
+// `Symbol.toStringTag`, as an atom: `Key.atom(SYM_TO_STRING_TAG)`.
+pub const SYM_TO_STRING_TAG: u32 = 1655
+
+// `Symbol.unscopables`, as an atom: `Key.atom(SYM_UNSCOPABLES)`.
+pub const SYM_UNSCOPABLES: u32 = 1658
+
+// `Symbol.dispose`, as an atom: `Key.atom(SYM_DISPOSE)`.
+pub const SYM_DISPOSE: u32 = 1661
+
+// `Symbol.asyncDispose`, as an atom: `Key.atom(SYM_ASYNC_DISPOSE)`.
+pub const SYM_ASYNC_DISPOSE: u32 = 1664
+
+const FIRST_FREE: u32 = 1667
+
+// The atom of the first symbol's description in `KNOWN`.
+const SYMBOL_NAMES: u32 = 126
+
+const KNOWN: [141]String = [
+    "",
+    "length",
+    "name",
+    "prototype",
+    "constructor",
+    "message",
+    "stack",
+    "cause",
+    "errors",
+    "value",
+    "done",
+    "next",
+    "return",
+    "throw",
+    "then",
+    "get",
+    "set",
+    "enumerable",
+    "configurable",
+    "writable",
+    "toString",
+    "valueOf",
+    "toJSON",
+    "callee",
+    "caller",
+    "arguments",
+    "eval",
+    "__proto__",
+    "default",
+    "raw",
+    "index",
+    "input",
+    "groups",
+    "indices",
+    "lastIndex",
+    "flags",
+    "source",
+    "undefined",
+    "null",
+    "true",
+    "false",
+    "NaN",
+    "Infinity",
+    "-Infinity",
+    "-0",
+    "number",
+    "string",
+    "boolean",
+    "object",
+    "function",
+    "symbol",
+    "bigint",
+    "Object",
+    "Function",
+    "Array",
+    "String",
+    "Number",
+    "Boolean",
+    "Symbol",
+    "BigInt",
+    "Promise",
+    "Proxy",
+    "Reflect",
+    "Generator",
+    "GeneratorFunction",
+    "AsyncFunction",
+    "AsyncGeneratorFunction",
+    "AsyncGenerator",
+    "Module",
+    "Arguments",
+    "Map",
+    "Set",
+    "WeakMap",
+    "WeakSet",
+    "Date",
+    "RegExp",
+    "Error",
+    "EvalError",
+    "RangeError",
+    "ReferenceError",
+    "SyntaxError",
+    "TypeError",
+    "URIError",
+    "AggregateError",
+    "SuppressedError",
+    "globalThis",
+    "anonymous",
+    "resolve",
+    "reject",
+    "promise",
+    "getPrototypeOf",
+    "setPrototypeOf",
+    "isExtensible",
+    "preventExtensions",
+    "getOwnPropertyDescriptor",
+    "defineProperty",
+    "has",
+    "deleteProperty",
+    "ownKeys",
+    "apply",
+    "construct",
+    "size",
+    "keys",
+    "add",
+    "delete",
+    "call",
+    "bind",
+    "url",
+    "join",
+    "slice",
+    "push",
+    "concat",
+    "this",
+    "new.target",
+    "exec",
+    "lastIndexOf",
+    "indexOf",
+    "at",
+    "stackTraceLimit",
+    "captureStackTrace",
+    "type",
+    "*default*",
+    "status",
+    "fulfilled",
+    "rejected",
+    "reason",
+    "Symbol.asyncIterator",
+    "Symbol.hasInstance",
+    "Symbol.isConcatSpreadable",
+    "Symbol.iterator",
+    "Symbol.match",
+    "Symbol.matchAll",
+    "Symbol.replace",
+    "Symbol.search",
+    "Symbol.species",
+    "Symbol.split",
+    "Symbol.toPrimitive",
+    "Symbol.toStringTag",
+    "Symbol.unscopables",
+    "Symbol.dispose",
+    "Symbol.asyncDispose",
+]

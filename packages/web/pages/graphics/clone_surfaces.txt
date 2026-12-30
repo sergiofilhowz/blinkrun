@@ -1,0 +1,27 @@
+imagedata	[true,2,1,7,\"srgb\",true,\"Uint8ClampedArray\"]
+imagedata shared array	[false]
+imagedata transferred	[0,8]
+imagedata neutered	TypeError: Cannot read properties of null (reading 'data')
+imagedata p3	display-p3
+bitmap copy	[true,3,3,\"255,0,0,255\",\"255,0,0,255\"]
+bitmap moved	[0,0,3,\"255,0,0,255\"]
+bitmap closed	DataCloneError: Failed to execute 'structuredClone' on 'Window': An ImageBitmap is detached and could not be cloned.
+bitmap closed moved	DataCloneError: Failed to execute 'structuredClone' on 'Window': An ImageBitmap is detached and could not be cloned.
+bitmap twice	DataCloneError: Failed to execute 'structuredClone' on 'Window': ImageBitmap at index 1 is a duplicate of an earlier ImageBitmap.
+offscreen copy	DataCloneError: Failed to execute 'structuredClone' on 'Window': An OffscreenCanvas could not be cloned because it was not transferred.
+offscreen moved	[0,0,3,2,true]
+offscreen context	InvalidStateError: Failed to execute 'structuredClone' on 'Window': An OffscreenCanvas could not be transferred because it had a rendering context.
+offscreen gone	DataCloneError: Failed to execute 'structuredClone' on 'Window': An OffscreenCanvas could not be transferred because it was detached.
+offscreen gone copy	DataCloneError: Failed to execute 'structuredClone' on 'Window': An OffscreenCanvas could not be cloned because it was not transferred.
+placeholder	[300,300]
+rects	[\"[object DOMRect]{\\\"x\\\":1,\\\"y\\\":2,\\\"width\\\":3,\\\"height\\\":4,\\\"top\\\":2,\\\"right\\\":4,\\\"bottom\\\":6,\\\"left\\\":1}\",\"[object DOMRectReadOnly]{\\\"x\\\":1,\\\"y\\\":2,\\\"width\\\":3,\\\"height\\\":4,\\\"top\\\":2,\\\"right\\\":4,\\\"bottom\\\":6,\\\"left\\\":1}\",\"[object DOMPoint]{\\\"x\\\":1,\\\"y\\\":2,\\\"z\\\":3,\\\"w\\\":4}\",\"[object DOMPointReadOnly]{\\\"x\\\":1,\\\"y\\\":2,\\\"z\\\":0,\\\"w\\\":1}\",\"[object DOMQuad]{\\\"p1\\\":{\\\"x\\\":1,\\\"y\\\":0,\\\"z\\\":0,\\\"w\\\":1},\\\"p2\\\":{\\\"x\\\":2,\\\"y\\\":0,\\\"z\\\":0,\\\"w\\\":1},\\\"p3\\\":{\\\"x\\\":3,\\\"y\\\":0,\\\"z\\\":0,\\\"w\\\":1},\\\"p4\\\":{\\\"x\\\":4,\\\"y\\\":0,\\\"z\\\":0,\\\"w\\\":1}}\",\"[object DOMMatrix]{\\\"a\\\":1,\\\"b\\\":2,\\\"c\\\":3,\\\"d\\\":4,\\\"e\\\":5,\\\"f\\\":6,\\\"m11\\\":1,\\\"m12\\\":2,\\\"m13\\\":0,\\\"m14\\\":0,\\\"m21\\\":3,\\\"m22\\\":4,\\\"m23\\\":0,\\\"m24\\\":0,\\\"m31\\\":0,\\\"m32\\\":0,\\\"m33\\\":1,\\\"m34\\\":0,\\\"m41\\\":5,\\\"m42\\\":6,\\\"m43\\\":0,\\\"m44\\\":1,\\\"is2D\\\":true,\\\"isIdentity\\\":false}\",\"[object DOMMatrixReadOnly]{\\\"a\\\":1,\\\"b\\\":0,\\\"c\\\":0,\\\"d\\\":1,\\\"e\\\":0,\\\"f\\\":0,\\\"m11\\\":1,\\\"m12\\\":0,\\\"m13\\\":0,\\\"m14\\\":0,\\\"m21\\\":0,\\\"m22\\\":1,\\\"m23\\\":0,\\\"m24\\\":0,\\\"m31\\\":0,\\\"m32\\\":0,\\\"m33\\\":1,\\\"m34\\\":0,\\\"m41\\\":0,\\\"m42\\\":0,\\\"m43\\\":0,\\\"m44\\\":1,\\\"is2D\\\":true,\\\"isIdentity\\\":true}\"]
+matrix3	[false,2]
+no ctx	DataCloneError: Failed to execute 'structuredClone' on 'Window': CanvasRenderingContext2D object could not be cloned.
+no path	DataCloneError: Failed to execute 'structuredClone' on 'Window': Path2D object could not be cloned.
+no grad	DataCloneError: Failed to execute 'structuredClone' on 'Window': CanvasGradient object could not be cloned.
+no metrics	DataCloneError: Failed to execute 'structuredClone' on 'Window': TextMetrics object could not be cloned.
+no face	DataCloneError: Failed to execute 'structuredClone' on 'Window': FontFace object could not be cloned.
+no list	DataCloneError: Failed to execute 'structuredClone' on 'Window': DOMRectList object could not be cloned.
+no img	DataCloneError: Failed to execute 'structuredClone' on 'Window': HTMLImageElement object could not be cloned.
+transfer img	DataCloneError: Failed to execute 'structuredClone' on 'Window': Value at index 0 does not have a transferable type.
+transfer imagedata	DataCloneError: Failed to execute 'structuredClone' on 'Window': Value at index 0 does not have a transferable type.

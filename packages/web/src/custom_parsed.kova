@@ -1,0 +1,67 @@
+import dom::html
+import jsvm
+
+// Custom elements in the text of the page whose class is known by then. The parser stops at the
+// start tag: the class makes the element, which has neither attributes nor a place yet, then it
+// hears of the one and of the other, and only then comes what is in it.
+
+// The parser knows which tags to stop at.
+fn (p: mut Page)->tell_parser_of(definition: usize) {
+    if p.loading.parser != null {
+        p.loading.parser.customs->put(
+            p.custom.definitions[definition].name,
+            p.custom.definitions[definition].local,
+        )
+    }
+}
+
+// False when a microtask opened the document anew: the parser is another one then.
+fn (p: mut Page)->parsed_custom(vm: mut jsvm::Vm, node: u32, stage: html::CustomStage) bool {
+    match stage {
+        html::CustomStage.Made => {
+            if !p->parser_waits(mut vm) {
+                return false
+            }
+            p.custom.locked += 1
+            p->make_parsed(mut vm, node)
+            p.custom.locked -= 1
+            p->checkpoint(mut vm)
+        }
+        // The records of its attributes brought `attributeChangedCallback`, that of its insertion
+        // `connectedCallback`.
+        html::CustomStage.Filled, html::CustomStage.Inserted => {
+            if p.custom.is_custom(node) {
+                p->checkpoint(mut vm)
+            }
+        }
+    }
+    return true
+}
+
+fn (p: mut Page)->make_parsed(vm: mut jsvm::Vm, node: u32) {
+    if p.loading.parser == null {
+        return
+    }
+    let is: u32 = p.loading.parser.coming_is(p.dom)
+    let local: u32 = p.dom.node(node).name
+    let at: u32 = p.custom.definition_for(local, is)
+    if at == 0 {
+        return
+    }
+    let definition = usize(at - 1)
+    if p.custom.definitions[definition].name != local {
+        p->upgrade(mut vm, node)
+        p->run_reactions(mut vm, [node])
+        return
+    }
+    // `super()` makes an element of its own, which takes the place of the parser's.
+    let made: jsvm::Value!jsvm::Thrown = p->make_custom(mut vm, node, at, null)
+    if made.error != null {
+        p->report_thrown(mut vm, made.error)
+        return
+    }
+    let given: u32 = p.node_in(vm, made)
+    if given != 0 && p.loading.parser != null {
+        p.loading.parser->give(mut p.dom, given)
+    }
+}

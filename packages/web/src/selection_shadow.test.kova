@@ -1,0 +1,47 @@
+import std::testing
+
+// Chromium 145's answers, from testdata/input/shsel.jsonl.
+
+const TREE: String = "<!doctype html><p id=a>before</p><div id=h></div><p id=c>after</p>"
+
+const SHOWN: String = "globalThis.told = s => s.rangeCount ? [s.anchorNode.data ?? s.anchorNode.nodeName, s.anchorOffset, s.focusNode.data ?? s.focusNode.nodeName, s.focusOffset, s.type].join(' ') : 'none'"
+
+fn shadow_stage() Stage {
+    var s = Stage.of(TREE)
+    s->said("globalThis.R = h.attachShadow({ mode: 'open' }); 0")
+    s->said("R.innerHTML = '<p id=p>plain</p><div id=ed contenteditable>edit me</div>'; 0")
+    s->said("${SHOWN}; globalThis.ed = R.getElementById('ed'); 0")
+    return s
+}
+
+test "an editor in a shadow tree is typed into, and the document tells of its host" {
+    var s: Stage = shadow_stage()
+    s->said("ed.focus(); getSelection().modify('move', 'forward', 'word'); 0")
+    s->said("document.execCommand('insertText', false, 'or'); 0")
+    testing::expect(s->said("ed.innerHTML") == "editor me")
+    testing::expect(s->said("told(R.getSelection())") == "editor me 6 editor me 6 Caret")
+    testing::expect(s->said("told(getSelection())") == "BODY 1 BODY 1 Caret")
+}
+
+test "a script's places are told as it gave them, and composed ranges as far as the roots are named" {
+    var s: Stage = shadow_stage()
+    s->said("getSelection().setBaseAndExtent(ed.firstChild, 1, ed.firstChild, 4); 0")
+    testing::expect(s->said("told(getSelection())") == "edit me 1 edit me 4 Range")
+    testing::expect(s->said("String(getSelection())") == "dit")
+    let ends: String = "[r.startContainer.nodeName, r.startOffset, r.endContainer.nodeName, r.endOffset].join(' ')"
+    let named: String = "{ const [r] = getSelection().getComposedRanges({ shadowRoots: [R] }); ${ends} }"
+    testing::expect(s->said(named) == "#text 1 #text 4")
+    let unnamed: String = "{ const [r] = getSelection().getComposedRanges(); ${ends} }"
+    testing::expect(s->said(unnamed) == "BODY 1 BODY 2")
+}
+
+test "a selection across trees stays in that of its anchor" {
+    var s: Stage = shadow_stage()
+    s->said("getSelection().setBaseAndExtent(a.firstChild, 2, ed.firstChild, 4); 0")
+    testing::expect(s->said("told(R.getSelection())") == "none")
+    s->said("getSelection().deleteFromDocument(); 0")
+    testing::expect(s->said("a.textContent + ed.textContent") == "beforeedit me")
+    s->said("h.remove(); 0")
+    let gone: String = "{ const [r] = getSelection().getComposedRanges({ shadowRoots: [R] }); [r.endContainer.nodeName, r.endOffset].join(' ') }"
+    testing::expect(s->said(gone) == "BODY 1")
+}

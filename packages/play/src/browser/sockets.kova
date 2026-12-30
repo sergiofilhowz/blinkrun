@@ -1,0 +1,444 @@
+import net
+import net::cookies
+import net::url
+import net::ws
+import std
+import web
+
+// WebSockets of pages: straight to the server, or through the test when it routes them.
+
+struct Socket {
+    page: u32,
+    url: url::Url,
+    protocols: List<String>,
+    origin: url::Origin,
+    top_site: String,
+    is_foreign: bool,
+    wire: u64,
+    stop: ?std::Stop,
+    is_routed: bool,
+    // The page believes it open.
+    is_open: bool,
+    // It is over for the page.
+    is_closed: bool,
+    // Words for the server while its side isn't open yet.
+    early: List<ws::Message>,
+    server_is_open: bool,
+}
+
+pub fn (c: mut Context)->open_socket(
+    w: mut Ways,
+    page: u32,
+    id: u32,
+    address: String,
+    protocols: own List<String>,
+) {
+    let facts: PageFacts = c.facts_of(page)
+    let target: ?url::Url = url::Url.parse(address, null)
+    if target == null {
+        w->deliver(page, web::IoEvent.SocketFailed{ id: id })
+        return
+    }
+    let origin: url::Origin
+    if facts.top != null {
+        origin = facts.top.origin()
+    } else {
+        origin = target.origin()
+    }
+    let is_routed: bool = c.routes_sockets || facts.routes_sockets
+    c.sockets->put(
+        id,
+        Socket{
+            page: page,
+            url: target.clone(),
+            protocols: own protocols,
+            origin: origin.clone(),
+            top_site: cookies::site_of(origin),
+            is_foreign: false,
+            wire: 0,
+            stop: null,
+            is_routed: is_routed,
+            is_open: false,
+            is_closed: false,
+            early: List<ws::Message>.new(),
+            server_is_open: false,
+        },
+    )
+    var data = Record.new()
+    data->number("socket", f64(c.request_id(id)))
+    data->text("url", address)
+    if is_routed {
+        data->number("context", f64(c.id))
+        w->say("websocketroute", u64(page), data->data())
+        return
+    }
+    w->say("websocket", u64(page), data->data())
+    c->connect_socket(mut w, id)
+}
+
+// Opens the server's side.
+fn (c: mut Context)->connect_socket(w: mut Ways, id: u32) {
+    let socket: ?mut Socket = mut c.sockets->get(id)
+    if socket == null || socket.wire != 0 {
+        return
+    }
+    let request: net::Request = c.session->socket_request(
+        socket.url,
+        socket.origin,
+        socket.protocols,
+        socket.top_site,
+        socket.is_foreign,
+        w.now / 1000,
+    )
+    if w.journal.is_on() {
+        w.journal->note(w.now, socket.page, "socket ${id} to ${socket.url.href()}")
+    }
+    let wire: u64 = w->add_wire(Wire.Socket{ context: c.id, id: id })
+    let stop = std::Stop.new()
+    let for_task: std::Stop = stop.after(0s)
+    socket.wire = wire
+    socket.stop = own stop
+    var out: net::Request = own request
+    out.id = wire
+    w.errands->push(
+        Errand.OpenSocket{
+            request: own out,
+            protocols: socket.protocols.clone(),
+            stop: own for_task,
+        },
+    )
+}
+
+fn message_of(is_binary: bool, bytes: []u8) ws::Message {
+    if is_binary {
+        return ws::Message.Binary{ bytes: List<u8>.from(bytes) }
+    }
+    return ws::Message.Text{ text: String.from(List<u8>.from(bytes)) }
+}
+
+fn payload_of(is_binary: bool, bytes: []u8) Data {
+    if is_binary {
+        return Data.Bytes{ bytes: List<u8>.from(bytes) }
+    }
+    return Data.Text{ text: String.from(List<u8>.from(bytes)) }
+}
+
+// ---- from the page
+
+pub fn (c: Context).page_sends(w: mut Ways, id: u32, is_binary: bool, bytes: []u8) {
+    let name: u64 = c.request_id(id)
+    let socket: ?Socket = c.sockets.get(id)
+    if socket == null || socket.is_closed {
+        return
+    }
+    if w.journal.is_on() {
+        w.journal->note(w.now, socket.page, "socket ${id} > ${glimpse(is_binary, bytes)}")
+    }
+    var data = Record.new()
+    if socket.is_routed {
+        data->text("type", "messageFromPage")
+        data->put("message", payload_of(is_binary, bytes))
+        w->say("websocketrouteevent", name, data->data())
+        return
+    }
+    // Playwright leaves out those without a payload.
+    if bytes.len() > 0 {
+        data->flag("sent", true)
+        data->put("payload", payload_of(is_binary, bytes))
+        w->say("websocketframe", name, data->data())
+    }
+    let message: ws::Message = message_of(is_binary, bytes)
+    w.errands->push(Errand.SendMessage{ wire: socket.wire, message: own message })
+}
+
+pub fn (c: Context).page_closes(w: mut Ways, id: u32, code: u16, reason: String) {
+    let name: u64 = c.request_id(id)
+    let socket: ?Socket = c.sockets.get(id)
+    if socket == null || socket.is_closed {
+        return
+    }
+    if socket.is_routed {
+        var data = Record.new()
+        data->text("type", "closePage")
+        if code != 1005 {
+            data->number("code", f64(code))
+            data->text("reason", reason)
+        }
+        data->flag("wasClean", true)
+        w->say("websocketrouteevent", name, data->data())
+        return
+    }
+    if !socket.server_is_open {
+        let stop: ?std::Stop = socket.stop
+        if stop != null {
+            stop.request()
+        }
+        return
+    }
+    w.errands->push(Errand.CloseSocket{ wire: socket.wire, code: code, reason: reason.clone() })
+}
+
+// ---- from the server
+
+fn (c: mut Context)->hear_socket(w: mut Ways, id: u32, event: own net::Event) {
+    let name: u64 = c.request_id(id)
+    let socket: ?mut Socket = mut c.sockets->get(id)
+    if socket == null {
+        return
+    }
+    let page: u32 = socket.page
+    if w.journal.is_on() {
+        match event {
+            net::Event.Opened => w.journal->note(w.now, page, "socket ${id} is open")
+            net::Event.Closed => {
+                w.journal->note(
+                    w.now,
+                    page,
+                    "socket ${id} closed ${event.code} ${event.reason} ${event.detail}",
+                )
+            }
+            net::Event.Failed => {
+                w.journal->note(w.now, page, "socket ${id} failed: ${event.failure.text()}")
+            }
+            _ => {}
+        }
+    }
+    match event {
+        net::Event.Opened => {
+            c.session->socket_opened(
+                socket.url,
+                socket.origin,
+                socket.top_site,
+                socket.is_foreign,
+                event.response.headers,
+                w.now / 1000,
+            )
+            socket.server_is_open = true
+            let wire: u64 = socket.wire
+            for let message = socket.early->pop_first() {
+                w.errands->push(Errand.SendMessage{ wire: wire, message: own message })
+            }
+            if !socket.is_open {
+                socket.is_open = true
+                w->deliver(
+                    page,
+                    web::IoEvent.SocketOpened{ id: id, protocol: event.protocol.clone() },
+                )
+            }
+        }
+        net::Event.Received => {
+            let is_routed: bool = socket.is_routed
+            for message in event.messages {
+                c.pass_on(mut w, page, id, is_routed, message)
+            }
+        }
+        net::Event.Closed => {
+            if socket.is_routed {
+                var data = Record.new()
+                data->text("type", "closeServer")
+                data->number("code", f64(event.code))
+                data->text("reason", event.reason)
+                data->flag("wasClean", event.clean)
+                w->say("websocketrouteevent", name, data->data())
+                return
+            }
+            if event.detail != "" {
+                // The server broke the protocol: an error for the page, not only an end.
+                var data = Record.new()
+                data->text("error", event.detail)
+                w->say("websocketerror", name, data->data())
+                w->deliver(page, web::IoEvent.Failed{ id: id, text: event.detail.clone() })
+                c->forget_socket(mut w, id)
+                return
+            }
+            c->end_socket(mut w, id, event.code, event.reason, event.clean)
+        }
+        net::Event.Failed => {
+            var data = Record.new()
+            data->text("error", event.failure.text())
+            w->say("websocketerror", name, data->data())
+            if socket.is_routed {
+                c->end_socket(mut w, id, 1006, "", false)
+                return
+            }
+            // What the console tells of it, too.
+            w->deliver(page, web::IoEvent.Failed{ id: id, text: event.detail.clone() })
+            c->forget_socket(mut w, id)
+        }
+        _ => {}
+    }
+}
+
+fn (c: Context).pass_on(w: mut Ways, page: u32, id: u32, is_routed: bool, message: ws::Message) {
+    let bytes: List<u8>
+    let is_binary: bool
+    match message {
+        ws::Message.Text => {
+            bytes = List<u8>.from(message.text.bytes())
+            is_binary = false
+        }
+        ws::Message.Binary => {
+            bytes = message.bytes.clone()
+            is_binary = true
+        }
+    }
+    if w.journal.is_on() {
+        w.journal->note(w.now, page, "socket ${id} < ${glimpse(is_binary, bytes)}")
+    }
+    var data = Record.new()
+    if is_routed {
+        data->text("type", "messageFromServer")
+        data->put("message", payload_of(is_binary, bytes))
+        w->say("websocketrouteevent", c.request_id(id), data->data())
+        return
+    }
+    if bytes.len() > 0 {
+        data->flag("sent", false)
+        data->put("payload", payload_of(is_binary, bytes))
+        w->say("websocketframe", c.request_id(id), data->data())
+    }
+    w->deliver(page, web::IoEvent.SocketMessage{ id: id, binary: is_binary, bytes: own bytes })
+}
+
+// It is over for the page.
+fn (c: mut Context)->end_socket(w: mut Ways, id: u32, code: u16, reason: String, is_clean: bool) {
+    let socket: ?mut Socket = mut c.sockets->get(id)
+    if socket == null || socket.is_closed {
+        return
+    }
+    socket.is_closed = true
+    let page: u32 = socket.page
+    w->deliver(
+        page,
+        web::IoEvent.SocketClosed{ id: id, code: code, reason: reason.clone(), clean: is_clean },
+    )
+    if !socket.is_routed {
+        w->say("websocketclose", c.request_id(id), Data.None)
+    }
+    c->forget_socket(mut w, id)
+}
+
+fn (c: mut Context)->forget_socket(w: mut Ways, id: u32) {
+    let socket: ?Socket = c.sockets->remove(id)
+    if socket == null {
+        return
+    }
+    let stop: ?std::Stop = socket.stop
+    if stop != null {
+        stop.request()
+    }
+    w->drop_wire(socket.wire)
+}
+
+// ---- from the test: `N.webSocketRoute`
+
+pub struct SocketWords {
+    pub is_binary: bool = false,
+    pub bytes: List<u8> = List<u8>.new(),
+    // 1005: none was given.
+    pub code: u16 = 1005,
+    pub reason: String = "",
+    pub is_clean: bool = false,
+}
+
+pub fn (c: mut Context)->route_socket(w: mut Ways, id: u32, command: String, words: SocketWords) {
+    let socket: ?mut Socket = mut c.sockets->get(id)
+    if socket == null || socket.is_closed {
+        return
+    }
+    let page: u32 = socket.page
+    match command {
+        "connect" => c->connect_socket(mut w, id)
+        "ensureOpened" => {
+            if !socket.is_open {
+                socket.is_open = true
+                let protocol: String
+                if socket.protocols.len() > 0 {
+                    protocol = socket.protocols[0].clone()
+                } else {
+                    protocol = ""
+                }
+                w->deliver(page, web::IoEvent.SocketOpened{ id: id, protocol: own protocol })
+            }
+        }
+        "sendToPage" => {
+            w->deliver(
+                page,
+                web::IoEvent.SocketMessage{
+                    id: id,
+                    binary: words.is_binary,
+                    bytes: words.bytes.clone(),
+                },
+            )
+        }
+        "sendToServer" => {
+            let message: ws::Message = message_of(words.is_binary, words.bytes)
+            if socket.server_is_open {
+                w.errands->push(Errand.SendMessage{ wire: socket.wire, message: own message })
+            } else {
+                socket.early->push(own message)
+            }
+        }
+        "closePage" => c->end_socket(mut w, id, words.code, words.reason, words.is_clean)
+        "closeServer" => {
+            if socket.wire != 0 {
+                w.errands->push(
+                    Errand.CloseSocket{
+                        wire: socket.wire,
+                        code: words.code,
+                        reason: words.reason.clone(),
+                    },
+                )
+            }
+        }
+        _ => {}
+    }
+}
+
+// The page is gone, and all it had under way with it.
+fn (c: mut Context)->drop_page(w: mut Ways, page: u32) {
+    var gone = List<u32>.new()
+    var staying = List<u32>.new()
+    for entry in c.flights.entries() {
+        if entry.value.page == page {
+            if entry.value.survives {
+                staying->push(entry.key)
+            } else {
+                gone->push(entry.key)
+            }
+        }
+    }
+    for id in gone {
+        c->abandon_request(mut w, id)
+    }
+    for id in staying {
+        // `sendBeacon`: the server still gets it, and nobody here hears of it any more.
+        let flight: ?mut Flight = mut c.flights->get(id)
+        if flight != null {
+            flight.page = 0
+            flight.record = 0
+            flight.reports = false
+        }
+    }
+    c->forget_bodies(mut w, page)
+    gone = List<u32>.new()
+    for entry in c.sockets.entries() {
+        if entry.value.page == page {
+            gone->push(entry.key)
+        }
+    }
+    for id in gone {
+        let socket: ?mut Socket = mut c.sockets->get(id)
+        if socket != null && socket.server_is_open {
+            // The server hears a proper end: 1001, "going away".
+            socket.stop = null
+            let wire: u64 = socket.wire
+            w.errands->push(Errand.CloseSocket{ wire: wire, code: 1001, reason: "" })
+        }
+        c->forget_socket(mut w, id)
+    }
+    if c.facts->remove(page) == null {}
+    c.pages->keep_where(fn(it: u32) bool {
+        return it != page
+    })
+}

@@ -1,0 +1,45 @@
+import jsvm
+
+// Natives that got something of another realm where they want something of their own: `this` of
+// another frame's document, or an argument. They refuse it like any stranger, which is where this
+// begins: whoever has only his own never pays.
+
+// Does what native `id` refused to do; null when it is not for that reason that it failed. The
+// exception still waits then.
+fn (p: mut Page)->call_far(vm: mut jsvm::Vm, id: u32, args: jsvm::Args) ?jsvm::Value!jsvm::Thrown {
+    let name: ?RemoteName = p.remote_name(vm, args.this)
+    if name == null {
+        return try p->call_with_remote(mut vm, id, args)
+    }
+    let of: u16 = MEMBER_CLASSES[usize((id - jsvm::HOST_NATIVES) / 2)]
+    if name.realm == 0 && (of == u16(CLASS_REMOTE_WINDOW) || of == u16(CLASS_REMOTE_LOCATION)) {
+        // What a window of another frame does by itself: `frame.postMessage`,
+        // `frame.location.replace`.
+        vm->take_exception()
+        return try p->native(
+            mut vm,
+            id,
+            jsvm::Args{
+                this: vm.proxy_target(args.this),
+                base: args.base,
+                count: args.count,
+                new_target: args.new_target,
+            },
+        )
+    }
+    if !p.sees_into(name.frame) {
+        return null
+    }
+    vm->take_exception()
+    var ask = RemoteAsk{ what: ASK_NATIVE, name: name, given: List<Passed>.new(), property: null }
+    ask.given->push(Passed.Plain{ value: jsvm::Value.count(usize(id)) })
+    ask.given->push(p->pass_out(mut vm, args.this))
+    for i in 0..<args.count {
+        ask.given->push(p->pass_out(mut vm, vm.arg(args, i)))
+    }
+    let answer: RemoteAnswer = try p->ask_realm(mut vm, name.frame, ask)
+    if answer.values.len() == 0 {
+        return jsvm::UNDEFINED
+    }
+    return p->bring_in(mut vm, answer.values[0])
+}

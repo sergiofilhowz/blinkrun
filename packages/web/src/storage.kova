@@ -1,0 +1,311 @@
+import jsvm
+
+// `localStorage`, shared by the pages of an origin in a context, and `sessionStorage`, of one tab.
+
+// How many UTF-16 units keys and values may take together: Chromium's 10 MiB.
+const STORAGE_LIMIT: usize = 5 * 1024 * 1024
+
+// The handles of the two `Storage` objects.
+pub const STORAGE_LOCAL: u32 = 1
+
+pub const STORAGE_SESSION: u32 = 2
+
+pub fn (p: mut Page)->window_local_storage(vm: mut jsvm::Vm, where: u32) u32!jsvm::Thrown {
+    return try p->storage_object(mut vm, STORAGE_LOCAL, where)
+}
+
+pub fn (p: mut Page)->window_session_storage(vm: mut jsvm::Vm, where: u32) u32!jsvm::Thrown {
+    return try p->storage_object(mut vm, STORAGE_SESSION, where)
+}
+
+fn (p: mut Page)->storage_object(vm: mut jsvm::Vm, which: u32, where: u32) u32!jsvm::Thrown {
+    if p.options.tab == 0 {
+        p.options.tab = p.shared->take_tab()
+    }
+    if p.data.storage_origin == "" {
+        p.data.storage_origin = p.origin.serialize()
+    }
+    if p.data.storage_origin == "null" {
+        let why: String
+        if ((p.sandbox | p.data.denied) & SANDBOX_ORIGIN) != 0 {
+            why = "The document is sandboxed and lacks the 'allow-same-origin' flag."
+        } else if p.address.scheme() == "data" {
+            why = "Storage is disabled inside 'data:' URLs."
+        } else {
+            why = "Access is denied for this document."
+        }
+        return p->fail(mut vm, where, "SecurityError", why)
+    }
+    p->need_storages()
+    return which
+}
+
+// Makes the two objects, whose handles are the constants above.
+fn (p: mut Page)->need_storages() {
+    if p.data.storages.last() == 0 {
+        p.data.storages->add(CLASS_STORAGE, STORAGE_LOCAL)
+        p.data.storages->add(CLASS_STORAGE, STORAGE_SESSION)
+    }
+}
+
+pub fn (p: mut Page)->wrap_storage(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.data.storages->wrap(mut vm, p.realm, handle)
+}
+
+// Both are the page's for as long as it lives: a script finds what it put on them again.
+fn (p: Page).mark_storages(marker: mut jsvm::Marker) {
+    for handle in p.data.storages.handles() {
+        marker->mark(p.data.storages.object(handle))
+    }
+}
+
+// The place of the area behind a `Storage` object in `shared.storage`, null while nothing was
+// stored.
+fn (p: Page).area_place(this: u32) ?usize {
+    let tab: u32 = p.storage_tab(this)
+    for i, area in p.shared.storage {
+        if area.tab == tab && area.origin == p.data.storage_origin {
+            return i
+        }
+    }
+    return null
+}
+
+fn (p: Page).storage_tab(this: u32) u32 {
+    if this == STORAGE_SESSION {
+        return p.options.tab
+    }
+    return 0
+}
+
+fn (p: Page).area(this: u32) ?StorageArea in p {
+    let at: ?usize = p.area_place(this)
+    if at == null {
+        return null
+    }
+    return p.shared.storage[at]
+}
+
+fn (p: mut Page)->own_area(this: u32) mut StorageArea in p {
+    let at: ?usize = p.area_place(this)
+    if at != null {
+        return p.shared.storage[at]
+    }
+    p.shared.storage->push(
+        StorageArea{ origin: p.data.storage_origin.clone(), tab: p.storage_tab(this), .. },
+    )
+    return p.shared.storage[p.shared.storage.len() - 1]
+}
+
+pub fn (p: Page).storage_length(this: u32) u32 {
+    let area: ?StorageArea = p.area(this)
+    if area == null {
+        return 0
+    }
+    return u32(area.items.len())
+}
+
+pub fn (p: Page).storage_key(this: u32, index: u32) ?String {
+    let area: ?StorageArea = p.area(this)
+    if area == null || usize(index) >= area.items.len() {
+        return null
+    }
+    var i: u32 = 0
+    for item in area.items.entries() {
+        if i == index {
+            return item.key.clone()
+        }
+        i += 1
+    }
+    return null
+}
+
+pub fn (p: Page).storage_get_item(this: u32, key: String) ?String {
+    let area: ?StorageArea = p.area(this)
+    if area == null {
+        return null
+    }
+    let value: ?String = area.items.get(key)
+    if value == null {
+        return null
+    }
+    return value.clone()
+}
+
+pub fn (p: mut Page)->storage_set_item(
+    vm: mut jsvm::Vm,
+    this: u32,
+    key: String,
+    value: String,
+    where: u32,
+) !jsvm::Thrown {
+    if !p->store_item(this, key, value) {
+        return p->fail_quota(
+            mut vm,
+            "${place_text(where)}: Setting the value of '${key}' exceeded the quota.",
+        )
+    }
+}
+
+// False when there is no room.
+fn (p: mut Page)->store_item(this: u32, key: String, value: String) bool {
+    let area: mut StorageArea = mut p->own_area(this)
+    let old: ?String = area.items.get(key).clone()
+    if old != null && old == value {
+        return true
+    }
+    if area.units == 0 {
+        // Items that came from outside, `storageState`, were not counted.
+        var counted: usize = 0
+        for item in area.items.entries() {
+            counted += utf16_length(item.key) + utf16_length(item.value)
+        }
+        area.units = counted
+    }
+    var units: usize = area.units + utf16_length(value)
+    var before: usize = 0
+    if old == null {
+        units += utf16_length(key)
+    } else {
+        before = utf16_length(old)
+        units -= before
+    }
+    if units >= STORAGE_LIMIT + 1 && units > area.units {
+        return false
+    }
+    area.units = units
+    area.items->put(key.clone(), value.clone())
+    p->tell_storage(this, key.clone(), own old, value.clone())
+    return true
+}
+
+pub fn (p: mut Page)->storage_remove_item(this: u32, key: String) {
+    if p.area(this) == null {
+        return
+    }
+    let area: mut StorageArea = mut p->own_area(this)
+    let old: ?String = area.items->remove(key)
+    if old == null {
+        return
+    }
+    let units: usize = utf16_length(key) + utf16_length(old)
+    if area.units >= units {
+        area.units -= units
+    }
+    p->tell_storage(this, key.clone(), old.clone(), null)
+}
+
+pub fn (p: mut Page)->storage_clear(this: u32) {
+    if p.storage_length(this) == 0 {
+        return
+    }
+    let area: mut StorageArea = mut p->own_area(this)
+    area.items->clear()
+    area.units = 0
+    p->tell_storage(this, null, null, null)
+}
+
+// `localStorage.name`.
+pub fn (p: Page).storage_named(this: u32, name: String) ?String {
+    return p.storage_get_item(this, name)
+}
+
+pub fn (p: mut Page)->set_storage_named(
+    vm: mut jsvm::Vm,
+    this: u32,
+    name: String,
+    value: jsvm::Value,
+) !jsvm::Thrown {
+    if value.is_symbol() {
+        return vm->throw_type(
+            "Failed to set a named property '${name}' on 'Storage': Cannot convert a Symbol value to a string",
+        )
+    }
+    let text: String = try vm->to_text(mut p, value)
+    if !p->store_item(this, name, text) {
+        return p->fail_quota(
+            mut vm,
+            "Failed to set a named property '${name}' on 'Storage': Setting the value of '${name}' exceeded the quota.",
+        )
+    }
+}
+
+pub fn (p: mut Page)->delete_storage_named(this: u32, name: String) ?bool {
+    if p.storage_get_item(this, name) == null {
+        return null
+    }
+    p->storage_remove_item(this, name)
+    return true
+}
+
+pub fn (p: Page).storage_names(this: u32) List<String> {
+    var out = List<String>.new()
+    let area: ?StorageArea = p.area(this)
+    if area != null {
+        for item in area.items.entries() {
+            out->push(item.key.clone())
+        }
+    }
+    return out
+}
+
+// The length of a text in UTF-16 units.
+pub fn utf16_length(text: String) usize {
+    var n: usize = 0
+    for b in text.bytes() {
+        // Every byte that begins a character counts one, those of four bytes two.
+        if (b & 0xC0) != 0x80 {
+            n += 1 + usize(b >= 0xF0)
+        }
+    }
+    return n
+}
+
+pub fn (p: mut Page)->fail_quota(vm: mut jsvm::Vm, message: String) jsvm::Thrown {
+    let handle: u32 = p.exceptions->add(
+        CLASS_QUOTA_EXCEEDED_ERROR,
+        ExceptionState{ name: "QuotaExceededError", message: message.clone() },
+    )
+    return vm->throw_value(p->wrap_dom_exception(mut vm, handle))
+}
+
+// ---- events ---------------------------------------------------------------------------------------------
+
+// Tells the other documents of the origin. Those of `sessionStorage` are the frames of this tab.
+fn (p: mut Page)->tell_storage(this: u32, key: own ?String, old: own ?String, new: own ?String) {
+    let from: u32 = p->page_number()
+    p.shared.mail->push(
+        Letter.Storage{
+            from: from,
+            tab: p.storage_tab(this),
+            origin: p.data.storage_origin.clone(),
+            url: p.url.clone(),
+            key: own key,
+            old: own old,
+            new: own new,
+        },
+    )
+}
+
+// Posts a `storage` event.
+pub fn (p: mut Page)->post_storage_event(
+    key: ?String,
+    old: ?String,
+    new: ?String,
+    from: String,
+    area: u32,
+) {
+    let kind: u32 = p.dom.atoms->intern("storage")
+    if p.listeners.count(kind) == 0 {
+        return
+    }
+    let e: u32 = p->make_event(CLASS_STORAGE_EVENT, kind, EVENT_PLAIN)
+    let event: mut EventState = mut p.dom_events->at(e)
+    event.trusted = true
+    event.text = key.clone()
+    event.text2 = old.clone()
+    event.text3 = new.clone()
+    event.text4 = from.clone()
+    event.number = f64(area)
+    p->post_event(e, WINDOW_TARGET)
+}

@@ -1,0 +1,376 @@
+import jsvm
+import net::url
+import std
+import text::regexp
+import text::utf16
+
+// The routes of a service worker: what needs no `fetch` event.
+
+pub struct ServiceRoute {
+    pub check: RouteTest,
+    // "network", "fetch-event", "cache" or "race-network-and-fetch-handler".
+    pub source: String,
+    // The only cache to look in, null for all.
+    pub cache: ?String,
+}
+
+pub enum RouteTest {
+    Method {
+        name: String,
+    },
+    Mode {
+        name: String,
+    },
+    Destination {
+        name: String,
+    },
+    // `flags/source` for each component of the address, from protocol to hash.
+    Address {
+        parts: List<String>,
+    },
+    // Service workers always run here.
+    Running {
+        is_running: bool,
+    },
+    Any {
+        tests: List<RouteTest>,
+    },
+    // All of them.
+    All {
+        tests: List<RouteTest>,
+    },
+    // Not all of them.
+    Not {
+        tests: List<RouteTest>,
+    },
+}
+
+// ---- finding one -----------------------------------------------------------------------------------------------------------------------
+
+fn (t: RouteTest).fits(request: FetchRequest) bool {
+    match t {
+        RouteTest.Method => return t.name == request.ask.method
+        RouteTest.Mode => return t.name == request.ask.mode.name()
+        RouteTest.Destination => return t.name == destination_word(request.ask.destination)
+        RouteTest.Address => return address_fits(t.parts, request.ask.url)
+        RouteTest.Running => return t.is_running
+        RouteTest.Any => {
+            for it in t.tests {
+                if it.fits(request) {
+                    return true
+                }
+            }
+            return false
+        }
+        RouteTest.All => return all_fit(t.tests, request)
+        RouteTest.Not => return !all_fit(t.tests, request)
+    }
+}
+
+fn address_fits(patterns: []String, address: url::Url) bool {
+    let texts: List<String> = components_of(address)
+    for i, pattern in patterns {
+        let parts: ?std::Cut = pattern.cut("/")
+        if parts == null {
+            return false
+        }
+        let flags: ?regexp::Flags = regexp::Flags.parse(utf16::from_text(parts.before))
+        if flags == null {
+            return false
+        }
+        let program: regexp::Program!regexp::RegexpError = regexp::Program.compile(
+            utf16::from_text(parts.after),
+            flags,
+        )
+        var captures = List<i32>.new()
+        if program.error != null || !program.exec(utf16::from_text(texts[i]), 0, mut captures) {
+            return false
+        }
+    }
+    return true
+}
+
+fn all_fit(tests: []RouteTest, request: FetchRequest) bool {
+    for it in tests {
+        if !it.fits(request) {
+            return false
+        }
+    }
+    return true
+}
+
+// ---- reading them ---------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->install_event_add_routes(
+    vm: mut jsvm::Vm,
+    this: u32,
+    rules: jsvm::Value,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    let id = u32(p.dom_events.at(this).number)
+    let at: ?usize = p.shared.services.version_at(p.data.service.version)
+    if at == null || p.data.service.extended.get(id) == null {
+        return p->fail(
+            mut vm,
+            where,
+            "InvalidStateError",
+            "Can not call addRoutes on a script constructed InstallEvent.",
+        )
+    }
+    var given = List<jsvm::Value>.new()
+    let several: jsvm::Value
+    if rules.is_object() {
+        several = try vm->get(mut p, rules, jsvm::Key.atom(jsvm::SYM_ITERATOR))
+    } else if rules.is_nullish() {
+        several = jsvm::UNDEFINED
+    } else {
+        return p->fail_type(
+            mut vm,
+            where,
+            "The provided value is not of type '(RouterRule or sequence<RouterRule>)'.",
+        )
+    }
+    if several.is_nullish() {
+        given->push(rules)
+    } else {
+        given = try p->value_list(mut vm, rules, where)
+    }
+    // Chromium's renderer looks at one call, and its browser ends the page when several come to as
+    // many.
+    if p.shared.services.versions[at].routes.len() + given.len() >= MOST_ROUTES {
+        return p->fail_type(mut vm, where, "Too many router rules.")
+    }
+    var routes = List<ServiceRoute>.new()
+    for rule in given {
+        if !rule.is_object() && !rule.is_nullish() {
+            return p->fail_type(mut vm, where, "The provided value is not of type 'RouterRule'.")
+        }
+        routes->push(try p->read_route(mut vm, rule, where))
+    }
+    p.shared.services.versions[at].routes->append(own routes)
+    return p->promise_soon(mut vm, jsvm::UNDEFINED)
+}
+
+const MOST_ROUTES: usize = 256
+
+// Conditions within conditions, the outermost included.
+const DEEPEST: u32 = 10
+
+const IN_CONDITION: String = "Failed to read the 'condition' property from 'RouterRule': "
+
+fn (p: mut Page)->read_route(
+    vm: mut jsvm::Vm,
+    rule: jsvm::Value,
+    where: u32,
+) ServiceRoute!jsvm::Thrown {
+    let condition: jsvm::Value = try p->dictionary_member(mut vm, rule, "condition")
+    if condition.is_undefined() {
+        return p->fail_type(mut vm, where, "No input condition has been set.")
+    }
+    if !condition.is_object() && !condition.is_nullish() {
+        return p->fail_type(
+            mut vm,
+            where,
+            "${IN_CONDITION}The provided value is not of type 'RouterCondition'.",
+        )
+    }
+    let source: jsvm::Value = try p->dictionary_member(mut vm, rule, "source")
+    var word = ""
+    var cache: ?String = null
+    if source.is_object() {
+        let name: jsvm::Value = try p->dictionary_member(mut vm, source, "cacheName")
+        if !name.is_undefined() {
+            word = "cache"
+            cache = try p->value_text(mut vm, name, where)
+        }
+    } else if !source.is_undefined() {
+        word = try p->value_text(mut vm, source, where)
+        if !SOURCES.contains(word) {
+            return p->fail_type(
+                mut vm,
+                where,
+                "Failed to read the 'source' property from 'RouterRule': The provided value '${word}' is not a valid enum value of type RouterSourceEnum.",
+            )
+        }
+    }
+    let check: RouteTest = try p->read_condition(mut vm, condition, 1, where)
+    if source.is_undefined() {
+        return p->fail_type(mut vm, where, "No input source has been set.")
+    }
+    if word == "" {
+        return p->fail_type(mut vm, where, "Got a dictionary for source but no field is set")
+    }
+    let handled: String
+    match word {
+        "fetch-event" => handled = "fetch-event"
+        "race-network-and-fetch-handler" => handled = "race-network-and-fetch-event"
+        _ => handled = ""
+    }
+    if handled != "" && p.listeners.count(p.dom.atoms->intern("fetch")) == 0 {
+        return p->fail_type(mut vm, where, "${handled} source is specified without a fetch handler")
+    }
+    return ServiceRoute{ check: own check, source: own word, cache: own cache }
+}
+
+const SOURCES: [4]String = ["cache", "fetch-event", "network", "race-network-and-fetch-handler"]
+
+const REQUEST_MODES: [4]String = ["same-origin", "no-cors", "cors", "navigate"]
+
+const REQUEST_DESTINATIONS: [22]String = [
+    "",
+    "audio",
+    "audioworklet",
+    "document",
+    "embed",
+    "font",
+    "frame",
+    "iframe",
+    "image",
+    "json",
+    "manifest",
+    "object",
+    "paintworklet",
+    "report",
+    "script",
+    "sharedworker",
+    "style",
+    "text",
+    "track",
+    "video",
+    "worker",
+    "xslt",
+]
+
+// A member of a condition that takes one of some words; null when it isn't there.
+fn (p: mut Page)->condition_word(
+    vm: mut jsvm::Vm,
+    given: jsvm::Value,
+    name: String,
+    words: []String,
+    kind: String,
+    where: u32,
+) ?String!jsvm::Thrown {
+    let value: jsvm::Value = try p->dictionary_member(mut vm, given, name)
+    if value.is_undefined() {
+        return null
+    }
+    let word: String = try p->value_text(mut vm, value, where)
+    if !words.contains(word) {
+        return p->fail_type(
+            mut vm,
+            where,
+            "${IN_CONDITION}Failed to read the '${name}' property from 'RouterCondition': The provided value '${word}' is not a valid enum value of type ${kind}.",
+        )
+    }
+    return word
+}
+
+fn (p: mut Page)->read_condition(
+    vm: mut jsvm::Vm,
+    given: jsvm::Value,
+    depth: u32,
+    where: u32,
+) RouteTest!jsvm::Thrown {
+    if depth > DEEPEST {
+        return p->fail_type(mut vm, where, "Conditions are nested too much")
+    }
+    var tests = List<RouteTest>.new()
+    let destination: ?String = try p->condition_word(
+        mut vm,
+        given,
+        "requestDestination",
+        REQUEST_DESTINATIONS,
+        "RequestDestination",
+        where,
+    )
+    if destination != null {
+        tests->push(RouteTest.Destination{ name: destination.clone() })
+    }
+    let mode: ?String = try p->condition_word(
+        mut vm,
+        given,
+        "requestMode",
+        REQUEST_MODES,
+        "RequestMode",
+        where,
+    )
+    if mode != null {
+        tests->push(RouteTest.Mode{ name: mode.clone() })
+    }
+    let status: ?String = try p->condition_word(
+        mut vm,
+        given,
+        "runningStatus",
+        ["running", "not-running"],
+        "RunningStatusEnum",
+        where,
+    )
+    if status != null {
+        tests->push(RouteTest.Running{ is_running: status == "running" })
+    }
+    let method: jsvm::Value = try p->dictionary_member(mut vm, given, "requestMethod")
+    if !method.is_undefined() {
+        let text: String = try p->value_byte_text(mut vm, method, where)
+        tests->push(RouteTest.Method{ name: try p->read_method(mut vm, text, where) })
+    }
+    let pattern: jsvm::Value = try p->dictionary_member(mut vm, given, "urlPattern")
+    if !pattern.is_undefined() {
+        tests->push(try p->read_route_pattern(mut vm, pattern, where))
+    }
+    let any: jsvm::Value = try p->dictionary_member(mut vm, given, "or")
+    let opposite: jsvm::Value = try p->dictionary_member(mut vm, given, "not")
+    if !any.is_undefined() {
+        if tests.len() > 0 || !opposite.is_undefined() {
+            return p->fail_type(
+                mut vm,
+                where,
+                "Cannot set other conditions when the `or` condition is specified",
+            )
+        }
+        var parts = List<RouteTest>.new()
+        for it in try p->value_list(mut vm, any, where) {
+            parts->push(try p->read_condition(mut vm, it, depth + 1, where))
+        }
+        return RouteTest.Any{ tests: own parts }
+    }
+    if !opposite.is_undefined() {
+        if tests.len() > 0 {
+            return p->fail_type(
+                mut vm,
+                where,
+                "Cannot set other conditions when the `not` condition is specified",
+            )
+        }
+        let inner: RouteTest = try p->read_condition(mut vm, opposite, depth + 1, where)
+        return RouteTest.Not{ tests: List<RouteTest>.from([own inner]) }
+    }
+    if tests.len() == 0 {
+        return p->fail_type(
+            mut vm,
+            where,
+            "At least one condition must be set, but no condition has been set to the rule.",
+        )
+    }
+    return RouteTest.All{ tests: own tests }
+}
+
+// A `URLPattern`, or what one is made of, against the address of the service worker.
+fn (p: mut Page)->read_route_pattern(
+    vm: mut jsvm::Vm,
+    pattern: jsvm::Value,
+    where: u32,
+) RouteTest!jsvm::Thrown {
+    let base: jsvm::Value = vm->string(p.address.without_fragment())
+    let place: jsvm::Value = vm->string("${place_text(where)}: ")
+    let made: jsvm::Value = try p->call_library(
+        mut vm,
+        "url_pattern.js",
+        "routeParts",
+        [pattern, base, place],
+    )
+    var parts = List<String>.new()
+    for it in try p->value_list(mut vm, made, where) {
+        parts->push(try p->value_text(mut vm, it, where))
+    }
+    return RouteTest.Address{ parts: own parts }
+}

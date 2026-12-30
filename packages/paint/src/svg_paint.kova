@@ -1,0 +1,404 @@
+// What fills and strokes of SVG are painted with: colours, gradients and patterns.
+
+import css
+import dom
+import dom::names
+import gfx
+import gfx::raster
+import layout
+import std::math
+
+struct Inked {
+    color: gfx::Color,
+    // In the list, counted from 1.
+    gradient: u32,
+    pattern: dom::NodeId,
+}
+
+fn plain_ink(color: gfx::Color) Inked {
+    return Inked{ color: color, gradient: 0, pattern: 0 }
+}
+
+fn (r: mut Recorder)->paint_server(
+    page: Page,
+    source: layout::StyleSource,
+    paint: css::SvgPaint,
+    opacity: f32,
+    path: raster::Path,
+    node: dom::NodeId,
+    at: Scene,
+) ?Inked {
+    let color: gfx::Color
+    match paint {
+        css::SvgPaint.None => return null
+        css::SvgPaint.Color => color = color_of(paint.v)
+        css::SvgPaint.Reference => {
+            var server: dom::NodeId = page.named(source.tables().texts[usize(paint.url)], node)
+            if source.style_of(server) == 0 {
+                // Those in drawings that aren't displayed paint nothing.
+                server = 0
+            }
+            match page.dom.node(server).name {
+                IS_CAMEL_LINEAR_GRADIENT, IS_CAMEL_RADIAL_GRADIENT => {
+                    return r->svg_gradient(page, source, server, opacity, path, at)
+                }
+                IS_PATTERN => return Inked{ color: gfx::BLACK, gradient: 0, pattern: server }
+                _ => color = color_of(paint.fallback)
+            }
+        }
+    }
+    let seen: gfx::Color = faded(color, math::clamp(opacity, 0.0, 1.0))
+    if seen.a <= 0.0 {
+        return null
+    }
+    return plain_ink(seen)
+}
+
+// An attribute of a gradient or pattern, or of the one it refers to.
+fn (page: Page).lent(node: dom::NodeId, name: dom::Atom) ?String in page {
+    var at: dom::NodeId = node
+    for _ in 0..<8 {
+        if at == 0 {
+            return null
+        }
+        let given: ?String = page.dom.attribute(at, name)
+        if given != null {
+            return given
+        }
+        at = page.link(at)
+    }
+    return null
+}
+
+fn (page: Page).lent_length(node: dom::NodeId, name: dom::Atom, base: f32, otherwise: f32) f32 {
+    let text: ?String = page.lent(node, name)
+    if text == null {
+        return otherwise
+    }
+    return length_of(text, base) ?? otherwise
+}
+
+// The one of the chain that has stops.
+fn (page: Page).stop_holder(node: dom::NodeId) dom::NodeId {
+    var at: dom::NodeId = node
+    for _ in 0..<8 {
+        if at == 0 {
+            return 0
+        }
+        var child: dom::NodeId = page.dom.first_element(at)
+        for child != 0 {
+            if page.dom.node(child).name == names::STOP {
+                return at
+            }
+            child = page.dom.next_element(child)
+        }
+        at = page.link(at)
+    }
+    return 0
+}
+
+fn (page: Page).svg_stops(
+    source: layout::StyleSource,
+    node: dom::NodeId,
+    opacity: f32,
+) List<gfx::Stop> {
+    var out = List<gfx::Stop>.new()
+    let holder: dom::NodeId = page.stop_holder(node)
+    if holder == 0 {
+        return out
+    }
+    var last: f32 = 0.0
+    var child: dom::NodeId = page.dom.first_element(holder)
+    for child != 0 {
+        if page.dom.node(child).name == names::STOP {
+            let id: css::StyleId = source.style_of(child)
+            let color: gfx::Color
+            if id != 0 {
+                let s: css::Style = source.style(id)
+                color = faded(color_of(s.stop_color), s.stop_opacity)
+            } else {
+                color = gfx::BLACK
+            }
+            let given: f32 = page.length(child, names::OFFSET, 1.0, 0.0)
+            last = math::clamp(given, last, 1.0)
+            out->push(gfx::Stop{ at: last, color: faded(color, opacity) })
+        }
+        child = page.dom.next_element(child)
+    }
+    return out
+}
+
+fn (r: mut Recorder)->svg_gradient(
+    page: Page,
+    source: layout::StyleSource,
+    node: dom::NodeId,
+    opacity: f32,
+    path: raster::Path,
+    at: Scene,
+) ?Inked {
+    let stops: List<gfx::Stop> = page.svg_stops(source, node, opacity)
+    if stops.len() == 0 {
+        return null
+    }
+    let last: gfx::Color = stops[stops.len() - 1].color
+    if stops.len() == 1 {
+        return plain_ink(last)
+    }
+    var m: raster::Matrix = STILL
+    let turn: ?String = page.lent(node, names::CAMEL_GRADIENT_TRANSFORM)
+    if turn != null {
+        m = matrix_of_list(turn)
+    }
+    var w: f32 = at.w
+    var h: f32 = at.h
+    if (page.lent(node, names::CAMEL_GRADIENT_UNITS) ?? "") != "userSpaceOnUse" {
+        let box: raster::Rect = tight_bounds(path)
+        if box.is_empty() {
+            return null
+        }
+        w = 1.0
+        h = 1.0
+        m = m.then(
+            raster::Matrix{
+                a: box.right - box.left,
+                b: 0.0,
+                c: 0.0,
+                d: box.bottom - box.top,
+                e: box.left,
+                f: box.top,
+            },
+        )
+    }
+    let shape: gfx::GradientShape
+    if page.dom.node(node).name == names::CAMEL_LINEAR_GRADIENT {
+        let from: raster::Point = point(
+            page.lent_length(node, names::TAG_X1, w, 0.0),
+            page.lent_length(node, names::TAG_Y1, h, 0.0),
+        )
+        let to: raster::Point = point(
+            page.lent_length(node, names::TAG_X2, w, w),
+            page.lent_length(node, names::TAG_Y2, h, 0.0),
+        )
+        if from == to {
+            return plain_ink(last)
+        }
+        shape = gfx::GradientShape.Linear{ from: from, to: to }
+    } else {
+        let across: f32 = math::sqrt((w * w + h * h) / 2.0)
+        let center: raster::Point = point(
+            page.lent_length(node, names::CX, w, w / 2.0),
+            page.lent_length(node, names::CY, h, h / 2.0),
+        )
+        let radius: f32 = page.lent_length(node, names::TAG_R, across, across / 2.0)
+        if radius <= 0.0 {
+            return plain_ink(last)
+        }
+        shape = gfx::GradientShape.Radial{
+            from: point(
+                page.lent_length(node, names::FX, w, center.x),
+                page.lent_length(node, names::FY, h, center.y),
+            ),
+            from_radius: page.lent_length(node, names::FR, across, 0.0),
+            to: center,
+            to_radius: radius,
+        }
+    }
+    let spread: gfx::Spread
+    match page.lent(node, names::CAMEL_SPREAD_METHOD) ?? "" {
+        "reflect" => spread = gfx::Spread.Reflect
+        "repeat" => spread = gfx::Spread.Repeat
+        _ => spread = gfx::Spread.Pad
+    }
+    r.list.gradients->push(
+        gfx::Gradient{
+            shape: shape,
+            stops: own stops,
+            spread: spread,
+            premultiplied: false,
+            matrix: m,
+        },
+    )
+    return Inked{ color: gfx::BLACK, gradient: u32(r.list.gradients.len()), pattern: 0 }
+}
+
+// `gradientTransform` and `patternTransform`: a list of functions with plain numbers.
+fn matrix_of_list(text: String) raster::Matrix {
+    var out: raster::Matrix = STILL
+    var from: usize = 0
+    for {
+        let rest: String = text[from..]
+        let open: ?usize = rest.index_of("(")
+        let close: ?usize = rest.index_of(")")
+        if open == null || close == null || close < open {
+            return out
+        }
+        let name: String = trimmed_name(rest[0..<open])
+        let v: List<f32> = numbers_of(rest[(open + 1)..<close])
+        from += close + 1
+        if v.len() == 0 {
+            return out
+        }
+        out = matrix_of_function(name, v).then(out)
+    }
+}
+
+fn trimmed_name(text: String) String in text {
+    var from: usize = 0
+    for from < text.len() && (is_blank(text[from]) || text[from] == ',') {
+        from += 1
+    }
+    return text[from..<text.len()].trim_end()
+}
+
+fn matrix_of_function(name: String, v: List<f32>) raster::Matrix {
+    let second: f32
+    if v.len() > 1 {
+        second = v[1]
+    } else {
+        second = 0.0
+    }
+    match name {
+        "matrix" => {
+            if v.len() == 6 {
+                return raster::Matrix{ a: v[0], b: v[1], c: v[2], d: v[3], e: v[4], f: v[5] }
+            }
+            return STILL
+        }
+        "translate" => return raster::Matrix.translation(v[0], second)
+        "scale" => {
+            if v.len() > 1 {
+                return raster::Matrix.scaling(v[0], second)
+            }
+            return raster::Matrix.scaling(v[0], v[0])
+        }
+        "rotate" => {
+            let turn: f64 = f64(v[0]) * math::PI / 180.0
+            let cos = f32(math::cos(turn))
+            let sin = f32(math::sin(turn))
+            let m = raster::Matrix{ a: cos, b: sin, c: -sin, d: cos, e: 0.0, f: 0.0 }
+            if v.len() < 3 {
+                return m
+            }
+            let there: raster::Matrix = raster::Matrix.translation(v[1], v[2])
+            return raster::Matrix.translation(-v[1], -v[2]).then(m).then(there)
+        }
+        "skewX" => {
+            let k = f32(math::tan(f64(v[0]) * math::PI / 180.0))
+            return raster::Matrix{ a: 1.0, b: 0.0, c: k, d: 1.0, e: 0.0, f: 0.0 }
+        }
+        "skewY" => {
+            let k = f32(math::tan(f64(v[0]) * math::PI / 180.0))
+            return raster::Matrix{ a: 1.0, b: k, c: 0.0, d: 1.0, e: 0.0, f: 0.0 }
+        }
+        _ => return STILL
+    }
+}
+
+// More tiles than this are too small to be seen.
+const MOST_TILES: f32 = 4000.0
+
+// The clip is set to the shape already: its box is laid out with tiles.
+fn (r: mut Recorder)->fill_pattern(
+    page: Page,
+    source: layout::StyleSource,
+    node: dom::NodeId,
+    box: raster::Rect,
+    at: Scene,
+) {
+    let boxed: bool = (page.lent(node, names::CAMEL_PATTERN_UNITS) ?? "") != "userSpaceOnUse"
+    let w: f32
+    let h: f32
+    var x: f32 = 0.0
+    var y: f32 = 0.0
+    if boxed {
+        w = box.right - box.left
+        h = box.bottom - box.top
+        x = box.left
+        y = box.top
+    } else {
+        w = at.w
+        h = at.h
+    }
+    x += page.pattern_length(node, names::TAG_X, w, boxed)
+    y += page.pattern_length(node, names::TAG_Y, h, boxed)
+    let wide: f32 = page.pattern_length(node, names::WIDTH, w, boxed)
+    let high: f32 = page.pattern_length(node, names::HEIGHT, h, boxed)
+    if wide <= 0.0 || high <= 0.0 {
+        return
+    }
+    let m: raster::Matrix
+    let turn: ?String = page.lent(node, names::CAMEL_PATTERN_TRANSFORM)
+    if turn != null {
+        m = matrix_of_list(turn)
+    } else {
+        m = STILL
+    }
+    let back: ?raster::Matrix = m.inverse()
+    if back == null {
+        return
+    }
+    let area: raster::Rect = box.mapped(back)
+    let left: f32 = math::floor((area.left - x) / wide)
+    let right: f32 = math::ceil((area.right - x) / wide)
+    let top: f32 = math::floor((area.top - y) / high)
+    let bottom: f32 = math::ceil((area.bottom - y) / high)
+    if (right - left) * (bottom - top) > MOST_TILES {
+        return
+    }
+    var holder: dom::NodeId = node
+    for _ in 0..<8 {
+        if holder == 0 || page.dom.first_element(holder) != 0 {
+            break
+        }
+        holder = page.link(holder)
+    }
+    if holder == 0 {
+        return
+    }
+    // The shape's clip becomes a node, as the marks of the tiles stand in chunks of their own.
+    var inner: Scene = r->turned(at, m)
+    inner.depth += 1
+    inner.copy = 0
+    var row: f32 = top
+    for row < bottom {
+        var column: f32 = left
+        for column < right {
+            let shift: raster::Matrix = raster::Matrix.translation(
+                x + column * wide,
+                y + row * high,
+            )
+            var tile: Scene = r->turned(inner, shift)
+            let whole = raster::Rect{ left: 0.0, top: 0.0, right: wide, bottom: high }
+            tile.clip = r->clip_rect(tile.clip, tile.transform, whole)
+            tile.w = wide
+            tile.h = high
+            let view: ?raster::Rect = page.view_box(node)
+            if view != null && !view.is_empty() {
+                let fits: raster::Matrix = page.fit_view(node, view, wide, high)
+                tile = r->turned(tile, fits)
+            } else if (
+                (page.lent(node, names::CAMEL_PATTERN_CONTENT_UNITS) ?? "") == "objectBoundingBox"
+            ) {
+                tile = r->turned(
+                    tile,
+                    raster::Matrix.scaling(box.right - box.left, box.bottom - box.top),
+                )
+            }
+            r->children(page, source, holder, tile)
+            column += 1.0
+        }
+        row += 1.0
+    }
+}
+
+fn (page: Page).pattern_length(node: dom::NodeId, name: dom::Atom, base: f32, boxed: bool) f32 {
+    let text: ?String = page.lent(node, name)
+    if text == null {
+        return 0.0
+    }
+    let v: f32 = length_of(text, base) ?? 0.0
+    if boxed && !text.contains("%") {
+        return v * base
+    }
+    return v
+}

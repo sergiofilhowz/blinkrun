@@ -1,0 +1,757 @@
+import jsvm
+
+// `JSON.parse`, with V8's messages.
+//
+// The text is read as bytes: Latin-1 for a string of 8-bit units; for one of 16-bit units each unit
+// is written as UTF-8 on its own, halves of surrogate pairs too. Everything that structures JSON is
+// ASCII, the same in both.
+
+struct Parser {
+    source: Value,
+    bytes: List<u8>,
+    wide: bool,
+    // How many units come before every `STRIDE`th byte of a wide text.
+    places: List<u32>,
+    at: usize,
+    // The values of the arrays that are open, and the pairs of the objects.
+    values: List<Value>,
+    keys: List<Key>,
+    open: List<Open>,
+    // Where values came from, for a reviver; empty when nobody asks.
+    traced: bool,
+    marks: List<Mark>,
+    mark_stack: List<u32>,
+    recent: [64]Recent,
+}
+
+// An array or object that isn't closed yet.
+struct Open {
+    is_array: bool,
+    // Where its values, keys and marks start.
+    values: usize,
+    keys: usize,
+    marks: usize,
+}
+
+// Where a value came from.
+struct Mark {
+    value: Value,
+    start: usize,
+    end: usize,
+    key: Key,
+    first: u32,
+    next: u32,
+}
+
+// A key that was seen, by a hash of its text.
+struct Recent {
+    start: u32,
+    length: u32,
+    key: Key,
+}
+
+const NO_MARK: u32 = 4294967295
+
+const STRIDE: usize = 256
+
+// Objects with more children than this get a map of them.
+const FEW: u32 = 16
+
+fn new_parser(vm: mut Vm, source: Value, traced: bool) Parser {
+    let u: jsvm::Units = vm->units(source)
+    var bytes = List<u8>.new()
+    var wide = false
+    let plain_bytes: ?[]u8 = vm->latin1(source)
+    if plain_bytes != null {
+        bytes->append(plain_bytes)
+    } else {
+        wide = true
+        bytes->reserve(usize(u.len()) + usize(u.len()) / 2)
+        for i in 0..<u.len() {
+            push_unit_bytes(mut bytes, vm.unit_of(u, i))
+        }
+    }
+    var places = List<u32>.new()
+    if wide {
+        var n: u32 = 0
+        for i, b in bytes {
+            if i % STRIDE == 0 {
+                places->push(n)
+            }
+            n += u32((b & 0xC0) != 0x80)
+        }
+        places->push(n)
+    }
+    let nothing = Recent{ start: 0, length: 0, key: jsvm::Key.index(0) }
+    return Parser{
+        source: source,
+        bytes: own bytes,
+        wide: wide,
+        places: own places,
+        at: 0,
+        values: List<Value>.new(),
+        keys: List<Key>.new(),
+        open: List<Open>.new(),
+        traced: traced,
+        marks: List<Mark>.new(),
+        mark_stack: List<u32>.new(),
+        recent: [64]Recent.filled(nothing),
+    }
+}
+
+fn push_unit_bytes(out: mut List<u8>, u: u16) {
+    if u < 0x80 {
+        out->push(u8(u))
+    } else if u < 0x800 {
+        out->push(u8(0xC0 | (u >> 6)))
+        out->push(u8(0x80 | (u & 63)))
+    } else {
+        out->push(u8(0xE0 | (u >> 12)))
+        out->push(u8(0x80 | ((u >> 6) & 63)))
+        out->push(u8(0x80 | (u & 63)))
+    }
+}
+
+// A unit, and how many bytes it takes.
+struct Unit {
+    unit: u16,
+    size: usize,
+}
+
+// The unit that starts at a byte.
+fn (p: Parser).unit_at(at: usize) Unit {
+    let a = u16(p.bytes[at])
+    if !p.wide || a < 0x80 {
+        return Unit{ unit: a, size: 1 }
+    }
+    let b = u16(p.bytes[at + 1])
+    if a < 0xE0 {
+        return Unit{ unit: ((a & 0x1F) << 6) | (b & 63), size: 2 }
+    }
+    let c = u16(p.bytes[at + 2])
+    return Unit{ unit: ((a & 15) << 12) | ((b & 63) << 6) | (c & 63), size: 3 }
+}
+
+// The number of the unit at a byte.
+fn (p: Parser).position(at: usize) u32 {
+    if !p.wide {
+        return u32(at)
+    }
+    let from: usize = at / STRIDE
+    var n: u32 = p.places[from]
+    for i in (from * STRIDE)..<at {
+        n += u32((p.bytes[i] & 0xC0) != 0x80)
+    }
+    return n
+}
+
+// A string of the bytes from `start` to before `end`.
+fn (p: Parser).slice(vm: mut Vm, start: usize, end: usize) Value {
+    return vm->substring(p.source, p.position(start), p.position(end))
+}
+
+// Throws "… in JSON at position 3 (line 1 column 4)".
+fn (p: Parser).fail_at(vm: mut Vm, at: usize, text: String) Thrown {
+    var line: u32 = 1
+    var line_start: usize = 0
+    var i: usize = 0
+    for i < at {
+        if p.bytes[i] == '\n' || p.bytes[i] == '\r' {
+            if p.bytes[i] == '\r' && i + 1 < at && p.bytes[i + 1] == '\n' {
+                i += 1
+            }
+            line += 1
+            line_start = i + 1
+        }
+        i += 1
+    }
+    let position: u32 = p.position(at)
+    let column: u32 = position - p.position(line_start) + 1
+    return vm->throw_syntax(
+        "${text} in JSON at position ${position} (line ${line} column ${column})",
+    )
+}
+
+// Throws what V8 says of a character that can't be there; at the end of the text, that it ended.
+fn (p: Parser).unexpected(vm: mut Vm, at: usize) Thrown {
+    let length: u32 = vm.string_length(p.source)
+    if length == 3 || length == 8 || length == 9 || length == 15 {
+        let text: String = vm.text(p.source)
+        match text {
+            "NaN", "Infinity", "undefined", "[object Object]" => {
+                return vm->throw_syntax("\"${text}\" is not valid JSON")
+            }
+            _ => {}
+        }
+    }
+    if at >= p.bytes.len() {
+        return vm->throw_syntax("Unexpected end of JSON input")
+    }
+    let position: u32 = p.position(at)
+    var out = Builder.new()
+    out->push_ascii("Unexpected token '")
+    out->push_unit(p.unit_at(at).unit)
+    out->push_ascii("', ")
+    var start: u32 = 0
+    var end: u32 = length
+    if length >= 21 {
+        if position >= 10 {
+            start = position - 10
+        }
+        if position < 10 || position < length - 10 {
+            end = position + 10
+        }
+    }
+    if start > 0 || (length >= 21 && position >= 10) {
+        out->push_ascii("...")
+    }
+    out->push_ascii("\"")
+    let part: Value = vm->substring(p.source, start, end)
+    out->push_string(mut vm, part)
+    out->push_ascii("\"")
+    if end < length {
+        out->push_ascii("...")
+    }
+    out->push_ascii(" is not valid JSON")
+    let message: Value!Thrown = out.finish(mut vm)
+    if message.error != null {
+        return message.error
+    }
+    let e: Value = vm->error(jsvm::ErrorKind.Syntax, "")
+    vm->define(e, K_MESSAGE, message, jsvm::HIDDEN)
+    return vm->throw_value(e)
+}
+
+fn (p: mut Parser)->skip_spaces() {
+    for p.at < p.bytes.len() {
+        match p.bytes[p.at] {
+            ' ', '\n', '\r', '\t' => p.at += 1
+            _ => return
+        }
+    }
+}
+
+// The byte after spaces, 0 at the end.
+fn (p: mut Parser)->peek() u8 {
+    p->skip_spaces()
+    if p.at < p.bytes.len() {
+        return p.bytes[p.at]
+    }
+    return 0
+}
+
+fn (p: mut Parser)->literal(vm: mut Vm, text: String, v: Value) Value!Thrown {
+    for i in 1..<text.len() {
+        let at: usize = p.at + i
+        if at >= p.bytes.len() || p.bytes[at] != text[i] {
+            return p.unexpected(mut vm, at)
+        }
+    }
+    p.at += text.len()
+    return v
+}
+
+fn is_digit(c: u8) bool {
+    return c >= '0' && c <= '9'
+}
+
+fn (p: Parser).digit_at(at: usize) bool {
+    return at < p.bytes.len() && is_digit(p.bytes[at])
+}
+
+fn (p: mut Parser)->number(vm: mut Vm) Value!Thrown {
+    let start: usize = p.at
+    var i: usize = start
+    let negative: bool
+    if p.bytes[i] == '-' {
+        negative = true
+        i += 1
+        if !p.digit_at(i) {
+            return p.fail_at(mut vm, i, "No number after minus sign")
+        }
+    } else {
+        negative = false
+    }
+    if p.bytes[i] == '0' {
+        i += 1
+        if p.digit_at(i) {
+            return p.fail_at(mut vm, i, "Unexpected number")
+        }
+    }
+    let digits: usize = i
+    var n: i32 = 0
+    for p.digit_at(i) {
+        if i - digits < 9 {
+            n = n * 10 + i32(p.bytes[i] - '0')
+        }
+        i += 1
+    }
+    var whole = true
+    if i < p.bytes.len() && p.bytes[i] == '.' {
+        whole = false
+        i += 1
+        if !p.digit_at(i) {
+            return p.fail_at(mut vm, i, "Unterminated fractional number")
+        }
+        for p.digit_at(i) {
+            i += 1
+        }
+    }
+    if i < p.bytes.len() && (p.bytes[i] == 'e' || p.bytes[i] == 'E') {
+        whole = false
+        i += 1
+        if i < p.bytes.len() && (p.bytes[i] == '+' || p.bytes[i] == '-') {
+            i += 1
+        }
+        if !p.digit_at(i) {
+            return p.fail_at(mut vm, i, "Exponent part is missing a number")
+        }
+        for p.digit_at(i) {
+            i += 1
+        }
+    }
+    p.at = i
+    if whole && i - digits <= 9 {
+        if !negative {
+            return jsvm::Value.int(n)
+        }
+        if n != 0 {
+            return jsvm::Value.int(-n)
+        }
+        return jsvm::Value.number(-0.0)
+    }
+    return jsvm::Value.number(decimal_value(p.bytes[start..<i]))
+}
+
+// Reads a string from its opening quote on. Gives the bytes between the quotes when they are plain,
+// else what `Builder` made of them.
+fn (p: mut Parser)->string(vm: mut Vm) Value!Thrown {
+    let start: usize = p.at + 1
+    var i: usize = start
+    let n: usize = p.bytes.len()
+    for i < n {
+        let c: u8 = p.bytes[i]
+        if c == '"' {
+            p.at = i + 1
+            return vm->string_latin1(p.bytes[start..<i])
+        }
+        if c == '\\' || c < 0x20 || (p.wide && c >= 0x80) {
+            break
+        }
+        i += 1
+    }
+    var out = Builder.new()
+    for c in p.bytes[start..<i] {
+        out->push_unit(u16(c))
+    }
+    for i < n {
+        let c: u8 = p.bytes[i]
+        if c == '"' {
+            p.at = i + 1
+            return try out.finish(mut vm)
+        }
+        if c < 0x20 {
+            return p.fail_at(mut vm, i, "Bad control character in string literal")
+        }
+        if c != '\\' {
+            let u: Unit = p.unit_at(i)
+            out->push_unit(u.unit)
+            i += u.size
+            continue
+        }
+        i += 1
+        if i == n {
+            return p.unexpected(mut vm, i)
+        }
+        match p.bytes[i] {
+            '"', '\\', '/' => out->push_unit(u16(p.bytes[i]))
+            'b' => out->push_unit(8)
+            'f' => out->push_unit(12)
+            'n' => out->push_unit(10)
+            'r' => out->push_unit(13)
+            't' => out->push_unit(9)
+            'u' => {
+                var unit: u16 = 0
+                for _ in 0..<4 {
+                    i += 1
+                    let digit: u32
+                    if i < n {
+                        digit = digit_value(u16(p.bytes[i]))
+                    } else {
+                        digit = 16
+                    }
+                    if digit > 15 {
+                        return p.fail_at(mut vm, i, "Bad Unicode escape")
+                    }
+                    unit = (unit << 4) | u16(digit)
+                }
+                out->push_unit(unit)
+            }
+            _ => return p.fail_at(mut vm, i, "Bad escaped character")
+        }
+        i += 1
+    }
+    return p.fail_at(mut vm, n, "Unterminated string")
+}
+
+// Reads the key of a pair with its colon.
+fn (p: mut Parser)->key(vm: mut Vm, host: mut Host) !Thrown {
+    let start: usize = p.at + 1
+    var i: usize = start
+    var hash: u32 = 0
+    for i < p.bytes.len() {
+        let c: u8 = p.bytes[i]
+        if c == '"' || c == '\\' || c < 0x20 || c >= 0x80 {
+            break
+        }
+        hash = hash *% 31 +% u32(c)
+        i += 1
+    }
+    let key: Key
+    if i < p.bytes.len() && p.bytes[i] == '"' {
+        let place: usize = usize((hash ^ (hash >> 6)) & 63)
+        let known: Recent = p.recent[place]
+        let from = usize(known.start)
+        if (
+            usize(known.length) == i - start
+            && i > start
+            && p.bytes[from..<(from + i - start)] == p.bytes[start..<i]
+        ) {
+            key = known.key
+        } else {
+            let text: Value = vm->string_latin1(p.bytes[start..<i])
+            key = try vm->to_key(mut host, text)
+            p.recent[place] = Recent{ start: u32(start), length: u32(i - start), key: key }
+        }
+        p.at = i + 1
+    } else {
+        let text: Value = try p->string(mut vm)
+        key = try vm->to_key(mut host, text)
+    }
+    if p->peek() != ':' {
+        return p.fail_at(mut vm, p.at, "Expected ':' after property name")
+    }
+    p.at += 1
+    p.keys->push(key)
+}
+
+// Reads the whole text.
+fn (p: mut Parser)->parse(vm: mut Vm, host: mut Host) Value!Thrown {
+    for {
+        // A value starts here.
+        let c: u8 = p->peek()
+        let start: usize = p.at
+        var v: Value = UNDEFINED
+        match c {
+            '"' => v = try p->string(mut vm)
+            '-', '0'..='9' => v = try p->number(mut vm)
+            't' => v = try p->literal(mut vm, "true", TRUE)
+            'f' => v = try p->literal(mut vm, "false", FALSE)
+            'n' => v = try p->literal(mut vm, "null", NULL)
+            '[' => {
+                p.at += 1
+                p->begin(true)
+                if p->peek() != ']' {
+                    continue
+                }
+                p.at += 1
+                v = p->end(mut vm)
+            }
+            '{' => {
+                p.at += 1
+                p->begin(false)
+                let next: u8 = p->peek()
+                if next == '"' {
+                    try p->key(mut vm, mut host)
+                    continue
+                }
+                if next != '}' {
+                    return p.fail_at(mut vm, p.at, "Expected property name or '}'")
+                }
+                p.at += 1
+                v = p->end(mut vm)
+            }
+            _ => return p.unexpected(mut vm, p.at)
+        }
+        if p.traced && !v.is_object() {
+            p->leaf(v, start)
+        }
+        // Closes what ends here.
+        for {
+            let around: ?Open = p.open.get_last()
+            if around == null {
+                if p->peek() != 0 || p.at < p.bytes.len() {
+                    let text = "Unexpected non-whitespace character after JSON"
+                    return p.fail_after(mut vm, text)
+                }
+                return v
+            }
+            p.values->push(v)
+            let next: u8 = p->peek()
+            if around.is_array {
+                if next == ',' {
+                    p.at += 1
+                    break
+                }
+                if next != ']' {
+                    return p.fail_at(mut vm, p.at, "Expected ',' or ']' after array element")
+                }
+            } else {
+                if next == ',' {
+                    p.at += 1
+                    if p->peek() != '"' {
+                        return p.fail_at(mut vm, p.at, "Expected double-quoted property name")
+                    }
+                    try p->key(mut vm, mut host)
+                    break
+                }
+                if next != '}' {
+                    return p.fail_at(mut vm, p.at, "Expected ',' or '}' after property value")
+                }
+            }
+            p.at += 1
+            v = p->end(mut vm)
+        }
+    }
+}
+
+// The one message without "in JSON".
+fn (p: Parser).fail_after(vm: mut Vm, text: String) Thrown {
+    let cause: Thrown = p.fail_at(mut vm, p.at, text)
+    let e: Value = vm->take_exception()
+    let message: String = vm.text(own_value(vm, e, K_MESSAGE)).replace_all(" in JSON at", " at")
+    let v: Value = vm->string(message)
+    vm->define(e, K_MESSAGE, v, jsvm::HIDDEN)
+    if cause == jsvm::Thrown.Terminated {
+        return cause
+    }
+    return vm->throw_value(e)
+}
+
+fn (p: mut Parser)->begin(is_array: bool) {
+    p.open->push(
+        Open{
+            is_array: is_array,
+            values: p.values.len(),
+            keys: p.keys.len(),
+            marks: p.mark_stack.len(),
+        },
+    )
+}
+
+// Makes the array or object that is closed.
+fn (p: mut Parser)->end(vm: mut Vm) Value {
+    let o: Open = p.open->pop() ?? Open{ is_array: true, values: 0, keys: 0, marks: 0 }
+    let v: Value
+    if o.is_array {
+        v = vm->array(p.values[o.values..])
+    } else {
+        v = vm->object()
+        for i in o.values..<p.values.len() {
+            vm->define(v, p.keys[o.keys + i - o.values], p.values[i], jsvm::PLAIN)
+        }
+    }
+    if p.traced {
+        p->link(v, o)
+    }
+    p.values->keep_first(o.values)
+    p.keys->keep_first(o.keys)
+    return v
+}
+
+fn (p: mut Parser)->leaf(v: Value, start: usize) {
+    p.mark_stack->push(u32(p.marks.len()))
+    p.marks->push(
+        Mark{
+            value: v,
+            start: start,
+            end: p.at,
+            key: jsvm::Key.index(0),
+            first: NO_MARK,
+            next: NO_MARK,
+        },
+    )
+}
+
+// Makes the marks since `o` was opened the children of a new one.
+fn (p: mut Parser)->link(v: Value, o: Open) {
+    var first: u32 = NO_MARK
+    for i in (o.marks..<p.mark_stack.len()).reversed() {
+        let m: u32 = p.mark_stack[i]
+        p.marks[usize(m)].next = first
+        if o.is_array {
+            p.marks[usize(m)].key = jsvm::Key.index(u32(i - o.marks))
+        } else {
+            p.marks[usize(m)].key = p.keys[o.keys + i - o.marks]
+        }
+        first = m
+    }
+    p.mark_stack->keep_first(o.marks)
+    p.mark_stack->push(u32(p.marks.len()))
+    p.marks->push(
+        Mark{ value: v, start: 0, end: 0, key: jsvm::Key.index(0), first: first, next: NO_MARK },
+    )
+}
+
+// The marks of the properties below `m` by their keys, the last one of a key. Empty when there are
+// few, which `child` finds as fast.
+fn (p: Parser).many_children(m: u32) Map<Key, u32> {
+    var out = Map<Key, u32>.new()
+    if m == NO_MARK {
+        return out
+    }
+    var count: u32 = 0
+    var c: u32 = p.marks[usize(m)].first
+    for c != NO_MARK && count <= FEW {
+        count += 1
+        c = p.marks[usize(c)].next
+    }
+    if count <= FEW {
+        return out
+    }
+    c = p.marks[usize(m)].first
+    for c != NO_MARK {
+        out->put(p.marks[usize(c)].key, c)
+        c = p.marks[usize(c)].next
+    }
+    return out
+}
+
+// The mark of the last property `key` below `m`, `NO_MARK` when there is none.
+fn (p: Parser).child(m: u32, key: Key) u32 {
+    var found: u32 = NO_MARK
+    if m == NO_MARK {
+        return found
+    }
+    var c: u32 = p.marks[usize(m)].first
+    for c != NO_MARK {
+        if p.marks[usize(c)].key == key {
+            found = c
+        }
+        c = p.marks[usize(c)].next
+    }
+    return found
+}
+
+fn json_parse(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let source: Value = try vm->to_string(mut host, vm.arg(args, 0))
+    let reviver: Value = vm.arg(args, 1)
+    let revives: bool = vm.is_callable(reviver)
+    var p: Parser = new_parser(mut vm, source, revives)
+    let v: Value = try p->parse(mut vm, mut host)
+    if !revives {
+        return v
+    }
+    let root: Value = vm->object()
+    let empty: Key = name_key(mut vm, "")
+    vm->define(root, empty, v, jsvm::PLAIN)
+    let m: u32 = p.mark_stack.get_last() ?? NO_MARK
+    return try p.revive(mut vm, mut host, reviver, root, empty, m)
+}
+
+// `InternalizeJSONProperty`. `m` marks the value that the text had here.
+fn (p: Parser).revive(
+    vm: mut Vm,
+    host: mut Host,
+    f: Value,
+    holder: Value,
+    key: Key,
+    m: u32,
+) Value!Thrown {
+    if vm.is_stack_low() {
+        return vm->throw_range("Maximum call stack size exceeded")
+    }
+    let v: Value = try vm->get(mut host, holder, key)
+    let context: Value = vm->object()
+    // Marks say something only while nobody has changed the value.
+    var mark: u32 = m
+    if mark != NO_MARK && !vm.same_value(p.marks[usize(mark)].value, v) {
+        mark = NO_MARK
+    }
+    if !v.is_object() {
+        if mark != NO_MARK {
+            let place: Mark = p.marks[usize(mark)]
+            let text: Value = p.slice(mut vm, place.start, place.end)
+            vm->define(context, K_SOURCE, text, jsvm::PLAIN)
+        }
+    } else if try is_array_like_array(mut vm, v) {
+        let length: f64 = try length_of(mut vm, mut host, v)
+        var k: f64 = 0.0
+        var c: u32 = NO_MARK
+        if mark != NO_MARK {
+            c = p.marks[usize(mark)].first
+        }
+        for k < length {
+            let at: Key = number_key(mut vm, k)
+            try p.revive_item(mut vm, mut host, f, v, at, c)
+            if c != NO_MARK {
+                c = p.marks[usize(c)].next
+            }
+            k += 1.0
+        }
+    } else {
+        let children: Map<Key, u32> = p.many_children(mark)
+        for at in try string_keys(mut vm, mut host, v) {
+            var c: u32 = NO_MARK
+            if children.len() == 0 {
+                c = p.child(mark, at)
+            } else {
+                let found: ?u32 = children.get(at)
+                if found != null {
+                    c = found
+                }
+            }
+            try p.revive_item(mut vm, mut host, f, v, at, c)
+        }
+    }
+    let name: Value = vm->key_value(key)
+    return try vm->call(mut host, f, holder, [name, v, context])
+}
+
+fn (p: Parser).revive_item(
+    vm: mut Vm,
+    host: mut Host,
+    f: Value,
+    o: Value,
+    key: Key,
+    m: u32,
+) !Thrown {
+    let v: Value = try p.revive(mut vm, mut host, f, o, key, m)
+    if v.is_undefined() {
+        try vm->delete(mut host, o, key)
+        return
+    }
+    let change = jsvm::PropertyChange{
+        value: v,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+        ..
+    }
+    try vm->define_property(mut host, o, key, change)
+}
+
+// The own enumerable string keys: `EnumerableOwnProperties(o, key)`.
+pub fn string_keys(vm: mut Vm, host: mut Host, o: Value) List<Key>!Thrown {
+    var out = List<Key>.new()
+    let count: ?u32 = vm.plain_count(o)
+    if count != null {
+        for i in 0..<count {
+            let key: Key = vm.plain_key(o, i)
+            if (vm.plain_attributes(o, i) & jsvm::ENUMERABLE) != 0 && !is_symbol_key(mut vm, key) {
+                out->push(key)
+            }
+        }
+        return out
+    }
+    for key in try vm->own_keys(mut host, o) {
+        if is_symbol_key(mut vm, key) {
+            continue
+        }
+        let found: ?jsvm::Property = try vm->own_property(mut host, o, key)
+        if found != null && (found.attributes & jsvm::ENUMERABLE) != 0 {
+            out->push(key)
+        }
+    }
+    return out
+}

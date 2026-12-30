@@ -1,0 +1,142 @@
+import dom::names
+import gfx
+import jsvm
+import std
+
+// Elements that show what an `OffscreenCanvas` draws: `transferControlToOffscreen()`. In the same
+// page the two have one drawing. In a worker the drawing is the worker's, and the element fetches
+// it when somebody looks: a painting or another canvas. Only a new size is told, because layout and
+// `canvas.width` have it.
+
+// The element that a canvas draws for.
+pub struct CanvasPlace implements std::Equality {
+    // The number of its frame, 0 for no element at all.
+    pub frame: u32 = 0,
+    pub node: u32 = 0,
+}
+
+// Kept by the realm that draws, also when the canvas object itself is gone.
+pub struct PlacedCanvas {
+    pub place: CanvasPlace,
+    pub drawing: u32,
+    // The element hasn't heard of the size yet.
+    pub resized: bool = false,
+}
+
+const NO_PLACE: CanvasPlace = CanvasPlace{ .. }
+
+fn (p: Page).place_of_offscreen(this: u32) CanvasPlace {
+    let state: OffscreenState = p.graphics.canvas.offscreen.at(this)
+    if state.element != 0 {
+        return CanvasPlace{ frame: p.frame, node: state.element }
+    }
+    return state.place
+}
+
+// The canvas came here with an element to draw for.
+fn (p: mut Page)->take_place_of(this: u32, place: CanvasPlace) {
+    if place == NO_PLACE {
+        return
+    }
+    let drawing: u32 = p->drawing_of_offscreen(this)
+    p.graphics.canvas.offscreen->at(this).place = place
+    p.graphics.canvas.placed->push(PlacedCanvas{ place: place, drawing: drawing, .. })
+}
+
+// The canvas has another size, and a task from now so has its element.
+fn (p: mut Page)->tell_place(this: u32) {
+    let state: OffscreenState = p.graphics.canvas.offscreen.at(this)
+    if state.element != 0 {
+        p->post(STEP_CANVAS_SIZE, state.element, state.drawing, jsvm::UNDEFINED)
+    }
+    for one in mut p.graphics.canvas.placed {
+        if one.drawing == state.drawing && one.place == state.place {
+            one.resized = true
+        }
+    }
+}
+
+fn (p: mut Page)->follow_size(node: u32, drawing: u32) {
+    if !p.graphics.canvas.drawings.holds(drawing) {
+        return
+    }
+    let d: Drawing = p.graphics.canvas.drawings.at(drawing)
+    p->give_sides(node, d.width, d.height)
+}
+
+fn (p: mut Page)->give_sides(node: u32, width: u32, height: u32) {
+    if p.is_given_away(node) {
+        p->set_reflect_number(node, names::WIDTH, f64(width), CANVAS_WIDTH, true)
+        p->set_reflect_number(node, names::HEIGHT, f64(height), CANVAS_HEIGHT, true)
+    }
+}
+
+// After a turn of a worker: the elements here whose canvases have other sizes.
+fn (p: mut Page)->hear_of_sizes(at: usize) {
+    for i in 0..<p.data.running[at].tab.page.graphics.canvas.placed.len() {
+        let canvases: mut CanvasStore = mut p.data.running[at].tab.page.graphics.canvas
+        let one: mut PlacedCanvas = mut canvases.placed[i]
+        if !one.resized || one.place.frame != p.frame {
+            continue
+        }
+        one.resized = false
+        let node: u32 = one.place.node
+        let drawing: u32 = one.drawing
+        let d: Drawing = canvases.drawings.at(drawing)
+        let width: u32 = d.width
+        let height: u32 = d.height
+        p->give_sides(node, width, height)
+    }
+}
+
+// Before somebody looks at a canvas: what a worker drew since.
+fn (p: mut Page)->fetch_placed(node: u32) {
+    if p.data.running.len() == 0 || !p.is_given_away(node) {
+        return
+    }
+    for at in 0..<p.data.running.len() {
+        for i in 0..<p.data.running[at].tab.page.graphics.canvas.placed.len() {
+            let one: PlacedCanvas = p.data.running[at].tab.page.graphics.canvas.placed[i]
+            if one.place.frame == p.frame && one.place.node == node {
+                let drawing: u32 = one.drawing
+                p->fetch_from(at, node, drawing)
+                return
+            }
+        }
+    }
+}
+
+fn (p: mut Page)->fetch_from(at: usize, node: u32, drawing: u32) {
+    let version: u32 = p.data.running[at].tab.page.graphics.canvas.drawings.at(drawing).version
+    let element: ?mut CanvasElement = mut p.graphics.canvas.elements->get(node)
+    if element == null || element.fetched == version {
+        return
+    }
+    element.fetched = version
+    let shown: u32 = element.drawing
+    p.shared->lend(mut p.data.running[at].tab.page)
+    let worker: mut Page = mut p.data.running[at].tab.page
+    worker->rasterise(drawing)
+    let tainted: bool = worker.graphics.canvas.drawings.at(drawing).tainted
+    let surface: gfx::Surface = worker.surface_of_drawing(drawing)
+    p.shared->lend(mut p.data.running[at].tab.page)
+    p->resize_drawing(shown, surface.width, surface.height)
+    let source = PictureSource.Pixels{ surface: own surface }
+    let d: Drawing = p.graphics.canvas.drawings.at(shown)
+    let picture: u32 = p->add_picture(d.width, d.height, tainted, own source)
+    p.graphics.canvas.drawings->at(shown).tainted = tainted
+    p->push_plain_image(shown, picture)
+    p.graphics.canvas.drawings->at(shown).log.pictures->push(picture)
+}
+
+// The worker goes: its elements keep what they showed last.
+fn (p: mut Page)->keep_placed(at: usize) {
+    for i in 0..<p.data.running[at].tab.page.graphics.canvas.placed.len() {
+        let one: PlacedCanvas = p.data.running[at].tab.page.graphics.canvas.placed[i]
+        if one.place.frame == p.frame {
+            let node: u32 = one.place.node
+            let drawing: u32 = one.drawing
+            p->fetch_from(at, node, drawing)
+        }
+    }
+}

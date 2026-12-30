@@ -1,0 +1,653 @@
+// Reads XML, for `DOMParser`, pages of XML and `innerHTML` in them: what is well formed. The first
+// error ends the reading and shows as Chromium's `parsererror`.
+
+import dom
+import dom::names
+import std::ascii
+
+struct XmlReader {
+    text: String,
+    at: usize,
+    failure: String,
+    // Whether what is read goes into an element: any text may stand at its top, and no name is
+    // unknown.
+    is_part: bool = false,
+}
+
+// A document or a fragment while it is read.
+struct XmlParse {
+    reader: XmlReader,
+    document: u32,
+    // What is read goes here: the document or the fragment.
+    root: u32,
+    open: List<u32>,
+    names_open: List<String>,
+    spaces: List<XmlSpace>,
+    // Whether to stop at the end of each script, for who runs it before the rest is read.
+    stops: bool = false,
+    // The script it stopped at, 0 at the end of the text and at an error.
+    script: u32 = 0,
+}
+
+struct XmlSpace {
+    prefix: String,
+    address: String,
+    // How many elements were open when it was declared.
+    depth: usize,
+}
+
+struct XmlAttribute {
+    name: String,
+    value: String,
+}
+
+fn (r: XmlReader).peek() u8 {
+    return r.text.get(r.at) ?? 0
+}
+
+fn (r: XmlReader).sees(part: String) bool {
+    return r.text[r.at..].starts_with(part)
+}
+
+fn (r: mut XmlReader)->skip_space() {
+    for r.at < r.text.len() && is_space(r.text[r.at]) {
+        r.at += 1
+    }
+}
+
+// The text up to `end`, which is passed; what is missing is an error.
+fn (r: mut XmlReader)->until(end: String) String {
+    let rest: String = r.text[r.at..]
+    let found: ?usize = rest.index_of(end)
+    if found == null {
+        r.failure = "Extra content at the end of the document"
+        r.at = r.text.len()
+        return ""
+    }
+    let out: String = rest[..<found].clone()
+    r.at += found + end.len()
+    return out
+}
+
+fn (r: mut XmlReader)->name() String {
+    let first: usize = r.at
+    for r.at < r.text.len() {
+        let b: u8 = r.text[r.at]
+        if is_space(b) || b == '/' || b == '>' || b == '=' || b == '<' || b == '?' {
+            break
+        }
+        r.at += 1
+    }
+    return r.text[first..<r.at].clone()
+}
+
+// Text with its entities read.
+fn (r: mut XmlReader)->decode(text: String) String {
+    if !text.contains("&") {
+        return text.clone()
+    }
+    var out = ""
+    var i: usize = 0
+    for i < text.len() {
+        if text[i] != '&' {
+            out->push(text[i])
+            i += 1
+            continue
+        }
+        let end: ?usize = text[i..].index_of(";")
+        if end == null {
+            r.failure = "EntityRef: expecting ';'"
+            return out
+        }
+        let name: String = text[(i + 1)..<(i + end)]
+        match name {
+            "amp" => out->push('&')
+            "lt" => out->push('<')
+            "gt" => out->push('>')
+            "quot" => out->push('"')
+            "apos" => out->push('\'')
+            _ => {
+                let code: ?u32 = character_reference(name)
+                if code == null {
+                    r.failure = "Entity '${name}' not defined"
+                    return out
+                }
+                push_character(mut out, code)
+            }
+        }
+        i += end + 1
+    }
+    return out
+}
+
+fn character_reference(name: String) ?u32 {
+    if name.starts_with("#x") {
+        return u32.parse_hex(name[2..])
+    }
+    if name.starts_with("#") {
+        return u32.parse(name[1..])
+    }
+    return null
+}
+
+// A code point as UTF-8; surrogates alone stay as three bytes.
+pub fn push_character(out: mut String, code: u32) {
+    if code < 0x80 {
+        out->push(u8(code))
+    } else if code < 0x800 {
+        out->push(u8(0xC0 | (code >> 6)))
+        out->push(u8(0x80 | (code & 63)))
+    } else if code < 0x10000 {
+        out->push(u8(0xE0 | (code >> 12)))
+        out->push(u8(0x80 | ((code >> 6) & 63)))
+        out->push(u8(0x80 | (code & 63)))
+    } else {
+        out->push(u8(0xF0 | ((code >> 18) & 7)))
+        out->push(u8(0x80 | ((code >> 12) & 63)))
+        out->push(u8(0x80 | ((code >> 6) & 63)))
+        out->push(u8(0x80 | (code & 63)))
+    }
+}
+
+fn (r: mut XmlReader)->attributes() List<XmlAttribute> {
+    var out = List<XmlAttribute>.new()
+    for r.failure == "" {
+        r->skip_space()
+        let b: u8 = r.peek()
+        if b == '>' || b == '/' || b == '?' || b == 0 {
+            break
+        }
+        let name: String = r->name()
+        r->skip_space()
+        if name == "" || r.peek() != '=' {
+            r.failure = "Specification mandates value for attribute ${name}"
+            break
+        }
+        r.at += 1
+        r->skip_space()
+        let quote: u8 = r.peek()
+        if quote != '"' && quote != '\'' {
+            r.failure = "AttValue: \" or ' expected"
+            break
+        }
+        r.at += 1
+        let raw: String = r->until(String.over([quote]))
+        if raw.contains("<") {
+            r.failure = "Unescaped '<' not allowed in attributes values"
+        }
+        let value: String = r->decode(raw)
+        for one in out {
+            if one.name == name {
+                r.failure = "Attribute ${name} redefined"
+            }
+        }
+        out->push(XmlAttribute{ name: own name, value: own value })
+    }
+    return out
+}
+
+fn space_for(spaces: []XmlSpace, prefix: String) ?String in spaces {
+    for i in (0..<spaces.len()).reversed() {
+        if spaces[i].prefix == prefix {
+            return spaces[i].address
+        }
+    }
+    return null
+}
+
+// Reads `text` into an empty document.
+pub fn (p: mut Page)->parse_xml(document: u32, text: String) {
+    var parse: XmlParse = p->begin_xml_parse(document, text)
+    p->read_xml(mut parse)
+    p->end_xml_parse(own parse)
+}
+
+fn (p: mut Page)->begin_xml_parse(document: u32, text: String) XmlParse {
+    var r = XmlReader{ text: text.clone(), at: 0, failure: "", .. }
+    if r.sees("\xEF\xBB\xBF") {
+        r.at = 3
+    }
+    if r.sees("<?xml") && is_space(r.text.get(r.at + 5) ?? 0) {
+        p->read_xml_declaration(mut r, document)
+    }
+    return XmlParse.new(own r, document, document, List<XmlSpace>.new())
+}
+
+fn XmlParse.new(
+    reader: own XmlReader,
+    document: u32,
+    root: u32,
+    around: own List<XmlSpace>,
+) XmlParse {
+    var spaces: List<XmlSpace> = own around
+    spaces->push(XmlSpace{ prefix: "xml", address: XML_SPACE, depth: 0 })
+    return XmlParse{
+        reader: own reader,
+        document: document,
+        root: root,
+        open: List<u32>.from([root]),
+        names_open: List<String>.new(),
+        spaces: own spaces,
+        ..
+    }
+}
+
+// Nothing follows: a document without an element, or with an error, shows that.
+fn (p: mut Page)->end_xml_parse(parse: own XmlParse) {
+    let document: u32 = parse.document
+    var r: XmlReader = own parse.reader
+    if r.failure == "" && p.dom.document_element(document) == 0 {
+        r.failure = "Document is empty"
+    }
+    if r.failure != "" {
+        p->show_xml_error(document, r)
+    }
+}
+
+// Reads `text` as the contents of an element and returns a fragment, 0 when it isn't well formed.
+fn (p: mut Page)->parse_xml_fragment(context: u32, text: String) u32 {
+    let document: u32 = p.dom.node(context).document
+    let fragment: u32 = p.dom->create_fragment(document)
+    let r = XmlReader{ text: text.clone(), at: 0, failure: "", is_part: true }
+    var parse: XmlParse = XmlParse.new(own r, document, fragment, p.spaces_around(context))
+    p->read_xml(mut parse)
+    if parse.reader.failure != "" {
+        return 0
+    }
+    return fragment
+}
+
+// What the elements from the root down to this one declare. One in no document may declare nothing:
+// its own namespace counts.
+fn (p: Page).spaces_around(context: u32) List<XmlSpace> {
+    var around = List<u32>.new()
+    var at: u32 = context
+    for at != 0 && p.dom.is_element(at) {
+        around->push(at)
+        at = p.dom.node(at).parent
+    }
+    var out = List<XmlSpace>.new()
+    if !p.dom.node(context).connected {
+        let own_space: ?String = p.element_namespace_uri(context)
+        out->push(XmlSpace{ prefix: "", address: own_space.clone() ?? "", depth: 0 })
+    }
+    for i in (0..<around.len()).reversed() {
+        let node: u32 = around[i]
+        if p.dom.node(context).connected && p.element_prefix(node) == null {
+            let space: ?String = p.element_namespace_uri(node)
+            out->push(XmlSpace{ prefix: "", address: space.clone() ?? "", depth: 0 })
+        }
+        for one in p.dom.node(node).attributes {
+            let name: String = p.dom.atoms.text(one.name)
+            if name == "xmlns" {
+                out->push(XmlSpace{ prefix: "", address: one.value.clone(), depth: 0 })
+            } else if name.starts_with("xmlns:") {
+                out->push(
+                    XmlSpace{ prefix: name[6..].clone(), address: one.value.clone(), depth: 0 },
+                )
+            }
+        }
+    }
+    return out
+}
+
+// Reads what comes, up to the end or the first error, or to the end of the next script.
+fn (p: mut Page)->read_xml(parse: mut XmlParse) {
+    let document: u32 = parse.document
+    let root: u32 = parse.root
+    let stops: bool = parse.stops
+    let r: mut XmlReader = mut parse.reader
+    let open: mut List<u32> = mut parse.open
+    let names_open: mut List<String> = mut parse.names_open
+    let spaces: mut List<XmlSpace> = mut parse.spaces
+    parse.script = 0
+    for r.at < r.text.len() && r.failure == "" {
+        let parent: u32 = open[open.len() - 1]
+        if r.sees("<?") {
+            r.at += 2
+            let target: String = r->name()
+            if ascii::lower(target) == "xml" {
+                r.failure = "XML declaration allowed only at the start of the document"
+                break
+            }
+            r->skip_space()
+            let data: String = r->until("?>")
+            let name: u32 = p.dom.atoms->intern(target)
+            let node: u32 = p.dom->create_instruction(document, name, own data)
+            p.dom->append(parent, node)
+        } else if r.sees("<!--") {
+            r.at += 4
+            let data: String = r->until("-->")
+            let node: u32 = p.dom->create_comment(document, own data)
+            p.dom->append(parent, node)
+        } else if r.sees("<![CDATA[") {
+            r.at += 9
+            let data: String = r->until("]]>")
+            let node: u32 = p.dom->create_cdata(document, own data)
+            p.dom->append(parent, node)
+        } else if r.sees("<!DOCTYPE") && !r.is_part {
+            p->read_xml_doctype(mut r, document)
+        } else if r.sees("</") {
+            r.at += 2
+            let name: String = r->name()
+            r->skip_space()
+            let expected: ?String = names_open->pop()
+            if expected == null || expected != name || r.peek() != '>' {
+                r.failure = "Opening and ending tag mismatch: ${expected.clone() ?? ""} and ${name}"
+                break
+            }
+            r.at += 1
+            let closed: u32 = open->pop() ?? 0
+            spaces->keep_where(fn(it: XmlSpace) bool {
+                return it.depth <= names_open.len()
+            })
+            if stops && p.is_script_of_page(closed) {
+                parse.script = closed
+                return
+            }
+        } else if r.peek() == '<' {
+            if parent == document && !r.is_part && p.dom.document_element(document) != 0 {
+                r.failure = "Extra content at the end of the document"
+                break
+            }
+            let made: u32 = p->read_xml_element(
+                mut r,
+                document,
+                mut open,
+                mut names_open,
+                mut spaces,
+            )
+            let is_whole: bool = made != 0 && made != open[open.len() - 1]
+            if stops && is_whole && p.is_script_of_page(made) {
+                parse.script = made
+                return
+            }
+        } else {
+            let rest: String = r.text[r.at..]
+            let end: usize = rest.index_of("<") ?? rest.len()
+            let raw: String = rest[..<end].clone()
+            r.at += end
+            let data: String = r->decode(raw)
+            if parent != root || r.is_part {
+                let node: u32 = p.dom->create_text(document, own data)
+                p.dom->append(parent, node)
+            } else if data.trim() != "" {
+                if p.dom.document_element(document) == 0 {
+                    r.failure = "Start tag expected, '<' not found"
+                } else {
+                    r.failure = "Extra content at the end of the document"
+                }
+            }
+        }
+    }
+    if r.failure == "" && names_open.len() > 0 {
+        r.failure = "Premature end of data in tag ${names_open[names_open.len() - 1]}"
+    }
+}
+
+// Whether the parser of the page runs this one, which has come to its end.
+fn (p: Page).is_script_of_page(node: u32) bool {
+    let it: dom::Node = p.dom.node(node)
+    let runs: bool = it.namespace == dom::Namespace.Html || it.namespace == dom::Namespace.Svg
+    return runs && it.name == names::SCRIPT && it.connected
+}
+
+// `<?xml version="1.0" encoding="utf-8" standalone="yes"?>`, with libxml2's errors.
+fn (p: mut Page)->read_xml_declaration(r: mut XmlReader, document: u32) {
+    r.at += 5
+    r->skip_space()
+    let version: ?String = r->pseudo_attribute("version")
+    if version == null {
+        if r.failure == "" {
+            r.failure = "Malformed declaration expecting version"
+        }
+        return
+    }
+    if !version.starts_with("1.") {
+        r.failure = "Unsupported version '${version}'"
+        return
+    }
+    let state: mut DocumentState = mut p.documents->at(document)
+    state.is_declared = true
+    if !r.sees("?>") && !is_space(r.peek()) {
+        r.failure = "Blank needed here"
+        return
+    }
+    r->skip_space()
+    let encoding: ?String = r->pseudo_attribute("encoding")
+    if encoding != null {
+        if !ascii::is_letter(encoding.get(0) ?? 0) {
+            r.failure = "Invalid XML encoding name"
+            r.at -= encoding.len() + 1
+            return
+        }
+        state.encoding = encoding.clone()
+        r->skip_space()
+    }
+    let alone: ?String = r->pseudo_attribute("standalone")
+    if alone != null {
+        match alone {
+            "yes" => state.standalone = Standalone.Yes
+            "no" => state.standalone = Standalone.No
+            _ => {
+                r.failure = "standalone accepts only 'yes' or 'no'"
+                r.at -= alone.len() + 1
+                return
+            }
+        }
+        r->skip_space()
+    }
+    if r.failure != "" {
+        return
+    }
+    if !r.sees("?>") {
+        r.failure = "parsing XML declaration: '?>' expected"
+        return
+    }
+    r.at += 2
+}
+
+// The value of `name="…"`, if that comes next.
+fn (r: mut XmlReader)->pseudo_attribute(name: String) ?String {
+    if r.failure != "" || !r.sees(name) {
+        return null
+    }
+    r.at += name.len()
+    r->skip_space()
+    if r.peek() == '=' {
+        r.at += 1
+    }
+    r->skip_space()
+    if r.peek() != '"' && r.peek() != '\'' {
+        r.failure = "String not started expecting ' or \""
+        return null
+    }
+    return r->quoted()
+}
+
+fn (p: mut Page)->read_xml_doctype(r: mut XmlReader, document: u32) {
+    r.at += 9
+    r->skip_space()
+    let name: String = r->name()
+    r->skip_space()
+    var public_id = ""
+    let system_id: String
+    if r.sees("PUBLIC") {
+        r.at += 6
+        r->skip_space()
+        public_id = r->quoted()
+        r->skip_space()
+        system_id = r->quoted()
+    } else if r.sees("SYSTEM") {
+        r.at += 6
+        r->skip_space()
+        system_id = r->quoted()
+    } else {
+        system_id = ""
+    }
+    r->skip_space()
+    if r.peek() == '[' {
+        r->until("]")
+    }
+    r->until(">")
+    let atom: u32 = p.dom.atoms->intern(name)
+    let node: u32 = p.dom->create_doctype(document, atom, own public_id, own system_id)
+    p.dom->append(document, node)
+}
+
+fn (r: mut XmlReader)->quoted() String {
+    let quote: u8 = r.peek()
+    if quote != '"' && quote != '\'' {
+        return ""
+    }
+    r.at += 1
+    return r->until(String.over([quote]))
+}
+
+// Returns the element, 0 when there is none.
+fn (p: mut Page)->read_xml_element(
+    r: mut XmlReader,
+    document: u32,
+    open: mut List<u32>,
+    names_open: mut List<String>,
+    spaces: mut List<XmlSpace>,
+) u32 {
+    r.at += 1
+    let name: String = r->name()
+    if name == "" {
+        r.failure = "StartTag: invalid element name"
+        return 0
+    }
+    let attributes: List<XmlAttribute> = r->attributes()
+    if r.failure != "" {
+        return 0
+    }
+    let depth: usize = names_open.len() + 1
+    for one in attributes {
+        if one.name == "xmlns" {
+            spaces->push(XmlSpace{ prefix: "", address: one.value.clone(), depth: depth })
+        } else if one.name.starts_with("xmlns:") {
+            spaces->push(
+                XmlSpace{ prefix: one.name[6..].clone(), address: one.value.clone(), depth: depth },
+            )
+        }
+    }
+    let parts: QualifiedText = split_qualified(name)
+    let prefix: String = parts.prefix.clone() ?? ""
+    let address: ?String = space_for(spaces, prefix)
+    if address == null && prefix != "" && !r.is_part {
+        r.failure = "Namespace prefix ${prefix} on ${parts.local} is not defined"
+        return 0
+    }
+    let node: u32
+    if address == null && prefix != "" {
+        let whole: u32 = p.dom.atoms->intern(name)
+        node = p.dom->create_element(document, dom::Namespace.Other, whole)
+    } else {
+        node = p->make_element_ns(document, address ?? "", name)
+    }
+    p.dom->append(open[open.len() - 1], node)
+    if document != p.document && p.dom.node(node).name == TAG_SCRIPT {
+        // The parser of another document runs none, and nobody else runs what it made; only a copy
+        // does.
+        p.scripts->mark_parsed(node)
+    }
+    for one in attributes {
+        let space: u32
+        let its: QualifiedText = split_qualified(one.name)
+        let its_prefix: ?String = its.prefix
+        if one.name == "xmlns" || its_prefix == "xmlns" {
+            space = p.dom.atoms->intern(XMLNS_SPACE)
+        } else if its_prefix != null {
+            let found: ?String = space_for(spaces, its_prefix)
+            if found == null && !r.is_part {
+                r.failure = "Namespace prefix ${its_prefix} for ${its.local} on ${name} is not defined"
+                return 0
+            }
+            if found == null {
+                space = 0
+            } else {
+                space = p.dom.atoms->intern(found)
+            }
+        } else {
+            space = 0
+        }
+        let atom: u32 = p.dom.atoms->intern(one.name)
+        p.dom->set_attribute_in(node, space, atom, one.value.clone())
+        if atom == names::IS && space == 0 && p.dom.node(node).namespace == dom::Namespace.Html {
+            let made_as: u32 = p.dom.atoms->intern(one.value)
+            p.dom.is_values->put(node, made_as)
+        }
+    }
+    r->skip_space()
+    if r.sees("/>") {
+        r.at += 2
+        spaces->keep_where(fn(it: XmlSpace) bool {
+            return it.depth < depth
+        })
+        return node
+    }
+    if r.peek() != '>' {
+        r.failure = "Couldn't find end of Start Tag ${name}"
+        return 0
+    }
+    r.at += 1
+    // What a template holds is no child of it.
+    let content: u32 = p.dom.node(node).content
+    if content == 0 {
+        open->push(node)
+    } else {
+        open->push(content)
+    }
+    names_open->push(name.clone())
+    return node
+}
+
+// Chromium puts a message of its own into the document.
+fn (p: mut Page)->show_xml_error(document: u32, r: XmlReader) {
+    p.documents->at(document).broken = true
+    var line: u32 = 1
+    var column: u32 = 1
+    for i in 0..<r.at {
+        if i < r.text.len() && r.text[i] == '\n' {
+            line += 1
+            column = 1
+        } else {
+            column += 1
+        }
+    }
+    let message: String = "This page contains the following errors:"
+    let detail: String = "error on line ${line} at column ${column}: ${r.failure}\n"
+    let after: String = "Below is a rendering of the page up to the first error."
+    var root: u32 = p.dom.document_element(document)
+    let xhtml = "http://www.w3.org/1999/xhtml"
+    if root == 0 {
+        root = p->make_element_ns(document, xhtml, "html")
+        p.dom->append(document, root)
+        let body: u32 = p->make_element_ns(document, xhtml, "body")
+        p.dom->append(root, body)
+        root = body
+    }
+    let box: u32 = p->make_element_ns(document, xhtml, "parsererror")
+    let style: u32 = p.dom.atoms->intern("style")
+    p.dom->set_attribute(
+        box,
+        style,
+        "display: block; white-space: pre; border: 2px solid #c77; padding: 0 1em 0 1em; margin: 1em; background-color: #fdd; color: black",
+    )
+    let head: u32 = p->xml_note(document, "h3", message)
+    let body: u32 = p->xml_note(document, "div", detail)
+    p.dom->set_attribute(body, style, "font-family:monospace;font-size:12px")
+    let foot: u32 = p->xml_note(document, "h3", after)
+    p.dom->append(box, head)
+    p.dom->append(box, body)
+    p.dom->append(box, foot)
+    p.dom->insert(root, box, p.dom.node(root).first_child)
+}
+
+fn (p: mut Page)->xml_note(document: u32, name: String, text: String) u32 {
+    let element: u32 = p->make_element_ns(document, "http://www.w3.org/1999/xhtml", name)
+    let inner: u32 = p.dom->create_text(document, text.clone())
+    p.dom->append(element, inner)
+    return element
+}

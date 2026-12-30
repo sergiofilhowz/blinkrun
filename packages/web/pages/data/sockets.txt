@@ -1,0 +1,30 @@
+1 new WebSocket('foo:bar'))	THROWS DOM SyntaxError: Failed to construct 'WebSocket': The URL's scheme must be either 'http', 'https', 'ws', or 'wss'. 'foo' is not allowed.
+2 new WebSocket('ws://a/#x'))	THROWS DOM SyntaxError: Failed to construct 'WebSocket': The URL contains a fragment identifier ('x'). Fragment identifiers are not allowed in WebSocket URLs.
+3 new WebSocket('ws://'))	THROWS DOM SyntaxError: Failed to construct 'WebSocket': The URL 'ws://' is invalid.
+4 new WebSocket('/x').url)	\"ws://localhost:5200/x\"
+5 new WebSocket('http://localhost:1/x').url)	\"ws://localhost:1/x\"
+6 new WebSocket('ws://localhost:1','a b'))	THROWS DOM SyntaxError: Failed to construct 'WebSocket': The subprotocol 'a b' is invalid.
+7 new WebSocket('ws://localhost:1',['a','a']))	THROWS DOM SyntaxError: Failed to construct 'WebSocket': The subprotocol 'a' is duplicated.
+8 new WebSocket('ws://localhost:1',''))	THROWS DOM SyntaxError: Failed to construct 'WebSocket': The subprotocol '' is invalid.
+9 new WebSocket('ws://localhost:1',[]).protocol)	\"\"
+10 new WebSocket())	THROWS TypeError: Failed to construct 'WebSocket': 1 argument required, but only 0 present.
+11 new WebSocket('ws://localhost:1/x', 5).url)	\"ws://localhost:1/x\"
+12 {const w=new WebSocket('ws://localhost:1/x'); return [w.url,w.readySta	[object Array][\"ws://localhost:1/x\",0,0,\"\",\"\",\"blob\"]
+13 {const w=new WebSocket('ws://localhost:1/x'); w.send('a')}	THROWS DOM InvalidStateError: Failed to execute 'send' on 'WebSocket': Still in CONNECTING state.
+14 {const w=new WebSocket('ws://localhost:1/x'); w.binaryType='foo'; retu	\"blob\"
+15 {const w=new WebSocket('ws://localhost:1/x'); w.binaryType='arraybuffe	\"arraybuffer\"
+16 {const w=new WebSocket('ws://localhost:1/x'); w.send()}	THROWS TypeError: Failed to execute 'send' on 'WebSocket': 1 argument required, but only 0 present.
+17 new EventSource())	THROWS TypeError: Failed to construct 'EventSource': 1 argument required, but only 0 present.
+18 new EventSource('http://'))	THROWS DOM SyntaxError: Failed to construct 'EventSource': Cannot open an EventSource to 'http://'. The URL is invalid.
+19 {const e=new EventSource('/x'); return [e.url,e.withCredentials,e.read	[object Array][\"http://localhost:5200/x\",false,0,2]
+20 {const e=new EventSource('/x',{withCredentials:true}); const l=[]; e.o	[object Array][\"Event0\",2,true]
+21 {const u=URL.createObjectURL(new Blob(['retry: 50\\n\\ndata: a\\ndata: b\\	[object Array][[\"open\",null,null,null,1,\"Event\"],[\"message\",\"a\\nb\",\"7\",\"http://localhost:5200\",1,\"MessageEvent\"],[\"x\",\"c\",\"7\",\"http://localhost:5200\",1,\"MessageEvent\"],[\"message\",\"\",\"7\",\"http://localhost:5200\",1,\"MessageEvent\"],[\"error\",null,null,null,0,\"Event\"],[\"open\",null,null,null,1,\"Event\"],[\"message\",\"a\\nb\",\"7\",\"http://localhost:5200\",1,\"MessageEvent\"],[\"x\",\"c\",\"7\",\"http://localhost:5200\",1,\"MessageEvent\"],[\"message\",\"\",\"7\",\"http://localhost:5200\",1,\"MessageEvent\"],[\"error\",null,null,null,0,\"Event\"],[\"open\",null,null,null,1,\"Event\"],[\"message\",\"a\\nb\",\"7\",\"http://localhost:5200\",1,\"MessageEvent\"],[\"x\",\"c\",\"7\",\"http://localhost:5200\",1,\"MessageEvent\"],[\"message\",\"\",\"7\",\"http://localhost:5200\",1,\"MessageEvent\"],[\"error\",null,null,null,0,\"Event\"]]
+22 {const u=URL.createObjectURL(new Blob(['x'],{type:'text/plain'})); con	[object Array][[\"error\",2]]
+23 navigator.sendBeacon('/x'))	true
+24 navigator.sendBeacon('/x','abc'))	true
+25 navigator.sendBeacon('http://'))	THROWS TypeError: Failed to execute 'sendBeacon' on 'Navigator': The URL argument is ill-formed or unsupported.
+26 navigator.sendBeacon('data:,x'))	THROWS TypeError: Failed to execute 'sendBeacon' on 'Navigator': Beacons are only supported over HTTP(S).
+27 navigator.sendBeacon('/x','a'.repeat(70000)))	false
+28 navigator.sendBeacon('/x',new Blob(['a'],{type:'image/png'})))	true
+29 navigator.sendBeacon())	THROWS TypeError: Failed to execute 'sendBeacon' on 'Navigator': 1 argument required, but only 0 present.
+30 navigator.sendBeacon('/x',new ReadableStream()))	THROWS TypeError: Failed to execute 'sendBeacon' on 'Navigator': sendBeacon cannot have a ReadableStream body.

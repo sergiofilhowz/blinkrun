@@ -1,0 +1,199 @@
+// Alignment keywords, resolved.
+
+import css
+import std
+
+pub const AT_START: u8 = 0
+pub const AT_CENTER: u8 = 1
+pub const AT_END: u8 = 2
+
+// `align-self` or `justify-self`, with `auto` the container's `*-items` and `normal` the given
+// behaviour.
+fn resolve_self(mine: css::Alignment, items: css::Alignment, normal: css::Align) css::Alignment {
+    var a: css::Alignment = mine
+    if a.align == css::Align.Auto {
+        a = items
+    }
+    if a.align == css::Align.Auto || a.align == css::Align.Normal || a.align == css::Align.Legacy {
+        return css::Alignment{ align: normal, safe: false }
+    }
+    return a
+}
+
+// Where `self-start` is on the container's axis: whether the box's own start on that axis is the
+// container's end.
+fn is_flipped_inline(mine: u8, parent: u8) bool {
+    if is_parallel(mine, parent) {
+        return physical_side(mine, INLINE_START) != physical_side(parent, INLINE_START)
+    }
+    return physical_side(mine, BLOCK_START) != physical_side(parent, INLINE_START)
+}
+
+fn is_flipped_block(mine: u8, parent: u8) bool {
+    if is_parallel(mine, parent) {
+        return physical_side(mine, BLOCK_START) != physical_side(parent, BLOCK_START)
+    }
+    return physical_side(mine, INLINE_START) != physical_side(parent, BLOCK_START)
+}
+
+// The edge an out-of-flow box keeps at its static position on the inline axis of its parent.
+fn (s: BoxStyle).static_inline_edge(items: css::Alignment, wd: u8, swap: bool) u8 {
+    let a: css::Alignment = resolve_self(s.justify_self, items, css::Align.Start)
+    var edge: u8 = AT_START
+    match a.align {
+        css::Align.End, css::Align.FlexEnd, css::Align.LastBaseline, css::Align.Right => {
+            edge = AT_END
+        }
+        css::Align.Center, css::Align.AnchorCenter => return AT_CENTER
+        css::Align.SelfEnd => {
+            if !is_flipped_inline(s.wd, wd) {
+                return AT_END
+            }
+            return AT_START
+        }
+        css::Align.SelfStart => {
+            if is_flipped_inline(s.wd, wd) {
+                return AT_END
+            }
+            return AT_START
+        }
+        _ => {}
+    }
+    if swap {
+        return AT_END - edge
+    }
+    return edge
+}
+
+fn (s: BoxStyle).static_block_edge(items: css::Alignment, wd: u8) u8 {
+    let a: css::Alignment = resolve_self(s.align_self, items, css::Align.Start)
+    match a.align {
+        css::Align.End, css::Align.FlexEnd, css::Align.LastBaseline => return AT_END
+        css::Align.Center, css::Align.AnchorCenter => return AT_CENTER
+        css::Align.SelfEnd => {
+            if !is_flipped_block(s.wd, wd) {
+                return AT_END
+            }
+            return AT_START
+        }
+        css::Align.SelfStart => {
+            if is_flipped_block(s.wd, wd) {
+                return AT_END
+            }
+            return AT_START
+        }
+        _ => return AT_START
+    }
+}
+
+enum ContentAlign implements std::Equality {
+    Start,
+    Baseline,
+    Center,
+    End,
+}
+
+struct BlockAlign implements std::Equality {
+    at: ContentAlign,
+    safe: bool,
+}
+
+// `align-content` of a block container, or of a cell, where `normal` is `vertical-align`.
+fn (s: BoxStyle).content_align(cell: bool) BlockAlign {
+    // Unless `unsafe` is written, what overflows a block stays at its start.
+    let safe: bool = (s.unsafe_alignment & css::UNSAFE_ALIGN_CONTENT) == 0
+    match s.align_content.align {
+        css::Align.Center => return BlockAlign{ at: ContentAlign.Center, safe: safe }
+        css::Align.SpaceAround, css::Align.SpaceEvenly => {
+            return BlockAlign{ at: ContentAlign.Center, safe: true }
+        }
+        css::Align.End, css::Align.FlexEnd => return BlockAlign{ at: ContentAlign.End, safe: safe }
+        css::Align.LastBaseline => return BlockAlign{ at: ContentAlign.End, safe: true }
+        css::Align.Baseline => return BlockAlign{ at: ContentAlign.Baseline, safe: safe }
+        css::Align.Normal, css::Align.Auto => {
+            if !cell {
+                return BlockAlign{ at: ContentAlign.Start, safe: true }
+            }
+            match s.vertical_align {
+                css::VerticalAlign.Top => return BlockAlign{ at: ContentAlign.Start, safe: true }
+                css::VerticalAlign.Middle => {
+                    return BlockAlign{ at: ContentAlign.Center, safe: true }
+                }
+                css::VerticalAlign.Bottom => return BlockAlign{ at: ContentAlign.End, safe: true }
+                _ => return BlockAlign{ at: ContentAlign.Baseline, safe: false }
+            }
+        }
+        _ => return BlockAlign{ at: ContentAlign.Start, safe: true }
+    }
+}
+
+// How far from the line's left content of a line goes, `space` being what is left of the line.
+fn line_offset(align: css::TextAlign, rtl: bool, space: i32) i32 {
+    var a: css::TextAlign = align
+    match align {
+        css::TextAlign.Start, css::TextAlign.Justify => {
+            a = css::TextAlign.Left
+            if rtl {
+                a = css::TextAlign.Right
+            }
+        }
+        css::TextAlign.End => {
+            a = css::TextAlign.Right
+            if rtl {
+                a = css::TextAlign.Left
+            }
+        }
+        _ => {}
+    }
+    match a {
+        css::TextAlign.Right, css::TextAlign.WebkitRight => {
+            if rtl {
+                return space
+            }
+            return not_negative(space)
+        }
+        css::TextAlign.Center, css::TextAlign.WebkitCenter => {
+            if !rtl || space > 0 {
+                return not_negative(space / 2)
+            }
+            return space
+        }
+        _ => {
+            if !rtl {
+                return 0
+            }
+            return imin(space, 0)
+        }
+    }
+}
+
+// The writing mode whose baselines a child gives its container: `DetermineBaselineWritingMode`.
+// `along_block` tells whether children are aligned on the container's block axis.
+fn baseline_mode(container: u8, child: u8, along_block: bool) u8 {
+    let mine: u8 = child & 0xFE
+    if is_parallel(child, container) == along_block {
+        return mine
+    }
+    if along_block {
+        return container & 0xFE
+    }
+    if mine != WD_HTB {
+        return WD_HTB
+    }
+    if is_rtl(container) {
+        return WD_VERTICAL_RL
+    }
+    return WD_VERTICAL_LR
+}
+
+// Whether baselines of the mode count from the container's start: `DetermineBaselineGroup`.
+fn is_major(container: u8, mode: u8, along_block: bool, last: bool) bool {
+    let at_start: bool
+    if along_block {
+        at_start = mode == (container & 0xFE)
+    } else {
+        let from_right: bool = mode == WD_VERTICAL_RL || mode == WD_SIDEWAYS_RL
+        at_start = from_right == is_rtl(container)
+    }
+    return at_start != last
+}

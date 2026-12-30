@@ -1,0 +1,430 @@
+import charset
+import dom
+import dom::names
+import net::url
+
+// The addresses of the page: its own, the one that relative addresses are read against, and its
+// origin.
+
+// The document of the page got another address: a navigation, or `history.pushState`.
+pub fn (p: mut Page)->set_address(address: url::Url) {
+    if p.data.loaded_from == null && p.address.is_http() {
+        p.data.loaded_from = p.address.clone()
+    }
+    p.url = address.href().clone()
+    p.address = address.clone()
+    p.documents->at(p.document).url = p.url.clone()
+    p->base_changed()
+}
+
+// Finds the base again: the first `<base href>`, else the document's address, else that of whoever
+// made a blank page.
+fn (p: mut Page)->base_changed() {
+    let base: url::Url = p.based_on(p.document, p.fallback_base())
+    p.base_url = base.href().clone()
+    p.styled.engine->set_base(p.base_url)
+    p.base = own base
+}
+
+// What the first `<base href>` of a document says, `fallback` without one.
+fn (p: Page).based_on(document: u32, fallback: own url::Url) url::Url {
+    var at: u32 = p.dom.next_in_tree(document, document)
+    for at != 0 {
+        if p.dom.is_html(at, names::BASE) {
+            let href: ?String = p.dom.attribute(at, names::HREF)
+            if href != null {
+                let found: ?url::Url = url::Url.parse(href, fallback)
+                if found == null {
+                    // Nothing is relative to an address like `blob:`.
+                    if !fallback.href()[fallback.scheme().len()..].starts_with("://") {
+                        return fallback
+                    }
+                    return blank_address()
+                }
+                if found.scheme() != "data" && found.scheme() != "javascript" {
+                    return found.clone()
+                }
+                return fallback
+            }
+        }
+        at = p.dom.next_in_tree(at, document)
+    }
+    return fallback
+}
+
+// Whether a node is of the document of the page, not of one that a script made or of what is in a
+// `template`.
+fn (p: Page).is_of_page(node: u32) bool {
+    let it: dom::Node = p.dom.node(node)
+    if node != p.document && it.document != p.document {
+        return false
+    }
+    return it.connected || !p.is_inert(node)
+}
+
+// What addresses in a node are relative to.
+pub fn (p: Page).base_of_node(node: u32) url::Url {
+    if p.is_of_page(node) {
+        return p.base.clone()
+    }
+    var document: u32 = p.dom.node(node).document
+    if p.dom.node(node).kind == dom::NodeKind.Document {
+        document = node
+    }
+    let fallback: url::Url = p.fallback_base_of(node)
+    if document == p.document {
+        // In a `template`.
+        return fallback
+    }
+    return p.based_on(document, own fallback)
+}
+
+// The same if no `base` said another.
+fn (p: Page).fallback_base_of(node: u32) url::Url {
+    if p.is_of_page(node) {
+        return p.fallback_base()
+    }
+    var document: u32 = p.dom.node(node).document
+    if p.dom.node(node).kind == dom::NodeKind.Document {
+        document = node
+    }
+    if document == p.document {
+        return blank_address()
+    }
+    let state: ?DocumentState = p.documents.get(document)
+    if state == null {
+        return p.base.clone()
+    }
+    let own_address: ?url::Url = url::Url.parse(state.url, null)
+    return own own_address ?? blank_address()
+}
+
+pub fn (p: Page).html_base_element_href(this: dom::NodeId) String {
+    let text: String = (p.dom.attribute(this, names::HREF) ?? "").clone()
+    let found: ?url::Url = url::Url.parse(text, p.fallback_base_of(this))
+    if found == null {
+        return text
+    }
+    return found.href().clone()
+}
+
+// An address that a node says, made absolute.
+pub fn (p: Page).resolve_at(node: u32, text: String) ?url::Url {
+    if p.is_of_page(node) {
+        return p.resolve(text)
+    }
+    return url::Url.parse(text, p.base_of_node(node))
+}
+
+pub fn (p: Page).absolute_at(node: u32, text: String) ?String {
+    let found: ?url::Url = p.resolve_at(node, text)
+    if found == null {
+        return null
+    }
+    return found.href().clone()
+}
+
+fn (p: Page).fallback_base() url::Url {
+    if p.address.scheme() == "about" && p.creator_base != null {
+        return p.creator_base.clone()
+    }
+    return p.address.clone()
+}
+
+// An address of the document's text, made absolute; null when it is none. Its query is in the
+// document's encoding, whatever the scheme, as Chromium does it.
+pub fn (p: Page).resolve(text: String) ?url::Url {
+    let found: ?url::Url = url::Url.parse(text, p.base)
+    let encoding: charset::Encoding = p.own_encoding()
+    if encoding == charset::UTF_8 || found == null || !found.href().contains("%") {
+        return found
+    }
+    if !found.href()[found.scheme().len()..].starts_with("://") {
+        return found
+    }
+    return url::Url.parse(with_query_in(encoding, text), p.base)
+}
+
+// What scripts ask of the network is always in UTF-8: `fetch`, sockets, `history`; but not
+// `XMLHttpRequest` and workers.
+pub fn (p: Page).resolve_plainly(text: String) ?url::Url {
+    return url::Url.parse(text, p.base)
+}
+
+// What the document sends in: UTF-8 for UTF-16 too.
+fn (p: Page).own_encoding() charset::Encoding {
+    let name: String = p.document_state(p.document).charset
+    if name == "UTF-8" {
+        return charset::UTF_8
+    }
+    return charset::output_encoding(charset::find(name) ?? charset::UTF_8)
+}
+
+// The text of an address whose query has other than ASCII letters written in `encoding`.
+fn with_query_in(encoding: charset::Encoding, text: String) String {
+    let start: ?usize = text.index_of("?")
+    let mark: usize = text.index_of("#") ?? text.len()
+    if start == null || start > mark {
+        return text.clone()
+    }
+    var out: String = text[..=start].clone()
+    for b in charset::encode(encoding, text[(start + 1)..<mark], true) {
+        if b > 0x20 && b < 0x7F && b != '#' {
+            out->push(b)
+        } else {
+            push_percent(mut out, b)
+        }
+    }
+    out->append(text[mark..])
+    return out
+}
+
+pub fn (p: Page).absolute_url(text: String) ?String {
+    let found: ?url::Url = p.resolve(text)
+    if found == null {
+        return null
+    }
+    return found.href().clone()
+}
+
+// `about:blank`.
+pub fn blank_address() url::Url {
+    let blank: ?url::Url = url::Url.parse("about:blank", null)
+    if blank == null {
+        panic("about:blank is an address")
+    }
+    return blank.clone()
+}
+
+// Whether nothing is loaded for this address: any of `about:` but the document that an attribute
+// holds.
+fn loads_nothing(address: url::Url) bool {
+    return address.scheme() == "about" && address.pathname() != "srcdoc"
+}
+
+// `about:srcdoc`.
+pub fn srcdoc_address() url::Url {
+    let place: ?url::Url = url::Url.parse("about:srcdoc", null)
+    if place == null {
+        panic("about:srcdoc is an address")
+    }
+    return place.clone()
+}
+
+// Whether two addresses are the same but for what follows `#`.
+pub fn is_same_page(a: url::Url, b: url::Url) bool {
+    return a.without_fragment() == b.without_fragment()
+}
+
+pub fn (p: Page).window_origin() String {
+    return p.origin.serialize()
+}
+
+pub fn (p: Page).window_is_secure_context() bool {
+    return p.is_secure()
+}
+
+// Pages of this machine are secure whatever the scheme; blank ones as their maker.
+pub fn (p: Page).is_secure() bool {
+    if !p.origin.is_opaque() {
+        return p.origin.is_trustworthy()
+    }
+    // A sandbox takes the origin, but not what the address is worth. A worker counts as who made
+    // it.
+    let creator: ?url::Url = p.data.scope.creator
+    if p.is_worker() && creator != null {
+        return creator.origin().is_trustworthy()
+    }
+    match p.address.scheme() {
+        "about" => return p.base.origin().is_trustworthy()
+        "data" => return false
+        _ => return p.address.origin().is_trustworthy()
+    }
+}
+
+pub fn (_: Page).window_cross_origin_isolated() bool {
+    return false
+}
+
+// ---- links ------------------------------------------------------------------------------------------------
+
+// The address of an `a` or `area`, null without one or when it can't be read.
+pub fn (p: Page).link_address(node: u32) ?url::Url {
+    let href: ?String = p.dom.attribute(node, names::HREF)
+    if href == null {
+        return null
+    }
+    return p.resolve_at(node, href)
+}
+
+pub fn (p: Page).html_hyperlink_element_utils_href(this: dom::NodeId) String {
+    let href: ?String = p.dom.attribute(this, names::HREF)
+    if href == null {
+        return ""
+    }
+    return p.absolute_at(this, href) ?? href.clone()
+}
+
+pub fn (p: mut Page)->set_html_hyperlink_element_utils_href(this: dom::NodeId, value: String) {
+    p.dom->set_attribute(this, names::HREF, value.clone())
+}
+
+pub fn (p: Page).html_hyperlink_element_utils_to_string(this: dom::NodeId) String {
+    return p.html_hyperlink_element_utils_href(this)
+}
+
+fn (p: mut Page)->put_link(node: u32, address: url::Url) {
+    p.dom->set_attribute(node, names::HREF, address.href().clone())
+}
+
+pub fn (p: Page).hyperlink_element_utils_origin(this: dom::NodeId) String {
+    let address: ?url::Url = p.link_address(this)
+    if address == null {
+        return ""
+    }
+    return address.origin().serialize()
+}
+
+pub fn (p: Page).hyperlink_element_utils_protocol(this: dom::NodeId) String {
+    let address: ?url::Url = p.link_address(this)
+    if address == null {
+        return ":"
+    }
+    return address.protocol().clone()
+}
+
+pub fn (p: mut Page)->set_hyperlink_element_utils_protocol(this: dom::NodeId, value: String) {
+    var address: ?url::Url = p.link_address(this)
+    if address != null {
+        address->set_protocol(value)
+        p->put_link(this, address)
+    }
+}
+
+pub fn (p: Page).hyperlink_element_utils_username(this: dom::NodeId) String {
+    let address: ?url::Url = p.link_address(this)
+    if address == null {
+        return ""
+    }
+    return address.username().clone()
+}
+
+pub fn (p: mut Page)->set_hyperlink_element_utils_username(this: dom::NodeId, value: String) {
+    var address: ?url::Url = p.link_address(this)
+    if address != null {
+        address->set_username(value)
+        p->put_link(this, address)
+    }
+}
+
+pub fn (p: Page).hyperlink_element_utils_password(this: dom::NodeId) String {
+    let address: ?url::Url = p.link_address(this)
+    if address == null {
+        return ""
+    }
+    return address.password().clone()
+}
+
+pub fn (p: mut Page)->set_hyperlink_element_utils_password(this: dom::NodeId, value: String) {
+    var address: ?url::Url = p.link_address(this)
+    if address != null {
+        address->set_password(value)
+        p->put_link(this, address)
+    }
+}
+
+pub fn (p: Page).hyperlink_element_utils_host(this: dom::NodeId) String {
+    let address: ?url::Url = p.link_address(this)
+    if address == null {
+        return ""
+    }
+    return address.host().clone()
+}
+
+pub fn (p: mut Page)->set_hyperlink_element_utils_host(this: dom::NodeId, value: String) {
+    var address: ?url::Url = p.link_address(this)
+    if address != null {
+        address->set_host(value)
+        p->put_link(this, address)
+    }
+}
+
+pub fn (p: Page).hyperlink_element_utils_hostname(this: dom::NodeId) String {
+    let address: ?url::Url = p.link_address(this)
+    if address == null {
+        return ""
+    }
+    return address.hostname().clone()
+}
+
+pub fn (p: mut Page)->set_hyperlink_element_utils_hostname(this: dom::NodeId, value: String) {
+    var address: ?url::Url = p.link_address(this)
+    if address != null {
+        address->set_hostname(value)
+        p->put_link(this, address)
+    }
+}
+
+pub fn (p: Page).hyperlink_element_utils_port(this: dom::NodeId) String {
+    let address: ?url::Url = p.link_address(this)
+    if address == null {
+        return ""
+    }
+    return address.port_text()
+}
+
+pub fn (p: mut Page)->set_hyperlink_element_utils_port(this: dom::NodeId, value: String) {
+    var address: ?url::Url = p.link_address(this)
+    if address != null {
+        address->set_port(value)
+        p->put_link(this, address)
+    }
+}
+
+pub fn (p: Page).hyperlink_element_utils_pathname(this: dom::NodeId) String {
+    let address: ?url::Url = p.link_address(this)
+    if address == null {
+        return ""
+    }
+    return address.pathname().clone()
+}
+
+pub fn (p: mut Page)->set_hyperlink_element_utils_pathname(this: dom::NodeId, value: String) {
+    var address: ?url::Url = p.link_address(this)
+    if address != null {
+        address->set_pathname(value)
+        p->put_link(this, address)
+    }
+}
+
+pub fn (p: Page).hyperlink_element_utils_search(this: dom::NodeId) String {
+    let address: ?url::Url = p.link_address(this)
+    if address == null {
+        return ""
+    }
+    return address.search().clone()
+}
+
+pub fn (p: mut Page)->set_hyperlink_element_utils_search(this: dom::NodeId, value: String) {
+    var address: ?url::Url = p.link_address(this)
+    if address != null {
+        address->set_search(value)
+        p->put_link(this, address)
+    }
+}
+
+pub fn (p: Page).hyperlink_element_utils_hash(this: dom::NodeId) String {
+    let address: ?url::Url = p.link_address(this)
+    if address == null {
+        return ""
+    }
+    return address.hash_text().clone()
+}
+
+pub fn (p: mut Page)->set_hyperlink_element_utils_hash(this: dom::NodeId, value: String) {
+    var address: ?url::Url = p.link_address(this)
+    if address != null {
+        address->set_hash(value)
+        p->put_link(this, address)
+    }
+}

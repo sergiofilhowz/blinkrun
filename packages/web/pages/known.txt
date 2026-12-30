@@ -1,0 +1,56 @@
+graphics/canvas: ctx6 there is no WebGPU
+graphics/canvas_element: font_em the same font again is not read again
+graphics/canvas: off the message names another type
+graphics/canvas: url1 zlib's bytes aren't ours
+graphics/font_loading: add_loading a face that left the set while it loaded
+graphics/font_loading: rule CSSFontFaceRule.style, in the CSSOM
+graphics/geometry: m18 an undefined argument chooses another overload
+graphics/image_boxes: picture the width and height of a source stand for those of its img
+graphics/image_window: when a new picture within its address is there with a microtask, after what media queries say
+graphics/images: cb2 the bytes of the encoders aren't ours
+graphics/images: tfi5 zlib's bytes aren't ours
+graphics/font_units: canvas Chromium measures the parent's font with hints
+graphics/svg_geometry: l_ar an arc is 0.0004 px longer, at the edge where it is rounded
+graphics/svg_values_more: klass V8 names the class of the constructor there
+graphics/svg_values_more: str outerHTML in Chromium doesn't know yet of an `xlink:href` that a script wrote by `baseVal`
+graphics/svg_written: args V8 says it so of classes
+core/strings: location members that can't be forged stand on the prototype too
+data/performance: 36_[String(performance.memory),performance.memory&&Object.getOwnPropertyN MemoryInfo has no name and no constructor in Chromium
+data/performance: 37_[String(performance.eventCounts),performance.eventCounts.size,[...perf its maplike members are missing
+data/performance: 47_Object.getOwnPropertyNames(window).filter(n=>/^(Perf|LargestC|LayoutS| three entries that nothing here makes
+data/requests: 43_new_Request('/x',{priority:'x'})) WPT names the enum otherwise
+data/responses: 92_{const_f=new_FormData();_f.append('a',new_Blob(['x']),'n');_f.append(' a Blob becomes one File and stays it
+data/workers: 45_say(\"Object.getOwnPropertyNames(DedicatedWorkerGlobalScope.prototype). two constants of the file system that Chromium left there
+data/service: 61_[Object.getOwnPropertyNames(ServiceWorkerContainer.prototype).sort().j push, sync, payments and background fetch are not there
+data/shared: 18_await_tell(w,_'[typeof_window,_typeof_document,_typeof_importScripts,_ WebTransport is not there
+data/shared: 20_await_tell(w,_'Object.getOwnPropertyNames(SharedWorkerGlobalScope.prot constants and functions of the file system that Chromium left there
+data/codecs: 76_await_feed(new_DecompressionStream('deflate-raw'),_new_Uint8Array([1,_ what is wrong within a block is not told apart
+data/codecs: 77_await_feed(new_DecompressionStream('deflate-raw'),_new_Uint8Array([0x0 what is wrong within a block is not told apart
+data/codecs: 79_await_feed(new_DecompressionStream('deflate-raw'),_new_Uint8Array([0xf what is wrong within a block is not told apart
+data/codecs: 80_await_feed(new_DecompressionStream('deflate-raw'),_new_Uint8Array([5,_ what is wrong within a block is not told apart
+graphics/canvas_workers: placed_closed a canvas drawn in the task that closes its worker shows, there it does not
+data/idb_cursors: 10_{_const_t_=_db.transaction('s');_const_s_=_t.objectStore('s');_const_r our answers come before a timer of 0 ms, so the transaction has ended by then
+data/idb_cursors: 11_{_const_t_=_db.transaction('s');_const_s_=_t.objectStore('s');_s.get(1 our answers come before a timer of 0 ms, so the transaction has ended by then
+data/locks: 25_{_const_l_=_[];_const_p_=_navigator.locks.request('g',_()_=>_{_l.push( our answers come before a timer of 0 ms
+data/storage_manager: 22_{_const_l_=_[];_onerror_=_(m,_s,_a,_b,_e)_=>_{_l.push(m,_String(e));_r the engine doesn't tell others how it shows an object in a message
+style/registered_values: 69_[[\"--x\",\"<image>\",false,\"linear-gradient(red,_blue)\"]]__|_font-size:10px;line-height:20px;color:blue;--x:image-set(\"a.png\"_1x) Chromium leaves the name of `image-set()` out
+core/first_caret: div_\"<svg_width=5_height=5></svg>abc\" a caret stands before a drawing here
+core/first_caret: span_\"<svg_width=5_height=5></svg>abc\" a caret stands before a drawing here
+core/error_places: handler_syntax the message doesn't name the method that ran the text
+core/error_places: script_syntax the message doesn't name the method that ran the text
+core/frame_history_states: a_fragment_while_it_goes a document from a blob is there before the task of `hashchange`
+core/far_parsers: kind arguments for an object of another frame are converted there
+core/leaving_events: left objects of a document that its frame has left are gone with their realm
+core/open_from_outside: told a frame hears that it goes when its element is out of the tree already
+core/thrown_places: no_stack the engine keeps the place where an error was made only in its stack
+core/thrown_places: stack_limit the engine keeps the place where an error was made only in its stack
+core/thrown_places: json a place in the text of the JSON
+core/style_pictures: item_missing after the failure the sign keeps the margins of the picture there until the style changes next (layout README)
+core/custom_rest: ranges deleteContents() makes copies of the elements it cuts through in Chromium, for nobody
+core/window_reuse: srcdoc_log a document that needs no request comes at once here, before a timer of 0 ms of the old one; the element hears of `load` a task later, after `pageshow`
+core/window_reuse: blob_log as with srcdoc
+core/window_reuse: later_log as with srcdoc
+core/window_reuse: sandbox_log as with srcdoc
+core/view_transitions: pseudo the pictures of the old and the new state are not made, so nothing animates them
+core/view_transitions: named the same, for an element with a name of its own
+core/first_letter: lines going up into the line of a first letter: Chromium's caret stays in the second line, ours goes on

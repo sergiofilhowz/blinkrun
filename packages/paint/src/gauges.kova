@@ -1,0 +1,239 @@
+// Controls that show a number: `progress` and `meter`.
+
+import css
+import dom
+import dom::names
+import gfx
+import gfx::raster
+import layout
+import std::math
+import text::number
+
+fn number_of(text: ?String) ?f32 {
+    if text == null {
+        return null
+    }
+    let v: f64 = number::parse_float(text.bytes())
+    if math::is_nan(v) {
+        return null
+    }
+    return f32(v)
+}
+
+fn (page: Page).fraction_of(node: dom::NodeId) f32 {
+    let d: dom::Dom = page.dom
+    let value: ?f32 = number_of(d.attribute(node, names::VALUE))
+    if d.is_html(node, names::PROGRESS) {
+        if value == null {
+            return -1.0
+        }
+        let greatest: f32 = number_of(d.attribute(node, names::MAX)) ?? 1.0
+        return math::clamp(value / math::max(greatest, 1.0e-6), 0.0, 1.0)
+    }
+    let least: f32 = number_of(d.attribute(node, names::MIN)) ?? 0.0
+    let widest: f32
+    if d.is_html(node, names::METER) {
+        widest = 1.0
+    } else {
+        widest = 100.0
+    }
+    let greatest: f32 = math::max(number_of(d.attribute(node, names::MAX)) ?? widest, least)
+    if greatest <= least {
+        return 0.0
+    }
+    let middle: f32 = (least + greatest) / 2.0
+    return math::clamp(((value ?? middle) - least) / (greatest - least), 0.0, 1.0)
+}
+
+// ---- which control a box is -------------------------------------------------------------
+
+// Whether lines of text begin at the right or, where they go down, at the bottom.
+fn runs_back(wd: u8) bool {
+    return layout::is_rtl(wd) != ((wd & 0xFE) == layout::WD_SIDEWAYS_LR)
+}
+
+// The beginning of a bar, `long` px of it.
+fn up_to(bar: raster::Rect, wd: u8, long: f32) raster::Rect {
+    var value: raster::Rect = bar
+    if layout::is_vertical(wd) && runs_back(wd) {
+        value.top = bar.bottom - long
+    } else if layout::is_vertical(wd) {
+        value.bottom = bar.top + long
+    } else if runs_back(wd) {
+        value.left = bar.right - long
+    } else {
+        value.right = bar.left + long
+    }
+    return value
+}
+
+// `NativeThemeBase::PaintProgressBar`
+fn (r: mut Recorder)->progress(
+    s: css::Style,
+    state: Control,
+    box: raster::Rect,
+    zoom: f32,
+    wd: u8,
+) {
+    let colors: Palette = accented(s, state, rgb(0xEFEFEF))
+    let is_vertical: bool = layout::is_vertical(wd)
+    let w: f32 = box.right - box.left
+    let h: f32 = box.bottom - box.top
+    let long: f32
+    let thick: f32
+    if is_vertical {
+        long = h
+        thick = w / 2.0
+    } else {
+        long = w
+        thick = h / 2.0
+    }
+    let share: f32
+    if state.fraction < 0.0 {
+        // It moves; screenshots are taken with animations at their start.
+        share = 0.2
+    } else {
+        share = state.fraction
+    }
+    // Whole px, and at least two of them.
+    var done: f32 = math::trunc(long * share)
+    if done > 0.0 {
+        done = math::max(done, 2.0)
+    }
+    let bar: raster::Rect = bar_in(box, is_vertical, thick)
+    let value: raster::Rect = up_to(bar, wd, done)
+    let round: raster::RoundRect = raster::RoundRect.even(bar, 40.0).fitted()
+    let line: f32 = line_width(zoom)
+    let inner: raster::Rect = bar.outset(-line / 2.0, -line / 2.0)
+    // The clip alone cuts the ground.
+    r->save()
+    r->clip_to_round(round)
+    r->fill(box, colors.fill)
+    if state.fraction < 0.0 {
+        r->restore()
+        r->round_fill(value, 40.0, colors.accent, true)
+        r->round_stroke(inner, 40.0, line, colors.track_border, true)
+        return
+    }
+    r->fill(value, colors.accent)
+    r->round_stroke(inner, 40.0, line, colors.track_border, true)
+    r->restore()
+}
+
+// A meter is made of boxes with styles in Chromium: a bar half as high as the meter with a border
+// and round ends.
+fn (r: mut Recorder)->meter(
+    page: Page,
+    s: css::Style,
+    node: dom::NodeId,
+    place: layout::Rect,
+    wd: u8,
+) {
+    let bar: raster::Rect
+    let long: i32
+    if layout::is_vertical(wd) {
+        bar = snapped(place.x + place.w / 4, place.y, place.w / 2, place.h)
+        long = place.h
+    } else {
+        bar = snapped(place.x, place.y + place.h / 4, place.w, place.h / 2)
+        long = place.w
+    }
+    let dark: bool = is_dark(s)
+    let ground: gfx::Color
+    let border: gfx::Color
+    if dark {
+        ground = rgb(0x3B3B3B)
+        border = rgb(0x858585)
+    } else {
+        ground = rgb(0xEFEFEF)
+        border = faded(rgb(0x767676), 0.3)
+    }
+    let width: f32 = line_width(s.zoom)
+    let round: raster::RoundRect = raster::RoundRect.even(bar, 20.0).fitted()
+    r->round_fill(bar, 20.0, ground, true)
+    let inner: raster::RoundRect = round.inset(width, width, width, width)
+    r->ring(round, inner, border)
+    let line: i32 = layout::lu(width)
+    let reach: i32 = line + i32(f32(long - line * 2) * page.fraction_of(node))
+    r->save()
+    r->clip_to_round(inner)
+    // The value ends on a whole px of the page.
+    let done: f32
+    if layout::is_vertical(wd) && runs_back(wd) {
+        done = bar.bottom - f32(layout::round_px(place.y + long - reach))
+    } else if layout::is_vertical(wd) {
+        done = f32(layout::round_px(place.y + reach)) - bar.top
+    } else if runs_back(wd) {
+        done = bar.right - f32(layout::round_px(place.x + long - reach))
+    } else {
+        done = f32(layout::round_px(place.x + reach)) - bar.left
+    }
+    let value: raster::Rect = up_to(bar, wd, done).intersect(bar.outset(-width, -width))
+    r->fill(value, meter_color(page.gauge(node), dark))
+    r->restore()
+}
+
+fn meter_color(gauge: u32, dark: bool) gfx::Color {
+    match gauge {
+        0 => {
+            if dark {
+                return rgb(0x74B374)
+            }
+            return rgb(0x107C10)
+        }
+        1 => {
+            if dark {
+                return rgb(0xF2C812)
+            }
+            return rgb(0xFFB900)
+        }
+        _ => {
+            if dark {
+                return rgb(0xE98066)
+            }
+            return rgb(0xD83B01)
+        }
+    }
+}
+
+// In which region of the meter its value is, seen from the best one: 0 is good, 1 not so good, 2
+// even worse.
+fn (page: Page).gauge(node: dom::NodeId) u32 {
+    let d: dom::Dom = page.dom
+    let least: f32 = number_of(d.attribute(node, names::MIN)) ?? 0.0
+    let greatest: f32 = math::max(number_of(d.attribute(node, names::MAX)) ?? 1.0, least)
+    let value: f32 = math::clamp(number_of(d.attribute(node, names::VALUE)) ?? 0.0, least, greatest)
+    let low: f32 = math::clamp(number_of(d.attribute(node, names::LOW)) ?? least, least, greatest)
+    let high: f32 = math::clamp(
+        number_of(d.attribute(node, names::HIGH)) ?? greatest,
+        low,
+        greatest,
+    )
+    let best: f32 = math::clamp(
+        number_of(d.attribute(node, names::OPTIMUM)) ?? ((least + greatest) / 2.0),
+        least,
+        greatest,
+    )
+    if best < low {
+        if value <= low {
+            return 0
+        }
+        if value <= high {
+            return 1
+        }
+        return 2
+    }
+    if best > high {
+        if value >= high {
+            return 0
+        }
+        if value >= low {
+            return 1
+        }
+        return 2
+    }
+    if value >= low && value <= high {
+        return 0
+    }
+    return 1
+}

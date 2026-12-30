@@ -1,0 +1,256 @@
+// `crypto`, and what a `CryptoKey` shows. The algorithms are in packages/keys.
+
+import jsvm
+import keys::der
+import keys::hash
+import keys::number
+import std
+
+pub enum KeyRole implements std::Equality {
+    Public,
+    Private,
+    Secret,
+}
+
+pub struct KeyState {
+    pub role: KeyRole,
+    pub extractable: bool,
+    // One bit for each of `KEY_USAGES`.
+    pub usages: u32,
+    pub method: Method,
+    // Of HMAC and RSA.
+    pub hash: hash::Algorithm = hash::Algorithm.Sha256,
+    // In bits: AES and HMAC.
+    pub length: u32 = 0,
+    // Bytes of a secret key.
+    pub secret: List<u8> = List<u8>.new(),
+    // RSA and curves.
+    pub pair: ?der::AnyKey = null,
+}
+
+const KEY_USAGES: [8]String = [
+    "encrypt",
+    "decrypt",
+    "sign",
+    "verify",
+    "deriveKey",
+    "deriveBits",
+    "wrapKey",
+    "unwrapKey",
+]
+
+const MAY_ENCRYPT: u32 = 1
+
+const MAY_DECRYPT: u32 = 2
+
+const MAY_SIGN: u32 = 4
+
+const MAY_VERIFY: u32 = 8
+
+const MAY_DERIVE_KEY: u32 = 16
+
+const MAY_DERIVE_BITS: u32 = 32
+
+const MAY_WRAP: u32 = 64
+
+const MAY_UNWRAP: u32 = 128
+
+pub fn (p: mut Page)->window_or_worker_global_scope_crypto(vm: mut jsvm::Vm) jsvm::Value {
+    return p->single(mut vm, CLASS_CRYPTO)
+}
+
+pub fn (p: mut Page)->crypto_subtle(vm: mut jsvm::Vm) jsvm::Value {
+    return p->single(mut vm, CLASS_SUBTLE_CRYPTO)
+}
+
+pub fn (p: mut Page)->wrap_crypto_key(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.data.keys->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_crypto_key(handle: u32) {
+    p.data.keys->remove(handle)
+}
+
+// ---- randomness ------------------------------------------------------------------------------------------------------
+
+// Random bytes of the page's own stream, which the outside seeds: a run can be had again.
+pub fn (p: mut Page)->random_bytes(count: usize) List<u8> {
+    var out = List<u8>.new()
+    out->reserve(count + 8)
+    for out.len() < count {
+        out->append(u64.to_little_endian(p.dice->next_u64()))
+    }
+    out->keep_first(count)
+    return out
+}
+
+// What packages/keys takes its random numbers from.
+fn (p: mut Page)->random_source() number::Random {
+    return number::Random.new(p->random_bytes(32))
+}
+
+const RANDOM_QUOTA: usize = 65536
+
+pub fn (p: mut Page)->crypto_get_random_values(
+    vm: mut jsvm::Vm,
+    array: jsvm::Value,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    let kind: ?jsvm::Elements = vm.typed_array_kind(array)
+    if kind == null {
+        return p->fail_type(mut vm, where, "parameter 1 is not of type 'ArrayBufferView'.")
+    }
+    let wrong: String
+    match kind {
+        jsvm::Elements.Float16 => wrong = "Float16"
+        jsvm::Elements.Float32 => wrong = "Float32"
+        jsvm::Elements.Float64 => wrong = "Float64"
+        jsvm::Elements.View => wrong = "DataView"
+        _ => wrong = ""
+    }
+    if wrong != "" {
+        return p->fail(
+            mut vm,
+            where,
+            "TypeMismatchError",
+            "The provided ArrayBufferView is of type '${wrong}', which is not an integer array type.",
+        )
+    }
+    let held: ?[]u8 = vm.bytes_of(array)
+    let size: usize
+    if held == null {
+        size = 0
+    } else {
+        size = held.len()
+    }
+    if size > RANDOM_QUOTA {
+        return p->fail(
+            mut vm,
+            where,
+            "QuotaExceededError",
+            "The ArrayBufferView's byte length (${size}) exceeds the number of bytes of entropy available via this API (65536).",
+        )
+    }
+    let bytes: List<u8> = p->random_bytes(size)
+    vm->write_bytes(array, 0, bytes)
+    return array
+}
+
+pub fn (p: mut Page)->crypto_random_uuid() String {
+    var bytes: List<u8> = p->random_bytes(16)
+    bytes[6] = (bytes[6] & 0x0F) | 0x40
+    bytes[8] = (bytes[8] & 0x3F) | 0x80
+    var out = ""
+    for i, b in bytes {
+        if i == 4 || i == 6 || i == 8 || i == 10 {
+            out->push('-')
+        }
+        out->push(HEX.bytes()[usize(b >> 4)])
+        out->push(HEX.bytes()[usize(b & 15)])
+    }
+    return out
+}
+
+// ---- CryptoKey ---------------------------------------------------------------------------------------------------------
+
+pub fn (p: Page).crypto_key_type(this: u32) String {
+    match p.data.keys.at(this).role {
+        KeyRole.Public => return "public"
+        KeyRole.Private => return "private"
+        KeyRole.Secret => return "secret"
+    }
+}
+
+pub fn (p: Page).crypto_key_extractable(this: u32) bool {
+    return p.data.keys.at(this).extractable
+}
+
+pub fn (p: Page).crypto_key_usages(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    return usages_value(mut vm, p.data.keys.at(this).usages)
+}
+
+fn usages_value(vm: mut jsvm::Vm, usages: u32) jsvm::Value {
+    var names = List<jsvm::Value>.new()
+    let list: jsvm::Value = vm->array([])
+    for i, name in KEY_USAGES {
+        if (usages & (1 << u32(i))) != 0 {
+            let text: jsvm::Value = vm->string(name)
+            vm->define(list, jsvm::Key.index(u32(names.len())), text, jsvm::PLAIN)
+            names->push(text)
+        }
+    }
+    return list
+}
+
+pub fn (p: mut Page)->crypto_key_algorithm(vm: mut jsvm::Vm, this: u32) jsvm::Value!jsvm::Thrown {
+    let key: KeyState = p.data.keys.at(this).clone()
+    let out: jsvm::Value = vm->object()
+    try p->put_text(mut vm, out, "name", key.method.name())
+    match key.method {
+        Method.AesCbc, Method.AesCtr, Method.AesGcm, Method.AesKw => {
+            try vm->set_named(mut p, out, "length", jsvm::Value.number(f64(key.length)))
+        }
+        Method.Hmac => {
+            try p->put_hash(mut vm, out, key.hash)
+            try vm->set_named(mut p, out, "length", jsvm::Value.number(f64(key.length)))
+        }
+        Method.RsaSsa, Method.RsaPss, Method.RsaOaep => {
+            let pair: ?der::AnyKey = key.pair
+            if pair == null {
+                return out
+            }
+            try p->put_hash(mut vm, out, key.hash)
+            let bits: jsvm::Value = jsvm::Value.number(f64(pair.rsa.modulus_bits()))
+            try vm->set_named(mut p, out, "modulusLength", bits)
+            let exponent: jsvm::Value = uint8_array(mut vm, pair.rsa.e.clone())
+            try vm->set_named(mut p, out, "publicExponent", exponent)
+        }
+        Method.Ecdsa, Method.Ecdh => {
+            let pair: ?der::AnyKey = key.pair
+            if pair != null {
+                try p->put_text(mut vm, out, "namedCurve", pair.curve.web_name())
+            }
+        }
+        _ => {}
+    }
+    return out
+}
+
+fn (p: mut Page)->put_text(
+    vm: mut jsvm::Vm,
+    object: jsvm::Value,
+    name: String,
+    text: String,
+) !jsvm::Thrown {
+    let value: jsvm::Value = vm->string(text)
+    try vm->set_named(mut p, object, name, value)
+}
+
+fn (p: mut Page)->put_hash(
+    vm: mut jsvm::Vm,
+    object: jsvm::Value,
+    algorithm: hash::Algorithm,
+) !jsvm::Thrown {
+    let inner: jsvm::Value = vm->object()
+    try p->put_text(mut vm, inner, "name", hash_name(algorithm))
+    try vm->set_named(mut p, object, "hash", inner)
+}
+
+fn hash_name(algorithm: hash::Algorithm) String {
+    match algorithm {
+        hash::Algorithm.Sha1 => return "SHA-1"
+        hash::Algorithm.Sha256 => return "SHA-256"
+        hash::Algorithm.Sha384 => return "SHA-384"
+        _ => return "SHA-512"
+    }
+}
+
+// The digits at the end of names in JWK: `HS256`.
+fn hash_digits(algorithm: hash::Algorithm) String {
+    match algorithm {
+        hash::Algorithm.Sha1 => return "1"
+        hash::Algorithm.Sha256 => return "256"
+        hash::Algorithm.Sha384 => return "384"
+        _ => return "512"
+    }
+}

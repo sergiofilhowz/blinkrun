@@ -1,0 +1,85 @@
+import dom
+import dom::names
+import net::url
+import std::mem
+
+// `<feImage>`: a filter shows a picture. As Blink's `SVGFEImageElement`: it is asked for at once,
+// each time the element comes into the page or names another address, and nobody hears how it went.
+
+fn is_fe_image(it: dom::Node) bool {
+    return (
+        it.name == names::CAMEL_FE_IMAGE
+        && it.namespace == dom::Namespace.Svg
+        && it.kind == dom::NodeKind.Element
+    )
+}
+
+fn (p: Page).is_filter_image(node: u32) bool {
+    return is_fe_image(p.dom.node(node))
+}
+
+// What it loads, "" for nothing: without an address, and for an element of the page, which paint
+// draws itself, there or not.
+fn (p: Page).filter_image_address(node: u32) String {
+    let written: String = p.svg_image_address(node).trim().clone()
+    if written == "" || written.starts_with("#") {
+        return ""
+    }
+    let address: ?url::Url = url::Url.parse(written, p.base_of_node(node))
+    if address == null || is_same_page(address, p.address) {
+        return ""
+    }
+    return written
+}
+
+// It came into the page, or its address changed. What it showed goes, whatever comes.
+fn (p: mut Page)->renew_filter_image(node: u32) {
+    if !p.is_in_page(node) {
+        return
+    }
+    let wants: bool = p.filter_image_address(node) != ""
+    let before: u32 = p->empty_filter_image(node)
+    if wants {
+        if p.image_element(node) == null {
+            p.graphics.images.elements->put(node, ImageElement{ .. })
+        }
+        let it: ?mut ImageElement = mut p.graphics.images.elements->get(node)
+        if it != null && !it.holds {
+            it.holds = true
+            p->hold_load()
+        }
+        p->load_image(node)
+    } else {
+        p->release_image(node)
+    }
+    if before != 0 {
+        p->drop_file(before)
+    }
+}
+
+// Takes away what it has. The caller gets the file, held, for it may be asked for again.
+fn (p: mut Page)->empty_filter_image(node: u32) u32 {
+    let it: ?mut ImageElement = mut p.graphics.images.elements->get(node)
+    if it == null {
+        return 0
+    }
+    it.turn += 1
+    it.event_waits = false
+    it.broken = false
+    it.address = ""
+    let file: u32 = mem::replace(mut it.file, 0)
+    p->show_file(node)
+    return file
+}
+
+// The task after it left the page. One that is back by then keeps its request.
+fn (p: mut Page)->filter_image_is_gone(node: u32) {
+    if p.is_in_page(node) {
+        return
+    }
+    let before: u32 = p->empty_filter_image(node)
+    p->release_image(node)
+    if before != 0 {
+        p->drop_file(before)
+    }
+}

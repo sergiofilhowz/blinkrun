@@ -1,0 +1,235 @@
+// Words by UAX #29 with ICU's changes and Chromium's: a full stop or a colon between letters cuts
+// (`example.com` is three pieces), Hangul doesn't join other letters, and Han and kana join
+// nothing.
+
+import text::unicode
+import text::utf16
+
+pub struct Word {
+    pub end: usize,  // the offset where it ends; it starts where the one before ends
+    pub word_like: bool,  // a word, not a space or a sign between two
+}
+
+// The classes of WB, and those ICU adds.
+const HANGUL_WORD: u8 = 32
+const IDEOGRAPH: u8 = 33
+const HIRAGANA_WORD: u8 = 34
+
+struct Piece {
+    end: usize,
+    class: u8,
+    ignorable_after: bool,  // Extend, Format or a joiner follow the character in the piece
+    joiner_last: bool,
+    picture: bool,
+}
+
+fn word_class(c: u32) u8 {
+    if c < 0x80 {
+        if c == 0x2E {
+            return WB_MIDNUM
+        }
+        if c == 0x3A {
+            return WB_OTHER
+        }
+        return unicode::word_break(c)
+    }
+    match c {
+        0xFF0E => return WB_MIDNUM
+        0xFE55, 0xFF1A => return WB_OTHER
+        0xAC00..=0xD7A3 => return HANGUL_WORD
+        _ => {}
+    }
+    let class: u8 = unicode::word_break(c)
+    if c < 0xE00 || class == WB_EXTEND || class == WB_FORMAT {
+        return class
+    }
+    match unicode::script(c) {
+        SCRIPT_HAN => return IDEOGRAPH
+        SCRIPT_HIRAGANA => return HIRAGANA_WORD
+        SCRIPT_KATAKANA => return WB_KATAKANA
+        _ => {}
+    }
+    if unicode::line_break_class(c) == LB_SA && class == WB_OTHER {
+        return WB_ALETTER
+    }
+    return class
+}
+
+fn is_ignorable(class: u8) bool {
+    return class == WB_EXTEND || class == WB_FORMAT || class == WB_ZWJ
+}
+
+fn is_line_end(class: u8) bool {
+    return class == WB_CR || class == WB_LF || class == WB_NEWLINE
+}
+
+fn word_pieces<T>(text: []T, read: fn([]T, usize) utf16::Decoded) List<Piece> {
+    var pieces = List<Piece>.new()
+    var at: usize = 0
+    for at < text.len() {
+        let c: utf16::Decoded = read(text, at)
+        at += usize(c.length)
+        let class: u8 = word_class(c.code_point)
+        if is_ignorable(class) && pieces.len() > 0 {
+            let last: mut Piece = mut pieces[pieces.len() - 1]
+            if !is_line_end(last.class) {
+                last.end = at
+                last.ignorable_after = true
+                last.joiner_last = class == WB_ZWJ
+                continue
+            }
+        }
+        pieces->push(
+            Piece{
+                end: at,
+                class: class,
+                ignorable_after: false,
+                joiner_last: class == WB_ZWJ,
+                picture: unicode::is_pictographic(c.code_point),
+            },
+        )
+    }
+    return pieces
+}
+
+fn is_letter_class(class: u8) bool {
+    return class == WB_ALETTER || class == WB_HEBREW_LETTER
+}
+
+fn is_quote_like(class: u8) bool {
+    return class == WB_MIDNUMLET || class == WB_SINGLE_QUOTE
+}
+
+fn class_at(pieces: []Piece, at: usize) u8 {
+    if at < pieces.len() {
+        return pieces[at].class
+    }
+    return WB_OTHER
+}
+
+// True when no word ends between pieces `at - 1` and `at`.
+fn stays_together(pieces: []Piece, at: usize, regional_before: usize) bool {
+    let a: Piece = pieces[at - 1]
+    let b: Piece = pieces[at]
+    if a.class == WB_CR && b.class == WB_LF && !a.ignorable_after {
+        return true
+    }
+    if is_line_end(a.class) || is_line_end(b.class) {
+        return false
+    }
+    if a.joiner_last && b.picture {
+        return true
+    }
+    if a.class == WB_WSEGSPACE && b.class == WB_WSEGSPACE {
+        return !a.ignorable_after
+    }
+    if a.class == HANGUL_WORD && b.class == HANGUL_WORD {
+        return !a.ignorable_after
+    }
+    let letter_before: bool = is_letter_class(a.class)
+    let letter_after: bool = is_letter_class(b.class)
+    if letter_before && letter_after {
+        return true
+    }
+    if letter_before && (b.class == WB_MIDLETTER || is_quote_like(b.class)) {
+        if is_letter_class(class_at(pieces, at + 1)) {
+            return true
+        }
+    }
+    if letter_after && (a.class == WB_MIDLETTER || is_quote_like(a.class)) && at >= 2 {
+        if is_letter_class(pieces[at - 2].class) {
+            return true
+        }
+    }
+    if a.class == WB_HEBREW_LETTER {
+        if b.class == WB_SINGLE_QUOTE {
+            return true
+        }
+        if b.class == WB_DOUBLE_QUOTE && class_at(pieces, at + 1) == WB_HEBREW_LETTER {
+            return true
+        }
+    }
+    if b.class == WB_HEBREW_LETTER && a.class == WB_DOUBLE_QUOTE && at >= 2 {
+        if pieces[at - 2].class == WB_HEBREW_LETTER {
+            return true
+        }
+    }
+    let number_before: bool = a.class == WB_NUMERIC
+    let number_after: bool = b.class == WB_NUMERIC
+    if (number_before || letter_before) && (number_after || (letter_after && number_before)) {
+        return true
+    }
+    if number_after && (a.class == WB_MIDNUM || is_quote_like(a.class)) && at >= 2 {
+        if pieces[at - 2].class == WB_NUMERIC {
+            return true
+        }
+    }
+    if number_before && (b.class == WB_MIDNUM || is_quote_like(b.class)) {
+        if class_at(pieces, at + 1) == WB_NUMERIC {
+            return true
+        }
+    }
+    let kana_before: bool = a.class == WB_KATAKANA
+    let kana_after: bool = b.class == WB_KATAKANA
+    if kana_before && kana_after {
+        return true
+    }
+    if a.class == HIRAGANA_WORD && b.class == HIRAGANA_WORD {
+        return true
+    }
+    if b.class == WB_EXTENDNUMLET {
+        return letter_before || number_before || kana_before || a.class == WB_EXTENDNUMLET
+    }
+    if a.class == WB_EXTENDNUMLET {
+        return letter_after || number_after || kana_after
+    }
+    if a.class == WB_REGIONAL_INDICATOR && b.class == WB_REGIONAL_INDICATOR {
+        return regional_before % 2 == 1
+    }
+    return false
+}
+
+// ICU tells words from other pieces by the rule that matched last: marks after Hangul, `_` or an
+// apostrophe match one that says nothing.
+fn (last: Piece).ends_word(length: usize) bool {
+    match last.class {
+        WB_ALETTER, WB_HEBREW_LETTER, WB_NUMERIC, WB_KATAKANA, IDEOGRAPH, HIRAGANA_WORD => {
+            return true
+        }
+        HANGUL_WORD => return !last.ignorable_after
+        WB_EXTENDNUMLET, WB_SINGLE_QUOTE => return length > 1 && !last.ignorable_after
+        _ => return false
+    }
+}
+
+fn words_of(pieces: []Piece) List<Word> {
+    var out = List<Word>.new()
+    var regional: usize = 0
+    var length: usize = 0
+    for i, piece in pieces {
+        if i > 0 && !stays_together(pieces, i, regional) {
+            out->push(Word{ end: pieces[i - 1].end, word_like: pieces[i - 1].ends_word(length) })
+            length = 0
+        }
+        length += 1
+        if piece.class == WB_REGIONAL_INDICATOR {
+            regional += 1
+        } else {
+            regional = 0
+        }
+    }
+    let last: ?Piece = pieces.get_last()
+    if last != null {
+        out->push(Word{ end: last.end, word_like: last.ends_word(length) })
+    }
+    return out
+}
+
+// The words of a text and what stands between them, one after another.
+pub fn words(units: []u16) List<Word> {
+    return words_of(word_pieces(units, unit_at))
+}
+
+pub fn words_text(text: String) List<Word> {
+    return words_of(word_pieces(text.bytes(), utf16::decode_at))
+}

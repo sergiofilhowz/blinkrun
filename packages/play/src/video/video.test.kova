@@ -1,0 +1,71 @@
+import gfx
+import std::math
+import std::testing
+
+const FILM_WIDTH: usize = 48
+const FILM_HEIGHT: usize = 32
+
+// Light, blue and red of the block at a place, a slope with an edge in it.
+fn block(number: usize, turned: bool) List<u8> {
+    var out = List<u8>.filled(BLOCK_BYTES, 128)
+    for i in 0..<256 {
+        let x: usize = number % 3 * 16 + i % 16
+        let y: usize = number / 3 * 16 + i / 16
+        let light: usize
+        if (x >= 24) != turned {
+            light = 220
+        } else {
+            light = 40 + y * 3
+        }
+        out[i] = u8(light)
+    }
+    return out
+}
+
+// The picture as a WebP file holds it, which is one frame of VP8.
+fn file_of(frame: []u8) List<u8> {
+    var out = List<u8>.from("RIFF    WEBPVP8 ".bytes())
+    for i in 0..<4 {
+        out[4 + i] = u8(((frame.len() + 12) >> usize(u32(i) * 8)) & 0xFF)
+    }
+    for i in 0..<4 {
+        out->push(u8((frame.len() >> usize(u32(i) * 8)) & 0xFF))
+    }
+    out->append(frame.clone())
+    return out
+}
+
+test "a decoder has the picture back" {
+    var pixels = List<u8>.new()
+    var blocks = List<u32>.new()
+    for i in 0..<6 {
+        pixels->append(block(i, false))
+        blocks->push(u32(i))
+    }
+    var encoder = Encoder.new(FILM_WIDTH, FILM_HEIGHT)
+    let frame: List<u8> = encoder->frame(blocks, pixels, true)
+    let shown: ?gfx::Surface = gfx::decode(file_of(frame))
+    testing::expect(shown != null && shown.width == 48 && shown.height == 32)
+    if shown == null {
+        return
+    }
+    for y in 0..<FILM_HEIGHT {
+        for x in 0..<FILM_WIDTH {
+            let expected: i32
+            if x >= 24 {
+                expected = 220
+            } else {
+                expected = i32(40 + y * 3)
+            }
+            // Video keeps lightness between 16 and 235.
+            let wide: i32 = (expected - 16) * 255 / 219
+            let is: i32 = i32((shown.pixel(u32(x), u32(y)) >> 8) & 0xFF)
+            testing::expect(math::abs(is - wide) <= 14)
+        }
+    }
+    // One block of six: much less than all.
+    let next: List<u8> = encoder->frame([1], block(1, true), false)
+    testing::expect(next.len() * 3 < frame.len() * 2)
+    let still: List<u8> = encoder->frame([], [], false)
+    testing::expect(still.len() < 60)
+}

@@ -1,0 +1,354 @@
+# in a line
+!<input id="a" value="|">
+> 'abc
+abc|
+> Backspace
+ab|
+> ArrowLeft
+a|b
+> 'x
+ax|b
+> Delete
+ax|
+> Delete
+ax|
+> Backspace
+a|
+> Control+z
+ax|
+> Control+z
+a|b
+> Control+z
+abc|
+> Control+Shift+z
+ab|
+> Control+y
+ax|
+> Control+z
+a|b
+> 'q
+aq|b
+> Control+y
+aq|b
+
+# over a selection
+!<input id="a" value="one [two] three">
+> 'x
+one x| three
+> Control+z
+one [two] three
+> Backspace
+one | three
+> Control+z
+one [two] three
+> Shift+ArrowRight
+one [two ]three
+> Control+z
+one [two ]three
+> Control+Backspace
+one |three
+> Control+Backspace
+|three
+> Control+Delete
+|
+> Control+z
+|three
+> Control+z
+one |three
+
+# a selection drawn backward
+!<input id="a" value="one ]two[ three">
+> Delete
+one | three
+> Control+z
+one ]two[ three
+
+# to the edges
+!<input id="a" value="one two| three">
+> Control+Shift+Backspace
+| three
+> Control+z
+one two| three
+> Shift+Backspace
+one tw| three
+> Shift+Home
+]one tw[ three
+> Backspace
+| three
+> Control+z
+]one tw[ three
+> Control+Delete
+| three
+> Control+Delete
+|
+> Control+z
+| three
+
+# a text with lines ~ Chromium ends a step where a text node of the field goes away
+!<textarea id="a">one two|&#10;&#10;three</textarea>
+> Enter
+one two\n|\n\nthree
+> 'x
+one two\nx|\n\nthree
+> Shift+Enter
+one two\nx\n|\n\nthree
+> Backspace
+one two\nx|\n\nthree
+> Backspace
+one two\n|\n\nthree
+> Backspace
+one two|\n\nthree
+> Delete
+one two|\nthree
+> Delete
+one two|three
+> Delete
+one two|hree
+> Control+Backspace
+one |hree
+> Control+Backspace
+|hree
+> Control+z
+one |hree
+> Control+z
+one two|hree
+> Control+z
+one two|\nthree
+> Control+z
+one two\n|\n\nthree
+
+# characters of several parts
+!<input id="a" value="áéa&#x301;&#x302;👍🏽👨‍👩‍👧🇧🇷1️⃣ก็นี้क्षि|">
+> Backspace
+áéá̂👍🏽👨‍👩‍👧🇧🇷1️⃣ก็นี้क्ष|
+> Backspace
+áéá̂👍🏽👨‍👩‍👧🇧🇷1️⃣ก็นี้क्|
+> Backspace
+áéá̂👍🏽👨‍👩‍👧🇧🇷1️⃣ก็นี้क|
+> Backspace
+áéá̂👍🏽👨‍👩‍👧🇧🇷1️⃣ก็นี้|
+> Backspace
+áéá̂👍🏽👨‍👩‍👧🇧🇷1️⃣ก็นี|
+> Backspace
+áéá̂👍🏽👨‍👩‍👧🇧🇷1️⃣ก็น|
+> Backspace
+áéá̂👍🏽👨‍👩‍👧🇧🇷1️⃣ก็|
+> Backspace
+áéá̂👍🏽👨‍👩‍👧🇧🇷1️⃣ก|
+> Backspace
+áéá̂👍🏽👨‍👩‍👧🇧🇷1️⃣|
+> Backspace
+áéá̂👍🏽👨‍👩‍👧🇧🇷|
+> Backspace
+áéá̂👍🏽👨‍👩‍👧|
+> Backspace
+áéá̂👍🏽|
+> Backspace
+áéá̂|
+> Backspace
+áéá|
+> Backspace
+áéa|
+
+# the same forward
+!<input id="a" value="|áéa&#x301;&#x302;👍🏽👨‍👩‍👧🇧🇷1️⃣ก็นี้क्षि">
+> Delete
+|éá̂👍🏽👨‍👩‍👧🇧🇷1️⃣ก็นี้क्षि
+> Delete
+|á̂👍🏽👨‍👩‍👧🇧🇷1️⃣ก็นี้क्षि
+> Delete
+|👍🏽👨‍👩‍👧🇧🇷1️⃣ก็นี้क्षि
+> Delete
+|👨‍👩‍👧🇧🇷1️⃣ก็นี้क्षि
+> Delete
+|🇧🇷1️⃣ก็นี้क्षि
+> Delete
+|1️⃣ก็นี้क्षि
+> Delete
+|ก็นี้क्षि
+> Delete
+|นี้क्षि
+> Delete
+|क्षि
+> Delete
+|
+> Delete
+|
+> Delete
+|
+
+# no more than fits
+!<input id="a" maxlength="5" value="ab|">
+> 'xyzw
+abxyz|
+> Backspace
+abxy|
+> +👍🏽
+abxy|
+> +qr
+abxyq|
+> Shift+Home
+]abxyq[
+> +123456789
+12345|
+> Control+a
+[12345]
+> +1👍👍👍
+1👍👍|
+
+# lines that don't fit
+!<textarea id="a" maxlength="6">ab|</textarea>
+> Enter
+ab\n|
+> 'cdef
+ab\ncde|
+> Control+a
+[ab\ncde]
+> +1\n2\n3\n4
+1\n2\n3\n|
+
+# lines in a line ~ Chromium counts what it left out when it places the caret
+!<input id="a" value="a|b">
+> +x\ny\n
+ax yb|
+> +\n
+ax yb|
+
+# put in at once
+!<textarea id="a">a|b</textarea>
+> +x\ny\n
+ax\ny\n|b
+> Control+z
+a|b
+> Control+z
+a|b
+> +\n
+a\n|b
+> Control+z
+a|b
+
+# a number
+!<input id="a" type="number" value="">
+> '12
+|12
+> 'a
+|12
+> '.
+|12
+> '5
+|12.5
+> '.
+|12.5
+> 'e
+|
+> '-
+|
+> '3
+|12.5e-3
+> Backspace
+|
+> Backspace
+|
+> Backspace
+|12.5
+
+# fixed
+!<input id="a" readonly value="ab|c">
+> 'x
+ab|c
+> Backspace
+ab|c
+> ArrowLeft
+ab|c
+> Control+a
+[abc]
+> Control+z
+[abc]
+
+# by command
+!<input id="a" value="one [two] three">
+> :insertText xyz
+one xyz| three
+> :delete
+one xy| three
+> :forwardDelete
+one xy|three
+> :undo
+one xyz| three
+> :undo
+one [two] three
+> :redo
+one xyz| three
+> :selectAll
+[one xyz three]
+> :insertText a
+a|
+> :bold
+false a|
+> :insertHTML <b>x</b>
+ax|
+> :insertParagraph
+ax|
+> :insertLineBreak
+ax|
+
+# by command in lines
+!<textarea id="a">one [two] three</textarea>
+> :insertText x\ny
+one x\ny| three
+> :insertParagraph
+one x\ny\n| three
+> :insertLineBreak
+one x\ny\n\n| three
+> :insertHTML <b>x</b>y
+one x\ny\n\nxy| three
+> :undo
+one x\ny\n\n| three
+> :undo
+one [two] three
+> :undo
+false one [two] three
+> :undo
+false one [two] three
+> :undo
+false one [two] three
+
+# typed between moves
+!<textarea id="a">|</textarea>
+> 'ab
+ab|
+> ArrowLeft
+a|b
+> 'cd
+acd|b
+> Enter
+acd\n|b
+> 'e
+acd\ne|b
+> Backspace
+acd\n|b
+> Backspace
+acd|b
+> Control+z
+acd\ne|b
+> Control+z
+a|b
+> Control+z
+|
+> Control+z
+|
+> Control+Shift+z
+ab|
+> Control+Shift+z
+acd\ne|b
+> Control+Shift+z
+acd|b
+> Control+Shift+z
+acd|b
+
+# a letter with a mark put before one
+!<input id="a" value="a|&#x301;b">
+> Backspace
+a|b
+> 'x
+ax|b

@@ -1,0 +1,40 @@
+m1	400 normal rgb(0, 0, 0) 32px normal
+m2	400 normal rgb(0, 0, 0) 32px normal
+m3	700 normal rgb(255, 0, 0) 40px normal
+m4	400 normal rgb(0, 0, 0) 32px normal
+m5	700 normal rgb(255, 0, 0) 40px normal
+m6	700 normal rgb(255, 0, 0) 40px normal
+m7	400 normal rgb(0, 0, 0) 32px normal
+m8	700 normal rgb(255, 0, 0) 40px normal
+m9	400 normal rgb(0, 0, 0) 32px normal
+m10	400 normal rgb(0, 0, 0) 32px normal
+m11	400 italic rgb(0, 0, 0) 32px normal
+m12	700 normal rgb(255, 0, 0) 40px normal
+m13	400 normal rgb(0, 0, 0) 32px normal
+m14	700 normal rgb(255, 0, 0) 40px normal
+c1	900 italic rgb(0, 255, 0) 32px 3px
+c2	700 normal rgb(255, 0, 0) 40px normal
+c3	400 italic rgb(0, 0, 255) 32px 3px
+c4	400 normal rgb(0, 0, 0) 32px normal
+c5	400 normal rgb(0, 0, 0) 32px normal
+leg	900 normal rgb(0, 255, 0) 32px normal
+leg float	700 normal rgb(255, 0, 0) 40px normal
+details open	900 normal rgb(0, 255, 0) 32px normal
+details plain	400 normal rgb(0, 128, 128) 32px normal
+details before	400 normal rgb(0, 128, 128) 32px normal
+opt	400 normal rgb(0, 0, 0) 26.6667px normal
+li img	700 normal rgb(255, 0, 0) 40px normal
+quotes	400 normal rgb(0, 128, 128) 32px normal
+quotes none	700 normal rgb(255, 0, 0) 40px normal
+close	700 normal rgb(255, 0, 0) 40px normal
+quotes empty	700 normal rgb(255, 0, 0) 40px normal
+el str	700 normal rgb(255, 0, 0) 40px normal
+attr empty	700 normal rgb(255, 0, 0) 40px normal
+fs em	700 normal rgb(255, 0, 0) 40px normal
+fs em more	40px 50% 18px none inline
+vars	400 italic rgb(0, 128, 128) 32px 3px
+cq	400 italic rgb(0, 0, 255) 10px 10px
+currentcolor	400 italic rgb(0, 0, 255) 32px 3px
+unset	400 italic rgb(0, 0, 255) 16px 3px
+initial	400 italic rgb(0, 0, 0) 32px 3px
+lighter	400 normal rgb(255, 0, 0) 40px normal

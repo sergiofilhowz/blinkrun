@@ -1,0 +1,810 @@
+import dom
+import jsvm
+import net::chromium
+import net::fetch
+import net::headers
+import net::redirect
+import net::url
+import std::mem
+
+// Requests that go by a service worker: how a document hands them over, `FetchEvent`, and how the
+// answer comes back.
+
+const INTERNAL_BODY_CHUNK: u32 = 2025
+
+const INTERNAL_RESPONDED: u32 = 2018
+
+const INTERNAL_RESPOND_FAILED: u32 = 2019
+
+// ---- from the document --------------------------------------------------------------------------------------------------------
+
+// Sends a request of the document on its way: to the service worker that controls it, or out.
+fn (p: mut Page)->send_request(request: own FetchRequest) {
+    let version: u32 = p.data.view.controller
+    let is_embedded: bool = request.initiator == "embed" || request.initiator == "object"
+    if version == 0 || !request.ask.url.is_http() || is_embedded {
+        p->ask_outside(own request)
+        return
+    }
+    let at: ?usize = p.loads.find(request.id)
+    if at != null && p.loads.items[at].notes.worker == 0.0 {
+        p.loads.items[at].notes.worker = p.clock.time()
+    }
+    let from: u32 = p->page_number()
+    p->ask_service(version, own request, from, "")
+}
+
+// What the page asks of the outside keeps its place among the things it says.
+fn (p: mut Page)->ask_outside(request: own FetchRequest) {
+    request.place = p.events.len()
+    p.io->push(IoRequest.Fetch{ request: own request })
+}
+
+// A navigation goes to the service worker that is active for its address.
+fn (p: mut Page)->send_navigation(request: own FetchRequest) {
+    if p.navigation.pending != null {
+        p.navigation.pending.worker = 0.0
+    }
+    let origin: String = request.ask.url.origin().serialize()
+    let at: ?usize = p.shared.services.covering(request.ask.url.href(), origin)
+    // Those of `embed` and `object` go past it, and those of documents whose origin nobody shares.
+    let is_past: bool = p.data.is_embedded || (p.sandbox & SANDBOX_ORIGIN) != 0
+    if at == null || is_past || p.shared.services.registrations[at].active == 0 {
+        p->ask_outside(own request)
+        return
+    }
+    // Chromium waits a second after the last navigation before it looks for a newer script.
+    p.shared.services.looks->put(p.shared.services.registrations[at].id, p.clock.time() + 1000.0)
+    let next: String = p->crypto_random_uuid()
+    if p.navigation.pending != null {
+        p.navigation.pending.client = next.clone()
+        p.navigation.pending.worker = p.clock.time()
+    }
+    let from: u32 = p.data.number
+    p->ask_service(p.shared.services.registrations[at].active, own request, from, next)
+}
+
+fn (p: mut Page)->ask_service(version: u32, request: own FetchRequest, from: u32, next: String) {
+    let to: u32 = p->page_number()
+    let at: ?usize = p.shared.services.version_at(version)
+    var source: String = "network"
+    var cache: ?String = null
+    if at != null {
+        let it: ServiceVersion = p.shared.services.versions[at]
+        if it.answers {
+            source = "fetch-event"
+        }
+        for route in it.routes {
+            if route.check.fits(request) {
+                source = route.source.clone()
+                cache = route.cache.clone()
+                break
+            }
+        }
+        if source != "network" && source != "cache" && !it.answers {
+            source = "network"
+        }
+    }
+    if source == "cache" {
+        let origin: String = p.shared.services.versions[at ?? 0].script_origin()
+        let query = CacheQuery{
+            address: request.ask.url.clone(),
+            method: request.ask.method.clone(),
+            asked: request.ask.headers.clone(),
+            ignores_method: false,
+            ignores_search: false,
+            ignores_vary: false,
+        }
+        let found: ?CacheEntry = p.shared.cached_for(origin, query, cache)
+        if found != null {
+            p->serve_cached(to, request, found)
+            return
+        }
+    }
+    if source == "network" || source == "cache" {
+        p->ask_outside(own request)
+        return
+    }
+    p.shared.services.errands->push(
+        Errand.Fetch{
+            version: version,
+            request: own request,
+            to: to,
+            from: from,
+            next: next.clone(),
+        },
+    )
+}
+
+fn (v: ServiceVersion).script_origin() String {
+    let address: ?url::Url = url::Url.parse(v.script, null)
+    if address == null {
+        return ""
+    }
+    return address.origin().serialize()
+}
+
+fn (p: mut Page)->serve_cached(to: u32, request: FetchRequest, entry: CacheEntry) {
+    let id: u32 = request.id
+    let answer = fetch::Answer{
+        kind: kind_of_response(entry.kind),
+        status: entry.status,
+        reason: wire_text(entry.reason),
+        headers: wire_headers(entry.headers),
+        url: request.ask.url.clone(),
+        is_redirected: false,
+        from_cache: false,
+        body: null,
+        ..
+    }
+    p->tell_document(to, ServiceWord.Served{ event: IoEvent.Head{ id: id, answer: own answer } })
+    let bytes: ?List<u8> = entry.body
+    if bytes != null {
+        p->tell_document(
+            to,
+            ServiceWord.Served{ event: IoEvent.Body{ id: id, bytes: bytes.clone() } },
+        )
+    }
+    p->tell_document(to, ServiceWord.Served{ event: IoEvent.End{ id: id } })
+}
+
+// `request.destination`.
+fn destination_word(to: chromium::Destination) String {
+    if to == chromium::Destination.Empty {
+        return ""
+    }
+    return to.name()
+}
+
+// ---- the event ----------------------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->make_fetch_event(vm: mut jsvm::Vm, errand: Errand) u32 {
+    let kind: u32 = p.dom.atoms->intern("fetch")
+    let e: u32 = p->make_event(CLASS_FETCH_EVENT, kind, EventFlags{ cancelable: true, .. })
+    match errand {
+        Errand.Fetch => {
+            let request: u32 = p->request_object(errand.request)
+            let object: jsvm::Value = p->wrap_request(mut vm, request)
+            let client: String = p->uuid_of_client(errand.from)
+            let preload: jsvm::Value = p->preload(mut vm, errand.request)
+            let event: mut EventState = mut p.dom_events->at(e)
+            event.value = object
+            event.value2 = preload
+            event.text = own client
+            event.text2 = errand.next.clone()
+            event.flag = errand.request.ask.is_reload && errand.request.frame == MAIN_FRAME
+        }
+        _ => {}
+    }
+    return e
+}
+
+// The request of a document as a `Request`.
+fn (p: mut Page)->request_object(request: FetchRequest) u32 {
+    let ask: chromium::Ask = request.ask
+    var list: headers::Headers = script_headers(ask.headers)
+    if !list.has("accept") {
+        list->add("Accept", accepted_by(ask.destination))
+    }
+    if !list.has("accept-language") {
+        list->add("Accept-Language", p.options.locale)
+    }
+    let kept: u32 = p->add_headers(own list, Guard.Immutable)
+    let body: u32
+    if ask.has_body {
+        body = p->add_body(BodyState{ bytes: request.body.clone(), .. })
+    } else {
+        body = 0
+    }
+    let referrer: String
+    if ask.referrer != null {
+        referrer = ask.referrer.href().clone()
+    } else {
+        referrer = ""
+    }
+    return p.data.requests->add(
+        CLASS_REQUEST,
+        RequestState{
+            url: ask.url.clone(),
+            method: ask.method.clone(),
+            mode: ask.mode.name(),
+            destination: destination_word(ask.destination),
+            credentials: credentials_word(ask.credentials),
+            cache: request.cache_word(),
+            redirect: request.redirect_word(),
+            referrer: own referrer,
+            policy: policy_word(ask.policy),
+            integrity: request.integrity.clone(),
+            keepalive: request.survives,
+            headers: kept,
+            body: body,
+            signal: 0,
+            follows: 0,
+            by_history: request.by_history,
+            ..
+        },
+    )
+}
+
+// What the browser accepts for it, as net::chromium sends it.
+fn accepted_by(to: chromium::Destination) String {
+    match to {
+        chromium::Destination.Document,
+        chromium::Destination.Iframe,
+        chromium::Destination.Frame => {
+            return "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7"
+        }
+        chromium::Destination.Image => {
+            return "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8"
+        }
+        chromium::Destination.Style => return "text/css,*/*;q=0.1"
+        _ => return "*/*"
+    }
+}
+
+fn credentials_word(c: chromium::Credentials) String {
+    match c {
+        chromium::Credentials.Omit => return "omit"
+        chromium::Credentials.SameOrigin => return "same-origin"
+        chromium::Credentials.Include => return "include"
+    }
+}
+
+fn cache_word(c: chromium::CacheMode) String {
+    match c {
+        chromium::CacheMode.Default => return "default"
+        chromium::CacheMode.NoStore => return "no-store"
+        chromium::CacheMode.Reload => return "reload"
+        chromium::CacheMode.NoCache => return "no-cache"
+        chromium::CacheMode.ForceCache => return "force-cache"
+        chromium::CacheMode.OnlyIfCached => return "only-if-cached"
+    }
+}
+
+// Back and forward take what is there, and a reload asks again; a script hears neither
+// "force-cache" nor "reload" of that.
+fn (request: FetchRequest).cache_word() String {
+    if request.navigation && request.ask.is_reload {
+        return "no-cache"
+    }
+    if request.navigation && !request.by_history {
+        return "default"
+    }
+    return cache_word(request.ask.cache)
+}
+
+fn (request: FetchRequest).redirect_word() String {
+    if request.navigation {
+        return "manual"
+    }
+    match request.ask.redirect {
+        chromium::RedirectMode.Follow => return "follow"
+        chromium::RedirectMode.Fail => return "error"
+        chromium::RedirectMode.Manual => return "manual"
+    }
+}
+
+fn policy_word(policy: chromium::Policy) String {
+    for name in [
+        "no-referrer",
+        "no-referrer-when-downgrade",
+        "origin",
+        "origin-when-cross-origin",
+        "same-origin",
+        "strict-origin",
+        "strict-origin-when-cross-origin",
+        "unsafe-url",
+    ] {
+        if chromium::Policy.of(name) == policy {
+            return name.clone()
+        }
+    }
+    return ""
+}
+
+// `navigationPreload`: the request of a navigation goes out beside the event.
+fn (p: mut Page)->preload(vm: mut jsvm::Vm, request: FetchRequest) jsvm::Value {
+    let nothing: jsvm::Value = vm->promise()
+    let at: ?usize = p.shared.services.registration_at(p.data.service.registration)
+    let wanted: bool = (
+        at != null
+        && request.navigation
+        && request.ask.method == "GET"
+        && p.shared.services.registrations[at].preloads
+    )
+    if at == null || !wanted {
+        p->settle_wait(mut vm, nothing, jsvm::UNDEFINED, false)
+        return nothing
+    }
+    var list: headers::Headers = request.ask.headers.clone()
+    list->add(
+        "Service-Worker-Navigation-Preload",
+        p.shared.services.registrations[at].preload_header,
+    )
+    let from: ?url::Url = request.ask.referrer
+    let referrer: String
+    if from != null {
+        referrer = from.href().clone()
+    } else {
+        referrer = ""
+    }
+    let parts = RequestParts{
+        url: request.ask.url.clone(),
+        method: "GET",
+        mode: "navigate",
+        destination: destination_word(request.ask.destination),
+        credentials: "include",
+        cache: cache_word(request.ask.cache),
+        redirect: "manual",
+        referrer: own referrer,
+        policy: policy_word(request.ask.policy),
+        integrity: "",
+        keepalive: false,
+        list: own list,
+        body: null,
+        follows: 0,
+        initiator: "navigation",
+        ..
+    }
+    let begun: jsvm::Value!jsvm::Thrown = p->fetch_parts(mut vm, parts)
+    if begun.error != null {
+        vm->take_exception()
+        p->settle_wait(mut vm, nothing, jsvm::UNDEFINED, false)
+        return nothing
+    }
+    // Nobody need look at it.
+    p->ignore_rejection(mut vm, begun)
+    return begun
+}
+
+fn (p: mut Page)->ignore_rejection(vm: mut jsvm::Vm, promise: jsvm::Value) {
+    let done: !jsvm::Thrown = vm->then_native(mut p, promise, 0, 0, jsvm::UNDEFINED)
+    if done.error != null {
+        vm->take_exception()
+    }
+}
+
+pub fn (p: mut Page)->new_fetch_event(vm: mut jsvm::Vm, kind: dom::Atom, init: FetchEventInit) u32 {
+    let flags: EventFlags = event_flags(init.bubbles, init.cancelable, init.composed)
+    let request: jsvm::Value = p->wrap_request(mut vm, init.request)
+    let e: u32 = p->make_event(CLASS_FETCH_EVENT, kind, flags)
+    let event: mut EventState = mut p.dom_events->at(e)
+    event.value = request
+    event.value2 = init.preload_response
+    event.value3 = init.handled
+    event.text = init.client_id.clone()
+    event.text2 = init.resulting_client_id.clone()
+    return e
+}
+
+pub fn (p: mut Page)->fetch_event_preload_response(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    let known: jsvm::Value = p.dom_events.at(this).value2
+    if vm.is_promise(known) {
+        return known
+    }
+    let made: jsvm::Value = vm->promise()
+    p->settle_wait(mut vm, made, jsvm::UNDEFINED, false)
+    p.dom_events->at(this).value2 = made
+    return made
+}
+
+// Settled once the document has its answer.
+pub fn (p: mut Page)->fetch_event_handled(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    let known: jsvm::Value = p.dom_events.at(this).value3
+    if vm.is_promise(known) {
+        return known
+    }
+    let made: jsvm::Value = vm->promise()
+    p.dom_events->at(this).value3 = made
+    let state: ?mut ExtendedEvent = mut p.data.service.extended->get(
+        u32(p.dom_events.at(this).number),
+    )
+    if state != null {
+        state.handled = made
+    }
+    return made
+}
+
+pub fn (p: mut Page)->fetch_event_respond_with(
+    vm: mut jsvm::Vm,
+    this: u32,
+    promise: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    let id = u32(p.dom_events.at(this).number)
+    if id == 0 {
+        return
+    }
+    let state: ?mut ExtendedEvent = mut p.data.service.extended->get(id)
+    if state == null || !state.dispatching {
+        return p->fail(mut vm, where, "InvalidStateError", "The event handler is already finished.")
+    }
+    if state.answered {
+        return p->fail(mut vm, where, "InvalidStateError", "respondWith() was already called.")
+    }
+    state.answered = true
+    p->event_stop_immediate_propagation(this)
+    try p->wait_for(mut vm, id, promise, INTERNAL_RESPONDED, INTERNAL_RESPOND_FAILED)
+}
+
+// ---- the answer ------------------------------------------------------------------------------------------------------------------------
+
+// Natives that wait for the promises of events.
+fn (p: mut Page)->service_step(vm: mut jsvm::Vm, internal: u32, args: jsvm::Args) {
+    let id = u32(vm.arg(args, 1).as_number())
+    match internal {
+        INTERNAL_RESPONDED => {
+            p->answer_with(mut vm, id, vm.arg(args, 0))
+            p->wait_ends(mut vm, id, false)
+        }
+        INTERNAL_RESPOND_FAILED => {
+            p->fail_answer(mut vm, id, "the promise was rejected.")
+            p->wait_ends(mut vm, id, true)
+        }
+        INTERNAL_WAIT_OVER, INTERNAL_WAIT_LOST => {
+            p->waited(mut vm, id, internal == INTERNAL_WAIT_LOST)
+        }
+        _ => p->wait_ends(mut vm, id, internal == INTERNAL_WAIT_FAILED)
+    }
+}
+
+// The request of an event, and the document that waits.
+fn (p: Page).fetch_errand(id: u32) ?FetchErrand {
+    let state: ?ExtendedEvent = p.data.service.extended.get(id)
+    if state == null {
+        return null
+    }
+    match state.errand {
+        Errand.Fetch => {
+            return FetchErrand{ request: state.errand.request.clone(), to: state.errand.to }
+        }
+        _ => return null
+    }
+}
+
+struct FetchErrand {
+    request: FetchRequest,
+    to: u32,
+}
+
+// Nobody answered: the request goes over the network, unless the event was canceled.
+fn (p: mut Page)->pass_fetch(vm: mut jsvm::Vm, id: u32) {
+    let state: ?mut ExtendedEvent = mut p.data.service.extended->get(id)
+    let is_canceled: bool
+    if state != null {
+        state.answered = true
+        is_canceled = state.canceled
+    } else {
+        is_canceled = false
+    }
+    let errand: ?FetchErrand = p.fetch_errand(id)
+    if errand == null {
+        return
+    }
+    if is_canceled {
+        p->fail_answer(mut vm, id, "preventDefault() was called without calling respondWith().")
+        return
+    }
+    p->tell_document(errand.to, ServiceWord.Passed{ request: errand.request.clone() })
+    p->settle_handled(mut vm, id, "")
+}
+
+// `reason`: why there is no answer, "" when there is one.
+fn (p: mut Page)->settle_handled(vm: mut jsvm::Vm, id: u32, reason: String) {
+    let state: ?ExtendedEvent = p.data.service.extended.get(id)
+    if state == null || !vm.is_promise(state.handled) {
+        return
+    }
+    let handled: jsvm::Value = state.handled
+    let errand: ?FetchErrand = p.fetch_errand(id)
+    if reason != "" && errand != null {
+        p->ignore_rejection(mut vm, handled)
+        let failure: jsvm::Value = p->dom_exception(
+            mut vm,
+            "NetworkError",
+            "The FetchEvent for \"${errand.request.ask.url.href()}\" resulted in a network error response: ${reason}",
+        )
+        p->settle_wait(mut vm, handled, failure, true)
+        return
+    }
+    p->settle_wait(mut vm, handled, jsvm::UNDEFINED, false)
+}
+
+fn (p: mut Page)->fail_answer(vm: mut jsvm::Vm, id: u32, reason: String) {
+    let errand: ?FetchErrand = p.fetch_errand(id)
+    if errand == null {
+        return
+    }
+    p->serve(errand.to, IoEvent.Failed{ id: errand.request.id, text: "net::ERR_FAILED" })
+    p->settle_handled(mut vm, id, reason)
+}
+
+fn (p: mut Page)->serve(to: u32, event: own IoEvent) {
+    p->tell_document(to, ServiceWord.Served{ event: own event })
+}
+
+fn (p: mut Page)->answer_with(vm: mut jsvm::Vm, id: u32, value: jsvm::Value) {
+    let found: ?FetchErrand = p.fetch_errand(id)
+    let response: u32 = p.handle_of(vm, value, CLASS_RESPONSE, CLASS_RESPONSE)
+    if found == null {
+        return
+    }
+    if response == 0 {
+        p->fail_answer(mut vm, id, "an object that was not a Response was passed to respondWith().")
+        return
+    }
+    let errand: FetchErrand = found
+    let request: FetchRequest = errand.request
+    let state: ResponseState = p.data.responses.at(response).clone()
+    let taken: bool!jsvm::Thrown = p->is_body_taken(mut vm, state.body)
+    if taken.error != null {
+        vm->take_exception()
+        p->fail_answer(mut vm, id, USED_BODY)
+        return
+    }
+    let follows: bool = request.navigation || request.ask.redirect == chromium::RedirectMode.Follow
+    let outside: ?fetch::Outside
+    if state.kind == "opaqueredirect" && request.navigation {
+        outside = state.outside
+    } else if redirect::is_redirect(state.status) && follows {
+        // `Response.redirect()`, or a redirect that it wrote itself.
+        outside = fetch::Outside{
+            status: state.status,
+            reason: state.reason.clone(),
+            headers: p.data.headers.at(state.headers).list.clone(),
+        }
+    } else {
+        outside = null
+    }
+    if (state.kind == "opaqueredirect" && request.navigation) || outside != null {
+        // The document follows it on its own.
+        let next: ?FetchRequest!redirect::Refusal = request.after(outside)
+        if next.error != null {
+            let text: String = refusal_text(next.error)
+            p->serve(errand.to, IoEvent.Failed{ id: request.id, text: own text })
+        } else if next == null && state.kind != "opaqueredirect" {
+            p->pass_response(mut vm, errand, value, state)
+        } else if next == null {
+            // One without an address is a document like any other.
+            p->tell_document(errand.to, ServiceWord.Passed{ request: request.clone() })
+        } else {
+            p->tell_document(errand.to, ServiceWord.Onward{ request: next.clone() })
+        }
+        p->settle_handled(mut vm, id, "")
+        return
+    }
+    let refusal: String = state.refusal(request, taken)
+    if refusal != "" {
+        p->fail_answer(mut vm, id, refusal)
+        return
+    }
+    p->pass_response(mut vm, errand, value, state)
+    p->settle_handled(mut vm, id, "")
+}
+
+// The document gets the response as it is.
+fn (p: mut Page)->pass_response(
+    vm: mut jsvm::Vm,
+    errand: FetchErrand,
+    value: jsvm::Value,
+    state: ResponseState,
+) {
+    let request: FetchRequest = errand.request
+    let address: url::Url
+    let given: ?url::Url = url::Url.parse(state.url, null)
+    if given == null || request.navigation {
+        address = request.ask.url.clone()
+    } else {
+        address = given.clone()
+    }
+    let answer = fetch::Answer{
+        kind: kind_of_response(state.kind),
+        status: state.status,
+        reason: wire_text(state.reason),
+        headers: wire_headers(p.data.headers.at(state.headers).list),
+        url: own address,
+        is_redirected: state.redirected || (request.hops > 0 && !request.navigation),
+        from_cache: false,
+        body: null,
+        trip: fetch::Trip{ is_served: true, .. },
+        ..
+    }
+    p->serve(errand.to, IoEvent.Head{ id: request.id, answer: own answer })
+    let body: u32
+    if state.body != 0 {
+        body = state.body
+    } else {
+        body = state.hidden
+    }
+    if body == 0 {
+        p->serve(errand.to, IoEvent.End{ id: request.id })
+        return
+    }
+    let passed: !jsvm::Thrown = p->hand_on_body(mut vm, value, body, errand.to, request.id)
+    if passed.error != null {
+        vm->take_exception()
+        p->serve(errand.to, IoEvent.Failed{ id: request.id, text: "net::ERR_FAILED" })
+    }
+}
+
+// The request that comes after a redirect, null when that names no address.
+fn (request: FetchRequest).after(outside: ?fetch::Outside) ?FetchRequest!redirect::Refusal {
+    if outside == null {
+        return null
+    }
+    var next: FetchRequest = request.clone()
+    next.ask.redirect = chromium::RedirectMode.Follow
+    let hop: ?chromium::Hop = try redirect::next_hop(
+        mut next.ask,
+        request.ask.first_hop(),
+        outside.status,
+        outside.headers,
+        request.hops,
+    )
+    if hop == null {
+        return null
+    }
+    next.ask.redirect = request.ask.redirect
+    next.ask.url = hop.url.clone()
+    next.ask.method = hop.method.clone()
+    next.ask.origin = hop.origin.clone()
+    next.ask.has_body = hop.has_body
+    if !hop.has_body {
+        next.body = List<u8>.new()
+    }
+    next.ask.referrer = url::Url.parse(hop.referrer, null)
+    next.ask.policy = hop.policy
+    next.hops += 1
+    return next
+}
+
+fn refusal_text(why: redirect::Refusal) String {
+    match why {
+        redirect::Refusal.TooMany => return "net::ERR_TOO_MANY_REDIRECTS"
+        redirect::Refusal.Invalid => return "net::ERR_INVALID_REDIRECT"
+        redirect::Refusal.Unsafe => return "net::ERR_UNSAFE_REDIRECT"
+        _ => return "net::ERR_FAILED"
+    }
+}
+
+const USED_BODY: String = "a Response whose \"body\" is locked cannot be used to respond to a request."
+
+// Why an answer won't do, "" when it does: Chromium's words, for `handled` and the console.
+fn (state: ResponseState).refusal(request: FetchRequest, is_taken: bool) String {
+    let redirect: String = request.redirect_word()
+    if is_taken {
+        return USED_BODY
+    }
+    match state.kind {
+        "error" => return "an \"error\" response was passed to respondWith()."
+        "opaque" => {
+            if request.ask.mode != chromium::Mode.NoCors {
+                return "an \"opaque\" response was used for a request whose type is not no-cors"
+            }
+        }
+        "opaqueredirect" => {
+            if redirect != "manual" {
+                return "an \"opaqueredirect\" type response was used for a request whose redirect mode is not \"manual\"."
+            }
+        }
+        _ => {}
+    }
+    if state.redirected && redirect != "follow" {
+        return "a redirected response was used for a request whose redirect mode is not \"follow\"."
+    }
+    return ""
+}
+
+fn kind_of_response(name: String) fetch::Kind {
+    match name {
+        "cors" => return fetch::Kind.Cors
+        "opaque" => return fetch::Kind.Opaque
+        "opaqueredirect" => return fetch::Kind.OpaqueRedirect
+        _ => return fetch::Kind.Basic
+    }
+}
+
+// The document gets the bytes as they come.
+fn (p: mut Page)->hand_on_body(
+    vm: mut jsvm::Vm,
+    owner: jsvm::Value,
+    body: u32,
+    to: u32,
+    id: u32,
+) !jsvm::Thrown {
+    let state: mut BodyState = mut p.data.bodies->at(body)
+    let stream: jsvm::Value = state.stream
+    state.used = true
+    state.owner = owner
+    state.reader = BodyReader{ document: to, request: id }
+    if stream.is_undefined() {
+        p->feed_reader(body)
+        return
+    }
+    // The bytes of a stream that scripts have seen are only there.
+    let tell: jsvm::Value = vm->native_function(internal_id(INTERNAL_BODY_CHUNK), "", 2)
+    let which: jsvm::Value = jsvm::Value.number(f64(body))
+    try p->call_library(mut vm, "streams.js", "pump", [stream, tell, which])
+}
+
+// A chunk of a stream that a service worker answers with. Says whether the document wants more.
+fn (p: mut Page)->body_chunk(vm: jsvm::Vm, args: jsvm::Args) jsvm::Value {
+    let body = u32(vm.arg(args, 0).as_number())
+    let chunk: jsvm::Value = vm.arg(args, 1)
+    let reader: BodyReader = p.data.bodies.at(body).reader
+    if reader.request == 0 {
+        return jsvm::FALSE
+    }
+    let bytes: ?[]u8 = vm.bytes_of(chunk)
+    if bytes == null {
+        p->end_reader(body, chunk.is_undefined())
+        return jsvm::FALSE
+    }
+    if bytes.len() > 0 {
+        p->serve(reader.document, IoEvent.Body{ id: reader.request, bytes: List<u8>.from(bytes) })
+    }
+    return jsvm::TRUE
+}
+
+// The document gave up on a request: the streams that answer it hear of it.
+fn (p: mut Page)->stop_answers(vm: mut jsvm::Vm, ids: List<u32>) {
+    var found = List<u32>.new()
+    for body in p.data.bodies.handles() {
+        let request: u32 = p.data.bodies.at(body).reader.request
+        if request != 0 && ids.contains(request) {
+            found->push(body)
+        }
+    }
+    for body in found {
+        let state: mut BodyState = mut p.data.bodies->at(body)
+        let stream: jsvm::Value = state.stream
+        state.reader = BodyReader{ .. }
+        state.owner = jsvm::UNDEFINED
+        if stream.is_undefined() {
+            p->leave_fetch(body)
+            continue
+        }
+        let done: jsvm::Value!jsvm::Thrown = p->call_library(
+            mut vm,
+            "streams.js",
+            "abandon",
+            [stream],
+        )
+        if done.error != null {
+            vm->take_exception()
+        }
+    }
+}
+
+// Sends on what has come of a body that has no stream: the bytes of one that has go through it, see
+// `body_chunk`.
+fn (p: mut Page)->feed_reader(body: u32) {
+    let state: mut BodyState = mut p.data.bodies->at(body)
+    let reader: BodyReader = state.reader
+    if reader.request == 0 || !state.stream.is_undefined() {
+        return
+    }
+    let bytes: List<u8> = mem::replace(mut state.bytes, List<u8>.new())
+    let is_over: bool = state.ended || state.failure != BodyFailure.None
+    let went_well: bool = state.failure == BodyFailure.None
+    if bytes.len() > 0 {
+        p->serve(reader.document, IoEvent.Body{ id: reader.request, bytes: own bytes })
+    }
+    if is_over {
+        p->end_reader(body, went_well)
+    }
+}
+
+// The answer to a request of a document is complete, or broke.
+fn (p: mut Page)->end_reader(body: u32, went_well: bool) {
+    let state: mut BodyState = mut p.data.bodies->at(body)
+    let reader: BodyReader = state.reader
+    state.reader = BodyReader{ .. }
+    state.owner = jsvm::UNDEFINED
+    p->leave_fetch(body)
+    if went_well {
+        p->serve(reader.document, IoEvent.End{ id: reader.request })
+    } else {
+        p->serve(reader.document, IoEvent.Failed{ id: reader.request, text: "net::ERR_FAILED" })
+    }
+}

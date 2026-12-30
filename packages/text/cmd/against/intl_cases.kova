@@ -1,0 +1,372 @@
+// Intl: the locales first, the options next, the values last.
+
+import std
+import text::date
+import text::intl
+import text::number
+import text::utf16
+
+fn ascii_text(text: String) String {
+    return escape(utf16::from_text(text))
+}
+
+fn split_list(text: String) List<String> {
+    var out = List<String>.new()
+    for part in text.split(",") {
+        out->push(part.clone())
+    }
+    return out
+}
+
+fn canonical_list(text: String) List<String> {
+    var out = List<String>.new()
+    for part in split_list(text) {
+        out->push(intl::canonical_locale(part) ?? "")
+    }
+    return out
+}
+
+fn locale_answers(kind: String, inputs: []String) List<String> {
+    var out = List<String>.new()
+    if kind == "locale" {
+        let locale: ?intl::Locale = intl::Locale.parse(inputs[0])
+        if locale == null {
+            out->push("invalid")
+            out->push("")
+            out->push("")
+            return out
+        }
+        out->push(locale.text())
+        out->push(locale.maximized().text())
+        out->push(locale.minimized().text())
+        return out
+    }
+    let requested: List<String> = canonical_list(inputs[0])
+    for service in [intl::Service.Formats, intl::Service.Plurals, intl::Service.Collation] {
+        out->push(intl::negotiate(requested, service).locale())
+    }
+    out->push(intl::supported_locales(requested, intl::Service.Formats).join(","))
+    return out
+}
+
+fn read_options(text: String) intl::Options {
+    var out = intl::Options.new()
+    for pair in text.split(";") {
+        let halves: ?std::Cut = pair.cut("=")
+        if halves != null {
+            out->set(halves.before, halves.after)
+        }
+    }
+    return out
+}
+
+fn read_number(text: String) intl::Decimal {
+    return intl::Decimal.from_f64(number::from_text(text.bytes()))
+}
+
+fn error_text(e: intl::IntlError) String {
+    if e.is_type_error {
+        return "TypeError: ${e.message}"
+    }
+    return "RangeError: ${e.message}"
+}
+
+// The values of `resolvedOptions` as JSON.
+fn resolved_text(list: []intl::ResolvedOption) String {
+    var out = "["
+    for i, option in list {
+        if i > 0 {
+            out->push(',')
+        }
+        if option.name == "pluralCategories" {
+            out->append("[\"${option.value.replace_all(",", "\",\"")}\"]")
+        } else if option.kind == intl::OptionType.Text {
+            out->append("\"${option.value}\"")
+        } else {
+            out->append(option.value)
+        }
+    }
+    out->push(']')
+    return out
+}
+
+fn parts_text(f: intl::Formatted, is_range: bool) String {
+    var out = ""
+    for i, part in f.parts {
+        if i > 0 {
+            out->push('|')
+        }
+        out->append("${part.kind.name()}:${f.part_text(i)}")
+        if is_range {
+            out->append(":${part.source.name()}")
+        }
+    }
+    return ascii_text(out)
+}
+
+fn number_format_answers(kind: String, inputs: []String) List<String> {
+    var out = List<String>.new()
+    let made: intl::NumberFormat!intl::IntlError = intl::NumberFormat.new(
+        [inputs[0]],
+        read_options(inputs[1]),
+    )
+    if made.error != null {
+        out->push(error_text(made.error))
+        out->push("")
+        out->push("")
+        return out
+    }
+    match kind {
+        "number_text" => {
+            let x: intl::Decimal = intl::Decimal.from_text(inputs[2].bytes())
+            out->push(ascii_text(made.formatted(x).text))
+        }
+        "number_range" => {
+            let range: intl::Formatted!intl::IntlError = made.formatted_range(
+                read_number(inputs[2]),
+                read_number(inputs[3]),
+            )
+            if range.error != null {
+                out->push(error_text(range.error))
+                out->push(error_text(range.error))
+                return out
+            }
+            out->push(ascii_text(range.text))
+            out->push(parts_text(range, true))
+        }
+        _ => {
+            let f: intl::Formatted = made.formatted(read_number(inputs[2]))
+            out->push(ascii_text(f.text))
+            out->push(parts_text(f, false))
+            out->push(resolved_text(made.resolved()))
+        }
+    }
+    return out
+}
+
+fn plural_answers(kind: String, inputs: []String) List<String> {
+    var out = List<String>.new()
+    let made: intl::PluralRules!intl::IntlError = intl::PluralRules.new(
+        [inputs[0]],
+        read_options(inputs[1]),
+    )
+    if made.error != null {
+        out->push(error_text(made.error))
+        out->push("")
+        return out
+    }
+    if kind == "plural_range" {
+        out->push(made.select_range(read_number(inputs[2]), read_number(inputs[3])))
+        return out
+    }
+    out->push(made.select(read_number(inputs[2])))
+    out->push(resolved_text(made.resolved()))
+    return out
+}
+
+fn list_answers(inputs: []String) List<String> {
+    var out = List<String>.new()
+    let made: intl::ListFormat!intl::IntlError = intl::ListFormat.new(
+        [inputs[0]],
+        read_options(inputs[1]),
+    )
+    if made.error != null {
+        out->push(error_text(made.error))
+        return out
+    }
+    var items = List<String>.new()
+    if inputs[2].len() > 0 {
+        for item in utf16::to_text(unescape(inputs[2])).split("|") {
+            items->push(item.trim_prefix("-").clone())
+        }
+    }
+    let f: intl::Formatted = made.formatted(items)
+    out->push(parts_text(f, false))
+    out->push(resolved_text(made.resolved()))
+    return out
+}
+
+fn relative_answers(inputs: []String) List<String> {
+    var out = List<String>.new()
+    let made: intl::RelativeTimeFormat!intl::IntlError = intl::RelativeTimeFormat.new(
+        [inputs[0]],
+        read_options(inputs[1]),
+    )
+    if made.error != null {
+        out->push(error_text(made.error))
+        return out
+    }
+    let f: intl::Formatted!intl::IntlError = made.formatted(
+        number::from_text(inputs[2].bytes()),
+        inputs[3],
+    )
+    if f.error != null {
+        out->push(error_text(f.error))
+        return out
+    }
+    out->push(parts_text(f, false))
+    out->push(resolved_text(made.resolved()))
+    return out
+}
+
+fn names_answers(inputs: []String) List<String> {
+    var out = List<String>.new()
+    let made: intl::DisplayNames!intl::IntlError = intl::DisplayNames.new(
+        [inputs[0]],
+        read_options(inputs[1]),
+    )
+    if made.error != null {
+        out->push(error_text(made.error))
+        return out
+    }
+    let name: ?String!intl::IntlError = made.of(inputs[2])
+    if name.error != null {
+        out->push(error_text(name.error))
+        return out
+    }
+    out->push(ascii_text(own name ?? "undefined"))
+    out->push(resolved_text(made.resolved()))
+    return out
+}
+
+fn defaults_of(name: String) intl::DateDefaults {
+    match name {
+        "all" => return intl::DateDefaults.All
+        "date" => return intl::DateDefaults.DateOnly
+        "time" => return intl::DateDefaults.TimeOnly
+        _ => return intl::DateDefaults.Date
+    }
+}
+
+fn date_format_answers(kind: String, inputs: []String, io: std::Io) List<String> {
+    var out = List<String>.new()
+    let made: intl::DateTimeFormat!intl::IntlError = intl::DateTimeFormat.load(
+        [inputs[0]],
+        read_options(inputs[1]),
+        defaults_of(inputs[2]),
+        date::Zone.utc(),
+        io,
+    )
+    if made.error != null {
+        out->push(error_text(made.error))
+        return out
+    }
+    if kind == "date_range" {
+        let from: f64 = number::from_text(inputs[3].bytes())
+        let until: f64 = number::from_text(inputs[4].bytes())
+        out->push(parts_text(made.formatted_range(made.ranges(), from, until), true))
+        return out
+    }
+    let f: intl::Formatted = made.formatted(number::from_text(inputs[3].bytes()))
+    if inputs[2].len() > 0 {
+        out->push(ascii_text(f.text))
+        return out
+    }
+    out->push(parts_text(f, false))
+    out->push(resolved_text(made.resolved()))
+    return out
+}
+
+fn collator_answers(kind: String, inputs: []String) List<String> {
+    var out = List<String>.new()
+    let made: intl::Collator!intl::IntlError = intl::Collator.new(
+        [inputs[0]],
+        read_options(inputs[1]),
+    )
+    if made.error != null {
+        out->push(error_text(made.error))
+        return out
+    }
+    if kind == "collator" {
+        out->push(resolved_text(made.resolved()))
+        return out
+    }
+    let a: String = utf16::to_text(unescape(inputs[2]))
+    let b: String = utf16::to_text(unescape(inputs[3]))
+    out->push("${made.compare(a, b)}")
+    return out
+}
+
+fn locale_info_answers(inputs: []String) List<String> {
+    var out = List<String>.new()
+    let locale: ?intl::Locale = intl::Locale.parse(inputs[0])
+    if locale == null {
+        out->push("invalid")
+        return out
+    }
+    out->push(locale.calendars().join(" "))
+    out->push(locale.collations().join(" "))
+    out->push(locale.hour_cycles().join(" "))
+    out->push(locale.numbering_systems().join(" "))
+    let zones: ?List<String> = locale.time_zones()
+    if zones == null {
+        out->push("undefined")
+    } else {
+        out->push(zones.join(" "))
+    }
+    if locale.is_from_right() {
+        out->push("rtl")
+    } else {
+        out->push("ltr")
+    }
+    let week: intl::WeekInfo = locale.week_info()
+    out->push("${week.first_day}")
+    var days = List<String>.new()
+    for day in week.weekend {
+        days->push("${day}")
+    }
+    out->push(days.join(" "))
+    return out
+}
+
+fn locale_new_answers(inputs: []String) List<String> {
+    var out = List<String>.new()
+    let made: intl::Locale!intl::IntlError = intl::Locale.new(inputs[0], read_options(inputs[1]))
+    if made.error != null {
+        out->push(error_text(made.error))
+        return out
+    }
+    out->push(made.text())
+    return out
+}
+
+fn segmenter_answers(inputs: []String) List<String> {
+    var out = List<String>.new()
+    let made: intl::Segmenter!intl::IntlError = intl::Segmenter.new(
+        [inputs[0]],
+        read_options(inputs[1]),
+    )
+    if made.error != null {
+        out->push(error_text(made.error))
+        return out
+    }
+    let units: List<u16> = unescape(inputs[2])
+    var all = List<String>.new()
+    for found in made.segments(units) {
+        if found.is_word_like {
+            all->push("${found.start}w")
+        } else {
+            all->push("${found.start}")
+        }
+    }
+    out->push(all.join(" "))
+    let around: ?intl::Segment = made.containing(units, usize.parse(inputs[3]) ?? 0)
+    if around == null {
+        out->push("undefined")
+    } else {
+        out->push("${around.start}+${around.end - around.start}")
+    }
+    out->push(resolved_text(made.resolved()))
+    return out
+}
+
+fn values_answers(inputs: []String) List<String> {
+    var out = List<String>.new()
+    let values: ?List<String> = intl::supported_values(inputs[0])
+    if values == null {
+        out->push("RangeError: Invalid key : ${inputs[0]}")
+    } else {
+        out->push(values.join(" "))
+    }
+    return out
+}

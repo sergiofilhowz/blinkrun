@@ -1,0 +1,229 @@
+import charset
+import jsvm
+import std::base64
+import std::mem
+
+// `FileReader`. The bytes are there from the start; the events come as Chromium sends them,
+// `loadstart` in one task and the rest in the next.
+
+pub enum ReadKind {
+    Bytes,
+    Binary,
+    Text,
+    DataUrl,
+}
+
+pub struct ReaderState {
+    pub state: u32 = 0,
+    pub result: jsvm::Value = jsvm::NULL,
+    pub failure: jsvm::Value = jsvm::NULL,
+    pub kind: ReadKind = ReadKind.Bytes,
+    pub label: String = "",
+    // A copy of what is read: the blob may go meanwhile.
+    pub mime: String = "",
+    pub bytes: List<u8> = List<u8>.new(),
+    // The error, when a file that it was taken from is another by now.
+    pub fault: ?String = null,
+    // Counts the reads: tasks of one that was aborted do nothing.
+    pub turn: u32 = 0,
+}
+
+pub const STEP_READER_START: u32 = 2004
+
+pub const STEP_READER_END: u32 = 2005
+
+pub fn (p: mut Page)->new_file_reader() u32 {
+    return p.data.readers->add(CLASS_FILE_READER, ReaderState{ .. })
+}
+
+pub fn (p: mut Page)->wrap_file_reader(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.data.readers->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_file_reader(handle: u32) {
+    p.data.readers->remove(handle)
+}
+
+pub fn (p: mut Page)->file_reader_read_as_array_buffer(
+    vm: mut jsvm::Vm,
+    this: u32,
+    blob: u32,
+    where: u32,
+) !jsvm::Thrown {
+    try p->begin_read(mut vm, this, blob, ReadKind.Bytes, "", where)
+}
+
+pub fn (p: mut Page)->file_reader_read_as_binary_string(
+    vm: mut jsvm::Vm,
+    this: u32,
+    blob: u32,
+    where: u32,
+) !jsvm::Thrown {
+    try p->begin_read(mut vm, this, blob, ReadKind.Binary, "", where)
+}
+
+pub fn (p: mut Page)->file_reader_read_as_text(
+    vm: mut jsvm::Vm,
+    this: u32,
+    blob: u32,
+    encoding: ?String,
+    where: u32,
+) !jsvm::Thrown {
+    try p->begin_read(mut vm, this, blob, ReadKind.Text, encoding ?? "", where)
+}
+
+pub fn (p: mut Page)->file_reader_read_as_data_url(
+    vm: mut jsvm::Vm,
+    this: u32,
+    blob: u32,
+    where: u32,
+) !jsvm::Thrown {
+    try p->begin_read(mut vm, this, blob, ReadKind.DataUrl, "", where)
+}
+
+fn (p: mut Page)->begin_read(
+    vm: mut jsvm::Vm,
+    this: u32,
+    blob: u32,
+    kind: ReadKind,
+    label: String,
+    where: u32,
+) !jsvm::Thrown {
+    if p.data.readers.at(this).state == 1 {
+        return p->fail(
+            mut vm,
+            where,
+            "InvalidStateError",
+            "The object is already busy reading Blobs.",
+        )
+    }
+    let bytes: List<u8> = p.data.blobs.at(blob).bytes.clone()
+    let mime: String = p.data.blobs.at(blob).mime.clone()
+    let fault: ?String = p.fault_of(p.data.blobs.at(blob))
+    let state: mut ReaderState = mut p.data.readers->at(this)
+    state.state = 1
+    state.result = jsvm::NULL
+    state.failure = jsvm::NULL
+    state.kind = kind
+    state.label = label.clone()
+    state.mime = own mime
+    state.bytes = own bytes
+    state.fault = own fault
+    state.turn = state.turn + 1
+    p->post(STEP_READER_START, this, state.turn, jsvm::UNDEFINED)
+}
+
+// The state while it reads for this turn: the reader may have been freed, aborted or begun anew.
+fn (p: Page).is_reading(this: u32, turn: u32) bool {
+    return (
+        p.data.readers.holds(this)
+        && p.data.readers.at(this).turn == turn
+        && p.data.readers.at(this).state == 1
+    )
+}
+
+fn (p: mut Page)->run_reader(vm: mut jsvm::Vm, this: u32, turn: u32, ends: bool) {
+    if !p.is_reading(this, turn) {
+        return
+    }
+    let target = Target{ class: CLASS_FILE_READER, handle: this }
+    let total = f64(p.data.readers.at(this).bytes.len())
+    let fault: ?String = p.data.readers.at(this).fault.clone()
+    if fault != null {
+        let error: jsvm::Value = p->stale_error(mut vm, fault)
+        let state: mut ReaderState = mut p.data.readers->at(this)
+        state.failure = error
+        state.state = 2
+        state.bytes->clear()
+        p->fire_progress(mut vm, target, "error", false, 0.0, 0.0)
+        p->fire_progress(mut vm, target, "loadend", false, 0.0, 0.0)
+        return
+    }
+    if !ends {
+        p->fire_progress(mut vm, target, "loadstart", true, 0.0, total)
+        if p.is_reading(this, turn) {
+            p->post(STEP_READER_END, this, turn, jsvm::UNDEFINED)
+        }
+        return
+    }
+    if total > 0.0 {
+        p->fire_progress(mut vm, target, "progress", true, total, total)
+        if !p.is_reading(this, turn) {
+            return
+        }
+    }
+    let result: jsvm::Value = p->read_result(mut vm, this)
+    let state: mut ReaderState = mut p.data.readers->at(this)
+    state.result = result
+    state.state = 2
+    state.bytes->clear()
+    p->fire_progress(mut vm, target, "load", true, total, total)
+    p->fire_progress(mut vm, target, "loadend", true, total, total)
+}
+
+fn (p: mut Page)->read_result(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    let bytes: List<u8> = mem::replace(mut p.data.readers->at(this).bytes, List<u8>.new())
+    let state: ReaderState = p.data.readers.at(this)
+    return result_of_reading(mut vm, state.kind, state.label, state.mime, own bytes)
+}
+
+fn result_of_reading(
+    vm: mut jsvm::Vm,
+    kind: ReadKind,
+    label: String,
+    given: String,
+    bytes: own List<u8>,
+) jsvm::Value {
+    match kind {
+        ReadKind.Bytes => return vm->array_buffer(own bytes)
+        ReadKind.Binary => return vm->string_latin1(bytes)
+        ReadKind.Text => {
+            let encoding: charset::Encoding = (
+                charset::sniff(bytes) ?? (charset::find(label) ?? charset::UTF_8)
+            )
+            return vm->string(charset::decode(encoding, bytes))
+        }
+        ReadKind.DataUrl => {
+            let mime: String
+            if given == "" {
+                mime = "application/octet-stream"
+            } else {
+                mime = given.clone()
+            }
+            return vm->string("data:${mime};base64,${base64::encode(bytes)}")
+        }
+    }
+}
+
+pub fn (p: mut Page)->file_reader_abort(vm: mut jsvm::Vm, this: u32) {
+    if p.data.readers.at(this).state != 1 {
+        return
+    }
+    let error: jsvm::Value = p->dom_exception(
+        mut vm,
+        "AbortError",
+        "An ongoing operation was aborted, typically with a call to abort().",
+    )
+    let state: mut ReaderState = mut p.data.readers->at(this)
+    state.state = 2
+    state.turn = state.turn + 1
+    state.failure = error
+    state.bytes->clear()
+    let target = Target{ class: CLASS_FILE_READER, handle: this }
+    p->fire_progress(mut vm, target, "abort", false, 0.0, 0.0)
+    p->fire_progress(mut vm, target, "loadend", false, 0.0, 0.0)
+}
+
+fn (p: Page).mark_readers(marker: mut jsvm::Marker) {
+    for handle in p.data.readers.handles() {
+        let state: ReaderState = p.data.readers.at(handle)
+        let object: jsvm::Value = p.data.readers.object(handle)
+        if state.state == 1 {
+            marker->mark(object)
+        }
+        if marker.is_marked(object) {
+            marker->mark(state.result)
+            marker->mark(state.failure)
+        }
+    }
+}

@@ -1,0 +1,185 @@
+import dom
+import dom::html
+import std
+import std::stdout
+
+struct TreeTest {
+    data: String,
+    document: String,
+    fragment: String,
+    // Null: both ways.
+    scripting: ?bool,
+}
+
+fn run_tree_file(name: String, text: String, tally: mut Tally, io: std::Io) !std::IoError {
+    let tests: List<TreeTest> = read_tests(text)
+    for it in tests {
+        for scripting in [_]bool([false, true]) {
+            if it.scripting != null && it.scripting != scripting {
+                continue
+            }
+            for step in [_]usize([0, 1]) {
+                let got: String = it.tree_of(scripting, step)
+                if got == it.document {
+                    tally.passed += 1
+                    continue
+                }
+                tally.failed += 1
+                if tally.verbose {
+                    try stdout::print(
+                        "${name} (scripting ${scripting}, step ${step}) ${it.fragment}\n${it.data}\n--- want\n${it.document}\n--- got\n${got}\n",
+                        io,
+                    )
+                }
+            }
+        }
+    }
+}
+
+fn read_tests(text: String) List<TreeTest> {
+    var out = List<TreeTest>.new()
+    var it: TreeTest = blank_test()
+    var section = ""
+    var started: bool = false
+    for line in text.split("\n") {
+        if line == "#data" {
+            if started {
+                out->push((own it).finished())
+                it = blank_test()
+            }
+            started = true
+            section = "data"
+            continue
+        }
+        match line {
+            "#errors", "#new-errors", "#document", "#document-fragment", "#description" => {
+                section = line[1..].clone()
+                continue
+            }
+            "#script-on" => {
+                it.scripting = true
+                continue
+            }
+            "#script-off" => {
+                it.scripting = false
+                continue
+            }
+            _ => {}
+        }
+        match section {
+            "data" => it.data->append("${line}\n")
+            "document" => it.document->append("${line}\n")
+            "document-fragment" => it.fragment->append(line)
+            _ => {}
+        }
+    }
+    if started {
+        out->push((own it).finished())
+    }
+    return out
+}
+
+fn blank_test() TreeTest {
+    return TreeTest{ data: "", document: "", fragment: "", scripting: null }
+}
+
+fn (it: own TreeTest).finished() TreeTest {
+    it.data->pop()
+    for it.document.ends_with("\n") {
+        it.document->pop()
+    }
+    return it
+}
+
+fn (it: TreeTest).tree_of(scripting: bool, step: usize) String {
+    var d: dom::Dom = dom::Dom.new()
+    let document: dom::NodeId = d->create_document(true)
+    var out = ""
+    if it.fragment.len() > 0 {
+        let context: dom::NodeId
+        if it.fragment.starts_with("svg ") {
+            let name: dom::Atom = d.atoms->intern(it.fragment[4..])
+            context = d->create_element(document, dom::Namespace.Svg, name)
+        } else if it.fragment.starts_with("math ") {
+            let name: dom::Atom = d.atoms->intern(it.fragment[5..])
+            context = d->create_element(document, dom::Namespace.MathMl, name)
+        } else {
+            let name: dom::Atom = d.atoms->intern(it.fragment)
+            context = d->create_element(document, dom::Namespace.Html, name)
+        }
+        let fragment: dom::NodeId = html::parse_fragment(mut d, context, it.data, scripting, false)
+        print_children(d, fragment, 0, mut out)
+    } else if step == 0 {
+        html::parse(mut d, document, it.data, scripting)
+        print_children(d, document, 0, mut out)
+    } else {
+        var parser: html::Parser = html::Parser.new(document, scripting)
+        for i in 0..<it.data.len() {
+            parser->write(it.data[i..<(i + 1)])
+            for parser->run(mut d) != html::Step.NeedInput {}
+        }
+        parser->finish()
+        for parser->run(mut d) != html::Step.Done {}
+        print_children(d, document, 0, mut out)
+    }
+    if out.ends_with("\n") {
+        out->pop()
+    }
+    return out
+}
+
+fn print_children(d: dom::Dom, parent: dom::NodeId, depth: usize, out: mut String) {
+    var node: dom::NodeId = d.node(parent).first_child
+    for node != 0 {
+        print_node(d, node, depth, mut out)
+        node = d.node(node).next
+    }
+}
+
+fn print_node(d: dom::Dom, node: dom::NodeId, depth: usize, out: mut String) {
+    let it: dom::Node = d.node(node)
+    out->append("| ${"  ".repeat(depth)}")
+    match it.kind {
+        dom::NodeKind.Text => out->append("\"${it.data}\"\n")
+        dom::NodeKind.Comment => out->append("<!-- ${it.data} -->\n")
+        dom::NodeKind.DocumentType => {
+            let info: ?dom::DoctypeInfo = d.doctypes.get(node)
+            out->append("<!DOCTYPE ${d.name_text(node)}")
+            if info != null && (info.public_id.len() > 0 || info.system_id.len() > 0) {
+                out->append(" \"${info.public_id}\" \"${info.system_id}\"")
+            }
+            out->append(">\n")
+        }
+        dom::NodeKind.Element => {
+            out->append("<")
+            match it.namespace {
+                dom::Namespace.Svg => out->append("svg ")
+                dom::Namespace.MathMl => out->append("math ")
+                _ => {}
+            }
+            out->append("${d.name_text(node)}>\n")
+            var lines = List<String>.new()
+            for a in it.attributes {
+                var name: String = d.atoms.text(a.name).clone()
+                if a.namespace != 0 {
+                    name = name.replace_all(":", " ")
+                }
+                lines->push("${name}=\"${a.value}\"")
+            }
+            lines->sort()
+            for line in lines {
+                out->append("| ${"  ".repeat(depth + 1)}${line}\n")
+            }
+            if it.shadow != 0 {
+                out->append("| ${"  ".repeat(depth + 1)}#shadow-root\n")
+                print_children(d, it.shadow, depth + 2, mut out)
+            }
+            if it.content != 0 {
+                out->append("| ${"  ".repeat(depth + 1)}content\n")
+                print_children(d, it.content, depth + 2, mut out)
+            }
+            print_children(d, node, depth + 1, mut out)
+        }
+        _ => out->append("?\n")
+    }
+}

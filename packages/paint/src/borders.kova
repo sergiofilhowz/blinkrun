@@ -1,0 +1,510 @@
+// Borders and outlines: Blink's `BoxBorderPainter`. Where corners meet, who is painted first and
+// which edges are smooth decide the px of corners, so the steps are Blink's too.
+
+import css
+import gfx
+import gfx::raster
+import layout
+import std
+
+const TOP: usize = 0
+const RIGHT: usize = 1
+const BOTTOM: usize = 2
+const LEFT: usize = 3
+
+struct Edge {
+    width: i32,
+    style: css::BorderStyle,
+    color: gfx::Color,
+    // Whether the box has this side: a part of an inline box may not. The side may still be of no
+    // width.
+    present: bool,
+}
+
+struct BorderJob {
+    edges: [4]Edge,
+    outer: raster::RoundRect,
+    inner: raster::RoundRect,
+    // The border box, for the rounds between outer and inner, and how far outside of it the outer
+    // one is.
+    box: layout::Rect,
+    outside: [2]i32,
+    sides: Sides,
+    rounded: bool,
+    // The clip around the outer edge is there already.
+    clipped: bool,
+    layered: bool,
+}
+
+enum Miter implements std::Equality {
+    None,
+    // Smooth, between different colours
+    Soft,
+    Hard,
+}
+
+fn (e: Edge).used_width() i32 {
+    if e.present {
+        return e.width
+    }
+    return 0
+}
+
+fn (e: Edge).renders() bool {
+    return (
+        e.present
+        && e.width > 0
+        && e.color.a > 0.0
+        && e.style != css::BorderStyle.None
+        && e.style != css::BorderStyle.Hidden
+    )
+}
+
+// The round box that lies `by` in from the outer edge.
+fn (job: BorderJob).stripe_round(t: css::StyleTables, s: css::Style, by: [4]i32) raster::RoundRect {
+    var moved_in: [4]i32 = by
+    for i in 0..<4 {
+        moved_in[i] -= job.outside[i % 2]
+    }
+    return moved_round(t, s, job.box, moved_in, job.sides)
+}
+
+fn border_edge(width: f32, style: css::BorderStyle, color: css::Color, here: bool) Edge {
+    var kind: css::BorderStyle = style
+    if kind == css::BorderStyle.Double && width < 3.0 {
+        kind = css::BorderStyle.Solid
+    }
+    return Edge{ width: i32(width), style: kind, color: color_of(color), present: here }
+}
+
+// A border with a relief that has the colour of the text is light grey in place of that. Outlines
+// and rules aren't.
+fn relief_edge(width: f32, style: css::BorderStyle, color: css::Color, here: bool) Edge {
+    var edge: Edge = border_edge(width, style, color, here)
+    if color.exact == CURRENT_COLOR && is_embossed(style) {
+        let light: f32 = 238.0 / 255.0
+        edge.color = gfx::Color{ r: light, g: light, b: light, a: 1.0 }
+    }
+    return edge
+}
+
+// `css::Color.exact` of `currentcolor`.
+const CURRENT_COLOR: u32 = 1
+
+fn border_edges(s: css::Style, sides: Sides) [4]Edge {
+    return [
+        relief_edge(s.border_top_width, s.border_top_style, s.border_top_color, sides.top),
+        relief_edge(s.border_right_width, s.border_right_style, s.border_right_color, sides.right),
+        relief_edge(
+            s.border_bottom_width,
+            s.border_bottom_style,
+            s.border_bottom_color,
+            sides.bottom,
+        ),
+        relief_edge(s.border_left_width, s.border_left_style, s.border_left_color, sides.left),
+    ]
+}
+
+fn fills_area(style: css::BorderStyle) bool {
+    match style {
+        css::BorderStyle.Dotted, css::BorderStyle.Dashed, css::BorderStyle.Double => return false
+        _ => return true
+    }
+}
+
+fn is_broken(style: css::BorderStyle) bool {
+    return style == css::BorderStyle.Dotted || style == css::BorderStyle.Dashed
+}
+
+fn is_embossed(style: css::BorderStyle) bool {
+    match style {
+        css::BorderStyle.Inset, css::BorderStyle.Outset => return true
+        css::BorderStyle.Groove, css::BorderStyle.Ridge => return true
+        _ => return false
+    }
+}
+
+fn (r: mut Recorder)->border(
+    t: css::StyleTables,
+    s: css::Style,
+    box: layout::Rect,
+    sides: Sides,
+    bleed: Bleed,
+) {
+    let job = BorderJob{
+        edges: border_edges(s, sides),
+        outer: border_round(t, s, box, sides),
+        inner: inner_round(t, s, box, sides),
+        box: box,
+        outside: [0, 0],
+        sides: sides,
+        rounded: false,
+        clipped: bleed == Bleed.ClipLayer,
+        layered: bleed == Bleed.ClipLayer,
+    }
+    r->border_of(t, s, job)
+}
+
+fn (r: mut Recorder)->border_of(t: css::StyleTables, s: css::Style, given: BorderJob) {
+    var job: BorderJob = given
+    job.rounded = !job.outer.is_plain()
+    var visible: u32 = 0
+    var count: u32 = 0
+    var first: usize = 0
+    var same_style: bool = true
+    var same_width: bool = true
+    var same_color: bool = true
+    var see_through: bool = false
+    for i in 0..<4 {
+        let e: Edge = job.edges[i]
+        if !e.renders() {
+            if e.used_width() > 0 {
+                same_width = false
+                same_color = false
+            }
+            continue
+        }
+        count += 1
+        visible |= u32(1) << u32(i)
+        see_through = see_through || e.color.a < 1.0
+        if count == 1 {
+            first = i
+            continue
+        }
+        let f: Edge = job.edges[first]
+        same_style = same_style && e.style == f.style
+        same_width = same_width && e.width == f.width
+        same_color = same_color && e.color == f.color
+    }
+    if count == 0 || job.outer.rect.is_empty() {
+        return
+    }
+    let e: Edge = job.edges[first]
+    let simple: bool = same_color && same_style && is_renderable(job.inner)
+    if simple && visible == 15 && e.style == css::BorderStyle.Solid {
+        if same_width && !job.rounded {
+            r->frame(job.outer.rect, f32(e.width), e.color)
+        } else {
+            r->bleeding_ring(job, job.outer, job.inner, e.color)
+        }
+        return
+    }
+    if simple && visible == 15 && e.style == css::BorderStyle.Double {
+        var outer_third: [4]i32 = [0, 0, 0, 0]
+        var inner_third: [4]i32 = [0, 0, 0, 0]
+        for i in 0..<4 {
+            outer_third[i] = outer_stripe(job.edges[i].used_width()) * 64
+            inner_third[i] = inner_stripe(job.edges[i].used_width()) * 64
+        }
+        let middle: raster::RoundRect = job.stripe_round(t, s, outer_third)
+        let deeper: raster::RoundRect = job.stripe_round(t, s, inner_third)
+        r->bleeding_ring(job, job.outer, middle, e.color)
+        r->ring(deeper, job.inner, e.color)
+        return
+    }
+    if simple && e.style == css::BorderStyle.Solid && !job.rounded && see_through {
+        var path = raster::Path.new()
+        for i in 0..<4 {
+            if job.edges[i].renders() {
+                path->add_rect(job.side_rect(i))
+            }
+        }
+        r->fill_path(own path, false, e.color, true)
+        return
+    }
+    if job.rounded {
+        r->save()
+        if !job.clipped {
+            r->clip_to_round(job.outer)
+        }
+        if is_renderable(job.inner) && !job.inner.rect.is_empty() {
+            r->clip_out(job.inner)
+        }
+    }
+    let order: [4]usize = paint_order(job.edges)
+    let from: usize = 4 - usize(count)
+    r->opacity_group(t, s, job, order, from, 4, 1.0, ~visible)
+    if job.rounded {
+        r->restore()
+    }
+}
+
+// How far the outer stripe of a double border reaches, and where the inner one starts.
+fn outer_stripe(width: i32) i32 {
+    var out: i32 = width / 3
+    if width % 3 == 2 {
+        out += 1
+    }
+    return out
+}
+
+fn inner_stripe(width: i32) i32 {
+    return width - outer_stripe(width)
+}
+
+fn (r: mut Recorder)->bleeding_ring(
+    job: BorderJob,
+    outer: raster::RoundRect,
+    inner: raster::RoundRect,
+    color: gfx::Color,
+) {
+    if job.layered {
+        // The layer is cut to the outer edge: all outside of the inner one is border.
+        var path = raster::Path.new()
+        path->add_rect(outer.rect.outset(4.0, 4.0))
+        path->add_round_rect(inner)
+        r->fill_path(own path, true, color, true)
+        return
+    }
+    r->ring(outer, inner, color)
+}
+
+// A border with sharp corners that is the same on all sides is a stroke, as in Blink's
+// `DrawSolidBorderRect`.
+fn (r: mut Recorder)->frame(box: raster::Rect, width: f32, color: gfx::Color) {
+    if box.right - box.left <= 2.0 * width || box.bottom - box.top <= 2.0 * width {
+        r->fill(box, color)
+        return
+    }
+    if color.a <= 0.0 {
+        return
+    }
+    var m: Mark = MarkKind.Rim.plain_mark()
+    m.rect = box.outset(-width / 2.0, -width / 2.0)
+    m.bounds = box
+    m.amount = width
+    m.color = color
+    r.list.marks->push(m)
+}
+
+fn (job: BorderJob).side_rect(side: usize) raster::Rect {
+    var out: raster::Rect = job.outer.rect
+    let width: f32 = f32(job.edges[side].used_width())
+    match side {
+        TOP => out.bottom = out.top + width
+        RIGHT => out.left = out.right - width
+        BOTTOM => out.top = out.bottom - width
+        _ => out.right = out.left + width
+    }
+    return out
+}
+
+fn style_rank(style: css::BorderStyle) u32 {
+    match style {
+        css::BorderStyle.None, css::BorderStyle.Hidden => return 0
+        css::BorderStyle.Dotted, css::BorderStyle.Dashed, css::BorderStyle.Double => return 1
+        css::BorderStyle.Solid => return 3
+        _ => return 2
+    }
+}
+
+const SIDE_RANK: [4]u32 = [0, 2, 1, 3]
+
+// The sides in the order they are painted: by alpha, then style, then such that neighbours don't
+// follow each other. Those that show nothing come first.
+fn paint_order(edges: [4]Edge) [4]usize {
+    var order: [4]usize = [0, 1, 2, 3]
+    order->sort_by(fn(a: usize, b: usize) bool {
+        let x: Edge = edges[a]
+        let y: Edge = edges[b]
+        if x.renders() != y.renders() {
+            return !x.renders()
+        }
+        if x.color.a != y.color.a {
+            return x.color.a < y.color.a
+        }
+        if style_rank(x.style) != style_rank(y.style) {
+            return style_rank(x.style) < style_rank(y.style)
+        }
+        return SIDE_RANK[a] < SIDE_RANK[b]
+    })
+    return order
+}
+
+fn has_neighbours(sides: u32) bool {
+    return (sides & 5) != 0 && (sides & 10) != 0
+}
+
+// Paints `order[from ..< end]`, sides of like alpha together, the most transparent first and inside
+// the layers of the others, so that corners aren't painted twice. Returns the sides that are done.
+fn (r: mut Recorder)->opacity_group(
+    t: css::StyleTables,
+    s: css::Style,
+    job: BorderJob,
+    order: [4]usize,
+    from: usize,
+    end: usize,
+    around: f32,
+    missing: u32,
+) u32 {
+    if from >= end {
+        return missing
+    }
+    let alpha: f32 = job.edges[order[end - 1]].color.a
+    var first: usize = end
+    var flags: u32 = 0
+    for first > from && job.edges[order[first - 1]].color.a == alpha {
+        first -= 1
+        flags |= u32(1) << u32(order[first])
+    }
+    let layered: bool = alpha != 1.0 && (has_neighbours(flags) || first > from)
+    let paint_alpha: f32
+    let inside: f32
+    if layered {
+        r->begin_layer(alpha / around, gfx::Blend.SourceOver)
+        inside = alpha
+        paint_alpha = 1.0
+    } else {
+        paint_alpha = alpha / around
+        inside = around
+    }
+    var done: u32 = r->opacity_group(t, s, job, order, from, first, inside, missing)
+    for i in first..<end {
+        r->border_side(t, s, job, order[i], paint_alpha, done)
+        done |= u32(1) << u32(order[i])
+    }
+    if layered {
+        r->restore()
+    }
+    return done
+}
+
+fn (r: mut Recorder)->border_side(
+    t: css::StyleTables,
+    s: css::Style,
+    job: BorderJob,
+    side: usize,
+    alpha: f32,
+    done: u32,
+) {
+    let e: Edge = job.edges[side]
+    var color: gfx::Color = e.color
+    color.a = alpha
+    let before: usize
+    let after: usize
+    // The corners of the inner edge at both ends of the side.
+    let corner_a: usize
+    let corner_b: usize
+    match side {
+        TOP => {
+            before = LEFT
+            after = RIGHT
+            corner_a = 0
+            corner_b = 1
+        }
+        BOTTOM => {
+            before = LEFT
+            after = RIGHT
+            corner_a = 3
+            corner_b = 2
+        }
+        LEFT => {
+            before = TOP
+            after = BOTTOM
+            corner_a = 0
+            corner_b = 3
+        }
+        _ => {
+            before = TOP
+            after = BOTTOM
+            corner_a = 1
+            corner_b = 2
+        }
+    }
+    let detailed: bool = (
+        e.style == css::BorderStyle.Double
+        || e.style == css::BorderStyle.Groove
+        || e.style == css::BorderStyle.Ridge
+    )
+    let bends: bool = job.inner.x[corner_a] > 0.0 || job.inner.x[corner_b] > 0.0
+    if job.rounded && (detailed || bends) {
+        r->save()
+        let first: Miter = seam(job.colors_match(side, before))
+        let second: Miter = seam(job.colors_match(side, after))
+        r->clip_to_side(job, side, first, second)
+        r->curved_side(t, s, job, side, color)
+        r->restore()
+        return
+    }
+    let first: Miter = job.miter_of(side, before, done)
+    let second: Miter = job.miter_of(side, after, done)
+    let any: bool = first != Miter.None || second != Miter.None
+    let clips: bool = first == Miter.Hard || second == Miter.Hard || (any && is_broken(e.style))
+    var first_width: i32 = 0
+    var second_width: i32 = 0
+    if clips {
+        r->save()
+        r->clip_to_side(job, side, first, second)
+    } else {
+        if first != Miter.None {
+            first_width = job.edges[before].used_width()
+        }
+        if second != Miter.None {
+            second_width = job.edges[after].used_width()
+        }
+    }
+    let rect: raster::Rect = job.side_rect(side)
+    r->side_line(
+        Strip{ x1: i32(rect.left), y1: i32(rect.top), x2: i32(rect.right), y2: i32(rect.bottom) },
+        side,
+        color,
+        e.style,
+        first_width,
+        second_width,
+    )
+    if clips {
+        r->restore()
+    }
+}
+
+fn seam(matches: bool) Miter {
+    if matches {
+        return Miter.Hard
+    }
+    return Miter.Soft
+}
+
+fn unmatched_corner(style: css::BorderStyle, side: usize, other: usize) bool {
+    if !is_embossed(style) {
+        return false
+    }
+    let flags: u32 = (u32(1) << u32(side)) | (u32(1) << u32(other))
+    // Top and right, bottom and left
+    return flags == 3 || flags == 12
+}
+
+fn (job: BorderJob).colors_match(side: usize, other: usize) bool {
+    let a: Edge = job.edges[side]
+    let b: Edge = job.edges[other]
+    if !b.renders() || a.color != b.color {
+        return false
+    }
+    return !unmatched_corner(a.style, side, other)
+}
+
+fn (job: BorderJob).miter_of(side: usize, other: usize, done: u32) Miter {
+    let a: Edge = job.edges[side]
+    let b: Edge = job.edges[other]
+    if b.used_width() == 0 {
+        return Miter.None
+    }
+    let later: bool = (done & (u32(1) << u32(other))) == 0
+    if later && fills_area(b.style) {
+        return Miter.None
+    }
+    if !job.colors_match(side, other) {
+        return Miter.Soft
+    }
+    let detailed: bool = is_detailed(a.style) || is_detailed(b.style)
+    if detailed || a.style != b.style || unmatched_corner(a.style, side, other) {
+        return Miter.Hard
+    }
+    return Miter.None
+}
+
+fn is_detailed(style: css::BorderStyle) bool {
+    match style {
+        css::BorderStyle.Double, css::BorderStyle.Groove, css::BorderStyle.Ridge => return true
+        _ => return false
+    }
+}

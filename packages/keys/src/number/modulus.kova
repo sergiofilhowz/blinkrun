@@ -1,0 +1,173 @@
+// Arithmetic modulo an odd number in Montgomery's form: a residue is the list of its limbs, times
+// 2^(32 * size).
+pub struct Modulus {
+    pub n: Number,
+    size: usize,
+    // -1/n modulo 2^32.
+    factor: u32,
+    // 2^(64 * size) modulo n, which brings numbers into the form.
+    square: List<u32>,
+}
+
+pub type Residue = List<u32>
+
+pub fn Modulus.new(n: Number) Modulus {
+    let size: usize = n.limbs.len()
+    // Newton's iteration doubles the right bits: 3, 6, 12, 24, 48.
+    var inverse: u32 = n.limbs[0]
+    for _ in 0..<4 {
+        inverse *%= u32(2) -% n.limbs[0] *% inverse
+    }
+    var wide: List<u32> = List<u32>.filled(size * 2, 0)
+    wide->push(1)
+    var square: List<u32> = Number{ limbs: wide }.modulo(n).limbs.clone()
+    fill_up(mut square, size)
+    return Modulus{ n: n.clone(), size: size, factor: u32(0) -% inverse, square: own square }
+}
+
+fn fill_up(xs: mut List<u32>, size: usize) {
+    for xs.len() < size {
+        xs->push(0)
+    }
+}
+
+pub fn (m: Modulus).enter(n: Number) Residue {
+    var limbs: List<u32> = n.modulo(m.n).limbs.clone()
+    fill_up(mut limbs, m.size)
+    return m.times(limbs, m.square)
+}
+
+pub fn (m: Modulus).leave(a: Residue) Number {
+    var one: List<u32> = List<u32>.filled(m.size, 0)
+    one[0] = 1
+    return trimmed(m.times(a, one))
+}
+
+pub fn (m: Modulus).zero() Residue {
+    return List<u32>.filled(m.size, 0)
+}
+
+pub fn (m: Modulus).one() Residue {
+    return m.enter(Number.of(1))
+}
+
+pub fn (m: Modulus).times(a: Residue, b: Residue) Residue {
+    let size: usize = m.size
+    var t: List<u32> = List<u32>.filled(size + 2, 0)
+    let n: []u32 = m.n.limbs
+    for i in 0..<size {
+        let y = u64(b[i])
+        var carry: u64 = 0
+        for j in 0..<size {
+            let sum: u64 = u64(a[j]) * y + u64(t[j]) + carry
+            t[j] = u32.wrap(sum)
+            carry = sum >> 32
+        }
+        let above: u64 = u64(t[size]) + carry
+        t[size] = u32.wrap(above)
+        t[size + 1] = u32(above >> 32)
+        let k = u64(t[0] *% m.factor)
+        carry = (k * u64(n[0]) + u64(t[0])) >> 32
+        for j in 1..<size {
+            let sum: u64 = k * u64(n[j]) + u64(t[j]) + carry
+            t[j - 1] = u32.wrap(sum)
+            carry = sum >> 32
+        }
+        let last: u64 = u64(t[size]) + carry
+        t[size - 1] = u32.wrap(last)
+        t[size] = t[size + 1] + u32(last >> 32)
+    }
+    m.settle(mut t)
+    return t
+}
+
+// Takes `n` off once if the number is not below it, and cuts it to size.
+fn (m: Modulus).settle(t: mut List<u32>) {
+    if t[m.size] != 0 || !is_below(t[..<m.size], m.n.limbs) {
+        subtract(mut t, m.n.limbs)
+    }
+    t->keep_first(m.size)
+}
+
+fn is_below(a: []u32, b: []u32) bool {
+    for i in (0..<a.len()).reversed() {
+        if a[i] != b[i] {
+            return a[i] < b[i]
+        }
+    }
+    return false
+}
+
+pub fn (m: Modulus).plus(a: Residue, b: Residue) Residue {
+    var out: List<u32> = List<u32>.filled(m.size + 1, 0)
+    var carry: u64 = 0
+    for i in 0..<m.size {
+        let sum: u64 = u64(a[i]) + u64(b[i]) + carry
+        out[i] = u32.wrap(sum)
+        carry = sum >> 32
+    }
+    out[m.size] = u32(carry)
+    m.settle(mut out)
+    return out
+}
+
+pub fn (m: Modulus).minus(a: Residue, b: Residue) Residue {
+    if !is_below(a, b) {
+        var out: List<u32> = a.clone()
+        subtract(mut out, b)
+        return out
+    }
+    var out: List<u32> = m.n.limbs.clone()
+    subtract(mut out, b)
+    return m.plus(out, a)
+}
+
+pub fn (m: Modulus).negated(a: Residue) Residue {
+    return m.minus(m.zero(), a)
+}
+
+pub fn (_: Modulus).is_zero(a: Residue) bool {
+    for limb_ in a {
+        if limb_ != 0 {
+            return false
+        }
+    }
+    return true
+}
+
+// `a` to the power `e`, four bits at a time.
+pub fn (m: Modulus).power(a: Residue, e: Number) Residue {
+    var table = List<Residue>.new()
+    table->push(m.one())
+    for i in 1..<16 {
+        table->push(m.times(table[i - 1], a))
+    }
+    var out: Residue = m.one()
+    let digits: usize = (e.bit_length() + 3) / 4
+    for i in (0..<digits).reversed() {
+        if i + 1 < digits {
+            for _ in 0..<4 {
+                out = m.times(out, out)
+            }
+        }
+        var digit: usize = 0
+        for b in 0..<4 {
+            digit |= usize(u32(e.bit(i * 4 + b))) << b
+        }
+        if digit != 0 {
+            out = m.times(out, table[digit])
+        }
+    }
+    return out
+}
+
+// The inverse modulo a prime, by Fermat.
+pub fn (m: Modulus).inverse(a: Residue) Residue {
+    return m.power(a, m.n.minus(Number.of(2)))
+}
+
+// `base` to the power `e` modulo `n`, which is odd.
+pub fn (base: Number).power(e: Number, n: Number) Number {
+    let m: Modulus = Modulus.new(n)
+    return m.leave(m.power(m.enter(base), e))
+}

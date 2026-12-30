@@ -1,0 +1,419 @@
+import std::math
+import text::date
+
+// Dates and times as date fields write them.
+
+const FIRST_YEAR: i64 = 1
+
+const LAST_YEAR: i64 = 275760
+
+// The parts that the kind of the field has; the others are 0. Months count from 0.
+pub struct FieldDate {
+    pub kind: InputKind,
+    pub year: i64 = 0,
+    pub month: i64 = 0,
+    pub day: i64 = 1,
+    pub week: i64 = 0,
+    pub hour: i64 = 0,
+    pub minute: i64 = 0,
+    pub second: i64 = 0,
+    pub ms: i64 = 0,
+}
+
+// Reads digits and signs from the start of a text on.
+struct DateReader {
+    text: String,
+    at: usize,
+    failed: bool,
+}
+
+fn (r: mut DateReader)->digits(least: usize, most: usize) i64 {
+    var n: i64 = 0
+    var count: usize = 0
+    for count < most && r.at < r.text.len() && r.text[r.at] >= '0' && r.text[r.at] <= '9' {
+        if n < 1_000_000_000_000 {
+            n = n * 10 + i64(r.text[r.at] - '0')
+        }
+        r.at += 1
+        count += 1
+    }
+    if count < least {
+        r.failed = true
+    }
+    return n
+}
+
+fn (r: mut DateReader)->sign(b: u8) {
+    if r.at < r.text.len() && r.text[r.at] == b {
+        r.at += 1
+    } else {
+        r.failed = true
+    }
+}
+
+fn (r: mut DateReader)->year() i64 {
+    let n: i64 = r->digits(4, 64)
+    if n < FIRST_YEAR || n > LAST_YEAR {
+        r.failed = true
+    }
+    return n
+}
+
+fn (r: mut DateReader)->within(n: i64, low: i64, high: i64) {
+    if n < low || n > high {
+        r.failed = true
+    }
+}
+
+fn (r: mut DateReader)->month(out: mut FieldDate) {
+    out.year = r->year()
+    r->sign('-')
+    let n: i64 = r->digits(2, 2)
+    r->within(n, 1, 12)
+    out.month = n - 1
+    if out.year == LAST_YEAR && out.month > 8 {
+        r.failed = true
+    }
+}
+
+fn (r: mut DateReader)->day(out: mut FieldDate) {
+    r->month(mut out)
+    r->sign('-')
+    out.day = r->digits(2, 2)
+    if r.failed {
+        return
+    }
+    r->within(out.day, 1, days_of_month(out.year, out.month))
+    if out.year == LAST_YEAR && out.month == 8 && out.day > 13 {
+        r.failed = true
+    }
+}
+
+fn (r: mut DateReader)->week(out: mut FieldDate) {
+    out.year = r->year()
+    r->sign('-')
+    r->sign('W')
+    out.week = r->digits(2, 2)
+    if r.failed {
+        return
+    }
+    r->within(out.week, 1, weeks_of_year(out.year))
+    if out.year == LAST_YEAR && out.week > 37 {
+        r.failed = true
+    }
+}
+
+fn (r: mut DateReader)->clock(out: mut FieldDate) {
+    out.hour = r->digits(2, 2)
+    r->within(out.hour, 0, 23)
+    r->sign(':')
+    out.minute = r->digits(2, 2)
+    r->within(out.minute, 0, 59)
+    if r.at >= r.text.len() {
+        return
+    }
+    r->sign(':')
+    out.second = r->digits(2, 2)
+    r->within(out.second, 0, 59)
+    if r.at >= r.text.len() {
+        return
+    }
+    r->sign('.')
+    let begin: usize = r.at
+    var n: i64 = r->digits(1, 3)
+    for _ in (r.at - begin)..<3 {
+        n *= 10
+    }
+    out.ms = n
+}
+
+// Null for a text that isn't a valid one for the kind.
+pub fn FieldDate.parse(kind: InputKind, text: String) ?FieldDate {
+    var r = DateReader{ text: text.clone(), at: 0, failed: text.len() == 0 }
+    var out = FieldDate{ kind: kind, .. }
+    match kind {
+        InputKind.Date => r->day(mut out)
+        InputKind.Month => r->month(mut out)
+        InputKind.Week => r->week(mut out)
+        InputKind.Time => r->clock(mut out)
+        InputKind.DateTimeLocal => {
+            r->day(mut out)
+            if r.at < r.text.len() && r.text[r.at] == ' ' {
+                r.at += 1
+            } else {
+                r->sign('T')
+            }
+            r->clock(mut out)
+            let past: bool = out.hour != 0 || out.minute != 0 || out.second != 0 || out.ms != 0
+            if out.year == LAST_YEAR && out.month == 8 && out.day == 13 && past {
+                r.failed = true
+            }
+        }
+        _ => return null
+    }
+    if r.failed || r.at != r.text.len() {
+        return null
+    }
+    return out
+}
+
+fn is_leap(year: i64) bool {
+    return year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+}
+
+fn days_of_month(year: i64, month: i64) i64 {
+    match month {
+        1 => {
+            if is_leap(year) {
+                return 29
+            }
+            return 28
+        }
+        3, 5, 8, 10 => return 30
+        _ => return 31
+    }
+}
+
+fn weeks_of_year(year: i64) i64 {
+    let first: u32 = date::weekday_of(date::days_from(year, 0, 1))
+    if first == 4 || (first == 3 && is_leap(year)) {
+        return 53
+    }
+    return 52
+}
+
+// From January 1st to the Monday of the first week.
+fn first_week_offset(year: i64) i64 {
+    let offset: i64 = 1 - i64(date::weekday_of(date::days_from(year, 0, 1)))
+    if offset <= -4 {
+        return offset + 7
+    }
+    return offset
+}
+
+fn (d: FieldDate).clock_ms() i64 {
+    return ((d.hour * 60 + d.minute) * 60 + d.second) * 1000 + d.ms
+}
+
+// Milliseconds since 1970 of its beginning, for a time those since midnight.
+pub fn (d: FieldDate).to_ms() f64 {
+    let days: i64
+    match d.kind {
+        InputKind.Month => days = date::days_from(d.year, d.month, 1)
+        InputKind.Week => {
+            days = date::days_from(d.year, 0, 1) + first_week_offset(d.year) + (d.week - 1) * 7
+        }
+        InputKind.Time => days = 0
+        _ => days = date::days_from(d.year, d.month, d.day)
+    }
+    return f64(days) * date::DAY_MS + f64(d.clock_ms())
+}
+
+// What the field counts with: months since 1970 in a month, else milliseconds.
+pub fn (d: FieldDate).to_number() f64 {
+    if d.kind == InputKind.Month {
+        return f64((d.year - 1970) * 12 + d.month)
+    }
+    return d.to_ms()
+}
+
+pub fn FieldDate.from_ms(kind: InputKind, number: f64) ?FieldDate {
+    var value: f64 = number
+    if kind == InputKind.Time && math::is_finite(value) {
+        // Only the time of the day counts, however far the day.
+        value = math::floor(value + 0.5) % 86_400_000.0
+        if value < 0.0 {
+            value += 86_400_000.0
+        }
+    }
+    if !math::is_finite(value) || value > 1.0e16 || value < -1.0e16 {
+        return null
+    }
+    let whole = i64(math::floor(value + 0.5))
+    let days: i64 = date::floor_div(whole, 86_400_000)
+    let rest: i64 = whole - days * 86_400_000
+    let day: date::Day = date::day_of(days)
+    var out = FieldDate{
+        kind: kind,
+        year: i64(day.year),
+        month: i64(day.month),
+        day: i64(day.day),
+        ..
+    }
+    if kind == InputKind.Time || kind == InputKind.DateTimeLocal {
+        out.ms = rest % 1000
+        out.second = rest / 1000 % 60
+        out.minute = rest / 60_000 % 60
+        out.hour = rest / 3_600_000
+    }
+    if kind == InputKind.Time {
+        return FieldDate{
+            kind: kind,
+            hour: out.hour,
+            minute: out.minute,
+            second: out.second,
+            ms: out.ms,
+            ..
+        }
+    }
+    if kind == InputKind.Week {
+        out->find_week(days)
+    }
+    // What the texts can't hold is no date.
+    return FieldDate.parse(kind, out.to_text(SecondsShown.All))
+}
+
+fn (d: mut FieldDate)->find_week(days: i64) {
+    let year_day: i64 = days - date::days_from(d.year, 0, 1)
+    let offset: i64 = first_week_offset(d.year)
+    if year_day < offset {
+        d.year -= 1
+        d.week = weeks_of_year(d.year)
+        return
+    }
+    d.week = (year_day - offset) / 7 + 1
+    if d.week > weeks_of_year(d.year) {
+        d.year += 1
+        d.week = 1
+    }
+}
+
+pub fn FieldDate.from_number(kind: InputKind, value: f64) ?FieldDate {
+    if kind != InputKind.Month {
+        return FieldDate.from_ms(kind, value)
+    }
+    if !math::is_finite(value) || value > 1.0e9 || value < -1.0e9 {
+        return null
+    }
+    let months = i64(math::floor(value + 0.5))
+    let year: i64 = date::floor_div(months, 12)
+    let out = FieldDate{ kind: kind, year: year + 1970, month: months - year * 12, .. }
+    return FieldDate.parse(kind, out.to_text(SecondsShown.None))
+}
+
+// How much of a time a text shows at least.
+pub enum SecondsShown {
+    None,
+    Seconds,
+    All,
+}
+
+fn (d: FieldDate).clock_text(least: SecondsShown) String {
+    var out: String = "${d.hour:02}:${d.minute:02}"
+    let whole: bool
+    match least {
+        SecondsShown.None => whole = d.second != 0
+        _ => whole = true
+    }
+    let parts: bool
+    match least {
+        SecondsShown.All => parts = true
+        _ => parts = d.ms != 0
+    }
+    if whole || parts {
+        out->append(":${d.second:02}")
+    }
+    if parts {
+        out->append(".${d.ms:03}")
+    }
+    return out
+}
+
+// The text of the field's value.
+pub fn (d: FieldDate).to_text(least: SecondsShown) String {
+    match d.kind {
+        InputKind.Month => return "${d.year:04}-${d.month + 1:02}"
+        InputKind.Week => return "${d.year:04}-W${d.week:02}"
+        InputKind.Time => return d.clock_text(least)
+        InputKind.DateTimeLocal => {
+            return "${d.year:04}-${d.month + 1:02}-${d.day:02}T${d.clock_text(least)}"
+        }
+        _ => return "${d.year:04}-${d.month + 1:02}-${d.day:02}"
+    }
+}
+
+// The normal text of a local date and time: no part that is zero is written.
+pub fn (d: FieldDate).short_text() String {
+    var out: String = d.to_text(SecondsShown.None)
+    if d.ms != 0 {
+        for out.ends_with("0") {
+            out->pop()
+        }
+    }
+    return out
+}
+
+const MONTHS_EN: [12]String = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+]
+
+const MONTHS_PT: [12]String = [
+    "janeiro",
+    "fevereiro",
+    "março",
+    "abril",
+    "maio",
+    "junho",
+    "julho",
+    "agosto",
+    "setembro",
+    "outubro",
+    "novembro",
+    "dezembro",
+]
+
+// As the field shows it, in the browser's language.
+pub fn (d: FieldDate).shown(portuguese: bool, seconds: bool) String {
+    let day: String
+    let clock: String
+    if portuguese {
+        day = "${d.day:02}/${d.month + 1:02}/${d.year:04}"
+        if seconds {
+            clock = "${d.hour:02}:${d.minute:02}:${d.second:02}"
+        } else {
+            clock = "${d.hour:02}:${d.minute:02}"
+        }
+    } else {
+        day = "${d.month + 1:02}/${d.day:02}/${d.year:04}"
+        let half: String
+        if d.hour < 12 {
+            half = "AM"
+        } else {
+            half = "PM"
+        }
+        let hour: i64 = (d.hour + 11) % 12 + 1
+        if seconds {
+            clock = "${hour}:${d.minute:02}:${d.second:02} ${half}"
+        } else {
+            clock = "${hour}:${d.minute:02} ${half}"
+        }
+    }
+    match d.kind {
+        InputKind.Month => {
+            if portuguese {
+                return "${MONTHS_PT[usize(d.month)]} de ${d.year:04}"
+            }
+            return "${MONTHS_EN[usize(d.month)]} ${d.year:04}"
+        }
+        InputKind.Week => {
+            if portuguese {
+                return "Semana ${d.week:02}, ${d.year:04}"
+            }
+            return "Week ${d.week:02}, ${d.year:04}"
+        }
+        InputKind.Time => return clock
+        InputKind.DateTimeLocal => return "${day}, ${clock}"
+        _ => return day
+    }
+}

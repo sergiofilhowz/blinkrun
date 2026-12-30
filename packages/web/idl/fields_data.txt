@@ -1,0 +1,211 @@
+# Members of the "data" part that are only fields of a state.
+
+IDBVersionChangeEvent.oldVersion: f64 = p.dom_events.at(this).number
+IDBVersionChangeEvent.dataLoss: String = "none"
+IDBVersionChangeEvent.dataLossMessage: String = ""
+IDBVersionChangeEvent.newVersion: ?f64 = p.dom_events.at(this).version_after()
+File.webkitRelativePath: String = ""
+
+IDBDatabase.name: String = p.data.idb.bases.at(this).name
+IDBDatabase.version: f64 = f64(p.data.idb.bases.at(this).version)
+IDBRequest.transaction: u32 = p.data.idb.requests.at(this).transaction
+IDBTransaction.durability: String = p.data.idb.transactions.at(this).durability
+IDBTransaction.db: u32 = p.data.idb.transactions.at(this).base
+IDBTransaction.error: jsvm::Value = p.data.idb.transactions.at(this).fault
+IDBObjectStore.name: String = p.data.idb.stores.at(this).name
+IDBObjectStore.transaction: u32 = p.data.idb.stores.at(this).transaction
+IDBObjectStore.autoIncrement: bool = p.data.idb.stores.at(this).makes_keys
+IDBIndex.name: String = p.data.idb.indexes.at(this).name
+IDBIndex.objectStore: u32 = p.data.idb.indexes.at(this).owner
+IDBIndex.multiEntry: bool = p.data.idb.indexes.at(this).multiple
+IDBIndex.unique: bool = p.data.idb.indexes.at(this).unique
+IDBKeyRange.lowerOpen: bool = p.data.idb.ranges.at(this).lower_open
+IDBKeyRange.upperOpen: bool = p.data.idb.ranges.at(this).upper_open
+IDBRecord.key: jsvm::Value = p.data.idb.found.at(this).key
+IDBRecord.primaryKey: jsvm::Value = p.data.idb.found.at(this).primary
+IDBRecord.value: jsvm::Value = p.data.idb.found.at(this).value
+IDBCursor.request: u32 = p.data.idb.cursors.at(this).request
+IDBCursorWithValue.value: jsvm::Value = p.data.idb.cursors.at(this).value
+
+URL.href: String = p.data.urls.at(this).url.href()
+URL.origin: String = p.data.urls.at(this).url.origin().serialize()
+URL.protocol: String = p.data.urls.at(this).url.protocol()
+URL.protocol: String <- p.data.urls->at(this).url->set_protocol(value)
+URL.username: String = p.data.urls.at(this).url.username()
+URL.username: String <- p.data.urls->at(this).url->set_username(value)
+URL.password: String = p.data.urls.at(this).url.password()
+URL.password: String <- p.data.urls->at(this).url->set_password(value)
+URL.host: String = p.data.urls.at(this).url.host()
+URL.host: String <- p.data.urls->at(this).url->set_host(value)
+URL.hostname: String = p.data.urls.at(this).url.hostname()
+URL.hostname: String <- p.data.urls->at(this).url->set_hostname(value)
+URL.pathname: String = p.data.urls.at(this).url.pathname()
+URL.pathname: String <- p.data.urls->at(this).url->set_pathname(value)
+URL.search: String = p.data.urls.at(this).url.search()
+URL.hash: String = p.data.urls.at(this).url.hash_text()
+URL.hash: String <- p.data.urls->at(this).url->set_hash(value)
+URL.port: String = p.data.urls.at(this).url.port_text()
+URL.port: String <- p.data.urls->at(this).url->set_port(value)
+
+TextEncoder.encoding: String = "utf-8"
+TextEncoderStream.encoding: String = "utf-8"
+TextDecoder.fatal: bool = p.data.decoders.at(this).fatal
+TextDecoder.ignoreBOM: bool = p.data.decoders.at(this).ignore_bom
+
+FileReader.readyState: u32 = p.data.readers.at(this).state
+FileReader.result: jsvm::Value = p.data.readers.at(this).result
+FileReader.error: jsvm::Value = p.data.readers.at(this).failure
+
+Response.type: String = p.data.responses.at(this).kind
+Response.url: String = p.data.responses.at(this).url
+Response.redirected: bool = p.data.responses.at(this).redirected
+Response.status: u32 = u32(p.data.responses.at(this).status)
+Response.statusText: String = p.data.responses.at(this).reason
+Response.headers: u32 = p.data.responses.at(this).headers
+
+Request.method: String = p.data.requests.at(this).method
+Request.url: String = p.data.requests.at(this).url.href()
+Request.headers: u32 = p.data.requests.at(this).headers
+Request.destination: String = p.data.requests.at(this).destination
+Request.referrer: String = p.data.requests.at(this).referrer
+Request.referrerPolicy: String = p.data.requests.at(this).policy
+Request.mode: String = p.data.requests.at(this).mode
+Request.credentials: String = p.data.requests.at(this).credentials
+Request.cache: String = p.data.requests.at(this).cache
+Request.redirect: String = p.data.requests.at(this).redirect
+Request.integrity: String = p.data.requests.at(this).integrity
+Request.keepalive: bool = p.data.requests.at(this).keepalive
+Request.isHistoryNavigation: bool = p.data.requests.at(this).by_history
+Request.duplex: String = "half"
+
+XMLHttpRequest.readyState: u32 = p.data.xhrs.at(this).state
+XMLHttpRequest.timeout: u32 = p.data.xhrs.at(this).timeout
+XMLHttpRequest.withCredentials: bool = p.data.xhrs.at(this).credentials
+XMLHttpRequest.responseType: String = p.data.xhrs.at(this).kind
+
+WebSocket.url: String = p.data.sockets.at(this).address.href()
+WebSocket.readyState: u32 = p.data.sockets.at(this).state
+WebSocket.extensions: String = ""
+WebSocket.protocol: String = p.data.sockets.at(this).protocol
+
+EventSource.url: String = p.data.sources.at(this).address.href()
+EventSource.withCredentials: bool = p.data.sources.at(this).credentials
+EventSource.readyState: u32 = p.data.sources.at(this).state
+
+Performance.timeOrigin: f64 = p.clock.origin
+Performance.now: f64 = p.performance_now()
+Performance.interactionCount: f64 = 0.0
+MemoryInfo.jsHeapSizeLimit: f64 = 4294967296.0
+PerformanceNavigation.type: u32 = p.data.timeline.way.kind
+PerformanceNavigation.redirectCount: u32 = p.data.timeline.way.hops
+Performance.eventCounts: jsvm::Value = p->single(mut vm, CLASS_EVENT_COUNTS)
+PerformanceServerTiming.name: String = p.data.timeline.entries.at(this).name
+PerformanceServerTiming.duration: f64 = p.data.timeline.entries.at(this).duration
+PerformanceServerTiming.description: jsvm::Value = p.data.timeline.entries.at(this).detail
+PerformanceEntry.name: String = p.data.timeline.entries.at(this).name
+PerformanceEntry.startTime: f64 = p.data.timeline.entries.at(this).start
+PerformanceMark.detail: jsvm::Value = p.data.timeline.entries.at(this).detail
+PerformanceMeasure.detail: jsvm::Value = p.data.timeline.entries.at(this).detail
+PerformancePaintTiming.paintTime: f64 = p.data.timeline.entries.at(this).start
+PerformancePaintTiming.presentationTime: f64 = p.data.timeline.entries.at(this).start
+PerformanceTiming.navigationStart: f64 = p.load_time("navigationStart")
+PerformanceTiming.unloadEventStart: f64 = p.load_time("unloadEventStart")
+PerformanceTiming.unloadEventEnd: f64 = p.load_time("unloadEventEnd")
+PerformanceTiming.redirectStart: f64 = p.load_time("redirectStart")
+PerformanceTiming.redirectEnd: f64 = p.load_time("redirectEnd")
+PerformanceTiming.fetchStart: f64 = p.load_time("fetchStart")
+PerformanceTiming.domainLookupStart: f64 = p.load_time("domainLookupStart")
+PerformanceTiming.domainLookupEnd: f64 = p.load_time("domainLookupEnd")
+PerformanceTiming.connectStart: f64 = p.load_time("connectStart")
+PerformanceTiming.connectEnd: f64 = p.load_time("connectEnd")
+PerformanceTiming.secureConnectionStart: f64 = p.load_time("secureConnectionStart")
+PerformanceTiming.requestStart: f64 = p.load_time("requestStart")
+PerformanceTiming.responseStart: f64 = p.load_time("responseStart")
+PerformanceTiming.responseEnd: f64 = p.load_time("responseEnd")
+PerformanceTiming.domLoading: f64 = p.load_time("domLoading")
+PerformanceTiming.domInteractive: f64 = p.load_time("domInteractive")
+PerformanceTiming.domContentLoadedEventStart: f64 = p.load_time("domContentLoadedEventStart")
+PerformanceTiming.domContentLoadedEventEnd: f64 = p.load_time("domContentLoadedEventEnd")
+PerformanceTiming.domComplete: f64 = p.load_time("domComplete")
+PerformanceTiming.loadEventStart: f64 = p.load_time("loadEventStart")
+PerformanceTiming.loadEventEnd: f64 = p.load_time("loadEventEnd")
+PerformanceNavigationTiming.unloadEventStart: f64 = p.load_since("unloadEventStart")
+PerformanceNavigationTiming.unloadEventEnd: f64 = p.load_since("unloadEventEnd")
+PerformanceNavigationTiming.domInteractive: f64 = p.load_since("domInteractive")
+PerformanceNavigationTiming.domContentLoadedEventStart: f64 = p.load_since("domContentLoadedEventStart")
+PerformanceNavigationTiming.domContentLoadedEventEnd: f64 = p.load_since("domContentLoadedEventEnd")
+PerformanceNavigationTiming.domComplete: f64 = p.load_since("domComplete")
+PerformanceNavigationTiming.loadEventStart: f64 = p.load_since("loadEventStart")
+PerformanceNavigationTiming.loadEventEnd: f64 = p.load_since("loadEventEnd")
+PerformanceNavigationTiming.type: String = p.data.timeline.way.kind_name()
+PerformanceNavigationTiming.redirectCount: u32 = p.data.timeline.way.hops
+PerformanceNavigationTiming.criticalCHRestart: f64 = 0.0
+PerformanceNavigationTiming.activationStart: f64 = 0.0
+PerformanceNavigationTiming.notRestoredReasons: jsvm::Value = jsvm::NULL
+PerformanceNavigationTiming.confidence: jsvm::Value = jsvm::NULL
+PerformanceResourceTiming.initiatorType: String = p.resource(this).initiator
+PerformanceResourceTiming.deliveryType: String = p.resource(this).delivery
+PerformanceResourceTiming.nextHopProtocol: String = p.resource(this).protocol
+PerformanceResourceTiming.contentEncoding: String = p.resource(this).encoding
+PerformanceResourceTiming.renderBlockingStatus: String = p.blocking_status(this)
+PerformanceResourceTiming.workerStart: f64 = p.resource(this).worker
+PerformanceResourceTiming.redirectStart: f64 = p.redirect_started(this)
+PerformanceResourceTiming.redirectEnd: f64 = p.resource(this).turned
+PerformanceResourceTiming.secureConnectionStart: f64 = p.resource(this).steps.secure
+PerformanceResourceTiming.workerRouterEvaluationStart: f64 = 0.0
+PerformanceResourceTiming.workerCacheLookupStart: f64 = 0.0
+PerformanceResourceTiming.workerMatchedSourceType: String = ""
+PerformanceResourceTiming.workerFinalSourceType: String = ""
+PerformanceResourceTiming.fetchStart: f64 = p.fetch_started(this)
+PerformanceResourceTiming.domainLookupStart: f64 = p.looked_up(this)
+PerformanceResourceTiming.domainLookupEnd: f64 = p.resource(this).steps.connect
+PerformanceResourceTiming.connectStart: f64 = p.resource(this).steps.connect
+PerformanceResourceTiming.connectEnd: f64 = p.resource(this).steps.connected
+PerformanceResourceTiming.requestStart: f64 = p.resource(this).steps.sent
+PerformanceResourceTiming.finalResponseHeadersStart: f64 = p.resource(this).answered
+PerformanceResourceTiming.firstInterimResponseStart: f64 = 0.0
+PerformanceResourceTiming.responseStart: f64 = p.resource(this).answered
+PerformanceResourceTiming.responseEnd: f64 = p.resource(this).ended
+PerformanceResourceTiming.transferSize: f64 = p.resource(this).transferred
+PerformanceResourceTiming.encodedBodySize: f64 = p.resource(this).encoded
+PerformanceResourceTiming.decodedBodySize: f64 = p.resource(this).decoded
+PerformanceResourceTiming.responseStatus: u32 = p.resource(this).status
+
+ExtendableMessageEvent.data: jsvm::Value = p.dom_events.at(this).value
+ExtendableMessageEvent.origin: String = (p.dom_events.at(this).text ?? "")
+ExtendableMessageEvent.lastEventId: String = (p.dom_events.at(this).text2 ?? "")
+ExtendableMessageEvent.source: jsvm::Value = p.dom_events.at(this).value2
+ExtendableMessageEvent.ports: jsvm::Value = p.dom_events.at(this).value3
+FetchEvent.request: jsvm::Value = p.dom_events.at(this).value
+FetchEvent.clientId: String = (p.dom_events.at(this).text ?? "")
+FetchEvent.resultingClientId: String = (p.dom_events.at(this).text2 ?? "")
+FetchEvent.isReload: bool = p.dom_events.at(this).flag
+Client.id: String = p.data.service.clients.at(this).id
+Client.url: String = p.data.service.clients.at(this).address
+Client.type: String = p.data.service.clients.at(this).kind
+Client.frameType: String = p.data.service.clients.at(this).frame_kind
+
+Lock.name: String = p.data.locks.at(this).name.clone()
+
+Notification.maxActions: u32 = 2
+Notification.title: String = p.data.notifications.at(this).title.clone()
+Notification.dir: String = p.data.notifications.at(this).dir.clone()
+Notification.lang: String = p.data.notifications.at(this).lang.clone()
+Notification.body: String = p.data.notifications.at(this).body.clone()
+Notification.tag: String = p.data.notifications.at(this).tag.clone()
+Notification.image: String = p.data.notifications.at(this).image.clone()
+Notification.icon: String = p.data.notifications.at(this).icon.clone()
+Notification.badge: String = p.data.notifications.at(this).badge.clone()
+Notification.timestamp: f64 = p.data.notifications.at(this).timestamp
+Notification.renotify: bool = p.data.notifications.at(this).renotify
+Notification.silent: bool = p.data.notifications.at(this).silent
+Notification.requireInteraction: bool = p.data.notifications.at(this).requires_interaction
+Notification.data: jsvm::Value = p.data.notifications.at(this).data
+Notification.actions: jsvm::Value = p.data.notifications.at(this).actions
+Notification.vibrate: jsvm::Value = p.data.notifications.at(this).vibrate
+
+TaskSignal.priority: String = p.task_priority(this)
+TaskPriorityChangeEvent.previousPriority: String = p.dom_events.at(this).text ?? ""
+
+CookieChangeEvent.changed: jsvm::Value = p.dom_events.at(this).value
+CookieChangeEvent.deleted: jsvm::Value = p.dom_events.at(this).value2

@@ -1,0 +1,56 @@
+import net::chromium
+import net::fetch
+
+// `blob:` requests, which the page answers itself. To Chromium they are requests like any other,
+// and Playwright tells of them while there are no routes; of `data:` it never does.
+
+// What a `blob:` answers to a request, or why it doesn't.
+struct BlobAnswer {
+    // Null when it has failed.
+    answer: ?fetch::Answer = null,
+    body: List<u8> = List<u8>.new(),
+    failure: String = "",
+}
+
+fn blob_answer(content: ?LocalContent, ask: chromium::Ask) BlobAnswer {
+    if content == null {
+        return BlobAnswer{ failure: "net::ERR_FILE_NOT_FOUND", .. }
+    }
+    if ask.method != "GET" {
+        return BlobAnswer{ failure: "net::ERR_METHOD_NOT_SUPPORTED", .. }
+    }
+    let part: ?LoadedNow = content.part(ask)
+    if part == null {
+        return BlobAnswer{ failure: "net::ERR_REQUEST_RANGE_NOT_SATISFIABLE", .. }
+    }
+    return BlobAnswer{ answer: part.answer.clone(), body: part.body.clone(), .. }
+}
+
+// Says how a request was answered, in place of the `Fetch` that others begin with.
+fn (p: mut Page)->tell_answered(request: own FetchRequest, how: own BlobAnswer) {
+    request.place = p.events.len()
+    p.io->push(
+        IoRequest.Answered{
+            request: own request,
+            answer: how.answer.clone(),
+            body: how.body.clone(),
+            failure: how.failure.clone(),
+        },
+    )
+}
+
+// Whoever asked wants it no more, in the same turn: it was never answered.
+fn (p: mut Page)->take_back_answered(id: u32) {
+    for asked in mut p.io {
+        match asked {
+            IoRequest.Answered => {
+                if asked.request.id == id {
+                    asked.answer = null
+                    asked.body = List<u8>.new()
+                    asked.failure = "net::ERR_ABORTED"
+                }
+            }
+            _ => {}
+        }
+    }
+}

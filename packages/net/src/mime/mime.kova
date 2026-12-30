@@ -1,0 +1,622 @@
+// MIME types: parsing and writing them, what a file name says, and what the first bytes say (the
+// WHATWG MIME Sniffing Standard).
+
+import net::headers
+import std
+import std::ascii
+
+pub struct Parameter implements std::Equality {
+    pub name: String,
+    pub value: String,
+}
+
+pub struct MimeType implements std::Equality {
+    // `type/subtype`, in lowercase.
+    pub essence: String,
+    pub parameters: List<Parameter>,
+}
+
+pub fn MimeType.of(essence: String) MimeType {
+    return MimeType{ essence: essence.clone(), parameters: List<Parameter>.new() }
+}
+
+fn is_quoted_text(text: String) bool {
+    for b in text.bytes() {
+        if b != '\t' && (b < 0x20 || b == 0x7F) {
+            return false
+        }
+    }
+    return true
+}
+
+pub fn MimeType.parse(text: String) ?MimeType {
+    let whole: String = headers::trimmed(text)
+    let slash: ?usize = whole.index_of("/")
+    if slash == null || !headers::is_token(whole[..<slash]) {
+        return null
+    }
+    let end: usize = whole[slash..].index_of(";") ?? (whole.len() - slash)
+    let subtype: String = headers::trimmed(whole[(slash + 1)..<(slash + end)])
+    if !headers::is_token(subtype) {
+        return null
+    }
+    var out = MimeType{
+        essence: ascii::lower("${whole[..<slash]}/${subtype}"),
+        parameters: List<Parameter>.new(),
+    }
+    var at: usize = slash + end
+    for at < whole.len() {
+        // At a `;`.
+        at += 1
+        for (
+            at < whole.len()
+            && (whole[at] == ' ' || whole[at] == '\t' || whole[at] == '\r' || whole[at] == '\n')
+        ) {
+            at += 1
+        }
+        let name_start: usize = at
+        for at < whole.len() && whole[at] != ';' && whole[at] != '=' {
+            at += 1
+        }
+        let name: String = ascii::lower(whole[name_start..<at])
+        if at >= whole.len() {
+            break
+        }
+        if whole[at] == ';' {
+            continue
+        }
+        at += 1
+        var value = ""
+        if at < whole.len() && whole[at] == '"' {
+            at += 1
+            for at < whole.len() && whole[at] != '"' {
+                if whole[at] == '\\' && at + 1 < whole.len() {
+                    at += 1
+                }
+                value->push(whole[at])
+                at += 1
+            }
+            for at < whole.len() && whole[at] != ';' {
+                at += 1
+            }
+        } else {
+            let value_start: usize = at
+            for at < whole.len() && whole[at] != ';' {
+                at += 1
+            }
+            value = headers::trimmed(whole[value_start..<at]).clone()
+            if value.len() == 0 {
+                continue
+            }
+        }
+        if headers::is_token(name) && is_quoted_text(value) && out.parameter(name) == null {
+            out.parameters->push(Parameter{ name: own name, value: own value })
+        }
+    }
+    return out
+}
+
+pub fn (m: MimeType).parameter(name: String) ?String in m {
+    for i, item in m.parameters {
+        if item.name == name {
+            return m.parameters[i].value
+        }
+    }
+    return null
+}
+
+pub fn (m: MimeType).serialize() String {
+    var out: String = m.essence.clone()
+    for item in m.parameters {
+        out->append(";${item.name}=")
+        if headers::is_token(item.value) {
+            out->append(item.value)
+            continue
+        }
+        out->push('"')
+        for b in item.value.bytes() {
+            if b == '"' || b == '\\' {
+                out->push('\\')
+            }
+            out->push(b)
+        }
+        out->push('"')
+    }
+    return out
+}
+
+// The type that a response's headers give, as the Fetch standard extracts it from every
+// `Content-Type`.
+pub fn from_headers(h: headers::Headers) ?MimeType {
+    var charset: ?String = null
+    var found: ?MimeType = null
+    for value in h.each("content-type") {
+        for piece in split_outside_quotes(value) {
+            var item: ?MimeType = MimeType.parse(piece)
+            if item == null || item.essence == "*/*" {
+                continue
+            }
+            let own_charset: ?String = item.parameter("charset")
+            if found == null || found.essence != item.essence {
+                if own_charset == null {
+                    charset = null
+                } else {
+                    charset = own_charset.clone()
+                }
+            } else if own_charset == null && charset != null {
+                item.parameters->push(Parameter{ name: "charset", value: charset.clone() })
+            }
+            found = own item
+        }
+    }
+    return found
+}
+
+fn split_outside_quotes(text: String) List<String> {
+    var out = List<String>.new()
+    var start: usize = 0
+    var quoted: bool = false
+    var i: usize = 0
+    for i < text.len() {
+        let b: u8 = text[i]
+        if quoted && b == '\\' {
+            i += 1
+        } else if b == '"' {
+            quoted = !quoted
+        } else if b == ',' && !quoted {
+            out->push(text[start..<i].clone())
+            start = i + 1
+        }
+        i += 1
+    }
+    out->push(text[start..].clone())
+    return out
+}
+
+pub fn (m: MimeType).is_javascript() bool {
+    match m.essence {
+        "text/javascript",
+        "application/javascript",
+        "application/ecmascript",
+        "application/x-ecmascript",
+        "application/x-javascript",
+        "text/ecmascript",
+        "text/javascript1.0",
+        "text/javascript1.1",
+        "text/javascript1.2",
+        "text/javascript1.3",
+        "text/javascript1.4",
+        "text/javascript1.5",
+        "text/jscript",
+        "text/livescript",
+        "text/x-ecmascript",
+        "text/x-javascript" => return true
+        _ => return false
+    }
+}
+
+pub fn (m: MimeType).is_json() bool {
+    return (
+        m.essence == "application/json" || m.essence == "text/json" || m.essence.ends_with("+json")
+    )
+}
+
+pub fn (m: MimeType).is_xml() bool {
+    return m.essence == "application/xml" || m.essence == "text/xml" || m.essence.ends_with("+xml")
+}
+
+pub fn (m: MimeType).is_image() bool {
+    return m.essence.starts_with("image/")
+}
+
+pub fn (m: MimeType).is_media() bool {
+    let e: String = m.essence
+    return e.starts_with("audio/") || e.starts_with("video/") || e == "application/ogg"
+}
+
+// What a file's name says, as static servers have it; empty for an extension nobody knows.
+pub fn of_path(path: String) String {
+    let cut: ?std::Cut = path.cut_last(".")
+    if cut == null || cut.after.contains("/") {
+        return ""
+    }
+    match ascii::lower(cut.after) {
+        "html", "htm", "shtml" => return "text/html"
+        "js", "mjs", "cjs" => return "text/javascript"
+        "css" => return "text/css"
+        "json", "map" => return "application/json"
+        "webmanifest" => return "application/manifest+json"
+        "txt", "text", "log", "conf", "ini" => return "text/plain"
+        "md", "markdown" => return "text/markdown"
+        "csv" => return "text/csv"
+        "xml", "xsl" => return "text/xml"
+        "xhtml" => return "application/xhtml+xml"
+        "yaml", "yml" => return "text/yaml"
+        "ics" => return "text/calendar"
+        "vtt" => return "text/vtt"
+        "svg" => return "image/svg+xml"
+        "png" => return "image/png"
+        "apng" => return "image/apng"
+        "jpg", "jpeg", "jfif" => return "image/jpeg"
+        "gif" => return "image/gif"
+        "webp" => return "image/webp"
+        "avif" => return "image/avif"
+        "ico" => return "image/x-icon"
+        "bmp" => return "image/bmp"
+        "tif", "tiff" => return "image/tiff"
+        "psd" => return "image/vnd.adobe.photoshop"
+        "heic" => return "image/heic"
+        "woff" => return "font/woff"
+        "woff2" => return "font/woff2"
+        "ttf" => return "font/ttf"
+        "otf" => return "font/otf"
+        "ttc" => return "font/collection"
+        "eot" => return "application/vnd.ms-fontobject"
+        "mp4", "m4v" => return "video/mp4"
+        "webm" => return "video/webm"
+        "ogv" => return "video/ogg"
+        "mov" => return "video/quicktime"
+        "avi" => return "video/x-msvideo"
+        "mkv" => return "video/x-matroska"
+        "mp3" => return "audio/mpeg"
+        "m4a" => return "audio/mp4"
+        "aac" => return "audio/aac"
+        "wav" => return "audio/wav"
+        "ogg", "oga", "opus" => return "audio/ogg"
+        "flac" => return "audio/x-flac"
+        "weba" => return "audio/webm"
+        "mid", "midi" => return "audio/midi"
+        "wasm" => return "application/wasm"
+        "pdf" => return "application/pdf"
+        "zip" => return "application/zip"
+        "gz" => return "application/gzip"
+        "tar" => return "application/x-tar"
+        "7z" => return "application/x-7z-compressed"
+        "rar" => return "application/vnd.rar"
+        "bz2" => return "application/x-bzip2"
+        "rtf" => return "application/rtf"
+        "epub" => return "application/epub+zip"
+        "doc" => return "application/msword"
+        "xls" => return "application/vnd.ms-excel"
+        "ppt" => return "application/vnd.ms-powerpoint"
+        "docx" => return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        "xlsx" => return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        "pptx" => return "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        "odt" => return "application/vnd.oasis.opendocument.text"
+        "ods" => return "application/vnd.oasis.opendocument.spreadsheet"
+        "glb" => return "model/gltf-binary"
+        "gltf" => return "model/gltf+json"
+        "stl" => return "model/stl"
+        "obj" => return "model/obj"
+        "bin", "exe", "dll", "so", "iso", "img", "dmg", "deb" => return "application/octet-stream"
+        _ => return ""
+    }
+}
+
+// The usual extension of a type, without the dot; empty when there is none.
+pub fn extension_of(essence: String) String {
+    match essence {
+        "text/html" => return "html"
+        "text/javascript", "application/javascript" => return "js"
+        "text/css" => return "css"
+        "application/json" => return "json"
+        "text/plain" => return "txt"
+        "text/csv" => return "csv"
+        "text/markdown" => return "md"
+        "text/xml", "application/xml" => return "xml"
+        "text/calendar" => return "ics"
+        "image/svg+xml" => return "svg"
+        "image/png" => return "png"
+        "image/jpeg" => return "jpg"
+        "image/gif" => return "gif"
+        "image/webp" => return "webp"
+        "image/avif" => return "avif"
+        "image/x-icon", "image/vnd.microsoft.icon" => return "ico"
+        "image/bmp" => return "bmp"
+        "video/mp4" => return "mp4"
+        "video/webm" => return "webm"
+        "audio/mpeg" => return "mp3"
+        "audio/wav" => return "wav"
+        "audio/ogg" => return "ogg"
+        "application/pdf" => return "pdf"
+        "application/zip" => return "zip"
+        "application/gzip" => return "gz"
+        "font/woff2" => return "woff2"
+        "font/woff" => return "woff"
+        "font/ttf" => return "ttf"
+        "font/otf" => return "otf"
+        _ => return ""
+    }
+}
+
+// How many first bytes sniffing looks at, at most.
+pub const SNIFFED: usize = 1445
+
+// What the response is for: it bounds what sniffing may find.
+pub enum Use implements std::Equality {
+    // A navigation, or a worker's script, or anything else that takes the type as given.
+    Document,
+    Image,
+    Media,
+    Font,
+    // `fetch`, scripts, style sheets: the type is taken as it was sent.
+    Raw,
+}
+
+// The type to treat a resource as. `nosniff` is whether `X-Content-Type-Options: nosniff` came with
+// it.
+pub fn sniff(supplied: ?MimeType, bytes: []u8, purpose: Use, nosniff: bool) MimeType {
+    let start: []u8
+    if bytes.len() > SNIFFED {
+        start = bytes[..<SNIFFED]
+    } else {
+        start = bytes
+    }
+    match purpose {
+        Use.Raw => return supplied.clone() ?? MimeType.of("text/plain")
+        Use.Image => {
+            let found: String = image_type(start)
+            if (supplied == null || !supplied.is_xml()) && found.len() > 0 {
+                return MimeType.of(found)
+            }
+            return supplied.clone() ?? MimeType.of("application/octet-stream")
+        }
+        Use.Media => {
+            let found: String = media_type(start)
+            if found.len() > 0 {
+                return MimeType.of(found)
+            }
+            return supplied.clone() ?? MimeType.of("application/octet-stream")
+        }
+        Use.Font => {
+            let found: String = font_type(start)
+            if found.len() > 0 {
+                return MimeType.of(found)
+            }
+            return supplied.clone() ?? MimeType.of("application/octet-stream")
+        }
+        Use.Document => {}
+    }
+    if (
+        supplied == null
+        || supplied.essence == "unknown/unknown"
+        || supplied.essence == "application/unknown"
+    ) {
+        return MimeType.of(unknown_type(start, !nosniff))
+    }
+    if nosniff || supplied.is_xml() {
+        return supplied.clone()
+    }
+    if supplied.essence == "text/plain" && supplied.was_sent_by_default() {
+        return MimeType.of(text_or_binary(start))
+    }
+    if supplied.is_image() {
+        let found: String = image_type(start)
+        if found.len() > 0 {
+            return MimeType.of(found)
+        }
+    }
+    if supplied.is_media() {
+        let found: String = media_type(start)
+        if found.len() > 0 {
+            return MimeType.of(found)
+        }
+    }
+    return supplied.clone()
+}
+
+// The types that old Apache servers give to every file they don't know.
+fn (m: MimeType).was_sent_by_default() bool {
+    if m.parameters.len() == 0 {
+        return true
+    }
+    let charset: ?String = m.parameter("charset")
+    if charset == null || m.parameters.len() > 1 {
+        return false
+    }
+    let name: String = ascii::upper(charset)
+    return name == "ISO-8859-1" || name == "UTF-8"
+}
+
+fn is_binary_byte(b: u8) bool {
+    return b <= 8 || b == 0x0B || (b >= 0x0E && b <= 0x1A) || (b >= 0x1C && b <= 0x1F)
+}
+
+fn text_or_binary(bytes: []u8) String {
+    if (
+        bytes.starts_with([0xFE, 0xFF])
+        || bytes.starts_with([0xFF, 0xFE])
+        || bytes.starts_with([0xEF, 0xBB, 0xBF])
+    ) {
+        return "text/plain"
+    }
+    for b in bytes {
+        if is_binary_byte(b) {
+            return "application/octet-stream"
+        }
+    }
+    return "text/plain"
+}
+
+const TAGS: String = "<!DOCTYPE HTML <HTML <HEAD <SCRIPT <IFRAME <H1 <DIV <FONT <TABLE <A <STYLE <TITLE <B <BODY <BR <P <!--"
+
+fn starts_like(bytes: []u8, pattern: String) bool {
+    if bytes.len() < pattern.len() {
+        return false
+    }
+    return ascii::equal_ignore_case(String.over(bytes[..<pattern.len()]), pattern)
+}
+
+fn unknown_type(bytes: []u8, scriptable: bool) String {
+    if scriptable {
+        var at: usize = 0
+        for at < bytes.len() && ascii::is_space(bytes[at]) {
+            at += 1
+        }
+        let rest: []u8 = bytes[at..]
+        if starts_like(rest, "<!DOCTYPE HTML") && ends_tag(rest, 14) {
+            return "text/html"
+        }
+        if starts_like(rest, "<!--") {
+            return "text/html"
+        }
+        for tag in TAGS.words() {
+            if tag[1] != '!' && starts_like(rest, tag) && ends_tag(rest, tag.len()) {
+                return "text/html"
+            }
+        }
+        if rest.starts_with("<?xml".bytes()) {
+            return "text/xml"
+        }
+        if bytes.starts_with("%PDF-".bytes()) {
+            return "application/pdf"
+        }
+    }
+    if bytes.starts_with("%!PS-Adobe-".bytes()) {
+        return "application/postscript"
+    }
+    let image: String = image_type(bytes)
+    if image.len() > 0 {
+        return image
+    }
+    let media: String = media_type(bytes)
+    if media.len() > 0 {
+        return media
+    }
+    if bytes.starts_with([0x1F, 0x8B, 0x08]) {
+        return "application/x-gzip"
+    }
+    if bytes.starts_with("PK\x03\x04".bytes()) {
+        return "application/zip"
+    }
+    if bytes.starts_with("Rar \x1A\x07\x00".bytes()) {
+        return "application/x-rar-compressed"
+    }
+    return text_or_binary(bytes)
+}
+
+fn ends_tag(bytes: []u8, at: usize) bool {
+    return bytes.len() > at && (bytes[at] == ' ' || bytes[at] == '>')
+}
+
+fn image_type(b: []u8) String {
+    if b.starts_with([0, 0, 1, 0]) || b.starts_with([0, 0, 2, 0]) {
+        return "image/x-icon"
+    }
+    if b.starts_with("BM".bytes()) {
+        return "image/bmp"
+    }
+    if b.starts_with("GIF87a".bytes()) || b.starts_with("GIF89a".bytes()) {
+        return "image/gif"
+    }
+    if b.len() >= 14 && b.starts_with("RIFF".bytes()) && b[8..].starts_with("WEBPVP".bytes()) {
+        return "image/webp"
+    }
+    if b.starts_with([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) {
+        return "image/png"
+    }
+    if b.starts_with([0xFF, 0xD8, 0xFF]) {
+        return "image/jpeg"
+    }
+    if b.len() >= 12 && b[4..].starts_with("ftypavif".bytes()) {
+        return "image/avif"
+    }
+    return ""
+}
+
+fn media_type(b: []u8) String {
+    if b.len() >= 12 && b.starts_with("FORM".bytes()) && b[8..].starts_with("AIFF".bytes()) {
+        return "audio/aiff"
+    }
+    if b.starts_with("ID3".bytes()) {
+        return "audio/mpeg"
+    }
+    if b.starts_with("OggS\x00".bytes()) {
+        return "application/ogg"
+    }
+    if b.starts_with("MThd\x00\x00\x00\x06".bytes()) {
+        return "audio/midi"
+    }
+    if b.len() >= 12 && b.starts_with("RIFF".bytes()) {
+        if b[8..].starts_with("AVI ".bytes()) {
+            return "video/avi"
+        }
+        if b[8..].starts_with("WAVE".bytes()) {
+            return "audio/wave"
+        }
+    }
+    if is_mp4(b) {
+        return "video/mp4"
+    }
+    if is_webm(b) {
+        return "video/webm"
+    }
+    if is_mp3(b) {
+        return "audio/mpeg"
+    }
+    return ""
+}
+
+fn is_mp4(b: []u8) bool {
+    if b.len() < 12 || !b[4..].starts_with("ftyp".bytes()) {
+        return false
+    }
+    let size = usize(u32.from_big_endian(b[0..<4]))
+    if size % 4 != 0 || size > b.len() {
+        return false
+    }
+    if b[8..].starts_with("mp4".bytes()) {
+        return true
+    }
+    var at: usize = 16
+    for at + 4 <= size {
+        if b[at..].starts_with("mp4".bytes()) {
+            return true
+        }
+        at += 4
+    }
+    return false
+}
+
+fn is_webm(b: []u8) bool {
+    if !b.starts_with([0x1A, 0x45, 0xDF, 0xA3]) {
+        return false
+    }
+    // The document type follows its element's id within the first 38 bytes.
+    var i: usize = 4
+    for i + 7 <= b.len() && i < 38 {
+        if b[i] == 0x42 && b[i + 1] == 0x82 {
+            return b[(i + 3)..].starts_with("webm".bytes())
+        }
+        i += 1
+    }
+    return false
+}
+
+fn is_mp3(b: []u8) bool {
+    if b.len() < 4 || b[0] != 0xFF || (b[1] & 0xE0) != 0xE0 {
+        return false
+    }
+    let layer: u8 = (b[1] >> 1) & 3
+    let rate: u8 = b[2] >> 4
+    return layer == 1 && rate != 0 && rate != 15 && ((b[2] >> 2) & 3) != 3
+}
+
+fn font_type(b: []u8) String {
+    if b.starts_with([0, 1, 0, 0]) || b.starts_with("true".bytes()) {
+        return "font/ttf"
+    }
+    if b.starts_with("OTTO".bytes()) {
+        return "font/otf"
+    }
+    if b.starts_with("ttcf".bytes()) {
+        return "font/collection"
+    }
+    if b.starts_with("wOFF".bytes()) {
+        return "font/woff"
+    }
+    if b.starts_with("wOF2".bytes()) {
+        return "font/woff2"
+    }
+    return ""
+}

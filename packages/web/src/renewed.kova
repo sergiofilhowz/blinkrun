@@ -1,0 +1,63 @@
+import css
+import jsvm
+import net::fetch
+
+// A window that outlives its first document. `const w = open(address)` and a frame that comes with
+// its `src` begin with an empty document, and scripts may set things on that window at once:
+// `w.onload = …`. The document that was asked for then comes into the same window, if it is of the
+// same origin. All other documents get a window, and here a page and a realm, of their own.
+
+// Whether this is so for a navigation. A window that no script has seen may as well be another one.
+fn (p: Page).keeps_window(pending: PendingNavigation) bool {
+    if !pending.is_first || !p.is_touched || pending.failure != "" || p.is_departed() {
+        return false
+    }
+    let answer: ?fetch::Answer = pending.answer
+    if answer == null {
+        // `srcdoc`, or an empty one.
+        return p.has_parent
+    }
+    return p.origin_for(answer.url, false).is_same(p.origin)
+}
+
+// Another document takes the place of the one that is shown. What belongs to the window stays: its
+// objects, timers, listeners, and messages on their way. The old document lives on as one that is
+// shown nowhere.
+fn (p: mut Page)->renew_document(vm: mut jsvm::Vm) {
+    let old: u32 = p.document
+    var children = List<u32>.new()
+    var child: u32 = p.dom.node(old).first_child
+    for child != 0 {
+        children->push(child)
+        child = p.dom.node(child).next
+    }
+    p.input.focus = FocusState{ is_here: p.input.focus.is_here, .. }
+    p->remove_children(old)
+    p->changed(mut vm)
+    p.documents->at(old).ready = "complete"
+    let fresh: u32 = p.dom->create_document(true)
+    p.documents->put(fresh, DocumentState{ .. })
+    p.document = fresh
+    for it in children {
+        p.dom->append(old, it)
+    }
+    p->changed(mut vm)
+    p.styled = Styled{ engine: css::StyleEngine.new(fresh, p.options.environment()) }
+    p.styled.engine.tells_paint = true
+    let changes: u64 = p.view.changes + 1
+    p.view = ViewState.new()
+    p.view.changes = changes
+    p.scrolling = ScrollState.new()
+    p.sheets = Sheets.new()
+    p.node_states = css::NodeStates.new()
+    p.top_layer->clear()
+    p.selection = SelectionState.new()
+    p.loading = Loading.new()
+    p.navigation = Navigation.new()
+    p.refresh = null
+    p.leaving = false
+    p.leavings = 0
+    p.is_hidden = false
+    p.creator_base = p.base.clone()
+    p.creator_origin = p.origin.clone()
+}

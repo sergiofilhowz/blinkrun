@@ -1,0 +1,682 @@
+import dom
+
+// What scripts ask of the motions through `Element.animate` and its objects, beside the operations
+// of `Motions`.
+
+// Reads one timing function; null for anything else.
+pub fn (e: mut StyleEngine)->read_easing(text: String) ?Timing {
+    let property: String = property_name(P_ANIMATION_TIMING_FUNCTION).clone()
+    let block: ?u32 = e->block_set(0, property, text, false)
+    if block == null {
+        return null
+    }
+    let found: ?Value = e.sheets.value_in_block(block, P_ANIMATION_TIMING_FUNCTION, 0)
+    if found == null || !found.is_whole_timing() || e.tables.items_of(found).len() > 1 {
+        return null
+    }
+    let one: Value = e.tables.first_of(found)
+    match one.keyword() {
+        KW_INITIAL, KW_INHERIT, KW_UNSET, KW_REVERT, KW_REVERT_LAYER => return null
+        _ => return e.tables.timing_of(one)
+    }
+}
+
+// The place of a keyframe that a script wrote as a text: `0.5`, `50%` or math; null for what says
+// none.
+pub fn (e: mut StyleEngine)->read_offset(text: String) ?f64 {
+    var r: Reader = Reader.new(text, false)
+    let given: ?Value = r->typed(mut e.tables, TAKES_NUMBER | TAKES_PERCENT)
+    if given == null || !r.s.at_end() {
+        return null
+    }
+    let known: Value = e.tables.inner_term(given)
+    match known {
+        Value.Number => return finite(known.v)
+        Value.Percent => return finite(known.v) / 100.0
+        _ => return null
+    }
+}
+
+// Whether a keyframe can move a property. Scripts aren't asked for the others.
+pub fn can_move(name: String) bool {
+    let property: u16 = find_property(name)
+    if property == 0 || property == P_ALL {
+        return false
+    }
+    if !is_shorthand(property) {
+        return (PROPERTY_FLAGS[usize(property)] & NOT_ANIMATED) == 0
+    }
+    for one in longhands_of(property) {
+        if (PROPERTY_FLAGS[usize(one)] & NOT_ANIMATED) == 0 {
+            return true
+        }
+    }
+    return false
+}
+
+fn number_text(x: f64) String {
+    var out = ""
+    append_number(mut out, x)
+    return out
+}
+
+// As scripts read it: a keyword where there is one for it.
+pub fn (t: Timing).text() String {
+    match t {
+        Timing.Linear => return "linear"
+        Timing.CubicBezier => {
+            if t.x1 == 0.25 && t.y1 == 0.1 && t.x2 == 0.25 && t.y2 == 1.0 {
+                return "ease"
+            }
+            if t.y1 == 0.0 && t.y2 == 1.0 {
+                if t.x1 == 0.42 && t.x2 == 1.0 {
+                    return "ease-in"
+                }
+                if t.x1 == 0.0 && t.x2 == 0.58 {
+                    return "ease-out"
+                }
+                if t.x1 == 0.42 && t.x2 == 0.58 {
+                    return "ease-in-out"
+                }
+            }
+            return "cubic-bezier(${number_text(t.x1)}, ${number_text(t.y1)}, ${number_text(t.x2)}, ${number_text(t.y2)})"
+        }
+        Timing.Steps => {
+            match t.jump {
+                1 => return "steps(${t.count}, start)"
+                2 => return "steps(${t.count}, jump-none)"
+                3 => return "steps(${t.count}, jump-both)"
+                _ => return "steps(${t.count})"
+            }
+        }
+        Timing.Points => {
+            var out = ""
+            for i in 0..<(t.points.len() / 2) {
+                if i > 0 {
+                    out->append(", ")
+                }
+                let place: String = number_text(t.points[i * 2] * 100.0)
+                out->append("${number_text(t.points[i * 2 + 1])} ${place}%")
+            }
+            return "linear(${out})"
+        }
+    }
+}
+
+// ---- keyframes -------------------------------------------------------------------------------
+
+// Works out the places of the keyframes that say none, -1 until then: evenly between those that do.
+pub fn space_keyframes(frames: mut List<Keyframe>) {
+    if frames.len() == 0 {
+        return
+    }
+    let last: usize = frames.len() - 1
+    if frames[last].place < 0.0 {
+        frames[last].place = 1.0
+    }
+    if frames[0].place < 0.0 {
+        frames[0].place = 0.0
+    }
+    var from: usize = 0
+    for to in 1..<frames.len() {
+        if frames[to].place < 0.0 {
+            continue
+        }
+        let step: f64 = (frames[to].place - frames[from].place) / f64(to - from)
+        for i in (from + 1)..<to {
+            frames[i].place = frames[from].place + step * f64(i - from)
+        }
+        from = to
+    }
+}
+
+// The declarations of a keyframe. What says less overrides what says more, whatever comes first:
+// longhands shorthands, and physical properties logical ones.
+pub fn (e: mut StyleEngine)->block_of_said(said: List<Said>) u32 {
+    var order = List<usize>.new()
+    for i in 0..<said.len() {
+        order->push(i)
+    }
+    order->sort_by(fn(a: usize, b: usize) bool {
+        let x: u32 = breadth_of(said[a].name)
+        let y: u32 = breadth_of(said[b].name)
+        return x > y || (x == y && said[a].name > said[b].name)
+    })
+    var block: u32 = 0
+    for i in order {
+        block = e->block_set(block, said[i].name, said[i].value, false) ?? block
+    }
+    return block
+}
+
+// How many properties a name stands for; a bit more for a logical one.
+fn breadth_of(name: String) u32 {
+    let property: u16 = find_property(name)
+    if property == 0 {
+        return 0
+    }
+    if property > LONGHANDS {
+        return u32(longhands_of(property).len()) * 2 + 2
+    }
+    if LOGICAL_GROUP[usize(property)] != 0 {
+        return 1
+    }
+    return 0
+}
+
+// The keyframes of an effect as `getKeyframes` shows them: a script's as it said them, a rule's by
+// what they come to on their element.
+pub fn (e: mut StyleEngine)->shown_keyframes(
+    d: dom::Dom,
+    states: NodeStates,
+    effect: u32,
+) List<Keyframe> {
+    let it: MotionEffect = e.motions.effect(effect).clone()
+    let rest: ?Timing = it.rest
+    if !it.kept.frames && it.motion != 0 {
+        let motion: Motion = e.motions.motion(it.motion).clone()
+        if motion.kind == MotionKind.Transition {
+            return e.ends_of(motion)
+        }
+    }
+    if rest == null || it.kept.frames {
+        return it.frames.clone()
+    }
+    let still: StyleId = e->style_with(d, states, it.node, it.pseudo, List<Pull>.new())
+    var out = List<Keyframe>.new()
+    var known = List<u16>.new()
+    // Those alike in all but their properties are one, at the place of the first.
+    for frame in it.frames {
+        let properties: List<u16> = e.sheets.moved_in(frame.block, e.styles[usize(still)])
+        var home: usize = out.len()
+        for i in 0..<out.len() {
+            if out[i].place != frame.place {
+                continue
+            }
+            // Only the last to name a property at a place has it.
+            out[i].said->keep_where(fn(one: Said) bool {
+                return !properties.contains(find_property(one.name))
+            })
+            if out[i].timing == frame.timing && out[i].composite == frame.composite {
+                home = i
+            }
+        }
+        if home == out.len() {
+            var made: Keyframe = frame.clone()
+            made.said->clear()
+            out->push(own made)
+        }
+        for said in e->said_on(d, states, it, frame.block, properties) {
+            out[home].said->push(said.clone())
+        }
+        for one in properties {
+            if !known.contains(one) {
+                known->push(one)
+            }
+        }
+    }
+    if known.len() == 0 {
+        return List<Keyframe>.new()
+    }
+    e->fill_end(d, states, it, rest, known, 0.0, mut out)
+    e->fill_end(d, states, it, rest, known, 1.0, mut out)
+    return out
+}
+
+// The keyframes of a transition.
+fn (e: StyleEngine).ends_of(it: Motion) List<Keyframe> {
+    var out = List<Keyframe>.new()
+    for i, v in [it.from, it.to] {
+        let said = Said{ name: e.tables.motion_name(it), value: e.tables.value_text(v) }
+        out->push(
+            Keyframe{
+                offset: f64(i),
+                place: f64(i),
+                timing: Timing.Linear,
+                composite: null,
+                block: 0,
+                said: List<Said>.from([own said]),
+            },
+        )
+    }
+    return out
+}
+
+// Gives the first or the last place the properties that only others name, as they are without the
+// effect.
+fn (e: mut StyleEngine)->fill_end(
+    d: dom::Dom,
+    states: NodeStates,
+    it: MotionEffect,
+    rest: Timing,
+    known: List<u16>,
+    place: f64,
+    out: mut List<Keyframe>,
+) {
+    var missing: List<u16> = known.clone()
+    var home: usize = out.len()
+    var after: usize = 0
+    for i, frame in out {
+        if frame.place != place {
+            continue
+        }
+        after = i + 1
+        missing->keep_where(fn(one: u16) bool {
+            for said in frame.said {
+                if find_property(said.name) == one {
+                    return false
+                }
+            }
+            return true
+        })
+        if frame.timing == rest && frame.composite == null {
+            home = i
+        }
+    }
+    if missing.len() == 0 {
+        return
+    }
+    let said: List<Said> = e->said_on(d, states, it, 0, missing)
+    if home < out.len() {
+        for one in said {
+            out[home].said->push(one.clone())
+        }
+        return
+    }
+    if place == 1.0 {
+        after = out.len()
+    }
+    out->insert_at(
+        after,
+        Keyframe{
+            offset: place,
+            place: place,
+            timing: rest.clone(),
+            composite: 0,
+            block: 0,
+            said: own said,
+        },
+    )
+}
+
+// The longhands of a block that an animation moves, a logical one as the side that it is for a
+// style.
+fn (x: Sheets).moved_in(block: u32, s: Style) List<u16> {
+    var out = List<u16>.new()
+    let it: Block = x.blocks[usize(block)]
+    let start = usize(it.start)
+    for i in start..<(start + usize(it.count)) {
+        let one: Declaration = x.declarations[i]
+        if (
+            one.important
+            || one.property == P_ALL
+            || one.property == P_CUSTOM
+            || (PROPERTY_FLAGS[usize(one.property)] & NOT_ANIMATED) != 0
+        ) {
+            continue
+        }
+        let side: u16 = s.physical(one.property)
+        if !out.contains(side) {
+            out->push(side)
+        }
+    }
+    return out
+}
+
+// The values of properties that the element of an effect would have with a block, computed; without
+// one for block 0.
+fn (e: mut StyleEngine)->said_on(
+    d: dom::Dom,
+    states: NodeStates,
+    it: MotionEffect,
+    block: u32,
+    properties: List<u16>,
+) List<Said> {
+    var pulls = List<Pull>.new()
+    if block != 0 {
+        // Its variables too, for the values that ask for them.
+        for one in e.sheets.declarations_of(block) {
+            let is_moved: bool = (
+                one.property != P_ALL
+                && (
+                    one.property == P_CUSTOM
+                    || (PROPERTY_FLAGS[usize(one.property)] & NOT_ANIMATED) == 0
+                )
+            )
+            if one.important || !is_moved {
+                continue
+            }
+            pulls->push(
+                Pull{
+                    property: one.property,
+                    name: one.name,
+                    from: one.value,
+                    to: one.value,
+                    from_adds: 0,
+                    to_adds: 0,
+                    at: 0.0,
+                    computed: false,
+                },
+            )
+        }
+    }
+    var out = List<Said>.new()
+    let id: StyleId = e->style_with(d, states, it.node, it.pseudo, own pulls)
+    if id == 0 {
+        return out
+    }
+    let s: Style = e.styles[usize(id)]
+    for property in properties {
+        let v: Value = e.tables->value_in_frame(s, property)
+        out->push(Said{ name: property_name(property).clone(), value: e.tables.value_text(v) })
+    }
+    return out
+}
+
+// A computed value as `getKeyframes` shows it: with the colours that are drawn, and the shortest
+// transforms.
+fn (t: mut StyleTables)->value_in_frame(s: Style, property: u16) Value {
+    match property {
+        P_BOX_SHADOW, P_TEXT_SHADOW, P_FILTER, P_BACKDROP_FILTER => {
+            return t->resolved_value(s, property, false)
+        }
+        P_TRANSFORM => {
+            let v: Value = t.value_in(s, property)
+            var items: List<Value> = t.items_of(v)
+            for i, one in t.items_of(v) {
+                items[i] = t->shortest_call(one)
+            }
+            return t->single_or_spaced(items)
+        }
+        _ => {}
+    }
+    if (PROPERTY_TYPES[usize(property)] & TAKES_COLOR) != 0 {
+        return t->resolved_value(s, property, false)
+    }
+    return t.value_in(s, property)
+}
+
+// `translate(1px)` for `translate(1px, 0px)`, `scale(2)` for `scale(2, 2)`.
+fn (t: mut StyleTables)->shortest_call(v: Value) Value {
+    if !v.is_call(KW_TRANSLATE) && !v.is_call(KW_SCALE) {
+        return v
+    }
+    let given: List<Value> = t.items_of_call(v)
+    if given.len() != 2 {
+        return v
+    }
+    if v.is_call(KW_TRANSLATE) && given[1] == px(0.0) {
+        return t->call(KW_TRANSLATE, [given[0]])
+    }
+    if v.is_call(KW_SCALE) && given[1] == given[0] {
+        return t->call(KW_SCALE, [given[0]])
+    }
+    return v
+}
+
+// Whether a frame may find something to move: what scripts animate, or styles that aren't up to
+// date in a page with transitions or `animation` rules.
+pub fn (e: StyleEngine).may_begin(d: dom::Dom, states: NodeStates) bool {
+    let root: dom::NodeId = d.document_element(e.document)
+    if root == 0 {
+        return false
+    }
+    if e.motions.touched.len() > 0 {
+        return true
+    }
+    if e.seen_sheets != e.sheets.version {
+        return true
+    }
+    if !e.sheets.has_motions && e.motions.count == 0 {
+        return false
+    }
+    return (
+        e.everything
+        || e.stale
+        || states.changes.len() > 0
+        || states.part_changes.len() > 0
+        || states.turned.len() > 0
+        || e.noticed != d.version
+        || (usize(root) < e.nodes.len() && e.nodes[usize(root)].dirty != 0)
+    )
+}
+
+// Begins what waits for its first frame, at the end of that frame.
+pub fn (e: mut StyleEngine)->begin_motions() {
+    if e.motions.count == 0 {
+        return
+    }
+    for i in 0..<e.motions.motions.len() {
+        let id = u32(i + 1)
+        if e.motions.motions[i].is_free || !e.motions.is_pending(id) {
+            continue
+        }
+        e.motions->run_pending(id)
+        if e.motions.motion(id).kind == MotionKind.Script {
+            // No event tells of its phases.
+            e.motions->motion(id).was_in = e.motions.progress_of(id).phase
+        }
+    }
+}
+
+// ---- replacing ---------------------------------------------------------------------------------
+
+// Removes those that are over and still show something, when others above them that are over too
+// cover it all.
+fn (e: mut StyleEngine)->remove_covered() {
+    var covered_ones = List<MotionId>.new()
+    for one in e.motions.targets.entries() {
+        if one.value.effects.len() > 1 {
+            e.find_covered(one.key, one.value.effects, mut covered_ones)
+        }
+    }
+    for id in covered_ones {
+        e.motions->motion(id).replaced = ReplaceState.Removed
+        e.motions->touch(id)
+        e.motions->note(id, MotionNoteKind.Removed)
+    }
+}
+
+fn (e: StyleEngine).find_covered(target: u64, effects: List<u32>, out: mut List<MotionId>) {
+    var covered = List<u64>.new()
+    let first: usize = out.len()
+    let style: Style = e.style_at(e.base_of(target))
+    for effect in effects.reversed() {
+        let id: MotionId = e.motions.effect(effect).motion
+        if !e.motions.is_replaceable(id) {
+            continue
+        }
+        var shows = false
+        for said in e.sheets.properties_of(e.motions.effect(effect)) {
+            // A logical one stands for the side that it is here.
+            let property: u64 = (said & ~u64(0xffff)) | u64(style.physical(u16(said & 0xffff)))
+            if !covered.contains(property) {
+                shows = true
+                covered->push(property)
+            }
+        }
+        if !shows && e.motions.motion(id).replaced == ReplaceState.Active {
+            // The first that began comes first.
+            out->insert_at(first, id)
+        }
+    }
+}
+
+fn (s: Motions).is_replaceable(id: MotionId) bool {
+    let it: Motion = s.motion(id)
+    return (
+        it.owner == 0
+        && it.timeline != null
+        && it.replaced != ReplaceState.Removed
+        && s.play_state(id) == PlayState.Finished
+        && s.progress_of(id).active_time != null
+    )
+}
+
+// What an effect moves: the number of each property, with the name of a custom one above it.
+fn (x: Sheets).properties_of(it: MotionEffect) List<u64> {
+    var out = List<u64>.new()
+    for frame in it.frames {
+        for one in x.declarations_of(frame.block) {
+            let name: u32
+            if one.property == P_CUSTOM {
+                name = one.name
+            } else if (PROPERTY_FLAGS[usize(one.property)] & NOT_ANIMATED) != 0 {
+                continue
+            } else {
+                name = 0
+            }
+            let key: u64 = (u64(name) << 16) | u64(one.property)
+            if !one.important && !out.contains(key) {
+                out->push(key)
+            }
+        }
+    }
+    return out
+}
+
+// The names of the longhands and custom properties that a motion moves.
+pub fn (e: StyleEngine).moved_names(id: MotionId) List<String> {
+    var out = List<String>.new()
+    let it: Motion = e.motions.motion(id)
+    if it.effect == 0 {
+        return out
+    }
+    if it.kind == MotionKind.Transition && e.motions.effect(it.effect).frames.len() == 0 {
+        out->push(e.tables.motion_name(it))
+        return out
+    }
+    for key in e.sheets.properties_of(e.motions.effect(it.effect)) {
+        let property = u16(key & 0xFFFF)
+        if property == P_CUSTOM {
+            out->push(e.tables.texts[usize(key >> 16)].clone())
+        } else {
+            out->push(property_name(property).clone())
+        }
+    }
+    return out
+}
+
+// ---- `commitStyles` ------------------------------------------------------------------------------
+
+// Until `end_commit`, its element has the style that this motion and those below it make, as if it
+// showed its end for good.
+pub fn (e: mut StyleEngine)->begin_commit(id: MotionId) {
+    e.motions.committed = id
+    e.motions->touch(id)
+}
+
+pub fn (e: mut StyleEngine)->end_commit() {
+    let id: MotionId = e.motions.committed
+    e.motions.committed = 0
+    e.motions->touch(id)
+}
+
+// The physical property that a name means for an element: that is what `commitStyles` writes.
+pub fn (e: StyleEngine).physical_name(node: dom::NodeId, name: String) String {
+    let property: u16 = find_property(name)
+    if property == 0 || e.style_id(node) == 0 {
+        return name.clone()
+    }
+    return property_name(e.style(node).physical(property)).clone()
+}
+
+// Whether what `commitStyles` writes for a property comes from the layout.
+pub fn commits_used(name: String) bool {
+    return (
+        name.starts_with("margin-")
+        || name.starts_with("padding-")
+        || name == "transform-origin"
+        || name == "perspective-origin"
+    )
+}
+
+// What the element of the motion has for a property now, computed: percentages of its size and
+// lists of transforms stay as they are.
+pub fn (e: mut StyleEngine)->committed_text(
+    d: dom::Dom,
+    states: NodeStates,
+    node: dom::NodeId,
+    property: String,
+    used: ?UsedBox,
+) String {
+    let number: u16 = find_property(property)
+    let is_computed: bool = number == P_LINE_HEIGHT || wants_box(property)
+    if is_computed && !commits_used(property) && e.style_id(node) != 0 {
+        return e.tables.value_text(e.tables.value_in(e.style(node), number))
+    }
+    return e->computed_text(d, states, node, PseudoElement.None, property, used) ?? ""
+}
+
+// ---- `getAnimations` -------------------------------------------------------------------------------
+
+// The motions that play or will, those on one node only if it isn't 0, the weakest first.
+pub fn (e: StyleEngine).playing(d: dom::Dom, only: dom::NodeId) List<MotionId> {
+    var out = List<MotionId>.new()
+    for one in e.motions.targets.entries() {
+        if only != 0 && u32(one.key >> 8) != only {
+            continue
+        }
+        for effect in one.value.effects {
+            let id: MotionId = e.motions.effect(effect).motion
+            if e.motions.is_relevant(id) {
+                out->push(id)
+            }
+        }
+    }
+    let motions: Motions = e.motions
+    out->sort_by(fn(a: MotionId, b: MotionId) bool {
+        return motions.is_weaker(e.tables, d, a, b)
+    })
+    return out
+}
+
+fn (k: MotionKind).rank(owned: bool) u8 {
+    if !owned {
+        return 2
+    }
+    match k {
+        MotionKind.Transition => return 0
+        MotionKind.Rule => return 1
+        MotionKind.Script => return 2
+    }
+}
+
+fn (s: Motions).is_weaker(t: StyleTables, d: dom::Dom, a: MotionId, b: MotionId) bool {
+    let x: Motion = s.motion(a)
+    let y: Motion = s.motion(b)
+    let x_rank: u8 = x.kind.rank(x.owner != 0)
+    let y_rank: u8 = y.kind.rank(y.owner != 0)
+    if x_rank != y_rank {
+        return x_rank < y_rank
+    }
+    if x_rank == 2 {
+        return x.order < y.order
+    }
+    if x.owner != y.owner {
+        let x_node = u32(x.owner >> 8)
+        let y_node = u32(y.owner >> 8)
+        if x_node != y_node {
+            return (d.position(x_node, y_node) & 4) != 0
+        }
+        return pseudo_place(u8(x.owner & 255)) < pseudo_place(u8(y.owner & 255))
+    }
+    if x_rank == 0 {
+        if x.generation != y.generation {
+            return x.generation < y.generation
+        }
+        return t.motion_name(x) < t.motion_name(y)
+    }
+    return x.place < y.place
+}
+
+// Where a pseudo-element stands among those of an element.
+fn pseudo_place(number: u8) u32 {
+    match pseudo_numbered(number) {
+        PseudoElement.None => return 0
+        PseudoElement.Marker => return 1
+        PseudoElement.Before => return 2
+        PseudoElement.After => return 1000
+        _ => return 3 + u32(number)
+    }
+}

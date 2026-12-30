@@ -1,0 +1,156 @@
+a{color:red}	0CSSStyleRulea { color: red; }a
+a{}	0CSSStyleRulea { }a
+a{color:red;}b{margin:1px 2px}	0CSSStyleRulea { color: red; }a0CSSStyleRuleb { margin: 1px 2px; }b
+A.B#c > d + e ~ f g{color:red;background:url(a.png)}	0CSSStyleRulea.B#c > d + e ~ f g { color: red; background: url("a.png"); }a.B#c > d + e ~ f g
+a,b , c{color:red!important}	0CSSStyleRulea, b, c { color: red !important; }a, b, c
+.a{color:red;.b{color:blue}}	0CSSStyleRule.a {\n  color: red;\n  & .b { color: blue; }\n}.a1CSSStyleRule& .b { color: blue; }& .b
+.a{color:red;&:hover{color:blue}margin:1px}	0CSSStyleRule.a {\n  color: red;\n  &:hover { color: blue; }\n  margin: 1px;\n}.a1CSSStyleRule&:hover { color: blue; }&:hover1CSSNestedDeclarationsmargin: 1px;
+.a{&.b{color:blue}}	0CSSStyleRule.a {\n  &.b { color: blue; }\n}.a1CSSStyleRule&.b { color: blue; }&.b
+.a{.b &{color:blue}}	0CSSStyleRule.a {\n  .b & { color: blue; }\n}.a1CSSStyleRule.b & { color: blue; }.b &
+.a{> .b{color:blue}+ c{top:0}}	0CSSStyleRule.a {\n  & > .b { color: blue; }\n  & + c { top: 0px; }\n}.a1CSSStyleRule& > .b { color: blue; }& > .b1CSSStyleRule& + c { top: 0px; }& + c
+.a{@media (width > 1px){color:red}}	0CSSStyleRule.a {\n  @media (width > 1px) {\n  color: red;\n}\n}.a1CSSMediaRule@media (width > 1px) {\n  color: red;\n}(width > 1px)2CSSNestedDeclarationscolor: red;
+.a{@media (width > 1px){color:red;.b{top:1px}}}	0CSSStyleRule.a {\n  @media (width > 1px) {\n  color: red;\n  & .b { top: 1px; }\n}\n}.a1CSSMediaRule@media (width > 1px) {\n  color: red;\n  & .b { top: 1px; }\n}(width > 1px)2CSSNestedDeclarationscolor: red;2CSSStyleRule& .b { top: 1px; }& .b
+.a{color:red;@media (width > 1px){&:hover{color:red}}bottom:2px}	0CSSStyleRule.a {\n  color: red;\n  @media (width > 1px) {\n  &:hover { color: red; }\n}\n  bottom: 2px;\n}.a1CSSMediaRule@media (width > 1px) {\n  &:hover { color: red; }\n}(width > 1px)2CSSStyleRule&:hover { color: red; }&:hover1CSSNestedDeclarationsbottom: 2px;
+.a{@supports (display:grid){color:red}}	0CSSStyleRule.a {\n  @supports (display:grid) {\n  color: red;\n}\n}.a1CSSSupportsRule@supports (display:grid) {\n  color: red;\n}(display:grid)2CSSNestedDeclarationscolor: red;
+.a{@layer x{color:red}}	0CSSStyleRule.a {\n  @layer x {\n  color: red;\n}\n}.a1CSSLayerBlockRule@layer x {\n  color: red;\n}x2CSSNestedDeclarationscolor: red;
+.a{@container (width > 1px){color:red}}	0CSSStyleRule.a {\n  @container (width > 1px) {\n  color: red;\n}\n}.a1CSSContainerRule@container (width > 1px) {\n  color: red;\n}(width > 1px)2CSSNestedDeclarationscolor: red;
+@media print{a{color:red}}	0CSSMediaRule@media print {\n  a { color: red; }\n}print1CSSStyleRulea { color: red; }a
+@media print{}	0CSSMediaRule@media print {\n}print
+@media screen and (min-width:100px),PRINT{a{color:red}b{color:blue}}	0CSSMediaRule@media screen and (min-width: 100px), print {\n  a { color: red; }\n  b { color: blue; }\n}screen and (min-width: 100px), print1CSSStyleRulea { color: red; }a1CSSStyleRuleb { color: blue; }b
+@media (100px<=width<=200px){}	0CSSMediaRule@media (100px <= width <= 200px) {\n}(100px <= width <= 200px)
+@media not all and (monochrome){}	0CSSMediaRule@media not all and (monochrome) {\n}not all and (monochrome)
+@media not (hover){}	0CSSMediaRule@media not (hover) {\n}not (hover)
+@media (hover) and (pointer:fine){}	0CSSMediaRule@media (hover) and (pointer: fine) {\n}(hover) and (pointer: fine)
+@media (hover) or (pointer:fine){}	0CSSMediaRule@media (hover) or (pointer: fine) {\n}(hover) or (pointer: fine)
+@media only screen and (max-width:10em){}	0CSSMediaRule@media only screen and (max-width: 10em) {\n}only screen and (max-width: 10em)
+@media (min-resolution:2dppx){}	0CSSMediaRule@media (min-resolution: 2dppx) {\n}(min-resolution: 2dppx)
+@media (min-resolution:1.5x){}	0CSSMediaRule@media (min-resolution: 1.5x) {\n}(min-resolution: 1.5x)
+@media (-webkit-min-device-pixel-ratio:2){}	0CSSMediaRule@media (-webkit-min-device-pixel-ratio: 2) {\n}(-webkit-min-device-pixel-ratio: 2)
+@media (min-aspect-ratio:16/9){}	0CSSMediaRule@media (min-aspect-ratio: 16 / 9) {\n}(min-aspect-ratio: 16 / 9)
+@media (orientation:landscape){}	0CSSMediaRule@media (orientation: landscape) {\n}(orientation: landscape)
+@media (prefers-color-scheme:dark){}	0CSSMediaRule@media (prefers-color-scheme: dark) {\n}(prefers-color-scheme: dark)
+@media (foo){}	0CSSMediaRule@media (foo) {\n}(foo)
+@media (width:calc(1px + 2px)){}	0CSSMediaRule@media (width: calc(3px)) {\n}(width: calc(3px))
+@media (foo:bar),screen{}	0CSSMediaRule@media (foo:bar), screen {\n}(foo:bar), screen
+@media screen and{}	0CSSMediaRule@media not all {\n}not all
+@media{a{color:red}}	0CSSMediaRule@media  {\n  a { color: red; }\n}1CSSStyleRulea { color: red; }a
+@media all{a{color:red}}	0CSSMediaRule@media all {\n  a { color: red; }\n}all1CSSStyleRulea { color: red; }a
+@media (width >= 100px) and (height < 5em){}	0CSSMediaRule@media (width >= 100px) and (height < 5em) {\n}(width >= 100px) and (height < 5em)
+@media ((width >= 100px) and (height < 5em)) or (hover){}	0CSSMediaRule@media ((width >= 100px) and (height < 5em)) or (hover) {\n}((width >= 100px) and (height < 5em)) or (hover)
+@media (color){@media print{a{color:red}}}	0CSSMediaRule@media (color) {\n  @media print {\n  a { color: red; }\n}\n}(color)1CSSMediaRule@media print {\n  a { color: red; }\n}print2CSSStyleRulea { color: red; }a
+@supports (display:grid){a{color:red}}	0CSSSupportsRule@supports (display:grid) {\n  a { color: red; }\n}(display:grid)1CSSStyleRulea { color: red; }a
+@supports (display: grid) and (not (display:inline-grid)){}	0CSSSupportsRule@supports (display: grid) and (not (display:inline-grid)) {\n}(display: grid) and (not (display:inline-grid))
+@supports not (foo:bar){}	0CSSSupportsRule@supports not (foo:bar) {\n}not (foo:bar)
+@supports selector(a > b){}	0CSSSupportsRule@supports selector(a > b) {\n}selector(a > b)
+@supports (  color :  red  ){}	0CSSSupportsRule@supports ( color : red ) {\n}( color : red )
+@layer a{b{color:red}}	0CSSLayerBlockRule@layer a {\n  b { color: red; }\n}a1CSSStyleRuleb { color: red; }b
+@layer a.b.c{}	0CSSLayerBlockRule@layer a.b.c {\n}a.b.c
+@layer {b{color:red}}	0CSSLayerBlockRule@layer {\n  b { color: red; }\n}1CSSStyleRuleb { color: red; }b
+@layer a,b.c , d;	0CSSLayerStatementRule@layer a, b.c, d;
+@layer a;	0CSSLayerStatementRule@layer a;
+@container (width>10px){a{color:red}}	0CSSContainerRule@container (width > 10px) {\n  a { color: red; }\n}(width > 10px)1CSSStyleRulea { color: red; }a
+@container foo (width>10px){}	0CSSContainerRule@container foo (width > 10px) {\n}foo (width > 10px)
+@container foo (min-width:10px) and (height < 5px){}	0CSSContainerRule@container foo (min-width: 10px) and (height < 5px) {\n}foo (min-width: 10px) and (height < 5px)
+@container style(--a:b){}	0CSSContainerRule@container style(--a: b) {\n}style(--a: b)
+@container style(--a: b) and (width > 1px){}	0CSSContainerRule@container style(--a: b) and (width > 1px) {\n}style(--a: b) and (width > 1px)
+@container not (width > 1px){}	0CSSContainerRule@container not (width > 1px) {\n}not (width > 1px)
+@container (inline-size >= 10em){}	0CSSContainerRule@container (inline-size >= 10em) {\n}(inline-size >= 10em)
+@scope (.a) to (.b){c{color:red}}	0CSSScopeRule@scope (.a) to (.b) {\n  c { color: red; }\n}1CSSStyleRulec { color: red; }c
+@scope (.a){}	0CSSScopeRule@scope (.a) {\n}
+@scope{a{color:red}}	0CSSScopeRule@scope {\n  a { color: red; }\n}1CSSStyleRulea { color: red; }a
+@scope (.a){:scope{color:red}img{top:1px}}	0CSSScopeRule@scope (.a) {\n  :scope { color: red; }\n  img { top: 1px; }\n}1CSSStyleRule:scope { color: red; }:scope1CSSStyleRuleimg { top: 1px; }img
+@starting-style{a{color:red}}	0CSSStartingStyleRule@starting-style {\n  a { color: red; }\n}1CSSStyleRulea { color: red; }a
+.a{@starting-style{opacity:0}}	0CSSStyleRule.a {\n  @starting-style {\n  opacity: 0;\n}\n}.a1CSSStartingStyleRule@starting-style {\n  opacity: 0;\n}2CSSNestedDeclarationsopacity: 0;
+@import "a.css";	0CSSImportRule@import url("a.css");
+@import url(a.css);	0CSSImportRule@import url("a.css");
+@import url("a.css") layer;	0CSSImportRule@import url("a.css") layer;
+@import url("a.css") layer(x.y) supports(display:grid) screen and (width > 1px);	0CSSImportRule@import url("a.css") layer(x.y) supports(display:grid) screen and (width > 1px);screen and (width > 1px)
+@import "a.css" print,screen;	0CSSImportRule@import url("a.css") print, screen;print, screen
+@import "a.css" supports(not (display:grid));	0CSSImportRule@import url("a.css") supports(not (display:grid));
+@property --x{syntax:"<length>";inherits:false;initial-value:1px}	0CSSPropertyRule@property --x { syntax: "<length>"; inherits: false; initial-value: 1px; }--x
+@property --x{syntax:"*";inherits:true}	0CSSPropertyRule@property --x { syntax: "*"; inherits: true; }--x
+@property --x{syntax:"<color>";inherits:true;initial-value:red}	0CSSPropertyRule@property --x { syntax: "<color>"; inherits: true; initial-value: red; }--x
+@property --x{inherits:true}	
+@keyframes a{from{top:1px}50%{top:2px;left:1px}to{top:3px}}	0CSSKeyframesRule@keyframes a { \n  0% { top: 1px; }\n  50% { top: 2px; left: 1px; }\n  100% { top: 3px; }\n}a1CSSKeyframeRule0% { top: 1px; }0%1CSSKeyframeRule50% { top: 2px; left: 1px; }50%1CSSKeyframeRule100% { top: 3px; }100%
+@keyframes a{0%,100%{top:1px}}	0CSSKeyframesRule@keyframes a { \n  0%, 100% { top: 1px; }\n}a1CSSKeyframeRule0%, 100% { top: 1px; }0%, 100%
+@keyframes a{0%{animation-timing-function:ease-in}}	0CSSKeyframesRule@keyframes a { \n  0% { animation-timing-function: ease-in; }\n}a1CSSKeyframeRule0% { animation-timing-function: ease-in; }0%
+@keyframes a{}	0CSSKeyframesRule@keyframes a { \n}a
+@keyframes "a b"{}	0CSSKeyframesRule@keyframes a\\ b { \n}a b
+@keyframes "abc"{from{top:1px}}	0CSSKeyframesRule@keyframes abc { \n  0% { top: 1px; }\n}abc1CSSKeyframeRule0% { top: 1px; }0%
+@-webkit-keyframes a{from{top:1px}}	0CSSKeyframesRule@-webkit-keyframes a { \n  0% { top: 1px; }\n}a1CSSKeyframeRule0% { top: 1px; }0%
+@keyframes a{from{top:1px !important}}	0CSSKeyframesRule@keyframes a { \n  0% { }\n}a1CSSKeyframeRule0% { }0%
+@font-face{font-family:x;src:url(a.woff2) format("woff2"),local(Arial)}	0CSSFontFaceRule@font-face { font-family: x; src: url("a.woff2") format("woff2"), local("Arial"); }
+@font-face{font-family:"a b";src:url(a.woff2) format(woff2) tech(variations);font-weight:100 900;font-display:swap;unicode-range:U+0-FF,U+26}	0CSSFontFaceRule@font-face { font-family: "a b"; src: url("a.woff2") format("woff2") tech(variations); font-weight: 100 900; font-display: swap; unicode-range: U+0-FF, U+26; }
+@font-face{font-family:x;src:local("A B"),local(C D);font-style:oblique 10deg 20deg;font-stretch:50% 100%}	0CSSFontFaceRule@font-face { font-family: x; src: local("A B"), local("C D"); font-style: oblique 10deg 20deg; font-stretch: 50% 100%; }
+@font-face{font-family:x;ascent-override:90%;descent-override:normal;line-gap-override:0%;size-adjust:110%;font-feature-settings:"liga" 0}	0CSSFontFaceRule@font-face { font-family: x; ascent-override: 90%; descent-override: normal; line-gap-override: 0%; size-adjust: 110%; font-feature-settings: "liga" 0; }
+@font-face{src:url(a);font-family:x,y}	0CSSFontFaceRule@font-face { src: url("a"); }
+@font-face{}	0CSSFontFaceRule@font-face { }
+@page{margin:1cm}	0CSSPageRule@page { margin: 1cm; }
+@page :first{margin:1cm}	0CSSPageRule@page :first { margin: 1cm; }:first
+@page{size:A4 landscape;@top-left{content:"a"}}	0CSSPageRule@page { size: a4 landscape; @top-left { content: "a"; } }1CSSMarginRule@top-left { content: "a"; }top-left
+@namespace svg url(http://www.w3.org/2000/svg);	0CSSNamespaceRule@namespace svg url("http://www.w3.org/2000/svg");
+@namespace url(http://www.w3.org/1999/xhtml);	0CSSNamespaceRule@namespace url("http://www.w3.org/1999/xhtml");
+@counter-style x{system:cyclic;symbols:"a" "b";suffix:" "}	0CSSCounterStyleRule@counter-style x { system: cyclic; symbols: "a" "b"; suffix: " "; }x
+@position-try --a{top:1px}	0CSSPositionTryRule@position-try --a { top: 1px; }--a
+@font-palette-values --a{font-family:x;base-palette:1}	0CSSFontPaletteValuesRule@font-palette-values --a { font-family: x; base-palette: 1; }--a
+@font-feature-values x{@styleset{a:1}}	0CSSFontFeatureValuesRule@font-feature-values x { @styleset { a: 1; } }
+@view-transition{navigation:auto}	0CSSViewTransitionRule@view-transition { navigation: auto; }
+@foo{a{color:red}}	
+@foo;	
+a{color:red;;foo:bar;color:}	0CSSStyleRulea { color: red; }a
+a:is(b,c):not(.d):where(e){color:red}	0CSSStyleRulea:is(b, c):not(.d):where(e) { color: red; }a:is(b, c):not(.d):where(e)
+a::before,a:after{content:"x"}	0CSSStyleRulea::before, a::after { content: "x"; }a::before, a::after
+a::after{content:"\\"x\\"";quotes:none}	0CSSStyleRulea::after { content: "\\"x\\""; quotes: none; }a::after
+[a=b],[a="b c" i],[a|=b],[a^="x" s],[a]{top:0}	
+a:nth-child(2n+1 of .b),a:nth-of-type(odd),a:nth-last-child(-n+3){top:0}	0CSSStyleRulea:nth-child(2n+1 of .b), a:nth-of-type(2n+1), a:nth-last-child(-n+3) { top: 0px; }a:nth-child(2n+1 of .b), a:nth-of-type(2n+1), a:nth-last-child(-n+3)
+:host(.a) b,::slotted(c),:host-context(d),::part(e f){top:0}	0CSSStyleRule:host(.a) b, ::slotted(c), :host-context(d), ::part(e f) { top: 0px; }:host(.a) b, ::slotted(c), :host-context(d), ::part(e f)
+*{top:0}	0CSSStyleRule* { top: 0px; }*
+*|*{top:0}	0CSSStyleRule* { top: 0px; }*
+.\\31 a,.a\\:b,#\\#x{top:0}	0CSSStyleRule.\\31 a, .a\\:b, #\\#x { top: 0px; }.\\31 a, .a\\:b, #\\#x
+:root{--a:  1px ;--b:{a:b};--c:;color:var(--a, red)}	0CSSStyleRule:root { --a: 1px; --b: {a:b}; --c: ; color: var(--a, red); }:root
+a{font:12px/2 a,b;border:1px solid red;margin:0}	0CSSStyleRulea { font: 12px / 2 a, b; border: 1px solid red; margin: 0px; }a
+a{color:rgb(1 2 3 / 50%);width:calc(1px + 2em)}	0CSSStyleRulea { color: rgba(1, 2, 3, 0.5); width: calc(2em + 1px); }a
+a{width:1px;width:2px;width:foo}	0CSSStyleRulea { width: 2px; }a
+a{-webkit-box-shadow:0 0 1px red;-webkit-foo:1}	0CSSStyleRulea { box-shadow: red 0px 0px 1px; }a
+a:hover:focus-visible::selection{color:red}	0CSSStyleRulea:hover:focus-visible::selection { color: red; }a:hover:focus-visible::selection
+a::-webkit-scrollbar{width:1px}	0CSSStyleRulea::-webkit-scrollbar { width: 1px; }a::-webkit-scrollbar
+a::-webkit-foo{width:1px}	0CSSStyleRulea::-webkit-foo { width: 1px; }a::-webkit-foo
+a::foo{width:1px}	
+a:foo{width:1px}	
+a{color:red}}b{color:blue}	0CSSStyleRulea { color: red; }a
+a{color:red	0CSSStyleRulea { color: red; }a
+<!-- a{color:red} --> b{top:0}	0CSSStyleRulea { color: red; }a0CSSStyleRuleb { top: 0px; }b
+@media screen{@import "a.css";a{color:red}}	0CSSMediaRule@media screen {\n  a { color: red; }\n}screen1CSSStyleRulea { color: red; }a
+@media screen{@font-face{font-family:x}@keyframes y{from{top:0}}@layer z;}	0CSSMediaRule@media screen {\n  @font-face { font-family: x; }\n  @keyframes y { \n  0% { top: 0px; }\n}\n  @layer z;\n}screen1CSSFontFaceRule@font-face { font-family: x; }1CSSKeyframesRule@keyframes y { \n  0% { top: 0px; }\n}y2CSSKeyframeRule0% { top: 0px; }0%1CSSLayerStatementRule@layer z;
+@supports (foo:bar){a{color:red}}	0CSSSupportsRule@supports (foo:bar) {\n  a { color: red; }\n}(foo:bar)1CSSStyleRulea { color: red; }a
+@supports (--a:b){}	0CSSSupportsRule@supports (--a:b) {\n}(--a:b)
+@supports foo(bar){}	0CSSSupportsRule@supports foo(bar) {\n}foo(bar)
+@supports font-tech(color-COLRv1){}	0CSSSupportsRule@supports font-tech(color-COLRv1) {\n}font-tech(color-COLRv1)
+@supports (width: calc(1px)) or (top:0){}	0CSSSupportsRule@supports (width: calc(1px)) or (top:0) {\n}(width: calc(1px)) or (top:0)
+@supports{a{}}	
+@media (min-width:100px) and (max-width:200px){}	0CSSMediaRule@media (min-width: 100px) and (max-width: 200px) {\n}(min-width: 100px) and (max-width: 200px)
+@media (min-width:100px)and (max-width:200px){}	0CSSMediaRule@media (min-width: 100px) and (max-width: 200px) {\n}(min-width: 100px) and (max-width: 200px)
+@media speech,tv{}	0CSSMediaRule@media speech, tv {\n}speech, tv
+@media (grid:0){}	0CSSMediaRule@media (grid: 0) {\n}(grid: 0)
+@media (color-gamut:p3){}	0CSSMediaRule@media (color-gamut: p3) {\n}(color-gamut: p3)
+@media (display-mode:standalone){}	0CSSMediaRule@media (display-mode: standalone) {\n}(display-mode: standalone)
+@media (update:fast){}	0CSSMediaRule@media (update: fast) {\n}(update: fast)
+@media (scripting:enabled){}	0CSSMediaRule@media (scripting: enabled) {\n}(scripting: enabled)
+@media (prefers-reduced-motion){}	0CSSMediaRule@media (prefers-reduced-motion) {\n}(prefers-reduced-motion)
+@media (prefers-reduced-motion:reduce){}	0CSSMediaRule@media (prefers-reduced-motion: reduce) {\n}(prefers-reduced-motion: reduce)
+@media (prefers-contrast:more){}	0CSSMediaRule@media (prefers-contrast: more) {\n}(prefers-contrast: more)
+@media (forced-colors:active){}	0CSSMediaRule@media (forced-colors: active) {\n}(forced-colors: active)
+@media (dynamic-range:high){}	0CSSMediaRule@media (dynamic-range: high) {\n}(dynamic-range: high)
+@media (width){}	0CSSMediaRule@media (width) {\n}(width)
+@media (width=100px){}	0CSSMediaRule@media (width = 100px) {\n}(width = 100px)
+@media (100px=width){}	0CSSMediaRule@media (100px = width) {\n}(100px = width)
+@media (100px > width){}	0CSSMediaRule@media (100px > width) {\n}(100px > width)
+@media (100px > width > 50px){}	0CSSMediaRule@media (100px > width > 50px) {\n}(100px > width > 50px)
+@media (100px < width > 50px){}	0CSSMediaRule@media (100px < width > 50px) {\n}(100px < width > 50px)
+@media (width:100){}	0CSSMediaRule@media (width:100) {\n}(width:100)
+@media (width:0){}	0CSSMediaRule@media (width: 0) {\n}(width: 0)
+@media (min-width:-1px){}	0CSSMediaRule@media (min-width: -1px) {\n}(min-width: -1px)
+@media (device-width:100px){}	0CSSMediaRule@media (device-width: 100px) {\n}(device-width: 100px)
+@media (aspect-ratio:1){}	0CSSMediaRule@media (aspect-ratio: 1 / 1) {\n}(aspect-ratio: 1 / 1)
+@media (aspect-ratio > 4/3){}	0CSSMediaRule@media (aspect-ratio > 4 / 3) {\n}(aspect-ratio > 4 / 3)
+@media (max-color:8){}	0CSSMediaRule@media (max-color: 8) {\n}(max-color: 8)

@@ -1,0 +1,178 @@
+// The connections of a browser context: kept open between requests, six at most to one host, as
+// Chromium has it.
+
+import net::tls
+import std
+import std::mem
+import std::time
+
+const MOST_PER_HOST: usize = 6
+
+struct Idle {
+    link: Link,
+    until: std::Instant,
+}
+
+// The right to one of a host's places, and an open connection to go with it if there was one.
+struct Grant {
+    link: ?Link,
+}
+
+struct Waiter {
+    ticket: u64,
+    priority: u8,
+    // Requested when `grant` is there.
+    called: std::Stop,
+    grant: ?Grant,
+}
+
+struct Group {
+    idle: List<Idle>,
+    // Places taken by requests.
+    taken: usize,
+    waiting: List<Waiter>,
+}
+
+struct Groups {
+    groups: Map<String, Group>,
+    next_ticket: u64,
+}
+
+// Shared by all tasks of a context: they borrow it.
+pub struct Pool {
+    state: std::Mutex<Groups>,
+    // The system's certificates, once a request needed them.
+    roots: std::Mutex<?tls::Roots>,
+    // What the loop asked of each socket.
+    outboxes: std::Mutex<Map<u64, Outbox>>,
+    // The servers that a socket shakes hands with, and the sockets that wait for their turn.
+    handshakes: std::Mutex<Map<String, List<Shaker>>>,
+}
+
+pub fn Pool.new() Pool {
+    return Pool{
+        state: std::Mutex<Groups>.new(Groups{ groups: Map<String, Group>.new(), next_ticket: 1 }),
+        roots: std::Mutex<?tls::Roots>.new(null),
+        outboxes: std::Mutex<Map<u64, Outbox>>.new(Map<u64, Outbox>.new()),
+        handshakes: std::Mutex<Map<String, List<Shaker>>>.new(Map<String, List<Shaker>>.new()),
+    }
+}
+
+// Requests with equal keys can use each other's connections.
+fn (request: Request).pool_key() String {
+    var key = "${request.url.scheme()}:${request.url.host()}"
+    if request.any_certificate {
+        key->push('!')
+    }
+    if request.proxy != null {
+        key->append(" ${request.proxy.url.host()} ${request.proxy.authorization}")
+    }
+    return key
+}
+
+// The newest idle connection that is still good, or a free place; null when all are taken.
+fn (g: mut Group)->grant(now: std::Instant) ?Grant {
+    for let idle = g.idle->pop() {
+        if now < idle.until {
+            g.taken += 1
+            return Grant{ link: own idle.link }
+        }
+    }
+    if g.taken < MOST_PER_HOST {
+        g.taken += 1
+        return Grant{ link: null }
+    }
+    return null
+}
+
+// Waits for a place as long as `io` lets it; null when that stopped.
+fn (p: Pool).acquire(key: String, priority: u8, io: std::Io) ?Grant {
+    let now: std::Instant = time::monotonic(io)
+    let called = std::Stop.new()
+    let heard: std::Stop = called.after(0s)
+    let ticket: u64
+    lock mut p.state {
+        if !p.state.groups.contains(key) {
+            p.state.groups->put(
+                key.clone(),
+                Group{ idle: List<Idle>.new(), taken: 0, waiting: List<Waiter>.new() },
+            )
+        }
+        let quick: ?Grant = p.state.groups->at(key)->grant(now)
+        if quick != null {
+            return quick
+        }
+        ticket = p.state.next_ticket
+        p.state.next_ticket += 1
+        p.state.groups->at(key).waiting->push(
+            Waiter{ ticket: ticket, priority: priority, called: own called, grant: null },
+        )
+    }
+    let io_call: std::Io = io.until(heard)
+    for time::sleep(3600s, io_call).error == null {}
+    var granted: ?Grant = null
+    lock mut p.state {
+        let group: mut Group = mut p.state.groups->at(key)
+        let at: ?usize = group.waiting.index_where(fn(w: Waiter) bool {
+            return w.ticket == ticket
+        })
+        if at != null {
+            var waiter: Waiter = group.waiting->remove_at(at)
+            granted = mem::replace(mut waiter.grant, null)
+        }
+    }
+    if granted != null && (io.cancelled() || io.timed_out()) {
+        // It got its place just as it stopped: the next one takes it.
+        p.release(key, own granted.link, time::monotonic(io) + 60s)
+        return null
+    }
+    return granted
+}
+
+// Gives a place back, with its connection if that can serve another request before `until`.
+fn (p: Pool).release(key: String, link: own ?Link, until: std::Instant) {
+    lock mut p.state {
+        let group: mut Group = mut p.state.groups->at(key)
+        var best: ?usize = null
+        var highest: u8 = 0
+        for i, waiter in group.waiting {
+            if waiter.grant == null && (best == null || waiter.priority > highest) {
+                best = i
+                highest = waiter.priority
+            }
+        }
+        if best != null {
+            // The place goes on to it.
+            group.waiting[best].grant = Grant{ link: own link }
+            group.waiting[best].called.request()
+        } else {
+            group.taken -= 1
+            if link != null {
+                group.idle->push(Idle{ link: own link, until: until })
+            }
+        }
+    }
+}
+
+// Drops the idle connections of a host: one of them was found dead.
+fn (p: Pool).forget_idle(key: String) {
+    lock mut p.state {
+        p.state.groups->at(key).idle->clear()
+    }
+}
+
+// Closes every connection that no request uses.
+pub fn (p: Pool).close_idle() {
+    lock mut p.state {
+        p.state.groups->keep_where(fn(entry: std::MapEntry<String, Group>) bool {
+            return entry.value.taken > 0 || entry.value.waiting.len() > 0
+        })
+        var busy = List<String>.new()
+        for entry in p.state.groups.entries() {
+            busy->push(entry.key.clone())
+        }
+        for key in busy {
+            p.state.groups->at(key).idle->clear()
+        }
+    }
+}

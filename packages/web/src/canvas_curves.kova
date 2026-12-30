@@ -1,0 +1,419 @@
+import gfx::raster
+import std::math
+
+// The shapes of canvas paths beyond lines and curves, as Blink hands them to Skia, and SVG path
+// data.
+
+const TURN: f64 = 6.283185307179586
+
+// Where an arc ends when it goes from `start` the way it is told: Blink's `AdjustEndAngle`, after
+// bringing `start` into one turn.
+fn arc_sweep(start: f64, end: f64, backwards: bool) f64 {
+    let sweep: f64 = end - start
+    if !backwards {
+        if sweep >= TURN {
+            return TURN
+        }
+        if sweep < 0.0 {
+            return TURN - (0.0 - sweep) % TURN
+        }
+        return sweep
+    }
+    if sweep <= -TURN {
+        return -TURN
+    }
+    if sweep > 0.0 {
+        return sweep % TURN - TURN
+    }
+    return sweep
+}
+
+// `arc` and `ellipse`.
+pub fn extend_ellipse(
+    path: mut raster::Path,
+    x: f64,
+    y: f64,
+    radius_x: f64,
+    radius_y: f64,
+    rotation: f64,
+    start: f64,
+    end: f64,
+    backwards: bool,
+) {
+    var from: f64 = start % TURN
+    if from < 0.0 {
+        from += TURN
+    }
+    let sweep: f64 = arc_sweep(from, from + (end - start), backwards)
+    // Also an arc without length or radius draws the line to its start.
+    path->add_arc(f32(x), f32(y), f32(radius_x), f32(radius_y), rotation, from, sweep)
+}
+
+// `arcTo`: a line to where a circle touches both arms of a corner, then around it.
+pub fn extend_corner(path: mut raster::Path, x1: f64, y1: f64, x2: f64, y2: f64, radius: f64) {
+    let from: ?raster::Point = path.last_point()
+    if from == null {
+        path->move_to(f32(x1), f32(y1))
+        return
+    }
+    let ax: f64 = x1 - f64(from.x)
+    let ay: f64 = y1 - f64(from.y)
+    let bx: f64 = x2 - x1
+    let by: f64 = y2 - y1
+    let a: f64 = math::hypot(ax, ay)
+    let b: f64 = math::hypot(bx, by)
+    let cosine: f64 = (ax * bx + ay * by) / (a * b)
+    let sine: f64 = (ax * by - ay * bx) / (a * b)
+    let flat: bool = a == 0.0 || b == 0.0 || math::abs(sine) <= 1.0 / 4096.0
+    if radius == 0.0 || flat {
+        path->line_to(f32(x1), f32(y1))
+        return
+    }
+    let along: f64 = math::abs(radius * (1.0 - cosine) / sine)
+    path->line_to(f32(x1 - along * ax / a), f32(y1 - along * ay / a))
+    path->conic_to(
+        f32(x1),
+        f32(y1),
+        f32(x1 + along * bx / b),
+        f32(y1 + along * by / b),
+        f32(math::sqrt(0.5 + cosine * 0.5)),
+    )
+}
+
+pub fn extend_rect(path: mut raster::Path, x: f64, y: f64, width: f64, height: f64) {
+    path->move_to(f32(x), f32(y))
+    path->line_to(f32(x + width), f32(y))
+    path->line_to(f32(x + width), f32(y + height))
+    path->line_to(f32(x), f32(y + height))
+    path->close()
+}
+
+// The weight of a quarter of an ellipse.
+const QUARTER_WEIGHT: f32 = 0.70710677
+
+// The radii are those of the corners from the top left clockwise.
+pub fn extend_round_rect(
+    path: mut raster::Path,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    radii: [4]FlatPoint,
+) {
+    var r: [4]FlatPoint = radii
+    // Radii that don't fit shrink together.
+    let w: f64 = math::abs(width)
+    let h: f64 = math::abs(height)
+    var fit: f64 = 1.0
+    fit = fitting(fit, w, r[0].x + r[1].x)
+    fit = fitting(fit, w, r[3].x + r[2].x)
+    fit = fitting(fit, h, r[0].y + r[3].y)
+    fit = fitting(fit, h, r[1].y + r[2].y)
+    for i in 0..<4 {
+        r[i] = FlatPoint{ x: r[i].x * fit, y: r[i].y * fit }
+        if r[i].x <= 0.0 || r[i].y <= 0.0 {
+            r[i] = FlatPoint{ x: 0.0, y: 0.0 }
+        }
+    }
+    // A negative size draws the shape mirrored: the corners stay with their sides.
+    let sx: f64 = math::copysign(1.0, width)
+    let sy: f64 = math::copysign(1.0, height)
+    let right: f64 = x + width
+    let bottom: f64 = y + height
+    path->move_to(f32(x + sx * r[0].x), f32(y))
+    path->line_to(f32(right - sx * r[1].x), f32(y))
+    round_corner(mut path, right, y, right, y + sy * r[1].y, r[1])
+    path->line_to(f32(right), f32(bottom - sy * r[2].y))
+    round_corner(mut path, right, bottom, right - sx * r[2].x, bottom, r[2])
+    path->line_to(f32(x + sx * r[3].x), f32(bottom))
+    round_corner(mut path, x, bottom, x, bottom - sy * r[3].y, r[3])
+    path->line_to(f32(x), f32(y + sy * r[0].y))
+    round_corner(mut path, x, y, x + sx * r[0].x, y, r[0])
+    path->close()
+    path->move_to(f32(x), f32(y))
+}
+
+fn fitting(fit: f64, side: f64, radii: f64) f64 {
+    if radii > side && radii > 0.0 {
+        return math::min(fit, side / radii)
+    }
+    return fit
+}
+
+fn round_corner(path: mut raster::Path, x1: f64, y1: f64, x: f64, y: f64, radius: FlatPoint) {
+    if radius.x > 0.0 {
+        path->conic_to(f32(x1), f32(y1), f32(x), f32(y), QUARTER_WEIGHT)
+    }
+}
+
+// ---- SVG path data --------------------------------------------------------------------------------------------------
+
+struct PathScanner {
+    at: usize,
+}
+
+fn (s: mut PathScanner)->skip_spaces(text: String) {
+    for s.at < text.len() && is_space(text[s.at]) {
+        s.at += 1
+    }
+}
+
+fn (s: mut PathScanner)->skip_comma(text: String) {
+    s->skip_spaces(text)
+    if s.at < text.len() && text[s.at] == ',' {
+        s.at += 1
+        s->skip_spaces(text)
+    }
+}
+
+fn (s: mut PathScanner)->number(text: String) ?f64 {
+    s->skip_comma(text)
+    let start: usize = s.at
+    var end: usize = start + css_number_length(text[start..])
+    // SVG also takes `1.`, and a leading dot.
+    if end < text.len() && text[end] == '.' && end > start && !text[start..<end].contains(".") {
+        end += 1
+        s.at = end
+        return f64.parse(text[start..<(end - 1)].trim_prefix("+"))
+    }
+    if end == start {
+        return null
+    }
+    s.at = end
+    return f64.parse(text[start..<end].trim_prefix("+"))
+}
+
+// The flag of an arc: one digit, with nothing needed behind it.
+fn (s: mut PathScanner)->flag(text: String) ?f64 {
+    s->skip_comma(text)
+    if s.at >= text.len() {
+        return null
+    }
+    let b: u8 = text[s.at]
+    if b != '0' && b != '1' {
+        return null
+    }
+    s.at += 1
+    return f64(b - '0')
+}
+
+fn argument_count(command: u8) ?usize {
+    match command | 0x20 {
+        'm', 'l', 't' => return 2
+        'h', 'v' => return 1
+        'c' => return 6
+        's', 'q' => return 4
+        'a' => return 7
+        'z' => return 0
+        _ => return null
+    }
+}
+
+// Appends path data; what is before a mistake counts. False when there was one.
+pub fn read_path_data(text: String, path: mut raster::Path) bool {
+    var s = PathScanner{ at: 0 }
+    var x: f64 = 0.0
+    var y: f64 = 0.0
+    var start_x: f64 = 0.0
+    var start_y: f64 = 0.0
+    // The control point before, for the smooth curves.
+    var control_x: f64 = 0.0
+    var control_y: f64 = 0.0
+    var before: u8 = 0
+    var command: u8 = 0
+    s->skip_spaces(text)
+    for s.at < text.len() {
+        let b: u8 = text[s.at]
+        if (b | 0x20) >= 'a' && (b | 0x20) <= 'z' {
+            command = b
+            s.at += 1
+        } else if command == 0 || (command | 0x20) == 'z' {
+            return false
+        } else if command == 'm' {
+            // More points after a move are lines.
+            command = 'l'
+        } else if command == 'M' {
+            command = 'L'
+        }
+        let count: ?usize = argument_count(command)
+        if count == null || (before == 0 && (command | 0x20) != 'm') {
+            return false
+        }
+        var a: [7]f64 = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+        for i in 0..<count {
+            let n: ?f64
+            if count == 7 && (i == 3 || i == 4) {
+                n = s->flag(text)
+            } else {
+                n = s->number(text)
+            }
+            if n == null {
+                return false
+            }
+            a[i] = n
+        }
+        let lower: u8 = command | 0x20
+        // Relative ones begin at the pen.
+        if command == lower && lower != 'z' {
+            match lower {
+                'h' => a[0] += x
+                'v' => a[0] += y
+                'a' => {
+                    a[5] += x
+                    a[6] += y
+                }
+                _ => {
+                    for i in 0..<count {
+                        if i % 2 == 0 {
+                            a[i] += x
+                        } else {
+                            a[i] += y
+                        }
+                    }
+                }
+            }
+        }
+        match lower {
+            'm' => {
+                x = a[0]
+                y = a[1]
+                start_x = x
+                start_y = y
+                path->move_to(f32(x), f32(y))
+            }
+            'l' => {
+                x = a[0]
+                y = a[1]
+                path->line_to(f32(x), f32(y))
+            }
+            'h' => {
+                x = a[0]
+                path->line_to(f32(x), f32(y))
+            }
+            'v' => {
+                y = a[0]
+                path->line_to(f32(x), f32(y))
+            }
+            'c' => {
+                path->cubic_to(f32(a[0]), f32(a[1]), f32(a[2]), f32(a[3]), f32(a[4]), f32(a[5]))
+                control_x = a[2]
+                control_y = a[3]
+                x = a[4]
+                y = a[5]
+            }
+            's' => {
+                let first_x: f64
+                let first_y: f64
+                if before == 'c' || before == 's' {
+                    first_x = 2.0 * x - control_x
+                    first_y = 2.0 * y - control_y
+                } else {
+                    first_x = x
+                    first_y = y
+                }
+                path->cubic_to(
+                    f32(first_x),
+                    f32(first_y),
+                    f32(a[0]),
+                    f32(a[1]),
+                    f32(a[2]),
+                    f32(a[3]),
+                )
+                control_x = a[0]
+                control_y = a[1]
+                x = a[2]
+                y = a[3]
+            }
+            'q' => {
+                path->quad_to(f32(a[0]), f32(a[1]), f32(a[2]), f32(a[3]))
+                control_x = a[0]
+                control_y = a[1]
+                x = a[2]
+                y = a[3]
+            }
+            't' => {
+                if before == 'q' || before == 't' {
+                    control_x = 2.0 * x - control_x
+                    control_y = 2.0 * y - control_y
+                } else {
+                    control_x = x
+                    control_y = y
+                }
+                path->quad_to(f32(control_x), f32(control_y), f32(a[0]), f32(a[1]))
+                x = a[0]
+                y = a[1]
+            }
+            'a' => {
+                extend_svg_arc(mut path, x, y, a)
+                x = a[5]
+                y = a[6]
+            }
+            _ => {
+                path->close()
+                x = start_x
+                y = start_y
+            }
+        }
+        before = lower
+        s->skip_spaces(text)
+        if (lower != 'z') && s.at < text.len() && text[s.at] == ',' {
+            s->skip_comma(text)
+            if s.at >= text.len() {
+                return false
+            }
+        }
+    }
+    return true
+}
+
+// The arc of SVG: radii, rotation in degrees, two flags, and where it ends; from its end points to
+// its centre as the specification says.
+fn extend_svg_arc(path: mut raster::Path, x0: f64, y0: f64, a: [7]f64) {
+    let x: f64 = a[5]
+    let y: f64 = a[6]
+    if x == x0 && y == y0 {
+        return
+    }
+    var rx: f64 = math::abs(a[0])
+    var ry: f64 = math::abs(a[1])
+    if rx == 0.0 || ry == 0.0 {
+        path->line_to(f32(x), f32(y))
+        return
+    }
+    let turn: f64 = a[2] * math::PI / 180.0
+    let c: f64 = math::cos(turn)
+    let s: f64 = math::sin(turn)
+    let half_x: f64 = (x0 - x) / 2.0
+    let half_y: f64 = (y0 - y) / 2.0
+    let px: f64 = c * half_x + s * half_y
+    let py: f64 = c * half_y - s * half_x
+    let over: f64 = px * px / (rx * rx) + py * py / (ry * ry)
+    if over > 1.0 {
+        rx *= math::sqrt(over)
+        ry *= math::sqrt(over)
+    }
+    let below: f64 = rx * rx * py * py + ry * ry * px * px
+    var k: f64 = math::sqrt(math::max(rx * rx * ry * ry / below - 1.0, 0.0))
+    if a[3] == a[4] {
+        k = 0.0 - k
+    }
+    let qx: f64 = k * rx * py / ry
+    let qy: f64 = 0.0 - k * ry * px / rx
+    let start: f64 = math::atan2((py - qy) / ry, (px - qx) / rx)
+    let end: f64 = math::atan2((0.0 - py - qy) / ry, (0.0 - px - qx) / rx)
+    var sweep: f64 = end - start
+    if a[4] == 0.0 && sweep > 0.0 {
+        sweep -= TURN
+    } else if a[4] != 0.0 && sweep < 0.0 {
+        sweep += TURN
+    }
+    path->add_arc(
+        f32(c * qx - s * qy + (x0 + x) / 2.0),
+        f32(s * qx + c * qy + (y0 + y) / 2.0),
+        f32(rx),
+        f32(ry),
+        turn,
+        start,
+        sweep,
+    )
+}

@@ -1,0 +1,435 @@
+import jsvm
+import play::clone
+import play::os
+import play::wire
+import std::mem
+
+// `N.process`, and the runner's worker processes.
+
+pub struct Child {
+    callback: jsvm::Value,
+    pid: i64,
+    // A worker of the runner: its end is the event `workerexit`.
+    worker: bool,
+    // How much memory it may have, in bytes; 0 for any.
+    memory: u64,
+    // What still comes from it: its outputs, and its end.
+    expected: u32,
+    // Whether all messages of a worker have come, and how it ended when they hadn't.
+    is_read: bool = false,
+    end: ?wire::ProcessEvent = null,
+}
+
+fn (_: mut Host)->n_process_cwd(vm: mut jsvm::Vm, _: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let text: String!os::OsError = os::working_directory()
+    if text.error != null {
+        return throw_os(mut vm, text.error)
+    }
+    return vm->string(text)
+}
+
+fn (_: mut Host)->n_process_chdir(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    return try nothing_or(mut vm, os::change_directory(text_at(vm, args, 0)).error)
+}
+
+// Everything written before has gone out already: `write` and messages to the parent don't wait.
+fn (h: mut Host)->n_process_exit(vm: jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    h.browser->write_videos()
+    os::exit_now(i32(within(number_at(vm, args, 0), -2_147_483_648, 2_147_483_647)) & 0xFF)
+    return jsvm::UNDEFINED
+}
+
+fn (_: mut Host)->n_process_write(vm: jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let fd: i32 = i32(within(number_at(vm, args, 0), -2_147_483_648, 2_147_483_647))
+    let v: jsvm::Value = vm.arg(args, 1)
+    // A reader that has gone is no error here: `blinkrun | head`.
+    if v.is_string() {
+        let text: String = vm.text(v)
+        if os::write_all(fd, text.bytes()).error != null {}
+    } else if os::write_all(fd, bytes_of(vm, v)).error != null {}
+    return jsvm::UNDEFINED
+}
+
+fn (_: mut Host)->n_process_columns(vm: jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    return jsvm::Value.number(
+        f64(
+            os::terminal_columns(i32(within(number_at(vm, args, 0), -2_147_483_648, 2_147_483_647)))
+        ),
+    )
+}
+
+fn (_: mut Host)->n_process_is_tty(vm: jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    return jsvm::Value.boolean(
+        os::is_terminal(i32(within(number_at(vm, args, 0), -2_147_483_648, 2_147_483_647))),
+    )
+}
+
+fn (_: mut Host)->n_process_usage(vm: mut jsvm::Vm, _: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let used: os::Usage = os::usage()
+    let o: jsvm::Value = vm->object()
+    put_number(mut vm, o, "rss", used.resident)
+    put_number(mut vm, o, "heapUsed", f64(vm.heap_bytes()))
+    put_number(mut vm, o, "userCpu", used.user)
+    put_number(mut vm, o, "systemCpu", used.system)
+    put_number(mut vm, o, "childrenCpu", os::time_of_children())
+    return o
+}
+
+fn channel_of(name: String) os::Channel {
+    match name {
+        "pipe" => return os::Channel.Pipe
+        "inherit" => return os::Channel.Inherit
+        _ => return os::Channel.Nothing
+    }
+}
+
+fn read_program(vm: mut jsvm::Vm, o: jsvm::Value) os::Program {
+    let file: String = text_field(mut vm, o, "file") ?? ""
+    var arguments = List<String>.new()
+    arguments->push(file.clone())
+    let given: jsvm::Value = field(mut vm, o, "args")
+    arguments->append(texts_of(vm, given))
+    var environment = List<String>.new()
+    let env: jsvm::Value = field(mut vm, o, "env")
+    if env.is_object() {
+        let count: u32 = vm.plain_count(env) ?? 0
+        for i in 0..<count {
+            let v: jsvm::Value = vm.plain_value(env, i)
+            if v.is_string() {
+                let name: jsvm::Value = vm->key_value(vm.plain_key(env, i))
+                environment->push("${vm.text(name)}=${vm.text(v)}")
+            }
+        }
+    }
+    let ways: jsvm::Value = field(mut vm, o, "stdio")
+    let stdio: List<String> = texts_of(vm, ways)
+    var channels: [3]os::Channel = [os::Channel.Pipe, os::Channel.Pipe, os::Channel.Pipe]
+    for i in 0..<3 {
+        if i < stdio.len() {
+            channels[i] = channel_of(stdio[i])
+        }
+    }
+    return os::Program{
+        file: own file,
+        arguments: own arguments,
+        environment: own environment,
+        directory: text_field(mut vm, o, "cwd"),
+        stdin: channels[0],
+        stdout: channels[1],
+        stderr: channels[2],
+    }
+}
+
+fn (h: mut Host)->n_process_spawn(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let options: jsvm::Value = vm.arg(args, 0)
+    let program: os::Program = read_program(mut vm, options)
+    let started: os::Started!os::OsError = program.start(flag_field(mut vm, options, "detached"))
+    let id: u32 = h->take_id()
+    if started.error != null {
+        // The one who asked hears of it in a turn of its own.
+        let name: jsvm::Value = vm->string("error")
+        let code: String = started.error.code()
+        let reason: jsvm::Value = failure(mut vm, "Error", "spawn ${program.file} ${code}", code)
+        h.timers->set(
+            h->take_id(),
+            vm->bound_function(vm.arg(args, 1), jsvm::UNDEFINED, [name, reason]),
+            h.clock(),
+            0,
+            false,
+        )
+        let o: jsvm::Value = vm->object()
+        put_number(mut vm, o, "process", f64(id))
+        put_number(mut vm, o, "pid", 0)
+        return o
+    }
+    var expected: u32 = 1
+    if started.stdout >= 0 {
+        expected += 1
+    }
+    if started.stderr >= 0 {
+        expected += 1
+    }
+    let child = Child{
+        callback: vm.arg(args, 1),
+        pid: started.pid,
+        worker: false,
+        memory: 0,
+        expected: expected,
+        ..
+    }
+    h.children->put(id, own child)
+    h.sockets->put(id, Socket.new(jsvm::UNDEFINED))
+    h.jobs->push(Job.Attend{ id: id, started: started })
+    let o: jsvm::Value = vm->object()
+    put_number(mut vm, o, "process", f64(id))
+    put_number(mut vm, o, "pid", f64(started.pid))
+    return o
+}
+
+// The pipe to a child counts what waits as a socket does.
+fn (h: mut Host)->n_process_write_stdin(vm: jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    return try h->n_net_write(vm, args)
+}
+
+fn (h: mut Host)->n_process_close_stdin(vm: jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    h.jobs->push(Job.Finish{ id: id_at(vm, args, 0) })
+    return jsvm::UNDEFINED
+}
+
+fn (_: mut Host)->n_process_kill(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let signal: jsvm::Value = vm.arg(args, 1)
+    let number: i32
+    if signal.is_string() {
+        number = os::signal_number(vm.text(signal))
+    } else {
+        number = 0
+    }
+    return try nothing_or(
+        mut vm,
+        os::kill(
+            i64(within(number_at(vm, args, 0), -9_007_199_254_740_991, 9_007_199_254_740_991)),
+            number,
+        ).error,
+    )
+}
+
+fn (_: mut Host)->n_process_spawn_sync(
+    vm: mut jsvm::Vm,
+    args: jsvm::Args,
+) jsvm::Value!jsvm::Thrown {
+    let options: jsvm::Value = vm.arg(args, 0)
+    let program: os::Program = read_program(mut vm, options)
+    let input: List<u8> = bytes_field(mut vm, options, "input") ?? List<u8>.new()
+    let timeout: f64 = number_field(mut vm, options, "timeout", 0)
+    let signal: i32 = os::signal_number(text_field(mut vm, options, "killSignal") ?? "SIGTERM")
+    let ran: os::Ran!os::OsError = program.run(input, timeout, signal)
+    let o: jsvm::Value = vm->object()
+    if ran.error != null {
+        put_number(mut vm, o, "pid", 0)
+        put(mut vm, o, "status", jsvm::NULL)
+        put(mut vm, o, "signal", jsvm::NULL)
+        let none: jsvm::Value = vm->array([jsvm::NULL, jsvm::NULL, jsvm::NULL])
+        put(mut vm, o, "output", none)
+        let error: jsvm::Value = failure(mut vm, "Error", ran.error.code(), ran.error.code())
+        put(mut vm, o, "error", error)
+        return o
+    }
+    put_number(mut vm, o, "pid", f64(ran.pid))
+    if ran.code != null {
+        put_number(mut vm, o, "status", f64(ran.code))
+    } else {
+        put(mut vm, o, "status", jsvm::NULL)
+    }
+    if ran.signal != null {
+        put_text(mut vm, o, "signal", os::signal_name(ran.signal))
+    } else {
+        put(mut vm, o, "signal", jsvm::NULL)
+    }
+    var output = List<jsvm::Value>.new()
+    output->push(jsvm::NULL)
+    if program.stdout == os::Channel.Pipe {
+        output->push(new_bytes(mut vm, ran.output.clone()))
+    } else {
+        output->push(jsvm::NULL)
+    }
+    if program.stderr == os::Channel.Pipe {
+        output->push(new_bytes(mut vm, ran.errors.clone()))
+    } else {
+        output->push(jsvm::NULL)
+    }
+    let list: jsvm::Value = vm->array(output)
+    put(mut vm, o, "output", list)
+    if ran.timed_out {
+        let error: jsvm::Value = failure(mut vm, "Error", "ETIMEDOUT", "ETIMEDOUT")
+        put(mut vm, o, "error", error)
+    }
+    return o
+}
+
+fn (h: mut Host)->hear_process(vm: mut jsvm::Vm, id: u32, event: own wire::ProcessEvent) {
+    let child: ?mut Child = mut h.children->get(id)
+    if child == null {
+        return
+    }
+    let callback: jsvm::Value = child.callback
+    let worker: bool = child.worker
+    let limit: u64 = child.memory
+    let child_pid: i64 = child.pid
+    if worker && !child.is_read {
+        // The last words of a worker come before its end, whichever of the two is heard first.
+        child.end = own event
+        h.jobs->push(Job.GiveUp{ id: id })
+        return
+    }
+    match event {
+        wire::ProcessEvent.OutputEnded, wire::ProcessEvent.Exited => child.expected -= 1
+        _ => {}
+    }
+    if child.expected == 0 {
+        h.children->remove(id)
+        h.sockets->remove(id)
+        h.jobs->push(Job.Drop{ id: id })
+    }
+    let o: jsvm::Value = vm->object()
+    match event {
+        wire::ProcessEvent.Output => {
+            put_number(mut vm, o, "fd", f64(event.fd))
+            put_bytes(mut vm, o, "data", own event.bytes)
+            h->say(mut vm, callback, "data", o)
+        }
+        wire::ProcessEvent.OutputEnded => {
+            put_number(mut vm, o, "fd", f64(event.fd))
+            h->say(mut vm, callback, "end", o)
+        }
+        wire::ProcessEvent.Exited => {
+            if event.signal == 0 {
+                put_number(mut vm, o, "code", f64(event.code))
+                put(mut vm, o, "signal", jsvm::NULL)
+            } else {
+                put(mut vm, o, "code", jsvm::NULL)
+                put_text(mut vm, o, "signal", os::signal_name(event.signal))
+            }
+            if !worker {
+                h->say(mut vm, callback, "exit", o)
+                return
+            }
+            let used: u64 = os::over_memory(child_pid)
+            if used > 0 {
+                let memory: jsvm::Value = vm->object()
+                put_number(mut vm, memory, "used", f64(used))
+                put_number(mut vm, memory, "limit", f64(limit))
+                put(mut vm, o, "memory", memory)
+            } else {
+                put(mut vm, o, "memory", jsvm::NULL)
+            }
+            h->emit(mut vm, "workerexit", id, o)
+        }
+        wire::ProcessEvent.Failed => {
+            let error: jsvm::Value = failure(mut vm, "Error", event.message, event.code)
+            h->say(mut vm, callback, "error", error)
+        }
+    }
+}
+
+// Nothing more comes from a worker, or it was waited for long enough.
+fn (h: mut Host)->hear_last_message(vm: mut jsvm::Vm, id: u32) {
+    let child: ?mut Child = mut h.children->get(id)
+    if child == null || child.is_read {
+        return
+    }
+    child.is_read = true
+    child.expected -= 1
+    let end: ?wire::ProcessEvent = mem::replace(mut child.end, null)
+    if end != null {
+        h->hear_process(mut vm, id, own end)
+    }
+}
+
+// `N.onEvent(name, target, data)`.
+fn (h: mut Host)->emit(vm: mut jsvm::Vm, name: String, target: u32, data: jsvm::Value) {
+    let a: jsvm::Value = vm->string(name)
+    h->tell(mut vm, "onEvent", [a, jsvm::Value.count(usize(target)), data])
+}
+
+// ---- workers
+
+// A worker is this program again. Its first message is what `N.workerData` shall be; its fd 1 is
+// where its messages come from.
+fn (h: mut Host)->n_spawn_worker(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let data: List<u8> = try h->pack_message(mut vm, vm.arg(args, 0))
+    let process: jsvm::Value = field(mut vm, h.n, "process")
+    let me: String = text_field(mut vm, process, "execPath") ?? ""
+    let options: jsvm::Value = vm->object()
+    put(mut vm, options, "env", field(mut vm, process, "env"))
+    let whole: os::Program = read_program(mut vm, options)
+    var arguments = List<String>.new()
+    arguments->push(me.clone())
+    arguments->push(WORKER_FLAG)
+    let program = os::Program{
+        file: own me,
+        arguments: own arguments,
+        environment: whole.environment.clone(),
+        directory: null,
+        stdin: os::Channel.Pipe,
+        stdout: os::Channel.Pipe,
+        stderr: os::Channel.Inherit,
+    }
+    let started: os::Started!os::OsError = program.start(false)
+    if started.error != null {
+        return throw_os(mut vm, started.error)
+    }
+    // A page that never stops asking for memory shall end its worker, not the machine.
+    let limit = u64(
+        within(
+            number_field(mut vm, vm.arg(args, 1), "memory", DEFAULT_MEMORY),
+            0,
+            9_007_199_254_740_991,
+        )
+    )
+    if limit > 0 {
+        os::guard_memory(started.pid, limit)
+    }
+    let id: u32 = h->take_id()
+    h.children->put(
+        id,
+        Child{
+            callback: jsvm::UNDEFINED,
+            pid: started.pid,
+            worker: true,
+            memory: limit,
+            expected: 2,
+            ..
+        },
+    )
+    h.jobs->push(Job.AttendWorker{ id: id, started: started })
+    h.jobs->push(Job.Write{ id: id, bytes: wire::frame(data) })
+    return jsvm::Value.count(usize(id))
+}
+
+// How a worker is started.
+pub const WORKER_FLAG: String = "--blinkrun-worker"
+
+// What a worker may have unless the runner says otherwise: ten times what it needs for an app.
+const DEFAULT_MEMORY: f64 = 2_147_483_648
+
+fn (h: Host).n_kill_worker(vm: jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let child: ?Child = h.children.get(id_at(vm, args, 0))
+    if child != null {
+        if os::kill(child.pid, os::signal_number("SIGKILL")).error != null {}
+    }
+    return jsvm::UNDEFINED
+}
+
+fn (h: mut Host)->n_send(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let target: u32 = id_at(vm, args, 0)
+    let message: List<u8> = wire::frame(try h->pack_message(mut vm, vm.arg(args, 1)))
+    if target != 0 {
+        h.jobs->push(Job.Write{ id: target, bytes: own message })
+    } else if os::write_all(h.parent, message).error != null {
+        // The runner is gone: nobody waits for this worker any more.
+        os::exit_now(1)
+    }
+    return jsvm::UNDEFINED
+}
+
+fn (h: mut Host)->hear_message(vm: mut jsvm::Vm, sender: u32, bytes: []u8) {
+    let message: jsvm::Value!jsvm::Thrown = h->unpack_message(mut vm, bytes)
+    if message.error != null {
+        h->report(mut vm, vm->take_exception(), "uncaughtException", jsvm::UNDEFINED)
+        return
+    }
+    h->tell(mut vm, "onMessage", [jsvm::Value.count(usize(sender)), message])
+}
+
+// Messages between the runner and its workers are plain data, so they travel as the values of
+// `page.evaluate` do.
+
+fn (h: mut Host)->pack_message(vm: mut jsvm::Vm, v: jsvm::Value) List<u8>!jsvm::Thrown {
+    let message: clone::Packed = try clone::pack(mut vm, mut h, v)
+    return message.bytes.clone()
+}
+
+fn (h: mut Host)->unpack_message(vm: mut jsvm::Vm, bytes: []u8) jsvm::Value!jsvm::Thrown {
+    let message = clone::Packed{ bytes: List<u8>.from(bytes), handles: List<u64>.new() }
+    return try message.unpack(mut vm, mut h, [])
+}

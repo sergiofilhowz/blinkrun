@@ -1,0 +1,2 @@
+q { color: red; margin: 0px 1px }
+@media print { q { top: 0px } }

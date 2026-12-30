@@ -1,0 +1,699 @@
+import dom
+
+// Attributes that style: `width` of an image, `bgcolor`, and the presentation attributes of SVG.
+// They become declarations as text, whose block is shared by all elements that write the same.
+
+fn append_declaration(out: mut String, name: String, value: String) {
+    out->append(name)
+    out->append(":")
+    out->append(value)
+    out->append(";")
+}
+
+// A dimension of old HTML: `100`, `50%`, `12px` and trailing junk; empty when it is none.
+fn html_dimension(text: String) String {
+    var at: usize = 0
+    for at < text.len() && dom::is_html_space(text[at]) {
+        at += 1
+    }
+    if at < text.len() && text[at] == '+' {
+        at += 1
+    }
+    let start: usize = at
+    for at < text.len() && text[at] >= '0' && text[at] <= '9' {
+        at += 1
+    }
+    if at == start {
+        return ""
+    }
+    if at < text.len() && text[at] == '.' {
+        at += 1
+        for at < text.len() && text[at] >= '0' && text[at] <= '9' {
+            at += 1
+        }
+        if text[at - 1] == '.' {
+            at -= 1
+        }
+    }
+    var made: String = text[start..<at].clone()
+    if at < text.len() && text[at] == '%' {
+        made->append("%")
+    } else {
+        made->append("px")
+    }
+    return made
+}
+
+fn append_dimension(out: mut String, name: String, value: ?String) {
+    if value == null {
+        return
+    }
+    let size: String = html_dimension(value)
+    if size != "" {
+        append_declaration(mut out, name, size)
+    }
+}
+
+// A legacy colour: a name, `#rgb` or what the rules for them make of anything else.
+fn append_legacy_color(out: mut String, name: String, value: ?String) {
+    if value == null {
+        return
+    }
+    let text: String = value.trim()
+    if text == "" || same_ignoring_case(text, "transparent") {
+        return
+    }
+    if text[0] != '#' || (text.len() != 4 && text.len() != 7) {
+        let known: u16 = find_keyword(text)
+        if known != 0 && known <= NAMED_COLORS {
+            append_declaration(mut out, name, text)
+            return
+        }
+    }
+    // Every byte that is no hex digit counts as 0; three parts of equal length, two digits of each.
+    var digits = ""
+    for i, b in text.bytes() {
+        if i == 0 && b == '#' {
+            continue
+        }
+        if has_class(b, HEX) {
+            digits->append(text[i..<(i + 1)])
+        } else {
+            digits->append("0")
+        }
+    }
+    if text[0] == '#' && text.len() == 4 {
+        append_declaration(mut out, name, text)
+        return
+    }
+    for digits.len() == 0 || digits.len() % 3 != 0 {
+        digits->append("0")
+    }
+    let part: usize = digits.len() / 3
+    var made = "#"
+    for i in 0..<3 {
+        let one: String = digits[(i * part)..<((i + 1) * part)]
+        var from: usize = 0
+        if part > 8 {
+            from = part - 8
+        }
+        for (
+            part - from > 2
+            && digits[from] == '0'
+            && digits[part + from] == '0'
+            && digits[2 * part + from] == '0'
+        ) {
+            from += 1
+        }
+        if part == 1 {
+            made->append("0")
+            made->append(one)
+        } else {
+            made->append(one[from..<(from + 2)])
+        }
+    }
+    append_declaration(mut out, name, made)
+}
+
+// `bgcolor` and `background`, which names a picture.
+fn append_ground(out: mut String, it: dom::Node) {
+    append_legacy_color(mut out, "background-color", it.attribute(BGCOLOR))
+    let picture: ?String = it.attribute(BACKGROUND)
+    if picture != null && picture.trim() != "" {
+        out->append("background-image:url(")
+        append_quoted(mut out, picture.trim())
+        out->append(");")
+    }
+}
+
+// The declarations an element's attributes stand for.
+fn hints_of(d: dom::Dom, t: NodeStates, node: dom::NodeId) String {
+    let it: dom::Node = d.node(node)
+    var out = ""
+    if it.attributes.len() == 0 && it.name != TD && it.name != TH && it.name != BDI {
+        return out
+    }
+    let language: ?String = own_language(d, node)
+    if language != null {
+        append_language(mut out, language)
+    }
+    if it.namespace == dom::Namespace.Svg {
+        for one in it.attributes {
+            let name: String = d.atoms.text(one.name)
+            if one.namespace != 0 {
+                if d.is_attribute(one, XML_SPACE) {
+                    append_xml_space(mut out, it, one.value)
+                }
+            } else if name == "d" && it.name == PATH {
+                out->append("d:path(")
+                append_quoted(mut out, one.value)
+                out->append(");")
+            } else if (
+                name == "transform" || name == "gradientTransform" || name == "patternTransform"
+            ) {
+                let given: ?String = svg_transforms(one.value)
+                if given != null {
+                    append_declaration(mut out, "transform", given)
+                }
+            } else if is_svg_hint(name, it.name) {
+                append_declaration(mut out, name, one.value)
+            }
+        }
+        return out
+    }
+    if it.namespace != dom::Namespace.Html {
+        return out
+    }
+    let turned: ?bool = t.own_direction(d, node)
+    if turned != null {
+        if turned {
+            append_declaration(mut out, "direction", "rtl")
+        } else {
+            append_declaration(mut out, "direction", "ltr")
+        }
+    }
+    append_editing(mut out, it)
+    append_plain_align(mut out, it)
+    match it.name {
+        IMG, VIDEO, IFRAME, EMBED, OBJECT, INPUT => {
+            if it.name == INPUT && !is_type(it, "image") {
+                return out
+            }
+            append_dimension(mut out, "width", it.attribute(WIDTH))
+            append_dimension(mut out, "height", it.attribute(HEIGHT))
+            if it.name == IMG || it.name == VIDEO || it.name == INPUT {
+                append_ratio(mut out, it)
+            }
+            if it.name == IFRAME {
+                let border: ?String = it.attribute(FRAMEBORDER)
+                if border != null && (border == "0" || same_ignoring_case(border, "no")) {
+                    out->append("border-width:0;")
+                }
+                append_image_align(mut out, lower_text(it.attribute(ALIGN) ?? ""))
+            } else if it.name != VIDEO {
+                append_dimension(mut out, "margin-left", it.attribute(HSPACE))
+                append_dimension(mut out, "margin-right", it.attribute(HSPACE))
+                append_dimension(mut out, "margin-top", it.attribute(VSPACE))
+                append_dimension(mut out, "margin-bottom", it.attribute(VSPACE))
+                let border: ?String = it.attribute(BORDER)
+                if border != null {
+                    let size: String = html_dimension(border)
+                    if size != "" {
+                        append_declaration(mut out, "border-width", size)
+                        out->append("border-style:solid;")
+                    }
+                }
+                let align: ?String = it.attribute(ALIGN)
+                if align != null {
+                    append_image_align(mut out, lower_text(align))
+                }
+            }
+        }
+        CANVAS => append_ratio(mut out, it)
+        TABLE => {
+            append_dimension(mut out, "width", it.attribute(WIDTH))
+            append_dimension(mut out, "height", it.attribute(HEIGHT))
+            append_ground(mut out, it)
+            append_vertical_align(mut out, it)
+            append_dimension(mut out, "border-spacing", it.attribute(CELLSPACING))
+            append_table_borders(mut out, it)
+            match lower_text(it.attribute(ALIGN) ?? "") {
+                "center" => out->append("margin-inline:auto;")
+                "left" => out->append("float:left;")
+                "right" => out->append("float:right;")
+                _ => {}
+            }
+        }
+        TD, TH => {
+            append_dimension(mut out, "width", it.attribute(WIDTH))
+            append_dimension(mut out, "height", it.attribute(HEIGHT))
+            append_ground(mut out, it)
+            append_text_align(mut out, it)
+            append_vertical_align(mut out, it)
+            if it.attribute(NOWRAP) != null {
+                out->append("white-space:nowrap;")
+            }
+            var table: dom::NodeId = it.parent
+            for table != 0 && !d.is_html(table, TABLE) {
+                table = d.node(table).parent
+            }
+            if table != 0 {
+                let above: dom::Node = d.node(table)
+                append_dimension(mut out, "padding", above.attribute(CELLPADDING))
+                append_cell_borders(mut out, above)
+            }
+        }
+        TR, TBODY, THEAD, TFOOT => {
+            if it.name != TR && rules_of(d.node(it.parent)) == "groups" {
+                out->append("border-block-width:1px;border-block-style:solid;")
+            }
+            append_dimension(mut out, "height", it.attribute(HEIGHT))
+            append_ground(mut out, it)
+            append_text_align(mut out, it)
+            append_vertical_align(mut out, it)
+        }
+        COL, COLGROUP => {
+            append_dimension(mut out, "width", it.attribute(WIDTH))
+            append_dimension(mut out, "height", it.attribute(HEIGHT))
+            append_ground(mut out, it)
+            append_text_align(mut out, it)
+            append_vertical_align(mut out, it)
+            if it.name == COLGROUP && rules_of(d.node(it.parent)) == "groups" {
+                out->append("border-inline-width:1px;border-inline-style:solid;")
+            }
+        }
+        BODY => {
+            append_ground(mut out, it)
+            append_legacy_color(mut out, "color", it.attribute(TEXT))
+            append_dimension(
+                mut out,
+                "margin-inline",
+                it.attribute(MARGINWIDTH) ?? (it.attribute(LEFTMARGIN) ?? ""),
+            )
+            append_dimension(
+                mut out,
+                "margin-block",
+                it.attribute(MARGINHEIGHT) ?? (it.attribute(TOPMARGIN) ?? ""),
+            )
+        }
+        FONT => {
+            append_legacy_color(mut out, "color", it.attribute(COLOR))
+            let face: ?String = it.attribute(FACE)
+            if face != null {
+                append_declaration(mut out, "font-family", face)
+            }
+            let size: ?String = it.attribute(SIZE)
+            if size != null {
+                append_font_size(mut out, size.trim())
+            }
+        }
+        HR => {
+            append_dimension(mut out, "width", it.attribute(WIDTH))
+            match lower_text(it.attribute(ALIGN) ?? "") {
+                "left" => out->append("margin-left:0;margin-right:auto;")
+                "right" => out->append("margin-left:auto;margin-right:0;")
+                "center" => out->append("margin-left:auto;margin-right:auto;")
+                _ => {}
+            }
+            let color: ?String = it.attribute(COLOR)
+            if color != null {
+                out->append("border-style:solid;")
+                append_legacy_color(mut out, "border-color", color)
+                append_legacy_color(mut out, "background-color", color)
+            }
+            if it.attribute(NOSHADE) != null && color == null {
+                out->append("border-style:solid;border-color:gray;background-color:gray;")
+            }
+            let size: ?String = it.attribute(SIZE)
+            if size != null {
+                let amount: String = html_dimension(size)
+                if amount == "0px" || amount == "1px" {
+                    out->append("border-bottom-width:0;")
+                } else if amount != "" {
+                    append_declaration(mut out, "height", "calc(${amount} - 2px)")
+                }
+            }
+        }
+        TAG_P, DIV => append_text_align(mut out, it)
+        CAPTION => {
+            if same_ignoring_case(it.attribute(ALIGN) ?? "", "bottom") {
+                out->append("caption-side:bottom;")
+            }
+        }
+        BR => {
+            match lower_text(it.attribute(CLEAR) ?? "") {
+                "left" => out->append("clear:left;")
+                "right" => out->append("clear:right;")
+                "all", "both" => out->append("clear:both;")
+                _ => {}
+            }
+        }
+        OL, UL, LI => {
+            match it.attribute(TYPE) ?? "" {
+                "a" => out->append("list-style-type:lower-alpha;")
+                "A" => out->append("list-style-type:upper-alpha;")
+                "i" => out->append("list-style-type:lower-roman;")
+                "I" => out->append("list-style-type:upper-roman;")
+                "1" => out->append("list-style-type:decimal;")
+                _ => {
+                    match lower_text(it.attribute(TYPE) ?? "") {
+                        "disc" => out->append("list-style-type:disc;")
+                        "circle" => out->append("list-style-type:circle;")
+                        "square" => out->append("list-style-type:square;")
+                        "none" => out->append("list-style-type:none;")
+                        _ => {}
+                    }
+                }
+            }
+        }
+        TEXTAREA => {
+            if same_ignoring_case(it.attribute(WRAP) ?? "", "off") {
+                out->append("white-space:pre;overflow-wrap:normal;")
+            }
+        }
+        _ => {}
+    }
+    return out
+}
+
+fn append_editing(out: mut String, it: dom::Node) {
+    let editing: ?String = it.attribute(CONTENTEDITABLE)
+    if editing == null {
+        return
+    }
+    let is_plain: bool = same_ignoring_case(editing, "plaintext-only")
+    if editing == "" || is_plain || same_ignoring_case(editing, "true") {
+        out->append(
+            "overflow-wrap:break-word;-webkit-line-break:after-white-space;-webkit-user-modify:read-write",
+        )
+        if is_plain {
+            out->append("-plaintext-only;white-space:pre-wrap")
+        }
+        out->append(";")
+    } else if same_ignoring_case(editing, "false") {
+        out->append("-webkit-user-modify:read-only;")
+    }
+}
+
+// The lines that a table's `rules` ask for, empty when it says nothing of use.
+fn rules_of(table: dom::Node) String {
+    if table.name != TABLE || table.namespace != dom::Namespace.Html {
+        return ""
+    }
+    let rules: String = lower_text(table.attribute(RULES) ?? "")
+    match rules {
+        "none", "groups", "rows", "cols", "all" => return rules
+        _ => return ""
+    }
+}
+
+// Whether a table's `border` asks for lines: anything but a zero does, junk included.
+fn has_border(table: dom::Node) bool {
+    let border: ?String = table.attribute(BORDER)
+    return border != null && html_dimension(border) != "0px"
+}
+
+fn append_table_borders(out: mut String, it: dom::Node) {
+    let color: String = it.attribute(BORDERCOLOR) ?? ""
+    append_legacy_color(mut out, "border-color", color)
+    let border: ?String = it.attribute(BORDER)
+    if border != null {
+        let size: String = html_dimension(border)
+        if size == "" {
+            out->append("border-width:1px;")
+        } else {
+            append_declaration(mut out, "border-width", size)
+        }
+    }
+    let rules: String = rules_of(it)
+    if rules != "" {
+        out->append("border-collapse:collapse;")
+    }
+    // The sides that `frame` names: top, right, bottom and left.
+    let frame: String
+    match lower_text(it.attribute(FRAME) ?? "") {
+        "void" => frame = "hidden"
+        "above" => frame = "solid hidden hidden"
+        "below" => frame = "hidden hidden solid"
+        "hsides" => frame = "solid hidden"
+        "vsides" => frame = "hidden solid"
+        "lhs" => frame = "hidden hidden hidden solid"
+        "rhs" => frame = "hidden solid hidden hidden"
+        "box", "border" => frame = "solid"
+        _ => frame = ""
+    }
+    if frame != "" {
+        if border == null {
+            out->append("border-width:1px;")
+        }
+        append_declaration(mut out, "border-style", frame)
+    } else if color != "" {
+        out->append("border-style:solid;")
+    } else if has_border(it) {
+        out->append("border-style:outset;")
+    } else if rules != "" {
+        // Wins over the borders of the cells where they collapse.
+        out->append("border-style:hidden;")
+    }
+}
+
+fn append_cell_borders(out: mut String, table: dom::Node) {
+    match rules_of(table) {
+        "none", "groups" => return
+        "rows" => out->append("border-block-width:1px;border-block-style:solid;")
+        "cols" => out->append("border-inline-width:1px;border-inline-style:solid;")
+        "all" => out->append("border-width:1px;border-style:solid;")
+        _ => {
+            if !has_border(table) {
+                return
+            }
+            out->append("border-width:1px;border-style:")
+            if (table.attribute(BORDERCOLOR) ?? "") != "" {
+                out->append("solid;")
+            } else {
+                out->append("inset;")
+            }
+        }
+    }
+    out->append("border-color:inherit;")
+}
+
+fn append_xml_space(out: mut String, it: dom::Node, value: String) {
+    if it.name != TEXT && it.name != TSPAN && it.name != CAMEL_TEXT_PATH {
+        return
+    }
+    if value == "preserve" {
+        out->append("white-space:pre;")
+    } else {
+        out->append("white-space:nowrap;")
+    }
+}
+
+fn append_language(out: mut String, language: String) {
+    if language == "" {
+        out->append("-webkit-locale:auto;")
+        return
+    }
+    out->append("-webkit-locale:")
+    append_quoted(mut out, language)
+    out->append(";")
+}
+
+fn is_type(it: dom::Node, kind: String) bool {
+    let value: ?String = it.attribute(TYPE)
+    return value != null && same_ignoring_case(value, kind)
+}
+
+// `aspect-ratio: auto width / height`, from both attributes.
+fn append_ratio(out: mut String, it: dom::Node) {
+    let width: String = html_dimension(it.attribute(WIDTH) ?? "")
+    let height: String = html_dimension(it.attribute(HEIGHT) ?? "")
+    if width.ends_with("px") && height.ends_with("px") {
+        append_declaration(
+            mut out,
+            "aspect-ratio",
+            "auto ${width[..<(width.len() - 2)]} / ${height[..<(height.len() - 2)]}",
+        )
+    }
+}
+
+fn append_image_align(out: mut String, align: String) {
+    match align {
+        "left" => out->append("float:left;vertical-align:top;")
+        "right" => out->append("float:right;vertical-align:top;")
+        "absmiddle", "abscenter", "center" => out->append("vertical-align:middle;")
+        "absbottom", "bottom" => out->append("vertical-align:baseline;")
+        "middle" => out->append("vertical-align:-webkit-baseline-middle;")
+        "top" => out->append("vertical-align:top;")
+        "texttop" => out->append("vertical-align:text-top;")
+        _ => {}
+    }
+}
+
+// `align` aligns the text of any element that has no other use for it.
+fn append_plain_align(out: mut String, it: dom::Node) {
+    let align: ?String = it.attribute(ALIGN)
+    if align == null {
+        return
+    }
+    match it.name {
+        TAG_P,
+        DIV,
+        TABLE,
+        CAPTION,
+        COLGROUP,
+        COL,
+        THEAD,
+        TBODY,
+        TFOOT,
+        TR,
+        TD,
+        TH,
+        HR,
+        IMG,
+        IFRAME,
+        EMBED,
+        OBJECT,
+        INPUT,
+        BUTTON,
+        SELECT,
+        TEXTAREA,
+        MARQUEE => return
+        _ => {}
+    }
+    match lower_text(align) {
+        "middle", "center" => out->append("text-align:center;")
+        "left" => out->append("text-align:left;")
+        "right" => out->append("text-align:right;")
+        "justify" => out->append("text-align:justify;")
+        "end" => out->append("text-align:end;")
+        "start" => out->append("text-align:start;")
+        _ => {}
+    }
+}
+
+fn append_text_align(out: mut String, it: dom::Node) {
+    let align: ?String = it.attribute(ALIGN)
+    if align == null {
+        return
+    }
+    match lower_text(align) {
+        "center", "middle" => out->append("text-align:-webkit-center;")
+        "left" => out->append("text-align:-webkit-left;")
+        "right" => out->append("text-align:-webkit-right;")
+        "absmiddle" => out->append("text-align:center;")
+        "justify" => out->append("text-align:justify;")
+        _ => {}
+    }
+}
+
+fn append_vertical_align(out: mut String, it: dom::Node) {
+    match lower_text(it.attribute(VALIGN) ?? "") {
+        "top" => out->append("vertical-align:top;")
+        "middle", "center" => out->append("vertical-align:middle;")
+        "bottom" => out->append("vertical-align:bottom;")
+        "baseline" => out->append("vertical-align:baseline;")
+        _ => {}
+    }
+}
+
+const FONT_SIZES: [7]String = [
+    "x-small",
+    "small",
+    "medium",
+    "large",
+    "x-large",
+    "xx-large",
+    "xxx-large",
+]
+
+// `size` of `font`: 1 to 7, or steps from 3.
+fn append_font_size(out: mut String, text: String) {
+    if text == "" {
+        return
+    }
+    let first: u8 = text[0]
+    var at: usize = 0
+    if first == '+' || first == '-' {
+        at = 1
+    }
+    var size: i32 = 0
+    let start: usize = at
+    for at < text.len() && text[at] >= '0' && text[at] <= '9' && at < start + 3 {
+        size = size * 10 + i32(text[at] - '0')
+        at += 1
+    }
+    if at == start {
+        return
+    }
+    if first == '+' {
+        size = 3 + size
+    } else if first == '-' {
+        size = 3 - size
+    }
+    if size < 1 {
+        size = 1
+    } else if size > 7 {
+        size = 7
+    }
+    append_declaration(mut out, "font-size", FONT_SIZES[usize(size - 1)])
+}
+
+// The attributes of SVG that are properties. Geometry counts only on the elements that have it.
+fn is_svg_hint(name: String, element: dom::Atom) bool {
+    match name {
+        "fill",
+        "stroke",
+        "stroke-width",
+        "stroke-linecap",
+        "stroke-linejoin",
+        "stroke-dasharray",
+        "stroke-dashoffset",
+        "stroke-miterlimit",
+        "stroke-opacity",
+        "fill-opacity",
+        "fill-rule",
+        "clip",
+        "clip-rule",
+        "clip-path",
+        "opacity",
+        "color",
+        "display",
+        "visibility",
+        "transform-origin",
+        "font-family",
+        "font-size",
+        "font-style",
+        "font-weight",
+        "font-stretch",
+        "font-variant",
+        "letter-spacing",
+        "word-spacing",
+        "text-anchor",
+        "text-decoration",
+        "text-rendering",
+        "dominant-baseline",
+        "alignment-baseline",
+        "baseline-shift",
+        "stop-color",
+        "stop-opacity",
+        "flood-color",
+        "flood-opacity",
+        "lighting-color",
+        "color-interpolation",
+        "color-interpolation-filters",
+        "color-rendering",
+        "cursor",
+        "direction",
+        "filter",
+        "image-rendering",
+        "marker-start",
+        "marker-mid",
+        "marker-end",
+        "mask",
+        "mask-type",
+        "overflow",
+        "paint-order",
+        "pointer-events",
+        "shape-rendering",
+        "unicode-bidi",
+        "vector-effect",
+        "writing-mode" => return true
+        "width", "height" => {
+            match element {
+                SVG, RECT, IMAGE, CAMEL_FOREIGN_OBJECT => return true
+                _ => return false
+            }
+        }
+        "x", "y" => {
+            match element {
+                SVG, RECT, IMAGE, CAMEL_FOREIGN_OBJECT, USE => return true
+                _ => return false
+            }
+        }
+        "cx", "cy" => return element == CIRCLE || element == ELLIPSE
+        "r" => return element == CIRCLE
+        "rx", "ry" => return element == RECT || element == ELLIPSE
+        _ => return false
+    }
+}

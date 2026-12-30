@@ -1,0 +1,131 @@
+import jsvm
+import layout
+import std::math
+
+// Keys that scroll: what no field and no editor took goes to the nearest scroller around the focus,
+// or around the last press, that can still move. Blink's
+// `KeyboardEventManager::DefaultArrowEventHandler` and `ScrollManager::BubblingScroll`. Chromium
+// glides there; here it is there at once.
+
+// How far an arrow goes, in pixels.
+const LINE_STEP: f64 = 40.0
+
+enum ScrollStep {
+    Line,
+    Page,
+    All,
+}
+
+struct KeyScroll {
+    // -1, 0 or 1 each way.
+    way: Point,
+    step: ScrollStep,
+}
+
+fn KeyScroll.of(x: f64, y: f64, step: ScrollStep) KeyScroll {
+    return KeyScroll{ way: Point{ x: x, y: y }, step: step }
+}
+
+// `types`: the key came as its text, which only the space bar's does something here.
+fn (k: KeyStroke).scroll(types: bool) ?KeyScroll {
+    if types {
+        if k.has(ANY_COMMAND_KEY) {
+            return null
+        }
+        if k.has(MODIFIER_SHIFT) {
+            return KeyScroll.of(0.0, -1.0, ScrollStep.Page)
+        }
+        return KeyScroll.of(0.0, 1.0, ScrollStep.Page)
+    }
+    if k.has(MODIFIER_SHIFT) || k.has(MODIFIER_META) {
+        return null
+    }
+    if k.has(MODIFIER_ALT) {
+        match k.key {
+            "ArrowUp" => return KeyScroll.of(0.0, -1.0, ScrollStep.Page)
+            "ArrowDown" => return KeyScroll.of(0.0, 1.0, ScrollStep.Page)
+            _ => return null
+        }
+    }
+    match k.key {
+        "Home" => return KeyScroll.of(0.0, -1.0, ScrollStep.All)
+        "End" => return KeyScroll.of(0.0, 1.0, ScrollStep.All)
+        _ => {}
+    }
+    if k.has(MODIFIER_CONTROL) {
+        return null
+    }
+    match k.key {
+        "ArrowLeft" => return KeyScroll.of(-1.0, 0.0, ScrollStep.Line)
+        "ArrowRight" => return KeyScroll.of(1.0, 0.0, ScrollStep.Line)
+        "ArrowUp" => return KeyScroll.of(0.0, -1.0, ScrollStep.Line)
+        "ArrowDown" => return KeyScroll.of(0.0, 1.0, ScrollStep.Line)
+        "PageUp" => return KeyScroll.of(0.0, -1.0, ScrollStep.Page)
+        "PageDown" => return KeyScroll.of(0.0, 1.0, ScrollStep.Page)
+        _ => return null
+    }
+}
+
+fn (p: mut Page)->scroll_by_key(vm: mut jsvm::Vm, k: KeyStroke, types: bool) bool {
+    let ask: ?KeyScroll = k.scroll(types)
+    if ask == null {
+        return false
+    }
+    p->ensure_layout()
+    var at: u32 = p.input.focus.node
+    if at == 0 {
+        at = p.input.mouse.press_node
+    }
+    if at == 0 || !p.is_in_page(at) {
+        at = p.document
+    }
+    for at != 0 {
+        if at == p.dom.document_element(p.document) {
+            // The root and the body scroll as the window does.
+            at = p.document
+        }
+        let by: Point = p.key_distance(at, ask)
+        let way: Point = p.way_open(at, by)
+        if way.x != 0.0 || way.y != 0.0 {
+            p->scroll_node_by(mut vm, at, way.x, way.y)
+            p->follow_scroll(mut vm)
+            return true
+        }
+        if at == p.document {
+            break
+        }
+        at = p.event_parent(at)
+    }
+    // Nothing here moves: the frame around may.
+    p.input.scroll_out = p.has_parent
+    return false
+}
+
+fn (p: Page).key_distance(node: u32, ask: KeyScroll) Point {
+    let far: f64
+    match ask.step {
+        ScrollStep.Line => far = LINE_STEP
+        ScrollStep.Page => far = math::max(1.0, p.scrollport_height(node) * PAGE_PART)
+        ScrollStep.All => {
+            let b: layout::BoxId = p.scroller_box(node)
+            if b == 0 {
+                far = 0.0
+            } else {
+                far = p.scroll_range(b).high.y
+            }
+        }
+    }
+    return Point{ x: ask.way.x * far, y: ask.way.y * far }
+}
+
+// The height of what a scroller shows of its content.
+fn (p: Page).scrollport_height(node: u32) f64 {
+    let b: layout::BoxId = p.scroller_box(node)
+    if b == 0 {
+        return 0.0
+    }
+    if node == p.document {
+        return f64(p.view.boxes.tree.view.h) / UNIT
+    }
+    return f64(p.view.boxes.work.padding_box(p.view.boxes.tree, b).h) / UNIT
+}

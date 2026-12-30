@@ -1,0 +1,104 @@
+import jslib
+import jsvm
+import net::url
+import std::testing
+import net::fetch
+
+// What the server does with one address: how the body travels, and what the cache of the network
+// does.
+struct Served {
+    encoded: u64,
+    status: u16 = 200,
+    from_cache: bool = false,
+    was_asked: bool = true,
+}
+
+// Loads a page around `markup`, answers every request with `how`, and lists the resources,
+// `address kind sent encoded decoded protocol delivery blocking`.
+fn sizes_seen(markup: String, how: Served) String {
+    let template: Tab = Tab.template(jslib::template())
+    var tab: Tab = template.open(TabOptions{ .. })
+    // Far from the machine's own time, which would count too: `Clock.set`.
+    var now: f64 = tab.page.clock.origin + 60000.0
+    tab->navigate(tab.page.frame, "http://a.test/", "", NavigationKind.Push)
+    for _ in 0..<12 {
+        for it in tab->take_io() {
+            match it {
+                IoRequest.Fetch => {
+                    let address: url::Url = it.request.ask.url
+                    let id: u32 = it.request.id
+                    if address.href() == "http://a.test/" {
+                        tab->serve(id, address, "text/html", markup, Served{ encoded: 10, .. })
+                    } else {
+                        tab->serve(id, address, "text/plain", "12345", how)
+                    }
+                }
+                _ => {}
+            }
+        }
+        // Farther than the machine gets meanwhile: time must not go back.
+        now += 1000.0
+        tab->run_tasks(template, now)
+    }
+    let seen: jsvm::Value!jsvm::Thrown = tab.vm->evaluate(
+        mut tab.page,
+        "performance.getEntriesByType('resource').map(e => [e.name.slice(14), e.initiatorType, e.transferSize, e.encodedBodySize, e.decodedBodySize, e.nextHopProtocol, e.deliveryType, e.renderBlockingStatus].join(' ')).join('\\n')",
+        "",
+    )
+    if seen.error != null {
+        return "threw"
+    }
+    return tab.vm.text(seen).clone()
+}
+
+fn (tab: mut Tab)->serve(id: u32, address: url::Url, kind: String, text: String, how: Served) {
+    var answer: fetch::Answer = answer_as(address, kind)
+    answer.status = how.status
+    answer.from_cache = how.from_cache
+    tab->finish(IoEvent.Head{ id: id, answer: own answer })
+    tab->finish(IoEvent.Body{ id: id, bytes: List<u8>.from(text.bytes()) })
+    tab->finish(IoEvent.Weighed{ id: id, encoded: how.encoded, was_asked: how.was_asked })
+    tab->finish(IoEvent.End{ id: id })
+}
+
+const FILES: String = "<script src=/a.js></script><script>fetch('/b')</script><iframe src=/c></iframe>"
+
+// As Chromium 145 says it.
+test "sizes of resources" {
+    testing::expect(
+        sizes_seen(FILES, Served{ encoded: 3, .. })
+        == "a.js script 303 3 5 http/1.1  blocking\nb fetch 303 3 5 http/1.1  non-blocking\nc iframe 303 3 5 http/1.1  non-blocking",
+    )
+    // The server said that it is the same.
+    testing::expect(
+        sizes_seen(FILES, Served{ encoded: 3, from_cache: true, .. })
+        == "a.js script 300 0 0 http/1.1  blocking\nb fetch 300 3 5  cache non-blocking\nc iframe 300 3 5  cache non-blocking",
+    )
+    // Nobody asked it.
+    testing::expect(
+        sizes_seen(FILES, Served{ encoded: 3, from_cache: true, was_asked: false, .. })
+        == "a.js script 0 3 5 http/1.1 cache blocking\nb fetch 0 3 5  cache non-blocking\nc iframe 0 3 5  cache non-blocking",
+    )
+    testing::expect(
+        sizes_seen("<script src=/a.js></script><img src=/b>", Served{ encoded: 5, status: 404, .. })
+        == "a.js script 300 0 0 http/1.1  blocking\nb img 305 5 5 http/1.1  non-blocking",
+    )
+}
+
+test "a preload answers whoever asks next" {
+    testing::expect(
+        sizes_seen(
+            "<link rel=preload as=script href=/a.js><script src=/a.js></script><script src=/a.js></script>",
+            Served{ encoded: 5, .. },
+        )
+        == "a.js link 305 5 5 http/1.1  blocking\na.js script 305 5 5 http/1.1  blocking",
+    )
+    // Another kind is another request.
+    testing::expect(
+        sizes_seen(
+            "<link rel=preload as=style href=/a><script src=/a></script><link rel=modulepreload href=/b>",
+            Served{ encoded: 5, .. },
+        )
+        == "a link 305 5 5 http/1.1  non-blocking\na script 305 5 5 http/1.1  blocking\nb other 305 5 5 http/1.1  non-blocking",
+    )
+}

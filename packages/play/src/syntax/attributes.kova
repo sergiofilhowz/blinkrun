@@ -1,0 +1,326 @@
+// The `role[name="…"i][level=2]` syntax of `internal:role`, `internal:attr` and `internal:testid`:
+// Playwright's `parseAttributeSelector`, with its messages.
+
+import std
+import text::utf16
+
+// A selector that can't be parsed; the text is Playwright's.
+pub struct SelectorError implements std::Error, std::Format {
+    pub message: String,
+}
+
+pub fn (e: SelectorError).format(out: mut String) {
+    out->append(e.message)
+}
+
+pub enum AttributeValue implements std::Equality {
+    None,
+    Text {
+        text: String,
+    },
+    Boolean {
+        on: bool,
+    },
+    Regex {
+        source: String,
+        flags: String,
+    },
+}
+
+pub enum AttributeOperator implements std::Equality {
+    Truthy,
+    Equals,
+    Contains,
+    Prefix,
+    Suffix,
+    Dash,
+    Word,
+}
+
+pub fn (o: AttributeOperator).sign() String {
+    match o {
+        AttributeOperator.Truthy => return "<truthy>"
+        AttributeOperator.Equals => return "="
+        AttributeOperator.Contains => return "*="
+        AttributeOperator.Prefix => return "^="
+        AttributeOperator.Suffix => return "$="
+        AttributeOperator.Dash => return "|="
+        AttributeOperator.Word => return "~="
+    }
+}
+
+pub struct AttributeTest {
+    pub name: String,
+    pub operator: AttributeOperator,
+    pub value: AttributeValue,
+    pub case_sensitive: bool,
+}
+
+pub struct AttributeSelector {
+    pub name: String,
+    pub tests: List<AttributeTest>,
+}
+
+struct AttributeReader {
+    text: String,
+    at: usize,
+}
+
+fn is_name_byte(b: u8) bool {
+    return (
+        b >= 0x80
+        || (b >= 48 && b <= 57)
+        || (b >= 65 && b <= 90)
+        || (b >= 97 && b <= 122)
+        || b == 95
+        || b == 45
+    )
+}
+
+fn (r: AttributeReader).peek() u8 {
+    if r.at < r.text.len() {
+        return r.text[r.at]
+    }
+    return 0
+}
+
+fn (r: AttributeReader).at_end() bool {
+    return r.at >= r.text.len()
+}
+
+fn (r: AttributeReader).unexpected(stage: String) SelectorError {
+    if r.at_end() {
+        return SelectorError{
+            message: "Unexpected end of selector while parsing selector `${r.text}`",
+        }
+    }
+    let next: utf16::Decoded = utf16::decode_at(r.text.bytes(), r.at)
+    let symbol: String = r.text[r.at..<(r.at + usize(next.length))]
+    var message: String = "Error while parsing selector `${r.text}` - unexpected symbol \"${symbol}\" at position ${utf16::unit_offset(r.text, r.at)}"
+    if stage != "" {
+        message->append(" during ")
+        message->append(stage)
+    }
+    return SelectorError{ message: own message }
+}
+
+fn (r: mut AttributeReader)->skip_spaces() {
+    for r.at < r.text.len() {
+        let n: usize = space_length(r.text.bytes(), r.at)
+        if n == 0 {
+            return
+        }
+        r.at += n
+    }
+}
+
+fn (r: mut AttributeReader)->read_name() String {
+    r->skip_spaces()
+    let from: usize = r.at
+    for r.at < r.text.len() && is_name_byte(r.text[r.at]) {
+        r.at += 1
+    }
+    return r.text[from..<r.at].clone()
+}
+
+fn (r: mut AttributeReader)->read_quoted() String!SelectorError {
+    let quote: u8 = r.peek()
+    r.at += 1
+    var out: String = ""
+    for !r.at_end() && r.peek() != quote {
+        if r.peek() == 92 {
+            r.at += 1
+            if r.at_end() {
+                break
+            }
+        }
+        out->push(r.peek())
+        r.at += 1
+    }
+    if r.at_end() {
+        return r.unexpected("parsing quoted string")
+    }
+    r.at += 1
+    return out
+}
+
+fn (r: mut AttributeReader)->read_regex() AttributeValue!SelectorError {
+    let from: usize = r.at + 1
+    r.at = from
+    var in_class: bool = false
+    for !r.at_end() {
+        let b: u8 = r.peek()
+        if b == 92 {
+            r.at += 1
+            if r.at_end() {
+                return r.unexpected("parsing regular expression")
+            }
+        } else if in_class && b == 93 {
+            in_class = false
+        } else if !in_class && b == 91 {
+            in_class = true
+        } else if !in_class && b == 47 {
+            break
+        }
+        r.at += 1
+    }
+    if r.at_end() {
+        return r.unexpected("parsing regular expression")
+    }
+    let end: usize = r.at
+    r.at += 1
+    let flags_from: usize = r.at
+    for !r.at_end() && "dgimsuy".bytes().contains(r.peek()) {
+        r.at += 1
+    }
+    return AttributeValue.Regex{
+        source: r.text[from..<end].clone(),
+        flags: r.text[flags_from..<r.at].clone(),
+    }
+}
+
+fn (r: mut AttributeReader)->read_part() String!SelectorError {
+    r->skip_spaces()
+    let part: String
+    if r.peek() == 34 || r.peek() == 39 {
+        part = try r->read_quoted()
+    } else {
+        part = r->read_name()
+    }
+    if part == "" {
+        return r.unexpected("parsing property path")
+    }
+    return part
+}
+
+fn (r: mut AttributeReader)->read_operator() AttributeOperator!SelectorError {
+    r->skip_spaces()
+    let first: u8 = r.peek()
+    if !r.at_end() {
+        r.at += 1
+    }
+    if first == 61 {
+        return AttributeOperator.Equals
+    }
+    let second: u8 = r.peek()
+    if !r.at_end() {
+        r.at += 1
+    }
+    if second == 61 {
+        match first {
+            42 => return AttributeOperator.Contains
+            94 => return AttributeOperator.Prefix
+            36 => return AttributeOperator.Suffix
+            124 => return AttributeOperator.Dash
+            126 => return AttributeOperator.Word
+            _ => {}
+        }
+    }
+    return r.unexpected("parsing operator")
+}
+
+pub fn (v: AttributeValue).shown() String {
+    match v {
+        AttributeValue.None => return ""
+        AttributeValue.Text => return v.text.clone()
+        AttributeValue.Boolean => return "${v.on}"
+        AttributeValue.Regex => return "/${v.source}/${v.flags}"
+    }
+}
+
+fn (r: mut AttributeReader)->read_test() AttributeTest!SelectorError {
+    r.at += 1
+    var name: String = try r->read_part()
+    r->skip_spaces()
+    for r.peek() == 46 {
+        r.at += 1
+        name->push(46)
+        let part: String = try r->read_part()
+        name->append(part)
+        r->skip_spaces()
+    }
+    if r.peek() == 93 {
+        r.at += 1
+        return AttributeTest{
+            name: own name,
+            operator: AttributeOperator.Truthy,
+            value: AttributeValue.None,
+            case_sensitive: false,
+        }
+    }
+    let operator: AttributeOperator = try r->read_operator()
+    let value: AttributeValue
+    var case_sensitive: bool = true
+    r->skip_spaces()
+    let first: u8 = r.peek()
+    if first == 47 {
+        if operator != AttributeOperator.Equals {
+            return SelectorError{
+                message: "Error while parsing selector `${r.text}` - cannot use ${operator.sign()} in attribute with regular expression",
+            }
+        }
+        value = try r->read_regex()
+    } else if first == 34 || first == 39 {
+        value = AttributeValue.Text{ text: try r->read_quoted() }
+        r->skip_spaces()
+        let mode: u8 = r.peek()
+        if mode == 105 || mode == 73 {
+            case_sensitive = false
+            r.at += 1
+        } else if mode == 115 || mode == 83 {
+            r.at += 1
+        }
+    } else {
+        let from: usize = r.at
+        for !r.at_end() && (is_name_byte(r.peek()) || r.peek() == 43 || r.peek() == 46) {
+            r.at += 1
+        }
+        let word: String = r.text[from..<r.at]
+        if word == "true" || word == "false" {
+            value = AttributeValue.Boolean{ on: word == "true" }
+        } else {
+            value = AttributeValue.Text{ text: word.clone() }
+        }
+    }
+    r->skip_spaces()
+    if r.peek() != 93 {
+        return r.unexpected("parsing attribute value")
+    }
+    r.at += 1
+    if operator != AttributeOperator.Equals {
+        match value {
+            AttributeValue.Text => {}
+            _ => {
+                return SelectorError{
+                    message: "Error while parsing selector `${r.text}` - cannot use ${operator.sign()} in attribute with non-string matching value - ${value.shown()}",
+                }
+            }
+        }
+    }
+    return AttributeTest{
+        name: own name,
+        operator: operator,
+        value: own value,
+        case_sensitive: case_sensitive,
+    }
+}
+
+pub fn parse_attributes(selector: String) AttributeSelector!SelectorError {
+    var r = AttributeReader{ text: selector.clone(), at: 0 }
+    let name: String = r->read_name()
+    var tests = List<AttributeTest>.new()
+    r->skip_spaces()
+    for r.peek() == 91 {
+        tests->push(try r->read_test())
+        r->skip_spaces()
+    }
+    if !r.at_end() {
+        return r.unexpected("")
+    }
+    if name == "" && tests.len() == 0 {
+        return SelectorError{
+            message: "Error while parsing selector `${selector}` - selector cannot be empty",
+        }
+    }
+    return AttributeSelector{ name: own name, tests: own tests }
+}

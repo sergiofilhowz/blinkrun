@@ -1,0 +1,91 @@
+// The history of a tab is one for all of its frames, as in Chromium: a step holds the entry that
+// each frame was at. The frame that runs has it, the top one while none does.
+
+struct TrailPlace {
+    frame: u32,
+    // `HistoryEntry.item` of that frame.
+    item: u32,
+}
+
+struct TrailStep {
+    places: List<TrailPlace>,
+}
+
+pub struct Trail {
+    steps: List<TrailStep> = List<TrailStep>.new(),
+    at: usize = 0,
+}
+
+// A way through the trail that is not over yet: whoever gives up in between is back where it began.
+pub struct Stride {
+    from: usize,
+    to: usize,
+}
+
+// Chromium keeps fifty.
+const LONGEST_TRAIL: usize = 50
+
+fn (s: TrailStep).item_of(frame: u32) u32 {
+    for it in s.places {
+        if it.frame == frame {
+            return it.item
+        }
+    }
+    return 0
+}
+
+fn (s: mut TrailStep)->set(frame: u32, item: u32) {
+    for it in mut s.places {
+        if it.frame == frame {
+            it.item = item
+            return
+        }
+    }
+    s.places->push(TrailPlace{ frame: frame, item: item })
+}
+
+// A frame is at another entry, in a step of its own or in place of the last one. With `is_alone`
+// the others are gone.
+fn (t: mut Trail)->put(frame: u32, item: u32, adds: bool, is_alone: bool) {
+    var next = TrailStep{ places: List<TrailPlace>.new() }
+    if t.steps.len() > 0 && !is_alone {
+        next = t.steps[t.at].clone()
+    }
+    next->set(frame, item)
+    if t.steps.len() > 0 && !adds {
+        t.steps[t.at] = own next
+        return
+    }
+    for t.steps.len() > t.at + 1 {
+        t.steps->pop()
+    }
+    t.steps->push(own next)
+    if t.steps.len() > LONGEST_TRAIL {
+        t.steps->remove_at(0)
+    }
+    t.at = t.steps.len() - 1
+}
+
+fn (t: Trail).leads_to(frame: u32, item: u32) bool {
+    for step in t.steps {
+        if step.item_of(frame) == item {
+            return true
+        }
+    }
+    return false
+}
+
+// The step that comes after `delta` others, null when there is none.
+fn (t: Trail).step_at(delta: i32) ?usize {
+    let at: i64 = i64(t.at) + i64(delta)
+    if at < 0 || at >= i64(t.steps.len()) {
+        return null
+    }
+    return usize(at)
+}
+
+fn (t: mut Trail)->go_back_on(stride: ?Stride) {
+    if stride != null && t.at == stride.to && stride.from < t.steps.len() {
+        t.at = stride.from
+    }
+}

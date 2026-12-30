@@ -1,0 +1,696 @@
+import c
+import std::math
+import std::mem
+
+// The collector: mark and sweep. Nothing moves; the dead cells between living ones become runs that
+// new cells are cut from.
+//
+// It runs when no native is on the stack: between tasks, or from the interpreter's own loop.
+// Everything alive is then on the stack below `sp`, in the lists of the `Vm` or held by the host.
+
+// What marks the values the host holds: see `Host->trace`.
+pub struct Marker {
+    cells: Arena,
+    grey: List<u32>,
+    // Weak tables that were reached: an entry's value lives as long as its key does.
+    tables: List<u32>,
+    // Weak cells that were reached.
+    refs: List<u32>,
+}
+
+// Keeps `v` and all it leads to alive.
+pub fn (m: mut Marker)->mark(v: Value) {
+    if v.tag() >= TAG_STRING {
+        m->reach(v.cell())
+    }
+}
+
+// Whether something reached so far leads to `v`. True for values that have no cell.
+pub fn (m: Marker).is_marked(v: Value) bool {
+    if v.tag() < TAG_STRING {
+        return true
+    }
+    return (rd(m.cells.words(), v.cell()) & F_MARK) != 0
+}
+
+fn (m: mut Marker)->reach(c: u32) {
+    if c == 0 {
+        return
+    }
+    let h: Ptr<u64> = m.cells->words_mut()
+    let w: u64 = rd(h, c)
+    if (w & F_MARK) != 0 {
+        return
+    }
+    wr(h, c, w | F_MARK)
+    match kind_of(w) {
+        // Without anything inside: the atom that a string knows is forgotten when it goes.
+        T_STRING, T_BIGINT, T_WORDS => {}
+        T_FREE => panic("the collector was led to a cell that is gone")
+        _ => m.grey->push(c)
+    }
+}
+
+fn (m: mut Marker)->reach_bits(bits: u64) {
+    if (bits >> 48) >= TAG_STRING {
+        m->reach(low(bits))
+    }
+}
+
+fn (m: mut Marker)->reach_words(from: u32, count: u32) {
+    let h: Ptr<u64> = m.cells->words_mut()
+    for i in 0..<count {
+        let bits: u64 = rd(h, from + i)
+        if (bits >> 48) >= TAG_STRING {
+            m->reach(low(bits))
+        }
+    }
+}
+
+// Every cell before `end` but those in what was free: see `Vm.room`.
+fn (m: mut Marker)->reach_all(end: u32, room: []u64) {
+    let h: Ptr<u64> = m.cells->words_mut()
+    var c: u32 = HEAP_START
+    var next: usize = 0
+    for c < end {
+        for next < room.len() && c >= high(room[next]) {
+            next += 1
+        }
+        let new: bool = next < room.len() && c >= low(room[next])
+        if !new && kind_of(rd(h, c)) != T_FREE {
+            m->reach(c)
+        }
+        c += cell_size(h, c)
+    }
+}
+
+// Goes on until nothing grey is left.
+fn (m: mut Marker)->drain() {
+    for {
+        for let c = m.grey->pop() {
+            m->scan(c)
+        }
+        if !m->scan_weak() {
+            return
+        }
+    }
+}
+
+// The entries of weak tables whose keys turned out to be alive.
+fn (m: mut Marker)->scan_weak() bool {
+    var found: bool = false
+    for i in 0..<m.tables.len() {
+        let t: u32 = m.tables[i]
+        let h: Ptr<u64> = m.cells->words_mut()
+        let entries: u32 = low(rd(h, t + 1)) + 1
+        for k in 0..<low(rd(h, t + 2)) {
+            let e: u32 = entries + k * ENTRY
+            let key = Value{ bits: rd(h, e) }
+            let value = Value{ bits: rd(h, e + 1) }
+            if !key.is_hole() && m.is_marked(key) && !m.is_marked(value) {
+                m->mark(value)
+                found = true
+            }
+        }
+    }
+    return found
+}
+
+fn (m: mut Marker)->scan(c: u32) {
+    let h: Ptr<u64> = m.cells->words_mut()
+    let w: u64 = rd(h, c)
+    let kind: u8 = kind_of(w)
+    match kind {
+        T_ROPE => {
+            let two: u64 = rd(h, c + 2)
+            m->reach(low(two))
+            m->reach(high(two))
+        }
+        T_SLICE => m->reach(low(rd(h, c + 2)))
+        T_SYMBOL => {
+            let names: u64 = rd(h, c + 1)
+            m->reach(low(names))
+            m->reach(high(names))
+        }
+        T_SCOPE => {
+            let links: u64 = rd(h, c + 1)
+            m->reach(low(links))
+            m->reach(high(links))
+            m->reach_words(c + 2, high(w))
+        }
+        T_VALUES => {
+            if (w & V_WEAK) == 0 {
+                m->reach_words(c + 1, high(w))
+            } else {
+                m.refs->push(c)
+            }
+        }
+        T_SHAPE => {
+            let links: u64 = rd(h, c + 1)
+            m->reach(low(links))
+            m->reach(high(links))
+            let more: u64 = rd(h, c + 2)
+            m->reach(high(more))
+            // The children are weak: `sweep_shape` forgets the dead ones. A table of them isn't.
+            let children: u64 = rd(h, low(more))
+            if low(more) != 0 && kind_of(children) == T_TRANSITIONS {
+                wr(h, low(more), children | F_MARK)
+            }
+        }
+        T_PROPS => {
+            m->reach(high(rd(h, c + 1)))
+            for i in 0..<low(rd(h, c + 1)) {
+                m->reach(low(rd(h, c + PROPS_AT + i)))
+            }
+        }
+        T_SPARSE => {
+            for i in 0..<high(w) {
+                m->reach_bits(rd(h, c + SPARSE_AT + 1 + i * 2))
+            }
+        }
+        T_INFO => m->reach(low(rd(h, c + 4)))
+        T_ACCESSOR => m->reach_words(c + 1, 2)
+        T_TABLE => {
+            let lists: u64 = rd(h, c + 1)
+            if (w & TABLE_WEAK) == 0 {
+                m->reach(low(lists))
+            } else if low(lists) != 0 {
+                m.tables->push(c)
+                wr(h, low(lists), rd(h, low(lists)) | F_MARK)
+            }
+            m->reach(high(lists))
+        }
+        _ => {
+            if kind >= T_OBJECT {
+                m->scan_object(c, w)
+            }
+        }
+    }
+}
+
+fn (m: mut Marker)->scan_object(c: u32, w: u64) {
+    let h: Ptr<u64> = m.cells->words_mut()
+    let shape: u32 = high(w)
+    m->reach(shape)
+    let places: u64 = rd(h, c + 1)
+    m->reach(high(places))
+    let size: u32 = low(w >> 16) & 0xFF
+    let slots: u32 = low(places)
+    if slots != 0 {
+        let count: u32 = high(rd(h, shape))
+        m->reach_words(slots, count)
+        if slots <= c || slots >= c + size {
+            // A list of its own: only what is in use is looked at.
+            wr(h, slots - 1, rd(h, slots - 1) | F_MARK)
+        }
+    }
+    match kind_of(w) {
+        T_OBJECT, T_ARRAY, T_HOST => {}
+        T_FUNCTION => {
+            let code: u64 = rd(h, c + 2)
+            m->reach(low(code))
+            m->reach(high(code))
+            let more: u64 = rd(h, c + 3)
+            m->reach(low(more))
+            m->reach(high(more))
+            if size > 4 {
+                m->reach_bits(rd(h, c + 4))
+            }
+        }
+        T_NATIVE => {
+            m->reach_bits(rd(h, c + 3))
+            m->reach(low(rd(h, c + 4)))
+        }
+        T_BUFFER => {}
+        T_TYPED_ARRAY, T_DATA_VIEW => m->reach_bits(rd(h, c + 2))
+        _ => {
+            var end: u32 = c + size
+            if slots > c && slots < end {
+                end = slots
+            }
+            m->reach_words(c + 2, end - c - 2)
+        }
+    }
+}
+
+// Frees what nothing leads to. Only between tasks: no JavaScript may be running.
+pub fn (vm: mut Vm)->collect(host: mut Host) {
+    vm.old_end = 0
+    vm->collect_from(mut host, vm.sp)
+}
+
+// The same in the middle of the microtasks, where functions of the host that wait for their end may
+// hold values nobody else knows of. They can only hold what was there before the microtasks began.
+// So the first call frees nothing and notes where there was room; the next ones, until the queue is
+// empty, free only what lies there, for all that is new does, and take the rest for alive. False
+// when nothing was traced.
+pub fn (vm: mut Vm)->collect_within(host: mut Host) bool {
+    // With an empty queue there is nothing whose end would tell when what is noted here goes stale.
+    if vm.natives_running > 0 || !vm.has_jobs() {
+        return false
+    }
+    if vm.old_end != 0 {
+        vm->collect_from(mut host, vm.sp)
+        return true
+    }
+    vm.whole_at = vm.collect_at
+    vm.whole_buffers_at = vm.collect_buffers_at
+    let used = u32(vm.used_words())
+    let from: u32 = vm.top
+    let end: u32 = vm.limit
+    vm->close_run()
+    if from < end {
+        vm->free_run(from, end)
+    }
+    vm.old_end = u32(vm.cells.bytes.len() / 8)
+    vm.room->clear()
+    let h: Ptr<u64> = vm.cells->words_mut()
+    var c: u32 = HEAP_START
+    for c < vm.old_end {
+        let size: u32 = cell_size(h, c)
+        if kind_of(rd(h, c)) == T_FREE {
+            vm.room->push(pair(c, c + size))
+        }
+        c += size
+    }
+    vm->want_after(used)
+    return false
+}
+
+// The queue is empty: nothing counts as alive any more for having been there. The garbage among it
+// has waited for a whole collection since the first call of `collect_within`, so that is due now.
+fn (vm: mut Vm)->end_within() {
+    if vm.old_end != 0 {
+        vm.old_end = 0
+        vm.room->clear()
+        vm.collect_at = vm.whole_at
+        vm.collect_buffers_at = vm.whole_buffers_at
+    }
+}
+
+// When the next collection is due, with `live` words alive now. Gives how many may come until then.
+fn (vm: mut Vm)->want_after(live: u32) u32 {
+    var more: u32 = live + 2_000_000
+    if vm.strain != 0 {
+        more = vm.strain
+    }
+    vm.collect_at = u32(vm.cells.bytes.len() / 8) - vm.free_words + more
+    vm.collect_buffers_at = vm.buffer_bytes * 2 + 64_000_000
+    return more
+}
+
+// Collects with the stack in use up to `end`.
+fn (vm: mut Vm)->collect_from(host: mut Host, end: u32) {
+    vm->close_run()
+    vm.shape_names = List<ShapeNames>.filled(
+        NAMED_SHAPES,
+        ShapeNames{ shape: 0, epoch: 0, cell: 0 },
+    )
+    var m = Marker{
+        cells: Arena.new(0),
+        grey: List<u32>.new(),
+        tables: List<u32>.new(),
+        refs: List<u32>.new(),
+    }
+    mem::swap(mut m.cells, mut vm.cells)
+    vm->mark_roots(mut m, end)
+    m->reach_all(vm.old_end, vm.room)
+    m->drain()
+    for {
+        host->trace(mut m)
+        if m.grey.len() == 0 {
+            break
+        }
+        m->drain()
+    }
+    mem::swap(mut m.cells, mut vm.cells)
+    vm->sweep_weak(m.tables)
+    vm->sweep_code()
+    for c in m.refs {
+        if !vm.lives(vm.w(c + 1)) {
+            vm->put(c + 1, BITS_UNDEFINED)
+        }
+    }
+    vm->sweep()
+    if vm.strain != 0 {
+        vm.expect_clean()
+    }
+    // The words above the stack may name what is gone.
+    let s: Ptr<u64> = vm.stack->at()
+    for i in end..<vm.stack_soft {
+        wr(s, i, 0)
+    }
+    vm.stack_soft = end
+}
+
+fn (vm: mut Vm)->mark_roots(m: mut Marker, end: u32) {
+    let s: Ptr<u64> = vm.stack->at()
+    for i in 0..<end {
+        m->reach_bits(rd(s, i))
+    }
+    m->mark(vm.exception)
+    m->mark(vm.result)
+    m->mark(vm.context)
+    for made in vm.made_keys {
+        m->mark(made.object)
+        if !made.key.is_index() {
+            m->reach(made.key.as_atom())
+        }
+    }
+    m->mark(vm.async_from_sync_prototype)
+    for v in vm.intrinsics {
+        m->mark(v)
+    }
+    for v in vm.library.roots {
+        m->mark(v)
+    }
+    for v in vm.library.joining {
+        m->mark(v)
+    }
+    for v in vm.kept {
+        m->mark(v)
+    }
+    for v in vm.fixed_prototypes {
+        m->mark(v)
+    }
+    m->reach(vm.globals)
+    m->reach(vm.lexicals)
+    m->reach(vm.array_shape)
+    m->reach(vm.object_shape)
+    m->reach(vm.veiled_shape)
+    m->reach(vm.arguments_shape)
+    m->reach(vm.strict_arguments_shape)
+    m->reach(vm.result_shape)
+    for s2 in vm.function_shapes {
+        m->reach(s2.lazy)
+        m->reach(s2.settled)
+    }
+    for a in vm.registered {
+        m->reach(a)
+    }
+    for job in vm.jobs[vm.next_job..] {
+        m->mark(job.a)
+        m->mark(job.b)
+        m->mark(job.c)
+        m->mark(job.context)
+    }
+    for list in vm.finals.values() {
+        for f in list {
+            m->mark(f.held)
+        }
+    }
+    for v in vm.finalized {
+        m->mark(v)
+    }
+    // The names of the program and the embedder.
+    for a in vm.atoms {
+        if a != 0 && (rd(m.cells.words(), low(a)) & S_PINNED) != 0 {
+            m->reach(low(a))
+        }
+    }
+    vm.mark_units(mut m)
+    vm.mark_modules(mut m)
+}
+
+fn (vm: Vm).lives(bits: u64) bool {
+    return (bits >> 48) < TAG_STRING || (vm.w(low(bits)) & F_MARK) != 0
+}
+
+// Takes out of the lists of the `Vm`, of weak tables and weak cells what is about to go.
+fn (vm: mut Vm)->sweep_weak(tables: []u32) {
+    for t in tables {
+        let entries: u32 = low(vm.w(t + 1)) + 1
+        var gone: u32 = 0
+        for k in 0..<low(vm.w(t + 2)) {
+            let e: u32 = entries + k * ENTRY
+            if vm.w(e) != BITS_HOLE && !vm.lives(vm.w(e)) {
+                vm->put(e, BITS_HOLE)
+                vm->put(e + 1, BITS_UNDEFINED)
+                gone += 1
+            }
+        }
+        let counts: u64 = vm.w(t + 2)
+        vm->put(t + 2, pair(low(counts), high(counts) - gone))
+    }
+    var all = Map<u64, List<Final>>.new()
+    mem::swap(mut all, mut vm.finals)
+    for list in all.values() {
+        for f in list {
+            if !vm.lives(f.registry.bits) {
+                continue
+            }
+            if vm.lives(f.target.bits) {
+                var kept: Final = f
+                if !vm.lives(f.token.bits) {
+                    kept.token = UNDEFINED
+                }
+                vm->keep_final(kept)
+            } else {
+                vm.finalized->push(f.registry)
+                vm.finalized->push(f.held)
+            }
+        }
+    }
+    var pairs = List<u32>.new()
+    for i in 0..<(vm.roots.len() / 2) {
+        let proto: u32 = vm.roots[i * 2]
+        let shape: u32 = vm.roots[i * 2 + 1]
+        if shape != 0 && (vm.w(shape) & F_MARK) != 0 {
+            pairs->push(proto)
+            pairs->push(shape)
+        }
+    }
+    let size: usize = vm.roots.len()
+    vm->refill_roots(pairs, size)
+    let atoms: List<u64> = vm.atoms.clone()
+    vm.atoms = List<u64>.filled(atoms.len(), 0)
+    vm.atom_count = 0
+    for a in atoms {
+        if a != 0 && (vm.w(low(a)) & F_MARK) != 0 {
+            vm->place_atom(a)
+            vm.atom_count += 1
+        }
+    }
+}
+
+// Forgets the children of a living shape that are dead. The heap was swept, but shapes still have
+// their marks: where a dead one was there is no mark, whatever is there now.
+fn (vm: mut Vm)->sweep_shape(s: u32) {
+    let w: u64 = vm.w(s + 2)
+    let children: u32 = low(w)
+    if children == 0 {
+        return
+    }
+    let first: u64 = vm.w(children)
+    if kind_of(first) != T_TRANSITIONS {
+        if (first & F_MARK) == 0 {
+            vm->put(s + 2, pair(0, high(w)))
+        }
+        return
+    }
+    // Dead ones become a pair that nothing equals.
+    for i in 0..<high(first) {
+        let child: u32 = low(vm.w(children + 3 + i * 2))
+        if vm.w(children + 2 + i * 2) != 0 && child != 0 && (vm.w(child) & F_MARK) == 0 {
+            vm->put(children + 2 + i * 2, NOT_FOUND)
+            vm->put(children + 3 + i * 2, 0)
+        }
+    }
+}
+
+// To look for mistakes: after a collection no cell has a mark or knows one that is gone.
+fn (vm: Vm).expect_clean() {
+    let end: u32 = u32(vm.cells.bytes.len() / 8)
+    let h: Ptr<u64> = vm.cells.words()
+    var c: u32 = HEAP_START
+    for c < end {
+        let w: u64 = rd(h, c)
+        var known: u32 = 0
+        match kind_of(w) {
+            T_FREE => {}
+            _ => {
+                if (w & F_MARK) != 0 {
+                    panic("a mark is left on a cell of kind ${kind_of(w)}")
+                }
+            }
+        }
+        match kind_of(w) {
+            T_STRING, T_ROPE, T_SLICE => known = high(rd(h, c + 1))
+            T_VALUES => {
+                if (w & V_WEAK) != 0 && (rd(h, c + 1) >> 48) >= TAG_STRING {
+                    known = low(rd(h, c + 1))
+                }
+            }
+            T_SHAPE => {
+                known = low(rd(h, c + 2))
+                // A table that no shape has any more may name what is gone: between microtasks it
+                // counts as alive for having been there.
+                if known != 0 && kind_of(rd(h, known)) == T_TRANSITIONS {
+                    vm.expect_shapes(known)
+                }
+            }
+            _ => {}
+        }
+        // What is freed is overwritten: no cell has such a kind.
+        if known != 0 && (kind_of(rd(h, known)) == T_FREE || rd(h, known) == GONE) {
+            panic("a cell of kind ${kind_of(w)} knows one that is gone")
+        }
+        c += cell_size(h, c)
+    }
+}
+
+fn (vm: Vm).expect_shapes(table: u32) {
+    for i in 0..<high(vm.w(table)) {
+        let child: u32 = low(vm.w(table + 3 + i * 2))
+        if vm.w(table + 2 + i * 2) != 0 && child != 0 && kind_of(vm.w(child)) != T_SHAPE {
+            panic("a table of shapes knows one that is gone")
+        }
+    }
+}
+
+// Walks the heap: takes the marks away and joins what is dead to runs.
+fn (vm: mut Vm)->sweep() {
+    let end: u32 = u32(vm.cells.bytes.len() / 8)
+    let h: Ptr<u64> = vm.cells->words_mut()
+    vm.runs->clear()
+    vm.large_runs->clear()
+    vm.free_words = 0
+    var live: u32 = 0
+    var from: u32 = 0
+    // Atoms and shapes keep their marks to the end: others know them that don't keep them alive.
+    var shapes = List<u32>.new()
+    var c: u32 = HEAP_START
+    for c < end {
+        let w: u64 = rd(h, c)
+        let size: u32 = cell_size(h, c)
+        if (w & F_MARK) != 0 {
+            match kind_of(w) {
+                T_STRING, T_ROPE, T_SLICE => {
+                    if (w & S_ATOM) == 0 {
+                        wr(h, c, w & ~F_MARK)
+                        let known: u64 = rd(h, c + 1)
+                        if high(known) != 0 && (rd(h, high(known)) & F_MARK) == 0 {
+                            wr(h, c + 1, u64(low(known)))
+                        }
+                    }
+                }
+                T_SHAPE => shapes->push(c)
+                _ => wr(h, c, w & ~F_MARK)
+            }
+            if from != 0 {
+                vm->free_run(from, c)
+                from = 0
+            }
+            live += size
+        } else {
+            if kind_of(w) >= T_OBJECT {
+                vm->bury(c, w)
+            }
+            if from == 0 {
+                from = c
+            }
+        }
+        c += size
+    }
+    if from != 0 {
+        vm->free_run(from, end)
+    }
+    for s in shapes {
+        vm->sweep_shape(s)
+    }
+    for s in shapes {
+        wr(h, s, rd(h, s) & ~F_MARK)
+    }
+    for a in vm.atoms {
+        if a != 0 {
+            wr(h, low(a), rd(h, low(a)) & ~F_MARK)
+        }
+    }
+    // Low addresses first.
+    vm.runs->reverse()
+    vm.large_runs->reverse()
+    vm.top = 0
+    vm.limit = 0
+    let more: u32 = vm->want_after(live)
+    vm->give_back(more)
+}
+
+// What new cells won't reach before the next collection has no use for memory.
+#c(never_blocks)
+fn (vm: mut Vm)->give_back(needed: u32) {
+    var ahead: u32 = 0
+    for i in 0..<vm.large_runs.len() {
+        let run: u32 = vm.large_runs[vm.large_runs.len() - 1 - i]
+        let length: u32 = high(vm.w(run))
+        // Its first word says how long it is.
+        var kept: u32 = 1
+        if ahead < needed {
+            kept = math::max(kept, needed - ahead)
+        }
+        if kept < length {
+            c::js_give_back(mut vm.cells.bytes, usize(run + kept) * 8, usize(length - kept) * 8)
+        }
+        ahead += length
+    }
+}
+
+const HEAP_START: u32 = 8
+
+// What a freed word holds under strain: no cell, and as text, a place or a length far too large.
+const GONE: u64 = 0xFFFF_FFFF_FFFF_FE00
+
+fn (vm: mut Vm)->free_run(from: u32, end: u32) {
+    vm->put(from, header(T_FREE, 0, end - from))
+    if vm.strain != 0 {
+        for c in (from + 1)..<end {
+            vm->put(c, GONE)
+        }
+    }
+    if end - from >= 8 {
+        vm.free_words += end - from
+        if end - from >= LARGE_RUN {
+            vm.large_runs->push(from)
+        } else {
+            vm.runs->push(from)
+        }
+    }
+}
+
+// What dies with an object outside the heap.
+fn (vm: mut Vm)->bury(c: u32, w: u64) {
+    match kind_of(w) {
+        T_BUFFER => {
+            let id: u32 = low(vm.w(c + 2))
+            if id != 0 {
+                vm->drop_buffer(id - 1)
+            }
+        }
+        T_HOST => vm.dead->push(DeadObject{ class: low(vm.w(c + 2)), data: vm.w(c + 3) })
+        _ => {}
+    }
+}
+
+// The bytes of the heap that are in use, living or dead, and those of buffers.
+pub fn (vm: Vm).heap_bytes() usize {
+    return vm.used_words() * 8 + vm.buffer_bytes
+}
+
+// What is left of the run that new cells come from isn't in use yet: it may be most of the heap.
+fn (vm: Vm).used_words() usize {
+    return vm.cells.bytes.len() / 8 - usize(vm.free_words) - usize(vm.limit - vm.top)
+}
+
+// Whether there is enough garbage to be worth a collection: twice what lived after the last one,
+// and 16 MB. Under strain a few words are enough.
+pub fn (vm: Vm).wants_collection() bool {
+    return vm.used_words() > usize(vm.collect_at) || vm.buffer_bytes > vm.collect_buffers_at
+}
+
+// To look for mistakes: from now on a collection is wanted as soon as `words` were allocated since
+// the last one, and what it frees is overwritten, so that whoever still uses it fails. 0 for never.
+pub fn (vm: mut Vm)->set_strain(words: u32) {
+    vm.strain = words
+    if words != 0 {
+        vm.collect_at = 0
+    }
+}

@@ -1,0 +1,449 @@
+// A WebSocket from its handshake to its close, for the loop: what it sends waits in a queue, so
+// that it never waits itself; what comes are events.
+
+import net::http1
+import net::login
+import net::ws
+import std
+import std::base64
+import std::mem
+import std::random
+import std::time
+
+enum Order {
+    Send {
+        message: ws::Message,
+    },
+    // Asked for by a ping.
+    Pong {
+        bytes: List<u8>,
+    },
+    Close {
+        code: u16,
+        reason: String,
+    },
+    // Leaves without a word.
+    Quit,
+}
+
+struct Outbox {
+    orders: List<Order>,
+    // The writer sleeps, and wakes when this is requested.
+    asleep: ?std::Stop,
+}
+
+// How long the peer has to answer a close, and then to close the connection.
+const CLOSE_LIMIT: std::Duration = 10s
+
+// Prepares a socket: from now on `send`, `close_socket` and the like know its id. `run_socket` does
+// the rest.
+pub fn (p: Pool).add_socket(id: u64) {
+    lock mut p.outboxes {
+        p.outboxes->put(id, Outbox{ orders: List<Order>.new(), asleep: null })
+    }
+}
+
+fn (p: Pool).order(id: u64, order: own Order) {
+    lock mut p.outboxes {
+        let box: ?mut Outbox = mut p.outboxes->get(id)
+        if box != null {
+            box.orders->push(own order)
+            let asleep: ?std::Stop = mem::replace(mut box.asleep, null)
+            if asleep != null {
+                asleep.request()
+            }
+        }
+    }
+}
+
+// Queues a message; it never waits. `Event.Sent` tells when its bytes have gone. Unknown or closed
+// sockets take it and forget it.
+pub fn (p: Pool).send(id: u64, message: own ws::Message) {
+    p.order(id, Order.Send{ message: own message })
+}
+
+// Queues a close, after every message before it. `code` 1005 sends none.
+pub fn (p: Pool).close_socket(id: u64, code: u16, reason: String) {
+    p.order(id, Order.Close{ code: code, reason: reason.clone() })
+}
+
+// Waits for orders; an empty list when `io` stopped.
+fn (p: Pool).next_orders(id: u64, io: std::Io) List<Order> {
+    for !io.cancelled() && !io.timed_out() {
+        let asleep = std::Stop.new()
+        let called: std::Stop = asleep.after(0s)
+        lock mut p.outboxes {
+            let box: ?mut Outbox = mut p.outboxes->get(id)
+            if box == null {
+                return List<Order>.new()
+            }
+            if box.orders.len() > 0 {
+                return mem::replace(mut box.orders, List<Order>.new())
+            }
+            box.asleep = own asleep
+        }
+        if time::sleep(3600s, io.until(called)).error != null {}
+    }
+    return List<Order>.new()
+}
+
+// Opens the socket that `request` describes and stays until it has closed. The request's headers
+// are whole, with `Sec-WebSocket-Key` empty where the key goes, and `Sec-WebSocket-Protocol` if
+// there are any. Sends one `Failed`, or `Opened`, any number of `Received` and `Sent`, and one
+// `Closed`. `stop` drops the connection at once.
+pub fn (p: Pool).run_socket(
+    request: own Request,
+    protocols: own List<String>,
+    stop: own std::Stop,
+    events: own std::Sender<Event>,
+    io: std::Io,
+) {
+    let id: u64 = request.id
+    let io_run: std::Io = io.until(stop)
+    var trouble = ""
+    let opened: OpenSocket!Failure = p.open_socket(mut request, protocols, mut trouble, io_run)
+    if opened.error != null {
+        p.forget_socket(id)
+        let event: Event = Event.Failed{ id: id, failure: opened.error, detail: own trouble }
+        if events.send(own event, io).error != null {}
+        return
+    }
+    let socket: OpenSocket = own opened
+    let ahead: List<u8> = socket.link.ahead().clone()
+    var reader: LinkReader = own socket.link.reader
+    var writer: LinkWriter = own socket.link.writer
+    var incoming: ws::Incoming = own socket.incoming
+    let ending: Ending
+    let head: Event = Event.Opened{
+        id: id,
+        response: own socket.response,
+        protocol: own socket.protocol,
+        extensions: own socket.extensions,
+    }
+    if events.send(own head, io).error == null {
+        // The writer goes on for a moment after the reader, to answer a close.
+        let read_all = std::Stop.new()
+        let io_write: std::Io = io_run.until(read_all.after(2s))
+        let said_close = std::Stop.new()
+        let read_until: std::Stop = said_close.after(CLOSE_LIMIT)
+        taskgroup (io) {
+            spawn p.write_socket(id, mut writer, events, said_close, io_write)
+            ending = p.read_socket(id, mut reader, mut incoming, ahead, events, read_until, io_run)
+            if ending.code == 1006 && ending.detail.len() == 0 {
+                // Nobody is there to hear a close.
+                p.order(id, Order.Quit)
+            }
+            read_all.request()
+        }
+    } else {
+        ending = Ending{ code: 1006, reason: "", clean: false, detail: "" }
+    }
+    p.forget_socket(id)
+    let event: Event = Event.Closed{
+        id: id,
+        code: ending.code,
+        reason: own ending.reason,
+        clean: ending.clean,
+        detail: own ending.detail,
+    }
+    if events.send(own event, io).error != null {}
+}
+
+fn (p: Pool).forget_socket(id: u64) {
+    lock mut p.outboxes {
+        if p.outboxes->remove(id) != null {}
+    }
+}
+
+struct Ending {
+    code: u16,
+    reason: String,
+    clean: bool,
+    detail: String,
+}
+
+struct OpenSocket {
+    link: Link,
+    incoming: ws::Incoming,
+    response: Response,
+    protocol: String,
+    extensions: String,
+}
+
+// Connects and shakes hands. A failure leaves in `trouble` what Chromium's console says. A socket
+// that waits until the one before it has shaken hands with the same server.
+struct Shaker {
+    id: u64,
+    called: std::Stop,
+}
+
+// Browsers open one socket to a server at a time: the next one starts when the one before it is
+// open, or has failed. False when `io` stopped before that.
+fn (p: Pool).wait_turn(server: String, id: u64, io: std::Io) bool {
+    let called = std::Stop.new()
+    let turn: std::Stop = called.after(0s)
+    lock mut p.handshakes {
+        let others: ?mut List<Shaker> = mut p.handshakes->get(server)
+        if others == null {
+            p.handshakes->put(server.clone(), List<Shaker>.new())
+            return true
+        }
+        others->push(Shaker{ id: id, called: own called })
+    }
+    if time::sleep(3600s, io.until(turn)).error != null {}
+    if !io.cancelled() && !io.timed_out() {
+        return true
+    }
+    var was_called = true
+    lock mut p.handshakes {
+        let others: ?mut List<Shaker> = mut p.handshakes->get(server)
+        if others != null {
+            let at: ?usize = others.index_where(fn(it: Shaker) bool {
+                return it.id == id
+            })
+            if at != null {
+                others->remove_at(at)
+                was_called = false
+            }
+        }
+    }
+    if was_called {
+        p.end_turn(server)
+    }
+    return false
+}
+
+fn (p: Pool).end_turn(server: String) {
+    lock mut p.handshakes {
+        let others: ?mut List<Shaker> = mut p.handshakes->get(server)
+        if others != null {
+            let next: ?Shaker = others->pop_first()
+            if next != null {
+                next.called.request()
+                return
+            }
+        }
+        if p.handshakes->remove(server) != null {}
+    }
+}
+
+fn (p: Pool).open_socket(
+    request: mut Request,
+    protocols: []String,
+    trouble: mut String,
+    io: std::Io,
+) OpenSocket!Failure {
+    let server: String = "${request.url.hostname()}:${request.url.connection_port()}"
+    if !p.wait_turn(server, request.id, io) {
+        trouble.* = "Connection closed before receiving a handshake response"
+        return Failure.ConnectionClosed
+    }
+    let opened: OpenSocket!Failure = p.shake_hands(mut request, protocols, mut trouble, io)
+    p.end_turn(server)
+    if opened.error != null {
+        return opened.error
+    }
+    return opened
+}
+
+fn (p: Pool).shake_hands(
+    request: mut Request,
+    protocols: []String,
+    trouble: mut String,
+    io: std::Io,
+) OpenSocket!Failure {
+    var marks: Marks = Marks.new(io)
+    let connected: Link!Failure = p.open_link(request, mut marks, io)
+    if connected.error != null {
+        trouble.* = "Error in connection establishment: ${connected.error.text()}"
+        return connected.error
+    }
+    var link: Link = own connected
+    var nonce = [16]u8.filled(0)
+    random::fill(mut nonce, io)
+    let key: String = base64::encode(nonce)
+    request.headers->set("Sec-WebSocket-Key", key)
+    let head: List<u8> = request.head_bytes()
+    marks.request_start = marks.since(io)
+    let written: !std::IoError = link.writer->write(head, io)
+    marks.request_end = marks.since(io)
+    if written.error != null {
+        trouble.* = "Connection closed before receiving a handshake response"
+        return failure_of(written.error)
+    }
+    let answer: http1::ResponseHead!Trouble = link->read_head(mut marks, io)
+    if answer.error != null {
+        trouble.* = "Connection closed before receiving a handshake response"
+        match answer.error {
+            Trouble.Stale => return Failure.ConnectionClosed
+            Trouble.Failed => return answer.error.failure
+        }
+    }
+    let who: ?login::Login = login::Login.of(request.url)
+    if answer.status == 401 && who != null && !request.headers.has("authorization") {
+        // The name in the address is said when somebody asks for it.
+        let said: ?String = who.answer(
+            answer.headers,
+            "GET",
+            request.url.request_target(),
+            u64.from_little_endian([
+                nonce[0],
+                nonce[1],
+                nonce[2],
+                nonce[3],
+                nonce[4],
+                nonce[5],
+                nonce[6],
+                nonce[7],
+            ]),
+        )
+        if said != null {
+            request.headers->add("Authorization", said)
+            return try p.shake_hands(mut request, protocols, mut trouble, io)
+        }
+    }
+    let refused: ?String = ws::refusal(answer.status, answer.headers, key, protocols)
+    if refused != null {
+        trouble.* = own refused
+        return Failure.SocketHandshake
+    }
+    var incoming: ws::Incoming = ws::Incoming.new(false)
+    let extensions: String = answer.headers.get("sec-websocket-extensions") ?? ""
+    if !incoming->accept_extensions(extensions) {
+        trouble.* = "Error during WebSocket handshake: Found an unsupported extension '${extensions}' in 'Sec-WebSocket-Extensions' header"
+        return Failure.SocketHandshake
+    }
+    let response: Response = marks.response(answer, link.address, head.len(), io)
+    return OpenSocket{
+        link: own link,
+        incoming: own incoming,
+        response: own response,
+        protocol: answer.headers.get("sec-websocket-protocol") ?? "",
+        extensions: own extensions,
+    }
+}
+
+// Writes what the queue holds, everything that is there in one go, until a close has gone out.
+fn (p: Pool).write_socket(
+    id: u64,
+    writer: mut LinkWriter,
+    events: std::Sender<Event>,
+    said_close: std::Stop,
+    io: std::Io,
+) {
+    var seed = [4]u8.filled(0)
+    random::fill(mut seed, io)
+    // Masks keep proxies from reading frames as requests; between a test and its server they need
+    // no more than variety.
+    var mask: u32 = u32.from_little_endian(seed) | 1
+    var out = List<u8>.new()
+    for {
+        let orders: List<Order> = p.next_orders(id, io)
+        if orders.len() == 0 {
+            said_close.request()
+            return
+        }
+        var told: u64 = 0
+        var last: bool = false
+        for order in orders {
+            mask ^= mask << 13
+            mask ^= mask >> 17
+            mask ^= mask << 5
+            match order {
+                Order.Send => {
+                    ws::write_message(mut out, order.message, mask)
+                    told += u64(order.message.len())
+                }
+                Order.Pong => ws::write_frame(mut out, ws::PONG, order.bytes, mask)
+                Order.Close => {
+                    ws::write_close(mut out, order.code, order.reason, mask)
+                    last = true
+                }
+                Order.Quit => return
+            }
+            if out.len() >= 1048576 {
+                if writer->write(out, io).error != null {
+                    said_close.request()
+                    return
+                }
+                out->clear()
+            }
+            if last {
+                break
+            }
+        }
+        if writer->write(out, io).error != null {
+            said_close.request()
+            return
+        }
+        out->clear()
+        if told > 0 && events.send(Event.Sent{ id: id, bytes: told }, io).error != null {
+            return
+        }
+        if last {
+            said_close.request()
+            return
+        }
+    }
+}
+
+// Reads until a close or the end of the connection.
+fn (p: Pool).read_socket(
+    id: u64,
+    reader: mut LinkReader,
+    incoming: mut ws::Incoming,
+    ahead: []u8,
+    events: std::Sender<Event>,
+    limit: std::Stop,
+    io: std::Io,
+) Ending {
+    let io_read: std::Io = io.until(limit)
+    var buffer = List<u8>.filled(BUFFER, 0)
+    var items = List<ws::Item>.new()
+    var pushed: !ws::WsError = incoming->push(ahead, mut items)
+    for {
+        var messages = List<ws::Message>.new()
+        var ending: ?Ending = null
+        items->reverse()
+        for let item = items->pop() {
+            match item {
+                ws::Item.Message => messages->push(own item.message)
+                ws::Item.Ping => p.order(id, Order.Pong{ bytes: own item.bytes })
+                ws::Item.Pong => {}
+                ws::Item.Close => {
+                    // The same code goes back, unless this side closed first: then the writer has
+                    // left already.
+                    p.close_socket(id, item.code, "")
+                    ending = Ending{
+                        code: item.code,
+                        reason: own item.reason,
+                        clean: true,
+                        detail: "",
+                    }
+                    break
+                }
+            }
+        }
+        items = List<ws::Item>.new()
+        if messages.len() > 0 {
+            let event: Event = Event.Received{ id: id, messages: own messages }
+            if events.send(own event, io).error != null {
+                return Ending{ code: 1006, reason: "", clean: false, detail: "" }
+            }
+        }
+        if ending != null {
+            return ending
+        }
+        if pushed.error != null {
+            match pushed.error {
+                ws::WsError.Broken => p.close_socket(id, pushed.error.code, "")
+            }
+            return Ending{ code: 1006, reason: "", clean: false, detail: incoming.trouble.clone() }
+        }
+        let got: ?[]u8!std::IoError = reader->read(mut buffer, io_read)
+        if got.error != null || got == null {
+            return Ending{ code: 1006, reason: "", clean: false, detail: "" }
+        }
+        pushed = incoming->push(got, mut items)
+    }
+}

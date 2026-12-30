@@ -1,0 +1,63 @@
+import jsvm
+import jslib
+import std::testing
+
+// What Chromium 145 logs around `page.pdf()`, in a window of 1280 x 720.
+const LOG: String = """
+    log = [];
+    const a = document.getElementById('a'), inner = document.querySelector('iframe').contentWindow;
+    const put = (n) => log.push([n, innerWidth + 'x' + innerHeight, a.offsetWidth, matchMedia('print').matches].join(' '));
+    for (const t of ['resize', 'beforeprint', 'afterprint']) { addEventListener(t, () => put(t)); inner.addEventListener(t, () => put('frame ' + t)); }
+    matchMedia('print').onchange = (e) => put('print ' + e.matches);
+    matchMedia('(max-width: 900px)').onchange = (e) => put('width ' + e.matches);
+    new ResizeObserver(() => put('observed')).observe(a);
+    """
+
+fn (tab: mut Tab)->told_script(script: String) String {
+    let compiled: jsvm::Code!jsvm::syntax::SyntaxError = jsvm::compile(
+        script,
+        "test",
+        jsvm::Options{ .. },
+    )
+    if compiled.error != null {
+        panic("the script of the test does not compile")
+    }
+    let value: jsvm::Value!jsvm::Thrown = tab.vm->run_script(mut tab.page, compiled)
+    if value.error != null {
+        panic("the script of the test threw")
+    }
+    let out: String = tab.vm.text(value).clone()
+    tab.page->after_task(mut tab.vm)
+    return out
+}
+
+test "a document on paper hears of it as in Chromium, and its window stays" {
+    let template: Tab = Tab.template(jslib::template())
+    var tab: Tab = template.open(TabOptions{ viewport: Size{ width: 1280.0, height: 720.0 }, .. })
+    let now: f64 = tab.page.clock.origin + 60000.0
+    tab->run_tasks(template, now)
+    tab->set_content(
+        tab.page.frame,
+        "<!doctype html><style>@media print { #a { width: 77px } }</style><div id=a style='height:50px'>x</div><iframe style='width:50%'></iframe><iframe style='width:9%'></iframe>",
+    )
+    for _ in 0..<4 {
+        tab->run_tasks(template, now)
+        tab->render(now)
+    }
+    tab->told_script(LOG)
+    tab->render(now)
+    testing::expect(tab->told_script("log.splice(0).join(', ')") == "observed 1280x720 1264 false")
+    tab->begin_print(Size{ width: 400.0, height: 500.0 })
+    let node: u32 = tab.page.dom.document_element(tab.page.document)
+    tab->ensure_layout()
+    testing::expect(tab.page.outer_size(tab.page.box(node)).w == 400 * 64)
+    tab->end_print()
+    let told: String = tab->told_script("log.splice(0).join(', ')")
+    testing::expect(
+        told
+        == "beforeprint 1280x720 1264 false, frame beforeprint 1280x720 1264 false, print true 1280x720 77 true, width true 1280x720 77 true, afterprint 1280x720 1264 false, frame afterprint 1280x720 1264 false, print false 1280x720 1264 false, width false 1280x720 1264 false",
+    )
+    tab->run_tasks(template, now)
+    tab->render(now)
+    testing::expect(tab->told_script("log.splice(0).join(', ')") == "")
+}

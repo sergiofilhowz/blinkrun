@@ -1,0 +1,95 @@
+import css
+import std
+import std::fs
+import std::stdout
+
+// Compares how values are parsed and written with what Chromium did with them: `tests/values.tsv`
+// has a property, a value, the specified and the computed value in Chromium, `\-` where it refused
+// the value.
+//
+// Usage: values [--show <property prefix>] [file]
+
+fn main(args: []String, io: std::Io) u8!std::IoError {
+    var path = "tests/values.tsv"
+    var show: ?String = null
+    var i: usize = 1
+    for i < args.len() {
+        if args[i] == "--show" && i + 1 < args.len() {
+            show = args[i + 1].clone()
+            i += 2
+        } else {
+            path = args[i].clone()
+            i += 1
+        }
+    }
+    var file = try fs::FileReader.open(path, io)
+    let text: String = try file->read_all(64_000_000, io)
+    var t: css::StyleTables = css::StyleTables.new()
+    var good: u32 = 0
+    var accepted: u32 = 0
+    var refused: u32 = 0
+    var differs: u32 = 0
+    var out = ""
+    for line in text.split("\n") {
+        if line == "" {
+            continue
+        }
+        var cells = List<String>.new()
+        for cell in line.split("\t") {
+            cells->push(unescaped(cell))
+        }
+        let ours: ?String = t->specified_text(cells[0], cells[1])
+        let theirs: ?String
+        if cells[2] == "\\-" {
+            theirs = null
+        } else {
+            theirs = cells[2].clone()
+        }
+        if ours == theirs {
+            good += 1
+            continue
+        }
+        if theirs == null {
+            accepted += 1
+        } else if ours == null {
+            refused += 1
+        } else {
+            differs += 1
+        }
+        if show != null && (show == "" || cells[0].starts_with(show)) {
+            out->append(
+                "${cells[0]}: ${cells[1]}\n    ours   ${own ours ?? "(refused)"}\n    theirs ${own theirs ?? "(refused)"}\n",
+            )
+        }
+    }
+    try stdout::print(out, io)
+    let total: u32 = good + accepted + refused + differs
+    try stdout::print(
+        "${good} of ${total}; ${accepted} accepted, ${refused} refused and ${differs} written otherwise than in Chromium\n",
+        io,
+    )
+    return u8(good != total)
+}
+
+fn unescaped(cell: String) String {
+    if !cell.contains("\\") || cell == "\\-" {
+        return cell.clone()
+    }
+    var out = ""
+    var i: usize = 0
+    for i < cell.len() {
+        if cell[i] == '\\' && i + 1 < cell.len() {
+            match cell[i + 1] {
+                'n' => out->push('\n')
+                't' => out->push('\t')
+                'r' => out->push('\r')
+                _ => out->push(cell[i + 1])
+            }
+            i += 2
+        } else {
+            out->push(cell[i])
+            i += 1
+        }
+    }
+    return out
+}

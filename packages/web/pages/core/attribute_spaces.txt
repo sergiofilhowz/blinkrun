@@ -1,0 +1,21 @@
+two	urn:x|null|x|x=1 ; null|null|x|x=2
+two_get	1 2 1 2 x,x
+two_nodes	false true true true
+two_set	urn:x|null|x|x=3 ; null|null|x|x=2
+two_value	urn:x|null|x|x=3 ; null|null|x|x=4
+two_toggle	null|null|x|x=4 3 null 4
+two_removed	 4
+prefixes	urn:x|p|x|p:x=2
+prefix_has	true false false true false
+prefix_gone	
+node_replaced	urn:x|q|x|q:x=2 old=q:x1
+node_added	null urn:x|q|x|q:x=2 ; null|null|x|x=3
+node_removed	null|null|x|x=3 2
+named_removed	true 
+observed	x|null|null
+custom	x||1|urn:x ; x||2| ; x|1|3|urn:x ; x|3||urn:x
+custom_later	x||1| ; x||2|urn:x
+clone	urn:x|null|x|x=1 ; null|null|x|x=2
+equal	true
+html	<div x=\"1\" x=\"2\"></div>
+xml	<div xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:ns1=\"urn:x\" ns1:x=\"1\" x=\"2\"></div>

@@ -1,0 +1,14 @@
+a	none,inline,1,true,inline,1,true,1,0
+b	none,none,1,false,none,1,false,1,0
+c	none,block,1,true,block,1,true,1,0
+c from none	none,none,0,false,none,0,false,0,0,block,1,block,1,1,0
+b from none	none,none,0,false,none,0,false,0,0,none,1,none,0,1,1
+d	block,block,1,true,block,1,true,1,0
+d from none	none,none,0,false,none,0,false,0,0,block,1,none,0,1,1
+f	none,none,1,false,none,1,false,1,0
+w nn	block+,none-,none-,none-,none-,none-,block+,none,block,1,none,none block
+w nb	block+,none-,block+,block+,block+,block+,block+,none,block,1,none,block block
+w bn	block+,block+,block+,block+,block+,block+,block+,block,block,1,block,none block
+w ib	block+,inline+,inline+,inline+,flex+,flex+,block+,inline,block,1,inline,flex block
+w nb none	none-,none-,block+,block+,block+,block+,none-,none,block,1,none,block none
+w bb none	none-,block+,block+,block+,block+,block+,none-,block,block,1,block,block none

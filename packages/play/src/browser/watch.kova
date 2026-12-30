@@ -1,0 +1,260 @@
+import jsvm
+import gfx::codec
+import play::pictures
+import play::syntax
+import std::mem
+import web
+
+// `toHaveScreenshot`: pictures are taken until one is as expected, or two in a row are the same.
+// (Playwright's Page.expectScreenshot.)
+
+pub struct Watched {
+    pub shot: Shot,
+    // Of an element, else of the page.
+    pub of_element: bool,
+    pub expected: ?codec::Picture,
+    pub limits: pictures::Limits,
+    pub is_not: bool,
+    pub round: usize = 0,
+    // The pause before this round has been told, and is over at `wake_at`.
+    pub waits_until: f64 = 0,
+    pub actual: ?codec::Picture = null,
+    pub trouble: ?Unlike = null,
+    // The log says that the element of this round is waited for.
+    pub is_told: bool = false,
+}
+
+// What the last comparison that failed left for the report.
+pub struct Unlike {
+    message: String,
+    diff: codec::Picture,
+    actual: codec::Picture,
+    previous: ?codec::Picture,
+}
+
+const PAUSES: [4]f64 = [0, 100, 250, 500]
+
+fn (p: mut Page)->expect_picture(
+    id: u32,
+    watched: own Watched,
+    frame: u32,
+    selector: String,
+    timeout: f64,
+) {
+    var wait: Wait = Wait.new(id, Work.Watch, Options{ timeout: timeout, .. }, p.now)
+    if watched.of_element {
+        let wanted: Wanted!syntax::SelectorError = Wanted.parse(selector)
+        if wanted.error != null {
+            p->fail(id, Failure.plain(wanted.error.message))
+            return
+        }
+        wait.wanted = own wanted
+        wait.frame = frame
+    }
+    if watched.expected != null {
+        wait.log->say("  verifying given screenshot expectation")
+    } else {
+        wait.log->say("  generating new stable screenshot expectation")
+    }
+    wait.watched = own watched
+    p.waits->push(own wait)
+}
+
+// One picture, or what is in the way.
+fn (p: mut Page)->watched_picture(w: mut Wait, watched: Watched) codec::Picture!Failure {
+    let area: ?web::Rect
+    if watched.of_element {
+        let found: ?Found!syntax::SelectorError = p->find(w.frame, w.root, w.wanted)
+        if found.error != null {
+            return Failure.plain(found.error.message)
+        }
+        if found == null || found.nodes.len() == 0 {
+            return Failure.plain("element is not there")
+        }
+        if found.nodes.len() > 1 {
+            return Failure.plain("Error: ${p->strict_error(w, found.frame, found.nodes)}")
+        }
+        w.at_frame = found.frame
+        w.at_node = found.nodes[0]
+        w.log->say("  locator resolved to ${p.preview(found.frame, found.nodes[0])}")
+        w.log->say("taking element screenshot")
+        w.log->note_picture(watched.shot)
+        w.log->say("attempting scroll into view action")
+        w.log->say("  waiting for element to be stable")
+        p->scroll_to(w, web::ScrollPlace.CenterIfNeeded, null)
+        area = try p.area_of(w)
+    } else {
+        area = null
+    }
+    let picture: web::Picture = try p->take_picture(watched.shot, area)
+    return codec::Picture{ width: picture.width, height: picture.height, pixels: words_of(picture) }
+}
+
+fn (p: mut Page)->try_watch(w: mut Wait) Outcome {
+    let taken: ?Watched = mem::replace(mut w.watched, null)
+    if taken == null {
+        return done()
+    }
+    var watched: Watched = own taken
+    let outcome: Outcome = p->watch_once(mut w, mut watched)
+    w.watched = own watched
+    return outcome
+}
+
+fn (p: mut Page)->watch_once(w: mut Wait, watched: mut Watched) Outcome {
+    if watched.waits_until == 0 {
+        let pause: f64
+        if watched.round < PAUSES.len() {
+            pause = PAUSES[watched.round]
+        } else {
+            pause = 1000
+        }
+        watched.round += 1
+        if pause > 0 {
+            w.log->say("waiting ${jsvm::number_text(pause)}ms before taking screenshot")
+        }
+        watched.waits_until = p.now + pause
+    }
+    if p.now < watched.waits_until {
+        w.wake_at = watched.waits_until
+        return Outcome.Later
+    }
+    if p->is_held_up(mut w) {
+        return Outcome.Later
+    }
+    if watched.of_element {
+        if !watched.is_told {
+            w.log->say("waiting for ${w.wanted.shown()}")
+            watched.is_told = true
+        }
+        p.tab->ensure_layout()
+        let found: ?Found!syntax::SelectorError = p->find(w.frame, w.root, w.wanted)
+        if found.error == null && (found == null || found.nodes.len() == 0) {
+            // It may still come.
+            return Outcome.Later
+        }
+        watched.is_told = false
+    }
+    watched.waits_until = 0
+    let picture: codec::Picture!Failure = p->watched_picture(mut w, watched)
+    let is_first: bool = watched.actual == null && watched.trouble == null
+    let previous: ?codec::Picture = mem::replace(mut watched.actual, null)
+    if picture.error != null {
+        w.log->say("failed to take screenshot - ${picture.error.message}")
+        return Outcome.Onward
+    }
+    let expected: ?codec::Picture = watched.expected
+    var other: ?codec::Picture = previous.clone()
+    if is_first {
+        other = expected.clone()
+    }
+    if other != null {
+        let held: Held = hold_against(picture, other, previous, watched.limits, watched.is_not)
+        if held.settled && is_first {
+            w.log->say("screenshot matched expectation")
+            return done_empty()
+        }
+        if held.settled {
+            w.log->say("captured a stable screenshot")
+            if expected == null {
+                var told = Record.new()
+                told->put("actual", png_of(picture))
+                return Outcome.Done{ data: told->data() }
+            }
+            let last: Held = hold_against(picture, expected, null, watched.limits, watched.is_not)
+            if last.settled {
+                w.log->say("screenshot matched expectation")
+                return done_empty()
+            }
+            if last.unlike != null {
+                watched.trouble = last.unlike.clone()
+            }
+            return watched.report(w, null)
+        }
+        if held.unlike != null {
+            watched.trouble = held.unlike.clone()
+        }
+    }
+    let trouble: ?Unlike = watched.trouble
+    if trouble != null {
+        w.log->say(trouble.message)
+    }
+    watched.actual = own picture
+    return Outcome.Onward
+}
+
+struct Held {
+    // It is what the assertion wants: the same, or not the same with `not`.
+    settled: bool,
+    unlike: ?Unlike,
+}
+
+// Holds a picture against another one.
+fn hold_against(
+    actual: codec::Picture,
+    other: codec::Picture,
+    previous: ?codec::Picture,
+    limits: pictures::Limits,
+    is_not: bool,
+) Held {
+    let apart: ?pictures::Difference = pictures::compare(actual, other, limits)
+    if (apart != null) == is_not {
+        return Held{ settled: true, unlike: null }
+    }
+    if apart == null {
+        return Held{ settled: false, unlike: null }
+    }
+    return Held{
+        settled: false,
+        unlike: Unlike{
+            message: apart.message.clone(),
+            diff: apart.diff.clone(),
+            actual: actual.clone(),
+            previous: previous.clone(),
+        },
+    }
+}
+
+// The answer of an assertion that failed. `late`: its time was over.
+fn (watched: Watched).report(w: Wait, late: ?String) Outcome {
+    var told = Record.new()
+    var lines = List<Data>.new()
+    for line in w.log.lines {
+        lines->push(Data.Text{ text: line.clone() })
+    }
+    var message: String = ""
+    if late != null {
+        message = late.clone()
+    }
+    let trouble: ?Unlike = watched.trouble
+    if trouble != null {
+        told->put("diff", png_of(trouble.diff))
+        told->put("actual", png_of(trouble.actual))
+        let previous: ?codec::Picture = trouble.previous
+        if previous != null {
+            told->put("previous", png_of(previous))
+        }
+        if late == null {
+            message = trouble.message.clone()
+        } else if previous != null {
+            message = "Failed to take two consecutive stable screenshots."
+        }
+    }
+    if late != null {
+        lines->push(Data.Text{ text: late.clone() })
+    } else {
+        lines->push(Data.Text{ text: message.clone() })
+    }
+    told->put("log", Data.Items{ items: own lines })
+    told->text("errorMessage", message)
+    told->put("timedOut", Data.Flag{ on: late != null })
+    return Outcome.Done{ data: told->data() }
+}
+
+fn done_empty() Outcome {
+    return Outcome.Done{ data: nothing_to_say() }
+}
+
+fn png_of(p: codec::Picture) Data {
+    return Data.Bytes{ bytes: codec::encode_png(p.width, p.height, p.pixels) }
+}

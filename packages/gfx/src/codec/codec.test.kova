@@ -1,0 +1,191 @@
+import std::testing
+
+// FNV-1a over the bytes of the px.
+fn mark(pixels: []u32) u64 {
+    var v: u64 = 0xCBF29CE484222325
+    for p in pixels {
+        for b in u32.to_little_endian(p) {
+            v = (v ^ u64(b)) *% 0x100000001B3
+        }
+    }
+    return v
+}
+
+// The marks were made of what Pillow reads from the same files: a wash of colour, 7 px by 6.
+fn check_file(lines: []String, wanted: u64) {
+    let picture: ?Picture = decode(from_hex(lines))
+    testing::expect(picture != null)
+    if picture != null {
+        testing::expect(picture.width == 7 && picture.height == 6)
+        testing::expect(mark(picture.pixels) == wanted)
+    }
+}
+
+test "a palette of 16 in a PNG is read" {
+    check_file(
+        [
+            "89504e470d0a1a0a0000000d4948445200000007000000060403000000fd20994500000030504c5445c8fac8c8c8b478e196c896a0789678",
+            "28fa7828c864289650c8648c78646428643cc83278c8006478194628322828001492b859230000002949444154789c011e00e1ff01fffecf",
+            "f404efffeff504bcffdff804cdfdbffd04effcdeff04effdef004daa15630c1849620000000049454e44ae426082",
+        ],
+        0x391E0CF8E2FDA3EB,
+    )
+}
+
+test "a GIF is read" {
+    check_file(
+        [
+            "47494638376107000600850000f0fadcc8fac8a0fab4f0c8c8c8c8b4a0c8a078faa078c88cf096b4c896a0a0968c78967850fa8c28fa7800",
+            "fa6450c87828c86400c85050966428965000963cf064a0c8648ca0647878646450645028643c006428f0328cc83278a03264f00078c80064",
+            "a0005078325078003c50323c2832280032145000282800140000000000000000000000000000000000000000000000000000000000000000",
+            "000000000000000000000000000000000000000000000000000000000000000000000000002c00000000070006000008320053a038312204",
+            "880f264a9010e1a103870d1a3260b860a1028509121628488020028407070a1018e0a00103030202000808003b",
+        ],
+        0x6684E0F3E91A61BB,
+    )
+}
+
+test "a BMP is read" {
+    check_file(
+        [
+            "424dc60000000000000036000000280000000700000006000000010018000000000090000000c40e0000c40e0000000000000000000064fa",
+            "0078fa288cfa50a0fa78b4faa0c8fac8dcfaf000000050c80064c82878c8508cc878a0c8a0b4c8c8c8c8f00000003c960050962864965078",
+            "96788c96a0a096c8b496f00000002864003c64285064506464787864a08c64c8a064f00000001432002832283c32505032786432a07832c8",
+            "8c32f00000000000001400282800503c00785000a06400c87800f0000000",
+        ],
+        0x6684E0F3E91A61BB,
+    )
+}
+
+test "a WebP without loss is read" {
+    check_file(
+        [
+            "524946462a000000574542505650384c1e0000002f06400100b98ce87fec22a2ff0121016193fff3240b066528620280530f",
+        ],
+        0x6684E0F3E91A61BB,
+    )
+}
+
+test "a WebP with loss is read" {
+    check_file(
+        [
+            "524946465600000057454250565038204a000000d001009d012a0700060001402625b00274010f0c043f4000fef966d1a0025bc170e94df4",
+            "a6fcaf6fa3b10e5919f7fd98e4057ffb5ff5bff0fafdbfecb3fdaffc1c927fe27ffb18eb8000",
+        ],
+        0x8D1399760EA34930,
+    )
+}
+
+test "a JPEG with halved colours is read" {
+    check_file(
+        [
+            "ffd8ffe000104a46494600010100000100010000ffdb00430006040506050406060506070706080a100a0a09090a140e0f0c101714181817",
+            "1416161a1d251f1a1b231c1616202c20232627292a29191f2d302d283025282928ffdb0043010707070a080a130a0a13281a161a28282828",
+            "28282828282828282828282828282828282828282828282828282828282828282828282828282828282828282828ffc00011080006000703",
+            "012200021101031101ffc4001500010100000000000000000000000000000005ffc4001d1000010207000000000000000000000000000203",
+            "05060713213151ffc4001501010100000000000000000000000000000204ffc4001e11000004070000000000000000000000000001020304",
+            "050612142123ffda000c03010002110311003f00b321d25875a4e5ad700048cbee585b0a9d9cc76023a98fffd9",
+        ],
+        0xEE8221B5F6C0D681,
+    )
+}
+
+test "a progressive JPEG is read" {
+    check_file(
+        [
+            "ffd8ffe000104a46494600010100000100010000ffdb00430006040506050406060506070706080a100a0a09090a140e0f0c101714181817",
+            "1416161a1d251f1a1b231c1616202c20232627292a29191f2d302d283025282928ffdb0043010707070a080a130a0a13281a161a28282828",
+            "28282828282828282828282828282828282828282828282828282828282828282828282828282828282828282828ffc20011080006000703",
+            "011100021101031101ffc40014000100000000000000000000000000000004ffc40014010100000000000000000000000000000003ffda00",
+            "0c030100021003100000016097ffc40017100003010000000000000000000000000003040511ffda00080101000105024248f3ffc4001711",
+            "0003010000000000000000000000000000020511ffda0008010301013f01935df0ffc4001611010101000000000000000000000000000300",
+            "01ffda0008010201013f0136dbffc4001510010100000000000000000000000000000041ffda0008010100063f028fffc400151001010000",
+            "0000000000000000000000000011ffda0008010100013f21887fffda000c03010002000300000010dfffc400161100030000000000000000",
+            "000000000000001131ffda0008010301013f10454fffc40014110100000000000000000000000000000000ffda0008010201013f102fffc4",
+            "00161001010100000000000000000000000000310051ffda0008010100013f104c72ffd9",
+        ],
+        0x649E1FA099B3C4E2,
+    )
+}
+
+// Px of each kind the writers treat in their own way: flat, few colours, many, noise.
+fn sample_px(kind: usize, width: usize, height: usize) List<u32> {
+    var out = List<u32>.new()
+    var x: u32 = 7
+    for i in 0..<(width * height) {
+        x = x *% 1664525 +% 1013904223
+        let across: u32 = u32(i % width)
+        let down: u32 = u32(i / width)
+        match kind {
+            0 => out->push(0xFF336699)
+            1 => out->push(0xFF000000 | (((x >> 30) % 3) * 0x112233))
+            2 => out->push(0xFF000000 | ((x >> 25) * 0x010101))
+            3 => out->push(0xFF000000 | ((across * 3) & 0xFF) | (((down * 5) & 0xFF) << 8))
+            4 => out->push(0xFF000000 | (x >> 8))
+            _ => out->push((x >> 31) * (0xFF000000 | (x & 0xFFFFFF)))
+        }
+    }
+    return out
+}
+
+test "what is written without loss comes back" {
+    for kind in 0..<6 {
+        for size in [_][2]usize([[1, 1], [1, 9], [9, 1], [16, 17], [67, 33]]) {
+            let px: List<u32> = sample_px(kind, size[0], size[1])
+            let png: ?Picture = decode(encode_png(u32(size[0]), u32(size[1]), px))
+            testing::expect(png != null)
+            if png != null {
+                testing::expect(png.pixels == px)
+            }
+            let file: ?List<u8> = encode_webp(u32(size[0]), u32(size[1]), px)
+            testing::expect(file != null)
+            if file == null {
+                continue
+            }
+            let webp: ?Picture = decode(file)
+            testing::expect(webp != null)
+            if webp != null {
+                testing::expect(webp.pixels == px)
+            }
+        }
+    }
+    testing::expect(encode_webp(0, 5, []) == null)
+}
+
+test "a JPEG looks like what it was made of" {
+    let px: List<u32> = sample_px(3, 67, 33)
+    for quality in [u32(80), 100] {
+        let back: ?Picture = decode(encode_jpeg(67, 33, px, quality))
+        testing::expect(back != null)
+        if back == null {
+            continue
+        }
+        var off: u64 = 0
+        for i in 0..<px.len() {
+            off += u64(size_of(step_from(px[i], back.pixels[i])))
+        }
+        testing::expect(off / u64(px.len()) < 24)
+    }
+}
+
+test "files cut short or spoilt do no harm" {
+    let px: List<u32> = sample_px(3, 40, 30)
+    var files = List<List<u8>>.new()
+    files->push(encode_png(40, 30, px))
+    files->push(encode_jpeg(40, 30, px, 80))
+    files->push(encode_webp(40, 30, px) ?? List<u8>.new())
+    var x: u32 = 99
+    for f in files {
+        for n in 0..<f.len() {
+            let cut: ?Picture = decode(f[..<n])
+            testing::expect(cut == null || cut.width == 40)
+            x = x *% 1664525 +% 1013904223
+            var spoilt: List<u8> = f.clone()
+            spoilt[n] = u8(x >> 24)
+            let read: ?Picture = decode(spoilt)
+            testing::expect(
+                read == null || read.pixels.len() == usize(read.width) * usize(read.height),
+            )
+        }
+    }
+}

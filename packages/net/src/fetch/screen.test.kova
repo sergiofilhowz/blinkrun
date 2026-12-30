@@ -1,0 +1,276 @@
+import net
+import net::chromium
+import net::headers
+import net::login
+import std
+import std::testing
+import std::time
+
+fn wants(target: String, destination: chromium::Destination) Fetch {
+    var a: chromium::Ask = ask(target, "GET")
+    a.mode = chromium::Mode.NoCors
+    a.destination = destination
+    a.credentials = chromium::Credentials.Include
+    return open(own a)
+}
+
+fn ending() net::Completion {
+    return net::Completion{
+        encoded_bytes: 9,
+        content_bytes: 9,
+        trailers: headers::Headers.new(),
+        at: 0s,
+    }
+}
+
+fn responded(
+    status: u16,
+    list: headers::Headers,
+    body: String,
+    ended: bool,
+    io: std::Io,
+) net::Event {
+    let end: ?net::Completion
+    if ended {
+        end = ending()
+    } else {
+        end = null
+    }
+    return net::Event.Responded{
+        id: 7,
+        response: net::Response{
+            status: status,
+            reason: "R",
+            headers: list.clone(),
+            address: "",
+            timing: net::Timing{
+                started: time::monotonic(io),
+                connect_start: null,
+                secure_start: null,
+                connect_end: null,
+                request_start: 0s,
+                request_end: 0s,
+                first_byte: 0s,
+                response_start: 0s,
+            },
+            request_head_bytes: 0,
+            head_bytes: 0,
+        },
+        body: List<u8>.from(body.bytes()),
+        end: own end,
+    }
+}
+
+fn data(body: String, ended: bool) net::Event {
+    let end: ?net::Completion
+    if ended {
+        end = ending()
+    } else {
+        end = null
+    }
+    return net::Event.Data{ id: 7, bytes: List<u8>.from(body.bytes()), end: own end }
+}
+
+fn told(events: List<net::Event>) String {
+    var out: String = ""
+    for event in events {
+        match event {
+            net::Event.Responded => {
+                out->append(
+                    "[${event.response.status} ${event.response.headers.len()} ${String.over(event.body)}",
+                )
+                if event.end != null {
+                    out->append(".")
+                }
+                out->append("]")
+            }
+            net::Event.Data => {
+                out->append("+${String.over(event.bytes)}")
+                if event.end != null {
+                    out->append(".")
+                }
+            }
+            net::Event.Failed => out->append("failed ${event.failure.text()}")
+            _ => out->append("other")
+        }
+    }
+    return out
+}
+
+test "an answer waits until its first bytes have said what it is" (io: std::Io) {
+    var s: Session = session()
+    let html: headers::Headers = lines(["Content-Type", "text/html"])
+    let far: String = "https://b.test/x"
+    let picture = chromium::Destination.Image
+
+    var f: Fetch = wants(far, picture)
+    s->begin(mut f, 0.0)
+    testing::expect(told(s->screen(mut f, responded(200, html, "<!-- a", false, io), 0.0)) == "")
+    testing::expect(told(s->screen(mut f, data(" -->\n<ht", false), 0.0)) == "")
+    testing::expect(!f.is_withheld)
+    let kept_back: String = "failed net::ERR_BLOCKED_BY_ORB"
+    testing::expect(told(s->screen(mut f, data("ml>", false), 0.0)) == kept_back && f.is_withheld)
+
+    // What isn't a page goes on in one piece, and the rest as it comes.
+    f = wants(far, picture)
+    s->begin(mut f, 0.0)
+    testing::expect(told(s->screen(mut f, responded(200, html, "<", false, io), 0.0)) == "")
+    testing::expect(told(s->screen(mut f, data("x>", true), 0.0)) == "[200 1 <x>.]")
+    f = wants(far, picture)
+    s->begin(mut f, 0.0)
+    let script: String = "let answer = 6 * 7"
+    testing::expect(
+        told(s->screen(mut f, responded(200, html, script, false, io), 0.0)) == "[200 1 ${script}]",
+    )
+    testing::expect(told(s->screen(mut f, data("<html>", true), 0.0)) == "+<html>.")
+
+    // The connection breaks before anything is clear.
+    f = wants(far, picture)
+    s->begin(mut f, 0.0)
+    testing::expect(told(s->screen(mut f, responded(200, html, "<", false, io), 0.0)) == "")
+    let broken = net::Event.Failed{ id: 7, failure: net::Failure.ConnectionReset, detail: "" }
+    testing::expect(
+        told(s->screen(mut f, own broken, 0.0)) == "[200 1 <]failed net::ERR_CONNECTION_RESET",
+    )
+
+    // Its own origin, even by way of another; a redirect; one that has asked with CORS.
+    f = wants("https://a.test/x", picture)
+    s->begin(mut f, 0.0)
+    testing::expect(
+        told(s->screen(mut f, responded(200, html, "<html>", true, io), 0.0)) == "[200 1 <html>.]",
+    )
+    f = wants(far, picture)
+    s->begin(mut f, 0.0)
+    let back: headers::Headers = lines([
+        "Content-Type",
+        "text/html",
+        "Location",
+        "https://a.test/x",
+    ])
+    testing::expect(
+        told(s->screen(mut f, responded(302, back, "<html>", true, io), 0.0)) == "[302 2 <html>.]",
+    )
+    s->answered(mut f, 302, "", own back, 0.0)
+    testing::expect(
+        told(s->screen(mut f, responded(200, html, "<html>", true, io), 0.0)) == "[200 1 <html>.]",
+    )
+    f = open(ask(far, "GET"))
+    s->begin(mut f, 0.0)
+    testing::expect(
+        told(s->screen(mut f, responded(200, html, "<html>", true, io), 0.0)) == "[200 1 <html>.]",
+    )
+}
+
+test "what a kept back answer leaves" (io: std::Io) {
+    var s: Session = session()
+    let page: headers::Headers = lines([
+        "Content-Type",
+        "text/html",
+        "Set-Cookie",
+        "seen=1; SameSite=None; Secure",
+        "Cache-Control",
+        "max-age=100",
+    ])
+    var f: Fetch = wants("https://b.test/x", chromium::Destination.Script)
+    s->begin(mut f, 0.0)
+    s->screen(mut f, responded(200, page, "<html>", true, io), 0.0)
+    var again: Fetch = wants("https://b.test/x", chromium::Destination.Script)
+    testing::expect(s->begin(mut again, 1.0).sent("cookie") == "seen=1")
+
+    // `fetch` gets an answer, with nothing in it, and the cache doesn't keep that.
+    f = wants("https://b.test/y", chromium::Destination.Empty)
+    s->begin(mut f, 0.0)
+    testing::expect(
+        told(s->screen(mut f, responded(200, page, "<html>", false, io), 0.0)) == "[200 0 .]",
+    )
+    let step: Step = s->answered(mut f, 200, "OK", headers::Headers.new(), 0.0)
+    testing::expect(step.said() == "opaque 0 cached=false" && f.is_withheld)
+    s->received(mut f, [], true)
+    f = wants("https://b.test/y", chromium::Destination.Empty)
+    testing::expect(s->begin(mut f, 1.0).said() == "send GET https://b.test/y")
+
+    // What somebody else has put into the cache is looked at too.
+    let open_page: headers::Headers = lines([
+        "Content-Type",
+        "text/html",
+        "Cache-Control",
+        "max-age=100",
+        "Access-Control-Allow-Origin",
+        "*",
+    ])
+    var read: Fetch = open(ask("https://b.test/z", "GET"))
+    s->begin(mut read, 0.0)
+    s->answered(mut read, 200, "OK", own open_page, 0.0)
+    s->received(mut read, "<html>".bytes(), true)
+    f = wants("https://b.test/z", chromium::Destination.Image)
+    testing::expect(s->begin(mut f, 1.0).said() == "fail net::ERR_BLOCKED_BY_ORB ")
+    testing::expect(f.recalled.len() == 0)
+    f = wants("https://b.test/z", chromium::Destination.Empty)
+    let bare: Step = s->begin(mut f, 1.0)
+    testing::expect(f.recalled.len() == 1 && f.recalled[0].headers.len() == 0)
+    match bare {
+        Step.Answer => {
+            let body: ?List<u8> = bare.answer.body.clone()
+            testing::expect(body != null && body.len() == 0 && bare.outside() == "200 OK none")
+        }
+        _ => panic("an answer")
+    }
+}
+
+test "parts of audio, and logins" (io: std::Io) {
+    var s: Session = session()
+    let raw: headers::Headers = lines(["Content-Type", "application/octet-stream"])
+    let part: headers::Headers = lines([
+        "Content-Type",
+        "application/octet-stream",
+        "Content-Range",
+        "bytes 5-8/9",
+    ])
+    var f: Fetch = wants("https://b.test/a", chromium::Destination.Audio)
+    s->begin(mut f, 0.0)
+    testing::expect(
+        told(s->screen(mut f, responded(206, part, "rest", true, io), 0.0))
+        == "failed net::ERR_BLOCKED_BY_ORB",
+    )
+    testing::expect(
+        told(s->screen(mut f, responded(200, raw, "ID3", true, io), 0.0)) == "[200 1 ID3.]",
+    )
+    testing::expect(
+        told(s->screen(mut f, responded(206, part, "rest", true, io), 0.0)) == "[206 2 rest.]",
+    )
+
+    // The page that comes with a 401 is no answer as long as a name can be given. A picture from
+    // another site isn't worth one.
+    s.login = login::Login{ username: "u", password: "p", .. }
+    let challenge: headers::Headers = lines([
+        "Content-Type",
+        "text/html",
+        "WWW-Authenticate",
+        "Basic realm=\"r\"",
+    ])
+    f = wants("https://b.test/s", chromium::Destination.Script)
+    s->begin(mut f, 0.0)
+    testing::expect(
+        told(s->screen(mut f, responded(401, challenge, "<html>", true, io), 0.0))
+        == "[401 2 <html>.]",
+    )
+    testing::expect(
+        s->answered(mut f, 401, "", challenge.clone(), 0.0).sent("authorization") != null,
+    )
+    testing::expect(
+        told(s->screen(mut f, responded(401, challenge, "<html>", true, io), 0.0))
+        == "failed net::ERR_BLOCKED_BY_ORB",
+    )
+    f = wants("https://b.test/i", chromium::Destination.Image)
+    s->begin(mut f, 0.0)
+    testing::expect(
+        told(s->screen(mut f, responded(401, challenge, "<html>", true, io), 0.0))
+        == "failed net::ERR_BLOCKED_BY_ORB",
+    )
+    f = wants("https://img.a.test/i", chromium::Destination.Image)
+    s->begin(mut f, 0.0)
+    testing::expect(
+        told(s->screen(mut f, responded(401, challenge, "<html>", true, io), 0.0))
+        == "[401 2 <html>.]",
+    )
+}

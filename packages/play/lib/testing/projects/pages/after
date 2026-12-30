@@ -1,0 +1,3 @@
+find . -type f | grep -v node_modules | sort | sed -E 's/[0-9a-f]{40}/<sha1>/; s/page@[0-9a-f]+/<id>/'
+diff -r "$D/projects/pages/tests" tests
+cat test-results/rebaselines.patch 2>/dev/null

@@ -1,0 +1,8 @@
+open in load, close later	dcl load L frame load close closed 1
+open in load, never closed	dcl load L frame load 1
+write in load	dcl load L complete frame load 1
+js text in load	dcl load L frame load frame load 2
+go in load	dcl load L frame load frame load 2
+two texts	dcl load 1 frame load i 3 1
+reload in load	dcl load L frame load dcl load frame load 2
+frame gone in load	dcl load L 0

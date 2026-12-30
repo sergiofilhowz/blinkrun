@@ -1,0 +1,89 @@
+import keys::hash
+import keys::number
+import std
+import std::fs
+import std::hex
+import std::testing
+
+fn from_hex(text: String) List<u8>!std::DecodeError {
+    if text == "-" {
+        return List<u8>.new()
+    }
+    return try hex::decode(text)
+}
+
+test "what OpenSSL answers" (io: std::Io) {
+    var file = try fs::FileReader.open("testdata/vectors.txt", io)
+    let text: String = try file->read_all(1_000_000, io)
+    var count: usize = 0
+    var dice: number::Random = number::Random.new("a test")
+    var key: Key = Key{ .. }
+    for line in text.lines() {
+        var words = List<String>.new()
+        for word in line.words() {
+            words->push(word.clone())
+        }
+        count += 1
+        match words[0] {
+            "key" => {
+                key = Key{
+                    n: try from_hex(words[1]),
+                    e: try from_hex(words[2]),
+                    d: try from_hex(words[3]),
+                    p: try from_hex(words[4]),
+                    q: try from_hex(words[5]),
+                    dp: try from_hex(words[6]),
+                    dq: try from_hex(words[7]),
+                    qi: try from_hex(words[8]),
+                }
+            }
+            "sign" => {
+                let a: hash::Algorithm = hash::Algorithm.named(words[1]) ?? hash::Algorithm.Md5
+                var digest: List<u8> = try from_hex(words[2])
+                let signature: List<u8> = try from_hex(words[3])
+                testing::expect(try key.sign(a, digest) == signature)
+                testing::expect(key.public_part().verify(a, digest, signature))
+                digest[0] ^= 1
+                testing::expect(!key.verify(a, digest, signature))
+            }
+            "pss" => {
+                let a: hash::Algorithm = hash::Algorithm.named(words[1]) ?? hash::Algorithm.Md5
+                let salt: usize = usize.parse(words[2]) ?? 0
+                var digest: List<u8> = try from_hex(words[3])
+                let signature: List<u8> = try from_hex(words[4])
+                testing::expect(key.verify_pss(a, digest, salt, signature))
+                testing::expect(key.verify_pss(a, digest, null, signature))
+                testing::expect(!key.verify_pss(a, digest, salt + 1, signature))
+                let mine: List<u8> = try key.sign_pss(a, digest, salt, mut dice)
+                testing::expect(key.verify_pss(a, digest, salt, mine))
+                digest[0] ^= 1
+                testing::expect(!key.verify_pss(a, digest, salt, signature))
+            }
+            "oaep" => {
+                let a: hash::Algorithm = hash::Algorithm.named(words[1]) ?? hash::Algorithm.Md5
+                let label: List<u8> = try from_hex(words[2])
+                let message: List<u8> = try from_hex(words[3])
+                testing::expect(try key.decrypt_oaep(a, label, try from_hex(words[4])) == message)
+                let mine: List<u8> = try key.encrypt_oaep(a, label, message, mut dice)
+                testing::expect(try key.decrypt_oaep(a, label, mine) == message)
+                testing::expect(key.decrypt_oaep(a, "other", mine).error == RsaError.BadPadding)
+            }
+            _ => {
+                let message: List<u8> = try from_hex(words[1])
+                testing::expect(try key.decrypt(try from_hex(words[2])) == message)
+                testing::expect(try key.decrypt(try key.encrypt(message, mut dice)) == message)
+            }
+        }
+    }
+    testing::expect(count == 76)
+}
+
+test "a new key signs" {
+    var dice: number::Random = number::Random.new("a test")
+    let key: Key = Key.generate(1024, 65537, mut dice)
+    testing::expect(key.modulus_bits() == 1024)
+    let digest: List<u8> = hash::Algorithm.Sha256.digest("x")
+    testing::expect(
+        key.verify(hash::Algorithm.Sha256, digest, try key.sign(hash::Algorithm.Sha256, digest)),
+    )
+}

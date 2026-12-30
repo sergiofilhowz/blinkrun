@@ -1,0 +1,2723 @@
+# right: plain
+|ab c
+> ArrowRight
+a|b c
+> ArrowRight
+ab| c
+> ArrowRight
+ab |c
+> ArrowRight
+ab c|
+> ArrowRight
+ab c|
+> ArrowRight
+ab c|
+> ArrowRight
+ab c|
+> ArrowRight
+ab c|
+> ArrowRight
+ab c|
+> ArrowRight
+ab c|
+> ArrowRight
+ab c|
+> ArrowRight
+ab c|
+
+# left: plain
+|ab c
+> Control+End
+ab c|
+> ArrowLeft
+ab |c
+> ArrowLeft
+ab| c
+> ArrowLeft
+a|b c
+> ArrowLeft
+|ab c
+> ArrowLeft
+|ab c
+> ArrowLeft
+|ab c
+> ArrowLeft
+|ab c
+> ArrowLeft
+|ab c
+> ArrowLeft
+|ab c
+> ArrowLeft
+|ab c
+> ArrowLeft
+|ab c
+> ArrowLeft
+|ab c
+
+# drawing: plain
+|ab c
+> Shift+ArrowRight
+[a]b c
+> Shift+ArrowRight
+[ab] c
+> Shift+ArrowRight
+[ab ]c
+> Shift+ArrowRight
+[ab c]
+> Shift+ArrowRight
+[ab c]
+> Shift+ArrowRight
+[ab c]
+> Shift+ArrowRight
+[ab c]
+> Shift+ArrowRight
+[ab c]
+> Shift+ArrowRight
+[ab c]
+> ArrowRight
+ab c|
+> Shift+ArrowLeft
+ab ]c[
+> Shift+ArrowLeft
+ab] c[
+> Shift+ArrowLeft
+a]b c[
+> Shift+ArrowLeft
+]ab c[
+> Shift+ArrowLeft
+]ab c[
+> Shift+ArrowLeft
+]ab c[
+> Shift+ArrowLeft
+]ab c[
+> Shift+ArrowLeft
+]ab c[
+> Shift+ArrowLeft
+]ab c[
+> ArrowLeft
+|ab c
+
+# words right: plain
+|ab c
+> Control+ArrowRight
+ab| c
+> Control+ArrowRight
+ab c|
+> Control+ArrowRight
+ab c|
+> Control+ArrowRight
+ab c|
+> Control+ArrowRight
+ab c|
+> Control+ArrowRight
+ab c|
+> Control+ArrowRight
+ab c|
+> Control+ArrowRight
+ab c|
+> Control+ArrowRight
+ab c|
+
+# words left: plain
+|ab c
+> Control+End
+ab c|
+> Control+ArrowLeft
+ab |c
+> Control+ArrowLeft
+|ab c
+> Control+ArrowLeft
+|ab c
+> Control+ArrowLeft
+|ab c
+> Control+ArrowLeft
+|ab c
+> Control+ArrowLeft
+|ab c
+> Control+ArrowLeft
+|ab c
+> Control+ArrowLeft
+|ab c
+> Control+ArrowLeft
+|ab c
+
+# right: inline
+|ab<b>cd</b><i>ef</i>g
+> ArrowRight
+a|b<b>cd</b><i>ef</i>g
+> ArrowRight
+ab|<b>cd</b><i>ef</i>g
+> ArrowRight
+ab<b>c|d</b><i>ef</i>g
+> ArrowRight
+ab<b>cd|</b><i>ef</i>g
+> ArrowRight
+ab<b>cd</b><i>e|f</i>g
+> ArrowRight
+ab<b>cd</b><i>ef|</i>g
+> ArrowRight
+ab<b>cd</b><i>ef</i>g|
+> ArrowRight
+ab<b>cd</b><i>ef</i>g|
+> ArrowRight
+ab<b>cd</b><i>ef</i>g|
+> ArrowRight
+ab<b>cd</b><i>ef</i>g|
+> ArrowRight
+ab<b>cd</b><i>ef</i>g|
+> ArrowRight
+ab<b>cd</b><i>ef</i>g|
+
+# left: inline
+|ab<b>cd</b><i>ef</i>g
+> Control+End
+ab<b>cd</b><i>ef</i>g|
+> ArrowLeft
+ab<b>cd</b><i>ef|</i>g
+> ArrowLeft
+ab<b>cd</b><i>e|f</i>g
+> ArrowLeft
+ab<b>cd|</b><i>ef</i>g
+> ArrowLeft
+ab<b>c|d</b><i>ef</i>g
+> ArrowLeft
+ab|<b>cd</b><i>ef</i>g
+> ArrowLeft
+a|b<b>cd</b><i>ef</i>g
+> ArrowLeft
+|ab<b>cd</b><i>ef</i>g
+> ArrowLeft
+|ab<b>cd</b><i>ef</i>g
+> ArrowLeft
+|ab<b>cd</b><i>ef</i>g
+> ArrowLeft
+|ab<b>cd</b><i>ef</i>g
+> ArrowLeft
+|ab<b>cd</b><i>ef</i>g
+> ArrowLeft
+|ab<b>cd</b><i>ef</i>g
+
+# drawing: inline
+|ab<b>cd</b><i>ef</i>g
+> Shift+ArrowRight
+[a]b<b>cd</b><i>ef</i>g
+> Shift+ArrowRight
+[ab]<b>cd</b><i>ef</i>g
+> Shift+ArrowRight
+[ab<b>c]d</b><i>ef</i>g
+> Shift+ArrowRight
+[ab<b>cd]</b><i>ef</i>g
+> Shift+ArrowRight
+[ab<b>cd</b><i>e]f</i>g
+> Shift+ArrowRight
+[ab<b>cd</b><i>ef]</i>g
+> Shift+ArrowRight
+[ab<b>cd</b><i>ef</i>g]
+> Shift+ArrowRight
+[ab<b>cd</b><i>ef</i>g]
+> Shift+ArrowRight
+[ab<b>cd</b><i>ef</i>g]
+> ArrowRight
+ab<b>cd</b><i>ef</i>g|
+> Shift+ArrowLeft
+ab<b>cd</b><i>ef</i>]g[
+> Shift+ArrowLeft
+ab<b>cd</b><i>e]f</i>g[
+> Shift+ArrowLeft
+ab<b>cd</b><i>]ef</i>g[
+> Shift+ArrowLeft
+ab<b>c]d</b><i>ef</i>g[
+> Shift+ArrowLeft
+ab<b>]cd</b><i>ef</i>g[
+> Shift+ArrowLeft
+a]b<b>cd</b><i>ef</i>g[
+> Shift+ArrowLeft
+]ab<b>cd</b><i>ef</i>g[
+> Shift+ArrowLeft
+]ab<b>cd</b><i>ef</i>g[
+> Shift+ArrowLeft
+]ab<b>cd</b><i>ef</i>g[
+> ArrowLeft
+|ab<b>cd</b><i>ef</i>g
+
+# words right: inline
+|ab<b>cd</b><i>ef</i>g
+> Control+ArrowRight
+ab<b>cd</b><i>ef</i>g|
+> Control+ArrowRight
+ab<b>cd</b><i>ef</i>g|
+> Control+ArrowRight
+ab<b>cd</b><i>ef</i>g|
+> Control+ArrowRight
+ab<b>cd</b><i>ef</i>g|
+> Control+ArrowRight
+ab<b>cd</b><i>ef</i>g|
+> Control+ArrowRight
+ab<b>cd</b><i>ef</i>g|
+> Control+ArrowRight
+ab<b>cd</b><i>ef</i>g|
+> Control+ArrowRight
+ab<b>cd</b><i>ef</i>g|
+> Control+ArrowRight
+ab<b>cd</b><i>ef</i>g|
+
+# words left: inline
+|ab<b>cd</b><i>ef</i>g
+> Control+End
+ab<b>cd</b><i>ef</i>g|
+> Control+ArrowLeft
+|ab<b>cd</b><i>ef</i>g
+> Control+ArrowLeft
+|ab<b>cd</b><i>ef</i>g
+> Control+ArrowLeft
+|ab<b>cd</b><i>ef</i>g
+> Control+ArrowLeft
+|ab<b>cd</b><i>ef</i>g
+> Control+ArrowLeft
+|ab<b>cd</b><i>ef</i>g
+> Control+ArrowLeft
+|ab<b>cd</b><i>ef</i>g
+> Control+ArrowLeft
+|ab<b>cd</b><i>ef</i>g
+> Control+ArrowLeft
+|ab<b>cd</b><i>ef</i>g
+> Control+ArrowLeft
+|ab<b>cd</b><i>ef</i>g
+
+# right: spaces
+ |ab  <b> cd </b> e 
+> ArrowRight
+ a|b  <b> cd </b> e 
+> ArrowRight
+ ab|  <b> cd </b> e 
+> ArrowRight
+ ab | <b> cd </b> e 
+> ArrowRight
+ ab  <b> c|d </b> e 
+> ArrowRight
+ ab  <b> cd| </b> e 
+> ArrowRight
+ ab  <b> cd |</b> e 
+> ArrowRight
+ ab  <b> cd </b> e| 
+> ArrowRight
+ ab  <b> cd </b> e| 
+> ArrowRight
+ ab  <b> cd </b> e| 
+> ArrowRight
+ ab  <b> cd </b> e| 
+> ArrowRight
+ ab  <b> cd </b> e| 
+> ArrowRight
+ ab  <b> cd </b> e| 
+
+# left: spaces
+ |ab  <b> cd </b> e 
+> Control+End
+ ab  <b> cd </b> e| 
+> ArrowLeft
+ ab  <b> cd |</b> e 
+> ArrowLeft
+ ab  <b> cd| </b> e 
+> ArrowLeft
+ ab  <b> c|d </b> e 
+> ArrowLeft
+ ab | <b> cd </b> e 
+> ArrowLeft
+ ab|  <b> cd </b> e 
+> ArrowLeft
+ a|b  <b> cd </b> e 
+> ArrowLeft
+ |ab  <b> cd </b> e 
+> ArrowLeft
+ |ab  <b> cd </b> e 
+> ArrowLeft
+ |ab  <b> cd </b> e 
+> ArrowLeft
+ |ab  <b> cd </b> e 
+> ArrowLeft
+ |ab  <b> cd </b> e 
+> ArrowLeft
+ |ab  <b> cd </b> e 
+
+# drawing: spaces
+ |ab  <b> cd </b> e 
+> Shift+ArrowRight
+ [a]b  <b> cd </b> e 
+> Shift+ArrowRight
+ [ab]  <b> cd </b> e 
+> Shift+ArrowRight
+ [ab ] <b> cd </b> e 
+> Shift+ArrowRight
+ [ab  <b> c]d </b> e 
+> Shift+ArrowRight
+ [ab  <b> cd] </b> e 
+> Shift+ArrowRight
+ [ab  <b> cd ]</b> e 
+> Shift+ArrowRight
+ [ab  <b> cd </b> e] 
+> Shift+ArrowRight
+ [ab  <b> cd </b> e] 
+> Shift+ArrowRight
+ [ab  <b> cd </b> e] 
+> ArrowRight
+ ab  <b> cd </b> e| 
+> Shift+ArrowLeft
+ ab  <b> cd </b> ]e[ 
+> Shift+ArrowLeft
+ ab  <b> cd] </b> e[ 
+> Shift+ArrowLeft
+ ab  <b> c]d </b> e[ 
+> Shift+ArrowLeft
+ ab  <b> ]cd </b> e[ 
+> Shift+ArrowLeft
+ ab]  <b> cd </b> e[ 
+> Shift+ArrowLeft
+ a]b  <b> cd </b> e[ 
+> Shift+ArrowLeft
+ ]ab  <b> cd </b> e[ 
+> Shift+ArrowLeft
+ ]ab  <b> cd </b> e[ 
+> Shift+ArrowLeft
+ ]ab  <b> cd </b> e[ 
+> ArrowLeft
+ |ab  <b> cd </b> e 
+
+# words right: spaces
+ |ab  <b> cd </b> e 
+> Control+ArrowRight
+ ab|  <b> cd </b> e 
+> Control+ArrowRight
+ ab  <b> cd| </b> e 
+> Control+ArrowRight
+ ab  <b> cd </b> e| 
+> Control+ArrowRight
+ ab  <b> cd </b> e| 
+> Control+ArrowRight
+ ab  <b> cd </b> e| 
+> Control+ArrowRight
+ ab  <b> cd </b> e| 
+> Control+ArrowRight
+ ab  <b> cd </b> e| 
+> Control+ArrowRight
+ ab  <b> cd </b> e| 
+> Control+ArrowRight
+ ab  <b> cd </b> e| 
+
+# words left: spaces
+ |ab  <b> cd </b> e 
+> Control+End
+ ab  <b> cd </b> e| 
+> Control+ArrowLeft
+ ab  <b> cd |</b> e 
+> Control+ArrowLeft
+ ab | <b> cd </b> e 
+> Control+ArrowLeft
+ |ab  <b> cd </b> e 
+> Control+ArrowLeft
+ |ab  <b> cd </b> e 
+> Control+ArrowLeft
+ |ab  <b> cd </b> e 
+> Control+ArrowLeft
+ |ab  <b> cd </b> e 
+> Control+ArrowLeft
+ |ab  <b> cd </b> e 
+> Control+ArrowLeft
+ |ab  <b> cd </b> e 
+> Control+ArrowLeft
+ |ab  <b> cd </b> e 
+
+# right: br
+|ab<br>cd<br><br>ef<br>
+> ArrowRight
+a|b<br>cd<br><br>ef<br>
+> ArrowRight
+ab|<br>cd<br><br>ef<br>
+> ArrowRight
+ab<br>|cd<br><br>ef<br>
+> ArrowRight
+ab<br>c|d<br><br>ef<br>
+> ArrowRight
+ab<br>cd|<br><br>ef<br>
+> ArrowRight
+ab<br>cd<br>|<br>ef<br>
+> ArrowRight
+ab<br>cd<br><br>|ef<br>
+> ArrowRight
+ab<br>cd<br><br>e|f<br>
+> ArrowRight
+ab<br>cd<br><br>ef|<br>
+> ArrowRight
+ab<br>cd<br><br>ef|<br>
+> ArrowRight
+ab<br>cd<br><br>ef|<br>
+> ArrowRight
+ab<br>cd<br><br>ef|<br>
+
+# left: br
+|ab<br>cd<br><br>ef<br>
+> Control+End
+ab<br>cd<br><br>ef|<br>
+> ArrowLeft
+ab<br>cd<br><br>e|f<br>
+> ArrowLeft
+ab<br>cd<br><br>|ef<br>
+> ArrowLeft
+ab<br>cd<br>|<br>ef<br>
+> ArrowLeft
+ab<br>cd|<br><br>ef<br>
+> ArrowLeft
+ab<br>c|d<br><br>ef<br>
+> ArrowLeft
+ab<br>|cd<br><br>ef<br>
+> ArrowLeft
+ab|<br>cd<br><br>ef<br>
+> ArrowLeft
+a|b<br>cd<br><br>ef<br>
+> ArrowLeft
+|ab<br>cd<br><br>ef<br>
+> ArrowLeft
+|ab<br>cd<br><br>ef<br>
+> ArrowLeft
+|ab<br>cd<br><br>ef<br>
+> ArrowLeft
+|ab<br>cd<br><br>ef<br>
+
+# drawing: br
+|ab<br>cd<br><br>ef<br>
+> Shift+ArrowRight
+[a]b<br>cd<br><br>ef<br>
+> Shift+ArrowRight
+[ab]<br>cd<br><br>ef<br>
+> Shift+ArrowRight
+[ab<br>]cd<br><br>ef<br>
+> Shift+ArrowRight
+[ab<br>c]d<br><br>ef<br>
+> Shift+ArrowRight
+[ab<br>cd]<br><br>ef<br>
+> Shift+ArrowRight
+[ab<br>cd<br>]<br>ef<br>
+> Shift+ArrowRight
+[ab<br>cd<br><br>]ef<br>
+> Shift+ArrowRight
+[ab<br>cd<br><br>e]f<br>
+> Shift+ArrowRight
+[ab<br>cd<br><br>ef]<br>
+> ArrowRight
+ab<br>cd<br><br>ef|<br>
+> Shift+ArrowLeft
+ab<br>cd<br><br>e]f[<br>
+> Shift+ArrowLeft
+ab<br>cd<br><br>]ef[<br>
+> Shift+ArrowLeft
+ab<br>cd<br>]<br>ef[<br>
+> Shift+ArrowLeft
+ab<br>cd]<br><br>ef[<br>
+> Shift+ArrowLeft
+ab<br>c]d<br><br>ef[<br>
+> Shift+ArrowLeft
+ab<br>]cd<br><br>ef[<br>
+> Shift+ArrowLeft
+ab]<br>cd<br><br>ef[<br>
+> Shift+ArrowLeft
+a]b<br>cd<br><br>ef[<br>
+> Shift+ArrowLeft
+]ab<br>cd<br><br>ef[<br>
+> ArrowLeft
+|ab<br>cd<br><br>ef<br>
+
+# words right: br
+|ab<br>cd<br><br>ef<br>
+> Control+ArrowRight
+ab|<br>cd<br><br>ef<br>
+> Control+ArrowRight
+ab<br>|cd<br><br>ef<br>
+> Control+ArrowRight
+ab<br>cd|<br><br>ef<br>
+> Control+ArrowRight
+ab<br>cd<br>|<br>ef<br>
+> Control+ArrowRight
+ab<br>cd<br><br>|ef<br>
+> Control+ArrowRight
+ab<br>cd<br><br>ef|<br>
+> Control+ArrowRight
+ab<br>cd<br><br>ef|<br>
+> Control+ArrowRight
+ab<br>cd<br><br>ef|<br>
+> Control+ArrowRight
+ab<br>cd<br><br>ef|<br>
+
+# words left: br
+|ab<br>cd<br><br>ef<br>
+> Control+End
+ab<br>cd<br><br>ef|<br>
+> Control+ArrowLeft
+ab<br>cd<br><br>|ef<br>
+> Control+ArrowLeft
+ab<br>cd<br>|<br>ef<br>
+> Control+ArrowLeft
+ab<br>cd|<br><br>ef<br>
+> Control+ArrowLeft
+ab<br>|cd<br><br>ef<br>
+> Control+ArrowLeft
+ab|<br>cd<br><br>ef<br>
+> Control+ArrowLeft
+|ab<br>cd<br><br>ef<br>
+> Control+ArrowLeft
+|ab<br>cd<br><br>ef<br>
+> Control+ArrowLeft
+|ab<br>cd<br><br>ef<br>
+> Control+ArrowLeft
+|ab<br>cd<br><br>ef<br>
+
+# right: blocks
+<p>|ab</p><p></p><p><br></p><div>cd<p>ef</p>gh</div>
+> ArrowRight
+<p>a|b</p><p></p><p><br></p><div>cd<p>ef</p>gh</div>
+> ArrowRight
+<p>ab|</p><p></p><p><br></p><div>cd<p>ef</p>gh</div>
+> ArrowRight
+<p>ab</p><p></p><p>|<br></p><div>cd<p>ef</p>gh</div>
+> ArrowRight
+<p>ab</p><p></p><p><br></p><div>|cd<p>ef</p>gh</div>
+> ArrowRight
+<p>ab</p><p></p><p><br></p><div>c|d<p>ef</p>gh</div>
+> ArrowRight
+<p>ab</p><p></p><p><br></p><div>cd|<p>ef</p>gh</div>
+> ArrowRight
+<p>ab</p><p></p><p><br></p><div>cd<p>|ef</p>gh</div>
+> ArrowRight
+<p>ab</p><p></p><p><br></p><div>cd<p>e|f</p>gh</div>
+> ArrowRight
+<p>ab</p><p></p><p><br></p><div>cd<p>ef|</p>gh</div>
+> ArrowRight
+<p>ab</p><p></p><p><br></p><div>cd<p>ef</p>|gh</div>
+> ArrowRight
+<p>ab</p><p></p><p><br></p><div>cd<p>ef</p>g|h</div>
+> ArrowRight
+<p>ab</p><p></p><p><br></p><div>cd<p>ef</p>gh|</div>
+
+# left: blocks
+<p>|ab</p><p></p><p><br></p><div>cd<p>ef</p>gh</div>
+> Control+End
+<p>ab</p><p></p><p><br></p><div>cd<p>ef</p>gh|</div>
+> ArrowLeft
+<p>ab</p><p></p><p><br></p><div>cd<p>ef</p>g|h</div>
+> ArrowLeft
+<p>ab</p><p></p><p><br></p><div>cd<p>ef</p>|gh</div>
+> ArrowLeft
+<p>ab</p><p></p><p><br></p><div>cd<p>ef|</p>gh</div>
+> ArrowLeft
+<p>ab</p><p></p><p><br></p><div>cd<p>e|f</p>gh</div>
+> ArrowLeft
+<p>ab</p><p></p><p><br></p><div>cd<p>|ef</p>gh</div>
+> ArrowLeft
+<p>ab</p><p></p><p><br></p><div>cd|<p>ef</p>gh</div>
+> ArrowLeft
+<p>ab</p><p></p><p><br></p><div>c|d<p>ef</p>gh</div>
+> ArrowLeft
+<p>ab</p><p></p><p><br></p><div>|cd<p>ef</p>gh</div>
+> ArrowLeft
+<p>ab</p><p></p><p>|<br></p><div>cd<p>ef</p>gh</div>
+> ArrowLeft
+<p>ab|</p><p></p><p><br></p><div>cd<p>ef</p>gh</div>
+> ArrowLeft
+<p>a|b</p><p></p><p><br></p><div>cd<p>ef</p>gh</div>
+> ArrowLeft
+<p>|ab</p><p></p><p><br></p><div>cd<p>ef</p>gh</div>
+
+# drawing: blocks
+<p>|ab</p><p></p><p><br></p><div>cd<p>ef</p>gh</div>
+> Shift+ArrowRight
+<p>[a]b</p><p></p><p><br></p><div>cd<p>ef</p>gh</div>
+> Shift+ArrowRight
+<p>[ab]</p><p></p><p><br></p><div>cd<p>ef</p>gh</div>
+> Shift+ArrowRight
+<p>[ab</p><p></p><p>]<br></p><div>cd<p>ef</p>gh</div>
+> Shift+ArrowRight
+<p>[ab</p><p></p><p><br></p><div>]cd<p>ef</p>gh</div>
+> Shift+ArrowRight
+<p>[ab</p><p></p><p><br></p><div>c]d<p>ef</p>gh</div>
+> Shift+ArrowRight
+<p>[ab</p><p></p><p><br></p><div>cd]<p>ef</p>gh</div>
+> Shift+ArrowRight
+<p>[ab</p><p></p><p><br></p><div>cd<p>]ef</p>gh</div>
+> Shift+ArrowRight
+<p>[ab</p><p></p><p><br></p><div>cd<p>e]f</p>gh</div>
+> Shift+ArrowRight
+<p>[ab</p><p></p><p><br></p><div>cd<p>ef]</p>gh</div>
+> ArrowRight
+<p>ab</p><p></p><p><br></p><div>cd<p>ef|</p>gh</div>
+> Shift+ArrowLeft
+<p>ab</p><p></p><p><br></p><div>cd<p>e]f[</p>gh</div>
+> Shift+ArrowLeft
+<p>ab</p><p></p><p><br></p><div>cd<p>]ef[</p>gh</div>
+> Shift+ArrowLeft
+<p>ab</p><p></p><p><br></p><div>cd]<p>ef[</p>gh</div>
+> Shift+ArrowLeft
+<p>ab</p><p></p><p><br></p><div>c]d<p>ef[</p>gh</div>
+> Shift+ArrowLeft
+<p>ab</p><p></p><p><br></p><div>]cd<p>ef[</p>gh</div>
+> Shift+ArrowLeft
+<p>ab</p><p></p><p>]<br></p><div>cd<p>ef[</p>gh</div>
+> Shift+ArrowLeft
+<p>ab]</p><p></p><p><br></p><div>cd<p>ef[</p>gh</div>
+> Shift+ArrowLeft
+<p>a]b</p><p></p><p><br></p><div>cd<p>ef[</p>gh</div>
+> Shift+ArrowLeft
+<p>]ab</p><p></p><p><br></p><div>cd<p>ef[</p>gh</div>
+> ArrowLeft
+<p>|ab</p><p></p><p><br></p><div>cd<p>ef</p>gh</div>
+
+# words right: blocks
+<p>|ab</p><p></p><p><br></p><div>cd<p>ef</p>gh</div>
+> Control+ArrowRight
+<p>ab|</p><p></p><p><br></p><div>cd<p>ef</p>gh</div>
+> Control+ArrowRight
+<p>ab</p><p></p><p>|<br></p><div>cd<p>ef</p>gh</div>
+> Control+ArrowRight
+<p>ab</p><p></p><p><br></p><div>|cd<p>ef</p>gh</div>
+> Control+ArrowRight
+<p>ab</p><p></p><p><br></p><div>cd|<p>ef</p>gh</div>
+> Control+ArrowRight
+<p>ab</p><p></p><p><br></p><div>cd<p>|ef</p>gh</div>
+> Control+ArrowRight
+<p>ab</p><p></p><p><br></p><div>cd<p>ef|</p>gh</div>
+> Control+ArrowRight
+<p>ab</p><p></p><p><br></p><div>cd<p>ef</p>|gh</div>
+> Control+ArrowRight
+<p>ab</p><p></p><p><br></p><div>cd<p>ef</p>gh|</div>
+> Control+ArrowRight
+<p>ab</p><p></p><p><br></p><div>cd<p>ef</p>gh|</div>
+
+# words left: blocks
+<p>|ab</p><p></p><p><br></p><div>cd<p>ef</p>gh</div>
+> Control+End
+<p>ab</p><p></p><p><br></p><div>cd<p>ef</p>gh|</div>
+> Control+ArrowLeft
+<p>ab</p><p></p><p><br></p><div>cd<p>ef</p>|gh</div>
+> Control+ArrowLeft
+<p>ab</p><p></p><p><br></p><div>cd<p>ef|</p>gh</div>
+> Control+ArrowLeft
+<p>ab</p><p></p><p><br></p><div>cd<p>|ef</p>gh</div>
+> Control+ArrowLeft
+<p>ab</p><p></p><p><br></p><div>cd|<p>ef</p>gh</div>
+> Control+ArrowLeft
+<p>ab</p><p></p><p><br></p><div>|cd<p>ef</p>gh</div>
+> Control+ArrowLeft
+<p>ab</p><p></p><p>|<br></p><div>cd<p>ef</p>gh</div>
+> Control+ArrowLeft
+<p>ab|</p><p></p><p><br></p><div>cd<p>ef</p>gh</div>
+> Control+ArrowLeft
+<p>|ab</p><p></p><p><br></p><div>cd<p>ef</p>gh</div>
+> Control+ArrowLeft
+<p>|ab</p><p></p><p><br></p><div>cd<p>ef</p>gh</div>
+
+# right: thing
+|a<img>b<img><img>c
+> ArrowRight
+a|<img>b<img><img>c
+> ArrowRight
+a<img>|b<img><img>c
+> ArrowRight
+a<img>b|<img><img>c
+> ArrowRight
+a<img>b<img>|<img>c
+> ArrowRight
+a<img>b<img><img>|c
+> ArrowRight
+a<img>b<img><img>c|
+> ArrowRight
+a<img>b<img><img>c|
+> ArrowRight
+a<img>b<img><img>c|
+> ArrowRight
+a<img>b<img><img>c|
+> ArrowRight
+a<img>b<img><img>c|
+> ArrowRight
+a<img>b<img><img>c|
+> ArrowRight
+a<img>b<img><img>c|
+
+# left: thing
+|a<img>b<img><img>c
+> Control+End
+a<img>b<img><img>c|
+> ArrowLeft
+a<img>b<img><img>|c
+> ArrowLeft
+a<img>b<img>|<img>c
+> ArrowLeft
+a<img>b|<img><img>c
+> ArrowLeft
+a<img>|b<img><img>c
+> ArrowLeft
+a|<img>b<img><img>c
+> ArrowLeft
+|a<img>b<img><img>c
+> ArrowLeft
+|a<img>b<img><img>c
+> ArrowLeft
+|a<img>b<img><img>c
+> ArrowLeft
+|a<img>b<img><img>c
+> ArrowLeft
+|a<img>b<img><img>c
+> ArrowLeft
+|a<img>b<img><img>c
+> ArrowLeft
+|a<img>b<img><img>c
+
+# drawing: thing
+|a<img>b<img><img>c
+> Shift+ArrowRight
+[a]<img>b<img><img>c
+> Shift+ArrowRight
+[a<img>]b<img><img>c
+> Shift+ArrowRight
+[a<img>b]<img><img>c
+> Shift+ArrowRight
+[a<img>b<img>]<img>c
+> Shift+ArrowRight
+[a<img>b<img><img>]c
+> Shift+ArrowRight
+[a<img>b<img><img>c]
+> Shift+ArrowRight
+[a<img>b<img><img>c]
+> Shift+ArrowRight
+[a<img>b<img><img>c]
+> Shift+ArrowRight
+[a<img>b<img><img>c]
+> ArrowRight
+a<img>b<img><img>c|
+> Shift+ArrowLeft
+a<img>b<img><img>]c[
+> Shift+ArrowLeft
+a<img>b<img>]<img>c[
+> Shift+ArrowLeft
+a<img>b]<img><img>c[
+> Shift+ArrowLeft
+a<img>]b<img><img>c[
+> Shift+ArrowLeft
+a]<img>b<img><img>c[
+> Shift+ArrowLeft
+]a<img>b<img><img>c[
+> Shift+ArrowLeft
+]a<img>b<img><img>c[
+> Shift+ArrowLeft
+]a<img>b<img><img>c[
+> Shift+ArrowLeft
+]a<img>b<img><img>c[
+> ArrowLeft
+|a<img>b<img><img>c
+
+# words right: thing
+|a<img>b<img><img>c
+> Control+ArrowRight
+a|<img>b<img><img>c
+> Control+ArrowRight
+a<img>|b<img><img>c
+> Control+ArrowRight
+a<img>b|<img><img>c
+> Control+ArrowRight
+a<img>b<img><img>|c
+> Control+ArrowRight
+a<img>b<img><img>c|
+> Control+ArrowRight
+a<img>b<img><img>c|
+> Control+ArrowRight
+a<img>b<img><img>c|
+> Control+ArrowRight
+a<img>b<img><img>c|
+> Control+ArrowRight
+a<img>b<img><img>c|
+
+# words left: thing
+|a<img>b<img><img>c
+> Control+End
+a<img>b<img><img>c|
+> Control+ArrowLeft
+a<img>b<img><img>|c
+> Control+ArrowLeft
+a<img>b|<img><img>c
+> Control+ArrowLeft
+a<img>|b<img><img>c
+> Control+ArrowLeft
+a|<img>b<img><img>c
+> Control+ArrowLeft
+|a<img>b<img><img>c
+> Control+ArrowLeft
+|a<img>b<img><img>c
+> Control+ArrowLeft
+|a<img>b<img><img>c
+> Control+ArrowLeft
+|a<img>b<img><img>c
+> Control+ArrowLeft
+|a<img>b<img><img>c
+
+# right: thing blocks
+<p>|<img></p><p>x</p><hr><p>y</p>
+> ArrowRight
+<p><img>|</p><p>x</p><hr><p>y</p>
+> ArrowRight
+<p><img></p><p>|x</p><hr><p>y</p>
+> ArrowRight
+<p><img></p><p>x|</p><hr><p>y</p>
+> ArrowRight
+<p><img></p><p>x</p>|<hr><p>y</p>
+> ArrowRight
+<p><img></p><p>x</p><hr>|<p>y</p>
+> ArrowRight
+<p><img></p><p>x</p><hr><p>|y</p>
+> ArrowRight
+<p><img></p><p>x</p><hr><p>y|</p>
+> ArrowRight
+<p><img></p><p>x</p><hr><p>y|</p>
+> ArrowRight
+<p><img></p><p>x</p><hr><p>y|</p>
+> ArrowRight
+<p><img></p><p>x</p><hr><p>y|</p>
+> ArrowRight
+<p><img></p><p>x</p><hr><p>y|</p>
+> ArrowRight
+<p><img></p><p>x</p><hr><p>y|</p>
+
+# left: thing blocks
+<p>|<img></p><p>x</p><hr><p>y</p>
+> Control+End
+<p><img></p><p>x</p><hr><p>y|</p>
+> ArrowLeft
+<p><img></p><p>x</p><hr><p>|y</p>
+> ArrowLeft
+<p><img></p><p>x</p><hr>|<p>y</p>
+> ArrowLeft
+<p><img></p><p>x</p>|<hr><p>y</p>
+> ArrowLeft
+<p><img></p><p>x|</p><hr><p>y</p>
+> ArrowLeft
+<p><img></p><p>|x</p><hr><p>y</p>
+> ArrowLeft
+<p><img>|</p><p>x</p><hr><p>y</p>
+> ArrowLeft
+<p>|<img></p><p>x</p><hr><p>y</p>
+> ArrowLeft
+<p>|<img></p><p>x</p><hr><p>y</p>
+> ArrowLeft
+<p>|<img></p><p>x</p><hr><p>y</p>
+> ArrowLeft
+<p>|<img></p><p>x</p><hr><p>y</p>
+> ArrowLeft
+<p>|<img></p><p>x</p><hr><p>y</p>
+> ArrowLeft
+<p>|<img></p><p>x</p><hr><p>y</p>
+
+# drawing: thing blocks
+<p>|<img></p><p>x</p><hr><p>y</p>
+> Shift+ArrowRight
+<p>[<img>]</p><p>x</p><hr><p>y</p>
+> Shift+ArrowRight
+<p>[<img></p><p>]x</p><hr><p>y</p>
+> Shift+ArrowRight
+<p>[<img></p><p>x]</p><hr><p>y</p>
+> Shift+ArrowRight
+<p>[<img></p><p>x</p>]<hr><p>y</p>
+> Shift+ArrowRight
+<p>[<img></p><p>x</p><hr>]<p>y</p>
+> Shift+ArrowRight
+<p>[<img></p><p>x</p><hr><p>]y</p>
+> Shift+ArrowRight
+<p>[<img></p><p>x</p><hr><p>y]</p>
+> Shift+ArrowRight
+<p>[<img></p><p>x</p><hr><p>y]</p>
+> Shift+ArrowRight
+<p>[<img></p><p>x</p><hr><p>y]</p>
+> ArrowRight
+<p><img></p><p>x</p><hr><p>y|</p>
+> Shift+ArrowLeft
+<p><img></p><p>x</p><hr><p>]y[</p>
+> Shift+ArrowLeft
+<p><img></p><p>x</p><hr>]<p>y[</p>
+> Shift+ArrowLeft
+<p><img></p><p>x</p>]<hr><p>y[</p>
+> Shift+ArrowLeft
+<p><img></p><p>x]</p><hr><p>y[</p>
+> Shift+ArrowLeft
+<p><img></p><p>]x</p><hr><p>y[</p>
+> Shift+ArrowLeft
+<p><img>]</p><p>x</p><hr><p>y[</p>
+> Shift+ArrowLeft
+<p>]<img></p><p>x</p><hr><p>y[</p>
+> Shift+ArrowLeft
+<p>]<img></p><p>x</p><hr><p>y[</p>
+> Shift+ArrowLeft
+<p>]<img></p><p>x</p><hr><p>y[</p>
+> ArrowLeft
+<p>|<img></p><p>x</p><hr><p>y</p>
+
+# words right: thing blocks ~ from after a picture that ends a block, Chromium begins its search in the next one
+<p>|<img></p><p>x</p><hr><p>y</p>
+> Control+ArrowRight
+<p><img>|</p><p>x</p><hr><p>y</p>
+> Control+ArrowRight
+<p><img></p><p>x|</p><hr><p>y</p>
+> Control+ArrowRight
+<p><img></p><p>x</p><hr><p>|y</p>
+> Control+ArrowRight
+<p><img></p><p>x</p><hr><p>y|</p>
+> Control+ArrowRight
+<p><img></p><p>x</p><hr><p>y|</p>
+> Control+ArrowRight
+<p><img></p><p>x</p><hr><p>y|</p>
+> Control+ArrowRight
+<p><img></p><p>x</p><hr><p>y|</p>
+> Control+ArrowRight
+<p><img></p><p>x</p><hr><p>y|</p>
+> Control+ArrowRight
+<p><img></p><p>x</p><hr><p>y|</p>
+
+# words left: thing blocks
+<p>|<img></p><p>x</p><hr><p>y</p>
+> Control+End
+<p><img></p><p>x</p><hr><p>y|</p>
+> Control+ArrowLeft
+<p><img></p><p>x</p><hr><p>|y</p>
+> Control+ArrowLeft
+<p><img></p><p>x|</p><hr><p>y</p>
+> Control+ArrowLeft
+<p><img></p><p>|x</p><hr><p>y</p>
+> Control+ArrowLeft
+<p><img>|</p><p>x</p><hr><p>y</p>
+> Control+ArrowLeft
+<p>|<img></p><p>x</p><hr><p>y</p>
+> Control+ArrowLeft
+<p>|<img></p><p>x</p><hr><p>y</p>
+> Control+ArrowLeft
+<p>|<img></p><p>x</p><hr><p>y</p>
+> Control+ArrowLeft
+<p>|<img></p><p>x</p><hr><p>y</p>
+> Control+ArrowLeft
+<p>|<img></p><p>x</p><hr><p>y</p>
+
+# right: island
+|a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c
+> ArrowRight
+a|<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c
+> ArrowRight
+a<span contenteditable="false">xx</span>|b<div contenteditable="false">yy</div>c
+> ArrowRight
+a<span contenteditable="false">xx</span>b|<div contenteditable="false">yy</div>c
+> ArrowRight
+a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>|c
+> ArrowRight
+a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c|
+> ArrowRight
+a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c|
+> ArrowRight
+a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c|
+> ArrowRight
+a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c|
+> ArrowRight
+a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c|
+> ArrowRight
+a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c|
+> ArrowRight
+a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c|
+> ArrowRight
+a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c|
+
+# left: island
+|a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c
+> Control+End
+a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c|
+> ArrowLeft
+a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>|c
+> ArrowLeft
+a<span contenteditable="false">xx</span>b|<div contenteditable="false">yy</div>c
+> ArrowLeft
+a<span contenteditable="false">xx</span>|b<div contenteditable="false">yy</div>c
+> ArrowLeft
+a|<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c
+> ArrowLeft
+|a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c
+> ArrowLeft
+|a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c
+> ArrowLeft
+|a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c
+> ArrowLeft
+|a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c
+> ArrowLeft
+|a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c
+> ArrowLeft
+|a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c
+> ArrowLeft
+|a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c
+> ArrowLeft
+|a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c
+
+# drawing: island
+|a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c
+> Shift+ArrowRight
+[a]<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c
+> Shift+ArrowRight
+[a<span contenteditable="false">xx</span>]b<div contenteditable="false">yy</div>c
+> Shift+ArrowRight
+[a<span contenteditable="false">xx</span>b]<div contenteditable="false">yy</div>c
+> Shift+ArrowRight
+[a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>]c
+> Shift+ArrowRight
+[a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c]
+> Shift+ArrowRight
+[a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c]
+> Shift+ArrowRight
+[a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c]
+> Shift+ArrowRight
+[a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c]
+> Shift+ArrowRight
+[a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c]
+> ArrowRight
+a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c|
+> Shift+ArrowLeft
+a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>]c[
+> Shift+ArrowLeft
+a<span contenteditable="false">xx</span>b]<div contenteditable="false">yy</div>c[
+> Shift+ArrowLeft
+a<span contenteditable="false">xx</span>]b<div contenteditable="false">yy</div>c[
+> Shift+ArrowLeft
+a]<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c[
+> Shift+ArrowLeft
+]a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c[
+> Shift+ArrowLeft
+]a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c[
+> Shift+ArrowLeft
+]a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c[
+> Shift+ArrowLeft
+]a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c[
+> Shift+ArrowLeft
+]a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c[
+> ArrowLeft
+|a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c
+
+# words right: island
+|a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c
+> Control+ArrowRight
+a<span contenteditable="false">xx</span>b|<div contenteditable="false">yy</div>c
+> Control+ArrowRight
+a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>|c
+> Control+ArrowRight
+a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c|
+> Control+ArrowRight
+a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c|
+> Control+ArrowRight
+a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c|
+> Control+ArrowRight
+a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c|
+> Control+ArrowRight
+a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c|
+> Control+ArrowRight
+a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c|
+> Control+ArrowRight
+a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c|
+
+# words left: island
+|a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c
+> Control+End
+a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c|
+> Control+ArrowLeft
+a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>|c
+> Control+ArrowLeft
+a<span contenteditable="false">xx</span>b|<div contenteditable="false">yy</div>c
+> Control+ArrowLeft
+|a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c
+> Control+ArrowLeft
+|a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c
+> Control+ArrowLeft
+|a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c
+> Control+ArrowLeft
+|a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c
+> Control+ArrowLeft
+|a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c
+> Control+ArrowLeft
+|a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c
+> Control+ArrowLeft
+|a<span contenteditable="false">xx</span>b<div contenteditable="false">yy</div>c
+
+# right: graphemes
+|áe👨‍👩‍👧b🇧🇷c
+> ArrowRight
+á|e👨‍👩‍👧b🇧🇷c
+> ArrowRight
+áe|👨‍👩‍👧b🇧🇷c
+> ArrowRight
+áe👨‍👩‍👧|b🇧🇷c
+> ArrowRight
+áe👨‍👩‍👧b|🇧🇷c
+> ArrowRight
+áe👨‍👩‍👧b🇧🇷|c
+> ArrowRight
+áe👨‍👩‍👧b🇧🇷c|
+> ArrowRight
+áe👨‍👩‍👧b🇧🇷c|
+> ArrowRight
+áe👨‍👩‍👧b🇧🇷c|
+> ArrowRight
+áe👨‍👩‍👧b🇧🇷c|
+> ArrowRight
+áe👨‍👩‍👧b🇧🇷c|
+> ArrowRight
+áe👨‍👩‍👧b🇧🇷c|
+> ArrowRight
+áe👨‍👩‍👧b🇧🇷c|
+
+# left: graphemes
+|áe👨‍👩‍👧b🇧🇷c
+> Control+End
+áe👨‍👩‍👧b🇧🇷c|
+> ArrowLeft
+áe👨‍👩‍👧b🇧🇷|c
+> ArrowLeft
+áe👨‍👩‍👧b|🇧🇷c
+> ArrowLeft
+áe👨‍👩‍👧|b🇧🇷c
+> ArrowLeft
+áe|👨‍👩‍👧b🇧🇷c
+> ArrowLeft
+á|e👨‍👩‍👧b🇧🇷c
+> ArrowLeft
+|áe👨‍👩‍👧b🇧🇷c
+> ArrowLeft
+|áe👨‍👩‍👧b🇧🇷c
+> ArrowLeft
+|áe👨‍👩‍👧b🇧🇷c
+> ArrowLeft
+|áe👨‍👩‍👧b🇧🇷c
+> ArrowLeft
+|áe👨‍👩‍👧b🇧🇷c
+> ArrowLeft
+|áe👨‍👩‍👧b🇧🇷c
+> ArrowLeft
+|áe👨‍👩‍👧b🇧🇷c
+
+# drawing: graphemes
+|áe👨‍👩‍👧b🇧🇷c
+> Shift+ArrowRight
+[á]e👨‍👩‍👧b🇧🇷c
+> Shift+ArrowRight
+[áe]👨‍👩‍👧b🇧🇷c
+> Shift+ArrowRight
+[áe👨‍👩‍👧]b🇧🇷c
+> Shift+ArrowRight
+[áe👨‍👩‍👧b]🇧🇷c
+> Shift+ArrowRight
+[áe👨‍👩‍👧b🇧🇷]c
+> Shift+ArrowRight
+[áe👨‍👩‍👧b🇧🇷c]
+> Shift+ArrowRight
+[áe👨‍👩‍👧b🇧🇷c]
+> Shift+ArrowRight
+[áe👨‍👩‍👧b🇧🇷c]
+> Shift+ArrowRight
+[áe👨‍👩‍👧b🇧🇷c]
+> ArrowRight
+áe👨‍👩‍👧b🇧🇷c|
+> Shift+ArrowLeft
+áe👨‍👩‍👧b🇧🇷]c[
+> Shift+ArrowLeft
+áe👨‍👩‍👧b]🇧🇷c[
+> Shift+ArrowLeft
+áe👨‍👩‍👧]b🇧🇷c[
+> Shift+ArrowLeft
+áe]👨‍👩‍👧b🇧🇷c[
+> Shift+ArrowLeft
+á]e👨‍👩‍👧b🇧🇷c[
+> Shift+ArrowLeft
+]áe👨‍👩‍👧b🇧🇷c[
+> Shift+ArrowLeft
+]áe👨‍👩‍👧b🇧🇷c[
+> Shift+ArrowLeft
+]áe👨‍👩‍👧b🇧🇷c[
+> Shift+ArrowLeft
+]áe👨‍👩‍👧b🇧🇷c[
+> ArrowLeft
+|áe👨‍👩‍👧b🇧🇷c
+
+# words right: graphemes
+|áe👨‍👩‍👧b🇧🇷c
+> Control+ArrowRight
+áe|👨‍👩‍👧b🇧🇷c
+> Control+ArrowRight
+áe👨‍👩‍👧|b🇧🇷c
+> Control+ArrowRight
+áe👨‍👩‍👧b|🇧🇷c
+> Control+ArrowRight
+áe👨‍👩‍👧b🇧🇷|c
+> Control+ArrowRight
+áe👨‍👩‍👧b🇧🇷c|
+> Control+ArrowRight
+áe👨‍👩‍👧b🇧🇷c|
+> Control+ArrowRight
+áe👨‍👩‍👧b🇧🇷c|
+> Control+ArrowRight
+áe👨‍👩‍👧b🇧🇷c|
+> Control+ArrowRight
+áe👨‍👩‍👧b🇧🇷c|
+
+# words left: graphemes
+|áe👨‍👩‍👧b🇧🇷c
+> Control+End
+áe👨‍👩‍👧b🇧🇷c|
+> Control+ArrowLeft
+áe👨‍👩‍👧b🇧🇷|c
+> Control+ArrowLeft
+áe👨‍👩‍👧b|🇧🇷c
+> Control+ArrowLeft
+áe👨‍👩‍👧|b🇧🇷c
+> Control+ArrowLeft
+áe|👨‍👩‍👧b🇧🇷c
+> Control+ArrowLeft
+|áe👨‍👩‍👧b🇧🇷c
+> Control+ArrowLeft
+|áe👨‍👩‍👧b🇧🇷c
+> Control+ArrowLeft
+|áe👨‍👩‍👧b🇧🇷c
+> Control+ArrowLeft
+|áe👨‍👩‍👧b🇧🇷c
+> Control+ArrowLeft
+|áe👨‍👩‍👧b🇧🇷c
+
+# right: list
+<ul><li>|ab</li><li>cd<ul><li>ef</li></ul></li></ul>gh
+> ArrowRight
+<ul><li>a|b</li><li>cd<ul><li>ef</li></ul></li></ul>gh
+> ArrowRight
+<ul><li>ab|</li><li>cd<ul><li>ef</li></ul></li></ul>gh
+> ArrowRight
+<ul><li>ab</li><li>|cd<ul><li>ef</li></ul></li></ul>gh
+> ArrowRight
+<ul><li>ab</li><li>c|d<ul><li>ef</li></ul></li></ul>gh
+> ArrowRight
+<ul><li>ab</li><li>cd|<ul><li>ef</li></ul></li></ul>gh
+> ArrowRight
+<ul><li>ab</li><li>cd<ul><li>|ef</li></ul></li></ul>gh
+> ArrowRight
+<ul><li>ab</li><li>cd<ul><li>e|f</li></ul></li></ul>gh
+> ArrowRight
+<ul><li>ab</li><li>cd<ul><li>ef|</li></ul></li></ul>gh
+> ArrowRight
+<ul><li>ab</li><li>cd<ul><li>ef</li></ul></li></ul>|gh
+> ArrowRight
+<ul><li>ab</li><li>cd<ul><li>ef</li></ul></li></ul>g|h
+> ArrowRight
+<ul><li>ab</li><li>cd<ul><li>ef</li></ul></li></ul>gh|
+> ArrowRight
+<ul><li>ab</li><li>cd<ul><li>ef</li></ul></li></ul>gh|
+
+# left: list
+<ul><li>|ab</li><li>cd<ul><li>ef</li></ul></li></ul>gh
+> Control+End
+<ul><li>ab</li><li>cd<ul><li>ef</li></ul></li></ul>gh|
+> ArrowLeft
+<ul><li>ab</li><li>cd<ul><li>ef</li></ul></li></ul>g|h
+> ArrowLeft
+<ul><li>ab</li><li>cd<ul><li>ef</li></ul></li></ul>|gh
+> ArrowLeft
+<ul><li>ab</li><li>cd<ul><li>ef|</li></ul></li></ul>gh
+> ArrowLeft
+<ul><li>ab</li><li>cd<ul><li>e|f</li></ul></li></ul>gh
+> ArrowLeft
+<ul><li>ab</li><li>cd<ul><li>|ef</li></ul></li></ul>gh
+> ArrowLeft
+<ul><li>ab</li><li>cd|<ul><li>ef</li></ul></li></ul>gh
+> ArrowLeft
+<ul><li>ab</li><li>c|d<ul><li>ef</li></ul></li></ul>gh
+> ArrowLeft
+<ul><li>ab</li><li>|cd<ul><li>ef</li></ul></li></ul>gh
+> ArrowLeft
+<ul><li>ab|</li><li>cd<ul><li>ef</li></ul></li></ul>gh
+> ArrowLeft
+<ul><li>a|b</li><li>cd<ul><li>ef</li></ul></li></ul>gh
+> ArrowLeft
+<ul><li>|ab</li><li>cd<ul><li>ef</li></ul></li></ul>gh
+> ArrowLeft
+<ul><li>|ab</li><li>cd<ul><li>ef</li></ul></li></ul>gh
+
+# drawing: list
+<ul><li>|ab</li><li>cd<ul><li>ef</li></ul></li></ul>gh
+> Shift+ArrowRight
+<ul><li>[a]b</li><li>cd<ul><li>ef</li></ul></li></ul>gh
+> Shift+ArrowRight
+<ul><li>[ab]</li><li>cd<ul><li>ef</li></ul></li></ul>gh
+> Shift+ArrowRight
+<ul><li>[ab</li><li>]cd<ul><li>ef</li></ul></li></ul>gh
+> Shift+ArrowRight
+<ul><li>[ab</li><li>c]d<ul><li>ef</li></ul></li></ul>gh
+> Shift+ArrowRight
+<ul><li>[ab</li><li>cd]<ul><li>ef</li></ul></li></ul>gh
+> Shift+ArrowRight
+<ul><li>[ab</li><li>cd<ul><li>]ef</li></ul></li></ul>gh
+> Shift+ArrowRight
+<ul><li>[ab</li><li>cd<ul><li>e]f</li></ul></li></ul>gh
+> Shift+ArrowRight
+<ul><li>[ab</li><li>cd<ul><li>ef]</li></ul></li></ul>gh
+> Shift+ArrowRight
+<ul><li>[ab</li><li>cd<ul><li>ef</li></ul></li></ul>]gh
+> ArrowRight
+<ul><li>ab</li><li>cd<ul><li>ef</li></ul></li></ul>|gh
+> Shift+ArrowLeft
+<ul><li>ab</li><li>cd<ul><li>ef]</li></ul></li></ul>[gh
+> Shift+ArrowLeft
+<ul><li>ab</li><li>cd<ul><li>e]f</li></ul></li></ul>[gh
+> Shift+ArrowLeft
+<ul><li>ab</li><li>cd<ul><li>]ef</li></ul></li></ul>[gh
+> Shift+ArrowLeft
+<ul><li>ab</li><li>cd]<ul><li>ef</li></ul></li></ul>[gh
+> Shift+ArrowLeft
+<ul><li>ab</li><li>c]d<ul><li>ef</li></ul></li></ul>[gh
+> Shift+ArrowLeft
+<ul><li>ab</li><li>]cd<ul><li>ef</li></ul></li></ul>[gh
+> Shift+ArrowLeft
+<ul><li>ab]</li><li>cd<ul><li>ef</li></ul></li></ul>[gh
+> Shift+ArrowLeft
+<ul><li>a]b</li><li>cd<ul><li>ef</li></ul></li></ul>[gh
+> Shift+ArrowLeft
+<ul><li>]ab</li><li>cd<ul><li>ef</li></ul></li></ul>[gh
+> ArrowLeft
+<ul><li>|ab</li><li>cd<ul><li>ef</li></ul></li></ul>gh
+
+# words right: list
+<ul><li>|ab</li><li>cd<ul><li>ef</li></ul></li></ul>gh
+> Control+ArrowRight
+<ul><li>ab|</li><li>cd<ul><li>ef</li></ul></li></ul>gh
+> Control+ArrowRight
+<ul><li>ab</li><li>|cd<ul><li>ef</li></ul></li></ul>gh
+> Control+ArrowRight
+<ul><li>ab</li><li>cd|<ul><li>ef</li></ul></li></ul>gh
+> Control+ArrowRight
+<ul><li>ab</li><li>cd<ul><li>|ef</li></ul></li></ul>gh
+> Control+ArrowRight
+<ul><li>ab</li><li>cd<ul><li>ef|</li></ul></li></ul>gh
+> Control+ArrowRight
+<ul><li>ab</li><li>cd<ul><li>ef</li></ul></li></ul>|gh
+> Control+ArrowRight
+<ul><li>ab</li><li>cd<ul><li>ef</li></ul></li></ul>gh|
+> Control+ArrowRight
+<ul><li>ab</li><li>cd<ul><li>ef</li></ul></li></ul>gh|
+> Control+ArrowRight
+<ul><li>ab</li><li>cd<ul><li>ef</li></ul></li></ul>gh|
+
+# words left: list
+<ul><li>|ab</li><li>cd<ul><li>ef</li></ul></li></ul>gh
+> Control+End
+<ul><li>ab</li><li>cd<ul><li>ef</li></ul></li></ul>gh|
+> Control+ArrowLeft
+<ul><li>ab</li><li>cd<ul><li>ef</li></ul></li></ul>|gh
+> Control+ArrowLeft
+<ul><li>ab</li><li>cd<ul><li>ef|</li></ul></li></ul>gh
+> Control+ArrowLeft
+<ul><li>ab</li><li>cd<ul><li>|ef</li></ul></li></ul>gh
+> Control+ArrowLeft
+<ul><li>ab</li><li>cd|<ul><li>ef</li></ul></li></ul>gh
+> Control+ArrowLeft
+<ul><li>ab</li><li>|cd<ul><li>ef</li></ul></li></ul>gh
+> Control+ArrowLeft
+<ul><li>ab|</li><li>cd<ul><li>ef</li></ul></li></ul>gh
+> Control+ArrowLeft
+<ul><li>|ab</li><li>cd<ul><li>ef</li></ul></li></ul>gh
+> Control+ArrowLeft
+<ul><li>|ab</li><li>cd<ul><li>ef</li></ul></li></ul>gh
+> Control+ArrowLeft
+<ul><li>|ab</li><li>cd<ul><li>ef</li></ul></li></ul>gh
+
+# right: pre
+<pre>|ab&#10;  cd&#10;</pre>x
+> ArrowRight
+<pre>a|b\n  cd\n</pre>x
+> ArrowRight
+<pre>ab|\n  cd\n</pre>x
+> ArrowRight
+<pre>ab\n|  cd\n</pre>x
+> ArrowRight
+<pre>ab\n | cd\n</pre>x
+> ArrowRight
+<pre>ab\n  |cd\n</pre>x
+> ArrowRight
+<pre>ab\n  c|d\n</pre>x
+> ArrowRight
+<pre>ab\n  cd|\n</pre>x
+> ArrowRight
+<pre>ab\n  cd\n</pre>|x
+> ArrowRight
+<pre>ab\n  cd\n</pre>x|
+> ArrowRight
+<pre>ab\n  cd\n</pre>x|
+> ArrowRight
+<pre>ab\n  cd\n</pre>x|
+> ArrowRight
+<pre>ab\n  cd\n</pre>x|
+
+# left: pre
+<pre>|ab&#10;  cd&#10;</pre>x
+> Control+End
+<pre>ab\n  cd\n</pre>x|
+> ArrowLeft
+<pre>ab\n  cd\n</pre>|x
+> ArrowLeft
+<pre>ab\n  cd|\n</pre>x
+> ArrowLeft
+<pre>ab\n  c|d\n</pre>x
+> ArrowLeft
+<pre>ab\n  |cd\n</pre>x
+> ArrowLeft
+<pre>ab\n | cd\n</pre>x
+> ArrowLeft
+<pre>ab\n|  cd\n</pre>x
+> ArrowLeft
+<pre>ab|\n  cd\n</pre>x
+> ArrowLeft
+<pre>a|b\n  cd\n</pre>x
+> ArrowLeft
+<pre>|ab\n  cd\n</pre>x
+> ArrowLeft
+<pre>|ab\n  cd\n</pre>x
+> ArrowLeft
+<pre>|ab\n  cd\n</pre>x
+> ArrowLeft
+<pre>|ab\n  cd\n</pre>x
+
+# drawing: pre
+<pre>|ab&#10;  cd&#10;</pre>x
+> Shift+ArrowRight
+<pre>[a]b\n  cd\n</pre>x
+> Shift+ArrowRight
+<pre>[ab]\n  cd\n</pre>x
+> Shift+ArrowRight
+<pre>[ab\n]  cd\n</pre>x
+> Shift+ArrowRight
+<pre>[ab\n ] cd\n</pre>x
+> Shift+ArrowRight
+<pre>[ab\n  ]cd\n</pre>x
+> Shift+ArrowRight
+<pre>[ab\n  c]d\n</pre>x
+> Shift+ArrowRight
+<pre>[ab\n  cd]\n</pre>x
+> Shift+ArrowRight
+<pre>[ab\n  cd\n</pre>]x
+> Shift+ArrowRight
+<pre>[ab\n  cd\n</pre>x]
+> ArrowRight
+<pre>ab\n  cd\n</pre>x|
+> Shift+ArrowLeft
+<pre>ab\n  cd\n</pre>]x[
+> Shift+ArrowLeft
+<pre>ab\n  cd]\n</pre>x[
+> Shift+ArrowLeft
+<pre>ab\n  c]d\n</pre>x[
+> Shift+ArrowLeft
+<pre>ab\n  ]cd\n</pre>x[
+> Shift+ArrowLeft
+<pre>ab\n ] cd\n</pre>x[
+> Shift+ArrowLeft
+<pre>ab\n]  cd\n</pre>x[
+> Shift+ArrowLeft
+<pre>ab]\n  cd\n</pre>x[
+> Shift+ArrowLeft
+<pre>a]b\n  cd\n</pre>x[
+> Shift+ArrowLeft
+<pre>]ab\n  cd\n</pre>x[
+> ArrowLeft
+<pre>|ab\n  cd\n</pre>x
+
+# words right: pre
+<pre>|ab&#10;  cd&#10;</pre>x
+> Control+ArrowRight
+<pre>ab|\n  cd\n</pre>x
+> Control+ArrowRight
+<pre>ab\n|  cd\n</pre>x
+> Control+ArrowRight
+<pre>ab\n  cd|\n</pre>x
+> Control+ArrowRight
+<pre>ab\n  cd\n</pre>|x
+> Control+ArrowRight
+<pre>ab\n  cd\n</pre>x|
+> Control+ArrowRight
+<pre>ab\n  cd\n</pre>x|
+> Control+ArrowRight
+<pre>ab\n  cd\n</pre>x|
+> Control+ArrowRight
+<pre>ab\n  cd\n</pre>x|
+> Control+ArrowRight
+<pre>ab\n  cd\n</pre>x|
+
+# words left: pre
+<pre>|ab&#10;  cd&#10;</pre>x
+> Control+End
+<pre>ab\n  cd\n</pre>x|
+> Control+ArrowLeft
+<pre>ab\n  cd\n</pre>|x
+> Control+ArrowLeft
+<pre>ab\n  cd|\n</pre>x
+> Control+ArrowLeft
+<pre>ab\n  |cd\n</pre>x
+> Control+ArrowLeft
+<pre>ab|\n  cd\n</pre>x
+> Control+ArrowLeft
+<pre>|ab\n  cd\n</pre>x
+> Control+ArrowLeft
+<pre>|ab\n  cd\n</pre>x
+> Control+ArrowLeft
+<pre>|ab\n  cd\n</pre>x
+> Control+ArrowLeft
+<pre>|ab\n  cd\n</pre>x
+> Control+ArrowLeft
+<pre>|ab\n  cd\n</pre>x
+
+# right: empty block
+<div></div>|a<div><b></b></div>c
+> ArrowRight
+<div></div>a|<div><b></b></div>c
+> ArrowRight
+<div></div>a<div><b></b></div>|c
+> ArrowRight
+<div></div>a<div><b></b></div>c|
+> ArrowRight
+<div></div>a<div><b></b></div>c|
+> ArrowRight
+<div></div>a<div><b></b></div>c|
+> ArrowRight
+<div></div>a<div><b></b></div>c|
+> ArrowRight
+<div></div>a<div><b></b></div>c|
+> ArrowRight
+<div></div>a<div><b></b></div>c|
+> ArrowRight
+<div></div>a<div><b></b></div>c|
+> ArrowRight
+<div></div>a<div><b></b></div>c|
+> ArrowRight
+<div></div>a<div><b></b></div>c|
+> ArrowRight
+<div></div>a<div><b></b></div>c|
+
+# left: empty block
+<div></div>|a<div><b></b></div>c
+> Control+End
+<div></div>a<div><b></b></div>c|
+> ArrowLeft
+<div></div>a<div><b></b></div>|c
+> ArrowLeft
+<div></div>a|<div><b></b></div>c
+> ArrowLeft
+<div></div>|a<div><b></b></div>c
+> ArrowLeft
+<div></div>|a<div><b></b></div>c
+> ArrowLeft
+<div></div>|a<div><b></b></div>c
+> ArrowLeft
+<div></div>|a<div><b></b></div>c
+> ArrowLeft
+<div></div>|a<div><b></b></div>c
+> ArrowLeft
+<div></div>|a<div><b></b></div>c
+> ArrowLeft
+<div></div>|a<div><b></b></div>c
+> ArrowLeft
+<div></div>|a<div><b></b></div>c
+> ArrowLeft
+<div></div>|a<div><b></b></div>c
+> ArrowLeft
+<div></div>|a<div><b></b></div>c
+
+# drawing: empty block
+<div></div>|a<div><b></b></div>c
+> Shift+ArrowRight
+<div></div>[a]<div><b></b></div>c
+> Shift+ArrowRight
+<div></div>[a<div><b></b></div>]c
+> Shift+ArrowRight
+<div></div>[a<div><b></b></div>c]
+> Shift+ArrowRight
+<div></div>[a<div><b></b></div>c]
+> Shift+ArrowRight
+<div></div>[a<div><b></b></div>c]
+> Shift+ArrowRight
+<div></div>[a<div><b></b></div>c]
+> Shift+ArrowRight
+<div></div>[a<div><b></b></div>c]
+> Shift+ArrowRight
+<div></div>[a<div><b></b></div>c]
+> Shift+ArrowRight
+<div></div>[a<div><b></b></div>c]
+> ArrowRight
+<div></div>a<div><b></b></div>c|
+> Shift+ArrowLeft
+<div></div>a<div><b></b></div>]c[
+> Shift+ArrowLeft
+<div></div>a]<div><b></b></div>c[
+> Shift+ArrowLeft
+<div></div>]a<div><b></b></div>c[
+> Shift+ArrowLeft
+<div></div>]a<div><b></b></div>c[
+> Shift+ArrowLeft
+<div></div>]a<div><b></b></div>c[
+> Shift+ArrowLeft
+<div></div>]a<div><b></b></div>c[
+> Shift+ArrowLeft
+<div></div>]a<div><b></b></div>c[
+> Shift+ArrowLeft
+<div></div>]a<div><b></b></div>c[
+> Shift+ArrowLeft
+<div></div>]a<div><b></b></div>c[
+> ArrowLeft
+<div></div>|a<div><b></b></div>c
+
+# words right: empty block
+<div></div>|a<div><b></b></div>c
+> Control+ArrowRight
+<div></div>a|<div><b></b></div>c
+> Control+ArrowRight
+<div></div>a<div><b></b></div>|c
+> Control+ArrowRight
+<div></div>a<div><b></b></div>c|
+> Control+ArrowRight
+<div></div>a<div><b></b></div>c|
+> Control+ArrowRight
+<div></div>a<div><b></b></div>c|
+> Control+ArrowRight
+<div></div>a<div><b></b></div>c|
+> Control+ArrowRight
+<div></div>a<div><b></b></div>c|
+> Control+ArrowRight
+<div></div>a<div><b></b></div>c|
+> Control+ArrowRight
+<div></div>a<div><b></b></div>c|
+
+# words left: empty block
+<div></div>|a<div><b></b></div>c
+> Control+End
+<div></div>a<div><b></b></div>c|
+> Control+ArrowLeft
+<div></div>a<div><b></b></div>|c
+> Control+ArrowLeft
+<div></div>a|<div><b></b></div>c
+> Control+ArrowLeft
+<div></div>|a<div><b></b></div>c
+> Control+ArrowLeft
+<div></div>|a<div><b></b></div>c
+> Control+ArrowLeft
+<div></div>|a<div><b></b></div>c
+> Control+ArrowLeft
+<div></div>|a<div><b></b></div>c
+> Control+ArrowLeft
+<div></div>|a<div><b></b></div>c
+> Control+ArrowLeft
+<div></div>|a<div><b></b></div>c
+> Control+ArrowLeft
+<div></div>|a<div><b></b></div>c
+
+# right: hidden
+|a<span style="display:none">zz</span>b<span></span>c
+> ArrowRight
+a|<span style="display:none">zz</span>b<span></span>c
+> ArrowRight
+a<span style="display:none">zz</span>b|<span></span>c
+> ArrowRight
+a<span style="display:none">zz</span>b<span></span>c|
+> ArrowRight
+a<span style="display:none">zz</span>b<span></span>c|
+> ArrowRight
+a<span style="display:none">zz</span>b<span></span>c|
+> ArrowRight
+a<span style="display:none">zz</span>b<span></span>c|
+> ArrowRight
+a<span style="display:none">zz</span>b<span></span>c|
+> ArrowRight
+a<span style="display:none">zz</span>b<span></span>c|
+> ArrowRight
+a<span style="display:none">zz</span>b<span></span>c|
+> ArrowRight
+a<span style="display:none">zz</span>b<span></span>c|
+> ArrowRight
+a<span style="display:none">zz</span>b<span></span>c|
+> ArrowRight
+a<span style="display:none">zz</span>b<span></span>c|
+
+# left: hidden
+|a<span style="display:none">zz</span>b<span></span>c
+> Control+End
+a<span style="display:none">zz</span>b<span></span>c|
+> ArrowLeft
+a<span style="display:none">zz</span>b|<span></span>c
+> ArrowLeft
+a|<span style="display:none">zz</span>b<span></span>c
+> ArrowLeft
+|a<span style="display:none">zz</span>b<span></span>c
+> ArrowLeft
+|a<span style="display:none">zz</span>b<span></span>c
+> ArrowLeft
+|a<span style="display:none">zz</span>b<span></span>c
+> ArrowLeft
+|a<span style="display:none">zz</span>b<span></span>c
+> ArrowLeft
+|a<span style="display:none">zz</span>b<span></span>c
+> ArrowLeft
+|a<span style="display:none">zz</span>b<span></span>c
+> ArrowLeft
+|a<span style="display:none">zz</span>b<span></span>c
+> ArrowLeft
+|a<span style="display:none">zz</span>b<span></span>c
+> ArrowLeft
+|a<span style="display:none">zz</span>b<span></span>c
+> ArrowLeft
+|a<span style="display:none">zz</span>b<span></span>c
+
+# drawing: hidden
+|a<span style="display:none">zz</span>b<span></span>c
+> Shift+ArrowRight
+[a]<span style="display:none">zz</span>b<span></span>c
+> Shift+ArrowRight
+[a<span style="display:none">zz</span>b]<span></span>c
+> Shift+ArrowRight
+[a<span style="display:none">zz</span>b<span></span>c]
+> Shift+ArrowRight
+[a<span style="display:none">zz</span>b<span></span>c]
+> Shift+ArrowRight
+[a<span style="display:none">zz</span>b<span></span>c]
+> Shift+ArrowRight
+[a<span style="display:none">zz</span>b<span></span>c]
+> Shift+ArrowRight
+[a<span style="display:none">zz</span>b<span></span>c]
+> Shift+ArrowRight
+[a<span style="display:none">zz</span>b<span></span>c]
+> Shift+ArrowRight
+[a<span style="display:none">zz</span>b<span></span>c]
+> ArrowRight
+a<span style="display:none">zz</span>b<span></span>c|
+> Shift+ArrowLeft
+a<span style="display:none">zz</span>b<span></span>]c[
+> Shift+ArrowLeft
+a<span style="display:none">zz</span>]b<span></span>c[
+> Shift+ArrowLeft
+]a<span style="display:none">zz</span>b<span></span>c[
+> Shift+ArrowLeft
+]a<span style="display:none">zz</span>b<span></span>c[
+> Shift+ArrowLeft
+]a<span style="display:none">zz</span>b<span></span>c[
+> Shift+ArrowLeft
+]a<span style="display:none">zz</span>b<span></span>c[
+> Shift+ArrowLeft
+]a<span style="display:none">zz</span>b<span></span>c[
+> Shift+ArrowLeft
+]a<span style="display:none">zz</span>b<span></span>c[
+> Shift+ArrowLeft
+]a<span style="display:none">zz</span>b<span></span>c[
+> ArrowLeft
+|a<span style="display:none">zz</span>b<span></span>c
+
+# words right: hidden
+|a<span style="display:none">zz</span>b<span></span>c
+> Control+ArrowRight
+a<span style="display:none">zz</span>b<span></span>c|
+> Control+ArrowRight
+a<span style="display:none">zz</span>b<span></span>c|
+> Control+ArrowRight
+a<span style="display:none">zz</span>b<span></span>c|
+> Control+ArrowRight
+a<span style="display:none">zz</span>b<span></span>c|
+> Control+ArrowRight
+a<span style="display:none">zz</span>b<span></span>c|
+> Control+ArrowRight
+a<span style="display:none">zz</span>b<span></span>c|
+> Control+ArrowRight
+a<span style="display:none">zz</span>b<span></span>c|
+> Control+ArrowRight
+a<span style="display:none">zz</span>b<span></span>c|
+> Control+ArrowRight
+a<span style="display:none">zz</span>b<span></span>c|
+
+# words left: hidden
+|a<span style="display:none">zz</span>b<span></span>c
+> Control+End
+a<span style="display:none">zz</span>b<span></span>c|
+> Control+ArrowLeft
+|a<span style="display:none">zz</span>b<span></span>c
+> Control+ArrowLeft
+|a<span style="display:none">zz</span>b<span></span>c
+> Control+ArrowLeft
+|a<span style="display:none">zz</span>b<span></span>c
+> Control+ArrowLeft
+|a<span style="display:none">zz</span>b<span></span>c
+> Control+ArrowLeft
+|a<span style="display:none">zz</span>b<span></span>c
+> Control+ArrowLeft
+|a<span style="display:none">zz</span>b<span></span>c
+> Control+ArrowLeft
+|a<span style="display:none">zz</span>b<span></span>c
+> Control+ArrowLeft
+|a<span style="display:none">zz</span>b<span></span>c
+> Control+ArrowLeft
+|a<span style="display:none">zz</span>b<span></span>c
+
+# right: inline-block
+|a<span style="display:inline-block">bc</span>d
+> ArrowRight
+a|<span style="display:inline-block">bc</span>d
+> ArrowRight
+a<span style="display:inline-block">b|c</span>d
+> ArrowRight
+a<span style="display:inline-block">bc|</span>d
+> ArrowRight
+a<span style="display:inline-block">bc</span>d|
+> ArrowRight
+a<span style="display:inline-block">bc</span>d|
+> ArrowRight
+a<span style="display:inline-block">bc</span>d|
+> ArrowRight
+a<span style="display:inline-block">bc</span>d|
+> ArrowRight
+a<span style="display:inline-block">bc</span>d|
+> ArrowRight
+a<span style="display:inline-block">bc</span>d|
+> ArrowRight
+a<span style="display:inline-block">bc</span>d|
+> ArrowRight
+a<span style="display:inline-block">bc</span>d|
+> ArrowRight
+a<span style="display:inline-block">bc</span>d|
+
+# left: inline-block
+|a<span style="display:inline-block">bc</span>d
+> Control+End
+a<span style="display:inline-block">bc</span>d|
+> ArrowLeft
+a<span style="display:inline-block">bc|</span>d
+> ArrowLeft
+a<span style="display:inline-block">b|c</span>d
+> ArrowLeft
+a|<span style="display:inline-block">bc</span>d
+> ArrowLeft
+|a<span style="display:inline-block">bc</span>d
+> ArrowLeft
+|a<span style="display:inline-block">bc</span>d
+> ArrowLeft
+|a<span style="display:inline-block">bc</span>d
+> ArrowLeft
+|a<span style="display:inline-block">bc</span>d
+> ArrowLeft
+|a<span style="display:inline-block">bc</span>d
+> ArrowLeft
+|a<span style="display:inline-block">bc</span>d
+> ArrowLeft
+|a<span style="display:inline-block">bc</span>d
+> ArrowLeft
+|a<span style="display:inline-block">bc</span>d
+> ArrowLeft
+|a<span style="display:inline-block">bc</span>d
+
+# drawing: inline-block
+|a<span style="display:inline-block">bc</span>d
+> Shift+ArrowRight
+[a]<span style="display:inline-block">bc</span>d
+> Shift+ArrowRight
+[a<span style="display:inline-block">b]c</span>d
+> Shift+ArrowRight
+[a<span style="display:inline-block">bc]</span>d
+> Shift+ArrowRight
+[a<span style="display:inline-block">bc</span>d]
+> Shift+ArrowRight
+[a<span style="display:inline-block">bc</span>d]
+> Shift+ArrowRight
+[a<span style="display:inline-block">bc</span>d]
+> Shift+ArrowRight
+[a<span style="display:inline-block">bc</span>d]
+> Shift+ArrowRight
+[a<span style="display:inline-block">bc</span>d]
+> Shift+ArrowRight
+[a<span style="display:inline-block">bc</span>d]
+> ArrowRight
+a<span style="display:inline-block">bc</span>d|
+> Shift+ArrowLeft
+a<span style="display:inline-block">bc</span>]d[
+> Shift+ArrowLeft
+a<span style="display:inline-block">b]c</span>d[
+> Shift+ArrowLeft
+a<span style="display:inline-block">]bc</span>d[
+> Shift+ArrowLeft
+]a<span style="display:inline-block">bc</span>d[
+> Shift+ArrowLeft
+]a<span style="display:inline-block">bc</span>d[
+> Shift+ArrowLeft
+]a<span style="display:inline-block">bc</span>d[
+> Shift+ArrowLeft
+]a<span style="display:inline-block">bc</span>d[
+> Shift+ArrowLeft
+]a<span style="display:inline-block">bc</span>d[
+> Shift+ArrowLeft
+]a<span style="display:inline-block">bc</span>d[
+> ArrowLeft
+|a<span style="display:inline-block">bc</span>d
+
+# words right: inline-block
+|a<span style="display:inline-block">bc</span>d
+> Control+ArrowRight
+a<span style="display:inline-block">bc</span>d|
+> Control+ArrowRight
+a<span style="display:inline-block">bc</span>d|
+> Control+ArrowRight
+a<span style="display:inline-block">bc</span>d|
+> Control+ArrowRight
+a<span style="display:inline-block">bc</span>d|
+> Control+ArrowRight
+a<span style="display:inline-block">bc</span>d|
+> Control+ArrowRight
+a<span style="display:inline-block">bc</span>d|
+> Control+ArrowRight
+a<span style="display:inline-block">bc</span>d|
+> Control+ArrowRight
+a<span style="display:inline-block">bc</span>d|
+> Control+ArrowRight
+a<span style="display:inline-block">bc</span>d|
+
+# words left: inline-block
+|a<span style="display:inline-block">bc</span>d
+> Control+End
+a<span style="display:inline-block">bc</span>d|
+> Control+ArrowLeft
+|a<span style="display:inline-block">bc</span>d
+> Control+ArrowLeft
+|a<span style="display:inline-block">bc</span>d
+> Control+ArrowLeft
+|a<span style="display:inline-block">bc</span>d
+> Control+ArrowLeft
+|a<span style="display:inline-block">bc</span>d
+> Control+ArrowLeft
+|a<span style="display:inline-block">bc</span>d
+> Control+ArrowLeft
+|a<span style="display:inline-block">bc</span>d
+> Control+ArrowLeft
+|a<span style="display:inline-block">bc</span>d
+> Control+ArrowLeft
+|a<span style="display:inline-block">bc</span>d
+> Control+ArrowLeft
+|a<span style="display:inline-block">bc</span>d
+
+# right: button
+|a<button>b</button>c<input value="zz">d
+> ArrowRight
+a|<button>b</button>c<input value="zz">d
+> ArrowRight
+a<button>b|</button>c<input value="zz">d
+> ArrowRight
+a<button>b</button>c|<input value="zz">d
+> ArrowRight
+a<button>b</button>c<input value="zz">|d
+> ArrowRight
+a<button>b</button>c<input value="zz">d|
+> ArrowRight
+a<button>b</button>c<input value="zz">d|
+> ArrowRight
+a<button>b</button>c<input value="zz">d|
+> ArrowRight
+a<button>b</button>c<input value="zz">d|
+> ArrowRight
+a<button>b</button>c<input value="zz">d|
+> ArrowRight
+a<button>b</button>c<input value="zz">d|
+> ArrowRight
+a<button>b</button>c<input value="zz">d|
+> ArrowRight
+a<button>b</button>c<input value="zz">d|
+
+# left: button
+|a<button>b</button>c<input value="zz">d
+> Control+End
+a<button>b</button>c<input value="zz">d|
+> ArrowLeft
+a<button>b</button>c<input value="zz">|d
+> ArrowLeft
+a<button>b</button>c|<input value="zz">d
+> ArrowLeft
+a<button>b|</button>c<input value="zz">d
+> ArrowLeft
+a|<button>b</button>c<input value="zz">d
+> ArrowLeft
+|a<button>b</button>c<input value="zz">d
+> ArrowLeft
+|a<button>b</button>c<input value="zz">d
+> ArrowLeft
+|a<button>b</button>c<input value="zz">d
+> ArrowLeft
+|a<button>b</button>c<input value="zz">d
+> ArrowLeft
+|a<button>b</button>c<input value="zz">d
+> ArrowLeft
+|a<button>b</button>c<input value="zz">d
+> ArrowLeft
+|a<button>b</button>c<input value="zz">d
+> ArrowLeft
+|a<button>b</button>c<input value="zz">d
+
+# drawing: button
+|a<button>b</button>c<input value="zz">d
+> Shift+ArrowRight
+[a]<button>b</button>c<input value="zz">d
+> Shift+ArrowRight
+[a<button>b]</button>c<input value="zz">d
+> Shift+ArrowRight
+[a<button>b</button>c]<input value="zz">d
+> Shift+ArrowRight
+[a<button>b</button>c<input value="zz">]d
+> Shift+ArrowRight
+[a<button>b</button>c<input value="zz">d]
+> Shift+ArrowRight
+[a<button>b</button>c<input value="zz">d]
+> Shift+ArrowRight
+[a<button>b</button>c<input value="zz">d]
+> Shift+ArrowRight
+[a<button>b</button>c<input value="zz">d]
+> Shift+ArrowRight
+[a<button>b</button>c<input value="zz">d]
+> ArrowRight
+a<button>b</button>c<input value="zz">d|
+> Shift+ArrowLeft
+a<button>b</button>c<input value="zz">]d[
+> Shift+ArrowLeft
+a<button>b</button>c]<input value="zz">d[
+> Shift+ArrowLeft
+a<button>b</button>]c<input value="zz">d[
+> Shift+ArrowLeft
+a<button>]b</button>c<input value="zz">d[
+> Shift+ArrowLeft
+]a<button>b</button>c<input value="zz">d[
+> Shift+ArrowLeft
+]a<button>b</button>c<input value="zz">d[
+> Shift+ArrowLeft
+]a<button>b</button>c<input value="zz">d[
+> Shift+ArrowLeft
+]a<button>b</button>c<input value="zz">d[
+> Shift+ArrowLeft
+]a<button>b</button>c<input value="zz">d[
+> ArrowLeft
+|a<button>b</button>c<input value="zz">d
+
+# words right: button ~ Chromium stops before a button forever
+|a<button>b</button>c<input value="zz">d
+> Control+ArrowRight
+a|<button>b</button>c<input value="zz">d
+> Control+ArrowRight
+a|<button>b</button>c<input value="zz">d
+> Control+ArrowRight
+a|<button>b</button>c<input value="zz">d
+> Control+ArrowRight
+a|<button>b</button>c<input value="zz">d
+> Control+ArrowRight
+a|<button>b</button>c<input value="zz">d
+> Control+ArrowRight
+a|<button>b</button>c<input value="zz">d
+> Control+ArrowRight
+a|<button>b</button>c<input value="zz">d
+> Control+ArrowRight
+a|<button>b</button>c<input value="zz">d
+> Control+ArrowRight
+a|<button>b</button>c<input value="zz">d
+
+# words left: button ~ Chromium stops before a button forever
+|a<button>b</button>c<input value="zz">d
+> Control+End
+a<button>b</button>c<input value="zz">d|
+> Control+ArrowLeft
+a<button>b</button>c<input value="zz">|d
+> Control+ArrowLeft
+a<button>b</button>c|<input value="zz">d
+> Control+ArrowLeft
+a|<button>b</button>c<input value="zz">d
+> Control+ArrowLeft
+|a<button>b</button>c<input value="zz">d
+> Control+ArrowLeft
+|a<button>b</button>c<input value="zz">d
+> Control+ArrowLeft
+|a<button>b</button>c<input value="zz">d
+> Control+ArrowLeft
+|a<button>b</button>c<input value="zz">d
+> Control+ArrowLeft
+|a<button>b</button>c<input value="zz">d
+> Control+ArrowLeft
+|a<button>b</button>c<input value="zz">d
+
+# words right: words
+|foo bar, baz... qux  (hello) don't a_b _c d-e x+y $5.30 ok!
+> Control+ArrowRight
+foo| bar, baz... qux  (hello) don't a_b _c d-e x+y $5.30 ok!
+> Control+ArrowRight
+foo bar|, baz... qux  (hello) don't a_b _c d-e x+y $5.30 ok!
+> Control+ArrowRight
+foo bar,| baz... qux  (hello) don't a_b _c d-e x+y $5.30 ok!
+> Control+ArrowRight
+foo bar, baz|... qux  (hello) don't a_b _c d-e x+y $5.30 ok!
+> Control+ArrowRight
+foo bar, baz...| qux  (hello) don't a_b _c d-e x+y $5.30 ok!
+> Control+ArrowRight
+foo bar, baz... qux|  (hello) don't a_b _c d-e x+y $5.30 ok!
+> Control+ArrowRight
+foo bar, baz... qux  (|hello) don't a_b _c d-e x+y $5.30 ok!
+> Control+ArrowRight
+foo bar, baz... qux  (hello|) don't a_b _c d-e x+y $5.30 ok!
+> Control+ArrowRight
+foo bar, baz... qux  (hello)| don't a_b _c d-e x+y $5.30 ok!
+> Control+ArrowRight
+foo bar, baz... qux  (hello) don't| a_b _c d-e x+y $5.30 ok!
+> Control+ArrowRight
+foo bar, baz... qux  (hello) don't a_b| _c d-e x+y $5.30 ok!
+> Control+ArrowRight
+foo bar, baz... qux  (hello) don't a_b _c| d-e x+y $5.30 ok!
+> Control+ArrowRight
+foo bar, baz... qux  (hello) don't a_b _c d|-e x+y $5.30 ok!
+> Control+ArrowRight
+foo bar, baz... qux  (hello) don't a_b _c d-|e x+y $5.30 ok!
+> Control+ArrowRight
+foo bar, baz... qux  (hello) don't a_b _c d-e| x+y $5.30 ok!
+> Control+ArrowRight
+foo bar, baz... qux  (hello) don't a_b _c d-e x|+y $5.30 ok!
+> Control+ArrowRight
+foo bar, baz... qux  (hello) don't a_b _c d-e x+|y $5.30 ok!
+> Control+ArrowRight
+foo bar, baz... qux  (hello) don't a_b _c d-e x+y| $5.30 ok!
+> Control+ArrowRight
+foo bar, baz... qux  (hello) don't a_b _c d-e x+y $|5.30 ok!
+> Control+ArrowRight
+foo bar, baz... qux  (hello) don't a_b _c d-e x+y $5.30| ok!
+> Control+ArrowRight
+foo bar, baz... qux  (hello) don't a_b _c d-e x+y $5.30 ok|!
+> Control+ArrowRight
+foo bar, baz... qux  (hello) don't a_b _c d-e x+y $5.30 ok!|
+> Control+ArrowRight
+foo bar, baz... qux  (hello) don't a_b _c d-e x+y $5.30 ok!|
+> Control+ArrowRight
+foo bar, baz... qux  (hello) don't a_b _c d-e x+y $5.30 ok!|
+
+# words left: words
+|foo bar, baz... qux  (hello) don't a_b _c d-e x+y $5.30 ok!
+> Control+End
+foo bar, baz... qux  (hello) don't a_b _c d-e x+y $5.30 ok!|
+> Control+ArrowLeft
+foo bar, baz... qux  (hello) don't a_b _c d-e x+y $5.30 ok|!
+> Control+ArrowLeft
+foo bar, baz... qux  (hello) don't a_b _c d-e x+y $5.30 |ok!
+> Control+ArrowLeft
+foo bar, baz... qux  (hello) don't a_b _c d-e x+y $|5.30 ok!
+> Control+ArrowLeft
+foo bar, baz... qux  (hello) don't a_b _c d-e x+y |$5.30 ok!
+> Control+ArrowLeft
+foo bar, baz... qux  (hello) don't a_b _c d-e x+|y $5.30 ok!
+> Control+ArrowLeft
+foo bar, baz... qux  (hello) don't a_b _c d-e x|+y $5.30 ok!
+> Control+ArrowLeft
+foo bar, baz... qux  (hello) don't a_b _c d-e |x+y $5.30 ok!
+> Control+ArrowLeft
+foo bar, baz... qux  (hello) don't a_b _c d-|e x+y $5.30 ok!
+> Control+ArrowLeft
+foo bar, baz... qux  (hello) don't a_b _c d|-e x+y $5.30 ok!
+> Control+ArrowLeft
+foo bar, baz... qux  (hello) don't a_b _c |d-e x+y $5.30 ok!
+> Control+ArrowLeft
+foo bar, baz... qux  (hello) don't a_b |_c d-e x+y $5.30 ok!
+> Control+ArrowLeft
+foo bar, baz... qux  (hello) don't |a_b _c d-e x+y $5.30 ok!
+> Control+ArrowLeft
+foo bar, baz... qux  (hello) |don't a_b _c d-e x+y $5.30 ok!
+> Control+ArrowLeft
+foo bar, baz... qux  (hello|) don't a_b _c d-e x+y $5.30 ok!
+> Control+ArrowLeft
+foo bar, baz... qux  (|hello) don't a_b _c d-e x+y $5.30 ok!
+> Control+ArrowLeft
+foo bar, baz... qux | (hello) don't a_b _c d-e x+y $5.30 ok!
+> Control+ArrowLeft
+foo bar, baz... |qux  (hello) don't a_b _c d-e x+y $5.30 ok!
+> Control+ArrowLeft
+foo bar, baz|... qux  (hello) don't a_b _c d-e x+y $5.30 ok!
+> Control+ArrowLeft
+foo bar, |baz... qux  (hello) don't a_b _c d-e x+y $5.30 ok!
+> Control+ArrowLeft
+foo bar|, baz... qux  (hello) don't a_b _c d-e x+y $5.30 ok!
+> Control+ArrowLeft
+foo |bar, baz... qux  (hello) don't a_b _c d-e x+y $5.30 ok!
+> Control+ArrowLeft
+|foo bar, baz... qux  (hello) don't a_b _c d-e x+y $5.30 ok!
+> Control+ArrowLeft
+|foo bar, baz... qux  (hello) don't a_b _c d-e x+y $5.30 ok!
+> Control+ArrowLeft
+|foo bar, baz... qux  (hello) don't a_b _c d-e x+y $5.30 ok!
+
+# words right: many words
+|Hello, world! It's 3.14; e.g. foo_bar-baz (qux). Olá, «ação» — fim…
+> Control+ArrowRight
+Hello|, world! It's 3.14; e.g. foo_bar-baz (qux). Olá, «ação» — fim…
+> Control+ArrowRight
+Hello,| world! It's 3.14; e.g. foo_bar-baz (qux). Olá, «ação» — fim…
+> Control+ArrowRight
+Hello, world|! It's 3.14; e.g. foo_bar-baz (qux). Olá, «ação» — fim…
+> Control+ArrowRight
+Hello, world!| It's 3.14; e.g. foo_bar-baz (qux). Olá, «ação» — fim…
+> Control+ArrowRight
+Hello, world! It's| 3.14; e.g. foo_bar-baz (qux). Olá, «ação» — fim…
+> Control+ArrowRight
+Hello, world! It's 3.14|; e.g. foo_bar-baz (qux). Olá, «ação» — fim…
+> Control+ArrowRight
+Hello, world! It's 3.14;| e.g. foo_bar-baz (qux). Olá, «ação» — fim…
+> Control+ArrowRight
+Hello, world! It's 3.14; e|.g. foo_bar-baz (qux). Olá, «ação» — fim…
+> Control+ArrowRight
+Hello, world! It's 3.14; e.|g. foo_bar-baz (qux). Olá, «ação» — fim…
+> Control+ArrowRight
+Hello, world! It's 3.14; e.g|. foo_bar-baz (qux). Olá, «ação» — fim…
+> Control+ArrowRight
+Hello, world! It's 3.14; e.g.| foo_bar-baz (qux). Olá, «ação» — fim…
+> Control+ArrowRight
+Hello, world! It's 3.14; e.g. foo_bar|-baz (qux). Olá, «ação» — fim…
+> Control+ArrowRight
+Hello, world! It's 3.14; e.g. foo_bar-|baz (qux). Olá, «ação» — fim…
+> Control+ArrowRight
+Hello, world! It's 3.14; e.g. foo_bar-baz| (qux). Olá, «ação» — fim…
+> Control+ArrowRight
+Hello, world! It's 3.14; e.g. foo_bar-baz (|qux). Olá, «ação» — fim…
+> Control+ArrowRight
+Hello, world! It's 3.14; e.g. foo_bar-baz (qux|). Olá, «ação» — fim…
+> Control+ArrowRight
+Hello, world! It's 3.14; e.g. foo_bar-baz (qux).| Olá, «ação» — fim…
+> Control+ArrowRight
+Hello, world! It's 3.14; e.g. foo_bar-baz (qux). Olá|, «ação» — fim…
+> Control+ArrowRight
+Hello, world! It's 3.14; e.g. foo_bar-baz (qux). Olá,| «ação» — fim…
+> Control+ArrowRight
+Hello, world! It's 3.14; e.g. foo_bar-baz (qux). Olá, «|ação» — fim…
+> Control+ArrowRight
+Hello, world! It's 3.14; e.g. foo_bar-baz (qux). Olá, «ação|» — fim…
+> Control+ArrowRight
+Hello, world! It's 3.14; e.g. foo_bar-baz (qux). Olá, «ação»| — fim…
+> Control+ArrowRight
+Hello, world! It's 3.14; e.g. foo_bar-baz (qux). Olá, «ação» —| fim…
+> Control+ArrowRight
+Hello, world! It's 3.14; e.g. foo_bar-baz (qux). Olá, «ação» — fim|…
+
+# words left: many words
+|Hello, world! It's 3.14; e.g. foo_bar-baz (qux). Olá, «ação» — fim…
+> Control+End
+Hello, world! It's 3.14; e.g. foo_bar-baz (qux). Olá, «ação» — fim…|
+> Control+ArrowLeft
+Hello, world! It's 3.14; e.g. foo_bar-baz (qux). Olá, «ação» — fim|…
+> Control+ArrowLeft
+Hello, world! It's 3.14; e.g. foo_bar-baz (qux). Olá, «ação» — |fim…
+> Control+ArrowLeft
+Hello, world! It's 3.14; e.g. foo_bar-baz (qux). Olá, «ação» |— fim…
+> Control+ArrowLeft
+Hello, world! It's 3.14; e.g. foo_bar-baz (qux). Olá, «ação|» — fim…
+> Control+ArrowLeft
+Hello, world! It's 3.14; e.g. foo_bar-baz (qux). Olá, «|ação» — fim…
+> Control+ArrowLeft
+Hello, world! It's 3.14; e.g. foo_bar-baz (qux). Olá, |«ação» — fim…
+> Control+ArrowLeft
+Hello, world! It's 3.14; e.g. foo_bar-baz (qux). Olá|, «ação» — fim…
+> Control+ArrowLeft
+Hello, world! It's 3.14; e.g. foo_bar-baz (qux). |Olá, «ação» — fim…
+> Control+ArrowLeft
+Hello, world! It's 3.14; e.g. foo_bar-baz (qux|). Olá, «ação» — fim…
+> Control+ArrowLeft
+Hello, world! It's 3.14; e.g. foo_bar-baz (|qux). Olá, «ação» — fim…
+> Control+ArrowLeft
+Hello, world! It's 3.14; e.g. foo_bar-baz |(qux). Olá, «ação» — fim…
+> Control+ArrowLeft
+Hello, world! It's 3.14; e.g. foo_bar-|baz (qux). Olá, «ação» — fim…
+> Control+ArrowLeft
+Hello, world! It's 3.14; e.g. foo_bar|-baz (qux). Olá, «ação» — fim…
+> Control+ArrowLeft
+Hello, world! It's 3.14; e.g. |foo_bar-baz (qux). Olá, «ação» — fim…
+> Control+ArrowLeft
+Hello, world! It's 3.14; e.g|. foo_bar-baz (qux). Olá, «ação» — fim…
+> Control+ArrowLeft
+Hello, world! It's 3.14; e.|g. foo_bar-baz (qux). Olá, «ação» — fim…
+> Control+ArrowLeft
+Hello, world! It's 3.14; e|.g. foo_bar-baz (qux). Olá, «ação» — fim…
+> Control+ArrowLeft
+Hello, world! It's 3.14; |e.g. foo_bar-baz (qux). Olá, «ação» — fim…
+> Control+ArrowLeft
+Hello, world! It's 3.14|; e.g. foo_bar-baz (qux). Olá, «ação» — fim…
+> Control+ArrowLeft
+Hello, world! It's |3.14; e.g. foo_bar-baz (qux). Olá, «ação» — fim…
+> Control+ArrowLeft
+Hello, world! |It's 3.14; e.g. foo_bar-baz (qux). Olá, «ação» — fim…
+> Control+ArrowLeft
+Hello, world|! It's 3.14; e.g. foo_bar-baz (qux). Olá, «ação» — fim…
+> Control+ArrowLeft
+Hello, |world! It's 3.14; e.g. foo_bar-baz (qux). Olá, «ação» — fim…
+> Control+ArrowLeft
+Hello|, world! It's 3.14; e.g. foo_bar-baz (qux). Olá, «ação» — fim…
+
+# lines
+|abcdefgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> ArrowRight
+a|bcdefgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> ArrowRight
+ab|cdefgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> ArrowRight
+abc|defgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> ArrowRight
+abcd|efgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> ArrowRight
+abcde|fgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> ArrowDown
+abcdefgh<br>ab|<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> ArrowDown
+abcdefgh<br>ab<br>abcd |efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> ArrowDown
+abcdefgh<br>ab<br>abcd efgh ijkl<p>one t|wo</p><p><br></p><p>last line</p>
+> ArrowDown
+abcdefgh<br>ab<br>abcd efgh ijkl<p>one two</p><p>|<br></p><p>last line</p>
+> ArrowDown
+abcdefgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last |line</p>
+> ArrowDown
+abcdefgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line|</p>
+> ArrowDown
+abcdefgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line|</p>
+> ArrowUp
+abcdefgh<br>ab<br>abcd efgh ijkl<p>one two</p><p>|<br></p><p>last line</p>
+> ArrowUp
+abcdefgh<br>ab<br>abcd efgh ijkl<p>one t|wo</p><p><br></p><p>last line</p>
+> ArrowUp
+abcdefgh<br>ab<br>abcd |efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> ArrowUp
+abcdefgh<br>ab|<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> ArrowUp
+abcde|fgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> ArrowUp
+|abcdefgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> ArrowUp
+|abcdefgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+
+# drawing over lines
+|abcdefgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> ArrowRight
+a|bcdefgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> ArrowRight
+ab|cdefgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> ArrowRight
+abc|defgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> ArrowRight
+abcd|efgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> ArrowRight
+abcde|fgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> Shift+ArrowDown
+abcde[fgh<br>ab]<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> Shift+ArrowDown
+abcde[fgh<br>ab<br>abcd ]efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> Shift+ArrowDown
+abcde[fgh<br>ab<br>abcd efgh ijkl<p>one t]wo</p><p><br></p><p>last line</p>
+> Shift+ArrowDown
+abcde[fgh<br>ab<br>abcd efgh ijkl<p>one two</p><p>]<br></p><p>last line</p>
+> Shift+ArrowUp
+abcde[fgh<br>ab<br>abcd efgh ijkl<p>one t]wo</p><p><br></p><p>last line</p>
+> Shift+ArrowUp
+abcde[fgh<br>ab<br>abcd ]efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> Shift+ArrowUp
+abcde[fgh<br>ab]<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> ArrowRight
+abcdefgh<br>ab|<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+
+# paragraphs
+|abcdefgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> ArrowRight
+a|bcdefgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> ArrowRight
+ab|cdefgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> ArrowRight
+abc|defgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> ArrowRight
+abcd|efgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> ArrowRight
+abcde|fgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> Control+ArrowDown
+abcdefgh<br>ab|<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> Control+ArrowDown
+abcdefgh<br>ab<br>abcd |efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> Control+ArrowDown
+abcdefgh<br>ab<br>abcd efgh ijkl<p>one t|wo</p><p><br></p><p>last line</p>
+> Control+ArrowDown
+abcdefgh<br>ab<br>abcd efgh ijkl<p>one two</p><p>|<br></p><p>last line</p>
+> Control+ArrowDown
+abcdefgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last |line</p>
+> Control+ArrowDown
+abcdefgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line|</p>
+> Control+ArrowUp
+abcdefgh<br>ab<br>abcd efgh ijkl<p>one two</p><p>|<br></p><p>last line</p>
+> Control+ArrowUp
+abcdefgh<br>ab<br>abcd efgh ijkl<p>one t|wo</p><p><br></p><p>last line</p>
+> Control+ArrowUp
+abcdefgh<br>ab<br>abcd |efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> Control+ArrowUp
+abcdefgh<br>ab|<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> Control+ArrowUp
+abcde|fgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> Control+ArrowUp
+|abcdefgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+
+# home and end
+|abcdefgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> ArrowRight
+a|bcdefgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> ArrowRight
+ab|cdefgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> ArrowRight
+abc|defgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> ArrowRight
+abcd|efgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> ArrowRight
+abcde|fgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> End
+abcdefgh|<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> Home
+|abcdefgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> ArrowDown
+abcdefgh<br>|ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> ArrowDown
+abcdefgh<br>ab<br>|abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> End
+abcdefgh<br>ab<br>abcd efgh ijkl|<p>one two</p><p><br></p><p>last line</p>
+> ArrowRight
+abcdefgh<br>ab<br>abcd efgh ijkl<p>|one two</p><p><br></p><p>last line</p>
+> End
+abcdefgh<br>ab<br>abcd efgh ijkl<p>one two|</p><p><br></p><p>last line</p>
+> Home
+abcdefgh<br>ab<br>abcd efgh ijkl<p>|one two</p><p><br></p><p>last line</p>
+> Shift+End
+abcdefgh<br>ab<br>abcd efgh ijkl<p>[one two]</p><p><br></p><p>last line</p>
+> Shift+Home
+abcdefgh<br>ab<br>abcd efgh ijkl<p>|one two</p><p><br></p><p>last line</p>
+> Control+Home
+|abcdefgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> Control+Shift+End
+[abcdefgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line]</p>
+> Control+End
+abcdefgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line|</p>
+> Control+Shift+Home
+]abcdefgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line[</p>
+> ArrowRight
+abcdefgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line|</p>
+> Control+a
+[abcdefgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line]</p>
+> ArrowLeft
+|abcdefgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+
+# collapsing
+|abcdefgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> ArrowRight
+a|bcdefgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> ArrowRight
+ab|cdefgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> ArrowRight
+abc|defgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> ArrowRight
+abcd|efgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> ArrowRight
+abcde|fgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> Shift+ArrowRight
+abcde[f]gh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> Shift+ArrowRight
+abcde[fg]h<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> ArrowLeft
+abcde|fgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> Shift+ArrowLeft
+abcd]e[fgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> Shift+ArrowLeft
+abc]de[fgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> ArrowRight
+abcde|fgh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> Shift+ArrowRight
+abcde[f]gh<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> Shift+ArrowRight
+abcde[fg]h<br>ab<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> ArrowDown
+abcdefgh<br>ab|<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> Shift+ArrowRight
+abcdefgh<br>ab[<br>]abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> Shift+ArrowRight
+abcdefgh<br>ab[<br>a]bcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> ArrowUp
+abcdefgh<br>a|b<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> Shift+ArrowRight
+abcdefgh<br>a[b]<br>abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> Shift+ArrowRight
+abcdefgh<br>a[b<br>]abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> Home
+abcdefgh<br>ab<br>|abcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> Shift+ArrowRight
+abcdefgh<br>ab<br>[a]bcd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> Shift+ArrowRight
+abcdefgh<br>ab<br>[ab]cd efgh ijkl<p>one two</p><p><br></p><p>last line</p>
+> End
+abcdefgh<br>ab<br>abcd efgh ijkl|<p>one two</p><p><br></p><p>last line</p>
+
+# pages
+|l0<br>l1<br>l2<br>l3<br>l4<br>l5<br>l6<br>l7<br>l8<br>l9<br>l10<br>l11<br>l12<br>l13<br>l14<br>l15<br>l16<br>l17<br>l18<br>l19<br>l20<br>l21<br>l22<br>l23<br>l24<br>l25<br>l26<br>l27<br>l28<br>l29<br>l30<br>l31<br>l32<br>l33<br>l34<br>l35<br>l36<br>l37<br>l38<br>l39<br>l40<br>l41<br>l42<br>l43<br>l44<br>l45<br>l46<br>l47<br>l48<br>l49<br>l50<br>l51<br>l52<br>l53<br>l54<br>l55<br>l56<br>l57<br>l58<br>l59
+> PageDown
+l0<br>l1<br>l2<br>l3<br>l4<br>l5<br>l6<br>l7<br>l8<br>l9<br>l10<br>l11<br>l12<br>l13<br>l14<br>l15<br>l16<br>l17<br>l18<br>l19<br>l20<br>|l21<br>l22<br>l23<br>l24<br>l25<br>l26<br>l27<br>l28<br>l29<br>l30<br>l31<br>l32<br>l33<br>l34<br>l35<br>l36<br>l37<br>l38<br>l39<br>l40<br>l41<br>l42<br>l43<br>l44<br>l45<br>l46<br>l47<br>l48<br>l49<br>l50<br>l51<br>l52<br>l53<br>l54<br>l55<br>l56<br>l57<br>l58<br>l59
+> PageDown
+l0<br>l1<br>l2<br>l3<br>l4<br>l5<br>l6<br>l7<br>l8<br>l9<br>l10<br>l11<br>l12<br>l13<br>l14<br>l15<br>l16<br>l17<br>l18<br>l19<br>l20<br>l21<br>l22<br>l23<br>l24<br>l25<br>l26<br>l27<br>l28<br>l29<br>l30<br>l31<br>l32<br>l33<br>l34<br>l35<br>l36<br>l37<br>l38<br>l39<br>l40<br>l41<br>|l42<br>l43<br>l44<br>l45<br>l46<br>l47<br>l48<br>l49<br>l50<br>l51<br>l52<br>l53<br>l54<br>l55<br>l56<br>l57<br>l58<br>l59
+> PageDown
+l0<br>l1<br>l2<br>l3<br>l4<br>l5<br>l6<br>l7<br>l8<br>l9<br>l10<br>l11<br>l12<br>l13<br>l14<br>l15<br>l16<br>l17<br>l18<br>l19<br>l20<br>l21<br>l22<br>l23<br>l24<br>l25<br>l26<br>l27<br>l28<br>l29<br>l30<br>l31<br>l32<br>l33<br>l34<br>l35<br>l36<br>l37<br>l38<br>l39<br>l40<br>l41<br>l42<br>l43<br>l44<br>l45<br>l46<br>l47<br>l48<br>l49<br>l50<br>l51<br>l52<br>l53<br>l54<br>l55<br>l56<br>l57<br>l58<br>l59|
+> PageUp
+l0<br>l1<br>l2<br>l3<br>l4<br>l5<br>l6<br>l7<br>l8<br>l9<br>l10<br>l11<br>l12<br>l13<br>l14<br>l15<br>l16<br>l17<br>l18<br>l19<br>l20<br>l21<br>l22<br>l23<br>l24<br>l25<br>l26<br>l27<br>l28<br>l29<br>l30<br>l31<br>l32<br>l33<br>l34<br>l35<br>l36<br>l37<br>l38|<br>l39<br>l40<br>l41<br>l42<br>l43<br>l44<br>l45<br>l46<br>l47<br>l48<br>l49<br>l50<br>l51<br>l52<br>l53<br>l54<br>l55<br>l56<br>l57<br>l58<br>l59
+> PageUp
+l0<br>l1<br>l2<br>l3<br>l4<br>l5<br>l6<br>l7<br>l8<br>l9<br>l10<br>l11<br>l12<br>l13<br>l14<br>l15<br>l16<br>l17|<br>l18<br>l19<br>l20<br>l21<br>l22<br>l23<br>l24<br>l25<br>l26<br>l27<br>l28<br>l29<br>l30<br>l31<br>l32<br>l33<br>l34<br>l35<br>l36<br>l37<br>l38<br>l39<br>l40<br>l41<br>l42<br>l43<br>l44<br>l45<br>l46<br>l47<br>l48<br>l49<br>l50<br>l51<br>l52<br>l53<br>l54<br>l55<br>l56<br>l57<br>l58<br>l59
+> Shift+PageDown
+l0<br>l1<br>l2<br>l3<br>l4<br>l5<br>l6<br>l7<br>l8<br>l9<br>l10<br>l11<br>l12<br>l13<br>l14<br>l15<br>l16<br>l17[<br>l18<br>l19<br>l20<br>l21<br>l22<br>l23<br>l24<br>l25<br>l26<br>l27<br>l28<br>l29<br>l30<br>l31<br>l32<br>l33<br>l34<br>l35<br>l36<br>l37<br>l38]<br>l39<br>l40<br>l41<br>l42<br>l43<br>l44<br>l45<br>l46<br>l47<br>l48<br>l49<br>l50<br>l51<br>l52<br>l53<br>l54<br>l55<br>l56<br>l57<br>l58<br>l59
+
+# textarea
+!<textarea id="a" style="position:absolute;left:0px;top:0px;width:500px;height:100px;font:20px/20px monospace">|one two&#10;three four five six seven&#10;&#10;last</textarea>
+> ArrowDown
+one two\n|three four five six seven\n\nlast
+> ArrowDown
+one two\nthree four five six seven\n|\nlast
+> ArrowDown
+one two\nthree four five six seven\n\n|last
+> ArrowDown
+one two\nthree four five six seven\n\nlast|
+> ArrowDown
+one two\nthree four five six seven\n\nlast|
+> ArrowUp
+one two\nthree four five six seven\n|\nlast
+> ArrowUp
+one two\n|three four five six seven\n\nlast
+> ArrowUp
+|one two\nthree four five six seven\n\nlast
+> ArrowUp
+|one two\nthree four five six seven\n\nlast
+> ArrowUp
+|one two\nthree four five six seven\n\nlast
+> End
+one two|\nthree four five six seven\n\nlast
+> ArrowRight
+one two\n|three four five six seven\n\nlast
+> ArrowRight
+one two\nt|hree four five six seven\n\nlast
+> ArrowRight
+one two\nth|ree four five six seven\n\nlast
+> Home
+one two\n|three four five six seven\n\nlast
+> Control+ArrowDown
+one two\nthree four five six seven\n|\nlast
+> Control+ArrowDown
+one two\nthree four five six seven\n\n|last
+> Control+ArrowDown
+one two\nthree four five six seven\n\nlast|
+> Control+ArrowDown
+one two\nthree four five six seven\n\nlast|
+> Control+ArrowUp
+one two\nthree four five six seven\n|\nlast
+> Control+ArrowUp
+one two\n|three four five six seven\n\nlast
+> Control+ArrowUp
+|one two\nthree four five six seven\n\nlast
+> Control+ArrowRight
+one| two\nthree four five six seven\n\nlast
+> Control+ArrowRight
+one two|\nthree four five six seven\n\nlast
+> Control+ArrowRight
+one two\n|three four five six seven\n\nlast
+> Control+ArrowRight
+one two\nthree| four five six seven\n\nlast
+> Control+ArrowRight
+one two\nthree four| five six seven\n\nlast
+> Control+ArrowRight
+one two\nthree four five| six seven\n\nlast
+> Control+ArrowRight
+one two\nthree four five six| seven\n\nlast
+> Control+ArrowRight
+one two\nthree four five six seven|\n\nlast
+> Control+ArrowRight
+one two\nthree four five six seven\n|\nlast
+> Control+ArrowLeft
+one two\nthree four five six seven|\n\nlast
+> Control+ArrowLeft
+one two\nthree four five six |seven\n\nlast
+> Control+ArrowLeft
+one two\nthree four five |six seven\n\nlast
+> Control+ArrowLeft
+one two\nthree four |five six seven\n\nlast
+> Control+ArrowLeft
+one two\nthree |four five six seven\n\nlast
+> Control+End
+one two\nthree four five six seven\n\nlast|
+> Control+Home
+|one two\nthree four five six seven\n\nlast
+> Shift+End
+[one two]\nthree four five six seven\n\nlast
+> Control+Shift+End
+[one two\nthree four five six seven\n\nlast]
+> ArrowLeft
+|one two\nthree four five six seven\n\nlast
+> PageDown
+one two\nthree four five six seven\n\nlast|
+> PageUp
+|one two\nthree four five six seven\n\nlast
+> Control+a
+[one two\nthree four five six seven\n\nlast]
+> ArrowRight
+one two\nthree four five six seven\n\nlast|
+
+# input
+!<input id="a" value="|foo bar  baz.qux" style="position:absolute;left:0px;top:0px;width:500px;height:20px">
+> Control+ArrowRight
+foo| bar  baz.qux
+> Control+ArrowRight
+foo bar|  baz.qux
+> Control+ArrowRight
+foo bar  baz|.qux
+> Control+ArrowRight
+foo bar  baz.|qux
+> Control+ArrowRight
+foo bar  baz.qux|
+> Control+Shift+ArrowLeft
+foo bar  baz.]qux[
+> Control+Shift+ArrowLeft
+foo bar  baz].qux[
+> Control+Shift+ArrowLeft
+foo bar  ]baz.qux[
+> ArrowUp
+|foo bar  baz.qux
+> ArrowDown
+foo bar  baz.qux|
+> Home
+|foo bar  baz.qux
+> End
+foo bar  baz.qux|
+> Shift+Home
+]foo bar  baz.qux[
+> ArrowRight
+foo bar  baz.qux|
+> Shift+ArrowUp
+]foo bar  baz.qux[
+> Shift+ArrowDown
+foo bar  baz.qux|
+> PageUp
+foo bar  baz.qux|
+> PageDown
+foo bar  baz.qux|
+> Control+ArrowUp
+|foo bar  baz.qux
+> Control+ArrowDown
+foo bar  baz.qux|
+> Control+Home
+|foo bar  baz.qux
+
+# a text that isn't edited
+!<p id="a" tabindex="0" style="position:absolute;left:0px;top:0px;width:500px;height:20px">a[b] cd</p><p style="position:absolute;left:0px;top:20px;width:500px;height:20px">ef</p>
+> ArrowRight
+a[b] cd
+> Shift+ArrowRight
+a[b ]cd
+> Shift+Control+ArrowRight
+a[b cd]
+> Shift+Home
+]a[b cd
+> Shift+ArrowRight
+a|b cd
+> ArrowRight
+a|b cd

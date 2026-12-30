@@ -1,0 +1,427 @@
+import gfx
+import gfx::raster
+import std
+import std::mem
+
+// The canvases of a page and what was drawn on them. Drawing is only written down (`DrawLog`); px
+// are made when somebody asks for them, in canvas_raster.kova. Most pages with a canvas never do.
+
+pub struct CanvasStore {
+    // The states of `CanvasRenderingContext2D`, `OffscreenCanvasRenderingContext2D` and
+    // `ImageBitmapRenderingContext`.
+    pub contexts: Slab<CanvasContext>,
+    pub renderers: Slab<BitmapRenderer>,
+    pub drawings: Slab<Drawing>,
+    pub pictures: Slab<Picture2D>,
+    // By `<canvas>` element, once it has a context or a drawing.
+    pub elements: Map<u32, CanvasElement>,
+    pub offscreen: Slab<OffscreenState>,
+    pub placed: List<PlacedCanvas>,
+    pub gradients: Slab<CanvasGradientState>,
+    pub patterns: Slab<CanvasPatternState>,
+    pub paths: Slab<raster::Path>,
+    pub metrics: Slab<TextMeasures>,
+    pub fonts: List<CanvasFont>,
+    // Places in `fonts` by what was assigned and the size `em` had.
+    font_ids: Map<String, u32>,
+    colors: Map<String, CanvasColor>,
+}
+
+pub fn CanvasStore.new() CanvasStore {
+    return CanvasStore{
+        contexts: Slab<CanvasContext>.new(),
+        renderers: Slab<BitmapRenderer>.new(),
+        drawings: Slab<Drawing>.new(),
+        pictures: Slab<Picture2D>.new(),
+        elements: Map<u32, CanvasElement>.new(),
+        offscreen: Slab<OffscreenState>.new(),
+        placed: List<PlacedCanvas>.new(),
+        gradients: Slab<CanvasGradientState>.new(),
+        patterns: Slab<CanvasPatternState>.new(),
+        paths: Slab<raster::Path>.new(),
+        metrics: Slab<TextMeasures>.new(),
+        fonts: List<CanvasFont>.from([CanvasFont.standard()]),
+        font_ids: Map<String, u32>.new(),
+        colors: Map<String, CanvasColor>.new(),
+    }
+}
+
+pub struct CanvasContext {
+    // In `drawings`.
+    pub drawing: u32,
+    // The element or `OffscreenCanvas`.
+    pub owner: Target,
+    pub settings: CanvasSettings,
+    pub state: CanvasState = CanvasState{ .. },
+    pub saved: List<CanvasState> = List<CanvasState>.new(),
+    // The current path, in the coordinates that `path_matrix` had. A matrix that changes meanwhile
+    // moves it only when it is needed again.
+    pub path: raster::Path,
+    pub path_matrix: FlatMatrix = FlatMatrix{ .. },
+    // All clips that a state or the log may still name, each on top of another.
+    pub clips: List<ClipStep> = List<ClipStep>.new(),
+    // The place of the state in the log's looks, plus one; 0 when it isn't there as it is.
+    pub look: u32 = 0,
+    // The log that `look` is of.
+    pub epoch: u32 = 0,
+}
+
+pub struct CanvasSettings implements std::Equality {
+    pub alpha: bool = true,
+    pub desynchronized: bool = false,
+    pub wide: bool = false,
+    pub float: bool = false,
+    pub reads_often: bool = false,
+}
+
+pub struct ClipStep {
+    // The clip it is within, plus one.
+    pub parent: u32,
+    // In px of the canvas.
+    pub path: raster::Path,
+    pub rule: raster::FillRule,
+}
+
+pub struct CanvasElement {
+    pub drawing: u32 = 0,
+    // The class of the context, 0 without one, and its handle.
+    pub class: u32 = 0,
+    pub context: u32 = 0,
+    // Its px come from an `OffscreenCanvas` now.
+    pub given_away: bool = false,
+    // Which version of a worker's drawing it shows.
+    pub fetched: u32 = 0,
+}
+
+pub struct OffscreenState {
+    pub width: u32,
+    pub height: u32,
+    pub drawing: u32 = 0,
+    pub class: u32 = 0,
+    pub context: u32 = 0,
+    // The element whose px it makes, 0 for none.
+    pub element: u32 = 0,
+    // The same when the element is in another page.
+    pub place: CanvasPlace = CanvasPlace{ .. },
+    // Transferred: it does nothing any more.
+    pub gone: bool = false,
+}
+
+// The px of a canvas: what was rasterised, and what was drawn since.
+pub struct Drawing {
+    pub width: u32,
+    pub height: u32,
+    // Black and never transparent: `alpha: false`.
+    pub opaque: bool = false,
+    // Null while all is still blank.
+    pub painter: ?gfx::Painter = null,
+    pub log: DrawLog = DrawLog{ .. },
+    // The picture that shows the canvas as it is now, 0 when nobody took one.
+    pub picture: u32 = 0,
+    // Has px of another origin: a script can't read it.
+    pub tainted: bool = false,
+    // Counts changes, for whoever shows it.
+    pub version: u32 = 0,
+}
+
+// What was drawn, in order.
+pub struct DrawLog {
+    pub epoch: u32 = 1,
+    pub steps: List<DrawStep> = List<DrawStep>.new(),
+    pub looks: List<DrawLook> = List<DrawLook>.new(),
+    pub shades: List<DrawShade> = List<DrawShade>.new(),
+    pub paths: List<raster::Path> = List<raster::Path>.new(),
+    pub texts: List<DrawText> = List<DrawText>.new(),
+    pub images: List<DrawImage> = List<DrawImage>.new(),
+    pub blocks: List<DrawBlock> = List<DrawBlock>.new(),
+    // Pictures the log uses, each counted in its `uses`.
+    pub pictures: List<u32> = List<u32>.new(),
+}
+
+pub enum DrawKind implements std::Equality {
+    // Makes the box transparent.
+    Clear,
+    FillBox,
+    StrokeBox,
+    FillPath,
+    StrokePath,
+    FillText,
+    StrokeText,
+    Image,
+    // `putImageData`
+    Block,
+}
+
+pub struct DrawStep {
+    pub kind: DrawKind,
+    // Plus one, in `looks`; 0 for none.
+    pub look: u32,
+    // The place in the list of its kind.
+    pub item: u32 = 0,
+    pub even_odd: bool = false,
+    pub box: raster::Rect = NO_BOX,
+}
+
+pub const NO_BOX: raster::Rect = raster::Rect{ left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 }
+
+// A state as drawing needs it.
+pub struct DrawLook {
+    pub matrix: raster::Matrix,
+    pub clip: u32,
+    pub alpha: f32,
+    pub operator: u8,
+    pub fill: DrawInk,
+    pub stroke: DrawInk,
+    pub pen: DrawPen,
+    pub shadow: DrawShadow,
+    // An atom, 0 for none.
+    pub filter: u32,
+    pub font_size: f32,
+    // 0 for nearest, then low, medium and high.
+    pub quality: u8,
+}
+
+pub struct DrawInk {
+    pub color: gfx::Color,
+    // Plus one, in `shades`.
+    pub shade: u32,
+}
+
+pub struct DrawShadow {
+    pub x: f32,
+    pub y: f32,
+    pub sigma: f32,
+    // Transparent when there is none.
+    pub color: gfx::Color,
+}
+
+// A gradient or a pattern as it was when it drew.
+pub struct DrawShade {
+    // The object and how often it had changed, to know it again.
+    pub handle: u32,
+    pub version: u32,
+    pub gradient: ?gfx::Gradient,
+    // Of a pattern.
+    pub picture: u32 = 0,
+    pub matrix: raster::Matrix = raster::Matrix{ .. },
+    pub repeat_x: bool = false,
+    pub repeat_y: bool = false,
+    pub quality: u8 = 0,
+}
+
+pub struct DrawPen {
+    pub width: f32,
+    pub cap: u8,
+    pub join: u8,
+    pub miter: f32,
+    pub dashes: List<f32>,
+    pub dash_offset: f32,
+}
+
+pub struct DrawText {
+    pub line: TextLine,
+    pub x: f32,
+    pub y: f32,
+    pub align: u8,
+    pub baseline: u8,
+    // Text that is wider is squeezed; 0 for any width.
+    pub room: f32,
+}
+
+pub struct DrawImage {
+    pub picture: u32,
+    pub from: raster::Rect,
+    pub to: raster::Rect,
+}
+
+// Px that replace others: those of an `ImageData`, premultiplied.
+pub struct DrawBlock {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    pub pixels: List<u32>,
+}
+
+// ---- pictures ---------------------------------------------------------------------------------------------------
+
+// Px that don't change any more, for whoever holds them: a drawn image, a canvas at the time it was
+// drawn or taken as an `ImageBitmap`, a pattern's tile.
+pub struct Picture2D {
+    pub uses: u32,
+    pub width: u32,
+    pub height: u32,
+    pub tainted: bool,
+    pub source: PictureSource,
+}
+
+pub enum PictureSource {
+    // What the drawing shows; before that changes, its px are copied here.
+    Canvas {
+        drawing: u32,
+    },
+    Pixels {
+        surface: gfx::Surface,
+    },
+    // An image file, in `ImageStore.files`.
+    File {
+        file: u32,
+    },
+    // A part of another picture, in another size.
+    Cut {
+        picture: u32,
+        from: raster::Rect,
+        flip: bool,
+        quality: u8,
+    },
+    Nothing,
+}
+
+pub fn (p: mut Page)->add_picture(
+    width: u32,
+    height: u32,
+    tainted: bool,
+    source: own PictureSource,
+) u32 {
+    return p.graphics.canvas.pictures->add(
+        0,
+        Picture2D{ uses: 1, width: width, height: height, tainted: tainted, source: own source },
+    )
+}
+
+pub fn (p: mut Page)->hold_picture(picture: u32) {
+    p.graphics.canvas.pictures->at(picture).uses += 1
+}
+
+pub fn (p: mut Page)->drop_picture(picture: u32) {
+    if !p.graphics.canvas.pictures.holds(picture) {
+        return
+    }
+    let entry: mut Picture2D = mut p.graphics.canvas.pictures->at(picture)
+    entry.uses -= 1
+    if entry.uses > 0 {
+        return
+    }
+    let source: PictureSource = mem::replace(mut entry.source, PictureSource.Nothing)
+    p.graphics.canvas.pictures->remove(picture)
+    match source {
+        PictureSource.Canvas => {
+            if p.graphics.canvas.drawings.holds(source.drawing) {
+                p.graphics.canvas.drawings->at(source.drawing).picture = 0
+            }
+        }
+        PictureSource.File => {
+            // The file may live on: the next who draws it makes another picture.
+            if p.graphics.images.files.holds(source.file) {
+                p.graphics.images.files->at(source.file).picture = 0
+            }
+            p->drop_file(source.file)
+        }
+        PictureSource.Cut => p->drop_picture(source.picture)
+        _ => {}
+    }
+}
+
+// What a drawing shows now, as a picture that stays so.
+pub fn (p: mut Page)->picture_of_drawing(drawing: u32) u32 {
+    let known: u32 = p.graphics.canvas.drawings.at(drawing).picture
+    if known != 0 {
+        p->hold_picture(known)
+        return known
+    }
+    let d: Drawing = p.graphics.canvas.drawings.at(drawing)
+    let made: u32 = p->add_picture(
+        d.width,
+        d.height,
+        d.tainted,
+        PictureSource.Canvas{ drawing: drawing },
+    )
+    p.graphics.canvas.drawings->at(drawing).picture = made
+    return made
+}
+
+// ---- drawings -----------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->add_drawing(width: u32, height: u32, opaque: bool) u32 {
+    return p.graphics.canvas.drawings->add(
+        0,
+        Drawing{ width: width, height: height, opaque: opaque, .. },
+    )
+}
+
+// Before the drawing changes: who took a picture of it keeps what it showed.
+pub fn (p: mut Page)->touch_drawing(drawing: u32) {
+    let d: mut Drawing = mut p.graphics.canvas.drawings->at(drawing)
+    d.version +%= 1
+    let picture: u32 = d.picture
+    if picture == 0 {
+        return
+    }
+    d.picture = 0
+    p->rasterise(drawing)
+    let shown: gfx::Surface = p.surface_of_drawing(drawing)
+    p.graphics.canvas.pictures->at(picture).source = PictureSource.Pixels{ surface: own shown }
+}
+
+// Forgets everything that was drawn.
+pub fn (p: mut Page)->clear_drawing(drawing: u32) {
+    p->touch_drawing(drawing)
+    p->forget_log(drawing)
+    let d: mut Drawing = mut p.graphics.canvas.drawings->at(drawing)
+    d.painter = null
+    d.tainted = false
+}
+
+// Drops what waits to be drawn: something opaque covers it, or it was erased.
+pub fn (p: mut Page)->forget_log(drawing: u32) {
+    let d: mut Drawing = mut p.graphics.canvas.drawings->at(drawing)
+    if d.log.steps.len() == 0 && d.log.pictures.len() == 0 {
+        return
+    }
+    let fresh = DrawLog{ epoch: d.log.epoch + 1, .. }
+    let old: DrawLog = mem::replace(mut d.log, own fresh)
+    for picture in old.pictures {
+        p->drop_picture(picture)
+    }
+}
+
+pub fn (p: mut Page)->taint_drawing(drawing: u32) {
+    p.graphics.canvas.drawings->at(drawing).tainted = true
+}
+
+// A new size: blank again, also when it is the same.
+pub fn (p: mut Page)->resize_drawing(drawing: u32, width: u32, height: u32) {
+    p->clear_drawing(drawing)
+    let d: mut Drawing = mut p.graphics.canvas.drawings->at(drawing)
+    d.width = width
+    d.height = height
+}
+
+pub fn (p: mut Page)->remove_drawing(drawing: u32) {
+    if !p.graphics.canvas.drawings.holds(drawing) {
+        return
+    }
+    p->touch_drawing(drawing)
+    p->forget_log(drawing)
+    p.graphics.canvas.drawings->remove(drawing)
+}
+
+// Shows a picture in its own size, whatever a context says.
+pub fn (p: mut Page)->push_plain_image(drawing: u32, picture: u32) {
+    let of: Picture2D = p.graphics.canvas.pictures.at(picture)
+    let all = raster::Rect{ left: 0.0, top: 0.0, right: f32(of.width), bottom: f32(of.height) }
+    let log: mut DrawLog = mut p.graphics.canvas.drawings->at(drawing).log
+    log.images->push(DrawImage{ picture: picture, from: all, to: all })
+    let item = u32(log.images.len() - 1)
+    log.steps->push(DrawStep{ kind: DrawKind.Image, look: 0, item: item, .. })
+}
+
+// The clips of the context that draws on a drawing.
+fn (c: CanvasStore).clips_of(drawing: u32) List<ClipStep> in c {
+    for handle in c.contexts.handles() {
+        if c.contexts.at(handle).drawing == drawing {
+            return c.contexts.at(handle).clips
+        }
+    }
+    panic("web: a clip of no context")
+}

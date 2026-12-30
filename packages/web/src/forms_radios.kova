@@ -1,0 +1,170 @@
+import dom
+import dom::names
+
+// Checkboxes and radio buttons: which one of a group is on, whatever comes, goes or changes its
+// name or form.
+
+// Whether a checkbox or a radio button is on.
+pub fn (p: Page).is_checked(node: u32) bool {
+    let state: ?Control = p.control(node)
+    if state != null {
+        return state.checked
+    }
+    return p.dom.has_attribute(node, names::CHECKED)
+}
+
+// The other radio buttons of the group, `node` among them, in tree order. One without a name is
+// alone.
+pub fn (p: Page).radio_group(node: u32) List<u32> {
+    var out = List<u32>.new()
+    let name: String = p.dom.attribute(node, names::NAME) ?? ""
+    let form: u32 = p.form_of(node)
+    if name == "" {
+        out->push(node)
+        return out
+    }
+    let root: u32 = p.dom.root(node)
+    if p.is_in_page(node) {
+        for other in p.input.radios {
+            if other == node || p.is_in_group(other, name, form, root) {
+                p.put_in_order(mut out, other)
+            }
+        }
+        if !out.contains(node) {
+            p.put_in_order(mut out, node)
+        }
+        return out
+    }
+    var at: u32 = p.dom.next_in_tree(root, root)
+    for at != 0 {
+        if (
+            at == node
+            || (p.is_input_of(at, InputKind.Radio) && p.is_in_group(at, name, form, root))
+        ) {
+            out->push(at)
+        }
+        at = p.dom.next_in_tree(at, root)
+    }
+    if out.len() == 0 {
+        // It is a tree of its own.
+        out->push(node)
+    }
+    return out
+}
+
+// Radio buttons are listed as they came into the page, which most often is the order of the tree.
+fn (p: Page).put_in_order(out: mut List<u32>, node: u32) {
+    var at: usize = out.len()
+    for at > 0 && p.dom.comes_before(node, out[at - 1]) {
+        at -= 1
+    }
+    out->insert_at(at, node)
+}
+
+fn (p: Page).is_in_group(node: u32, name: String, form: u32, root: u32) bool {
+    return (
+        p.dom.attribute(node, names::NAME) == name
+        && p.form_of(node) == form
+        && p.dom.root(node) == root
+    )
+}
+
+// The button of the group that is on, 0 for none.
+pub fn (p: Page).chosen_radio(node: u32) u32 {
+    for other in p.radio_group(node) {
+        if p.is_checked(other) {
+            return other
+        }
+    }
+    return 0
+}
+
+// Turns a checkbox or a radio button on or off, and the rest of its group with it. No events.
+pub fn (p: mut Page)->put_checked(node: u32, on: bool) {
+    let is_radio: bool = p.is_input_of(node, InputKind.Radio)
+    if p.is_checked(node) == on {
+        p->touch(node).checked = on
+        return
+    }
+    p->touch(node).checked = on
+    if !is_radio {
+        p->refresh_control(node)
+        return
+    }
+    let group: List<u32> = p.radio_group(node)
+    p->forget_last_radio(node, group, on)
+    if on {
+        for other in group {
+            if other != node && p.is_checked(other) {
+                p->touch(other).checked = false
+            }
+        }
+    }
+    // All of a group are required, or not determined, together.
+    for other in group {
+        p->refresh_control(other)
+    }
+}
+
+// A button that is on came into its group: the last one wins.
+fn (p: mut Page)->settle_group(node: u32) {
+    for other in p.radio_group(node) {
+        if other != node && p.is_checked(other) {
+            p->touch(other).checked = false
+            p->stale(other)
+        }
+    }
+}
+
+// The same outside the page, where buttons without a form are no group for this. One that comes
+// later still wins itself.
+fn (p: mut Page)->settle_group_elsewhere(node: u32) {
+    if p.form_of(node) == 0 {
+        return
+    }
+    for other in p.radio_group(node) {
+        if other != node && p.is_checked(other) && !p.is_still_to_come(other) {
+            p->touch(other).checked = false
+        }
+    }
+}
+
+// Whether a record that nobody read yet brings a node to where it is.
+fn (p: Page).is_still_to_come(node: u32) bool {
+    let from = usize(p.seen_mutations - p.dom.drained)
+    for i in from..<p.dom.mutations.len() {
+        let record: dom::Mutation = p.dom.mutations[i]
+        match record {
+            dom::Mutation.Inserted => {
+                if p.dom.contains(record.node, node) {
+                    return true
+                }
+            }
+            _ => {}
+        }
+    }
+    return false
+}
+
+// A form has another `id`: what names it, or named it, may be of another form now, and brings its
+// choice along.
+fn (p: mut Page)->form_id_changed(form: u32, old: ?String) {
+    if !p.input.has_far_controls {
+        return
+    }
+    let id: String = (p.dom.attribute(form, names::ID) ?? "").clone()
+    let before: String = (old ?? "").clone()
+    var moved = List<u32>.new()
+    for node in p.input.radios {
+        let wanted: String = p.dom.attribute(node, names::FORM) ?? ""
+        if wanted != "" && (wanted == id || wanted == before) {
+            moved->push(node)
+        }
+    }
+    for node in moved {
+        if p.is_checked(node) {
+            p->settle_group(node)
+        }
+        p->stale(node)
+    }
+}

@@ -1,0 +1,79 @@
+import std::testing
+
+// The rects are Chromium's.
+test "percentages of nothing known are nothing while a flex container asks for its content size" {
+    let p: Page = Page.read(
+        "<!DOCTYPE html><body style='margin: 0'><div id=a style='display: flex; width: min-content'><div id=b style='width: 100px; margin-left: 50%'></div></div>",
+    )
+    testing::expect(p.layout.bounding_rect(p.find("a")).w == 100.0)
+    testing::expect(p.layout.bounding_rect(p.find("b")).x == 50.0)
+}
+
+test "a natural ratio is that of the content box, whatever box-sizing says" {
+    let p: Page = Page.read(
+        "<!DOCTYPE html><body style='margin: 0'><style>canvas { display: block; box-sizing: border-box; padding: 1px 2px 3px 4px }</style><canvas id=a width=16 height=16></canvas><canvas id=b width=16 height=16 style='width: 30px'></canvas><canvas id=c width=16 height=16 style='height: 30px'></canvas><canvas id=d width=16 height=16 style='width: 30px; aspect-ratio: 1'></canvas>",
+    )
+    let a: Bounds = p.layout.bounding_rect(p.find("a"))
+    let b: Bounds = p.layout.bounding_rect(p.find("b"))
+    let c: Bounds = p.layout.bounding_rect(p.find("c"))
+    let d: Bounds = p.layout.bounding_rect(p.find("d"))
+    testing::expect(a.w == 22.0 && a.h == 20.0)
+    testing::expect(b.w == 30.0 && b.h == 28.0)
+    testing::expect(c.w == 32.0 && c.h == 30.0)
+    testing::expect(d.w == 30.0 && d.h == 30.0)
+}
+
+test "a drawing has the size of its attributes, not of its style" {
+    let p: Page = Page.read(
+        "<!DOCTYPE html><body style='margin: 0'><style>svg { display: block; width: max-content }</style><svg id=a width=40 viewBox='0 0 4 1'></svg><svg id=b height=40 viewBox='0 0 4 1'></svg><svg id=c></svg>",
+    )
+    let a: Bounds = p.layout.bounding_rect(p.find("a"))
+    let b: Bounds = p.layout.bounding_rect(p.find("b"))
+    let c: Bounds = p.layout.bounding_rect(p.find("c"))
+    testing::expect(a.w == 40.0 && a.h == 10.0)
+    testing::expect(b.w == 160.0 && b.h == 40.0)
+    testing::expect(c.w == 300.0 && c.h == 150.0)
+}
+
+test "a block that writes on the other axis stretches where its container's lines run" {
+    let p: Page = Page.read(
+        "<!DOCTYPE html><body style='margin: 0'><style>.box { width: 40px; height: 40px } .box > div { writing-mode: vertical-lr } i { display: block; width: 20px; height: 20px }</style><div class=box><div id=a style='justify-self: stretch'><i></i></div></div><div class=box><div id=b style='justify-self: start'><i></i></div></div>",
+    )
+    let a: Bounds = p.layout.bounding_rect(p.find("a"))
+    let b: Bounds = p.layout.bounding_rect(p.find("b"))
+    testing::expect(a.w == 40.0 && a.h == 20.0)
+    testing::expect(b.w == 20.0 && b.h == 20.0)
+}
+
+test "an image without an address has no size, and one that failed has a sign" {
+    var p: Page = Page.read(
+        "<!DOCTYPE html><body style='margin: 0'><img id=a src=x><img id=b src='' srcset=''><img id=c src='' alt=words><img id=d srcset='x 2x'>",
+    )
+    for id in ["a", "b", "c", "d"] {
+        p.contents.broken->add(p.find(id))
+        p.layout->contents_changed(p.find(id))
+    }
+    p->follow()
+    testing::expect(p.layout.bounding_rect(p.find("d")).w == 0.0)
+    testing::expect(p.layout.bounding_rect(p.find("a")).w == 16.0)
+    testing::expect(p.layout.bounding_rect(p.find("b")).w == 0.0)
+    testing::expect(p.layout.bounding_rect(p.find("c")).w > 16.0)
+}
+
+test "an image that failed stands on its line with the lower edge of its contents" {
+    var p: Page = Page.read(
+        "<!DOCTYPE html><style>body { margin: 0; font: 10px/10px x } img { margin: 4px; padding: 5px }</style><div><img id=a src=x width=60 height=40><i id=b style='display: inline-block; height: 10px; width: 1px'></i></div><div style='display: flex; align-items: baseline'><img id=c src=x width=60 height=40><i id=d style='height: 10px'></i></div>",
+    )
+    for id in ["a", "c"] {
+        p.contents.broken->add(p.find(id))
+        p.layout->contents_changed(p.find(id))
+    }
+    p->follow()
+    let a: Bounds = p.layout.bounding_rect(p.find("a"))
+    let b: Bounds = p.layout.bounding_rect(p.find("b"))
+    testing::expect(a.h == 50.0 && b.y + b.h == a.y + 45.0)
+    // An item of a flex container has no such line.
+    let c: Bounds = p.layout.bounding_rect(p.find("c"))
+    let d: Bounds = p.layout.bounding_rect(p.find("d"))
+    testing::expect(d.y + d.h == c.y + c.h)
+}

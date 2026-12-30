@@ -1,0 +1,125 @@
+import dom::names
+import jsvm
+import net::chromium
+import net::mime
+import net::url
+
+// `navigator.sendBeacon` and `<a ping>`: requests that nobody waits for, and that the document's
+// end doesn't stop.
+
+// How much may be under way at a time.
+const BEACON_QUOTA: usize = 65536
+
+pub fn (p: mut Page)->navigator_send_beacon(
+    vm: mut jsvm::Vm,
+    url: String,
+    data: jsvm::Value,
+    where: u32,
+) bool!jsvm::Thrown {
+    let address: ?url::Url = p.resolve_plainly(url)
+    if address == null {
+        return p->fail_type(mut vm, where, "The URL argument is ill-formed or unsupported.")
+    }
+    if !address.is_http() {
+        return p->fail_type(mut vm, where, "Beacons are only supported over HTTP(S).")
+    }
+    var ask: chromium::Ask = p.ask_for(address, chromium::Destination.Empty, chromium::Mode.NoCors)
+    ask.method = "POST"
+    ask.credentials = chromium::Credentials.Include
+    let bytes: List<u8>
+    if data.is_nullish() {
+        bytes = List<u8>.new()
+    } else {
+        let body: GivenBody = try p->read_body_init(mut vm, data, where)
+        if !body.stream.is_undefined() {
+            return p->fail_type(mut vm, where, "sendBeacon cannot have a ReadableStream body.")
+        }
+        if body.mime != "" {
+            ask.headers->add("Content-Type", body.mime)
+            if !is_simple_type(body.mime) {
+                ask.mode = chromium::Mode.Cors
+            }
+        }
+        bytes = body.bytes.clone()
+    }
+    ask.has_body = true
+    let size: usize = bytes.len()
+    if p.data.beacon_bytes + size > BEACON_QUOTA {
+        return false
+    }
+    p.data.beacon_bytes += size
+    p->request(
+        own ask,
+        own bytes,
+        RequestFor{
+            owner: LoadOwner.Data,
+            token: TOKEN_BEACON | u32(size),
+            resource_type: "ping",
+            initiator: "beacon",
+            survives: true,
+            ..
+        },
+    )
+    return true
+}
+
+// Tells the addresses in a link's `ping` where a click on it leads.
+fn (p: mut Page)->send_pings(node: u32, to: url::Url) {
+    let list: ?String = p.dom.attribute(node, names::PING)
+    if list == null {
+        return
+    }
+    let all: String = list.clone()
+    for given in all.words() {
+        let address: ?url::Url = p.resolve_plainly(given)
+        if address == null || !address.is_http() {
+            continue
+        }
+        var ask: chromium::Ask = p.ask_for(
+            address,
+            chromium::Destination.Empty,
+            chromium::Mode.NoCors,
+        )
+        ask.method = "POST"
+        ask.credentials = chromium::Credentials.Include
+        ask.referrer = null
+        ask.cache = chromium::CacheMode.NoCache
+        ask.has_body = true
+        ask.headers->add("Content-Type", "text/ping")
+        ask.headers->add("Ping-To", to.href())
+        if p.address.scheme() == "http" || p.origin.is_same(address.origin()) {
+            ask.headers->add("Ping-From", p.address.href())
+        }
+        p->request(
+            own ask,
+            List<u8>.from("PING".bytes()),
+            RequestFor{
+                owner: LoadOwner.Data,
+                token: TOKEN_BEACON,
+                resource_type: "ping",
+                initiator: "ping",
+                survives: true,
+                ..
+            },
+        )
+    }
+}
+
+// Whether a form could have sent it: another site needs no permission for these.
+fn is_simple_type(kind: String) bool {
+    let read: ?mime::MimeType = mime::MimeType.parse(kind)
+    if read == null {
+        return false
+    }
+    match read.essence {
+        "application/x-www-form-urlencoded", "multipart/form-data", "text/plain" => return true
+        _ => return false
+    }
+}
+
+fn (p: mut Page)->beacon_event(size: u32, event: IoEvent) {
+    match event {
+        IoEvent.End, IoEvent.Failed => p.data.beacon_bytes -= usize(size)
+        _ => {}
+    }
+}

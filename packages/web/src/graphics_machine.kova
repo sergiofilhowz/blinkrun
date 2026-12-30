@@ -1,0 +1,193 @@
+import gfx
+import layout
+import std
+import std::mem
+
+// What all pages of the process share because it costs much to make and never changes: the fonts of
+// the machine, those that pages loaded, decoded pictures. It lies in `Shared`, so that a page has
+// it during its turn and lends it to child frames; the loop carries it from one context's `Shared`
+// to the next one's. A copy is an empty one: a snapshot of a page brings no pixels.
+pub struct Machine implements std::Cleanup, std::Clone {
+    // Reads CSS values, once somebody needs it.
+    pub reader: ?ValueReader = null,
+    // The realm new documents begin from, for frames that a script looks into as soon as it made
+    // them.
+    realm: List<Tab> = List<Tab>.new(),
+    pub scripts: CompiledScripts = CompiledScripts{ .. },
+    // Null where there are none, as in tests: text has no width then.
+    pub fonts: ?gfx::FontSystem = null,
+    // What layout measured of them; it has `fonts` only while it works.
+    measures: ?layout::Fonts = null,
+    // Web fonts by their content: the face in `fonts`, or `BROKEN_FACE`.
+    faces: Map<u64, u32> = Map<u64, u32>.new(),
+    pictures: List<DecodedPicture> = List<DecodedPicture>.new(),
+    drawn: List<DrawnImage> = List<DrawnImage>.new(),
+    // Counts the uses, to know which picture was needed last.
+    turn: u64 = 0,
+    // Until when scripts may run in this turn, in milliseconds since 1970: one that still runs then
+    // never ends, and its realm is over.
+    pub until: f64 = f64.INF,
+}
+
+pub fn (_: Machine).clone() Machine {
+    return Machine{ .. }
+}
+
+// Nothing to do: a type that says how it is copied has to have one.
+pub fn (_: mut Machine)->cleanup() {}
+
+// The px of an image file.
+struct DecodedPicture {
+    content: u64,
+    surface: gfx::Surface,
+    turn: u64,
+}
+
+// Pixels of decoded pictures that stay for the next use.
+const MOST_DECODED: usize = 16 << 20
+
+const BROKEN_FACE: u32 = 0xFFFF_FFFF
+
+pub fn content_key(bytes: []u8) u64 {
+    return String.over(bytes).hash()
+}
+
+// Takes the fonts, to work with them beside the page. `give_fonts` brings them back. From here on
+// Chromium draws text as if for paper: nothing is fitted to the px of the screen.
+const DENSE_SCREEN: f64 = 1.5
+
+pub fn (p: mut Page)->take_fonts() ?gfx::FontSystem {
+    var fonts: ?gfx::FontSystem = mem::replace(mut p.shared.machine.fonts, null)
+    if fonts != null {
+        // The pages of a process share them, whatever their screens are like.
+        fonts->set_dense(p.options.scale >= DENSE_SCREEN)
+    }
+    return fonts
+}
+
+pub fn (p: mut Page)->give_fonts(fonts: own ?gfx::FontSystem) {
+    p.shared.machine.fonts = own fonts
+}
+
+// Takes the fonts with what layout measured of them. `give_measures` brings them back.
+pub fn (p: mut Page)->take_measures() layout::Fonts {
+    // Without fonts, as in tests, every character is half an em wide.
+    let known: ?layout::Fonts = mem::replace(mut p.shared.machine.measures, null)
+    var fonts: layout::Fonts = own known ?? layout::Fonts.fixed(0.5, 0.8, 0.2)
+    fonts.system = p->take_fonts()
+    fonts.scope = p.graphics.fonts.scope
+    return fonts
+}
+
+pub fn (p: mut Page)->give_measures(fonts: own layout::Fonts) {
+    p->give_fonts(mem::replace(mut fonts.system, null))
+    p.shared.machine.measures = own fonts
+}
+
+// The face of a font file, null when it is broken or there are no fonts at all.
+pub fn (m: mut Machine)->face_of(bytes: List<u8>) ?u32 {
+    let fonts: mut ?gfx::FontSystem = mut m.fonts
+    if fonts == null {
+        return null
+    }
+    let content: u64 = content_key(bytes)
+    let known: ?u32 = m.faces.get(content)
+    if known != null {
+        if known == BROKEN_FACE {
+            return null
+        }
+        return known
+    }
+    let face: ?u32 = fonts->add_face(bytes.clone())
+    if face == null {
+        m.faces->put(content, BROKEN_FACE)
+        return null
+    }
+    m.faces->put(content, face)
+    return face
+}
+
+// Decodes a picture unless its px are there; false when it is broken.
+pub fn (m: mut Machine)->decode(content: u64, bytes: List<u8>, orientation: u8) bool {
+    m.turn += 1
+    for one in mut m.pictures {
+        if one.content == content {
+            one.turn = m.turn
+            return true
+        }
+    }
+    let upright: ?gfx::Surface = decode_upright(bytes, orientation)
+    if upright == null {
+        return false
+    }
+    m.pictures->push(DecodedPicture{ content: content, surface: own upright, turn: m.turn })
+    m->forget_pictures()
+    return true
+}
+
+// The px of an image file as it is to be seen.
+fn decode_upright(bytes: List<u8>, orientation: u8) ?gfx::Surface {
+    let surface: ?gfx::Surface = gfx::decode(bytes)
+    if surface == null {
+        return null
+    }
+    return surface.turned(orientation)
+}
+
+// Drops the pictures that nobody used for long, but never the last one.
+fn (m: mut Machine)->forget_pictures() {
+    for _ in 0..<m.pictures.len() {
+        var total: usize = 0
+        var oldest: usize = 0
+        for i, one in m.pictures {
+            total += one.surface.pixels.len()
+            if one.turn < m.pictures[oldest].turn {
+                oldest = i
+            }
+        }
+        if total <= MOST_DECODED || m.pictures.len() == 1 {
+            return
+        }
+        m.pictures->remove_at(oldest)
+    }
+}
+
+// What `decode` found.
+pub fn (m: Machine).decoded(content: u64) ?gfx::Surface in m {
+    for one in m.pictures {
+        if one.content == content {
+            return one.surface
+        }
+    }
+    return null
+}
+
+// Takes the px that `decode` found out of the cache, to lend them; `keep_decoded` brings them back.
+// Null when they are lent already.
+pub fn (m: mut Machine)->take_decoded(content: u64) ?gfx::Surface {
+    for one in mut m.pictures {
+        if one.content == content && one.surface.width > 0 {
+            return mem::replace(mut one.surface, gfx::Surface.new(0, 0))
+        }
+    }
+    return null
+}
+
+// Who took the px of a file has them for good.
+fn (m: mut Machine)->forget_decoded(content: u64) {
+    m.pictures->keep_where(fn(one: DecodedPicture) bool {
+        return one.content != content
+    })
+}
+
+pub fn (m: mut Machine)->keep_decoded(content: u64, surface: own gfx::Surface) {
+    m.turn += 1
+    for one in mut m.pictures {
+        if one.content == content {
+            one.surface = own surface
+            one.turn = m.turn
+            return
+        }
+    }
+    m.pictures->push(DecodedPicture{ content: content, surface: own surface, turn: m.turn })
+}

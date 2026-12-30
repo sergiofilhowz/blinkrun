@@ -1,0 +1,995 @@
+import std::math
+import text::bigint
+import jsvm::syntax
+
+// Operators and property accesses in all generality: where the interpreter goes when a case isn't
+// one of its own.
+
+// The unit of the function that runs.
+fn (vm: Vm).running_unit() u32 {
+    return high(vm.w(vm.running_info() + 2))
+}
+
+// The same, but for code that was text in a function (`eval`, `Function`) that of the script or
+// module around it.
+fn (vm: Vm).asking_unit() u32 {
+    var u: u32 = vm.running_unit()
+    for vm.files[usize(u)].origin != 0 {
+        u = high(vm.w(vm.files[usize(u)].origin + 2))
+    }
+    return u
+}
+
+// The name that the file was compiled with whose code runs now; code of `eval` and `Function`
+// belongs to the file around it. "" when no script runs. What `import()` and addresses in a script
+// are relative to.
+pub fn (vm: Vm).running_url() String {
+    if vm.fp == 0 {
+        return ""
+    }
+    return vm.given_url(vm.asking_unit())
+}
+
+fn (vm: Vm).running_info() u32 {
+    return low(vm.w(vm.on_stack(vm.fp).cell() + 2))
+}
+
+fn (vm: Vm).register(n: u32) Value {
+    return vm.on_stack(vm.fp + n)
+}
+
+fn (vm: mut Vm)->set_register(n: u32, v: Value) {
+    wr(vm.stack->at(), vm.fp + n, v.bits)
+}
+
+// So many heads of loops, calls and microtasks go by between two questions to the host.
+const LOOPS: u32 = 256
+
+// The host is asked for the time, and one that waits for the end of a script no longer answers with
+// `vm->terminate()`.
+fn (vm: mut Vm)->look_up(host: mut Host) !Thrown {
+    if !vm.terminated {
+        // The time itself is nothing to the engine.
+        host->now(mut vm)
+    }
+    if vm.terminated {
+        return Thrown.Terminated
+    }
+    vm.loops = LOOPS
+}
+
+// A step of a loop in a native, whose end only the numbers of a page know: `length` may be 2 ** 53.
+// It throws when the realm has ended meanwhile.
+pub fn (vm: mut Vm)->tick(host: mut Host) !Thrown {
+    if vm.loops == 0 {
+        try vm->look_up(mut host)
+    }
+    vm.loops -%= 1
+}
+
+// As good as `n` steps, for work that is done in one go: the next one that counts may ask the host.
+pub fn (vm: mut Vm)->hurry(n: u32) {
+    if n >= vm.loops {
+        vm.loops = 0
+    } else {
+        vm.loops -= n
+    }
+}
+
+// Arithmetic.
+
+fn (vm: mut Vm)->binary(host: mut Host, op: u8, a: Value, b: Value) Value!Thrown {
+    if op == OP_ADD {
+        if a.is_string() && b.is_string() {
+            return try vm->concat(a, b)
+        }
+        let x: Value = try vm->to_primitive(mut host, a, Hint.Default)
+        let y: Value = try vm->to_primitive(mut host, b, Hint.Default)
+        if x.is_string() || y.is_string() {
+            let left: Value = try vm->to_string(mut host, x)
+            let right: Value = try vm->to_string(mut host, y)
+            return try vm->concat(left, right)
+        }
+        return try vm->binary_numeric(mut host, op, x, y)
+    }
+    return try vm->binary_numeric(mut host, op, a, b)
+}
+
+fn (vm: mut Vm)->binary_numeric(host: mut Host, op: u8, a: Value, b: Value) Value!Thrown {
+    let x: Value = try vm->to_numeric(mut host, a)
+    let y: Value = try vm->to_numeric(mut host, b)
+    if x.is_bigint() || y.is_bigint() {
+        if !x.is_bigint() || !y.is_bigint() {
+            return vm->throw_type("Cannot mix BigInt and other types, use explicit conversions")
+        }
+        return try vm->binary_bigint(op, x, y)
+    }
+    let m: f64 = x.as_number()
+    let n: f64 = y.as_number()
+    match op {
+        OP_ADD => return Value.number(m + n)
+        OP_SUB => return Value.number(m - n)
+        OP_MUL => return Value.number(m * n)
+        OP_DIV => return Value.number(m / n)
+        OP_MOD => return Value.number(m % n)
+        OP_POW => return Value.number(power(m, n))
+        _ => {}
+    }
+    let i: i32 = int32_of(m)
+    let shift: i32 = int32_of(n) & 31
+    match op {
+        OP_BIT_AND => return Value.int(i & int32_of(n))
+        OP_BIT_OR => return Value.int(i | int32_of(n))
+        OP_BIT_XOR => return Value.int(i ^ int32_of(n))
+        OP_SHL => return Value.int(i32.wrap(u32.wrap(i) << u32(shift)))
+        OP_SHR => return Value.int(i >> shift)
+        _ => return Value.count(usize(u32.wrap(i) >> u32(shift)))
+    }
+}
+
+fn (vm: mut Vm)->step_number(host: mut Host, a: Value, up: bool) Value!Thrown {
+    let x: Value = try vm->to_numeric(mut host, a)
+    if x.is_bigint() {
+        let one: Value = vm->bigint_from_u64(1)
+        if up {
+            return try vm->binary_bigint(OP_ADD, x, one)
+        }
+        return try vm->binary_bigint(OP_SUB, x, one)
+    }
+    if up {
+        return Value.number(x.as_number() + 1.0)
+    }
+    return Value.number(x.as_number() - 1.0)
+}
+
+fn (vm: mut Vm)->negate(host: mut Host, a: Value) Value!Thrown {
+    let x: Value = try vm->to_numeric(mut host, a)
+    if x.is_bigint() {
+        return vm->bigint(vm.bigint_limbs(x), !vm.bigint_is_negative(x))
+    }
+    return Value.number(-x.as_number())
+}
+
+fn (vm: mut Vm)->bit_not(host: mut Host, a: Value) Value!Thrown {
+    let x: Value = try vm->to_numeric(mut host, a)
+    if x.is_bigint() {
+        let one: Value = vm->bigint_from_u64(1)
+        let next: Value = try vm->binary_bigint(OP_ADD, x, one)
+        return vm->bigint(vm.bigint_limbs(next), !vm.bigint_is_negative(next))
+    }
+    return Value.int(~int32_of(x.as_number()))
+}
+
+// A BigInt for the functions of `text::bigint`, and back.
+fn (vm: Vm).to_big(v: Value) bigint::BigInt {
+    return bigint::BigInt.from_limbs(vm.bigint_limbs(v), vm.bigint_is_negative(v))
+}
+
+fn (vm: mut Vm)->from_big(x: bigint::BigInt) Value {
+    return vm->bigint(x.to_limbs(), x.is_negative())
+}
+
+fn (vm: mut Vm)->binary_bigint(op: u8, a: Value, b: Value) Value!Thrown {
+    let x: u64 = vm.w(a.cell())
+    let y: u64 = vm.w(b.cell())
+    if high(x) <= 1 && high(y) <= 1 {
+        let small: ?Value = vm->small_bigint(op, a, b)
+        if small != null {
+            return small
+        }
+    }
+    // Products and quotients take the lengths times each other. One alone can't be left half done.
+    vm->hurry(u32.wrap(math::min(u64(high(x)) * u64(high(y)) / 256, 0xFFFF_FFFF)))
+    let m: bigint::BigInt = vm.to_big(a)
+    let n: bigint::BigInt = vm.to_big(b)
+    match op {
+        OP_ADD => return vm->from_big(m.plus(n))
+        OP_SUB => return vm->from_big(m.minus(n))
+        OP_MUL => return try vm->big_or_throw(m.times(n))
+        OP_DIV, OP_MOD => {
+            if n.is_zero() {
+                return vm->throw_range("Division by zero")
+            }
+            let q: bigint::Quotient = m.divided(n)
+            if op == OP_DIV {
+                return vm->from_big(q.quotient)
+            }
+            return vm->from_big(q.remainder)
+        }
+        OP_POW => {
+            if n.is_negative() {
+                return vm->throw_range("Exponent must be positive")
+            }
+            return try vm->big_or_throw(m.power(n))
+        }
+        OP_BIT_AND => return vm->from_big(m.bit_and(n))
+        OP_BIT_OR => return vm->from_big(m.bit_or(n))
+        OP_BIT_XOR => return vm->from_big(m.bit_xor(n))
+        OP_SHL => return try vm->big_or_throw(m.shifted_left(n))
+        OP_SHR => return try vm->big_or_throw(m.shifted_right(n))
+        _ => return vm->throw_type("BigInts have no unsigned right shift, use >> instead")
+    }
+}
+
+fn (vm: mut Vm)->big_or_throw(x: ?bigint::BigInt) Value!Thrown {
+    if x == null || x.bit_length() > bigint::MOST_BITS {
+        return vm->throw_range("Maximum BigInt size exceeded")
+    }
+    return vm->from_big(x)
+}
+
+// Operations on BigInts of up to 63 bits whose result fits as well.
+fn (vm: mut Vm)->small_bigint(op: u8, a: Value, b: Value) ?Value {
+    let x: ?i64 = vm.small_limb(a)
+    let y: ?i64 = vm.small_limb(b)
+    if x == null || y == null {
+        return null
+    }
+    match op {
+        OP_ADD => return vm->bigint_from_i64(x + y)
+        OP_SUB => return vm->bigint_from_i64(x - y)
+        OP_MUL => {
+            let r: ?i64 = math::checked_mul(x, y)
+            if r == null {
+                return null
+            }
+            return vm->bigint_from_i64(r)
+        }
+        OP_DIV => {
+            if y == 0 {
+                return null
+            }
+            return vm->bigint_from_i64(x / y)
+        }
+        OP_MOD => {
+            if y == 0 {
+                return null
+            }
+            return vm->bigint_from_i64(x % y)
+        }
+        OP_BIT_AND => return vm->bigint_from_i64(x & y)
+        OP_BIT_OR => return vm->bigint_from_i64(x | y)
+        OP_BIT_XOR => return vm->bigint_from_i64(x ^ y)
+        _ => return null
+    }
+}
+
+// The value of a BigInt of up to 62 bits.
+fn (vm: Vm).small_limb(v: Value) ?i64 {
+    let w: u64 = vm.w(v.cell())
+    if high(w) == 0 {
+        return 0
+    }
+    let limb: u64 = vm.w(v.cell() + 1)
+    if limb >= (1 << 62) {
+        return null
+    }
+    if (w & B_NEGATIVE) != 0 {
+        return -i64(limb)
+    }
+    return i64(limb)
+}
+
+// `a < b` and its like: `op` is OP_LT, OP_LE, OP_GT or OP_GE.
+fn (vm: mut Vm)->order(host: mut Host, op: u8, a: Value, b: Value) bool!Thrown {
+    let x: Value = try vm->to_primitive(mut host, a, Hint.Number)
+    let y: Value = try vm->to_primitive(mut host, b, Hint.Number)
+    if x.is_string() && y.is_string() {
+        return ordered(op, vm->compare_strings(x.cell(), y.cell()))
+    }
+    if x.is_bigint() && y.is_string() {
+        let other: Value = vm->string_bigint(y.cell())
+        if !other.is_bigint() {
+            return false
+        }
+        return ordered(op, vm.compare_bigints(x, other))
+    }
+    if x.is_string() && y.is_bigint() {
+        let other: Value = vm->string_bigint(x.cell())
+        if !other.is_bigint() {
+            return false
+        }
+        return ordered(op, vm.compare_bigints(other, y))
+    }
+    let m: Value = try vm->to_numeric(mut host, x)
+    let n: Value = try vm->to_numeric(mut host, y)
+    if m.is_bigint() {
+        if n.is_bigint() {
+            return ordered(op, vm.compare_bigints(m, n))
+        }
+        if math::is_nan(n.as_number()) {
+            return false
+        }
+        return ordered(op, vm.compare_bigint_number(m, n.as_number()))
+    }
+    if n.is_bigint() {
+        if math::is_nan(m.as_number()) {
+            return false
+        }
+        return ordered(op, -vm.compare_bigint_number(n, m.as_number()))
+    }
+    let p: f64 = m.as_number()
+    let q: f64 = n.as_number()
+    match op {
+        OP_LT => return p < q
+        OP_LE => return p <= q
+        OP_GT => return p > q
+        _ => return p >= q
+    }
+}
+
+fn ordered(op: u8, c: i32) bool {
+    match op {
+        OP_LT => return c < 0
+        OP_LE => return c <= 0
+        OP_GT => return c > 0
+        _ => return c >= 0
+    }
+}
+
+fn (vm: Vm).compare_bigints(a: Value, b: Value) i32 {
+    let below: bool = vm.bigint_is_negative(a)
+    if below != vm.bigint_is_negative(b) {
+        if below {
+            return -1
+        }
+        return 1
+    }
+    let x: u32 = a.cell()
+    let y: u32 = b.cell()
+    let n: u32 = high(vm.w(x))
+    var c: i32 = 0
+    if n != high(vm.w(y)) {
+        if n < high(vm.w(y)) {
+            c = -1
+        } else {
+            c = 1
+        }
+    } else {
+        for i in (0..<n).reversed() {
+            let p: u64 = vm.w(x + 1 + i)
+            let q: u64 = vm.w(y + 1 + i)
+            if p != q {
+                if p < q {
+                    c = -1
+                } else {
+                    c = 1
+                }
+                break
+            }
+        }
+    }
+    if below {
+        return -c
+    }
+    return c
+}
+
+// Global variables.
+
+// The slot of a global variable: of `let`, `const` and classes first, then of the global object.
+// The address in the low half, the attributes in the high one; 0 when it is found nowhere there.
+fn (vm: Vm).global_slot(atom: u32) u64 {
+    let e: u64 = vm.find(high(vm.w(vm.lexicals)), atom)
+    if e != NOT_FOUND {
+        return pair(low(vm.w(vm.lexicals + 1)) + low(e), high(e))
+    }
+    let e2: u64 = vm.find(high(vm.w(vm.globals)), atom)
+    if e2 != NOT_FOUND && (vm.w(vm.globals) & O_EXOTIC) == 0 {
+        return pair(low(vm.w(vm.globals + 1)) + low(e2), high(e2))
+    }
+    return 0
+}
+
+// The value of a global variable. The instruction's cache is behind word `at`; `quiet`: missing
+// ones are `undefined`.
+fn (vm: mut Vm)->load_global(host: mut Host, at: u32, quiet: bool) Value!Thrown {
+    let atom: u32 = low(vm.code.words[usize(at)])
+    let slot: u64 = vm.global_slot(atom)
+    if slot != 0 && (high(slot) & ACCESSOR) == 0 {
+        let v: Value = vm.value_at(low(slot))
+        if !v.is_hole() {
+            vm.code.words[usize(at) + 1] = pair(low(slot), vm.epoch)
+            return v
+        }
+    }
+    return try vm->global_value(mut host, atom, quiet)
+}
+
+fn (vm: mut Vm)->global_value(host: mut Host, atom: u32, quiet: bool) Value!Thrown {
+    let slot: u64 = vm.global_slot(atom)
+    if slot != 0 {
+        let v: Value = vm.value_at(low(slot))
+        if v.is_hole() {
+            return vm->throw_not_ready(atom)
+        }
+        if (high(slot) & ACCESSOR) == 0 {
+            return v
+        }
+        return try vm->run_getter(mut host, v.cell(), vm.global())
+    }
+    let key: Key = Key.atom(atom)
+    if try vm->has_on(mut host, vm.globals, key) {
+        return try vm->get_from(mut host, vm.globals, key, vm.global())
+    }
+    if quiet {
+        return UNDEFINED
+    }
+    return vm->throw_not_defined(atom)
+}
+
+fn (vm: mut Vm)->throw_not_defined(atom: u32) Thrown {
+    return vm->throw_reference("${vm.utf8_of(atom)} is not defined")
+}
+
+// The variable of that name was used before its declaration was reached.
+fn (vm: mut Vm)->throw_not_ready(atom: u32) Thrown {
+    let name: String = vm.utf8_of(atom)
+    if name == "this*" || name == "this" {
+        return vm->throw_reference(
+            "Must call super constructor in derived class before accessing 'this' or returning from derived constructor",
+        )
+    }
+    return vm->throw_reference("Cannot access '${name}' before initialization")
+}
+
+fn (vm: mut Vm)->store_global(host: mut Host, at: u32, v: Value, strict: bool) !Thrown {
+    let atom: u32 = low(vm.code.words[usize(at)])
+    let slot: u64 = vm.global_slot(atom)
+    if (
+        slot != 0
+        && (high(slot) & (WRITABLE | ACCESSOR)) == WRITABLE
+        && vm.w(low(slot)) != BITS_HOLE
+    ) {
+        vm->put(low(slot), v.bits)
+        vm.code.words[usize(at) + 1] = pair(low(slot), vm.epoch)
+        return
+    }
+    try vm->set_global_value(mut host, atom, v, strict)
+}
+
+fn (vm: mut Vm)->set_global_value(host: mut Host, atom: u32, v: Value, strict: bool) !Thrown {
+    let e: u64 = vm.find(high(vm.w(vm.lexicals)), atom)
+    if e != NOT_FOUND {
+        let place: u32 = low(vm.w(vm.lexicals + 1)) + low(e)
+        if vm.w(place) == BITS_HOLE {
+            return vm->throw_not_ready(atom)
+        }
+        if (high(e) & WRITABLE) == 0 {
+            return vm->throw_type("Assignment to constant variable.")
+        }
+        vm->put(place, v.bits)
+        return
+    }
+    let key: Key = Key.atom(atom)
+    if strict && !try vm->has_on(mut host, vm.globals, key) {
+        return vm->throw_not_defined(atom)
+    }
+    try vm->set_value(mut host, vm.global(), key, v, strict)
+}
+
+// Named properties.
+
+// Remembers in the instruction whose cache begins at word `at` that objects of `shape` have the
+// property in slot `slot`, their own or that of `more`.
+fn (vm: mut Vm)->remember(at: u32, shape: u32, slot: u32, more: u64) {
+    if slot > 0xFFFF {
+        return
+    }
+    let first: u64 = vm.code.words[usize(at) - 1]
+    vm.code.words[usize(at) - 1] = (first & 0xFFFF_FFFF_FFFF) | (u64(slot) << 48)
+    vm.code.words[usize(at)] = pair(low(vm.code.words[usize(at)]), shape)
+    vm.code.words[usize(at) + 1] = more
+}
+
+// What instructions remember of reads, for all of them together: `o[k]` has no place of its own,
+// and an instruction that meets objects of many shapes only one. Three words each: the shape and
+// the atom << 32, the slot, and the second word of an instruction's cache.
+const KNOWN_READS: usize = 1024
+
+fn known_place(shape: u32, atom: u32) usize {
+    return usize(((shape ^ (atom *% 31)) *% 0x9E37_79B1) >> 22) * 3
+}
+
+// Remembers a read: in the instruction, and for all when that has seen another shape before.
+fn (vm: mut Vm)->note_read(at: u32, atom: u32, shape: u32, slot: u32, more: u64) {
+    if at != 0 {
+        let seen: u32 = high(vm.code.words[usize(at)])
+        vm->remember(at, shape, slot, more)
+        if seen == 0 || seen == shape {
+            return
+        }
+    }
+    let place: usize = known_place(shape, atom)
+    vm.known[place] = pair(shape, atom)
+    vm.known[place + 1] = u64(slot)
+    vm.known[place + 2] = more
+}
+
+// In the second word of such a cache, beside the epoch: the property is an accessor of the object
+// whose cell it says, 0 for the object itself.
+const THROUGH_ACCESSOR: u32 = 1 << 31
+
+// The same for an assignment when what objects of `shape` inherit is an accessor.
+fn (vm: mut Vm)->remember_setter(at: u32, shape: u32, atom: u32) {
+    var c: u32 = vm.shape_proto(shape)
+    for c != 0 && (vm.w(c) & O_EXOTIC) == 0 {
+        let its: u32 = high(vm.w(c))
+        let e: u64 = vm.find(its, atom)
+        if e != NOT_FOUND {
+            if (high(e) & ACCESSOR) != 0 && (vm.w(its) & H_LAZY) == 0 {
+                vm->remember(at, shape, low(e), pair(THROUGH_ACCESSOR | c, vm.epoch))
+            }
+            return
+        }
+        c = vm.shape_proto(its)
+    }
+}
+
+// The accessor that a cache with `THROUGH_ACCESSOR` leads to.
+fn (vm: Vm).cached_accessor(o: u64, more: u64, slot: u32) u32 {
+    var c: u32 = low(more) & ~THROUGH_ACCESSOR
+    if c == 0 {
+        c = low(o)
+    }
+    return low(vm.w(low(vm.w(c + 1)) + slot))
+}
+
+// Runs a getter that the instruction before `vm.pc` found: a function of ours becomes the one that
+// runs and gives its value to register `result`, others have done so when this returns.
+fn (vm: mut Vm)->enter_getter(host: mut Host, accessor: u32, o: u64, result: u32) !Thrown {
+    let f: u64 = vm.w(accessor + 1)
+    let at: u32 = vm.sp + FRAME_HEAD
+    let s: Ptr<u64> = vm.stack->at()
+    if f == BITS_UNDEFINED {
+        wr(s, vm.fp + result, f)
+        return
+    }
+    wr(s, at, f)
+    wr(s, at + 1, o)
+    if kind_of(vm.w(low(f))) == T_FUNCTION {
+        try vm->enter(mut host, at, 0, 0, result)
+        return
+    }
+    let v: Value = try vm->call_other(mut host, at, 0, false)
+    wr(s, vm.fp + result, v.bits)
+}
+
+// The same for a setter, whose value goes nowhere.
+fn (vm: mut Vm)->enter_setter(
+    host: mut Host,
+    accessor: u32,
+    o: u64,
+    v: u64,
+    atom: u32,
+    strict: bool,
+) !Thrown {
+    let f: u64 = vm.w(accessor + 2)
+    if f == BITS_UNDEFINED {
+        let key: Key = Key.atom(atom)
+        try vm->set_value(mut host, Value{ bits: o }, key, Value{ bits: v }, strict)
+        return
+    }
+    let at: u32 = vm.sp + FRAME_HEAD
+    let s: Ptr<u64> = vm.stack->at()
+    wr(s, at, f)
+    wr(s, at + 1, o)
+    wr(s, at + 2, v)
+    if kind_of(vm.w(low(f))) == T_FUNCTION {
+        try vm->enter(mut host, at, 1, 0, at - vm.fp)
+        return
+    }
+    try vm->call_other(mut host, at, 1, false)
+}
+
+// Whether an exotic object with header `w` may answer for a name otherwise than its shape says.
+fn (vm: Vm).hides_name(w: u64, atom: u32) bool {
+    match kind_of(w) {
+        T_PRIMITIVE => return atom == A_LENGTH
+        T_ARGUMENTS => return false
+        T_TYPED_ARRAY => return vm.is_numeric_atom(atom)
+        _ => return true
+    }
+}
+
+// `o.name` for the instruction whose cache begins at word `at`.
+fn (vm: mut Vm)->load_named(host: mut Host, o: Value, at: u32) Value!Thrown {
+    return try vm->load_atom(mut host, o, low(vm.code.words[usize(at)]), at)
+}
+
+// The same for any name; `at` is 0 when no instruction can remember it.
+fn (vm: mut Vm)->load_atom(host: mut Host, o: Value, atom: u32, at: u32) Value!Thrown {
+    let key: Key = Key.atom(atom)
+    var c: u32 = 0
+    var sort: u32 = 0
+    if o.is_object() {
+        c = o.cell()
+        let w: u64 = vm.w(c)
+        sort = high(w)
+        if (w & O_EXOTIC) != 0 && vm.hides_name(w, atom) {
+            return try vm->get_from(mut host, c, key, o)
+        }
+        let place: usize = known_place(sort, atom)
+        if vm.known[place] == pair(sort, atom) {
+            let slot: u32 = low(vm.known[place + 1])
+            let more: u64 = vm.known[place + 2]
+            if more == 0 {
+                return vm.value_at(low(vm.w(c + 1)) + slot)
+            }
+            if high(more) == vm.epoch {
+                if low(more) == 0 {
+                    return UNDEFINED
+                }
+                if low(more) >= THROUGH_ACCESSOR {
+                    let accessor: u32 = vm.cached_accessor(o.bits, more, slot)
+                    return try vm->run_getter(mut host, accessor, o)
+                }
+                return vm.value_at(low(vm.w(low(more) + 1)) + slot)
+            }
+        }
+        let e: u64 = vm.find(sort, atom)
+        if e != NOT_FOUND {
+            if (vm.w(sort) & (H_LAZY | H_DICTIONARY)) != 0 {
+                return try vm->get_from(mut host, c, key, o)
+            }
+            if (high(e) & ACCESSOR) != 0 {
+                vm->note_read(at, atom, sort, low(e), pair(THROUGH_ACCESSOR, vm.epoch))
+                return try vm->get_from(mut host, c, key, o)
+            }
+            vm->note_read(at, atom, sort, low(e), 0)
+            return vm.value_at(low(vm.w(c + 1)) + low(e))
+        }
+        if atom == A_LENGTH && kind_of(w) == T_ARRAY {
+            return Value.count(usize(low(vm.w(c + 2))))
+        }
+        if (vm.w(sort) & H_DICTIONARY) != 0 {
+            sort = 0
+        }
+        c = vm.shape_proto(high(w))
+    } else {
+        let proto: Value = vm.primitive_prototype(o)
+        if proto.is_undefined() {
+            return vm->throw_no_property(o, key, "read")
+        }
+        if o.is_string() {
+            sort = SORT_STRING
+        } else {
+            sort = 0
+        }
+        if o.is_string() && atom == A_LENGTH {
+            return Value.int(i32(vm.text_length(o.cell())))
+        }
+        c = proto.cell()
+    }
+    for c != 0 {
+        let w: u64 = vm.w(c)
+        if (w & O_EXOTIC) != 0 && vm.hides_name(w, atom) {
+            return try vm->get_from(mut host, c, key, o)
+        }
+        let shape: u32 = high(w)
+        let e: u64 = vm.find(shape, atom)
+        if e != NOT_FOUND {
+            if (vm.w(shape) & H_LAZY) != 0 {
+                vm->settle_function(c)
+            }
+            let v: Value = vm.value_at(low(vm.w(c + 1)) + low(e))
+            if (high(e) & ACCESSOR) != 0 {
+                if sort != 0 {
+                    vm->note_read(at, atom, sort, low(e), pair(THROUGH_ACCESSOR | c, vm.epoch))
+                }
+                return try vm->run_getter(mut host, v.cell(), o)
+            }
+            if sort != 0 {
+                vm->note_read(at, atom, sort, low(e), pair(c, vm.epoch))
+            }
+            return v
+        }
+        if atom == A_LENGTH && kind_of(w) == T_ARRAY {
+            return Value.count(usize(low(vm.w(c + 2))))
+        }
+        c = vm.shape_proto(shape)
+    }
+    if sort != 0 {
+        vm->note_read(at, atom, sort, 0, pair(0, vm.epoch))
+    }
+    return UNDEFINED
+}
+
+// Whether objects that inherit from `start` get a property of that name by assignment: nothing on
+// the way says otherwise.
+fn (vm: Vm).adds_freely(start: u32, atom: u32) bool {
+    var c: u32 = start
+    for c != 0 {
+        let w: u64 = vm.w(c)
+        if (w & O_EXOTIC) != 0 {
+            return false
+        }
+        let e: u64 = vm.find(high(w), atom)
+        if e != NOT_FOUND {
+            return (high(e) & (WRITABLE | ACCESSOR)) == WRITABLE
+        }
+        c = vm.shape_proto(high(w))
+    }
+    return true
+}
+
+// `o.name = v`.
+fn (vm: mut Vm)->store_named(host: mut Host, o: Value, at: u32, v: Value, strict: bool) !Thrown {
+    let atom: u32 = low(vm.code.words[usize(at)])
+    if o.is_object() {
+        let c: u32 = o.cell()
+        let w: u64 = vm.w(c)
+        let shape: u32 = high(w)
+        let plain: bool = (w & O_EXOTIC) == 0 && (vm.w(shape) & (H_LAZY | H_DICTIONARY)) == 0
+        if plain && !(atom == A_PROTOTYPE && kind_of(w) == T_FUNCTION) {
+            let e: u64 = vm.find(shape, atom)
+            if e != NOT_FOUND {
+                if (high(e) & (WRITABLE | ACCESSOR)) == WRITABLE {
+                    vm->put(low(vm.w(c + 1)) + low(e), v.bits)
+                    vm->remember(at, shape, low(e), 0)
+                    return
+                }
+                if (high(e) & ACCESSOR) != 0 {
+                    vm->remember(at, shape, low(e), pair(THROUGH_ACCESSOR, vm.epoch))
+                }
+            } else if (
+                (w & O_NOT_EXTENSIBLE) == 0
+                && !(atom == A_LENGTH && kind_of(w) == T_ARRAY)
+                && vm.adds_freely(vm.shape_proto(shape), atom)
+            ) {
+                let count: u32 = vm.shape_count(shape)
+                vm->add_slot(c, atom, v.bits, PLAIN)
+                if (w & O_PROTOTYPE) == 0 {
+                    vm->remember(at, shape, count, pair(high(vm.w(c)), vm.epoch))
+                }
+                return
+            } else {
+                vm->remember_setter(at, shape, atom)
+            }
+        }
+    }
+    try vm->set_value(mut host, o, Key.atom(atom), v, strict)
+}
+
+// Makes the own property of a literal or a field.
+fn (vm: mut Vm)->define_named(host: mut Host, o: Value, at: u32, v: Value) !Thrown {
+    if !o.is_object() {
+        return vm->throw_damaged()
+    }
+    let atom: u32 = low(vm.code.words[usize(at)])
+    let c: u32 = o.cell()
+    let w: u64 = vm.w(c)
+    let shape: u32 = high(w)
+    if (
+        (w & (O_EXOTIC | O_NOT_EXTENSIBLE)) == 0
+        && (vm.w(shape) & (H_LAZY | H_DICTIONARY)) == 0
+        && !(atom == A_LENGTH && kind_of(w) == T_ARRAY)
+        && vm.find(shape, atom) == NOT_FOUND
+    ) {
+        let count: u32 = vm.shape_count(shape)
+        vm->add_slot(c, atom, v.bits, PLAIN)
+        if (w & O_PROTOTYPE) == 0 {
+            vm->remember(at, shape, count, pair(high(vm.w(c)), vm.epoch))
+        }
+        return
+    }
+    try vm->create_property(mut host, o, Key.atom(atom), v)
+}
+
+// The shape of a literal whose names are behind word `at`, which remembers it.
+fn (vm: mut Vm)->literal_shape(at: u32, count: u32) u32 {
+    var shape: u32 = vm.object_shape
+    for n in 0..<count {
+        let w: u64 = vm.code.words[usize(at + 1 + n / 2)]
+        let atom: u32
+        if n % 2 == 0 {
+            atom = low(w)
+        } else {
+            atom = high(w)
+        }
+        shape = vm->shape_with(shape, atom, PLAIN)
+    }
+    vm.code.words[usize(at)] = u64(shape)
+    return shape
+}
+
+// A key that needs no conversion a script could notice, for a number or an atom; null for others.
+fn (vm: mut Vm)->simple_key(v: Value) ?Key {
+    if v.is_int() {
+        if v.as_int() >= 0 {
+            return Key.index(u32(v.as_int()))
+        }
+        return null
+    }
+    if v.is_string() {
+        return vm->string_key(v.cell())
+    }
+    if v.is_symbol() {
+        return Key.symbol(v)
+    }
+    if v.is_number() {
+        let n: f64 = v.as_number()
+        if n >= 0.0 && n < 4294967295.0 {
+            let i = u32(n)
+            if f64(i) == n {
+                return Key.index(i)
+            }
+        }
+    }
+    return null
+}
+
+// The key that an object stands for. `o[key] += 1` asks the object once: what it said is kept for
+// the instruction that writes, which knows it by the object. The last one is the right one, even
+// when an error left others.
+fn (vm: mut Vm)->first_key(host: mut Host, v: Value) Key!Thrown {
+    let i: u64 = vm.code.words[usize(vm.pc - 1)]
+    let key: Key = try vm->to_key(mut host, v)
+    let op: u8 = u8.wrap(i)
+    if v.is_object() && rx(i) != 0 && (op == OP_GET_INDEX || op == OP_GET_SUPER_INDEX) {
+        if vm.made_keys.len() > 10_000 {
+            vm.made_keys->clear()
+        }
+        vm.made_keys->push(MadeKey{ object: v, key: key })
+    }
+    return key
+}
+
+fn (vm: mut Vm)->second_key(host: mut Host, v: Value) Key!Thrown {
+    if v.is_object() && (rx(vm.code.words[usize(vm.pc - 1)]) & 2) != 0 {
+        for at in (0..<vm.made_keys.len()).reversed() {
+            if vm.made_keys[at].object == v {
+                let key: Key = vm.made_keys[at].key
+                vm.made_keys->keep_first(at)
+                return key
+            }
+        }
+    }
+    return try vm->to_key(mut host, v)
+}
+
+// `o[key]`.
+fn (vm: mut Vm)->load_index(host: mut Host, o: Value, key: Value) Value!Thrown {
+    if key.is_int() && key.as_int() >= 0 {
+        let i: u32 = low(key.bits)
+        if o.is_string() {
+            if i < vm.text_length(o.cell()) {
+                return Value.string_at(vm->part_of(o.cell(), i, i + 1))
+            }
+        } else if o.is_object() && kind_of(vm.w(o.cell())) == T_TYPED_ARRAY {
+            let v: Value = vm->typed_get(o.cell(), i)
+            if v.is_hole() {
+                return UNDEFINED
+            }
+            return v
+        }
+    }
+    if o.is_nullish() {
+        let known: ?Key = vm->simple_key(key)
+        if known != null {
+            return vm->throw_no_property(o, known, "read")
+        }
+        if key.is_object() {
+            return vm->throw_type("Cannot read properties of ${vm.show(o)}")
+        }
+    }
+    let known: ?Key = vm->simple_key(key)
+    if known != null {
+        if o.is_object() && !known.is_index() {
+            return try vm->load_atom(mut host, o, known.as_atom(), 0)
+        }
+        return try vm->get_value(mut host, o, known)
+    }
+    let k: Key = try vm->first_key(mut host, key)
+    return try vm->get_value(mut host, o, k)
+}
+
+// `o[key] = v`.
+fn (vm: mut Vm)->store_index(host: mut Host, o: Value, key: Value, v: Value, strict: bool) !Thrown {
+    if key.is_int() && key.as_int() >= 0 && o.is_object() {
+        let i: u32 = low(key.bits)
+        let c: u32 = o.cell()
+        let w: u64 = vm.w(c)
+        if kind_of(w) == T_TYPED_ARRAY {
+            try vm->typed_set(mut host, c, i, v)
+            return
+        }
+        if (
+            kind_of(w) == T_ARRAY
+            && (w & (O_NOT_EXTENSIBLE | O_PROTOTYPE | O_EXOTIC)) == 0
+            && !vm.inherited_elements
+            && i == low(vm.w(c + 2))
+            && (vm.w(c + 2) & A_FIXED_LENGTH) == 0
+        ) {
+            vm->append_element(c, v.bits)
+            return
+        }
+    }
+    let known: ?Key = vm->simple_key(key)
+    if known != null {
+        try vm->set_value(mut host, o, known, v, strict)
+        return
+    }
+    if o.is_nullish() {
+        return vm->throw_type("Cannot set properties of ${vm.show(o)}")
+    }
+    let k: Key = try vm->second_key(mut host, key)
+    try vm->set_value(mut host, o, k, v, strict)
+}
+
+// Calls.
+
+// A call of what is no function of ours or an ordinary native.
+fn (vm: mut Vm)->call_other(host: mut Host, at: u32, count: u32, constructing: bool) Value!Thrown {
+    let f: Value = vm.on_stack(at)
+    let bit: u64
+    if constructing {
+        bit = O_CONSTRUCTOR
+    } else {
+        bit = O_CALLABLE
+    }
+    if !f.is_object() || (vm.w(f.cell()) & bit) == 0 {
+        return vm->throw_no_function(f, constructing)
+    }
+    let before: u32 = vm.sp
+    if vm.sp < at + 2 + count {
+        vm.sp = at + 2 + count
+    }
+    let r: Value!Thrown = vm->call_at(mut host, at, count, constructing)
+    vm.sp = before
+    if r.error != null {
+        return r.error
+    }
+    return r
+}
+
+// The TypeError of a call in our code: it names what the source calls.
+fn (vm: mut Vm)->throw_no_function(f: Value, constructing: bool) Thrown {
+    let complaint: syntax::Complaint
+    if constructing {
+        if vm.is_super_call(vm.fp, vm.pc) {
+            return vm->throw_no_super(f)
+        }
+        complaint = syntax::Complaint.Construct
+    } else {
+        complaint = syntax::Complaint.Call
+    }
+    let site: syntax::Site = vm->find_site(complaint)
+    if site.manner == syntax::Manner.Unknown {
+        return vm->throw_not_callable(f, constructing)
+    }
+    if constructing {
+        return vm->throw_type("${site.text} is not a constructor")
+    }
+    return vm->throw_type("${site.text} is not a function")
+}
+
+fn (vm: mut Vm)->throw_no_super(parent: Value) Thrown {
+    let name: String = vm.plain_function_name(vm.on_stack(vm.fp).cell())
+    let class: String
+    if name == "" {
+        class = "anonymous class"
+    } else {
+        class = name
+    }
+    var shown: String = ""
+    if parent.is_object() && kind_of(vm.w(parent.cell())) == T_FUNCTION {
+        shown = vm.plain_function_name(parent.cell())
+    } else if !vm.is_callable(parent) {
+        shown = vm.show(parent)
+    }
+    if shown == "" {
+        shown = "null"
+    }
+    return vm->throw_type("Super constructor ${shown} of ${class} is not a constructor")
+}
+
+// How many properties the instances of a constructor end up with decides what room the next get.
+fn (vm: mut Vm)->learn_instance(fp: u32, made: u64) {
+    let info: u32 = low(vm.w(vm.on_stack(fp).cell() + 2))
+    let w: u64 = vm.w(info + 3)
+    let count: u32 = vm.shape_count(high(vm.w(low(made))))
+    if count > high(w) && count <= 64 {
+        vm->put(info + 3, pair(low(w), count))
+    }
+}

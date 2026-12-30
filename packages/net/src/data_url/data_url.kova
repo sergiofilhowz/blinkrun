@@ -1,0 +1,253 @@
+// Answers that need no network: `data:` addresses, and what is kept behind a `blob:` one.
+
+import net::headers
+import net::mime
+import net::url
+import std
+import std::ascii
+import std::math
+
+pub struct Data {
+    pub kind: mime::MimeType,
+    pub bytes: List<u8>,
+}
+
+// Base64 as `atob` takes it: blanks anywhere, padding or not. Null for what isn't.
+pub fn forgiving_base64(text: []u8) ?List<u8> {
+    var out = List<u8>.new()
+    out->reserve(text.len() / 4 * 3 + 3)
+    var bits: u32 = 0
+    var count: u32 = 0
+    var digits: usize = 0
+    var padding: usize = 0
+    for b in text {
+        if b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == 0x0C {
+            continue
+        }
+        if b == '=' {
+            padding += 1
+            continue
+        }
+        if padding > 0 {
+            return null
+        }
+        let value: u32
+        if b >= 'A' && b <= 'Z' {
+            value = u32(b - 'A')
+        } else if b >= 'a' && b <= 'z' {
+            value = u32(b - 'a') + 26
+        } else if ascii::is_digit(b) {
+            value = u32(b - '0') + 52
+        } else if b == '+' {
+            value = 62
+        } else if b == '/' {
+            value = 63
+        } else {
+            return null
+        }
+        digits += 1
+        bits = ((bits << 6) | value) & 0xFFFFFF
+        count += 6
+        if count >= 8 {
+            count -= 8
+            out->push(u8((bits >> count) & 0xFF))
+        }
+    }
+    if digits % 4 == 1 {
+        return null
+    }
+    if padding > 0 && (padding > 2 || (digits + padding) % 4 != 0) {
+        return null
+    }
+    return out
+}
+
+// The content of a `data:` address, null when it is none that can be read.
+pub fn parse(u: url::Url) ?Data {
+    if u.scheme() != "data" {
+        return null
+    }
+    let text: String = u.without_fragment()[5..]
+    let comma: ?usize = text.index_of(",")
+    if comma == null {
+        return null
+    }
+    let body: String = url::decode(text[(comma + 1)..])
+    var essence = ""
+    var charset = ""
+    var is_base64: bool = false
+    var is_first: bool = true
+    // As Chromium does, unlike the standard: `base64` anywhere, and no parameter but `charset`.
+    for piece in text[..<comma].split(";") {
+        let item: String = headers::trimmed(piece)
+        if is_first {
+            essence = ascii::lower(item)
+            is_first = false
+        } else if ascii::equal_ignore_case(item, "base64") {
+            is_base64 = true
+        } else if (
+            charset.len() == 0
+            && item.len() >= 8
+            && ascii::equal_ignore_case(item[..<8], "charset=")
+        ) {
+            charset = item[8..].clone()
+            if !headers::is_token(charset) {
+                return null
+            }
+        }
+    }
+    let known: ?mime::MimeType = mime::MimeType.parse(essence)
+    var parsed: mime::MimeType = mime::MimeType.of("text/plain")
+    if known != null {
+        parsed = known.clone()
+    } else if essence.len() > 0 || charset.len() == 0 {
+        charset = "US-ASCII"
+    }
+    if charset.len() > 0 {
+        parsed.parameters->push(mime::Parameter{ name: "charset", value: own charset })
+    }
+    if is_base64 {
+        let bytes: ?List<u8> = forgiving_base64(body.bytes())
+        if bytes == null {
+            return null
+        }
+        return Data{ kind: parsed.clone(), bytes: bytes.clone() }
+    }
+    var bytes = List<u8>.new()
+    bytes->append(body.bytes())
+    return Data{ kind: parsed.clone(), bytes: own bytes }
+}
+
+// An answer made here. The body is the bytes from `from` to before `to` of the whole.
+pub struct Answer {
+    pub status: u16,
+    pub reason: String,
+    pub headers: headers::Headers,
+    pub from: u64,
+    pub to: u64,
+}
+
+pub fn (d: Data).answer() Answer {
+    var out: headers::Headers = headers::Headers.new()
+    out->add("Content-Type", d.kind.serialize())
+    return Answer{ status: 200, reason: "OK", headers: own out, from: 0, to: u64(d.bytes.len()) }
+}
+
+// The answer for a blob of `length` bytes. `range` is the request's `Range`, as `<video>` sends;
+// null when it can't be satisfied.
+pub fn answer_of_blob(kind: String, length: u64, range: ?String) ?Answer {
+    var out: headers::Headers = headers::Headers.new()
+    let from: u64
+    var to: u64 = length
+    let status: u16
+    let reason: String
+    let wanted: List<ByteRange> = parse_ranges(range ?? "")
+    if wanted.len() > 1 {
+        // Chromium serves no two parts at once.
+        return null
+    }
+    if wanted.len() == 1 {
+        let first: ?u64 = wanted[0].first
+        let last: u64 = wanted[0].last ?? length
+        if first == null {
+            from = length - math::min(last, length)
+        } else {
+            from = first
+            if last < length {
+                to = last + 1
+            }
+        }
+        if from >= to {
+            return null
+        }
+        status = 206
+        reason = "Partial Content"
+    } else {
+        from = 0
+        status = 200
+        reason = "OK"
+    }
+    out->add("Content-Length", "${to - from}")
+    if kind.len() > 0 {
+        out->add("Content-Type", kind)
+    }
+    if status == 206 {
+        out->add("Content-Range", "bytes ${from}-${to - 1}/${length}")
+    }
+    return Answer{ status: status, reason: own reason, headers: own out, from: from, to: to }
+}
+
+struct ByteRange {
+    first: ?u64,
+    last: ?u64,
+}
+
+// `bytes=0-5`, `bytes=5-` or `bytes=-5`, several behind commas, and spaces between the parts. Empty
+// when it is written wrong: it counts for nothing then.
+fn parse_ranges(text: String) List<ByteRange> {
+    var out = List<ByteRange>.new()
+    let unit: ?std::Cut = text.cut("=")
+    if unit == null || !ascii::equal_ignore_case(unit.before.trim(), "bytes") {
+        return out
+    }
+    for part in unit.after.split(",") {
+        if part.trim() == "" {
+            continue
+        }
+        let one: ?ByteRange = parse_range(part)
+        if one == null {
+            return List<ByteRange>.new()
+        }
+        out->push(one)
+    }
+    return out
+}
+
+fn parse_range(text: String) ?ByteRange {
+    let cut: ?std::Cut = text.cut("-")
+    if cut == null {
+        return null
+    }
+    let before: String = cut.before.trim()
+    let after: String = cut.after.trim()
+    if !is_digits(before) || !is_digits(after) {
+        return null
+    }
+    let first: ?u64 = u64.parse(before)
+    let last: ?u64 = u64.parse(after)
+    if first == null && (last == null || last == 0) {
+        return null
+    }
+    if first != null && last != null && first > last {
+        return null
+    }
+    return ByteRange{ first: first, last: last }
+}
+
+fn is_digits(text: String) bool {
+    for b in text.bytes() {
+        if b < '0' || b > '9' {
+            return false
+        }
+    }
+    return true
+}
+
+// A new `blob:` address. `random` makes its UUID (version 4).
+pub fn blob_address(origin: url::Origin, random: [16]u8) String {
+    var out = "blob:${origin.serialize()}/"
+    for i, b in random {
+        var value: u8 = b
+        if i == 6 {
+            value = (b & 0x0F) | 0x40
+        }
+        if i == 8 {
+            value = (b & 0x3F) | 0x80
+        }
+        if i == 4 || i == 6 || i == 8 || i == 10 {
+            out->push('-')
+        }
+        out->append("${value:02x}")
+    }
+    return out
+}

@@ -1,0 +1,29 @@
+<!DOCTYPE html><!-- shot {"width": 720, "height": 760} -->
+<meta charset="utf-8">
+<!-- Where the ground of a scrolling box is painted, and how boxes are cut whose edges lie within px. -->
+<style>
+body{margin:0;font:13px Arial;background:#456}
+.d{position:absolute;width:200px;height:50px;overflow-y:auto;background:#fff}
+.d i{display:block;height:200px;font-style:normal}
+.r{border-radius:12px}
+.w{will-change:transform}
+</style>
+<div class="d" style="left:10px;top:10.25px"><i>quarter</i></div>
+<div class="d" style="left:240.5px;top:10.5px"><i>half</i></div>
+<div class="d r" style="left:470.3px;top:10.7px"><i>rounded</i></div>
+<div class="d" style="left:10px;top:80.25px;border:2px solid #c33"><i>opaque border</i></div>
+<div class="d" style="left:240px;top:80.25px;border:4px solid rgba(200,40,40,.4)"><i>border seen through</i></div>
+<div class="d r" style="left:470px;top:80px;border:4px dashed #c33"><i>dashed, rounded</i></div>
+<div class="d" style="left:10px;top:150.4px;background:rgba(255,255,255,.6)"><i>ground seen through</i></div>
+<div class="d" style="left:240px;top:150.4px;border:4px solid rgba(200,40,40,.4);background:rgba(255,255,255,.6)"><i>both seen through</i></div>
+<div class="d r" style="left:470px;top:150.4px;background:linear-gradient(#fff,#fc8)"><i>gradient</i></div>
+<div class="d" style="left:10px;top:220.6px;padding:6px;border:4px solid rgba(200,40,40,.4);background-clip:padding-box"><i>padding-box</i></div>
+<div class="d" style="left:240px;top:220.6px;padding:6px;border:4px solid rgba(200,40,40,.4);background-clip:content-box"><i>content-box</i></div>
+<div class="d r" style="left:470px;top:220.6px;box-shadow:inset 0 0 6px #06c"><i>inner shadow</i></div>
+<div class="d" style="left:10px;top:300.25px;box-shadow:0 4px 10px rgba(0,0,0,.8)"><i>shadow</i></div>
+<div class="d r" style="left:240px;top:300.25px;box-shadow:0 4px 10px rgba(0,0,0,.8)"><i>shadow, rounded</i></div>
+<div class="d r" style="left:470px;top:300.25px;opacity:.7"><i>faded</i></div>
+<div class="d r" style="left:10px;top:380.25px"><i style="background:#cdf">ground in it</i></div>
+<div class="d r w" style="left:240px;top:380.25px"><i style="background:#cdf">will-change</i></div>
+<div class="d r" style="left:470px;top:380.25px;overflow:hidden"><i style="background:#cdf">hidden</i></div>
+<div class="d r" style="left:10.4px;top:450.4px;width:680px;height:290px"><i style="height:700px"><b style="display:block;position:sticky;top:0;background:#fd8">sticky</b>larger than a tile</i></div>

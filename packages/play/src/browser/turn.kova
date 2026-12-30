@@ -1,0 +1,622 @@
+import jsvm
+import play::clone
+import play::os
+import std::math
+import std::mem
+import web
+
+// One turn of a page: what came for it goes in, its tasks run, a frame is drawn if one is due, and
+// the operations that wait are tried whenever something moved. All that is due now is done before
+// the turn ends.
+
+// A page whose timers never end must let the others have their turn.
+const MOST_ROUNDS: u32 = 1000
+
+// How often in a row a turn may be cut short before the operations look at the page all the same.
+const MOST_CUTS: u32 = 4
+
+// What only the browser can do, which the turn leaves behind.
+enum Asked {
+    Io {
+        request: web::IoRequest,
+    },
+    // A request of a document that is being replaced.
+    Part {
+        request: u32,
+    },
+    // The request of a document is told to be over once its frame shows it, or doesn't after all.
+    Over {
+        record: u32,
+        is_shown: bool,
+        // All of the answer has come.
+        is_whole: bool,
+    },
+    Popup {
+        url: String,
+        name: String,
+        features: String,
+        tab: u32,
+    },
+    Download {
+        fetch: u32,
+        bytes: List<u8>,
+        url: String,
+        name: String,
+    },
+    Close {
+        reason: String,
+        // Who asked for it: answered once the page has said `close`, 0 when nobody waits.
+        op: u32,
+    },
+}
+
+// What the loop does for a page after its turn, and how much the page had said by then: what a test
+// hears keeps its order.
+struct Wish {
+    after: usize,
+    asked: Asked,
+}
+
+fn (p: mut Page)->ask(asked: own Asked) {
+    p.asked->push(Wish{ after: p.out.len(), asked: own asked })
+}
+
+// The request for a document that a frame is to show.
+struct DocumentLoad {
+    frame: u32,
+    id: u32,
+    is_shown: bool = false,
+    is_over: bool = false,
+}
+
+fn (p: mut Page)->turn(template: web::Tab, now: f64) {
+    p.now = now
+    p.heard = now
+    p->take_inbound()
+    if p.letters.len() > 0 {
+        p.tab->receive(p.letters)
+        p.letters->clear()
+    }
+    p->look_around()
+    if p.is_behind(now) {
+        // The turn comes late. In a browser that waits for nobody a timer that ran out before the
+        // test asked has done its work by then: the test sees what it left.
+        p->run_due(template)
+    }
+    p->obey_all()
+    p->run_waits()
+    for _ in 0..<MOST_ROUNDS {
+        p->run_due(template)
+        let acted: bool = p->run_waits()
+        p->look_around()
+        let due: ?f64 = p.tab.next_deadline()
+        let more: bool = due != null && due <= p.heard && !p.tab.page.wants_frame()
+        if !acted && !more && p.next_wait() > p.heard {
+            break
+        }
+    }
+    p.now = p.clock()
+    p.tab->render(p.now)
+    p->tell_tools()
+    p->record()
+    p->film()
+    p->look_around()
+    // Before the last look at what waits: `goto(…, { waitUntil: 'networkidle' })` has nothing else
+    // that would wake it.
+    p->settle_quiet()
+    p->run_waits()
+    // The page's collector runs after tasks, and what a test evaluates is none: a spec that only
+    // evaluates would never have one.
+    p.tab.page->after_task(mut p.tab.vm)
+    p->strain()
+    p->look_around()
+    p->end_documents(null)
+}
+
+// Runs what is due. The time of a turn may run out between two tasks, but a test's question comes
+// after them in a browser: it would find a picture in the page that has no size yet.
+fn (p: mut Page)->run_due(template: web::Tab) {
+    for _ in 0..=MOST_CUTS {
+        // The clock goes on while scripts run. What is given a time that lies behind sets the
+        // page's own clock back.
+        p.now = p.clock()
+        p.tab->run_tasks(template, p.now)
+        p->strain()
+        p.rounds += 1
+        p->look_around()
+        p->let_through()
+        if !p.is_behind(p.now) {
+            break
+        }
+    }
+}
+
+// Whether the page has left something undone that was due before a time.
+fn (p: Page).is_behind(time: f64) bool {
+    let timer: ?f64 = p.tab.page.timers.next_time()
+    return p.tab.page.tasks.waiting() > 0 || (timer != null && timer < time)
+}
+
+fn (p: mut Page)->strain() {
+    if p.strains && p.tab.vm.wants_collection() {
+        p.tab.page->collect(mut p.tab.vm)
+    }
+}
+
+// What the network brought. A request counts for `networkidle` until its end.
+fn (p: mut Page)->take_inbound() {
+    var events: List<web::IoEvent> = mem::replace(mut p.inbound, List<web::IoEvent>.new())
+    for let event = events->pop_first() {
+        var over: u32 = 0
+        match event {
+            web::IoEvent.End => over = event.id
+            web::IoEvent.Failed => over = event.id
+            web::IoEvent.SocketOpened, web::IoEvent.SocketMessage => p.asked_at = 0
+            web::IoEvent.SocketFailed, web::IoEvent.SocketClosed => p.asked_at = 0
+            _ => {}
+        }
+        p->fetch_ended(over)
+        p->tell_end(over)
+        p.tab->finish(own event)
+    }
+}
+
+fn (p: mut Page)->fetch_ended(id: u32) {
+    let frame: ?u32 = p.fetches->remove(id)
+    if frame != null {
+        p->request_ended(frame)
+    }
+}
+
+// Some requests are told to be over by the page, for something comes before that: the line of the
+// console about a 404, or what a document asks for as it is read.
+fn (p: mut Page)->tell_end(id: u32) {
+    if id == 0 {
+        return
+    }
+    let record: ?u32 = p.closing->remove(id)
+    if record != null {
+        p->look_around()
+        p->ask(Asked.Over{ record: record, is_shown: true, is_whole: true })
+        return
+    }
+    for i in 0..<p.documents_loading.len() {
+        let it: mut DocumentLoad = mut p.documents_loading[i]
+        if it.id == id {
+            it.is_over = true
+        }
+    }
+}
+
+// `fetch`: of the document that the frame shows from now on; 0 when it is to show none of those
+// that it waits for.
+fn (p: mut Page)->document_shown(frame: u32, fetch: u32) {
+    // From the end, as some go.
+    var i: usize = p.documents_loading.len()
+    for i > 0 {
+        i -= 1
+        let it: mut DocumentLoad = mut p.documents_loading[i]
+        if it.frame != frame {
+            continue
+        }
+        if it.id == fetch {
+            it.is_shown = true
+        } else if fetch != 0 || !it.is_shown {
+            // A document that is there is read on until another one comes.
+            let old: DocumentLoad = p.documents_loading->remove_at(i)
+            p->ask(
+                Asked.Over{
+                    record: p.finals.get(old.id) ?? old.id,
+                    is_shown: false,
+                    is_whole: old.is_over,
+                },
+            )
+        }
+    }
+}
+
+// Chromium shows a document when its first bytes come and reads it as they come, so its request
+// ends after what the document asked for, and before it is said to be ready. `frame`: null for all.
+fn (p: mut Page)->end_documents(frame: ?u32) {
+    // From the end, as some go.
+    var i: usize = p.documents_loading.len()
+    for i > 0 {
+        i -= 1
+        let it: DocumentLoad = p.documents_loading[i]
+        if it.is_shown && it.is_over && (frame == null || frame == it.frame) {
+            p.documents_loading->remove_at(i)
+            p->ask(
+                Asked.Over{ record: p.finals.get(it.id) ?? it.id, is_shown: true, is_whole: true },
+            )
+        }
+    }
+}
+
+// When the page wants its next turn though nothing comes for it; infinity: never.
+pub fn (p: Page).next_deadline() f64 {
+    var first: f64 = math::min(p.next_wait(), p.next_quiet())
+    let due: ?f64 = p.tab.next_deadline()
+    if due != null {
+        first = math::min(first, due)
+    }
+    for wait in p.waits {
+        if wait.hurries {
+            return p.now
+        }
+    }
+    first = math::min(first, p.next_picture())
+    if p.recorder != null && p.recorder.due != null {
+        first = math::min(first, p.recorder.due)
+    }
+    return first
+}
+
+// Takes what the page asked for and said.
+fn (p: mut Page)->look_around() {
+    var requests: List<web::IoRequest> = p.tab->take_io()
+    var events: List<web::PageEvent> = p.tab->take_events()
+    let last: List<Replaced> = replaced_in(events)
+    var at: usize = 0
+    for let request = requests->pop_first() {
+        match request {
+            web::IoRequest.Fetch => {
+                // What the page said before it asked comes first.
+                for at < request.request.place && events.len() > 0 {
+                    p->hear_next(mut events, at, last)
+                    at += 1
+                }
+                if request.request.navigation {
+                    let frame: u32 = request.request.frame
+                    p->document_shown(frame, 0)
+                    p.documents_loading->push(
+                        DocumentLoad{ frame: frame, id: request.request.id, .. },
+                    )
+                    p.loading->put(frame, request.request.id)
+                } else {
+                    p->request_began(request.request.frame)
+                    p.fetches->put(request.request.id, request.request.frame)
+                }
+            }
+            web::IoRequest.Answered => {
+                if !is_told_of_blob(p.is_routed, request.failure) {
+                    continue
+                }
+                for at < request.request.place && events.len() > 0 {
+                    p->hear_next(mut events, at, last)
+                    at += 1
+                }
+                if request.request.navigation && request.failure == "" {
+                    let frame: u32 = request.request.frame
+                    p->document_shown(frame, 0)
+                    p.documents_loading->push(
+                        DocumentLoad{ frame: frame, id: request.request.id, is_over: true, .. },
+                    )
+                    p.blob_documents->put(frame, request.request.id)
+                }
+            }
+            // Nothing comes for it any more.
+            web::IoRequest.Refuse => p->fetch_ended(request.id)
+            web::IoRequest.Cancel => {
+                p->fetch_ended(request.id)
+                if last.len() > 0 {
+                    p->ask(Asked.Part{ request: request.id })
+                    continue
+                }
+            }
+            web::IoRequest.SocketOpen, web::IoRequest.SocketSend => p.asked_at = p.now
+            _ => {}
+        }
+        p->ask(Asked.Io{ request: own request })
+    }
+    for events.len() > 0 {
+        p->hear_next(mut events, at, last)
+        at += 1
+    }
+}
+
+// `at`: where the first of `events` stood in the list that `last` is about.
+fn (p: mut Page)->hear_next(events: mut List<web::PageEvent>, at: usize, last: []Replaced) {
+    let event: ?web::PageEvent = events->pop_first()
+    if event == null {
+        return
+    }
+    // The values of a document that has been replaced since went with it.
+    if is_of_the_past(event, at, last) {
+        p->hear_the_past(event)
+    } else {
+        p->hear(own event)
+    }
+}
+
+// Where in a list of events a frame got its last document.
+struct Replaced {
+    frame: u32,
+    at: usize,
+}
+
+fn replaced_in(events: []web::PageEvent) List<Replaced> {
+    var out = List<Replaced>.new()
+    for i, event in events {
+        match event {
+            web::PageEvent.Committed => {
+                if !event.same_document {
+                    out->push(Replaced{ frame: event.frame, at: i })
+                }
+            }
+            _ => {}
+        }
+    }
+    return out
+}
+
+fn is_of_the_past(event: web::PageEvent, at: usize, replaced: []Replaced) bool {
+    let frame: u32
+    match event {
+        web::PageEvent.Console => frame = event.frame
+        web::PageEvent.Thrown => frame = event.frame
+        web::PageEvent.Called => frame = event.frame
+        _ => return false
+    }
+    for it in replaced {
+        if it.frame == frame && it.at > at {
+            return true
+        }
+    }
+    return false
+}
+
+// A line of the console still has its text; nobody waits for the answer to a call any more.
+fn (p: mut Page)->hear_the_past(event: web::PageEvent) {
+    match event {
+        web::PageEvent.Console => {
+            var plain: web::PageEvent = event.clone()
+            match plain {
+                web::PageEvent.Console => plain.args = List<jsvm::Value>.new()
+                _ => {}
+            }
+            p->hear_console(own plain)
+        }
+        _ => {}
+    }
+}
+
+// For `BLINKRUN_TRACE=1`.
+fn (p: Page).note(text: String) {
+    if p.traces && os::write_all(2, "${text}\n".bytes()).error != null {}
+}
+
+fn (p: mut Page)->hear(event: own web::PageEvent) {
+    match event {
+        web::PageEvent.Console => p->hear_console(own event)
+        web::PageEvent.Thrown => {
+            let it: Said = p->said_by(event.frame, event.value)
+            p.note("thrown ${it.stack}")
+            p->remark("thrown ${it.stack}")
+            var data = Record.new()
+            if it.name != "" || it.message != "" {
+                data->text("name", it.name)
+                data->text("message", it.message)
+                data->text("stack", it.stack)
+            } else {
+                // Playwright reads name and message out of what V8 calls the value.
+                let shown: String = p->text_from(event.frame, "description", [event.value])
+                let colon: ?usize = shown.index_of(":")
+                if colon != null && colon + 2 <= shown.len() {
+                    data->text("name", shown[0..<colon])
+                    data->text("message", shown[(colon + 2)..])
+                } else {
+                    data->text("name", "")
+                    data->text("message", shown)
+                }
+                data->text("stack", "")
+            }
+            p->say("pageerror", u64(p.id), p->jot_error(data->data()))
+        }
+        web::PageEvent.FrameAttached => {
+            var data = Record.new()
+            data->number("frame", f64(p.frame_id(event.frame)))
+            data->number("parent", f64(p.frame_id(event.parent)))
+            // Both come with its first document.
+            data->text("name", "")
+            data->text("url", "")
+            p->note_frame(event.frame)
+            p->say("frameattached", u64(p.id), data->data())
+        }
+        web::PageEvent.FrameDetached => {
+            var data = Record.new()
+            data->number("frame", f64(p.frame_id(event.frame)))
+            p->say("framedetached", u64(p.id), data->data())
+            p->forget_document(event.frame)
+            if p.states->remove(event.frame) == null {}
+            if p.documents->remove(event.frame) == null {}
+            if p.loading->remove(event.frame) == null {}
+            p->document_shown(event.frame, 0)
+            p->fail_in_frame(event.frame, "Frame was detached")
+        }
+        web::PageEvent.Committed => {
+            var fetch: u32 = event.fetch
+            if !event.same_document {
+                let own_answer: ?u32 = p.blob_documents->remove(event.frame)
+                if fetch == 0 && event.url.starts_with("blob:") {
+                    fetch = own_answer ?? 0
+                }
+            }
+            p->committed(event.frame, event.navigation, fetch, event.same_document, event.url)
+            if !event.same_document {
+                p->document_shown(event.frame, fetch)
+            }
+        }
+        web::PageEvent.NavigationFailed => {
+            p->document_shown(event.frame, 0)
+            p->navigation_failed(event.frame, event.navigation, event.url, event.text)
+        }
+        web::PageEvent.Loaded => {
+            p->end_documents(event.frame)
+            p->loaded(event.frame, event.state)
+        }
+        web::PageEvent.Popup => {
+            p->ask(
+                Asked.Popup{
+                    url: own event.url,
+                    name: own event.name,
+                    features: own event.features,
+                    tab: event.tab,
+                },
+            )
+        }
+        web::PageEvent.Download => {
+            if p.loading.contains(event.frame) {
+                p.downloading = event.frame
+            }
+            p->ask(
+                Asked.Download{
+                    fetch: event.fetch,
+                    bytes: own event.bytes,
+                    url: own event.url,
+                    name: own event.suggested_name,
+                },
+            )
+        }
+        web::PageEvent.FileChooser => {
+            var data = Record.new()
+            data->put("element", p->node_handle(event.frame, event.node))
+            data->flag("isMultiple", event.multiple)
+            p->say("filechooser", u64(p.id), data->data())
+        }
+        web::PageEvent.Called => p->hear_call(event.frame, event.name, event.call, event.args)
+        web::PageEvent.WorkerStarted => {
+            p.workers->push(event.worker)
+            var data = Record.new()
+            data->number("worker", f64(p.worker_id(event.worker)))
+            data->number("page", f64(p.id))
+            data->text("url", event.url)
+            p->say("worker", u64(p.context), data->data())
+        }
+        web::PageEvent.WorkerEnded => p->say("workerclose", p.worker_id(event.worker), Data.None)
+        web::PageEvent.Closed => p->ask(Asked.Close{ reason: "", op: 0 })
+    }
+}
+
+fn (p: mut Page)->hear_console(event: own web::PageEvent) {
+    match event {
+        web::PageEvent.Console => {
+            p.note("console ${event.kind} ${event.text}")
+            p->remark("console ${event.kind} ${event.text}")
+            p->jot_console(event)
+            p->remember_line(event)
+            if !p.listens_to_console || p.lines.len() == 0 {
+                return
+            }
+            let line: PastLine = p.lines[p.lines.len() - 1].clone()
+            let data: Data = p->line_data(line)
+            p->say("console", u64(p.id), own data)
+        }
+        _ => {}
+    }
+}
+
+// ---- exposed functions --------------------------------------------------------------------------------------------
+
+pub struct Exposed {
+    pub name: String,
+    pub needs_handle: bool,
+}
+
+struct Called {
+    frame: u32,
+    document: u32,
+    // `web`'s number of the call.
+    call: u32,
+}
+
+fn (p: mut Page)->hear_call(frame: u32, name: String, call: u32, args: jsvm::Value) {
+    let id: u32 = p.next_handle
+    p.next_handle += 1
+    p.calls->put(id, Called{ frame: frame, document: p.document_in(frame), call: call })
+    var data = Record.new()
+    data->number("call", f64(p.handle_id(id)))
+    data->text("name", name)
+    data->number("frame", f64(p.frame_id(frame)))
+    var needs_handle: bool = false
+    for it in p.exposed {
+        needs_handle = needs_handle || (it.name == name && it.needs_handle)
+    }
+    if needs_handle {
+        let items: List<jsvm::Value> = p->items_in(frame, args)
+        if items.len() > 1 {
+            p.calls->remove(id)
+            let kind: jsvm::Value = p->string_in(frame, "Error")
+            let message: jsvm::Value = p->string_in(
+                frame,
+                "exposeBindingHandle supports a single argument, ${items.len()} received",
+            )
+            let stack: jsvm::Value = p->string_in(frame, "")
+            let reason: jsvm::Value!Failure = p->ask_helper(frame, "error", [kind, message, stack])
+            if reason.error == null {
+                p.tab->answer(frame, call, false, reason)
+            }
+            return
+        }
+        let first: jsvm::Value
+        if items.len() > 0 {
+            first = items[0]
+        } else {
+            first = jsvm::UNDEFINED
+        }
+        data->put("handle", p->new_handle(frame, first))
+    } else {
+        let bundle: clone::Packed!Failure = p->pack_from(frame, args)
+        if bundle.error != null {
+            p.calls->remove(id)
+            let reason: jsvm::Value = p->string_in(frame, bundle.error.message)
+            p.tab->answer(frame, call, false, reason)
+            return
+        }
+        data->put("args", Data.Value{ value: bundle.clone() })
+    }
+    p->say("binding", u64(p.id), data->data())
+}
+
+// `N.bindingResult`.
+pub fn (p: mut Page)->answer_call(id: u64, problem: ?Failure, value: clone::Packed) {
+    let called: ?Called = p.calls->remove(u32(id & 0x7FFF_FFFF))
+    if called == null || called.document != p.document_in(called.frame) {
+        return
+    }
+    if problem != null {
+        let name: jsvm::Value = p->string_in(called.frame, problem.name)
+        let message: jsvm::Value = p->string_in(called.frame, problem.message)
+        let stack: jsvm::Value = p->string_in(called.frame, problem.stack ?? "")
+        let reason: jsvm::Value!Failure = p->ask_helper(
+            called.frame,
+            "error",
+            [name, message, stack],
+        )
+        if reason.error == null {
+            p.tab->answer(called.frame, called.call, false, reason)
+        }
+        return
+    }
+    let made: jsvm::Value!Failure = p->unpack_in(called.frame, value)
+    if made.error != null {
+        let reason: jsvm::Value = p->string_in(called.frame, made.error.message)
+        p.tab->answer(called.frame, called.call, false, reason)
+        return
+    }
+    p.tab->answer(called.frame, called.call, true, made)
+}
+
+fn (p: mut Page)->fail_in_frame(frame: u32, message: String) {
+    var left: List<Wait> = mem::replace(mut p.waits, List<Wait>.new())
+    for let next = left->pop_first() {
+        var wait: Wait = own next
+        if wait.frame != frame {
+            p.waits->push(own wait)
+            continue
+        }
+        p->let_go(mut wait)
+        var failure: Failure = Failure.plain(message)
+        failure.log = wait.log.lines.clone()
+        p->fail(wait.id, own failure)
+    }
+}

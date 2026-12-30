@@ -1,0 +1,1871 @@
+// Columns, after Blink's `ColumnLayoutAlgorithm`.
+//
+// The contents are first laid out as one tall strip, as wide as a column. The strip is then cut:
+// what a column's end would go through moves down to the start of the next one, and the boxes
+// around it grow by as much. Everything in the container keeps the coordinates of the strip;
+// `ColumnFlow` tells where each part of the strip is shown.
+//
+// Lines, replaced elements, scroll containers and boxes with `break-inside: avoid` aren't cut. Nor
+// are flex containers, grids, tables and columns in columns, as long as a column has room for them;
+// Blink breaks those between their rows.
+
+import css
+import std
+
+// How a container's strip is shown.
+pub struct ColumnFlow {
+    wd: u8,
+    // The size of the strip, physical: what the offsets of the container's children in flow count
+    // from.
+    strip: Size,
+    // The width of a column along the lines, and where the first one starts from the container's
+    // border edge.
+    pub width: i32,
+    pub start: i32,
+    // The width of the content box.
+    available: i32,
+    // From one column to the next: `count` steps make `steps`.
+    count: i32,
+    steps: i32,
+    pub parts: List<ColumnPart>,
+    // Boxes whose contents go on in columns after the one that the box ends in, with the start of
+    // the last one. Such a box has a piece without height in each of these. Those that go over the
+    // end of their column have `UNCUT`.
+    reach: Map<BoxId, i32>,
+    // Where boxes end whose lower border and padding are in the next column.
+    gaps: Map<BoxId, i32>,
+}
+
+// A row of columns, or a box between rows that spans all columns.
+pub struct ColumnPart implements std::Equality {
+    // Where it starts in the strip. It ends where the next one starts.
+    pub start: i32,
+    // The block offset in the container.
+    pub top: i32,
+    // The height of a column, or of the spanning box.
+    pub height: i32,
+    // How many columns have something in them.
+    pub columns: i32,
+    pub is_spanner: bool,
+}
+
+const BREAK_AUTO: u8 = 0
+const BREAK_AVOID: u8 = 1
+const BREAK_FORCED: u8 = 2
+
+// How much of the strip a column takes at least, so that cutting comes to an end.
+const LEAST_COLUMN: i32 = 64
+
+// In `ColumnFlow.reach`: the box goes over the end of its column.
+const UNCUT: i32 = -1
+// It has no height, and stands at the end of its column, not at the start of the next one.
+const AT_COLUMN_END: i32 = -2
+
+fn (p: ColumnPart).capacity() i32 {
+    return imax(p.height, LEAST_COLUMN)
+}
+
+// How far the column `n` is from the first one, along the lines. The remainder of the division is
+// spread as `LayoutUnitDiffuser` does.
+pub fn (f: ColumnFlow).column_offset(n: i32) i32 {
+    let count = i64(f.count)
+    let whole: i64 = i64(n) / count
+    let some: i64 = i64(n) % count
+    let steps = i64(f.steps)
+    let more: i64 = steps % count
+    return clamp_lu(
+        whole * steps + some * (steps / count) + (2 * more * some + count) / (2 * count),
+    )
+}
+
+// The part of the strip that has the offset.
+fn (f: ColumnFlow).part_at(b: i32) usize {
+    var at: usize = 0
+    for i in 1..<f.parts.len() {
+        if f.parts[i].start <= b {
+            at = i
+        }
+    }
+    return at
+}
+
+// How far what starts at `b` in the strip is from where it is shown: `x` along the lines, `y`
+// across them.
+fn (f: ColumnFlow).shift_at(b: i32) Offset {
+    if f.parts.len() == 0 {
+        return Offset{ x: 0, y: 0 }
+    }
+    let p: ColumnPart = f.parts[f.part_at(b)]
+    return f.shift_of(p, not_negative(b - p.start) / p.capacity())
+}
+
+// The same for the column `n` of a part.
+fn (f: ColumnFlow).shift_of(p: ColumnPart, n: i32) Offset {
+    if p.is_spanner {
+        return Offset{ x: 0, y: p.top - p.start }
+    }
+    return Offset{ x: f.column_offset(n), y: p.top - p.start - n * p.capacity() }
+}
+
+// Moves a physical rect of the strip to where the column that `anchor` starts in is shown, in a
+// container of `size`.
+fn (f: ColumnFlow).show(r: Rect, anchor: Rect, size: Size) Rect {
+    let from: Offset = to_logical(
+        f.wd,
+        anchor.x,
+        anchor.y,
+        f.strip,
+        Size{ w: anchor.w, h: anchor.h },
+    )
+    let by: Offset = f.shift_at(from.y)
+    let mine = Size{ w: r.w, h: r.h }
+    let at: Offset = to_logical(f.wd, r.x, r.y, f.strip, mine)
+    let to: Offset = to_physical(f.wd, at.x + by.x, at.y + by.y, size, mine)
+    return Rect{ x: to.x, y: to.y, w: r.w, h: r.h }
+}
+
+// Cuts a physical rect of the strip at the ends of columns.
+fn (f: ColumnFlow).slice(r: Rect, out: mut List<Rect>) {
+    let mine = Size{ w: r.w, h: r.h }
+    let at: Offset = to_logical(f.wd, r.x, r.y, f.strip, mine)
+    let along: i32
+    let across: i32
+    if is_vertical(f.wd) {
+        along = r.h
+        across = r.w
+    } else {
+        along = r.w
+        across = r.h
+    }
+    let end: i32 = at.y + across
+    var b: i32 = at.y
+    if f.parts.len() > 0 && f.parts[f.part_at(b)].is_spanner {
+        // It is in the box that spans the columns.
+        out->push(r)
+        return
+    }
+    for {
+        var stop: i32 = end
+        let i: usize = f.part_at(b)
+        if i + 1 < f.parts.len() {
+            stop = imin(stop, f.parts[i + 1].start)
+        }
+        if f.parts.len() > 0 && !f.parts[i].is_spanner {
+            let p: ColumnPart = f.parts[i]
+            let n: i32 = not_negative(b - p.start) / p.capacity()
+            stop = imin(stop, p.start + (n + 1) * p.capacity())
+        }
+        if f.parts.len() == 0 || !f.parts[i].is_spanner {
+            let size: Size = physical_size(f.wd, along, stop - b)
+            let to: Offset = to_physical(f.wd, at.x, b, f.strip, size)
+            out->push(Rect{ x: to.x, y: to.y, w: size.w, h: size.h })
+        }
+        b = stop
+        if b >= end {
+            return
+        }
+    }
+}
+
+// The piece of `b` without the part of its column that its lower border and padding didn't fit in.
+fn (f: ColumnFlow).without_gap(b: BoxId, r: Rect) Rect {
+    let end: ?i32 = f.gaps.get(b)
+    if end == null {
+        return r
+    }
+    let mine = Size{ w: r.w, h: r.h }
+    let at: Offset = to_logical(f.wd, r.x, r.y, f.strip, mine)
+    let is_wide: bool = is_vertical(f.wd)
+    let along: i32
+    let across: i32
+    if is_wide {
+        along = r.h
+        across = r.w
+    } else {
+        along = r.w
+        across = r.h
+    }
+    if end < at.y || end >= at.y + across {
+        return r
+    }
+    let size: Size = physical_size(f.wd, along, end - at.y)
+    let to: Offset = to_physical(f.wd, at.x, at.y, f.strip, size)
+    return Rect{ x: to.x, y: to.y, w: size.w, h: size.h }
+}
+
+// The starts of the columns after the one with the physical rect of the strip, up to the one that
+// starts at `end`.
+fn (f: ColumnFlow).starts_after(r: Rect, end: i32) List<Rect> {
+    var out = List<Rect>.new()
+    let mine = Size{ w: r.w, h: r.h }
+    let at: Offset = to_logical(f.wd, r.x, r.y, f.strip, mine)
+    let along: i32
+    let across: i32
+    if is_vertical(f.wd) {
+        along = r.h
+        across = r.w
+    } else {
+        along = r.w
+        across = r.h
+    }
+    let from: i32 = at.y + not_negative(across - 1)
+    if f.parts.len() == 0 {
+        return out
+    }
+    let p: ColumnPart = f.parts[f.part_at(from)]
+    if p.is_spanner {
+        return out
+    }
+    var top: i32 = p.start + (not_negative(from - p.start) / p.capacity() + 1) * p.capacity()
+    for top <= end {
+        let size: Size = physical_size(f.wd, along, 0)
+        let to: Offset = to_physical(f.wd, at.x, top, f.strip, size)
+        out->push(Rect{ x: to.x, y: to.y, w: size.w, h: size.h })
+        top += p.capacity()
+    }
+    return out
+}
+
+// The columns of the container, physical.
+pub fn (f: ColumnFlow).columns_in(size: Size) List<Rect> {
+    var out = List<Rect>.new()
+    for p in f.pieces(size) {
+        if !p.is_spanner {
+            out->push(p.shown)
+        }
+    }
+    return out
+}
+
+// A piece of the strip: a column, or a box that spans them. Physical, from the corner of the
+// container.
+pub struct ColumnPiece implements std::Equality {
+    // The column, or as much of the content box as the spanning box has.
+    pub shown: Rect,
+    // From where something is in the strip to where it is shown.
+    pub by: Offset,
+    pub is_spanner: bool,
+}
+
+// The pieces in the order of the strip, in a container of `size`.
+pub fn (f: ColumnFlow).pieces(size: Size) List<ColumnPiece> {
+    var out = List<ColumnPiece>.new()
+    let corner: Offset = to_logical(f.wd, 0, 0, f.strip, NO_SIZE)
+    for p in f.parts {
+        let width: i32
+        if p.is_spanner {
+            width = f.available
+        } else {
+            width = f.width
+        }
+        let mine: Size = physical_size(f.wd, width, p.height)
+        for n in 0..<p.columns {
+            let from: Offset = f.shift_of(p, n)
+            let to: Offset = to_physical(f.wd, f.start + from.x, p.top, size, mine)
+            out->push(
+                ColumnPiece{
+                    shown: Rect{ x: to.x, y: to.y, w: mine.w, h: mine.h },
+                    by: to_physical(f.wd, corner.x + from.x, corner.y + from.y, size, NO_SIZE),
+                    is_spanner: p.is_spanner,
+                },
+            )
+        }
+    }
+    return out
+}
+
+// How far the child `c` of `up` is shown from where the strip of `up` has it, physical. `anchor` is
+// what tells the column, in the strip: a rect of the box `b`, which is `c` or in it.
+pub fn (w: Work).column_shift(t: Tree, up: BoxId, c: BoxId, b: BoxId, anchor: Rect) Offset {
+    let flow: ?ColumnFlow = w.column_flow(t, up)
+    if flow == null || t.is_out_of_flow(c) {
+        return Offset{ x: 0, y: 0 }
+    }
+    let outer: Geometry = w.geo[usize(up)]
+    var from: Rect = anchor
+    if flow.reach.len() > 0 {
+        let known: ?i32 = flow.reach.get(b)
+        if known != null && known == AT_COLUMN_END {
+            from = from.before(flow.wd)
+        }
+    }
+    let to: Rect = flow.show(anchor, from, Size{ w: outer.w, h: outer.h })
+    return Offset{ x: to.x - anchor.x, y: to.y - anchor.y }
+}
+
+// One unit up along the blocks: from the start of a column to the end of the one before.
+fn (r: Rect).before(wd: u8) Rect {
+    let by: Offset = to_physical(wd, 0, 1, NO_SIZE, NO_SIZE)
+    return r.moved(-by.x, -by.y)
+}
+
+fn (w: Work).is_at_column_end(t: Tree, b: BoxId) bool {
+    if w.columns.len() == 0 {
+        return false
+    }
+    var c: BoxId = b
+    for c != 0 {
+        c = w.geo[usize(c)].container
+        let flow: ?ColumnFlow = w.column_flow(t, c)
+        if flow != null {
+            return flow.reach.get(b) == AT_COLUMN_END
+        }
+    }
+    return false
+}
+
+// The strip of the container `b`, when it has columns.
+pub fn (w: Work).column_flow(t: Tree, b: BoxId) ?ColumnFlow in w {
+    if w.columns.len() == 0 || b == 0 || !t.has(b, MULTICOL) {
+        return null
+    }
+    return w.columns.get(b)
+}
+
+// Whether columns don't cut the box, or something it starts.
+fn (t: Tree).is_monolithic(b: BoxId, wd: u8) bool {
+    let s: BoxStyle = t.style(b)
+    return (
+        t.is_replaced(b)
+        || t.has(b, CONTROL)
+        || s.scroll_container
+        || s.line_clamp > 0
+        || (s.contain & CONTAIN_SIZE) != 0
+        || t.has(b, INLINE_LEVEL)
+        || s.wd / 2 != wd / 2
+    )
+}
+
+// Whether columns cut the box only where something inside it ends.
+fn (t: Tree).is_cut(b: BoxId, wd: u8) bool {
+    return t.kind(b) == BoxKind.Block && !t.has(b, MULTICOL) && !t.is_monolithic(b, wd)
+}
+
+// Whether the box spans the columns it stands in: `LayoutObject::IsColumnSpanAll`.
+fn (t: Tree).is_spanner(b: BoxId) bool {
+    if b == 0 || !t.style(b).column_span_all || t.is_out_of_flow(b) || t.is_floating(b) {
+        return false
+    }
+    var p: BoxId = t.parent(b)
+    for p != 0 {
+        if t.has(p, MULTICOL) {
+            return true
+        }
+        let kind: BoxKind = t.kind(p)
+        if kind != BoxKind.Inline && (kind != BoxKind.Block || t.has(p, NEW_CONTEXT)) {
+            return false
+        }
+        p = t.parent(p)
+    }
+    return false
+}
+
+// `break-before` with that of the first box inside, and `break-after` with that of the last one.
+fn (t: Tree).break_at(b: BoxId, after: bool) u8 {
+    var found: u8 = BREAK_AUTO
+    var c: BoxId = b
+    for c != 0 {
+        let s: BoxStyle = t.style(c)
+        if after {
+            found = imax8(found, s.break_after)
+        } else {
+            found = imax8(found, s.break_before)
+        }
+        if t.kind(c) != BoxKind.Block || t.has(c, INLINE_CHILDREN) || t.has(c, MULTICOL) {
+            return found
+        }
+        var next: BoxId = 0
+        var inner: BoxId = t.first(c)
+        for inner != 0 {
+            if t.is_in_flow(inner) && !t.has(inner, OUTSIDE_MARKER) {
+                next = inner
+                if !after {
+                    break
+                }
+            }
+            inner = t.next(inner)
+        }
+        c = next
+    }
+    return found
+}
+
+fn imax8(a: u8, b: u8) u8 {
+    if a > b {
+        return a
+    }
+    return b
+}
+
+// ---- cutting ------------------------------------------------------------------------------------
+
+// A place where a column could have ended: before a box, or before a line of one.
+struct SoftBreak implements std::Equality {
+    box: BoxId,
+    // -1 for the box itself.
+    line: i32,
+    // How good the break is: `BreakAppeal`. 0 for none at all.
+    appeal: u8,
+    // Where the column starts.
+    page: i32,
+    // What the column lacks for the piece that asked for this break.
+    lack: i32,
+}
+
+const APPEAL_AVOIDED: u8 = 1
+const APPEAL_FEW_LINES: u8 = 2
+const APPEAL_PERFECT: u8 = 3
+
+const NO_BREAK: SoftBreak = SoftBreak{ box: 0, line: -1, appeal: 0, page: 0, lack: 0 }
+
+// A part of the strip while it is cut.
+struct CutPart implements std::Equality {
+    start: i32,
+    // The height of its columns, or `LU_MAX` while it isn't known: nothing is cut then.
+    height: i32,
+    // The box that spans the columns, 0 for a row of columns.
+    spanner: BoxId,
+    // Where the column that is being filled starts, and the last one that has something.
+    page: i32,
+    last: i32,
+    // The least that columns lack for one more piece of what they have to hold, 0 for nothing.
+    shortage: i32,
+    // The tallest piece that can't be cut.
+    tallest: i32,
+    forced: i32,
+    // There was a break where none should be.
+    violated: bool,
+    // Where the contents after the last forced break start, and end.
+    run: i32,
+    end: i32,
+    // Nothing is cut from here on: the box around it ends in this column, and clips what goes over
+    // its end.
+    sealed: i32,
+    // The best break that was passed, and the last one of these.
+    soft: SoftBreak,
+}
+
+fn CutPart.new(start: i32, height: i32) CutPart {
+    return CutPart{
+        start: start,
+        height: height,
+        spanner: 0,
+        page: start,
+        last: start,
+        shortage: 0,
+        tallest: 0,
+        forced: 0,
+        violated: false,
+        run: start,
+        end: start,
+        sealed: LU_MAX,
+        soft: NO_BREAK,
+    }
+}
+
+fn (p: CutPart).is_open() bool {
+    return p.height == LU_MAX
+}
+
+fn (p: CutPart).room() i32 {
+    return imax(p.height, LEAST_COLUMN)
+}
+
+// Whether a column starts at the offset.
+fn (p: CutPart).is_top(at: i32) bool {
+    if p.is_open() {
+        return at == p.start
+    }
+    return (at - p.start) % p.room() == 0
+}
+
+// The end of the column that has the offset; one that starts there has it.
+fn (p: CutPart).end_of(at: i32) i32 {
+    if p.is_open() || at >= p.sealed {
+        return LU_MAX
+    }
+    return p.start + (not_negative(at - p.start) / p.room() + 1) * p.room()
+}
+
+// Where the column with the offset starts.
+fn (p: CutPart).top_of(at: i32) i32 {
+    if p.is_open() {
+        return p.start
+    }
+    return p.start + not_negative(at - p.start) / p.room() * p.room()
+}
+
+// Whether the offset is the end of a column that isn't left yet, and not only the start of the next
+// one.
+fn (p: CutPart).is_filled_to(at: i32) bool {
+    return !p.is_open() && p.is_top(at) && at > p.page
+}
+
+// Notes that the column could end at the offset.
+fn (p: mut CutPart)->pass(b: BoxId, line: i32, appeal: u8, at: i32) {
+    let page: i32
+    if p.is_filled_to(at) {
+        page = p.top_of(at - 1)
+    } else {
+        page = p.top_of(at)
+    }
+    if p.soft.page != page || appeal >= p.soft.appeal {
+        p.soft = SoftBreak{ box: b, line: line, appeal: appeal, page: page, lack: 0 }
+    }
+}
+
+// The end of the column that was filled up to the offset.
+fn (p: CutPart).end_after(at: i32) i32 {
+    if p.is_filled_to(at) {
+        return at
+    }
+    return p.end_of(at)
+}
+
+// Something ends at the offset.
+fn (p: mut CutPart)->reach(at: i32, is_float: bool) {
+    p.end = imax(p.end, at)
+    if p.is_open() {
+        return
+    }
+    let columns: i32 = (not_negative(at - p.start) + p.room() - 1) / p.room()
+    let top: i32 = p.start + not_negative(columns - 1) * p.room()
+    p.last = imax(p.last, top)
+    if !is_float {
+        p.page = imax(p.page, top)
+    }
+}
+
+fn (p: mut CutPart)->go_to(top: i32) {
+    p.page = imax(p.page, top)
+    p.last = imax(p.last, top)
+}
+
+fn (p: mut CutPart)->lacks(size: i32) {
+    if size > 0 && (p.shortage == 0 || size < p.shortage) {
+        p.shortage = size
+    }
+}
+
+fn (p: CutPart).columns() i32 {
+    if p.is_open() {
+        return 1
+    }
+    return (p.last - p.start) / p.room() + 1
+}
+
+enum MoveKind implements std::Equality {
+    // The block offset of a box in its container.
+    Box,
+    // The block size of a box.
+    Size,
+    // How far the lines of a box move, from `at` on in `Cut.lines`.
+    Lines,
+    // How far the static position of an out-of-flow box moves.
+    Static,
+    // The static position is at the end of a column.
+    StaticEnd,
+    // The start of the last column with contents of a box that ends before it.
+    Reach,
+    // Where a box ends whose lower border and padding are in the next column.
+    Gap,
+    // A line without height that stands at the end of its column.
+    LineEnd,
+}
+
+struct Move implements std::Equality {
+    kind: MoveKind,
+    box: BoxId,
+    // The container of the box.
+    holder: BoxId,
+    to: i32,
+}
+
+struct Run implements std::Equality {
+    part: usize,
+    size: i32,
+}
+
+struct BaseLine implements std::Equality {
+    first: i32,
+    last: i32,
+    // Where the piece with them starts.
+    at: i32,
+}
+
+struct Cut {
+    root: BoxId,
+    wd: u8,
+    // The heights of the rows of columns that are known.
+    heights: List<i32>,
+    done: List<CutPart>,
+    now: CutPart,
+    // How many rows of columns are done.
+    rows: usize,
+    moves: List<Move>,
+    lines: List<i32>,
+    runs: List<Run>,
+    bases: List<BaseLine>,
+    // Where floats end: those on the left, and those on the right.
+    left: i32,
+    right: i32,
+    // The breaks that are made because of what comes after them, and one more that is needed.
+    early: List<SoftBreak>,
+    redo: SoftBreak,
+    // In how many boxes with `break-inside: avoid` this is.
+    avoiding: u32,
+}
+
+// To cut something again from another place.
+struct CutMark {
+    now: CutPart,
+    done: usize,
+    rows: usize,
+    moves: usize,
+    lines: usize,
+    runs: usize,
+    bases: usize,
+    left: i32,
+    right: i32,
+}
+
+fn (c: Cut).mark() CutMark {
+    return CutMark{
+        now: c.now,
+        done: c.done.len(),
+        rows: c.rows,
+        moves: c.moves.len(),
+        lines: c.lines.len(),
+        runs: c.runs.len(),
+        bases: c.bases.len(),
+        left: c.left,
+        right: c.right,
+    }
+}
+
+fn (c: mut Cut)->go_back(m: CutMark) {
+    // What was missing is still so.
+    let lacked: i32 = c.now.shortage
+    let same_part: bool = c.rows == m.rows
+    c.now = m.now
+    if same_part {
+        c.now->lacks(lacked)
+    }
+    c.done->keep_first(m.done)
+    c.rows = m.rows
+    c.moves->keep_first(m.moves)
+    c.lines->keep_first(m.lines)
+    c.runs->keep_first(m.runs)
+    c.bases->keep_first(m.bases)
+    c.left = m.left
+    c.right = m.right
+}
+
+// How good a break is between two boxes with these values of `break-after` and `break-before`.
+fn (c: Cut).appeal_before(after: u8, before: u8) u8 {
+    if c.avoiding > 0 || after == BREAK_AVOID || before == BREAK_AVOID {
+        return APPEAL_AVOIDED
+    }
+    return APPEAL_PERFECT
+}
+
+fn (c: Cut).is_early(b: BoxId, line: i32) bool {
+    for one in c.early {
+        if one.box == b && one.line == line {
+            return true
+        }
+    }
+    return false
+}
+
+// Makes one of the breaks in `early`.
+fn (c: mut Cut)->break_early(b: BoxId, line: i32, to: i32) {
+    for one in c.early {
+        if one.box == b && one.line == line {
+            c.now->lacks(one.lack)
+        }
+    }
+    c.now->go_to(to)
+}
+
+fn (c: Cut).height_of(row: usize) i32 {
+    if row < c.heights.len() {
+        return c.heights[row]
+    }
+    return LU_MAX
+}
+
+// Ends a row of columns at the offset.
+fn (c: mut Cut)->close(at: i32) {
+    c.now.end = at
+    if c.now.is_open() {
+        c.runs->push(Run{ part: c.rows, size: at - c.now.run })
+    }
+    c.done->push(c.now)
+    c.rows += 1
+}
+
+fn (c: mut Cut)->span(b: BoxId, at: i32, size: i32) {
+    c->close(at)
+    var p: CutPart = CutPart.new(at, size)
+    p.spanner = b
+    p.end = at + size
+    c.done->push(p)
+    c.now = CutPart.new(at + size, c.height_of(c.rows))
+}
+
+// How far the cutting of a box's children has come.
+struct CutFlow implements std::Equality {
+    // How far what follows is moved down.
+    by: i32,
+    end: i32,
+    // Whether there is something in the box already: it can break after that.
+    any: bool,
+    after: u8,
+    // The first piece in the box had no room where the box starts, so that the box should rather
+    // start in the next column.
+    early: bool,
+}
+
+struct CutBox implements std::Equality {
+    early: bool,
+    // The block size with what breaks added to it.
+    size: i32,
+}
+
+// The offset of a child in flow across the lines, in the strip as it was laid out.
+fn (w: Work).block_at(c: Cut, holder: BoxId, b: BoxId) i32 {
+    let g: Geometry = w.geo[usize(b)]
+    if holder == c.root || !is_vertical(c.wd) {
+        // The container's own children aren't physical yet.
+        return g.y
+    }
+    let outer: Geometry = w.geo[usize(holder)]
+    return to_logical(c.wd, g.x, g.y, Size{ w: outer.w, h: outer.h }, Size{ w: g.w, h: g.h }).y
+}
+
+// `goes_on`: the box is in this column because of a break right before it.
+fn (w: Work).cut_inside(t: Tree, c: mut Cut, b: BoxId, at: i32, goes_on: bool) CutBox {
+    let g: Geometry = w.geo[usize(b)]
+    let outside: Offset = Offset{ x: c.left, y: c.right }
+    let holds_floats: bool = b == c.root || t.creates_context(b)
+    if holds_floats {
+        c.left = LU_MIN
+        c.right = LU_MIN
+    }
+    let side: usize = physical_side(c.wd, BLOCK_START)
+    let end_side: usize = physical_side(c.wd, BLOCK_END)
+    var f = CutFlow{
+        by: 0,
+        end: at + g.border[side] + g.padding[side],
+        any: false,
+        after: BREAK_AUTO,
+        early: false,
+    }
+    let known: Outcome = w.slots[usize(w.slot_of[usize(b)])].outcome
+    let natural: i32 = w.size_in(b, c.wd).h
+    if at + natural > c.now.end_of(at) {
+        // Contents that were moved to the middle or the end of the box start at its start when it
+        // doesn't end here.
+        f.by = -t.content_shift(b, natural - known.intrinsic_b)
+    }
+    let is_clipped: bool = (
+        t.style(b).clips_across(c.wd) && (!known.indefinite_b || known.intrinsic_b > natural)
+    )
+    if !c.now.is_open() && f.end > c.now.end_of(at) {
+        // No break is in the upper border and padding.
+        c.now->lacks(at + natural - c.now.end_of(at))
+        c.now.violated = true
+        f.early = !c.now.is_top(at)
+    }
+    let sealed: i32 = c.now.sealed
+    let reached: i32 = c.now.end
+    let rows: usize = c.rows
+    if is_clipped {
+        c.now.sealed = imin(sealed, c.now.top_of(at + not_negative(natural - 1)))
+    }
+    let avoids: bool = t.style(b).break_inside == BREAK_AVOID
+    if avoids {
+        c.avoiding += 1
+    }
+    if t.has(b, LOCKED) {
+        // The contents are skipped.
+    } else if t.has(b, INLINE_CHILDREN) {
+        w.cut_lines(t, mut c, mut f, b, at, goes_on)
+    } else {
+        var child: BoxId = t.first(b)
+        for child != 0 {
+            if t.is_out_of_flow(child) {
+                w.cut_static(mut c, b, child, at, f.by)
+            } else if t.is_floating(child) {
+                w.cut_float(t, mut c, f.by, b, child, at)
+            } else if !t.has(child, OUTSIDE_MARKER) {
+                w.cut_child(t, mut c, mut f, b, child, at)
+            }
+            child = t.next(child)
+        }
+        w.cut_marker(t, mut c, b)
+    }
+    if is_clipped && c.rows == rows {
+        c.now.sealed = sealed
+        c.now.end = imax(reached, at + natural)
+    }
+    if avoids {
+        c.avoiding -= 1
+    }
+    var size: i32 = natural
+    if known.indefinite_b {
+        if known.intrinsic_b >= natural {
+            size = not_negative(natural + f.by)
+        } else {
+            size = imax(natural, known.intrinsic_b + f.by)
+        }
+    }
+    if holds_floats {
+        let bottom: i32 = imax(c.left, c.right)
+        if known.indefinite_b && bottom != LU_MIN {
+            size = imax(size, bottom + g.border[end_side] + g.padding[end_side] - at)
+        }
+        c.left = outside.x
+        c.right = outside.y
+    }
+    let trailing: i32 = g.border[end_side] + g.padding[end_side]
+    if !c.now.is_open() && c.rows == rows && trailing > 0 && size > trailing {
+        let inner: i32 = at + size - trailing
+        let end: i32
+        if c.now.is_filled_to(inner) && inner > at {
+            end = inner
+        } else {
+            end = c.now.end_of(inner)
+        }
+        if at + size > end {
+            // The lower border and padding aren't cut, but can be in the next column. Without room
+            // between the contents and the padding, a break before the last piece is better.
+            let is_tight: bool = known.indefinite_b && known.intrinsic_b >= natural
+            let soft: SoftBreak = c.now.soft
+            if is_tight && soft.appeal > 0 && soft.page == c.now.top_of(imax(at, inner - 1)) {
+                if c.redo.appeal == 0 {
+                    c.redo = soft
+                    c.redo.lack = at + size - end
+                }
+            } else {
+                c.now.violated = c.now.violated || is_tight
+            }
+            c.now->lacks(at + size - end)
+            c.now->lacks(trailing - c.now.room())
+            if end > inner {
+                c.moves->push(Move{ kind: MoveKind.Gap, box: b, holder: b, to: inner })
+                size += end - inner
+            }
+        }
+    }
+    return CutBox{ early: f.early, size: size }
+}
+
+fn (s: BoxStyle).clips_across(wd: u8) bool {
+    if is_vertical(wd) {
+        return s.overflow_x == css::Overflow.Clip
+    }
+    return s.overflow_y == css::Overflow.Clip
+}
+
+// An out-of-flow box has its static position after what is before it, in the same column.
+fn (w: Work).cut_static(c: mut Cut, holder: BoxId, b: BoxId, at: i32, by: i32) {
+    c.moves->push(Move{ kind: MoveKind.Static, box: b, holder: holder, to: by })
+    let known: ?Static = w.statics.get(b)
+    if known != null && c.now.is_filled_to(at + known.b + by) {
+        c.moves->push(Move{ kind: MoveKind.StaticEnd, box: b, holder: holder, to: 0 })
+    }
+}
+
+// Whether nothing in a box without height has one.
+fn (w: Work).is_nothing(t: Tree, b: BoxId, wd: u8) bool {
+    if t.has(b, LOCKED) || t.is_replaced(b) {
+        return true
+    }
+    if t.has(b, INLINE_CHILDREN) {
+        for line in w.lines[usize(t.boxes[usize(b)].lines)].lines {
+            if line.counts() || ((line.flags & LINE_BLOCK) != 0 && w.across(wd, line) != 0) {
+                return false
+            }
+        }
+    }
+    var child: BoxId = t.first(b)
+    for child != 0 {
+        if t.is_floating(child) {
+            return false
+        }
+        if t.is_in_flow(child) && !t.has(child, OUTSIDE_MARKER) {
+            if t.kind(child) != BoxKind.Inline && w.size_in(child, wd).h != 0 {
+                return false
+            }
+            if !w.is_nothing(t, child, wd) {
+                return false
+            }
+        }
+        child = t.next(child)
+    }
+    return true
+}
+
+// A box without height, and all it holds, stand at the end of a column.
+fn (c: mut Cut)->note_column_end(t: Tree, b: BoxId) {
+    if t.is_out_of_flow(b) {
+        c.moves->push(Move{ kind: MoveKind.StaticEnd, box: b, holder: b, to: 0 })
+        return
+    }
+    c.moves->push(Move{ kind: MoveKind.Reach, box: b, holder: b, to: AT_COLUMN_END })
+    var child: BoxId = t.first(b)
+    for child != 0 {
+        c->note_column_end(t, child)
+        child = t.next(child)
+    }
+}
+
+// The marker of a list item stays beside its first line.
+fn (w: Work).cut_marker(t: Tree, c: mut Cut, b: BoxId) {
+    let m: BoxId = t.marker_of(b)
+    if m == 0 || !w.is_laid_out(m) {
+        return
+    }
+    let natural: i32 = w.block_at(c, b, m)
+    var by: i32 = 0
+    for one in c.moves {
+        if one.holder == b && one.kind == MoveKind.Box {
+            by = one.to - w.block_at(c, b, one.box)
+            break
+        }
+    }
+    c.moves->push(Move{ kind: MoveKind.Box, box: m, holder: b, to: natural + by })
+}
+
+// Places a child in flow. `at` is where the border box of its container starts in the strip.
+fn (w: Work).cut_child(t: Tree, c: mut Cut, f: mut CutFlow, holder: BoxId, b: BoxId, at: i32) {
+    let natural: i32 = at + w.block_at(c, holder, b)
+    let size: i32 = w.size_in(b, c.wd).h
+    let s: BoxStyle = t.style(b)
+    var top: i32 = natural + f.by
+    if s.clear != css::Clear.None {
+        let sides: u8 = s.clear_sides()
+        if (sides & FLOAT_LEFT_BIT) != 0 {
+            top = imax(top, c.left)
+        }
+        if (sides & FLOAT_RIGHT_BIT) != 0 {
+            top = imax(top, c.right)
+        }
+        if (
+            ((sides & FLOAT_LEFT_BIT) != 0 && top == c.left)
+            || ((sides & FLOAT_RIGHT_BIT) != 0 && top == c.right)
+        ) {
+            // Clearance isn't cut short like a margin.
+            f.end = imax(f.end, top)
+            c.now->go_to(c.now.top_of(top))
+        }
+    }
+    if t.is_spanner(b) {
+        top = imax(top, c.now.end)
+        c->span(b, top, size)
+        w.cut_whole(t, mut c, b, top)
+        c.moves->push(Move{ kind: MoveKind.Box, box: b, holder: holder, to: top - at })
+        f.by = top - natural
+        f.end = top + size
+        f.any = false
+        f.after = BREAK_AUTO
+        return
+    }
+    let before: u8 = t.break_at(b, false)
+    // Whether a break is right before it.
+    var goes_on = false
+    if f.any && (f.after == BREAK_FORCED || before == BREAK_FORCED) {
+        c.now.forced += 1
+        let next: i32
+        if c.now.is_open() {
+            c.runs->push(Run{ part: c.rows, size: f.end - c.now.run })
+            c.now.run = f.end
+            next = f.end
+        } else {
+            next = c.now.end_after(f.end)
+        }
+        c.now->go_to(next)
+        goes_on = true
+        // Margins after a forced break stay.
+        top = next + w.geo[usize(b)].margin[physical_side(c.wd, BLOCK_START)]
+    } else if !c.now.is_open() {
+        let end: i32 = c.now.end_after(f.end)
+        if top == end && size == 0 && !c.is_early(b, -1) && w.is_nothing(t, b, c.wd) {
+            if f.any {
+                c.now->pass(b, -1, c.appeal_before(f.after, before), top)
+            }
+            // It still has room where the column ends.
+            c->note_column_end(t, b)
+            c.moves->push(Move{ kind: MoveKind.Box, box: b, holder: holder, to: top - at })
+            f.by = top - natural
+            f.end = top
+            return
+        }
+        if top >= end {
+            if c.is_early(b, -1) {
+                c->break_early(b, -1, end)
+            }
+            if top > end {
+                c.now->lacks(top + size - end)
+                if !f.any {
+                    f.early = true
+                    c.now.violated = true
+                }
+                top = end
+            }
+            c.now->go_to(end)
+            goes_on = true
+        } else if f.any && !c.now.is_top(top) && top < c.now.sealed {
+            let appeal: u8 = c.appeal_before(f.after, before)
+            if c.is_early(b, -1) {
+                c.now.violated = c.now.violated || appeal != APPEAL_PERFECT
+                top = end
+                goes_on = true
+                c->break_early(b, -1, top)
+            } else {
+                c.now->pass(b, -1, appeal, top)
+            }
+        }
+    }
+    let is_whole_box: bool = t.is_monolithic(b, c.wd)
+    let is_cut: bool = t.is_cut(b, c.wd)
+    let avoids: bool = s.break_inside == BREAK_AVOID
+    if c.now.is_open() && (!is_cut || avoids) {
+        c.now.tallest = imax(c.now.tallest, size)
+    }
+    var end: i32 = c.now.end_of(top)
+    if !c.now.is_open() && (!is_cut || avoids) && size > end - top {
+        if !c.now.is_top(top) && (is_whole_box || avoids || size <= c.now.room()) {
+            c.now->lacks(top + size - end)
+            if !f.any {
+                f.early = true
+                c.now.violated = true
+            }
+            top = end
+            goes_on = true
+            c.now->go_to(top)
+            end = c.now.end_of(top)
+        }
+        if size > end - top {
+            c.now->lacks(top + size - end)
+            c.now.violated = c.now.violated || (avoids && !is_whole_box)
+        }
+    }
+    var flow: i32 = size
+    let shown: i32
+    if !is_cut {
+        shown = size
+        w.cut_whole(t, mut c, b, top)
+        if is_whole_box && !c.now.is_open() && size > end - top {
+            // It goes over the column's end, and what follows starts in the next one.
+            flow = end - top
+        }
+    } else {
+        let mark: CutMark = c.mark()
+        c.now.last = c.now.top_of(top)
+        var found: CutBox = w.cut_inside(t, mut c, b, top, goes_on)
+        if found.early && f.any && !mark.now.is_open() && !mark.now.is_top(top) {
+            c->go_back(mark)
+            top = end
+            c.now->go_to(top)
+            c.now.last = top
+            found = w.cut_inside(t, mut c, b, top, true)
+        } else if found.early && !f.any && !mark.now.is_top(top) {
+            f.early = true
+        }
+        c->note_reach(b, top, found.size, mark)
+        flow = found.size
+        shown = found.size
+    }
+    if shown != size {
+        c.moves->push(Move{ kind: MoveKind.Size, box: b, holder: holder, to: shown })
+    }
+    c.moves->push(Move{ kind: MoveKind.Box, box: b, holder: holder, to: top - at })
+    f.by = top + flow - natural - size
+    f.end = top + flow
+    c.now->reach(f.end, false)
+    f.any = f.any || flow != 0
+    f.after = t.break_at(b, true)
+}
+
+// After the box's contents were cut: whether they went on for longer than the box.
+fn (c: mut Cut)->note_reach(b: BoxId, top: i32, size: i32, before: CutMark) {
+    if c.now.is_open() || c.rows != before.rows {
+        return
+    }
+    if top >= c.now.sealed {
+        c.moves->push(Move{ kind: MoveKind.Reach, box: b, holder: b, to: UNCUT })
+        return
+    }
+    let mine: i32 = imax(c.now.top_of(top), c.now.top_of(top + size - 1))
+    if c.now.last > mine {
+        c.moves->push(Move{ kind: MoveKind.Reach, box: b, holder: b, to: c.now.last })
+        // What follows the box starts beside what goes over its end.
+        c.now.page = imin(c.now.page, c.now.top_of(top + size))
+    }
+    c.now.last = imax(c.now.last, before.now.last)
+}
+
+// Notes the baselines of a box that isn't cut.
+fn (w: Work).cut_whole(t: Tree, c: mut Cut, b: BoxId, top: i32) {
+    let known: Outcome = w.slots[usize(w.slot_of[usize(b)])].outcome
+    if known.first_baseline != NONE && t.style(b).wd / 2 == c.wd / 2 {
+        c.bases->push(
+            BaseLine{ first: top + known.first_baseline, last: top + known.last_baseline, at: top },
+        )
+    }
+}
+
+fn (w: Work).cut_float(t: Tree, c: mut Cut, by: i32, holder: BoxId, b: BoxId, at: i32) {
+    let g: Geometry = w.geo[usize(b)]
+    let before: i32 = g.margin[physical_side(c.wd, BLOCK_START)]
+    let after: i32 = g.margin[physical_side(c.wd, BLOCK_END)]
+    let size: i32 = w.size_in(b, c.wd).h
+    let s: BoxStyle = t.style(b)
+    // Its margins are never cut short.
+    var top: i32 = at + w.block_at(c, holder, b) + by - before
+    let is_whole_box: bool = t.is_monolithic(b, c.wd)
+    let avoids: bool = is_whole_box || s.break_inside == BREAK_AVOID
+    let is_cut: bool = t.is_cut(b, c.wd)
+    if c.now.is_open() && avoids {
+        c.now.tallest = imax(c.now.tallest, size)
+    }
+    let end: i32 = c.now.end_of(top)
+    if !c.now.is_open() && (!is_cut || avoids) && before + size > end - top && !c.now.is_top(top) {
+        if avoids || size <= c.now.room() {
+            c.now->lacks(top + before + size - end)
+            top = end
+        }
+    }
+    let shown: i32
+    if is_cut {
+        let mark: CutMark = c.mark()
+        c.now.last = c.now.top_of(top + before)
+        var found: CutBox = w.cut_inside(t, mut c, b, top + before, top == end)
+        if found.early && !mark.now.is_open() && !mark.now.is_top(top) {
+            c->go_back(mark)
+            top = end
+            c.now.last = c.now.top_of(top + before)
+            found = w.cut_inside(t, mut c, b, top + before, true)
+        }
+        c->note_reach(b, top + before, found.size, mark)
+        // A float leaves the column that the flow is in as it is.
+        c.now.page = mark.now.page
+        shown = found.size
+        if shown != size {
+            c.moves->push(Move{ kind: MoveKind.Size, box: b, holder: holder, to: shown })
+        }
+    } else {
+        shown = size
+    }
+    c.moves->push(Move{ kind: MoveKind.Box, box: b, holder: holder, to: top + before - at })
+    let bottom: i32 = top + before + shown + after
+    if s.floats_left() {
+        c.left = imax(c.left, bottom)
+    } else {
+        c.right = imax(c.right, bottom)
+    }
+    c.now->reach(bottom, true)
+}
+
+// The lines of a block, with `orphans` and `widows`: `BreakBeforeChildIfNeeded` for lines.
+fn (w: Work).cut_lines(t: Tree, c: mut Cut, f: mut CutFlow, b: BoxId, at: i32, goes_on: bool) {
+    let index = usize(t.boxes[usize(b)].lines)
+    let set: LineSet = w.lines[index]
+    let outer = Size{ w: w.geo[usize(b)].w, h: w.geo[usize(b)].h }
+    let orphans: i32 = t.style(b).orphans
+    let widows: i32 = t.style(b).widows
+    let count: usize = set.lines.len()
+    var total: i32 = 0
+    var tops = List<i32>.new()
+    for line in set.lines {
+        total += i32(line.counts())
+        let size = Size{ w: line.w, h: line.h }
+        if is_vertical(c.wd) {
+            tops->push(to_logical(c.wd, line.x, line.y, outer, size).y)
+        } else {
+            tops->push(line.y)
+        }
+    }
+    let from: usize = c.lines.len()
+    for _ in 0..<count {
+        c.lines->push(0)
+    }
+    // The number of the line at hand, and of the first one in this column.
+    var number: i32 = 0
+    var first: i32 = 0
+    var is_resumed = false
+    var i: usize = 0
+    for i < count {
+        let line: Line = set.lines[i]
+        if (line.flags & LINE_BLOCK) != 0 {
+            let child: BoxId = set.fragments[usize(line.end) - 1].box
+            let was: usize = c.moves.len()
+            w.cut_child(t, mut c, mut f, b, child, at)
+            if c.moves.len() > was {
+                let to: i32 = c.moves[c.moves.len() - 1].to
+                c.lines[from + i] = to - w.block_at(c, b, child)
+                if w.size_in(child, c.wd).h == 0 && c.now.is_filled_to(at + to) {
+                    c.moves->push(Move{ kind: MoveKind.LineEnd, box: b, holder: b, to: i32(i) })
+                }
+            }
+            first = number
+            i += 1
+            continue
+        }
+        if !line.counts() {
+            c.lines[from + i] = f.by
+            if c.now.is_filled_to(at + tops[i] + f.by) {
+                c.moves->push(Move{ kind: MoveKind.LineEnd, box: b, holder: b, to: i32(i) })
+            }
+            i += 1
+            continue
+        }
+        let size: i32 = w.across(c.wd, line)
+        var top: i32 = at + tops[i] + f.by
+        if c.now.is_open() {
+            c.now.tallest = imax(c.now.tallest, size)
+        } else {
+            let end: i32 = c.now.end_after(f.end)
+            let placed: i32 = number - first
+            let is_early: bool = placed > 0 && c.is_early(b, i32(i))
+            if is_early || top > end || (top + size > end && top > c.now.page) {
+                var go_on: i32 = number
+                if !is_early {
+                    c.now->lacks(top + size - end)
+                }
+                if is_early {
+                    // `BlockLayoutAlgorithm` doesn't hold it against the break that it leaves few
+                    // lines.
+                    c->break_early(b, i32(i), end)
+                } else if placed == 0 {
+                    if !f.any && !is_resumed {
+                        f.early = true
+                        c.now.violated = true
+                    }
+                } else if placed < orphans || ((is_resumed || goes_on) && placed < widows) {
+                    // What is after a break and before the next one needs as many as either asks
+                    // for.
+                    c.now.violated = true
+                    f.early = f.early || !is_resumed
+                } else if total - number < widows {
+                    let rest: i32 = total - first
+                    let kept: i32 = imax(rest - widows, imin(rest, orphans))
+                    go_on = first + kept
+                }
+                for number > go_on {
+                    i -= 1
+                    if set.lines[i].counts() {
+                        number -= 1
+                    }
+                }
+                f.by = end - at - tops[i]
+                f.end = end
+                c.now->go_to(end)
+                first = number
+                is_resumed = true
+                top = end
+            } else if placed > 0 && top < c.now.sealed {
+                let appeal: u8
+                if c.avoiding > 0 {
+                    appeal = APPEAL_AVOIDED
+                } else if placed < orphans || total - number < widows {
+                    appeal = APPEAL_FEW_LINES
+                } else {
+                    appeal = APPEAL_PERFECT
+                }
+                c.now->pass(b, i32(i), appeal, top)
+            }
+        }
+        let height: i32 = w.across(c.wd, set.lines[i])
+        c.lines[from + i] = f.by
+        f.end = top + height
+        let limit: i32 = c.now.end_of(top)
+        if f.end > limit {
+            c.now->lacks(f.end - limit)
+            f.by -= f.end - limit
+            f.end = limit
+        }
+        c.now->reach(f.end, false)
+        f.any = true
+        f.after = BREAK_AUTO
+        number += 1
+        i += 1
+    }
+    for k in 0..<count {
+        let line: Line = set.lines[k]
+        if line.counts() {
+            var base: i32 = line.baseline
+            if is_flipped_lines(c.wd) {
+                base = w.across(c.wd, line) - line.baseline
+            }
+            let top: i32 = at + tops[k] + c.lines[from + k]
+            c.bases->push(BaseLine{ first: top + base, last: top + base, at: top })
+        }
+    }
+    c.moves->push(Move{ kind: MoveKind.Lines, box: b, holder: b, to: i32(from) })
+    let n: InlineItems = t.inlines[index]
+    for item in n.items {
+        if item.kind == ItemKind.Float {
+            w.cut_float(
+                t,
+                mut c,
+                c.shift_beside(tops, from, w.block_at(c, b, item.box)),
+                b,
+                item.box,
+                at,
+            )
+        } else if item.kind == ItemKind.OutOfFlow {
+            let known: ?Static = w.statics.get(item.box)
+            if known != null {
+                w.cut_static(mut c, b, item.box, at, c.shift_beside(tops, from, known.b))
+            }
+        }
+    }
+    let m: BoxId = t.marker_of(b)
+    if m != 0 && w.is_laid_out(m) && count > 0 {
+        let to: i32 = w.block_at(c, b, m) + c.lines[from]
+        c.moves->push(Move{ kind: MoveKind.Box, box: m, holder: b, to: to })
+    }
+}
+
+// How far the line moves that starts at the offset or before it.
+fn (c: Cut).shift_beside(tops: List<i32>, from: usize, b: i32) i32 {
+    var by: i32 = 0
+    for i in 0..<tops.len() {
+        if i == 0 || tops[i] <= b {
+            by = c.lines[from + i]
+        }
+    }
+    return by
+}
+
+// Whether the line is one of text, with a height.
+fn (l: Line).counts() bool {
+    return (l.flags & (LINE_BLOCK | LINE_EMPTY)) == 0 && l.h != 0 && l.w >= 0
+}
+
+fn (_: Work).across(wd: u8, line: Line) i32 {
+    if is_vertical(wd) {
+        return line.w
+    }
+    return line.h
+}
+
+// ---- the container ------------------------------------------------------------------------------
+
+// The room that boxes across all columns have, while the strip is laid out.
+struct SpanRoom implements std::Equality {
+    available: i32,
+    // From the border edge of the container.
+    start: i32,
+    // Of the strip's border box.
+    width: i32,
+}
+
+const NO_SPAN: SpanRoom = SpanRoom{ available: 0, start: 0, width: 0 }
+
+// `ResolveUsedColumnCount`
+fn (s: BoxStyle).used_columns(t: Tree, available: i32) i32 {
+    let told = i32(s.column_count)
+    if s.column_width.is_auto() {
+        return imax(told, 1)
+    }
+    let width: i32 = imax(t.resolve(s.column_width, 0), 64)
+    let gap: i32 = t.column_gap_of(s, available)
+    let fits: i32 = imax(clamp_lu(i64(available) + i64(gap)) / clamp_lu(i64(width) + i64(gap)), 1)
+    if told == 0 {
+        return fits
+    }
+    return imin(told, fits)
+}
+
+fn (t: Tree).column_gap_of(s: BoxStyle, available: i32) i32 {
+    if s.column_gap.is_auto() || s.column_gap.kind == LenKind.None {
+        // `normal`: the font's size in whole px, `FontDescription::ComputedPixelSize`.
+        return i32(s.font.px() + 0.5) * 64
+    }
+    return not_negative(t.resolve(s.column_gap, available))
+}
+
+fn (w: mut Work)->layout_columns(t: Tree, b: BoxId, sp: Space, frame: Frame) Outcome {
+    let s: BoxStyle = t.style(b)
+    let insets: Edges = frame.insets()
+    let available: i32 = shrink(frame.i, insets.inline_sum())
+    let count: i32 = s.used_columns(t, available)
+    let gap: i32 = t.column_gap_of(s, available)
+    let filled: i32 = not_negative(clamp_lu(i64(available) - i64(gap) * i64(count - 1)))
+    var strip_frame: Frame = frame
+    strip_frame.i = filled / count + insets.inline_sum()
+    var inner: Space = sp
+    inner.in_columns = true
+    let outside: SpanRoom = w.span
+    w.span = SpanRoom{ available: available, start: insets.i0, width: strip_frame.i }
+    let strip: Outcome = w->run_block(t, b, inner, strip_frame, ClampState.Off, 0)
+    w.span = outside
+    if strip.status != Status.Done {
+        return strip
+    }
+    let bp: Edges = frame.border_padding()
+    let known: i32 = t.initial_block_size(b, sp, bp, frame.i)
+    // The rows of columns get their heights one after the other: a first guess that grows until the
+    // contents fit.
+    var c: Cut = w.cut_strip(t, b, insets, strip.b, List<i32>.new())
+    var shown: Shown = c.show(w, insets.b0)
+    for _ in 0..<1000 {
+        let at: usize = c.heights.len()
+        var heights: List<i32> = c.heights.clone()
+        if at > 0 {
+            let row: CutPart = c.row(at - 1)
+            let is_last: bool = at == c.rows
+            let is_balanced: bool = !s.column_fill_auto || !is_last
+            if (
+                is_balanced
+                && (row.violated || row.columns() > count)
+                && count > row.forced + 1
+                && row.shortage > 0
+            ) {
+                let next: i32 = t.column_limit(
+                    b,
+                    sp,
+                    frame,
+                    known,
+                    row.height + row.shortage,
+                    shown.row_top(at - 1) - insets.b0,
+                )
+                if next > row.height {
+                    heights[at - 1] = next
+                    c = w.cut_strip(t, b, insets, strip.b, own heights)
+                    shown = c.show(w, insets.b0)
+                    continue
+                }
+            }
+            if is_last {
+                break
+            }
+        }
+        let row: CutPart = c.row(at)
+        let used: i32 = shown.row_top(at) - insets.b0
+        let room: i32 = shrink(frame.b, insets.block_sum())
+        if s.column_fill_auto && at + 1 == c.rows && room != INDEFINITE {
+            heights->push(not_negative(room - used))
+        } else {
+            var size: i32 = c.tallest_column(at, count, !s.column_fill_auto || at + 1 != c.rows)
+            size = imax(size, row.tallest)
+            heights->push(t.column_limit(b, sp, frame, known, size, used))
+        }
+        c = w.cut_strip(t, b, insets, strip.b, own heights)
+        shown = c.show(w, insets.b0)
+    }
+    w->apply_cut(t, c)
+    let total: Outcome = Outcome{ i: strip_frame.i, b: imax(c.now.end, insets.b0) + insets.b1, .. }
+    var flow = ColumnFlow{
+        wd: s.wd,
+        strip: physical_size(s.wd, total.i, total.b),
+        width: filled / count,
+        start: insets.i0,
+        available: available,
+        count: count,
+        steps: clamp_lu(i64(filled) + i64(gap) * i64(count)),
+        parts: shown.parts.clone(),
+        reach: Map<BoxId, i32>.new(),
+        gaps: Map<BoxId, i32>.new(),
+    }
+    for m in c.moves {
+        if m.kind == MoveKind.Reach {
+            flow.reach->put(m.box, m.to)
+        } else if m.kind == MoveKind.Gap {
+            flow.gaps->put(m.box, m.to)
+        }
+    }
+    var intrinsic: i32 = shown.end + insets.b1
+    let contents: i32 = intrinsic
+    let mine: i32 = t.content_block_size(b)
+    if mine != NONE {
+        intrinsic = insets.block_sum() + mine
+    }
+    let size: i32 = t.block_size_of(b, sp, bp, intrinsic, frame.i)
+    var out: Outcome = strip
+    out.i = frame.i
+    out.b = size
+    out.intrinsic_b = intrinsic
+    out.last_for_inline = true
+    out.indefinite_b = known == INDEFINITE
+    out.first_baseline = NONE
+    out.last_baseline = NONE
+    for one in c.bases {
+        let by: i32 = flow.shift_at(one.at).y
+        if out.first_baseline == NONE || one.first + by < out.first_baseline {
+            out.first_baseline = one.first + by
+        }
+        if out.last_baseline == NONE || one.last + by > out.last_baseline {
+            out.last_baseline = one.last + by
+        }
+    }
+    let shift: i32
+    if sp.cell {
+        shift = t.cell_shift(b, sp, insets, size, contents, mut out)
+    } else {
+        shift = t.content_shift(b, size - contents)
+    }
+    if shift != 0 {
+        for i in 0..<flow.parts.len() {
+            flow.parts[i].top += shift
+        }
+        if out.first_baseline != NONE {
+            out.first_baseline += shift
+            out.last_baseline += shift
+        }
+    }
+    if (s.contain & CONTAIN_LAYOUT) != 0 && t.can_contain(b) && !sp.cell {
+        out.first_baseline = NONE
+        out.last_baseline = NONE
+    }
+    w->finish_children(t, b, total)
+    w.columns->put(b, own flow)
+    return out
+}
+
+// `ConstrainColumnBlockSize`: the most that the container has room for after what it has, `used`.
+fn (t: Tree).column_limit(b: BoxId, sp: Space, frame: Frame, known: i32, size: i32, used: i32) i32 {
+    if sp.cell {
+        return size
+    }
+    let extra: i32 = frame.insets().block_sum()
+    let most: i32
+    if known != INDEFINITE {
+        most = known
+    } else {
+        most = t.initial_min_max_block(b, sp, frame.border_padding(), INDEFINITE).max
+    }
+    if most == LU_MAX || most == INDEFINITE {
+        return size
+    }
+    return not_negative(imin(size + extra, most - used) - extra)
+}
+
+fn (w: Work).cut_strip(t: Tree, b: BoxId, insets: Edges, end: i32, heights: own List<i32>) Cut {
+    var early = List<SoftBreak>.new()
+    for {
+        let c: Cut = w.cut_with(t, b, insets, end, heights.clone(), early.clone())
+        if c.redo.appeal == 0 || early.len() >= 100 {
+            return c
+        }
+        early->push(c.redo)
+    }
+}
+
+fn (w: Work).cut_with(
+    t: Tree,
+    b: BoxId,
+    insets: Edges,
+    end: i32,
+    heights: own List<i32>,
+    early: own List<SoftBreak>,
+) Cut {
+    var c = Cut{
+        root: b,
+        wd: t.style(b).wd,
+        heights: own heights,
+        done: List<CutPart>.new(),
+        now: CutPart.new(insets.b0, LU_MAX),
+        rows: 0,
+        moves: List<Move>.new(),
+        lines: List<i32>.new(),
+        runs: List<Run>.new(),
+        bases: List<BaseLine>.new(),
+        left: LU_MIN,
+        right: LU_MIN,
+        early: own early,
+        redo: NO_BREAK,
+        avoiding: 0,
+    }
+    c.now.height = c.height_of(0)
+    var f = CutFlow{ by: 0, end: insets.b0, any: false, after: BREAK_AUTO, early: false }
+    var child: BoxId = t.first(b)
+    for child != 0 {
+        if t.is_out_of_flow(child) {
+            w.cut_static(mut c, b, child, 0, f.by)
+        } else if t.is_floating(child) {
+            w.cut_float(t, mut c, f.by, b, child, 0)
+        } else if !t.has(child, OUTSIDE_MARKER) && w.is_laid_out(child) {
+            w.cut_child(t, mut c, mut f, b, child, 0)
+        }
+        child = t.next(child)
+    }
+    w.cut_marker(t, mut c, b)
+    // Margins after the last child count, but have no column of their own.
+    c->close(imax(imax(end + f.by, c.now.end), imax(c.left, c.right)))
+    return c
+}
+
+fn (c: Cut).row(n: usize) CutPart {
+    var left: usize = n
+    for p in c.done {
+        if p.spanner == 0 {
+            if left == 0 {
+                return p
+            }
+            left -= 1
+        }
+    }
+    return c.now
+}
+
+// `ResolveColumnAutoBlockSize`: how tall columns are when the contents can be cut anywhere.
+fn (c: Cut).tallest_column(row: usize, count: i32, is_balanced: bool) i32 {
+    var sizes = List<i32>.new()
+    var portions = List<i32>.new()
+    for r in c.runs {
+        // What follows more forced breaks than there are columns goes over the end in any case.
+        if r.part == row && i32(sizes.len()) < count {
+            sizes->push(r.size)
+            portions->push(1)
+        }
+    }
+    var tallest: i32 = 0
+    for size in sizes {
+        tallest = imax(tallest, size)
+    }
+    if !is_balanced || sizes.len() == 0 || c.row(row).tallest >= tallest {
+        return tallest
+    }
+    for _ in sizes.len()..<usize(count) {
+        var at: usize = 0
+        for i in 1..<sizes.len() {
+            if column_share(sizes[i], portions[i]) > column_share(sizes[at], portions[at]) {
+                at = i
+            }
+        }
+        portions[at] += 1
+    }
+    tallest = 0
+    for i in 0..<sizes.len() {
+        tallest = imax(tallest, column_share(sizes[i], portions[i]))
+    }
+    return tallest
+}
+
+fn column_share(size: i32, portions: i32) i32 {
+    return lu_ceil(f32(size) / 64.0 / f32(portions))
+}
+
+// Where the parts of a strip go in the container.
+struct Shown {
+    parts: List<ColumnPart>,
+    // The end of the last one, with a margin after a spanning box.
+    end: i32,
+}
+
+fn (s: Shown).row_top(n: usize) i32 {
+    var left: usize = n
+    for p in s.parts {
+        if !p.is_spanner {
+            if left == 0 {
+                return p.top
+            }
+            left -= 1
+        }
+    }
+    return s.end
+}
+
+fn (c: Cut).show(w: Work, start: i32) Shown {
+    var out = Shown{ parts: List<ColumnPart>.new(), end: start }
+    var strut: Strut = NO_STRUT
+    var top: i32 = start
+    for p in c.done {
+        if p.spanner != 0 {
+            let margin: [4]i32 = w.geo[usize(p.spanner)].margin
+            strut->append(margin[physical_side(c.wd, BLOCK_START)], false)
+            let at: i32 = top + strut.sum()
+            out.parts->push(
+                ColumnPart{
+                    start: p.start,
+                    top: at,
+                    height: p.height,
+                    columns: 1,
+                    is_spanner: true,
+                },
+            )
+            top = at + p.height
+            strut = NO_STRUT
+            strut->append(margin[physical_side(c.wd, BLOCK_END)], false)
+            continue
+        }
+        var height: i32 = p.height
+        if p.is_open() {
+            height = p.end - p.start
+        }
+        let at: i32 = top + strut.sum()
+        out.parts->push(
+            ColumnPart{
+                start: p.start,
+                top: at,
+                height: height,
+                columns: p.columns(),
+                is_spanner: false,
+            },
+        )
+        // A row without contents leaves the margins beside it together.
+        if height != 0 || p.columns() > 1 {
+            top = at + height
+            strut = NO_STRUT
+        }
+    }
+    out.end = top + strut.sum()
+    return out
+}
+
+// Moves the boxes and lines of the strip as they were cut.
+fn (w: mut Work)->apply_cut(t: Tree, c: Cut) {
+    let old: List<Geometry> = c.old_sizes(w)
+    for i in 0..<c.moves.len() {
+        let m: Move = c.moves[i]
+        if m.kind == MoveKind.Size {
+            let g: mut Geometry = mut w.geo[usize(m.box)]
+            if is_vertical(c.wd) {
+                g.w = m.to
+            } else {
+                g.h = m.to
+            }
+            // Its layout is no longer what its slot tells.
+            w->forget_layout(t, m.box, c.root)
+        }
+    }
+    for i in 0..<c.moves.len() {
+        let m: Move = c.moves[i]
+        match m.kind {
+            MoveKind.Size, MoveKind.Reach, MoveKind.Gap => {}
+            MoveKind.LineEnd => {
+                let index = usize(t.boxes[usize(m.box)].lines)
+                w.lines[index].lines[usize(m.to)].flags |= LINE_AT_COLUMN_END
+            }
+            MoveKind.Static => {
+                w->shift_static(m.box, m.to)
+                w->forget_layout(t, t.parent(m.box), c.root)
+            }
+            MoveKind.StaticEnd => {
+                w->note_static_end(m.box)
+                w->forget_layout(t, t.parent(m.box), c.root)
+            }
+            MoveKind.Box => {
+                let outer: Geometry = w.geo[usize(m.holder)]
+                let g: mut Geometry = mut w.geo[usize(m.box)]
+                if m.holder == c.root || !is_vertical(c.wd) {
+                    g.y = m.to
+                } else if c.wd == 4 || c.wd == 5 || c.wd > 7 {
+                    g.x = m.to
+                } else {
+                    g.x = outer.w - m.to - g.w
+                }
+                if m.holder != c.root {
+                    w->forget_layout(t, m.holder, c.root)
+                }
+            }
+            MoveKind.Lines => {
+                let grown: i32 = w.geo[usize(m.box)].w - old[i].w
+                w->move_lines(t, c, m.box, usize(m.to), grown)
+                w->forget_layout(t, m.box, c.root)
+            }
+        }
+    }
+}
+
+// The geometry of what `moves` are about, before they are made.
+fn (c: Cut).old_sizes(w: Work) List<Geometry> {
+    var out = List<Geometry>.new()
+    for m in c.moves {
+        out->push(w.geo[usize(m.box)])
+    }
+    return out
+}
+
+fn (w: mut Work)->move_lines(t: Tree, c: Cut, b: BoxId, from: usize, grown: i32) {
+    let index = usize(t.boxes[usize(b)].lines)
+    for i in 0..<w.lines[index].lines.len() {
+        let by: i32 = c.lines[from + i]
+        var dx: i32 = 0
+        var dy: i32 = 0
+        if !is_vertical(c.wd) {
+            dy = by
+        } else if c.wd == 4 || c.wd == 5 || c.wd > 7 {
+            dx = by
+        } else {
+            dx = grown - by
+        }
+        if dx == 0 && dy == 0 {
+            continue
+        }
+        let line: mut Line = mut w.lines[index].lines[i]
+        line.x += dx
+        line.y += dy
+        let first = usize(line.first)
+        let end = usize(line.end)
+        for k in first..<end {
+            let f: mut Fragment = mut w.lines[index].fragments[k]
+            f.x += dx
+            f.y += dy
+            if f.kind == FragmentKind.Atomic {
+                let g: mut Geometry = mut w.geo[usize(f.box)]
+                g.x += dx
+                g.y += dy
+            }
+        }
+    }
+}
+
+// Has `b` and what is around it in the strip laid out again the next time.
+fn (w: mut Work)->forget_layout(t: Tree, b: BoxId, root: BoxId) {
+    var p: BoxId = b
+    for p != root && p != 0 {
+        if w.slot_of[usize(p)] != 0 {
+            w.slots[usize(w.slot_of[usize(p)])].valid = false
+        }
+        // It may have been taken as it was this time.
+        w.dirty[usize(p)] |= DIRTY_OVERFLOW
+        p = t.parent(p)
+    }
+}
+
+// ---- sizes --------------------------------------------------------------------------------------
+
+// The sizes of a container from those of its contents: `ColumnLayoutAlgorithm::ComputeMinMaxSizes`.
+fn (w: mut Work)->columns_min_max(t: Tree, b: BoxId, inner: MinMax, child: BlockSpace) MinMax {
+    let s: BoxStyle = t.style(b)
+    var sizes: MinMax = inner
+    if !s.column_width.is_auto() {
+        let width: i32 = t.resolve(s.column_width, 0)
+        sizes.min = imin(sizes.min, width)
+        sizes.max = imax(imax(sizes.max, width), sizes.min)
+    }
+    let count: i32 = imax(i32(s.column_count), 1)
+    let gaps: i64 = i64(t.column_gap_of(s, 0)) * i64(count - 1)
+    if s.column_width.is_auto() {
+        sizes.min = clamp_lu(i64(sizes.min) * i64(count) + gaps)
+    }
+    sizes.max = clamp_lu(i64(sizes.max) * i64(count) + gaps)
+    w->add_spanners(t, b, child, mut sizes)
+    return sizes
+}
+
+fn (w: mut Work)->add_spanners(t: Tree, b: BoxId, child: BlockSpace, sizes: mut MinMax) {
+    var c: BoxId = t.first(b)
+    for c != 0 {
+        if t.is_in_flow(c) && !t.has(c, OUTSIDE_MARKER) {
+            if t.is_spanner(c) {
+                let cs: BoxStyle = t.style(c)
+                let csp: Space = child.for_child(t, c).space(cs.wd)
+                let found: Intrinsic = w->contribution(t, c, child.wd, csp, NO_FLOATS)
+                let margins: Edges = t.margins_of(cs, 0, child.wd)
+                sizes.min = imax(sizes.min, found.sizes.min + margins.inline_sum())
+                sizes.max = imax(sizes.max, found.sizes.max + margins.inline_sum())
+            } else if !t.creates_context(c) {
+                w->add_spanners(t, c, child, mut sizes)
+            }
+        }
+        c = t.next(c)
+    }
+}

@@ -1,0 +1,128 @@
+import c
+import jsvm
+import text::date
+
+// Time zones: `text` knows how to read them, this finds the files and keeps what was read. A native
+// has no `io` to read with, so it goes through C.
+
+const ZONE_DIRECTORY: String = "/usr/share/zoneinfo/"
+
+// The largest file of the tz database has less than 4 KB; fat ones are longer.
+const ZONE_ROOM: usize = 65536
+
+// The place of a zone in `Library.zones`, null for a name nobody knows. `+03:00` and its like are
+// zones too.
+pub fn zone_named(vm: mut Vm, name: String) ?usize {
+    for i, z in vm.library.zones {
+        if z.name == name {
+            return i
+        }
+    }
+    let zone: ?date::Zone = read_zone(name)
+    if zone == null {
+        return null
+    }
+    vm.library.zones->push(jsvm::NamedZone{ name: name.clone(), zone: own zone })
+    return vm.library.zones.len() - 1
+}
+
+// The zone of the realm.
+pub fn local_zone(vm: mut Vm) usize {
+    let name: String = vm.library.time_zone.clone()
+    let known: ?usize = zone_named(mut vm, name)
+    if known != null {
+        return known
+    }
+    vm.library.zones->push(jsvm::NamedZone{ name: own name, zone: date::Zone.utc() })
+    return vm.library.zones.len() - 1
+}
+
+fn read_zone(name: String) ?date::Zone {
+    let offset: ?i32 = offset_of(name)
+    if offset != null {
+        return date::Zone.fixed(offset_name(offset), offset * 60)
+    }
+    let id: ?String = date::canonical_zone(name)
+    if id == null {
+        return null
+    }
+    if id == "UTC" || id == "Factory" {
+        return date::Zone.fixed(id, 0)
+    }
+    for i, main in date::MAIN_ZONES {
+        if main != id {
+            continue
+        }
+        for file in [date::ZONE_FILES[i], id, name] {
+            if file.len() > 0 {
+                let zone: ?date::Zone = date::Zone.read(id, zone_file(file))
+                if zone != null {
+                    return zone
+                }
+            }
+        }
+    }
+    return null
+}
+
+#c(never_blocks)
+fn zone_file(name: String) List<u8> {
+    var path: String = ZONE_DIRECTORY.clone()
+    path->append(name)
+    path->push(0)
+    var bytes = List<u8>.filled(ZONE_ROOM, 0)
+    let read: i64 = c::jslib_read_file(path.bytes(), mut bytes, ZONE_ROOM)
+    if read < 0 {
+        return List<u8>.new()
+    }
+    bytes->keep_first(usize(read))
+    return bytes
+}
+
+// The minutes of `+hh`, `+hhmm` or `+hh:mm`; null for any other text.
+pub fn offset_of(name: String) ?i32 {
+    let n: usize = name.len()
+    if (n != 3 && n != 5 && n != 6) || (name[0] != '+' && name[0] != '-') {
+        return null
+    }
+    if n == 6 && name[3] != ':' {
+        return null
+    }
+    var digits: i32 = 0
+    for i in 1..<n {
+        if n == 6 && i == 3 {
+            continue
+        }
+        if name[i] < '0' || name[i] > '9' {
+            return null
+        }
+        digits = digits * 10 + i32(name[i] - '0')
+    }
+    if n == 3 {
+        digits *= 100
+    }
+    if digits / 100 > 23 || digits % 100 > 59 {
+        return null
+    }
+    let minutes: i32 = digits / 100 * 60 + digits % 100
+    if name[0] == '-' {
+        return -minutes
+    }
+    return minutes
+}
+
+// `+03:00`.
+pub fn offset_name(minutes: i32) String {
+    let sign: String
+    let left: i32
+    if minutes < 0 {
+        sign = "-"
+        left = -minutes
+    } else {
+        sign = "+"
+        left = minutes
+    }
+    let hours: i32 = left / 60
+    let rest: i32 = left % 60
+    return "${sign}${hours / 10}${hours % 10}:${rest / 10}${rest % 10}"
+}

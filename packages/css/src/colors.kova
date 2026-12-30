@@ -1,0 +1,1627 @@
+import std::math
+
+// Colours: their spaces, reading, mixing and writing. A colour's components are kept as they were
+// given (`ExactColor`); painting reads the sRGB of `Color`.
+
+const SRGB_TO_XYZ: [9]f64 = [
+    0.41242587143585446,
+    0.35762797869592744,
+    0.18045164356953183,
+    0.2126477115553898,
+    0.7151426106371683,
+    0.07217462591395987,
+    0.019317290518039282,
+    0.11917488927199668,
+    0.9504053076465113,
+]
+const XYZ_TO_SRGB: [9]f64 = [
+    3.240808850420513,
+    -1.537578571113897,
+    -0.4985611102519599,
+    -0.9692732062869533,
+    1.8761100503691723,
+    0.04156058658951253,
+    0.05567033404682302,
+    -0.20400070791104982,
+    1.0571046514783602,
+]
+const P3_TO_XYZ: [9]f64 = [
+    0.4865708101476199,
+    0.265667886855853,
+    0.1982172570094269,
+    0.2289747305037565,
+    0.6917382327629391,
+    0.07928694393829036,
+    -3.178309010420932e-08,
+    0.04511342253867003,
+    1.0439448808303082,
+]
+const XYZ_TO_P3: [9]f64 = [
+    2.4934987489445155,
+    -0.9313853922055433,
+    -0.4027107069686495,
+    -0.8294905439514172,
+    1.7626656262162432,
+    0.023624781444335247,
+    0.03584598893999435,
+    -0.07617251662649274,
+    0.9568840374583941,
+]
+const A98_TO_XYZ: [9]f64 = [
+    0.576686681302267,
+    0.18556906251828034,
+    0.18816456862851566,
+    0.2973517777236827,
+    0.6273650139407602,
+    0.07527728846638256,
+    0.027026360375218925,
+    0.0706654345359848,
+    0.9909605618391732,
+]
+const XYZ_TO_A98: [9]f64 = [
+    2.0415470695178266,
+    -0.5650420475317965,
+    -0.3447281391591718,
+    -0.9692431093403941,
+    1.875983698451786,
+    0.04153368673140992,
+    0.013437869458772926,
+    -0.11836613660192245,
+    1.0155618595273295,
+]
+const PROPHOTO_TO_D50: [9]f64 = [
+    0.7976749,
+    0.1351917,
+    0.0313534,
+    0.2880402,
+    0.7118741,
+    8.57e-05,
+    0.0,
+    0.0,
+    0.82521,
+]
+const D50_TO_PROPHOTO: [9]f64 = [
+    1.3459433669363314,
+    -0.2556075180707466,
+    -0.051111832377943686,
+    -0.5445988224617448,
+    1.5081673018116568,
+    0.020535105951705393,
+    0.0,
+    0.0,
+    1.2118127506937626,
+]
+const REC2020_TO_XYZ: [9]f64 = [
+    0.6369581228812036,
+    0.14461700207676909,
+    0.16888080733791846,
+    0.26269991913431556,
+    0.6779981594130535,
+    0.059301719672608014,
+    -2.7890294587717968e-08,
+    0.028072686988222868,
+    1.0609851090640177,
+]
+const XYZ_TO_REC2020: [9]f64 = [
+    1.7166508754748164,
+    -0.35567093685891854,
+    -0.2533659381999962,
+    -0.6666834042062221,
+    1.616480932077904,
+    0.01576830090075204,
+    0.01763987283566437,
+    -0.04277060324480284,
+    0.9421030755462899,
+]
+const D65_TO_D50: [9]f64 = [
+    1.047857290613929,
+    0.02290745175696245,
+    -0.05016228412787091,
+    0.02957049313618681,
+    0.9904754998817362,
+    -0.01706149222656091,
+    -0.009240454473019438,
+    0.01505296812204274,
+    0.7519708445480355,
+]
+const D50_TO_D65: [9]f64 = [
+    0.9555366720491446,
+    -0.023060172744971234,
+    0.0632184896855548,
+    -0.028315374694589505,
+    1.009951412211142,
+    0.02102596718032396,
+    0.012308753211801844,
+    -0.02050059919341923,
+    1.3301947430731742,
+]
+const XYZ_TO_LMS: [9]f64 = [
+    0.8190224432164319,
+    0.3619062562801221,
+    -0.12887378261216414,
+    0.0329836671980271,
+    0.9292868468965546,
+    0.03614466816999844,
+    0.048177199566046255,
+    0.26423952494422764,
+    0.6335478258136937,
+]
+const LMS_TO_XYZ: [9]f64 = [
+    1.2268798733741557,
+    -0.5578149965554813,
+    0.28139105017721583,
+    -0.04057576262431373,
+    1.1122868293970596,
+    -0.07171106666151701,
+    -0.07637294974672143,
+    -0.42149332396279143,
+    1.5869240244272418,
+]
+const LMS_TO_OKLAB: [9]f64 = [
+    0.2104542553,
+    0.793617785,
+    -0.0040720468,
+    1.9779984951,
+    -2.428592205,
+    0.4505937099,
+    0.0259040371,
+    0.7827717662,
+    -0.808675766,
+]
+const OKLAB_TO_LMS: [9]f64 = [
+    0.9999999984505198,
+    0.39633779217376786,
+    0.2158037580607588,
+    1.0000000088817609,
+    -0.10556134232365635,
+    -0.06385417477170591,
+    1.0000000546724108,
+    -0.08948418209496575,
+    -1.2914855378640917,
+]
+
+struct Triple {
+    x: f64,
+    y: f64,
+    z: f64,
+}
+
+fn (v: Triple).by(m: [9]f64) Triple {
+    return Triple{
+        x: m[0] * v.x + m[1] * v.y + m[2] * v.z,
+        y: m[3] * v.x + m[4] * v.y + m[5] * v.z,
+        z: m[6] * v.x + m[7] * v.y + m[8] * v.z,
+    }
+}
+
+fn signed_power(x: f64, power: f64) f64 {
+    if x < 0.0 {
+        return -math::pow(-x, power)
+    }
+    return math::pow(x, power)
+}
+
+fn to_linear(x: f64) f64 {
+    let size: f64 = math::abs(x)
+    if size <= 0.04045 {
+        return x / 12.92
+    }
+    return math::copysign(math::pow((size + 0.055) / 1.055, 2.4), x)
+}
+
+fn from_linear(x: f64) f64 {
+    let size: f64 = math::abs(x)
+    if size <= 0.0031308 {
+        return x * 12.92
+    }
+    return math::copysign(1.055 * math::pow(size, 1.0 / 2.4) - 0.055, x)
+}
+
+fn (v: Triple).each(change: fn(f64) f64) Triple {
+    return Triple{ x: change(v.x), y: change(v.y), z: change(v.z) }
+}
+
+// A colour with less chroma has no hue, whatever the scale of the space.
+const GRAYEST: f64 = 0.02
+
+const WHITE_X: f64 = 0.9642
+const WHITE_Z: f64 = 0.8251
+
+fn (v: Triple).lab_to_d50() Triple {
+    let kappa: f64 = 24389.0 / 27.0
+    let epsilon: f64 = 216.0 / 24389.0
+    let f1: f64 = (v.x + 16.0) / 116.0
+    let f0: f64 = v.y / 500.0 + f1
+    let f2: f64 = f1 - v.z / 200.0
+    let x: f64
+    if f0 * f0 * f0 > epsilon {
+        x = f0 * f0 * f0
+    } else {
+        x = (116.0 * f0 - 16.0) / kappa
+    }
+    let y: f64
+    if v.x > 8.0 {
+        y = f1 * f1 * f1
+    } else {
+        y = v.x / kappa
+    }
+    let z: f64
+    if f2 * f2 * f2 > epsilon {
+        z = f2 * f2 * f2
+    } else {
+        z = (116.0 * f2 - 16.0) / kappa
+    }
+    return Triple{ x: x * WHITE_X, y: y, z: z * WHITE_Z }
+}
+
+fn lab_curve(t: f64) f64 {
+    if t > 216.0 / 24389.0 {
+        return math::cbrt(t)
+    }
+    return (24389.0 / 27.0 * t + 16.0) / 116.0
+}
+
+fn (v: Triple).d50_to_lab() Triple {
+    let fx: f64 = lab_curve(v.x / WHITE_X)
+    let fy: f64 = lab_curve(v.y)
+    let fz: f64 = lab_curve(v.z / WHITE_Z)
+    return Triple{ x: 116.0 * fy - 16.0, y: 500.0 * (fx - fy), z: 200.0 * (fy - fz) }
+}
+
+fn (v: Triple).to_polar() Triple {
+    var hue: f64 = math::atan2(v.z, v.y) * 57.29577951308232
+    if hue < 0.0 {
+        hue += 360.0
+    }
+    return Triple{ x: v.x, y: math::sqrt(v.y * v.y + v.z * v.z), z: hue }
+}
+
+fn (v: Triple).from_polar() Triple {
+    let angle: f64 = v.z * 0.017453292519943295
+    return Triple{ x: v.x, y: v.y * math::cos(angle), z: v.y * math::sin(angle) }
+}
+
+// Hue in degrees, saturation and lightness of 0 to 100, to sRGB of 0 to 1.
+fn hsl_to_srgb(h: f64, s: f64, l: f64) Triple {
+    return Triple{
+        x: hsl_channel(0.0, h, s, l),
+        y: hsl_channel(8.0, h, s, l),
+        z: hsl_channel(4.0, h, s, l),
+    }
+}
+
+fn hsl_channel(n: f64, h: f64, s: f64, l: f64) f64 {
+    let turn: f64 = (n + h / 30.0) / 12.0
+    let k: f64 = (turn - math::floor(turn)) * 12.0
+    let light: f64 = l / 100.0
+    let a: f64 = s / 100.0 * smaller(light, 1.0 - light)
+    return light - a * larger(-1.0, smaller(smaller(k - 3.0, 9.0 - k), 1.0))
+}
+
+fn (v: Triple).srgb_to_hsl() Triple {
+    let most: f64 = larger(larger(v.x, v.y), v.z)
+    let least: f64 = smaller(smaller(v.x, v.y), v.z)
+    let light: f64 = (most + least) / 2.0
+    let d: f64 = most - least
+    if d == 0.0 {
+        return Triple{ x: 0.0, y: 0.0, z: light * 100.0 }
+    }
+    var saturation: f64 = 0.0
+    if light != 0.0 && light != 1.0 {
+        saturation = (most - light) / smaller(light, 1.0 - light)
+    }
+    var hue: f64 = v.hue_of(most, d)
+    if saturation < 0.0 {
+        hue += 180.0
+        saturation = -saturation
+    }
+    if hue >= 360.0 {
+        hue -= 360.0
+    }
+    return Triple{ x: hue, y: saturation * 100.0, z: light * 100.0 }
+}
+
+fn (v: Triple).hue_of(most: f64, d: f64) f64 {
+    if most == v.x {
+        var hue: f64 = (v.y - v.z) / d
+        if v.y < v.z {
+            hue += 6.0
+        }
+        return hue * 60.0
+    }
+    if most == v.y {
+        return ((v.z - v.x) / d + 2.0) * 60.0
+    }
+    return ((v.x - v.y) / d + 4.0) * 60.0
+}
+
+fn hwb_to_srgb(h: f64, white: f64, black: f64) Triple {
+    let w: f64 = white / 100.0
+    let b: f64 = black / 100.0
+    if w + b >= 1.0 {
+        let gray: f64 = w / (w + b)
+        return Triple{ x: gray, y: gray, z: gray }
+    }
+    let base: Triple = hsl_to_srgb(h, 100.0, 50.0)
+    let k: f64 = 1.0 - w - b
+    return Triple{ x: base.x * k + w, y: base.y * k + w, z: base.z * k + w }
+}
+
+// ---- between spaces --------------------------------------------------------------------
+
+fn (c: ExactColor).triple() Triple {
+    return Triple{ x: f64(c.c0), y: f64(c.c1), z: f64(c.c2) }
+}
+
+fn (c: ExactColor).to_srgb() Triple {
+    let v: Triple = c.triple()
+    match c.function {
+        ColorFunction.Rgb => return Triple{ x: v.x / 255.0, y: v.y / 255.0, z: v.z / 255.0 }
+        ColorFunction.Srgb => return v
+        ColorFunction.Hsl => return hsl_to_srgb(v.x, v.y, v.z)
+        ColorFunction.Hwb => return hwb_to_srgb(v.x, v.y, v.z)
+        ColorFunction.SrgbLinear => return v.each(from_linear)
+        _ => return c.to_xyz().by(XYZ_TO_SRGB).each(from_linear)
+    }
+}
+
+// XYZ with the white of D65.
+fn (c: ExactColor).to_xyz() Triple {
+    let v: Triple = c.triple()
+    match c.function {
+        ColorFunction.Rgb, ColorFunction.Srgb, ColorFunction.Hsl, ColorFunction.Hwb => {
+            return c.to_srgb().each(to_linear).by(SRGB_TO_XYZ)
+        }
+        ColorFunction.SrgbLinear => return v.by(SRGB_TO_XYZ)
+        ColorFunction.Lab => return v.lab_to_d50().by(D50_TO_D65)
+        ColorFunction.Lch => return v.from_polar().lab_to_d50().by(D50_TO_D65)
+        ColorFunction.Oklab => return v.oklab_to_xyz()
+        ColorFunction.Oklch => return v.from_polar().oklab_to_xyz()
+        ColorFunction.DisplayP3 => return v.each(to_linear).by(P3_TO_XYZ)
+        ColorFunction.DisplayP3Linear => return v.by(P3_TO_XYZ)
+        ColorFunction.A98Rgb => {
+            let linear = Triple{
+                x: signed_power(v.x, 2.2),
+                y: signed_power(v.y, 2.2),
+                z: signed_power(v.z, 2.2),
+            }
+            return linear.by(A98_TO_XYZ)
+        }
+        ColorFunction.ProphotoRgb => {
+            return v.each(prophoto_to_linear).by(PROPHOTO_TO_D50).by(D50_TO_D65)
+        }
+        ColorFunction.Rec2020 => return v.each(rec2020_to_linear).by(REC2020_TO_XYZ)
+        ColorFunction.XyzD50 => return v.by(D50_TO_D65)
+        ColorFunction.XyzD65 => return v
+    }
+}
+
+fn (v: Triple).oklab_to_xyz() Triple {
+    let lms: Triple = v.by(OKLAB_TO_LMS)
+    return Triple{
+        x: lms.x * lms.x * lms.x,
+        y: lms.y * lms.y * lms.y,
+        z: lms.z * lms.z * lms.z,
+    }.by(LMS_TO_XYZ)
+}
+
+fn prophoto_to_linear(x: f64) f64 {
+    if math::abs(x) <= 16.0 / 512.0 {
+        return x / 16.0
+    }
+    return signed_power(x, 1.8)
+}
+
+fn prophoto_from_linear(x: f64) f64 {
+    if math::abs(x) >= 1.0 / 512.0 {
+        return signed_power(x, 1.0 / 1.8)
+    }
+    return x * 16.0
+}
+
+const REC_ALPHA: f64 = 1.09929682680944
+const REC_BETA: f64 = 0.018053968510807
+
+fn rec2020_to_linear(x: f64) f64 {
+    let size: f64 = math::abs(x)
+    if size < REC_BETA * 4.5 {
+        return x / 4.5
+    }
+    return math::copysign(math::pow((size + REC_ALPHA - 1.0) / REC_ALPHA, 1.0 / 0.45), x)
+}
+
+fn rec2020_from_linear(x: f64) f64 {
+    let size: f64 = math::abs(x)
+    if size > REC_BETA {
+        return math::copysign(REC_ALPHA * math::pow(size, 0.45) - (REC_ALPHA - 1.0), x)
+    }
+    return 4.5 * x
+}
+
+// The same colour in another space. Components without a meaning there are `none`, as interpolation
+// wants them.
+fn (c: ExactColor).in_space(function: ColorFunction) ExactColor {
+    if c.function == function {
+        return c
+    }
+    var out: ExactColor = c
+    out.function = function
+    out.missing = c.missing & 8
+    let v: Triple
+    match function {
+        ColorFunction.Rgb => {
+            let rgb: Triple = c.to_srgb()
+            v = Triple{ x: rgb.x * 255.0, y: rgb.y * 255.0, z: rgb.z * 255.0 }
+        }
+        ColorFunction.Srgb => v = c.to_srgb()
+        ColorFunction.Hsl => {
+            v = c.to_srgb().srgb_to_hsl()
+            if v.y == 0.0 {
+                out.missing |= 1
+            }
+        }
+        ColorFunction.Hwb => {
+            let rgb: Triple = c.to_srgb()
+            let white: f64 = smaller(smaller(rgb.x, rgb.y), rgb.z)
+            let most: f64 = larger(larger(rgb.x, rgb.y), rgb.z)
+            let hue: f64
+            if most > white {
+                hue = rgb.hue_of(most, most - white)
+            } else {
+                hue = 0.0
+            }
+            v = Triple{ x: hue, y: white * 100.0, z: (1.0 - most) * 100.0 }
+            if v.y + v.z >= 99.9999999 {
+                out.missing |= 1
+            }
+        }
+        ColorFunction.SrgbLinear => v = c.to_xyz().by(XYZ_TO_SRGB)
+        ColorFunction.Lab => v = c.to_xyz().by(D65_TO_D50).d50_to_lab()
+        ColorFunction.Lch => {
+            v = c.to_xyz().by(D65_TO_D50).d50_to_lab().to_polar()
+            if v.y < GRAYEST {
+                out.missing |= 4
+            }
+        }
+        ColorFunction.Oklab => v = c.to_xyz().xyz_to_oklab()
+        ColorFunction.Oklch => {
+            v = c.to_xyz().xyz_to_oklab().to_polar()
+            if v.y < GRAYEST {
+                out.missing |= 4
+            }
+        }
+        ColorFunction.DisplayP3 => v = c.to_xyz().by(XYZ_TO_P3).each(from_linear)
+        ColorFunction.DisplayP3Linear => v = c.to_xyz().by(XYZ_TO_P3)
+        ColorFunction.A98Rgb => {
+            let linear: Triple = c.to_xyz().by(XYZ_TO_A98)
+            v = Triple{
+                x: signed_power(linear.x, 1.0 / 2.2),
+                y: signed_power(linear.y, 1.0 / 2.2),
+                z: signed_power(linear.z, 1.0 / 2.2),
+            }
+        }
+        ColorFunction.ProphotoRgb => {
+            v = c.to_xyz().by(D65_TO_D50).by(D50_TO_PROPHOTO).each(prophoto_from_linear)
+        }
+        ColorFunction.Rec2020 => v = c.to_xyz().by(XYZ_TO_REC2020).each(rec2020_from_linear)
+        ColorFunction.XyzD50 => v = c.to_xyz().by(D65_TO_D50)
+        ColorFunction.XyzD65 => v = c.to_xyz()
+    }
+    out.c0 = narrow(v.x)
+    out.c1 = narrow(v.y)
+    out.c2 = narrow(v.z)
+    return out
+}
+
+fn (v: Triple).xyz_to_oklab() Triple {
+    return v.by(XYZ_TO_LMS).each(math::cbrt).by(LMS_TO_OKLAB)
+}
+
+// ---- mixing ----------------------------------------------------------------------------
+
+fn (function: ColorFunction).is_polar() bool {
+    match function {
+        ColorFunction.Hsl, ColorFunction.Hwb, ColorFunction.Lch, ColorFunction.Oklch => return true
+        _ => return false
+    }
+}
+
+fn (function: ColorFunction).hue_index() u32 {
+    if function == ColorFunction.Hsl || function == ColorFunction.Hwb {
+        return 0
+    }
+    return 2
+}
+
+fn mix_hues(a: f64, b: f64, at: f64, path: HuePath) f64 {
+    var from: f64 = a - 360.0 * math::floor(a / 360.0)
+    var to: f64 = b - 360.0 * math::floor(b / 360.0)
+    let d: f64 = to - from
+    match path {
+        HuePath.Shorter => {
+            if d > 180.0 {
+                from += 360.0
+            } else if d < -180.0 {
+                to += 360.0
+            }
+        }
+        HuePath.Longer => {
+            if d > 0.0 && d < 180.0 {
+                from += 360.0
+            } else if d > -180.0 && d <= 0.0 {
+                to += 360.0
+            }
+        }
+        HuePath.Increasing => {
+            if d < 0.0 {
+                to += 360.0
+            }
+        }
+        HuePath.Decreasing => {
+            if d > 0.0 {
+                from += 360.0
+            }
+        }
+    }
+    let hue: f64 = from + (to - from) * at
+    return hue - 360.0 * math::floor(hue / 360.0)
+}
+
+// A component that `converted` lost keeps being `none` where the original's like was.
+fn (original: ExactColor).carry_missing(converted: mut ExactColor) {
+    if original.missing == 0 || original.function == converted.function {
+        return
+    }
+    // Lightness, chroma and hue, by the place each has.
+    let one: u32 = original.function.component_kinds()
+    let other: u32 = converted.function.component_kinds()
+    for i in 0..<3 {
+        if (original.missing & (1 << u8(i))) == 0 {
+            continue
+        }
+        let kind: u32 = (one >> (u32(i) * 4)) & 15
+        for j in 0..<3 {
+            if ((other >> (u32(j) * 4)) & 15) == kind {
+                converted.missing |= 1 << u8(j)
+            }
+        }
+    }
+}
+
+// Four bits by component: 1 red-like, 2 green-like, 3 blue-like, 4 lightness, 5 colourfulness, 6
+// hue, 7 a, 8 b.
+fn (function: ColorFunction).component_kinds() u32 {
+    match function {
+        ColorFunction.Hsl => return 0x456
+        ColorFunction.Hwb => return 0x9A6
+        ColorFunction.Lab, ColorFunction.Oklab => return 0x874
+        ColorFunction.Lch, ColorFunction.Oklch => return 0x654
+        _ => return 0x321
+    }
+}
+
+// Interpolates in a space, premultiplied: `at` 0 is `a`, 1 is `b`.
+fn (a: ExactColor).mix_colors(
+    b: ExactColor,
+    at: f64,
+    space: ColorFunction,
+    path: HuePath,
+) ExactColor {
+    var one: ExactColor = a.in_space(space)
+    var other: ExactColor = b.in_space(space)
+    a.carry_missing(mut one)
+    b.carry_missing(mut other)
+    var out: ExactColor = one
+    out.missing = one.missing & other.missing
+    var alpha_a = f64(one.alpha)
+    var alpha_b = f64(other.alpha)
+    if (one.missing & 8) != 0 {
+        alpha_a = f64(other.alpha)
+    }
+    if (other.missing & 8) != 0 {
+        alpha_b = f64(one.alpha)
+    }
+    var alpha: f64 = alpha_a + (alpha_b - alpha_a) * at
+    out.alpha = narrow(alpha)
+    if (out.missing & 8) != 0 {
+        // Neither says how much it covers, so nothing weighs their parts.
+        alpha_a = 1.0
+        alpha_b = 1.0
+        alpha = 1.0
+    }
+    let hue: u32
+    if space.is_polar() {
+        hue = space.hue_index()
+    } else {
+        hue = 9
+    }
+    let x: [3]f32 = [one.c0, one.c1, one.c2]
+    let y: [3]f32 = [other.c0, other.c1, other.c2]
+    var mixed: [3]f32 = [0.0, 0.0, 0.0]
+    for i in 0..<3 {
+        var from = f64(x[i])
+        var to = f64(y[i])
+        let bit: u8 = 1 << u8(i)
+        if (one.missing & bit) != 0 {
+            from = to
+        } else if (other.missing & bit) != 0 {
+            to = from
+        }
+        if u32(i) == hue {
+            mixed[i] = narrow(mix_hues(from, to, at, path))
+        } else if alpha != 0.0 {
+            mixed[i] = narrow((from * alpha_a * (1.0 - at) + to * alpha_b * at) / alpha)
+        }
+    }
+    out.c0 = mixed[0]
+    out.c1 = mixed[1]
+    out.c2 = mixed[2]
+    return out
+}
+
+// ---- in the tables ---------------------------------------------------------------------
+
+pub fn (t: mut StyleTables)->color(c: ExactColor) u32 {
+    var h: u64 = mix(HASH_START, 0xC0)
+    h = mix(h, (u64(f32.to_bits(c.c0)) << 32) | u64(f32.to_bits(c.c1)))
+    h = mix(h, (u64(f32.to_bits(c.c2)) << 32) | u64(f32.to_bits(c.alpha)))
+    h = mix(h, u64(c.missing) | (c.function.function_order() << 8))
+    for {
+        let known: ?u32 = t.index.get(h)
+        if known == null {
+            break
+        }
+        if usize(known) < t.colors.len() && t.colors[usize(known)] == c {
+            return known
+        }
+        h +%= 1
+    }
+    let id = u32(t.colors.len())
+    t.colors->push(c)
+    t.index->put(h, id)
+    return id
+}
+
+fn (function: ColorFunction).function_order() u64 {
+    match function {
+        ColorFunction.Rgb => return 1
+        ColorFunction.Hsl => return 2
+        ColorFunction.Hwb => return 3
+        ColorFunction.Lab => return 4
+        ColorFunction.Lch => return 5
+        ColorFunction.Oklab => return 6
+        ColorFunction.Oklch => return 7
+        ColorFunction.Srgb => return 8
+        ColorFunction.SrgbLinear => return 9
+        ColorFunction.DisplayP3 => return 10
+        ColorFunction.DisplayP3Linear => return 11
+        ColorFunction.A98Rgb => return 12
+        ColorFunction.ProphotoRgb => return 13
+        ColorFunction.Rec2020 => return 14
+        ColorFunction.XyzD50 => return 15
+        ColorFunction.XyzD65 => return 16
+    }
+}
+
+pub fn ExactColor.rgb(r: f64, g: f64, b: f64, alpha: f64) ExactColor {
+    return ExactColor{
+        function: ColorFunction.Rgb,
+        c0: narrow(r),
+        c1: narrow(g),
+        c2: narrow(b),
+        alpha: narrow(alpha),
+        missing: 0,
+    }
+}
+
+fn ExactColor.from_rgba(rgba: u32) ExactColor {
+    return ExactColor.rgb(
+        f64(rgba >> 24),
+        f64((rgba >> 16) & 255),
+        f64((rgba >> 8) & 255),
+        f64(rgba & 255) / 255.0,
+    )
+}
+
+// The colour of a keyword, null when it isn't one; `currentcolor` isn't.
+pub fn keyword_color(id: u16, dark: bool) ?ExactColor {
+    if id == KW_TRANSPARENT {
+        return ExactColor.rgb(0.0, 0.0, 0.0, 0.0)
+    }
+    if id == 0 || id > NAMED_COLORS + SYSTEM_COLORS {
+        return null
+    }
+    if dark {
+        return ExactColor.from_rgba(DARK_COLORS[usize(id)])
+    }
+    return ExactColor.from_rgba(LIGHT_COLORS[usize(id)])
+}
+
+fn is_color_keyword(id: u16) bool {
+    return (
+        (id != 0 && id <= NAMED_COLORS + SYSTEM_COLORS)
+        || id == KW_TRANSPARENT
+        || id == KW_CURRENTCOLOR
+    )
+}
+
+// ---- reading ---------------------------------------------------------------------------
+
+fn is_color_function(name: u16) bool {
+    match name {
+        KW_RGB,
+        KW_RGBA,
+        KW_HSL,
+        KW_HSLA,
+        KW_HWB,
+        KW_LAB,
+        KW_LCH,
+        KW_OKLAB,
+        KW_OKLCH,
+        KW_COLOR,
+        KW_COLOR_MIX,
+        KW_LIGHT_DARK,
+        KW_CONTRAST_COLOR => return true
+        _ => return false
+    }
+}
+
+fn color_function(name: u16) ColorFunction {
+    match name {
+        KW_HSL, KW_HSLA => return ColorFunction.Hsl
+        KW_HWB => return ColorFunction.Hwb
+        KW_LAB => return ColorFunction.Lab
+        KW_LCH => return ColorFunction.Lch
+        KW_OKLAB => return ColorFunction.Oklab
+        KW_OKLCH => return ColorFunction.Oklch
+        _ => return ColorFunction.Rgb
+    }
+}
+
+// The spaces of `color()`, `color-mix()` and gradients.
+fn color_space(name: u16) ?ColorFunction {
+    match name {
+        KW_SRGB => return ColorFunction.Srgb
+        KW_SRGB_LINEAR => return ColorFunction.SrgbLinear
+        KW_DISPLAY_P3 => return ColorFunction.DisplayP3
+        KW_DISPLAY_P3_LINEAR => return ColorFunction.DisplayP3Linear
+        KW_A98_RGB => return ColorFunction.A98Rgb
+        KW_PROPHOTO_RGB => return ColorFunction.ProphotoRgb
+        KW_REC2020 => return ColorFunction.Rec2020
+        KW_XYZ, KW_XYZ_D65 => return ColorFunction.XyzD65
+        KW_XYZ_D50 => return ColorFunction.XyzD50
+        _ => return null
+    }
+}
+
+// The spaces that `color-mix()` and gradients interpolate in.
+fn mixing_space(name: u16) ?ColorFunction {
+    match name {
+        KW_HSL => return ColorFunction.Hsl
+        KW_HWB => return ColorFunction.Hwb
+        KW_LAB => return ColorFunction.Lab
+        KW_LCH => return ColorFunction.Lch
+        KW_OKLAB => return ColorFunction.Oklab
+        KW_OKLCH => return ColorFunction.Oklch
+        _ => return color_space(name)
+    }
+}
+
+// Names that stand for the parts of the origin in a relative colour. Whether a word is a channel of
+// the relative colour that is being read.
+fn (r: Reader).has_channel(name: u16) bool {
+    let function: ?ColorFunction = r.channels
+    if function == null {
+        return false
+    }
+    if name == KW_ALPHA {
+        return true
+    }
+    match function {
+        ColorFunction.Hsl => return name == KW_H || name == KW_S || name == KW_L
+        ColorFunction.Hwb => return name == KW_H || name == KW_W || name == KW_B
+        ColorFunction.Lab, ColorFunction.Oklab => {
+            return name == KW_L || name == KW_A || name == KW_B
+        }
+        ColorFunction.Lch, ColorFunction.Oklch => {
+            return name == KW_L || name == KW_C || name == KW_H
+        }
+        ColorFunction.XyzD50, ColorFunction.XyzD65 => {
+            return name == KW_X || name == KW_Y || name == KW_Z
+        }
+        _ => return name == KW_R || name == KW_G || name == KW_B
+    }
+}
+
+fn (r: mut Reader)->color(t: mut StyleTables) ?Value {
+    match r.s.kind {
+        Token.Hash => {
+            let text: String = r.s.name()
+            let rgba: ?u32 = hex_color(text)
+            if rgba == null {
+                return null
+            }
+            r.s->next()
+            return Value.Color{ id: t->color(ExactColor.from_rgba(rgba)) }
+        }
+        Token.Ident => {
+            let id: u16 = find_keyword(r.s.name())
+            if !is_color_keyword(id) {
+                return null
+            }
+            r.s->next()
+            return Value.Keyword{ id: id }
+        }
+        Token.Function => {
+            let name: u16 = find_keyword(r.s.name())
+            match name {
+                KW_COLOR_MIX => return r->color_mix(mut t)
+                KW_LIGHT_DARK => return r->light_dark(mut t)
+                KW_CONTRAST_COLOR => return null
+                _ => {
+                    if !is_color_function(name) {
+                        return null
+                    }
+                    return r->color_call(mut t, name)
+                }
+            }
+        }
+        _ => return null
+    }
+}
+
+fn hex_color(text: String) ?u32 {
+    if text.len() != 3 && text.len() != 4 && text.len() != 6 && text.len() != 8 {
+        return null
+    }
+    var all: u32 = 0
+    for b in text.bytes() {
+        if !has_class(b, HEX) {
+            return null
+        }
+        let digit: u32
+        if b >= 'a' {
+            digit = u32(b - 'a' + 10)
+        } else if b >= 'A' {
+            digit = u32(b - 'A' + 10)
+        } else {
+            digit = u32(b - '0')
+        }
+        if text.len() <= 4 {
+            all = (all << 8) | (digit * 17)
+        } else {
+            all = (all << 4) | digit
+        }
+    }
+    if text.len() == 3 || text.len() == 6 {
+        return (all << 8) | 255
+    }
+    return all
+}
+
+fn (r: mut Reader)->light_dark(t: mut StyleTables) ?Value {
+    r.s->next()
+    let light: ?Value = r->color(mut t)
+    if light == null || r.s.kind != Token.Comma {
+        return null
+    }
+    r.s->next()
+    let dark: ?Value = r->color(mut t)
+    if dark == null || !r->close() {
+        return null
+    }
+    return Value.Function{ name: KW_LIGHT_DARK, list: t->list(Separator.Comma, [light, dark]) }
+}
+
+fn (r: mut Reader)->color_mix(t: mut StyleTables) ?Value {
+    let outer: bool = r.in_mix
+    r.in_mix = true
+    let made: ?Value = r->parts_of_mix(mut t)
+    r.in_mix = outer
+    return made
+}
+
+fn (r: mut Reader)->parts_of_mix(t: mut StyleTables) ?Value {
+    r.s->next()
+    var items = List<Value>.new()
+    if r.s.kind == Token.Ident && r.s.is("in") {
+        let space: ?Value = r->interpolation(mut t)
+        if space == null || r.s.kind != Token.Comma {
+            return null
+        }
+        items->push(space)
+        r.s->next()
+    } else {
+        items->push(t->spaced([word(KW_IN), word(KW_OKLAB)]))
+    }
+    for {
+        var share: ?Value = r->percent_of_mix(mut t)
+        let color: ?Value = r->color(mut t)
+        if color == null {
+            return null
+        }
+        if share == null {
+            share = r->percent_of_mix(mut t)
+        }
+        if share == null {
+            items->push(color)
+        } else {
+            match share {
+                Value.Percent => {
+                    if share.v < 0.0 || share.v > 100.0 {
+                        return null
+                    }
+                }
+                _ => {}
+            }
+            items->push(Value.List{ id: t->list(Separator.Space, [color, share]) })
+        }
+        if r.s.kind != Token.Comma {
+            break
+        }
+        r.s->next()
+    }
+    if items.len() != 3 || !r->close() {
+        return null
+    }
+    let first: f64 = t.mix_share(items[1])
+    let second: f64 = t.mix_share(items[2])
+    // Two shares of nothing mix nothing.
+    if first == 0.0 && second == 0.0 {
+        return null
+    }
+    // `50%` for both, and what the other one leaves, go without saying, unless there is math to
+    // show.
+    if first == UNKNOWN_SHARE || second == UNKNOWN_SHARE {
+        return Value.Function{ name: KW_COLOR_MIX, list: t->list(Separator.Comma, items) }
+    }
+    if (first == 50.0 && (second == 50.0 || second < 0.0)) || (first < 0.0 && second == 50.0) {
+        items[1] = t.mixed_color(items[1])
+        items[2] = t.mixed_color(items[2])
+    } else if first >= 0.0 && second >= 0.0 && first + second == 100.0 {
+        items[2] = t.mixed_color(items[2])
+    } else if first < 0.0 && second >= 0.0 {
+        let color: Value = t.mixed_color(items[1])
+        items[1] = Value.List{
+            id: t->list(Separator.Space, [color, Value.Percent{ v: 100.0 - second }]),
+        }
+        items[2] = t.mixed_color(items[2])
+    }
+    return Value.Function{ name: KW_COLOR_MIX, list: t->list(Separator.Comma, items) }
+}
+
+fn (r: mut Reader)->percent_of_mix(t: mut StyleTables) ?Value {
+    if (
+        r.s.kind == Token.Percent
+        || (r.s.kind == Token.Function && is_math_name(find_keyword(r.s.name())))
+    ) {
+        return r->typed(mut t, TAKES_PERCENT)
+    }
+    return null
+}
+
+const UNKNOWN_SHARE: f64 = 51.0
+
+// The share written with a colour of `color-mix()`: -1 when there is none.
+fn (t: StyleTables).mix_share(item: Value) f64 {
+    match item {
+        Value.List => {
+            let share: Value = t.values.of(item.id)[1]
+            match share {
+                Value.Percent => return share.v
+                _ => return UNKNOWN_SHARE
+            }
+        }
+        _ => return -1.0
+    }
+}
+
+fn (t: StyleTables).mixed_color(item: Value) Value {
+    match item {
+        Value.List => return t.values.of(item.id)[0]
+        _ => return item
+    }
+}
+
+// `in oklch longer hue`, as a list.
+fn (r: mut Reader)->interpolation(t: mut StyleTables) ?Value {
+    r.s->next()
+    if r.s.kind != Token.Ident {
+        return null
+    }
+    var name: u16 = find_keyword(r.s.name())
+    let space: ?ColorFunction = mixing_space(name)
+    if space == null {
+        return null
+    }
+    if name == KW_XYZ {
+        name = KW_XYZ_D65
+    }
+    r.s->next()
+    var items: List<Value> = List<Value>.from([
+        Value.Keyword{ id: KW_IN },
+        Value.Keyword{ id: name },
+    ])
+    if r.s.kind == Token.Ident {
+        let path: u16 = find_keyword(r.s.name())
+        match path {
+            KW_SHORTER, KW_LONGER, KW_INCREASING, KW_DECREASING => {
+                if !space.is_polar() {
+                    return null
+                }
+                r.s->next()
+                if r.s.kind != Token.Ident || !r.s.is("hue") {
+                    return null
+                }
+                r.s->next()
+                if path != KW_SHORTER {
+                    items->push(Value.Keyword{ id: path })
+                    items->push(Value.Keyword{ id: KW_HUE })
+                }
+            }
+            _ => {}
+        }
+    }
+    return Value.List{ id: t->list(Separator.Space, items) }
+}
+
+// `rgb()`, `hsl()`, `lab()`, `color()` and their like, old and new syntax, absolute and relative.
+fn (r: mut Reader)->color_call(t: mut StyleTables, name: u16) ?Value {
+    r.s->next()
+    var function: ColorFunction = color_function(name)
+    let origin: ?Value
+    let outer: ?ColorFunction = r.channels
+    if r.s.kind == Token.Ident && r.s.is("from") {
+        r.s->next()
+        let outer_mix: bool = r.in_mix
+        r.in_mix = true
+        origin = r->color(mut t)
+        r.in_mix = outer_mix
+        if origin == null {
+            return null
+        }
+        r.channels = function
+    } else {
+        origin = null
+    }
+    var space: u16 = 0
+    if name == KW_COLOR {
+        if r.s.kind != Token.Ident {
+            return null
+        }
+        space = find_keyword(r.s.name())
+        let wanted: ?ColorFunction = color_space(space)
+        if wanted == null {
+            return null
+        }
+        if space == KW_XYZ {
+            space = KW_XYZ_D65
+        }
+        function = wanted
+        if r.channels != null && origin != null {
+            r.channels = wanted
+        }
+        r.s->next()
+    }
+    // As they were written, and with their math done.
+    var written = List<Value>.new()
+    var parts = List<Value>.new()
+    var is_old = false
+    for i in 0..<3 {
+        let part: ?Value = r->component(mut t, function, u32(i), is_old)
+        if part == null {
+            return null
+        }
+        written->push(part)
+        parts->push(t.plain_number(part))
+        if i == 0 && r.s.kind == Token.Comma && origin == null && function.old_syntax() {
+            is_old = true
+        }
+        if is_old && i < 2 {
+            if r.s.kind != Token.Comma {
+                return null
+            }
+            r.s->next()
+        }
+    }
+    if is_old && !t.is_uniform(function, parts) {
+        return null
+    }
+    let alpha: ?Value
+    if (is_old && r.s.kind == Token.Comma) || (!is_old && r.s.is_mark('/')) {
+        r.s->next()
+        alpha = r->alpha_part(mut t, is_old)
+        if alpha == null {
+            return null
+        }
+    } else {
+        alpha = null
+    }
+    r.channels = outer
+    if !r->close() {
+        return null
+    }
+    if origin != null {
+        var items = List<Value>.new()
+        items->push(origin)
+        if space != 0 {
+            items->push(Value.Keyword{ id: space })
+        }
+        items->append(own written)
+        if alpha != null {
+            items->push(alpha)
+        }
+        // The count of items tells whether there is an alpha.
+        return Value.Function{ name: relative_name(name), list: t->list(Separator.Space, items) }
+    }
+    let shown: ?Value
+    if alpha != null {
+        shown = t.plain_number(alpha)
+    } else {
+        shown = null
+    }
+    if !function.shows_math(written, parts, alpha) {
+        let known: ?ExactColor = function.known_color(parts, shown, r.in_mix)
+        if known != null {
+            return Value.Color{ id: t->color(known) }
+        }
+    }
+    // With an expression, whose value may not be known yet.
+    var items = List<Value>.new()
+    if space != 0 {
+        items->push(Value.Keyword{ id: space })
+    }
+    for i, part in written {
+        items->push(function.bare_part(u32(i), part))
+    }
+    if alpha != null {
+        let bare: Value = alpha.bare_alpha()
+        if bare != Value.Number{ v: 1.0 } {
+            items->push(bare)
+        }
+    }
+    let modern: u16
+    match name {
+        KW_RGBA => modern = KW_RGB
+        KW_HSLA => modern = KW_HSL
+        _ => modern = name
+    }
+    return Value.Function{ name: modern, list: t->list(Separator.Space, items) }
+}
+
+// Whether the text of a colour shows its math: that of `lab()` and its like does, that of `color()`
+// when nothing else can say it.
+fn (function: ColorFunction).shows_math(
+    written: List<Value>,
+    parts: List<Value>,
+    alpha: ?Value,
+) bool {
+    match function {
+        ColorFunction.Rgb, ColorFunction.Hsl, ColorFunction.Hwb => return false
+        ColorFunction.Lab, ColorFunction.Lch, ColorFunction.Oklab, ColorFunction.Oklch => {
+            for part in written {
+                if part.is_call(KW_CALC) {
+                    return true
+                }
+            }
+            return alpha != null && alpha.is_call(KW_CALC)
+        }
+        _ => {
+            for i, part in parts {
+                if written[i].is_call(KW_CALC) && !is_finite_number(part.amount()) {
+                    return true
+                }
+            }
+            return false
+        }
+    }
+}
+
+// A component as a number in the range that it has.
+fn (function: ColorFunction).bare_part(index: u32, part: Value) Value {
+    var x: f64 = 0.0
+    match part {
+        Value.Number => x = part.v
+        Value.Percent => x = part.v * function.whole_of(index) / 100.0
+        // An angle, whose unit isn't written but counts.
+        _ => return part
+    }
+    match function {
+        ColorFunction.Rgb => x = bounded(x, 0.0, 255.0)
+        ColorFunction.Hsl, ColorFunction.Lch, ColorFunction.Oklch => {
+            if index == 1 {
+                x = larger(x, 0.0)
+            }
+        }
+        _ => {}
+    }
+    if index == 0 {
+        match function {
+            ColorFunction.Lab, ColorFunction.Lch => x = bounded(x, 0.0, 100.0)
+            ColorFunction.Oklab, ColorFunction.Oklch => x = bounded(x, 0.0, 1.0)
+            _ => {}
+        }
+    }
+    return Value.Number{ v: x }
+}
+
+fn (alpha: Value).bare_alpha() Value {
+    match alpha {
+        Value.Number => return Value.Number{ v: bounded(alpha.v, 0.0, 1.0) }
+        Value.Percent => return Value.Number{ v: bounded(alpha.v / 100.0, 0.0, 1.0) }
+        _ => return alpha
+    }
+}
+
+// Relative colours have names of their own, so that their lists can be told from the absolute
+// ones'.
+fn relative_name(name: u16) u16 {
+    match name {
+        KW_RGB, KW_RGBA => return KW_RGB_FROM
+        KW_HSL, KW_HSLA => return KW_HSL_FROM
+        KW_HWB => return KW_HWB_FROM
+        KW_LAB => return KW_LAB_FROM
+        KW_LCH => return KW_LCH_FROM
+        KW_OKLAB => return KW_OKLAB_FROM
+        KW_OKLCH => return KW_OKLCH_FROM
+        _ => return KW_COLOR_FROM
+    }
+}
+
+fn (function: ColorFunction).old_syntax() bool {
+    return function == ColorFunction.Rgb || function == ColorFunction.Hsl
+}
+
+// The old syntax takes numbers or percentages, not both, and no `none`.
+fn (t: StyleTables).is_uniform(function: ColorFunction, parts: List<Value>) bool {
+    var percents: u32 = 0
+    for part in parts {
+        match part {
+            Value.Keyword => return false
+            _ => {
+                if t.measure_of(part) == Measure.Percent {
+                    percents += 1
+                }
+            }
+        }
+    }
+    if function == ColorFunction.Rgb {
+        return percents == 0 || percents == 3
+    }
+    return percents == 2
+}
+
+fn (r: mut Reader)->alpha_part(t: mut StyleTables, is_old: bool) ?Value {
+    if r.s.kind == Token.Ident {
+        let name: u16 = find_keyword(r.s.name())
+        if (name == KW_NONE && !is_old) || r.has_channel(name) {
+            r.s->next()
+            return Value.Keyword{ id: name }
+        }
+        return null
+    }
+    return r->typed(mut t, TAKES_NUMBER | TAKES_PERCENT)
+}
+
+fn (r: mut Reader)->component(
+    t: mut StyleTables,
+    function: ColorFunction,
+    index: u32,
+    is_old: bool,
+) ?Value {
+    if r.s.kind == Token.Ident {
+        let name: u16 = find_keyword(r.s.name())
+        if (name == KW_NONE && !is_old) || r.has_channel(name) {
+            r.s->next()
+            return Value.Keyword{ id: name }
+        }
+        return null
+    }
+    if function.is_polar() && index == function.hue_index() {
+        return r->typed(mut t, TAKES_NUMBER | TAKES_ANGLE)
+    }
+    return r->typed(mut t, TAKES_NUMBER | TAKES_PERCENT)
+}
+
+// How much 100% of a component is.
+fn (function: ColorFunction).whole_of(index: u32) f64 {
+    match function {
+        ColorFunction.Rgb => return 255.0
+        ColorFunction.Hsl, ColorFunction.Hwb => return 100.0
+        ColorFunction.Lab => {
+            if index == 0 {
+                return 100.0
+            }
+            return 125.0
+        }
+        ColorFunction.Lch => {
+            if index == 0 {
+                return 100.0
+            }
+            return 150.0
+        }
+        ColorFunction.Oklab, ColorFunction.Oklch => {
+            if index == 0 {
+                return 1.0
+            }
+            return 0.4
+        }
+        _ => return 1.0
+    }
+}
+
+fn bounded(x: f64, least: f64, most: f64) f64 {
+    if math::is_nan(x) {
+        return least
+    }
+    return larger(least, smaller(x, most))
+}
+
+// The colour of known components for a place that mixes it, or for one that shows it.
+fn (function: ColorFunction).known_color(
+    parts: List<Value>,
+    alpha: ?Value,
+    mixes: bool,
+) ?ExactColor {
+    if mixes {
+        return function.exact_color(parts, alpha)
+    }
+    return function.make_color(parts, alpha)
+}
+
+// A colour of components whose values are known, null when one isn't. The old notations stand for
+// one of 256 steps in each channel.
+fn (function: ColorFunction).make_color(parts: List<Value>, alpha: ?Value) ?ExactColor {
+    let made: ?ExactColor = function.exact_color(parts, alpha)
+    if made == null {
+        return null
+    }
+    let rgb: Triple
+    match function {
+        ColorFunction.Rgb => rgb = made.triple()
+        ColorFunction.Hsl, ColorFunction.Hwb => {
+            let part: Triple = made.to_srgb()
+            rgb = Triple{ x: part.x * 255.0, y: part.y * 255.0, z: part.z * 255.0 }
+        }
+        _ => return made
+    }
+    return ExactColor.rgb(
+        rounded_channel(rgb.x),
+        rounded_channel(rgb.y),
+        rounded_channel(rgb.z),
+        f64(made.alpha),
+    )
+}
+
+// The same with all that was said: the notation, what is `none`, the parts of a step.
+fn (function: ColorFunction).exact_color(parts: List<Value>, alpha: ?Value) ?ExactColor {
+    var c: [4]f64 = [0.0, 0.0, 0.0, 1.0]
+    var missing: u8 = 0
+    for i in 0..<3 {
+        let part: Value = parts[i]
+        match part {
+            Value.Number => c[i] = part.v
+            Value.Percent => c[i] = part.v * function.whole_of(u32(i)) / 100.0
+            Value.Dimension => c[i] = part.v * unit_factor(part.unit)
+            Value.Keyword => {
+                if part.id != KW_NONE {
+                    return null
+                }
+                missing |= 1 << u8(i)
+            }
+            _ => return null
+        }
+    }
+    if alpha != null {
+        let part: Value = alpha
+        match part {
+            Value.Number => c[3] = bounded(part.v, 0.0, 1.0)
+            Value.Percent => c[3] = bounded(part.v / 100.0, 0.0, 1.0)
+            Value.Keyword => {
+                if part.id != KW_NONE {
+                    return null
+                }
+                missing |= 8
+                c[3] = 0.0
+            }
+            _ => return null
+        }
+    }
+    if function.is_polar() {
+        let hue: usize = usize(function.hue_index())
+        if !is_finite_number(c[hue]) {
+            c[hue] = 0.0
+        }
+        c[hue] = c[hue] - 360.0 * math::floor(c[hue] / 360.0)
+    }
+    match function {
+        ColorFunction.Rgb => {
+            for i in 0..<3 {
+                c[i] = bounded(c[i], 0.0, 255.0)
+            }
+        }
+        ColorFunction.Hsl => {
+            c[1] = bounded(c[1], 0.0, 100.0)
+            c[2] = bounded(c[2], 0.0, 100.0)
+        }
+        ColorFunction.Hwb => {
+            c[1] = bounded(c[1], 0.0, F32_LARGEST)
+            c[2] = bounded(c[2], 0.0, F32_LARGEST)
+        }
+        ColorFunction.Lab, ColorFunction.Lch => c[0] = bounded(c[0], 0.0, 100.0)
+        ColorFunction.Oklab, ColorFunction.Oklch => c[0] = bounded(c[0], 0.0, 1.0)
+        _ => {}
+    }
+    if function == ColorFunction.Lch || function == ColorFunction.Oklch {
+        c[1] = larger(c[1], 0.0)
+    }
+    return ExactColor{
+        function: function,
+        c0: narrow(c[0]),
+        c1: narrow(c[1]),
+        c2: narrow(c[2]),
+        alpha: narrow(c[3]),
+        missing: missing,
+    }
+}
+
+// Rounded as a float: what a sum left just under a half is one.
+fn rounded_channel(x: f64) f64 {
+    return math::floor(f64(narrow(bounded(x, 0.0, 255.0))) + 0.5)
+}
+
+// ---- writing ---------------------------------------------------------------------------
+
+// A number of a colour: six digits like any other, but never with an exponent.
+fn append_component(out: mut String, x: f64) {
+    let size: f64 = math::abs(x)
+    if size >= 0.0001 || size == 0.0 {
+        append_number(mut out, x)
+        return
+    }
+    var digits: f64 = size
+    var zeros: usize = 0
+    for digits < 0.1 && zeros < 60 {
+        digits *= 10.0
+        zeros += 1
+    }
+    var text: String = "${u64(math::round(digits * 1000000.0))}"
+    if text.len() > 6 {
+        // Rounded up to the next power of ten.
+        zeros -= 1
+    }
+    for text.ends_with("0") {
+        text->pop()
+    }
+    if x < 0.0 {
+        out->append("-")
+    }
+    out->append("0.")
+    for _ in 0..<zeros {
+        out->append("0")
+    }
+    out->append(text)
+}
+
+fn append_components(out: mut String, c: ExactColor) {
+    let parts: [3]f32 = [c.c0, c.c1, c.c2]
+    for i, part in parts {
+        if i > 0 {
+            out->append(" ")
+        }
+        if (c.missing & (1 << u8(i))) != 0 {
+            out->append("none")
+        } else {
+            append_component(mut out, f64(part))
+        }
+    }
+    if (c.missing & 8) != 0 {
+        out->append(" / none")
+    } else if c.alpha != 1.0 {
+        out->append(" / ")
+        append_number(mut out, f64(c.alpha))
+    }
+    out->append(")")
+}
+
+pub fn append_color(out: mut String, c: ExactColor) {
+    match c.function {
+        ColorFunction.Rgb, ColorFunction.Hsl, ColorFunction.Hwb => {
+            let rgb: ExactColor = c.in_space(ColorFunction.Rgb)
+            if rgb.alpha == 1.0 {
+                out->append("rgb(")
+            } else {
+                out->append("rgba(")
+            }
+            append_number(mut out, rounded_channel(f64(rgb.c0)))
+            out->append(", ")
+            append_number(mut out, rounded_channel(f64(rgb.c1)))
+            out->append(", ")
+            append_number(mut out, rounded_channel(f64(rgb.c2)))
+            if rgb.alpha != 1.0 {
+                out->append(", ")
+                append_alpha(mut out, f64(rgb.alpha))
+            }
+            out->append(")")
+            return
+        }
+        ColorFunction.Lab => out->append("lab(")
+        ColorFunction.Lch => out->append("lch(")
+        ColorFunction.Oklab => out->append("oklab(")
+        ColorFunction.Oklch => out->append("oklch(")
+        ColorFunction.Srgb => out->append("color(srgb ")
+        ColorFunction.SrgbLinear => out->append("color(srgb-linear ")
+        ColorFunction.DisplayP3 => out->append("color(display-p3 ")
+        ColorFunction.DisplayP3Linear => out->append("color(display-p3-linear ")
+        ColorFunction.A98Rgb => out->append("color(a98-rgb ")
+        ColorFunction.ProphotoRgb => out->append("color(prophoto-rgb ")
+        ColorFunction.Rec2020 => out->append("color(rec2020 ")
+        ColorFunction.XyzD50 => out->append("color(xyz-d50 ")
+        ColorFunction.XyzD65 => out->append("color(xyz-d65 ")
+    }
+    append_components(mut out, c)
+}
+
+// Two decimals where they give the same byte, else three.
+fn append_alpha(out: mut String, alpha: f64) {
+    let byte: f64 = math::floor(alpha * 255.0 + 0.5)
+    var short: f64 = math::floor(alpha * 100.0 + 0.5) / 100.0
+    if math::floor(short * 255.0 + 0.5) != byte {
+        short = math::floor(alpha * 1000.0 + 0.5) / 1000.0
+    }
+    append_number(mut out, short)
+}
+
+// ---- computed --------------------------------------------------------------------------
+
+// The colour for painting. `current` is what `currentcolor` stands for.
+fn (t: mut StyleTables)->color_of(v: Value, current: Color) Color {
+    match v {
+        Value.Color => return t.painted(v.id)
+        Value.Keyword => {
+            if v.id == KW_CURRENTCOLOR {
+                var c: Color = current
+                c.exact = 1
+                return c
+            }
+        }
+        Value.Function => {
+            // A mix with `currentcolor` in it
+            let id: u32 = t->solid(v, current.exact).color_id()
+            if id != 0 {
+                return t.painted(id)
+            }
+        }
+        _ => {}
+    }
+    return Color{ r: 0.0, g: 0.0, b: 0.0, a: 0.0, space: ColorSpace.Legacy, exact: 0 }
+}
+
+fn (v: Value).color_id() u32 {
+    match v {
+        Value.Color => return v.id
+        _ => return 0
+    }
+}
+
+fn (t: StyleTables).painted(id: u32) Color {
+    let c: ExactColor = t.colors[usize(id)]
+    let rgb: Triple = c.to_srgb()
+    let space: ColorSpace
+    match c.function {
+        ColorFunction.Rgb, ColorFunction.Hsl, ColorFunction.Hwb => space = ColorSpace.Legacy
+        ColorFunction.Lab => space = ColorSpace.Lab
+        ColorFunction.Lch => space = ColorSpace.Lch
+        ColorFunction.Oklab => space = ColorSpace.Oklab
+        ColorFunction.Oklch => space = ColorSpace.Oklch
+        _ => space = ColorSpace.Srgb
+    }
+    return Color{
+        r: narrow(rgb.x),
+        g: narrow(rgb.y),
+        b: narrow(rgb.z),
+        a: c.alpha,
+        space: space,
+        exact: id,
+    }
+}

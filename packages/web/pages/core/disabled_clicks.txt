@@ -1,0 +1,21 @@
+fieldset abc	fieldset | fieldset | true
+span a	span | span | false
+legend b	legend | legend | false
+button b	button | button | false
+button c	 | button | true
+button d	 | button | true
+i d	i | i | false
+input 	 | input | true
+textarea 	 | textarea | true
+select e	 | select | true
+option e	option | option | false
+select fg	select | select | false
+option f	 | option | true
+optgroup g	 | optgroup | true
+option g	 | option | true
+off-control h	 | off-control | true
+b h	b | b | false
+label i	label | label | false
+a j	a | a | false
+object 	object | object | false
+output 	output | output | false

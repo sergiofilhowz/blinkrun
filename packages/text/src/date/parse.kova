@@ -1,0 +1,546 @@
+// `Date.parse` as V8 reads it: the ISO form of the standard, then whatever a looser reader makes of
+// the rest.
+
+import text::number
+
+const NONE: i32 = -1
+
+// What one step of the reader finds.
+const TOKEN_END: u8 = 0
+const TOKEN_NUMBER: u8 = 1
+const TOKEN_SYMBOL: u8 = 2
+const TOKEN_SPACE: u8 = 3
+const TOKEN_MONTH: u8 = 4
+const TOKEN_HALF_DAY: u8 = 5
+const TOKEN_ZONE: u8 = 6
+const TOKEN_T: u8 = 7
+const TOKEN_WORD: u8 = 8
+const TOKEN_OTHER: u8 = 9
+const TOKEN_INVALID: u8 = 10
+
+struct Token {
+    kind: u8,
+    value: i32,  // of a number, or what a word or a symbol means
+    length: usize,
+}
+
+// What the first three letters of a word mean: a token and its value.
+fn meaning(word: String) Token {
+    let known: ?i32 = month_of(word)
+    if known != null {
+        return Token{ kind: TOKEN_MONTH, value: known, length: 0 }
+    }
+    match word {
+        "am" => return Token{ kind: TOKEN_HALF_DAY, value: 0, length: 0 }
+        "pm" => return Token{ kind: TOKEN_HALF_DAY, value: 12, length: 0 }
+        "t" => return Token{ kind: TOKEN_T, value: 0, length: 0 }
+        "ut", "utc", "z", "gmt" => return Token{ kind: TOKEN_ZONE, value: 0, length: 0 }
+        "edt" => return Token{ kind: TOKEN_ZONE, value: -4, length: 0 }
+        "cdt", "est" => return Token{ kind: TOKEN_ZONE, value: -5, length: 0 }
+        "cst", "mdt" => return Token{ kind: TOKEN_ZONE, value: -6, length: 0 }
+        "mst", "pdt" => return Token{ kind: TOKEN_ZONE, value: -7, length: 0 }
+        "pst" => return Token{ kind: TOKEN_ZONE, value: -8, length: 0 }
+        _ => return Token{ kind: TOKEN_WORD, value: 0, length: 0 }
+    }
+}
+
+fn month_of(word: String) ?i32 {
+    match word {
+        "jan" => return 1
+        "feb" => return 2
+        "mar" => return 3
+        "apr" => return 4
+        "may" => return 5
+        "jun" => return 6
+        "jul" => return 7
+        "aug" => return 8
+        "sep" => return 9
+        "oct" => return 10
+        "nov" => return 11
+        "dec" => return 12
+        _ => return null
+    }
+}
+
+struct Reader {
+    text: List<u16>,
+    at: usize,
+    next: Token,
+}
+
+fn (r: Reader).unit() u32 {
+    if r.at < r.text.len() {
+        return u32(r.text[r.at])
+    }
+    return 0
+}
+
+fn is_letter(c: u32) bool {
+    return c >= 0x41 && !number::is_space(c)
+}
+
+// Reads the token after `next`, and gives the one that was.
+fn (r: mut Reader)->take() Token {
+    let was: Token = r.next
+    r.next = r->scan()
+    return was
+}
+
+fn (r: mut Reader)->scan() Token {
+    let start: usize = r.at
+    if start >= r.text.len() {
+        return Token{ kind: TOKEN_END, value: 0, length: 0 }
+    }
+    let c: u32 = r.unit()
+    if number::digit_value(c) < 10 {
+        for r.unit() == 0x30 {
+            r.at += 1
+        }
+        var value: i32 = 0
+        var digits: usize = 0
+        for number::digit_value(r.unit()) < 10 {
+            if digits < 9 {
+                value = value * 10 + i32(r.unit() - 0x30)
+            }
+            digits += 1
+            r.at += 1
+        }
+        return Token{ kind: TOKEN_NUMBER, value: value, length: r.at - start }
+    }
+    match c {
+        0x3A, 0x2D, 0x2B, 0x2E, 0x29 => {
+            r.at += 1
+            return Token{ kind: TOKEN_SYMBOL, value: i32(c), length: 1 }
+        }
+        _ => {}
+    }
+    if is_letter(c) {
+        var word = ""
+        for is_letter(r.unit()) {
+            if r.at - start < 3 {
+                if r.unit() < 0x80 {
+                    word->push(u8(r.unit() | 0x20))
+                } else {
+                    word->push('?')
+                }
+            }
+            r.at += 1
+        }
+        let length: usize = r.at - start
+        // Only a month may go on after three letters.
+        let known: Token = meaning(word)
+        if length <= 3 || known.kind == TOKEN_MONTH {
+            return Token{ kind: known.kind, value: known.value, length: length }
+        }
+        return Token{ kind: TOKEN_WORD, value: 0, length: length }
+    }
+    if number::is_space(c) {
+        r.at += 1
+        return Token{ kind: TOKEN_SPACE, value: 0, length: 1 }
+    }
+    if c == 0x28 {
+        r->skip_parentheses()
+        return Token{ kind: TOKEN_OTHER, value: 0, length: 0 }
+    }
+    r.at += 1
+    return Token{ kind: TOKEN_OTHER, value: 0, length: 1 }
+}
+
+fn (r: mut Reader)->skip_parentheses() {
+    var depth: i32 = 0
+    for r.at < r.text.len() {
+        if r.unit() == 0x29 {
+            depth -= 1
+        } else if r.unit() == 0x28 {
+            depth += 1
+        }
+        r.at += 1
+        if depth <= 0 {
+            return
+        }
+    }
+}
+
+fn (t: Token).is_symbol(c: i32) bool {
+    return t.kind == TOKEN_SYMBOL && t.value == c
+}
+
+fn (t: Token).is_sign() bool {
+    return t.is_symbol(0x2B) || t.is_symbol(0x2D)
+}
+
+// 1 for `+`, -1 for `-`.
+fn (t: Token).sign() i32 {
+    return 0x2C - t.value
+}
+
+fn (t: Token).is_z() bool {
+    return t.kind == TOKEN_ZONE && t.length == 1
+}
+
+// A number of just so many digits, between two bounds.
+fn (t: Token).is_fixed(length: usize, least: i32, most: i32) bool {
+    return t.kind == TOKEN_NUMBER && t.length == length && t.value >= least && t.value <= most
+}
+
+fn (r: mut Reader)->skip(c: i32) bool {
+    if r.next.is_symbol(c) {
+        r->take()
+        return true
+    }
+    return false
+}
+
+// The digits after a point as milliseconds.
+fn (t: Token).milliseconds() i32 {
+    var value: i32 = t.value
+    var length: usize = t.length
+    if length == 1 {
+        return value * 100
+    }
+    if length == 2 {
+        return value * 10
+    }
+    if length > 9 {
+        length = 9
+    }
+    for length > 3 {
+        value /= 10
+        length -= 1
+    }
+    return value
+}
+
+struct Found {
+    days: List<i32>,
+    named_month: i32,
+    is_iso: bool,
+    times: List<i32>,
+    half_day: i32,
+    sign: i32,  // of the offset; 0 for none
+    zone_hour: i32,
+    zone_minute: i32,
+}
+
+fn (f: mut Found)->set_zone(hours: i32) {
+    f.sign = 1
+    if hours < 0 {
+        f.sign = -1
+    }
+    f.zone_hour = hours * f.sign
+    f.zone_minute = 0
+}
+
+// The time takes a number now when it is in range and hours stand before it.
+fn (f: Found).expects_time(n: i32) bool {
+    match f.times.len() {
+        1, 2 => return n < 60
+        3 => return n < 1000
+        _ => return false
+    }
+}
+
+fn (f: mut Found)->end_time(n: i32) {
+    if f.times.len() < 4 {
+        f.times->push(n)
+    }
+    for f.times.len() < 4 {
+        f.times->push(0)
+    }
+}
+
+// The time value that a text names, NaN when it names none. Text without a zone is taken in `zone`.
+pub fn parse(text: []u16, zone: Zone) f64 {
+    var r = Reader{ text: text.clone(), at: 0, next: Token{ kind: TOKEN_END, value: 0, length: 0 } }
+    r->take()
+    var f = Found{
+        days: List<i32>.new(),
+        named_month: NONE,
+        is_iso: false,
+        times: List<i32>.new(),
+        half_day: NONE,
+        sign: 0,
+        zone_hour: NONE,
+        zone_minute: NONE,
+    }
+    let first: Token = r->iso(mut f)
+    if first.kind == TOKEN_INVALID || !r->legacy(first, mut f) {
+        return f64.NAN
+    }
+    return f.value(zone)
+}
+
+// Reads as much of the ISO form as there is, and gives the first token that is none of it.
+fn (r: mut Reader)->iso(f: mut Found) Token {
+    if r.next.is_sign() {
+        let sign: Token = r->take()
+        if !r.next.is_fixed(6, 0, 999_999) {
+            return sign
+        }
+        let year: i32 = r->take().value
+        if sign.sign() < 0 && year == 0 {
+            return sign
+        }
+        f.days->push(sign.sign() * year)
+    } else if r.next.is_fixed(4, 0, 9999) {
+        f.days->push(r->take().value)
+    } else {
+        return r->take()
+    }
+    if r->skip(0x2D) {
+        if !r.next.is_fixed(2, 1, 12) {
+            return r->take()
+        }
+        f.days->push(r->take().value)
+        if r->skip(0x2D) {
+            if !r.next.is_fixed(2, 1, 31) {
+                return r->take()
+            }
+            f.days->push(r->take().value)
+        }
+    }
+    if r.next.kind != TOKEN_T {
+        if r.next.kind != TOKEN_END {
+            return r->take()
+        }
+    } else {
+        r->take()
+        if !r->iso_time(mut f) {
+            return Token{ kind: TOKEN_INVALID, value: 0, length: 0 }
+        }
+    }
+    if f.zone_hour == NONE && f.times.len() == 0 {
+        f->set_zone(0)
+    }
+    f.is_iso = true
+    return Token{ kind: TOKEN_END, value: 0, length: 0 }
+}
+
+// After the `T`: `10:20`, `10:20:30.5Z`, `24:00+03:00`.
+fn (r: mut Reader)->iso_time(f: mut Found) bool {
+    if !r.next.is_fixed(2, 0, 24) {
+        return false
+    }
+    let hour: i32 = r->take().value
+    f.times->push(hour)
+    let most: i32
+    if hour == 24 {
+        most = 0
+    } else {
+        most = 59
+    }
+    if !r->skip(0x3A) || !r.next.is_fixed(2, 0, most) {
+        return false
+    }
+    f.times->push(r->take().value)
+    if r->skip(0x3A) {
+        if !r.next.is_fixed(2, 0, most) {
+            return false
+        }
+        f.times->push(r->take().value)
+        if r->skip(0x2E) {
+            if r.next.kind != TOKEN_NUMBER || (hour == 24 && r.next.value > 0) {
+                return false
+            }
+            f.times->push(r->take().milliseconds())
+        }
+    }
+    if r.next.is_z() {
+        r->take()
+        f->set_zone(0)
+    } else if r.next.is_sign() {
+        f.sign = r->take().sign()
+        if r.next.is_fixed(4, 0, 9999) {
+            let both: i32 = r->take().value
+            f.zone_hour = both / 100
+            f.zone_minute = both % 100
+            if f.zone_hour > 23 || f.zone_minute > 59 {
+                return false
+            }
+        } else {
+            if !r.next.is_fixed(2, 0, 23) {
+                return false
+            }
+            f.zone_hour = r->take().value
+            if !r->skip(0x3A) || !r.next.is_fixed(2, 0, 59) {
+                return false
+            }
+            f.zone_minute = r->take().value
+        }
+    }
+    return r.next.kind == TOKEN_END
+}
+
+// Everything else: numbers with `:` are times, others days; words before the first number say
+// nothing.
+fn (r: mut Reader)->legacy(first: Token, f: mut Found) bool {
+    var has_number: bool = f.days.len() > 0
+    var t: Token = first
+    for t.kind != TOKEN_END {
+        if t.kind == TOKEN_NUMBER {
+            has_number = true
+            if !r->legacy_number(t.value, mut f) {
+                return false
+            }
+        } else if t.kind >= TOKEN_MONTH && t.kind <= TOKEN_WORD {
+            if t.kind == TOKEN_HALF_DAY && f.times.len() > 0 {
+                f.half_day = t.value
+            } else if t.kind == TOKEN_MONTH {
+                f.named_month = t.value
+                r->skip(0x2D)
+            } else if t.kind == TOKEN_ZONE && has_number {
+                f->set_zone(t.value)
+            } else if has_number || r.next.kind == TOKEN_NUMBER {
+                return false
+            }
+        } else if t.is_sign() && ((f.zone_hour == 0 && f.zone_minute == 0) || f.times.len() > 0) {
+            f.sign = t.sign()
+            let n: i32
+            let length: usize
+            if r.next.kind == TOKEN_NUMBER {
+                let digits: Token = r->take()
+                n = digits.value
+                length = digits.length
+            } else {
+                n = 0
+                length = 0
+            }
+            has_number = true
+            if r.next.is_symbol(0x3A) {
+                f.zone_hour = n
+                f.zone_minute = NONE
+            } else if length == 1 || length == 2 {
+                f.zone_hour = n
+                f.zone_minute = 0
+            } else if length == 3 || length == 4 {
+                f.zone_hour = n / 100
+                f.zone_minute = n % 100
+            } else {
+                return false
+            }
+        } else if (t.is_sign() || t.is_symbol(0x29)) && has_number {
+            return false
+        }
+        t = r->take()
+    }
+    return true
+}
+
+fn (r: mut Reader)->legacy_number(n: i32, f: mut Found) bool {
+    if r->skip(0x3A) {
+        if r->skip(0x3A) {
+            if f.times.len() > 0 {
+                return false
+            }
+            f.times->push(n)
+            f.times->push(0)
+            return true
+        }
+        if f.times.len() == 4 {
+            return false
+        }
+        f.times->push(n)
+        r->skip(0x2E)
+        return true
+    }
+    if r->skip(0x2E) && f.expects_time(n) {
+        f.times->push(n)
+        if r.next.kind != TOKEN_NUMBER {
+            return false
+        }
+        f->end_time(r->take().milliseconds())
+        return true
+    }
+    if f.zone_hour != NONE && f.zone_minute == NONE && n < 60 {
+        f.zone_minute = n
+        return true
+    }
+    if f.expects_time(n) {
+        f->end_time(n)
+        let after: Token = r.next
+        return (
+            after.kind == TOKEN_END || after.kind == TOKEN_SPACE || after.is_z() || after.is_sign()
+        )
+    }
+    if f.days.len() == 3 {
+        return false
+    }
+    f.days->push(n)
+    r->skip(0x2D)
+    return true
+}
+
+fn is_day(n: i32) bool {
+    return n >= 1 && n <= 31
+}
+
+fn (f: Found).value(zone: Zone) f64 {
+    if f.days.len() == 0 {
+        return f64.NAN
+    }
+    var d: [3]i32 = [1, 1, 1]
+    for i, n in f.days {
+        d[i] = n
+    }
+    var year: i32 = 0
+    var month: i32 = f.named_month
+    let day: i32
+    if month == NONE {
+        if f.is_iso || !is_day(d[0]) {
+            year = d[0]
+            month = d[1]
+            day = d[2]
+        } else {
+            month = d[0]
+            day = d[1]
+            year = d[2]
+        }
+    } else if !is_day(d[0]) {
+        year = d[0]
+        day = d[1]
+    } else {
+        day = d[0]
+        year = d[1]
+    }
+    if !f.is_iso {
+        if year >= 0 && year <= 49 {
+            year += 2000
+        } else if year >= 50 && year <= 99 {
+            year += 1900
+        }
+    }
+    if month < 1 || month > 12 || !is_day(day) {
+        return f64.NAN
+    }
+    var time: [4]i32 = [0, 0, 0, 0]
+    for i, n in f.times {
+        time[i] = n
+    }
+    if f.half_day != NONE {
+        if time[0] > 12 {
+            return f64.NAN
+        }
+        time[0] = time[0] % 12 + f.half_day
+    }
+    if time[0] > 23 || time[1] > 59 || time[2] > 59 || time[3] > 999 {
+        // Midnight may be the end of a day.
+        if time[0] != 24 || time[1] > 0 || time[2] > 0 || time[3] > 0 {
+            return f64.NAN
+        }
+    }
+    let t: f64 = make_date(
+        make_day(f64(year), f64(month - 1), f64(day)),
+        make_time(f64(time[0]), f64(time[1]), f64(time[2]), f64(time[3])),
+    )
+    if f.sign == 0 {
+        return time_clip(zone.to_utc(t))
+    }
+    var offset: f64 = 0.0
+    if f.zone_hour != NONE {
+        offset += f64(f.zone_hour) * 3600.0
+    }
+    if f.zone_minute != NONE {
+        offset += f64(f.zone_minute) * 60.0
+    }
+    return time_clip(t - f64(f.sign) * offset * 1000.0)
+}

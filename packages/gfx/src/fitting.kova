@@ -1,0 +1,133 @@
+import gfx::autofit
+import gfx::sfnt
+import std
+
+struct AdvanceKey implements std::Equality, std::Hash {
+    font: u32,
+    glyph: u32,
+    size: u32,
+}
+
+struct MachineKey implements std::Equality, std::Hash {
+    // The face and its place on the axes.
+    face: u64,
+    // In 1/64 px.
+    size: u32,
+    lcd: bool,
+}
+
+const MOST_MACHINES: usize = 64
+
+// The state of the autohinter and of the fonts' own instructions for the fonts in use.
+struct Fitters {
+    fitters: List<autofit::Autofit>,
+    // From a face and its place on the axes to `fitters`.
+    places: Map<u64, u32>,
+    advances: Map<AdvanceKey, i32>,
+    machines: List<sfnt::Machine>,
+    machine_places: Map<MachineKey, u32>,
+    hints: autofit::Hints,
+    points: sfnt::GlyphPoints,
+}
+
+fn Fitters.new() Fitters {
+    return Fitters{
+        fitters: List<autofit::Autofit>.new(),
+        places: Map<u64, u32>.new(),
+        advances: Map<AdvanceKey, i32>.new(),
+        machines: List<sfnt::Machine>.new(),
+        machine_places: Map<MachineKey, u32>.new(),
+        hints: autofit::Hints.new(),
+        points: sfnt::GlyphPoints.new(),
+    }
+}
+
+fn (f: mut Fitters)->place(font: Font, face: sfnt::Face, coords: []f32) usize {
+    let key: u64 = (u64(font.face) << 32) | u64(font.variation)
+    let known: ?u32 = f.places.get(key)
+    if known != null {
+        return usize(known)
+    }
+    f.fitters->push(autofit::Autofit.new(face, coords))
+    f.places->put(key, u32(f.fitters.len() - 1))
+    return f.fitters.len() - 1
+}
+
+// The number in `machines` of the interpreter for a font with instructions at a size in 1/64 px.
+fn (f: mut Fitters)->machine(
+    font: Font,
+    face: sfnt::Face,
+    coords: []f32,
+    size: i64,
+    lcd: bool,
+) usize {
+    let key = MachineKey{
+        face: (u64(font.face) << 32) | u64(font.variation),
+        size: u32.wrap(size),
+        lcd: lcd,
+    }
+    let known: ?u32 = f.machine_places.get(key)
+    if known != null {
+        return usize(known)
+    }
+    if f.machines.len() >= MOST_MACHINES {
+        f.machines->clear()
+        f.machine_places->clear()
+    }
+    f.machines->push(face.machine(size, coords, lcd))
+    f.machine_places->put(key, u32(f.machines.len() - 1))
+    return f.machines.len() - 1
+}
+
+// Whether the advances of a font drawn on the grid come from fitting its glyphs.
+fn (f: mut Fitters)->measures(font: Font, face: sfnt::Face, coords: []f32, size: f32) bool {
+    if font.style.hinting != Hinting.Full || face.cff_outlines || face.only_bitmaps {
+        return false
+    }
+    if face.without_instructions {
+        return true
+    }
+    let id: usize = f->machine(font, face, coords, i64(size * 64.0), true)
+    return f.machines[id].is_native()
+}
+
+// The advance in 16.16 px of a glyph whose font leaves hinting to FreeType, or fits advances too.
+// Chromium measures such text as if it were drawn without subpixels, which moves outlines sideways
+// too.
+fn (f: mut Fitters)->advance(
+    key: AdvanceKey,
+    font: Font,
+    face: mut sfnt::Face,
+    coords: []f32,
+    size: f32,
+) i32 {
+    let known: ?i32 = f.advances.get(key)
+    if known != null {
+        return known
+    }
+    let size26: i64 = i64(size * 64.0)
+    let fitted: ?i32
+    if face.without_instructions {
+        let id: usize = f->place(font, face, coords)
+        fitted = f.fitters[id]->fit(
+            mut face,
+            coords,
+            key.glyph,
+            size26,
+            autofit::Mode.Normal,
+            mut f.hints,
+            mut f.points,
+        )
+    } else {
+        let id: usize = f->machine(font, face, coords, size26, true)
+        fitted = face.hinted_points(key.glyph, coords, mut f.machines[id], mut f.points)
+    }
+    let advance: i32
+    if fitted != null {
+        advance = fitted << 10
+    } else {
+        advance = advance_of(face, coords, font.style, size, key.glyph)
+    }
+    f.advances->put(key, advance)
+    return advance
+}

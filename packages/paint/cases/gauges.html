@@ -1,0 +1,14 @@
+<!DOCTYPE html><!-- shot {"width": 520, "height": 240} --><meta charset="utf-8"><title>Progress and meter in all directions</title>
+<style>
+body{margin:10px;font:12px/16px sans-serif}
+p{margin:0 0 10px;display:flex;gap:14px;align-items:center}
+progress,meter{width:110px}
+.v{writing-mode:vertical-lr;width:16px;height:90px}
+.s{writing-mode:sideways-lr;width:16px;height:90px}
+.t{height:30px}
+</style>
+<p><progress value=.4></progress><progress value=.4 dir=rtl></progress><progress value=.001></progress><progress></progress></p>
+<p><meter value=.4></meter><meter value=.4 dir=rtl></meter><meter value=.6 class=t></meter><progress class=t value=.35></progress></p>
+<p><progress value=.4 class=v></progress><progress value=.4 class=v dir=rtl></progress><progress class=s value=.4></progress><meter value=.4 class=v></meter><meter value=.4 class=v dir=rtl></meter><meter value=.4 class=s></meter><progress class=v></progress><meter value=.4 style="zoom:1.5"></meter></p>
+<p style="color-scheme:dark;background:#222"><meter value=.9 high=.8 optimum=.1></meter><progress value=.5 dir=rtl style="accent-color:#c3c"></progress><progress style="accent-color:#dfd" value=.3></progress></p>
+<p><progress style="accent-color:#dfd" value=.3></progress><progress style="accent-color:#222" value=.3></progress></p>

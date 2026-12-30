@@ -1,0 +1,103 @@
+import net
+import net::headers
+import net::serve
+import net::url
+import std
+import std::fs
+import std::net as tcp
+import std::testing
+
+struct Got {
+    status: u16,
+    kind: String,
+    text: String,
+    etag: String,
+}
+
+fn write(path: String, text: String, io: std::Io) !std::IoError {
+    var file = try fs::FileWriter.open(path, fs::IfExists.Truncate, io)
+    try file->write(text.bytes(), io)
+}
+
+fn ask(pool: net::Pool, path: String, name: String, value: String, io: std::Io) Got {
+    let u: ?url::Url = url::Url.parse("http://site.test${path}", null)
+    if u == null {
+        panic("bad URL")
+    }
+    var h: headers::Headers = headers::Headers.new()
+    if name.len() > 0 {
+        h->add(name, value)
+    }
+    let begun: net::Exchange!net::Failure = pool.start(
+        net::Request{ method: "GET", url: u.clone(), headers: h, .. },
+        io,
+    )
+    if begun.error != null {
+        panic("failed: ${begun.error.text()}")
+    }
+    var e: net::Exchange = own begun
+    var text = List<u8>.new()
+    for {
+        let piece: ?List<u8>!net::Failure = pool.read(mut e, io)
+        if piece.error != null || piece == null {
+            break
+        }
+        text->append(own piece)
+    }
+    return Got{
+        status: e.response.status,
+        kind: e.response.headers.get("content-type") ?? "",
+        text: String.from(own text),
+        etag: e.response.headers.get("etag") ?? "",
+    }
+}
+
+test "files, pages of the app, ranges, proxies" (sim: testing::World) {
+    try site_answers(sim.io())
+}
+
+fn site_answers(io: std::Io) !std::IoError {
+    try fs::mkdir("/tmp/dist", io)
+    try fs::mkdir("/tmp/dist/assets", io)
+    try write("/tmp/dist/index.html", "<!doctype html>", io)
+    try write("/tmp/dist/assets/app.js", "let x = 1", io)
+    try write("/tmp/secret", "no", io)
+    let api: ?url::Url = url::Url.parse("http://api.test", null)
+    if api == null {
+        panic("bad URL")
+    }
+    let site: Site = Site{
+        root: "/tmp/dist",
+        rules: List<Rule>.from([Rule{ prefix: "/api", target: api.clone(), .. }]),
+        extra: headers::Headers.new(),
+        ..
+    }
+    var listener: tcp::Listener = try tcp::Listener.open("site.test:80", io)
+    var backend: tcp::Listener = try tcp::Listener.open("api.test:80", io)
+    let done = std::Stop.new()
+    let pool: net::Pool = net::Pool.new()
+    taskgroup (io) {
+        spawn site.serve(mut listener, done, io)
+        spawn serve::echo(mut backend, done, io)
+        let page: Got = ask(pool, "/projects/12?x=1", "Accept", "text/html", io)
+        testing::expect(page.status == 200 && page.text == "<!doctype html>")
+        testing::expect(page.kind == "text/html;charset=utf-8")
+        let script: Got = ask(pool, "/assets/app.js", "", "", io)
+        testing::expect(script.kind == "text/javascript" && script.text == "let x = 1")
+        let again: Got = ask(pool, "/assets/app.js", "If-None-Match", script.etag, io)
+        testing::expect(again.status == 304 && again.text == "")
+        let part: Got = ask(pool, "/assets/app.js", "Range", "bytes=4-6", io)
+        testing::expect(part.status == 206 && part.text == "x =")
+        let missing: Got = ask(pool, "/assets/gone.js", "Accept", "image/png", io)
+        testing::expect(missing.status == 404)
+        let outside: Got = ask(pool, "/assets/..%2f..%2fsecret", "Accept", "image/png", io)
+        testing::expect(outside.status == 404)
+        let head: Got = ask(pool, "/api/head", "X-A", "1", io)
+        testing::expect(
+            head.text == "GET /head\r\nConnection: keep-alive\r\nHost: api.test\r\nX-A: 1\r\n",
+        )
+        let long: Got = ask(pool, "/api/chunks/300000", "", "", io)
+        testing::expect(long.text.len() == 300000)
+        done.request()
+    }
+}

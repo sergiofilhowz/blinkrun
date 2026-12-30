@@ -1,0 +1,90 @@
+// The units of Temporal by number: a smaller number is a larger unit.
+
+pub const YEAR: i32 = 0
+
+pub const MONTH: i32 = 1
+
+pub const WEEK: i32 = 2
+
+pub const DAY: i32 = 3
+
+pub const HOUR: i32 = 4
+
+pub const MINUTE: i32 = 5
+
+pub const SECOND: i32 = 6
+
+pub const MILLISECOND: i32 = 7
+
+pub const MICROSECOND: i32 = 8
+
+pub const NANOSECOND: i32 = 9
+
+// `"auto"`, and an option that isn't there.
+pub const AUTO: i32 = 10
+
+pub const UNSET: i32 = -1
+
+pub const UNIT_NAMES: [10]String = [
+    "year",
+    "month",
+    "week",
+    "day",
+    "hour",
+    "minute",
+    "second",
+    "millisecond",
+    "microsecond",
+    "nanosecond",
+]
+
+// The unit with a name, in the singular or the plural.
+pub fn unit_named(name: String) i32 {
+    if name == "auto" {
+        return AUTO
+    }
+    for i, known in UNIT_NAMES {
+        if name == known || (name.len() == known.len() + 1 && name == "${known}s") {
+            return i32(i)
+        }
+    }
+    return UNSET
+}
+
+pub fn is_calendar_unit(unit: i32) bool {
+    return unit >= YEAR && unit <= WEEK
+}
+
+// Whether the unit is a day or larger.
+pub fn is_date_unit(unit: i32) bool {
+    return unit >= YEAR && unit <= DAY
+}
+
+// How long a unit of time is, or a day of 24 hours.
+pub fn unit_span(unit: i32) Span {
+    match unit {
+        DAY => return Span{ seconds: DAY_SECONDS, nanos: 0 }
+        HOUR => return Span{ seconds: 3600, nanos: 0 }
+        MINUTE => return Span{ seconds: 60, nanos: 0 }
+        SECOND => return Span{ seconds: 1, nanos: 0 }
+        MILLISECOND => return Span{ seconds: 0, nanos: 1_000_000 }
+        MICROSECOND => return Span{ seconds: 0, nanos: 1000 }
+        _ => return Span{ seconds: 0, nanos: 1 }
+    }
+}
+
+// How many make the next larger one: the limit of an increment, 0 for none.
+pub fn increment_limit(unit: i32) i64 {
+    match unit {
+        HOUR => return 24
+        MINUTE, SECOND => return 60
+        MILLISECOND, MICROSECOND, NANOSECOND => return 1000
+        _ => return 0
+    }
+}
+
+// `count` times a unit.
+pub fn (a: Span) * (count: i64) Span {
+    let rest: i64 = a.nanos * (count % NANOS)
+    return Span.of(a.seconds * count + a.nanos * (count / NANOS), rest)
+}

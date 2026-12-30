@@ -1,0 +1,138 @@
+import std
+
+// The words at the end of a round.
+
+pub struct Failed {
+    title: String,
+    reason: String,
+    stack: String,
+}
+
+pub struct Summary {
+    pub failures: List<Failed>,
+    passed: usize,
+    skipped: usize,
+    // Failed as the list of `--known` says.
+    expected: usize,
+    // On that list, and they pass.
+    better: List<String>,
+}
+
+pub fn summary_of(classes: []ClassResult, known: Set<String>) Summary {
+    var s = Summary{
+        failures: List<Failed>.new(),
+        passed: 0,
+        skipped: 0,
+        expected: 0,
+        better: List<String>.new(),
+    }
+    for class in classes {
+        for one in class.tests {
+            let title: String = "${class.name}#${one.name}"
+            if one.verdict == Verdict.Passed {
+                s.passed += 1
+                if known.contains("${class.name}.${one.name}") {
+                    s.better->push(own title)
+                }
+            } else if !one.verdict.is_bad() {
+                s.skipped += 1
+            } else if class.is_known(one.name, known) {
+                s.expected += 1
+            } else {
+                var reason: String = reason_of(one.stack)
+                if one.verdict == Verdict.Crashed {
+                    reason = "It began and never ended: ${end_text(class.code)}"
+                }
+                s.failures->push(
+                    Failed{ title: own title, reason: own reason, stack: one.stack.clone() },
+                )
+            }
+        }
+        let rest: usize = class.never_ran()
+        if rest > 0 && known.contains(class.name) {
+            s.expected += rest
+        } else if rest > 0 {
+            s.failures->push(
+                Failed{
+                    title: "${class.name}: ${plural(rest, "test", "tests")}",
+                    reason: "Never ran: ${end_text(class.code)}",
+                    stack: "",
+                },
+            )
+        }
+    }
+    return s
+}
+
+const STACKS: usize = 10
+const STACK_LINES: usize = 16
+
+struct Reason {
+    text: String,
+    titles: List<String>,
+}
+
+// What failed, by reason, the most frequent first.
+fn (s: Summary).reasons() List<Reason> {
+    var out = List<Reason>.new()
+    for one in s.failures {
+        var found = false
+        for reason in mut out {
+            if reason.text == one.reason {
+                reason.titles->push(one.title.clone())
+                found = true
+            }
+        }
+        if !found {
+            out->push(
+                Reason{ text: one.reason.clone(), titles: List<String>.from([one.title.clone()]) },
+            )
+        }
+    }
+    out->sort_by(fn(a: Reason, b: Reason) bool {
+        return a.titles.len() > b.titles.len()
+    })
+    return out
+}
+
+pub fn (s: Summary).text(output: String, wall: std::Duration) String {
+    var out = "\n"
+    for i, one in s.failures {
+        if i == STACKS {
+            break
+        }
+        out->append("\n  ${i + 1}) ${one.title}\n\n")
+        if one.stack == "" {
+            out->append("    ${one.reason}\n")
+        }
+        for n, line in one.stack.lines() {
+            if n < STACK_LINES {
+                out->append("    ${line.trim_end()}\n")
+            }
+        }
+    }
+    if s.failures.len() > 0 {
+        out->append("\n  ${s.failures.len()} failed, by reason:\n")
+        for reason in s.reasons() {
+            out->append("\n    ${reason.titles.len()} × ${reason.text}\n")
+            for title in reason.titles {
+                out->append("        ${title}\n")
+            }
+        }
+        out->append("\n")
+    }
+    if s.expected > 0 {
+        out->append("  ${s.expected} failed as the list says\n")
+    }
+    for title in s.better {
+        out->append("  passes by now, take it off the list: ${title}\n")
+    }
+    if s.skipped > 0 {
+        out->append("  ${s.skipped} skipped\n")
+    }
+    out->append("  ${s.passed} passed (${duration_text(wall)})\n")
+    if s.failures.len() > 0 {
+        out->append("\n  What each class printed: ${output}\n")
+    }
+    return out
+}

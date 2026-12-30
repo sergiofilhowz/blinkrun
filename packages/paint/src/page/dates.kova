@@ -1,0 +1,82 @@
+// The values of date and time fields as Chromium shows them in American English, for the pages of
+// the cases.
+
+fn clock_text(value: String) ?String {
+    if value.len() < 5 || value[2] != ':' {
+        return null
+    }
+    let hour: u32 = u32.parse(value[..<2]) ?? 0
+    let half: String
+    if hour < 12 {
+        half = "AM"
+    } else {
+        half = "PM"
+    }
+    let shown: u32 = (hour + 11) % 12 + 1
+    if shown < 10 {
+        return "0${shown}:${value[3..<5]}\u{202F}${half}"
+    }
+    return "${shown}:${value[3..<5]}\u{202F}${half}"
+}
+
+fn day_text(value: String) ?String {
+    if value.len() < 10 || value[4] != '-' || value[7] != '-' {
+        return null
+    }
+    return "${value[5..<7]}/${value[8..<10]}/${value[..<4]}"
+}
+
+const MONTHS: [12]String = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+]
+
+fn month_text(value: String) ?String {
+    if value.len() != 7 || value[4] != '-' {
+        return null
+    }
+    let month: u32 = u32.parse(value[5..]) ?? 0
+    if month == 0 || month > 12 {
+        return null
+    }
+    return "${MONTHS[usize(month - 1)]} ${value[..<4]}"
+}
+
+fn week_text(value: String) ?String {
+    if value.len() != 8 || value[4..<6] != "-W" {
+        return null
+    }
+    return "Week ${value[6..]}, ${value[..<4]}"
+}
+
+// Null for what isn't such a field, or holds nothing.
+fn date_text(kind: String, value: String) ?String {
+    match kind {
+        "date" => return day_text(value)
+        "time" => return clock_text(value)
+        "month" => return month_text(value)
+        "week" => return week_text(value)
+        "datetime-local" => {
+            let day: ?String = day_text(value)
+            if day == null || value.len() < 16 {
+                return null
+            }
+            let clock: ?String = clock_text(value[11..])
+            if clock == null {
+                return null
+            }
+            return "${day}, ${clock}"
+        }
+        _ => return null
+    }
+}

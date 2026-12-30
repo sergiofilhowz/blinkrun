@@ -1,0 +1,247 @@
+import jsvm
+
+// One entry of an event listener list.
+pub struct Listener {
+    // The type, as a name.
+    pub kind: u32,
+    pub callback: jsvm::Value,
+    pub capture: bool = false,
+    pub once: bool = false,
+    pub passive: bool = false,
+    // An event handler (`onclick`). Its callback is `HOLE` while the text of its attribute waits to
+    // be compiled.
+    pub handler: bool = false,
+    // Taken out while the list was being read.
+    pub removed: bool = false,
+}
+
+pub struct ListenerSet {
+    pub target: Target,
+    // The object of a target that is neither a node nor the window: the listeners live as long as
+    // it does.
+    pub object: jsvm::Value = jsvm::UNDEFINED,
+    pub items: List<Listener>,
+    // How many dispatches are reading the list.
+    pub busy: u32 = 0,
+    // Its target was forgotten while its listeners ran: it is free when they are done.
+    gone: bool = false,
+}
+
+// What an attribute of a `<body>` says that the window or the document handles, until it is
+// compiled: the element may be in no document, and gone by then.
+struct OuterText {
+    target: Target,
+    kind: u32,
+    text: String,
+}
+
+// Whether a listener waits for such an event.
+pub fn (s: ListenerSet).hears(kind: u32, capture: bool) bool {
+    for item in s.items {
+        if item.kind == kind && item.capture == capture && !item.removed {
+            return true
+        }
+    }
+    return false
+}
+
+// All listeners of a page. Dispatch asks for each target of its path, so nodes find their list by
+// index.
+pub struct Listeners {
+    // By number; the first is no list.
+    pub sets: List<ListenerSet>,
+    free: List<u32>,
+    // The list of each node, by `NodeId`.
+    of_nodes: List<u32>,
+    of_others: Map<Target, u32>,
+    // How many listeners wait for each type, by name: most events of the browser are heard by
+    // nobody.
+    counts: List<u32>,
+    outer_texts: List<OuterText>,
+}
+
+pub fn Listeners.new() Listeners {
+    var sets = List<ListenerSet>.new()
+    sets->push(ListenerSet{ target: NO_TARGET, items: List<Listener>.new(), .. })
+    return Listeners{
+        sets: own sets,
+        free: List<u32>.new(),
+        of_nodes: List<u32>.new(),
+        of_others: Map<Target, u32>.new(),
+        counts: List<u32>.new(),
+        outer_texts: List<OuterText>.new(),
+    }
+}
+
+fn (l: mut Listeners)->take_outer_text(target: Target, kind: u32) String {
+    let at: ?usize = l.outer_texts.index_where(fn(it: OuterText) bool {
+        return it.kind == kind && it.target == target
+    })
+    if at == null {
+        return ""
+    }
+    let it: OuterText = l.outer_texts->remove_at(at)
+    return it.text.clone()
+}
+
+fn (l: mut Listeners)->put_outer_text(target: Target, kind: u32, text: String) {
+    l->take_outer_text(target, kind)
+    l.outer_texts->push(OuterText{ target: target, kind: kind, text: text.clone() })
+}
+
+pub fn (l: Listeners).count(kind: u32) u32 {
+    return l.counts.get(usize(kind)) ?? 0
+}
+
+// Whether a target has a listener for such an event that isn't passive.
+pub fn (l: Listeners).may_cancel(target: Target, kind: u32) bool {
+    let set: u32 = l.find(target)
+    if set == 0 {
+        return false
+    }
+    for item in l.sets[usize(set)].items {
+        if item.kind == kind && !item.passive && !item.removed {
+            return true
+        }
+    }
+    return false
+}
+
+// The number of a target's list, 0 for none.
+pub fn (l: Listeners).find(target: Target) u32 {
+    if target.is_node() {
+        return l.of_nodes.get(usize(target.handle)) ?? 0
+    }
+    return l.of_others.get(target) ?? 0
+}
+
+fn (l: mut Listeners)->list_of(target: Target) u32 {
+    let known: u32 = l.find(target)
+    if known != 0 {
+        return known
+    }
+    let set: u32
+    let reused: ?u32 = l.free->pop()
+    if reused != null {
+        set = reused
+        l.sets[usize(set)].target = target
+    } else {
+        set = u32(l.sets.len())
+        l.sets->push(ListenerSet{ target: target, items: List<Listener>.new(), .. })
+    }
+    if target.is_node() {
+        for l.of_nodes.len() <= usize(target.handle) {
+            l.of_nodes->push(0)
+        }
+        l.of_nodes[usize(target.handle)] = set
+    } else {
+        l.of_others->put(target, set)
+    }
+    return set
+}
+
+// Ties the list of a target to its object.
+pub fn (l: mut Listeners)->tie(target: Target, object: jsvm::Value) {
+    let set: u32 = l.find(target)
+    if set != 0 {
+        l.sets[usize(set)].object = object
+    }
+}
+
+// Adds a listener unless the same one is there.
+pub fn (l: mut Listeners)->add(target: Target, listener: Listener) {
+    let set: u32 = l->list_of(target)
+    for item in l.sets[usize(set)].items {
+        if (
+            !item.removed
+            && !item.handler
+            && item.kind == listener.kind
+            && item.capture == listener.capture
+            && item.callback == listener.callback
+        ) {
+            return
+        }
+    }
+    l->push(target, listener)
+}
+
+// Adds a listener that isn't there.
+pub fn (l: mut Listeners)->push(target: Target, listener: Listener) {
+    let set: u32 = l->list_of(target)
+    l.sets[usize(set)].items->push(listener)
+    l->change_count(listener.kind, true)
+}
+
+fn (l: mut Listeners)->change_count(kind: u32, more: bool) {
+    for l.counts.len() <= usize(kind) {
+        l.counts->push(0)
+    }
+    if more {
+        l.counts[usize(kind)] += 1
+    } else {
+        l.counts[usize(kind)] -= 1
+    }
+}
+
+pub fn (l: mut Listeners)->remove(target: Target, kind: u32, callback: jsvm::Value, capture: bool) {
+    let set: u32 = l.find(target)
+    for i in 0..<l.sets[usize(set)].items.len() {
+        let item: Listener = l.sets[usize(set)].items[i]
+        if (
+            !item.removed
+            && !item.handler
+            && item.kind == kind
+            && item.capture == capture
+            && item.callback == callback
+        ) {
+            l->remove_at(set, i)
+            l->tidy(set)
+            return
+        }
+    }
+}
+
+// Marks an entry as gone: a dispatch may be reading the list by index.
+pub fn (l: mut Listeners)->remove_at(set: u32, index: usize) {
+    let item: mut Listener = mut l.sets[usize(set)].items[index]
+    if !item.removed {
+        item.removed = true
+        l->change_count(item.kind, false)
+    }
+}
+
+// Takes the entries that are gone out of a list nobody reads.
+pub fn (l: mut Listeners)->tidy(set: u32) {
+    let list: mut ListenerSet = mut l.sets[usize(set)]
+    if set != 0 && list.busy == 0 {
+        list.items->keep_where(fn(item: Listener) bool {
+            return !item.removed
+        })
+        if list.gone {
+            list.gone = false
+            l.free->push(set)
+        }
+    }
+}
+
+// Forgets all listeners of a target.
+pub fn (l: mut Listeners)->forget(target: Target) {
+    let set: u32 = l.find(target)
+    if set == 0 {
+        return
+    }
+    for i in 0..<l.sets[usize(set)].items.len() {
+        l->remove_at(set, i)
+    }
+    if l.sets[usize(set)].busy == 0 {
+        l.sets[usize(set)].items->clear()
+        l.free->push(set)
+    } else {
+        l.sets[usize(set)].gone = true
+    }
+    if target.is_node() {
+        l.of_nodes[usize(target.handle)] = 0
+    } else {
+        l.of_others->remove(target)
+    }
+}

@@ -1,0 +1,102 @@
+import jsvm
+
+// Functions of the outside on the window: `tab->expose(name)`. A call gives a promise,
+// `PageEvent.Called` tells the outside, and `tab->answer` settles the promise.
+
+struct OutsideCall {
+    id: u32,
+    promise: jsvm::Value,
+}
+
+pub struct Outside {
+    calls: List<OutsideCall>,
+    next_call: u32,
+}
+
+pub fn Outside.new() Outside {
+    return Outside{ calls: List<OutsideCall>.new(), next_call: 1 }
+}
+
+fn (p: Page).expose_function(vm: mut jsvm::Vm, name: String) {
+    let data: jsvm::Value = vm->string(name)
+    // Playwright puts an arrow there, which has no name.
+    let f: jsvm::Value = vm->native_closure(internal_id(INTERNAL_OUTSIDE), "", 0, data)
+    vm->define(p.realm.global, vm->key(name), f, jsvm::PLAIN)
+}
+
+fn (p: mut Page)->expose_in_all(vm: mut jsvm::Vm, name: String) {
+    p.options.exposed->push(name.clone())
+    p.expose_function(mut vm, name)
+    for i in 0..<p.children.len() {
+        p.children[i].tab->expose(name)
+    }
+}
+
+fn (p: mut Page)->call_internal_outside(
+    vm: mut jsvm::Vm,
+    internal: u32,
+    args: jsvm::Args,
+) jsvm::Value!jsvm::Thrown {
+    if internal != INTERNAL_OUTSIDE {
+        return jsvm::UNDEFINED
+    }
+    let promise: jsvm::Value = vm->promise()
+    let id: u32 = p.outside.next_call
+    p.outside.next_call += 1
+    p.outside.calls->push(OutsideCall{ id: id, promise: promise })
+    let given: jsvm::Value = vm->array(vm.args_from(args, 0))
+    p.told->push(given)
+    p.events->push(
+        PageEvent.Called{
+            frame: p.frame,
+            name: vm.text(vm.function_data(vm.callee(args))),
+            call: id,
+            args: given,
+        },
+    )
+    return promise
+}
+
+fn (p: mut Page)->answer_call(vm: mut jsvm::Vm, call: u32, ok: bool, value: jsvm::Value) {
+    let at: ?usize = p.outside.calls.index_where(fn(it: OutsideCall) bool {
+        return it.id == call
+    })
+    if at == null {
+        return
+    }
+    let it: OutsideCall = p.outside.calls->remove_at(at)
+    let done: !jsvm::Thrown
+    if ok {
+        done = vm->resolve(mut p, it.promise, value)
+    } else {
+        done = vm->reject(mut p, it.promise, value)
+    }
+    if done.error != null {
+        p->report_thrown(mut vm, done.error)
+    }
+    p->checkpoint(mut vm)
+}
+
+fn (o: Outside).mark(marker: mut jsvm::Marker) {
+    for it in o.calls {
+        marker->mark(it.promise)
+    }
+}
+
+// ---- values the outside keeps -----------------------------------------------------------------------
+
+fn (p: mut Page)->keep_value(value: jsvm::Value) u32 {
+    let free: ?usize = p.kept.index_of(jsvm::HOLE)
+    if free != null {
+        p.kept[free] = value
+        return u32(free + 1)
+    }
+    p.kept->push(value)
+    return u32(p.kept.len())
+}
+
+fn (p: mut Page)->release_value(kept: u32) {
+    if kept != 0 && usize(kept) <= p.kept.len() {
+        p.kept[usize(kept - 1)] = jsvm::HOLE
+    }
+}

@@ -1,0 +1,31 @@
+begin	length 0 | one \"r0\" | one null | gone | null | load one; load one
+second pushes	length 1 | one \"r0\" | one \"g1\" | gone | null | 
+first replaces its state	length 1 | one \"r1\" | one \"g1\" | gone | null | 
+top replaces its state	length 1 | one \"r1\" | one \"g1\" | gone | \"t1\" | 
+back	length 1 | one \"r1\" | one null | gone | \"t1\" | pop one null
+forward	length 1 | one \"r1\" | one \"g1\" | gone | \"t1\" | pop one \"g1\"
+first replaces its fragment	length 1 | one#x null | one \"g1\" | gone | \"t1\" | pop one null; hash one #x
+back to before the fragment	length 1 | one#x null | one null | gone | \"t1\" | pop one null
+forward to it	length 1 | one#x null | one \"g1\" | gone | \"t1\" | pop one \"g1\"
+third comes	length 1 | one#x null | one \"g1\" | one null | \"t1\" | load one
+third goes to two	length 2 | one#x null | one \"g1\" | two null | \"t1\" | leave one; load two
+second goes to two	length 3 | one#x null | two null | two null | \"t1\" | leave one; load two
+back to before the third	length 3 | one#x null | one null | two null | \"t1\" | leave two; load one
+forward to the end	length 3 | one#x null | two null | two null | \"t1\" | leave one; load two
+third is another	length 3 | one#x null | two null | one null | \"t1\" | leave two; load one
+back by one	length 3 | one#x null | one \"g1\" | one null | \"t1\" | leave two; load one
+back by another	length 3 | one#x null | one \"g1\" | one null | \"t1\" | 
+the new third pushes	length 2 | one#x null | one \"g1\" | one \"h1\" | \"t1\" | 
+back twice at once	length 2 | one#x null | one null | one \"h1\" | \"t1\" | pop one null
+forward twice at once	length 2 | one#x null | one \"g1\" | one \"h1\" | \"t1\" | pop one \"g1\"
+back asked by who is gone	length 2 | one#x null | gone | one \"h1\" | \"t1\" | leave one
+go(0) of a frame	length 2 | one#x null | gone | one \"h1\" | \"t1\" | leave one; load one
+reload of a frame	length 2 | one#x null | gone | one \"h1\" | \"t1\" | leave one; load one
+the same address	length 2 | one#x null | gone | one \"h1\" | \"t1\" | pop one null
+the same src	length 2 | one null | gone | one \"h1\" | \"t1\" | leave one; load one
+the same fragment	length 3 | one#x null | gone | one \"h1\" | \"t1\" | pop one null; hash one #x
+another src	length 4 | two null | gone | one \"h1\" | \"t1\" | leave one; load two
+that src again	length 4 | two null | gone | one \"h1\" | \"t1\" | leave two; load two
+its own address again	length 4 | two null | gone | one \"h1\" | \"t1\" | leave two; load two
+two addresses at once	length 5 | two null | gone | two null | \"t1\" | leave one; load two
+a fragment while it goes	length 7 | two null | gone | one null | \"t1\" | pop two null; hash two #q; leave two; load one

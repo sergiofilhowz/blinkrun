@@ -1,0 +1,242 @@
+// The HTML in a drawing. Each `foreignObject` that shows has a box, a child of that of the
+// outermost `svg`: a block of the size its attributes give, with a transform from its corner to the
+// border box of the `svg`. So all that asks where the boxes in it are goes on as for any
+// transformed box. Nothing in it has a say in the page around, and its size may hang on that of the
+// drawing: it is laid out when the rest is done.
+
+import css
+import dom
+import dom::names
+import gfx::raster
+import std::math
+
+fn is_foreign(d: dom::Dom, node: dom::NodeId) bool {
+    let it: dom::Node = d.node(node)
+    return it.namespace == dom::Namespace.Svg && it.name == names::CAMEL_FOREIGN_OBJECT
+}
+
+// Whether a node is right inside of a `foreignObject` and has a box there: texts, HTML, and an
+// `svg` that starts anew.
+fn is_in_foreign(d: dom::Dom, node: dom::NodeId) bool {
+    let up: dom::NodeId = d.flat_parent(node)
+    return (
+        d.is_element(up)
+        && is_foreign(d, up)
+        && (d.node(node).namespace != dom::Namespace.Svg || d.node(node).name == names::SVG)
+    )
+}
+
+// The next node of a drawing, past what stands in a `foreignObject`.
+fn next_drawn(d: dom::Dom, node: dom::NodeId, top: dom::NodeId) dom::NodeId {
+    if is_foreign(d, node) {
+        return d.next_after(node, top)
+    }
+    return d.next_in_tree(node, top)
+}
+
+// The `foreignObject`s of a drawing that show, in tree order.
+fn shown_foreign(d: dom::Dom, source: StyleSource, top: dom::NodeId) List<dom::NodeId> {
+    var out = List<dom::NodeId>.new()
+    var n: dom::NodeId = d.next_in_tree(top, top)
+    for n != 0 {
+        let it: dom::Node = d.node(n)
+        if (
+            it.kind != dom::NodeKind.Element
+            || it.namespace != dom::Namespace.Svg
+            || !is_shown(it.name)
+            || source.style_of(n) == 0
+        ) {
+            n = d.next_after(n, top)
+            continue
+        }
+        if it.name == names::CAMEL_FOREIGN_OBJECT {
+            out->push(n)
+        }
+        n = next_drawn(d, n, top)
+    }
+    return out
+}
+
+// Whether the box of a drawing has just these children, with the styles that they have now. Marks
+// those with another.
+fn (t: Tree).has_foreign(
+    d: dom::Dom,
+    source: StyleSource,
+    b: BoxId,
+    nodes: List<dom::NodeId>,
+    m: mut Marks,
+) bool {
+    var same: bool = true
+    var c: BoxId = t.first(b)
+    for node in nodes {
+        if c == 0 || t.boxes[usize(c)].node != node || !t.is_same_node(d, node) {
+            same = false
+        } else if t.style(c).id != source.style_of(node) {
+            m->mark(node, MARK_SELF)
+            same = false
+        }
+        c = t.next(c)
+    }
+    return same && c == 0
+}
+
+// The style of the box of a `foreignObject`: always a block, whatever holds for it as part of a
+// drawing. Its transform is its own, for it says where it stands.
+fn (t: mut Tree)->foreign_style(node: dom::NodeId, from: u32) u32 {
+    let key: u64 = (u64(node) << 32) | u64(from)
+    let known: ?u32 = t.foreign_styles.get(key)
+    if known != null {
+        return known
+    }
+    var s: BoxStyle = t.styles[usize(from)].clone()
+    let transform: ?u32 = t.foreign_transforms.get(node)
+    if transform != null {
+        s.transform = transform
+    } else {
+        s.transform = u32(t.transforms.len())
+        t.transforms->push(TransformDef.none())
+        t.foreign_transforms->put(node, s.transform)
+    }
+    s.display = css::Display.FlowRoot
+    s.position = css::Position.Static
+    s.float = css::Float.None
+    s.transformed = true
+    s.transform_related = true
+    s.contains_fixed = true
+    s.contains_absolute = true
+    s.positioned = false
+    s.stacking = true
+    t.styles->push(own s)
+    let at = u32(t.styles.len() - 1)
+    t.foreign_styles->put(key, at)
+    return at
+}
+
+// Whether this is the box of a `foreignObject`.
+pub fn (t: Tree).is_island(b: BoxId) bool {
+    return t.part(b) == Part.Main && t.kind(t.parent(b)) == BoxKind.Replaced
+}
+
+fn (t: Tree).same_turn(mine: u32, other: Tree, theirs: u32) bool {
+    let a: List<TransformStep> = t.transforms[usize(mine)].steps
+    let b: List<TransformStep> = other.transforms[usize(theirs)].steps
+    return a.len() == b.len() && (a.len() == 0 || a[0] == b[0])
+}
+
+// Whether a sticky box scrolls with something that is in the same `foreignObject`: nothing outside
+// moves it.
+fn (t: Tree).sticks_in(b: BoxId, island: BoxId) bool {
+    var p: BoxId = t.parent(b)
+    for p != 0 {
+        if t.style(p).is_scroller {
+            return true
+        }
+        if p == island {
+            return false
+        }
+        p = t.parent(p)
+    }
+    return false
+}
+
+// The box that a `foreignObject` gives its contents, and the way from there to the border box of
+// the `svg`.
+struct ForeignPlace {
+    size: Size,
+    matrix: Affine,
+}
+
+// `LayoutSVGForeignObject::UpdateSVGLayout`; null in a drawing without a size, or one that isn't
+// laid out.
+fn (g: Drawings).foreign_place(source: StyleSource, node: dom::NodeId) ?ForeignPlace {
+    let at: ?Spot = g.spot(source, node)
+    if at == null {
+        return null
+    }
+    let s: css::Style = source.style(source.style_of(node))
+    let frame: raster::Rect = g.frame_of(source.tables(), node, s, at)
+    let zoom: f32 = math::max(s.zoom, 0.01)
+    let back: f64 = 1.0 / f64(zoom)
+    let corner: Affine = Affine.shift(
+        f64(lu_floor(frame.left * zoom)) / 64.0,
+        f64(lu_floor(frame.top * zoom)) / 64.0,
+    )
+    return ForeignPlace{
+        size: Size{
+            w: not_negative(lu((frame.right - frame.left) * zoom)),
+            h: not_negative(lu((frame.bottom - frame.top) * zoom)),
+        },
+        matrix: corner.then(Affine.stretch(back, back)).then(at.matrix),
+    }
+}
+
+fn (l: mut Layout)->lay_out_foreign(d: dom::Dom, source: StyleSource) {
+    for i in 0..<l.tree.islands.len() {
+        let b: BoxId = l.tree.islands[i]
+        let node: dom::NodeId = l.tree.boxes[usize(b)].node
+        let place: ?ForeignPlace = Drawings{ layout: l, dom: d }.foreign_place(source, node)
+        if place == null {
+            continue
+        }
+        let index = usize(l.tree.style(b).transform)
+        l.tree.transforms[index].steps = List<TransformStep>.from([
+            TransformStep.Turn{ matrix: place.matrix.deep() },
+        ])
+        l.work->lay_out_island(l.tree, b, l.tree.parent(b), place.size, i + 1)
+    }
+}
+
+// A transform may be about a box with texts in it (`transform-box`), which were not measured yet:
+// that moves what a `foreignObject` holds as a whole.
+fn (l: mut Layout)->follow_texts(d: dom::Dom, source: StyleSource) {
+    var moved = false
+    for i in 0..<l.tree.islands.len() {
+        let b: BoxId = l.tree.islands[i]
+        let node: dom::NodeId = l.tree.boxes[usize(b)].node
+        let place: ?ForeignPlace = Drawings{ layout: l, dom: d }.foreign_place(source, node)
+        if place == null {
+            continue
+        }
+        let index = usize(l.tree.style(b).transform)
+        let now = TransformStep.Turn{ matrix: place.matrix.deep() }
+        if l.tree.transforms[index].steps[0] != now {
+            l.tree.transforms[index].steps[0] = now
+            l.work->soil_overflow(l.tree, b)
+            moved = true
+        }
+    }
+    if moved {
+        l.work->find_overflow(l.tree, l.tree.root)
+    }
+}
+
+fn (w: mut Work)->lay_out_island(t: Tree, b: BoxId, holder: BoxId, size: Size, island: usize) {
+    var sp = Space{
+        avail_i: size.w,
+        avail_b: size.h,
+        pct_i: size.w,
+        pct_b: size.h,
+        replaced_pct_b: size.h,
+        fixed_i: true,
+        fixed_b: true,
+        new_context: true,
+        ..
+    }
+    if is_vertical(t.style(b).wd) {
+        sp.avail_i = size.h
+        sp.avail_b = size.w
+        sp.pct_i = size.h
+        sp.pct_b = size.w
+        sp.replaced_pct_b = size.w
+    }
+    w->perform(t, b, sp)
+    let g: mut Geometry = mut w.geo[usize(b)]
+    g.x = 0
+    g.y = 0
+    g.container = holder
+    g.margin = [0, 0, 0, 0]
+    if (w.dirty[usize(b)] & DIRTY_OVERFLOW) != 0 {
+        w->soil_overflow(t, b)
+    }
+    w->place_positioned(t, island)
+}

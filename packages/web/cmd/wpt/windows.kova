@@ -1,0 +1,129 @@
+import std::mem
+import web
+
+// The tab of a test and those that its scripts open. They see into each other as docs/WEB.md has it
+// ("Into the window of another tab"): before a turn, the tabs that its scripts may reach are lent.
+
+struct Windows {
+    // The first is the test's. Between two turns it has what the tabs share.
+    tabs: List<web::Tab>,
+    // Where the tabs stood that are lent, by their numbers.
+    away: Map<u32, usize>,
+}
+
+fn new_window(tab: u32) web::TabOptions {
+    let size = web::Size{ width: 800.0, height: 600.0 }
+    return web::TabOptions{ viewport: size, screen: size, tab: tab, .. }
+}
+
+fn new_window_at_once(_: u64) ?web::TabOptions {
+    return new_window(0)
+}
+
+fn Windows.open(template: web::Tab) Windows {
+    var tabs = List<web::Tab>.new()
+    tabs->push(template.open(new_window(0)))
+    var w = Windows{ tabs: own tabs, away: Map<u32, usize>.new() }
+    w.tabs[0].page.options.tab = w.tabs[0].page.shared->take_tab()
+    w->furnish(0)
+    return w
+}
+
+fn (w: mut Windows)->furnish(at: usize) {
+    w.tabs[at].page.fetch_now = fetch_waiting
+    w.tabs[at].page.open_now = new_window_at_once
+}
+
+fn (w: Windows).place_of(number: u32) ?usize {
+    return w.tabs.index_where(fn(it: web::Tab) bool {
+        return it.page.options.tab == number
+    })
+}
+
+fn (w: mut Windows)->begin_turn(at: usize, template: web::Tab) {
+    let number: u32 = w.tabs[at].page.options.tab
+    for tied in w.tabs[0].page.shared.tied_to(number) {
+        let from: ?usize = w.place_of(tied)
+        if from == null {
+            continue
+        }
+        // What stands in its place is empty.
+        var tab: web::Tab = mem::replace(mut w.tabs[from], template.clone())
+        if from == 0 {
+            w.tabs[0].page.shared->lend(mut tab.page)
+        }
+        w.tabs[0].page.shared.lent->put(tied, own tab)
+        w.away->put(tied, from)
+    }
+    w->pass_shared(at)
+}
+
+fn (w: mut Windows)->end_turn(at: usize) {
+    w->pass_shared(at)
+    let away: Map<u32, usize> = mem::replace(mut w.away, Map<u32, usize>.new())
+    for it in away.entries() {
+        let there: ?web::Tab = w.tabs[0].page.shared.lent->remove(it.key)
+        if there == null {
+            panic("a tab got lost")
+        }
+        var tab: web::Tab = own there
+        if it.value == 0 {
+            tab.page.shared->lend(mut w.tabs[0].page)
+        }
+        w.tabs[it.value] = own tab
+    }
+}
+
+// What the tabs share goes from the first to another, and back.
+fn (w: mut Windows)->pass_shared(at: usize) {
+    if at == 0 {
+        return
+    }
+    var tab: web::Tab = w.tabs->remove_at(at)
+    w.tabs[0].page.shared->lend(mut tab.page)
+    w.tabs->insert_at(at, own tab)
+}
+
+// A script opened a window. That whose script went on with it is there already.
+fn (w: mut Windows)->add(number: u32, template: web::Tab) {
+    let made: ?web::Tab = w.tabs[0].page.shared.lent->remove(number)
+    if made != null {
+        w.tabs->push(own made)
+    } else {
+        w.tabs->push(template.open(new_window(number)))
+    }
+    w->furnish(w.tabs.len() - 1)
+}
+
+fn (w: mut Windows)->close(number: u32) {
+    let at: ?usize = w.place_of(number)
+    // The test's own window stays.
+    if at == null || at == 0 {
+        return
+    }
+    w.tabs[0].page.shared->end_tab(number)
+    w.tabs->remove_at(at)
+}
+
+// What the tabs say to each other. Whether there was anything.
+fn (w: mut Windows)->pass_letters() bool {
+    let letters: List<web::Letter> = w.tabs[0].page.shared->take_mail()
+    if letters.len() == 0 {
+        return false
+    }
+    for tab in mut w.tabs {
+        tab->receive(letters)
+    }
+    return true
+}
+
+fn (w: Windows).next_deadline() ?f64 {
+    var due: ?f64 = null
+    for tab in w.tabs {
+        let its: ?f64 = tab.next_deadline()
+        if its != null && (due == null || its < due) {
+            due = its
+        }
+    }
+    return due
+}

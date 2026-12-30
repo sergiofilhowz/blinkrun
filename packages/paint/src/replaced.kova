@@ -1,0 +1,336 @@
+// What `img`, `canvas` and `video` show.
+
+import css
+import dom
+import dom::names
+import gfx
+import gfx::raster
+import layout
+import std::math
+
+struct Fitted {
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+}
+
+// Where a picture of `w` by `h` px lies in the content box, by `object-fit` and `object-position`.
+fn fitted_picture(t: css::StyleTables, s: css::Style, box: raster::Rect, w: f32, h: f32) Fitted {
+    let box_w: f32 = box.right - box.left
+    let box_h: f32 = box.bottom - box.top
+    var out = Fitted{ x: box.left, y: box.top, w: box_w, h: box_h }
+    if w <= 0.0 || h <= 0.0 || s.object_fit == css::ObjectFit.Fill {
+        return out
+    }
+    var k: f32 = 1.0
+    match s.object_fit {
+        css::ObjectFit.Contain => k = math::min(box_w / w, box_h / h)
+        css::ObjectFit.Cover => k = math::max(box_w / w, box_h / h)
+        css::ObjectFit.ScaleDown => k = math::min(1.0, math::min(box_w / w, box_h / h))
+        _ => {}
+    }
+    out.w = w * k
+    out.h = h * k
+    out.x += t.resolve_or_zero(s.object_position_x, box_w - out.w)
+    out.y += t.resolve_or_zero(s.object_position_y, box_h - out.h)
+    return out
+}
+
+fn (r: mut Recorder)->replaced(page: Page, source: layout::StyleSource, b: layout::BoxId) {
+    r->content_of(page, source, b)
+    // `CanBeSelectionLeaf`: a canvas or a drawing in the page is never selected as a whole.
+    let node: dom::NodeId = page.layout.tree.boxes[usize(b)].node
+    let is_svg: bool = page.dom.node(node).namespace == dom::Namespace.Svg
+    if page.state.selected.len() > 0 && !is_svg && !page.dom.is_html(node, names::CANVAS) {
+        r->tint(page, source, b)
+    }
+}
+
+fn (r: mut Recorder)->content_of(page: Page, source: layout::StyleSource, b: layout::BoxId) {
+    let l: layout::Layout = page.layout
+    let node: dom::NodeId = l.tree.boxes[usize(b)].node
+    let styled: ?u32 = l.tree.shown_images.get(b)
+    if styled == null && page.dom.node(node).namespace == dom::Namespace.Svg {
+        r->drawing(page, source, b)
+        return
+    }
+    let drawn: ?u32 = page.state.drawing_by_node.get(node)
+    let found: ?u32 = page.state.by_node.get(node)
+    if styled == null && drawn == null && found == null {
+        let address: ?String = page.dom.attribute(node, names::SRC)
+        let is_empty: bool = address != null && address == ""
+        // A button that is a picture shows that it has none.
+        let is_button: bool = address == null && page.dom.is_html(node, names::INPUT)
+        if page.state.broken.contains(node) || is_empty || is_button {
+            r->broken(page, source, b, true)
+        } else if address == null && page.dom.is_html(node, names::IMG) {
+            r->broken(page, source, b, false)
+        }
+        return
+    }
+    let g: layout::Geometry = l.work.geo[usize(b)]
+    let at: Place = r.places[usize(b)]
+    let s: css::Style = source.style(l.tree.style(b).id)
+    let inner: layout::Rect = contracted(page.place_box(at, b), sum_of(g.border, g.padding))
+    if inner.w <= 0 || inner.h <= 0 {
+        return
+    }
+    r->under(at.inner_transform, at.inner_clip, at.effect)
+    let is_cut: bool = page.is_always_cut(b)
+    if styled != null {
+        r->image_of_style(page, source, s, styled, inner)
+    } else if drawn != null {
+        let size: Size = page.shown_size(node)
+        if page.is_document(node) {
+            let part: ShownPart = shown_part(source, s, inner, size, size, is_cut)
+            r->inner_page(drawn, part.from, part.to, false)
+        } else {
+            r->fitted_drawing(page, source, s, inner, size, drawn)
+        }
+    } else if found != null {
+        let size: Size = page.shown_size(node)
+        let part: ShownPart = shown_part(source, s, inner, size, size, is_cut)
+        r->picture(found, part.from, part.to, s.image_pixelated)
+    }
+}
+
+// An SVG image, laid out in the size that it is seen in.
+fn (r: mut Recorder)->fitted_drawing(
+    page: Page,
+    source: layout::StyleSource,
+    s: css::Style,
+    inner: layout::Rect,
+    natural: Size,
+    drawing: u32,
+) {
+    let to: Fitted = fitted_picture(source.tables(), s, rect_of(inner), natural.w, natural.h)
+    let id: u32 = r->fitting(page, drawing, layout::lu(to.w), layout::lu(to.h))
+    let d: Drawing = page.state.drawings[usize(id)]
+    let part: ShownPart = shown_part(source, s, inner, natural, d.shown_area(), false)
+    r->inner_page(id, part.from, part.to, true)
+}
+
+// What `content` or `list-style-image` shows.
+fn (r: mut Recorder)->image_of_style(
+    page: Page,
+    source: layout::StyleSource,
+    s: css::Style,
+    image: u32,
+    inner: layout::Rect,
+) {
+    let t: css::StyleTables = source.tables()
+    let picture: Picture = page.picture_of(source, image)
+    match picture.kind {
+        PictureKind.None => return
+        PictureKind.Gradient => {
+            let box: raster::Rect = rect_of(snapped_box(inner))
+            let w: f32 = box.right - box.left
+            let h: f32 = box.bottom - box.top
+            let of: css::Gradient = gradient_of(t, picture.id)
+            let id: u32 = r.list->gradient(gradient_for(t, of, box.left, box.top, w, h))
+            r->fill_round(raster::RoundRect.plain(box), gfx::BLACK, id)
+        }
+        PictureKind.Drawing => {
+            let whole: TileSize = concrete_size(picture.natural, TileSize{ w: inner.w, h: inner.h })
+            let size = Size{ w: px(whole.w), h: px(whole.h) }
+            r->fitted_drawing(page, source, s, inner, size, picture.id)
+        }
+        PictureKind.Pixels => {
+            let part: ShownPart = shown_part(source, s, inner, picture.size, picture.size, false)
+            r->picture(picture.id, picture.in_px(part.from), part.to, s.image_pixelated)
+        }
+    }
+}
+
+// Which part of a picture is shown, and where.
+struct ShownPart {
+    from: raster::Rect,
+    to: raster::Rect,
+}
+
+// `natural` is the size that says how a picture lies in its box, `size` the one that parts of it
+// are told in.
+fn shown_part(
+    source: layout::StyleSource,
+    s: css::Style,
+    inner: layout::Rect,
+    natural: Size,
+    size: Size,
+    is_cut: bool,
+) ShownPart {
+    let to: Fitted = fitted_picture(source.tables(), s, rect_of(inner), natural.w, natural.h)
+    let area: raster::Rect = snapped(
+        layout::lu(to.x),
+        layout::lu(to.y),
+        layout::lu(to.w),
+        layout::lu(to.h),
+    )
+    let box: raster::Rect = rect_of(snapped_box(inner))
+    if is_cut || holds(box, area) {
+        return ShownPart{
+            from: raster::Rect{ left: 0.0, top: 0.0, right: size.w, bottom: size.h },
+            to: area,
+        }
+    }
+    // Pictures aren't cut, but drawn in part (`ImagePainter::PaintIntoRect`): sides that lie
+    // between px are soft once.
+    let seen: raster::Rect = area.intersect(box)
+    if seen.is_empty() {
+        return ShownPart{ from: NOWHERE, to: NOWHERE }
+    }
+    let across: f32 = size.w / (area.right - area.left)
+    let down: f32 = size.h / (area.bottom - area.top)
+    return ShownPart{
+        from: raster::Rect{
+            left: (seen.left - area.left) * across,
+            top: (seen.top - area.top) * down,
+            right: (seen.right - area.left) * across,
+            bottom: (seen.bottom - area.top) * down,
+        },
+        to: seen,
+    }
+}
+
+// Whether a box shows a picture, a canvas, a video or a page of its own, and not what stands for
+// one that is missing.
+fn (page: Page).shows_picture(b: layout::BoxId) bool {
+    let l: layout::Layout = page.layout
+    if l.tree.kind(b) != layout::BoxKind.Replaced {
+        return false
+    }
+    let node: dom::NodeId = l.tree.boxes[usize(b)].node
+    return (
+        page.state.drawing_by_node.contains(node)
+        || page.state.by_node.contains(node)
+        || l.tree.shown_images.contains(b)
+    )
+}
+
+// `NeedsOverflowClipForReplacedContents`: of those without round corners only media need to be cut
+// to their box.
+fn (page: Page).is_always_cut(b: layout::BoxId) bool {
+    let node: dom::NodeId = page.layout.tree.boxes[usize(b)].node
+    return page.dom.is_html(node, names::CANVAS) || page.dom.is_html(node, names::VIDEO)
+}
+
+// Of `Mark.b` of a picture: `a` is a place in `DisplayList.signs`.
+const A_SIGN: u32 = 2
+
+// An image that couldn't be loaded: a sign before its text, or within a thin frame. Blink builds
+// both of elements in the image's shadow tree (`HTMLImageFallbackHelper`). The frame of one that
+// has no `src` at all is empty.
+fn (r: mut Recorder)->broken(
+    page: Page,
+    source: layout::StyleSource,
+    b: layout::BoxId,
+    has_address: bool,
+) {
+    let l: layout::Layout = page.layout
+    let at: Place = r.places[usize(b)]
+    let g: layout::Geometry = l.work.geo[usize(b)]
+    let zoom: f32 = source.style(l.tree.style(b).id).zoom
+    let inner: raster::Rect = rect_of(
+        snapped_box(contracted(page.place_box(at, b), sum_of(g.border, g.padding))),
+    )
+    let w: f32 = inner.right - inner.left
+    let h: f32 = inner.bottom - inner.top
+    if w <= 0.0 || h <= 0.0 {
+        return
+    }
+    r->under(at.inner_transform, at.inner_clip, at.effect)
+    let side: f32 = math::round(16.0 * zoom)
+    let parent: layout::BoxId = l.tree.parent(b)
+    let has_text: bool = (
+        parent != 0 && l.tree.boxes[usize(parent)].node == l.tree.boxes[usize(b)].node
+    )
+    var x: f32 = inner.left
+    var y: f32 = inner.top
+    if !has_text {
+        let line: f32 = math::max(math::floor(zoom), 1.0)
+        r->frame(inner, line, SILVER)
+        // The frame and as much of padding.
+        let room: f32 = 4.0 * line
+        if !has_address || w - room < side || h - room < side {
+            return
+        }
+        x += 2.0 * line
+        y += 2.0 * line
+    }
+    if r.list.signs.len() == 0 {
+        r.list.signs->push(broken_sign(zoom))
+    }
+    let n: f32 = f32(r.list.signs[0].width)
+    r->picture(
+        0,
+        raster::Rect{ left: 0.0, top: 0.0, right: n, bottom: n },
+        raster::Rect{ left: x, top: y, right: x + side, bottom: y + side },
+        false,
+    )
+    r.list.marks[r.list.marks.len() - 1].b = A_SIGN
+}
+
+const SILVER: gfx::Color = gfx::Color{
+    r: 192.0 / 255.0,
+    g: 192.0 / 255.0,
+    b: 192.0 / 255.0,
+    a: 1.0,
+}
+
+// The px of what an element shows.
+fn (page: Page).shown_size(node: dom::NodeId) Size {
+    let drawn: ?u32 = page.state.drawing_by_node.get(node)
+    if drawn != null {
+        let d: Drawing = page.state.drawings[usize(drawn)]
+        return Size{ w: d.width, h: d.height }
+    }
+    let found: ?u32 = page.state.by_node.get(node)
+    if found != null {
+        let s: gfx::Surface = page.state.pictures[usize(found)]
+        return Size{ w: f32(s.width), h: f32(s.height) }
+    }
+    return Size{ w: 0.0, h: 0.0 }
+}
+
+// Whether what an element shows is a page of its own and not a picture.
+fn (page: Page).is_document(node: dom::NodeId) bool {
+    for name in [names::IFRAME, names::FRAME, names::OBJECT, names::EMBED] {
+        if page.dom.is_html(node, name) {
+            return true
+        }
+    }
+    return false
+}
+
+// The document of a frame, or an SVG image: the text of that is as sharp as text of the page would
+// be there.
+fn (r: mut Recorder)->inner_page(id: u32, from: raster::Rect, to: raster::Rect, is_image: bool) {
+    if to.is_empty() {
+        return
+    }
+    if is_image && r.lettered[usize(id)] {
+        r->text_over(to)
+    }
+    var m: Mark = MarkKind.Frame.plain_mark()
+    m.a = id
+    m.b = u32(is_image)
+    r.list.rects->push(from)
+    m.c = u32(r.list.rects.len() - 1)
+    m.rect = to
+    m.bounds = whole_px(to)
+    r.list.marks->push(m)
+}
+
+fn (r: mut Recorder)->picture(id: u32, from: raster::Rect, to: raster::Rect, pixelated: bool) {
+    if to.is_empty() {
+        return
+    }
+    var m: Mark = MarkKind.Picture.plain_mark()
+    m.a = id
+    m.b = u32(pixelated)
+    r.list.rects->push(from)
+    m.c = u32(r.list.rects.len() - 1)
+    m.rect = to
+    m.bounds = to
+    r.list.marks->push(m)
+}

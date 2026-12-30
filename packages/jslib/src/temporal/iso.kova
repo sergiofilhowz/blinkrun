@@ -1,0 +1,219 @@
+import std
+import std::math
+import text::date
+
+// Dates of the ISO 8601 calendar as numbers of days since 1970, and the time of a day in
+// nanoseconds.
+
+pub struct Day implements std::Equality {
+    pub year: i64,
+    pub month: i64,
+    pub day: i64,
+}
+
+// A date with a time of day.
+pub struct Moment implements std::Equality {
+    pub days: i64,
+    pub time: i64,
+}
+
+// The first and last day a date may be, and of an instant with a time.
+pub const FIRST_DAY: i64 = -100_000_001
+
+pub const LAST_DAY: i64 = 100_000_000
+
+pub fn day_of_days(days: i64) Day {
+    let d: date::Day = date::day_of(days)
+    return Day{ year: i64(d.year), month: i64(d.month) + 1, day: i64(d.day) }
+}
+
+pub fn (d: Day).days() i64 {
+    return date::days_from(d.year, d.month - 1, d.day)
+}
+
+pub fn is_leap_year(year: i64) bool {
+    return year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+}
+
+pub fn days_in_month(year: i64, month: i64) i64 {
+    if month == 2 {
+        return 28 + i64(is_leap_year(year))
+    }
+    if month == 4 || month == 6 || month == 9 || month == 11 {
+        return 30
+    }
+    return 31
+}
+
+pub fn is_date_in_limits(days: i64) bool {
+    return days >= FIRST_DAY && days <= LAST_DAY
+}
+
+// `ISODateTimeWithinLimits`: within a day of the instants there are.
+pub fn (m: Moment).is_in_limits() bool {
+    if m.days == FIRST_DAY {
+        return m.time > 0
+    }
+    return m.days > FIRST_DAY && m.days <= LAST_DAY
+}
+
+// The nanoseconds since 1970, as if the clock were that of UTC.
+pub fn (m: Moment).as_utc() Span {
+    return Span{ seconds: m.days * DAY_SECONDS + m.time / NANOS, nanos: m.time % NANOS }
+}
+
+pub fn Moment.of_utc(at: Span) Moment {
+    let day: i64 = floor_quotient(at.seconds, DAY_SECONDS)
+    return Moment{ days: day, time: (at.seconds - day * DAY_SECONDS) * NANOS + at.nanos }
+}
+
+pub fn (at: Span).is_instant() bool {
+    let most: i64 = 8_640_000_000_000
+    return at.seconds >= -most && (at.seconds < most || (at.seconds == most && at.nanos == 0))
+}
+
+// The year and month that `months` more make, from a year and a month that count from 1.
+pub fn balanced_month(year: i64, month: i64) Day {
+    return Day{
+        year: year + floor_quotient(month - 1, 12),
+        month: floor_mod(month - 1, 12) + 1,
+        day: 1,
+    }
+}
+
+// 1 for Monday.
+pub fn day_of_week(days: i64) i64 {
+    return floor_mod(days + 3, 7) + 1
+}
+
+pub fn day_of_year(days: i64) i64 {
+    let d: Day = day_of_days(days)
+    return days - Day{ year: d.year, month: 1, day: 1 }.days() + 1
+}
+
+pub struct Week {
+    pub year: i64,
+    pub week: i64,
+}
+
+// The week of ISO 8601: the first has the year's first Thursday.
+pub fn week_of(days: i64) Week {
+    let thursday: i64 = days - day_of_week(days) + 4
+    let year: i64 = day_of_days(thursday).year
+    let first: i64 = Day{ year: year, month: 1, day: 1 }.days()
+    return Week{ year: year, week: (thursday - first) / 7 + 1 }
+}
+
+// ---- time ------------------------------------------------------------------------------
+
+pub struct Clock implements std::Equality {
+    pub hour: i64,
+    pub minute: i64,
+    pub second: i64,
+    pub millisecond: i64,
+    pub microsecond: i64,
+    pub nanosecond: i64,
+}
+
+pub fn clock_of(time: i64) Clock {
+    return Clock{
+        hour: time / 3_600_000_000_000,
+        minute: time / 60_000_000_000 % 60,
+        second: time / NANOS % 60,
+        millisecond: time / 1_000_000 % 1000,
+        microsecond: time / 1000 % 1000,
+        nanosecond: time % 1000,
+    }
+}
+
+pub fn (c: Clock).time() i64 {
+    let seconds: i64 = c.hour * 3600 + c.minute * 60 + c.second
+    return seconds * NANOS + c.millisecond * 1_000_000 + c.microsecond * 1000 + c.nanosecond
+}
+
+pub fn (c: Clock).is_valid() bool {
+    return (
+        c.hour >= 0
+        && c.hour < 24
+        && c.minute >= 0
+        && c.minute < 60
+        && c.second >= 0
+        && c.second < 60
+        && c.millisecond >= 0
+        && c.millisecond < 1000
+        && c.microsecond >= 0
+        && c.microsecond < 1000
+        && c.nanosecond >= 0
+        && c.nanosecond < 1000
+    )
+}
+
+// ---- text ------------------------------------------------------------------------------
+
+pub fn push_padded(out: mut String, n: i64, width: usize) {
+    let digits: String = "${math::abs(n)}"
+    for _ in digits.len()..<math::max(width, digits.len()) {
+        out->push('0')
+    }
+    out->append(digits)
+}
+
+// `2026-12-28`, `+012026-12-28`.
+pub fn push_year(out: mut String, year: i64) {
+    if year >= 0 && year <= 9999 {
+        push_padded(mut out, year, 4)
+        return
+    }
+    if year < 0 {
+        out->push('-')
+    } else {
+        out->push('+')
+    }
+    push_padded(mut out, year, 6)
+}
+
+pub fn push_date(out: mut String, days: i64) {
+    let d: Day = day_of_days(days)
+    push_year(mut out, d.year)
+    out->push('-')
+    push_padded(mut out, d.month, 2)
+    out->push('-')
+    push_padded(mut out, d.day, 2)
+}
+
+// How many digits a time shows after its seconds.
+pub const AUTO_DIGITS: i32 = -1
+
+// No seconds at all.
+pub const MINUTES_ONLY: i32 = -2
+
+pub fn push_time(out: mut String, time: i64, digits: i32) {
+    let c: Clock = clock_of(time)
+    push_padded(mut out, c.hour, 2)
+    out->push(':')
+    push_padded(mut out, c.minute, 2)
+    if digits == MINUTES_ONLY {
+        return
+    }
+    out->push(':')
+    push_padded(mut out, c.second, 2)
+    push_fraction(mut out, time % NANOS, digits)
+}
+
+// `.123` for nanoseconds of a second.
+pub fn push_fraction(out: mut String, nanos: i64, digits: i32) {
+    if digits == 0 || (digits < 0 && nanos == 0) {
+        return
+    }
+    var text = ""
+    push_padded(mut text, nanos, 9)
+    if digits < 0 {
+        for text.get_last() == '0' {
+            text->pop()
+        }
+    } else {
+        text->keep_first(usize(digits))
+    }
+    out->push('.')
+    out->append(text)
+}

@@ -1,0 +1,681 @@
+// The part of a computed style that layout reads, in layout's units and by side and axis, so that
+// logical sides are an index away. One `BoxStyle` is made for each `css::StyleId` in use, and one
+// for each kind of anonymous box.
+
+import css
+import std
+import std::math
+
+pub enum LenKind implements std::Equality {
+    Auto,
+    Px,
+    Percent,
+    Calc,
+    MinContent,
+    MaxContent,
+    FitContent,
+    None,
+    Stretch,
+    // `min-width: auto` of a box with an aspect ratio: its own content's minimum. Never comes from
+    // a style.
+    MinIntrinsic,
+}
+
+pub struct Len implements std::Equality {
+    pub kind: LenKind,
+    // px, or the percentage; the limit of `FitContent`.
+    pub v: f32,
+    // `Px` in 1/64 px; the index in `Tree.calcs` for `Calc`.
+    pub n: i32,
+}
+
+pub const LEN_AUTO: Len = Len{ kind: LenKind.Auto, v: 0.0, n: 0 }
+pub const LEN_NONE: Len = Len{ kind: LenKind.None, v: 0.0, n: 0 }
+pub const LEN_ZERO: Len = Len{ kind: LenKind.Px, v: 0.0, n: 0 }
+pub const LEN_FULL: Len = Len{ kind: LenKind.Percent, v: 100.0, n: 0 }
+pub const LEN_STRETCH: Len = Len{ kind: LenKind.Stretch, v: 0.0, n: 0 }
+pub const LEN_FIT_CONTENT: Len = Len{ kind: LenKind.FitContent, v: 0.0, n: 0 }
+pub const LEN_MIN_CONTENT: Len = Len{ kind: LenKind.MinContent, v: 0.0, n: 0 }
+pub const LEN_MAX_CONTENT: Len = Len{ kind: LenKind.MaxContent, v: 0.0, n: 0 }
+pub const LEN_MIN_INTRINSIC: Len = Len{ kind: LenKind.MinIntrinsic, v: 0.0, n: 0 }
+
+pub fn (l: Len).is_auto() bool {
+    return l.kind == LenKind.Auto
+}
+
+pub fn (l: Len).has_percent() bool {
+    return l.kind == LenKind.Percent || l.kind == LenKind.Calc
+}
+
+pub fn (l: Len).has_percent_or_stretch() bool {
+    return l.kind == LenKind.Percent || l.kind == LenKind.Calc || l.kind == LenKind.Stretch
+}
+
+pub fn (l: Len).is_content_or_intrinsic() bool {
+    match l.kind {
+        LenKind.MinContent, LenKind.MaxContent, LenKind.FitContent, LenKind.MinIntrinsic => {
+            return true
+        }
+        _ => return false
+    }
+}
+
+// Whether the length is `auto` or sized by the contents.
+pub fn (l: Len).is_auto_or_content() bool {
+    return l.kind == LenKind.Auto || l.is_content_or_intrinsic()
+}
+
+pub fn len_px(v: f32) Len {
+    return Len{ kind: LenKind.Px, v: v, n: lu(v) }
+}
+
+pub struct BoxStyle implements std::Equality {
+    pub id: css::StyleId,
+    pub display: css::Display,
+    pub original_display: css::Display,
+    // `list-item` among the values of `display`, and what `flow-root` asks for with or without it.
+    pub list_item: bool,
+    pub flow_root: bool,
+    pub position: css::Position,
+    pub float: css::Float,
+    pub clear: css::Clear,
+    // The writing direction: see `units`.
+    pub wd: u8,
+    pub border_box: bool,
+    pub overflow_x: css::Overflow,
+    pub overflow_y: css::Overflow,
+    pub scroll_container: bool,
+    // Whether the element is a scroll container, also when another box scrolls for it: a
+    // `fieldset`'s contents, the viewport.
+    pub is_scroller: bool,
+    pub gutter_stable: bool,
+    pub gutter_both: bool,
+    pub scrollbar_width: u8,
+    pub webkit_scrollbar_width: f32,
+    pub webkit_scrollbar_height: f32,
+    pub overflow_clip_margin: i32,
+    // The box that margin counts from.
+    pub overflow_clip_box: css::BoxArea,
+    // By physical side: top, right, bottom, left.
+    pub inset: [4]Len,
+    pub margin: [4]Len,
+    pub padding: [4]Len,
+    pub border: [4]i32,
+    pub has_margin: bool,
+    pub has_padding: bool,
+    pub has_border: bool,
+    // By physical axis: width, height.
+    pub size: [2]Len,
+    pub min: [2]Len,
+    pub max: [2]Len,
+    // 0 when there is none.
+    pub ratio_w: i32,
+    pub ratio_h: i32,
+    // `auto 16 / 9`: a replaced element's own ratio wins.
+    pub ratio_auto: bool,
+    pub contain: u8,
+    pub container_type: css::ContainerType,
+    pub content_visibility: css::ContentVisibility,
+    pub contain_width: i32,
+    pub contain_height: i32,
+    pub visibility: css::Visibility,
+    pub z_index: i32,
+    // Also where `z_index` says nothing, as the box has no position. An item of a flex container or
+    // a grid needs none, which its style can't tell: `Tree.z_of` and `Tree.stacks`.
+    pub z_auto: bool,
+    z_waits: bool,
+    pub opacity_layer: bool,
+    // Whether `transform`, `translate`, `rotate`, `scale` or a perspective is there; and whether
+    // the box holds fixed and absolute descendants for that or another reason (`filter`,
+    // `will-change`, `contain`), if it is of a kind that can: `Tree.holds_fixed` and
+    // `Tree.holds_absolute` know.
+    pub transformed: bool,
+    // An index of `Tree.transforms`.
+    pub transform: u32,
+    pub contains_fixed: bool,
+    pub contains_absolute: bool,
+    // What makes it do so: a filter; a transform or the like; a position.
+    pub filtered: bool,
+    pub transform_related: bool,
+    pub positioned: bool,
+    pub stacking: bool,
+    pub appearance: css::Appearance,
+    pub field_sizing_content: bool,
+    pub object_fit: css::ObjectFit,
+
+    pub flex_direction: css::FlexDirection,
+    pub flex_wrap: css::FlexWrap,
+    pub flex_grow: f32,
+    pub flex_shrink: f32,
+    // `None` is `content`.
+    pub flex_basis: Len,
+    pub order: i32,
+    pub align_content: css::Alignment,
+    pub align_items: css::Alignment,
+    pub align_self: css::Alignment,
+    pub justify_content: css::Alignment,
+    pub justify_items: css::Alignment,
+    pub justify_self: css::Alignment,
+    // `css::UNSAFE_…` bits.
+    pub unsafe_alignment: u8,
+    // `None` is `normal`.
+    pub row_gap: Len,
+    pub column_gap: Len,
+    pub grid_columns: u32,
+    pub grid_rows: u32,
+    pub grid_auto_columns: u32,
+    pub grid_auto_rows: u32,
+    pub grid_areas: u32,
+    pub grid_flow_column: bool,
+    pub grid_flow_dense: bool,
+    pub grid_column_start: GridPos,
+    pub grid_column_end: GridPos,
+    pub grid_row_start: GridPos,
+    pub grid_row_end: GridPos,
+    pub box_orient_vertical: bool,
+    pub box_flex: f32,
+    pub box_pack: u8,
+    pub box_align: css::Align,
+    pub box_reverse: bool,
+    pub line_clamp: i32,
+
+    pub table_fixed: bool,
+    pub border_collapse: bool,
+    pub border_spacing_x: i32,
+    pub border_spacing_y: i32,
+    pub border_styles: [4]css::BorderStyle,
+    pub caption_bottom: bool,
+    pub empty_cells_hide: bool,
+    pub list_style_inside: bool,
+
+    pub column_count: u32,
+    pub column_width: Len,
+    pub column_fill_auto: bool,
+    pub column_span_all: bool,
+    // 1 avoids a break, 2 forces one.
+    pub break_before: u8,
+    pub break_after: u8,
+    pub break_inside: u8,
+    // The least number of lines before a break, and after one.
+    pub orphans: i32,
+    pub widows: i32,
+
+    pub vertical_align: css::VerticalAlign,
+    pub vertical_align_length: Len,
+    pub font: FontKey,
+    pub metrics: FontMetrics,
+    // Computed: `normal` is the font's own.
+    pub line_height_normal: bool,
+    pub line_height: i32,
+    // The same cut off, not rounded: `ComputedLineHeight`, which text fields go by.
+    pub line_height_cut: i32,
+    pub zoom: f32,
+    pub letter_spacing: f32,
+    pub word_spacing: f32,
+    pub text_align: css::TextAlign,
+    pub text_align_last: css::TextAlign,
+    pub text_align_last_auto: bool,
+    pub text_indent: Len,
+    pub text_transform: css::TextTransform,
+    pub collapse: css::WhiteSpaceCollapse,
+    pub no_wrap: bool,
+    pub text_wrap: css::TextWrap,
+    pub word_break: css::WordBreak,
+    pub overflow_wrap: css::OverflowWrap,
+    pub line_break: u8,
+    pub hyphens_none: bool,
+    pub tab_size: f32,
+    pub tab_size_px: bool,
+    pub unicode_bidi: u8,
+    pub ellipsis: bool,
+    pub decoration_clone: bool,
+    pub text_security: u8,
+    pub language: u32,
+    // The room that marks of `text-emphasis` take above and below the font.
+    pub mark_over: i32,
+    pub mark_under: i32,
+    // Vertical lines of upright glyphs stand on the middle of the font.
+    pub central: bool,
+    // A background or an underline shows where the text ends, so that it has to be measured
+    // exactly.
+    pub decorated: bool,
+    // An inline box shows something, or has a layer of its own: it gets a fragment on each line.
+    pub shows_box: bool,
+    // Never filled: it makes a `let` of an item a view, not a copy of all this.
+    marker: List<u8>,
+}
+
+fn BoxStyle.sides(a: Len, b: Len, c: Len, d: Len) [4]Len {
+    return [a, b, c, d]
+}
+
+// The logical sides and axes of a style, for a container that writes in `wd`.
+pub fn (s: BoxStyle).margin_at(wd: u8, side: usize) Len {
+    return s.margin[physical_side(wd, side)]
+}
+
+pub fn (s: BoxStyle).inset_at(wd: u8, side: usize) Len {
+    return s.inset[physical_side(wd, side)]
+}
+
+pub fn (s: BoxStyle).inline_size(wd: u8) Len {
+    return s.size[usize(is_vertical(wd))]
+}
+
+pub fn (s: BoxStyle).block_size(wd: u8) Len {
+    return s.size[usize(!is_vertical(wd))]
+}
+
+pub fn (s: BoxStyle).min_inline(wd: u8) Len {
+    return s.min[usize(is_vertical(wd))]
+}
+
+pub fn (s: BoxStyle).min_block(wd: u8) Len {
+    return s.min[usize(!is_vertical(wd))]
+}
+
+pub fn (s: BoxStyle).max_inline(wd: u8) Len {
+    return s.max[usize(is_vertical(wd))]
+}
+
+pub fn (s: BoxStyle).max_block(wd: u8) Len {
+    return s.max[usize(!is_vertical(wd))]
+}
+
+pub fn (s: BoxStyle).border_edges(wd: u8) Edges {
+    if !s.has_border {
+        return NO_EDGES
+    }
+    return Edges{
+        i0: s.border[physical_side(wd, INLINE_START)],
+        i1: s.border[physical_side(wd, INLINE_END)],
+        b0: s.border[physical_side(wd, BLOCK_START)],
+        b1: s.border[physical_side(wd, BLOCK_END)],
+    }
+}
+
+pub fn (s: BoxStyle).has_ratio() bool {
+    return s.ratio_w != 0
+}
+
+pub fn (s: BoxStyle).is_floating() bool {
+    return s.float != css::Float.None && !s.is_out_of_flow()
+}
+
+pub fn (s: BoxStyle).is_out_of_flow() bool {
+    return s.position == css::Position.Absolute || s.position == css::Position.Fixed
+}
+
+// Whether a float goes to the line's left, given its container's direction (the physical sides of
+// the contract).
+pub fn (s: BoxStyle).floats_left() bool {
+    return s.float == css::Float.Left
+}
+
+// The continued fraction of a ratio, in the terms Blink keeps: `LayoutRatioFromSizeF`.
+fn ratio_terms(ratio: f32) Size {
+    if !(ratio > 0.0) || !math::is_finite(ratio) {
+        return Size{ w: 0, h: 0 }
+    }
+    var x: f64 = f64(ratio)
+    var h0: i64 = 0
+    var h1: i64 = 1
+    var k0: i64 = 1
+    var k1: i64 = 0
+    for _ in 0..<16 {
+        let whole: f64 = math::floor(x)
+        if whole > 1.0e8 {
+            break
+        }
+        let a: i64 = i64(whole)
+        let h: i64 = a * h1 + h0
+        let k: i64 = a * k1 + k0
+        if h > 1_000_000 || k > 1_000_000 {
+            break
+        }
+        h0 = h1
+        h1 = h
+        k0 = k1
+        k1 = k
+        if k1 != 0 && math::abs(f64(h1) / f64(k1) - f64(ratio)) < 1.0e-6 * f64(ratio) {
+            break
+        }
+        let rest: f64 = x - whole
+        if rest < 1.0e-9 {
+            break
+        }
+        x = 1.0 / rest
+    }
+    if h1 <= 0 || k1 <= 0 {
+        return Size{ w: 0, h: 0 }
+    }
+    return Size{ w: i32(h1), h: i32(k1) }
+}
+
+fn (t: mut Tree)->length(l: css::Length, tables: css::StyleTables) Len {
+    match l {
+        css::Length.Auto => return LEN_AUTO
+        css::Length.Px => return len_px(l.v)
+        css::Length.Percent => return Len{ kind: LenKind.Percent, v: l.v, n: 0 }
+        css::Length.Calc => {
+            let known: ?u32 = t.calc_index.get(l.id)
+            if known != null {
+                return Len{ kind: LenKind.Calc, v: 0.0, n: i32(known) }
+            }
+            let calc: css::Calc = tables.calcs[usize(l.id)]
+            let index = u32(t.calcs.len())
+            t.calcs->push(calc.clone())
+            t.calc_index->put(l.id, index)
+            return Len{ kind: LenKind.Calc, v: 0.0, n: i32(index) }
+        }
+        css::Length.MinContent => return LEN_MIN_CONTENT
+        css::Length.MaxContent => return LEN_MAX_CONTENT
+        css::Length.FitContent => return Len{ kind: LenKind.FitContent, v: l.limit, n: 0 }
+        css::Length.None => return LEN_NONE
+        css::Length.Stretch => return LEN_STRETCH
+    }
+}
+
+fn (l: Len).is_px_zero() bool {
+    return l.kind == LenKind.Px && l.v == 0.0
+}
+
+// `Length::IsZero`, true of `auto` and of 0% too.
+fn (l: Len).is_zero() bool {
+    match l.kind {
+        LenKind.Auto => return true
+        LenKind.Px, LenKind.Percent => return l.v == 0.0
+        _ => return false
+    }
+}
+
+fn any_side(sides: [4]Len) bool {
+    for l in sides {
+        if !l.is_px_zero() {
+            return true
+        }
+    }
+    return false
+}
+
+fn scrolls(o: css::Overflow) bool {
+    match o {
+        css::Overflow.Hidden, css::Overflow.Scroll, css::Overflow.Auto => return true
+        _ => return false
+    }
+}
+
+const CONTAIN_SIZE: u8 = 1
+const CONTAIN_INLINE_SIZE: u8 = 2
+const CONTAIN_LAYOUT: u8 = 4
+const CONTAIN_PAINT: u8 = 8
+const CONTAIN_STYLE: u8 = 16
+
+fn (t: mut Tree)->new_style(
+    id: css::StyleId,
+    s: css::Style,
+    tables: css::StyleTables,
+    fonts: mut Fonts,
+) BoxStyle {
+    let ratio: Size = ratio_terms(s.aspect_ratio)
+    let margin: [4]Len = BoxStyle.sides(
+        t->length(s.margin_top, tables),
+        t->length(s.margin_right, tables),
+        t->length(s.margin_bottom, tables),
+        t->length(s.margin_left, tables),
+    )
+    let padding: [4]Len = BoxStyle.sides(
+        t->length(s.padding_top, tables),
+        t->length(s.padding_right, tables),
+        t->length(s.padding_bottom, tables),
+        t->length(s.padding_left, tables),
+    )
+    let border: [4]i32 = [
+        lu(s.border_top_width),
+        lu(s.border_right_width),
+        lu(s.border_bottom_width),
+        lu(s.border_left_width),
+    ]
+    let transformed: bool = s.transform != 0 || s.translate != 0 || s.rotate != 0 || s.scale != 0
+    let transform: u32 = t->transform_of(s, tables)
+    let filtered: bool = s.filter != 0 || s.backdrop_filter != 0 || (s.will_change & 32) != 0
+    let transform_related: bool = (
+        transformed || s.perspective >= 0.0 || s.preserve_3d || (s.will_change & 1) != 0
+    )
+    let contains_fixed: bool = (
+        transform_related
+        || filtered
+        || (s.contain & (CONTAIN_LAYOUT | CONTAIN_PAINT)) != 0
+        || s.content_visibility != css::ContentVisibility.Visible
+    )
+    let positioned: bool = s.position != css::Position.Static || (s.will_change & 4) != 0
+    let stacking: bool = (
+        transform_related
+        || filtered
+        || s.opacity < 1.0
+        || s.mix_blend_mode != 0
+        || s.isolation
+        || s.mask != 0
+        || s.clip_path != 0
+        || s.mask_border != 0
+        // All that does so once it has a value: every bit but those of the insets,
+        // `scroll-position` and `contents`.
+        || (s.will_change & 0b1010_0111) != 0
+        || s.position == css::Position.Fixed
+        || s.position == css::Position.Sticky
+        || (s.position != css::Position.Static && !s.z_index_auto)
+    )
+    let wd: u8 = s.writing_mode * 2 + u8(s.direction == css::Direction.Rtl)
+    let font: FontKey = fonts->key(s, tables)
+    let metrics: FontMetrics = fonts->metrics(font)
+    var mark_over: i32 = 0
+    var mark_under: i32 = 0
+    if s.text_emphasis != 0 {
+        // `ComputeEmphasisMarkOutsets`
+        let is_under: bool
+        if is_vertical(wd) {
+            is_under = s.text_emphasis_left != (s.writing_mode == 4)
+        } else {
+            is_under = s.text_emphasis_under
+        }
+        let height: i32 = fonts->mark_height(font, tables.texts[usize(s.text_emphasis)])
+        if is_under {
+            mark_under = height
+        } else {
+            mark_over = height
+        }
+    }
+    let line_height_normal: bool = s.line_height == css::LineHeight.Normal
+    let line_height: i32
+    let line_height_cut: i32
+    match s.line_height {
+        css::LineHeight.Normal => {
+            line_height = lu(metrics.line_spacing)
+            line_height_cut = line_height
+        }
+        css::LineHeight.Number => {
+            line_height = lu(px_of(lu_round(s.font_size)) * (s.line_height.v * 100.0) / 100.0)
+            line_height_cut = line_height
+        }
+        css::LineHeight.Px => {
+            line_height = lu_round(s.line_height.v)
+            line_height_cut = lu(s.line_height.v)
+        }
+    }
+    var vertical_align_length: Len = LEN_ZERO
+    match s.vertical_align {
+        css::VerticalAlign.Length => vertical_align_length = t->length(s.vertical_align.v, tables)
+        _ => {}
+    }
+    let is_scroller: bool = scrolls(s.overflow_x) || scrolls(s.overflow_y)
+    return BoxStyle{
+        id: id,
+        display: s.display,
+        original_display: s.original_display,
+        list_item: s.display == css::Display.ListItem || s.list_item_inline,
+        flow_root: s.display == css::Display.FlowRoot || s.list_item_flow_root,
+        position: s.position,
+        float: s.float,
+        clear: s.clear,
+        wd: wd,
+        border_box: s.box_sizing == css::BoxSizing.BorderBox,
+        overflow_x: s.overflow_x,
+        overflow_y: s.overflow_y,
+        scroll_container: is_scroller,
+        is_scroller: is_scroller,
+        gutter_stable: s.scrollbar_gutter_stable,
+        gutter_both: s.scrollbar_gutter_both,
+        scrollbar_width: s.scrollbar_width,
+        webkit_scrollbar_width: s.webkit_scrollbar_width,
+        webkit_scrollbar_height: s.webkit_scrollbar_height,
+        overflow_clip_margin: lu(s.overflow_clip_margin),
+        overflow_clip_box: s.overflow_clip_box,
+        inset: BoxStyle.sides(
+            t->length(s.top, tables),
+            t->length(s.right, tables),
+            t->length(s.bottom, tables),
+            t->length(s.left, tables),
+        ),
+        margin: margin,
+        padding: padding,
+        border: border,
+        has_margin: any_side(margin),
+        has_padding: any_side(padding),
+        has_border: border != [_]i32([0, 0, 0, 0]),
+        size: [t->length(s.width, tables), t->length(s.height, tables)],
+        min: [t->length(s.min_width, tables), t->length(s.min_height, tables)],
+        max: [t->length(s.max_width, tables), t->length(s.max_height, tables)],
+        ratio_w: ratio.w,
+        ratio_h: ratio.h,
+        ratio_auto: s.aspect_ratio_auto,
+        contain: s.contain,
+        container_type: s.container_type,
+        content_visibility: s.content_visibility,
+        contain_width: if_px(s.contain_intrinsic_width),
+        contain_height: if_px(s.contain_intrinsic_height),
+        visibility: s.visibility,
+        z_index: s.z_index,
+        z_auto: s.z_index_auto || s.position == css::Position.Static,
+        z_waits: !s.z_index_auto && s.position == css::Position.Static,
+        opacity_layer: s.opacity < 1.0,
+        transformed: transformed,
+        transform: transform,
+        contains_fixed: contains_fixed,
+        contains_absolute: contains_fixed || positioned,
+        filtered: filtered,
+        transform_related: transform_related,
+        positioned: positioned,
+        stacking: stacking,
+        appearance: s.appearance,
+        field_sizing_content: s.field_sizing_content,
+        object_fit: s.object_fit,
+        flex_direction: s.flex_direction,
+        flex_wrap: s.flex_wrap,
+        // Blink's numbers end at the largest `float`.
+        flex_grow: math::min(s.flex_grow, 3.4e38),
+        flex_shrink: s.flex_shrink,
+        flex_basis: t->length(s.flex_basis, tables),
+        order: s.order,
+        align_content: s.align_content,
+        align_items: s.align_items,
+        align_self: s.align_self,
+        justify_content: s.justify_content,
+        justify_items: s.justify_items,
+        justify_self: s.justify_self,
+        unsafe_alignment: s.unsafe_alignment,
+        row_gap: t->length(s.row_gap, tables),
+        column_gap: t->length(s.column_gap, tables),
+        grid_columns: t->track_list(s.grid_template_columns, tables),
+        grid_rows: t->track_list(s.grid_template_rows, tables),
+        grid_auto_columns: t->track_list(s.grid_auto_columns, tables),
+        grid_auto_rows: t->track_list(s.grid_auto_rows, tables),
+        grid_areas: t->grid_areas(s.grid_template_areas, tables),
+        grid_flow_column: s.grid_auto_flow_column,
+        grid_flow_dense: s.grid_auto_flow_dense,
+        grid_column_start: t->grid_line(s.grid_column_start, "-start", tables),
+        grid_column_end: t->grid_line(s.grid_column_end, "-end", tables),
+        grid_row_start: t->grid_line(s.grid_row_start, "-start", tables),
+        grid_row_end: t->grid_line(s.grid_row_end, "-end", tables),
+        box_orient_vertical: s.webkit_box_orient_vertical,
+        box_flex: s.webkit_box_flex,
+        box_pack: s.webkit_box_pack,
+        box_align: s.webkit_box_align,
+        box_reverse: s.webkit_box_reverse,
+        line_clamp: i32(s.line_clamp),
+        table_fixed: s.table_layout == css::TableLayout.Fixed,
+        border_collapse: s.border_collapse,
+        border_spacing_x: lu(s.border_spacing_x),
+        border_spacing_y: lu(s.border_spacing_y),
+        border_styles: [
+            s.border_top_style,
+            s.border_right_style,
+            s.border_bottom_style,
+            s.border_left_style,
+        ],
+        caption_bottom: s.caption_side == css::CaptionSide.Bottom,
+        empty_cells_hide: s.empty_cells_hide,
+        list_style_inside: s.list_style_inside,
+        column_count: s.column_count,
+        column_width: t->length(s.column_width, tables),
+        column_fill_auto: s.column_fill_auto,
+        column_span_all: s.column_span_all,
+        break_before: s.break_before,
+        break_after: s.break_after,
+        break_inside: s.break_inside,
+        orphans: i32(s.orphans),
+        widows: i32(s.widows),
+        vertical_align: s.vertical_align,
+        vertical_align_length: vertical_align_length,
+        font: font,
+        metrics: metrics,
+        line_height_normal: line_height_normal,
+        line_height: line_height,
+        line_height_cut: line_height_cut,
+        zoom: s.zoom,
+        letter_spacing: s.letter_spacing,
+        word_spacing: s.word_spacing,
+        text_align: s.text_align,
+        text_align_last: s.text_align_last,
+        text_align_last_auto: s.text_align_last_auto,
+        text_indent: t->length(s.text_indent, tables),
+        text_transform: s.text_transform,
+        collapse: s.white_space_collapse,
+        no_wrap: s.no_wrap,
+        text_wrap: s.text_wrap,
+        word_break: s.word_break,
+        overflow_wrap: s.overflow_wrap,
+        line_break: s.line_break,
+        hyphens_none: s.hyphens_none,
+        tab_size: s.tab_size,
+        tab_size_px: s.tab_size_px,
+        unicode_bidi: s.unicode_bidi,
+        ellipsis: s.text_overflow_ellipsis,
+        decoration_clone: s.box_decoration_break_clone,
+        text_security: s.text_security,
+        language: s.language,
+        mark_over: mark_over,
+        mark_under: mark_under,
+        central: (s.writing_mode == 1 || s.writing_mode == 2) && s.text_orientation != 2,
+        decorated: s.background_color.a != 0 || s.background != 0 || s.decorations != 0,
+        shows_box: s.background_color.a != 0
+        || s.background != 0
+        || s.box_shadow != 0
+        || (s.outline_width > 0.0 && s.outline_style != css::BorderStyle.None)
+        || stacking
+        || positioned,
+        marker: List<u8>.new(),
+    }
+}
+
+fn if_px(v: f32) i32 {
+    if v < 0.0 {
+        return NONE
+    }
+    return lu(v)
+}
+
+// `ListMarker::WidthOfSymbol`: the width of a disc, circle or square marker.
+fn (s: BoxStyle).symbol_width() i32 {
+    let ascent = i32(s.metrics.ascent)
+    return ((ascent * 2 / 3 + 1) / 2 + 2) * 64
+}

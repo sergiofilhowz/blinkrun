@@ -1,0 +1,147 @@
+import jsvm
+import jslib::builtins
+
+// `Intl`: its objects are over the formatters of `text`, which know the locales.
+
+pub type Value = jsvm::Value
+
+pub type Vm = jsvm::Vm
+
+pub type Host = jsvm::Host
+
+pub type Args = jsvm::Args
+
+pub type Thrown = jsvm::Thrown
+
+pub type Key = jsvm::Key
+
+// The classes of the objects. All keep what was asked for in their first internal value, and those
+// with a formatter where it is in the next two.
+const C_NUMBER_FORMAT: u8 = 30
+
+const C_DATE_TIME_FORMAT: u8 = 31
+
+const C_COLLATOR: u8 = 32
+
+const C_BREAK_ITERATOR: u8 = 33
+
+const C_PLURAL_RULES: u8 = 34
+
+const C_RELATIVE_TIME_FORMAT: u8 = 35
+
+const C_LIST_FORMAT: u8 = 36
+
+const C_LOCALE: u8 = 37
+
+const C_DISPLAY_NAMES: u8 = 38
+
+const C_SEGMENTER: u8 = 39
+
+const C_DURATION_FORMAT: u8 = 40
+
+const C_SEGMENTS: u8 = 41
+
+const C_SEGMENT_ITERATOR: u8 = 42
+
+const CLASS_NAMES: [11]String = [
+    "NumberFormat",
+    "DateTimeFormat",
+    "Collator",
+    "v8BreakIterator",
+    "PluralRules",
+    "RelativeTimeFormat",
+    "ListFormat",
+    "Locale",
+    "DisplayNames",
+    "Segmenter",
+    "DurationFormat",
+]
+
+// The symbol under which the old constructors keep a formatter in an object they were called on.
+const R_FALLBACK: usize = builtins::R_INTL + 13
+
+// Where the prototype of a class is kept.
+fn root_of(class: u8) usize {
+    return builtins::R_INTL + usize(class - C_NUMBER_FORMAT)
+}
+
+fn class_name(class: u8) String {
+    return CLASS_NAMES[usize(class - C_NUMBER_FORMAT)].clone()
+}
+
+fn is_class(vm: Vm, v: Value, class: u8) bool {
+    return v.is_object() && vm.internal_class(v) == class
+}
+
+// Installs `Intl`, and the methods of other objects that need it. After `builtins` and `temporal`.
+pub fn install(vm: mut Vm) {
+    let o: Value = vm->object()
+    builtins::hidden(mut vm, vm.global(), "Intl", o)
+    builtins::method(mut vm, o, "getCanonicalLocales", 1, get_canonical_locales)
+    builtins::method(mut vm, o, "supportedValuesOf", 1, supported_values_of)
+    let description: Value = vm->string("IntlLegacyConstructedSymbol")
+    vm.library.roots[R_FALLBACK] = vm->symbol(description)
+    let supported: u32 = vm->add_native(supported_locales_of)
+    let of = Installer{ intl: o, supported: supported }
+    install_date_time_format(mut vm, of)
+    install_number_format(mut vm, of)
+    install_collator(mut vm, of)
+    install_break_iterator(mut vm, of)
+    install_plural_rules(mut vm, of)
+    install_relative_time_format(mut vm, of)
+    install_list_format(mut vm, of)
+    install_locale(mut vm, of)
+    install_display_names(mut vm, of)
+    install_segmenter(mut vm, of)
+    install_duration_format(mut vm, of)
+    builtins::tag(mut vm, o, "Intl")
+    install_methods(mut vm)
+    let named: u32 = vm->add_native(zone_name)
+    vm.library.roots[builtins::R_ZONE_NAME] = vm->native_function(named, "", 1)
+}
+
+// What the installers of the classes share.
+struct Installer {
+    intl: Value,
+    supported: u32,
+}
+
+// Makes a constructor and gives its prototype, still without methods.
+fn (at: Installer).class(vm: mut Vm, class: u8, length: u32, f: own jsvm::NativeFn) Value {
+    let name: String = class_name(class)
+    let c: Value = builtins::inner_class(mut vm, name, length, f, root_of(class))
+    builtins::hidden(mut vm, at.intl, name, c)
+    if class != C_LOCALE {
+        let data: Value = vm->string("Intl.${name}.supportedLocalesOf")
+        let method: Value = vm->native_closure(at.supported, "supportedLocalesOf", 1, data)
+        builtins::hidden(mut vm, c, "supportedLocalesOf", method)
+    }
+    return vm.library.roots[root_of(class)]
+}
+
+// A constructor of Intl that can't be called.
+fn check_new(vm: mut Vm, args: Args, class: u8) !Thrown {
+    if args.new_target.is_undefined() {
+        return builtins::needs_new(mut vm, "Intl.${class_name(class)}")
+    }
+}
+
+// The prototype for the new object of a constructor, which a call without `new` has as well.
+fn new_prototype(vm: mut Vm, host: mut Host, args: Args, class: u8) Value!Thrown {
+    if args.new_target.is_undefined() {
+        return vm.library.roots[root_of(class)]
+    }
+    return try builtins::prototype_from(mut vm, mut host, args, root_of(class))
+}
+
+// The receiver of a method, which has to be of a class.
+fn receiver(vm: mut Vm, host: mut Host, args: Args, class: u8, name: String) Value!Thrown {
+    if is_class(vm, args.this, class) {
+        return args.this
+    }
+    var method = "Intl.${class_name(class)}.prototype.${name}"
+    if name.starts_with("get ") {
+        method = "get Intl.${class_name(class)}.prototype.${name[4..]}"
+    }
+    return builtins::wrong_receiver(mut vm, mut host, method, args.this)
+}

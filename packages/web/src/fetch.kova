@@ -1,0 +1,333 @@
+import jsvm
+import net::chromium
+import net::fetch
+import net::sri
+import net::url
+import std::mem
+
+// `fetch`: a request under way and who waits for it. The bodies its bytes go to are those of the
+// `Response` and of its clones.
+
+pub struct FetchState {
+    pub promise: jsvm::Value,
+    // The error of a request that fails, made at the call so that its stack shows who asked.
+    pub failure: jsvm::Value,
+    // The number of the load, 0 once it is over.
+    pub load: u32,
+    pub bodies: List<u32>,
+    // The signal that ends it, 0 for none.
+    pub signal: u32,
+    pub integrity: String,
+    pub address: url::Url,
+    // Kept back until the whole body was compared with `integrity`.
+    pub answer: ?fetch::Answer,
+    pub held: List<u8>,
+    // The promise is settled.
+    pub answered: bool,
+    // What the body of a `keepalive` request takes of the quota that beacons have too, until the
+    // answer has been read.
+    pub kept: usize,
+}
+
+// Which part a request belongs to: the upper bits of its token.
+const TOKEN_FETCH: u32 = 1 << 24
+
+const TOKEN_XHR: u32 = 2 << 24
+
+const TOKEN_EVENTS: u32 = 3 << 24
+
+// The rest of the token is the size of the body.
+const TOKEN_BEACON: u32 = 4 << 24
+
+const TOKEN_KIND: u32 = 0xFF00_0000
+
+pub const STEP_FETCH_ABORT: u32 = 2006
+
+pub fn (p: mut Page)->window_or_worker_global_scope_fetch(
+    vm: mut jsvm::Vm,
+    input: jsvm::Value,
+    init: RequestInit,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    let parts: RequestParts = try p->read_request(mut vm, input, init, where)
+    return try p->fetch_parts(mut vm, parts)
+}
+
+fn (p: mut Page)->fetch_parts(vm: mut jsvm::Vm, parts: RequestParts) jsvm::Value!jsvm::Thrown {
+    let signal: u32 = parts.follows
+    if signal != 0 && p.signals.at(signal).aborted {
+        return vm->throw_value(p.signals.at(signal).reason)
+    }
+    let failure: jsvm::Value = vm->error(jsvm::ErrorKind.Type, "Failed to fetch")
+    let body: ?GivenBody = parts.body.clone()
+    let bytes: List<u8>
+    if body == null {
+        bytes = List<u8>.new()
+    } else {
+        if !body.stream.is_undefined() {
+            // Chromium streams a body over HTTP/2 only: net::ERR_H2_OR_QUIC_REQUIRED.
+            return vm->throw_value(failure)
+        }
+        bytes = body.bytes.clone()
+    }
+    let promise: jsvm::Value = vm->promise()
+    if parts.keepalive && p.data.beacon_bytes + bytes.len() > BEACON_QUOTA {
+        try vm->reject(mut p, promise, failure)
+        return promise
+    }
+    let kept: usize
+    if parts.keepalive {
+        kept = bytes.len()
+    } else {
+        kept = 0
+    }
+    p.data.beacon_bytes += kept
+    let made: u32 = p.data.fetches->add(
+        0,
+        FetchState{
+            promise: promise,
+            failure: failure,
+            load: 0,
+            bodies: List<u32>.new(),
+            signal: signal,
+            integrity: parts.integrity.clone(),
+            address: parts.url.clone(),
+            answer: null,
+            held: List<u8>.new(),
+            answered: false,
+            kept: kept,
+        },
+    )
+    var ask: chromium::Ask = p.ask_of(parts)
+    ask.has_body = body != null
+    let what = RequestFor{
+        owner: LoadOwner.Data,
+        token: TOKEN_FETCH | made,
+        resource_type: "fetch",
+        initiator: parts.initiator.clone(),
+        survives: parts.keepalive,
+        held: parts.held.clone(),
+        integrity: parts.integrity.clone(),
+        ..
+    }
+    let id: u32 = p->request(own ask, own bytes, what)
+    p.data.fetches->at(made).load = id
+    if signal != 0 {
+        p.signals->at(signal).steps->push(
+            Task{ step: STEP_FETCH_ABORT, a: made, b: 0, value: jsvm::UNDEFINED, .. },
+        )
+    }
+    return promise
+}
+
+// The request in the terms of the network.
+fn (p: Page).ask_of(parts: RequestParts) chromium::Ask {
+    let destination: chromium::Destination
+    match parts.destination {
+        "document" => destination = chromium::Destination.Document
+        "iframe" => destination = chromium::Destination.Iframe
+        _ => destination = chromium::Destination.Empty
+    }
+    var ask: chromium::Ask = p.ask_for(parts.url, destination, chromium::Mode.of(parts.mode))
+    ask.method = parts.method.clone()
+    ask.headers = wire_headers(parts.list)
+    ask.credentials = chromium::Credentials.of(parts.credentials)
+    ask.cache = chromium::CacheMode.of(parts.cache)
+    ask.redirect = chromium::RedirectMode.of(parts.redirect)
+    match parts.referrer {
+        "about:client" => {}
+        "" => ask.referrer = null
+        _ => ask.referrer = url::Url.parse(parts.referrer, null)
+    }
+    ask.policy = chromium::Policy.of(parts.policy) ?? p.referrer_policy
+    return ask
+}
+
+fn (p: mut Page)->fetch_event(vm: mut jsvm::Vm, handle: u32, event: IoEvent) {
+    if !p.data.fetches.holds(handle) {
+        return
+    }
+    match event {
+        IoEvent.Head => {
+            if (
+                p.data.fetches.at(handle).integrity != "" && event.answer.kind == fetch::Kind.Opaque
+            ) {
+                let address: String = p.data.fetches.at(handle).address.href().clone()
+                p->log_error(
+                    "Subresource Integrity: The resource '${address}' has an integrity attribute, but the response is not eligible for integrity validation.",
+                )
+                p->log_error("Fetch API cannot load ${address}. SRI's integrity checks failed.")
+                p->cancel_load(p.data.fetches.at(handle).load)
+                p->fetch_failed(mut vm, handle, BodyFailure.Network)
+            } else if p.data.fetches.at(handle).integrity != "" {
+                let state: mut FetchState = mut p.data.fetches->at(handle)
+                state.answer = event.answer.clone()
+            } else {
+                p->answer_fetch(mut vm, handle, event.answer)
+            }
+        }
+        IoEvent.Body => p->fetch_bytes(mut vm, handle, event.bytes)
+        IoEvent.End => p->fetch_ended(mut vm, handle)
+        IoEvent.Failed => p->fetch_failed(mut vm, handle, BodyFailure.Network)
+        _ => {}
+    }
+}
+
+fn (p: mut Page)->fetch_bytes(vm: mut jsvm::Vm, handle: u32, bytes: []u8) {
+    if p.data.fetches.at(handle).answer != null {
+        let state: mut FetchState = mut p.data.fetches->at(handle)
+        state.held->append(bytes)
+        return
+    }
+    for body in p.data.fetches.at(handle).bodies.clone() {
+        let state: mut BodyState = mut p.data.bodies->at(body)
+        state.bytes->append(bytes)
+        p->feed_stream(mut vm, body)
+    }
+}
+
+// The head is here: the promise gets its `Response`.
+fn (p: mut Page)->answer_fetch(vm: mut jsvm::Vm, handle: u32, answer: fetch::Answer) {
+    let body: u32
+    let empty: bool = (
+        has_no_body(answer.status)
+        || answer.kind == fetch::Kind.Opaque
+        || answer.kind == fetch::Kind.OpaqueRedirect
+    )
+    if empty {
+        body = 0
+    } else {
+        body = p->add_body(
+            BodyState{ bytes: List<u8>.new(), ended: false, source: handle, fetched: true, .. },
+        )
+        p.data.fetches->at(handle).bodies->push(body)
+    }
+    let response: u32 = p->response_of(answer, body)
+    if answer.kind == fetch::Kind.Opaque {
+        // No script may read it, but a document may be given it, or a cache.
+        let hidden: u32 = p->add_body(
+            BodyState{ bytes: List<u8>.new(), ended: false, source: handle, fetched: true, .. },
+        )
+        p.data.fetches->at(handle).bodies->push(hidden)
+        p.data.responses->at(response).hidden = hidden
+    }
+    let object: jsvm::Value = p->wrap_response(mut vm, response)
+    let state: mut FetchState = mut p.data.fetches->at(handle)
+    state.answered = true
+    let promise: jsvm::Value = state.promise
+    p->settle_wait(mut vm, promise, object, false)
+}
+
+fn (p: mut Page)->fetch_ended(vm: mut jsvm::Vm, handle: u32) {
+    let waiting: ?fetch::Answer = p.data.fetches.at(handle).answer.clone()
+    if waiting != null {
+        let bytes: List<u8> = p.data.fetches.at(handle).held.clone()
+        let wanted: String = p.data.fetches.at(handle).integrity.clone()
+        if !sri::matches(wanted, bytes) {
+            let address: String = p.data.fetches.at(handle).address.href().clone()
+            p->log_error(sri::message(address, wanted, bytes))
+            p->log_error("Fetch API cannot load ${address}. SRI's integrity checks failed.")
+            p->fetch_failed(mut vm, handle, BodyFailure.Network)
+            return
+        }
+        p->answer_fetch(mut vm, handle, waiting)
+        for body in p.data.fetches.at(handle).bodies.clone() {
+            p.data.bodies->at(body).bytes = bytes.clone()
+        }
+    }
+    let bodies: List<u32> = p.data.fetches.at(handle).bodies.clone()
+    let state: mut FetchState = mut p.data.fetches->at(handle)
+    let kept: usize = mem::replace(mut state.kept, 0)
+    state.load = 0
+    state.promise = jsvm::UNDEFINED
+    state.failure = jsvm::UNDEFINED
+    p.data.beacon_bytes -= kept
+    for body in bodies {
+        p.data.bodies->at(body).ended = true
+        p->feed_stream(mut vm, body)
+        p->feed_wait(mut vm, body)
+    }
+    // A signal can still take back what nobody read.
+    let done: bool = (
+        p.data.fetches.holds(handle)
+        && (p.data.fetches.at(handle).signal == 0 || p.data.fetches.at(handle).bodies.len() == 0)
+    )
+    if done {
+        p->end_fetch(handle, false)
+    }
+}
+
+// The body has been read, or is gone.
+fn (p: mut Page)->leave_fetch(body: u32) {
+    let source: u32 = p.data.bodies.at(body).source
+    p.data.bodies->at(body).source = 0
+    if source == 0 || !p.data.fetches.holds(source) {
+        return
+    }
+    let state: mut FetchState = mut p.data.fetches->at(source)
+    state.bodies->keep_where(fn(it: u32) bool {
+        return it != body
+    })
+    if state.load == 0 && state.bodies.len() == 0 {
+        p->end_fetch(source, false)
+    }
+}
+
+fn (p: mut Page)->fetch_failed(vm: mut jsvm::Vm, handle: u32, failure: BodyFailure) {
+    let state: FetchState = p.data.fetches.at(handle)
+    let answered: bool = state.answered
+    let promise: jsvm::Value = state.promise
+    let reason: jsvm::Value
+    if failure == BodyFailure.Aborted && state.signal != 0 {
+        reason = p.signals.at(state.signal).reason
+    } else {
+        reason = state.failure
+    }
+    let bodies: List<u32> = state.bodies.clone()
+    p->end_fetch(handle, failure == BodyFailure.Aborted)
+    if !answered {
+        p->settle_wait(mut vm, promise, reason, true)
+    }
+    for body in bodies {
+        p.data.bodies->at(body).failure = failure
+        p->feed_stream(mut vm, body)
+        p->feed_wait(mut vm, body)
+    }
+}
+
+// The signal aborts the request, or the reading of its body.
+fn (p: mut Page)->abort_fetch(vm: mut jsvm::Vm, handle: u32) {
+    if p.data.fetches.holds(handle) {
+        p->fetch_failed(mut vm, handle, BodyFailure.Aborted)
+    }
+}
+
+// Forgets the request. Its bodies keep what they have.
+fn (p: mut Page)->end_fetch(handle: u32, cancels: bool) {
+    let load: u32 = p.data.fetches.at(handle).load
+    let signal: u32 = p.data.fetches.at(handle).signal
+    if cancels && load != 0 {
+        p->cancel_load(load)
+    }
+    if signal != 0 && p.signals.holds(signal) {
+        p.signals->at(signal).steps->keep_where(fn(it: Task) bool {
+            return it.step != STEP_FETCH_ABORT || it.a != handle
+        })
+    }
+    for body in p.data.fetches.at(handle).bodies.clone() {
+        p.data.bodies->at(body).source = 0
+    }
+    p.data.beacon_bytes -= p.data.fetches.at(handle).kept
+    p.data.fetches->remove(handle)
+}
+
+fn (p: Page).mark_fetches(marker: mut jsvm::Marker) {
+    for handle in p.data.fetches.handles() {
+        let state: FetchState = p.data.fetches.at(handle)
+        marker->mark(state.promise)
+        marker->mark(state.failure)
+        if state.signal != 0 {
+            marker->mark(p.signals.object(state.signal))
+        }
+    }
+}

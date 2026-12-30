@@ -1,0 +1,145 @@
+import charset
+import jsvm
+import jslib
+import net::url
+import std::testing
+
+fn says(markup: String) String {
+    let search: CharsetSearch = charset_in_markup(markup.bytes())
+    match search {
+        CharsetSearch.Found => return charset::name(search.charset).clone()
+        CharsetSearch.Silent => return "silent"
+        CharsetSearch.Waiting => return "waiting"
+    }
+}
+
+test "the charset a document names" {
+    var long = ""
+    for _ in 0..<1100 {
+        long->push('x')
+    }
+    let meta: String = "<meta charset=\"UTF-8\">"
+    testing::expect(says("<!doctype html><html><head>${meta}") == "utf-8")
+    testing::expect(says("<body><p>a</p>${meta}") == "utf-8")
+    testing::expect(says("<head><script>'${long}'</script>${meta}") == "utf-8")
+    testing::expect(
+        says("<head><script>'<p>${long}'</script><!-- <p>${long} -->${meta}") == "utf-8",
+    )
+    testing::expect(says("<p>${long}</p>${meta}") == "silent")
+    testing::expect(says("<head><title>${long}</title></head>${meta}") == "silent")
+    testing::expect(says("<head><script>'${long}'") == "waiting")
+    testing::expect(says("<head><script>'${long}'</script><meta char") == "waiting")
+    testing::expect(says("<head></head>${long}<${meta}") == "silent")
+    testing::expect(says("<!x ${meta}<p>") == "waiting")
+    testing::expect(says("</1 ${meta}<![CDATA[${meta}]]><?x ${meta}<p>") == "waiting")
+    testing::expect(says("<meta charset='&#119;indows-1251'>") == "windows-1251")
+    testing::expect(
+        says("<meta http-equiv='content-type' content='text/html; charset=latin1'>")
+        == "windows-1252",
+    )
+}
+
+fn says_all(markup: String) String {
+    let search: CharsetSearch = charset_in_document(markup.bytes(), true)
+    match search {
+        CharsetSearch.Found => return charset::name(search.charset).clone()
+        _ => return "nothing"
+    }
+}
+
+// As Chromium 145 has it.
+test "the charset of a declaration that only XML should have" {
+    testing::expect(says_all("<?xml version='1.0' encoding='windows-1251'?><p>a") == "windows-1251")
+    testing::expect(says_all("<?xml<encoding \n= \"windows-1251\">") == "windows-1251")
+    testing::expect(says_all("<?xml encoding='UTF-16'?>") == "utf-8")
+    testing::expect(
+        says_all("<?xml encoding='windows-1251'?><meta charset=windows-1250>") == "windows-1250",
+    )
+    testing::expect(
+        says_all("<?xml <meta charset='windows-1253' encoding='windows-1251'?><p>")
+        == "windows-1251",
+    )
+    for none in [
+        " <?xml encoding='windows-1251'?>",
+        "<?xml encoding=windows-1251?>",
+        "<?xml encoding='windows-1251?>",
+        "<?xml encoding=' windows-1251'?>",
+        "<?xml>encoding='windows-1251'?>",
+        "<?XML encoding='windows-1251'?>",
+        "<?xml encoding='nope'?>",
+        "<?xml",
+    ] {
+        testing::expect(says_all(none) == "nothing")
+    }
+}
+
+test "a document that says nothing takes the charset of the page around it" {
+    let template: Tab = Tab.template(jslib::template())
+    var tab: Tab = template.open(TabOptions{ .. })
+    var now: f64 = tab.page.clock.origin + 60000.0
+    tab->navigate(tab.page.frame, "http://a.test/", "", NavigationKind.Push)
+    for _ in 0..<8 {
+        for it in tab->take_io() {
+            match it {
+                IoRequest.Fetch => {
+                    let address: url::Url = it.request.ask.url
+                    let body: String
+                    if address.pathname() == "/in" {
+                        body = "<p>\xE6"
+                    } else {
+                        body = "<meta charset=windows-1253><iframe src=/in></iframe><iframe src='http://b.test/in'></iframe>"
+                    }
+                    tab->serve(it.request.id, address, "text/html", body, Served{ encoded: 9, .. })
+                }
+                _ => {}
+            }
+        }
+        now += 16.0
+        tab->run_tasks(template, now)
+    }
+    testing::expect(tab.page.children.len() == 2)
+    var found = ""
+    for child in tab.page.children {
+        found->append("${child.tab.page.document_character_set(child.tab.page.document)} ")
+    }
+    testing::expect(found == "windows-1253 windows-1252 ")
+}
+
+// However the network cuts the document, before or behind the word it waits for.
+test "a document waits for its charset" {
+    let template: Tab = Tab.template(jslib::template())
+    var text = "<!doctype html><html><head><script>/*"
+    for _ in 0..<1200 {
+        text->push('x')
+    }
+    text->append("*/</script><meta charset=UTF-8><title>·</title></head><body>é</body></html>")
+    for cut in [10, 1000, 1230, 1255, 1270, text.len()] {
+        var tab: Tab = template.open(TabOptions{ .. })
+        tab->navigate(tab.page.frame, "http://a.test/", "", NavigationKind.Push)
+        var id: u32 = 0
+        for it in tab->take_io() {
+            match it {
+                IoRequest.Fetch => id = it.request.id
+                _ => {}
+            }
+        }
+        let address: ?url::Url = url::Url.parse("http://a.test/", null)
+        if address == null {
+            panic("no address")
+        }
+        tab->finish(IoEvent.Head{ id: id, answer: answer_as(address, "text/html") })
+        let all: []u8 = text.bytes()
+        tab->finish(IoEvent.Body{ id: id, bytes: List<u8>.from(all[..<cut]) })
+        tab->run_tasks(template, tab.page.clock.origin + 5.0)
+        tab->finish(IoEvent.Body{ id: id, bytes: List<u8>.from(all[cut..]) })
+        tab->run_tasks(template, tab.page.clock.origin + 9.0)
+        tab->finish(IoEvent.End{ id: id })
+        tab->run_tasks(template, tab.page.clock.origin + 15.0)
+        let seen: jsvm::Value!jsvm::Thrown = tab.vm->evaluate(
+            mut tab.page,
+            "document.characterSet + document.title + document.body.textContent",
+            "",
+        )
+        testing::expect(seen.error == null && tab.vm.text(seen) == "UTF-8·é")
+    }
+}

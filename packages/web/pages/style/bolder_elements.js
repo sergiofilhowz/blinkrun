@@ -1,0 +1,3 @@
+(() => { const out = {}; const box = document.createElement('div'); document.body.append(box); const g = (e, ...n) => { const c = getComputedStyle(e); return n.map((x) => c[x]).join(' '); };
+for (const t of ['b', 'strong', 'th', 'h1', 'h2', 'h6', 'optgroup', 'big', 'small', 'sub', 'mark', 'i', 'em', 'code', 'legend', 'summary', 'dt', 'caption', 'kbd', 'button', 'font', 'u', 's', 'cite']) for (const w of [100, 200, 400, 600, 800, 900]) { const d = document.createElement('div'); d.style.fontWeight = w; const e = document.createElement(t); d.append(e); box.append(d); out[t + ' ' + w] = g(e, 'fontWeight', 'fontStyle', 'fontSize'); }
+box.remove(); return out; })()

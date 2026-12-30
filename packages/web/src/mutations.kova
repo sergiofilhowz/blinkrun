@@ -1,0 +1,470 @@
+import dom
+import dom::names
+import jsvm
+
+// What follows from changes of the tree. The tree keeps a record of each (`dom.mutations`); after
+// every native that changed something, and after every step of the parser, `changed` reads the new
+// ones: observers get their records, ranges move, custom elements hear of it, scripts and style
+// sheets load.
+
+// An element that left the page with the tree `top`.
+struct LeftNode {
+    node: u32,
+    top: u32,
+}
+
+// Reads all new records. JavaScript that runs meanwhile may change the tree again: whoever changed
+// it reads on.
+pub fn (p: mut Page)->changed(vm: mut jsvm::Vm) {
+    let told: List<u32> = p->read_changes(mut vm)
+    p->run_reactions(mut vm, told)
+}
+
+// Gives the custom elements that have something to hear.
+fn (p: mut Page)->read_changes(vm: mut jsvm::Vm) List<u32> {
+    let end: u64 = p.dom.drained + u64(p.dom.mutations.len())
+    var told: List<u32> = p->take_waiting()
+    if p.seen_mutations >= end || p.reading_until == end {
+        p->settle_forms()
+        return told
+    }
+    let outer: u64 = p.reading_until
+    p->follow_ranges()
+    p->doubt_focus()
+    for p.seen_mutations < p.dom.drained + u64(p.dom.mutations.len()) {
+        let at = usize(p.seen_mutations - p.dom.drained)
+        p.seen_mutations += 1
+        // A listener that only looks leaves the rest to this loop.
+        p.reading_until = p.dom.drained + u64(p.dom.mutations.len())
+        p->read_mutation(mut vm, at)
+        told->append(p->take_waiting())
+    }
+    p.reading_until = outer
+    p->mind_change()
+    p->settle_observers(mut vm)
+    p->settle_forms()
+    return told
+}
+
+// Lets go of the records that all have read. The style engine and the boxes are told of them first,
+// or else everything would be styled and laid out anew.
+fn (p: mut Page)->drop_mutations() {
+    if p.dom.mutations.len() < 1024 || p.has_changed() {
+        return
+    }
+    p.styled.engine->notice(p.dom, mut p.node_states)
+    p.view.boxes->notice(p.dom)
+    p.dom->take_mutations()
+}
+
+// Whether records wait for `changed`, or custom elements for what they are to hear.
+pub fn (p: Page).has_changed() bool {
+    return (
+        p.seen_mutations < p.dom.drained + u64(p.dom.mutations.len()) || p.custom.waiting.len() > 0
+    )
+}
+
+fn (p: mut Page)->read_mutation(vm: mut jsvm::Vm, at: usize) {
+    // A listener of the last record's events changed the tree: what that record has left to do
+    // comes first.
+    p->tell_left(mut vm)
+    let observed: bool = p.observers.any && p.observers.unheard != p.dom.drained + u64(at) + 1
+    let record: dom::Mutation = p.dom.mutations[at]
+    match record {
+        dom::Mutation.Inserted => {
+            let parent: u32 = record.parent
+            let node: u32 = record.node
+            let next: u32 = record.next
+            if observed {
+                let previous: u32 = record.previous
+                p->observe_children(parent, node, 0, previous, next)
+            }
+            p->note(parent)
+            // One that went on to another place since then has a record of that too.
+            let it: dom::Node = p.dom.node(node)
+            if it.parent == parent && it.connected && it.document == p.document {
+                p->subtree_entered(mut vm, node)
+            } else if it.parent == parent {
+                if p.dom.is_html(node, TAG_DETAILS) {
+                    p->details_entered(node)
+                }
+                p->customs_elsewhere(mut vm, node, true)
+                p->loads_come_home(mut vm, node)
+                p->form_piece_moved(mut vm, node, true)
+            }
+            if p.dom.shadows.len() > 0 {
+                p->slots_follow_child(parent, node, false)
+            }
+            // What an element does to the boxes its style tells.
+            p->boxes_follow_children(parent, p.is_filled_text(node))
+            p->children_changed(mut vm, parent)
+            if p.dom.is_html(parent, names::PICTURE) {
+                p->picture_changed(mut vm, node, next)
+            }
+            if p.input.customs.len() > 0 {
+                p->customs_follow(mut vm, node, false)
+            }
+        }
+        dom::Mutation.Removed => {
+            let parent: u32 = record.parent
+            let node: u32 = record.node
+            let next: u32 = record.next
+            if observed {
+                let previous: u32 = record.previous
+                p->observe_children(parent, 0, node, previous, next)
+            }
+            p->note(parent)
+            if p.view.boxes.scrolls.len() > 0 {
+                p->let_anchors_go(node)
+            }
+            if p.dom.parser_forms.len() > 0 {
+                p->part_parser_forms(node)
+            }
+            if p.is_in_page(node) {
+                p->subtree_left(node)
+                if !p.input.in_command {
+                    p.input.undo.left_at = p.dom.drained + u64(at) + 1
+                }
+                p->input_leaves(mut vm, node, parent)
+                p->tell_left(mut vm)
+            } else {
+                p->scripts_leave(node, parent)
+                p->customs_elsewhere(mut vm, node, false)
+                p->form_piece_moved(mut vm, node, false)
+            }
+            if p.dom.shadows.len() > 0 {
+                p->slots_follow_child(parent, node, true)
+            }
+            p->boxes_follow_children(parent, p.dom.is_element(node) || p.is_filled_text(node))
+            p->children_changed(mut vm, parent)
+            if p.dom.is_html(parent, names::PICTURE) {
+                p->picture_changed(mut vm, node, next)
+            }
+            if p.input.customs.len() > 0 {
+                p->customs_follow(mut vm, node, true)
+            }
+        }
+        dom::Mutation.Attribute => {
+            let node: u32 = record.node
+            let name: u32 = record.name
+            let space: u32 = record.namespace
+            let before: ?String = record.old.clone()
+            if observed {
+                p->observe_attribute(node, space, name, before)
+            }
+            p->note(node)
+            p->custom_attribute_changed(mut vm, node, space, name, before)
+            if space != 0 && !is_known_space(space) {
+                // One that only its writer knows.
+                return
+            }
+            if name == names::NAME && before == null {
+                p->note_window_name(node)
+            }
+            if (name == names::SLOT || name == names::NAME) && p.dom.shadows.len() > 0 {
+                p->slots_follow_name(node)
+            }
+            p->boxes_follow_attribute(node, name)
+            p->attribute_changed(mut vm, node, name, before)
+            if p.input.customs.len() > 0 {
+                p->customs_follow_attribute(mut vm, node, name)
+            }
+        }
+        dom::Mutation.Text => {
+            let node: u32 = record.node
+            if observed {
+                let before: String = record.old.clone()
+                p->observe_text(node, before)
+            }
+            p->note(node)
+            let parent: u32 = p.dom.node(node).parent
+            if parent != 0 {
+                // The value of a `textarea`, the rules of a `style`.
+                p->note(parent)
+                p->boxes_follow_children(parent, true)
+                p->children_changed(mut vm, parent)
+            }
+        }
+    }
+}
+
+// The namespaces whose attributes say something to the browser.
+fn is_known_space(space: u32) bool {
+    return (
+        space == names::XLINK_ADDRESS
+        || space == names::XML_ADDRESS
+        || space == names::XMLNS_ADDRESS
+    )
+}
+
+fn (p: Page).is_in_page(node: u32) bool {
+    return ((p.node_flags.get(usize(node)) ?? 0) & NODE_IN_PAGE) != 0
+}
+
+fn (p: mut Page)->set_in_page(node: u32, inside: bool) {
+    for p.node_flags.len() <= usize(node) {
+        p.node_flags->push(0)
+    }
+    if inside {
+        p.node_flags[usize(node)] |= NODE_IN_PAGE
+    } else {
+        p.node_flags[usize(node)] &= ~NODE_IN_PAGE
+    }
+}
+
+// The next node in document order with shadow trees, each before the children of its host.
+fn (p: Page).next_alive(node: u32, root: u32) u32 {
+    let it: dom::Node = p.dom.node(node)
+    if it.shadow != 0 {
+        return it.shadow
+    }
+    if it.first_child != 0 {
+        return it.first_child
+    }
+    var at: u32 = node
+    for at != root && at != 0 {
+        let here: dom::Node = p.dom.node(at)
+        if here.next != 0 {
+            return here.next
+        }
+        if here.parent != 0 {
+            at = here.parent
+            continue
+        }
+        // A shadow tree is through: what its host holds follows.
+        let host: u32 = here.host
+        if host == 0 {
+            return 0
+        }
+        let first: u32 = p.dom.node(host).first_child
+        if first != 0 {
+            return first
+        }
+        at = host
+    }
+    return 0
+}
+
+// Marks a tree as part of the page and collects the elements in it that the browser minds, shadow
+// trees too.
+fn (p: mut Page)->subtree_entered(vm: mut jsvm::Vm, top: u32) {
+    p->loads_come_home(mut vm, top)
+    var minded = List<u32>.new()
+    var has_picture: bool = false
+    var at: u32 = top
+    for at != 0 {
+        if !p.is_in_page(at) {
+            p->set_in_page(at, true)
+            p->note_arrival(at)
+            let it: dom::Node = p.dom.node(at)
+            if it.kind == dom::NodeKind.Element {
+                if is_minded(it.name) || p.custom.is_candidate(p.dom, at) {
+                    minded->push(at)
+                }
+                for one in it.attributes {
+                    if one.name == names::AUTOFOCUS && one.namespace == 0 {
+                        p.input.focus.arrivals->push(at)
+                    } else if one.name == names::STYLE && one.value.contains("url(") {
+                        has_picture = true
+                    }
+                }
+            }
+        }
+        at = p.next_alive(at, top)
+    }
+    p->note_autofocus()
+    if has_picture {
+        p->look_with_next_frame()
+    }
+    // Custom elements hear of it after all scripts that came with them.
+    for node in minded {
+        p->custom_entered(mut vm, node)
+    }
+    var told: List<u32> = p->take_waiting()
+    for node in minded {
+        // One before may have taken it out again.
+        if p.is_in_page(node) {
+            p->element_entered(mut vm, node)
+        }
+    }
+    told->append(p->take_waiting())
+    p.custom.waiting = own told
+}
+
+// Takes the marks away before any script hears of it: one that changes the tree reads the next
+// records at once, and the same nodes may come back with them.
+fn (p: mut Page)->subtree_left(top: u32) {
+    var at: u32 = top
+    for at != 0 {
+        if p.is_in_page(at) {
+            p->set_in_page(at, false)
+            p->fullscreen_node_left(at)
+            p->image_left(at)
+            let it: dom::Node = p.dom.node(at)
+            if it.kind == dom::NodeKind.Element {
+                if is_minded(it.name) || p.custom.is_custom(at) {
+                    p.left_nodes->push(LeftNode{ node: at, top: top })
+                }
+            }
+        }
+        at = p.next_alive(at, top)
+    }
+}
+
+fn (p: mut Page)->tell_left(vm: mut jsvm::Vm) {
+    for let it = p.left_nodes->pop_first() {
+        p->element_left(mut vm, it.node, it.top)
+    }
+}
+
+fn (p: mut Page)->element_entered(vm: mut jsvm::Vm, node: u32) {
+    let it: dom::Node = p.dom.node(node)
+    if it.namespace != dom::Namespace.Html {
+        if it.namespace == dom::Namespace.Svg && it.name == names::STYLE {
+            p->style_changed(mut vm, node)
+        } else if it.namespace == dom::Namespace.Svg && it.name == names::SCRIPT {
+            p->script_entered(mut vm, node)
+        } else if p.is_filter_image(node) {
+            p->renew_filter_image(node)
+        }
+        return
+    }
+    match it.name {
+        TAG_SCRIPT => p->script_entered(mut vm, node)
+        TAG_STYLE => p->style_changed(mut vm, node)
+        TAG_LINK => p->link_changed(mut vm, node)
+        TAG_BASE => p->base_changed()
+        TAG_META => p->meta_entered(mut vm, node)
+        TAG_IFRAME, TAG_FRAME, TAG_OBJECT, TAG_EMBED => p->frame_entered(mut vm, node)
+        TAG_VIDEO, TAG_AUDIO, TAG_SOURCE => p->media_entered(mut vm, node)
+        TAG_DIALOG => p->dialog_entered(node)
+        TAG_DETAILS => p->details_entered(node)
+        TAG_INPUT, TAG_TEXTAREA, TAG_SELECT, TAG_OPTION, TAG_FORM => {
+            p->form_element_entered(mut vm, node)
+        }
+        _ => {}
+    }
+}
+
+fn (p: mut Page)->element_left(vm: mut jsvm::Vm, node: u32, top: u32) {
+    p->custom_left(mut vm, node, top)
+    let it: dom::Node = p.dom.node(node)
+    if it.namespace != dom::Namespace.Html && it.name != names::STYLE {
+        return
+    }
+    match it.name {
+        TAG_STYLE => p->style_changed(mut vm, node)
+        TAG_LINK => p->link_changed(mut vm, node)
+        TAG_BASE => p->base_changed()
+        TAG_IFRAME, TAG_FRAME, TAG_OBJECT, TAG_EMBED => p->frame_left(mut vm, node)
+        TAG_VIDEO, TAG_AUDIO => p->media_left(mut vm, node)
+        TAG_DIALOG => p->dialog_left(node)
+        TAG_INPUT, TAG_TEXTAREA, TAG_SELECT, TAG_OPTION, TAG_FORM => {
+            p->form_element_left(mut vm, node)
+        }
+        _ => {}
+    }
+}
+
+// Something below `parent` came, went or changed its text.
+fn (p: mut Page)->children_changed(vm: mut jsvm::Vm, parent: u32) {
+    let it: dom::Node = p.dom.node(parent)
+    if it.kind != dom::NodeKind.Element {
+        return
+    }
+    match it.name {
+        TAG_STYLE => {
+            if p.is_in_page(parent) {
+                p->style_changed(mut vm, parent)
+            }
+        }
+        TAG_SCRIPT => {
+            if p.is_in_page(parent) {
+                p->script_entered(mut vm, parent)
+            }
+        }
+        TAG_TEXTAREA, TAG_SELECT, TAG_OPTION, TAG_OPTGROUP => {
+            p->form_children_changed(mut vm, parent)
+        }
+        TAG_VIDEO, TAG_AUDIO => p->media_children_changed(mut vm, parent)
+        _ => {}
+    }
+}
+
+fn (p: mut Page)->attribute_changed(vm: mut jsvm::Vm, node: u32, name: u32, old: ?String) {
+    p->input_attribute_changed(mut vm, node, name, old)
+    if name == names::STYLE && p.is_in_page(node) {
+        let style: String = (p.dom.attribute(node, name) ?? "").clone()
+        p->mind_style(style)
+    }
+    let text: String = p.dom.atoms.text(name)
+    if text.len() > 2 && text[0] == 'o' && text[1] == 'n' {
+        p->handler_attribute(node, name)
+        return
+    }
+    let it: dom::Node = p.dom.node(node)
+    if it.namespace == dom::Namespace.Svg && it.name == names::IMAGE {
+        p->svg_image_changed(mut vm, node, name)
+        return
+    }
+    if p.is_use(node) {
+        if name == names::HREF || name == names::XLINK_HREF {
+            p->use_changed(node, false)
+        }
+        return
+    }
+    if p.is_filter_image(node) {
+        if name == names::HREF || name == names::XLINK_HREF {
+            p->renew_filter_image(node)
+        }
+        return
+    }
+    if it.namespace != dom::Namespace.Html || !is_minded(it.name) {
+        return
+    }
+    match it.name {
+        TAG_SCRIPT => {
+            if name == names::SRC && p.is_in_page(node) {
+                p->script_entered(mut vm, node)
+            }
+        }
+        TAG_STYLE => {
+            if name == names::TYPE && p.is_in_page(node) {
+                p->style_changed(mut vm, node)
+            } else if name == names::MEDIA {
+                // The sheet stays, and is told in `order_sheets`.
+                p.sheets.version += 1
+            }
+        }
+        TAG_LINK => {
+            if p.is_in_page(node) {
+                p->link_changed(mut vm, node)
+            }
+        }
+        TAG_BASE => p->base_changed()
+        TAG_META => {
+            if name == names::CONTENT || name == names::NAME || name == names::HTTP_EQUIV {
+                p->meta_entered(mut vm, node)
+            }
+        }
+        TAG_IMG => p->image_changed(mut vm, node, name)
+        TAG_IFRAME, TAG_FRAME, TAG_OBJECT, TAG_EMBED => {
+            if p.is_in_page(node) {
+                p->frame_attribute_changed(mut vm, node, name)
+            }
+        }
+        TAG_VIDEO, TAG_AUDIO, TAG_SOURCE, TAG_TRACK => {
+            p->media_attribute_changed(mut vm, node, name)
+            if IMAGE_SOURCE_ATTRIBUTES.contains(name) && p.is_in_picture(node) {
+                p->images_from(mut vm, p.dom.node(node).next)
+            }
+        }
+        TAG_DETAILS => p->details_changed(node, name, old)
+        TAG_CANVAS => p->canvas_changed(node, name)
+        TAG_INPUT, TAG_TEXTAREA, TAG_SELECT, TAG_OPTION, TAG_FORM => {
+            p->form_attribute_changed(mut vm, node, name, old)
+            p->image_button_changed(mut vm, node, name)
+        }
+        _ => {}
+    }
+}

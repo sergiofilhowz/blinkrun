@@ -1,0 +1,429 @@
+// Cross-origin resource sharing: which requests ask first, what the answers allow, what script may
+// read. The texts are those of Chromium's console.
+
+import net::chromium
+import net::headers
+import net::mime
+import net::url
+import std
+import std::ascii
+
+// What script sees of a response.
+pub enum Tainting implements std::Equality {
+    // `basic`: all but the cookies.
+    Basic,
+    // `cors`: the harmless headers and those that the server exposes.
+    Cors,
+    // `opaque`: nothing.
+    Opaque,
+}
+
+pub fn (t: Tainting).name() String {
+    match t {
+        Tainting.Basic => return "basic"
+        Tainting.Cors => return "cors"
+        Tainting.Opaque => return "opaque"
+    }
+}
+
+// How a hop is judged: `Cors` when its answer has to agree. Null when its mode doesn't let it go
+// there at all.
+pub fn tainting_of(a: chromium::Ask, h: chromium::Hop) ?Tainting {
+    if a.mode == chromium::Mode.Navigate || a.mode == chromium::Mode.WebSocket {
+        return Tainting.Basic
+    }
+    let is_same: bool = h.site == chromium::Site.SameOrigin || h.site == chromium::Site.None
+    if is_same && h.origin != null {
+        return Tainting.Basic
+    }
+    match a.mode {
+        chromium::Mode.NoCors => return Tainting.Opaque
+        chromium::Mode.Cors => return Tainting.Cors
+        _ => return null
+    }
+}
+
+// Whether a hop takes cookies and other credentials along, and may set them.
+pub fn uses_credentials(a: chromium::Ask, tainting: Tainting) bool {
+    match a.credentials {
+        chromium::Credentials.Omit => return false
+        chromium::Credentials.Include => return true
+        chromium::Credentials.SameOrigin => return tainting == Tainting.Basic
+    }
+}
+
+pub fn is_simple_method(method: String) bool {
+    return method == "GET" || method == "HEAD" || method == "POST"
+}
+
+fn has_unsafe_byte(value: String) bool {
+    for b in value.bytes() {
+        if b < 0x20 && b != '\t' {
+            return true
+        }
+        match b {
+            '"', '(', ')', ':', '<', '>', '?', '@', '[', '\\', ']', '{', '}', 0x7F => return true
+            _ => {}
+        }
+    }
+    return false
+}
+
+fn is_language(value: String) bool {
+    for b in value.bytes() {
+        let plain: bool = (
+            ascii::is_letter(b)
+            || ascii::is_digit(b)
+            || b == ' '
+            || b == '*'
+            || b == ','
+            || b == '-'
+            || b == '.'
+        )
+        if !plain && b != ';' && b != '=' {
+            return false
+        }
+    }
+    return true
+}
+
+fn is_simple_range(value: String) bool {
+    if !value.starts_with("bytes=") {
+        return false
+    }
+    let cut: ?std::Cut = value[6..].cut("-")
+    if cut == null || cut.before.len() == 0 {
+        return false
+    }
+    for b in cut.before.bytes() {
+        if !ascii::is_digit(b) {
+            return false
+        }
+    }
+    for b in cut.after.bytes() {
+        if !ascii::is_digit(b) {
+            return false
+        }
+    }
+    return true
+}
+
+// Whether a header may go to another origin without asking.
+pub fn is_simple_header(name: String, value: String) bool {
+    if value.len() > 128 {
+        return false
+    }
+    match ascii::lower(name) {
+        "accept" => return !has_unsafe_byte(value)
+        "accept-language", "content-language" => return is_language(value)
+        "content-type" => {
+            if has_unsafe_byte(value) {
+                return false
+            }
+            let kind: ?mime::MimeType = mime::MimeType.parse(value)
+            if kind == null {
+                return false
+            }
+            match kind.essence {
+                "application/x-www-form-urlencoded", "multipart/form-data", "text/plain" => {
+                    return true
+                }
+                _ => return false
+            }
+        }
+        "range" => return is_simple_range(value)
+        // Client hints.
+        "device-memory",
+        "dpr",
+        "width",
+        "viewport-width",
+        "rtt",
+        "downlink",
+        "ect",
+        "save-data" => return true
+        _ => return false
+    }
+}
+
+// The names that need leave, sorted, in small letters, once each.
+pub fn unsafe_headers(h: headers::Headers) List<String> {
+    var out = List<String>.new()
+    var simple_bytes: usize = 0
+    for i in 0..<h.len() {
+        if is_simple_header(h.name(i), h.value(i)) {
+            simple_bytes += h.value(i).len()
+        }
+    }
+    for i in 0..<h.len() {
+        // Script can't change it, and Chromium says nothing.
+        if h.is_named(i, "user-agent") {
+            continue
+        }
+        // More than a kilobyte of simple headers together aren't simple any more.
+        if !is_simple_header(h.name(i), h.value(i)) || simple_bytes > 1024 {
+            let name: String = ascii::lower(h.name(i))
+            if !out.contains(name) {
+                out->push(own name)
+            }
+        }
+    }
+    out->sort()
+    return out
+}
+
+// Whether a hop has to ask first.
+pub fn needs_preflight(a: chromium::Ask, h: chromium::Hop) bool {
+    if a.no_preflight || a.mode != chromium::Mode.Cors || tainting_of(a, h) != Tainting.Cors {
+        return false
+    }
+    return !is_simple_method(h.method) || unsafe_headers(a.headers).len() > 0
+}
+
+pub fn joined(names: []String) String {
+    var out = ""
+    for i, name in names {
+        if i > 0 {
+            out->push(',')
+        }
+        out->append(name)
+    }
+    return out
+}
+
+fn values_of(answer: headers::Headers, name: String) List<String> {
+    var out = List<String>.new()
+    let value: ?String = answer.get(name)
+    if value != null {
+        for piece in value.split(",") {
+            let item: String = piece.trim()
+            if item.len() > 0 {
+                out->push(item.clone())
+            }
+        }
+    }
+    return out
+}
+
+const ADVICE: String = " Have the server send the header with a valid value."
+
+// Null when the answer lets `origin` read it; else why not, for the console. `with_credentials` is
+// `credentials: "include"`.
+pub fn refusal(
+    answer: headers::Headers,
+    origin: String,
+    with_credentials: bool,
+    is_preflight: bool,
+) ?String {
+    let start: String
+    if is_preflight {
+        start = "Response to preflight request doesn't pass access control check: "
+    } else {
+        start = ""
+    }
+    let allowed: ?String = answer.get("access-control-allow-origin")
+    if allowed == null {
+        return "${start}No 'Access-Control-Allow-Origin' header is present on the requested resource."
+    }
+    if allowed == "*" {
+        if with_credentials {
+            return "${start}The value of the 'Access-Control-Allow-Origin' header in the response must not be the wildcard '*' when the request's credentials mode is 'include'."
+        }
+        return null
+    }
+    if allowed != origin {
+        if allowed.contains(",") || allowed.contains(" ") {
+            return "${start}The 'Access-Control-Allow-Origin' header contains multiple values '${allowed}', but only one is allowed.${ADVICE}"
+        }
+        let named: ?url::Url = url::Url.parse(allowed, null)
+        if named == null && allowed != "null" {
+            return "${start}The 'Access-Control-Allow-Origin' header contains the invalid value '${allowed}'.${ADVICE}"
+        }
+        return "${start}The 'Access-Control-Allow-Origin' header has a value '${allowed}' that is not equal to the supplied origin.${ADVICE}"
+    }
+    if with_credentials {
+        let agreed: String = answer.get("access-control-allow-credentials") ?? ""
+        if agreed != "true" {
+            return "${start}The value of the 'Access-Control-Allow-Credentials' header in the response is '${agreed}' which must be 'true' when the request's credentials mode is 'include'."
+        }
+    }
+    return null
+}
+
+// What a preflight allowed, kept for a while.
+struct Leave {
+    origin: String,
+    address: String,
+    with_credentials: bool,
+    methods: List<String>,
+    names: List<String>,
+    until: f64,
+}
+
+// The leaves of one browser context.
+pub struct Preflights {
+    leaves: List<Leave>,
+}
+
+pub fn Preflights.new() Preflights {
+    return Preflights{ leaves: List<Leave>.new() }
+}
+
+// `star`: what `*` in the list stands for this name too.
+fn allows(list: []String, name: String, star: bool, ignores_case: bool) bool {
+    for item in list {
+        if item == name || (ignores_case && ascii::equal_ignore_case(item, name)) {
+            return true
+        }
+        if item == "*" && star {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether an earlier preflight covers the hop. One that doesn't is forgotten, as Chromium does.
+pub fn (p: mut Preflights)->covers(a: chromium::Ask, h: chromium::Hop, now: f64) bool {
+    let at: ?usize = p.place_of(origin_text(h.origin), h.url.without_fragment())
+    if at == null {
+        return false
+    }
+    if p.leaves[at].until > now && p.leaves[at].is_enough(a, h) {
+        return true
+    }
+    p.leaves->remove_at(at)
+    return false
+}
+
+fn (p: Preflights).place_of(origin: String, address: String) ?usize {
+    for i, l in p.leaves {
+        if l.address == address && l.origin == origin {
+            return i
+        }
+    }
+    return null
+}
+
+fn (l: Leave).is_enough(a: chromium::Ask, h: chromium::Hop) bool {
+    if a.credentials == chromium::Credentials.Include && !l.with_credentials {
+        return false
+    }
+    if !is_simple_method(h.method) && !allows(l.methods, h.method, !l.with_credentials, false) {
+        return false
+    }
+    for name in unsafe_headers(a.headers) {
+        // `*` lets `Authorization` go once, and has to be asked again.
+        let star: bool = !l.with_credentials && name != "authorization"
+        if !allows(l.names, name, star, true) {
+            return false
+        }
+    }
+    return true
+}
+
+fn origin_text(o: ?url::Origin) String {
+    if o == null {
+        return "null"
+    }
+    return o.serialize()
+}
+
+// Judges the answer to a preflight, and remembers what it allows. Null: the request may go; else
+// why not, for the console.
+pub fn (p: mut Preflights)->judge(
+    a: chromium::Ask,
+    h: chromium::Hop,
+    status: u16,
+    answer: headers::Headers,
+    now: f64,
+) ?String {
+    let with_credentials: bool = a.credentials == chromium::Credentials.Include
+    let origin: String = origin_text(h.origin)
+    let refused: ?String = refusal(answer, origin, with_credentials, true)
+    if refused != null {
+        return refused.clone()
+    }
+    if status < 200 || status > 299 {
+        if status >= 300 && status < 400 && answer.has("location") {
+            return "Response to preflight request doesn't pass access control check: Redirect is not allowed for a preflight request."
+        }
+        return "Response to preflight request doesn't pass access control check: It does not have HTTP ok status."
+    }
+    let methods: List<String> = values_of(answer, "access-control-allow-methods")
+    let names: List<String> = values_of(answer, "access-control-allow-headers")
+    if !is_simple_method(h.method) && !allows(methods, h.method, !with_credentials, false) {
+        return "Method ${h.method} is not allowed by Access-Control-Allow-Methods in preflight response."
+    }
+    for name in unsafe_headers(a.headers) {
+        if !allows(names, name, !with_credentials, true) {
+            return "Request header field ${name} is not allowed by Access-Control-Allow-Headers in preflight response."
+        }
+    }
+    var seconds: f64 = 5.0
+    let age: ?String = answer.get("access-control-max-age")
+    if age != null {
+        seconds = f64.parse(age.trim()) ?? 5.0
+        // Chromium's own limit.
+        if seconds > 7200.0 {
+            seconds = 7200.0
+        }
+    }
+    let old: ?usize = p.place_of(origin, h.url.without_fragment())
+    if old != null {
+        p.leaves->remove_at(old)
+    }
+    if seconds > 0.0 {
+        p.leaves->push(
+            Leave{
+                origin: own origin,
+                address: h.url.without_fragment().clone(),
+                with_credentials: with_credentials,
+                methods: own methods,
+                names: own names,
+                until: now + seconds,
+            },
+        )
+    }
+    return null
+}
+
+// The headers that script may read of an answer.
+pub fn readable(
+    answer: headers::Headers,
+    tainting: Tainting,
+    with_credentials: bool,
+) headers::Headers {
+    var out: headers::Headers = headers::Headers.new()
+    if tainting == Tainting.Opaque {
+        return out
+    }
+    let exposed: List<String> = values_of(answer, "access-control-expose-headers")
+    for i in 0..<answer.len() {
+        let name: String = ascii::lower(answer.name(i))
+        if name == "set-cookie" || name == "set-cookie2" || name == "clear-site-data" {
+            continue
+        }
+        if tainting == Tainting.Cors {
+            var visible: bool = false
+            match name {
+                "cache-control",
+                "content-language",
+                "content-length",
+                "content-type",
+                "expires",
+                "last-modified",
+                "pragma" => visible = true
+                _ => {
+                    for item in exposed {
+                        let is_all: bool = item == "*" && !with_credentials
+                        visible = visible || is_all || ascii::equal_ignore_case(item, name)
+                    }
+                }
+            }
+            if !visible {
+                continue
+            }
+        }
+        out->add(answer.name(i), answer.value(i))
+    }
+    return out
+}

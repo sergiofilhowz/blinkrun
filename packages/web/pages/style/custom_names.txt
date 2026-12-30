@@ -1,0 +1,7 @@
+p	--a,--gone,--m,--ra,--rz,--z of 413
+c	--a,--b,--empty,--gone,--m,--q,--ra,--rz,--z of 413
+i	--a,--b,--empty,--gone,--m,--q,--ra,--rz,--z of 413
+body	--ra,--rz of 413
+last	true accent-color,-webkit-line-clamp,-webkit-locale,-webkit-mask-box-image
+priority	
+text	false

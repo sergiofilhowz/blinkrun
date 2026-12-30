@@ -1,0 +1,797 @@
+import css
+import dom
+import dom::names
+import jsvm
+import net::chromium
+import net::fetch
+import net::url
+import std
+
+// Style sheets of `link` and `style`: loading them, and what they hold up.
+
+pub struct SheetEntry {
+    // Its element.
+    pub node: u32,
+    pub href: String,
+    pub text: String,
+    // The load under way, 0 for none.
+    load: u32,
+    // Scripts wait for it.
+    blocking: bool,
+    // Nothing of the page shows before it is there.
+    hides: bool = false,
+    // The address was asked for as this.
+    asked: String,
+    pub present: bool,
+    // Its number in the style engine, once it was read there with this text and media.
+    sheet: ?u32,
+    media: String,
+    // From another origin, which didn't consent: scripts may not look inside.
+    foreign: bool,
+    // The sheets that it, or one it imports, still waits for.
+    waiting: u32,
+    // The `load` event is for the last of them.
+    owes_load: bool,
+    // One that it imports, itself or through another, didn't come: `error` is what the element
+    // hears.
+    failed: bool = false,
+    // Of a document that is in no window.
+    idle: bool = false,
+    // How many changes of the tree there were when its text was read.
+    read_until: u64 = 0,
+}
+
+// A sheet that a rule asked for.
+pub struct ImportedSheet {
+    // The numbers of the rule and of the sheet it is in, in the style engine.
+    pub rule: u32,
+    pub parent: u32,
+    // The element that brought the first of them.
+    pub node: u32,
+    // The load under way, 0 for none.
+    load: u32,
+    pub address: String,
+    pub sheet: ?u32,
+    pub foreign: bool,
+    // How many are around it.
+    depth: u32,
+}
+
+pub struct Sheets {
+    pub items: List<SheetEntry>,
+    // Moves with every change that a style can follow.
+    pub version: u32,
+    // The trees that had sheets when the style engine was told last.
+    roots: List<u32>,
+    pub imports: List<ImportedSheet>,
+    // The sheets from outside, by address, and the policy that each came with: what they name is
+    // asked for in their name.
+    from_outside: Map<String, chromium::Policy>,
+}
+
+pub fn Sheets.new() Sheets {
+    return Sheets{
+        items: List<SheetEntry>.new(),
+        version: 0,
+        roots: List<u32>.new(),
+        imports: List<ImportedSheet>.new(),
+        from_outside: Map<String, chromium::Policy>.new(),
+    }
+}
+
+// The import that brought a sheet.
+pub fn (s: Sheets).import_of(sheet: u32) ?ImportedSheet in s {
+    for it in s.imports {
+        if it.sheet == sheet {
+            return it
+        }
+    }
+    return null
+}
+
+pub fn (s: Sheets).imported_by(rule: u32) ?u32 {
+    for it in s.imports {
+        if it.rule == rule {
+            return it.sheet
+        }
+    }
+    return null
+}
+
+// Whether scripts have to wait for a sheet: they may ask for styles.
+pub fn (s: Sheets).blocks_scripts() bool {
+    for it in s.items {
+        if it.blocking {
+            return true
+        }
+    }
+    return false
+}
+
+fn (s: Sheets).find(node: u32) ?usize {
+    return s.items.index_where(fn(it: SheetEntry) bool {
+        return it.node == node
+    })
+}
+
+fn (s: mut Sheets)->entry_of(node: u32) usize {
+    let known: ?usize = s.find(node)
+    if known != null {
+        return known
+    }
+    s.items->push(
+        SheetEntry{
+            node: node,
+            href: "",
+            text: "",
+            load: 0,
+            blocking: false,
+            asked: "",
+            present: false,
+            sheet: null,
+            media: "",
+            foreign: false,
+            waiting: 0,
+            owes_load: false,
+            ..
+        },
+    )
+    return s.items.len() - 1
+}
+
+// Tells the style engine which sheets each tree has, in the order of their elements.
+fn (p: mut Page)->order_sheets() {
+    var roots = List<u32>.new()
+    for it in p.sheets.items {
+        if it.idle {
+            continue
+        }
+        let root: u32 = p.dom.root(it.node)
+        if it.present && !roots.contains(root) {
+            roots->push(root)
+        }
+    }
+    for it in p.style_sheets.adopted.entries() {
+        if !roots.contains(it.key) {
+            roots->push(it.key)
+        }
+    }
+    for root in p.sheets.roots {
+        if !roots.contains(root) {
+            p.styled.engine->set_sheets(p.dom, root, List<u32>.new())
+        }
+    }
+    for root in roots {
+        var ids = List<u32>.new()
+        for i in p.sheets_in(root) {
+            if !p.is_alternate(p.sheets.items[i].node) {
+                ids->push(p->engine_sheet(i))
+            }
+        }
+        let adopted: ?List<u32> = p.style_sheets.adopted.get(root)
+        if adopted != null {
+            for handle in adopted {
+                ids->push(p.style_sheets.slab.at(handle).sheet)
+            }
+        }
+        p.styled.engine->set_sheets(p.dom, root, own ids)
+    }
+    p.sheets.roots = own roots
+}
+
+// The number of a sheet in the style engine, which reads it now when it hasn't yet.
+fn (p: mut Page)->engine_sheet(at: usize) u32 {
+    let node: u32 = p.sheets.items[at].node
+    let is_html: bool = p.dom.node(node).namespace == dom::Namespace.Html
+    let known: ?u32 = p.sheets.items[at].sheet
+    let media: String
+    if is_html {
+        media = (p.dom.attribute(node, names::MEDIA) ?? "").clone()
+    } else {
+        media = (p.dom.attribute(node, names::MEDIA) ?? "all").clone()
+    }
+    if known != null {
+        // In SVG the attribute counts when the sheet is made.
+        if is_html && p.sheets.items[at].media != media {
+            p.sheets.items[at].media = media.clone()
+            p.styled.engine->set_sheet_media(known, media)
+        }
+        return known
+    }
+    var address: String = p.sheets.items[at].href.clone()
+    if address == "" {
+        address = p.base.href().clone()
+    }
+    let quirks: bool = p.is_quirky()
+    let id: u32 = p.styled.engine->add_sheet(
+        mut p.dom.atoms,
+        p.sheets.items[at].text,
+        media,
+        address,
+        quirks,
+    )
+    // `@scope` without a start begins around the element.
+    p.styled.engine->set_owner(id, node)
+    p.sheets.items[at].sheet = id
+    p.sheets.items[at].media = own media
+    return id
+}
+
+// A sheet with a title of its own that isn't the page's first applies only when somebody turns it
+// on.
+fn (p: Page).is_alternate(node: u32) bool {
+    return p.has_rel(node, "alternate") && (p.dom.attribute(node, names::TITLE) ?? "") != ""
+}
+
+// ---- `style` -------------------------------------------------------------------------------------------------------
+
+// A `style` element came, went, or changed its text or attributes. A `style` came, went, or has
+// other children or another type: each such change makes another sheet, also when the text is what
+// it was.
+fn (p: mut Page)->style_changed(_: mut jsvm::Vm, node: u32) {
+    let is_there: bool = p.is_in_page(node)
+    if !is_there {
+        p->drop_sheet(node)
+        return
+    }
+    let is_html: bool = p.dom.node(node).namespace == dom::Namespace.Html
+    let kind: String = lower_ascii(p.dom.attribute(node, names::TYPE) ?? "")
+    if is_html && kind != "" && kind != "text/css" {
+        p->drop_sheet(node)
+        return
+    }
+    let text: String = p.child_text(node)
+    let before: ?usize = p.sheets.find(node)
+    if before != null && p.sheets.items[before].idle {
+        p->drop_sheet(node)
+    }
+    let at: usize = p.sheets->entry_of(node)
+    let entry: mut SheetEntry = mut p.sheets.items[at]
+    if entry.present && entry.read_until >= p.seen_mutations {
+        return
+    }
+    entry.read_until = p.dom.drained + u64(p.dom.mutations.len())
+    entry.text = text.clone()
+    entry.failed = false
+    p->sheet_arrived(at)
+    if p.sheets.items[at].waiting > 0 {
+        p.sheets.items[at].owes_load = true
+        p.sheets.items[at].blocking = p->sheet_blocks_scripts(node)
+        p.sheets.items[at].hides = p->sheet_blocks(node)
+        return
+    }
+    // Those of SVG say only what went wrong.
+    if is_html {
+        p->post_before_load(node, p.names.load)
+    }
+}
+
+// An element has a text for its sheet: another one than before.
+fn (p: mut Page)->sheet_arrived(at: usize) {
+    p->forget_sheet(at)
+    p.sheets.items[at].present = true
+    p.sheets.version += 1
+    p->mind_pictures(p.sheets.items[at].text.clone(), p.sheets.items[at].href.clone())
+    if p.sheets.items[at].text.contains("@import") {
+        let id: u32 = p->engine_sheet(at)
+        p->ask_imports(p.sheets.items[at].node, id, 0)
+    }
+}
+
+// The sheet of an element is no longer in the page; its object may live on.
+fn (p: mut Page)->forget_sheet(at: usize) {
+    let sheet: ?u32 = p.sheets.items[at].sheet
+    p.sheets.items[at].sheet = null
+    if sheet == null {
+        return
+    }
+    let object: ?u32 = p.style_sheets.known.get(sheet)
+    if object != null {
+        p.style_sheets.slab->at(object).node = 0
+    }
+    let node: u32 = p.sheets.items[at].node
+    var loads = List<u32>.new()
+    for it in p.sheets.imports {
+        if it.node == node && it.load != 0 {
+            loads->push(it.load)
+        }
+    }
+    for load in loads {
+        p->cancel_load(load)
+    }
+    p.sheets.imports->keep_where(fn(it: ImportedSheet) bool {
+        return it.node != node
+    })
+    p.sheets.items[at].waiting = 0
+}
+
+// ---- `@import` --------------------------------------------------------------------------------------------------------
+
+const STEP_IMPORT_LOADED: u32 = 40
+
+const STEP_TELL_SIGHTS: u32 = 41
+
+// Asks for what a sheet imports.
+fn (p: mut Page)->ask_imports(node: u32, sheet: u32, depth: u32) {
+    // One that imports itself, by way of others or not, has to end somewhere.
+    if depth > 32 {
+        return
+    }
+    let found: List<css::Import> = p.styled.engine.imports(sheet)
+    for it in found {
+        p->ask_import(node, sheet, it, depth)
+    }
+}
+
+fn (p: mut Page)->ask_import(node: u32, sheet: u32, wanted: css::Import, depth: u32) {
+    let base: ?url::Url = url::Url.parse(p.address_of_sheet(sheet), null)
+    let address: ?url::Url = url::Url.parse(wanted.address, own base ?? p.base.clone())
+    if address == null {
+        return
+    }
+    let plain: chromium::Ask = p.ask_as_element(node, address, chromium::Destination.Style)
+    let ask: chromium::Ask = p.ask_as_sheet(own plain, p.address_of_sheet(sheet))
+    let load: u32 = p->load(own ask, "stylesheet", STEP_IMPORT_LOADED, node, true)
+    let blocks: bool = p->sheet_blocks(node)
+    p->describe_load(load, "css", blocks)
+    p.sheets.imports->push(
+        ImportedSheet{
+            rule: wanted.rule,
+            parent: sheet,
+            node: node,
+            load: load,
+            address: address.href().clone(),
+            sheet: null,
+            foreign: false,
+            depth: depth + 1,
+        },
+    )
+    let at: ?usize = p.sheets.find(node)
+    if at != null {
+        p.sheets.items[at].waiting += 1
+    }
+}
+
+// What the addresses in a sheet are relative to.
+fn (p: Page).address_of_sheet(sheet: u32) String {
+    for it in p.sheets.items {
+        if it.sheet == sheet && it.href != "" {
+            return it.href.clone()
+        }
+    }
+    let from: ?ImportedSheet = p.sheets.import_of(sheet)
+    if from != null {
+        return from.address.clone()
+    }
+    return p.base.href().clone()
+}
+
+// `insertRule("@import …")`
+fn (p: mut Page)->ask_new_import(sheet: u32, rule: u32) {
+    if p.styled.engine.rule(rule).kind != css::RuleKind.Import {
+        return
+    }
+    let object: ?u32 = p.style_sheets.known.get(sheet)
+    if object == null {
+        return
+    }
+    let node: u32 = p.style_sheets.slab.at(object).node
+    let asked = css::Import{ rule: rule, address: p.styled.engine.name_text(rule) }
+    p->ask_import(node, sheet, asked, 0)
+}
+
+fn (p: mut Page)->import_loaded(vm: mut jsvm::Vm, node: u32, id: u32) {
+    let load: ?Load = p->take_load(id)
+    let at: ?usize = p.sheets.imports.index_where(fn(it: ImportedSheet) bool {
+        return it.load == id
+    })
+    if load == null || at == null {
+        return
+    }
+    p.sheets.imports[at].load = 0
+    let address: String = load.url().href().clone()
+    let verdict: Verdict = p->judge_style(load, address)
+    // One that didn't come is there too, with nothing in it.
+    let text: String
+    if verdict == Verdict.Applies {
+        text = load.text(p.own_charset())
+    } else {
+        text = ""
+    }
+    let quirks: bool = p.is_quirky()
+    let sheet: u32 = p.styled.engine->add_sheet(mut p.dom.atoms, text, "", address, quirks)
+    p.sheets.imports[at].sheet = sheet
+    p.sheets.imports[at].address = address.clone()
+    p.sheets.imports[at].foreign = verdict == Verdict.Refused || load.is_opaque()
+    p.styled.engine->set_import(p.sheets.imports[at].rule, sheet)
+    p.sheets.version += 1
+    p->mind_pictures(text, address)
+    p->ask_imports(node, sheet, p.sheets.imports[at].depth)
+    let owner: ?usize = p.sheets.find(node)
+    if owner != null && (verdict == Verdict.Refused || verdict == Verdict.Failed) {
+        p.sheets.items[owner].failed = true
+    }
+    if owner == null || p.sheets.items[owner].waiting == 0 {
+        return
+    }
+    p.sheets.items[owner].waiting -= 1
+    if p.sheets.items[owner].waiting > 0 || !p.sheets.items[owner].owes_load {
+        return
+    }
+    p.sheets.items[owner].owes_load = false
+    let was_blocking: bool = p.sheets.items[owner].blocking
+    p.sheets.items[owner].blocking = false
+    p->sheet_shows_page(owner)
+    let kind: u32
+    if p.sheets.items[owner].failed {
+        kind = p.names.failed
+    } else {
+        kind = p.names.load
+    }
+    p->fire(mut vm, Target.node(node), CLASS_EVENT, kind, EVENT_PLAIN)
+    if was_blocking {
+        p->sheet_no_longer_blocks()
+    }
+}
+
+fn (p: mut Page)->drop_sheet(node: u32) {
+    let at: ?usize = p.sheets.find(node)
+    if at == null {
+        return
+    }
+    p->forget_sheet(at)
+    let entry: SheetEntry = p.sheets.items->remove_at(at)
+    if entry.load != 0 {
+        p->cancel_load(entry.load)
+    }
+    if entry.present {
+        p.sheets.version += 1
+    }
+    if entry.blocking {
+        p->sheet_no_longer_blocks()
+    }
+    if entry.hides {
+        p->mind_change()
+    }
+}
+
+// ---- `link` ----------------------------------------------------------------------------------------------------------
+
+// Whether the `rel` of a link has a word.
+fn (p: Page).has_rel(node: u32, word: String) bool {
+    let rel: ?String = p.dom.attribute(node, names::REL)
+    if rel == null {
+        return false
+    }
+    for part in ascii_words(rel) {
+        if lower_ascii(part) == word {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether an element says `blocking="render"`.
+fn (p: Page).says_blocking(node: u32) bool {
+    let said: ?String = p.dom.attribute(node, names::BLOCKING)
+    if said == null {
+        return false
+    }
+    for part in ascii_words(said) {
+        if lower_ascii(part) == "render" {
+            return true
+        }
+    }
+    return false
+}
+
+// A `link` came, went, or changed.
+fn (p: mut Page)->link_changed(_: mut jsvm::Vm, node: u32) {
+    if !p.is_in_page(node) {
+        p->drop_sheet(node)
+        p.links->remove(node)
+        return
+    }
+    let href: String = (p.dom.attribute(node, names::HREF) ?? "").clone()
+    let is_sheet: bool = p.has_rel(node, "stylesheet")
+    if !is_sheet || href == "" || p.dom.has_attribute(node, names::DISABLED) {
+        p->drop_sheet(node)
+    }
+    if href == "" {
+        return
+    }
+    let address: ?url::Url = p.resolve(href)
+    if address == null {
+        return
+    }
+    if is_sheet {
+        if !p.dom.has_attribute(node, names::DISABLED) {
+            p->ask_sheet(node, address)
+            p->mind_blocking(node)
+        }
+        return
+    }
+    let is_module: bool = p.has_rel(node, "modulepreload")
+    if !is_module && !p.has_rel(node, "preload") && !p.has_rel(node, "prefetch") {
+        return
+    }
+    // Once for each address.
+    if p.links.get(node) == address.href() {
+        return
+    }
+    p.links->put(node, address.href().clone())
+    if is_module {
+        p->preload_module(node, address)
+        return
+    }
+    let destination: ?chromium::Destination = preload_destination(
+        p.dom.attribute(node, names::AS) ?? "",
+    )
+    if destination == null && p.has_rel(node, "preload") {
+        return
+    }
+    let is_kept: bool = p.has_rel(node, "preload")
+    let ask: chromium::Ask
+    if is_kept {
+        ask = p.ask_as_element(node, address, destination ?? chromium::Destination.Empty)
+    } else {
+        // Whatever `as` says: it is for a page to come, which may be opened by it.
+        var early: chromium::Ask = p.ask_as_element(node, address, chromium::Destination.Empty)
+        early.headers->add("Sec-Purpose", "prefetch")
+        early.headers->add("Accept", ACCEPT_OF_PAGES)
+        ask = own early
+    }
+    let id: u32 = p->load(ask.clone(), resource_type_of(destination), STEP_PRELOADED, node, false)
+    p->describe_load(id, "link", false)
+    if is_kept {
+        p->remember_preload(ask, id)
+    }
+}
+
+const ACCEPT_OF_PAGES: String = "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7"
+
+fn preload_destination(name: String) ?chromium::Destination {
+    match lower_ascii(name) {
+        "script" => return chromium::Destination.Script
+        "style" => return chromium::Destination.Style
+        "image" => return chromium::Destination.Image
+        "font" => return chromium::Destination.Font
+        "fetch" => return chromium::Destination.Empty
+        "track" => return chromium::Destination.Track
+        _ => return null
+    }
+}
+
+fn resource_type_of(destination: ?chromium::Destination) String {
+    if destination == null {
+        return "other"
+    }
+    match destination {
+        chromium::Destination.Script => return "script"
+        chromium::Destination.Style => return "stylesheet"
+        chromium::Destination.Image => return "image"
+        chromium::Destination.Font => return "font"
+        chromium::Destination.Empty => return "fetch"
+        chromium::Destination.Track => return "texttrack"
+        _ => return "other"
+    }
+}
+
+const STEP_PRELOADED: u32 = 10
+
+fn (p: mut Page)->preloaded(vm: mut jsvm::Vm, node: u32, id: u32) {
+    let load: ?Load = p->take_load(id)
+    if load == null {
+        return
+    }
+    p->end_preload(load)
+    if !p.is_in_page(node) {
+        return
+    }
+    // For a script that fetches it, any status will do.
+    let is_data: bool = (
+        p.has_rel(node, "preload")
+        && load.failure == ""
+        && lower_ascii(p.dom.attribute(node, names::AS) ?? "") == "fetch"
+    )
+    let kind: u32
+    if load.is_ok() || is_data {
+        kind = p.names.load
+    } else {
+        kind = p.names.failed
+    }
+    p->fire(mut vm, Target.node(node), CLASS_EVENT, kind, EVENT_PLAIN)
+}
+
+// Whether nothing shows before what `node` asks for now is here: for what the parser met, though
+// not for a link in the body, and for `blocking="render"`.
+fn (p: mut Page)->sheet_blocks(node: u32) bool {
+    if p.has_rel(node, "alternate") || !p->media_applies(node) {
+        return false
+    }
+    let is_link: bool = p.dom.has_attribute(node, names::REL)
+    if p.observers.apart {
+        // The parser may have come to the body by now, and further.
+        let body: u32 = p.body_of(p.document)
+        return !is_link || body == 0 || !p.dom.contains(body, node)
+    }
+    return p.says_blocking(node)
+}
+
+// Whether scripts that the parser meets wait for the sheet that `node` asks for: for one that the
+// parser met too, wherever it stands, if it applies. Not for one that a script made.
+fn (p: mut Page)->sheet_blocks_scripts(node: u32) bool {
+    return p.observers.apart && !p.has_rel(node, "alternate") && p->media_applies(node)
+}
+
+// A `link` whose sheet is still on its way, and that wouldn't apply any more, holds up no script
+// and hides nothing.
+fn (p: mut Page)->mind_blocking(node: u32) {
+    let at: ?usize = p.sheets.find(node)
+    if at == null || (!p.sheets.items[at].blocking && !p.sheets.items[at].hides) {
+        return
+    }
+    if p.has_rel(node, "alternate") || !p->media_applies(node) {
+        p->sheet_shows_page(at)
+        p.sheets.items[at].blocking = false
+        p->sheet_no_longer_blocks()
+    }
+}
+
+const STEP_SHEET_LOADED: u32 = 11
+
+fn (p: mut Page)->ask_sheet(node: u32, address: url::Url) {
+    let at: usize = p.sheets->entry_of(node)
+    let entry: SheetEntry = p.sheets.items[at]
+    if entry.asked == address.href() {
+        return
+    }
+    let before: u32 = entry.load
+    let ask: chromium::Ask = p.ask_as_element(node, address, chromium::Destination.Style)
+    let blocks: bool = p->sheet_blocks(node)
+    let id: u32 = p->load(own ask, "stylesheet", STEP_SHEET_LOADED, node, true)
+    p->describe_load(id, "", blocks)
+    let blocks_scripts: bool = p->sheet_blocks_scripts(node)
+    if before != 0 {
+        p->cancel_load(before)
+    }
+    let next: mut SheetEntry = mut p.sheets.items[at]
+    next.asked = address.href().clone()
+    next.load = id
+    next.blocking = blocks_scripts
+    next.hides = blocks
+}
+
+fn (p: mut Page)->sheet_loaded(vm: mut jsvm::Vm, node: u32, id: u32) {
+    let load: ?Load = p->take_load(id)
+    let at: ?usize = p.sheets.find(node)
+    if load == null || at == null || p.sheets.items[at].load != id {
+        return
+    }
+    let was_blocking: bool = p.sheets.items[at].blocking
+    let address: String = p.sheets.items[at].asked.clone()
+    let is_whole: bool = p->is_sheet_whole(node, load, address)
+    let verdict: Verdict
+    if is_whole {
+        verdict = p->judge_style(load, address)
+    } else {
+        verdict = Verdict.Failed
+    }
+    let ok: bool = verdict == Verdict.Applies || verdict == Verdict.Empty
+    let fallback: String = p.own_charset().clone()
+    let entry: mut SheetEntry = mut p.sheets.items[at]
+    entry.load = 0
+    entry.failed = false
+    entry.href = load.url().href().clone()
+    if is_whole {
+        // One that didn't come is there too, with nothing in it.
+        if verdict == Verdict.Applies {
+            entry.text = load.text(fallback)
+        } else {
+            entry.text = ""
+        }
+        entry.foreign = verdict == Verdict.Refused || load.is_opaque()
+        p->sheet_arrived(at)
+        if p.sheets.items[at].waiting > 0 {
+            p.sheets.items[at].owes_load = true
+            return
+        }
+    }
+    p.sheets.items[at].blocking = false
+    p->sheet_shows_page(at)
+    let kind: u32
+    if ok {
+        kind = p.names.load
+    } else {
+        kind = p.names.failed
+    }
+    p->fire(mut vm, Target.node(node), CLASS_EVENT, kind, EVENT_PLAIN)
+    if was_blocking {
+        p->sheet_no_longer_blocks()
+    }
+}
+
+// Whether an answer is what the `integrity` of its element says. The console hears if not.
+fn (p: mut Page)->is_sheet_whole(node: u32, load: Load, address: String) bool {
+    let integrity: String = (p.dom.attribute(node, names::INTEGRITY) ?? "").clone()
+    return !load.is_ok() || integrity == "" || p->is_whole(load, integrity, address)
+}
+
+// What becomes of an answer that should be a style sheet.
+enum Verdict implements std::Equality {
+    Applies,
+    // Of another type: nothing in it counts, and nobody is told.
+    Empty,
+    // It came with a status that says it isn't there.
+    Failed,
+    // It didn't come, or was kept from the page: no script may look inside.
+    Refused,
+}
+
+// `ask` for what a sheet names, whose addresses are relative to `base`: one from outside is its
+// referrer, with the policy of its own answer whatever that of the page and of its element is.
+pub fn (p: Page).ask_as_sheet(ask: own chromium::Ask, base: String) chromium::Ask {
+    let policy: ?chromium::Policy = p.sheets.from_outside.get(base)
+    if policy == null {
+        return ask
+    }
+    var out: chromium::Ask = own ask
+    out.referrer = url::Url.parse(base, null)
+    out.policy = policy
+    return out
+}
+
+fn (p: mut Page)->judge_style(load: Load, address: String) Verdict {
+    let answer: ?fetch::Answer = load.answer
+    if answer != null {
+        let policy: ?chromium::Policy = chromium::Policy.from_header(
+            answer.headers.get("Referrer-Policy"),
+        )
+        p.sheets.from_outside->put(
+            load.url().href().clone(),
+            policy ?? chromium::Policy.StrictOriginWhenCrossOrigin,
+        )
+    }
+    if answer != null && real_status(answer) >= 400 {
+        return Verdict.Failed
+    }
+    if answer == null || load.failure != "" {
+        return Verdict.Refused
+    }
+    let essence: String = load.essence()
+    let is_css: bool = essence == "text/css"
+    if !is_css && load.is_nosniff() {
+        p->log_error(
+            "Refused to apply style from '${address}' because its MIME type ('${load.type_text()}') is not a supported stylesheet MIME type, and strict MIME checking is enabled.",
+        )
+        return Verdict.Refused
+    }
+    if !load.is_ok() {
+        return Verdict.Failed
+    }
+    let is_unknown: bool = load.type_text() == "" || essence == "application/x-unknown-content-type"
+    if is_css || is_unknown || (p.is_quirky() && !load.is_opaque()) {
+        return Verdict.Applies
+    }
+    return Verdict.Empty
+}
+
+fn (p: Page).is_quirky() bool {
+    return p.dom.quirks(p.document) == dom::Quirks.Yes
+}
+
+// Scripts that waited for sheets may go on.
+fn (p: mut Page)->sheet_no_longer_blocks() {
+    if !p.sheets.blocks_scripts() {
+        p->advance_soon()
+    }
+}
+
+// The sheet is there, or it is known that it won't be: what the page hid may ask for pictures and
+// fonts now.
+fn (p: mut Page)->sheet_shows_page(at: usize) {
+    if p.sheets.items[at].hides {
+        p.sheets.items[at].hides = false
+        p->mind_change()
+    }
+}

@@ -1,0 +1,35 @@
+<!DOCTYPE html><!-- shot {"width": 900, "height": 640} -->
+<style>
+body{margin:10px;font:14px Arial}
+.row{display:flex;gap:16px;margin-bottom:12px;align-items:flex-start}
+td,th{padding:4px 8px}
+.s{border-spacing:4px 6px;border:2px solid #333;background:#eef}
+.s td{border:1px solid #888}
+.g thead{background:linear-gradient(90deg,#fc0,#0cf)}
+.g tbody{background:linear-gradient(#cfc,#ccf)}
+.g tbody tr:nth-child(2){background:linear-gradient(90deg,rgba(255,0,0,.4),rgba(0,0,255,.4))}
+.col col:nth-child(2){background:#fdd}
+.col colgroup{background:#dfd}
+.sh tr{box-shadow:0 0 4px #00f}
+.sh tbody{box-shadow:0 2px 6px #000}
+.e{empty-cells:hide}
+.e td{background:#cdf;border:1px solid #06c}
+.r td{border-radius:6px;background:#fe8}
+.r tr{background:#8cf}
+</style>
+<div class=row>
+<table class=s><caption style="background:#ddd;border:1px solid red">Caption</caption><tr><td>a<td>b<td>c<tr><td>d<td>e<td>f</table>
+<table class="g"><thead><tr><th>one<th>two<th>three</thead><tbody><tr><td>a<td>b<td>c<tr><td>d<td>e<td>f<tr><td colspan=2>wide<td>g</table>
+<table class="col s"><colgroup><col><col></colgroup><col><tr><td>a<td>b<td>c<tr><td>d<td rowspan=2>e<td>f<tr><td>g<td>h</table>
+<table class="sh"><tr><td>a<td>b<tr><td>c<td>d</table>
+<table class="e s"><tr><td>a<td><td>c<tr><td><td>e<td>f</table>
+<table class="r"><tr><td>a<td>b<tr><td>c<td>d</table>
+</div>
+<div class=row>
+<table class="s" style="border-radius:10px;box-shadow:0 2px 8px #0008"><tr><td>a<td>b<tr><td>c<td>d</table>
+<table style="caption-side:bottom" class=s><caption>Below</caption><tr><td>a<td>b</table>
+<table dir=rtl class="col s"><colgroup><col></colgroup><col><col><tr><td>a<td>b<td>c<tr><td>d<td>e<td>f</table>
+<table class=s style="background:linear-gradient(45deg,#fff,#f80)"><tr style="visibility:collapse"><td>a<td>b<tr><td>c<td>d<tr><td>e<td>f</table>
+<table class=s><tr style="background:#8f8"><td style="position:relative;left:5px;top:3px;background:#f008">c<td>d<tr style="opacity:.5;background:#f8f"><td>e<td>f</table>
+<table class=s><tr style="outline:2px solid red"><td>c<td style="outline:2px dashed blue">d<tr><td style="vertical-align:bottom;height:50px;background:#fc8">e<td style="background:url(pic.png)">f</table>
+</div>

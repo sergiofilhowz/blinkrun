@@ -1,0 +1,685 @@
+import css
+import dom
+import jsvm
+import layout
+import std::math
+import text::utf16
+
+// Where a caret goes for a point, and where it stands: Blink's `PositionForPoint` and
+// `LocalCaretRect`.
+
+// The nearest place for a caret, also when the point is outside of all text. In an `input` or
+// `textarea` the node is the field, and the offset counts in the text it shows.
+pub fn (p: Page).caret_at(at: Point) Position {
+    return p.beside_island(p.caret_hit(at))
+}
+
+// At the edge of something in a line that isn't edited, in what is, the caret is beside that:
+// `AdjustForEditingBoundary`.
+fn (p: Page).beside_island(place: Position) Position {
+    if place.node == 0 || !p.dom.is_text(place.node) || p.is_editable(place.node) {
+        return place
+    }
+    let island: u32 = p.island_around(place.node, p.document)
+    if island == 0 || p.is_block(island) {
+        return place
+    }
+    if place.offset == 0 && p.dom.next_in_tree(island, island) == place.node {
+        return p.before_node(island)
+    }
+    let is_last: bool = p.dom.next_in_tree(place.node, island) == 0
+    if is_last && place.offset == p.length_of(place.node) {
+        return p.after_node(island)
+    }
+    return place
+}
+
+fn (p: Page).caret_hit(at: Point) Position {
+    let hit: Hit = p.hit_test(at)
+    let element: u32 = hit.element
+    if element == 0 {
+        return Position{ node: 0, offset: 0 }
+    }
+    if p.is_text_field(element) {
+        return p.caret_near_in(element, at)
+    }
+    var b: layout::BoxId = hit.box
+    if b == 0 {
+        b = p.box(element)
+    }
+    if b != 0 && p.is_in_lines(b) {
+        b = p.view.boxes.tree.line_root(p.view.boxes.tree.parent(b))
+    }
+    return p.caret_in_box(b, at) ?? Position{ node: element, offset: 0 }
+}
+
+// The same within a node, wherever the point is.
+pub fn (p: Page).caret_in(root: u32, at: Point) Position {
+    let there: Position = p.caret_at(at)
+    if there.node == root || (there.node != 0 && p.dom.contains_deep(root, there.node)) {
+        return there
+    }
+    return p.caret_near_in(root, at)
+}
+
+fn (p: Page).caret_near_in(root: u32, at: Point) Position {
+    let node: u32
+    if root == p.document {
+        node = p.dom.document_element(root)
+    } else {
+        node = root
+    }
+    if p.is_text_field(node) {
+        let editor: layout::BoxId = p.editor_box(node)
+        if editor != 0 {
+            let found: ?Position = p.caret_in_box(editor, at)
+            if found != null && found.node == node {
+                return found
+            }
+        }
+        return Position{ node: node, offset: 0 }
+    }
+    var b: layout::BoxId = p.box(node)
+    if b != 0 && p.is_in_lines(b) {
+        b = p.view.boxes.tree.line_root(p.view.boxes.tree.parent(b))
+    }
+    return p.caret_in_box(b, at) ?? Position{ node: node, offset: 0 }
+}
+
+// The box that holds the text of a field, 0 for none.
+fn (p: Page).editor_box(field: u32) layout::BoxId {
+    let t: layout::Tree = p.view.boxes.tree
+    var at: layout::BoxId = t.first(p.box(field))
+    for at != 0 {
+        if t.part(at) == layout::Part.InnerEditor {
+            return at
+        }
+        let below: layout::BoxId = t.first(at)
+        if below != 0 && t.part(at) != layout::Part.Placeholder {
+            at = below
+        } else {
+            at = t.next(at)
+        }
+    }
+    return 0
+}
+
+fn (p: Page).caret_in_box(b: layout::BoxId, at: Point) ?Position {
+    if b == 0 || !p.view.boxes.work.is_laid_out(b) {
+        return null
+    }
+    let inside: ?layout::Point = p.into_box(b, layout::Point{ x: at.x, y: at.y })
+    if inside == null {
+        return null
+    }
+    return p.caret_near(b, inside.x, inside.y)
+}
+
+// `x` and `y` are from the corner of the border box, in 1/64 px.
+fn (p: Page).caret_near(b: layout::BoxId, x: f64, y: f64) ?Position {
+    let t: layout::Tree = p.view.boxes.tree
+    let by: layout::Offset = p.scrolled(b)
+    let px: f64 = x + f64(by.x)
+    let py: f64 = y + f64(by.y)
+    if t.has(b, layout::INLINE_CHILDREN) {
+        return p.caret_in_lines(b, px, py)
+    }
+    if t.is_replaced(b) {
+        return p.caret_beside(b, x >= f64(p.geometry(b).w) / 2.0)
+    }
+    let across: bool = t.kind(b) == layout::BoxKind.Flex || t.kind(b) == layout::BoxKind.Grid
+    var best: layout::BoxId = 0
+    var best_distance: f64 = f64.INF
+    var c: layout::BoxId = t.first(b)
+    for c != 0 {
+        let next: layout::BoxId = t.next(c)
+        if t.is_out_of_flow(c) || !p.view.boxes.work.is_laid_out(c) || !p.holds_carets(c) {
+            c = next
+            continue
+        }
+        let place: layout::Offset = p.view.boxes.place_of(c)
+        let g: layout::Geometry = p.geometry(c)
+        if across {
+            let dx: f64 = distance(px, f64(place.x), f64(place.x + g.w))
+            let dy: f64 = distance(py, f64(place.y), f64(place.y + g.h))
+            if dx * dx + dy * dy < best_distance {
+                best = c
+                best_distance = dx * dx + dy * dy
+            }
+        } else {
+            best = c
+            if py < f64(place.y + g.h) {
+                break
+            }
+        }
+        c = next
+    }
+    if best == 0 {
+        let node: u32 = p.element_of(t.boxes[usize(b)].node)
+        if node == 0 {
+            return null
+        }
+        return Position{ node: node, offset: 0 }
+    }
+    let place: layout::Offset = p.view.boxes.place_of(best)
+    return p.caret_in_child(b, best, px - f64(place.x), py - f64(place.y))
+}
+
+// From outside no caret gets into a field, into an editor, or into what isn't edited within one: it
+// stands beside.
+fn (p: Page).caret_in_child(b: layout::BoxId, child: layout::BoxId, x: f64, y: f64) ?Position {
+    if !p.is_edge_of_editing(b, child) {
+        return p.caret_near(child, x, y)
+    }
+    let is_rtl: bool = (p.box_style(child).wd & 1) == 1
+    let is_right: bool = x >= f64(p.geometry(child).w) / 2.0
+    return p.caret_beside(child, is_right != is_rtl)
+}
+
+// `PositionForPointRespectingEditingBoundaries`
+fn (p: Page).is_edge_of_editing(b: layout::BoxId, child: layout::BoxId) bool {
+    let t: layout::Tree = p.view.boxes.tree
+    let node: u32 = t.boxes[usize(child)].node
+    if t.part(child) != layout::Part.Main || !p.dom.is_element(node) {
+        return false
+    }
+    if p.is_text_field(node) {
+        return true
+    }
+    var around: layout::BoxId = b
+    for around != 0 && t.part(around) != layout::Part.Main {
+        around = t.parent(around)
+    }
+    if around == 0 || around == t.root || t.has(around, layout::ROOT) {
+        return false
+    }
+    let outer: u32 = p.element_of(t.boxes[usize(around)].node)
+    return p.is_editable(outer) != p.is_editable(node)
+}
+
+fn distance(n: f64, from: f64, to: f64) f64 {
+    if n < from {
+        return from - n
+    }
+    if n > to {
+        return n - to
+    }
+    return 0.0
+}
+
+// Boxes of markers and backdrops, and boxes without height that show nothing, are passed over.
+fn (p: Page).holds_carets(b: layout::BoxId) bool {
+    let part: layout::Part = p.view.boxes.tree.part(b)
+    if part == layout::Part.Marker || part == layout::Part.Backdrop {
+        return false
+    }
+    let g: layout::Geometry = p.geometry(b)
+    return g.h != 0 || p.view.boxes.tree.first(b) != 0
+}
+
+// Before or after an element, as a place in its parent.
+fn (p: Page).caret_beside(b: layout::BoxId, after: bool) ?Position {
+    let node: u32 = p.element_of(p.view.boxes.tree.boxes[usize(b)].node)
+    let parent: u32 = p.dom.node(node).parent
+    if node == 0 || parent == 0 {
+        return null
+    }
+    var offset: u32 = p.dom.index(node)
+    if after {
+        offset += 1
+    }
+    return Position{ node: parent, offset: offset }
+}
+
+fn (p: Page).caret_in_lines(root: layout::BoxId, x: f64, y: f64) ?Position {
+    let t: layout::Tree = p.view.boxes.tree
+    let owner: u32 = p.element_of(t.boxes[usize(root)].node)
+    let set: layout::LineSet = p.view.boxes.line_set(root)
+    var chosen: ?usize = null
+    // Above all lines the caret goes to the start of the first, below them to the end of the last.
+    var side: i32 = 0
+    for i, line in set.lines {
+        if (line.flags & layout::LINE_EMPTY) != 0 {
+            continue
+        }
+        if chosen == null && y < f64(line.y) {
+            side = -1
+        }
+        chosen = i
+        if y < f64(line.y + line.h) {
+            break
+        }
+        if i == set.lines.len() - 1 {
+            side = 1
+        }
+    }
+    if chosen == null {
+        if owner == 0 {
+            return null
+        }
+        return Position{ node: owner, offset: 0 }
+    }
+    let line: layout::Line = set.lines[chosen]
+    let rtl: bool = (line.flags & layout::LINE_RTL) != 0
+    var px: f64 = x
+    if side != 0 {
+        px = f64.INF
+        if (side < 0) != rtl {
+            px = -f64.INF
+        }
+    }
+    var best: u32 = 0
+    var best_distance: f64 = f64.INF
+    var best_is_text = false
+    for at in line.first..<line.end {
+        let f: layout::Fragment = set.fragments[usize(at)]
+        if (f.flags & layout::FRAGMENT_HIDDEN) != 0 {
+            continue
+        }
+        let is_text: bool
+        match f.kind {
+            layout::FragmentKind.Text => is_text = t.kind(f.box) == layout::BoxKind.Text
+            layout::FragmentKind.Atomic, layout::FragmentKind.BlockInside => is_text = true
+            _ => continue
+        }
+        let far: f64
+        if px == f64.INF {
+            far = -f64(f.x + f.w)
+        } else if px == -f64.INF {
+            far = f64(f.x)
+        } else if px >= f64(f.x) && px < f64(f.x + f.w) {
+            // Where one ends and another begins it is the other's.
+            far = -1.0
+        } else {
+            far = distance(px, f64(f.x), f64(f.x + f.w))
+        }
+        // The sign of a `<br>` counts only where nothing else stands.
+        if (
+            best == 0
+            || (is_text && !best_is_text)
+            || (is_text == best_is_text && far < best_distance)
+        ) {
+            best = at
+            best_distance = far
+            best_is_text = is_text
+        }
+    }
+    if best == 0 {
+        if owner == 0 {
+            return null
+        }
+        return Position{ node: owner, offset: 0 }
+    }
+    let f: layout::Fragment = set.fragments[usize(best)]
+    if f.kind != layout::FragmentKind.Text {
+        let place: layout::Offset = p.view.boxes.place_of(f.box)
+        return p.caret_in_child(root, f.box, px - f64(place.x), y - f64(place.y))
+    }
+    if t.kind(f.box) != layout::BoxKind.Text {
+        return p.caret_beside(f.box, false)
+    }
+    return p.place_of_byte(root, f.box, p.byte_near(root, f, px))
+}
+
+// The byte of the lines' text whose left edge is nearest.
+fn (p: Page).byte_near(root: layout::BoxId, f: layout::Fragment, x: f64) u32 {
+    let n: layout::InlineItems = p.view.boxes.items_of(root)
+    if n.items[usize(f.item)].kind == layout::ItemKind.Newline {
+        return f.start
+    }
+    let rtl: bool = (f.level & 1) == 1
+    var along: f64 = x - f64(f.x)
+    if rtl {
+        along = f64(f.x + f.w) - x
+    }
+    let start: i64 = n.sums[usize(f.start)]
+    // In 1/65536 px, as the sums are.
+    let want: f64 = along * 1024.0
+    var best: u32 = f.start
+    var best_distance: f64 = math::abs(want)
+    if want == f64.INF {
+        return f.end
+    }
+    if want == -f64.INF {
+        return f.start
+    }
+    var last: i64 = start
+    for at in (f.start + 1)..=f.end {
+        let sum: i64 = n.sums[usize(at)]
+        // Bytes in the middle of a character stand where it begins.
+        if sum == last && at != f.end {
+            continue
+        }
+        last = sum
+        let far: f64 = math::abs(want - f64(sum - start))
+        if far < best_distance {
+            best = at
+            best_distance = far
+        } else if f64(sum - start) > want {
+            break
+        }
+    }
+    return best
+}
+
+// A byte of the lines' text as a place in the document.
+fn (p: Page).place_of_byte(root: layout::BoxId, b: layout::BoxId, byte: u32) ?Position {
+    let n: layout::InlineItems = p.view.boxes.items_of(root)
+    var offset: u32 = 0
+    for unit in n.map {
+        if unit.box != b || unit.kind == layout::MapKind.Gone {
+            continue
+        }
+        if byte < unit.start {
+            break
+        }
+        if unit.kind == layout::MapKind.Same {
+            offset = math::min(unit.from + (byte - unit.start), unit.to)
+        } else if byte == unit.start {
+            offset = unit.from
+        } else {
+            offset = unit.to
+        }
+        if byte < unit.end {
+            break
+        }
+    }
+    let it: layout::BoxNode = p.view.boxes.tree.boxes[usize(b)]
+    if it.data != 0 || !p.dom.is_text(it.node) {
+        // Text that the tree doesn't have: of a control, or generated.
+        let owner: u32 = p.element_of(it.node)
+        if owner == 0 {
+            return null
+        }
+        if !p.is_text_field(owner) {
+            return Position{ node: owner, offset: 0 }
+        }
+        let shown: String = p.view.boxes.tree.texts[usize(it.data)]
+        return Position{
+            node: owner,
+            offset: dom::utf16_length(shown[..<math::min(usize(offset), shown.len())]),
+        }
+    }
+    let data: String = p.dom.node(it.node).data
+    let end: usize = math::min(usize(offset), data.len())
+    return Position{ node: it.node, offset: dom::utf16_length(data[..<end]) }
+}
+
+// ---- where a caret stands ----------------------------------------------------------------------------------------------------------
+
+// A caret in the window, one pixel wide.
+pub fn (p: Page).caret_rect(place: Position) Rect {
+    let r: ?Rect = p.caret_box(place)
+    if r == null {
+        return Rect{ x: 0.0, y: 0.0, width: 1.0, height: 0.0 }
+    }
+    let x: ?f64 = p.caret_on_pixel(place, r)
+    return Rect{ x: x ?? r.x, y: r.y, width: 1.0, height: r.height }
+}
+
+// Whether lines end at the right: a caret there keeps within them.
+fn (p: Page).has_carets_right(root: layout::BoxId) bool {
+    let s: layout::BoxStyle = p.box_style(root)
+    let is_rtl: bool = (s.wd & 1) == 1
+    match s.text_align {
+        css::TextAlign.Right, css::TextAlign.WebkitRight => return true
+        css::TextAlign.Start, css::TextAlign.Justify => return is_rtl
+        css::TextAlign.End => return !is_rtl
+        _ => return false
+    }
+}
+
+// A caret in a line stands on a whole pixel of its block, the one that its place is in, and within
+// the block or the line: `ComputeLocalCaretRectAtTextOffset`.
+fn (p: Page).caret_on_pixel(place: Position, r: Rect) ?f64 {
+    let b: layout::BoxId
+    if p.dom.is_text(place.node) {
+        b = p.text_box_at(place.node, p.byte_of(place))
+    } else if p.is_text_field(place.node) {
+        b = p.text_box(place.node)
+    } else {
+        return null
+    }
+    if b == 0 {
+        return null
+    }
+    let t: layout::Tree = p.view.boxes.tree
+    let root: layout::BoxId = t.line_root(t.parent(b))
+    if root == 0 || !p.view.boxes.work.is_laid_out(root) || t.boxes[usize(root)].lines == 0 {
+        return null
+    }
+    if layout::is_vertical(p.box_style(root).wd) {
+        return null
+    }
+    let at: ?layout::Point = p.into_box(root, layout::Point{ x: r.x, y: r.y + r.height / 2.0 })
+    if at == null {
+        return null
+    }
+    let k: layout::Offset = p.scrolled(root)
+    let x: f64 = (at.x + f64(k.x)) / UNIT
+    let y: f64 = at.y + f64(k.y)
+    var low: f64 = 0.0
+    var high: f64 = f64(p.geometry(root).w) / UNIT
+    let is_right: bool = p.has_carets_right(root)
+    for line in p.view.boxes.line_set(root).lines {
+        if y < f64(line.y + line.h) {
+            let left: f64 = f64(line.x) / UNIT
+            let right: f64 = f64(line.x + line.w) / UNIT
+            if is_right {
+                low = math::min(0.0, left)
+                high = right
+            } else {
+                low = left
+                high = math::max(high, right)
+            }
+            break
+        }
+    }
+    let cut: f64 = math::min(math::max(x, math::ceil(low)), math::floor(high - 1.0))
+    // The sums of the widths were cut to 1/64 px.
+    return r.x + math::floor(cut + 1.0 / UNIT) - x
+}
+
+// Without a width; null for a place that has no box.
+fn (p: Page).caret_box(place: Position) ?Rect {
+    if p.dom.is_text(place.node) {
+        let byte: u32 = p.byte_of(place)
+        let b: layout::BoxId = p.text_box_at(place.node, byte)
+        if b == 0 {
+            return null
+        }
+        return p.caret_in_text(b, byte)
+    }
+    if p.is_text_field(place.node) {
+        return p.caret_in_field(place)
+    }
+    let child: u32 = p.dom.child_at(place.node, place.offset)
+    if child != 0 && p.box(child) != 0 {
+        let r: Rect = p.rect(child)
+        return Rect{ x: r.x, y: r.y, width: 0.0, height: r.height }
+    }
+    if place.offset > 0 {
+        let before: u32 = p.dom.child_at(place.node, place.offset - 1)
+        if before != 0 && p.box(before) != 0 {
+            let r: Rect = p.rect(before)
+            return Rect{ x: r.x + r.width, y: r.y, width: 0.0, height: r.height }
+        }
+    }
+    let b: layout::BoxId = p.own_box(place.node)
+    if b == 0 {
+        return null
+    }
+    return p.empty_caret(b)
+}
+
+// The start of a box without text: a line high.
+fn (p: Page).empty_caret(b: layout::BoxId) Rect {
+    var r: layout::Rect = p.content_box(b)
+    r.w = 0
+    r.h = i32(p.styled.engine.style_at(p.box_style(b).id).font_size * 1.15 * 64.0)
+    return p.out_bounds(p.out_of_box(b, r).bounds())
+}
+
+fn (p: Page).caret_in_field(place: Position) ?Rect {
+    let editor: layout::BoxId = p.editor_box(place.node)
+    if editor == 0 {
+        return null
+    }
+    let b: layout::BoxId = p.text_box(place.node)
+    if b == 0 {
+        return p.empty_caret(editor)
+    }
+    let t: layout::Tree = p.view.boxes.tree
+    let shown: String = t.texts[usize(t.boxes[usize(b)].data)]
+    let byte = u32(utf16::byte_offset(shown, usize(place.offset)))
+    return p.caret_in_text(b, byte) ?? p.empty_caret(editor)
+}
+
+// A caret before a byte of a text box's own text.
+fn (p: Page).caret_in_text(b: layout::BoxId, byte: u32) ?Rect {
+    let found: ?layout::Fragment = p.fragment_of(b, byte)
+    if found == null {
+        return null
+    }
+    let f: layout::Fragment = found
+    let t: layout::Tree = p.view.boxes.tree
+    let root: layout::BoxId = t.line_root(t.parent(b))
+    let at: u32 = p.byte_in_lines(root, b, byte)
+    let by: layout::Offset = p.view.boxes.inline_shift(t.parent(b))
+    let r = layout::Rect{ x: f.x + p.advance_to(root, f, at) + by.x, y: f.y + by.y, w: 0, h: f.h }
+    let k: layout::Offset = p.scrolled(root)
+    return p.out_bounds(p.out_of_box(root, r.moved(-k.x, -k.y)).bounds())
+}
+
+// The fragment that shows a byte of a text box's own text; where a line breaks, that of the next
+// line.
+fn (p: Page).fragment_of(b: layout::BoxId, byte: u32) ?layout::Fragment {
+    let t: layout::Tree = p.view.boxes.tree
+    let root: layout::BoxId = t.line_root(t.parent(b))
+    if root == 0 || !p.view.boxes.work.is_laid_out(root) || t.boxes[usize(root)].lines == 0 {
+        return null
+    }
+    let at: u32 = p.byte_in_lines(root, b, byte)
+    let set: layout::LineSet = p.view.boxes.line_set(root)
+    var chosen: u32 = 0
+    var next: u32 = p.view.boxes.work.first_fragment[usize(b)]
+    for next != 0 {
+        let f: layout::Fragment = set.fragments[usize(next)]
+        if chosen == 0 || f.start <= at {
+            chosen = next
+        }
+        next = f.next
+    }
+    if chosen == 0 {
+        return null
+    }
+    return set.fragments[usize(chosen)]
+}
+
+// From the left of a fragment to a byte in it, in 1/64 px.
+fn (p: Page).advance_to(root: layout::BoxId, f: layout::Fragment, byte: u32) i32 {
+    let n: layout::InlineItems = p.view.boxes.items_of(root)
+    let at: u32 = math::max(math::min(byte, f.end), f.start)
+    let along = i32((n.sums[usize(at)] - n.sums[usize(f.start)]) >> 10)
+    if (f.level & 1) == 1 {
+        return f.w - math::min(along, f.w)
+    }
+    return math::min(along, f.w)
+}
+
+// The left and the right end of some bytes of a fragment, from its left: whole 1/64 px around them,
+// as Blink takes them.
+fn (p: Page).part_of_fragment(root: layout::BoxId, f: layout::Fragment, from: u32, to: u32) [2]i32 {
+    if from <= f.start && to >= f.end {
+        return [0, f.w]
+    }
+    let n: layout::InlineItems = p.view.boxes.items_of(root)
+    let begin: i64 = n.sums[usize(f.start)]
+    let a: i64 = n.sums[usize(from)] - begin
+    let z: i64 = n.sums[usize(to)] - begin
+    let left = i32(a >> 10)
+    let right = i32((z + 1023) >> 10)
+    if (f.level & 1) == 1 {
+        return [math::max(f.w - right, 0), f.w - math::min(left, f.w)]
+    }
+    return [math::min(left, f.w), math::min(right, f.w)]
+}
+
+// The byte of the lines' text for one of the node's text, of which the box may hold only what
+// `::first-letter` left; what was left out stands where the next thing begins.
+fn (p: Page).byte_in_lines(root: layout::BoxId, b: layout::BoxId, byte: u32) u32 {
+    var at: u32 = 0
+    for unit in p.view.boxes.items_of(root).map {
+        if unit.box != b {
+            continue
+        }
+        if byte < unit.from {
+            break
+        }
+        if unit.kind == layout::MapKind.Same {
+            at = math::min(unit.start + (byte - unit.from), unit.end)
+        } else if byte == unit.from {
+            at = unit.start
+        } else {
+            at = unit.end
+        }
+        if byte < unit.to {
+            break
+        }
+    }
+    return at
+}
+
+// ---- for the focus ------------------------------------------------------------------------------------------------------------------
+
+// Whether the user can scroll what is in an element: the keyboard gets there then.
+fn (p: Page).is_scroller(node: u32) bool {
+    if p.scroller_box(node) == 0 || node == p.document {
+        return false
+    }
+    let s: css::Style = p.styled.engine.style(node)
+    let range: ScrollRange = p.scroll_range(p.scroller_box(node))
+    if (
+        (s.overflow_x == css::Overflow.Auto || s.overflow_x == css::Overflow.Scroll)
+        && range.high.x > range.low.x
+    ) {
+        return true
+    }
+    return (
+        (s.overflow_y == css::Overflow.Auto || s.overflow_y == css::Overflow.Scroll)
+        && range.high.y > range.low.y
+    )
+}
+
+// The state of a node changed: styles follow when somebody asks.
+fn (p: mut Page)->states_changed() {
+    if p.watches_boxes() {
+        p.frames.wanted = true
+    }
+}
+
+// What got the focus comes into view: a field with its caret, where something else is edited the
+// caret alone. Of what is selected there Blink shows nothing.
+fn (p: mut Page)->reveal_focus(vm: mut jsvm::Vm, node: u32) {
+    let place: ScrollPlace = ScrollPlace.CenterIfNeeded
+    let is_field: bool = p.is_text_field(node)
+    if is_field && p.is_input(node) {
+        p->reveal(mut vm, node, null, place, place)
+    }
+    if is_field || p.is_editing_host(node) {
+        let it: ?Chosen = p.chosen()
+        if it != null && it.is_caret() {
+            p->show_caret_at(mut vm, it.focus, place)
+        }
+        return
+    }
+    p->reveal(mut vm, node, null, place, ScrollPlace.CenterIfHidden)
+}
+
+// The computed style of an element, null outside of the page and inside of `display: none`.
+fn (p: Page).style_or_none(node: u32) ?css::Style in p {
+    if node == 0 || p.styled.engine.style_id(node) == 0 {
+        return null
+    }
+    return p.styled.engine.style(node)
+}

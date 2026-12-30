@@ -1,0 +1,288 @@
+import jsvm
+import std::math
+
+// Where events of a pointer are, seen from the window, the page and the target, and the ways to say
+// how a pen is held.
+
+// Towards zero, as `long` takes a number. Far too large ones become 0, which is what matters here.
+fn toward_zero(n: f64) f64 {
+    if math::is_nan(n) || n >= 2147483648.0 || n <= -2147483649.0 {
+        return 0.0
+    }
+    return f64(i32(n))
+}
+
+// Whether an event tells places in whole pixels: all but the moves and presses of a pointer.
+fn (p: Page).has_whole_places(event: u32) bool {
+    if p.dom_events.class(event) != CLASS_POINTER_EVENT {
+        return true
+    }
+    let kind: u32 = p.dom_events.at(event).kind
+    let known: InputNames = p.input.names
+    return kind == p.names.click || kind == known.auxclick || kind == known.contextmenu
+}
+
+fn (p: Page).event_coordinate(event: u32, n: f64) f64 {
+    if p.has_whole_places(event) {
+        return math::floor(n)
+    }
+    return n
+}
+
+fn (p: Page).wheel_delta(event: u32) i32 {
+    let it: PointerData = p.dom_events.at(event).pointer
+    if it.tilt_y != 0 {
+        return it.tilt_y
+    }
+    return it.tilt_x
+}
+
+pub fn (p: mut Page)->mouse_event_page_x(this: u32) f64 {
+    let x: f64 = p.dom_events.at(this).mouse.client_x + p->window_offset().x
+    return p.event_coordinate(this, x)
+}
+
+pub fn (p: mut Page)->mouse_event_page_y(this: u32) f64 {
+    let y: f64 = p.dom_events.at(this).mouse.client_y + p->window_offset().y
+    return p.event_coordinate(this, y)
+}
+
+// The place in the padding box of the target, or of its nearest ancestor with a box. An event that
+// was not dispatched yet gives the place in the page.
+fn (p: mut Page)->event_offset(event: u32) ?Point {
+    let state: EventState = p.dom_events.at(event)
+    let node: u32 = state.target.as_node()
+    if node == 0 {
+        return null
+    }
+    // A click that no pointer made has no place.
+    if state.pointer.id == -1 {
+        return Point{ x: 0.0, y: 0.0 }
+    }
+    let at = Point{ x: state.mouse.client_x, y: state.mouse.client_y }
+    let inside: Point = p->place_in(node, at)
+    if !p.has_whole_places(event) {
+        return inside
+    }
+    return Point{ x: math::round(inside.x), y: math::round(inside.y) }
+}
+
+pub fn (p: mut Page)->mouse_event_offset_x(this: u32) f64 {
+    let inside: ?Point = p->event_offset(this)
+    if inside == null {
+        return p->mouse_event_page_x(this)
+    }
+    return inside.x
+}
+
+pub fn (p: mut Page)->mouse_event_offset_y(this: u32) f64 {
+    let inside: ?Point = p->event_offset(this)
+    if inside == null {
+        return p->mouse_event_page_y(this)
+    }
+    return inside.y
+}
+
+// The place from the corner of the nearest box with a layer of its own around the target.
+pub fn (p: mut Page)->mouse_event_layer_x(this: u32) f64 {
+    let node: u32 = p.dom_events.at(this).target.as_node()
+    let x: f64 = p.dom_events.at(this).mouse.client_x
+    if node == 0 {
+        return math::floor(p->mouse_event_page_x(this))
+    }
+    return math::floor(x - p->layer_corner(node).x)
+}
+
+pub fn (p: mut Page)->mouse_event_layer_y(this: u32) f64 {
+    let node: u32 = p.dom_events.at(this).target.as_node()
+    let y: f64 = p.dom_events.at(this).mouse.client_y
+    if node == 0 {
+        return math::floor(p->mouse_event_page_y(this))
+    }
+    return math::floor(y - p->layer_corner(node).y)
+}
+
+fn (p: Page).is_pointer_event(event: u32) bool {
+    return p.dom_events.class(event) == CLASS_POINTER_EVENT
+}
+
+pub fn pointer_type(kind: u32) String {
+    match kind {
+        1 => return "mouse"
+        2 => return "pen"
+        3 => return "touch"
+        _ => return ""
+    }
+}
+
+// ---- how a pen is held ---------------------------------------------------------------------------------------
+
+struct Tilt {
+    x: i32,
+    y: i32,
+}
+
+struct Slant {
+    altitude: f64,
+    azimuth: f64,
+}
+
+const DEGREES: f64 = 57.29577951308232
+
+const HALF_PI: f64 = 1.5707963267948966
+
+// The conversions of the Pointer Events specification, corner cases and all.
+fn (t: Tilt).slant() Slant {
+    var azimuth: f64 = 0.0
+    let x: f64 = f64(t.x) / DEGREES
+    let y: f64 = f64(t.y) / DEGREES
+    let flat: bool = t.x == 90 || t.x == -90 || t.y == 90 || t.y == -90
+    if t.x == 0 {
+        if t.y > 0 {
+            azimuth = HALF_PI
+        } else if t.y < 0 {
+            azimuth = 3.0 * HALF_PI
+        }
+    } else if t.y == 0 {
+        if t.x < 0 {
+            azimuth = 2.0 * HALF_PI
+        }
+    } else if !flat {
+        azimuth = math::atan2(math::tan(y), math::tan(x))
+        if azimuth < 0.0 {
+            azimuth += 4.0 * HALF_PI
+        }
+    }
+    let altitude: f64
+    if flat {
+        altitude = 0.0
+    } else if t.x == 0 {
+        altitude = HALF_PI - math::abs(y)
+    } else if t.y == 0 {
+        altitude = HALF_PI - math::abs(x)
+    } else {
+        let across: f64 = math::tan(x)
+        let along: f64 = math::tan(y)
+        altitude = math::atan(1.0 / math::sqrt(across * across + along * along))
+    }
+    return Slant{ altitude: altitude, azimuth: azimuth }
+}
+
+fn (s: Slant).tilt() Tilt {
+    if s.altitude != 0.0 {
+        let rise: f64 = math::tan(s.altitude)
+        let x: f64 = math::atan(math::cos(s.azimuth) / rise) * DEGREES
+        let y: f64 = math::atan(math::sin(s.azimuth) / rise) * DEGREES
+        return Tilt{ x: i32(math::round(x)), y: i32(math::round(y)) }
+    }
+    // A pen that lies flat points along an axis or into a quarter.
+    let turn: f64 = s.azimuth
+    var out = Tilt{ x: 0, y: 0 }
+    if turn < HALF_PI || turn > 3.0 * HALF_PI {
+        out.x = 90
+    } else if turn > HALF_PI && turn < 3.0 * HALF_PI {
+        out.x = -90
+    }
+    if turn > 0.0 && turn < 2.0 * HALF_PI {
+        out.y = 90
+    } else if turn > 2.0 * HALF_PI && turn < 4.0 * HALF_PI {
+        out.y = -90
+    }
+    return out
+}
+
+fn (init: PointerEventInit).data() PointerData {
+    let kind: u32
+    match init.pointer_type {
+        "mouse" => kind = 1
+        "pen" => kind = 2
+        "touch" => kind = 3
+        _ => kind = 0
+    }
+    var tilt = Tilt{ x: init.tilt_x ?? 0, y: init.tilt_y ?? 0 }
+    var slant = Slant{
+        altitude: init.altitude_angle ?? HALF_PI,
+        azimuth: init.azimuth_angle ?? 0.0,
+    }
+    let tilted: bool = init.tilt_x != null || init.tilt_y != null
+    let slanted: bool = init.altitude_angle != null || init.azimuth_angle != null
+    // Who tells one of the two gets the other.
+    if tilted && !slanted {
+        slant = tilt.slant()
+    } else if slanted && !tilted {
+        tilt = slant.tilt()
+    }
+    return PointerData{
+        id: init.pointer_id,
+        width: init.width,
+        height: init.height,
+        pressure: init.pressure,
+        tangential_pressure: init.tangential_pressure,
+        tilt_x: tilt.x,
+        tilt_y: tilt.y,
+        twist: init.twist,
+        altitude: slant.altitude,
+        azimuth: slant.azimuth,
+        kind: kind,
+        primary: init.is_primary,
+        persistent_id: init.persistent_device_id,
+    }
+}
+
+// ---- events that one stands for ---------------------------------------------------------------------------------
+
+fn (p: mut Page)->keep_related_events(vm: mut jsvm::Vm, event: u32, init: PointerEventInit) {
+    if init.coalesced_events.len() > 0 {
+        let list: jsvm::Value = p->event_array(mut vm, init.coalesced_events)
+        p.dom_events->at(event).value = list
+    }
+    if init.predicted_events.len() > 0 {
+        let list: jsvm::Value = p->event_array(mut vm, init.predicted_events)
+        p.dom_events->at(event).value2 = list
+    }
+}
+
+fn (p: mut Page)->event_array(vm: mut jsvm::Vm, events: []u32) jsvm::Value {
+    var out = List<jsvm::Value>.new()
+    for event in events {
+        out->push(p->wrap_event(mut vm, event))
+    }
+    return vm->array(out)
+}
+
+pub fn (p: mut Page)->pointer_event_get_coalesced_events(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    let state: EventState = p.dom_events.at(this)
+    let moves: bool = (
+        state.kind == p.input.names.pointermove || state.kind == p.input.names.pointerrawupdate
+    )
+    if state.value.is_null() && state.trusted && moves {
+        // A move of the browser's own stands for itself at least.
+        var twin: EventState = state.clone()
+        twin.path->clear()
+        twin.dispatching = false
+        twin.current = NO_TARGET
+        twin.phase = 0
+        twin.bubbles = false
+        twin.cancelable = false
+        // Which itself stands for none.
+        twin.value = vm->array([])
+        let made: u32 = p.dom_events->add(CLASS_POINTER_EVENT, own twin)
+        let list: jsvm::Value = p->event_array(mut vm, [made])
+        p.dom_events->at(this).value = list
+    }
+    return copied_array(mut vm, p.dom_events.at(this).value)
+}
+
+pub fn (p: Page).pointer_event_get_predicted_events(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    return copied_array(mut vm, p.dom_events.at(this).value2)
+}
+
+fn copied_array(vm: mut jsvm::Vm, list: jsvm::Value) jsvm::Value {
+    var out = List<jsvm::Value>.new()
+    if list.is_object() {
+        for i in 0..<(vm.packed_length(list) ?? 0) {
+            out->push(vm.element(list, i))
+        }
+    }
+    return vm->array(out)
+}

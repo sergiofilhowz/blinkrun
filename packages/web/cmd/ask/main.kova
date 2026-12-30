@@ -1,0 +1,310 @@
+// Asks a page questions that Chromium answered before.
+//
+//     kova run cmd/ask -- script.js...       prints the answers of this browser
+//     kova run cmd/ask -- page.html out.png  paints a page of `pages/shots`
+//     kova test cmd/ask                      compares all of `pages/` with what Chromium said
+//
+// A script is one expression, an object or a promise of one; each member is a question and its
+// answer. `pages/NAME.js` has beside it `NAME.txt`, the answers of Chromium, a line for each:
+// `tools/ask.py` writes them. The page is `<!doctype html><p>x` at http://localhost:5200/, 800 by
+// 600; what it asks for there comes from `pages/files`. Its clock jumps to what is due next, so
+// that nothing waits.
+
+import gfx
+import jsvm
+import jsvm::syntax
+import jslib
+import net::fetch
+import net::headers
+import net::url
+import std
+import std::fs
+import std::mem
+import std::stdout
+import std::time
+import web
+
+const ORIGIN: String = "http://localhost:5200"
+
+// Where the fonts of Playwright's image are, and the files, from the package's directory.
+const FONTS: String = "../../fonts"
+
+const PLAIN: String = "<!doctype html><p>x"
+
+const FILES: String = "pages/files"
+
+fn main(args: []String, io: std::Io) !std::IoError {
+    var browser: Browser = try Browser.open(".", io)
+    if args.len() == 3 && args[2].ends_with(".png") {
+        let page: ?List<u8> = read(args[1], io)
+        if page != null {
+            let made: Shot = browser->shoot(String.over(page), io)
+            var out = try fs::FileWriter.open(args[2], fs::IfExists.Truncate, io)
+            try out->write(made.picture.encode_png(), io)
+            try stdout::print(made.told, io)
+        }
+        return
+    }
+    for name in args[1..] {
+        let code: ?List<u8> = read(name, io)
+        if code == null {
+            try stdout::print("no file: ${name}\n", io)
+            continue
+        }
+        let answers: String = browser->ask(String.over(code), io)
+        try stdout::print(answers, io)
+    }
+}
+
+struct Browser {
+    template: web::Tab,
+    // Lent to the tab that is asked.
+    fonts: ?gfx::FontSystem,
+    // The directory of the package.
+    root: String,
+    // The page itself.
+    html: String,
+}
+
+fn Browser.open(root: String, io: std::Io) Browser!std::IoError {
+    serve_from("${root}/${FILES}")
+    let place: String = "${root}/${FONTS}"
+    let fonts: ?gfx::FontSystem
+    if try fs::stat(place, io) != null {
+        fonts = try gfx::FontSystem.open([place], io)
+    } else {
+        fonts = null
+    }
+    return Browser{
+        template: web::Tab.template(jslib::template()),
+        fonts: own fonts,
+        root: root.clone(),
+        html: PLAIN,
+    }
+}
+
+// A tab with the page loaded and at rest. It has the fonts, which must be taken back.
+fn (b: mut Browser)->load(
+    options: own web::TabOptions,
+    now: mut f64,
+    out: mut String,
+    io: std::Io,
+) web::Tab {
+    var tab: web::Tab = b.template.open(own options)
+    // The oracle answers with routes, and with those Playwright turns Chromium's cache off.
+    tab->set_cache_off(true)
+    // Chromium was asked with an empty list of permissions, which denies them all.
+    tab.page.shared.permissions->push(web::Permission{ origin: "*", name: "" })
+    mem::swap(mut tab.page.shared.machine.fonts, mut b.fonts)
+    tab.page.fetch_now = fetch_waiting
+    tab->navigate(web::MAIN_FRAME, "${ORIGIN}/", "", web::NavigationKind.Push)
+    b.live(mut tab, mut now, mut out, io)
+    return tab
+}
+
+// Runs the script and gives its answers, a line for each.
+fn (b: mut Browser)->ask(code: String, io: std::Io) String {
+    // An hour ahead: a page takes a clock that is close to the machine's for the machine's, and
+    // this one jumps.
+    var now: f64 = f64(time::now(io).unix_seconds() + 3600) * 1000.0
+    var out = ""
+    let size = web::Size{ width: 800.0, height: 600.0 }
+    var tab: web::Tab = b->load(
+        web::TabOptions{ viewport: size, screen: size, .. },
+        mut now,
+        mut out,
+        io,
+    )
+    // Told line by line, so that what came before an error isn't lost.
+    let whole: String = """
+        Promise.resolve(${code}).then((answers) => {
+            for (const [name, answer] of Object.entries(answers)) {
+                const text = typeof answer === "string" ? answer : JSON.stringify(answer);
+                console.log("=" + JSON.stringify(name).slice(1, -1) + "\\t" + JSON.stringify(text ?? "undefined").slice(1, -1));
+            }
+        }, (error) => console.log("=rejected\\t" + error))
+        """
+    let compiled: syntax::Code!syntax::SyntaxError = jsvm::compile(
+        whole,
+        "ask",
+        syntax::Options{ .. },
+    )
+    if compiled.error != null {
+        return "SyntaxError: ${compiled.error.message}\n"
+    }
+    let made: jsvm::Value!jsvm::Thrown = tab.vm->run_script(mut tab.page, compiled)
+    if made.error != null {
+        let thrown: jsvm::Value = tab.vm->take_exception()
+        out->append("thrown: ${shown(mut tab, thrown)}\n")
+    }
+    tab.page->checkpoint(mut tab.vm)
+    b.live(mut tab, mut now, mut out, io)
+    mem::swap(mut tab.page.shared.machine.fonts, mut b.fonts)
+    return out
+}
+
+// A value of the realm of a frame or a worker.
+fn shown_in(tab: mut web::Tab, frame: u32, value: jsvm::Value) String {
+    let there: ?mut web::Tab = mut tab->frame_tab_mut(frame)
+    if there == null {
+        return "?"
+    }
+    return shown(mut there, value)
+}
+
+fn shown(tab: mut web::Tab, value: jsvm::Value) String {
+    let text: String!jsvm::Thrown = tab.vm->to_text(mut tab.page, value)
+    if text.error != null {
+        return "?"
+    }
+    return text
+}
+
+// While a script ran, the clock that it sees went on: the loop's must not be behind it.
+fn catch_up(tab: web::Tab, now: mut f64) {
+    let seen: f64 = tab.page.clock.time()
+    if seen > now {
+        now.* = seen
+    }
+}
+
+// Lets the page go on until nothing is due any more, or for ten seconds of its clock.
+fn (b: Browser).live(tab: mut web::Tab, now: mut f64, out: mut String, io: std::Io) {
+    catch_up(tab, mut now)
+    let last: f64 = now + 10_000.0
+    for _ in 0..<20_000 {
+        tab->run_tasks(b.template, now)
+        catch_up(tab, mut now)
+        var moved: bool = b.serve(mut tab, io)
+        let letters: List<web::Letter> = tab.page.shared->take_mail()
+        tab->receive(letters)
+        // Each frame of the tab that wants to is drawn, and may ask for something too, as a lazy
+        // image that came near.
+        tab->render(now)
+        moved = b.serve(mut tab, io) || moved
+        catch_up(tab, mut now)
+        for event in tab->take_events() {
+            match event {
+                web::PageEvent.Console => {
+                    if event.text.starts_with("=") {
+                        out->append("${event.text[1..]}\n")
+                    } else {
+                        out->append("${event.kind}: ${event.text}\n")
+                    }
+                }
+                web::PageEvent.Thrown => {
+                    out->append("uncaught: ${shown_in(mut tab, event.frame, event.value)}\n")
+                }
+                _ => {}
+            }
+        }
+        if moved {
+            continue
+        }
+        let due: ?f64 = tab.next_deadline()
+        if due == null || due > last {
+            return
+        }
+        if due > now {
+            now.* = due
+        }
+    }
+}
+
+// Answers what the page asked for; whether there was anything.
+fn (b: Browser).serve(tab: mut web::Tab, io: std::Io) bool {
+    let requests: List<web::IoRequest> = tab->take_io()
+    for request in requests {
+        match request {
+            web::IoRequest.Fetch => {
+                let asked: web::FetchRequest = request.request
+                let to: url::Url = asked.ask.url
+                let path: String = to.pathname()
+                let body: ?List<u8>
+                if to.origin().serialize() != ORIGIN || path.contains("..") {
+                    body = null
+                } else if path == "/" {
+                    body = b.html.bytes().clone()
+                } else {
+                    body = read("${b.root}/${FILES}${path}", io)
+                }
+                if body == null {
+                    tab->finish(web::IoEvent.Failed{ id: asked.id, text: "net::ERR_FAILED" })
+                    continue
+                }
+                var fields: headers::Headers = headers::Headers.new()
+                fields->add("content-type", type_of(path))
+                fields->add("content-length", "${body.len()}")
+                let status: u16
+                if asked.ask.headers.first("range") != null {
+                    // Media ask so; they get all of it.
+                    fields->add("content-range", "bytes 0-${body.len() - 1}/${body.len()}")
+                    status = 206
+                } else {
+                    status = 200
+                }
+                tab->finish(
+                    web::IoEvent.Head{
+                        id: asked.id,
+                        answer: fetch::Answer{
+                            kind: fetch::Kind.Basic,
+                            status: status,
+                            reason: "OK",
+                            headers: own fields,
+                            url: to.clone(),
+                            is_redirected: false,
+                            from_cache: false,
+                            body: null,
+                            ..
+                        },
+                    },
+                )
+                tab->finish(web::IoEvent.Body{ id: asked.id, bytes: own body })
+                tab->finish(web::IoEvent.End{ id: asked.id })
+            }
+            _ => {}
+        }
+    }
+    return requests.len() > 0
+}
+
+fn read(name: String, io: std::Io) ?List<u8> {
+    let opened: fs::FileReader!std::IoError = fs::FileReader.open(name, io)
+    if opened.error != null {
+        return null
+    }
+    var file: fs::FileReader = own opened
+    let text: String!std::IoError = file->read_all(64_000_000, io)
+    if text.error != null {
+        return null
+    }
+    return text.bytes().clone()
+}
+
+fn type_of(path: String) String {
+    let at: ?usize = path.last_index_of(".")
+    if at == null {
+        return "text/html; charset=utf-8"
+    }
+    match path[(at + 1)..] {
+        "js" => return "text/javascript; charset=utf-8"
+        "html" => return "text/html; charset=utf-8"
+        "css" => return "text/css; charset=utf-8"
+        "svg" => return "image/svg+xml"
+        "png" => return "image/png"
+        "jpg" => return "image/jpeg"
+        "webp" => return "image/webp"
+        "gif" => return "image/gif"
+        "ttf" => return "font/ttf"
+        "woff2" => return "font/woff2"
+        "webm" => return "video/webm"
+        "mp4" => return "video/mp4"
+        "ogg" => return "audio/ogg"
+        "wav" => return "audio/wav"
+        "mp3" => return "audio/mpeg"
+        "flac" => return "audio/flac"
+        "m4a" => return "audio/mp4"
+        "vtt" => return "text/vtt"
+        _ => return "text/plain"
+    }
+}

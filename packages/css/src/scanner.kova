@@ -1,0 +1,1157 @@
+import std::math
+import std
+
+// The tokenizer of CSS Syntax 3. It walks a text it owns and holds one token at a time: nothing is
+// copied until a parser asks for a name. White space isn't a token of its own: `spaced` says that
+// some stood before the token.
+
+pub enum Token implements std::Equality {
+    End,
+    Ident,
+    Function,
+    AtKeyword,
+    // `#` and a name; `is_id` tells a name that is an identifier.
+    Hash,
+    Text,
+    BadText,
+    Url,
+    BadUrl,
+    Number,
+    Percent,
+    Dimension,
+    // A code point that stands for itself: `mark`.
+    Delim,
+    Colon,
+    Semicolon,
+    Comma,
+    OpenParen,
+    CloseParen,
+    OpenSquare,
+    CloseSquare,
+    OpenCurly,
+    CloseCurly,
+    // `<!--` and `-->`
+    Cdo,
+    Cdc,
+}
+
+pub struct Scanner {
+    pub text: String,
+    // Where the next token starts and where the text to read ends.
+    pub at: usize,
+    pub limit: usize,
+    pub kind: Token,
+    pub spaced: bool,
+    // The token's place.
+    pub start: usize,
+    pub stop: usize,
+    // The name of an identifier, function, at-keyword, hash or unit, or a string's or url's
+    // contents.
+    pub name_start: usize,
+    pub name_stop: usize,
+    // The name has escapes: it is in `decoded`.
+    pub escaped: bool,
+    pub decoded: String,
+    pub number: f64,
+    pub is_integer: bool,
+    pub has_sign: bool,
+    pub is_id: bool,
+    pub mark: u8,
+}
+
+const NAME_START: u8 = 1
+const NAME_PART: u8 = 2
+const DIGIT: u8 = 4
+const SPACE: u8 = 8
+const HEX: u8 = 16
+const NON_PRINTABLE: u8 = 32
+// Bytes that end, open or hide something when a block is passed over.
+const SKIPPING: u8 = 64
+
+const CLASSES: [256]u8 = [
+    35,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    8,
+    8,
+    32,
+    8,
+    8,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    8,
+    0,
+    64,
+    0,
+    0,
+    0,
+    0,
+    64,
+    64,
+    64,
+    0,
+    0,
+    0,
+    2,
+    0,
+    64,
+    22,
+    22,
+    22,
+    22,
+    22,
+    22,
+    22,
+    22,
+    22,
+    22,
+    0,
+    64,
+    0,
+    0,
+    0,
+    0,
+    0,
+    19,
+    19,
+    19,
+    19,
+    19,
+    19,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    64,
+    64,
+    64,
+    0,
+    3,
+    0,
+    19,
+    19,
+    19,
+    19,
+    19,
+    19,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    64,
+    0,
+    64,
+    0,
+    32,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+]
+
+const POWERS: [23]f64 = [
+    1.0,
+    1e1,
+    1e2,
+    1e3,
+    1e4,
+    1e5,
+    1e6,
+    1e7,
+    1e8,
+    1e9,
+    1e10,
+    1e11,
+    1e12,
+    1e13,
+    1e14,
+    1e15,
+    1e16,
+    1e17,
+    1e18,
+    1e19,
+    1e20,
+    1e21,
+    1e22,
+]
+
+fn has_class(b: u8, class: u8) bool {
+    return (CLASSES[usize(b)] & class) != 0
+}
+
+// A scanner before its first token.
+pub fn Scanner.new(text: own String) Scanner {
+    let limit: usize = text.len()
+    return Scanner{
+        text: own text,
+        at: 0,
+        limit: limit,
+        kind: Token.End,
+        spaced: false,
+        start: 0,
+        stop: 0,
+        name_start: 0,
+        name_stop: 0,
+        escaped: false,
+        decoded: "",
+        number: 0.0,
+        is_integer: false,
+        has_sign: false,
+        is_id: false,
+        mark: 0,
+    }
+}
+
+// A scanner at its first token.
+pub fn Scanner.open(text: String) Scanner {
+    var s: Scanner = Scanner.new(text.clone())
+    s->next()
+    return s
+}
+
+// Reads other text from here on.
+pub fn (s: mut Scanner)->reset(text: String) {
+    s.text->clear()
+    s.text->append(text)
+    s.at = 0
+    s.limit = s.text.len()
+    s->next()
+}
+
+// The name of the token, escapes resolved.
+pub fn (s: Scanner).name() String in s {
+    if s.escaped {
+        return s.decoded
+    }
+    return s.text[s.name_start..<s.name_stop]
+}
+
+// Whether the token's name is `text`, a lowercase ASCII text, in any case.
+pub fn (s: Scanner).is(text: String) bool {
+    return same_ignoring_case(s.name(), text)
+}
+
+pub fn same_ignoring_case(a: String, lower: String) bool {
+    if a.len() != lower.len() {
+        return false
+    }
+    for i, b in a.bytes() {
+        if lower_byte(b) != lower[i] {
+            return false
+        }
+    }
+    return true
+}
+
+fn lower_byte(b: u8) u8 {
+    if b >= 'A' && b <= 'Z' {
+        return b | 0x20
+    }
+    return b
+}
+
+// The byte at a place, 0 past the end: no byte of CSS that matters is 0.
+fn (s: Scanner).byte(at: usize) u8 {
+    if at < s.limit {
+        return s.text[at]
+    }
+    return 0
+}
+
+fn (s: Scanner).is_escape(at: usize) bool {
+    if s.byte(at) != '\\' {
+        return false
+    }
+    if at + 1 >= s.limit {
+        // The end of the text can be escaped.
+        return true
+    }
+    let b: u8 = s.text[at + 1]
+    return b != '\n' && b != '\r' && b != 0x0C
+}
+
+fn (s: Scanner).starts_name(at: usize) bool {
+    if at >= s.limit {
+        return false
+    }
+    let b: u8 = s.text[at]
+    if b == '-' {
+        let c: u8 = s.byte(at + 1)
+        return (at + 1 < s.limit && (has_class(c, NAME_START) || c == '-')) || s.is_escape(at + 1)
+    }
+    return has_class(b, NAME_START) || s.is_escape(at)
+}
+
+fn (s: Scanner).starts_number(at: usize) bool {
+    let b: u8 = s.byte(at)
+    if has_class(b, DIGIT) {
+        return true
+    }
+    if b == '.' {
+        return has_class(s.byte(at + 1), DIGIT)
+    }
+    if b == '+' || b == '-' {
+        let c: u8 = s.byte(at + 1)
+        return has_class(c, DIGIT) || (c == '.' && has_class(s.byte(at + 2), DIGIT))
+    }
+    return false
+}
+
+pub fn (s: mut Scanner)->next() {
+    s.spaced = false
+    var at: usize = s.at
+    // White space and comments
+    for {
+        if at >= s.limit {
+            s.start = s.limit
+            s.stop = s.limit
+            s.at = s.limit
+            s.kind = Token.End
+            return
+        }
+        let b: u8 = s.text[at]
+        if has_class(b, SPACE) {
+            s.spaced = true
+            at += 1
+        } else if b == '/' && s.byte(at + 1) == '*' {
+            at = s.after_comment(at)
+        } else {
+            break
+        }
+    }
+    s.start = at
+    s.escaped = false
+    let b: u8 = s.text[at]
+    let class: u8 = CLASSES[usize(b)]
+    if (class & NAME_START) != 0 {
+        s->read_word(at)
+        return
+    }
+    if (class & DIGIT) != 0 {
+        s->read_number(at)
+        return
+    }
+    match b {
+        ':' => s->take(Token.Colon, at + 1)
+        ';' => s->take(Token.Semicolon, at + 1)
+        ',' => s->take(Token.Comma, at + 1)
+        '(' => s->take(Token.OpenParen, at + 1)
+        ')' => s->take(Token.CloseParen, at + 1)
+        '[' => s->take(Token.OpenSquare, at + 1)
+        ']' => s->take(Token.CloseSquare, at + 1)
+        '{' => s->take(Token.OpenCurly, at + 1)
+        '}' => s->take(Token.CloseCurly, at + 1)
+        '"', '\'' => s->read_text(at)
+        '#' => {
+            if at + 1 < s.limit && (has_class(s.text[at + 1], NAME_PART) || s.is_escape(at + 1)) {
+                s.is_id = s.starts_name(at + 1)
+                let after: usize = s->read_name(at + 1)
+                s->take(Token.Hash, after)
+            } else {
+                s->take_mark(at)
+            }
+        }
+        '+', '.' => {
+            if s.starts_number(at) {
+                s->read_number(at)
+            } else {
+                s->take_mark(at)
+            }
+        }
+        '-' => {
+            if s.starts_number(at) {
+                s->read_number(at)
+            } else if s.byte(at + 1) == '-' && s.byte(at + 2) == '>' {
+                s->take(Token.Cdc, at + 3)
+            } else if s.starts_name(at) {
+                s->read_word(at)
+            } else {
+                s->take_mark(at)
+            }
+        }
+        '<' => {
+            if s.byte(at + 1) == '!' && s.byte(at + 2) == '-' && s.byte(at + 3) == '-' {
+                s->take(Token.Cdo, at + 4)
+            } else {
+                s->take_mark(at)
+            }
+        }
+        '@' => {
+            if s.starts_name(at + 1) {
+                let after: usize = s->read_name(at + 1)
+                s->take(Token.AtKeyword, after)
+            } else {
+                s->take_mark(at)
+            }
+        }
+        '\\' => {
+            if s.is_escape(at) {
+                s->read_word(at)
+            } else {
+                s->take_mark(at)
+            }
+        }
+        _ => s->take_mark(at)
+    }
+}
+
+// Stands again at the token that starts there.
+fn (s: mut Scanner)->go_back(start: usize) {
+    s.at = start
+    s->next()
+}
+
+fn (s: mut Scanner)->take(kind: Token, after: usize) {
+    s.kind = kind
+    s.stop = after
+    s.at = after
+}
+
+fn (s: mut Scanner)->take_mark(at: usize) {
+    s.mark = s.text[at]
+    s->take(Token.Delim, at + 1)
+}
+
+fn (s: Scanner).after_comment(from: usize) usize {
+    var at: usize = from + 2
+    for at + 1 < s.limit {
+        if s.text[at] == '*' && s.text[at + 1] == '/' {
+            return at + 2
+        }
+        at += 1
+    }
+    return s.limit
+}
+
+// Reads the name at a place into `name_start` and `name_stop`, and returns the place after it.
+fn (s: mut Scanner)->read_name(from: usize) usize {
+    s.name_start = from
+    var at: usize = from
+    for at < s.limit && has_class(s.text[at], NAME_PART) && s.text[at] != 0 {
+        at += 1
+    }
+    if at < s.limit && (s.text[at] == 0 || s.is_escape(at)) {
+        at = s->decode_name(from, at)
+    }
+    s.name_stop = at
+    return at
+}
+
+// The same for a name with escapes, from the first of them.
+fn (s: mut Scanner)->decode_name(from: usize, first: usize) usize {
+    s.escaped = true
+    s.decoded->clear()
+    s.decoded->append(s.text[from..<first])
+    var at: usize = first
+    for at < s.limit {
+        let b: u8 = s.text[at]
+        if b == 0 {
+            s.decoded->append("\u{FFFD}")
+            at += 1
+        } else if has_class(b, NAME_PART) {
+            s.decoded->push(b)
+            at += 1
+        } else if s.is_escape(at) {
+            at = s->decode_escape(at + 1)
+        } else {
+            break
+        }
+    }
+    return at
+}
+
+// Reads what follows a backslash into `decoded` and returns the place after it.
+fn (s: mut Scanner)->decode_escape(from: usize) usize {
+    if from >= s.limit {
+        s.decoded->append("\u{FFFD}")
+        return from
+    }
+    var at: usize = from
+    var code: u32 = 0
+    for at < s.limit && at < from + 6 && has_class(s.text[at], HEX) {
+        let b: u8 = lower_byte(s.text[at])
+        if b >= 'a' {
+            code = code * 16 + u32(b - 'a' + 10)
+        } else {
+            code = code * 16 + u32(b - '0')
+        }
+        at += 1
+    }
+    if at == from {
+        let b: u8 = s.text[at]
+        if b == 0 {
+            s.decoded->append("\u{FFFD}")
+            return at + 1
+        }
+        // The whole code point.
+        s.decoded->push(b)
+        at += 1
+        for at < s.limit && (s.text[at] & 0xC0) == 0x80 && b >= 0xC0 {
+            s.decoded->push(s.text[at])
+            at += 1
+        }
+        return at
+    }
+    if code == 0 || code > 0x10FFFF || (code >= 0xD800 && code < 0xE000) {
+        code = 0xFFFD
+    }
+    append_code_point(mut s.decoded, code)
+    if at < s.limit && has_class(s.text[at], SPACE) {
+        if s.text[at] == '\r' && s.byte(at + 1) == '\n' {
+            at += 1
+        }
+        at += 1
+    }
+    return at
+}
+
+fn append_code_point(out: mut String, code: u32) {
+    if code < 0x80 {
+        out->push(u8(code))
+    } else if code < 0x800 {
+        out->push(u8(0xC0 | (code >> 6)))
+        out->push(u8(0x80 | (code & 63)))
+    } else if code < 0x10000 {
+        out->push(u8(0xE0 | (code >> 12)))
+        out->push(u8(0x80 | ((code >> 6) & 63)))
+        out->push(u8(0x80 | (code & 63)))
+    } else {
+        out->push(u8(0xF0 | (code >> 18)))
+        out->push(u8(0x80 | ((code >> 12) & 63)))
+        out->push(u8(0x80 | ((code >> 6) & 63)))
+        out->push(u8(0x80 | (code & 63)))
+    }
+}
+
+// An identifier, a function or an address without quotes.
+fn (s: mut Scanner)->read_word(from: usize) {
+    let after: usize = s->read_name(from)
+    if s.byte(after) != '(' {
+        s->take(Token.Ident, after)
+        return
+    }
+    if s.is("url") {
+        var at: usize = after + 1
+        for at < s.limit && has_class(s.text[at], SPACE) {
+            at += 1
+        }
+        if at >= s.limit || (s.text[at] != '"' && s.text[at] != '\'') {
+            s->read_url(at)
+            return
+        }
+    }
+    s->take(Token.Function, after + 1)
+}
+
+fn (s: mut Scanner)->read_url(from: usize) {
+    s.escaped = false
+    s.name_start = from
+    var at: usize = from
+    for {
+        if at >= s.limit {
+            s.name_stop = at
+            break
+        }
+        let b: u8 = s.text[at]
+        if b == ')' {
+            s.name_stop = at
+            break
+        }
+        if has_class(b, SPACE) {
+            let end: usize = at
+            for at < s.limit && has_class(s.text[at], SPACE) {
+                at += 1
+            }
+            if at < s.limit && s.text[at] != ')' {
+                s->read_bad_url(at)
+                return
+            }
+            s.name_stop = end
+            break
+        }
+        if (
+            b == '"'
+            || b == '\''
+            || b == '('
+            || (has_class(b, NON_PRINTABLE) && b != 0)
+            || (b == '\\' && !s.is_escape(at))
+        ) {
+            s->read_bad_url(at)
+            return
+        }
+        if b == '\\' || b == 0 {
+            if !s.escaped {
+                s.escaped = true
+                s.decoded->clear()
+                s.decoded->append(s.text[from..<at])
+            }
+            if b == 0 {
+                s.decoded->append("\u{FFFD}")
+                at += 1
+            } else {
+                at = s->decode_escape(at + 1)
+            }
+            continue
+        }
+        if s.escaped {
+            s.decoded->push(b)
+        }
+        at += 1
+    }
+    if at < s.limit {
+        at += 1
+    }
+    s->take(Token.Url, at)
+}
+
+fn (s: mut Scanner)->read_bad_url(from: usize) {
+    var at: usize = from
+    for at < s.limit && s.text[at] != ')' {
+        if s.is_escape(at) {
+            at += 1
+        }
+        at += 1
+    }
+    at = math::min(at + 1, s.limit)
+    s->take(Token.BadUrl, at)
+}
+
+fn (s: mut Scanner)->read_text(from: usize) {
+    let quote: u8 = s.text[from]
+    s.name_start = from + 1
+    var at: usize = from + 1
+    for at < s.limit {
+        let b: u8 = s.text[at]
+        if b == quote {
+            s.name_stop = at
+            s->take(Token.Text, at + 1)
+            return
+        }
+        if b == '\n' || b == '\r' || b == 0x0C {
+            s->take(Token.BadText, at)
+            return
+        }
+        if b == '\\' || b == 0 {
+            if !s.escaped {
+                s.escaped = true
+                s.decoded->clear()
+                s.decoded->append(s.text[s.name_start..<at])
+            }
+            if b == 0 {
+                s.decoded->append("\u{FFFD}")
+                at += 1
+            } else if at + 1 >= s.limit {
+                at += 1
+            } else if s.is_escape(at) {
+                at = s->decode_escape(at + 1)
+            } else {
+                // An escaped line break stands for nothing.
+                if s.text[at + 1] == '\r' && s.byte(at + 2) == '\n' {
+                    at += 1
+                }
+                at += 2
+            }
+            continue
+        }
+        if s.escaped {
+            s.decoded->push(b)
+        }
+        at += 1
+    }
+    s.name_stop = at
+    s->take(Token.Text, at)
+}
+
+fn (s: mut Scanner)->read_number(from: usize) {
+    var at: usize = from
+    let negative: bool = s.text[at] == '-'
+    s.has_sign = negative || s.text[at] == '+'
+    if s.has_sign {
+        at += 1
+    }
+    var mantissa: u64 = 0
+    var digits: u32 = 0
+    var exponent: i32 = 0
+    for at < s.limit && has_class(s.text[at], DIGIT) {
+        if digits < 18 {
+            mantissa = mantissa * 10 + u64(s.text[at] - '0')
+            if mantissa != 0 {
+                digits += 1
+            }
+        } else {
+            exponent += 1
+        }
+        at += 1
+    }
+    s.is_integer = true
+    if s.byte(at) == '.' && has_class(s.byte(at + 1), DIGIT) {
+        s.is_integer = false
+        at += 1
+        for at < s.limit && has_class(s.text[at], DIGIT) {
+            if digits < 18 {
+                mantissa = mantissa * 10 + u64(s.text[at] - '0')
+                if mantissa != 0 {
+                    digits += 1
+                }
+                exponent -= 1
+            }
+            at += 1
+        }
+    }
+    let mark: u8 = s.byte(at)
+    if mark == 'e' || mark == 'E' {
+        let sign: u8 = s.byte(at + 1)
+        var digit: usize = at + 1
+        if sign == '+' || sign == '-' {
+            digit += 1
+        }
+        if has_class(s.byte(digit), DIGIT) {
+            s.is_integer = false
+            var power: i32 = 0
+            at = digit
+            for at < s.limit && has_class(s.text[at], DIGIT) {
+                if power < 10000 {
+                    power = power * 10 + i32(s.text[at] - '0')
+                }
+                at += 1
+            }
+            if sign == '-' {
+                power = -power
+            }
+            exponent += power
+        }
+    }
+    s.number = math::min(scaled(mantissa, exponent), F32_LARGEST)
+    if negative {
+        s.number = -s.number
+    }
+    if s.byte(at) == '%' {
+        s->take(Token.Percent, at + 1)
+    } else if s.starts_name(at) {
+        let after: usize = s->read_name(at)
+        s->take(Token.Dimension, after)
+    } else {
+        s->take(Token.Number, at)
+    }
+}
+
+// `mantissa × 10^exponent`. Exact where both parts are exact as floats; elsewhere the last bit may
+// differ.
+fn scaled(mantissa: u64, exponent: i32) f64 {
+    var value = f64(mantissa)
+    if mantissa == 0 || exponent == 0 {
+        return value
+    }
+    var power: i32 = exponent
+    for power < -22 {
+        value /= 1e22
+        power += 22
+        if value == 0.0 {
+            return value
+        }
+    }
+    for power > 22 {
+        value *= 1e22
+        power -= 22
+        if value > 1e308 {
+            return value
+        }
+    }
+    if power < 0 {
+        return value / POWERS[usize(-power)]
+    }
+    return value * POWERS[usize(power)]
+}
+
+// ---- walking ---------------------------------------------------------------------------
+
+pub fn (s: Scanner).is_mark(b: u8) bool {
+    return s.kind == Token.Delim && s.mark == b
+}
+
+pub fn (s: Scanner).at_end() bool {
+    return s.kind == Token.End
+}
+
+// Passes the block, function or token at hand and stops at the one after it.
+pub fn (s: mut Scanner)->skip_item() {
+    match s.kind {
+        Token.Function, Token.OpenParen, Token.OpenSquare, Token.OpenCurly => {
+            s->skip_block()
+            s->next()
+        }
+        _ => s->next()
+    }
+}
+
+// From the token that opens a block to the one that closes it, or the end.
+pub fn (s: mut Scanner)->skip_block() {
+    var open = List<Token>.new()
+    open->push(s.kind.closing())
+    for {
+        s->next()
+        match s.kind {
+            Token.End => return
+            Token.Function, Token.OpenParen, Token.OpenSquare, Token.OpenCurly => {
+                open->push(s.kind.closing())
+            }
+            Token.CloseParen, Token.CloseSquare, Token.CloseCurly => {
+                if open.get_last() == s.kind {
+                    open->pop()
+                    if open.len() == 0 {
+                        return
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+pub fn (open: Token).closing() Token {
+    match open {
+        Token.OpenSquare => return Token.CloseSquare
+        Token.OpenCurly => return Token.CloseCurly
+        _ => return Token.CloseParen
+    }
+}
+
+// Where `Scanner.pass_over` stops.
+pub enum Passing implements std::Equality {
+    // At the `}` that ends the block.
+    Block,
+    // At a `;` too.
+    Declaration,
+    // Also at the `{` of a block of its own: that far a rule reaches that isn't a declaration.
+    Prelude,
+}
+
+pub struct Passed {
+    // The byte that ended it, or the limit.
+    pub at: usize,
+    // There is a `{` inside that isn't in other brackets.
+    pub nested: bool,
+}
+
+// Passes over a block's contents, from behind its `{` to the `}` that ends it, or over less of it.
+// Only bytes are looked at: nothing becomes a token.
+pub fn (s: Scanner).pass_over(from: usize, end: Passing) Passed {
+    // What closes the brackets that are open.
+    var open = List<u8>.new()
+    var nested = false
+    var at: usize = from
+    for at < s.limit {
+        let b: u8 = s.text[at]
+        if !has_class(b, SKIPPING) {
+            at += 1
+            continue
+        }
+        match b {
+            '{' => {
+                nested = nested || open.len() == 0
+                if end == Passing.Prelude && nested {
+                    return Passed{ at: at, nested: true }
+                }
+                open->push('}')
+            }
+            '[' => open->push(']')
+            '(' => {
+                if s.is_bare_url(at, from) {
+                    at += 1
+                    for at < s.limit && s.text[at] != ')' {
+                        if s.text[at] == '\\' {
+                            at += 1
+                        }
+                        at += 1
+                    }
+                } else {
+                    open->push(')')
+                }
+            }
+            ')', ']', '}' => {
+                if open.len() == 0 {
+                    if b == '}' {
+                        return Passed{ at: at, nested: nested }
+                    }
+                } else if open[open.len() - 1] == b {
+                    open->pop()
+                }
+            }
+            ';' => {
+                if end != Passing.Block && open.len() == 0 {
+                    return Passed{ at: at, nested: nested }
+                }
+            }
+            '"', '\'' => {
+                at += 1
+                for at < s.limit && s.text[at] != b && s.text[at] != '\n' {
+                    if s.text[at] == '\\' {
+                        at += 1
+                    }
+                    at += 1
+                }
+            }
+            '\\' => at += 1
+            _ => {
+                if s.byte(at + 1) == '*' {
+                    at = s.after_comment(at)
+                    continue
+                }
+            }
+        }
+        at += 1
+    }
+    return Passed{ at: s.limit, nested: nested }
+}
+
+// Whether the parenthesis opens a `url(` without quotes, where brackets mean nothing.
+fn (s: Scanner).is_bare_url(at: usize, from: usize) bool {
+    if (
+        at < from + 3
+        || (s.text[at - 1] | 0x20) != 'l'
+        || (s.text[at - 2] | 0x20) != 'r'
+        || (s.text[at - 3] | 0x20) != 'u'
+    ) {
+        return false
+    }
+    var next: usize = at + 1
+    for has_class(s.byte(next), SPACE) {
+        next += 1
+    }
+    return s.byte(next) != '"' && s.byte(next) != '\''
+}
+
+// ---- writing ---------------------------------------------------------------------------
+
+// `serialize an identifier` of CSSOM.
+pub fn append_ident(out: mut String, name: String) {
+    for i, b in name.bytes() {
+        if b == 0 {
+            out->append("\u{FFFD}")
+        } else if (
+            (b < 0x20 || b == 0x7F)
+            || (has_class(b, DIGIT) && (i == 0 || (i == 1 && name[0] == '-')))
+        ) {
+            append_hex_escape(mut out, b)
+        } else if b == '-' && name.len() == 1 {
+            out->append("\\-")
+        } else if has_class(b, NAME_PART) {
+            out->push(b)
+        } else {
+            out->push('\\')
+            out->push(b)
+        }
+    }
+}
+
+fn append_hex_escape(out: mut String, b: u8) {
+    out->push('\\')
+    if b >= 16 {
+        out->push(hex_digit(b >> 4))
+    }
+    out->push(hex_digit(b & 15))
+    out->push(' ')
+}
+
+fn hex_digit(x: u8) u8 {
+    if x < 10 {
+        return '0' + x
+    }
+    return 'a' + x - 10
+}
+
+// `serialize a string` of CSSOM.
+pub fn append_quoted(out: mut String, text: String) {
+    out->push('"')
+    for b in text.bytes() {
+        if b == 0 {
+            out->append("\u{FFFD}")
+        } else if b < 0x20 || b == 0x7F {
+            append_hex_escape(mut out, b)
+        } else {
+            if b == '"' || b == '\\' {
+                out->push('\\')
+            }
+            out->push(b)
+        }
+    }
+    out->push('"')
+}

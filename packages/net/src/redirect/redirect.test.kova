@@ -1,0 +1,97 @@
+import net::chromium
+import net::headers
+import net::url
+import std::testing
+
+fn address(text: String) url::Url {
+    let u: ?url::Url = url::Url.parse(text, null)
+    if u == null {
+        panic("bad URL")
+    }
+    return u.clone()
+}
+
+fn ask(method: String) chromium::Ask {
+    var list: headers::Headers = headers::Headers.new()
+    list->add("Content-Type", "text/plain")
+    list->add("Authorization", "x")
+    list->add("X-Mine", "1")
+    return chromium::Ask{
+        url: address("https://a.test/dir/x#frag"),
+        origin: address("https://a.test/").origin(),
+        method: method.clone(),
+        headers: own list,
+        has_body: method != "GET",
+        mode: chromium::Mode.Cors,
+        ..
+    }
+}
+
+fn hop(a: mut chromium::Ask, status: u16, location: String) ?chromium::Hop!Refusal {
+    var answer: headers::Headers = headers::Headers.new()
+    answer->add("Location", location)
+    let first: chromium::Hop = a.first_hop()
+    return try next_hop(mut a, first, status, answer, 0)
+}
+
+test "methods, bodies and what is left behind" {
+    var a: chromium::Ask = ask("POST")
+    let turned: ?chromium::Hop!Refusal = hop(mut a, 301, "y")
+    testing::expect(turned.error == null)
+    if turned.error == null && turned != null {
+        testing::expect(turned.method == "GET" && !turned.has_body)
+        testing::expect(turned.url.href() == "https://a.test/dir/y#frag")
+    }
+    testing::expect(!a.headers.has("content-type") && a.headers.has("authorization"))
+
+    var b: chromium::Ask = ask("PUT")
+    let kept: ?chromium::Hop!Refusal = hop(mut b, 302, "https://b.test/z#own")
+    if kept.error == null && kept != null {
+        testing::expect(kept.method == "PUT" && kept.has_body)
+        testing::expect(
+            kept.url.href() == "https://b.test/z#own" && kept.site == chromium::Site.CrossSite,
+        )
+    }
+    testing::expect(
+        !b.headers.has("authorization") && b.headers.has("content-type") && b.headers.has("x-mine"),
+    )
+}
+
+test "refusals" {
+    var a: chromium::Ask = ask("GET")
+    testing::expect(hop(mut a, 302, "http://").error == Refusal.Invalid)
+    testing::expect(hop(mut a, 302, "data:,x").error == Refusal.Unsafe)
+    testing::expect(hop(mut a, 302, "https://u:p@b.test/").error == Refusal.Credentials)
+    let none: ?chromium::Hop!Refusal = hop(mut a, 200, "/x")
+    testing::expect(none.error == null && none == null)
+    a.redirect = chromium::RedirectMode.Fail
+    testing::expect(hop(mut a, 302, "/x").error == Refusal.Unwanted)
+}
+
+// How many redirects in a row are followed.
+fn followed(mode: chromium::Mode, destination: chromium::Destination) u32 {
+    var a: chromium::Ask = ask("GET")
+    a.mode = mode
+    a.destination = destination
+    var answer: headers::Headers = headers::Headers.new()
+    answer->add("Location", "/x")
+    let here: chromium::Hop = a.first_hop()
+    var count: u32 = 0
+    for count < 100 {
+        let next: ?chromium::Hop!Refusal = next_hop(mut a, here, 302, answer, count)
+        if next.error != null {
+            testing::expect(next.error == Refusal.TooMany)
+            return count
+        }
+        count += 1
+    }
+    return count
+}
+
+test "how many are followed" {
+    testing::expect(followed(chromium::Mode.Navigate, chromium::Destination.Document) == 19)
+    testing::expect(followed(chromium::Mode.Navigate, chromium::Destination.Iframe) == 19)
+    testing::expect(followed(chromium::Mode.SameOrigin, chromium::Destination.Worker) == 19)
+    testing::expect(followed(chromium::Mode.Cors, chromium::Destination.Empty) == 20)
+    testing::expect(followed(chromium::Mode.NoCors, chromium::Destination.Script) == 20)
+}

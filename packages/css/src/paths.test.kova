@@ -1,0 +1,121 @@
+import dom
+import std::testing
+
+// The expected texts are Chromium 145's.
+
+fn kept(value: String) String {
+    var t: StyleTables = StyleTables.new()
+    var s: Style = t.initial_style()
+    if !t->set_computed(mut s, "d", value) {
+        return "no path"
+    }
+    return t.texts[usize(s.path)].clone()
+}
+
+fn six(path: String) String {
+    var out = ""
+    append_path(mut out, path)
+    return out
+}
+
+test "what is drawn of a path has all digits" {
+    testing::expect(
+        kept("path('M 2598.502 1284.975 l 0.1 -1e-7')")
+        == "M 2598.502 1284.975 L 2598.602 1284.975",
+    )
+    testing::expect(kept("path('M1 2h.5V-3z')") == "M 1 2 H 1.5 V -3 Z")
+    // Floats are added, as Blink does.
+    testing::expect(
+        kept("path('M 33554432 1 l 1 1 l 1 1 l 3 0')")
+        == "M 33554432 1 L 33554432 2 L 33554432 3 L 33554436 3",
+    )
+    testing::expect(
+        kept("path('M 1e20 -1e-20 L 1.5e-7 3e38 L 0.1 -0')")
+        == "M 1e20 -1e-20 L 1.5e-7 3e38 L 0.1 -0",
+    )
+    testing::expect(kept("path('M 1e39 0')") == "no path")
+    testing::expect(kept("path('M 0 0 L 1')") == "no path")
+}
+
+test "scripts read six digits of a path" {
+    let cases: [9][2]String = [
+        ["M 2598.502 1284.975 H 1234567.9", "M 2598.5 1284.97 H 1.23457e+6"],
+        ["m 1e20 -1e-20 l 12345678 0.0000012", "m 1.00000e+20 -1.00000e-20 l 1.23457e+7 0.0000012"],
+        ["M 0 -0 V 1.234567e-7", "M 0 0 V 1.23457e-7"],
+        ["M 100000.5 100001.25 Z", "M 100001 100001 Z"],
+        ["M 999999.5 -1000000", "M 1.00000e+6 -1.00000e+6"],
+        [
+            "M 999999 -0.1 A 25.123456 25 -30.123455 0 1 7 8",
+            "M 999999 -0.1 A 25.1235 25 -30.1235 0 1 7 8",
+        ],
+        ["M 0.1234567 100", "M 0.123457 100"],
+        ["", ""],
+        ["M 1200 0.5", "M 1200 0.5"],
+    ]
+    for one in cases {
+        testing::expect(six(one[0]) == one[1])
+    }
+}
+
+fn read(page: String, property: String) String {
+    var p: StyledPage = styled(page)
+    let states: NodeStates = NodeStates.new()
+    var node: dom::NodeId = p.d.next_in_tree(p.e.document, p.e.document)
+    for node != 0 && p.d.attribute(node, ID) != "x" {
+        node = p.d.next_in_tree(node, p.e.document)
+    }
+    return p.e->computed_text(p.d, states, node, PseudoElement.None, property, null) ?? "nothing"
+}
+
+test "paths of attributes, shapes and ways" {
+    let cases: [8][3]String = [
+        [
+            "<svg><path id=x d='M 2598.502 1284.975 h.5'/></svg>",
+            "d",
+            "path(\"M 2598.5 1284.97 H 2599\")",
+        ],
+        // An attribute with an error is good until there.
+        ["<svg><path id=x d='M 0 0 10 10 1e39 4 L 5 5'/></svg>", "d", "path(\"M 0 0 L 10 10\")"],
+        ["<svg><path id=x d='M 1 2 a 1 1 0 2 1 3 3'/></svg>", "d", "path(\"M 1 2\")"],
+        ["<svg><path id=x d='M 0 0 X'/></svg>", "d", "path(\"M 0 0\")"],
+        ["<svg><path id=x d='L 1 1'/></svg>", "d", "none"],
+        ["<svg><path id=x d=''/></svg>", "d", "none"],
+        [
+            "<p id=x style='clip-path:path(evenodd, \"M 2598.502 1284.975 z\")'>",
+            "clip-path",
+            "path(evenodd, \"M 2598.5 1284.97 Z\")",
+        ],
+        [
+            "<p id=x style='offset-path:path(\"M 2598.502 0\")'>",
+            "offset-path",
+            "path(\"M 2598.5 0\")",
+        ],
+    ]
+    for one in cases {
+        testing::expect(read(one[0], one[1]) == one[2])
+    }
+}
+
+test "xml:space of the elements with text in drawings" {
+    let cases: [8][2]String = [
+        ["<text id=x xml:space=preserve>", "pre"],
+        ["<text xml:space=preserve><tspan id=x>", "pre"],
+        ["<text xml:space=preserve><tspan id=x xml:space=default>", "nowrap"],
+        ["<text><textPath id=x xml:space=preserve>", "pre"],
+        ["<text id=x xml:space=PRESERVE>", "nowrap"],
+        ["<g xml:space=preserve><text id=x>", "nowrap"],
+        ["<g id=x xml:space=preserve>", "normal"],
+        ["<style>text{white-space:pre-line}</style><text id=x xml:space=preserve>", "pre-line"],
+    ]
+    for one in cases {
+        testing::expect(read("<svg>${one[0]}a</svg>", "white-space") == one[1])
+    }
+}
+
+test "a path on its way is rounded once" {
+    let a = "M 2598.502 1284.975 A 1 1 0 0 1 3 3"
+    let b = "M 2598.504 1284.977 A 2 1 0 1 1 4 3"
+    let middle: String = path_between(a, b, Mix.to(0.5)) ?? "nothing"
+    testing::expect(six(middle) == "M 2598.5 1284.98 A 1.5 1 0 1 1 3.5 3")
+    testing::expect(path_between(a, "M 1 1", Mix.to(0.5)) == null)
+}

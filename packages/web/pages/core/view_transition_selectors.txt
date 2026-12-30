@@ -1,0 +1,55 @@
+0 :active-view-transition	false
+text :active-view-transition	:active-view-transition
+0 :active-view-transition()	SyntaxError
+text :active-view-transition()	dropped
+0 :active-view-transition-type	SyntaxError
+text :active-view-transition-type	dropped
+0 :active-view-transition-type()	SyntaxError
+text :active-view-transition-type()	dropped
+0 :active-view-transition-type(a)	false
+text :active-view-transition-type(a)	:active-view-transition-type(a)
+0 :active-view-transition-type(a, b)	false
+text :active-view-transition-type(a, b)	:active-view-transition-type(a, b)
+0 :active-view-transition-type(a b)	SyntaxError
+text :active-view-transition-type(a b)	dropped
+0 :active-view-transition-type(*)	SyntaxError
+text :active-view-transition-type(*)	dropped
+0 :active-view-transition-type(none)	false
+text :active-view-transition-type(none)	:active-view-transition-type(none)
+0 :active-view-transition-type(a,)	SyntaxError
+text :active-view-transition-type(a,)	dropped
+0 :active-view-transition-type(\"a\")	SyntaxError
+text :active-view-transition-type(\"a\")	dropped
+0 :active-view-transition-type(initial)	false
+text :active-view-transition-type(initial)	:active-view-transition-type(initial)
+0 :active-view-transition-type(default)	false
+text :active-view-transition-type(default)	:active-view-transition-type(default)
+0 :active-view-transition-type(-ua-x)	false
+text :active-view-transition-type(-ua-x)	:active-view-transition-type(-ua-x)
+0 :active-view-transition-type(--x)	false
+text :active-view-transition-type(--x)	:active-view-transition-type(--x)
+0 :active-view-transition-type(1a)	SyntaxError
+text :active-view-transition-type(1a)	dropped
+0 :ACTIVE-VIEW-TRANSITION-TYPE( a , B )	false
+text :ACTIVE-VIEW-TRANSITION-TYPE( a , B )	:active-view-transition-type(a, B)
+0 :not(:active-view-transition)	true
+text :not(:active-view-transition)	:not(:active-view-transition)
+0 :is(:active-view-transition-type(a b), html)	true
+text :is(:active-view-transition-type(a b), html)	:is(html)
+0 :active-view-transition-type(auto)	false
+text :active-view-transition-type(auto)	:active-view-transition-type(auto)
+0 :active-view-transition-type(none, a)	false
+text :active-view-transition-type(none, a)	:active-view-transition-type(none, a)
+0 :active-view-transition-type(inherit)	false
+text :active-view-transition-type(inherit)	:active-view-transition-type(inherit)
+0 :active-view-transition-type(a, a)	false
+text :active-view-transition-type(a, a)	:active-view-transition-type(a, a)
+0 :active-view-transition-type(\\31 a)	false
+text :active-view-transition-type(\\31 a)	:active-view-transition-type(\\31 a)
+before	- - 2 3 rgb(1, 1, 1)
+inside0	true|true|false|false|1 1 1 3 rgb(1, 1, 1)
+body	false
+late	true1 1 1 3 rgb(9, 9, 9)
+del	false1 - 1 3 rgb(9, 9, 9)
+none	false
+after	falsefalse- - 2 3 rgb(1, 1, 1)

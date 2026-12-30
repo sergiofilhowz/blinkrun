@@ -1,0 +1,14 @@
+<!DOCTYPE html><!-- shot {"width": 520, "height": 270} --><meta charset="utf-8"><title>Grounds that scroll with the contents, at the edges of the box</title>
+<style>
+body{margin:10px}
+div{width:60px;height:60px;padding:20px;border:8px double #333;overflow:hidden;float:left;margin:0 12px 12px 0;background:linear-gradient(45deg,#39c,#fc8) local}
+p{margin:0;width:90px;height:130px}
+.d{border-style:dashed}
+.r{border-radius:50%}
+.c{background-clip:content-box}
+.p{background-clip:padding-box}
+.k{background:#393 local content-box}
+.t{direction:rtl;background-size:40px 30px;background-repeat:no-repeat}
+</style>
+<div class=d><p></p></div><div class="d c"><p></p></div><div class="r"><p></p></div><div class="r c"><p></p></div>
+<div class="k"><p></p></div><div class="k r"><p></p></div><div class="t d"><p></p></div><div class="p r"><p></p></div>

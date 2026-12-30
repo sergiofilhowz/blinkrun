@@ -1,0 +1,2351 @@
+// Fills lines: Blink's `LineBreaker` and `ShapingLineBreaker`. A line is a list of `Piece`s, each
+// an item or a part of one.
+
+import css
+import std
+import text::segment
+import text::utf16
+
+enum LineMode implements std::Equality {
+    Content,
+    // The widest part that can't be broken, and the line without any break, for intrinsic sizes.
+    Min,
+    Max,
+}
+
+enum BreakState implements std::Equality {
+    Continue,
+    // The line is too long already; it ends at the next opportunity.
+    Overflow,
+    // The line is full: only what hangs or takes no room still belongs to it.
+    Trailing,
+    Done,
+}
+
+enum SpaceState implements std::Equality {
+    Leading,
+    None,
+    Unknown,
+    Collapsible,
+    Collapsed,
+    Preserved,
+}
+
+struct Piece implements std::Equality {
+    item: u32,
+    start: u32,
+    end: u32,
+    size: i32,
+    // The width of the glyphs, in 1/65536 px.
+    units: i64,
+    breaks_after: bool,
+    breaks_inside: bool,
+    // From here on the line has a height.
+    makes_line: bool,
+    hanging: bool,
+    bidi_spaces: bool,
+    unplaced_floats: bool,
+    break_anywhere: bool,
+    // Text that was measured, not only counted as too long.
+    shaped: bool,
+    hyphenated: bool,
+    hyphen: i32,
+    // Floats: the count of floats before this one was placed, or -1; and where its border box is.
+    float_mark: i32,
+    float_line: i32,
+    float_b: i32,
+    // What justification adds, by opportunity.
+    expansion: i32,
+    before: i32,
+}
+
+struct LeadingFloat implements std::Equality {
+    item: u32,
+    line: i32,
+    b: i32,
+}
+
+struct Breaker {
+    mode: LineMode,
+    // What the inline formatting context gives its boxes
+    child: BlockSpace,
+    // The line offset of the content box in the formatting context.
+    left: i32,
+    item: usize,
+    at: u32,
+    state: BreakState,
+    spaces: SpaceState,
+    position: i32,
+    available: i32,
+    room: Room,
+    // An index of `Tree.styles`; `NO_STYLE` before the first line.
+    style: u32,
+    wraps: bool,
+    break_anywhere: bool,
+    override_anywhere: bool,
+    by_character: bool,
+    was_forced: bool,
+    after_forced: bool,
+    is_first: bool,
+    indent: i32,
+    applied_indent: i32,
+    rtl: bool,
+    pieces: List<Piece>,
+    hyphen_at: i32,
+    any_hyphens: bool,
+    leading: List<LeadingFloat>,
+    leading_end: usize,
+    leading_at: usize,
+    // The line
+    line_item: usize,
+    line_at: u32,
+    line_break_anywhere: bool,
+    has_overflow: bool,
+    is_last: bool,
+    has_forced: bool,
+    is_empty: bool,
+    line_if_empty: bool,
+    trailing_spaces: bool,
+    marker_line: bool,
+    needs_end: bool,
+    width: i32,
+    hang: i32,
+    justify_end: u32,
+    align: css::TextAlign,
+    // The space at the end of the line: its piece, or -1, and the size without it.
+    trail: i32,
+    trail_size: i32,
+    trail_units: i64,
+    // `box-decoration-break: clone`
+    clone_count: i32,
+    clone_start: i32,
+    clone_end: i32,
+    // Lines cut to be as long as each other: the width to break at, or `NONE`.
+    narrow: i32,
+    // Where the line has to break, if that was chosen before.
+    has_break: bool,
+    chosen: ChosenBreak,
+    // The largest sizes of boxes, by item, found with the smallest.
+    max_sizes: List<i32>,
+    by_block: bool,
+}
+
+const NO_STYLE: u32 = 0xFFFF_FFFF
+
+// `CanContainFirstFormattedLine`: an anonymous block has the first line of its parent only when it
+// is the first child.
+fn (t: Tree).has_first_line(b: BoxId) bool {
+    let parent: BoxId = t.parent(b)
+    if !t.is_anonymous_block(b) || t.first(parent) == b {
+        return true
+    }
+    let kind: BoxKind = t.kind(parent)
+    return kind == BoxKind.Flex || kind == BoxKind.Grid
+}
+
+fn Breaker.new(mode: LineMode, child: BlockSpace, left: i32, rtl: bool, is_first: bool) Breaker {
+    return Breaker{
+        mode: mode,
+        child: child,
+        left: left,
+        item: 0,
+        at: 0,
+        state: BreakState.Continue,
+        spaces: SpaceState.Leading,
+        position: 0,
+        available: 0,
+        room: Room{ left: 0, top: 0, right: 0, bottom: LU_MAX },
+        style: NO_STYLE,
+        wraps: false,
+        break_anywhere: false,
+        override_anywhere: false,
+        by_character: false,
+        was_forced: false,
+        after_forced: false,
+        is_first: is_first,
+        indent: 0,
+        applied_indent: 0,
+        rtl: rtl,
+        pieces: List<Piece>.new(),
+        hyphen_at: -1,
+        any_hyphens: false,
+        leading: List<LeadingFloat>.new(),
+        leading_end: 0,
+        leading_at: 0,
+        line_item: 0,
+        line_at: 0,
+        line_break_anywhere: false,
+        has_overflow: false,
+        is_last: false,
+        has_forced: false,
+        is_empty: false,
+        line_if_empty: false,
+        trailing_spaces: false,
+        marker_line: false,
+        needs_end: false,
+        width: 0,
+        hang: 0,
+        justify_end: 0,
+        align: css::TextAlign.Start,
+        trail: -1,
+        trail_size: 0,
+        trail_units: 0,
+        clone_count: 0,
+        clone_start: 0,
+        clone_end: 0,
+        narrow: NONE,
+        has_break: false,
+        chosen: ChosenBreak{ next: FIRST_SPOT, end: FIRST_SPOT, hyphenated: false },
+        max_sizes: List<i32>.new(),
+        by_block: false,
+    }
+}
+
+// ---- Text as shaped ------------------------------------------------------------
+
+// `LayoutUnit::FromFloatCeil` of a sum of advances.
+fn ceil_units(units: i64) i32 {
+    return lu_ceil(f32(units) / 65536.0)
+}
+
+// How far along the item, in the direction of its text, a place is.
+fn (n: InlineItems).place(item: Item, at: u32) i32 {
+    if item.is_rtl() {
+        let total: i64 = n.sums[usize(item.end)] - n.sums[usize(item.start)]
+        let rest: i64 = n.sums[usize(item.end)] - n.sums[usize(at)]
+        return i32((total + 1023) >> 10) - i32((rest + 1023) >> 10)
+    }
+    return i32((n.sums[usize(at)] - n.sums[usize(item.start)] + 1023) >> 10)
+}
+
+fn (n: InlineItems).units(from: u32, to: u32) i64 {
+    return n.sums[usize(to)] - n.sums[usize(from)]
+}
+
+fn (n: InlineItems).next_safe(item: Item, at: u32) u32 {
+    var k: u32 = at
+    for k < item.end && (n.marks[usize(k)] & MARK_SAFE) == 0 {
+        k += 1
+    }
+    return k
+}
+
+fn (n: InlineItems).previous_safe(item: Item, at: u32) u32 {
+    if at >= item.end {
+        return item.end
+    }
+    var k: u32 = at
+    for k > item.start && (n.marks[usize(k)] & MARK_SAFE) == 0 {
+        k -= 1
+    }
+    return k
+}
+
+fn (n: InlineItems).length() u32 {
+    return u32(n.text.len())
+}
+
+// The start of the character that holds a byte.
+fn (n: InlineItems).character_start(at: u32) u32 {
+    var k: u32 = at
+    for k > 0 && k < n.length() && (n.text[usize(k)] & 0xC0) == 0x80 {
+        k -= 1
+    }
+    return k
+}
+
+fn (n: InlineItems).after_character(at: u32) u32 {
+    var k: u32 = at + 1
+    for k < n.length() && (n.text[usize(k)] & 0xC0) == 0x80 {
+        k += 1
+    }
+    return k
+}
+
+fn is_spacing_point(cp: u32) bool {
+    return cp == 0x3000
+}
+
+// Whether a character is white space at which lines break: `both` adds the separators other than
+// U+0020.
+fn (n: InlineItems).is_space_at(at: u32, both: bool) bool {
+    if at >= n.length() {
+        return false
+    }
+    let c: u8 = n.text[usize(at)]
+    if c < 0x80 {
+        return c == ' ' || c == '\t' || (both && c == '\n')
+    }
+    return both && is_spacing_point(utf16::decode_at(n.text, usize(at)).code_point)
+}
+
+fn (n: InlineItems).is_space_before(at: u32, both: bool) bool {
+    if at == 0 {
+        return false
+    }
+    let c: u8 = n.text[usize(at - 1)]
+    if c < 0x80 {
+        return c == ' ' || c == '\t' || (both && c == '\n')
+    }
+    return both && is_spacing_point(utf16::decode_before(n.text, usize(at)).code_point)
+}
+
+fn (n: InlineItems).all_spaces(from: u32, to: u32) bool {
+    for k in from..<to {
+        let c: u8 = n.text[usize(k)]
+        if c != ' ' && c != '\t' {
+            return false
+        }
+    }
+    return true
+}
+
+fn (n: InlineItems).is_soft_hyphen_before(at: u32) bool {
+    return at >= 2 && n.text[usize(at - 1)] == 0xAD && n.text[usize(at - 2)] == 0xC2
+}
+
+fn (n: InlineItems).is_separator_at(at: u32) bool {
+    return (
+        at < n.length()
+        && n.text[usize(at)] >= 0x80
+        && is_spacing_point(utf16::decode_at(n.text, usize(at)).code_point)
+    )
+}
+
+// ---- Where lines may break -----------------------------------------------------
+
+fn (n: InlineItems).may_break(at: u32, by_character: bool) bool {
+    if at >= n.length() {
+        return true
+    }
+    if by_character {
+        if at == 0 || (n.text[usize(at)] & 0xC0) == 0x80 {
+            return false
+        }
+        if n.text[usize(at)] < 0x80 && n.text[usize(at - 1)] < 0x80 {
+            return true
+        }
+        return (
+            segment::grapheme_start_text(n.content(), usize(at) + 1) == usize(at)
+            || is_cluster_start(n.content(), usize(at))
+        )
+    }
+    return (n.marks[usize(at)] & MARK_BREAK) != 0
+}
+
+fn is_cluster_start(text: String, at: usize) bool {
+    let start: usize = segment::grapheme_start_text(text, at)
+    return segment::grapheme_end_text(text, start) == at
+}
+
+fn (n: InlineItems).previous_break(at: u32, least: u32, by_character: bool) u32 {
+    var k: u32 = at
+    for k > least {
+        if n.may_break(k, by_character) {
+            return k
+        }
+        k -= 1
+    }
+    return least
+}
+
+fn (n: InlineItems).next_break(at: u32, most: u32, by_character: bool) u32 {
+    var k: u32 = at
+    for k < most {
+        if n.may_break(k, by_character) {
+            return k
+        }
+        k += 1
+    }
+    return most
+}
+
+// The end of what doesn't hang: `at` without the spaces before it.
+fn (n: InlineItems).without_spaces(at: u32) u32 {
+    var k: u32 = at
+    for k > 0 {
+        if !n.is_space_before(k, true) {
+            return k
+        }
+        k = n.character_start(k - 1)
+    }
+    return 0
+}
+
+// The width of a part of the text on its own.
+fn (w: mut Work)->measure_text(t: Tree, n: InlineItems, item: Item, from: u32, to: u32) i64 {
+    if from >= to {
+        return 0
+    }
+    let s: BoxStyle = t.styles[usize(item.style)]
+    w.fonts->shape(
+        s,
+        String.over(n.text[usize(from)..<usize(to)]),
+        item.is_rtl(),
+        n.latin,
+        mut w.scratch,
+    )
+    var sum: i64 = 0
+    for a in w.scratch.advances {
+        sum += i64(a)
+    }
+    return sum
+}
+
+struct ShapedLine implements std::Equality {
+    found: bool,
+    end: u32,
+    units: i64,
+    overflows: bool,
+    hyphenated: bool,
+    hanging: bool,
+}
+
+const NOT_SHAPED: ShapedLine = ShapedLine{
+    found: false,
+    end: 0,
+    units: 0,
+    overflows: false,
+    hyphenated: false,
+    hanging: false,
+}
+
+struct Opportunity implements std::Equality {
+    at: u32,
+    // Without the spaces that hang, or `NO_END`.
+    solid_end: u32,
+}
+
+const NO_END: u32 = 0xFFFF_FFFF
+
+fn (n: InlineItems).opportunity(at: u32) Opportunity {
+    if n.is_space_before(at, true) {
+        return Opportunity{ at: at, solid_end: n.without_spaces(at) }
+    }
+    return Opportunity{ at: at, solid_end: NO_END }
+}
+
+// `ShapingLineBreaker::ShapeLine`: as much of the item, from `start` on, as fits.
+fn (w: mut Work)->shape_line(
+    t: Tree,
+    n: InlineItems,
+    b: Breaker,
+    item: Item,
+    start: u32,
+    available: i32,
+) ShapedLine {
+    let s: BoxStyle = t.styles[usize(item.style)]
+    let every_space: bool = s.breaks_spaces()
+    let gives_up: bool = b.break_anywhere && !b.override_anywhere
+    var out = ShapedLine{
+        found: true,
+        end: item.end,
+        units: 0,
+        overflows: false,
+        hyphenated: false,
+        hanging: false,
+    }
+    let starts_line: bool = start != 0 && start == b.line_at && !b.after_forced
+    let first_safe: u32
+    if starts_line {
+        first_safe = n.next_safe(item, start)
+    } else {
+        first_safe = start
+    }
+    if (
+        start == item.start
+        && first_safe == start
+        && available >= ceil_units(n.units(item.start, item.end))
+    ) {
+        out.units = n.units(item.start, item.end)
+        out.hyphenated = n.is_soft_hyphen_before(item.end)
+        return out
+    }
+    var room: i32 = available
+    var start_units: i64 = 0
+    if first_safe != start {
+        start_units = w->measure_text(t, n, item, start, first_safe)
+        let old: i32 = n.place(item, first_safe) - n.place(item, start)
+        let diff: i32 = old - ceil_units(start_units)
+        if diff != 0 {
+            room = not_negative(room + diff)
+        }
+    }
+    let origin: i32 = n.place(item, start)
+    let limit: i32 = clamp_lu(i64(origin) + i64(room))
+    var candidate: u32 = item.end
+    if n.place(item, item.end) > limit {
+        var low: u32 = item.start
+        var high: u32 = item.end
+        // The last place that isn't past the limit.
+        for low + 1 < high {
+            let middle: u32 = low + (high - low) / 2
+            if n.place(item, middle) <= limit {
+                low = middle
+            } else {
+                high = middle
+            }
+        }
+        candidate = n.character_start(low)
+    }
+    if candidate >= item.end {
+        out.units = start_units + n.units(first_safe, item.end)
+        out.hyphenated = n.is_soft_hyphen_before(item.end)
+        return out
+    }
+    if candidate < start {
+        candidate = start
+    }
+    let after_start: u32 = n.after_character(start)
+    var search: u32 = candidate
+    if search < after_start {
+        search = after_start
+    }
+    var found = Opportunity{ at: start, solid_end: NO_END }
+    if !n.is_space_at(candidate, true) || every_space {
+        found = n.opportunity(n.previous_break(candidate, start, b.by_character))
+        out.overflows = found.at <= start
+        if out.overflows {
+            if gives_up {
+                out.found = false
+                return out
+            }
+            found = n.opportunity(n.next_break(search, item.end, b.by_character))
+        }
+    } else {
+        found = n.opportunity(n.next_break(search, item.end, b.by_character))
+        if found.at > candidate && (found.solid_end == NO_END || found.solid_end > candidate) {
+            let previous: Opportunity = n.opportunity(
+                n.previous_break(candidate, start, b.by_character),
+            )
+            if previous.at > start {
+                found = previous
+            } else {
+                out.overflows = true
+                if gives_up {
+                    out.found = false
+                    return out
+                }
+            }
+        }
+        if found.solid_end != NO_END && found.solid_end <= start {
+            out.hanging = true
+            out.end = found.at
+            if out.end > item.end {
+                out.end = item.end
+            }
+            out.units = n.units(start, out.end)
+            return out
+        }
+    }
+    var reshapes = true
+    if found.at >= item.end {
+        out.hyphenated = n.is_soft_hyphen_before(item.end)
+        if out.overflows {
+            out.units = start_units + n.units(first_safe, item.end)
+            return out
+        }
+        reshapes = false
+        found = n.opportunity(item.end)
+    }
+    if reshapes && !b.needs_accurate_end(s) {
+        reshapes = !n.is_space_before(found.at, true)
+    }
+    var end: u32 = found.at
+    if !every_space && found.solid_end != NO_END {
+        end = found.solid_end
+        if end < after_start {
+            end = after_start
+        }
+    }
+    if first_safe >= end {
+        out.end = end
+        out.hyphenated = n.is_soft_hyphen_before(end)
+        out.units = w->measure_text(t, n, item, start, end)
+        return out
+    }
+    var end_units: i64 = 0
+    var last_safe: u32 = end
+    if reshapes {
+        for {
+            if !every_space && found.solid_end != NO_END {
+                end = found.solid_end
+                if end < after_start {
+                    end = after_start
+                }
+            } else {
+                end = found.at
+            }
+            end_units = 0
+            last_safe = n.previous_safe(item, end)
+            if last_safe == end {
+                break
+            }
+            if last_safe < first_safe {
+                last_safe = start
+                start_units = 0
+            }
+            end_units = w->measure_text(t, n, item, last_safe, end)
+            if out.overflows {
+                break
+            }
+            if ceil_units(end_units) <= limit - n.place(item, last_safe) {
+                break
+            }
+            found = n.opportunity(
+                n.previous_break(n.character_start(end - 1), start, b.by_character),
+            )
+            if found.at > start {
+                continue
+            }
+            out.overflows = true
+            found = n.opportunity(n.previous_break(candidate, start, b.by_character))
+            if found.at <= start {
+                found = n.opportunity(n.next_break(search, item.end, b.by_character))
+                if found.at >= item.end {
+                    out.end = item.end
+                    out.hyphenated = n.is_soft_hyphen_before(item.end)
+                    out.units = start_units + n.units(first_safe, item.end)
+                    return out
+                }
+            }
+        }
+    }
+    out.end = end
+    out.hyphenated = n.is_soft_hyphen_before(end)
+    if last_safe <= start {
+        out.units = end_units
+    } else {
+        out.units = start_units + n.units(first_safe, last_safe) + end_units
+    }
+    return out
+}
+
+fn (b: Breaker).needs_accurate_end(s: BoxStyle) bool {
+    return b.needs_end || s.decorated
+}
+
+// ---- The line ------------------------------------------------------------------
+
+fn (b: Breaker).limit() i32 {
+    return b.available + 1
+}
+
+fn (b: Breaker).fits() bool {
+    return b.position <= b.limit()
+}
+
+fn (b: Breaker).remaining() i32 {
+    return b.limit() - b.position
+}
+
+fn (b: Breaker).at_end(n: InlineItems) bool {
+    return b.item >= n.items.len()
+}
+
+fn (b: Breaker).can_break_last() bool {
+    return b.pieces.len() > 0 && b.pieces[b.pieces.len() - 1].breaks_after
+}
+
+fn (b: mut Breaker)->update_available() {
+    var v: i32 = b.room.width()
+    if b.narrow != NONE {
+        v = b.narrow
+    }
+    v = imax(v, b.clone_start)
+    b.available = imin(v, LU_MAX - 128)
+}
+
+fn (b: mut Breaker)->set_style(t: Tree, style: u32) {
+    if style != b.style {
+        b->force_style(t, style)
+    }
+}
+
+fn (b: mut Breaker)->force_style(t: Tree, style: u32) {
+    b.style = style
+    let s: BoxStyle = t.styles[usize(style)]
+    b.wraps = !s.no_wrap
+    b.by_character = false
+    if !b.wraps {
+        return
+    }
+    if s.line_break == 4 {
+        b.by_character = true
+        b.break_anywhere = false
+        return
+    }
+    b.break_anywhere = (
+        s.word_break == css::WordBreak.BreakWord
+        || s.overflow_wrap == css::OverflowWrap.Anywhere
+        || (s.overflow_wrap == css::OverflowWrap.BreakWord && b.mode == LineMode.Content)
+    )
+    if b.break_anywhere {
+        if b.mode == LineMode.Min {
+            b.override_anywhere = true
+        }
+        b.by_character = b.override_anywhere
+    }
+}
+
+fn (b: mut Breaker)->add(end: u32) usize {
+    let makes_line: bool
+    let unplaced: bool
+    if b.pieces.len() > 0 {
+        let last: Piece = b.pieces[b.pieces.len() - 1]
+        makes_line = last.makes_line
+        unplaced = last.unplaced_floats
+    } else {
+        makes_line = false
+        unplaced = false
+    }
+    b.pieces->push(
+        Piece{
+            item: u32(b.item),
+            start: b.at,
+            end: end,
+            size: 0,
+            units: 0,
+            breaks_after: false,
+            breaks_inside: false,
+            makes_line: makes_line,
+            hanging: false,
+            bidi_spaces: false,
+            unplaced_floats: unplaced,
+            break_anywhere: b.break_anywhere,
+            shaped: false,
+            hyphenated: false,
+            hyphen: 0,
+            float_mark: -1,
+            float_line: 0,
+            float_b: 0,
+            expansion: 0,
+            before: 0,
+        },
+    )
+    return b.pieces.len() - 1
+}
+
+fn (b: mut Breaker)->add_item(n: InlineItems) usize {
+    return b->add(n.items[b.item].end)
+}
+
+fn (b: mut Breaker)->add_nothing() {
+    let at: usize = b->add(b.at)
+    if at > 0 && b.pieces[at - 1].breaks_after {
+        b.pieces[at - 1].breaks_after = false
+        b.pieces[at].breaks_after = true
+    }
+}
+
+fn (b: mut Breaker)->go_past(n: InlineItems) {
+    b.at = n.items[b.item].end
+    b.item += 1
+}
+
+// To what follows a piece.
+fn (b: mut Breaker)->go_past_piece(n: InlineItems, at: usize) {
+    let p: Piece = b.pieces[at]
+    b.item = usize(p.item)
+    b.at = p.end
+    if p.end == n.items[usize(p.item)].end {
+        b.item += 1
+    }
+}
+
+fn (b: Breaker).total() i32 {
+    var v: i32 = b.indent
+    for p in b.pieces {
+        v += p.size
+    }
+    return v
+}
+
+// ---- Hyphens
+
+fn (w: mut Work)->add_hyphen(t: Tree, n: InlineItems, b: mut Breaker, at: usize) i32 {
+    b.hyphen_at = i32(at)
+    b.any_hyphens = true
+    if b.pieces[at].hyphen == 0 {
+        let s: BoxStyle = t.styles[usize(n.items[usize(b.pieces[at].item)].style)]
+        b.pieces[at].hyphen = w.fonts->hyphen_width(s)
+    }
+    let v: i32 = b.pieces[at].hyphen
+    b.pieces[at].size += v
+    return v
+}
+
+fn (b: mut Breaker)->remove_hyphen() i32 {
+    let at = usize(b.hyphen_at)
+    let v: i32 = b.pieces[at].hyphen
+    b.pieces[at].size -= v
+    b.hyphen_at = -1
+    return v
+}
+
+// ---- The loop
+
+// The next line, into `b.pieces`.
+fn (w: mut Work)->next_line(t: Tree, n: InlineItems, b: mut Breaker) {
+    t.prepare_line(n, mut b)
+    w->break_line(t, n, mut b)
+    if b.hyphen_at >= 0 {
+        b.pieces[usize(b.hyphen_at)].hyphenated = true
+    }
+    w->remove_trailing_space(t, n, mut b)
+    b->split_bidi_spaces(n)
+    var makes_line: bool = b.mode != LineMode.Content || (b.marker_line && b.is_last)
+    if b.pieces.len() > 0 && b.pieces[b.pieces.len() - 1].makes_line {
+        makes_line = true
+    }
+    if !makes_line {
+        if t.has(n.root, LINE_IF_EMPTY) {
+            b.line_if_empty = true
+        } else {
+            b.is_empty = true
+        }
+    }
+    if b.spaces == SpaceState.Preserved {
+        b.trailing_spaces = true
+    }
+    b.width = b.position + b.clone_end
+    if b.narrow != NONE {
+        b.narrow = NONE
+        b.has_break = false
+        b->update_available()
+    }
+    if b.mode == LineMode.Content {
+        b->find_alignment(t, n)
+    }
+}
+
+fn (t: Tree).prepare_line(n: InlineItems, b: mut Breaker) {
+    let s: BoxStyle = t.style(n.root)
+    b.after_forced = b.was_forced
+    b.was_forced = false
+    b.pieces->clear()
+    b.line_item = b.item
+    b.line_at = b.at
+    b.indent = 0
+    if b.is_first && !s.text_indent.is_px_zero() {
+        let base: i32
+        if s.text_indent.has_percent() && b.mode == LineMode.Content {
+            base = not_negative(b.child.avail_i)
+        } else {
+            base = 0
+        }
+        b.indent = t.resolve(s.text_indent, base)
+    }
+    b.override_anywhere = false
+    if b.style == NO_STYLE {
+        b->set_style(t, t.boxes[usize(n.root)].style)
+    } else {
+        b->force_style(t, b.style)
+    }
+    if n.plaintext && s.unicode_bidi == 5 && b.at > 0 {
+        b->find_direction(n)
+    }
+    b.hyphen_at = -1
+    b.any_hyphens = false
+    b.applied_indent = b.indent
+    b.position = b.indent
+    b.has_overflow = false
+    b.is_last = false
+    b.has_forced = false
+    b.is_empty = false
+    b.line_if_empty = false
+    b.trailing_spaces = false
+    b.hang = 0
+    b.trail = -1
+    b.needs_end = s.needs_line_end(b.rtl)
+    if b.clone_count > 0 {
+        t.count_clones(n, mut b)
+    }
+}
+
+// Which way the line runs under `unicode-bidi: plaintext`: each paragraph by its first strong
+// character.
+fn (b: mut Breaker)->find_direction(n: InlineItems) {
+    var start: usize = usize(b.at)
+    if !b.after_forced {
+        for start > 0 && n.text[start - 1] != '\n' {
+            start -= 1
+        }
+        if start == 0 {
+            b.rtl = n.rtl
+            return
+        }
+    }
+    var end: usize = start
+    for end < n.text.len() && n.text[end] != '\n' {
+        end += 1
+    }
+    b.rtl = false
+    if end > start {
+        b.rtl = first_direction(String.over(n.text[start..<end]))
+    }
+}
+
+// `LineInfo::ComputeNeedsAccurateEndPosition`
+fn (s: BoxStyle).needs_line_end(rtl: bool) bool {
+    match s.text_align {
+        css::TextAlign.Start => {}
+        css::TextAlign.Left, css::TextAlign.WebkitLeft => {
+            if rtl {
+                return true
+            }
+        }
+        css::TextAlign.Right, css::TextAlign.WebkitRight => {
+            if !rtl {
+                return true
+            }
+        }
+        _ => return true
+    }
+    if s.text_align_last_auto {
+        return false
+    }
+    match s.text_align_last {
+        css::TextAlign.Start => return false
+        css::TextAlign.Left => return rtl
+        css::TextAlign.Right => return !rtl
+        _ => return true
+    }
+}
+
+fn (w: mut Work)->break_line(t: Tree, n: InlineItems, b: mut Breaker) {
+    if b.mode == LineMode.Min {
+        b.state = BreakState.Overflow
+    } else {
+        b.state = BreakState.Continue
+    }
+    b.spaces = SpaceState.Leading
+    for b.state != BreakState.Done {
+        if b.at_end(n) {
+            if b.state == BreakState.Continue && !b.fits() {
+                w->handle_overflow(t, n, mut b)
+                if !b.at_end(n) {
+                    continue
+                }
+            }
+            if b.hyphen_at >= 0 {
+                b.position -= b->remove_hyphen()
+            }
+            b.is_last = true
+            return
+        }
+        if b.has_break && !TextSpot{ item: u32(b.item), at: b.at }.is_before(b.chosen.next) {
+            return
+        }
+        if b.state == BreakState.Overflow && b.can_break_last() {
+            b.state = BreakState.Trailing
+        }
+        let item: Item = n.items[b.item]
+        match item.kind {
+            ItemKind.Text => {
+                if item.start != item.end {
+                    w->take_text(t, n, mut b, item, 0)
+                } else {
+                    b->add_nothing()
+                    b->go_past(n)
+                }
+            }
+            ItemKind.Open => t.take_open(n, mut b, item)
+            ItemKind.Close => t.take_close(n, mut b, item)
+            ItemKind.Tab => {
+                let s: BoxStyle = t.styles[usize(item.style)]
+                let units: i64 = s.tab_units(b.position, item.end - imax_u(b.at, item.start))
+                w->take_text(t, n, mut b, item, units)
+            }
+            ItemKind.Newline => w->take_newline(t, n, mut b)
+            ItemKind.BreakSpot => {
+                let at: usize = b->add_item(n)
+                if !item.has(ITEM_GENERATED) {
+                    b.pieces[at].makes_line = true
+                }
+                b.pieces[at].breaks_after = true
+                b->go_past(n)
+            }
+            ItemKind.Float => w->take_float(t, n, mut b, item)
+            ItemKind.Bidi => b->take_bidi(n, item)
+            ItemKind.BlockInside => w->take_block(t, n, mut b, item)
+            _ => {
+                if b.state == BreakState.Trailing {
+                    return
+                }
+                match item.kind {
+                    ItemKind.Atomic => w->take_atomic(t, n, mut b, item)
+                    ItemKind.OutOfFlow => b->take_out_of_flow(n)
+                    _ => {
+                        b->add_item(n)
+                        b.marker_line = true
+                        b->go_past(n)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The width of a run of tabs from a place on the line.
+fn (s: BoxStyle).tab_units(position: i32, count: u32) i64 {
+    let stop: f32
+    if !s.tab_size_px {
+        stop = s.tab_size * (s.metrics.space_width + s.letter_spacing + s.word_spacing)
+    } else {
+        stop = s.tab_size
+    }
+    if stop <= 0.0 {
+        return i64(count) * i64(text_units(s.letter_spacing))
+    }
+    let from: f32 = px_of(position)
+    var past: f32 = from - f32(i32(from / stop)) * stop
+    if past < 0.0 {
+        past += stop
+    }
+    var first: f32 = stop - past
+    if first < s.metrics.space_width / 2.0 {
+        first += stop
+    }
+    return i64(first * 65536.0 + 0.5) + i64(count - 1) * i64(stop * 65536.0 + 0.5)
+}
+
+// ---- Text
+
+// `units` is the width of tabs, whose advance depends on where they stand.
+fn (w: mut Work)->take_text(t: Tree, n: InlineItems, b: mut Breaker, item: Item, units: i64) {
+    let s: BoxStyle = t.styles[usize(item.style)]
+    if b.state == BreakState.Trailing {
+        t.take_spaces(n, mut b, item, units)
+        return
+    }
+    if b.spaces == SpaceState.Leading && s.collapses_spaces() && n.text[usize(b.at)] == ' ' {
+        b.at += 1
+        if b.at == item.end {
+            b->add_nothing()
+            b->go_past(n)
+            return
+        }
+    }
+    if b.state == BreakState.Continue && !b.fits() {
+        if b.wraps && n.is_space_at(b.at, false) {
+            t.take_spaces(n, mut b, item, units)
+            if b.state != BreakState.Done {
+                b.state = BreakState.Continue
+                return
+            }
+        }
+        w->handle_overflow(t, n, mut b)
+        return
+    }
+    if b.hyphen_at >= 0 {
+        b.position -= b->remove_hyphen()
+    }
+    let at: usize = b->add_item(n)
+    b.pieces[at].makes_line = true
+    if b.wraps {
+        if b.mode == LineMode.Min && w->take_words(t, n, mut b, item, at) {
+            return
+        }
+        if b.has_break {
+            w->take_text_until(t, n, mut b, item, at)
+            return
+        }
+        let room: i32 = b.remaining()
+        let fits: bool = w->break_text(t, n, mut b, item, at, room, room, units)
+        b.position += b.pieces[at].size
+        b->go_past_piece(n, at)
+        if fits {
+            if b.pieces[at].end < item.end {
+                t.take_spaces(n, mut b, item, units)
+            }
+            return
+        }
+        if !b.pieces[at].shaped {
+            w->handle_overflow(t, n, mut b)
+            return
+        }
+        if b.pieces[at].hanging {
+            b.state = BreakState.Trailing
+            if !s.collapses_spaces() && n.is_space_before(b.pieces[at].end, false) {
+                w->rewind(t, n, mut b, at)
+            }
+            return
+        }
+        if b.state == BreakState.Overflow {
+            if b.pieces[at].breaks_after {
+                b.state = BreakState.Trailing
+            }
+            return
+        }
+        if n.all_spaces(b.pieces[at].start, b.pieces[at].end) {
+            return
+        }
+        w->handle_overflow(t, n, mut b)
+        return
+    }
+    let width: i64
+    if item.kind == ItemKind.Text {
+        width = n.units(b.at, item.end)
+    } else {
+        width = units
+    }
+    b.pieces[at].units = width
+    b.pieces[at].shaped = true
+    b.pieces[at].size = not_negative(ceil_units(width))
+    b.spaces = SpaceState.Unknown
+    b.position += b.pieces[at].size
+    b->go_past(n)
+}
+
+// `BreakTextAt`: up to where the line was chosen to break.
+fn (w: mut Work)->take_text_until(t: Tree, n: InlineItems, b: mut Breaker, item: Item, at: usize) {
+    let breaks: bool = u32(b.item) >= b.chosen.end.item
+    if breaks {
+        b.pieces[at].end = imin_u(imax_u(b.chosen.end.at, b.at), item.end)
+    }
+    let start: u32 = b.pieces[at].start
+    let end: u32 = b.pieces[at].end
+    b.pieces[at].shaped = true
+    b.pieces[at].breaks_after = true
+    b.spaces = SpaceState.None
+    if end > start {
+        b.pieces[at].units = w->measure_line(t, n, b, item, start, end)
+        b.pieces[at].size = not_negative(ceil_units(b.pieces[at].units))
+        if breaks && b.chosen.hyphenated {
+            w->add_hyphen(t, n, mut b, at)
+        }
+    }
+    b.position += b.pieces[at].size
+    b->go_past_piece(n, at)
+    if end < item.end {
+        t.take_spaces(n, mut b, item, 0)
+    } else if breaks {
+        b.state = BreakState.Trailing
+    }
+}
+
+// `ShapingLineBreaker::ShapeLineAt`: the width of a part of the item as a line has it.
+fn (w: mut Work)->measure_line(
+    t: Tree,
+    n: InlineItems,
+    b: Breaker,
+    item: Item,
+    start: u32,
+    end: u32,
+) i64 {
+    let units: i64
+    let first_safe: u32
+    if start != 0 && start == b.line_at && !b.after_forced {
+        first_safe = n.next_safe(item, start)
+        if first_safe >= end {
+            return w->measure_text(t, n, item, start, end)
+        }
+        units = w->measure_text(t, n, item, start, first_safe)
+    } else {
+        first_safe = start
+        units = 0
+    }
+    let last_safe: u32
+    if b.needs_accurate_end(t.styles[usize(item.style)]) || !n.is_space_before(end, true) {
+        last_safe = imax_u(n.previous_safe(item, end), first_safe)
+    } else {
+        last_safe = end
+    }
+    return units + n.units(first_safe, last_safe) + w->measure_text(t, n, item, last_safe, end)
+}
+
+// `BreakText`: how much of the item goes on the line. True when it fits.
+fn (w: mut Work)->break_text(
+    t: Tree,
+    n: InlineItems,
+    b: mut Breaker,
+    item: Item,
+    at: usize,
+    available: i32,
+    with_hyphens: i32,
+    units: i64,
+) bool {
+    var room: i32 = available
+    var size: i32 = 0
+    var found: ShapedLine = NOT_SHAPED
+    for {
+        if item.kind == ItemKind.Tab {
+            found = b.shape_tabs(t.styles[usize(item.style)], item, not_negative(room), units)
+        } else {
+            found = w->shape_line(t, n, b, item, b.pieces[at].start, not_negative(room))
+        }
+        if !found.found {
+            b.pieces[at].size = with_hyphens + 1
+            b.pieces[at].end = item.end
+            b.pieces[at].shaped = false
+            return false
+        }
+        size = not_negative(ceil_units(found.units))
+        b.pieces[at].size = size
+        if found.hyphenated {
+            let hyphen: i32 = w->add_hyphen(t, n, mut b, at)
+            if !found.overflows && size <= room {
+                let left: i32 = with_hyphens - size
+                if left >= 0 && hyphen > left {
+                    room -= hyphen
+                    b->remove_hyphen()
+                    continue
+                }
+            }
+            size = b.pieces[at].size
+        }
+        break
+    }
+    b.pieces[at].end = found.end
+    b.pieces[at].units = found.units
+    b.pieces[at].hanging = found.hanging
+    b.pieces[at].bidi_spaces = found.hanging
+    b.pieces[at].shaped = true
+    if found.end < item.end {
+        b.pieces[at].breaks_after = true
+        if b.by_character {
+            b.spaces = SpaceState.Unknown
+        } else {
+            b.spaces = SpaceState.None
+        }
+    } else {
+        b.pieces[at].breaks_after = b.can_break_after(n, item)
+        b.spaces = SpaceState.Unknown
+    }
+    b.pieces[at].breaks_inside = !found.overflows
+    return size <= with_hyphens
+}
+
+fn imin_u(a: u32, z: u32) u32 {
+    if a < z {
+        return a
+    }
+    return z
+}
+
+fn imax_u(a: u32, z: u32) u32 {
+    if a > z {
+        return a
+    }
+    return z
+}
+
+// Tabs on a line that wraps: they hang like spaces, or with `break-spaces` go on the next line, one
+// at least on each.
+fn (b: Breaker).shape_tabs(s: BoxStyle, item: Item, available: i32, units: i64) ShapedLine {
+    if s.breaks_spaces() && ceil_units(units) > available {
+        var count: u32 = item.end - b.at
+        var used: i64 = units
+        for count > 1 && ceil_units(used) > available {
+            count -= 1
+            used = s.tab_units(b.position, count)
+        }
+        return ShapedLine{
+            found: true,
+            end: b.at + count,
+            units: used,
+            overflows: ceil_units(used) > available,
+            hyphenated: false,
+            hanging: false,
+        }
+    }
+    return ShapedLine{
+        found: true,
+        end: item.end,
+        units: units,
+        overflows: false,
+        hyphenated: false,
+        hanging: ceil_units(units) > available,
+    }
+}
+
+fn (b: Breaker).can_break_after(n: InlineItems, item: Item) bool {
+    let here: bool = n.may_break(item.end, b.by_character)
+    if item.kind != ItemKind.Text {
+        return here
+    }
+    // Before a box a line may break, whatever stands before it.
+    for k in (b.item + 1)..<n.items.len() {
+        let next: Item = n.items[k]
+        if next.kind == ItemKind.Atomic {
+            return true
+        }
+        if next.end > item.end {
+            break
+        }
+    }
+    return here
+}
+
+// `HandleTextForFastMinContent`: the widest word.
+fn (w: mut Work)->take_words(t: Tree, n: InlineItems, b: mut Breaker, item: Item, at: usize) bool {
+    if item.kind == ItemKind.Tab || b.indent < 0 {
+        return false
+    }
+    let s: BoxStyle = t.styles[usize(item.style)]
+    var start: u32 = b.pieces[at].start
+    var end: u32 = item.end
+    if b.indent > 0 || b.position != b.indent {
+        // The word began before this item: only its rest is measured here.
+        end = start + 1
+    }
+    var widest: i32 = 0
+    var next: u32 = 0
+    var solid: u32 = 0
+    var can_break = false
+    let most: u32 = u32(imin(i32(item.end) + 1, i32(n.length())))
+    for start < end {
+        next = n.next_break(n.after_character(start), most, b.by_character)
+        if next > item.end || (next == most && !n.may_break(next, b.by_character)) {
+            if start == b.pieces[at].start {
+                next = item.end
+                can_break = false
+            } else if n.text[usize(most) - 1] == '\n' {
+                next = item.end
+                can_break = false
+            } else {
+                next = start
+                break
+            }
+        } else {
+            can_break = true
+        }
+        solid = next
+        if !s.breaks_spaces() {
+            for solid > start && n.is_space_before(solid, false) {
+                solid -= 1
+            }
+        }
+        if solid > start {
+            var width: i32 = n.place(item, solid) - n.place(item, start)
+            if can_break && n.is_soft_hyphen_before(solid) {
+                width += w.fonts->hyphen_width(s)
+            }
+            widest = imax(widest, width)
+        }
+        start = next
+    }
+    if s.collapses_spaces() {
+        b.pieces[at].end = solid
+        b.spaces = SpaceState.None
+        if solid != next {
+            b.spaces = SpaceState.Collapsed
+        }
+    } else {
+        b.pieces[at].end = next
+        b.spaces = SpaceState.None
+        if solid != next {
+            b.spaces = SpaceState.Preserved
+        }
+    }
+    b.pieces[at].size = widest
+    b.pieces[at].units = i64(widest) * 1024
+    b.position += widest
+    b.pieces[at].breaks_after = can_break
+    if can_break {
+        b.state = BreakState.Trailing
+    } else {
+        b.state = BreakState.Overflow
+    }
+    if next >= item.end {
+        b->go_past(n)
+    } else {
+        b.at = next
+    }
+    return true
+}
+
+// `HandleTrailingSpaces`
+fn (t: Tree).take_spaces(n: InlineItems, b: mut Breaker, item: Item, units: i64) {
+    let s: BoxStyle = t.styles[usize(item.style)]
+    if !b.wraps {
+        b.state = BreakState.Done
+        return
+    }
+    if s.collapses_spaces() && !n.is_separator_at(b.at) {
+        if n.text[usize(b.at)] != ' ' {
+            if n.is_space_before(b.at, false) {
+                b.spaces = SpaceState.Collapsible
+            }
+            b.state = BreakState.Done
+            return
+        }
+        b.at += 1
+        if b.spaces != SpaceState.Preserved {
+            b.spaces = SpaceState.Collapsed
+        }
+        if b.pieces.len() > 0 {
+            b.pieces[b.pieces.len() - 1].breaks_after = true
+        }
+    } else if !s.breaks_spaces() {
+        var end: u32 = b.at
+        for end < item.end && (n.is_space_at(end, false) || n.is_separator_at(end)) {
+            end = n.after_character(end)
+        }
+        if end == b.at {
+            if n.is_space_before(end, true) {
+                b.spaces = SpaceState.Preserved
+            }
+            b.state = BreakState.Done
+            return
+        }
+        let at: usize = b->add(end)
+        b.pieces[at].makes_line = true
+        b.pieces[at].hanging = true
+        b.pieces[at].bidi_spaces = true
+        b.pieces[at].shaped = true
+        let width: i64
+        if item.kind == ItemKind.Text {
+            width = n.units(b.at, end)
+        } else {
+            width = units
+        }
+        b.pieces[at].units = width
+        if b.mode != LineMode.Min {
+            b.pieces[at].size = ceil_units(width)
+        }
+        b.position += b.pieces[at].size
+        b.pieces[at].breaks_after = (
+            end < n.length() && !n.is_space_at(end, false) && !n.is_separator_at(end)
+        )
+        b.at = end
+        b.spaces = SpaceState.Preserved
+    }
+    if b.at < item.end {
+        b.state = BreakState.Done
+        return
+    }
+    if b.pieces.len() == 0 || b.pieces[b.pieces.len() - 1].item != u32(b.item) {
+        b->add_nothing()
+    }
+    b.item += 1
+    b.state = BreakState.Trailing
+}
+
+fn (w: mut Work)->rewind_open_tags(t: Tree, n: InlineItems, b: mut Breaker) {
+    for i in (0..<b.pieces.len()).reversed() {
+        if n.items[usize(b.pieces[i].item)].kind == ItemKind.Open {
+            continue
+        }
+        if i + 1 < b.pieces.len() {
+            let next: Piece = b.pieces[i + 1]
+            w->rewind(t, n, mut b, i + 1)
+            b.item = usize(next.item)
+            b.at = next.start
+        }
+        return
+    }
+}
+
+// `RemoveTrailingCollapsibleSpace`
+fn (w: mut Work)->remove_trailing_space(t: Tree, n: InlineItems, b: mut Breaker) {
+    if !b.was_forced {
+        w->rewind_open_tags(t, n, mut b)
+    }
+    w->find_trailing_space(t, n, mut b)
+    if b.trail < 0 {
+        return
+    }
+    let at = usize(b.trail)
+    b.position += b.trail_size - b.pieces[at].size
+    b.pieces[at].end -= 1
+    b.pieces[at].size = b.trail_size
+    b.pieces[at].units = b.trail_units
+    if b.pieces[at].end == b.pieces[at].start {
+        b.pieces[at].shaped = false
+    }
+    b.trail = -1
+    b.spaces = SpaceState.Collapsed
+}
+
+fn (w: mut Work)->trailing_space_width(t: Tree, n: InlineItems, b: mut Breaker) i32 {
+    w->find_trailing_space(t, n, mut b)
+    if b.trail < 0 {
+        return 0
+    }
+    return b.pieces[usize(b.trail)].size - b.trail_size
+}
+
+fn (w: mut Work)->find_trailing_space(t: Tree, n: InlineItems, b: mut Breaker) {
+    b.trail = -1
+    match b.spaces {
+        SpaceState.Leading, SpaceState.None, SpaceState.Collapsed, SpaceState.Preserved => return
+        _ => {}
+    }
+    b.spaces = SpaceState.None
+    for i in (0..<b.pieces.len()).reversed() {
+        let p: Piece = b.pieces[i]
+        let item: Item = n.items[usize(p.item)]
+        if item.collapse == COLLAPSE_OPAQUE {
+            continue
+        }
+        if item.kind == ItemKind.Newline {
+            continue
+        }
+        if item.kind == ItemKind.Tab || item.kind == ItemKind.BreakSpot {
+            b.spaces = SpaceState.Preserved
+            return
+        }
+        if item.kind != ItemKind.Text {
+            return
+        }
+        if p.start == p.end {
+            continue
+        }
+        if n.is_space_before(p.end, true) && !n.is_space_before(p.end, false) {
+            b.spaces = SpaceState.Preserved
+            return
+        }
+        if !n.is_space_before(p.end, false) {
+            return
+        }
+        let s: BoxStyle = t.styles[usize(item.style)]
+        if !s.collapses_spaces() {
+            b.spaces = SpaceState.Preserved
+            return
+        }
+        if !p.shaped {
+            return
+        }
+        b.trail = i32(i)
+        b.trail_size = 0
+        b.trail_units = 0
+        if p.end - 1 > p.start {
+            b.trail_units = w->units_without(t, n, b, item, p, p.end - 1)
+            b.trail_size = ceil_units(b.trail_units)
+        }
+        b.spaces = SpaceState.Collapsible
+        return
+    }
+}
+
+// `TruncateLineEndResult`: the width of a piece that ends earlier.
+fn (w: mut Work)->units_without(
+    t: Tree,
+    n: InlineItems,
+    b: Breaker,
+    item: Item,
+    p: Piece,
+    end: u32,
+) i64 {
+    let s: BoxStyle = t.styles[usize(item.style)]
+    if b.needs_accurate_end(s) {
+        let last_safe: u32 = n.previous_safe(item, end)
+        if last_safe != end && last_safe > p.start {
+            let rest: i64 = w->measure_text(t, n, item, last_safe, end)
+            return p.units - n.units(last_safe, p.end) + rest
+        }
+    }
+    return p.units - n.units(end, p.end)
+}
+
+// Under the bidirectional algorithm preserved spaces at the end of a line go to its end edge.
+fn (b: mut Breaker)->split_bidi_spaces(n: InlineItems) {
+    if (
+        !n.bidi
+        || b.mode == LineMode.Min
+        || b.spaces == SpaceState.Leading
+        || b.spaces == SpaceState.None
+    ) {
+        return
+    }
+    for i in (0..<b.pieces.len()).reversed() {
+        let p: Piece = b.pieces[i]
+        let item: Item = n.items[usize(p.item)]
+        if p.bidi_spaces || item.collapse == COLLAPSE_OPAQUE || item.kind == ItemKind.Newline {
+            continue
+        }
+        if item.kind != ItemKind.Text && item.kind != ItemKind.Tab {
+            return
+        }
+        var k: u32 = p.end
+        for k > p.start && n.is_space_before(k, true) {
+            k = n.character_start(k - 1)
+        }
+        if k == p.start {
+            b.pieces[i].bidi_spaces = true
+            continue
+        }
+        if k == p.end {
+            return
+        }
+        if item.level != u8(b.rtl) {
+            var rest: Piece = p
+            rest.start = k
+            rest.bidi_spaces = true
+            rest.units = n.units(k, p.end)
+            b.pieces[i].end = k
+            b.pieces[i].units = p.units - rest.units
+            b.pieces[i].size = ceil_units(p.units - rest.units)
+            rest.size = p.size - b.pieces[i].size
+            b.pieces->insert_at(i + 1, rest)
+        }
+        return
+    }
+}
+
+fn (w: mut Work)->take_newline(t: Tree, n: InlineItems, b: mut Breaker) {
+    if b.state == BreakState.Continue && !b.fits() {
+        w->handle_overflow(t, n, mut b)
+        return
+    }
+    let at: usize = b->add_item(n)
+    b.pieces[at].makes_line = true
+    b.pieces[at].hanging = true
+    b.pieces[at].bidi_spaces = true
+    b.pieces[at].breaks_after = true
+    b->go_past(n)
+    for !b.at_end(n) {
+        let next: Item = n.items[b.item]
+        if next.kind == ItemKind.Close {
+            t.take_close(n, mut b, next)
+        } else if next.kind == ItemKind.Text && next.start == next.end {
+            b->add_nothing()
+            b->go_past(n)
+        } else {
+            break
+        }
+    }
+    b->end_forced()
+}
+
+fn (b: mut Breaker)->end_forced() {
+    if b.hyphen_at >= 0 {
+        b.position -= b->remove_hyphen()
+    }
+    b.was_forced = true
+    b.has_forced = true
+    b.is_last = true
+    b.state = BreakState.Done
+}
+
+fn (b: mut Breaker)->take_bidi(n: InlineItems, item: Item) {
+    let cp: u32 = utf16::decode_at(n.text, usize(item.start)).code_point
+    if cp == PDF || cp == PDI {
+        let at: usize = b->add_item(n)
+        if at > 0 {
+            if b.pieces[at - 1].breaks_after {
+                b.pieces[at].breaks_after = true
+                b.pieces[at - 1].breaks_after = false
+            } else {
+                b.pieces[at].breaks_after = b.wraps && n.may_break(item.end, b.by_character)
+            }
+        }
+    } else {
+        if b.state == BreakState.Trailing && b.can_break_last() {
+            b->go_past(n)
+            b.state = BreakState.Done
+            return
+        }
+        b->add_item(n)
+    }
+    b->go_past(n)
+}
+
+// ---- Boxes
+
+fn (w: mut Work)->take_atomic(t: Tree, n: InlineItems, b: mut Breaker, item: Item) {
+    let room: i32 = b.remaining()
+    let ignores_overflow: bool = b.state == BreakState.Continue && room < 0
+    if ignores_overflow {
+        let before: usize = b.item
+        w->handle_overflow(t, n, mut b)
+        if !b.has_overflow || before != b.item {
+            return
+        }
+    }
+    let at: usize = b->add_item(n)
+    let c: BoxId = item.box
+    let s: BoxStyle = t.style(c)
+    let margins: Edges = t.margins_of(s, not_negative(b.child.pct_i), b.child.wd)
+    let sum: i32 = margins.inline_sum()
+    if ignores_overflow {
+        if sum >= room {
+            b.pieces->pop()
+            return
+        }
+        b.state = BreakState.Continue
+        b.has_overflow = false
+    }
+    if b.hyphen_at >= 0 {
+        b.position -= b->remove_hyphen()
+    }
+    if b.mode == LineMode.Content {
+        var sp: Space = b.child.isolated(t, c)
+        sp.baseline = BASELINE_INLINE_BLOCK
+        w->perform(t, c, sp)
+        w->keep_margins(c, b.child.wd, margins)
+        b.pieces[at].size = w.size_in(c, b.child.wd).w + sum
+    } else {
+        b.pieces[at].size = w->box_contribution(t, n, mut b, item) + 0
+    }
+    b.pieces[at].makes_line = true
+    b.pieces[at].breaks_after = b.wraps
+    b.position += b.pieces[at].size
+    b.spaces = SpaceState.None
+    b->go_past(n)
+}
+
+// The smallest or largest size of a box on the line, margins included.
+fn (w: mut Work)->box_contribution(t: Tree, n: InlineItems, b: mut Breaker, item: Item) i32 {
+    if b.mode == LineMode.Max && b.max_sizes.len() > b.item {
+        return b.max_sizes[b.item]
+    }
+    let c: BoxId = item.box
+    let s: BoxStyle = t.style(c)
+    let sum: i32 = t.margins_of(s, 0, b.child.wd).inline_sum()
+    let sp: Space = b.child.space(s.wd)
+    let found: Intrinsic = w->contribution(t, c, b.child.wd, sp, NO_FLOATS)
+    if found.by_block {
+        b.by_block = true
+    }
+    if b.max_sizes.len() == 0 {
+        b.max_sizes = List<i32>.filled(n.items.len(), 0)
+    }
+    b.max_sizes[b.item] = found.sizes.max + sum
+    if b.mode == LineMode.Min {
+        return found.sizes.min + sum
+    }
+    return found.sizes.max + sum
+}
+
+fn (w: mut Work)->take_block(t: Tree, n: InlineItems, b: mut Breaker, item: Item) {
+    if b.pieces.len() > 0 {
+        b.marker_line = false
+        if b.state == BreakState.Continue && !b.fits() {
+            w->handle_overflow(t, n, mut b)
+            return
+        }
+        b->end_forced()
+        return
+    }
+    let at: usize = b->add_item(n)
+    if b.mode != LineMode.Content {
+        b.pieces[at].size = w->box_contribution(t, n, mut b, item) + 0
+    }
+    b.position += b.pieces[at].size
+    b.has_forced = true
+    b.was_forced = true
+    b.spaces = SpaceState.None
+    b->go_past(n)
+    b.state = BreakState.Done
+}
+
+fn (w: mut Work)->take_float(t: Tree, n: InlineItems, b: mut Breaker, item: Item) {
+    let at: usize = b->add_item(n)
+    let index: usize = b.item
+    if !b.pieces[at].makes_line {
+        b.pieces[at].breaks_after = b.wraps
+    }
+    b->go_past(n)
+    if b.mode != LineMode.Content {
+        return
+    }
+    if index < b.leading_end && b.leading_at < b.leading.len() {
+        let known: LeadingFloat = b.leading[b.leading_at]
+        b.leading_at += 1
+        b.pieces[at].float_mark = i32(w.float_mark())
+        b.pieces[at].float_line = known.line
+        b.pieces[at].float_b = known.b
+        return
+    }
+    let c: BoxId = item.box
+    let width: i32 = w->float_width(t, c, b.child)
+    let used: i32 = b.position + width + b.end_sizes_after(t, n)
+    let room: i32 = b.room.width() + 1
+    var fits: bool = used <= room
+    if !fits {
+        fits = used - w->trailing_space_width(t, n, mut b) <= room
+    }
+    let context: FloatContext = w.contexts[w.depth - 1]
+    let after_line: bool = (
+        !fits
+        || context.last_top > b.room.top
+        || context.clearance(t.style(c).clear_sides()) > b.room.top
+    )
+    if after_line || b.pieces[at].unplaced_floats {
+        b.pieces[at].unplaced_floats = true
+        return
+    }
+    b.pieces[at].float_mark = i32(w.float_mark())
+    let place: Offset = w->place_float(t, c, b.child, b.left, b.room.top)
+    b.pieces[at].float_line = place.x
+    b.pieces[at].float_b = place.y
+    w->update_room(mut b)
+}
+
+// The end edges of the inline boxes that close right after a float.
+fn (b: Breaker).end_sizes_after(t: Tree, n: InlineItems) i32 {
+    var v: i32 = 0
+    for i in b.item..<n.items.len() {
+        let item: Item = n.items[i]
+        if item.kind == ItemKind.Close {
+            v += t.inline_edges(item.box, b.child).end_size()
+            continue
+        }
+        if item.kind == ItemKind.Open || !item.has(ITEM_EMPTY) {
+            return v
+        }
+    }
+    return v
+}
+
+fn (w: mut Work)->update_room(b: mut Breaker) {
+    let room: Room = w.contexts[w.depth - 1]->find_room(b.left, b.room.top, b.child.avail_i, 0)
+    b.room.left = room.left
+    b.room.right = room.right
+    b.room.bottom = room.bottom
+    b->update_available()
+}
+
+fn (w: mut Work)->rewind_line_floats(b: mut Breaker, new_end: usize) {
+    for i in new_end..<b.pieces.len() {
+        let p: Piece = b.pieces[i]
+        if p.float_mark >= 0 {
+            if usize(p.item) < b.leading_end {
+                for k in 0..<b.leading.len() {
+                    if b.leading[k].item == p.item {
+                        b.leading_at = k
+                        break
+                    }
+                }
+            }
+            w->rewind_floats(usize(p.float_mark))
+            w->update_room(mut b)
+            return
+        }
+    }
+}
+
+fn (b: mut Breaker)->take_out_of_flow(n: InlineItems) {
+    let at: usize = b->add_item(n)
+    if at > 0 {
+        let last: Piece = b.pieces[at - 1]
+        let is_empty_text: bool = (
+            n.items[usize(last.item)].kind == ItemKind.Text && last.start == last.end
+        )
+        if is_empty_text && !last.breaks_after {
+            b.pieces[at].breaks_after = b.wraps && n.may_break(b.pieces[at].end, b.by_character)
+        } else {
+            b.pieces[at].breaks_after = last.breaks_after
+        }
+    }
+    b->go_past(n)
+}
+
+// The edges of an inline box on its container's axes.
+struct InlineEdges implements std::Equality {
+    margins: Edges,
+    borders: Edges,
+    padding: Edges,
+}
+
+fn (e: InlineEdges).start_size() i32 {
+    return e.margins.i0 + e.borders.i0 + e.padding.i0
+}
+
+fn (e: InlineEdges).end_size() i32 {
+    return e.margins.i1 + e.borders.i1 + e.padding.i1
+}
+
+fn (t: Tree).inline_edges(c: BoxId, child: BlockSpace) InlineEdges {
+    let s: BoxStyle = t.style(c)
+    let base: i32 = not_negative(child.pct_i)
+    let padding: Edges
+    if s.has_padding {
+        padding = Edges{
+            i0: not_negative(t.resolve(s.padding[physical_side(s.wd, INLINE_START)], base)),
+            i1: not_negative(t.resolve(s.padding[physical_side(s.wd, INLINE_END)], base)),
+            b0: not_negative(t.resolve(s.padding[physical_side(s.wd, BLOCK_START)], base)),
+            b1: not_negative(t.resolve(s.padding[physical_side(s.wd, BLOCK_END)], base)),
+        }
+    } else {
+        padding = NO_EDGES
+    }
+    return InlineEdges{
+        margins: t.margins_of(s, base, s.wd),
+        borders: s.border_edges(s.wd),
+        padding: padding,
+    }
+}
+
+fn (t: Tree).take_open(n: InlineItems, b: mut Breaker, item: Item) {
+    let at: usize = b->add_item(n)
+    let s: BoxStyle = t.styles[usize(item.style)]
+    if s.has_border || s.has_padding || s.has_margin {
+        let size: i32 = t.inline_edges(item.box, b.child).start_size()
+        b.pieces[at].size = size
+        if (
+            size < 0
+            && b.state == BreakState.Trailing
+            && b.position > b.limit()
+            && b.position + size <= b.limit()
+        ) {
+            b.state = BreakState.Continue
+        }
+        b.position += size
+        if !item.has(ITEM_EMPTY) {
+            b.pieces[at].makes_line = true
+        }
+    }
+    if s.decoration_clone {
+        b.clone_count += 1
+        b.clone_end += t.inline_edges(item.box, b.child).end_size()
+    }
+    let wrapped: bool = b.wraps
+    b->set_style(t, item.style)
+    b->go_past(n)
+    if !wrapped && b.wraps && at > 0 {
+        let previous: Piece = b.pieces[at - 1]
+        if n.items[usize(previous.item)].kind == ItemKind.Text {
+            b.pieces[at - 1].breaks_after = n.may_break(previous.end, b.by_character)
+        }
+    }
+}
+
+fn (t: Tree).take_close(n: InlineItems, b: mut Breaker, item: Item) {
+    let at: usize = b->add_item(n)
+    let s: BoxStyle = t.styles[usize(item.style)]
+    if s.has_border || s.has_padding || s.has_margin {
+        let size: i32 = t.inline_edges(item.box, b.child).end_size()
+        b.pieces[at].size = size
+        b.position += size
+        if s.decoration_clone {
+            b.clone_end -= size
+        }
+    }
+    if s.decoration_clone {
+        b.clone_count -= 1
+    }
+    if !item.has(ITEM_EMPTY) {
+        b.pieces[at].makes_line = true
+    }
+    let wrapped: bool = b.wraps
+    b->set_style(t, t.boxes[usize(t.parent(item.box))].style)
+    b->go_past(n)
+    if at == 0 {
+        return
+    }
+    if b.pieces[at - 1].breaks_after {
+        b.pieces[at].breaks_after = true
+        b.pieces[at - 1].breaks_after = false
+        return
+    }
+    if wrapped {
+        let outer: BoxStyle = t.styles[usize(b.style)]
+        b.pieces[at].breaks_after = (
+            n.is_space_at(item.end, false)
+            && (!outer.breaks_after_spaces() || n.is_space_before(item.end, false))
+        )
+        return
+    }
+    if b.wraps && !n.is_space_before(item.end, false) {
+        b.pieces[at].breaks_after = n.may_break(item.end, b.by_character)
+    }
+}
+
+fn (t: Tree).count_clones(n: InlineItems, b: mut Breaker) {
+    b.clone_count = 0
+    b.clone_start = 0
+    b.clone_end = 0
+    var open = List<BoxId>.new()
+    for i in 0..<b.item {
+        let item: Item = n.items[i]
+        if item.kind == ItemKind.Open {
+            open->push(item.box)
+        } else if item.kind == ItemKind.Close {
+            open->pop()
+        }
+    }
+    for c in open {
+        if t.style(c).decoration_clone {
+            let e: InlineEdges = t.inline_edges(c, b.child)
+            b.clone_count += 1
+            b.clone_start += e.start_size()
+            b.clone_end += e.end_size()
+        }
+    }
+    b.position += b.clone_start
+    b->update_available()
+}
+
+// ---- Too long
+
+// `HandleOverflow`
+fn (w: mut Work)->handle_overflow(t: Tree, n: InlineItems, b: mut Breaker) {
+    let limit: i32 = b.limit()
+    let hyphen_before: i32 = b.hyphen_at
+    if b.hyphen_at >= 0 {
+        b.position -= b->remove_hyphen()
+    }
+    var excess: i32 = b.position - limit
+    var break_before: usize = 0
+    var anywhere: bool = b.break_anywhere
+    var i: usize = b.pieces.len()
+    for i > 0 {
+        i -= 1
+        let p: Piece = b.pieces[i]
+        anywhere = anywhere || p.break_anywhere
+        if i + 1 < b.pieces.len() && p.breaks_after {
+            if excess <= 0 {
+                b.position = limit + excess
+                w->rewind_overflow(t, n, mut b, i + 1)
+                return
+            }
+            break_before = i + 1
+        }
+        excess -= p.size
+        if excess > 0 {
+            continue
+        }
+        let item: Item = n.items[usize(p.item)]
+        if item.kind != ItemKind.Text || p.start == p.end {
+            continue
+        }
+        if excess < 0 && p.breaks_inside {
+            let room: i32 = -excess
+            // One px less, in Blink: `inline_size - 1`.
+            let least: i32 = p.size - 64
+            if least <= 0 {
+                if Work.break_earlier(n, mut b, i) {
+                    w->rewind_overflow(t, n, mut b, i + 1)
+                    return
+                }
+                continue
+            }
+            let was: u32 = b.style
+            b->set_style(t, item.style)
+            w->break_text(t, n, mut b, item, i, imin(room, least), room, 0)
+            let now: Piece = b.pieces[i]
+            if now.breaks_after && now.size <= room && now.end < p.end {
+                if i + 1 == b.pieces.len() {
+                    b.position = limit + excess + now.size
+                    b.item = usize(now.item)
+                    b.at = now.end
+                    if now.end == item.end {
+                        b.item += 1
+                    }
+                    t.take_spaces(n, mut b, item, 0)
+                    return
+                }
+                b.state = BreakState.Trailing
+                w->rewind(t, n, mut b, i + 1)
+                return
+            }
+            if b.hyphen_at >= 0 {
+                b->remove_hyphen()
+            }
+            b.pieces[i] = p
+            b->set_style(t, was)
+        }
+    }
+    if b.applied_indent != 0 && excess > 0 && b.is_first && b.leading.len() > 0 {
+        b.position -= b.applied_indent
+        excess -= b.applied_indent
+        b.applied_indent = 0
+        if excess <= 0 {
+            b.state = BreakState.Done
+            return
+        }
+    }
+    if !b.override_anywhere && anywhere {
+        b.override_anywhere = true
+        b.state = BreakState.Continue
+        if b.pieces.len() > 0 {
+            w->rewind(t, n, mut b, 0)
+        }
+        b->force_style(t, b.style)
+        return
+    }
+    b.has_overflow = true
+    if hyphen_before >= 0 {
+        b.position += w->add_hyphen(t, n, mut b, usize(hyphen_before))
+    }
+    if break_before > 0 {
+        w->rewind_overflow(t, n, mut b, break_before)
+        return
+    }
+    if b.can_break_last() {
+        b.state = BreakState.Trailing
+        return
+    }
+    b.state = BreakState.Overflow
+}
+
+// `BreakTextAtPreviousBreakOpportunity`
+fn Work.break_earlier(n: InlineItems, b: mut Breaker, at: usize) bool {
+    let p: Piece = b.pieces[at]
+    let k: u32 = n.previous_break(n.character_start(p.end - 1), p.start, b.by_character)
+    if k <= p.start {
+        return false
+    }
+    b.pieces[at].end = k
+    b.pieces[at].units = n.units(p.start, k)
+    b.pieces[at].size = not_negative(ceil_units(n.units(p.start, k)))
+    b.pieces[at].breaks_after = true
+    if b.trail == i32(at) {
+        b.trail = -1
+    }
+    return true
+}
+
+fn (kind: ItemKind).is_trailable() bool {
+    match kind {
+        ItemKind.Atomic, ItemKind.OutOfFlow, ItemKind.Marker => return false
+        _ => return true
+    }
+}
+
+// `RewindOverflow`: ends the line at `end`, but for what may trail there.
+fn (w: mut Work)->rewind_overflow(t: Tree, n: InlineItems, b: mut Breaker, end: usize) {
+    var new_end: usize = end
+    var open_tags: usize = 0
+    for i in end..<b.pieces.len() {
+        let p: Piece = b.pieces[i]
+        let item: Item = n.items[usize(p.item)]
+        let s: BoxStyle = t.styles[usize(item.style)]
+        var trails: bool = item.kind.is_trailable()
+        match item.kind {
+            ItemKind.Text => {
+                trails = false
+                if p.start == p.end {
+                    continue
+                }
+                let knows: bool = p.shaped || (b.break_anywhere && !b.override_anywhere)
+                if knows && !s.no_wrap && !s.breaks_spaces() && n.is_space_at(p.start, false) {
+                    if p.shaped && n.all_spaces(p.start + 1, p.end) {
+                        continue
+                    }
+                    b.state = BreakState.Trailing
+                    w->rewind(t, n, mut b, i)
+                    return
+                }
+            }
+            ItemKind.Tab, ItemKind.Newline, ItemKind.BreakSpot => {
+                trails = !s.no_wrap && !s.breaks_spaces()
+            }
+            ItemKind.Open => {
+                if open_tags == 0 {
+                    new_end = i
+                }
+                open_tags += 1
+                continue
+            }
+            ItemKind.Close => {
+                if open_tags > 0 {
+                    open_tags -= 1
+                }
+                continue
+            }
+            _ => {}
+        }
+        if trails {
+            continue
+        }
+        b.state = BreakState.Done
+        if open_tags > 0 {
+            w->rewind(t, n, mut b, new_end)
+        } else {
+            w->rewind(t, n, mut b, i)
+        }
+        return
+    }
+    if open_tags > 0 {
+        b.state = BreakState.Done
+        w->rewind(t, n, mut b, new_end)
+        return
+    }
+    b.spaces = SpaceState.Unknown
+    b.position = b.total()
+    b.state = BreakState.Done
+    if b.at_end(n) {
+        b.is_last = true
+    }
+}
+
+// `Rewind`
+fn (w: mut Work)->rewind(t: Tree, n: InlineItems, b: mut Breaker, new_end: usize) {
+    w->rewind_line_floats(mut b, new_end)
+    let style: u32 = b.style_before(t, n, new_end)
+    if new_end > 0 {
+        b->go_past_piece(n, new_end - 1)
+        b.spaces = SpaceState.Unknown
+    } else {
+        b.item = b.line_item
+        b.at = b.line_at
+        b.spaces = SpaceState.Leading
+    }
+    b->set_style(t, style)
+    b.pieces->keep_first(new_end)
+    b.trail = -1
+    if b.hyphen_at >= i32(new_end) {
+        b.hyphen_at = -1
+    }
+    if new_end > 0 {
+        for (
+            !b.at_end(n)
+            && n.items[b.item].kind == ItemKind.Text
+            && n.items[b.item].start == n.items[b.item].end
+        ) {
+            b->add_nothing()
+            b->go_past(n)
+        }
+    }
+    if b.hyphen_at < 0 && b.any_hyphens {
+        for i in (0..<b.pieces.len()).reversed() {
+            if b.pieces[i].hyphen != 0 {
+                w->add_hyphen(t, n, mut b, i)
+                break
+            }
+            let kind: ItemKind = n.items[usize(b.pieces[i].item)].kind
+            if kind == ItemKind.Text || kind == ItemKind.Atomic {
+                break
+            }
+        }
+    }
+    b.position = b.total()
+    if b.clone_count > 0 {
+        t.count_clones(n, mut b)
+    }
+}
+
+// The style that holds before a piece. `ComputeCurrentStyle`.
+fn (b: Breaker).style_before(t: Tree, n: InlineItems, at: usize) u32 {
+    let item: Item = n.items[usize(b.pieces[at].item)]
+    if item.kind == ItemKind.Text || item.kind == ItemKind.Close {
+        return item.style
+    }
+    for i in (0..<at).reversed() {
+        let earlier: Item = n.items[usize(b.pieces[i].item)]
+        match earlier.kind {
+            ItemKind.Text, ItemKind.Open => return earlier.style
+            ItemKind.Close => return t.boxes[usize(t.parent(earlier.box))].style
+            _ => {}
+        }
+    }
+    // The line's first box stands in the innermost box still open there.
+    for i in (0..<usize(b.pieces[0].item)).reversed() {
+        let earlier: Item = n.items[i]
+        match earlier.kind {
+            ItemKind.Text, ItemKind.Open => return earlier.style
+            ItemKind.Close => return t.boxes[usize(t.parent(earlier.box))].style
+            _ => {}
+        }
+    }
+    return t.boxes[usize(n.root)].style
+}
+
+// ---- Alignment
+
+// `UpdateTextAlign`: the alignment that holds for this line, and the width of the spaces that hang
+// at its end.
+fn (b: mut Breaker)->find_alignment(t: Tree, n: InlineItems) {
+    let s: BoxStyle = t.style(n.root)
+    b.align = s.text_align
+    if b.is_last {
+        if !s.text_align_last_auto {
+            b.align = s.text_align_last
+        } else if s.text_align == css::TextAlign.Justify {
+            b.align = css::TextAlign.Start
+        }
+    }
+    b.justify_end = b.flow_end(n)
+    if !b.trailing_spaces {
+        return
+    }
+    var hang: i32 = 0
+    for i in (0..<b.pieces.len()).reversed() {
+        let p: Piece = b.pieces[i]
+        let item: Item = n.items[usize(p.item)]
+        if item.collapse == COLLAPSE_OPAQUE {
+            continue
+        }
+        var width: i32 = 0
+        var goes_on = false
+        var end: u32 = p.end
+        if (
+            item.kind == ItemKind.Tab
+            || item.kind == ItemKind.Newline
+            || item.kind == ItemKind.BreakSpot
+            || p.hanging
+        ) {
+            width = p.size
+            goes_on = true
+        } else if item.kind == ItemKind.Text {
+            if p.start == p.end {
+                continue
+            }
+            for end > p.start && n.is_hanging_space(end) {
+                end = n.character_start(end - 1)
+            }
+            if end == p.start {
+                width = p.size
+                goes_on = true
+            } else if end < p.end {
+                width = i32(n.units(end, p.end) >> 10)
+            }
+        }
+        let mine: BoxStyle = t.styles[usize(item.style)]
+        if width != 0 {
+            match mine.collapse {
+                css::WhiteSpaceCollapse.Collapse, css::WhiteSpaceCollapse.PreserveBreaks => {
+                    hang += width
+                }
+                css::WhiteSpaceCollapse.Preserve => {
+                    if mine.no_wrap {
+                        if goes_on {
+                            end = item.end
+                            goes_on = false
+                        }
+                    } else if hang == 0 && (b.has_forced || b.is_last) {
+                        let actual: i32 = not_negative(imin(width, b.width - hang - b.available))
+                        if actual != width {
+                            goes_on = false
+                        }
+                        hang += actual
+                    } else {
+                        hang += width
+                    }
+                }
+                css::WhiteSpaceCollapse.BreakSpaces => {
+                    if goes_on {
+                        end = item.end
+                        goes_on = false
+                    }
+                }
+            }
+        }
+        if !goes_on {
+            b.justify_end = end
+            b.hang = hang
+            return
+        }
+    }
+    b.justify_end = b.line_at
+    b.hang = hang
+}
+
+fn (n: InlineItems).is_hanging_space(end: u32) bool {
+    if end == 0 {
+        return false
+    }
+    let c: u8 = n.text[usize(end - 1)]
+    if c < 0x80 {
+        return c == ' '
+    }
+    return is_spacing_point(utf16::decode_before(n.text, usize(end)).code_point)
+}
+
+// The end of the last text or box of the line.
+fn (b: Breaker).flow_end(n: InlineItems) u32 {
+    for i in (0..<b.pieces.len()).reversed() {
+        let p: Piece = b.pieces[i]
+        match n.items[usize(p.item)].kind {
+            ItemKind.Text, ItemKind.Tab, ItemKind.Newline, ItemKind.BreakSpot => return p.end
+            ItemKind.Atomic => return p.end
+            _ => {}
+        }
+    }
+    return b.line_at
+}

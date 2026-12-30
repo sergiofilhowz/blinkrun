@@ -1,0 +1,259 @@
+src: url(a) format(woff)	@font-face { src: url(\"a\") format(\"woff\"); }
+src: url(a) format(woff2)	@font-face { src: url(\"a\") format(\"woff2\"); }
+src: url(a) format(truetype)	@font-face { src: url(\"a\") format(\"truetype\"); }
+src: url(a) format(opentype)	@font-face { src: url(\"a\") format(\"opentype\"); }
+src: url(a) format(collection)	@font-face { src: url(\"a\") format(\"collection\"); }
+src: url(a) format(embedded-opentype)	@font-face { }
+src: url(a) format(svg)	@font-face { }
+src: url(a) format(woff-variations)	@font-face { }
+src: url(a) format(woff2-variations)	@font-face { }
+src: url(a) format(truetype-variations)	@font-face { }
+src: url(a) format(opentype-variations)	@font-face { }
+src: url(a) format(\"woff2\")	@font-face { src: url(\"a\") format(\"woff2\"); }
+src: url(a) format(\"woff-variations\")	@font-face { src: url(\"a\") format(\"woff-variations\"); }
+src: url(a) format(\"unknown\")	@font-face { }
+src: url(a) format(unknown)	@font-face { }
+src: url(a) format(\"WOFF2\")	@font-face { src: url(\"a\") format(\"WOFF2\"); }
+src: url(a) format(WOFF2)	@font-face { src: url(\"a\") format(\"woff2\"); }
+src: url(a) format()	@font-face { }
+src: url(a) format(\"woff\" \"woff2\")	@font-face { }
+src: url(a) format(\"woff\",\"woff2\")	@font-face { }
+src: url(a) format(none)	@font-face { }
+src: url(a) tech(features-opentype)	@font-face { src: url(\"a\") tech(features-opentype); }
+src: url(a) tech(features-aat)	@font-face { src: url(\"a\") tech(features-aat); }
+src: url(a) tech(features-graphite)	@font-face { }
+src: url(a) tech(color-COLRv0)	@font-face { src: url(\"a\") tech(color-colrv0); }
+src: url(a) tech(color-COLRv1)	@font-face { src: url(\"a\") tech(color-colrv1); }
+src: url(a) tech(color-SVG)	@font-face { }
+src: url(a) tech(color-sbix)	@font-face { src: url(\"a\") tech(color-sbix); }
+src: url(a) tech(color-CBDT)	@font-face { src: url(\"a\") tech(color-cbdt); }
+src: url(a) tech(variations)	@font-face { src: url(\"a\") tech(variations); }
+src: url(a) tech(palettes)	@font-face { src: url(\"a\") tech(palettes); }
+src: url(a) tech(variations-avarv2)	@font-face { }
+src: url(a) tech(incremental)	@font-face { }
+src: url(a) tech(incremental-patch)	@font-face { }
+src: url(a) tech(incremental-range)	@font-face { }
+src: url(a) tech(COLOR-colrv1)	@font-face { src: url(\"a\") tech(color-colrv1); }
+src: url(a) tech(xyz)	@font-face { }
+src: url(a) tech(features-opentype, xyz)	@font-face { }
+src: url(a) tech(features-opentype, incremental)	@font-face { }
+src: url(a) tech(features-opentype variations)	@font-face { }
+src: url(a) tech()	@font-face { }
+src: /* */, url(foo.ttf)	@font-face { src: url(\"foo.ttf\"); }
+src: , url(a)	@font-face { src: url(\"a\"); }
+src: url(a),	@font-face { src: url(\"a\"); }
+src: url(a),,url(b)	@font-face { src: url(\"a\"), url(\"b\"); }
+src: url(a) format(unknown), url(b) tech(broken)	@font-face { }
+src: local(inherit)	@font-face { }
+src: local(initial), url(a)	@font-face { src: url(\"a\"); }
+src: local(\"\")	@font-face { src: local(\"\"); }
+src: local(a b)	@font-face { src: local(\"a b\"); }
+src: local(a \"b\")	@font-face { }
+src: url(a) format(\"svg\"), url(b)	@font-face { src: url(\"b\"); }
+src: url(a) format(\"x\"), url(b)	@font-face { src: url(\"b\"); }
+src: url(a) tech(incremental), url(b)	@font-face { src: url(\"b\"); }
+src: 	@font-face { }
+src: url()	@font-face { src: url(\"\"); }
+src: url(\"\")	@font-face { src: url(\"\"); }
+src: src(a)	@font-face { }
+src: src(\"a\")	@font-face { }
+src: url(a) tech(variations) format(woff)	@font-face { }
+src: url(\"a\" crossorigin(anonymous))	@font-face { }
+src: local(serif)	@font-face { src: local(\"serif\"); }
+src: local(default)	@font-face { }
+font-style: auto	@font-face { font-style: auto; }
+font-style: normal	@font-face { font-style: normal; }
+font-style: italic	@font-face { font-style: italic; }
+font-style: italic 20deg	@font-face { }
+font-style: oblique	@font-face { font-style: oblique; }
+font-style: oblique 20deg	@font-face { font-style: oblique 20deg; }
+font-style: oblique 20deg 100deg	@font-face { }
+font-style: oblique 0deg 0deg	@font-face { font-style: normal; }
+font-style: oblique 0deg 10deg	@font-face { font-style: oblique 0deg 10deg; }
+font-style: oblique 10deg 10deg	@font-face { font-style: oblique 10deg 10deg; }
+font-style: oblique 30deg 10deg	@font-face { font-style: oblique 30deg 10deg; }
+font-style: oblique 14deg	@font-face { font-style: oblique 14deg; }
+font-style: oblique 14deg 20deg	@font-face { font-style: oblique 14deg 20deg; }
+font-style: oblique 0deg	@font-face { font-style: normal; }
+font-style: oblique -90deg 90deg	@font-face { font-style: oblique -90deg 90deg; }
+font-style: oblique 91deg	@font-face { }
+font-style: oblique 0.1turn	@font-face { font-style: oblique 0.1turn; }
+font-style: oblique calc(10deg) calc(20deg)	@font-face { font-style: oblique calc(10deg) calc(20deg); }
+font-style: oblique 10 20	@font-face { }
+font-style: oblique 0 10deg	@font-face { }
+font-style: normal 10deg	@font-face { }
+font-style: inherit	@font-face { }
+font-style: oblique calc(100deg)	@font-face { font-style: oblique 90deg; }
+font-weight: auto	@font-face { font-weight: auto; }
+font-weight: normal	@font-face { font-weight: normal; }
+font-weight: bold	@font-face { font-weight: bold; }
+font-weight: 100	@font-face { font-weight: 100; }
+font-weight: 1000	@font-face { font-weight: 1000; }
+font-weight: 1001	@font-face { }
+font-weight: 0	@font-face { }
+font-weight: 1	@font-face { font-weight: 1; }
+font-weight: 100 900	@font-face { font-weight: 100 900; }
+font-weight: 900 100	@font-face { font-weight: 900 100; }
+font-weight: normal bold	@font-face { }
+font-weight: bold normal	@font-face { }
+font-weight: 400 400	@font-face { font-weight: 400 400; }
+font-weight: calc(0 / 0)	@font-face { font-weight: calc(NaN); }
+font-weight: calc(0 / 0) calc(0 / 0)	@font-face { font-weight: calc(NaN) calc(NaN); }
+font-weight: calc(2000)	@font-face { font-weight: calc(2000); }
+font-weight: calc(-5)	@font-face { font-weight: calc(-5); }
+font-weight: calc(100) 300	@font-face { font-weight: calc(100) 300; }
+font-weight: lighter	@font-face { }
+font-weight: auto 300	@font-face { }
+font-weight: 300 auto	@font-face { }
+font-weight: inherit	@font-face { }
+font-weight: 1.5	@font-face { font-weight: 1.5; }
+font-weight: 1.5 2.5	@font-face { font-weight: 1.5 2.5; }
+font-stretch: auto	@font-face { font-stretch: auto; }
+font-width: auto	@font-face { }
+font-stretch: normal	@font-face { font-stretch: normal; }
+font-width: normal	@font-face { }
+font-stretch: condensed	@font-face { font-stretch: condensed; }
+font-width: condensed	@font-face { }
+font-stretch: 50%	@font-face { font-stretch: 50%; }
+font-width: 50%	@font-face { }
+font-stretch: 50% 100%	@font-face { font-stretch: 50% 100%; }
+font-width: 50% 100%	@font-face { }
+font-stretch: 100% 50%	@font-face { font-stretch: 100% 50%; }
+font-width: 100% 50%	@font-face { }
+font-stretch: condensed expanded	@font-face { }
+font-width: condensed expanded	@font-face { }
+font-stretch: 75% 75%	@font-face { font-stretch: 75% 75%; }
+font-width: 75% 75%	@font-face { }
+font-stretch: -10%	@font-face { }
+font-width: -10%	@font-face { }
+font-stretch: 0%	@font-face { font-stretch: 0%; }
+font-width: 0%	@font-face { }
+font-stretch: calc(0% - 10%)	@font-face { font-stretch: calc(-10%); }
+font-width: calc(0% - 10%)	@font-face { }
+font-stretch: calc(0%/0)	@font-face { font-stretch: calc(NaN * 1%); }
+font-width: calc(0%/0)	@font-face { }
+font-stretch: calc(20%) calc(30%)	@font-face { font-stretch: calc(20%) calc(30%); }
+font-width: calc(20%) calc(30%)	@font-face { }
+font-stretch: 1000%	@font-face { font-stretch: 1000%; }
+font-width: 1000%	@font-face { }
+font-stretch: 50	@font-face { }
+font-width: 50	@font-face { }
+font-stretch: inherit	@font-face { }
+font-width: inherit	@font-face { }
+font-stretch: 300% normal	@font-face { }
+font-width: 300% normal	@font-face { }
+ascent-override: normal	@font-face { ascent-override: normal; }
+ascent-override: 10%	@font-face { ascent-override: 10%; }
+ascent-override: 0%	@font-face { ascent-override: 0%; }
+ascent-override: -5%	@font-face { }
+ascent-override: calc(0% - 5%)	@font-face { ascent-override: calc(-5%); }
+ascent-override: calc(5% + 5%)	@font-face { ascent-override: calc(10%); }
+ascent-override: calc(0%/0)	@font-face { ascent-override: calc(NaN * 1%); }
+ascent-override: 10	@font-face { }
+ascent-override: 10% 20%	@font-face { }
+ascent-override: auto	@font-face { }
+descent-override: normal	@font-face { descent-override: normal; }
+descent-override: 10%	@font-face { descent-override: 10%; }
+descent-override: 0%	@font-face { descent-override: 0%; }
+descent-override: -5%	@font-face { }
+descent-override: calc(0% - 5%)	@font-face { descent-override: calc(-5%); }
+descent-override: calc(5% + 5%)	@font-face { descent-override: calc(10%); }
+descent-override: calc(0%/0)	@font-face { descent-override: calc(NaN * 1%); }
+descent-override: 10	@font-face { }
+descent-override: 10% 20%	@font-face { }
+descent-override: auto	@font-face { }
+line-gap-override: normal	@font-face { line-gap-override: normal; }
+line-gap-override: 10%	@font-face { line-gap-override: 10%; }
+line-gap-override: 0%	@font-face { line-gap-override: 0%; }
+line-gap-override: -5%	@font-face { }
+line-gap-override: calc(0% - 5%)	@font-face { line-gap-override: calc(-5%); }
+line-gap-override: calc(5% + 5%)	@font-face { line-gap-override: calc(10%); }
+line-gap-override: calc(0%/0)	@font-face { line-gap-override: calc(NaN * 1%); }
+line-gap-override: 10	@font-face { }
+line-gap-override: 10% 20%	@font-face { }
+line-gap-override: auto	@font-face { }
+size-adjust: normal	@font-face { }
+size-adjust: 10%	@font-face { size-adjust: 10%; }
+size-adjust: 0%	@font-face { size-adjust: 0%; }
+size-adjust: -5%	@font-face { }
+size-adjust: calc(0% - 5%)	@font-face { size-adjust: calc(-5%); }
+size-adjust: calc(5% + 5%)	@font-face { size-adjust: calc(10%); }
+size-adjust: calc(0%/0)	@font-face { size-adjust: calc(NaN * 1%); }
+size-adjust: 10	@font-face { }
+size-adjust: 10% 20%	@font-face { }
+size-adjust: auto	@font-face { }
+unicode-range: U+26	@font-face { unicode-range: U+26; }
+unicode-range: u+26	@font-face { unicode-range: U+26; }
+unicode-range: U+0-7F	@font-face { unicode-range: U+0-7F; }
+unicode-range: U+0025-00FF	@font-face { unicode-range: U+25-FF; }
+unicode-range: U+4??	@font-face { unicode-range: U+400-4FF; }
+unicode-range: U+4??, U+26	@font-face { unicode-range: U+400-4FF, U+26; }
+unicode-range: U+26, x	@font-face { }
+unicode-range: U+26,	@font-face { }
+unicode-range: U+110000	@font-face { }
+unicode-range: U+0-110000	@font-face { }
+unicode-range: U+7F-0	@font-face { }
+unicode-range: U+??????	@font-face { }
+unicode-range: U+0??????	@font-face { }
+unicode-range: U+?	@font-face { unicode-range: U+0-F; }
+unicode-range: U+12345678	@font-face { }
+unicode-range: U+a-b	@font-face { unicode-range: U+A-B; }
+unicode-range: U+1??-2	@font-face { }
+unicode-range: U+0 -7F	@font-face { }
+unicode-range: 26	@font-face { }
+unicode-range: U+ 26	@font-face { }
+unicode-range: U+26 U+27	@font-face { }
+font-display: auto	@font-face { font-display: auto; }
+font-display: block	@font-face { font-display: block; }
+font-display: swap	@font-face { font-display: swap; }
+font-display: fallback	@font-face { font-display: fallback; }
+font-display: optional	@font-face { font-display: optional; }
+font-display: x	@font-face { }
+font-display: swap block	@font-face { }
+font-feature-settings: normal	@font-face { font-feature-settings: normal; }
+font-feature-settings: \"liga\"	@font-face { font-feature-settings: \"liga\"; }
+font-feature-settings: \"liga\" 0	@font-face { font-feature-settings: \"liga\" 0; }
+font-feature-settings: \"liga\", \"kern\"	@font-face { font-feature-settings: \"liga\", \"kern\"; }
+font-feature-settings: \"kern\", \"liga\"	@font-face { font-feature-settings: \"kern\", \"liga\"; }
+font-feature-settings: x	@font-face { }
+font-variation-settings: normal	@font-face { font-variation-settings: normal; }
+font-variation-settings: \"wght\" 100	@font-face { font-variation-settings: \"wght\" 100; }
+font-variation-settings: \"wght\" 100, \"wdth\" 5	@font-face { font-variation-settings: \"wght\" 100, \"wdth\" 5; }
+font-variation-settings: \"wdth\" 5, \"wght\" 2	@font-face { font-variation-settings: \"wdth\" 5, \"wght\" 2; }
+font-family: a	@font-face { font-family: a; }
+font-family: \"a b\"	@font-face { font-family: \"a b\"; }
+font-family: a b	@font-face { font-family: \"a b\"; }
+font-family: a, b	@font-face { }
+font-family: serif	@font-face { }
+font-family: \"serif\"	@font-face { font-family: \"serif\"; }
+font-family: inherit	@font-face { }
+font-family: \"inherit\"	@font-face { font-family: \"inherit\"; }
+font-family: system-ui	@font-face { }
+font-family: -webkit-body	@font-face { }
+font-family: -webkit-standard	@font-face { font-family: -webkit-standard; }
+font-family: math	@font-face { }
+font-family: ui-serif	@font-face { font-family: ui-serif; }
+font-family: generic(fangsong)	@font-face { }
+font-family: \"a\\\"b\"	@font-face { font-family: \"a\\\"b\"; }
+font-family: default	@font-face { }
+font-family: initial	@font-face { }
+font-family: revert	@font-face { }
+font-family: A  B	@font-face { font-family: \"A B\"; }
+font-family: \"A  B\"	@font-face { font-family: \"A  B\"; }
+font-family: -a	@font-face { font-family: -a; }
+font-family: _b	@font-face { font-family: _b; }
+font-family: \"1a\"	@font-face { font-family: \"1a\"; }
+font-family: \"-webkit-standard\"	@font-face { font-family: -webkit-standard; }
+font-family: emoji	@font-face { font-family: emoji; }
+font-family: cursive x	@font-face { }
+font-family: x cursive	@font-face { font-family: \"x cursive\"; }
+font-family: a; font-weight: 1; font-family: b	@font-face { font-weight: 1; font-family: b; }
+font-named-instance: \"x\"	@font-face { }
+font-language-override: normal	@font-face { }
+font-variant: small-caps	@font-face { font-variant: small-caps; }
+font-family: a !important; src: url(b)	@font-face { src: url(\"b\"); }
+--x: 1	@font-face { }
+all: initial	@font-face { }
+font: 12px a	@font-face { }
+src: url(a); color: red	@font-face { src: url(\"a\"); }
+ascent-override: 1%; descent-override: 2%; line-gap-override: 3%; size-adjust: 4%	@font-face { ascent-override: 1%; descent-override: 2%; line-gap-override: 3%; size-adjust: 4%; }

@@ -1,0 +1,674 @@
+// The Unicode Bidirectional Algorithm, UAX #9: which way each character of a paragraph runs.
+//
+// `resolve` gives each character its level (even: left to right, odd: right to left);
+// `visual_order` puts the runs of a line in the order they are drawn. Mirrored signs are
+// `unicode::mirrored`.
+
+import std
+import text::unicode
+import text::utf16
+
+pub enum Base implements std::Equality {
+    Auto,  // by the first strong character, left to right when there is none: `dir=auto`
+    LeftToRight,
+    RightToLeft,
+}
+
+pub struct Paragraph {
+    pub level: u8,
+    pub levels: List<u8>,  // one for each character
+}
+
+pub struct Run implements std::Equality {
+    pub start: usize,
+    pub end: usize,
+    pub level: u8,
+}
+
+const MAX_DEPTH: u8 = 125
+
+fn is_isolate_start(class: u8) bool {
+    return class == BIDI_LRI || class == BIDI_RLI || class == BIDI_FSI
+}
+
+fn is_removed(class: u8) bool {
+    match class {
+        BIDI_LRE, BIDI_LRO, BIDI_RLE, BIDI_RLO => return true
+        BIDI_PDF, BIDI_BN => return true
+        _ => return false
+    }
+}
+
+// P2 and P3: the first strong character of `classes`, isolates skipped; with `inside`, up to the
+// isolate's end.
+fn first_strong(classes: []u8, inside: bool) ?u8 {
+    var depth: usize = 0
+    for class in classes {
+        if is_isolate_start(class) {
+            depth += 1
+        } else if class == BIDI_PDI {
+            if depth > 0 {
+                depth -= 1
+            } else if inside {
+                return null
+            }
+        } else if class == BIDI_B {
+            return null
+        } else if depth == 0 {
+            if class == BIDI_L {
+                return 0
+            }
+            if class == BIDI_R || class == BIDI_AL {
+                return 1
+            }
+        }
+    }
+    return null
+}
+
+struct Status {
+    level: u8,
+    forced: u8,  // the class an override gives, or ON
+    isolate: bool,
+}
+
+// X1 to X8: levels from embeddings, overrides and isolates. `classes` gets the overrides' classes.
+fn explicit_levels(classes: mut List<u8>, base: u8) List<u8> {
+    var levels = List<u8>.filled(classes.len(), base)
+    var stack = List<Status>.from([Status{ level: base, forced: BIDI_ON, isolate: false }])
+    var overflow_isolates: usize = 0
+    var overflow_embeddings: usize = 0
+    var valid_isolates: usize = 0
+    for i in 0..<classes.len() {
+        let class: u8 = classes[i]
+        let top: Status = stack[stack.len() - 1]
+        match class {
+            BIDI_RLE, BIDI_LRE, BIDI_RLO, BIDI_LRO => {
+                levels[i] = top.level
+                let right: bool = class == BIDI_RLE || class == BIDI_RLO
+                let level: u8 = next_level(top.level, right)
+                if level <= MAX_DEPTH && overflow_isolates == 0 && overflow_embeddings == 0 {
+                    var forced: u8 = BIDI_ON
+                    if class == BIDI_RLO {
+                        forced = BIDI_R
+                    }
+                    if class == BIDI_LRO {
+                        forced = BIDI_L
+                    }
+                    stack->push(Status{ level: level, forced: forced, isolate: false })
+                } else if overflow_isolates == 0 {
+                    overflow_embeddings += 1
+                }
+            }
+            BIDI_RLI, BIDI_LRI, BIDI_FSI => {
+                levels[i] = top.level
+                if top.forced != BIDI_ON {
+                    classes[i] = top.forced
+                }
+                let right: bool
+                if class == BIDI_FSI {
+                    right = (first_strong(classes[(i + 1)..], true) ?? 0) == 1
+                } else {
+                    right = class == BIDI_RLI
+                }
+                let level: u8 = next_level(top.level, right)
+                if level <= MAX_DEPTH && overflow_isolates == 0 && overflow_embeddings == 0 {
+                    valid_isolates += 1
+                    stack->push(Status{ level: level, forced: BIDI_ON, isolate: true })
+                } else {
+                    overflow_isolates += 1
+                }
+            }
+            BIDI_PDI => {
+                if overflow_isolates > 0 {
+                    overflow_isolates -= 1
+                } else if valid_isolates > 0 {
+                    overflow_embeddings = 0
+                    for !stack[stack.len() - 1].isolate {
+                        stack->pop()
+                    }
+                    stack->pop()
+                    valid_isolates -= 1
+                }
+                let here: Status = stack[stack.len() - 1]
+                levels[i] = here.level
+                if here.forced != BIDI_ON {
+                    classes[i] = here.forced
+                }
+            }
+            BIDI_PDF => {
+                levels[i] = top.level
+                if overflow_isolates == 0 {
+                    if overflow_embeddings > 0 {
+                        overflow_embeddings -= 1
+                    } else if !top.isolate && stack.len() >= 2 {
+                        stack->pop()
+                    }
+                }
+            }
+            BIDI_B => levels[i] = base
+            BIDI_BN => levels[i] = top.level
+            _ => {
+                levels[i] = top.level
+                if top.forced != BIDI_ON {
+                    classes[i] = top.forced
+                }
+            }
+        }
+    }
+    return levels
+}
+
+fn next_level(level: u8, right: bool) u8 {
+    if right {
+        return (level + 1) | 1
+    }
+    return (level + 2) & ~1
+}
+
+fn direction_of(level: u8) u8 {
+    if level % 2 == 1 {
+        return BIDI_R
+    }
+    return BIDI_L
+}
+
+// ---- isolating run sequences ---------------------------------------------------
+
+// X10: resolves one sequence of characters. `at` holds their places, `classes` their classes.
+fn resolve_sequence(
+    at: []u32,
+    classes: mut List<u8>,
+    levels: []u8,
+    points: []u32,
+    start: u8,
+    end: u8,
+) {
+    let level: u8 = levels[usize(at[0])]
+    resolve_weak(at, mut classes, start)
+    resolve_brackets(at, mut classes, points, direction_of(level), start)
+    resolve_neutral(at, mut classes, direction_of(level), start, end)
+}
+
+fn resolve_weak(at: []u32, classes: mut List<u8>, start: u8) {
+    // W1, W2, W3 and the run's last strong class for W7.
+    var last: u8 = start
+    var strong: u8 = start
+    for place in at {
+        let i: usize = usize(place)
+        var class: u8 = classes[i]
+        if class == BIDI_NSM {
+            if is_isolate_start(last) || last == BIDI_PDI {
+                class = BIDI_ON
+            } else {
+                class = last
+            }
+        }
+        last = class
+        if class == BIDI_EN && strong == BIDI_AL {
+            class = BIDI_AN
+        }
+        if class == BIDI_L || class == BIDI_R || class == BIDI_AL {
+            strong = class
+        }
+        classes[i] = class
+    }
+    for place in at {
+        if classes[usize(place)] == BIDI_AL {
+            classes[usize(place)] = BIDI_R
+        }
+    }
+    // W4: a separator between two numbers of a kind.
+    for k in 1..<at.len() {
+        if k + 1 >= at.len() {
+            break
+        }
+        let class: u8 = classes[usize(at[k])]
+        if class != BIDI_ES && class != BIDI_CS {
+            continue
+        }
+        let before: u8 = classes[usize(at[k - 1])]
+        let after: u8 = classes[usize(at[k + 1])]
+        if before == BIDI_EN && after == BIDI_EN {
+            classes[usize(at[k])] = BIDI_EN
+        } else if class == BIDI_CS && before == BIDI_AN && after == BIDI_AN {
+            classes[usize(at[k])] = BIDI_AN
+        }
+    }
+    // W5 and W6: terminators beside European numbers are part of them; what is left is neutral.
+    var k: usize = 0
+    for k < at.len() {
+        if classes[usize(at[k])] != BIDI_ET {
+            k += 1
+            continue
+        }
+        var stop: usize = k
+        for stop < at.len() && classes[usize(at[stop])] == BIDI_ET {
+            stop += 1
+        }
+        let beside: bool = (
+            (k > 0 && classes[usize(at[k - 1])] == BIDI_EN)
+            || (stop < at.len() && classes[usize(at[stop])] == BIDI_EN)
+        )
+        for place in at[k..<stop] {
+            if beside {
+                classes[usize(place)] = BIDI_EN
+            } else {
+                classes[usize(place)] = BIDI_ON
+            }
+        }
+        k = stop
+    }
+    strong = start
+    for place in at {
+        let i: usize = usize(place)
+        match classes[i] {
+            BIDI_ES, BIDI_CS => classes[i] = BIDI_ON
+            BIDI_L, BIDI_R => strong = classes[i]
+            BIDI_EN => {
+                if strong == BIDI_L {
+                    classes[i] = BIDI_L
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+struct Opener {
+    pair: u32,
+    at: usize,
+}
+
+struct Pair implements std::Order {
+    open: usize,
+    close: usize,
+}
+
+fn (a: Pair) < (b: Pair) bool {
+    return a.open < b.open
+}
+
+// The angle brackets that are canonically the same.
+fn plain_bracket(cp: u32) u32 {
+    match cp {
+        0x2329 => return 0x3008
+        0x232A => return 0x3009
+        _ => return cp
+    }
+}
+
+// N0.
+fn resolve_brackets(at: []u32, classes: mut List<u8>, points: []u32, embedding: u8, start: u8) {
+    if points.len() == 0 {
+        return
+    }
+    var pairs = List<Pair>.new()
+    var stack = List<Opener>.new()
+    for k, place in at {
+        if classes[usize(place)] != BIDI_ON {
+            continue
+        }
+        let c: u32 = points[usize(place)]
+        let found: ?unicode::Bracket = unicode::bracket(c)
+        if found == null {
+            continue
+        }
+        if !found.closes {
+            if stack.len() == 63 {
+                break
+            }
+            stack->push(Opener{ pair: plain_bracket(found.pair), at: k })
+            continue
+        }
+        var j: usize = stack.len()
+        for j > 0 {
+            j -= 1
+            if stack[j].pair == plain_bracket(c) {
+                pairs->push(Pair{ open: stack[j].at, close: k })
+                stack->keep_first(j)
+                break
+            }
+        }
+    }
+    pairs->sort()
+    for pair in pairs {
+        var same: bool = false
+        var opposite: bool = false
+        for place in at[(pair.open + 1)..<pair.close] {
+            let class: u8 = strong_class(classes[usize(place)])
+            if class == embedding {
+                same = true
+                break
+            }
+            if class != BIDI_ON {
+                opposite = true
+            }
+        }
+        if !same && !opposite {
+            continue
+        }
+        var to: u8 = embedding
+        if !same {
+            var before: u8 = start
+            for place in at[..<pair.open].reversed() {
+                let class: u8 = strong_class(classes[usize(place)])
+                if class != BIDI_ON {
+                    before = class
+                    break
+                }
+            }
+            if before != embedding {
+                to = before
+            }
+        }
+        set_bracket(at, mut classes, points, pair.open, to)
+        set_bracket(at, mut classes, points, pair.close, to)
+    }
+}
+
+// Marks after a bracket that changed follow it.
+fn set_bracket(at: []u32, classes: mut List<u8>, points: []u32, k: usize, to: u8) {
+    classes[usize(at[k])] = to
+    for place in at[(k + 1)..] {
+        let class: u8 = unicode::bidi_class(points[usize(place)])
+        if class == BIDI_NSM {
+            classes[usize(place)] = to
+        } else if class != BIDI_BN {
+            break
+        }
+    }
+}
+
+fn strong_class(class: u8) u8 {
+    match class {
+        BIDI_L => return BIDI_L
+        BIDI_R, BIDI_EN, BIDI_AN => return BIDI_R
+        _ => return BIDI_ON
+    }
+}
+
+// N1 and N2.
+fn resolve_neutral(at: []u32, classes: mut List<u8>, embedding: u8, start: u8, end: u8) {
+    var before: u8 = start
+    var k: usize = 0
+    for k < at.len() {
+        let class: u8 = strong_class(classes[usize(at[k])])
+        if class != BIDI_ON {
+            before = class
+            k += 1
+            continue
+        }
+        var stop: usize = k
+        for stop < at.len() && strong_class(classes[usize(at[stop])]) == BIDI_ON {
+            stop += 1
+        }
+        let after: u8
+        if stop < at.len() {
+            after = strong_class(classes[usize(at[stop])])
+        } else {
+            after = end
+        }
+        let to: u8
+        if before == after {
+            to = before
+        } else {
+            to = embedding
+        }
+        for place in at[k..<stop] {
+            classes[usize(place)] = to
+        }
+        k = stop
+    }
+}
+
+// ---- the whole paragraph -------------------------------------------------------
+
+// Levels from Bidi_Class values alone: brackets are not paired.
+pub fn resolve_classes(classes: []u8, base: Base) Paragraph {
+    return resolve_paragraph(classes, List<u32>.new(), base)
+}
+
+// The levels of a paragraph of characters, before it is cut into lines (rules up to I2, and L1 for
+// the whole).
+pub fn resolve(points: []u32, base: Base) Paragraph {
+    var classes = List<u8>.new()
+    classes->reserve(points.len())
+    for c in points {
+        classes->push(unicode::bidi_class(c))
+    }
+    return resolve_paragraph(classes, points, base)
+}
+
+fn resolve_paragraph(original: []u8, points: []u32, base: Base) Paragraph {
+    let level: u8
+    match base {
+        Base.LeftToRight => level = 0
+        Base.RightToLeft => level = 1
+        Base.Auto => level = first_strong(original, false) ?? 0
+    }
+    var classes: List<u8> = original.clone()
+    var levels: List<u8> = explicit_levels(mut classes, level)
+    // X9: what is removed takes part in nothing.
+    var kept = List<u32>.new()
+    for i in 0..<original.len() {
+        if !is_removed(original[i]) {
+            kept->push(u32(i))
+        }
+    }
+    run_sequences(kept, original, mut classes, levels, points, level)
+    // I1 and I2.
+    for place in kept {
+        let i: usize = usize(place)
+        let class: u8 = classes[i]
+        if levels[i] % 2 == 0 {
+            if class == BIDI_R {
+                levels[i] += 1
+            } else if class == BIDI_AN || class == BIDI_EN {
+                levels[i] += 2
+            }
+        } else if class == BIDI_L || class == BIDI_AN || class == BIDI_EN {
+            levels[i] += 1
+        }
+    }
+    // What was removed stands on the level of what is before it.
+    var last: u8 = level
+    for i in 0..<original.len() {
+        if is_removed(original[i]) {
+            levels[i] = last
+        }
+        last = levels[i]
+    }
+    reset_spaces(original, mut levels, level)
+    return Paragraph{ level: level, levels: own levels }
+}
+
+struct LevelRun {
+    from: usize,  // in `kept`
+    to: usize,
+    done: bool,
+}
+
+// BD13: joins level runs over isolates into sequences and resolves each.
+fn run_sequences(
+    kept: []u32,
+    original: []u8,
+    classes: mut List<u8>,
+    levels: []u8,
+    points: []u32,
+    base: u8,
+) {
+    var runs = List<LevelRun>.new()
+    var from: usize = 0
+    for k in 0..<kept.len() {
+        if k + 1 == kept.len() || levels[usize(kept[k + 1])] != levels[usize(kept[k])] {
+            runs->push(LevelRun{ from: from, to: k + 1, done: false })
+            from = k + 1
+        }
+    }
+    // The run that each isolate's PDI starts.
+    var waiting = List<usize>.new()  // runs that end with an isolate that is open
+    var next = List<?usize>.filled(runs.len(), null)
+    var continued = List<bool>.filled(runs.len(), false)
+    for r in 0..<runs.len() {
+        let first: usize = usize(kept[runs[r].from])
+        let last: usize = usize(kept[runs[r].to - 1])
+        if original[first] == BIDI_PDI {
+            for let opener = waiting->pop() {
+                if levels[usize(kept[runs[opener].from])] == levels[first] {
+                    next[opener] = r
+                    continued[r] = true
+                    break
+                }
+            }
+        }
+        if is_isolate_start(original[last]) {
+            waiting->push(r)
+        }
+        if original[last] == BIDI_B {
+            waiting->clear()
+        }
+    }
+    for r in 0..<runs.len() {
+        if continued[r] {
+            continue
+        }
+        var places = List<u32>.new()
+        var run: usize = r
+        for {
+            places->append(kept[runs[run].from..<runs[run].to])
+            let after: ?usize = next[run]
+            if after == null {
+                break
+            }
+            run = after
+        }
+        let level: u8 = levels[usize(places[0])]
+        let before: u8
+        if runs[r].from > 0 {
+            before = levels[usize(kept[runs[r].from - 1])]
+        } else {
+            before = base
+        }
+        let after: u8
+        let last: usize = usize(places[places.len() - 1])
+        if runs[run].to < kept.len() && !is_isolate_start(original[last]) {
+            after = levels[usize(kept[runs[run].to])]
+        } else {
+            after = base
+        }
+        let start: u8 = direction_of(higher(level, before))
+        let end: u8 = direction_of(higher(level, after))
+        resolve_sequence(places, mut classes, levels, points, start, end)
+    }
+}
+
+fn higher(a: u8, b: u8) u8 {
+    if a > b {
+        return a
+    }
+    return b
+}
+
+// L1: separators, and spaces before them or at the end, go back to the paragraph's level.
+fn reset_spaces(original: []u8, levels: mut List<u8>, base: u8) {
+    var trailing: bool = true
+    for i in (0..<original.len()).reversed() {
+        let class: u8 = original[i]
+        if class == BIDI_B || class == BIDI_S {
+            levels[i] = base
+            trailing = true
+        } else if class == BIDI_WS || is_isolate_start(class) || class == BIDI_PDI {
+            if trailing {
+                levels[i] = base
+            }
+        } else if is_removed(class) {
+            if trailing {
+                levels[i] = base
+            }
+        } else {
+            trailing = false
+        }
+    }
+}
+
+// ---- runs ----------------------------------------------------------------------
+
+// True when nothing in the text runs right to left: every level is 0 in a left to right paragraph.
+pub fn is_left_to_right(text: String) bool {
+    if utf16::is_ascii(text) {
+        return true
+    }
+    for c in utf16::code_points(text) {
+        if c < 0x590 {
+            continue
+        }
+        match unicode::bidi_class(c) {
+            BIDI_R, BIDI_AL, BIDI_AN, BIDI_RLE => return false
+            BIDI_RLO, BIDI_RLI, BIDI_FSI => return false
+            BIDI_LRE, BIDI_LRO, BIDI_LRI => return false
+            _ => {}
+        }
+    }
+    return true
+}
+
+// The runs of one level of a paragraph of UTF-8 text, in the order of the text, with byte offsets.
+pub fn runs_of_text(text: String, base: Base) List<Run> {
+    var out = List<Run>.new()
+    if text.len() == 0 {
+        return out
+    }
+    if base != Base.RightToLeft && is_left_to_right(text) {
+        out->push(Run{ start: 0, end: text.len(), level: 0 })
+        return out
+    }
+    var points = List<u32>.new()
+    for c in utf16::code_points(text) {
+        points->push(c)
+    }
+    let paragraph: Paragraph = resolve(points, base)
+    var at: usize = 0
+    for level in paragraph.levels {
+        let end: usize = at + usize(utf16::decode_at(text, at).length)
+        if out.len() > 0 && out[out.len() - 1].level == level {
+            out[out.len() - 1].end = end
+        } else {
+            out->push(Run{ start: at, end: end, level: level })
+        }
+        at = end
+    }
+    return out
+}
+
+// L2: which run is drawn first, second, … from the left, given the levels of the runs of a line.
+pub fn visual_order(levels: []u8) List<usize> {
+    var order = List<usize>.new()
+    var highest: u8 = 0
+    var lowest_odd: u8 = 255
+    for i, level in levels {
+        order->push(i)
+        highest = higher(highest, level)
+        if level % 2 == 1 && level < lowest_odd {
+            lowest_odd = level
+        }
+    }
+    var level: u8 = highest
+    for level >= lowest_odd {
+        var i: usize = 0
+        for i < order.len() {
+            if levels[order[i]] < level {
+                i += 1
+                continue
+            }
+            var stop: usize = i
+            for stop < order.len() && levels[order[stop]] >= level {
+                stop += 1
+            }
+            order[i..<stop]->reverse()
+            i = stop
+        }
+        level -= 1
+    }
+    return order
+}

@@ -1,0 +1,57 @@
+import jsvm
+
+// Whether the user did something lately: what only a user may start asks for it. A gesture counts
+// for five seconds, for the frame it was in and all around it and in it.
+
+const ACTIVE_FOR: f64 = 5000.0
+
+const NEVER_USED: f64 = -1.0
+
+// A press, a tap, a key: the user is here. Also called for what a test does through the page's
+// scripts, as Playwright asks of Chromium.
+pub fn (p: mut Page)->note_use() {
+    let now: f64 = p.clock.time()
+    p->mark_used(now)
+}
+
+fn (p: mut Page)->mark_used(now: f64) {
+    p.input.used_at = now
+    p.input.was_used = true
+    p->watching_saw_use()
+    for i in 0..<p.children.len() {
+        p.children[i].tab.page->mark_used(now)
+    }
+}
+
+// What a child frame had is heard around it.
+fn (p: mut Page)->share_use(i: usize) {
+    let at: f64 = p.children[i].tab.page.input.used_at
+    if at > p.input.used_at {
+        p->mark_used(at)
+    }
+}
+
+fn (p: Page).has_activation() bool {
+    return p.input.used_at != NEVER_USED && p.clock.time() - p.input.used_at < ACTIVE_FOR
+}
+
+// Uses it up; false when there is none.
+fn (p: mut Page)->use_activation() bool {
+    if !p.has_activation() {
+        return false
+    }
+    p.input.used_at = NEVER_USED
+    return true
+}
+
+pub fn (p: mut Page)->navigator_user_activation(vm: mut jsvm::Vm) jsvm::Value {
+    return p->single(mut vm, CLASS_USER_ACTIVATION)
+}
+
+pub fn (p: Page).user_activation_is_active() bool {
+    return p.has_activation()
+}
+
+pub fn (p: Page).user_activation_has_been_active() bool {
+    return p.input.was_used
+}

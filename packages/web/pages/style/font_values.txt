@@ -1,0 +1,117 @@
+font-palette | palette-mix(in srgb, light 50%, dark 50%)	palette-mix(in srgb, light, dark) => palette-mix(in srgb, light, dark) <font-palette: palette-mix(in srgb, light, dark);>
+font-palette | palette-mix(in srgb, light 50%, dark)	palette-mix(in srgb, light, dark) => palette-mix(in srgb, light, dark) <font-palette: palette-mix(in srgb, light, dark);>
+font-palette | palette-mix(in srgb, light, dark 50%)	palette-mix(in srgb, light, dark) => palette-mix(in srgb, light, dark) <font-palette: palette-mix(in srgb, light, dark);>
+font-palette | palette-mix(in srgb, light 30%, dark)	palette-mix(in srgb, light 30%, dark) => palette-mix(in srgb, light 30%, dark) <font-palette: palette-mix(in srgb, light 30%, dark);>
+font-palette | palette-mix(in srgb, light, dark 30%)	palette-mix(in srgb, light 70%, dark) => palette-mix(in srgb, light 70%, dark) <font-palette: palette-mix(in srgb, light 70%, dark);>
+font-palette | palette-mix(in srgb, light 30%, dark 70%)	palette-mix(in srgb, light 30%, dark) => palette-mix(in srgb, light 30%, dark) <font-palette: palette-mix(in srgb, light 30%, dark);>
+font-palette | palette-mix(in srgb, light 70%, dark)	palette-mix(in srgb, light 70%, dark) => palette-mix(in srgb, light 70%, dark) <font-palette: palette-mix(in srgb, light 70%, dark);>
+font-palette | palette-mix(in srgb, light 30%, dark 30%)	palette-mix(in srgb, light 30%, dark 30%) => palette-mix(in srgb, light 30%, dark 30%) <font-palette: palette-mix(in srgb, light 30%, dark 30%);>
+font-palette | palette-mix(in srgb, light 20%, dark 60%)	palette-mix(in srgb, light 20%, dark 60%) => palette-mix(in srgb, light 20%, dark 60%) <font-palette: palette-mix(in srgb, light 20%, dark 60%);>
+font-palette | palette-mix(in srgb, light 0%, dark)	palette-mix(in srgb, light 0%, dark) => palette-mix(in srgb, light 0%, dark) <font-palette: palette-mix(in srgb, light 0%, dark);>
+font-palette | palette-mix(in srgb, light, dark 0%)	palette-mix(in srgb, light 100%, dark) => palette-mix(in srgb, light 100%, dark) <font-palette: palette-mix(in srgb, light 100%, dark);>
+font-palette | palette-mix(in srgb, light 100%, dark)	palette-mix(in srgb, light 100%, dark) => palette-mix(in srgb, light 100%, dark) <font-palette: palette-mix(in srgb, light 100%, dark);>
+font-palette | palette-mix(in srgb, light, dark 100%)	palette-mix(in srgb, light 0%, dark) => palette-mix(in srgb, light 0%, dark) <font-palette: palette-mix(in srgb, light 0%, dark);>
+font-palette | palette-mix(in srgb, light calc(50%), dark)	palette-mix(in srgb, light calc(50%), dark) => palette-mix(in srgb, light, dark) <font-palette: palette-mix(in srgb, light calc(50%), dark);>
+font-palette | palette-mix(in srgb, light, dark calc(50%))	palette-mix(in srgb, light, dark calc(50%)) => palette-mix(in srgb, light, dark) <font-palette: palette-mix(in srgb, light, dark calc(50%));>
+font-palette | palette-mix(in srgb, light calc(30%), dark)	palette-mix(in srgb, light calc(30%), dark) => palette-mix(in srgb, light 30%, dark) <font-palette: palette-mix(in srgb, light calc(30%), dark);>
+font-palette | palette-mix(in srgb, light, dark calc(30%))	palette-mix(in srgb, light, dark calc(30%)) => palette-mix(in srgb, light 70%, dark) <font-palette: palette-mix(in srgb, light, dark calc(30%));>
+font-palette | palette-mix(in srgb, light calc(50%), dark 50%)	palette-mix(in srgb, light calc(50%), dark 50%) => palette-mix(in srgb, light, dark) <font-palette: palette-mix(in srgb, light calc(50%), dark 50%);>
+font-palette | palette-mix(in srgb, 30% light, dark)	palette-mix(in srgb, light 30%, dark) => palette-mix(in srgb, light 30%, dark) <font-palette: palette-mix(in srgb, light 30%, dark);>
+font-palette | palette-mix(in srgb, --a 25%, normal 75%)	palette-mix(in srgb, --a 25%, normal) => palette-mix(in srgb, --a 25%, normal) <font-palette: palette-mix(in srgb, --a 25%, normal);>
+font-palette | palette-mix(in srgb, palette-mix(in lch, light, dark 25%) 40%, --b)	palette-mix(in srgb, palette-mix(in lch, light 75%, dark) 40%, --b) => palette-mix(in srgb, palette-mix(in lch, light 75%, dark) 40%, --b) <font-palette: palette-mix(in srgb, palette-mix(in lch, light 75%, dark) 40%, --b);>
+font-palette | palette-mix(in srgb, light 0%, dark 0%)	 => normal <>
+font-palette | palette-mix(in srgb, light 10%, dark 10%)	palette-mix(in srgb, light 10%, dark 10%) => palette-mix(in srgb, light 10%, dark 10%) <font-palette: palette-mix(in srgb, light 10%, dark 10%);>
+font-palette | palette-mix(in hsl longer hue, light, dark 25%)	palette-mix(in hsl longer hue, light 75%, dark) => palette-mix(in hsl longer hue, light 75%, dark) <font-palette: palette-mix(in hsl longer hue, light 75%, dark);>
+font-palette | palette-mix(in oklch shorter hue, light, dark 25%)	palette-mix(in oklch, light 75%, dark) => palette-mix(in oklch, light 75%, dark) <font-palette: palette-mix(in oklch, light 75%, dark);>
+font-palette | palette-mix(in hsl, light, dark)	palette-mix(in hsl, light, dark) => palette-mix(in hsl, light, dark) <font-palette: palette-mix(in hsl, light, dark);>
+fs 50% medium serif	ultra-condensed 16px serif | ultra-condensed 16px serif | font: ultra-condensed 16px serif;
+fs 25% medium serif	 |  | font-style: normal; font-variant: normal; font-size-adjust: none; font-language-override: normal; font-kerning: auto; font-optical-sizing: auto; font-feature-settings: normal; font-variation-settings: normal; font-weight: normal; font-stretch: 25%; font-size: 16px; line-height: normal; font-family: serif;
+fs calc(50%) medium serif	ultra-condensed 16px serif | ultra-condensed 16px serif | font: ultra-condensed 16px serif;
+fs 62.5% 16px serif	extra-condensed 16px serif | extra-condensed 16px serif | font: extra-condensed 16px serif;
+fs2 50%	ultra-condensed 16px serif | ultra-condensed 16px serif | font: ultra-condensed 16px serif;
+fs3 50%	
+fs2 75%	condensed 16px serif | condensed 16px serif | font: condensed 16px serif;
+fs3 75%	
+fs2 87.5%	semi-condensed 16px serif | semi-condensed 16px serif | font: semi-condensed 16px serif;
+fs3 87.5%	
+fs2 95%	 |  | font-style: normal; font-variant: normal; font-size-adjust: none; font-language-override: normal; font-kerning: auto; font-optical-sizing: auto; font-feature-settings: normal; font-variation-settings: normal; font-weight: normal; font-size: 16px; line-height: normal; font-family: serif; font-stretch: 95%;
+fs3 95%	
+fs2 100%	16px serif | 16px serif | font: 16px serif;
+fs3 100%	
+fs2 112.5%	semi-expanded 16px serif | semi-expanded 16px serif | font: semi-expanded 16px serif;
+fs3 112.5%	
+fs2 200%	ultra-expanded 16px serif | ultra-expanded 16px serif | font: ultra-expanded 16px serif;
+fs3 200%	
+fs2 calc(50%)	ultra-condensed 16px serif | ultra-condensed 16px serif | font: ultra-condensed 16px serif;
+fs3 calc(50%)	
+fs2 calc(75% + 0%)	condensed 16px serif | condensed 16px serif | font: condensed 16px serif;
+fs3 calc(75% + 0%)	
+fs2 condensed	condensed 16px serif | condensed 16px serif | font: condensed 16px serif;
+fs3 condensed	font: condensed 16px serif;
+fs2 normal	16px serif | 16px serif | font: 16px serif;
+fs3 normal	font: 16px serif;
+font-variant | small-caps normal	 => normal <>
+font-variant | normal small-caps	 => normal <>
+font-variant | none small-caps	 => normal <>
+font-variant | small-caps none	 => normal <>
+font-variant | no-contextual common-ligatures	no-contextual common-ligatures => common-ligatures no-contextual <font-variant: no-contextual common-ligatures;>
+font-variant | tabular-nums	tabular-nums => tabular-nums <font-variant: tabular-nums;>
+font-variant | common-ligatures small-caps	common-ligatures small-caps => common-ligatures small-caps <font-variant: common-ligatures small-caps;>
+font-variant | none	none => none <font-variant: none;>
+font-variant | normal	normal => normal <font-variant: normal;>
+font-variant | small-caps tabular-nums	small-caps tabular-nums => small-caps tabular-nums <font-variant: small-caps tabular-nums;>
+font-variant | small-caps no-contextual historical-forms slashed-zero jis78 sub	no-contextual small-caps historical-forms slashed-zero jis78 sub => no-contextual small-caps historical-forms slashed-zero jis78 sub <font-variant: no-contextual small-caps historical-forms slashed-zero jis78 sub;>
+font-variant | sub	sub => sub <font-variant: sub;>
+font-variant | super emoji	super emoji => super emoji <font-variant: super emoji;>
+font-variant | text	text => text <font-variant: text;>
+font-variant | unicode	unicode => unicode <font-variant: unicode;>
+font-variant | historical-forms	historical-forms => historical-forms <font-variant: historical-forms;>
+font-variant | full-width ruby jis78	jis78 full-width ruby => jis78 full-width ruby <font-variant: jis78 full-width ruby;>
+font-variant | slashed-zero oldstyle-nums	slashed-zero oldstyle-nums => oldstyle-nums slashed-zero <font-variant: slashed-zero oldstyle-nums;>
+font-variant-ligatures | no-contextual common-ligatures	no-contextual common-ligatures => common-ligatures no-contextual <font-variant-ligatures: no-contextual common-ligatures;>
+font-variant-ligatures | contextual no-historical-ligatures discretionary-ligatures no-common-ligatures	contextual no-historical-ligatures discretionary-ligatures no-common-ligatures => no-common-ligatures discretionary-ligatures no-historical-ligatures contextual <font-variant-ligatures: contextual no-historical-ligatures discretionary-ligatures no-common-ligatures;>
+font-variant-ligatures | historical-ligatures common-ligatures	historical-ligatures common-ligatures => common-ligatures historical-ligatures <font-variant-ligatures: historical-ligatures common-ligatures;>
+font-variant-numeric | ordinal slashed-zero lining-nums	ordinal slashed-zero lining-nums => lining-nums ordinal slashed-zero <font-variant-numeric: ordinal slashed-zero lining-nums;>
+font-variant-numeric | stacked-fractions tabular-nums oldstyle-nums	stacked-fractions tabular-nums oldstyle-nums => oldstyle-nums tabular-nums stacked-fractions <font-variant-numeric: stacked-fractions tabular-nums oldstyle-nums;>
+font-variant-numeric | diagonal-fractions proportional-nums	diagonal-fractions proportional-nums => proportional-nums diagonal-fractions <font-variant-numeric: diagonal-fractions proportional-nums;>
+font-variant-east-asian | ruby full-width jis78	jis78 full-width ruby => jis78 full-width ruby <font-variant-east-asian: jis78 full-width ruby;>
+font-variant-east-asian | proportional-width simplified	simplified proportional-width => simplified proportional-width <font-variant-east-asian: simplified proportional-width;>
+fv 00	normal | normal
+fv 01	small-caps | small-caps
+fv 02	historical-forms | historical-forms
+fv 03	tabular-nums | tabular-nums
+fv 04	jis78 | jis78
+fv 05	sub | sub
+fv 06	emoji | emoji
+fv 11	small-caps | small-caps
+fv 12	small-caps historical-forms | small-caps historical-forms
+fv 13	small-caps tabular-nums | small-caps tabular-nums
+fv 14	small-caps jis78 | small-caps jis78
+fv 15	small-caps sub | small-caps sub
+fv 16	small-caps emoji | small-caps emoji
+fv 22	historical-forms | historical-forms
+fv 23	historical-forms tabular-nums | historical-forms tabular-nums
+fv 24	historical-forms jis78 | historical-forms jis78
+fv 25	historical-forms sub | historical-forms sub
+fv 26	historical-forms emoji | historical-forms emoji
+fv 33	tabular-nums | tabular-nums
+fv 34	tabular-nums jis78 | tabular-nums jis78
+fv 35	tabular-nums sub | tabular-nums sub
+fv 36	tabular-nums emoji | tabular-nums emoji
+fv 44	jis78 | jis78
+fv 45	jis78 sub | jis78 sub
+fv 46	jis78 emoji | jis78 emoji
+fv 55	sub | sub
+fv 56	sub emoji | sub emoji
+fv 66	emoji | emoji
+l1	none | none | font-variant: none;
+l2	 |  | font-variant-caps: small-caps; font-variant-numeric: normal; font-variant-east-asian: normal; font-variant-alternates: normal; font-variant-position: normal; font-variant-emoji: normal; font-variant-ligatures: none;
+font-size-adjust | from-font	from-font => 0.458984 <font-size-adjust: from-font;>
+font-size-adjust | cap-height from-font	cap-height from-font => cap-height 0.654785 <font-size-adjust: cap-height from-font;>
+font-size-adjust | ch-width from-font	ch-width from-font => ch-width 0.5 <font-size-adjust: ch-width from-font;>
+font-size-adjust | ic-width from-font	ic-width from-font => ic-width 1 <font-size-adjust: ic-width from-font;>
+font-size-adjust | ic-height from-font	ic-height from-font => ic-height 1 <font-size-adjust: ic-height from-font;>
+font-size-adjust | ex-height from-font	from-font => 0.458984 <font-size-adjust: from-font;>
+font-size-adjust | 0.5	0.5 => 0.5 <font-size-adjust: 0.5;>
+font-size-adjust | none	none => none <font-size-adjust: none;>
+font-size-adjust | cap-height 0.4	cap-height 0.4 => cap-height 0.4 <font-size-adjust: cap-height 0.4;>

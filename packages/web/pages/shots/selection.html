@@ -1,0 +1,4 @@
+<!doctype html><!-- shot {"differs":20} -->
+<style>body{margin:10px;font:16px Arial} em::selection{background:#fc0;color:#00f}</style>
+<p id=a>Select <b>some of</b> this <em>marked text</em> here</p><input id=t value="field text">
+<script>for (const e of document.querySelectorAll("[id]")) globalThis[e.id] = e;getSelection().setBaseAndExtent(a.firstChild, 3, a.lastChild, 3)</script>

@@ -1,0 +1,826 @@
+// Moves the edges of a glyph onto whole px, and the other points along with them.
+
+import gfx::sfnt
+import std
+import std::math
+
+pub enum Mode implements std::Equality {
+    // Moves points up and down only.
+    Light,
+    // Moves them sideways too, and makes stems of similar width the same.
+    Normal,
+}
+
+struct HeightFit {
+    active: bool,
+    flat: i32,
+    round: i32,
+}
+
+// Room to work in, kept between glyphs.
+pub struct Hints {
+    nodes: List<Node>,
+    contours: List<Contour>,
+    segments: List<Segment>,
+    edges: List<Edge>,
+    heights: List<HeightFit>,
+    major_across: Way,
+    major_down: Way,
+}
+
+// How to size stems along one axis.
+struct Sizing {
+    axis: Axis,
+    // Leaves widths alone.
+    keep: bool,
+    widths: List<i32>,
+    ppem: i32,
+}
+
+pub fn Hints.new() Hints {
+    return Hints{
+        nodes: List<Node>.new(),
+        contours: List<Contour>.new(),
+        segments: List<Segment>.new(),
+        edges: List<Edge>.new(),
+        heights: List<HeightFit>.new(),
+        major_across: Way.None,
+        major_down: Way.None,
+    }
+}
+
+fn round_px(x: i32) i32 {
+    return (x + 32) & ~63
+}
+
+// Loads a glyph at `size` (in 1/64 px) and fits it to the grid. The result is its advance in 1/64
+// px, a whole number of px. Null when the hinter knows nothing of the glyph; `points` then holds it
+// as it is.
+pub fn (a: mut Autofit)->fit(
+    face: mut sfnt::Face,
+    coords: []f32,
+    glyph: u32,
+    size: i64,
+    mode: Mode,
+    h: mut Hints,
+    points: mut sfnt::GlyphPoints,
+) ?i32 {
+    if a.styles.len() == 0 {
+        a->find_styles(mut face)
+    }
+    let units: u32 = face.metrics.units
+    let scale: i64 = sfnt::scale_for(size, units)
+    let kind: u8
+    if usize(glyph) < a.styles.len() {
+        kind = a.styles[usize(glyph)]
+    } else {
+        kind = NO_STYLE
+    }
+    if kind == NO_STYLE {
+        face.glyph_points(glyph, coords, scale, mut points)
+        return null
+    }
+    let id: usize = usize(kind & ~IS_MARK)
+    if a.ruler_of[id] == 0 {
+        let measured: Ruler = a->measure(id, mut face, coords, mut h, mut points)
+        a.rulers->push(own measured)
+        a.ruler_of[id] = a.rulers.len()
+    }
+    let ruler: Ruler = a.rulers[a.ruler_of[id] - 1]
+    if STYLES[id].ideographs {
+        if !face.glyph_points(glyph, coords, 65536, mut points) {
+            return null
+        }
+        h->fit_ideograph(ruler, i32(units), scale, mode, mut points)
+        return round_px(scaled(i32(face.advance_at(glyph, coords)), scale))
+    }
+    if ruler.heights.len() == 0 {
+        face.glyph_points(glyph, coords, scale, mut points)
+        return null
+    }
+    if !face.glyph_points(glyph, coords, 65536, mut points) {
+        return null
+    }
+    let units_i: i32 = i32(units)
+    let advance: i32 = i32(face.advance_at(glyph, coords))
+    let y_scale: i64 = ruler.fitted_scale(scale, units_i)
+    h->fit_heights(ruler, y_scale)
+    var pen: i32 = scaled(advance, scale)
+    var start: i32 = 0
+    if points.x.len() > 0 {
+        h->load(points, units_i, scale, y_scale)
+        let ppem: i32 = i32((size + 32) >> 6)
+        let italic: bool = face.italic
+        if mode == Mode.Normal && !italic {
+            let sizing: Sizing = ruler.across.sizing(Axis.Across, scale, mode, ppem)
+            h->find_segments(Axis.Across, units_i)
+            h->link_segments(Axis.Across, units_i, ruler.across.widest())
+            h->find_edges(Axis.Across, scale, y_scale, ruler.across.standard / 5, false)
+            h->hint_edges(sizing, false)
+            h->move_points(Axis.Across)
+        }
+        let sideways: ?Bounds = h.outer_edges(mode == Mode.Normal && !italic)
+        let sizing: Sizing = ruler.down.sizing(Axis.Down, y_scale, mode, ppem)
+        let downwards: bool = STYLES[id].downwards
+        h->find_segments(Axis.Down, units_i)
+        h->link_segments(Axis.Down, units_i, ruler.down.widest())
+        h->find_edges(Axis.Down, y_scale, scale, ruler.down.standard / 5, downwards)
+        if (kind & IS_MARK) == 0 {
+            h->find_heights(ruler, y_scale, units_i)
+        }
+        h->hint_edges(sizing, downwards)
+        h->move_points(Axis.Down)
+        for i, n in h.nodes {
+            points.x[i] = n.x
+            points.y[i] = n.y
+        }
+        if sideways != null {
+            let margin: i32 = pen - sideways.old_right
+            var left: i32 = sideways.left - sideways.old_left
+            var right: i32 = sideways.right + margin
+            if sideways.old_left < 24 {
+                left -= 8
+            }
+            if margin < 24 {
+                right += 8
+            }
+            start = round_px(left)
+            pen = round_px(right)
+            if start >= sideways.left && sideways.old_left > 0 {
+                start -= 64
+            }
+            if pen <= sideways.right && margin > 0 {
+                pen += 64
+            }
+        } else {
+            pen = round_px(pen)
+        }
+        if start != 0 {
+            for x in mut points.x {
+                x.* -= start
+            }
+        }
+    }
+    if advance == 0 {
+        return 0
+    }
+    if (
+        mode == Mode.Normal && (face.fixed_pitch || (ruler.same_digits && a.digits.contains(glyph)))
+    ) {
+        return round_px(scaled(advance, scale))
+    }
+    return round_px(pen - start)
+}
+
+fn (s: Stems).widest() i32 {
+    if s.widths.len() == 0 {
+        return 0
+    }
+    return s.widths[s.widths.len() - 1]
+}
+
+fn (s: Stems).sizing(axis: Axis, scale: i64, mode: Mode, ppem: i32) Sizing {
+    var widths = List<i32>.new()
+    for w in s.widths {
+        widths->push(scaled(w, scale))
+    }
+    return Sizing{
+        axis: axis,
+        // Stems thinner than 5/8 px stay so.
+        keep: mode == Mode.Light || scaled(s.standard, scale) < 40,
+        widths: own widths,
+        ppem: ppem,
+    }
+}
+
+// The scale that puts the tops of small letters on whole px, unless that changes the glyphs too
+// much.
+fn (r: Ruler).fitted_scale(scale: i64, units: i32) i64 {
+    for h in r.heights {
+        if (h.flags & X_HEIGHT) == 0 {
+            continue
+        }
+        let place: i32 = scaled(h.round, scale)
+        let fitted: i32 = (place + 40) & ~63
+        if place == fitted || place == 0 {
+            return scale
+        }
+        let wanted: i64 = multiply_divide(scale, i64(fitted), i64(place))
+        var tallest: i32 = units
+        for other in r.heights {
+            tallest = math::max(tallest, math::max(other.ascender, -other.descender))
+        }
+        if math::abs(scaled(tallest, wanted - scale)) < 128 {
+            return wanted
+        }
+        return scale
+    }
+    return scale
+}
+
+// `a` times `b` over `c`, rounded.
+fn multiply_divide(a: i64, b: i64, c: i64) i64 {
+    if c == 0 {
+        return 0x7FFFFFFF
+    }
+    let size: i64 = (math::abs(a) * math::abs(b) + math::abs(c) / 2) / math::abs(c)
+    var negative: bool = a < 0
+    if b < 0 {
+        negative = !negative
+    }
+    if c < 0 {
+        negative = !negative
+    }
+    if negative {
+        return -size
+    }
+    return size
+}
+
+fn (h: mut Hints)->fit_heights(r: Ruler, scale: i64) {
+    h.heights->clear()
+    for k in r.heights {
+        let distance: i32 = scaled(k.flat - k.round, scale)
+        var fit = HeightFit{ active: false, flat: 0, round: 0 }
+        if math::abs(distance) <= 48 {
+            var step: i32 = 0
+            if math::abs(distance) >= 48 {
+                step = 64
+            } else if math::abs(distance) >= 32 {
+                step = 32
+            }
+            if distance < 0 {
+                step = -step
+            }
+            fit.active = true
+            fit.flat = round_px(scaled(k.flat, scale))
+            fit.round = fit.flat - step
+        }
+        h.heights->push(fit)
+    }
+    for i, k in r.heights {
+        if (k.flags & SUB_TOP) == 0 || !h.heights[i].active {
+            continue
+        }
+        for o, other in r.heights {
+            if (other.flags & SUB_TOP) != 0 || !h.heights[o].active {
+                continue
+            }
+            if h.heights[o].flat <= h.heights[i].round && h.heights[o].round >= h.heights[i].flat {
+                h.heights[i].active = false
+                break
+            }
+        }
+    }
+}
+
+// Edges near one of the font's heights go there.
+fn (h: mut Hints)->find_heights(r: Ruler, scale: i64, units: i32) {
+    for e in mut h.edges {
+        var nearest: i32 = math::min(scaled(units / 40, scale), 32)
+        for i, k in r.heights {
+            if !h.heights[i].active {
+                continue
+            }
+            let neutral: bool = (k.flags & NEUTRAL) != 0
+            if k.is_top() == (e.way == h.major_down) && !neutral {
+                continue
+            }
+            let distance: i32 = scaled(math::abs(e.fpos - k.flat), scale)
+            if distance < nearest {
+                nearest = distance
+                e.height = i32(i) * 2
+                e.neutral = neutral
+            }
+            if e.round && distance != 0 && !neutral && k.is_top() != (e.fpos < k.flat) {
+                let beyond: i32 = scaled(math::abs(e.fpos - k.round), scale)
+                if beyond < nearest {
+                    nearest = beyond
+                    e.height = i32(i) * 2 + 1
+                    e.neutral = neutral
+                }
+            }
+        }
+    }
+}
+
+fn (h: Hints).height_place(id: i32) i32 {
+    let fit: HeightFit = h.heights[usize(id / 2)]
+    if id % 2 == 1 {
+        return fit.round
+    }
+    return fit.flat
+}
+
+struct Bounds {
+    old_left: i32,
+    left: i32,
+    old_right: i32,
+    right: i32,
+}
+
+// The outermost edges before and after fitting; null with fewer than two.
+fn (h: Hints).outer_edges(fitted: bool) ?Bounds {
+    if !fitted || h.edges.len() < 2 {
+        return null
+    }
+    let first: Edge = h.edges[0]
+    let last: Edge = h.edges[h.edges.len() - 1]
+    return Bounds{ old_left: first.opos, left: first.pos, old_right: last.opos, right: last.pos }
+}
+
+// How wide a stem becomes. `moved` is how far its first edge went.
+fn (s: Sizing).width(width: i32, moved: i32, base: Edge, stem: Edge) i32 {
+    if s.keep {
+        return width
+    }
+    var size: i32 = math::abs(width)
+    let upright: bool = s.axis == Axis.Down
+    let done: bool
+    if stem.is_serif && upright && size < 192 {
+        done = true
+    } else {
+        done = false
+        if base.round {
+            if size < 80 {
+                size = 64
+            }
+        } else if size < 56 {
+            size = 56
+        }
+    }
+    if !done && s.widths.len() > 0 {
+        if math::abs(size - s.widths[0]) < 40 {
+            size = math::max(s.widths[0], 48)
+        } else if size < 192 {
+            let part: i32 = size & 63
+            size -= part
+            if part < 10 {
+                size += part
+            } else if part < 32 {
+                size += 10
+            } else if part < 54 {
+                size += 54
+            } else {
+                size += part
+            }
+        } else {
+            var less: i32 = 0
+            if (width > 0 && moved > 0) || (width < 0 && moved < 0) {
+                if s.ppem < 10 {
+                    less = moved
+                } else if s.ppem < 30 {
+                    less = moved * (30 - s.ppem) / 20
+                }
+            }
+            size = (size - math::abs(less) + 32) & ~63
+        }
+    }
+    if width < 0 {
+        return -size
+    }
+    return size
+}
+
+// Puts the other edge of a stem where the width asks for it.
+fn (h: mut Hints)->place_across(s: Sizing, from: usize, to: usize) {
+    let base: Edge = h.edges[from]
+    let stem: Edge = h.edges[to]
+    h.edges[to].pos = base.pos + s.width(stem.opos - base.opos, base.pos - base.opos, base, stem)
+}
+
+// Where the middle of a thin stem goes: the middle of a px or its edge.
+fn thin_middle(center: i32, width: i32) i32 {
+    let up: i32
+    let down: i32
+    if width <= 64 {
+        up = 32
+        down = 32
+    } else {
+        up = 38
+        down = 26
+    }
+    let near: i32 = round_px(center)
+    if math::abs(center - (near - up)) < math::abs(center - (near + down)) {
+        return near - up
+    }
+    return near + down
+}
+
+fn (h: mut Hints)->hint_edges(s: Sizing, downwards: bool) {
+    let count: usize = h.edges.len()
+    var anchor: ?usize = null
+    var singles: bool = false
+    if s.axis == Axis.Down {
+        for e in 0..<count {
+            if h.edges[e].done {
+                continue
+            }
+            let link: i32 = h.edges[e].link
+            if (
+                link != NOBODY
+                && h.edges[e].height != NOBODY
+                && h.edges[usize(link)].height != NOBODY
+            ) {
+                if h.edges[usize(link)].neutral {
+                    h.edges[usize(link)].height = NOBODY
+                    h.edges[usize(link)].neutral = false
+                } else if h.edges[e].neutral {
+                    h.edges[e].height = NOBODY
+                    h.edges[e].neutral = false
+                }
+            }
+            let base: usize
+            let other: i32
+            if h.edges[e].height == NOBODY {
+                if link == NOBODY || h.edges[usize(link)].height == NOBODY {
+                    continue
+                }
+                base = usize(link)
+                other = i32(e)
+            } else {
+                base = e
+                other = link
+            }
+            h.edges[base].pos = h.height_place(h.edges[base].height)
+            h.edges[base].done = true
+            if other != NOBODY && h.edges[usize(other)].height == NOBODY {
+                h->place_across(s, base, usize(other))
+                h.edges[usize(other)].done = true
+            }
+            if anchor == null {
+                anchor = e
+            }
+        }
+    }
+    for e in 0..<count {
+        if h.edges[e].done {
+            continue
+        }
+        if h.edges[e].link == NOBODY {
+            singles = true
+            continue
+        }
+        let k: usize = usize(h.edges[e].link)
+        if h.edges[k].height != NOBODY {
+            h->place_across(s, k, e)
+            h.edges[e].done = true
+            continue
+        }
+        let long: i32 = h.edges[k].opos - h.edges[e].opos
+        let width: i32 = s.width(long, 0, h.edges[e], h.edges[k])
+        if anchor == null {
+            if width < 96 {
+                h.edges[e].pos = thin_middle(h.edges[e].opos + (long >> 1), width) - width / 2
+            } else {
+                h.edges[e].pos = round_px(h.edges[e].opos)
+            }
+            anchor = e
+            h.edges[e].done = true
+            h->place_across(s, e, k)
+            continue
+        }
+        let place: i32 = h.edges[anchor].pos + (h.edges[e].opos - h.edges[anchor].opos)
+        let center: i32 = place + (long >> 1)
+        if h.edges[k].done {
+            h.edges[e].pos = h.edges[k].pos - width
+        } else if width < 96 {
+            let middle: i32 = thin_middle(center, width)
+            h.edges[e].pos = middle - width / 2
+            h.edges[k].pos = middle + width / 2
+        } else {
+            let first: i32 = round_px(place)
+            let second: i32 = round_px(place + long) - width
+            if (
+                math::abs(first + (width >> 1) - center) < math::abs(second + (width >> 1) - center)
+            ) {
+                h.edges[e].pos = first
+            } else {
+                h.edges[e].pos = second
+            }
+            h.edges[k].pos = h.edges[e].pos + width
+        }
+        h.edges[e].done = true
+        h.edges[k].done = true
+        h->keep_order(e, downwards)
+    }
+    if s.axis == Axis.Across {
+        h->even_stems()
+    }
+    if singles || anchor == null {
+        h->hint_singles(anchor, downwards)
+    }
+}
+
+// An edge must not pass the one before it.
+fn (h: mut Hints)->keep_order(e: usize, downwards: bool) {
+    if e == 0 {
+        return
+    }
+    let before: i32 = h.edges[e - 1].pos
+    let passed: bool
+    if downwards {
+        passed = h.edges[e].pos > before
+    } else {
+        passed = h.edges[e].pos < before
+    }
+    let link: i32 = h.edges[e].link
+    if passed && link != NOBODY && math::abs(h.edges[usize(link)].pos - before) > 16 {
+        h.edges[e].pos = before
+    }
+}
+
+// The three stems of an `m` keep equal distances.
+fn (h: mut Hints)->even_stems() {
+    let count: usize = h.edges.len()
+    let a: usize
+    let b: usize
+    let c: usize
+    if count == 12 {
+        a = 1
+        b = 5
+        c = 9
+    } else if count != 6 {
+        return
+    } else {
+        a = 0
+        b = 2
+        c = 4
+    }
+    let first: i32 = h.edges[b].opos - h.edges[a].opos
+    let second: i32 = h.edges[c].opos - h.edges[b].opos
+    if math::abs(first - second) >= 8 {
+        return
+    }
+    let off: i32 = h.edges[c].pos - (2 * h.edges[b].pos - h.edges[a].pos)
+    h.edges[c].pos -= off
+    h.edges[c].done = true
+    let link: i32 = h.edges[c].link
+    if link != NOBODY {
+        h.edges[usize(link)].pos -= off
+        h.edges[usize(link)].done = true
+    }
+    if count == 12 {
+        h.edges[8].pos -= off
+        h.edges[11].pos -= off
+    }
+}
+
+// Serifs and edges without another side.
+fn (h: mut Hints)->hint_singles(from: ?usize, downwards: bool) {
+    let count: usize = h.edges.len()
+    var anchor: ?usize = from
+    for e in 0..<count {
+        if h.edges[e].done {
+            continue
+        }
+        let place: i32 = h.edges[e].opos
+        let distance: i32
+        let serif: i32 = h.edges[e].serif
+        if serif != NOBODY {
+            distance = math::abs(h.edges[usize(serif)].opos - place)
+        } else {
+            distance = 1000
+        }
+        if distance < 80 {
+            h.edges[e].pos = h.edges[usize(serif)].pos + (place - h.edges[usize(serif)].opos)
+        } else if anchor == null {
+            h.edges[e].pos = round_px(place)
+            anchor = e
+        } else {
+            let before: ?usize = h.done_before(e)
+            let next: ?usize = h.done_after(e)
+            if before != null && next != null {
+                let a: Edge = h.edges[before]
+                let b: Edge = h.edges[next]
+                if b.opos == a.opos {
+                    h.edges[e].pos = a.pos
+                } else {
+                    h.edges[e].pos = (
+                        a.pos
+                        + i32(
+                            multiply_divide(
+                                i64(place - a.opos),
+                                i64(b.pos - a.pos),
+                                i64(b.opos - a.opos),
+                            )
+                        )
+                    )
+                }
+            } else {
+                h.edges[e].pos = h.edges[anchor].pos + ((place - h.edges[anchor].opos + 16) & ~31)
+            }
+        }
+        h.edges[e].done = true
+        h->keep_order(e, downwards)
+        if e + 1 < count && h.edges[e + 1].done {
+            let after_it: i32 = h.edges[e + 1].pos
+            let passed: bool
+            if downwards {
+                passed = h.edges[e].pos < after_it
+            } else {
+                passed = h.edges[e].pos > after_it
+            }
+            let link: i32 = h.edges[e].link
+            if (
+                passed
+                && link != NOBODY
+                && e > 0
+                && (math::abs(h.edges[usize(link)].pos - h.edges[e - 1].pos) > 16)
+            ) {
+                h.edges[e].pos = after_it
+            }
+        }
+    }
+}
+
+fn (h: Hints).done_before(e: usize) ?usize {
+    for i in (0..<e).reversed() {
+        if h.edges[i].done {
+            return i
+        }
+    }
+    return null
+}
+
+fn (h: Hints).done_after(e: usize) ?usize {
+    for i in (e + 1)..<h.edges.len() {
+        if h.edges[i].done {
+            return i
+        }
+    }
+    return null
+}
+
+// `u` holds where a point goes and `v` where it was from here on.
+fn (h: mut Hints)->move_points(axis: Axis) {
+    h->start_moving(axis)
+    for s in h.segments {
+        if s.edge == NOBODY {
+            continue
+        }
+        let to: i32 = h.edges[usize(s.edge)].pos
+        var at: usize = s.first
+        for {
+            h.nodes[at].u = to
+            h.nodes[at].touched = true
+            if at == s.last {
+                break
+            }
+            at = h.nodes[at].next
+        }
+    }
+    h->move_others(axis)
+}
+
+fn (h: mut Hints)->start_moving(axis: Axis) {
+    for n in mut h.nodes {
+        n.touched = false
+        if axis == Axis.Across {
+            n.u = n.x
+            n.v = n.ox
+        } else {
+            n.u = n.y
+            n.v = n.oy
+        }
+    }
+}
+
+// Once the points of the edges are in place.
+fn (h: mut Hints)->move_others(axis: Axis) {
+    let across: bool = axis == Axis.Across
+    h->move_strong(across)
+    for i in 0..<h.contours.len() {
+        let c: Contour = h.contours[i]
+        h->move_weak(c)
+    }
+    for n in mut h.nodes {
+        if across {
+            n.x = n.u
+        } else {
+            n.y = n.u
+        }
+    }
+}
+
+// Points at corners go between the edges around them.
+fn (h: mut Hints)->move_strong(across: bool) {
+    let count: usize = h.edges.len()
+    if count == 0 {
+        return
+    }
+    let last: usize = count - 1
+    for i in 0..<h.nodes.len() {
+        if h.nodes[i].touched || h.nodes[i].weak {
+            continue
+        }
+        var at: i32 = h.nodes[i].fy
+        if across {
+            at = h.nodes[i].fx
+        }
+        let was: i32 = h.nodes[i].v
+        let to: i32
+        if h.edges[0].fpos >= at {
+            to = h.edges[0].pos - (h.edges[0].opos - was)
+        } else if at >= h.edges[last].fpos {
+            to = h.edges[last].pos + (was - h.edges[last].opos)
+        } else {
+            let k: usize = h.edge_from(at)
+            if h.edges[k].fpos == at {
+                to = h.edges[k].pos
+            } else {
+                let a: Edge = h.edges[k - 1]
+                let b: Edge = h.edges[k]
+                let scale: i64 = divide(i64(b.pos - a.pos), i64(b.fpos - a.fpos))
+                to = a.pos + scaled(at - a.fpos, scale)
+            }
+        }
+        h.nodes[i].u = to
+        h.nodes[i].touched = true
+    }
+}
+
+// The first edge that isn't before a place. Of edges at one place FreeType takes any when there are
+// many.
+fn (h: Hints).edge_from(at: i32) usize {
+    var low: usize = 0
+    if h.edges.len() <= 8 {
+        for h.edges[low].fpos < at {
+            low += 1
+        }
+        return low
+    }
+    var high: usize = h.edges.len()
+    for low < high {
+        let middle: usize = (low + high) / 2
+        let place: i32 = h.edges[middle].fpos
+        if at == place {
+            return middle
+        }
+        if at < place {
+            high = middle
+        } else {
+            low = middle + 1
+        }
+    }
+    return low
+}
+
+// All others follow the moved points next to them.
+fn (h: mut Hints)->move_weak(c: Contour) {
+    var first: usize = c.first
+    for first <= c.last && !h.nodes[first].touched {
+        first += 1
+    }
+    if first > c.last {
+        return
+    }
+    var from: usize = first
+    for i in (first + 1)..<(c.last + 1) {
+        if h.nodes[i].touched {
+            h->move_between(from + 1, i, from, i)
+            from = i
+        }
+    }
+    if from == first {
+        let moved: i32 = h.nodes[first].u - h.nodes[first].v
+        for i in c.first..<(c.last + 1) {
+            if i != first {
+                h.nodes[i].u = h.nodes[i].v + moved
+            }
+        }
+        return
+    }
+    h->move_between(from + 1, c.last + 1, from, first)
+    h->move_between(c.first, first, from, first)
+}
+
+// Moves the points from `start` up to `end` between two that moved.
+fn (h: mut Hints)->move_between(start: usize, end: usize, a: usize, b: usize) {
+    if start >= end {
+        return
+    }
+    var low: Node = h.nodes[a]
+    var high: Node = h.nodes[b]
+    if low.v > high.v {
+        low = high
+        high = h.nodes[a]
+    }
+    let flat: bool = low.u == high.u || low.v == high.v
+    let scale: i64
+    if flat {
+        scale = 0
+    } else {
+        scale = divide(i64(high.u - low.u), i64(high.v - low.v))
+    }
+    for i in start..<end {
+        let was: i32 = h.nodes[i].v
+        if was <= low.v {
+            h.nodes[i].u = was + low.u - low.v
+        } else if was >= high.v {
+            h.nodes[i].u = was + high.u - high.v
+        } else {
+            h.nodes[i].u = low.u + scaled(was - low.v, scale)
+        }
+    }
+}

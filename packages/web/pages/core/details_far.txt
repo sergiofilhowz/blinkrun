@@ -1,0 +1,7 @@
+parser	true,false closed>open,closed>closed
+unsafe	true,false closed>open,closed>closed
+xml	true,false closed>open,closed>closed
+template	true,false closed>open,closed>closed
+created	true,false closed>open,closed>closed
+copy	true,false closed>open
+import	true,false closed>open

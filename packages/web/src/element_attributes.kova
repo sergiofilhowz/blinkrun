@@ -1,0 +1,727 @@
+import dom
+import jsvm
+import std
+
+// The attributes of an element: `getAttribute` and its kind, `NamedNodeMap`, `Attr`.
+
+const XML_SPACE: String = "http://www.w3.org/XML/1998/namespace"
+
+const XMLNS_SPACE: String = "http://www.w3.org/2000/xmlns/"
+
+// ---- names ----------------------------------------------------------------------------------------------
+
+// Bits of `Page.name_notes`: what is known of a name's letters.
+const NAME_SEEN: u8 = 1
+
+const NAME_OF_ATTRIBUTE: u8 = 2
+
+const NAME_OF_ELEMENT: u8 = 4
+
+fn (p: mut Page)->note_name(name: u32) u8 {
+    for p.name_notes.len() <= usize(name) {
+        p.name_notes->push(0)
+    }
+    let known: u8 = p.name_notes[usize(name)]
+    if known != 0 {
+        return known
+    }
+    var notes: u8 = NAME_SEEN
+    let text: String = p.dom.atoms.text(name)
+    if is_attribute_text(text) {
+        notes |= NAME_OF_ATTRIBUTE
+    }
+    if is_element_text(text) {
+        notes |= NAME_OF_ELEMENT
+    }
+    p.name_notes[usize(name)] = notes
+    return notes
+}
+
+pub fn (p: mut Page)->is_attribute_name(name: u32) bool {
+    return (p->note_name(name) & NAME_OF_ATTRIBUTE) != 0
+}
+
+pub fn (p: mut Page)->is_element_name(name: u32) bool {
+    return (p->note_name(name) & NAME_OF_ELEMENT) != 0
+}
+
+fn is_attribute_text(text: String) bool {
+    return text.len() > 0 && wrong_letter(text, NamePart.Attribute) == ""
+}
+
+fn is_element_text(text: String) bool {
+    return text.len() > 0 && wrong_letter(text, NamePart.Element) == ""
+}
+
+// The name an HTML element in an HTML document knows an attribute by: in lower case.
+fn (p: mut Page)->attribute_name(node: u32, name: u32) u32 {
+    let it: dom::Node = p.dom.node(node)
+    if it.namespace == dom::Namespace.Html && p.is_html_document(it.document) {
+        return p->lower_name(name)
+    }
+    return name
+}
+
+// The attribute that is meant by a name: as Chromium, one with these very letters before the one in
+// lower case.
+fn (p: mut Page)->attribute_meant(node: u32, name: u32) u32 {
+    let small: u32 = p->attribute_name(node, name)
+    if small != name && p.dom.node(node).named_attribute(name) != null {
+        return name
+    }
+    return small
+}
+
+// ---- by qualified name ----------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->element_get_attribute(this: dom::NodeId, name: dom::Atom) ?String {
+    let wanted: u32 = p->attribute_meant(this, name)
+    let found: ?dom::Attribute = p.dom.node(this).named_attribute(wanted)
+    if found == null {
+        return null
+    }
+    return found.value.clone()
+}
+
+pub fn (p: mut Page)->element_has_attribute(this: dom::NodeId, name: dom::Atom) bool {
+    let wanted: u32 = p->attribute_meant(this, name)
+    return p.dom.node(this).named_attribute(wanted) != null
+}
+
+pub fn (p: mut Page)->element_set_attribute(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    name: dom::Atom,
+    value: own String,
+    where: u32,
+) !jsvm::Thrown {
+    if !p->is_attribute_name(name) {
+        return p->fail_attribute_name(mut vm, name, where)
+    }
+    let wanted: u32 = p->attribute_meant(this, name)
+    p.dom->set_named_attribute(this, wanted, own value)
+}
+
+fn (p: mut Page)->fail_attribute_name(vm: mut jsvm::Vm, name: u32, where: u32) jsvm::Thrown {
+    let shown: String = p.dom.atoms.text(name).clone()
+    return p->fail(
+        mut vm,
+        where,
+        "InvalidCharacterError",
+        "'${shown}' is not a valid attribute name.",
+    )
+}
+
+pub fn (p: mut Page)->element_remove_attribute(this: dom::NodeId, name: dom::Atom) {
+    let wanted: u32 = p->attribute_name(this, name)
+    let found: ?dom::Attribute = p.dom.node(this).named_attribute(wanted)
+    if found != null {
+        let space: u32 = found.namespace
+        p->drop_attribute(this, space, wanted)
+    }
+}
+
+// Takes an attribute away; its `Attr` object, if any, keeps the value.
+fn (p: mut Page)->drop_attribute(node: u32, space: u32, name: u32) {
+    if p.attrs.len() > 0 {
+        let known: u32 = p.attr_node_of(node, space, name)
+        if known != 0 {
+            let value: String = (p.dom.node(node).attribute_in(space, name) ?? "").clone()
+            p.dom->set_data(known, value)
+            p->own_attr(known, 0)
+        }
+    }
+    p.dom->remove_attribute_in(node, space, name)
+}
+
+pub fn (p: mut Page)->element_toggle_attribute(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    name: dom::Atom,
+    force: jsvm::Value,
+    where: u32,
+) bool!jsvm::Thrown {
+    if !p->is_attribute_name(name) {
+        return p->fail_attribute_name(mut vm, name, where)
+    }
+    let wanted: u32 = p->attribute_name(this, name)
+    let found: ?dom::Attribute = p.dom.node(this).named_attribute(wanted)
+    if found == null {
+        if force.is_undefined() || vm.truthy(force) {
+            p.dom->set_named_attribute(this, wanted, "")
+            return true
+        }
+        return false
+    }
+    if force.is_undefined() || !vm.truthy(force) {
+        let space: u32 = found.namespace
+        p->drop_attribute(this, space, wanted)
+        return false
+    }
+    return true
+}
+
+pub fn (p: Page).element_has_attributes(this: dom::NodeId) bool {
+    return p.dom.node(this).attributes.len() > 0
+}
+
+pub fn (p: mut Page)->element_get_attribute_names(vm: mut jsvm::Vm, this: dom::NodeId) jsvm::Value {
+    var values = List<jsvm::Value>.new()
+    for i in 0..<p.dom.node(this).attributes.len() {
+        values->push(p->name_value(mut vm, p.dom.node(this).attributes[i].name))
+    }
+    return vm->array(values)
+}
+
+// ---- by namespace -------------------------------------------------------------------------------------------
+
+struct QualifiedText {
+    prefix: ?String,
+    local: String,
+}
+
+// What is before the first colon, and what is between it and the next: the rest of `a:b:c` is lost
+// in Chromium too.
+fn split_qualified(name: String) QualifiedText {
+    let colon: ?usize = name.index_of(":")
+    if colon == null {
+        return QualifiedText{ prefix: null, local: name.clone() }
+    }
+    let rest: String = name[(colon + 1)..]
+    return QualifiedText{
+        prefix: name[..<colon].clone(),
+        local: rest[..<(rest.index_of(":") ?? rest.len())].clone(),
+    }
+}
+
+// Which attribute of an element: its namespace, 0 for none, and its qualified name, 0 when there is
+// no such attribute.
+struct Named {
+    space: u32,
+    name: u32,
+}
+
+// The local name of an attribute.
+fn (p: mut Page)->local_atom(space: u32, name: u32) u32 {
+    if space == 0 {
+        return name
+    }
+    let parts: QualifiedText = split_qualified(p.dom.atoms.text(name))
+    return p.dom.atoms->intern(parts.local)
+}
+
+// The attribute with a namespace and a local name.
+fn (p: Page).attribute_with(node: u32, namespace: String, local: String) Named {
+    for one in p.dom.node(node).attributes {
+        if one.namespace == 0 {
+            if namespace == "" && p.dom.atoms.text(one.name) == local {
+                return Named{ space: 0, name: one.name }
+            }
+            continue
+        }
+        if (
+            p.dom.atoms.text(one.namespace) == namespace
+            && split_qualified(p.dom.atoms.text(one.name)).local == local
+        ) {
+            return Named{ space: one.namespace, name: one.name }
+        }
+    }
+    return Named{ space: 0, name: 0 }
+}
+
+pub fn (p: Page).element_get_attribute_ns(
+    this: dom::NodeId,
+    namespace: ?String,
+    local_name: String,
+) ?String {
+    let found: Named = p.attribute_with(this, namespace ?? "", local_name)
+    if found.name == 0 {
+        return null
+    }
+    return (p.dom.node(this).attribute_in(found.space, found.name) ?? "").clone()
+}
+
+pub fn (p: Page).element_has_attribute_ns(
+    this: dom::NodeId,
+    namespace: ?String,
+    local_name: String,
+) bool {
+    return p.attribute_with(this, namespace ?? "", local_name).name != 0
+}
+
+enum QualifiedFor implements std::Equality {
+    Element,
+    AttrNode,
+    // An attribute set on an element.
+    NewAttribute,
+}
+
+enum NamePart implements std::Equality {
+    Prefix,
+    Element,
+    Attribute,
+}
+
+// The first character that may not stand in a part of a qualified name, "" when all may.
+fn wrong_letter(text: String, part: NamePart) String {
+    let bytes: []u8 = text.bytes()
+    if bytes.len() == 0 {
+        return ""
+    }
+    let first: u8 = bytes[0]
+    let is_letter: bool = (first >= 'a' && first <= 'z') || (first >= 'A' && first <= 'Z')
+    let is_strict: bool = part == NamePart.Element && !is_letter
+    if is_strict && first != ':' && first != '_' && first < 0x80 {
+        return String.over([first]).clone()
+    }
+    for b in bytes {
+        let is_wrong: bool
+        if is_strict {
+            is_wrong = b < 0x80 && !is_name_byte(b)
+        } else {
+            is_wrong = (
+                b == 0
+                || b == '/'
+                || b == '>'
+                || is_space(b)
+                || (part == NamePart.Attribute && b == '=')
+            )
+        }
+        if is_wrong {
+            return String.over([b]).clone()
+        }
+    }
+    return ""
+}
+
+fn is_name_byte(b: u8) bool {
+    return (
+        (b >= 'a' && b <= 'z')
+        || (b >= 'A' && b <= 'Z')
+        || (b >= '0' && b <= '9')
+        || b == '-'
+        || b == '.'
+        || b == ':'
+        || b == '_'
+    )
+}
+
+// "Validate and extract" of the DOM for a qualified name: throws what it finds wrong, first in the
+// letters.
+fn (p: mut Page)->check_qualified(
+    vm: mut jsvm::Vm,
+    namespace: String,
+    qualified: String,
+    wanted: QualifiedFor,
+    where: u32,
+) !jsvm::Thrown {
+    let parts: QualifiedText = split_qualified(qualified)
+    let prefix: String = (parts.prefix.clone() ?? "").clone()
+    let has_prefix: bool = parts.prefix != null
+    let wrong: String
+    if qualified == "" {
+        wrong = "The qualified name provided is empty."
+    } else if has_prefix && prefix == "" {
+        wrong = "The qualified name provided ('${qualified}') has an empty namespace prefix."
+    } else {
+        var letter: String = wrong_letter(prefix, NamePart.Prefix)
+        if letter == "" && wanted != QualifiedFor.Element {
+            letter = wrong_letter(parts.local, NamePart.Attribute)
+        } else if letter == "" {
+            letter = wrong_letter(parts.local, NamePart.Element)
+        }
+        if letter != "" {
+            wrong = "The qualified name provided ('${qualified}') contains the invalid character '${letter}'."
+        } else if parts.local == "" {
+            wrong = "The qualified name provided ('${qualified}') has an empty local name."
+        } else {
+            wrong = ""
+        }
+    }
+    if wrong != "" {
+        return p->fail(mut vm, where, "InvalidCharacterError", wrong)
+    }
+    let is_xmlns: bool = qualified == "xmlns" || prefix == "xmlns"
+    if (
+        (has_prefix && namespace == "")
+        || (prefix == "xml" && namespace != XML_SPACE)
+        || is_xmlns != (namespace == XMLNS_SPACE)
+    ) {
+        if wanted == QualifiedFor.NewAttribute {
+            return p->fail(
+                mut vm,
+                where,
+                "NamespaceError",
+                "'${namespace}' is an invalid namespace for attributes.",
+            )
+        }
+        return p->fail(
+            mut vm,
+            where,
+            "NamespaceError",
+            "The namespace URI provided ('${namespace}') is not valid for the qualified name provided ('${qualified}').",
+        )
+    }
+}
+
+pub fn (p: mut Page)->element_set_attribute_ns(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    namespace: ?String,
+    name: dom::Atom,
+    value: own String,
+    where: u32,
+) !jsvm::Thrown {
+    let address: String = (namespace ?? "").clone()
+    let qualified: String = p.dom.atoms.text(name).clone()
+    try p->check_qualified(mut vm, address, qualified, QualifiedFor.NewAttribute, where)
+    let parts: QualifiedText = split_qualified(qualified)
+    let known: Named = p.attribute_with(this, address, parts.local)
+    if known.name != 0 {
+        p.dom->set_attribute_in(this, known.space, known.name, own value)
+        return
+    }
+    let space: u32
+    if address == "" {
+        space = 0
+    } else {
+        space = p.dom.atoms->intern(address)
+    }
+    p.dom->set_attribute_in(this, space, p->whole_name(parts, name), own value)
+}
+
+// `name` without what `split_qualified` lost.
+fn (p: mut Page)->whole_name(parts: QualifiedText, name: u32) u32 {
+    let prefix: ?String = parts.prefix
+    if prefix == null || prefix.len() + parts.local.len() + 1 == p.dom.atoms.text(name).len() {
+        return name
+    }
+    return p.dom.atoms->intern("${prefix}:${parts.local}")
+}
+
+pub fn (p: mut Page)->element_remove_attribute_ns(
+    this: dom::NodeId,
+    namespace: ?String,
+    local_name: String,
+) {
+    let found: Named = p.attribute_with(this, namespace ?? "", local_name)
+    if found.name != 0 {
+        p->drop_attribute(this, found.space, found.name)
+    }
+}
+
+// ---- Attr -----------------------------------------------------------------------------------------------------
+
+// An attribute of an element, to find its `Attr` by.
+struct AttrPlace implements std::Equality, std::Hash {
+    node: u32,
+    space: u32,
+    name: u32,
+}
+
+// The node that stands for an attribute of an element, 0 when no script asked for it.
+fn (p: Page).attr_node_of(node: u32, space: u32, name: u32) u32 {
+    if p.attrs.len() == 0 {
+        return 0
+    }
+    return p.attr_index.get(AttrPlace{ node: node, space: space, name: name }) ?? 0
+}
+
+// Ties an `Attr` to an element, or with 0 takes it off.
+fn (p: mut Page)->own_attr(attr: u32, node: u32) {
+    let state: AttrState = p.attrs.at(attr)
+    if state.owner != 0 {
+        p.attr_index->remove(
+            AttrPlace{ node: state.owner, space: state.namespace, name: state.name },
+        )
+        // It may have come here with its element.
+        p.dom.nodes[usize(attr)].document = p.dom.node(state.owner).document
+    }
+    p.attrs->at(attr).owner = node
+    if node != 0 {
+        p.attr_index->put(AttrPlace{ node: node, space: state.namespace, name: state.name }, attr)
+    }
+}
+
+fn (p: mut Page)->attr_for(node: u32, space: u32, name: u32) u32 {
+    let known: u32 = p.attr_node_of(node, space, name)
+    if known != 0 {
+        return known
+    }
+    let made: u32 = p.dom->create_text(p.dom.node(node).document, "")
+    p.attrs->put(made, AttrState{ owner: 0, name: name, namespace: space })
+    p->own_attr(made, node)
+    return made
+}
+
+// An `Attr` of no element.
+pub fn (p: mut Page)->make_attr(document: u32, name: u32, namespace: u32) u32 {
+    let made: u32 = p.dom->create_text(document, "")
+    p.attrs->put(made, AttrState{ owner: 0, name: name, namespace: namespace })
+    return made
+}
+
+pub fn (p: mut Page)->element_get_attribute_node(this: dom::NodeId, name: dom::Atom) dom::NodeId {
+    let wanted: u32 = p->attribute_meant(this, name)
+    let found: ?dom::Attribute = p.dom.node(this).named_attribute(wanted)
+    if found == null {
+        return 0
+    }
+    let space: u32 = found.namespace
+    return p->attr_for(this, space, wanted)
+}
+
+pub fn (p: mut Page)->element_get_attribute_node_ns(
+    this: dom::NodeId,
+    namespace: ?String,
+    local_name: String,
+) dom::NodeId {
+    let found: Named = p.attribute_with(this, namespace ?? "", local_name)
+    if found.name == 0 {
+        return 0
+    }
+    return p->attr_for(this, found.space, found.name)
+}
+
+pub fn (p: mut Page)->element_set_attribute_node(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    attr: dom::NodeId,
+    where: u32,
+) dom::NodeId!jsvm::Thrown {
+    let state: AttrState = p.attrs.at(attr)
+    if state.owner == this {
+        return attr
+    }
+    if state.owner != 0 {
+        return p->fail(
+            mut vm,
+            where,
+            "InUseAttributeError",
+            "The node provided is an attribute node that is already an attribute of another Element; attribute nodes must be explicitly cloned.",
+        )
+    }
+    let space: String = p.dom.atoms.text(state.namespace).clone()
+    let before: Named = p.attribute_with(this, space, p.attr_local_name(attr))
+    let old: u32
+    if before.name != 0 {
+        let is_new: bool = p.attr_node_of(this, before.space, before.name) == 0
+        old = p->attr_for(this, before.space, before.name)
+        let value: String = (p.dom.node(this).attribute_in(before.space, before.name) ?? "").clone()
+        p.dom->set_data(old, value)
+        p->own_attr(old, 0)
+        if is_new {
+            // Chromium gives it the name of the one that comes.
+            p.attrs->at(old).name = state.name
+        }
+        if before.name != state.name {
+            // The same one by another prefix.
+            p.dom->remove_attribute_in(this, before.space, before.name)
+        }
+    } else {
+        old = 0
+    }
+    let value: String = p.dom.node(attr).data.clone()
+    p->own_attr(attr, this)
+    p.dom->set_attribute_in(this, state.namespace, state.name, own value)
+    return old
+}
+
+pub fn (p: mut Page)->element_set_attribute_node_ns(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    attr: dom::NodeId,
+    where: u32,
+) dom::NodeId!jsvm::Thrown {
+    return try p->element_set_attribute_node(mut vm, this, attr, where)
+}
+
+pub fn (p: mut Page)->element_remove_attribute_node(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    attr: dom::NodeId,
+    where: u32,
+) dom::NodeId!jsvm::Thrown {
+    let state: AttrState = p.attrs.at(attr)
+    if state.owner != this {
+        return p->fail(
+            mut vm,
+            where,
+            "NotFoundError",
+            "The node provided is owned by another element.",
+        )
+    }
+    p->drop_attribute(this, state.namespace, state.name)
+    return attr
+}
+
+pub fn (p: Page).attr_owner_element(this: dom::NodeId) dom::NodeId {
+    return p.attrs.at(this).owner
+}
+
+pub fn (p: Page).attr_name(this: dom::NodeId) dom::Atom {
+    return p.attrs.at(this).name
+}
+
+pub fn (p: Page).attr_local_name(this: dom::NodeId) String {
+    let state: AttrState = p.attrs.at(this)
+    let name: String = p.dom.atoms.text(state.name)
+    if state.namespace == 0 {
+        return name.clone()
+    }
+    return split_qualified(name).local.clone()
+}
+
+pub fn (p: Page).attr_prefix(this: dom::NodeId) ?String {
+    let state: AttrState = p.attrs.at(this)
+    if state.namespace == 0 {
+        return null
+    }
+    let parts: QualifiedText = split_qualified(p.dom.atoms.text(state.name))
+    return parts.prefix.clone()
+}
+
+pub fn (p: Page).attr_namespace_uri(this: dom::NodeId) ?String {
+    let state: AttrState = p.attrs.at(this)
+    if state.namespace == 0 {
+        return null
+    }
+    return p.dom.atoms.text(state.namespace).clone()
+}
+
+pub fn (p: Page).attr_value(this: dom::NodeId) String {
+    let state: AttrState = p.attrs.at(this)
+    if state.owner != 0 {
+        return (p.dom.node(state.owner).attribute_in(state.namespace, state.name) ?? "").clone()
+    }
+    return p.dom.node(this).data.clone()
+}
+
+pub fn (p: mut Page)->set_attr_value(this: dom::NodeId, value: String) {
+    let state: AttrState = p.attrs.at(this)
+    if state.owner != 0 {
+        p.dom->set_attribute_in(state.owner, state.namespace, state.name, value.clone())
+    } else {
+        p.dom->set_data(this, value)
+    }
+}
+
+// ---- NamedNodeMap --------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->element_attributes(this: dom::NodeId) u32 {
+    return p->part_of(CLASS_NAMED_NODE_MAP, this, 0)
+}
+
+pub fn (p: mut Page)->wrap_named_node_map(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.parts.slab->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_named_node_map(handle: u32) {
+    p->free_part(handle)
+}
+
+pub fn (p: Page).named_node_map_length(this: u32) u32 {
+    return u32(p.dom.node(p.parts.slab.at(this).node).attributes.len())
+}
+
+pub fn (p: mut Page)->named_node_map_item(this: u32, index: u32) dom::NodeId {
+    let node: u32 = p.parts.slab.at(this).node
+    if usize(index) >= p.dom.node(node).attributes.len() {
+        return 0
+    }
+    let one: dom::Attribute = p.dom.node(node).attributes[usize(index)]
+    let space: u32 = one.namespace
+    let name: u32 = one.name
+    return p->attr_for(node, space, name)
+}
+
+pub fn (p: mut Page)->named_node_map_get_named_item(this: u32, name: dom::Atom) dom::NodeId {
+    return p->element_get_attribute_node(p.parts.slab.at(this).node, name)
+}
+
+pub fn (p: mut Page)->named_node_map_named(this: u32, name: String) dom::NodeId {
+    let atom: u32 = p.dom.atoms.find(name)
+    if atom == 0 {
+        return 0
+    }
+    return p->named_node_map_get_named_item(this, atom)
+}
+
+pub fn (p: Page).named_node_map_names(this: u32) List<String> {
+    var out = List<String>.new()
+    let node: dom::Node = p.dom.node(p.parts.slab.at(this).node)
+    let is_html: bool = node.namespace == dom::Namespace.Html && p.is_html_document(node.document)
+    for one in node.attributes {
+        let name: String = p.dom.atoms.text(one.name)
+        // Scripts can't reach one in capitals by its name.
+        if !(is_html && has_upper(name)) && !out.contains(name) {
+            out->push(name.clone())
+        }
+    }
+    return out
+}
+
+pub fn (p: mut Page)->named_node_map_get_named_item_ns(
+    this: u32,
+    namespace: ?String,
+    local_name: String,
+) dom::NodeId {
+    return p->element_get_attribute_node_ns(p.parts.slab.at(this).node, namespace, local_name)
+}
+
+pub fn (p: mut Page)->named_node_map_set_named_item(
+    vm: mut jsvm::Vm,
+    this: u32,
+    attr: dom::NodeId,
+    where: u32,
+) dom::NodeId!jsvm::Thrown {
+    return try p->element_set_attribute_node(mut vm, p.parts.slab.at(this).node, attr, where)
+}
+
+pub fn (p: mut Page)->named_node_map_set_named_item_ns(
+    vm: mut jsvm::Vm,
+    this: u32,
+    attr: dom::NodeId,
+    where: u32,
+) dom::NodeId!jsvm::Thrown {
+    return try p->element_set_attribute_node(mut vm, p.parts.slab.at(this).node, attr, where)
+}
+
+pub fn (p: mut Page)->named_node_map_remove_named_item(
+    vm: mut jsvm::Vm,
+    this: u32,
+    name: dom::Atom,
+    where: u32,
+) dom::NodeId!jsvm::Thrown {
+    let node: u32 = p.parts.slab.at(this).node
+    let attr: u32 = p->element_get_attribute_node(node, name)
+    if attr == 0 {
+        let shown: String = p.dom.atoms.text(name).clone()
+        return p->fail(mut vm, where, "NotFoundError", "No item with name '${shown}' was found.")
+    }
+    let state: AttrState = p.attrs.at(attr)
+    p->drop_attribute(node, state.namespace, state.name)
+    return attr
+}
+
+pub fn (p: mut Page)->named_node_map_remove_named_item_ns(
+    vm: mut jsvm::Vm,
+    this: u32,
+    namespace: ?String,
+    local_name: String,
+    where: u32,
+) dom::NodeId!jsvm::Thrown {
+    let node: u32 = p.parts.slab.at(this).node
+    let attr: u32 = p->element_get_attribute_node_ns(node, namespace, local_name)
+    if attr == 0 {
+        return p->fail(
+            mut vm,
+            where,
+            "NotFoundError",
+            "No item with name '${local_name}' was found.",
+        )
+    }
+    let state: AttrState = p.attrs.at(attr)
+    p->drop_attribute(node, state.namespace, state.name)
+    return attr
+}

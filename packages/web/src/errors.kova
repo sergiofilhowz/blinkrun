@@ -1,0 +1,145 @@
+import jsvm
+
+// A `DOMException`.
+pub struct ExceptionState {
+    pub name: String,
+    pub message: String,
+}
+
+// The legacy numbers of the names, `DOMException.code`.
+pub fn exception_code(name: String) u32 {
+    match name {
+        "IndexSizeError" => return 1
+        "HierarchyRequestError" => return 3
+        "WrongDocumentError" => return 4
+        "InvalidCharacterError" => return 5
+        "NoModificationAllowedError" => return 7
+        "NotFoundError" => return 8
+        "NotSupportedError" => return 9
+        "InUseAttributeError" => return 10
+        "InvalidStateError" => return 11
+        "SyntaxError" => return 12
+        "InvalidModificationError" => return 13
+        "NamespaceError" => return 14
+        "InvalidAccessError" => return 15
+        "TypeMismatchError" => return 17
+        "SecurityError" => return 18
+        "NetworkError" => return 19
+        "AbortError" => return 20
+        "URLMismatchError" => return 21
+        "QuotaExceededError" => return 22
+        "TimeoutError" => return 23
+        "InvalidNodeTypeError" => return 24
+        "DataCloneError" => return 25
+        _ => return 0
+    }
+}
+
+pub fn (p: mut Page)->new_dom_exception(message: own String, name: own String) u32 {
+    return p.exceptions->add(
+        CLASS_DOM_EXCEPTION,
+        ExceptionState{ name: own name, message: own message },
+    )
+}
+
+pub fn (p: mut Page)->wrap_dom_exception(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.exceptions->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_dom_exception(handle: u32) {
+    p.exceptions->remove(handle)
+}
+
+// A new `DOMException` that nobody threw yet.
+pub fn (p: mut Page)->dom_exception(vm: mut jsvm::Vm, name: String, message: String) jsvm::Value {
+    let handle: u32 = p->new_dom_exception(message.clone(), name.clone())
+    let object: jsvm::Value = p->wrap_dom_exception(mut vm, handle)
+    // One made by the browser knows where; the trace is that of an error made here.
+    let trace: jsvm::Value = vm->error(jsvm::ErrorKind.Error, message)
+    let stack: jsvm::Value!jsvm::Thrown = vm->get_named(mut p, trace, "stack")
+    if stack.error == null {
+        if stack.is_string() {
+            let text: String = vm.text(stack)
+            let rest: String = text.trim_prefix("Error")
+            let shown: jsvm::Value = vm->string("${name}${rest}")
+            vm->define(object, jsvm::Key.atom(jsvm::A_STACK), shown, jsvm::HIDDEN)
+        }
+    }
+    return object
+}
+
+// Throws a `DOMException` with this message as it stands:
+// `return p->throw_dom(mut vm, "NotFoundError", "…")`.
+pub fn (p: mut Page)->throw_dom(vm: mut jsvm::Vm, name: String, message: String) jsvm::Thrown {
+    let object: jsvm::Value = p->dom_exception(mut vm, name, message)
+    return vm->throw_value(object)
+}
+
+// Throws a `DOMException` from the member that `where` names: "Failed to execute 'x' on 'Y': …".
+pub fn (p: mut Page)->fail(
+    vm: mut jsvm::Vm,
+    where: u32,
+    name: String,
+    message: String,
+) jsvm::Thrown {
+    return p->throw_dom(mut vm, name, "${place_text(where)}: ${message}")
+}
+
+// Throws a TypeError from the member that `where` names.
+pub fn (_: mut Page)->fail_type(vm: mut jsvm::Vm, where: u32, message: String) jsvm::Thrown {
+    return vm->throw_type("${place_text(where)}${field_text(where)}: ${message}")
+}
+
+// Where a value came from: bits 0 to 14 the member or constructor, 15 to 19 the argument, counted
+// from 1, 20 to 31 the member of a dictionary, a line of `FIELD_NAMES`.
+pub fn place_text(where: u32) String {
+    let id: u32 = where & 0x7FFF
+    if id >= FIRST_CONSTRUCTOR {
+        return "Failed to construct '${CLASS_NAMES[usize(id - FIRST_CONSTRUCTOR)]}'"
+    }
+    let member = usize(id / 2)
+    let name: String = MEMBER_NAMES[member]
+    let class: String = CLASS_NAMES[usize(MEMBER_CLASSES[member])]
+    if id % 2 == 1 {
+        return "Failed to set the '${name}' property on '${class}'"
+    }
+    if (MEMBER_FLAGS[member] & 3) != 0 {
+        return "Failed to read the '${name}' property from '${class}'"
+    }
+    return "Failed to execute '${name}' on '${class}'"
+}
+
+fn field_text(where: u32) String {
+    let field: u32 = where >> 20
+    if field == 0 {
+        return ""
+    }
+    let name: String = FIELD_NAMES[usize(field)]
+    return ": Failed to read the '${name}' property from '${FIELD_OWNERS[usize(field)]}'"
+}
+
+// The place of a dictionary's member that arrived as a value, for what a behaviour finds wrong in
+// it.
+pub fn in_field(where: u32, owner: String, name: String) u32 {
+    for i in 1..<FIELD_NAMES.len() {
+        if FIELD_NAMES[i] == name && FIELD_OWNERS[i] == owner {
+            return (where & 0xFFFFF) | (u32(i) << 20)
+        }
+    }
+    return where
+}
+
+// Throws the TypeError of a value that is no `type_name`.
+pub fn (p: mut Page)->fail_conversion(
+    vm: mut jsvm::Vm,
+    where: u32,
+    type_name: String,
+) jsvm::Thrown {
+    let argument: u32 = (where >> 15) & 31
+    if (where >> 20) == 0 && argument != 0 {
+        return vm->throw_type(
+            "${place_text(where)}: parameter ${argument} is not of type '${type_name}'.",
+        )
+    }
+    return p->fail_type(mut vm, where, "Failed to convert value to '${type_name}'.")
+}

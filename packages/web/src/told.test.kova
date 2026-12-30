@@ -1,0 +1,70 @@
+import jsvm
+import jslib
+import std::testing
+
+// What a page tells the outside lives until it was heard, also when the page goes at once.
+test "values are heard before the document that made them goes" {
+    let template: Tab = Tab.template(jslib::template())
+    var tab: Tab = template.open(TabOptions{ .. })
+    tab->set_content(tab.page.frame, "<p>one</p>")
+    tab->run_tasks(template, 1_000.0)
+    if tab->take_events().len() > 0 {}
+    tab->expose("tell")
+    let ran: jsvm::Value!jsvm::Thrown = tab.vm->evaluate(
+        mut tab.page,
+        "tell({ a: 1 }); location.href = 'about:blank?two'; 1",
+        "",
+    )
+    testing::expect(ran.error == null)
+    tab->run_tasks(template, 1_001.0)
+    var calls: usize = 0
+    for event in tab->take_events() {
+        match event {
+            PageEvent.Called => {
+                calls += 1
+                let text: jsvm::Value!jsvm::Thrown = tab.vm->evaluate(
+                    mut tab.page,
+                    "document.body.textContent",
+                    "",
+                )
+                testing::expect(text.error == null && tab.vm.text(text) == "one")
+            }
+            PageEvent.Committed => testing::expect(event.same_document)
+            _ => {}
+        }
+    }
+    testing::expect(calls == 1)
+    tab->run_tasks(template, 1_002.0)
+    testing::expect(tab.page.url == "about:blank?two")
+}
+
+test "what a document says as it goes is heard too" {
+    let template: Tab = Tab.template(jslib::template())
+    var tab: Tab = template.open(TabOptions{ .. })
+    tab->set_content(tab.page.frame, "<p>one</p>")
+    tab->run_tasks(template, 1_000.0)
+    if tab->take_events().len() > 0 {}
+    let ran: jsvm::Value!jsvm::Thrown = tab.vm->evaluate(
+        mut tab.page,
+        "onpagehide = () => { throw new Error('late') }; location.href = 'about:blank?two'; 1",
+        "",
+    )
+    testing::expect(ran.error == null)
+    var said = ""
+    for i in 0..<3 {
+        tab->run_tasks(template, 1_001.0 + f64(i))
+        for event in tab->take_events() {
+            match event {
+                PageEvent.Thrown => {
+                    let text: String!jsvm::Thrown = tab.vm->to_text(mut tab.page, event.value)
+                    if text.error == null {
+                        said->append(text)
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    testing::expect(said == "Error: late")
+    testing::expect(tab.page.url == "about:blank?two")
+}

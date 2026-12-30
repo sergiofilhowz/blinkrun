@@ -1,0 +1,429 @@
+import dom
+import jsvm
+
+// One stop of an event on its way.
+pub struct PathStep {
+    pub target: Target,
+    // What `event.target` is for the listeners here, none when it is that of the step before.
+    pub adjusted: Target,
+    pub related: Target,
+}
+
+const PHASE_CAPTURE: u32 = 1
+
+const PHASE_TARGET: u32 = 2
+
+const PHASE_BUBBLE: u32 = 3
+
+// Dispatches an event at `target`; false when a listener canceled it. The event goes when no script
+// holds it.
+pub fn (p: mut Page)->dispatch(vm: mut jsvm::Vm, event: u32, target: Target) bool {
+    let kind: u32 = p.dom_events.at(event).kind
+    if p.dom_events.at(event).of_document {
+        p.dom_events->at(event).target = Target.node(p.document)
+    } else {
+        p.dom_events->at(event).target = target
+    }
+    p.dom_events->at(event).dispatching = true
+    let behaviour: Activation = p->before_activation(mut vm, event, target)
+    // Whether the event has to forget where it was, or say less of it.
+    let hidden: bool = p.is_in_shadow(target) || p.is_in_shadow(p.dom_events.at(event).related)
+    if p.listeners.count(kind) > 0 || hidden {
+        p->build_path(event, target)
+        if p.listeners.count(kind) > 0 {
+            p->run_path(mut vm, event)
+        }
+        if hidden {
+            p->settle_targets(event)
+        }
+        let state: mut EventState = mut p.dom_events->at(event)
+        state.path->clear()
+        state.current = NO_TARGET
+        state.phase = 0
+    }
+    let done: mut EventState = mut p.dom_events->at(event)
+    done.dispatching = false
+    done.stopped = false
+    done.stopped_now = false
+    let went: bool = !done.prevented
+    p->after_activation(mut vm, event, behaviour, went)
+    p->drop_event(event)
+    return went
+}
+
+fn (p: Page).is_in_shadow(target: Target) bool {
+    return (
+        p.dom.shadows.len() > 0
+        && target.is_node()
+        && p.dom.node(p.dom.root(target.handle)).kind == dom::NodeKind.ShadowRoot
+    )
+}
+
+// What an event that is over still says: what is seen from the end of its way, and nothing that a
+// shadow tree hides.
+fn (p: mut Page)->settle_targets(event: u32) {
+    let state: EventState = p.dom_events.at(event)
+    if state.path.len() == 0 {
+        return
+    }
+    var last: usize = state.path.len() - 1
+    for last > 0 && state.path[last].adjusted.is_none() {
+        last -= 1
+    }
+    var target: Target = state.path[last].adjusted
+    var related: Target = state.path[last].related
+    if p.is_in_shadow(target) || p.is_in_shadow(related) {
+        target = NO_TARGET
+        related = NO_TARGET
+    } else if state.bubbles {
+        related = state.path[state.path.len() - 1].related
+    }
+    p.dom_events->at(event).target = target
+    p.dom_events->at(event).related = related
+}
+
+// Makes an event of the browser and dispatches it.
+pub fn (p: mut Page)->fire(
+    vm: mut jsvm::Vm,
+    target: Target,
+    class: u32,
+    kind: u32,
+    flags: EventFlags,
+) bool {
+    if p.listeners.count(kind) == 0 {
+        return true
+    }
+    let event: u32 = p->make_event(class, kind, flags)
+    p.dom_events->at(event).trusted = true
+    return p->dispatch(mut vm, event, target)
+}
+
+// A plain event by the text of its type, for call sites that aren't hot.
+pub fn (p: mut Page)->fire_named(
+    vm: mut jsvm::Vm,
+    target: Target,
+    kind: String,
+    flags: EventFlags,
+) bool {
+    let name: u32 = p.dom.atoms->intern(kind)
+    return p->fire(mut vm, target, CLASS_EVENT, name, flags)
+}
+
+// An event of the document that its window hears: `load`, and what comes when it is shown or left.
+fn (p: mut Page)->fire_for_document(vm: mut jsvm::Vm, class: u32, kind: u32, flags: EventFlags) {
+    if p.listeners.count(kind) == 0 {
+        return
+    }
+    let event: u32 = p->make_event(class, kind, flags)
+    p.dom_events->at(event).trusted = true
+    p.dom_events->at(event).of_document = true
+    p->dispatch(mut vm, event, WINDOW_TARGET)
+}
+
+fn (p: mut Page)->build_path(event: u32, target: Target) {
+    let state: EventState = p.dom_events.at(event)
+    let composed: bool = state.composed
+    let kind: u32 = state.kind
+    let related: Target = state.related
+    var path = List<PathStep>.new()
+    path->push(
+        PathStep{ target: target, adjusted: state.target, related: p.retarget(related, target) },
+    )
+    if target.is_node() {
+        if p.dom.shadows.len() == 0 {
+            // No shadow tree anywhere: the path is the ancestors.
+            var at: u32 = p.path_parent(target.handle)
+            for at != 0 {
+                path->push(
+                    PathStep{ target: Target.node(at), adjusted: NO_TARGET, related: related },
+                )
+                at = p.path_parent(at)
+            }
+            let top: u32 = path[path.len() - 1].target.handle
+            if top == p.document && kind != p.names.load {
+                path->push(PathStep{ target: WINDOW_TARGET, adjusted: NO_TARGET, related: related })
+            }
+        } else {
+            p.shadow_path(mut path, target.handle, related, composed, kind == p.names.load)
+        }
+    } else if target.is_idb() {
+        var at: Target = p.idb_parent(target)
+        for !at.is_none() {
+            path->push(PathStep{ target: at, adjusted: NO_TARGET, related: related })
+            at = p.idb_parent(at)
+        }
+    }
+    p.cut_path(mut path, event)
+    p.dom_events->at(event).path = own path
+}
+
+// The parent. A tree that is leaving the page still has the one it had: `blur` in it is heard
+// outside.
+fn (p: Page).path_parent(node: u32) u32 {
+    let parent: u32 = p.dom.node(node).parent
+    if parent == 0 && node == p.input.leaving {
+        return p.input.left_parent
+    }
+    return parent
+}
+
+// The way out of shadow trees, through the slots that hold a node.
+fn (p: Page).shadow_path(
+    path: mut List<PathStep>,
+    first: u32,
+    related: Target,
+    composed: bool,
+    loading: bool,
+) {
+    let first_root: u32 = p.dom.root(first)
+    var target: u32 = first
+    var at: u32 = first
+    for {
+        let parent: u32
+        let slot: ?u32 = p.dom.slot_of.get(at)
+        if slot != null {
+            parent = slot
+        } else if p.dom.node(at).kind == dom::NodeKind.ShadowRoot {
+            if !composed && at == first_root {
+                return
+            }
+            parent = p.dom.node(at).host
+        } else {
+            parent = p.path_parent(at)
+        }
+        if parent == 0 {
+            if at == p.document && !loading {
+                path->push(
+                    PathStep{
+                        target: WINDOW_TARGET,
+                        adjusted: NO_TARGET,
+                        related: p.retarget(related, WINDOW_TARGET),
+                    },
+                )
+            }
+            return
+        }
+        let here: Target = Target.node(parent)
+        let shown: Target = p.retarget(related, here)
+        if p.dom.contains_deep(p.dom.root(target), parent) {
+            path->push(PathStep{ target: here, adjusted: NO_TARGET, related: shown })
+        } else if shown == here {
+            return
+        } else {
+            target = parent
+            path->push(PathStep{ target: here, adjusted: here, related: shown })
+        }
+        at = parent
+    }
+}
+
+// What of `a` may be seen from `b`: the host of the outermost shadow tree that holds `a` and not
+// `b`.
+pub fn (p: Page).retarget(a: Target, b: Target) Target {
+    if !a.is_node() || p.dom.shadows.len() == 0 {
+        return a
+    }
+    var node: u32 = a.handle
+    for {
+        let root: u32 = p.dom.root(node)
+        if p.dom.node(root).kind != dom::NodeKind.ShadowRoot {
+            return Target.node(node)
+        }
+        if b.is_node() && p.dom.contains_deep(root, b.handle) {
+            return Target.node(node)
+        }
+        node = p.dom.node(root).host
+    }
+}
+
+fn (p: mut Page)->run_path(vm: mut jsvm::Vm, event: u32) {
+    let count: usize = p.dom_events.at(event).path.len()
+    let bubbles: bool = p.dom_events.at(event).bubbles
+    for i in (0..<count).reversed() {
+        if !p->visit(mut vm, event, i, true, true) {
+            return
+        }
+    }
+    for i in 0..<count {
+        let adjusted: Target = p.dom_events.at(event).path[i].adjusted
+        if !bubbles && adjusted.is_none() {
+            continue
+        }
+        if !p->visit(mut vm, event, i, false, bubbles) {
+            return
+        }
+    }
+}
+
+// Runs the listeners of one step; false when the event stopped.
+fn (p: mut Page)->visit(vm: mut jsvm::Vm, event: u32, i: usize, capture: bool, _: bool) bool {
+    let step: PathStep = p.dom_events.at(event).path[i]
+    if p.dom_events.at(event).stopped {
+        return false
+    }
+    let set: u32 = p.listeners.find(step.target)
+    if set == 0 {
+        return true
+    }
+    let kind: u32 = p.dom_events.at(event).kind
+    if !p.listeners.sets[usize(set)].hears(kind, capture) {
+        let old: u32 = p.dom_events.at(event).old_kind
+        if old == 0 || kind == old || !p.listeners.sets[usize(set)].hears(old, capture) {
+            return true
+        }
+        p.dom_events->at(event).kind = old
+        let goes_on: bool = p->visit(mut vm, event, i, capture, false)
+        p.dom_events->at(event).kind = kind
+        return goes_on
+    }
+    // The target is that of the last step at or before this one that changed it.
+    var from: usize = i
+    for from > 0 && p.dom_events.at(event).path[from].adjusted.is_none() {
+        from -= 1
+    }
+    let state: mut EventState = mut p.dom_events->at(event)
+    state.target = state.path[from].adjusted
+    state.related = step.related
+    state.current = step.target
+    state.step = u32(i)
+    if !step.adjusted.is_none() {
+        state.phase = PHASE_TARGET
+    } else if capture {
+        state.phase = PHASE_CAPTURE
+    } else {
+        state.phase = PHASE_BUBBLE
+    }
+    p->run_listeners(mut vm, event, set, capture)
+    return !p.dom_events.at(event).stopped
+}
+
+fn (p: mut Page)->run_listeners(vm: mut jsvm::Vm, event: u32, set: u32, capture: bool) {
+    let kind: u32 = p.dom_events.at(event).kind
+    // Listeners added from here on don't hear this event.
+    let count: usize = p.listeners.sets[usize(set)].items.len()
+    p.listeners.sets[usize(set)].busy += 1
+    for i in 0..<count {
+        let listener: Listener = p.listeners.sets[usize(set)].items[i]
+        if listener.removed || listener.kind != kind || listener.capture != capture {
+            continue
+        }
+        if p.is_departed() {
+            break
+        }
+        if listener.once {
+            p.listeners->remove_at(set, i)
+        }
+        p.dom_events->at(event).passive = listener.passive
+        p->call_listener(mut vm, event, set, i, listener)
+        p.dom_events->at(event).passive = false
+        if p.dom_events.at(event).stopped_now {
+            break
+        }
+    }
+    p.listeners.sets[usize(set)].busy -= 1
+    p.listeners->tidy(set)
+}
+
+fn (p: mut Page)->call_listener(
+    vm: mut jsvm::Vm,
+    event: u32,
+    set: u32,
+    index: usize,
+    listener: Listener,
+) {
+    var callback: jsvm::Value = listener.callback
+    if listener.handler && callback.is_hole() {
+        callback = p->compile_handler(mut vm, set, index)
+    }
+    if callback.is_nullish() {
+        return
+    }
+    let target: Target = p.dom_events.at(event).current
+    let this: jsvm::Value = p->target_value(mut vm, target)
+    let argument: jsvm::Value = p->wrap_event(mut vm, event)
+    let outer: u32 = p.current_event
+    if !target.is_node() || p.dom.node(p.dom.root(target.handle)).kind != dom::NodeKind.ShadowRoot {
+        p.current_event = event
+    } else {
+        p.current_event = 0
+    }
+    let result: jsvm::Value!jsvm::Thrown
+    if listener.handler {
+        result = p->call_handler(mut vm, event, callback, this, argument)
+    } else if vm.is_callable(callback) {
+        result = vm->call(mut p, callback, this, [argument])
+    } else {
+        result = p->call_listener_object(mut vm, callback, argument)
+        if result.error == null && result == jsvm::HOLE {
+            // The standard wants a TypeError reported. Chromium says nothing, and still ends a
+            // transaction of a database for it.
+            p.data.idb.threw = p.data.idb.threw || target.is_idb()
+        }
+    }
+    p.current_event = outer
+    if result.error != null {
+        p->report_thrown_by(mut vm, callback, result.error)
+        if target.is_idb() {
+            p.data.idb.threw = true
+        }
+    }
+    p->checkpoint(mut vm)
+}
+
+// `HOLE` when it has no function of that name.
+fn (p: mut Page)->call_listener_object(
+    vm: mut jsvm::Vm,
+    object: jsvm::Value,
+    argument: jsvm::Value,
+) jsvm::Value!jsvm::Thrown {
+    let method: jsvm::Value = try vm->get_named(mut p, object, "handleEvent")
+    if !vm.is_callable(method) {
+        return jsvm::HOLE
+    }
+    return try vm->call(mut p, method, object, [argument])
+}
+
+// An event handler (`onclick`): what it returns may cancel the event.
+fn (p: mut Page)->call_handler(
+    vm: mut jsvm::Vm,
+    event: u32,
+    callback: jsvm::Value,
+    this: jsvm::Value,
+    argument: jsvm::Value,
+) jsvm::Value!jsvm::Thrown {
+    // Any object may stand there.
+    if !vm.is_callable(callback) {
+        return jsvm::UNDEFINED
+    }
+    let class: u32 = p.dom_events.class(event)
+    let state: EventState = p.dom_events.at(event)
+    let kind: u32 = state.kind
+    if class == CLASS_ERROR_EVENT && kind == p.names.failed && state.current.is_window() {
+        let given: [5]jsvm::Value = [
+            vm->string(state.text ?? ""),
+            vm->string(state.text2 ?? ""),
+            jsvm::Value.number(state.number),
+            jsvm::Value.number(state.number2),
+            state.value,
+        ]
+        let stop: jsvm::Value = try vm->call(mut p, callback, this, given)
+        if stop == jsvm::TRUE {
+            p->event_prevent_default(event)
+        }
+        return stop
+    }
+    let result: jsvm::Value = try vm->call(mut p, callback, this, [argument])
+    if class == CLASS_BEFORE_UNLOAD_EVENT {
+        if !result.is_nullish() {
+            let text: String = try vm->to_text(mut p, result)
+            let state_now: mut EventState = mut p.dom_events->at(event)
+            state_now.prevented = true
+            if state_now.text == null || state_now.text == "" {
+                state_now.text = own text
+            }
+        }
+    } else if result == jsvm::FALSE {
+        p->event_prevent_default(event)
+    }
+    return result
+}

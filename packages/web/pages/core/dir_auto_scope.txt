@@ -1,0 +1,20 @@
+text	ltr,rtl,ltr,ltr,rtl,rtl,ltr,rtl
+search	ltr,rtl,ltr,ltr,rtl,rtl,ltr,rtl
+tel	ltr,rtl,ltr,ltr,rtl,rtl,ltr,rtl
+url	ltr,rtl,ltr,ltr,rtl,rtl,ltr,rtl
+email	ltr,rtl,ltr,ltr,rtl,rtl,ltr,rtl
+password	ltr,rtl,ltr,ltr,rtl,rtl,ltr,rtl
+hidden	ltr,rtl,ltr,ltr,rtl,rtl,ltr,rtl
+submit	ltr,rtl,ltr,ltr,rtl,rtl,ltr,rtl
+button	ltr,rtl,ltr,ltr,rtl,rtl,ltr,rtl
+reset	ltr,rtl,ltr,ltr,rtl,rtl,ltr,rtl
+number	ltr,ltr,ltr,ltr,ltr,ltr,ltr,ltr
+date	ltr,ltr,ltr,ltr,ltr,ltr,ltr,ltr
+checkbox	ltr,ltr,ltr,ltr,ltr,ltr,ltr,ltr
+textarea	ltr,rtl,ltr,ltr,rtl,rtl,ltr,rtl
+form	rtl/rtl ltr/ltr rtl/rtl ltr/ltr rtl/rtl ltr/ltr rtl/rtl
+moved	rtl,ltr,rtl,rtl
+parent	ltr,ltr
+selector	true,false
+scope	rgb(1, 2, 3) rgb(0, 0, 0) rgb(1, 2, 3) rgb(0, 0, 0) rgb(1, 2, 3) rgb(0, 0, 0)
+rules	InvalidStateError: Failed to execute 'deleteRule' on 'CSSStyleSheet': Failed to delete rule | 2 | InvalidStateError: Failed to execute 'insertRule' on 'CSSStyleSheet': Failed to insert the rule | InvalidStateError: Failed to execute 'insertRule' on 'CSSStyleSheet': Failed to insert the rule |  |  | 0 | 0

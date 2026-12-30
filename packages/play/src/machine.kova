@@ -1,0 +1,79 @@
+import play::os
+
+// What the machine says of its language and its time zone, as Node reads them.
+
+fn variable(variables: []String, name: String) ?String {
+    for it in variables {
+        if it.starts_with(name) && it[name.len()..].starts_with("=") {
+            return it[(name.len() + 1)..].clone()
+        }
+    }
+    return null
+}
+
+// The first that says something: `pt_BR.UTF-8` is `pt-BR`. Without one, English.
+fn locale_of(variables: []String) String {
+    for name in ["LC_ALL", "LC_MESSAGES", "LANG"] {
+        let given: String = variable(variables, name) ?? ""
+        var tag: String = ""
+        for b in given.bytes() {
+            if b == '.' || b == '@' {
+                break
+            }
+            if b == '_' {
+                tag->push('-')
+            } else {
+                tag->push(b)
+            }
+        }
+        if tag == "C" || tag == "POSIX" {
+            return "en-US"
+        }
+        if tag != "" {
+            return tag
+        }
+    }
+    return "en-US"
+}
+
+const ZONES: String = "/zoneinfo/"
+
+// `TZ`, else where /etc/localtime leads.
+fn time_zone_of(variables: []String) String {
+    var given: String = (variable(variables, "TZ") ?? "").trim_prefix(":").clone()
+    if given == "" {
+        let link: String!os::OsError = os::read_link("/etc/localtime")
+        if link.error == null {
+            given = own link
+        }
+    }
+    let at: ?usize = given.index_of(ZONES)
+    if at != null {
+        return given[(at + ZONES.len())..].clone()
+    }
+    if given == "" || given.starts_with("/") {
+        return "UTC"
+    }
+    return given
+}
+
+// Where fonts are, as fontconfig looks for them on Linux. `BLINKRUN_FONTS` names others, with `:`
+// between them: pictures are only the same on two machines when the fonts are.
+fn font_folders(variables: []String) List<String> {
+    var folders = List<String>.new()
+    let given: ?String = variable(variables, "BLINKRUN_FONTS")
+    if given != null && given != "" {
+        for it in given.split(":") {
+            folders->push(it.clone())
+        }
+        return folders
+    }
+    folders->push("/usr/share/fonts")
+    folders->push("/usr/local/share/fonts")
+    let home: ?String = variable(variables, "HOME")
+    if home != null {
+        folders->push("${home}/.local/share/fonts")
+        folders->push("${home}/.fonts")
+    }
+    return folders
+}

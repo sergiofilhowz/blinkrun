@@ -1,0 +1,322 @@
+import charset
+import jsvm
+import net::chromium
+import net::fetch
+import net::mime
+import net::url
+import std::mem
+
+// `EventSource`: a request whose answer never needs to end, read line by line, and asked for again
+// when it does.
+
+pub struct SourceState {
+    pub address: url::Url,
+    pub credentials: bool,
+    // 0 connecting, 1 open, 2 closed.
+    pub state: u32 = 0,
+    // The number of the load, 0 for none.
+    pub load: u32 = 0,
+    pub timer: u32 = 0,
+    // `retry:`, in milliseconds.
+    pub wait: f64 = 3000.0,
+    // What `Last-Event-ID` says when it is asked for again.
+    pub last_id: String = "",
+    // ---- the event that is being read ----
+    pub decoder: ?charset::Decoder = null,
+    pub line: String = "",
+    // The last line ended with a carriage return: a line feed that follows belongs to it.
+    pub returned: bool = false,
+    pub kind: String = "",
+    pub data: String = "",
+    pub id: String = "",
+    // Counts connections: a task of an older one does nothing.
+    pub turn: u32 = 0,
+}
+
+pub const STEP_SOURCE_AGAIN: u32 = 2010
+
+// `window.stop()` ended a request: whoever made it hears in a task, unless it has made another one
+// by then.
+const STEP_STOPPED: u32 = 2031
+
+fn source_target(handle: u32) Target {
+    return Target{ class: CLASS_EVENT_SOURCE, handle: handle }
+}
+
+pub fn (p: mut Page)->new_event_source(
+    vm: mut jsvm::Vm,
+    url: String,
+    init: EventSourceInit,
+    where: u32,
+) u32!jsvm::Thrown {
+    let address: ?url::Url = p.resolve_plainly(url)
+    if address == null {
+        return p->fail(
+            mut vm,
+            where,
+            "SyntaxError",
+            "Cannot open an EventSource to '${url}'. The URL is invalid.",
+        )
+    }
+    let made: u32 = p.data.sources->add(
+        CLASS_EVENT_SOURCE,
+        SourceState{ address: address.clone(), credentials: init.with_credentials, .. },
+    )
+    p->connect_source(made)
+    return made
+}
+
+pub fn (p: mut Page)->wrap_event_source(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.data.sources->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_event_source(handle: u32) {
+    p->end_source(handle)
+    p.data.sources->remove(handle)
+}
+
+fn (p: mut Page)->connect_source(this: u32) {
+    let address: url::Url = p.data.sources.at(this).address.clone()
+    var ask: chromium::Ask = p.ask_for(address, chromium::Destination.Empty, chromium::Mode.Cors)
+    ask.headers->add("Accept", "text/event-stream")
+    ask.headers->add("Cache-Control", "no-cache")
+    ask.cache = chromium::CacheMode.NoStore
+    ask.no_preflight = true
+    if p.data.sources.at(this).credentials {
+        ask.credentials = chromium::Credentials.Include
+    }
+    let last: String = p.data.sources.at(this).last_id.clone()
+    if last != "" {
+        ask.headers->add("Last-Event-ID", last)
+    }
+    let what = RequestFor{
+        owner: LoadOwner.Data,
+        token: TOKEN_EVENTS | this,
+        resource_type: "eventsource",
+        initiator: "resource",
+        ..
+    }
+    let load: u32 = p->request(own ask, List<u8>.new(), what)
+    let state: mut SourceState = mut p.data.sources->at(this)
+    state.load = load
+    state.timer = 0
+    state.turn += 1
+    state.line = ""
+    state.returned = false
+    state.kind = ""
+    state.data = ""
+    state.id = state.last_id.clone()
+    state.decoder = charset::Decoder.new(charset::UTF_8, false, false)
+}
+
+fn (p: mut Page)->end_source(this: u32) {
+    let load: u32 = p.data.sources.at(this).load
+    let timer: u32 = p.data.sources.at(this).timer
+    if load != 0 {
+        p->cancel_load(load)
+    }
+    if timer != 0 {
+        p->clear_timer(timer)
+    }
+    let state: mut SourceState = mut p.data.sources->at(this)
+    state.load = 0
+    state.timer = 0
+    state.turn += 1
+}
+
+pub fn (p: mut Page)->event_source_close(this: u32) {
+    p->end_source(this)
+    p.data.sources->at(this).state = 2
+}
+
+fn (p: mut Page)->source_event(vm: mut jsvm::Vm, this: u32, event: IoEvent) {
+    if !p.data.sources.holds(this) || p.data.sources.at(this).load != event.id() {
+        return
+    }
+    match event {
+        IoEvent.Head => {
+            if p->takes_answer(this, event.answer) {
+                p.data.sources->at(this).state = 1
+                p->fire_named(mut vm, source_target(this), "open", EVENT_PLAIN)
+            } else {
+                p->event_source_close(this)
+                p->fire_named(mut vm, source_target(this), "error", EVENT_PLAIN)
+            }
+        }
+        IoEvent.Body => p->read_source(mut vm, this, event.bytes)
+        IoEvent.End => p->lose_source(mut vm, this)
+        IoEvent.Failed => {
+            // What CORS refuses, and `window.stop()`, end it for good. A line for the console comes
+            // with the former.
+            if event.text.contains("\n") || event.text == "net::ERR_ABORTED" {
+                p->event_source_close(this)
+                p->fire_named(mut vm, source_target(this), "error", EVENT_PLAIN)
+            } else {
+                p->lose_source(mut vm, this)
+            }
+        }
+        _ => {}
+    }
+}
+
+// Whether the answer is a stream of events. The console hears why not.
+fn (p: mut Page)->takes_answer(this: u32, answer: fetch::Answer) bool {
+    if answer.status != 200 {
+        return false
+    }
+    let kind: ?mime::MimeType = mime::from_headers(answer.headers)
+    if kind == null || kind.essence != "text/event-stream" {
+        let name: String
+        if kind == null {
+            name = ""
+        } else {
+            name = kind.essence.clone()
+        }
+        p->log_error(
+            "EventSource's response has a MIME type (\"${name}\") that is not \"text/event-stream\". Aborting the connection.",
+        )
+        return false
+    }
+    let named: ?String = kind.parameter("charset")
+    if named != null && lower_ascii(named) != "utf-8" {
+        p->log_error(
+            "EventSource's response has a charset (\"${named}\") that is not UTF-8. Aborting the connection.",
+        )
+        return false
+    }
+    p.data.sources->at(this).address = answer.url.clone()
+    return true
+}
+
+// The connection is over: another one follows in a while.
+fn (p: mut Page)->lose_source(vm: mut jsvm::Vm, this: u32) {
+    let due: f64 = p.clock.time() + p.data.sources.at(this).wait
+    let state: mut SourceState = mut p.data.sources->at(this)
+    state.load = 0
+    state.state = 0
+    let turn: u32 = state.turn
+    let timer: u32 = p.timers->add_step(due, Task{ step: STEP_SOURCE_AGAIN, a: this, b: turn, .. })
+    p.data.sources->at(this).timer = timer
+    p->fire_named(mut vm, source_target(this), "error", EVENT_PLAIN)
+}
+
+fn (p: mut Page)->source_again(this: u32, turn: u32) {
+    if p.data.sources.holds(this) && p.data.sources.at(this).turn == turn {
+        p->connect_source(this)
+    }
+}
+
+fn (p: mut Page)->read_source(vm: mut jsvm::Vm, this: u32, bytes: []u8) {
+    let turn: u32 = p.data.sources.at(this).turn
+    let text: String = p.data.sources->at(this)->read_text(bytes)
+    var from: usize = 0
+    let all: []u8 = text.bytes()
+    for i in 0..<all.len() {
+        if all[i] != '\n' && all[i] != '\r' {
+            p.data.sources->at(this).returned = false
+            continue
+        }
+        let joined: bool = all[i] == '\n' && p.data.sources.at(this).returned
+        let returns: bool = all[i] == '\r'
+        let state: mut SourceState = mut p.data.sources->at(this)
+        state.returned = returns
+        if joined {
+            from = i + 1
+            continue
+        }
+        state.line->append(text[from..<i])
+        from = i + 1
+        p->read_source_line(mut vm, this)
+        // A listener has closed it.
+        if !p.data.sources.holds(this) || p.data.sources.at(this).turn != turn {
+            return
+        }
+    }
+    p.data.sources->at(this).line->append(text[from..<text.len()])
+}
+
+fn (s: mut SourceState)->read_text(bytes: []u8) String {
+    let taken: ?charset::Decoder = mem::replace(mut s.decoder, null)
+    if taken == null {
+        return ""
+    }
+    var decoder: charset::Decoder = own taken
+    let text: String = next_text(mut decoder, bytes, false)
+    s.decoder = own decoder
+    return text
+}
+
+fn (p: mut Page)->read_source_line(vm: mut jsvm::Vm, this: u32) {
+    let state: mut SourceState = mut p.data.sources->at(this)
+    let line: String = state.line.clone()
+    state.line = ""
+    if line == "" {
+        p->fire_source_message(mut vm, this)
+        return
+    }
+    let colon: ?usize = line.bytes().index_of(58)
+    let name: String
+    let value: String
+    if colon == null {
+        name = own line
+        value = ""
+    } else {
+        name = line[0..<colon].clone()
+        let rest: String = line[(colon + 1)..<line.len()].clone()
+        if rest.starts_with(" ") {
+            value = rest[1..<rest.len()].clone()
+        } else {
+            value = own rest
+        }
+    }
+    match name {
+        "event" => state.kind = own value
+        "data" => {
+            state.data->append(value)
+            state.data->push('\n')
+        }
+        "id" => {
+            if !value.contains("\0") {
+                state.id = own value
+            }
+        }
+        "retry" => {
+            let wait: ?u32 = u32.parse(value)
+            if wait != null && !value.starts_with("+") {
+                state.wait = f64(wait)
+            }
+        }
+        _ => {}
+    }
+}
+
+fn (p: mut Page)->fire_source_message(vm: mut jsvm::Vm, this: u32) {
+    let state: mut SourceState = mut p.data.sources->at(this)
+    state.last_id = state.id.clone()
+    let name: String = state.kind.clone()
+    let data: String = state.data.clone()
+    let last: String = state.last_id.clone()
+    let origin: String = state.address.origin().serialize()
+    state.kind = ""
+    state.data = ""
+    if data == "" {
+        return
+    }
+    let kind: u32
+    if name == "" {
+        kind = p.names.message
+    } else {
+        kind = p.dom.atoms->intern(name)
+    }
+    let value: jsvm::Value = vm->string(data[0..<(data.len() - 1)])
+    p->fire_data(mut vm, source_target(this), kind, value, origin, last)
+}
+
+// While it isn't closed it may still have something to say.
+fn (p: Page).mark_sources(marker: mut jsvm::Marker) {
+    for handle in p.data.sources.handles() {
+        if p.data.sources.at(handle).state != 2 {
+            marker->mark(p.data.sources.object(handle))
+        }
+    }
+}

@@ -1,0 +1,956 @@
+import css
+import dom
+import dom::names
+import play::syntax
+import std
+import web
+
+// Accessible names and descriptions, as Playwright's `roleUtils` computes them: the accname steps,
+// with its choices.
+
+// How an element came into the text of another.
+const NOT: u8 = 0
+const SHOWN: u8 = 1
+// The element that brought it in is hidden itself: then all of it counts.
+const HIDDEN: u8 = 2
+
+enum Target implements std::Equality {
+    // Not on the way from the element that is asked for.
+    None,
+    Itself,
+    Below,
+}
+
+struct Naming {
+    include_hidden: bool,
+    labelled_by: u8,
+    described_by: u8,
+    native: u8,
+    label: u8,
+    target: Target,
+}
+
+fn Naming.start(include_hidden: bool) Naming {
+    return Naming{
+        include_hidden: include_hidden,
+        labelled_by: NOT,
+        described_by: NOT,
+        native: NOT,
+        label: NOT,
+        target: Target.Itself,
+    }
+}
+
+// For what is below an element.
+fn (o: Naming).inner() Naming {
+    var out: Naming = o
+    if o.target == Target.Itself {
+        out.target = Target.Below
+    }
+    return out
+}
+
+// What was computed of a document, for one state of its page. `refresh` first.
+pub struct Aria {
+    version: u64,
+    filled: bool,
+    // By node: 0 not known, 1 shown, 2 hidden.
+    hidden: List<u8>,
+    // By node, with and without what is hidden.
+    names: Map<u64, String>,
+    // The labels of a control, in document order.
+    labels: Map<u32, List<u32>>,
+    labels_known: bool,
+    // The first element with an id, in the document's own tree.
+    ids: Map<u32, u32>,
+    ids_known: bool,
+    // Nodes seen in the current computation: those that hold `visit`.
+    visited: List<u32>,
+    visit: u32,
+}
+
+pub fn Aria.new() Aria {
+    return Aria{
+        version: 0,
+        filled: false,
+        hidden: List<u8>.new(),
+        names: Map<u64, String>.new(),
+        labels: Map<u32, List<u32>>.new(),
+        labels_known: false,
+        ids: Map<u32, u32>.new(),
+        ids_known: false,
+        visited: List<u32>.new(),
+        visit: 0,
+    }
+}
+
+// Forgets what another state of the page gave. `version` is the tab's.
+pub fn (a: mut Aria)->refresh(look: web::Look, version: u64) {
+    if a.filled && a.version == version {
+        return
+    }
+    let count: usize = look.tree().nodes.len()
+    a.version = version
+    a.filled = true
+    a.hidden = List<u8>.filled(count, 0)
+    a.visited = List<u32>.filled(count, 0)
+    a.visit = 0
+    a.names->clear()
+    a.labels->clear()
+    a.labels_known = false
+    a.ids->clear()
+    a.ids_known = false
+}
+
+fn mark(on: bool) u8 {
+    if on {
+        return HIDDEN
+    }
+    return SHOWN
+}
+
+// ---- references and labels ------------------------------------------------------
+
+fn (a: mut Aria)->element_with_id(
+    d: dom::Dom,
+    document: dom::NodeId,
+    root: dom::NodeId,
+    id: dom::Atom,
+) dom::NodeId {
+    if id == 0 {
+        return 0
+    }
+    if root != document {
+        return d.element_by_id(root, id)
+    }
+    if !a.ids_known {
+        a.ids_known = true
+        var at: dom::NodeId = d.next_in_tree(root, root)
+        for at != 0 {
+            let own_id: dom::Atom = d.node(at).id
+            if own_id != 0 && !a.ids.contains(own_id) {
+                a.ids->put(own_id, at)
+            }
+            at = d.next_in_tree(at, root)
+        }
+    }
+    return a.ids.get(id) ?? 0
+}
+
+// The elements an attribute names by their ids, each once.
+fn (a: mut Aria)->references(look: web::Look, node: dom::NodeId, attribute: dom::Atom) List<u32> {
+    var out = List<u32>.new()
+    let d: dom::Dom = look.tree()
+    let ids: ?String = d.attribute(node, attribute)
+    if ids == null || ids == "" {
+        return out
+    }
+    let root: dom::NodeId = d.root(node)
+    for id in ids.split(" ") {
+        if id == "" {
+            continue
+        }
+        let found: dom::NodeId = a->element_with_id(d, look.document_node(), root, d.atoms.find(id))
+        if found != 0 && !out.contains(found) {
+            out->push(found)
+        }
+    }
+    return out
+}
+
+fn is_labelable(d: dom::Dom, node: dom::NodeId) bool {
+    match d.node(node).name {
+        TAG_BUTTON, TAG_METER, TAG_OUTPUT, TAG_PROGRESS, TAG_SELECT, TAG_TEXTAREA => return true
+        TAG_INPUT => return input_type(d, node) != InputType.Hidden
+        _ => return false
+    }
+}
+
+// `label.control`
+pub fn (a: mut Aria)->control_of(look: web::Look, label: dom::NodeId) dom::NodeId {
+    let d: dom::Dom = look.tree()
+    let target: ?String = d.attribute(label, names::FOR)
+    if target != null {
+        if target == "" {
+            return 0
+        }
+        let found: dom::NodeId = a->element_with_id(
+            d,
+            look.document_node(),
+            d.root(label),
+            d.atoms.find(target),
+        )
+        if found != 0 && is_labelable(d, found) {
+            return found
+        }
+        return 0
+    }
+    var at: dom::NodeId = d.next_in_tree(label, label)
+    for at != 0 {
+        if d.is_element(at) && is_labelable(d, at) {
+            return at
+        }
+        at = d.next_in_tree(at, label)
+    }
+    return 0
+}
+
+fn (a: mut Aria)->find_labels(look: web::Look, root: dom::NodeId) {
+    let d: dom::Dom = look.tree()
+    var at: dom::NodeId = d.next_in_tree(root, root)
+    for at != 0 {
+        if d.is_html(at, TAG_LABEL) {
+            let control: dom::NodeId = a->control_of(look, at)
+            if control != 0 {
+                if a.labels.contains(control) {
+                    a.labels->at(control)->push(at)
+                } else {
+                    var list = List<u32>.new()
+                    list->push(at)
+                    a.labels->put(control, own list)
+                }
+            }
+        }
+        if d.node(at).shadow != 0 && d.is_element(at) {
+            a->find_labels(look, d.node(at).shadow)
+        }
+        at = d.next_in_tree(at, root)
+    }
+}
+
+// `element.labels`
+pub fn (a: mut Aria)->labels_of(look: web::Look, node: dom::NodeId) List<u32> {
+    let d: dom::Dom = look.tree()
+    if !is_labelable(d, node) {
+        return List<u32>.new()
+    }
+    if !a.labels_known {
+        a.labels_known = true
+        a->find_labels(look, look.document_node())
+    }
+    let found: ?List<u32> = a.labels.get(node)
+    if found == null {
+        return List<u32>.new()
+    }
+    return found.clone()
+}
+
+// The elements of `aria-labelledby`, null when it names none.
+pub fn (a: mut Aria)->labelling(look: web::Look, node: dom::NodeId) ?List<u32> {
+    let refs: List<u32> = a->references(look, node, names::ARIA_LABELLEDBY)
+    if refs.len() == 0 {
+        return null
+    }
+    return refs
+}
+
+// ---- hidden -----------------------------------------------------------------------
+
+fn is_ignored(d: dom::Dom, node: dom::NodeId) bool {
+    match d.node(node).name {
+        TAG_STYLE, TAG_SCRIPT, TAG_NOSCRIPT, TAG_TEMPLATE => return true
+        _ => return false
+    }
+}
+
+pub fn has_area(look: web::Look, node: dom::NodeId) bool {
+    let rect: web::Rect = look.rect(node)
+    return rect.width > 0 && rect.height > 0
+}
+
+// `checkVisibility()` and `visibility: visible`.
+pub fn is_style_visible(look: web::Look, node: dom::NodeId) bool {
+    return look.has_box(node) && look.style(node).visibility == css::Visibility.Visible
+}
+
+// `isElementVisible`: has a box that isn't empty.
+pub fn is_visible(look: web::Look, node: dom::NodeId) bool {
+    let d: dom::Dom = look.tree()
+    if !d.node(node).connected {
+        return false
+    }
+    if look.style(node).display == css::Display.Contents {
+        var child: dom::NodeId = d.node(node).first_child
+        for child != 0 {
+            if d.is_element(child) && is_visible(look, child) {
+                return true
+            }
+            if d.is_text(child) && has_area(look, child) {
+                return true
+            }
+            child = d.node(child).next
+        }
+        return false
+    }
+    return is_style_visible(look, node) && has_area(look, node)
+}
+
+// Whether assistive technology doesn't see the element: Playwright's `isElementHiddenForAria`.
+pub fn (a: mut Aria)->is_hidden(look: web::Look, node: dom::NodeId) bool {
+    let d: dom::Dom = look.tree()
+    if is_ignored(d, node) {
+        return true
+    }
+    let tag: dom::Atom = d.node(node).name
+    let is_slot: bool = tag == TAG_SLOT
+    if look.style(node).display == css::Display.Contents && !is_slot {
+        var child: dom::NodeId = d.node(node).first_child
+        for child != 0 {
+            if d.is_element(child) && !a->is_hidden(look, child) {
+                return false
+            }
+            if d.is_text(child) && has_area(look, child) {
+                return false
+            }
+            child = d.node(child).next
+        }
+        return true
+    }
+    let is_choice: bool = tag == TAG_OPTION && closest_in_tree(d, node, TAG_SELECT) != 0
+    if !is_choice && !is_slot && !is_style_visible(look, node) {
+        return true
+    }
+    return a->is_out(look, node)
+}
+
+// Below `display: none`, below `aria-hidden`, or a host's child without a slot.
+fn (a: mut Aria)->is_out(look: web::Look, node: dom::NodeId) bool {
+    let known: u8 = a.hidden[usize(node)]
+    if known != 0 {
+        return known == 2
+    }
+    let d: dom::Dom = look.tree()
+    var out: bool = false
+    let parent: dom::NodeId = d.parent_element(node)
+    if parent != 0 && d.node(parent).shadow != 0 && !d.slot_of.contains(node) {
+        out = true
+    }
+    if !out {
+        let written: ?String = d.attribute(node, names::ARIA_HIDDEN)
+        out = (
+            look.style(node).display == css::Display.None
+            || (written != null && syntax::lower_case(written) == "true")
+        )
+    }
+    if !out {
+        let above: dom::NodeId = parent_or_host(d, node)
+        out = above != 0 && a->is_out(look, above)
+    }
+    a.hidden[usize(node)] = mark(out)
+    return out
+}
+
+// ---- names ---------------------------------------------------------------------------
+
+// Playwright's `asFlatString`: white space folded and trimmed, but no-break spaces stay inside.
+fn flat_text(text: String) String {
+    var out: String = ""
+    let bytes: []u8 = text.bytes()
+    var in_space: bool = false
+    var i: usize = 0
+    for i < bytes.len() {
+        let hidden: usize = syntax::invisible_length(bytes, i)
+        if hidden > 0 {
+            i += hidden
+            continue
+        }
+        let space: usize = syntax::space_length(bytes, i)
+        if space > 0 && bytes[i] != 0xC2 {
+            if !in_space {
+                out->push(32)
+            }
+            in_space = true
+            i += space
+            continue
+        }
+        in_space = false
+        out->push(bytes[i])
+        i += 1
+    }
+    return syntax::trim_text(out).clone()
+}
+
+fn (a: mut Aria)->start_visit() {
+    a.visit += 1
+}
+
+// The accessible name. Hidden elements have one with `include_hidden` only.
+pub fn (a: mut Aria)->name_of(look: web::Look, node: dom::NodeId, include_hidden: bool) String {
+    var key: u64 = u64(node) * 2
+    if include_hidden {
+        key += 1
+    }
+    let known: ?String = a.names.get(key)
+    if known != null {
+        return known.clone()
+    }
+    let role: ?Role = role_of(look.tree(), node)
+    let name: String
+    if role == null || !role.prohibits_name() {
+        var text: String = ""
+        a->start_visit()
+        a->add_alternative(look, node, Naming.start(include_hidden), mut text)
+        name = flat_text(text)
+    } else {
+        name = ""
+    }
+    a.names->put(key, name.clone())
+    return name
+}
+
+fn (a: mut Aria)->described(look: web::Look, ref: dom::NodeId, include_hidden: bool) String {
+    var o: Naming = Naming.start(include_hidden)
+    o.target = Target.None
+    o.described_by = mark(a->is_hidden(look, ref))
+    var text: String = ""
+    a->start_visit()
+    a->add_alternative(look, ref, o, mut text)
+    return text
+}
+
+pub fn (a: mut Aria)->description_of(
+    look: web::Look,
+    node: dom::NodeId,
+    include_hidden: bool,
+) String {
+    let d: dom::Dom = look.tree()
+    if d.has_attribute(node, names::ARIA_DESCRIBEDBY) {
+        let refs: List<u32> = a->references(look, node, names::ARIA_DESCRIBEDBY)
+        var text: String = ""
+        for i in 0..<refs.len() {
+            if i > 0 {
+                text->push(32)
+            }
+            text->append(a->described(look, refs[i], include_hidden))
+        }
+        return flat_text(text)
+    }
+    let written: ?String = d.attribute(node, names::ARIA_DESCRIPTION)
+    if written != null {
+        return flat_text(written)
+    }
+    return flat_text(d.attribute(node, names::TITLE) ?? "")
+}
+
+// The text of `aria-errormessage` of an element that is invalid.
+pub fn (a: mut Aria)->error_message_of(look: web::Look, node: dom::NodeId) String {
+    let d: dom::Dom = look.tree()
+    let written: ?String = d.attribute(node, names::ARIA_INVALID)
+    let invalid: bool = (
+        written != null
+        && syntax::trim_text(written) != ""
+        && syntax::lower_case(written) != "false"
+    )
+    if !invalid && look.valid(node) {
+        return ""
+    }
+    let refs: List<u32> = a->references(look, node, names::ARIA_ERRORMESSAGE)
+    var out: String = ""
+    for i in 0..<refs.len() {
+        if i > 0 {
+            out->push(32)
+        }
+        out->append(flat_text(a->described(look, refs[i], false)))
+    }
+    return syntax::trim_text(out).clone()
+}
+
+fn is_blank(text: String) bool {
+    return syntax::trim_text(text) == ""
+}
+
+// An attribute with text in it.
+fn filled_attribute(d: dom::Dom, node: dom::NodeId, name: dom::Atom) ?String in d {
+    let value: ?String = d.attribute(node, name)
+    if value == null || is_blank(value) {
+        return null
+    }
+    return value
+}
+
+fn (a: mut Aria)->seen(node: dom::NodeId) {
+    a.visited[usize(node)] = a.visit
+}
+
+// `getTextAlternativeInternal`, written onto `out`.
+fn (a: mut Aria)->add_alternative(look: web::Look, node: dom::NodeId, o: Naming, out: mut String) {
+    if a.visited[usize(node)] == a.visit {
+        return
+    }
+    let d: dom::Dom = look.tree()
+    if !o.include_hidden {
+        let in_hidden: bool = (
+            o.labelled_by == HIDDEN
+            || o.described_by == HIDDEN
+            || o.native == HIDDEN
+            || o.label == HIDDEN
+        )
+        if is_ignored(d, node) || (!in_hidden && a->is_hidden(look, node)) {
+            a->seen(node)
+            return
+        }
+    }
+    let begin: usize = out.len()
+    let labelling: List<u32> = a->references(look, node, names::ARIA_LABELLEDBY)
+    if o.labelled_by == NOT && labelling.len() > 0 {
+        for i in 0..<labelling.len() {
+            if i > 0 {
+                out->push(32)
+            }
+            let ref: u32 = labelling[i]
+            var inner: Naming = Naming.start(o.include_hidden)
+            inner.target = Target.None
+            inner.labelled_by = mark(a->is_hidden(look, ref))
+            a->add_alternative(look, ref, inner, mut out)
+        }
+        if out.len() > begin {
+            return
+        }
+    }
+    let role: ?Role = role_of(d, node)
+    let nameless: bool = role != null && (role == Role.None || role == Role.Presentation)
+    let embedded: bool = o.label != NOT || o.labelled_by != NOT || o.target == Target.Below
+    if role != null && embedded && !labelling.contains(node) {
+        if a->add_control_value(look, node, role, o, mut out) {
+            return
+        }
+    }
+    let label: ?String = filled_attribute(d, node, names::ARIA_LABEL)
+    if label != null {
+        a->seen(node)
+        out->append(label)
+        return
+    }
+    if !nameless && a->add_native_name(look, node, labelling.len() > 0, o, mut out) {
+        return
+    }
+    let is_summary: bool = d.node(node).name == TAG_SUMMARY && !nameless
+    var from_content: bool = (
+        is_summary
+        || o.labelled_by != NOT
+        || o.described_by != NOT
+        || o.label != NOT
+        || o.native != NOT
+    )
+    if role != null {
+        from_content = from_content || role.names_from_content()
+    }
+    if o.target == Target.Below {
+        from_content = from_content || role == null || role.adds_to_name()
+    }
+    if from_content {
+        a->seen(node)
+        a->add_contents(look, node, o.inner(), mut out)
+        if out.len() > begin && (o.target != Target.Itself || !is_blank(out[begin..])) {
+            return
+        }
+        out->keep_first(begin)
+    }
+    a->seen(node)
+    if !nameless || d.node(node).name == TAG_IFRAME {
+        out->append(filled_attribute(d, node, names::TITLE) ?? "")
+    }
+}
+
+// What a control inside a label holds counts, not its name. False: it has no such value.
+fn (a: mut Aria)->add_control_value(
+    look: web::Look,
+    node: dom::NodeId,
+    role: Role,
+    o: Naming,
+    out: mut String,
+) bool {
+    let d: dom::Dom = look.tree()
+    let tag: dom::Atom = d.node(node).name
+    if role == Role.Textbox {
+        a->seen(node)
+        if tag == TAG_INPUT || tag == TAG_TEXTAREA {
+            out->append(look.value(node))
+        } else {
+            out->append(d.text_content(node))
+        }
+        return true
+    }
+    if role == Role.Combobox || role == Role.Listbox {
+        a->seen(node)
+        let chosen: List<u32> = a->chosen_options(look, node, role)
+        if chosen.len() == 0 && tag == TAG_INPUT {
+            out->append(look.value(node))
+            return true
+        }
+        for i in 0..<chosen.len() {
+            if i > 0 {
+                out->push(32)
+            }
+            a->add_alternative(look, chosen[i], o.inner(), mut out)
+        }
+        return true
+    }
+    if role.is_range() {
+        a->seen(node)
+        for name in [names::ARIA_VALUETEXT, names::ARIA_VALUENOW, names::VALUE] {
+            let value: ?String = d.attribute(node, name)
+            if value != null {
+                out->append(value)
+                break
+            }
+        }
+        return true
+    }
+    if role == Role.Menu {
+        a->seen(node)
+        return true
+    }
+    return false
+}
+
+pub fn options_of(d: dom::Dom, select: dom::NodeId) List<u32> {
+    var out = List<u32>.new()
+    var at: dom::NodeId = d.next_in_tree(select, select)
+    for at != 0 {
+        if d.is_html(at, TAG_OPTION) {
+            out->push(at)
+        }
+        at = d.next_in_tree(at, select)
+    }
+    return out
+}
+
+fn (a: mut Aria)->chosen_options(look: web::Look, node: dom::NodeId, role: Role) List<u32> {
+    let d: dom::Dom = look.tree()
+    var out = List<u32>.new()
+    if d.node(node).name == TAG_SELECT {
+        let all: List<u32> = options_of(d, node)
+        for option in all {
+            if look.selected(option) {
+                out->push(option)
+            }
+        }
+        if out.len() == 0 && all.len() > 0 {
+            out->push(all[0])
+        }
+        return out
+    }
+    var listbox: dom::NodeId = node
+    if role == Role.Combobox {
+        listbox = 0
+        for below in a->owned(look, node) {
+            let its: ?Role = role_of(d, below)
+            if its != null && its == Role.Listbox {
+                listbox = below
+                break
+            }
+        }
+        if listbox == 0 {
+            return out
+        }
+    }
+    for below in a->owned(look, listbox) {
+        let selected: ?String = d.attribute(below, names::ARIA_SELECTED)
+        if selected != null && selected == "true" {
+            let its: ?Role = role_of(d, below)
+            if its != null && its == Role.Option {
+                out->push(below)
+            }
+        }
+    }
+    return out
+}
+
+// The elements below `node`, and those of `aria-owns`.
+fn (a: mut Aria)->owned(look: web::Look, node: dom::NodeId) List<u32> {
+    let d: dom::Dom = look.tree()
+    var out = List<u32>.new()
+    var at: dom::NodeId = d.next_in_tree(node, node)
+    for at != 0 {
+        if d.is_element(at) {
+            out->push(at)
+        }
+        at = d.next_in_tree(at, node)
+    }
+    for ref in a->references(look, node, names::ARIA_OWNS) {
+        out->push(ref)
+        var below: dom::NodeId = d.next_in_tree(ref, ref)
+        for below != 0 {
+            if d.is_element(below) {
+                out->push(below)
+            }
+            below = d.next_in_tree(below, ref)
+        }
+    }
+    return out
+}
+
+fn (a: mut Aria)->add_labels(look: web::Look, labels: []u32, o: Naming, out: mut String) {
+    var first: bool = true
+    for label in labels {
+        var inner: Naming = Naming.start(o.include_hidden)
+        inner.target = Target.None
+        inner.label = mark(a->is_hidden(look, label))
+        var text: String = ""
+        a->add_alternative(look, label, inner, mut text)
+        if text != "" {
+            if !first {
+                out->push(32)
+            }
+            first = false
+            out->append(text)
+        }
+    }
+}
+
+// The name a tag has of its own: labels, `alt`, a caption… False: go on with the other steps.
+fn (a: mut Aria)->add_native_name(
+    look: web::Look,
+    node: dom::NodeId,
+    labelled: bool,
+    o: Naming,
+    out: mut String,
+) bool {
+    let d: dom::Dom = look.tree()
+    let tag: dom::Atom = d.node(node).name
+    let title: String = d.attribute(node, names::TITLE) ?? ""
+    match tag {
+        TAG_INPUT => {
+            match input_type(d, node) {
+                InputType.Button, InputType.Submit, InputType.Reset => {
+                    a->seen(node)
+                    let value: String = look.value(node)
+                    if !is_blank(value) {
+                        out->append(value)
+                    } else {
+                        match input_type(d, node) {
+                            InputType.Submit => out->append("Submit")
+                            InputType.Reset => out->append("Reset")
+                            _ => out->append(title)
+                        }
+                    }
+                    return true
+                }
+                InputType.File, InputType.Image => {
+                    a->seen(node)
+                    let labels: List<u32> = a->labels_of(look, node)
+                    if labels.len() > 0 && o.labelled_by == NOT {
+                        a->add_labels(look, labels, o, mut out)
+                        return true
+                    }
+                    if input_type(d, node) == InputType.File {
+                        out->append("Choose File")
+                        return true
+                    }
+                    let named: String = filled_attribute(d, node, names::TITLE) ?? "Submit"
+                    out->append(filled_attribute(d, node, names::ALT) ?? named)
+                    return true
+                }
+                _ => {}
+            }
+        }
+        _ => {}
+    }
+    if !labelled {
+        match tag {
+            TAG_BUTTON, TAG_OUTPUT, TAG_TEXTAREA, TAG_SELECT, TAG_INPUT => {
+                let labels: List<u32> = a->labels_of(look, node)
+                a->seen(node)
+                if labels.len() > 0 {
+                    a->add_labels(look, labels, o, mut out)
+                    return true
+                }
+                // A button without labels is named by its contents.
+                if tag != TAG_BUTTON {
+                    out->append(title)
+                    if title == "" && uses_placeholder(d, node) {
+                        out->append(d.attribute(node, names::PLACEHOLDER) ?? "")
+                    }
+                    return true
+                }
+            }
+            TAG_FIELDSET => {
+                a->add_part_or(look, node, TAG_LEGEND, title, o, mut out)
+                return true
+            }
+            TAG_FIGURE => {
+                a->add_part_or(look, node, TAG_FIGCAPTION, title, o, mut out)
+                return true
+            }
+            _ => {}
+        }
+    }
+    match tag {
+        TAG_IMG, TAG_AREA => {
+            a->seen(node)
+            out->append(filled_attribute(d, node, names::ALT) ?? title)
+            return true
+        }
+        TAG_TABLE => {
+            a->seen(node)
+            let caption: dom::NodeId = child_with_tag(d, node, TAG_CAPTION)
+            if caption != 0 {
+                a->add_part(look, caption, o, mut out)
+                return true
+            }
+            let summary: String = d.attribute(node, names::SUMMARY) ?? ""
+            if summary != "" {
+                out->append(summary)
+                return true
+            }
+        }
+        _ => {}
+    }
+    let in_svg: bool = is_inside_svg(d, node)
+    if tag == TAG_SVG || in_svg {
+        a->seen(node)
+        var child: dom::NodeId = d.first_element(node)
+        for child != 0 {
+            if d.node(child).name == TAG_TITLE && is_inside_svg(d, child) {
+                var inner: Naming = o.inner()
+                inner.labelled_by = mark(a->is_hidden(look, child))
+                a->add_alternative(look, child, inner, mut out)
+                return true
+            }
+            child = d.next_element(child)
+        }
+    }
+    if in_svg && tag == TAG_A {
+        let link: ?String = filled_attribute(d, node, names::XLINK_TITLE)
+        if link != null {
+            out->append(link)
+            return true
+        }
+    }
+    return false
+}
+
+fn uses_placeholder(d: dom::Dom, node: dom::NodeId) bool {
+    if d.node(node).name == TAG_TEXTAREA {
+        return true
+    }
+    if d.node(node).name != TAG_INPUT {
+        return false
+    }
+    match input_type(d, node) {
+        InputType.Text,
+        InputType.Password,
+        InputType.Search,
+        InputType.Telephone,
+        InputType.Email,
+        InputType.Url => return true
+        _ => return false
+    }
+}
+
+// `element.ownerSVGElement`
+fn is_inside_svg(d: dom::Dom, node: dom::NodeId) bool {
+    if d.node(node).namespace != dom::Namespace.Svg {
+        return false
+    }
+    let parent: dom::NodeId = d.parent_element(node)
+    return parent != 0 && d.node(parent).namespace == dom::Namespace.Svg
+}
+
+fn child_with_tag(d: dom::Dom, node: dom::NodeId, tag: dom::Atom) dom::NodeId {
+    var child: dom::NodeId = d.first_element(node)
+    for child != 0 && d.node(child).name != tag {
+        child = d.next_element(child)
+    }
+    return child
+}
+
+fn (a: mut Aria)->add_part(look: web::Look, part: dom::NodeId, o: Naming, out: mut String) {
+    var inner: Naming = o.inner()
+    inner.native = mark(a->is_hidden(look, part))
+    a->add_alternative(look, part, inner, mut out)
+}
+
+fn (a: mut Aria)->add_part_or(
+    look: web::Look,
+    node: dom::NodeId,
+    tag: dom::Atom,
+    title: String,
+    o: Naming,
+    out: mut String,
+) {
+    a->seen(node)
+    let part: dom::NodeId = child_with_tag(look.tree(), node, tag)
+    if part != 0 {
+        a->add_part(look, part, o, mut out)
+        return
+    }
+    out->append(title)
+}
+
+fn add_pseudo(look: web::Look, node: dom::NodeId, after: bool, out: mut String) {
+    let pseudo: ?web::PseudoText = look.pseudo_text(node, after)
+    if pseudo == null {
+        return
+    }
+    if !pseudo.inline {
+        out->push(32)
+    }
+    if pseudo.display && pseudo.visible {
+        out->append(pseudo.text)
+    }
+    if !pseudo.inline {
+        out->push(32)
+    }
+}
+
+fn (a: mut Aria)->add_child(
+    look: web::Look,
+    child: dom::NodeId,
+    skip_slotted: bool,
+    o: Naming,
+    out: mut String,
+) {
+    let d: dom::Dom = look.tree()
+    if skip_slotted && d.slot_of.contains(child) {
+        return
+    }
+    if d.is_text(child) {
+        out->append(d.node(child).data)
+        return
+    }
+    if !d.is_element(child) {
+        return
+    }
+    let apart: bool = (
+        look.style(child).display != css::Display.Inline || d.node(child).name == TAG_BR
+    )
+    if apart {
+        out->push(32)
+    }
+    a->add_alternative(look, child, o, mut out)
+    if apart {
+        out->push(32)
+    }
+}
+
+// `innerAccumulatedElementText`
+fn (a: mut Aria)->add_contents(look: web::Look, node: dom::NodeId, o: Naming, out: mut String) {
+    let d: dom::Dom = look.tree()
+    add_pseudo(look, node, false, mut out)
+    let slotted: ?List<dom::NodeId> = d.assigned.get(node)
+    if slotted != null && slotted.len() > 0 {
+        for child in slotted {
+            a->add_child(look, child, false, o, mut out)
+        }
+    } else {
+        var child: dom::NodeId = d.node(node).first_child
+        for child != 0 {
+            a->add_child(look, child, true, o, mut out)
+            child = d.node(child).next
+        }
+        let shadow: dom::NodeId = d.node(node).shadow
+        if shadow != 0 {
+            child = d.node(shadow).first_child
+            for child != 0 {
+                a->add_child(look, child, true, o, mut out)
+                child = d.node(child).next
+            }
+        }
+        for ref in a->references(look, node, names::ARIA_OWNS) {
+            a->add_child(look, ref, true, o, mut out)
+        }
+    }
+    add_pseudo(look, node, true, mut out)
+}

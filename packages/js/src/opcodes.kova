@@ -1,0 +1,830 @@
+// The same list as in `jsvm::syntax`, and what linking needs: change both. An instruction is a
+// word: the operation in bits 0 to 7, x in bits 8 to 15, a in 16 to 31, b in 32 to 47, c in 48 to
+// 63; more words may follow. r[n] is register n.
+
+// r[a] = r[b].
+const OP_MOV: u8 = 0
+
+// r[a] = the value in word 1.
+const OP_LDK: u8 = 1
+
+// r[a] = the BigInt.
+const OP_BIGINT: u8 = 3
+
+// r[a] = the integer in the high half.
+const OP_LDI: u8 = 4
+
+// r[a] = undefined, null, false, true or the hole: x.
+const OP_LDC: u8 = 5
+
+// r[a] to before r[a + b] = the constant x.
+const OP_FILL: u8 = 6
+
+// Throws a ReferenceError when r[a] is the hole: the variable of that name isn't ready.
+const OP_CHECK: u8 = 7
+
+// Throws when r[a], `this` of a derived class, has its value already.
+const OP_CHECK_NEW: u8 = 8
+
+// Throws the TypeError of an assignment to a constant.
+const OP_THROW_CONST: u8 = 9
+
+// Throws an error of the kind x with that message.
+const OP_THROW_ERROR: u8 = 10
+
+// r[a] = a scope with c variables within r[b]; the first low(word 1) are holes; high(word 1): SCOPE_*.
+const OP_NEW_SCOPE: u8 = 11
+
+// r[a] = a copy of the scope r[a].
+const OP_COPY_SCOPE: u8 = 12
+
+// r[a] = variable c of the scope x steps out from r[b].
+const OP_GET_SCOPED: u8 = 13
+
+// The same variable = r[a].
+const OP_SET_SCOPED: u8 = 14
+
+// r[a] = variable c of the scope x steps out from the function's own.
+const OP_GET_OUTER: u8 = 15
+
+// The same variable = r[a].
+const OP_SET_OUTER: u8 = 16
+
+// r[a] = a variable of the module.
+const OP_GET_UNIT: u8 = 17
+
+// The same variable = r[a].
+const OP_SET_UNIT: u8 = 18
+
+// r[a] = a variable of the module or an import, which may not be ready.
+const OP_GET_IMPORT: u8 = 19
+
+// r[a] = a global variable; x: `undefined` when there is none.
+const OP_GET_GLOBAL: u8 = 20
+
+// A global variable = r[a]; x: strict.
+const OP_SET_GLOBAL: u8 = 21
+
+// A global `let`, `const` or class = r[a].
+const OP_INIT_GLOBAL: u8 = 22
+
+// A global function = r[a]; x: it can be deleted.
+const OP_DEFINE_GLOBAL: u8 = 23
+
+// r[a] = the variable of that name, looked up from r[b]; x: `undefined` when there is none.
+const OP_GET_DYNAMIC: u8 = 24
+
+// The same, with `this` for a call of it in r[a + 1].
+const OP_CALLEE_DYNAMIC: u8 = 25
+
+// r[a] = where the variable of that name is, from r[b].
+const OP_RESOLVE: u8 = 26
+
+// r[a] = the variable of that name in r[b].
+const OP_GET_RESOLVED: u8 = 27
+
+// The same variable = r[a]; x: strict.
+const OP_SET_RESOLVED: u8 = 28
+
+// r[a] = `delete name`, looked up from r[b].
+const OP_DELETE_DYNAMIC: u8 = 29
+
+// Declares the `var` of a direct eval in the scope of r[b]; x = 1: a function, r[a].
+const OP_DECLARE_DYNAMIC: u8 = 30
+
+// r[a] = r[b] + r[c], and so on.
+const OP_ADD: u8 = 31
+
+const OP_SUB: u8 = 32
+
+const OP_MUL: u8 = 33
+
+const OP_DIV: u8 = 34
+
+const OP_MOD: u8 = 35
+
+const OP_POW: u8 = 36
+
+const OP_BIT_AND: u8 = 37
+
+const OP_BIT_OR: u8 = 38
+
+const OP_BIT_XOR: u8 = 39
+
+const OP_SHL: u8 = 40
+
+const OP_SHR: u8 = 41
+
+const OP_USHR: u8 = 42
+
+// r[a] = r[b] + c, a signed integer.
+const OP_ADD_INT: u8 = 43
+
+const OP_SUB_INT: u8 = 44
+
+const OP_AND_INT: u8 = 45
+
+const OP_OR_INT: u8 = 46
+
+const OP_SHL_INT: u8 = 47
+
+const OP_SHR_INT: u8 = 48
+
+const OP_USHR_INT: u8 = 49
+
+// r[a] = r[b] + 1, of any numeric type.
+const OP_INC: u8 = 50
+
+const OP_DEC: u8 = 51
+
+const OP_NEG: u8 = 52
+
+const OP_BIT_NOT: u8 = 53
+
+// r[a] = +r[b].
+const OP_TO_NUMBER: u8 = 54
+
+const OP_TO_NUMERIC: u8 = 55
+
+const OP_TO_STRING: u8 = 56
+
+const OP_TO_KEY: u8 = 57
+
+const OP_TO_OBJECT: u8 = 58
+
+const OP_NOT: u8 = 59
+
+const OP_TYPEOF: u8 = 60
+
+// r[a] = r[b] < r[c].
+const OP_LT: u8 = 61
+
+const OP_LE: u8 = 62
+
+const OP_GT: u8 = 63
+
+const OP_GE: u8 = 64
+
+const OP_EQ: u8 = 65
+
+const OP_NE: u8 = 66
+
+const OP_SAME: u8 = 67
+
+const OP_NOT_SAME: u8 = 68
+
+const OP_IN: u8 = 69
+
+const OP_INSTANCEOF: u8 = 70
+
+// On by the signed high half.
+const OP_JUMP: u8 = 71
+
+// The head of a loop: looks up when something waits.
+const OP_LOOP: u8 = 72
+
+// When r[a] is truthy.
+const OP_JUMP_TRUE: u8 = 73
+
+const OP_JUMP_FALSE: u8 = 74
+
+// When r[a] is undefined or null.
+const OP_JUMP_NULLISH: u8 = 75
+
+const OP_JUMP_NOT_NULLISH: u8 = 76
+
+// When r[a] isn't undefined.
+const OP_JUMP_DEFINED: u8 = 77
+
+const OP_JUMP_UNDEFINED: u8 = 78
+
+// When r[a] is the integer x.
+const OP_JUMP_IS: u8 = 79
+
+// When r[p] < r[q]: p in bits 8 to 19, q in bits 20 to 31.
+const OP_JUMP_LT: u8 = 80
+
+const OP_JUMP_NOT_LT: u8 = 81
+
+const OP_JUMP_LE: u8 = 82
+
+const OP_JUMP_NOT_LE: u8 = 83
+
+const OP_JUMP_GT: u8 = 84
+
+const OP_JUMP_NOT_GT: u8 = 85
+
+const OP_JUMP_GE: u8 = 86
+
+const OP_JUMP_NOT_GE: u8 = 87
+
+const OP_JUMP_EQ: u8 = 88
+
+const OP_JUMP_NE: u8 = 89
+
+const OP_JUMP_SAME: u8 = 90
+
+const OP_JUMP_NOT_SAME: u8 = 91
+
+// r[a] = r[b].name; c = the slot.
+const OP_GET: u8 = 92
+
+// r[a] = r[b].length.
+const OP_GET_LENGTH: u8 = 93
+
+// r[b].name = r[a]; x: strict.
+const OP_SET: u8 = 94
+
+// The own property name of r[b] = r[a].
+const OP_DEFINE: u8 = 95
+
+// r[a] = r[b][r[c]].
+const OP_GET_INDEX: u8 = 96
+
+// r[b][r[c]] = r[a]; x: strict.
+const OP_SET_INDEX: u8 = 97
+
+// The own property r[c] of r[b] = r[a].
+const OP_DEFINE_INDEX: u8 = 98
+
+// The function r[a] is the method of that name of r[b]; x: METHOD_*.
+const OP_METHOD: u8 = 99
+
+// The same with the key r[c], which also names the function.
+const OP_METHOD_INDEX: u8 = 100
+
+// r[a] = delete r[b].name; x: strict.
+const OP_DELETE: u8 = 101
+
+// r[a] = delete r[b][r[c]].
+const OP_DELETE_INDEX: u8 = 102
+
+// r[a] = super.name with `this` r[b].
+const OP_GET_SUPER: u8 = 103
+
+// r[a] = super[r[c]].
+const OP_GET_SUPER_INDEX: u8 = 104
+
+// Super.name = r[a] with `this` r[b].
+const OP_SET_SUPER: u8 = 105
+
+const OP_SET_SUPER_INDEX: u8 = 106
+
+// r[a] = the private r[c] of r[b].
+const OP_GET_PRIVATE: u8 = 107
+
+const OP_SET_PRIVATE: u8 = 108
+
+// Gives r[b] the private r[c] = r[a]; x: PRIVATE_*.
+const OP_ADD_PRIVATE: u8 = 109
+
+// r[a] = whether r[b] has the private r[c].
+const OP_HAS_PRIVATE: u8 = 110
+
+// r[a] = a new private name: that of a field, of a method for x = 1 or of a static one for x = 2,
+// with the name of the class behind it.
+const OP_PRIVATE_NAME: u8 = 111
+
+// r[a] = {}.
+const OP_NEW_OBJECT: u8 = 112
+
+// r[a] = an object with c properties, the values from r[b] on; word 1 its shape; then the names, two a word.
+const OP_OBJECT: u8 = 113
+
+// r[a] = the array of c values from r[b] on.
+const OP_NEW_ARRAY: u8 = 114
+
+// Appends r[b] to the array r[a].
+const OP_PUSH: u8 = 115
+
+// Appends what r[b] iterates over.
+const OP_PUSH_ALL: u8 = 116
+
+// Copies the own properties of r[b] to r[a] but for the x keys from r[c] on.
+const OP_COPY_PROPERTIES: u8 = 117
+
+// r[a] = function c + x * 65536 of the unit within the scope r[b], NO_SCOPE for the function's own.
+const OP_CLOSURE: u8 = 118
+
+// r[a], r[a + 1] = the class with the constructor word 1, and its prototype, within r[b]; x: it extends r[a + 2].
+const OP_CLASS: u8 = 119
+
+// The prototype of the new object r[a] is r[b], if that can be one.
+const OP_SET_PROTOTYPE: u8 = 120
+
+// r[b] is the home object of the function r[a]: where its `super` starts.
+const OP_HOME: u8 = 121
+
+// r[b] gives the instances of the class r[a] their fields.
+const OP_SET_FIELDS: u8 = 122
+
+// r[a] = that function of the class r[b], or undefined.
+const OP_GET_FIELDS: u8 = 123
+
+// The function r[a] is called r[b].
+const OP_NAME_FUNCTION: u8 = 124
+
+// r[a] = the regular expression.
+const OP_REGEXP: u8 = 125
+
+// r[a] = the strings of a tagged template.
+const OP_TEMPLATE: u8 = 126
+
+// r[a] = the c strings from r[b] on as one.
+const OP_CONCAT: u8 = 127
+
+// r[a] = a call with c arguments: b = the first of its registers.
+const OP_CALL: u8 = 128
+
+// The same with the arguments in an array.
+const OP_CALL_LIST: u8 = 129
+
+// r[a] = new; x: `super(…)`, whose new.target is there already.
+const OP_NEW: u8 = 130
+
+const OP_NEW_LIST: u8 = 131
+
+// A call of something named `eval`; word 1 the scope, x: strict.
+const OP_CALL_EVAL: u8 = 132
+
+// r[a] = the constructor that r[b] extends.
+const OP_PARENT: u8 = 133
+
+// r[a].
+const OP_RETURN: u8 = 134
+
+const OP_RETURN_UNDEFINED: u8 = 135
+
+// From the constructor of a derived class: r[a], or `this` r[b].
+const OP_RETURN_NEW: u8 = 136
+
+// r[a]; x: it was thrown before.
+const OP_THROW: u8 = 137
+
+// r[a] = the arguments object; x: of strict code.
+const OP_ARGUMENTS: u8 = 138
+
+// The first c elements of the arguments object r[a] are the variables of the scope r[b] from word 1
+// on.
+const OP_MAP_ARGUMENTS: u8 = 139
+
+// r[a] = the array of the arguments from b on; c = the arguments object, when one was made.
+const OP_REST: u8 = 140
+
+// r[a] = `this` of sloppy code.
+const OP_THIS: u8 = 141
+
+// r[a] = new.target.
+const OP_NEW_TARGET: u8 = 142
+
+// Gives the caller a generator with this frame, r[a].
+const OP_START_GENERATOR: u8 = 143
+
+// r[a] = the state of an async function, with its promise.
+const OP_START_ASYNC: u8 = 144
+
+// r[a] = await r[b]; the state is r[c].
+const OP_AWAIT: u8 = 145
+
+// r[a] = yield r[b], r[a + 1] = how it goes on: HOW_*; the state is r[c]; x: YIELD_*.
+const OP_YIELD: u8 = 146
+
+// Resolves the promise of the state r[b] with r[a] and returns; x: rejects.
+const OP_END_ASYNC: u8 = 147
+
+// r[a], r[a + 1], r[a + 2] = the iterator of r[b], its `next`, whether it is done; x: async.
+const OP_ITERATE: u8 = 148
+
+// r[a] = the next value of the iterator r[b]; on by word 1 when it is done.
+const OP_NEXT: u8 = 149
+
+// The same; undefined when it is done.
+const OP_NEXT_VALUE: u8 = 150
+
+// r[a] = the array of the other values.
+const OP_NEXT_REST: u8 = 151
+
+// r[a] = what `next` of the iterator r[b] gives.
+const OP_NEXT_RESULT: u8 = 152
+
+// r[a] = the value of the iterator's result r[b]; on by word 1 when it is done; c = the iterator, or 0; x: OPEN_*.
+const OP_OPEN_RESULT: u8 = 153
+
+// Closes the iterator r[a] unless it is done; x: something was thrown.
+const OP_CLOSE: u8 = 154
+
+// r[a] = what `return` of the iterator r[b] gives, r[a + 1] = whether it has one and wasn't done; x: something was thrown.
+const OP_CLOSE_ASYNC: u8 = 155
+
+// r[a] = one step of yield* with the iterator r[b], given r[c] and how r[c + 1]; r[a + 1] = DELEGATE_*.
+const OP_DELEGATE: u8 = 156
+
+// Throws when r[a] isn't an object: an iterator's result.
+const OP_CHECK_RESULT: u8 = 157
+
+// r[a], r[a + 1] = the names of r[b] to walk.
+const OP_FOR_IN: u8 = 158
+
+// r[a] = the next name of r[b]; on by word 1 after the last.
+const OP_NEXT_NAME: u8 = 159
+
+// Throws when r[a] can't be destructured; the names are the first property and the source.
+const OP_CHECK_OBJECT: u8 = 160
+
+// r[a] = import(r[b], r[c]).
+const OP_IMPORT: u8 = 161
+
+// r[a] = import.meta.
+const OP_IMPORT_META: u8 = 162
+
+// Notes that r[b] is to be disposed of with r[a]; x: async.
+const OP_USE: u8 = 163
+
+// r[a] = the result of the next disposal of r[b]; r[a + 1] = whether to await it, or null at the end.
+const OP_DISPOSE: u8 = 164
+
+// r[a] = the error after r[b] was thrown by a disposal behind the error r[a].
+const OP_DISPOSE_FAILED: u8 = 165
+
+const OP_DEBUGGER: u8 = 166
+
+// Jumps when r[a] is the constant x of OP_LDC.
+const OP_JUMP_CONST: u8 = 167
+
+const OP_JUMP_NOT_CONST: u8 = 168
+
+// Jumps when r[a] === x.
+const OP_JUMP_SAME_INT: u8 = 169
+
+const OP_JUMP_NOT_SAME_INT: u8 = 170
+
+// Jumps when r[a] & word 1 isn't 0.
+const OP_JUMP_BITS: u8 = 171
+
+const OP_JUMP_NO_BITS: u8 = 172
+
+// Jumps by the integer r[a]. Word 1: the least that has a way of its own | the way of all others;
+// then b ways, two in a word.
+const OP_SWITCH_INT: u8 = 173
+
+// Jumps by the text r[a]. Word 1: 0 | the way of all others; then a hash table of b words, a power
+// of two: a string | its way. The strings get their places when the code is linked.
+const OP_SWITCH_TEXT: u8 = 174
+
+// How many words each takes; `OP_OBJECT` has its names behind them, the switches their ways.
+const OP_WORDS: [175]u8 = [
+    1,
+    2,
+    2,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    2,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    2,
+    3,
+    3,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    3,
+    3,
+    3,
+    3,
+    1,
+    1,
+    1,
+    2,
+    1,
+    2,
+    1,
+    2,
+    1,
+    2,
+    1,
+    1,
+    1,
+    1,
+    1,
+    2,
+    1,
+    2,
+    1,
+    1,
+    1,
+    1,
+    1,
+    2,
+    1,
+    1,
+    1,
+    1,
+    1,
+    2,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    2,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    2,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    2,
+    1,
+    1,
+    1,
+    2,
+    1,
+    1,
+    1,
+    1,
+    1,
+    2,
+    2,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    2,
+    2,
+    2,
+    2,
+]
+
+// Where each names strings and variables: LINK_*.
+const OP_LINKS: [175]u8 = [
+    0,
+    0,
+    4,
+    1,
+    0,
+    0,
+    0,
+    1,
+    0,
+    1,
+    1,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    5,
+    5,
+    6,
+    8,
+    8,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    8,
+    8,
+    8,
+    8,
+    0,
+    0,
+    0,
+    2,
+    0,
+    2,
+    0,
+    2,
+    0,
+    2,
+    0,
+    0,
+    0,
+    0,
+    0,
+    3,
+    0,
+    7,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    3,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    3,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    9,
+]

@@ -1,0 +1,235 @@
+import std
+import std::math
+import text::bigint
+
+// Exact time: a number of nanoseconds that 64 bits can't hold, for instants and time durations.
+// Kova has no 128-bit integers, and a second splits every unit evenly.
+
+pub const NANOS: i64 = 1_000_000_000
+
+pub const DAY_SECONDS: i64 = 86_400
+
+pub const DAY_NANOS: i64 = 86_400_000_000_000
+
+// `seconds` and, always upwards from there, `nanos` below 10^9.
+pub struct Span implements std::Equality {
+    pub seconds: i64,
+    pub nanos: i64,
+}
+
+pub fn Span.of(seconds: i64, nanos: i64) Span {
+    let rest: i64 = floor_mod(nanos, NANOS)
+    return Span{ seconds: seconds + (nanos - rest) / NANOS, nanos: rest }
+}
+
+pub fn Span.zero() Span {
+    return Span{ seconds: 0, nanos: 0 }
+}
+
+pub fn floor_mod(a: i64, b: i64) i64 {
+    let r: i64 = a % b
+    if r != 0 && (r < 0) != (b < 0) {
+        return r + b
+    }
+    return r
+}
+
+pub fn floor_quotient(a: i64, b: i64) i64 {
+    return (a - floor_mod(a, b)) / b
+}
+
+// `count` units of which `per_second` make a second; `count` is whole and may have more bits than
+// an integer holds, as long as the seconds don't.
+pub fn Span.of_units(count: f64, per_second: i64) Span {
+    // 53 bits and a power of two, divided digit by digit.
+    var mantissa: f64 = math::abs(count)
+    var doublings: u32 = 0
+    for mantissa >= 9007199254740992.0 {
+        mantissa /= 2.0
+        doublings += 1
+    }
+    let start = i64(mantissa)
+    var whole_seconds: i64 = start / per_second
+    var rest: i64 = start % per_second
+    for _ in 0..<doublings {
+        whole_seconds = whole_seconds * 2 + (rest * 2) / per_second
+        rest = (rest * 2) % per_second
+    }
+    if count < 0.0 {
+        return Span.of(-whole_seconds, -(rest * (NANOS / per_second)))
+    }
+    return Span.of(whole_seconds, rest * (NANOS / per_second))
+}
+
+pub fn (a: Span) + (b: Span) Span {
+    return Span.of(a.seconds + b.seconds, a.nanos + b.nanos)
+}
+
+pub fn (a: Span) - (b: Span) Span {
+    return Span.of(a.seconds - b.seconds, a.nanos - b.nanos)
+}
+
+pub fn -(a: Span) Span {
+    return Span.of(-a.seconds, -a.nanos)
+}
+
+pub fn (a: Span).plus_days(days: i64) Span {
+    return Span{ seconds: a.seconds + days * DAY_SECONDS, nanos: a.nanos }
+}
+
+// -1, 0 or 1.
+pub fn (a: Span).sign() i32 {
+    if a.seconds < 0 {
+        return -1
+    }
+    return i32(a.seconds > 0 || a.nanos > 0)
+}
+
+pub fn (a: Span).compare(b: Span) i32 {
+    return (a - b).sign()
+}
+
+pub fn (a: Span).magnitude() Span {
+    if a.seconds < 0 {
+        return -a
+    }
+    return a
+}
+
+// The nearest double to how many times `unit` goes into this.
+pub fn (a: Span).in_units(unit: Span) f64 {
+    return quotient(a.big(), unit.big())
+}
+
+// The nearest double to `n / d`, where `d` is positive.
+pub fn quotient(n: bigint::BigInt, d: bigint::BigInt) f64 {
+    let two: bigint::BigInt = bigint::BigInt.of(2)
+    var top: bigint::BigInt = n.clone()
+    if n.is_negative() {
+        top = n.negated()
+    }
+    // Enough bits for the quotient to have more than a double does, and a last one for the rest.
+    let bits: usize = 66 + d.bit_length()
+    let shifted: ?bigint::BigInt = top.shifted_left(bigint::BigInt.of(i64(bits)))
+    if shifted == null {
+        return f64.NAN
+    }
+    let q: bigint::Quotient = shifted.divided(d)
+    var scaled: bigint::BigInt = q.quotient.times(two)
+    if !q.remainder.is_zero() {
+        scaled = scaled.plus(bigint::BigInt.of(1))
+    }
+    var value: f64 = scaled.to_f64()
+    for _ in 0..=bits {
+        value /= 2.0
+    }
+    if n.is_negative() {
+        return -value
+    }
+    return value
+}
+
+// The whole number of nanoseconds.
+pub fn (a: Span).big() bigint::BigInt {
+    return (
+        bigint::BigInt
+        .of(a.seconds)
+        .times(bigint::BigInt.of(NANOS))
+        .plus(bigint::BigInt.of(a.nanos))
+    )
+}
+
+// ---- rounding --------------------------------------------------------------------------
+
+pub enum Rounding implements std::Equality {
+    Ceil,
+    Floor,
+    Expand,
+    Trunc,
+    HalfCeil,
+    HalfFloor,
+    HalfExpand,
+    HalfTrunc,
+    HalfEven,
+}
+
+pub fn Rounding.named(name: String) Rounding {
+    match name {
+        "ceil" => return Rounding.Ceil
+        "floor" => return Rounding.Floor
+        "expand" => return Rounding.Expand
+        "halfCeil" => return Rounding.HalfCeil
+        "halfFloor" => return Rounding.HalfFloor
+        "halfExpand" => return Rounding.HalfExpand
+        "halfTrunc" => return Rounding.HalfTrunc
+        "halfEven" => return Rounding.HalfEven
+        _ => return Rounding.Trunc
+    }
+}
+
+// `NegateRoundingMode`.
+pub fn (m: Rounding).mirrored() Rounding {
+    match m {
+        Rounding.Ceil => return Rounding.Floor
+        Rounding.Floor => return Rounding.Ceil
+        Rounding.HalfCeil => return Rounding.HalfFloor
+        Rounding.HalfFloor => return Rounding.HalfCeil
+        _ => return m
+    }
+}
+
+// Whether a value between two steps goes to the upper one. `half` says how the way from the lower
+// one compares to half a step, `even` whether the lower one is an even number of steps.
+pub fn (m: Rounding).goes_up(negative: bool, half: i32, even: bool) bool {
+    match m {
+        Rounding.Ceil => return true
+        Rounding.Floor => return false
+        Rounding.Expand => return !negative
+        Rounding.Trunc => return negative
+        _ => {}
+    }
+    if half != 0 {
+        return half > 0
+    }
+    match m {
+        Rounding.HalfCeil => return true
+        Rounding.HalfFloor => return false
+        Rounding.HalfExpand => return !negative
+        Rounding.HalfTrunc => return negative
+        _ => return !even
+    }
+}
+
+// Rounds to a multiple of `step`, which divides a day or is a number of days.
+pub fn (a: Span).rounded(step: Span, mode: Rounding, as_positive: bool) Span {
+    let negative: bool = a.seconds < 0 && !as_positive
+    if step.seconds < DAY_SECONDS {
+        let size: i64 = step.seconds * NANOS + step.nanos
+        let day: i64 = floor_quotient(a.seconds, DAY_SECONDS)
+        let time: i64 = (a.seconds - day * DAY_SECONDS) * NANOS + a.nanos
+        let part: i64 = time % size
+        if part == 0 {
+            return a
+        }
+        let is_even: bool = ((day & 1) * ((DAY_NANOS / size) & 1) + time / size) % 2 == 0
+        var near: i64 = time - part
+        if mode.goes_up(negative, sign_of(part * 2 - size), is_even) {
+            near += size
+        }
+        return Span.of(day * DAY_SECONDS, near)
+    }
+    let rest: i64 = floor_mod(a.seconds, step.seconds)
+    if rest == 0 && a.nanos == 0 {
+        return a
+    }
+    let even: bool = floor_quotient(a.seconds, step.seconds) % 2 == 0
+    let half: i32 = Span.of(rest * 2, a.nanos * 2).compare(step)
+    if mode.goes_up(negative, half, even) {
+        return Span{ seconds: a.seconds - rest + step.seconds, nanos: 0 }
+    }
+    return Span{ seconds: a.seconds - rest, nanos: 0 }
+}
+
+pub fn sign_of(n: i64) i32 {
+    return i32(n > 0) - i32(n < 0)
+}

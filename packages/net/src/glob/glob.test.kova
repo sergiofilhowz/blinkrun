@@ -1,0 +1,35 @@
+import std::testing
+
+fn hits(glob: String, address: String) bool {
+    let g: ?Glob = Glob.new(glob, "https://a.test/dir/page", false)
+    return g != null && g.matches(address)
+}
+
+// 33,440 more are compared with Playwright's own code by `tools/check_pure.py`.
+test "as Playwright matches" {
+    testing::expect(
+        hits("**/api/*", "https://a.test/x/api/1") && !hits("**/api/*", "https://a.test/api/1/2"),
+    )
+    testing::expect(hits("**/api/**", "https://a.test/api/1/2"))
+    testing::expect(
+        hits("**/*.{png,jpg}", "https://a.test/i.jpg")
+        && !hits("**/*.{png,jpg}", "https://a.test/i.gif"),
+    )
+    testing::expect(hits("/api/*", "https://a.test/api/x") && hits("./x", "https://a.test/dir/x"))
+    testing::expect(
+        hits("**/x?y=1", "https://a.test/x?y=1") && !hits("**/x?y=1", "https://a.test/xzy=1"),
+    )
+    testing::expect(
+        hits("https://A.TEST/Foo", "https://a.test/Foo")
+        && !hits("https://a.test/foo", "https://a.test/Foo"),
+    )
+    testing::expect(Glob.new("**/{a", null, false) == null)
+    let ws: ?Glob = Glob.new("/ws", "http://a.test", true)
+    testing::expect(ws != null && ws.matches("ws://a.test/ws"))
+}
+
+test "addresses with a base" {
+    testing::expect(with_base("http://a.test/x/", "./y") == "http://a.test/x/y")
+    testing::expect(with_base("http://a.test/x", "/y") == "http://a.test/y")
+    testing::expect(with_base(null, "/y") == "/y")
+}

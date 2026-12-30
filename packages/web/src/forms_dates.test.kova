@@ -1,0 +1,48 @@
+import std::testing
+
+fn (kind: InputKind).number_of(text: String) f64 {
+    let d: ?FieldDate = FieldDate.parse(kind, text)
+    if d == null {
+        return -1.0
+    }
+    return d.to_number()
+}
+
+fn week_of(ms: f64) String {
+    let d: ?FieldDate = FieldDate.from_ms(InputKind.Week, ms)
+    if d == null {
+        return ""
+    }
+    return d.to_text(SecondsShown.None)
+}
+
+test "what the texts of date fields count as, as Chromium says" {
+    testing::expect(InputKind.Date.number_of("2020-02-29") == 1582934400000.0)
+    testing::expect(InputKind.Date.number_of("2021-02-29") == -1.0)
+    testing::expect(InputKind.Date.number_of("0000-01-01") == -1.0)
+    testing::expect(InputKind.Date.number_of("10000-01-01") == 253402300800000.0)
+    testing::expect(InputKind.Month.number_of("0001-01") == -23628.0)
+    testing::expect(InputKind.Week.number_of("2020-W53") == 1609113600000.0)
+    testing::expect(InputKind.Week.number_of("2021-W53") == -1.0)
+    testing::expect(InputKind.Time.number_of("03:04:05.1") == 11045100.0)
+    testing::expect(InputKind.Time.number_of("03:04:") == -1.0)
+    testing::expect(InputKind.DateTimeLocal.number_of("2020-01-02 03:04") == 1577934240000.0)
+    testing::expect(InputKind.DateTimeLocal.number_of("275760-09-13T00:01") == -1.0)
+}
+
+test "weeks from days" {
+    testing::expect(week_of(1609113600000.0) == "2020-W53")
+    testing::expect(week_of(1609718400000.0) == "2021-W01")
+    testing::expect(week_of(0.0) == "1970-W01")
+    testing::expect(week_of(-86400000.0) == "1970-W01")
+    testing::expect(week_of(-345600000.0) == "1969-W52")
+}
+
+test "dates as the messages show them" {
+    let d: FieldDate = (
+        FieldDate.parse(InputKind.DateTimeLocal, "2020-01-02T03:04")
+        ?? FieldDate{ kind: InputKind.Date, .. }
+    )
+    testing::expect(d.shown(false, false) == "01/02/2020, 3:04 AM")
+    testing::expect(d.shown(true, false) == "02/01/2020, 03:04")
+}

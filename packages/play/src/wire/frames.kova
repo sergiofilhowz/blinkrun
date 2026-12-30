@@ -1,0 +1,49 @@
+// Messages over a stream of bytes: four bytes of length, the least first, then as many of the
+// message.
+
+// A length that no message has: the stream is out of step.
+const TOO_LONG: usize = 1 << 31
+
+pub struct Frames {
+    held: List<u8>,
+    at: usize,
+}
+
+pub fn Frames.new() Frames {
+    return Frames{ held: List<u8>.new(), at: 0 }
+}
+
+pub fn frame(message: []u8) List<u8> {
+    var out = List<u8>.new()
+    out->reserve(message.len() + 4)
+    for i in 0..<4 {
+        out->push(u8((message.len() >> (i * 8)) & 0xFF))
+    }
+    out->append(message)
+    return out
+}
+
+pub fn (f: mut Frames)->push(bytes: []u8) {
+    if f.at > 0 {
+        f.held->drop_first(f.at)
+        f.at = 0
+    }
+    f.held->append(bytes)
+}
+
+// The next whole message, null when it isn't all there yet.
+pub fn (f: mut Frames)->next() ?List<u8> {
+    if f.held.len() - f.at < 4 {
+        return null
+    }
+    var length: usize = 0
+    for i in 0..<4 {
+        length = length | (usize(f.held[f.at + i]) << (i * 8))
+    }
+    if length >= TOO_LONG || f.held.len() - f.at - 4 < length {
+        return null
+    }
+    let start: usize = f.at + 4
+    f.at = start + length
+    return f.held[start..<(start + length)].clone()
+}

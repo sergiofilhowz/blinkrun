@@ -1,0 +1,504 @@
+// Custom properties: the sets elements see, and `var()`, `env()` and `attr()` replaced in the texts
+// of values.
+
+const NOT_SET: u32 = 0
+
+// The text of a custom property in a set, 0 when it has none.
+pub fn (t: StyleTables).variable(set: u32, name: u32) u32 {
+    var at: u32 = set
+    var first = true
+    for at != 0 {
+        let here: Variables = t.variables[usize(at)]
+        if first {
+            let own_value: ?u32 = find_variable(here.local, name)
+            if own_value != null {
+                return own_value
+            }
+            first = false
+        }
+        let value: ?u32 = find_variable(here.items, name)
+        if value != null {
+            return value
+        }
+        at = here.base
+    }
+    return t.registered_initial(name)
+}
+
+fn find_variable(items: List<Variable>, name: u32) ?u32 {
+    var low: usize = 0
+    var high: usize = items.len()
+    for low < high {
+        let middle: usize = (low + high) / 2
+        if items[middle].name == name {
+            return items[middle].value
+        }
+        if items[middle].name < name {
+            low = middle + 1
+        } else {
+            high = middle
+        }
+    }
+    return null
+}
+
+fn put_variable(items: mut List<Variable>, name: u32, value: u32) {
+    var at: usize = items.len()
+    for at > 0 && items[at - 1].name >= name {
+        at -= 1
+    }
+    if at < items.len() && items[at].name == name {
+        items[at].value = value
+    } else {
+        items->insert_at(at, Variable{ name: name, value: value })
+    }
+}
+
+const DEEPEST_CHAIN: u32 = 6
+
+// The set of an element that declares `items` below a parent with the set `base`.
+fn (t: mut StyleTables)->variable_set(base: u32, items: List<Variable>, local: List<Variable>) u32 {
+    let parent: u32
+    // What isn't inherited ends with the parent.
+    if base != 0 && t.variables[usize(base)].local.len() > 0 {
+        let above: Variables = t.variables[usize(base)].clone()
+        let bare = Variables{
+            base: above.base,
+            depth: above.depth,
+            items: above.items.clone(),
+            local: List<Variable>.new(),
+        }
+        parent = t->keep_variables(own bare)
+    } else {
+        parent = base
+    }
+    if items.len() == 0 && local.len() == 0 {
+        return parent
+    }
+    var made = Variables{ base: parent, depth: 1, items: items.clone(), local: local.clone() }
+    if parent != 0 {
+        made.depth = t.variables[usize(parent)].depth + 1
+    }
+    // A long chain is laid flat.
+    if made.depth > DEEPEST_CHAIN {
+        var flat = List<Variable>.new()
+        t.gather_variables(mut flat, parent)
+        for one in items {
+            put_variable(mut flat, one.name, one.value)
+        }
+        made = Variables{ base: 0, depth: 1, items: own flat, local: local.clone() }
+    }
+    return t->keep_variables(own made)
+}
+
+fn (t: StyleTables).gather_variables(flat: mut List<Variable>, set: u32) {
+    if set == 0 {
+        return
+    }
+    t.gather_variables(mut flat, t.variables[usize(set)].base)
+    for one in t.variables[usize(set)].items {
+        put_variable(mut flat, one.name, one.value)
+    }
+}
+
+// Whether a set says anything of a property that inherits, be it that it has no value.
+fn (t: StyleTables).names_variable(set: u32, name: u32) bool {
+    var at: u32 = set
+    for at != 0 {
+        if find_variable(t.variables[usize(at)].items, name) != null {
+            return true
+        }
+        at = t.variables[usize(at)].base
+    }
+    return false
+}
+
+// All custom properties of a set, by name.
+pub fn (t: StyleTables).variables_of(set: u32) List<Variable> {
+    var flat = List<Variable>.new()
+    t.gather_variables(mut flat, set)
+    for one in t.variables[usize(set)].local {
+        put_variable(mut flat, one.name, one.value)
+    }
+    return flat
+}
+
+fn (t: mut StyleTables)->keep_variables(one: own Variables) u32 {
+    var h: u64 = mix(HASH_START, u64(one.base))
+    for item in one.items {
+        h = mix(h, (u64(item.name) << 32) | u64(item.value))
+    }
+    h = mix(h, 7)
+    for item in one.local {
+        h = mix(h, (u64(item.name) << 32) | u64(item.value))
+    }
+    for {
+        let known: ?u32 = t.variable_index.get(h)
+        if known == null {
+            break
+        }
+        if t.variables[usize(known)] == one {
+            return known
+        }
+        h +%= 1
+    }
+    let id: u32 = u32(t.variables.len())
+    t.variables->push(own one)
+    t.variable_index->put(h, id)
+    return id
+}
+
+// The custom properties that a text names, 0 among them when it depends on more than those.
+fn (t: StyleTables).names_in(text: u32) List<u32> {
+    var names = List<u32>.new()
+    var s: Scanner = Scanner.open(t.texts[usize(text)])
+    var in_var = false
+    for !s.at_end() {
+        if s.kind == Token.Function {
+            in_var = s.is("var")
+            if s.is("attr") {
+                names->push(0)
+            }
+        } else {
+            if in_var && s.kind == Token.Ident {
+                // One that no text of a sheet has isn't set.
+                let name: ?u32 = t.text_index.get(s.name())
+                if name == null {
+                    names->push(0)
+                } else {
+                    names->push(name)
+                }
+            }
+            in_var = false
+        }
+        s->next()
+    }
+    return names
+}
+
+// ---- substitution ----------------------------------------------------------------------
+
+// The text of a custom property that is set to nothing, which isn't the same as one that isn't set.
+const EMPTY_VALUE: u32 = 1
+
+fn (t: mut StyleTables)->value_text_id(text: String) u32 {
+    if text == "" {
+        return EMPTY_VALUE
+    }
+    return t->text(text)
+}
+
+const LONGEST_VALUE: usize = 1_000_000
+
+// The text with its functions replaced, null when one of them has nothing to stand for it. `near`
+// holds what the element itself declares while its set isn't made yet.
+fn (t: mut StyleTables)->substitute(
+    text: u32,
+    set: u32,
+    near: List<Variable>,
+    attributes: List<AttributeText>,
+) ?u32 {
+    let known: ?u32 = t.substituted.get((u64(text) << 32) | u64(set))
+    if near.len() == 0 && known != null {
+        if known == INVALID_TEXT {
+            return null
+        }
+        return known
+    }
+    var out = ""
+    var s: Scanner = Scanner.open(t.texts[usize(text)])
+    var uses_attributes = false
+    let fine: bool = t.replace_functions(
+        mut out,
+        mut s,
+        0,
+        set,
+        near,
+        attributes,
+        mut uses_attributes,
+    )
+    let id: u32
+    if fine && out.len() < LONGEST_VALUE {
+        id = t->value_text_id(out)
+    } else {
+        id = INVALID_TEXT
+    }
+    if !uses_attributes && near.len() == 0 {
+        t.substituted->put((u64(text) << 32) | u64(set), id)
+    }
+    if id == INVALID_TEXT {
+        return null
+    }
+    return id
+}
+
+const INVALID_TEXT: u32 = 0xFFFFFFFF
+
+pub struct AttributeText {
+    pub name: String,
+    pub value: String,
+}
+
+// Copies the text from `begin`, before the token at hand, to the end, or to the parenthesis that
+// closes the function around it.
+fn (t: StyleTables).replace_functions(
+    out: mut String,
+    s: mut Scanner,
+    begin: usize,
+    set: u32,
+    near: List<Variable>,
+    attributes: List<AttributeText>,
+    uses_attributes: mut bool,
+) bool {
+    var depth: u32 = 0
+    var from: usize = begin
+    for {
+        match s.kind {
+            Token.End => {
+                if from < s.limit {
+                    append_piece(mut out, s.text[from..<s.limit])
+                }
+                return true
+            }
+            Token.OpenParen, Token.OpenSquare, Token.OpenCurly => depth += 1
+            Token.CloseParen, Token.CloseSquare, Token.CloseCurly => {
+                if depth == 0 {
+                    append_piece(mut out, s.text[from..<s.start])
+                    return true
+                }
+                depth -= 1
+            }
+            Token.Function => {
+                let name: u16 = find_keyword(s.name())
+                if name == KW_VAR || name == KW_ENV || name == KW_ATTR {
+                    append_piece(mut out, without_last_comments(s.text[from..<s.start]))
+                    s->next()
+                    var found: ?String = null
+                    match name {
+                        KW_VAR => {
+                            if s.kind != Token.Ident || !s.name().starts_with("--") {
+                                return false
+                            }
+                            let id: ?u32 = t.text_index.get(s.name())
+                            if id != null {
+                                var value: u32 = t.variable(set, id)
+                                for one in near {
+                                    if one.name == id {
+                                        value = one.value
+                                    }
+                                }
+                                if value != NOT_SET {
+                                    found = t.texts[usize(value)].clone()
+                                }
+                            }
+                            s->next()
+                        }
+                        KW_ENV => {
+                            found = environment_value(s.name())
+                            s->next()
+                            for s.kind == Token.Number {
+                                s->next()
+                            }
+                        }
+                        _ => {
+                            uses_attributes.* = true
+                            found = s->attribute_value(attributes)
+                        }
+                    }
+                    if s.kind == Token.Comma {
+                        let after: usize = s.stop
+                        s->next()
+                        var fallback = ""
+                        let fine: bool = t.replace_functions(
+                            mut fallback,
+                            mut s,
+                            after,
+                            set,
+                            near,
+                            attributes,
+                            mut uses_attributes,
+                        )
+                        if found == null {
+                            if !fine {
+                                return false
+                            }
+                            if name == KW_VAR {
+                                found = fallback.trim().clone()
+                            } else {
+                                found = own fallback
+                            }
+                        }
+                    } else if s.kind != Token.CloseParen && s.kind != Token.End {
+                        return false
+                    }
+                    if found == null {
+                        return false
+                    }
+                    append_piece(mut out, found)
+                    from = s.stop
+                    s->next()
+                    continue
+                }
+                depth += 1
+            }
+            Token.BadText, Token.BadUrl => return false
+            _ => {}
+        }
+        s->next()
+    }
+}
+
+// Adds a piece without letting it run into the one before: `var(--a)px` isn't a dimension.
+fn append_piece(out: mut String, piece: String) {
+    if piece.len() == 0 {
+        return
+    }
+    if out.len() > 0 {
+        let last: u8 = out[out.len() - 1]
+        let first: u8 = piece[0]
+        if (
+            !has_class(last, SPACE)
+            && !has_class(first, SPACE)
+            && !never_joins(last)
+            && !never_joins(first)
+            && run_together(out, piece)
+        ) {
+            out->append("/**/")
+        }
+    }
+    out->append(piece)
+}
+
+// Whether a byte at the end or the beginning of a text is a token that no other one can become part
+// of.
+fn never_joins(b: u8) bool {
+    match b {
+        ')', ',', ';', ':', '[', ']', '{', '}', '"', '\'' => return true
+        _ => return false
+    }
+}
+
+// Whether the last token of a text and the first one of another would be read as something else
+// side by side.
+fn run_together(before: String, after: String) bool {
+    var s: Scanner = Scanner.open(before)
+    var last: Token = Token.End
+    var last_mark: u8 = 0
+    for !s.at_end() {
+        last = s.kind
+        last_mark = s.text[s.start]
+        s->next()
+    }
+    let n: Scanner = Scanner.open(after)
+    if n.at_end() || n.spaced || last == Token.End {
+        return false
+    }
+    let mark: u8 = n.text[n.start]
+    let is_named: bool
+    let is_number: bool
+    match n.kind {
+        Token.Ident, Token.Function, Token.Url, Token.BadUrl => {
+            is_named = true
+            is_number = false
+        }
+        Token.Number, Token.Percent, Token.Dimension => {
+            is_named = false
+            is_number = true
+        }
+        _ => {
+            is_named = false
+            is_number = false
+        }
+    }
+    let is_dash: bool = n.kind == Token.Cdc || (n.kind == Token.Delim && mark == '-')
+    match last {
+        Token.Ident => return is_named || is_number || is_dash || n.kind == Token.OpenParen
+        Token.AtKeyword, Token.Hash, Token.Dimension => return is_named || is_number || is_dash
+        Token.Number => return is_named || is_number || (n.kind == Token.Delim && mark == '%')
+        Token.Delim => {
+            match last_mark {
+                '#', '-' => return is_named || is_number || is_dash
+                '@' => return is_named || is_dash
+                '.', '+' => return is_number
+                '/' => return n.kind == Token.Delim && mark == '*'
+                _ => return false
+            }
+        }
+        _ => return false
+    }
+}
+
+// A text without the comments at its end.
+fn without_last_comments(text: String) String in text {
+    var end: usize = text.len()
+    for end >= 4 && text[end - 1] == '/' && text[end - 2] == '*' {
+        var at: usize = end - 3
+        for at > 0 && !(text[at - 1] == '/' && text[at] == '*') {
+            at -= 1
+        }
+        if at == 0 {
+            break
+        }
+        end = at - 1
+    }
+    return text[0..<end]
+}
+
+fn environment_value(name: String) ?String {
+    match name {
+        "safe-area-inset-top",
+        "safe-area-inset-right",
+        "safe-area-inset-bottom",
+        "safe-area-inset-left",
+        "safe-area-max-inset-bottom",
+        "keyboard-inset-top",
+        "keyboard-inset-right",
+        "keyboard-inset-bottom",
+        "keyboard-inset-left",
+        "keyboard-inset-width",
+        "keyboard-inset-height" => return "0px"
+        _ => return null
+    }
+}
+
+// `attr(name)`, `attr(name type(<length>))`, `attr(name px)`: from the name to the comma or the
+// parenthesis.
+fn (s: mut Scanner)->attribute_value(attributes: List<AttributeText>) ?String {
+    if s.kind != Token.Ident {
+        return null
+    }
+    var value: ?String = null
+    for one in attributes {
+        if same_ignoring_case(s.name(), one.name) {
+            value = one.value.clone()
+        }
+    }
+    s->next()
+    var raw = true
+    var unit = ""
+    if s.kind == Token.Function {
+        raw = false
+        s->skip_item()
+    } else if s.kind == Token.Ident {
+        raw = s.is("raw-string") || s.is("string")
+        if !raw && !s.is("number") {
+            unit = lower_text(s.name())
+        }
+        s->next()
+    } else if s.kind == Token.Delim {
+        unit = "%"
+        s->next()
+    }
+    if value == null {
+        return null
+    }
+    if raw {
+        var quoted = ""
+        append_quoted(mut quoted, value)
+        return quoted
+    }
+    if unit != "" {
+        value->append(unit)
+    }
+    return value
+}

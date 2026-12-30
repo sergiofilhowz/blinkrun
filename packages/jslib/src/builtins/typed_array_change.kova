@@ -1,0 +1,292 @@
+import jsvm
+import std::math
+
+// The methods of typed arrays that change them, or make others from their bytes.
+
+fn view_fill(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: View = try this_view(mut vm, mut host, args, "fill", false)
+    let x: Value = try element_value(mut vm, mut host, v.kind, vm.arg(args, 0))
+    let length = f64(v.length)
+    let start: f64 = try relative_arg(mut vm, mut host, vm.arg(args, 1), length, 0.0)
+    let end: f64 = try relative_arg(mut vm, mut host, vm.arg(args, 2), length, length)
+    if vm.view_is_out_of_bounds(v.v) {
+        return out_of_bounds(mut vm, "%TypedArray%.prototype.fill")
+    }
+    let stop: f64 = math::min(end, f64(vm.view_length(v.v)))
+    if start < stop {
+        vm->hurry(u32(stop - start) / AT_ONCE)
+        for i in u32(start)..<u32(stop) {
+            write_item(mut vm, v.v, v.kind, i, x)
+        }
+    }
+    return v.v
+}
+
+fn view_copy_within(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: View = try this_view(mut vm, mut host, args, "copyWithin", false)
+    let length = f64(v.length)
+    let to: f64 = try relative_arg(mut vm, mut host, vm.arg(args, 0), length, 0.0)
+    let from: f64 = try relative_arg(mut vm, mut host, vm.arg(args, 1), length, 0.0)
+    let end: f64 = try relative_arg(mut vm, mut host, vm.arg(args, 2), length, length)
+    var count: f64 = math::min(end - from, length - to)
+    if count <= 0.0 {
+        return v.v
+    }
+    if vm.view_is_out_of_bounds(v.v) {
+        return out_of_bounds(mut vm, "%TypedArray%.prototype.copyWithin")
+    }
+    let have = f64(vm.view_length(v.v))
+    count = math::min(count, math::min(have - from, have - to))
+    if count > 0.0 {
+        let size: u32 = v.kind.size()
+        let n: u32 = u32(count) * size
+        copy_bytes(mut vm, v.v, u32(from) * size, v.v, u32(to) * size, n)
+    }
+    return v.v
+}
+
+fn view_reverse(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: View = try this_view(mut vm, mut host, args, "reverse", false)
+    for i in 0..<(v.length / 2) {
+        let a: Value = read_item(mut vm, v.v, v.kind, i)
+        let b: Value = read_item(mut vm, v.v, v.kind, v.length - 1 - i)
+        write_item(mut vm, v.v, v.kind, i, b)
+        write_item(mut vm, v.v, v.kind, v.length - 1 - i, a)
+    }
+    return v.v
+}
+
+fn bad_offset(vm: mut Vm) Thrown {
+    return vm->throw_range("offset is out of bounds")
+}
+
+fn view_set(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: Value = args.this
+    let kind: ?jsvm::Elements = vm.typed_array_kind(v)
+    if kind == null || kind == jsvm::Elements.View {
+        return vm->throw_type("this is not a typed array.")
+    }
+    let offset: f64 = try vm->to_integer(mut host, vm.arg(args, 1))
+    if offset < 0.0 {
+        return bad_offset(mut vm)
+    }
+    let name = "%TypedArray%.prototype.set"
+    if vm.view_is_out_of_bounds(v) {
+        return out_of_bounds(mut vm, name)
+    }
+    let length = f64(vm.view_length(v))
+    let source: Value = vm.arg(args, 0)
+    let from: ?jsvm::Elements = vm.typed_array_kind(source)
+    if from != null && from != jsvm::Elements.View {
+        if vm.view_is_out_of_bounds(source) {
+            return out_of_bounds(mut vm, name)
+        }
+        let count: u32 = vm.view_length(source)
+        if f64(count) + offset > length {
+            return bad_offset(mut vm)
+        }
+        if holds_bigints(from) != holds_bigints(kind) {
+            return cannot_mix(mut vm)
+        }
+        copy_items_between(mut vm, source, from, 0, v, kind, u32(offset), count)
+        return UNDEFINED
+    }
+    if source.is_nullish() {
+        return null_object(mut vm)
+    }
+    let o: Value = try vm->to_object(mut host, source)
+    let count: f64 = try length_of(mut vm, mut host, o)
+    if count + offset > length {
+        return bad_offset(mut vm)
+    }
+    for i in 0..<u32(count) {
+        let x: Value = try vm->get(mut host, o, jsvm::Key.index(i))
+        try put_item(mut vm, mut host, v, kind, u32(offset) + i, x)
+    }
+    return UNDEFINED
+}
+
+fn view_slice(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: View = try this_view(mut vm, mut host, args, "slice", true)
+    let length = f64(v.length)
+    let start: f64 = try relative_arg(mut vm, mut host, vm.arg(args, 0), length, 0.0)
+    let end: f64 = try relative_arg(mut vm, mut host, vm.arg(args, 1), length, length)
+    let count: f64 = math::max(end - start, 0.0)
+    let name = "%TypedArray%.prototype.slice"
+    let to: Value = try species_view(mut vm, mut host, v.v, v.kind, count, name)
+    if count == 0.0 {
+        return to
+    }
+    if vm.view_is_out_of_bounds(v.v) {
+        return out_of_bounds(mut vm, name)
+    }
+    let stop: f64 = math::min(end, f64(vm.view_length(v.v)))
+    if start >= stop {
+        return to
+    }
+    let kind: jsvm::Elements = vm.typed_array_kind(to) ?? v.kind
+    let n: u32 = math::min(u32(stop - start), vm.view_length(to))
+    if kind == v.kind && vm.view_buffer(to) == vm.view_buffer(v.v) {
+        // The specification copies byte by byte from the front, which shows when they overlap.
+        for i in 0..<(n * kind.size()) {
+            let from_at: u32 = u32(start) * kind.size() + i
+            copy_bytes(mut vm, v.v, from_at, to, i, 1)
+        }
+        return to
+    }
+    copy_items_between(mut vm, v.v, v.kind, u32(start), to, kind, 0, n)
+    return to
+}
+
+fn view_subarray(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: Value = args.this
+    let name = "%TypedArray%.prototype.subarray"
+    let kind: ?jsvm::Elements = vm.typed_array_kind(v)
+    if kind == null || kind == jsvm::Elements.View {
+        return wrong_receiver(mut vm, mut host, name, v)
+    }
+    let length = f64(vm.view_length(v))
+    let start: f64 = try relative_arg(mut vm, mut host, vm.arg(args, 0), length, 0.0)
+    let end_arg: Value = vm.arg(args, 1)
+    let tracks: bool = vm.view_tracks(v) && end_arg.is_undefined()
+    let end: f64 = try relative_arg(mut vm, mut host, end_arg, length, length)
+    let begin: f64 = f64(vm.view_offset(v)) + start * f64(kind.size())
+    let b: Value = vm.view_buffer(v)
+    var list: List<Value> = List<Value>.from([b, jsvm::Value.number(begin)])
+    if !tracks {
+        list->push(jsvm::Value.number(math::max(end - start, 0.0)))
+    }
+    let usual: Value = usual_constructor(vm, kind)
+    let c: Value = try species_constructor(mut vm, mut host, v, usual)
+    let made: Value = try vm->construct(mut host, c, list)
+    let made_kind: jsvm::Elements = try check_view(mut vm, mut host, made, name)
+    if holds_bigints(made_kind) != holds_bigints(kind) {
+        return cannot_mix(mut vm)
+    }
+    return made
+}
+
+// The order of the elements when there is no comparison function: -0 before 0, NaN last.
+fn number_before(a: f64, b: f64) bool {
+    if math::is_nan(a) {
+        return false
+    }
+    if math::is_nan(b) {
+        return true
+    }
+    if a == 0.0 && b == 0.0 {
+        return is_negative_zero(a) && !is_negative_zero(b)
+    }
+    return a < b
+}
+
+// The elements of a view in order.
+fn sorted_items(vm: mut Vm, host: mut Host, v: View, f: Value) List<Value>!Thrown {
+    var items = List<Value>.new()
+    items->reserve(usize(v.length))
+    for i in 0..<v.length {
+        items->push(read_item(mut vm, v.v, v.kind, i))
+    }
+    if !f.is_undefined() {
+        if items.len() < 2 {
+            return items
+        }
+        var source: List<Value> = items.clone()
+        try merge_sort(mut vm, mut host, f, mut source, 0, items.len(), mut items)
+        return items
+    }
+    if v.kind == jsvm::Elements.BigUint64 {
+        var numbers = List<u64>.new()
+        for x in items {
+            numbers->push(vm.bigint_to_u64(x))
+        }
+        numbers->sort()
+        for i, n in numbers {
+            items[i] = vm->bigint_from_u64(n)
+        }
+        return items
+    }
+    if v.kind == jsvm::Elements.BigInt64 {
+        var numbers = List<i64>.new()
+        for x in items {
+            numbers->push(i64.wrap(vm.bigint_to_u64(x)))
+        }
+        numbers->sort()
+        for i, n in numbers {
+            items[i] = vm->bigint_from_i64(n)
+        }
+        return items
+    }
+    items->sort_by(fn(a: Value, b: Value) bool {
+        return number_before(a.as_number(), b.as_number())
+    })
+    return items
+}
+
+// V8 sorts typed arrays with this merge sort, not with TimSort: an inconsistent comparison shows
+// the difference. `target` holds the same items as `source` at the start, the sorted ones at the
+// end.
+fn merge_sort(
+    vm: mut Vm,
+    host: mut Host,
+    f: Value,
+    source: mut List<Value>,
+    from: usize,
+    to: usize,
+    target: mut List<Value>,
+) !Thrown {
+    let middle: usize = from + ((to - from) >> 1)
+    if middle - from > 1 {
+        try merge_sort(mut vm, mut host, f, mut target, from, middle, mut source)
+    }
+    if to - middle > 1 {
+        try merge_sort(mut vm, mut host, f, mut target, middle, to, mut source)
+    }
+    var left: usize = from
+    var right: usize = middle
+    for at in from..<to {
+        if left < middle && right >= to {
+            target[at] = source[left]
+            left += 1
+        } else if left < middle {
+            let r: Value = try vm->call(mut host, f, UNDEFINED, [source[left], source[right]])
+            let n: f64 = try vm->to_number(mut host, r)
+            if n > 0.0 {
+                target[at] = source[right]
+                right += 1
+            } else {
+                target[at] = source[left]
+                left += 1
+            }
+        } else {
+            target[at] = source[right]
+            right += 1
+        }
+    }
+}
+
+fn view_sort(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let f: Value = vm.arg(args, 0)
+    try check_comparison(mut vm, mut host, f)
+    let v: View = try this_view(mut vm, mut host, args, "sort", true)
+    vm->hurry(v.length / AT_ONCE)
+    let items: List<Value> = try sorted_items(mut vm, mut host, v, f)
+    for i, x in items {
+        write_item(mut vm, v.v, v.kind, u32(i), x)
+    }
+    return v.v
+}
+
+fn view_to_sorted(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let f: Value = vm.arg(args, 0)
+    try check_comparison(mut vm, mut host, f)
+    let v: View = try this_view(mut vm, mut host, args, "toSorted", true)
+    let proto: Value = vm.intrinsic(kind_prototype(v.kind))
+    let to: Value = try new_view(mut vm, v.kind, proto, f64(v.length))
+    vm->hurry(v.length / AT_ONCE)
+    let items: List<Value> = try sorted_items(mut vm, mut host, v, f)
+    for i, x in items {
+        write_item(mut vm, to, v.kind, u32(i), x)
+    }
+    return to
+}

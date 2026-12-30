@@ -1,0 +1,124 @@
+import gfx
+import jslib
+import std
+import std::fs
+import std::mem
+import std::testing
+
+fn is_as(s: gfx::Surface, picture: Picture) bool {
+    if s.width != picture.width || s.height != picture.height {
+        return false
+    }
+    for i in 0..<s.pixels.len() {
+        if s.pixels[i] != u32.from_little_endian(picture.pixels[(i * 4)..<(i * 4 + 4)]) {
+            return false
+        }
+    }
+    return true
+}
+
+const SKETCHED_STYLE: String = "<style>body{margin:0}img{width:30px;height:20px}div{width:90px;background:teal}"
+
+const SKETCHED_DRAWING: String = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='30' height='20'><rect width='30' height='20' fill='%23f00'/></svg>"
+
+// The last ones only change the canvas.
+const CHANGES: [_]String = [
+    "window.x = c.getContext('2d'); x.fillStyle = 'blue'; x.fillRect(5, 5, 9, 9)",
+    "a.style.background = 'orange'",
+    "f.contentDocument.body.style.background = 'pink'; p.value = 'typed'",
+    "a.textContent = 'other text'; a.style.font = '20px serif'",
+    "i.remove()",
+    "x.fillRect(0, 0, 30, 2)",
+    "x.fillRect(0, 9, 30, 2)",
+]
+
+struct Sketched {
+    machine: Machine,
+    book: SketchBook,
+    sketches: List<Sketch>,
+    pictures: List<Picture>,
+}
+
+// The tab is gone when this returns.
+fn sketched(fonts: own ?gfx::FontSystem) Sketched {
+    let template: Tab = Tab.template(jslib::template())
+    var tab: Tab = template.open(TabOptions{ .. })
+    tab.page.shared.machine.fonts = own fonts
+    var now: f64 = tab.page.clock.origin + 60000.0
+    tab->run_tasks(template, now)
+    let images = "<img src='${SMALL_PNG}'><img src=\"${SKETCHED_DRAWING}\"><img style='width:50px;height:12px' src=\"${SKETCHED_DRAWING}\">"
+    let inner: String = "${SKETCHED_STYLE}</style>${images}in".replace_all("\"", "&quot;")
+    tab->set_content(
+        tab.page.frame,
+        "${SKETCHED_STYLE}@font-face{font-family:Boxes;src:${BOXES}}</style><div id=a>one</div><p style='font-family:Boxes'>abc</p><canvas id=c width=30 height=30></canvas><input id=p><b id=i>${images}</b><iframe id=f srcdoc=\"${inner}\"></iframe>",
+    )
+    for _ in 0..<6 {
+        now += 16.0
+        tab->run_tasks(template, now)
+        tab->render(now)
+    }
+    let how = Paint{ scale: 0.625, hide_caret: false, .. }
+    var index: SketchIndex = SketchIndex.new()
+    var book: SketchBook = SketchBook.new()
+    var pictures = List<Picture>.new()
+    var sketches = List<Sketch>.new()
+    for script in CHANGES {
+        tab->run_script(script)
+        now += 16.0
+        tab->run_tasks(template, now)
+        tab->render(now)
+        pictures->push(tab->paint(how))
+        var sketch: Sketch = tab->sketch(how, mut index)
+        testing::expect(sketch.size() > 0)
+        testing::expect(
+            sketch.sides()
+            == [pictures[pictures.len() - 1].width, pictures[pictures.len() - 1].height],
+        )
+        book->take_in(mut sketch)
+        sketches->push(own sketch)
+        // It takes nothing from the page.
+        let is_same: bool = tab->paint(how).pixels == pictures[pictures.len() - 1].pixels
+        testing::expect(is_same)
+    }
+    return Sketched{
+        machine: mem::replace(mut tab.page.shared.machine, Machine{ .. }),
+        book: own book,
+        sketches: own sketches,
+        pictures: own pictures,
+    }
+}
+
+test "a sketch that is painted when its tab has gone shows the page as it was" (io: std::Io) {
+    let fonts: ?gfx::FontSystem
+    if try fs::stat(FONTS, io) != null {
+        fonts = try gfx::FontSystem.open([FONTS], io)
+    } else {
+        fonts = null
+    }
+    var s: Sketched = sketched(own fonts)
+    for i in 1..<s.pictures.len() {
+        let has_changed: bool = s.pictures[i].pixels != s.pictures[i - 1].pixels
+        if !has_changed {
+            panic("change ${i} shows nothing")
+        }
+    }
+    for i in 0..<s.sketches.len() {
+        if !is_as(s.machine->paint_sketch(s.sketches[i], s.book), s.pictures[i]) {
+            panic("sketch ${i} is another picture")
+        }
+    }
+    // What the page and its frame show is there once, a drawing in each of its sizes, and the
+    // canvas as often as it has changed.
+    testing::expect(s.book.pictures.len() == 4 && s.book.drawings.len() == 2)
+}
+
+test "px that no later sketch shows can go" {
+    var s: Sketched = sketched(null)
+    let last: usize = s.sketches.len() - 1
+    var freed = List<usize>.new()
+    for i in 0..<last {
+        freed->push(s.book->forget_px(s.sketches[i], s.sketches[i + 1]))
+    }
+    testing::expect(freed == [0, 0, 0, 0, 3600, 3600])
+    testing::expect(is_as(s.machine->paint_sketch(s.sketches[last], s.book), s.pictures[last]))
+}

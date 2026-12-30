@@ -1,0 +1,13 @@
+import std::testing
+
+test "what repeats is kept a limited number of times" {
+    var log = Log.new()
+    log->say("waiting for x")
+    for _ in 0..<1000 {
+        log->next_try()
+        log->say("  locator resolved to 0 elements")
+        log->say("  unexpected value \"0\"")
+    }
+    testing::expect(log.lines.len() < 200 && log.lines.len() > 100)
+    testing::expect(log.lines[log.lines.len() - 1] == "  unexpected value \"0\"")
+}

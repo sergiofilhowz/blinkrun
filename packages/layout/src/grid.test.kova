@@ -1,0 +1,32 @@
+import std::testing
+
+// The sizes are Chromium's.
+test "the sizes of a grid's tracks" {
+    let cases: [6]String = [
+        "grid-template-columns: repeat(auto-fit, 40px); gap: 5px | 1 | 40.0 0.0 0.0 0.0 0.0 0.0 | 10.0",
+        "grid-template-columns: 1fr 2fr; grid-auto-rows: 7px | 3 | 100.0 200.0 | 7.0 7.0",
+        "grid-template-columns: repeat(3, 10px 20px) | 2 | 10.0 20.0 10.0 20.0 10.0 20.0 | 10.0",
+        "grid-template-columns: repeat(3, 1fr); width: 100px | 1 | 33.328125 33.328125 33.328125 | 10.0",
+        "height: 100px | 0 |  | ",
+        "display: block | 1 |  | ",
+    ]
+    for case in cases {
+        var fields = List<String>.new()
+        for field in case.split("|") {
+            fields->push(field.trim().clone())
+        }
+        let items: String = "<i style='width: 9px; height: 10px'></i>".repeat(
+            usize.parse(fields[1]) ?? 0,
+        )
+        let p: Page = Page.read(
+            "<!DOCTYPE html><body><div id=a style='width: 300px; display: grid; ${fields[0]}'>${items}</div>",
+        )
+        for i in 0..<2 {
+            var text = ""
+            for size in p.layout.grid_tracks(p.layout.box_of(p.find("a")), i == 1) {
+                text->append(" ${px_of(size)}")
+            }
+            testing::expect(text.trim() == fields[2 + i])
+        }
+    }
+}

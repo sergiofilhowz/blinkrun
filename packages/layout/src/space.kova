@@ -1,0 +1,230 @@
+// What a parent gives a box to be laid out in (`Space`), what it gets back (`Outcome`), and the
+// state of a layout.
+
+import std
+
+pub const FIT_CONTENT_AUTO: u8 = 0
+pub const STRETCH_IMPLICIT: u8 = 1
+pub const STRETCH_EXPLICIT: u8 = 2
+
+// How a box's baselines are taken: `Default` for flex and grid items, cells and blocks;
+// `InlineBlock` for a box that stands on a line.
+pub const BASELINE_DEFAULT: u8 = 0
+pub const BASELINE_INLINE_BLOCK: u8 = 1
+
+pub const FLOAT_LEFT_BIT: u8 = 1
+pub const FLOAT_RIGHT_BIT: u8 = 2
+pub const FLOAT_BOTH_BITS: u8 = 3
+pub const INLINE_OOF_BIT: u8 = 4
+
+pub enum ClampState implements std::Equality {
+    Off,
+    // Stop after so many lines.
+    ByLines,
+}
+
+// The constraints of one layout of one box, on the box's own logical axes. Plain data: a box is not
+// laid out again for constraints that would give the same result.
+pub struct Space implements std::Equality {
+    pub avail_i: i32 = INDEFINITE,
+    pub avail_b: i32 = INDEFINITE,
+    pub pct_i: i32 = INDEFINITE,
+    pub pct_b: i32 = INDEFINITE,
+    // What replaced children of anonymous and quirky boxes take percentages of.
+    pub replaced_pct_b: i32 = INDEFINITE,
+    // Whether the container writes on the other axis.
+    pub orthogonal: bool = false,
+    pub fixed_i: bool = false,
+    pub fixed_b: bool = false,
+    // The block size is given, but children take it as indefinite.
+    pub fixed_b_indefinite: bool = false,
+    pub inline_auto: u8 = 0,
+    pub block_auto: u8 = 0,
+    pub new_context: bool = false,
+    // An anonymous box whose sizes are its parent's: columns and their like.
+    pub anonymous: bool = false,
+    pub baseline: u8 = 0,
+    pub ignore_margin_i0: bool = false,
+    pub ignore_margin_i1: bool = false,
+    pub ignore_margin_b0: bool = false,
+    pub ignore_margin_b1: bool = false,
+    // The block size grows to hold the contents: flex items in the block direction.
+    pub encompass_intrinsic: bool = false,
+
+    pub cell: bool = false,
+    pub cell_child: bool = false,
+    pub cell_restricted: bool = false,
+    pub cell_child_restricted: bool = false,
+    pub cell_hidden: bool = false,
+    pub cell_borders: Edges = NO_EDGES,
+    // The row's baseline, for cells that align to it.
+    pub cell_baseline: i32 = NONE,
+
+    // In the flow of a block formatting context
+    pub bfc_i: i32 = 0,
+    pub bfc_b: i32 = 0,
+    pub strut: Strut = NO_STRUT,
+    pub forced_b: i32 = NONE,
+    pub clearance: i32 = LU_MIN,
+    pub adjoining: u8 = 0,
+    pub pushed_by_floats: bool = false,
+    pub ancestor_cleared: bool = false,
+    pub clamp: ClampState = ClampState.Off,
+    pub clamp_lines: i32 = 0,
+
+    // Columns
+    pub in_columns: bool = false,
+    // For a subgrid: which tracks its grid found for it (`GridState.key`).
+    pub subgrid: u64 = 0,
+}
+
+// The block offset the box is expected at in its formatting context.
+pub fn (s: Space).expected_b() i32 {
+    if s.forced_b != NONE {
+        return s.forced_b
+    }
+    return s.bfc_b
+}
+
+pub enum Status implements std::Equality {
+    Done,
+    // The place of the box in its formatting context turned out to be another than expected, and
+    // floats depend on it.
+    Moved,
+    // The number of lines to keep isn't what was expected.
+    Clamp,
+}
+
+// The result of laying a box out, on its own logical axes.
+pub struct Outcome implements std::Equality {
+    pub status: Status = Status.Done,
+    // The border box.
+    pub i: i32 = 0,
+    pub b: i32 = 0,
+    // The block size the contents ask for, borders and padding included.
+    pub intrinsic_b: i32 = 0,
+    // From the block start of the border box; `NONE` without one.
+    pub first_baseline: i32 = NONE,
+    pub last_baseline: i32 = NONE,
+    // Scroll containers and the like: an inline-level box takes its margin edge for a baseline.
+    pub synthesize_baseline: bool = false,
+    // Whether an inline-level box takes the last baseline: `inline-block`.
+    pub last_for_inline: bool = false,
+
+    pub bfc_b: i32 = NONE,
+    pub end_strut: Strut = NO_STRUT,
+    pub self_collapsing: bool = false,
+    pub pushed_by_floats: bool = false,
+    pub changed_strut: bool = false,
+    pub adjoining: u8 = 0,
+    // Self-collapsing boxes with floats or inline out-of-flow boxes, whose place depends on the
+    // box's.
+    pub has_adjoining: bool = false,
+    // The formatting context had floats, before the box or in it: it would stand elsewhere without
+    // them, and those in it have to be put there again.
+    pub met_floats: bool = false,
+    pub clamp_lines: i32 = 0,
+
+    // Whether the block size was indefinite when the children were laid out.
+    pub indefinite_b: bool = true,
+    // Whether the box, or a box inside it, has a block size in percent of the container's.
+    pub pct_b_dependent: bool = false,
+    pub pct_b_descendant: bool = false,
+    // Rows: whether the cell has a baseline to give.
+    pub cell_baseline_offset: i32 = NONE,
+}
+
+pub struct Intrinsic implements std::Equality {
+    pub sizes: MinMax,
+    // Whether they depend on the block size the box is given.
+    pub by_block: bool = false,
+    pub by_ratio: bool = false,
+}
+
+// The state of layout that is kept for each box that is laid out by itself.
+pub struct Slot {
+    // The space whose layout the geometry of the contents shows; `valid` tells whether there is
+    // one.
+    pub valid: bool,
+    // Whether the box has a geometry: what `is_laid_out` tells. Some have only been asked for the
+    // sizes of their contents.
+    pub done: bool,
+    pub space: Space,
+    pub outcome: Outcome,
+    // Measured sizes for other spaces.
+    pub measured: [2]bool,
+    pub measured_spaces: [2]Space,
+    pub measured_outcomes: [2]Outcome,
+    pub measure_turn: u8,
+    // Cached sizes of the contents, for the block size `intrinsic_b` and percentages of
+    // `intrinsic_base`.
+    pub has_intrinsic: bool,
+    pub intrinsic: Intrinsic,
+    pub intrinsic_b: i32,
+    // The least and most block size, for boxes that wrap by them.
+    pub intrinsic_limits: MinMax,
+    pub intrinsic_base: i32,
+    // Borders and padding: those of cells aren't their own style's when the table collapses them.
+    pub intrinsic_edges: i32,
+    // Never filled: makes a `let` of an item a view.
+    marker: List<u8>,
+}
+
+fn Slot.new() Slot {
+    let space = Space{ .. }
+    let outcome = Outcome{ .. }
+    return Slot{
+        valid: false,
+        done: false,
+        space: space,
+        outcome: outcome,
+        measured: [false, false],
+        measured_spaces: [space, space],
+        measured_outcomes: [outcome, outcome],
+        measure_turn: 0,
+        has_intrinsic: false,
+        intrinsic: Intrinsic{ sizes: MinMax{ min: 0, max: 0 }, .. },
+        intrinsic_b: 0,
+        intrinsic_limits: MinMax{ min: 0, max: 0 },
+        intrinsic_base: 0,
+        intrinsic_edges: 0,
+        marker: List<u8>.new(),
+    }
+}
+
+// Where a box is, physically. `x` and `y` are from the border box of `container` to the box's own.
+pub struct Geometry implements std::Equality {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+    // The box whose origin `x` and `y` are from; 0 for the root.
+    pub container: BoxId,
+    // Used margins, borders and padding: top, right, bottom, left.
+    pub margin: [4]i32,
+    pub border: [4]i32,
+    pub padding: [4]i32,
+    // The space that scroll bars take: right (or left) and bottom.
+    pub bar_x: i32,
+    pub bar_y: i32,
+    // `HIDDEN_PART`
+    pub flags: u32,
+}
+
+// A row or cell of a table that isn't painted, nor hit, with all that is in it: it is in a row or
+// columns that `visibility` collapsed, or it is empty and `empty-cells` hides it.
+pub const HIDDEN_PART: u32 = 1
+
+pub const NO_GEOMETRY: Geometry = Geometry{
+    x: 0,
+    y: 0,
+    w: 0,
+    h: 0,
+    container: 0,
+    margin: [0, 0, 0, 0],
+    border: [0, 0, 0, 0],
+    padding: [0, 0, 0, 0],
+    bar_x: 0,
+    bar_y: 0,
+    flags: 0,
+}

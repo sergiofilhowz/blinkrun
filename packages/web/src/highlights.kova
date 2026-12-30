@@ -1,0 +1,462 @@
+import css
+import jsvm
+import paint
+import std::math
+import std::utf8
+
+// `Highlight` and `CSS.highlights`: ranges with a name that `::highlight(name)` styles.
+
+pub struct HighlightState {
+    // Handles of ranges, in the order they were added.
+    ranges: List<u32>,
+    // The same ranges, for questions.
+    known: Set<u32>,
+    priority: i32,
+    kind: String,
+}
+
+struct NamedHighlight {
+    name: String,
+    highlight: u32,
+}
+
+pub struct Highlights {
+    slab: Slab<HighlightState>,
+    // In the order the names were set.
+    registry: List<NamedHighlight>,
+    // `CSS.highlights`, undefined until a script asks.
+    object: jsvm::Value,
+}
+
+pub fn Highlights.new() Highlights {
+    return Highlights{
+        slab: Slab<HighlightState>.new(),
+        registry: List<NamedHighlight>.new(),
+        object: jsvm::UNDEFINED,
+    }
+}
+
+// ---- Highlight -----------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->new_highlight(
+    vm: mut jsvm::Vm,
+    initial_ranges: List<jsvm::Value>,
+    where: u32,
+) u32!jsvm::Thrown {
+    var ranges = List<u32>.new()
+    var known = Set<u32>.new()
+    for i, value in initial_ranges {
+        let place: u32 = where + ((u32(i) + 1) << 15)
+        let range: u32 = try p->value_object(
+            mut vm,
+            value,
+            CLASS_ABSTRACT_RANGE,
+            u32(CLASS_LASTS[usize(CLASS_ABSTRACT_RANGE)]),
+            place,
+        )
+        if !known.contains(range) {
+            known->add(range)
+            ranges->push(range)
+        }
+    }
+    let state = HighlightState{
+        ranges: own ranges,
+        known: own known,
+        priority: 0,
+        kind: "highlight",
+    }
+    return p.highlights.slab->add(CLASS_HIGHLIGHT, own state)
+}
+
+pub fn (p: mut Page)->wrap_highlight(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.highlights.slab->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_highlight(handle: u32) {
+    p.highlights.slab->remove(handle)
+}
+
+pub fn (p: Page).highlight_priority(this: u32) i32 {
+    return p.highlights.slab.at(this).priority
+}
+
+pub fn (p: mut Page)->set_highlight_priority(this: u32, value: i32) {
+    p.highlights.slab->at(this).priority = value
+}
+
+pub fn (p: Page).highlight_type(this: u32) String {
+    return p.highlights.slab.at(this).kind.clone()
+}
+
+pub fn (p: mut Page)->set_highlight_type(this: u32, value: String) {
+    p.highlights.slab->at(this).kind = value.clone()
+}
+
+pub fn (p: Page).highlight_size(this: u32) u32 {
+    return u32(p.highlights.slab.at(this).ranges.len())
+}
+
+pub fn (p: mut Page)->highlight_add(this: u32, value: u32) u32 {
+    let state: mut HighlightState = mut p.highlights.slab->at(this)
+    if !state.known.contains(value) {
+        state.known->add(value)
+        state.ranges->push(value)
+    }
+    return this
+}
+
+pub fn (p: mut Page)->highlight_delete(this: u32, value: u32) bool {
+    let state: mut HighlightState = mut p.highlights.slab->at(this)
+    if state.known->remove(value) == null {
+        return false
+    }
+    state.ranges->keep_where(fn(it: u32) bool {
+        return it != value
+    })
+    return true
+}
+
+pub fn (p: mut Page)->highlight_clear(this: u32) {
+    let state: mut HighlightState = mut p.highlights.slab->at(this)
+    state.known->clear()
+    state.ranges->clear()
+}
+
+pub fn (p: Page).highlight_has(this: u32, value: u32) bool {
+    return p.highlights.slab.at(this).known.contains(value)
+}
+
+fn (p: mut Page)->highlight_objects(vm: mut jsvm::Vm, this: u32) List<jsvm::Value> {
+    var out = List<jsvm::Value>.new()
+    for range in p.highlights.slab.at(this).ranges.clone() {
+        out->push(p->wrap_range(mut vm, range))
+    }
+    return out
+}
+
+pub fn (p: mut Page)->highlight_values(vm: mut jsvm::Vm, this: u32) jsvm::Value!jsvm::Thrown {
+    let values: List<jsvm::Value> = p->highlight_objects(mut vm, this)
+    return try p->iterate(mut vm, values)
+}
+
+pub fn (p: mut Page)->highlight_keys(vm: mut jsvm::Vm, this: u32) jsvm::Value!jsvm::Thrown {
+    return try p->highlight_values(mut vm, this)
+}
+
+pub fn (p: mut Page)->highlight_entries(vm: mut jsvm::Vm, this: u32) jsvm::Value!jsvm::Thrown {
+    var pairs = List<jsvm::Value>.new()
+    for one in p->highlight_objects(mut vm, this) {
+        pairs->push(vm->array([one, one]))
+    }
+    return try p->iterate(mut vm, pairs)
+}
+
+pub fn (p: mut Page)->highlight_for_each(
+    vm: mut jsvm::Vm,
+    this: u32,
+    callback: jsvm::Value,
+    this_arg: jsvm::Value,
+) !jsvm::Thrown {
+    let set: jsvm::Value = p->wrap_highlight(mut vm, this)
+    for one in p->highlight_objects(mut vm, this) {
+        try vm->call(mut p, callback, this_arg, [one, one, set])
+    }
+}
+
+// ---- CSS.highlights ------------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->css_highlights(vm: mut jsvm::Vm) jsvm::Value {
+    if p.highlights.object.is_undefined() {
+        let prototype: jsvm::Value = p.prototype_of_class(CLASS_HIGHLIGHT_REGISTRY)
+        p.highlights.object = vm->host_object(prototype, CLASS_HIGHLIGHT_REGISTRY, 1)
+    }
+    return p.highlights.object
+}
+
+fn (h: Highlights).named(name: String) ?usize {
+    return h.registry.index_where(fn(it: NamedHighlight) bool {
+        return it.name == name
+    })
+}
+
+pub fn (p: Page).highlight_registry_size() u32 {
+    return u32(p.highlights.registry.len())
+}
+
+pub fn (p: Page).highlight_registry_get(key: String) jsvm::Value {
+    let at: ?usize = p.highlights.named(key)
+    if at == null {
+        return jsvm::UNDEFINED
+    }
+    return p.highlights.slab.object(p.highlights.registry[at].highlight)
+}
+
+pub fn (p: Page).highlight_registry_has(key: String) bool {
+    return p.highlights.named(key) != null
+}
+
+pub fn (p: mut Page)->highlight_registry_set(key: String, value: u32) jsvm::Value {
+    let at: ?usize = p.highlights.named(key)
+    if at != null {
+        // As in Chromium, a name that is set again comes last.
+        p.highlights.registry->remove_at(at)
+    }
+    p.highlights.registry->push(NamedHighlight{ name: key.clone(), highlight: value })
+    return p.highlights.object
+}
+
+pub fn (p: mut Page)->highlight_registry_delete(key: String) bool {
+    let at: ?usize = p.highlights.named(key)
+    if at == null {
+        return false
+    }
+    p.highlights.registry->remove_at(at)
+    return true
+}
+
+pub fn (p: mut Page)->highlight_registry_clear() {
+    p.highlights.registry->clear()
+}
+
+fn (p: Page).registry_pairs(vm: mut jsvm::Vm) List<jsvm::Value> {
+    var out = List<jsvm::Value>.new()
+    for it in p.highlights.registry {
+        let name: jsvm::Value = vm->string(it.name)
+        out->push(vm->array([name, p.highlights.slab.object(it.highlight)]))
+    }
+    return out
+}
+
+pub fn (p: mut Page)->highlight_registry_entries(vm: mut jsvm::Vm) jsvm::Value!jsvm::Thrown {
+    let pairs: List<jsvm::Value> = p.registry_pairs(mut vm)
+    return try p->iterate(mut vm, pairs)
+}
+
+pub fn (p: mut Page)->highlight_registry_keys(vm: mut jsvm::Vm) jsvm::Value!jsvm::Thrown {
+    var out = List<jsvm::Value>.new()
+    for it in p.highlights.registry {
+        out->push(vm->string(it.name))
+    }
+    return try p->iterate(mut vm, out)
+}
+
+pub fn (p: mut Page)->highlight_registry_values(vm: mut jsvm::Vm) jsvm::Value!jsvm::Thrown {
+    var out = List<jsvm::Value>.new()
+    for it in p.highlights.registry {
+        out->push(p.highlights.slab.object(it.highlight))
+    }
+    return try p->iterate(mut vm, out)
+}
+
+pub fn (p: mut Page)->highlight_registry_for_each(
+    vm: mut jsvm::Vm,
+    callback: jsvm::Value,
+    this_arg: jsvm::Value,
+) !jsvm::Thrown {
+    let registry: jsvm::Value = p.highlights.object
+    for pair in p.registry_pairs(mut vm) {
+        let name: jsvm::Value = vm.element(pair, 0)
+        let highlight: jsvm::Value = vm.element(pair, 1)
+        try vm->call(mut p, callback, this_arg, [highlight, name, registry])
+    }
+}
+
+// ---- what is painted --------------------------------------------------------------------------------------------------------------------------
+
+// The highlighted parts of the page's texts, the topmost last.
+fn (p: mut Page)->show_highlights(state: mut paint::State) {
+    if p.highlights.registry.len() == 0 {
+        return
+    }
+    var order = List<usize>.new()
+    for i, it in p.highlights.registry {
+        // Of the same priority, the one named last is above.
+        let priority: i32 = p.highlights.slab.at(it.highlight).priority
+        var at: usize = order.len()
+        for (
+            at > 0
+            && p.highlights.slab.at(p.highlights.registry[order[at - 1]].highlight).priority
+                > priority
+        ) {
+            at -= 1
+        }
+        order->insert_at(at, i)
+    }
+    for i in order {
+        let it: NamedHighlight = p.highlights.registry[i]
+        let name: u32 = p.dom.atoms->intern(it.name)
+        // What several ranges of one highlight hold is painted once.
+        var marks: Map<u32, List<paint::Marked>> = Map<u32, List<paint::Marked>>.new()
+        for range in p.highlights.slab.at(it.highlight).ranges {
+            p.mark_range(mut marks, p.ranges.slab.at(range))
+        }
+        for entry in (own marks).into_list() {
+            let node: u32 = entry.key
+            let parent: u32 = p.dom.flat_parent(node)
+            let style: css::StyleId = p.styled.engine->highlight_id(
+                p.dom,
+                p.node_states,
+                parent,
+                name,
+            )
+            if style == 0 {
+                continue
+            }
+            for one in joined_marks(entry.value) {
+                add_mark(
+                    mut state,
+                    node,
+                    paint::Marked{
+                        start: one.start,
+                        end: one.end,
+                        style: style,
+                        is_highlight: true,
+                    },
+                )
+            }
+        }
+    }
+}
+
+// The texts with boxes in a range, which may be a static one that points nowhere by now.
+fn (p: Page).mark_range(marks: mut Map<u32, List<paint::Marked>>, range: RangeState) {
+    let top: u32 = p.dom.root(range.start.node)
+    if (
+        range.start == range.end
+        || p.dom.root(range.end.node) != top
+        || !p.dom.node(top).connected
+        || p.compare_places(range.start, range.end) > 0
+    ) {
+        return
+    }
+    var node: u32 = range.start.node
+    if !p.dom.is_text(node) {
+        node = p.node_within(range.start, top)
+    }
+    let last: u32 = p.node_within(range.end, top)
+    for node != 0 && node != last {
+        if p.is_shown_text(node) {
+            let from: u32
+            let to: u32
+            if node == range.start.node {
+                from = range.start.offset
+            } else {
+                from = 0
+            }
+            if node == range.end.node {
+                to = range.end.offset
+            } else {
+                to = 0xFFFF_FFFF
+            }
+            let part: paint::Marked = part_of_text(p.dom.node(node).data, from, to)
+            if part.start < part.end {
+                if !marks.contains(node) {
+                    marks->put(node, List<paint::Marked>.new())
+                }
+                let known: ?mut List<paint::Marked> = mut marks->get(node)
+                if known != null {
+                    known->push(part)
+                }
+            }
+        }
+        if node == range.end.node && p.dom.is_text(node) {
+            return
+        }
+        node = p.dom.next_in_tree(node, top)
+    }
+}
+
+// In the order of the text, those that touch as one.
+fn joined_marks(given: []paint::Marked) List<paint::Marked> {
+    var parts: List<paint::Marked> = List<paint::Marked>.from(given)
+    parts->sort_by(fn(a: paint::Marked, b: paint::Marked) bool {
+        return a.start < b.start
+    })
+    var out = List<paint::Marked>.new()
+    for one in parts {
+        let last: usize = out.len()
+        if last > 0 && one.start <= out[last - 1].end {
+            out[last - 1].end = math::max(out[last - 1].end, one.end)
+        } else {
+            out->push(one)
+        }
+    }
+    return out
+}
+
+// The name in `::highlight(name)`, null for all other texts.
+fn highlight_name(text: String) ?String {
+    let opening = "::highlight("
+    if !lower_ascii(text).starts_with(opening) {
+        return null
+    }
+    var inner: String = text[opening.len()..].trim_start().clone()
+    // As everywhere in CSS, what is open at the end is closed there.
+    if inner.ends_with(")") && !inner.ends_with("\\)") {
+        inner = inner[..<(inner.len() - 1)].trim_end().clone()
+    }
+    return css_identifier(inner)
+}
+
+// A text that is one identifier of CSS, with its escapes read.
+fn css_identifier(text: String) ?String {
+    var out = ""
+    var at: usize = 0
+    for at < text.len() {
+        let b: u8 = text[at]
+        if b == '\\' && at + 1 < text.len() {
+            at += 1
+            var code: u32 = 0
+            var digits: usize = 0
+            for digits < 6 && at < text.len() {
+                let digit: ?u32 = hex_digit(text[at])
+                if digit == null {
+                    break
+                }
+                code = code * 16 + digit
+                digits += 1
+                at += 1
+            }
+            if digits > 0 {
+                utf8::push(mut out, code)
+                if at < text.len() && is_space(text[at]) {
+                    at += 1
+                }
+                continue
+            }
+            out->append(text[at..<(at + 1)])
+            at += 1
+            continue
+        }
+        let is_letter: bool = b >= 0x80 || b == '_' || is_ascii_letter(b)
+        if (
+            !is_letter
+            && !(b == '-' && text != "-")
+            && !(is_digit(b) && at > 0 && text[..<at] != "-")
+        ) {
+            return null
+        }
+        out->append(text[at..<(at + 1)])
+        at += 1
+    }
+    if out == "" {
+        return null
+    }
+    return out
+}
+
+// ---- what lives ------------------------------------------------------------------------------------------------------------------------------
+
+fn (p: Page).mark_highlights(marker: mut jsvm::Marker) {
+    marker->mark(p.highlights.object)
+    for it in p.highlights.registry {
+        marker->mark(p.highlights.slab.object(it.highlight))
+    }
+    for handle in p.highlights.slab.handles() {
+        if marker.is_marked(p.highlights.slab.object(handle)) {
+            for range in p.highlights.slab.at(handle).ranges {
+                marker->mark(p.ranges.slab.object(range))
+            }
+        }
+    }
+}

@@ -1,0 +1,614 @@
+import std
+import std::math
+
+// A value as a style sheet writes it, after parsing, and as computed where `Style` has no field for
+// it. Plain data: lists, texts and colours are entries of `StyleTables`, shared, so equal values
+// are equal here.
+pub enum Value implements std::Equality {
+    // Nothing: a part left out.
+    Empty,
+    // `css::kw`
+    Keyword {
+        id: u16,
+    },
+    Number {
+        v: f64,
+    },
+    Percent {
+        v: f64,
+    },
+    // `css::unit`
+    Dimension {
+        v: f64,
+        unit: u8,
+    },
+    // `StyleTables.colors`
+    Color {
+        id: u32,
+    },
+    // A quoted string, a name the author chose: `StyleTables.texts`.
+    Text {
+        id: u32,
+    },
+    Ident {
+        id: u32,
+    },
+    // `StyleTables.addresses`
+    Url {
+        id: u32,
+    },
+    // `ValueStore.lists`
+    List {
+        id: u32,
+    },
+    // A function's name (`css::kw`) and its arguments, a list. The parts of `calc()` are functions
+    // named by `kw::CALC_SUM` and its like.
+    Function {
+        name: u16,
+        list: u32,
+    },
+    // Text with `var()`, `env()` or `attr()` in it, parsed when they are known:
+    // `StyleTables.texts`.
+    Raw {
+        id: u32,
+    },
+    // The same for a longhand of a shorthand property.
+    Part {
+        shorthand: u16,
+        id: u32,
+    },
+}
+
+pub enum Separator implements std::Equality {
+    Space,
+    Comma,
+    Slash,
+    // Items stand side by side. A list of one is that item as a shorthand gave it, for what this
+    // makes a difference to.
+    None,
+}
+
+pub struct ValueList implements std::Equality {
+    pub separator: Separator,
+    pub start: u32,
+    pub count: u32,
+    // Something in it computes to something else, by the element it is on.
+    pub fluid: bool,
+}
+
+pub struct ValueStore {
+    // 0 is an empty list.
+    pub lists: List<ValueList>,
+    pub items: List<Value>,
+}
+
+const HASH_START: u64 = 0xcbf29ce484222325
+const HASH_FACTOR: u64 = 0x9E3779B97F4A7C15
+
+fn mix(h: u64, x: u64) u64 {
+    let m: u64 = (h ^ x) *% HASH_FACTOR
+    return m ^ (m >> 29)
+}
+
+pub fn (v: Value).hash_bits() u64 {
+    match v {
+        Value.Empty => return 1
+        Value.Keyword => return mix(2, u64(v.id))
+        Value.Number => return mix(3, f64.to_bits(v.v))
+        Value.Percent => return mix(4, f64.to_bits(v.v))
+        Value.Dimension => return mix(5 + (u64(v.unit) << 8), f64.to_bits(v.v))
+        Value.Color => return mix(6, u64(v.id))
+        Value.Text => return mix(7, u64(v.id))
+        Value.Ident => return mix(8, u64(v.id))
+        Value.Url => return mix(9, u64(v.id))
+        Value.List => return mix(10, u64(v.id))
+        Value.Function => return mix(11 + (u64(v.name) << 8), u64(v.list))
+        Value.Raw => return mix(12, u64(v.id))
+        Value.Part => return mix(13 + (u64(v.shorthand) << 8), u64(v.id))
+    }
+}
+
+pub fn StyleTables.new() StyleTables {
+    var t = StyleTables{
+        texts: List<String>.new(),
+        calcs: List<Calc>.new(),
+        colors: List<ExactColor>.new(),
+        families: List<FontFamilies>.new(),
+        contents: List<Content>.new(),
+        counters: List<Counters>.new(),
+        names: List<Names>.new(),
+        quotes: List<Quotes>.new(),
+        tracks: List<TrackList>.new(),
+        areas: List<GridAreas>.new(),
+        images: List<Image>.new(),
+        wanted_files: List<u32>.new(),
+        known_files: Set<u32>.new(),
+        named_by: Map<u32, u32>.new(),
+        hides: false,
+        backgrounds: List<Backgrounds>.new(),
+        border_images: List<BorderImage>.new(),
+        shadows: List<Shadows>.new(),
+        filters: List<Filters>.new(),
+        clip_paths: List<ClipPath>.new(),
+        clips: List<ClipRect>.new(),
+        transforms: List<Transform>.new(),
+        dashes: List<Dashes>.new(),
+        decorations: List<Decorations>.new(),
+        transitions: List<Transitions>.new(),
+        animations: List<Animations>.new(),
+        variables: List<Variables>.new(),
+        rare: List<Rare>.new(),
+        values: ValueStore{ lists: List<ValueList>.new(), items: List<Value>.new() },
+        addresses: List<Address>.from([Address{ written: 0, full: 0 }]),
+        address_index: Map<u64, u32>.new(),
+        base: 0,
+        initials: List<Value>.new(),
+        computed_initials: List<Value>.new(),
+        initial: Style.empty(),
+        rare_index: Map<u64, u32>.new(),
+        variable_index: Map<u64, u32>.new(),
+        substituted: Map<u64, u32>.new(),
+        parsed: Map<u64, Value>.new(),
+        references: Map<u32, List<u32>>.new(),
+        replaced: Map<u64, Value>.new(),
+        registered: Map<u32, Registered>.new(),
+        initials_in_view: false,
+        moving: false,
+        moving_color: false,
+        syntaxes: Map<u32, List<SyntaxPart>>.new(),
+        typed_values: Map<u64, Typed>.new(),
+        fonts: Map<u64, MeasuredFont>.new(),
+        scale: 1.0,
+        folds_percent: false,
+        zoom: 1.0,
+        index: Map<u64, u32>.new(),
+        text_index: Map<String, u32>.new(),
+    }
+    t->text("")
+    // The value of a custom property that is set to nothing.
+    t.texts->push("")
+    t.calcs->push(Calc{ px: 0.0, percent: 0.0, nodes: List<CalcNode>.new() })
+    let none = ExactColor{
+        function: ColorFunction.Rgb,
+        c0: 0.0,
+        c1: 0.0,
+        c2: 0.0,
+        alpha: 0.0,
+        missing: 0,
+    }
+    t.colors->push(none)
+    // Id 1 stands for `currentcolor` in `Color.exact`.
+    t.colors->push(none)
+    t.families->push(FontFamilies{ names: List<FamilyName>.new() })
+    t.contents->push(Content{ items: List<ContentItem>.new(), alternative: 0 })
+    t.contents->push(Content{ items: List<ContentItem>.new(), alternative: 0 })
+    t.counters->push(Counters{ items: List<CounterChange>.new() })
+    t.names->push(Names{ items: List<u32>.new() })
+    t.quotes->push(Quotes{ none: false, pairs: List<u32>.new() })
+    t.tracks->push(TrackList{ subgrid: false, items: List<TrackItem>.new() })
+    t.areas->push(GridAreas{ rows: 0, columns: 0, items: List<GridAreaName>.new() })
+    t.images->push(Image.None)
+    t.backgrounds->push(Backgrounds{ layers: List<BackgroundLayer>.new() })
+    let zero = NumberOrLength.Number{ v: 0.0 }
+    t.border_images->push(
+        BorderImage{
+            image: 0,
+            slice: [zero, zero, zero, zero],
+            fill: false,
+            width: [zero, zero, zero, zero],
+            outset: [zero, zero, zero, zero],
+            repeat_x: ImageRepeat.Stretch,
+            repeat_y: ImageRepeat.Stretch,
+        },
+    )
+    t.shadows->push(Shadows{ items: List<Shadow>.new() })
+    t.filters->push(Filters{ items: List<Filter>.new() })
+    t.clip_paths->push(ClipPath.None)
+    t.clips->push(
+        ClipRect{ top: Length.Auto, right: Length.Auto, bottom: Length.Auto, left: Length.Auto },
+    )
+    t.transforms->push(Transform{ items: List<TransformFunction>.new() })
+    t.dashes->push(Dashes{ items: List<Length>.new() })
+    t.decorations->push(Decorations{ items: List<Decoration>.new() })
+    t.transitions->push(Transitions{ items: List<Transition>.new() })
+    t.animations->push(Animations{ items: List<AnimationRule>.new() })
+    t.variables->push(
+        Variables{ base: 0, depth: 0, items: List<Variable>.new(), local: List<Variable>.new() },
+    )
+    t.rare->push(Rare{ items: List<RareValue>.new() })
+    t.values.lists->push(ValueList{ separator: Separator.Space, start: 0, count: 0, fluid: false })
+    t->read_initials()
+    return t
+}
+
+fn (t: mut StyleTables)->read_initials() {
+    t.initials->push(Value.Empty)
+    var r: Reader = Reader.new("", false)
+    for property in 1..=LONGHANDS {
+        r.s->reset(INITIAL_TEXTS[usize(property)])
+        t.initials->push(r->longhand(mut t, property) ?? Value.Empty)
+    }
+    var m: Measures = Measures.plain()
+    var s: Style = Style.empty()
+    t.computed_initials->push(Value.Empty)
+    for property in 1..=LONGHANDS {
+        let specified: Value = t.initials[usize(property)]
+        let v: Value = t->initial_of(property, specified, mut m)
+        t.computed_initials->push(v)
+    }
+    // The colour comes first: others stand for it.
+    let black: Value = t.computed_initials[usize(P_COLOR)]
+    s->set_field(mut t, P_COLOR, black)
+    for property in 1..=LONGHANDS {
+        if group_filled_by(property) == 0 {
+            let v: Value = t.computed_initials[usize(property)]
+            s->set_field(mut t, property, v)
+        }
+    }
+    s.zoom = 1.0
+    t.initial = s
+}
+
+// The scale of the screen says which images are chosen and what `resolution` is. It isn't a zoom:
+// all is laid out in CSS pixels, as in Chromium with an emulated `deviceScaleFactor`.
+fn (t: mut StyleTables)->set_scale(scale: f32) {
+    t.scale = scale
+}
+
+fn (t: mut StyleTables)->initial_of(property: u16, specified: Value, m: mut Measures) Value {
+    match property {
+        P_FONT_SIZE => return px(16.0)
+        P_FONT_WEIGHT => return Value.Number{ v: 400.0 }
+        // Their style is `none`.
+        P_BORDER_TOP_WIDTH,
+        P_BORDER_RIGHT_WIDTH,
+        P_BORDER_BOTTOM_WIDTH,
+        P_BORDER_LEFT_WIDTH,
+        P_OUTLINE_WIDTH,
+        P_COLUMN_RULE_WIDTH => return px(0.0)
+        _ => return t->compute_property(property, specified, mut m, 1.0)
+    }
+}
+
+// The number of a text, new or not; 0 for an empty one.
+pub fn (t: mut StyleTables)->text(text: String) u32 {
+    let known: ?u32 = t.text_index.get(text)
+    if known != null {
+        return known
+    }
+    let id: u32 = u32(t.texts.len())
+    t.texts->push(text.clone())
+    t.text_index->put(text.clone(), id)
+    return id
+}
+
+// The number of a list of values.
+pub fn (t: mut StyleTables)->list(separator: Separator, items: []Value) u32 {
+    if items.len() == 0 {
+        return 0
+    }
+    var h: u64 = HASH_START
+    match separator {
+        Separator.Space => h = mix(h, 1)
+        Separator.Comma => h = mix(h, 2)
+        Separator.Slash => h = mix(h, 3)
+        Separator.None => h = mix(h, 4)
+    }
+    for item in items {
+        h = mix(h, item.hash_bits())
+    }
+    for {
+        let known: ?u32 = t.index.get(h)
+        if known == null {
+            break
+        }
+        let list: ValueList = t.values.lists[usize(known)]
+        if list.separator == separator && t.values.of(known) == items {
+            return known
+        }
+        h +%= 1
+    }
+    let id: u32 = u32(t.values.lists.len())
+    var fluid = false
+    for item in items {
+        fluid = fluid || t.is_fluid(item)
+    }
+    t.values.lists->push(
+        ValueList{
+            separator: separator,
+            start: u32(t.values.items.len()),
+            count: u32(items.len()),
+            fluid: fluid,
+        },
+    )
+    for item in items {
+        t.values.items->push(item)
+    }
+    t.index->put(h, id)
+    return id
+}
+
+pub fn (s: ValueStore).of(list: u32) []Value in s {
+    let it: ValueList = s.lists[usize(list)]
+    return s.items[usize(it.start)..<usize(it.start + it.count)]
+}
+
+// The place of `item` in a table, which gets it when it is new. Tables of computed parts stay
+// small.
+fn intern_in<T: std::Equality>(table: mut List<T>, item: own T) u32 {
+    for i, known in table {
+        if known == item {
+            return u32(i)
+        }
+    }
+    table->push(own item)
+    return u32(table.len() - 1)
+}
+
+// ---- lengths ---------------------------------------------------------------------------
+
+// A length in px, with percentages of `base`. Keywords such as `auto` give null.
+pub fn (t: StyleTables).resolve(length: Length, base: f32) ?f32 {
+    match length {
+        Length.Px => return length.v
+        Length.Percent => return length.v * base / 100.0
+        Length.Calc => return t.calcs[usize(length.id)].value(base)
+        _ => return null
+    }
+}
+
+// As `resolve`, with keywords as 0.
+pub fn (t: StyleTables).resolve_or_zero(length: Length, base: f32) f32 {
+    return t.resolve(length, base) ?? 0.0
+}
+
+// Whether the length depends on what percentages refer to.
+pub fn (l: Length).has_percent() bool {
+    match l {
+        Length.Percent, Length.Calc => return true
+        _ => return false
+    }
+}
+
+pub fn (c: Calc).value(base: f32) f32 {
+    if c.nodes.len() == 0 {
+        return c.px + c.percent * base / 100.0
+    }
+    var stack = List<f64>.new()
+    for node in c.nodes {
+        match node {
+            CalcNode.Px => stack->push(f64(node.v))
+            CalcNode.Percent => stack->push(f64(node.v) * f64(base) / 100.0)
+            CalcNode.Number => stack->push(f64(node.v))
+            CalcNode.Sum => {
+                var sum: f64 = 0.0
+                for _ in 0..<node.count {
+                    sum += stack->pop() ?? 0.0
+                }
+                stack->push(sum)
+            }
+            CalcNode.Product => {
+                var product: f64 = 1.0
+                for _ in 0..<node.count {
+                    product *= stack->pop() ?? 0.0
+                }
+                stack->push(product)
+            }
+            CalcNode.Min => {
+                var least: f64 = stack->pop() ?? 0.0
+                for _ in 1..<node.count {
+                    least = smaller(least, stack->pop() ?? 0.0)
+                }
+                stack->push(least)
+            }
+            CalcNode.Max => {
+                var most: f64 = stack->pop() ?? 0.0
+                for _ in 1..<node.count {
+                    most = larger(most, stack->pop() ?? 0.0)
+                }
+                stack->push(most)
+            }
+            CalcNode.Clamp => {
+                let hi: f64 = stack->pop() ?? 0.0
+                let mid: f64 = stack->pop() ?? 0.0
+                let lo: f64 = stack->pop() ?? 0.0
+                stack->push(larger(lo, smaller(mid, hi)))
+            }
+            CalcNode.Negate => stack->push(-(stack->pop() ?? 0.0))
+            CalcNode.Invert => stack->push(1.0 / (stack->pop() ?? 0.0))
+            CalcNode.Abs => stack->push(math::abs(stack->pop() ?? 0.0))
+            CalcNode.Sign => stack->push(sign_of(stack->pop() ?? 0.0))
+            CalcNode.Hypot => {
+                var sum: f64 = 0.0
+                for _ in 0..<node.count {
+                    let x: f64 = stack->pop() ?? 0.0
+                    sum += x * x
+                }
+                stack->push(math::sqrt(sum))
+            }
+            _ => {
+                let step: f64 = stack->pop() ?? 0.0
+                let value: f64 = stack->pop() ?? 0.0
+                stack->push(node.stepped(value, step))
+            }
+        }
+    }
+    let result: f64 = stack->pop() ?? 0.0
+    if math::is_nan(result) {
+        return 0.0
+    }
+    return narrow(math::clamp(result, -3.0e38, 3.0e38))
+}
+
+fn (n: CalcNode).stepped(value: f64, step: f64) f64 {
+    match n {
+        CalcNode.RoundNearest => return round_to(value, step, 0)
+        CalcNode.RoundUp => return round_to(value, step, 1)
+        CalcNode.RoundDown => return round_to(value, step, 2)
+        CalcNode.RoundToZero => return round_to(value, step, 3)
+        CalcNode.Mod => return modulo(value, step)
+        _ => return value % step
+    }
+}
+
+fn smaller(a: f64, b: f64) f64 {
+    if math::is_nan(a) || a < b {
+        return a
+    }
+    return b
+}
+
+fn larger(a: f64, b: f64) f64 {
+    if math::is_nan(a) || a > b {
+        return a
+    }
+    return b
+}
+
+fn sign_of(x: f64) f64 {
+    if x > 0.0 {
+        return 1.0
+    }
+    if x < 0.0 {
+        return -1.0
+    }
+    return x
+}
+
+// `mod()`: the result has the sign of the step.
+fn modulo(value: f64, step: f64) f64 {
+    if math::is_inf(step) {
+        if math::is_inf(value) || (value != 0.0 && (value < 0.0) != (step < 0.0)) {
+            return f64.NAN
+        }
+        return value
+    }
+    let rest: f64 = value % step
+    if rest != 0.0 && (rest < 0.0) != (step < 0.0) {
+        return rest + step
+    }
+    return rest
+}
+
+// `round()`. `how`: 0 nearest, 1 up, 2 down, 3 to zero.
+fn round_to(value: f64, step_signed: f64, how: u8) f64 {
+    let step: f64 = math::abs(step_signed)
+    if step == 0.0 || math::is_nan(value) || math::is_nan(step) {
+        return f64.NAN
+    }
+    if math::is_inf(step) {
+        if math::is_inf(value) {
+            return f64.NAN
+        }
+        let zero: f64 = math::copysign(0.0, value)
+        if how == 1 && value > 0.0 {
+            return f64.INF
+        }
+        if how == 2 && value < 0.0 {
+            return -f64.INF
+        }
+        return zero
+    }
+    if math::is_inf(value) {
+        return value
+    }
+    let ratio: f64 = value / step
+    let low: f64 = math::floor(ratio)
+    let exact: bool = low == ratio
+    let count: f64
+    if exact {
+        count = low
+    } else if how == 1 {
+        count = low + 1.0
+    } else if how == 2 {
+        count = low
+    } else if how == 3 {
+        count = math::trunc(ratio)
+    } else if ratio - low >= 0.5 {
+        count = low + 1.0
+    } else {
+        count = low
+    }
+    if count == 0.0 {
+        return math::copysign(0.0, value)
+    }
+    return count * step
+}
+
+// ---- the edges of numbers --------------------------------------------------------------------
+
+const F32_LARGEST: f64 = 340282346638528859811704183484516925440.0
+
+// The nearest number of 32 bits. Pages write `1e999`, `calc(infinity)` and `calc(NaN)`, which
+// `f32(…)` refuses.
+fn narrow(x: f64) f32 {
+    if x > F32_LARGEST {
+        return f32(F32_LARGEST)
+    }
+    if x < -F32_LARGEST {
+        return f32(-F32_LARGEST)
+    }
+    if math::is_nan(x) {
+        return 0.0
+    }
+    return f32(x)
+}
+
+// A count that a page writes, between 0 and `most`.
+fn count_of(x: f64, most: u32) u32 {
+    if math::is_nan(x) || x <= 0.0 {
+        return 0
+    }
+    return u32(math::min(x, f64(most)))
+}
+
+// The longest length in px that takes part in layout, 2^25 less two steps of 1/64.
+const LONGEST: f64 = 33554430.0
+
+// A computed value that is far too large, or no number at all.
+fn (v: Value).within_limits(property: u16) Value {
+    let x: f64 = finite(v.amount())
+    var most: f64 = F32_LARGEST
+    match v {
+        Value.Dimension => {
+            if v.unit != U_PX {
+                return v.with_amount(x)
+            }
+            match property {
+                P_COLUMN_WIDTH,
+                P_LINE_HEIGHT,
+                P_PERSPECTIVE,
+                P_WEBKIT_TEXT_STROKE_WIDTH,
+                P_SCROLL_MARGIN_TOP,
+                P_SCROLL_MARGIN_RIGHT,
+                P_SCROLL_MARGIN_BOTTOM,
+                P_SCROLL_MARGIN_LEFT,
+                P_TRANSITION_DURATION,
+                P_TRANSITION_DELAY,
+                P_ANIMATION_DURATION,
+                P_ANIMATION_DELAY => {}
+                _ => most = LONGEST
+            }
+        }
+        Value.Number => {
+            match property {
+                P_ORDER, P_Z_INDEX => return whole_number(property, f64(to_integer(x)))
+                _ => {}
+            }
+        }
+        _ => {}
+    }
+    return v.with_amount(math::max(-most, math::min(x, most)))
+}
+
+// The largest font size in px, whatever a page writes.
+const LARGEST_FONT: f64 = 10000.0
+
+// What the result of math stands for where only numbers do: an endless one is the largest there is,
+// none is zero.
+fn finite(x: f64) f64 {
+    if math::is_nan(x) {
+        return 0.0
+    }
+    return bounded(x, -F32_LARGEST, F32_LARGEST)
+}

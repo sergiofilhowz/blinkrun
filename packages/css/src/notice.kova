@@ -1,0 +1,817 @@
+import dom
+import std::mem
+
+// What must be styled again after changes of the tree and of the elements' states. `notice` reads
+// the records and marks elements; `update` then visits only what is marked and what inherits from
+// it.
+
+// The element is matched again.
+const DIRTY_ITSELF: u8 = 1
+// All below it is matched again.
+const DIRTY_BELOW: u8 = 2
+// Something below it is marked.
+const DIRTY_WAY: u8 = 4
+// A motion shows something else on it.
+const DIRTY_MOTION: u8 = 8
+
+// What the targets of effects are, by atom: a bit for each kind of key.
+struct Sought {
+    marks: List<u8>,
+    set: List<u32>,
+    any: bool,
+}
+
+fn Sought.new() Sought {
+    return Sought{ marks: List<u8>.new(), set: List<u32>.new(), any: false }
+}
+
+fn (s: mut Sought)->add(effect: Effect) {
+    s.any = s.any || effect.any
+    if s.any {
+        return
+    }
+    for key in effect.targets {
+        let atom = usize(key >> 3)
+        for s.marks.len() <= atom {
+            s.marks->push(0)
+        }
+        s.marks[atom] |= u8(1 << (key & 7))
+        s.set->push(u32(atom))
+    }
+}
+
+fn (s: mut Sought)->clear() {
+    for atom in s.set {
+        s.marks[usize(atom)] = 0
+    }
+    s.set->clear()
+    s.any = false
+}
+
+fn (s: Sought).is_nothing() bool {
+    return !s.any && s.set.len() == 0
+}
+
+fn (s: Sought).has(atom: dom::Atom, kind: u32) bool {
+    return usize(atom) < s.marks.len() && (s.marks[usize(atom)] & u8(1 << kind)) != 0
+}
+
+fn (s: Sought).fits(d: dom::Dom, it: dom::Node) bool {
+    if s.any || s.has(it.name, KEY_TAG) || (it.id != 0 && s.has(d.atoms.lower(it.id), KEY_ID)) {
+        return true
+    }
+    for class in it.classes {
+        if s.has(d.atoms.lower(class), KEY_CLASS) {
+            return true
+        }
+    }
+    for one in it.attributes {
+        if s.has(d.atoms.lower(d.local_name(one)), KEY_ATTRIBUTE) {
+            return true
+        }
+    }
+    return false
+}
+
+// Marks what the changes since the last call touch. `update` calls it; whoever drains
+// `dom.mutations` calls it before that, or else everything is styled again.
+pub fn (e: mut StyleEngine)->notice(d: dom::Dom, states: mut NodeStates) {
+    let end: u64 = d.drained + u64(d.mutations.len())
+    if d.far_changed > e.noticed {
+        e.copies.due = true
+    }
+    if d.released_at > e.seen_records {
+        // Records are unread that name nodes which are gone: what left can't be told from them.
+        e->make_room(d)
+        e->forget_released(d)
+        e.everything = true
+    }
+    if !e.everything && e.seen_records < d.drained {
+        e.everything = true
+    }
+    if e.everything {
+        e->make_room(d)
+        if e.seen_records < d.drained {
+            // What was moved isn't known any more.
+            for i in 0..<e.nodes.len() {
+                if e.nodes[i].style != 0 && !e.can_show(d, u32(i)) {
+                    e->has_left(d, u32(i))
+                }
+            }
+        } else {
+            for i in usize(e.seen_records - d.drained)..<d.mutations.len() {
+                let r: dom::Mutation = d.mutations[i]
+                match r {
+                    dom::Mutation.Removed => e->has_left(d, r.node)
+                    _ => {}
+                }
+            }
+            e->leave_slots(d)
+        }
+        e.copies.all_touched = e.copies.all_touched || e.seen_records != end
+        e.seen_records = end
+        e.noticed = d.version
+        states.changes->clear()
+        states.part_changes->clear()
+        states.turned->clear()
+        return
+    }
+    if (
+        e.noticed == d.version
+        && states.changes.len() == 0
+        && states.part_changes.len() == 0
+        && states.turned.len() == 0
+    ) {
+        return
+    }
+    e.letters_due = e.letters.len() > 0
+    e->make_room(d)
+    e.counted = 0
+    for i in usize(e.seen_records - d.drained)..<d.mutations.len() {
+        let r: dom::Mutation = d.mutations[i]
+        e.copies->notice(d, r)
+        match r {
+            dom::Mutation.Inserted => {
+                e->tree_changed(d, states, r.parent, r.node, r.previous, r.next)
+            }
+            dom::Mutation.Removed => {
+                e->tree_changed(d, states, r.parent, r.node, r.previous, r.next)
+                e->has_left(d, r.node)
+            }
+            dom::Mutation.Attribute => {
+                let one = dom::Attribute{ name: r.name, value: "", namespace: r.namespace }
+                e->attribute_changed(d, r.node, one, r.old ?? "")
+            }
+            dom::Mutation.Text => e->text_changed(d, r.node)
+        }
+    }
+    e.seen_records = end
+    e->leave_slots(d)
+    for one in d.reslotted.entries() {
+        if one.value > e.noticed {
+            e->mark(d, one.key, DIRTY_BELOW)
+        }
+    }
+    for change in states.changes {
+        let now: u32 = states.get(change.node)
+        if now != change.before {
+            e->state_changed(d, change.node, now ^ change.before)
+        }
+    }
+    states.changes->clear()
+    for node in states.part_changes {
+        if usize(node) < d.nodes.len() && d.is_element(node) && d.node(node).connected {
+            e->mark(d, node, DIRTY_ITSELF)
+        }
+    }
+    states.part_changes->clear()
+    for node in states.turned {
+        if usize(node) < d.nodes.len() && d.is_element(node) && d.node(node).connected {
+            match dir_of(d.node(node)) {
+                Dir.Auto => e->turned(d, node)
+                _ => {}
+            }
+        }
+    }
+    states.turned->clear()
+    if e.listed.len() > 0 {
+        e->notice_lists(d)
+    }
+    e->apply_uses(d)
+    e.noticed = d.version
+}
+
+// Drops the styles of nodes that were released before their removal was read. Their ids may already
+// name other nodes, which begin anew.
+fn (e: mut StyleEngine)->forget_released(d: dom::Dom) {
+    for i in 0..<e.nodes.len() {
+        let node = u32(i)
+        let was: NodeStyle = e.nodes[i]
+        if !was.valid || was.generation == d.node(node).generation {
+            continue
+        }
+        e->drop_style(node)
+        e.containers->remove(node)
+        e.seen_containers->remove(node)
+        if was.style != 0 && d.node(node).connected {
+            e->tell_change(node, PseudoElement.None, was.style, 0)
+        }
+    }
+}
+
+// ---- marks -----------------------------------------------------------------------------
+
+fn (e: mut StyleEngine)->make_room(d: dom::Dom) {
+    for e.nodes.len() < d.nodes.len() {
+        e.nodes->push(NodeStyle.none())
+    }
+    for e.visited.len() < d.nodes.len() {
+        e.visited->push(0)
+    }
+}
+
+fn (e: mut StyleEngine)->mark(d: dom::Dom, node: dom::NodeId, bits: u8) {
+    e.nodes[usize(node)].dirty |= bits
+    var up: dom::NodeId = d.flat_parent(node)
+    for up != 0 && (e.nodes[usize(up)].dirty & DIRTY_WAY) == 0 {
+        e.nodes[usize(up)].dirty |= DIRTY_WAY
+        up = d.flat_parent(up)
+    }
+}
+
+// A node isn't where it was. If it is elsewhere in the document it begins anew there, unless it
+// doesn't show.
+fn (e: mut StyleEngine)->has_left(d: dom::Dom, node: dom::NodeId) {
+    // Without a style of its own nothing below it has one. What is there now may be another node
+    // with the number of one that was released, and holds what others show.
+    if usize(node) >= e.nodes.len() || !e.nodes[usize(node)].valid {
+        return
+    }
+    let was: StyleId = e.nodes[usize(node)].style
+    e->forget_below(d, node)
+    if was != 0 && d.node(node).connected {
+        e->tell_change(node, PseudoElement.None, was, 0)
+    }
+}
+
+// Children of hosts that no slot takes, and what slots hold for the case that nothing comes, are in
+// the document and yet not in what shows.
+fn (e: mut StyleEngine)->leave_slots(d: dom::Dom) {
+    for one in d.reslotted.entries() {
+        if one.value <= e.noticed || !d.node(one.key).connected {
+            continue
+        }
+        e->leave_below(d, one.key)
+        let root: dom::NodeId = d.node(one.key).shadow
+        if root == 0 {
+            continue
+        }
+        var at: dom::NodeId = d.next_in_tree(root, root)
+        for at != 0 {
+            if d.node(at).name == SLOT && d.assigned.get(at) != null {
+                e->leave_below(d, at)
+            }
+            at = d.next_in_tree(at, root)
+        }
+    }
+}
+
+fn (e: mut StyleEngine)->leave_below(d: dom::Dom, parent: dom::NodeId) {
+    var child: dom::NodeId = d.node(parent).first_child
+    for child != 0 {
+        if e.style_id(child) != 0 && !e.can_show(d, child) {
+            e->has_left(d, child)
+        }
+        child = d.node(child).next
+    }
+}
+
+// Whether an element with a style is in the document, and in something that shows.
+fn (e: StyleEngine).can_show(d: dom::Dom, node: dom::NodeId) bool {
+    if !d.is_element(node) || !d.node(node).connected {
+        return false
+    }
+    let above: dom::NodeId = d.flat_parent(node)
+    return above == e.document || e.style_id(above) != 0
+}
+
+// Forgets the styles of a node that left the document, and of all below it.
+fn (e: mut StyleEngine)->forget_below(d: dom::Dom, top: dom::NodeId) {
+    var at: dom::NodeId = top
+    for at != 0 {
+        if e.nodes[usize(at)].valid {
+            e->drop_style(at)
+        }
+        if d.node(at).shadow != 0 {
+            e->forget_below(d, d.node(at).shadow)
+        }
+        if d.node(at).name == SLOT {
+            let taken: ?List<dom::NodeId> = d.assigned.get(at)
+            if taken != null {
+                for one in taken {
+                    e->forget_below(d, one)
+                }
+            }
+        }
+        at = d.next_in_tree(at, top)
+    }
+}
+
+// Marks the elements below that the effects are about.
+fn (e: mut StyleEngine)->mark_sought(d: dom::Dom, top: dom::NodeId, sought: Sought) {
+    if sought.any {
+        e->mark(d, top, DIRTY_BELOW)
+        return
+    }
+    if d.shadows.len() == 0 {
+        var at: dom::NodeId = top
+        for {
+            let known: NodeStyle = e.nodes[usize(at)]
+            if known.style == 0 || (known.dirty & DIRTY_BELOW) != 0 {
+                // What isn't shown is styled when it is.
+                at = d.next_after(at, top)
+            } else {
+                at = d.next_in_tree(at, top)
+            }
+            if at == 0 {
+                return
+            }
+            let it: dom::Node = d.node(at)
+            if it.kind == dom::NodeKind.Element && sought.fits(d, it) {
+                e->mark(d, at, DIRTY_ITSELF)
+            }
+        }
+    }
+    var above = List<dom::NodeId>.new()
+    var at: dom::NodeId = d.flat_first_child(top)
+    for at != 0 || above.len() > 0 {
+        if at == 0 {
+            at = d.flat_next(above->pop() ?? 0)
+            continue
+        }
+        let it: dom::Node = d.node(at)
+        if it.kind == dom::NodeKind.Element {
+            if sought.fits(d, it) {
+                e->mark(d, at, DIRTY_ITSELF)
+            }
+            let known: NodeStyle = e.nodes[usize(at)]
+            if known.style != 0 && (known.dirty & DIRTY_BELOW) == 0 {
+                above->push(at)
+                at = d.flat_first_child(at)
+                continue
+            }
+        }
+        at = d.flat_next(at)
+    }
+}
+
+// ---- effects ---------------------------------------------------------------------------
+
+fn (e: StyleEngine).effects_of(browser: bool) Effects in e {
+    if browser {
+        return e.browser_effects
+    }
+    return e.effects
+}
+
+// What follows for others when an element gets, loses or changes what a key stands for.
+fn (e: mut StyleEngine)->apply(d: dom::Dom, node: dom::NodeId, keys: []u32) {
+    var sought: Sought = mem::replace(mut e.sought, Sought.new())
+    // Effects on other elements than those below, few and small.
+    var others = List<Effect>.new()
+    for browser in [true, false] {
+        let effects: Effects = e.effects_of(browser)
+        for key in keys {
+            let list: ?List<u32> = effects.of.get(key)
+            if list == null {
+                continue
+            }
+            for id in list {
+                let effect: Effect = effects.list[usize(id)]
+                if effect.needs != 0 && !has_key(d, d.node(node), effect.needs) {
+                    continue
+                }
+                if effect.way == BELOW {
+                    sought->add(effect)
+                } else {
+                    others->push(effect.clone())
+                }
+            }
+        }
+    }
+    for effect in others {
+        e->reach(d, node, effect)
+    }
+    if !sought.is_nothing() {
+        e->mark_sought(d, node, sought)
+        sought->clear()
+    }
+    e.sought = own sought
+}
+
+// Marks what an effect of a change of this element is about.
+fn (e: mut StyleEngine)->reach(d: dom::Dom, node: dom::NodeId, effect: Effect) {
+    if effect.way == STRAIGHT {
+        e->mark(d, node, DIRTY_ITSELF)
+    } else if effect.way == BELOW {
+        var sought: Sought = Sought.new()
+        sought->add(effect)
+        e->mark_sought(d, node, sought)
+    } else if effect.way.siblings == EVERY_SIBLING {
+        e->mark_siblings(d, d.first_element(d.node(node).parent), effect)
+    } else {
+        e->mark_siblings(d, d.next_element(node), effect)
+    }
+}
+
+// Marks what an effect is about at these siblings or below them.
+fn (e: mut StyleEngine)->mark_siblings(d: dom::Dom, first: dom::NodeId, effect: Effect) {
+    var sought: Sought = Sought.new()
+    sought->add(effect)
+    var left: u32 = effect.way.siblings
+    var at: dom::NodeId = first
+    for at != 0 && left > 0 {
+        if effect.way.below {
+            e->mark_sought(d, at, sought)
+        } else if sought.fits(d, d.node(at)) {
+            e->mark(d, at, DIRTY_ITSELF)
+        }
+        left -= 1
+        at = d.next_element(at)
+    }
+}
+
+// ---- `:has()` --------------------------------------------------------------------------
+
+// Remembers which uses of `:has()` look for something that changed, for `apply_uses`.
+fn (e: mut StyleEngine)->seek(key: u32) {
+    let page: ?List<u32> = e.effects.uses_of.get(key)
+    if page != null {
+        add_uses(mut e.uses_found, page, false)
+    }
+    let browser: ?List<u32> = e.browser_effects.uses_of.get(key)
+    if browser != null {
+        add_uses(mut e.uses_found, browser, true)
+    }
+}
+
+fn add_uses(found: mut List<u32>, list: List<u32>, browser: bool) {
+    for id in list {
+        let use: u32 = (id << 1) | u32(browser)
+        if !found.contains(use) {
+            found->push(use)
+        }
+    }
+}
+
+fn (e: mut StyleEngine)->seek_open() {
+    add_uses(mut e.uses_found, e.effects.open_uses, false)
+    add_uses(mut e.uses_found, e.browser_effects.open_uses, true)
+}
+
+fn (e: StyleEngine).has_uses() bool {
+    return e.effects.uses.len() > 0 || e.browser_effects.uses.len() > 0
+}
+
+fn (e: mut StyleEngine)->seek_states(bits: u32) {
+    var bit: u32 = 0
+    for (bits >> bit) != 0 {
+        if ((bits >> bit) & 1) != 0 {
+            e->seek(key_of(KEY_STATE, bit))
+        }
+        bit += 1
+    }
+}
+
+// All keys of a subtree that came or went.
+fn (e: mut StyleEngine)->seek_below(d: dom::Dom, states: NodeStates, top: dom::NodeId) {
+    var at: dom::NodeId = top
+    for at != 0 {
+        let it: dom::Node = d.node(at)
+        if it.kind == dom::NodeKind.Element {
+            e->seek_states(states.get(at))
+            e->seek(key_of(KEY_TAG, it.name))
+            if it.id != 0 {
+                e->seek(key_of(KEY_ID, d.atoms.lower(it.id)))
+            }
+            for class in it.classes {
+                e->seek(key_of(KEY_CLASS, d.atoms.lower(class)))
+            }
+            for one in it.attributes {
+                e->seek(key_of(KEY_ATTRIBUTE, d.atoms.lower(d.local_name(one))))
+            }
+        }
+        at = d.next_in_tree(at, top)
+    }
+}
+
+// Restyles for each use of `:has()` that was remembered the elements above, and beside, the places
+// of change.
+fn (e: mut StyleEngine)->apply_uses(d: dom::Dom) {
+    if e.uses_found.len() > 0 {
+        let origins: List<dom::NodeId> = e.origins.clone()
+        let found: List<u32> = e.uses_found.clone()
+        for id in found {
+            let browser: bool = (id & 1) != 0
+            let use: HasUse = e.effects_of(browser).uses[usize(id >> 1)]
+            let effect: Effect = e.effects_of(browser).list[usize(use.effect)].clone()
+            e.visit += 1
+            for origin in origins {
+                if !d.node(origin).connected {
+                    continue
+                }
+                var at: dom::NodeId = origin
+                // Who has been seen was so with all above it, so that many changes in one place
+                // cost one way up.
+                for at != 0 && e.visited[usize(at)] != e.visit {
+                    if d.is_element(at) {
+                        e->apply_use(d, at, use, effect)
+                    }
+                    let up: dom::NodeId = d.node(at).parent
+                    // A `:has()` beside `:host` looks into the shadow tree.
+                    if up == 0 && d.node(at).kind == dom::NodeKind.ShadowRoot {
+                        let host: dom::NodeId = d.node(at).host
+                        if effect.needs == 0 || has_key(d, d.node(host), effect.needs) {
+                            e->reach(d, host, effect)
+                        }
+                    }
+                    at = up
+                }
+            }
+        }
+        e.uses_found->clear()
+    }
+    e.origins->clear()
+}
+
+fn (e: mut StyleEngine)->apply_use(d: dom::Dom, node: dom::NodeId, use: HasUse, effect: Effect) {
+    var at: dom::NodeId = node
+    for at != 0 && e.visited[usize(at)] != e.visit {
+        e.visited[usize(at)] = e.visit
+        if effect.needs == 0 || has_key(d, d.node(at), effect.needs) {
+            e->reach(d, at, effect)
+        }
+        if !use.beside {
+            return
+        }
+        at = d.previous_element(at)
+    }
+}
+
+// ---- the tree --------------------------------------------------------------------------
+
+fn (e: mut StyleEngine)->tree_changed(
+    d: dom::Dom,
+    states: NodeStates,
+    parent: dom::NodeId,
+    node: dom::NodeId,
+    previous: dom::NodeId,
+    next: dom::NodeId,
+) {
+    if e.has_uses() {
+        e->seek_below(d, states, node)
+        e->seek_open()
+        e.origins->push(parent)
+        // `:has(+ a)` belongs to those before it.
+        if previous != 0 {
+            if d.is_element(previous) {
+                e.origins->push(previous)
+            } else if d.previous_element(previous) != 0 {
+                e.origins->push(d.previous_element(previous))
+            }
+        }
+    }
+    if !d.node(parent).connected {
+        return
+    }
+    let it: dom::Node = d.node(node)
+    if it.kind != dom::NodeKind.Element {
+        if it.kind == dom::NodeKind.Text {
+            e->contents_changed(d, parent)
+        } else if it.kind == dom::NodeKind.ShadowRoot {
+            e->mark(d, parent, DIRTY_ITSELF | DIRTY_BELOW)
+        }
+        return
+    }
+    if it.connected {
+        e->mark(d, node, DIRTY_ITSELF | DIRTY_BELOW)
+    }
+    e->contents_changed(d, parent)
+    if (
+        (previous != 0 && d.node(previous).parent != parent)
+        || (next != 0 && d.node(next).parent != parent)
+    ) {
+        // The place can't be told any more.
+        e->mark(d, parent, DIRTY_BELOW)
+        return
+    }
+    var before: dom::NodeId = previous
+    if before != 0 && !d.is_element(before) {
+        before = d.previous_element(before)
+    }
+    var after: dom::NodeId = next
+    if after != 0 && !d.is_element(after) {
+        after = d.next_element(after)
+    }
+    if after != 0 {
+        for browser in [true, false] {
+            let beside: List<u32> = e.effects_of(browser).beside.clone()
+            for id in beside {
+                e->mark_siblings(d, after, e.effects_of(browser).list[usize(id)].clone())
+            }
+        }
+        if before == 0 {
+            e->apply(d, after, [ON_FIRST])
+        }
+        if e.asks_for(ON_COUNT) {
+            var at: dom::NodeId = after
+            for at != 0 {
+                e->apply(d, at, [ON_COUNT])
+                at = d.next_element(at)
+            }
+        }
+    } else if before != 0 {
+        e->apply(d, before, [ON_LAST])
+    }
+    if e.asks_for(ON_COUNT_BACK) && e.counted != parent {
+        // Once for all that is appended to one parent.
+        e.counted = parent
+        var at: dom::NodeId = d.first_element(parent)
+        for at != 0 {
+            e->apply(d, at, [ON_COUNT_BACK])
+            at = d.next_element(at)
+        }
+    }
+}
+
+fn (e: StyleEngine).asks_for(key: u32) bool {
+    return e.effects.of.get(key) != null || e.browser_effects.of.get(key) != null
+}
+
+// Text or elements came into an element, or left it: it may be empty now, and `dir=auto` may turn.
+fn (e: mut StyleEngine)->contents_changed(d: dom::Dom, node: dom::NodeId) {
+    if d.is_element(node) {
+        e->apply(d, node, [ON_EMPTY])
+    }
+    e->inside_turned(d, node)
+}
+
+fn (e: mut StyleEngine)->text_changed(d: dom::Dom, node: dom::NodeId) {
+    let parent: dom::NodeId = d.node(node).parent
+    if parent == 0 {
+        return
+    }
+    if e.has_uses() {
+        e->seek_open()
+        e.origins->push(parent)
+    }
+    if d.node(parent).connected {
+        e->contents_changed(d, parent)
+    }
+}
+
+// ---- attributes ------------------------------------------------------------------------
+
+fn (e: mut StyleEngine)->attribute_changed(
+    d: dom::Dom,
+    node: dom::NodeId,
+    changed: dom::Attribute,
+    old: String,
+) {
+    let it: dom::Node = d.node(node)
+    if it.kind != dom::NodeKind.Element {
+        return
+    }
+    var keys = List<u32>.new()
+    keys->push(key_of(KEY_ATTRIBUTE, d.atoms.lower(d.local_name(changed))))
+    // What the name means to the browser, 0 in a namespace that isn't its own.
+    let name: dom::Atom
+    if changed.namespace == dom::attribute_space(changed.name) {
+        name = changed.name
+    } else if d.is_attribute(changed, XML_LANG) {
+        name = XML_LANG
+    } else {
+        name = 0
+    }
+    if name == CLASS {
+        var had = List<dom::Atom>.new()
+        for name_had in old.words() {
+            let atom: dom::Atom = d.atoms.find(name_had)
+            if atom != 0 {
+                had->push(atom)
+            }
+        }
+        for class in it.classes {
+            if !had.contains(class) {
+                keys->push(key_of(KEY_CLASS, d.atoms.lower(class)))
+            }
+        }
+        for class in had {
+            if !it.classes.contains(class) {
+                keys->push(key_of(KEY_CLASS, d.atoms.lower(class)))
+            }
+        }
+    } else if name == ID {
+        let was: dom::Atom = d.atoms.find(old)
+        if was != 0 {
+            keys->push(key_of(KEY_ID, d.atoms.lower(was)))
+        }
+        keys->push(key_of(KEY_ID, d.atoms.lower(it.id)))
+    } else if says_state(name) {
+        keys->push(ON_FORM)
+    }
+    if e.has_uses() {
+        for key in keys {
+            e->seek(key)
+        }
+        e.origins->push(node)
+    }
+    if !it.connected {
+        return
+    }
+    if name == DIR || (it.name == INPUT && (name == TYPE || name == VALUE)) {
+        e->turned(d, node)
+        e->inside_turned(d, it.parent)
+    }
+    e->mark(d, node, DIRTY_ITSELF)
+    if reaches_below(it, name) {
+        e->mark(d, node, DIRTY_BELOW)
+    }
+    e->apply(d, node, keys)
+}
+
+// Attributes that the pseudo-classes of controls are read from.
+fn says_state(name: dom::Atom) bool {
+    match name {
+        CHECKED,
+        CONTENTEDITABLE,
+        DISABLED,
+        INERT,
+        MAX,
+        MAXLENGTH,
+        MIN,
+        MINLENGTH,
+        MULTIPLE,
+        OPEN,
+        PATTERN,
+        PLACEHOLDER,
+        READONLY,
+        REQUIRED,
+        SELECTED,
+        STEP,
+        TYPE,
+        VALUE => return true
+        _ => return false
+    }
+}
+
+// Attributes that say something of the elements below, too.
+fn reaches_below(it: dom::Node, name: dom::Atom) bool {
+    match name {
+        LANG, XML_LANG, DIR, CONTENTEDITABLE => return true
+        CLASS, ID, STYLE => return false
+        _ => {}
+    }
+    if it.namespace != dom::Namespace.Html {
+        return false
+    }
+    match it.name {
+        TABLE,
+        TBODY,
+        THEAD,
+        TFOOT,
+        TR,
+        COLGROUP,
+        COL,
+        SELECT,
+        FIELDSET,
+        OPTGROUP,
+        DETAILS,
+        UL,
+        OL => return true
+        _ => return false
+    }
+}
+
+// ---- states ----------------------------------------------------------------------------
+
+const FORM_STATES: u32 = (
+    STATE_CHECKED
+    | STATE_INDETERMINATE
+    | STATE_PLACEHOLDER_SHOWN
+    | STATE_INVALID
+    | STATE_OUT_OF_RANGE
+    | STATE_FORM_KNOWN
+    | STATE_OPEN
+    | STATE_DEFINED
+)
+
+fn (e: mut StyleEngine)->state_changed(d: dom::Dom, node: dom::NodeId, bits: u32) {
+    if usize(node) >= d.nodes.len() || !d.is_element(node) {
+        return
+    }
+    var keys = List<u32>.new()
+    var bit: u32 = 0
+    for (bits >> bit) != 0 {
+        if ((bits >> bit) & 1) != 0 {
+            keys->push(key_of(KEY_STATE, bit))
+        }
+        bit += 1
+    }
+    if (bits & FORM_STATES) != 0 {
+        keys->push(ON_FORM)
+    }
+    if e.has_uses() {
+        for key in keys {
+            e->seek(key)
+        }
+        e.origins->push(node)
+    }
+    if !d.node(node).connected {
+        return
+    }
+    if (bits & (e.effects.states | e.browser_effects.states | FORM_STATES)) != 0 {
+        e->mark(d, node, DIRTY_ITSELF)
+    }
+    e->apply(d, node, keys)
+}

@@ -1,0 +1,747 @@
+import std
+import std::math
+
+// Registered custom properties, those of `@property` and of `CSS.registerProperty`. Their values
+// have types: they are checked, computed before they inherit, and move smoothly.
+
+struct Registered implements std::Equality {
+    // `StyleTables.texts`
+    syntax: u32,
+    inherits: bool,
+    // The computed text of the initial value, 0 when there is none.
+    initial: u32,
+}
+
+fn (t: StyleTables).registered_initial(name: u32) u32 {
+    let known: ?Registered = t.registered.get(name)
+    if known == null {
+        return NOT_SET
+    }
+    return known.initial
+}
+
+fn (t: StyleTables).inherits(name: u32) bool {
+    let known: ?Registered = t.registered.get(name)
+    return known == null || known.inherits
+}
+
+// What a property has without a declaration: the parent's, or the initial value.
+fn (t: StyleTables).undeclared(parent: u32, name: u32) u32 {
+    if t.inherits(name) {
+        return t.variable(parent, name)
+    }
+    return t.registered_initial(name)
+}
+
+// What is wrong with a registration, by the errors of `CSS.registerProperty`.
+pub enum Registration implements std::Equality {
+    Done,
+    // The name isn't one of a custom property.
+    BadName,
+    // A script registered it before.
+    Known,
+    BadSyntax,
+    // Only `*` can do without an initial value.
+    NoInitial,
+    BadInitial,
+    // It would be another one elsewhere: `1em`.
+    DependentInitial,
+}
+
+// `CSS.registerProperty`, which counts more than any `@property`.
+pub fn (e: mut StyleEngine)->register_property(
+    name: String,
+    syntax: String,
+    inherits: bool,
+    initial: ?String,
+) Registration {
+    if !name.starts_with("--") || name.len() < 3 {
+        return Registration.BadName
+    }
+    let id: u32 = e.tables->text(name)
+    if e.registered_by_scripts.contains(id) {
+        return Registration.Known
+    }
+    let kinds: u32 = e.tables->text(syntax.trim())
+    if e.tables->syntax_of(kinds).len() == 0 {
+        return Registration.BadSyntax
+    }
+    let first: u32
+    if initial == null {
+        if !e.tables.takes_anything(kinds) {
+            return Registration.NoInitial
+        }
+        first = NOT_SET
+    } else {
+        let wrong: Registration = e.tables->fault_of_initial(kinds, initial)
+        if wrong != Registration.Done {
+            return wrong
+        }
+        first = e.tables->value_text_id(initial)
+    }
+    // The initial value is computed when the property is declared again with all others.
+    e.registered_by_scripts->put(
+        id,
+        Registered{ syntax: kinds, inherits: inherits, initial: first },
+    )
+    // Everything is read again with it.
+    e.sheets.version += 1
+    return Registration.Done
+}
+
+fn (t: mut StyleTables)->fault_of_initial(syntax: u32, given: String) Registration {
+    let text: ?String = custom_text(given)
+    if text == null || is_wide_keyword(find_keyword(text)) {
+        return Registration.BadInitial
+    }
+    if has_functions_in(text) {
+        return Registration.DependentInitial
+    }
+    if t.takes_anything(syntax) {
+        return Registration.Done
+    }
+    let id: u32 = t->value_text_id(text)
+    let v: Typed = t->typed(syntax, id)
+    if !v.fits {
+        return Registration.BadInitial
+    }
+    if (v.counts & ~COUNTS_NOWHERE) != 0 {
+        return Registration.DependentInitial
+    }
+    return Registration.Done
+}
+
+// The computed text of an initial value without fault.
+fn (t: mut StyleTables)->first_text(syntax: u32, given: String, environment: Environment) u32 {
+    let id: u32 = t->value_text_id(custom_text(given) ?? "")
+    if t.takes_anything(syntax) {
+        return id
+    }
+    let v: Typed = t->typed(syntax, id)
+    if v.counts == 0 {
+        return v.text
+    }
+    t.initials_in_view = t.initials_in_view || (v.counts & COUNTS_VIEW) != 0
+    var m: Measures = environment.measures()
+    return t->typed_text(v, mut m)
+}
+
+// Declares all registered properties, those of scripts over those of sheets.
+fn (e: mut StyleEngine)->declare_properties() {
+    e.tables.registered->clear()
+    e.tables.initials_in_view = false
+    let others: List<u32> = e.trees[0].index.others.clone()
+    for rule in others {
+        if e.sheets.rules[usize(rule)].kind == RuleKind.Property {
+            let known: ?Registered = e.sheets.registration(mut e.tables, rule, e.environment)
+            if known != null {
+                e.tables.registered->put(e.sheets.rules[usize(rule)].name, known)
+            }
+        }
+    }
+    for one in e.registered_by_scripts.entries() {
+        var made: Registered = one.value
+        if made.initial != NOT_SET {
+            let initial: String = e.tables.texts[usize(made.initial)].clone()
+            made.initial = e.tables->first_text(made.syntax, initial, e.environment)
+        }
+        e.tables.registered->put(one.key, made)
+    }
+}
+
+// ---- `@property` -------------------------------------------------------------------------------------------------------
+
+// What an `@property` rule says, null when it is incomplete.
+fn (x: Sheets).registration(t: mut StyleTables, rule: u32, environment: Environment) ?Registered {
+    let it: Rule = x.rules[usize(rule)]
+    let base: u32 = t.base
+    t.base = x.sheets[usize(it.sheet)].address
+    let made: ?Registered = t->registration_in(
+        x.sheets[usize(it.sheet)].reader.s.text[usize(it.from)..<usize(it.to)],
+        environment,
+    )
+    t.base = base
+    return made
+}
+
+// The descriptors of a rule as they are written: what a script reads.
+pub struct PropertyDescriptors {
+    // Null when it isn't there, or isn't a string.
+    pub syntax: ?String,
+    pub inherits: ?bool,
+    pub initial: ?String,
+}
+
+// What an `@property` rule says.
+pub fn (e: StyleEngine).property_rule(rule: u32) PropertyDescriptors {
+    return e.sheets.descriptors_of(rule)
+}
+
+fn (x: Sheets).descriptors_of(rule: u32) PropertyDescriptors {
+    let it: Rule = x.rules[usize(rule)]
+    return property_descriptors(
+        x.sheets[usize(it.sheet)].reader.s.text[usize(it.from)..<usize(it.to)],
+    )
+}
+
+fn property_descriptors(text: String) PropertyDescriptors {
+    var out = PropertyDescriptors{ syntax: null, inherits: null, initial: null }
+    var r: Reader = Reader.new(text, false)
+    for !r.s.at_end() {
+        let end: usize = r.s.pass_over(r.s.start, Passing.Declaration).at
+        if r.s.kind == Token.Ident {
+            let name: String = lower_text(r.s.name())
+            r.s->next()
+            if r.s.kind == Token.Colon {
+                let from: usize = r.s.stop
+                r.s->next()
+                match name {
+                    "syntax" => {
+                        if r.s.kind == Token.Text && r.s.stop <= end {
+                            let said: String = r.s.name().clone()
+                            r.s->next()
+                            if r.s.at_end() || r.s.start >= end {
+                                out.syntax = own said
+                            }
+                        }
+                    }
+                    "inherits" => {
+                        if r.s.is("true") {
+                            out.inherits = true
+                        } else if r.s.is("false") {
+                            out.inherits = false
+                        }
+                    }
+                    "initial-value" => out.initial = custom_text(text[from..<end])
+                    _ => {}
+                }
+            }
+        }
+        r->go_to(end + 1)
+    }
+    return out
+}
+
+// Whether the text of an `@property` rule declares something: a rule that doesn't isn't one.
+fn (t: mut StyleTables)->is_registration(text: String) bool {
+    return t->registration_in(text, Environment.desktop(1280.0, 720.0, 1.0)) != null
+}
+
+fn (t: mut StyleTables)->registration_in(text: String, environment: Environment) ?Registered {
+    let it: PropertyDescriptors = property_descriptors(text)
+    let syntax: ?String = it.syntax
+    let inherits: ?bool = it.inherits
+    if syntax == null || inherits == null {
+        return null
+    }
+    let kinds: u32 = t->text(syntax.trim())
+    if t->syntax_of(kinds).len() == 0 {
+        return null
+    }
+    let given: ?String = it.initial
+    if given == null {
+        if !t.takes_anything(kinds) {
+            return null
+        }
+        return Registered{ syntax: kinds, inherits: inherits, initial: NOT_SET }
+    }
+    if t->fault_of_initial(kinds, given) != Registration.Done {
+        return null
+    }
+    let initial: u32 = t->first_text(kinds, given, environment)
+    return Registered{ syntax: kinds, inherits: inherits, initial: initial }
+}
+
+// ---- syntaxes ----------------------------------------------------------------------------------------------------------
+
+const KIND_ANY: u8 = 0
+const KIND_LENGTH: u8 = 1
+const KIND_NUMBER: u8 = 2
+const KIND_PERCENTAGE: u8 = 3
+const KIND_LENGTH_PERCENTAGE: u8 = 4
+const KIND_INTEGER: u8 = 5
+const KIND_ANGLE: u8 = 6
+const KIND_TIME: u8 = 7
+const KIND_RESOLUTION: u8 = 8
+const KIND_COLOR: u8 = 9
+const KIND_IMAGE: u8 = 10
+const KIND_URL: u8 = 11
+const KIND_TRANSFORM: u8 = 12
+const KIND_TRANSFORMS: u8 = 13
+const KIND_STRING: u8 = 14
+const KIND_IDENT: u8 = 15
+// One word that the syntax names.
+const KIND_WORD: u8 = 16
+
+// One of the things between the bars of a syntax.
+struct SyntaxPart {
+    kind: u8,
+    // How often: `ONE_VALUE`, `VALUES_SPACED` or `VALUES_WITH_COMMAS`.
+    list: u8,
+    // `StyleTables.texts`, for `KIND_WORD`
+    word: u32,
+}
+
+const ONE_VALUE: u8 = 0
+const VALUES_SPACED: u8 = 1
+const VALUES_WITH_COMMAS: u8 = 2
+
+fn (t: StyleTables).takes_anything(syntax: u32) bool {
+    return t.texts[usize(syntax)] == "*"
+}
+
+// What a syntax takes; nothing when it isn't one.
+fn (t: mut StyleTables)->syntax_of(syntax: u32) List<SyntaxPart> {
+    let known: ?List<SyntaxPart> = t.syntaxes.get(syntax)
+    if known != null {
+        return known.clone()
+    }
+    var parts = List<SyntaxPart>.new()
+    let text: String = t.texts[usize(syntax)].clone()
+    if text == "*" {
+        parts->push(SyntaxPart{ kind: KIND_ANY, list: ONE_VALUE, word: 0 })
+    } else {
+        for piece in text.split("|") {
+            let part: ?SyntaxPart = t->syntax_part(piece.trim())
+            if part == null {
+                parts->clear()
+                break
+            }
+            parts->push(part)
+        }
+    }
+    t.syntaxes->put(syntax, parts.clone())
+    return parts
+}
+
+fn (t: mut StyleTables)->syntax_part(text: String) ?SyntaxPart {
+    let list: u8
+    var name: String = text.clone()
+    if text.ends_with("+") {
+        list = VALUES_SPACED
+    } else if text.ends_with("#") {
+        list = VALUES_WITH_COMMAS
+    } else {
+        list = ONE_VALUE
+    }
+    if list != ONE_VALUE {
+        name->keep_first(name.len() - 1)
+    }
+    let kind: u8
+    match name {
+        "<length>" => kind = KIND_LENGTH
+        "<number>" => kind = KIND_NUMBER
+        "<percentage>" => kind = KIND_PERCENTAGE
+        "<length-percentage>" => kind = KIND_LENGTH_PERCENTAGE
+        "<integer>" => kind = KIND_INTEGER
+        "<angle>" => kind = KIND_ANGLE
+        "<time>" => kind = KIND_TIME
+        "<resolution>" => kind = KIND_RESOLUTION
+        "<color>" => kind = KIND_COLOR
+        "<image>" => kind = KIND_IMAGE
+        "<url>" => kind = KIND_URL
+        "<transform-function>" => kind = KIND_TRANSFORM
+        "<transform-list>" => {
+            // It is a list by itself.
+            if list != ONE_VALUE {
+                return null
+            }
+            kind = KIND_TRANSFORMS
+        }
+        "<string>" => kind = KIND_STRING
+        "<custom-ident>" => kind = KIND_IDENT
+        _ => {
+            let s: Scanner = Scanner.open(name)
+            if s.kind != Token.Ident || s.start != 0 || s.stop != name.len() {
+                return null
+            }
+            if !is_custom_ident(s.name()) {
+                return null
+            }
+            return SyntaxPart{ kind: KIND_WORD, list: list, word: t->text(s.name()) }
+        }
+    }
+    return SyntaxPart{ kind: kind, list: list, word: 0 }
+}
+
+// ---- values ------------------------------------------------------------------------------------------------------------
+
+// What a typed value depends on.
+const COUNTS_FONT: u8 = 1
+// `ex`, `ch` and their like
+const COUNTS_METRICS: u8 = 2
+const COUNTS_LINE: u8 = 4
+const COUNTS_ROOT_FONT: u8 = 8
+const COUNTS_ROOT_LINE: u8 = 16
+const COUNTS_SCHEME: u8 = 32
+const COUNTS_VIEW: u8 = 64
+const COUNTS_CONTAINER: u8 = 128
+// It is the same on every element.
+const COUNTS_NOWHERE: u8 = 96
+
+// A text read by a syntax.
+struct Typed implements std::Equality {
+    fits: bool,
+    kind: u8,
+    list: u8,
+    // `ValueStore.lists`: its values, not computed yet.
+    items: u32,
+    // `COUNTS_…`
+    counts: u8,
+    // The text of the computed value when it depends on nothing.
+    text: u32,
+}
+
+fn (t: mut StyleTables)->typed(syntax: u32, text: u32) Typed {
+    let key: u64 = (u64(syntax) << 32) | u64(text)
+    let known: ?Typed = t.typed_values.get(key)
+    if known != null && !has_addresses(t.texts[usize(text)]) {
+        return known
+    }
+    var made = Typed{
+        fits: false,
+        kind: KIND_ANY,
+        list: ONE_VALUE,
+        items: 0,
+        counts: 0,
+        text: NOT_SET,
+    }
+    for part in t->syntax_of(syntax) {
+        let items: ?List<Value> = t->typed_items(part, text)
+        if items == null {
+            continue
+        }
+        made.fits = true
+        made.kind = part.kind
+        made.list = part.list
+        if part.kind != KIND_IMAGE {
+            for one in items {
+                made.counts |= t.counts_in(one)
+            }
+        }
+        made.items = t->list(Separator.Space, items)
+        if made.counts == 0 {
+            var m: Measures = Measures.plain()
+            made.text = t->typed_text(made, mut m)
+        }
+        break
+    }
+    t.typed_values->put(key, made)
+    return made
+}
+
+fn (t: mut StyleTables)->typed_items(part: SyntaxPart, text: u32) ?List<Value> {
+    var r: Reader = Reader.new(t.texts[usize(text)], false)
+    r.resolves = true
+    var items = List<Value>.new()
+    for {
+        let one: ?Value = r->typed_item(mut t, part)
+        if one == null {
+            return null
+        }
+        items->push(one)
+        if r.s.at_end() {
+            return items
+        }
+        if part.list == ONE_VALUE || (part.list == VALUES_WITH_COMMAS && !r->take_comma()) {
+            return null
+        }
+    }
+}
+
+fn (r: mut Reader)->typed_item(t: mut StyleTables, part: SyntaxPart) ?Value {
+    match part.kind {
+        KIND_LENGTH => return r->typed(mut t, TAKES_LENGTH)
+        KIND_NUMBER => return r->typed(mut t, TAKES_NUMBER)
+        KIND_PERCENTAGE => return r->typed(mut t, TAKES_PERCENT)
+        KIND_LENGTH_PERCENTAGE => return r->typed(mut t, TAKES_LENGTH_PERCENT)
+        KIND_INTEGER => return r->typed(mut t, TAKES_INTEGER)
+        KIND_ANGLE => return r->typed(mut t, TAKES_ANGLE)
+        KIND_TIME => return r->typed(mut t, TAKES_TIME)
+        KIND_RESOLUTION => return r->resolution(mut t)
+        KIND_COLOR => return r->typed(mut t, TAKES_COLOR)
+        KIND_IMAGE => return r->image(mut t)
+        KIND_URL => {
+            if r.s.kind == Token.Text {
+                let v: Value = t->url(r.s.name())
+                r.s->next()
+                return v
+            }
+            if (
+                r.s.kind != Token.Url
+                && !(r.s.kind == Token.Function && r.function_name() == KW_URL)
+            ) {
+                return null
+            }
+            return r->url(mut t)
+        }
+        KIND_TRANSFORM => {
+            if r.s.kind != Token.Function {
+                return null
+            }
+            return r->transform_function(mut t)
+        }
+        KIND_TRANSFORMS => return r->transform(mut t)
+        KIND_STRING => {
+            if r.s.kind != Token.Text {
+                return null
+            }
+            return r->take_text(mut t)
+        }
+        KIND_IDENT => {
+            if r.s.kind != Token.Ident || !is_custom_ident(r.s.name()) {
+                return null
+            }
+            return r->take_ident(mut t)
+        }
+        _ => {
+            if r.s.kind != Token.Ident || r.s.name() != t.texts[usize(part.word)] {
+                return null
+            }
+            return r->take_ident(mut t)
+        }
+    }
+}
+
+fn (r: mut Reader)->resolution(t: mut StyleTables) ?Value {
+    if r.s.kind == Token.Dimension {
+        let unit: u8 = find_unit(r.s.name())
+        if unit == 0 || unit_measure(unit) != Measure.Resolution || r.s.number < 0.0 {
+            return null
+        }
+        let v = Value.Dimension{ v: r.s.number, unit: unit }
+        r.s->next()
+        return v
+    }
+    if r.s.kind != Token.Function || !is_math_name(r.function_name()) {
+        return null
+    }
+    let term: ?Term = r->math(mut t)
+    if term == null || term.measure != Measure.Resolution {
+        return null
+    }
+    return term.v
+}
+
+// `COUNTS_…` of what a value is made of.
+fn (t: StyleTables).counts_in(v: Value) u8 {
+    match v {
+        Value.Dimension => {
+            match v.unit {
+                U_EM => return COUNTS_FONT
+                U_EX, U_CH, U_CAP, U_IC => return COUNTS_FONT | COUNTS_METRICS
+                U_LH => return COUNTS_LINE
+                U_REM, U_REX, U_RCH, U_RCAP, U_RIC => return COUNTS_ROOT_FONT
+                U_RLH => return COUNTS_ROOT_LINE
+                U_CQW, U_CQH, U_CQI, U_CQB, U_CQMIN, U_CQMAX => return COUNTS_CONTAINER
+                _ => {
+                    if is_relative(v.unit) {
+                        return COUNTS_VIEW
+                    }
+                    return 0
+                }
+            }
+        }
+        Value.Keyword => {
+            if v.id != KW_CURRENTCOLOR && is_color_keyword(v.id) {
+                if keyword_color(v.id, false) != keyword_color(v.id, true) {
+                    return COUNTS_SCHEME
+                }
+            }
+            return 0
+        }
+        Value.List => return t.counts_of(v.id)
+        Value.Function => {
+            let within: u8 = t.counts_of(v.list)
+            if v.name == KW_LIGHT_DARK {
+                return within | COUNTS_SCHEME
+            }
+            return within
+        }
+        _ => return 0
+    }
+}
+
+fn (t: StyleTables).counts_of(list: u32) u8 {
+    var all: u8 = 0
+    for one in t.values.of(list) {
+        all |= t.counts_in(one)
+    }
+    return all
+}
+
+// The text of the computed value: what a script reads, what children inherit and what `var()` puts
+// in its place.
+fn (t: mut StyleTables)->typed_text(v: Typed, m: mut Measures) u32 {
+    var items = List<Value>.new()
+    for i in 0..<t.values.of(v.items).len() {
+        let one: Value = t.values.of(v.items)[i]
+        items->push(t->computed_typed(v.kind, one, mut m))
+    }
+    return t->typed_items_text(v.list, items)
+}
+
+fn (t: mut StyleTables)->typed_items_text(list: u8, items: List<Value>) u32 {
+    var out = ""
+    for i, one in items {
+        if i > 0 {
+            if list == VALUES_WITH_COMMAS {
+                out->append(", ")
+            } else {
+                out->append(" ")
+            }
+        }
+        t.append_value(mut out, one)
+    }
+    return t->value_text_id(out)
+}
+
+fn (t: mut StyleTables)->computed_typed(kind: u8, v: Value, m: mut Measures) Value {
+    match kind {
+        // Pictures inherit as they are written.
+        KIND_IMAGE, KIND_STRING, KIND_IDENT, KIND_WORD => return v
+        KIND_LENGTH, KIND_LENGTH_PERCENTAGE => {
+            let made: Value = t->compute(v, mut m)
+            match made {
+                Value.Dimension => return made.within_limits(P_LEFT)
+                Value.Function => {
+                    // `calc(10% + 0px)` is a percentage.
+                    var inner: Value = made
+                    if made.is_call(KW_CALC) {
+                        inner = t.values.of(made.list)[0]
+                    }
+                    let parts: ?Linear = t.linear_of(inner)
+                    if parts != null && parts.others.len() == 0 && parts.amount == 0.0 {
+                        return Value.Percent{ v: parts.percent }
+                    }
+                    return made
+                }
+                _ => return made
+            }
+        }
+        KIND_INTEGER => {
+            let made: Value = t->compute(v, mut m)
+            return made.rounded()
+        }
+        _ => return t->compute(v, mut m)
+    }
+}
+
+// Whole, halves upwards.
+fn (v: Value).rounded() Value {
+    match v {
+        Value.Number => return Value.Number{ v: math::floor(v.v + 0.5) }
+        _ => return v
+    }
+}
+
+// ---- between two ---------------------------------------------------------------------------------------------------------
+
+// What lies between two computed texts of a registered property, null when it jumps.
+fn (t: mut StyleTables)->customs_between(
+    name: u32,
+    from: u32,
+    to: u32,
+    how: Mix,
+    current: u32,
+) ?u32 {
+    let known: ?Registered = t.registered.get(name)
+    if known == null || t.takes_anything(known.syntax) || from == NOT_SET || to == NOT_SET {
+        return null
+    }
+    let a: Typed = t->typed(known.syntax, from)
+    let b: Typed = t->typed(known.syntax, to)
+    if !a.fits || !b.fits || a.kind != b.kind || a.list != b.list {
+        return null
+    }
+    let like: u16
+    match a.kind {
+        KIND_LENGTH,
+        KIND_NUMBER,
+        KIND_PERCENTAGE,
+        KIND_LENGTH_PERCENTAGE,
+        KIND_INTEGER,
+        KIND_ANGLE,
+        KIND_TIME,
+        KIND_RESOLUTION => like = P_LEFT
+        KIND_COLOR => like = P_BACKGROUND_COLOR
+        KIND_TRANSFORM, KIND_TRANSFORMS => like = P_TRANSFORM
+        _ => return null
+    }
+    let count: usize = t.values.of(a.items).len()
+    if count != t.values.of(b.items).len() {
+        return null
+    }
+    var m: Measures = Measures.plain()
+    var items = List<Value>.new()
+    for i in 0..<count {
+        let first: Value = t.values.of(a.items)[i]
+        let second: Value = t.values.of(b.items)[i]
+        let x: Value = t->computed_typed(a.kind, first, mut m)
+        let y: Value = t->computed_typed(b.kind, second, mut m)
+        let one: ?Value
+        if a.kind == KIND_COLOR && x != y && !(x.is_exact_color() && y.is_exact_color()) {
+            // The element's colour isn't known yet: whoever uses the value mixes with it.
+            one = t->mix_of(x, y, how)
+        } else if a.kind == KIND_TRANSFORMS && (x.is_keyword(KW_NONE) || y.is_keyword(KW_NONE)) {
+            one = null
+        } else {
+            one = t->way_between(like, x, y, how, current)
+        }
+        if one == null {
+            return null
+        }
+        if a.kind == KIND_INTEGER {
+            items->push(one.rounded())
+        } else {
+            items->push(one)
+        }
+    }
+    return t->typed_items_text(a.list, items)
+}
+
+fn (v: Value).is_exact_color() bool {
+    match v {
+        Value.Color => return true
+        _ => return false
+    }
+}
+
+fn (t: mut StyleTables)->mix_of(x: Value, y: Value, how: Mix) Value {
+    if how.y <= 0.0 {
+        return x
+    }
+    if how.y >= 1.0 {
+        return y
+    }
+    let space: Value = t->spaced([word(KW_IN), word(KW_SRGB)])
+    let first: Value = t->with_share(x, how, true)
+    return Value.Function{ name: KW_COLOR_MIX, list: t->list(Separator.Comma, [space, first, y]) }
+}
+
+// The sum of two computed texts: `add` puts lists of transforms behind each other, `accumulate`
+// adds item to item.
+fn (t: mut StyleTables)->customs_added(
+    name: u32,
+    a: u32,
+    b: u32,
+    accumulates: bool,
+    current: u32,
+) ?u32 {
+    let known: ?Registered = t.registered.get(name)
+    if (
+        known != null
+        && !accumulates
+        && a > EMPTY_VALUE
+        && b > EMPTY_VALUE
+        && !t.takes_anything(known.syntax)
+    ) {
+        let x: Typed = t->typed(known.syntax, a)
+        let y: Typed = t->typed(known.syntax, b)
+        if x.fits && y.fits && x.kind == KIND_TRANSFORMS && y.kind == KIND_TRANSFORMS {
+            let both: String = "${t.texts[usize(a)]} ${t.texts[usize(b)]}"
+            return t->text(both)
+        }
+    }
+    return t->customs_between(name, a, b, SUM, current)
+}

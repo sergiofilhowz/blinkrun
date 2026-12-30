@@ -1,0 +1,12 @@
+into	adopted main template
+owner	template
+inserted	
+other	adopted template other, connected
+back	disconnected, adopted other main, connected
+shadow	connected
+moved	disconnected, connected
+place	HTML
+parsed	
+kind	false
+used	connected
+kind2	true

@@ -1,0 +1,369 @@
+// Opens a page and tells what became of it: the console, errors nobody caught, requests that
+// failed, and on demand the tree and where its elements are.
+//
+//     kova run cmd/open -- [options] <directory> [address]
+//
+// The files of the directory answer at the address's origin (http://localhost:5200/ unless told
+// otherwise), with index.html for paths that aren't there, as the server of a single-page app does.
+// Requests to other origins fail.
+//
+//     --size=1280x720   the viewport
+//     --until=5000      the time the page has, in milliseconds
+//     --dom             prints the tree
+//     --rects           prints a line for each element: its place and size
+//     --requests        prints each request
+//     --run=code        runs a script at the end, and prints what it gives
+//     --fonts=DIR       the fonts; none without it
+//     --png=FILE        a screenshot of the viewport
+
+import dom::names
+import gfx
+import jsvm
+import jsvm::syntax
+import jslib
+import net::fetch
+import net::headers
+import net::url
+import std
+import std::fs
+import std::math
+import std::stdout
+import std::time
+import web
+
+struct Options {
+    root: String,
+    address: String,
+    size: web::Size,
+    until: f64,
+    shows_dom: bool,
+    shows_rects: bool,
+    shows_requests: bool,
+    script: String,
+    fonts: String,
+    picture: String,
+}
+
+fn Options.read(args: []String) Options {
+    var o = Options{
+        root: "",
+        address: "http://localhost:5200/",
+        size: web::Size{ width: 1280.0, height: 720.0 },
+        until: 5000.0,
+        shows_dom: false,
+        shows_rects: false,
+        shows_requests: false,
+        script: "",
+        fonts: "",
+        picture: "",
+    }
+    for arg in args {
+        let part: ?std::Cut = arg.cut("=")
+        if arg == "--dom" {
+            o.shows_dom = true
+        } else if arg == "--rects" {
+            o.shows_rects = true
+        } else if arg == "--requests" {
+            o.shows_requests = true
+        } else if part != null && part.before == "--size" {
+            let sides: ?std::Cut = part.after.cut("x")
+            if sides != null {
+                o.size = web::Size{ width: number(sides.before), height: number(sides.after) }
+            }
+        } else if part != null && part.before == "--until" {
+            o.until = number(part.after)
+        } else if part != null && part.before == "--run" {
+            o.script = part.after.clone()
+        } else if part != null && part.before == "--fonts" {
+            o.fonts = part.after.clone()
+        } else if part != null && part.before == "--png" {
+            o.picture = part.after.clone()
+        } else if o.root == "" {
+            o.root = arg.clone()
+        } else {
+            o.address = arg.clone()
+        }
+    }
+    return o
+}
+
+fn number(text: String) f64 {
+    var n: f64 = 0.0
+    for b in text.bytes() {
+        if b >= '0' && b <= '9' {
+            n = n * 10.0 + f64(b - '0')
+        }
+    }
+    return n
+}
+
+fn main(args: []String, io: std::Io) u8!std::IoError {
+    let o: Options = Options.read(args[1..])
+    if o.root == "" {
+        try stdout::print("usage: open [options] <directory> [address]\n", io)
+        return 2
+    }
+    let template: web::Tab = web::Tab.template(jslib::template())
+    var tab: web::Tab = template.open(web::TabOptions{ viewport: o.size, screen: o.size, .. })
+    if o.fonts != "" {
+        tab.page.shared.machine.fonts = try gfx::FontSystem.open([o.fonts], io)
+    }
+    let at: ?url::Url = url::Url.parse(o.address, null)
+    if at == null {
+        try stdout::print("not an address: ${o.address}\n", io)
+        return 2
+    }
+    tab->navigate(web::MAIN_FRAME, o.address, "", web::NavigationKind.Push)
+    let origin: String = at.origin().serialize()
+    let begun: f64 = clock(io)
+    var seen: u32 = 0
+    for {
+        let now: f64 = clock(io)
+        tab->run_tasks(template, now)
+        let moved: bool = try serve(mut tab, o, origin, io)
+        seen += try tell(mut tab, io)
+        if tab.page.wants_frame() {
+            tab->render(now)
+            seen += try tell(mut tab, io)
+            // It may have asked for files.
+            continue
+        }
+        if moved {
+            continue
+        }
+        let due: ?f64 = tab.next_deadline()
+        if due == null || math::max(due, now) > begun + o.until {
+            break
+        }
+        if due > now {
+            try time::sleep(i64(math::ceil(due - now)) * 1ms, io)
+        }
+    }
+    try stdout::print("-- ${i64(clock(io) - begun)} ms, ${seen} errors\n", io)
+    if o.script != "" {
+        try run_script(mut tab, o.script, io)
+        try tell(mut tab, io)
+    }
+    tab->ensure_layout()
+    if o.picture != "" {
+        let shot: web::Picture = tab->paint(web::Paint{ .. })
+        var out = try fs::FileWriter.open(o.picture, fs::IfExists.Truncate, io)
+        try out->write(shot.encode_png(), io)
+        try stdout::print("-- painted, ${i64(clock(io) - begun)} ms\n", io)
+    }
+    if o.shows_dom {
+        try stdout::print(
+            tab.page->element_outer_html(tab.page.dom.document_element(tab.page.document)),
+            io,
+        )
+        try stdout::print("\n", io)
+    }
+    if o.shows_rects {
+        try print_rects(tab.page, io)
+    }
+    return 0
+}
+
+fn clock(io: std::Io) f64 {
+    let at: std::Timestamp = time::now(io)
+    return f64(at.unix_seconds()) * 1000.0 + f64(at.subsecond() / 1us) / 1000.0
+}
+
+// ---- the server ---------------------------------------------------------------------------------------------------------
+
+// Answers what the page asked for; whether there was anything.
+fn serve(tab: mut web::Tab, o: Options, origin: String, io: std::Io) bool!std::IoError {
+    let requests: List<web::IoRequest> = tab->take_io()
+    for request in requests {
+        match request {
+            web::IoRequest.Fetch => {
+                let asked: web::FetchRequest = request.request
+                let to: url::Url = asked.ask.url
+                var body: ?List<u8> = null
+                var name = ""
+                if to.origin().serialize() == origin {
+                    name = to.pathname().clone()
+                    body = read(o.root, name, io)
+                    if body == null && !last_part(name).contains(".") {
+                        name = "/index.html"
+                        body = read(o.root, name, io)
+                    }
+                }
+                if o.shows_requests {
+                    try stdout::print("request ${asked.resource_type} ${to.href()}\n", io)
+                }
+                if body == null {
+                    if !o.shows_requests {
+                        try stdout::print("no answer: ${asked.resource_type} ${to.href()}\n", io)
+                    }
+                    tab->finish(web::IoEvent.Failed{ id: asked.id, text: "net::ERR_FAILED" })
+                    continue
+                }
+                var fields: headers::Headers = headers::Headers.new()
+                fields->add("content-type", type_of(name))
+                tab->finish(
+                    web::IoEvent.Head{
+                        id: asked.id,
+                        answer: fetch::Answer{
+                            kind: fetch::Kind.Basic,
+                            status: 200,
+                            reason: "OK",
+                            headers: own fields,
+                            url: to.clone(),
+                            is_redirected: false,
+                            from_cache: false,
+                            body: null,
+                            ..
+                        },
+                    },
+                )
+                tab->finish(web::IoEvent.Body{ id: asked.id, bytes: own body })
+                tab->finish(web::IoEvent.End{ id: asked.id })
+            }
+            _ => {}
+        }
+    }
+    return requests.len() > 0
+}
+
+fn read(root: String, name: String, io: std::Io) ?List<u8> {
+    if name.contains("..") || name.ends_with("/") {
+        return null
+    }
+    let opened: fs::FileReader!std::IoError = fs::FileReader.open("${root}${name}", io)
+    if opened.error != null {
+        return null
+    }
+    var file: fs::FileReader = own opened
+    let text: String!std::IoError = file->read_all(256_000_000, io)
+    if text.error != null {
+        return null
+    }
+    return text.bytes().clone()
+}
+
+fn last_part(path: String) String in path {
+    let at: ?usize = path.last_index_of("/")
+    if at == null {
+        return path
+    }
+    return path[(at + 1)..]
+}
+
+fn type_of(name: String) String {
+    let at: ?usize = name.last_index_of(".")
+    if at == null {
+        return "text/html"
+    }
+    match name[(at + 1)..] {
+        "html" => return "text/html; charset=utf-8"
+        "js", "mjs" => return "text/javascript; charset=utf-8"
+        "css" => return "text/css; charset=utf-8"
+        "json", "webmanifest" => return "application/json"
+        "svg" => return "image/svg+xml"
+        "png" => return "image/png"
+        "jpg", "jpeg" => return "image/jpeg"
+        "webp" => return "image/webp"
+        "woff2" => return "font/woff2"
+        "woff" => return "font/woff"
+        "ttf" => return "font/ttf"
+        "wasm" => return "application/wasm"
+        _ => return "text/plain"
+    }
+}
+
+// ---- what the page says -----------------------------------------------------------------------------------------------------
+
+// Prints what the page said; how many errors were among it.
+fn tell(tab: mut web::Tab, io: std::Io) u32!std::IoError {
+    var errors: u32 = 0
+    for event in tab->take_events() {
+        match event {
+            web::PageEvent.Console => {
+                if event.kind == "error" {
+                    errors += 1
+                }
+                try stdout::print("${event.kind}: ${event.text} (${event.url}:${event.line})\n", io)
+            }
+            web::PageEvent.Thrown => {
+                errors += 1
+                let text: String = shown_in(mut tab, event.frame, event.value)
+                try stdout::print("uncaught: ${text}\n", io)
+            }
+            web::PageEvent.Committed => try stdout::print("at ${tab.page.url}\n", io)
+            web::PageEvent.NavigationFailed => {
+                try stdout::print("failed: ${event.url}: ${event.text}\n", io)
+            }
+            web::PageEvent.Loaded => {
+                match event.state {
+                    web::LoadState.DomContentLoaded => try stdout::print("DOMContentLoaded\n", io)
+                    web::LoadState.Load => try stdout::print("load\n", io)
+                }
+            }
+            _ => {}
+        }
+    }
+    return errors
+}
+
+// An error's stack, else the value as text. A value of the realm of a frame or a worker.
+fn shown_in(tab: mut web::Tab, frame: u32, value: jsvm::Value) String {
+    let there: ?mut web::Tab = mut tab->frame_tab_mut(frame)
+    if there == null {
+        return "?"
+    }
+    return shown(mut there, value)
+}
+
+fn shown(tab: mut web::Tab, value: jsvm::Value) String {
+    if value.is_object() {
+        let stack: jsvm::Value!jsvm::Thrown = tab.vm->get_named(mut tab.page, value, "stack")
+        if stack.error == null {
+            if stack.is_string() {
+                return tab.vm.text(stack)
+            }
+        }
+    }
+    let text: jsvm::Value!jsvm::Thrown = tab.vm->to_string(mut tab.page, value)
+    if text.error != null {
+        return "?"
+    }
+    return tab.vm.text(text)
+}
+
+fn run_script(tab: mut web::Tab, code: String, io: std::Io) !std::IoError {
+    let compiled: syntax::Code!syntax::SyntaxError = jsvm::compile(
+        code,
+        "open",
+        syntax::Options{ .. },
+    )
+    if compiled.error != null {
+        try stdout::print("SyntaxError: ${compiled.error.message}\n", io)
+        return
+    }
+    let made: jsvm::Value!jsvm::Thrown = tab.vm->run_script(mut tab.page, compiled)
+    if made.error != null {
+        let thrown: jsvm::Value = tab.vm->take_exception()
+        try stdout::print("thrown: ${shown(mut tab, thrown)}\n", io)
+        return
+    }
+    try stdout::print("${shown(mut tab, made)}\n", io)
+}
+
+fn print_rects(page: web::Page, io: std::Io) !std::IoError {
+    var at: u32 = page.dom.document_element(page.document)
+    for at != 0 {
+        if !page.dom.is_element(at) {
+            at = page.dom.next_in_tree(at, page.document)
+            continue
+        }
+        let r: web::Rect = page.rect(at)
+        var name: String = page.dom.name_text(at).clone()
+        let id: ?String = page.dom.attribute(at, names::ID)
+        if id != null {
+            name->append("#${id}")
+        }
+        try stdout::print("${name} ${r.x} ${r.y} ${r.width} ${r.height}\n", io)
+        at = page.dom.next_in_tree(at, page.document)
+    }
+}

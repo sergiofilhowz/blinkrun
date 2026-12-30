@@ -1,0 +1,216 @@
+import dom::names
+import jsvm
+import net::url
+
+// Which file a player takes: that of `src`, or of the first of its `<source>` children that will
+// do.
+
+// Chooses the file of the video or sound `a`.
+pub const STEP_MEDIA_TURN: u32 = 3009
+// The first of the refused sources of `a` hears of it, if nothing was loaded anew since the turn
+// `b`.
+pub const STEP_SOURCE_ERROR: u32 = 3019
+
+// The children of a player changed. A `<source>` that came makes one choose that has nothing yet,
+// or found none among those before; one that tried a file in vain stays as it is, as in Chromium.
+fn (p: mut Page)->media_children_changed(vm: mut jsvm::Vm, node: u32) {
+    p->tracks_follow_children(mut vm, node)
+    if !p.graphics.media.elements.contains(node) {
+        if p.source_after(node, 0) != 0 && !p.dom.has_attribute(node, names::SRC) {
+            p->choose_source_soon(node)
+        }
+        return
+    }
+    let it: MediaElement = p->media_state(node)
+    let source: u32 = it.source
+    let following: u32 = it.following
+    let is_open: bool = it.network == NETWORK_EMPTY || (it.from_sources && !it.tried && !it.waits)
+    if source != 0 && p.dom.node(source).parent == node {
+        p->media_state(node).following = p.source_after(node, source)
+    } else {
+        // The one in use left: its end is nobody's business, and what followed it is next.
+        p->media_state(node).source = 0
+        if following != 0 && p.dom.node(following).parent != node {
+            p->media_state(node).following = 0
+        }
+    }
+    if p.dom.has_attribute(node, names::SRC) || !is_open {
+        return
+    }
+    if p.source_after(node, source) != 0 {
+        p->choose_source_soon(node)
+    }
+}
+
+// The `<source>` of the element that follows the child `after`, 0 for the first; 0 when there is
+// none.
+fn (p: Page).source_after(node: u32, after: u32) u32 {
+    var child: u32 = 0
+    if after == 0 {
+        child = p.dom.node(node).first_child
+    } else {
+        child = p.dom.node(after).next
+    }
+    for child != 0 && !p.dom.is_html(child, names::SOURCE) {
+        child = p.dom.node(child).next
+    }
+    return child
+}
+
+fn (p: mut Page)->choose_source_soon(node: u32) {
+    p->media_state(node).network = NETWORK_NO_SOURCE
+    if !p->may_load(node) {
+        return
+    }
+    let it: mut MediaElement = mut p->media_state(node)
+    if !it.holds {
+        it.holds = true
+        p->hold_load()
+    }
+    let waited: bool = p->media_state(node).waits
+    if !waited {
+        p->media_state(node).waits = true
+        p->post(STEP_MEDIA_TURN, node, 0, jsvm::UNDEFINED)
+    }
+}
+
+// The document's `load` event doesn't wait for the element any more.
+fn (p: mut Page)->release_media(node: u32) {
+    let it: mut MediaElement = mut p->media_state(node)
+    if it.holds {
+        it.holds = false
+        p->release_load()
+    }
+}
+
+// The step of `choose_source_soon`.
+fn (p: mut Page)->media_turn(node: u32) {
+    if !p.graphics.media.elements.contains(node) || !p->media_state(node).waits {
+        return
+    }
+    let first: u32 = p.source_after(node, 0)
+    let by_attribute: bool = p.dom.has_attribute(node, names::SRC)
+    let it: mut MediaElement = mut p->media_state(node)
+    it.waits = false
+    it.source = 0
+    it.following = first
+    it.tried = false
+    it.from_sources = !by_attribute
+    if !it.stream.is_null() {
+        it.address = ""
+        p->release_media(node)
+        return
+    }
+    if !by_attribute && first == 0 {
+        it.network = NETWORK_EMPTY
+        p->release_media(node)
+        return
+    }
+    it.network = NETWORK_LOADING
+    p->say_media(node, "loadstart")
+    if !by_attribute {
+        p->try_next_source(node)
+        return
+    }
+    let text: String = p.reflect_text(node, names::SRC).clone()
+    if text == "" {
+        p->media_failed(node, "MEDIA_ELEMENT_ERROR: Empty src attribute")
+        return
+    }
+    let address: ?url::Url = p.resolve(text)
+    if address == null {
+        p->media_failed(node, "MEDIA_ELEMENT_ERROR: Media load rejected by URL safety check")
+        return
+    }
+    p->media_state(node).tried = true
+    p->start_media(node, address)
+}
+
+// Goes on to the next `<source>` that may do.
+fn (p: mut Page)->try_next_source(node: u32) {
+    var source: u32 = p->media_state(node).following
+    for source != 0 {
+        let next: u32 = p.source_after(node, source)
+        let it: mut MediaElement = mut p->media_state(node)
+        it.source = source
+        it.following = next
+        let address: ?url::Url = p->address_of_source(source)
+        if address != null {
+            p->media_state(node).tried = true
+            p->start_media(node, address)
+            return
+        }
+        p->refuse_source(node, source)
+        source = next
+    }
+    // It waits for another one, without an error of its own.
+    let it: mut MediaElement = mut p->media_state(node)
+    it.network = NETWORK_NO_SOURCE
+    if !it.tried || it.refused.len() == 0 {
+        // Else the last `error` does it.
+        p->release_media(node)
+    }
+}
+
+fn (p: mut Page)->refuse_source(node: u32, source: u32) {
+    let it: mut MediaElement = mut p->media_state(node)
+    it.refused->push(source)
+    let turn: u32 = it.turn
+    p->post(STEP_SOURCE_ERROR, node, turn, jsvm::UNDEFINED)
+}
+
+// The step of `refuse_source`.
+fn (p: mut Page)->fire_source_error(vm: mut jsvm::Vm, node: u32, turn: u32) {
+    if !p.graphics.media.elements.contains(node) {
+        return
+    }
+    let it: mut MediaElement = mut p->media_state(node)
+    if it.turn != turn || it.refused.len() == 0 {
+        return
+    }
+    let source: u32 = it.refused->remove_at(0)
+    p->fire_named(mut vm, Target.node(source), "error", EventFlags{ .. })
+    let now: ?MediaElement = p.media_element(node)
+    if now == null || now.turn != turn || now.waits {
+        return
+    }
+    if now.network == NETWORK_NO_SOURCE && now.refused.len() == 0 {
+        p->release_media(node)
+    }
+}
+
+// Null for a source that can't be played, or isn't meant for this screen.
+fn (p: mut Page)->address_of_source(source: u32) ?url::Url {
+    let text: String = p.reflect_text(source, names::SRC).clone()
+    if text == "" {
+        return null
+    }
+    let media: ?String = p.dom.attribute(source, names::MEDIA)
+    if media != null {
+        let query: String = media.clone()
+        if !p->fits_media(query) {
+            return null
+        }
+    }
+    let kind: ?String = p.dom.attribute(source, names::TYPE)
+    if kind != null && kind != "" && can_play(kind) == "" {
+        return null
+    }
+    return p.resolve(text)
+}
+
+// The file is no good: the next source has its turn, if there are any.
+fn (p: mut Page)->media_unfit(node: u32, message: String) {
+    let it: mut MediaElement = mut p->media_state(node)
+    it.bytes = List<u8>.new()
+    let source: u32 = it.source
+    if !it.from_sources {
+        p->media_failed(node, message)
+        return
+    }
+    if source != 0 {
+        p->refuse_source(node, source)
+    }
+    p->media_state(node).network = NETWORK_LOADING
+    p->try_next_source(node)
+}

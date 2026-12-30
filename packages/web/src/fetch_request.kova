@@ -1,0 +1,517 @@
+import jsvm
+import net::headers
+import net::url
+import std::ascii
+import std::mem
+
+// `Request`, and what `fetch` makes of its arguments.
+
+pub struct RequestState {
+    pub url: url::Url,
+    pub method: String,
+    pub mode: String,
+    pub destination: String = "",
+    pub credentials: String,
+    pub cache: String,
+    pub redirect: String,
+    // "about:client" for the page's own, "" for none.
+    pub referrer: String,
+    pub policy: String,
+    pub integrity: String,
+    pub keepalive: bool,
+    pub headers: u32,
+    pub body: u32,
+    // The request's own signal, 0 until a script asks for it, and the one it follows, 0 for none.
+    pub signal: u32,
+    pub follows: u32,
+    // Behind a `blob:` address, see `held_blob`.
+    pub held: ?LocalContent = null,
+    pub by_history: bool = false,
+}
+
+// All of a request but its place among the objects.
+pub struct RequestParts {
+    pub url: url::Url,
+    pub method: String,
+    pub mode: String,
+    // Only a service worker has requests with one.
+    pub destination: String = "",
+    pub credentials: String,
+    pub cache: String,
+    pub redirect: String,
+    pub referrer: String,
+    pub policy: String,
+    pub integrity: String,
+    pub keepalive: bool,
+    pub list: headers::Headers,
+    pub body: ?GivenBody,
+    pub follows: u32,
+    pub held: ?LocalContent = null,
+    // `initiatorType` of its timing.
+    pub initiator: String = "fetch",
+}
+
+pub fn (p: mut Page)->new_request(
+    vm: mut jsvm::Vm,
+    input: jsvm::Value,
+    init: RequestInit,
+    where: u32,
+) u32!jsvm::Thrown {
+    let parts: RequestParts = try p->read_request(mut vm, input, init, where)
+    let body: u32
+    let given: ?GivenBody = parts.body.clone()
+    if given == null {
+        body = 0
+    } else {
+        body = p->add_body(
+            BodyState{
+                bytes: given.bytes.clone(),
+                stream: given.stream,
+                given: !given.stream.is_undefined(),
+                ..
+            },
+        )
+    }
+    return p->keep_request(parts, body)
+}
+
+fn (p: mut Page)->keep_request(parts: RequestParts, body: u32) u32 {
+    let guard: Guard = guard_of(parts.mode)
+    let list: u32 = p->add_headers(parts.list.clone(), guard)
+    return p.data.requests->add(
+        CLASS_REQUEST,
+        RequestState{
+            url: parts.url.clone(),
+            method: parts.method.clone(),
+            mode: parts.mode.clone(),
+            credentials: parts.credentials.clone(),
+            cache: parts.cache.clone(),
+            redirect: parts.redirect.clone(),
+            referrer: parts.referrer.clone(),
+            policy: parts.policy.clone(),
+            integrity: parts.integrity.clone(),
+            keepalive: parts.keepalive,
+            headers: list,
+            body: body,
+            signal: 0,
+            follows: parts.follows,
+            held: parts.held.clone(),
+            ..
+        },
+    )
+}
+
+pub fn (p: mut Page)->wrap_request(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.data.requests->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_request(handle: u32) {
+    let list: u32 = p.data.requests.at(handle).headers
+    let body: u32 = p.data.requests.at(handle).body
+    p.data.requests->remove(handle)
+    p->drop_message(list, body)
+}
+
+fn guard_of(mode: String) Guard {
+    if mode == "no-cors" {
+        return Guard.NoCors
+    }
+    return Guard.Request
+}
+
+// The steps of the `Request` constructor, in Chromium's order and with its texts.
+pub fn (p: mut Page)->read_request(
+    vm: mut jsvm::Vm,
+    input: jsvm::Value,
+    init: RequestInit,
+    where: u32,
+) RequestParts!jsvm::Thrown {
+    let from: u32 = p.handle_of(vm, input, CLASS_REQUEST, CLASS_REQUEST)
+    if from != 0 {
+        return try p->read_request_from(mut vm, input, from, init, where)
+    }
+    let copy: u32 = try p->request_from_far(mut vm, input)
+    let parts: RequestParts!jsvm::Thrown = p->read_request_from(mut vm, input, copy, init, where)
+    if copy != 0 {
+        p->free_request(copy)
+    }
+    if parts.error != null {
+        return parts.error
+    }
+    return parts
+}
+
+// `from`: the request that `input` is, 0 for an address.
+fn (p: mut Page)->read_request_from(
+    vm: mut jsvm::Vm,
+    input: jsvm::Value,
+    from: u32,
+    init: RequestInit,
+    where: u32,
+) RequestParts!jsvm::Thrown {
+    var parts: RequestParts = try p->first_parts(mut vm, input, from, where)
+    if init.mode == "navigate" {
+        return p->fail_type(
+            mut vm,
+            where,
+            "Cannot construct a Request with a RequestInit whose mode member is set as 'navigate'.",
+        )
+    }
+    if init.referrer != null {
+        parts.referrer = try p->read_referrer(mut vm, init.referrer, where)
+    }
+    if init.referrer_policy != null {
+        parts.policy = init.referrer_policy.clone()
+    }
+    if init.mode != null {
+        parts.mode = init.mode.clone()
+    }
+    if init.credentials != null {
+        parts.credentials = init.credentials.clone()
+    }
+    if init.cache != null {
+        parts.cache = init.cache.clone()
+    }
+    if parts.cache == "only-if-cached" && parts.mode != "same-origin" {
+        return p->fail_type(
+            mut vm,
+            where,
+            "'only-if-cached' can be set only with 'same-origin' mode",
+        )
+    }
+    if init.redirect != null {
+        parts.redirect = init.redirect.clone()
+    }
+    if init.integrity != null {
+        parts.integrity = init.integrity.clone()
+    }
+    if init.keepalive != null {
+        parts.keepalive = init.keepalive
+    }
+    if init.method != null {
+        parts.method = try p->read_method(mut vm, init.method, where)
+    }
+    if init.signal != 0 {
+        parts.follows = init.signal
+    }
+    if parts.mode == "no-cors" && !is_form_method(parts.method) {
+        return p->fail_type(mut vm, where, "'${parts.method}' is unsupported in no-cors mode.")
+    }
+    try p->read_request_headers(mut vm, mut parts, init, from, where)
+    try p->read_request_body(mut vm, mut parts, init, from, where)
+    return parts
+}
+
+fn is_form_method(method: String) bool {
+    return method == "GET" || method == "HEAD" || method == "POST"
+}
+
+// What there is without the second argument.
+fn (p: mut Page)->first_parts(
+    vm: mut jsvm::Vm,
+    input: jsvm::Value,
+    from: u32,
+    where: u32,
+) RequestParts!jsvm::Thrown {
+    if from != 0 {
+        let known: RequestState = p.data.requests.at(from)
+        let follows: u32
+        if known.signal != 0 {
+            follows = known.signal
+        } else {
+            follows = known.follows
+        }
+        return RequestParts{
+            url: known.url.clone(),
+            method: known.method.clone(),
+            mode: known.mode.clone(),
+            destination: known.destination.clone(),
+            credentials: known.credentials.clone(),
+            cache: known.cache.clone(),
+            redirect: known.redirect.clone(),
+            referrer: known.referrer.clone(),
+            policy: known.policy.clone(),
+            integrity: known.integrity.clone(),
+            keepalive: known.keepalive,
+            list: headers::Headers.new(),
+            body: null,
+            follows: follows,
+            held: known.held.clone(),
+            ..
+        }
+    }
+    let text: String = try p->value_scalar_text(mut vm, input, where)
+    let address: ?url::Url = p.resolve_plainly(text)
+    if address == null {
+        return p->fail_type(mut vm, where, "Failed to parse URL from ${text}")
+    }
+    if address.username() != "" || address.password() != "" {
+        return p->fail_type(
+            mut vm,
+            where,
+            "Request cannot be constructed from a URL that includes credentials: ${text}",
+        )
+    }
+    return RequestParts{
+        url: address.clone(),
+        method: "GET",
+        mode: "cors",
+        credentials: "same-origin",
+        cache: "default",
+        redirect: "follow",
+        referrer: "about:client",
+        policy: "",
+        integrity: "",
+        keepalive: false,
+        list: headers::Headers.new(),
+        body: null,
+        follows: 0,
+        held: p.held_blob(address),
+        ..
+    }
+}
+
+fn (p: mut Page)->read_referrer(vm: mut jsvm::Vm, text: String, where: u32) String!jsvm::Thrown {
+    if text == "" {
+        return ""
+    }
+    let address: ?url::Url = p.resolve_plainly(text)
+    if address == null {
+        return p->fail_type(mut vm, where, "Referrer '${text}' is not a valid URL.")
+    }
+    if address.href() == "about:client" || !address.origin().is_same(p.origin) {
+        return "about:client"
+    }
+    return address.href().clone()
+}
+
+fn (p: mut Page)->read_method(vm: mut jsvm::Vm, text: String, where: u32) String!jsvm::Thrown {
+    if !headers::is_token(text) {
+        return p->fail_type(mut vm, where, "'${text}' is not a valid HTTP method.")
+    }
+    let upper: String = ascii::upper(text)
+    match upper {
+        "CONNECT", "TRACE", "TRACK" => {
+            return p->fail_type(mut vm, where, "'${text}' HTTP method is unsupported.")
+        }
+        // `patch` stays as it was written: the standard's list has no `PATCH`.
+        "DELETE", "GET", "HEAD", "OPTIONS", "POST", "PUT" => return upper
+        _ => return text.clone()
+    }
+}
+
+fn (p: mut Page)->read_request_headers(
+    vm: mut jsvm::Vm,
+    parts: mut RequestParts,
+    init: RequestInit,
+    from: u32,
+    where: u32,
+) !jsvm::Thrown {
+    let guard: Guard = guard_of(parts.mode)
+    if !init.headers.is_undefined() {
+        let place: u32 = in_field(where, "RequestInit", "headers")
+        let given: List<headers::Header> = try p->read_headers(mut vm, init.headers, place, where)
+        try p->fill_headers(mut vm, mut parts.list, guard, given, where)
+        return
+    }
+    if from != 0 {
+        let known: headers::Headers = p.data.headers.at(
+            p.data.requests.at(from).headers,
+        ).list.clone()
+        for i in 0..<known.len() {
+            let name: String = known.name(i)
+            try p->put_header(mut vm, mut parts.list, guard, name, known.value(i), true, where)
+        }
+    }
+}
+
+fn (p: mut Page)->read_request_body(
+    vm: mut jsvm::Vm,
+    parts: mut RequestParts,
+    init: RequestInit,
+    from: u32,
+    where: u32,
+) !jsvm::Thrown {
+    let has_new: bool = !init.body.is_nullish()
+    let old: u32
+    if from == 0 {
+        old = 0
+    } else {
+        old = p.data.requests.at(from).body
+    }
+    if (has_new || old != 0) && (parts.method == "GET" || parts.method == "HEAD") {
+        return p->fail_type(mut vm, where, "Request with GET/HEAD method cannot have body.")
+    }
+    if has_new {
+        let given: GivenBody = try p->read_body_init(mut vm, init.body, where)
+        if !given.stream.is_undefined() {
+            if init.duplex == null {
+                return p->fail_type(
+                    mut vm,
+                    where,
+                    "The `duplex` member must be specified for a request with a streaming body",
+                )
+            }
+            if parts.keepalive {
+                return p->fail_type(
+                    mut vm,
+                    where,
+                    "Keepalive request cannot have a ReadableStream body.",
+                )
+            }
+            if parts.mode != "cors" && parts.mode != "same-origin" {
+                return p->fail_type(
+                    mut vm,
+                    where,
+                    "If request is made from ReadableStream, mode should be\"same-origin\" or \"cors\"",
+                )
+            }
+        }
+        if given.mime != "" && !parts.list.has("content-type") {
+            parts.list->add("Content-Type", given.mime)
+        }
+        parts.body = own given
+        if old != 0 {
+            p->use_up_body(old)
+        }
+        return
+    }
+    if old == 0 {
+        return
+    }
+    if try p->is_body_taken(mut vm, old) {
+        return p->fail_type(
+            mut vm,
+            where,
+            "Cannot construct a Request with a Request object that has already been used.",
+        )
+    }
+    parts.body = p->take_body(old)
+}
+
+// Chromium uses up a body that a new one takes the place of. A stream that a script has of it stays
+// behind.
+fn (p: mut Page)->use_up_body(body: u32) {
+    let state: mut BodyState = mut p.data.bodies->at(body)
+    state.used = true
+    state.given = false
+    state.stream = jsvm::UNDEFINED
+    state.bytes = List<u8>.new()
+}
+
+// The body moves to another request. Bytes stay bytes, also when a script looked at the stream of
+// them.
+fn (p: mut Page)->take_body(body: u32) GivenBody {
+    let state: mut BodyState = mut p.data.bodies->at(body)
+    state.used = true
+    let stream: jsvm::Value
+    if state.given {
+        stream = state.stream
+    } else {
+        stream = jsvm::UNDEFINED
+    }
+    return GivenBody{ bytes: mem::replace(mut state.bytes, List<u8>.new()), stream: stream, .. }
+}
+
+pub fn (p: mut Page)->request_clone(vm: mut jsvm::Vm, this: u32, where: u32) u32!jsvm::Thrown {
+    let body: u32 = p.data.requests.at(this).body
+    if try p->is_body_taken(mut vm, body) {
+        return p->fail_type(mut vm, where, "Request body is already used")
+    }
+    let copy: u32 = try p->clone_body(mut vm, body)
+    var state: RequestState = p.data.requests.at(this).clone()
+    let list: headers::Headers = p.data.headers.at(state.headers).list.clone()
+    let guard: Guard = p.data.headers.at(state.headers).guard
+    state.headers = p->add_headers(own list, guard)
+    state.body = copy
+    if state.signal != 0 {
+        state.follows = state.signal
+        state.signal = 0
+    }
+    return p.data.requests->add(CLASS_REQUEST, own state)
+}
+
+// The signal of the request itself, which aborts with the one it was given.
+pub fn (p: mut Page)->request_signal(vm: mut jsvm::Vm, this: u32) u32!jsvm::Thrown {
+    let known: u32 = p.data.requests.at(this).signal
+    if known != 0 {
+        return known
+    }
+    let follows: u32 = p.data.requests.at(this).follows
+    var list = List<jsvm::Value>.new()
+    if follows != 0 {
+        list->push(p->wrap_abort_signal(mut vm, follows))
+    }
+    let made: u32 = try p->abort_signal_any(mut vm, vm->array(list), 0)
+    p.data.requests->at(this).signal = made
+    return made
+}
+
+pub fn (p: mut Page)->request_body(vm: mut jsvm::Vm, this: u32) jsvm::Value!jsvm::Thrown {
+    let owner: jsvm::Value = p->wrap_request(mut vm, this)
+    return try p->body_stream(mut vm, owner, p.data.requests.at(this).body)
+}
+
+pub fn (p: mut Page)->request_body_used(vm: mut jsvm::Vm, this: u32) bool!jsvm::Thrown {
+    return try p->is_body_used(mut vm, p.data.requests.at(this).body)
+}
+
+fn (p: mut Page)->read_request_as(
+    vm: mut jsvm::Vm,
+    this: u32,
+    use: BodyUse,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    let owner: jsvm::Value = p->wrap_request(mut vm, this)
+    let state: RequestState = p.data.requests.at(this)
+    let kind: String = p.message_type(state.headers, use, false)
+    return try p->read_body(mut vm, owner, state.body, use, kind, where)
+}
+
+pub fn (p: mut Page)->request_text(
+    vm: mut jsvm::Vm,
+    this: u32,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    return try p->read_request_as(mut vm, this, BodyUse.Text, where)
+}
+
+pub fn (p: mut Page)->request_json(
+    vm: mut jsvm::Vm,
+    this: u32,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    return try p->read_request_as(mut vm, this, BodyUse.Json, where)
+}
+
+pub fn (p: mut Page)->request_array_buffer(
+    vm: mut jsvm::Vm,
+    this: u32,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    return try p->read_request_as(mut vm, this, BodyUse.Buffer, where)
+}
+
+pub fn (p: mut Page)->request_bytes(
+    vm: mut jsvm::Vm,
+    this: u32,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    return try p->read_request_as(mut vm, this, BodyUse.Bytes, where)
+}
+
+pub fn (p: mut Page)->request_blob(
+    vm: mut jsvm::Vm,
+    this: u32,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    return try p->read_request_as(mut vm, this, BodyUse.Blob, where)
+}
+
+pub fn (p: mut Page)->request_form_data(
+    vm: mut jsvm::Vm,
+    this: u32,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    return try p->read_request_as(mut vm, this, BodyUse.Form, where)
+}

@@ -1,0 +1,440 @@
+// Boxes with columns. Layout has what is in them in one tall strip, and each column shows a piece
+// of it. So the boxes of the strip have a place of their own for each piece, and each phase of
+// painting goes through the pieces one after the other, as Blink's does through the fragments. A
+// piece is clipped only where the strip is cut: columns hide nothing at their sides.
+
+import css
+import gfx::raster
+import layout
+
+// Where the boxes of a strip are while one piece of it is painted.
+struct ColumnScene {
+    places: List<PlacedBox>,
+    // Boxes with columns inside of this strip: their scenes differ from piece to piece.
+    inner: List<ColumnScenes>,
+}
+
+struct PlacedBox {
+    box: layout::BoxId,
+    place: Place,
+    // The effect that holds its mask, or 0.
+    mask: u32,
+}
+
+struct ColumnScenes {
+    holder: layout::BoxId,
+    // The box with columns that this one is in, or 0.
+    outer: layout::BoxId,
+    first: u32,
+    count: u32,
+    home: Place,
+}
+
+// Places what is in a box with columns, once for each piece.
+fn (r: mut Recorder)->place_columns(
+    page: Page,
+    source: layout::StyleSource,
+    b: layout::BoxId,
+    pieces: []layout::ColumnPiece,
+    next: Around,
+) {
+    let l: layout::Layout = page.layout
+    let home: Place = r.places[usize(b)]
+    let again: bool = r.places_again
+    let wd: u8 = l.tree.style(b).wd
+    var made = List<ColumnScene>.new()
+    r.scenes_of->put(
+        b,
+        ColumnScenes{ holder: b, outer: next.flow.columns, first: 0, count: 0, home: home },
+    )
+    for i, piece in pieces {
+        r.places_again = again || i > 0
+        var at: Place = home
+        let limits: PieceLimits = home.limits_of(wd, pieces, i)
+        at.inner_clip = r->piece_clip(home, limits)
+        r.limits->push(limits)
+        at.inner_x += piece.by.x
+        at.inner_y += piece.by.y
+        r.places[usize(b)] = at
+        var here: Around = next
+        here.flow = Spot{
+            transform: home.inner_transform,
+            clip: home.inner_clip,
+            columns: b,
+            piece: u32(r.limits.len() - 1),
+        }
+        var child: layout::BoxId = l.tree.first(b)
+        for child != 0 {
+            if i == 0 || !l.tree.is_out_of_flow(child) {
+                r->place(page, source, child, here)
+            }
+            child = l.tree.next(child)
+        }
+        var scene = ColumnScene{ places: List<PlacedBox>.new(), inner: List<ColumnScenes>.new() }
+        scene.places->push(PlacedBox{ box: b, place: at, mask: r.masks.get(b) ?? 0 })
+        r.gather(l.tree, b, mut scene)
+        made->push(own scene)
+    }
+    r.places_again = again
+    r.places[usize(b)] = home
+    r.scenes_of->put(
+        b,
+        ColumnScenes{
+            holder: b,
+            outer: next.flow.columns,
+            first: u32(r.scenes.len()),
+            count: u32(made.len()),
+            home: home,
+        },
+    )
+    made->reverse()
+    for made.len() > 0 {
+        let one: ?ColumnScene = made->pop()
+        if one != null {
+            r.scenes->push(own one)
+        }
+    }
+}
+
+// What a piece shows of what is in the strip, along the blocks: from the page, in units of layout.
+struct PieceLimits {
+    // Whether the strip runs down; else it runs across.
+    upright: bool,
+    from: i32,
+    to: i32,
+}
+
+const NO_LIMIT: i32 = 1 << 30
+
+fn (home: Place).limits_of(wd: u8, pieces: []layout::ColumnPiece, at: usize) PieceLimits {
+    let piece: layout::ColumnPiece = pieces[at]
+    let upright: bool = !layout::is_vertical(wd)
+    let corner: i32
+    if upright {
+        corner = home.inner_y
+    } else {
+        corner = home.inner_x
+    }
+    let start: i32
+    if at == 0 {
+        start = -NO_LIMIT
+    } else {
+        start = corner + start_of(wd, piece.shown)
+    }
+    var end: i32 = NO_LIMIT
+    if at + 1 < pieces.len() {
+        // The last column of a row may have less in it than there is room for.
+        let next: layout::ColumnPiece = pieces[at + 1]
+        end = corner + start_of(wd, next.shown)
+        if upright {
+            end += piece.by.y - next.by.y
+        } else {
+            end += piece.by.x - next.by.x
+        }
+    }
+    if layout::is_flipped_blocks(wd) {
+        var out = PieceLimits{ upright: upright, from: end, to: start }
+        if at == 0 {
+            out.to = NO_LIMIT
+        }
+        if at + 1 == pieces.len() {
+            out.from = -NO_LIMIT
+        }
+        return out
+    }
+    return PieceLimits{ upright: upright, from: start, to: end }
+}
+
+// Where the blocks of a column start.
+fn start_of(wd: u8, shown: layout::Rect) i32 {
+    if !layout::is_vertical(wd) {
+        return shown.y
+    }
+    if layout::is_flipped_blocks(wd) {
+        return shown.x + shown.w
+    }
+    return shown.x
+}
+
+fn (r: mut Recorder)->moved_piece(piece: u32, x: i32, y: i32) u32 {
+    var one: PieceLimits = r.limits[usize(piece)]
+    let by: i32
+    if one.upright {
+        by = y
+    } else {
+        by = x
+    }
+    if one.from > -NO_LIMIT {
+        one.from += by
+    }
+    if one.to < NO_LIMIT {
+        one.to += by
+    }
+    r.limits->push(one)
+    return u32(r.limits.len() - 1)
+}
+
+// The clip of a box in the strip: none of its own when all of it is in the piece, one that shows
+// nothing when it is in another, and one that cuts it off where the column ends when it goes on in
+// the next.
+fn (r: mut Recorder)->clip_in_piece(
+    l: layout::Layout,
+    b: layout::BoxId,
+    at: Place,
+    spot: Spot,
+) u32 {
+    let piece: PieceLimits = r.limits[usize(spot.piece)]
+    let g: layout::Geometry = l.work.geo[usize(b)]
+    let from: i32
+    let to: i32
+    if piece.upright {
+        from = at.y
+        to = at.y + g.h
+    } else {
+        from = at.x
+        to = at.x + g.w
+    }
+    let whole: bool = l.tree.kind(b) == layout::BoxKind.Replaced || l.tree.style(b).scroll_container
+    var first: bool = from >= piece.from
+    var starts_after: bool = from >= piece.to
+    var ends_before: bool = to <= piece.from
+    if layout::is_flipped_blocks(l.tree.style(b).wd) && !piece.upright {
+        // The blocks go from the right to the left.
+        first = to <= piece.to
+        starts_after = to <= piece.from
+        ends_before = from >= piece.to
+    }
+    if starts_after || (!first && (whole || ends_before)) {
+        if r.nowhere == 0 {
+            r.nowhere = r->clip_rect(0, 0, NOWHERE)
+        }
+        return r.nowhere
+    }
+    var cut: PieceLimits = piece
+    if whole || from >= piece.from {
+        cut.from = -NO_LIMIT
+    }
+    if whole || to <= piece.to {
+        cut.to = NO_LIMIT
+    }
+    if cut.from == -NO_LIMIT && cut.to == NO_LIMIT {
+        return spot.clip
+    }
+    return r->clip_rect(spot.clip, spot.transform, cut.area())
+}
+
+// The clip for lines that are in the box with columns itself.
+fn (r: mut Recorder)->piece_clip(home: Place, piece: PieceLimits) u32 {
+    if piece.from == -NO_LIMIT && piece.to == NO_LIMIT {
+        return home.inner_clip
+    }
+    return r->clip_rect(home.inner_clip, home.inner_transform, piece.area())
+}
+
+// What of a box the piece shows.
+fn (piece: PieceLimits).cut_of(box: layout::Rect) layout::Rect {
+    var out: layout::Rect = box
+    if piece.upright {
+        out.y = layout::imax(box.y, piece.from)
+        out.h = layout::imin(box.y + box.h, piece.to) - out.y
+    } else {
+        out.x = layout::imax(box.x, piece.from)
+        out.w = layout::imin(box.x + box.w, piece.to) - out.x
+    }
+    return out
+}
+
+// The clip at the limits that are there.
+fn (piece: PieceLimits).area() raster::Rect {
+    var area: raster::Rect = EVERYWHERE
+    if piece.from > -NO_LIMIT {
+        if piece.upright {
+            area.top = f32(layout::round_px(piece.from))
+        } else {
+            area.left = f32(layout::round_px(piece.from))
+        }
+    }
+    if piece.to < NO_LIMIT {
+        if piece.upright {
+            area.bottom = f32(layout::round_px(piece.to))
+        } else {
+            area.right = f32(layout::round_px(piece.to))
+        }
+    }
+    return area
+}
+
+// The places of all boxes under one.
+fn (r: Recorder).gather(t: layout::Tree, b: layout::BoxId, scene: mut ColumnScene) {
+    var child: layout::BoxId = t.first(b)
+    for child != 0 {
+        scene.places->push(
+            PlacedBox{ box: child, place: r.places[usize(child)], mask: r.masks.get(child) ?? 0 },
+        )
+        let known: ?ColumnScenes = r.scenes_of.get(child)
+        if known != null {
+            scene.inner->push(known)
+        }
+        r.gather(t, child, mut scene)
+        child = t.next(child)
+    }
+}
+
+// Puts the boxes of a strip where one piece shows them.
+fn (r: mut Recorder)->use_scene(at: usize) {
+    for i in 0..<r.scenes[at].places.len() {
+        let one: PlacedBox = r.scenes[at].places[i]
+        r.places[usize(one.box)] = one.place
+        if one.mask != 0 {
+            r.masks->put(one.box, one.mask)
+        }
+    }
+    for i in 0..<r.scenes[at].inner.len() {
+        let one: ColumnScenes = r.scenes[at].inner[i]
+        r.scenes_of->put(one.holder, one)
+    }
+}
+
+// What is in a box with columns, in one phase, piece by piece. False for a box without columns, and
+// for one whose pieces are being gone through.
+fn (r: mut Recorder)->paint_pieces(
+    page: Page,
+    source: layout::StyleSource,
+    b: layout::BoxId,
+    phase: Phase,
+) bool {
+    let known: ?ColumnScenes = r.scenes_of.get(b)
+    if known == null || r.open_columns.contains(b) {
+        return false
+    }
+    if phase == Phase.Blocks {
+        r->column_rules(page, source, b)
+    }
+    r.open_columns->push(b)
+    for i in 0..<known.count {
+        r->use_scene(usize(known.first + i))
+        r->paint_inside(page, source, b, phase)
+    }
+    r.open_columns->pop()
+    r.places[usize(b)] = known.home
+    return true
+}
+
+// A box that its stacking context paints, in each of the pieces it can be in.
+fn (r: mut Recorder)->paint_stacked(page: Page, source: layout::StyleSource, s: Stacked) {
+    let known: ?ColumnScenes
+    if s.columns != 0 && !r.open_columns.contains(s.columns) {
+        known = r.scenes_of.get(s.columns)
+    } else {
+        known = null
+    }
+    if known == null {
+        r->paint_layer(page, source, s.box)
+        return
+    }
+    if known.outer != 0 && !r.open_columns.contains(known.outer) {
+        // The pieces of the columns around these come first.
+        let around: ?ColumnScenes = r.scenes_of.get(known.outer)
+        if around != null {
+            r.open_columns->push(known.outer)
+            for i in 0..<around.count {
+                r->use_scene(usize(around.first + i))
+                r->paint_stacked(page, source, s)
+            }
+            r.open_columns->pop()
+            r.places[usize(known.outer)] = around.home
+        }
+        return
+    }
+    r.open_columns->push(s.columns)
+    for i in 0..<known.count {
+        r->use_scene(usize(known.first + i))
+        r->paint_layer(page, source, s.box)
+    }
+    r.open_columns->pop()
+    r.places[usize(s.columns)] = known.home
+}
+
+// The lines between columns that both have something in them:
+// `BoxFragmentPainter::PaintColumnRules`.
+fn (r: mut Recorder)->column_rules(page: Page, source: layout::StyleSource, b: layout::BoxId) {
+    let l: layout::Layout = page.layout
+    let s: css::Style = source.style(l.tree.style(b).id)
+    let flow: ?layout::ColumnFlow = l.work.column_flow(l.tree, b)
+    if flow == null || s.column_rule_width <= 0.0 || !page.is_visible(b) {
+        return
+    }
+    if (
+        s.column_rule_style == css::BorderStyle.None
+        || s.column_rule_style == css::BorderStyle.Hidden
+    ) {
+        return
+    }
+    let at: Place = r.places[usize(b)]
+    r->under_box(at)
+    let g: layout::Geometry = l.work.geo[usize(b)]
+    let pieces: List<layout::ColumnPiece> = flow.pieces(layout::Size{ w: g.w, h: g.h })
+    // The lines of the last columns go on to the end of the box.
+    let last: layout::Rect = pieces[pieces.len() - 1].shown
+    let content: layout::Rect = contracted(
+        layout::Rect{ x: 0, y: 0, w: g.w, h: g.h },
+        sum_of(g.border, g.padding),
+    )
+    let width: i32 = layout::lu(s.column_rule_width)
+    let wd: u8 = l.tree.style(b).wd
+    let upright: bool = !layout::is_vertical(wd)
+    for i in 1..<pieces.len() {
+        let before: layout::Rect = pieces[i - 1].shown
+        let after: layout::Rect = pieces[i].shown
+        if pieces[i].is_spanner || pieces[i - 1].is_spanner {
+            continue
+        }
+        var line: layout::Rect = before
+        if upright {
+            if before.y != after.y {
+                continue
+            }
+            let from: i32 = layout::imin(before.x + before.w, after.x + after.w)
+            line.x = (from + layout::imax(before.x, after.x)) / 2 - width / 2
+            line.w = width
+            if line.y == last.y {
+                line.h = layout::imax(line.h, content.y + content.h - line.y)
+            }
+        } else {
+            if before.x != after.x {
+                continue
+            }
+            let from: i32 = layout::imin(before.y + before.h, after.y + after.h)
+            line.y = (from + layout::imax(before.y, after.y)) / 2 - width / 2
+            line.h = width
+            if line.x + line.w == last.x + last.w && layout::is_flipped_blocks(wd) {
+                line.w = layout::imax(line.w, line.x + line.w - content.x)
+                line.x = layout::imin(line.x, content.x)
+            } else if line.x == last.x {
+                line.w = layout::imax(line.w, content.x + content.w - line.x)
+            }
+        }
+        line.x += at.x
+        line.y += at.y
+        let shown: raster::Rect = snapped(line.x, line.y, line.w, line.h)
+        if shown.is_empty() {
+            continue
+        }
+        let thick: f32
+        let side: usize
+        if upright {
+            thick = shown.right - shown.left
+            side = LEFT
+        } else {
+            thick = shown.bottom - shown.top
+            side = TOP
+        }
+        let edge: Edge = border_edge(
+            thick,
+            collapsed_style(s.column_rule_style),
+            s.column_rule_color,
+            true,
+        )
+        r->lone_side(source.tables(), s, edge, side, line, shown)
+    }
+}

@@ -1,0 +1,664 @@
+import dom
+import jsvm
+import layout
+import std
+import std::ascii
+import std::math
+import std::mem
+
+// `IntersectionObserver`: at the end of a frame it looks how much of each element shows in its
+// root, the window or a box that scrolls, and a task tells the observer when a threshold was
+// passed.
+
+struct Margin implements std::Equality {
+    amount: f64,
+    percent: bool,
+}
+
+struct Sight {
+    node: u32,
+    // How many thresholds it was past when last looked at; -1 for never.
+    past: i32,
+}
+
+struct SightObserver {
+    callback: jsvm::Value,
+    // 0 for the window; the document stands for it too.
+    root: u32,
+    // Top, right, bottom, left.
+    margins: [4]Margin,
+    scroll_margins: [4]Margin,
+    thresholds: List<f32>,
+    delay: i32,
+    sights: List<Sight>,
+    // Entries that it hasn't heard of.
+    waiting: List<u32>,
+    // Another look is due whether or not anything moved.
+    fresh: bool,
+}
+
+struct SightEntry {
+    time: f64,
+    target: u32,
+    look: Glance,
+}
+
+// What one look at an element found.
+struct Glance {
+    root: Rect,
+    bounds: Rect,
+    seen: Rect,
+    ratio: f32,
+    past: i32,
+}
+
+pub struct SightObservers {
+    items: Slab<SightObserver>,
+    order: List<u32>,
+    entries: Slab<SightEntry>,
+    watched: usize,
+    // What `ViewState.moves` was at the last look.
+    looked: u64,
+    // The task that tells them is posted.
+    posted: bool,
+}
+
+pub fn SightObservers.new() SightObservers {
+    return SightObservers{
+        items: Slab<SightObserver>.new(),
+        order: List<u32>.new(),
+        entries: Slab<SightEntry>.new(),
+        watched: 0,
+        looked: 0,
+        posted: false,
+    }
+}
+
+const NOWHERE: Rect = Rect{ x: 0.0, y: 0.0, width: 0.0, height: 0.0 }
+
+// ---- making one ----------------------------------------------------------------------------------------------------------------------
+
+const SIGHT_OPTIONS: String = "IntersectionObserverInit"
+
+pub fn (p: mut Page)->new_intersection_observer(
+    vm: mut jsvm::Vm,
+    callback: jsvm::Value,
+    options: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    try p->check_dictionary(mut vm, options, SIGHT_OPTIONS, where)
+    let delay: i32
+    let given_delay: jsvm::Value = try p->dictionary_member(mut vm, options, "delay")
+    if given_delay.is_undefined() {
+        delay = 0
+    } else {
+        delay = try p->value_i32(mut vm, given_delay)
+    }
+    let root: u32
+    let given_root: jsvm::Value = try p->dictionary_member(mut vm, options, "root")
+    if given_root.is_nullish() {
+        root = 0
+    } else {
+        root = p.node_of(vm, given_root)
+        let fits: bool = (
+            root != 0 && (p.dom.is_element(root) || p.dom.node(root).kind == dom::NodeKind.Document)
+        )
+        if !fits {
+            return p->fail_type(
+                mut vm,
+                in_field(where, SIGHT_OPTIONS, "root"),
+                "The provided value is not of type '(Document or Element)'.",
+            )
+        }
+    }
+    let margins: [4]Margin = try p->read_margins(mut vm, options, "rootMargin", where)
+    let scroll_margins: [4]Margin = try p->read_margins(mut vm, options, "scrollMargin", where)
+    let thresholds: List<f32> = try p->read_thresholds(mut vm, options, where)
+    let given_track: jsvm::Value = try p->dictionary_member(mut vm, options, "trackVisibility")
+    if vm.truthy(given_track) && delay < 100 {
+        return p->fail(mut vm, where, "NotSupportedError", SLOW_TEXT)
+    }
+    let handle: u32 = p.sights.items->add(
+        CLASS_INTERSECTION_OBSERVER,
+        SightObserver{
+            callback: callback,
+            root: root,
+            margins: margins,
+            scroll_margins: scroll_margins,
+            thresholds: own thresholds,
+            delay: delay,
+            sights: List<Sight>.new(),
+            waiting: List<u32>.new(),
+            fresh: false,
+        },
+    )
+    p.sights.order->push(handle)
+    return handle
+}
+
+const SLOW_TEXT: String = "To enable the 'trackVisibility' option, you must also use a 'delay' option with a value of at least 100. Visibility is more expensive to compute than the basic intersection; enabling this option may negatively affect your page's performance. Please make sure you *really* need visibility tracking before enabling the 'trackVisibility' option."
+
+const NO_MARGIN: Margin = Margin{ amount: 0.0, percent: false }
+
+// One to four lengths in px or percent, as `margin` takes them.
+fn (p: mut Page)->read_margins(
+    vm: mut jsvm::Vm,
+    options: jsvm::Value,
+    name: String,
+    where: u32,
+) [4]Margin!jsvm::Thrown {
+    let given: jsvm::Value = try p->dictionary_member(mut vm, options, name)
+    if given.is_undefined() {
+        return [NO_MARGIN, NO_MARGIN, NO_MARGIN, NO_MARGIN]
+    }
+    let text: String = try p->value_text(mut vm, given, where)
+    var found = List<Margin>.new()
+    for word in ascii_words(text) {
+        if found.len() == 4 {
+            return p->fail(mut vm, where, "SyntaxError", "Extra text found at the end of ${name}.")
+        }
+        let one: ?Margin = Margin.read(word)
+        if one == null {
+            return p->fail(
+                mut vm,
+                where,
+                "SyntaxError",
+                "${name} must be specified in pixels or percent.",
+            )
+        }
+        found->push(one)
+    }
+    match found.len() {
+        0 => return [NO_MARGIN, NO_MARGIN, NO_MARGIN, NO_MARGIN]
+        1 => return [found[0], found[0], found[0], found[0]]
+        2 => return [found[0], found[1], found[0], found[1]]
+        3 => return [found[0], found[1], found[2], found[1]]
+        _ => return [found[0], found[1], found[2], found[3]]
+    }
+}
+
+fn Margin.read(word: String) ?Margin {
+    let lower: String = ascii::lower(word)
+    if lower.ends_with("%") {
+        let n: ?f64 = f64.parse(lower[..<(lower.len() - 1)])
+        if n == null {
+            return null
+        }
+        return Margin{ amount: n, percent: true }
+    }
+    if lower.ends_with("px") {
+        let n: ?f64 = f64.parse(lower[..<(lower.len() - 2)])
+        if n == null {
+            return null
+        }
+        return Margin{ amount: math::floor(n), percent: false }
+    }
+    return null
+}
+
+fn margins_text(margins: [4]Margin) String {
+    var out = ""
+    for i, it in margins {
+        if i > 0 {
+            out->append(" ")
+        }
+        out->append(jsvm::number_text(it.amount))
+        if it.percent {
+            out->append("%")
+        } else {
+            out->append("px")
+        }
+    }
+    return out
+}
+
+fn (m: Margin).of(size: f64) f64 {
+    if m.percent {
+        return size * m.amount / 100.0
+    }
+    return m.amount
+}
+
+fn (p: mut Page)->read_thresholds(
+    vm: mut jsvm::Vm,
+    options: jsvm::Value,
+    where: u32,
+) List<f32>!jsvm::Thrown {
+    var out = List<f32>.new()
+    let given: jsvm::Value = try p->dictionary_member(mut vm, options, "threshold")
+    if given.is_undefined() {
+        out->push(0.0)
+        return out
+    }
+    let place: u32 = in_field(where, SIGHT_OPTIONS, "threshold")
+    var values = List<jsvm::Value>.new()
+    let is_list: bool
+    if given.is_object() {
+        let method: jsvm::Value = try vm->get(mut p, given, jsvm::Key.atom(jsvm::SYM_ITERATOR))
+        is_list = !method.is_nullish()
+    } else {
+        is_list = false
+    }
+    if is_list {
+        values = try p->value_list(mut vm, given, place)
+    } else {
+        values->push(given)
+    }
+    for value in values {
+        let n: f64 = try p->value_finite(mut vm, value, place)
+        // Not in a range that a NaN would be in.
+        if !(n >= 0.0 && n <= 1.0) {
+            return vm->throw_range(
+                "${place_text(where)}: Threshold values must be numbers between 0 and 1",
+            )
+        }
+        out->push(f32(n))
+    }
+    if out.len() == 0 {
+        out->push(0.0)
+    }
+    out->sort()
+    return out
+}
+
+pub fn (p: mut Page)->wrap_intersection_observer(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.sights.items->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_intersection_observer(handle: u32) {
+    p->stop_intersection_observer(handle)
+    p.sights.items->remove(handle)
+    p.sights.order->keep_where(fn(it: u32) bool {
+        return it != handle
+    })
+}
+
+// ---- the interface -----------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: Page).intersection_observer_root(this: u32) dom::NodeId {
+    return p.sights.items.at(this).root
+}
+
+pub fn (p: Page).intersection_observer_root_margin(this: u32) String {
+    return margins_text(p.sights.items.at(this).margins)
+}
+
+pub fn (p: Page).intersection_observer_scroll_margin(this: u32) String {
+    return margins_text(p.sights.items.at(this).scroll_margins)
+}
+
+pub fn (p: Page).intersection_observer_thresholds(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    var out = List<jsvm::Value>.new()
+    for it in p.sights.items.at(this).thresholds {
+        out->push(jsvm::Value.number(f64(it)))
+    }
+    return frozen_array(mut vm, out)
+}
+
+pub fn (p: Page).intersection_observer_delay(this: u32) i32 {
+    return p.sights.items.at(this).delay
+}
+
+pub fn (p: Page).intersection_observer_track_visibility(this: u32) bool {
+    return p.sights.items.at(this).delay >= 100
+}
+
+pub fn (p: mut Page)->intersection_observer_observe(this: u32, target: dom::NodeId) {
+    let state: mut SightObserver = mut p.sights.items->at(this)
+    for it in state.sights {
+        if it.node == target {
+            return
+        }
+    }
+    state.sights->push(Sight{ node: target, past: -1 })
+    state.fresh = true
+    p.sights.watched += 1
+    p.frames.wanted = true
+}
+
+pub fn (p: mut Page)->intersection_observer_unobserve(this: u32, target: dom::NodeId) {
+    let sights: mut List<Sight> = mut p.sights.items->at(this).sights
+    let before: usize = sights.len()
+    sights->keep_where(fn(it: Sight) bool {
+        return it.node != target
+    })
+    p.sights.watched -= before - sights.len()
+}
+
+pub fn (p: mut Page)->intersection_observer_disconnect(vm: mut jsvm::Vm, this: u32) !jsvm::Thrown {
+    p->stop_intersection_observer(this)
+    let object: jsvm::Value = p->wrap_intersection_observer(mut vm, this)
+    try p->leave_far(mut vm, object)
+}
+
+fn (p: mut Page)->stop_intersection_observer(this: u32) {
+    p.sights.watched -= p.sights.items.at(this).sights.len()
+    p.sights.items->at(this).sights->clear()
+    let waiting: List<u32> = mem::replace(mut p.sights.items->at(this).waiting, List<u32>.new())
+    for entry in waiting {
+        p.sights.entries->remove(entry)
+    }
+}
+
+pub fn (p: mut Page)->intersection_observer_take_records(
+    vm: mut jsvm::Vm,
+    this: u32,
+) jsvm::Value!jsvm::Thrown {
+    let records: jsvm::Value = p->sight_records(mut vm, this)
+    let object: jsvm::Value = p->wrap_intersection_observer(mut vm, this)
+    return try p->records_from_far(mut vm, object, records)
+}
+
+fn (p: mut Page)->sight_records(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    let waiting: List<u32> = mem::replace(mut p.sights.items->at(this).waiting, List<u32>.new())
+    let list: jsvm::Value = vm->array([])
+    for i, entry in waiting {
+        let object: jsvm::Value = p.sights.entries->wrap(mut vm, p.realm, entry)
+        vm->define(list, jsvm::Key.index(u32(i)), object, jsvm::PLAIN)
+    }
+    return list
+}
+
+// ---- looking ---------------------------------------------------------------------------------------------------------------------------------
+
+// The end of a frame.
+fn (p: mut Page)->run_intersection_observers() {
+    if p.sights.watched == 0 {
+        return
+    }
+    p->ensure_layout()
+    let moved: bool = p.sights.looked != p.view.moves
+    p.sights.looked = p.view.moves
+    for observer in p.sights.order.clone() {
+        if !moved && !p.sights.items.at(observer).fresh {
+            continue
+        }
+        p.sights.items->at(observer).fresh = false
+        for i in 0..<p.sights.items.at(observer).sights.len() {
+            let it: Sight = p.sights.items.at(observer).sights[i]
+            let o: SightObserver = p.sights.items.at(observer)
+            let look: Glance = p.look_from(
+                o.root,
+                o.margins,
+                o.scroll_margins,
+                o.thresholds,
+                it.node,
+            )
+            if look.past == it.past {
+                continue
+            }
+            p.sights.items->at(observer).sights[i].past = look.past
+            let entry: u32 = p.sights.entries->add(
+                CLASS_INTERSECTION_OBSERVER_ENTRY,
+                SightEntry{ time: p.performance_now(), target: it.node, look: look },
+            )
+            p.sights.items->at(observer).waiting->push(entry)
+            if !p.sights.posted {
+                p.sights.posted = true
+                let task = Task{ step: STEP_TELL_SIGHTS, a: 0, b: 0, value: jsvm::UNDEFINED, .. }
+                p.timers->add_step(p.clock.time(), task)
+            }
+        }
+    }
+}
+
+fn (p: mut Page)->tell_sights(vm: mut jsvm::Vm) {
+    p.sights.posted = false
+    for observer in p.sights.order.clone() {
+        if !p.sights.items.holds(observer) || p.sights.items.at(observer).waiting.len() == 0 {
+            continue
+        }
+        let list: jsvm::Value = p->sight_records(mut vm, observer)
+        let object: jsvm::Value = p->wrap_intersection_observer(mut vm, observer)
+        let callback: jsvm::Value = p.sights.items.at(observer).callback
+        let done: jsvm::Value!jsvm::Thrown = vm->call(mut p, callback, object, [list, object])
+        if done.error != null {
+            p->report_thrown(mut vm, done.error)
+        }
+        p->checkpoint(mut vm)
+    }
+}
+
+// The part of an element's box that the window shows, cut by the boxes around it as for an observer
+// without a root; null for none. Of a frame: what the frame's own window shows.
+pub fn (p: Page).part_in_view(node: u32) ?Rect {
+    let none = Margin{ amount: 0.0, percent: false }
+    let look: Glance = p.look_from(0, [none, none, none, none], [none, none, none, none], [], node)
+    if look.ratio == 0.0 {
+        return null
+    }
+    return look.seen
+}
+
+const UNSEEN: Glance = Glance{ root: NOWHERE, bounds: NOWHERE, seen: NOWHERE, ratio: 0.0, past: 0 }
+
+fn (p: Page).look_from(
+    from: u32,
+    margins: [4]Margin,
+    scroll_margins: [4]Margin,
+    thresholds: []f32,
+    node: u32,
+) Glance {
+    let tree_root: layout::BoxId = p.view.boxes.tree.root
+    let b: layout::BoxId = p.box(node)
+    let root: layout::BoxId
+    if from != 0 && p.dom.is_element(from) {
+        root = p.own_box(from)
+    } else {
+        root = tree_root
+    }
+    if root == 0 || b == root {
+        return UNSEEN
+    }
+    // The boxes around it cut it, up to the root.
+    let first: layout::BoxId
+    if b != 0 {
+        first = p.holder(b)
+    } else {
+        // What is in a drawing has no box: that of the outermost `svg` is the first around it. An
+        // `svg` within cuts nothing here.
+        first = layout::Drawings{ layout: p.view.boxes, dom: p.dom }.box_around(node)
+        let quad: ?layout::Quad = layout::Drawings{ layout: p.view.boxes, dom: p.dom }.quad(
+            p.styled,
+            node,
+        )
+        if first == 0 || quad == null {
+            return UNSEEN
+        }
+    }
+    var at: layout::BoxId = first
+    let bounds: Rect = p.rect(node)
+    var seen: ?Rect = bounds
+    for at != root {
+        if at == 0 || at == tree_root {
+            // Not in the root's box.
+            return UNSEEN
+        }
+        let s: layout::BoxStyle = p.box_style(at)
+        if cuts(s) && seen != null {
+            var cut: Rect = p.cut_rect(at)
+            if s.scroll_container {
+                cut = cut.grown(scroll_margins)
+            }
+            seen = seen.shared_with(cut)
+        }
+        at = p.holder(at)
+    }
+    let inner: Size = p.inner_size()
+    var area: Rect = Rect{ x: 0.0, y: 0.0, width: inner.width, height: inner.height }
+    if root != tree_root {
+        if cuts(p.box_style(root)) {
+            area = p.padding_rect(root)
+        } else {
+            area = p.rect(from)
+        }
+    }
+    area = area.grown(margins)
+    if seen != null {
+        seen = seen.shared_with(area)
+    }
+    if seen == null {
+        return Glance{ root: area, bounds: bounds, seen: NOWHERE, ratio: 0.0, past: 0 }
+    }
+    let whole: f64 = bounds.width * bounds.height
+    let ratio: f32
+    if whole > 0.0 {
+        ratio = f32(math::min(seen.width * seen.height / whole, 1.0))
+    } else {
+        ratio = 1.0
+    }
+    var past: i32 = 0
+    for it in thresholds {
+        if it <= ratio {
+            past += 1
+        }
+    }
+    return Glance{ root: area, bounds: bounds, seen: seen, ratio: ratio, past: past }
+}
+
+// The box that holds a box: what cuts that one cuts it too.
+fn (p: Page).holder(b: layout::BoxId) layout::BoxId {
+    let tree: layout::Tree = p.view.boxes.tree
+    if p.is_in_lines(b) {
+        return tree.line_root(tree.parent(b))
+    }
+    return p.geometry(b).container
+}
+
+// Where a box cuts what is in it: a drawing at its contents' edge, others at that of the padding.
+fn (p: Page).cut_rect(b: layout::BoxId) Rect {
+    let node: u32 = p.view.boxes.tree.boxes[usize(b)].node
+    if node != 0 && p.is_svg(node) {
+        return p.out_bounds(p.out_of_box(b, p.content_box(b)).bounds())
+    }
+    return p.padding_rect(b)
+}
+
+fn (p: Page).padding_rect(b: layout::BoxId) Rect {
+    let r: layout::Rect = p.view.boxes.work.padding_box(p.view.boxes.tree, b)
+    return p.out_bounds(p.out_of_box(b, r).bounds())
+}
+
+fn (r: Rect).grown(by: [4]Margin) Rect {
+    let top: f64 = by[0].of(r.height)
+    let right: f64 = by[1].of(r.width)
+    let bottom: f64 = by[2].of(r.height)
+    let left: f64 = by[3].of(r.width)
+    return Rect{
+        x: r.x - left,
+        y: r.y - top,
+        width: math::max(r.width + left + right, 0.0),
+        height: math::max(r.height + top + bottom, 0.0),
+    }
+}
+
+// What two rects have in common, also when it is only an edge; null for nothing.
+fn (r: Rect).shared_with(other: Rect) ?Rect {
+    let x: f64 = math::max(r.x, other.x)
+    let y: f64 = math::max(r.y, other.y)
+    let width: f64 = math::min(r.x + r.width, other.x + other.width) - x
+    let height: f64 = math::min(r.y + r.height, other.y + other.height) - y
+    if width < 0.0 || height < 0.0 {
+        return null
+    }
+    return Rect{ x: x, y: y, width: width, height: height }
+}
+
+// ---- entries ------------------------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->wrap_intersection_observer_entry(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.sights.entries->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_intersection_observer_entry(handle: u32) {
+    p.sights.entries->remove(handle)
+}
+
+fn (p: mut Page)->sight_rect(r: Rect) u32 {
+    return p->add_rect_read_only(r.x, r.y, r.width, r.height)
+}
+
+pub fn (p: Page).intersection_observer_entry_time(this: u32) f64 {
+    return p.sights.entries.at(this).time
+}
+
+pub fn (p: mut Page)->intersection_observer_entry_root_bounds(this: u32) u32 {
+    let r: Rect = p.sights.entries.at(this).look.root
+    return p->sight_rect(r)
+}
+
+pub fn (p: mut Page)->intersection_observer_entry_bounding_client_rect(this: u32) u32 {
+    let r: Rect = p.sights.entries.at(this).look.bounds
+    return p->sight_rect(r)
+}
+
+pub fn (p: mut Page)->intersection_observer_entry_intersection_rect(this: u32) u32 {
+    let r: Rect = p.sights.entries.at(this).look.seen
+    return p->sight_rect(r)
+}
+
+pub fn (p: Page).intersection_observer_entry_is_intersecting(this: u32) bool {
+    return p.sights.entries.at(this).look.past > 0
+}
+
+// Only `trackVisibility` would know: nobody asks what covers an element yet.
+pub fn (_: Page).intersection_observer_entry_is_visible(_: u32) bool {
+    return false
+}
+
+pub fn (p: Page).intersection_observer_entry_intersection_ratio(this: u32) f64 {
+    return f64(p.sights.entries.at(this).look.ratio)
+}
+
+pub fn (p: Page).intersection_observer_entry_target(this: u32) dom::NodeId {
+    return p.sights.entries.at(this).target
+}
+
+// ---- what lives ------------------------------------------------------------------------------------------------------------------------------------
+
+fn (p: Page).mark_intersection_observers(marker: mut jsvm::Marker) {
+    for observer in p.sights.order {
+        let state: SightObserver = p.sights.items.at(observer)
+        let object: jsvm::Value = p.sights.items.object(observer)
+        if state.waiting.len() > 0 {
+            marker->mark(object)
+        }
+        for it in state.sights {
+            if p.is_node_alive(marker, it.node) {
+                marker->mark(object)
+                break
+            }
+        }
+        if object.is_undefined() || marker.is_marked(object) {
+            marker->mark(state.callback)
+        }
+    }
+}
+
+fn (p: Page).held_by_intersection_observers(out: mut List<u32>) {
+    for observer in p.sights.order {
+        let root: u32 = p.sights.items.at(observer).root
+        if root != 0 {
+            out->push(root)
+        }
+    }
+    for handle in p.sights.entries.handles() {
+        out->push(p.sights.entries.at(handle).target)
+    }
+}
+
+fn (p: mut Page)->intersection_observers_forget() {
+    for i in 0..<p.sights.order.len() {
+        let observer: u32 = p.sights.order[i]
+        let count: usize = p.sights.items.at(observer).sights.len()
+        for at in 0..<count {
+            let back: usize = count - 1 - at
+            if (
+                p.dom.node(p.sights.items.at(observer).sights[back].node).kind == dom::NodeKind.Free
+            ) {
+                p.sights.items->at(observer).sights->remove_at(back)
+                p.sights.watched -= 1
+            }
+        }
+    }
+}

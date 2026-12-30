@@ -1,0 +1,60 @@
+import dom
+import play::syntax
+import web::xpath
+
+// `xpath=`: the engine of `document.evaluate`, asked as Playwright's injected script asks it.
+
+pub struct Path {
+    // From a document.
+    whole: xpath::Path,
+    // From an element, for a path that starts at the root: it starts at the element instead.
+    inside: ?xpath::Path,
+}
+
+fn read_xpath(source: String, atoms: mut dom::Atoms) xpath::Path!syntax::SelectorError {
+    let path: xpath::Path!xpath::XpathError = xpath::Path.parse(source, mut atoms, [])
+    if path.error == null {
+        return path
+    }
+    let words: String
+    match path.error {
+        xpath::XpathError.Syntax => {
+            words = "SyntaxError: Failed to execute 'evaluate' on 'Document': The string '${source}' is not a valid XPath expression."
+        }
+        xpath::XpathError.Namespace => {
+            words = "NamespaceError: Failed to execute 'evaluate' on 'Document': The string '${source}' contains unresolvable namespaces."
+        }
+    }
+    return syntax::SelectorError{ message: own words }
+}
+
+pub fn Path.parse(source: String, atoms: mut dom::Atoms) Path!syntax::SelectorError {
+    let whole: xpath::Path = try read_xpath(source, mut atoms)
+    if source.starts_with("/") {
+        return Path{ whole: own whole, inside: try read_xpath(".${source}", mut atoms) }
+    }
+    return Path{ whole: own whole, inside: null }
+}
+
+// The elements a path finds from a document or an element.
+pub fn (p: Path).elements(d: dom::Dom, root: u32) List<u32> {
+    let from = xpath::Item{ node: root, attribute: 0 }
+    var out = List<u32>.new()
+    let found: xpath::Outcome
+    if p.inside != null && d.node(root).kind != dom::NodeKind.Document {
+        found = p.inside.evaluate(d, from)
+    } else {
+        found = p.whole.evaluate(d, from)
+    }
+    match found {
+        xpath::Outcome.Nodes => {
+            for item in found.items {
+                if item.attribute == 0 && d.is_element(item.node) {
+                    out->push(item.node)
+                }
+            }
+        }
+        _ => {}
+    }
+    return out
+}

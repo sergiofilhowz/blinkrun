@@ -1,0 +1,25 @@
+<!DOCTYPE html><!-- shot {"width": 620, "height": 330} --><meta charset="utf-8"><title>Kernels and displacement</title>
+<style>body{margin:10px}svg{display:block}text{font:bold 34px Arial}</style>
+<svg width="600" height="310">
+<defs>
+<linearGradient id="l"><stop stop-color="#f60"/><stop offset="1" stop-color="#06c"/></linearGradient>
+<filter id="a"><feConvolveMatrix kernelMatrix="1 1 1 1 1 1 1 1 1"/></filter>
+<filter id="b"><feConvolveMatrix order="3" kernelMatrix="0 -1 0 -1 5 -1 0 -1 0" preserveAlpha="true"/></filter>
+<filter id="c" x="0" y="0" width="1" height="1"><feConvolveMatrix order="5 1" kernelMatrix="1 1 1 1 1" edgeMode="wrap"/></filter>
+<filter id="d" x="0" y="0" width="1" height="1"><feConvolveMatrix order="1 5" kernelMatrix="1 0 0 0 1" edgeMode="none" targetY="0"/></filter>
+<filter id="e"><feConvolveMatrix kernelMatrix="-1 -1 0 -1 0 1 0 1 1" divisor="1" bias=".5" preserveAlpha="true"/></filter>
+<filter id="f"><feConvolveMatrix order="2" kernelMatrix="1 1 1"/></filter>
+<filter id="g" x="-.2" y="-.2" width="1.4" height="1.4"><feTurbulence baseFrequency=".05" numOctaves="2" seed="3" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="20" xChannelSelector="R" yChannelSelector="G"/></filter>
+<filter id="h" primitiveUnits="objectBoundingBox"><feTurbulence type="fractalNoise" baseFrequency=".08" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale=".2" xChannelSelector="B"/></filter>
+<filter id="i" color="red"><feFlood flood-color="currentColor" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="30" xChannelSelector="R" yChannelSelector="R"/></filter>
+<filter id="j"><feFlood flood-color="#f00" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="30" xChannelSelector="R" yChannelSelector="G"/></filter>
+</defs>
+<g fill="url(#l)">
+<text x="10" y="50" filter="url(#a)">Soft</text><text x="110" y="50" filter="url(#b)">Sharp</text>
+<rect x="240" y="20" width="60" height="40" filter="url(#c)"/><text x="330" y="50" filter="url(#d)">Twice</text><circle cx="500" cy="40" r="30" filter="url(#e)"/><rect x="550" y="20" width="30" height="30" filter="url(#f)"/>
+<text x="10" y="130" filter="url(#g)">Wobbly</text><rect x="170" y="90" width="90" height="60" rx="10" filter="url(#h)"/>
+<rect x="300" y="100" width="60" height="40" filter="url(#i)"/><rect x="420" y="100" width="60" height="40" filter="url(#j)"/>
+<g transform="translate(10 180) scale(1.5)"><text y="40" filter="url(#g)">Larger</text></g>
+<g transform="translate(260 200) rotate(10)"><text y="40" filter="url(#b)">Turned</text></g>
+<g transform="translate(430 200) scale(2)"><text y="30" font-size="16" filter="url(#a)">Twice</text></g>
+</g></svg>

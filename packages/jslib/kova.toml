@@ -1,0 +1,7 @@
+name    = "jslib"
+version = "0.1.0"
+public  = ["builtins", "temporal"]
+
+[deps]
+jsvm   = { path = "../js" }
+text = { path = "../text" }

@@ -1,0 +1,10 @@
+<!doctype html><!-- shot {"differs":0} -->
+<style>
+body{margin:0} div{position:absolute;width:30px;height:30px;background:#36c}
+#a{top:10px;left:10px;transition:left 20s}
+#b{top:50px;animation:go 20s forwards} #c{top:90px;animation:go 20s} #d{top:130px;animation:go 1s infinite 
+; } #e{top:165px;left:0;animation:go 20s 5s paused both}
+#f{left:200px;top:10px;animation:turn 3s infinite alternate} #g{left:240px;top:60px}
+@keyframes go{from{left:20px}to{left:150px;background:#c33}} @keyframes turn{from{opacity:.2}to{opacity:1;transform:rotate(45deg)}}
+</style><div id=a></div><div id=b></div><div id=c></div><div id=d></div><div id=e></div><div id=f></div><div id=g></div>
+<script>for (const e of document.querySelectorAll("[id]")) globalThis[e.id] = e;a.offsetWidth; a.style.left = '100px'; g.animate([{ opacity: 0.1 }, { opacity: 0.6 }], { duration: 9000, fill: 'forwards' })</script>

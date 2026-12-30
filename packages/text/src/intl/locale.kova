@@ -1,0 +1,612 @@
+// Unicode locale identifiers: their syntax, their canonical form and the likely subtags, as ICU has
+// them in V8.
+
+import std::ascii
+
+pub struct Keyword {
+    pub key: String,
+    pub value: String,  // empty for `true`
+}
+
+// An extension other than `u` and `x`, with everything after its letter.
+struct Extension {
+    letter: u8,
+    text: String,
+}
+
+// A canonical identifier in parts; each is empty when the identifier does not have it.
+pub struct Locale {
+    pub language: String,
+    pub script: String = "",
+    pub region: String = "",
+    pub variants: List<String> = List<String>.new(),
+    extensions: List<Extension> = List<Extension>.new(),
+    attributes: List<String> = List<String>.new(),
+    keywords: List<Keyword> = List<Keyword>.new(),
+    private_use: String = "",
+}
+
+fn is_alphanumeric(byte: u8) bool {
+    return ascii::is_letter(byte) || ascii::is_digit(byte)
+}
+
+fn all_of(text: String, least: usize, most: usize, is_kind: fn(u8) bool) bool {
+    if text.len() < least || text.len() > most {
+        return false
+    }
+    for byte in text.bytes() {
+        if !is_kind(byte) {
+            return false
+        }
+    }
+    return true
+}
+
+fn is_language(part: String) bool {
+    return all_of(part, 2, 8, ascii::is_letter) && part.len() != 4
+}
+
+fn is_script(part: String) bool {
+    return all_of(part, 4, 4, ascii::is_letter)
+}
+
+fn is_region(part: String) bool {
+    return all_of(part, 2, 2, ascii::is_letter) || all_of(part, 3, 3, ascii::is_digit)
+}
+
+fn is_variant(part: String) bool {
+    return all_of(part, 5, 8, is_alphanumeric) || (part.len() == 4 && ascii::is_digit(part[0]))
+}
+
+fn is_word(part: String) bool {
+    return all_of(part, 3, 8, is_alphanumeric)
+}
+
+fn title_case(text: String) String {
+    if text.len() == 0 {
+        return ""
+    }
+    return "${ascii::upper(text[0..<1])}${text[1..]}"
+}
+
+fn push_word(out: mut String, word: String) {
+    if out.len() > 0 {
+        out->push('-')
+    }
+    out->append(word)
+}
+
+// Whether a text is what a Unicode extension can have for a value: `phonebk`, `islamic-civil`.
+pub fn is_keyword_value(text: String) bool {
+    for part in text.split("-") {
+        if !is_word(part) {
+            return false
+        }
+    }
+    return true
+}
+
+struct TagReader {
+    parts: List<String>,
+    at: usize = 0,
+}
+
+fn (r: TagReader).next() String {
+    if r.at < r.parts.len() {
+        return r.parts[r.at].clone()
+    }
+    return ""
+}
+
+fn (r: mut TagReader)->take_if(is_kind: fn(String) bool) String {
+    let part: String = r.next()
+    if part.len() > 0 && is_kind(part) {
+        r.at += 1
+        return part
+    }
+    return ""
+}
+
+// All parts from here that are of a kind, joined.
+fn (r: mut TagReader)->take_words(is_kind: fn(String) bool) String {
+    var out = ""
+    for {
+        let part: String = r->take_if(is_kind)
+        if part.len() == 0 {
+            return out
+        }
+        push_word(mut out, part)
+    }
+}
+
+fn (r: mut TagReader)->read_language() ?Locale {
+    let language: String = r->take_if(is_language)
+    if language.len() == 0 {
+        return null
+    }
+    var locale = Locale{ language: own language, .. }
+    locale.script = title_case(r->take_if(is_script))
+    locale.region = ascii::upper(r->take_if(is_region))
+    for {
+        let variant: String = r->take_if(is_variant)
+        if variant.len() == 0 {
+            return locale
+        }
+        if locale.variants.contains(variant) {
+            return null
+        }
+        locale.variants->push(own variant)
+    }
+}
+
+fn is_singleton(part: String) bool {
+    return part.len() == 1
+}
+
+fn is_unicode_key(part: String) bool {
+    return part.len() == 2 && ascii::is_letter(part[1])
+}
+
+fn is_transform_key(part: String) bool {
+    return part.len() == 2 && ascii::is_letter(part[0]) && ascii::is_digit(part[1])
+}
+
+fn is_any_word(part: String) bool {
+    return part.len() >= 2
+}
+
+fn is_private_word(part: String) bool {
+    return part.len() >= 1
+}
+
+// The identifier in its canonical form; null when it is not well-formed.
+pub fn Locale.parse(tag: String) ?Locale {
+    var r = TagReader{ parts: List<String>.new(), .. }
+    let lower: String = ascii::lower(tag)
+    for part in lower.split("-") {
+        if !all_of(part, 1, 8, is_alphanumeric) {
+            return null
+        }
+        r.parts->push(part.clone())
+    }
+    let read: ?Locale = r->read_language()
+    if read == null {
+        return null
+    }
+    var locale: Locale = own read
+    locale->use_new_names()
+    let is_posix: bool = locale.variants.len() == 1 && locale.variants[0] == "posix"
+    var seen = ""
+    for {
+        let letter: String = r->take_if(is_singleton)
+        if letter.len() == 0 {
+            break
+        }
+        if seen.contains(letter) {
+            return null
+        }
+        seen->append(letter)
+        let is_good: bool = locale->match_extension(mut r, letter[0])
+        if !is_good {
+            return null
+        }
+        if letter == "x" {
+            break
+        }
+    }
+    if r.at < r.parts.len() {
+        return null
+    }
+    if is_posix {
+        locale.variants->clear()
+        locale->set_keyword("va", "posix")
+    }
+    locale.extensions->sort_by(fn(a: Extension, b: Extension) bool {
+        return a.letter < b.letter
+    })
+    return locale
+}
+
+fn (locale: mut Locale)->match_extension(r: mut TagReader, letter: u8) bool {
+    if letter == 'u' {
+        return locale->read_keywords(mut r)
+    }
+    if letter == 'x' {
+        locale.private_use = r->take_words(is_private_word)
+        return locale.private_use.len() > 0
+    }
+    let text: String
+    if letter == 't' {
+        let read: ?String = r->read_transform()
+        if read == null {
+            return false
+        }
+        text = own read
+    } else {
+        text = r->take_words(is_any_word)
+    }
+    let is_good: bool = text.len() > 0
+    locale.extensions->push(Extension{ letter: letter, text: own text })
+    return is_good
+}
+
+fn (locale: mut Locale)->read_keywords(r: mut TagReader) bool {
+    for {
+        let attribute: String = r->take_if(is_word)
+        if attribute.len() == 0 {
+            break
+        }
+        if !locale.attributes.contains(attribute) {
+            locale.attributes->push(own attribute)
+        }
+    }
+    locale.attributes->sort()
+    for {
+        let key: String = r->take_if(is_unicode_key)
+        if key.len() == 0 {
+            break
+        }
+        let value: String = r->take_words(is_word)
+        // The first of a key counts.
+        if locale.keyword(key) == null {
+            locale->set_keyword(key, value)
+        }
+    }
+    return locale.attributes.len() + locale.keywords.len() > 0
+}
+
+// What follows `t`: a language and fields, in canonical order.
+fn (r: mut TagReader)->read_transform() ?String {
+    var out = ""
+    let part: String = r.next()
+    if is_language(part) {
+        let read: ?Locale = r->read_language()
+        if read == null {
+            return null
+        }
+        var source: Locale = own read
+        source->use_new_names()
+        out = ascii::lower(source.text())
+    }
+    var fields = List<Keyword>.new()
+    for {
+        let key: String = r->take_if(is_transform_key)
+        if key.len() == 0 {
+            break
+        }
+        let value: String = r->take_words(is_word)
+        if value.len() == 0 {
+            return null
+        }
+        fields->push(Keyword{ key: key.clone(), value: new_value(key, value) })
+    }
+    fields->sort_by(fn(a: Keyword, b: Keyword) bool {
+        return a.key < b.key || (a.key == b.key && a.value < b.value)
+    })
+    for field in fields {
+        push_word(mut out, field.key)
+        push_word(mut out, field.value)
+    }
+    return out
+}
+
+fn first_word(text: String) String {
+    for word in text.split(" ") {
+        return word.clone()
+    }
+    return ""
+}
+
+// The current name of the value of a keyword.
+fn new_value(key: String, value: String) String {
+    if key == "rg" || key == "sd" {
+        let region: ?String = supplement("sub/${value}")
+        if region != null {
+            let first: String = first_word(region)
+            if first.len() == 2 {
+                return "${ascii::lower(first)}zzzz"
+            }
+            return first
+        }
+        return value.clone()
+    }
+    return supplement("u/${key}/${value}") ?? value.clone()
+}
+
+// ---- parts of a locale ----
+
+// The value of a key of the Unicode extension; null without the key.
+pub fn (locale: Locale).keyword(key: String) ?String {
+    for known in locale.keywords {
+        if known.key == key {
+            return known.value.clone()
+        }
+    }
+    return null
+}
+
+// Gives a key of the Unicode extension a value in its canonical form.
+pub fn (locale: mut Locale)->set_keyword(key: String, value: String) {
+    var canonical: String = new_value(key, value)
+    if canonical == "true" || canonical == "yes" {
+        canonical = ""
+    }
+    locale->remove_keyword(key)
+    var at: usize = 0
+    for at < locale.keywords.len() && locale.keywords[at].key < key {
+        at += 1
+    }
+    locale.keywords->insert_at(at, Keyword{ key: key.clone(), value: own canonical })
+}
+
+pub fn (locale: mut Locale)->remove_keyword(key: String) {
+    locale.keywords->keep_where(fn(known: Keyword) bool {
+        return known.key != key
+    })
+}
+
+pub fn (locale: Locale).keywords_list() []Keyword in locale {
+    return locale.keywords
+}
+
+// Language, script, region and variants, without extensions.
+pub fn (locale: Locale).base_name() String {
+    var out: String = locale.language.clone()
+    for part in [locale.script, locale.region] {
+        if part.len() > 0 {
+            push_word(mut out, part)
+        }
+    }
+    for variant in locale.variants {
+        push_word(mut out, variant)
+    }
+    return out
+}
+
+pub fn (locale: Locale).text() String {
+    var out: String = locale.base_name()
+    var is_after_u = false
+    for extension in locale.extensions {
+        if extension.letter > 'u' && !is_after_u {
+            locale.push_unicode(mut out)
+            is_after_u = true
+        }
+        out->append("-${char_text(extension.letter)}-${extension.text}")
+    }
+    if !is_after_u {
+        locale.push_unicode(mut out)
+    }
+    if locale.private_use.len() > 0 {
+        out->append("-x-${locale.private_use}")
+    }
+    return out
+}
+
+fn char_text(letter: u8) String {
+    var out = ""
+    out->push(letter)
+    return out
+}
+
+fn (locale: Locale).push_unicode(out: mut String) {
+    if locale.attributes.len() + locale.keywords.len() == 0 {
+        return
+    }
+    out->append("-u")
+    for attribute in locale.attributes {
+        push_word(mut out, attribute)
+    }
+    for keyword in locale.keywords {
+        push_word(mut out, keyword.key)
+        if keyword.value.len() > 0 {
+            push_word(mut out, keyword.value)
+        }
+    }
+}
+
+// The canonical form of an identifier; null when it is not well-formed.
+pub fn canonical_locale(tag: String) ?String {
+    let locale: ?Locale = Locale.parse(tag)
+    if locale == null {
+        return null
+    }
+    return locale.text()
+}
+
+// ---- new names for old ones ----
+
+fn (locale: mut Locale)->use_new_names() {
+    for locale->replace_language() || locale->replace_region() {}
+    if locale.script.len() > 0 {
+        locale.script = supplement("script/${ascii::lower(locale.script)}") ?? locale.script.clone()
+    }
+    for i in 0..<locale.variants.len() {
+        let variant: String = (
+            supplement("variant/${locale.variants[i]}") ?? locale.variants[i].clone()
+        )
+        locale.variants[i] = own variant
+    }
+    locale.variants->sort()
+}
+
+// Replaces the language once, by the rule for most of its parts; false when no rule is left.
+fn (locale: mut Locale)->replace_language() bool {
+    let now: String = locale.language.clone()
+    if locale->replace_by_variant(now) {
+        return true
+    }
+    if locale.language == "sgn" && locale.region.len() > 0 {
+        let new: ?String = supplement("lang/sgn-${ascii::lower(locale.region)}")
+        if new != null {
+            locale.region = ""
+            locale->take_names(new)
+            return true
+        }
+    }
+    let new: ?String = supplement("lang/${locale.language}")
+    if new != null {
+        locale->take_names(new)
+        return true
+    }
+    if locale.variants.contains("heploc") && locale.variants.contains("hepburn") {
+        locale.variants->keep_where(fn(known: String) bool {
+            return known != "hepburn" && known != "heploc"
+        })
+        locale.variants->push("alalc97")
+        return true
+    }
+    // Last, as `prs-aaland` is `fa-AF`: the country of `prs` leaves no place for that of `aaland`.
+    return locale->replace_by_variant("und")
+}
+
+// Follows a rule for a language with a variant, which goes.
+fn (locale: mut Locale)->replace_by_variant(language: String) bool {
+    for i in 0..<locale.variants.len() {
+        let new: ?String = supplement("lang/${language}-${locale.variants[i]}")
+        if new != null {
+            locale.variants->remove_at(i)
+            locale->take_names(new)
+            return true
+        }
+    }
+    return false
+}
+
+// Takes the parts of a rule's right side; those the locale has already stay.
+fn (locale: mut Locale)->take_names(new: String) {
+    var r = TagReader{ parts: List<String>.new(), .. }
+    for part in new.split("-") {
+        r.parts->push(ascii::lower(part))
+    }
+    let read: ?Locale = r->read_language()
+    if read == null {
+        return
+    }
+    if read.language != "und" {
+        locale.language = read.language.clone()
+    }
+    if locale.script.len() == 0 {
+        locale.script = read.script.clone()
+    }
+    if locale.region.len() == 0 {
+        locale.region = read.region.clone()
+    }
+}
+
+fn (locale: mut Locale)->replace_region() bool {
+    let new: ?String = supplement("region/${ascii::lower(locale.region)}")
+    if new == null {
+        return false
+    }
+    if new.contains(" ") {
+        // A country that is several now: the one where the language is likely.
+        let whole: Locale = Locale{
+            language: locale.language.clone(),
+            script: locale.script.clone(),
+            ..
+        }.maximized()
+        for region in new.split(" ") {
+            if region == whole.region {
+                locale.region = region.clone()
+                return true
+            }
+        }
+    }
+    locale.region = first_word(new)
+    return true
+}
+
+// ---- likely subtags ----
+
+// The whole identifier for a language, with as much of the script and the region as the data knows.
+fn likely(language: String, script: String, region: String) ?String {
+    var keys = List<String>.new()
+    if script.len() > 0 && region.len() > 0 {
+        keys->push("likely/${language}-${script}-${region}")
+    }
+    for part in [script, region] {
+        if part.len() > 0 {
+            keys->push("likely/${language}-${part}")
+        }
+    }
+    for key in keys {
+        let found: ?String = supplement(key)
+        // `und-Latn-JP` is English, not the Japanese of `und-JP`, though the data has no line for
+        // it.
+        if found != null && (language != "und" || script != "Latn" || found.contains("-Latn")) {
+            return found
+        }
+    }
+    return supplement("likely/${language}")
+}
+
+// With the most likely script and region for what the locale lacks: `pt-Latn-BR` for `pt`.
+pub fn (locale: Locale).maximized() Locale {
+    var out: Locale = locale.clone()
+    let script: String = known_part(locale.script, "Zzzz")
+    let region: String = known_part(locale.region, "ZZ")
+    if locale.language != "und" && locale.script.len() > 0 && locale.region.len() > 0 {
+        return out
+    }
+    let new: ?String = likely(locale.language, script, region)
+    if new == null {
+        return out
+    }
+    var r = TagReader{ parts: List<String>.new(), .. }
+    for part in new.split("-") {
+        r.parts->push(ascii::lower(part))
+    }
+    let read: ?Locale = r->read_language()
+    if read == null {
+        return out
+    }
+    if locale.language == "und" {
+        out.language = read.language.clone()
+    }
+    out.script = script.clone()
+    if script.len() == 0 {
+        out.script = read.script.clone()
+    }
+    out.region = region.clone()
+    if region.len() == 0 {
+        out.region = read.region.clone()
+    }
+    return out
+}
+
+fn known_part(part: String, unknown: String) String {
+    if part == unknown {
+        return ""
+    }
+    return part.clone()
+}
+
+// Without the script and the region that `maximized` would bring back.
+pub fn (locale: Locale).minimized() Locale {
+    var out: Locale = locale.clone()
+    out.script = known_part(locale.script, "Zzzz")
+    out.region = known_part(locale.region, "ZZ")
+    let whole: Locale = out.maximized()
+    if whole.script.len() == 0 {
+        return locale.clone()
+    }
+    out.language = whole.language.clone()
+    for choice in 0..<3 {
+        out.script = ""
+        out.region = ""
+        if choice == 1 {
+            out.region = whole.region.clone()
+        } else if choice == 2 {
+            out.script = whole.script.clone()
+        }
+        let again: Locale = out.maximized()
+        if (
+            again.script == whole.script
+            && again.region == whole.region
+            && again.language == whole.language
+        ) {
+            return out
+        }
+    }
+    return whole
+}

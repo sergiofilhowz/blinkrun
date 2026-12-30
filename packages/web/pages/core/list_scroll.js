@@ -1,0 +1,50 @@
+(async () => {
+  // A list goes to the option that was chosen last, in a task of its own. `at once`, after a task, after two frames.
+  const o = {};
+  const later = () => new Promise((r) => setTimeout(r, 0));
+  const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  const options = (n, on = []) => Array.from({ length: n }, (_, i) => `<option${on.includes(i) ? ' selected' : ''}>number ${i}`).join('');
+  const heard = [];
+  const make = (html) => { document.body.innerHTML = html; const s = document.body.querySelector('select'); s.onscroll = () => heard.push('scroll'); return s; };
+  const watch = async (name, s, change) => {
+    await frames();
+    heard.length = 0;
+    const at = [s.scrollTop];
+    change(s);
+    at.push(s.scrollTop); await later(); at.push(s.scrollTop); await frames(); at.push(s.scrollTop);
+    o[name] = at.join() + ' ' + heard.join();
+  };
+  const parsed = async (name, html) => { const s = make(html), at = [s.scrollTop]; await later(); at.push(s.scrollTop); await frames(); at.push(s.scrollTop); o[name] = at.join(); return s; };
+  await parsed('one', `<select size=3>${options(9, [4])}</select>`);
+  await parsed('last of two', `<select multiple size=3>${options(9, [2, 6])}</select>`);
+  await parsed('none', `<select size=3>${options(9)}</select>`);
+  await parsed('hidden', `<select size=3 style="display:none">${options(9, [4])}</select>`);
+  const s = make(`<select size=3>${options(12)}</select>`);
+  await watch('index down', s, () => { s.selectedIndex = 8; });
+  await watch('index up', s, () => { s.selectedIndex = 1; });
+  await watch('in view', s, () => { s.selectedIndex = 2; });
+  await watch('value', s, () => { s.value = 'number 10'; });
+  await watch('selected', s, () => { s.options[0].selected = true; });
+  await watch('same again', s, () => { s.scrollTop = 60; s.selectedIndex = 0; });
+  await watch('none on', s, () => { s.selectedIndex = -1; });
+  await watch('attribute', s, () => { s.options[11].setAttribute('selected', ''); });
+  await watch('add', s, () => { s.append(new Option('new', 'new', true, true)); });
+  await watch('added first', s, () => { s.prepend(new Option('newest', 'x', false, true)); });
+  await watch('twice', s, () => { s.selectedIndex = 5; s.selectedIndex = 2; });
+  await watch('removed', s, () => { s.selectedIndex = 9; s.remove(9); });
+  const m = make(`<select multiple size=3>${options(12)}</select>`);
+  await watch('several', m, () => { m.options[4].selected = true; m.options[9].selected = true; m.options[6].selected = true; });
+  await watch('off', m, () => { m.scrollTop = 0; m.options[9].selected = false; });
+  await watch('grown', m, () => { m.scrollTop = 0; m.size = 4; });
+  const g = make(`<select size=4><optgroup label=a>${options(5)}</optgroup><optgroup label=b>${options(5)}</optgroup></select>`);
+  await watch('group', g, () => { g.selectedIndex = 5; });
+  await watch('group up', g, () => { g.selectedIndex = 0; });
+  const out = document.createElement('select');
+  out.size = 3; out.innerHTML = options(9);
+  await watch('not in the page', out, () => { out.selectedIndex = 7; });
+  document.body.append(out);
+  await watch('put in', out, () => {});
+  const few = make(`<select multiple size=1>${options(4, [1, 2])}</select>`);
+  o['row'] = [few.scrollTop, few.offsetHeight, few.type].join();
+  return o;
+})()

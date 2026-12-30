@@ -1,0 +1,680 @@
+import dom::names
+import jsvm
+import jsvm::syntax
+import net::chromium
+import net::mime
+import net::sri
+import net::url
+import std
+import std::mem
+
+// The module map: every module is fetched once, a graph runs when all of it is here.
+
+pub enum ModuleState implements std::Equality {
+    Loading,
+    // Its text is here, and nobody needed it yet.
+    Fetched,
+    // It is compiled, or `failure` says why it can't run.
+    Ready,
+    // It could not be fetched, or is no script.
+    Missing,
+}
+
+pub struct ModuleEntry {
+    state: ModuleState,
+    // The address asked for, "" for text in the document.
+    address: String,
+    // "", "json" or "css".
+    kind: String,
+    // While it is only fetched: the text, and where it came from in the end.
+    text: String,
+    base: url::Url,
+    // The number in the realm, 0 when there is none.
+    module: u32,
+    // The entries of its imports, in the order of the realm's requests.
+    imports: List<u32>,
+    // The imports are known to the realm.
+    joined: bool,
+    // What running it throws: a syntax error, an import that names nothing. `HOLE` for none.
+    failure: jsvm::Value,
+    // Where that is, for who reports it.
+    fault: SourcePlace = SourcePlace{ url: "", line: 0, column: 0 },
+    // How its own imports are asked for.
+    credentials: chromium::Credentials,
+}
+
+// Who waits for a graph.
+struct ModuleWait {
+    entry: u32,
+    // The entry that was still loading when the graph was looked at last.
+    stuck: u32,
+    // A pending script, or 0 and a promise of `import()`.
+    script: u32,
+    promise: jsvm::Value,
+}
+
+// A `link rel=modulepreload` that has not heard yet.
+struct ModuleLink {
+    entry: u32,
+    node: u32,
+}
+
+pub struct Modules {
+    entries: List<ModuleEntry>,
+    // By kind and address.
+    known: Map<String, u32>,
+    // By the realm's number.
+    by_module: Map<u32, u32>,
+    waits: List<ModuleWait>,
+    links: List<ModuleLink>,
+    pub map: ImportMap,
+}
+
+pub fn Modules.new() Modules {
+    return Modules{
+        entries: List<ModuleEntry>.new(),
+        known: Map<String, u32>.new(),
+        by_module: Map<u32, u32>.new(),
+        waits: List<ModuleWait>.new(),
+        links: List<ModuleLink>.new(),
+        map: ImportMap.new(),
+    }
+}
+
+fn (m: Modules).mark(marker: mut jsvm::Marker) {
+    for entry in m.entries {
+        if !entry.failure.is_hole() {
+            marker->mark(entry.failure)
+        }
+    }
+    for it in m.waits {
+        marker->mark(it.promise)
+    }
+}
+
+fn (m: Modules).entry(number: u32) ModuleEntry in m {
+    return m.entries[usize(number - 1)]
+}
+
+fn (m: mut Modules)->add(
+    address: String,
+    base: url::Url,
+    kind: String,
+    credentials: chromium::Credentials,
+) u32 {
+    m.entries->push(
+        ModuleEntry{
+            state: ModuleState.Loading,
+            address: address.clone(),
+            kind: kind.clone(),
+            text: "",
+            base: base.clone(),
+            module: 0,
+            imports: List<u32>.new(),
+            joined: false,
+            failure: jsvm::HOLE,
+            credentials: credentials,
+            ..
+        },
+    )
+    return u32(m.entries.len())
+}
+
+const STEP_MODULE_LOADED: u32 = 9
+
+// The entry of an address, asked for when it is new.
+fn (p: mut Page)->want_module(
+    address: url::Url,
+    kind: String,
+    referrer: url::Url,
+    credentials: chromium::Credentials,
+    integrity: String,
+) u32 {
+    let key: String = "${kind} ${address.href()}"
+    let known: ?u32 = p.modules.known.get(key)
+    if known != null {
+        return known
+    }
+    let number: u32 = p.modules->add(address.href(), address, kind, credentials)
+    p.modules.known->put(key.clone(), number)
+    let compared: ?String = p.data.service.imported.get(address.href())
+    if compared != null {
+        // `update()` has asked for it already, to see whether it changed.
+        let entry: mut ModuleEntry = mut p.modules.entries[usize(number - 1)]
+        entry.text = compared.clone()
+        entry.state = ModuleState.Fetched
+        return number
+    }
+    var destination: chromium::Destination = chromium::Destination.Script
+    if p.data.scope.begins {
+        destination = chromium::Destination.Worker
+        if p.data.service.version != 0 {
+            destination = chromium::Destination.ServiceWorker
+        }
+    }
+    match kind {
+        "json" => destination = chromium::Destination.Json
+        "css" => destination = chromium::Destination.Style
+        _ => {}
+    }
+    var ask: chromium::Ask = p.ask_for(address, destination, chromium::Mode.Cors)
+    ask.credentials = credentials
+    if p.data.scope.begins && number == 1 {
+        // The worker's own script.
+        ask.mode = chromium::Mode.SameOrigin
+    }
+    let creator: ?url::Url = p.data.scope.creator
+    if p.data.scope.begins && creator != null && creator.is_http() {
+        // What its script imports is asked for as by the page that made it, whose origin a `data:`
+        // address doesn't have.
+        ask.origin = creator.origin()
+    }
+    if referrer.is_http() {
+        ask.referrer = referrer.clone()
+    }
+    if integrity != "" {
+        p.modules.map.integrity->put(address.href().clone(), integrity.clone())
+    }
+    // A `script type=module` holds `load` back as long as it waits to run; `import()` and
+    // `modulepreload` don't.
+    p->load(own ask, "script", STEP_MODULE_LOADED, number, false)
+    return number
+}
+
+fn (p: mut Page)->module_loaded(vm: mut jsvm::Vm, number: u32, load_id: u32) {
+    let load: ?Load = p->take_load(load_id)
+    if load == null || usize(number) > p.modules.entries.len() {
+        return
+    }
+    let kind: String = p.modules.entry(number).kind.clone()
+    let address: String = p.modules.entry(number).address.clone()
+    let fits: bool = load.is_ok() && !p->is_no_module(load, kind, address)
+    let text: String = load.text("utf-8")
+    if fits && p.data.service.version != 0 && load.url().href() == address {
+        p.data.service.imported->put(address.clone(), text.clone())
+    }
+    if number == 1 && p.data.scope.begins {
+        p->take_policy(load)
+    }
+    let entry: mut ModuleEntry = mut p.modules.entries[usize(number - 1)]
+    if fits {
+        entry.state = ModuleState.Fetched
+        entry.text = own text
+        entry.base = load.url()
+    } else {
+        entry.state = ModuleState.Missing
+    }
+    p->tell_links(mut vm, number, fits)
+    p->wake_waits(mut vm, number)
+}
+
+// Compiles what was only fetched, and asks for what it imports.
+fn (p: mut Page)->read_module(vm: mut jsvm::Vm, number: u32) {
+    let entry: mut ModuleEntry = mut p.modules.entries[usize(number - 1)]
+    let text: String = mem::replace(mut entry.text, "")
+    let address: url::Url = entry.base.clone()
+    let kind: String = entry.kind.clone()
+    match kind {
+        "json" => p->make_json_module(mut vm, number, text, address)
+        "css" => p->make_css_module(mut vm, number, text, address)
+        _ => p->make_module(mut vm, number, text, address)
+    }
+}
+
+fn (p: mut Page)->is_no_module(load: Load, kind: String, address: String) bool {
+    let found: ?mime::MimeType = load.mime_type()
+    let essence: String = load.essence()
+    let fits: bool
+    let wanted: String
+    match kind {
+        "json" => {
+            fits = found != null && found.is_json()
+            wanted = "JSON"
+        }
+        "css" => {
+            fits = essence == "text/css"
+            wanted = "CSS"
+        }
+        _ => {
+            fits = found != null && found.is_javascript()
+            wanted = "JavaScript-or-Wasm"
+        }
+    }
+    if !fits {
+        p->log_error(
+            "Failed to load module script: Expected a ${wanted} module script but the server responded with a MIME type of \"${essence}\". Strict MIME type checking is enforced for module scripts per HTML spec.",
+        )
+        return true
+    }
+    let integrity: String = (p.modules.map.integrity.get(address) ?? "").clone()
+    if integrity != "" && !sri::matches(integrity, load.body) {
+        p->log_error(sri::message(address, integrity, load.body))
+        return true
+    }
+    return false
+}
+
+fn (p: mut Page)->make_module(vm: mut jsvm::Vm, number: u32, text: String, address: url::Url) {
+    let at = usize(number - 1)
+    p.modules.entries[at].state = ModuleState.Ready
+    let code: jsvm::Code!syntax::SyntaxError = p->compile(text, address.href(), jsvm::Kind.Module)
+    if code.error != null {
+        p.modules.entries[at].failure = p->syntax_error_value(mut vm, code.error)
+        p.modules.entries[at].fault = SourcePlace{
+            url: address.href().clone(),
+            line: code.error.line,
+            column: code.error.column,
+        }
+        return
+    }
+    let module: u32 = vm->add_module(code, address.href())
+    p.modules.entries[at].module = module
+    p.modules.by_module->put(module, number)
+    let credentials: chromium::Credentials = p.modules.entries[at].credentials
+    for i, specifier in vm.module_requests(module) {
+        let target: ?url::Url = p.modules.map.resolve(specifier, address)
+        if target == null {
+            p.modules.entries[at].failure = vm->error(
+                jsvm::ErrorKind.Type,
+                "Failed to resolve module specifier \"${specifier}\". Relative references must start with either \"/\", \"./\", or \"../\".",
+            )
+            p.modules.entries[at].fault = SourcePlace{ url: p.url.clone(), line: 0, column: 0 }
+            return
+        }
+        let kind: String = vm.module_request_type(module, i)
+        let child: u32 = p->want_module(target, kind, address, credentials, "")
+        p.modules.entries[at].imports->push(child)
+    }
+}
+
+fn (p: mut Page)->make_json_module(vm: mut jsvm::Vm, number: u32, text: String, address: url::Url) {
+    let at = usize(number - 1)
+    p.modules.entries[at].state = ModuleState.Ready
+    let value: jsvm::Value!jsvm::Thrown = p->parse_json(mut vm, text)
+    if value.error != null {
+        p.modules.entries[at].failure = vm->take_exception()
+        return
+    }
+    p->make_value_module(mut vm, number, value, address)
+}
+
+// A module whose only export is `default`.
+fn (p: mut Page)->make_value_module(
+    vm: mut jsvm::Vm,
+    number: u32,
+    value: jsvm::Value,
+    address: url::Url,
+) {
+    let module: u32 = vm->add_synthetic_module(address.href(), ["default"])
+    vm->set_export(module, "default", value)
+    p.modules.entries[usize(number - 1)].module = module
+    p.modules.by_module->put(module, number)
+}
+
+// ---- graphs ---------------------------------------------------------------------------------------------------------
+
+// What is left to know of a graph.
+struct Graph {
+    // An entry that still loads, 0 for none.
+    loading: u32,
+    // Entries that are fetched and not read.
+    unread: List<u32>,
+    // Whether one could not be had.
+    missing: bool,
+    failure: jsvm::Value,
+    fault: SourcePlace = SourcePlace{ url: "", line: 0, column: 0 },
+    entries: List<u32>,
+}
+
+fn (m: Modules).graph(root: u32) Graph {
+    var graph = Graph{
+        loading: 0,
+        unread: List<u32>.new(),
+        missing: false,
+        failure: jsvm::HOLE,
+        entries: List<u32>.new(),
+        ..
+    }
+    var seen = List<bool>.filled(m.entries.len() + 1, false)
+    var todo = List<u32>.new()
+    todo->push(root)
+    seen[usize(root)] = true
+    for let number = todo->pop() {
+        let entry: ModuleEntry = m.entry(number)
+        match entry.state {
+            ModuleState.Loading => graph.loading = number
+            ModuleState.Fetched => graph.unread->push(number)
+            ModuleState.Missing => graph.missing = true
+            ModuleState.Ready => {
+                if graph.failure.is_hole() {
+                    graph.failure = entry.failure
+                    graph.fault = entry.fault.clone()
+                }
+                graph.entries->push(number)
+                for child in entry.imports.reversed() {
+                    if !seen[usize(child)] {
+                        seen[usize(child)] = true
+                        todo->push(child)
+                    }
+                }
+            }
+        }
+    }
+    return graph
+}
+
+// Waits until all of a graph is here.
+fn (p: mut Page)->await_graph(vm: mut jsvm::Vm, wait: ModuleWait) {
+    for {
+        let graph: Graph = p.modules.graph(wait.entry)
+        if graph.unread.len() > 0 {
+            for number in graph.unread {
+                p->read_module(mut vm, number)
+            }
+            continue
+        }
+        if graph.loading != 0 {
+            var stuck: ModuleWait = wait
+            stuck.stuck = graph.loading
+            p.modules.waits->push(stuck)
+            return
+        }
+        p->end_wait(mut vm, wait, graph)
+        return
+    }
+}
+
+fn (p: mut Page)->wake_waits(vm: mut jsvm::Vm, number: u32) {
+    var woken = List<ModuleWait>.new()
+    var at: usize = 0
+    for at < p.modules.waits.len() {
+        if p.modules.waits[at].stuck == number {
+            woken->push(p.modules.waits->remove_at(at))
+        } else {
+            at += 1
+        }
+    }
+    for wait in woken {
+        p->await_graph(mut vm, wait)
+    }
+}
+
+fn (p: mut Page)->end_wait(vm: mut jsvm::Vm, wait: ModuleWait, graph: Graph) {
+    if !graph.missing && graph.failure.is_hole() {
+        p->join_graph(mut vm, graph.entries)
+    }
+    if wait.script == WORKER_SCRIPT {
+        p->run_worker_module(mut vm, wait.entry, graph)
+        return
+    }
+    if wait.script != 0 {
+        let at: ?usize = p.scripts.find(wait.script)
+        if at == null {
+            return
+        }
+        p.scripts.pending[at].ready = true
+        if !graph.missing {
+            p.scripts.pending[at].module = wait.entry
+        }
+        p->scripts_ready(mut vm)
+        return
+    }
+    let done: !jsvm::Thrown = p->finish_import(mut vm, wait, graph)
+    if done.error != null {
+        p->report_thrown(mut vm, done.error)
+    }
+}
+
+// Tells the realm who imports whom.
+fn (p: mut Page)->join_graph(vm: mut jsvm::Vm, entries: List<u32>) {
+    for number in entries {
+        let at = usize(number - 1)
+        if p.modules.entries[at].joined {
+            continue
+        }
+        p.modules.entries[at].joined = true
+        let module: u32 = p.modules.entries[at].module
+        for i, child in p.modules.entries[at].imports {
+            vm->set_module_target(module, i, p.modules.entry(child).module)
+        }
+    }
+}
+
+// ---- `script type=module` -----------------------------------------------------------------------------------------------
+
+fn (p: Page).module_credentials(node: u32) chromium::Credentials {
+    let cross: ?String = p.dom.attribute(node, names::CROSSORIGIN)
+    if cross != null && lower_ascii(cross) == "use-credentials" {
+        return chromium::Credentials.Include
+    }
+    return chromium::Credentials.SameOrigin
+}
+
+fn (p: mut Page)->ask_module_script(vm: mut jsvm::Vm, node: u32, id: u32, address: url::Url) {
+    let credentials: chromium::Credentials = p.module_credentials(node)
+    let integrity: String = (p.dom.attribute(node, names::INTEGRITY) ?? "").clone()
+    let referrer: url::Url = p.address.clone()
+    let entry: u32 = p->want_module(address, "", referrer, credentials, integrity)
+    if p.says_blocking(node) {
+        let load: ?u32 = p.loads.of_module(entry)
+        if load != null {
+            p->describe_load(load, "", true)
+        }
+    }
+    p->await_graph(
+        mut vm,
+        ModuleWait{ entry: entry, stuck: 0, script: id, promise: jsvm::UNDEFINED },
+    )
+}
+
+fn (p: mut Page)->make_inline_module(vm: mut jsvm::Vm, node: u32, id: u32, text: String) {
+    let number: u32 = p.modules->add("", p.base, "", p.module_credentials(node))
+    let base: url::Url = p.base.clone()
+    p->make_module(mut vm, number, text, base)
+    p->await_graph(
+        mut vm,
+        ModuleWait{ entry: number, stuck: 0, script: id, promise: jsvm::UNDEFINED },
+    )
+}
+
+fn (p: mut Page)->run_module_script(vm: mut jsvm::Vm, number: u32) {
+    let graph: Graph = p.modules.graph(number)
+    if !graph.failure.is_hole() {
+        p->report_exception_at(mut vm, graph.failure, graph.fault)
+        return
+    }
+    let module: u32 = p.modules.entry(number).module
+    let promise: jsvm::Value!jsvm::Thrown = vm->evaluate_module(mut p, module)
+    if promise.error != null {
+        p->report_thrown(mut vm, promise.error)
+        return
+    }
+    let told: !jsvm::Thrown = vm->then_native(
+        mut p,
+        promise,
+        0,
+        internal_id(INTERNAL_MODULE_FAILED),
+        jsvm::UNDEFINED,
+    )
+    if told.error != null {
+        p->report_thrown(mut vm, told.error)
+    }
+}
+
+// ---- `import()` ------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->import_module(
+    vm: mut jsvm::Vm,
+    specifier: String,
+    referrer: u32,
+    promise: jsvm::Value,
+    kind: String,
+) !jsvm::Thrown {
+    var base: url::Url = p.base.clone()
+    let credentials: chromium::Credentials
+    let asker: ?u32 = p.modules.by_module.get(referrer)
+    if asker == null {
+        credentials = chromium::Credentials.SameOrigin
+        // A script of a file of its own counts from there; one in the page, or in no file, from the
+        // page's base.
+        let running: String = vm.running_url()
+        let file: ?url::Url = url::Url.parse(running, null)
+        if running != p.url && file != null {
+            base = file.clone()
+        }
+    } else {
+        credentials = p.modules.entry(asker).credentials
+        let own_address: ?url::Url = url::Url.parse(vm.module_url(referrer), null)
+        if own_address != null {
+            base = own_address.clone()
+        }
+    }
+    let address: ?url::Url = p.modules.map.resolve(specifier, base)
+    if address == null {
+        let reason: jsvm::Value = vm->error(
+            jsvm::ErrorKind.Type,
+            "Failed to resolve module specifier '${specifier}'",
+        )
+        try vm->reject(mut p, promise, reason)
+        return
+    }
+    let entry: u32 = p->want_module(address, kind, base, credentials, "")
+    p->await_graph(mut vm, ModuleWait{ entry: entry, stuck: 0, script: 0, promise: promise })
+}
+
+fn (p: mut Page)->finish_import(vm: mut jsvm::Vm, wait: ModuleWait, graph: Graph) !jsvm::Thrown {
+    if graph.missing {
+        let address: String = p.modules.entry(wait.entry).address.clone()
+        let reason: jsvm::Value = vm->error(
+            jsvm::ErrorKind.Type,
+            "Failed to fetch dynamically imported module: ${address}",
+        )
+        try vm->reject(mut p, wait.promise, reason)
+        return
+    }
+    if !graph.failure.is_hole() {
+        try vm->reject(mut p, wait.promise, graph.failure)
+        return
+    }
+    let module: u32 = p.modules.entry(wait.entry).module
+    let ran: jsvm::Value!jsvm::Thrown = vm->evaluate_module(mut p, module)
+    if ran.error != null {
+        if ran.error != jsvm::Thrown.Exception {
+            return ran.error
+        }
+        let reason: jsvm::Value = vm->take_exception()
+        try vm->reject(mut p, wait.promise, reason)
+        return
+    }
+    let about: jsvm::Value = vm->array([wait.promise, jsvm::Value.count(usize(module))])
+    try vm->then_native(
+        mut p,
+        ran,
+        internal_id(INTERNAL_IMPORT_READY),
+        internal_id(INTERNAL_IMPORT_FAILED),
+        about,
+    )
+}
+
+// The module of an `import()` has run, or thrown.
+fn (p: mut Page)->settle_import(
+    vm: mut jsvm::Vm,
+    args: jsvm::Args,
+    ok: bool,
+) jsvm::Value!jsvm::Thrown {
+    let about: jsvm::Value = vm.arg(args, 1)
+    let promise: jsvm::Value = vm.element(about, 0)
+    if ok {
+        let module: jsvm::Value = vm.element(about, 1)
+        let space: jsvm::Value = vm->module_namespace(u32(module.as_number()))
+        try vm->resolve(mut p, promise, space)
+    } else {
+        try vm->reject(mut p, promise, vm.arg(args, 0))
+    }
+    return jsvm::UNDEFINED
+}
+
+pub fn (_: mut Page)->import_meta(vm: mut jsvm::Vm, module: u32, meta: jsvm::Value) !jsvm::Thrown {
+    let address: String = vm.module_url(module)
+    let text: jsvm::Value = vm->string(address)
+    vm->define(meta, vm->key("url"), text, jsvm::PLAIN)
+    let resolve: jsvm::Value = vm->native_closure(
+        internal_id(INTERNAL_META_RESOLVE),
+        "resolve",
+        1,
+        text,
+    )
+    vm->define(meta, vm->key("resolve"), resolve, jsvm::PLAIN)
+}
+
+// `import.meta.resolve(specifier)`.
+fn (p: mut Page)->resolve_from_module(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let specifier: String = try vm->to_text(mut p, vm.arg(args, 0))
+    let asker: String = vm.text(vm.function_data(vm.callee(args))).clone()
+    let base: url::Url = url::Url.parse(asker, null) ?? p.base.clone()
+    let found: ?url::Url = p.modules.map.resolve(specifier, base)
+    if found == null {
+        return vm->throw_type(
+            "Failed to execute 'resolve' on 'import.meta': Failed to resolve module specifier \"${specifier}\". Relative references must start with either \"/\", \"./\", or \"../\".",
+        )
+    }
+    return vm->string(found.href())
+}
+
+// ---- `link rel=modulepreload` ------------------------------------------------------------------------------------------------
+
+// Fetches a module for whoever needs it later; the link hears when it is here.
+fn (p: mut Page)->preload_module(node: u32, address: url::Url) {
+    let credentials: chromium::Credentials = p.module_credentials(node)
+    let integrity: String = (p.dom.attribute(node, names::INTEGRITY) ?? "").clone()
+    let referrer: url::Url = p.address.clone()
+    let number: u32 = p->want_module(address, "", referrer, credentials, integrity)
+    match p.modules.entry(number).state {
+        ModuleState.Loading => {
+            p.modules.links->push(ModuleLink{ entry: number, node: node })
+            let load: ?u32 = p.loads.of_module(number)
+            if load != null {
+                // What the parser meets was found by its scout, who gives no reason.
+                let kind: String
+                if p.loading.is_parsing() && p.scripts.current == 0 {
+                    kind = "other"
+                } else {
+                    kind = "script"
+                }
+                p->describe_load(load, kind, false)
+            }
+        }
+        ModuleState.Missing => p->post_before_load(node, p.names.failed)
+        _ => p->post_before_load(node, p.names.load)
+    }
+}
+
+fn (p: mut Page)->tell_links(vm: mut jsvm::Vm, number: u32, ok: bool) {
+    var at: usize = 0
+    for at < p.modules.links.len() {
+        if p.modules.links[at].entry != number {
+            at += 1
+            continue
+        }
+        let link: ModuleLink = p.modules.links->remove_at(at)
+        let kind: u32
+        if ok {
+            kind = p.names.load
+        } else {
+            kind = p.names.failed
+        }
+        p->fire(mut vm, Target.node(link.node), CLASS_EVENT, kind, EVENT_PLAIN)
+    }
+}
+
+// ---- cloning by the engine ----------------------------------------------------------------------------------------------------------------
+
+// The page clones by itself, `clone_value`; what the engine's own `serialize` meets of the page
+// can't be cloned.
+pub fn (_: mut Page)->write_object(_: mut jsvm::Vm, _: jsvm::Value) ?List<u8>!jsvm::Thrown {
+    return null
+}
+
+pub fn (_: mut Page)->read_object(_: mut jsvm::Vm, _: []u8) jsvm::Value!jsvm::Thrown {
+    return jsvm::NULL
+}

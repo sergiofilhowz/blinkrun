@@ -1,0 +1,1114 @@
+// The tracks of a grid on one axis and how they get their sizes: Blink's `GridTrackCollection` and
+// `GridTrackSizingAlgorithm`.
+//
+// Tracks that no line of an item tells apart are kept together: a range is a run of tracks between
+// two such lines, and in a range the tracks with the same definition are one set. Sizes are found
+// and shared out by set.
+
+import css
+import std
+import std::math
+
+// What a range, or all tracks an item spans, has among it.
+const AUTO_MINIMUM: u16 = 1
+const FIXED_MAXIMUM: u16 = 2
+const FIXED_MINIMUM: u16 = 4
+const FLEXIBLE: u16 = 8
+const INTRINSIC: u16 = 16
+const NOT_DEFINITE: u16 = 32
+const COLLAPSED: u16 = 64
+const BY_AVAILABLE: u16 = 128
+const IMPLICIT: u16 = 256
+const LASTING: u16 = 256 + 64
+
+// Of a set's sizing functions.
+const MIN_AUTO: u16 = 1
+const MIN_FIXED: u16 = 2
+const MIN_CONTENT: u16 = 4
+const MIN_MAX_CONTENT: u16 = 8
+const MIN_INTRINSIC: u16 = 16
+const MAX_AUTO: u16 = 32
+const MAX_FIXED: u16 = 64
+const MAX_FLEX: u16 = 128
+const MAX_INTRINSIC: u16 = 256
+const MAX_MAX_CONTENT_OR_AUTO: u16 = 512
+const FIT_CONTENT: u16 = 1024
+const DEFINITE: u16 = 2048
+
+pub struct GridRange implements std::Equality {
+    first_set: usize,
+    sets: usize,
+    // The repeater its tracks come from, `NO_REPEATER` for `auto` ones, and the first one's place
+    // in it.
+    repeater: u32,
+    offset: u32,
+    start: i32,
+    count: i32,
+    props: u16,
+}
+
+pub struct GridSet implements std::Equality {
+    count: i32,
+    kind: u16,
+    min: Len,
+    max: Len,
+    fr: f32,
+    base: i32,
+    // `INDEFINITE` for none.
+    limit: i32,
+    fit_limit: i32,
+    planned: i32,
+    incurred: i32,
+    grows_without_end: bool,
+}
+
+pub struct Tracks {
+    // Whether the axis is the grid's own; a subgrid's tracks are cut from its parent's.
+    own_axis: bool,
+    ranges: List<GridRange>,
+    sets: List<GridSet>,
+    // Where each set starts, and where the one after the last would; and before each, how many
+    // tracks its forerunner has.
+    offsets: List<i32>,
+    counts: List<i32>,
+    // By offset: one more than the last set before it whose size isn't known yet, or 0. Empty when
+    // all are known.
+    unknown_until: List<usize>,
+    has_baselines: bool,
+    major: List<i32>,
+    minor: List<i32>,
+    gutter: i32,
+    props: u16,
+    // Of subgrids: how much wider the gutters are than the root's, and the edges at both ends.
+    gutter_delta: i32,
+    start_margin: i32,
+    end_margin: i32,
+}
+
+fn Tracks.new() Tracks {
+    return Tracks{
+        own_axis: true,
+        ranges: List<GridRange>.new(),
+        sets: List<GridSet>.new(),
+        offsets: List<i32>.new(),
+        counts: List<i32>.new(),
+        unknown_until: List<usize>.new(),
+        has_baselines: false,
+        major: List<i32>.new(),
+        minor: List<i32>.new(),
+        gutter: 0,
+        props: 0,
+        gutter_delta: 0,
+        start_margin: 0,
+        end_margin: 0,
+    }
+}
+
+fn (x: Tracks).has(p: u16) bool {
+    return (x.props & p) != 0
+}
+
+// The line after the last track.
+fn (x: Tracks).last_line() i32 {
+    if x.ranges.len() == 0 {
+        return 0
+    }
+    let r: GridRange = x.ranges[x.ranges.len() - 1]
+    return r.start + r.count
+}
+
+fn (x: Tracks).set_count() usize {
+    if x.ranges.len() == 0 {
+        return 0
+    }
+    let r: GridRange = x.ranges[x.ranges.len() - 1]
+    return r.first_set + r.sets
+}
+
+fn (x: Tracks).range_at(line: i32) usize {
+    var lower: usize = 0
+    var upper: usize = x.ranges.len()
+    for lower < upper {
+        let middle: usize = (lower + upper) / 2
+        let r: GridRange = x.ranges[middle]
+        if line < r.start {
+            upper = middle
+        } else if line < r.start + r.count {
+            return middle
+        } else {
+            lower = middle + 1
+        }
+    }
+    return lower
+}
+
+fn (x: Tracks).start_extra(set: usize) i32 {
+    if set != 0 {
+        return x.gutter_delta / 2
+    }
+    return x.start_margin
+}
+
+fn (x: Tracks).end_extra(set: usize) i32 {
+    if set + 1 < x.offsets.len() {
+        return x.gutter_delta / 2
+    }
+    return x.end_margin
+}
+
+fn (x: Tracks).total() i32 {
+    return x.span_size(0, x.set_count())
+}
+
+// From the start of the set `first` to the end of the one before `end`; `INDEFINITE` while one
+// isn't known.
+fn (x: Tracks).span_size(first: usize, end: usize) i32 {
+    if first == end {
+        return 0
+    }
+    if x.unknown_until.len() > 0 && x.unknown_until[end] > first {
+        return INDEFINITE
+    }
+    return not_negative(x.offsets[end] - x.gutter - x.offsets[first])
+}
+
+fn (x: Tracks).has_unknown() bool {
+    return x.unknown_until.len() > 0 && x.unknown_until[x.unknown_until.len() - 1] != 0
+}
+
+// `GridRangeBuilder`: the ranges between the lines that repeaters and items start and end at.
+// `edges` holds, for each item, its first line and the one after its last track.
+fn (d: TrackDefs).ranges(
+    implicit: TrackDefs,
+    repetitions: i32,
+    first: i32,
+    area_end: i32,
+    edges: []TrackSpan,
+) List<GridRange> {
+    var starts = List<i32>.new()
+    var ends = List<i32>.new()
+    starts->reserve(edges.len() + d.repeaters.len() + 1)
+    ends->reserve(edges.len() + d.repeaters.len() + 1)
+    var line: i32 = first
+    if !d.subgrid {
+        for i in 0..<d.repeaters.len() {
+            let r: Repeater = d.repeaters[i]
+            var count = i32(r.count)
+            if r.count == 0 {
+                count = repetitions
+            }
+            if count > 0 && r.size > 0 {
+                starts->push(line)
+                line = imin(line + clamp_lu(i64(count) * i64(r.size)), MAX_TRACKS)
+                ends->push(line)
+            }
+        }
+    }
+    if line < area_end {
+        starts->push(line)
+        ends->push(area_end)
+    }
+    for e in edges {
+        starts->push(e.start)
+        ends->push(e.end)
+    }
+    if edges.len() > 0 {
+        starts->sort()
+        ends->sort()
+    }
+    var out = List<GridRange>.new()
+    let explicit_count: usize
+    if d.subgrid {
+        explicit_count = 0
+    } else {
+        explicit_count = d.repeaters.len()
+    }
+    var in_auto_fit = false
+    var explicit_line: i32 = first
+    var repeater: usize = explicit_count
+    var next_repeater: usize = 0
+    var next_line: i32 = first
+    if explicit_count == 0 {
+        next_line = -1
+    }
+    var at: i32 = 0
+    var set: usize = 0
+    var open: i32 = 0
+    var s: usize = 0
+    var e: usize = 0
+    let last: usize = starts.len()
+    for {
+        for s < last && at >= starts[s] {
+            s += 1
+            open += 1
+        }
+        for e < last && at >= ends[e] {
+            e += 1
+            open -= 1
+        }
+        if e >= last {
+            break
+        }
+        for at == next_line {
+            explicit_line = next_line
+            repeater = next_repeater
+            next_repeater += 1
+            if repeater == explicit_count {
+                in_auto_fit = false
+                next_line = -1
+                break
+            }
+            let r: Repeater = d.repeaters[repeater]
+            var count = i32(r.count)
+            if r.count == 0 {
+                count = repetitions
+            }
+            in_auto_fit = r.count == 0 && d.auto_fit
+            next_line += imin(clamp_lu(i64(r.size) * i64(count)), MAX_TRACKS)
+        }
+        var until: i32 = ends[e]
+        if s < last {
+            until = imin(until, starts[s])
+        }
+        var one = GridRange{
+            first_set: set,
+            sets: 0,
+            repeater: NO_REPEATER,
+            offset: 0,
+            start: at,
+            count: until - at,
+            props: 0,
+        }
+        var size: i32 = 1
+        if d.subgrid {
+            // Without a parent there are only `auto` tracks.
+        } else if repeater < explicit_count {
+            size = i32(d.repeaters[repeater].size)
+            one.repeater = u32(repeater)
+            one.offset = u32((at - explicit_line) % size)
+        } else {
+            one.props |= IMPLICIT
+            if implicit.tracks.len() > 0 {
+                size = i32(implicit.tracks.len())
+                one.repeater = 0
+                one.offset = u32((at + size - explicit_line % size) % size)
+            }
+        }
+        if in_auto_fit && open == 1 {
+            one.props |= COLLAPSED
+        } else {
+            one.sets = usize(imin(size, one.count))
+        }
+        at = until
+        set += one.sets
+        out->push(one)
+    }
+    return out
+}
+
+fn (d: TrackDef).set(count: i32, no_size: bool) GridSet {
+    var min: Breadth = d.min
+    var max: Breadth = d.max
+    var fits: bool = d.fit_content
+    if fits {
+        if no_size && max.length.has_percent() {
+            fits = false
+            max = Breadth{ kind: BreadthKind.MaxContent, length: LEN_AUTO, fr: 0.0 }
+        }
+        min = Breadth{ kind: BreadthKind.Auto, length: LEN_AUTO, fr: 0.0 }
+    } else {
+        if min.kind == BreadthKind.Fr || (no_size && min.length.has_percent()) {
+            min = Breadth{ kind: BreadthKind.Auto, length: LEN_AUTO, fr: 0.0 }
+        }
+        if no_size && max.kind == BreadthKind.Length && max.length.has_percent() {
+            max = Breadth{ kind: BreadthKind.Auto, length: LEN_AUTO, fr: 0.0 }
+        }
+    }
+    var kind: u16 = 0
+    match min.kind {
+        BreadthKind.Length => kind |= MIN_FIXED
+        BreadthKind.Auto => kind |= MIN_AUTO | MIN_INTRINSIC
+        BreadthKind.MinContent => kind |= MIN_CONTENT | MIN_INTRINSIC
+        BreadthKind.MaxContent => kind |= MIN_CONTENT | MIN_MAX_CONTENT | MIN_INTRINSIC
+        BreadthKind.Fr => {}
+    }
+    if fits {
+        kind |= FIT_CONTENT | MIN_INTRINSIC | MAX_INTRINSIC | MAX_AUTO | MAX_MAX_CONTENT_OR_AUTO
+    } else {
+        match max.kind {
+            BreadthKind.Length => kind |= MAX_FIXED
+            BreadthKind.Auto => kind |= MAX_AUTO | MAX_INTRINSIC | MAX_MAX_CONTENT_OR_AUTO
+            BreadthKind.MinContent => kind |= MAX_INTRINSIC
+            BreadthKind.MaxContent => kind |= MAX_INTRINSIC | MAX_MAX_CONTENT_OR_AUTO
+            BreadthKind.Fr => kind |= MAX_FLEX
+        }
+    }
+    let both: u16 = MIN_FIXED | MAX_FIXED
+    if (kind & both) == both && min.length == max.length {
+        kind |= DEFINITE
+    }
+    return GridSet{
+        count: count,
+        kind: kind,
+        min: min.length,
+        max: max.length,
+        fr: max.fr * f32(count),
+        base: 0,
+        limit: INDEFINITE,
+        fit_limit: INDEFINITE,
+        planned: INDEFINITE,
+        incurred: 0,
+        grows_without_end: false,
+    }
+}
+
+const AUTO_BREADTH: Breadth = Breadth{ kind: BreadthKind.Auto, length: LEN_AUTO, fr: 0.0 }
+const AUTO_TRACK: TrackDef = TrackDef{ min: AUTO_BREADTH, max: AUTO_BREADTH, fit_content: false }
+
+fn (d: TrackDef).by_percent() bool {
+    return (
+        (d.min.kind == BreadthKind.Length && d.min.length.has_percent())
+        || (d.max.kind == BreadthKind.Length && d.max.length.has_percent())
+    )
+}
+
+fn (k: GridSet).is(p: u16) bool {
+    return (k.kind & p) != 0
+}
+
+// `BuildSets` and `InitializeSets`: the sets of each range, with the sizes that don't depend on
+// items. `available` is `INDEFINITE` when the grid's own size isn't known.
+fn (x: mut Tracks)->build_sets(
+    t: Tree,
+    explicit: TrackDefs,
+    implicit: TrackDefs,
+    available: i32,
+    gutter: i32,
+) {
+    x.gutter = gutter
+    x.props = 0
+    x.sets->clear()
+    let no_size: bool = available == INDEFINITE
+    for i in 0..<x.ranges.len() {
+        var r: GridRange = x.ranges[i]
+        r.props &= LASTING
+        if (r.props & COLLAPSED) != 0 {
+            x.ranges[i] = r
+            x.props |= r.props
+            continue
+        }
+        if r.repeater == NO_REPEATER {
+            let one: GridSet = AUTO_TRACK.set(r.count, false)
+            r.props |= one.range_props()
+            x.sets->push(one)
+        } else {
+            let is_implicit: bool = (r.props & IMPLICIT) != 0
+            let first: usize
+            var size: i32 = i32(implicit.tracks.len())
+            if !is_implicit {
+                first = usize(explicit.repeaters[usize(r.repeater)].first)
+                size = i32(explicit.repeaters[usize(r.repeater)].size)
+            } else {
+                first = 0
+            }
+            for n in 0..<r.sets {
+                var count: i32 = r.count / size
+                if i32(n) < r.count % size {
+                    count += 1
+                }
+                let place: usize = first + usize((i32(r.offset) + i32(n)) % size)
+                let def: TrackDef
+                if is_implicit {
+                    def = implicit.tracks[place]
+                } else {
+                    def = explicit.tracks[place]
+                }
+                if def.by_percent() {
+                    r.props |= BY_AVAILABLE
+                }
+                var one: GridSet = def.set(count, no_size)
+                one->start_size(t, available)
+                r.props |= one.range_props()
+                x.sets->push(one)
+            }
+        }
+        x.ranges[i] = r
+        x.props |= r.props
+    }
+}
+
+fn (k: GridSet).range_props() u16 {
+    var p: u16 = 0
+    if k.is(MIN_AUTO) {
+        p |= AUTO_MINIMUM
+    }
+    if k.is(MIN_FIXED) {
+        p |= FIXED_MINIMUM
+    }
+    if k.is(MAX_FIXED) {
+        p |= FIXED_MAXIMUM
+    }
+    if k.is(MAX_FLEX) {
+        p |= FLEXIBLE | BY_AVAILABLE
+    }
+    if k.is(MIN_INTRINSIC | MAX_INTRINSIC) {
+        p |= INTRINSIC
+    }
+    if !k.is(DEFINITE) {
+        p |= NOT_DEFINITE
+    }
+    return p
+}
+
+fn (k: mut GridSet)->start_size(t: Tree, available: i32) {
+    if k.is(FIT_CONTENT) {
+        k.fit_limit = clamp_lu(i64(t.resolve(k.max, available)) * i64(k.count))
+    } else if k.is(MAX_FIXED) {
+        k.limit = clamp_lu(i64(t.resolve(k.max, available)) * i64(k.count))
+    }
+    if k.is(MIN_FIXED) {
+        k->set_base(clamp_lu(i64(t.resolve(k.min, available)) * i64(k.count)))
+    }
+}
+
+fn (k: mut GridSet)->set_base(v: i32) {
+    k.base = v
+    if k.limit != INDEFINITE && k.limit < v {
+        k.limit = v
+    }
+}
+
+fn (k: GridSet).definite_limit() i32 {
+    if k.limit == INDEFINITE {
+        return k.base
+    }
+    return k.limit
+}
+
+fn (x: Tracks).total_size() i32 {
+    if x.sets.len() == 0 {
+        return 0
+    }
+    var sum: i64 = 0
+    for k in x.sets {
+        sum += i64(k.base) + i64(k.count) * i64(x.gutter)
+    }
+    return clamp_lu(sum - i64(x.gutter))
+}
+
+// Where the sets are as far as their first sizes tell: `CacheInitializedSetsGeometry`.
+fn (x: mut Tracks)->first_geometry(start: i32) {
+    x.offsets->clear()
+    x.counts->clear()
+    x.unknown_until->clear()
+    x.offsets->push(start)
+    x.counts->push(0)
+    x.unknown_until->push(0)
+    var at: i64 = i64(start)
+    for i in 0..<x.sets.len() {
+        let k: GridSet = x.sets[i]
+        if k.limit == INDEFINITE {
+            x.unknown_until->push(i + 1)
+        } else {
+            at += i64(k.limit) + i64(x.gutter) * i64(k.count)
+            x.unknown_until->push(x.unknown_until[i])
+        }
+        x.offsets->push(clamp_lu(at))
+        x.counts->push(k.count)
+    }
+}
+
+// The same from definite sizes only, before the tracks are sized at all:
+// `CacheDefiniteSetsGeometry`.
+fn (x: mut Tracks)->definite_geometry() {
+    x.offsets->clear()
+    x.counts->clear()
+    x.unknown_until->clear()
+    x.offsets->push(0)
+    x.counts->push(0)
+    x.unknown_until->push(0)
+    var at: i64 = 0
+    for i in 0..<x.sets.len() {
+        let k: GridSet = x.sets[i]
+        if k.is(DEFINITE) {
+            at += i64(k.base) + i64(x.gutter) * i64(k.count)
+            x.unknown_until->push(x.unknown_until[i])
+        } else {
+            x.unknown_until->push(i + 1)
+        }
+        x.offsets->push(clamp_lu(at))
+        x.counts->push(k.count)
+    }
+}
+
+fn (x: mut Tracks)->final_geometry(start: i32, gutter: i32) {
+    x.gutter = gutter
+    x.offsets->clear()
+    x.counts->clear()
+    x.unknown_until->clear()
+    x.offsets->push(start)
+    x.counts->push(0)
+    var at: i64 = i64(start)
+    for k in x.sets {
+        at += i64(k.base) + i64(gutter) * i64(k.count)
+        x.offsets->push(clamp_lu(at))
+        x.counts->push(k.count)
+    }
+}
+
+fn (x: mut Tracks)->reset_baselines() {
+    x.major = List<i32>.filled(x.sets.len(), LU_MIN)
+    x.minor = List<i32>.filled(x.sets.len(), LU_MIN)
+}
+
+struct Gutters implements std::Equality {
+    start: i32,
+    gutter: i32,
+}
+
+// Where the first set starts and what goes between tracks, once their sizes are known:
+// `ComputeFirstSetGeometry`.
+fn (x: Tracks).aligned(a: css::Alignment, available: i32, start: i32, rtl: bool) Gutters {
+    var g = Gutters{ start: start, gutter: x.gutter }
+    if available == INDEFINITE {
+        return g
+    }
+    var free: i32 = available - x.total_size()
+    if a.safe {
+        free = not_negative(free)
+    }
+    var count: i32 = 0
+    for r in x.ranges {
+        if (r.props & COLLAPSED) == 0 {
+            count += r.count
+        }
+    }
+    match a.align {
+        css::Align.SpaceBetween => {
+            if count >= 2 && free >= 0 {
+                g.gutter += free / (count - 1)
+            }
+        }
+        css::Align.SpaceAround => {
+            if free < 0 {
+                return g
+            }
+            if count < 1 {
+                g.start += free / 2
+                return g
+            }
+            g.start += free / count / 2
+            g.gutter += free / count
+        }
+        css::Align.SpaceEvenly => {
+            if free >= 0 {
+                g.start += free / (count + 1)
+                g.gutter += free / (count + 1)
+            }
+        }
+        css::Align.Left => {
+            if rtl {
+                g.start += free
+            }
+        }
+        css::Align.Right => {
+            if !rtl {
+                g.start += free
+            }
+        }
+        css::Align.Center => g.start += free / 2
+        css::Align.End, css::Align.FlexEnd => g.start += free
+        _ => {}
+    }
+    return g
+}
+
+// What the sizes of items are asked for, in the order of the algorithm's steps.
+enum Contribution implements std::Equality {
+    IntrinsicMinimums,
+    ContentBasedMinimums,
+    MaxContentMinimums,
+    IntrinsicMaximums,
+    MaxContentMaximums,
+    FreeSpace,
+}
+
+fn (c: Contribution).is_for_limits() bool {
+    return c == Contribution.IntrinsicMaximums || c == Contribution.MaxContentMaximums
+}
+
+fn (k: GridSet).affected(c: Contribution) i32 {
+    if c.is_for_limits() {
+        return k.definite_limit()
+    }
+    return k.base
+}
+
+fn (k: GridSet).takes(c: Contribution) bool {
+    match c {
+        Contribution.IntrinsicMinimums => return k.is(MIN_INTRINSIC)
+        Contribution.ContentBasedMinimums => return k.is(MIN_CONTENT)
+        Contribution.MaxContentMinimums => return k.is(MIN_MAX_CONTENT)
+        Contribution.IntrinsicMaximums => return k.is(MAX_INTRINSIC)
+        Contribution.MaxContentMaximums => return k.is(MAX_MAX_CONTENT_OR_AUTO)
+        Contribution.FreeSpace => return true
+    }
+}
+
+fn (k: GridSet).grows_beyond(c: Contribution) bool {
+    match c {
+        Contribution.IntrinsicMinimums, Contribution.ContentBasedMinimums => {
+            return k.is(MAX_INTRINSIC)
+        }
+        Contribution.MaxContentMinimums => return k.is(MAX_MAX_CONTENT_OR_AUTO)
+        _ => return false
+    }
+}
+
+// How much a set may still grow; `INDEFINITE` for as much as there is.
+fn (k: GridSet).potential(c: Contribution, enforced: bool) i32 {
+    match c {
+        Contribution.IntrinsicMaximums, Contribution.MaxContentMaximums => {
+            if enforced && k.limit != INDEFINITE && !k.grows_without_end {
+                return 0
+            }
+            if k.fit_limit != INDEFINITE {
+                return not_negative(k.fit_limit - k.definite_limit() - k.incurred)
+            }
+            return INDEFINITE
+        }
+        Contribution.FreeSpace => return k.limit - k.base
+        _ => {
+            if k.limit == INDEFINITE {
+                return INDEFINITE
+            }
+            return k.limit - (k.base + k.incurred)
+        }
+    }
+}
+
+struct Sharing {
+    space: i32,
+    // How many tracks are still to get their share; and by weight, what their factors come to.
+    tracks: i32,
+    weighted: bool,
+    factors: f32,
+}
+
+fn (s: mut Sharing)->share(k: GridSet, potential: i32) i32 {
+    if potential == 0 {
+        return 0
+    }
+    var count: i32 = k.count
+    var given: i32 = 0
+    if s.weighted {
+        let mine: f32 = math::min(k.fr, s.factors)
+        if math::abs(mine - s.factors) < 1.192_092_9e-7 {
+            count = s.tracks
+            given = s.space
+        } else {
+            given = lu_raw(f32(s.space) * mine / s.factors)
+        }
+        s.factors -= mine
+    } else {
+        count = imin(count, s.tracks)
+        if count == s.tracks {
+            given = s.space
+        } else {
+            given = i32(i64(s.space) * i64(count) / i64(s.tracks))
+        }
+    }
+    if potential != INDEFINITE {
+        given = imin(given, potential)
+    }
+    s.tracks -= count
+    s.space -= given
+    return given
+}
+
+// `DistributeExtraSpaceToSets`: leaves each set's part in `incurred`. `grow` is sorted by how far
+// each can grow.
+fn (x: mut Tracks)->distribute(
+    space: i32,
+    factors: f32,
+    c: Contribution,
+    grow: mut List<usize>,
+    beyond: List<usize>,
+    goes_beyond: bool,
+) {
+    if space == INDEFINITE {
+        for i in grow {
+            x.sets[i].incurred = x.sets[i].potential(c, true)
+        }
+        return
+    }
+    var s = Sharing{ space: space, tracks: 0, weighted: factors != 0.0, factors: factors }
+    for i in grow {
+        x.sets[i].incurred = 0
+        if x.sets[i].potential(c, true) != 0 {
+            s.tracks += x.sets[i].count
+        }
+    }
+    if (s.tracks != 0 || c.is_for_limits()) && !s.weighted {
+        sort_by_potential(x.sets, c, mut grow)
+    }
+    for i in grow {
+        if s.tracks == 0 {
+            break
+        }
+        x.sets[i].incurred = s->share(x.sets[i], x.sets[i].potential(c, true))
+    }
+    if !goes_beyond || s.space == 0 {
+        return
+    }
+    s.weighted = false
+    s.tracks = 0
+    for i in beyond {
+        if x.sets[i].beyond_potential(c) != 0 {
+            s.tracks += x.sets[i].count
+        }
+    }
+    for i in beyond {
+        if s.tracks == 0 {
+            break
+        }
+        x.sets[i].incurred += s->share(x.sets[i], x.sets[i].beyond_potential(c))
+    }
+}
+
+fn (k: GridSet).beyond_potential(c: Contribution) i32 {
+    if !c.is_for_limits() {
+        return INDEFINITE
+    }
+    return k.potential(c, false)
+}
+
+// The sets that can grow least come first; without a limit they are last, as they came.
+fn sort_by_potential(sets: []GridSet, c: Contribution, order: mut List<usize>) {
+    for i in 1..<order.len() {
+        let one: usize = order[i]
+        let mine: i32 = sets[one].potential(c, false)
+        if mine == INDEFINITE {
+            continue
+        }
+        var at: usize = i
+        for at > 0 {
+            let other: i32 = sets[order[at - 1]].potential(c, false)
+            if other != INDEFINITE && other <= mine {
+                break
+            }
+            order[at] = order[at - 1]
+            at -= 1
+        }
+        order[at] = one
+    }
+}
+
+fn (x: mut Tracks)->grow_planned(c: Contribution) {
+    for i in 0..<x.sets.len() {
+        let k: mut GridSet = mut x.sets[i]
+        k.grows_without_end = false
+        let by: i32 = k.planned
+        if by == INDEFINITE {
+            continue
+        }
+        if !c.is_for_limits() {
+            k->set_base(clamp_lu(i64(k.base) + i64(by)))
+            continue
+        }
+        if c == Contribution.IntrinsicMaximums {
+            k.grows_without_end = k.limit == INDEFINITE
+        }
+        k.limit = clamp_lu(i64(k.definite_limit()) + i64(by))
+    }
+}
+
+// How the size of the grid is asked for.
+enum Sizing implements std::Equality {
+    Layout,
+    MinContent,
+    MaxContent,
+}
+
+fn (x: Tracks).free_space(axis: usize, available: i32, how: Sizing) i32 {
+    if axis == COLUMNS {
+        match how {
+            Sizing.MaxContent => return INDEFINITE
+            Sizing.MinContent => return 0
+            Sizing.Layout => {}
+        }
+    }
+    if available == INDEFINITE {
+        return INDEFINITE
+    }
+    return not_negative(available - x.total_size())
+}
+
+fn (x: mut Tracks)->maximize(axis: usize, available: i32, how: Sizing) {
+    for i in 0..<x.sets.len() {
+        if x.sets[i].limit == INDEFINITE {
+            x.sets[i].limit = x.sets[i].base
+        }
+    }
+    let free: i32 = x.free_space(axis, available, how)
+    if free == 0 {
+        return
+    }
+    var grow = List<usize>.new()
+    for i in 0..<x.sets.len() {
+        grow->push(i)
+    }
+    x->distribute(free, 0.0, Contribution.FreeSpace, mut grow, List<usize>.new(), false)
+    x->take_incurred(grow)
+}
+
+fn (x: mut Tracks)->take_incurred(grown: List<usize>) {
+    for i in grown {
+        let v: i64 = i64(x.sets[i].base) + i64(x.sets[i].incurred)
+        x.sets[i]->set_base(clamp_lu(v))
+    }
+}
+
+fn (x: mut Tracks)->stretch_auto(
+    axis: usize,
+    available: i32,
+    least: i32,
+    how: Sizing,
+    a: css::Alignment,
+) {
+    if a.align != css::Align.Stretch && a.align != css::Align.Normal {
+        return
+    }
+    var grow = List<usize>.new()
+    for i in 0..<x.sets.len() {
+        if x.sets[i].is(MAX_AUTO) && !x.sets[i].is(FIT_CONTENT) {
+            grow->push(i)
+        }
+    }
+    if grow.len() == 0 {
+        return
+    }
+    var free: i32 = x.free_space(axis, available, how)
+    if free == INDEFINITE {
+        free = least - x.total_size()
+    }
+    if free <= 0 {
+        return
+    }
+    let beyond: List<usize> = grow.clone()
+    x->distribute(free, 0.0, Contribution.FreeSpace, mut grow, beyond, true)
+    x->take_incurred(grow)
+}
+
+// The size of one `fr` for the sets from `first` to `end` to fill `space`: `FindFrSize`, in 1/64
+// px.
+fn (x: Tracks).fr_size(first: usize, end: usize, space: i32) f32 {
+    var factors: f32 = 0.0
+    var tracks: i32 = 0
+    var left: i32 = space
+    var flexible = List<usize>.new()
+    for i in first..<end {
+        let k: GridSet = x.sets[i]
+        if k.is(MAX_FLEX) && math::abs(k.fr) >= 1.192_092_9e-7 {
+            factors += k.fr
+            flexible->push(i)
+        } else {
+            left = clamp_lu(i64(left) - i64(k.base))
+        }
+        tracks += k.count
+    }
+    left = clamp_lu(i64(left) - i64(x.gutter) * i64(tracks - 1))
+    if left < 0 || flexible.len() == 0 {
+        return 0.0
+    }
+    // Those whose base size asks for the largest `fr` come first.
+    for i in 1..<flexible.len() {
+        let one: usize = flexible[i]
+        let k: GridSet = x.sets[one]
+        var at: usize = i
+        for at > 0 {
+            let z: GridSet = x.sets[flexible[at - 1]]
+            if !(f32(k.base) * z.fr > f32(z.base) * k.fr) {
+                break
+            }
+            flexible[at] = flexible[at - 1]
+            at -= 1
+        }
+        flexible[at] = one
+    }
+    var at: usize = 0
+    for left > 0 && at < flexible.len() {
+        factors = math::max(factors, 1.0)
+        var next: usize = at
+        for next < flexible.len() {
+            let k: GridSet = x.sets[flexible[next]]
+            if !(k.fr * f32(left) < f32(k.base) * factors) {
+                break
+            }
+            next += 1
+        }
+        if next == at {
+            return f32(left) / factors
+        }
+        for i in at..<next {
+            factors -= x.sets[flexible[i]].fr
+            left -= x.sets[flexible[i]].base
+        }
+        at = next
+    }
+    return 0.0
+}
+
+// Gives flexible sets their share of `fr`, carrying fractions of a unit along.
+fn (x: mut Tracks)->take_fr(fr: f32) {
+    var rest: f32 = 0.0
+    for i in 0..<x.sets.len() {
+        let k: mut GridSet = mut x.sets[i]
+        if !k.is(MAX_FLEX) {
+            continue
+        }
+        let share: f32 = fr * k.fr + rest
+        let size: i32 = lu_raw(share + 1.192_092_9e-7)
+        if size < LU_MAX && size >= k.base {
+            k->set_base(size)
+            rest = math::max(share - f32(size), 0.0)
+        }
+    }
+}
+
+// The tracks of a subgrid from those it spans in its parent, ranges `first` to `last`:
+// `CreateSubgridTrackCollection`. `margin` and `inset` are the subgrid's margins and its borders,
+// padding and scroll bars on the axis, start and end.
+fn (x: Tracks).subgrid(
+    first: usize,
+    last: usize,
+    gutter: i32,
+    margin: [2]i32,
+    inset: [2]i32,
+    opposite: bool,
+) Tracks {
+    var out: Tracks = Tracks.new()
+    out.own_axis = false
+    out.gutter = gutter
+    let begin: usize = x.ranges[first].first_set
+    let end: usize = x.ranges[last].first_set + x.ranges[last].sets
+    var set: usize = 0
+    var line: i32 = 0
+    for i in 0..=(last - first) {
+        var from: usize = first + i
+        if opposite {
+            from = last - i
+        }
+        var r: GridRange = x.ranges[from]
+        r.first_set = set
+        set += r.sets
+        r.start = line
+        line += r.count
+        out.props |= r.props
+        out.ranges->push(r)
+    }
+    let size: usize = end - begin
+    let delta: i32 = gutter - x.gutter
+    let edge_start: i32 = margin[0] + inset[0]
+    let edge_end: i32 = margin[1] + inset[1]
+    out.gutter_delta = delta + x.gutter_delta
+    out.start_margin = edge_start
+    out.end_margin = edge_end
+    let origin: i32
+    if opposite {
+        out.start_margin += x.end_extra(end)
+        out.end_margin += x.start_extra(begin)
+        origin = x.offsets[end] - margin[0]
+    } else {
+        out.start_margin += x.start_extra(begin)
+        out.end_margin += x.end_extra(end)
+        origin = x.offsets[begin] + margin[0]
+    }
+    out.offsets->push(inset[0])
+    out.counts->push(0)
+    for i in 1..=size {
+        var at: i32 = 0
+        if opposite {
+            at = origin - x.offsets[end - i]
+            out.counts->push(x.counts[end - i + 1])
+        } else {
+            at = x.offsets[begin + i] - origin
+            out.counts->push(x.counts[begin + i])
+        }
+        if i < size {
+            at += delta / 2
+        } else {
+            at += delta - edge_end
+        }
+        out.offsets->push(at)
+    }
+    if x.unknown_until.len() > 0 {
+        out.unknown_until->push(0)
+        var until: usize = 0
+        for i in 0..<size {
+            let at: usize
+            if opposite {
+                at = end - i - 1
+            } else {
+                at = begin + i
+            }
+            if x.unknown_until[at + 1] != x.unknown_until[at] {
+                until = i + 1
+            }
+            out.unknown_until->push(until)
+        }
+    }
+    if x.has_baselines && x.major.len() > 0 {
+        out.has_baselines = true
+        for i in 0..<size {
+            let by_major: i32
+            var by_minor: i32 = delta / 2
+            if i == 0 {
+                by_major = edge_start
+            } else {
+                by_major = delta / 2
+            }
+            if i + 1 == size {
+                by_minor = edge_end
+            }
+            let at: usize
+            if opposite {
+                at = end - i - 1
+                out.major->push(moved_baseline(x.minor[at], by_major))
+                out.minor->push(moved_baseline(x.major[at], by_minor))
+            } else {
+                at = begin + i
+                out.major->push(moved_baseline(x.major[at], by_major))
+                out.minor->push(moved_baseline(x.minor[at], by_minor))
+            }
+        }
+    }
+    return out
+}
+
+fn moved_baseline(v: i32, by: i32) i32 {
+    if v == LU_MIN {
+        return LU_MIN
+    }
+    return v - by
+}
+
+// Adds the size of each track; the tracks of a subgrid are its parent's, and its style tells none.
+// What is left of a set's size after sharing it equally is dropped, as in Blink.
+fn (x: Tracks).expand(out: mut List<i32>) {
+    if !x.own_axis {
+        return
+    }
+    for range in x.ranges {
+        for j in 0..<usize(range.count) {
+            if range.sets == 0 {
+                out->push(0)
+                continue
+            }
+            let at: usize = range.first_set + j % range.sets
+            let count: i32 = x.sets[at].count
+            let whole: i32 = x.offsets[at + 1] - x.offsets[at] - x.gutter * count
+            out->push(not_negative(whole) / count)
+        }
+    }
+}

@@ -1,0 +1,1324 @@
+import dom
+
+// Motions of elements: the clock moves them, transitions begin where styles change, `animation`
+// rules make and end theirs, and what they show goes into the styles.
+
+// Tells the engine what time the document's timeline has, in ms. `begins` says that this is a
+// frame: what was asked to play begins, what is over is told of, and events are gathered. Between
+// frames only the values follow the clock.
+pub fn (e: mut StyleEngine)->animate(d: dom::Dom, now: f64, begins: bool) {
+    e.motions.now = now
+    if e.motions.count == 0 {
+        return
+    }
+    e->make_room(d)
+    if !begins {
+        for i in 0..<e.motions.motions.len() {
+            let id = u32(i + 1)
+            if !e.motions.motions[i].is_free && e.motions.moves(id) {
+                e.motions->touch(id)
+            }
+        }
+        return
+    }
+    // Chromium goes through them in the order of their composition, and so come the events.
+    let all: List<MotionId> = e.motions.in_order(e.tables, d)
+    for id in all {
+        if e.motions.moves(id) {
+            e.motions->settle(id, false, false)
+            e.motions->touch(id)
+        }
+        e.motions->motion(id).was_in = e.motions.progress_of(id).phase
+        e.motions->tell_phases(e.tables, id)
+    }
+    e->remove_covered()
+    // What went where it was to go isn't begun again while others still move, from which it may
+    // inherit; then it is forgotten.
+    let is_quiet: bool = e.motions.transitions > 0 && !e.motions.is_moving()
+    for id in all {
+        let it: Motion = e.motions.motion(id)
+        let is_over: bool = it.kind == MotionKind.Transition && it.seen_phase == Phase.After
+        if is_quiet && is_over && !it.held {
+            e.motions->motion(id).owner = 0
+        }
+        e.motions->drop_if_over(id)
+    }
+}
+
+// All motions, the weakest first.
+fn (s: Motions).in_order(t: StyleTables, d: dom::Dom) List<MotionId> {
+    var out = List<MotionId>.new()
+    for i in 0..<s.motions.len() {
+        if !s.motions[i].is_free {
+            out->push(u32(i + 1))
+        }
+    }
+    out->sort_by(fn(a: MotionId, b: MotionId) bool {
+        return s.is_weaker(t, d, a, b)
+    })
+    return out
+}
+
+// Whether it is in another phase or iteration than its events told last.
+fn (s: Motions).has_news(id: MotionId) bool {
+    let it: Motion = s.motion(id)
+    if it.owner == 0 || it.effect == 0 {
+        return false
+    }
+    if s.is_pending(id) && it.seen_phase == Phase.Idle {
+        // It hasn't begun: that is the matter of the next frame.
+        return false
+    }
+    let p: Progress = s.progress_of(id)
+    let has_turned: bool = (p.iteration ?? 0.0) != it.seen_iteration
+    return p.phase != it.seen_phase || (has_turned && p.phase == Phase.Active)
+}
+
+// Whether the clock moves anything.
+pub fn (e: StyleEngine).is_moving() bool {
+    return e.motions.is_moving()
+}
+
+// When there has to be a frame for the motions, on the document's timeline: `now` or less means the
+// next one. Null: they ask for none.
+pub fn (e: StyleEngine).next_motion() ?f64 {
+    if e.motions.events.len() > 0 {
+        return e.motions.now
+    }
+    return e.motions.next_time()
+}
+
+// Marks what an operation on motions changed.
+fn (e: mut StyleEngine)->mark_touched(d: dom::Dom) {
+    if e.motions.touched.len() == 0 {
+        return
+    }
+    let touched: List<u64> = e.motions.touched.clone()
+    e.motions.touched->clear()
+    for key in touched {
+        let node = u32(key >> 8)
+        if usize(node) >= e.nodes.len() {
+            continue
+        }
+        let it: NodeStyle = e.nodes[usize(node)]
+        if it.style != 0 || (it.valid && e.may_show(key)) {
+            e->mark(d, node, DIRTY_MOTION)
+        }
+    }
+}
+
+// Whether what moves an element that isn't shown may show it: `display`, or a variable that it may
+// be made of.
+fn (e: StyleEngine).may_show(key: u64) bool {
+    let target: ?MotionTarget = e.motions.targets.get(key)
+    if target == null {
+        return false
+    }
+    for effect in target.effects {
+        for frame in e.motions.effect(effect).frames {
+            for one in e.sheets.declarations_of(frame.block) {
+                if one.property == P_DISPLAY || one.property == P_CUSTOM {
+                    return true
+                }
+            }
+        }
+    }
+    return false
+}
+
+fn (s: mut Motions)->touch(id: MotionId) {
+    let effect: u32 = s.motion(id).effect
+    if effect != 0 {
+        s->touch_effect(effect)
+    }
+}
+
+// An effect was changed: its element has to be styled again.
+pub fn (s: mut Motions)->touch_effect(effect: u32) {
+    let it: MotionEffect = s.effect(effect)
+    if it.node == 0 {
+        return
+    }
+    let key: u64 = pseudo_key(it.node, it.pseudo)
+    if !s.touched.contains(key) {
+        s.touched->push(key)
+    }
+}
+
+// ---- events --------------------------------------------------------------------------------
+
+fn (s: mut Motions)->event(id: MotionId, kind: MotionEventKind, name: String, elapsed: f64) {
+    let it: Motion = s.motion(id)
+    s.events->push(
+        MotionEvent{
+            kind: kind,
+            node: u32(it.owner >> 8),
+            pseudo: pseudo_numbered(u8(it.owner & 255)),
+            name: name.clone(),
+            elapsed: elapsed / 1000.0,
+            motion: id,
+        },
+    )
+}
+
+// Tells in events how a motion of the page's styles went on since the last frame.
+fn (s: mut Motions)->tell_phases(t: StyleTables, id: MotionId) {
+    if !s.has_news(id) {
+        return
+    }
+    let it: Motion = s.motion(id)
+    let p: Progress = s.progress_of(id)
+    let before: Phase = it.seen_phase
+    let iteration: f64 = p.iteration ?? 0.0
+    let had: f64 = it.seen_iteration
+    let timing: EffectTiming = s.effect(it.effect).timing.clone()
+    let kind: MotionKind = it.kind
+    let name: String = t.motion_name(it)
+    s->motion(id).seen_phase = p.phase
+    s->motion(id).seen_iteration = iteration
+    let length: f64 = timing.active_duration()
+    let start: f64 = larger(smaller(-timing.delay, length), 0.0)
+    let end: f64 = larger(smaller(timing.end_time() - timing.delay, length), 0.0)
+    if kind == MotionKind.Transition {
+        if before == Phase.Idle && p.phase != Phase.Idle {
+            s->event(id, MotionEventKind.TransitionRun, name, start)
+        }
+        match p.phase {
+            Phase.Active => {
+                if before == Phase.After {
+                    s->event(id, MotionEventKind.TransitionStart, name, end)
+                } else {
+                    s->event(id, MotionEventKind.TransitionStart, name, start)
+                }
+            }
+            Phase.After => {
+                if before != Phase.Active {
+                    s->event(id, MotionEventKind.TransitionStart, name, start)
+                }
+                s->event(id, MotionEventKind.TransitionEnd, name, end)
+            }
+            Phase.Before => {
+                if before == Phase.Active || before == Phase.After {
+                    if before == Phase.After {
+                        s->event(id, MotionEventKind.TransitionStart, name, end)
+                    }
+                    s->event(id, MotionEventKind.TransitionEnd, name, start)
+                }
+            }
+            Phase.Idle => {
+                if before != Phase.After {
+                    s->event(id, MotionEventKind.TransitionCancel, name, 0.0)
+                }
+            }
+        }
+        return
+    }
+    match p.phase {
+        Phase.Active => {
+            if before == Phase.After {
+                s->event(id, MotionEventKind.AnimationStart, name, end)
+            } else if before != Phase.Active {
+                s->event(id, MotionEventKind.AnimationStart, name, start)
+            } else {
+                let turn: f64
+                if iteration < had {
+                    turn = iteration + 1.0
+                } else {
+                    turn = iteration
+                }
+                let elapsed: f64 = (turn - timing.iteration_start) * timing.iteration_duration()
+                s->event(id, MotionEventKind.AnimationIteration, name, elapsed)
+            }
+        }
+        Phase.After => {
+            if before != Phase.Active {
+                s->event(id, MotionEventKind.AnimationStart, name, start)
+            }
+            s->event(id, MotionEventKind.AnimationEnd, name, end)
+        }
+        Phase.Before => {
+            if before == Phase.Active || before == Phase.After {
+                if before == Phase.After {
+                    s->event(id, MotionEventKind.AnimationStart, name, end)
+                }
+                s->event(id, MotionEventKind.AnimationEnd, name, start)
+            }
+        }
+        Phase.Idle => {
+            if before != Phase.After {
+                s->event(id, MotionEventKind.AnimationCancel, name, 0.0)
+            }
+        }
+    }
+}
+
+// What the events call it: the name of the `@keyframes`, or of the property.
+pub fn (t: StyleTables).motion_name(it: Motion) String {
+    if it.name != 0 {
+        return t.texts[usize(it.name)].clone()
+    }
+    if it.property != 0 {
+        return property_name(it.property).clone()
+    }
+    return ""
+}
+
+// Cancels a motion; for one of the page's styles that began, an event says so.
+pub fn (e: mut StyleEngine)->cancel_motion(id: MotionId) {
+    let it: Motion = e.motions.motion(id)
+    let begun: bool = it.seen_phase != Phase.Idle && it.seen_phase != Phase.After
+    if it.owner != 0 && it.effect != 0 && begun {
+        var timing: EffectTiming = e.motions.effect(it.effect).timing.clone()
+        timing.fill = FILL_FORWARDS | FILL_BACKWARDS
+        let p: Progress = timing.at(e.motions.current_time(id), it.rate)
+        if p.phase != Phase.Idle {
+            let kind: MotionEventKind
+            if it.kind == MotionKind.Transition {
+                kind = MotionEventKind.TransitionCancel
+            } else {
+                kind = MotionEventKind.AnimationCancel
+            }
+            let name: String = e.tables.motion_name(it)
+            e.motions->event(id, kind, name, p.active_time ?? 0.0)
+        }
+    }
+    e.motions->motion(id).seen_phase = Phase.Idle
+    e.motions->cancel(id)
+}
+
+// Has a motion play another effect, 0 for none. Without one it is over, and what the page's styles
+// began ends.
+pub fn (e: mut StyleEngine)->give_effect(id: MotionId, effect: u32) {
+    let it: Motion = e.motions.motion(id).clone()
+    let goes_on: bool = it.seen_phase != Phase.After && e.motions.play_state(id) != PlayState.Idle
+    if effect == 0 && it.owner != 0 && it.effect != 0 && goes_on {
+        let timing: EffectTiming = e.motions.effect(it.effect).timing.clone()
+        let length: f64 = timing.active_duration()
+        let start: f64 = larger(smaller(-timing.delay, length), 0.0)
+        let name: String = e.tables.motion_name(it)
+        // Nothing was told of it yet.
+        let is_new: bool = it.seen_phase == Phase.Idle
+        if it.kind == MotionKind.Transition {
+            if is_new {
+                e.motions->event(id, MotionEventKind.TransitionRun, name, start)
+            }
+            if is_new || it.seen_phase == Phase.Before {
+                e.motions->event(id, MotionEventKind.TransitionStart, name, start)
+            }
+            e.motions->event(id, MotionEventKind.TransitionEnd, name, length)
+        } else {
+            if is_new || it.seen_phase == Phase.Before {
+                e.motions->event(id, MotionEventKind.AnimationStart, name, start)
+            }
+            e.motions->event(id, MotionEventKind.AnimationEnd, name, length)
+        }
+        e.motions->motion(id).seen_phase = Phase.After
+    }
+    e.motions->give_effect(id, effect)
+}
+
+// An element lets a transition or an animation of its styles go.
+fn (e: mut StyleEngine)->let_motion_go(id: MotionId) {
+    e->cancel_motion(id)
+    e.motions->motion(id).owner = 0
+    e.motions->drop_if_over(id)
+}
+
+// The motions that an element's styles made, transitions or not.
+fn (s: Motions).owned_by(key: u64, kind: MotionKind) List<MotionId> {
+    var out = List<MotionId>.new()
+    if s.count == 0 {
+        return out
+    }
+    for i, it in s.motions {
+        if !it.is_free && it.owner == key && it.kind == kind {
+            out->push(u32(i + 1))
+        }
+    }
+    return out
+}
+
+fn (e: mut StyleEngine)->let_go(key: u64) {
+    if e.motions.count == 0 {
+        return
+    }
+    for kind in [MotionKind.Transition, MotionKind.Rule] {
+        for id in e.motions.owned_by(key, kind) {
+            e->let_motion_go(id)
+        }
+    }
+}
+
+// An element has no style any more: neither it nor its pseudo-elements move. `hides_itself`: an
+// animation hides it, and goes on.
+fn (e: mut StyleEngine)->let_all_go(node: dom::NodeId, hides_itself: bool) {
+    let first = usize(hides_itself)
+    if e.motions.targets.len() > 0 {
+        for pseudo in first..<usize(PSEUDO_KINDS) {
+            let target: ?mut MotionTarget = mut e.motions.targets->get(
+                (u64(node) << 8) | u64(pseudo),
+            )
+            if target != null {
+                // The next style is a first one, which may begin as this one did.
+                target.base = 0
+            }
+        }
+    }
+    if e.motions.count == 0 {
+        return
+    }
+    for i in 0..<e.motions.motions.len() {
+        let it: Motion = e.motions.motions[i]
+        let is_kept: bool = hides_itself && (it.owner & 255) == 0
+        if !it.is_free && it.owner != 0 && u32(it.owner >> 8) == node && !is_kept {
+            e->let_motion_go(u32(i + 1))
+        }
+    }
+}
+
+// ---- values --------------------------------------------------------------------------------
+
+// What moves the properties of an element now, the weakest first.
+fn (e: StyleEngine).pulls_of(key: u64, transitions: bool) List<Pull> {
+    if is_of_bar(key) || is_of_line(key) {
+        return List<Pull>.new()
+    }
+    var out = List<Pull>.new()
+    let target: ?MotionTarget = e.motions.targets.get(key)
+    if target == null {
+        return out
+    }
+    for effect in target.effects {
+        let it: MotionEffect = e.motions.effect(effect)
+        let motion: Motion = e.motions.motion(it.motion)
+        if motion.replaced == ReplaceState.Removed {
+            continue
+        }
+        if motion.kind == MotionKind.Transition && !transitions {
+            continue
+        }
+        let commits: bool = e.motions.committed == it.motion
+        let p: ?f64
+        if commits {
+            var timing: EffectTiming = it.timing.clone()
+            timing.fill |= FILL_FORWARDS
+            p = timing.at(e.motions.current_time(it.motion), motion.rate).progress
+        } else {
+            p = e.motions.progress_of(it.motion).progress
+        }
+        if p == null {
+            if commits {
+                break
+            }
+            continue
+        }
+        if motion.kind == MotionKind.Transition && !it.kept.frames {
+            out->push(motion.pull_at(p))
+            continue
+        }
+        e.sheets.pulls_between(it, motion.kind == MotionKind.Rule, p, mut out)
+        if commits {
+            break
+        }
+    }
+    return out
+}
+
+fn (m: Motion).pull_at(at: f64) Pull {
+    return Pull{
+        property: m.property,
+        name: m.name,
+        from: m.from,
+        to: m.to,
+        from_adds: 0,
+        to_adds: 0,
+        at: at,
+        computed: true,
+    }
+}
+
+// The keyframes that each property is between at a place of the effect.
+fn (x: Sheets).pulls_between(it: MotionEffect, merges: bool, at: f64, out: mut List<Pull>) {
+    let first: usize = out.len()
+    for frame in it.frames {
+        let block: Block = x.blocks[usize(frame.block)]
+        let start = usize(block.start)
+        for i in start..<(start + usize(block.count)) {
+            let one: Declaration = x.declarations[i]
+            if one.important || one.property == P_ALL {
+                continue
+            }
+            let name: u32
+            if one.property == P_CUSTOM {
+                name = one.name
+            } else if (PROPERTY_FLAGS[usize(one.property)] & NOT_ANIMATED) != 0 {
+                continue
+            } else {
+                name = 0
+            }
+            var known = false
+            for k in first..<out.len() {
+                known = known || (out[k].property == one.property && out[k].name == name)
+            }
+            if !known {
+                out->push(x.pull_of(it, merges, at, one.property, name))
+            }
+        }
+    }
+}
+
+fn (x: Sheets).pull_of(it: MotionEffect, merges: bool, at: f64, property: u16, name: u32) Pull {
+    // The places of the keyframes with this property, the implied ones at the ends included.
+    var places = List<f64>.new()
+    var values = List<Value>.new()
+    var adds = List<u8>.new()
+    var timings = List<u32>.new()
+    for i, frame in it.frames {
+        let v: ?Value = x.value_in_block(frame.block, property, name)
+        if v == null {
+            continue
+        }
+        if places.len() == 0 && frame.place > 0.0 {
+            places->push(0.0)
+            values->push(Value.Empty)
+            adds->push(0)
+            timings->push(0)
+        }
+        if merges && places.len() > 0 && places[places.len() - 1] == frame.place {
+            places->pop()
+            values->pop()
+            adds->pop()
+            timings->pop()
+        }
+        places->push(frame.place)
+        values->push(v)
+        adds->push(frame.composite ?? it.composite)
+        timings->push(u32(i + 1))
+    }
+    if places[places.len() - 1] < 1.0 {
+        places->push(1.0)
+        values->push(Value.Empty)
+        adds->push(0)
+        timings->push(0)
+    }
+    let last: usize = places.len() - 1
+    var from: usize = 0
+    let to: usize
+    if at < 0.0 && places[1] == 0.0 {
+        to = 0
+    } else if at >= 1.0 && last > 0 && places[last - 1] == 1.0 {
+        from = last
+        to = last
+    } else {
+        for i, place in places {
+            if place < 1.0 && (place <= at || place == 0.0) {
+                from = i
+            }
+        }
+        to = from + 1
+    }
+    var part: f64 = 0.0
+    if to != from {
+        part = (at - places[from]) / (places[to] - places[from])
+        if timings[from] != 0 {
+            part = it.frames[usize(timings[from] - 1)].timing.at(part, false)
+        } else if it.rest != null {
+            part = it.rest.at(part, false)
+        }
+    }
+    return Pull{
+        property: property,
+        name: name,
+        from: values[from],
+        to: values[to],
+        from_adds: adds[from],
+        to_adds: adds[to],
+        at: part,
+        computed: false,
+    }
+}
+
+// What a block of a keyframe says of a property.
+fn (x: Sheets).value_in_block(block: u32, property: u16, name: u32) ?Value {
+    let it: Block = x.blocks[usize(block)]
+    var found: ?Value = null
+    let start = usize(it.start)
+    for i in start..<(start + usize(it.count)) {
+        let one: Declaration = x.declarations[i]
+        if one.is_of(property, name) && !one.important {
+            found = one.value
+        }
+    }
+    return found
+}
+
+// No script moves a `::first-line` either.
+fn is_of_line(key: u64) bool {
+    return pseudo_numbered(u8(key & 0xff)) == PseudoElement.FirstLine
+}
+
+fn is_of_control(key: u64) bool {
+    match pseudo_numbered(u8(key & 0xff)) {
+        PseudoElement.Placeholder,
+        PseudoElement.FileSelectorButton,
+        PseudoElement.DetailsContent => return true
+        _ => return u8(key & 0xff) >= FIRST_OF_CONTROLS
+    }
+}
+
+// The style that an element or a pseudo-element has with all that moves it. `base` is the one its
+// rules make; `before` what it had, 0 for none.
+fn (e: mut StyleEngine)->move_style(
+    d: dom::Dom,
+    key: u64,
+    parent: StyleId,
+    matched: u32,
+    making: Making,
+    base: StyleId,
+    before: StyleId,
+) StyleId {
+    let s: Style = e.styles[usize(base)]
+    let transitions: u32 = s.transition
+    // In Chromium the parts of controls don't find the page's `@keyframes`.
+    let animations: u32 = pick(is_of_control(key), 0, s.animation)
+    let target: ?MotionTarget = e.motions.targets.get(key)
+    if target == null && animations == 0 && (transitions == 0 || before == 0 || before == base) {
+        return base
+    }
+    if is_of_bar(key) {
+        return base
+    }
+    let known: StyleId
+    if target != null {
+        known = target.base
+    } else {
+        known = 0
+    }
+    let node = u32(key >> 8)
+    if known != base || e.motions.seen_sheets != e.sheets.version {
+        if s.display != Display.None {
+            e->follow_rules(d, key, animations)
+        } else {
+            // Nothing begins there. What goes on stays as long as it shows the element.
+            let going: List<Pull> = e.pulls_of(key, false)
+            let shows: bool
+            if going.len() == 0 {
+                shows = false
+            } else {
+                let shown: StyleId = e->pulled_style(d, node, parent, matched, making, own going)
+                shows = e.styles[usize(shown)].display != Display.None
+            }
+            if !shows {
+                e->follow_rules(d, key, 0)
+            }
+        }
+        if before != 0 && known != base && (known != 0 || before != base) {
+            e->start_transitions(d, key, parent, matched, making, base, before)
+        }
+    }
+    let pulls: List<Pull> = e.pulls_of(key, true)
+    let held: List<u64>
+    if e.motions.has_transition(key) {
+        held = places_of(e.pulls_of(key, false))
+    } else {
+        held = places_of(pulls)
+    }
+    let now: ?mut MotionTarget = mut e.motions.targets->get(key)
+    if now == null {
+        return base
+    }
+    if now.effects.len() == 0 {
+        e.motions.targets->remove(key)
+        return base
+    }
+    now.base = base
+    now.held = own held
+    if pulls.len() == 0 {
+        return base
+    }
+    return e->pulled_style(d, node, parent, matched, making, own pulls)
+}
+
+fn places_of(pulls: List<Pull>) List<u64> {
+    var out = List<u64>.new()
+    for one in pulls {
+        out->push(one.place())
+    }
+    return out
+}
+
+// The same for an element that isn't shown: scripts see their animations on it, and nothing begins
+// or ends.
+fn (e: mut StyleEngine)->still_moved(
+    d: dom::Dom,
+    node: dom::NodeId,
+    pseudo: PseudoElement,
+    parent: StyleId,
+    matched: u32,
+    making: Making,
+    base: StyleId,
+) StyleId {
+    if e.motions.count == 0 {
+        return base
+    }
+    let pulls: List<Pull> = e.pulls_of(pseudo_key(node, pseudo), true)
+    if pulls.len() == 0 {
+        return base
+    }
+    return e->pulled_style(d, node, parent, matched, making, own pulls)
+}
+
+fn (e: mut StyleEngine)->pulled_style(
+    d: dom::Dom,
+    node: dom::NodeId,
+    parent: StyleId,
+    matched: u32,
+    making: Making,
+    pulls: own List<Pull>,
+) StyleId {
+    e.cascade.pulls = own pulls
+    if making.place != 0 {
+        e.cascade->keep_pulls(making.place)
+    }
+    let made: StyleId = e->style_for(d, node, parent, matched, making)
+    e.cascade.pulls->clear()
+    return made
+}
+
+// ---- `animation` rules -----------------------------------------------------------------------
+
+// Has the motions that `animation-*` made follow it.
+fn (e: mut StyleEngine)->follow_rules(d: dom::Dom, key: u64, animations: u32) {
+    let items: List<AnimationRule>
+    if animations != 0 {
+        items = e.tables.animations[usize(animations)].items.clone()
+    } else {
+        items = List<AnimationRule>.new()
+    }
+    var before: List<MotionId> = e.motions.owned_by(key, MotionKind.Rule)
+    if items.len() == 0 && before.len() == 0 {
+        return
+    }
+    let node = u32(key >> 8)
+    // Those with one name are paired from the last on.
+    var i: usize = items.len()
+    for i > 0 {
+        i -= 1
+        let item: AnimationRule = items[i].clone()
+        if item.name == 0 {
+            continue
+        }
+        let rule: u32 = e.keyframes_named(d, node, item.name)
+        if rule == 0 {
+            continue
+        }
+        var pair: usize = before.len()
+        for k in 0..<before.len() {
+            let one: Motion = e.motions.motion(before[k])
+            if (
+                one.name == item.name
+                && (pair == before.len() || one.place > e.motions.motion(before[pair]).place)
+            ) {
+                pair = k
+            }
+        }
+        if pair < before.len() {
+            let id: MotionId = before[pair]
+            before->remove_at(pair)
+            e->update_rule_motion(id, u32(i), item, rule)
+        } else {
+            e->start_rule_motion(key, u32(i), item, rule)
+        }
+    }
+    for id in before {
+        e->let_motion_go(id)
+    }
+}
+
+// The `@keyframes` rule that a name means for an element, 0 when there is none.
+fn (e: StyleEngine).keyframes_named(d: dom::Dom, node: dom::NodeId, name: u32) u32 {
+    var root: dom::NodeId = d.root(node)
+    for {
+        let tree: ?u32 = e.tree_of.get(root)
+        if tree != null {
+            let found: u32 = e.sheets.keyframes_in(e.trees[usize(tree)].index, name)
+            if found != 0 {
+                return found
+            }
+        }
+        let host: dom::NodeId = d.node(root).host
+        if host == 0 {
+            break
+        }
+        root = d.root(host)
+    }
+    return e.sheets.keyframes_in(e.browser, name)
+}
+
+fn (x: Sheets).keyframes_in(index: RuleIndex, name: u32) u32 {
+    var found: u32 = 0
+    for rule in index.others {
+        let it: Rule = x.rules[usize(rule)]
+        if it.kind == RuleKind.Keyframes && it.name == name {
+            found = rule
+        }
+    }
+    return found
+}
+
+fn (r: AnimationRule).effect_timing() EffectTiming {
+    return EffectTiming{
+        delay: r.delay,
+        end_delay: 0.0,
+        fill: r.fill,
+        iteration_start: 0.0,
+        iterations: r.iterations,
+        duration: r.duration,
+        direction: r.direction,
+        timing: Timing.Linear,
+    }
+}
+
+// The keyframes of a rule, in the order of their places. `item` has what they don't say themselves.
+fn (e: mut StyleEngine)->frames_of_rule(rule: u32, item: AnimationRule) List<Keyframe> {
+    var out = List<Keyframe>.new()
+    let children: List<u32> = e.sheets.rules[usize(rule)].children.clone()
+    for child in children {
+        let block: u32 = e.sheets->block_of(mut e.tables, child)
+        var timing: Timing = item.timing.clone()
+        let own_timing: ?Value = e.sheets.value_in_block(block, P_ANIMATION_TIMING_FUNCTION, 0)
+        if own_timing != null && own_timing.is_whole_timing() {
+            timing = e.tables.timing_of(e.tables.first_of(own_timing))
+        }
+        let composite: ?u8
+        let own_composite: ?Value = e.sheets.value_in_block(block, P_ANIMATION_COMPOSITION, 0)
+        if own_composite != null {
+            match e.tables.first_of(own_composite).keyword() {
+                KW_ADD => composite = 1
+                KW_ACCUMULATE => composite = 2
+                _ => composite = 0
+            }
+        } else {
+            composite = null
+        }
+        for offset in e.sheets.rules[usize(child)].offsets {
+            let place = f64(offset)
+            var at: usize = out.len()
+            for at > 0 && out[at - 1].place > place {
+                at -= 1
+            }
+            out->insert_at(
+                at,
+                Keyframe{
+                    offset: place,
+                    place: place,
+                    timing: timing.clone(),
+                    composite: composite,
+                    block: block,
+                    said: List<Said>.new(),
+                },
+            )
+        }
+    }
+    return out
+}
+
+fn (v: Value).is_whole_timing() bool {
+    match v {
+        Value.Raw, Value.Part => return false
+        _ => return true
+    }
+}
+
+fn (e: mut StyleEngine)->start_rule_motion(key: u64, place: u32, item: AnimationRule, rule: u32) {
+    let frames: List<Keyframe> = e->frames_of_rule(rule, item)
+    let effect: u32 = e.motions->new_effect(
+        u32(key >> 8),
+        pseudo_numbered(u8(key & 255)),
+        own frames,
+        item.effect_timing(),
+        item.composition,
+    )
+    let made: mut MotionEffect = mut e.motions->effect(effect)
+    made.rest = item.timing.clone()
+    let id: MotionId = e.motions->add_motion(MotionKind.Rule)
+    let it: mut Motion = mut e.motions->motion(id)
+    it.owner = key
+    it.name = item.name
+    it.place = place
+    it.rule = rule
+    it.given = item.clone()
+    e.motions->set_effect(id, effect)
+    e.motions->begin(id)
+    if item.paused {
+        e.motions->rest(id)
+    }
+}
+
+fn (e: mut StyleEngine)->update_rule_motion(
+    id: MotionId,
+    place: u32,
+    item: AnimationRule,
+    rule: u32,
+) {
+    let it: Motion = e.motions.motion(id)
+    let given: ?AnimationRule = it.given
+    let effect: u32 = it.effect
+    let same_rule: bool = it.rule == rule && e.motions.seen_sheets == e.sheets.version
+    let moved: bool = it.place != place
+    let steered: bool = it.is_steered
+    if given == null {
+        return
+    }
+    // A script may have given it another one.
+    let is_own: bool = effect != 0 && e.motions.effect(effect).rest != null
+    let was_paused: bool = given.paused
+    let same: bool = given == item
+    if same && same_rule && !moved {
+        return
+    }
+    let now: mut Motion = mut e.motions->motion(id)
+    now.place = place
+    now.rule = rule
+    now.given = item.clone()
+    if moved && effect != 0 {
+        e.motions->leave_target(effect)
+        e.motions->join_target(effect)
+    }
+    if is_own && (!same || !same_rule) {
+        let frames: List<Keyframe> = e->frames_of_rule(rule, item)
+        let changed: mut MotionEffect = mut e.motions->effect(effect)
+        if !changed.kept.frames {
+            changed.frames = own frames
+            changed.rest = item.timing.clone()
+        }
+        if !changed.kept.composite {
+            changed.composite = item.composition
+        }
+        if !changed.kept.delay {
+            changed.timing.delay = item.delay
+        }
+        if !changed.kept.duration {
+            changed.timing.duration = item.duration
+        }
+        if !changed.kept.iterations {
+            changed.timing.iterations = item.iterations
+        }
+        if !changed.kept.direction {
+            changed.timing.direction = item.direction
+        }
+        if !changed.kept.fill {
+            changed.timing.fill = item.fill
+        }
+        e.motions->settle(id, false, false)
+    }
+    let is_live: bool = e.motions.play_state(id) != PlayState.Idle
+    if was_paused != item.paused && !steered && is_live {
+        if item.paused {
+            e.motions->rest(id)
+        } else {
+            e.motions->begin(id)
+        }
+    }
+}
+
+// `play` and `pause` for motions that begin at 0, where neither can fail. One that played already
+// doesn't start over.
+fn (s: mut Motions)->begin(id: MotionId) {
+    let r: ?MotionError = s->play(id, s.current_time(id) == null).error
+    if r != null {
+        return
+    }
+}
+
+fn (s: mut Motions)->rest(id: MotionId) {
+    let r: ?MotionError = s->pause(id).error
+    if r != null {
+        return
+    }
+}
+
+// ---- transitions ------------------------------------------------------------------------------
+
+// Begins, turns and ends transitions where the style that an element is to have isn't the one it
+// had.
+fn (e: mut StyleEngine)->start_transitions(
+    d: dom::Dom,
+    key: u64,
+    parent: StyleId,
+    matched: u32,
+    making: Making,
+    base: StyleId,
+    before: StyleId,
+) {
+    let running: List<MotionId> = e.motions.owned_by(key, MotionKind.Transition)
+    let number: u32 = e.styles[usize(base)].transition
+    if number == 0 && running.len() == 0 {
+        return
+    }
+    let items: List<Transition>
+    if number != 0 {
+        items = e.tables.transitions[usize(number)].items.clone()
+    } else {
+        items = List<Transition>.from([
+            Transition{
+                property: P_ALL,
+                custom: 0,
+                duration: 0.0,
+                delay: 0.0,
+                timing: Timing.Linear,
+                discrete: false,
+            },
+        ])
+    }
+    if e.styles[usize(base)].display == Display.None {
+        // Nothing moves in what goes away, unless it stays to be seen.
+        var stays = false
+        for item in items {
+            stays = (
+                stays || (item.discrete && (item.property == P_DISPLAY || item.property == P_ALL))
+            )
+        }
+        if !stays {
+            for id in running {
+                e->let_motion_go(id)
+            }
+            return
+        }
+    }
+    // Where the styles are going: without transitions, but with all else that moves.
+    let node = u32(key >> 8)
+    let above: StyleId
+    if (key & 255) != 0 {
+        above = e->after_change(d, node)
+    } else {
+        above = e->after_change(d, element_above(d, node))
+    }
+    let others: List<Pull> = e.pulls_of(key, false)
+    // What an animation has now or had until now isn't for transitions, those that run included.
+    var held: List<u64> = places_of(others)
+    let had: ?MotionTarget = e.motions.targets.get(key)
+    if had != null {
+        held->append(had.held.clone())
+    }
+    let after: StyleId
+    if others.len() > 0 {
+        after = e->pulled_style(d, node, above, matched, making, own others)
+    } else if above != parent {
+        after = e->style_for(d, node, above, matched, making)
+    } else {
+        after = base
+    }
+    var a: Style = e.styles[usize(before)]
+    let b: Style = e.styles[usize(after)]
+    // What moves is where the clock has it now, and the rest as it was without the motions, some of
+    // which may be over.
+    var pulled = List<u16>.new()
+    var moving: Style = a
+    let base_before: StyleId = e.base_of(key)
+    if e.lags && base_before != 0 {
+        a = e.styles[usize(base_before)]
+        let pulls: List<Pull> = e.pulls_of(key, true)
+        for one in pulls {
+            pulled->push(one.property)
+        }
+        if pulls.len() > 0 {
+            let shown: StyleId = e->pulled_style(d, node, parent, matched, making, own pulls)
+            moving = e.styles[usize(shown)]
+        }
+    }
+    var properties: List<u16> = e.tables.properties_between(a, b)
+    for property in pulled {
+        if property != P_CUSTOM && !properties.contains(property) {
+            properties->push(property)
+        }
+    }
+    for id in running {
+        let property: u16 = e.motions.motion(id).property
+        if property != P_CUSTOM && !properties.contains(property) {
+            properties->push(property)
+        }
+    }
+    let ltr: bool = b.direction == Direction.Ltr
+    for property in properties {
+        if (PROPERTY_FLAGS[usize(property)] & NOT_ANIMATED) != 0 || held.contains(u64(property)) {
+            continue
+        }
+        var ran: MotionId = 0
+        for id in running {
+            if e.motions.motion(id).property == property {
+                ran = id
+            }
+        }
+        var item: ?Transition = null
+        for one in items {
+            if one.covers(property, b.writing_mode, ltr) {
+                item = one.clone()
+            }
+        }
+        var from: Value = e.tables.value_in(a, property)
+        if pulled.contains(property) {
+            from = e.tables.value_in(moving, property)
+        }
+        let to: Value = e.tables.value_in(b, property)
+        if from.is_keyword(KW_CURRENTCOLOR) {
+            from = e.tables.value_in(a, P_COLOR)
+        }
+        let current: u32 = e.tables.value_in(b, P_COLOR).color_id()
+        e->transition(key, property, 0, ran, item, from, to, current)
+    }
+    if pulled.contains(P_CUSTOM) {
+        a = moving
+    }
+    e->start_custom_transitions(key, running, items, a, b, held)
+}
+
+// The style that an element had without its motions, 0 when none are known.
+fn (e: StyleEngine).base_of(key: u64) StyleId {
+    let target: ?MotionTarget = e.motions.targets.get(key)
+    if target == null {
+        return 0
+    }
+    return target.base
+}
+
+fn element_above(d: dom::Dom, node: dom::NodeId) dom::NodeId {
+    let parent: dom::NodeId = d.flat_parent(node)
+    if d.is_element(parent) {
+        return parent
+    }
+    return 0
+}
+
+// The style that an element is on its way to: as it is, but without its transitions and those it
+// inherits from.
+fn (e: mut StyleEngine)->after_change(d: dom::Dom, node: dom::NodeId) StyleId {
+    let now: StyleId = e.style_id(node)
+    if now == 0 || e.motions.transitions == 0 {
+        return now
+    }
+    let parent: dom::NodeId = element_above(d, node)
+    let above: StyleId = e->after_change(d, parent)
+    let key: u64 = pseudo_key(node, PseudoElement.None)
+    if above == e.style_id(parent) && !e.motions.has_transition(key) {
+        return now
+    }
+    let making: Making = making_of(
+        d,
+        node,
+        parent == 0,
+        parent != 0 && e.nodes[usize(parent)].items,
+        e.nodes[usize(node)].on_top,
+    )
+    let matched: u32 = e.nodes[usize(node)].matched
+    let others: List<Pull> = e.pulls_of(key, false)
+    if others.len() > 0 {
+        return e->pulled_style(d, node, above, matched, making, own others)
+    }
+    return e->style_for(d, node, above, matched, making)
+}
+
+fn (s: Motions).has_transition(key: u64) bool {
+    let target: ?MotionTarget = s.targets.get(key)
+    if target == null {
+        return false
+    }
+    for effect in target.effects {
+        if s.motion(s.effect(effect).motion).kind == MotionKind.Transition {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether an item of `transition-property` is about a longhand.
+fn (one: Transition).covers(property: u16, writing_mode: u8, ltr: bool) bool {
+    if one.property == 0 || one.property == P_CUSTOM {
+        return false
+    }
+    if one.property == P_ALL || one.property == property {
+        return true
+    }
+    if one.property <= LONGHANDS {
+        return physical_of(one.property, writing_mode, ltr) == property
+    }
+    for part in longhands_of(one.property) {
+        if part == property || physical_of(part, writing_mode, ltr) == property {
+            return true
+        }
+    }
+    return false
+}
+
+// One property, by the rules of the standard. `ran` is the transition it has, `item` what is asked
+// for it.
+fn (e: mut StyleEngine)->transition(
+    key: u64,
+    property: u16,
+    name: u32,
+    ran: MotionId,
+    item: ?Transition,
+    was: Value,
+    to: Value,
+    current: u32,
+) {
+    let from: Value = was
+    var back_to: Value = was
+    var shortening: f64 = 1.0
+    if ran != 0 {
+        let it: Motion = e.motions.motion(ran)
+        if item == null {
+            e->let_motion_go(ran)
+            return
+        }
+        if it.to == to {
+            return
+        }
+        let p: ?f64 = e.motions.progress_of(ran).progress
+        if it.back_to == to && p != null {
+            back_to = it.to
+            shortening = bounded(p * it.shortening + (1.0 - it.shortening), 0.0, 1.0)
+        }
+        e->let_motion_go(ran)
+    }
+    if item == null || from == to {
+        return
+    }
+    var duration: f64 = larger(item.duration, 0.0)
+    var delay: f64 = item.delay
+    if duration + delay <= 0.0 {
+        return
+    }
+    if !item.discrete {
+        let way: bool
+        if property == P_CUSTOM {
+            let half: Mix = Mix.to(0.5)
+            way = e.tables->customs_between(name, from.text_id(), to.text_id(), half, 0) != null
+        } else {
+            way = e.tables->has_way(property, from, to, current)
+        }
+        if !way {
+            return
+        }
+    }
+    duration *= shortening
+    if delay < 0.0 {
+        delay *= shortening
+    }
+    let effect: u32 = e.motions->new_effect(
+        u32(key >> 8),
+        pseudo_numbered(u8(key & 255)),
+        List<Keyframe>.new(),
+        EffectTiming{
+            delay: delay,
+            end_delay: 0.0,
+            fill: FILL_BACKWARDS,
+            iteration_start: 0.0,
+            iterations: 1.0,
+            duration: duration,
+            direction: 0,
+            timing: item.timing.clone(),
+        },
+        0,
+    )
+    let id: MotionId = e.motions->add_motion(MotionKind.Transition)
+    let made: mut Motion = mut e.motions->motion(id)
+    made.owner = key
+    made.property = property
+    made.name = name
+    made.from = from
+    made.to = to
+    made.back_to = back_to
+    made.shortening = shortening
+    e.motions->set_effect(id, effect)
+    e.motions->begin(id)
+}
+
+// The longhands with different values in two styles.
+fn (t: StyleTables).properties_between(a: Style, b: Style) List<u16> {
+    var out = List<u16>.new()
+    t.add_different(a.rare, b.rare, mut out)
+    t.add_different(a.inherited, b.inherited, mut out)
+    return out
+}
+
+fn (t: StyleTables).add_different(before: u32, after: u32, out: mut List<u16>) {
+    if before == after {
+        return
+    }
+    let a: []RareValue = t.rare[usize(before)].items
+    let b: []RareValue = t.rare[usize(after)].items
+    var i: usize = 0
+    var j: usize = 0
+    for i < a.len() || j < b.len() {
+        if j == b.len() || (i < a.len() && a[i].property < b[j].property) {
+            out->push(a[i].property)
+            i += 1
+        } else if i == a.len() || b[j].property < a[i].property {
+            out->push(b[j].property)
+            j += 1
+        } else {
+            if a[i].value != b[j].value {
+                out->push(a[i].property)
+            }
+            i += 1
+            j += 1
+        }
+    }
+}
+
+// Transitions of registered custom properties, and of any that may jump.
+fn (e: mut StyleEngine)->start_custom_transitions(
+    key: u64,
+    running: List<MotionId>,
+    items: List<Transition>,
+    a: Style,
+    b: Style,
+    held: List<u64>,
+) {
+    if a.variables == b.variables {
+        return
+    }
+    var names = List<u32>.new()
+    for item in items {
+        if item.property == P_CUSTOM && !names.contains(item.custom) {
+            names->push(item.custom)
+        } else if item.property == P_ALL {
+            for one in e.tables.registered.entries() {
+                if !names.contains(one.key) {
+                    names->push(one.key)
+                }
+            }
+        }
+    }
+    for id in running {
+        let it: Motion = e.motions.motion(id)
+        if it.property == P_CUSTOM && !names.contains(it.name) {
+            names->push(it.name)
+        }
+    }
+    for name in names {
+        var ran: MotionId = 0
+        for id in running {
+            let it: Motion = e.motions.motion(id)
+            if it.property == P_CUSTOM && it.name == name {
+                ran = id
+            }
+        }
+        var item: ?Transition = null
+        for one in items {
+            if one.property == P_ALL || (one.property == P_CUSTOM && one.custom == name) {
+                item = one.clone()
+            }
+        }
+        let from: u32 = e.tables.variable(a.variables, name)
+        let to: u32 = e.tables.variable(b.variables, name)
+        if (from == to && ran == 0) || held.contains((u64(name) << 16) | u64(P_CUSTOM)) {
+            continue
+        }
+        if from == NOT_SET || to == NOT_SET {
+            continue
+        }
+        e->transition(key, P_CUSTOM, name, ran, item, Value.Raw{ id: from }, Value.Raw{ id: to }, 0)
+    }
+}

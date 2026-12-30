@@ -1,0 +1,147 @@
+import std::testing
+
+// What `pages/data/idb*.js` can't ask: tabs that share a database, and the order of keys as bytes.
+
+const OPEN: String = """
+    var log = [], db;
+    const open = (version) => {
+        const r = indexedDB.open('d', version);
+        r.onupgradeneeded = (e) => { log.push('up' + e.oldVersion); if (e.oldVersion === 0) r.result.createObjectStore('s') };
+        r.onblocked = () => log.push('blocked');
+        r.onsuccess = () => { db = r.result; log.push('open' + db.version); db.onversionchange = (e) => log.push('change' + e.newVersion) };
+    };
+    const put = (v) => db.transaction('s', 'readwrite').objectStore('s').put(v, 'k');
+    const read = () => { db.transaction('s').objectStore('s').get('k').onsuccess = (e) => log.push(e.target.result) };
+    open(1)
+    """
+
+fn Street.with_base() Street {
+    var s = Street.open()
+    s->visit(1, "https://a.test/page")
+    for i in 0..<2 {
+        s->run(i, OPEN)
+        s->settle()
+    }
+    return s
+}
+
+test "tabs share a database" {
+    var s = Street.with_base()
+    testing::expect(s->run(0, "log.join()") == "up0,open1")
+    testing::expect(s->run(1, "log.join()") == "open1")
+    s->run(0, "put('from the first'); 0")
+    s->settle()
+    s->run(1, "read()")
+    s->settle()
+    testing::expect(s->run(1, "log.join()") == "open1,from the first")
+    // The second wants a new version: the first is asked to close, and keeps it waiting.
+    s->run(1, "log = []; db.close(); open(2)")
+    s->settle()
+    testing::expect(s->run(0, "log.join()") == "up0,open1,change2")
+    testing::expect(s->run(1, "log.join()") == "blocked")
+    s->run(0, "db.close()")
+    s->settle()
+    testing::expect(s->run(1, "log.join()") == "blocked,up1,open2")
+}
+
+test "a tab waits for what another writes" {
+    var s = Street.with_base()
+    s->run(
+        0,
+        "const store = db.transaction('s', 'readwrite').objectStore('s'); let n = 0; const more = () => { if (n < 5) store.put(++n, 'k').onsuccess = more }; more()",
+    )
+    s->run(1, "read()")
+    s->settle()
+    testing::expect(s->run(1, "log.join()") == "open1,5")
+}
+
+test "a tab that goes takes back what it hadn't finished" {
+    var s = Street.with_base()
+    s->run(0, "put('kept'); 0")
+    s->settle()
+    // It never ends: each answer asks for more.
+    s->run(
+        1,
+        "const store = db.transaction('s', 'readwrite').objectStore('s'); const more = () => { store.put('lost', 'k').onsuccess = more }; more()",
+    )
+    s->lend(1)
+    s.tabs[1]->run_tasks(s.template, s.now)
+    s->lend(1)
+    s->run(0, "log = []; read()")
+    s->lend(1)
+    s.tabs[1]->close(false)
+    s->lend(1)
+    s.tabs->remove_at(1)
+    s->settle()
+    testing::expect(s->run(0, "log.join()") == "kept")
+    // Nobody else holds it any more.
+    s->run(0, "db.close(); open(3)")
+    s->settle()
+    testing::expect(s->run(0, "log.join()") == "kept,up1,open3")
+}
+
+fn number_key(n: f64) VaultKey {
+    return VaultKey.of_number(n)
+}
+
+fn text_key(units: []u16) VaultKey {
+    var bytes = List<u8>.new()
+    put_key_text(mut bytes, units)
+    return VaultKey{ bytes: own bytes }
+}
+
+fn bytes_key(given: []u8) VaultKey {
+    var bytes = List<u8>.new()
+    put_key_bytes(mut bytes, given)
+    return VaultKey{ bytes: own bytes }
+}
+
+test "keys stand in order as bytes" {
+    let sorted: [_]VaultKey = [
+        number_key(-1e300),
+        number_key(-1.5),
+        number_key(-0.0),
+        number_key(1e-9),
+        number_key(2.0),
+        text_key([]),
+        text_key([0]),
+        text_key([0, 0]),
+        text_key([1]),
+        text_key([2]),
+        text_key([97]),
+        text_key([97, 0]),
+        text_key([97, 98]),
+        text_key([0xD834]),
+        text_key([0xFFFD]),
+        bytes_key([]),
+        bytes_key([0]),
+        bytes_key([0, 1]),
+        bytes_key([1]),
+        bytes_key([2, 255]),
+    ]
+    for i in 0..<sorted.len() {
+        for j in 0..<sorted.len() {
+            testing::expect((sorted[i] < sorted[j]) == (i < j))
+        }
+    }
+    testing::expect(number_key(-0.0) == number_key(0.0))
+    var r = KeyReader{ bytes: text_key([0, 1, 2, 0xD834]).bytes.clone(), at: 1 }
+    let units: List<u16> = r->units()
+    testing::expect(units.len() == 4 && units[0] == 0 && units[1] == 1 && units[3] == 0xD834)
+    var b = KeyReader{ bytes: bytes_key([0, 1, 2]).bytes.clone(), at: 1 }
+    testing::expect(b->binary() == [0, 1, 2])
+}
+
+test "names sort by their units" {
+    var names: List<String> = List<String>.from([
+        "\u{FFFD}",
+        "\u{1D11E}",
+        "b",
+        "",
+        "\u{D7FF}",
+        "a",
+        "ÿ",
+    ])
+    sort_names(mut names)
+    testing::expect(names.join(",") == ",a,b,ÿ,\u{D7FF},\u{1D11E},\u{FFFD}")
+}

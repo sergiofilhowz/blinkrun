@@ -1,0 +1,24 @@
+<!DOCTYPE html><!-- shot {"width": 520, "height": 200} --><meta charset="utf-8"><title>Progress and meter whose parts have styles</title>
+<style>
+body{margin:10px;font:12px/16px sans-serif}
+p{margin:0 0 10px;display:flex;gap:14px;align-items:center}
+progress,meter{width:110px}
+.a{appearance:none}
+.b{appearance:none;height:8px}
+.b::-webkit-progress-bar{background:#eee;border-radius:4px}
+.b::-webkit-progress-value{background:linear-gradient(90deg,#39c,#6d4aff);border-radius:4px}
+.c{background:#ff8}
+.d{border:2px solid #333}
+.e::-webkit-progress-value{background:red}
+.f{appearance:none;border:1px solid #999;border-radius:6px;overflow:hidden}
+.f::-webkit-progress-inner-element{padding:2px;background:#fed}
+.f::-webkit-progress-value{transition:width 1s;background:#393;box-shadow:0 0 0 1px #000}
+.m::-webkit-meter-bar{background:#ccc;border-radius:0;height:14px}
+.m::-webkit-meter-optimum-value{background:#339}
+.m::-webkit-meter-suboptimum-value{background:#f90}
+.n::-webkit-meter-optimum-value{background:#339}
+</style>
+<p><progress value=.4></progress><progress value=.4 class=a></progress><progress value=.6 class=b></progress><progress class=c value=.3></progress></p>
+<p><progress value=.4 class=d></progress><progress value=.4 class=e></progress><progress value=.6 class=f></progress><progress class=a></progress></p>
+<p><meter value=.4></meter><meter value=.4 class=a></meter><meter value=.6 class="a m"></meter><meter class=n value=.3></meter></p>
+<p><meter value=.4 class=d></meter><meter value=1 low=2 high=8 min=0 max=10 class="m a"></meter><meter value=9 low=2 high=7 max=10 optimum=1 class=a></meter><meter class=c value=.5></meter></p>

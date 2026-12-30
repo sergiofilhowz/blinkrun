@@ -1,0 +1,66 @@
+import std::testing
+
+fn level_line(from: f32, to: f32, y: f32) Path {
+    var p = Path.new()
+    p->move_to(from, y)
+    p->line_to(to, y)
+    return p
+}
+
+test "a line gets its width, and more length from square ends" {
+    let p: Path = level_line(10.0, 30.0, 10.0)
+    let plain: Rect = p.stroked(Stroke{ width: 4.0, .. }, 1.0).bounds()
+    testing::expect(plain == Rect{ left: 10.0, top: 8.0, right: 30.0, bottom: 12.0 })
+    let square: Rect = p.stroked(Stroke{ width: 4.0, cap: Cap.Square, .. }, 1.0).bounds()
+    testing::expect(square == Rect{ left: 8.0, top: 8.0, right: 32.0, bottom: 12.0 })
+}
+
+test "dashes start where the offset says" {
+    let p: Path = level_line(0.0, 20.0, 0.0)
+    var stroke = Stroke{ dash_offset: 3.0, .. }
+    stroke.dashes->push(4.0)
+    let cut: Path = p.dashes_only(stroke, 1.0)
+    // One px is left of the first dash, then four of gap and four of dash in turn.
+    testing::expect(cut.points.len() == 6)
+    testing::expect(cut.points[1].x == 1.0)
+    testing::expect(cut.points[2].x == 5.0)
+    testing::expect(cut.points[3].x == 9.0)
+    testing::expect(cut.points[4].x == 13.0)
+}
+
+test "a point is inside by either rule" {
+    var p = Path.new()
+    p->add_ellipse(50.0, 50.0, 40.0, 40.0)
+    p->add_ellipse(50.0, 50.0, 20.0, 20.0)
+    let middle = Point{ x: 50.0, y: 50.0 }
+    testing::expect(p.contains(middle, FillRule.NonZero))
+    testing::expect(!p.contains(middle, FillRule.EvenOdd))
+    testing::expect(p.contains(Point{ x: 50.0, y: 80.0 }, FillRule.EvenOdd))
+    testing::expect(!p.contains(Point{ x: 80.0, y: 80.0 }, FillRule.NonZero))
+}
+
+fn (p: Point).is_near(x: f32, y: f32) bool {
+    return p.distance(Point{ x: x, y: y }) < 0.00001
+}
+
+// The numbers are Skia's.
+test "an arc by its radii becomes conics of up to a third of the ellipse" {
+    var quarter = Path.new()
+    quarter->move_to(10.0, 0.0)
+    quarter->arc_to(10.0, 10.0, 0.0, false, true, 20.0, 10.0)
+    testing::expect(quarter.points.len() == 3)
+    testing::expect(quarter.points[1] == Point{ x: 20.0, y: 0.0 })
+    // Radii too short for the way grow.
+    var turned = Path.new()
+    turned->move_to(2.0, 20.0)
+    turned->arc_to(9.0, 6.0, 30.0, true, true, 14.0, 8.0)
+    testing::expect(turned.points.len() == 5)
+    testing::expect(turned.points[1].is_near(-7.9150624, 12.584937))
+    testing::expect(turned.points[2].is_near(-1.9150621, 6.584937))
+    testing::expect(turned.points[3].is_near(4.0849357, 0.5849372))
+    testing::expect(turned.points[4] == Point{ x: 14.0, y: 8.0 })
+    var line = Path.new()
+    line->move_to(1.0, 1.0)
+    line->arc_to(0.0, 5.0, 0.0, false, true, 4.0, 1.0)
+    testing::expect(line.points.len() == 2 && line.weights.len() == 0)
+}

@@ -1,0 +1,149 @@
+import jsvm
+import net::url
+import std::ascii
+
+// What `lib/url_pattern.js` asks about addresses: their parts, and the canonical form of one part
+// alone.
+
+const COMPONENTS: [8]String = [
+    "protocol",
+    "username",
+    "password",
+    "hostname",
+    "port",
+    "pathname",
+    "search",
+    "hash",
+]
+
+fn components_of(address: url::Url) List<String> {
+    return List<String>.from([
+        address.scheme().clone(),
+        address.username().clone(),
+        address.password().clone(),
+        address.hostname().clone(),
+        address.port_text(),
+        address.pathname().clone(),
+        (address.query() ?? "").clone(),
+        (address.fragment() ?? "").clone(),
+    ])
+}
+
+// The parts of an address as `URLPattern` sees them, without the signs between them; null when the
+// text is none.
+pub fn (p: Page).internals_url_parts(vm: mut jsvm::Vm, text: String, base: ?String) jsvm::Value {
+    let found: ?url::Url = p.read_url(text, base)
+    if found == null {
+        return jsvm::NULL
+    }
+    let object: jsvm::Value = vm->object()
+    let texts: List<String> = components_of(found)
+    for i, name in COMPONENTS {
+        vm->define(object, vm->key(name), vm->string(texts[i]), jsvm::PLAIN)
+    }
+    let opaque: jsvm::Value = jsvm::Value.boolean(found.has_opaque_path())
+    vm->define(object, vm->key("isOpaque"), opaque, jsvm::PLAIN)
+    return object
+}
+
+// `scheme` counts for a port. Null: it can't be that part.
+pub fn (_: Page).internals_url_part(kind: String, value: String, scheme: String) ?String {
+    match kind {
+        "protocol" => {
+            let made: ?url::Url = url::Url.parse("${value}://dummy.test/", null)
+            if made == null || value.contains("/") {
+                return null
+            }
+            return made.scheme().clone()
+        }
+        "username", "password" => return url::encode(value, url::USERINFO)
+        "hostname" => {
+            let text: String = (
+                value
+                .replace_all("\t", "")
+                .replace_all("\n", "")
+                .replace_all("\r", "")
+            )
+            // They end it, as in an address.
+            var end: usize = text.len()
+            for i, b in text.bytes() {
+                if b == '/' || b == '?' || b == '#' || b == '\\' {
+                    end = i
+                    break
+                }
+            }
+            if end == 0 {
+                return ""
+            }
+            return url::parse_host(text[..<end], true)
+        }
+        "address" => {
+            for b in value.bytes() {
+                if url::hex_value(b) == null && b != '[' && b != ']' && b != ':' {
+                    return null
+                }
+            }
+            return ascii::lower(value)
+        }
+        "port" => {
+            let text: String = (
+                value
+                .replace_all("\t", "")
+                .replace_all("\n", "")
+                .replace_all("\r", "")
+            )
+            var number: u32 = 0
+            for i, b in text.bytes() {
+                if b < '0' || b > '9' {
+                    if i == 0 {
+                        return null
+                    }
+                    break
+                }
+                number = number * 10 + u32(b - '0')
+                if number > 65_535 {
+                    return null
+                }
+            }
+            if url::default_port(scheme) == u16(number) {
+                return ""
+            }
+            return "${number}"
+        }
+        "pathname" => {
+            var made: url::Url = dummy()
+            if value.starts_with("/") {
+                made->set_pathname(value)
+                return made.pathname().clone()
+            }
+            // A piece from the middle of a path: what stands before it is taken away again.
+            made->set_pathname("/-${value}")
+            return made.pathname()[2..].clone()
+        }
+        "path" => {
+            let made: ?url::Url = url::Url.parse("data:${value}", null)
+            if made == null {
+                return null
+            }
+            return made.pathname().clone()
+        }
+        "search" => {
+            var made: url::Url = dummy()
+            made->set_search("?${value}")
+            return (made.query() ?? "").clone()
+        }
+        _ => {
+            var made: url::Url = dummy()
+            made->set_hash("#${value}")
+            return (made.fragment() ?? "").clone()
+        }
+    }
+}
+
+fn dummy() url::Url {
+    let made: ?url::Url = url::Url.parse("https://dummy.test/", null)
+    if made == null {
+        panic("an address that is right")
+    }
+    return made.clone()
+}

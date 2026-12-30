@@ -1,0 +1,356 @@
+import jsvm
+
+// The methods of `Array.prototype` that call back for each element.
+
+// What a visit walks: the object, its length at the start, the callback and its `this`.
+struct Visit {
+    o: Value,
+    length: f64,
+    f: Value,
+    this: Value,
+}
+
+fn visit(vm: mut Vm, host: mut Host, args: Args, name: String) Visit!Thrown {
+    let o: Value = try this_object_of(mut vm, mut host, args, name)
+    let length: f64 = try length_of(mut vm, mut host, o)
+    let f: Value = vm.arg(args, 0)
+    if !vm.is_callable(f) {
+        return not_callable(mut vm, f)
+    }
+    return Visit{ o: o, length: length, f: f, this: vm.arg(args, 1) }
+}
+
+// Element `k` of an array that keeps it in its list, `HOLE` for anything that needs a proper look.
+fn dense_item(vm: Vm, o: Value, k: f64) Value {
+    if vm.is_array(o) && k < f64(vm.array_length(o)) {
+        return vm.element(o, u32(k))
+    }
+    return HOLE
+}
+
+// Element `k`, or `HOLE` when neither the object nor its prototypes have one.
+pub fn item_or_hole(vm: mut Vm, host: mut Host, o: Value, k: f64) Value!Thrown {
+    let item: Value = dense_item(vm, o, k)
+    if !item.is_hole() {
+        return item
+    }
+    if !(try has_index(mut vm, mut host, o, k)) {
+        return HOLE
+    }
+    return try get_index(mut vm, mut host, o, k)
+}
+
+// Element `k`, `undefined` for a hole.
+pub fn item_at(vm: mut Vm, host: mut Host, o: Value, k: f64) Value!Thrown {
+    let item: Value = dense_item(vm, o, k)
+    if !item.is_hole() {
+        return item
+    }
+    return try get_index(mut vm, mut host, o, k)
+}
+
+fn (v: Visit).run(vm: mut Vm, host: mut Host, item: Value, k: f64) Value!Thrown {
+    return try vm->call(mut host, v.f, v.this, [item, jsvm::Value.number(k), v.o])
+}
+
+fn array_for_each(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: Visit = try visit(mut vm, mut host, args, "Array.prototype.forEach")
+    var k: f64 = 0.0
+    for k < v.length {
+        let item: Value = try item_or_hole(mut vm, mut host, v.o, k)
+        if !item.is_hole() {
+            try v.run(mut vm, mut host, item, k)
+        }
+        k += 1.0
+    }
+    return UNDEFINED
+}
+
+fn array_map(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: Visit = try visit(mut vm, mut host, args, "Array.prototype.map")
+    let c: Value = try array_species(mut vm, mut host, v.o)
+    if c.is_undefined() && vm.packed_length(v.o) != null {
+        // Nobody can see the result before the end, so it is made in one go.
+        var out = List<Value>.new()
+        out->reserve(usize(v.length))
+        for i in 0..<u32(v.length) {
+            let k = f64(i)
+            let item: Value = try item_or_hole(mut vm, mut host, v.o, k)
+            if item.is_hole() {
+                out->push(HOLE)
+            } else {
+                out->push(try v.run(mut vm, mut host, item, k))
+            }
+        }
+        return vm->array(out)
+    }
+    let result: Value
+    if c.is_undefined() {
+        result = try new_array(mut vm, v.length)
+    } else {
+        result = try vm->construct(mut host, c, [jsvm::Value.number(v.length)])
+    }
+    var k: f64 = 0.0
+    for k < v.length {
+        let item: Value = try item_or_hole(mut vm, mut host, v.o, k)
+        if !item.is_hole() {
+            let mapped: Value = try v.run(mut vm, mut host, item, k)
+            try create_index(mut vm, mut host, result, k, mapped)
+        }
+        k += 1.0
+    }
+    return result
+}
+
+fn array_filter(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: Visit = try visit(mut vm, mut host, args, "Array.prototype.filter")
+    let c: Value = try array_species(mut vm, mut host, v.o)
+    var out = List<Value>.new()
+    let result: Value
+    if !c.is_undefined() {
+        result = try vm->construct(mut host, c, [jsvm::Value.int(0)])
+    } else {
+        result = UNDEFINED
+    }
+    var k: f64 = 0.0
+    var to: f64 = 0.0
+    for k < v.length {
+        let item: Value = try item_or_hole(mut vm, mut host, v.o, k)
+        if !item.is_hole() {
+            let keep: Value = try v.run(mut vm, mut host, item, k)
+            if vm.truthy(keep) {
+                if result.is_undefined() {
+                    out->push(item)
+                } else {
+                    try create_index(mut vm, mut host, result, to, item)
+                    to += 1.0
+                }
+            }
+        }
+        k += 1.0
+    }
+    if result.is_undefined() {
+        return vm->array(out)
+    }
+    return result
+}
+
+fn array_every(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: Visit = try visit(mut vm, mut host, args, "Array.prototype.every")
+    var k: f64 = 0.0
+    for k < v.length {
+        let item: Value = try item_or_hole(mut vm, mut host, v.o, k)
+        if !item.is_hole() {
+            let passes: Value = try v.run(mut vm, mut host, item, k)
+            if !vm.truthy(passes) {
+                return FALSE
+            }
+        }
+        k += 1.0
+    }
+    return TRUE
+}
+
+fn array_some(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: Visit = try visit(mut vm, mut host, args, "Array.prototype.some")
+    var k: f64 = 0.0
+    for k < v.length {
+        let item: Value = try item_or_hole(mut vm, mut host, v.o, k)
+        if !item.is_hole() {
+            let passes: Value = try v.run(mut vm, mut host, item, k)
+            if vm.truthy(passes) {
+                return TRUE
+            }
+        }
+        k += 1.0
+    }
+    return FALSE
+}
+
+// The index of the first element that passes, or -1. Holes are visited as `undefined`.
+fn find_forward(vm: mut Vm, host: mut Host, v: Visit, found: mut Value) f64!Thrown {
+    var k: f64 = 0.0
+    for k < v.length {
+        let item: Value = try item_at(mut vm, mut host, v.o, k)
+        let passes: Value = try v.run(mut vm, mut host, item, k)
+        if vm.truthy(passes) {
+            found.* = item
+            return k
+        }
+        k += 1.0
+    }
+    return -1.0
+}
+
+fn find_backward(vm: mut Vm, host: mut Host, v: Visit, found: mut Value) f64!Thrown {
+    var k: f64 = v.length - 1.0
+    for k >= 0.0 {
+        let item: Value = try item_at(mut vm, mut host, v.o, k)
+        let passes: Value = try v.run(mut vm, mut host, item, k)
+        if vm.truthy(passes) {
+            found.* = item
+            return k
+        }
+        k -= 1.0
+    }
+    return -1.0
+}
+
+fn array_find(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: Visit = try visit(mut vm, mut host, args, "Array.prototype.find")
+    var found: Value = UNDEFINED
+    try find_forward(mut vm, mut host, v, mut found)
+    return found
+}
+
+fn array_find_index(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: Visit = try visit(mut vm, mut host, args, "Array.prototype.findIndex")
+    var found: Value = UNDEFINED
+    return jsvm::Value.number(try find_forward(mut vm, mut host, v, mut found))
+}
+
+fn array_find_last(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: Visit = try visit(mut vm, mut host, args, "Array.prototype.findLast")
+    var found: Value = UNDEFINED
+    try find_backward(mut vm, mut host, v, mut found)
+    return found
+}
+
+fn array_find_last_index(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: Visit = try visit(mut vm, mut host, args, "Array.prototype.findLastIndex")
+    var found: Value = UNDEFINED
+    return jsvm::Value.number(try find_backward(mut vm, mut host, v, mut found))
+}
+
+fn empty_reduce(vm: mut Vm) Thrown {
+    return vm->throw_type("Reduce of empty array with no initial value")
+}
+
+fn array_reduce(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: Visit = try visit(mut vm, mut host, args, "Array.prototype.reduce")
+    var k: f64 = 0.0
+    var sum: Value = HOLE
+    if args.count >= 2 {
+        sum = vm.arg(args, 1)
+    }
+    for k < v.length {
+        let item: Value = try item_or_hole(mut vm, mut host, v.o, k)
+        if !item.is_hole() {
+            if sum.is_hole() {
+                sum = item
+            } else {
+                sum = try vm->call(
+                    mut host,
+                    v.f,
+                    UNDEFINED,
+                    [sum, item, jsvm::Value.number(k), v.o],
+                )
+            }
+        }
+        k += 1.0
+    }
+    if sum.is_hole() {
+        return empty_reduce(mut vm)
+    }
+    return sum
+}
+
+fn array_reduce_right(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: Visit = try visit(mut vm, mut host, args, "Array.prototype.reduceRight")
+    var k: f64 = v.length - 1.0
+    var sum: Value = HOLE
+    if args.count >= 2 {
+        sum = vm.arg(args, 1)
+    }
+    for k >= 0.0 {
+        let item: Value = try item_or_hole(mut vm, mut host, v.o, k)
+        if !item.is_hole() {
+            if sum.is_hole() {
+                sum = item
+            } else {
+                sum = try vm->call(
+                    mut host,
+                    v.f,
+                    UNDEFINED,
+                    [sum, item, jsvm::Value.number(k), v.o],
+                )
+            }
+        }
+        k -= 1.0
+    }
+    if sum.is_hole() {
+        return empty_reduce(mut vm)
+    }
+    return sum
+}
+
+// `FlattenIntoArray`; gives the next index of the target.
+fn flatten(
+    vm: mut Vm,
+    host: mut Host,
+    target: Value,
+    source: Value,
+    length: f64,
+    start: f64,
+    depth: f64,
+    f: Value,
+    this: Value,
+) f64!Thrown {
+    var to: f64 = start
+    var k: f64 = 0.0
+    for k < length {
+        var item: Value = try item_or_hole(mut vm, mut host, source, k)
+        if !item.is_hole() {
+            if !f.is_undefined() {
+                item = try vm->call(mut host, f, this, [item, jsvm::Value.number(k), source])
+            }
+            if depth > 0.0 && item.is_object() && (try is_array_like_array(mut vm, item)) {
+                if vm.is_stack_low() {
+                    return vm->throw_range("Maximum call stack size exceeded")
+                }
+                let inner: f64 = try length_of(mut vm, mut host, item)
+                to = try flatten(
+                    mut vm,
+                    mut host,
+                    target,
+                    item,
+                    inner,
+                    to,
+                    depth - 1.0,
+                    UNDEFINED,
+                    UNDEFINED,
+                )
+            } else {
+                if to >= MAX_SAFE {
+                    return vm->throw_type("Invalid array length")
+                }
+                try create_index(mut vm, mut host, target, to, item)
+                to += 1.0
+            }
+        }
+        k += 1.0
+    }
+    return to
+}
+
+fn array_flat(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = try this_object(mut vm, mut host, args)
+    let length: f64 = try length_of(mut vm, mut host, o)
+    let depth: f64
+    let v: Value = vm.arg(args, 0)
+    if !v.is_undefined() {
+        depth = try vm->to_integer(mut host, v)
+    } else {
+        depth = 1.0
+    }
+    let result: Value = try species_array(mut vm, mut host, o, 0.0)
+    try flatten(mut vm, mut host, result, o, length, 0.0, depth, UNDEFINED, UNDEFINED)
+    return result
+}
+
+fn array_flat_map(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: Visit = try visit(mut vm, mut host, args, "Array.prototype.flatMap")
+    let result: Value = try species_array(mut vm, mut host, v.o, 0.0)
+    try flatten(mut vm, mut host, result, v.o, v.length, 0.0, 1.0, v.f, v.this)
+    return result
+}

@@ -1,0 +1,190 @@
+import jsvm
+import play::os
+import std::math
+
+// What went over the network lately, for the failure that comes once in fifty rounds: a ring in
+// memory, on with `BLINKRUN_JOURNAL=<folder>`, and written there when a test has failed
+// (`N.keepJournal`). Nothing is written otherwise.
+
+// Some three hundred messages, or a few loads of an application.
+const MOST_LINES: usize = 600
+// Enough to know a message by.
+const MOST_BYTES: usize = 100
+const GAVE_UP: String = "gave up"
+// A worker whose tests all fail tells it so many times.
+const MOST_FILES: u32 = 40
+
+struct Heard {
+    at: f64,
+    page: u32,
+    text: String,
+}
+
+pub struct Journal {
+    // Null: it is off.
+    folder: ?String,
+    lines: List<Heard>,
+    // Where the oldest line stands once the ring is full.
+    next: usize,
+    files: u32,
+}
+
+pub fn Journal.new(folder: ?String) Journal {
+    return Journal{ folder: folder.clone(), lines: List<Heard>.new(), next: 0, files: 0 }
+}
+
+pub fn (j: Journal).is_on() bool {
+    return j.folder != null
+}
+
+pub fn (j: mut Journal)->note(at: f64, page: u32, text: String) {
+    if j.folder == null {
+        return
+    }
+    let line = Heard{ at: at, page: page, text: text.clone() }
+    if j.lines.len() < MOST_LINES {
+        j.lines->push(own line)
+        return
+    }
+    j.lines[j.next] = own line
+    j.next = (j.next + 1) % MOST_LINES
+}
+
+// Writes all of it, for a test that failed.
+pub fn (j: mut Journal)->write(at: f64, title: String) {
+    let folder: ?String = j.folder
+    if folder == null || j.files >= MOST_FILES {
+        return
+    }
+    j.files += 1
+    var text: String = "${title}\n\n"
+    for i in 0..<j.lines.len() {
+        let line: Heard = j.lines[(j.next + i) % j.lines.len()]
+        let ago: f64 = (at - line.at) / 1000
+        text->append(
+            "-${jsvm::number_text(math::round(ago * 1000) / 1000)}s  ${line.page}  ${line.text}\n",
+        )
+    }
+    let path: String = "${folder}/${os::pid()}-${j.files}.txt"
+    let made: !os::OsError = os::make_directories(folder)
+    let written: !os::OsError = os::write_file(path, text.bytes(), os::open_flags("w") ?? 0, 0o644)
+    if made.error != null || written.error != null {
+        // Nobody misses it: the test has failed as it is.
+    }
+}
+
+// The beginning of a message, on one line.
+pub fn glimpse(is_binary: bool, bytes: []u8) String {
+    if is_binary {
+        return "${bytes.len()} bytes"
+    }
+    var end: usize = bytes.len()
+    if end > MOST_BYTES {
+        end = MOST_BYTES
+        // Not in the middle of a character.
+        for end > 0 && (bytes[end] & 0xC0) == 0x80 {
+            end -= 1
+        }
+    }
+    return "${bytes.len()} ${String.from(List<u8>.from(bytes[0..<end])).replace_all("\n", " ")}"
+}
+
+// `folder`: null for none.
+pub fn (b: mut Browser)->keep_journal(folder: ?String) {
+    if folder != "" {
+        b.ways.journal = Journal.new(folder)
+    }
+}
+
+// The test of this title has failed.
+pub fn (b: mut Browser)->keep_failure(now: f64, title: String) {
+    b.ways.journal->write(now, title)
+}
+
+// What a page noted in its turn. True when an operation gave up: what it may have waited for is
+// worth a look then.
+fn (w: mut Ways)->take_page_notes(page: mut Page) bool {
+    if !page.keeps_notes {
+        return false
+    }
+    var gave_up = false
+    let took: f64 = page.clock() - page.now
+    if took > LATE {
+        w.journal->note(w.now, page.id, "its turn takes ${jsvm::number_text(math::round(took))} ms")
+    }
+    for let text = page.notes->pop_first() {
+        gave_up = gave_up || text.starts_with(GAVE_UP)
+        w.journal->note(w.now, page.id, text)
+    }
+    return gave_up
+}
+
+// The requests of a page that have no end yet, documents too, and how far each has come; then the
+// connections of this machine that hold bytes nobody has read, which tell a server that is silent
+// from an answer that lies here.
+fn (c: Context).note_open_requests(w: mut Ways, page: u32) {
+    for entry in c.flights.entries() {
+        let flight: Flight = entry.value
+        if flight.page != page {
+            continue
+        }
+        var state: String = "no answer"
+        let r: ?Exchange = c.records.get(flight.record)
+        if r != null && r.reply != null {
+            state = "${r.reply.status}, ${r.received.len()} bytes"
+        }
+        w.journal->note(
+            w.now,
+            page,
+            "still open: (${flight.record}) ${flight.resource_type}, wire ${flight.wire}: ${state}",
+        )
+    }
+    for name in ["tcp", "tcp6"] {
+        let table: List<u8>!os::OsError = os::read_file("/proc/self/net/${name}")
+        if table.error == null {
+            for line in unread_in(String.over(table)) {
+                w.journal->note(w.now, page, "${name} ${line}")
+            }
+        }
+    }
+}
+
+// The lines of Linux's table of connections with bytes that wait, to go out or to be read.
+fn unread_in(table: String) List<String> {
+    var out = List<String>.new()
+    for line in table.lines() {
+        var words = List<String>.new()
+        for word in line.words() {
+            words->push(word.clone())
+        }
+        // sl local remote state sending:unread
+        if words.len() > 4 && words[4].contains(":") && words[4] != "00000000:00000000" {
+            out->push("${words[1]} ${words[2]} ${words[3]} ${words[4]}")
+        }
+    }
+    return out
+}
+
+fn (p: mut Page)->remark(text: String) {
+    if p.keeps_notes {
+        p.notes->push(text[0..<math::min(text.len(), 300)].clone())
+    }
+}
+
+// An operation ran into its limit, or its page went while it waited long. Many tests count on that
+// and ask again.
+fn (p: mut Page)->note_waste(w: Wait) {
+    if !p.keeps_notes {
+        return
+    }
+    let count: usize = w.log.lines.len()
+    let last: String
+    if count > 0 {
+        last = w.log.lines[count - 1].clone()
+    } else {
+        last = ""
+    }
+    p->remark(
+        "${GAVE_UP} after ${jsvm::number_text(math::round(p.now - w.began))} ms, ${p.fetches.len()} requests under way: ${last}",
+    )
+}

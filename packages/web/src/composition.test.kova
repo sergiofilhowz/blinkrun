@@ -1,0 +1,32 @@
+import std::testing
+
+const COMPOSITION_KINDS: String = "compositionstart compositionupdate beforeinput textInput input compositionend"
+
+// As Chromium 145 does it: testdata/input/compose1.jsonl.
+
+test "an input method writes, writes anew and settles" {
+    var s = Stage.of("<!doctype html><input id=i value=ab>")
+    s->said("i.focus(); i.setSelectionRange(2, 2)")
+    s->log(COMPOSITION_KINDS)
+    s.tab->set_composition("ni", 2, 2)
+    testing::expect(s->told() == "compositionstart i compositionupdate i beforeinput i input i")
+    testing::expect(s->said("i.value + i.selectionStart") == "abni4")
+    s.tab->set_composition("にほ", 1, 1)
+    testing::expect(s->told() == "compositionupdate i beforeinput i input i")
+    testing::expect(s->said("i.value + i.selectionStart") == "abにほ3")
+    s.tab->insert_text("日本")
+    testing::expect(
+        s->told() == "compositionupdate i beforeinput i textInput i input i compositionend i",
+    )
+    testing::expect(s->said("i.value + i.selectionStart") == "ab日本4")
+}
+
+test "the focus leaves words that aren't settled as they are" {
+    var s = Stage.of("<!doctype html><div id=e contenteditable>ab</div><button id=b>b</button>")
+    s->said("e.focus(); getSelection().collapse(e.firstChild, 2)")
+    s.tab->set_composition("ni", 2, 2)
+    s->log(COMPOSITION_KINDS)
+    s->said("b.focus()")
+    testing::expect(s->told() == "compositionend e")
+    testing::expect(s->said("e.textContent") == "abni")
+}

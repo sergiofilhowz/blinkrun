@@ -1,0 +1,663 @@
+import std
+import std::math
+
+// What a file of sound or video says of itself: how long it is and how large its pictures are.
+// Nothing is decoded. Containers: WebM and Matroska, MP4 and its kin, Ogg, WAV, MP3, FLAC, AAC.
+
+pub struct MediaInfo implements std::Equality {
+    // In seconds; infinite when the file doesn't tell, as recordings that a page made.
+    pub duration: f64 = 0.0,
+    // Where it really ends, for one that doesn't tell.
+    pub length: f64 = 0.0,
+    pub width: u32 = 0,
+    pub height: u32 = 0,
+    pub has_video: bool = false,
+    pub has_audio: bool = false,
+}
+
+// The duration of a file that doesn't tell it.
+pub const FOREVER: f64 = f64.INF
+
+// Null: it is none of them, or, when more is to come, what matters isn't here yet.
+pub fn read_media(bytes: []u8, whole: bool) ?MediaInfo {
+    if bytes.len() < 12 {
+        return null
+    }
+    if bytes[..<4] == "\x1A\x45\xDF\xA3".bytes() {
+        return read_webm(bytes, whole)
+    }
+    if is_iso_media(bytes) {
+        return read_mp4(bytes, whole)
+    }
+    if bytes[..<4] == "OggS".bytes() {
+        return read_ogg(bytes, whole)
+    }
+    if bytes[..<4] == "RIFF".bytes() && bytes[8..<12] == "WAVE".bytes() {
+        return read_wave(bytes)
+    }
+    let start: usize = after_tags(bytes)
+    if start + 42 <= bytes.len() && bytes[start..<(start + 4)] == "fLaC".bytes() {
+        return read_flac(bytes[start..])
+    }
+    return read_frames(bytes, start, whole)
+}
+
+// Chromium counts time in microseconds.
+fn whole_micros(seconds: f64) f64 {
+    return math::round(seconds * 1e6) / 1e6
+}
+
+fn number_at(bytes: []u8, at: usize, count: usize) u64 {
+    var out: u64 = 0
+    for i in at..<(at + count) {
+        out = (out << 8) | u64(bytes.get(i) ?? 0)
+    }
+    return out
+}
+
+fn little_at(bytes: []u8, at: usize, count: usize) u64 {
+    var out: u64 = 0
+    for i in 0..<count {
+        out |= u64(bytes.get(at + i) ?? 0) << (8 * u64(i))
+    }
+    return out
+}
+
+// ---- WebM ----------------------------------------------------------------------------------------------------------------
+
+// Elements of Matroska that say something, by number.
+const EBML_SEGMENT: u64 = 0x1853_8067
+const EBML_INFO: u64 = 0x1549_A966
+const EBML_SCALE: u64 = 0x2A_D7B1
+const EBML_DURATION: u64 = 0x4489
+const EBML_TRACKS: u64 = 0x1654_AE6B
+const EBML_TRACK: u64 = 0xAE
+const EBML_TRACK_KIND: u64 = 0x83
+const EBML_VIDEO: u64 = 0xE0
+const EBML_WIDTH: u64 = 0xB0
+const EBML_HEIGHT: u64 = 0xBA
+const EBML_SHOWN_WIDTH: u64 = 0x54B0
+const EBML_SHOWN_HEIGHT: u64 = 0x54BA
+const EBML_CLUSTER: u64 = 0x1F43_B675
+const EBML_TIME: u64 = 0xE7
+const EBML_BLOCK: u64 = 0xA3
+const EBML_GROUP: u64 = 0xA0
+const EBML_GROUP_BLOCK: u64 = 0xA1
+
+struct Element {
+    id: u64,
+    // Of its contents.
+    start: usize,
+    // An element of unknown size, as recorders write them, goes on to the end of the file.
+    end: usize,
+}
+
+// Reads the head of the element at `at`.
+fn next_element(bytes: []u8, at: usize, end: usize) ?Element {
+    if at >= end {
+        return null
+    }
+    let first: u8 = bytes[at]
+    var id_size: usize = 1
+    for id_size <= 4 && (first >> u8(8 - id_size)) == 0 {
+        id_size += 1
+    }
+    let size_at: usize = at + id_size
+    if id_size > 4 || size_at >= end {
+        return null
+    }
+    let mark: u8 = bytes[size_at]
+    var size_size: usize = 1
+    for size_size <= 8 && (mark >> u8(8 - size_size)) == 0 {
+        size_size += 1
+    }
+    if size_size > 8 || size_at + size_size > end {
+        return null
+    }
+    let most: u64 = (u64(1) << (7 * u64(size_size))) - 1
+    let size: u64 = number_at(bytes, size_at, size_size) & most
+    let start: usize = size_at + size_size
+    if size == most || size > u64(end - start) {
+        return Element{ id: number_at(bytes, at, id_size), start: start, end: end }
+    }
+    return Element{ id: number_at(bytes, at, id_size), start: start, end: start + usize(size) }
+}
+
+struct WebmReader {
+    info: MediaInfo = MediaInfo{ .. },
+    // Of a tick, in seconds.
+    tick: f64 = 0.001,
+    duration: f64 = 0.0,
+    cluster: f64 = 0.0,
+    last: f64 = 0.0,
+}
+
+fn read_webm(bytes: []u8, whole: bool) ?MediaInfo {
+    var r = WebmReader{ .. }
+    r->walk(bytes, 0, bytes.len())
+    if !r.info.has_audio && !r.info.has_video {
+        return null
+    }
+    r.info.length = whole_micros(r.last * r.tick)
+    if r.duration > 0.0 {
+        r.info.duration = whole_micros(r.duration * r.tick)
+        r.info.length = r.info.duration
+    } else {
+        if !whole {
+            return null
+        }
+        r.info.duration = FOREVER
+    }
+    return r.info
+}
+
+fn (r: mut WebmReader)->walk(bytes: []u8, from: usize, end: usize) {
+    var at: usize = from
+    for let it = next_element(bytes, at, end) {
+        let size: usize = it.end - it.start
+        match it.id {
+            EBML_SEGMENT,
+            EBML_INFO,
+            EBML_TRACKS,
+            EBML_VIDEO,
+            EBML_CLUSTER,
+            EBML_GROUP,
+            EBML_TRACK => {
+                // With the length known, nobody asks when the last picture comes.
+                if it.id != EBML_CLUSTER || r.duration == 0.0 {
+                    // One of unknown size holds what follows it as well; its kind don't nest, so
+                    // that is the same.
+                    r->walk(bytes, it.start, it.end)
+                }
+            }
+            EBML_SCALE => r.tick = f64(number_at(bytes, it.start, size)) / 1e9
+            EBML_DURATION => {
+                if size == 4 {
+                    r.duration = f64(f32.from_bits(u32(number_at(bytes, it.start, 4))))
+                } else {
+                    r.duration = f64.from_bits(number_at(bytes, it.start, 8))
+                }
+            }
+            EBML_TRACK_KIND => {
+                match number_at(bytes, it.start, size) {
+                    1 => r.info.has_video = true
+                    2 => r.info.has_audio = true
+                    _ => {}
+                }
+            }
+            EBML_WIDTH, EBML_SHOWN_WIDTH => r.info.width = u32(number_at(bytes, it.start, size))
+            EBML_HEIGHT, EBML_SHOWN_HEIGHT => r.info.height = u32(number_at(bytes, it.start, size))
+            EBML_TIME => r.cluster = f64(number_at(bytes, it.start, size))
+            EBML_BLOCK, EBML_GROUP_BLOCK => {
+                // The number of the track, then the time after that of the cluster.
+                if size >= 4 {
+                    let after: i16 = i16(u16(number_at(bytes, it.start + 1, 2)) & 0x7FFF)
+                    r.last = math::max(r.last, r.cluster + f64(after))
+                }
+            }
+            _ => {}
+        }
+        at = it.end
+    }
+}
+
+// ---- MP4 -----------------------------------------------------------------------------------------------------------------
+
+fn is_iso_media(bytes: []u8) bool {
+    match String.over(bytes[4..<8]) {
+        "ftyp", "moov", "moof", "styp", "free", "mdat", "wide", "skip" => return true
+        _ => return false
+    }
+}
+
+struct IsoTrack {
+    kind: String = "",
+    width: u32 = 0,
+    height: u32 = 0,
+}
+
+struct IsoReader {
+    info: MediaInfo = MediaInfo{ .. },
+    found: bool = false,
+    scale: f64 = 0.0,
+    ticks: f64 = 0.0,
+    // Its pictures come in fragments, and the head may not know of how many.
+    is_split: bool = false,
+    track: IsoTrack = IsoTrack{ .. },
+    // Of the fragments of the track that is read: ticks for a second, and where the last ends.
+    media_scale: f64 = 0.0,
+    default_ticks: f64 = 0.0,
+    split_end: f64 = 0.0,
+}
+
+fn read_mp4(bytes: []u8, whole: bool) ?MediaInfo {
+    var r = IsoReader{ .. }
+    r->walk(bytes, 0, bytes.len())
+    if !r.found || (!r.info.has_audio && !r.info.has_video) {
+        return null
+    }
+    if r.scale > 0.0 && r.ticks > 0.0 {
+        r.info.duration = whole_micros(r.ticks / r.scale)
+        r.info.length = r.info.duration
+        return r.info
+    }
+    if !whole {
+        return null
+    }
+    r.info.length = r.split_end
+    if r.is_split && r.split_end > 0.0 {
+        r.info.duration = r.split_end
+    } else {
+        r.info.duration = FOREVER
+    }
+    return r.info
+}
+
+fn (r: mut IsoReader)->walk(bytes: []u8, from: usize, end: usize) {
+    var at: usize = from
+    for at + 8 <= end {
+        var size: u64 = number_at(bytes, at, 4)
+        var start: usize = at + 8
+        if size == 1 {
+            size = number_at(bytes, at + 8, 8)
+            start = at + 16
+        } else if size == 0 {
+            size = u64(end - at)
+        }
+        if size < 8 {
+            return
+        }
+        let stop: usize
+        if size > u64(end - at) {
+            stop = end
+        } else {
+            stop = at + usize(size)
+        }
+        r->read_box(bytes, String.over(bytes[(at + 4)..<(at + 8)]), start, stop)
+        at = stop
+    }
+}
+
+fn (r: mut IsoReader)->read_box(bytes: []u8, name: String, start: usize, end: usize) {
+    // Times take twice the room in version 1.
+    let long: bool = (bytes.get(start) ?? 0) == 1
+    match name {
+        "moov" => {
+            r.found = true
+            r->walk(bytes, start, end)
+        }
+        "mvex" => {
+            r.is_split = true
+            r->walk(bytes, start, end)
+        }
+        "mdia", "moof", "traf" => r->walk(bytes, start, end)
+        "trak" => {
+            r.track = IsoTrack{ .. }
+            r->walk(bytes, start, end)
+            match r.track.kind {
+                "vide" => {
+                    if !r.info.has_video {
+                        r.info.width = r.track.width
+                        r.info.height = r.track.height
+                    }
+                    r.info.has_video = true
+                }
+                "soun" => r.info.has_audio = true
+                _ => {}
+            }
+        }
+        "mvhd" => {
+            if long {
+                r.scale = f64(number_at(bytes, start + 20, 4))
+                r.ticks = f64(number_at(bytes, start + 24, 8))
+            } else {
+                r.scale = f64(number_at(bytes, start + 12, 4))
+                r.ticks = f64(number_at(bytes, start + 16, 4))
+            }
+        }
+        "mehd" => {
+            if long {
+                r.ticks = f64(number_at(bytes, start + 4, 8))
+            } else {
+                r.ticks = f64(number_at(bytes, start + 4, 4))
+            }
+        }
+        "tkhd" => {
+            let matrix: usize
+            if long {
+                matrix = start + 52
+            } else {
+                matrix = start + 40
+            }
+            let width: u32 = u32(number_at(bytes, matrix + 36, 4) >> 16)
+            let height: u32 = u32(number_at(bytes, matrix + 40, 4) >> 16)
+            // Turned by a quarter: its own x goes down.
+            if number_at(bytes, matrix, 4) == 0 && number_at(bytes, matrix + 4, 4) != 0 {
+                r.track.width = height
+                r.track.height = width
+            } else {
+                r.track.width = width
+                r.track.height = height
+            }
+        }
+        "mdhd" => {
+            if long {
+                r.media_scale = f64(number_at(bytes, start + 20, 4))
+            } else {
+                r.media_scale = f64(number_at(bytes, start + 12, 4))
+            }
+        }
+        "hdlr" => {
+            if start + 12 <= end {
+                r.track.kind = String.over(bytes[(start + 8)..<(start + 12)]).clone()
+            }
+        }
+        "tfhd" => r.default_ticks = default_ticks_of(bytes, start)
+        "trun" => {
+            if r.media_scale > 0.0 {
+                r.split_end += ticks_of_run(bytes, start, end, r.default_ticks) / r.media_scale
+            }
+        }
+        _ => {}
+    }
+}
+
+fn default_ticks_of(bytes: []u8, start: usize) f64 {
+    let flags: u64 = number_at(bytes, start, 4)
+    var at: usize = start + 8
+    if (flags & 1) != 0 {
+        at += 8
+    }
+    if (flags & 2) != 0 {
+        at += 4
+    }
+    if (flags & 8) == 0 {
+        return 0.0
+    }
+    return f64(number_at(bytes, at, 4))
+}
+
+// How long the samples of a run last together.
+fn ticks_of_run(bytes: []u8, start: usize, end: usize, each: f64) f64 {
+    let flags: u64 = number_at(bytes, start, 4)
+    let count: u64 = number_at(bytes, start + 4, 4)
+    var at: usize = start + 8
+    if (flags & 1) != 0 {
+        at += 4
+    }
+    if (flags & 4) != 0 {
+        at += 4
+    }
+    if (flags & 0x100) == 0 {
+        return each * f64(count)
+    }
+    var step: usize = 0
+    for bit in [u64(0x100), 0x200, 0x400, 0x800] {
+        if (flags & bit) != 0 {
+            step += 4
+        }
+    }
+    var out: f64 = 0.0
+    for at + step <= end {
+        out += f64(number_at(bytes, at, 4))
+        at += step
+    }
+    return out
+}
+
+// ---- Ogg -----------------------------------------------------------------------------------------------------------------
+
+// The last page of a stream counts its samples.
+fn read_ogg(bytes: []u8, whole: bool) ?MediaInfo {
+    if !whole {
+        return null
+    }
+    var info = MediaInfo{ .. }
+    var stream: u64 = 0
+    var rate: f64 = 0.0
+    var skipped: f64 = 0.0
+    var samples: f64 = 0.0
+    var at: usize = 0
+    for at + 28 <= bytes.len() && bytes[at..<(at + 4)] == "OggS".bytes() {
+        let parts: usize = usize(bytes[at + 26])
+        let start: usize = at + 27 + parts
+        var end: usize = start
+        for i in (at + 27)..<start {
+            end += usize(bytes.get(i) ?? 0)
+        }
+        end = math::min(end, bytes.len())
+        let serial: u64 = little_at(bytes, at + 14, 4)
+        let first: []u8 = bytes[math::min(start, end)..<end]
+        if (bytes[at + 5] & 2) != 0 {
+            let found: f64 = ogg_rate(first, mut info)
+            if found > 0.0 && rate == 0.0 {
+                rate = found
+                stream = serial
+                if first[..<8] == "OpusHead".bytes() {
+                    skipped = f64(little_at(first, 10, 2))
+                }
+            }
+        }
+        let place: u64 = little_at(bytes, at + 6, 8)
+        if serial == stream && place != u64.MAX {
+            samples = f64(place)
+        }
+        at = end
+    }
+    if rate == 0.0 {
+        return null
+    }
+    info.duration = whole_micros(math::max(samples - skipped, 0.0) / rate)
+    info.length = info.duration
+    return info
+}
+
+// Samples for a second by the first packet of a stream, 0 for one that counts otherwise.
+fn ogg_rate(first: []u8, info: mut MediaInfo) f64 {
+    if first.len() < 19 {
+        return 0.0
+    }
+    if first[..<8] == "OpusHead".bytes() {
+        info.has_audio = true
+        return 48_000.0
+    }
+    if first[1..<7] == "vorbis".bytes() {
+        info.has_audio = true
+        return f64(little_at(first, 12, 4))
+    }
+    if first[1..<5] == "FLAC".bytes() && first.len() >= 30 {
+        info.has_audio = true
+        return f64(number_at(first, 27, 3) >> 4)
+    }
+    if first[1..<7] == "theora".bytes() && first.len() >= 20 {
+        info.has_video = true
+        info.width = u32(number_at(first, 14, 3))
+        info.height = u32(number_at(first, 17, 3))
+    }
+    return 0.0
+}
+
+// ---- sound alone ---------------------------------------------------------------------------------------------------------
+
+fn read_wave(bytes: []u8) ?MediaInfo {
+    var at: usize = 12
+    var each: f64 = 0.0
+    for at + 8 <= bytes.len() {
+        let size: u64 = little_at(bytes, at + 4, 4)
+        match String.over(bytes[at..<(at + 4)]) {
+            "fmt " => each = f64(little_at(bytes, at + 16, 4))
+            "data" => {
+                if each == 0.0 {
+                    return null
+                }
+                // A length that doesn't fit is one that the writer didn't know.
+                let length: f64 = math::min(f64(size), f64(bytes.len() - at - 8)) / each
+                return MediaInfo{ duration: length, length: length, has_audio: true, .. }
+            }
+            _ => {}
+        }
+        if size > u64(bytes.len()) {
+            return null
+        }
+        at += 8 + usize(size) + usize(size % 2)
+    }
+    return null
+}
+
+fn read_flac(bytes: []u8) ?MediaInfo {
+    // The first block is always the one with the numbers.
+    let numbers: u64 = number_at(bytes, 18, 8)
+    let rate: f64 = f64(numbers >> 44)
+    if rate == 0.0 {
+        return null
+    }
+    let length: f64 = f64(numbers & 0xF_FFFF_FFFF) / rate
+    return MediaInfo{ duration: length, length: length, has_audio: true, .. }
+}
+
+// Where the sound begins after the titles that came to be put in front.
+fn after_tags(bytes: []u8) usize {
+    if bytes[..<3] != "ID3".bytes() {
+        return 0
+    }
+    var size: usize = 0
+    for i in 6..<10 {
+        size = (size << 7) | usize(bytes[i] & 0x7F)
+    }
+    return 10 + size
+}
+
+const MP3_RATES: [3]f64 = [44_100.0, 48_000.0, 32_000.0]
+
+// Kilobits a second of layer 3, of version 1 and of the others.
+const MP3_BITS: [2][15]u32 = [
+    [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320],
+    [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160],
+]
+
+const AAC_RATES: [13]f64 = [
+    96_000.0,
+    88_200.0,
+    64_000.0,
+    48_000.0,
+    44_100.0,
+    32_000.0,
+    24_000.0,
+    22_050.0,
+    16_000.0,
+    12_000.0,
+    11_025.0,
+    8_000.0,
+    7_350.0,
+]
+
+// MP3 and AAC without a container are frame after frame.
+fn read_frames(bytes: []u8, start: usize, whole: bool) ?MediaInfo {
+    if start + 4 > bytes.len() || bytes[start] != 0xFF || !whole {
+        return null
+    }
+    let is_aac: bool = (bytes[start + 1] & 0xF6) == 0xF0
+    var length: f64 = 0.0
+    var count: u32 = 0
+    var at: usize = start
+    for at + 7 <= bytes.len() && bytes[at] == 0xFF {
+        let size: usize
+        let time: f64
+        if is_aac {
+            let rate: usize = usize((bytes[at + 2] >> 2) & 15)
+            if rate > 12 {
+                break
+            }
+            size = usize(number_at(bytes, at + 3, 3) >> 5) & 0x1FFF
+            time = 1024.0 / AAC_RATES[rate]
+        } else {
+            let version: u8 = (bytes[at + 1] >> 3) & 3
+            let rate: usize = usize((bytes[at + 2] >> 2) & 3)
+            let bits: usize = usize(bytes[at + 2] >> 4)
+            if (
+                version == 1
+                || ((bytes[at + 1] >> 1) & 3) != 1
+                || rate == 3
+                || bits == 0
+                || bits == 15
+            ) {
+                break
+            }
+            let rows: usize
+            let samples: f64
+            let hertz: f64
+            match version {
+                3 => {
+                    rows = 0
+                    samples = 1152.0
+                    hertz = MP3_RATES[rate]
+                }
+                2 => {
+                    rows = 1
+                    samples = 576.0
+                    hertz = MP3_RATES[rate] / 2.0
+                }
+                _ => {
+                    rows = 1
+                    samples = 576.0
+                    hertz = MP3_RATES[rate] / 4.0
+                }
+            }
+            let padding: usize = usize((bytes[at + 2] >> 1) & 1)
+            size = usize(samples / 8.0 * f64(MP3_BITS[rows][bits]) * 1000.0 / hertz) + padding
+            time = samples / hertz
+            if count == 0 {
+                let told: ?f64 = time_in_first(
+                    bytes[at..<math::min(at + size, bytes.len())],
+                    samples,
+                    hertz,
+                )
+                if told != null {
+                    return MediaInfo{ duration: told, length: told, has_audio: true, .. }
+                }
+            }
+        }
+        if size < 7 {
+            break
+        }
+        count += 1
+        length += time
+        at += size
+    }
+    if count < 2 {
+        return null
+    }
+    return MediaInfo{ duration: length, length: length, has_audio: true, .. }
+}
+
+// The first frame of an MP3 may hold numbers instead of sound: how many frames, and how much of
+// them is silence that the encoder added.
+fn time_in_first(frame: []u8, samples: f64, hertz: f64) ?f64 {
+    for at in 13..<37 {
+        if at + 144 > frame.len() {
+            return null
+        }
+        let name: []u8 = frame[at..<(at + 4)]
+        if name != "Xing".bytes() && name != "Info".bytes() {
+            continue
+        }
+        let flags: u64 = number_at(frame, at + 4, 4)
+        if (flags & 1) == 0 {
+            return null
+        }
+        let frames: f64 = f64(number_at(frame, at + 8, 4))
+        var after: usize = at + 12
+        if (flags & 2) != 0 {
+            after += 4
+        }
+        if (flags & 4) != 0 {
+            after += 100
+        }
+        if (flags & 8) != 0 {
+            after += 4
+        }
+        let added: u64 = number_at(frame, after + 21, 3)
+        return (frames * samples - f64(added >> 12) - f64(added & 0xFFF)) / hertz
+    }
+    return null
+}

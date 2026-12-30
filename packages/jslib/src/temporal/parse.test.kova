@@ -1,0 +1,79 @@
+import std::testing
+
+test "dates and times" {
+    let p: Parsed = (
+        parse_date_time("2026-12-28T10:20:30.5-03:00[America/Sao_Paulo][u-ca=roc]")
+        ?? (Parsed.new())
+    )
+    testing::expect(p.year == 2026 && p.month == 12 && p.day == 28)
+    testing::expect(p.time == 37_230_500_000_000)
+    testing::expect(p.offset == -10_800_000_000_000 && !p.offset_has_seconds)
+    testing::expect(p.zone == "America/Sao_Paulo" && p.calendar == "roc")
+    for good in ["20261228", "+002026-12-28", "2026-12-28t10", "20261228 102030,123456789Z"] {
+        testing::expect(parse_date_time(good) != null)
+    }
+    for bad in [
+        "-000000-01-01",
+        "2026-1228",
+        "2026-02-29",
+        "2026-12-28T24",
+        "2026-12-28T10:2030",
+        "2026-12-28T10:20:30.1234567891",
+        "2026-12-28[!foo=bar]",
+        "2026-12-28[u-ca=iso8601][!u-ca=roc]",
+        "2026-12-28[a=b][UTC]",
+        "2026-12-28 ",
+    ] {
+        testing::expect(parse_date_time(bad) == null)
+    }
+}
+
+test "times, months and days" {
+    testing::expect(parse_time("12:34") != null && parse_time("T1234") != null)
+    // Those would be a month with a day, or a year with a month.
+    testing::expect(parse_time("1214") == null && parse_time("202612") == null)
+    testing::expect(parse_time("1360") == null && parse_time("2360") == null)
+    testing::expect(parse_month_day("--12-28") != null && parse_month_day("0229") != null)
+    testing::expect(parse_year_month("2026-12") != null && parse_year_month("2026-13") == null)
+}
+
+test "durations" {
+    let d: Duration = parse_duration("-P1Y2M3W4DT5.5H") ?? Duration.zero()
+    testing::expect(d.text(AUTO_DIGITS) == "-P1Y2M3W4DT5H30M")
+    let small: Duration = parse_duration("PT1M0.000000001S") ?? Duration.zero()
+    testing::expect(small.text(AUTO_DIGITS) == "PT1M0.000000001S")
+    testing::expect(Duration.zero().text(AUTO_DIGITS) == "PT0S")
+    for bad in ["P", "PT", "P1", "P1D2Y", "PT1.5H2M", "P1YT", "1D", "P1.5D"] {
+        testing::expect(parse_duration(bad) == null)
+    }
+}
+
+test "the way between two dates leads there" {
+    for name in ["iso8601", "hebrew", "chinese", "persian", "islamic-civil"] {
+        let c: Calendar = Calendar.named(name) ?? Calendar.Iso
+        for i in 0..<400 {
+            let one: i64 = 20_000 + i64(i) * 37
+            let two: i64 = 20_000 + i64(i) * i64(i) - i64(i) * 131
+            for unit in [YEAR, MONTH, WEEK, DAY] {
+                let d: DateDuration = c.until(one, two, unit)
+                testing::expect(c.add(one, d, false) == two)
+                testing::expect(d.sign() == sign_of(two - one))
+            }
+        }
+    }
+    let iso: Calendar = Calendar.Iso
+    let one: i64 = Day{ year: 2020, month: 1, day: 31 }.days()
+    let two: i64 = Day{ year: 2021, month: 3, day: 1 }.days()
+    testing::expect(iso.until(one, two, YEAR) == DateDuration{ years: 1, months: 1, days: 1, .. })
+}
+
+test "quotients of large numbers are the nearest doubles" {
+    testing::expect(Span.of(1, 0).in_units(unit_span(HOUR)) == 1.0 / 3600.0)
+    testing::expect(
+        Span.of(-9_007_199_254_740_991, 1).in_units(unit_span(SECOND)) == -9007199254740991.0,
+    )
+    testing::expect(
+        Span.of_units(9007199254740993.0, 1000).in_units(unit_span(MILLISECOND))
+        == 9007199254740992.0,
+    )
+}

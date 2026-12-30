@@ -1,0 +1,246 @@
+fn mistake_of(source: String, kind: Kind, typescript: bool) String {
+    let e: ?SyntaxError = check(source, Options{ kind: kind, typescript: typescript, .. })
+    if e == null {
+        return "fine"
+    }
+    return "${e.line}:${e.column} ${e.message}"
+}
+
+// Notes what differs, so that one run shows it all.
+fn compare(wrong: mut String, source: String, got: String, want: String) {
+    if got != want {
+        wrong->append("\n${source}\n    got  ${got}\n    want ${want}")
+    }
+}
+
+test "scripts that are fine" {
+    var wrong = ""
+    for source in [
+        "a = b\n++c",
+        "for (let of of xs);",
+        "for (let in {}) ;",
+        "for (async of => {};;) break",
+        "let\nx = 1",
+        "yield = 1; await = 2; let = 3; async = 4; of = 5",
+        "async () => { for await (const x of y) await x }",
+        "async\n(a, b)",
+        "(a, b) => a + b",
+        "({a, b: [c = 1, ...d], ...e}) => a",
+        "({a = 1} = {})",
+        "[a.b, c[0], ...d.e] = f",
+        "({a: b.c, ['x' + y]: z = 3} = q)",
+        "x = {get a() { return 1 }, set a(v) {}, async *b() {}, get: 1, set: 2, async: 3, 1: 1, 'q'() {}}",
+        "class A extends (B, C) { static #x = 1; #y; get #z() { return this.#y } static { this.#x } 'constructor'() { super() } static async *[k]() {} m() { return #y in this } }",
+        "a ? b : c ? d : e",
+        "a?.b?.[c]?.(d)",
+        "a?.5:1",
+        "`a\${`b\${c}`}d`",
+        "tag`\\u{bad}`",
+        "/[/]/g.test(x) / 2",
+        "if (a) /re/.exec(b)",
+        "x = a\n/re/g",
+        "label: for (;;) { inner: for (;;) { continue label; break inner } }",
+        "switch (a) { case 1: let x; default: function y() {} }",
+        "if (1) function f() {} else function g() {}",
+        "function f() { return 010 === 8 ? 1 : 2 }",
+        "010 + 08.5 + 0xFFn",
+        "var a; var a; function a() {} function a() {}",
+        "try { } catch (e) { var e }",
+        "try { } catch { } finally { }",
+        "with (a) b = c",
+        "new a.b.c(d).e",
+        "new (a())()",
+        "new new a()()",
+        "function f(a, a) {}",
+        "async function f() { (await a) ** 2 }",
+        "(-1) ** 2",
+        "a ?? (b || c)",
+        "x = function* () { yield; yield* a; (yield) }",
+        "do x(); while (0) y()",
+        "<!-- comment\nx",
+        "x\n--> comment",
+        "\\u0061bc = 1",
+        "({__proto__: 1, __proto__})",
+        "({__proto__: a, __proto__: b} = {})",
+        "async (x) => x",
+        "async x => x",
+        "(async function () {})",
+        "((a, b) => { return (c, d) => a })",
+        "({}).x",
+        "f(...a, b, ...c,)",
+        "import('x')",
+        "var [a, , b = 1] = c, {d} = e",
+        "for (const [k, v] of m) ;",
+        "for (var i = 0 in {}) ;",
+        "for (x.y of z) ;",
+        "for (let [a] = b; ;) ;",
+        "let async; async = 1",
+        "(x) => ({}).y",
+        "a = () => {}; (1)",
+        "function f(a = () => arguments, {b} = a) { var a }",
+        "function f() { new.target; () => new.target }",
+        "1..toString(); 1.0.x; .5.y",
+        "x = y / z / w",
+        "a = {}\n/1/g",
+    ] {
+        compare(mut wrong, source, mistake_of(source, Kind.Script, false), "fine")
+    }
+    if wrong != "" {
+        panic("${wrong}")
+    }
+}
+
+test "scripts that are none" {
+    var wrong = ""
+    for pair in [
+        ["let a; let a", "1:12 Identifier 'a' has already been declared"],
+        ["let a; var a", "1:12 Identifier 'a' has already been declared"],
+        ["var a; let a", "1:12 Identifier 'a' has already been declared"],
+        ["{ function f() {} let f }", "1:23 Identifier 'f' has already been declared"],
+        ["let a; { var a }", "1:14 Identifier 'a' has already been declared"],
+        ["try {} catch (e) { let e }", "1:24 Identifier 'e' has already been declared"],
+        ["function f(a) { let a }", "1:21 Identifier 'a' has already been declared"],
+        ["a b", "1:3 Unexpected identifier 'b'"],
+        ["a =", "1:4 Unexpected end of input"],
+        ["1 = 2", "1:1 Invalid left-hand side in assignment"],
+        ["a?.b = 1", "1:1 Invalid left-hand side in assignment"],
+        ["({a = 1})", "1:5 Invalid shorthand property initializer"],
+        ["({a: 1} = 1)", "1:6 Invalid destructuring assignment target"],
+        [
+            "-1 ** 2",
+            "1:4 Unary operator used immediately before exponentiation expression. Parenthesis must be used to disambiguate operator precedence",
+        ],
+        ["a ?? b || c", "1:8 Unexpected token '||'"],
+        ["break", "1:1 Illegal break statement"],
+        ["continue", "1:1 Illegal continue statement: no surrounding iteration statement"],
+        [
+            "a: { continue a }",
+            "1:15 Illegal continue statement: 'a' does not denote an iteration statement",
+        ],
+        ["break a", "1:7 Undefined label 'a'"],
+        ["return 1", "1:1 Illegal return statement"],
+        ["'use strict'; with (a) b", "1:15 Strict mode code may not include a with statement"],
+        ["'use strict'; 010", "1:15 Octal literals are not allowed in strict mode."],
+        ["'use strict'; delete a", "1:15 Delete of an unqualified identifier in strict mode."],
+        ["'use strict'; eval = 1", "1:15 Unexpected eval or arguments in strict mode"],
+        [
+            "function f(a, a) { 'use strict' }",
+            "1:12 Duplicate parameter name not allowed in this context",
+        ],
+        ["(a, a) => 1", "1:2 Duplicate parameter name not allowed in this context"],
+        [
+            "function f(a = 1) { 'use strict' }",
+            "1:21 Illegal 'use strict' directive in function with non-simple parameter list",
+        ],
+        ["if (1) let a", "1:8 Lexical declaration cannot appear in a single-statement context"],
+        ["const a", "1:8 Missing initializer in const declaration"],
+        [
+            "for (let a, b of c) ;",
+            "1:6 Invalid left-hand side in for-loop: Must have a single binding.",
+        ],
+        ["import a from 'b'", "1:1 Cannot use import statement outside a module"],
+        ["export var a", "1:1 Unexpected token 'export'"],
+        ["super.x", "1:1 'super' keyword unexpected here"],
+        ["class A { constructor() { super() } }", "1:27 'super' keyword unexpected here"],
+        [
+            "class A { constructor() {} constructor() {} }",
+            "1:28 A class may only have one constructor",
+        ],
+        ["class A { #a; #a }", "1:15 Identifier '#a' has already been declared"],
+        ["a.#b", "1:3 Private field '#b' must be declared in an enclosing class"],
+        [
+            "class A { m() { this.#q } }",
+            "1:22 Private field '#q' must be declared in an enclosing class",
+        ],
+        ["/(/", "1:1 Invalid regular expression: /(/: Unterminated group"],
+        ["/a/gg", "1:1 Invalid regular expression flags"],
+        ["`a", "1:1 Unterminated template literal"],
+        ["'a", "1:1 Invalid or unexpected token"],
+        ["a\n\n  )", "3:3 Unexpected token ')'"],
+        ["\"é😀\" )", "1:7 Unexpected token ')'"],
+        ["async function f() { function await() {} (await) }", "1:31 Unexpected reserved word"],
+        [
+            "function* f() { function yield() {} yield = 1 }",
+            "1:26 Unexpected strict mode reserved word",
+        ],
+        ["new a?.b", "1:6 Invalid optional chain from new expression"],
+        [
+            "({__proto__: 1, __proto__: 2})",
+            "1:17 Duplicate __proto__ fields are not allowed in object literals",
+        ],
+        [
+            "class A { x = arguments }",
+            "1:15 'arguments' is not allowed in class field initializer or static initialization block",
+        ],
+        ["throw\na", "2:1 Illegal newline after throw"],
+        ["({get a(b) {}})", "1:8 Getter must not have any formal parameters."],
+        ["0++", "1:1 Invalid left-hand side expression in postfix operation"],
+    ] {
+        compare(mut wrong, pair[0], mistake_of(pair[0], Kind.Script, false), pair[1])
+    }
+    if wrong != "" {
+        panic("${wrong}")
+    }
+}
+
+test "modules" {
+    var wrong = ""
+    for source in [
+        "import a, {b as c, default as d, 'e f' as g} from 'x' with {type: 'json'}; import * as h from 'y'; import 'z'",
+        "export default function () {} export {a as b, a as 'c d'}; let a; export * from 'q'; export * as ns from 'q'; export {x} from 'w'",
+        "export const {a, b: [c]} = d; export class E {} export async function f() {}",
+        "await 1; for await (const x of y) ;",
+        "import.meta.url; export default class {}",
+        "export default a = 1; var a",
+        "export default async () => {}",
+    ] {
+        compare(mut wrong, source, mistake_of(source, Kind.Module, false), "fine")
+    }
+    for pair in [
+        ["export {a}", "1:9 Export 'a' is not defined in module"],
+        ["export var a; export {a}", "1:23 Duplicate export of 'a'"],
+        ["import {a} from 'x'; let a", "1:26 Identifier 'a' has already been declared"],
+        ["var await", "1:5 Unexpected reserved word"],
+        ["{ import 'a' }", "1:3 Cannot use import statement outside a module"],
+        ["010", "1:1 Octal literals are not allowed in strict mode."],
+        ["<!-- a", "1:1 Unexpected token '<'"],
+        ["import {default} from 'a'", "1:9 Unexpected token 'default'"],
+    ] {
+        compare(mut wrong, pair[0], mistake_of(pair[0], Kind.Module, false), pair[1])
+    }
+    if wrong != "" {
+        panic("${wrong}")
+    }
+}
+
+test "TypeScript" {
+    var wrong = ""
+    for source in [
+        "let a: string | number = 1, b!: Map<string, Array<number>>; type A<T> = T extends (infer U)[] ? U : never",
+        "interface A<T = {}> extends B, C<T> { a?: string; b(): void; [k: string]: unknown; new (): A; readonly c: 1 }",
+        "function f<const T extends object>(this: Window, a?: T, ...b: string[]): asserts a is T {}",
+        "function f(a: string): void; function f(a: number): void; function f(a: any) {}",
+        "const x = <T,>(a: T): T => a; const y = async <T>(a: T) => a; const z = (a: number, b?: string): [a: number, b?: string] => [a, b]",
+        "a as unknown as string[]; a satisfies B; a!.b!; f<string>(a); new Map<string, number>(); f<T>`x`; a < b; a < b > c",
+        "class A<T> extends B<T> implements C, D { private readonly a: string = ''; static b?: number; declare c: string; constructor(private x: number, readonly y = 1) { super() } abstract d(): void; get e(): string { return '' } [k: string]: any; f?(): void; override g() {} static async h<T>(): Promise<T> { return 1 as T } i!: string }",
+        "abstract class A { abstract a: string; protected abstract b(): void }",
+        "enum E { A, B = 2, C = A | B, 'd e' = 'x' } const enum F { G } declare enum H { I } export enum J { K }",
+        "import type A from 'a'; import type {B} from 'b'; import {type C, D} from 'c'; export type {B}; export type Q = D; export type * from 'x'",
+        "declare module 'x' { export const a: 1 } declare global { interface Window { a: 1 } } declare const b: string; declare function c(): void; declare let d: any",
+        "let f: (a: string, b?: number) => void = () => {}; let g: new () => A; let h: typeof import('x'); let i: import('x').Y<Z>; let j: `a\${string}b`",
+        "const a = {b: 1} as const; const c = x ? (y) : z; const d = x ? (y, z) : w",
+        "x ? f((a): a is B => a) : c",
+        "(a: () => void): (() => void) => a",
+        "let u: keyof typeof a; let v: unique symbol; let w: A['b'][number]; let o: { [K in keyof T]?: T[K] }",
+        "type X = | 'a' | 'b'\ntype = 1\nnamespace N { export type A = 1 }",
+        "export default interface A {} export abstract class B {}",
+        "for (const x of <any>y) ; try {} catch (e: unknown) {}",
+        "let x: A<B<C>>= 1; let y: A<B<C<D>>> = 2",
+        "export type A = string;\nexport {type A as B}",
+    ] {
+        compare(mut wrong, source, mistake_of(source, Kind.Module, true), "fine")
+    }
+    if wrong != "" {
+        panic("${wrong}")
+    }
+}

@@ -1,0 +1,44 @@
+import jslib
+import paint
+import std::testing
+
+// What is marked of each text, as `text start-end`: beyond its length when the end of its line is
+// selected too.
+fn (tab: mut Tab)->selected_texts(html: String) String {
+    tab->set_content(tab.page.frame, html)
+    tab.page->ensure_layout()
+    var state: paint::State = paint::State.new()
+    tab.page.show_selection(mut state, false)
+    var out = ""
+    var node: u32 = tab.page.document
+    for node != 0 {
+        let marks: ?List<paint::Marked> = state.selected.get(node)
+        if marks != null {
+            for it in marks {
+                out->append("${tab.page.dom.node(node).data} ${it.start}-${it.end}; ")
+            }
+        }
+        node = tab.page.dom.next_in_tree(node, tab.page.document)
+    }
+    return out
+}
+
+test "the end of a line is selected with what is drawn after it" {
+    let template: Tab = Tab.template(jslib::template())
+    var tab: Tab = template.open(TabOptions{ .. })
+    testing::expect(tab->selected_texts("""
+        <p id=a>one</p><p>two</p><script>getSelection().selectAllChildren(a)</script>
+        """) == "one 0-3; ")
+    testing::expect(tab->selected_texts("""
+        <p>one</p><p>two</p><script>getSelection().selectAllChildren(document.body)</script>
+        """) == "one 0-4; two 0-3; ")
+}
+
+test "the letters of a drawing are selected too, what stands between its parts is not" {
+    let template: Tab = Tab.template(jslib::template())
+    var tab: Tab = template.open(TabOptions{ .. })
+    testing::expect(tab->selected_texts("""
+        <div id=a>one<svg> <a> <text>two<tspan>three</tspan></text> </a> </svg></div><script>
+        getSelection().setBaseAndExtent(a.firstChild, 1, a.querySelector('tspan'), 1)</script>
+        """) == "one 1-4;  0-1; two 0-4; three 0-5; ")
+}

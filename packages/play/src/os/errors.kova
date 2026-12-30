@@ -1,0 +1,70 @@
+import std
+
+// The errors of system calls by the names Node gives them.
+
+pub struct OsError implements std::Error, std::Format, std::Equality {
+    // errno
+    pub number: i32,
+}
+
+pub fn (e: OsError).format(out: mut String) {
+    out->append(e.code())
+}
+
+// `ENOENT` and the like.
+pub fn (e: OsError).code() String {
+    match e.number {
+        1 => return "EPERM"
+        2 => return "ENOENT"
+        3 => return "ESRCH"
+        4 => return "EINTR"
+        5 => return "EIO"
+        6 => return "ENXIO"
+        7 => return "E2BIG"
+        8 => return "ENOEXEC"
+        9 => return "EBADF"
+        10 => return "ECHILD"
+        11 => return "EAGAIN"
+        12 => return "ENOMEM"
+        13 => return "EACCES"
+        14 => return "EFAULT"
+        16 => return "EBUSY"
+        17 => return "EEXIST"
+        18 => return "EXDEV"
+        19 => return "ENODEV"
+        20 => return "ENOTDIR"
+        21 => return "EISDIR"
+        22 => return "EINVAL"
+        23 => return "ENFILE"
+        24 => return "EMFILE"
+        25 => return "ENOTTY"
+        26 => return "ETXTBSY"
+        27 => return "EFBIG"
+        28 => return "ENOSPC"
+        29 => return "ESPIPE"
+        30 => return "EROFS"
+        31 => return "EMLINK"
+        32 => return "EPIPE"
+        36 => return "ENAMETOOLONG"
+        39 => return "ENOTEMPTY"
+        40 => return "ELOOP"
+        98 => return "EADDRINUSE"
+        99 => return "EADDRNOTAVAIL"
+        101 => return "ENETUNREACH"
+        103 => return "ECONNABORTED"
+        104 => return "ECONNRESET"
+        107 => return "ENOTCONN"
+        110 => return "ETIMEDOUT"
+        111 => return "ECONNREFUSED"
+        113 => return "EHOSTUNREACH"
+        _ => return "UNKNOWN"
+    }
+}
+
+// The value of a call that gives -errno.
+fn checked(result: i64) i64!OsError {
+    if result < 0 {
+        return OsError{ number: i32(-result) }
+    }
+    return result
+}

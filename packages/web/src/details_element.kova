@@ -1,0 +1,130 @@
+import dom
+import dom::names
+import jsvm
+import layout
+
+// `<details>`: what is shown is up to its `open`, which the first `summary` in it turns. One of a
+// name closes the others.
+
+// The `details` that a `summary` opens and closes, 0 for none.
+fn (p: Page).details_of(summary: u32) u32 {
+    if !p.is_main_summary(summary) {
+        return 0
+    }
+    return p.dom.node(summary).parent
+}
+
+// Whether the mouse is on the line that stands in for a `summary` where a `details` has none.
+fn (p: Page).is_on_spare_summary(details: u32) bool {
+    let b: layout::BoxId = p.box(details)
+    if b == 0 || !p.dom.is_html(details, TAG_DETAILS) {
+        return false
+    }
+    let t: layout::Tree = p.view.boxes.tree
+    var line: layout::BoxId = t.first(b)
+    for line != 0 && t.part(line) != layout::Part.Anonymous {
+        line = t.next(line)
+    }
+    if line == 0 || !p.view.boxes.work.is_laid_out(line) {
+        return false
+    }
+    let at: Point = p.input.mouse.at
+    let spot: ?Spot = p.spot_in(line, layout::Point{ x: at.x, y: at.y }, true)
+    let g: layout::Geometry = p.geometry(line)
+    return spot != null && spot.pixel.meets(spot.at.x, spot.at.y, 0.0, 0.0, f64(g.w), f64(g.h))
+}
+
+fn (p: mut Page)->toggle_details(vm: mut jsvm::Vm, node: u32) {
+    p->turn_details(node)
+    p->changed(mut vm)
+}
+
+fn (p: mut Page)->turn_details(node: u32) {
+    if p.dom.has_attribute(node, names::OPEN) {
+        p.dom->remove_attribute(node, names::OPEN)
+    } else {
+        p.dom->set_attribute(node, names::OPEN, "")
+    }
+}
+
+fn (p: mut Page)->details_changed(node: u32, name: u32, old: ?String) {
+    if name == names::NAME {
+        p->details_entered(node)
+        return
+    }
+    if name != names::OPEN {
+        return
+    }
+    let open: bool = p.dom.has_attribute(node, names::OPEN)
+    if open == (old != null) {
+        return
+    }
+    p->toggle_soon(Overlay{ kind: OverlayKind.Details, at: node }, open, 0)
+    if open {
+        for other in p.details_named_as(node, 0) {
+            p.dom->remove_attribute(other, names::OPEN)
+        }
+    }
+}
+
+// Made with `open`: that is told as well. Of those that a text opens with one name the first stays
+// open.
+fn (p: mut Page)->details_born(node: u32) {
+    if !p.dom.has_attribute(node, names::OPEN) {
+        return
+    }
+    p->toggle_soon(Overlay{ kind: OverlayKind.Details, at: node }, true, 0)
+    if p.details_named_as(node, node).len() > 0 {
+        p.dom->remove_attribute(node, names::OPEN)
+    }
+}
+
+// It came into a tree, or got another name: if one of its name is open there, it closes.
+fn (p: mut Page)->details_entered(node: u32) {
+    if !p.dom.has_attribute(node, names::OPEN) {
+        return
+    }
+    for other in p.details_named_as(node, 0) {
+        if !p.comes_later(other) {
+            p.dom->remove_attribute(node, names::OPEN)
+            return
+        }
+    }
+}
+
+// Whether a node, or one it is in, only came with a change that nobody read yet: several come at
+// once with `append` or a fragment.
+fn (p: Page).comes_later(node: u32) bool {
+    for i in usize(p.seen_mutations - p.dom.drained)..<p.dom.mutations.len() {
+        let record: dom::Mutation = p.dom.mutations[i]
+        match record {
+            dom::Mutation.Inserted => {
+                if p.dom.contains(record.node, node) {
+                    return true
+                }
+            }
+            _ => {}
+        }
+    }
+    return false
+}
+
+// The other open ones of the same name in its tree, up to the node `end` if it isn't 0.
+fn (p: Page).details_named_as(node: u32, end: u32) List<u32> {
+    var out = List<u32>.new()
+    let name: String = p.dom.attribute(node, names::NAME) ?? ""
+    if name == "" {
+        return out
+    }
+    let root: u32 = p.dom.root(node)
+    var at: u32 = p.dom.next_in_tree(root, root)
+    for at != 0 && at != end {
+        if at != node && p.dom.is_html(at, TAG_DETAILS) && p.dom.has_attribute(at, names::OPEN) {
+            if p.dom.attribute(at, names::NAME) == name {
+                out->push(at)
+            }
+        }
+        at = p.dom.next_in_tree(at, root)
+    }
+    return out
+}

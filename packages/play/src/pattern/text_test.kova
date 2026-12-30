@@ -1,0 +1,73 @@
+import play::syntax
+
+// `[name="…"i]` against one text: Playwright's `matchesAttributePart`.
+pub struct TextTest {
+    pub operator: syntax::AttributeOperator,
+    // In capitals when case doesn't count.
+    expected: String,
+    pattern: ?Pattern,
+    folds: bool,
+}
+
+// `text` is what the value must be like; a test without a value asks for any text.
+pub fn TextTest.of(
+    operator: syntax::AttributeOperator,
+    value: syntax::AttributeValue,
+    case_sensitive: bool,
+) TextTest!syntax::SelectorError {
+    match value {
+        syntax::AttributeValue.Regex => {
+            let compiled: Pattern!PatternError = compile(value.source, value.flags)
+            if compiled.error != null {
+                return syntax::SelectorError{ message: compiled.error.message.clone() }
+            }
+            return TextTest{ operator: operator, expected: "", pattern: own compiled, folds: false }
+        }
+        _ => {}
+    }
+    let shown: String = value.shown()
+    if case_sensitive {
+        return TextTest{ operator: operator, expected: own shown, pattern: null, folds: false }
+    }
+    return TextTest{
+        operator: operator,
+        expected: syntax::upper_case(shown),
+        pattern: null,
+        folds: true,
+    }
+}
+
+fn holds(operator: syntax::AttributeOperator, text: String, expected: String) bool {
+    match operator {
+        syntax::AttributeOperator.Truthy => return text != ""
+        syntax::AttributeOperator.Equals => return text == expected
+        syntax::AttributeOperator.Contains => return expected == "" || text.contains(expected)
+        syntax::AttributeOperator.Prefix => return expected == "" || text.starts_with(expected)
+        syntax::AttributeOperator.Suffix => return expected == "" || text.ends_with(expected)
+        syntax::AttributeOperator.Dash => {
+            return (
+                text == expected
+                || (text.starts_with(expected) && text[expected.len()..].starts_with("-"))
+            )
+        }
+        syntax::AttributeOperator.Word => {
+            for word in text.split(" ") {
+                if word == expected {
+                    return true
+                }
+            }
+            return false
+        }
+    }
+}
+
+pub fn (t: TextTest).holds_for(text: String) bool {
+    let pattern: ?Pattern = t.pattern
+    if pattern != null {
+        return pattern.found_in(text)
+    }
+    if t.folds {
+        return holds(t.operator, syntax::upper_case(text), t.expected)
+    }
+    return holds(t.operator, text, t.expected)
+}

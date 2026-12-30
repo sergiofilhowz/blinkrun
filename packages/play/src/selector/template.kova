@@ -1,0 +1,441 @@
+import play::aria
+import play::pattern
+import play::syntax
+import std
+
+// The template of `toMatchAriaSnapshot`: read from YAML, and held against a tree.
+// `ariaSnapshot.ts`, isomorphic part.
+
+pub enum ContainerMode implements std::Equality {
+    // The children in this order, others between them.
+    Contain,
+    Equal,
+    DeepEqual,
+}
+
+pub struct WantedText {
+    raw: String,
+    normalized: String,
+    // `/…/`, when it compiles.
+    pattern: ?pattern::Pattern,
+}
+
+pub struct WantedName {
+    text: String,
+    pattern: ?pattern::Pattern,
+}
+
+pub enum TemplateChild {
+    Text {
+        text: WantedText,
+    },
+    Node {
+        node: Template,
+    },
+}
+
+pub struct Template {
+    role: String,
+    name: WantedName,
+    checked: ?aria::Tri,
+    disabled: ?bool,
+    expanded: ?bool,
+    level: ?f64,
+    pressed: ?aria::Tri,
+    selected: ?bool,
+    url: ?WantedText,
+    mode: ?ContainerMode,
+    children: indirect List<TemplateChild>,
+}
+
+fn wanted_text(raw: String) WantedText {
+    var compiled: ?pattern::Pattern = null
+    if raw.len() > 1 && raw.starts_with("/") && raw.ends_with("/") {
+        let read: pattern::Pattern!pattern::PatternError = pattern::compile(
+            raw[1..<(raw.len() - 1)],
+            "",
+        )
+        if read.error == null {
+            compiled = own read
+        }
+    }
+    return WantedText{
+        raw: raw.clone(),
+        normalized: syntax::fold_spaces(raw),
+        pattern: own compiled,
+    }
+}
+
+fn plain_template(role: String) Template {
+    return Template{
+        role: role.clone(),
+        name: WantedName{ text: "", pattern: null },
+        checked: null,
+        disabled: null,
+        expanded: null,
+        level: null,
+        pressed: null,
+        selected: null,
+        url: null,
+        mode: null,
+        children: List<TemplateChild>.new(),
+    }
+}
+
+// ---- keys: `button "Save" [disabled]` ----------------------------------------------------------------------
+
+struct KeyReader {
+    text: String,
+    at: usize,
+}
+
+fn (r: KeyReader).refuse(message: String, at: usize) syntax::SelectorError {
+    var pointer: String = ""
+    for _ in 0..<at {
+        pointer->push(32)
+    }
+    return syntax::SelectorError{ message: "${message}:\n\n${r.text}\n${pointer}^\n" }
+}
+
+fn (r: KeyReader).peek() u8 {
+    if r.at < r.text.len() {
+        return r.text[r.at]
+    }
+    return 0
+}
+
+fn (r: KeyReader).at_space() bool {
+    return r.at < r.text.len() && syntax::space_length(r.text.bytes(), r.at) > 0
+}
+
+fn (r: mut KeyReader)->skip_spaces() {
+    for r.at_space() {
+        r.at += syntax::space_length(r.text.bytes(), r.at)
+    }
+}
+
+fn (r: mut KeyReader)->identifier(kind: String) String!syntax::SelectorError {
+    if r.at >= r.text.len() {
+        return r.refuse("Unexpected end of input when expecting ${kind}", r.at)
+    }
+    let from: usize = r.at
+    for (r.peek() | 32) >= 97 && (r.peek() | 32) <= 122 {
+        r.at += 1
+    }
+    return r.text[from..<r.at].clone()
+}
+
+fn (r: mut KeyReader)->name() WantedName!syntax::SelectorError {
+    let quote: u8 = r.peek()
+    if quote != 34 && quote != 47 {
+        return WantedName{ text: "", pattern: null }
+    }
+    r.at += 1
+    var out: String = ""
+    var in_class: bool = false
+    for r.at < r.text.len() {
+        let b: u8 = r.text[r.at]
+        r.at += 1
+        if b == 92 && r.at < r.text.len() {
+            if quote == 47 {
+                out->push(92)
+            }
+            out->push(r.text[r.at])
+            r.at += 1
+            continue
+        }
+        if quote == 47 && b == 91 {
+            in_class = true
+        } else if quote == 47 && b == 93 {
+            in_class = false
+        } else if b == quote && !in_class {
+            if quote == 34 {
+                return WantedName{ text: syntax::fold_spaces(out), pattern: null }
+            }
+            let compiled: pattern::Pattern!pattern::PatternError = pattern::compile(out, "")
+            if compiled.error != null {
+                return r.refuse(compiled.error.message, r.at)
+            }
+            return WantedName{ text: own out, pattern: own compiled }
+        }
+        out->push(b)
+    }
+    if quote == 34 {
+        return r.refuse("Unterminated string", r.at)
+    }
+    return r.refuse("Unterminated regex", r.at)
+}
+
+fn (r: KeyReader).tri(key: String, value: String, at: usize) aria::Tri!syntax::SelectorError {
+    match value {
+        "true" => return aria::Tri.On
+        "false" => return aria::Tri.Off
+        "mixed" => return aria::Tri.Mixed
+        _ => return r.refuse("Value of \"${key}\" attribute must be a boolean or \"mixed\"", at)
+    }
+}
+
+fn (r: KeyReader).flag(key: String, value: String, at: usize) bool!syntax::SelectorError {
+    match value {
+        "true" => return true
+        "false" => return false
+        _ => return r.refuse("Value of \"${key}\" attribute must be a boolean", at)
+    }
+}
+
+fn read_key(text: String) Template!syntax::SelectorError {
+    var r = KeyReader{ text: text.clone(), at: 0 }
+    r->skip_spaces()
+    let role: String = try r->identifier("role")
+    r->skip_spaces()
+    var out: Template = plain_template(role)
+    out.name = try r->name()
+    for {
+        r->skip_spaces()
+        if r.peek() != 91 {
+            break
+        }
+        r.at += 1
+        r->skip_spaces()
+        var at: usize = r.at
+        let key: String = try r->identifier("attribute")
+        r->skip_spaces()
+        var value: String = ""
+        if r.peek() == 61 {
+            r.at += 1
+            r->skip_spaces()
+            at = r.at
+            for r.at < r.text.len() && r.peek() != 93 && !r.at_space() {
+                value->push(r.peek())
+                r.at += 1
+            }
+        }
+        r->skip_spaces()
+        if r.peek() != 93 {
+            return r.refuse("Expected ]", r.at)
+        }
+        r.at += 1
+        if value == "" {
+            value = "true"
+        }
+        match key {
+            "checked" => out.checked = try r.tri(key, value, at)
+            "pressed" => out.pressed = try r.tri(key, value, at)
+            "disabled" => out.disabled = try r.flag(key, value, at)
+            "expanded" => out.expanded = try r.flag(key, value, at)
+            "selected" => out.selected = try r.flag(key, value, at)
+            "active" => {
+                if try r.flag(key, value, at) {}
+            }
+            "level" => {
+                let level: ?f64 = aria::js_number(value)
+                if level == null {
+                    return r.refuse("Value of \"level\" attribute must be a number", at)
+                }
+                out.level = level
+            }
+            _ => return r.refuse("Unsupported attribute [${key}]", at)
+        }
+    }
+    if r.at < r.text.len() {
+        return r.refuse("Unexpected input", r.at)
+    }
+    return out
+}
+
+// ---- reading -------------------------------------------------------------------------------------------------
+
+fn (t: mut Template)->take_items(items: []YamlItem) !syntax::SelectorError {
+    for item in items {
+        if !item.is_map {
+            t.children->push(TemplateChild.Node{ node: try read_key(item.key) })
+            continue
+        }
+        let value: YamlValue = item.value
+        var scalar: ?String = null
+        match value {
+            YamlValue.Scalar => scalar = value.text.clone()
+            _ => {}
+        }
+        if item.key == "text" {
+            if scalar == null {
+                return syntax::SelectorError{ message: "Text value should be a string" }
+            }
+            t.children->push(TemplateChild.Text{ text: wanted_text(scalar) })
+            continue
+        }
+        if item.key == "/children" {
+            match scalar {
+                "contain" => t.mode = ContainerMode.Contain
+                "equal" => t.mode = ContainerMode.Equal
+                "deep-equal" => t.mode = ContainerMode.DeepEqual
+                null, _ => {
+                    return syntax::SelectorError{
+                        message: "Strict value should be \"contain\", \"equal\" or \"deep-equal\"",
+                    }
+                }
+            }
+            continue
+        }
+        if item.key.starts_with("/") {
+            if scalar == null {
+                return syntax::SelectorError{ message: "Property value should be a string" }
+            }
+            if item.key == "/url" {
+                t.url = wanted_text(scalar)
+            }
+            continue
+        }
+        var child: Template = try read_key(item.key)
+        match value {
+            YamlValue.Scalar => {
+                child.children->push(TemplateChild.Text{ text: wanted_text(value.text) })
+            }
+            YamlValue.Sequence => try child->take_items(value.items)
+            YamlValue.Nothing => {
+                return syntax::SelectorError{ message: "Map values should be strings or sequences" }
+            }
+        }
+        t.children->push(TemplateChild.Node{ node: own child })
+    }
+}
+
+pub fn Template.parse(text: String) Template!syntax::SelectorError {
+    let items: List<YamlItem> = try read_yaml(text)
+    var out: Template = plain_template("fragment")
+    try out->take_items(items)
+    if out.children.len() == 1 && (out.mode ?? ContainerMode.Contain) == ContainerMode.Contain {
+        let only: TemplateChild = out.children[0]
+        match only {
+            TemplateChild.Node => return only.node.clone()
+            TemplateChild.Text => {}
+        }
+    }
+    return out
+}
+
+// ---- matching ----------------------------------------------------------------------------------------------------
+
+fn (w: WantedText).fits(text: String) bool {
+    if w.normalized == "" {
+        return true
+    }
+    if text == "" {
+        return false
+    }
+    if text == w.normalized || text == w.raw {
+        return true
+    }
+    let compiled: ?pattern::Pattern = w.pattern
+    return compiled != null && compiled.found_in(text)
+}
+
+fn (w: WantedName).fits(text: String) bool {
+    let compiled: ?pattern::Pattern = w.pattern
+    if compiled != null {
+        return text != "" && compiled.found_in(text)
+    }
+    return w.text == "" || w.text == text
+}
+
+fn (t: Template).fits(node: AriaNode, deep: bool) bool {
+    if t.role != "fragment" && t.role != node.role {
+        return false
+    }
+    if (
+        (t.checked != null && t.checked != node.checked)
+        || (t.disabled != null && t.disabled != node.disabled)
+        || (t.expanded != null && t.expanded != node.expanded)
+        || (t.level != null && t.level != node.level)
+        || (t.pressed != null && t.pressed != node.pressed)
+        || (t.selected != null && t.selected != node.selected)
+        || !t.name.fits(node.name)
+    ) {
+        return false
+    }
+    let url: ?WantedText = t.url
+    if url != null {
+        var given: String = ""
+        for property in node.properties {
+            if property.name == "url" {
+                given = property.value.clone()
+            }
+        }
+        if !url.fits(given) {
+            return false
+        }
+    }
+    match t.mode {
+        ContainerMode.Contain => return t.is_within(node.children)
+        ContainerMode.Equal => return t.equals(node.children, false)
+        ContainerMode.DeepEqual => return t.equals(node.children, true)
+        null => {
+            if deep {
+                return t.equals(node.children, true)
+            }
+            return t.is_within(node.children)
+        }
+    }
+}
+
+fn (t: TemplateChild).fits(child: AriaChild, deep: bool) bool {
+    match t {
+        TemplateChild.Text => {
+            match child {
+                AriaChild.Text => return t.text.fits(child.text)
+                AriaChild.Node => return false
+            }
+        }
+        TemplateChild.Node => {
+            match child {
+                AriaChild.Text => return false
+                AriaChild.Node => return t.node.fits(child.node, deep)
+            }
+        }
+    }
+}
+
+fn (t: Template).equals(children: []AriaChild, deep: bool) bool {
+    if t.children.len() != children.len() {
+        return false
+    }
+    for i in 0..<children.len() {
+        if !t.children[i].fits(children[i], deep) {
+            return false
+        }
+    }
+    return true
+}
+
+// Its children in order among these.
+fn (t: Template).is_within(children: []AriaChild) bool {
+    var at: usize = 0
+    for wanted in t.children {
+        for at < children.len() && !wanted.fits(children[at], false) {
+            at += 1
+        }
+        if at == children.len() {
+            return false
+        }
+        at += 1
+    }
+    return true
+}
+
+// Whether the template fits the tree or anything in it.
+pub fn (t: Template).is_in(node: AriaNode) bool {
+    if t.fits(node, false) {
+        return true
+    }
+    for child in node.children {
+        match child {
+            AriaChild.Node => {
+                if t.is_in(child.node) {
+                    return true
+                }
+            }
+            AriaChild.Text => {}
+        }
+    }
+    return false
+}

@@ -1,0 +1,14 @@
+<!doctype html><html><head><title>x</title><style>
+:root { --a: 10px; --b: calc(var(--a) * 2); --c1: red }
+body { font: 14px/1.5 Arial; color: #333; margin: 0 }
+.box { width: 50%; padding: var(--a) var(--b); border: 1px solid; color: var(--c1); &:hover { color: blue } & > p { margin: 0 } }
+.row { display: flex; gap: 8px }
+.row > * { flex: 1 }
+a { color: green }
+@media (min-width: 600px) { .box { background: linear-gradient(red, blue) } }
+@media (max-width: 600px) { .box { opacity: .5 } }
+@layer base { h1 { font-size: 30px } } h1 { font-weight: 300 }
+.x::before { content: "a"; position: absolute; inset: 0 }
+</style></head><body><h1>Hi</h1><div class="box x"><p>text <a href="#">link</a></p><b>b</b></div>
+<div class=row><span>a</span><button>b</button><input placeholder=x></div>
+<ul><li>a<ul><li>b</ul></ul><table border=1><tr><th>h<td>d</table><pre>x</pre><svg width=10 height=10><path fill="none" stroke="currentColor" d="M0 0"/></svg></body></html>

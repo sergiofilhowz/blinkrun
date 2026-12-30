@@ -1,0 +1,21 @@
+markup	10011
+template	10011
+loose	10011
+entered	10
+fragment	100
+appended	100
+adjacent	10
+told	xclosedopen,yclosedclosed
+copy	1
+range collapse	false true 1
+range extend	false true 0
+range extendOn	false true 1
+range extendSame	false true 0
+range base	false true 0
+range all	false true 1
+range allAgain	false true 0
+range start	false true 1
+range startAgain	false true 0
+range modify	false true 1
+range added	true
+range added same	false 1

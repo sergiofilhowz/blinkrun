@@ -1,0 +1,679 @@
+import jsvm
+import std
+
+// `IDBObjectStore`, `IDBIndex` and `IDBRecord`: what may be asked of them, and what a call becomes
+// in the queue of its transaction.
+
+pub struct StoreState {
+    // Its number in the vault.
+    pub store: u32,
+    pub transaction: u32,
+    pub name: String,
+    pub path: KeyPath,
+    // `keyPath`, made when it is read first.
+    pub path_value: jsvm::Value = jsvm::HOLE,
+    pub makes_keys: bool,
+    pub index_names: List<String>,
+    // The indexes that scripts got of it.
+    pub indexes: List<u32> = List<u32>.new(),
+    // Deleted, or made by a transaction that was aborted.
+    pub lost: bool = false,
+}
+
+pub struct IndexState {
+    pub index: u32,
+    // The store it is of, by its handle.
+    pub owner: u32,
+    pub name: String,
+    pub path: KeyPath,
+    pub path_value: jsvm::Value = jsvm::HOLE,
+    pub unique: bool,
+    pub multiple: bool,
+    pub lost: bool = false,
+}
+
+pub struct FoundRecord {
+    pub key: jsvm::Value,
+    pub primary: jsvm::Value,
+    pub value: jsvm::Value,
+}
+
+const STORE_LOST: String = "The object store has been deleted."
+
+const INDEX_LOST: String = "The index or its object store has been deleted."
+
+const READ_ONLY: String = "The transaction is read-only."
+
+pub enum PutKind implements std::Equality {
+    Put,
+    Add,
+    // `cursor.update()`
+    Update,
+}
+
+// ---- the objects ------------------------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->add_store(vm: mut jsvm::Vm, t: u32, id: u32) u32 {
+    let at: usize = p.base_at(p.data.idb.transactions.at(t).base) ?? 0
+    let d: VaultDatabase = p.shared.vault.databases[at]
+    let store: VaultStore = d.stores[d.store_at(id) ?? 0]
+    let state = StoreState{
+        store: id,
+        transaction: t,
+        name: store.name.clone(),
+        path: store.path.clone(),
+        makes_keys: store.makes_keys,
+        index_names: store.index_names(),
+        ..
+    }
+    let handle: u32 = p.data.idb.stores->add(CLASS_IDB_OBJECT_STORE, own state)
+    p.data.idb.transactions->at(t).stores->push(handle)
+    p->wrap_idb_object_store(mut vm, handle)
+    return handle
+}
+
+fn (s: VaultStore).index_names() List<String> {
+    var names = List<String>.new()
+    for it in s.indexes {
+        if !it.removed {
+            names->push(it.name.clone())
+        }
+    }
+    sort_names(mut names)
+    return names
+}
+
+pub fn (p: mut Page)->wrap_idb_object_store(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.data.idb.stores->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_idb_object_store(handle: u32) {
+    p.data.idb.stores->remove(handle)
+}
+
+fn (p: mut Page)->add_index(vm: mut jsvm::Vm, owner: u32, id: u32) u32 {
+    let at: Place = p.store_place(owner) ?? Place{ base: 0, store: 0 }
+    let store: VaultStore = p.shared.vault.databases[at.base].stores[at.store]
+    let index: VaultIndex = store.indexes[store.index_at(id) ?? 0]
+    let state = IndexState{
+        index: id,
+        owner: owner,
+        name: index.name.clone(),
+        path: index.path.clone(),
+        unique: index.unique,
+        multiple: index.multiple,
+        ..
+    }
+    let handle: u32 = p.data.idb.indexes->add(CLASS_IDB_INDEX, own state)
+    p.data.idb.stores->at(owner).indexes->push(handle)
+    p->wrap_idb_index(mut vm, handle)
+    return handle
+}
+
+pub fn (p: mut Page)->wrap_idb_index(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.data.idb.indexes->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_idb_index(handle: u32) {
+    p.data.idb.indexes->remove(handle)
+}
+
+// Where a store is in the vault.
+struct Place {
+    base: usize,
+    store: usize,
+}
+
+fn (p: Page).store_place(handle: u32) ?Place {
+    let state: StoreState = p.data.idb.stores.at(handle)
+    let base: ?usize = p.base_at(p.data.idb.transactions.at(state.transaction).base)
+    if base == null {
+        return null
+    }
+    let store: ?usize = p.shared.vault.databases[base].store_at(state.store)
+    if store == null {
+        return null
+    }
+    return Place{ base: base, store: store }
+}
+
+// The store was deleted: nothing can be asked of it and its indexes any more.
+fn (p: mut Page)->lose_store(handle: u32) {
+    let state: mut StoreState = mut p.data.idb.stores->at(handle)
+    state.lost = true
+    state.index_names = List<String>.new()
+    for index in state.indexes.clone() {
+        p.data.idb.indexes->at(index).lost = true
+    }
+}
+
+// The transaction that changed them was aborted: its stores are again what they were.
+fn (p: mut Page)->revert_stores(t: u32) {
+    for handle in p.data.idb.transactions.at(t).stores.clone() {
+        let place: ?Place = p.store_place(handle)
+        if place == null {
+            p->lose_store(handle)
+            continue
+        }
+        let store: VaultStore = p.shared.vault.databases[place.base].stores[place.store]
+        let state: mut StoreState = mut p.data.idb.stores->at(handle)
+        state.lost = false
+        state.name = store.name.clone()
+        state.index_names = store.index_names()
+        for index in state.indexes.clone() {
+            let it: mut IndexState = mut p.data.idb.indexes->at(index)
+            let at: ?usize = store.index_at(it.index)
+            it.lost = at == null
+            if at != null {
+                it.name = store.indexes[at].name.clone()
+            }
+        }
+    }
+}
+
+fn (p: mut Page)->found_record(
+    vm: mut jsvm::Vm,
+    key: own VaultKey,
+    primary: own VaultKey,
+    value: jsvm::Value,
+) jsvm::Value {
+    let state = FoundRecord{
+        key: value_of_key(mut vm, key),
+        primary: value_of_key(mut vm, primary),
+        value: value,
+    }
+    let handle: u32 = p.data.idb.found->add(CLASS_IDB_RECORD, state)
+    return p->wrap_idb_record(mut vm, handle)
+}
+
+pub fn (p: mut Page)->wrap_idb_record(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.data.idb.found->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_idb_record(handle: u32) {
+    p.data.idb.found->remove(handle)
+}
+
+// ---- what may be asked ------------------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->need_store(vm: mut jsvm::Vm, this: u32, writes: bool, where: u32) !jsvm::Thrown {
+    let state: StoreState = p.data.idb.stores.at(this)
+    let t: u32 = state.transaction
+    if state.lost {
+        return p->fail(mut vm, where, "InvalidStateError", STORE_LOST)
+    }
+    try p->need_active(mut vm, t, where)
+    if writes && p.data.idb.transactions.at(t).mode == TxMode.Read {
+        return p->fail(mut vm, where, "ReadOnlyError", READ_ONLY)
+    }
+}
+
+fn (p: mut Page)->need_index(vm: mut jsvm::Vm, this: u32, where: u32) !jsvm::Thrown {
+    let state: IndexState = p.data.idb.indexes.at(this)
+    let t: u32 = p.data.idb.stores.at(state.owner).transaction
+    if state.lost {
+        return p->fail(mut vm, where, "InvalidStateError", INDEX_LOST)
+    }
+    try p->need_active(mut vm, t, where)
+}
+
+// What is asked: the store, or one of its indexes.
+struct Asked {
+    transaction: u32,
+    source: Target,
+    store: u32,
+    index: u32,
+}
+
+fn (p: Page).asked_store(this: u32) Asked {
+    let state: StoreState = p.data.idb.stores.at(this)
+    return Asked{
+        transaction: state.transaction,
+        source: Target{ class: CLASS_IDB_OBJECT_STORE, handle: this },
+        store: state.store,
+        index: 0,
+    }
+}
+
+fn (p: Page).asked_index(this: u32) Asked {
+    let state: IndexState = p.data.idb.indexes.at(this)
+    let owner: StoreState = p.data.idb.stores.at(state.owner)
+    return Asked{
+        transaction: owner.transaction,
+        source: Target{ class: CLASS_IDB_INDEX, handle: this },
+        store: owner.store,
+        index: state.index,
+    }
+}
+
+fn (p: mut Page)->ask_get(
+    vm: mut jsvm::Vm,
+    it: Asked,
+    query: jsvm::Value,
+    key_only: bool,
+    where: u32,
+) u32!jsvm::Thrown {
+    let range: VaultRange = try p->range_of(mut vm, query, true, where)
+    return p->ask_idb(
+        mut vm,
+        it.transaction,
+        it.source,
+        IdbWork.Get{ store: it.store, index: it.index, range: own range, key_only: key_only },
+    )
+}
+
+fn (p: mut Page)->ask_count(
+    vm: mut jsvm::Vm,
+    it: Asked,
+    query: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    let range: VaultRange = try p->range_of(mut vm, query, false, where)
+    return p->ask_idb(
+        mut vm,
+        it.transaction,
+        it.source,
+        IdbWork.Count{ store: it.store, index: it.index, range: own range },
+    )
+}
+
+// `getAll` and `getAllKeys`: a key or a range, or options.
+fn (p: mut Page)->ask_all(
+    vm: mut jsvm::Vm,
+    it: Asked,
+    query: jsvm::Value,
+    count: ?u32,
+    what: Gather,
+    where: u32,
+) u32!jsvm::Thrown {
+    if query.is_object() && !p.may_be_key(vm, query) {
+        let options: IdbGetAllOptions = try p->read_idb_get_all_options(mut vm, query, where)
+        return try p->ask_all_by(mut vm, it, options, what, where)
+    }
+    let range: VaultRange = try p->range_of(mut vm, query, false, where)
+    return p->ask_idb(
+        mut vm,
+        it.transaction,
+        it.source,
+        IdbWork.GetAll{
+            store: it.store,
+            index: it.index,
+            range: own range,
+            count: count ?? 0,
+            direction: Direction.Next,
+            what: what,
+        },
+    )
+}
+
+fn (p: mut Page)->ask_all_by(
+    vm: mut jsvm::Vm,
+    it: Asked,
+    options: IdbGetAllOptions,
+    what: Gather,
+    where: u32,
+) u32!jsvm::Thrown {
+    let range: VaultRange = try p->range_of(mut vm, options.query, false, where)
+    return p->ask_idb(
+        mut vm,
+        it.transaction,
+        it.source,
+        IdbWork.GetAll{
+            store: it.store,
+            index: it.index,
+            range: own range,
+            count: options.count ?? 0,
+            direction: Direction.of(options.direction),
+            what: what,
+        },
+    )
+}
+
+// Whether an object is meant as a key or a range, valid or not.
+fn (_: Page).may_be_key(vm: jsvm::Vm, v: jsvm::Value) bool {
+    return (
+        vm.host_class(v) == CLASS_IDB_KEY_RANGE
+        || vm.is_array(v)
+        || vm.internal_class(v) == jsvm::CLASS_DATE
+        || is_buffer_source(vm, v)
+    )
+}
+
+pub fn Direction.of(text: String) Direction {
+    match text {
+        "nextunique" => return Direction.NextUnique
+        "prev" => return Direction.Prev
+        "prevunique" => return Direction.PrevUnique
+        _ => return Direction.Next
+    }
+}
+
+// ---- `IDBObjectStore`: records ----------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->idb_object_store_put(
+    vm: mut jsvm::Vm,
+    this: u32,
+    value: jsvm::Value,
+    key: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    let given: FoundKey = try p->given_key(mut vm, key)
+    let source = Target{ class: CLASS_IDB_OBJECT_STORE, handle: this }
+    return try p->store_value(mut vm, this, source, value, own given, PutKind.Put, where)
+}
+
+pub fn (p: mut Page)->idb_object_store_add(
+    vm: mut jsvm::Vm,
+    this: u32,
+    value: jsvm::Value,
+    key: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    let given: FoundKey = try p->given_key(mut vm, key)
+    let source = Target{ class: CLASS_IDB_OBJECT_STORE, handle: this }
+    return try p->store_value(mut vm, this, source, value, own given, PutKind.Add, where)
+}
+
+// The `key` argument of `put` and `add`.
+fn (p: mut Page)->given_key(vm: mut jsvm::Vm, v: jsvm::Value) FoundKey!jsvm::Thrown {
+    if v.is_undefined() {
+        return FoundKey.Nothing
+    }
+    let key: ?VaultKey = try p->key_of(mut vm, v)
+    if key == null {
+        return FoundKey.Invalid
+    }
+    return FoundKey.Found{ key: own key }
+}
+
+fn (k: FoundKey).is_nothing() bool {
+    match k {
+        FoundKey.Nothing => return true
+        _ => return false
+    }
+}
+
+fn (k: FoundKey).valid_key() ?VaultKey {
+    match k {
+        FoundKey.Found => return k.key.clone()
+        _ => return null
+    }
+}
+
+// Clones a value and finds its keys, in the clone: getters of the original run once.
+fn (p: mut Page)->store_value(
+    vm: mut jsvm::Vm,
+    this: u32,
+    source: Target,
+    value: jsvm::Value,
+    given: own FoundKey,
+    kind: PutKind,
+    where: u32,
+) u32!jsvm::Thrown {
+    try p->need_store(mut vm, this, true, where)
+    let t: u32 = p.data.idb.stores.at(this).transaction
+    // Getters can't ask anything of the transaction meanwhile.
+    p.data.idb.transactions->at(t).stage = TxStage.Inactive
+    let cloned: Parcel!jsvm::Thrown = p->clone_value(mut vm, value, Moving{ .. }, place_text(where))
+    if p.data.idb.transactions.at(t).stage == TxStage.Inactive {
+        p.data.idb.transactions->at(t).stage = TxStage.Active
+    }
+    if cloned.error != null {
+        return cloned.error
+    }
+    let parcel: Parcel = own cloned
+    try p->need_active(mut vm, t, where)
+    let state: StoreState = p.data.idb.stores.at(this)
+    let path: KeyPath = state.path.clone()
+    let makes_keys: bool = state.makes_keys
+    let is_inline: bool = !path.is_none()
+    if kind != PutKind.Update && is_inline && !given.is_nothing() {
+        return p->fail_key_of(
+            mut vm,
+            where,
+            "The object store uses in-line keys and the key parameter was provided.",
+        )
+    }
+    if !is_inline && !makes_keys && given.is_nothing() {
+        return p->fail_key_of(
+            mut vm,
+            where,
+            "The object store uses out-of-line keys and has no key generator and the key parameter was not provided.",
+        )
+    }
+    var rules: List<IndexRule> = p.index_rules(this)
+    let clone: jsvm::Value
+    if is_inline || rules.len() > 0 {
+        clone = p->open_parcel(mut vm, parcel.clone()).value
+    } else {
+        clone = jsvm::UNDEFINED
+    }
+    let key: ?VaultKey
+    if is_inline {
+        let found: FoundKey = try p->key_at(mut vm, clone, path)
+        if kind == PutKind.Update && !found.is_key(given) {
+            return p->fail_key_of(
+                mut vm,
+                where,
+                "The effective object store of this cursor uses in-line keys and evaluating the key path of the value parameter results in a different value than the cursor's effective key.",
+            )
+        }
+        try p->need_inline_key(mut vm, found, clone, path, makes_keys, where)
+        key = found.valid_key()
+    } else {
+        key = given.valid_key()
+        if key == null && !given.is_nothing() {
+            return p->fail_key_of(mut vm, where, NOT_A_KEY)
+        }
+    }
+    let indexed: List<IndexedKey>
+    if key == null && is_inline {
+        indexed = List<IndexedKey>.new()
+    } else {
+        indexed = try p->index_keys(mut vm, clone, rules)
+        rules->clear()
+    }
+    let store: u32 = p.data.idb.stores.at(this).store
+    return p->ask_idb(
+        mut vm,
+        t,
+        source,
+        IdbWork.Put{
+            store: store,
+            key: own key,
+            value: own parcel,
+            indexed: own indexed,
+            rules: own rules,
+            adds: kind == PutKind.Add,
+        },
+    )
+}
+
+fn (p: mut Page)->need_inline_key(
+    vm: mut jsvm::Vm,
+    found: FoundKey,
+    clone: jsvm::Value,
+    path: KeyPath,
+    makes_keys: bool,
+    where: u32,
+) !jsvm::Thrown {
+    match found {
+        FoundKey.Found => return
+        FoundKey.Invalid => {
+            return p->fail_key_of(
+                mut vm,
+                where,
+                "Evaluating the object store's key path yielded a value that is not a valid key.",
+            )
+        }
+        FoundKey.Nothing => {}
+    }
+    if !makes_keys {
+        return p->fail_key_of(
+            mut vm,
+            where,
+            "Evaluating the object store's key path did not yield a value.",
+        )
+    }
+    match path {
+        KeyPath.One => {
+            if !try p->fits_key(mut vm, clone, path.path) {
+                return p->fail_key_of(
+                    mut vm,
+                    where,
+                    "A generated key could not be inserted into the value.",
+                )
+            }
+        }
+        _ => {}
+    }
+}
+
+fn (p: mut Page)->fail_key_of(vm: mut jsvm::Vm, where: u32, text: String) jsvm::Thrown {
+    return p->fail(mut vm, where, "DataError", text)
+}
+
+fn (k: FoundKey).is_key(other: FoundKey) bool {
+    let a: ?VaultKey = k.valid_key()
+    let b: ?VaultKey = other.valid_key()
+    return a != null && b != null && a == b
+}
+
+fn (k: KeyPath).is_none() bool {
+    match k {
+        KeyPath.None => return true
+        _ => return false
+    }
+}
+
+fn (p: Page).index_rules(this: u32) List<IndexRule> {
+    var rules = List<IndexRule>.new()
+    let place: ?Place = p.store_place(this)
+    if place == null {
+        return rules
+    }
+    for it in p.shared.vault.databases[place.base].stores[place.store].indexes {
+        if !it.removed {
+            rules->push(IndexRule{ id: it.id, path: it.path.clone(), multiple: it.multiple })
+        }
+    }
+    return rules
+}
+
+pub fn (p: mut Page)->idb_object_store_delete(
+    vm: mut jsvm::Vm,
+    this: u32,
+    query: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    try p->need_store(mut vm, this, true, where)
+    let range: VaultRange = try p->range_of(mut vm, query, true, where)
+    let it: Asked = p.asked_store(this)
+    return p->ask_idb(
+        mut vm,
+        it.transaction,
+        it.source,
+        IdbWork.Delete{ store: it.store, range: own range },
+    )
+}
+
+pub fn (p: mut Page)->idb_object_store_clear(
+    vm: mut jsvm::Vm,
+    this: u32,
+    where: u32,
+) u32!jsvm::Thrown {
+    try p->need_store(mut vm, this, true, where)
+    let it: Asked = p.asked_store(this)
+    return p->ask_idb(mut vm, it.transaction, it.source, IdbWork.Clear{ store: it.store })
+}
+
+pub fn (p: mut Page)->idb_object_store_get(
+    vm: mut jsvm::Vm,
+    this: u32,
+    query: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    try p->need_store(mut vm, this, false, where)
+    return try p->ask_get(mut vm, p.asked_store(this), query, false, where)
+}
+
+pub fn (p: mut Page)->idb_object_store_get_key(
+    vm: mut jsvm::Vm,
+    this: u32,
+    query: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    try p->need_store(mut vm, this, false, where)
+    return try p->ask_get(mut vm, p.asked_store(this), query, true, where)
+}
+
+pub fn (p: mut Page)->idb_object_store_get_all(
+    vm: mut jsvm::Vm,
+    this: u32,
+    query: jsvm::Value,
+    count: ?u32,
+    where: u32,
+) u32!jsvm::Thrown {
+    try p->need_store(mut vm, this, false, where)
+    return try p->ask_all(mut vm, p.asked_store(this), query, count, Gather.Values, where)
+}
+
+pub fn (p: mut Page)->idb_object_store_get_all_keys(
+    vm: mut jsvm::Vm,
+    this: u32,
+    query: jsvm::Value,
+    count: ?u32,
+    where: u32,
+) u32!jsvm::Thrown {
+    try p->need_store(mut vm, this, false, where)
+    return try p->ask_all(mut vm, p.asked_store(this), query, count, Gather.Keys, where)
+}
+
+pub fn (p: mut Page)->idb_object_store_get_all_records(
+    vm: mut jsvm::Vm,
+    this: u32,
+    options: IdbGetAllOptions,
+    where: u32,
+) u32!jsvm::Thrown {
+    try p->need_store(mut vm, this, false, where)
+    return try p->ask_all_by(mut vm, p.asked_store(this), options, Gather.Records, where)
+}
+
+pub fn (p: mut Page)->idb_object_store_count(
+    vm: mut jsvm::Vm,
+    this: u32,
+    query: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    try p->need_store(mut vm, this, false, where)
+    return try p->ask_count(mut vm, p.asked_store(this), query, where)
+}
+
+fn (p: Page).mark_idb_objects(marker: mut jsvm::Marker) {
+    let it: IdbState = p.data.idb
+    for handle in it.indexes.handles() {
+        let state: IndexState = it.indexes.at(handle)
+        if marker.is_marked(it.indexes.object(handle)) {
+            marker->mark(state.path_value)
+            marker->mark(it.stores.object(state.owner))
+        }
+    }
+    for handle in it.stores.handles() {
+        let state: StoreState = it.stores.at(handle)
+        if marker.is_marked(it.stores.object(handle)) {
+            marker->mark(state.path_value)
+            marker->mark(it.transactions.object(state.transaction))
+            for index in state.indexes {
+                marker->mark(it.indexes.object(index))
+            }
+        }
+    }
+    for handle in it.found.handles() {
+        if marker.is_marked(it.found.object(handle)) {
+            let state: FoundRecord = it.found.at(handle)
+            marker->mark(state.key)
+            marker->mark(state.primary)
+            marker->mark(state.value)
+        }
+    }
+}

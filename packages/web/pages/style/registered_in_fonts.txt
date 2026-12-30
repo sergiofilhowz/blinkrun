@@ -1,0 +1,17 @@
+1 [[\"--x\",\"<length>\",false,\"1px\"]] font-size:10px | font-size:20px;--x:2em;line-height:var(--x)	40px ; 40px
+2 [[\"--x\",\"<length>\",false,\"1px\"]] font-size:10px | font-size:20px;--x:2em;font-weight:calc(400 + 100 * sign(var(--x)))	20px ; 500
+3 [[\"--x\",\"<number>\",false,\"1\"]] font-size:10px | font-size:20px;--x:tan(atan2(1em, 1px));font-weight:calc(100 * var(--x))	10 ; 1000
+4 [[\"--x\",\"<number>\",false,\"1\"]] font-size:10px | font-size:20px;--x:tan(atan2(1em, 1px));font-size-adjust:var(--x)	10 ; 10
+5 [[\"--x\",\"<number>\",false,\"1\"]] font-size:10px | font-size:20px;--x:tan(atan2(1em, 1px));font-family:x, var(--x)	10 ; \"Times New Roman\"
+6 [[\"--x\",\"<number>\",false,\"1\"]] font-size:10px | font-size:20px;--x:tan(atan2(1em, 1px));font-feature-settings:\"tnum\" var(--x)	10 ; \"tnum\" 10
+7 [[\"--x\",\"<number>\",false,\"1\"]] font-size:10px | font-size:20px;--x:tan(atan2(1em, 1px));opacity:calc(var(--x)/100)	20 ; 0.2
+8 [[\"--x\",\"<number>\",false,\"1\"]] font-size:10px | font-size:20px;--x:tan(atan2(1em, 1px));zoom:calc(var(--x)/10)	10 ; 1
+9 [[\"--x\",\"<length>\",false,\"1px\"]] font-size:10px | font-size:20px;--x:2em;--y:var(--x);font-variation-settings:\"xhgt\" calc(100 * sign(var(--y)))	20px ; 20px
+10 [] font-size:10px | font-size:20px;font-size-adjust:calc(tan(atan2(1em, 1px)));letter-spacing:1em;word-spacing:1em;text-indent:1em;font-variation-settings:\"a123\" calc(tan(atan2(1em, 1px)))	10 ; 20px ; 20px ; 20px ; \"a123\" 10
+11 [[\"--x\",\"<length>\",false,\"1px\"]] font-size:10px | font-size:20px;--x:2em;letter-spacing:var(--x)	40px ; 40px
+12 [[\"--x\",\"<length>\",false,\"1px\"]] font-size:10px | font:20px/var(--x) serif;--x:2em	20px ; 20px
+13 [[\"--x\",\"<length>\",false,\"1px\"]] font-size:10px | font:var(--x)/2 serif;--x:2em	20px ; 40px ; 20px ; serif
+14 [[\"--x\",\"<length>\",false,\"1px\"]] font-size:10px | font:calc(20px * sign(var(--x))) serif;--x:2vw	16px ; 20px
+15 [[\"--x\",\"<length>\",false,\"10vw\"]]  | --y:var(--x)	80px ; 80px
+16 [[\"--x\",\"<color>\",false,\"red\"],[\"--y\",\"<length>\",false,\"1px\"]] color:red | color:blue;--x:currentcolor;--y:1em;border:var(--y) solid var(--x)	currentcolor ; 16px ; 16px solid rgb(0, 0, 255)
+17 [[\"--g\",\"<color>#\",false,\"red\"]]  | --g:red,lime;background:linear-gradient(var(--g))	rgb(255, 0, 0), rgb(0, 255, 0) ; linear-gradient(rgb(255, 0, 0), rgb(0, 255, 0))

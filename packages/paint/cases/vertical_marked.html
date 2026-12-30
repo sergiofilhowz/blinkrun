@@ -1,0 +1,11 @@
+<!DOCTYPE html><!-- shot {"width": 420, "height": 200} --><meta charset="utf-8">
+<!-- Marked text, a field, a button and list markers in vertical lines. -->
+<style>
+body { margin: 4px; font: 16px Arial }
+div { float: left; margin: 6px; height: 150px; border: 1px solid #888 }
+.rl { writing-mode: vertical-rl } .slr { writing-mode: sideways-lr }
+</style>
+<div class="rl"><input value="field" size="8"> <button>Go on</button></div>
+<div class="slr"><button>Go on</button> text</div>
+<div class="rl"><ul style="margin:0"><li>disc<li>two</ul><ol style="margin:0"><li>one<li>two</ol></div>
+<div class="rl" data-from="5" data-to="28">some marked text in lines that wrap</div>

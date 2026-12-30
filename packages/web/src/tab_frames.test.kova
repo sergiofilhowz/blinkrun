@@ -1,0 +1,53 @@
+import jsvm
+import std::testing
+
+fn (s: Street).home(name: String) Home {
+    return s.tabs[0].home_of(MAIN_FRAME, s.global_of(name))
+}
+
+fn (s: Street).global_of(name: String) jsvm::Value {
+    var vm: jsvm::Vm = s.tabs[0].vm.clone()
+    var page: Page = s.tabs[0].page.clone()
+    let global: jsvm::Value = page.realm.global
+    let value: jsvm::Value!jsvm::Thrown = vm->get_named(mut page, global, name)
+    if value.error != null {
+        panic("${name} threw")
+    }
+    return value
+}
+
+test "what stands for an object of another frame tells where that lives" {
+    var s = Street.open()
+    s->run(
+        0,
+        "const f = document.body.appendChild(document.createElement('iframe')); var there = f.contentDocument.body, its = f.contentWindow, mine = document.body, five = 5; 0",
+    )
+    s->settle()
+    let child: u32 = s.tabs[0].page.children[0].tab.page.frame
+    let body: Home = s.home("there")
+    testing::expect(body.frame == child)
+    let page: Page = s.tabs[0].page.children[0].tab.page
+    testing::expect(
+        page.node_of(s.tabs[0].page.children[0].tab.vm, body.value) == page.body_of(page.document),
+    )
+    let window: Home = s.home("its")
+    testing::expect(window.frame == child && window.value == page.realm.global)
+    testing::expect(s.home("mine").frame == MAIN_FRAME)
+    testing::expect(s.home("five").value == jsvm::Value.int(5))
+}
+
+test "an object of another frame as this one has it" {
+    var s = Street.open()
+    s->run(
+        0,
+        "const f = document.body.appendChild(document.createElement('iframe')); var there = f.contentDocument.body, mine = document.body; 0",
+    )
+    s->settle()
+    let body: Home = s.home("there")
+    let there: jsvm::Value = s.global_of("there")
+    testing::expect(s.tabs[0]->seen_from(MAIN_FRAME, body) == there)
+    let mine = Home{ frame: MAIN_FRAME, value: s.global_of("mine") }
+    let shown: jsvm::Value = s.tabs[0]->seen_from(body.frame, mine)
+    let back: Home = s.tabs[0].home_of(body.frame, shown)
+    testing::expect(shown != mine.value && back.value == mine.value && back.frame == MAIN_FRAME)
+}

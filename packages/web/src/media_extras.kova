@@ -1,0 +1,294 @@
+import dom
+import jsvm
+import std::math
+import std::mem
+
+// What stands around a media element: its sink, players elsewhere, picture in picture, callbacks of
+// frames, and the objects of `lib/media_session.js` and `lib/media_streams.js` for it, for the
+// document and for the navigator.
+
+const SESSION_FILE: String = "media_session.js"
+const STREAMS_FILE: String = "media_streams.js"
+
+// How long a frame of a video stands. What the files say of it isn't read.
+const VIDEO_FRAME_MS: f64 = 1000.0 / 30.0
+
+// A `requestVideoFrameCallback` that waits for its frame.
+pub struct FrameAsk {
+    pub id: u32,
+    pub callback: jsvm::Value,
+}
+
+// ---- for the files of lib/ -------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->internals_later(callback: jsvm::Value) {
+    p->post(STEP_CALL, 0, 0, callback)
+}
+
+pub fn (p: mut Page)->internals_after(delay: f64, callback: jsvm::Value) {
+    let due: f64 = p.clock.time() + math::max(delay, 0.0)
+    p.timers->add_step(due, Task{ step: STEP_CALL, value: callback, .. })
+}
+
+pub fn (p: Page).internals_now() f64 {
+    return p.clock.time()
+}
+
+pub fn (_: Page).internals_sound_length(vm: jsvm::Vm, bytes: jsvm::Value) f64 {
+    let held: ?[]u8 = vm.bytes_of(bytes)
+    if held == null {
+        return 0.0
+    }
+    let info: ?MediaInfo = read_media(held, true)
+    if info == null || !info.has_audio {
+        return 0.0
+    }
+    return info.length
+}
+
+pub fn (p: mut Page)->internals_dispatch(vm: mut jsvm::Vm, target: Target, event: jsvm::Value) {
+    let last = u32(CLASS_LASTS[usize(CLASS_EVENT)])
+    let e: u32 = p.handle_of(vm, event, CLASS_EVENT, last)
+    if e != 0 {
+        p.dom_events->at(e).trusted = true
+        p->dispatch(mut vm, e, target)
+    }
+}
+
+// ---- every media element ------------------------------------------------------------------------------------------------
+
+// There is only the default sink, whose name is empty.
+pub fn (_: Page).html_media_element_sink_id(_: u32) String {
+    return ""
+}
+
+pub fn (p: mut Page)->html_media_element_set_sink_id(
+    vm: mut jsvm::Vm,
+    _: u32,
+    sink_id: String,
+) jsvm::Value!jsvm::Thrown {
+    let sink: jsvm::Value = vm->string(sink_id)
+    return try p->call_library(mut vm, SESSION_FILE, "setSink", [sink])
+}
+
+pub fn (p: mut Page)->html_media_element_remote(
+    vm: mut jsvm::Vm,
+    this: u32,
+) jsvm::Value!jsvm::Thrown {
+    let element: jsvm::Value = p->wrap_node(mut vm, this)
+    return try p->call_library(mut vm, SESSION_FILE, "remoteOf", [element])
+}
+
+pub fn (p: mut Page)->html_media_element_controls_list(this: u32) u32 {
+    return p->token_list(this, p.dom.atoms->intern("controlslist"))
+}
+
+// Of what was shown, so much: nobody counts bytes.
+const BYTES_OF_FRAME: u32 = 250
+
+pub fn (p: Page).html_media_element_webkit_audio_decoded_byte_count(this: u32) u32 {
+    let it: ?MediaElement = p.media_element(this)
+    if it == null || !it.info.has_audio {
+        return 0
+    }
+    return p.shown_frames(this) * BYTES_OF_FRAME
+}
+
+pub fn (p: Page).html_media_element_webkit_video_decoded_byte_count(this: u32) u32 {
+    return p.shown_frames(this) * BYTES_OF_FRAME
+}
+
+pub fn (_: Page).html_media_element_media_keys(_: u32) jsvm::Value {
+    return jsvm::NULL
+}
+
+pub fn (p: mut Page)->html_media_element_set_media_keys(
+    vm: mut jsvm::Vm,
+    _: u32,
+    _: jsvm::Value,
+) jsvm::Value!jsvm::Thrown {
+    return try p->call_library(mut vm, SESSION_FILE, "setSink", [])
+}
+
+pub fn (p: mut Page)->html_media_element_capture_stream(
+    vm: mut jsvm::Vm,
+    this: u32,
+) jsvm::Value!jsvm::Thrown {
+    let it: ?MediaElement = p.media_element(this)
+    let sounds: bool = it != null && it.ready != HAVE_NOTHING && it.info.has_audio
+    let shows: bool = it != null && it.ready != HAVE_NOTHING && it.info.width > 0
+    return try p->call_library(
+        mut vm,
+        STREAMS_FILE,
+        "captureVideo",
+        [jsvm::Value.boolean(sounds), jsvm::Value.boolean(shows)],
+    )
+}
+
+pub fn (p: mut Page)->html_canvas_element_capture_stream(
+    vm: mut jsvm::Vm,
+    this: u32,
+) jsvm::Value!jsvm::Thrown {
+    let element: jsvm::Value = p->wrap_node(mut vm, this)
+    return try p->call_library(mut vm, STREAMS_FILE, "captureCanvas", [element])
+}
+
+// ---- videos -----------------------------------------------------------------------------------------------------------------
+
+// How many frames of it were shown, by the time that played.
+fn (p: Page).shown_frames(node: u32) u32 {
+    let it: ?MediaElement = p.media_element(node)
+    if it == null || it.info.width == 0 || it.ready < HAVE_CURRENT_DATA {
+        return 0
+    }
+    var seconds: f64 = it.time_at(p.clock.time()) - it.position
+    for range in it.played {
+        seconds += range[1] - range[0]
+    }
+    return 1 + it.seeks + u32(math::max(seconds, 0.0) * 1000.0 / VIDEO_FRAME_MS)
+}
+
+pub fn (p: Page).html_video_element_webkit_decoded_frame_count(this: u32) u32 {
+    return p.shown_frames(this)
+}
+
+pub fn (_: Page).html_video_element_webkit_dropped_frame_count(_: u32) u32 {
+    return 0
+}
+
+pub fn (p: mut Page)->html_video_element_get_video_playback_quality(
+    vm: mut jsvm::Vm,
+    this: u32,
+) jsvm::Value!jsvm::Thrown {
+    let count = jsvm::Value.number(f64(p.shown_frames(this)))
+    return try p->call_library(mut vm, SESSION_FILE, "qualityOf", [count])
+}
+
+pub fn (p: mut Page)->html_video_element_request_picture_in_picture(
+    vm: mut jsvm::Vm,
+    this: u32,
+) jsvm::Value!jsvm::Thrown {
+    let element: jsvm::Value = p->wrap_node(mut vm, this)
+    return try p->call_library(mut vm, SESSION_FILE, "openPicture", [element])
+}
+
+pub fn (_: Page).document_picture_in_picture_enabled(_: u32) bool {
+    return true
+}
+
+pub fn (p: mut Page)->document_picture_in_picture_element(
+    vm: mut jsvm::Vm,
+    _: u32,
+) dom::NodeId!jsvm::Thrown {
+    // Who never asked for a picture has none.
+    if !p.has_library(SESSION_FILE) {
+        return 0
+    }
+    let element: jsvm::Value = try p->call_library(mut vm, SESSION_FILE, "pictureElement", [])
+    return p.handle_of(vm, element, CLASS_NODE, u32(CLASS_LASTS[usize(CLASS_NODE)]))
+}
+
+pub fn (p: mut Page)->document_exit_picture_in_picture(
+    vm: mut jsvm::Vm,
+    _: u32,
+) jsvm::Value!jsvm::Thrown {
+    return try p->call_library(mut vm, SESSION_FILE, "closePicture", [])
+}
+
+// ---- callbacks of frames ------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->html_video_element_request_video_frame_callback(
+    this: u32,
+    callback: jsvm::Value,
+) u32 {
+    let it: mut MediaElement = mut p->media_state(this)
+    it.last_ask += 1
+    let id: u32 = it.last_ask
+    it.asks->push(FrameAsk{ id: id, callback: callback })
+    p->plan_frame(this)
+    return id
+}
+
+pub fn (p: mut Page)->html_video_element_cancel_video_frame_callback(this: u32, handle: u32) {
+    let known: ?MediaElement = p.media_element(this)
+    if known == null {
+        return
+    }
+    let asks: List<FrameAsk> = known.asks.clone()
+    var kept = List<FrameAsk>.new()
+    for ask in asks {
+        if ask.id != handle {
+            kept->push(ask)
+        }
+    }
+    p->media_state(this).asks = own kept
+}
+
+// While it plays, a frame follows the other; nobody counts them when nobody asked.
+fn (p: mut Page)->plan_frame(node: u32) {
+    let now: f64 = p.clock.time()
+    let it: mut MediaElement = mut p->media_state(node)
+    if it.asks.len() == 0 || it.frame_waits || it.since == 0.0 || it.info.width == 0 {
+        return
+    }
+    it.frame_waits = true
+    p.timers->add_step(now + VIDEO_FRAME_MS, Task{ step: STEP_MEDIA_FRAME, a: node, .. })
+}
+
+// A new frame is there to see: the first one, or the one where it moved to.
+fn (p: mut Page)->show_frame(node: u32) {
+    let it: mut MediaElement = mut p->media_state(node)
+    if it.asks.len() == 0 || it.frame_waits || it.info.width == 0 {
+        return
+    }
+    it.frame_waits = true
+    p->post(STEP_MEDIA_FRAME, node, 0, jsvm::UNDEFINED)
+}
+
+fn (p: mut Page)->tell_frame(vm: mut jsvm::Vm, node: u32) {
+    if !p.graphics.media.elements.contains(node) {
+        return
+    }
+    let now: f64 = p.clock.time()
+    let time = jsvm::Value.number(p.media_time(node))
+    let count: u32 = p.shown_frames(node)
+    let it: mut MediaElement = mut p->media_state(node)
+    it.frame_waits = false
+    let asks: List<FrameAsk> = mem::replace(mut it.asks, List<FrameAsk>.new())
+    let width = jsvm::Value.number(f64(it.info.width))
+    let height = jsvm::Value.number(f64(it.info.height))
+    let stamp = jsvm::Value.number(now - p.clock.origin)
+    for ask in asks {
+        let about: jsvm::Value = vm->object()
+        put_member(mut vm, about, "expectedDisplayTime", stamp)
+        put_member(mut vm, about, "height", height)
+        put_member(mut vm, about, "mediaTime", time)
+        put_member(mut vm, about, "presentationTime", stamp)
+        put_member(mut vm, about, "presentedFrames", jsvm::Value.number(f64(count)))
+        put_member(mut vm, about, "processingDuration", jsvm::Value.number(0.001))
+        put_member(mut vm, about, "width", width)
+        let done: jsvm::Value!jsvm::Thrown = vm->call(
+            mut p,
+            ask.callback,
+            jsvm::UNDEFINED,
+            [stamp, about],
+        )
+        if done.error != null {
+            p->report_thrown(mut vm, done.error)
+        }
+    }
+}
+
+// ---- the navigator --------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->navigator_media_session(vm: mut jsvm::Vm) jsvm::Value!jsvm::Thrown {
+    return try p->call_library(mut vm, SESSION_FILE, "sessionOf", [])
+}
+
+pub fn (p: mut Page)->navigator_media_capabilities(vm: mut jsvm::Vm) jsvm::Value!jsvm::Thrown {
+    return try p->call_library(mut vm, SESSION_FILE, "capabilitiesOf", [])
+}
+
+pub fn (p: mut Page)->navigator_media_devices(vm: mut jsvm::Vm) jsvm::Value!jsvm::Thrown {
+    return try p->call_library(mut vm, STREAMS_FILE, "devicesOf", [])
+}

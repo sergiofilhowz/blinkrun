@@ -1,0 +1,60 @@
+import jsvm
+
+// `page.pdf()`: the document is laid out for paper, and is what it was afterwards. Pages hear of it
+// as in Chromium: by `beforeprint` and `afterprint` and by their media queries. The window keeps
+// its size, so nothing says `resize`, and no frame is drawn in between, so observers of sizes see
+// nothing.
+
+// Lays the documents out for paper of a size, that of its inside. What it looks like is for the
+// caller to paint.
+pub fn (t: mut Tab)->begin_print(paper: Size) {
+    if t.page.view.on_screen != null {
+        return
+    }
+    t->for_all(fn(p: mut Page, vm: mut jsvm::Vm) {
+        p->tell_print(mut vm, "beforeprint")
+    })
+    t->for_all(fn(p: mut Page, _: mut jsvm::Vm) {
+        p.view.on_screen = OnScreen{ window: p.options.viewport, media: p.options.media }
+    })
+    var media: Media = t.page.options.media
+    media.print = true
+    t.page.options.viewport = paper
+    t.page->viewport_changed()
+    t.page->set_media(media)
+    t->for_all(Page.run_media_queries)
+}
+
+pub fn (t: mut Tab)->end_print() {
+    let before: ?OnScreen = t.page.view.on_screen
+    if before == null {
+        return
+    }
+    t.page.options.viewport = before.window
+    t.page->viewport_changed()
+    t.page->set_media(before.media)
+    // The frames have their sizes back before anything could call that a change.
+    t.page->ensure_all(true)
+    t->for_all(fn(p: mut Page, _: mut jsvm::Vm) {
+        p.view.on_screen = null
+    })
+    t->for_all(fn(p: mut Page, vm: mut jsvm::Vm) {
+        p->tell_print(mut vm, "afterprint")
+    })
+    t->for_all(Page.run_media_queries)
+}
+
+fn (p: mut Page)->tell_print(vm: mut jsvm::Vm, name: String) {
+    // Workers are among those that belong to a page.
+    if p.is_worker() {
+        return
+    }
+    p->fire_named(mut vm, WINDOW_TARGET, name, EVENT_PLAIN)
+    p->checkpoint(mut vm)
+}
+
+// What a document that is being printed goes back to.
+pub struct OnScreen {
+    pub window: Size,
+    pub media: Media,
+}

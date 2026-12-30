@@ -1,0 +1,74 @@
+{"job": "fb4145904b1a", "answer": {"steps": [null, "<p><br></p> | p:0 | beforeinput deleteContentBackward # abc:1~# abc:4; input deleteContentBackward "], "errors": []}}
+{"job": "777b9fcdd1e2", "answer": {"steps": [null, "<p><br></p> | p:0 | beforeinput deleteContentForward # abc:1~# abc:4; input deleteContentForward "], "errors": []}}
+{"job": "b3a9baebe4dd", "answer": {"steps": [null, "<p><br></p> | p:0 | beforeinput deleteContentBackward #abc :0~#abc :3; input deleteContentBackward "], "errors": []}}
+{"job": "614da07435bd", "answer": {"steps": [null, "<p><br></p> | p:0 | beforeinput deleteContentForward #abc :0~#abc :3; input deleteContentForward "], "errors": []}}
+{"job": "8e219d7cba8c", "answer": {"steps": [null, "<p><br></p> | p:0 | beforeinput deleteContentBackward #  abc  :2~#  abc  :5; input deleteContentBackward "], "errors": []}}
+{"job": "99331cdb3490", "answer": {"steps": [null, "<p><br></p> | p:0 | beforeinput deleteContentForward #  abc  :2~#  abc  :5; input deleteContentForward "], "errors": []}}
+{"job": "47a39421145a", "answer": {"steps": [null, "<p><br></p> | p:0 | beforeinput deleteContentBackward # abc :1~# abc :4; input deleteContentBackward "], "errors": []}}
+{"job": "a2c0175b5aac", "answer": {"steps": [null, "<p><br></p> | p:0 | beforeinput deleteContentForward # abc :1~# abc :4; input deleteContentForward "], "errors": []}}
+{"job": "b13d493ffe0a", "answer": {"steps": [null, "<p><br></p> | p:0 | beforeinput deleteContentBackward #abc:0~#abc:3; input deleteContentBackward "], "errors": []}}
+{"job": "b0d6c10d54c5", "answer": {"steps": [null, "<p><br></p> | p:0 | beforeinput deleteContentForward #abc:0~#abc:3; input deleteContentForward "], "errors": []}}
+{"job": "81da7e86d44a", "answer": {"steps": [null, "<p><br></p> | p:0 | beforeinput deleteContentBackward #abc :0~#abc :3; input deleteContentBackward "], "errors": []}}
+{"job": "329fb90f6e4f", "answer": {"steps": [null, "<p><br></p> | p:0 | beforeinput deleteContentForward #abc :0~#abc :3; input deleteContentForward "], "errors": []}}
+{"job": "34ea5274be86", "answer": {"steps": [null, " <p><br></p>  | p:0 | beforeinput deleteContentBackward #abc:0~#abc:3; input deleteContentBackward "], "errors": []}}
+{"job": "0bf9e33a6b04", "answer": {"steps": [null, " <p><br></p>  | p:0 | beforeinput deleteContentForward #abc:0~#abc:3; input deleteContentForward "], "errors": []}}
+{"job": "6c5f37ac7cfb", "answer": {"steps": [null, "<br><p>def</p>  | div:0 | beforeinput deleteContentBackward # abc :1~# abc :4; input deleteContentBackward "], "errors": []}}
+{"job": "ca66dd1ca75f", "answer": {"steps": [null, "<br><p>def</p>  | div:0 | beforeinput deleteContentForward # abc :1~# abc :4; input deleteContentForward "], "errors": []}}
+{"job": "8cdcc6c9165e", "answer": {"steps": [null, "<p>def</p><br> | div:1 | beforeinput deleteContentBackward # abc :1~# abc :4; input deleteContentBackward "], "errors": []}}
+{"job": "b0f048aac984", "answer": {"steps": [null, "<p>def</p><br> | div:1 | beforeinput deleteContentForward # abc :1~# abc :4; input deleteContentForward "], "errors": []}}
+{"job": "517e99aeb1da", "answer": {"steps": [null, "<p>x<br><br></p> | p:2 | beforeinput deleteContentBackward # abc :1~# abc :4; input deleteContentBackward "], "errors": []}}
+{"job": "8f28e0652c36", "answer": {"steps": [null, "<p>x<br><br></p> | p:2 | beforeinput deleteContentForward # abc :1~# abc :4; input deleteContentForward "], "errors": []}}
+{"job": "ffcd011a6066", "answer": {"steps": [null, "<p><br>x</p> | p:0 | beforeinput deleteContentBackward # abc :1~# abc :4; input deleteContentBackward "], "errors": []}}
+{"job": "be23e4eb658d", "answer": {"steps": [null, "<p><br>x</p> | p:0 | beforeinput deleteContentForward # abc :1~# abc :4; input deleteContentForward "], "errors": []}}
+{"job": "d05f05e69e3f", "answer": {"steps": [null, "<div>ab<hr> def</div> | #ab:2 | beforeinput deleteContentBackward #abc :2~#abc :3; input deleteContentBackward "], "errors": []}}
+{"job": "a82114e6c19c", "answer": {"steps": [null, "<div>abc def</div> | #abc:3 | beforeinput deleteContentForward #abc :4~div:1; input deleteContentForward "], "errors": []}}
+{"job": "0fbba902b3a6", "answer": {"steps": [null, "<div>abcdef</div> | #abc:3 | beforeinput deleteContentBackward div:2~# def:0; input deleteContentBackward "], "errors": []}}
+{"job": "82254448b16c", "answer": {"steps": [null, "<div>abc<hr>ef</div> | #ef:0 | beforeinput deleteContentForward # def:1~# def:2; input deleteContentForward "], "errors": []}}
+{"job": "7c2f2d6d1bd9", "answer": {"steps": [null, "<div>abcdef</div> | #abc:3 | beforeinput deleteContentBackward div:2~# def:0; input deleteContentBackward "], "errors": []}}
+{"job": "ffeb6e1b5e8c", "answer": {"steps": [null, "<div>abc<hr>ef</div> | #ef:0 | beforeinput deleteContentForward # def:1~# def:2; input deleteContentForward "], "errors": []}}
+{"job": "75f60a2c1ec9", "answer": {"steps": [null, "<div>ab<hr>def</div> | #ab:2 | beforeinput deleteContentBackward #abc:2~#abc:3; input deleteContentBackward "], "errors": []}}
+{"job": "50cf2f838b1d", "answer": {"steps": [null, "<div>abcdef</div> | #abc:3 | beforeinput deleteContentForward #abc:3~div:1; input deleteContentForward "], "errors": []}}
+{"job": "6d2d42ad70c0", "answer": {"steps": [null, "<div>abcdef</div> | #abc:3 | beforeinput deleteContentBackward div:2~#def:0; input deleteContentBackward "], "errors": []}}
+{"job": "3bb70e549d30", "answer": {"steps": [null, "<div>abc<hr>ef</div> | #ef:0 | beforeinput deleteContentForward #def:0~#def:1; input deleteContentForward "], "errors": []}}
+{"job": "3a6b938a1fff", "answer": {"steps": [null, "<p>abc</p><p>def</p> | #def:0 | beforeinput deleteContentBackward div:2~p:0; input deleteContentBackward "], "errors": []}}
+{"job": "c72cc129ca70", "answer": {"steps": [null, "<p>abc</p><hr><p>ef</p> | #ef:0 | beforeinput deleteContentForward #def:0~#def:1; input deleteContentForward "], "errors": []}}
+{"job": "ed0b7a88384d", "answer": {"steps": [null, "<p>ab</p><hr><p>def</p> | #ab:2 | beforeinput deleteContentBackward #abc:2~#abc:3; input deleteContentBackward "], "errors": []}}
+{"job": "e88078ea2477", "answer": {"steps": [null, "<p>abc</p><p>def</p> | #abc:3 | beforeinput deleteContentForward #abc:3~div:1; input deleteContentForward "], "errors": []}}
+{"job": "d41654b5acda", "answer": {"steps": [null, "<div>abcdef</div> | #abc:3 | beforeinput deleteContentBackward #abc :4~# def:0; input deleteContentBackward "], "errors": []}}
+{"job": "78e22dc5d4b4", "answer": {"steps": [null, "<div>abcdef</div> | #abc:3 | beforeinput deleteContentForward #abc :4~# def:0; input deleteContentForward "], "errors": []}}
+{"job": "34e1bd35aa33", "answer": {"steps": [null, "<div>abcdef</div> | #abc:3 | beforeinput deleteContentBackward #abc:3~#def:0; input deleteContentBackward "], "errors": []}}
+{"job": "f0a84ed800c2", "answer": {"steps": [null, "<div>abcdef</div> | #abc:3 | beforeinput deleteContentForward #abc:3~#def:0; input deleteContentForward "], "errors": []}}
+{"job": "012e54a3b394", "answer": {"steps": [null, "<div>abc <b>def</b></div> | #abc :4 | beforeinput deleteContentBackward div:2~b:0; input deleteContentBackward "], "errors": []}}
+{"job": "edca46072a6f", "answer": {"steps": [null, "<div>abc <hr> <b>ef</b></div> | #ef:0 | beforeinput deleteContentForward #def:0~#def:1; input deleteContentForward "], "errors": []}}
+{"job": "fe76d2fd5f1d", "answer": {"steps": [null, "<p>abc&nbsp; &nbsp;def</p> | #abc   def:3 | beforeinput deleteContentBackward #abc   :6~pre:0; input deleteContentBackward "], "errors": []}}
+{"job": "d121ec05031e", "answer": {"steps": [null, "<p>abc   </p><pre>  def</pre> | #  def:0 | beforeinput deleteContentForward #   def:0~#   def:1; input deleteContentForward "], "errors": []}}
+{"job": "1947c96b6cbc", "answer": {"steps": [null, "<p>abcdef</p> | #abcdef:3 | beforeinput deleteContentBackward #abc  :5~p:0; input deleteContentBackward "], "errors": []}}
+{"job": "b6a03c95e65b", "answer": {"steps": [null, "<p>abc  </p><p>ef</p> | #ef:0 | beforeinput deleteContentForward #  def:2~#  def:3; input deleteContentForward "], "errors": []}}
+{"job": "0cef9d7172a6", "answer": {"steps": [null, "<p>ab</p><p>  def</p> | #ab:2 | beforeinput deleteContentBackward #abc  :2~#abc  :3; input deleteContentBackward "], "errors": []}}
+{"job": "344cbabb3c79", "answer": {"steps": [null, "<p>abcdef</p> | #abcdef:3 | beforeinput deleteContentForward #abc  :5~p:0; input deleteContentForward "], "errors": []}}
+{"job": "20d0391c7156", "answer": {"steps": [null, "<pre>abc  def</pre> | #abc  def:5 | beforeinput deleteContentBackward #abc  :5~p:0; input deleteContentBackward "], "errors": []}}
+{"job": "61bdbcfee218", "answer": {"steps": [null, "<pre>abc  </pre><p>ef</p> | #ef:0 | beforeinput deleteContentForward #  def:2~#  def:3; input deleteContentForward "], "errors": []}}
+{"job": "702d9dfb8e90", "answer": {"steps": [null, "<p>abcghi</p> | #abc:3 | beforeinput deleteContentBackward #abc:3~#ghi:0; input deleteContentBackward "], "errors": []}}
+{"job": "7b4e6a5a1ec9", "answer": {"steps": [null, "<p>abcghi</p> | #abc:3 | beforeinput deleteContentForward #abc:3~#ghi:0; input deleteContentForward "], "errors": []}}
+{"job": "3bb6c232c248", "answer": {"steps": [null, "<p>abcghi</p> | #abc:3 | beforeinput deleteContentBackward #abc:3~#ghi:0; input deleteContentBackward "], "errors": []}}
+{"job": "68d02e906782", "answer": {"steps": [null, "<p>abcghi</p> | #abc:3 | beforeinput deleteContentForward #abc:3~#ghi:0; input deleteContentForward "], "errors": []}}
+{"job": "29aa4ed67021", "answer": {"steps": [null, "<p>abcghi</p> | #abc:3 | beforeinput deleteContentBackward #abc:3~#ghi:0; input deleteContentBackward "], "errors": []}}
+{"job": "f1fd5429bd13", "answer": {"steps": [null, "<p>abc<span contenteditable=\"false\">def</span>hi</p> | #hi:0 | beforeinput deleteContentForward #ghi:0~#ghi:1; input deleteContentForward "], "errors": []}}
+{"job": "5fa757f8233a", "answer": {"steps": [null, "<p>ab<span contenteditable=\"false\">def</span>ghi</p> | #ab:2 | beforeinput deleteContentBackward #abc:2~#abc:3; input deleteContentBackward "], "errors": []}}
+{"job": "1ad14e18227b", "answer": {"steps": [null, "<p>abcghi</p> | #abc:3 | beforeinput deleteContentForward #abc:3~#ghi:0; input deleteContentForward "], "errors": []}}
+{"job": "352186b0c813", "answer": {"steps": [null, "<br> | div:0 | beforeinput deleteContentBackward p:0~p:1; input deleteContentBackward "], "errors": []}}
+{"job": "93d191a2e994", "answer": {"steps": [null, "<br> | div:0 | beforeinput deleteContentForward p:0~p:1; input deleteContentForward "], "errors": []}}
+{"job": "ba715fd8935c", "answer": {"steps": [null, "<p>abcghi</p> | #abc:3 | beforeinput deleteContentBackward p:1~p:2; input deleteContentBackward "], "errors": []}}
+{"job": "9dbbe9dbe7ca", "answer": {"steps": [null, "<p>abcghi</p> | #abc:3 | beforeinput deleteContentForward p:1~p:2; input deleteContentForward "], "errors": []}}
+{"job": "e73c33986f3e", "answer": {"steps": [null, "<p>abcghi</p> | #abc:3 | beforeinput deleteContentBackward p:1~p:2; input deleteContentBackward "], "errors": []}}
+{"job": "eab763c978a3", "answer": {"steps": [null, "<p>abc<img>hi</p> | p:2 | beforeinput deleteContentForward #ghi:0~#ghi:1; input deleteContentForward "], "errors": []}}
+{"job": "f402fdc2efa5", "answer": {"steps": [null, "<p>a &nbsp;b</p> | #a :2 | beforeinput deleteContentBackward p:1~p:2; input deleteContentBackward "], "errors": []}}
+{"job": "1d7af57e81eb", "answer": {"steps": [null, "<p>a <img>b</p> | p:2 | beforeinput deleteContentForward # b:0~# b:1; input deleteContentForward "], "errors": []}}
+{"job": "da89facf83b4", "answer": {"steps": [null, "<p>a &nbsp;b</p> | #a :2 | beforeinput deleteContentBackward p:1~p:2; input deleteContentBackward "], "errors": []}}
+{"job": "513cd9a63e6a", "answer": {"steps": [null, "<p>a &nbsp;b</p> | #a :2 | beforeinput deleteContentForward p:1~p:2; input deleteContentForward "], "errors": []}}
+{"job": "8e8a5753f1fd", "answer": {"steps": [null, "<p>a&nbsp; c</p> | #a  c:2 | beforeinput deleteContentBackward #a b c:2~#a b c:3; input deleteContentBackward "], "errors": []}}
+{"job": "c8b6849fcf1a", "answer": {"steps": [null, "<p>a&nbsp; c</p> | #a  c:2 | beforeinput deleteContentForward #a b c:2~#a b c:3; input deleteContentForward "], "errors": []}}
+{"job": "d40021cc72e8", "answer": {"steps": [null, "<p>a&nbsp;</p> | #a :2 | beforeinput deleteContentBackward #a b:2~#a b:3; input deleteContentBackward "], "errors": []}}
+{"job": "9a5b7c54ed95", "answer": {"steps": [null, "<p>a&nbsp;</p> | #a :2 | beforeinput deleteContentForward #a b:2~#a b:3; input deleteContentForward "], "errors": []}}
+{"job": "2ae1c08f8fd4", "answer": {"steps": [null, "<p>&nbsp;b</p> | # b:0 | beforeinput deleteContentBackward #a b:0~#a b:1; input deleteContentBackward "], "errors": []}}
+{"job": "ce8387a1809f", "answer": {"steps": [null, "<p>&nbsp;b</p> | # b:0 | beforeinput deleteContentForward #a b:0~#a b:1; input deleteContentForward "], "errors": []}}

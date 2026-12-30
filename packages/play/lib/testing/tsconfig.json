@@ -1,0 +1,8 @@
+{
+  "compilerOptions": {
+    "target": "es2024", "lib": ["es2024", "esnext.disposable", "esnext.iterator"], "module": "esnext", "moduleResolution": "bundler", "types": [],
+    "allowImportingTsExtensions": true, "noEmit": true, "strict": true, "erasableSyntaxOnly": true, "verbatimModuleSyntax": true
+  },
+  "include": ["../**/*.ts"],
+  "exclude": ["."]
+}

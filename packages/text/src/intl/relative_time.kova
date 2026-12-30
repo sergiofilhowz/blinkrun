@@ -1,0 +1,117 @@
+// Intl.RelativeTimeFormat: `in 3 days`, `yesterday`.
+
+import std
+import std::math
+
+const RELATIVE_UNITS: [8]String = [
+    "second",
+    "minute",
+    "hour",
+    "day",
+    "week",
+    "month",
+    "quarter",
+    "year",
+]
+
+pub struct RelativeTimeFormat {
+    bundle: Bundle,
+    width: String,  // what the keys of the style end in
+    is_auto: bool,
+    numbers: NumberFormat,
+    options: Options,
+    negotiated: Negotiated,
+}
+
+pub fn RelativeTimeFormat.new(requested: []String, options: Options) RelativeTimeFormat!IntlError {
+    try options.check("RelativeTimeFormat")
+    var negotiated: Negotiated = negotiate(requested, Service.Formats)
+    let numbering: String = try negotiated->choose_numbering(options)
+    let width: String
+    let style: String = options.text("style", "long")
+    if style != "long" {
+        width = "-${style}"
+    } else {
+        width = ""
+    }
+    var digits = Options.new()
+    digits->set("numberingSystem", numbering)
+    digits->set("roundingMode", "halfEven")
+    let numbers: NumberFormat = try NumberFormat.new([negotiated.data.clone()], digits)
+    return RelativeTimeFormat{
+        bundle: Bundle.of(negotiated.data),
+        width: own width,
+        is_auto: options.text("numeric", "always") == "auto",
+        numbers: own numbers,
+        options: options.clone(),
+        negotiated: own negotiated,
+    }
+}
+
+// The singular of a unit's name, or null if there is no such unit.
+pub fn relative_unit(name: String) ?String {
+    let singular: String = name.trim_suffix("s")
+    if RELATIVE_UNITS.contains(singular) {
+        return singular.clone()
+    }
+    return null
+}
+
+// The parts of the number are those of a NumberFormat, and in JavaScript they also carry the unit,
+// in the singular; what is around them is a literal.
+pub fn (f: RelativeTimeFormat).formatted(value: f64, unit: String) Formatted!IntlError {
+    if !math::is_finite(value) {
+        return range_error(
+            "Value need to be finite number for Intl.RelativeTimeFormat.prototype.format()",
+        )
+    }
+    let singular: ?String = relative_unit(unit)
+    if singular == null {
+        return range_error(
+            "Invalid unit argument for Intl.RelativeTimeFormat.prototype.format() '${unit}'",
+        )
+    }
+    var out = Formatted.empty()
+    let key: String = "r/${singular}${f.width}"
+    if f.is_auto && value > -2.1 && value < 2.1 {
+        // One in a hundred off is still tomorrow.
+        let hundredths: f64 = math::round(value * 100)
+        if hundredths % 100 == 0 {
+            let word: ?String = f.bundle.find("${key}/${i32(hundredths) / 100}")
+            if word != null {
+                out->push(PartKind.Literal, word)
+                return out
+            }
+        }
+    }
+    let direction: String
+    if math::copysign(1.0, value) < 0 {
+        direction = "past"
+    } else {
+        direction = "future"
+    }
+    let x: Decimal = Decimal.from_f64(math::abs(value))
+    let category: String = f.numbers.category(f.numbers.scale(x))
+    let form: String = (
+        f.bundle.find("${key}/${direction}/${category}")
+        ?? f.bundle.text("${key}/${direction}/other")
+    )
+    let around: ?std::Cut = form.cut("{0}")
+    if around == null {
+        out->push(PartKind.Literal, form)
+        return out
+    }
+    out->push(PartKind.Literal, around.before)
+    out->append(f.numbers.formatted(x))
+    out->push(PartKind.Literal, around.after)
+    return out
+}
+
+pub fn (f: RelativeTimeFormat).resolved() List<ResolvedOption> {
+    var out = Resolved{ list: List<ResolvedOption>.new() }
+    out->text("locale", f.negotiated.locale())
+    out->text("style", f.options.text("style", "long"))
+    out->text("numeric", f.options.text("numeric", "always"))
+    out->text("numberingSystem", f.numbers.numbering)
+    return out.list
+}

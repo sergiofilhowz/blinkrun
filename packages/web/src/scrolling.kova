@@ -1,0 +1,878 @@
+import css
+import dom
+import dom::names
+import jsvm
+import layout
+import net::url
+import std
+import std::math
+import std::mem
+
+// Scrolling: how far boxes go, where scripts and users send them, and the events of it, which come
+// with the next frame.
+
+// An event of a scroller that waits for the frame.
+struct ScrollEvent implements std::Equality {
+    // The document for the window.
+    node: u32,
+    ended: bool,
+}
+
+// A scroller on its way: `behavior: smooth`.
+struct Glide {
+    node: u32,
+    from: Point,
+    to: Point,
+    // Milliseconds of the page's clock.
+    begun: f64,
+    lasts: f64,
+}
+
+pub struct ScrollState {
+    events: List<ScrollEvent>,
+    glides: List<Glide>,
+    anchors: Map<u32, ScrollAnchor>,
+    held: List<HeldScroller>,
+    // Nodes that were taken out of the tree since the last layout.
+    gone: List<u32>,
+    // The element that the address names.
+    fragment: u32,
+    // Where the document was scrolled when its markup had been read, to show what its address
+    // names.
+    first: Point = Point{ x: 0.0, y: 0.0 },
+}
+
+pub fn ScrollState.new() ScrollState {
+    return ScrollState{
+        events: List<ScrollEvent>.new(),
+        glides: List<Glide>.new(),
+        anchors: Map<u32, ScrollAnchor>.new(),
+        held: List<HeldScroller>.new(),
+        gone: List<u32>.new(),
+        fragment: 0,
+        ..
+    }
+}
+
+// Where a script or user wants to go; null: stays.
+struct ScrollAsk {
+    x: ?f64,
+    y: ?f64,
+    smooth: ?bool,
+}
+
+// ---- scrollers ----------------------------------------------------------------------------------------------------------------------
+
+// The box that scrolls a node's contents: the viewport for the document, else the node's own when
+// it is a scroller; 0 for none.
+fn (p: Page).scroller_box(node: u32) layout::BoxId {
+    if node == p.document {
+        return p.view.boxes.tree.root
+    }
+    let b: layout::BoxId = p.own_box(node)
+    if b == 0 {
+        return 0
+    }
+    if p.box_style(b).scroll_container {
+        return b
+    }
+    let is_field: bool = p.view.boxes.tree.has(b, layout::TEXT_FIELD)
+    if is_field || p.view.boxes.tree.kind(b) == layout::BoxKind.Fieldset {
+        // A box within its own scrolls.
+        return p.view.boxes.scroller_of(node)
+    }
+    return 0
+}
+
+// How far a scroller is, in CSS pixels.
+pub fn (p: Page).scroll_offset(node: u32) Point {
+    let b: layout::BoxId = p.scroller_box(node)
+    if b == 0 {
+        return Point{ x: 0.0, y: 0.0 }
+    }
+    let at: layout::Offset = p.scrolled(b)
+    return Point{ x: f64(at.x) / UNIT, y: f64(at.y) / UNIT }
+}
+
+struct ScrollRange {
+    low: Point,
+    high: Point,
+}
+
+// The offsets a scroller can have, in screen pixels.
+fn (p: Page).scroll_range(b: layout::BoxId) ScrollRange {
+    let r: layout::ScrollRange
+    if b == p.view.boxes.tree.root {
+        r = p.page_range()
+    } else {
+        r = p.view.boxes.scroll_range(b)
+    }
+    return ScrollRange{
+        low: Point{ x: f64(r.min_x), y: f64(r.min_y) },
+        high: Point{ x: f64(r.max_x), y: f64(r.max_y) },
+    }
+}
+
+// Whether a scroller has room in the direction of `dx` or `dy`.
+pub fn (p: Page).can_scroll(node: u32, dx: f64, dy: f64) bool {
+    let b: layout::BoxId = p.scroller_box(node)
+    if b == 0 {
+        return false
+    }
+    let range: ScrollRange = p.scroll_range(b)
+    let at: Point = p.scroll_offset(node)
+    return (
+        (dx > 0.0 && at.x < range.high.x)
+        || (dx < 0.0 && at.x > range.low.x)
+        || (dy > 0.0 && at.y < range.high.y)
+        || (dy < 0.0 && at.y > range.low.y)
+    )
+}
+
+// Puts a scroller at a place, cut to what there is, on whole pixels; whether it moved. The events
+// follow with the frame.
+fn (p: mut Page)->put_scroll(node: u32, to: Point) bool {
+    let b: layout::BoxId = p.scroller_box(node)
+    if b == 0 {
+        return false
+    }
+    let range: ScrollRange = p.scroll_range(b)
+    let x: f64 = math::min(math::max(math::round(to.x), range.low.x), range.high.x)
+    let y: f64 = math::min(math::max(math::round(to.y), range.low.y), range.high.y)
+    let next = layout::Offset{ x: i32(x * UNIT), y: i32(y * UNIT) }
+    if next == p.scrolled(b) {
+        return false
+    }
+    p.view.boxes->scroll_to(node, next.x, next.y)
+    p.view.moves += 1
+    p.scrolling.anchors->remove(node)
+    p->ask_scroll_event(node, false)
+    return true
+}
+
+// The window's scroller is the document: `html` has its place.
+fn (p: Page).element_of_scroller(node: u32) u32 {
+    if node == p.document {
+        return p.dom.document_element(node)
+    }
+    return node
+}
+
+fn (p: mut Page)->ask_scroll_event(node: u32, ended: bool) {
+    p->note(p.element_of_scroller(node))
+    let it = ScrollEvent{ node: node, ended: ended }
+    p.input.mouse.is_doubted = true
+    if !p.scrolling.events.contains(it) {
+        p.scrolling.events->push(it)
+    }
+    p.frames.wanted = true
+}
+
+// Moves a scroller, at once or in steps.
+fn (p: mut Page)->send_scroll(node: u32, to: Point, smooth: ?bool) {
+    p->drop_glide(node)
+    let glides: bool = smooth ?? p.scrolls_smoothly(node)
+    if !glides || p.options.media.reduced_motion {
+        if p->put_scroll(node, to) {
+            p->ask_scroll_event(node, true)
+        }
+        return
+    }
+    let from: Point = p.scroll_offset(node)
+    let b: layout::BoxId = p.scroller_box(node)
+    if b == 0 {
+        return
+    }
+    let range: ScrollRange = p.scroll_range(b)
+    let end = Point{
+        x: math::min(math::max(to.x, range.low.x), range.high.x),
+        y: math::min(math::max(to.y, range.low.y), range.high.y),
+    }
+    let far: f64 = math::max(math::abs(end.x - from.x), math::abs(end.y - from.y))
+    if far < 1.0 {
+        return
+    }
+    p.scrolling.glides->push(
+        Glide{
+            node: node,
+            from: from,
+            to: end,
+            begun: p.clock.time(),
+            // As Chromium: the longer the way, the longer it takes, up to 0.72 s.
+            lasts: math::min(math::sqrt(far), 43.2) * FRAME_MS,
+        },
+    )
+    p.frames.wanted = true
+}
+
+// The element whose style says how a scroller scrolls: `html` for the window.
+fn (p: Page).styled_scroller(node: u32) u32 {
+    if node == p.document {
+        return p.dom.document_element(p.document)
+    }
+    return node
+}
+
+fn (p: Page).scrolls_smoothly(node: u32) bool {
+    let of: u32 = p.styled_scroller(node)
+    return of != 0 && p.styled.engine.style(of).scroll_behavior_smooth
+}
+
+fn (p: mut Page)->drop_glide(node: u32) {
+    p.scrolling.glides->keep_where(fn(it: Glide) bool {
+        return it.node != node
+    })
+}
+
+// `cubic-bezier(0.42, 0, 0.58, 1)` at a time from 0 to 1.
+fn eased(t: f64) f64 {
+    var low: f64 = 0.0
+    var high: f64 = 1.0
+    for _ in 0..<24 {
+        let s: f64 = (low + high) / 2.0
+        let x: f64 = (
+            3.0 * (1.0 - s) * (1.0 - s) * s * 0.42 + 3.0 * (1.0 - s) * s * s * 0.58 + s * s * s
+        )
+        if x < t {
+            low = s
+        } else {
+            high = s
+        }
+    }
+    let s: f64 = (low + high) / 2.0
+    return 3.0 * (1.0 - s) * s * s + s * s * s
+}
+
+// The frame's part: moves what glides, then tells of all that scrolled.
+fn (p: mut Page)->run_scrolling(vm: mut jsvm::Vm) {
+    p->run_autoscroll(mut vm)
+    if p.scrolling.glides.len() > 0 {
+        p->ensure_layout()
+        let glides: List<Glide> = mem::replace(mut p.scrolling.glides, List<Glide>.new())
+        let now: f64 = p.clock.time()
+        for it in glides {
+            let part: f64 = (now - it.begun) / it.lasts
+            if part >= 1.0 {
+                p->put_scroll(it.node, it.to)
+                p->ask_scroll_event(it.node, true)
+                continue
+            }
+            let done: f64 = eased(math::max(part, 0.0))
+            p->put_scroll(
+                it.node,
+                Point{
+                    x: it.from.x + (it.to.x - it.from.x) * done,
+                    y: it.from.y + (it.to.y - it.from.y) * done,
+                },
+            )
+            p.scrolling.glides->push(it)
+            p.frames.wanted = true
+        }
+    }
+    let events: List<ScrollEvent> = mem::replace(mut p.scrolling.events, List<ScrollEvent>.new())
+    for it in events {
+        let kind: u32
+        if it.ended {
+            kind = p.input.names.scrollend
+        } else {
+            kind = p.names.scroll
+        }
+        let flags: EventFlags
+        if it.node == p.document {
+            flags = EVENT_BUBBLES
+        } else {
+            flags = EVENT_PLAIN
+        }
+        p->fire(mut vm, Target.node(it.node), CLASS_EVENT, kind, flags)
+        p->checkpoint(mut vm)
+    }
+}
+
+// After a layout: what is shorter now can't be scrolled as far. Without an event, as in Chromium
+// for elements.
+fn (p: mut Page)->clamp_scrolls() {
+    if p.view.boxes.scrolls.len() == 0 {
+        return
+    }
+    var nodes = List<u32>.new()
+    for it in p.view.boxes.scrolls.entries() {
+        nodes->push(it.key)
+    }
+    for node in nodes {
+        if p.scroller_box(node) != 0 {
+            let at: Point = p.scroll_offset(node)
+            if p->put_scroll(node, at) {
+                p->ask_scroll_event(node, true)
+            }
+        }
+    }
+}
+
+// Scrolls by a wheel, a finger or a key, by CSS pixels; how far it went. `node` is the document for
+// the window.
+pub fn (p: mut Page)->scroll_node_by(_: mut jsvm::Vm, node: u32, dx: f64, dy: f64) Point {
+    p->ensure_layout()
+    p->drop_glide(node)
+    let before: Point = p.scroll_offset(node)
+    if p->put_scroll(node, Point{ x: before.x + dx, y: before.y + dy }) {
+        p->ask_scroll_event(node, true)
+    }
+    let after: Point = p.scroll_offset(node)
+    return Point{ x: after.x - before.x, y: after.y - before.y }
+}
+
+// ---- what scripts call ------------------------------------------------------------------------------------------------------------------
+
+fn finite(n: f64) f64 {
+    if math::is_finite(n) {
+        return n
+    }
+    return 0.0
+}
+
+// The arguments of `scroll`, `scrollTo` and `scrollBy`: two numbers, or options.
+fn (p: mut Page)->read_scroll(
+    vm: mut jsvm::Vm,
+    args: jsvm::Args,
+    where: u32,
+) ScrollAsk!jsvm::Thrown {
+    if args.count >= 2 {
+        let x: f64 = try p->value_number(mut vm, vm.arg(args, 0))
+        let y: f64 = try p->value_number(mut vm, vm.arg(args, 1))
+        return ScrollAsk{ x: finite(x), y: finite(y), smooth: null }
+    }
+    let options: ScrollToOptions = try p->read_scroll_to_options(mut vm, vm.arg(args, 0), where)
+    var ask = ScrollAsk{ x: null, y: null, smooth: smooth_of(options.behavior) }
+    if options.left != null {
+        ask.x = finite(options.left)
+    }
+    if options.top != null {
+        ask.y = finite(options.top)
+    }
+    return ask
+}
+
+fn smooth_of(behavior: String) ?bool {
+    match behavior {
+        "smooth" => return true
+        "instant" => return false
+        _ => return null
+    }
+}
+
+fn (p: mut Page)->scroll_as_asked(node: u32, ask: ScrollAsk, by: bool) {
+    p->ensure_layout()
+    let at: Point = p.scroll_offset(node)
+    var to: Point = at
+    if by {
+        to.x += ask.x ?? 0.0
+        to.y += ask.y ?? 0.0
+    } else {
+        to.x = ask.x ?? at.x
+        to.y = ask.y ?? at.y
+    }
+    p->send_scroll(node, to, ask.smooth)
+}
+
+pub fn (p: mut Page)->window_scroll_to(
+    vm: mut jsvm::Vm,
+    args: jsvm::Args,
+    where: u32,
+) !jsvm::Thrown {
+    let ask: ScrollAsk = try p->read_scroll(mut vm, args, where)
+    p->scroll_as_asked(p.document, ask, false)
+}
+
+pub fn (p: mut Page)->window_scroll(vm: mut jsvm::Vm, args: jsvm::Args, where: u32) !jsvm::Thrown {
+    let ask: ScrollAsk = try p->read_scroll(mut vm, args, where)
+    p->scroll_as_asked(p.document, ask, false)
+}
+
+pub fn (p: mut Page)->window_scroll_by(
+    vm: mut jsvm::Vm,
+    args: jsvm::Args,
+    where: u32,
+) !jsvm::Thrown {
+    let ask: ScrollAsk = try p->read_scroll(mut vm, args, where)
+    p->scroll_as_asked(p.document, ask, true)
+}
+
+// The scroller that `element.scrollTop` is about: the window's for `document.scrollingElement`. 0
+// for elements that don't scroll.
+fn (p: mut Page)->scroller_of(element: u32) u32 {
+    p->ensure_layout()
+    if p.is_page_scroller(element) {
+        return p.document
+    }
+    if p.scroller_box(element) != 0 {
+        return element
+    }
+    return 0
+}
+
+fn (p: mut Page)->scroll_element(
+    vm: mut jsvm::Vm,
+    this: u32,
+    args: jsvm::Args,
+    by: bool,
+    where: u32,
+) !jsvm::Thrown {
+    let ask: ScrollAsk = try p->read_scroll(mut vm, args, where)
+    let node: u32 = p->scroller_of(this)
+    if node != 0 {
+        p->scroll_as_asked(node, ask.zoomed(p.zoom_of_scroller(node)), by)
+    }
+}
+
+// Elements count in their own px, and scrollers in those of the window.
+fn (p: Page).zoom_of_scroller(node: u32) f64 {
+    if node == p.document {
+        return 1.0
+    }
+    let zoom: f32 = p.box_style(p.box(node)).zoom
+    if zoom <= 0.0 {
+        return 1.0
+    }
+    return f64(zoom)
+}
+
+fn (a: ScrollAsk).zoomed(zoom: f64) ScrollAsk {
+    var out: ScrollAsk = a
+    if a.x != null {
+        out.x = a.x * zoom
+    }
+    if a.y != null {
+        out.y = a.y * zoom
+    }
+    return out
+}
+
+// `scrollLeft` and `scrollTop`.
+fn (p: Page).scroll_told(node: u32) Point {
+    let at: Point = p.scroll_offset(node)
+    let zoom: f64 = p.zoom_of_scroller(node)
+    if zoom == 1.0 {
+        return at
+    }
+    return Point{ x: f64(f32(at.x / zoom)), y: f64(f32(at.y / zoom)) }
+}
+
+pub fn (p: mut Page)->element_scroll(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    args: jsvm::Args,
+    where: u32,
+) !jsvm::Thrown {
+    try p->scroll_element(mut vm, this, args, false, where)
+}
+
+pub fn (p: mut Page)->element_scroll_to(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    args: jsvm::Args,
+    where: u32,
+) !jsvm::Thrown {
+    try p->scroll_element(mut vm, this, args, false, where)
+}
+
+pub fn (p: mut Page)->element_scroll_by(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    args: jsvm::Args,
+    where: u32,
+) !jsvm::Thrown {
+    try p->scroll_element(mut vm, this, args, true, where)
+}
+
+pub fn (p: mut Page)->element_scroll_top(this: dom::NodeId) f64 {
+    let node: u32 = p->scroller_of(this)
+    if node == 0 {
+        return 0.0
+    }
+    return p.scroll_told(node).y
+}
+
+pub fn (p: mut Page)->element_scroll_left(this: dom::NodeId) f64 {
+    let node: u32 = p->scroller_of(this)
+    if node == 0 {
+        return 0.0
+    }
+    return p.scroll_told(node).x
+}
+
+pub fn (p: mut Page)->set_element_scroll_top(this: dom::NodeId, value: f64) {
+    let node: u32 = p->scroller_of(this)
+    if node != 0 {
+        let ask = ScrollAsk{ x: null, y: finite(value), smooth: null }
+        p->scroll_as_asked(node, ask.zoomed(p.zoom_of_scroller(node)), false)
+    }
+}
+
+pub fn (p: mut Page)->set_element_scroll_left(this: dom::NodeId, value: f64) {
+    let node: u32 = p->scroller_of(this)
+    if node != 0 {
+        let ask = ScrollAsk{ x: finite(value), y: null, smooth: null }
+        p->scroll_as_asked(node, ask.zoomed(p.zoom_of_scroller(node)), false)
+    }
+}
+
+// How far the window is scrolled.
+fn (p: mut Page)->window_offset() Point {
+    if p.view.boxes.scrolls.len() == 0 {
+        return Point{ x: 0.0, y: 0.0 }
+    }
+    p->ensure_layout()
+    return p.scroll_offset(p.document)
+}
+
+pub fn (p: mut Page)->window_scroll_x() f64 {
+    return p->window_offset().x
+}
+
+pub fn (p: mut Page)->window_scroll_y() f64 {
+    return p->window_offset().y
+}
+
+pub fn (p: mut Page)->window_page_x_offset() f64 {
+    return p->window_offset().x
+}
+
+pub fn (p: mut Page)->window_page_y_offset() f64 {
+    return p->window_offset().y
+}
+
+// ---- bringing something into view ----------------------------------------------------------------------------------------------------------
+
+fn place_of_word(word: String) ScrollPlace {
+    match word {
+        "start" => return ScrollPlace.Start
+        "center" => return ScrollPlace.Center
+        "end" => return ScrollPlace.End
+        _ => return ScrollPlace.Nearest
+    }
+}
+
+pub fn (p: mut Page)->element_scroll_into_view(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    arg: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    if arg.is_object() || arg.is_nullish() {
+        let options: ScrollIntoViewOptions = try p->read_scroll_into_view_options(
+            mut vm,
+            arg,
+            where,
+        )
+        let block_place: ScrollPlace = place_of_word(options.block)
+        let across: ScrollPlace = place_of_word(options.inline)
+        p->ensure_layout()
+        p->bring_into_view(this, null, block_place, across, smooth_of(options.behavior))
+        return
+    }
+    let block: ScrollPlace
+    if vm.truthy(arg) {
+        block = ScrollPlace.Start
+    } else {
+        block = ScrollPlace.End
+    }
+    p->ensure_layout()
+    p->bring_into_view(this, null, block, ScrollPlace.Nearest, null)
+}
+
+pub fn (p: mut Page)->element_scroll_into_view_if_needed(this: dom::NodeId, center: ?bool) {
+    p->ensure_layout()
+    let place: ScrollPlace
+    if center ?? true {
+        place = ScrollPlace.CenterIfNeeded
+    } else {
+        place = ScrollPlace.Nearest
+    }
+    p->bring_into_view(this, null, place, place, null)
+}
+
+// The same for the outside and for focus: at once. `rect` is in the node's border box, null for all
+// of it.
+pub fn (p: mut Page)->reveal(
+    _: mut jsvm::Vm,
+    node: u32,
+    rect: ?Rect,
+    block: ScrollPlace,
+    across: ScrollPlace,
+) {
+    p->ensure_layout()
+    p->bring_into_view(node, rect, block, across, false)
+}
+
+// Gives where it is in the window then.
+fn (p: mut Page)->bring_into_view(
+    node: u32,
+    rect: ?Rect,
+    block: ScrollPlace,
+    across: ScrollPlace,
+    smooth: ?bool,
+) Rect {
+    var n: u32 = node
+    // `display: contents` and the like have no box: their first descendant with one stands in.
+    if p.box(n) == 0 {
+        var at: u32 = p.dom.next_in_tree(node, node)
+        for at != 0 && p.box(at) == 0 {
+            at = p.dom.next_in_tree(at, node)
+        }
+        if at == 0 {
+            return p.rect(node)
+        }
+        n = at
+    }
+    var target: Rect = p.rect(n)
+    if rect != null {
+        target = Rect{
+            x: target.x + rect.x,
+            y: target.y + rect.y,
+            width: rect.width,
+            height: rect.height,
+        }
+    } else if p.dom.is_element(n) {
+        let s: css::Style = p.styled.engine.style(n)
+        target = Rect{
+            x: target.x - f64(s.scroll_margin_left),
+            y: target.y - f64(s.scroll_margin_top),
+            width: target.width + f64(s.scroll_margin_left + s.scroll_margin_right),
+            height: target.height + f64(s.scroll_margin_top + s.scroll_margin_bottom),
+        }
+    }
+    let first: layout::BoxId = p.box(n)
+    let vertical: bool = layout::is_vertical(p.box_style(first).wd)
+    let x_place: ScrollPlace
+    let y_place: ScrollPlace
+    if vertical {
+        x_place = block
+        y_place = across
+    } else {
+        x_place = across
+        y_place = block
+    }
+    var b: layout::BoxId = first
+    if p.is_in_lines(b) {
+        b = p.view.boxes.tree.line_root(p.view.boxes.tree.parent(b))
+    } else {
+        b = p.geometry(b).container
+    }
+    for b != 0 && b != p.view.boxes.tree.root {
+        if p.box_style(b).scroll_container {
+            target = p->bring_into(b, target, x_place, y_place, smooth)
+        }
+        if (
+            p.box_style(b).position == css::Position.Fixed
+            && p.geometry(b).container == p.view.boxes.tree.root
+        ) {
+            // The window doesn't move what is fixed to it.
+            b = 0
+        } else {
+            b = p.geometry(b).container
+        }
+    }
+    if b != 0 {
+        target = p->bring_into(b, target, x_place, y_place, smooth)
+    }
+    return target
+}
+
+// Where in the window the contents of a scroller are seen.
+fn (p: Page).port_of(b: layout::BoxId) Rect {
+    if b == p.view.boxes.tree.root {
+        let inner: Size = p.inner_size()
+        return Rect{ x: 0.0, y: 0.0, width: inner.width, height: inner.height }
+    }
+    let q: layout::Quad = p.out_of_box(b, p.view.boxes.work.padding_box(p.view.boxes.tree, b))
+    return p.out_bounds(q.bounds())
+}
+
+// Scrolls one box so that `target`, in the window, is where it should be; gives where it is then.
+fn (p: mut Page)->bring_into(
+    b: layout::BoxId,
+    target: Rect,
+    across: ScrollPlace,
+    along: ScrollPlace,
+    smooth: ?bool,
+) Rect {
+    let node: u32
+    if b == p.view.boxes.tree.root {
+        node = p.document
+    } else {
+        node = p.view.boxes.tree.boxes[usize(b)].node
+    }
+    let inner: Rect = p.without_scroll_padding(node, p.port_of(b))
+    let dx: f64 = way_into(target.x, target.width, inner.x, inner.width, across)
+    let dy: f64 = way_into(target.y, target.height, inner.y, inner.height, along)
+    if dx == 0.0 && dy == 0.0 {
+        return target
+    }
+    let before: Point = p.scroll_offset(node)
+    let to = Point{ x: before.x + dx, y: before.y + dy }
+    if p->put_scroll(node, to) {
+        let after: Point = p.scroll_offset(node)
+        if smooth ?? p.scrolls_smoothly(node) {
+            // The boxes above count with where it will be.
+            p.view.boxes->scroll_to(node, i32(before.x * UNIT), i32(before.y * UNIT))
+            p->send_scroll(node, to, true)
+        } else {
+            p->ask_scroll_event(node, true)
+        }
+        return Rect{
+            x: target.x - (after.x - before.x),
+            y: target.y - (after.y - before.y),
+            width: target.width,
+            height: target.height,
+        }
+    }
+    return target
+}
+
+fn (p: Page).without_scroll_padding(node: u32, port: Rect) Rect {
+    let of: u32 = p.styled_scroller(node)
+    if of == 0 {
+        return port
+    }
+    let s: css::Style = p.styled.engine.style(of)
+    let left: f64 = f64(
+        p.styled.engine.tables.resolve_or_zero(s.scroll_padding_left, f32(port.width))
+    )
+    let right: f64 = f64(
+        p.styled.engine.tables.resolve_or_zero(s.scroll_padding_right, f32(port.width))
+    )
+    let top: f64 = f64(
+        p.styled.engine.tables.resolve_or_zero(s.scroll_padding_top, f32(port.height))
+    )
+    let bottom: f64 = f64(
+        p.styled.engine.tables.resolve_or_zero(s.scroll_padding_bottom, f32(port.height))
+    )
+    return Rect{
+        x: port.x + left,
+        y: port.y + top,
+        width: math::max(0.0, port.width - left - right),
+        height: math::max(0.0, port.height - top - bottom),
+    }
+}
+
+// How far to scroll on one axis so that something `size` long at `at` is well placed in a window
+// `room` long at `start`.
+fn way_into(at: f64, size: f64, start: f64, room: f64, place: ScrollPlace) f64 {
+    let low: f64 = at - start
+    let high: f64 = low + size - room
+    match place {
+        ScrollPlace.Start => return low
+        ScrollPlace.End => return high
+        ScrollPlace.Center => return low - (room - size) / 2.0
+        ScrollPlace.CenterIfNeeded => {
+            if low >= 0.0 && high <= 0.0 {
+                return 0.0
+            }
+            // Wholly out of view.
+            if low >= room || low + size <= 0.0 {
+                return low - (room - size) / 2.0
+            }
+            return nearest(low, high, size, room)
+        }
+        ScrollPlace.CenterIfHidden => {
+            if low >= room || low + size <= 0.0 {
+                return low - (room - size) / 2.0
+            }
+            return 0.0
+        }
+        ScrollPlace.Nearest => return nearest(low, high, size, room)
+    }
+}
+
+fn nearest(low: f64, high: f64, size: f64, room: f64) f64 {
+    if (low >= 0.0 && high <= 0.0) || (low <= 0.0 && high >= 0.0) {
+        return 0.0
+    }
+    if (low < 0.0 && size < room) || (high > 0.0 && size > room) {
+        return low
+    }
+    return high
+}
+
+// ---- history and fragments --------------------------------------------------------------------------------------------------------------------
+
+// Where the page is scrolled, for the entry of the history that is left.
+fn (p: mut Page)->keep_scroll() {
+    if p.view.version != 0 && p.history.entries.len() > 0 {
+        p.history.entries[p.history.index].scroll = p.scroll_offset(p.document)
+    }
+}
+
+fn (p: mut Page)->restore_scroll() {
+    let at: Point = p.history.entries[p.history.index].scroll
+    p->ensure_layout()
+    p->send_scroll(p.document, at, false)
+}
+
+// What the address names is shown once the markup has been read, and again before `load`: an image
+// above it may have pushed it down meanwhile. Not when somebody has scrolled since.
+fn (p: mut Page)->show_fragment(vm: mut jsvm::Vm, again: bool) {
+    if p.address.fragment() == null {
+        return
+    }
+    if !again || p.scroll_offset(p.document) == p.scrolling.first {
+        p->scroll_to_fragment(mut vm)
+        p.scrolling.first = p.scroll_offset(p.document)
+    }
+}
+
+// Brings the element that the address names into view.
+fn (p: mut Page)->scroll_to_fragment(_: mut jsvm::Vm) {
+    let target: u32 = p.target_element()
+    if p.scrolling.fragment != target {
+        if p.scrolling.fragment != 0 {
+            p.node_states->set(p.scrolling.fragment, css::STATE_TARGET, false)
+        }
+        if target != 0 {
+            p.node_states->set(target, css::STATE_TARGET, true)
+        }
+        p.scrolling.fragment = target
+    }
+    if target != 0 {
+        p->ensure_layout()
+        p->bring_into_view(target, null, ScrollPlace.Start, ScrollPlace.Nearest, null)
+        return
+    }
+    let fragment: ?String = p.address.fragment()
+    if fragment != null && (fragment == "" || lower_ascii(fragment) == "top") {
+        p->ensure_layout()
+        p->send_scroll(p.document, Point{ x: 0.0, y: 0.0 }, null)
+    }
+}
+
+// The element the address names: by its `id`, or an anchor by its `name`; as written, then decoded.
+fn (p: Page).target_element() u32 {
+    let fragment: ?String = p.address.fragment()
+    if fragment == null || fragment == "" {
+        return 0
+    }
+    let written: String = fragment.clone()
+    let found: u32 = p.anchor_named(written)
+    if found != 0 {
+        return found
+    }
+    return p.anchor_named(url::decode(written))
+}
+
+fn (p: Page).anchor_named(name: String) u32 {
+    let id: dom::Atom = p.dom.atoms.find(name)
+    if id != 0 {
+        let found: u32 = p.dom.element_by_id(p.document, id)
+        if found != 0 {
+            return found
+        }
+    }
+    var at: u32 = p.dom.document_element(p.document)
+    for at != 0 {
+        if p.dom.node(at).name == TAG_A && p.dom.attribute(at, names::NAME) == name {
+            return at
+        }
+        at = p.dom.next_element(at)
+    }
+    return 0
+}

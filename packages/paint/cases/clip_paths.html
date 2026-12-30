@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<style>
+  body { margin: 10px; font: 14px/18px sans-serif; background: #fff }
+  div.a { float: left; width: 100px; height: 80px; margin: 0 12px 12px 0; background: linear-gradient(#3b5bdb, #f59f00); border: 4px solid #2b8a3e; padding: 6px; border-radius: 14px; color: #fff }
+  p { clear: both; margin: 0 }
+</style>
+<svg width="0" height="0" style="position:absolute">
+  <clipPath id="star"><path d="M50 0 L62 35 L98 35 L68 57 L79 91 L50 70 L21 91 L32 57 L2 35 L38 35 Z"/></clipPath>
+  <clipPath id="part" clipPathUnits="objectBoundingBox"><circle cx=".5" cy=".5" r=".4"/></clipPath>
+</svg>
+<div class="a" style="clip-path: circle(35px)">Circle</div>
+<div class="a" style="clip-path: circle(closest-side at 30% 40%)">Circle at</div>
+<div class="a" style="clip-path: ellipse(40% 25% at 50% 60%)">Ellipse</div>
+<div class="a" style="clip-path: inset(10px 20px 5px 8px)">Inset</div>
+<div class="a" style="clip-path: inset(10px round 20px 4px)">Inset round</div>
+<div class="a" style="clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%)">Polygon</div>
+<div class="a" style="clip-path: polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, 20% 20%, 80% 20%, 80% 80%, 20% 80%, 20% 20%)">Hole</div>
+<div class="a" style="clip-path: path('M10 10 H90 V60 Q50 100 10 60 Z')">Path</div>
+<div class="a" style="clip-path: padding-box">Padding box</div>
+<div class="a" style="clip-path: content-box">Content box</div>
+<div class="a" style="clip-path: circle(50%) content-box">Both</div>
+<div class="a" style="clip-path: url(#star)">Star</div>
+<div class="a" style="clip-path: url(#part)">Part</div>
+<div class="a" style="clip-path: url(#nothing)">Nothing</div>
+<div class="a" style="clip-path: circle(40px); transform: rotate(20deg)">Turned</div>
+<p>Text with <span style="clip-path: inset(0 10px 0 0); background: #ffd43b">an inline part</span> that is cut.</p>

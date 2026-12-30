@@ -1,0 +1,208 @@
+1 new ReadableStream({type:'x'}))	THROWS RangeError: Failed to construct 'ReadableStream': Invalid type is specified
+2 new ReadableStream({type:null}))	THROWS RangeError: Failed to construct 'ReadableStream': Invalid type is specified
+3 new ReadableStream({type:'bytes',autoAllocateChunkSize:0}))	THROWS TypeError: Failed to construct 'ReadableStream': autoAllocateChunkSize cannot be 0
+4 new ReadableStream({type:'bytes',autoAllocateChunkSize:-1}))	THROWS TypeError: Failed to construct 'ReadableStream': Failed to read the 'autoAllocateChunkSize' property from 'UnderlyingSource': Value is outside the 'unsigned long long' value range.
+5 new ReadableStream({type:'bytes'},{size(){}}))	THROWS RangeError: Failed to construct 'ReadableStream': Cannot create byte stream with size() defined on the strategy
+6 new ReadableStream({start:1}))	THROWS TypeError: Failed to construct 'ReadableStream': underlyingSource.start must be a function or undefined
+7 new ReadableStream({pull:1}))	THROWS TypeError: Failed to construct 'ReadableStream': underlyingSource.pull must be a function or undefined
+8 new ReadableStream({cancel:1}))	THROWS TypeError: Failed to construct 'ReadableStream': underlyingSource.cancel must be a function or undefined
+9 new ReadableStream(1))	[object ReadableStream]{}
+10 new ReadableStream(null))	THROWS TypeError: Failed to construct 'ReadableStream': Cannot convert undefined or null to object
+11 new ReadableStream({}, {highWaterMark:-1}))	THROWS RangeError: Failed to construct 'ReadableStream': A queuing strategy's highWaterMark property must be a nonnegative, non-NaN number
+12 new ReadableStream({}, {highWaterMark:NaN}))	THROWS RangeError: Failed to construct 'ReadableStream': A queuing strategy's highWaterMark property must be a nonnegative, non-NaN number
+13 new ReadableStream({}, {highWaterMark:'x'}))	THROWS RangeError: Failed to construct 'ReadableStream': A queuing strategy's highWaterMark property must be a nonnegative, non-NaN number
+14 new ReadableStream({}, {size:1}))	THROWS TypeError: Failed to construct 'ReadableStream': A queuing strategy's size property must be a function
+15 new ReadableStream({}, 1))	[object ReadableStream]{}
+16 new ReadableStream({start(){throw new Error('boo')}}))	THROWS Error: boo
+17 ReadableStream())	THROWS TypeError: Failed to construct 'ReadableStream': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+18 new ReadableStream().getReader({mode:'x'}))	THROWS TypeError: Failed to execute 'getReader' on 'ReadableStream': Failed to read the 'mode' property from 'ReadableStreamGetReaderOptions': The provided value 'x' is not a valid enum value of type ReadableStreamReaderMode.
+19 new ReadableStream().getReader({mode:'byob'}))	THROWS TypeError: Failed to execute 'getReader' on 'ReadableStream': Cannot use a BYOB reader with a non-byte stream
+20 new ReadableStream().getReader(1))	THROWS TypeError: Failed to execute 'getReader' on 'ReadableStream': The provided value is not of type 'ReadableStreamGetReaderOptions'.
+21 {const s=new ReadableStream(); s.getReader(); s.getReader()}	THROWS TypeError: Failed to execute 'getReader' on 'ReadableStream': ReadableStreamDefaultReader constructor can only accept readable streams that are not yet locked to a reader
+22 {const s=new ReadableStream({type:'bytes'}); s.getReader({mode:'byob'}	THROWS TypeError: Failed to execute 'getReader' on 'ReadableStream': ReadableStreamBYOBReader constructor can only accept readable streams that are not yet locked to a reader
+23 {const s=new ReadableStream(); s.getReader(); await s.cancel()}	THROWS TypeError: Failed to execute 'cancel' on 'ReadableStream': Cannot cancel a locked stream
+24 {const s=new ReadableStream(); s.getReader(); s.tee()}	THROWS TypeError: Failed to execute 'tee' on 'ReadableStream': ReadableStreamDefaultReader constructor can only accept readable streams that are not yet locked to a reader
+25 {const s=new ReadableStream(); s.getReader(); await s.pipeTo(new Writa	THROWS TypeError: Failed to execute 'pipeTo' on 'ReadableStream': Cannot pipe a locked stream
+26 {const s=new ReadableStream(); const w=new WritableStream(); w.getWrit	THROWS TypeError: Failed to execute 'pipeTo' on 'ReadableStream': Cannot pipe to a locked stream
+27 {const s=new ReadableStream(); await s.pipeTo(1)}	THROWS TypeError: Failed to execute 'pipeTo' on 'ReadableStream': parameter 1 is not of type 'WritableStream'.
+28 {const s=new ReadableStream(); await s.pipeTo()}	THROWS TypeError: Failed to execute 'pipeTo' on 'ReadableStream': 1 argument required, but only 0 present.
+29 {const s=new ReadableStream(); await s.pipeTo(new WritableStream(),{si	THROWS TypeError: Failed to execute 'pipeTo' on 'ReadableStream': Failed to read the 'signal' property from 'StreamPipeOptions': Failed to convert value to 'AbortSignal'.
+30 {const s=new ReadableStream(); s.pipeThrough(1)}	THROWS TypeError: Failed to execute 'pipeThrough' on 'ReadableStream': The provided value is not of type 'ReadableWritablePair'.
+31 {const s=new ReadableStream(); s.pipeThrough({})}	THROWS TypeError: Failed to execute 'pipeThrough' on 'ReadableStream': Failed to read the 'readable' property from 'ReadableWritablePair': Required member is undefined.
+32 {const s=new ReadableStream(); s.pipeThrough({readable:new ReadableStr	THROWS TypeError: Failed to execute 'pipeThrough' on 'ReadableStream': Failed to read the 'writable' property from 'ReadableWritablePair': Required member is undefined.
+33 {const s=new ReadableStream(); s.pipeThrough({writable:new WritableStr	THROWS TypeError: Failed to execute 'pipeThrough' on 'ReadableStream': Failed to read the 'readable' property from 'ReadableWritablePair': Required member is undefined.
+34 {const s=new ReadableStream(); s.pipeThrough({writable:1,readable:1})}	THROWS TypeError: Failed to execute 'pipeThrough' on 'ReadableStream': Failed to read the 'readable' property from 'ReadableWritablePair': Failed to convert value to 'ReadableStream'.
+35 {const s=new ReadableStream(); s.getReader(); s.pipeThrough(new Transf	THROWS TypeError: Failed to execute 'pipeThrough' on 'ReadableStream': Cannot pipe a locked stream
+36 {const t=new TransformStream(); t.writable.getWriter(); new ReadableSt	THROWS TypeError: Failed to execute 'pipeThrough' on 'ReadableStream': parameter 1's 'writable' is locked
+37 {let c; new ReadableStream({start(x){c=x}}); c.close(); c.enqueue(1)}	THROWS TypeError: Failed to execute 'enqueue' on 'ReadableStreamDefaultController': Cannot enqueue a chunk into a readable stream that is closed or has been requested to be closed
+38 {let c; new ReadableStream({start(x){c=x}}); c.close(); c.close()}	THROWS TypeError: Failed to execute 'close' on 'ReadableStreamDefaultController': Cannot close a readable stream that has already been requested to be closed
+39 {let c; new ReadableStream({start(x){c=x}}); c.error(1); c.close()}	THROWS TypeError: Failed to execute 'close' on 'ReadableStreamDefaultController': Cannot close an errored readable stream
+40 {let c; new ReadableStream({start(x){c=x}}); c.error(1); c.enqueue()}	THROWS TypeError: Failed to execute 'enqueue' on 'ReadableStreamDefaultController': Cannot enqueue a chunk into an errored readable stream
+41 {let c; new ReadableStream({start(x){c=x}}); c.error(1); c.error(2); r	null
+42 {let c; new ReadableStream({start(x){c=x}}); return [String(c),c.desir	[object Array][\"[object ReadableStreamDefaultController]\",1,\"desiredSize,close,enqueue,error,constructor\"]
+43 {let c; new ReadableStream({start(x){c=x}}); c.enqueue(1); c.close(); 	THROWS TypeError: Failed to execute 'enqueue' on 'ReadableStreamDefaultController': Cannot enqueue a chunk into a readable stream that is closed or has been requested to be closed
+44 {let c; new ReadableStream({start(x){c=x}},{size(){return -1}}); c.enq	THROWS RangeError: Failed to execute 'enqueue' on 'ReadableStreamDefaultController': The return value of a queuing strategy's size function must be a finite, non-NaN, non-negative number
+45 {let c; new ReadableStream({start(x){c=x}},{size(){return 'x'}}); c.en	THROWS RangeError: Failed to execute 'enqueue' on 'ReadableStreamDefaultController': The return value of a queuing strategy's size function must be a finite, non-NaN, non-negative number
+46 {let c; new ReadableStream({type:'bytes',start(x){c=x}}); return [Stri	[object Array][\"[object ReadableByteStreamController]\",0,null,\"byobRequest,desiredSize,close,enqueue,error,constructor\"]
+47 {let c; new ReadableStream({type:'bytes',start(x){c=x}}); c.enqueue(1)	THROWS TypeError: Failed to execute 'enqueue' on 'ReadableByteStreamController': parameter 1 is not of type 'ArrayBufferView'.
+48 {let c; new ReadableStream({type:'bytes',start(x){c=x}}); c.enqueue()}	THROWS TypeError: Failed to execute 'enqueue' on 'ReadableByteStreamController': 1 argument required, but only 0 present.
+49 {let c; new ReadableStream({type:'bytes',start(x){c=x}}); c.enqueue(ne	THROWS TypeError: Failed to execute 'enqueue' on 'ReadableByteStreamController': chunk is empty
+50 {let c; new ReadableStream({type:'bytes',start(x){c=x}}); const b=new 	THROWS TypeError: Failed to execute 'enqueue' on 'ReadableByteStreamController': chunk is empty
+51 {let c; new ReadableStream({type:'bytes',start(x){c=x}}); c.close(); c	THROWS TypeError: Failed to execute 'enqueue' on 'ReadableByteStreamController': stream is not readable
+52 {let c; new ReadableStream({type:'bytes',start(x){c=x}}); c.close(); c	THROWS TypeError: Failed to execute 'close' on 'ReadableByteStreamController': Cannot close a readable stream that is not readable
+53 {let c; new ReadableStream({type:'bytes',start(x){c=x}}); c.error(1); 	THROWS TypeError: Failed to execute 'close' on 'ReadableByteStreamController': Cannot close a readable stream that is not readable
+54 {let c; new ReadableStream({type:'bytes',start(x){c=x}}); c.enqueue(ne	THROWS TypeError: Failed to execute 'enqueue' on 'ReadableByteStreamController': chunk is empty
+55 {const r=new ReadableStream().getReader(); r.releaseLock(); await r.re	THROWS TypeError: Failed to execute 'read' on 'ReadableStreamDefaultReader': This readable stream reader has been released and cannot be used to read from its previous owner stream
+56 {const r=new ReadableStream().getReader(); r.releaseLock(); await r.ca	THROWS TypeError: Failed to execute 'cancel' on 'ReadableStreamDefaultReader': This readable stream reader has been released and cannot be used to cancel its previous owner stream
+57 {const r=new ReadableStream().getReader(); r.releaseLock(); await r.cl	THROWS TypeError: This readable stream reader has been released and cannot be used to monitor the stream's state
+58 {const r=new ReadableStream().getReader(); const p=r.read(); r.release	THROWS TypeError: Releasing Default reader
+59 {const r=new ReadableStream({type:'bytes'}).getReader({mode:'byob'}); 	THROWS TypeError: Failed to execute 'read' on 'ReadableStreamBYOBReader': This readable stream reader has been released and cannot be used to read from its previous owner stream
+60 {const r=new ReadableStream({type:'bytes'}).getReader({mode:'byob'}); 	THROWS TypeError: This readable stream reader has been released and cannot be used to monitor the stream's state
+61 {const r=new ReadableStream({type:'bytes'}).getReader({mode:'byob'}); 	THROWS TypeError: Failed to execute 'cancel' on 'ReadableStreamBYOBReader': This readable stream reader has been released and cannot be used to cancel its previous owner stream
+62 {const r=new ReadableStream({type:'bytes'}).getReader({mode:'byob'}); 	THROWS TypeError: Releasing BYOB reader
+63 {const r=new ReadableStream({type:'bytes'}).getReader({mode:'byob'}); 	THROWS TypeError: Failed to execute 'read' on 'ReadableStreamBYOBReader': 1 argument required, but only 0 present.
+64 {const r=new ReadableStream({type:'bytes'}).getReader({mode:'byob'}); 	THROWS TypeError: Failed to execute 'read' on 'ReadableStreamBYOBReader': parameter 1 is not of type 'ArrayBufferView'.
+65 {const r=new ReadableStream({type:'bytes'}).getReader({mode:'byob'}); 	THROWS TypeError: Failed to execute 'read' on 'ReadableStreamBYOBReader': This readable stream reader cannot be used to read as the view has byte length equal to 0
+66 {const r=new ReadableStream({type:'bytes'}).getReader({mode:'byob'}); 	THROWS TypeError: Failed to execute 'read' on 'ReadableStreamBYOBReader': min cannot be 0
+67 {const r=new ReadableStream({type:'bytes'}).getReader({mode:'byob'}); 	THROWS RangeError: Failed to execute 'read' on 'ReadableStreamBYOBReader': min cannot be larger than view's length
+68 {const r=new ReadableStream({type:'bytes'}).getReader({mode:'byob'}); 	THROWS RangeError: Failed to execute 'read' on 'ReadableStreamBYOBReader': min cannot be larger than view's byteLength
+69 {const r=new ReadableStream({type:'bytes'}).getReader({mode:'byob'}); 	THROWS TypeError: Failed to execute 'read' on 'ReadableStreamBYOBReader': Failed to read the 'min' property from 'ReadableStreamBYOBReaderReadOptions': Value is outside the 'unsigned long long' value range.
+70 {const r=new ReadableStream({type:'bytes'}).getReader({mode:'byob'}); 	THROWS TypeError: Failed to execute 'read' on 'ReadableStreamBYOBReader': This readable stream reader cannot be used to read as the view has byte length equal to 0
+71 new ReadableStreamDefaultReader())	THROWS TypeError: Failed to construct 'ReadableStreamDefaultReader': 1 argument required, but only 0 present.
+72 new ReadableStreamDefaultReader(1))	THROWS TypeError: Failed to construct 'ReadableStreamDefaultReader': parameter 1 is not of type 'ReadableStream'.
+73 {const s=new ReadableStream(); s.getReader(); new ReadableStreamDefaul	THROWS TypeError: Failed to construct 'ReadableStreamDefaultReader': ReadableStreamDefaultReader constructor can only accept readable streams that are not yet locked to a reader
+74 new ReadableStreamBYOBReader(new ReadableStream()))	THROWS TypeError: Failed to construct 'ReadableStreamBYOBReader': Cannot use a BYOB reader with a non-byte stream
+75 {const s=new ReadableStream({type:'bytes'}); s.getReader(); new Readab	THROWS TypeError: Failed to construct 'ReadableStreamBYOBReader': ReadableStreamBYOBReader constructor can only accept readable streams that are not yet locked to a reader
+76 new ReadableStreamDefaultController())	THROWS TypeError: Failed to construct 'ReadableStreamDefaultController': Illegal constructor
+77 new ReadableByteStreamController())	THROWS TypeError: Failed to construct 'ReadableByteStreamController': Illegal constructor
+78 new ReadableStreamBYOBRequest())	THROWS TypeError: Failed to construct 'ReadableStreamBYOBRequest': Illegal constructor
+79 new WritableStreamDefaultController())	THROWS TypeError: Failed to construct 'WritableStreamDefaultController': Illegal constructor
+80 new TransformStreamDefaultController())	THROWS TypeError: Failed to construct 'TransformStreamDefaultController': Illegal constructor
+81 {let c,q; const s=new ReadableStream({type:'bytes',pull(x){q=x.byobReq	[object Array][\"[object ReadableStreamBYOBRequest]\",4,\"0,0,0,0\",\"view,respond,respondWithNewView,constructor\"]
+82 {let c,q; const s=new ReadableStream({type:'bytes',pull(x){q=x.byobReq	THROWS RangeError: Failed to execute 'respond' on 'ReadableStreamBYOBRequest': available read buffer is too small for specified number of bytes
+83 {let c,q; const s=new ReadableStream({type:'bytes',pull(x){q=x.byobReq	THROWS TypeError: Failed to execute 'respond' on 'ReadableStreamBYOBRequest': bytes written is 0
+84 {let c,q; const s=new ReadableStream({type:'bytes',pull(x){q=x.byobReq	THROWS TypeError: Failed to execute 'respond' on 'ReadableStreamBYOBRequest': 1 argument required, but only 0 present.
+85 {let c,q; const s=new ReadableStream({type:'bytes',pull(x){q=x.byobReq	THROWS TypeError: Failed to execute 'respond' on 'ReadableStreamBYOBRequest': Value is outside the 'unsigned long long' value range.
+86 {let c,q; const s=new ReadableStream({type:'bytes',pull(x){q=x.byobReq	THROWS TypeError: Failed to execute 'respond' on 'ReadableStreamBYOBRequest': Cannot respond to an invalidated ReadableStreamBYOBRequest
+87 {let c,q; const s=new ReadableStream({type:'bytes',pull(x){q=x.byobReq	THROWS TypeError: Failed to execute 'respondWithNewView' on 'ReadableStreamBYOBRequest': Cannot respond to an invalidated ReadableStreamBYOBRequest
+88 {let c,q; const s=new ReadableStream({type:'bytes',pull(x){q=x.byobReq	THROWS RangeError: Failed to execute 'respondWithNewView' on 'ReadableStreamBYOBRequest': buffer byte lengths are not equal
+89 {let c,q; const s=new ReadableStream({type:'bytes',pull(x){q=x.byobReq	THROWS RangeError: Failed to execute 'respondWithNewView' on 'ReadableStreamBYOBRequest': supplied view's byte offset doesn't match the expected value
+90 {let c,q; const s=new ReadableStream({type:'bytes',pull(x){q=x.byobReq	THROWS RangeError: Failed to execute 'respondWithNewView' on 'ReadableStreamBYOBRequest': buffer byte lengths are not equal
+91 {let c,q; const s=new ReadableStream({type:'bytes',pull(x){q=x.byobReq	THROWS TypeError: Failed to execute 'respondWithNewView' on 'ReadableStreamBYOBRequest': view's byte length is 0
+92 {let c,q; const s=new ReadableStream({type:'bytes',pull(x){q=x.byobReq	THROWS TypeError: Failed to execute 'respondWithNewView' on 'ReadableStreamBYOBRequest': parameter 1 is not of type 'ArrayBufferView'.
+93 {let c,q; const s=new ReadableStream({type:'bytes',start(x){c=x},pull(	THROWS TypeError: Failed to execute 'respond' on 'ReadableStreamBYOBRequest': bytes written is not 0
+94 {let c,q; const s=new ReadableStream({type:'bytes',start(x){c=x},pull(	THROWS TypeError: Failed to execute 'close' on 'ReadableByteStreamController': Cannot close while responding
+95 {let c,q; const s=new ReadableStream({type:'bytes',start(x){c=x},pull(	THROWS TypeError: Failed to execute 'respond' on 'ReadableStreamBYOBRequest': ArrayBufferView is detached
+96 {let c,q; const s=new ReadableStream({type:'bytes',start(x){c=x},pull(	THROWS TypeError: Failed to execute 'enqueue' on 'ReadableByteStreamController': first pending read's buffer is detached
+97 ReadableStream.from(1))	THROWS TypeError: ReadableStream.from is not a function
+98 ReadableStream.from())	THROWS TypeError: ReadableStream.from is not a function
+99 ReadableStream.from({}))	THROWS TypeError: ReadableStream.from is not a function
+100 ReadableStream.from(null))	THROWS TypeError: ReadableStream.from is not a function
+101 {const s=ReadableStream.from([1,2]); const o=[]; for await(const x of 	THROWS TypeError: ReadableStream.from is not a function
+102 {const s=ReadableStream.from({[Symbol.asyncIterator]:1})}	THROWS TypeError: ReadableStream.from is not a function
+103 {const s=ReadableStream.from({[Symbol.asyncIterator]:()=>1})}	THROWS TypeError: ReadableStream.from is not a function
+104 {const s=ReadableStream.from({[Symbol.asyncIterator]:()=>({next:()=>1}	THROWS TypeError: ReadableStream.from is not a function
+105 {const s=ReadableStream.from({[Symbol.asyncIterator]:()=>({next:()=>({	THROWS TypeError: ReadableStream.from is not a function
+106 {const s=ReadableStream.from({[Symbol.asyncIterator]:()=>({next:()=>({	THROWS TypeError: ReadableStream.from is not a function
+107 {const s=new ReadableStream(); const i=s[Symbol.asyncIterator](); retu	[object Array][\"[object ReadableStream AsyncIterator]\",\"[object ReadableStream AsyncIterator]\",\"next,return\",true,true,true]
+108 {const s=new ReadableStream(); s.values(1)}	THROWS TypeError: Failed to execute 'values' on 'ReadableStream': The provided value is not of type 'ReadableStreamIteratorOptions'.
+109 {const s=new ReadableStream(); s.getReader(); s.values()}	THROWS TypeError: Failed to execute 'values' on 'ReadableStream': ReadableStreamDefaultReader constructor can only accept readable streams that are not yet locked to a reader
+110 {const s=ReadableStream.from([1,2]); for await(const x of s) break; re	THROWS TypeError: ReadableStream.from is not a function
+111 {const s=ReadableStream.from([1,2]); for await(const x of s.values({pr	THROWS TypeError: ReadableStream.from is not a function
+112 {const s=ReadableStream.from([1,2]); const i=s.values(); const g=Objec	THROWS TypeError: ReadableStream.from is not a function
+113 {const s=ReadableStream.from([1,2]); const i=s.values(); const g=Objec	THROWS TypeError: ReadableStream.from is not a function
+114 {const s=ReadableStream.from([1,2]); const i=s.values(); return [await	THROWS TypeError: ReadableStream.from is not a function
+115 ReadableStream.prototype.locked)	THROWS TypeError: Illegal invocation
+116 ReadableStream.prototype.getReader.call({}))	THROWS TypeError: Illegal invocation
+117 await ReadableStream.prototype.cancel.call({}))	THROWS TypeError: Failed to execute 'cancel' on 'ReadableStream': Illegal invocation
+118 await ReadableStream.prototype.pipeTo.call({}))	THROWS TypeError: Failed to execute 'pipeTo' on 'ReadableStream': Illegal invocation
+119 await ReadableStreamDefaultReader.prototype.read.call({}))	THROWS TypeError: Failed to execute 'read' on 'ReadableStreamDefaultReader': Illegal invocation
+120 await ReadableStreamDefaultReader.prototype.closed)	THROWS TypeError: Failed to read the 'closed' property from 'ReadableStreamDefaultReader': Illegal invocation
+121 ReadableStreamDefaultController.prototype.close.call({}))	THROWS TypeError: Illegal invocation
+122 new WritableStream({type:'x'}))	THROWS RangeError: Failed to construct 'WritableStream': Invalid type is specified
+123 new WritableStream({type:undefined}))	[object WritableStream]{}
+124 new WritableStream({write:1}))	THROWS TypeError: Failed to construct 'WritableStream': underlyingSink.write must be a function or undefined
+125 new WritableStream({start:1}))	THROWS TypeError: Failed to construct 'WritableStream': underlyingSink.start must be a function or undefined
+126 new WritableStream({close:1}))	THROWS TypeError: Failed to construct 'WritableStream': underlyingSink.close must be a function or undefined
+127 new WritableStream({abort:1}))	THROWS TypeError: Failed to construct 'WritableStream': underlyingSink.abort must be a function or undefined
+128 new WritableStream(1))	[object WritableStream]{}
+129 new WritableStream({}, {highWaterMark:-1}))	THROWS RangeError: Failed to construct 'WritableStream': A queuing strategy's highWaterMark property must be a nonnegative, non-NaN number
+130 new WritableStream({}, {size:1}))	THROWS TypeError: Failed to construct 'WritableStream': A queuing strategy's size property must be a function
+131 {const w=new WritableStream(); w.getWriter(); w.getWriter()}	THROWS TypeError: Failed to execute 'getWriter' on 'WritableStream': Cannot create writer when WritableStream is locked
+132 {const w=new WritableStream(); w.getWriter(); await w.abort()}	THROWS TypeError: Failed to execute 'abort' on 'WritableStream': Cannot abort a locked stream
+133 {const w=new WritableStream(); w.getWriter(); await w.close()}	THROWS TypeError: Failed to execute 'close' on 'WritableStream': Cannot close a locked stream
+134 {const w=new WritableStream(); w.close(); await w.close()}	THROWS TypeError: Failed to execute 'close' on 'WritableStream': Cannot close a closed or closing stream
+135 {const w=new WritableStream(); await w.close(); await w.close()}	THROWS TypeError: Cannot close a CLOSED writable stream
+136 {const w=new WritableStream(); await w.abort('x'); await w.close()}	THROWS TypeError: Cannot close a ERRORED writable stream
+137 {const w=new WritableStream().getWriter(); w.releaseLock(); return w.d	THROWS TypeError: Failed to read the 'desiredSize' property from 'WritableStreamDefaultWriter': This writable stream writer has been released and cannot be used to get the desiredSize
+138 {const w=new WritableStream().getWriter(); w.releaseLock(); await w.re	THROWS TypeError: This writable stream writer has been released and cannot be used to monitor the stream's state
+139 {const w=new WritableStream().getWriter(); w.releaseLock(); await w.cl	THROWS TypeError: This writable stream writer has been released and cannot be used to monitor the stream's state
+140 {const w=new WritableStream().getWriter(); w.releaseLock(); await w.wr	THROWS TypeError: Failed to execute 'write' on 'WritableStreamDefaultWriter': This writable stream writer has been released and cannot be written to
+141 {const w=new WritableStream().getWriter(); w.releaseLock(); await w.cl	THROWS TypeError: Failed to execute 'close' on 'WritableStreamDefaultWriter': This writable stream writer has been released and cannot be closed
+142 {const w=new WritableStream().getWriter(); w.releaseLock(); await w.ab	THROWS TypeError: Failed to execute 'abort' on 'WritableStreamDefaultWriter': This writable stream writer has been released and cannot be aborted
+143 {const w=new WritableStream().getWriter(); w.close(); await w.write(1)	THROWS TypeError: Cannot write to a closing writable stream
+144 {const w=new WritableStream().getWriter(); await w.close(); await w.wr	THROWS TypeError: Cannot write to a CLOSED writable stream
+145 {const w=new WritableStream().getWriter(); w.close(); await w.close()}	THROWS TypeError: Failed to execute 'close' on 'WritableStreamDefaultWriter': Cannot close a writable stream that has already been requested to be closed
+146 {const w=new WritableStream().getWriter(); await w.close(); await w.cl	THROWS TypeError: Cannot close a CLOSED writable stream
+147 {const w=new WritableStream().getWriter(); await w.abort(new Error('z'	THROWS Error: z
+148 {const w=new WritableStream().getWriter(); await w.abort(new Error('z'	THROWS TypeError: Cannot close a ERRORED writable stream
+149 {const w=new WritableStream().getWriter(); w.closed.catch(()=>0); w.re	null
+150 {let c; const w=new WritableStream({start(x){c=x}}).getWriter(); w.clo	THROWS Error: z
+151 {let c; const w=new WritableStream({start(x){c=x}}).getWriter(); retur	[object Array][\"[object WritableStreamDefaultController]\",\"[object AbortSignal]\",false,\"signal,error,constructor\",\"closed,desiredSize,ready,abort,close,releaseLock,write,constructor\",1]
+152 new WritableStreamDefaultWriter())	THROWS TypeError: Failed to construct 'WritableStreamDefaultWriter': 1 argument required, but only 0 present.
+153 new WritableStreamDefaultWriter(1))	THROWS TypeError: Failed to construct 'WritableStreamDefaultWriter': parameter 1 is not of type 'WritableStream'.
+154 {const w=new WritableStream(); w.getWriter(); new WritableStreamDefaul	THROWS TypeError: Failed to construct 'WritableStreamDefaultWriter': Cannot create writer when WritableStream is locked
+155 WritableStream.prototype.locked)	THROWS TypeError: Illegal invocation
+156 await WritableStreamDefaultWriter.prototype.write.call({}))	THROWS TypeError: Failed to execute 'write' on 'WritableStreamDefaultWriter': Illegal invocation
+157 WritableStreamDefaultWriter.prototype.desiredSize)	THROWS TypeError: Illegal invocation
+158 new TransformStream({readableType:'x'}))	THROWS RangeError: Failed to construct 'TransformStream': Invalid readableType was specified
+159 new TransformStream({writableType:'x'}))	THROWS RangeError: Failed to construct 'TransformStream': Invalid writableType was specified
+160 new TransformStream({transform:1}))	THROWS TypeError: Failed to construct 'TransformStream': transformer.transform must be a function or undefined
+161 new TransformStream({flush:1}))	THROWS TypeError: Failed to construct 'TransformStream': transformer.flush must be a function or undefined
+162 new TransformStream({cancel:1}))	[object TransformStream]{}
+163 new TransformStream(1))	[object TransformStream]{}
+164 new TransformStream({},{highWaterMark:-1}))	THROWS RangeError: Failed to construct 'TransformStream': A queuing strategy's highWaterMark property must be a nonnegative, non-NaN number
+165 new TransformStream({},{},{size:1}))	THROWS TypeError: Failed to construct 'TransformStream': A queuing strategy's size property must be a function
+166 {let c; const t=new TransformStream({start(x){c=x}}); return [String(t	[object Array][\"[object TransformStream]\",\"[object TransformStreamDefaultController]\",0,\"desiredSize,enqueue,error,terminate,constructor\",\"readable,writable,constructor\"]
+167 {let c; const t=new TransformStream({start(x){c=x}}); c.terminate(); c	THROWS TypeError: Failed to execute 'enqueue' on 'TransformStreamDefaultController': Cannot enqueue a chunk into a readable stream that is closed or has been requested to be closed
+168 {let c; const t=new TransformStream({start(x){c=x}}); c.terminate(); a	THROWS TypeError: The transform stream has been terminated
+169 {let c; const t=new TransformStream({start(x){c=x}}); c.terminate(); c	0
+170 {let c; const t=new TransformStream({start(x){c=x}}); c.error(new Erro	THROWS TypeError: Failed to execute 'enqueue' on 'TransformStreamDefaultController': Cannot enqueue a chunk into an errored readable stream
+171 {let c; const t=new TransformStream({start(x){c=x}}); await t.readable	THROWS \"x\"
+172 {const t=new TransformStream({transform(){throw new Error('tt')}}); co	THROWS Error: tt
+173 TransformStream.prototype.readable)	THROWS TypeError: Illegal invocation
+174 TransformStreamDefaultController.prototype.enqueue.call({}))	THROWS TypeError: Illegal invocation
+175 new CountQueuingStrategy())	THROWS TypeError: Failed to construct 'CountQueuingStrategy': 1 argument required, but only 0 present.
+176 new CountQueuingStrategy({}))	THROWS TypeError: Failed to construct 'CountQueuingStrategy': Failed to read the 'highWaterMark' property from 'QueuingStrategyInit': Required member is undefined.
+177 new CountQueuingStrategy(1))	THROWS TypeError: Failed to construct 'CountQueuingStrategy': The provided value is not of type 'QueuingStrategyInit'.
+178 new CountQueuingStrategy({highWaterMark:'x'}).highWaterMark)	NaN
+179 new CountQueuingStrategy({highWaterMark:-5}).highWaterMark)	-5
+180 new ByteLengthQueuingStrategy({}))	THROWS TypeError: Failed to construct 'ByteLengthQueuingStrategy': Failed to read the 'highWaterMark' property from 'QueuingStrategyInit': Required member is undefined.
+181 {const s=new CountQueuingStrategy({highWaterMark:1}); return [s.size==	[object Array][true,\"size\",0,1,false,\"constructor,highWaterMark,size\"]
+182 {const s=new ByteLengthQueuingStrategy({highWaterMark:1}); return [s.s	[object Array][\"size\",1,4]
+183 {const s=new ByteLengthQueuingStrategy({highWaterMark:1}); return s.si	THROWS TypeError: Cannot convert undefined or null to object
+184 CountQueuingStrategy.prototype.size)	THROWS TypeError: Illegal invocation
+185 Object.getOwnPropertyNames(ReadableStream.prototype).sort().join())	\"cancel,constructor,getReader,locked,pipeThrough,pipeTo,tee,values\"
+186 Object.getOwnPropertyNames(WritableStream.prototype).sort().join())	\"abort,close,constructor,getWriter,locked\"
+187 Object.getOwnPropertyNames(ReadableStreamBYOBReader.prototype).sort().	\"cancel,closed,constructor,read,releaseLock\"
+188 Object.getOwnPropertyNames(ReadableStreamDefaultReader.prototype).sort	\"cancel,closed,constructor,read,releaseLock\"
+189 [ReadableStream.length,ReadableStream.from.length,ReadableStream.proto	THROWS TypeError: Cannot read properties of undefined (reading 'length')
+190 [String(ReadableStream),String(ReadableStream.prototype.getReader),Str	[object Array][\"function ReadableStream() { [native code] }\",\"function getReader() { [native code] }\",\"function get locked() { [native code] }\",\"locked,cancel,getReader,pipeThrough,pipeTo,tee,values\",null,\"{\\\"writable\\\":true,\\\"enumerable\\\":false,\\\"configurable\\\":true}\",\"ReadableStream\"]
+191 {const s=new ReadableStream({start(c){c.enqueue('a');c.close()}}); con	[object Array][\"wa\",\"c\"]
+192 {const c=new AbortController(); const s=new ReadableStream(); const p=	THROWS DOM AbortError: signal is aborted without reason
+193 {const s=new ReadableStream({start(c){c.enqueue('a')}}); const w=new W	THROWS TypeError: Destination stream closed
+194 {const s=new ReadableStream({start(c){c.enqueue('a')}}); const w=new W	THROWS \"q\"
+195 {const s=new ReadableStream({start(c){c.error(new Error('e'))}}); cons	THROWS Error: e
+196 {const s=new ReadableStream({start(c){c.enqueue('a');c.close()}}); con	[object Array][\"[object ReadableStream]\",true,\"a\"]
+197 {structuredClone(new ReadableStream())}	THROWS DOM DataCloneError: Failed to execute 'structuredClone' on 'Window': A ReadableStream could not be cloned because it was not transferred.
+198 {const s=new ReadableStream(); s.getReader(); structuredClone(s,{trans	THROWS DOM DataCloneError: Failed to execute 'structuredClone' on 'Window': A ReadableStream could not be cloned because it was locked
+199 {const s=new WritableStream(); s.getWriter(); structuredClone(s,{trans	THROWS DOM DataCloneError: Failed to execute 'structuredClone' on 'Window': A WritableStream could not be cloned because it was locked
+200 {const l=[]; const t=new TransformStream(); const c=structuredClone(t,	[object Array][\"[object TransformStream]\",\"a\"]
+201 {const s=new ReadableStream({start(c){c.enqueue(new Error('q'));c.clos	[object Array][true]
+202 {const s=new ReadableStream({type:'bytes',start(c){c.enqueue(new Uint8	[object Array][3,2,false]
+203 (() => { const b = new Blob(['x']); return [b.stream() === b.stream(),	[object Array][false,true,false,0]
+204 await (async () => { const s = new Blob([]).stream(); const r = s.getR	[object Object]{\"done\":true}
+205 await (async () => { const s = new Blob(['hello']).stream(); const r =	[object Array][3,2,true,0]
+206 await (async () => { const s = new Blob(['hello']).stream(); await s.c	[object Array][false,true]
+207 await new Response(new Blob(['one', 'two']).stream()).text())	\"onetwo\"
+208 await new Response(new Blob(['one', 'two']).stream().pipeThrough(new T	\"onetwo|\"

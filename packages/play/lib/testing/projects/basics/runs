@@ -1,0 +1,7 @@
+test --workers=1
+test --workers=1 --grep @fast --reporter=line,../dump.mjs
+test --workers=1 --grep-invert "fails|fixme" --retries=1 --reporter=dot,../dump.mjs
+test --list --workers=2
+test one.spec.ts:9 two.spec.ts:20 --workers=1
+test nothing --workers=2
+test --workers=1 --timeout=500 --repeat-each=2 --grep "passes|soft"

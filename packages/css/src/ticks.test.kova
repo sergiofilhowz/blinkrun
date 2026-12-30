@@ -1,0 +1,138 @@
+import dom
+import dom::html
+import std::testing
+
+// What moves by rules, from its style to its events.
+
+struct Stage {
+    d: dom::Dom,
+    e: StyleEngine,
+    states: NodeStates,
+    box: dom::NodeId,
+}
+
+// A page with an element that has an `id`.
+fn Stage.new(css: String) Stage {
+    var d: dom::Dom = dom::Dom.new()
+    let document: dom::NodeId = d->create_document(true)
+    html::parse(mut d, document, "<!doctype html><style>${css}</style><body><div id=x></div>", true)
+    var e: StyleEngine = StyleEngine.new(document, Environment.desktop(1280.0, 720.0, 1.0))
+    e->load_style_elements(mut d)
+    var box: dom::NodeId = document
+    for d.attribute(box, ID) != "x" {
+        box = d.next_in_tree(box, document)
+    }
+    return Stage{ d: own d, e: own e, states: NodeStates.new(), box: box }
+}
+
+fn (s: mut Stage)->class(name: String) {
+    s.d->set_attribute(s.box, CLASS, name.clone())
+    s.e->update(mut s.d, mut s.states)
+}
+
+fn (s: mut Stage)->text(property: String) String {
+    return s.e->computed_text(s.d, s.states, s.box, PseudoElement.None, property, null) ?? ""
+}
+
+// A frame at a time, with what it told.
+fn (s: mut Stage)->frame(now: f64) String {
+    s.e->animate(s.d, now, true)
+    s.e->update(mut s.d, mut s.states)
+    s.e->begin_motions()
+    var told = ""
+    for it in s.e.motions.events {
+        let kind: String = "${it.kind}"
+        told->append("${kind[(kind.index_of(".") ?? 0) + 1..]} ${it.name} ${it.elapsed}; ")
+    }
+    s.e.motions.events->clear()
+    return told
+}
+
+test "an animation of a rule" {
+    var s: Stage = Stage.new("@keyframes q{from{opacity:0}} .q{animation:q 200ms linear}")
+    s->class("")
+    s->class("q")
+    testing::expect(s->text("opacity") == "0")
+    testing::expect(s->frame(1000.0) == "")
+    testing::expect(s->frame(1050.0) == "AnimationStart q 0.0; ")
+    testing::expect(s->text("opacity") == "0.25")
+    testing::expect(s->frame(1100.0) == "")
+    testing::expect(s->text("opacity") == "0.5")
+    testing::expect(s->frame(1300.0) == "AnimationEnd q 0.2; ")
+    testing::expect(s->text("opacity") == "1")
+    testing::expect(s.e.next_motion() == null)
+}
+
+test "a transition" {
+    var s: Stage = Stage.new("div{width:0;transition:width 100ms linear} .q{width:100px}")
+    s->class("")
+    s->class("q")
+    testing::expect(s->text("width") == "0px")
+    testing::expect(s->frame(1000.0) == "")
+    testing::expect(s->frame(1025.0) == "TransitionRun width 0.0; TransitionStart width 0.0; ")
+    testing::expect(s->text("width") == "25px")
+    s->class("")
+    testing::expect(s->frame(1025.0) == "TransitionCancel width 0.025; ")
+    testing::expect(s->frame(1035.0) == "TransitionRun width 0.0; TransitionStart width 0.0; ")
+    testing::expect(s->text("width") == "15px")
+    testing::expect(s->frame(1060.0) == "TransitionEnd width 0.025; ")
+    testing::expect(s->text("width") == "0px")
+}
+
+test "a motion that starts from what another shows" {
+    // The first gives a side to all four, and the second is computed from that.
+    let frames = "@keyframes a{from{clip-path:inset(10px)}to{clip-path:inset(20px)}} @keyframes b{to{clip-path:inset(40px)}}"
+    var s: Stage = Stage.new(
+        "${frames} .q{animation:a 8s linear -4s paused,b 8s linear -4s paused}",
+    )
+    s->class("")
+    s->class("q")
+    testing::expect(s->text("clip-path") == "inset(27.5px)")
+    let circles = "@keyframes a{from{clip-path:circle(1px)}to{clip-path:circle(3px at 0 100%)}}"
+    var round: Stage = Stage.new("${circles} .q{animation:a 8s linear -4s paused}")
+    round->class("")
+    round->class("q")
+    testing::expect(round->text("clip-path") == "circle(2px at 25% 75%)")
+    // No distance is shown as `0%`, but it has no share in what comes of it.
+    let still = "@keyframes a{from{clip-path:circle(1px at 0px 0%)}to{clip-path:circle(1px at 10px 10px)}}"
+    var corner: Stage = Stage.new(
+        "${still} div{clip-path:circle(1px at 0px 0px)} .q{animation:a 8s linear -4s paused}",
+    )
+    corner->class("")
+    testing::expect(corner->text("clip-path") == "circle(1px at 0% 0%)")
+    corner->class("q")
+    testing::expect(corner->text("clip-path") == "circle(1px at 5px calc(0% + 5px))")
+}
+
+test "a class that nobody has yet may begin a motion" {
+    // Its block is read when an element first has it, which is too late to ask for a frame.
+    var s: Stage = Stage.new(".q{transition:width 1s}")
+    s->class("")
+    s->frame(1000.0)
+    testing::expect(!s.e.may_begin(s.d, s.states))
+    s.d->set_attribute(s.box, CLASS, "q")
+    testing::expect(s.e.may_begin(s.d, s.states))
+    var still: Stage = Stage.new(".q{width:1px}")
+    still->class("")
+    still->frame(1000.0)
+    still.d->set_attribute(still.box, CLASS, "q")
+    testing::expect(!still.e.may_begin(still.d, still.states))
+}
+
+test "what comes back begins from its starting style again" {
+    var s: Stage = Stage.new(
+        "div{transition:width 100ms linear;width:100px} @starting-style{div{width:0}}",
+    )
+    s.e->update(mut s.d, mut s.states)
+    testing::expect(s->text("width") == "0px")
+    s->frame(1000.0)
+    s->frame(1050.0)
+    testing::expect(s->text("width") == "50px")
+    let body: dom::NodeId = s.d.parent_element(s.box)
+    s.d->remove(s.box)
+    s.e->update(mut s.d, mut s.states)
+    s->frame(1060.0)
+    s.d->append(body, s.box)
+    s.e->update(mut s.d, mut s.states)
+    testing::expect(s->text("width") == "0px")
+}

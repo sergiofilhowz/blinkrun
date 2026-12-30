@@ -1,0 +1,223 @@
+import charset
+import dom::names
+import jsvm
+import net::fetch
+import std
+import std::math
+import std::utf8
+
+// The document of an address that is a picture, as Blink's `ImageDocument` makes it: one `img`,
+// which shows the bytes that came for the document. A tab shows a picture that is larger than its
+// window as large as fits, until somebody clicks it.
+
+pub struct PictureDocument {
+    // The file that fills with the bytes; 0 once it is whole.
+    file: u32,
+    image: u32,
+    // It shall fit into the window.
+    fits: bool,
+}
+
+// Blink puts it in the middle of the window without a word in any style.
+const MIDDLE: String = "body { align-content: center }"
+
+fn (p: mut Page)->begin_picture(vm: mut jsvm::Vm, pending: PendingNavigation) {
+    p->begin_document(charset::UTF_8, 0)
+    let state: mut DocumentState = mut p.documents->at(p.document)
+    state.charset = "UTF-8"
+    // The `img` finds it by its name.
+    let name: String = p.image_address(p.url)
+    let file: u32 = p.graphics.images.files->add(0, ImageFile{ name: name.clone(), .. })
+    p->know_file(name, file)
+    let answer: ?fetch::Answer = pending.answer
+    if answer != null {
+        p->finish_image(mut vm, IoEvent.Head{ id: pending.load, answer: answer.clone() }, file)
+    }
+    p.graphics.images.files->at(file).bytes = pending.bytes.clone()
+    if !p.has_parent {
+        let sheet: u32 = p.styled.engine->add_sheet(mut p.dom.atoms, MIDDLE, "", "", false)
+        p.styled.engine->set_sheets(p.dom, p.document, List<u32>.from([sheet]))
+    }
+    p->feed_text(p.picture_markup(), true)
+    p.loading.picture = PictureDocument{ file: file, image: 0, fits: true }
+    p->run_parser(mut vm)
+    let size: f64 = f64(pending.bytes.len())
+    p.loading.size += size
+    if pending.ended {
+        // The `img` looks for its file first.
+        p->post(STEP_PICTURE, 0, 0, jsvm::UNDEFINED)
+    } else {
+        p.loading.source = pending.load
+    }
+}
+
+fn (p: Page).picture_markup() String {
+    let address: String = p.url.replace_all("&", "&amp;").replace_all("\"", "&quot;")
+    let body: String
+    if p.has_parent {
+        body = "margin: 0px; height: 100%;"
+    } else {
+        body = "margin: 0px; height: 100%; background-color: rgb(14, 14, 14);"
+    }
+    return "<!doctype html><html style=\"height: 100%;\"><head><meta name=\"viewport\" content=\"width=device-width, minimum-scale=0.1\"></head><body style=\"${body}\"><img style=\"${p.picture_style("")}\" src=\"${address}\"></body></html>"
+}
+
+fn (p: Page).picture_style(cursor: String) String {
+    var out = "display: block;-webkit-user-select: none;"
+    if p.has_parent {
+        return out
+    }
+    out->append("margin: auto;")
+    if cursor != "" {
+        out->append("cursor: ${cursor};")
+    }
+    out->append("background-color: hsl(0, 0%, 90%);transition: background-color 300ms;")
+    return out
+}
+
+// More of the picture came.
+fn (p: mut Page)->feed_picture(vm: mut jsvm::Vm, bytes: []u8, last: bool) {
+    let it: ?PictureDocument = p.loading.picture
+    if it == null || it.file == 0 {
+        return
+    }
+    p.graphics.images.files->at(it.file).bytes->append(bytes)
+    if last {
+        p->end_picture(mut vm)
+    }
+}
+
+const STEP_PICTURE: u32 = 42
+
+fn (p: mut Page)->end_picture(vm: mut jsvm::Vm) {
+    p.loading.source = 0
+    let it: ?PictureDocument = p.loading.picture
+    if it == null || it.file == 0 {
+        return
+    }
+    let file: u32 = it.file
+    p.loading.picture = PictureDocument{ file: 0, image: p.first_picture(), fits: it.fits }
+    p->finish_image(mut vm, IoEvent.End{ id: 0 }, file)
+    let made: ImageFile = p.graphics.images.files.at(file)
+    if made.state == FileState.Ready {
+        let title: String = "${p.picture_name()} (${made.width}×${made.height})"
+        p->set_document_title(p.document, title)
+        p->fit_picture()
+        p->changed(mut vm)
+    }
+    p->drop_file(file)
+}
+
+fn (p: Page).first_picture() u32 {
+    var at: u32 = p.dom.next_in_tree(p.document, p.document)
+    for at != 0 && !p.dom.is_html(at, names::IMG) {
+        at = p.dom.next_in_tree(at, p.document)
+    }
+    return at
+}
+
+// The last part of the address, as one reads it; the host when there is none.
+fn (p: Page).picture_name() String {
+    let path: String = p.address.pathname()
+    let cut: ?std::Cut = path.cut_last("/")
+    let last: String
+    if cut == null {
+        last = path
+    } else {
+        last = cut.after
+    }
+    if last == "" {
+        return p.address.hostname().clone()
+    }
+    var out = List<u8>.new()
+    let bytes: []u8 = last.bytes()
+    var i: usize = 0
+    for i < bytes.len() {
+        if bytes[i] == '%' && i + 2 < bytes.len() {
+            let value: ?u32 = u32.parse_hex(last[(i + 1)..<(i + 3)])
+            if value != null {
+                out->push(u8.wrap(value))
+                i += 3
+                continue
+            }
+        }
+        out->push(bytes[i])
+        i += 1
+    }
+    return utf8::replace_invalid(out)
+}
+
+// How much smaller than it is the picture has to be to fit into the window; 1 when it fits as it
+// is.
+fn (p: Page).picture_scale(file: ImageFile) f64 {
+    let window: Size = p.options.viewport
+    let width: f64 = window.width / f64(file.width)
+    let height: f64 = window.height / f64(file.height)
+    return math::min(1.0, math::min(width, height))
+}
+
+fn (p: mut Page)->fit_picture() {
+    let it: ?PictureDocument = p.loading.picture
+    if it == null || it.image == 0 || p.has_parent {
+        return
+    }
+    let element: ?ImageElement = p.image_element(it.image)
+    if element == null || element.file == 0 {
+        return
+    }
+    let file: ImageFile = p.graphics.images.files.at(element.file)
+    let scale: f64 = p.picture_scale(file)
+    if scale == 1.0 && !p.dom.has_attribute(it.image, names::WIDTH) {
+        return
+    }
+    let width: u32
+    let height: u32
+    let cursor: String
+    if scale < 1.0 && it.fits {
+        width = u32(f64(file.width) * scale)
+        height = u32(f64(file.height) * scale)
+        cursor = "zoom-in"
+    } else {
+        width = file.width
+        height = file.height
+        if scale < 1.0 {
+            cursor = "zoom-out"
+        } else {
+            cursor = ""
+        }
+    }
+    p.dom->set_attribute(it.image, names::WIDTH, "${width}")
+    p.dom->set_attribute(it.image, names::HEIGHT, "${height}")
+    p.dom->set_attribute(it.image, names::STYLE, p.picture_style(cursor))
+}
+
+// A click makes the picture as large as it is, with the place that was clicked in the middle, or
+// lets it fit again.
+fn (p: mut Page)->click_picture(vm: mut jsvm::Vm, node: u32, event: u32) {
+    let it: ?PictureDocument = p.loading.picture
+    if it == null || it.image != node || p.has_parent {
+        return
+    }
+    let element: ?ImageElement = p.image_element(node)
+    if element == null || element.file == 0 {
+        return
+    }
+    let scale: f64 = p.picture_scale(p.graphics.images.files.at(element.file))
+    if scale == 1.0 {
+        return
+    }
+    let at = Point{ x: p->mouse_event_offset_x(event), y: p->mouse_event_offset_y(event) }
+    let grows: bool = it.fits
+    p.loading.picture = PictureDocument{ file: it.file, image: it.image, fits: !grows }
+    p->fit_picture()
+    p->changed(mut vm)
+    if grows {
+        p->ensure_layout()
+        let window: Size = p.options.viewport
+        let to = Point{
+            x: at.x / scale - window.width / 2.0,
+            y: at.y / scale - window.height / 2.0,
+        }
+        p->send_scroll(p.document, to, false)
+    }
+}

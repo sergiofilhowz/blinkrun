@@ -1,0 +1,369 @@
+import net::site
+import net::tls
+import std
+import std::net
+
+// One TCP connection of the test realm, plain or TLS, from its opening to its close.
+
+pub struct TlsWish {
+    // The name the certificate must have, and that is asked for.
+    pub name: String,
+    pub any_certificate: bool,
+    // PEM texts of the authorities to trust; empty: the machine's.
+    pub authorities: List<String>,
+}
+
+pub struct SocketPlan {
+    pub id: u32,
+    pub host: String,
+    pub port: u16,
+    // TLS from the first byte.
+    pub tls: ?TlsWish,
+}
+
+enum Reading {
+    Plain {
+        half: net::ReadHalf,
+    },
+    Secure {
+        half: tls::Connection,
+    },
+}
+
+enum Writing {
+    Plain {
+        half: net::WriteHalf,
+    },
+    Secure {
+        half: tls::WriteHalf,
+    },
+    // Dropped: the peer has read the end.
+    Gone,
+}
+
+fn (r: mut Reading)->read(buf: mut []u8, io: std::Io) ?[]u8!std::IoError in buf {
+    match r {
+        Reading.Plain => return try r.half->read(mut buf, io)
+        Reading.Secure => return try r.half->read(mut buf, io)
+    }
+}
+
+fn (w: mut Writing)->write(bytes: []u8, io: std::Io) !std::IoError {
+    match w {
+        Writing.Plain => try w.half->write(bytes, io)
+        Writing.Secure => try w.half->write(bytes, io)
+        Writing.Gone => {}
+    }
+}
+
+fn address_of(host: String, port: u16) String {
+    if host.contains(":") {
+        return "[${host}]:${port}"
+    }
+    return "${host}:${port}"
+}
+
+fn (inbox: Inbox).say(id: u32, event: own SocketEvent) {
+    inbox.tell(Event.Socket{ id: id, event: own event })
+}
+
+fn (inbox: Inbox).say_failed(id: u32, cause: std::IoError, what: String) {
+    if cause != std::IoError.Cancelled {
+        let code: String = code_of(cause)
+        let message: String = "${what}${code}"
+        inbox.say(id, SocketEvent.Failed{ code: own code, message: own message })
+    }
+}
+
+// `localhost` is tried on both addresses this machine has.
+fn connect(host: String, port: u16, io: std::Io) net::Connection!std::IoError {
+    if host == "localhost" {
+        let first: net::Connection!std::IoError = net::Connection.open("127.0.0.1:${port}", io)
+        if first.error == null {
+            return first
+        }
+        return try net::Connection.open("[::1]:${port}", io)
+    }
+    return try net::Connection.open(address_of(host, port), io)
+}
+
+// `Post.open` comes first. Ends when both sides have ended, or with `stop`.
+pub fn (p: Post).run_socket(plan: own SocketPlan, stop: own std::Stop, inbox: Inbox, io: std::Io) {
+    let conn: net::Connection!std::IoError = connect(plan.host, plan.port, io.until(stop))
+    if conn.error != null {
+        p.forget(plan.id)
+        inbox.say_failed(plan.id, conn.error, "connect ")
+        inbox.say(plan.id, SocketEvent.Closed)
+        return
+    }
+    let there: SocketEvent = SocketEvent.Connected{ address: plan.host.clone(), port: plan.port }
+    inbox.say(plan.id, own there)
+    let halves: net::Halves = (own conn).split()
+    p.talk(plan.id, own halves, own plan.tls, inbox, stop, io)
+}
+
+// A connection that a listener took.
+pub fn (p: Post).run_accepted(
+    id: u32,
+    conn: own net::Connection,
+    stop: own std::Stop,
+    inbox: Inbox,
+    io: std::Io,
+) {
+    let halves: net::Halves = (own conn).split()
+    p.talk(id, own halves, null, inbox, stop, io)
+}
+
+struct Secure {
+    halves: tls::Halves,
+    protocol: String,
+    certificate: List<u8>,
+}
+
+// `shown` gets the certificate of the server, also when it is refused.
+fn secure(
+    halves: own net::Halves,
+    wish: TlsWish,
+    shown: mut List<u8>,
+    io: std::Io,
+) Secure!std::IoError {
+    let roots: ?tls::Roots
+    if !wish.any_certificate {
+        if wish.authorities.len() == 0 {
+            roots = try tls::Roots.system(io)
+        } else {
+            var own_roots: tls::Roots = try tls::Roots.system(io)
+            for text in wish.authorities {
+                if own_roots->add_pem(text).error != null {
+                    return std::IoError.CertificateUntrusted
+                }
+            }
+            roots = own own_roots
+        }
+    } else {
+        roots = null
+    }
+    let connection: tls::Connection = try tls::Connection.client_showing(
+        own halves,
+        wish.name,
+        roots,
+        mut shown,
+        io,
+    )
+    let protocol: String = connection.version_name().clone()
+    let certificate: List<u8> = connection.peer_certificate().clone()
+    let parts: ?tls::Halves = (own connection).split()
+    if parts == null {
+        return std::IoError.TlsFailed
+    }
+    return Secure{ halves: own parts, protocol: own protocol, certificate: own certificate }
+}
+
+struct Ending {
+    // The stream goes on with TLS.
+    wish: ?TlsWish,
+    trouble: ?std::IoError,
+}
+
+fn (p: Post).talk(
+    id: u32,
+    halves: own net::Halves,
+    first_wish: own ?TlsWish,
+    inbox: Inbox,
+    stop: std::Stop,
+    io: std::Io,
+) {
+    let io_run: std::Io = io.until(stop)
+    p.is_up(id)
+    var reading: Reading = Reading.Plain{ half: own halves.reader }
+    var writing: Writing = Writing.Plain{ half: own halves.writer }
+    var wish: ?TlsWish = own first_wish
+    var trouble: ?std::IoError = null
+    var is_self_signed = false
+    for {
+        if wish != null {
+            var shown = List<u8>.new()
+            let parts: Secure!std::IoError = (own reading).begin_tls(
+                own writing,
+                wish,
+                mut shown,
+                io_run,
+            )
+            if parts.error != null {
+                trouble = parts.error
+                is_self_signed = tls::is_self_signed(shown)
+                break
+            }
+            reading = Reading.Secure{ half: own parts.halves.reader }
+            writing = Writing.Secure{ half: own parts.halves.writer }
+            inbox.say(
+                id,
+                SocketEvent.Secured{
+                    trouble: "",
+                    protocol: own parts.protocol,
+                    certificate: own parts.certificate,
+                },
+            )
+        }
+        let quiet = std::Stop.new()
+        let ending: Ending
+        taskgroup (io_run) {
+            ending = spawn p.write_out(id, mut writing, quiet, inbox, io_run)
+            read_in(id, mut reading, inbox, quiet, io_run)
+        }
+        trouble = ending.trouble
+        wish = own ending.wish
+        if wish == null {
+            break
+        }
+    }
+    p.forget(id)
+    if trouble != null {
+        if trouble == std::IoError.CertificateUntrusted && is_self_signed {
+            // Node tells these two apart.
+            inbox.say(
+                id,
+                SocketEvent.Failed{
+                    code: "DEPTH_ZERO_SELF_SIGNED_CERT",
+                    message: "self-signed certificate",
+                },
+            )
+        } else {
+            inbox.say_failed(id, trouble, "")
+        }
+    }
+    inbox.say(id, SocketEvent.Closed)
+}
+
+fn (reading: own Reading).begin_tls(
+    writing: own Writing,
+    wish: TlsWish,
+    shown: mut List<u8>,
+    io: std::Io,
+) Secure!std::IoError {
+    match reading {
+        Reading.Plain => {
+            match writing {
+                Writing.Plain => {
+                    let halves = net::Halves{ reader: own reading.half, writer: own writing.half }
+                    return try secure(own halves, wish, mut shown, io)
+                }
+                _ => return std::IoError.NotOpen
+            }
+        }
+        _ => return std::IoError.NotOpen
+    }
+}
+
+// Reads until the peer has ended, or `quiet` is asked for.
+fn read_in(id: u32, reading: mut Reading, inbox: Inbox, quiet: std::Stop, io: std::Io) {
+    let io_read: std::Io = io.until(quiet)
+    var buffer: List<u8> = List<u8>.filled(65536, 0)
+    for {
+        let piece: ?[]u8!std::IoError = reading->read(mut buffer, io_read)
+        if piece.error != null {
+            inbox.say_failed(id, piece.error, "read ")
+            return
+        }
+        if piece == null {
+            inbox.say(id, SocketEvent.Ended)
+            return
+        }
+        inbox.say(id, SocketEvent.Data{ bytes: piece.clone() })
+    }
+}
+
+// Writes what is put until the end is asked for.
+fn (p: Post).write_out(
+    id: u32,
+    writing: mut Writing,
+    quiet: std::Stop,
+    inbox: Inbox,
+    io: std::Io,
+) Ending {
+    for {
+        let batch: ?Batch = p.take(id, io)
+        if batch == null {
+            writing.* = Writing.Gone
+            return Ending{ wish: null, trouble: null }
+        }
+        if batch.bytes.len() > 0 {
+            let done: !std::IoError = writing->write(batch.bytes, io)
+            if done.error != null {
+                quiet.request()
+                return Ending{ wish: null, trouble: done.error }
+            }
+            inbox.tell(Event.Wrote{ id: id, bytes: batch.bytes.len() })
+        }
+        if batch.close == Close.Finish {
+            writing.* = Writing.Gone
+            return Ending{ wish: null, trouble: null }
+        }
+        if batch.close == Close.Drop {
+            writing.* = Writing.Gone
+            quiet.request()
+            return Ending{ wish: null, trouble: null }
+        }
+        if batch.close == Close.Secure {
+            quiet.request()
+            return Ending{ wish: own batch.wish, trouble: null }
+        }
+    }
+}
+
+// Opens the port, which a page may ask at once, as Node does within `listen()`; null when it can't,
+// which the realm hears.
+pub fn open_port(id: u32, host: String, port: u16, inbox: Inbox, io: std::Io) ?net::Listener {
+    let opened: net::Listener!std::IoError = net::Listener.open(address_of(host, port), io)
+    if opened.error != null {
+        let code: String = code_of(opened.error)
+        let what: String = "listen ${code}: address ${address_of(host, port)}"
+        inbox.tell(Event.ListenFailed{ id: id, code: own code, message: own what })
+        return null
+    }
+    let address: String
+    if host == "localhost" {
+        address = "127.0.0.1"
+    } else {
+        address = host.clone()
+    }
+    inbox.tell(Event.Listening{ id: id, address: own address, port: opened.port() })
+    return opened
+}
+
+// Until `stop`: each connection goes to the loop, which gives it a name and starts `run_accepted`.
+// When `open` is closed the port is free again.
+pub fn listen(
+    id: u32,
+    listener: own net::Listener,
+    site: own ?site::Site,
+    stop: own std::Stop,
+    open: own std::Sender<bool>,
+    inbox: Inbox,
+    io: std::Io,
+) {
+    attend_port(id, own listener, own site, stop, inbox, io)
+    (own open).close()
+}
+
+fn attend_port(
+    id: u32,
+    given: own net::Listener,
+    site: own ?site::Site,
+    stop: std::Stop,
+    inbox: Inbox,
+    io: std::Io,
+) {
+    let io_run: std::Io = io.until(stop)
+    var listener: net::Listener = own given
+    if site != null {
+        site.serve(mut listener, stop, io)
+        return
+    }
+    for !io_run.cancelled() {
+        let conn: net::Connection!std::IoError = listener->accept(io_run)
+        if conn.error == null {
+            inbox.tell(Event.Accepted{ id: id, connection: own conn })
+        }
+    }
+}

@@ -1,0 +1,229 @@
+import css
+import dom
+import dom::names
+import jsvm
+import std::utf8
+
+// `matchMedia` and the `CSS` object.
+
+pub struct QueryState {
+    // Its number in the style engine.
+    pub query: u32,
+    // What the last `change` said.
+    pub matches: bool,
+}
+
+// The style engine as the page stands now, to ask it for media queries.
+fn (p: mut Page)->media_matches(query: u32) bool {
+    p.styled.engine->set_environment(p.media_environment())
+    return p.styled.engine.media_matches(query)
+}
+
+pub fn (p: mut Page)->window_match_media(query: String) u32 {
+    let id: u32 = p.styled.engine->media(query)
+    let matches: bool = p->media_matches(id)
+    return p.media_queries->add(CLASS_MEDIA_QUERY_LIST, QueryState{ query: id, matches: matches })
+}
+
+pub fn (p: mut Page)->wrap_media_query_list(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.media_queries->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_media_query_list(handle: u32) {
+    p.media_queries->remove(handle)
+}
+
+// A query that somebody listens to may still change.
+fn (p: Page).mark_media_queries(marker: mut jsvm::Marker) {
+    for handle in p.media_queries.handles() {
+        let target = Target{ class: CLASS_MEDIA_QUERY_LIST, handle: handle }
+        if p.listeners.find(target) != 0 {
+            marker->mark(p.media_queries.object(handle))
+        }
+    }
+}
+
+pub fn (p: Page).media_query_list_media(this: u32) String {
+    return p.styled.engine.media_text(p.media_queries.at(this).query)
+}
+
+pub fn (p: mut Page)->media_query_list_matches(this: u32) bool {
+    p->fit_to_owner()
+    return p->media_matches(p.media_queries.at(this).query)
+}
+
+pub fn (p: mut Page)->media_query_list_add_listener(
+    vm: mut jsvm::Vm,
+    this: u32,
+    callback: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    let target = Target{ class: CLASS_MEDIA_QUERY_LIST, handle: this }
+    try p->event_target_add_event_listener(
+        mut vm,
+        target,
+        p.names.change,
+        callback,
+        jsvm::UNDEFINED,
+        where,
+    )
+}
+
+pub fn (p: mut Page)->media_query_list_remove_listener(
+    vm: mut jsvm::Vm,
+    this: u32,
+    callback: jsvm::Value,
+) !jsvm::Thrown {
+    let target = Target{ class: CLASS_MEDIA_QUERY_LIST, handle: this }
+    try p->event_target_remove_event_listener(
+        mut vm,
+        target,
+        p.names.change,
+        callback,
+        jsvm::UNDEFINED,
+    )
+}
+
+pub fn (p: mut Page)->new_media_query_list_event(
+    kind: dom::Atom,
+    init: MediaQueryListEventInit,
+) u32 {
+    let e: u32 = p->make_event(
+        CLASS_MEDIA_QUERY_LIST_EVENT,
+        kind,
+        event_flags(init.bubbles, init.cancelable, init.composed),
+    )
+    let it: mut EventState = mut p.dom_events->at(e)
+    it.text = init.media.clone()
+    it.flag = init.matches
+    return e
+}
+
+// Tells of queries that have another answer than before.
+fn (p: mut Page)->run_media_queries(vm: mut jsvm::Vm) {
+    for handle in 1..=p.media_queries.last() {
+        if !p.media_queries.holds(handle) {
+            continue
+        }
+        let query: u32 = p.media_queries.at(handle).query
+        let matches: bool = p->media_matches(query)
+        if matches == p.media_queries.at(handle).matches {
+            continue
+        }
+        p.media_queries->at(handle).matches = matches
+        let media: String = p.media_query_list_media(handle)
+        let e: u32 = p->make_event(CLASS_MEDIA_QUERY_LIST_EVENT, p.names.change, EVENT_PLAIN)
+        let it: mut EventState = mut p.dom_events->at(e)
+        it.trusted = true
+        it.text = own media
+        it.flag = matches
+        p->dispatch(mut vm, e, Target{ class: CLASS_MEDIA_QUERY_LIST, handle: handle })
+        p->checkpoint(mut vm)
+    }
+}
+
+// Whether the `media` of an element holds now.
+fn (p: mut Page)->media_applies(node: u32) bool {
+    let media: String = (p.dom.attribute(node, names::MEDIA) ?? "").clone()
+    if media.trim() == "" {
+        return true
+    }
+    let query: u32 = p.styled.engine->media(media)
+    return p->media_matches(query)
+}
+
+// ---- `CSS` ------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->css_supports(vm: mut jsvm::Vm, args: jsvm::Args) bool!jsvm::Thrown {
+    if args.count == 0 {
+        return vm->throw_type(
+            "Failed to execute 'supports' on 'CSS': 1 argument required, but only 0 present.",
+        )
+    }
+    let first: String = try vm->to_text(mut p, vm.arg(args, 0))
+    if args.count == 1 {
+        let whole: bool = p.styled.engine->supports_condition(mut p.dom.atoms, first)
+        // `display: grid` without its parentheses will do.
+        return whole || p.styled.engine->supports_condition(mut p.dom.atoms, "(${first})")
+    }
+    let value: String = try vm->to_text(mut p, vm.arg(args, 1))
+    if first.starts_with("--") {
+        return p.styled.engine->supports(first, value)
+    }
+    return p.styled.engine->supports(lower_ascii(first), value)
+}
+
+pub fn (p: mut Page)->css_register_property(
+    vm: mut jsvm::Vm,
+    definition: PropertyDefinition,
+    where: u32,
+) !jsvm::Thrown {
+    let done: css::Registration = p.styled.engine->register_property(
+        definition.name,
+        definition.syntax,
+        definition.inherits,
+        definition.initial_value,
+    )
+    var error = "SyntaxError"
+    let message: String
+    match done {
+        css::Registration.Done => return
+        css::Registration.BadName => message = "Custom property names must start with '--'."
+        css::Registration.Known => {
+            error = "InvalidModificationError"
+            message = "The name provided has already been registered."
+        }
+        css::Registration.BadSyntax => {
+            message = "The syntax provided is not a valid custom property syntax."
+        }
+        css::Registration.NoInitial => {
+            message = "An initial value must be provided if the syntax is not '*'"
+        }
+        css::Registration.BadInitial => {
+            message = "The initial value provided does not parse for the given syntax."
+        }
+        css::Registration.DependentInitial => {
+            message = "The initial value provided is not computationally independent."
+        }
+    }
+    return p->fail(mut vm, where, error, message)
+}
+
+pub fn (_: Page).css_escape(ident: String) String {
+    var out = ""
+    let digit_at: usize
+    if ident.starts_with("-") {
+        digit_at = 1
+    } else {
+        digit_at = 0
+    }
+    var i: usize = 0
+    for c in utf8::code_points(ident.bytes()) {
+        if c == 0 {
+            utf8::push(mut out, 0xFFFD)
+        } else if c < 0x20 || c == 0x7F || (i == digit_at && c >= 0x30 && c <= 0x39) {
+            out->append("\\${c:x} ")
+        } else if is_name_char(c) && ident != "-" {
+            utf8::push(mut out, c)
+        } else {
+            out->append("\\")
+            utf8::push(mut out, c)
+        }
+        i += 1
+    }
+    return out
+}
+
+fn is_name_char(c: u32) bool {
+    if c >= 0x80 {
+        return true
+    }
+    let b = u8(c)
+    return (
+        b == '-'
+        || b == '_'
+        || (b >= '0' && b <= '9')
+        || (b >= 'a' && b <= 'z')
+        || (b >= 'A' && b <= 'Z')
+    )
+}

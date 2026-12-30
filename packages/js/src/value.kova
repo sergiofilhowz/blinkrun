@@ -1,0 +1,264 @@
+import std
+import std::math
+
+// A JavaScript value: a NaN-boxed `u64`, plain data. Doubles are stored as they are; the top 16
+// bits from `0xFFF9` on name everything else. A string, symbol, BigInt or object is the index of
+// its cell in the heap of the `Vm` that made it, and means nothing in another.
+pub struct Value implements std::Equality {
+    pub bits: u64,
+}
+
+// The top 16 bits of a value that isn't a double.
+pub const TAG_INT: u64 = 0xFFF9
+
+pub const TAG_SPECIAL: u64 = 0xFFFA
+
+pub const TAG_STRING: u64 = 0xFFFB
+
+pub const TAG_SYMBOL: u64 = 0xFFFC
+
+pub const TAG_BIGINT: u64 = 0xFFFD
+
+pub const TAG_OBJECT: u64 = 0xFFFE
+
+// A cell that JavaScript never sees (a scope, a list of values), kept in a register.
+pub const TAG_CELL: u64 = 0xFFFF
+
+const BITS_INT: u64 = 0xFFF9_0000_0000_0000
+
+const BITS_STRING: u64 = 0xFFFB_0000_0000_0000
+
+const BITS_SYMBOL: u64 = 0xFFFC_0000_0000_0000
+
+const BITS_BIGINT: u64 = 0xFFFD_0000_0000_0000
+
+const BITS_OBJECT: u64 = 0xFFFE_0000_0000_0000
+
+const BITS_CELL: u64 = 0xFFFF_0000_0000_0000
+
+const BITS_UNDEFINED: u64 = 0xFFFA_0000_0000_0000
+
+const BITS_NULL: u64 = 0xFFFA_0000_0000_0001
+
+const BITS_FALSE: u64 = 0xFFFA_0000_0000_0002
+
+const BITS_TRUE: u64 = 0xFFFA_0000_0000_0003
+
+const BITS_HOLE: u64 = 0xFFFA_0000_0000_0004
+
+const BITS_NAN: u64 = 0x7FF8_0000_0000_0000
+
+// `undefined`.
+pub const UNDEFINED: Value = Value{ bits: 0xFFFA_0000_0000_0000 }
+
+// `null`.
+pub const NULL: Value = Value{ bits: 0xFFFA_0000_0000_0001 }
+
+// `false`.
+pub const FALSE: Value = Value{ bits: 0xFFFA_0000_0000_0002 }
+
+// `true`.
+pub const TRUE: Value = Value{ bits: 0xFFFA_0000_0000_0003 }
+
+// No value: a hole of an array, a variable before its initialization. JavaScript never sees it.
+pub const HOLE: Value = Value{ bits: 0xFFFA_0000_0000_0004 }
+
+// The value of a 32-bit integer.
+pub fn Value.int(n: i32) Value {
+    return Value{ bits: BITS_INT | u64(u32.wrap(n)) }
+}
+
+// The value of a number; whole numbers that fit are stored as 32-bit integers.
+pub fn Value.number(n: f64) Value {
+    if n >= -2147483648.0 && n <= 2147483647.0 {
+        let i = i32(n)
+        if f64(i) == n && (i != 0 || f64.to_bits(n) == 0) {
+            return Value.int(i)
+        }
+    }
+    if math::is_nan(n) {
+        return Value{ bits: BITS_NAN }
+    }
+    return Value{ bits: f64.to_bits(n) }
+}
+
+// The value of a count or a length.
+pub fn Value.count(n: usize) Value {
+    if n <= 0x7FFF_FFFF {
+        return Value{ bits: BITS_INT | u64(n) }
+    }
+    return Value{ bits: f64.to_bits(f64(n)) }
+}
+
+// `true` or `false`.
+pub fn Value.boolean(b: bool) Value {
+    return Value{ bits: BITS_FALSE + u64(b) }
+}
+
+fn Value.object_at(cell: u32) Value {
+    return Value{ bits: BITS_OBJECT | u64(cell) }
+}
+
+fn Value.string_at(cell: u32) Value {
+    return Value{ bits: BITS_STRING | u64(cell) }
+}
+
+fn Value.symbol_at(cell: u32) Value {
+    return Value{ bits: BITS_SYMBOL | u64(cell) }
+}
+
+fn Value.bigint_at(cell: u32) Value {
+    return Value{ bits: BITS_BIGINT | u64(cell) }
+}
+
+fn Value.cell_at(cell: u32) Value {
+    return Value{ bits: BITS_CELL | u64(cell) }
+}
+
+// The index of the value's cell: only for strings, symbols, BigInts and objects.
+pub fn (v: Value).cell() u32 {
+    return u32.wrap(v.bits)
+}
+
+fn (v: Value).tag() u64 {
+    return v.bits >> 48
+}
+
+pub fn (v: Value).is_undefined() bool {
+    return v.bits == BITS_UNDEFINED
+}
+
+pub fn (v: Value).is_null() bool {
+    return v.bits == BITS_NULL
+}
+
+// `undefined` or `null`.
+pub fn (v: Value).is_nullish() bool {
+    return (v.bits | 1) == BITS_NULL
+}
+
+// The mark of a missing value, see `HOLE`.
+pub fn (v: Value).is_hole() bool {
+    return v.bits == BITS_HOLE
+}
+
+pub fn (v: Value).is_boolean() bool {
+    return (v.bits | 1) == BITS_TRUE
+}
+
+pub fn (v: Value).is_number() bool {
+    return v.bits < BITS_UNDEFINED
+}
+
+// A number stored as a 32-bit integer.
+pub fn (v: Value).is_int() bool {
+    return (v.bits >> 48) == TAG_INT
+}
+
+pub fn (v: Value).is_string() bool {
+    return (v.bits >> 48) == TAG_STRING
+}
+
+pub fn (v: Value).is_symbol() bool {
+    return (v.bits >> 48) == TAG_SYMBOL
+}
+
+pub fn (v: Value).is_bigint() bool {
+    return (v.bits >> 48) == TAG_BIGINT
+}
+
+pub fn (v: Value).is_object() bool {
+    return (v.bits >> 48) == TAG_OBJECT
+}
+
+// The integer of a value for which `is_int` holds.
+pub fn (v: Value).as_int() i32 {
+    return i32.wrap(v.bits)
+}
+
+// The number of a value for which `is_number` holds.
+pub fn (v: Value).as_number() f64 {
+    if v.bits >= BITS_INT {
+        return f64(i32.wrap(v.bits))
+    }
+    return f64.from_bits(v.bits)
+}
+
+// The boolean of a value for which `is_boolean` holds.
+pub fn (v: Value).as_boolean() bool {
+    return v.bits == BITS_TRUE
+}
+
+// A property key: an atom (an interned string or a symbol) or an array index. Plain data. A string
+// that spells an array index ("7") is always the index: `vm->key(text)` decides.
+pub struct Key implements std::Equality, std::Hash {
+    pub bits: u64,
+}
+
+const KEY_INDEX: u64 = 0x1_0000_0000
+
+// The key of an interned string, which must not spell an array index, or of a symbol.
+pub fn Key.atom(atom: u32) Key {
+    return Key{ bits: u64(atom) }
+}
+
+// The key of an array index, 0 to 4294967294.
+pub fn Key.index(index: u32) Key {
+    return Key{ bits: KEY_INDEX | u64(index) }
+}
+
+// The key of a symbol.
+pub fn Key.symbol(symbol: Value) Key {
+    return Key{ bits: u64(u32.wrap(symbol.bits)) }
+}
+
+pub fn (k: Key).is_index() bool {
+    return k.bits >= KEY_INDEX
+}
+
+// The index of a key for which `is_index` holds.
+pub fn (k: Key).as_index() u32 {
+    return u32.wrap(k.bits)
+}
+
+// The atom of a key for which `is_index` doesn't hold.
+pub fn (k: Key).as_atom() u32 {
+    return u32.wrap(k.bits)
+}
+
+// What the error side of everything that runs JavaScript says: `Exception` when a value was thrown,
+// which waits in the `Vm` (`vm->take_exception()`), `Terminated` when the page was stopped by
+// `vm->terminate()` and nothing of it may run again.
+pub enum Thrown implements std::Error, std::Equality {
+    Exception,
+    Terminated,
+}
+
+// The arguments of a call to a native function: `vm.arg(args, i)` reads one. Plain data; the values
+// lie on the stack of the `Vm` until the function returns.
+pub struct Args {
+    pub this: Value,
+    pub base: u32,
+    pub count: u32,
+    // The constructor of a `new` call, `undefined` in a plain call.
+    pub new_target: Value,
+}
+
+// Attributes of a property, for `vm->define`.
+pub const WRITABLE: u32 = 1
+
+pub const ENUMERABLE: u32 = 2
+
+pub const CONFIGURABLE: u32 = 4
+
+// Writable, enumerable and configurable: what an assignment makes.
+pub const PLAIN: u32 = 7
+
+// Writable and configurable, not enumerable: what methods of the built-ins are.
+pub const HIDDEN: u32 = 5
+
+// Not writable, not enumerable, not configurable.
+pub const FROZEN: u32 = 0
+
+// The value of a property is an accessor cell.
+const ACCESSOR: u32 = 8

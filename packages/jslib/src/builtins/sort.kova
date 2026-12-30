@@ -1,0 +1,716 @@
+import jsvm
+import std::math
+
+// V8's TimSort (third_party/v8/builtins/array-sort.tq), step for step: a comparison function that
+// isn't consistent, as `(a, b) => a > b`, gives the same order here as in Chromium.
+
+const GALLOP_WINS: usize = 7
+
+struct Run {
+    base: usize,
+    length: usize,
+}
+
+pub struct Sorter {
+    // The comparison function; `undefined` compares strings.
+    f: Value,
+    pub items: List<Value>,
+    // Strings to compare when `items` holds numbers of them; empty when the items are strings.
+    keys: List<Value>,
+    temp: List<Value>,
+    runs: List<Run>,
+    min_gallop: usize,
+}
+
+pub fn Sorter.new(f: Value, items: own List<Value>, keys: own List<Value>) Sorter {
+    return Sorter{
+        f: f,
+        items: own items,
+        keys: own keys,
+        temp: List<Value>.new(),
+        runs: List<Run>.new(),
+        min_gallop: GALLOP_WINS,
+    }
+}
+
+// Whether `a` goes before `b`: the comparison is below 0.
+fn (s: Sorter).is_less(vm: mut Vm, host: mut Host, a: Value, b: Value) bool!Thrown {
+    if s.f.is_undefined() {
+        if s.keys.len() > 0 {
+            return vm->compare(s.keys[usize(a.as_int())], s.keys[usize(b.as_int())]) < 0
+        }
+        return vm->compare(a, b) < 0
+    }
+    let v: Value = try vm->call(mut host, s.f, UNDEFINED, [a, b])
+    if v.is_int() {
+        return v.as_int() < 0
+    }
+    return (try vm->to_number(mut host, v)) < 0.0
+}
+
+// Sorts the items.
+pub fn (s: mut Sorter)->sort(vm: mut Vm, host: mut Host) !Thrown {
+    var low: usize = 0
+    var remaining: usize = s.items.len()
+    if remaining < 2 {
+        return
+    }
+    let shortest: usize = min_run_length(remaining)
+    for remaining != 0 {
+        var length: usize = try s->make_run(mut vm, mut host, low, low + remaining)
+        if length < shortest {
+            let forced: usize = math::min(shortest, remaining)
+            try s->insert_sort(mut vm, mut host, low, low + length, low + forced)
+            length = forced
+        }
+        s.runs->push(Run{ base: low, length: length })
+        try s->collapse(mut vm, mut host)
+        low += length
+        remaining -= length
+    }
+    for s.runs.len() > 1 {
+        var n: usize = s.runs.len() - 2
+        if n > 0 && s.runs[n - 1].length < s.runs[n + 1].length {
+            n -= 1
+        }
+        try s->merge_at(mut vm, mut host, n)
+    }
+}
+
+fn min_run_length(length: usize) usize {
+    var n: usize = length
+    var r: usize = 0
+    for n >= 64 {
+        r |= n & 1
+        n >>= 1
+    }
+    return n + r
+}
+
+// The length of the run that starts at `start`; a descending one is turned around.
+fn (s: mut Sorter)->make_run(vm: mut Vm, host: mut Host, start: usize, high: usize) usize!Thrown {
+    let low: usize = start + 1
+    if low == high {
+        return 1
+    }
+    var length: usize = 2
+    let descending: bool = try s.is_less(mut vm, mut host, s.items[low], s.items[low - 1])
+    var previous: Value = s.items[low]
+    for i in (low + 1)..<high {
+        let current: Value = s.items[i]
+        if (try s.is_less(mut vm, mut host, current, previous)) != descending {
+            break
+        }
+        previous = current
+        length += 1
+    }
+    if descending {
+        s.items[start..<(start + length)]->reverse()
+    }
+    return length
+}
+
+fn (s: mut Sorter)->insert_sort(
+    vm: mut Vm,
+    host: mut Host,
+    low: usize,
+    from: usize,
+    high: usize,
+) !Thrown {
+    var start: usize = from
+    if start == low {
+        start += 1
+    }
+    for at in start..<high {
+        var left: usize = low
+        var right: usize = at
+        let pivot: Value = s.items[at]
+        for left < right {
+            let middle: usize = left + ((right - left) >> 1)
+            if try s.is_less(mut vm, mut host, pivot, s.items[middle]) {
+                right = middle
+            } else {
+                left = middle + 1
+            }
+        }
+        var p: usize = at
+        for p > left {
+            s.items[p] = s.items[p - 1]
+            p -= 1
+        }
+        s.items[left] = pivot
+    }
+}
+
+fn (s: Sorter).invariant_holds(n: usize) bool {
+    if n < 2 {
+        return true
+    }
+    return s.runs[n - 2].length > s.runs[n - 1].length + s.runs[n].length
+}
+
+fn (s: mut Sorter)->collapse(vm: mut Vm, host: mut Host) !Thrown {
+    for s.runs.len() > 1 {
+        var n: usize = s.runs.len() - 2
+        if !s.invariant_holds(n + 1) || !s.invariant_holds(n) {
+            if s.runs[n - 1].length < s.runs[n + 1].length {
+                n -= 1
+            }
+            try s->merge_at(mut vm, mut host, n)
+        } else if s.runs[n].length <= s.runs[n + 1].length {
+            try s->merge_at(mut vm, mut host, n)
+        } else {
+            return
+        }
+    }
+}
+
+fn (s: mut Sorter)->merge_at(vm: mut Vm, host: mut Host, i: usize) !Thrown {
+    var base_a: usize = s.runs[i].base
+    var length_a: usize = s.runs[i].length
+    let base_b: usize = s.runs[i + 1].base
+    var length_b: usize = s.runs[i + 1].length
+    s.runs[i].length = length_a + length_b
+    if i + 3 == s.runs.len() {
+        s.runs[i + 1] = s.runs[i + 2]
+    }
+    s.runs->pop()
+    let right: Value = s.items[base_b]
+    let k: usize = try s.gallop_right(mut vm, mut host, false, right, base_a, length_a, 0)
+    base_a += k
+    length_a -= k
+    if length_a == 0 {
+        return
+    }
+    let left: Value = s.items[base_a + length_a - 1]
+    length_b = try s.gallop_left(mut vm, mut host, false, left, base_b, length_b, length_b - 1)
+    if length_b == 0 {
+        return
+    }
+    if length_a <= length_b {
+        try s->merge_low(mut vm, mut host, base_a, length_a, base_b, length_b)
+    } else {
+        try s->merge_high(mut vm, mut host, base_a, length_a, base_b, length_b)
+    }
+}
+
+fn (s: Sorter).read(from_temp: bool, i: usize) Value {
+    if from_temp {
+        return s.temp[i]
+    }
+    return s.items[i]
+}
+
+// Where `key` goes in a sorted run, before what equals it.
+fn (s: Sorter).gallop_left(
+    vm: mut Vm,
+    host: mut Host,
+    in_temp: bool,
+    key: Value,
+    base: usize,
+    length: usize,
+    hint: usize,
+) usize!Thrown {
+    // Offsets are one more than V8's `lastOfs`, so that they are never below 0.
+    var low: usize = 0
+    var offset: usize = 1
+    let high: usize
+    if try s.is_less(mut vm, mut host, s.read(in_temp, base + hint), key) {
+        let most: usize = length - hint
+        for offset < most {
+            let v: Value = s.read(in_temp, base + hint + offset)
+            if !(try s.is_less(mut vm, mut host, v, key)) {
+                break
+            }
+            low = offset
+            offset = offset * 2 + 1
+        }
+        high = hint + math::min(offset, most)
+        low = hint + low + 1
+    } else {
+        let most: usize = hint + 1
+        for offset < most {
+            let v: Value = s.read(in_temp, base + hint - offset)
+            if try s.is_less(mut vm, mut host, v, key) {
+                break
+            }
+            low = offset
+            offset = offset * 2 + 1
+        }
+        high = hint - low
+        low = hint + 1 - math::min(offset, most)
+    }
+    var end: usize = high
+    for low < end {
+        let m: usize = low + ((end - low) >> 1)
+        if try s.is_less(mut vm, mut host, s.read(in_temp, base + m), key) {
+            low = m + 1
+        } else {
+            end = m
+        }
+    }
+    return end
+}
+
+// Where `key` goes in a sorted run, after what equals it.
+fn (s: Sorter).gallop_right(
+    vm: mut Vm,
+    host: mut Host,
+    in_temp: bool,
+    key: Value,
+    base: usize,
+    length: usize,
+    hint: usize,
+) usize!Thrown {
+    var low: usize = 0
+    var offset: usize = 1
+    let high: usize
+    if try s.is_less(mut vm, mut host, key, s.read(in_temp, base + hint)) {
+        let most: usize = hint + 1
+        for offset < most {
+            let v: Value = s.read(in_temp, base + hint - offset)
+            if !(try s.is_less(mut vm, mut host, key, v)) {
+                break
+            }
+            low = offset
+            offset = offset * 2 + 1
+        }
+        high = hint - low
+        low = hint + 1 - math::min(offset, most)
+    } else {
+        let most: usize = length - hint
+        for offset < most {
+            let v: Value = s.read(in_temp, base + hint + offset)
+            if try s.is_less(mut vm, mut host, key, v) {
+                break
+            }
+            low = offset
+            offset = offset * 2 + 1
+        }
+        high = hint + math::min(offset, most)
+        low = hint + low + 1
+    }
+    var end: usize = high
+    for low < end {
+        let m: usize = low + ((end - low) >> 1)
+        if try s.is_less(mut vm, mut host, key, s.read(in_temp, base + m)) {
+            end = m
+        } else {
+            low = m + 1
+        }
+    }
+    return end
+}
+
+fn (s: mut Sorter)->load_temp(base: usize, length: usize) {
+    s.temp->clear()
+    s.temp->append(s.items[base..<(base + length)])
+}
+
+// Moves items to the left or right within the work list.
+fn (s: mut Sorter)->move_items(from: usize, to: usize, count: usize) {
+    if to < from {
+        for i in 0..<count {
+            s.items[to + i] = s.items[from + i]
+        }
+    } else {
+        for i in (0..<count).reversed() {
+            s.items[to + i] = s.items[from + i]
+        }
+    }
+}
+
+fn (s: mut Sorter)->copy_temp(from: usize, to: usize, count: usize) {
+    for i in 0..<count {
+        s.items[to + i] = s.temp[from + i]
+    }
+}
+
+// The state of a merge that runs from left to right.
+struct Low {
+    dest: usize,
+    // The next item of run A, in `temp`.
+    a: usize,
+    b: usize,
+    length_a: usize,
+    length_b: usize,
+}
+
+fn (s: mut Sorter)->merge_low(
+    vm: mut Vm,
+    host: mut Host,
+    base_a: usize,
+    length_a: usize,
+    base_b: usize,
+    length_b: usize,
+) !Thrown {
+    s->load_temp(base_a, length_a)
+    var m = Low{ dest: base_a, a: 0, b: base_b, length_a: length_a, length_b: length_b }
+    s->take_low_b(mut m)
+    if m.length_b > 0 && m.length_a > 1 {
+        try s->merge_low_loop(mut vm, mut host, mut m)
+    }
+    if m.length_b == 0 {
+        s->copy_temp(m.a, m.dest, m.length_a)
+        return
+    }
+    if m.length_a == 1 {
+        // The last item of run A belongs at the end.
+        s->move_items(m.b, m.dest, m.length_b)
+        s.items[m.dest + m.length_b] = s.temp[m.a]
+    }
+}
+
+fn (s: mut Sorter)->take_low_a(m: mut Low) {
+    s.items[m.dest] = s.temp[m.a]
+    m.dest += 1
+    m.a += 1
+    m.length_a -= 1
+}
+
+fn (s: mut Sorter)->take_low_b(m: mut Low) {
+    s.items[m.dest] = s.items[m.b]
+    m.dest += 1
+    m.b += 1
+    m.length_b -= 1
+}
+
+// Runs until run B is empty or run A has one item, or none, left.
+fn (s: mut Sorter)->merge_low_loop(vm: mut Vm, host: mut Host, m: mut Low) !Thrown {
+    var least: usize = s.min_gallop
+    for {
+        var wins_a: usize = 0
+        var wins_b: usize = 0
+        for {
+            if try s.is_less(mut vm, mut host, s.items[m.b], s.temp[m.a]) {
+                s->take_low_b(mut m)
+                wins_b += 1
+                wins_a = 0
+                if m.length_b == 0 {
+                    return
+                }
+                if wins_b >= least {
+                    break
+                }
+            } else {
+                s->take_low_a(mut m)
+                wins_a += 1
+                wins_b = 0
+                if m.length_a == 1 {
+                    return
+                }
+                if wins_a >= least {
+                    break
+                }
+            }
+        }
+        least += 1
+        var first = true
+        for wins_a >= GALLOP_WINS || wins_b >= GALLOP_WINS || first {
+            first = false
+            least = math::max(1, least - 1)
+            s.min_gallop = least
+            wins_a = try s.gallop_right(mut vm, mut host, true, s.items[m.b], m.a, m.length_a, 0)
+            if wins_a > 0 {
+                s->copy_temp(m.a, m.dest, wins_a)
+                m.dest += wins_a
+                m.a += wins_a
+                m.length_a -= wins_a
+                if m.length_a <= 1 {
+                    if m.length_a == 0 {
+                        // Only an inconsistent comparison gets here: what is left of B stays.
+                        m.length_b = 0
+                    }
+                    return
+                }
+            }
+            s->take_low_b(mut m)
+            if m.length_b == 0 {
+                return
+            }
+            wins_b = try s.gallop_left(mut vm, mut host, false, s.temp[m.a], m.b, m.length_b, 0)
+            if wins_b > 0 {
+                s->move_items(m.b, m.dest, wins_b)
+                m.dest += wins_b
+                m.b += wins_b
+                m.length_b -= wins_b
+                if m.length_b == 0 {
+                    return
+                }
+            }
+            s->take_low_a(mut m)
+            if m.length_a == 1 {
+                return
+            }
+        }
+        least += 1
+        s.min_gallop = least
+    }
+}
+
+// The state of a merge that runs from right to left. Positions are one past the next item.
+struct High {
+    dest: usize,
+    a: usize,
+    // In `temp`.
+    b: usize,
+    length_a: usize,
+    length_b: usize,
+}
+
+fn (s: mut Sorter)->merge_high(
+    vm: mut Vm,
+    host: mut Host,
+    base_a: usize,
+    length_a: usize,
+    base_b: usize,
+    length_b: usize,
+) !Thrown {
+    s->load_temp(base_b, length_b)
+    var m = High{
+        dest: base_b + length_b,
+        a: base_a + length_a,
+        b: length_b,
+        length_a: length_a,
+        length_b: length_b,
+    }
+    s->take_high_a(mut m)
+    if m.length_a > 0 && m.length_b > 1 {
+        try s->merge_high_loop(mut vm, mut host, mut m, base_a)
+    }
+    if m.length_a == 0 {
+        s->copy_temp(0, m.dest - m.length_b, m.length_b)
+        return
+    }
+    if m.length_b == 1 {
+        // The first item of run B belongs at the front.
+        s->move_items(m.a - m.length_a, m.dest - m.length_a, m.length_a)
+        s.items[m.dest - m.length_a - 1] = s.temp[m.b - 1]
+    }
+}
+
+fn (s: mut Sorter)->take_high_a(m: mut High) {
+    s.items[m.dest - 1] = s.items[m.a - 1]
+    m.dest -= 1
+    m.a -= 1
+    m.length_a -= 1
+}
+
+fn (s: mut Sorter)->take_high_b(m: mut High) {
+    s.items[m.dest - 1] = s.temp[m.b - 1]
+    m.dest -= 1
+    m.b -= 1
+    m.length_b -= 1
+}
+
+fn (s: mut Sorter)->merge_high_loop(
+    vm: mut Vm,
+    host: mut Host,
+    m: mut High,
+    base_a: usize,
+) !Thrown {
+    var least: usize = s.min_gallop
+    for {
+        var wins_a: usize = 0
+        var wins_b: usize = 0
+        for {
+            if try s.is_less(mut vm, mut host, s.temp[m.b - 1], s.items[m.a - 1]) {
+                s->take_high_a(mut m)
+                wins_a += 1
+                wins_b = 0
+                if m.length_a == 0 {
+                    return
+                }
+                if wins_a >= least {
+                    break
+                }
+            } else {
+                s->take_high_b(mut m)
+                wins_b += 1
+                wins_a = 0
+                if m.length_b == 1 {
+                    return
+                }
+                if wins_b >= least {
+                    break
+                }
+            }
+        }
+        least += 1
+        var first = true
+        for wins_a >= GALLOP_WINS || wins_b >= GALLOP_WINS || first {
+            first = false
+            least = math::max(1, least - 1)
+            s.min_gallop = least
+            let stays_a: usize = try s.gallop_right(
+                mut vm,
+                mut host,
+                false,
+                s.temp[m.b - 1],
+                base_a,
+                m.length_a,
+                m.length_a - 1,
+            )
+            wins_a = m.length_a - stays_a
+            if wins_a > 0 {
+                m.dest -= wins_a
+                m.a -= wins_a
+                s->move_items(m.a, m.dest, wins_a)
+                m.length_a = stays_a
+                if m.length_a == 0 {
+                    return
+                }
+            }
+            s->take_high_b(mut m)
+            if m.length_b == 1 {
+                return
+            }
+            let stays_b: usize = try s.gallop_left(
+                mut vm,
+                mut host,
+                true,
+                s.items[m.a - 1],
+                0,
+                m.length_b,
+                m.length_b - 1,
+            )
+            wins_b = m.length_b - stays_b
+            if wins_b > 0 {
+                m.dest -= wins_b
+                m.b -= wins_b
+                s->copy_temp(m.b, m.dest, wins_b)
+                m.length_b = stays_b
+                if m.length_b <= 1 {
+                    if m.length_b == 0 {
+                        m.length_a = 0
+                    }
+                    return
+                }
+            }
+            s->take_high_a(mut m)
+            if m.length_a == 0 {
+                return
+            }
+        }
+        least += 1
+        s.min_gallop = least
+    }
+}
+
+// Sorts values that aren't `undefined`: by `f`, or by their strings when it is `undefined`.
+pub fn sort_values(
+    vm: mut Vm,
+    host: mut Host,
+    f: Value,
+    values: own List<Value>,
+) List<Value>!Thrown {
+    if values.len() < 2 {
+        return values
+    }
+    var all_strings = true
+    for v in values {
+        if !v.is_string() {
+            all_strings = false
+            break
+        }
+    }
+    if !f.is_undefined() || all_strings {
+        var s = Sorter.new(f, own values, List<Value>.new())
+        try s->sort(mut vm, mut host)
+        return s.items
+    }
+    var keys = List<Value>.new()
+    var order = List<Value>.new()
+    for i, v in values {
+        keys->push(try vm->to_string(mut host, v))
+        order->push(jsvm::Value.count(i))
+    }
+    var s = Sorter.new(f, own order, own keys)
+    try s->sort(mut vm, mut host)
+    var out = List<Value>.new()
+    for at in s.items {
+        out->push(values[usize(at.as_int())])
+    }
+    return out
+}
+
+// Throws unless `f` can compare.
+pub fn check_comparison(vm: mut Vm, host: mut Host, f: Value) !Thrown {
+    if !f.is_undefined() && !vm.is_callable(f) {
+        let text: String = shown(mut vm, mut host, f)
+        return vm->throw_type(
+            "The comparison function must be either a function or undefined: ${text}",
+        )
+    }
+}
+
+fn array_sort(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let f: Value = vm.arg(args, 0)
+    try check_comparison(mut vm, mut host, f)
+    let o: Value = try this_object(mut vm, mut host, args)
+    let length: f64 = try length_of(mut vm, mut host, o)
+    if length < 2.0 {
+        return o
+    }
+    var values = List<Value>.new()
+    var undefineds: usize = 0
+    var k: f64 = 0.0
+    for k < length {
+        let item: Value = try item_or_hole(mut vm, mut host, o, k)
+        if item.is_undefined() {
+            undefineds += 1
+        } else if !item.is_hole() {
+            values->push(item)
+        }
+        k += 1.0
+    }
+    let sorted: List<Value> = try sort_values(mut vm, mut host, f, own values)
+    let count: usize = sorted.len() + undefineds
+    let whole: ?u32 = vm.packed_length(o)
+    if whole != null && usize(whole) == count {
+        for i, v in sorted {
+            vm->set_element(o, u32(i), v)
+        }
+        for i in sorted.len()..<count {
+            vm->set_element(o, u32(i), UNDEFINED)
+        }
+        return o
+    }
+    for i, v in sorted {
+        try set_index(mut vm, mut host, o, f64(i), v)
+    }
+    for i in sorted.len()..<count {
+        try set_index(mut vm, mut host, o, f64(i), UNDEFINED)
+    }
+    k = f64(count)
+    for k < length {
+        try delete_index(mut vm, mut host, o, k)
+        k += 1.0
+    }
+    return o
+}
+
+fn array_to_sorted(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let f: Value = vm.arg(args, 0)
+    try check_comparison(mut vm, mut host, f)
+    let o: Value = try this_object(mut vm, mut host, args)
+    let length: f64 = try length_of(mut vm, mut host, o)
+    if length > INDEX_LIMIT {
+        return wrong_length(mut vm)
+    }
+    var values = List<Value>.new()
+    var undefineds: usize = 0
+    for i in 0..<u32(length) {
+        let item: Value = try item_at(mut vm, mut host, o, f64(i))
+        if item.is_undefined() {
+            undefineds += 1
+        } else {
+            values->push(item)
+        }
+    }
+    var out: List<Value> = try sort_values(mut vm, mut host, f, own values)
+    for _ in 0..<undefineds {
+        out->push(UNDEFINED)
+    }
+    return vm->array(out)
+}

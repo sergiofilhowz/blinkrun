@@ -1,0 +1,58 @@
+// What a page asks about the device it is on. The interfaces that `any` stands for are in lib/device.js.
+
+partial interface Navigator {
+  readonly attribute any virtualKeyboard;
+  readonly attribute any userAgentData;
+  boolean vibrate(any pattern);
+  Promise<any> getInstalledRelatedApps();
+};
+
+partial interface WorkerNavigator {
+  readonly attribute any userAgentData;
+};
+
+partial interface Window {
+  attribute EventHandler onappinstalled;
+  attribute EventHandler onbeforeinstallprompt;
+  attribute EventHandler onorientationchange;
+  readonly attribute short orientation;
+};
+
+partial interface HTMLBodyElement {
+  attribute EventHandler onorientationchange;
+};
+
+partial interface HTMLFrameSetElement {
+  attribute EventHandler onorientationchange;
+};
+
+// Handlers of what never comes here: no pad, no page put to sleep or shown ahead of time.
+partial interface mixin WindowEventHandlers {
+  attribute EventHandler ongamepadconnected;
+  attribute EventHandler ongamepaddisconnected;
+};
+
+partial interface Document {
+  attribute EventHandler onfreeze;
+  attribute EventHandler onresume;
+  attribute EventHandler onprerenderingchange;
+  readonly attribute boolean prerendering;
+};
+
+[Exposed=Window]
+interface InputDeviceCapabilities {
+  constructor(optional InputDeviceCapabilitiesInit deviceInitDict = {});
+  readonly attribute boolean firesTouchEvents;
+};
+
+dictionary InputDeviceCapabilitiesInit {
+  boolean firesTouchEvents = false;
+};
+
+partial interface UIEvent {
+  readonly attribute InputDeviceCapabilities? sourceCapabilities;
+};
+
+partial dictionary UIEventInit {
+  InputDeviceCapabilities? sourceCapabilities = null;
+};

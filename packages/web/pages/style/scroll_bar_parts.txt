@@ -1,0 +1,56 @@
+none ::-webkit-scrollbar	true auto rgb(255, 0, 0) rgba(0, 0, 0, 0) inline auto visible
+none ::-webkit-scrollbar-button	true auto rgb(255, 0, 0) rgba(0, 0, 0, 0) inline auto visible
+none ::-webkit-scrollbar-thumb	true auto rgb(255, 0, 0) rgba(0, 0, 0, 0) inline auto visible
+none ::-webkit-scrollbar-track	true auto rgb(255, 0, 0) rgba(0, 0, 0, 0) inline auto visible
+none ::-webkit-scrollbar-track-piece	true auto rgb(255, 0, 0) rgba(0, 0, 0, 0) inline auto visible
+none ::-webkit-scrollbar-corner	true auto rgb(255, 0, 0) rgba(0, 0, 0, 0) inline auto visible
+none ::-webkit-resizer	true auto rgb(255, 0, 0) rgba(0, 0, 0, 0) inline auto visible
+none ::-webkit-scrollbar-foo	true 200px rgb(255, 0, 0) rgba(0, 0, 0, 0) block 100px auto
+none :-webkit-scrollbar	false      
+none ::-WEBKIT-scrollbar	true auto rgb(255, 0, 0) rgba(0, 0, 0, 0) inline auto visible
+none ::-webkit-scrollbar:vertical	false      
+none ::-webkit-input-placeholder	true 200px rgb(255, 0, 0) rgba(0, 0, 0, 0) block 100px auto
+none ::-webkit-file-upload-button	true 200px rgb(255, 0, 0) rgba(0, 0, 0, 0) block 100px auto
+none ::-webkit-slider-thumb	true 200px rgb(255, 0, 0) rgba(0, 0, 0, 0) block 100px auto
+none ::-webkit-foo	true 200px rgb(255, 0, 0) rgba(0, 0, 0, 0) block 100px auto
+none ::cue	true 200px rgb(255, 0, 0) rgba(0, 0, 0, 0) block 100px auto
+rule ::-webkit-scrollbar	true 7px rgb(0, 0, 255) rgb(0, 255, 0) inline auto visible
+rule ::-webkit-scrollbar-button	true 7px rgb(0, 0, 255) rgb(0, 255, 0) inline auto visible
+rule ::-webkit-scrollbar-thumb	true 7px rgb(0, 0, 255) rgb(0, 255, 0) inline auto visible
+rule ::-webkit-scrollbar-track	true 7px rgb(0, 0, 255) rgb(0, 255, 0) inline auto visible
+rule ::-webkit-scrollbar-track-piece	true 7px rgb(0, 0, 255) rgb(0, 255, 0) inline auto visible
+rule ::-webkit-scrollbar-corner	true 7px rgb(0, 0, 255) rgb(0, 255, 0) inline auto visible
+rule ::-webkit-resizer	true 7px rgb(0, 0, 255) rgb(0, 255, 0) inline auto visible
+rule ::-webkit-scrollbar-foo	true 200px rgb(255, 0, 0) rgba(0, 0, 0, 0) block 100px auto
+rule :-webkit-scrollbar	false      
+rule ::-WEBKIT-scrollbar	true 7px rgb(0, 0, 255) rgb(0, 255, 0) inline auto visible
+rule ::-webkit-scrollbar:vertical	false      
+rule ::-webkit-input-placeholder	true 200px rgb(255, 0, 0) rgba(0, 0, 0, 0) block 100px auto
+rule ::-webkit-file-upload-button	true 200px rgb(255, 0, 0) rgba(0, 0, 0, 0) block 100px auto
+rule ::-webkit-slider-thumb	true 200px rgb(255, 0, 0) rgba(0, 0, 0, 0) block 100px auto
+rule ::-webkit-foo	true 200px rgb(255, 0, 0) rgba(0, 0, 0, 0) block 100px auto
+rule ::cue	true 200px rgb(255, 0, 0) rgba(0, 0, 0, 0) block 100px auto
+animate ::-webkit-scrollbar	::-webkit-scrollbar auto
+animate ::-webkit-scrollbar-button	::-webkit-scrollbar-button auto
+animate ::-webkit-scrollbar-thumb	::-webkit-scrollbar-thumb auto
+animate ::-webkit-scrollbar-track	::-webkit-scrollbar-track auto
+animate ::-webkit-scrollbar-track-piece	::-webkit-scrollbar-track-piece auto
+animate ::-webkit-scrollbar-corner	::-webkit-scrollbar-corner auto
+animate ::-webkit-resizer	::-webkit-resizer auto
+animate ::-webkit-scrollbar-foo	SyntaxError
+animate :-webkit-scrollbar	SyntaxError
+animate ::-WEBKIT-scrollbar	::-webkit-scrollbar auto
+animate ::-webkit-scrollbar:vertical	SyntaxError
+animate ::-webkit-input-placeholder	SyntaxError
+animate ::-webkit-file-upload-button	SyntaxError
+animate ::-webkit-slider-thumb	SyntaxError
+animate ::-webkit-foo	SyntaxError
+animate ::cue	SyntaxError
+anim -scrollbar	20px 0 a
+trans -scrollbar	20px 10px 0
+anim -scrollbar-thumb	20px 0 a
+trans -scrollbar-thumb	20px 10px 0
+anim -resizer	20px 0 a
+trans -resizer	20px 10px 0
+visible	16px
+hidden	16px

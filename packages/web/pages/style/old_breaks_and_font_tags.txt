@@ -1,0 +1,131 @@
+breakAfter auto	auto/auto | /auto break-after: auto;
+page-break-After auto	break-after: auto !important; auto true
+-webkit-column-break-After auto	break-after: auto !important;  true
+breakAfter avoid	avoid/avoid | /avoid break-after: avoid;
+page-break-After avoid	break-after: avoid !important; avoid true
+-webkit-column-break-After avoid	break-after: avoid !important;  true
+breakAfter avoid-column	/ | /avoid break-after: avoid-column;
+page-break-After avoid-column	  false
+-webkit-column-break-After avoid-column	  false
+breakAfter avoid-page	/ | / break-after: avoid-page;
+page-break-After avoid-page	  false
+-webkit-column-break-After avoid-page	  false
+breakAfter column	/ | /always break-after: column;
+page-break-After column	  false
+-webkit-column-break-After column	  false
+breakAfter left	left/left | / break-after: left;
+page-break-After left	break-after: left !important; left true
+-webkit-column-break-After left	  false
+breakAfter page	always/always | / break-after: page;
+page-break-After page	  false
+-webkit-column-break-After page	  false
+breakAfter recto	/ | / break-after: recto;
+page-break-After recto	  false
+-webkit-column-break-After recto	  false
+breakAfter right	right/right | / break-after: right;
+page-break-After right	break-after: right !important; right true
+-webkit-column-break-After right	  false
+breakAfter verso	/ | / break-after: verso;
+page-break-After verso	  false
+-webkit-column-break-After verso	  false
+breakAfter always	/auto | /auto 
+page-break-After always	break-after: page !important; always true
+-webkit-column-break-After always	break-after: column !important;  true
+breakAfter inherit	inherit/auto | inherit/auto break-after: inherit;
+page-break-After inherit	break-after: inherit !important; inherit true
+-webkit-column-break-After inherit	break-after: inherit !important; inherit true
+breakAfter var(--x)	/auto | /auto break-after: var(--x);
+page-break-After var(--x)	break-after:  !important; var(--x) true
+-webkit-column-break-After var(--x)	break-after:  !important; var(--x) true
+breakBefore auto	auto/auto | /auto break-before: auto;
+page-break-Before auto	break-before: auto !important; auto true
+-webkit-column-break-Before auto	break-before: auto !important;  true
+breakBefore avoid	avoid/avoid | /avoid break-before: avoid;
+page-break-Before avoid	break-before: avoid !important; avoid true
+-webkit-column-break-Before avoid	break-before: avoid !important;  true
+breakBefore avoid-column	/ | /avoid break-before: avoid-column;
+page-break-Before avoid-column	  false
+-webkit-column-break-Before avoid-column	  false
+breakBefore avoid-page	/ | / break-before: avoid-page;
+page-break-Before avoid-page	  false
+-webkit-column-break-Before avoid-page	  false
+breakBefore column	/ | /always break-before: column;
+page-break-Before column	  false
+-webkit-column-break-Before column	  false
+breakBefore left	left/left | / break-before: left;
+page-break-Before left	break-before: left !important; left true
+-webkit-column-break-Before left	  false
+breakBefore page	always/always | / break-before: page;
+page-break-Before page	  false
+-webkit-column-break-Before page	  false
+breakBefore recto	/ | / break-before: recto;
+page-break-Before recto	  false
+-webkit-column-break-Before recto	  false
+breakBefore right	right/right | / break-before: right;
+page-break-Before right	break-before: right !important; right true
+-webkit-column-break-Before right	  false
+breakBefore verso	/ | / break-before: verso;
+page-break-Before verso	  false
+-webkit-column-break-Before verso	  false
+breakBefore always	/auto | /auto 
+page-break-Before always	break-before: page !important; always true
+-webkit-column-break-Before always	break-before: column !important;  true
+breakBefore inherit	inherit/auto | inherit/auto break-before: inherit;
+page-break-Before inherit	break-before: inherit !important; inherit true
+-webkit-column-break-Before inherit	break-before: inherit !important; inherit true
+breakBefore var(--x)	/auto | /auto break-before: var(--x);
+page-break-Before var(--x)	break-before:  !important; var(--x) true
+-webkit-column-break-Before var(--x)	break-before:  !important; var(--x) true
+breakInside auto	auto/auto | /auto break-inside: auto;
+page-break-Inside auto	break-inside: auto !important; auto true
+-webkit-column-break-Inside auto	break-inside: auto !important;  true
+breakInside avoid	avoid/avoid | /avoid break-inside: avoid;
+page-break-Inside avoid	break-inside: avoid !important; avoid true
+-webkit-column-break-Inside avoid	break-inside: avoid !important;  true
+breakInside avoid-column	/ | /avoid break-inside: avoid-column;
+page-break-Inside avoid-column	  false
+-webkit-column-break-Inside avoid-column	  false
+breakInside avoid-page	/avoid | / break-inside: avoid-page;
+page-break-Inside avoid-page	  false
+-webkit-column-break-Inside avoid-page	  false
+breakInside column	/auto | /auto 
+page-break-Inside column	  false
+-webkit-column-break-Inside column	  false
+breakInside left	/auto | /auto 
+page-break-Inside left	  false
+-webkit-column-break-Inside left	  false
+breakInside page	/auto | /auto 
+page-break-Inside page	  false
+-webkit-column-break-Inside page	  false
+breakInside recto	/auto | /auto 
+page-break-Inside recto	  false
+-webkit-column-break-Inside recto	  false
+breakInside right	/auto | /auto 
+page-break-Inside right	  false
+-webkit-column-break-Inside right	  false
+breakInside verso	/auto | /auto 
+page-break-Inside verso	  false
+-webkit-column-break-Inside verso	  false
+breakInside always	/auto | /auto 
+page-break-Inside always	  false
+-webkit-column-break-Inside always	  false
+breakInside inherit	inherit/auto | inherit/auto break-inside: inherit;
+page-break-Inside inherit	break-inside: inherit !important; inherit true
+-webkit-column-break-Inside inherit	break-inside: inherit !important; inherit true
+breakInside var(--x)	/auto | /auto break-inside: var(--x);
+page-break-Inside var(--x)	break-inside:  !important; var(--x) true
+-webkit-column-break-Inside var(--x)	break-inside:  !important; var(--x) true
+fvs \"zzzz\" 1, \"aaaa\" 2	\"aaaa\" 2, \"zzzz\" 1
+ffs \"zzzz\" 1, \"aaaa\" 2	\"aaaa\" 2, \"zzzz\"
+fvs \"zzzz\" 1	\"zzzz\" 1
+ffs \"zzzz\" 1	\"zzzz\"
+fvs \"aaaa\" 1, \"aaaa\" 1	\"aaaa\" 1
+ffs \"aaaa\" 1, \"aaaa\" 1	\"aaaa\"
+fvs \"zzzz\" 1, \"aaaa\" 2, \"mmmm\" 3, \"zzzz\" 1	\"aaaa\" 2, \"mmmm\" 3, \"zzzz\" 1
+ffs \"zzzz\" 1, \"aaaa\" 2, \"mmmm\" 3, \"zzzz\" 1	\"aaaa\" 2, \"mmmm\" 3, \"zzzz\"
+fvs \"ital\" 1, \"wght\" 2	\"ital\" 1, \"wght\" 2
+ffs \"ital\" 1, \"wght\" 2	\"ital\", \"wght\" 2
+fvs \"wght\" 2, \"ital\" 1	\"ital\" 1, \"wght\" 2
+ffs \"wght\" 2, \"ital\" 1	\"ital\", \"wght\" 2
+fvs normal	normal
+ffs normal	normal

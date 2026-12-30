@@ -1,0 +1,67 @@
+import jsvm
+import jslib::builtins
+import jslib::temporal
+import text::intl
+import text::unicode
+
+// `toLocaleString` and its like, of numbers, strings and durations; dates have theirs in
+// `dates.kova`. `builtins` and `temporal` made the objects.
+
+fn install_methods(vm: mut Vm) {
+    let number: Value = vm.intrinsic(jsvm::Intrinsic.NumberPrototype)
+    builtins::method(mut vm, number, "toLocaleString", 0, number_to_locale_string)
+    let big: Value = vm.intrinsic(jsvm::Intrinsic.BigIntPrototype)
+    builtins::method(mut vm, big, "toLocaleString", 0, bigint_to_locale_string)
+    let string: Value = vm.intrinsic(jsvm::Intrinsic.StringPrototype)
+    builtins::method(mut vm, string, "toLocaleLowerCase", 0, string_to_locale_lower_case)
+    builtins::method(mut vm, string, "toLocaleUpperCase", 0, string_to_locale_upper_case)
+    install_date_methods(mut vm)
+    let duration: Value = vm.library.roots[temporal::root_of(temporal::C_DURATION)]
+    builtins::method(mut vm, duration, "toLocaleString", 0, duration_to_locale_string)
+}
+
+fn number_to_locale_string(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let n: f64 = try builtins::this_number(mut vm, args, "toLocaleString")
+    return try number_text(mut vm, mut host, args, intl::Decimal.from_f64(n))
+}
+
+fn bigint_to_locale_string(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let n: Value = try builtins::this_bigint(mut vm, args, "toLocaleString")
+    let x: intl::Decimal = intl::Decimal.from_bigint(builtins::big_of(vm, n))
+    return try number_text(mut vm, mut host, args, x)
+}
+
+fn number_text(vm: mut Vm, host: mut Host, args: Args, x: intl::Decimal) Value!Thrown {
+    let request: String = try number_request(mut vm, mut host, vm.arg(args, 0), vm.arg(args, 1))
+    let place: usize = try formatter_for(mut vm, request)
+    return vm->string(number_at(vm, place, x).text)
+}
+
+// The rules of letter case for the first of the locales.
+fn case_rules(vm: mut Vm, host: mut Host, args: Args) unicode::CaseRules!Thrown {
+    let locales: List<String> = try requested_locales(mut vm, mut host, vm.arg(args, 0))
+    return unicode::CaseRules.of(locales.get(0) ?? vm.library.locale)
+}
+
+fn string_to_locale_lower_case(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let s: Value = try builtins::this_string(mut vm, mut host, args, "toLocaleLowerCase")
+    let rules: unicode::CaseRules = try case_rules(mut vm, mut host, args)
+    return builtins::lowered(mut vm, s, rules)
+}
+
+fn string_to_locale_upper_case(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let s: Value = try builtins::this_string(mut vm, mut host, args, "toLocaleUpperCase")
+    let rules: unicode::CaseRules = try case_rules(mut vm, mut host, args)
+    return builtins::raised(mut vm, s, rules)
+}
+
+fn duration_to_locale_string(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let kind: u8 = temporal::C_DURATION
+    let o: Value = try temporal::receiver(mut vm, mut host, args, kind, "toLocaleString")
+    let d: temporal::Duration = temporal::duration_of(vm, o)
+    let asked: List<String> = try requested_locales(mut vm, mut host, vm.arg(args, 0))
+    let bag: Value = try options_object(mut vm, vm.arg(args, 1))
+    let proto: Value = vm.library.roots[root_of(C_DURATION_FORMAT)]
+    let f: Value = try new_duration_format(mut vm, mut host, proto, asked, bag)
+    return vm->string(try duration_text(mut vm, f, d))
+}

@@ -1,0 +1,78 @@
+length 10vw	80px
+length 10cqw	SyntaxError: Failed to execute 'registerProperty' on 'CSS': The initial value provided is not computationally independent.
+length 1rem	SyntaxError: Failed to execute 'registerProperty' on 'CSS': The initial value provided is not computationally independent.
+length 1rlh	SyntaxError: Failed to execute 'registerProperty' on 'CSS': The initial value provided is not computationally independent.
+length 1lh	SyntaxError: Failed to execute 'registerProperty' on 'CSS': The initial value provided is not computationally independent.
+length calc(1vh + 1px)	7px
+length calc(10px * sign(1vw - 1px))	10px
+length 1svh	6px
+length calc(1px + 0em)	SyntaxError: Failed to execute 'registerProperty' on 'CSS': The initial value provided is not computationally independent.
+length 1ic	SyntaxError: Failed to execute 'registerProperty' on 'CSS': The initial value provided is not computationally independent.
+length 1dvb	6px
+color light-dark(red, blue)	rgb(255, 0, 0)
+color canvastext	rgb(0, 0, 0)
+color currentcolor	currentcolor
+color color-mix(in srgb, currentcolor, red)	color-mix(in srgb, currentcolor, rgb(255, 0, 0))
+color linktext	rgb(0, 0, 238)
+color buttonface	rgb(239, 239, 239)
+image url(a)	url(\"a\")
+image linear-gradient(red, 1em, blue)	linear-gradient(red, 1em, blue)
+image linear-gradient(red, currentcolor)	linear-gradient(red, currentcolor)
+image linear-gradient(red, 1vw, blue)	linear-gradient(red, 1vw, blue)
+list translate(1em)	SyntaxError: Failed to execute 'registerProperty' on 'CSS': The initial value provided is not computationally independent.
+list translate(1vw)	translate(8px)
+list none	none
+any \"1em\"	1em
+any \"\\\"\\n\"	SyntaxError: Failed to execute 'registerProperty' on 'CSS': The initial value provided does not parse for the given syntax.
+any \"a \\\"\\n\"	SyntaxError: Failed to execute 'registerProperty' on 'CSS': The initial value provided does not parse for the given syntax.
+any \" x \"	x
+any \"/**/ x /**/ y /**/\"	x /**/ y
+supports --:1	false
+supports --x:	false
+supports --x: 	true
+supports --x:1	true
+supports --x:)	false
+supports --x:a;b	false
+supports --x:!	false
+supports --x:var(--)	false
+supports --x:var(--a	true
+supports --x:initial	true
+supports --X:1	true
+condition (--x:)	true
+condition (--x: )	true
+condition (--x:1)	true
+condition (--:1)	false
+condition (--x:a!important)	true
+condition (--x:a;b)	false
+condition (--x:{a:b})	true
+condition (--x:\"a)\")	true
+set --x \"\"	\"\" \"\"
+set --x \" \"	\"--x: ;\" \"\"
+set --x \"1\"	\"--x: 1;\" \"1\"
+set --x \" 1 \"	\"--x: 1;\" \"1\"
+set --x \"/**/1/**/\"	\"--x: 1;\" \"1\"
+set --x \"a)\"	\"\" \"\"
+set --x \"a;b\"	\"\" \"\"
+set --x \"a!b\"	\"\" \"\"
+set --x \"!important\"	\"\" \"\"
+set --x \"\\\"x\"	\"--x: \\\"x;\" \"\\\"x\"
+set --x \"\\\"\\n\"	\"\" \"\"
+set --x \"url(x y)\"	\"\" \"\"
+set --x \"url(x\"	\"--x: url(x;\" \"url(x\"
+set --x \"(a\"	\"--x: (a;\" \"(a\"
+set --x \"{a;b}\"	\"--x: {a;b};\" \"{a;b}\"
+set --x \"initial\"	\"--x: initial;\" \"initial\"
+set --x \"INITIAL\"	\"--x: initial;\" \"initial\"
+set --x \"initial x\"	\"--x: initial x;\" \"initial x\"
+set --x \"var(--y\"	\"--x: var(--y;\" \"var(--y\"
+set --x \"var(y)\"	\"\" \"\"
+set --x \"env(x)\"	\"--x: env(x);\" \"env(x)\"
+set --x \"attr(x)\"	\"--x: attr(x);\" \"attr(x)\"
+set --x \"-->\"	\"--x: -->;\" \"-->\"
+set --x \"<!--\"	\"--x: <!--;\" \"<!--\"
+set --x \"\\\\\"	\"--x: �;\" \"�\"
+set --x \"a\\\\\"	\"--x: a�;\" \"a�\"
+set -- \"1\"	\"\" \"\"
+set --a b \"1\"	\"--a\\\\ b: 1;\" \"1\"
+set --é \"1\"	\"--é: 1;\" \"1\"
+set --1 \"1\"	\"--1: 1;\" \"1\"

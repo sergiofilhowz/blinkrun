@@ -1,0 +1,210 @@
+// The document tree. Every node lives in one list and is named by its index, a `NodeId`; `0` is no
+// node. The tree holds no style, box or script: those packages keep tables of their own, by
+// `NodeId`. All state is plain lists and maps, so cloning a `Dom` is a snapshot of it.
+
+import std
+
+pub type NodeId = u32
+
+pub type Atom = u32
+
+pub const NO_NODE: NodeId = 0
+
+pub enum NodeKind implements std::Equality {
+    // A slot of the list that holds no node: new, or freed.
+    Free,
+    Element,
+    Text,
+    Comment,
+    CdataSection,
+    ProcessingInstruction,
+    Document,
+    DocumentType,
+    DocumentFragment,
+    ShadowRoot,
+}
+
+pub enum Namespace implements std::Equality {
+    Html,
+    Svg,
+    MathMl,
+    None,
+    Other,
+}
+
+pub struct Attribute {
+    // The qualified name as written (`xlink:href`), lowercase in HTML documents.
+    pub name: Atom,
+    pub value: String,
+    // The namespace's address, 0 for none. What stands before a `:` in `name` is its prefix when
+    // this isn't 0.
+    pub namespace: Atom,
+}
+
+pub struct Node {
+    pub kind: NodeKind,
+    pub namespace: Namespace,
+    // The local name of an element, the target of a processing instruction, the name of a document
+    // type.
+    pub name: Atom,
+    pub parent: NodeId,
+    pub first_child: NodeId,
+    pub last_child: NodeId,
+    pub previous: NodeId,
+    pub next: NodeId,
+    // The document the node belongs to; a document's own id for itself.
+    pub document: NodeId,
+    // Whether the node is in a document's tree, shadow trees included.
+    pub connected: bool,
+    // The data of a text, comment, CDATA section or processing instruction.
+    pub data: String,
+    // Whether `data` is ASCII, so that UTF-16 offsets are byte offsets.
+    pub ascii: bool,
+    pub attributes: List<Attribute>,
+    // Kept in step with the attributes `id` and `class`.
+    pub id: Atom,
+    pub classes: List<Atom>,
+    // The other elements with this id, in no order: `Dom.with_id` has the first of them.
+    id_before: NodeId,
+    id_after: NodeId,
+    // The shadow root of a host, the contents (a fragment) of a `template`, the host of a shadow
+    // root.
+    pub shadow: NodeId,
+    pub content: NodeId,
+    pub host: NodeId,
+    // The JavaScript object of the node, as the realm's `Value` bits; 0 before script saw the node.
+    pub wrapper: u64,
+    // Changes with every use of the slot, so that a stale id can be told.
+    pub generation: u32,
+}
+
+// What changed, for style invalidation, mutation observers, live ranges and waiting locators.
+// Recorded in order; `web` drains the list.
+pub enum Mutation {
+    // `node` was inserted under `parent`, between `previous` and `next`.
+    Inserted {
+        parent: NodeId,
+        node: NodeId,
+        previous: NodeId,
+        next: NodeId,
+    },
+    // `node` left `parent`; `index` is where it was among the children.
+    Removed {
+        parent: NodeId,
+        node: NodeId,
+        previous: NodeId,
+        next: NodeId,
+        index: u32,
+    },
+    Attribute {
+        node: NodeId,
+        // As in `Attribute`.
+        name: Atom,
+        namespace: Atom,
+        old: ?String,
+    },
+    // UTF-16 offsets, as `CharacterData.replaceData` has them.
+    Text {
+        node: NodeId,
+        offset: u32,
+        removed: u32,
+        added: u32,
+        old: String,
+    },
+}
+
+pub struct Dom {
+    pub nodes: List<Node>,
+    pub free: List<NodeId>,
+    // Grows with every change of any document of this tree.
+    pub version: u64,
+    pub mutations: List<Mutation>,
+    // How many records were drained before `mutations[0]`, so that each reader can hold a place of
+    // its own.
+    pub drained: u64,
+    pub atoms: Atoms,
+    pub documents: Map<NodeId, DocumentInfo>,
+    pub doctypes: Map<NodeId, DoctypeInfo>,
+    pub shadows: Map<NodeId, ShadowInfo>,
+    // Elements with a prefix or a namespace other than HTML, SVG and MathML.
+    pub qualified: Map<NodeId, QualifiedName>,
+    // Slots with assigned nodes, and the slot of each assigned node.
+    pub assigned: Map<NodeId, List<NodeId>>,
+    pub slot_of: Map<NodeId, NodeId>,
+    // What `slot.assign()` was given, and the slot that each of those nodes was given to last. Only
+    // while the slot is in a root with manual assignment, and the node a child of its host, does it
+    // count.
+    pub given: Map<NodeId, List<NodeId>>,
+    pub given_to: Map<NodeId, NodeId>,
+    // `use` elements that show an element of another file, as `<use href="icons.svg#a">` does, and
+    // that element. The file is a document of this tree that isn't shown itself. Who loads it fills
+    // this, by `set_far_use`; 0 is an address that leads to nothing, now or for good. `far_changed`
+    // is the `version` in which it last changed.
+    pub far_uses: Map<NodeId, NodeId>,
+    pub far_changed: u64,
+    // The `version` in which the flat tree below a host last changed: a shadow tree was attached,
+    // or its slots took other nodes. The records of `mutations` don't tell it.
+    pub reslotted: Map<NodeId, u64>,
+    // Behind which record nodes were released last, counted as `drained` is: what records before it
+    // say of a node may be of one that is gone, and its id may name another.
+    pub released_at: u64,
+    last_removal: Removal,
+    // An element with each id, in a tree or not. The others hang on it.
+    with_id: Map<Atom, NodeId>,
+    // Which custom element an HTML element was made as, by its `is`: the parser puts it here, and
+    // who runs `createElement` with an `is`. An attribute that is set later says nothing.
+    pub is_values: Map<NodeId, Atom>,
+    // The form of the elements the parser read inside one that isn't their ancestor, as in a table.
+    pub parser_forms: Map<NodeId, NodeId>,
+}
+
+// The last node that was taken out: who stood beside it, and where it was. For pages that take out
+// the children of an element one by one from its end, each of whose places would be counted from
+// the start.
+struct Removal {
+    // `Dom.version` after it.
+    version: u64,
+    previous: NodeId,
+    next: NodeId,
+    index: u32,
+}
+
+pub struct DocumentInfo {
+    // An HTML document, whose names are lowercase, rather than an XML one.
+    pub html: bool,
+    pub quirks: Quirks,
+}
+
+pub enum Quirks implements std::Equality {
+    No,
+    Limited,
+    Yes,
+}
+
+pub struct DoctypeInfo {
+    pub public_id: String,
+    pub system_id: String,
+}
+
+pub struct ShadowInfo {
+    pub open: bool,
+    pub delegates_focus: bool,
+    pub manual_slots: bool,
+    pub clonable: bool,
+    pub serializable: bool,
+}
+
+pub struct QualifiedName {
+    pub prefix: Atom,
+    // The namespace's address when it is `Other`, else 0.
+    pub address: Atom,
+}
+
+// Names (tags, attributes, classes, ids) as small numbers. The names in `names.kova` have fixed
+// numbers.
+pub struct Atoms {
+    pub texts: List<String>,
+    pub index: Map<String, Atom>,
+    // Of each name the one in lowercase, see `Atoms.lower`.
+    lowers: List<Atom>,
+}

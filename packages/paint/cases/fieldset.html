@@ -1,0 +1,23 @@
+<!DOCTYPE html><!-- shot {"width": 640, "height": 620} -->
+<meta charset="utf-8">
+<style>
+body { margin: 10px; font: 16px Arial; background: #fff; display: grid; grid-template-columns: 1fr 1fr; gap: 10px }
+fieldset { height: 70px; box-sizing: border-box }
+.thick { border: 12px solid #36c; background: #ffd }
+.round { border: 6px solid #c33; border-radius: 16px; background: linear-gradient(#def, #fed) }
+.shadow { border: 3px dashed #080; box-shadow: 0 0 6px 2px #0008; background: #efe }
+legend.tall { font-size: 30px }
+legend.bg { background: #fc0 }
+</style>
+<fieldset><legend>Plain legend</legend>text</fieldset>
+<fieldset>without a legend</fieldset>
+<fieldset class="thick"><legend>Thick</legend>text</fieldset>
+<fieldset class="round"><legend class="tall">Tall</legend>text</fieldset>
+<fieldset class="shadow"><legend class="bg">Shadow</legend>text</fieldset>
+<fieldset class="round"><legend align="right">To the right</legend>text</fieldset>
+<fieldset class="thick"><legend align="center">In the middle</legend>text</fieldset>
+<fieldset class="thick" dir="rtl"><legend>rtl</legend>text</fieldset>
+<fieldset class="thick" style="writing-mode: vertical-rl; height: 110px"><legend>Up</legend>text</fieldset>
+<fieldset class="round" style="overflow: hidden; height: 110px"><legend style="margin-left: 30px; padding: 0">Moved</legend>text that is cut<br>a<br>b<br>c<br>d<br>e</fieldset>
+<fieldset style="border: 0; background: #eef"><legend>No border</legend>text</fieldset>
+<fieldset style="border-width: 8px; border-style: groove double ridge inset"><legend>Styles</legend>text</fieldset>

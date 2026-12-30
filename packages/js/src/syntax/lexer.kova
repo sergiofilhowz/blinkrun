@@ -1,0 +1,1440 @@
+import std::math
+import text::unicode
+
+// Tokens, read one at a time as the parser asks for them. The parser says what it expects of a `/`
+// and a `}`: `regexp_token` and `template_token` read the current token again.
+
+const TK_END: u8 = 0
+
+const TK_NAME: u8 = 1
+
+// A reserved word, `Parser.name` says which.
+const TK_WORD: u8 = 2
+
+const TK_PRIVATE: u8 = 3
+
+const TK_NUMBER: u8 = 4
+
+const TK_BIGINT: u8 = 5
+
+const TK_STRING: u8 = 6
+
+// A piece of a template: up to `${`, or to the end.
+const TK_TEMPLATE: u8 = 7
+
+const TK_LAST_TEMPLATE: u8 = 8
+
+const TK_LBRACE: u8 = 9
+
+const TK_RBRACE: u8 = 10
+
+const TK_LPAREN: u8 = 11
+
+const TK_RPAREN: u8 = 12
+
+const TK_LBRACK: u8 = 13
+
+const TK_RBRACK: u8 = 14
+
+const TK_DOT: u8 = 15
+
+const TK_ELLIPSIS: u8 = 16
+
+const TK_SEMICOLON: u8 = 17
+
+const TK_COMMA: u8 = 18
+
+const TK_QUESTION: u8 = 19
+
+const TK_QUESTION_DOT: u8 = 20
+
+const TK_COLON: u8 = 21
+
+const TK_ARROW: u8 = 22
+
+const TK_AT: u8 = 23
+
+const TK_BANG: u8 = 24
+
+const TK_TILDE: u8 = 25
+
+const TK_INC: u8 = 26
+
+const TK_DEC: u8 = 27
+
+const TK_ASSIGN: u8 = 28
+
+// The operators with an assignment, `Parser.op` says which.
+const TK_OP_ASSIGN: u8 = 29
+
+// Binary operators, from the weakest to the strongest: `PRECEDENCES`.
+const TK_NULLISH: u8 = 32
+
+const TK_OR: u8 = 33
+
+const TK_AND: u8 = 34
+
+const TK_BIT_OR: u8 = 35
+
+const TK_BIT_XOR: u8 = 36
+
+const TK_BIT_AND: u8 = 37
+
+const TK_EQ: u8 = 38
+
+const TK_NE: u8 = 39
+
+const TK_SAME: u8 = 40
+
+const TK_NOT_SAME: u8 = 41
+
+const TK_LT: u8 = 42
+
+const TK_GT: u8 = 43
+
+const TK_LE: u8 = 44
+
+const TK_GE: u8 = 45
+
+// The words `in` and `instanceof` have these as `Parser.op`.
+const TK_IN: u8 = 46
+
+const TK_INSTANCEOF: u8 = 47
+
+const TK_SHL: u8 = 48
+
+const TK_SHR: u8 = 49
+
+const TK_USHR: u8 = 50
+
+const TK_PLUS: u8 = 51
+
+const TK_MINUS: u8 = 52
+
+const TK_STAR: u8 = 53
+
+const TK_SLASH: u8 = 54
+
+const TK_PERCENT: u8 = 55
+
+const TK_POWER: u8 = 56
+
+const TK_REGEXP: u8 = 57
+
+// A name or a string, once per file: where its text lies.
+struct Name {
+    at: u32,
+    length: u32,
+    hash: u32,
+    // Its number in the image + 1, once the code uses it.
+    output: u32,
+}
+
+// What `Parser->rewind` goes back to.
+struct Place {
+    at: u32,
+    tok: u8,
+    op: u8,
+    start: u32,
+    last_end: u32,
+    newline: bool,
+    escaped: bool,
+    name: u32,
+    number: f64,
+}
+
+// Where the lexer is.
+fn (p: Parser).here() Place {
+    return Place{
+        at: p.at,
+        tok: p.tok,
+        op: p.op,
+        start: p.start,
+        last_end: p.last_end,
+        newline: p.newline,
+        escaped: p.escaped,
+        name: p.name,
+        number: p.number,
+    }
+}
+
+fn (p: mut Parser)->rewind(to: Place) {
+    p.at = to.at
+    p.tok = to.tok
+    p.op = to.op
+    p.start = to.start
+    p.last_end = to.last_end
+    p.newline = to.newline
+    p.escaped = to.escaped
+    p.name = to.name
+    p.number = to.number
+}
+
+// The first error stands; from then on there is nothing but the end of the text.
+fn (p: mut Parser)->fail(at: u32, message: String) {
+    if !p.failed {
+        p.failed = true
+        p.mistake_at = at
+        p.mistake = message.clone()
+    }
+    p.at = p.end
+    p.tok = TK_END
+    p.start = p.end
+}
+
+fn (p: mut Parser)->unexpected() {
+    let text: String = p.source_text(p.start, p.at)
+    match p.tok {
+        TK_END => p->fail(p.start, "Unexpected end of input")
+        TK_NUMBER, TK_BIGINT => p->fail(p.start, "Unexpected number")
+        TK_STRING => p->fail(p.start, "Unexpected string")
+        TK_TEMPLATE, TK_LAST_TEMPLATE => p->fail(p.start, "Unexpected template string")
+        TK_NAME => {
+            if p.strict && p.name < STRICT_END {
+                p->fail(p.start, "Unexpected strict mode reserved word")
+            } else {
+                p->fail(p.start, "Unexpected identifier '${text}'")
+            }
+        }
+        _ => p->fail(p.start, "Unexpected token '${text}'")
+    }
+}
+
+fn (p: Parser).source_text(from: u32, end: u32) String {
+    return String.from(p.text[usize(from)..<usize(end)].clone())
+}
+
+fn (p: Parser).name_text(name: u32) String {
+    let n: Name = p.names[usize(name)]
+    return p.source_text(n.at, n.at + n.length)
+}
+
+fn (p: mut Parser)->start_names() {
+    p.names->reserve(1024)
+    p.name_table = List<u32>.filled(4096, 0)
+    p.declared->reserve(1024)
+    let base = u32(p.text.len())
+    p.text->append(WORDS_TEXT)
+    for w in WORDS_AT {
+        let at: u32 = base + w / 256
+        let length: u32 = w % 256
+        var h: u32 = 0
+        for i in at..<(at + length) {
+            h = (h ^ u32(p.text[usize(i)])) *% 0x0100_0193
+        }
+        p->new_name(at, length, h)
+    }
+}
+
+// The number of the name whose text lies at `at`.
+fn (p: mut Parser)->intern(at: u32, length: u32, hash: u32) u32 {
+    let mask: usize = p.name_table.len() - 1
+    var i: usize = usize(hash ^ (hash >> 15)) & mask
+    for {
+        let n: u32 = p.name_table[i]
+        if n == 0 {
+            return p->new_name(at, length, hash)
+        }
+        let known: Name = p.names[usize(n - 1)]
+        if known.hash == hash && known.length == length && p.same_bytes(known.at, at, length) {
+            return n - 1
+        }
+        i = (i + 1) & mask
+    }
+}
+
+fn (p: Parser).same_bytes(a: u32, b: u32, length: u32) bool {
+    for i in 0..<length {
+        if p.text[usize(a + i)] != p.text[usize(b + i)] {
+            return false
+        }
+    }
+    return true
+}
+
+fn (p: mut Parser)->new_name(at: u32, length: u32, hash: u32) u32 {
+    let id = u32(p.names.len())
+    p.names->push(Name{ at: at, length: length, hash: hash, output: 0 })
+    p.declared->push(0)
+    if p.names.len() * 2 > p.name_table.len() {
+        let size: usize = p.name_table.len() * 2
+        p.name_table = List<u32>.filled(size, 0)
+        for i in 0..<p.names.len() {
+            p->place_name(u32(i))
+        }
+        return id
+    }
+    p->place_name(id)
+    return id
+}
+
+fn (p: mut Parser)->place_name(id: u32) {
+    let hash: u32 = p.names[usize(id)].hash
+    let mask: usize = p.name_table.len() - 1
+    var i: usize = usize(hash ^ (hash >> 15)) & mask
+    for p.name_table[i] != 0 {
+        i = (i + 1) & mask
+    }
+    p.name_table[i] = id + 1
+}
+
+// The number of a name that the parser makes up, or a string with escapes, whose bytes were just
+// added to the end of the text from `at` on.
+fn (p: mut Parser)->intern_tail(at: usize) u32 {
+    var h: u32 = 0
+    for b in p.text[at..] {
+        h = (h ^ u32(b)) *% 0x0100_0193
+    }
+    let count: usize = p.names.len()
+    let id: u32 = p->intern(u32(at), u32(p.text.len() - at), h)
+    if usize(id) < count {
+        p.text->keep_first(at)
+    }
+    return id
+}
+
+fn (p: mut Parser)->intern_text(text: String) u32 {
+    let at: usize = p.text.len()
+    p.text->append(text)
+    return p->intern_tail(at)
+}
+
+// The byte `i` places behind the position of the lexer; 0 at the end of the text.
+fn (p: Parser).peek(i: u32) u8 {
+    return p.text[usize(p.at + i)]
+}
+
+// Skips what stands between tokens; true when the text goes on behind it.
+fn (p: mut Parser)->skip_space() {
+    for {
+        let b: u8 = p.text[usize(p.at)]
+        match CLASSES[usize(b)] {
+            C_SPACE => p.at += 1
+            C_LINE => {
+                p.newline = true
+                p.at += 1
+            }
+            C_WIDE => {
+                let cp: u32 = p.code_point(p.at)
+                if cp == 0x2028 || cp == 0x2029 {
+                    p.newline = true
+                } else if cp != 0xFEFF && !unicode::is_js_space(cp) {
+                    return
+                }
+                p.at += code_point_size(cp)
+            }
+            _ => {
+                if b == '/' {
+                    let next: u8 = p.peek(1)
+                    if next == '/' {
+                        p->line_comment()
+                    } else if next == '*' {
+                        p->skip_comment()
+                    } else {
+                        return
+                    }
+                } else if (
+                    b == '<'
+                    && !p.module
+                    && p.peek(1) == '!'
+                    && p.peek(2) == '-'
+                    && p.peek(3) == '-'
+                ) {
+                    p->skip_line()
+                } else if (
+                    b == '-'
+                    && (p.newline || p.last_end == 0)
+                    && !p.module
+                    && p.peek(1) == '-'
+                    && p.peek(2) == '>'
+                ) {
+                    p->skip_line()
+                } else {
+                    return
+                }
+            }
+        }
+    }
+}
+
+// `//…`, which may name the source: `//# sourceURL=name`. The last one counts.
+fn (p: mut Parser)->line_comment() {
+    let start: u32 = p.at + 2
+    p->skip_line()
+    let mark: u8 = p.text[usize(start)]
+    if mark != '#' && mark != '@' {
+        return
+    }
+    let line: []u8 = p.text[(usize(start) + 1)..<usize(math::max(p.at, start + 1))]
+    let intro: []u8 = "sourceURL=".bytes()
+    if line.len() <= intro.len() + 1 || (line[0] != ' ' && line[0] != '\t') {
+        return
+    }
+    for i, b in intro {
+        if line[i + 1] != b {
+            return
+        }
+    }
+    var from: usize = intro.len() + 1
+    var end: usize = line.len()
+    for from < end && line[from] <= ' ' {
+        from += 1
+    }
+    for end > from && line[end - 1] <= ' ' {
+        end -= 1
+    }
+    for b in line[from..<end] {
+        if b <= ' ' || b == '"' || b == '\'' {
+            return
+        }
+    }
+    p.url_at = start + 1 + u32(from)
+    p.url_end = start + 1 + u32(end)
+}
+
+fn (p: mut Parser)->skip_line() {
+    for {
+        let b: u8 = p.text[usize(p.at)]
+        if b == '\n' || b == '\r' || (b == 0 && p.at >= p.end) {
+            return
+        }
+        if b == 0xE2 && p.peek(1) == 0x80 && (p.peek(2) | 1) == 0xA9 {
+            return
+        }
+        p.at += 1
+    }
+}
+
+fn (p: mut Parser)->skip_comment() {
+    let start: u32 = p.at
+    p.at += 2
+    for {
+        let b: u8 = p.text[usize(p.at)]
+        if b == '*' && p.peek(1) == '/' {
+            p.at += 2
+            return
+        }
+        if b == '\n' || b == '\r' {
+            p.newline = true
+        } else if b == 0 && p.at >= p.end {
+            p->fail(start, "Invalid or unexpected token")
+            return
+        } else if b == 0xE2 && p.peek(1) == 0x80 && (p.peek(2) | 1) == 0xA9 {
+            p.newline = true
+        }
+        p.at += 1
+    }
+}
+
+// The character that starts at a byte of the text.
+fn (p: Parser).code_point(at: u32) u32 {
+    let i = usize(at)
+    let b = u32(p.text[i])
+    if b < 0x80 {
+        return b
+    }
+    if b < 0xE0 {
+        return ((b & 0x1F) << 6) | (u32(p.text[i + 1]) & 0x3F)
+    }
+    if b < 0xF0 {
+        return ((b & 0xF) << 12) | ((u32(p.text[i + 1]) & 0x3F) << 6) | (u32(p.text[i + 2]) & 0x3F)
+    }
+    return (
+        ((b & 7) << 18)
+        | ((u32(p.text[i + 1]) & 0x3F) << 12)
+        | ((u32(p.text[i + 2]) & 0x3F) << 6)
+        | (u32(p.text[i + 3]) & 0x3F)
+    )
+}
+
+fn code_point_size(cp: u32) u32 {
+    if cp < 0x80 {
+        return 1
+    }
+    if cp < 0x800 {
+        return 2
+    }
+    if cp < 0x10000 {
+        return 3
+    }
+    return 4
+}
+
+fn (p: mut Parser)->push_code_point(cp: u32) {
+    if cp < 0x80 {
+        p.text->push(u8(cp))
+    } else if cp < 0x800 {
+        p.text->push(u8(0xC0 | (cp >> 6)))
+        p.text->push(u8(0x80 | (cp & 0x3F)))
+    } else if cp < 0x10000 {
+        // The second half of a pair joins the first: the text never holds a pair as two.
+        let n: usize = p.text.len()
+        if (
+            cp >= 0xDC00
+            && cp < 0xE000
+            && n >= p.token_text + 3
+            && p.text[n - 3] == 0xED
+            && p.text[n - 2] >= 0xA0
+            && p.text[n - 2] < 0xB0
+        ) {
+            let lead: u32 = (
+                0xD000 | ((u32(p.text[n - 2]) & 0x3F) << 6) | (u32(p.text[n - 1]) & 0x3F)
+            )
+            p.text->keep_first(n - 3)
+            p->push_code_point(0x10000 + ((lead - 0xD800) << 10) + (cp - 0xDC00))
+            return
+        }
+        p.text->push(u8(0xE0 | (cp >> 12)))
+        p.text->push(u8(0x80 | ((cp >> 6) & 0x3F)))
+        p.text->push(u8(0x80 | (cp & 0x3F)))
+    } else {
+        p.text->push(u8(0xF0 | (cp >> 18)))
+        p.text->push(u8(0x80 | ((cp >> 12) & 0x3F)))
+        p.text->push(u8(0x80 | ((cp >> 6) & 0x3F)))
+        p.text->push(u8(0x80 | (cp & 0x3F)))
+    }
+}
+
+// Reads the next token.
+fn (p: mut Parser)->next() {
+    p.last_end = p.at
+    p.newline = false
+    var b: u8 = p.text[usize(p.at)]
+    // One space, or none, between tokens is most of what there is.
+    if b == ' ' {
+        p.at += 1
+        b = p.text[usize(p.at)]
+    }
+    var class: u8 = CLASSES[usize(b)]
+    if class > C_DIGIT || b == '/' || b == '<' || b == '-' {
+        p->skip_space()
+        b = p.text[usize(p.at)]
+        class = CLASSES[usize(b)]
+    }
+    p.start = p.at
+    match class {
+        C_NAME => p->name_token()
+        C_DIGIT => p->number_token()
+        C_WIDE => p->slow_name(p.at)
+        _ => p->sign_token(b)
+    }
+}
+
+fn (p: mut Parser)->name_token() {
+    var at = usize(p.at)
+    var h: u32 = 0
+    for {
+        let b: u8 = p.text[at]
+        let class: u8 = CLASSES[usize(b)]
+        if class != C_NAME && class != C_DIGIT {
+            if class == C_WIDE || b == '\\' {
+                p->slow_name(p.start)
+                return
+            }
+            break
+        }
+        h = (h ^ u32(b)) *% 0x0100_0193
+        at += 1
+    }
+    let length: u32 = u32(at) - p.start
+    p.at = u32(at)
+    p.escaped = false
+    p->set_name(p->intern(p.start, length, h))
+}
+
+fn (p: mut Parser)->set_name(id: u32) {
+    p.name = id
+    if id < RESERVED_END {
+        p.tok = TK_WORD
+        if id == W_IN {
+            p.op = TK_IN
+        } else if id == W_INSTANCEOF {
+            p.op = TK_INSTANCEOF
+        } else {
+            p.op = 0
+        }
+    } else {
+        p.tok = TK_NAME
+        p.op = 0
+    }
+}
+
+// A name with characters past ASCII or escapes.
+fn (p: mut Parser)->slow_name(from: u32) {
+    p.at = from
+    let id: u32 = p->read_slow_name()
+    if !p.failed {
+        p->set_name(id)
+    }
+}
+
+fn (p: mut Parser)->read_slow_name() u32 {
+    let from: u32 = p.at
+    let tail: usize = p.text.len()
+    p.token_text = tail
+    p.escaped = false
+    var first: bool = true
+    for {
+        let b: u8 = p.text[usize(p.at)]
+        let at: u32 = p.at
+        var cp = u32(b)
+        if b == '\\' {
+            p.escaped = true
+            if p.peek(1) != 'u' {
+                p->fail(at, "Invalid Unicode escape sequence")
+                return 0
+            }
+            p.at += 2
+            cp = p->unicode_escape()
+            if cp == NO_ESCAPE {
+                p->fail(at, "Invalid Unicode escape sequence")
+                return 0
+            }
+        } else if b >= 0x80 {
+            cp = p.code_point(p.at)
+            if !is_name_part(cp, first) {
+                if first {
+                    p->fail(at, "Invalid or unexpected token")
+                    return 0
+                }
+                break
+            }
+            p.at += code_point_size(cp)
+        } else if is_name_part(cp, first) {
+            p.at += 1
+        } else {
+            break
+        }
+        if !is_name_part(cp, first) {
+            p->fail(at, "Invalid Unicode escape sequence")
+            return 0
+        }
+        first = false
+        p->push_code_point(cp)
+    }
+    if first {
+        p->fail(from, "Invalid or unexpected token")
+        return 0
+    }
+    return p->intern_tail(tail)
+}
+
+fn is_name_part(cp: u32, first: bool) bool {
+    if cp < 0x80 {
+        let class: u8 = CLASSES[usize(cp)]
+        return class == C_NAME || (class == C_DIGIT && !first)
+    }
+    if unicode::is_id_start(cp) || is_new_in(NEW_STARTS, cp) {
+        return true
+    }
+    return (
+        !first
+        && (unicode::is_id_continue(cp) || cp == 0x200C || cp == 0x200D || is_new_in(NEW_PARTS, cp))
+    )
+}
+
+fn is_new_in(ranges: []Range, cp: u32) bool {
+    if cp < 0x88F {
+        return false
+    }
+    for r in ranges {
+        if cp >= r.from && cp <= r.to {
+            return true
+        }
+    }
+    return false
+}
+
+struct Range {
+    from: u32,
+    to: u32,
+}
+
+// What Unicode 17 added: Chromium knows it, the standard library of Kova is one version behind.
+const NEW_STARTS: [25]Range = [
+    Range{ from: 0x88f, to: 0x88f },
+    Range{ from: 0xc5c, to: 0xc5c },
+    Range{ from: 0xcdc, to: 0xcdc },
+    Range{ from: 0xa7ce, to: 0xa7cf },
+    Range{ from: 0xa7d2, to: 0xa7d2 },
+    Range{ from: 0xa7d4, to: 0xa7d4 },
+    Range{ from: 0xa7f1, to: 0xa7f1 },
+    Range{ from: 0x10940, to: 0x10959 },
+    Range{ from: 0x10ec5, to: 0x10ec7 },
+    Range{ from: 0x11db0, to: 0x11ddb },
+    Range{ from: 0x16ea0, to: 0x16eb8 },
+    Range{ from: 0x16ebb, to: 0x16ed3 },
+    Range{ from: 0x16ff2, to: 0x16ff6 },
+    Range{ from: 0x187f8, to: 0x187ff },
+    Range{ from: 0x18d09, to: 0x18d1e },
+    Range{ from: 0x18d80, to: 0x18df2 },
+    Range{ from: 0x1e6c0, to: 0x1e6de },
+    Range{ from: 0x1e6e0, to: 0x1e6e2 },
+    Range{ from: 0x1e6e4, to: 0x1e6e5 },
+    Range{ from: 0x1e6e7, to: 0x1e6ed },
+    Range{ from: 0x1e6f0, to: 0x1e6f4 },
+    Range{ from: 0x1e6fe, to: 0x1e6ff },
+    Range{ from: 0x2b73a, to: 0x2b73f },
+    Range{ from: 0x2cea2, to: 0x2cead },
+    Range{ from: 0x323b0, to: 0x33479 },
+]
+
+const NEW_PARTS: [9]Range = [
+    Range{ from: 0x1acf, to: 0x1add },
+    Range{ from: 0x1ae0, to: 0x1aeb },
+    Range{ from: 0x10efa, to: 0x10efb },
+    Range{ from: 0x11b60, to: 0x11b67 },
+    Range{ from: 0x11de0, to: 0x11de9 },
+    Range{ from: 0x1e6e3, to: 0x1e6e3 },
+    Range{ from: 0x1e6e6, to: 0x1e6e6 },
+    Range{ from: 0x1e6ee, to: 0x1e6ef },
+    Range{ from: 0x1e6f5, to: 0x1e6f5 },
+]
+
+const NO_ESCAPE: u32 = 0xFFFF_FFFF
+
+// The character of `\u`, the lexer stands behind the `u`.
+fn (p: mut Parser)->unicode_escape() u32 {
+    if p.peek(0) == '{' {
+        p.at += 1
+        var cp: u32 = 0
+        var digits: u32 = 0
+        for {
+            let d: u32 = digit_value(p.peek(0))
+            if d >= 16 {
+                break
+            }
+            cp = cp * 16 + d
+            digits += 1
+            if cp > 0x10FFFF {
+                return NO_ESCAPE
+            }
+            p.at += 1
+        }
+        if digits == 0 || p.peek(0) != '}' {
+            return NO_ESCAPE
+        }
+        p.at += 1
+        return cp
+    }
+    return p->hex_digits(4)
+}
+
+fn (p: mut Parser)->hex_digits(count: u32) u32 {
+    var cp: u32 = 0
+    for _ in 0..<count {
+        let d: u32 = digit_value(p.peek(0))
+        if d >= 16 {
+            return NO_ESCAPE
+        }
+        cp = cp * 16 + d
+        p.at += 1
+    }
+    return cp
+}
+
+fn (p: mut Parser)->number_token() {
+    let b: u8 = p.text[usize(p.at)]
+    p.tok = TK_NUMBER
+    p.op = 0
+    if b == '0' {
+        match p.peek(1) {
+            'x', 'X' => {
+                p->based_number(16)
+                return
+            }
+            'o', 'O' => {
+                p->based_number(8)
+                return
+            }
+            'b', 'B' => {
+                p->based_number(2)
+                return
+            }
+            '0'..='9', '_' => {
+                p->old_number()
+                return
+            }
+            _ => {}
+        }
+    }
+    // Small whole numbers are most of all.
+    var n: u64 = 0
+    var at = usize(p.at)
+    for p.text[at] >= '0' && p.text[at] <= '9' {
+        n = n *% 10 +% u64(p.text[at] - '0')
+        at += 1
+    }
+    let next: u8 = p.text[at]
+    if (
+        at - usize(p.start) < 16
+        && next != '.'
+        && next != '_'
+        && next != 'n'
+        && (next | 0x20) != 'e'
+    ) {
+        p.at = u32(at)
+        p.number = f64(n)
+        p->end_number()
+        return
+    }
+    p->long_number()
+}
+
+fn (p: mut Parser)->end_number() {
+    let b: u8 = p.peek(0)
+    let class: u8 = CLASSES[usize(b)]
+    if class == C_NAME || class == C_DIGIT || b == '\\' {
+        p->fail(p.at, "Invalid or unexpected token")
+    } else if class == C_WIDE && is_name_part(p.code_point(p.at), true) {
+        p->fail(p.at, "Invalid or unexpected token")
+    }
+}
+
+// Digits with separators; adds them to `digits`.
+fn (p: mut Parser)->read_digits(base: u32, digits: mut String) {
+    var last: u8 = '_'
+    for {
+        let b: u8 = p.peek(0)
+        if b == '_' {
+            if last == '_' {
+                if digits.len() > 0 && p.peek(0) == '_' && p.text[usize(p.at) - 1] == '_' {
+                    p->fail(p.at, "Only one underscore is allowed as numeric separator")
+                } else {
+                    p->fail(p.at, "Numeric separators are not allowed here")
+                }
+                return
+            }
+        } else if digit_value(b) < base {
+            digits->push(b)
+        } else {
+            break
+        }
+        last = b
+        p.at += 1
+    }
+    if last == '_' && digits.len() > 0 && p.text[usize(p.at) - 1] == '_' {
+        p->fail(p.at, "Numeric separators are not allowed at the end of numeric literals")
+    }
+}
+
+fn (p: mut Parser)->based_number(base: u32) {
+    p.at += 2
+    var digits = ""
+    p->read_digits(base, mut digits)
+    if p.failed {
+        return
+    }
+    if digits.len() == 0 {
+        p->fail(p.at, "Invalid or unexpected token")
+        return
+    }
+    if p.peek(0) == 'n' {
+        p.at += 1
+        p.tok = TK_BIGINT
+        let kind: String = p.source_text(p.start, p.start + 2)
+        p.name = p->intern_text("${kind}${digits}")
+    } else {
+        p.number = in_base(digits, base) ?? 0.0
+    }
+    p->end_number()
+}
+
+// A number that begins with a 0 and a digit: octal unless it has an 8 or a 9.
+fn (p: mut Parser)->old_number() {
+    if p.peek(1) == '_' {
+        p->fail(p.at + 1, "Numeric separator can not be used after leading 0.")
+        return
+    }
+    if p.strict {
+        p->fail(p.at, "Octal literals are not allowed in strict mode.")
+        return
+    }
+    if p.octal_at == NO_PLACE {
+        p.octal_at = p.at
+    }
+    var octal: bool = true
+    var i: u32 = 0
+    for p.peek(i) >= '0' && p.peek(i) <= '9' {
+        if p.peek(i) >= '8' {
+            octal = false
+        }
+        i += 1
+    }
+    if !octal {
+        if p.peek(i) == '_' {
+            p->fail(p.at + i, "Numeric separator can not be used after leading 0.")
+            return
+        }
+        p->long_number()
+        return
+    }
+    let digits: String = p.source_text(p.at + 1, p.at + i)
+    p.at += i
+    p.number = in_base(digits, 8) ?? 0.0
+    p->end_number()
+}
+
+fn (p: mut Parser)->long_number() {
+    var digits = ""
+    var whole: bool = true
+    if p.peek(0) != '.' {
+        p->read_digits(10, mut digits)
+        if p.failed {
+            return
+        }
+        if p.peek(0) == 'n' {
+            if digits.len() > 1 && digits[0] == '0' {
+                p->fail(p.at, "Invalid or unexpected token")
+                return
+            }
+            p.at += 1
+            p.tok = TK_BIGINT
+            p.name = p->intern_text(digits)
+            p->end_number()
+            return
+        }
+    }
+    if p.peek(0) == '.' {
+        whole = false
+        p.at += 1
+        digits->push('.')
+        if p.peek(0) == '_' {
+            p->fail(p.at, "Numeric separators are not allowed here")
+            return
+        }
+        var fraction = ""
+        p->read_digits(10, mut fraction)
+        digits->append(fraction)
+    }
+    if (p.peek(0) | 0x20) == 'e' {
+        whole = false
+        p.at += 1
+        digits->push('e')
+        if p.peek(0) == '+' || p.peek(0) == '-' {
+            digits->push(p.peek(0))
+            p.at += 1
+        }
+        var exponent = ""
+        p->read_digits(10, mut exponent)
+        if exponent.len() == 0 {
+            p->fail(p.at, "Invalid or unexpected token")
+            return
+        }
+        digits->append(exponent)
+    }
+    if p.failed {
+        return
+    }
+    if whole && digits.len() < 16 {
+        var n: u64 = 0
+        for d in digits.bytes() {
+            n = n * 10 + u64(d - '0')
+        }
+        p.number = f64(n)
+    } else {
+        p.number = decimal(digits) ?? f64.NAN
+    }
+    p->end_number()
+}
+
+fn (p: mut Parser)->sign(tok: u8, length: u32) {
+    p.tok = tok
+    p.op = tok
+    p.at += length
+}
+
+// `op` or, with `=` behind its `length` bytes, the assignment of it.
+fn (p: mut Parser)->operator(op: u8, length: u32) {
+    p.op = op
+    p.at += length
+    if p.peek(0) == '=' {
+        p.at += 1
+        p.tok = TK_OP_ASSIGN
+    } else {
+        p.tok = op
+    }
+}
+
+fn (p: mut Parser)->sign_token(b: u8) {
+    let c: u8 = p.peek(1)
+    match b {
+        0 => {
+            if p.at >= p.end {
+                p.tok = TK_END
+                p.op = 0
+            } else {
+                p->fail(p.at, "Invalid or unexpected token")
+            }
+        }
+        '(' => p->sign(TK_LPAREN, 1)
+        ')' => p->sign(TK_RPAREN, 1)
+        '{' => p->sign(TK_LBRACE, 1)
+        '}' => p->sign(TK_RBRACE, 1)
+        '[' => p->sign(TK_LBRACK, 1)
+        ']' => p->sign(TK_RBRACK, 1)
+        ';' => p->sign(TK_SEMICOLON, 1)
+        ',' => p->sign(TK_COMMA, 1)
+        ':' => p->sign(TK_COLON, 1)
+        '~' => p->sign(TK_TILDE, 1)
+        '@' => p->sign(TK_AT, 1)
+        '.' => {
+            if c >= '0' && c <= '9' {
+                p.tok = TK_NUMBER
+                p.op = 0
+                p->long_number()
+            } else if c == '.' && p.peek(2) == '.' {
+                p->sign(TK_ELLIPSIS, 3)
+            } else {
+                p->sign(TK_DOT, 1)
+            }
+        }
+        '"', '\'' => p->string_token(b)
+        '`' => p->template_token()
+        '=' => {
+            if c == '=' {
+                if p.peek(2) == '=' {
+                    p->sign(TK_SAME, 3)
+                } else {
+                    p->sign(TK_EQ, 2)
+                }
+            } else if c == '>' {
+                p->sign(TK_ARROW, 2)
+            } else {
+                p->sign(TK_ASSIGN, 1)
+            }
+        }
+        '!' => {
+            if c != '=' {
+                p->sign(TK_BANG, 1)
+            } else if p.peek(2) == '=' {
+                p->sign(TK_NOT_SAME, 3)
+            } else {
+                p->sign(TK_NE, 2)
+            }
+        }
+        '+' => {
+            if c == '+' {
+                p->sign(TK_INC, 2)
+            } else {
+                p->operator(TK_PLUS, 1)
+            }
+        }
+        '-' => {
+            if c == '-' {
+                p->sign(TK_DEC, 2)
+            } else {
+                p->operator(TK_MINUS, 1)
+            }
+        }
+        '*' => {
+            if c == '*' {
+                p->operator(TK_POWER, 2)
+            } else {
+                p->operator(TK_STAR, 1)
+            }
+        }
+        '/' => p->operator(TK_SLASH, 1)
+        '%' => p->operator(TK_PERCENT, 1)
+        '&' => {
+            if c == '&' {
+                p->operator(TK_AND, 2)
+            } else {
+                p->operator(TK_BIT_AND, 1)
+            }
+        }
+        '|' => {
+            if c == '|' {
+                p->operator(TK_OR, 2)
+            } else {
+                p->operator(TK_BIT_OR, 1)
+            }
+        }
+        '^' => p->operator(TK_BIT_XOR, 1)
+        '?' => {
+            if c == '?' {
+                p->operator(TK_NULLISH, 2)
+            } else if c == '.' && !(p.peek(2) >= '0' && p.peek(2) <= '9') {
+                p->sign(TK_QUESTION_DOT, 2)
+            } else {
+                p->sign(TK_QUESTION, 1)
+            }
+        }
+        '<' => {
+            if c == '<' {
+                p->operator(TK_SHL, 2)
+            } else if c == '=' {
+                p->sign(TK_LE, 2)
+            } else {
+                p->sign(TK_LT, 1)
+            }
+        }
+        '>' => {
+            if c == '>' {
+                if p.peek(2) == '>' {
+                    p->operator(TK_USHR, 3)
+                } else {
+                    p->operator(TK_SHR, 2)
+                }
+            } else if c == '=' {
+                p->sign(TK_GE, 2)
+            } else {
+                p->sign(TK_GT, 1)
+            }
+        }
+        '#' => {
+            if p.at == 0 && c == '!' {
+                p->skip_line()
+                p->next()
+                return
+            }
+            p.at += 1
+            let from: u32 = p.at
+            var h: u32 = (0 ^ u32('#')) *% 0x0100_0193
+            for {
+                let x: u8 = p.text[usize(p.at)]
+                let class: u8 = CLASSES[usize(x)]
+                if class != C_NAME && (class != C_DIGIT || p.at == from) {
+                    break
+                }
+                h = (h ^ u32(x)) *% 0x0100_0193
+                p.at += 1
+            }
+            let stop: u8 = p.peek(0)
+            p.tok = TK_PRIVATE
+            p.op = 0
+            if CLASSES[usize(stop)] == C_WIDE || stop == '\\' {
+                p.at = from
+                let plain: u32 = p->read_slow_name()
+                if !p.failed {
+                    let text: String = p.name_text(plain)
+                    p.name = p->intern_text("#${text}")
+                }
+            } else if p.at == from {
+                p->fail(p.start, "Invalid or unexpected token")
+            } else {
+                p.name = p->intern(p.start, p.at - p.start, h)
+            }
+        }
+        '\\' => p->slow_name(p.at)
+        _ => p->fail(p.at, "Invalid or unexpected token")
+    }
+}
+
+fn (p: mut Parser)->string_token(quote: u8) {
+    p.tok = TK_STRING
+    p.op = 0
+    p.escaped = false
+    var at: usize = usize(p.at) + 1
+    var h: u32 = 0
+    for {
+        let b: u8 = p.text[at]
+        if b == quote {
+            break
+        }
+        if b == '\\' {
+            p->escaped_string(quote)
+            return
+        }
+        if b == '\n' || b == '\r' || (b == 0 && at >= usize(p.end)) {
+            p->fail(p.start, "Invalid or unexpected token")
+            return
+        }
+        h = (h ^ u32(b)) *% 0x0100_0193
+        at += 1
+    }
+    p.at = u32(at) + 1
+    p.name = p->intern(p.start + 1, u32(at) - p.start - 1, h)
+}
+
+fn (p: mut Parser)->escaped_string(quote: u8) {
+    p.escaped = true
+    p.at = p.start + 1
+    let tail: usize = p.text.len()
+    p.token_text = tail
+    for {
+        let b: u8 = p.peek(0)
+        if b == quote {
+            break
+        }
+        if b == '\n' || b == '\r' || (b == 0 && p.at >= p.end) {
+            p->fail(p.start, "Invalid or unexpected token")
+            return
+        }
+        if b == '\\' {
+            if !p->escape(false) {
+                return
+            }
+        } else {
+            p.text->push(b)
+            p.at += 1
+        }
+    }
+    p.at += 1
+    p.name = p->intern_tail(tail)
+}
+
+// Reads an escape and adds what it stands for to the text. False when it is none: in a template
+// that is no error yet, `bad_escape` has it.
+fn (p: mut Parser)->escape(template: bool) bool {
+    let at: u32 = p.at
+    let b: u8 = p.peek(1)
+    p.at += 2
+    match b {
+        'n' => p.text->push('\n')
+        't' => p.text->push('\t')
+        'r' => p.text->push('\r')
+        'b' => p.text->push(8)
+        'v' => p.text->push(11)
+        'f' => p.text->push(12)
+        '\n' => {}
+        '\r' => {
+            if p.peek(0) == '\n' {
+                p.at += 1
+            }
+        }
+        'x' => {
+            let cp: u32 = p->hex_digits(2)
+            if cp == NO_ESCAPE {
+                return p->refuse_escape(at, template, "Invalid hexadecimal escape sequence")
+            }
+            p->push_code_point(cp)
+        }
+        'u' => {
+            let braces: bool = p.peek(0) == '{'
+            let cp: u32 = p->unicode_escape()
+            if cp == NO_ESCAPE {
+                if braces && digit_value(p.peek(0)) < 16 {
+                    return p->refuse_escape(at, template, "Undefined Unicode code-point")
+                }
+                return p->refuse_escape(at, template, "Invalid Unicode escape sequence")
+            }
+            p->push_code_point(cp)
+        }
+        '0'..='7' => {
+            let next: u8 = p.peek(0)
+            if b == '0' && (next < '0' || next > '9') {
+                p.text->push(0)
+                return true
+            }
+            if template {
+                return p->refuse_escape(
+                    at,
+                    true,
+                    "Octal escape sequences are not allowed in template strings",
+                )
+            }
+            if p.strict {
+                return p->refuse_escape(
+                    at,
+                    false,
+                    "Octal escape sequences are not allowed in strict mode.",
+                )
+            }
+            if p.octal_at == NO_PLACE {
+                p.octal_at = at
+            }
+            var n: u32 = u32(b - '0')
+            if next >= '0' && next <= '7' {
+                n = n * 8 + u32(next - '0')
+                p.at += 1
+                let third: u8 = p.peek(0)
+                if b <= '3' && third >= '0' && third <= '7' {
+                    n = n * 8 + u32(third - '0')
+                    p.at += 1
+                }
+            }
+            p->push_code_point(n)
+        }
+        '8', '9' => {
+            if template {
+                return p->refuse_escape(
+                    at,
+                    true,
+                    "\\8 and \\9 are not allowed in template strings.",
+                )
+            }
+            if p.strict {
+                return p->refuse_escape(at, false, "\\8 and \\9 are not allowed in strict mode.")
+            }
+            if p.octal_at == NO_PLACE {
+                p.octal_at = at
+            }
+            p.text->push(b)
+        }
+        _ => {
+            if b == 0 && p.at > p.end {
+                return p->refuse_escape(p.start, false, "Invalid or unexpected token")
+            }
+            if b >= 0x80 {
+                let cp: u32 = p.code_point(at + 1)
+                p.at = at + 1 + code_point_size(cp)
+                if cp != 0x2028 && cp != 0x2029 {
+                    p->push_code_point(cp)
+                }
+            } else {
+                p.text->push(b)
+            }
+        }
+    }
+    return true
+}
+
+fn (p: mut Parser)->refuse_escape(at: u32, template: bool, message: String) bool {
+    if template {
+        p.bad_escape = message.clone()
+        p.bad_escape_at = at
+    } else {
+        p->fail(at, message)
+    }
+    return false
+}
+
+// Reads a piece of a template: the lexer stands on its "`", or on the `}` behind a value. The piece
+// is `name`, `NO_NAME` when it has a bad escape, its source text `raw`.
+fn (p: mut Parser)->template_token() {
+    p.at = p.start + 1
+    p.op = 0
+    p.bad_escape_at = NO_PLACE
+    let from: u32 = p.at
+    let tail: usize = p.text.len()
+    p.token_text = tail
+    var plain: bool = true
+    var same_raw: bool = true
+    for {
+        let b: u8 = p.peek(0)
+        if b == '`' {
+            p.tok = TK_LAST_TEMPLATE
+            break
+        }
+        if b == '$' && p.peek(1) == '{' {
+            p.tok = TK_TEMPLATE
+            break
+        }
+        if b == 0 && p.at >= p.end {
+            p->fail(p.start, "Unterminated template literal")
+            return
+        }
+        if b == '\\' {
+            plain = false
+            if p.peek(1) == '\r' {
+                same_raw = false
+            }
+            if p.bad_escape_at == NO_PLACE {
+                p->escape(true)
+                if p.failed {
+                    return
+                }
+            } else {
+                p.at += 2
+            }
+        } else if b == '\r' {
+            same_raw = false
+            p.text->push('\n')
+            p.at += 1
+            if p.peek(0) == '\n' {
+                p.at += 1
+            }
+        } else {
+            p.text->push(b)
+            p.at += 1
+        }
+    }
+    let end: u32 = p.at
+    let cooked: u32 = p->intern_tail(tail)
+    p.name = cooked
+    if p.bad_escape_at != NO_PLACE {
+        p.name = NO_NAME
+    }
+    if plain {
+        p.raw = cooked
+    } else if same_raw {
+        let start: usize = p.text.len()
+        for i in from..<end {
+            p.text->push(p.text[usize(i)])
+        }
+        p.raw = p->intern_tail(start)
+    } else {
+        let start: usize = p.text.len()
+        var i: u32 = from
+        for i < end {
+            let b: u8 = p.text[usize(i)]
+            if b == '\r' {
+                p.text->push('\n')
+                if p.text[usize(i) + 1] == '\n' {
+                    i += 1
+                }
+            } else {
+                p.text->push(b)
+            }
+            i += 1
+        }
+        p.raw = p->intern_tail(start)
+    }
+    if p.tok == TK_TEMPLATE {
+        p.at += 2
+    } else {
+        p.at += 1
+    }
+}
+
+// Reads a regular expression: the lexer has just taken its first `/` for an operator. `name` is the
+// pattern, `raw` the flags.
+fn (p: mut Parser)->regexp_token() {
+    p.at = p.start + 1
+    let from: u32 = p.at
+    var inside: bool = false
+    for {
+        let b: u8 = p.peek(0)
+        if (
+            b == '\n'
+            || b == '\r'
+            || (b == 0 && p.at >= p.end)
+            || (b == 0xE2 && p.peek(1) == 0x80 && (p.peek(2) | 1) == 0xA9)
+        ) {
+            p->fail(p.start, "Invalid regular expression: missing /")
+            return
+        }
+        if b == '\\' {
+            p.at += 1
+            let next: u8 = p.peek(0)
+            if (
+                next == '\n'
+                || next == '\r'
+                || (next == 0 && p.at >= p.end)
+                || (next == 0xE2 && p.peek(1) == 0x80 && (p.peek(2) | 1) == 0xA9)
+            ) {
+                p->fail(p.start, "Invalid regular expression: missing /")
+                return
+            }
+        } else if b == '[' {
+            inside = true
+        } else if b == ']' {
+            inside = false
+        } else if b == '/' && !inside {
+            break
+        }
+        p.at += 1
+    }
+    let end: u32 = p.at
+    p.at += 1
+    let flags: u32 = p.at
+    for CLASSES[usize(p.peek(0))] == C_NAME || CLASSES[usize(p.peek(0))] == C_DIGIT {
+        p.at += 1
+    }
+    if p.peek(0) == '\\' {
+        p->fail(p.start, "Invalid regular expression flags")
+        return
+    }
+    p.tok = TK_REGEXP
+    p.name = p->intern_range(from, end)
+    p.raw = p->intern_range(flags, p.at)
+}
+
+fn (p: mut Parser)->intern_range(from: u32, end: u32) u32 {
+    var h: u32 = 0
+    for i in from..<end {
+        h = (h ^ u32(p.text[usize(i)])) *% 0x0100_0193
+    }
+    return p->intern(from, end - from, h)
+}

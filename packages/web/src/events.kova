@@ -1,0 +1,288 @@
+import dom
+import jsvm
+
+// An event. The fields past `path` mean what the class of the event says: `idl/fields.txt` names
+// them. They are few and shared because an event is made for every key and every move of the mouse.
+pub struct EventState {
+    // The type, as a name.
+    pub kind: u32,
+    pub bubbles: bool = false,
+    pub cancelable: bool = false,
+    pub composed: bool = false,
+    pub trusted: bool = false,
+    // The window hears it, and its `target` is the document: `load` and what tells of leaving.
+    pub of_document: bool = false,
+    // What listeners of the prefixed type hear it as (`webkitAnimationEnd`), when there are any; 0
+    // for none.
+    pub old_kind: u32 = 0,
+    pub prevented: bool = false,
+    pub stopped: bool = false,
+    pub stopped_now: bool = false,
+    // A passive listener runs, whose `preventDefault` does nothing.
+    pub passive: bool = false,
+    pub initialized: bool = true,
+    pub dispatching: bool = false,
+    pub phase: u32 = 0,
+    pub target: Target = Target{ class: 0, handle: 0 },
+    pub current: Target = Target{ class: 0, handle: 0 },
+    pub related: Target = Target{ class: 0, handle: 0 },
+    // Milliseconds since the page's time origin.
+    pub time: f64 = 0.0,
+    pub path: List<PathStep> = List<PathStep>.new(),
+    // The step of `path` that is running.
+    pub step: u32 = 0,
+    // Whether `view` is the window rather than null.
+    pub view: bool = false,
+    // The window of another frame, when `view` is that.
+    pub other_view: jsvm::Value = jsvm::UNDEFINED,
+    pub detail: i32 = 0,
+    // `sourceCapabilities`: `SOURCE_*` or a handle, 0 for null.
+    pub source: u32 = 0,
+    // `MODIFIER_*`.
+    pub modifiers: u32 = 0,
+    pub mouse: MouseData = MouseData{ .. },
+    pub pointer: PointerData = PointerData{ .. },
+    pub text: ?String = null,
+    pub text2: ?String = null,
+    pub text3: ?String = null,
+    pub text4: ?String = null,
+    pub number: f64 = 0.0,
+    pub number2: f64 = 0.0,
+    pub number3: f64 = 0.0,
+    pub number4: f64 = 0.0,
+    pub flag: bool = false,
+    pub flag2: bool = false,
+    pub value: jsvm::Value = jsvm::NULL,
+    pub value2: jsvm::Value = jsvm::NULL,
+    pub value3: jsvm::Value = jsvm::NULL,
+}
+
+pub struct MouseData {
+    pub screen_x: f64 = 0.0,
+    pub screen_y: f64 = 0.0,
+    pub client_x: f64 = 0.0,
+    pub client_y: f64 = 0.0,
+    pub movement_x: f64 = 0.0,
+    pub movement_y: f64 = 0.0,
+    pub button: i32 = 0,
+    pub buttons: u32 = 0,
+}
+
+pub struct PointerData {
+    pub id: i32 = 0,
+    pub width: f64 = 1.0,
+    pub height: f64 = 1.0,
+    pub pressure: f64 = 0.0,
+    pub tangential_pressure: f64 = 0.0,
+    pub tilt_x: i32 = 0,
+    pub tilt_y: i32 = 0,
+    pub twist: i32 = 0,
+    pub altitude: f64 = 1.5707963267948966,
+    pub azimuth: f64 = 0.0,
+    // 0 none, 1 mouse, 2 pen, 3 touch.
+    pub kind: u32 = 0,
+    pub primary: bool = false,
+    pub persistent_id: i32 = 0,
+}
+
+pub const MODIFIER_CONTROL: u32 = 1
+
+pub const MODIFIER_SHIFT: u32 = 2
+
+pub const MODIFIER_ALT: u32 = 4
+
+pub const MODIFIER_META: u32 = 8
+
+pub const MODIFIER_ALT_GRAPH: u32 = 16
+
+pub const MODIFIER_CAPS_LOCK: u32 = 32
+
+pub const MODIFIER_NUM_LOCK: u32 = 64
+
+pub const MODIFIER_SCROLL_LOCK: u32 = 128
+
+pub const MODIFIER_FN: u32 = 256
+
+pub const MODIFIER_FN_LOCK: u32 = 512
+
+pub const MODIFIER_HYPER: u32 = 1024
+
+pub const MODIFIER_SUPER: u32 = 2048
+
+pub const MODIFIER_SYMBOL: u32 = 4096
+
+pub const MODIFIER_SYMBOL_LOCK: u32 = 8192
+
+pub const EVENT_PLAIN: EventFlags = EventFlags{ bubbles: false, cancelable: false, composed: false }
+
+pub const EVENT_BUBBLES: EventFlags = EventFlags{
+    bubbles: true,
+    cancelable: false,
+    composed: false,
+}
+
+pub const EVENT_CANCELABLE: EventFlags = EventFlags{
+    bubbles: true,
+    cancelable: true,
+    composed: false,
+}
+
+// What the user's input does: bubbles, can be canceled, leaves shadow trees.
+pub const EVENT_INPUT: EventFlags = EventFlags{ bubbles: true, cancelable: true, composed: true }
+
+// A new event of `class`, whose fields the caller fills in with `p.dom_events->at(e)`.
+pub fn (p: mut Page)->make_event(class: u32, kind: u32, flags: EventFlags) u32 {
+    let time: f64 = p.performance_now()
+    return p.dom_events->add(
+        class,
+        EventState{
+            kind: kind,
+            bubbles: flags.bubbles,
+            cancelable: flags.cancelable,
+            composed: flags.composed,
+            time: time,
+            ..
+        },
+    )
+}
+
+pub fn (p: mut Page)->wrap_event(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.dom_events->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_event(handle: u32) {
+    p.dom_events->remove(handle)
+}
+
+// Forgets an event that no script has seen.
+pub fn (p: mut Page)->drop_event(event: u32) {
+    if !p.dom_events.seen(event) {
+        p.dom_events->remove(event)
+    }
+}
+
+// ---- members of Event ----------------------------------------------------------------------
+
+pub fn (p: mut Page)->event_stop_propagation(this: u32) {
+    p.dom_events->at(this).stopped = true
+}
+
+pub fn (p: mut Page)->event_stop_immediate_propagation(this: u32) {
+    let event: mut EventState = mut p.dom_events->at(this)
+    event.stopped = true
+    event.stopped_now = true
+}
+
+pub fn (p: mut Page)->event_prevent_default(this: u32) {
+    let event: mut EventState = mut p.dom_events->at(this)
+    if event.cancelable && !event.passive {
+        event.prevented = true
+    }
+}
+
+pub fn (p: mut Page)->set_event_return_value(this: u32, value: bool) {
+    if !value {
+        p->event_prevent_default(this)
+    }
+}
+
+pub fn (p: mut Page)->set_event_cancel_bubble(this: u32, value: bool) {
+    if value {
+        p.dom_events->at(this).stopped = true
+    }
+}
+
+pub fn (p: mut Page)->event_init_event(
+    this: u32,
+    kind: dom::Atom,
+    bubbles: bool,
+    cancelable: bool,
+) {
+    let event: mut EventState = mut p.dom_events->at(this)
+    if event.dispatching {
+        return
+    }
+    event.kind = kind
+    event.bubbles = bubbles
+    event.cancelable = cancelable
+    event.initialized = true
+    event.prevented = false
+    event.stopped = false
+    event.stopped_now = false
+    event.trusted = false
+    event.target = NO_TARGET
+}
+
+pub fn (p: mut Page)->event_composed_path(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    var targets = List<Target>.new()
+    let event: EventState = p.dom_events.at(this)
+    if event.dispatching && !event.current.is_none() {
+        let here: PathStep = event.path[usize(event.step)]
+        for step in event.path {
+            // Of the trees that are closed to the listener nothing shows.
+            if p.opens_to(step, here) {
+                targets->push(step.target)
+            }
+        }
+    }
+    var values = List<jsvm::Value>.new()
+    for target in targets {
+        values->push(p->target_value(mut vm, target))
+    }
+    return vm->array(values)
+}
+
+// Whether a listener at `here` may know of the target of `step`: every closed shadow root around it
+// is around `here` too.
+fn (p: Page).opens_to(step: PathStep, here: PathStep) bool {
+    if p.dom.shadows.len() == 0 || !step.target.is_node() {
+        return true
+    }
+    var root: u32 = p.dom.root(step.target.as_node())
+    for {
+        let info: ?dom::ShadowInfo = p.dom.shadows.get(root)
+        if info == null {
+            return true
+        }
+        if !info.open {
+            if !here.target.is_node() || !p.dom.contains_deep(root, here.target.as_node()) {
+                return false
+            }
+        }
+        root = p.dom.root(p.dom.node(root).host)
+    }
+}
+
+// ---- constructors ----------------------------------------------------------------------------
+
+fn event_flags(bubbles: bool, cancelable: bool, composed: bool) EventFlags {
+    return EventFlags{ bubbles: bubbles, cancelable: cancelable, composed: composed }
+}
+
+pub fn (p: mut Page)->new_event(kind: dom::Atom, init: EventInit) u32 {
+    let flags: EventFlags = event_flags(init.bubbles, init.cancelable, init.composed)
+    return p->make_event(CLASS_EVENT, kind, flags)
+}
+
+pub fn (p: mut Page)->new_custom_event(kind: dom::Atom, init: CustomEventInit) u32 {
+    let flags: EventFlags = event_flags(init.bubbles, init.cancelable, init.composed)
+    let e: u32 = p->make_event(CLASS_CUSTOM_EVENT, kind, flags)
+    if !init.detail.is_undefined() {
+        p.dom_events->at(e).value = init.detail
+    }
+    return e
+}
+
+pub fn (p: mut Page)->custom_event_init_custom_event(
+    this: u32,
+    kind: dom::Atom,
+    bubbles: bool,
+    cancelable: bool,
+    detail: jsvm::Value,
+) {
+    if p.dom_events.at(this).dispatching {
+        return
+    }
+    p->event_init_event(this, kind, bubbles, cancelable)
+    p.dom_events->at(this).value = detail
+}

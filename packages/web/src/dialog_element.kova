@@ -1,0 +1,305 @@
+import css
+import dom::names
+import jsvm
+import std
+
+// `<dialog>`: `show`, `showModal`, `close` and the user's wish to close it.
+
+pub enum ClosedBy implements std::Equality {
+    // A press elsewhere, and Escape.
+    Any,
+    // Escape.
+    Request,
+    None,
+}
+
+pub struct DialogState {
+    // `returnValue`
+    pub returned: String = "",
+    // What it returns when the user closes it: the last `requestClose` said.
+    pub asked: ?String = "",
+    pub source: u32 = 0,
+    // It is being closed: `open` goes, and that is no news.
+    pub closing: bool = false,
+    pub canceling: bool = false,
+    // What had the focus before it opened, 0 for none.
+    pub before: u32 = 0,
+}
+
+fn (p: mut Page)->dialog_state(node: u32) mut DialogState in p {
+    if !p.input.overlays.dialogs.contains(node) {
+        p.input.overlays.dialogs->put(node, DialogState{ .. })
+    }
+    return p.input.overlays.dialogs->at(node)
+}
+
+pub fn (p: Page).is_modal(node: u32) bool {
+    return p.has_state(node, css::STATE_MODAL)
+}
+
+fn (p: Page).is_open_dialog(node: u32) bool {
+    return p.dom.is_html(node, TAG_DIALOG) && p.dom.has_attribute(node, names::OPEN)
+}
+
+fn (p: Page).closed_by(node: u32) ClosedBy {
+    match lower_ascii(p.dom.attribute(node, names::CLOSEDBY) ?? "") {
+        "any" => return ClosedBy.Any
+        "closerequest" => return ClosedBy.Request
+        "none" => return ClosedBy.None
+        _ => {}
+    }
+    if p.is_modal(node) {
+        return ClosedBy.Request
+    }
+    return ClosedBy.None
+}
+
+// ---- opening --------------------------------------------------------------------------------------------------------
+
+// The event before it opens; false when it doesn't.
+fn (p: mut Page)->dialog_may_open(vm: mut jsvm::Vm, node: u32, source: u32, modal: bool) bool {
+    if !p->send_toggle(mut vm, node, p.input.names.beforetoggle, true, false, true, source) {
+        return false
+    }
+    if p.is_open_dialog(node) {
+        return false
+    }
+    if modal && (!p.dom.node(node).connected || p.is_popover_open(node)) {
+        return false
+    }
+    p->toggle_soon(Overlay{ kind: OverlayKind.Dialog, at: node }, true, source)
+    return true
+}
+
+pub fn (p: mut Page)->html_dialog_element_show(
+    vm: mut jsvm::Vm,
+    this: u32,
+    where: u32,
+) !jsvm::Thrown {
+    if p.is_open_dialog(this) {
+        if p.is_modal(this) {
+            return p->fail(
+                mut vm,
+                where,
+                "InvalidStateError",
+                "The dialog is already open as a modal dialog, and therefore cannot be opened as a non-modal dialog.",
+            )
+        }
+        return
+    }
+    if !p->dialog_may_open(mut vm, this, 0, false) {
+        return
+    }
+    p.dom->set_attribute(this, names::OPEN, "")
+    p->changed(mut vm)
+    p->hide_popovers_until(mut vm, p.popover_around_dialog(this), false, false)
+    p->focus_dialog(mut vm, this)
+}
+
+pub fn (p: mut Page)->html_dialog_element_show_modal(
+    vm: mut jsvm::Vm,
+    this: u32,
+    where: u32,
+) !jsvm::Thrown {
+    let refusal: ?String = p->show_modal(mut vm, this, 0)
+    if refusal != null {
+        return p->fail(mut vm, where, "InvalidStateError", refusal)
+    }
+}
+
+// Opens a dialog before all else. Gives what is wrong, if anything is.
+fn (p: mut Page)->show_modal(vm: mut jsvm::Vm, node: u32, source: u32) ?String {
+    if p.is_open_dialog(node) {
+        if p.is_modal(node) {
+            return null
+        }
+        return "The dialog is already open as a non-modal dialog, and therefore cannot be opened as a modal dialog."
+    }
+    if !p.dom.node(node).connected {
+        return "The element is not in a Document."
+    }
+    if p.is_popover_open(node) {
+        return "The dialog is already open as a Popover, and therefore cannot be opened as a modal dialog."
+    }
+    if p.is_document_away(node) {
+        return "Invalid for dialogs within documents that are not fully active."
+    }
+    if !p->dialog_may_open(mut vm, node, source, true) {
+        return null
+    }
+    p->enter_top_layer(node)
+    p.node_states->set(node, css::STATE_MODAL, true)
+    p->note(node)
+    p.dom->set_attribute(node, names::OPEN, "")
+    p->changed(mut vm)
+    p->doubt_focus()
+    p->hide_popovers_until(mut vm, p.popover_around_dialog(node), false, false)
+    p->focus_dialog(mut vm, node)
+    return null
+}
+
+// Gives the focus to what asks for it in the dialog, to the first that Tab stops at, or to the
+// dialog itself.
+fn (p: mut Page)->focus_dialog(vm: mut jsvm::Vm, node: u32) {
+    p->dialog_state(node).before = p.input.focus.node
+    p->ensure_style()
+    var control: u32 = 0
+    if !p.dom.has_attribute(node, names::AUTOFOCUS) || !p.is_focusable(node) {
+        control = p.focus_delegate(node, true)
+    }
+    if control == 0 {
+        control = node
+    }
+    if p.is_focusable(control) {
+        p->focus_node(mut vm, control, focus_by_script())
+    } else if p.is_modal(node) {
+        p->clear_focus(mut vm)
+    }
+    p->end_autofocus()
+}
+
+// ---- closing --------------------------------------------------------------------------------------------------------
+
+// Closes a dialog; `value` is what it returns, null leaves that as it was.
+pub fn (p: mut Page)->close_dialog(vm: mut jsvm::Vm, node: u32, value: ?String, source: u32) {
+    if !p.is_open_dialog(node) || p->dialog_state(node).closing {
+        return
+    }
+    p->dialog_state(node).closing = true
+    p->send_toggle(mut vm, node, p.input.names.beforetoggle, false, true, false, source)
+    p->toggle_soon(Overlay{ kind: OverlayKind.Dialog, at: node }, false, source)
+    if !p.is_open_dialog(node) {
+        p->dialog_state(node).closing = false
+        return
+    }
+    let was_modal: bool = p.is_modal(node)
+    p.dom->remove_attribute(node, names::OPEN)
+    p->dialog_is_shut(node)
+    p->changed(mut vm)
+    if value != null {
+        p->dialog_state(node).returned = value.clone()
+    }
+    p.input.frame_events->push(FrameEvent{ node: node, kind: p.input.names.close })
+    p.frames.wanted = true
+    p->dialog_state(node).closing = false
+    let before: u32 = p->dialog_state(node).before
+    if before == 0 {
+        return
+    }
+    p->dialog_state(node).before = 0
+    let focused: u32 = p.input.focus.node
+    let had_it: bool = focused != 0 && focused != node && p.dom.contains_deep(node, focused)
+    if was_modal || had_it {
+        p->focus_node(mut vm, before, FocusAsk{ kind: FocusKind.Script, prevents_scroll: true, .. })
+    }
+}
+
+// No longer modal, nor among those that are open.
+fn (p: mut Page)->dialog_is_shut(node: u32) {
+    if p.is_modal(node) {
+        p.node_states->set(node, css::STATE_MODAL, false)
+        p->note(node)
+        p->leave_top_layer(node)
+    }
+    p->unlist_dialog(node)
+}
+
+fn (p: mut Page)->unlist_dialog(node: u32) {
+    p.input.overlays.open_dialogs->keep_where(fn(it: u32) bool {
+        return it != node
+    })
+    p->unwatch(Overlay{ kind: OverlayKind.Dialog, at: node })
+}
+
+// Like Escape, but always: `cancel`, and unless a listener refuses, `close`.
+fn (p: mut Page)->ask_dialog_to_close(vm: mut jsvm::Vm, node: u32, value: ?String, source: u32) {
+    if !p.is_open_dialog(node) || !p.dom.node(node).connected || p.is_document_away(node) {
+        return
+    }
+    let state: mut DialogState = mut p->dialog_state(node)
+    state.asked = value.clone()
+    state.source = source
+    p->ask_overlay(mut vm, Overlay{ kind: OverlayKind.Dialog, at: node }, true)
+}
+
+// ---- the tree and its attributes ------------------------------------------------------------------------------------
+
+// `open` came or went by a script's hand: that shows or hides it, no more.
+fn (p: mut Page)->dialog_open_changed(node: u32, old: ?String) {
+    if p->dialog_state(node).closing || !p.is_in_page(node) {
+        return
+    }
+    if !p.dom.has_attribute(node, names::OPEN) {
+        p->unlist_dialog(node)
+    } else if old == null {
+        p->dialog_entered(node)
+    }
+}
+
+// An open dialog came into the page.
+fn (p: mut Page)->dialog_entered(node: u32) {
+    if !p.dom.has_attribute(node, names::OPEN) || p.input.overlays.open_dialogs.contains(node) {
+        return
+    }
+    p.input.overlays.open_dialogs->push(node)
+    p->watch(Overlay{ kind: OverlayKind.Dialog, at: node })
+}
+
+fn (p: mut Page)->dialog_left(node: u32) {
+    p->dialog_is_shut(node)
+}
+
+// ---- what scripts see -----------------------------------------------------------------------------------------------
+
+pub fn (p: Page).html_dialog_element_return_value(this: u32) String {
+    let state: ?DialogState = p.input.overlays.dialogs.get(this)
+    if state == null {
+        return ""
+    }
+    return state.returned.clone()
+}
+
+pub fn (p: mut Page)->set_html_dialog_element_return_value(this: u32, value: String) {
+    p->dialog_state(this).returned = value.clone()
+}
+
+pub fn (p: Page).html_dialog_element_closed_by(this: u32) String {
+    match p.closed_by(this) {
+        ClosedBy.Any => return "any"
+        ClosedBy.Request => return "closerequest"
+        ClosedBy.None => return "none"
+    }
+}
+
+pub fn (p: mut Page)->html_dialog_element_close(vm: mut jsvm::Vm, this: u32, value: ?String) {
+    p->close_dialog(mut vm, this, value, 0)
+}
+
+pub fn (p: mut Page)->html_dialog_element_request_close(
+    vm: mut jsvm::Vm,
+    this: u32,
+    value: ?String,
+) {
+    p->ask_dialog_to_close(mut vm, this, value, 0)
+}
+
+// A form with `method=dialog`: the dialog around it closes, and returns the value of the button, or
+// where an image was clicked. One outside the form's shadow tree is not concerned.
+fn (p: mut Page)->submit_dialog(vm: mut jsvm::Vm, form: u32, submitter: u32) {
+    var node: u32 = form
+    for node != 0 {
+        if p.dom.is_html(node, TAG_DIALOG) {
+            let value: ?String
+            if submitter == 0 {
+                value = ""
+            } else if p.is_input_of(submitter, InputKind.Image) {
+                value = "${p.input.image_x},${p.input.image_y}"
+            } else {
+                value = p.dom.attribute(submitter, names::VALUE).clone()
+            }
+            p->close_dialog(mut vm, node, value, 0)
+            return
+        }
+        node = p.dom.node(node).parent
+    }
+}

@@ -1,0 +1,10 @@
+test --project plain --trace on
+test --project plain --trace retain-on-failure --retries 1
+test --project plain --trace on-first-retry --retries 2 -g "fails|second"
+test --project plain --trace on-all-retries --retries 2 -g "fails|second"
+test --project plain --trace retain-on-first-failure --retries 2 -g "fails|second|passes"
+test --project plain --trace off -g "fails"
+test --project plain --trace nonsense
+test --project old --retries 1 -g second
+test --project little --project kept -g "fails|passes"
+test --project kept --trace off -g fails; export npm_config_user_agent=pnpm/10; again test --project plain --trace on -g "second" --output "with a space"

@@ -1,0 +1,85 @@
+import jsvm
+import jslib
+import std::testing
+import web
+
+fn (p: Page).overs() usize {
+    var count: usize = 0
+    for wish in p.asked {
+        match wish.asked {
+            Asked.Over => count += 1
+            _ => {}
+        }
+    }
+    return count
+}
+
+test "requests for documents that end together are all told" {
+    let template: web::Tab = web::Tab.template(jslib::template())
+    var p: Page = Page.new(1, 1, template.open(web::TabOptions{ .. }), "data-testid", false)
+    for id in 1..<5 {
+        p.documents_loading->push(
+            DocumentLoad{ frame: u32(id), id: u32(id), is_shown: id != 3, is_over: true },
+        )
+    }
+    p->end_documents(null)
+    testing::expect(p.documents_loading.len() == 1 && p.documents_loading[0].id == 3)
+    testing::expect(p.overs() == 3)
+}
+
+test "a frame shows one of the documents it waits for, and none of the others" {
+    let template: web::Tab = web::Tab.template(jslib::template())
+    var p: Page = Page.new(1, 1, template.open(web::TabOptions{ .. }), "data-testid", false)
+    for id in 1..<5 {
+        p.documents_loading->push(DocumentLoad{ frame: u32(id / 4), id: u32(id), .. })
+    }
+    p->document_shown(0, 2)
+    testing::expect(p.documents_loading.len() == 2)
+    testing::expect(p.documents_loading[0].id == 2 && p.documents_loading[0].is_shown)
+    testing::expect(p.documents_loading[1].id == 4 && p.overs() == 2)
+}
+
+test "a DevTools session has a number that nothing else of its context has" {
+    var b: Browser = Browser.new()
+    b->set_template(jslib::template())
+    let context: u32 = b->add_context(web::TabOptions{ .. }).id
+    let page: u32 = b->open_page(context, 0, 0, false)
+    let c: ?mut Context = mut b.contexts->get(context)
+    if c == null {
+        panic("no context")
+    }
+    // As the page's scripts take numbers for what they load, more than the browser has given away.
+    var numbers = List<u64>.new()
+    for _ in 0..<40 {
+        let id: u32 = c.shared->take_id()
+        numbers->push(c.request_id(id))
+    }
+    for _ in 0..<40 {
+        let session: u64 = b->open_tools(page)
+        testing::expect(session != 0 && !numbers.contains(session))
+        numbers->push(session)
+    }
+}
+
+test "what a page owes is done before the test looks, unless it never ends" {
+    let template: web::Tab = web::Tab.template(jslib::template())
+    // The time of each turn is over after one task.
+    let options = web::TabOptions{ turn_ms: -1.0, .. }
+    var p: Page = Page.new(1, 1, template.open(own options), "data-testid", false)
+    for _ in 0..<50 {
+        p->run_due(template)
+    }
+    testing::expect(!p.is_behind(p.now))
+    // Tells of rejected promises, of which there are none.
+    let task: u32 = 2
+    for _ in 0..=MOST_CUTS {
+        p.tab.page->post(task, 0, 0, jsvm::UNDEFINED)
+    }
+    p->run_due(template)
+    testing::expect(!p.is_behind(p.now))
+    for _ in 0..<40 {
+        p.tab.page->post(task, 0, 0, jsvm::UNDEFINED)
+    }
+    p->run_due(template)
+    testing::expect(p.tab.page.tasks.waiting() == 39 - usize(MOST_CUTS))
+}

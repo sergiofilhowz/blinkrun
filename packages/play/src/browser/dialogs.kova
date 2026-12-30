@@ -1,0 +1,304 @@
+import c
+import std::mem
+import web
+
+// Dialogs: `alert()` doesn't return until somebody has answered, and the test that answers runs on
+// the thread that would stand in it. So a page that a test listens to for dialogs has its turns on
+// a thread of its own. The two threads never run at once: the loop waits for the end of the turn,
+// or for a question; then the page's thread waits for the answer while the loop goes on. While a
+// page stands so, the other pages of its context stand too, for what they share is out on loan, and
+// its place is kept by an empty page that collects what comes for it.
+
+// A page during its turn on the other thread.
+struct Stand {
+    id: u32,
+    context: u32,
+    line: u64,
+    now: f64,
+    // The dialog that is open; 0: the page runs.
+    dialog: u32,
+    page: Page,
+}
+
+// What the line carries: the turn is over, or a question follows.
+const TURN_IS_OVER: u8 = 0
+const NO_TEXT: u32 = 0xFFFF_FFFF
+
+#c(never_blocks)
+fn new_line() u64 {
+    return c::kv_line_new()
+}
+
+#c(never_blocks)
+fn free_line(line: u64) {
+    if line != 0 {
+        c::kv_line_free(line)
+    }
+}
+
+// Whether a test wants to hear of the dialogs of the page whose line it is.
+#c(never_blocks)
+fn listens(line: u64) bool {
+    return c::kv_line_listens(line) != 0
+}
+
+#c(never_blocks)
+fn listen_on(line: u64, on: bool) {
+    if line != 0 && c::kv_line_listen(line, i32(on)) != 0 {
+        panic("play: no pipe for the dialogs of a page")
+    }
+}
+
+// Reading waits, but never for longer than the other thread works, or than a dialog is open.
+#c(never_blocks)
+fn write_line(line: u64, to_page: bool, bytes: []u8) {
+    if c::kv_line_write(line, i32(to_page), bytes, bytes.len()) < 0 {
+        panic("play: the line of a page is broken")
+    }
+}
+
+#c(never_blocks)
+fn read_line(line: u64, of_page: bool, count: usize) List<u8> {
+    var out = List<u8>.filled(count, 0)
+    if count > 0 && c::kv_line_read(line, i32(of_page), mut out, count) < 0 {
+        panic("play: the line of a page is broken")
+    }
+    return out
+}
+
+fn write_text(out: mut List<u8>, text: ?String) {
+    if text == null {
+        out->append(u32.to_little_endian(NO_TEXT))
+        return
+    }
+    out->append(u32.to_little_endian(u32(text.len())))
+    out->append(text.bytes())
+}
+
+fn read_text(line: u64, of_page: bool) ?String {
+    let size: List<u8> = read_line(line, of_page, 4)
+    let length: u32 = u32.from_little_endian(size[0..<4])
+    if length == NO_TEXT {
+        return null
+    }
+    return String.from(read_line(line, of_page, usize(length)))
+}
+
+// ---- on the page's thread
+
+// `web` calls this when a script opens a dialog, or when the page may be left; `line` is the token
+// it was given.
+fn ask_test(
+    line: u64,
+    kind: web::DialogKind,
+    message: String,
+    default_value: String,
+) web::DialogAnswer {
+    if !listens(line) {
+        return web::ask_nobody(line, kind, message, default_value)
+    }
+    var question = List<u8>.new()
+    question->push(number_of(kind))
+    write_text(mut question, message)
+    write_text(mut question, default_value)
+    write_line(line, false, question)
+    let accepted: List<u8> = read_line(line, false, 1)
+    return web::DialogAnswer{ accept: accepted[0] != 0, text: read_text(line, false) }
+}
+
+fn number_of(kind: web::DialogKind) u8 {
+    match kind {
+        web::DialogKind.Alert => return 1
+        web::DialogKind.Confirm => return 2
+        web::DialogKind.Prompt => return 3
+        web::DialogKind.BeforeUnload => return 4
+    }
+}
+
+fn name_of_dialog(kind: u8) String {
+    match kind {
+        1 => return "alert"
+        2 => return "confirm"
+        3 => return "prompt"
+        _ => return "beforeunload"
+    }
+}
+
+// The whole life of the thread.
+export c fn play_turn_of_page(stand: mut Stand, model: web::Tab) {
+    stand.page->turn(model, stand.now)
+    write_line(stand.line, false, [TURN_IS_OVER])
+}
+
+// ---- on the loop's
+
+#c(never_blocks)
+fn (s: mut Stand)->start(template: web::Tab) {
+    if c::kv_turn_on_thread(play_turn_of_page, mut s, template) != 0 {
+        panic("play: no thread for a page with dialogs")
+    }
+}
+
+// A turn that a dialog may interrupt.
+fn (b: mut Browser)->turn_beside(page: own Page) {
+    // The other thread has the address of it, which stays the same: a list of one.
+    var home = List<Stand>.new()
+    home->push(
+        Stand{
+            id: page.id,
+            context: page.context,
+            line: page.line,
+            now: b.ways.now,
+            dialog: 0,
+            page: own page,
+        },
+    )
+    b.stands->push(own home)
+    let at: usize = b.stands.len() - 1
+    let template: ?web::Tab = b.template
+    if template != null {
+        b.stands[at][0]->start(template)
+    }
+    b->attend(at)
+}
+
+fn (b: Browser).stand_of(page: u32) ?usize {
+    for i, home in b.stands {
+        if home[0].id == page {
+            return i
+        }
+    }
+    return null
+}
+
+// Whether the pages of a context have to wait for the end of a dialog.
+fn (b: Browser).is_standing(context: u32) bool {
+    for home in b.stands {
+        if home[0].context == context {
+            return true
+        }
+    }
+    return false
+}
+
+// Waits until the page's turn is over, or has come to a dialog.
+fn (b: mut Browser)->attend(at: usize) {
+    let line: u64 = b.stands[at][0].line
+    let kind: u8 = read_line(line, true, 1)[0]
+    if kind == TURN_IS_OVER {
+        var home: List<Stand> = b.stands->remove_at(at)
+        let stand: ?Stand = home->pop_first()
+        if stand != null {
+            var page: Page = own stand.page
+            b->give_place_back(mut page)
+            b->end_turn(own page)
+        }
+        return
+    }
+    let message: String = read_text(line, true) ?? ""
+    let default_value: String = read_text(line, true) ?? ""
+    let dialog: u32 = b->take_id()
+    b->interrupt(at, dialog)
+    var data = Record.new()
+    data->number("dialog", f64(dialog))
+    data->text("type", name_of_dialog(kind))
+    data->text("message", message)
+    data->text("defaultValue", default_value)
+    let page: u32 = b.stands[at][0].id
+    b->trace_dialog(page, [name_of_dialog(kind), message.clone(), default_value.clone()])
+    b.ways->say("dialog", u64(page), data->data())
+}
+
+// The page stands in a dialog: what it has borrowed goes back, what it has said goes out, and an
+// empty page takes its place.
+fn (b: mut Browser)->interrupt(at: usize, dialog: u32) {
+    let stand: mut Stand = mut b.stands[at][0]
+    stand.dialog = dialog
+    end_loan(stand.line)
+    let id: u32 = stand.id
+    let context_id: u32 = stand.context
+    b.ways.out->append(mem::replace(mut stand.page.out, List<Out>.new()))
+    b.compiled = mem::replace(mut stand.page.compiled, Compiled.new())
+    let context: ?mut Context = mut b.contexts->get(context_id)
+    if context != null {
+        context->take_back(mut stand.page, mut b.machine)
+    }
+    if b.pages.contains(id) {
+        return
+    }
+    let template: ?web::Tab = b.template
+    if context == null || template == null {
+        return
+    }
+    var options: web::TabOptions = context.options.clone()
+    options.init_scripts = List<web::InitScript>.new()
+    let tab: web::Tab = template.open(own options)
+    b.pages->put(id, Page.new(id, context_id, own tab, context.test_id, context.options.touch))
+}
+
+// What came for the page in the meantime is its own again.
+fn (b: mut Browser)->give_place_back(page: mut Page) {
+    let id: u32 = page.id
+    let place: ?Page = b.pages->remove(id)
+    if place == null {
+        return
+    }
+    var keeper: Page = own place
+    page.commands->append(mem::replace(mut keeper.commands, List<Command>.new()))
+    page.inbound->append(mem::replace(mut keeper.inbound, List<web::IoEvent>.new()))
+    page.letters->append(mem::replace(mut keeper.letters, List<web::Letter>.new()))
+    for entry in keeper.finals.entries() {
+        page.finals->put(entry.key, entry.value)
+    }
+    let context: ?Context = b.contexts.get(page.context)
+    if context != null {
+        page->listen_as(context.listens, context.facts_of(id).listens)
+    }
+}
+
+// `N.dialog`. The rest of the turn is run at once.
+pub fn (b: mut Browser)->answer_dialog(op: u32, dialog: u32, accept: bool, text: ?String) {
+    for i in 0..<b.stands.len() {
+        if b.stands[i][0].dialog == dialog {
+            b->go_on_standing(i, accept, text)
+            b.ways->settle(op, Data.None)
+            return
+        }
+    }
+    let what: String
+    if accept {
+        what = "accept"
+    } else {
+        what = "dismiss"
+    }
+    b.ways->fail(op, Failure.plain("Cannot ${what} dialog which is already handled!"))
+}
+
+fn (b: mut Browser)->go_on_standing(at: usize, accept: bool, text: ?String) {
+    let stand: mut Stand = mut b.stands[at][0]
+    stand.dialog = 0
+    let line: u64 = stand.line
+    let context: ?mut Context = mut b.contexts->get(stand.context)
+    if context != null {
+        context->lend(mut stand.page, mut b.machine)
+        lend_to_line(line, mut context, mut b.ways, stand.id)
+    }
+    stand.page.compiled = mem::replace(mut b.compiled, Compiled.new())
+    var answer = List<u8>.new()
+    answer->push(u8(accept))
+    write_text(mut answer, text)
+    write_line(line, true, answer)
+    b->attend(at)
+}
+
+// The page is going to be closed: its dialogs are dismissed until its turn is over.
+fn (b: mut Browser)->end_standing(page: u32) {
+    for {
+        let at: ?usize = b.stand_of(page)
+        if at == null {
+            return
+        }
+        listen_on(b.stands[at][0].line, false)
+        b->go_on_standing(at, false, null)
+    }
+}

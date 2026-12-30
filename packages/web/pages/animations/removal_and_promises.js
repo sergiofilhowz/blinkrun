@@ -1,0 +1,35 @@
+(async () => {
+  const out = {};
+  const wait = ms => { const s = performance.now(); while (performance.now() - s < ms); };
+  const e = document.createElement('div'); document.body.append(e);
+  const a = e.animate({ opacity: [0, 1] }, 1000);
+  out.zero_rate = (() => { a.pause(); a.playbackRate = 0; a.reverse(); return Object.is(a.playbackRate, -0) + ' ' + a.playbackRate; })();
+  a.playbackRate = -0; out.set_minus = Object.is(a.playbackRate, -0);
+  a.updatePlaybackRate(-0); out.update_minus = Object.is(a.playbackRate, -0);
+  a.playbackRate = -1; a.finish(); out.finish_back = Object.is(a.currentTime, -0) + ' ' + a.currentTime;
+  a.currentTime = -0; out.set_current = Object.is(a.currentTime, -0);
+  a.cancel();
+  const b = e.animate({ opacity: [0, 1] }, { duration: 1000, delay: -0 }); out.delay = Object.is(b.effect.getTiming().delay, -0); b.cancel();
+  const t0 = document.timeline.currentTime; wait(50);
+  out.same = document.timeline.currentTime === t0;
+  await new Promise(requestAnimationFrame);
+  out.later = document.timeline.currentTime > t0;
+  const order = [];
+  const all = [0, 1, 2, 3].map(() => e.animate({ opacity: 1 }, { duration: 1, fill: 'forwards' }));
+  all.forEach((x, i) => { x.onremove = () => order.push('r' + i); x.onfinish = () => order.push('f' + i); x.oncancel = () => order.push('c' + i); });
+  await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame); await new Promise(r => setTimeout(r, 60));
+  out.order = order.join();
+  const g = e.animate({ marginLeft: '1px' }, { duration: 1, fill: 'forwards' });
+  const h = e.animate({ marginInline: '2px' }, { duration: 1, fill: 'forwards' });
+  await h.finished; out.logical = g.replaceState + h.replaceState;
+  const k = e.animate({ marginInlineEnd: '1px' }, { duration: 1, fill: 'forwards' });
+  const l = e.animate({ marginRight: '2px' }, { duration: 1, fill: 'forwards' });
+  await l.finished; out.logical2 = h.replaceState + k.replaceState + l.replaceState;
+  let got = 0; const m = e.animate({ marginInlineEnd: '1px' }, 1000);
+  Object.defineProperty(m, 'then', { get() { got++; return f2 => { setTimeout(() => f2(m === 1), 0); got += 10; }; }, configurable: true });
+  const fin = m.finished; out.got0 = got; m.finish(); out.got1 = got; m.cancel(); out.got2 = got;
+  delete m.then; out.fin = await Promise.race([fin.then(() => 'ok', x => x.name), new Promise(r => setTimeout(() => r('late'), 100))]);
+  out.same_after = m.finished === fin;
+  e.remove();
+  return out;
+})()

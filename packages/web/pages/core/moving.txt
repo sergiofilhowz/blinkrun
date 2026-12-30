@@ -1,0 +1,21 @@
+same	[true,true,true,true,true]
+owner	[true,true,true,true]
+text	<body><div><p id=\"a\" class=\"b c\">one<!--two--></p><input value=\"v\" /><svg viewBox=\"0 0 1 1\"><use xmlns:xlink=\"http://www.w3.org/1999/xlink\" xlink:href=\"#a\"/></svg><template><i>in</i></template></div></body>
+state	[\"typed\",\"v\",1,\"b c\",true,true]
+heard	[\"x\",true,true,\"click\"]
+back	[true,true,true,null,1,\"one\",2]
+heardAgain	[\"x\",true,true]
+members	[\"<b>7</b><b>9</b><b>1</b><b>2</b>t<b>3</b><b>5</b><b>6</b><b>8</b><b>10</b><b>11</b>\",0]
+replaced	<b>only</b>
+adopted	[true,null]
+imported	[false,true,true,\"<b>copied</b>\"]
+compared	[false,true,false]
+shadow	[\"<slot></slot><u>s</u>\",true,true]
+taken	[true,true,null]
+attr	[true,true,true]
+stay	[\"HierarchyRequestError: Failed to execute 'append' on 'Element': Nodes of type '#document' may not be inserted inside nodes of type 'BODY'.\",\"NotSupportedError: Failed to execute 'adoptNode' on 'Document': The node provided is of type '#document', which may not be adopted.\",\"NotSupportedError: Failed to execute 'importNode' on 'Document': The node provided is a document, which may not be imported.\",\"HierarchyRequestError: Failed to execute 'adoptNode' on 'Document': The node provided is a shadow root, which may not be adopted.\"]
+documents	[false,false]
+style	rgb(1, 2, 3)
+walker	[true,true]
+events	[\"resize\",true,false,true,true,5,1,true,4,true,\"here\",true,\"a\",true,\"KeyA\"]
+refused	[\"TypeError: Failed to execute 'appendChild' on 'Node': parameter 1 is not of type 'Node'.\",\"TypeError: Failed to execute 'appendChild' on 'Node': parameter 1 is not of type 'Node'.\",\"TypeError: Failed to execute 'dispatchEvent' on 'EventTarget': parameter 1 is not of type 'Event'.\"]

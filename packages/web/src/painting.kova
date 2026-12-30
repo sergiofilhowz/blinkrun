@@ -1,0 +1,689 @@
+import css
+import dom::names
+import gfx
+import gfx::codec
+import gfx::raster
+import layout
+import paint
+import std
+import std::math
+import std::mem
+import text::utf16
+
+// The page as px, for screenshots and video. Layout is up to date in all frames when these are
+// called.
+
+// What painting has from the process's caches, and gives back.
+struct Loans {
+    pictures: List<LentPicture>,
+    // SVG images
+    drawings: List<LentDrawing>,
+    // What the frames inside have, by the place of the frame among the drawings.
+    frames: List<FrameLoans>,
+}
+
+struct LentPicture {
+    // Its place in `paint::State.pictures`.
+    place: u32,
+    content: u64,
+    // Of the page or frame that shows it.
+    file: u32,
+}
+
+struct LentDrawing {
+    // Its place in `paint::State.drawings`.
+    place: u32,
+    // See `drawing_key`: the page around a frame gives back what the frame showed, and doesn't know
+    // its files.
+    key: DrawnKey,
+}
+
+struct FrameLoans {
+    place: u32,
+    // Which of the page's children it is.
+    child: usize,
+    loans: Loans,
+}
+
+// Where a file is in the state: among its pictures or its drawings.
+struct ShownFile implements std::Equality {
+    place: u32,
+    is_drawing: bool,
+}
+
+struct Shown {
+    state: paint::State,
+    loans: Loans,
+    // For a picture that is shown twice.
+    files: Map<u32, ShownFile>,
+}
+
+// An element, or the text of an address in a style, and the file it shows.
+struct ShowsFile {
+    of: u32,
+    file: u32,
+}
+
+// Paints the frame with those inside it.
+fn (p: mut Page)->picture(what: Paint) gfx::Surface {
+    let shot: Shot = p.shot_of(what)
+    return p->paint_area(shot.area, shot.scale, what.background, what.hide_caret)
+}
+
+struct Shot {
+    // In the viewport.
+    area: Rect,
+    // How many px of the picture a px of the page is wide.
+    scale: f64,
+}
+
+fn (p: Page).shot_of(what: Paint) Shot {
+    let scroll: Point = p.scroll_offset(p.document)
+    let asked: ?Rect = what.rect
+    if asked != null {
+        var area: Rect = asked
+        if what.full_page {
+            area.x -= scroll.x
+            area.y -= scroll.y
+        }
+        return Shot{ area: area, scale: what.scale }
+    }
+    if what.full_page {
+        let size: Size = p.page_extent()
+        let area = Rect{ x: -scroll.x, y: -scroll.y, width: size.width, height: size.height }
+        return Shot{ area: area, scale: what.scale }
+    }
+    // What the window shows, in the size of the window. All other pictures are in the px of the
+    // page.
+    let view: Size = p.seen_size()
+    let area = Rect{ x: 0.0, y: 0.0, width: view.width, height: view.height }
+    return Shot{ area: area, scale: what.scale * p.page_scale() }
+}
+
+fn (area: Rect).part_of() raster::Rect {
+    return raster::Rect{
+        left: f32(area.x),
+        top: f32(area.y),
+        right: f32(area.x + area.width),
+        bottom: f32(area.y + area.height),
+    }
+}
+
+// All that can be scrolled to, at least the viewport.
+fn (p: Page).page_extent() Size {
+    let all: layout::ScrollRange = p.page_range()
+    return Size{
+        width: math::max(f64(all.w), p.options.viewport.width),
+        height: math::max(f64(all.h), p.options.viewport.height),
+    }
+}
+
+// `area` is in the viewport; `scale` is how many px of the picture a px of the page is wide.
+fn (p: mut Page)->paint_area(area: Rect, scale: f64, opaque: bool, hides_caret: bool) gfx::Surface {
+    var shown: Shown = p->shown_things(area, hides_caret)
+    let list: paint::DisplayList = p->record_fitted(mut shown)
+    let under: gfx::Color
+    if opaque {
+        under = list.base
+    } else {
+        under = paint::CLEAR
+    }
+    var fonts: layout::Fonts = p->take_measures()
+    let made: gfx::Surface = list.draw_with(
+        area.part_of(),
+        f32(scale),
+        under,
+        shown.state,
+        mut fonts,
+    )
+    p->give_measures(own fonts)
+    p->take_back(mut shown.state, shown.loans)
+    return made
+}
+
+// Records the page. SVG images are laid out in the room that they fill when it has other
+// proportions than their own, or when there are letters in them: recording tells which, and the
+// second time it has them.
+fn (p: mut Page)->record_fitted(shown: mut Shown) paint::DisplayList {
+    let first: paint::DisplayList = p->recorded(shown.state)
+    if first.wanted.len() == 0 {
+        return first
+    }
+    for one in first.wanted {
+        let file: u32 = shown.file_at(one.drawing)
+        let size = Size{ width: f64(one.w) / UNIT, height: f64(one.h) / UNIT }
+        let place: ?u32 = p->lend_fitted(mut shown, file, size)
+        if place != null {
+            shown.state.resized->push(paint::Resized{ wanted: one, place: place })
+        }
+    }
+    return p->recorded(shown.state)
+}
+
+// The file that a drawing of the state shows, 0 for a frame.
+fn (s: Shown).file_at(place: u32) u32 {
+    for it in s.files.entries() {
+        if it.value.is_drawing && it.value.place == place {
+            return it.key
+        }
+    }
+    return 0
+}
+
+fn (p: mut Page)->recorded(state: paint::State) paint::DisplayList {
+    var fonts: layout::Fonts = p->take_measures()
+    let list: paint::DisplayList = paint::record(p.view.boxes, p.dom, p.styled, state, mut fonts)
+    p->give_measures(own fonts)
+    return list
+}
+
+// The rows of a picture as a PNG file.
+pub fn (p: Picture).encode_png() List<u8> {
+    var pixels = List<u32>.new()
+    pixels->reserve(p.pixels.len() / 4)
+    for i in 0..<(p.pixels.len() / 4) {
+        pixels->push(u32.from_little_endian(p.pixels[(i * 4)..<(i * 4 + 4)]))
+    }
+    return codec::encode_png(p.width, p.height, pixels)
+}
+
+// ---- what only the page knows ---------------------------------------------------------------------------------------------
+
+fn Shown.new() Shown {
+    return Shown{
+        state: paint::State.new(),
+        loans: Loans{
+            pictures: List<LentPicture>.new(),
+            drawings: List<LentDrawing>.new(),
+            frames: List<FrameLoans>.new(),
+        },
+        files: Map<u32, ShownFile>.new(),
+    }
+}
+
+fn (p: mut Page)->shown_things(area: Rect, hides_caret: bool) Shown {
+    var out: Shown = Shown.new()
+    p->show_images(mut out, area)
+    p->show_canvases(mut out, area)
+    p.show_videos(mut out, area)
+    p->show_frames(mut out, area)
+    p.show_controls(mut out.state)
+    p->show_highlights(mut out.state)
+    p.show_selection(mut out.state, hides_caret)
+    return out
+}
+
+// Whether any of an element's box is in the area.
+fn (p: Page).is_in_area(node: u32, area: Rect) bool {
+    // The parts of a drawing have no boxes of their own.
+    if p.box(node) == 0 && !p.is_svg_image(node) {
+        return false
+    }
+    let r: Rect = p.rect(node)
+    return (
+        r.x < area.x + area.width
+        && r.x + r.width > area.x
+        && r.y < area.y + area.height
+        && r.y + r.height > area.y
+    )
+}
+
+fn (p: mut Page)->show_images(out: mut Shown, area: Rect) {
+    var shows = List<ShowsFile>.new()
+    for entry in p.graphics.images.elements.entries() {
+        if (
+            entry.value.shown != 0
+            // Who has the filter of a `feImage` isn't known here.
+            && (p.is_filter_image(entry.key) || p.is_in_area(entry.key, area))
+            && (!p.dom.is_html(entry.key, names::VIDEO) || p.shows_poster(entry.key))
+        ) {
+            shows->push(ShowsFile{ of: entry.key, file: entry.value.shown })
+        }
+    }
+    for it in shows {
+        let found: ?ShownFile = p->show_file_of(mut out, it.file)
+        if found == null {
+            continue
+        }
+        if found.is_drawing {
+            out.state.drawing_by_node->put(it.of, found.place)
+        } else {
+            out.state.by_node->put(it.of, found.place)
+        }
+    }
+    for node in p.view.contents.broken.items() {
+        out.state.broken->add(node)
+    }
+    // Nothing tells which box shows an image of a style, so all that came are there.
+    shows->clear()
+    for entry in p.graphics.images.styled.entries() {
+        if p.file_of_style_text(entry.key) != 0 {
+            shows->push(ShowsFile{ of: entry.key, file: entry.value })
+        }
+    }
+    for it in shows {
+        let found: ?ShownFile = p->show_file_of(mut out, it.file)
+        if found == null {
+            continue
+        }
+        let address: String = p.styled.engine.tables.texts[usize(it.of)].clone()
+        if found.is_drawing {
+            out.state.drawing_by_address->put(own address, found.place)
+        } else {
+            out.state.by_address->put(own address, found.place)
+        }
+    }
+}
+
+// The place of an SVG file's drawing in a size that isn't its own, null for a broken one.
+fn (p: mut Page)->lend_fitted(out: mut Shown, file: u32, size: Size) ?u32 {
+    if file == 0 {
+        return null
+    }
+    let key: DrawnKey = p.drawing_key(file, size)
+    let lent: ?u32 = out.loans.place_of_drawing(key)
+    if lent != null {
+        return lent
+    }
+    let made: ?paint::Drawing = p->take_drawing(file, size)
+    if made == null {
+        return null
+    }
+    let place = u32(out.state.drawings.len())
+    out.state.drawings->push(own made)
+    out.loans.drawings->push(LentDrawing{ place: place, key: key })
+    return place
+}
+
+// Puts what a file shows into the state, null for a file that shows nothing.
+fn (p: mut Page)->show_file_of(out: mut Shown, file: u32) ?ShownFile {
+    let known: ?ShownFile = out.files.get(file)
+    if known != null {
+        return known
+    }
+    let it: ImageFile = p.graphics.images.files.at(file)
+    // The same bytes under another address are lent once.
+    let same: ?ShownFile = p.lent_already(out.loans, file)
+    if same != null {
+        out.files->put(file, same)
+        return same
+    }
+    if it.svg {
+        let natural: OwnSize = it.natural
+        let size: Size = natural.drawing_size()
+        let drawing: ?paint::Drawing = p->take_drawing(file, size)
+        if drawing == null {
+            return null
+        }
+        let shown = ShownFile{ place: u32(out.state.drawings.len()), is_drawing: true }
+        if !natural.has_both() {
+            out.state.naturals->put(shown.place, natural.for_grounds())
+        }
+        out.state.drawings->push(own drawing)
+        out.loans.drawings->push(LentDrawing{ place: shown.place, key: p.drawing_key(file, size) })
+        out.files->put(file, shown)
+        return shown
+    }
+    if !p.shared.machine->decode(it.content, it.bytes, it.orientation) {
+        return null
+    }
+    var surface: ?gfx::Surface = p.shared.machine->take_decoded(it.content)
+    if surface == null {
+        // The page around this frame has it.
+        surface = decode_upright(it.bytes, it.orientation)
+    }
+    if surface == null {
+        return null
+    }
+    let shown = ShownFile{ place: u32(out.state.pictures.len()), is_drawing: false }
+    out.state.pictures->push(own surface)
+    out.loans.pictures->push(LentPicture{ place: shown.place, content: it.content, file: file })
+    out.files->put(file, shown)
+    return shown
+}
+
+fn (p: Page).lent_already(loans: Loans, number: u32) ?ShownFile {
+    let file: ImageFile = p.graphics.images.files.at(number)
+    if file.svg {
+        let size: Size = file.natural.drawing_size()
+        let lent: ?u32 = loans.place_of_drawing(p.drawing_key(number, size))
+        if lent == null {
+            return null
+        }
+        return ShownFile{ place: lent, is_drawing: true }
+    }
+    for it in loans.pictures {
+        if it.content == file.content {
+            return ShownFile{ place: it.place, is_drawing: false }
+        }
+    }
+    return null
+}
+
+fn (l: Loans).place_of_drawing(key: DrawnKey) ?u32 {
+    for it in l.drawings {
+        if it.key == key {
+            return it.place
+        }
+    }
+    return null
+}
+
+fn (p: mut Page)->take_back(state: mut paint::State, loans: Loans) {
+    for it in loans.pictures {
+        let none: gfx::Surface = gfx::Surface.new(0, 0)
+        let surface: gfx::Surface = mem::replace(mut state.pictures[usize(it.place)], own none)
+        p.shared.machine->keep_decoded(it.content, own surface)
+    }
+    for frame in loans.frames {
+        p->take_back(mut state.drawings[usize(frame.place)].state, frame.loans)
+    }
+    // From the last on, so that places stay.
+    for i in 0..<loans.drawings.len() {
+        let it: LentDrawing = loans.drawings[loans.drawings.len() - 1 - i]
+        let drawing: paint::Drawing = state.drawings->remove_at(usize(it.place))
+        p.shared.machine->keep_drawn(it.key, own drawing)
+    }
+}
+
+// A video that began, or has no poster. It is black, in its proportions.
+fn (p: Page).show_videos(out: mut Shown, area: Rect) {
+    for entry in p.graphics.media.elements.entries() {
+        let sides: ?[2]u32 = p.video_sides(entry.key)
+        if sides == null || p.shows_poster(entry.key) || !p.is_in_area(entry.key, area) {
+            continue
+        }
+        let part: u32 = math::max(common_divisor(sides[0], sides[1]), 1)
+        var black: gfx::Surface = gfx::Surface.new(sides[0] / part, sides[1] / part)
+        for px in mut black.pixels {
+            px.* = 0xFF00_0000
+        }
+        out.state.by_node->put(entry.key, u32(out.state.pictures.len()))
+        out.state.pictures->push(own black)
+    }
+}
+
+fn common_divisor(a: u32, b: u32) u32 {
+    var x: u32 = a
+    var y: u32 = b
+    for y != 0 {
+        let rest: u32 = x % y
+        x = y
+        y = rest
+    }
+    return x
+}
+
+fn (p: mut Page)->show_canvases(out: mut Shown, area: Rect) {
+    var nodes = List<u32>.new()
+    for entry in p.graphics.canvas.elements.entries() {
+        if entry.value.drawing != 0 && p.is_in_area(entry.key, area) {
+            nodes->push(entry.key)
+        }
+    }
+    for node in nodes {
+        p->fetch_placed(node)
+        let it: ?CanvasElement = p.graphics.canvas.elements.get(node)
+        if it == null {
+            continue
+        }
+        p->rasterise(it.drawing)
+        out.state.by_node->put(node, u32(out.state.pictures.len()))
+        out.state.pictures->push(p.surface_of_drawing(it.drawing))
+    }
+}
+
+// Each frame below is a drawing of its viewport.
+fn (p: mut Page)->show_frames(out: mut Shown, area: Rect) {
+    for i in 0..<p.children.len() {
+        let owner: u32 = p.children[i].owner
+        if !p.is_in_area(owner, area) {
+            continue
+        }
+        mem::swap(mut p.shared, mut p.children[i].tab.page.shared)
+        let inner: mut Page = mut p.children[i].tab.page
+        let view: Size = inner.options.viewport
+        let whole = Rect{ x: 0.0, y: 0.0, width: view.width, height: view.height }
+        var shown: Shown = inner->shown_things(whole, true)
+        let list: paint::DisplayList = inner->record_fitted(mut shown)
+        mem::swap(mut p.shared, mut p.children[i].tab.page.shared)
+        let place = u32(out.state.drawings.len())
+        out.state.drawing_by_node->put(owner, place)
+        out.loans.frames->push(FrameLoans{ place: place, child: i, loans: own shown.loans })
+        out.state.drawings->push(
+            paint::Drawing{
+                list: own list,
+                state: own shown.state,
+                width: f32(view.width),
+                height: f32(view.height),
+            },
+        )
+    }
+}
+
+// ---- controls, the selection and the caret ----------------------------------------------------------------------------------
+
+// Only controls with a box, which are few beside all nodes.
+fn (p: Page).show_controls(state: mut paint::State) {
+    let hovered: u32 = p.input.mouse.under
+    for b in p.view.boxes.tree.boxes {
+        if (b.flags & layout::CONTROL) == 0 || b.node == 0 || state.controls.contains(b.node) {
+            continue
+        }
+        let states: u32 = p.node_states.get(b.node)
+        state.controls->put(
+            b.node,
+            paint::Control{
+                checked: p.is_checked(b.node),
+                indeterminate: (states & css::STATE_INDETERMINATE) != 0,
+                disabled: p.is_off(b.node),
+                focused: b.node == p.input.focus.node,
+                hovered: (states & css::STATE_HOVER) != 0
+                || (hovered != 0 && p.dom.contains(b.node, hovered)),
+                pressed: (states & css::STATE_ACTIVE) != 0,
+                fraction: p.range_place(b.node),
+            },
+        )
+        if p.is_input_of(b.node, InputKind.Color) {
+            p.show_chosen_color(mut state, b.node)
+        }
+    }
+}
+
+// Painting reads the attribute; a script or the picker may have set another colour since.
+fn (p: Page).show_chosen_color(state: mut paint::State, node: u32) {
+    let value: String = p.field_value(node)
+    if value == (p.dom.attribute(node, names::VALUE) ?? "") {
+        return
+    }
+    let chosen: ?CanvasColor = hex_color(value)
+    if chosen != null {
+        state.colors->put(node, chosen.color)
+    }
+}
+
+// How far the thumb of `<input type=range>` or the bar of `<progress>` is, from 0 to 1; -1 for one
+// that doesn't know.
+fn (p: Page).range_place(node: u32) f32 {
+    if p.dom.is_html(node, names::PROGRESS) {
+        return f32(p.html_progress_element_position(node))
+    }
+    if !p.is_input_of(node, InputKind.Range) {
+        return 0.0
+    }
+    let range: StepRange = p.step_range(node, true)
+    let least: f64 = range.minimum.to_number()
+    let most: f64 = range.maximum.to_number()
+    let at: f64 = parse_field_number(p.field_value(node))
+    if most == least {
+        return 0.0
+    }
+    return f32(math::clamp((at - least) / (most - least), 0.0, 1.0))
+}
+
+// The selected text as bytes of each text box's text, and the caret of what is being edited.
+fn (p: Page).show_selection(state: mut paint::State, hides_caret: bool) {
+    let field: u32 = p.focused_field()
+    if field == 0 && p.selected_field() != 0 {
+        // A field without the focus doesn't show what is selected in it.
+        return
+    }
+    if field != 0 {
+        let at: FieldSelection = p.field_selection(field)
+        let text: String = p.shown_text(field)
+        if at.start != at.end {
+            var marked: paint::Marked = part_of_text(text, at.start, at.end)
+            marked.style = p.selection_style(field)
+            add_mark(mut state, field, marked)
+        } else if !p.is_off(field) && !p.dom.has_attribute(field, names::READONLY) {
+            p.show_caret(mut state, Position{ node: field, offset: at.start }, hides_caret)
+        }
+        return
+    }
+    if p.selection.range == 0 {
+        return
+    }
+    let range: RangeState = p.ranges.slab.at(p.selection.range)
+    if range.start == range.end {
+        if p.is_editable(range.start.node) {
+            p.show_caret(mut state, range.start, hides_caret)
+        }
+        return
+    }
+    state.active = p.input.focus.is_here
+    let last: u32 = p.node_after(range.end)
+    // The text before the one at hand. The end of the line it is in is selected too once something
+    // drawn follows within the selection, though nothing of that be selected.
+    var before: u32 = 0
+    var node: u32 = range.start.node
+    if !p.dom.is_text(node) {
+        node = p.node_after(range.start)
+    }
+    for node != 0 && node != last {
+        if p.is_shown_text(node) {
+            let data: String = p.dom.node(node).data
+            let from: u32
+            if node == range.start.node {
+                from = range.start.offset
+            } else {
+                from = 0
+            }
+            let to: u32
+            if node == range.end.node {
+                to = range.end.offset
+            } else {
+                to = 0xFFFF_FFFF
+            }
+            var marked: paint::Marked = part_of_text(data, from, to)
+            marked.style = p.selection_style(p.dom.node(node).parent)
+            select_line_end(mut state, before)
+            before = node
+            add_mark(mut state, node, marked)
+        } else if p.is_drawn_whole(node) && p.box(node) != 0 {
+            let marked = paint::Marked{ start: 0, end: 1, style: p.selection_style(node), .. }
+            select_line_end(mut state, before)
+            before = 0
+            add_mark(mut state, node, marked)
+        }
+        if node == range.end.node && p.dom.is_text(node) {
+            return
+        }
+        node = p.dom.next_in_tree(node, p.document)
+    }
+}
+
+// The first node, in tree order, that begins after a place among an element's children; for a place
+// in text the text itself.
+fn (p: Page).node_after(place: Position) u32 {
+    return p.node_within(place, p.document)
+}
+
+fn (p: Page).node_within(place: Position, top: u32) u32 {
+    if p.dom.is_text(place.node) {
+        return 0
+    }
+    let child: u32 = p.dom.child_at(place.node, place.offset)
+    if child != 0 {
+        return child
+    }
+    return p.dom.next_after(place.node, top)
+}
+
+fn (p: Page).selection_style(element: u32) css::StyleId {
+    return p.styled.engine.pseudo_id(element, css::PseudoElement.Selection)
+}
+
+// Whether a node is text that can be seen. That of a drawing has no box.
+fn (p: Page).is_shown_text(node: u32) bool {
+    if !p.dom.is_text(node) {
+        return false
+    }
+    if p.box(node) != 0 {
+        return true
+    }
+    var at: u32 = p.dom.node(node).parent
+    for p.is_svg(at) {
+        match p.dom.name_text(at) {
+            "text" => return true
+            "tspan", "textPath", "a" => at = p.dom.node(at).parent
+            _ => return false
+        }
+    }
+    return false
+}
+
+// Whether a node is selected as one thing: a break, a picture, a control.
+fn (p: Page).is_drawn_whole(node: u32) bool {
+    if !p.dom.is_html(node, p.dom.node(node).name) {
+        return p.dom.name_text(node) == "svg"
+    }
+    match p.dom.node(node).name {
+        TAG_BR, TAG_IMG, TAG_CANVAS, TAG_VIDEO, TAG_IFRAME, TAG_EMBED => return true
+        TAG_INPUT, TAG_SELECT, TAG_TEXTAREA, TAG_BUTTON, TAG_PROGRESS, TAG_METER => return true
+        TAG_OBJECT => return !p.shows_fallback(node)
+        _ => return false
+    }
+}
+
+// A text that is selected to its end, 0 for none, is so beyond it.
+fn select_line_end(state: mut paint::State, text: u32) {
+    let marks: ?mut List<paint::Marked> = mut state.selected->get(text)
+    if marks != null {
+        marks[marks.len() - 1].end += 1
+    }
+}
+
+// Above what is marked there already.
+fn add_mark(state: mut paint::State, node: u32, one: paint::Marked) {
+    if !state.selected.contains(node) {
+        state.selected->put(node, List<paint::Marked>.new())
+    }
+    let marks: ?mut List<paint::Marked> = mut state.selected->get(node)
+    if marks != null {
+        marks->push(one)
+    }
+}
+
+fn part_of_text(text: String, start: u32, end: u32) paint::Marked {
+    return paint::Marked{
+        start: u32(utf16::byte_offset(text, usize(start))),
+        end: u32(utf16::byte_offset(text, usize(end))),
+        style: 0,
+        ..
+    }
+}
+
+// A hidden one counts too: what is painted after it is in a layer of its own.
+fn (p: Page).show_caret(state: mut paint::State, place: Position, hidden: bool) {
+    var at: Rect = p.shown_caret(place, p.caret_root(place.node))
+    if hidden {
+        at.width = 0.0
+    }
+    state.caret_node = place.node
+    state.caret = layout::Rect{
+        x: i32(at.x * UNIT),
+        y: i32(at.y * UNIT),
+        w: i32(at.width * UNIT),
+        h: i32(at.height * UNIT),
+    }
+}

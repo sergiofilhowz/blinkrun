@@ -1,0 +1,130 @@
+// `bench_net <address of an echo server> <gets|big|sockets> [count]`: how fast the client is, as
+// its loop sees it.
+
+import net
+import net::headers
+import net::url
+import net::ws
+import std
+import std::stdout
+import std::time
+
+fn request_for(id: u64, address: String) net::Request {
+    let u: ?url::Url = url::Url.parse(address, null)
+    if u == null {
+        panic("not a URL: ${address}")
+    }
+    var h: headers::Headers = headers::Headers.new()
+    h->add(
+        "User-Agent",
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36",
+    )
+    h->add("Accept", "*/*")
+    h->add("Accept-Encoding", "gzip, deflate, br, zstd")
+    return net::Request{ id: id, method: "GET", url: u.clone(), headers: own h, .. }
+}
+
+// `count` requests through the event interface, `wide` at a time.
+fn run_requests(address: String, count: u64, wide: u64, io: std::Io) u64 {
+    let pool: net::Pool = net::Pool.new()
+    let line = std::Channel<net::Event>.new(64)
+    let events: std::Receiver<net::Event> = own line.receiver
+    let stop = std::Stop.new()
+    var started: u64 = 0
+    var done: u64 = 0
+    var bytes: u64 = 0
+    taskgroup (io) {
+        for done < count {
+            for started < count && started - done < wide {
+                started += 1
+                let request: net::Request = request_for(started, address)
+                let sender: std::Sender<net::Event> = line.sender.clone()
+                let follows: std::Stop = stop.after(0s)
+                spawn pool.run_request(own request, own follows, own sender, io)
+            }
+            let event: ?net::Event = events.receive(io)
+            if event == null {
+                break
+            }
+            match event {
+                net::Event.Responded => {
+                    bytes += u64(event.body.len())
+                    if event.end != null {
+                        done += 1
+                    }
+                }
+                net::Event.Data => {
+                    bytes += u64(event.bytes.len())
+                    if event.end != null {
+                        done += 1
+                    }
+                }
+                net::Event.Failed => panic("${event.failure.text()}")
+                _ => {}
+            }
+        }
+    }
+    return bytes
+}
+
+// `count` small messages to an echo server and back, 100 under way at a time.
+fn run_socket(address: String, count: u64, io: std::Io) u64 {
+    let pool: net::Pool = net::Pool.new()
+    let line = std::Channel<net::Event>.new(64)
+    let events: std::Receiver<net::Event> = own line.receiver
+    let sender: std::Sender<net::Event> = own line.sender
+    let stop = std::Stop.new()
+    var request: net::Request = request_for(1, address)
+    request.headers->add("Connection", "Upgrade")
+    request.headers->add("Upgrade", "websocket")
+    request.headers->add("Sec-WebSocket-Version", "13")
+    request.headers->add("Sec-WebSocket-Key", "")
+    var back: u64 = 0
+    var sent: u64 = 0
+    pool.add_socket(1)
+    taskgroup (io) {
+        spawn pool.run_socket(own request, List<String>.new(), own stop, own sender, io)
+        for let event = events.receive(io) {
+            match event {
+                net::Event.Received => back += u64(event.messages.len())
+                net::Event.Failed => panic("${event.detail}")
+                net::Event.Opened => {}
+                _ => continue
+            }
+            if back == count {
+                pool.close_socket(1, 1000, "")
+            }
+            for sent < count && sent - back < 1000 {
+                sent += 1
+                pool.send(1, ws::Message.Text{ text: "{\"type\":\"ping\",\"id\":${sent}}" })
+            }
+        }
+    }
+    return back
+}
+
+fn main(args: []String, io: std::Io) u8!std::IoError {
+    if args.len() < 3 {
+        try stdout::print("usage: bench_net HOST:PORT <gets|big|sockets> [count]\n", io)
+        return 2
+    }
+    var count: u64 = 100000
+    if args.len() > 3 {
+        count = u64.parse(args[3]) ?? count
+    }
+    let start: std::Instant = time::monotonic(io)
+    let result: u64
+    match args[2] {
+        "gets" => result = run_requests("http://${args[1]}/hello", count, 6, io)
+        "one" => result = run_requests("http://${args[1]}/hello", count, 1, io)
+        "big" => result = run_requests("http://${args[1]}/bytes/1073741824", count, 1, io)
+        _ => result = run_socket("ws://${args[1]}/ws", count, io)
+    }
+    let spent: std::Duration = time::monotonic(io) - start
+    let rate: f64 = f64(count) / (f64(spent / 1us) / 1000000.0)
+    try stdout::print(
+        "${args[2]}: ${count} in ${spent}, ${rate:.0} a second, ${result} bytes or messages back\n",
+        io,
+    )
+    return 0
+}

@@ -1,0 +1,387 @@
+import dom
+import dom::html
+import dom::names
+import std
+import std::math
+
+// WebVTT: files of cues and the markup inside a cue, as Blink reads them.
+
+// ---- files ---------------------------------------------------------------------------------------------------------------
+
+enum VttPart implements std::Equality {
+    // Between cues, where an empty line means nothing.
+    Between,
+    // A name was read: the times come.
+    Times,
+    Text,
+    // Up to the next empty line or arrow nothing counts.
+    Bad,
+}
+
+struct VttReader {
+    part: VttPart,
+    cue: CueState,
+    lines: List<String>,
+    out: List<CueState>,
+}
+
+// The cues of a WebVTT file, null when it is none.
+fn read_vtt(text: String) ?List<CueState> {
+    let whole: String = vtt_lines(text.trim_prefix("\u{FEFF}")).replace_all("\0", "\u{FFFD}")
+    if !whole.starts_with("WEBVTT") {
+        return null
+    }
+    if whole.len() > 6 && !is_vtt_gap(whole[6]) && whole[6] != '\n' {
+        return null
+    }
+    var r = VttReader{
+        part: VttPart.Between,
+        cue: CueState{ .. },
+        lines: List<String>.new(),
+        out: List<CueState>.new(),
+    }
+    var is_first = true
+    for line in whole.lines() {
+        if !is_first {
+            r->read(line)
+        }
+        is_first = false
+    }
+    if r.part == VttPart.Text {
+        r->end_cue()
+    }
+    return r.out.clone()
+}
+
+fn vtt_lines(text: String) String {
+    return text.replace_all("\r\n", "\n").replace_all("\r", "\n")
+}
+
+fn is_vtt_gap(b: u8) bool {
+    return b == ' ' || b == '\t'
+}
+
+// An arrow starts a cue wherever it stands.
+fn (r: mut VttReader)->read(line: String) {
+    if line == "" {
+        if r.part == VttPart.Text {
+            r->end_cue()
+        }
+        r.cue = CueState{ .. }
+        r.part = VttPart.Between
+        return
+    }
+    if line.contains("-->") {
+        if r.part == VttPart.Text {
+            r->end_cue()
+        } else if r.part == VttPart.Bad {
+            r.cue = CueState{ .. }
+        }
+        r->read_times(line)
+        return
+    }
+    match r.part {
+        VttPart.Between => {
+            r.cue = CueState{ id: line.clone(), .. }
+            r.part = VttPart.Times
+        }
+        VttPart.Times => r.part = VttPart.Bad
+        VttPart.Text => r.lines->push(line.clone())
+        VttPart.Bad => {}
+    }
+}
+
+fn (r: mut VttReader)->end_cue() {
+    r.cue.text = r.lines.join("\n")
+    r.lines->clear()
+    r.out->push(r.cue.clone())
+    r.cue = CueState{ .. }
+}
+
+// `00:01.000 --> 00:02.000 line:5`; the settings need no gap before them.
+fn (r: mut VttReader)->read_times(line: String) {
+    r.part = VttPart.Bad
+    let arrow: usize = line.index_of("-->") ?? 0
+    let start: ?VttTime = read_vtt_time(line[..<arrow].trim_start())
+    if start == null || start.rest.trim() != "" {
+        return
+    }
+    let end: ?VttTime = read_vtt_time(line[(arrow + 3)..].trim_start())
+    if end == null {
+        return
+    }
+    r.cue.start = start.time
+    r.cue.end = end.time
+    for part in end.rest.split("\t") {
+        for word in part.split(" ") {
+            r.cue->set_from(word)
+        }
+    }
+    r.part = VttPart.Text
+}
+
+struct VttTime {
+    time: f64,
+    // What stands behind it.
+    rest: String,
+}
+
+// `mm:ss.mmm`, or with as many digits of hours as one likes.
+fn read_vtt_time(text: String) ?VttTime in text {
+    let first: usize = digits_at(text, 0)
+    if first == 0 {
+        return null
+    }
+    let hours: f64
+    var minutes: f64 = f64.parse(text[..<first]) ?? 0.0
+    var at: usize = first
+    if (text.get(at) ?? 0) != ':' || digits_at(text, at + 1) != 2 {
+        return null
+    }
+    var seconds: f64 = f64.parse(text[(at + 1)..<(at + 3)]) ?? 0.0
+    at += 3
+    if first != 2 || minutes > 59.0 || (text.get(at) ?? 0) == ':' {
+        if (text.get(at) ?? 0) != ':' || digits_at(text, at + 1) != 2 {
+            return null
+        }
+        hours = minutes
+        minutes = seconds
+        seconds = f64.parse(text[(at + 1)..<(at + 3)]) ?? 0.0
+        at += 3
+    } else {
+        hours = 0.0
+    }
+    if (
+        (text.get(at) ?? 0) != '.'
+        || digits_at(text, at + 1) != 3
+        || minutes > 59.0
+        || seconds > 59.0
+    ) {
+        return null
+    }
+    let parts: f64 = f64.parse(text[(at + 1)..<(at + 4)]) ?? 0.0
+    let time: f64 = ((hours * 60.0 + minutes) * 60.0 + seconds) + parts / 1000.0
+    return VttTime{ time: time, rest: text[(at + 4)..] }
+}
+
+// How many digits stand from `at` on.
+fn digits_at(text: String, at: usize) usize {
+    var end: usize = at
+    for end < text.len() && text[end] >= '0' && text[end] <= '9' {
+        end += 1
+    }
+    return end - at
+}
+
+// `5`, `5.5`, `.5` and `5.`, null for all else.
+fn plain_number(text: String) ?f64 {
+    let whole: usize = digits_at(text, 0)
+    if whole == text.len() {
+        return f64.parse(text)
+    }
+    let after: usize = digits_at(text, whole + 1)
+    if text[whole] != '.' || whole + after == 0 || whole + 1 + after != text.len() {
+        return null
+    }
+    return f64.parse("0${text[..<whole]}.${text[(whole + 1)..]}0")
+}
+
+fn vtt_percent(text: String) ?f64 {
+    if !text.ends_with("%") {
+        return null
+    }
+    let number: ?f64 = plain_number(text.trim_suffix("%"))
+    if number == null || number > 100.0 {
+        return null
+    }
+    return number
+}
+
+fn (cue: mut CueState)->set_from(setting: String) {
+    let colon: ?usize = setting.index_of(":")
+    if colon == null {
+        return
+    }
+    let value: String = setting[(colon + 1)..]
+    match setting[..<colon] {
+        "vertical" => cue.vertical = CUE_DIRECTIONS.index_of(value) ?? cue.vertical
+        "align" => cue.align = CUE_ALIGNS.index_of(value) ?? cue.align
+        "size" => cue.size = vtt_percent(value) ?? cue.size
+        "position" => {
+            let share: ?f64 = vtt_percent(value)
+            if share != null {
+                cue.position = share
+            }
+        }
+        "line" => {
+            let share: ?f64 = vtt_percent(value)
+            if share != null {
+                cue.line = share
+                cue.snaps = false
+                return
+            }
+            let number: ?f64 = plain_number(value.trim_prefix("-"))
+            if number == null {
+                return
+            }
+            cue.snaps = true
+            if value[0] == '-' {
+                cue.line = -number
+            } else {
+                cue.line = number
+            }
+        }
+        _ => {}
+    }
+}
+
+// ---- markup --------------------------------------------------------------------------------------------------------------
+
+struct CueBuilder {
+    fragment: u32,
+    // The open elements with their tags.
+    open: List<u32>,
+    tags: List<String>,
+}
+
+pub fn (p: mut Page)->vtt_cue_get_cue_as_html(this: u32) u32 {
+    let text: String = vtt_lines(p.graphics.tracks.cues.at(this).text).replace_all("\0", "")
+    let fragment: u32 = p.dom->create_fragment(p.document)
+    var b = CueBuilder{ fragment: fragment, open: List<u32>.new(), tags: List<String>.new() }
+    if text == "" {
+        p.dom->append(fragment, p.dom->create_text(p.document, ""))
+    }
+    var at: usize = 0
+    for at < text.len() {
+        if text[at] == '<' {
+            let size: usize = text[(at + 1)..].index_of(">") ?? (text.len() - at - 1)
+            p->read_cue_tag(mut b, text[(at + 1)..<(at + 1 + size)])
+            at += size + 2
+            continue
+        }
+        let end: usize = at + (text[at..].index_of("<") ?? (text.len() - at))
+        let node: u32 = p.dom->create_text(p.document, p->without_references(text[at..<end]))
+        p.dom->append(b.parent(), node)
+        at = end
+    }
+    return fragment
+}
+
+// `&amp;` and all others that HTML knows.
+fn (p: mut Page)->without_references(text: String) String {
+    if !text.contains("&") {
+        return text.clone()
+    }
+    var t = html::Tokenizer.new()
+    t.mode = html::ContentMode.Rcdata
+    t->write(text)
+    t->close()
+    var out = ""
+    for t->next(mut p.dom.atoms) == html::TokenKind.Text {
+        out->append(t.data)
+    }
+    return out
+}
+
+fn (b: CueBuilder).parent() u32 {
+    return b.open.get_last() ?? b.fragment
+}
+
+fn (b: mut CueBuilder)->close() {
+    b.tags->pop()
+    b.open->pop()
+}
+
+fn (p: mut Page)->read_cue_tag(b: mut CueBuilder, tag: String) {
+    if tag == "" {
+        return
+    }
+    if tag[0] == '/' {
+        let last: ?String = b.tags.get_last()
+        // `</ruby>` closes an `<rt>` that is open too.
+        if last == "rt" && tag == "/ruby" {
+            b->close()
+            b->close()
+        } else if last != null && tag[1..] == last {
+            b->close()
+        }
+        return
+    }
+    if digits_at(tag, 0) > 0 {
+        let time: ?VttTime = read_vtt_time(tag)
+        if time != null {
+            let target: u32 = p.dom.atoms->intern("timestamp")
+            let node: u32 = p.dom->create_instruction(p.document, target, vtt_clock(time.time))
+            p.dom->append(b.parent(), node)
+        }
+        return
+    }
+    var end: usize = 0
+    for end < tag.len() && !is_vtt_gap(tag[end]) && tag[end] != '\n' {
+        end += 1
+    }
+    let said: String
+    if end < tag.len() {
+        said = p->without_references(tag[(end + 1)..])
+    } else {
+        said = ""
+    }
+    var parts = List<String>.new()
+    for part in tag[..<end].split(".") {
+        parts->push(part.clone())
+    }
+    let name: String
+    match parts[0] {
+        "c", "v", "lang" => name = "span"
+        "b", "i", "u", "ruby" => name = parts[0]
+        "rt" => {
+            if b.tags.get_last() != "ruby" {
+                return
+            }
+            name = "rt"
+        }
+        _ => return
+    }
+    let node: u32 = p.dom->create_element(
+        p.document,
+        dom::Namespace.Html,
+        p.dom.atoms->intern(name),
+    )
+    if parts[0] == "v" {
+        p.dom->set_attribute(node, names::TITLE, said.clone())
+    } else if parts[0] == "lang" {
+        p.dom->set_attribute(node, names::LANG, said.clone())
+    }
+    var classes = List<String>.new()
+    for i in 1..<parts.len() {
+        if parts[i] != "" {
+            classes->push(parts[i].clone())
+        }
+    }
+    if classes.len() > 0 {
+        p.dom->set_attribute(node, names::CLASS, classes.join(" "))
+    }
+    p.dom->append(b.parent(), node)
+    b.open->push(node)
+    b.tags->push(parts[0].clone())
+}
+
+// `hh:mm:ss.mmm`.
+fn vtt_clock(time: f64) String {
+    let all: u64 = u64(math::round(time * 1000.0))
+    return "${two_digits(all / 3_600_000)}:${two_digits(all / 60_000 % 60)}:${two_digits(all / 1000 % 60)}.${three_digits(all % 1000)}"
+}
+
+fn two_digits(n: u64) String {
+    if n < 10 {
+        return "0${n}"
+    }
+    return "${n}"
+}
+
+fn three_digits(n: u64) String {
+    if n < 100 {
+        return "0${two_digits(n)}"
+    }
+    return "${n}"
+}

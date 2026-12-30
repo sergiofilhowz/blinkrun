@@ -1,0 +1,525 @@
+// The straight sides of borders, one style at a time: Blink's `DrawLineForBoxSide`.
+
+import css
+import gfx
+import gfx::raster
+import layout
+import std::math
+
+struct Strip {
+    x1: i32,
+    y1: i32,
+    x2: i32,
+    y2: i32,
+}
+
+fn (s: Strip).rect() raster::Rect {
+    return raster::Rect{ left: f32(s.x1), top: f32(s.y1), right: f32(s.x2), bottom: f32(s.y2) }
+}
+
+fn is_level(side: usize) bool {
+    return side == TOP || side == BOTTOM
+}
+
+// `DrawLineForBoxSide`: a straight side. The widths of the neighbours are 0 where the side ends
+// square; a negative one makes the side longer there, not shorter.
+fn (r: mut Recorder)->side_line(
+    at: Strip,
+    side: usize,
+    given: gfx::Color,
+    given_style: css::BorderStyle,
+    before: i32,
+    after: i32,
+) {
+    let thickness: i32
+    let length: i32
+    if is_level(side) {
+        thickness = at.y2 - at.y1
+        length = at.x2 - at.x1
+    } else {
+        thickness = at.x2 - at.x1
+        length = at.y2 - at.y1
+    }
+    if length <= 0 || thickness <= 0 {
+        return
+    }
+    var style: css::BorderStyle = given_style
+    if style == css::BorderStyle.Double && thickness < 3 {
+        style = css::BorderStyle.Solid
+    }
+    match style {
+        css::BorderStyle.None, css::BorderStyle.Hidden => return
+        css::BorderStyle.Dotted, css::BorderStyle.Dashed => {
+            r->broken_side(at, side, given, thickness, style == css::BorderStyle.Dotted)
+        }
+        css::BorderStyle.Double => r->double_side(at, side, given, thickness, before, after)
+        css::BorderStyle.Groove, css::BorderStyle.Ridge => {
+            r->embossed_side(at, side, given, style, before, after)
+        }
+        css::BorderStyle.Inset, css::BorderStyle.Outset => {
+            r->solid_side(at, side, embossed_color(style, side, given), before, after)
+        }
+        _ => r->solid_side(at, side, given, before, after)
+    }
+}
+
+fn (r: mut Recorder)->broken_side(
+    at: Strip,
+    side: usize,
+    color: gfx::Color,
+    thickness: i32,
+    dotted: bool,
+) {
+    let ends: DotEnds
+    if dotted && thickness <= 3 {
+        ends = dot_ends(thickness, at.x2 - at.x1 + at.y2 - at.y1 - thickness)
+    } else {
+        ends = DotEnds{ first: 0, begin: 0, last: 0, end: 0 }
+    }
+    if is_level(side) {
+        let y: f32 = f32(at.y1 + thickness / 2)
+        r->fill(Strip{ x1: at.x1, y1: at.y1, x2: at.x1 + ends.first, y2: at.y2 }.rect(), color)
+        r->fill(Strip{ x1: at.x2 - ends.last, y1: at.y1, x2: at.x2, y2: at.y2 }.rect(), color)
+        r->broken_line(
+            f32(at.x1 + ends.begin),
+            y,
+            f32(at.x2 - ends.end),
+            y,
+            thickness,
+            dotted,
+            color,
+        )
+    } else {
+        let x: f32 = f32(at.x1 + thickness / 2)
+        r->fill(Strip{ x1: at.x1, y1: at.y1, x2: at.x2, y2: at.y1 + ends.first }.rect(), color)
+        r->fill(Strip{ x1: at.x1, y1: at.y2 - ends.last, x2: at.x2, y2: at.y2 }.rect(), color)
+        r->broken_line(
+            x,
+            f32(at.y1 + ends.begin),
+            x,
+            f32(at.y2 - ends.end),
+            thickness,
+            dotted,
+            color,
+        )
+    }
+}
+
+// The dots at the ends of a thin dotted side that are painted on their own, and how far in the line
+// between them begins and ends.
+struct DotEnds {
+    first: i32,
+    begin: i32,
+    last: i32,
+    end: i32,
+}
+
+// `EnforceDotsAtEndpoints`: a side whose length isn't an odd multiple of its width still ends in
+// whole dots.
+fn dot_ends(width: i32, length: i32) DotEnds {
+    var out = DotEnds{ first: 0, begin: 0, last: 0, end: 0 }
+    match width {
+        1 => {
+            if length % 2 == 0 {
+                out.first = 2
+                out.begin = 3
+            }
+        }
+        2 => {
+            match length % 4 {
+                0, 1 => out.begin = 3
+                3 => out.begin = 5
+                _ => {}
+            }
+            if length % 4 == 0 {
+                out.last = 2
+            }
+        }
+        3 => {
+            match length % 6 {
+                0 => out.begin = 7
+                1, 2 => out.begin = 5
+                4, 5 => out.begin = 7
+                _ => {}
+            }
+            match length % 6 {
+                0 => out.last = 4
+                1, 5 => out.last = 3
+                _ => {}
+            }
+        }
+        _ => {}
+    }
+    if out.begin > 0 && out.first == 0 {
+        out.first = width + i32(width == 3 && length % 6 == 0)
+    }
+    if out.last > 0 {
+        out.end = out.last + 1
+    }
+    return out
+}
+
+// `GraphicsContext::DrawLine` for dashes and dots.
+fn (r: mut Recorder)->broken_line(
+    from_x: f32,
+    from_y: f32,
+    to_x: f32,
+    to_y: f32,
+    width: i32,
+    dotted: bool,
+    color: gfx::Color,
+) {
+    var x1: f32 = from_x
+    var y1: f32 = from_y
+    var x2: f32 = to_x
+    var y2: f32 = to_y
+    let upright: bool = x1 == x2
+    // Dots are spread over the whole line, though the first and last then move in.
+    let length: f32 = math::trunc(x2 - x1 + y2 - y1)
+    if dotted && width > 3 {
+        // Dots are the round caps of dashes without length, which reach beyond the ends.
+        let half: f32 = f32(width) / 2.0
+        if upright {
+            y1 += half
+            y2 -= half
+        } else {
+            x1 += half
+            x2 -= half
+        }
+    }
+    if width % 2 == 1 {
+        if upright {
+            x1 += 0.5
+            x2 += 0.5
+        } else {
+            y1 += 0.5
+            y2 += 0.5
+        }
+    }
+    let stroke: raster::Stroke = broken_stroke(f32(width), f32(width), length, dotted, false)
+    r->line(x1, y1, x2, y2, own stroke, color)
+}
+
+// A stroke `width` wide whose dashes are those of a line `dash` wide, spread over `length`.
+fn broken_stroke(width: f32, dash: f32, length: f32, dotted: bool, closed: bool) raster::Stroke {
+    var out = raster::Stroke{ width: width, .. }
+    if dotted && dash > 3.0 {
+        out.cap = raster::Cap.Round
+        if length < dash * 2.0 {
+            out.dashes->push(0.0)
+            out.dashes->push(dash * 2.0)
+            return out
+        }
+        let gap: f32 = best_gap(length, dash, dash, closed)
+        out.dashes->push(0.0)
+        out.dashes->push(gap + dash - 0.01)
+        return out
+    }
+    var on: f32 = dash
+    var off: f32 = dash
+    if !dotted {
+        if dash >= 3.0 {
+            on *= 2.0
+        } else {
+            on *= 3.0
+            off *= 2.0
+        }
+    }
+    if length <= on * 2.0 {
+        return out
+    }
+    var two: f32 = 2.0 * on + off
+    if closed {
+        two += off
+    }
+    if length <= two {
+        let k: f32 = length / two
+        on *= k
+        off *= k
+    } else if !dotted {
+        off = best_gap(length, on, off, closed)
+    }
+    out.dashes->push(on)
+    out.dashes->push(off)
+    return out
+}
+
+fn best_gap(length: f32, dash: f32, gap: f32, closed: bool) f32 {
+    var available: f32 = length
+    let open: f32
+    if !closed {
+        available += gap
+        open = 1.0
+    } else {
+        open = 0.0
+    }
+    let few: f32 = math::floor(available / (dash + gap))
+    let many: f32 = few + 1.0
+    let wide: f32 = (length - few * dash) / (few - open)
+    let narrow: f32 = (length - many * dash) / (many - open)
+    if narrow <= 0.0 || math::abs(wide - gap) < math::abs(narrow - gap) {
+        return wide
+    }
+    return narrow
+}
+
+fn most(a: i32, b: i32) i32 {
+    return layout::imax(a, b)
+}
+
+fn grown(width: i32, parts: i32) i32 {
+    if width > 0 {
+        return (width + 1) / parts
+    }
+    return (width - 1) / parts
+}
+
+fn (r: mut Recorder)->double_side(
+    at: Strip,
+    side: usize,
+    color: gfx::Color,
+    thickness: i32,
+    before: i32,
+    after: i32,
+) {
+    let third: i32 = (thickness + 1) / 3
+    let solid: css::BorderStyle = css::BorderStyle.Solid
+    var one: Strip = at
+    var two: Strip = at
+    if is_level(side) {
+        one.y2 = at.y1 + third
+        two.y1 = at.y2 - third
+    } else {
+        one.x2 = at.x1 + third
+        two.x1 = at.x2 - third
+    }
+    if before == 0 && after == 0 {
+        r->fill(one.rect(), color)
+        r->fill(two.rect(), color)
+        return
+    }
+    let short_a: i32 = most((before * 2 + 1) / 3, 0)
+    let short_b: i32 = most((after * 2 + 1) / 3, 0)
+    let long_a: i32 = most((-before * 2 + 1) / 3, 0)
+    let long_b: i32 = most((-after * 2 + 1) / 3, 0)
+    match side {
+        TOP => {
+            one.x1 += long_a
+            one.x2 -= long_b
+            two.x1 += short_a
+            two.x2 -= short_b
+        }
+        LEFT => {
+            one.y1 += long_a
+            one.y2 -= long_b
+            two.y1 += short_a
+            two.y2 -= short_b
+        }
+        BOTTOM => {
+            one.x1 += short_a
+            one.x2 -= short_b
+            two.x1 += long_a
+            two.x2 -= long_b
+        }
+        _ => {
+            one.y1 += short_a
+            one.y2 -= short_b
+            two.y1 += long_a
+            two.y2 -= long_b
+        }
+    }
+    r->side_line(one, side, color, solid, grown(before, 3), grown(after, 3))
+    r->side_line(two, side, color, solid, grown(before, 3), grown(after, 3))
+}
+
+fn (r: mut Recorder)->embossed_side(
+    at: Strip,
+    side: usize,
+    color: gfx::Color,
+    style: css::BorderStyle,
+    before: i32,
+    after: i32,
+) {
+    let near: css::BorderStyle
+    let far: css::BorderStyle
+    if style == css::BorderStyle.Groove {
+        near = css::BorderStyle.Inset
+        far = css::BorderStyle.Outset
+    } else {
+        near = css::BorderStyle.Outset
+        far = css::BorderStyle.Inset
+    }
+    var one: Strip = at
+    var two: Strip = at
+    if is_level(side) {
+        one.y2 = (at.y1 + at.y2 + 1) / 2
+        two.y1 = one.y2
+    } else {
+        one.x2 = (at.x1 + at.x2 + 1) / 2
+        two.x1 = one.x2
+    }
+    let big_a: i32 = grown(before, 2)
+    let big_b: i32 = grown(after, 2)
+    match side {
+        TOP => {
+            one.x1 += most(-before, 0) / 2
+            one.x2 -= most(-after, 0) / 2
+            two.x1 += most(before + 1, 0) / 2
+            two.x2 -= most(after + 1, 0) / 2
+        }
+        LEFT => {
+            one.y1 += most(-before, 0) / 2
+            one.y2 -= most(-after, 0) / 2
+            two.y1 += most(before + 1, 0) / 2
+            two.y2 -= most(after + 1, 0) / 2
+        }
+        BOTTOM => {
+            one.x1 += most(before, 0) / 2
+            one.x2 -= most(after, 0) / 2
+            two.x1 += most(-before + 1, 0) / 2
+            two.x2 -= most(-after + 1, 0) / 2
+        }
+        _ => {
+            one.y1 += most(before, 0) / 2
+            one.y2 -= most(after, 0) / 2
+            two.y1 += most(-before + 1, 0) / 2
+            two.y2 -= most(-after + 1, 0) / 2
+        }
+    }
+    if side == TOP || side == LEFT {
+        r->side_line(one, side, color, near, big_a, big_b)
+        r->side_line(two, side, color, far, before / 2, after / 2)
+    } else {
+        r->side_line(one, side, color, far, big_a, big_b)
+        r->side_line(two, side, color, near, before / 2, after / 2)
+    }
+}
+
+fn (r: mut Recorder)->solid_side(
+    at: Strip,
+    side: usize,
+    color: gfx::Color,
+    before: i32,
+    after: i32,
+) {
+    if before == 0 && after == 0 {
+        r->fill(at.rect(), color)
+        return
+    }
+    let x1: f32 = f32(at.x1)
+    let y1: f32 = f32(at.y1)
+    let x2: f32 = f32(at.x2)
+    let y2: f32 = f32(at.y2)
+    let cut_a: f32 = f32(most(before, 0))
+    let cut_b: f32 = f32(most(after, 0))
+    let far_a: f32 = f32(most(-before, 0))
+    let far_b: f32 = f32(most(-after, 0))
+    let q: [4]raster::Point
+    match side {
+        TOP => {
+            q = [
+                raster::Point{ x: x1 + far_a, y: y1 },
+                raster::Point{ x: x1 + cut_a, y: y2 },
+                raster::Point{ x: x2 - cut_b, y: y2 },
+                raster::Point{ x: x2 - far_b, y: y1 },
+            ]
+        }
+        BOTTOM => {
+            q = [
+                raster::Point{ x: x1 + cut_a, y: y1 },
+                raster::Point{ x: x1 + far_a, y: y2 },
+                raster::Point{ x: x2 - far_b, y: y2 },
+                raster::Point{ x: x2 - cut_b, y: y1 },
+            ]
+        }
+        LEFT => {
+            q = [
+                raster::Point{ x: x1, y: y1 + far_a },
+                raster::Point{ x: x1, y: y2 - far_b },
+                raster::Point{ x: x2, y: y2 - cut_b },
+                raster::Point{ x: x2, y: y1 + cut_a },
+            ]
+        }
+        _ => {
+            q = [
+                raster::Point{ x: x1, y: y1 + cut_a },
+                raster::Point{ x: x1, y: y2 - cut_b },
+                raster::Point{ x: x2, y: y2 - far_b },
+                raster::Point{ x: x2, y: y1 + far_a },
+            ]
+        }
+    }
+    r->fill_path(polygon(q), false, color, true)
+}
+
+fn polygon(points: []raster::Point) raster::Path {
+    var out = raster::Path.new()
+    for i, p in points {
+        if i == 0 {
+            out->move_to(p.x, p.y)
+        } else {
+            out->line_to(p.x, p.y)
+        }
+    }
+    out->close()
+    return out
+}
+
+// ---- the shades of `inset`, `outset`, `groove` and `ridge` ------------------------------
+
+fn byte_of(x: f32) f32 {
+    // Just below 256
+    return math::floor(math::clamp(x, 0.0, 1.0) * 255.99998) / 255.0
+}
+
+fn darker(c: gfx::Color) gfx::Color {
+    if c.r == 1.0 && c.g == 1.0 && c.b == 1.0 {
+        let gray: f32 = 171.0 / 255.0
+        return gfx::Color{ r: gray, g: gray, b: gray, a: c.a }
+    }
+    let v: f32 = math::max(c.r, math::max(c.g, c.b))
+    if v <= 0.33 {
+        return gfx::Color{ r: 0.0, g: 0.0, b: 0.0, a: c.a }
+    }
+    let k: f32 = (v - 0.33) / v
+    return gfx::Color{ r: byte_of(k * c.r), g: byte_of(k * c.g), b: byte_of(k * c.b), a: c.a }
+}
+
+fn lighter(c: gfx::Color) gfx::Color {
+    if c.r == 0.0 && c.g == 0.0 && c.b == 0.0 {
+        let gray: f32 = 84.0 / 255.0
+        return gfx::Color{ r: gray, g: gray, b: gray, a: c.a }
+    }
+    let v: f32 = math::max(c.r, math::max(c.g, c.b))
+    let k: f32 = math::min(1.0, v + 0.33) / v
+    return gfx::Color{ r: byte_of(k * c.r), g: byte_of(k * c.g), b: byte_of(k * c.b), a: c.a }
+}
+
+fn linear_channel(x: f32) f64 {
+    if x <= 0.04045 {
+        return f64(x) / 12.92
+    }
+    return math::pow((f64(x) + 0.055) / 1.055, 2.4)
+}
+
+fn luminance(c: gfx::Color) f64 {
+    return (
+        0.2126 * linear_channel(c.r) + 0.7152 * linear_channel(c.g) + 0.0722 * linear_channel(c.b)
+    )
+}
+
+fn embossed_color(style: css::BorderStyle, side: usize, color: gfx::Color) gfx::Color {
+    let upper: bool = side == TOP || side == LEFT
+    let dark: gfx::Color = darker(color)
+    if upper == (style == css::BorderStyle.Inset) {
+        return dark
+    }
+    if color.r >= 150.0 / 255.0 || color.g >= 92.0 / 255.0 {
+        return color
+    }
+    // Too dark for its own shadow to show: the lit side is made lighter instead.
+    if (luminance(color) + 0.05) / (luminance(dark) + 0.05) < 1.75 {
+        return lighter(color)
+    }
+    return color
+}

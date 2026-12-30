@@ -1,0 +1,193 @@
+// What Chromium has beside the specifications, or otherwise than they say. A member named here replaces the one of the same name.
+
+[Exposed=Window]
+interface HTMLDocument : Document {
+};
+
+// `ClipboardUnsanitizedFormats` of the specification.
+dictionary ClipboardReadOptions {
+  sequence<DOMString> unsanitized;
+};
+
+partial interface Clipboard {
+  attribute EventHandler onclipboardchange;
+};
+
+partial interface AbstractRange {
+  readonly attribute Node startContainer;
+  readonly attribute Node endContainer;
+};
+
+partial interface Selection {
+  undefined setBaseAndExtent(Node? anchorNode, unsigned long anchorOffset, Node? focusNode, unsigned long focusOffset);
+  readonly attribute Node? baseNode;
+  readonly attribute unsigned long baseOffset;
+  readonly attribute Node? extentNode;
+  readonly attribute unsigned long extentOffset;
+};
+
+partial dictionary MouseEventInit {
+  double screenX = 0.0;
+  double screenY = 0.0;
+  double clientX = 0.0;
+  double clientY = 0.0;
+};
+
+partial dictionary WheelEventInit {
+  long wheelDeltaX = 0;
+  long wheelDeltaY = 0;
+};
+
+partial interface WheelEvent {
+  readonly attribute long wheelDelta;
+  readonly attribute long wheelDeltaX;
+  readonly attribute long wheelDeltaY;
+};
+
+[Exposed=Window]
+interface CSSFontFaceRule : CSSRule {
+  [SameObject, PutForwards=cssText] readonly attribute CSSStyleDeclaration style;
+};
+
+[Exposed=Window]
+interface CSSContainerRule : CSSConditionRule {
+  readonly attribute CSSOMString containerName;
+  readonly attribute CSSOMString containerQuery;
+};
+
+[Exposed=Window]
+interface CSSScopeRule : CSSGroupingRule {
+  readonly attribute CSSOMString? start;
+  readonly attribute CSSOMString? end;
+};
+
+[Exposed=Window]
+interface CSSStartingStyleRule : CSSGroupingRule {
+};
+
+partial interface CSSKeyframesRule {
+  getter CSSKeyframeRule (unsigned long index);
+};
+
+// Chromium has one interface for all declarations.
+partial interface CSSStyleDeclaration {
+  [CEReactions] attribute [LegacyNullToEmptyString] CSSOMString cssFloat;
+};
+
+typedef CSSStyleDeclaration CSSStyleProperties;
+typedef CSSStyleDeclaration CSSPageDescriptors;
+
+// What `setlike` and `maplike` stand for.
+callback HighlightVisitor = undefined (any value, any key, any set);
+
+partial interface Highlight {
+  readonly attribute unsigned long size;
+  Highlight add(AbstractRange value);
+  undefined clear();
+  boolean delete(AbstractRange value);
+  any entries();
+  undefined forEach(HighlightVisitor callback, optional any thisArg);
+  boolean has(AbstractRange value);
+  any keys();
+  any values();
+};
+
+partial interface HighlightRegistry {
+  readonly attribute unsigned long size;
+  undefined clear();
+  boolean delete(DOMString key);
+  any entries();
+  undefined forEach(HighlightVisitor callback, optional any thisArg);
+  any get(DOMString key);
+  boolean has(DOMString key);
+  any keys();
+  any set(DOMString key, Highlight value);
+  any values();
+};
+
+partial interface Document {
+  Range? caretRangeFromPoint(optional long x = 0, optional long y = 0);
+};
+
+// Chromium names its value a key.
+callback StateVisitor = undefined (any value, any key, any set);
+
+partial interface CustomStateSet {
+  readonly attribute unsigned long size;
+  undefined add(DOMString value);
+  undefined clear();
+  boolean delete(DOMString value);
+  any entries();
+  undefined forEach(StateVisitor callback, optional any thisArg);
+  boolean has(DOMString value);
+  any keys();
+  any values();
+};
+
+partial interface ElementInternals {
+  undefined setValidity(ValidityStateFlags flags, optional DOMString message, optional HTMLElement anchor);
+};
+
+partial interface ShadowRoot {
+    Element? elementFromPoint(double x, double y);
+    sequence<Element> elementsFromPoint(double x, double y);
+    Selection? getSelection();
+};
+
+// The specification gave `inherits` a default later.
+dictionary PropertyDefinition {
+  required DOMString name;
+  DOMString syntax = "*";
+  required boolean inherits;
+  DOMString initialValue;
+};
+
+partial interface Document {
+  readonly attribute DOMString? xmlEncoding;
+  readonly attribute DOMString webkitVisibilityState;
+  readonly attribute boolean webkitHidden;
+  attribute DOMString? xmlVersion;
+  attribute boolean xmlStandalone;
+};
+
+// ---- handlers ------------------------------------------------------------------------------------------------------------
+
+partial interface mixin GlobalEventHandlers {
+  attribute EventHandler onmousewheel;
+};
+
+partial interface Window {
+  attribute EventHandler onsearch;
+};
+
+partial interface Document {
+  attribute EventHandler onbeforecopy;
+  attribute EventHandler onbeforecut;
+  attribute EventHandler onbeforepaste;
+  attribute EventHandler onsearch;
+};
+
+partial interface Element {
+  attribute EventHandler onbeforecopy;
+  attribute EventHandler onbeforecut;
+  attribute EventHandler onbeforepaste;
+  attribute EventHandler onsearch;
+};
+
+partial interface HTMLBodyElement {
+  attribute EventHandler onblur;
+  attribute EventHandler onerror;
+  attribute EventHandler onfocus;
+  attribute EventHandler onload;
+  attribute EventHandler onresize;
+  attribute EventHandler onscroll;
+};
+
+partial interface HTMLFrameSetElement {
+  attribute EventHandler onblur;
+  attribute EventHandler onerror;
+  attribute EventHandler onfocus;
+  attribute EventHandler onload;
+  attribute EventHandler onresize;
+  attribute EventHandler onscroll;
+};

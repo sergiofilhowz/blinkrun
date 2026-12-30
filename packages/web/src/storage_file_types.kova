@@ -1,0 +1,59 @@
+// The type of a file by the end of its name, as Chromium says it on Linux without a system's own
+// list.
+fn type_of_name(name: String) String {
+    let cut: ?usize = name.last_index_of(".")
+    if cut == null {
+        return ""
+    }
+    // Two ends at once are nothing that it knows.
+    if name[..<cut].ends_with(".tar") {
+        return ""
+    }
+    match lower_ascii(name[(cut + 1)..]) {
+        "json" => return "application/json"
+        "js", "mjs" => return "text/javascript"
+        "css" => return "text/css"
+        "html", "htm", "shtml", "shtm", "ehtml" => return "text/html"
+        "txt", "text" => return "text/plain"
+        "csv" => return "text/csv"
+        "xml" => return "text/xml"
+        "ics" => return "text/calendar"
+        "sh" => return "text/x-sh"
+        "xhtml", "xht", "xhtm" => return "application/xhtml+xml"
+        "png" => return "image/png"
+        "jpg", "jpeg", "jfif", "pjpeg", "pjp" => return "image/jpeg"
+        "gif" => return "image/gif"
+        "svg", "svgz" => return "image/svg+xml"
+        "webp" => return "image/webp"
+        "avif" => return "image/avif"
+        "bmp" => return "image/bmp"
+        "ico" => return "image/x-icon"
+        "tif", "tiff" => return "image/tiff"
+        "pdf" => return "application/pdf"
+        "zip" => return "application/zip"
+        "crx" => return "application/x-chrome-extension"
+        "gz", "tgz" => return "application/gzip"
+        "tar" => return "application/x-tar"
+        "wasm" => return "application/wasm"
+        "bin", "exe", "com" => return "application/octet-stream"
+        "mp3" => return "audio/mpeg"
+        "wav" => return "audio/wav"
+        "ogg", "oga", "opus" => return "audio/ogg"
+        "flac" => return "audio/flac"
+        "m4a" => return "audio/x-m4a"
+        "mp4", "m4v" => return "video/mp4"
+        "webm" => return "video/webm"
+        "ogv", "ogm" => return "video/ogg"
+        "mkv" => return "video/matroska"
+        "rtf" => return "application/rtf"
+        "eml", "mht", "mhtml" => return "message/rfc822"
+        "epub" => return "application/epub+zip"
+        "doc" => return "application/msword"
+        "xls" => return "application/vnd.ms-excel"
+        "ppt" => return "application/vnd.ms-powerpoint"
+        "docx" => return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        "xlsx" => return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        "pptx" => return "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        _ => return ""
+    }
+}

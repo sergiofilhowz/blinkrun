@@ -1,0 +1,52 @@
+import gfx
+import jslib
+import std::testing
+import web
+
+test "a video is the same whenever it is painted" {
+    let template: web::Tab = web::Tab.template(jslib::template())
+    var tab: web::Tab = template.open(web::TabOptions{ .. })
+    let size = web::Size{ width: 800, height: 450 }
+    var late: Recorder = Recorder.new("", size, 1000)
+    // As it would be if each picture were painted at once.
+    var tape: Tape = Tape.new(800, 450, 1000)
+    let times: [_]f64 = [1010, 1050, 1090, 3000, 5990, 6030, 6070, 12000, 12040, 12080]
+    for i, now in times {
+        // The last one shows what the one before has shown.
+        let shown: gfx::Surface = show_canvas(mut tab, template, usize(i) % 9 + i / 9 * 8)
+        tape->take(shown, now)
+        late->keep(tab->sketch(small_paint(), mut late.index), now, mut tab.page.shared.machine)
+    }
+    // Some had to be painted on the way.
+    testing::expect(late.tape != null && late.times.len() > 1 && late.times.len() < times.len())
+    testing::expect(late.waiting.sketches.len() == late.times.len())
+    tape->stay_until(12500)
+    late.last_at = 12500
+    let wanted_file: List<u8> = tape.movie.bytes(11500)
+    for _ in 0..<2 {
+        let is_same: bool = late->file(mut tab.page.shared.machine) == wanted_file
+        testing::expect(is_same)
+    }
+    testing::expect(wanted_file.len() > 1000 && late.waiting.sketches.len() == 0)
+}
+
+test "a page that never showed anything has no video" {
+    let template: web::Tab = web::Tab.template(jslib::template())
+    var tab: web::Tab = template.open(web::TabOptions{ .. })
+    var r: Recorder = Recorder.new("", web::Size{ width: 800, height: 450 }, 1000)
+    testing::expect(r->file(mut tab.page.shared.machine).len() == 0)
+}
+
+test "a page that looks as it was recorded wants no picture" {
+    let template: web::Tab = web::Tab.template(jslib::template())
+    var p: Page = Page.new(1, 1, template.open(web::TabOptions{ .. }), "data-testid", false)
+    var r: Recorder = Recorder.new("", web::Size{ width: 800, height: 450 }, 1000)
+    // It changed for a moment, too soon after the last picture.
+    r.last_at = 1000
+    r.due = 1040
+    r.version = p.tab.version()
+    p.recorder = own r
+    p.now = 1050
+    p->record()
+    testing::expect(p.recorder != null && p.recorder.due == null)
+}

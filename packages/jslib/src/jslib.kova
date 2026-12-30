@@ -1,0 +1,15 @@
+// `jslib`: the built-ins of ECMAScript and Intl over the engine `js`.
+
+import jslib::builtins
+import jslib::intl
+import jslib::temporal
+import jsvm
+
+// A booted realm, from which all others are cloned.
+pub fn template() jsvm::Vm {
+    var vm = jsvm::Vm.new(jsvm::Config{ .. })
+    builtins::install(mut vm)
+    temporal::install(mut vm)
+    intl::install(mut vm)
+    return vm
+}

@@ -1,0 +1,363 @@
+import std::math
+import std::mem
+import web
+
+// Input as steps: moves, buttons, keys and the pauses between them. An operation runs its steps
+// until one asks to wait.
+
+enum InputStep {
+    // `draws`: a frame is drawn after it.
+    Move {
+        point: web::Point,
+        steps: u32,
+        draws: bool,
+    },
+    Draw,
+    // Whether the pointer still reaches the element of the action, now that the page saw it come.
+    Reach,
+    Down {
+        button: u32,
+        count: u32,
+    },
+    Up {
+        button: u32,
+        count: u32,
+    },
+    Tap {
+        point: web::Point,
+    },
+    Wheel {
+        by: web::Point,
+    },
+    KeyDown {
+        name: String,
+    },
+    KeyUp {
+        name: String,
+    },
+    Insert {
+        text: String,
+    },
+    Pause {
+        ms: f64,
+    },
+    // Lets the page's own tasks go first, as they do between two keys of a real keyboard.
+    Breathe,
+    Modifiers {
+        mask: u32,
+    },
+    Restore,
+}
+
+enum InputEnd {
+    Finished,
+    Paused,
+    Broken {
+        message: String,
+    },
+    // `Reach` failed.
+    Blocked {
+        trouble: Trouble,
+    },
+}
+
+// The bit of `MouseEvent.buttons` for a `MouseEvent.button`.
+fn button_bit(button: u32) u32 {
+    match button {
+        0 => return 1
+        1 => return 4
+        2 => return 2
+        3 => return 8
+        _ => return 16
+    }
+}
+
+pub fn button_named(name: String) u32 {
+    match name {
+        "right" => return 2
+        "middle" => return 1
+        _ => return 0
+    }
+}
+
+fn (p: mut Page)->move_mouse(to: web::Point) {
+    p.mouse.x = to.x
+    p.mouse.y = to.y
+    let button: u32
+    if (p.mouse.buttons & 1) == 0 && (p.mouse.buttons & 2) != 0 {
+        button = 2
+    } else {
+        button = 0
+    }
+    p.tab->mouse(web::MouseKind.Move, to, button, p.mouse.buttons, 0, p.keyboard.modifiers)
+}
+
+// The page works between two moves, as while each is told to a browser and answered.
+fn (p: Page).moves_between(to: web::Point, steps: u32, draws: bool) List<InputStep> {
+    var out = List<InputStep>.new()
+    let count: u32 = math::max(steps, 1)
+    for i in 1..=count {
+        let part: f64 = f64(i) / f64(count)
+        let at = web::Point{
+            x: p.mouse.x + (to.x - p.mouse.x) * part,
+            y: p.mouse.y + (to.y - p.mouse.y) * part,
+        }
+        out->push(InputStep.Move{ point: at, steps: 1, draws: draws || i < count })
+    }
+    return out
+}
+
+fn (p: mut Page)->press_button(button: u32, count: u32, down: bool) {
+    let at = web::Point{ x: p.mouse.x, y: p.mouse.y }
+    if down {
+        p.mouse.buttons |= button_bit(button)
+        p.tab->mouse(web::MouseKind.Down, at, button, p.mouse.buttons, count, p.keyboard.modifiers)
+    } else {
+        p.mouse.buttons &= ~button_bit(button)
+        p.tab->mouse(web::MouseKind.Up, at, button, p.mouse.buttons, count, p.keyboard.modifiers)
+    }
+}
+
+// Runs steps until the first pause.
+fn (p: mut Page)->run_input(w: mut Wait) InputEnd {
+    for let next = w.steps->pop_first() {
+        match next {
+            InputStep.Move => {
+                if next.steps <= 1 {
+                    p->move_mouse(next.point)
+                    if next.draws {
+                        p->let_draw(mut w)
+                        return InputEnd.Paused
+                    }
+                } else {
+                    var parts: List<InputStep> = p.moves_between(next.point, next.steps, next.draws)
+                    for let rest = w.steps->pop_first() {
+                        parts->push(own rest)
+                    }
+                    w.steps = own parts
+                }
+            }
+            InputStep.Reach => {
+                let point = web::Point{ x: p.mouse.x, y: p.mouse.y }
+                p.tab->ensure_layout()
+                let trouble: ?Trouble = p.blocker(w.at_frame, w.at_node, point)
+                if trouble != null {
+                    w.steps->clear()
+                    return InputEnd.Blocked{ trouble: trouble.clone() }
+                }
+            }
+            InputStep.Down => p->press_button(next.button, next.count, true)
+            InputStep.Up => p->press_button(next.button, next.count, false)
+            InputStep.Tap => {
+                let points: [1]web::Point = [next.point]
+                p.tab->touch(web::TouchKind.Start, points, p.keyboard.modifiers)
+                p.tab->touch(web::TouchKind.End, points, p.keyboard.modifiers)
+            }
+            InputStep.Wheel => {
+                let at = web::Point{ x: p.mouse.x, y: p.mouse.y }
+                p.tab->wheel(at, next.by, p.keyboard.modifiers)
+            }
+            InputStep.KeyDown => {
+                if !p.keyboard->press_down(mut p.tab, next.name) {
+                    return InputEnd.Broken{ message: "Unknown key: \"${next.name}\"" }
+                }
+            }
+            InputStep.KeyUp => {
+                if !p.keyboard->let_go(mut p.tab, next.name) {
+                    return InputEnd.Broken{ message: "Unknown key: \"${next.name}\"" }
+                }
+            }
+            InputStep.Insert => p.tab->insert_text(next.text)
+            InputStep.Pause => {
+                w.wake_at = p.now + next.ms
+                return InputEnd.Paused
+            }
+            InputStep.Breathe => {
+                w.wake_at = p.now
+                w.round = p.rounds
+                return InputEnd.Paused
+            }
+            InputStep.Draw => {
+                p->let_draw(mut w)
+                return InputEnd.Paused
+            }
+            InputStep.Modifiers => w.before = p.keyboard->ensure(mut p.tab, next.mask)
+            InputStep.Restore => p->restore_modifiers(mut w)
+        }
+    }
+    return InputEnd.Finished
+}
+
+// Chromium hands a page the moves of the mouse when a frame begins, so between a move and what
+// comes next a frame has been drawn, and what the page does in it (dnd-kit measures where things
+// can be dropped) is done. Here it is drawn at once, if the page wants one.
+fn (p: mut Page)->let_draw(w: mut Wait) {
+    var rest: List<InputStep> = mem::replace(mut w.steps, List<InputStep>.new())
+    w.steps->push(InputStep.Breathe)
+    for let next = rest->pop_first() {
+        w.steps->push(own next)
+    }
+    if p.tab.page.wants_frame() {
+        p.tab.page.frames.wanted = true
+        w.draws = p.tab.page.frames.count + 1
+        w.draws_in = web::MAIN_FRAME
+        w.hurries = true
+        return
+    }
+    w.wake_at = p.now
+}
+
+fn (p: mut Page)->restore_modifiers(w: mut Wait) {
+    let mask: ?u32 = w.before
+    if mask != null {
+        w.before = null
+        p.keyboard->ensure(mut p.tab, mask)
+    }
+}
+
+// ---- what actions are made of ----------------------------------------------------------------------------
+
+// Chromium puts input before all else a page has to do, and Playwright doesn't wait between the
+// parts of a click: no timer, no message and no frame of the page comes between the move, the
+// button's way down and its way up, nor between keys that are typed (between.spec.ts of the
+// oracle's native project). What they asked for comes after the last of them.
+
+fn press_steps(out: mut List<InputStep>, key: String, delay: f64) {
+    let keys: List<String> = split_keys(key)
+    let last: String = keys[keys.len() - 1].clone()
+    for i in 0..<(keys.len() - 1) {
+        out->push(InputStep.KeyDown{ name: keys[i].clone() })
+    }
+    out->push(InputStep.KeyDown{ name: last.clone() })
+    if delay > 0 {
+        out->push(InputStep.Pause{ ms: delay })
+    }
+    out->push(InputStep.KeyUp{ name: own last })
+    for i in 1..<keys.len() {
+        out->push(InputStep.KeyUp{ name: keys[keys.len() - 1 - i].clone() })
+    }
+}
+
+fn type_steps(out: mut List<InputStep>, typed: String, delay: f64) {
+    for piece in characters(typed) {
+        if has_key(piece) {
+            press_steps(mut out, piece, delay)
+        } else {
+            if delay > 0 {
+                out->push(InputStep.Pause{ ms: delay })
+            }
+            out->push(InputStep.Insert{ text: piece.clone() })
+        }
+    }
+}
+
+fn click_steps(out: mut List<InputStep>, pointer: Pointer) {
+    for i in 1..=pointer.count {
+        out->push(InputStep.Down{ button: pointer.button, count: i })
+        if pointer.delay > 0 {
+            out->push(InputStep.Pause{ ms: pointer.delay })
+        }
+        out->push(InputStep.Up{ button: pointer.button, count: i })
+        if pointer.delay > 0 && i < pointer.count {
+            out->push(InputStep.Pause{ ms: pointer.delay })
+        }
+    }
+}
+
+// ---- input at the page, without an element: `page.keyboard`, `page.mouse`, `page.touchscreen` ----------------
+
+pub enum InputCommand {
+    KeyDown {
+        name: String,
+    },
+    KeyUp {
+        name: String,
+    },
+    Press {
+        key: String,
+        delay: f64,
+    },
+    Type {
+        text: String,
+        delay: f64,
+    },
+    Insert {
+        text: String,
+    },
+    MouseMove {
+        point: web::Point,
+        steps: u32,
+    },
+    MouseDown {
+        button: u32,
+        count: u32,
+    },
+    MouseUp {
+        button: u32,
+        count: u32,
+    },
+    MouseClick {
+        point: web::Point,
+        pointer: Pointer,
+    },
+    Wheel {
+        by: web::Point,
+    },
+    Tap {
+        point: web::Point,
+    },
+}
+
+pub fn (p: mut Page)->input(id: u32, command: InputCommand) {
+    var steps = List<InputStep>.new()
+    match command {
+        InputCommand.KeyDown => steps->push(InputStep.KeyDown{ name: command.name.clone() })
+        InputCommand.KeyUp => steps->push(InputStep.KeyUp{ name: command.name.clone() })
+        InputCommand.Press => press_steps(mut steps, command.key, command.delay)
+        InputCommand.Type => type_steps(mut steps, command.text, command.delay)
+        InputCommand.Insert => steps->push(InputStep.Insert{ text: command.text.clone() })
+        InputCommand.MouseMove => {
+            steps->push(InputStep.Move{ point: command.point, steps: command.steps, draws: true })
+        }
+        InputCommand.MouseDown => {
+            steps->push(InputStep.Down{ button: command.button, count: command.count })
+        }
+        InputCommand.MouseUp => {
+            steps->push(InputStep.Up{ button: command.button, count: command.count })
+        }
+        InputCommand.MouseClick => {
+            steps->push(
+                InputStep.Move{ point: command.point, steps: command.pointer.steps, draws: false },
+            )
+            click_steps(mut steps, command.pointer)
+        }
+        InputCommand.Wheel => steps->push(InputStep.Wheel{ by: command.by })
+        InputCommand.Tap => {
+            if !p.touch {
+                p->fail(
+                    id,
+                    Failure.plain(
+                        "hasTouch must be enabled on the browser context before using the touchscreen.",
+                    ),
+                )
+                return
+            }
+            steps->push(InputStep.Tap{ point: command.point })
+        }
+    }
+    // The page's tasks run before the promise settles.
+    steps->push(InputStep.Breathe)
+    var wait: Wait = Wait.new(id, Work.Input, Options{ .. }, p.now)
+    wait.stage = Stage.Perform
+    wait.steps = own steps
+    p.waits->push(own wait)
+}
+
+fn (p: mut Page)->go_on_with_input(w: mut Wait) Outcome {
+    let end: InputEnd = p->run_input(mut w)
+    match end {
+        InputEnd.Paused => return Outcome.Later
+        InputEnd.Broken => return failed(end.message)
+        _ => return done()
+    }
+}

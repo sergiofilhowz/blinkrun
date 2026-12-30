@@ -1,0 +1,1299 @@
+import dom
+import std
+import std::mem
+
+// Style sheets as trees of rules, for the cascade and for the CSSOM. All rules live in one list and
+// are named by their place in it. Selectors and conditions are compiled when a sheet is read; the
+// declarations of a rule stay text until an element matches it or a script looks at them.
+
+pub enum RuleKind implements std::Equality {
+    // The top of a sheet.
+    Sheet,
+    Style,
+    // Declarations between the nested rules of a style rule.
+    Declarations,
+    Media,
+    Supports,
+    LayerBlock,
+    LayerStatement,
+    Container,
+    Scope,
+    StartingStyle,
+    Import,
+    Property,
+    Keyframes,
+    Keyframe,
+    FontFace,
+    // `@page`, `@namespace`, `@counter-style` and others: kept, and of no effect.
+    Other,
+    // Taken out by `deleteRule`.
+    Removed,
+}
+
+pub struct Rule {
+    pub kind: RuleKind,
+    // Whose text it was read from. The sheet a rule is in is found by its parents: `sheet_of`.
+    pub sheet: u32,
+    // The rule around it, a `Sheet` rule at the top.
+    pub parent: u32,
+    pub children: List<u32>,
+    // `Sheets.selectors.lists`: a style rule's selectors, the start of a scope.
+    pub selectors: u32,
+    // The end of a scope.
+    pub until: u32,
+    // `Conditions.media` for media rules and imports, `Conditions.items` for containers.
+    pub condition: u32,
+    // Whether what `@supports` asks for is there.
+    pub holds: bool,
+    // `StyleTables.texts`: the name of a layer (dots included, 0 for one without a name), of
+    // keyframes, a registered property or a container; the address of an import. For rules of the
+    // kind `Other` the keyword of the rule.
+    pub name: u32,
+    // The names of a layer statement. Of `@namespace` two atoms: the prefix, 0 for none, and the
+    // address.
+    pub names: List<u32>,
+    // `StyleTables.texts`: what stands between the name of an at-rule and its block; what an import
+    // asks of the browser with `supports()`.
+    pub prelude: u32,
+    // The declarations, `Sheets.blocks`; `UNREAD` while they are only text, `from` to `to` of the
+    // sheet.
+    pub block: u32,
+    pub from: u32,
+    pub to: u32,
+    // The places of a keyframe, 0 to 1.
+    pub offsets: List<f32>,
+    // `@-webkit-keyframes`
+    pub prefixed: bool,
+}
+
+pub const UNREAD: u32 = 0xFFFFFFFF
+
+pub struct Sheet {
+    reader: Reader,
+    // Its rule of the kind `Sheet`.
+    pub top: u32,
+    // `Conditions.media`, of the element that brings the sheet.
+    pub media: u32,
+    pub disabled: bool,
+    pub origin: Origin,
+    pub quirks: bool,
+    // `StyleTables.texts`: where it came from, which its addresses are relative to.
+    pub address: u32,
+    // The element that brings the sheet, 0 for none: an `@scope` without a start begins at what is
+    // around it.
+    pub owner: dom::NodeId,
+}
+
+pub enum Origin implements std::Equality {
+    UserAgent,
+    User,
+    // Attributes that style, such as `width` of an image: they come before every rule of the
+    // author.
+    Hints,
+    Author,
+    // The `style` attribute.
+    Inline,
+}
+
+// Declarations in the order they were written: a range of `Sheets.declarations`.
+pub struct Block implements std::Equality {
+    pub start: u32,
+    pub count: u32,
+    // What is among them: `BLOCK_*`.
+    pub flags: u8,
+    // `StyleTables.texts`: what addresses are relative to that show up only once `var()` is
+    // replaced.
+    base: u32,
+}
+
+pub const BLOCK_IMPORTANT: u8 = 1
+pub const BLOCK_NORMAL: u8 = 2
+pub const BLOCK_CUSTOM: u8 = 4
+// Sets `content`, so that a `::before` or `::after` may have a box.
+pub const BLOCK_CONTENT: u8 = 8
+// `revert` or `revert-layer`
+pub const BLOCK_REVERTS: u8 = 16
+// `attr()`: the style depends on the element's attributes.
+pub const BLOCK_ATTRIBUTES: u8 = 32
+
+pub struct Sheets {
+    pub sheets: List<Sheet>,
+    pub rules: List<Rule>,
+    pub selectors: Selectors,
+    pub conditions: Conditions,
+    pub blocks: List<Block>,
+    pub declarations: List<Declaration>,
+    // Blocks of `style` attributes and hints, by their text.
+    block_texts: Map<u64, u32>,
+    // Grows when rules come, go or change.
+    pub version: u64,
+    // What scripts made of `@font-face` rules: their descriptors as text.
+    font_texts: Map<u32, String>,
+    // Some block that an element used asks for a transition or an animation.
+    pub has_motions: bool,
+}
+
+// The list of selectors of the declarations that stand right in an `@scope`.
+const SCOPE_ITSELF: u32 = 1
+
+pub fn Sheets.new() Sheets {
+    var x = Sheets{
+        sheets: List<Sheet>.new(),
+        rules: List<Rule>.new(),
+        selectors: Selectors.new(),
+        conditions: Conditions.new(),
+        blocks: List<Block>.new(),
+        declarations: List<Declaration>.new(),
+        block_texts: Map<u64, u32>.new(),
+        version: 1,
+        font_texts: Map<u32, String>.new(),
+        has_motions: false,
+    }
+    x.rules->push(Rule.of(RuleKind.Removed, 0, 0))
+    x.blocks->push(Block{ start: 0, count: 0, flags: 0, base: 0 })
+    // `&`, which in an `@scope` is its start.
+    var itself: Part = Part.of(PartKind.Nest)
+    itself.relation = Relation.End
+    x.selectors.parts->push(itself)
+    x.selectors.items->push(
+        Selector{
+            start: 0,
+            specificity: 0,
+            pseudo: PseudoElement.None,
+            pseudo_name: 0,
+            has: 0,
+            hasnt: 0,
+            nested: true,
+        },
+    )
+    x.selectors.lists->push(SelectorList{ start: 0, count: 1 })
+    return x
+}
+
+fn Rule.of(kind: RuleKind, sheet: u32, parent: u32) Rule {
+    return Rule{
+        kind: kind,
+        sheet: sheet,
+        parent: parent,
+        children: List<u32>.new(),
+        selectors: 0,
+        until: 0,
+        condition: 0,
+        holds: true,
+        name: 0,
+        names: List<u32>.new(),
+        prelude: 0,
+        block: 0,
+        from: 0,
+        to: 0,
+        offsets: List<f32>.new(),
+        prefixed: false,
+    }
+}
+
+// Reads a style sheet and returns its number. `media` is the attribute of the element that brings
+// it.
+pub fn (x: mut Sheets)->add_sheet(
+    t: mut StyleTables,
+    atoms: mut dom::Atoms,
+    text: String,
+    origin: Origin,
+    quirks: bool,
+    media: String,
+    address: String,
+) u32 {
+    let id: u32 = u32(x.sheets.len())
+    var asked: Reader = Reader.new(media, false)
+    let condition: u32 = x.conditions->read_media(mut asked, mut t)
+    let top: u32 = x->add_rule(Rule.of(RuleKind.Sheet, id, 0))
+    if origin != Origin.UserAgent {
+        x->look_for_motions(text)
+    }
+    var r: Reader = Reader.new(text, quirks)
+    var context: SelectorContext = SelectorContext.top()
+    if origin == Origin.UserAgent {
+        for prefix in ["html", "svg", "math"] {
+            let space: Space = Space.of(mut atoms, space_of_browser(prefix))
+            x.selectors->open_space(mut context, atoms->intern(prefix), space)
+        }
+        context.default_space = Space.of(mut atoms, space_of_browser("html"))
+    }
+    x->read_rules(mut r, mut t, mut atoms, id, top, context, false)
+    x.sheets->push(
+        Sheet{
+            reader: own r,
+            top: top,
+            media: condition,
+            disabled: false,
+            origin: origin,
+            quirks: quirks,
+            address: t->text(address),
+            owner: 0,
+        },
+    )
+    x.version += 1
+    return id
+}
+
+// Blocks are read when an element first takes them, but whether a page has something that begins by
+// itself, a motion or the load of a file, must be known before.
+fn (x: mut Sheets)->look_for_motions(text: String) {
+    if !x.has_motions {
+        x.has_motions = (
+            text.contains("transition")
+            || text.contains("animation")
+            || text.contains("url(")
+            || text.contains("image-set(")
+        )
+    }
+}
+
+fn (x: mut Sheets)->add_rule(rule: own Rule) u32 {
+    x.rules->push(own rule)
+    return u32(x.rules.len() - 1)
+}
+
+// The rules from the token at hand to the reader's limit. `inside` is true in a style rule, where
+// declarations may stand among them.
+fn (x: mut Sheets)->read_rules(
+    r: mut Reader,
+    t: mut StyleTables,
+    atoms: mut dom::Atoms,
+    sheet: u32,
+    parent: u32,
+    context: SelectorContext,
+    inside: bool,
+) {
+    var known: SelectorContext = context
+    var stage: SheetStage = SheetStage.Rules
+    if x.rules[usize(parent)].kind == RuleKind.Sheet {
+        stage = SheetStage.Layers
+    }
+    // Where the declarations at hand started in `declarations`, for a run of them.
+    var run: usize = x.declarations.len()
+    var first_run: bool = inside
+    // A bracket that closes nothing may end what was read before it began: it is passed over, or it
+    // would end the next as well.
+    var began: ?usize = null
+    for !r.s.at_end() {
+        if began == r.s.start {
+            r.s->next()
+            began = null
+            continue
+        }
+        began = r.s.start
+        match r.s.kind {
+            Token.Cdo, Token.Cdc => {
+                r.s->next()
+                continue
+            }
+            Token.Semicolon => {
+                // Elsewhere it is the start of a rule that isn't valid.
+                if inside {
+                    r.s->next()
+                    continue
+                }
+            }
+            Token.AtKeyword => {
+                let kind: u16 = find_keyword(r.s.name())
+                if inside && !may_nest(kind) {
+                    r->pass_rule()
+                    continue
+                }
+                if inside {
+                    x->end_run(t, sheet, parent, run, first_run)
+                    first_run = false
+                }
+                let rules: usize = x.rules[usize(parent)].children.len()
+                x->read_at_rule(mut r, mut t, mut atoms, sheet, parent, known, inside, stage)
+                // What isn't valid isn't there.
+                if x.rules[usize(parent)].children.len() > rules {
+                    let made: u32 = x.rules[usize(parent)].children[rules]
+                    stage = stage.after(x.rules[usize(made)])
+                    x->open_space(mut atoms, mut known, made)
+                }
+                run = x.declarations.len()
+                continue
+            }
+            _ => {}
+        }
+        if inside {
+            let start: usize = r.s.start
+            // Only a custom property may have a block among other things: `a:hover { … }` is a
+            // rule. What has a `var()` may too, if the name is a property's.
+            let custom: bool = r.s.byte(start) == '-' && r.s.byte(start + 1) == '-'
+            let end: Passing
+            if custom {
+                end = Passing.Declaration
+            } else {
+                end = Passing.Prelude
+            }
+            let passed: Passed = r.s.pass_over(start, end)
+            if (
+                r.s.kind == Token.Ident
+                && (custom || !passed.nested)
+                && x->read_declaration(mut r, mut t, passed.at)
+            ) {
+                r->go_to(passed.at)
+                continue
+            }
+            r->back_to(start)
+            if (
+                passed.nested
+                && !custom
+                && r.s.kind == Token.Ident
+                && find_property(r.s.name()) != 0
+            ) {
+                let known_before: usize = x.declarations.len()
+                let whole: usize = r.s.pass_over(start, Passing.Declaration).at
+                x->read_declaration(mut r, mut t, whole)
+                if x.declarations.len() > known_before {
+                    r->go_to(whole)
+                    continue
+                }
+                r->back_to(start)
+            }
+            // A rule, unless a `;` ends it before a block.
+            if !passed.nested {
+                r->go_to(passed.at)
+                continue
+            }
+        }
+        let first: usize = r.s.start
+        let list: ?u32 = x->read_prelude(mut r, mut atoms, known, inside)
+        if list == null {
+            continue
+        }
+        if inside {
+            x->end_run(t, sheet, parent, run, first_run)
+            first_run = false
+        }
+        let rules: usize = x.rules[usize(parent)].children.len()
+        x->read_style_rule(mut r, mut t, mut atoms, sheet, parent, known, list, first)
+        if x.rules[usize(parent)].children.len() > rules {
+            stage = SheetStage.Rules
+        }
+        run = x.declarations.len()
+    }
+    if inside {
+        x->end_run(t, sheet, parent, run, first_run)
+    }
+}
+
+// How far a sheet has come: imports come before all but layer statements, `@namespace` before all
+// but these.
+enum SheetStage implements std::Equality {
+    Layers,
+    Imports,
+    Namespaces,
+    Rules,
+}
+
+fn (stage: SheetStage).after(made: Rule) SheetStage {
+    match made.kind {
+        RuleKind.LayerStatement => {
+            if stage == SheetStage.Layers {
+                return stage
+            }
+            return SheetStage.Rules
+        }
+        RuleKind.Import => return SheetStage.Imports
+        RuleKind.Other => {
+            if made.name == u32(KW_NAMESPACE) {
+                return SheetStage.Namespaces
+            }
+            return SheetStage.Rules
+        }
+        _ => return SheetStage.Rules
+    }
+}
+
+fn space_of_browser(prefix: String) String in prefix {
+    match prefix {
+        "svg" => return "http://www.w3.org/2000/svg"
+        "math" => return "http://www.w3.org/1998/Math/MathML"
+        _ => return "http://www.w3.org/1999/xhtml"
+    }
+}
+
+// Has the selectors behind a rule know the namespace that it names, if that is what it does.
+fn (x: mut Sheets)->open_space(atoms: mut dom::Atoms, context: mut SelectorContext, rule: u32) {
+    let it: Rule = x.rules[usize(rule)]
+    if it.kind != RuleKind.Other || it.name != u32(KW_NAMESPACE) {
+        return
+    }
+    let prefix: dom::Atom = it.names[0]
+    let address: String = atoms.text(it.names[1]).clone()
+    x.selectors->open_space(mut context, prefix, Space.of(mut atoms, address))
+}
+
+// `"…"`, `url(…)` or `url("…")` as written, null when something else stands there.
+fn (r: mut Reader)->plain_address() ?String {
+    if r.s.kind == Token.Url || r.s.kind == Token.Text {
+        let address: String = r.s.name().clone()
+        r.s->next()
+        return address
+    }
+    if r.s.kind != Token.Function || !r.s.is("url") {
+        return null
+    }
+    r.s->next()
+    if r.s.kind != Token.Text {
+        return null
+    }
+    let address: String = r.s.name().clone()
+    r.s->next()
+    if r.s.kind != Token.CloseParen {
+        return null
+    }
+    r.s->next()
+    return address
+}
+
+// Goes on at a place that a `;` or `}` may stand at.
+fn (r: mut Reader)->go_to(at: usize) {
+    r.s.at = at
+    r.s->next()
+}
+
+// Passes over an at-rule or a rule that isn't known: to its `;` or behind its block.
+fn (r: mut Reader)->pass_rule() {
+    for !r.s.at_end() {
+        match r.s.kind {
+            Token.Semicolon => {
+                r.s->next()
+                return
+            }
+            Token.OpenCurly => {
+                r->go_to(r.s.pass_over(r.s.stop, Passing.Block).at + 1)
+                return
+            }
+            _ => r.s->skip_item()
+        }
+    }
+}
+
+fn may_nest(kind: u16) bool {
+    match kind {
+        KW_MEDIA, KW_SUPPORTS, KW_LAYER, KW_CONTAINER, KW_SCOPE, KW_STARTING_STYLE => return true
+        _ => return false
+    }
+}
+
+// Closes a run of declarations: the first one is the rule's own block, the others stand between its
+// nested rules.
+fn (x: mut Sheets)->end_run(t: StyleTables, sheet: u32, parent: u32, run: usize, own_block: bool) {
+    let block: u32 = x->settle_block(t, run)
+    if own_block && x.rules[usize(parent)].kind == RuleKind.Style {
+        x.rules[usize(parent)].block = block
+    } else if block != 0 {
+        var rule: Rule = Rule.of(RuleKind.Declarations, sheet, parent)
+        rule.block = block
+        let id: u32 = x->add_rule(own rule)
+        x.rules[usize(parent)].children->push(id)
+    }
+}
+
+// Makes a block of the declarations from a place to the last one, 0 when there are none.
+fn (x: mut Sheets)->close_block(t: StyleTables, start: usize) u32 {
+    let count: usize = x.declarations.len() - start
+    if count == 0 {
+        return 0
+    }
+    var flags: u8 = 0
+    for one in x.declarations[start..] {
+        if one.important {
+            flags |= BLOCK_IMPORTANT
+        } else {
+            flags |= BLOCK_NORMAL
+        }
+        if one.property == P_CUSTOM {
+            flags |= BLOCK_CUSTOM
+        } else if one.property == P_CONTENT {
+            flags |= BLOCK_CONTENT
+        } else if one.property == P_TRANSITION_DURATION || one.property == P_ANIMATION_NAME {
+            x.has_motions = true
+        }
+        match one.value {
+            Value.Keyword => {
+                if one.value.id == KW_REVERT || one.value.id == KW_REVERT_LAYER {
+                    flags |= BLOCK_REVERTS
+                }
+            }
+            Value.Raw, Value.Part => {
+                if t.texts[usize(one.value.text_id())].contains("attr(") {
+                    flags |= BLOCK_ATTRIBUTES
+                }
+            }
+            _ => {}
+        }
+    }
+    x.blocks->push(Block{ start: u32(start), count: u32(count), flags: flags, base: t.base })
+    return u32(x.blocks.len() - 1)
+}
+
+// Reads the selectors before a block. What isn't valid is passed over with its block, null then.
+fn (x: mut Sheets)->read_prelude(
+    r: mut Reader,
+    atoms: mut dom::Atoms,
+    context: SelectorContext,
+    inside: bool,
+) ?u32 {
+    let start: usize = r.s.start
+    let list: ?u32 = x.selectors->read_list(mut r.s, mut atoms, context)
+    if list == null || r.s.kind != Token.OpenCurly {
+        r->back_to(start)
+        // Only among declarations a `;` ends it.
+        for !inside && !r.s.at_end() && r.s.kind != Token.OpenCurly {
+            r.s->skip_item()
+        }
+        r->pass_rule()
+        return null
+    }
+    return list
+}
+
+// Reads the rest of a rule from its block on. `start` is where its selectors `list` begin.
+fn (x: mut Sheets)->read_style_rule(
+    r: mut Reader,
+    t: mut StyleTables,
+    atoms: mut dom::Atoms,
+    sheet: u32,
+    parent: u32,
+    context: SelectorContext,
+    list: u32,
+    start: usize,
+) {
+    var rule: Rule = Rule.of(RuleKind.Style, sheet, parent)
+    rule.selectors = list
+    let from: usize = r.s.stop
+    let passed: Passed = r.s.pass_over(from, Passing.Block)
+    rule.from = u32(from)
+    rule.to = u32(passed.at)
+    rule.block = UNREAD
+    if from == passed.at {
+        rule.block = 0
+    }
+    // The text of the selectors is made from the compiled ones only for scripts: what was written
+    // is found again.
+    rule.names->push(u32(start))
+    let id: u32 = x->add_rule(own rule)
+    x.rules[usize(parent)].children->push(id)
+    if passed.nested {
+        var within: SelectorContext = context
+        within.nested = true
+        within.parent = list
+        x->read_inside(mut r, mut t, mut atoms, sheet, id, within, true, passed.at)
+    }
+    r->go_to(passed.at + 1)
+}
+
+// Reads a block's rules, up to its `}`.
+fn (x: mut Sheets)->read_inside(
+    r: mut Reader,
+    t: mut StyleTables,
+    atoms: mut dom::Atoms,
+    sheet: u32,
+    parent: u32,
+    context: SelectorContext,
+    inside: bool,
+    end: usize,
+) {
+    let limit: usize = r.s.limit
+    r.s.limit = end
+    r.s->next()
+    x->read_rules(mut r, mut t, mut atoms, sheet, parent, context, inside)
+    r.s.limit = limit
+}
+
+// Reads one declaration, from its name to `end`, and adds what it declares. False when it isn't
+// one.
+fn (x: mut Sheets)->read_declaration(r: mut Reader, t: mut StyleTables, end: usize) bool {
+    let name_start: usize = r.s.start
+    let custom: bool = r.s.byte(name_start) == '-' && r.s.byte(name_start + 1) == '-'
+    var name: u32 = 0
+    var property: u16 = 0
+    if custom {
+        if r.s.name().len() < 3 {
+            return false
+        }
+        name = t->text(r.s.name())
+    } else {
+        property = find_property(r.s.name())
+    }
+    r.s->next()
+    if r.s.kind != Token.Colon {
+        return false
+    }
+    let limit: usize = r.s.limit
+    var stop: usize = end
+    let from: usize = r.s.stop
+    let important: bool = r.s.ends_important(from, mut stop)
+    if custom {
+        let id: ?u32 = t->custom_value(r.s.text, from, stop)
+        if id == null {
+            return true
+        }
+        x.declarations->push(
+            Declaration{
+                property: P_CUSTOM,
+                name: name,
+                value: t.custom_of(id),
+                important: important,
+            },
+        )
+        return true
+    }
+    if property == 0 {
+        return true
+    }
+    r.s.limit = stop
+    r.s->next()
+    if !r.s.at_end() {
+        r->declaration(mut t, property, important, mut x.declarations)
+    }
+    r.s.limit = limit
+    return true
+}
+
+// Takes `!important` off the end of a value.
+fn (s: Scanner).ends_important(from: usize, stop: mut usize) bool {
+    var at: usize = stop
+    for at > from && has_class(s.text[at - 1], SPACE) {
+        at -= 1
+    }
+    stop.* = at
+    if at < from + 10 || (s.text[at - 1] | 0x20) != 't' {
+        return false
+    }
+    if !same_ignoring_case(s.text[(at - 9)..<at], "important") {
+        return false
+    }
+    at -= 9
+    for at > from && has_class(s.text[at - 1], SPACE) {
+        at -= 1
+    }
+    if at == from || s.text[at - 1] != '!' {
+        return false
+    }
+    at -= 1
+    for at > from && has_class(s.text[at - 1], SPACE) {
+        at -= 1
+    }
+    stop.* = at
+    return true
+}
+
+// The text of a custom property's value, null when it holds what no value may. The text of a custom
+// property's value, null when it isn't a value.
+fn (t: mut StyleTables)->custom_value(text: String, from: usize, to: usize) ?u32 {
+    let value: ?String = custom_text(text[from..<to])
+    if value == null {
+        return null
+    }
+    return t->value_text_id(value)
+}
+
+fn (t: StyleTables).custom_of(id: u32) Value {
+    let word_id: u16 = find_keyword(t.texts[usize(id)])
+    if is_wide_keyword(word_id) {
+        return Value.Keyword{ id: word_id }
+    }
+    return Value.Raw{ id: id }
+}
+
+// The declarations of a rule, read when they are first asked for.
+pub fn (x: mut Sheets)->block_of(t: mut StyleTables, rule: u32) u32 {
+    let known: u32 = x.rules[usize(rule)].block
+    if known != UNREAD {
+        return known
+    }
+    let from: usize = usize(x.rules[usize(rule)].from)
+    let to: usize = usize(x.rules[usize(rule)].to)
+    let sheet: usize = usize(x.rules[usize(rule)].sheet)
+    let start: usize = x.declarations.len()
+    let limit: usize = x.sheets[sheet].reader.s.limit
+    // The reader is taken out for the while, so that it and the list it adds to are apart.
+    var r: Reader = Reader.new("", false)
+    mem::swap(mut x.sheets[sheet].reader, mut r)
+    r.s.at = from
+    r.s.limit = to
+    r.s->next()
+    let base: u32 = t.base
+    t.base = x.sheets[sheet].address
+    x->read_declarations(mut r, mut t)
+    r.s.limit = limit
+    mem::swap(mut x.sheets[sheet].reader, mut r)
+    if x.rules[usize(rule)].kind == RuleKind.Keyframe {
+        // `!important` is no declaration there, and neither are most of `animation`.
+        var kept = List<Declaration>.new()
+        for one in x.declarations[start..] {
+            if !one.important && !one.is_of_animation() {
+                kept->push(one)
+            }
+        }
+        x.declarations->keep_first(start)
+        x.declarations->append(own kept)
+    }
+    let block: u32 = x->settle_block(t, start)
+    t.base = base
+    x.rules[usize(rule)].block = block
+    return block
+}
+
+// Whether it would animate the animation itself.
+fn (d: Declaration).is_of_animation() bool {
+    if d.property == P_ANIMATION_TIMING_FUNCTION || d.property == P_ANIMATION_COMPOSITION {
+        return false
+    }
+    return d.property == P_ANIMATION || longhands_of(P_ANIMATION).contains(d.property)
+}
+
+// Words that name nothing.
+fn is_reserved(name: u16) bool {
+    match name {
+        KW_NONE, KW_INITIAL, KW_INHERIT, KW_UNSET, KW_REVERT, KW_REVERT_LAYER, KW_DEFAULT => {
+            return true
+        }
+        _ => return false
+    }
+}
+
+// Declarations and nothing else, up to the reader's limit.
+fn (x: mut Sheets)->read_declarations(r: mut Reader, t: mut StyleTables) {
+    for !r.s.at_end() {
+        if r.s.kind == Token.Semicolon {
+            r.s->next()
+            continue
+        }
+        if r.s.kind == Token.AtKeyword {
+            r->pass_rule()
+            continue
+        }
+        var end: usize = r.s.pass_over(r.s.start, Passing.Declaration).at
+        // No block is open that a `}` could end: it is a part of the declaration, and spoils it.
+        let is_good: bool = end == r.s.limit || r.s.text[end] != '}'
+        for end < r.s.limit && r.s.text[end] == '}' {
+            end = r.s.pass_over(end + 1, Passing.Declaration).at
+        }
+        if is_good && r.s.kind == Token.Ident {
+            x->read_declaration(mut r, mut t, end)
+        }
+        r->go_to(end)
+    }
+}
+
+// The block of a `style` attribute, or of the attributes that style an element (`bare`: SVG's
+// lengths without units).
+pub fn (x: mut Sheets)->block_of_text(
+    t: mut StyleTables,
+    text: String,
+    quirks: bool,
+    bare: bool,
+) u32 {
+    if text == "" {
+        return 0
+    }
+    var key: u64 = u64(t->text(text)) << 2
+    if quirks {
+        key |= 1
+    }
+    if bare {
+        key |= 2
+    }
+    let known: ?u32 = x.block_texts.get(key)
+    if known != null {
+        return known
+    }
+    let start: usize = x.declarations.len()
+    var r: Reader = Reader.new(text, quirks)
+    r.attribute = bare
+    x->read_declarations(mut r, mut t)
+    let block: u32 = x->settle_block(t, start)
+    x.block_texts->put(key, block)
+    return block
+}
+
+// Makes a text of a `style` attribute stand for a block that is known.
+fn (x: mut Sheets)->remember_block(t: mut StyleTables, text: String, quirks: bool, block: u32) {
+    if text != "" {
+        x.block_texts->put((u64(t->text(text)) << 2) | u64(quirks), block)
+    }
+}
+
+// ---- at-rules --------------------------------------------------------------------------
+
+fn (x: mut Sheets)->read_at_rule(
+    r: mut Reader,
+    t: mut StyleTables,
+    atoms: mut dom::Atoms,
+    sheet: u32,
+    parent: u32,
+    context: SelectorContext,
+    inside: bool,
+    stage: SheetStage,
+) {
+    let kind: u16 = find_keyword(r.s.name())
+    r.s->next()
+    let start: usize = r.s.start
+    var rule: Rule = Rule.of(RuleKind.Other, sheet, parent)
+    var within: SelectorContext = context
+    var good = true
+    match kind {
+        KW_CHARSET => {
+            r->pass_rule()
+            return
+        }
+        KW_MEDIA => {
+            rule.kind = RuleKind.Media
+            rule.condition = x.conditions->read_media(mut r, mut t)
+        }
+        KW_SUPPORTS => {
+            rule.kind = RuleKind.Supports
+            let whole: ?bool = x->read_supports(mut r, mut t, mut atoms, context)
+            good = whole != null
+            rule.holds = whole ?? false
+        }
+        KW_LAYER => {
+            rule.kind = RuleKind.LayerBlock
+            for r.s.kind == Token.Ident {
+                rule.names->push(r->layer_name(mut t))
+                if r.s.kind != Token.Comma {
+                    break
+                }
+                r.s->next()
+            }
+            if r.s.kind == Token.Semicolon || r.s.at_end() {
+                rule.kind = RuleKind.LayerStatement
+                good = rule.names.len() > 0
+            } else {
+                good = r.s.kind == Token.OpenCurly && rule.names.len() <= 1
+                if rule.names.len() == 1 {
+                    rule.name = rule.names[0]
+                }
+            }
+        }
+        KW_CONTAINER => {
+            rule.kind = RuleKind.Container
+            if r.s.kind == Token.Ident && r.word() != KW_NOT {
+                good = !is_reserved(r.word()) && r.word() != KW_AND && r.word() != KW_OR
+                rule.name = t->text(r.s.name())
+                r.s->next()
+            }
+            if good && (r.s.kind != Token.OpenCurly || rule.name == 0) {
+                let condition: ?u32 = x.conditions->read_condition(
+                    mut r,
+                    mut t,
+                    Asking.Container,
+                    true,
+                )
+                good = condition != null
+                rule.condition = condition ?? 0
+            }
+        }
+        KW_SCOPE => {
+            rule.kind = RuleKind.Scope
+            good = x->read_scope(mut r, mut atoms, context, mut rule)
+            // `&` is what starts the scope, and adds nothing to the specificity.
+            within.nested = false
+            within.scoped = true
+            within.parent = 0
+        }
+        KW_STARTING_STYLE => rule.kind = RuleKind.StartingStyle
+        KW_IMPORT => {
+            rule.kind = RuleKind.Import
+            good = (
+                (stage == SheetStage.Layers || stage == SheetStage.Imports)
+                && x->read_import(mut r, mut t, mut atoms, context, mut rule)
+            )
+        }
+        KW_PROPERTY => {
+            rule.kind = RuleKind.Property
+            good = r.s.kind == Token.Ident && r.s.name().starts_with("--")
+            if good {
+                rule.name = t->text(r.s.name())
+                r.s->next()
+            }
+        }
+        KW_KEYFRAMES, KW_WEBKIT_KEYFRAMES => {
+            rule.kind = RuleKind.Keyframes
+            rule.prefixed = kind == KW_WEBKIT_KEYFRAMES
+            good = r.s.kind == Token.Text || (r.s.kind == Token.Ident && !is_reserved(r.word()))
+            if good {
+                rule.name = t->text(r.s.name())
+                r.s->next()
+            }
+        }
+        KW_FONT_FACE => rule.kind = RuleKind.FontFace
+        KW_NAMESPACE => {
+            rule.name = u32(kind)
+            var prefix: dom::Atom = 0
+            if r.s.kind == Token.Ident {
+                prefix = atoms->intern(r.s.name())
+                r.s->next()
+            }
+            let address: ?String = r->plain_address()
+            good = stage != SheetStage.Rules && address != null
+            rule.names = List<u32>.from([prefix, atoms->intern(own address ?? "")])
+        }
+        KW_PAGE, KW_COUNTER_STYLE, KW_POSITION_TRY, KW_VIEW_TRANSITION => {
+            rule.name = u32(kind)
+            for !r.s.at_end() && r.s.kind != Token.OpenCurly && r.s.kind != Token.Semicolon {
+                r.s->skip_item()
+            }
+        }
+        KW_FONT_PALETTE_VALUES => {
+            rule.name = u32(kind)
+            good = r.s.kind == Token.Ident && r.s.name().starts_with("--")
+            r.s->next()
+        }
+        KW_FONT_FEATURE_VALUES => {
+            rule.name = u32(kind)
+            good = r->named_families(mut t) != null
+        }
+        _ => good = false
+    }
+    let is_statement: bool = (
+        rule.kind == RuleKind.LayerStatement || rule.kind == RuleKind.Import || kind == KW_NAMESPACE
+    )
+    if is_statement {
+        good = good && (r.s.kind == Token.Semicolon || r.s.at_end())
+    } else {
+        good = good && r.s.kind == Token.OpenCurly
+    }
+    if !good {
+        r->pass_rule()
+        return
+    }
+    if rule.kind != RuleKind.LayerStatement && rule.kind != RuleKind.Import {
+        rule.prelude = t->text(r.s.text[start..<r.s.start].trim())
+    }
+    if is_statement {
+        let id: u32 = x->add_rule(own rule)
+        x.rules[usize(parent)].children->push(id)
+        r.s->next()
+        return
+    }
+    let from: usize = r.s.stop
+    let end: usize = r.s.pass_over(from, Passing.Block).at
+    rule.from = u32(from)
+    rule.to = u32(end)
+    if rule.kind == RuleKind.Property && !t->is_registration(r.s.text[from..<end]) {
+        r->go_to(end + 1)
+        return
+    }
+    rule.names = List<u32>.new()
+    let what: RuleKind = rule.kind
+    let id: u32 = x->add_rule(own rule)
+    x.rules[usize(parent)].children->push(id)
+    match what {
+        RuleKind.Media,
+        RuleKind.Supports,
+        RuleKind.LayerBlock,
+        RuleKind.Container,
+        RuleKind.StartingStyle => {
+            x->read_inside(mut r, mut t, mut atoms, sheet, id, within, inside, end)
+        }
+        RuleKind.Scope => x->read_inside(mut r, mut t, mut atoms, sheet, id, within, true, end)
+        RuleKind.Keyframes => x->read_keyframes(mut r, sheet, id, end)
+        _ => {}
+    }
+    r->go_to(end + 1)
+}
+
+// `a.b.c`, as one text.
+fn (r: mut Reader)->layer_name(t: mut StyleTables) u32 {
+    var name: String = r.s.name().clone()
+    r.s->next()
+    for r.s.is_mark('.') && !r.s.spaced {
+        r.s->next()
+        if r.s.kind != Token.Ident || r.s.spaced {
+            break
+        }
+        name->append(".")
+        name->append(r.s.name())
+        r.s->next()
+    }
+    return t->text(name)
+}
+
+fn (x: mut Sheets)->read_scope(
+    r: mut Reader,
+    atoms: mut dom::Atoms,
+    context: SelectorContext,
+    rule: mut Rule,
+) bool {
+    var within: SelectorContext = context
+    within.pseudo_elements = false
+    if r.s.kind == Token.OpenParen {
+        r.s->next()
+        let start: ?u32 = x.selectors->read_list(mut r.s, mut atoms, within)
+        if start == null || !r.s->ends_with(Token.CloseParen) {
+            return false
+        }
+        rule.selectors = start
+    }
+    if r->take_word(KW_TO) {
+        if r.s.kind != Token.OpenParen {
+            return false
+        }
+        r.s->next()
+        within.nested = false
+        within.scoped = true
+        within.parent = 0
+        let end: ?u32 = x.selectors->read_list(mut r.s, mut atoms, within)
+        if end == null || !r.s->ends_with(Token.CloseParen) {
+            return false
+        }
+        rule.until = end
+    }
+    return true
+}
+
+fn (x: mut Sheets)->read_import(
+    r: mut Reader,
+    t: mut StyleTables,
+    atoms: mut dom::Atoms,
+    context: SelectorContext,
+    rule: mut Rule,
+) bool {
+    let address: ?Value
+    if r.s.kind == Token.Semicolon {
+        return false
+    }
+    if r.s.kind == Token.Text {
+        address = t->url(r.s.name())
+        r.s->next()
+    } else {
+        address = r->url(mut t)
+    }
+    if address == null {
+        return false
+    }
+    match address {
+        Value.Url => rule.name = t.addresses[usize(address.id)].written
+        _ => return false
+    }
+    if r->take_word(KW_LAYER) {
+        // A layer without a name.
+        rule.names->push(0)
+    } else if r.s.kind == Token.Function && r.function_name() == KW_LAYER {
+        r.s->next()
+        if r.s.kind != Token.Ident {
+            return false
+        }
+        rule.names->push(r->layer_name(mut t))
+        if r.s.kind != Token.CloseParen {
+            return false
+        }
+        r.s->next()
+    }
+    if r.s.kind == Token.Function && r.function_name() == KW_SUPPORTS {
+        r.s->next()
+        let start: usize = r.s.start
+        let whole: ?bool = x->read_supports(mut r, mut t, mut atoms, context)
+        if whole != null && r.s.kind == Token.CloseParen {
+            rule.holds = whole
+        } else {
+            r->back_to(start)
+            rule.holds = r->supports_declaration(mut t) ?? false
+        }
+        for !r.s.at_end() && r.s.kind != Token.CloseParen {
+            r.s->skip_item()
+        }
+        rule.prelude = t->text(r.s.text[start..<r.s.start].trim())
+        r.s->next()
+    }
+    rule.condition = x.conditions->read_media(mut r, mut t)
+    return true
+}
+
+fn (x: mut Sheets)->read_keyframes(r: mut Reader, sheet: u32, parent: u32, end: usize) {
+    let limit: usize = r.s.limit
+    r.s.limit = end
+    r.s->next()
+    x->read_keyframe_rules(mut r, sheet, parent)
+    r.s.limit = limit
+}
+
+// The rules of keyframes from the token at hand on.
+fn (x: mut Sheets)->read_keyframe_rules(r: mut Reader, sheet: u32, parent: u32) {
+    for !r.s.at_end() {
+        var rule: Rule = Rule.of(RuleKind.Keyframe, sheet, parent)
+        let offsets: ?List<f32> = r->keyframe_offsets()
+        if offsets == null || r.s.kind != Token.OpenCurly {
+            r->pass_rule()
+            continue
+        }
+        rule.offsets = offsets.clone()
+        let from: usize = r.s.stop
+        let stop: usize = r.s.pass_over(from, Passing.Block).at
+        rule.from = u32(from)
+        rule.to = u32(stop)
+        rule.block = UNREAD
+        let id: u32 = x->add_rule(own rule)
+        x.rules[usize(parent)].children->push(id)
+        r->go_to(stop + 1)
+    }
+}
+
+// `from`, `to` and percentages, null when something else stands there.
+fn (r: mut Reader)->keyframe_offsets() ?List<f32> {
+    var offsets = List<f32>.new()
+    for {
+        if r->take_word(KW_FROM) {
+            offsets->push(0.0)
+        } else if r->take_word(KW_TO) {
+            offsets->push(1.0)
+        } else if r.s.kind == Token.Percent && r.s.number >= 0.0 && r.s.number <= 100.0 {
+            offsets->push(narrow(r.s.number / 100.0))
+            r.s->next()
+        } else {
+            return null
+        }
+        if r.s.kind != Token.Comma {
+            return offsets
+        }
+        r.s->next()
+    }
+}
+
+// ---- `@supports` -----------------------------------------------------------------------
+
+// Whether this browser has what a condition asks for, null when it isn't a condition.
+fn (x: mut Sheets)->read_supports(
+    r: mut Reader,
+    t: mut StyleTables,
+    atoms: mut dom::Atoms,
+    context: SelectorContext,
+) ?bool {
+    if r->take_word(KW_NOT) {
+        let one: ?bool = x->supports_one(mut r, mut t, mut atoms, context)
+        if one == null {
+            return null
+        }
+        return !one
+    }
+    let first: ?bool = x->supports_one(mut r, mut t, mut atoms, context)
+    if first == null {
+        return null
+    }
+    var whole: bool = first
+    let joint: u16 = r.word()
+    if joint == KW_AND || joint == KW_OR {
+        for r->take_word(joint) {
+            let next: ?bool = x->supports_one(mut r, mut t, mut atoms, context)
+            if next == null {
+                return null
+            }
+            if joint == KW_AND {
+                whole = whole && next
+            } else {
+                whole = whole || next
+            }
+        }
+    }
+    return whole
+}
+
+fn (x: mut Sheets)->supports_one(
+    r: mut Reader,
+    t: mut StyleTables,
+    atoms: mut dom::Atoms,
+    context: SelectorContext,
+) ?bool {
+    if r.s.kind == Token.Function {
+        let name: u16 = r.function_name()
+        let start: usize = r.s.start
+        var found = false
+        r.s->next()
+        match name {
+            KW_SELECTOR => {
+                var within: SelectorContext = context
+                within.nested = false
+                within.strict = true
+                let list: ?u32 = x.selectors->read_list(mut r.s, mut atoms, within)
+                found = (
+                    list != null
+                    && r.s->ends_with(Token.CloseParen)
+                    && x.selectors.is_one_known(list, atoms)
+                )
+            }
+            KW_FONT_TECH => {
+                let asked: u16 = r.word()
+                r.s->next()
+                match asked {
+                    KW_FEATURES_OPENTYPE,
+                    KW_FEATURES_AAT,
+                    KW_VARIATIONS,
+                    KW_PALETTES,
+                    KW_COLOR_COLRV0,
+                    KW_COLOR_COLRV1,
+                    KW_COLOR_SBIX,
+                    KW_COLOR_CBDT => found = r.s->ends_with(Token.CloseParen)
+                    _ => {}
+                }
+            }
+            KW_FONT_FORMAT => {
+                let asked: u16 = r.word()
+                r.s->next()
+                match asked {
+                    KW_WOFF, KW_WOFF2, KW_OPENTYPE, KW_TRUETYPE, KW_COLLECTION => {
+                        found = r.s->ends_with(Token.CloseParen)
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+        r->back_to(start)
+        r.s->skip_item()
+        return found
+    }
+    if r.s.kind != Token.OpenParen {
+        return null
+    }
+    let start: usize = r.s.start
+    r.s->next()
+    let found: bool
+    if r.s.kind == Token.OpenParen || r.s.kind == Token.Function || r.word() == KW_NOT {
+        let inner: ?bool = x->read_supports(mut r, mut t, mut atoms, context)
+        found = inner != null && inner && r.s->ends_with(Token.CloseParen)
+    } else {
+        found = r->supports_declaration(mut t) ?? false
+    }
+    r->back_to(start)
+    r.s->skip_item()
+    return found
+}
+
+// `name: value` up to the parenthesis.
+fn (r: mut Reader)->supports_declaration(t: mut StyleTables) ?bool {
+    if r.s.kind != Token.Ident {
+        return null
+    }
+    let name: String = r.s.name().clone()
+    r.s->next()
+    if r.s.kind != Token.Colon {
+        return null
+    }
+    let from: usize = r.s.stop
+    r.s->next()
+    for r.s.kind != Token.CloseParen && !r.s.at_end() {
+        r.s->skip_item()
+    }
+    var stop: usize = r.s.start
+    r.s.ends_important(from, mut stop)
+    var out = List<Declaration>.new()
+    return t->read_property(name, r.s.text[from..<stop], false, r.quirks, mut out)
+}
+
+// Whether a list has one selector alone, which this browser knows. Any `::-webkit-…` can be read.
+fn (x: Selectors).is_one_known(list: u32, atoms: dom::Atoms) bool {
+    let it: SelectorList = x.lists[usize(list)]
+    if it.count != 1 {
+        return false
+    }
+    let one: Selector = x.items[usize(it.start)]
+    return one.pseudo != PseudoElement.Webkit || is_known_webkit(atoms.text(one.pseudo_name))
+}

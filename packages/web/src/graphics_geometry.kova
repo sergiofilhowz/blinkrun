@@ -1,0 +1,364 @@
+import jsvm
+import std
+import std::math
+
+// The Geometry Interfaces: points, rectangles, quads and matrices as objects. Also what
+// `getBoundingClientRect` and the observers answer with.
+
+pub struct PointState {
+    pub x: f64 = 0.0,
+    pub y: f64 = 0.0,
+    pub z: f64 = 0.0,
+    pub w: f64 = 1.0,
+}
+
+pub struct RectState implements std::Equality {
+    pub x: f64 = 0.0,
+    pub y: f64 = 0.0,
+    pub width: f64 = 0.0,
+    pub height: f64 = 0.0,
+}
+
+pub struct Geometry {
+    pub points: Slab<PointState>,
+    pub rects: Slab<RectState>,
+    pub rect_lists: Slab<List<u32>>,
+    // The four points of each.
+    pub quads: Slab<[4]u32>,
+    pub matrices: Slab<Matrix4>,
+}
+
+pub fn Geometry.new() Geometry {
+    return Geometry{
+        points: Slab<PointState>.new(),
+        rects: Slab<RectState>.new(),
+        rect_lists: Slab<List<u32>>.new(),
+        quads: Slab<[4]u32>.new(),
+        matrices: Slab<Matrix4>.new(),
+    }
+}
+
+fn (g: Geometry).mark(marker: mut jsvm::Marker) {
+    for handle in g.quads.handles() {
+        if marker.is_marked(g.quads.object(handle)) {
+            for point in g.quads.at(handle) {
+                marker->mark(g.points.object(point))
+            }
+        }
+    }
+    for handle in g.rect_lists.handles() {
+        if marker.is_marked(g.rect_lists.object(handle)) {
+            for rect in g.rect_lists.at(handle) {
+                marker->mark(g.rects.object(rect))
+            }
+        }
+    }
+}
+
+// ---- rectangles -----------------------------------------------------------------------------------------
+
+// A `DOMRect`, as `getBoundingClientRect` gives.
+pub fn (p: mut Page)->add_rect(x: f64, y: f64, width: f64, height: f64) u32 {
+    return p.graphics.geometry.rects->add(
+        CLASS_DOM_RECT,
+        RectState{ x: x, y: y, width: width, height: height },
+    )
+}
+
+// A `DOMRectReadOnly`, as entries of observers hold.
+pub fn (p: mut Page)->add_rect_read_only(x: f64, y: f64, width: f64, height: f64) u32 {
+    return p.graphics.geometry.rects->add(
+        CLASS_DOM_RECT_READ_ONLY,
+        RectState{ x: x, y: y, width: width, height: height },
+    )
+}
+
+// A `DOMRectList`, as `getClientRects` gives.
+pub fn (p: mut Page)->add_rect_list(rects: []RectState) u32 {
+    var handles = List<u32>.new()
+    for r in rects {
+        handles->push(p.graphics.geometry.rects->add(CLASS_DOM_RECT, r))
+    }
+    return p.graphics.geometry.rect_lists->add(CLASS_DOM_RECT_LIST, own handles)
+}
+
+pub fn (p: mut Page)->wrap_dom_rect_read_only(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.graphics.geometry.rects->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_dom_rect_read_only(handle: u32) {
+    p.graphics.geometry.rects->remove(handle)
+}
+
+pub fn (p: mut Page)->new_dom_rect_read_only(x: f64, y: f64, width: f64, height: f64) u32 {
+    return p->add_rect_read_only(x, y, width, height)
+}
+
+pub fn (p: mut Page)->new_dom_rect(x: f64, y: f64, width: f64, height: f64) u32 {
+    return p->add_rect(x, y, width, height)
+}
+
+pub fn (p: mut Page)->dom_rect_read_only_from_rect(other: DomRectInit) u32 {
+    return p->add_rect_read_only(other.x, other.y, other.width, other.height)
+}
+
+pub fn (p: mut Page)->dom_rect_from_rect(other: DomRectInit) u32 {
+    return p->add_rect(other.x, other.y, other.width, other.height)
+}
+
+// The smaller of two as Chromium's getters say it: NaN when either is.
+fn lower_edge(a: f64, b: f64) f64 {
+    if math::is_nan(a) || math::is_nan(b) {
+        return a + b
+    }
+    return math::min(a, b)
+}
+
+fn upper_edge(a: f64, b: f64) f64 {
+    if math::is_nan(a) || math::is_nan(b) {
+        return a + b
+    }
+    return math::max(a, b)
+}
+
+pub fn (r: RectState).left() f64 {
+    return lower_edge(r.x, r.x + r.width)
+}
+
+pub fn (r: RectState).right() f64 {
+    return upper_edge(r.x, r.x + r.width)
+}
+
+pub fn (r: RectState).top() f64 {
+    return lower_edge(r.y, r.y + r.height)
+}
+
+pub fn (r: RectState).bottom() f64 {
+    return upper_edge(r.y, r.y + r.height)
+}
+
+// Puts numbers on an object under their names.
+fn (p: mut Page)->put_numbers(
+    vm: mut jsvm::Vm,
+    object: jsvm::Value,
+    names: []String,
+    values: []f64,
+) !jsvm::Thrown {
+    for i in 0..<names.len() {
+        try vm->set_named(mut p, object, names[i], jsvm::Value.number(values[i]))
+    }
+}
+
+pub fn (p: mut Page)->dom_rect_read_only_to_json(
+    vm: mut jsvm::Vm,
+    this: u32,
+) jsvm::Value!jsvm::Thrown {
+    let r: RectState = p.graphics.geometry.rects.at(this)
+    let out: jsvm::Value = vm->object()
+    try p->put_numbers(
+        mut vm,
+        out,
+        ["x", "y", "width", "height", "top", "right", "bottom", "left"],
+        [r.x, r.y, r.width, r.height, r.top(), r.right(), r.bottom(), r.left()],
+    )
+    return out
+}
+
+pub fn (p: mut Page)->wrap_dom_rect_list(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.graphics.geometry.rect_lists->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_dom_rect_list(handle: u32) {
+    // Those that a script has seen go with their own objects.
+    for rect in p.graphics.geometry.rect_lists.at(handle).clone() {
+        if p.graphics.geometry.rects.holds(rect) && !p.graphics.geometry.rects.seen(rect) {
+            p.graphics.geometry.rects->remove(rect)
+        }
+    }
+    p.graphics.geometry.rect_lists->remove(handle)
+}
+
+pub fn (p: Page).dom_rect_list_length(this: u32) u32 {
+    return u32(p.graphics.geometry.rect_lists.at(this).len())
+}
+
+pub fn (p: mut Page)->dom_rect_list_item(vm: mut jsvm::Vm, this: u32, index: u32) ?jsvm::Value {
+    let rect: ?u32 = p.graphics.geometry.rect_lists.at(this).get(usize(index))
+    if rect == null {
+        return null
+    }
+    return p->wrap_dom_rect_read_only(mut vm, rect)
+}
+
+// ---- points ---------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->add_point(class: u32, x: f64, y: f64, z: f64, w: f64) u32 {
+    return p.graphics.geometry.points->add(class, PointState{ x: x, y: y, z: z, w: w })
+}
+
+pub fn (p: mut Page)->wrap_dom_point_read_only(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.graphics.geometry.points->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_dom_point_read_only(handle: u32) {
+    p.graphics.geometry.points->remove(handle)
+}
+
+pub fn (p: mut Page)->new_dom_point_read_only(x: f64, y: f64, z: f64, w: f64) u32 {
+    return p->add_point(CLASS_DOM_POINT_READ_ONLY, x, y, z, w)
+}
+
+pub fn (p: mut Page)->new_dom_point(x: f64, y: f64, z: f64, w: f64) u32 {
+    return p->add_point(CLASS_DOM_POINT, x, y, z, w)
+}
+
+pub fn (p: mut Page)->dom_point_read_only_from_point(other: DomPointInit) u32 {
+    return p->add_point(CLASS_DOM_POINT_READ_ONLY, other.x, other.y, other.z, other.w)
+}
+
+pub fn (p: mut Page)->dom_point_from_point(other: DomPointInit) u32 {
+    return p->add_point(CLASS_DOM_POINT, other.x, other.y, other.z, other.w)
+}
+
+fn (m: Matrix4).move_point(at: PointState) PointState {
+    let k: [16]f64 = m.m
+    return PointState{
+        x: k[0] * at.x + k[4] * at.y + k[8] * at.z + k[12] * at.w,
+        y: k[1] * at.x + k[5] * at.y + k[9] * at.z + k[13] * at.w,
+        z: k[2] * at.x + k[6] * at.y + k[10] * at.z + k[14] * at.w,
+        w: k[3] * at.x + k[7] * at.y + k[11] * at.z + k[15] * at.w,
+    }
+}
+
+pub fn (p: mut Page)->dom_point_read_only_matrix_transform(
+    vm: mut jsvm::Vm,
+    this: u32,
+    matrix: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    let m: Matrix4 = try p->read_matrix(mut vm, matrix, where)
+    let to: PointState = m.move_point(p.graphics.geometry.points.at(this))
+    return p->add_point(CLASS_DOM_POINT, to.x, to.y, to.z, to.w)
+}
+
+pub fn (p: mut Page)->dom_point_read_only_to_json(
+    vm: mut jsvm::Vm,
+    this: u32,
+) jsvm::Value!jsvm::Thrown {
+    let at: PointState = p.graphics.geometry.points.at(this)
+    let out: jsvm::Value = vm->object()
+    try p->put_numbers(mut vm, out, ["x", "y", "z", "w"], [at.x, at.y, at.z, at.w])
+    return out
+}
+
+// ---- quads ----------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->add_quad(points: [4]PointState) u32 {
+    var handles: [4]u32 = [0, 0, 0, 0]
+    for i in 0..<4 {
+        handles[i] = p.graphics.geometry.points->add(CLASS_DOM_POINT, points[i])
+    }
+    return p.graphics.geometry.quads->add(CLASS_DOM_QUAD, handles)
+}
+
+pub fn (p: mut Page)->wrap_dom_quad(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.graphics.geometry.quads->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_dom_quad(handle: u32) {
+    for point in p.graphics.geometry.quads.at(handle) {
+        if p.graphics.geometry.points.holds(point) && !p.graphics.geometry.points.seen(point) {
+            p.graphics.geometry.points->remove(point)
+        }
+    }
+    p.graphics.geometry.quads->remove(handle)
+}
+
+fn (at: DomPointInit).state() PointState {
+    return PointState{ x: at.x, y: at.y, z: at.z, w: at.w }
+}
+
+pub fn (p: mut Page)->new_dom_quad(
+    p1: DomPointInit,
+    p2: DomPointInit,
+    p3: DomPointInit,
+    p4: DomPointInit,
+) u32 {
+    return p->add_quad([p1.state(), p2.state(), p3.state(), p4.state()])
+}
+
+pub fn (p: mut Page)->dom_quad_from_rect(other: DomRectInit) u32 {
+    let right: f64 = other.x + other.width
+    let bottom: f64 = other.y + other.height
+    return p->add_quad([
+        PointState{ x: other.x, y: other.y, .. },
+        PointState{ x: right, y: other.y, .. },
+        PointState{ x: right, y: bottom, .. },
+        PointState{ x: other.x, y: bottom, .. },
+    ])
+}
+
+pub fn (p: mut Page)->dom_quad_from_quad(
+    vm: mut jsvm::Vm,
+    other: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    try p->check_dictionary(mut vm, other, "DOMQuadInit", where)
+    var points: [4]PointState = [
+        PointState{ .. },
+        PointState{ .. },
+        PointState{ .. },
+        PointState{ .. },
+    ]
+    let names: [4]String = ["p1", "p2", "p3", "p4"]
+    for i in 0..<4 {
+        let one: jsvm::Value = try p->dictionary_member(mut vm, other, names[i])
+        let read: DomPointInit = try p->read_dom_point_init(mut vm, one, where)
+        points[i] = read.state()
+    }
+    return p->add_quad(points)
+}
+
+pub fn (p: Page).dom_quad_p1(this: u32) u32 {
+    return p.graphics.geometry.quads.at(this)[0]
+}
+
+pub fn (p: Page).dom_quad_p2(this: u32) u32 {
+    return p.graphics.geometry.quads.at(this)[1]
+}
+
+pub fn (p: Page).dom_quad_p3(this: u32) u32 {
+    return p.graphics.geometry.quads.at(this)[2]
+}
+
+pub fn (p: Page).dom_quad_p4(this: u32) u32 {
+    return p.graphics.geometry.quads.at(this)[3]
+}
+
+pub fn (p: mut Page)->dom_quad_get_bounds(this: u32) u32 {
+    let quad: [4]u32 = p.graphics.geometry.quads.at(this)
+    let first: PointState = p.graphics.geometry.points.at(quad[0])
+    var left: f64 = first.x
+    var top: f64 = first.y
+    var right: f64 = first.x
+    var bottom: f64 = first.y
+    for i in 1..<4 {
+        let at: PointState = p.graphics.geometry.points.at(quad[i])
+        left = lower_edge(left, at.x)
+        top = lower_edge(top, at.y)
+        right = upper_edge(right, at.x)
+        bottom = upper_edge(bottom, at.y)
+    }
+    return p->add_rect(left, top, right - left, bottom - top)
+}
+
+pub fn (p: mut Page)->dom_quad_to_json(vm: mut jsvm::Vm, this: u32) jsvm::Value!jsvm::Thrown {
+    let out: jsvm::Value = vm->object()
+    let names: [4]String = ["p1", "p2", "p3", "p4"]
+    for i in 0..<4 {
+        let point: u32 = p.graphics.geometry.quads.at(this)[i]
+        let object: jsvm::Value = p->wrap_dom_point_read_only(mut vm, point)
+        try vm->set_named(mut p, out, names[i], object)
+    }
+    return out
+}

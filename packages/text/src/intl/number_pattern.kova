@@ -1,0 +1,171 @@
+// CLDR's number patterns, such as `¤#,##0.00;(¤#,##0.00)`, and the symbols that take the place of
+// their characters.
+
+import std
+import std::ascii
+import text::utf16
+
+struct Affixes {
+    prefix: String,
+    suffix: String,
+}
+
+struct NumberPattern {
+    positive: Affixes,
+    negative: ?Affixes,
+    first_group: i32,  // digits right of the last separator; 0 without separators
+    other_groups: i32,
+}
+
+fn is_pattern_digit(c: u8) bool {
+    return c == '#' || c == '0' || c == ',' || c == '.'
+}
+
+// Where the digits of a half of a pattern are: from the first to after the last. Quoted text isn't
+// digits.
+fn digits_span(half: String) [2]usize {
+    var span: [2]usize = [half.len(), half.len()]
+    var is_quoted = false
+    for i, c in half.bytes() {
+        if c == '\'' {
+            is_quoted = !is_quoted
+        } else if !is_quoted && is_pattern_digit(c) {
+            if span[0] == half.len() {
+                span[0] = i
+            }
+            span[1] = i + 1
+        }
+    }
+    return span
+}
+
+fn Affixes.read(half: String) Affixes {
+    let span: [2]usize = digits_span(half)
+    return Affixes{ prefix: half[0..<span[0]].clone(), suffix: half[span[1]..].clone() }
+}
+
+fn NumberPattern.read(text: String) NumberPattern {
+    var positive: String = text.clone()
+    let negative: ?Affixes
+    let halves: ?std::Cut = text.cut(";")
+    if halves != null {
+        positive = halves.before.clone()
+        negative = Affixes.read(halves.after)
+    } else {
+        negative = null
+    }
+    let span: [2]usize = digits_span(positive)
+    let digits: String = positive[span[0]..<span[1]]
+    let whole: usize = digits.index_of(".") ?? digits.len()
+    let first: i32
+    var others: i32 = 0
+    let last: ?usize = digits[0..<whole].last_index_of(",")
+    if last != null {
+        first = i32(whole - last - 1)
+        others = first
+        let before: ?usize = digits[0..<last].last_index_of(",")
+        if before != null {
+            others = i32(last - before - 1)
+        }
+    } else {
+        first = 0
+    }
+    return NumberPattern{
+        positive: Affixes.read(positive),
+        negative: own negative,
+        first_group: first,
+        other_groups: others,
+    }
+}
+
+// How many zeros a compact pattern such as `00 mil` has: the digits it shows of the whole part.
+fn count_zeros(pattern: String) i32 {
+    let span: [2]usize = digits_span(pattern)
+    return i32(pattern[span[0]..<span[1]].count("0"))
+}
+
+struct NumberSymbols {
+    decimal: String,
+    group: String,
+    minus: String,
+    plus: String,
+    percent: String,
+    exponent: String,
+    approximately: String,
+    infinity: String,
+    nan: String,
+    digits: List<String>,  // empty for ASCII
+}
+
+fn NumberSymbols.of(bundle: Bundle, numbering: String, is_currency: bool) NumberSymbols {
+    var out = NumberSymbols{
+        decimal: bundle.text("n/decimal"),
+        group: bundle.text("n/group"),
+        minus: bundle.text("n/minus"),
+        plus: bundle.text("n/plus"),
+        percent: bundle.text("n/percent"),
+        exponent: bundle.text("n/exponent"),
+        approximately: bundle.text("n/approx"),
+        infinity: bundle.text("n/infinity"),
+        nan: bundle.text("n/nan"),
+        digits: numbering_digits(numbering),
+    }
+    // Two systems have symbols of their own, with marks for the direction of the text.
+    if numbering == "arab" || numbering == "arabext" {
+        out.decimal = "٫"
+        out.group = "٬"
+        if numbering == "arab" {
+            out.minus = "\u{61C}-"
+            out.plus = "\u{61C}+"
+            out.percent = "٪\u{61C}"
+            out.exponent = "اس"
+        } else {
+            out.minus = "\u{200E}-\u{200E}"
+            out.plus = "\u{200E}+\u{200E}"
+            out.percent = "٪"
+            out.exponent = "×۱۰^"
+        }
+        out.approximately = "~"
+    }
+    if is_currency {
+        out.decimal = bundle.find("n/currencyDecimal") ?? out.decimal.clone()
+        out.group = bundle.find("n/currencyGroup") ?? out.group.clone()
+    }
+    return out
+}
+
+// The ten digits of a numbering system; none for `latn` and for systems nobody knows.
+fn numbering_digits(numbering: String) List<String> {
+    var out = List<String>.new()
+    if numbering == "latn" {
+        return out
+    }
+    let digits: String = supplement("digits/${numbering}") ?? ""
+    for c in utf16::code_points(digits.bytes()) {
+        var text = ""
+        utf16::push_text(mut text, c)
+        out->push(own text)
+    }
+    return out
+}
+
+fn is_numbering_system(name: String) bool {
+    return supplement("digits/${name}") != null
+}
+
+fn (s: NumberSymbols).push_digit(out: mut String, digit: u8) {
+    if s.digits.len() == 0 {
+        out->push('0' + digit)
+    } else {
+        out->append(s.digits[usize(digit)])
+    }
+}
+
+// The numbering system of a formatter: that of the option or of the locale's keyword `nu`.
+fn (n: mut Negotiated)->choose_numbering(options: Options) String!IntlError {
+    let system: String = options.text("numberingSystem", "")
+    if system.len() > 0 && !is_keyword_value(system) {
+        return range_error("Invalid numberingSystem : ${system}")
+    }
+    return n->choose("nu", ascii::lower(system), "latn", is_numbering_system)
+}

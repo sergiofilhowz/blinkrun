@@ -1,0 +1,409 @@
+// Playwright's selectors: `engine=body >> engine=body`. `parseSelector`, with its messages.
+
+import std
+
+pub enum Engine implements std::Equality {
+    Css,
+    Xpath,
+    // `text=`: `light` doesn't look into shadow trees.
+    Text {
+        light: bool,
+    },
+    Role,
+    // `id=`, `data-testid=` and the like.
+    AttributeIs {
+        light: bool,
+    },
+    Nth,
+    Visible,
+    Control,
+    Has,
+    HasNot,
+    And,
+    Or,
+    Chain,
+    Label,
+    InternalText,
+    HasText,
+    HasNotText,
+    // `internal:attr=` and `internal:testid=`.
+    AttributeText,
+    InternalRole,
+    Describe,
+    AriaRef,
+    // Not Playwright's: one that the test has registered, or a mistake.
+    Unknown,
+}
+
+pub enum PartBody {
+    // The body is `Part.source`.
+    Plain,
+    Css {
+        css: CssSelector,
+    },
+    Nested {
+        selector: Selector,
+    },
+}
+
+pub struct Part {
+    pub engine: Engine,
+    pub name: String,
+    pub source: String,
+    pub body: PartBody,
+}
+
+pub struct Selector {
+    pub parts: List<Part>,
+    // The part with a `*` in front, whose matches are the answer.
+    pub capture: ?usize,
+}
+
+struct RawPart {
+    name: String,
+    body: String,
+}
+
+struct RawSelector {
+    parts: List<RawPart>,
+    capture: ?usize,
+}
+
+fn engine_of(name: String) Engine {
+    match name {
+        "css" => return Engine.Css
+        "xpath", "xpath:light" => return Engine.Xpath
+        "text" => return Engine.Text{ light: false }
+        "text:light" => return Engine.Text{ light: true }
+        "role" => return Engine.Role
+        "id", "data-testid", "data-test-id", "data-test" => {
+            return Engine.AttributeIs{ light: false }
+        }
+        "id:light", "data-testid:light", "data-test-id:light", "data-test:light" => {
+            return Engine.AttributeIs{ light: true }
+        }
+        "nth" => return Engine.Nth
+        "visible" => return Engine.Visible
+        "internal:control" => return Engine.Control
+        "internal:has" => return Engine.Has
+        "internal:has-not" => return Engine.HasNot
+        "internal:and" => return Engine.And
+        "internal:or" => return Engine.Or
+        "internal:chain" => return Engine.Chain
+        "internal:label" => return Engine.Label
+        "internal:text" => return Engine.InternalText
+        "internal:has-text" => return Engine.HasText
+        "internal:has-not-text" => return Engine.HasNotText
+        "internal:attr", "internal:testid" => return Engine.AttributeText
+        "internal:role" => return Engine.InternalRole
+        "internal:describe" => return Engine.Describe
+        "aria-ref" => return Engine.AriaRef
+        _ => return Engine.Unknown
+    }
+}
+
+fn (e: Engine).is_nested() bool {
+    match e {
+        Engine.Has, Engine.HasNot, Engine.And, Engine.Or, Engine.Chain => return true
+        _ => return false
+    }
+}
+
+fn is_engine_name(s: String) bool {
+    for b in s.bytes() {
+        // [a-zA-Z_0-9-+:*], whose `-+` is not a range: `9-+` would be one backwards.
+        if (
+            !(
+                (b >= 97 && b <= 122)
+                || (b >= 65 && b <= 90)
+                || (b >= 48 && b <= 58)
+                || b == 95
+                || b == 45
+                || b == 43
+                || b == 42
+            )
+        ) {
+            return false
+        }
+    }
+    return s.len() > 0
+}
+
+fn cut_part(text: String, out: mut RawSelector) !SelectorError {
+    let part: String = trim_text(text)
+    let bytes: []u8 = part.bytes()
+    var name: String = ""
+    var body: String = part.clone()
+    let sign: ?usize = part.index_of("=")
+    if sign != null && is_engine_name(trim_text(part[..<sign])) {
+        name = trim_text(part[..<sign]).clone()
+        body = part[(sign + 1)..].clone()
+    } else if (
+        bytes.len() > 1 && (bytes[0] == 34 || bytes[0] == 39) && bytes[bytes.len() - 1] == bytes[0]
+    ) {
+        name = "text"
+    } else {
+        var parens: usize = 0
+        for parens < bytes.len() && bytes[parens] == 40 {
+            parens += 1
+        }
+        if part[parens..].starts_with("//") || part.starts_with("..") {
+            name = "xpath"
+        } else {
+            name = "css"
+        }
+    }
+    if name.starts_with("*") {
+        name = name[1..].clone()
+        if out.capture != null {
+            return SelectorError{
+                message: "Only one of the selectors can capture using * modifier",
+            }
+        }
+        out.capture = out.parts.len()
+    }
+    out.parts->push(RawPart{ name: own name, body: own body })
+}
+
+// Quotes don't count in the body of `text=`, as in `text=it's`.
+fn in_text_body(prefix: String) bool {
+    let rest: String = prefix.trim_start()
+    if !rest.starts_with("text") {
+        return false
+    }
+    let after: String = rest[4..].trim_start()
+    return after.starts_with("=") && after.len() > 1
+}
+
+fn cut_selector(selector: String) RawSelector!SelectorError {
+    var out = RawSelector{ parts: List<RawPart>.new(), capture: null }
+    if !selector.contains(">>") {
+        try cut_part(selector, mut out)
+        return out
+    }
+    let bytes: []u8 = selector.bytes()
+    var i: usize = 0
+    var start: usize = 0
+    var quote: u8 = 0
+    for i < bytes.len() {
+        let b: u8 = bytes[i]
+        if b == 92 && i + 1 < bytes.len() {
+            i += 2
+        } else if quote != 0 && b == quote {
+            quote = 0
+            i += 1
+        } else if (
+            quote == 0 && (b == 34 || b == 39 || b == 96) && !in_text_body(selector[start..<i])
+        ) {
+            quote = b
+            i += 1
+        } else if quote == 0 && b == 62 && i + 1 < bytes.len() && bytes[i + 1] == 62 {
+            try cut_part(selector[start..<i], mut out)
+            i += 2
+            start = i
+        } else {
+            i += 1
+        }
+    }
+    try cut_part(selector[start..], mut out)
+    return out
+}
+
+// `"selector"`, as JSON.
+fn read_nested(body: String) ?String {
+    let bytes: []u8 = body.bytes()
+    var i: usize = 0
+    for i < bytes.len() && bytes[i] <= 32 {
+        i += 1
+    }
+    let inner: ?JsonString = read_json(body, i)
+    if inner == null || trim_text(body[inner.end..]) != "" {
+        return null
+    }
+    return inner.text.clone()
+}
+
+pub fn parse_selector(selector: String) Selector!SelectorError {
+    let raw: RawSelector = try cut_selector(selector)
+    var parts = List<Part>.new()
+    for part in raw.parts {
+        if part.name == "css" || part.name == "css:light" {
+            let source: String
+            if part.name == "css" {
+                source = part.body.clone()
+            } else {
+                source = ":light(${part.body})"
+            }
+            let css: CssSelector = try parse_css(source)
+            parts->push(
+                Part{
+                    engine: Engine.Css,
+                    name: "css",
+                    source: own source,
+                    body: PartBody.Css{ css: own css },
+                },
+            )
+            continue
+        }
+        let engine: Engine = engine_of(part.name)
+        if !engine.is_nested() {
+            parts->push(
+                Part{
+                    engine: engine,
+                    name: part.name.clone(),
+                    source: part.body.clone(),
+                    body: PartBody.Plain,
+                },
+            )
+            continue
+        }
+        let nested: ?String = read_nested(part.body)
+        if nested == null {
+            return SelectorError{ message: "Malformed selector: ${part.name}=${part.body}" }
+        }
+        var inner: Selector = try parse_selector(nested)
+        inner->drop_frames_of(parts)
+        parts->push(
+            Part{
+                engine: engine,
+                name: part.name.clone(),
+                source: part.body.clone(),
+                body: PartBody.Nested{ selector: own inner },
+            },
+        )
+    }
+    if parts[0].engine.is_nested() {
+        return SelectorError{ message: "\"${parts[0].name}\" selector cannot be first" }
+    }
+    return Selector{ parts: own parts, capture: raw.capture }
+}
+
+fn (p: Part).enters_frame() bool {
+    return p.engine == Engine.Control && p.source == "enter-frame"
+}
+
+// Two locators in the same frame, one inside the other: the frame's part of the inner one is the
+// outer one's already.
+fn (s: mut Selector)->drop_frames_of(outer: []Part) {
+    var last: ?usize = null
+    for i in 0..<s.parts.len() {
+        if s.parts[i].enters_frame() {
+            last = i
+        }
+    }
+    if last == null || last >= outer.len() {
+        return
+    }
+    for i in 0..=last {
+        if s.parts[i].name != outer[i].name || s.parts[i].source != outer[i].source {
+            return
+        }
+    }
+    var kept = List<Part>.new()
+    for i in (last + 1)..<s.parts.len() {
+        kept->push(s.parts[i].clone())
+    }
+    s.parts = own kept
+}
+
+// The text of a selector again: `stringifySelector`.
+pub fn (s: Selector).to_text() String {
+    var out: String = ""
+    for i in 0..<s.parts.len() {
+        let part: Part = s.parts[i]
+        if i > 0 {
+            out->append(" >> ")
+        }
+        let captured: bool = s.capture != null && s.capture == i
+        if captured {
+            out->push(42)
+        }
+        let bare: bool = (
+            part.name == "css"
+            || (part.name == "xpath" && part.source.starts_with("//"))
+            || part.source.starts_with("..")
+        )
+        if captured || !bare {
+            out->append(part.name)
+            out->push(61)
+        }
+        out->append(part.source)
+    }
+    return out
+}
+
+// A selector cut where it goes into a frame: all but the last end at an `iframe`.
+pub fn (s: Selector).split_frames() List<Selector>!SelectorError {
+    var out = List<Selector>.new()
+    var parts = List<Part>.new()
+    var capture: ?usize = null
+    for i in 0..<s.parts.len() {
+        let part: Part = s.parts[i]
+        if part.enters_frame() {
+            if parts.len() == 0 {
+                return SelectorError{
+                    message: "Selector cannot start with entering frame, select the iframe first",
+                }
+            }
+            out->push(Selector{ parts: own parts, capture: capture })
+            parts = List<Part>.new()
+            capture = null
+            continue
+        }
+        if s.capture != null && s.capture == i {
+            capture = parts.len()
+        }
+        parts->push(part.clone())
+    }
+    if parts.len() == 0 {
+        return SelectorError{
+            message: "Selector cannot end with entering frame, while parsing selector ${s.to_text()}",
+        }
+    }
+    if s.capture != null && capture == null {
+        return SelectorError{
+            message: "Can not capture the selector before diving into the frame. Only use * after the last frame has been selected",
+        }
+    }
+    out->push(Selector{ parts: own parts, capture: capture })
+    return out
+}
+
+// Whether a frame is entered inside `internal:has` and the like, which is refused.
+pub fn unknown_engine(name: String, selector: String) SelectorError {
+    return SelectorError{ message: "Unknown engine \"${name}\" while parsing selector ${selector}" }
+}
+
+// Names of engines that aren't Playwright's own, also of those within.
+pub fn (s: Selector).unknown_engines() List<String> {
+    var names = List<String>.new()
+    for part in s.parts {
+        if part.engine == Engine.Unknown {
+            names->push(part.name.clone())
+        }
+        match part.body {
+            PartBody.Nested => names->append(part.body.selector.unknown_engines())
+            _ => {}
+        }
+    }
+    return names
+}
+
+pub fn (s: Selector).nests_frames() bool {
+    for part in s.parts {
+        match part.body {
+            PartBody.Nested => {
+                for inner in part.body.selector.parts {
+                    if inner.enters_frame() {
+                        return true
+                    }
+                }
+                if part.body.selector.nests_frames() {
+                    return true
+                }
+            }
+            _ => {}
+        }
+    }
+    return false
+}

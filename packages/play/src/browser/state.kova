@@ -1,0 +1,383 @@
+import net::cookies
+import net::url
+import play::pattern
+import play::syntax
+import web
+
+// What a context keeps between its pages: cookies, storage, permissions.
+
+fn cookie_data(c: cookies::Cookie) Data {
+    var o = Record.new()
+    o->text("name", c.name)
+    o->text("value", c.value)
+    o->text("domain", c.domain)
+    o->text("path", c.path)
+    o->number("expires", c.expires ?? -1)
+    o->flag("httpOnly", c.http_only)
+    o->flag("secure", c.secure)
+    match c.same_site {
+        cookies::SameSite.Strict => o->text("sameSite", "Strict")
+        cookies::SameSite.None => o->text("sameSite", "None")
+        _ => o->text("sameSite", "Lax")
+    }
+    if c.partition != "" {
+        o->text("partitionKey", c.partition)
+    }
+    return o->data()
+}
+
+// Playwright's `filterCookies`: a cookie of a host alone counts for its subdomains too, and a path
+// is a mere beginning.
+fn goes_to(c: cookies::Cookie, u: url::Url) bool {
+    let host: String = u.hostname()
+    let below: String = ".${c.domain.trim_prefix(".")}"
+    if !".${host}".ends_with(below) || !u.pathname().starts_with(c.path) {
+        return false
+    }
+    return !c.secure || u.scheme() == "https" || host == "localhost" || host.ends_with(".localhost")
+}
+
+// Longer paths first, then the older ones, as Chromium keeps them.
+fn comes_before(a: cookies::Cookie, b: cookies::Cookie) bool {
+    if a.path.len() != b.path.len() {
+        return a.path.len() > b.path.len()
+    }
+    return a.order < b.order
+}
+
+// `N.cookies`
+pub fn (c: Context).cookie_list(urls: []String, now: f64) Data {
+    var parsed = List<url::Url>.new()
+    for text in urls {
+        let u: ?url::Url = url::Url.parse(text, null)
+        if u != null {
+            parsed->push(u.clone())
+        }
+    }
+    var found: List<cookies::Cookie> = c.session.jar.list([], now / 1000)
+    if urls.len() > 0 {
+        found->keep_where(fn(it: cookies::Cookie) bool {
+            for u in parsed {
+                if goes_to(it, u) {
+                    return true
+                }
+            }
+            return false
+        })
+    }
+    found->sort_by(comes_before)
+    var out = List<Data>.new()
+    for cookie in found {
+        out->push(cookie_data(cookie))
+    }
+    return Data.Items{ items: own out }
+}
+
+// A cookie as a test writes it: with an address, or with a domain and a path.
+pub struct GivenCookie {
+    pub name: String,
+    pub value: String,
+    pub url: ?String = null,
+    pub domain: ?String = null,
+    pub path: ?String = null,
+    // -1 for a session's.
+    pub expires: f64 = -1,
+    pub http_only: bool = false,
+    pub secure: ?bool = null,
+    pub same_site: String = "Lax",
+    pub partition: String = "",
+}
+
+// The end of the year 9999: Playwright takes nothing later.
+const LAST_SECOND: f64 = 253402300799
+
+// What Chromium says to a cookie that it can't make (`CanonicalCookie::CreateSanitizedCookie`).
+const INVALID_FIELDS: String = "Protocol error (Storage.setCookies): Invalid cookie fields"
+
+const LONGEST_COOKIE: usize = 4096
+
+// Neither a control character nor a semicolon, and no space around it.
+fn is_cookie_text(text: String) bool {
+    for b in text.bytes() {
+        if b < 0x20 || b == 0x7F || b == ';' {
+            return false
+        }
+    }
+    return text.trim() == text
+}
+
+fn may_be(c: cookies::Cookie) bool {
+    if !is_cookie_text(c.name) || !is_cookie_text(c.value) || c.name.contains("=") {
+        return false
+    }
+    let length: usize = c.name.len() + c.value.len()
+    if length == 0 || length > LONGEST_COOKIE {
+        return false
+    }
+    if !c.path.starts_with("/") || !is_cookie_text(c.path) || c.domain == "" {
+        return false
+    }
+    let name: String = syntax::lower_case(c.name)
+    if name.starts_with("__secure-") {
+        return c.secure
+    }
+    if name.starts_with("__host-") {
+        return c.secure && c.path == "/" && !c.domain.starts_with(".")
+    }
+    if c.partition != "" {
+        let top: ?url::Url = url::Url.parse(c.partition, null)
+        return c.secure && top != null
+    }
+    return true
+}
+
+// The domain as Chromium keeps it. The dot in front, which lets subdomains have the cookie, is lost
+// where nobody could.
+fn domain_of(given: String) String {
+    let u: ?url::Url = url::Url.parse("http://${given.trim_prefix(".")}", null)
+    if u == null {
+        return ""
+    }
+    let host: String = u.hostname()
+    if !given.starts_with(".") || url::is_ip_address(host) || url::is_public_suffix(host) {
+        return host.clone()
+    }
+    return ".${host}"
+}
+
+fn path_of(given: String) String {
+    if !given.starts_with("/") || !is_cookie_text(given) {
+        return given.clone()
+    }
+    let u: ?url::Url = url::Url.parse("http://x${given}", null)
+    if u == null {
+        return given.clone()
+    }
+    return u.pathname().clone()
+}
+
+// Playwright's `rewriteCookies`, with its words.
+fn (g: GivenCookie).cookie() cookies::Cookie!Failure {
+    var domain: String = (g.domain ?? "").clone()
+    var path: String = (g.path ?? "/").clone()
+    var secure: bool = g.secure ?? false
+    let address: ?String = g.url
+    if address == null && (domain == "" || g.path == null || g.path == "") {
+        return Failure.plain("Cookie should have a url or a domain/path pair")
+    }
+    if (g.expires < 0 && g.expires != -1) || g.expires > LAST_SECOND {
+        return Failure.plain(
+            "Cookie should have a valid expires, only -1 or a positive number for the unix timestamp in seconds is allowed",
+        )
+    }
+    if address != null {
+        if g.domain != null {
+            return Failure.plain("Cookie should have either url or domain")
+        }
+        if g.path != null {
+            return Failure.plain("Cookie should have either url or path")
+        }
+        if address == "about:blank" {
+            return Failure.plain("Blank page can not have cookie \"${g.name}\"")
+        }
+        if address.starts_with("data:") {
+            return Failure.plain("Data URL page can not have cookie \"${g.name}\"")
+        }
+        let u: ?url::Url = url::Url.parse(address, null)
+        if u == null {
+            return Failure.plain("Invalid URL")
+        }
+        domain = u.hostname().clone()
+        let whole: String = u.pathname()
+        let cut: usize = whole.last_index_of("/") ?? 0
+        path = whole[0..=cut].clone()
+        secure = u.scheme() == "https"
+    } else {
+        domain = domain_of(domain)
+        path = path_of(path)
+    }
+    let expires: ?f64
+    if g.expires < 0 {
+        expires = null
+    } else {
+        expires = g.expires
+    }
+    let made = cookies::Cookie{
+        name: g.name.clone(),
+        value: g.value.clone(),
+        domain: own domain,
+        path: own path,
+        expires: expires,
+        http_only: g.http_only,
+        secure: secure,
+        same_site: cookies::SameSite.of(g.same_site),
+        partition: g.partition.clone(),
+        created: 0,
+        order: 0,
+    }
+    if !may_be(made) {
+        return Failure.plain(INVALID_FIELDS)
+    }
+    return made
+}
+
+// All of them or none; gives what is wrong with one.
+pub fn (c: mut Context)->add_cookies(given: []GivenCookie, now: f64) ?Failure {
+    var made = List<cookies::Cookie>.new()
+    for g in given {
+        let cookie: cookies::Cookie!Failure = g.cookie()
+        if cookie.error != null {
+            return cookie.error.clone()
+        }
+        made->push(own cookie)
+    }
+    for let cookie = made->pop_first() {
+        // Chromium takes such a cookie and never keeps it.
+        if cookie.same_site != cookies::SameSite.None || cookie.secure {
+            c.session.jar->put(own cookie, now / 1000)
+        }
+    }
+    return null
+}
+
+// A text, or a pattern.
+pub struct Fits {
+    pub text: String = "",
+    pub pattern: ?pattern::Pattern = null,
+}
+
+fn (f: Fits).takes(text: String) bool {
+    let p: ?pattern::Pattern = f.pattern
+    if p != null {
+        return p.found_in(text)
+    }
+    return f.text == text
+}
+
+// `N.clearCookies`: those that fit all that is given.
+pub fn (c: mut Context)->clear_cookies(name: ?Fits, domain: ?Fits, path: ?Fits) {
+    if name == null && domain == null && path == null {
+        c.session.jar->clear()
+        return
+    }
+    c.session.jar->remove_where(fn(it: cookies::Cookie) bool {
+        return (
+            (name == null || name.takes(it.name))
+            && (domain == null || domain.takes(it.domain))
+            && (path == null || path.takes(it.path))
+        )
+    })
+}
+
+// `N.storageState`
+pub fn (c: Context).storage_state(now: f64) Data {
+    var origins = List<Data>.new()
+    for area in c.shared.storage {
+        if area.tab != 0 || area.items.len() == 0 {
+            continue
+        }
+        var items = List<Data>.new()
+        for entry in area.items.entries() {
+            var item = Record.new()
+            item->text("name", entry.key)
+            item->text("value", entry.value)
+            items->push(item->data())
+        }
+        var o = Record.new()
+        o->text("origin", area.origin)
+        o->put("localStorage", Data.Items{ items: own items })
+        origins->push(o->data())
+    }
+    var all = Record.new()
+    all->put("cookies", c.cookie_list([], now))
+    all->put("origins", Data.Items{ items: own origins })
+    return all->data()
+}
+
+// Puts an item into the `localStorage` of an origin.
+pub fn (c: mut Context)->store_item(origin: String, name: String, value: String) {
+    let found: ?usize = c.shared.storage.index_where(fn(it: web::StorageArea) bool {
+        return it.tab == 0 && it.origin == origin
+    })
+    if found != null {
+        c.shared.storage[found].units = 0
+        c.shared.storage[found].items->put(name.clone(), value.clone())
+        return
+    }
+    var area = web::StorageArea{ origin: origin.clone(), .. }
+    area.items->put(name.clone(), value.clone())
+    c.shared.storage->push(own area)
+}
+
+// ---- permissions
+
+// `N.grantPermissions`. For one origin, or for all when it is "". What is granted comes to what
+// was. The entry without a name says that something was granted there: from then on all else is
+// denied, where before it would be asked for.
+pub fn (c: mut Context)->grant(names: []String, origin: String) ?Failure {
+    for name in names {
+        if !GRANTABLE.contains(name) {
+            return Failure.plain("Unknown permission: ${name}")
+        }
+    }
+    let place: String
+    if origin == "" {
+        place = "*"
+    } else {
+        let address: ?url::Url = url::Url.parse(origin, null)
+        if address != null {
+            place = address.origin().serialize()
+        } else {
+            place = origin.clone()
+        }
+    }
+    c->permit(place, "")
+    for name in names {
+        if !SENSORS.contains(name) {
+            c->permit(place, name)
+            continue
+        }
+        // Chromium has one permission for them.
+        for sensor in SENSORS {
+            c->permit(place, sensor)
+        }
+    }
+    return null
+}
+
+const SENSORS: [4]String = ["ambient-light-sensor", "accelerometer", "gyroscope", "magnetometer"]
+
+// What Playwright knows how to grant in Chromium.
+const GRANTABLE: [17]String = [
+    "geolocation",
+    "midi",
+    "notifications",
+    "camera",
+    "microphone",
+    "background-sync",
+    "ambient-light-sensor",
+    "accelerometer",
+    "gyroscope",
+    "magnetometer",
+    "clipboard-read",
+    "clipboard-write",
+    "payment-handler",
+    "midi-sysex",
+    "storage-access",
+    "local-fonts",
+    "local-network-access",
+]
+
+fn (c: mut Context)->permit(place: String, name: String) {
+    for it in c.shared.permissions {
+        if it.origin == place && it.name == name {
+            return
+        }
+    }
+    c.shared.permissions->push(web::Permission{ origin: place.clone(), name: name.clone() })
+}
+
+// All of it, also what the context was made with.
+pub fn (c: mut Context)->clear_permissions() {
+    c.shared.permissions = List<web::Permission>.new()
+}

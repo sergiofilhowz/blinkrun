@@ -1,0 +1,724 @@
+import css
+import dom
+import dom::names
+import jsvm
+
+// Putting elements where the caret is: `insertHTML`, `insertImage` and what is pasted. Chromium's
+// `ReplaceSelectionCommand` with its answers in `testdata/input/command1.txt`: a single paragraph
+// gives its words to the one the caret is in; of several the first and the last join what stands
+// before and after; items go among items.
+
+fn (p: Page).is_line_across(fragment: u32) bool {
+    let only: u32 = p.dom.node(fragment).first_child
+    return p.dom.is_html(only, TAG_HR) && p.dom.node(only).next == 0
+}
+
+// Whether a range is in the middle of a block that may hold others.
+fn (p: Page).is_amid_block(range: PlaceRange, root: u32) bool {
+    let block: u32 = p.block_of(range.start.node, root)
+    if p.is_one_caret(range, root) || block != p.block_of(range.end.node, root) {
+        return false
+    }
+    let first: Passage = p.passage_at(range.start, root)
+    let last: Passage = p.passage_at(range.end, root)
+    let is_start: bool = p.offset_within(first, range.start) == 0
+    let is_end: bool = p.offset_within(last, range.end) >= u32(last.units.len())
+    return !is_start && !is_end && !p.dom.is_html(block, TAG_P)
+}
+
+// Whether Blink puts words beside the block a caret is in, or between the halves of it, and joins
+// what stands beside them after that: all is one text then, whose spaces are looked at once more.
+fn (p: Page).goes_beside(at: Position, root: u32, was_caret: bool) bool {
+    let block: u32 = p.block_of(at.node, root)
+    if block == root || p.dom.is_html(block, TAG_LI) {
+        return false
+    }
+    let line: Passage = p.passage_at(at, root)
+    let offset: u32 = p.offset_within(line, at)
+    let is_start: bool = offset == 0
+    let is_end: bool = offset == u32(line.units.len())
+    if !is_start && !is_end {
+        return was_caret
+    }
+    if (is_start && is_end) || p.is_cell(block) {
+        return false
+    }
+    return (is_start && p.starts_block(line, block)) || (is_end && p.ends_block(line, block))
+}
+
+// The text a caret is in takes in those beside it.
+fn (p: mut Page)->fuse_at(caret: Position) Position {
+    if !p.dom.is_text(caret.node) {
+        return caret
+    }
+    let held: u32 = p->hold_place(caret)
+    p->fuse_texts(caret.node, held)
+    let at: Position = p->held_place(held)
+    p->let_go(held)
+    return at
+}
+
+// The text where what was put in begins takes in those beside it. The caret after it.
+fn (p: mut Page)->fuse_beside(vm: mut jsvm::Vm, first: u32, end: Position, root: u32) Position {
+    p->settle_edit(mut vm)
+    p->ensure_layout()
+    if first == 0 || !p.is_in_page(first) {
+        return end
+    }
+    let start: Position = p.caret_before(first, root)
+    if !p.dom.is_text(start.node) {
+        return end
+    }
+    let held: u32 = p->hold_place(end)
+    p->fuse_texts(start.node, held)
+    let at: Position = p->held_place(held)
+    p->let_go(held)
+    return at
+}
+
+// The first node in another that has nothing in it, 0 for none.
+fn (p: Page).first_leaf(node: u32) u32 {
+    var at: u32 = p.dom.node(node).first_child
+    for at != 0 && p.dom.node(at).first_child != 0 {
+        at = p.dom.node(at).first_child
+    }
+    return at
+}
+
+// Text alone that comes into a text without a look around it is only that: written there, in the
+// place of what is chosen in it. Blink's `PerformTrivialReplace`. What was put in, null for all
+// else.
+fn (p: mut Page)->replace_in_text(fragment: u32, root: u32) ?PlaceRange {
+    let text: u32 = p.dom.node(fragment).first_child
+    let now: ?PlaceRange = p.chosen_range()
+    if now == null || text == 0 || !p.dom.is_text(text) || p.dom.node(text).next != 0 {
+        return null
+    }
+    p->ensure_layout()
+    var start: Position = p.nearest_caret(now.start, root)
+    var end: Position = start
+    if now.start != now.end {
+        let first: Passage = p.passage_at(now.start, root)
+        let last: Passage = p.passage_at(now.end, root)
+        start = p.place_starting(first, p.offset_within(first, now.start))
+        end = p.place_ending(last, p.offset_within(last, now.end))
+    }
+    if start.node != end.node || start.offset > end.offset || !p.dom.is_text(start.node) {
+        return null
+    }
+    if p->look_around(start.node, p.block_of(start.node, root)) != 0 {
+        return null
+    }
+    let data: String = p.dom.node(text).data.clone()
+    p.dom->replace_data(start.node, start.offset, end.offset - start.offset, data)
+    end.offset = start.offset + dom::utf16_length(data)
+    return PlaceRange{ start: start, end: end }
+}
+
+// Puts the children of a fragment at a caret and tells where the caret is after them. `plain`: they
+// were text and take the look of what is around the caret.
+fn (p: mut Page)->put_nodes(
+    vm: mut jsvm::Vm,
+    fragment: u32,
+    caret: Position,
+    root: u32,
+    plain: bool,
+) Position {
+    p->tidy_fragment(fragment)
+    let styled: List<u32> = p.styled_within(fragment)
+    let first: u32 = p.first_leaf(fragment)
+    let end: Position = p->place_nodes(mut vm, fragment, caret, root, plain)
+    if styled.len() == 0 {
+        return end
+    }
+    let held: u32 = p->hold_place(end)
+    p->drop_needless_styles(mut vm, styled, false)
+    var at: Position = p->held_place(held)
+    p->let_go(held)
+    if p.dom.is_text(end.node) && p.dom.node(end.node).connected {
+        // The text may have left an element around it, which takes held places out of it.
+        at = end
+    }
+    if p.dom.is_text(first) && p.dom.node(first).connected {
+        p->settle_edit(mut vm)
+        p->ensure_layout()
+        p->balance_before(first, root)
+    }
+    return at
+}
+
+fn (p: mut Page)->place_nodes(
+    vm: mut jsvm::Vm,
+    fragment: u32,
+    caret: Position,
+    root: u32,
+    plain: bool,
+) Position {
+    let ends_line: bool = p->take_line_end(fragment)
+    var nodes: List<u32> = p.children_of(fragment)
+    if nodes.len() == 0 {
+        return caret
+    }
+    p->ensure_layout()
+    let line: Passage = p.passage_at(caret, root)
+    let offset: u32 = p.offset_within(line, caret)
+    let block: u32 = p.block_of(caret.node, root)
+    let held: u32 = p.held_open_by(line, root)
+    let is_empty: bool = (
+        line.units.len() == 0 && p.starts_block(line, block) && p.ends_block(line, block)
+    )
+    let has_blocks: bool = p.has_block(nodes)
+    let item: u32 = p.item_around(caret.node, root)
+    let is_last: bool = offset == u32(line.units.len())
+    if nodes.len() == 1 && has_blocks && !(is_empty && p.is_plain_block(nodes[0])) {
+        let only: u32 = nodes[0]
+        if p.is_list(only) && item != 0 {
+            nodes = p.children_of(only)
+        } else if !ends_line && p.may_join(only, block) {
+            nodes = p.children_of(only)
+        }
+    }
+    let end: Position
+    if !p.has_block(nodes) {
+        end = p->put_inline(mut vm, nodes, caret, line, offset, held, root, plain)
+    } else if is_empty {
+        end = p->put_for_empty(mut vm, nodes, block, held, root)
+    } else {
+        let into = Caret{ at: caret, line: own line, offset: offset, block: block, item: item }
+        end = p->put_blocks(mut vm, nodes, into, ends_line, root)
+    }
+    if ends_line {
+        return p->begin_line(mut vm, end, is_last, root)
+    }
+    return end
+}
+
+// A copy says with a `br` of a class of its own that the end of a paragraph is part of it. True
+// when one was there.
+fn (p: mut Page)->take_line_end(fragment: u32) bool {
+    let last: u32 = p.dom.node(fragment).last_child
+    if last == 0 || !p.dom.is_html(last, TAG_BR) {
+        return false
+    }
+    if p.dom.node(last).attribute(names::CLASS) != "Apple-interchange-newline" {
+        return false
+    }
+    p.dom->remove(last)
+    return p.dom.node(fragment).first_child != 0
+}
+
+// The caret goes to the paragraph after what was put in; with none, or none of its own, a new one
+// is made.
+fn (p: mut Page)->begin_line(vm: mut jsvm::Vm, end: Position, is_last: bool, root: u32) Position {
+    p->settle_edit(mut vm)
+    p->ensure_layout()
+    let line: Passage = p.passage_at(end, root)
+    let next: ?Passage = p.passage_after(line, root)
+    if !is_last && next != null && p.offset_within(line, end) == u32(line.units.len()) {
+        return p.place_starting(next, 0)
+    }
+    let block: u32 = p.block_of(end.node, root)
+    let made: u32
+    if p.dom.is_html(block, TAG_LI) {
+        made = p.dom->clone_node(block, p.document, false)
+    } else {
+        made = p->new_element(TAG_DIV)
+    }
+    p.dom->append(made, p->new_element(TAG_BR))
+    if block == root {
+        p.dom->append(root, made)
+    } else {
+        p.dom->insert(p.dom.node(block).parent, made, p.dom.node(block).next)
+    }
+    p->settle_edit(mut vm)
+    return Position{ node: made, offset: 0 }
+}
+
+// Whether the words of a block may go on in another: `ReplaceSelectionCommand::ShouldMerge`.
+fn (p: Page).may_join(node: u32, block: u32) bool {
+    if !p.is_plain_block(node) || p.has_block(p.children_of(node)) {
+        return false
+    }
+    let tag: u32 = p.dom.node(node).name
+    match tag {
+        TAG_H1, TAG_H2, TAG_H3, TAG_H4, TAG_H5, TAG_H6 => return p.dom.is_html(block, tag)
+        _ => return tag != TAG_BLOCKQUOTE
+    }
+}
+
+fn (p: Page).children_of(node: u32) List<u32> {
+    var out = List<u32>.new()
+    var child: u32 = p.dom.node(node).first_child
+    for child != 0 {
+        out->push(child)
+        child = p.dom.node(child).next
+    }
+    return out
+}
+
+// Comments and scripts go, and `span`s that say nothing.
+fn (p: mut Page)->tidy_fragment(fragment: u32) {
+    var node: u32 = p.dom.next_in_tree(fragment, fragment)
+    for node != 0 {
+        var next: u32 = p.dom.next_in_tree(node, fragment)
+        let is_noise: bool = (
+            p.dom.is_html(node, names::SCRIPT) || (!p.dom.is_element(node) && !p.dom.is_text(node))
+        )
+        if is_noise {
+            next = p.dom.next_after(node, fragment)
+            p.dom->remove(node)
+        } else if p.dom.is_html(node, TAG_SPAN) && p.dom.node(node).attributes.len() == 0 {
+            p->unwrap(node)
+        } else if p.dom.is_html(node, TAG_NOSCRIPT) || p.dom.is_html(node, TAG_NOFRAMES) {
+            // Nothing in them would show.
+            for p.dom.node(node).first_child != 0 {
+                p.dom->remove(p.dom.node(node).first_child)
+            }
+            next = p.dom.next_after(node, fragment)
+        }
+        node = next
+    }
+}
+
+// Takes an element away and leaves its children in its place.
+fn (p: mut Page)->unwrap(node: u32) {
+    let parent: u32 = p.dom.node(node).parent
+    for p.dom.node(node).first_child != 0 {
+        let child: u32 = p.dom.node(node).first_child
+        p.dom->remove(child)
+        p.dom->insert(parent, child, node)
+    }
+    p.dom->remove(node)
+}
+
+// By its tag, for what isn't in the page has no style yet.
+fn (p: Page).is_block_tag(node: u32) bool {
+    let it: dom::Node = p.dom.node(node)
+    if it.kind != dom::NodeKind.Element || it.namespace != dom::Namespace.Html {
+        return false
+    }
+    match it.name {
+        TAG_TABLE, TAG_UL, TAG_OL, TAG_LI, TAG_DL, TAG_HR => return true
+        TAG_FORM, TAG_FIELDSET => return true
+        _ => return p.is_plain_block(node)
+    }
+}
+
+// A block that holds words and may lend them to another.
+fn (p: Page).is_plain_block(node: u32) bool {
+    let it: dom::Node = p.dom.node(node)
+    if it.kind != dom::NodeKind.Element || it.namespace != dom::Namespace.Html {
+        return false
+    }
+    match it.name {
+        TAG_P, TAG_DIV, TAG_H1, TAG_H2, TAG_H3, TAG_H4, TAG_H5, TAG_H6 => return true
+        TAG_BLOCKQUOTE, TAG_PRE, TAG_SECTION, TAG_ARTICLE, TAG_ADDRESS => return true
+        TAG_HEADER, TAG_FOOTER, TAG_MAIN, TAG_ASIDE, TAG_NAV, TAG_DT, TAG_DD => return true
+        TAG_FIGURE, TAG_FIGCAPTION, TAG_CENTER => return true
+        _ => return false
+    }
+}
+
+fn (p: Page).has_block(nodes: []u32) bool {
+    for node in nodes {
+        if p.is_block_tag(node) {
+            return true
+        }
+    }
+    return false
+}
+
+// The caret at the end of a node that was put in.
+fn (p: mut Page)->caret_at_end(vm: mut jsvm::Vm, node: u32, root: u32) Position {
+    p->settle_edit(mut vm)
+    p->ensure_layout()
+    var at: u32 = node
+    for {
+        let last: u32 = p.dom.node(at).last_child
+        if last == 0 || p.is_thing(at) {
+            break
+        }
+        at = last
+    }
+    if p.dom.is_text(at) {
+        return Position{ node: at, offset: p.length_of(at) }
+    }
+    if p.is_thing(at) || p.dom.is_html(at, TAG_BR) || p.display_of(at) == css::Display.None {
+        return p.after_node(at)
+    }
+    return p.nearest_caret(Position{ node: at, offset: p.length_of(at) }, root)
+}
+
+// Where what comes in goes. Elements that only give a look are split around it, because it has the
+// look it brought; within all others it stays, as in a `code`, and in a list within those too. At
+// the edge of a link it goes beside it.
+fn (p: mut Page)->open_for_content(caret: Position, holder: u32, in_list: bool) Position {
+    var at: Position = caret
+    for at.node != holder && at.offset >= p.length_of(at.node) {
+        at = p.after_node(at.node)
+    }
+    if p.dom.is_text(at.node) {
+        if at.offset > 0 {
+            p->split_text_node(at.node, at.offset)
+        }
+        at = p.before_node(at.node)
+    }
+    let link: u32 = p.link_around(at.node, holder)
+    if link != 0 {
+        var edge: Position = at
+        for edge.node != link && edge.offset == 0 {
+            edge = p.before_node(edge.node)
+        }
+        if edge.node == link && edge.offset == 0 {
+            at = p.before_node(link)
+        }
+    }
+    if in_list {
+        return at
+    }
+    let top: u32 = p->look_around(at.node, holder)
+    if top == 0 {
+        return at
+    }
+    return p->split_up_to(at, p.dom.node(top).parent)
+}
+
+// The outermost element between a node and its block that only gives a look, 0 for none.
+fn (p: mut Page)->look_around(place: u32, holder: u32) u32 {
+    var top: u32 = 0
+    var node: u32 = place
+    for node != holder && node != 0 {
+        if p->only_gives_look(node) {
+            top = node
+        }
+        node = p.dom.node(node).parent
+    }
+    return top
+}
+
+// Words and what goes among them.
+fn (p: mut Page)->put_inline(
+    vm: mut jsvm::Vm,
+    nodes: []u32,
+    caret: Position,
+    line: Passage,
+    offset: u32,
+    held: u32,
+    root: u32,
+    plain: bool,
+) Position {
+    var holder: u32 = p.block_of(caret.node, root)
+    if plain {
+        holder = p.styled_at(caret.node)
+    }
+    if line.units.len() > 0 {
+        p->drop_unseen_at(line, offset, root)
+        p->keep_spaces_beside(line, offset)
+    }
+    let at: Position
+    if plain {
+        at = p->split_up_to(caret, holder)
+    } else {
+        at = p->open_for_content(caret, holder, p.item_around(caret.node, root) != 0)
+    }
+    let before: u32 = p.dom.child_at(at.node, at.offset)
+    for i in 0..<nodes.len() {
+        p.dom->remove(nodes[i])
+        p.dom->insert(at.node, nodes[i], before)
+    }
+    p->drop_placeholder(held)
+    let end: Position = p->caret_at_end(mut vm, nodes[nodes.len() - 1], root)
+    p->balance_before(nodes[0], root)
+    p->balance_at(end, root)
+    return end
+}
+
+// The space a paragraph has right before a node that came into it.
+fn (p: mut Page)->balance_before(node: u32, root: u32) {
+    let begin: Position = p.caret_before(node, root)
+    let line: Passage = p.passage_at(begin, root)
+    let offset: u32 = p.offset_within(line, begin)
+    if offset > 0 {
+        p->balance_at(p.place_ending(line, offset), root)
+    }
+    p->balance_at(p.caret_before(node, root), root)
+}
+
+// The caret where a node begins: in the text before it, when they share a line.
+fn (p: Page).caret_before(node: u32, root: u32) Position {
+    if p.dom.is_text(node) {
+        return p.nearest_caret(Position{ node: node, offset: 0 }, root)
+    }
+    return p.nearest_caret(p.before_node(node), root)
+}
+
+// In an empty paragraph what comes in takes its place.
+fn (p: mut Page)->put_for_empty(
+    vm: mut jsvm::Vm,
+    nodes: []u32,
+    block: u32,
+    held: u32,
+    root: u32,
+) Position {
+    let is_item: bool = p.dom.is_html(block, TAG_LI)
+    if block == root || p.is_cell(block) || (is_item && !p.dom.is_html(nodes[0], TAG_LI)) {
+        p->drop_placeholder(held)
+        for i in 0..<nodes.len() {
+            p.dom->remove(nodes[i])
+            p.dom->append(block, nodes[i])
+        }
+    } else {
+        let parent: u32 = p.dom.node(block).parent
+        for i in 0..<nodes.len() {
+            p.dom->remove(nodes[i])
+            p.dom->insert(parent, nodes[i], block)
+        }
+        p.dom->remove(block)
+    }
+    return p->caret_at_end(mut vm, nodes[nodes.len() - 1], root)
+}
+
+struct Caret {
+    at: Position,
+    line: Passage,
+    offset: u32,
+    block: u32,
+    // The list item around it, 0 for none.
+    item: u32,
+}
+
+// Several paragraphs, lists, tables. The paragraph around the caret is split in two; the first of
+// what comes in joins its first half and the last its second, when they are paragraphs too.
+// `ends_line`: the last one is a paragraph with its end.
+fn (p: mut Page)->put_blocks(
+    vm: mut jsvm::Vm,
+    nodes: []u32,
+    caret: Caret,
+    ends_line: bool,
+    root: u32,
+) Position {
+    let line: Passage = caret.line
+    let block: u32 = caret.block
+    let is_first: bool = caret.offset == 0 && p.starts_block(line, block)
+    let is_last: bool = caret.offset == u32(line.units.len()) && p.ends_block(line, block)
+    let among: bool = caret.item != 0 && p.dom.is_html(nodes[0], TAG_LI)
+    let top: u32
+    if among {
+        top = caret.item
+    } else {
+        top = block
+    }
+    let count: usize = nodes.len()
+    let joins_front: bool = !among && !is_first && caret.offset > 0 && p.may_join(nodes[0], block)
+    let joins_back: bool = (
+        !among
+        && !is_last
+        && !ends_line
+        && caret.offset < u32(line.units.len())
+        && p.may_join(nodes[count - 1], block)
+        && (count > 1 || !joins_front)
+    )
+    p->keep_spaces_beside(line, caret.offset)
+    // The two halves; the root itself isn't split.
+    let splits: bool = top != root && !p.is_cell(top)
+    let at: Position
+    if splits {
+        at = p->split_up_to(caret.at, top)
+    } else {
+        at = p->open_for_content(caret.at, top, caret.item != 0)
+    }
+    let parent: u32
+    var before: u32 = p.dom.child_at(at.node, at.offset)
+    // Where the words of the first go, and those of the last.
+    var front: u32 = top
+    var back: u32 = 0
+    if splits {
+        parent = p.dom.node(top).parent
+        if is_last {
+            before = p.dom.node(top).next
+        } else if is_first {
+            back = top
+            before = top
+        } else {
+            back = p.dom->clone_node(top, p.document, false)
+            p.dom->remove_attribute(back, names::ID)
+            p.dom->insert(parent, back, p.dom.node(top).next)
+            for before != 0 {
+                let next: u32 = p.dom.node(before).next
+                p.dom->remove(before)
+                p.dom->append(back, before)
+                before = next
+            }
+            before = back
+        }
+    } else {
+        parent = at.node
+        front = 0
+    }
+    var end: Position = caret.at
+    for i in 0..<count {
+        let node: u32 = nodes[i]
+        p.dom->remove(node)
+        if i == 0 && joins_front {
+            let last: u32 = p.dom.node(node).last_child
+            if front != 0 {
+                p->pour(node, front, 0)
+            } else {
+                p->pour(node, parent, before)
+            }
+            if last != 0 {
+                end = p.after_node(last)
+            }
+            if count == 1 {
+                break
+            }
+            continue
+        }
+        if i + 1 == count && joins_back && back != 0 {
+            let first: u32 = p.dom.node(back).first_child
+            let last: u32 = p.dom.node(node).last_child
+            p->pour(node, back, first)
+            if last != 0 {
+                return p->caret_at_end(mut vm, last, root)
+            }
+            return Position{ node: back, offset: 0 }
+        }
+        p.dom->insert(parent, node, before)
+        end = p.after_node(node)
+        if i + 1 == count {
+            if p.dom.is_html(node, TAG_HR) {
+                p->settle_edit(mut vm)
+                return end
+            }
+            let place: Position = p->caret_at_end(mut vm, node, root)
+            if joins_back {
+                p->pour_line(before, node)
+            }
+            return place
+        }
+    }
+    p->settle_edit(mut vm)
+    return p.nearest_caret(end, root)
+}
+
+// The rest of a line that stands in the host itself goes on in a block.
+fn (p: mut Page)->pour_line(first: u32, block: u32) {
+    var node: u32 = first
+    for node != 0 && !p.is_block(node) {
+        let next: u32 = p.dom.node(node).next
+        p.dom->remove(node)
+        if p.dom.is_html(node, TAG_BR) {
+            return
+        }
+        p.dom->append(block, node)
+        node = next
+    }
+}
+
+// Moves all children of a node into another, before one of its children.
+fn (p: mut Page)->pour(from: u32, to: u32, before: u32) {
+    for p.dom.node(from).first_child != 0 {
+        let child: u32 = p.dom.node(from).first_child
+        p.dom->remove(child)
+        p.dom->insert(to, child, before)
+    }
+}
+
+// What belongs in a `head` isn't pasted: Blink's `RemoveHeadContents`.
+fn (p: mut Page)->drop_head_contents(fragment: u32) {
+    var node: u32 = p.dom.next_in_tree(fragment, fragment)
+    for node != 0 {
+        let here: u32 = node
+        let goes_away: bool = is_head_content(p.dom.node(here).name)
+        if goes_away && (p.dom.is_html(here, p.dom.node(here).name) || p.is_svg_style(here)) {
+            node = p.dom.next_after(here, fragment)
+            p.dom->remove(here)
+        } else {
+            node = p.dom.next_in_tree(here, fragment)
+        }
+    }
+}
+
+fn is_head_content(name: u32) bool {
+    if name == names::BASE || name == names::LINK || name == names::META {
+        return true
+    }
+    return name == names::STYLE || name == names::TITLE
+}
+
+fn (p: Page).is_svg_style(node: u32) bool {
+    return p.dom.node(node).name == names::STYLE && p.dom.node(node).namespace == dom::Namespace.Svg
+}
+
+// An edit that puts a fragment in the place of the selection.
+fn (p: mut Page)->insert_fragment(
+    vm: mut jsvm::Vm,
+    fragment: u32,
+    by: Edit,
+    transfer: jsvm::Value,
+    plain: bool,
+) bool {
+    var from: EditStart = p->start_edit()
+    if from.root == 0 {
+        return false
+    }
+    p->drop_head_contents(fragment)
+    let now: ?PlaceRange = p.chosen_range()
+    let nests: bool = now != null && p.is_line_across(fragment) && p.is_amid_block(now, from.root)
+    let there: ?PlaceRange = p->replace_in_text(fragment, from.root)
+    if there != null {
+        if by.selects {
+            from.inserted = p.count_place(there.start, from.root)
+        }
+        p->finish_edit_with(mut vm, from, there.end, by, transfer)
+        return true
+    }
+    let was_caret: bool = now != null && p.is_one_caret(now, from.root)
+    let at: Position = p->clear_chosen(mut vm, from)
+    if by.selects {
+        from.inserted = p.count_place(at, from.root)
+    }
+    let has_blocks: bool = p.has_block(p.children_of(fragment))
+    let first: u32 = p.first_leaf(fragment)
+    var look: List<StyleValue> = p.waiting_look(at)
+    if plain && has_blocks && look.len() == 0 {
+        // Its lines leave the elements around the caret.
+        look = values_beside(p->look_of(at.node), p->look_of(p.block_of(at.node, from.root)))
+    }
+    var end: Position = at
+    if nests {
+        // Only a caret has its paragraph split.
+        let line: Passage = p.passage_at(at, from.root)
+        let offset: u32 = p.offset_within(line, at)
+        let held: u32 = p.held_open_by(line, from.root)
+        let nodes: List<u32> = p.children_of(fragment)
+        end = p->put_inline(mut vm, nodes, at, line, offset, held, from.root, false)
+    } else {
+        let is_beside: bool = !has_blocks && p.goes_beside(at, from.root, was_caret)
+        var last: Position = p->put_nodes(mut vm, fragment, at, from.root, plain)
+        p->settle_edit(mut vm)
+        if plain && look.len() > 0 && p.is_in_page(first) {
+            // Words without a look of their own take the one that waits, as typed ones do.
+            var job = FormatJob{
+                root: from.root,
+                look: own look,
+                start: Position{ node: first, offset: 0 },
+                end: last,
+                ..
+            }
+            p->put_format(mut vm, mut job)
+            p->settle_edit(mut vm)
+            last = job.end
+        }
+        if has_blocks {
+            last = p->fuse_at(last)
+        }
+        end = p->fuse_beside(mut vm, first, last, from.root)
+        if is_beside {
+            end = p->fuse_at(end)
+            p->balance_at(end, from.root)
+        }
+    }
+    p->finish_edit_with(mut vm, from, end, by, transfer)
+    return true
+}

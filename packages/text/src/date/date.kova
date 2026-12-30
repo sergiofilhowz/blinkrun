@@ -1,0 +1,294 @@
+// The days and times of ECMAScript: time values are milliseconds from 1970 in UTC as `f64`, NaN
+// when invalid.
+//
+//     let zone = date::Zone.read("America/Sao_Paulo", bytes) ?? date::Zone.utc()
+//     let t = date::parse(utf16::from_text("Dec 25, 1995 10:00"), zone)
+//     date::to_text(t, zone)      // "Mon Dec 25 1995 10:00:00 GMT-0200 (Brasilia Summer Time)"
+//     date::iso_text(t)           // "1995-12-25T12:00:00.000Z", null for an invalid date
+//     date::fields(zone.to_local(t)).hour
+
+import std
+import std::math
+
+pub const DAY_MS: f64 = 86_400_000.0
+pub const MOST_TIME: f64 = 8.64e15
+pub const INVALID_DATE: String = "Invalid Date"
+
+const DAYS: [7]String = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+const MONTHS: [12]String = [
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+]
+
+pub struct Fields implements std::Equality {
+    pub year: i32,
+    pub month: u32,  // 0 is January
+    pub day: u32,  // from 1
+    pub hour: u32,
+    pub minute: u32,
+    pub second: u32,
+    pub millisecond: u32,
+    pub weekday: u32,  // 0 is Sunday
+}
+
+pub struct Day implements std::Equality {
+    pub year: i32,
+    pub month: u32,
+    pub day: u32,
+}
+
+// Days from 1970-01-01 to a day of the Gregorian calendar, whose month may be any number from 0.
+pub fn days_from(year: i64, month: i64, day: i64) i64 {
+    let months: i64 = year * 12 + month
+    let y: i64 = floor_div(months - 2, 12)
+    let m: i64 = months - 2 - y * 12  // 0 is March
+    let era: i64 = floor_div(y, 400)
+    let of_era: i64 = y - era * 400
+    let of_year: i64 = (153 * m + 2) / 5 + day - 1
+    return era * 146_097 + of_era * 365 + of_era / 4 - of_era / 100 + of_year - 719_468
+}
+
+pub fn day_of(days: i64) Day {
+    let z: i64 = days + 719_468
+    let era: i64 = floor_div(z, 146_097)
+    let of_era: i64 = z - era * 146_097
+    let year: i64 = (of_era - of_era / 1460 + of_era / 36_524 - of_era / 146_096) / 365
+    let of_year: i64 = of_era - (365 * year + year / 4 - year / 100)
+    let m: i64 = (5 * of_year + 2) / 153
+    let day: i64 = of_year - (153 * m + 2) / 5 + 1
+    var month: i64 = m + 2
+    var full_year: i64 = year + era * 400
+    if month >= 12 {
+        month -= 12
+        full_year += 1
+    }
+    return Day{ year: i32(full_year), month: u32(month), day: u32(day) }
+}
+
+pub fn floor_div(a: i64, b: i64) i64 {
+    let q: i64 = a / b
+    if a % b != 0 && (a < 0) != (b < 0) {
+        return q - 1
+    }
+    return q
+}
+
+// 0 for Sunday.
+pub fn weekday_of(days: i64) u32 {
+    return u32((((days + 4) % 7) + 7) % 7)
+}
+
+// The day from 0 in its year.
+pub fn day_in_year(days: i64) u32 {
+    return u32(days - days_from(i64(day_of(days).year), 0, 1))
+}
+
+// The parts of a finite time value, taken as it is: give a local one for local parts.
+pub fn fields(t: f64) Fields {
+    let ms: i64 = i64(t)
+    let days: i64 = floor_div(ms, 86_400_000)
+    let rest: u32 = u32(ms - days * 86_400_000)
+    let day: Day = day_of(days)
+    return Fields{
+        year: day.year,
+        month: day.month,
+        day: day.day,
+        hour: rest / 3_600_000,
+        minute: rest / 60_000 % 60,
+        second: rest / 1000 % 60,
+        millisecond: rest % 1000,
+        weekday: weekday_of(days),
+    }
+}
+
+// ---- the abstract operations of the standard -----------------------------------
+
+pub fn make_time(hour: f64, minute: f64, second: f64, ms: f64) f64 {
+    if (
+        !(
+            math::is_finite(hour)
+            && math::is_finite(minute)
+            && math::is_finite(second)
+            && math::is_finite(ms)
+        )
+    ) {
+        return f64.NAN
+    }
+    return (
+        math::trunc(hour) * 3_600_000.0
+        + math::trunc(minute) * 60_000.0
+        + math::trunc(second) * 1000.0
+        + math::trunc(ms)
+    )
+}
+
+pub fn make_day(year: f64, month: f64, day: f64) f64 {
+    // The bounds of V8, far past what a date can hold.
+    if (
+        !(
+            math::abs(year) <= 1_000_000.0
+            && math::abs(month) <= 10_000_000.0
+            && math::is_finite(day)
+        )
+    ) {
+        return f64.NAN
+    }
+    return f64(days_from(i64(math::trunc(year)), i64(math::trunc(month)), 1) - 1) + math::trunc(day)
+}
+
+pub fn make_date(day: f64, time: f64) f64 {
+    let t: f64 = day * DAY_MS + time
+    if !math::is_finite(t) {
+        return f64.NAN
+    }
+    return t
+}
+
+pub fn time_clip(t: f64) f64 {
+    if !(math::abs(t) <= MOST_TIME) {
+        return f64.NAN
+    }
+    return math::trunc(t) + 0.0
+}
+
+// ---- text ----------------------------------------------------------------------
+
+fn push_two(out: mut String, n: u32) {
+    out->append("${n:02}")
+}
+
+fn push_year(out: mut String, year: i32) {
+    if year < 0 {
+        out->push('-')
+        out->append("${-year:04}")
+    } else {
+        out->append("${year:04}")
+    }
+}
+
+fn push_clock(out: mut String, f: Fields) {
+    push_two(mut out, f.hour)
+    out->push(':')
+    push_two(mut out, f.minute)
+    out->push(':')
+    push_two(mut out, f.second)
+}
+
+fn push_day(out: mut String, f: Fields) {
+    out->append(DAYS[usize(f.weekday)])
+    out->push(' ')
+    out->append(MONTHS[usize(f.month)])
+    out->push(' ')
+    push_two(mut out, f.day)
+    out->push(' ')
+    push_year(mut out, f.year)
+}
+
+fn push_zone(out: mut String, t: f64, zone: Zone) {
+    let offset: Offset = zone.offset_at(t)
+    var minutes: i32 = offset.seconds / 60
+    out->append("GMT")
+    if minutes < 0 {
+        out->push('-')
+        minutes = -minutes
+    } else {
+        out->push('+')
+    }
+    push_two(mut out, u32(minutes / 60))
+    push_two(mut out, u32(minutes % 60))
+    out->append(" (")
+    out->append(zone.english_name(t))
+    out->push(')')
+}
+
+// `Date.prototype.toString`.
+pub fn to_text(t: f64, zone: Zone) String {
+    if math::is_nan(t) {
+        return INVALID_DATE.clone()
+    }
+    var out = ""
+    let f: Fields = fields(zone.to_local(t))
+    push_day(mut out, f)
+    out->push(' ')
+    push_clock(mut out, f)
+    out->push(' ')
+    push_zone(mut out, t, zone)
+    return out
+}
+
+// `Date.prototype.toDateString`.
+pub fn date_text(t: f64, zone: Zone) String {
+    if math::is_nan(t) {
+        return INVALID_DATE.clone()
+    }
+    var out = ""
+    push_day(mut out, fields(zone.to_local(t)))
+    return out
+}
+
+// `Date.prototype.toTimeString`.
+pub fn time_text(t: f64, zone: Zone) String {
+    if math::is_nan(t) {
+        return INVALID_DATE.clone()
+    }
+    var out = ""
+    push_clock(mut out, fields(zone.to_local(t)))
+    out->push(' ')
+    push_zone(mut out, t, zone)
+    return out
+}
+
+// `Date.prototype.toUTCString`.
+pub fn utc_text(t: f64) String {
+    if math::is_nan(t) {
+        return INVALID_DATE.clone()
+    }
+    let f: Fields = fields(t)
+    var out = ""
+    out->append(DAYS[usize(f.weekday)])
+    out->append(", ")
+    push_two(mut out, f.day)
+    out->push(' ')
+    out->append(MONTHS[usize(f.month)])
+    out->push(' ')
+    push_year(mut out, f.year)
+    out->push(' ')
+    push_clock(mut out, f)
+    out->append(" GMT")
+    return out
+}
+
+// `Date.prototype.toISOString`; null for an invalid date, where V8 throws
+// `RangeError: Invalid time value`.
+pub fn iso_text(t: f64) ?String {
+    if math::is_nan(t) {
+        return null
+    }
+    let f: Fields = fields(t)
+    var out = ""
+    if f.year < 0 {
+        out->append("-${-f.year:06}")
+    } else if f.year > 9999 {
+        out->append("+${f.year:06}")
+    } else {
+        out->append("${f.year:04}")
+    }
+    out->push('-')
+    push_two(mut out, f.month + 1)
+    out->push('-')
+    push_two(mut out, f.day)
+    out->push('T')
+    push_clock(mut out, f)
+    out->append(".${f.millisecond:03}Z")
+    return out
+}

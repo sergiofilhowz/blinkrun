@@ -1,0 +1,119 @@
+// Sentences by UAX #29.
+
+import text::unicode
+import text::utf16
+
+fn is_paragraph_end(class: u8) bool {
+    return class == SB_SEP || class == SB_CR || class == SB_LF
+}
+
+fn sentence_classes<T>(
+    text: []T,
+    read: fn([]T, usize) utf16::Decoded,
+    ends: mut List<usize>,
+) List<u8> {
+    var classes = List<u8>.new()
+    var at: usize = 0
+    for at < text.len() {
+        let c: utf16::Decoded = read(text, at)
+        at += usize(c.length)
+        let class: u8 = unicode::sentence_break(c.code_point)
+        if class == SB_EXTEND || class == SB_FORMAT {
+            let last: ?u8 = classes.get_last()
+            if last != null && !is_paragraph_end(last) {
+                ends[ends.len() - 1] = at
+                continue
+            }
+        }
+        classes->push(class)
+        ends->push(at)
+    }
+    return classes
+}
+
+// SB8: after a full stop, a small letter comes before any other letter or end.
+fn goes_on_small(classes: []u8, from: usize) bool {
+    for class in classes[from..] {
+        match class {
+            SB_LOWER => return true
+            SB_OLETTER, SB_UPPER, SB_SEP, SB_CR, SB_LF => return false
+            SB_STERM, SB_ATERM => return false
+            _ => {}
+        }
+    }
+    return false
+}
+
+// Where in `classes` the sentence that starts at `from` ends.
+fn sentence_end(classes: []u8, from: usize) usize {
+    var i: usize = from
+    for i < classes.len() {
+        let class: u8 = classes[i]
+        if is_paragraph_end(class) {
+            if class == SB_CR && i + 1 < classes.len() && classes[i + 1] == SB_LF {
+                return i + 2
+            }
+            return i + 1
+        }
+        if class != SB_ATERM && class != SB_STERM {
+            i += 1
+            continue
+        }
+        if class == SB_ATERM && i + 1 < classes.len() {
+            let next: u8 = classes[i + 1]
+            if next == SB_NUMERIC {
+                i += 1
+                continue
+            }
+            if next == SB_UPPER && i > from {
+                let before: u8 = classes[i - 1]
+                if before == SB_UPPER || before == SB_LOWER {
+                    i += 1
+                    continue
+                }
+            }
+        }
+        var after: usize = i + 1
+        for after < classes.len() && classes[after] == SB_CLOSE {
+            after += 1
+        }
+        for after < classes.len() && classes[after] == SB_SP {
+            after += 1
+        }
+        if after == classes.len() {
+            return after
+        }
+        if class == SB_ATERM && goes_on_small(classes, after) {
+            i = after
+            continue
+        }
+        match classes[after] {
+            SB_SCONTINUE, SB_STERM, SB_ATERM => i = after
+            SB_SEP, SB_LF => return after + 1
+            SB_CR => return sentence_end(classes, after)
+            _ => return after
+        }
+    }
+    return i
+}
+
+fn sentence_ends<T>(text: []T, read: fn([]T, usize) utf16::Decoded) List<usize> {
+    var ends = List<usize>.new()
+    let classes: List<u8> = sentence_classes(text, read, mut ends)
+    var out = List<usize>.new()
+    var at: usize = 0
+    for at < classes.len() {
+        at = sentence_end(classes, at)
+        out->push(ends[at - 1])
+    }
+    return out
+}
+
+// Where each sentence ends.
+pub fn sentences(units: []u16) List<usize> {
+    return sentence_ends(units, unit_at)
+}
+
+pub fn sentences_text(text: String) List<usize> {
+    return sentence_ends(text.bytes(), utf16::decode_at)
+}

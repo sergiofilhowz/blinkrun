@@ -1,0 +1,110 @@
+import gfx::raster
+
+// A clip that cuts what was drawn in it as a whole, and not each mark: see `Painter->clip_once`.
+struct Cut {
+    // The px at its edge and outside of it.
+    edge: List<EdgePixel>,
+}
+
+struct EdgePixel {
+    // Its place among the px of the surface.
+    at: u32,
+    // What was there before.
+    below: u32,
+    coverage: u32,
+}
+
+// Clips to a shape in px of the surface, whatever the matrix is. What is drawn until the matching
+// `restore` is cut at the end, all at once, as cc cuts a layer with round corners when it puts it
+// on the page: two grounds on top of each other let no more through at the edge than one. The px of
+// `whole` count as covered.
+pub fn (p: mut Painter)->clip_once(shape: raster::RoundRect, whole: []raster::Region) {
+    var path = raster::Path.new()
+    path->add_round_rect(shape)
+    // A slip of the numbers is no reason to touch one more px.
+    let region: raster::Region = shape.rect.outset(-0.001, -0.001).region(p.state.region)
+    if region.is_empty() {
+        p.state.region = raster::Region{ left: 0, top: 0, right: 0, bottom: 0 }
+        return
+    }
+    p.state.region = region
+    var cut = Cut{ edge: List<EdgePixel>.new() }
+    var y: i32 = region.top
+    p.filler->start_clip(path, raster::FillRule.NonZero, region)
+    for let row = p.filler->next_row() {
+        for y < row.y {
+            cut->keep_uncovered(p, y, region.left, region.right, whole)
+            y += 1
+        }
+        cut->keep_uncovered(p, y, region.left, row.left, whole)
+        cut->keep_edge(p, row, p.filler.coverage(row), whole)
+        cut->keep_uncovered(p, y, row.right, region.right, whole)
+        y += 1
+    }
+    for y < region.bottom {
+        cut->keep_uncovered(p, y, region.left, region.right, whole)
+        y += 1
+    }
+    p.cuts->push(own cut)
+}
+
+fn (cut: mut Cut)->keep_uncovered(
+    p: Painter,
+    y: i32,
+    left: i32,
+    right: i32,
+    whole: []raster::Region,
+) {
+    for x in left..<right {
+        cut->keep(p, x, y, 0, whole)
+    }
+}
+
+// Keeps the px of a row that aren't covered as a whole.
+fn (cut: mut Cut)->keep_edge(
+    p: Painter,
+    row: raster::Row,
+    coverage: []u8,
+    whole: []raster::Region,
+) {
+    let full = u8x32.filled(255)
+    var i: usize = 0
+    for i < coverage.len() {
+        // Most of a row is inside.
+        if i + 32 <= coverage.len() {
+            let next: ?usize = (u8x32.load(coverage[i..<(i + 32)]) != full).first()
+            if next == null {
+                i += 32
+                continue
+            }
+            i += next
+        }
+        if coverage[i] != 255 {
+            cut->keep(p, row.left + i32(i), row.y, u32(coverage[i]), whole)
+        }
+        i += 1
+    }
+}
+
+fn (cut: mut Cut)->keep(p: Painter, x: i32, y: i32, coverage: u32, whole: []raster::Region) {
+    for w in whole {
+        if x >= w.left && x < w.right && y >= w.top && y < w.bottom {
+            return
+        }
+    }
+    let at: usize = p.place(x, y)
+    cut.edge->push(EdgePixel{ at: u32(at), below: p.target.pixels[at], coverage: coverage })
+}
+
+// Ends the clips begun since there were `count`, the last one first.
+fn (p: mut Painter)->end_cuts(count: usize) {
+    for p.cuts.len() > count {
+        let cut: ?Cut = p.cuts->pop()
+        if cut != null {
+            for e in cut.edge {
+                let at: usize = usize(e.at)
+                p.target.pixels[at] = between_pixels(e.below, p.target.pixels[at], e.coverage)
+            }
+        }
+    }
+}

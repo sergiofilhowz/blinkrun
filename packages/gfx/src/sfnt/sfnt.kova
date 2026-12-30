@@ -1,0 +1,780 @@
+// Font files (TrueType, OpenType, collections): tables, names, metrics, the character map and
+// advances. Reads never trust an offset of the file: past the end they give 0.
+
+import std::math
+import std::ptr
+
+// A table of the font: where it starts in the file and how long it is. Both 0 when the font has
+// none.
+pub struct Table {
+    pub at: usize = 0,
+    pub len: usize = 0,
+}
+
+// The bytes of a font file: mapped from disk, or owned when they came from the network.
+pub enum FontBytes {
+    Mapped {
+        map: ptr::Mmap,
+    },
+    Owned {
+        bytes: List<u8>,
+    },
+}
+
+// The vertical metrics and other sizes a face states, in font units.
+pub struct FaceMetrics {
+    pub units: u32,
+    pub ascent: i32,
+    pub descent: i32,
+    pub line_gap: i32,
+    // What everything but advances is measured in: the same but for fonts of pictures, whose
+    // advances are in their px.
+    pub em: u32,
+    pub x_height: i32,
+    pub cap_height: i32,
+    pub average_width: i32,
+    pub x_min: i32,
+    pub y_min: i32,
+    pub x_max: i32,
+    pub y_max: i32,
+    pub underline_position: i32,
+    pub underline_thickness: i32,
+    pub strike_position: i32,
+    pub strike_thickness: i32,
+    pub has_os2: bool,
+    // What `OS/2` calls the ascent and descent of type, those of `hhea` without it.
+    pub type_ascent: i32,
+    pub type_descent: i32,
+}
+
+// One face of a font file.
+pub struct Face {
+    source: FontBytes,
+    // The index in a collection.
+    pub index: u32,
+    pub glyph_count: u32,
+    pub metrics: FaceMetrics,
+    pub weight: u32,
+    // `usWidthClass` as a percentage.
+    pub stretch: f32,
+    pub italic: bool,
+    pub bold: bool,
+    pub fixed_pitch: bool,
+    // FreeType then hints glyphs itself.
+    pub without_instructions: bool,
+    // Hinted glyphs are scaled to whole px per em.
+    pub whole_sizes: bool,
+    // Only pictures: `metrics` and the advances are in px of the largest strike, `metrics.units` px
+    // per em.
+    pub only_bitmaps: bool,
+    strike_at: usize,
+    // The file is CFF or CFF2, not TrueType.
+    pub cff_outlines: bool,
+    pub glyf: Table,
+    pub loca: Table,
+    pub long_loca: bool,
+    pub hmtx: Table,
+    pub hmetric_count: u32,
+    // How far down a glyph takes the pen in vertical lines, and where its origin is there.
+    vmtx: Table,
+    vmetric_count: u32,
+    vorg: Table,
+    pub cmap: Table,
+    pub gsub: Table,
+    pub gpos: Table,
+    pub gdef: Table,
+    pub kern: Table,
+    pub cff: Table,
+    pub cff2: Table,
+    pub fvar: Table,
+    pub avar: Table,
+    pub gvar: Table,
+    pub hvar: Table,
+    pub mvar: Table,
+    pub cvt: Table,
+    pub cvar: Table,
+    pub fpgm: Table,
+    pub prep: Table,
+    pub hdmx: Table,
+    pub cblc: Table,
+    pub cbdt: Table,
+    pub sbix: Table,
+    pub colr: Table,
+    pub cpal: Table,
+    pub svg: Table,
+    pub names: Table,
+    pub os2: Table,
+    pub maxp: Table,
+    pub post: Table,
+    // The chosen subtable of `cmap` and its format; variation selectors (format 14).
+    cmap_at: usize,
+    cmap_format: u32,
+    cmap_symbol: bool,
+    cmap_variations: usize,
+    // Glyphs of the characters seen, in pages of 256: `page_of[c >> 8]` is a page's number, 0 when
+    // it wasn't read yet.
+    page_of: List<u16>,
+    pages: List<u16>,
+    cff_font: ?Cff,
+}
+
+pub fn be16(b: []u8, at: usize) u32 {
+    if at + 2 > b.len() {
+        return 0
+    }
+    return (u32(b[at]) << 8) | u32(b[at + 1])
+}
+
+pub fn be16s(b: []u8, at: usize) i32 {
+    return i32(i16.wrap(be16(b, at)))
+}
+
+pub fn be24(b: []u8, at: usize) u32 {
+    if at + 3 > b.len() {
+        return 0
+    }
+    return (u32(b[at]) << 16) | (u32(b[at + 1]) << 8) | u32(b[at + 2])
+}
+
+pub fn be32(b: []u8, at: usize) u32 {
+    if at + 4 > b.len() {
+        return 0
+    }
+    return (u32(b[at]) << 24) | (u32(b[at + 1]) << 16) | (u32(b[at + 2]) << 8) | u32(b[at + 3])
+}
+
+pub fn byte_at(b: []u8, at: usize) u32 {
+    if at >= b.len() {
+        return 0
+    }
+    return u32(b[at])
+}
+
+// A four-letter tag as the number the file holds.
+pub fn tag(name: String) u32 {
+    return be32(name, 0)
+}
+
+fn (f: FontBytes).all() []u8 in f {
+    match f {
+        FontBytes.Mapped => return f.map.bytes()
+        FontBytes.Owned => return f.bytes
+    }
+}
+
+// The whole file.
+pub fn (f: Face).bytes() []u8 in f {
+    return f.source.all()
+}
+
+// How many faces a file holds: 0 when it is no font.
+pub fn count_faces(b: []u8) u32 {
+    match be32(b, 0) {
+        0x74746366 => return be32(b, 8)
+        0x00010000, 0x4F54544F, 0x74727565 => return 1
+        _ => return 0
+    }
+}
+
+fn find_offsets(b: []u8, index: u32) ?usize {
+    if index >= count_faces(b) {
+        return null
+    }
+    if be32(b, 0) != 0x74746366 {
+        return 0
+    }
+    return usize(be32(b, 12 + usize(index) * 4))
+}
+
+// Reads face `index` of a file, null when it isn't a font this package can use.
+pub fn Face.open(source: own FontBytes, index: u32) ?Face {
+    let start: ?usize = find_offsets(source.all(), index)
+    if start == null {
+        return null
+    }
+    let none = Table{ .. }
+    var face = Face{
+        source: own source,
+        index: index,
+        glyph_count: 0,
+        metrics: FaceMetrics{
+            units: 0,
+            ascent: 0,
+            descent: 0,
+            line_gap: 0,
+            em: 0,
+            x_height: 0,
+            cap_height: 0,
+            average_width: 0,
+            x_min: 0,
+            y_min: 0,
+            x_max: 0,
+            y_max: 0,
+            underline_position: 0,
+            underline_thickness: 0,
+            strike_position: 0,
+            strike_thickness: 0,
+            has_os2: false,
+            type_ascent: 0,
+            type_descent: 0,
+        },
+        weight: 400,
+        stretch: 100.0,
+        italic: false,
+        bold: false,
+        fixed_pitch: false,
+        without_instructions: false,
+        whole_sizes: false,
+        only_bitmaps: false,
+        strike_at: 0,
+        cff_outlines: false,
+        glyf: none,
+        loca: none,
+        long_loca: false,
+        hmtx: none,
+        hmetric_count: 0,
+        vmtx: none,
+        vmetric_count: 0,
+        vorg: none,
+        cmap: none,
+        gsub: none,
+        gpos: none,
+        gdef: none,
+        kern: none,
+        cff: none,
+        cff2: none,
+        fvar: none,
+        avar: none,
+        gvar: none,
+        hvar: none,
+        mvar: none,
+        cvt: none,
+        cvar: none,
+        fpgm: none,
+        prep: none,
+        hdmx: none,
+        cblc: none,
+        cbdt: none,
+        sbix: none,
+        colr: none,
+        cpal: none,
+        svg: none,
+        names: none,
+        os2: none,
+        maxp: none,
+        post: none,
+        cmap_at: 0,
+        cmap_format: 0,
+        cmap_symbol: false,
+        cmap_variations: 0,
+        page_of: List<u16>.new(),
+        pages: List<u16>.new(),
+        cff_font: null,
+    }
+    if !face->read_tables(start) {
+        return null
+    }
+    if face.cff_outlines {
+        face.cff_font = face.read_cff()
+    }
+    return face
+}
+
+// A table of the file by its four letters, cut at the end of the file; empty when there is none.
+fn (f: Face).find_table(start: usize, name: String) Table {
+    let b: []u8 = f.bytes()
+    let wanted: u32 = tag(name)
+    for i in 0..<usize(be16(b, start + 4)) {
+        let entry: usize = start + 12 + i * 16
+        let at: usize = usize(be32(b, entry + 8))
+        if be32(b, entry) == wanted && at < b.len() {
+            return Table{ at: at, len: usize(math::min(be32(b, entry + 12), u32(b.len() - at))) }
+        }
+    }
+    return Table{ .. }
+}
+
+fn (f: mut Face)->read_tables(start: usize) bool {
+    let head: Table = f.find_table(start, "head")
+    let hhea: Table = f.find_table(start, "hhea")
+    f.glyf = f.find_table(start, "glyf")
+    f.loca = f.find_table(start, "loca")
+    f.hmtx = f.find_table(start, "hmtx")
+    f.vmtx = f.find_table(start, "vmtx")
+    f.vorg = f.find_table(start, "VORG")
+    f.cmap = f.find_table(start, "cmap")
+    f.gsub = f.find_table(start, "GSUB")
+    f.gpos = f.find_table(start, "GPOS")
+    f.gdef = f.find_table(start, "GDEF")
+    f.kern = f.find_table(start, "kern")
+    f.cff = f.find_table(start, "CFF ")
+    f.cff2 = f.find_table(start, "CFF2")
+    f.fvar = f.find_table(start, "fvar")
+    f.avar = f.find_table(start, "avar")
+    f.gvar = f.find_table(start, "gvar")
+    f.hvar = f.find_table(start, "HVAR")
+    f.mvar = f.find_table(start, "MVAR")
+    f.cvt = f.find_table(start, "cvt ")
+    f.cvar = f.find_table(start, "cvar")
+    f.fpgm = f.find_table(start, "fpgm")
+    f.prep = f.find_table(start, "prep")
+    f.hdmx = f.find_table(start, "hdmx")
+    f.cblc = f.find_table(start, "CBLC")
+    f.cbdt = f.find_table(start, "CBDT")
+    f.sbix = f.find_table(start, "sbix")
+    f.colr = f.find_table(start, "COLR")
+    f.cpal = f.find_table(start, "CPAL")
+    f.svg = f.find_table(start, "SVG ")
+    f.names = f.find_table(start, "name")
+    f.os2 = f.find_table(start, "OS/2")
+    f.maxp = f.find_table(start, "maxp")
+    f.post = f.find_table(start, "post")
+    if f.maxp.len < 6 || head.len < 54 {
+        return false
+    }
+    f.cff_outlines = f.glyf.len == 0 && (f.cff.len > 0 || f.cff2.len > 0)
+    f.glyph_count = be16(f.bytes(), f.maxp.at + 4)
+    f.long_loca = be16(f.bytes(), head.at + 50) != 0
+    f.whole_sizes = (be16(f.bytes(), head.at + 16) & 8) != 0
+    f.metrics = read_metrics(f.bytes(), head, hhea, f.os2, f.post)
+    if f.metrics.units == 0 {
+        return false
+    }
+    f.hmetric_count = be16(f.bytes(), hhea.at + 34)
+    if usize(f.hmetric_count) * 4 > f.hmtx.len {
+        f.hmetric_count = u32(f.hmtx.len / 4)
+    }
+    let vhea: Table = f.find_table(start, "vhea")
+    f.vmetric_count = math::min(be16(f.bytes(), vhea.at + 34), u32(f.vmtx.len / 4))
+    if vhea.len < 36 {
+        f.vmetric_count = 0
+    }
+    f.without_instructions = (
+        !f.cff_outlines
+        && f.fpgm.len == 0
+        && f.prep.len == 0
+        && (be16(f.bytes(), f.maxp.at + 26) == 0)
+    )
+    f.fixed_pitch = f.post.len >= 16 && be32(f.bytes(), f.post.at + 12) != 0
+    let mac_style: u32 = be16(f.bytes(), head.at + 44)
+    f.bold = (mac_style & 1) != 0
+    f.italic = (mac_style & 2) != 0
+    if f.os2.len >= 64 {
+        f.weight = be16(f.bytes(), f.os2.at + 4)
+        f.stretch = stretch_of(be16(f.bytes(), f.os2.at + 6))
+        let selection: u32 = be16(f.bytes(), f.os2.at + 62)
+        f.bold = (selection & 0x20) != 0
+        f.italic = (selection & 0x201) != 0
+    } else if f.bold {
+        f.weight = 700
+    }
+    if f.glyf.len == 0 && !f.cff_outlines {
+        let strike: ?Strike = f.largest_strike()
+        if strike == null {
+            return false
+        }
+        f.only_bitmaps = true
+        f.strike_at = strike.at
+        f.metrics.units = strike.ppem
+    }
+    f->choose_cmap()
+    return true
+}
+
+fn stretch_of(class: u32) f32 {
+    match class {
+        1 => return 50.0
+        2 => return 62.5
+        3 => return 75.0
+        4 => return 87.5
+        6 => return 112.5
+        7 => return 125.0
+        8 => return 150.0
+        9 => return 200.0
+        _ => return 100.0
+    }
+}
+
+// The rules of FreeType and Skia: `hhea`, unless `OS/2` asks for its typographic values; the
+// Windows ones when `hhea` says nothing.
+fn read_metrics(b: []u8, head: Table, hhea: Table, os2: Table, post: Table) FaceMetrics {
+    var m = FaceMetrics{
+        units: be16(b, head.at + 18),
+        ascent: be16s(b, hhea.at + 4),
+        descent: be16s(b, hhea.at + 6),
+        line_gap: be16s(b, hhea.at + 8),
+        em: be16(b, head.at + 18),
+        x_height: 0,
+        cap_height: 0,
+        average_width: 0,
+        x_min: be16s(b, head.at + 36),
+        y_min: be16s(b, head.at + 38),
+        x_max: be16s(b, head.at + 40),
+        y_max: be16s(b, head.at + 42),
+        underline_position: 0,
+        underline_thickness: 0,
+        strike_position: 0,
+        strike_thickness: 0,
+        has_os2: os2.len >= 68,
+        type_ascent: be16s(b, hhea.at + 4),
+        type_descent: be16s(b, hhea.at + 6),
+    }
+    if post.len >= 12 {
+        m.underline_position = be16s(b, post.at + 8)
+        m.underline_thickness = be16s(b, post.at + 10)
+    }
+    if !m.has_os2 {
+        return m
+    }
+    m.average_width = be16s(b, os2.at + 2)
+    m.strike_thickness = be16s(b, os2.at + 26)
+    m.strike_position = be16s(b, os2.at + 28)
+    if os2.len >= 72 {
+        m.type_ascent = be16s(b, os2.at + 68)
+        m.type_descent = be16s(b, os2.at + 70)
+    }
+    let typographic: bool = (be16(b, os2.at + 62) & 0x80) != 0
+    if typographic || (m.ascent == 0 && m.descent == 0) {
+        m.ascent = be16s(b, os2.at + 68)
+        m.descent = be16s(b, os2.at + 70)
+        m.line_gap = be16s(b, os2.at + 72)
+        if m.ascent == 0 && m.descent == 0 {
+            m.ascent = i32(be16(b, os2.at + 74))
+            m.descent = -i32(be16(b, os2.at + 76))
+            m.line_gap = 0
+        }
+    }
+    if be16(b, os2.at) >= 2 && os2.len >= 90 {
+        m.x_height = be16s(b, os2.at + 86)
+        m.cap_height = be16s(b, os2.at + 88)
+    }
+    return m
+}
+
+// The best Unicode map, in HarfBuzz's order of preference.
+fn (f: mut Face)->choose_cmap() {
+    let count: usize = usize(be16(f.bytes(), f.cmap.at + 2))
+    var best: u32 = 0
+    for i in 0..<count {
+        let at: usize = f.cmap.at + 4 + i * 8
+        let platform: u32 = be16(f.bytes(), at)
+        let encoding: u32 = be16(f.bytes(), at + 2)
+        let sub: usize = f.cmap.at + usize(be32(f.bytes(), at + 4))
+        let format: u32 = be16(f.bytes(), sub)
+        if format == 14 {
+            f.cmap_variations = sub
+            continue
+        }
+        let rank: u32 = rank_cmap(platform, encoding)
+        if (
+            rank > best
+            && (
+                format == 4
+                || format == 12
+                || format == 6
+                || format == 0
+                || format == 13
+                || format == 10
+            )
+        ) {
+            best = rank
+            f.cmap_at = sub
+            f.cmap_format = format
+            f.cmap_symbol = platform == 3 && encoding == 0
+        }
+    }
+}
+
+fn rank_cmap(platform: u32, encoding: u32) u32 {
+    if platform == 3 {
+        match encoding {
+            10 => return 9
+            1 => return 6
+            0 => return 1
+            _ => return 0
+        }
+    }
+    if platform == 0 && encoding <= 6 && encoding != 5 {
+        if encoding == 6 {
+            return 8
+        }
+        if encoding == 4 {
+            return 7
+        }
+        return 2 + encoding
+    }
+    if platform == 1 && encoding == 0 {
+        return 1
+    }
+    return 0
+}
+
+fn (f: Face).read_glyph(c: u32) u32 {
+    let b: []u8 = f.bytes()
+    let at: usize = f.cmap_at
+    match f.cmap_format {
+        4 => return find_format4(b, at, c)
+        12, 13 => return find_format12(b, at, c, f.cmap_format == 13)
+        6 => {
+            let first: u32 = be16(b, at + 6)
+            if c < first || c - first >= be16(b, at + 8) {
+                return 0
+            }
+            return be16(b, at + 10 + usize(c - first) * 2)
+        }
+        10 => {
+            let first: u32 = be32(b, at + 12)
+            if c < first || c - first >= be32(b, at + 16) {
+                return 0
+            }
+            return be16(b, at + 20 + usize(c - first) * 2)
+        }
+        0 => {
+            if at == 0 || c >= 256 {
+                return 0
+            }
+            return byte_at(b, at + 6 + usize(c))
+        }
+        _ => return 0
+    }
+}
+
+fn find_format4(b: []u8, at: usize, c: u32) u32 {
+    if c > 0xFFFF {
+        return 0
+    }
+    let double_count: usize = usize(be16(b, at + 6))
+    let ends: usize = at + 14
+    var low: usize = 0
+    var high: usize = double_count / 2
+    for low < high {
+        let middle: usize = (low + high) / 2
+        if be16(b, ends + middle * 2) < c {
+            low = middle + 1
+        } else {
+            high = middle
+        }
+    }
+    if low * 2 >= double_count {
+        return 0
+    }
+    let starts: usize = ends + double_count + 2
+    let start: u32 = be16(b, starts + low * 2)
+    if c < start {
+        return 0
+    }
+    let delta: u32 = be16(b, starts + double_count + low * 2)
+    let offset_at: usize = starts + double_count * 2 + low * 2
+    let offset: u32 = be16(b, offset_at)
+    if offset == 0 {
+        return (c + delta) & 0xFFFF
+    }
+    let glyph: u32 = be16(b, offset_at + usize(offset) + usize(c - start) * 2)
+    if glyph == 0 {
+        return 0
+    }
+    return (glyph + delta) & 0xFFFF
+}
+
+fn find_format12(b: []u8, at: usize, c: u32, same: bool) u32 {
+    var low: usize = 0
+    var high: usize = usize(be32(b, at + 12))
+    for low < high {
+        let middle: usize = (low + high) / 2
+        let group: usize = at + 16 + middle * 12
+        if c < be32(b, group) {
+            high = middle
+        } else if c > be32(b, group + 4) {
+            low = middle + 1
+        } else if same {
+            return be32(b, group + 8)
+        } else {
+            return be32(b, group + 8) + (c - be32(b, group))
+        }
+    }
+    return 0
+}
+
+// The glyph of a character, 0 when the face has none.
+pub fn (f: mut Face)->glyph(c: u32) u32 {
+    let page: usize = usize(c >> 8)
+    if page >= f.page_of.len() {
+        if page > 0x10FF {
+            return 0
+        }
+        for f.page_of.len() <= page {
+            f.page_of->push(0)
+        }
+    }
+    if f.page_of[page] == 0 {
+        f->read_page(u32(page))
+    }
+    return u32(f.pages[(usize(f.page_of[page]) - 1) * 256 + usize(c & 0xFF)])
+}
+
+fn (f: mut Face)->read_page(page: u32) {
+    for i in u32(0)..<256 {
+        let c: u32 = (page << 8) | i
+        var glyph: u32 = f.read_glyph(c)
+        if glyph == 0 && f.cmap_symbol && c <= 0xFF {
+            glyph = f.read_glyph(0xF000 + c)
+        }
+        if glyph >= f.glyph_count {
+            glyph = 0
+        }
+        f.pages->push(u16(glyph))
+    }
+    f.page_of[usize(page)] = u16(f.pages.len() / 256)
+}
+
+// The glyph of a character with a variation selector: null when the font has no such pair, 0 when
+// the pair's glyph is the character's own.
+pub fn (f: Face).variation_glyph(c: u32, selector: u32) ?u32 {
+    if f.cmap_variations == 0 {
+        return null
+    }
+    let b: []u8 = f.bytes()
+    let count: usize = usize(be32(b, f.cmap_variations + 6))
+    for i in 0..<count {
+        let at: usize = f.cmap_variations + 10 + i * 11
+        if be24(b, at) != selector {
+            continue
+        }
+        let default: usize = usize(be32(b, at + 3))
+        if default != 0 && in_default_ranges(b, f.cmap_variations + default, c) {
+            return 0
+        }
+        let other: usize = usize(be32(b, at + 7))
+        if other == 0 {
+            return null
+        }
+        return find_variation(b, f.cmap_variations + other, c)
+    }
+    return null
+}
+
+fn in_default_ranges(b: []u8, at: usize, c: u32) bool {
+    for i in 0..<usize(be32(b, at)) {
+        let range: usize = at + 4 + i * 4
+        let start: u32 = be24(b, range)
+        if c >= start && c <= start + byte_at(b, range + 3) {
+            return true
+        }
+    }
+    return false
+}
+
+fn find_variation(b: []u8, at: usize, c: u32) ?u32 {
+    var low: usize = 0
+    var high: usize = usize(be32(b, at))
+    for low < high {
+        let middle: usize = (low + high) / 2
+        let entry: usize = at + 4 + middle * 5
+        let value: u32 = be24(b, entry)
+        if value == c {
+            return be16(b, entry + 3)
+        }
+        if value < c {
+            low = middle + 1
+        } else {
+            high = middle
+        }
+    }
+    return null
+}
+
+// The advance of a glyph in font units, without variations.
+pub fn (f: Face).advance(glyph: u32) u32 {
+    if f.only_bitmaps {
+        let picture: ?Bitmap = f.bitmap(glyph)
+        if picture != null {
+            return u32(picture.advance)
+        }
+    }
+    if f.hmetric_count == 0 {
+        return 0
+    }
+    var i: u32 = glyph
+    if i >= f.hmetric_count {
+        i = f.hmetric_count - 1
+    }
+    let advance: u32 = be16(f.bytes(), f.hmtx.at + usize(i) * 4)
+    if f.only_bitmaps && f.metrics.em > 0 {
+        // A glyph without a picture, such as the space.
+        return (advance * f.metrics.units + f.metrics.em / 2) / f.metrics.em
+    }
+    return advance
+}
+
+// The left side bearing of a glyph in font units.
+pub fn (f: Face).left_bearing(glyph: u32) i32 {
+    if glyph < f.hmetric_count {
+        return be16s(f.bytes(), f.hmtx.at + usize(glyph) * 4 + 2)
+    }
+    let at: usize = usize(f.hmetric_count) * 4 + usize(glyph - f.hmetric_count) * 2
+    if at + 2 > f.hmtx.len {
+        return 0
+    }
+    return be16s(f.bytes(), f.hmtx.at + at)
+}
+
+// How far down the pen goes for a glyph in a vertical line, in units of `metrics.em` px per em.
+// Null when the font doesn't say.
+pub fn (f: Face).down_advance(glyph: u32) ?u32 {
+    if f.vmetric_count == 0 {
+        return null
+    }
+    let i: u32 = math::min(glyph, f.vmetric_count - 1)
+    return be16(f.bytes(), f.vmtx.at + usize(i) * 4)
+}
+
+// The room above a glyph in a vertical line.
+pub fn (f: Face).top_bearing(glyph: u32) ?i32 {
+    if f.vmetric_count == 0 {
+        return null
+    }
+    if glyph < f.vmetric_count {
+        return be16s(f.bytes(), f.vmtx.at + usize(glyph) * 4 + 2)
+    }
+    let at: usize = usize(f.vmetric_count) * 4 + usize(glyph - f.vmetric_count) * 2
+    if at + 2 > f.vmtx.len {
+        return 0
+    }
+    return be16s(f.bytes(), f.vmtx.at + at)
+}
+
+// How far above the baseline a glyph hangs from in a vertical line, by the table that says so.
+// Chromium passes over a table that names no glyph, whatever it says of all of them.
+pub fn (f: Face).stated_origin(glyph: u32) ?i32 {
+    if f.vorg.len < 12 {
+        return null
+    }
+    let b: []u8 = f.bytes()
+    var low: usize = 0
+    var high: usize = math::min(usize(be16(b, f.vorg.at + 6)), (f.vorg.len - 8) / 4)
+    if high == 0 {
+        return null
+    }
+    for low < high {
+        let middle: usize = (low + high) / 2
+        let row: usize = f.vorg.at + 8 + middle * 4
+        let here: u32 = be16(b, row)
+        if here == glyph {
+            return be16s(b, row + 2)
+        }
+        if here < glyph {
+            low = middle + 1
+        } else {
+            high = middle
+        }
+    }
+    return be16s(b, f.vorg.at + 4)
+}
+
+// The width that `hmtx` gives a glyph, in the same units.
+pub fn (f: Face).stated_width(glyph: u32) u32 {
+    if f.hmetric_count == 0 {
+        return 0
+    }
+    return be16(f.bytes(), f.hmtx.at + usize(math::min(glyph, f.hmetric_count - 1)) * 4)
+}

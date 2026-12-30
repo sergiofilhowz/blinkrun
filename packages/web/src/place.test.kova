@@ -1,0 +1,29 @@
+import jsvm
+import jslib
+import std::testing
+
+// The language and the time zone of a tab.
+
+const QUESTIONS: String = "const o = new Intl.DateTimeFormat().resolvedOptions(), d = new Date(1700000000000); [d.getTimezoneOffset(), o.locale, o.timeZone, navigator.language, d.toLocaleString().replace(/\\s/g, ' '), (1234.5).toLocaleString()].join(' | ')"
+
+fn told_by(locale: String, timezone: String) String {
+    let template: Tab = Tab.template(jslib::template())
+    var tab: Tab = template.open(
+        TabOptions{ locale: locale.clone(), timezone: timezone.clone(), .. },
+    )
+    let r: jsvm::Value!jsvm::Thrown = tab.vm->evaluate(mut tab.page, QUESTIONS, "")
+    if r.error != null {
+        return "threw"
+    }
+    return tab.vm->inspect(mut tab.page, r)
+}
+
+test "a tab speaks its language in its time zone" {
+    testing::expect(
+        told_by("en-US", "") == "0 | en-US | UTC | en-US | 11/14/2023, 10:13:20 PM | 1,234.5",
+    )
+    testing::expect(
+        told_by("pt-BR", "America/Sao_Paulo")
+        == "180 | pt-BR | America/Sao_Paulo | pt-BR | 14/11/2023, 19:13:20 | 1.234,5",
+    )
+}

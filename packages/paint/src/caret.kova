@@ -1,0 +1,66 @@
+// The caret of a field or an editable text.
+
+import css
+import dom
+import gfx
+import layout
+
+// The block whose lines have the caret, 0 for none.
+fn (page: Page).caret_root() layout::BoxId {
+    let node: dom::NodeId = page.state.caret_node
+    if node == 0 {
+        return 0
+    }
+    let t: layout::Tree = page.layout.tree
+    let b: layout::BoxId = page.layout.box_of(node)
+    if b == 0 {
+        return 0
+    }
+    if t.kind(b) == layout::BoxKind.Text || t.kind(b) == layout::BoxKind.Inline {
+        return t.line_root(t.parent(b))
+    }
+    // The editor of a field.
+    var at: layout::BoxId = t.first(b)
+    for at != 0 && t.has(b, layout::CONTROL) {
+        if t.part(at) == layout::Part.InnerEditor {
+            return at
+        }
+        let below: layout::BoxId = t.first(at)
+        if below != 0 && t.part(at) != layout::Part.Placeholder {
+            at = below
+        } else {
+            at = t.next(at)
+        }
+    }
+    return b
+}
+
+// The caret is a layer of its own, shown or not. Its place counts in whole px from the block's,
+// which may be between two.
+fn (r: mut Recorder)->caret(page: Page, source: layout::StyleSource, root: layout::BoxId) {
+    let at: Place = r.places[usize(root)]
+    let s: css::Style = source.style(page.layout.tree.style(root).id)
+    var c: layout::Rect = page.state.caret
+    let moved_by: layout::Matrix = r.list.screen_matrix(at.transform, 1.0)
+    let left: i32 = at.x + layout::lu(f32(moved_by.m[3]))
+    c.x = left + (c.x - left) / 64 * 64
+    var effect: EffectNode = EffectNode.plain(at.effect, 0, at.inner_clip)
+    effect.direct = true
+    effect.parts = true
+    r.list.effects->push(own effect)
+    // It is given where it stands in the viewport.
+    r->under(0, at.inner_clip, u32(r.list.effects.len() - 1))
+    let color: gfx::Color
+    if c.w > 0 && s.caret_color_auto {
+        color = color_of(s.color)
+    } else if c.w > 0 {
+        color = color_of(s.caret_color)
+    } else {
+        color = CLEAR
+    }
+    var m: Mark = MarkKind.Rect.plain_mark()
+    m.rect = snapped(c.x, c.y, layout::imax(c.w, 64), layout::imax(c.h, 64))
+    m.bounds = m.rect
+    m.color = color
+    r.list.marks->push(m)
+}

@@ -1,0 +1,267 @@
+import jsvm
+import jslib
+import net::url
+import std::testing
+
+// Loads a document into the tab, as the loop does, with frames until nobody asks for one.
+fn (tab: mut Tab)->visit(template: Tab, address: String, text: String) {
+    var now: f64 = tab.page.clock.origin + 60000.0
+    // The time of the document begins here: the navigation goes by the same clock as the frames.
+    tab->run_tasks(template, now)
+    tab->navigate(tab.page.frame, address, "", NavigationKind.Push)
+    for it in tab->take_io() {
+        match it {
+            IoRequest.Fetch => {
+                let parsed: ?url::Url = url::Url.parse(address, null)
+                if parsed == null {
+                    panic("no address")
+                }
+                let id: u32 = it.request.id
+                tab->finish(IoEvent.Head{ id: id, answer: answer_as(parsed, "text/html") })
+                tab->finish(IoEvent.Body{ id: id, bytes: List<u8>.from(text.bytes()) })
+                tab->finish(IoEvent.End{ id: id })
+            }
+            _ => {}
+        }
+    }
+    for _ in 0..<10 {
+        now += 16.0
+        tab->run_tasks(template, now)
+        if tab.page.wants_frame() {
+            tab->render(now)
+        }
+    }
+}
+
+fn (tab: mut Tab)->noted() String {
+    let seen: jsvm::Value!jsvm::Thrown = tab.vm->evaluate(
+        mut tab.page,
+        "log.join(' ') + ' ' + b.matches(':hover')",
+        "",
+    )
+    if seen.error != null {
+        return "an error"
+    }
+    return tab.vm.text(seen).clone()
+}
+
+// What Chromium 145 told in the same steps, after `load` each time.
+test "the mouse stays over a document that comes" {
+    let template: Tab = Tab.template(jslib::template())
+    var tab: Tab = template.open(TabOptions{ .. })
+    let text: String = "<!doctype html><button id=b style='width:200px;height:80px'>x</button><script>log=[];for(const n of ['pointerover','pointerenter','pointermove','mouseover','mouseenter','mousemove'])b.addEventListener(n,e=>log.push(n+e.clientX+','+e.buttons))</script>"
+    let entered: String = "pointerover50,0 pointerenter50,0 mouseover50,0 mouseenter50,0 true"
+    tab->visit(template, "http://a.test/one", text)
+    testing::expect(tab->noted() == " false")
+    tab->mouse(MouseKind.Move, Point{ x: 50.0, y: 40.0 }, 0, 0, 0, 0)
+    tab->visit(template, "http://a.test/two", text)
+    testing::expect(tab->noted() == entered)
+    // Nothing is held for it, also when a button is down.
+    tab->mouse(MouseKind.Down, Point{ x: 50.0, y: 40.0 }, 0, 1, 1, 0)
+    tab->visit(template, "http://www.a.test/three", text)
+    testing::expect(tab->noted() == entered)
+    // Another site has a renderer of its own.
+    tab->visit(template, "http://b.test/", text)
+    testing::expect(tab->noted() == " false")
+}
+
+// Runs the tab for a time, with a frame whenever one is due.
+fn (tab: mut Tab)->pass(template: Tab, from: f64, ms: f64) f64 {
+    var now: f64 = from
+    for now < from + ms {
+        now += 16.0
+        tab->run_tasks(template, now)
+        let next: ?f64 = tab.next_deadline()
+        if tab.page.wants_frame() || (next != null && next <= now) {
+            tab->render(now)
+        }
+    }
+    return now
+}
+
+struct StillCase {
+    // The style of `b`, which is where the mouse is but for that, and what a script does then.
+    style: String,
+    script: String,
+    // Chromium 145: what `mouseover` told in the half second after it, with the last element that
+    // `:hover` matches.
+    told: String,
+}
+
+fn still_cases() List<StillCase> {
+    return List<StillCase>.from([
+        // An animation of `transform` is told of when it begins and when it has ended, for `none`
+        // becomes something and is `none` again.
+        StillCase{ style: "", script: "b.style.animation='up .3s linear'", told: "body b | b" },
+        StillCase{
+            style: "display:none",
+            script: "b.style.display='';b.style.animation='up .3s linear'",
+            told: "b | b",
+        },
+        StillCase{
+            style: "",
+            script: "b.animate([{transform:'translateY(400px)'},{transform:'none'}],300)",
+            told: "body b | b",
+        },
+        StillCase{
+            style: "transform:translateY(400px)",
+            script: "b.style.transition='transform .3s linear';b.offsetTop;b.style.transform='none'",
+            told: "b | b",
+        },
+        // It isn't while it runs, nor when something else than `none` stays.
+        StillCase{
+            style: "transform:translateY(400px)",
+            script: "b.animate([{transform:'translateY(400px)'},{transform:'translateY(-400px)'}],300)",
+            told: " | body",
+        },
+        StillCase{
+            style: "transform:translateY(400px)",
+            script: "b.style.transition='transform .3s linear';b.offsetTop;b.style.transform='translateY(0px)'",
+            told: " | body",
+        },
+        // One of `left` is, all the while.
+        StillCase{
+            style: "",
+            script: "b.animate([{left:'400px'},{left:'0px'}],300)",
+            told: "body b | b",
+        },
+        // By script.
+        StillCase{
+            style: "",
+            script: "b.style.transform='translateY(400px)'",
+            told: "body | body",
+        },
+        StillCase{
+            style: "transform:translateY(400px)",
+            script: "b.style.transform='none'",
+            told: "b | b",
+        },
+        StillCase{
+            style: "transform:translateY(400px)",
+            script: "b.style.transform='translateY(1px)'",
+            told: " | body",
+        },
+        StillCase{
+            style: "transform:translateY(1px)",
+            script: "b.style.transform='translateY(400px)'",
+            told: " | b",
+        },
+        StillCase{ style: "", script: "b.style.left='400px'", told: "body | body" },
+        StillCase{ style: "", script: "b.style.visibility='hidden'", told: " | b" },
+        StillCase{ style: "", script: "b.style.pointerEvents='none'", told: " | b" },
+        StillCase{ style: "", script: "scrollTo(0,600)", told: "body | body" },
+        // A stacking context that comes or goes is a layout: the change in silence before it is
+        // found out then.
+        StillCase{
+            style: "",
+            script: "b.style.pointerEvents='none';b.style.opacity=.5",
+            told: "body | body",
+        },
+        StillCase{
+            style: "opacity:.5",
+            script: "b.style.pointerEvents='none';b.style.opacity=.6",
+            told: " | b",
+        },
+        StillCase{
+            style: "",
+            script: "b.style.pointerEvents='none';b.style.zIndex=1",
+            told: "body | body",
+        },
+        StillCase{
+            style: "z-index:1",
+            script: "b.style.pointerEvents='none';b.style.zIndex=2",
+            told: " | b",
+        },
+        // Where one stays, a transform that comes, or is over, is none.
+        StillCase{
+            style: "z-index:1",
+            script: "b.style.transform='translateY(400px)'",
+            told: " | b",
+        },
+        StillCase{
+            style: "z-index:1",
+            script: "b.animate([{transform:'translateY(400px)'},{transform:'none'}],300)",
+            told: " | b",
+        },
+        StillCase{
+            style: "",
+            script: "b.style.pointerEvents='none';b.style.clipPath='inset(1px)'",
+            told: "body | body",
+        },
+        StillCase{
+            style: "",
+            script: "b.style.pointerEvents='none';b.append(document.createComment('x'))",
+            told: " | b",
+        },
+        StillCase{
+            style: "",
+            script: "b.style.pointerEvents='none';b.append('x')",
+            told: "body | body",
+        },
+    ])
+}
+
+const STILL_PAGE: String = "<!doctype html><style>@keyframes up{from{transform:translateY(400px)}to{transform:none}}body{margin:0;height:3000px}#b{position:absolute;left:0;top:0;width:200px;height:200px}</style>"
+
+const STILL_LOG: String = "log=[];document.addEventListener('mouseover',e=>log.push(e.target.id||e.target.localName))"
+
+// Two more frames, as while Chromium was measured: a doubt alone asks for none.
+const STILL_FRAMES: String = "requestAnimationFrame(()=>requestAnimationFrame(()=>{}))"
+
+const STILL_ANSWER: String = "log.join(' ')+' | '+[...document.querySelectorAll(':hover')].map(e=>e.id||e.localName).pop()"
+
+fn (tab: mut Tab)->run_script(text: String) String {
+    let seen: jsvm::Value!jsvm::Thrown = tab.vm->evaluate(mut tab.page, text, "")
+    if seen.error != null {
+        return "an error"
+    }
+    tab.page->after_task(mut tab.vm)
+    if !seen.is_string() {
+        return ""
+    }
+    return tab.vm.text(seen).clone()
+}
+
+test "what tells of a mouse that stands still" {
+    let template: Tab = Tab.template(jslib::template())
+    for it in still_cases() {
+        var tab: Tab = template.open(TabOptions{ .. })
+        tab->visit(
+            template,
+            "http://a.test/",
+            "${STILL_PAGE}<div id=b style=\"${it.style}\"></div>",
+        )
+        tab->mouse(MouseKind.Move, Point{ x: 100.0, y: 100.0 }, 0, 0, 0, 0)
+        var now: f64 = tab->pass(template, tab.page.clock.origin + 200.0, 100.0)
+        tab->run_script(STILL_LOG)
+        tab->run_script("${it.script};${STILL_FRAMES}")
+        now = tab->pass(template, now, 500.0)
+        let told: String = tab->run_script(STILL_ANSWER)
+        if told != it.told {
+            panic("${it.style} ${it.script}: ${told}")
+        }
+    }
+}
+
+// A picture is a frame of its own: what was in doubt is looked at.
+test "a picture looks at what is under the mouse" {
+    let template: Tab = Tab.template(jslib::template())
+    var tab: Tab = template.open(TabOptions{ .. })
+    tab->visit(
+        template,
+        "http://a.test/",
+        "${STILL_PAGE}<div id=b></div><p id=d style='position:absolute;left:500px'>d",
+    )
+    tab->mouse(MouseKind.Move, Point{ x: 100.0, y: 100.0 }, 0, 0, 0, 0)
+    var now: f64 = tab->pass(template, tab.page.clock.origin + 200.0, 100.0)
+    tab->run_script(STILL_LOG)
+    tab->run_script("b.style.pointerEvents='none'")
+    now = tab->pass(template, now, 100.0)
+    tab->paint(Paint{ .. })
+    testing::expect(tab->run_script(STILL_ANSWER) == " | b")
+    tab->run_script("d.style.width='30px'")
+    tab->pass(template, now, 100.0)
+    testing::expect(tab->run_script(STILL_ANSWER) == " | b")
+    tab->paint(Paint{ .. })
+    testing::expect(tab->run_script(STILL_ANSWER) == "body | body")
+}

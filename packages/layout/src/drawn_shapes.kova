@@ -1,0 +1,803 @@
+// The shapes of drawings as paths, the boxes around them, and what is at a point of a drawing.
+
+import css
+import dom
+import dom::names
+import gfx::raster
+import std::math
+
+// ---- shapes -------------------------------------------------------------------------------------
+
+// The path of a shape in its own units; null when it shows nothing.
+pub fn (g: Drawings).outline(
+    source: StyleSource,
+    node: dom::NodeId,
+    s: css::Style,
+    at: Spot,
+) ?raster::Path {
+    let t: css::StyleTables = source.tables()
+    let name: dom::Atom = g.dom.node(node).name
+    var out = raster::Path.new()
+    if name == names::PATH {
+        if s.path != 0 {
+            out = path_of_data(t.texts[usize(s.path)])
+        } else {
+            out = path_of_data(g.dom.attribute(node, names::TAG_D) ?? "")
+        }
+    } else if name == names::RECT {
+        let box: raster::RoundRect = round_box(t, s, at)
+        if box.rect.is_empty() {
+            return null
+        }
+        if box.is_plain() {
+            out->add_rect(box.rect)
+        } else {
+            add_round_box(mut out, box)
+        }
+    } else if name == names::CIRCLE || name == names::ELLIPSE {
+        let r: raster::Point = radii(t, s, name, at)
+        if r.x == 0.0 || r.y == 0.0 {
+            return null
+        }
+        let x: f32 = drawn_value(t, s, s.cx, at.w)
+        let y: f32 = drawn_value(t, s, s.cy, at.h)
+        out->add_ellipse(x, y, r.x, r.y)
+    } else if name == names::LINE {
+        let em: f32 = s.font_size / s.zoom
+        out->move_to(
+            g.given_length(node, names::TAG_X1, at.w, em),
+            g.given_length(node, names::TAG_Y1, at.h, em),
+        )
+        out->line_to(
+            g.given_length(node, names::TAG_X2, at.w, em),
+            g.given_length(node, names::TAG_Y2, at.h, em),
+        )
+    } else if name == names::POLYLINE || name == names::POLYGON {
+        let v: List<f64> = path_numbers(g.dom.attribute(node, names::POINTS) ?? "")
+        if v.len() < 2 {
+            return null
+        }
+        out->move_to(f32(v[0]), f32(v[1]))
+        for i in 1..<(v.len() / 2) {
+            out->line_to(f32(v[i * 2]), f32(v[i * 2 + 1]))
+        }
+        if name == names::POLYGON {
+            out->close()
+        }
+    } else {
+        return null
+    }
+    if out.is_empty() {
+        return null
+    }
+    return out
+}
+
+fn radii(t: css::StyleTables, s: css::Style, name: dom::Atom, at: Spot) raster::Point {
+    if name == names::CIRCLE {
+        let r: f32 = math::max(drawn_value(t, s, s.r, at.diagonal()), 0.0)
+        return raster::Point{ x: r, y: r }
+    }
+    var x: f32 = drawn_value(t, s, s.rx, at.w)
+    var y: f32 = drawn_value(t, s, s.ry, at.h)
+    if s.rx == css::Length.Auto {
+        x = y
+    }
+    if s.ry == css::Length.Auto {
+        y = x
+    }
+    return raster::Point{ x: math::max(x, 0.0), y: math::max(y, 0.0) }
+}
+
+// The box of a `rect`, which has one even when it shows nothing.
+fn round_box(t: css::StyleTables, s: css::Style, at: Spot) raster::RoundRect {
+    let x: f32 = drawn_value(t, s, s.x, at.w)
+    let y: f32 = drawn_value(t, s, s.y, at.h)
+    let w: f32 = drawn_value(t, s, s.width, at.w)
+    let h: f32 = drawn_value(t, s, s.height, at.h)
+    var rx: f32 = drawn_value(t, s, s.rx, at.w)
+    var ry: f32 = drawn_value(t, s, s.ry, at.h)
+    if s.rx == css::Length.Auto {
+        rx = ry
+    }
+    if s.ry == css::Length.Auto {
+        ry = rx
+    }
+    rx = math::clamp(rx, 0.0, math::max(w / 2.0, 0.0))
+    ry = math::clamp(ry, 0.0, math::max(h / 2.0, 0.0))
+    return raster::RoundRect{
+        rect: raster::Rect{ left: x, top: y, right: x + w, bottom: y + h },
+        x: [rx, rx, rx, rx],
+        y: [ry, ry, ry, ry],
+    }
+}
+
+// How far a control point stands from the corner, for a quarter of a circle.
+const ROUND_BEND: f32 = 0.447_715
+
+// Blink draws these corners with cubic curves, from the top left on.
+fn add_round_box(out: mut raster::Path, r: raster::RoundRect) {
+    let b: raster::Rect = r.rect
+    let x: f32 = r.x[0]
+    let y: f32 = r.y[0]
+    let cx: f32 = x * ROUND_BEND
+    let cy: f32 = y * ROUND_BEND
+    out->move_to(b.left + x, b.top)
+    out->line_to(b.right - x, b.top)
+    out->cubic_to(b.right - cx, b.top, b.right, b.top + cy, b.right, b.top + y)
+    out->line_to(b.right, b.bottom - y)
+    out->cubic_to(b.right, b.bottom - cy, b.right - cx, b.bottom, b.right - x, b.bottom)
+    out->line_to(b.left + x, b.bottom)
+    out->cubic_to(b.left + cx, b.bottom, b.left, b.bottom - cy, b.left, b.bottom - y)
+    out->line_to(b.left, b.top + y)
+    out->cubic_to(b.left, b.top + cy, b.left + cx, b.top, b.left + x, b.top)
+    out->close()
+}
+
+// What strokes a shape; null without a stroke. Dashes aren't looked at by the pointer's tests of
+// Blink's boxes, but its paths have them.
+pub fn (g: Drawings).pen(
+    source: StyleSource,
+    node: dom::NodeId,
+    s: css::Style,
+    at: Spot,
+) raster::Stroke {
+    let t: css::StyleTables = source.tables()
+    var out = raster::Stroke{
+        width: drawn_value(t, s, s.stroke_width, at.diagonal()),
+        miter: s.stroke_miterlimit,
+        ..
+    }
+    match s.stroke_linecap {
+        css::LineCap.Butt => out.cap = raster::Cap.Butt
+        css::LineCap.Round => out.cap = raster::Cap.Round
+        css::LineCap.Square => out.cap = raster::Cap.Square
+    }
+    match s.stroke_linejoin {
+        css::LineJoin.Miter => out.join = raster::Join.Miter
+        css::LineJoin.Round => out.join = raster::Join.Round
+        css::LineJoin.Bevel => out.join = raster::Join.Bevel
+    }
+    if s.stroke_dasharray == 0 {
+        return out
+    }
+    var all: f32 = 0.0
+    for item in t.dashes[usize(s.stroke_dasharray)].items {
+        let one: f32 = drawn_value(t, s, item, at.diagonal())
+        out.dashes->push(one)
+        all += one
+    }
+    if all <= 0.0 {
+        out.dashes->clear()
+        return out
+    }
+    out.dash_offset = drawn_value(t, s, s.stroke_dashoffset, at.diagonal())
+    let told: f32 = g.given_length(node, names::CAMEL_PATH_LENGTH, 1.0, 1.0)
+    if told > 0.0 {
+        // `pathLength` stretches the dashes.
+        let path: ?raster::Path = g.outline(source, node, s, at)
+        if path != null {
+            let k: f32 = path.length(1.0) / told
+            for i in 0..<out.dashes.len() {
+                out.dashes[i] *= k
+            }
+            out.dash_offset *= k
+        }
+    }
+    return out
+}
+
+// ---- the pointer --------------------------------------------------------------------------------
+
+// Blink's `PointerEventsHitRules`
+struct HitRules {
+    visible: bool,
+    needs_fill: bool,
+    needs_stroke: bool,
+    fill: bool,
+    stroke: bool,
+    box: bool,
+}
+
+fn hit_rules(p: css::PointerEvents, shape: bool) HitRules {
+    let painted: bool = (
+        p == css::PointerEvents.Auto
+        || p == css::PointerEvents.VisiblePainted
+        || p == css::PointerEvents.Painted
+    )
+    var out = HitRules{
+        visible: p == css::PointerEvents.Auto
+        || p == css::PointerEvents.VisiblePainted
+        || p == css::PointerEvents.VisibleFill
+        || p == css::PointerEvents.VisibleStroke
+        || (p == css::PointerEvents.Visible),
+        needs_fill: painted,
+        needs_stroke: painted,
+        fill: true,
+        stroke: true,
+        box: false,
+    }
+    if p == css::PointerEvents.None || p == css::PointerEvents.BoundingBox {
+        out.fill = false
+        out.stroke = false
+        out.box = p == css::PointerEvents.BoundingBox
+    } else if shape {
+        out.fill = p != css::PointerEvents.VisibleStroke && p != css::PointerEvents.Stroke
+        out.stroke = p != css::PointerEvents.VisibleFill && p != css::PointerEvents.Fill
+    }
+    return out
+}
+
+// What a drawing shows at a point.
+pub struct DrawnHit {
+    pub element: dom::NodeId,
+    // The text node, 0 for none.
+    pub text: dom::NodeId,
+}
+
+struct DrawnHits {
+    // All that is there, not only the uppermost.
+    every: bool,
+    found: List<DrawnHit>,
+}
+
+// True when the search is over.
+fn (hits: mut DrawnHits)->add(element: dom::NodeId, text: dom::NodeId) bool {
+    hits.found->push(DrawnHit{ element: element, text: text })
+    return !hits.every
+}
+
+// The elements of a drawing at a point in px from the corner of the border box of `b`, the box of
+// an `svg`: the uppermost, or `every` one from the top down. What a `use` shows counts as the
+// `use`. A `foreignObject` that comes above the last of them is among them wherever the point is:
+// its box is hit as any other, at this place in the order.
+pub fn (g: Drawings).hits(
+    source: StyleSource,
+    b: BoxId,
+    x: f64,
+    y: f64,
+    every: bool,
+) List<DrawnHit> {
+    var hits = DrawnHits{ every: every, found: List<DrawnHit>.new() }
+    let at: ?Spot = g.ground(source, b)
+    if at == null {
+        return hits.found
+    }
+    let node: dom::NodeId = g.layout.tree.boxes[usize(b)].node
+    if source.style(source.style_of(node)).overflow_x != css::Overflow.Visible {
+        let geo: Geometry = g.layout.work.geo[usize(b)]
+        let left: f64 = f64(geo.border[3] + geo.padding[3]) / 64.0
+        let top: f64 = f64(geo.border[0] + geo.padding[0]) / 64.0
+        let right: f64 = f64(geo.w - geo.border[1] - geo.padding[1]) / 64.0
+        let bottom: f64 = f64(geo.h - geo.border[2] - geo.padding[2]) / 64.0
+        if x < left || y < top || x >= right || y >= bottom {
+            return hits.found
+        }
+    }
+    g.hit_children(source, node, at, Point{ x: x, y: y }, mut hits)
+    return hits.found
+}
+
+// The uppermost of them that isn't a `foreignObject`; an element of 0 when there is none.
+pub fn (g: Drawings).hit(source: StyleSource, b: BoxId, x: f64, y: f64) DrawnHit {
+    for it in g.hits(source, b, x, y, false) {
+        if !is_foreign(g.dom, it.element) {
+            return it
+        }
+    }
+    return DrawnHit{ element: 0, text: 0 }
+}
+
+// The last one is on top. `p` is from the corner of the `svg`'s border box throughout.
+fn (g: Drawings).hit_children(
+    source: StyleSource,
+    node: dom::NodeId,
+    at: Spot,
+    p: Point,
+    hits: mut DrawnHits,
+) bool {
+    var child: dom::NodeId = g.dom.last_element(node)
+    for child != 0 {
+        if g.is_drawing(child) && is_shown(g.dom.node(child).name) {
+            if g.hit_element(source, child, g.step_in(source, child, at), p, mut hits) {
+                return true
+            }
+        }
+        child = g.dom.previous_element(child)
+    }
+    return false
+}
+
+fn (at: Spot).inside(p: Point) ?raster::Point {
+    let back: ?Affine = at.matrix.inverse()
+    if back == null {
+        return null
+    }
+    let q: Point = back.apply(p.x, p.y)
+    return raster::Point{ x: f32(q.x), y: f32(q.y) }
+}
+
+fn holds(r: raster::Rect, p: raster::Point) bool {
+    return p.x >= r.left && p.x <= r.right && p.y >= r.top && p.y <= r.bottom
+}
+
+fn (g: Drawings).hit_element(
+    source: StyleSource,
+    node: dom::NodeId,
+    at: Spot,
+    p: Point,
+    hits: mut DrawnHits,
+) bool {
+    let id: css::StyleId = source.style_in(at.copy, node)
+    if id == 0 || at.depth > DEEPEST {
+        return false
+    }
+    let here: ?raster::Point = at.inside(p)
+    if here == null {
+        return false
+    }
+    let s: css::Style = source.style(id)
+    if s.clip_path != 0 && !g.is_in_clip(source, node, s, at, here) {
+        return false
+    }
+    let name: dom::Atom = g.dom.node(node).name
+    if is_outline(name) {
+        if g.hits_shape(source, node, s, at, here) {
+            return hits->add(node, 0)
+        }
+        return false
+    }
+    if name == names::TEXT {
+        return g.hit_text(source, node, at, p, here, mut hits)
+    }
+    if name == names::CAMEL_FOREIGN_OBJECT {
+        // Only its place in the order.
+        hits.found->push(DrawnHit{ element: node, text: 0 })
+        return false
+    }
+    let rules: HitRules = hit_rules(s.pointer_events, false)
+    if name == names::IMAGE {
+        let shows: bool = !rules.visible || s.visibility == css::Visibility.Visible
+        if (
+            shows
+            && (rules.fill || rules.box)
+            && holds(g.frame_of(source.tables(), node, s, at), here)
+        ) {
+            return hits->add(node, 0)
+        }
+        return false
+    }
+    var over: bool = false
+    if name == names::USE {
+        let target: dom::NodeId = g.target(node)
+        if target != 0 && source.copy_of(at.copy, node) != 0 {
+            let there: Spot = g.borrowed(source, node, target, at)
+            let kind: dom::Atom = g.dom.node(target).name
+            var within = DrawnHits{ every: false, found: List<DrawnHit>.new() }
+            let is_hit: bool
+            if kind == names::SYMBOL || kind == names::SVG {
+                is_hit = g.hit_children(source, target, there, p, mut within)
+            } else {
+                is_hit = g.hit_element(source, target, there, p, mut within)
+            }
+            if is_hit {
+                return hits->add(node, 0)
+            }
+        }
+    } else if name == names::SVG {
+        if s.overflow_x != css::Overflow.Visible {
+            if !holds(at.view, here) {
+                return false
+            }
+        }
+        over = g.hit_children(source, node, at, p, mut hits)
+    } else if name == names::SWITCH {
+        over = g.hit_first(source, node, at, p, mut hits)
+    } else {
+        over = g.hit_children(source, node, at, p, mut hits)
+    }
+    if !over && rules.box {
+        let box: ?raster::Rect = g.extent(source, node, at)
+        if box != null && holds(box, here) {
+            return hits->add(node, 0)
+        }
+    }
+    return over
+}
+
+// `switch` shows the first of its children; languages and extensions aren't looked at.
+fn (g: Drawings).hit_first(
+    source: StyleSource,
+    node: dom::NodeId,
+    at: Spot,
+    p: Point,
+    hits: mut DrawnHits,
+) bool {
+    var child: dom::NodeId = g.dom.first_element(node)
+    for child != 0 {
+        if g.is_drawing(child) && is_shown(g.dom.node(child).name) {
+            return g.hit_element(source, child, g.step_in(source, child, at), p, mut hits)
+        }
+        child = g.dom.next_element(child)
+    }
+    return false
+}
+
+fn (g: Drawings).hits_shape(
+    source: StyleSource,
+    node: dom::NodeId,
+    s: css::Style,
+    at: Spot,
+    p: raster::Point,
+) bool {
+    let rules: HitRules = hit_rules(s.pointer_events, true)
+    if rules.visible && s.visibility != css::Visibility.Visible {
+        return false
+    }
+    if !rules.fill && !rules.stroke && !rules.box {
+        return false
+    }
+    let path: ?raster::Path = g.outline(source, node, s, at)
+    if path == null {
+        return false
+    }
+    let box: raster::Rect = tight_bounds(path)
+    if rules.box && holds(box, p) {
+        return true
+    }
+    if rules.fill && (s.fill != css::SvgPaint.None || !rules.needs_fill) && holds(box, p) {
+        if path.contains(p, fill_rule_of(s.fill_rule)) {
+            return true
+        }
+    }
+    if !rules.stroke || (s.stroke == css::SvgPaint.None && rules.needs_stroke) {
+        return false
+    }
+    return g.hits_stroke(source, node, s, at, path, box, p)
+}
+
+fn fill_rule_of(rule: css::FillRule) raster::FillRule {
+    if rule == css::FillRule.EvenOdd {
+        return raster::FillRule.EvenOdd
+    }
+    return raster::FillRule.NonZero
+}
+
+fn (g: Drawings).hits_stroke(
+    source: StyleSource,
+    node: dom::NodeId,
+    s: css::Style,
+    at: Spot,
+    path: raster::Path,
+    box: raster::Rect,
+    p: raster::Point,
+) bool {
+    let pen: raster::Stroke = g.pen(source, node, s, at)
+    if pen.width <= 0.0 {
+        return false
+    }
+    if s.vector_effect_non_scaling {
+        // Drawn in px of the page.
+        let small: f64 = 1.0 / f64(s.zoom)
+        let there: Affine = at.matrix.then(Affine.stretch(small, small))
+        let q: Point = there.apply(f64(p.x), f64(p.y))
+        return (
+            path
+            .mapped(there.narrow())
+            .stroked(pen, 1.0)
+            .contains(raster::Point{ x: f32(q.x), y: f32(q.y) }, raster::FillRule.NonZero)
+        )
+    }
+    if g.dom.node(node).name == names::CIRCLE && pen.dashes.len() == 0 {
+        let across: f32 = (box.right - box.left) / 2.0
+        let x: f32 = p.x - (box.left + across)
+        let y: f32 = p.y - (box.top + across)
+        return math::abs(math::sqrt(x * x + y * y) - across) <= pen.width / 2.0
+    }
+    // No stroke gets further than this.
+    let reach: f32 = pen.width / 2.0 * math::max(pen.miter, 1.414_213_6)
+    if !holds(box.outset(reach, reach), p) {
+        return false
+    }
+    return path.stroked(pen, f32(at.matrix.scale())).contains(p, raster::FillRule.NonZero)
+}
+
+// The boxes of its characters are what is hit of a text: any part of a px of the page is enough.
+fn (g: Drawings).hit_text(
+    source: StyleSource,
+    node: dom::NodeId,
+    at: Spot,
+    p: Point,
+    here: raster::Point,
+    hits: mut DrawnHits,
+) bool {
+    let pieces: ?List<DrawnPiece> = g.layout.drawn.texts.get(node)
+    let back: ?Affine = at.matrix.inverse()
+    if pieces == null || back == null {
+        return false
+    }
+    let x = f32(p.x)
+    let y = f32(p.y)
+    let dot: raster::Rect = back.reach(
+        raster::Rect{ left: x, top: y, right: x + 1.0, bottom: y + 1.0 },
+    )
+    for one in pieces.reversed() {
+        let holder: dom::NodeId = g.dom.flat_parent(one.node)
+        let s: css::Style = source.style(source.style_in(at.copy, holder))
+        let rules: HitRules = hit_rules(s.pointer_events, false)
+        if !rules.fill || (rules.visible && s.visibility != css::Visibility.Visible) {
+            continue
+        }
+        if one.is_at(here, dot) {
+            return hits->add(holder, one.node)
+        }
+    }
+    return false
+}
+
+fn (one: DrawnPiece).is_at(p: raster::Point, dot: raster::Rect) bool {
+    let box: raster::Rect = one.box()
+    if one.turn == 0.0 {
+        return (
+            dot.left < one.x + box.right
+            && dot.right > one.x + box.left
+            && dot.top < one.y + box.bottom
+            && dot.bottom > one.y + box.top
+        )
+    }
+    let back: ?Affine = one.matrix().inverse()
+    if back == null {
+        return false
+    }
+    let q: Point = back.apply(f64(p.x), f64(p.y))
+    return holds(box, raster::Point{ x: f32(q.x), y: f32(q.y) })
+}
+
+// Whether a `clip-path` leaves a point. Shapes of CSS aren't looked at.
+fn (g: Drawings).is_in_clip(
+    source: StyleSource,
+    node: dom::NodeId,
+    s: css::Style,
+    at: Spot,
+    p: raster::Point,
+) bool {
+    let t: css::StyleTables = source.tables()
+    let clip: css::ClipPath = t.clip_paths[usize(s.clip_path)]
+    match clip {
+        css::ClipPath.Url => {
+            return g.is_in_clip_path(source, node, g.named(t.texts[usize(clip.url)], node), at, p)
+        }
+        _ => return true
+    }
+}
+
+fn (g: Drawings).is_in_clip_path(
+    source: StyleSource,
+    node: dom::NodeId,
+    by: dom::NodeId,
+    at: Spot,
+    p: raster::Point,
+) bool {
+    if by == 0 || g.dom.node(by).name != names::CAMEL_CLIP_PATH || at.depth > DEEPEST {
+        return true
+    }
+    var there: Spot = at
+    there.depth += 1
+    // References of a copy lead out of it: Chromium clips by the shapes of the document.
+    there.copy = 0
+    // The shapes are looked up in the units of the element that is clipped.
+    there.matrix = UNMOVED
+    if (g.dom.attribute(by, names::CAMEL_CLIP_PATH_UNITS) ?? "") == "objectBoundingBox" {
+        let box: ?raster::Rect = g.extent(source, node, at)
+        if box == null {
+            return false
+        }
+        there.w = 1.0
+        there.h = 1.0
+        there.matrix = Affine{
+            a: f64(box.right - box.left),
+            b: 0.0,
+            c: 0.0,
+            d: f64(box.bottom - box.top),
+            e: f64(box.left),
+            f: f64(box.top),
+        }
+    }
+    var child: dom::NodeId = g.dom.first_element(by)
+    for child != 0 {
+        let id: css::StyleId = source.style_of(child)
+        if id != 0 && g.is_drawing(child) {
+            let one: css::Style = source.style(id)
+            let spot: Spot = g.step_in(source, child, there)
+            let q: ?raster::Point = spot.inside(Point{ x: f64(p.x), y: f64(p.y) })
+            let path: ?raster::Path = g.outline(source, child, one, spot)
+            if (
+                q != null
+                && path != null
+                && one.visibility == css::Visibility.Visible
+                && path.contains(q, fill_rule_of(one.clip_rule))
+            ) {
+                return true
+            }
+        }
+        child = g.dom.next_element(child)
+    }
+    return false
+}
+
+// ---- bounds -------------------------------------------------------------------------------------
+
+// `box`, which is around `path`, with the stroke of the element.
+fn (g: Drawings).with_stroke(
+    source: StyleSource,
+    node: dom::NodeId,
+    s: css::Style,
+    at: Spot,
+    path: raster::Path,
+    box: raster::Rect,
+) raster::Rect {
+    if s.stroke == css::SvgPaint.None {
+        return box
+    }
+    var pen: raster::Stroke = g.pen(source, node, s, at)
+    if pen.width <= 0.0 {
+        return box
+    }
+    let name: dom::Atom = g.dom.node(node).name
+    if name == names::RECT || name == names::CIRCLE || name == names::ELLIPSE {
+        return box.outset(pen.width / 2.0, pen.width / 2.0)
+    }
+    pen.dashes = List<f32>.new()
+    return around_solid(box, tight_bounds(path.stroked(pen, 1.0))) ?? box
+}
+
+// The box around the curves themselves.
+fn tight_bounds(p: raster::Path) raster::Rect {
+    if p.points.len() == 0 {
+        return NOWHERE
+    }
+    var box = raster::Rect{ left: f32.INF, top: f32.INF, right: -f32.INF, bottom: -f32.INF }
+    var at: usize = 0
+    var weight: usize = 0
+    var last: raster::Point = raster::Point{ x: 0.0, y: 0.0 }
+    for i, verb in p.verbs {
+        let count: usize = verb_points(verb)
+        if count == 0 {
+            continue
+        }
+        let rest: []raster::Point = p.points[at..<(at + count)]
+        at += count
+        let w: f32
+        if verb == raster::Verb.Conic {
+            w = p.weights[weight]
+            weight += 1
+        } else {
+            w = 1.0
+        }
+        if verb != raster::Verb.Move || !is_lone(p.verbs, i) {
+            add_point(mut box, rest[count - 1])
+        }
+        if count == 2 {
+            for t in [_]f32([
+                quad_turn(last.x, rest[0].x, rest[1].x, w),
+                quad_turn(last.y, rest[0].y, rest[1].y, w),
+            ]) {
+                if t > 0.0 && t < 1.0 {
+                    add_point(mut box, curve_at(last, rest, w, t))
+                }
+            }
+        } else if count == 3 {
+            for t in cubic_turns(last.x, rest[0].x, rest[1].x, rest[2].x) {
+                if t > 0.0 && t < 1.0 {
+                    add_point(mut box, curve_at(last, rest, 1.0, t))
+                }
+            }
+            for t in cubic_turns(last.y, rest[0].y, rest[1].y, rest[2].y) {
+                if t > 0.0 && t < 1.0 {
+                    add_point(mut box, curve_at(last, rest, 1.0, t))
+                }
+            }
+        }
+        last = rest[count - 1]
+    }
+    if box.left > box.right {
+        let only: raster::Point = p.points[0]
+        return raster::Rect{ left: only.x, top: only.y, right: only.x, bottom: only.y }
+    }
+    return box
+}
+
+// A move that nothing follows.
+fn is_lone(verbs: List<raster::Verb>, i: usize) bool {
+    return i + 1 >= verbs.len() || verbs[i + 1] == raster::Verb.Move
+}
+
+fn add_point(box: mut raster::Rect, p: raster::Point) {
+    box.left = math::min(box.left, p.x)
+    box.top = math::min(box.top, p.y)
+    box.right = math::max(box.right, p.x)
+    box.bottom = math::max(box.bottom, p.y)
+}
+
+// Where a quadratic or conic curve turns back, along one axis.
+fn quad_turn(a: f32, b: f32, c: f32, w: f32) f32 {
+    if w == 1.0 {
+        let d: f32 = a - 2.0 * b + c
+        if d == 0.0 {
+            return -1.0
+        }
+        return (a - b) / d
+    }
+    // The derivative's numerator: (w - 1)(c - a) t² + ((c - a) - 2 w (b - a)) t + w (b - a)
+    let p: f32 = (w - 1.0) * (c - a)
+    let q: f32 = (c - a) - 2.0 * w * (b - a)
+    let s: f32 = w * (b - a)
+    let roots: [2]f32 = square_roots(p, q, s)
+    if roots[0] > 0.0 && roots[0] < 1.0 {
+        return roots[0]
+    }
+    return roots[1]
+}
+
+fn cubic_turns(a: f32, b: f32, c: f32, d: f32) [2]f32 {
+    let p: f32 = d - 3.0 * c + 3.0 * b - a
+    let q: f32 = 2.0 * (a - 2.0 * b + c)
+    return square_roots(p, q, b - a)
+}
+
+// Where `p t² + q t + s` is 0; -1 for no such place. As Skia, which takes the sum that cancels
+// nothing: `p` of a curve that is all but symmetric is next to nothing.
+fn square_roots(p: f32, q: f32, s: f32) [2]f32 {
+    if p == 0.0 {
+        if q == 0.0 {
+            return [-1.0, -1.0]
+        }
+        return [-s / q, -1.0]
+    }
+    let d: f64 = f64(q) * f64(q) - 4.0 * f64(p) * f64(s)
+    if d < 0.0 {
+        return [-1.0, -1.0]
+    }
+    let root = f32(math::sqrt(d))
+    let sum: f32
+    if q < 0.0 {
+        sum = -(q - root) / 2.0
+    } else {
+        sum = -(q + root) / 2.0
+    }
+    if sum == 0.0 {
+        return [0.0, -1.0]
+    }
+    return [sum / p, s / sum]
+}
+
+fn verb_points(verb: raster::Verb) usize {
+    match verb {
+        raster::Verb.Move, raster::Verb.Line => return 1
+        raster::Verb.Quad, raster::Verb.Conic => return 2
+        raster::Verb.Cubic => return 3
+        raster::Verb.Close => return 0
+    }
+}
+
+fn curve_at(from: raster::Point, rest: []raster::Point, weight: f32, t: f32) raster::Point {
+    let u: f32 = 1.0 - t
+    if rest.len() == 3 {
+        let a: f32 = u * u * u
+        let b: f32 = 3.0 * u * u * t
+        let c: f32 = 3.0 * u * t * t
+        let d: f32 = t * t * t
+        return raster::Point{
+            x: a * from.x + b * rest[0].x + c * rest[1].x + d * rest[2].x,
+            y: a * from.y + b * rest[0].y + c * rest[1].y + d * rest[2].y,
+        }
+    }
+    let a: f32 = u * u
+    let b: f32 = 2.0 * u * t * weight
+    let c: f32 = t * t
+    let all: f32 = a + b + c
+    return raster::Point{
+        x: (a * from.x + b * rest[0].x + c * rest[1].x) / all,
+        y: (a * from.y + b * rest[0].y + c * rest[1].y) / all,
+    }
+}

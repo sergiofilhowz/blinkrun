@@ -1,0 +1,299 @@
+import jsvm
+import jsvm::syntax
+import std
+
+struct TimerEntry implements std::Order {
+    due: f64,
+    order: u64,
+    id: u32,
+    // It waits for no time. `due` only gives its place: a clock that a test holds goes back to
+    // where it stood with every turn, and what was asked for in the last one would lie ahead.
+    is_now: bool = false,
+}
+
+fn (a: TimerEntry) < (b: TimerEntry) bool {
+    if a.due != b.due {
+        return a.due < b.due
+    }
+    return a.order < b.order
+}
+
+struct Timer {
+    callback: jsvm::Value,
+    args: List<jsvm::Value>,
+    // The time between two calls, -1 for `setTimeout`.
+    interval: f64,
+    // How many timers set each other in a row up to this one.
+    nesting: u32,
+    // Its entry in the heap: an older one is stale.
+    order: u64,
+    // A step of the browser's own in place of the callback.
+    task: ?Task = null,
+}
+
+// `setTimeout` and `setInterval`.
+pub struct Timers {
+    heap: std::MinHeap<TimerEntry>,
+    active: Map<u32, Timer>,
+    next_id: u32,
+    next_order: u64,
+    // The nesting of the timer that runs.
+    nesting: u32,
+    // When the page last looked for what is due. Chromium puts a timer in the queue with the rest
+    // only when it looks and finds it due: what a task posts, and what it asks for without a delay,
+    // goes before a timer whose time came while the task ran. A drag relies on it: the
+    // `selectionchange` of its last move comes before the timers that ProseMirror sets the
+    // selection back with.
+    looked: f64,
+}
+
+pub fn Timers.new() Timers {
+    return Timers{
+        heap: std::MinHeap<TimerEntry>.new(),
+        active: Map<u32, Timer>.new(),
+        next_id: 1,
+        next_order: 1,
+        nesting: 0,
+        looked: 0.0,
+    }
+}
+
+// When the first timer is due. A cleared one may stand at the top: waking for it does no harm.
+pub fn (t: Timers).next_time() ?f64 {
+    let top: ?TimerEntry = t.heap.peek()
+    if top == null || t.active.len() == 0 {
+        return null
+    }
+    return top.due
+}
+
+// The place in the queue of something that needs no time.
+fn (t: mut Timers)->place_now() TimerEntry {
+    let order: u64 = t.next_order
+    t.next_order += 1
+    return TimerEntry{ due: t.looked, order: order, id: 0, .. }
+}
+
+fn (t: mut Timers)->next_entry() ?TimerEntry {
+    for {
+        let top: ?TimerEntry = t.heap.peek()
+        if top == null {
+            return null
+        }
+        let timer: ?Timer = t.active.get(top.id)
+        if timer != null && timer.order == top.order {
+            return top
+        }
+        t.heap->pop()
+    }
+}
+
+// Whether the first one waits for no time.
+fn (t: Timers).has_now() bool {
+    let top: ?TimerEntry = t.heap.peek()
+    return top != null && top.is_now && t.active.len() > 0
+}
+
+fn (t: mut Timers)->schedule(id: u32, due: f64, is_now: bool) {
+    let order: u64 = t.next_order
+    t.next_order += 1
+    let timer: ?mut Timer = mut t.active->get(id)
+    if timer != null {
+        timer.order = order
+    }
+    t.heap->push(TimerEntry{ due: due, order: order, id: id, is_now: is_now })
+}
+
+pub fn (p: mut Page)->set_timer(
+    callback: jsvm::Value,
+    args: own List<jsvm::Value>,
+    delay: i32,
+    repeat: bool,
+) u32 {
+    let id: u32 = p.timers.next_id
+    p.timers.next_id += 1
+    let nesting: u32 = p.timers.nesting + 1
+    let wait: f64 = timer_delay(delay, nesting)
+    let interval: f64
+    if repeat {
+        interval = f64(delay)
+    } else {
+        interval = -1.0
+    }
+    p.timers.active->put(
+        id,
+        Timer{
+            callback: callback,
+            args: own args,
+            interval: interval,
+            nesting: nesting,
+            order: 0,
+            ..
+        },
+    )
+    let due: f64
+    if wait == 0.0 {
+        due = p.timers.looked
+    } else {
+        due = p.clock.time() + wait
+    }
+    p.timers->schedule(id, due, wait == 0.0)
+    return id
+}
+
+// Runs a step of the browser's own when the time has come; the number is for `clear_timer`.
+pub fn (t: mut Timers)->add_step(due: f64, task: Task) u32 {
+    let id: u32 = t.next_id
+    t.next_id += 1
+    t.active->put(
+        id,
+        Timer{
+            callback: jsvm::UNDEFINED,
+            args: List<jsvm::Value>.new(),
+            interval: -1.0,
+            nesting: 0,
+            order: 0,
+            task: task,
+        },
+    )
+    t->schedule(id, due, false)
+    return id
+}
+
+// Chains of timers slow down to four milliseconds.
+fn timer_delay(delay: i32, nesting: u32) f64 {
+    var wait = f64(delay)
+    if wait < 0.0 {
+        wait = 0.0
+    }
+    if nesting > 5 && wait < 4.0 {
+        return 4.0
+    }
+    return wait
+}
+
+pub fn (p: mut Page)->clear_timer(id: u32) {
+    p.timers.active->remove(id)
+}
+
+fn (p: mut Page)->run_timer(vm: mut jsvm::Vm, time: f64) {
+    let entry: ?TimerEntry = p.timers.heap->pop()
+    if entry == null {
+        return
+    }
+    let timer: ?mut Timer = mut p.timers.active->get(entry.id)
+    if timer == null {
+        return
+    }
+    let task: ?Task = timer.task
+    if task != null {
+        p.timers.active->remove(entry.id)
+        p->run_step(mut vm, task)
+        return
+    }
+    let callback: jsvm::Value = timer.callback
+    let args: List<jsvm::Value> = timer.args.clone()
+    let nesting: u32 = timer.nesting
+    let interval: f64 = timer.interval
+    if interval < 0.0 {
+        p.timers.active->remove(entry.id)
+    } else {
+        timer.nesting = nesting + 1
+        p.timers->schedule(entry.id, time + timer_delay(i32(interval), nesting + 1), false)
+    }
+    p.timers.nesting = nesting
+    let global: jsvm::Value = p.realm.global
+    let result: jsvm::Value!jsvm::Thrown
+    if vm.is_callable(callback) {
+        result = vm->call(mut p, callback, global, args)
+    } else {
+        let code: String = vm.text(callback).clone()
+        // Its frames name no file.
+        result = vm->evaluate(mut p, code, "")
+        if result.error == jsvm::Thrown.Exception {
+            let read: jsvm::Code!syntax::SyntaxError = jsvm::compile(code, "", jsvm::Options{ .. })
+            if read.error != null {
+                vm->take_exception()
+                p.timers.nesting = 0
+                p->report_syntax_error(mut vm, read.error, p.url.clone())
+                return
+            }
+        }
+    }
+    p.timers.nesting = 0
+    if result.error != null {
+        p->report_thrown_by(mut vm, callback, result.error)
+    }
+}
+
+fn (t: Timers).mark(marker: mut jsvm::Marker) {
+    for timer in t.active.values() {
+        marker->mark(timer.callback)
+        for value in timer.args {
+            marker->mark(value)
+        }
+        let task: ?Task = timer.task
+        if task != null {
+            marker->mark(task.value)
+        }
+    }
+}
+
+// ---- members of the window ----------------------------------------------------------------------
+
+fn (p: mut Page)->timer_from(
+    vm: mut jsvm::Vm,
+    handler: jsvm::Value,
+    delay: i32,
+    args: own List<jsvm::Value>,
+    repeat: bool,
+) i32!jsvm::Thrown {
+    if p.is_departed() {
+        return 0
+    }
+    var callback: jsvm::Value = handler
+    if !vm.is_callable(handler) {
+        callback = try vm->to_string(mut p, handler)
+    }
+    return i32(p->set_timer(callback, own args, delay, repeat))
+}
+
+pub fn (p: mut Page)->window_set_timeout(
+    vm: mut jsvm::Vm,
+    handler: jsvm::Value,
+    timeout: i32,
+    arguments: own List<jsvm::Value>,
+) i32!jsvm::Thrown {
+    return try p->timer_from(mut vm, handler, timeout, own arguments, false)
+}
+
+pub fn (p: mut Page)->window_set_interval(
+    vm: mut jsvm::Vm,
+    handler: jsvm::Value,
+    timeout: i32,
+    arguments: own List<jsvm::Value>,
+) i32!jsvm::Thrown {
+    return try p->timer_from(mut vm, handler, timeout, own arguments, true)
+}
+
+pub fn (p: mut Page)->window_clear_timeout(id: i32) {
+    p->clear_timer(u32.wrap(id))
+}
+
+pub fn (p: mut Page)->window_clear_interval(id: i32) {
+    p->clear_timer(u32.wrap(id))
+}
+
+pub fn (_: mut Page)->window_queue_microtask(vm: mut jsvm::Vm, callback: jsvm::Value) {
+    vm->queue_job(callback, jsvm::UNDEFINED)
+}
+
+pub fn (p: mut Page)->window_report_error(vm: mut jsvm::Vm, value: jsvm::Value) {
+    if vm.is_error(value) {
+        p->report_exception(mut vm, value)
+        return
+    }
+    let place: SourcePlace = p->place_here(mut vm)
+    let message: String = "Uncaught ${p->exception_text(mut vm, value)}"
+    p->report_error_at(mut vm, value, message, place)
+}

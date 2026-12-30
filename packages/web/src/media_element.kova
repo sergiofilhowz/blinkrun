@@ -1,0 +1,646 @@
+import dom::names
+import gfx
+import gfx::raster
+import jsvm
+import net::chromium
+import net::fetch
+import net::url
+import std::mem
+
+// `<video>` and `<audio>`: which file they play, how that is loaded, and what scripts hear of it.
+// As Blink's `HTMLMediaElement`, whose order of events and states was measured. Nothing is decoded:
+// a file's head tells its length and size, and a clock plays it (`media_playing`). An element
+// without a source has no state here.
+
+pub struct MediaElement {
+    // Counts the loads: tasks of an older one do nothing.
+    pub turn: u32 = 0,
+    // `networkState` and `readyState`.
+    pub network: u32 = 0,
+    pub ready: u32 = 0,
+    // A task will choose the source.
+    pub waits: bool = false,
+    // `currentSrc`.
+    pub address: String = "",
+    // It takes a child, not what `src` says.
+    pub from_sources: bool = false,
+    // The `<source>` looked at last, 0 for none and once it left, and the one after it.
+    pub source: u32 = 0,
+    pub following: u32 = 0,
+    // One of them was asked for since the last choice.
+    pub tried: bool = false,
+    // Those whose `error` is on its way.
+    pub refused: List<u32> = List<u32>.new(),
+    // The address waits for `play()`, for `preload` is `none`.
+    pub deferred: bool = false,
+    // A `MediaErrorState`, 0 for none.
+    pub failure: u32 = 0,
+    // ---- the file ----
+    pub request: u32 = 0,
+    pub bytes: List<u8> = List<u8>.new(),
+    // How much of it was there when it was last looked at.
+    pub looked: usize = 0,
+    pub info: MediaInfo = MediaInfo{ .. },
+    // It lies in the page itself, a blob or `data:`.
+    pub is_local: bool = false,
+    // The server gives parts of it: one can move in it.
+    pub has_ranges: bool = false,
+    // `IoEvent.Media` told of the ranges.
+    pub is_judged: bool = false,
+    pub tainted: bool = false,
+    // Holds back the document's `load` event.
+    pub holds: bool = false,
+    // ---- the clock ----
+    pub paused: bool = true,
+    pub autoplays: bool = true,
+    pub seeking: bool = false,
+    // Counts the seeks.
+    pub seeks: u32 = 0,
+    // Where it is, in seconds, and since when it moves from there, 0 while it stands.
+    pub position: f64 = 0.0,
+    pub since: f64 = 0.0,
+    // All is there to play it but a track that is in use.
+    pub waits_for_tracks: bool = false,
+    // Where to begin, set before anything was known.
+    pub start: f64 = 0.0,
+    pub timer: u32 = 0,
+    // When `timeupdate` last told of the time.
+    pub told: f64 = 0.0,
+    pub played: List<[2]f64> = List<[2]f64>.new(),
+    // Of `play()`, until it plays.
+    pub promises: List<jsvm::Value> = List<jsvm::Value>.new(),
+    // Something made it draw a frame: played or moved, `preload` said so, or it stands in the
+    // document. Until then a canvas gets nothing of it.
+    pub has_picture: bool = false,
+    // `requestVideoFrameCallback`, the last number it gave, and whether the next frame is on its
+    // way.
+    pub asks: List<FrameAsk> = List<FrameAsk>.new(),
+    pub last_ask: u32 = 0,
+    pub frame_waits: bool = false,
+    // `srcObject`: a stream, which gives nothing.
+    pub stream: jsvm::Value = jsvm::NULL,
+    // The poster stands until something plays.
+    pub shows_poster: bool = true,
+    // ---- what scripts set ----
+    pub rate: f64 = 1.0,
+    pub default_rate: f64 = 1.0,
+    pub volume: f64 = 1.0,
+    pub muted: bool = false,
+    pub keeps_pitch: bool = true,
+}
+
+pub struct MediaErrorState {
+    pub code: u32,
+    pub message: String,
+}
+
+pub struct MediaStore {
+    pub elements: Map<u32, MediaElement>,
+    pub errors: Slab<MediaErrorState>,
+    pub ranges: Slab<List<[2]f64>>,
+}
+
+pub fn MediaStore.new() MediaStore {
+    return MediaStore{
+        elements: Map<u32, MediaElement>.new(),
+        errors: Slab<MediaErrorState>.new(),
+        ranges: Slab<List<[2]f64>>.new(),
+    }
+}
+
+// Values of `networkState`.
+const NETWORK_EMPTY: u32 = 0
+const NETWORK_IDLE: u32 = 1
+const NETWORK_LOADING: u32 = 2
+const NETWORK_NO_SOURCE: u32 = 3
+
+// Of `readyState`. Of a file everything is there, or nothing.
+const HAVE_NOTHING: u32 = 0
+const HAVE_METADATA: u32 = 1
+const HAVE_CURRENT_DATA: u32 = 2
+const HAVE_FUTURE_DATA: u32 = 3
+const HAVE_ENOUGH_DATA: u32 = 4
+
+// An event of the element `a`: the low byte of `b` is its place in `MEDIA_EVENTS`, the rest the
+// turn.
+pub const STEP_MEDIA_EVENT: u32 = 3010
+
+// What was told of the element `a` is all there; `b` the turn.
+pub const STEP_MEDIA_DATA: u32 = 3011
+
+// The seek `b` of the element `a` is over.
+pub const STEP_MEDIA_SEEKED: u32 = 3012
+
+// The time of the element `a` went on.
+pub const STEP_MEDIA_TIME: u32 = 3013
+
+// Promises of `play()`, in the array `value`: `a` 0 fulfils them, else it is one of `REFUSALS`.
+pub const STEP_MEDIA_PLAYED: u32 = 3014
+
+// The element `a` left the document.
+pub const STEP_MEDIA_LEFT: u32 = 3015
+
+// A frame of a video is seen.
+pub const STEP_MEDIA_FRAME: u32 = 3018
+
+const MEDIA_EVENTS: [23]String = [
+    "loadstart",
+    "progress",
+    "suspend",
+    "abort",
+    "error",
+    "emptied",
+    "durationchange",
+    "resize",
+    "loadedmetadata",
+    "loadeddata",
+    "canplay",
+    "canplaythrough",
+    "play",
+    "playing",
+    "pause",
+    "waiting",
+    "seeking",
+    "seeked",
+    "timeupdate",
+    "ended",
+    "volumechange",
+    "ratechange",
+    "stalled",
+]
+
+// Why `play()` is refused.
+const REFUSED_BY_PAUSE: u32 = 1
+const REFUSED_BY_LOAD: u32 = 2
+const REFUSED_FOR_SOURCE: u32 = 3
+const REFUSED_FOR_NONE: u32 = 4
+
+const REFUSALS: [5]String = [
+    "",
+    "The play() request was interrupted by a call to pause(). https://goo.gl/LdLk22",
+    "The play() request was interrupted by a new load request. https://goo.gl/LdLk22",
+    "Failed to load because no supported source was found.",
+    "The element has no supported sources.",
+]
+
+fn (p: Page).media_element(node: u32) ?MediaElement in p {
+    return p.graphics.media.elements.get(node)
+}
+
+// The state to change, made when it isn't there.
+fn (p: mut Page)->media_state(node: u32) mut MediaElement in p {
+    if !p.graphics.media.elements.contains(node) {
+        p.graphics.media.elements->put(node, MediaElement{ .. })
+    }
+    let it: ?mut MediaElement = mut p.graphics.media.elements->get(node)
+    if it == null {
+        panic("a media element without a state")
+    }
+    return it
+}
+
+fn (p: Page).is_media(node: u32) bool {
+    return p.dom.is_html(node, names::VIDEO) || p.dom.is_html(node, names::AUDIO)
+}
+
+// Queues an event of the element.
+fn (p: mut Page)->say_media(node: u32, kind: String) {
+    let it: ?MediaElement = p.media_element(node)
+    let place: ?usize = MEDIA_EVENTS.index_of(kind)
+    if it != null && place != null {
+        p->post(STEP_MEDIA_EVENT, node, (it.turn << 8) | u32(place), jsvm::UNDEFINED)
+    }
+}
+
+fn (p: mut Page)->fire_media_event(vm: mut jsvm::Vm, node: u32, what: u32) {
+    let it: ?MediaElement = p.media_element(node)
+    if it == null || (it.turn & 0xFF_FFFF) != (what >> 8) {
+        return
+    }
+    let kind: String = MEDIA_EVENTS[usize(what & 0xFF)]
+    p->fire_named(mut vm, Target.node(node), kind, EventFlags{ .. })
+    let now: ?MediaElement = p.media_element(node)
+    if now == null || (now.turn & 0xFF_FFFF) != (what >> 8) {
+        return
+    }
+    // The document's `load` comes after the event that tells how it went with the file, and before
+    // the next one.
+    let ends: bool = kind == "loadeddata" || kind == "error" || (kind == "suspend" && now.deferred)
+    if ends {
+        p->release_media(node)
+    }
+}
+
+// ---- what follows from the tree ------------------------------------------------------------------------------------------
+
+// The parser or a copy made the element with its attributes.
+fn (p: mut Page)->media_born(vm: mut jsvm::Vm, node: u32) {
+    if p.dom.has_attribute(node, names::MUTED) {
+        p->media_state(node).muted = true
+    }
+    if p.dom.has_attribute(node, names::POSTER) {
+        p->renew_image(mut vm, node)
+    }
+    if p.dom.has_attribute(node, names::SRC) {
+        p->load_media(mut vm, node)
+    }
+}
+
+fn (p: mut Page)->media_entered(_: mut jsvm::Vm, node: u32) {
+    if p.is_media(node) {
+        p->autoplay(node)
+    }
+}
+
+fn (p: mut Page)->media_left(_: mut jsvm::Vm, node: u32) {
+    let it: ?MediaElement = p.media_element(node)
+    if it != null && !it.paused {
+        p->post(STEP_MEDIA_LEFT, node, 0, jsvm::UNDEFINED)
+    }
+}
+
+fn (p: mut Page)->media_attribute_changed(vm: mut jsvm::Vm, node: u32, name: u32) {
+    if p.dom.is_html(node, names::TRACK) {
+        p->track_attribute_changed(node, name)
+        return
+    }
+    if !p.is_media(node) {
+        return
+    }
+    if name == names::SRC {
+        if p.dom.has_attribute(node, names::SRC) {
+            p->load_media(mut vm, node)
+        }
+    } else if name == names::POSTER {
+        if p.dom.is_html(node, names::VIDEO) {
+            p->renew_image(mut vm, node)
+        }
+    } else if name == names::PRELOAD {
+        p->load_deferred(node)
+    } else if name == names::AUTOPLAY && p.dom.has_attribute(node, names::AUTOPLAY) {
+        p->load_deferred(node)
+        p->autoplay(node)
+    }
+}
+
+// ---- loading -------------------------------------------------------------------------------------------------------------
+
+// The load algorithm: what was goes, and the source is chosen anew.
+fn (p: mut Page)->load_media(vm: mut jsvm::Vm, node: u32) {
+    if !p->may_load(node) {
+        p->media_state(node).network = NETWORK_NO_SOURCE
+        return
+    }
+    let it: mut MediaElement = mut p->media_state(node)
+    let before: u32 = it.network
+    let request: u32 = it.request
+    let timer: u32 = it.timer
+    let refused: List<jsvm::Value>
+    it.turn += 1
+    it.request = 0
+    it.timer = 0
+    it.bytes = List<u8>.new()
+    it.looked = 0
+    it.failure = 0
+    it.autoplays = true
+    it.deferred = false
+    it.source = 0
+    it.refused->clear()
+    it.since = 0.0
+    it.start = 0.0
+    it.waits_for_tracks = false
+    if before != NETWORK_EMPTY && !it.paused {
+        it.paused = true
+        refused = mem::replace(mut it.promises, List<jsvm::Value>.new())
+    } else {
+        refused = List<jsvm::Value>.new()
+    }
+    if before != NETWORK_EMPTY {
+        it.ready = HAVE_NOTHING
+        it.seeking = false
+        it.position = 0.0
+        it.info = MediaInfo{ .. }
+        it.played = List<[2]f64>.new()
+        it.shows_poster = true
+        it.has_picture = false
+    }
+    let changes_rate: bool = it.rate != it.default_rate
+    it.rate = it.default_rate
+    if request != 0 {
+        p->cancel_load(request)
+    }
+    if timer != 0 {
+        p->clear_timer(timer)
+    }
+    if before == NETWORK_LOADING || before == NETWORK_IDLE {
+        p->say_media(node, "abort")
+    }
+    if before != NETWORK_EMPTY {
+        p->say_media(node, "emptied")
+        p->say_media(node, "timeupdate")
+        p->media_resized(node)
+    }
+    if changes_rate {
+        p->say_media(node, "ratechange")
+    }
+    if refused.len() > 0 {
+        p->settle_plays(mut vm, vm->array(refused), REFUSED_BY_LOAD)
+    }
+    p->choose_source_soon(node)
+}
+
+fn (p: mut Page)->start_media(node: u32, address: url::Url) {
+    let preload: String = p.reflect_preload(node)
+    let autoplay: bool = p.dom.has_attribute(node, names::AUTOPLAY)
+    let it: mut MediaElement = mut p->media_state(node)
+    it.address = address.href().clone()
+    if preload == "none" && !autoplay && it.paused {
+        it.deferred = true
+        it.network = NETWORK_IDLE
+        p->say_media(node, "suspend")
+        return
+    }
+    it.deferred = false
+    it.network = NETWORK_LOADING
+    it.is_judged = false
+    it.is_local = address.scheme() == "blob" || address.scheme() == "data"
+    let kind: chromium::Destination
+    let name: String
+    if p.dom.is_html(node, names::VIDEO) {
+        kind = chromium::Destination.Video
+        name = "video"
+    } else {
+        kind = chromium::Destination.Audio
+        name = "audio"
+    }
+    var ask: chromium::Ask = p.ask_as_element(node, address, kind)
+    ask.headers->add("Range", "bytes=0-")
+    let request: u32 = p->request(
+        own ask,
+        List<u8>.new(),
+        RequestFor{
+            owner: LoadOwner.Graphics,
+            token: TOKEN_MEDIA + node,
+            resource_type: "media",
+            initiator: name,
+            ..
+        },
+    )
+    p->media_state(node).request = request
+    if p.dom.is_html(node, names::AUDIO) {
+        p->note_initiator(request, node)
+    }
+}
+
+// `preload` said not to load; now somebody wants it.
+fn (p: mut Page)->load_deferred(node: u32) {
+    let it: ?MediaElement = p.media_element(node)
+    if it == null || !it.deferred {
+        return
+    }
+    let address: ?url::Url = p.resolve(it.address)
+    if address != null {
+        p->start_media(node, address)
+    }
+}
+
+// Of a file this large no more is read once its head is here.
+const ENOUGH_MEDIA: usize = 1 << 20
+
+fn (p: mut Page)->finish_media(event: IoEvent, node: u32) {
+    let known: ?mut MediaElement = mut p.graphics.media.elements->get(node)
+    if known == null {
+        return
+    }
+    let it: mut MediaElement = mut known
+    match event {
+        IoEvent.Media => {
+            if event.id != it.request {
+                return
+            }
+            it.is_judged = true
+            it.has_ranges = event.media == fetch::Media.Parts
+            if event.media == fetch::Media.Unusable {
+                it.request = 0
+                p->cancel_load(event.id)
+                p->media_unfit(node, "MEDIA_ELEMENT_ERROR: Format error")
+            }
+        }
+        IoEvent.Head => {
+            if event.id != it.request {
+                return
+            }
+            let answer: fetch::Answer = event.answer
+            it.tainted = answer.kind == fetch::Kind.Opaque
+            if it.is_judged {
+                return
+            }
+            // Nobody looked at it for us. An opaque answer hides its status and headers; servers of
+            // media take ranges as a rule.
+            let takes: String = answer.headers.first("accept-ranges") ?? ""
+            it.has_ranges = (
+                it.is_local || it.tainted || answer.status == 206 || takes.contains("bytes")
+            )
+            if real_status(answer) >= 400 {
+                // Chromium reads on to its end.
+                it.request = 0
+                p->media_unfit(node, "MEDIA_ELEMENT_ERROR: Format error")
+            }
+        }
+        IoEvent.Body => {
+            if event.id != it.request {
+                return
+            }
+            it.bytes->append(event.bytes.clone())
+            if it.bytes.len() < ENOUGH_MEDIA || it.bytes.len() < it.looked * 2 {
+                return
+            }
+            it.looked = it.bytes.len()
+            let info: ?MediaInfo = read_media(it.bytes, false)
+            if info != null {
+                it.request = 0
+                p->cancel_load(event.id)
+                p->media_is_there(node, info)
+            }
+        }
+        IoEvent.End => {
+            if event.id != it.request {
+                return
+            }
+            it.request = 0
+            let info: ?MediaInfo = read_media(it.bytes, true)
+            if info != null {
+                p->media_is_there(node, info)
+                return
+            }
+            it.network = NETWORK_IDLE
+            if !it.is_local {
+                p->say_media(node, "progress")
+                p->say_media(node, "suspend")
+            }
+            p->media_unfit(
+                node,
+                "PipelineStatus::DEMUXER_ERROR_COULD_NOT_OPEN: FFmpegDemuxer: open context failed",
+            )
+        }
+        IoEvent.Failed => {
+            if event.id == it.request {
+                it.request = 0
+                p->media_unfit(node, "MEDIA_ELEMENT_ERROR: Format error")
+            }
+        }
+        _ => {}
+    }
+}
+
+fn (p: mut Page)->media_failed(node: u32, message: String) {
+    let made: u32 = p.graphics.media.errors->add(
+        CLASS_MEDIA_ERROR,
+        MediaErrorState{ code: 4, message: message.clone() },
+    )
+    let it: mut MediaElement = mut p->media_state(node)
+    it.network = NETWORK_NO_SOURCE
+    it.failure = made
+    let was_asked_for: bool = it.tried
+    p->say_media(node, "error")
+    p->answer_plays(node, REFUSED_FOR_SOURCE)
+    if !was_asked_for {
+        // Else the event does it.
+        p->release_media(node)
+    }
+    p->media_resized(node)
+}
+
+// What the file holds is known, and the rest of it here.
+fn (p: mut Page)->media_is_there(node: u32, info: MediaInfo) {
+    let it: mut MediaElement = mut p->media_state(node)
+    it.info = info
+    it.bytes = List<u8>.new()
+    it.ready = HAVE_METADATA
+    let start: f64 = it.start
+    it.start = 0.0
+    if !it.is_local {
+        it.network = NETWORK_IDLE
+        p->say_media(node, "progress")
+        p->say_media(node, "suspend")
+    }
+    p->say_media(node, "durationchange")
+    if p.dom.is_html(node, names::VIDEO) {
+        p->say_media(node, "resize")
+    }
+    p->say_media(node, "loadedmetadata")
+    if start > 0.0 {
+        p->seek_media(node, start)
+    }
+    let turn: u32 = p->media_state(node).turn
+    p->post(STEP_MEDIA_DATA, node, turn, jsvm::UNDEFINED)
+    p->media_resized(node)
+}
+
+// The task after `loadedmetadata`: it can play.
+fn (p: mut Page)->media_has_data(node: u32, turn: u32) {
+    if !p.graphics.media.elements.contains(node) || p->media_state(node).turn != turn {
+        return
+    }
+    let is_eager: bool = p.reflect_preload(node) == "auto"
+    let it: mut MediaElement = mut p->media_state(node)
+    it.network = NETWORK_IDLE
+    it.ready = HAVE_CURRENT_DATA
+    let sought: bool = it.seeking
+    it.has_picture = it.has_picture || is_eager
+    it.seeking = false
+    if it.is_local {
+        p->say_media(node, "progress")
+        p->say_media(node, "suspend")
+    }
+    if sought {
+        p->say_media(node, "timeupdate")
+        p->say_media(node, "seeked")
+    }
+    p->say_media(node, "loadeddata")
+    p->show_frame(node)
+    p->media_can_play(node)
+}
+
+// ---- for layout and pictures ---------------------------------------------------------------------------------------------
+
+// Whether the poster is what the element shows.
+fn (p: Page).shows_poster(node: u32) bool {
+    let it: ?MediaElement = p.media_element(node)
+    return p.shown_file(node) != 0 && (it == null || it.shows_poster)
+}
+
+// Tells layout the size of what a video shows now: its poster, its picture, or nothing.
+fn (p: mut Page)->media_resized(node: u32) {
+    if !p.dom.is_html(node, names::VIDEO) {
+        return
+    }
+    let it: ?MediaElement = p.media_element(node)
+    if p.shows_poster(node) {
+        let own_size: OwnSize = p.graphics.images.files.at(p.shown_file(node)).natural
+        p.view.contents.naturals->put(node, own_size.for_layout(1.0))
+    } else if it != null && it.ready > HAVE_NOTHING && it.info.width > 0 {
+        let own_size: OwnSize = OwnSize.px(it.info.width, it.info.height)
+        p.view.contents.naturals->put(node, own_size.for_layout(1.0))
+    } else {
+        p.view.contents.naturals->remove(node)
+    }
+    p->contents_changed(node)
+    if p.is_in_page(node) {
+        p.frames.wanted = true
+    }
+}
+
+// The size of the picture that a video has now, null for none. Its frames aren't decoded: they are
+// black.
+fn (p: Page).video_sides(node: u32) ?[2]u32 {
+    let it: ?MediaElement = p.media_element(node)
+    if it == null || it.ready < HAVE_CURRENT_DATA || (!it.has_picture && !p.is_in_page(node)) {
+        return null
+    }
+    if it.info.width == 0 || it.info.height == 0 {
+        return null
+    }
+    return [it.info.width, it.info.height]
+}
+
+fn black_px() gfx::Surface {
+    var black: gfx::Surface = gfx::Surface.new(1, 1)
+    black.pixels[0] = 0xFF00_0000
+    return black
+}
+
+// What a canvas draws of a video, held for the caller; 0 while it has no picture.
+fn (p: mut Page)->picture_of_video(node: u32) u32 {
+    let sides: ?[2]u32 = p.video_sides(node)
+    if sides == null {
+        return 0
+    }
+    let tainted: bool = p->media_state(node).tainted
+    let black: u32 = p->add_picture(1, 1, false, PictureSource.Pixels{ surface: black_px() })
+    let whole = raster::Rect{ left: 0.0, top: 0.0, right: 1.0, bottom: 1.0 }
+    return p->add_picture(
+        sides[0],
+        sides[1],
+        tainted,
+        PictureSource.Cut{ picture: black, from: whole, flip: false, quality: 0 },
+    )
+}
+
+fn (p: mut Page)->media_forgets(node: u32) {
+    let known: ?MediaElement = p.graphics.media.elements->remove(node)
+    if known == null {
+        return
+    }
+    if known.request != 0 {
+        p->cancel_load(known.request)
+    }
+    if known.timer != 0 {
+        p->clear_timer(known.timer)
+    }
+    if known.holds {
+        p->release_load()
+    }
+    p.view.contents.naturals->remove(node)
+    p->contents_changed(node)
+}

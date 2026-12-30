@@ -1,0 +1,248 @@
+import jsvm
+import std::mem
+
+// Frames: `requestAnimationFrame` and all that happens before the page is shown.
+
+pub const FRAME_MS: f64 = 1000.0 / 60.0
+
+struct FrameCallback {
+    id: u32,
+    callback: jsvm::Value,
+}
+
+struct IdleCallback {
+    id: u32,
+    callback: jsvm::Value,
+    // When it runs even without idle time, 0 for never.
+    deadline: f64,
+}
+
+pub struct Frames {
+    callbacks: List<FrameCallback>,
+    // Those of the frame that is being made.
+    running: List<FrameCallback>,
+    idle: List<IdleCallback>,
+    next_id: u32,
+    // When the last frame began.
+    pub last: f64,
+    // Something else asks for a frame: observers just made, a running transition.
+    pub wanted: bool,
+    pub count: u64,
+}
+
+pub fn Frames.new() Frames {
+    return Frames{
+        callbacks: List<FrameCallback>.new(),
+        running: List<FrameCallback>.new(),
+        idle: List<IdleCallback>.new(),
+        next_id: 1,
+        last: 0.0,
+        wanted: false,
+        count: 0,
+    }
+}
+
+// Whether this page, a frame or a worker of it asks for a frame.
+pub fn (p: Page).wants_frame() bool {
+    if p.wants_own_frame() {
+        return true
+    }
+    for child in p.children {
+        if child.tab.page.wants_frame() {
+            return true
+        }
+    }
+    for it in p.data.running {
+        if !it.ended && it.tab.page.wants_frame() {
+            return true
+        }
+    }
+    return false
+}
+
+fn (p: Page).wants_own_frame() bool {
+    return (
+        p.frames.wanted
+        || p.frames.callbacks.len() > 0
+        || p.frames.idle.len() > 0
+        || p.motions_want_frame()
+        || p.wants_paint()
+    )
+}
+
+pub fn (p: mut Page)->window_request_animation_frame(callback: jsvm::Value) u32 {
+    if p.is_departed() {
+        return 0
+    }
+    let id: u32 = p.frames.next_id
+    p.frames.next_id += 1
+    p.frames.callbacks->push(FrameCallback{ id: id, callback: callback })
+    return id
+}
+
+pub fn (p: mut Page)->window_cancel_animation_frame(handle: u32) {
+    p.frames.callbacks->keep_where(fn(it: FrameCallback) bool {
+        return it.id != handle
+    })
+    // The frame that runs reads its list by index: the place stays.
+    for it in mut p.frames.running {
+        if it.id == handle {
+            it.callback = jsvm::NULL
+        }
+    }
+}
+
+fn (p: mut Page)->render_frames(vm: mut jsvm::Vm, now: f64) {
+    p.clock->set(now)
+    if p.wants_own_frame() {
+        p->render_frame(mut vm)
+    } else if p.has_parent && p.may_have_near_images() {
+        p->watch_far_images()
+    }
+    for frame in p.child_frames() {
+        let at: ?usize = p.child_of_frame(frame)
+        if at != null {
+            p->dive(mut vm, at)
+            p->render_frames(mut vm, now)
+            // With what the frame asked for: an image that came near, a font.
+            p->rise_after_turn(mut vm)
+        }
+    }
+    p->render_workers(now)
+}
+
+fn (p: mut Page)->render_frame(vm: mut jsvm::Vm) {
+    p.frames.last = p.clock.time()
+    p.frames.count += 1
+    p.frames.wanted = false
+    p->run_view_events(mut vm)
+    p->run_motions(mut vm)
+    p->fire_fullscreen_events(mut vm)
+    p->fire_frame_events(mut vm)
+    p->settle_focus(mut vm)
+    let time: jsvm::Value = jsvm::Value.number(p.styled.engine.motions.now)
+    // Callbacks asked for from here on belong to the next frame.
+    p.frames.running = mem::replace(mut p.frames.callbacks, List<FrameCallback>.new())
+    for i in 0..<p.frames.running.len() {
+        let callback: jsvm::Value = p.frames.running[i].callback
+        if callback.is_null() {
+            continue
+        }
+        let r: jsvm::Value!jsvm::Thrown = vm->call(mut p, callback, jsvm::UNDEFINED, [time])
+        if r.error != null {
+            p->report_thrown(mut vm, r.error)
+        }
+        p->checkpoint(mut vm)
+    }
+    p.frames.running->clear()
+    if p.children.len() > 0 || p.hears_anchors() {
+        // The windows of frames are as large as their elements, also when nobody here asks for a
+        // box.
+        p->ensure_layout()
+    }
+    p->look_for_pictures()
+    p->judge_focus()
+    p->run_resize_observers(mut vm)
+    p->run_intersection_observers()
+    p->watch_autoplay()
+    p->watch_far_images()
+    p->watch_boxless_objects(false)
+    p->begin_motions(mut vm)
+    p->run_idle(mut vm)
+    p->look_for_paint()
+    p->doubt_after_frame()
+    p->after_task(mut vm)
+}
+
+// ---- requestIdleCallback --------------------------------------------------------------------------
+
+pub fn (p: mut Page)->window_request_idle_callback(
+    vm: mut jsvm::Vm,
+    callback: jsvm::Value,
+    options: jsvm::Value,
+) u32!jsvm::Thrown {
+    let timeout: jsvm::Value = try p->dictionary_member(mut vm, options, "timeout")
+    var deadline: f64 = 0.0
+    if !timeout.is_undefined() {
+        let wait: u32 = try p->value_u32(mut vm, timeout)
+        if wait > 0 {
+            deadline = p.clock.time() + f64(wait)
+        }
+    }
+    let id: u32 = p.frames.next_id
+    p.frames.next_id += 1
+    p.frames.idle->push(IdleCallback{ id: id, callback: callback, deadline: deadline })
+    return id
+}
+
+pub fn (p: mut Page)->window_cancel_idle_callback(handle: u32) {
+    p.frames.idle->keep_where(fn(it: IdleCallback) bool {
+        return it.id != handle
+    })
+}
+
+// An `IdleDeadline` is two numbers: when it ends, and whether its timeout passed.
+pub struct IdleState {
+    pub end: f64,
+    pub late: bool,
+}
+
+fn (p: mut Page)->run_idle(vm: mut jsvm::Vm) {
+    let waiting: List<IdleCallback> = mem::replace(mut p.frames.idle, List<IdleCallback>.new())
+    for it in waiting {
+        let now: f64 = p.clock.time()
+        let late: bool = it.deadline > 0.0 && now >= it.deadline
+        let handle: u32 = p.idle_deadlines->add(
+            CLASS_IDLE_DEADLINE,
+            IdleState{ end: now + 50.0, late: late },
+        )
+        let deadline: jsvm::Value = p->wrap_idle_deadline(mut vm, handle)
+        // Of `scheduler.yield()` in the callback.
+        p.data.scheduler.priority = "background"
+        let r: jsvm::Value!jsvm::Thrown = vm->call(mut p, it.callback, jsvm::UNDEFINED, [deadline])
+        if r.error != null {
+            p->report_thrown(mut vm, r.error)
+        }
+        p->checkpoint(mut vm)
+        p.data.scheduler.priority = ""
+    }
+}
+
+pub fn (p: mut Page)->wrap_idle_deadline(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.idle_deadlines->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_idle_deadline(handle: u32) {
+    p.idle_deadlines->remove(handle)
+}
+
+pub fn (p: Page).idle_deadline_did_timeout(this: u32) bool {
+    return p.idle_deadlines.at(this).late
+}
+
+pub fn (p: Page).idle_deadline_time_remaining(this: u32) f64 {
+    let left: f64 = p.idle_deadlines.at(this).end - p.clock.time()
+    if left < 0.0 {
+        return 0.0
+    }
+    return left
+}
+
+fn (f: Frames).mark(marker: mut jsvm::Marker) {
+    for it in f.callbacks {
+        marker->mark(it.callback)
+    }
+    for it in f.running {
+        marker->mark(it.callback)
+    }
+    for it in f.idle {
+        marker->mark(it.callback)
+    }
+}
+
+// Milliseconds since the page began, a tenth of a millisecond fine like Chromium's.
+pub fn (p: Page).performance_now() f64 {
+    let n: f64 = p.clock.time() - p.clock.origin
+    let tenths = i64(n * 10.0)
+    return f64(tenths) / 10.0
+}

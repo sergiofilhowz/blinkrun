@@ -1,0 +1,267 @@
+import gfx
+import jsvm
+
+// How the objects of the graphics part go through structured cloning.
+
+// An `OffscreenCanvas` or an `ImageBitmap` on its way to another realm.
+pub struct MovedSurface {
+    pub class: u32 = 0,
+    // The px of a bitmap; of a canvas only the size.
+    pub surface: gfx::Surface,
+    // Px of another origin.
+    pub tainted: bool = false,
+    // The element that shows the canvas.
+    pub place: CanvasPlace = CanvasPlace{ .. },
+}
+
+// Takes a surface out of its object, which is empty from now on.
+fn (p: mut Page)->release_surface(
+    vm: mut jsvm::Vm,
+    object: jsvm::Value,
+    place: String,
+) MovedSurface!jsvm::Thrown {
+    let this: u32 = u32.wrap(vm.host_data(object))
+    if vm.host_class(object) == CLASS_IMAGE_BITMAP {
+        let picture: u32 = p->take_bitmap(this)
+        if picture == 0 {
+            return p->fail_detached(mut vm, place)
+        }
+        let tainted: bool = p.graphics.canvas.pictures.at(picture).tainted
+        let surface: gfx::Surface = p->surface_of_picture(picture)
+        p->drop_picture(picture)
+        return MovedSurface{ class: CLASS_IMAGE_BITMAP, surface: own surface, tainted: tainted, .. }
+    }
+    let state: OffscreenState = p.graphics.canvas.offscreen.at(this)
+    let start: String = "An OffscreenCanvas could not be transferred because it"
+    if state.gone {
+        return p->fail_clone(mut vm, place, "${start} was detached.")
+    }
+    if state.class != 0 {
+        return p->throw_dom(
+            mut vm,
+            "InvalidStateError",
+            "${place}: ${start} had a rendering context.",
+        )
+    }
+    let place_there: CanvasPlace = p.place_of_offscreen(this)
+    let taken: mut OffscreenState = mut p.graphics.canvas.offscreen->at(this)
+    taken.gone = true
+    taken.width = 0
+    taken.height = 0
+    let size = gfx::Surface{ width: state.width, height: state.height, pixels: List<u32>.new() }
+    return MovedSurface{ class: CLASS_OFFSCREEN_CANVAS, surface: own size, place: place_there, .. }
+}
+
+fn (p: mut Page)->fail_detached(vm: mut jsvm::Vm, place: String) jsvm::Thrown {
+    return p->fail_clone(mut vm, place, "An ImageBitmap is detached and could not be cloned.")
+}
+
+fn (p: mut Page)->adopt_surface(vm: mut jsvm::Vm, moved: own MovedSurface) jsvm::Value {
+    if moved.class == CLASS_IMAGE_BITMAP {
+        let bitmap: u32 = p->bitmap_of(own moved.surface, moved.tainted)
+        return p->wrap_image_bitmap(mut vm, bitmap)
+    }
+    let canvas: u32 = p->new_offscreen_canvas(u64(moved.surface.width), u64(moved.surface.height))
+    p->take_place_of(canvas, moved.place)
+    return p->wrap_offscreen_canvas(mut vm, canvas)
+}
+
+fn (p: mut Page)->bitmap_of(surface: own gfx::Surface, tainted: bool) u32 {
+    let picture: u32 = p->add_picture(
+        surface.width,
+        surface.height,
+        tainted,
+        PictureSource.Pixels{ surface: own surface },
+    )
+    return p->add_bitmap(picture)
+}
+
+// ---- what is copied ------------------------------------------------------------------------------
+
+// What an object is behind `PART_GRAPHICS`.
+const COPY_IMAGE_DATA: u8 = 0
+
+const COPY_BITMAP: u8 = 1
+
+const COPY_NUMBERS: u8 = 2
+
+// Those that are numbers and nothing else, and how many: rectangles, points, quads, matrices.
+const NUMBER_CLASSES: [7]u32 = [
+    CLASS_DOM_RECT,
+    CLASS_DOM_RECT_READ_ONLY,
+    CLASS_DOM_POINT,
+    CLASS_DOM_POINT_READ_ONLY,
+    CLASS_DOM_QUAD,
+    CLASS_DOM_MATRIX,
+    CLASS_DOM_MATRIX_READ_ONLY,
+]
+const NUMBER_COUNTS: [7]usize = [4, 4, 4, 4, 16, 17, 17]
+
+// Writes `PART_GRAPHICS` and what `read_graphics_object` needs. False when it is no such object.
+fn (p: mut Page)->write_graphics_object(
+    vm: mut jsvm::Vm,
+    w: mut CloneWriter,
+    v: jsvm::Value,
+) bool!jsvm::Thrown {
+    let class: u32 = vm.host_class(v)
+    let this: u32 = u32.wrap(vm.host_data(v))
+    match class {
+        CLASS_IMAGE_DATA => {
+            let state: ImageDataState = p.graphics.image_data.at(this)
+            w->byte(PART_GRAPHICS)
+            w->byte(COPY_IMAGE_DATA)
+            w->byte(u8(state.float))
+            w->text(mut vm, p.dom.atoms.text(state.space))
+            w->count(state.width)
+            w->count(state.height)
+            // The px are part of it, not an array that others may share.
+            let bytes: ?[]u8 = vm.bytes_of(state.data)
+            if bytes == null {
+                w->count(0)
+                return true
+            }
+            w->count(u32(bytes.len()))
+            w.parcel.bytes->append(bytes)
+        }
+        CLASS_IMAGE_BITMAP => {
+            let picture: u32 = p.graphics.bitmaps.at(this).picture
+            if picture == 0 {
+                return p->fail_detached(mut vm, w.place)
+            }
+            let surface: gfx::Surface = p->surface_of_picture(picture)
+            w->byte(PART_GRAPHICS)
+            w->byte(COPY_BITMAP)
+            w->byte(u8(p.graphics.canvas.pictures.at(picture).tainted))
+            w->count(surface.width)
+            w->count(surface.height)
+            for px in surface.pixels {
+                w.parcel.bytes->append(u32.to_little_endian(px))
+            }
+        }
+        _ => {
+            let at: ?usize = NUMBER_CLASSES.index_of(class)
+            if at == null {
+                return false
+            }
+            w->byte(PART_GRAPHICS)
+            w->byte(COPY_NUMBERS)
+            w->byte(u8(at))
+            for n in p.geometry_numbers(class, this) {
+                w->number(n)
+            }
+        }
+    }
+    return true
+}
+
+fn (p: Page).geometry_numbers(class: u32, this: u32) List<f64> {
+    match class {
+        CLASS_DOM_RECT, CLASS_DOM_RECT_READ_ONLY => {
+            let r: RectState = p.graphics.geometry.rects.at(this)
+            return List<f64>.from([r.x, r.y, r.width, r.height])
+        }
+        CLASS_DOM_POINT, CLASS_DOM_POINT_READ_ONLY => {
+            let it: PointState = p.graphics.geometry.points.at(this)
+            return List<f64>.from([it.x, it.y, it.z, it.w])
+        }
+        CLASS_DOM_QUAD => {
+            var out = List<f64>.new()
+            for corner in p.graphics.geometry.quads.at(this) {
+                out->append(p.geometry_numbers(CLASS_DOM_POINT, corner))
+            }
+            return out
+        }
+        _ => {
+            let m: Matrix4 = p.graphics.geometry.matrices.at(this)
+            var out = List<f64>.from(m.m)
+            if m.flat {
+                out->push(1.0)
+            } else {
+                out->push(0.0)
+            }
+            return out
+        }
+    }
+}
+
+fn (p: mut Page)->read_graphics_object(vm: mut jsvm::Vm, r: mut CloneReader) jsvm::Value {
+    match r->byte() {
+        COPY_IMAGE_DATA => {
+            let float: bool = r->byte() == 1
+            let space: String = r->text(mut vm)
+            let settings = PixelSettings{ space: p.dom.atoms->intern(space), float: float }
+            let width: u32 = r->count()
+            let height: u32 = r->count()
+            let length = usize(r->count())
+            // An array that was given away can't come back as px.
+            if length == 0 {
+                return jsvm::NULL
+            }
+            let bytes = List<u8>.from(r.parcel.bytes[r.at..<(r.at + length)])
+            r.at += length
+            let made: u32 = p->add_image_data(mut vm, width, height, settings, own bytes)
+            return p->wrap_image_data(mut vm, made)
+        }
+        COPY_BITMAP => {
+            let tainted: bool = r->byte() == 1
+            let width: u32 = r->count()
+            let height: u32 = r->count()
+            var pixels = List<u32>.new()
+            pixels->reserve(usize(width) * usize(height))
+            for _ in 0..<(usize(width) * usize(height)) {
+                pixels->push(u32.from_little_endian(r.parcel.bytes[r.at..<(r.at + 4)]))
+                r.at += 4
+            }
+            let surface = gfx::Surface{ width: width, height: height, pixels: own pixels }
+            let made: u32 = p->bitmap_of(own surface, tainted)
+            return p->wrap_image_bitmap(mut vm, made)
+        }
+        _ => {
+            let at = usize(r->byte())
+            var numbers = List<f64>.new()
+            for _ in 0..<NUMBER_COUNTS[at] {
+                numbers->push(r->number())
+            }
+            return p->geometry_from(mut vm, NUMBER_CLASSES[at], numbers)
+        }
+    }
+}
+
+fn (p: mut Page)->geometry_from(vm: mut jsvm::Vm, class: u32, n: []f64) jsvm::Value {
+    match class {
+        CLASS_DOM_RECT, CLASS_DOM_RECT_READ_ONLY => {
+            let made: u32 = p.graphics.geometry.rects->add(
+                class,
+                RectState{ x: n[0], y: n[1], width: n[2], height: n[3] },
+            )
+            return p->wrap_dom_rect_read_only(mut vm, made)
+        }
+        CLASS_DOM_POINT, CLASS_DOM_POINT_READ_ONLY => {
+            let made: u32 = p.graphics.geometry.points->add(class, point_from(n))
+            return p->wrap_dom_point_read_only(mut vm, made)
+        }
+        CLASS_DOM_QUAD => {
+            var corners: [4]u32 = [0, 0, 0, 0]
+            for i in 0..<4 {
+                corners[i] = p.graphics.geometry.points->add(
+                    CLASS_DOM_POINT,
+                    point_from(n[(i * 4)..<(i * 4 + 4)]),
+                )
+            }
+            let made: u32 = p.graphics.geometry.quads->add(CLASS_DOM_QUAD, corners)
+            return p->wrap_dom_quad(mut vm, made)
+        }
+        _ => {
+            var m = Matrix4{ flat: n[16] == 1.0, .. }
+            for i in 0..<16 {
+                m.m[i] = n[i]
+            }
+            let made: u32 = p.graphics.geometry.matrices->add(class, m)
+            return p->wrap_dom_matrix_read_only(mut vm, made)
+        }
+    }
+}
+
+fn point_from(n: []f64) PointState {
+    return PointState{ x: n[0], y: n[1], z: n[2], w: n[3] }
+}

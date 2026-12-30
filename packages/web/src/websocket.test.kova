@@ -1,0 +1,188 @@
+import jsvm
+import net::headers
+import std::testing
+
+// What the sockets of the page want from outside.
+fn (s: mut Stage)->wires() String {
+    var out = ""
+    for asked in s.tab->take_io() {
+        match asked {
+            IoRequest.SocketOpen => out->append("open ${asked.url} ${asked.protocols.len()};")
+            IoRequest.SocketSend => out->append("send ${asked.binary} ${asked.bytes.len()};")
+            IoRequest.SocketClose => out->append("close ${asked.code} ${asked.reason};")
+            _ => {}
+        }
+    }
+    return out
+}
+
+test "a socket" {
+    var s = Stage.at("http://localhost:5200/a")
+    let address: jsvm::Value = s->text("/x")
+    let word: jsvm::Value = s->text("sync")
+    let socket: jsvm::Value = s->make("WebSocket", [address, word])
+    testing::expect(s->shown(socket, "url") == "ws://localhost:5200/x")
+    testing::expect(s->wires() == "open ws://localhost:5200/x 1;")
+    s->watch(socket, ["open", "message", "error", "close"])
+    let hello: jsvm::Value = s->text("olá")
+    testing::expect(
+        s->show(s->call(socket, "send", [hello]))
+        == "InvalidStateError: Failed to execute 'send' on 'WebSocket': Still in CONNECTING state.",
+    )
+    let id: u32 = s.tab.page.data.sockets.at(1).id
+    s.tab->finish(IoEvent.SocketOpened{ id: id, protocol: "sync" })
+    testing::expect(s->story() == "open;" && s->shown(socket, "protocol") == "sync")
+    s->call(socket, "send", [hello])
+    testing::expect(s->shown(socket, "bufferedAmount") == "4")
+    s->settle()
+    testing::expect(s->shown(socket, "bufferedAmount") == "0")
+    testing::expect(s->wires() == "send false 4;")
+    s.tab->finish(IoEvent.SocketMessage{ id: id, binary: false, bytes: List<u8>.from([104, 105]) })
+    s->set(socket, "binaryType", "arraybuffer")
+    s.tab->finish(IoEvent.SocketMessage{ id: id, binary: true, bytes: List<u8>.from([1, 2, 3]) })
+    let heard: List<jsvm::Value> = s->heard()
+    testing::expect(heard.len() == 2)
+    testing::expect(s->shown(heard[0], "data") == "hi")
+    testing::expect(s->shown(heard[0], "origin") == "ws://localhost:5200")
+    let bytes: jsvm::Value = s->get(heard[1], "data")
+    testing::expect(s.bytes(bytes).len() == 3)
+    let code: jsvm::Value = jsvm::Value.number(3001.0)
+    let why: jsvm::Value = s->text("bye")
+    s->call(socket, "close", [code, why])
+    testing::expect(s->shown(socket, "readyState") == "2" && s->wires() == "close 3001 bye;")
+    s.tab->finish(IoEvent.SocketClosed{ id: id, code: 3001, reason: "bye", clean: true })
+    let end: List<jsvm::Value> = s->heard()
+    testing::expect(end.len() == 1 && s->shown(end[0], "code") == "3001")
+    testing::expect(s->shown(end[0], "wasClean") == "true" && s->shown(end[0], "reason") == "bye")
+    testing::expect(s->shown(socket, "readyState") == "3")
+}
+
+test "sockets that can't be" {
+    var s = Stage.at("http://localhost:5200/")
+    let cases: [4][3]String = [
+        [
+            "foo:bar",
+            "",
+            "The URL's scheme must be either 'http', 'https', 'ws', or 'wss'. 'foo' is not allowed.",
+        ],
+        [
+            "ws://a/#x",
+            "",
+            "The URL contains a fragment identifier ('x'). Fragment identifiers are not allowed in WebSocket URLs.",
+        ],
+        ["ws://", "", "The URL 'ws://' is invalid."],
+        ["ws://a", "a b", "The subprotocol 'a b' is invalid."],
+    ]
+    for case in cases {
+        let address: jsvm::Value = s->text(case[0])
+        // The stage's arrays have no iterator: one name is a string.
+        let name: jsvm::Value
+        if case[1] == "" {
+            name = jsvm::UNDEFINED
+        } else {
+            name = s->text(case[1])
+        }
+        testing::expect(
+            s->show(s->make("WebSocket", [address, name]))
+            == "SyntaxError: Failed to construct 'WebSocket': ${case[2]}",
+        )
+    }
+    let address: jsvm::Value = s->text("ws://localhost:1/x")
+    let socket: jsvm::Value = s->make("WebSocket", [address])
+    s->watch(socket, ["open", "message", "error", "close"])
+    let id: u32 = s.tab.page.data.sockets.at(1).id
+    s.tab->finish(IoEvent.SocketFailed{ id: id })
+    testing::expect(s->story() == "error;close;")
+}
+
+test "the console hears why a socket failed" {
+    var s = Stage.at("http://localhost:5200/")
+    let address: jsvm::Value = s->text("ws://localhost:1/x")
+    let socket: jsvm::Value = s->make("WebSocket", [address])
+    s->watch(socket, ["error", "close"])
+    let id: u32 = s.tab.page.data.sockets.at(1).id
+    s.tab->finish(IoEvent.Failed{ id: id, text: "Error during WebSocket handshake: x" })
+    testing::expect(
+        s->console_lines()
+        == "error : WebSocket connection to 'ws://localhost:1/x' failed: Error during WebSocket handshake: x\n",
+    )
+    testing::expect(s.tab.page.data.sockets.at(1).state == SOCKET_CLOSED)
+}
+
+test "events of a server" {
+    var s = Stage.at("http://localhost:5200/")
+    let address: jsvm::Value = s->text("/x")
+    let source: jsvm::Value = s->make("EventSource", [address])
+    s->watch(source, ["open", "message", "error", "x"])
+    let first: List<FetchRequest> = s->asked()
+    testing::expect(first[0].ask.headers.first("accept") == "text/event-stream")
+    let id: u32 = first[0].id
+    let kind = headers::Header{ name: "Content-Type", value: "text/event-stream" }
+    s->answers(id, 200, [kind])
+    s->sends(id, "\u{FEFF}retry: 5000\n\ndata: a\r")
+    s->sends(id, "\ndata: b\r\nid: 7\r\n\r\nevent: x\ndata:c\n\n: c\ndata\n\ndata: tail")
+    let heard: List<jsvm::Value> = s->heard()
+    testing::expect(heard.len() == 4)
+    testing::expect(s->shown(heard[0], "type") == "open")
+    testing::expect(
+        s->shown(heard[1], "data") == "a\nb" && s->shown(heard[1], "lastEventId") == "7",
+    )
+    testing::expect(s->shown(heard[2], "type") == "x" && s->shown(heard[2], "data") == "c")
+    testing::expect(s->shown(heard[3], "data") == "")
+    s->ends(id)
+    testing::expect(s->story() == "error;" && s->shown(source, "readyState") == "0")
+    s->pass(1000.0)
+    testing::expect(s->asked().len() == 0)
+    s->pass(5000.0)
+    let again: List<FetchRequest> = s->asked()
+    testing::expect(again.len() == 1 && again[0].ask.headers.first("last-event-id") == "7")
+    let plain = headers::Header{ name: "Content-Type", value: "text/plain" }
+    s->answers(again[0].id, 200, [plain])
+    testing::expect(s->story() == "error;" && s->shown(source, "readyState") == "2")
+}
+
+test "what ends a stream of events for good" {
+    var s = Stage.at("http://localhost:5200/")
+    let far: jsvm::Value = s->text("http://other.test/x")
+    let refused: jsvm::Value = s->make("EventSource", [far])
+    s->watch(refused, ["error"])
+    let asked: List<FetchRequest> = s->asked()
+    testing::expect(asked[0].ask.no_preflight)
+    let id: u32 = asked[0].id
+    s.tab->finish(IoEvent.Failed{ id: id, text: "net::ERR_FAILED\nAccess to resource at …" })
+    testing::expect(s->story() == "error;" && s->shown(refused, "readyState") == "2")
+    let near: jsvm::Value = s->text("/x")
+    let stopped: jsvm::Value = s->make("EventSource", [near])
+    let request: jsvm::Value = s->make("XMLHttpRequest", [])
+    let get: jsvm::Value = s->text("GET")
+    s->call(request, "open", [get, near])
+    s->call(request, "send", [])
+    s->watch(stopped, ["error"])
+    s->watch(request, ["abort", "error"])
+    let window: jsvm::Value = s->global("window")
+    s->call(window, "stop", [])
+    let said: String = s->story()
+    testing::expect("${said}${s->shown(stopped, "readyState")}" == "error;abort 0/0;2")
+}
+
+test "beacons" {
+    var s = Stage.at("http://localhost:5200/")
+    let navigator: jsvm::Value = s->global("navigator")
+    let address: jsvm::Value = s->text("/x")
+    let body: jsvm::Value = s->text("abc")
+    testing::expect(s->show(s->call(navigator, "sendBeacon", [address, body])) == "true")
+    let asked: List<FetchRequest> = s->asked()
+    testing::expect(asked[0].ask.method == "POST" && asked[0].resource_type == "ping")
+    testing::expect(asked[0].survives && asked[0].body.len() == 3)
+    testing::expect(asked[0].ask.headers.first("content-type") == "text/plain;charset=UTF-8")
+    let long: jsvm::Value = s->text("a".repeat(65534))
+    testing::expect(s->show(s->call(navigator, "sendBeacon", [address, long])) == "false")
+    s->answers(asked[0].id, 204, [])
+    s->ends(asked[0].id)
+    testing::expect(s->show(s->call(navigator, "sendBeacon", [address, long])) == "true")
+    let data: jsvm::Value = s->text("data:,x")
+    testing::expect(
+        s->show(s->call(navigator, "sendBeacon", [data]))
+        == "Failed to execute 'sendBeacon' on 'Navigator': Beacons are only supported over HTTP(S).",
+    )
+}

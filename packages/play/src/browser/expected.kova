@@ -1,0 +1,138 @@
+import play::pattern
+import play::syntax
+
+// `ExpectedText` of native.d.ts: what a text must be, contain or match.
+
+pub struct ExpectedText {
+    pub text: ?String = null,
+    // A pattern in place of the text.
+    pub source: ?String = null,
+    pub flags: String = "",
+    pub is_part: bool = false,
+    pub ignore_case: ?bool = null,
+    pub one_space: bool = false,
+}
+
+// One made ready.
+struct Matcher {
+    wanted: String,
+    is_part: bool,
+    ignore_case: bool,
+    one_space: bool,
+    pattern: ?pattern::Pattern,
+}
+
+fn Matcher.of(e: ExpectedText) Matcher!ElementError {
+    let ignore: bool = e.ignore_case ?? false
+    var made = Matcher{
+        wanted: "",
+        is_part: e.is_part,
+        ignore_case: ignore,
+        one_space: e.one_space,
+        pattern: null,
+    }
+    if e.source != null && e.source != "" {
+        var flags: String = ""
+        for flag in characters(e.flags) {
+            if flag != "i" || (e.ignore_case ?? true) {
+                flags->append(flag)
+            }
+        }
+        if ignore && !flags.contains("i") {
+            flags->append("i")
+        }
+        let compiled: pattern::Pattern!pattern::PatternError = pattern::compile(e.source, flags)
+        if compiled.error != null {
+            return broken(compiled.error.message)
+        }
+        made.pattern = own compiled
+        return made
+    }
+    made.wanted = made.normal(e.text ?? "")
+    return made
+}
+
+fn (m: Matcher).normal(text: String) String {
+    var out: String = text.clone()
+    if m.one_space {
+        out = syntax::fold_spaces(out)
+    }
+    if m.ignore_case {
+        out = syntax::lower_case(out)
+    }
+    return out
+}
+
+fn (m: Matcher).fits(text: String) bool {
+    let p: ?pattern::Pattern = m.pattern
+    if p != null {
+        return p.found_in(text)
+    }
+    let shown: String = m.normal(text)
+    if m.is_part {
+        return m.wanted == "" || shown.contains(m.wanted)
+    }
+    return shown == m.wanted
+}
+
+// Against the classes of an element: all of them as a text, or `is_partial`, each wanted one among
+// them.
+fn (m: Matcher).fits_classes(classes: []String, is_partial: bool) bool!ElementError {
+    if !is_partial {
+        return m.fits(joined(classes))
+    }
+    if m.pattern != null {
+        return broken(
+            "Partial matching does not support regular expressions. Please provide a string value.",
+        )
+    }
+    for wanted in split_words(m.wanted) {
+        if !classes.contains(wanted) {
+            return false
+        }
+    }
+    return true
+}
+
+fn joined(classes: []String) String {
+    var out: String = ""
+    for i in 0..<classes.len() {
+        if i > 0 {
+            out->append(" ")
+        }
+        out->append(classes[i])
+    }
+    return out
+}
+
+// The words of a text between spaces of any kind.
+fn split_words(text: String) List<String> {
+    var out = List<String>.new()
+    var word: String = ""
+    for piece in characters(text) {
+        match piece {
+            " ", "\n", "\t", "\r", "\x0C" => {
+                if word != "" {
+                    out->push(own word)
+                    word = ""
+                }
+            }
+            _ => word->append(piece)
+        }
+    }
+    if word != "" {
+        out->push(own word)
+    }
+    return out
+}
+
+// The classes of an element as `classList` has them: each once.
+fn classes_of(text: String) List<String> {
+    var out = List<String>.new()
+    for word in split_words(text) {
+        if !out.contains(word) {
+            out->push(word.clone())
+        }
+    }
+    return out
+}

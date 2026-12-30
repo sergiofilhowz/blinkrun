@@ -1,0 +1,6 @@
+first	20px rgb(0, 0, 0) 5px false 200
+wide	40px rgb(255, 0, 0) auto true 400
+kept	false,true
+new_one	true,true
+style	7px auto 7px auto 7px auto (min-width: 99999px) 7px (min-width: 99999px)
+device	true,true true,true true,true false,false true,true false,false

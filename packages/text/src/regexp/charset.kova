@@ -1,0 +1,267 @@
+// Sets of characters as sorted, separate ranges: start and end (exclusive) pairs in one list.
+
+import std
+import text::unicode
+
+const PAST_LAST: u32 = 0x110000
+
+struct CharSet implements std::Equality {
+    bounds: List<u32>,
+}
+
+fn CharSet.empty() CharSet {
+    return CharSet{ bounds: List<u32>.new() }
+}
+
+fn CharSet.of(bounds: []u32) CharSet {
+    return CharSet{ bounds: bounds.clone() }
+}
+
+fn CharSet.one(c: u32) CharSet {
+    return CharSet{ bounds: List<u32>.from([c, c + 1]) }
+}
+
+// How many bounds are at or below `c`: odd inside a range.
+fn (s: CharSet).rank(c: u32) usize {
+    return s.bounds.binary_search(fn(bound: u32) bool {
+        return bound > c
+    })
+}
+
+fn (s: CharSet).contains(c: u32) bool {
+    return s.rank(c) % 2 == 1
+}
+
+fn (s: mut CharSet)->add(from: u32, to: u32) {
+    if from >= to {
+        return
+    }
+    let last: ?u32 = s.bounds.get_last()
+    if last == null || from > last {
+        s.bounds->push(from)
+        s.bounds->push(to)
+        return
+    }
+    // The bounds inside [from, to] go; the new ones stay where they change something.
+    let first: usize = s.bounds.binary_search(fn(bound: u32) bool {
+        return bound >= from
+    })
+    let past: usize = s.rank(to)
+    var kept: List<u32> = s.bounds[..<first].clone()
+    if first % 2 == 0 {
+        kept->push(from)
+    }
+    if past % 2 == 0 {
+        kept->push(to)
+    }
+    kept->append(s.bounds[past..])
+    s.bounds = own kept
+}
+
+fn (s: mut CharSet)->unite(other: CharSet) {
+    if s.bounds.len() == 0 {
+        s.bounds = other.bounds.clone()
+        return
+    }
+    s.bounds = combine(s.bounds, other.bounds, 1)
+}
+
+fn (s: mut CharSet)->intersect(other: CharSet) {
+    s.bounds = combine(s.bounds, other.bounds, 2)
+}
+
+fn (s: mut CharSet)->subtract(other: CharSet) {
+    var rest = CharSet{ bounds: other.bounds.clone() }
+    rest->invert()
+    s->intersect(rest)
+}
+
+// The places covered by at least `needed` of the two lists of ranges.
+fn combine(a: []u32, b: []u32, needed: u32) List<u32> {
+    var out = List<u32>.new()
+    out->reserve(a.len() + b.len())
+    var i: usize = 0
+    var j: usize = 0
+    var inside: bool = false
+    for i < a.len() || j < b.len() {
+        let at: u32
+        if j == b.len() || (i < a.len() && a[i] <= b[j]) {
+            at = a[i]
+        } else {
+            at = b[j]
+        }
+        if i < a.len() && a[i] == at {
+            i += 1
+        }
+        if j < b.len() && b[j] == at {
+            j += 1
+        }
+        let covered: bool = u32(i % 2) + u32(j % 2) >= needed
+        if covered != inside {
+            out->push(at)
+            inside = covered
+        }
+    }
+    return out
+}
+
+fn (s: mut CharSet)->invert() {
+    if s.bounds.len() > 0 && s.bounds[0] == 0 {
+        s.bounds->pop_first()
+    } else {
+        s.bounds->insert_at(0, 0)
+    }
+    if s.bounds.get_last() == PAST_LAST {
+        s.bounds->pop()
+    } else {
+        s.bounds->push(PAST_LAST)
+    }
+}
+
+// ---- without case --------------------------------------------------------------
+
+// Canonicalize of ECMAScript: what two characters compare by under `i`.
+fn canonical(c: u32, unicode_mode: bool) u32 {
+    if unicode_mode {
+        return unicode::simple_fold(c)
+    }
+    if c < 0x80 {
+        return unicode::simple_upper(c)
+    }
+    if c > 0xFFFF {
+        return c
+    }
+    let upper: ?u32 = unicode::single_upper(c)
+    if upper == null || upper < 0x80 || upper > 0xFFFF {
+        return c
+    }
+    return upper
+}
+
+fn is_ascii_letter(c: u32) bool {
+    return (c | 0x20) >= 0x61 && (c | 0x20) <= 0x7A && c < 0x80
+}
+
+// Adds every character that equals one of the set without case.
+fn (s: mut CharSet)->close_over_case(unicode_mode: bool) {
+    let last: ?u32 = s.bounds.get_last()
+    if last == null || (s.bounds[0] == 0 && s.bounds.len() == 2 && last == PAST_LAST) {
+        return
+    }
+    if last <= 0x80 {
+        s->close_ascii(unicode_mode)
+        return
+    }
+    // What the members with a case compare by, then everything that compares by one of these.
+    var wanted = List<u32>.new()
+    for run in unicode::CASE_RUNS.chunks(2) {
+        for c in run[0]..<run[1] {
+            if s.contains(c) {
+                wanted->push(canonical(c, unicode_mode))
+            }
+        }
+    }
+    wanted->sort()
+    var added = CharSet.empty()
+    for run in unicode::CASE_RUNS.chunks(2) {
+        for c in run[0]..<run[1] {
+            let key: u32 = canonical(c, unicode_mode)
+            let at: usize = wanted.binary_search(fn(w: u32) bool {
+                return w >= key
+            })
+            if at < wanted.len() && wanted[at] == key {
+                added->add(c, c + 1)
+            }
+        }
+    }
+    s->unite(added)
+}
+
+fn (s: mut CharSet)->close_ascii(unicode_mode: bool) {
+    let upper: CharSet = s.shifted_part(0x41, 0x5B, 32)
+    let lower: CharSet = s.shifted_part(0x61, 0x7B, -32)
+    s->unite(upper)
+    s->unite(lower)
+    if unicode_mode {
+        if s.contains(0x6B) {
+            s->add(0x212A, 0x212B)
+        }
+        if s.contains(0x73) {
+            s->add(0x17F, 0x180)
+        }
+    }
+}
+
+// The members in [from, to), moved.
+fn (s: CharSet).shifted_part(from: u32, to: u32, by: i32) CharSet {
+    var part = CharSet{ bounds: s.bounds.clone() }
+    part->intersect(CharSet.of([from, to]))
+    for bound in mut part.bounds {
+        bound.* = u32(i32(bound) + by)
+    }
+    return part
+}
+
+// ---- the classes with a letter -------------------------------------------------
+
+const DIGITS: [2]u32 = [0x30, 0x3A]
+const WORDS: [8]u32 = [0x30, 0x3A, 0x41, 0x5B, 0x5F, 0x60, 0x61, 0x7B]
+const FOLDED_WORDS: [12]u32 = [
+    0x30,
+    0x3A,
+    0x41,
+    0x5B,
+    0x5F,
+    0x60,
+    0x61,
+    0x7B,
+    0x17F,
+    0x180,
+    0x212A,
+    0x212B,
+]
+const SPACES: [20]u32 = [
+    0x09,
+    0x0E,
+    0x20,
+    0x21,
+    0xA0,
+    0xA1,
+    0x1680,
+    0x1681,
+    0x2000,
+    0x200B,
+    0x2028,
+    0x202A,
+    0x202F,
+    0x2030,
+    0x205F,
+    0x2060,
+    0x3000,
+    0x3001,
+    0xFEFF,
+    0xFF00,
+]
+const LINE_ENDS: [6]u32 = [0x0A, 0x0B, 0x0D, 0x0E, 0x2028, 0x202A]
+
+// `\d`, `\S` and their like, by the letter. `folded`: `\w` holds what equals a word character
+// without case.
+fn CharSet.escape(letter: u32, folded: bool) CharSet {
+    var out: CharSet = escape_members(letter | 0x20, folded)
+    if letter < 0x60 {
+        out->invert()
+    }
+    return out
+}
+
+fn escape_members(letter: u32, folded: bool) CharSet {
+    match letter {
+        0x64 => return CharSet.of(DIGITS)
+        0x73 => return CharSet.of(SPACES)
+        _ => {}
+    }
+    if folded {
+        return CharSet.of(FOLDED_WORDS)
+    }
+    return CharSet.of(WORDS)
+}

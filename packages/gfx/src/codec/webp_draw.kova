@@ -1,0 +1,501 @@
+import std::math
+
+// What VP8 does with px: foretelling blocks from their neighbours, adding what the file holds,
+// smoothing the edges of blocks, and turning lightness and colour into red, green and blue.
+
+fn (f: mut LossyFrame)->draw(
+    x: usize,
+    y: usize,
+    small: bool,
+    ways: [16]u8,
+    color_way: u8,
+    block: []i16,
+) {
+    let stride: usize = f.light.stride
+    let at: usize = f.light.place(x * 16, y * 16)
+    if small {
+        // What lies beyond the upper right corner serves all four rows of parts: the block there is
+        // already done, those further down are not.
+        var beyond: [4]u8 = [127, 127, 127, 127]
+        if y > 0 {
+            for i in 0..<4 {
+                if x + 1 < f.across {
+                    beyond[i] = f.light.data[at - stride + 16 + i]
+                } else {
+                    beyond[i] = f.light.data[at - stride + 15]
+                }
+            }
+        }
+        for i in 0..<16 {
+            let part: usize = at + (i / 4) * 4 * stride + (i % 4) * 4
+            var right: [4]u8 = beyond
+            if i % 4 < 3 {
+                for k in 0..<4 {
+                    right[k] = f.light.data[part - stride + 4 + k]
+                }
+            }
+            foretell_small(mut f.light.data, part, stride, ways[i], right)
+            add_block(block[(i * 16)..<(i * 16 + 16)], mut f.light.data, part, stride)
+        }
+    } else {
+        foretell_block(mut f.light.data, at, stride, 16, ways[0], x > 0, y > 0)
+        for i in 0..<16 {
+            let part: usize = at + (i / 4) * 4 * stride + (i % 4) * 4
+            add_block(block[(i * 16)..<(i * 16 + 16)], mut f.light.data, part, stride)
+        }
+    }
+    let wide: usize = f.blue.stride
+    let to: usize = f.blue.place(x * 8, y * 8)
+    foretell_block(mut f.blue.data, to, wide, 8, color_way, x > 0, y > 0)
+    foretell_block(mut f.red.data, to, wide, 8, color_way, x > 0, y > 0)
+    for i in 0..<4 {
+        let part: usize = to + (i / 2) * 4 * wide + (i % 2) * 4
+        add_block(block[(256 + i * 16)..<(272 + i * 16)], mut f.blue.data, part, wide)
+        add_block(block[(320 + i * 16)..<(336 + i * 16)], mut f.red.data, part, wide)
+    }
+}
+
+fn foretell_block(
+    p: mut []u8,
+    at: usize,
+    stride: usize,
+    size: usize,
+    way: u8,
+    has_left: bool,
+    has_above: bool,
+) {
+    if way == SLOPE {
+        let corner: i32 = i32(p[at - stride - 1])
+        for y in 0..<size {
+            let left: i32 = i32(p[at + y * stride - 1]) - corner
+            for x in 0..<size {
+                p[at + y * stride + x] = u8(math::clamp(left + i32(p[at - stride + x]), 0, 255))
+            }
+        }
+        return
+    }
+    if way == FROM_ABOVE {
+        for y in 0..<size {
+            for x in 0..<size {
+                p[at + y * stride + x] = p[at - stride + x]
+            }
+        }
+        return
+    }
+    if way == FROM_LEFT {
+        for y in 0..<size {
+            let v: u8 = p[at + y * stride - 1]
+            for x in 0..<size {
+                p[at + y * stride + x] = v
+            }
+        }
+        return
+    }
+    var sum: usize = 0
+    var count: usize = 0
+    if has_above {
+        for i in 0..<size {
+            sum += usize(p[at - stride + i])
+        }
+        count += size
+    }
+    if has_left {
+        for i in 0..<size {
+            sum += usize(p[at + i * stride - 1])
+        }
+        count += size
+    }
+    let mean: u8
+    if count > 0 {
+        mean = u8((sum + count / 2) / count)
+    } else {
+        mean = 128
+    }
+    for y in 0..<size {
+        for x in 0..<size {
+            p[at + y * stride + x] = mean
+        }
+    }
+}
+
+fn of_three(a: u8, b: u8, d: u8) u8 {
+    return u8((u32(a) + 2 * u32(b) + u32(d) + 2) >> 2)
+}
+
+fn of_two(a: u8, b: u8) u8 {
+    return u8((u32(a) + u32(b) + 1) >> 1)
+}
+
+fn foretell_small(p: mut []u8, at: usize, stride: usize, way: u8, right: [4]u8) {
+    // The px around, from the lowest on the left over the corner (4) to the last beyond the right.
+    var e: [13]u8 = [13]u8.filled(0)
+    for i in 0..<4 {
+        e[i] = p[at + (3 - i) * stride - 1]
+        e[5 + i] = p[at - stride + i]
+        e[9 + i] = right[i]
+    }
+    e[4] = p[at - stride - 1]
+    if way <= SLOPE {
+        if way == MEAN {
+            var sum: u32 = 4
+            for i in 0..<4 {
+                sum += u32(e[i]) + u32(e[5 + i])
+            }
+            for y in 0..<4 {
+                for x in 0..<4 {
+                    p[at + y * stride + x] = u8(sum >> 3)
+                }
+            }
+            return
+        }
+        for y in 0..<4 {
+            let left: i32 = i32(e[3 - y]) - i32(e[4])
+            for x in 0..<4 {
+                p[at + y * stride + x] = u8(math::clamp(left + i32(e[5 + x]), 0, 255))
+            }
+        }
+        return
+    }
+    // Means of three and of two neighbours, by the first of them.
+    var three: [11]u8 = [11]u8.filled(0)
+    var two: [12]u8 = [12]u8.filled(0)
+    for i in 0..<11 {
+        three[i] = of_three(e[i], e[i + 1], e[i + 2])
+    }
+    for i in 0..<12 {
+        two[i] = of_two(e[i], e[i + 1])
+    }
+    for y in 0..<4 {
+        for x in 0..<4 {
+            let v: u8
+            match way {
+                2 => v = three[4 + x]
+                3 => {
+                    if y == 3 {
+                        v = of_three(e[1], e[0], e[0])
+                    } else {
+                        v = three[2 - y]
+                    }
+                }
+                4 => v = three[3 + x - y]
+                5 => {
+                    // To the lower right, steeply.
+                    if y >= 2 && x == 0 {
+                        v = three[4 - y]
+                    } else {
+                        let i: usize = 4 + x - y / 2
+                        if y % 2 == 0 {
+                            v = two[i]
+                        } else {
+                            v = three[i - 1]
+                        }
+                    }
+                }
+                6 => {
+                    if x + y == 6 {
+                        v = of_three(e[11], e[12], e[12])
+                    } else {
+                        v = three[5 + x + y]
+                    }
+                }
+                7 => {
+                    // To the lower left, steeply; the last two px follow their own rule.
+                    if x == 3 && y >= 2 {
+                        v = three[7 + y]
+                    } else if y % 2 == 0 {
+                        v = two[5 + x + y / 2]
+                    } else {
+                        v = three[5 + x + y / 2]
+                    }
+                }
+                8 => {
+                    // To the lower right, gently.
+                    if y == 0 && x >= 2 {
+                        v = three[2 + x]
+                    } else {
+                        let i: usize = 3 + x / 2 - y
+                        if x % 2 == 0 {
+                            v = two[i]
+                        } else {
+                            v = three[i]
+                        }
+                    }
+                }
+                _ => {
+                    // To the upper right, gently, from the left only.
+                    let i: usize = x + y * 2
+                    if i > 5 {
+                        v = e[0]
+                    } else if i == 5 {
+                        v = of_three(e[1], e[0], e[0])
+                    } else if i % 2 == 0 {
+                        v = two[2 - i / 2]
+                    } else {
+                        v = three[1 - i / 2]
+                    }
+                }
+            }
+            p[at + y * stride + x] = v
+        }
+    }
+}
+
+// Broken files hold numbers that are too large: these may come out as anything.
+fn by_first(v: i32) i32 {
+    return ((v *% 20091) >> 16) + v
+}
+
+fn by_second(v: i32) i32 {
+    return (v *% 35468) >> 16
+}
+
+// Adds the inverse transform of 16 coefficients.
+fn add_block(v: []i16, p: mut []u8, at: usize, stride: usize) {
+    var others: i16 = 0
+    for i in 1..<16 {
+        others |= v[i]
+    }
+    if others == 0 {
+        if v[0] != 0 {
+            let step: i32 = (i32(v[0]) + 4) >> 3
+            for y in 0..<4 {
+                for x in 0..<4 {
+                    let i: usize = at + y * stride + x
+                    p[i] = u8(math::clamp(i32(p[i]) + step, 0, 255))
+                }
+            }
+        }
+        return
+    }
+    var half: [16]i32 = [16]i32.filled(0)
+    for i in 0..<4 {
+        let a: i32 = i32(v[i]) + i32(v[8 + i])
+        let b: i32 = i32(v[i]) - i32(v[8 + i])
+        let d: i32 = by_second(i32(v[4 + i])) - by_first(i32(v[12 + i]))
+        let e: i32 = by_first(i32(v[4 + i])) + by_second(i32(v[12 + i]))
+        half[i * 4] = a + e
+        half[i * 4 + 1] = b + d
+        half[i * 4 + 2] = b - d
+        half[i * 4 + 3] = a - e
+    }
+    for y in 0..<4 {
+        let first: i32 = half[y] + 4
+        let a: i32 = first + half[8 + y]
+        let b: i32 = first - half[8 + y]
+        let d: i32 = by_second(half[4 + y]) - by_first(half[12 + y])
+        let e: i32 = by_first(half[4 + y]) + by_second(half[12 + y])
+        let row: [4]i32 = [a + e, b + d, b - d, a - e]
+        for x in 0..<4 {
+            let i: usize = at + y * stride + x
+            p[i] = u8(math::clamp(i32(p[i]) + (row[x] >> 3), 0, 255))
+        }
+    }
+}
+
+fn (f: mut LossyFrame)->smooth(l: Lossy) {
+    for y in 0..<f.rows {
+        for x in 0..<f.across {
+            let kind: u8 = f.kinds[y * f.across + x]
+            let s: Smoothing = l.smoothing[usize((kind >> 1) & 3)][usize(kind & 1)]
+            if s.limit == 0 {
+                continue
+            }
+            let inside: bool = (kind & 8) != 0
+            let stride: usize = f.light.stride
+            let at: usize = f.light.place(x * 16, y * 16)
+            if l.simple {
+                if x > 0 {
+                    smooth_simply(mut f.light.data, at, 1, stride, s.limit + 4)
+                }
+                if inside {
+                    for i in 1..<4 {
+                        smooth_simply(mut f.light.data, at + i * 4, 1, stride, s.limit)
+                    }
+                }
+                if y > 0 {
+                    smooth_simply(mut f.light.data, at, stride, 1, s.limit + 4)
+                }
+                if inside {
+                    for i in 1..<4 {
+                        smooth_simply(mut f.light.data, at + i * 4 * stride, stride, 1, s.limit)
+                    }
+                }
+                continue
+            }
+            smooth_plane(mut f.light.data, at, stride, 16, s, x > 0, y > 0, inside)
+            let wide: usize = f.blue.stride
+            let to: usize = f.blue.place(x * 8, y * 8)
+            smooth_plane(mut f.blue.data, to, wide, 8, s, x > 0, y > 0, inside)
+            smooth_plane(mut f.red.data, to, wide, 8, s, x > 0, y > 0, inside)
+        }
+    }
+}
+
+fn smooth_plane(
+    p: mut []u8,
+    at: usize,
+    stride: usize,
+    size: usize,
+    s: Smoothing,
+    left: bool,
+    above: bool,
+    inside: bool,
+) {
+    if left {
+        smooth_edge(mut p, at, 1, stride, size, s, s.limit + 4, true)
+    }
+    if inside {
+        for i in 1..<(size / 4) {
+            smooth_edge(mut p, at + i * 4, 1, stride, size, s, s.limit, false)
+        }
+    }
+    if above {
+        smooth_edge(mut p, at, stride, 1, size, s, s.limit + 4, true)
+    }
+    if inside {
+        for i in 1..<(size / 4) {
+            smooth_edge(mut p, at + i * 4 * stride, stride, 1, size, s, s.limit, false)
+        }
+    }
+}
+
+fn gap(a: u8, b: u8) i32 {
+    return math::abs(i32(a) - i32(b))
+}
+
+fn as_px(v: i32) u8 {
+    return u8(math::clamp(v, 0, 255))
+}
+
+// Changes the two px beside an edge.
+fn mend_two(p: mut []u8, at: usize, step: usize) {
+    let p0: i32 = i32(p[at - step])
+    let q0: i32 = i32(p[at])
+    let outer: i32 = math::clamp(i32(p[at - 2 * step]) - i32(p[at + step]), -128, 127)
+    let a: i32 = 3 * (q0 - p0) + outer
+    p[at - step] = as_px(p0 + math::clamp((a + 3) >> 3, -16, 15))
+    p[at] = as_px(q0 - math::clamp((a + 4) >> 3, -16, 15))
+}
+
+// `step` leads across the edge, `along` to its next px.
+fn smooth_simply(p: mut []u8, from: usize, step: usize, along: usize, limit: i32) {
+    for i in 0..<16 {
+        let at: usize = from + i * along
+        if 4 * gap(p[at - step], p[at]) + gap(p[at - 2 * step], p[at + step]) <= 2 * limit + 1 {
+            mend_two(mut p, at, step)
+        }
+    }
+}
+
+fn smooth_edge(
+    p: mut []u8,
+    from: usize,
+    step: usize,
+    along: usize,
+    size: usize,
+    s: Smoothing,
+    limit: i32,
+    outer: bool,
+) {
+    for i in 0..<size {
+        let at: usize = from + i * along
+        let p3: u8 = p[at - 4 * step]
+        let p2: u8 = p[at - 3 * step]
+        let p1: u8 = p[at - 2 * step]
+        let p0: u8 = p[at - step]
+        let q0: u8 = p[at]
+        let q1: u8 = p[at + step]
+        let q2: u8 = p[at + 2 * step]
+        let q3: u8 = p[at + 3 * step]
+        if 4 * gap(p0, q0) + gap(p1, q1) > 2 * limit + 1 {
+            continue
+        }
+        let most: i32 = math::max(
+            math::max(math::max(gap(p3, p2), gap(p2, p1)), gap(p1, p0)),
+            math::max(math::max(gap(q3, q2), gap(q2, q1)), gap(q1, q0)),
+        )
+        if most > s.inner_limit {
+            continue
+        }
+        if gap(p1, p0) > s.sharp_limit || gap(q1, q0) > s.sharp_limit {
+            mend_two(mut p, at, step)
+            continue
+        }
+        let slope: i32 = 3 * (i32(q0) - i32(p0))
+        if outer {
+            let far: i32 = math::clamp(i32(p1) - i32(q1), -128, 127)
+            let a: i32 = math::clamp(slope + far, -128, 127)
+            let one: i32 = (27 * a + 63) >> 7
+            let two: i32 = (18 * a + 63) >> 7
+            let three: i32 = (9 * a + 63) >> 7
+            p[at - 3 * step] = as_px(i32(p2) + three)
+            p[at - 2 * step] = as_px(i32(p1) + two)
+            p[at - step] = as_px(i32(p0) + one)
+            p[at] = as_px(i32(q0) - one)
+            p[at + step] = as_px(i32(q1) - two)
+            p[at + 2 * step] = as_px(i32(q2) - three)
+        } else {
+            let one: i32 = math::clamp((slope + 4) >> 3, -16, 15)
+            let two: i32 = math::clamp((slope + 3) >> 3, -16, 15)
+            let three: i32 = (one + 1) >> 1
+            p[at - 2 * step] = as_px(i32(p1) + three)
+            p[at - step] = as_px(i32(p0) + two)
+            p[at] = as_px(i32(q0) - one)
+            p[at + step] = as_px(i32(q1) - three)
+        }
+    }
+}
+
+// The px of a picture whose colours have half its size: each is mixed from the four nearest,
+// 9:3:3:1. Rows that could not be read stay transparent.
+fn (f: LossyFrame).colors(width: usize, height: usize) List<u32> {
+    var out = List<u32>.filled(width * height, 0)
+    let last: usize = (height + 1) / 2 - 1
+    var blue = List<u32>.filled(width + 2, 0)
+    var red = List<u32>.filled(width + 2, 0)
+    for y in 0..<math::min(height, f.rows * 16) {
+        let near: usize = y / 2
+        let far: usize
+        if y % 2 == 0 {
+            far = math::max(near, 1) - 1
+        } else {
+            far = math::min(near + 1, last)
+        }
+        f.blue.spread(near, far, width, mut blue)
+        f.red.spread(near, far, width, mut red)
+        let row: usize = f.light.place(0, y)
+        for x in 0..<width {
+            let l: i32 = (i32(f.light.data[row + x]) * 19077) >> 8
+            let u: i32 = i32(blue[x])
+            let v: i32 = i32(red[x])
+            let r: i32 = l + ((v * 26149) >> 8) - 14234
+            let g: i32 = l - ((u * 6419) >> 8) - ((v * 13320) >> 8) + 8708
+            let b: i32 = l + ((u * 33050) >> 8) - 17685
+            out[y * width + x] = (
+                u32(math::clamp(r >> 6, 0, 255))
+                | (u32(math::clamp(g >> 6, 0, 255)) << 8)
+                | (u32(math::clamp(b >> 6, 0, 255)) << 16)
+                | 0xFF000000
+            )
+        }
+    }
+    return out
+}
+
+// One row of a colour at full width, from the row that is near and the other one beside it.
+fn (s: Sheet).spread(near: usize, far: usize, width: usize, out: mut []u32) {
+    let a: []u8 = s.data[s.place(0, near)..]
+    let b: []u8 = s.data[s.place(0, far)..]
+    out[0] = (3 * u32(a[0]) + u32(b[0]) + 2) >> 2
+    for x in 1..=((width - 1) / 2) {
+        let sum: u32 = u32(a[x - 1]) + u32(a[x]) + u32(b[x - 1]) + u32(b[x]) + 8
+        let one: u32 = (sum + 2 * (u32(a[x]) + u32(b[x - 1]))) >> 3
+        let two: u32 = (sum + 2 * (u32(a[x - 1]) + u32(b[x]))) >> 3
+        out[2 * x - 1] = (one + u32(a[x - 1])) >> 1
+        out[2 * x] = (two + u32(a[x])) >> 1
+    }
+    if width % 2 == 0 {
+        let x: usize = (width - 1) / 2
+        out[width - 1] = (3 * u32(a[x]) + u32(b[x]) + 2) >> 2
+    }
+}

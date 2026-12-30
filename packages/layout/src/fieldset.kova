@@ -1,0 +1,267 @@
+// `fieldset`: a legend that stands in the top border, and below it a box with everything else,
+// which has the padding, the scroll bars and the inner display. Blink's `FieldsetLayoutAlgorithm`.
+
+import css
+import std
+
+// The style of the box with the contents: `LayoutFieldset::UpdateAnonymousChildStyle`.
+fn (s: BoxStyle).fieldset_content() BoxStyle {
+    var a: BoxStyle = s.inherited()
+    match s.kind_of() {
+        BoxKind.Flex => a.display = css::Display.Flex
+        BoxKind.Grid => a.display = css::Display.Grid
+        _ => a.display = css::Display.FlowRoot
+    }
+    a.has_padding = s.has_padding
+    a.padding = s.padding
+    a.overflow_x = s.overflow_x
+    a.overflow_y = s.overflow_y
+    a.scroll_container = s.scroll_container
+    a.gutter_stable = s.gutter_stable
+    a.gutter_both = s.gutter_both
+    a.ellipsis = s.ellipsis
+    a.unicode_bidi = s.unicode_bidi
+    a.align_content = s.align_content
+    a.align_items = s.align_items
+    a.justify_content = s.justify_content
+    a.justify_items = s.justify_items
+    a.unsafe_alignment = s.unsafe_alignment
+    a.flex_direction = s.flex_direction
+    a.flex_wrap = s.flex_wrap
+    a.row_gap = s.row_gap
+    a.column_gap = s.column_gap
+    a.column_count = s.column_count
+    a.column_width = s.column_width
+    a.column_fill_auto = s.column_fill_auto
+    a.grid_columns = s.grid_columns
+    a.grid_rows = s.grid_rows
+    a.grid_auto_columns = s.grid_auto_columns
+    a.grid_auto_rows = s.grid_auto_rows
+    a.grid_areas = s.grid_areas
+    a.grid_flow_column = s.grid_flow_column
+    a.grid_flow_dense = s.grid_flow_dense
+    return a
+}
+
+// Where a legend stands along the border.
+enum LegendPlace implements std::Equality {
+    Start,
+    Middle,
+    End,
+}
+
+// `ComputeLegendBlockAlignment`: by automatic margins, else by `text-align`.
+fn (s: BoxStyle).legend_place(wd: u8) LegendPlace {
+    let start_auto: bool = s.margin_at(wd, INLINE_START).is_auto()
+    let end_auto: bool = s.margin_at(wd, INLINE_END).is_auto()
+    if start_auto && end_auto {
+        return LegendPlace.Middle
+    }
+    if start_auto {
+        return LegendPlace.End
+    }
+    if end_auto {
+        return LegendPlace.Start
+    }
+    match s.text_align {
+        css::TextAlign.Center => return LegendPlace.Middle
+        css::TextAlign.Left => {
+            if is_rtl(wd) {
+                return LegendPlace.End
+            }
+        }
+        css::TextAlign.Right => {
+            if !is_rtl(wd) {
+                return LegendPlace.End
+            }
+        }
+        _ => {}
+    }
+    return LegendPlace.Start
+}
+
+// The legend and the box of the contents.
+struct FieldsetParts implements std::Equality {
+    legend: BoxId,
+    content: BoxId,
+}
+
+fn (t: Tree).fieldset_parts(b: BoxId) FieldsetParts {
+    let first: BoxId = t.first(b)
+    if t.has(first, LEGEND) {
+        return FieldsetParts{ legend: first, content: t.next(first) }
+    }
+    return FieldsetParts{ legend: 0, content: first }
+}
+
+fn (w: mut Work)->layout_fieldset(t: Tree, b: BoxId, sp: Space, frame: Frame) Outcome {
+    let s: BoxStyle = t.style(b)
+    let bp: Edges = frame.border_padding()
+    let both: FieldsetParts = t.fieldset_parts(b)
+    let child: BlockSpace = t.block_space(b, sp, frame)
+    let contained: bool = t.content_block_size(b) != NONE
+    var at: i32 = frame.border.b0
+    var room: i32 = INDEFINITE
+    if child.avail_b != INDEFINITE {
+        room = child.avail_b + frame.padding.block_sum()
+    }
+    // The border box that the legend asks for by itself.
+    var least: i32 = 0
+    if both.legend != 0 {
+        at = w->place_legend(t, b, both.legend, child, frame)
+        // The legend eats from the room of the contents.
+        let more: i32 = at - frame.border.b0
+        if room != INDEFINITE {
+            room = imax(room - more, frame.padding.block_sum())
+        }
+        if !contained {
+            least = bp.block_sum() + more
+        }
+    }
+    let content: Outcome = w->layout_fieldset_content(
+        t,
+        b,
+        both.content,
+        sp,
+        child,
+        frame,
+        room,
+        at,
+    )
+    w->place(both.content, b, frame.border.i0, at)
+    var intrinsic: i32 = at + content.b + frame.border.b1
+    if contained {
+        intrinsic = bp.block_sum() + t.content_block_size(b)
+    }
+    let size: i32 = imax(t.block_size_of(b, sp, bp, intrinsic, frame.i), least)
+    var out = Outcome{
+        i: frame.i,
+        b: size,
+        intrinsic_b: intrinsic,
+        synthesize_baseline: content.synthesize_baseline,
+        last_for_inline: content.last_for_inline,
+        bfc_b: sp.replaced_bfc_b(),
+        indefinite_b: t.initial_block_size(b, sp, bp, frame.i) == INDEFINITE,
+        pct_b_dependent: s.block_depends(sp),
+        pct_b_descendant: s.block_depends(sp),
+        ..
+    }
+    if (s.contain & CONTAIN_LAYOUT) == 0 {
+        if content.first_baseline != NONE {
+            out.first_baseline = at + content.first_baseline
+        }
+        if content.last_baseline != NONE {
+            out.last_baseline = at + content.last_baseline
+        }
+    }
+    w->finish_children(t, b, out)
+    return out
+}
+
+// `LayoutLegend`: in the middle of the top border when that is thicker, else at the top. Where the
+// contents start.
+fn (w: mut Work)->place_legend(
+    t: Tree,
+    b: BoxId,
+    legend: BoxId,
+    child: BlockSpace,
+    frame: Frame,
+) i32 {
+    let s: BoxStyle = t.style(legend)
+    let margins: Edges = t.margins_of(s, child.pct_i, child.wd)
+    w->perform(t, legend, child.isolated(t, legend))
+    w->keep_margins(legend, child.wd, margins)
+    let size: Size = w.size_in(legend, child.wd)
+    let top: i32 = not_negative(frame.border.b0 - size.h) / 2
+    var start: i32 = frame.border.i0 + frame.padding.i0 + margins.i0
+    let free: i32 = child.avail_i - size.w
+    if free > 0 {
+        match s.legend_place(child.wd) {
+            LegendPlace.Start => {}
+            LegendPlace.Middle => start += free / 2
+            LegendPlace.End => start += free - margins.i1
+        }
+    }
+    w->place(legend, b, start, top)
+    return imax(frame.border.b0, top + size.h + margins.b1)
+}
+
+// `LayoutFieldsetContent`: `room` is the padding box's block size, or `INDEFINITE`.
+fn (w: mut Work)->layout_fieldset_content(
+    t: Tree,
+    b: BoxId,
+    content: BoxId,
+    sp: Space,
+    child: BlockSpace,
+    frame: Frame,
+    room: i32,
+    at: i32,
+) Outcome {
+    let padding: i32 = frame.padding.block_sum()
+    var inside: BlockSpace = child
+    inside.avail_i = child.avail_i + frame.padding.inline_sum()
+    inside.avail_b = room
+    // Its padding is the fieldset's, in percent of the same.
+    inside.pct_i = sp.pct_i
+    inside.pct_b = sp.pct_b
+    inside.replaced_pct_b = sp.replaced_pct_b
+    var own_space: Space = inside.isolated(t, content)
+    own_space.inline_auto = STRETCH_IMPLICIT
+    own_space.fixed_b = room != INDEFINITE
+    own_space.baseline = sp.baseline
+    let out: Outcome = w->perform(t, content, own_space)
+    if room != INDEFINITE {
+        return out
+    }
+    var most: i32 = t.initial_min_max_block(b, sp, frame.border_padding(), INDEFINITE).max
+    if most == LU_MAX {
+        return out
+    }
+    if most > padding {
+        most = imax(most - (at + frame.border.b1), padding)
+    }
+    if out.b < most {
+        return out
+    }
+    own_space.avail_b = most
+    own_space.fixed_b = true
+    return w->perform(t, content, own_space)
+}
+
+fn (w: mut Work)->fieldset_min_max(t: Tree, b: BoxId, sp: Space, insets: Edges) Intrinsic {
+    let s: BoxStyle = t.style(b)
+    let border: i32 = w.borders_of(t, b, sp).inline_sum()
+    let both: FieldsetParts = t.fieldset_parts(b)
+    let frame = Frame{
+        i: INDEFINITE,
+        b: INDEFINITE,
+        border: insets,
+        padding: NO_EDGES,
+        bars: NO_EDGES,
+    }
+    var child: BlockSpace = t.block_space(b, sp, frame)
+    child.pct_b = INDEFINITE
+    child.replaced_pct_b = INDEFINITE
+    var sizes = MinMax{ min: 0, max: 0 }
+    var by_block = false
+    if both.legend != 0 {
+        let around: Space = child.isolated(t, both.legend)
+        let found: Intrinsic = w->contribution(t, both.legend, s.wd, around, NO_FLOATS)
+        let margins: i32 = t.margins_of(t.style(both.legend), 0, s.wd).inline_sum()
+        sizes = MinMax{ min: found.sizes.min + margins, max: found.sizes.max + margins }
+        by_block = found.by_block
+    }
+    let padding: i32 = t.padding_of(s, sp).inline_sum()
+    sizes = MinMax{ min: sizes.min + padding, max: sizes.max + padding }
+    let inside: Space = child.isolated(t, both.content)
+    let found: Intrinsic = w->contribution(t, both.content, s.wd, inside, NO_FLOATS)
+    by_block = by_block || found.by_block
+    return Intrinsic{
+        sizes: MinMax{
+            min: imax(sizes.min, found.sizes.min) + border,
+            max: imax(sizes.max, found.sizes.max) + border,
+        },
+        by_block: by_block,
+        ..
+    }
+}

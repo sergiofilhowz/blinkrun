@@ -1,0 +1,291 @@
+// Where the ground of a box is painted, and whether it is at all: what Blink's `BoxDecorationData`
+// decides.
+
+import css
+import gfx
+import gfx::raster
+import layout
+import std
+
+enum GroundPlace implements std::Equality {
+    // With its borders.
+    Box,
+    // With what is in it, along with which it scrolls.
+    Inside,
+    Both,
+}
+
+// `ComputeBackgroundPaintLocation` for a box that scrolls: a plain colour that can't be seen
+// through the borders goes inside, and so do images that scroll with what is in the box.
+fn ground_place(t: css::StyleTables, s: css::Style, g: layout::Geometry) GroundPlace {
+    if has_inner_shadow(t, s) || s.border_image != 0 {
+        return GroundPlace.Box
+    }
+    var out: GroundPlace = GroundPlace.Inside
+    let layers: List<css::BackgroundLayer> = t.backgrounds[usize(s.background)].layers
+    var clip: css::BoxArea = css::BoxArea.BorderBox
+    for i, layer in layers {
+        if layer.attachment == css::Attachment.Local {
+            if i + 1 == layers.len() {
+                return out
+            }
+            continue
+        }
+        if layer.image != 0 || i + 1 < layers.len() {
+            return GroundPlace.Box
+        }
+        clip = layer.clip
+    }
+    if s.background_color.a <= 0.0 || s.scrollbar_gutter_stable {
+        return GroundPlace.Box
+    }
+    match clip {
+        css::BoxArea.PaddingBox => {}
+        css::BoxArea.BorderBox => {
+            if !hides_all(s, g) {
+                if s.background_color.a < 1.0 {
+                    return GroundPlace.Box
+                }
+                out = GroundPlace.Both
+            }
+        }
+        css::BoxArea.ContentBox => {
+            if (g.padding[0] | g.padding[1] | g.padding[2] | g.padding[3]) != 0 {
+                return GroundPlace.Box
+            }
+        }
+        _ => return GroundPlace.Box
+    }
+    return out
+}
+
+// `BackgroundClipBorderBoxIsEquivalentToPaddingBox`.
+fn hides_all(s: css::Style, g: layout::Geometry) bool {
+    return (
+        (g.border[0] == 0 || hides(s.border_top_style, s.border_top_color))
+        && (g.border[1] == 0 || hides(s.border_right_style, s.border_right_color))
+        && (g.border[2] == 0 || hides(s.border_bottom_style, s.border_bottom_color))
+        && (g.border[3] == 0 || hides(s.border_left_style, s.border_left_color))
+    )
+}
+
+fn hides(style: css::BorderStyle, color: css::Color) bool {
+    return color.a >= 1.0 && style == css::BorderStyle.Solid
+}
+
+// All that can be scrolled to in a box, where it is now.
+fn contents_of(l: layout::Layout, b: layout::BoxId, at: Place) layout::Rect {
+    let g: layout::Geometry = l.work.geo[usize(b)]
+    let all: layout::ScrollRange = l.scroll_range(b)
+    return layout::Rect{
+        x: at.inner_x + g.border[3] + all.min_x * 64,
+        y: at.inner_y + g.border[0] + all.min_y * 64,
+        w: all.w * 64,
+        h: all.h * 64,
+    }
+}
+
+// The same with the borders around it.
+fn box_in_scroller(l: layout::Layout, b: layout::BoxId, at: Place) layout::Rect {
+    let g: layout::Geometry = l.work.geo[usize(b)]
+    let contents: layout::Rect = contents_of(l, b, at)
+    return layout::Rect{
+        x: contents.x - g.border[3],
+        y: contents.y - g.border[0],
+        w: contents.w + g.border[1] + g.border[3],
+        h: contents.h + g.border[0] + g.border[2],
+    }
+}
+
+// `AdjustRectForScrolledContent`: a box as large as all that is in it, moved by as much as it is
+// scrolled. Where lines run to the left that isn't where its contents lie.
+fn scrolled_box(l: layout::Layout, b: layout::BoxId, box: layout::Rect) layout::Rect {
+    let g: layout::Geometry = l.work.geo[usize(b)]
+    let all: layout::ScrollRange = l.scroll_range(b)
+    let by: layout::Offset = l.scroll_of(b)
+    return layout::Rect{
+        x: box.x - layout::round_px(by.x) * 64,
+        y: box.y - layout::round_px(by.y) * 64,
+        w: all.w * 64 + g.border[1] + g.border[3],
+        h: all.h * 64 + g.border[0] + g.border[2],
+    }
+}
+
+// The ground that moves with what is in a scrolling box: as large as that, and never rounded.
+fn (r: mut Recorder)->ground_inside(
+    page: Page,
+    source: layout::StyleSource,
+    b: layout::BoxId,
+    at: Place,
+) {
+    if r.ground_goes == GroundPlace.Box {
+        return
+    }
+    let node: u32 = at.inner_transform
+    let g: layout::Geometry = page.layout.work.geo[usize(b)]
+    let s: css::Style = without_corners(source.style(page.layout.tree.style(b).id))
+    r->under(node, at.inner_clip, at.effect)
+    let box: layout::Rect = box_in_scroller(page.layout, b, at)
+    r->background(
+        page,
+        source,
+        s,
+        Ground{
+            box: box,
+            sides: ALL_SIDES,
+            border: g.border,
+            padding: g.padding,
+            bleed: Bleed.None,
+            whole: box,
+            view: r.view_from(page, source, s, b, at),
+            root: false,
+            gap: NO_GAP,
+            mask: false,
+            text: TextOf{ box: b, from: 0, end: 0 },
+            ..
+        },
+    )
+    if s.background_color.a >= 1.0 {
+        let all: raster::Rect = r.list.transforms[usize(node)].contents
+        r.list.transforms[usize(node)].opaque = true
+        let last: usize = r.list.chunks.len() - 1
+        r.list.chunks[last].ink = all
+        r.list.chunks[last].painted = all
+        r.list.chunks[last].opaque = all
+        r.list.chunks[last].ground = all
+    }
+}
+
+fn without_corners(s: css::Style) css::Style {
+    let sharp: css::Length = css::Length.Px{ v: 0.0 }
+    var out: css::Style = s
+    out.border_top_left_radius = sharp
+    out.border_top_right_radius = sharp
+    out.border_bottom_right_radius = sharp
+    out.border_bottom_left_radius = sharp
+    return out
+}
+
+// A layer with `background-attachment: local` that is painted with its box: `scrolled` is what can
+// be scrolled to with the borders around it. It is seen within the borders only. Round corners are
+// those of the box where it stands, and take the place of any other edge that the layer has.
+fn (r: mut Recorder)->scrolled_ground(
+    page: Page,
+    source: layout::StyleSource,
+    s: css::Style,
+    ground: Ground,
+    scrolled: layout::Rect,
+    given: css::BackgroundLayer,
+    color: gfx::Color,
+    blend: gfx::Blend,
+) {
+    if color.a <= 0.0 && given.image == 0 {
+        return
+    }
+    let t: css::StyleTables = source.tables()
+    let seen: raster::Rect = rect_of(snapped_box(contracted(ground.box, ground.border)))
+    var lying: Ground = ground
+    lying.box = scrolled
+    lying.whole = scrolled
+    var layer: css::BackgroundLayer = given
+    if layer.clip == css::BoxArea.BorderBox {
+        layer.clip = css::BoxArea.PaddingBox
+    }
+    var core: raster::Rect = seen
+    r->save()
+    r->clip_to(seen, false)
+    if ground.is_rounded(s, layer.clip) {
+        let edge: raster::RoundRect = ground.clip_round(t, s, layer.clip)
+        r->clip_to_round(edge)
+        core = core_of(edge).intersect(seen)
+        layer.clip = css::BoxArea.BorderBox
+    }
+    if color.a > 0.0 {
+        var area: layout::Rect = scrolled
+        match layer.clip {
+            css::BoxArea.PaddingBox => area = contracted(scrolled, ground.border)
+            css::BoxArea.ContentBox, css::BoxArea.FillBox => {
+                area = contracted(scrolled, sum_of(ground.border, ground.padding))
+            }
+            _ => {}
+        }
+        let all: raster::Rect = rect_of(snapped_box(area))
+        if color.a >= 1.0 && layer.clip != css::BoxArea.Text && !has_outer_shadow(t, s) {
+            r->covers(core.intersect(all))
+        }
+        r->fill(all, color)
+    }
+    if layer.image != 0 {
+        r->ground_image(page, source, without_corners(s), lying, layer, blend)
+    }
+    r->restore()
+}
+
+// How many boxes deep something is looked for that hides a ground:
+// `kBackgroundObscurationTestMaxDepth`.
+const DEPTH_OF_HIDING: i32 = 4
+
+// `ComputeBackgroundIsKnownToBeObscured`: a ground that something in the box covers isn't painted,
+// which shows at the corners of rounded clips.
+fn (r: Recorder).is_hidden_below(page: Page, source: layout::StyleSource, b: layout::BoxId) bool {
+    let all: layout::Rect = page.place_box(r.places[usize(b)], b)
+    return r.is_filled_in(page, source, b, all, DEPTH_OF_HIDING)
+}
+
+// `ForegroundIsKnownToBeOpaqueInRect`.
+fn (r: Recorder).is_filled_in(
+    page: Page,
+    source: layout::StyleSource,
+    b: layout::BoxId,
+    all: layout::Rect,
+    depth: i32,
+) bool {
+    if depth == 0 {
+        return false
+    }
+    let l: layout::Layout = page.layout
+    var child: layout::BoxId = l.tree.first(b)
+    for child != 0 {
+        let c: layout::BoxId = child
+        child = l.tree.next(child)
+        let s: layout::BoxStyle = l.tree.style(c)
+        if !is_geometric(l.tree.kind(c)) || !l.work.is_laid_out(c) || !page.is_visible(c) {
+            continue
+        }
+        let own_style: bool = paints_own_style(l.tree, c)
+        if own_style && has_layer(l.tree, c, true) {
+            continue
+        }
+        let box: layout::Rect = page.place_box(r.places[usize(c)], c)
+        if box.w <= 0 || box.h <= 0 {
+            continue
+        }
+        if box.x > all.x || box.y > all.y {
+            // Something is seen above or beside the first child in the flow.
+            return false
+        }
+        if box.x + box.w < all.x + all.w || box.y + box.h < all.y + all.h {
+            continue
+        }
+        if own_style && is_plain_ground(source.style(s.id), l.work.geo[usize(c)]) {
+            return true
+        }
+        if r.is_filled_in(page, source, c, all, depth - 1) {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether all of a box has an opaque colour: `BackgroundIsKnownToBeOpaqueInRect`.
+fn is_plain_ground(s: css::Style, g: layout::Geometry) bool {
+    let sides: i32 = g.padding[0] | g.padding[1] | g.padding[2] | g.padding[3]
+    return (
+        s.background_color.a >= 1.0
+        // With `background-clip` it may end within the box.
+        && (s.background == 0 || (sides == 0 && !has_border(g)))
+        && !has_radius(s)
+        && s.clip_path == 0
+        && s.appearance == css::Appearance.None
+    )
+}

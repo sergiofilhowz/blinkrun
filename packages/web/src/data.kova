@@ -1,0 +1,299 @@
+import jsvm
+import net::url
+
+// State and tasks of the "data" part: storage, blobs, messages, keys, requests, workers. See
+// docs/WEB.md for who writes what.
+
+pub struct DataState {
+    // The number of this document in the context, 0 while nobody asked: `page->page_number()`.
+    pub number: u32,
+    // The address that the document was loaded from, once `history.pushState` gave it another:
+    // cookies are still those of the first.
+    pub loaded_from: ?url::Url,
+    // What the page wrote to `document.domain`, and whether its server gave up on being kept apart
+    // from others of its site.
+    pub domain: ?String = null,
+    pub is_with_site: bool = false,
+    pub storages: Slab<u32>,
+    pub storage_origin: String,
+    pub blobs: Slab<BlobState>,
+    pub keys: Slab<KeyState>,
+    pub ports: Slab<PortState>,
+    // The handle of each end of a channel that lives here, by its number.
+    pub port_of: Map<u32, u32>,
+    pub channels: Slab<[2]u32>,
+    pub window_messages: List<WindowMessage>,
+    pub broadcasts: Slab<ChannelState>,
+    pub quotas: Map<u32, QuotaNumbers>,
+    pub urls: Slab<UrlState>,
+    pub params: Slab<ParamsState>,
+    pub pair_iterators: Map<u32, jsvm::Value>,
+    // They have nothing to keep.
+    pub encoders: Slab<bool>,
+    pub decoders: Slab<DecoderState>,
+    // Of `CompressionStream` and its kind.
+    pub codecs: Slab<CodecState>,
+    pub readers: Slab<ReaderState>,
+    pub sync_readers: Slab<u8>,
+    pub headers: Slab<HeadersState>,
+    pub forms: Slab<List<FormEntry>>,
+    pub bodies: Slab<BodyState>,
+    pub responses: Slab<ResponseState>,
+    pub requests: Slab<RequestState>,
+    pub fetches: Slab<FetchState>,
+    // The number of the store behind each `Cache`.
+    pub caches: Slab<u32>,
+    pub cache_waits: Slab<CacheWait>,
+    pub xhrs: Slab<XhrState>,
+    // The number of the request each belongs to.
+    pub uploads: Slab<u32>,
+    pub sockets: Slab<SocketState>,
+    pub sources: Slab<SourceState>,
+    // Bodies of `sendBeacon` under way.
+    pub beacon_bytes: usize,
+    pub timeline: Timeline,
+    // Those that the page made: their objects, those to come and those that run.
+    pub workers: Slab<WorkerState>,
+    pub new_workers: List<NewWorker>,
+    pub shared_workers: Slab<SharedWorkerState>,
+    pub running: List<RunningWorker>,
+    // Some of them only wait to be dropped.
+    pub has_ended: bool,
+    // What it knows of itself when it is one.
+    pub scope: WorkerScope,
+    pub service: ServiceScope,
+    // Service workers as it sees them, and when the next of them has something to do.
+    pub view: ServiceView,
+    pub services_due: ?f64,
+    pub idb: IdbState,
+    // `navigator.locks`: requests, what is to be told of them, and the locks scripts were given.
+    pub lock_waits: Slab<LockWait>,
+    pub lock_notes: List<LockNote>,
+    pub locks: Slab<LockState>,
+    // What observers of files are to be told.
+    pub file_notes: List<FileNote>,
+    pub cookies: CookieWatch,
+    pub notifications: Slab<NotificationState>,
+    pub scheduler: SchedulerState,
+    // `JSON.parse` and `JSON.stringify` of the realm, from before any script.
+    pub json_parse: jsvm::Value,
+    pub json_write: jsvm::Value,
+    // It is the document of an `embed` or an `object`.
+    pub is_embedded: bool = false,
+    // What `Content-Security-Policy: sandbox` denies to this document alone; `page.sandbox` holds
+    // for all that the frame shows.
+    pub denied: u8 = 0,
+    // The address that says which service workers may claim a worker from a `blob:`: that of who
+    // made it. "" for its own.
+    pub place: String = "",
+    // Its scripts are off for that reason.
+    pub is_silenced: bool = false,
+}
+
+pub fn DataState.new() DataState {
+    return DataState{
+        number: 0,
+        loaded_from: null,
+        storages: Slab<u32>.new(),
+        storage_origin: "",
+        blobs: Slab<BlobState>.new(),
+        keys: Slab<KeyState>.new(),
+        ports: Slab<PortState>.new(),
+        port_of: Map<u32, u32>.new(),
+        channels: Slab<[2]u32>.new(),
+        window_messages: List<WindowMessage>.new(),
+        broadcasts: Slab<ChannelState>.new(),
+        quotas: Map<u32, QuotaNumbers>.new(),
+        urls: Slab<UrlState>.new(),
+        params: Slab<ParamsState>.new(),
+        pair_iterators: Map<u32, jsvm::Value>.new(),
+        encoders: Slab<bool>.new(),
+        decoders: Slab<DecoderState>.new(),
+        codecs: Slab<CodecState>.new(),
+        readers: Slab<ReaderState>.new(),
+        sync_readers: Slab<u8>.new(),
+        headers: Slab<HeadersState>.new(),
+        forms: Slab<List<FormEntry>>.new(),
+        bodies: Slab<BodyState>.new(),
+        responses: Slab<ResponseState>.new(),
+        requests: Slab<RequestState>.new(),
+        fetches: Slab<FetchState>.new(),
+        caches: Slab<u32>.new(),
+        cache_waits: Slab<CacheWait>.new(),
+        xhrs: Slab<XhrState>.new(),
+        uploads: Slab<u32>.new(),
+        sockets: Slab<SocketState>.new(),
+        sources: Slab<SourceState>.new(),
+        beacon_bytes: 0,
+        timeline: Timeline.new(),
+        workers: Slab<WorkerState>.new(),
+        new_workers: List<NewWorker>.new(),
+        shared_workers: Slab<SharedWorkerState>.new(),
+        running: List<RunningWorker>.new(),
+        has_ended: false,
+        scope: WorkerScope{ .. },
+        service: ServiceScope.new(),
+        view: ServiceView.new(),
+        services_due: null,
+        idb: IdbState.new(),
+        lock_waits: Slab<LockWait>.new(),
+        lock_notes: List<LockNote>.new(),
+        locks: Slab<LockState>.new(),
+        file_notes: List<FileNote>.new(),
+        cookies: CookieWatch{ .. },
+        notifications: Slab<NotificationState>.new(),
+        scheduler: SchedulerState{ .. },
+        json_parse: jsvm::UNDEFINED,
+        json_write: jsvm::UNDEFINED,
+        ..
+    }
+}
+
+// Once for the realm that all pages are cloned from.
+fn (p: mut Page)->install_data(vm: mut jsvm::Vm) !jsvm::Thrown {
+    let global: jsvm::Value = p.realm.global
+    let json: jsvm::Value = try vm->get_named(mut p, global, "JSON")
+    // The tests of natives run without the library of the language.
+    if json.is_object() {
+        p.data.json_parse = try vm->get_named(mut p, json, "parse")
+        p.data.json_write = try vm->get_named(mut p, json, "stringify")
+    }
+}
+
+// Settles the promise of `promise_soon` with its value.
+pub const STEP_SETTLE: u32 = 2003
+
+// Internal functions from `INTERNAL_DATA` on.
+fn (p: mut Page)->call_internal_data(
+    vm: mut jsvm::Vm,
+    internal: u32,
+    args: jsvm::Args,
+) jsvm::Value!jsvm::Thrown {
+    match internal {
+        INTERNAL_PAIR_ENTRIES..=INTERNAL_PAIR_NEXT => {
+            return try p->call_pairs(mut vm, internal, args)
+        }
+        INTERNAL_BODY_DRAINED => p->body_drained(mut vm, args, false)
+        INTERNAL_BODY_BROKEN => p->body_drained(mut vm, args, true)
+        INTERNAL_BODY_CHUNK => return p->body_chunk(vm, args)
+        INTERNAL_CACHE_FETCHED..=INTERNAL_CACHE_BROKEN => p->cache_step(mut vm, internal, args)
+        INTERNAL_WAIT_OVER, INTERNAL_WAIT_LOST, INTERNAL_WAITED..=INTERNAL_RESPOND_FAILED => {
+            p->service_step(mut vm, internal, args)
+        }
+        INTERNAL_LOCK_DONE..=INTERNAL_LOCK_FAILED => p->lock_step(mut vm, internal, args)
+        _ => {}
+    }
+    return jsvm::UNDEFINED
+}
+
+// Tasks with a step from 2000 on.
+fn (p: mut Page)->run_data_step(vm: mut jsvm::Vm, task: Task) {
+    match task.step {
+        STEP_PORT => p->run_port(mut vm, task.a)
+        STEP_WINDOW_MESSAGE => p->run_window_message(mut vm)
+        STEP_CHANNEL => p->run_channel(mut vm, task.a)
+        STEP_SETTLE => p->settle_now(mut vm, task.value, task.a == REJECTS)
+        STEP_XHR_TIMEOUT => p->xhr_timed_out(mut vm, task.a, task.b)
+        STEP_XHR_PROGRESS => p->late_xhr_progress(mut vm, task.a, task.b)
+        STEP_XHR_UPLOAD => p->late_xhr_upload(mut vm, task.a, task.b)
+        STEP_SOCKET_SENT => p->socket_flushed(task.a, task.b)
+        STEP_SOURCE_AGAIN => p->source_again(task.a, task.b)
+        STEP_STOPPED => {
+            let event = IoEvent.Failed{ id: task.a, text: "net::ERR_ABORTED" }
+            p->finish_data(mut vm, event, task.b)
+        }
+        STEP_OBSERVED => p->deliver_entries(mut vm)
+        STEP_BUFFER_FULL => p->tell_buffer_full(mut vm)
+        STEP_FETCH_ABORT => p->abort_fetch(mut vm, task.a)
+        STEP_WORKER_SCRIPT => p->run_worker_script(mut vm, task.b)
+        STEP_IMPORT_CHECKED => p->import_checked(mut vm, task.b)
+        STEP_WORKER_FAULT => p->tell_fault(mut vm, task.a)
+        STEP_SHARED_FAULT => p->tell_shared_fault(mut vm, task.a)
+        STEP_SHARED_JOIN => p->tell_join(mut vm, task.a)
+        STEP_SERVICE_WORD => p->hear_service(mut vm)
+        STEP_ERRAND => p->run_errand(mut vm)
+        STEP_VAULT_WORD => p->hear_vault(mut vm)
+        STEP_BASES => p->list_bases(mut vm, task.value)
+        STEP_IDB_TURN => p->run_turn(mut vm, task.a, task.b)
+        STEP_IDB_DONE => p->end_transaction(mut vm, task.a, task.b)
+        STEP_IDB_DROPPED => p->drop_request(mut vm, task.a)
+        STEP_IDB_ABORTED => p->tell_aborted(mut vm, task.a)
+        STEP_LOCK => p->hear_lock(mut vm)
+        STEP_FILE_NOTE => p->hear_file(mut vm)
+        STEP_FILE_FREE => p->free_file(task.a)
+        STEP_LOCK_ABORT => p->abort_lock(mut vm, task.a, task.b)
+        STEP_NOTIFIED => p->notified(mut vm, task.a, task.value)
+        STEP_SCHEDULED => p->run_scheduled(mut vm)
+        STEP_SCHEDULED_DUE => p->scheduled_is_due(task.a)
+        STEP_SCHEDULED_ABORT => p->abort_scheduled(mut vm, task.a, task.b)
+        STEP_COOKIES => p->tell_cookies(mut vm)
+        STEP_READER_START => p->run_reader(mut vm, task.a, task.b, false)
+        STEP_READER_END => p->run_reader(mut vm, task.a, task.b, true)
+        _ => {}
+    }
+}
+
+fn (p: Page).mark_data(marker: mut jsvm::Marker) {
+    p.mark_messaging(mut marker)
+    p.mark_pairs(mut marker)
+    p.mark_urls(mut marker)
+    p.mark_readers(mut marker)
+    p.mark_codecs(mut marker)
+    p.mark_form_data(mut marker)
+    p.mark_bodies(mut marker)
+    p.mark_fetches(mut marker)
+    p.mark_xhrs(mut marker)
+    p.mark_timeline(mut marker)
+    p.mark_sockets(mut marker)
+    p.mark_sources(mut marker)
+    p.mark_workers(mut marker)
+    p.mark_shared_workers(mut marker)
+    p.mark_caches(mut marker)
+    p.mark_services(mut marker)
+    p.mark_idb(mut marker)
+    p.mark_locks(mut marker)
+    p.mark_notifications(mut marker)
+    p.mark_scheduler(mut marker)
+    p.mark_storages(mut marker)
+    let broken: ?BrokenImport = p.data.scope.broken
+    if broken != null {
+        marker->mark(broken.thrown)
+    }
+    marker->mark(p.data.json_parse)
+    marker->mark(p.data.json_write)
+}
+
+fn (_: Page).held_by_data(_: mut List<u32>) {}
+
+// What came back for a request of this part (`page->request`, with the `token` it was given), and
+// for sockets.
+fn (p: mut Page)->finish_data(vm: mut jsvm::Vm, event: IoEvent, token: u32) {
+    let handle: u32 = token & ~TOKEN_KIND
+    match token & TOKEN_KIND {
+        TOKEN_FETCH => p->fetch_event(mut vm, handle, event)
+        TOKEN_XHR => p->xhr_event(mut vm, handle, event)
+        TOKEN_EVENTS => p->source_event(mut vm, handle, event)
+        TOKEN_BEACON => p->beacon_event(handle, event)
+        // Sockets have no load, and so no token.
+        _ => p->socket_event(mut vm, event)
+    }
+}
+
+// The document is left for another, or closed, with all its frames: what others may still see of it
+// goes.
+fn (p: mut Page)->leave_data() {
+    p->drop_blob_urls()
+    p->leave_sockets()
+    p->leave_workers()
+    p->leave_client()
+    p->leave_vault()
+    p->leave_locks()
+    p->leave_files()
+    p->leave_cookies()
+    p->leave_commons()
+    for i in 0..<p.children.len() {
+        p.shared->lend(mut p.children[i].tab.page)
+        p.children[i].tab.page->leave_data()
+        p.shared->lend(mut p.children[i].tab.page)
+    }
+}

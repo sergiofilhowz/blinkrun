@@ -1,0 +1,232 @@
+import jsvm
+import std::mem
+
+// Going from the realm of one frame into that of another: `parent.f()`, `frame.contentDocument`,
+// and the turns of the frames.
+//
+// A page owns the tabs of its frames, so one that runs could not reach its parent. Who goes into a
+// frame therefore trades places with it: the frame then stands where `p` and `vm` point, and keeps
+// its parent, whole, in `above`. All other frames stay where they are, and every one can be reached
+// by going up and down from where the page is.
+
+// The parent of the frame that runs, and where the frame belongs in it.
+pub struct Above {
+    tab: Tab,
+    owner: u32,
+    at: usize,
+    // The parent took the frame out while it ran.
+    departed: bool,
+}
+
+// Goes into a child frame, by its place in `children`: `p` and `vm` are the child's from then on.
+fn (p: mut Page)->dive(vm: mut jsvm::Vm, at: usize) {
+    p->go_into(mut vm, p.children->remove_at(at), at, false)
+}
+
+fn (p: mut Page)->go_into(vm: mut jsvm::Vm, child: own Child, at: usize, departed: bool) {
+    let owner: u32 = child.owner
+    var other: Tab = own child.tab
+    let clock: Clock = p.clock
+    mem::swap(mut vm, mut other.vm)
+    mem::swap(mut p, mut other.page)
+    p.shared->lend(mut other.page)
+    mem::swap(mut p.trail, mut other.page.trail)
+    p.clock.offset = clock.offset
+    // Those of who has the turn: the tab may be visited by another.
+    p.ask = other.page.ask
+    p.ask_token = other.page.ask_token
+    p.fetch_now = other.page.fetch_now
+    p.open_now = other.page.open_now
+    p.above->push(Above{ tab: own other, owner: owner, at: at, departed: departed })
+}
+
+// Back into the parent. Gives the place of the frame among its children, null when it is one of
+// them no more.
+fn (p: mut Page)->rise(vm: mut jsvm::Vm) ?usize {
+    let above: ?Above = p.above->pop()
+    if above == null {
+        return null
+    }
+    var other: Tab = own above.tab
+    mem::swap(mut vm, mut other.vm)
+    mem::swap(mut p, mut other.page)
+    p.shared->lend(mut other.page)
+    mem::swap(mut p.trail, mut other.page.trail)
+    let child = Child{ owner: above.owner, tab: own other }
+    if above.departed {
+        p.departed->push(own child)
+        return null
+    }
+    p.children->insert_at(above.at, own child)
+    return above.at
+}
+
+// The same after a turn of the frame: what it wants done outside goes with the parent's, and the
+// focus may have moved.
+fn (p: mut Page)->rise_after_turn(vm: mut jsvm::Vm) {
+    let at: ?usize = p->rise(mut vm)
+    if at != null {
+        p->take_from_child(at)
+        p->share_use(at)
+    }
+}
+
+// Whether a frame can be reached from here downwards.
+fn (p: Page).leads_to(frame: u32) bool {
+    if p.frame == frame {
+        return true
+    }
+    for child in p.children {
+        if child.tab.page.leads_to(frame) {
+            return true
+        }
+    }
+    for child in p.departed {
+        if child.tab.page.leads_to(frame) {
+            return true
+        }
+    }
+    return false
+}
+
+// The page of any frame that can be reached, wherever this one stands; null when it is gone.
+fn (p: Page).any_page(frame: u32) ?Page in p {
+    let here: ?Page = p.page_within(p.number_within(frame))
+    if here != null {
+        return here
+    }
+    if p.shared.lent.len() == 0 {
+        return null
+    }
+    return p.shared.lent_page(frame)
+}
+
+// The same for the frames of this tab.
+fn (p: Page).page_within(frame: u32) ?Page in p {
+    if p.frame == frame {
+        return p
+    }
+    for child in p.children {
+        if child.tab.page.leads_to(frame) {
+            return child.tab.page.page_within(frame)
+        }
+    }
+    for child in p.departed {
+        if child.tab.page.leads_to(frame) {
+            return child.tab.page.page_within(frame)
+        }
+    }
+    if p.above.len() == 0 {
+        return null
+    }
+    return p.above[0].tab.page.page_within(frame)
+}
+
+// Goes to a frame that `any_page` knows. Who wants to come back from there asks for
+// `number_outside()`: every tab has a `MAIN_FRAME`.
+fn (p: mut Page)->go_to_realm(vm: mut jsvm::Vm, number: u32) {
+    if p.shared.lent.len() > 0 && p.page_within(p.number_within(number)) == null {
+        let tab: u32 = p.shared.lent_tab_with(number)
+        p->go_to_tab(mut vm, tab)
+    }
+    let frame: u32 = p.number_within(number)
+    for p.frame != frame {
+        let at: ?usize = p.children.index_where(fn(it: Child) bool {
+            return it.tab.page.leads_to(frame)
+        })
+        if at != null {
+            p->dive(mut vm, at)
+            continue
+        }
+        let gone: ?usize = p.departed.index_where(fn(it: Child) bool {
+            return it.tab.page.leads_to(frame)
+        })
+        if gone != null {
+            p->go_into(mut vm, p.departed->remove_at(gone), gone, true)
+            continue
+        }
+        if p.above.len() == 0 {
+            panic("a frame that isn't there")
+        }
+        p->rise(mut vm)
+    }
+}
+
+// Whether scripts of the page wait on the stack, or those of a frame in it: then it can't be
+// dropped.
+fn (p: Page).is_waiting() bool {
+    if p.away > 0 {
+        return true
+    }
+    for child in p.children {
+        if child.tab.page.is_waiting() {
+            return true
+        }
+    }
+    for child in p.departed {
+        if child.tab.page.is_waiting() {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether other frames hold objects of the page, or of a frame in it.
+fn (p: Page).is_held() bool {
+    if p.remote.lent > 0 || p.remote.watched > 0 {
+        return true
+    }
+    for child in p.children {
+        if child.tab.page.is_held() {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether the frame that runs has left the document around it, or went with a frame that did. Its
+// scripts still run for who holds them, but nothing comes of what they ask the browser for.
+fn (p: Page).is_departed() bool {
+    return p.above.len() > 0 && (p.above[0].departed || p.above[0].tab.page.is_departed())
+}
+
+// Whether somebody took hold of something in a frame, or let it go, and the frame hasn't heard of
+// it.
+fn (s: Shared).has_news_of(page: Page) bool {
+    for it in s.remote_news {
+        if page.leads_to(page.number_within(it.name.frame)) {
+            return true
+        }
+    }
+    return false
+}
+
+// Lets go of the frames that left the page and that nobody sees any more. The others have no turns,
+// and hear only here who holds what of them.
+fn (p: mut Page)->drop_departed(vm: mut jsvm::Vm) {
+    var hearing = List<u32>.new()
+    for it in p.shared.remote_news {
+        let frame: u32 = it.name.frame
+        for child in p.departed {
+            if !hearing.contains(frame) && child.tab.page.leads_to(frame) {
+                hearing->push(frame)
+            }
+        }
+    }
+    let home: u32 = p.frame
+    for frame in hearing {
+        p->go_to_realm(mut vm, frame)
+        p->hear_of_loans(mut vm)
+        p->go_to_realm(mut vm, home)
+    }
+    var at: usize = 0
+    for at < p.departed.len() {
+        let page: Page = p.departed[at].tab.page
+        if page.is_waiting() || page.is_held() {
+            at += 1
+            continue
+        }
+        page.list_held(mut p.shared.remote_news)
+        p.departed->remove_at(at)
+    }
+}

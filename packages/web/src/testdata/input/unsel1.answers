@@ -1,0 +1,47 @@
+{"job": "41f70028f0a2", "answer": {"steps": ["one  three|Range|BODY0 BODY1"], "log": [], "errors": []}}
+{"job": "ca98291d6bd9", "answer": {"steps": ["one  three|Range|one 0  three6"], "log": [], "errors": []}}
+{"job": "479b8722bfb0", "answer": {"steps": ["one  three\n\n|Range|BODY0 TEXTAREA0", 0, "one  three\n\n", 0, "one&nbsp;&nbsp;three<div><br></div>"], "log": [], "errors": []}}
+{"job": "c638ebed32d9", "answer": {"steps": ["one  three|Range|one 0  three6"], "log": [], "errors": []}}
+{"job": "aab03dd4d0cb", "answer": {"steps": ["|None|0 null0", "|None|0 null0"], "log": [], "errors": []}}
+{"job": "c705a5db3916", "answer": {"steps": ["one\n\n\nthree|Range|BODY0 BODY3"], "log": [], "errors": []}}
+{"job": "c4709c552d63", "answer": {"steps": ["one\n\n\nthree|Range|one0 three5"], "log": [], "errors": []}}
+{"job": "697a66a1de45", "answer": {"steps": ["one\n\n\nthree\n\n|Range|BODY0 TEXTAREA0", 0, "one\n\n\nthree\n\n", 0, "<p id=\"a\">one</p><p id=\"b\">three</p><div><br></div>"], "log": [], "errors": []}}
+{"job": "fcb982dd5525", "answer": {"steps": ["one\n\n\nthree|Range|one0 three5"], "log": [], "errors": []}}
+{"job": "584ff3a7539f", "answer": {"steps": ["\n|Range|one3 P0", "one\n\n\n|Range|one0 P0"], "log": [], "errors": []}}
+{"job": "671f2d94b34a", "answer": {"steps": ["two|Range|BODY0 BODY2"], "log": [], "errors": []}}
+{"job": "e7ed39023be3", "answer": {"steps": ["two|Range|two0 two3"], "log": [], "errors": []}}
+{"job": "9ccdd91e5d21", "answer": {"steps": ["two\n\n|Range|BODY0 TEXTAREA0", 0, "two\n\n", 0, "two<div><br></div>"], "log": [], "errors": []}}
+{"job": "87e48da8bd2e", "answer": {"steps": ["|None|0 null0"], "log": [], "errors": []}}
+{"job": "0272aa28157c", "answer": {"steps": ["|None|0 null0", "|None|0 null0"], "log": [], "errors": []}}
+{"job": "b5e8d8817278", "answer": {"steps": ["two|Range|BODY0 BODY1"], "log": [], "errors": []}}
+{"job": "f401e2d22cb8", "answer": {"steps": ["two|Range|two0 two3"], "log": [], "errors": []}}
+{"job": "f5fe426526e7", "answer": {"steps": ["two\n\n|Range|BODY0 TEXTAREA0", 0, "two\n\n", 0, "<b style=\"user-select: text;\">two</b><div><b style=\"user-select: text;\"><br></b></div>"], "log": [], "errors": []}}
+{"job": "295cec2d1740", "answer": {"steps": ["|None|0 null0"], "log": [], "errors": []}}
+{"job": "39843e226a1a", "answer": {"steps": ["two|Range|two0 two3", "two|Range|two0 two3"], "log": [], "errors": []}}
+{"job": "69dc66164abb", "answer": {"steps": ["one two three|Range|BODY0 BODY1"], "log": [], "errors": []}}
+{"job": "10cc8485a3c3", "answer": {"steps": ["one two three|Range|one 0  three6"], "log": [], "errors": []}}
+{"job": "ebefc9155b36", "answer": {"steps": ["one two three\n\n|Range|BODY0 TEXTAREA0", 0, "one two three\n\n", 0, "one&nbsp;<span style=\"user-select: all;\">two</span>&nbsp;three<div><br></div>"], "log": [], "errors": []}}
+{"job": "6f68dbf0f132", "answer": {"steps": ["one two three|Range|one 0  three6"], "log": [], "errors": []}}
+{"job": "ba03d08975e5", "answer": {"steps": ["two|Range|two0 two3", "two|Range|two0 two3"], "log": [], "errors": []}}
+{"job": "1460ccd02b70", "answer": {"steps": ["one  three|Range|BODY0 BODY2"], "log": [], "errors": []}}
+{"job": "0b6faa10fc12", "answer": {"steps": ["one  three|Range|one 0  three6"], "log": [], "errors": []}}
+{"job": "c30a5d97ec4a", "answer": {"steps": ["one  three\n\n\n|Range|BODY0 TEXTAREA0", 0, "one  three\n\n\n", 0, "<p id=\"a\">one&nbsp;&nbsp;three</p><div><br></div>"], "log": [], "errors": []}}
+{"job": "6f4277ddcd95", "answer": {"steps": ["one  three|Range|one 0  three6"], "log": [], "errors": []}}
+{"job": "5aea52a58b66", "answer": {"steps": [" |Range| three0  three1", "one  three|Range|one 0  three6"], "log": [], "errors": []}}
+{"job": "35e4ab2620a1", "answer": {"steps": ["one\n\ntwo|Range|BODY0 BODY2"], "log": [], "errors": []}}
+{"job": "d5e18a301e4a", "answer": {"steps": ["one\n\ntwo|Range|one0 two3"], "log": [], "errors": []}}
+{"job": "71157aa9da71", "answer": {"steps": ["one\n\ntwo\n\n|Range|BODY0 TEXTAREA0", 0, "one\n\ntwo\n\n", 0, "<p id=\"a\">one</p><p>two</p><div><br></div>"], "log": [], "errors": []}}
+{"job": "d21273b3b27d", "answer": {"steps": ["one\n\ntwo|Range|one0 two3"], "log": [], "errors": []}}
+{"job": "fc13f3aedd95", "answer": {"steps": ["\n|Range|one3 P0", "one\n\n|Range|one0 P0"], "log": [], "errors": []}}
+{"job": "a7553ccabbc0", "answer": {"steps": ["one  three|Range|BODY0 BODY1"], "log": [], "errors": []}}
+{"job": "80d48626ffc7", "answer": {"steps": ["one  three|Range|one 0  three6"], "log": [], "errors": []}}
+{"job": "9fc3a857e076", "answer": {"steps": ["one  three\n\n|Range|BODY0 TEXTAREA0", 0, "one pic three\n\n", 0, "one&nbsp;<img alt=\"pic\" width=\"5\" height=\"5\">&nbsp;three<div><br></div>"], "log": [], "errors": []}}
+{"job": "37e1890117af", "answer": {"steps": ["one  three|Range|one 0  three6"], "log": [], "errors": []}}
+{"job": "b34be21cfe18", "answer": {"steps": ["|None|0 null0", "|None|0 null0"], "log": [], "errors": []}}
+{"job": "8ad07150e756", "answer": {"steps": ["|Range|BODY0 BODY1"], "log": [], "errors": []}}
+{"job": "e17cf765c5a9", "answer": {"steps": ["|None|0 null0"], "log": [], "errors": []}}
+{"job": "b5c60960a3fe", "answer": {"steps": ["|Range|BODY0 TEXTAREA0", 0, "one pic three\n\n", 0, "one&nbsp;<img alt=\"pic\" width=\"5\" height=\"5\">&nbsp;three<div><br></div>"], "log": [], "errors": []}}
+{"job": "ddd0c35eaa57", "answer": {"steps": ["|None|0 null0"], "log": [], "errors": []}}
+{"job": "12120ba12518", "answer": {"steps": ["|None|0 null0", "|None|0 null0"], "log": [], "errors": []}}
+{"job": "f5af7dc405e4", "answer": {"steps": [0, "I am.|Range|I am.0 I am.5", "I am.|Range|BODY0 BODY2"], "log": [], "errors": []}}
+{"job": "b91d8b91cb9e", "answer": {"steps": [0, "x|Range|DIALOG1 DIALOG1", 0, "I am. |Range|I am. 0 DIALOG2"], "log": [], "errors": []}}

@@ -1,0 +1,529 @@
+import dom
+import text::unicode
+import text::utf16
+
+// `::first-letter` has as its parent the element whose text the letter is taken from,
+// `FirstLetterPseudoElement` in Blink. So its style is made after an update, when all below the
+// block has its own. Where the letter is found follows `FirstLetterTextLayoutObject`, on the tree
+// of nodes instead of that of boxes; layout looks for the letter itself.
+
+// The `::first-letter` of a block.
+struct Lettered {
+    // The list of its blocks of rules.
+    matched: u32,
+    // The style that its style was made from, `NO_SOURCE` when it is to be made.
+    source: StyleId,
+}
+
+const NO_SOURCE: StyleId = 0xffffffff
+
+// What a text means for the search.
+enum LetterText {
+    Blank,
+    // Punctuation to its end: it is the letter unless space follows.
+    Marks,
+    Letter,
+    // Space after punctuation.
+    Nothing,
+}
+
+// An element, or its `::before` or `::after`, that has the letter; node 0 is none.
+struct LetterHolder {
+    node: dom::NodeId,
+    pseudo: PseudoElement,
+}
+
+struct LetterSearch {
+    // Holds the punctuation that was seen.
+    marks: ?LetterHolder,
+    found: ?LetterHolder,
+    is_over: bool,
+    // The block whose line it is, and the element whose children are looked at.
+    block: dom::NodeId,
+    inside: dom::NodeId,
+    // How many inline elements there are between the two, and whether the block has begun a line.
+    depth: u32,
+    has_line: bool,
+}
+
+// What an element is for the search.
+enum LetterWay {
+    // It takes no part in the line.
+    Beside,
+    Contents,
+    Inline,
+    Block,
+    // A picture, a control, a table: there is no letter.
+    Stop,
+}
+
+fn is_letter_mark(c: u32) bool {
+    let kind: u8 = unicode::category(c)
+    return (
+        kind == unicode::GC_PS
+        || kind == unicode::GC_PE
+        || kind == unicode::GC_PI
+        || kind == unicode::GC_PF
+        || kind == unicode::GC_PO
+    )
+}
+
+fn is_break(c: u32) bool {
+    return c == 0x0A || c == 0x0D
+}
+
+fn is_letter_space(c: u32, keeps_breaks: bool) bool {
+    if is_break(c) {
+        return !keeps_breaks
+    }
+    return (
+        c == 0x20
+        || (c >= 0x09 && c <= 0x0C)
+        || c == 0xA0
+        || (c > 0x7F && unicode::bidi_class(c) == unicode::BIDI_WS)
+    )
+}
+
+// `goes_on` when punctuation came before it.
+fn letter_text(text: String, keeps_breaks: bool, goes_on: bool) LetterText {
+    var at: usize = 0
+    var has_marks: bool = goes_on
+    for at < text.len() {
+        let c: utf16::Decoded = utf16::decode_at(text.bytes(), at)
+        if is_letter_space(c.code_point, keeps_breaks && !has_marks) {
+            if has_marks {
+                return LetterText.Nothing
+            }
+        } else if is_letter_mark(c.code_point) {
+            has_marks = true
+        } else if is_break(c.code_point) {
+            return LetterText.Nothing
+        } else {
+            return LetterText.Letter
+        }
+        at += usize(c.length)
+    }
+    if has_marks {
+        return LetterText.Marks
+    }
+    return LetterText.Blank
+}
+
+fn (x: mut LetterSearch)->stop() {
+    x.found = null
+    x.is_over = true
+}
+
+fn (x: mut LetterSearch)->look(text: String, keeps_breaks: bool, holder: LetterHolder) {
+    if text.len() == 0 {
+        return
+    }
+    match letter_text(text, keeps_breaks, x.marks != null) {
+        LetterText.Blank => {}
+        LetterText.Marks => {
+            if x.marks == null {
+                x.marks = holder
+            }
+            x.has_line = true
+        }
+        LetterText.Letter => {
+            x.found = x.marks ?? holder
+            x.is_over = true
+        }
+        LetterText.Nothing => x->stop()
+    }
+}
+
+// Whether a box of this kind holds lines that can have a first letter.
+fn (o: Display).has_letters() bool {
+    match o {
+        Display.Block,
+        Display.FlowRoot,
+        Display.InlineBlock,
+        Display.ListItem,
+        Display.TableCell,
+        Display.TableCaption => return true
+        _ => return false
+    }
+}
+
+fn (s: Style).keeps_breaks() bool {
+    match s.white_space_collapse {
+        WhiteSpaceCollapse.Collapse => return false
+        _ => return true
+    }
+}
+
+fn (s: Style).is_beside() bool {
+    return s.float != Float.None || s.position == Position.Absolute || s.position == Position.Fixed
+}
+
+fn (e: StyleEngine).letter_way_of(d: dom::Dom, node: dom::NodeId) LetterWay {
+    let s: Style = e.style(node)
+    let it: dom::Node = d.node(node)
+    match s.display {
+        Display.None => return LetterWay.Beside
+        Display.Contents => return LetterWay.Contents
+        _ => {}
+    }
+    if e.style_id(node) == 0 || s.is_beside() {
+        return LetterWay.Beside
+    }
+    match kind_of(d, it) {
+        ElementKind.Other, ElementKind.Legend => {}
+        _ => return LetterWay.Stop
+    }
+    if it.namespace == dom::Namespace.MathMl || e.is_picture(s.content) {
+        return LetterWay.Stop
+    }
+    if it.namespace == dom::Namespace.Html && it.name == AUDIO {
+        return LetterWay.Stop
+    }
+    match s.display {
+        Display.Inline, Display.Ruby, Display.RubyText => return LetterWay.Inline
+        Display.Block, Display.FlowRoot, Display.ListItem => {
+            if s.content_visibility == ContentVisibility.Hidden {
+                return LetterWay.Stop
+            }
+            return LetterWay.Block
+        }
+        _ => return LetterWay.Stop
+    }
+}
+
+// `content` with a picture alone replaces an element.
+fn (e: StyleEngine).is_picture(content: u32) bool {
+    if content < 2 {
+        return false
+    }
+    let items: List<ContentItem> = e.tables.contents[usize(content)].items
+    if items.len() != 1 {
+        return false
+    }
+    match items[0] {
+        ContentItem.Image => return true
+        _ => return false
+    }
+}
+
+// Looks at a `::before` or `::after`.
+fn (e: StyleEngine).look_at_generated(
+    node: dom::NodeId,
+    pseudo: PseudoElement,
+    x: mut LetterSearch,
+) {
+    let id: StyleId = e.pseudo_id(node, pseudo)
+    if id == 0 {
+        return
+    }
+    let s: Style = e.styles[usize(id)]
+    var is_block = false
+    match s.display {
+        Display.None => return
+        Display.Contents => {}
+        _ => {
+            if s.is_beside() {
+                return
+            }
+            match s.display {
+                Display.Inline => {}
+                Display.Block, Display.FlowRoot, Display.ListItem => is_block = true
+                _ => {
+                    x->stop()
+                    return
+                }
+            }
+        }
+    }
+    if is_block && (x.depth > 0 || x.has_line) {
+        x->stop()
+        return
+    }
+    let holder = LetterHolder{ node: node, pseudo: pseudo }
+    for item in e.tables.contents[usize(s.content)].items {
+        match item {
+            ContentItem.Text => x->look(e.tables.texts[usize(item.text)], s.keeps_breaks(), holder)
+            ContentItem.Image => x->stop()
+            ContentItem.OpenQuote => {
+                let quotes: Quotes = e.tables.quotes[usize(s.quotes)]
+                if s.quotes == 0 {
+                    x->look("\"", false, holder)
+                } else if !quotes.none && quotes.pairs.len() > 0 {
+                    x->look(e.tables.texts[usize(quotes.pairs[0])], s.keeps_breaks(), holder)
+                }
+            }
+            // Counters have no text yet when Blink looks, and a quotation that nothing opened isn't
+            // closed.
+            _ => {}
+        }
+        if x.is_over {
+            return
+        }
+    }
+    x.has_line = true
+    if is_block {
+        x->stop()
+    }
+}
+
+// Goes into an element. Returns its first child in the order of the boxes: the legend of a field
+// set and the summary of details come before the rest, and details without one get a summary of the
+// browser's.
+fn (e: StyleEngine).enter_for_letter(
+    d: dom::Dom,
+    node: dom::NodeId,
+    x: mut LetterSearch,
+) dom::NodeId {
+    x.inside = node
+    e.look_at_generated(node, PseudoElement.Before, mut x)
+    let first: dom::NodeId = d.flat_first_child(node)
+    let it: dom::Node = d.node(node)
+    if it.namespace != dom::Namespace.Html || (it.name != FIELDSET && it.name != DETAILS) {
+        return first
+    }
+    var at: dom::NodeId = first
+    for at != 0 {
+        if d.is_element(at) && e.style_id(at) != 0 {
+            let name: u32 = d.node(at).name
+            if it.name == DETAILS && name == SUMMARY {
+                return at
+            }
+            if it.name == FIELDSET && name == LEGEND && !e.style(at).is_beside() {
+                return at
+            }
+        }
+        at = d.flat_next(at)
+    }
+    if it.name == DETAILS {
+        x->stop()
+    }
+    return first
+}
+
+// Looks for the first letter of a block: in its first line, or in that of the first block in it,
+// and so on. When there is none in that line, there is none at all.
+fn (e: StyleEngine).find_letter(d: dom::Dom, top: dom::NodeId) LetterSearch {
+    var x = LetterSearch{
+        marks: null,
+        found: null,
+        is_over: false,
+        block: top,
+        inside: top,
+        depth: 0,
+        has_line: false,
+    }
+    let s: Style = e.style(top)
+    if !s.display.has_letters() || s.content_visibility == ContentVisibility.Hidden {
+        return x
+    }
+    var at: dom::NodeId = e.enter_for_letter(d, top, mut x)
+    for !x.is_over {
+        if at == 0 {
+            // The end of an element.
+            e.look_at_generated(x.inside, PseudoElement.After, mut x)
+            if x.inside == x.block {
+                x.is_over = true
+                continue
+            }
+            if e.style(x.inside).display != Display.Contents {
+                x.depth -= 1
+            }
+            at = d.flat_next(x.inside)
+            x.inside = d.flat_parent(x.inside)
+            continue
+        }
+        match d.node(at).kind {
+            dom::NodeKind.Text, dom::NodeKind.CdataSection => {
+                let around: Style = e.style(x.inside)
+                if around.text_security != 0 {
+                    x->stop()
+                } else {
+                    let holder = LetterHolder{ node: x.inside, pseudo: PseudoElement.None }
+                    x->look(d.node(at).data, around.keeps_breaks(), holder)
+                }
+                at = d.flat_next(at)
+                continue
+            }
+            dom::NodeKind.Element => {}
+            _ => {
+                at = d.flat_next(at)
+                continue
+            }
+        }
+        match e.letter_way_of(d, at) {
+            LetterWay.Beside => {
+                at = d.flat_next(at)
+                continue
+            }
+            LetterWay.Stop => {
+                x->stop()
+                continue
+            }
+            LetterWay.Contents => {}
+            LetterWay.Inline => {
+                x.depth += 1
+                x.has_line = true
+            }
+            LetterWay.Block => {
+                let has_own: bool = (e.nodes[usize(at)].pseudos & LETTER_BIT) != 0
+                if x.depth > 0 || x.has_line || has_own {
+                    x->stop()
+                    continue
+                }
+                x.block = at
+            }
+        }
+        at = e.enter_for_letter(d, at, mut x)
+    }
+    return x
+}
+
+// The block whose `::first-line` styles the first line of this one: itself, or one that begins with
+// it. 0 is none.
+fn (e: StyleEngine).line_block(d: dom::Dom, block: dom::NodeId) dom::NodeId {
+    var at: dom::NodeId = block
+    for (e.nodes[usize(at)].pseudos & LINE_BIT) == 0 {
+        let up: dom::NodeId = d.flat_parent(at)
+        if !d.is_element(up) || !e.begins_with(d, up, at) {
+            return 0
+        }
+        at = up
+    }
+    return at
+}
+
+fn (e: StyleEngine).begins_with(d: dom::Dom, block: dom::NodeId, inner: dom::NodeId) bool {
+    let s: Style = e.style(block)
+    match e.letter_way_of(d, inner) {
+        LetterWay.Block => {}
+        _ => return false
+    }
+    if !s.display.has_letters() || e.pseudo_id(block, PseudoElement.Before) != 0 {
+        return false
+    }
+    var at: dom::NodeId = d.flat_first_child(block)
+    for at != inner {
+        if at == 0 {
+            return false
+        }
+        match d.node(at).kind {
+            dom::NodeKind.Text, dom::NodeKind.CdataSection => {
+                match letter_text(d.node(at).data, s.keeps_breaks(), false) {
+                    LetterText.Blank => {}
+                    _ => return false
+                }
+            }
+            dom::NodeKind.Element => {
+                match e.letter_way_of(d, at) {
+                    LetterWay.Beside => {}
+                    _ => return false
+                }
+            }
+            _ => {}
+        }
+        at = d.flat_next(at)
+    }
+    return true
+}
+
+// The style that the letter's inherits from. In a line that `::first-line` styles, it is the one
+// that the holder has there.
+fn (e: mut StyleEngine)->letter_source(d: dom::Dom, states: NodeStates, top: dom::NodeId) StyleId {
+    let x: LetterSearch = e.find_letter(d, top)
+    let holder: LetterHolder = x.found ?? LetterHolder{ node: top, pseudo: PseudoElement.None }
+    let liner: dom::NodeId
+    if x.found == null || !e.has_lines {
+        liner = 0
+    } else {
+        liner = e.line_block(d, x.block)
+    }
+    if liner == 0 {
+        match holder.pseudo {
+            PseudoElement.None => return e.style_id(holder.node)
+            _ => return e.pseudo_id(holder.node, holder.pseudo)
+        }
+    }
+    let line: u32 = e->rules_of_pseudo(d, states, liner, PseudoElement.FirstLine)
+    var style: StyleId = e->style_for(
+        d,
+        liner,
+        e.style_id(x.block),
+        line,
+        Making.for_line(PLACE_LINE),
+    )
+    var path = List<dom::NodeId>.new()
+    var at: dom::NodeId = holder.node
+    for at != x.block {
+        path->push(at)
+        at = d.flat_parent(at)
+    }
+    for one in path.reversed() {
+        let making: Making = making_of(d, one, false, false, states.is_on_top(one))
+        style = e->style_for(d, one, style, e.nodes[usize(one)].matched, making)
+    }
+    match holder.pseudo {
+        PseudoElement.None => return style
+        _ => {}
+    }
+    let rules: u32 = e->rules_of_pseudo(d, states, holder.node, holder.pseudo)
+    return e->style_for(d, holder.node, style, rules, Making.for_generated(false))
+}
+
+fn (e: mut StyleEngine)->rules_of_pseudo(
+    d: dom::Dom,
+    states: NodeStates,
+    node: dom::NodeId,
+    pseudo: PseudoElement,
+) u32 {
+    var found: Found = Found.new()
+    e.ancestors.off = true
+    e.find_rules(d, states, node, mut found)
+    e.ancestors.off = false
+    return e->applied_list(found.list, pseudo, 0, 0)
+}
+
+// Makes the styles of the letters whose rules or whose texts may be others.
+fn (e: mut StyleEngine)->style_letters(d: dom::Dom, states: NodeStates) {
+    if !e.letters_due {
+        return
+    }
+    e.letters_due = false
+    var gone = List<dom::NodeId>.new()
+    var blocks = List<dom::NodeId>.new()
+    for one in e.letters.entries() {
+        if e.style_id(one.key) == 0 || (e.nodes[usize(one.key)].pseudos & LETTER_BIT) == 0 {
+            gone->push(one.key)
+        } else {
+            blocks->push(one.key)
+        }
+    }
+    for node in gone {
+        e.letters->remove(node)
+    }
+    for node in blocks {
+        e.used_container = false
+        e.used_metrics = false
+        let source: StyleId = e->letter_source(d, states, node)
+        let known: ?Lettered = e.letters.get(node)
+        if known == null || known.source == source {
+            continue
+        }
+        let making: Making = Making.for_line(PLACE_LETTER)
+        let key: u64 = pseudo_key(node, PseudoElement.FirstLetter)
+        let before: StyleId = e.pseudos.get(key) ?? 0
+        let base: StyleId = e->style_for(d, node, source, known.matched, making)
+        let made: StyleId = e->move_style(d, key, source, known.matched, making, base, before)
+        e.letters->put(node, Lettered{ matched: known.matched, source: source })
+        if e.used_metrics {
+            e.nodes[usize(node)].measured = true
+        }
+        if e.used_container {
+            e.nodes[usize(node)].gated = true
+            e.asks_containers = true
+        }
+        if made != before {
+            e.pseudos->put(key, made)
+            e->tell_change(node, PseudoElement.FirstLetter, before, made)
+        }
+    }
+}

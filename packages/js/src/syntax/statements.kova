@@ -1,0 +1,2002 @@
+import std::stack
+
+// Statements, classes and the forms of modules.
+
+fn (p: mut Parser)->statement() u32 {
+    if stack::is_low() {
+        p->fail(p.start, "Maximum call stack size exceeded")
+        return 0
+    }
+    let start: u32 = p.start
+    match p.tok {
+        TK_LBRACE => return p->block()
+        TK_SEMICOLON => {
+            p->next()
+            return p->new_node(S_EMPTY, start, 0, 0, 0)
+        }
+        TK_AT => {
+            p->skip_decorators()
+            return p->statement()
+        }
+        TK_WORD => {
+            if !p.escaped {
+                return p->word_statement(start)
+            }
+        }
+        TK_NAME => return p->name_statement(start)
+        _ => {}
+    }
+    return p->expression_statement(start)
+}
+
+fn (p: mut Parser)->expression_statement(start: u32) u32 {
+    let e: u32 = p->expression()
+    p->semicolon()
+    return p->new_node(S_EXPRESSION, start, e, 0, 0)
+}
+
+// A statement where a declaration can't stand: the body of an `if` or a loop.
+fn (p: mut Parser)->single_statement() u32 {
+    let start: u32 = p.start
+    let s: u32 = p->labelled_statement()
+    // `a: function f() {}` may stand in a list of statements only.
+    var inner: u32 = s
+    for p.kind(inner) == S_LABEL {
+        inner = p.nodes[usize(inner)].a
+    }
+    if p.kind(inner) == S_FUNCTION && !p.failed {
+        p->refuse_function(start)
+    }
+    return s
+}
+
+fn (p: mut Parser)->refuse_function(at: u32) {
+    if p.strict {
+        p->fail(
+            at,
+            "In strict mode code, functions can only be declared at top level or inside a block.",
+        )
+    } else {
+        p->fail(
+            at,
+            "In non-strict mode code, functions can only be declared at top level, inside a block, or as the body of an if statement.",
+        )
+    }
+}
+
+// The statement behind a label.
+fn (p: mut Parser)->labelled_statement() u32 {
+    if p.escaped {
+        return p->statement()
+    }
+    let start: u32 = p.start
+    let place: Place = p.here()
+    var declares: bool = false
+    if p.tok == TK_WORD {
+        match p.name {
+            W_CLASS => {
+                p->unexpected()
+                return 0
+            }
+            W_FUNCTION => {
+                p->refuse_function(start)
+                return 0
+            }
+            W_CONST => declares = true
+            W_EXPORT => {
+                p->unexpected()
+                return 0
+            }
+            W_IMPORT => {
+                p->next()
+                if p.tok != TK_LPAREN && p.tok != TK_DOT {
+                    p->fail(start, "Cannot use import statement outside a module")
+                    return 0
+                }
+                p->rewind(place)
+            }
+            _ => {}
+        }
+    } else if p.tok == TK_NAME {
+        match p.name {
+            W_LET => {
+                p->next()
+                declares = (
+                    p.tok == TK_LBRACK || (!p.newline && (p.tok == TK_NAME || p.tok == TK_LBRACE))
+                )
+                p->rewind(place)
+                if !declares {
+                    return p->label_or_expression(start)
+                }
+            }
+            W_ASYNC => {
+                p->next()
+                if p.tok == TK_WORD && p.name == W_FUNCTION && !p.newline {
+                    p->fail(
+                        start,
+                        "Async functions can only be declared at the top level or inside a block.",
+                    )
+                    return 0
+                }
+                p->rewind(place)
+            }
+            W_USING => {
+                p->next()
+                declares = p.tok == TK_NAME && !p.newline
+                p->rewind(place)
+            }
+            W_AWAIT => {
+                if p.in_async {
+                    p->next()
+                    if p.is_word(W_USING) && !p.newline {
+                        p->next()
+                        declares = p.tok == TK_NAME && !p.newline
+                    }
+                    p->rewind(place)
+                }
+            }
+            _ => {}
+        }
+    }
+    if declares {
+        p->fail(start, "Lexical declaration cannot appear in a single-statement context")
+        return 0
+    }
+    return p->statement()
+}
+
+// The body of an `if`: sloppy code may have a function there, as if in a block.
+fn (p: mut Parser)->if_body() u32 {
+    if p.tok == TK_WORD && p.name == W_FUNCTION && !p.strict && !p.escaped {
+        let start: u32 = p.start
+        let s: u32 = p->open_scope(SCOPE_BLOCK, start)
+        let base: usize = p.waiting.len()
+        let f: u32 = p->function_declaration(start, 0, false)
+        if (
+            !p.failed
+            && (p.functions[usize(p.extra[usize(p.nodes[usize(f)].a)])].flags & FN_GENERATOR) != 0
+        ) {
+            p->fail(start, "Generators can only be declared at the top level or inside a block")
+        }
+        p.waiting->push(f)
+        let list: u32 = p->take_list(base)
+        p->close_scope_unless_failed()
+        return p->new_node(S_BLOCK, start, list, s + 1, 0)
+    }
+    return p->single_statement()
+}
+
+fn (p: mut Parser)->close_scope_unless_failed() {
+    if !p.failed {
+        p->close_scope()
+    }
+}
+
+fn (p: mut Parser)->block() u32 {
+    let start: u32 = p.start
+    p->expect(TK_LBRACE)
+    let s: u32 = p->open_scope(SCOPE_BLOCK, start)
+    let list: u32 = p->statement_list(false)
+    p->close_scope_unless_failed()
+    p->expect(TK_RBRACE)
+    return p->new_node(S_BLOCK, start, list, s + 1, 0)
+}
+
+fn (p: mut Parser)->word_statement(start: u32) u32 {
+    match p.name {
+        W_VAR => {
+            p->next()
+            let v: u32 = p->declarations(VAR_VAR, start)
+            p->semicolon()
+            return v
+        }
+        W_CONST => {
+            p->next()
+            if p.typescript && p->eat_word(W_ENUM) {
+                return p->enum_declaration(start)
+            }
+            let v: u32 = p->declarations(VAR_CONST, start)
+            p->semicolon()
+            return v
+        }
+        W_FUNCTION => return p->function_declaration(start, 0, false)
+        W_CLASS => return p->class_declaration(false)
+        W_IF => {
+            p->next()
+            p->expect(TK_LPAREN)
+            let condition: u32 = p->expression_with_in()
+            p->expect(TK_RPAREN)
+            let yes: u32 = p->if_body()
+            let no: u32
+            if p->eat_word(W_ELSE) {
+                no = p->if_body()
+            } else {
+                no = 0
+            }
+            return p->new_node(S_IF, start, condition, yes, no)
+        }
+        W_FOR => return p->for_statement(start)
+        W_WHILE => {
+            p->next()
+            let node: u32 = p->new_node(S_WHILE, start, 0, 0, 0)
+            p->expect(TK_LPAREN)
+            let condition: u32 = p->expression_with_in()
+            p->expect(TK_RPAREN)
+            let body: u32 = p->loop_body(node)
+            p.nodes[usize(node)].a = condition
+            p.nodes[usize(node)].b = body
+            return node
+        }
+        W_DO => {
+            p->next()
+            let node: u32 = p->new_node(S_DO, start, 0, 0, 0)
+            let body: u32 = p->loop_body(node)
+            p->expect_word(W_WHILE)
+            p->expect(TK_LPAREN)
+            let condition: u32 = p->expression_with_in()
+            p->expect(TK_RPAREN)
+            // A semicolon may be missing here even without a new line.
+            p->eat(TK_SEMICOLON)
+            p.nodes[usize(node)].a = condition
+            p.nodes[usize(node)].b = body
+            return node
+        }
+        W_RETURN => {
+            if !p.can_return {
+                p->fail(start, "Illegal return statement")
+                return 0
+            }
+            p->next()
+            let value: u32
+            if !p.ends_statement() {
+                value = p->expression_with_in()
+            } else {
+                value = 0
+            }
+            p->semicolon()
+            return p->new_node(S_RETURN, start, value, 0, 0)
+        }
+        W_BREAK, W_CONTINUE => return p->jump_statement(start)
+        W_THROW => {
+            p->next()
+            if p.newline {
+                p->fail(p.start, "Illegal newline after throw")
+                return 0
+            }
+            let value: u32 = p->expression_with_in()
+            p->semicolon()
+            return p->new_node(S_THROW, start, value, 0, 0)
+        }
+        W_TRY => return p->try_statement(start)
+        W_SWITCH => return p->switch_statement(start)
+        W_WITH => {
+            if p.strict {
+                p->fail(start, "Strict mode code may not include a with statement")
+                return 0
+            }
+            p->next()
+            p->expect(TK_LPAREN)
+            let object: u32 = p->expression_with_in()
+            p->expect(TK_RPAREN)
+            let s: u32 = p->open_scope(SCOPE_WITH, start)
+            p->note_dynamic()
+            let body: u32 = p->single_statement()
+            p->close_scope_unless_failed()
+            return p->new_node(S_WITH, start, object, body, s + 1)
+        }
+        W_DEBUGGER => {
+            p->next()
+            p->semicolon()
+            return p->new_node(S_DEBUGGER, start, 0, 0, 0)
+        }
+        W_IMPORT => {
+            let place: Place = p.here()
+            p->next()
+            let expression: bool = p.tok == TK_LPAREN || p.tok == TK_DOT
+            p->rewind(place)
+            if !expression {
+                return p->import_declaration(start)
+            }
+        }
+        W_EXPORT => return p->export_declaration(start)
+        W_ENUM => {
+            if p.typescript {
+                p->next()
+                return p->enum_declaration(start)
+            }
+        }
+        _ => {}
+    }
+    return p->expression_statement(start)
+}
+
+fn (p: mut Parser)->name_statement(start: u32) u32 {
+    let name: u32 = p.name
+    let place: Place = p.here()
+    if p.escaped {
+        return p->label_or_expression(start)
+    }
+    match name {
+        W_LET => {
+            p->next()
+            let declares: bool = (
+                p.tok == TK_NAME
+                || p.tok == TK_LBRACK
+                || p.tok == TK_LBRACE
+                || (p.tok == TK_WORD && p.strict)
+            )
+            if declares {
+                let v: u32 = p->declarations(VAR_LET, start)
+                p->semicolon()
+                return v
+            }
+            p->rewind(place)
+        }
+        W_ASYNC => {
+            p->next()
+            if p.tok == TK_WORD && p.name == W_FUNCTION && !p.newline && !p.escaped {
+                return p->function_declaration(start, FN_ASYNC, false)
+            }
+            p->rewind(place)
+        }
+        W_USING => {
+            p->next()
+            if p.tok == TK_NAME && !p.newline {
+                return p->using_declaration(start, VAR_USING)
+            }
+            p->rewind(place)
+        }
+        W_AWAIT => {
+            if p.in_async {
+                p->next()
+                if p.is_word(W_USING) && !p.newline {
+                    p->next()
+                    if p.tok == TK_NAME && !p.newline {
+                        return p->using_declaration(start, VAR_AWAIT_USING)
+                    }
+                }
+                p->rewind(place)
+            }
+        }
+        W_TYPE, W_INTERFACE, W_DECLARE, W_ABSTRACT, W_NAMESPACE, W_MODULE, W_GLOBAL => {
+            if p.typescript {
+                let s: u32 = p->type_statement(start)
+                if s != 0 || p.failed {
+                    return s
+                }
+                p->rewind(place)
+            }
+        }
+        _ => {}
+    }
+    return p->label_or_expression(start)
+}
+
+fn (p: mut Parser)->label_or_expression(start: u32) u32 {
+    let place: Place = p.here()
+    let name: u32 = p.name
+    p->next()
+    if p.tok != TK_COLON {
+        p->rewind(place)
+        return p->expression_statement(start)
+    }
+    p->check_name(name, start)
+    p->next()
+    for t in p.targets.clone() {
+        if t.label == name {
+            p->fail(start, "Label '${p.name_text(name)}' has already been declared")
+            return 0
+        }
+    }
+    let node: u32 = p->new_node(S_LABEL, start, 0, 0, 0)
+    let is_loop: bool = p->starts_loop()
+    // Labels before a loop name the loop too: it finds them by its node.
+    p.targets->push(Target{ label: name, node: node, loop: is_loop, breaks: false })
+    let body: u32
+    if p.tok == TK_WORD && p.name == W_FUNCTION && !p.strict {
+        body = p->function_declaration(p.start, 0, false)
+        if (
+            !p.failed
+            && (p.functions[usize(p.extra[usize(p.nodes[usize(body)].a)])].flags & FN_GENERATOR)
+                != 0
+        ) {
+            p->fail(start, "Generators can only be declared at the top level or inside a block")
+        }
+    } else {
+        body = p->labelled_statement()
+    }
+    p.targets->pop()
+    p.nodes[usize(node)].a = body
+    return node
+}
+
+// Whether the statement that begins here is a loop, maybe behind more labels.
+fn (p: mut Parser)->starts_loop() bool {
+    let place: Place = p.here()
+    for p.tok == TK_NAME {
+        p->next()
+        if p.tok != TK_COLON {
+            break
+        }
+        p->next()
+    }
+    let loop: bool = p.tok == TK_WORD && (p.name == W_FOR || p.name == W_WHILE || p.name == W_DO)
+    p->recover(place)
+    return loop
+}
+
+fn (p: mut Parser)->loop_body(node: u32) u32 {
+    p.targets->push(Target{ label: NO_NAME, node: node, loop: true, breaks: true })
+    let body: u32 = p->single_statement()
+    p.targets->pop()
+    return body
+}
+
+fn (p: mut Parser)->jump_statement(start: u32) u32 {
+    let continues: bool = p.name == W_CONTINUE
+    p->next()
+    let label: u32
+    let at: u32 = p.start
+    if p.tok == TK_NAME && !p.newline {
+        label = p.name
+        p->check_name(label, at)
+        p->next()
+    } else {
+        label = NO_NAME
+    }
+    p->semicolon()
+    var target: u32 = 0
+    for i in (0..<p.targets.len()).reversed() {
+        let t: Target = p.targets[i]
+        if label == NO_NAME {
+            if (continues && t.loop && t.breaks) || (!continues && t.breaks) {
+                target = t.node
+                break
+            }
+        } else if t.label == label {
+            if continues && !t.loop {
+                p->fail(
+                    at,
+                    "Illegal continue statement: '${p.name_text(label)}' does not denote an iteration statement",
+                )
+                return 0
+            }
+            target = t.node
+            break
+        }
+    }
+    if target == 0 {
+        if label != NO_NAME {
+            p->fail(at, "Undefined label '${p.name_text(label)}'")
+        } else if continues {
+            p->fail(start, "Illegal continue statement: no surrounding iteration statement")
+        } else {
+            p->fail(start, "Illegal break statement")
+        }
+        return 0
+    }
+    if continues {
+        return p->new_node(S_CONTINUE, start, target, 0, 0)
+    }
+    return p->new_node(S_BREAK, start, target, 0, 0)
+}
+
+// The list behind `var`, `let` or `const`.
+fn (p: mut Parser)->declarations(kind: u8, start: u32) u32 {
+    let base: usize = p.waiting.len()
+    for {
+        p.waiting->push(p->declarator(kind))
+        if p.failed || !p->eat(TK_COMMA) {
+            break
+        }
+    }
+    return p->new_flagged(S_VAR, kind, 0, start, p->take_list(base), 0, 0)
+}
+
+fn (p: mut Parser)->declarator(kind: u8) u32 {
+    let start: u32 = p.start
+    let first: usize = p.variables.len()
+    if (kind == VAR_USING || kind == VAR_AWAIT_USING) && p.tok != TK_NAME {
+        p->unexpected()
+        return 0
+    }
+    let target: u32 = p->binding_target(kind)
+    if p.typescript {
+        if p.tok == TK_BANG && !p.newline {
+            p->next()
+        }
+        p->optional_type()
+    }
+    var value: u32 = 0
+    if p->eat(TK_ASSIGN) {
+        value = p->assignment()
+        p->name_value(value, target)
+    } else if !p.failed && !p.in_for_head() {
+        if p.kind(target) != E_NAME {
+            p->fail(p.start, "Missing initializer in destructuring declaration")
+        } else if kind == VAR_CONST || kind == VAR_USING || kind == VAR_AWAIT_USING {
+            p->fail(p.start, "Missing initializer in const declaration")
+        }
+    }
+    p->make_ready(first, p.last_end)
+    return p->new_node(S_DECLARATOR, start, target, value, 0)
+}
+
+// The variables made since `first` have their values from `at` on.
+fn (p: mut Parser)->make_ready(first: usize, at: u32) {
+    for i in first..<p.variables.len() {
+        if p.variables[i].ready == NO_PLACE && p.variables[i].scope == p.scope {
+            p.variables[i].ready = at
+        }
+    }
+}
+
+// Within the head of a `for`, a declaration may lack its value: `of` or `in` follows.
+fn (p: Parser).in_for_head() bool {
+    return p.no_in && ((p.tok == TK_WORD && p.name == W_IN) || p.is_word(W_OF))
+}
+
+fn (p: mut Parser)->using_declaration(start: u32, kind: u8) u32 {
+    let scope: Scope = p.scopes[usize(p.scope)]
+    if scope.kind == SCOPE_SCRIPT || scope.kind == SCOPE_EVAL || scope.kind == SCOPE_SWITCH {
+        p->unexpected()
+        return 0
+    }
+    if kind == VAR_AWAIT_USING {
+        p.functions[usize(p.function)].flags |= FN_AWAITS
+    }
+    let v: u32 = p->declarations(kind, start)
+    p->semicolon()
+    return v
+}
+
+fn (p: mut Parser)->for_statement(start: u32) u32 {
+    p->next()
+    let node: u32 = p->new_node(S_FOR, start, 0, 0, 0)
+    let await_flag: u16
+    if p.tok == TK_NAME && p.name == W_AWAIT {
+        if !p.in_async || p.escaped {
+            p->unexpected()
+            return 0
+        }
+        await_flag = NF_AWAIT
+        p.functions[usize(p.function)].flags |= FN_AWAITS
+        p->next()
+    } else {
+        await_flag = 0
+    }
+    p->expect(TK_LPAREN)
+    let s: u32 = p->open_scope(SCOPE_BLOCK, start)
+    let first: usize = p.variables.len()
+    var kind: u8 = VAR_NONE
+    let head_start: u32 = p.start
+    let head_word: u32 = p.name
+    let head_place: Place = p.here()
+    var init: u32 = 0
+    p.no_in = true
+    if p.tok == TK_SEMICOLON {
+        init = 0
+    } else {
+        if p.tok == TK_WORD && p.name == W_VAR {
+            kind = VAR_VAR
+            p->next()
+        } else if p.tok == TK_WORD && p.name == W_CONST {
+            kind = VAR_CONST
+            p->next()
+        } else if p.tok == TK_NAME && p.name == W_LET && !p.escaped {
+            p->next()
+            if (
+                p.tok == TK_NAME
+                || p.tok == TK_LBRACK
+                || p.tok == TK_LBRACE
+                || (p.tok == TK_WORD && p.name != W_IN && p.name != W_INSTANCEOF)
+            ) {
+                kind = VAR_LET
+            } else {
+                p->rewind(head_place)
+            }
+        } else if p.tok == TK_NAME && p.name == W_USING && !p.escaped {
+            p->next()
+            if p.tok == TK_NAME && !p.newline {
+                let place: Place = p.here()
+                let is_of: bool = p.is_word(W_OF)
+                p->next()
+                if !is_of || p.tok == TK_ASSIGN || p.tok == TK_COLON {
+                    kind = VAR_USING
+                    p->rewind(place)
+                } else {
+                    p->rewind(head_place)
+                }
+            } else {
+                p->rewind(head_place)
+            }
+        } else if p.tok == TK_NAME && p.name == W_AWAIT && p.in_async {
+            p->next()
+            if p.is_word(W_USING) {
+                p->next()
+                if p.tok == TK_NAME && !p.newline {
+                    kind = VAR_AWAIT_USING
+                }
+            }
+            if kind == VAR_NONE {
+                p->rewind(head_place)
+            }
+        }
+        if kind != VAR_NONE {
+            init = p->declarations(kind, head_start)
+        } else {
+            p.cover_at = NO_PLACE
+            p.proto_at = NO_PLACE
+            init = p->maybe_pattern()
+            if p.tok == TK_COMMA {
+                p->refuse_cover()
+                let base: usize = p.waiting.len()
+                p.waiting->push(init)
+                for p->eat(TK_COMMA) {
+                    p.waiting->push(p->assignment())
+                }
+                init = p->new_node(E_SEQUENCE, head_start, p->take_list(base), 0, 0)
+            }
+        }
+    }
+    p.no_in = false
+    let is_of: bool = p.is_word(W_OF) && init != 0
+    let is_in: bool = p.tok == TK_WORD && p.name == W_IN && init != 0
+    if p.failed {
+        return 0
+    }
+    if is_of || is_in {
+        return p->for_each(node, kind, init, s, first, is_of, await_flag, head_word, head_start)
+    }
+    if await_flag != 0 {
+        p->unexpected()
+        return 0
+    }
+    if kind == VAR_NONE {
+        p->refuse_cover()
+        p.cover_at = NO_PLACE
+        p.proto_at = NO_PLACE
+    } else {
+        // `const x` without a value was let through for `of`.
+        let list: u32 = p.nodes[usize(init)].a
+        for i in 1..=p.extra[usize(list)] {
+            let d: Node = p.nodes[usize(p.extra[usize(list + i)])]
+            if d.b == 0 && (p.kind(d.a) != E_NAME || kind == VAR_CONST) {
+                p->fail(d.pos, "Missing initializer in const declaration")
+            }
+        }
+    }
+    p->expect(TK_SEMICOLON)
+    let condition: u32
+    if p.tok != TK_SEMICOLON {
+        condition = p->expression()
+    } else {
+        condition = 0
+    }
+    p->expect(TK_SEMICOLON)
+    let update: u32
+    if p.tok != TK_RPAREN {
+        update = p->expression()
+    } else {
+        update = 0
+    }
+    p->expect(TK_RPAREN)
+    let body: u32 = p->loop_body(node)
+    p->close_scope_unless_failed()
+    let place = u32(p.extra.len())
+    p.extra->push(init)
+    p.extra->push(condition)
+    p.extra->push(update)
+    p.extra->push(body)
+    p.extra->push(s + 1)
+    p.nodes[usize(node)].a = place
+    return node
+}
+
+fn (p: mut Parser)->for_each(
+    node: u32,
+    kind: u8,
+    init: u32,
+    s: u32,
+    first: usize,
+    is_of: bool,
+    await_flag: u16,
+    head_word: u32,
+    head_start: u32,
+) u32 {
+    let target: u32
+    if kind == VAR_NONE {
+        let n: Node = p.nodes[usize(init)]
+        if (
+            is_of
+            && n.kind == E_NAME
+            && (n.flags & NF_PAREN) == 0
+            && (
+                (head_word == W_LET)
+                || (
+                    head_word == W_ASYNC
+                    && await_flag == 0
+                    && p.text[usize(head_start)] == 'a'
+                    && n.a == W_ASYNC
+                )
+            )
+        ) {
+            p->fail(
+                head_start,
+                "The left-hand side of a for-of loop may not be '${p.name_text(head_word)}'.",
+            )
+            return 0
+        }
+        if (
+            (n.kind == E_MEMBER || n.kind == E_INDEX)
+            && head_word == W_LET
+            && is_of
+            && p.text[usize(head_start)] == 'l'
+        ) {
+            p->fail(head_start, "The left-hand side of a for-of loop may not be 'let'.")
+            return 0
+        }
+        p.cover_at = NO_PLACE
+        p.proto_at = NO_PLACE
+        p.assignments += 1
+        if (n.kind == E_ARRAY || n.kind == E_OBJECT) && (n.flags & NF_PAREN) == 0 {
+            target = p->to_pattern(init)
+        } else {
+            target = p->to_target(init, "Invalid left-hand side in for-loop")
+        }
+    } else {
+        let list: u32 = p.nodes[usize(init)].a
+        let d: Node = p.nodes[usize(p.extra[usize(list + 1)])]
+        if p.extra[usize(list)] != 1 {
+            p->fail(head_start, "Invalid left-hand side in for-loop: Must have a single binding.")
+            return 0
+        }
+        if d.b != 0 && (is_of || p.strict || kind != VAR_VAR || p.kind(d.a) != E_NAME) {
+            p->fail(head_start, "for-of loop variable declaration may not have an initializer.")
+            return 0
+        }
+        if !is_of && (kind == VAR_USING || kind == VAR_AWAIT_USING) {
+            p->fail(head_start, "Invalid left-hand side in for-in loop")
+            return 0
+        }
+        target = d.a
+    }
+    p->next()
+    // The names of the head can't be used by the value: they are ready behind it.
+    let value: u32
+    if is_of {
+        value = p->assignment()
+    } else {
+        value = p->expression()
+    }
+    for i in first..<p.variables.len() {
+        if p.variables[i].scope == s {
+            p.variables[i].ready = p.last_end
+        }
+    }
+    p->expect(TK_RPAREN)
+    let body: u32 = p->loop_body(node)
+    p->close_scope_unless_failed()
+    let place = u32(p.extra.len())
+    p.extra->push(target)
+    p.extra->push(value)
+    p.extra->push(body)
+    p.extra->push(s + 1)
+    p.extra->push(init)
+    p.nodes[usize(node)].a = place
+    p.nodes[usize(node)].op = kind
+    p.nodes[usize(node)].flags = await_flag
+    if is_of {
+        p.nodes[usize(node)].kind = S_FOR_OF
+    } else {
+        p.nodes[usize(node)].kind = S_FOR_IN
+    }
+    return node
+}
+
+fn (p: mut Parser)->try_statement(start: u32) u32 {
+    p->next()
+    let block: u32 = p->block()
+    let handler: u32
+    if p->eat_word(W_CATCH) {
+        let at: u32 = p.start
+        let s: u32 = p->open_scope(SCOPE_CATCH, at)
+        let target: u32
+        if p->eat(TK_LPAREN) {
+            let first: usize = p.variables.len()
+            if p.tok == TK_LBRACE || p.tok == TK_LBRACK {
+                target = p->binding_target(VAR_LET)
+            } else {
+                target = p->binding_target(VAR_CATCH)
+            }
+            p->make_ready(first, p.last_end)
+            if p.typescript {
+                p->optional_type()
+            }
+            p->expect(TK_RPAREN)
+        } else {
+            target = 0
+        }
+        let body: u32
+        if p.scopes.len() > usize(s) + 1 {
+            // Functions of the parameter's defaults don't see what the block declares.
+            body = p->catch_block(s)
+            p->close_scope_unless_failed()
+        } else {
+            p->expect(TK_LBRACE)
+            let list: u32 = p->statement_list(false)
+            p->close_scope_unless_failed()
+            p->expect(TK_RBRACE)
+            body = p->new_node(S_BLOCK, at, list, 0, 0)
+        }
+        handler = u32(p.extra.len())
+        p.extra->push(target)
+        p.extra->push(body)
+        p.extra->push(s + 1)
+    } else {
+        handler = 0
+    }
+    var last: u32 = 0
+    if p->eat_word(W_FINALLY) {
+        last = p->block()
+    } else if handler == 0 && !p.failed {
+        p->fail(p.start, "Missing catch or finally after try")
+    }
+    return p->new_node(S_TRY, start, block, handler, last)
+}
+
+// The block of a `catch` whose parameter has the scope `outer` for itself.
+fn (p: mut Parser)->catch_block(outer: u32) u32 {
+    let start: u32 = p.start
+    p->expect(TK_LBRACE)
+    let s: u32 = p->open_scope(SCOPE_BLOCK, start)
+    let list: u32 = p->statement_list(false)
+    var v: u32 = p.scopes[usize(s)].first
+    for v != 0 && !p.failed {
+        let its: Variable = p.variables[usize(v - 1)]
+        if its.before != 0 && p.variables[usize(its.before - 1)].scope == outer {
+            p->fail(start, "Identifier '${p.name_text(its.name)}' has already been declared")
+        }
+        v = its.next
+    }
+    p->close_scope_unless_failed()
+    p->expect(TK_RBRACE)
+    return p->new_node(S_BLOCK, start, list, s + 1, 0)
+}
+
+fn (p: mut Parser)->switch_statement(start: u32) u32 {
+    p->next()
+    let node: u32 = p->new_node(S_SWITCH, start, 0, 0, 0)
+    p->expect(TK_LPAREN)
+    let value: u32 = p->expression_with_in()
+    p->expect(TK_RPAREN)
+    p->expect(TK_LBRACE)
+    let s: u32 = p->open_scope(SCOPE_SWITCH, p.last_end)
+    p.targets->push(Target{ label: NO_NAME, node: node, loop: false, breaks: true })
+    let base: usize = p.waiting.len()
+    var default_seen: bool = false
+    for p.tok != TK_RBRACE && !p.failed {
+        let at: u32 = p.start
+        var condition: u32 = 0
+        if p->eat_word(W_CASE) {
+            condition = p->expression_with_in()
+        } else {
+            if default_seen {
+                p->fail(at, "More than one default clause in switch statement")
+                return 0
+            }
+            default_seen = true
+            p->expect_word(W_DEFAULT)
+        }
+        p->expect(TK_COLON)
+        let inner: usize = p.waiting.len()
+        for (
+            !p.failed
+            && p.tok != TK_RBRACE
+            && !(p.tok == TK_WORD && (p.name == W_CASE || p.name == W_DEFAULT))
+        ) {
+            p.waiting->push(p->statement())
+        }
+        let list: u32 = p->take_list(inner)
+        p.waiting->push(p->new_node(S_CASE, at, condition, list, 0))
+    }
+    let cases: u32 = p->take_list(base)
+    p.targets->pop()
+    p->close_scope_unless_failed()
+    p->expect(TK_RBRACE)
+    p.nodes[usize(node)].a = value
+    p.nodes[usize(node)].b = cases
+    p.nodes[usize(node)].c = s + 1
+    return node
+}
+
+// Classes.
+
+fn (p: mut Parser)->class_expression() u32 {
+    let start: u32 = p.start
+    p->next()
+    let name: u32
+    let strict: bool = p.strict
+    p.strict = true
+    if p.tok == TK_NAME && p.name != W_IMPLEMENTS {
+        name = p->binding_name()
+    } else {
+        name = NO_NAME
+    }
+    let c: u32 = p->class_rest(name, start)
+    p.strict = strict
+    return p->new_node(E_CLASS, start, c, 0, 0)
+}
+
+fn (p: mut Parser)->class_declaration(exported: bool) u32 {
+    let start: u32 = p.start
+    p->next()
+    let strict: bool = p.strict
+    p.strict = true
+    let name: u32
+    let at: u32 = p.start
+    if (p.tok == TK_NAME && p.name != W_IMPLEMENTS) || !exported {
+        name = p->binding_name()
+    } else {
+        name = NO_NAME
+    }
+    if p.failed {
+        return 0
+    }
+    let declared: u32
+    if name == NO_NAME {
+        declared = W_STAR_DEFAULT
+    } else {
+        declared = name
+    }
+    let first: usize = p.variables.len()
+    let target: u32 = p->declaring_node(declared, VAR_CLASS, at)
+    let c: u32 = p->class_rest(name, start)
+    if name == NO_NAME && !p.failed {
+        p.classes[usize(c)].name = W_DEFAULT
+    }
+    p.strict = strict
+    p->make_ready(first, p.last_end)
+    let value: u32 = p->new_node(E_CLASS, start, c, 0, 0)
+    return p->new_node(S_CLASS, start, value, target, 0)
+}
+
+// A class from behind its name on; gives its number.
+fn (p: mut Parser)->class_rest(name: u32, start: u32) u32 {
+    let id = u32(p.classes.len())
+    p.classes->push(
+        Class{
+            name: name,
+            inner: 0,
+            parent: 0,
+            scope: 0,
+            constructor: 0,
+            has_constructor: false,
+            members: 0,
+            fields: 0,
+            statics: 0,
+            start: start,
+            end: 0,
+        },
+    )
+    let s: u32 = p->open_scope(SCOPE_CLASS, start)
+    p.classes[usize(id)].scope = s
+    if p.typescript && p.tok == TK_LT {
+        p->skip_type_parameters()
+    }
+    if name != NO_NAME {
+        // Only code within the class sees this one; it can't be changed.
+        let v: u32 = p->add_variable(s, name, VAR_CONST, NO_PLACE)
+        p.classes[usize(id)].inner = v + 1
+    }
+    let parent: u32
+    var outer = List<Use>.new()
+    if p->eat_word(W_EXTENDS) {
+        // Its private names are those of the classes around this one.
+        let first: usize = p.uses.len()
+        parent = p->postfix_operand()
+        if p.typescript && p.tok == TK_LT {
+            p->skip_type_arguments()
+        }
+        p->take_private_uses(first, mut outer)
+    } else {
+        parent = 0
+    }
+    p.classes[usize(id)].parent = parent
+    if p.typescript && p->eat_word(W_IMPLEMENTS) {
+        for {
+            p->skip_type()
+            if !p->eat(TK_COMMA) {
+                break
+            }
+        }
+    }
+    p->class_body(id, parent != 0)
+    p.classes[usize(id)].end = p.last_end
+    let c: Class = p.classes[usize(id)]
+    if c.has_constructor {
+        // Its text is that of the class.
+        p.functions[usize(c.constructor)].start = c.start
+        p.functions[usize(c.constructor)].end = c.end
+    } else {
+        p->default_constructor(id, parent != 0)
+    }
+    if name != NO_NAME {
+        p.variables[usize(p.classes[usize(id)].inner - 1)].ready = p.last_end
+    }
+    p->close_scope_unless_failed()
+    p.uses->append(own outer)
+    return id
+}
+
+fn (p: mut Parser)->default_constructor(id: u32, derived: bool) {
+    var flags: u32 = FN_CLASS | FN_STRICT | FN_DEFAULT | FN_SIMPLE
+    if derived {
+        flags |= FN_DERIVED
+    }
+    let c: Class = p.classes[usize(id)]
+    p.classes[usize(id)].constructor = u32(p.functions.len())
+    p.functions->push(
+        Function{
+            flags: flags,
+            name: c.name,
+            length: 0,
+            scope: c.scope,
+            body_scope: 0,
+            parameters: 0,
+            body: 0,
+            start: c.start,
+            end: c.end,
+            properties: 0,
+            class: id + 1,
+        },
+    )
+}
+
+// Moves the uses of private names from `first` on to `out`.
+fn (p: mut Parser)->take_private_uses(first: usize, out: mut List<Use>) {
+    var kept: usize = first
+    for i in first..<p.uses.len() {
+        let u: Use = p.uses[i]
+        if p.text[usize(p.names[usize(u.name)].at)] == '#' && u.name != W_PRIVATE_CONSTRUCTOR {
+            out->push(u)
+        } else {
+            p.uses[kept] = u
+            kept += 1
+        }
+    }
+    p.uses->keep_first(kept)
+}
+
+// The function that gives an object, or the class, its fields.
+fn (p: mut Parser)->fields_function(id: u32, static: bool) u32 {
+    let known: u32
+    if static {
+        known = p.classes[usize(id)].statics
+    } else {
+        known = p.classes[usize(id)].fields
+    }
+    if known != 0 {
+        return known - 1
+    }
+    let f = u32(p.functions.len())
+    p.functions->push(
+        Function{
+            flags: FN_METHOD | FN_STRICT | FN_FIELDS | FN_SIMPLE,
+            name: W_CLASS_FIELDS,
+            length: 0,
+            scope: NO_PLACE,
+            body_scope: 0,
+            parameters: 0,
+            body: 0,
+            start: p.start,
+            end: p.start,
+            properties: 0,
+            class: id + 1,
+        },
+    )
+    if static {
+        p.classes[usize(id)].statics = f + 1
+    } else {
+        p.classes[usize(id)].fields = f + 1
+    }
+    return f
+}
+
+// Reads something in the scope of a field's value: a function to what is within.
+fn (p: mut Parser)->open_field(id: u32, static: bool) Outside {
+    let f: u32 = p->fields_function(id, static)
+    let outside = Outside{
+        function: p.function,
+        scope: p.scope,
+        var_scope: p.var_scope,
+        strict: p.strict,
+        in_async: p.in_async,
+        in_generator: p.in_generator,
+        no_await: p.no_await,
+        no_yield: p.no_yield,
+        no_in: p.no_in,
+        super_call: p.super_call,
+        super_property: p.super_property,
+        new_target: p.new_target,
+        can_return: p.can_return,
+        targets: p.targets.clone(),
+        in_condition: p.in_condition,
+    }
+    p.function = f
+    p.var_scope = p->open_scope(SCOPE_FIELD, p.start)
+    p.functions[usize(f)].scope = p.var_scope
+    p.in_async = false
+    p.in_generator = false
+    p.no_await = false
+    p.no_yield = false
+    p.no_in = false
+    p.super_call = false
+    p.super_property = true
+    p.new_target = true
+    p.can_return = false
+    p.targets->clear()
+    return outside
+}
+
+fn (p: mut Parser)->close_field(outside: own Outside) {
+    let start: u32 = p.scopes[usize(p.scope)].start
+    p.functions[usize(p.function)].start = start
+    p.functions[usize(p.function)].end = start
+    p->close_function(own outside)
+}
+
+fn (p: mut Parser)->class_body(id: u32, derived: bool) {
+    p->expect(TK_LBRACE)
+    let base: usize = p.waiting.len()
+    // The fields of instances, and those of the class with its static blocks.
+    var fields = List<u32>.new()
+    var statics = List<u32>.new()
+    var methods = List<u32>.new()
+    for p.tok != TK_RBRACE && !p.failed {
+        if p->eat(TK_SEMICOLON) {
+            continue
+        }
+        p->class_member(id, derived, mut fields, mut statics, mut methods)
+    }
+    p->expect(TK_RBRACE)
+    p.classes[usize(id)].members = p->take_list(base)
+    let c: Class = p.classes[usize(id)]
+    if c.fields != 0 {
+        methods->append(fields[0..])
+        p.functions[usize(c.fields - 1)].body = p->list_of(methods)
+    }
+    if c.statics != 0 {
+        p.functions[usize(c.statics - 1)].body = p->list_of(statics)
+    }
+}
+
+fn (p: mut Parser)->list_of(items: []u32) u32 {
+    let base: usize = p.waiting.len()
+    p.waiting->append(items)
+    return p->take_list(base)
+}
+
+fn (p: mut Parser)->class_member(
+    id: u32,
+    derived: bool,
+    fields: mut List<u32>,
+    statics: mut List<u32>,
+    methods: mut List<u32>,
+) {
+    // What the text of a method begins with: `static` isn't part of it.
+    var start: u32 = p.start
+    var static: bool = false
+    var function: u32 = FN_METHOD
+    var op: u8 = PROPERTY_VALUE
+    var abstract_member: bool = false
+    var declare_member: bool = false
+    var accessor_field: bool = false
+    if p.tok == TK_AT {
+        p->skip_decorators()
+    }
+    // Words before the name.
+    for p.tok == TK_NAME && !p.escaped {
+        let word: u32 = p.name
+        let modifier: bool = (
+            word == W_STATIC
+            || word == W_GET
+            || word == W_SET
+            || word == W_ASYNC
+            || word == W_ACCESSOR
+        )
+        let typed: bool = (
+            p.typescript
+            && (
+                word == W_PUBLIC
+                || word == W_PRIVATE
+                || word == W_PROTECTED
+                || word == W_READONLY
+                || word == W_ABSTRACT
+                || word == W_OVERRIDE
+                || word == W_DECLARE
+            )
+        )
+        if !modifier && !typed {
+            break
+        }
+        let place: Place = p.here()
+        p->next()
+        if (
+            p.ends_key()
+            || p.tok == TK_SEMICOLON
+            || (p.typescript && (p.tok == TK_QUESTION || p.tok == TK_BANG))
+            || (p.newline && word != W_STATIC && word != W_GET && word != W_SET)
+            || (p.tok == TK_STAR && (word == W_GET || word == W_SET))
+        ) {
+            p->rewind(place)
+            break
+        }
+        if word == W_STATIC && !static {
+            static = true
+            if p.tok == TK_LBRACE {
+                p->static_block(id, start, mut statics)
+                return
+            }
+            start = p.start
+            continue
+        }
+        if typed {
+            if word == W_ABSTRACT {
+                abstract_member = true
+            } else if word == W_DECLARE {
+                declare_member = true
+            }
+            continue
+        }
+        match word {
+            W_GET => {
+                op = PROPERTY_GET
+                function |= FN_GETTER
+            }
+            W_SET => {
+                op = PROPERTY_SET
+                function |= FN_SETTER
+            }
+            W_ASYNC => {
+                op = PROPERTY_METHOD
+                function |= FN_ASYNC
+            }
+            W_ACCESSOR => {
+                accessor_field = true
+                continue
+            }
+            _ => {
+                // `static static`
+                p->rewind(place)
+            }
+        }
+        break
+    }
+    if p.typescript && p.tok == TK_LBRACK && op == PROPERTY_VALUE && p->skip_index_signature() {
+        return
+    }
+    if p.tok == TK_STAR && (op == PROPERTY_VALUE || op == PROPERTY_METHOD) {
+        p->next()
+        op = PROPERTY_METHOD
+        function |= FN_GENERATOR
+    }
+    let at: u32 = p.start
+    var flags: u16 = 0
+    if static {
+        flags = NF_STATIC
+    }
+    let is_private: bool = p.tok == TK_PRIVATE
+    let is_string: bool = p.tok == TK_STRING
+    var key: u32 = 0
+    if is_private {
+        key = p.name
+        p->next()
+    } else {
+        key = p->property_key(mut flags)
+    }
+    if p.failed {
+        return
+    }
+    let computed: bool = (flags & NF_COMPUTED) != 0
+    if p.typescript && (p.tok == TK_QUESTION || (p.tok == TK_BANG && !p.newline)) {
+        p->next()
+    }
+    let plain: bool = !computed && !is_private
+    if p.tok == TK_LPAREN || (p.typescript && p.tok == TK_LT) {
+        // A method.
+        if plain && static && key == W_PROTOTYPE {
+            p->fail(at, "Classes may not have a static property named 'prototype'")
+            return
+        }
+        let is_constructor: bool = plain && !static && key == W_CONSTRUCTOR
+        if is_constructor {
+            if op != PROPERTY_VALUE {
+                if op == PROPERTY_GET || op == PROPERTY_SET {
+                    p->fail(at, "Class constructor may not be an accessor")
+                } else if (function & FN_GENERATOR) != 0 {
+                    p->fail(at, "Class constructor may not be a generator")
+                } else {
+                    p->fail(at, "Class constructor may not be an async method")
+                }
+                return
+            }
+            var flags2: u32 = FN_CLASS
+            if derived {
+                flags2 |= FN_DERIVED
+            }
+            let f: u32 = p->function_rest(flags2, p.classes[usize(id)].name, start)
+            if (p.functions[usize(f)].flags & FN_SIGNATURE) != 0 {
+                return
+            }
+            if p.classes[usize(id)].has_constructor {
+                p->fail(at, "A class may only have one constructor")
+                return
+            }
+            p.functions[usize(f)].class = id + 1
+            p.classes[usize(id)].constructor = f
+            p.classes[usize(id)].has_constructor = true
+            return
+        }
+        if op == PROPERTY_VALUE {
+            op = PROPERTY_METHOD
+        }
+        let name: u32
+        if !computed {
+            name = key
+        } else {
+            name = NO_NAME
+        }
+        let f: u32 = p->method_rest(function, name, start)
+        if p.failed || (p.functions[usize(f)].flags & FN_SIGNATURE) != 0 {
+            return
+        }
+        let value: u32 = p->new_node(E_FUNCTION, start, f, 0, 0)
+        var kept: u32 = u32(is_private)
+        if is_private {
+            key = p->declare_private(key, op, static, at)
+            if !static && !p.failed {
+                // The function is made with the class, and every instance gets it.
+                let hidden: u32 = p->hidden_variable()
+                kept = hidden + 1
+                p->fields_function(id, false)
+                methods->push(p->new_flagged(S_PRIVATE_METHOD, op, 0, start, key, hidden, 0))
+            }
+        }
+        p.waiting->push(p->new_flagged(E_PROPERTY, op, flags, start, key, value, kept))
+        return
+    }
+    if op != PROPERTY_VALUE {
+        p->unexpected()
+        return
+    }
+    // A field.
+    if plain && (key == W_CONSTRUCTOR || (static && key == W_PROTOTYPE)) {
+        p->fail(at, "Classes may not have a field named '${p.name_text(key)}'")
+        return
+    }
+    if is_private {
+        key = p->declare_private(key, PROPERTY_VALUE, static, at)
+    }
+    if p.typescript {
+        p->optional_type()
+    }
+    let skipped: bool = declare_member || abstract_member
+    let value: u32
+    let outside: Outside = p->open_field(id, static)
+    let scope: u32 = p.scope
+    if p->eat(TK_ASSIGN) {
+        value = p->assignment()
+        if plain || is_private {
+            if is_private {
+                p->give_name(value, p.nodes[usize(key)].a)
+            } else {
+                p->give_name(value, key)
+            }
+        }
+    } else {
+        value = 0
+    }
+    p->close_field(own outside)
+    if p.failed {
+        return
+    }
+    p->semicolon()
+    if skipped {
+        return
+    }
+    let hidden: u32
+    if computed {
+        // The key is worked out once, with the class.
+        hidden = p->hidden_variable()
+        p.waiting->push(p->new_flagged(E_PROPERTY, PROPERTY_KEY, flags, start, key, 0, hidden))
+        key = hidden
+    } else {
+        hidden = 0
+    }
+    let field: u32 = p->new_flagged(S_FIELD, u8(is_private), flags, start, key, value, scope + 1)
+    if accessor_field {
+        p->add_flags(field, NF_DELEGATE)
+    }
+    if is_string && false {
+        return
+    }
+    if static {
+        statics->push(field)
+    } else {
+        fields->push(field)
+    }
+}
+
+// A variable of the class's scope that no script can name, + 1.
+fn (p: mut Parser)->hidden_variable() u32 {
+    let v: u32 = p->add_variable(p.scope, W_EMPTY, VAR_HIDDEN, 0)
+    p.declared[usize(W_EMPTY)] = 0
+    p.variables[usize(v)].flags |= VF_CAPTURED
+    return v + 1
+}
+
+fn (p: mut Parser)->static_block(id: u32, start: u32, statics: mut List<u32>) {
+    let outside: Outside = p->open_field(id, true)
+    let scope: u32 = p.scope
+    p.no_await = true
+    p->expect(TK_LBRACE)
+    let list: u32 = p->statement_list(false)
+    if p.tok != TK_RBRACE {
+        p->unexpected()
+    }
+    p->close_field(own outside)
+    p->expect(TK_RBRACE)
+    statics->push(p->new_node(S_STATIC_BLOCK, start, list, 0, scope + 1))
+}
+
+// Declares a private name in the class; gives a node that names it.
+fn (p: mut Parser)->declare_private(name: u32, op: u8, static: bool, at: u32) u32 {
+    var flags: u16 = 0
+    match op {
+        PROPERTY_METHOD => flags = VF_METHOD
+        PROPERTY_GET => flags = VF_GETTER
+        PROPERTY_SET => flags = VF_SETTER
+        _ => {}
+    }
+    if static {
+        flags |= VF_STATIC
+    }
+    if p.name_text(name) == "#constructor" {
+        p->fail(at, "Classes may not have a private field named '#constructor'")
+        return 0
+    }
+    let known: u32 = p.declared[usize(name)]
+    let v: u32
+    if known != 0 && p.variables[usize(known - 1)].scope == p.scope {
+        let old: u16 = (
+            p.variables[usize(known - 1)].flags & (VF_STATIC | VF_METHOD | VF_GETTER | VF_SETTER)
+        )
+        let both: u16 = old | flags
+        let fits: bool = (
+            (both & (VF_GETTER | VF_SETTER)) == (VF_GETTER | VF_SETTER)
+            && (old & flags & (VF_GETTER | VF_SETTER)) == 0
+            && (old & VF_STATIC) == (flags & VF_STATIC)
+        )
+        if !fits {
+            return p->redeclared(name, at)
+        }
+        p.variables[usize(known - 1)].flags |= flags
+        v = known - 1
+    } else {
+        v = p->add_variable(p.scope, name, VAR_PRIVATE, 0)
+        p.variables[usize(v)].flags |= flags | VF_CAPTURED
+    }
+    return p->new_node(E_NAME, at, name, v + 1, 0)
+}
+
+// Modules.
+
+fn (p: mut Parser)->module_name() u32 {
+    if p.tok != TK_STRING {
+        p->unexpected()
+        return 0
+    }
+    let name: u32 = p.name
+    p->next()
+    return name
+}
+
+// What `import` and `export` call a thing: a word, or a string.
+fn (p: mut Parser)->export_name() u32 {
+    if p.tok == TK_STRING {
+        if !p.is_well_formed(p.name) {
+            p->fail(p.start, "Invalid module export name: contains unpaired surrogate character")
+        }
+    } else if p.tok != TK_NAME && p.tok != TK_WORD {
+        p->unexpected()
+        return 0
+    }
+    let name: u32 = p.name
+    p->next()
+    return name
+}
+
+fn (p: Parser).is_well_formed(name: u32) bool {
+    let n: Name = p.names[usize(name)]
+    for i in n.at..<(n.at + n.length) {
+        if p.text[usize(i)] == 0xED && i + 1 < n.at + n.length && p.text[usize(i) + 1] >= 0xA0 {
+            return false
+        }
+    }
+    return true
+}
+
+fn (p: mut Parser)->request(specifier: u32, wanted: bool) u32 {
+    var kind: u32 = NO_NAME
+    var unsupported: u32 = NO_NAME
+    if (p.tok == TK_WORD && p.name == W_WITH) || (p.is_word(W_ASSERT_ID) && !p.newline) {
+        p->next()
+        p->expect(TK_LBRACE)
+        var seen = List<u32>.new()
+        for p.tok != TK_RBRACE && !p.failed {
+            let at: u32 = p.start
+            if p.tok != TK_NAME && p.tok != TK_WORD && p.tok != TK_STRING {
+                p->unexpected()
+                break
+            }
+            let key: u32 = p.name
+            if seen.contains(key) {
+                p->fail(at, "Import attributes has a duplicate key '${p.name_text(key)}'")
+                break
+            }
+            seen->push(key)
+            p->next()
+            p->expect(TK_COLON)
+            let value: u32 = p->module_name()
+            if key == W_TYPE {
+                kind = value
+            } else {
+                unsupported = key
+            }
+            if p.tok != TK_RBRACE {
+                p->expect(TK_COMMA)
+            }
+        }
+        p->expect(TK_RBRACE)
+    }
+    for i in 0..<p.requests.len() {
+        if (
+            p.requests[i].specifier == specifier
+            && p.requests[i].kind == kind
+            && p.requests[i].unsupported == unsupported
+        ) {
+            p.requests[i].wanted = p.requests[i].wanted || wanted
+            return u32(i)
+        }
+    }
+    p.requests->push(
+        Request{ specifier: specifier, kind: kind, unsupported: unsupported, wanted: wanted },
+    )
+    return u32(p.requests.len() - 1)
+}
+
+// No name: `assert` was never a standard.
+const W_ASSERT_ID: u32 = 0xFFFF_FFFE
+
+fn (p: mut Parser)->import_declaration(start: u32) u32 {
+    if !p.module || p.scopes[usize(p.scope)].kind != SCOPE_MODULE {
+        p->fail(start, "Cannot use import statement outside a module")
+        return 0
+    }
+    p->next()
+    let empty: u32 = p->new_node(S_EMPTY, start, 0, 0, 0)
+    if p.tok == TK_STRING {
+        let from: u32 = p->module_name()
+        p->request(from, true)
+        p->semicolon()
+        return empty
+    }
+    if p.typescript && p.is_word(W_TYPE) {
+        // `import type X from`, but `import type from` and `import type, {…} from`.
+        let place: Place = p.here()
+        p->next()
+        let types: bool
+        if p.is_word(W_FROM) {
+            p->next()
+            types = p.is_word(W_FROM)
+        } else {
+            types = p.tok == TK_LBRACE || p.tok == TK_STAR || p.tok == TK_NAME
+        }
+        p->rewind(place)
+        if types {
+            p->skip_to_module()
+            return empty
+        }
+    }
+    let first: usize = p.imports.len()
+    if p.tok == TK_NAME {
+        let at: u32 = p.start
+        let name: u32 = p->binding_name()
+        p->import_binding(W_DEFAULT, name, at)
+        if p.typescript && p->eat(TK_ASSIGN) {
+            p->fail(at, "Import assignment is not supported")
+            return 0
+        }
+        if p.tok == TK_COMMA {
+            p->next()
+            if p.tok != TK_LBRACE && p.tok != TK_STAR {
+                p->unexpected()
+            }
+        } else if !p.is_word(W_FROM) {
+            p->unexpected()
+        }
+    }
+    if p->eat(TK_STAR) {
+        p->expect_word(W_AS)
+        let at: u32 = p.start
+        let name: u32 = p->binding_name()
+        p->import_binding(NO_NAME, name, at)
+    } else if p->eat(TK_LBRACE) {
+        for p.tok != TK_RBRACE && !p.failed {
+            p->import_specifier()
+            if p.tok != TK_RBRACE {
+                p->expect(TK_COMMA)
+            }
+        }
+        p->expect(TK_RBRACE)
+    }
+    p->expect_word(W_FROM)
+    let from: u32 = p->module_name()
+    // In TypeScript, whether the module is wanted shows in the end: `check_exports`.
+    let request: u32 = p->request(from, !p.typescript || p.imports.len() == first)
+    p->semicolon()
+    for i in first..<p.imports.len() {
+        p.imports[i].request = request
+    }
+    return empty
+}
+
+fn (p: mut Parser)->import_specifier() {
+    let at: u32 = p.start
+    if p.typescript && p.is_word(W_TYPE) {
+        let place: Place = p.here()
+        p->next()
+        // `type X`, `type X as Y`, `type as as X`, but `type`, `type as X`.
+        let types: bool
+        if p.is_word(W_AS) {
+            p->next()
+            if p.is_word(W_AS) {
+                p->next()
+                types = p.tok == TK_NAME || p.tok == TK_WORD
+            } else {
+                types = p.tok == TK_COMMA || p.tok == TK_RBRACE
+            }
+        } else {
+            types = p.tok == TK_NAME || p.tok == TK_WORD || p.tok == TK_STRING
+        }
+        p->rewind(place)
+        if types {
+            p->next()
+            p->export_name()
+            if p->eat_word(W_AS) {
+                p->export_name()
+            }
+            return
+        }
+    }
+    let plain: bool = p.tok == TK_NAME
+    let place: Place = p.here()
+    let name: u32 = p->export_name()
+    let local: u32
+    var local_at: u32 = at
+    if p->eat_word(W_AS) {
+        local_at = p.start
+        local = p->binding_name()
+    } else {
+        if !plain {
+            p->rewind_unless_failed(place)
+            p->unexpected()
+            return
+        }
+        let after: Place = p.here()
+        p->rewind_unless_failed(place)
+        local = p->binding_name()
+        p->rewind_unless_failed(after)
+    }
+    p->import_binding(name, local, local_at)
+}
+
+fn (p: mut Parser)->import_binding(name: u32, local: u32, at: u32) {
+    if p.failed {
+        return
+    }
+    let v: u32 = p->declare(local, VAR_IMPORT, at)
+    if p.failed {
+        return
+    }
+    p.variables[usize(v)].ready = 0
+    p.imports->push(Import{ request: 0, name: name, variable: v })
+}
+
+fn (p: mut Parser)->add_export(name: u32, local: u32, request: u32, at: u32) {
+    for e in p.exports.clone() {
+        if e.name == name && name != NO_NAME && !p.failed {
+            p->fail(at, "Duplicate export of '${p.name_text(name)}'")
+        }
+    }
+    p.exports->push(Export{ name: name, local: local, request: request, pos: at })
+}
+
+fn (p: mut Parser)->export_declaration(start: u32) u32 {
+    if !p.module || p.scopes[usize(p.scope)].kind != SCOPE_MODULE {
+        p->fail(start, "Unexpected token 'export'")
+        return 0
+    }
+    p->next()
+    let at: u32 = p.start
+    let empty: u32 = p->new_node(S_EMPTY, start, 0, 0, 0)
+    if p->eat(TK_STAR) {
+        let name: u32
+        if p->eat_word(W_AS) {
+            name = p->export_name()
+        } else {
+            name = NO_NAME
+        }
+        p->expect_word(W_FROM)
+        let from: u32 = p->module_name()
+        let request: u32 = p->request(from, true)
+        p->semicolon()
+        if name == NO_NAME {
+            p.exports->push(Export{ name: NO_NAME, local: NO_NAME, request: request + 1, pos: at })
+        } else {
+            p->add_export(name, NO_NAME, request + 1, at)
+        }
+        return empty
+    }
+    if p.tok == TK_LBRACE {
+        p->export_list(at)
+        return empty
+    }
+    if p.tok == TK_WORD && p.name == W_DEFAULT && !p.escaped {
+        p->next()
+        p->add_export(W_DEFAULT, W_STAR_DEFAULT, 0, at)
+        return p->export_default(start)
+    }
+    if p.typescript {
+        if p.is_word(W_TYPE) {
+            let place: Place = p.here()
+            p->next()
+            if p.tok == TK_LBRACE || p.tok == TK_STAR {
+                p->skip_type_export()
+                return empty
+            }
+            p->rewind(place)
+        }
+        if p.tok == TK_ASSIGN || p.is_word(W_AS) {
+            p->fail(at, "Export assignment is not supported")
+            return 0
+        }
+    }
+    // A declaration: everything it declares is exported.
+    let first: usize = p.variables.len()
+    let s: u32 = p->statement()
+    if p.failed {
+        return 0
+    }
+    match p.kind(s) {
+        S_VAR => {
+            let list: u32 = p.nodes[usize(s)].a
+            for i in 1..=p.extra[usize(list)] {
+                p->export_target(p.nodes[usize(p.extra[usize(list + i)])].a)
+            }
+        }
+        S_FUNCTION => {
+            let f: Function = p.functions[usize(p.extra[usize(p.nodes[usize(s)].a)])]
+            p->add_export(f.name, f.name, 0, at)
+        }
+        S_CLASS, S_ENUM => {
+            var target: u32 = p.nodes[usize(s)].b
+            if p.kind(s) == S_ENUM {
+                target = p.nodes[usize(s)].a
+            }
+            p->export_target(target)
+        }
+        S_EMPTY => {
+            // Types, or the first of some overloads.
+            if !p.typescript {
+                p->fail(at, "Unexpected token")
+            }
+        }
+        _ => {
+            if first == p.variables.len() || true {
+                p->fail(at, "Unexpected token '${p.source_text(at, at + 1)}'")
+            }
+        }
+    }
+    return s
+}
+
+fn (p: mut Parser)->export_target(target: u32) {
+    let n: Node = p.nodes[usize(target)]
+    match n.kind {
+        E_NAME => p->add_export(n.a, n.a, 0, n.pos)
+        E_DEFAULT, E_REST => p->export_target(n.a)
+        E_PROPERTY => p->export_target(n.b)
+        E_ARRAY_PATTERN, E_OBJECT_PATTERN => {
+            for i in 1..=p.extra[usize(n.a)] {
+                p->export_target(p.extra[usize(n.a + i)])
+            }
+        }
+        _ => {}
+    }
+}
+
+fn (p: mut Parser)->export_default(start: u32) u32 {
+    if p.tok == TK_WORD && p.name == W_FUNCTION {
+        return p->default_function(p.start, 0)
+    }
+    if p.is_word(W_ASYNC) {
+        let place: Place = p.here()
+        let at: u32 = p.start
+        p->next()
+        if p.tok == TK_WORD && p.name == W_FUNCTION && !p.newline {
+            return p->default_function(at, FN_ASYNC)
+        }
+        p->rewind(place)
+    }
+    if p.typescript && (p.is_word(W_ABSTRACT) || p.is_word(W_INTERFACE)) {
+        let place: Place = p.here()
+        let interface_word: bool = p.name == W_INTERFACE
+        p->next()
+        if interface_word && p.tok == TK_NAME && !p.newline {
+            p->rewind(place)
+            let s: u32 = p->type_statement(start)
+            p.exports->pop()
+            return s
+        }
+        if !(p.tok == TK_WORD && p.name == W_CLASS) {
+            p->rewind(place)
+        }
+    }
+    if p.tok == TK_WORD && p.name == W_CLASS {
+        let s: u32 = p->class_declaration(true)
+        if !p.failed {
+            p->rename_default(p.nodes[usize(p.nodes[usize(s)].b)].a)
+        }
+        return s
+    }
+    let v: u32 = p->declare(W_STAR_DEFAULT, VAR_LET, start)
+    let value: u32 = p->assignment()
+    p->semicolon()
+    if p.failed {
+        return 0
+    }
+    p->give_name(value, W_DEFAULT)
+    p.variables[usize(v)].ready = p.last_end
+    let target: u32 = p->new_flagged(E_NAME, 0, NF_DECLARES, start, W_STAR_DEFAULT, v + 1, 0)
+    return p->new_node(S_EXPORT_DEFAULT, start, value, target, 0)
+}
+
+fn (p: mut Parser)->default_function(at: u32, async: u32) u32 {
+    let s: u32 = p->function_declaration(at, async, true)
+    if p.failed || p.kind(s) != S_FUNCTION {
+        if !p.failed {
+            // An overload: the function itself comes later.
+            p.exports->pop()
+        }
+        return s
+    }
+    let f = usize(p.extra[usize(p.nodes[usize(s)].a)])
+    p->rename_default(p.functions[f].name)
+    if p.functions[f].name == W_STAR_DEFAULT {
+        p.functions[f].name = W_DEFAULT
+    }
+    return s
+}
+
+// `export default function f() {}` exports the variable `f`.
+fn (p: mut Parser)->rename_default(local: u32) {
+    p.exports[p.exports.len() - 1].local = local
+}
+
+fn (p: mut Parser)->export_list(at: u32) {
+    p->next()
+    let first: usize = p.exports.len()
+    var plain: bool = true
+    var plain_at: u32 = 0
+    for p.tok != TK_RBRACE && !p.failed {
+        let here: u32 = p.start
+        if p.typescript && p.is_word(W_TYPE) {
+            let place: Place = p.here()
+            p->next()
+            if (p.tok == TK_NAME && p.name != W_AS) || p.tok == TK_WORD {
+                p->export_name()
+                if p->eat_word(W_AS) {
+                    p->export_name()
+                }
+                if p.tok != TK_RBRACE {
+                    p->expect(TK_COMMA)
+                }
+                continue
+            }
+            p->rewind(place)
+        }
+        if p.tok != TK_NAME && plain {
+            plain = false
+            plain_at = here
+        }
+        let local: u32 = p->export_name()
+        var name: u32 = local
+        if p->eat_word(W_AS) {
+            name = p->export_name()
+        }
+        p->add_export(name, local, 0, here)
+        if p.tok != TK_RBRACE {
+            p->expect(TK_COMMA)
+        }
+    }
+    p->expect(TK_RBRACE)
+    if p->eat_word(W_FROM) {
+        let from: u32 = p->module_name()
+        let request: u32 = p->request(from, true)
+        for i in first..<p.exports.len() {
+            p.exports[i].request = request + 1
+        }
+    } else {
+        if !plain && !p.failed {
+            p->fail(plain_at, "Unexpected token")
+        }
+        for i in first..<p.exports.len() {
+            if p.exports[i].local < KNOWN_WORDS_ID && p.exports[i].local < STRICT_END {
+                p->fail(at, "Unexpected strict mode reserved word")
+            }
+        }
+    }
+    p->semicolon()
+}
+
+// With the whole file read: exported names must be declared, and imports that were only types go.
+fn (p: mut Parser)->check_exports() {
+    if !p.module {
+        return
+    }
+    // Uses are resolved when the scope closes, but what TypeScript's imports are used for must be
+    // known before: a name that waits is a use of it.
+    if p.typescript {
+        for u in p.uses.clone() {
+            let v: u32 = p.declared[usize(u.name)]
+            if v != 0 {
+                p.variables[usize(v - 1)].flags |= VF_USED
+            }
+        }
+    }
+    var kept = List<Export>.new()
+    for e in p.exports.clone() {
+        if e.request != 0 || e.local == NO_NAME {
+            kept->push(e)
+            continue
+        }
+        let v: u32 = p.declared[usize(e.local)]
+        if v == 0 || p.variables[usize(v - 1)].scope != 0 {
+            if p.typescript {
+                // It was a type.
+                continue
+            }
+            p->fail(e.pos, "Export '${p.name_text(e.local)}' is not defined in module")
+            return
+        }
+        p.variables[usize(v - 1)].flags |= VF_CAPTURED | VF_EXPORTED | VF_USED
+        kept->push(e)
+    }
+    p.exports = own kept
+    if p.typescript {
+        var left = List<Import>.new()
+        for i in p.imports.clone() {
+            let used: bool = (p.variables[usize(i.variable)].flags & VF_USED) != 0
+            if used {
+                p.requests[usize(i.request)].wanted = true
+                left->push(i)
+            }
+        }
+        p.imports = own left
+    }
+    for i in p.imports.clone() {
+        p.variables[usize(i.variable)].flags |= VF_CAPTURED
+    }
+}

@@ -1,0 +1,408 @@
+import jsvm
+import net::url
+import net::ws
+
+// `WebSocket`. The connection is outside, with the loop: what goes there is `IoRequest.Socket…`,
+// what comes back `IoEvent.Socket…`.
+
+pub const SOCKET_CONNECTING: u32 = 0
+
+pub const SOCKET_OPEN: u32 = 1
+
+pub const SOCKET_CLOSING: u32 = 2
+
+pub const SOCKET_CLOSED: u32 = 3
+
+pub struct SocketState {
+    // The number it has outside.
+    pub id: u32,
+    pub address: url::Url,
+    pub state: u32 = SOCKET_CONNECTING,
+    pub protocol: String = "",
+    // `binaryType` is "arraybuffer".
+    pub buffers: bool = false,
+    // Handed over in this task: the loop takes it when the task is over.
+    pub waiting: f64 = 0.0,
+    // Given to `send` after the end: it never goes away again.
+    pub lost: f64 = 0.0,
+    pub flushes: bool = false,
+    // Where the script made it.
+    pub place: SourcePlace,
+}
+
+pub const STEP_SOCKET_SENT: u32 = 2009
+
+// The close codes that nobody sends: none was given, and the connection broke.
+const NO_CODE: u16 = 1005
+
+const GOING_AWAY: u16 = 1001
+
+fn socket_target(handle: u32) Target {
+    return Target{ class: CLASS_WEB_SOCKET, handle: handle }
+}
+
+pub fn (p: mut Page)->new_web_socket(
+    vm: mut jsvm::Vm,
+    url: String,
+    protocols: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    let names: List<String>
+    if protocols.is_undefined() {
+        names = List<String>.new()
+    } else {
+        names = try p->protocol_names(mut vm, protocols, where)
+    }
+    let resolved: ?url::Url = p.resolve_plainly(url)
+    if resolved == null {
+        return p->fail(mut vm, where, "SyntaxError", "The URL '${url}' is invalid.")
+    }
+    var address: url::Url = resolved.clone()
+    match address.scheme() {
+        "http" => address->set_protocol("ws")
+        "https" => address->set_protocol("wss")
+        "ws", "wss" => {}
+        _ => {
+            return p->fail(
+                mut vm,
+                where,
+                "SyntaxError",
+                "The URL's scheme must be either 'http', 'https', 'ws', or 'wss'. '${address.scheme()}' is not allowed.",
+            )
+        }
+    }
+    let fragment: ?String = address.fragment()
+    if fragment != null {
+        return p->fail(
+            mut vm,
+            where,
+            "SyntaxError",
+            "The URL contains a fragment identifier ('${fragment}'). Fragment identifiers are not allowed in WebSocket URLs.",
+        )
+    }
+    for i in 0..<names.len() {
+        if !ws::is_protocol(names[i]) {
+            return p->fail(
+                mut vm,
+                where,
+                "SyntaxError",
+                "The subprotocol '${names[i]}' is invalid.",
+            )
+        }
+    }
+    for i in 0..<names.len() {
+        if names[0..<i].contains(names[i]) {
+            return p->fail(
+                mut vm,
+                where,
+                "SyntaxError",
+                "The subprotocol '${names[i]}' is duplicated.",
+            )
+        }
+    }
+    let id: u32 = p.shared->take_id()
+    p.io->push(
+        IoRequest.SocketOpen{
+            id: id,
+            frame: p.frame,
+            url: address.href().clone(),
+            protocols: own names,
+        },
+    )
+    let place: SourcePlace = p->place_here(mut vm)
+    return p.data.sockets->add(
+        CLASS_WEB_SOCKET,
+        SocketState{ id: id, address: own address, place: own place, .. },
+    )
+}
+
+// `(DOMString or sequence<DOMString>)`.
+fn (p: mut Page)->protocol_names(
+    vm: mut jsvm::Vm,
+    given: jsvm::Value,
+    where: u32,
+) List<String>!jsvm::Thrown {
+    var names = List<String>.new()
+    if given.is_object() {
+        let method: jsvm::Value = try vm->get(mut p, given, jsvm::Key.atom(jsvm::SYM_ITERATOR))
+        if !method.is_nullish() {
+            for item in try p->value_list(mut vm, given, where) {
+                names->push(try p->value_text(mut vm, item, where))
+            }
+            return names
+        }
+    }
+    names->push(try p->value_text(mut vm, given, where))
+    return names
+}
+
+pub fn (p: mut Page)->wrap_web_socket(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.data.sockets->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_web_socket(handle: u32) {
+    p.data.sockets->remove(handle)
+}
+
+// Whether a WebSocket of this page has the number.
+fn (p: Page).has_socket(id: u32) bool {
+    return p.socket_of(id) != 0
+}
+
+fn (p: Page).socket_of(id: u32) u32 {
+    for handle in p.data.sockets.handles() {
+        if p.data.sockets.at(handle).id == id {
+            return handle
+        }
+    }
+    return 0
+}
+
+pub fn (p: Page).web_socket_buffered_amount(this: u32) f64 {
+    return p.data.sockets.at(this).waiting + p.data.sockets.at(this).lost
+}
+
+pub fn (p: Page).web_socket_binary_type(this: u32) String {
+    if p.data.sockets.at(this).buffers {
+        return "arraybuffer"
+    }
+    return "blob"
+}
+
+pub fn (p: mut Page)->set_web_socket_binary_type(this: u32, value: String) {
+    p.data.sockets->at(this).buffers = value == "arraybuffer"
+}
+
+pub fn (p: mut Page)->web_socket_send(
+    vm: mut jsvm::Vm,
+    this: u32,
+    given: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    let data: jsvm::Value = try p->here(mut vm, given)
+    let state: u32 = p.data.sockets.at(this).state
+    // The text is made before anything else is looked at, as the conversion of arguments does.
+    let is_binary: bool
+    let bytes: List<u8>
+    let blob: u32 = p.handle_of(vm, data, CLASS_BLOB, u32(CLASS_LASTS[usize(CLASS_BLOB)]))
+    if blob != 0 {
+        is_binary = true
+        bytes = p.data.blobs.at(blob).bytes.clone()
+    } else if is_buffer_source(vm, data) {
+        is_binary = true
+        let held: ?[]u8 = vm.bytes_of(data)
+        // A detached one has nothing.
+        if held == null {
+            bytes = List<u8>.new()
+        } else {
+            bytes = List<u8>.from(held)
+        }
+    } else {
+        is_binary = false
+        let text: String = try p->value_scalar_text(mut vm, data, where)
+        bytes = List<u8>.from(text.bytes())
+    }
+    if state == SOCKET_CONNECTING {
+        return p->fail(mut vm, where, "InvalidStateError", "Still in CONNECTING state.")
+    }
+    let size = f64(bytes.len())
+    if state != SOCKET_OPEN {
+        p.data.sockets->at(this).lost += size
+        p->log_error("WebSocket is already in CLOSING or CLOSED state.")
+        return
+    }
+    let id: u32 = p.data.sockets.at(this).id
+    p.io->push(IoRequest.SocketSend{ id: id, binary: is_binary, bytes: own bytes })
+    let socket: mut SocketState = mut p.data.sockets->at(this)
+    socket.waiting += size
+    if !socket.flushes {
+        socket.flushes = true
+        p->post(STEP_SOCKET_SENT, this, id, jsvm::UNDEFINED)
+    }
+}
+
+// The loop has what was sent.
+fn (p: mut Page)->socket_flushed(this: u32, id: u32) {
+    if p.data.sockets.holds(this) && p.data.sockets.at(this).id == id {
+        let socket: mut SocketState = mut p.data.sockets->at(this)
+        socket.waiting = 0.0
+        socket.flushes = false
+    }
+}
+
+pub fn (p: mut Page)->web_socket_close(
+    vm: mut jsvm::Vm,
+    this: u32,
+    code: ?u32,
+    reason: ?String,
+    where: u32,
+) !jsvm::Thrown {
+    if code != null && code != 1000 && (code < 3000 || code > 4999) {
+        return p->fail(
+            mut vm,
+            where,
+            "InvalidAccessError",
+            "The close code must be either 1000, or between 3000 and 4999. ${code} is neither.",
+        )
+    }
+    let text: String = reason ?? ""
+    if text.len() > 123 {
+        return p->fail(
+            mut vm,
+            where,
+            "SyntaxError",
+            "The close reason must not be greater than 123 UTF-8 bytes.",
+        )
+    }
+    let state: u32 = p.data.sockets.at(this).state
+    if state >= SOCKET_CLOSING {
+        return
+    }
+    if state == SOCKET_CONNECTING {
+        p->log_error(
+            "WebSocket connection to '${p.data.sockets.at(this).address.href()}' failed: WebSocket is closed before the connection is established.",
+        )
+    }
+    p.data.sockets->at(this).state = SOCKET_CLOSING
+    let id: u32 = p.data.sockets.at(this).id
+    let given: u16
+    if code == null {
+        given = NO_CODE
+    } else {
+        given = u16(code)
+    }
+    p.io->push(IoRequest.SocketClose{ id: id, code: given, reason: text.clone() })
+}
+
+// ---- from outside --------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->socket_event(vm: mut jsvm::Vm, event: IoEvent) {
+    let this: u32 = p.socket_of(event.id())
+    if this == 0 {
+        return
+    }
+    let state: u32 = p.data.sockets.at(this).state
+    match event {
+        IoEvent.SocketOpened => {
+            if state != SOCKET_CONNECTING {
+                return
+            }
+            let socket: mut SocketState = mut p.data.sockets->at(this)
+            socket.state = SOCKET_OPEN
+            socket.protocol = event.protocol.clone()
+            p->fire_named(mut vm, socket_target(this), "open", EVENT_PLAIN)
+        }
+        IoEvent.SocketMessage => {
+            if state == SOCKET_OPEN {
+                p->socket_message(mut vm, this, event.binary, event.bytes)
+            }
+        }
+        IoEvent.Failed => {
+            if state == SOCKET_CLOSED {
+                return
+            }
+            let socket: SocketState = p.data.sockets.at(this)
+            let address: String = socket.address.href().clone()
+            p->log_at(
+                "error",
+                "WebSocket connection to '${address}' failed: ${event.text}",
+                socket.place.clone(),
+            )
+            p->socket_failed(mut vm, this)
+        }
+        IoEvent.SocketFailed => {
+            if state != SOCKET_CLOSED {
+                p->socket_failed(mut vm, this)
+            }
+        }
+        IoEvent.SocketClosed => {
+            if state == SOCKET_CLOSED {
+                return
+            }
+            p.data.sockets->at(this).state = SOCKET_CLOSED
+            p->fire_close(mut vm, this, event.code, event.reason, event.clean)
+        }
+        _ => {}
+    }
+}
+
+fn (p: mut Page)->socket_failed(vm: mut jsvm::Vm, this: u32) {
+    p.data.sockets->at(this).state = SOCKET_CLOSED
+    p->fire_named(mut vm, socket_target(this), "error", EVENT_PLAIN)
+    p->fire_close(mut vm, this, 1006, "", false)
+}
+
+fn (p: mut Page)->socket_message(vm: mut jsvm::Vm, this: u32, is_binary: bool, bytes: []u8) {
+    let kind: u32 = p.names.message
+    if p.listeners.count(kind) == 0 {
+        return
+    }
+    let data: jsvm::Value
+    if !is_binary {
+        data = vm->string(String.from(List<u8>.from(bytes)))
+    } else if p.data.sockets.at(this).buffers {
+        data = vm->array_buffer(List<u8>.from(bytes))
+    } else {
+        let blob: u32 = p->add_blob(BlobState{ bytes: List<u8>.from(bytes), .. })
+        data = p->wrap_blob(mut vm, blob)
+    }
+    let origin: String = p.data.sockets.at(this).address.origin().serialize()
+    p->fire_data(mut vm, socket_target(this), kind, data, origin, "")
+}
+
+// A `message` event with data that never was a parcel.
+fn (p: mut Page)->fire_data(
+    vm: mut jsvm::Vm,
+    target: Target,
+    kind: u32,
+    data: jsvm::Value,
+    origin: String,
+    last_event_id: String,
+) {
+    let e: u32 = p->make_event(CLASS_MESSAGE_EVENT, kind, EVENT_PLAIN)
+    // Held by the event before anything else is made.
+    p.dom_events->at(e).value = data
+    let ports: jsvm::Value = frozen_array(mut vm, [])
+    let event: mut EventState = mut p.dom_events->at(e)
+    event.trusted = true
+    event.value2 = jsvm::NULL
+    event.value3 = ports
+    event.text = origin.clone()
+    event.text2 = last_event_id.clone()
+    p->dispatch(mut vm, e, target)
+}
+
+fn (p: mut Page)->fire_close(vm: mut jsvm::Vm, this: u32, code: u16, reason: String, clean: bool) {
+    let kind: u32 = p.dom.atoms->intern("close")
+    let e: u32 = p->make_event(CLASS_CLOSE_EVENT, kind, EVENT_PLAIN)
+    let event: mut EventState = mut p.dom_events->at(e)
+    event.trusted = true
+    event.flag = clean
+    event.number = f64(code)
+    event.text = reason.clone()
+    p->dispatch(mut vm, e, socket_target(this))
+}
+
+// The document goes: its connections end without a word to it.
+fn (p: mut Page)->leave_sockets() {
+    var open = List<u32>.new()
+    for handle in p.data.sockets.handles() {
+        if p.data.sockets.at(handle).state != SOCKET_CLOSED {
+            open->push(handle)
+        }
+    }
+    for handle in open {
+        let id: u32 = p.data.sockets.at(handle).id
+        p.data.sockets->at(handle).state = SOCKET_CLOSED
+        p.io->push(IoRequest.SocketClose{ id: id, code: GOING_AWAY, reason: "" })
+    }
+}
+
+// Until it is closed it may still have something to say.
+fn (p: Page).mark_sockets(marker: mut jsvm::Marker) {
+    for handle in p.data.sockets.handles() {
+        if p.data.sockets.at(handle).state != SOCKET_CLOSED {
+            marker->mark(p.data.sockets.object(handle))
+        }
+    }
+}

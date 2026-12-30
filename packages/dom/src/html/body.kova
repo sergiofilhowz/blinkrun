@@ -1,0 +1,1239 @@
+import dom
+import std::ascii
+
+// The insertion modes from `in body` on.
+
+fn (p: mut Parser)->in_body(d: mut dom::Dom, kind: TokenKind) bool {
+    match kind {
+        TokenKind.Doctype, TokenKind.Wait => return true
+        TokenKind.Comment => {
+            p.insert_comment(mut d, 0)
+            return true
+        }
+        TokenKind.Text => {
+            p->body_text(mut d)
+            return true
+        }
+        TokenKind.StartTag => return p->body_start(mut d)
+        TokenKind.EndTag => return p->body_end(mut d)
+        TokenKind.End => {
+            if p.template_modes.len() > 0 {
+                return p->in_template(mut d, kind)
+            }
+            return p->stop()
+        }
+    }
+}
+
+fn (p: mut Parser)->body_text(d: mut dom::Dom) {
+    let data: String = p.tokenizer.data[p.text_at..].clone()
+    p.text_at = p.tokenizer.data.len()
+    let text: String
+    if data.contains("\0") {
+        text = data.replace_all("\0", "")
+    } else {
+        text = own data
+    }
+    if text.len() == 0 {
+        return
+    }
+    p->reconstruct(mut d)
+    p.insert_text(mut d, text)
+    if p.frameset_ok && !is_blank(text) && !p.in_template_contents(d) {
+        p.frameset_ok = false
+    }
+}
+
+fn is_blank(text: String) bool {
+    for b in text.bytes() {
+        if !dom::is_html_space(b) {
+            return false
+        }
+    }
+    return true
+}
+
+fn (p: Parser).merge_attributes(d: mut dom::Dom, node: NodeId) {
+    for attribute in p.tokenizer.attributes {
+        if d.node(node).named_attribute(attribute.name) == null {
+            d->set_attribute_in(node, 0, attribute.name, attribute.value.clone())
+        }
+    }
+}
+
+fn (p: mut Parser)->body_start(d: mut dom::Dom) bool {
+    let name: Atom = p.tokenizer.name
+    match name {
+        HTML => {
+            if !p.in_template_contents(d) {
+                p.merge_attributes(mut d, p.stack[0])
+            }
+        }
+        BASE, BASEFONT, BGSOUND, LINK, META, NOFRAMES, SCRIPT, STYLE, TEMPLATE, TITLE => {
+            if name == TEMPLATE && p.mode != Mode.InTemplate {
+                p.frameset_ok = false
+            }
+            return p->in_head(mut d, TokenKind.StartTag)
+        }
+        BODY => {
+            if p.stack.len() > 1 && d.is_html(p.stack[1], BODY) && !p.in_template_contents(d) {
+                p.frameset_ok = false
+                p.merge_attributes(mut d, p.stack[1])
+            }
+        }
+        FRAMESET => {
+            if p.stack.len() > 1 && d.is_html(p.stack[1], BODY) && p.frameset_ok {
+                d->remove(p.stack[1])
+                p.stack->keep_first(1)
+                p->insert_html(mut d)
+                p.mode = Mode.InFrameset
+            }
+        }
+        ADDRESS,
+        ARTICLE,
+        ASIDE,
+        BLOCKQUOTE,
+        CENTER,
+        DETAILS,
+        DIALOG,
+        DIR,
+        DIV,
+        DL,
+        FIELDSET,
+        FIGCAPTION,
+        FIGURE,
+        FOOTER,
+        HEADER,
+        HGROUP,
+        MAIN,
+        MENU,
+        NAV,
+        OL,
+        TAG_P,
+        SEARCH,
+        SECTION,
+        SUMMARY,
+        UL => {
+            p->close_p_in_button_scope(d)
+            p->insert_html(mut d)
+        }
+        TAG_H1, TAG_H2, TAG_H3, TAG_H4, TAG_H5, TAG_H6 => {
+            p->close_p_in_button_scope(d)
+            let current: dom::Node = d.node(p.current())
+            if current.namespace == dom::Namespace.Html && is_heading(current.name) {
+                p.stack->pop()
+            }
+            p->insert_html(mut d)
+        }
+        PRE, LISTING => {
+            p->close_p_in_button_scope(d)
+            p->insert_html(mut d)
+            p.skip_newline = true
+            p.frameset_ok = false
+            return true
+        }
+        FORM => {
+            let in_template: bool = p.in_template_contents(d)
+            if p.form != 0 && !in_template {
+                return true
+            }
+            p->close_p_in_button_scope(d)
+            let node: NodeId = p->insert_html(mut d)
+            if !in_template {
+                p.form = node
+            }
+        }
+        LI => {
+            p.frameset_ok = false
+            p->close_list_item(d, LI, LI)
+            p->close_p_in_button_scope(d)
+            p->insert_html(mut d)
+        }
+        DD, DT => {
+            p.frameset_ok = false
+            p->close_list_item(d, DD, DT)
+            p->close_p_in_button_scope(d)
+            p->insert_html(mut d)
+        }
+        PLAINTEXT => {
+            p->close_p_in_button_scope(d)
+            p->insert_html(mut d)
+            p.tokenizer.mode = ContentMode.Plaintext
+        }
+        BUTTON => {
+            if p.in_scope(d, BUTTON, Scope.Default) {
+                p->imply_end_tags(d, 0)
+                p->pop_until(d, BUTTON)
+            }
+            p->reconstruct(mut d)
+            p->insert_html(mut d)
+            p.frameset_ok = false
+        }
+        TAG_A => {
+            let node: NodeId = p.listed_link()
+            if node != 0 {
+                p->end_formatting(mut d, TAG_A)
+                let listed: ?usize = p.formatting_index(node)
+                if listed != null {
+                    p.formatting->remove_at(listed)
+                }
+                let open_at: ?usize = p.stack.index_of(node)
+                if open_at != null {
+                    p.stack->remove_at(open_at)
+                }
+            }
+            p->insert_formatting(mut d)
+        }
+        TAG_B, BIG, CODE, EM, FONT, TAG_I, TAG_S, SMALL, STRIKE, STRONG, TT, TAG_U => {
+            p->insert_formatting(mut d)
+        }
+        NOBR => {
+            p->reconstruct(mut d)
+            if p.in_scope(d, NOBR, Scope.Default) {
+                p->end_formatting(mut d, NOBR)
+            }
+            p->insert_formatting(mut d)
+        }
+        APPLET, MARQUEE, OBJECT => {
+            p->reconstruct(mut d)
+            p->insert_html(mut d)
+            p->push_marker()
+            p.frameset_ok = false
+        }
+        TABLE => {
+            if d.quirks(p.document) != dom::Quirks.Yes {
+                p->close_p_in_button_scope(d)
+            }
+            p->insert_html(mut d)
+            p.frameset_ok = false
+            p.mode = Mode.InTable
+        }
+        AREA, BR, EMBED, IMG, KEYGEN, WBR => {
+            p->reconstruct(mut d)
+            p->insert_void(mut d)
+            p.frameset_ok = false
+        }
+        INPUT => {
+            if p.context != 0 && d.is_html(p.context, SELECT) {
+                return true
+            }
+            if p.in_scope(d, SELECT, Scope.Default) {
+                p->pop_until(d, SELECT)
+            }
+            p->reconstruct(mut d)
+            let hidden: bool = p.token_is_hidden()
+            p->insert_void(mut d)
+            if !hidden {
+                p.frameset_ok = false
+            }
+        }
+        PARAM, SOURCE, TRACK => p->insert_void(mut d)
+        HR => {
+            p->close_p_in_button_scope(d)
+            if p.in_scope(d, SELECT, Scope.Default) {
+                p->imply_end_tags(d, 0)
+            }
+            p->insert_void(mut d)
+            p.frameset_ok = false
+        }
+        IMAGE => {
+            p.tokenizer.name = IMG
+            return false
+        }
+        TEXTAREA => {
+            p->insert_html(mut d)
+            p.skip_newline = true
+            p.tokenizer.mode = ContentMode.Rcdata
+            p.original_mode = p.mode
+            p.frameset_ok = false
+            p.mode = Mode.Text
+        }
+        XMP => {
+            p->close_p_in_button_scope(d)
+            p->reconstruct(mut d)
+            p.frameset_ok = false
+            p->raw_text(mut d, ContentMode.Rawtext)
+        }
+        IFRAME => {
+            p.frameset_ok = false
+            p->raw_text(mut d, ContentMode.Rawtext)
+        }
+        NOEMBED => p->raw_text(mut d, ContentMode.Rawtext)
+        NOSCRIPT => {
+            if p.scripting {
+                p->raw_text(mut d, ContentMode.Rawtext)
+            } else {
+                p->reconstruct(mut d)
+                p->insert_html(mut d)
+            }
+        }
+        SELECT => {
+            if p.context != 0 && d.is_html(p.context, SELECT) {
+                return true
+            }
+            if p.in_scope(d, SELECT, Scope.Default) {
+                p->pop_until(d, SELECT)
+                return true
+            }
+            p->reconstruct(mut d)
+            p->insert_html(mut d)
+            p.frameset_ok = false
+        }
+        OPTION => {
+            if p.in_scope(d, SELECT, Scope.Default) {
+                p->imply_end_tags(d, OPTGROUP)
+            } else if p.current_is(d, OPTION) {
+                p.stack->pop()
+            }
+            p->reconstruct(mut d)
+            p->insert_html(mut d)
+        }
+        OPTGROUP => {
+            if p.in_scope(d, SELECT, Scope.Default) {
+                p->imply_end_tags(d, 0)
+            } else if p.current_is(d, OPTION) {
+                p.stack->pop()
+            }
+            p->reconstruct(mut d)
+            p->insert_html(mut d)
+        }
+        RB, RTC => {
+            if p.in_scope(d, RUBY, Scope.Default) {
+                p->imply_end_tags(d, 0)
+            }
+            p->insert_html(mut d)
+        }
+        RP, RT => {
+            if p.in_scope(d, RUBY, Scope.Default) {
+                p->imply_end_tags(d, RTC)
+            }
+            p->insert_html(mut d)
+        }
+        MATH => {
+            p->reconstruct(mut d)
+            p.tokenizer->adjust_mathml()
+            p->insert_foreign(mut d, dom::Namespace.MathMl)
+            if p.tokenizer.self_closing {
+                p.stack->pop()
+            }
+        }
+        SVG => {
+            p->reconstruct(mut d)
+            p.tokenizer->adjust_svg()
+            p->insert_foreign(mut d, dom::Namespace.Svg)
+            if p.tokenizer.self_closing {
+                p.stack->pop()
+            }
+        }
+        CAPTION, COL, COLGROUP, FRAME, HEAD, TBODY, TD, TFOOT, TH, THEAD, TR => {}
+        SELECTEDCONTENT => {
+            p->reconstruct(mut d)
+            let node: NodeId = p->insert_html(mut d)
+            for open in p.stack.reversed() {
+                if d.is_html(open, SELECT) && !d.has_attribute(open, MULTIPLE) {
+                    p.selects->push(Mirror{ select: open, content: node })
+                    break
+                }
+            }
+        }
+        _ => {
+            p->reconstruct(mut d)
+            p->insert_html(mut d)
+        }
+    }
+    return true
+}
+
+fn (p: mut Parser)->end_formatting(d: mut dom::Dom, name: Atom) {
+    if !p->adopt_agency(mut d, name) {
+        p->close_any(d, name)
+    }
+}
+
+// The `a` among the formatting elements since the last marker.
+fn (p: Parser).listed_link() NodeId {
+    for entry in p.formatting.reversed() {
+        if entry.node == 0 {
+            return 0
+        }
+        if entry.name == TAG_A {
+            return entry.node
+        }
+    }
+    return 0
+}
+
+fn (p: Parser).token_is_hidden() bool {
+    for attribute in p.tokenizer.attributes {
+        if attribute.name == TYPE {
+            return ascii::equal_ignore_case(attribute.value, "hidden")
+        }
+    }
+    return false
+}
+
+fn (p: mut Parser)->insert_formatting(d: mut dom::Dom) {
+    p->reconstruct(mut d)
+    let node: NodeId = p->insert_html(mut d)
+    p->push_formatting(d, node)
+}
+
+fn (p: mut Parser)->close_list_item(d: dom::Dom, a: Atom, b: Atom) {
+    let name: Atom = p.open_list_item(d, a, b)
+    if name != 0 {
+        p->imply_end_tags(d, name)
+        p->pop_until(d, name)
+    }
+}
+
+// The name of the open element that a new list item closes, 0 when there is none.
+fn (p: Parser).open_list_item(d: dom::Dom, a: Atom, b: Atom) Atom {
+    for node in p.stack.reversed() {
+        let it: dom::Node = d.node(node)
+        let is_html: bool = it.namespace == dom::Namespace.Html
+        if is_html && (it.name == a || it.name == b) {
+            return it.name
+        }
+        let passes: bool = is_html && (it.name == ADDRESS || it.name == DIV || it.name == TAG_P)
+        if is_special(it) && !passes {
+            return 0
+        }
+    }
+    return 0
+}
+
+fn (p: mut Parser)->body_end(d: mut dom::Dom) bool {
+    let name: Atom = p.tokenizer.name
+    match name {
+        TEMPLATE => return p->in_head(mut d, TokenKind.EndTag)
+        BODY, HTML => {
+            if !p.in_scope(d, BODY, Scope.Default) {
+                return true
+            }
+            p.mode = Mode.AfterBody
+            return name == BODY
+        }
+        ADDRESS,
+        ARTICLE,
+        ASIDE,
+        BLOCKQUOTE,
+        BUTTON,
+        CENTER,
+        DETAILS,
+        DIALOG,
+        DIR,
+        DIV,
+        DL,
+        FIELDSET,
+        FIGCAPTION,
+        FIGURE,
+        FOOTER,
+        HEADER,
+        HGROUP,
+        LISTING,
+        MAIN,
+        MENU,
+        NAV,
+        OL,
+        PRE,
+        SEARCH,
+        SECTION,
+        SELECT,
+        SUMMARY,
+        UL => {
+            if p.in_scope(d, name, Scope.Default) {
+                p->imply_end_tags(d, 0)
+                p->pop_until(d, name)
+            }
+        }
+        FORM => {
+            if p.in_template_contents(d) {
+                if p.in_scope(d, FORM, Scope.Default) {
+                    p->imply_end_tags(d, 0)
+                    p->pop_until(d, FORM)
+                }
+                return true
+            }
+            let node: NodeId = p.form
+            p.form = 0
+            if node == 0 || !p.node_in_scope(d, node) {
+                return true
+            }
+            p->imply_end_tags(d, 0)
+            let at: ?usize = p.stack.index_of(node)
+            if at != null {
+                p.stack->remove_at(at)
+            }
+        }
+        TAG_P => {
+            if !p.in_scope(d, TAG_P, Scope.Button) {
+                p->insert_named(mut d, TAG_P)
+            }
+            p->close_p(d)
+        }
+        LI => {
+            if p.in_scope(d, LI, Scope.ListItem) {
+                p->imply_end_tags(d, LI)
+                p->pop_until(d, LI)
+            }
+        }
+        DD, DT => {
+            if p.in_scope(d, name, Scope.Default) {
+                p->imply_end_tags(d, name)
+                p->pop_until(d, name)
+            }
+        }
+        TAG_H1, TAG_H2, TAG_H3, TAG_H4, TAG_H5, TAG_H6 => {
+            let some: bool = (
+                p.in_scope(d, TAG_H1, Scope.Default)
+                || p.in_scope(d, TAG_H2, Scope.Default)
+                || p.in_scope(d, TAG_H3, Scope.Default)
+                || p.in_scope(d, TAG_H4, Scope.Default)
+                || p.in_scope(d, TAG_H5, Scope.Default)
+                || p.in_scope(d, TAG_H6, Scope.Default)
+            )
+            if some {
+                p->imply_end_tags(d, 0)
+                p->pop_until_heading(d)
+            }
+        }
+        TAG_A, TAG_B, BIG, CODE, EM, FONT, TAG_I, NOBR, TAG_S, SMALL, STRIKE, STRONG, TT, TAG_U => {
+            p->end_formatting(mut d, name)
+        }
+        APPLET, MARQUEE, OBJECT => {
+            if p.in_scope(d, name, Scope.Default) {
+                p->imply_end_tags(d, 0)
+                p->pop_until(d, name)
+                p->clear_to_marker()
+            }
+        }
+        BR => {
+            p.tokenizer.name = BR
+            p.tokenizer.attributes->clear()
+            return p->body_start(mut d)
+        }
+        _ => p->close_any(d, name)
+    }
+    return true
+}
+
+// ---- tables ---------------------------------------------------------------------------------
+
+fn (p: mut Parser)->clear_to_table(d: dom::Dom, a: Atom, b: Atom, c: Atom) {
+    for {
+        let node: dom::Node = d.node(p.current())
+        if node.namespace == dom::Namespace.Html {
+            if (
+                node.name == a
+                || node.name == b
+                || node.name == c
+                || node.name == HTML
+                || node.name == TEMPLATE
+            ) {
+                return
+            }
+        }
+        p.stack->pop()
+    }
+}
+
+fn (p: mut Parser)->foster_body(d: mut dom::Dom, kind: TokenKind) bool {
+    p.foster = true
+    let done: bool = p->in_body(mut d, kind)
+    p.foster = false
+    return done
+}
+
+fn (p: mut Parser)->in_table(d: mut dom::Dom, kind: TokenKind) bool {
+    match kind {
+        TokenKind.Doctype, TokenKind.Wait => return true
+        TokenKind.Comment => {
+            p.insert_comment(mut d, 0)
+            return true
+        }
+        TokenKind.Text => {
+            let node: dom::Node = d.node(p.current())
+            if node.namespace == dom::Namespace.Html {
+                match node.name {
+                    TABLE, TBODY, TEMPLATE, TFOOT, THEAD, TR => {
+                        p.table_text->clear()
+                        p.original_mode = p.mode
+                        p.mode = Mode.InTableText
+                        return false
+                    }
+                    _ => {}
+                }
+            }
+            return p->foster_body(mut d, kind)
+        }
+        TokenKind.End => return p->in_body(mut d, kind)
+        TokenKind.StartTag => {
+            match p.tokenizer.name {
+                CAPTION => {
+                    p->clear_to_table(d, TABLE, 0, 0)
+                    p->push_marker()
+                    p->insert_html(mut d)
+                    p.mode = Mode.InCaption
+                    return true
+                }
+                COLGROUP => {
+                    p->clear_to_table(d, TABLE, 0, 0)
+                    p->insert_html(mut d)
+                    p.mode = Mode.InColumnGroup
+                    return true
+                }
+                COL => {
+                    p->clear_to_table(d, TABLE, 0, 0)
+                    p->insert_named(mut d, COLGROUP)
+                    p.mode = Mode.InColumnGroup
+                    return false
+                }
+                TBODY, TFOOT, THEAD => {
+                    p->clear_to_table(d, TABLE, 0, 0)
+                    p->insert_html(mut d)
+                    p.mode = Mode.InTableBody
+                    return true
+                }
+                TD, TH, TR => {
+                    p->clear_to_table(d, TABLE, 0, 0)
+                    p->insert_named(mut d, TBODY)
+                    p.mode = Mode.InTableBody
+                    return false
+                }
+                TABLE => {
+                    if !p.in_scope(d, TABLE, Scope.Table) {
+                        return true
+                    }
+                    p->pop_until(d, TABLE)
+                    p->reset_mode(d)
+                    return false
+                }
+                STYLE, SCRIPT, TEMPLATE => return p->in_head(mut d, kind)
+                INPUT => {
+                    if p.token_is_hidden() {
+                        p->insert_void(mut d)
+                        return true
+                    }
+                }
+                FORM => {
+                    if p.form == 0 || p.in_template_contents(d) {
+                        let node: NodeId = p->insert_html(mut d)
+                        p.stack->pop()
+                        if !p.in_template_contents(d) {
+                            p.form = node
+                        }
+                    }
+                    return true
+                }
+                _ => {}
+            }
+        }
+        TokenKind.EndTag => {
+            match p.tokenizer.name {
+                TABLE => {
+                    if p.in_scope(d, TABLE, Scope.Table) {
+                        p->pop_until(d, TABLE)
+                        p->reset_mode(d)
+                    }
+                    return true
+                }
+                BODY, CAPTION, COL, COLGROUP, HTML, TBODY, TD, TFOOT, TH, THEAD, TR => return true
+                TEMPLATE => return p->in_head(mut d, kind)
+                _ => {}
+            }
+        }
+    }
+    return p->foster_body(mut d, kind)
+}
+
+fn (p: mut Parser)->in_table_text(d: mut dom::Dom, kind: TokenKind) bool {
+    if kind == TokenKind.Text {
+        for b in p.tokenizer.data[p.text_at..].bytes() {
+            if b != 0 {
+                p.table_text->push(b)
+            }
+        }
+        p.text_at = p.tokenizer.data.len()
+        return true
+    }
+    let text: String = p.table_text.clone()
+    p.mode = p.original_mode
+    if is_blank(text) {
+        p.insert_text(mut d, text)
+        return false
+    }
+    p.foster = true
+    p->reconstruct(mut d)
+    p.insert_text(mut d, text)
+    p.frameset_ok = false
+    p.foster = false
+    return false
+}
+
+fn (p: mut Parser)->close_caption(d: dom::Dom) bool {
+    if !p.in_scope(d, CAPTION, Scope.Table) {
+        return false
+    }
+    p->imply_end_tags(d, 0)
+    p->pop_until(d, CAPTION)
+    p->clear_to_marker()
+    p.mode = Mode.InTable
+    return true
+}
+
+fn (p: mut Parser)->in_caption(d: mut dom::Dom, kind: TokenKind) bool {
+    if kind == TokenKind.EndTag {
+        match p.tokenizer.name {
+            CAPTION => {
+                p->close_caption(d)
+                return true
+            }
+            TABLE => return !p->close_caption(d)
+            BODY, COL, COLGROUP, HTML, TBODY, TD, TFOOT, TH, THEAD, TR => return true
+            _ => {}
+        }
+    }
+    if kind == TokenKind.StartTag {
+        match p.tokenizer.name {
+            CAPTION, COL, COLGROUP, TBODY, TD, TFOOT, TH, THEAD, TR => return !p->close_caption(d)
+            _ => {}
+        }
+    }
+    return p->in_body(mut d, kind)
+}
+
+fn (p: mut Parser)->in_column_group(d: mut dom::Dom, kind: TokenKind) bool {
+    match kind {
+        TokenKind.Doctype => return true
+        TokenKind.Comment => {
+            p.insert_comment(mut d, 0)
+            return true
+        }
+        TokenKind.Text => {
+            p->insert_spaces(mut d)
+            if p.text_done() {
+                return true
+            }
+        }
+        TokenKind.End => return p->in_body(mut d, kind)
+        TokenKind.StartTag => {
+            match p.tokenizer.name {
+                HTML => return p->in_body(mut d, kind)
+                COL => {
+                    p->insert_void(mut d)
+                    return true
+                }
+                TEMPLATE => return p->in_head(mut d, kind)
+                _ => {}
+            }
+        }
+        TokenKind.EndTag => {
+            match p.tokenizer.name {
+                COLGROUP => {
+                    if p.current_is(d, COLGROUP) {
+                        p.stack->pop()
+                        p.mode = Mode.InTable
+                    }
+                    return true
+                }
+                COL => return true
+                TEMPLATE => return p->in_head(mut d, kind)
+                _ => {}
+            }
+        }
+        _ => {}
+    }
+    if !p.current_is(d, COLGROUP) {
+        if kind == TokenKind.Text {
+            // What isn't a space is dropped, the spaces after it are not.
+            p.text_at += 1
+        }
+        return true
+    }
+    p.stack->pop()
+    p.mode = Mode.InTable
+    return false
+}
+
+fn (p: mut Parser)->in_table_body(d: mut dom::Dom, kind: TokenKind) bool {
+    var leaves: bool = false
+    if kind == TokenKind.StartTag {
+        match p.tokenizer.name {
+            TR => {
+                p->clear_to_table(d, TBODY, TFOOT, THEAD)
+                p->insert_html(mut d)
+                p.mode = Mode.InRow
+                return true
+            }
+            TH, TD => {
+                p->clear_to_table(d, TBODY, TFOOT, THEAD)
+                p->insert_named(mut d, TR)
+                p.mode = Mode.InRow
+                return false
+            }
+            CAPTION, COL, COLGROUP, TBODY, TFOOT, THEAD => leaves = true
+            _ => {}
+        }
+    } else if kind == TokenKind.EndTag {
+        let name: Atom = p.tokenizer.name
+        match name {
+            TBODY, TFOOT, THEAD => {
+                if p.in_scope(d, name, Scope.Table) {
+                    p->clear_to_table(d, TBODY, TFOOT, THEAD)
+                    p.stack->pop()
+                    p.mode = Mode.InTable
+                }
+                return true
+            }
+            TABLE => leaves = true
+            BODY, CAPTION, COL, COLGROUP, HTML, TD, TH, TR => return true
+            _ => {}
+        }
+    }
+    if !leaves {
+        return p->in_table(mut d, kind)
+    }
+    let some: bool = (
+        p.in_scope(d, TBODY, Scope.Table)
+        || p.in_scope(d, THEAD, Scope.Table)
+        || p.in_scope(d, TFOOT, Scope.Table)
+    )
+    if !some {
+        return true
+    }
+    p->clear_to_table(d, TBODY, TFOOT, THEAD)
+    p.stack->pop()
+    p.mode = Mode.InTable
+    return false
+}
+
+fn (p: mut Parser)->close_row(d: dom::Dom) bool {
+    if !p.in_scope(d, TR, Scope.Table) {
+        return false
+    }
+    p->clear_to_table(d, TR, 0, 0)
+    p.stack->pop()
+    p.mode = Mode.InTableBody
+    return true
+}
+
+fn (p: mut Parser)->in_row(d: mut dom::Dom, kind: TokenKind) bool {
+    if kind == TokenKind.StartTag {
+        match p.tokenizer.name {
+            TH, TD => {
+                p->clear_to_table(d, TR, 0, 0)
+                p->insert_html(mut d)
+                p.mode = Mode.InCell
+                p->push_marker()
+                return true
+            }
+            CAPTION, COL, COLGROUP, TBODY, TFOOT, THEAD, TR => return !p->close_row(d)
+            _ => {}
+        }
+    } else if kind == TokenKind.EndTag {
+        let name: Atom = p.tokenizer.name
+        match name {
+            TR => {
+                p->close_row(d)
+                return true
+            }
+            TABLE => return !p->close_row(d)
+            TBODY, TFOOT, THEAD => {
+                if !p.in_scope(d, name, Scope.Table) {
+                    return true
+                }
+                return !p->close_row(d)
+            }
+            BODY, CAPTION, COL, COLGROUP, HTML, TD, TH => return true
+            _ => {}
+        }
+    }
+    return p->in_table(mut d, kind)
+}
+
+fn (p: mut Parser)->close_cell(d: dom::Dom) {
+    p->imply_end_tags(d, 0)
+    for let node = p.stack->pop() {
+        if d.is_html(node, TD) || d.is_html(node, TH) {
+            break
+        }
+    }
+    p->clear_to_marker()
+    p.mode = Mode.InRow
+}
+
+fn (p: mut Parser)->in_cell(d: mut dom::Dom, kind: TokenKind) bool {
+    let name: Atom = p.tokenizer.name
+    if kind == TokenKind.EndTag {
+        match name {
+            TD, TH => {
+                if p.in_scope(d, name, Scope.Table) {
+                    p->imply_end_tags(d, 0)
+                    p->pop_until(d, name)
+                    p->clear_to_marker()
+                    p.mode = Mode.InRow
+                }
+                return true
+            }
+            BODY, CAPTION, COL, COLGROUP, HTML => return true
+            TABLE, TBODY, TFOOT, THEAD, TR => {
+                if !p.in_scope(d, name, Scope.Table) {
+                    return true
+                }
+                p->close_cell(d)
+                return false
+            }
+            _ => {}
+        }
+    } else if kind == TokenKind.StartTag {
+        match name {
+            CAPTION, COL, COLGROUP, TBODY, TD, TFOOT, TH, THEAD, TR => {
+                if !p.in_scope(d, TD, Scope.Table) && !p.in_scope(d, TH, Scope.Table) {
+                    return true
+                }
+                p->close_cell(d)
+                return false
+            }
+            _ => {}
+        }
+    }
+    return p->in_body(mut d, kind)
+}
+
+// ---- templates, the end, frames --------------------------------------------------------------------
+
+fn (p: mut Parser)->in_template(d: mut dom::Dom, kind: TokenKind) bool {
+    match kind {
+        TokenKind.Text, TokenKind.Comment, TokenKind.Doctype, TokenKind.Wait => {
+            return p->in_body(mut d, kind)
+        }
+        TokenKind.End => {
+            if !p.has_open(d, TEMPLATE) {
+                return p->stop()
+            }
+            p->pop_until(d, TEMPLATE)
+            p->clear_to_marker()
+            p.template_modes->pop()
+            p->reset_mode(d)
+            return false
+        }
+        TokenKind.EndTag => {
+            if p.tokenizer.name == TEMPLATE {
+                return p->in_head(mut d, kind)
+            }
+            return true
+        }
+        TokenKind.StartTag => {}
+    }
+    let mode: Mode
+    match p.tokenizer.name {
+        BASE, BASEFONT, BGSOUND, LINK, META, NOFRAMES, SCRIPT, STYLE, TEMPLATE, TITLE => {
+            return p->in_head(mut d, kind)
+        }
+        CAPTION, COLGROUP, TBODY, TFOOT, THEAD => mode = Mode.InTable
+        COL => mode = Mode.InColumnGroup
+        TR => mode = Mode.InTableBody
+        TD, TH => mode = Mode.InRow
+        _ => mode = Mode.InBody
+    }
+    p.template_modes->pop()
+    p.template_modes->push(mode)
+    p.mode = mode
+    return false
+}
+
+fn (p: mut Parser)->after_body(d: mut dom::Dom, kind: TokenKind) bool {
+    match kind {
+        TokenKind.Doctype => return true
+        TokenKind.Comment => {
+            p.insert_comment(mut d, p.stack[0])
+            return true
+        }
+        TokenKind.Text => {
+            let text: String = p->take_spaces()
+            if text.len() > 0 {
+                p->reconstruct(mut d)
+                p.insert_text(mut d, text)
+            }
+            if p.text_done() {
+                return true
+            }
+        }
+        TokenKind.StartTag => {
+            if p.tokenizer.name == HTML {
+                return p->in_body(mut d, kind)
+            }
+        }
+        TokenKind.EndTag => {
+            if p.tokenizer.name == HTML {
+                if p.context == 0 {
+                    p.mode = Mode.AfterAfterBody
+                }
+                return true
+            }
+        }
+        TokenKind.End => return p->stop()
+        TokenKind.Wait => return true
+    }
+    p.mode = Mode.InBody
+    return false
+}
+
+fn (p: mut Parser)->after_after_body(d: mut dom::Dom, kind: TokenKind) bool {
+    match kind {
+        TokenKind.Doctype => return true
+        TokenKind.Comment => {
+            p.insert_comment(mut d, p.document)
+            return true
+        }
+        TokenKind.Text => {
+            let text: String = p->take_spaces()
+            if text.len() > 0 {
+                p->reconstruct(mut d)
+                p.insert_text(mut d, text)
+            }
+            if p.text_done() {
+                return true
+            }
+        }
+        TokenKind.StartTag => {
+            if p.tokenizer.name == HTML {
+                return p->in_body(mut d, kind)
+            }
+        }
+        TokenKind.End => return p->stop()
+        _ => {}
+    }
+    p.mode = Mode.InBody
+    return false
+}
+
+// Puts the spaces of the text at hand in the tree and drops the rest.
+fn (p: mut Parser)->keep_spaces(d: mut dom::Dom) {
+    var text = ""
+    for b in p.tokenizer.data[p.text_at..].bytes() {
+        if dom::is_html_space(b) {
+            text->push(b)
+        }
+    }
+    p.text_at = p.tokenizer.data.len()
+    p.insert_text(mut d, text)
+}
+
+fn (p: mut Parser)->in_frameset(d: mut dom::Dom, kind: TokenKind) bool {
+    match kind {
+        TokenKind.Text => p->keep_spaces(mut d)
+        TokenKind.Comment => p.insert_comment(mut d, 0)
+        TokenKind.StartTag => {
+            match p.tokenizer.name {
+                HTML => return p->in_body(mut d, kind)
+                FRAMESET => p->insert_html(mut d)
+                FRAME => p->insert_void(mut d)
+                NOFRAMES => return p->in_head(mut d, kind)
+                _ => {}
+            }
+        }
+        TokenKind.EndTag => {
+            if p.tokenizer.name == FRAMESET && !p.current_is(d, HTML) {
+                p.stack->pop()
+                if p.context == 0 && !p.current_is(d, FRAMESET) {
+                    p.mode = Mode.AfterFrameset
+                }
+            }
+        }
+        TokenKind.End => return p->stop()
+        _ => {}
+    }
+    return true
+}
+
+fn (p: mut Parser)->after_frameset(d: mut dom::Dom, kind: TokenKind) bool {
+    match kind {
+        TokenKind.Text => p->keep_spaces(mut d)
+        TokenKind.Comment => p.insert_comment(mut d, 0)
+        TokenKind.StartTag => {
+            match p.tokenizer.name {
+                HTML => return p->in_body(mut d, kind)
+                NOFRAMES => return p->in_head(mut d, kind)
+                _ => {}
+            }
+        }
+        TokenKind.EndTag => {
+            if p.tokenizer.name == HTML {
+                p.mode = Mode.AfterAfterFrameset
+            }
+        }
+        TokenKind.End => return p->stop()
+        _ => {}
+    }
+    return true
+}
+
+fn (p: mut Parser)->after_after_frameset(d: mut dom::Dom, kind: TokenKind) bool {
+    match kind {
+        TokenKind.Text => p->keep_spaces(mut d)
+        TokenKind.Comment => p.insert_comment(mut d, p.document)
+        TokenKind.StartTag => {
+            match p.tokenizer.name {
+                HTML => return p->in_body(mut d, kind)
+                NOFRAMES => return p->in_head(mut d, kind)
+                _ => {}
+            }
+        }
+        TokenKind.End => return p->stop()
+        _ => {}
+    }
+    return true
+}
+
+// ---- foreign content ---------------------------------------------------------------------------------
+
+fn (p: mut Parser)->in_foreign_content(d: mut dom::Dom, kind: TokenKind) bool {
+    match kind {
+        TokenKind.Text => {
+            let data: String = p.tokenizer.data[p.text_at..].clone()
+            p.text_at = p.tokenizer.data.len()
+            if !is_blank_or_nul(data) {
+                p.frameset_ok = false
+            }
+            p.insert_text(mut d, data.replace_all("\0", "\u{FFFD}"))
+        }
+        TokenKind.Comment => p.insert_comment(mut d, 0)
+        TokenKind.StartTag => {
+            if p.leaves_foreign() {
+                return p->leave_foreign(mut d, kind)
+            }
+            let namespace: dom::Namespace = d.node(p.adjusted_current()).namespace
+            if namespace == dom::Namespace.Svg {
+                p.tokenizer->adjust_svg()
+            } else {
+                p.tokenizer->adjust_mathml()
+            }
+            let node: NodeId = p->insert_foreign(mut d, namespace)
+            if p.tokenizer.self_closing {
+                p.stack->pop()
+                if namespace == dom::Namespace.Svg && p.tokenizer.name == SCRIPT {
+                    p.script = node
+                }
+            }
+        }
+        TokenKind.EndTag => {
+            let name: Atom = p.tokenizer.name
+            if name == BR || name == TAG_P {
+                return p->leave_foreign(mut d, kind)
+            }
+            return p->foreign_end(mut d)
+        }
+        _ => {}
+    }
+    return true
+}
+
+fn is_blank_or_nul(text: String) bool {
+    for b in text.bytes() {
+        if b != 0 && !dom::is_html_space(b) {
+            return false
+        }
+    }
+    return true
+}
+
+fn (p: mut Parser)->foreign_end(d: mut dom::Dom) bool {
+    let name: Atom = p.tokenizer.name
+    var at: usize = p.stack.len() - 1
+    if (
+        d.node(p.stack[at]).namespace == dom::Namespace.Svg
+        && name == SCRIPT
+        && d.node(p.stack[at]).name == SCRIPT
+    ) {
+        p.script = p->pop()
+        return true
+    }
+    for {
+        if at == 0 {
+            return true
+        }
+        let node: dom::Node = d.node(p.stack[at])
+        if ascii::equal_ignore_case(d.atoms.text(node.name), d.atoms.text(name)) {
+            p.stack->keep_first(at)
+            return true
+        }
+        at -= 1
+        if d.node(p.stack[at]).namespace == dom::Namespace.Html {
+            let mode: Mode = p.mode
+            return p->by_mode(mut d, TokenKind.EndTag, mode)
+        }
+    }
+}
+
+// The HTML tags that end foreign content.
+fn (p: Parser).leaves_foreign() bool {
+    match p.tokenizer.name {
+        TAG_B,
+        BIG,
+        BLOCKQUOTE,
+        BODY,
+        BR,
+        CENTER,
+        CODE,
+        DD,
+        DIV,
+        DL,
+        DT,
+        EM,
+        EMBED,
+        TAG_H1,
+        TAG_H2,
+        TAG_H3,
+        TAG_H4,
+        TAG_H5,
+        TAG_H6,
+        HEAD,
+        HR,
+        TAG_I,
+        IMG,
+        LI,
+        LISTING,
+        MENU,
+        META,
+        NOBR,
+        OL,
+        TAG_P,
+        PRE,
+        RUBY,
+        TAG_S,
+        SMALL,
+        SPAN,
+        STRONG,
+        STRIKE,
+        SUB,
+        SUP,
+        TABLE,
+        TT,
+        TAG_U,
+        UL,
+        VAR => return true
+        FONT => {
+            return (
+                p.has_token_attribute(COLOR)
+                || p.has_token_attribute(FACE)
+                || p.has_token_attribute(SIZE)
+            )
+        }
+        _ => return false
+    }
+}
+
+fn (p: mut Parser)->leave_foreign(d: mut dom::Dom, kind: TokenKind) bool {
+    for p.stack.len() > 0 {
+        let node: dom::Node = d.node(p.current())
+        if (
+            node.namespace == dom::Namespace.Html || is_math_text_point(node) || is_html_point(node)
+        ) {
+            break
+        }
+        p.stack->pop()
+    }
+    let mode: Mode = p.mode
+    return p->by_mode(mut d, kind, mode)
+}

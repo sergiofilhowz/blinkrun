@@ -1,0 +1,497 @@
+import layout
+import net::headers
+import gfx
+import gfx::codec
+import std
+import std::math
+
+// Image files: what came for an address or lies in a blob. A file is kept as its bytes. Its size
+// comes from its header; px are decoded when somebody draws or reads them, into the process's cache
+// (`Machine`).
+
+pub enum FileState implements std::Equality {
+    Loading,
+    Ready,
+    Broken,
+}
+
+pub struct ImageFile {
+    pub uses: u32 = 1,
+    // Under which name `ImageStore.known` has it, "" for none.
+    pub name: String = "",
+    pub state: FileState = FileState.Loading,
+    // The size it is seen in, turned as its header says; 0 until that is known.
+    pub width: u32 = 0,
+    pub height: u32 = 0,
+    // What layout goes by; an SVG image may lack a side, or both.
+    pub natural: OwnSize = OwnSize{ .. },
+    pub svg: bool = false,
+    pub orientation: u8 = 1,
+    // Of another origin, and not shared with this one: a canvas that shows it can't be read.
+    pub tainted: bool = false,
+    // The type that the answer said, without its parameters, and whether its status said that there
+    // is nothing.
+    pub kind: String = "",
+    pub is_gone: bool = false,
+    // `Cache-Control: no-store`: who asks after it came asks anew.
+    pub is_for_one: bool = false,
+    pub bytes: List<u8> = List<u8>.new(),
+    pub content: u64 = 0,
+    // The picture that shows it, 0 for none.
+    pub picture: u32 = 0,
+    // The request that brings it, 0 when all is there.
+    pub request: u32 = 0,
+    // Elements and styles that wait for it.
+    pub waiting: List<ImageWaiter> = List<ImageWaiter>.new(),
+}
+
+pub struct ImageWaiter implements std::Equality {
+    // 0 for an image of a style.
+    pub node: u32,
+    pub turn: u32,
+}
+
+pub struct ImageStore {
+    pub files: Slab<ImageFile>,
+    // The files of the document by address and mode.
+    known: Map<String, u32>,
+    pub elements: Map<u32, ImageElement>,
+    // The files of images in styles, by the place of the address in the tables' texts; 0 for what
+    // is no file.
+    styled: Map<u32, u32>,
+    // The same files by address: styles share them for good.
+    by_style: Map<String, u32>,
+    // How many images of the tables were looked at.
+    styles_seen: usize,
+    // Files with a name that nobody shows any more, the first to go in front: whoever asks for
+    // their address again has them.
+    idle: List<u32>,
+    idle_bytes: usize,
+    // The lazy ones that may still be far, and what `ViewState.moves` was when that was last seen.
+    far: List<u32>,
+    far_moves: u64,
+    // One came that wasn't looked at.
+    far_fresh: bool,
+    // What `sizes` and `media` say may have changed.
+    window_changed: bool,
+}
+
+const MOST_IDLE_BYTES: usize = 32 << 20
+
+pub fn ImageStore.new() ImageStore {
+    return ImageStore{
+        files: Slab<ImageFile>.new(),
+        known: Map<String, u32>.new(),
+        elements: Map<u32, ImageElement>.new(),
+        styled: Map<u32, u32>.new(),
+        by_style: Map<String, u32>.new(),
+        styles_seen: 0,
+        idle: List<u32>.new(),
+        idle_bytes: 0,
+        far: List<u32>.new(),
+        far_moves: 0,
+        far_fresh: false,
+        window_changed: false,
+    }
+}
+
+// The size a picture has by itself, not rounded: null for a side it doesn't have.
+pub struct OwnSize {
+    pub width: ?f64 = null,
+    pub height: ?f64 = null,
+    // Two numbers whose quotient is width to height, zeros without one.
+    pub ratio: [2]f64 = [0.0, 0.0],
+    // An SVG that lacks a side and says `preserveAspectRatio="none"`.
+    is_loose: bool = false,
+}
+
+fn OwnSize.px(width: u32, height: u32) OwnSize {
+    return OwnSize{ width: f64(width), height: f64(height), ratio: [f64(width), f64(height)], .. }
+}
+
+// What a ground takes from it: nothing from a loose one, not even the side it has
+// (`SVGImage::GetNaturalDimensions`).
+fn (s: OwnSize).for_grounds() layout::Natural {
+    if s.is_loose {
+        return layout::Natural.with_ratio(layout::NONE, layout::NONE, 0.0, 0.0)
+    }
+    return s.for_layout(1.0)
+}
+
+// Whether a canvas can draw it without being told a size.
+fn (s: OwnSize).has_both() bool {
+    return s.width != null && s.height != null
+}
+
+// What the start of a file says.
+struct ImageSize {
+    // In whole px: what `naturalWidth` and `naturalHeight` say.
+    width: u32,
+    height: u32,
+    natural: OwnSize,
+    orientation: u8 = 1,
+    svg: bool = false,
+}
+
+fn size_of_image(bytes: []u8) ?ImageSize {
+    let header: ?codec::Header = gfx::read_header(bytes)
+    if header != null {
+        let sides: [2]u32
+        if header.orientation >= 5 && header.orientation <= 8 {
+            sides = [header.height, header.width]
+        } else {
+            sides = [header.width, header.height]
+        }
+        return ImageSize{
+            width: sides[0],
+            height: sides[1],
+            natural: OwnSize.px(sides[0], sides[1]),
+            orientation: header.orientation,
+            ..
+        }
+    }
+    let avif: ?ImageSize = avif_size(bytes)
+    if avif != null {
+        return avif
+    }
+    return svg_size(bytes)
+}
+
+// An AVIF file is a tree of boxes; the size is in the first `ispe`. Its px aren't decoded.
+fn avif_size(bytes: []u8) ?ImageSize {
+    if bytes.len() < 32 || bytes[4..<8] != "ftyp".bytes() {
+        return null
+    }
+    let brand: []u8 = bytes[8..<12]
+    if brand != "avif".bytes() && brand != "avis".bytes() {
+        return null
+    }
+    for at in 12..<(math::min(bytes.len(), 4096) - 16) {
+        if bytes[at..<(at + 4)] == "ispe".bytes() {
+            let width: u32 = u32.from_big_endian(bytes[(at + 8)..<(at + 12)])
+            let height: u32 = u32.from_big_endian(bytes[(at + 12)..<(at + 16)])
+            return ImageSize{ width: width, height: height, natural: OwnSize.px(width, height), .. }
+        }
+    }
+    return null
+}
+
+// The value of an attribute in the text of a tag, null when it isn't there.
+fn tag_attribute(tag: String, name: String) ?String {
+    var from: usize = 0
+    for {
+        let found: ?usize = tag[from..].index_of(name)
+        if found == null {
+            return null
+        }
+        let at: usize = from + found
+        from = at + name.len()
+        if at == 0 || !is_space(tag[at - 1]) {
+            continue
+        }
+        let rest: String = tag[from..].trim()
+        if !rest.starts_with("=") {
+            continue
+        }
+        let quoted: String = rest[1..].trim()
+        if quoted.len() < 2 || (quoted[0] != '"' && quoted[0] != '\'') {
+            return null
+        }
+        let end: ?usize = quoted[1..].index_of(quoted[..<1])
+        if end == null {
+            return null
+        }
+        return quoted[1..<(end + 1)].clone()
+    }
+}
+
+// A length of SVG in px; null for one that depends on what is around, as `100%`.
+fn svg_length(text: ?String) ?f64 {
+    if text == null {
+        return null
+    }
+    let trimmed: String = text.trim()
+    let digits: usize = css_number_length(trimmed)
+    if digits == 0 {
+        return null
+    }
+    let number: ?f64 = f64.parse(trimmed[..<digits].trim_prefix("+"))
+    if number == null {
+        return null
+    }
+    let unit: String = lower_ascii(trimmed[digits..].trim())
+    if unit == "%" {
+        return null
+    }
+    if number < 0.0 {
+        return 0.0
+    }
+    if unit == "" {
+        return number
+    }
+    if unit == "em" || unit == "rem" {
+        return number * 16.0
+    }
+    let of: ?f64 = px_of_unit(unit)
+    if of == null {
+        return null
+    }
+    return number * of
+}
+
+// An SVG image's size: `width` and `height`, else what `viewBox` says of their ratio, in 300 by 150
+// px.
+fn svg_size(bytes: []u8) ?ImageSize {
+    let text: String = String.over(bytes)
+    let found: ?usize = text.index_of("<svg")
+    if found == null {
+        return null
+    }
+    let start: usize = found
+    // Before the root there are only declarations and comments.
+    let before: String = text[..<start].trim()
+    if before != "" && !before.starts_with("<") && !before.starts_with("\xEF\xBB\xBF") {
+        return null
+    }
+    let end: ?usize = text[start..].index_of(">")
+    if end == null {
+        return null
+    }
+    let tag: String = text[start..<(start + end)]
+    if !tag.contains("http://www.w3.org/2000/svg") {
+        return null
+    }
+    return svg_size_of(
+        tag_attribute(tag, "width"),
+        tag_attribute(tag, "height"),
+        tag_attribute(tag, "viewBox"),
+        tag_attribute(tag, "preserveAspectRatio"),
+    )
+}
+
+// The same by the attributes of the root.
+fn svg_size_of(wide: ?String, high: ?String, box: ?String, fit: ?String) ImageSize {
+    let width: ?f64 = svg_length(wide)
+    let height: ?f64 = svg_length(high)
+    var sides: [2]f64 = [0.0, 0.0]
+    let is_stretched: bool = fit != null && fit.trim().starts_with("none")
+    if box != null && !is_stretched {
+        var numbers = List<f64>.new()
+        for part in box.replace_all(",", " ").words() {
+            let n: ?f64 = f64.parse(part)
+            if n != null {
+                numbers->push(n)
+            }
+        }
+        if numbers.len() == 4 && numbers[2] > 0.0 && numbers[3] > 0.0 {
+            sides = [numbers[2], numbers[3]]
+        }
+    }
+    if width != null && height != null && width > 0.0 && height > 0.0 {
+        sides = [width, height]
+    }
+    let natural = OwnSize{
+        width: width,
+        height: height,
+        ratio: sides,
+        is_loose: is_stretched && (width == null || height == null),
+    }
+    let ratio: f64
+    if sides[1] > 0.0 {
+        ratio = sides[0] / sides[1]
+    } else {
+        ratio = 0.0
+    }
+    if width != null && height != null {
+        return svg_box(width, height, natural)
+    }
+    if width != null && ratio > 0.0 {
+        return svg_box(width, width / ratio, natural)
+    }
+    if height != null && ratio > 0.0 {
+        return svg_box(height * ratio, height, natural)
+    }
+    if ratio >= 2.0 {
+        return svg_box(300.0, 300.0 / ratio, natural)
+    }
+    if ratio > 0.0 {
+        return svg_box(150.0 * ratio, 150.0, natural)
+    }
+    return svg_box(width ?? 300.0, height ?? 150.0, natural)
+}
+
+fn svg_box(width: f64, height: f64, natural: OwnSize) ImageSize {
+    return ImageSize{
+        width: u32(math::clamp(math::round(width), 0.0, 1e6)),
+        height: u32(math::clamp(math::round(height), 0.0, 1e6)),
+        natural: natural,
+        orientation: 1,
+        svg: true,
+    }
+}
+
+// ---- files of the page ---------------------------------------------------------------------------------------------------
+
+// Reads what a file is, once all of it is there.
+fn (f: mut ImageFile)->settle() {
+    let size: ?ImageSize = size_of_image(f.bytes)
+    f.request = 0
+    if size == null {
+        f.state = FileState.Broken
+        f.bytes = List<u8>.new()
+        return
+    }
+    f.state = FileState.Ready
+    f.width = size.width
+    f.height = size.height
+    f.natural = size.natural
+    f.svg = size.svg
+    f.orientation = size.orientation
+    f.content = content_key(f.bytes)
+}
+
+// A file that is there already: a blob's bytes. The caller holds it.
+pub fn (p: mut Page)->add_image_file(bytes: own List<u8>) u32 {
+    var file = ImageFile{ bytes: own bytes, .. }
+    file->settle()
+    return p.graphics.images.files->add(0, own file)
+}
+
+pub fn (p: mut Page)->hold_file(file: u32) {
+    let store: mut ImageStore = mut p.graphics.images
+    let it: mut ImageFile = mut store.files->at(file)
+    if it.uses == 0 {
+        let at: ?usize = store.idle.index_of(file)
+        if at != null {
+            store.idle->remove_at(at)
+        }
+        store.idle_bytes -= it.bytes.len()
+    }
+    it.uses += 1
+}
+
+// The file that somebody who asks for an address shares, null when it must be asked for. With the
+// cache off those share that ask while it loads, or before the end of the document's `load`:
+// `ResourceFetcher::DetermineRevalidationPolicy`.
+fn (p: Page).shared_file(address: String, name: String) ?u32 {
+    let file: ?u32 = p.graphics.images.known.get(name)
+    if file == null {
+        return null
+    }
+    let it: ImageFile = p.graphics.images.files.at(file)
+    let state: FileState = it.state
+    if state == FileState.Broken || it.is_for_one {
+        return null
+    }
+    if state == FileState.Ready {
+        if address.starts_with("blob:") && p.blob_at_url(address) == null {
+            // It was revoked.
+            return null
+        }
+        if p.options.cache_off && p.has_loaded() && !is_data_address(address) {
+            return null
+        }
+    }
+    return file
+}
+
+fn forbids_storing(list: headers::Headers) bool {
+    for word in (list.get("cache-control") ?? "").split(",") {
+        if lower_ascii(word.trim()) == "no-store" {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether somebody still uses the file that last came for an address, in whichever way it was asked
+// for.
+fn (p: Page).is_used_file(address: String) bool {
+    if address.starts_with("blob:") && p.blob_at_url(address) == null {
+        return false
+    }
+    for way in WAYS_TO_ASK {
+        let file: ?u32 = p.graphics.images.known.get("${way}${address}")
+        if file != null {
+            let it: ImageFile = p.graphics.images.files.at(file)
+            return it.uses > 0 && it.state == FileState.Ready
+        }
+    }
+    return false
+}
+
+// What `Page.image_name` puts before an address, by `crossorigin`.
+const WAYS_TO_ASK: [3]String = ["", "anonymous ", "use-credentials "]
+
+// The document has one file for an address: asked for in another way it takes the place of the one
+// before (`MemoryCache`).
+fn (p: mut Page)->know_file(name: String, file: u32) {
+    var address: String = name.clone()
+    for way in WAYS_TO_ASK {
+        if way != "" && name.starts_with(way) {
+            address = name[way.len()..].clone()
+        }
+    }
+    for way in WAYS_TO_ASK {
+        p.graphics.images.known->remove("${way}${address}")
+    }
+    p.graphics.images.known->put(name.clone(), file)
+}
+
+// The last who drops a file also ends its request. What came for an address stays with the document
+// for a while.
+pub fn (p: mut Page)->drop_file(file: u32) {
+    if !p.graphics.images.files.holds(file) {
+        return
+    }
+    let it: mut ImageFile = mut p.graphics.images.files->at(file)
+    it.uses -= 1
+    if it.uses > 0 {
+        return
+    }
+    if (
+        it.state == FileState.Ready && it.name != "" && p.graphics.images.known.get(it.name) == file
+    ) {
+        p.graphics.images.idle_bytes += it.bytes.len()
+        p.graphics.images.idle->push(file)
+        for p.graphics.images.idle_bytes > MOST_IDLE_BYTES {
+            let oldest: u32 = p.graphics.images.idle->remove_at(0)
+            p.graphics.images.idle_bytes -= p.graphics.images.files.at(oldest).bytes.len()
+            p->forget_file(oldest)
+        }
+        return
+    }
+    p->forget_file(file)
+}
+
+fn (p: mut Page)->forget_file(file: u32) {
+    let it: ImageFile = p.graphics.images.files.at(file)
+    let name: String = it.name.clone()
+    let request: u32 = it.request
+    p.graphics.images.files->remove(file)
+    if name != "" && p.graphics.images.known.get(name) == file {
+        p.graphics.images.known->remove(name)
+    }
+    if request != 0 {
+        p->cancel_load(request)
+    }
+}
+
+// A picture that shows a file, held for the caller.
+pub fn (p: mut Page)->picture_of_file(file: u32) u32 {
+    let known: u32 = p.graphics.images.files.at(file).picture
+    if known != 0 {
+        p->hold_picture(known)
+        return known
+    }
+    p->hold_file(file)
+    let it: ImageFile = p.graphics.images.files.at(file)
+    let made: u32 = p->add_picture(
+        it.width,
+        it.height,
+        it.tainted,
+        PictureSource.File{ file: file },
+    )
+    p.graphics.images.files->at(file).picture = made
+    return made
+}

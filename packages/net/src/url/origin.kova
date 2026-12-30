@@ -1,0 +1,178 @@
+// Origins and sites.
+
+import std
+import std::ascii
+
+// Who a document or a request belongs to.
+pub enum Origin {
+    // Equal to none but itself: `id` tells it apart; 0 is equal to nothing.
+    Opaque {
+        id: u64,
+    },
+    Tuple {
+        scheme: String,
+        host: String,
+        port: ?u16,
+    },
+}
+
+pub fn (a: Origin).is_same(b: Origin) bool {
+    match a {
+        Origin.Opaque => {
+            match b {
+                Origin.Opaque => return a.id == b.id && a.id != 0
+                Origin.Tuple => return false
+            }
+        }
+        Origin.Tuple => {
+            match b {
+                Origin.Opaque => return false
+                Origin.Tuple => return a.scheme == b.scheme && a.host == b.host && a.port == b.port
+            }
+        }
+    }
+}
+
+// The same scheme and registrable domain: `a.example.com` and `b.example.com`, whatever the ports.
+pub fn (a: Origin).is_same_site(b: Origin) bool {
+    match a {
+        Origin.Opaque => return a.is_same(b)
+        Origin.Tuple => {
+            match b {
+                Origin.Opaque => return false
+                Origin.Tuple => return a.scheme == b.scheme && are_same_site(a.host, b.host)
+            }
+        }
+    }
+}
+
+pub fn (o: Origin).is_opaque() bool {
+    match o {
+        Origin.Opaque => return true
+        Origin.Tuple => return false
+    }
+}
+
+// As `Origin:` and `location.origin` write it; `null` for an opaque one.
+pub fn (o: Origin).serialize() String {
+    match o {
+        Origin.Opaque => return "null"
+        Origin.Tuple => {
+            if o.port == null {
+                return "${o.scheme}://${o.host}"
+            }
+            return "${o.scheme}://${o.host}:${o.port}"
+        }
+    }
+}
+
+// Whether what is loaded from here counts as secure: HTTPS, and this machine whatever the scheme.
+pub fn (o: Origin).is_trustworthy() bool {
+    match o {
+        Origin.Opaque => return false
+        Origin.Tuple => {
+            match o.scheme {
+                "https", "wss", "file" => return true
+                _ => return is_loopback(o.host)
+            }
+        }
+    }
+}
+
+// The origin of what the URL names; opaque with id 0 for schemes without one.
+pub fn (u: Url).origin() Origin {
+    match u.scheme() {
+        "http", "https", "ws", "wss", "ftp" => {
+            return Origin.Tuple{
+                scheme: u.scheme().clone(),
+                host: u.hostname().clone(),
+                port: u.port(),
+            }
+        }
+        "blob" => {
+            let inner: ?Url = Url.parse(u.pathname(), null)
+            if inner != null && (inner.is_http() || inner.scheme() == "file") {
+                return inner.origin()
+            }
+            return Origin.Opaque{ id: 0 }
+        }
+        _ => return Origin.Opaque{ id: 0 }
+    }
+}
+
+// `localhost`, its subdomains and the loopback addresses.
+pub fn is_loopback(host: String) bool {
+    let name: String = host.trim_suffix(".")
+    if name == "localhost" || name.ends_with(".localhost") || name == "[::1]" {
+        return true
+    }
+    return is_ip_address(name) && name.starts_with("127.")
+}
+
+pub fn is_ip_address(host: String) bool {
+    if host.starts_with("[") {
+        return true
+    }
+    if host.len() == 0 {
+        return false
+    }
+    for b in host.bytes() {
+        if !ascii::is_digit(b) && b != '.' {
+            return false
+        }
+    }
+    return true
+}
+
+pub fn are_same_site(a: String, b: String) bool {
+    if a == b {
+        return true
+    }
+    let first: ?String = registrable_domain(a)
+    let second: ?String = registrable_domain(b)
+    return first != null && second != null && first == second
+}
+
+// Second levels that registries under two-letter domains sell below: `co.uk`, `com.br`.
+const REGISTRY_LABELS: String = " ac co com edu gob gov gouv go gr id in ind mil net ne nom or org sch gen art adv blog eng med plc ltd me nhs police "
+
+// Suffixes where each customer has a site of their own.
+const HOSTING_SUFFIXES: String = " github.io gitlab.io vercel.app netlify.app pages.dev workers.dev web.app firebaseapp.com herokuapp.com fly.dev onrender.com azurewebsites.net cloudfront.net appspot.com blogspot.com ngrok.io ngrok-free.app trycloudflare.com surge.sh glitch.me repl.co s3.amazonaws.com "
+
+// Whether a host is a public suffix, below which strangers register names. Without the whole Public
+// Suffix List: a single label, the usual second levels of country domains, and the best-known
+// hosting domains.
+pub fn is_public_suffix(host: String) bool {
+    let cut: ?std::Cut = host.cut_last(".")
+    if cut == null {
+        return true
+    }
+    if HOSTING_SUFFIXES.contains(" ${host} ") {
+        return true
+    }
+    return (
+        cut.after.len() == 2
+        && !cut.before.contains(".")
+        && REGISTRY_LABELS.contains(" ${cut.before} ")
+    )
+}
+
+// The public suffix and one label more; null for an address or a public suffix itself.
+pub fn registrable_domain(host: String) ?String {
+    let name: String = host.trim_suffix(".")
+    if is_ip_address(name) || is_public_suffix(name) {
+        return null
+    }
+    var from: usize = 0
+    for {
+        let dot: ?usize = name[from..].index_of(".")
+        if dot == null {
+            return null
+        }
+        let rest: usize = from + dot + 1
+        if is_public_suffix(name[rest..]) {
+            return name[from..].clone()
+        }
+        from = rest
+    }
+}

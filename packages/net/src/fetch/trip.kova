@@ -1,0 +1,95 @@
+import net
+import net::chromium
+import net::cors
+import net::url
+import std
+import std::math
+
+// How an answer came about, for the engine's `performance`.
+
+// For the engine only, which lets a script of another origin know its times just when `is_open`.
+pub struct Trip {
+    // How many redirects led here, and the milliseconds that went by between the last of them and
+    // the answer.
+    pub hops: u32 = 0,
+    pub last_leg: f64 = 0.0,
+    // The milliseconds since the head of the answer, for who tells of it when all is here.
+    pub rest: f64 = 0.0,
+    // The steps of the last leg, in milliseconds before the head was here: the first byte of it,
+    // the request, and the connection it went on: when that was begun, when TLS was, and when it
+    // stood. 0 for what has not been: an answer that didn't come over the network, a connection
+    // that had served another request.
+    pub first: f64 = 0.0,
+    pub sent: f64 = 0.0,
+    pub connect: f64 = 0.0,
+    pub secure: f64 = 0.0,
+    pub connected: f64 = 0.0,
+    // A service worker gave the answer.
+    pub is_served: bool = false,
+    // All addresses on the way are of one origin.
+    pub is_near: bool = true,
+    // Every server on the way lets the page know its times: its own origin does, another one with
+    // `Timing-Allow-Origin`.
+    pub is_open: bool = true,
+}
+
+// When the steps of the exchange came that `answered` is about to hear of.
+pub fn (f: mut Fetch)->took(t: net::Timing) {
+    let head: std::Duration = t.response_start
+    f.trip->forget_steps()
+    f.trip.first = milliseconds(head - t.first_byte)
+    // Never 0, which says that nothing was sent.
+    f.trip.sent = math::max(milliseconds(head - t.request_start), 0.001)
+    if t.connect_start != null && t.connect_end != null {
+        f.trip.connect = milliseconds(head - t.connect_start)
+        f.trip.connected = math::max(milliseconds(head - t.connect_end), 0.001)
+        if t.secure_start != null {
+            f.trip.secure = milliseconds(head - t.secure_start)
+        }
+    }
+}
+
+fn milliseconds(d: std::Duration) f64 {
+    return f64(d / 1ns) / 1_000_000.0
+}
+
+fn (t: mut Trip)->forget_steps() {
+    t.first = 0.0
+    t.sent = 0.0
+    t.connect = 0.0
+    t.secure = 0.0
+    t.connected = 0.0
+}
+
+// Notes what the head of an answer says of its times, a redirect's as well.
+fn (f: mut Fetch)->note_times() {
+    let first: ?url::Url = url::Url.parse(f.addresses[0], null)
+    let origin: url::Origin = f.hop.url.origin()
+    if first == null || !first.origin().is_same(origin) {
+        f.trip.is_near = false
+    }
+    if f.trip.is_open && !f.lets_times_out() {
+        f.trip.is_open = false
+    }
+}
+
+fn (f: Fetch).lets_times_out() bool {
+    let said: ?String = f.answer.get("Timing-Allow-Origin")
+    if said != null {
+        let asker: String = f.origin_text()
+        for one in said.split(",") {
+            if one.trim() == "*" || one.trim() == asker {
+                return true
+            }
+        }
+    }
+    if f.tainting != cors::Tainting.Basic {
+        return false
+    }
+    // A navigation is never tainted. The page around a frame asks as well.
+    let asker: ?url::Origin = f.ask.origin
+    return (
+        f.ask.mode != chromium::Mode.Navigate
+        || (asker != null && asker.is_same(f.hop.url.origin()))
+    )
+}

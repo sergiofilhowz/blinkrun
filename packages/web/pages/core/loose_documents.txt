@@ -1,0 +1,45 @@
+length	1parseHTMLUnsafe{\"writable\":true,\"enumerable\":true,\"configurable\":true}
+none	TypeError: Failed to execute 'parseHTMLUnsafe' on 'Document': 1 argument required, but only 0 present.
+unsafe	about:blank|about:blank|text/html|BackCompat|UTF-8|complete|null|||0
+parser	http://localhost:5200/|http://localhost:5200/|text/html|BackCompat|UTF-8|complete|null|||0
+parser xml	http://localhost:5200/|http://localhost:5200/|text/xml|CSS1Compat|UTF-8|complete|null|||0
+impl	about:blank|about:blank|text/html|CSS1Compat|UTF-8|loading|null|||0
+new	about:blank|about:blank|application/xml|CSS1Compat|UTF-8|complete|null|||0
+shadow	<b>1</b>
+shadow parser	null
+base	about:blank|about:blank|y
+sheets	1|[object CSSStyleSheet]|1
+sheets parser	1|[object CSSStyleSheet]|1
+sheets impl	1|[object CSSStyleSheet]
+sheets impl append	1|1
+sheets xhtml	1|[object CSSStyleSheet]
+options	<html><head><script>1</script></head><body><b onclick=\"a\"></b></body></html>
+options runScripts	<html><head></head><body><b></b></body></html>
+none parser	http://localhost:5200/ | http://localhost:5200/ | http://localhost:5200/y?q#h | localhost:5200 | http://localhost:5200/y?q#h | http://localhost:5200/z | http://localhost:5200/f | http://localhost:5200/ |  | http://localhost:5200/l
+none impl	about:blank | about:blank | y?q#h |  | y?q#h | z |  | about:blank |  | l
+none unsafe	about:blank | about:blank | y?q#h |  | y?q#h | z |  | about:blank |  | l
+rel parser	http://localhost:5200/ | http://localhost:5200/x/ | http://localhost:5200/x/y?q#h | localhost:5200 | http://localhost:5200/x/y?q#h | http://localhost:5200/x/z | http://localhost:5200/x/f | http://localhost:5200/x/ | http://localhost:5200/x/ | http://localhost:5200/x/l
+rel impl	about:blank | about:blank | y?q#h |  | y?q#h | z |  | about:blank | /x/ | l
+rel unsafe	about:blank | about:blank | y?q#h |  | y?q#h | z |  | about:blank | /x/ | l
+abs parser	http://localhost:5200/ | http://o.test/d/e | http://o.test/d/y?q#h | o.test | http://o.test/d/y?q#h | http://o.test/d/z | http://o.test/d/f | http://o.test/d/e | http://o.test/d/e | http://o.test/d/l
+abs impl	about:blank | http://o.test/d/e | http://o.test/d/y?q#h | o.test | http://o.test/d/y?q#h | http://o.test/d/z | http://o.test/d/f | http://o.test/d/e | http://o.test/d/e | http://o.test/d/l
+abs unsafe	about:blank | http://o.test/d/e | http://o.test/d/y?q#h | o.test | http://o.test/d/y?q#h | http://o.test/d/z | http://o.test/d/f | http://o.test/d/e | http://o.test/d/e | http://o.test/d/l
+bad parser	http://localhost:5200/ | about:blank | y?q#h |  | y?q#h | z |  | about:blank | http://[ | l
+bad impl	about:blank | about:blank | y?q#h |  | y?q#h | z |  | about:blank | http://[ | l
+bad unsafe	about:blank | about:blank | y?q#h |  | y?q#h | z |  | about:blank | http://[ | l
+data parser	http://localhost:5200/ | http://localhost:5200/ | http://localhost:5200/y?q#h | localhost:5200 | http://localhost:5200/y?q#h | http://localhost:5200/z | http://localhost:5200/f | http://localhost:5200/ | data:text/html,1 | http://localhost:5200/l
+data impl	about:blank | about:blank | y?q#h |  | y?q#h | z |  | about:blank | data:text/html,1 | l
+data unsafe	about:blank | about:blank | y?q#h |  | y?q#h | z |  | about:blank | data:text/html,1 | l
+js parser	http://localhost:5200/ | http://localhost:5200/ | http://localhost:5200/y?q#h | localhost:5200 | http://localhost:5200/y?q#h | http://localhost:5200/z | http://localhost:5200/f | http://localhost:5200/ | javascript:1 | http://localhost:5200/l
+js impl	about:blank | about:blank | y?q#h |  | y?q#h | z |  | about:blank | javascript:1 | l
+js unsafe	about:blank | about:blank | y?q#h |  | y?q#h | z |  | about:blank | javascript:1 | l
+two parser	http://localhost:5200/ | http://localhost:5200/a/ | http://localhost:5200/a/y?q#h | localhost:5200 | http://localhost:5200/a/y?q#h | http://localhost:5200/a/z | http://localhost:5200/a/f | http://localhost:5200/a/ | http://localhost:5200/ | http://localhost:5200/a/l
+two impl	about:blank | about:blank | y?q#h |  | y?q#h | z |  | about:blank |  | l
+two unsafe	about:blank | about:blank | y?q#h |  | y?q#h | z |  | about:blank |  | l
+empty parser	http://localhost:5200/ | http://localhost:5200/ | http://localhost:5200/y?q#h | localhost:5200 | http://localhost:5200/y?q#h | http://localhost:5200/z | http://localhost:5200/f | http://localhost:5200/ | http://localhost:5200/ | http://localhost:5200/l
+empty impl	about:blank | about:blank | y?q#h |  | y?q#h | z |  | about:blank |  | l
+empty unsafe	about:blank | about:blank | y?q#h |  | y?q#h | z |  | about:blank |  | l
+removed	http://localhost:5200/x/ | http://localhost:5200/w/ | http://localhost:5200/w/y?q#h | http://localhost:5200/ | http://localhost:5200/y?q#h | http://localhost:5200/ | http://localhost:5200/w/
+detached	http://localhost:5200/x/k http://localhost:5200/x/
+template	k about:blank about:blank about:blank
+sheet follows	false|false|2|null|null|null|2|1

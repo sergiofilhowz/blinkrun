@@ -1,0 +1,211 @@
+// A US keyboard as Playwright has it, for the commands that try pages out: which keys are down,
+// `press("Shift+A")` and `type("…")`. It speaks through `Tab.key`, whose modifiers are
+// Playwright's.
+
+const HELD_ALT: u32 = 1
+
+const HELD_CONTROL: u32 = 2
+
+const HELD_META: u32 = 4
+
+const HELD_SHIFT: u32 = 8
+
+// Keys that give a sign: the sign, the sign with shift, the number for the page, the code.
+const KEY_SIGNS: String = "1!49Digit1 2@50Digit2 3#51Digit3 4$52Digit4 5%53Digit5 6^54Digit6 7&55Digit7 8*56Digit8 9(57Digit9 0)48Digit0 -_189Minus =+187Equal `~192Backquote [{219BracketLeft ]}221BracketRight \\|220Backslash ;:186Semicolon '\"222Quote ,<188Comma .>190Period /?191Slash"
+
+// What the digits of the number pad do without shift: the number for the page, the name.
+const NUMPAD_NUMBERS: [10]u32 = [45, 35, 40, 34, 37, 12, 39, 36, 38, 33]
+
+const NUMPAD_NAMES: [10]String = [
+    "Insert",
+    "End",
+    "ArrowDown",
+    "PageDown",
+    "ArrowLeft",
+    "Clear",
+    "ArrowRight",
+    "Home",
+    "ArrowUp",
+    "PageUp",
+]
+
+pub struct UsKeyboard {
+    pub modifiers: u32,
+    down: List<String>,
+}
+
+pub fn UsKeyboard.new() UsKeyboard {
+    return UsKeyboard{ modifiers: 0, down: List<String>.new() }
+}
+
+fn held_modifier(name: String) u32 {
+    match name {
+        "Alt" => return HELD_ALT
+        "Control" => return HELD_CONTROL
+        "Meta" => return HELD_META
+        "Shift" => return HELD_SHIFT
+        _ => return 0
+    }
+}
+
+fn us_key(code: String, name: String, number: u32, text: String) KeyInput {
+    return KeyInput{
+        key: name.clone(),
+        code: code.clone(),
+        key_code: number,
+        text: text.clone(),
+        ..
+    }
+}
+
+fn numpad_key(code: String, name: String, number: u32, text: String) KeyInput {
+    var it: KeyInput = us_key(code, name, number, text)
+    it.location = 3
+    return it
+}
+
+// A key by its name or by what it types. As with Playwright, shift that is down doesn't change what
+// a letter's name gives.
+fn find_us_key(name: String) ?KeyInput {
+    match name {
+        "Escape" => return us_key(name, name, 27, "")
+        "Backspace" => return us_key(name, name, 8, "")
+        "Tab" => return us_key(name, name, 9, "")
+        "Enter", "\n", "\r" => return us_key("Enter", "Enter", 13, "\r")
+        " ", "Space" => return us_key("Space", " ", 32, " ")
+        "PageUp" => return us_key(name, name, 33, "")
+        "PageDown" => return us_key(name, name, 34, "")
+        "End" => return us_key(name, name, 35, "")
+        "Home" => return us_key(name, name, 36, "")
+        "ArrowLeft" => return us_key(name, name, 37, "")
+        "ArrowUp" => return us_key(name, name, 38, "")
+        "ArrowRight" => return us_key(name, name, 39, "")
+        "ArrowDown" => return us_key(name, name, 40, "")
+        "Insert" => return us_key(name, name, 45, "")
+        "Delete" => return us_key(name, name, 46, "")
+        "Shift", "Control", "Alt", "Meta" => {
+            let number: u32
+            match name {
+                "Shift" => number = 16
+                "Control" => number = 17
+                "Alt" => number = 18
+                _ => number = 91
+            }
+            return KeyInput{
+                key: name.clone(),
+                code: "${name}Left",
+                key_code: number,
+                location: 1,
+                ..
+            }
+        }
+        "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9" => {
+            return us_key(name, name, 111 + u32(name[1] - '0'), "")
+        }
+        "F10" => return us_key(name, name, 121, "")
+        "F11" => return us_key(name, name, 122, "")
+        "F12" => return us_key(name, name, 123, "")
+        "NumpadDecimal" => return numpad_key(name, "\0", 46, "")
+        "NumpadDivide" => return numpad_key(name, "/", 111, "/")
+        "NumpadMultiply" => return numpad_key(name, "*", 106, "*")
+        "NumpadSubtract" => return numpad_key(name, "-", 109, "-")
+        "NumpadAdd" => return numpad_key(name, "+", 107, "+")
+        "NumpadEnter" => return numpad_key(name, "Enter", 13, "\r")
+        _ => {}
+    }
+    if name.len() == 7 && name.starts_with("Numpad") && name[6] >= '0' && name[6] <= '9' {
+        let at = usize(name[6] - '0')
+        return numpad_key(name, NUMPAD_NAMES[at], NUMPAD_NUMBERS[at], "")
+    }
+    if name.len() != 1 {
+        return null
+    }
+    let c: u8 = name[0]
+    if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') {
+        let small: u8 = c | 32
+        var code = "Key"
+        code->push(small - 32)
+        return us_key(code, name, u32(small) - 32, name)
+    }
+    for row in KEY_SIGNS.split(" ") {
+        if row[0] != c && row[1] != c {
+            continue
+        }
+        var number: u32 = 0
+        var at: usize = 2
+        for at < row.len() && row[at] >= '0' && row[at] <= '9' {
+            number = number * 10 + u32(row[at] - '0')
+            at += 1
+        }
+        return us_key(row[at..], name, number, name)
+    }
+    return null
+}
+
+pub fn (k: mut UsKeyboard)->press(tab: mut Tab, name: String) {
+    let found: ?KeyInput = find_us_key(name)
+    if found == null {
+        return
+    }
+    var it: KeyInput = found.clone()
+    it.repeat = k.down.contains(it.code)
+    if !it.repeat {
+        k.down->push(it.code.clone())
+    }
+    k.modifiers |= held_modifier(it.key)
+    if it.code.starts_with("Numpad") && (k.modifiers & HELD_SHIFT) != 0 {
+        it.key = it.code[6..].clone()
+        it.text = it.key.clone()
+    }
+    if (k.modifiers & (HELD_ALT | HELD_CONTROL | HELD_META)) != 0 {
+        it.text = ""
+    }
+    tab->key(KeyKind.Down, it, k.modifiers)
+}
+
+pub fn (k: mut UsKeyboard)->let_go(tab: mut Tab, name: String) {
+    let found: ?KeyInput = find_us_key(name)
+    if found == null {
+        return
+    }
+    let it: KeyInput = found.clone()
+    k.modifiers &= ~held_modifier(it.key)
+    k.down->keep_where(fn(code: String) bool {
+        return code != it.code
+    })
+    tab->key(KeyKind.Up, it, k.modifiers)
+}
+
+// `press("Control+Shift+K")`.
+pub fn split_keys(text: String) List<String> {
+    var out = List<String>.new()
+    var building = ""
+    for one in split_characters(text) {
+        if one == "+" && building != "" {
+            out->push(own building)
+            building = ""
+        } else {
+            building->append(one)
+        }
+    }
+    out->push(own building)
+    return out
+}
+
+pub fn split_characters(text: String) List<String> {
+    var out = List<String>.new()
+    var at: usize = 0
+    for at < text.len() {
+        var end: usize = at + 1
+        for end < text.len() && (text[end] & 0xC0) == 0x80 {
+            end += 1
+        }
+        out->push(text[at..<end].clone())
+        at = end
+    }
+    return out
+}
+
+pub fn has_us_key(character: String) bool {
+    return find_us_key(character) != null
+}

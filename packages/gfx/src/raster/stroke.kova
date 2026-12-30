@@ -1,0 +1,1006 @@
+// The outline of a stroke, as a path to fill. This follows Skia's SkPathStroker: each side of a
+// curve becomes quadratic curves that stay within a quarter of a px of where they belong, and joins
+// and ends are added between them.
+
+import std
+import std::math
+
+pub enum Cap implements std::Equality, std::Hash {
+    Butt,
+    Round,
+    Square,
+}
+
+pub enum Join implements std::Equality, std::Hash {
+    Miter,
+    Round,
+    Bevel,
+}
+
+pub struct Stroke {
+    pub width: f32 = 1.0,
+    pub cap: Cap = Cap.Butt,
+    pub join: Join = Join.Miter,
+    // How long a miter may get, in stroke widths, before it is cut off to a bevel.
+    pub miter: f32 = 4.0,
+    // Lengths of dashes and gaps in turn; an odd number counts twice. Empty for a whole line.
+    pub dashes: List<f32> = List<f32>.new(),
+    pub dash_offset: f32 = 0.0,
+}
+
+// The sides of the stroke in `Stroker.sides`. The outer one also gets the ends and the way back.
+const OUTER: usize = 0
+const INNER: usize = 1
+
+// What came of trying to follow a side with one quadratic curve.
+enum Fit implements std::Equality {
+    Split,
+    Line,
+    Curve,
+}
+
+// A side of a piece of a curve: a quadratic curve that shall run beside it.
+struct Side {
+    p: [3]Point,
+    // The tangents at both ends, as long as the radius.
+    from_way: Point,
+    to_way: Point,
+    from: f32,
+    middle: f32,
+    to: f32,
+    has_from: bool,
+    has_to: bool,
+    // Whether the tangents run into each other.
+    opposite: bool,
+}
+
+struct Beside {
+    at: Point,
+    way: Point,
+}
+
+struct Stroker {
+    radius: f32,
+    // 1 over the limit of the miters.
+    sharpest: f32,
+    scale: f32,
+    slack: f32,
+    cap: Cap,
+    join: Join,
+    first_normal: Point,
+    first_unit: Point,
+    normal: Point,
+    unit: Point,
+    first: Point,
+    last: Point,
+    first_outer: Point,
+    contour: usize,
+    count: i32,
+    after_line: bool,
+    joined: bool,
+    sides: List<Path>,
+    cusps: Path,
+    side: usize,
+    depth: usize,
+    met: bool,
+}
+
+// The outline to fill (non-zero) for a stroke along the path, dashes included. `scale` says how
+// much larger it will be drawn, which decides how fine the curves are.
+pub fn (path: Path).stroked(stroke: Stroke, scale: f32) Path {
+    if !(stroke.width > 0.0) || !math::is_finite(stroke.width) {
+        return Path.new()
+    }
+    if stroke.dashes.len() > 0 {
+        let dashed: ?Path = path.dashed(stroke.dashes, stroke.dash_offset, scale)
+        if dashed != null {
+            return dashed.outlined(stroke, scale)
+        }
+    }
+    return path.outlined(stroke, scale)
+}
+
+// Only the dashes of a stroke, as lines and curves along the path.
+pub fn (path: Path).dashes_only(stroke: Stroke, scale: f32) Path {
+    let dashed: ?Path = path.dashed(stroke.dashes, stroke.dash_offset, scale)
+    if dashed != null {
+        return dashed
+    }
+    return path.clone()
+}
+
+fn (path: Path).outlined(stroke: Stroke, scale: f32) Path {
+    let box: ?Rect = path.closed_rect()
+    if box != null {
+        return box.outlined(stroke)
+    }
+    let origin = Point{ x: 0.0, y: 0.0 }
+    var s = Stroker{
+        radius: stroke.width / 2.0,
+        sharpest: 0.0,
+        scale: scale,
+        slack: 1.0 / (scale * 4.0),
+        cap: stroke.cap,
+        join: stroke.join,
+        first_normal: origin,
+        first_unit: origin,
+        normal: origin,
+        unit: origin,
+        first: origin,
+        last: origin,
+        first_outer: origin,
+        contour: 0,
+        count: -1,
+        after_line: false,
+        joined: false,
+        sides: List<Path>.new(),
+        cusps: Path.new(),
+        side: OUTER,
+        depth: 0,
+        met: false,
+    }
+    s.sides->push(Path.new())
+    s.sides->push(Path.new())
+    if s.join == Join.Miter {
+        if stroke.miter <= 1.0 {
+            s.join = Join.Bevel
+        } else {
+            s.sharpest = 1.0 / stroke.miter
+        }
+    }
+    var at: usize = 0
+    var conic: usize = 0
+    var is_line: bool = false
+    for i, verb in path.verbs {
+        match verb {
+            Verb.Move => {
+                s->move_to(path.points[at])
+                at += 1
+            }
+            Verb.Line => {
+                s->line_to(path.points[at], path.goes_on(i + 1, at + 1))
+                is_line = true
+                at += 1
+            }
+            Verb.Quad => {
+                s->curve_to(path.points[at], path.points[at + 1], Verb.Quad, 1.0)
+                is_line = false
+                at += 2
+            }
+            Verb.Conic => {
+                s->curve_to(path.points[at], path.points[at + 1], Verb.Conic, path.weights[conic])
+                is_line = false
+                at += 2
+                conic += 1
+            }
+            Verb.Cubic => {
+                s->cubic_to(path.points[at], path.points[at + 1], path.points[at + 2])
+                is_line = false
+                at += 3
+            }
+            Verb.Close => {
+                let first: Point = s.first
+                if at > 0 && s.count >= 0 && path.points[at - 1] != first {
+                    s->line_to(first, false)
+                    is_line = true
+                }
+                if s.cap != Cap.Butt {
+                    // A contour without length shows as a dot.
+                    if s.count == 0 {
+                        s->line_to(first, false)
+                        is_line = true
+                        continue
+                    }
+                    if s.is_dot() {
+                        is_line = true
+                        continue
+                    }
+                }
+                s->finish(true, is_line)
+            }
+        }
+    }
+    s->finish(false, is_line)
+    return s.sides[OUTER].clone()
+}
+
+// Whether the path is one closed upright rectangle.
+fn (path: Path).closed_rect() ?Rect {
+    let count: usize = path.points.len()
+    if path.verbs.len() != count + 1 || (count != 4 && count != 5) {
+        return null
+    }
+    if path.verbs[count] != Verb.Close || path.verbs[0] != Verb.Move {
+        return null
+    }
+    for i in 1..<count {
+        if path.verbs[i] != Verb.Line {
+            return null
+        }
+    }
+    let p: List<Point> = path.points
+    if count == 5 && p[4] != p[0] {
+        return null
+    }
+    let level_first: bool = (
+        p[0].y == p[1].y && p[1].x == p[2].x && p[2].y == p[3].y && p[3].x == p[0].x
+    )
+    let upright_first: bool = (
+        p[0].x == p[1].x && p[1].y == p[2].y && p[2].x == p[3].x && p[3].y == p[0].y
+    )
+    if !level_first && !upright_first {
+        return null
+    }
+    let box = Rect{
+        left: math::min(p[0].x, p[2].x),
+        top: math::min(p[0].y, p[2].y),
+        right: math::max(p[0].x, p[2].x),
+        bottom: math::max(p[0].y, p[2].y),
+    }
+    if box.is_empty() {
+        return null
+    }
+    return box
+}
+
+fn (box: Rect).outlined(stroke: Stroke) Path {
+    var out = Path.new()
+    let radius: f32 = stroke.width / 2.0
+    let outer: Rect = box.outset(radius, radius)
+    var join: Join = stroke.join
+    if join == Join.Miter && stroke.miter < 1.4142135 {
+        join = Join.Bevel
+    }
+    match join {
+        Join.Miter => out->add_rect(outer)
+        Join.Round => out->add_round_rect(RoundRect.even(outer, radius))
+        Join.Bevel => {
+            out->move_to(outer.left, box.top)
+            out->line_to(box.left, outer.top)
+            out->line_to(box.right, outer.top)
+            out->line_to(outer.right, box.top)
+            out->line_to(outer.right, box.bottom)
+            out->line_to(box.right, outer.bottom)
+            out->line_to(box.left, outer.bottom)
+            out->line_to(outer.left, box.bottom)
+            out->close()
+        }
+    }
+    if stroke.width < math::min(box.right - box.left, box.bottom - box.top) {
+        let hole: Rect = box.outset(-radius, -radius)
+        // The other way around, so that it stays empty.
+        out->move_to(hole.left, hole.top)
+        out->line_to(hole.left, hole.bottom)
+        out->line_to(hole.right, hole.bottom)
+        out->line_to(hole.right, hole.top)
+        out->close()
+    }
+    return out
+}
+
+// Whether the contour still gets length after this verb.
+fn (path: Path).goes_on(verb: usize, point: usize) bool {
+    var at: usize = point
+    let last: Point = path.points[point - 1]
+    for i in verb..<path.verbs.len() {
+        let count: usize
+        match path.verbs[i] {
+            Verb.Move => return false
+            Verb.Close => return false
+            Verb.Line => count = 1
+            Verb.Cubic => count = 3
+            _ => count = 2
+        }
+        for k in 0..<count {
+            if path.points[at + k] != last {
+                return true
+            }
+        }
+        at += count
+    }
+    return false
+}
+
+fn (s: Stroker).is_dot() bool {
+    for p in s.sides[INNER].points {
+        if p != s.sides[INNER].points[0] {
+            return false
+        }
+    }
+    for i in s.contour..<s.sides[OUTER].points.len() {
+        if s.sides[OUTER].points[i] != s.sides[OUTER].points[s.contour] {
+            return false
+        }
+    }
+    return true
+}
+
+fn (s: mut Stroker)->move_to(p: Point) {
+    if s.count > 0 {
+        s->finish(false, false)
+    }
+    s.count = 0
+    s.first = p
+    s.last = p
+    s.joined = false
+}
+
+fn (s: mut Stroker)->line_to(p: Point, goes_on: bool) {
+    let near: f32 = NEARLY_ZERO * s.slack
+    let tiny: bool = math::abs(s.last.x - p.x) <= near && math::abs(s.last.y - p.y) <= near
+    if tiny && (s.cap == Cap.Butt || s.joined || goes_on) {
+        return
+    }
+    if !s->start_segment(p, true) {
+        return
+    }
+    let normal: Point = s.normal
+    s.sides[OUTER]->line_to(p.x + normal.x, p.y + normal.y)
+    s.sides[INNER]->line_to(p.x - normal.x, p.y - normal.y)
+    s->end_segment(p)
+}
+
+// Works out the normal at the start of a segment that sets off to `p`, and joins it to the one
+// before.
+fn (s: mut Stroker)->start_segment(p: Point, is_line: bool) bool {
+    let way = Point{ x: (p.x - s.last.x) * s.scale, y: (p.y - s.last.y) * s.scale }
+    let unit: Point
+    let ahead: ?Point = way.with_length(1.0)
+    if ahead != null {
+        unit = ahead.turned_left()
+    } else {
+        if s.cap == Cap.Butt {
+            return false
+        }
+        unit = Point{ x: 1.0, y: 0.0 }
+    }
+    let normal: Point = unit.scaled(s.radius)
+    let last: Point = s.last
+    if s.count == 0 {
+        s.first_normal = normal
+        s.first_unit = unit
+        s.first_outer = last + normal
+        s.sides[OUTER]->move_to(last.x + normal.x, last.y + normal.y)
+        s.sides[INNER]->move_to(last.x - normal.x, last.y - normal.y)
+    } else {
+        let before: Point = s.unit
+        s->add_join(before, last, unit, is_line)
+    }
+    s.after_line = is_line
+    s.normal = normal
+    s.unit = unit
+    return true
+}
+
+fn (s: mut Stroker)->end_segment(p: Point) {
+    s.joined = true
+    s.last = p
+    s.count += 1
+}
+
+// Turns to a new way with a round join, at a curve that runs back on itself.
+fn (s: mut Stroker)->turn_at(p: Point) {
+    let join: Join = s.join
+    s.join = Join.Round
+    s->line_to(p, false)
+    s.join = join
+}
+
+// A quadratic curve or a conic.
+fn (s: mut Stroker)->curve_to(p1: Point, p2: Point, kind: Verb, weight: f32) {
+    let b = Bend{ p: [s.last, p1, p2, p2], kind: kind, weight: weight }
+    if !(p1 - s.last).has_way() || !(p2 - p1).has_way() {
+        s->line_to(p2, false)
+        return
+    }
+    if b.is_flat(3) {
+        let t: f32 = b.sharpest()
+        if t > 0.0 && t < 1.0 {
+            s->line_to(b.point_at(t), false)
+            s->turn_at(p2)
+        } else {
+            s->line_to(p2, false)
+        }
+        return
+    }
+    if !s->start_segment(p1, false) {
+        s->line_to(p2, false)
+        return
+    }
+    for side in [OUTER, INNER] {
+        s->draw_side(b, side, 0.0, 1.0)
+    }
+    let way = Point{ x: (p2.x - p1.x) * s.scale, y: (p2.y - p1.y) * s.scale }
+    s->end_curve(way)
+    s->end_segment(p2)
+}
+
+fn (s: mut Stroker)->end_curve(way: Point) {
+    let ahead: ?Point = way.with_length(1.0)
+    if ahead != null {
+        s.unit = ahead.turned_left()
+        s.normal = s.unit.scaled(s.radius)
+    }
+}
+
+fn (s: mut Stroker)->cubic_to(p1: Point, p2: Point, p3: Point) {
+    let b = Bend{ p: [s.last, p1, p2, p3], kind: Verb.Cubic, weight: 1.0 }
+    var still: usize = 0
+    for i in 0..<3 {
+        if !(b.p[i + 1] - b.p[i]).has_way() {
+            still += 1
+        }
+    }
+    if still >= 2 {
+        s->line_to(p3, false)
+        return
+    }
+    if b.is_flat(4) {
+        let places: Places = b.sharp_places()
+        var turns: usize = 0
+        for i in 0..<places.count {
+            let t: f32 = places.at[i]
+            if t <= 0.0 || t >= 1.0 {
+                continue
+            }
+            let p: Point = b.point_at(t)
+            if p == b.p[0] || p == p3 {
+                continue
+            }
+            if turns == 0 {
+                s->line_to(p, false)
+            } else {
+                s->turn_at(p)
+            }
+            turns += 1
+        }
+        if turns == 0 {
+            s->line_to(p3, false)
+        } else {
+            s->turn_at(p3)
+        }
+        return
+    }
+    let toward: Point
+    if (p1 - s.last).has_way() {
+        toward = p1
+    } else {
+        toward = p2
+    }
+    if !s->start_segment(toward, false) {
+        s->line_to(p3, false)
+        return
+    }
+    let cuts: Places = b.inflections()
+    var from: f32 = 0.0
+    for i in 0..<(cuts.count + 1) {
+        let to: f32
+        if i < cuts.count {
+            to = cuts.at[i]
+        } else {
+            to = 1.0
+        }
+        for side in [OUTER, INNER] {
+            s->draw_side(b, side, from, to)
+        }
+        from = to
+    }
+    let cusp: ?f32 = b.cusp()
+    if cusp != null {
+        let at: Point = b.point_at(cusp)
+        s.cusps->add_ellipse(at.x, at.y, s.radius, s.radius)
+    }
+    var way: Point = p3 - p2
+    if !way.has_way() {
+        way = p3 - p1
+    }
+    s->end_curve(way)
+    s->end_segment(p3)
+}
+
+fn (s: mut Stroker)->draw_side(b: Bend, side: usize, from: f32, to: f32) {
+    s.side = side
+    s.met = false
+    var part: Side = Side.between(from, to)
+    if !s->follow(b, mut part) {
+        s.depth = 0
+    }
+}
+
+fn Side.between(from: f32, to: f32) Side {
+    let origin = Point{ x: 0.0, y: 0.0 }
+    return Side{
+        p: [origin, origin, origin],
+        from_way: origin,
+        to_way: origin,
+        from: from,
+        middle: math::clamp((from + to) / 2.0, 0.0, 1.0),
+        to: to,
+        has_from: false,
+        has_to: false,
+        opposite: false,
+    }
+}
+
+fn (q: Side).is_divisible() bool {
+    return q.from < q.middle && q.middle < q.to
+}
+
+// Draws the side along a piece of a curve, in as many quadratic curves as it needs. False when it
+// gave up.
+fn (s: mut Stroker)->follow(b: Bend, q: mut Side) bool {
+    let cubic: bool = b.kind == Verb.Cubic
+    if cubic && !s.met {
+        s.ends(b, mut q)
+        let meeting: Fit = s.meet(mut q, false)
+        if meeting == Fit.Curve {
+            s.met = true
+        } else {
+            let near: bool = q.p[0].apart(q.p[2]) <= s.slack * s.slack
+            if (meeting == Fit.Line || near) && s.is_straight(b, q) {
+                s->line_beside(q)
+                return true
+            }
+        }
+    }
+    if !cubic || s.met {
+        let found: Fit = s.fit(b, mut q)
+        if found == Fit.Curve {
+            s.sides[s.side]->quad_to(q.p[1].x, q.p[1].y, q.p[2].x, q.p[2].y)
+            return true
+        }
+        if found == Fit.Line && (!cubic || !q.opposite) {
+            s->line_beside(q)
+            return true
+        }
+    }
+    if cubic && (!math::is_finite(q.p[2].x) || !math::is_finite(q.p[2].y)) {
+        return false
+    }
+    s.depth += 1
+    if s.depth > s.deepest(b.kind) {
+        return false
+    }
+    var first: Side = Side.between(q.from, q.middle)
+    first.p[0] = q.p[0]
+    first.from_way = q.from_way
+    first.has_from = true
+    if cubic && !first.is_divisible() {
+        s->line_beside(q)
+        s.depth -= 1
+        return true
+    }
+    if !s->follow(b, mut first) {
+        return false
+    }
+    var second: Side = Side.between(q.middle, q.to)
+    second.p[2] = q.p[2]
+    second.to_way = q.to_way
+    second.has_to = true
+    if cubic && !second.is_divisible() {
+        s->line_beside(q)
+        s.depth -= 1
+        return true
+    }
+    if !s->follow(b, mut second) {
+        return false
+    }
+    s.depth -= 1
+    return true
+}
+
+// How often a side is cut in two before it is given up: three times what Skia has seen in practice.
+fn (s: Stroker).deepest(kind: Verb) usize {
+    if kind != Verb.Cubic {
+        return 33
+    }
+    if s.met {
+        return 78
+    }
+    return 15
+}
+
+fn (s: mut Stroker)->line_beside(q: Side) {
+    s.sides[s.side]->line_to(q.p[2].x, q.p[2].y)
+}
+
+// Whether the middle of the side lies on the line between its ends.
+fn (s: Stroker).is_straight(b: Bend, q: Side) bool {
+    let middle: Beside = s.beside(b, q.middle)
+    return middle.at.from_line(q.p[0], q.p[2]) < s.slack * s.slack
+}
+
+// The point of the side beside `t`, and the way it goes there.
+fn (s: Stroker).beside(b: Bend, t: f32) Beside {
+    let at: Point = b.point_at(t)
+    var way: Point = b.way_at(t)
+    if way.is_zero() {
+        if b.kind != Verb.Cubic {
+            way = b.p[2] - b.p[0]
+        } else {
+            way = b.way_at_stop(t)
+        }
+    }
+    let ahead: Point = way.with_length(s.radius) ?? Point{ x: s.radius, y: 0.0 }
+    var off: Point = ahead.turned_left()
+    if s.side == INNER {
+        off = ahead.turned_right()
+    }
+    let beside: Point = at + off
+    return Beside{ at: beside, way: ahead }
+}
+
+// The way of a cubic where its pace is zero.
+fn (b: Bend).way_at_stop(t: f32) Point {
+    var way: Point = b.p[3] - b.p[0]
+    if math::abs(t) <= NEARLY_ZERO {
+        way = b.p[2] - b.p[0]
+    } else if math::abs(1.0 - t) <= NEARLY_ZERO {
+        way = b.p[3] - b.p[1]
+    } else {
+        let first: Bend = b.split(t).first
+        way = first.p[3] - first.p[2]
+        if way.is_zero() {
+            way = first.p[3] - first.p[1]
+        }
+        if way.is_zero() {
+            way = first.p[3] - first.p[0]
+        }
+        return way
+    }
+    if way.is_zero() {
+        way = b.p[3] - b.p[0]
+    }
+    return way
+}
+
+fn (s: Stroker).ends(b: Bend, q: mut Side) {
+    if !q.has_from {
+        let from: Beside = s.beside(b, q.from)
+        q.p[0] = from.at
+        q.from_way = from.way
+        q.has_from = true
+    }
+    if !q.has_to {
+        let to: Beside = s.beside(b, q.to)
+        q.p[2] = to.at
+        q.to_way = to.way
+        q.has_to = true
+    }
+}
+
+// Tries a quadratic curve with the tangents of the ends, and looks whether its middle is where it
+// belongs.
+fn (s: Stroker).fit(b: Bend, q: mut Side) Fit {
+    s.ends(b, mut q)
+    let meeting: Fit = s.meet(mut q, true)
+    if meeting != Fit.Curve {
+        return meeting
+    }
+    let beside: Point = s.beside(b, q.middle).at
+    let on: Point = b.point_at(q.middle)
+    let curve = Bend{ p: [q.p[0], q.p[1], q.p[2], q.p[2]], kind: Verb.Quad, weight: 1.0 }
+    if beside.apart(curve.point_at(0.5)) <= s.slack * s.slack {
+        if q.is_sharp() {
+            return Fit.Split
+        }
+        return Fit.Curve
+    }
+    if !curve.is_around(beside, s.slack) {
+        return Fit.Split
+    }
+    // Where the curve meets the line from the point on the original through the one beside it.
+    let ray: Point = on - beside
+    var r: [3]f32 = [0.0, 0.0, 0.0]
+    for i in 0..<3 {
+        r[i] = (q.p[i].y - beside.y) * ray.x - (q.p[i].x - beside.x) * ray.y
+    }
+    let roots: Places = unit_roots(r[2] + (r[0] - 2.0 * r[1]), 2.0 * (r[1] - r[0]), r[0])
+    if roots.count != 1 {
+        return Fit.Split
+    }
+    let t: f32 = roots.at[0]
+    let limit: f32 = s.slack * (1.0 - math::abs(t - 0.5) * 2.0)
+    if beside.apart(curve.point_at(t)) <= limit * limit && !q.is_sharp() {
+        return Fit.Curve
+    }
+    return Fit.Split
+}
+
+fn (b: Bend).is_around(p: Point, slack: f32) bool {
+    let left: f32 = math::min(math::min(b.p[0].x, b.p[1].x), b.p[2].x)
+    let right: f32 = math::max(math::max(b.p[0].x, b.p[1].x), b.p[2].x)
+    let top: f32 = math::min(math::min(b.p[0].y, b.p[1].y), b.p[2].y)
+    let bottom: f32 = math::max(math::max(b.p[0].y, b.p[1].y), b.p[2].y)
+    return (
+        p.x + slack >= left && p.x - slack <= right && p.y + slack >= top && p.y - slack <= bottom
+    )
+}
+
+// Whether the curve turns by more than a right angle.
+fn (q: Side).is_sharp() bool {
+    var smaller: Point = q.p[1] - q.p[0]
+    var larger: Point = q.p[1] - q.p[2]
+    if smaller.dot(smaller) > larger.dot(larger) {
+        let kept: Point = smaller
+        smaller = larger
+        larger = kept
+    }
+    let even: ?Point = smaller.with_length(larger.dot(larger))
+    if even == null {
+        return false
+    }
+    return even.dot(larger) > 0.0
+}
+
+// Looks where the tangents of the ends meet, and makes that the control point when `keep`.
+fn (s: Stroker).meet(q: mut Side, keep: bool) Fit {
+    let start: Point = q.p[0]
+    let end: Point = q.p[2]
+    let a: Point = q.from_way
+    let b: Point = q.to_way
+    let under: f32 = a.cross(b)
+    if under == 0.0 || !math::is_finite(under) {
+        q.opposite = a.dot(b) < 0.0
+        return Fit.Line
+    }
+    q.opposite = false
+    let between: Point = start - end
+    let over_a: f32 = b.cross(between)
+    let over_b: f32 = a.cross(between)
+    if (over_a >= 0.0) == (over_b >= 0.0) {
+        // They meet outside: a line will do when the ends lie on each other's tangents.
+        let first: f32 = start.from_line(end, end + b)
+        let second: f32 = end.from_line(start, start + a)
+        if math::max(first, second) <= s.slack * s.slack {
+            return Fit.Line
+        }
+        return Fit.Split
+    }
+    let k: f32 = over_a / under
+    if k > k - 1.0 {
+        if keep {
+            // In Skia's order: beside a quarter of a circle the last bit decides whether the corner
+            // counts as sharp.
+            q.p[1] = start + a.scaled(k)
+        }
+        return Fit.Curve
+    }
+    q.opposite = a.dot(b) < 0.0
+    return Fit.Line
+}
+
+fn (s: mut Stroker)->finish(closed: bool, is_line: bool) {
+    if s.count > 0 {
+        let first: Point = s.first
+        let last: Point = s.last
+        let unit: Point = s.unit
+        let normal: Point = s.normal
+        let first_unit: Point = s.first_unit
+        let first_normal: Point = s.first_normal
+        let first_outer: Point = s.first_outer
+        let after_line: bool = s.after_line
+        let inner: Point = s.sides[INNER].last_point() ?? s.last
+        if closed {
+            s->add_join(unit, last, first_unit, is_line)
+            s.sides[OUTER]->close()
+            let back: Point = s.sides[INNER].last_point() ?? s.last
+            s.sides[OUTER]->move_to(back.x, back.y)
+            s->go_back()
+        } else {
+            s->add_cap(last, normal, inner, is_line)
+            s->go_back()
+            s->add_cap(first, first_normal.scaled(-1.0), first_outer, after_line)
+        }
+        s.sides[OUTER]->close()
+        if !s.cusps.is_empty() {
+            let cusps: Path = s.cusps.clone()
+            s.sides[OUTER]->add_path(cusps, Matrix{ .. })
+            s.cusps->clear()
+        }
+    }
+    s.sides[INNER]->clear()
+    s.count = -1
+    s.contour = s.sides[OUTER].points.len()
+}
+
+// Draws the inner side backwards at the end of the outer one.
+fn (s: mut Stroker)->go_back() {
+    let inner: Path = s.sides[INNER].clone()
+    var at: usize = inner.points.len()
+    var conic: usize = inner.weights.len()
+    for verb in inner.verbs.reversed() {
+        match verb {
+            Verb.Line => {
+                at -= 1
+                s.sides[OUTER]->line_to(inner.points[at - 1].x, inner.points[at - 1].y)
+            }
+            Verb.Quad => {
+                at -= 2
+                let q: Point = inner.points[at]
+                let r: Point = inner.points[at - 1]
+                s.sides[OUTER]->quad_to(q.x, q.y, r.x, r.y)
+            }
+            Verb.Conic => {
+                at -= 2
+                let q: Point = inner.points[at]
+                let r: Point = inner.points[at - 1]
+                conic -= 1
+                s.sides[OUTER]->conic_to(q.x, q.y, r.x, r.y, inner.weights[conic])
+            }
+            _ => return
+        }
+    }
+}
+
+fn (s: mut Stroker)->add_cap(at: Point, normal: Point, stop: Point, after_line: bool) {
+    let ahead: Point = normal.turned_right()
+    let out: mut Path = mut s.sides[OUTER]
+    match s.cap {
+        Cap.Butt => out->line_to(stop.x, stop.y)
+        Cap.Round => {
+            let tip: Point = at + ahead
+            let corner: Point = tip + normal
+            out->conic_to(corner.x, corner.y, tip.x, tip.y, QUARTER)
+            let other: Point = tip - normal
+            out->conic_to(other.x, other.y, stop.x, stop.y, QUARTER)
+        }
+        Cap.Square => {
+            let near: Point = at + normal + ahead
+            let far: Point = at - normal + ahead
+            if after_line {
+                out->move_last(near)
+                out->line_to(far.x, far.y)
+            } else {
+                out->line_to(near.x, near.y)
+                out->line_to(far.x, far.y)
+                out->line_to(stop.x, stop.y)
+            }
+        }
+    }
+}
+
+fn (p: mut Path)->move_last(to: Point) {
+    if p.points.len() == 0 {
+        p->move_to(to.x, to.y)
+    } else {
+        p.points[p.points.len() - 1] = to
+    }
+}
+
+// Joins two segments at `at`, given the unit normals before and after.
+fn (s: mut Stroker)->add_join(before_unit: Point, at: Point, after_unit: Point, is_line: bool) {
+    let dot: f32 = before_unit.dot(after_unit)
+    if s.join != Join.Bevel && dot >= 0.0 && math::abs(1.0 - dot) <= NEARLY_ZERO {
+        return
+    }
+    var before: Point = before_unit
+    var after: Point = after_unit
+    let outer: usize
+    let right: bool = before.x * after.y > before.y * after.x
+    let back: bool = dot < 0.0 && math::abs(1.0 + dot) <= NEARLY_ZERO
+    if !right && !(back && s.join == Join.Miter) {
+        outer = INNER
+        before = before.scaled(-1.0)
+        after = after.scaled(-1.0)
+    } else {
+        outer = OUTER
+    }
+    let to: Point = after.scaled(s.radius)
+    match s.join {
+        Join.Bevel => s.sides[outer]->line_to(at.x + to.x, at.y + to.y)
+        Join.Round => {
+            if !s.sides[outer]->turn_around(before, after, right, at, s.radius) {
+                return
+            }
+        }
+        Join.Miter => {
+            var tip: ?Point = null
+            if !back {
+                if dot == 0.0 && s.sharpest <= QUARTER {
+                    tip = (before + after).scaled(s.radius)
+                } else {
+                    var middle: Point = before + after
+                    if dot < 0.0 {
+                        middle = Point{ x: after.y - before.y, y: before.x - after.x }
+                        if !right {
+                            middle = middle.scaled(-1.0)
+                        }
+                    }
+                    let half: f32 = math::sqrt((1.0 + dot) / 2.0)
+                    if half >= s.sharpest {
+                        tip = middle.with_length(s.radius / half) ?? Point{ x: 0.0, y: 0.0 }
+                    }
+                }
+            }
+            if tip != null {
+                if s.after_line {
+                    s.sides[outer]->move_last(at + tip)
+                } else {
+                    s.sides[outer]->line_to(at.x + tip.x, at.y + tip.y)
+                }
+            }
+            if tip == null || !is_line {
+                s.sides[outer]->line_to(at.x + to.x, at.y + to.y)
+            }
+        }
+    }
+    // Through the corner itself, for a segment shorter than the stroke is wide would show a gap.
+    s.sides[1 - outer]->line_to(at.x, at.y)
+    s.sides[1 - outer]->line_to(at.x - to.x, at.y - to.y)
+}
+
+// An arc around `at` from one unit vector to another, in quarters of a circle and a rest. False
+// when there is nothing to turn.
+fn (p: mut Path)->turn_around(from: Point, to: Point, right: bool, at: Point, radius: f32) bool {
+    let x: f32 = from.dot(to)
+    var y: f32 = from.cross(to)
+    if math::abs(y) <= NEARLY_ZERO && x > 0.0 && ((y >= 0.0 && right) || (y <= 0.0 && !right)) {
+        return false
+    }
+    if !right {
+        y = -y
+    }
+    var quarters: usize = 0
+    if y == 0.0 {
+        quarters = 2
+    } else if x == 0.0 {
+        if y > 0.0 {
+            quarters = 1
+        } else {
+            quarters = 3
+        }
+    } else {
+        if y < 0.0 {
+            quarters += 2
+        }
+        if (x < 0.0) != (y < 0.0) {
+            quarters += 1
+        }
+    }
+    let ring: [9][2]f32 = [
+        [1.0, 0.0],
+        [1.0, 1.0],
+        [0.0, 1.0],
+        [-1.0, 1.0],
+        [-1.0, 0.0],
+        [-1.0, -1.0],
+        [0.0, -1.0],
+        [1.0, -1.0],
+        [1.0, 0.0],
+    ]
+    let flip: f32
+    if !right {
+        flip = -1.0
+    } else {
+        flip = 1.0
+    }
+    // Turns the start to where `from` points, mirrors when going left, then moves to the corner.
+    let m = Matrix{
+        a: from.x * radius,
+        b: from.y * radius,
+        c: -from.y * flip * radius,
+        d: from.x * flip * radius,
+        e: at.x,
+        f: at.y,
+    }
+    for i in 0..<quarters {
+        let q: Point = m.apply(Point{ x: ring[i * 2 + 1][0], y: ring[i * 2 + 1][1] })
+        let r: Point = m.apply(Point{ x: ring[i * 2 + 2][0], y: ring[i * 2 + 2][1] })
+        p->conic_to(q.x, q.y, r.x, r.y, QUARTER)
+    }
+    let start = Point{ x: ring[quarters * 2][0], y: ring[quarters * 2][1] }
+    let end = Point{ x: x, y: y }
+    let dot: f32 = start.dot(end)
+    if dot < 1.0 {
+        let half: f32 = math::sqrt((1.0 + dot) / 2.0)
+        let off: Point = (start + end).with_length(1.0 / half) ?? start
+        if math::abs(start.x - off.x) > NEARLY_ZERO || math::abs(start.y - off.y) > NEARLY_ZERO {
+            let q: Point = m.apply(off)
+            let r: Point = m.apply(end)
+            p->conic_to(q.x, q.y, r.x, r.y, half)
+            return true
+        }
+    }
+    return quarters > 0
+}

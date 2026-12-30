@@ -1,0 +1,111 @@
+import text::unicode
+import text::utf16
+
+// Case and normal forms. What depends on a language (`toLocaleUpperCase`, `localeCompare`) is
+// installed by `jslib::intl`.
+
+fn string_to_lower(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let s: Value = try this_string(mut vm, mut host, args, "toLowerCase")
+    return lowered(mut vm, s, unicode::CaseRules.Root)
+}
+
+fn string_to_upper(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let s: Value = try this_string(mut vm, mut host, args, "toUpperCase")
+    return raised(mut vm, s, unicode::CaseRules.Root)
+}
+
+fn is_ascii_text(bytes: []u8) bool {
+    var all: u8 = 0
+    for b in bytes {
+        all |= b
+    }
+    return all < 0x80
+}
+
+// Lower case of a string value; the same value when nothing changes.
+pub fn lowered(vm: mut Vm, s: Value, rules: unicode::CaseRules) Value {
+    var changed = List<u8>.new()
+    let plain_text: bool
+    let bytes: ?[]u8 = vm->latin1(s)
+    if bytes != null && rules == unicode::CaseRules.Root {
+        plain_text = true
+        for i, b in bytes {
+            if (b >= 'A' && b <= 'Z') || (b >= 0xC0 && b <= 0xDE && b != 0xD7) {
+                changed->append(bytes[0..<i])
+                for c in bytes[i..] {
+                    if (c >= 'A' && c <= 'Z') || (c >= 0xC0 && c <= 0xDE && c != 0xD7) {
+                        changed->push(c + 32)
+                    } else {
+                        changed->push(c)
+                    }
+                }
+                break
+            }
+        }
+    } else {
+        plain_text = false
+    }
+    if plain_text {
+        if changed.len() == 0 {
+            return s
+        }
+        return vm->string_latin1(changed)
+    }
+    return vm->string_utf16(unicode::lower(vm.text_utf16(s), rules))
+}
+
+// Upper case of a string value.
+pub fn raised(vm: mut Vm, s: Value, rules: unicode::CaseRules) Value {
+    var changed = List<u8>.new()
+    let plain_text: bool
+    let bytes: ?[]u8 = vm->latin1(s)
+    if bytes != null && rules == unicode::CaseRules.Root && is_ascii_text(bytes) {
+        plain_text = true
+        for i, b in bytes {
+            if b >= 'a' && b <= 'z' {
+                changed->append(bytes[0..<i])
+                for c in bytes[i..] {
+                    if c >= 'a' && c <= 'z' {
+                        changed->push(c - 32)
+                    } else {
+                        changed->push(c)
+                    }
+                }
+                break
+            }
+        }
+    } else {
+        plain_text = false
+    }
+    if plain_text {
+        if changed.len() == 0 {
+            return s
+        }
+        return vm->string_latin1(changed)
+    }
+    return vm->string_utf16(unicode::upper(vm.text_utf16(s), rules))
+}
+
+fn string_normalize(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let s: Value = try this_string(mut vm, mut host, args, "normalize")
+    let form: unicode::Form
+    if !vm.arg(args, 0).is_undefined() {
+        let name: String = try vm->to_text(mut host, vm.arg(args, 0))
+        let known: ?unicode::Form = unicode::Form.parse(name)
+        if known == null {
+            return vm->throw_range("The normalization form should be one of NFC, NFD, NFKC, NFKD.")
+        }
+        form = known
+    } else {
+        form = unicode::Form.Nfc
+    }
+    let bytes: ?[]u8 = vm->latin1(s)
+    if bytes != null && (form == unicode::Form.Nfc || is_ascii_text(bytes)) {
+        return s
+    }
+    let units: List<u16> = vm.text_utf16(s)
+    if utf16::is_latin1(units) && form == unicode::Form.Nfc {
+        return s
+    }
+    return vm->string_utf16(unicode::normalize(units, form))
+}

@@ -1,0 +1,40 @@
+import jsvm
+import jslib
+import std::testing
+
+test "an animation tells its end to a page that somebody looks at all the time" {
+    let template: Tab = Tab.template(jslib::template())
+    var tab: Tab = template.open(TabOptions{ .. })
+    // Far from the machine's own time, which would count too: `Clock.set`.
+    var now: f64 = tab.page.clock.origin + 60000.0
+    tab->run_tasks(template, now)
+    tab->set_content(
+        tab.page.frame,
+        "<style>@keyframes a { to { opacity: 0 } } p { animation: a .1s }</style><p id=p>x</p>",
+    )
+    let compiled: jsvm::Code!jsvm::syntax::SyntaxError = jsvm::compile(
+        "if (!window.log) { log = []; for (const t of ['animationstart', 'animationend']) addEventListener(t, () => log.push(t)) } getComputedStyle(p).opacity; log.join()",
+        "test",
+        jsvm::Options{ .. },
+    )
+    if compiled.error != null {
+        panic("the script of the test does not compile")
+    }
+    var log = ""
+    // Every 20 ms, more seldom than frames come and oftener than they'd be asked for.
+    for _ in 0..<20 {
+        now += 20.0
+        tab.page.clock->set(now)
+        tab->run_tasks(template, now)
+        let found: jsvm::Value!jsvm::Thrown = tab.vm->run_script(mut tab.page, compiled)
+        if found.error != null {
+            panic("the script of the test threw")
+        }
+        log = tab.vm.text(found).clone()
+        tab.page->after_task(mut tab.vm)
+        if tab.page.wants_frame() {
+            tab->render(now)
+        }
+    }
+    testing::expect(log == "animationstart,animationend")
+}

@@ -1,0 +1,396 @@
+import dom
+import jsvm
+import net::url
+
+// Members of `window` that have no other home, `screen`, `visualViewport` and the bars.
+
+pub fn (p: Page).window_window() jsvm::Value {
+    return p.realm.global
+}
+
+pub fn (p: Page).window_self() jsvm::Value {
+    return p.realm.global
+}
+
+pub fn (p: Page).window_frames() jsvm::Value {
+    return p.realm.global
+}
+
+pub fn (p: Page).window_document() dom::NodeId {
+    return p.document
+}
+
+pub fn (p: Page).window_name() String {
+    return p.name.clone()
+}
+
+pub fn (p: mut Page)->set_window_name(value: String) {
+    p.name = value.clone()
+    let window: ?mut TabWindow = mut p.shared.windows->get(p.options.tab)
+    if !p.has_parent && window != null {
+        window.name = value.clone()
+    }
+}
+
+pub fn (p: Page).window_status() String {
+    return p.status.clone()
+}
+
+pub fn (p: mut Page)->set_window_status(value: String) {
+    p.status = value.clone()
+}
+
+pub fn (p: Page).window_length() u32 {
+    if p.is_departed() {
+        return 0
+    }
+    return u32(p.children.len() + p.new_frames.len())
+}
+
+pub fn (p: mut Page)->window_parent(vm: mut jsvm::Vm) jsvm::Value {
+    if !p.has_parent {
+        return p.realm.global
+    }
+    if p.is_departed() {
+        return jsvm::NULL
+    }
+    return p->remote_window(mut vm, p.parent_frame)
+}
+
+pub fn (p: mut Page)->window_top(vm: mut jsvm::Vm) jsvm::Value {
+    if !p.has_parent {
+        return p.realm.global
+    }
+    if p.is_departed() {
+        return jsvm::NULL
+    }
+    return p->remote_window(mut vm, MAIN_FRAME)
+}
+
+pub fn (p: mut Page)->window_frame_element(vm: mut jsvm::Vm) jsvm::Value!jsvm::Thrown {
+    if !p.has_parent || p.is_departed() || !p.sees_into(p.parent_frame) {
+        return jsvm::NULL
+    }
+    return try p->ask_frame(mut vm, p.parent_frame, ASK_OWNER)
+}
+
+pub fn (_: Page).window_offscreen_buffering() bool {
+    return true
+}
+
+pub fn (p: mut Page)->window_open(
+    vm: mut jsvm::Vm,
+    url: String,
+    target: String,
+    features: String,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    return try p->open_window(mut vm, url, target, features, where)
+}
+
+// `window.open` and the `document.open` with three arguments.
+fn (p: mut Page)->open_window(
+    vm: mut jsvm::Vm,
+    text: String,
+    target: String,
+    features: String,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    let address: url::Url
+    if text == "" {
+        address = blank_address()
+    } else {
+        let found: ?url::Url = p.resolve(text)
+        if found == null {
+            return p->fail(
+                mut vm,
+                where,
+                "SyntaxError",
+                "Unable to open a window with invalid URL '${shown_address(text)}'.\n",
+            )
+        }
+        address = found.clone()
+    }
+    let place: String = lower_ascii(target)
+    let is_self: bool = (
+        place == "_self"
+        || (target != "" && target == p.name)
+        || (!p.has_parent && (place == "_parent" || place == "_top"))
+    )
+    if is_self {
+        if text != "" {
+            p->go_by_script(mut vm, address, NavigationAsk{ adds: true, .. })
+        }
+        return p.realm.global
+    }
+    if place == "_parent" || place == "_top" {
+        let is_top: bool = place == "_top"
+        if text != "" {
+            p->go_above(address, is_top, NavigationAsk{ .. })
+        }
+        if is_top {
+            return p->window_top(mut vm)
+        }
+        return p->window_parent(mut vm)
+    }
+    for i in 0..<p.children.len() {
+        if target != "" && p.children[i].tab.page.name == target {
+            if text != "" {
+                p->child_goes_to(mut vm, i, address, NavigationAsk{ .. })
+            }
+            p.children[i].tab.page.opener_frame = p.frame
+            return p->remote_window(mut vm, p.children[i].tab.page.frame)
+        }
+    }
+    let there: u32 = p.named_tab(target)
+    if there != 0 {
+        if text != "" {
+            p->send_window(there, address, false)
+        }
+        // Who asks for it last has opened it.
+        p.shared->window_of_tab(there - OTHER_TABS).opener = p.number_outside()
+        return p->remote_window(mut vm, there)
+    }
+    let wishes: String = lower_ascii(features)
+    let hides: bool = wishes.contains("noreferrer")
+    let is_known: bool = !hides && !wishes.contains("noopener")
+    var how = NavigationAsk{ .. }
+    if hides {
+        how.referrer = ""
+    }
+    let goes: ?url::Url
+    if text == "" || is_same_page(address, blank_address()) {
+        // The blank document it is born with stays.
+        goes = null
+    } else {
+        goes = own address
+    }
+    let window: u32 = p->open_tab(goes, target, features, own how, is_known)
+    if !is_known {
+        return jsvm::NULL
+    }
+    return p->remote_window(mut vm, window)
+}
+
+// ---- sizes -------------------------------------------------------------------------------------------------------------------
+
+// What the window shows may depend on the frame around it, and on a phone on the page.
+fn (p: mut Page)->fit_window() {
+    if p.phone == null {
+        p->fit_to_owner()
+    } else {
+        p->ensure_layout()
+    }
+}
+
+pub fn (p: mut Page)->window_inner_width() i32 {
+    p->fit_window()
+    return i32(p.inner_size().width)
+}
+
+pub fn (p: mut Page)->window_inner_height() i32 {
+    p->fit_window()
+    return i32(p.inner_size().height)
+}
+
+// The window of the tab, whatever frame asks.
+fn (p: Page).tab_size() Size {
+    if p.above.len() > 0 {
+        return p.above[0].tab.page.tab_size()
+    }
+    return p.window_size()
+}
+
+pub fn (p: Page).window_outer_width() i32 {
+    return i32(p.tab_size().width)
+}
+
+pub fn (p: Page).window_outer_height() i32 {
+    return i32(p.tab_size().height)
+}
+
+pub fn (_: Page).window_screen_x() i32 {
+    return 0
+}
+
+pub fn (_: Page).window_screen_y() i32 {
+    return 0
+}
+
+pub fn (_: Page).window_screen_left() i32 {
+    return 0
+}
+
+pub fn (_: Page).window_screen_top() i32 {
+    return 0
+}
+
+pub fn (p: Page).window_device_pixel_ratio() f64 {
+    return p.options.scale
+}
+
+pub fn (_: Page).window_move_to() {}
+
+pub fn (_: Page).window_move_by() {}
+
+pub fn (_: Page).window_resize_to() {}
+
+pub fn (_: Page).window_resize_by() {}
+
+// ---- `screen` ------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->window_screen(vm: mut jsvm::Vm) jsvm::Value {
+    return p->single(mut vm, CLASS_SCREEN)
+}
+
+pub fn (p: Page).screen_width() i32 {
+    return i32(p.options.screen.width)
+}
+
+pub fn (p: Page).screen_height() i32 {
+    return i32(p.options.screen.height)
+}
+
+pub fn (p: Page).screen_avail_width() i32 {
+    return i32(p.options.screen.width)
+}
+
+pub fn (p: Page).screen_avail_height() i32 {
+    return i32(p.options.screen.height)
+}
+
+pub fn (_: Page).screen_avail_left() i32 {
+    return 0
+}
+
+pub fn (_: Page).screen_avail_top() i32 {
+    return 0
+}
+
+pub fn (_: Page).screen_color_depth() u32 {
+    return 24
+}
+
+pub fn (_: Page).screen_pixel_depth() u32 {
+    return 24
+}
+
+pub fn (_: Page).screen_is_extended() bool {
+    return false
+}
+
+pub fn (p: mut Page)->screen_orientation(vm: mut jsvm::Vm) jsvm::Value {
+    return p->single(mut vm, CLASS_SCREEN_ORIENTATION)
+}
+
+pub fn (_: Page).screen_orientation_unlock() {}
+
+pub fn (p: mut Page)->screen_orientation_lock(vm: mut jsvm::Vm) jsvm::Value!jsvm::Thrown {
+    let promise: jsvm::Value = vm->promise()
+    let reason: jsvm::Value = p->dom_exception(
+        mut vm,
+        "NotSupportedError",
+        "screen.orientation.lock() is not available on this device.",
+    )
+    try vm->reject(mut p, promise, reason)
+    return promise
+}
+
+// ---- `visualViewport` -------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->window_visual_viewport(vm: mut jsvm::Vm) jsvm::Value {
+    return p->single(mut vm, CLASS_VISUAL_VIEWPORT)
+}
+
+pub fn (p: mut Page)->visual_viewport_width() f64 {
+    p->fit_window()
+    return p.seen_size().width
+}
+
+pub fn (p: mut Page)->visual_viewport_height() f64 {
+    p->fit_window()
+    return p.seen_size().height
+}
+
+pub fn (p: mut Page)->visual_viewport_scale() f64 {
+    p->fit_window()
+    return p.page_scale()
+}
+
+pub fn (_: Page).visual_viewport_offset_left() f64 {
+    return 0.0
+}
+
+pub fn (_: Page).visual_viewport_offset_top() f64 {
+    return 0.0
+}
+
+pub fn (p: mut Page)->visual_viewport_page_left() f64 {
+    return p->window_scroll_x()
+}
+
+pub fn (p: mut Page)->visual_viewport_page_top() f64 {
+    return p->window_scroll_y()
+}
+
+// ---- bars ----------------------------------------------------------------------------------------------------------------------------
+
+// Six bars that are one to us: each has its handle, so that they stay different objects.
+fn (p: mut Page)->bar(vm: mut jsvm::Vm, which: u32) jsvm::Value {
+    let key: u32 = SINGLE_BARS + which
+    let known: ?jsvm::Value = p.kept_single(key)
+    if known != null {
+        return known
+    }
+    let made: jsvm::Value = vm->host_object(
+        p.realm.prototypes[usize(CLASS_BAR_PROP)],
+        CLASS_BAR_PROP,
+        u64(which),
+    )
+    return p->keep_single(key, made)
+}
+
+const SINGLE_BARS: u32 = 0x10010
+
+pub fn (_: Page).bar_prop_visible() bool {
+    return true
+}
+
+pub fn (p: mut Page)->window_locationbar(vm: mut jsvm::Vm) jsvm::Value {
+    return p->bar(mut vm, 1)
+}
+
+pub fn (p: mut Page)->window_menubar(vm: mut jsvm::Vm) jsvm::Value {
+    return p->bar(mut vm, 2)
+}
+
+pub fn (p: mut Page)->window_personalbar(vm: mut jsvm::Vm) jsvm::Value {
+    return p->bar(mut vm, 3)
+}
+
+pub fn (p: mut Page)->window_scrollbars(vm: mut jsvm::Vm) jsvm::Value {
+    return p->bar(mut vm, 4)
+}
+
+pub fn (p: mut Page)->window_statusbar(vm: mut jsvm::Vm) jsvm::Value {
+    return p->bar(mut vm, 5)
+}
+
+pub fn (p: mut Page)->window_toolbar(vm: mut jsvm::Vm) jsvm::Value {
+    return p->bar(mut vm, 6)
+}
+
+// The event whose listeners run, unless they are in a shadow tree.
+pub fn (p: mut Page)->window_event(vm: mut jsvm::Vm) jsvm::Value {
+    if p.current_event == 0 {
+        return jsvm::UNDEFINED
+    }
+    return p->wrap_event(mut vm, p.current_event)
+}
+
+// Written in JavaScript: `lib/trusted_types.js`.
+pub fn (p: mut Page)->window_or_worker_global_scope_trusted_types(
+    vm: mut jsvm::Vm,
+) jsvm::Value!jsvm::Thrown {
+    return try p->call_library(mut vm, "trusted_types.js", "factory", [])
+}

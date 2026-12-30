@@ -1,0 +1,452 @@
+// Which variable each name means. A use waits in `Parser.uses` until the scope that declares its
+// name closes; what is left in the end is global.
+
+fn (p: mut Parser)->open_scope(kind: u8, start: u32) u32 {
+    let s = u32(p.scopes.len())
+    p.scopes->push(
+        Scope{
+            parent: p.scope,
+            function: p.function,
+            kind: kind,
+            flags: 0,
+            first: 0,
+            last: 0,
+            functions: 0,
+            uses: u32(p.uses.len()),
+            start: start,
+            cells: 0,
+            holes: 0,
+            depth: 0,
+            register: 0,
+        },
+    )
+    p.scope = s
+    return s
+}
+
+// A new variable in scope `s`, which must not have the name.
+fn (p: mut Parser)->add_variable(s: u32, name: u32, kind: u8, ready: u32) u32 {
+    let v = u32(p.variables.len())
+    // A `catch` within `s` may have the name for its parameter: there it goes on to mean that.
+    var within: u32 = NO_VAR
+    var before: u32 = p.declared[usize(name)]
+    for before != 0 && p.variables[usize(before - 1)].scope > s {
+        within = before - 1
+        before = p.variables[usize(before - 1)].before
+    }
+    p.variables->push(
+        Variable{
+            name: name,
+            next: 0,
+            before: before,
+            scope: s,
+            kind: kind,
+            flags: 0,
+            ready: ready,
+            slot: 0,
+        },
+    )
+    if within == NO_VAR {
+        p.declared[usize(name)] = v + 1
+    } else {
+        p.variables[usize(within)].before = v + 1
+    }
+    let last: u32 = p.scopes[usize(s)].last
+    if last == 0 {
+        p.scopes[usize(s)].first = v + 1
+    } else {
+        p.variables[usize(last - 1)].next = v + 1
+    }
+    p.scopes[usize(s)].last = v + 1
+    return v
+}
+
+fn is_lexical(kind: u8) bool {
+    match kind {
+        VAR_LET, VAR_CONST, VAR_CLASS, VAR_IMPORT, VAR_USING, VAR_AWAIT_USING => return true
+        _ => return false
+    }
+}
+
+fn (p: mut Parser)->redeclared(name: u32, at: u32) u32 {
+    p->fail(at, "Identifier '${p.name_text(name)}' has already been declared")
+    return 0
+}
+
+// Declares a name; gives its variable.
+fn (p: mut Parser)->declare(name: u32, kind: u8, at: u32) u32 {
+    let hoisted: bool = (
+        kind == VAR_VAR || (kind == VAR_FUNCTION && p.scope == p.var_scope && !p.at_module_top())
+    )
+    if hoisted {
+        return p->declare_var(name, kind, at)
+    }
+    let known: u32 = p.declared[usize(name)]
+    if known != 0 {
+        let v: Variable = p.variables[usize(known - 1)]
+        let there: Scope = p.scopes[usize(v.scope)]
+        if v.scope == p.scope && v.kind != VAR_SELF {
+            if kind == VAR_PARAMETER && v.kind == VAR_PARAMETER {
+                // The last one has the name, where that is allowed at all.
+                p.functions[usize(p.function)].flags |= FN_REPEATED
+                let again: u32 = p->add_variable(p.scope, name, kind, NO_PLACE)
+                p.variables[usize(again)].before = v.before
+                return again
+            }
+            // Functions of the same name in a block of sloppy code, and overloads of TypeScript.
+            if (
+                kind == VAR_FUNCTION
+                && v.kind == VAR_FUNCTION
+                && (p.typescript || (!p.strict && (v.flags & VF_SPECIAL) == 0))
+            ) {
+                return known - 1
+            }
+            return p->redeclared(name, at)
+        }
+        if there.function == p.function {
+            if (
+                v.kind == VAR_VAR
+                && v.ready >= p.scopes[usize(p.scope)].start
+                && v.ready != NO_PLACE
+            ) {
+                return p->redeclared(name, at)
+            }
+            if v.kind == VAR_PARAMETER && p.scope == p.var_scope {
+                return p->redeclared(name, at)
+            }
+        }
+    }
+    return p->add_variable(p.scope, name, kind, NO_PLACE)
+}
+
+fn (p: Parser).at_module_top() bool {
+    return p.module && p.scope == p.var_scope && p.scopes[usize(p.scope)].kind == SCOPE_MODULE
+}
+
+// `var`, and functions at the top of a function or script. For these `ready` is where the last
+// declaration stands.
+fn (p: mut Parser)->declare_var(name: u32, kind: u8, at: u32) u32 {
+    var known: u32 = p.declared[usize(name)]
+    for known != 0 {
+        let v: Variable = p.variables[usize(known - 1)]
+        if p.scopes[usize(v.scope)].function != p.function {
+            break
+        }
+        if v.scope == p.var_scope {
+            if (
+                is_lexical(v.kind)
+                || (
+                    v.kind == VAR_FUNCTION
+                    && p.module
+                    && p.scopes[usize(v.scope)].kind == SCOPE_MODULE
+                )
+            ) {
+                return p->redeclared(name, at)
+            }
+            if v.kind == VAR_VAR || v.kind == VAR_ARGUMENTS {
+                p.variables[usize(known - 1)].ready = at
+                if kind == VAR_FUNCTION {
+                    p.variables[usize(known - 1)].kind = VAR_FUNCTION
+                }
+            }
+            return known - 1
+        }
+        if v.kind == VAR_PARAMETER || v.kind == VAR_ARGUMENTS {
+            // The body has a scope of its own: its variable begins with the parameter's value.
+            break
+        }
+        if v.kind != VAR_CATCH {
+            return p->redeclared(name, at)
+        }
+        known = v.before
+    }
+    let f: Function = p.functions[usize(p.function)]
+    if name == W_ARGUMENTS && kind == VAR_VAR && (f.flags & (FN_ARROW | FN_TOP)) == 0 {
+        // It begins as the object with the arguments.
+        if p.scopes[usize(p.var_scope)].kind == SCOPE_FUNCTION {
+            return p->add_variable(p.var_scope, name, VAR_ARGUMENTS, at)
+        }
+        let is_parameter: bool = (
+            known != 0
+            && p.scopes[usize(p.variables[usize(known - 1)].scope)].function == p.function
+        )
+        if p.scopes[usize(p.var_scope)].kind == SCOPE_BODY && !is_parameter {
+            let given: u32 = p->add_variable(f.scope, name, VAR_ARGUMENTS, 0)
+            p.variables[usize(given)].flags |= VF_USED | VF_ESCAPES
+        }
+    }
+    return p->add_variable(p.var_scope, name, kind, at)
+}
+
+// A name was used by node `node`.
+fn (p: mut Parser)->use_name(node: u32, name: u32, at: u32) {
+    p.uses->push(Use{ node: node, name: name, pos: at, crossed: false })
+}
+
+fn (p: mut Parser)->resolve(u: Use, v: u32) {
+    let index = usize(v)
+    let kind: u8 = p.variables[index].kind
+    let scope: Scope = p.scopes[usize(p.variables[index].scope)]
+    var flags: u16 = VF_USED
+    if u.crossed {
+        flags |= VF_CAPTURED
+    }
+    if scope.kind == SCOPE_SCRIPT {
+        // Global, but known to be there.
+        p.variables[index].flags |= flags
+        return
+    }
+    if (
+        scope.kind == SCOPE_EVAL
+        && (kind == VAR_VAR || kind == VAR_FUNCTION)
+        && (p.functions[0].flags & FN_STRICT) == 0
+    ) {
+        // It belongs to the code around the `eval`, or it is global.
+        p.variables[index].flags |= flags
+        if p.direct_eval {
+            p.nodes[usize(u.node)].flags |= NF_DYNAMIC
+        }
+        return
+    }
+    p.nodes[usize(u.node)].b = v + 1
+    let use_flags: u16 = p.nodes[usize(u.node)].flags
+    if (use_flags & NF_ASSIGNS) != 0 {
+        flags |= VF_ASSIGNED
+    }
+    if kind == VAR_ARGUMENTS && (use_flags & NF_READ_ONLY) == 0 {
+        flags |= VF_ESCAPES
+    }
+    if needs_check(
+        kind,
+        scope.kind,
+        u,
+        p.variables[index].ready,
+        p.functions[usize(scope.function)].flags,
+    ) {
+        p.nodes[usize(u.node)].flags |= NF_CHECK
+        flags |= VF_CHECKED
+    }
+    p.variables[index].flags |= flags
+}
+
+// Whether a use of a variable must look first if it is there: its declaration may not have run.
+fn needs_check(kind: u8, scope: u8, u: Use, ready: u32, function: u32) bool {
+    match kind {
+        VAR_LET, VAR_CONST, VAR_CLASS, VAR_USING, VAR_AWAIT_USING => {
+            return u.pos < ready || scope == SCOPE_SWITCH
+        }
+        VAR_PARAMETER => return u.pos < ready && !u.crossed
+        VAR_THIS => return (function & FN_DERIVED) != 0 && scope != SCOPE_FIELD
+        VAR_IMPORT => return true
+        _ => return false
+    }
+}
+
+// What a function has without declaring it: 0, or the kind of the variable.
+fn Parser.implicit_kind(s: Scope, name: u32) u8 {
+    if name < KNOWN_WORDS_ID {
+        match name {
+            W_ARGUMENTS => {
+                if s.kind == SCOPE_FIELD {
+                    return VAR_NONE
+                }
+                return VAR_ARGUMENTS
+            }
+            W_LEXICAL_THIS => return VAR_THIS
+            W_NEW_TARGET => return VAR_NEW_TARGET
+            W_PRIVATE_CONSTRUCTOR => return VAR_CONSTRUCTOR
+            _ => {}
+        }
+    }
+    return VAR_NONE
+}
+
+const KNOWN_WORDS_ID: u32 = u32(KNOWN_WORDS)
+
+// Closes the innermost scope: its variables get the uses that waited for them.
+fn (p: mut Parser)->close_scope() {
+    let s: u32 = p.scope
+    let scope: Scope = p.scopes[usize(s)]
+    let function: Function = p.functions[usize(scope.function)]
+    let is_function: bool = scope.kind == SCOPE_FUNCTION || scope.kind == SCOPE_FIELD
+    let dynamic: bool = scope.kind == SCOPE_WITH || (scope.flags & SF_GROWS) != 0
+    if is_function || dynamic || scope.first != 0 {
+        let own_things: bool = (
+            scope.kind == SCOPE_FIELD
+            || scope.kind == SCOPE_MODULE
+            || scope.kind == SCOPE_SCRIPT
+            || (scope.kind == SCOPE_FUNCTION && (function.flags & FN_ARROW) == 0)
+        )
+        if own_things && (function.flags & FN_EVAL) != 0 && scope.kind != SCOPE_SCRIPT {
+            p->declare_implicit(s, scope)
+        }
+        let named_self: bool = (
+            scope.kind == SCOPE_FUNCTION
+            && (function.flags & (FN_ARROW | FN_METHOD | FN_CLASS | FN_DECLARATION | FN_TOP)) == 0
+            && function.name != NO_NAME
+            && (p.nameless_in == 0 || p.nameless_in != p.scopes[usize(scope.parent)].function + 1)
+        )
+        let from: u32
+        if (function.flags & FN_DECLARATION) != 0 {
+            from = p.scopes[usize(scope.parent)].start
+        } else {
+            from = function.start
+        }
+        var out: usize = usize(scope.uses)
+        for i in usize(scope.uses)..<p.uses.len() {
+            var u: Use = p.uses[i]
+            var v: u32 = p.declared[usize(u.name)]
+            if v == 0 || p.variables[usize(v - 1)].scope != s {
+                v = 0
+                if own_things {
+                    let kind: u8 = Parser.implicit_kind(scope, u.name)
+                    if kind != VAR_NONE {
+                        v = p->add_variable(s, u.name, kind, 0) + 1
+                    }
+                }
+                if v == 0 && named_self && u.name == function.name {
+                    v = p->add_variable(s, u.name, VAR_SELF, 0) + 1
+                }
+            }
+            if v != 0 {
+                p->resolve(u, v - 1)
+            } else {
+                if scope.kind == SCOPE_FIELD && u.name == W_ARGUMENTS {
+                    p->fail(
+                        u.pos,
+                        "'arguments' is not allowed in class field initializer or static initialization block",
+                    )
+                    return
+                }
+                if is_function {
+                    u.crossed = true
+                    u.pos = from
+                }
+                if dynamic && !p.is_unspeakable(u.name) {
+                    p.nodes[usize(u.node)].flags |= NF_DYNAMIC
+                }
+                p.uses[out] = u
+                out += 1
+            }
+        }
+        p.uses->keep_first(out)
+    }
+    p.scope = scope.parent
+    var v: u32 = p.scopes[usize(s)].first
+    let keep: bool = (p.scopes[usize(s)].flags & SF_DYNAMIC) != 0
+    for v != 0 {
+        let index: usize = usize(v - 1)
+        if keep {
+            p.variables[index].flags |= VF_CAPTURED
+            // The code of an `eval` may look for it before it is ready.
+            let kind: u8 = p.variables[index].kind
+            let late: bool = kind == VAR_PARAMETER && (function.flags & FN_SIMPLE) == 0
+            if (is_lexical(kind) && kind != VAR_IMPORT) || late {
+                p.variables[index].flags |= VF_CHECKED
+            }
+        }
+        p.declared[usize(p.variables[index].name)] = p.variables[index].before
+        v = p.variables[index].next
+    }
+    if (
+        (scope.kind == SCOPE_BLOCK || scope.kind == SCOPE_SWITCH || scope.kind == SCOPE_CATCH)
+        && scope.functions != 0
+        && !p.strict
+    ) {
+        p->hoist_functions(scope.functions)
+    }
+}
+
+// Names that no object can have: `this`, private names.
+fn (p: Parser).is_unspeakable(name: u32) bool {
+    return (
+        name == W_LEXICAL_THIS
+        || name == W_NEW_TARGET
+        || (p.names[usize(name)].length > 0 && p.text[usize(p.names[usize(name)].at)] == '#')
+    )
+}
+
+// With `eval` in a function everything it could name must exist.
+fn (p: mut Parser)->declare_implicit(s: u32, scope: Scope) {
+    for name in [W_ARGUMENTS, W_LEXICAL_THIS, W_NEW_TARGET, W_PRIVATE_CONSTRUCTOR] {
+        let kind: u8 = Parser.implicit_kind(scope, name)
+        if name == W_ARGUMENTS && scope.kind == SCOPE_MODULE {
+            continue
+        }
+        let v: u32 = p.declared[usize(name)]
+        if kind != VAR_NONE && (v == 0 || p.variables[usize(v - 1)].scope != s) {
+            let added: u32 = p->add_variable(s, name, kind, 0)
+            p.variables[usize(added)].flags |= VF_CAPTURED
+        }
+    }
+}
+
+// Functions declared in a block of sloppy code are variables of the function around it too, unless
+// something between has the name (annex B.3.3).
+fn (p: mut Parser)->hoist_functions(first: u32) {
+    var node: u32 = first
+    for node != 0 {
+        let n: Node = p.nodes[usize(node)]
+        node = n.c
+        let f: Function = p.functions[usize(p.extra[usize(n.a)])]
+        if (f.flags & (FN_ASYNC | FN_GENERATOR)) != 0 {
+            continue
+        }
+        var known: u32 = p.declared[usize(f.name)]
+        var place: u32 = NO_VAR
+        for {
+            if known == 0 {
+                break
+            }
+            let v: Variable = p.variables[usize(known - 1)]
+            if p.scopes[usize(v.scope)].function != p.function {
+                known = 0
+                break
+            }
+            if v.scope == p.var_scope {
+                if is_lexical(v.kind) || v.kind == VAR_PARAMETER {
+                    place = 0
+                } else {
+                    place = known
+                }
+                break
+            }
+            if v.kind != VAR_CATCH {
+                place = 0
+                break
+            }
+            known = v.before
+        }
+        if place == NO_VAR {
+            place = p->declare_var(f.name, VAR_VAR, 0) + 1
+        }
+        p.extra[usize(n.a) + 1] = place
+    }
+}
+
+// Something called `eval` is called: the names of all scopes around must be there when it runs.
+fn (p: mut Parser)->note_eval() {
+    p->note_dynamic()
+    if !p.strict {
+        p.scopes[usize(p.var_scope)].flags |= SF_GROWS
+    }
+    var f: u32 = p.function
+    for {
+        p.functions[usize(f)].flags |= FN_EVAL
+        if (p.functions[usize(f)].flags & FN_ARROW) == 0 {
+            return
+        }
+        f = p.scopes[usize(p.scopes[usize(p.functions[usize(f)].scope)].parent)].function
+    }
+}
+
+fn (p: mut Parser)->note_dynamic() {
+    var s: u32 = p.scope
+    for {
+        p.scopes[usize(s)].flags |= SF_DYNAMIC
+        if s == 0 {
+            return
+        }
+        s = p.scopes[usize(s)].parent
+    }
+}

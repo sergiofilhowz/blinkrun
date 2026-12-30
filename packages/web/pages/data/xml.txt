@@ -1,0 +1,35 @@
+1 await doc(`<html ${X}><head><script ${far(\"'a'\")}></script><script>${s	\"a | b | c | d\"
+2 await doc(`<html ${X}><head><script>${say(seen)}</script><title>t</tit	\"loading 3 | loading 7\"
+3 await doc(`<html ${X}><head><script defer=\"\" ${far(\"'defer'\")}></scrip	\"defer | inline | \"
+4 { const [d, s] = await doc(`<html ${X}><head><script>${say(\"'first'\")}	[object Array][\"first\",1,1]
+5 await doc(`<svg xmlns=\"http://www.w3.org/2000/svg\"><script>${say(\"docu	\"1 | 1\"
+6 await doc(`<html ${X}><body><script>document.body.append('added'); ${s	\"added | 4\"
+7 await doc(`<html ${X}><body><script>try { document.write('x'); } catch	\"InvalidStateError: Failed to execute 'write' on 'Document': Only HTML documents support write().\"
+8 await doc(`<html ${X}><body><script>Promise.resolve().then(() => { ${s	\"now | micro | next\"
+9 await doc(`<html ${X}><body><script><![CDATA[ if (1 < 2) ${say(\"'cdata	\"cdata\"
+10 await doc(`<html ${X}><head><script>window.stop(); ${say(\"'stopped'\")}	THROWS Error: TIMEOUT
+11 later(`<html ${X}><head><script type=\"module\">${say(\"'module'\")}</scri	\"inline | load\"
+12 later(`<html ${X}><head><script type=\"module\" src=\"data:text/javascrip	\"inline | load\"
+13 later(`<html ${X}><head><script defer=\"\" ${far(\"'defer'\")}></script></	\"defer | inline | load\"
+14 later(`<html ${X}><head><script>document.addEventListener('DOMContentL	\"inline | dcl | async | load\"
+15 later(`<html ${X}><head><script>document.addEventListener('DOMContentL	\"defer | inline | dcl | load\"
+16 later(`<html ${X}><head><script>setTimeout(() => parent.said.push(docu	\"stopped | complete\"
+17 later(`<html ${X}><head><script>window.said = 1; const l = document.cr	\"after | never | load\"
+18 root(await doc([bytes(0xEF, 0xBB, 0xBF), '<r>é</r>'], 'text/xml'))	[object Array][\"UTF-8\",\"é\",null]
+19 root(await doc(wide('<r>é</r>', false, true), 'text/xml'))	[object Array][\"UTF-16LE\",\"é\",null]
+20 root(await doc(wide('<r>é</r>', true, true), 'text/xml'))	[object Array][\"UTF-16BE\",\"é\",null]
+21 root(await doc(wide('<?xml version=\"1.0\"?><r>é</r>', false, false), 't	[object Array][\"UTF-16LE\",\"é\",null]
+22 root(await doc(wide('<?xml version=\"1.0\"?><r>é</r>', true, false), 'te	[object Array][\"UTF-16BE\",\"é\",null]
+23 root(await doc(['<?xml version=\"1.0\" encoding=\"windows-1252\"?><r>', by	[object Array][\"windows-1252\",\"é\",\"windows-1252\"]
+24 root(await doc(['<?xml version=\"1.0\" encoding=\"utf-16\"?><r>é</r>'], 't	[object Array][\"UTF-8\",\"é\",\"utf-16\"]
+25 root(await doc(['<r>é</r>'], 'text/xml; charset=windows-1252'))	[object Array][\"windows-1252\",\"Ã©\",null]
+26 root(await doc(['<?xml version=\"1.0\" encoding=\"windows-1252\"?><r>é</r>	[object Array][\"UTF-8\",\"é\",\"windows-1252\"]
+27 await doc([bytes(0xFF, 0xFE, 0, 0), wide('<r/>', false, false)], 'text	\"UTF-16LE\"
+28 { const [d] = await doc(['<meta charset=iso-2022-kr><p>abc'], 'text/ht	[object Array][\"replacement\",\"�\",0]
+29 { const [d] = await doc(['<p>abc'], 'text/html; charset=hz-gb-2312'); 	[object Array][\"replacement\",\"�\",0]
+30 { const r = new FileReader(); r.readAsText(new Blob(['abc']), 'iso-202	\"�\"
+31 new TextDecoder('iso-2022-kr')	THROWS RangeError: Failed to construct 'TextDecoder': The encoding label provided ('iso-2022-kr') is invalid.
+32 new TextDecoder('replacement')	THROWS RangeError: Failed to construct 'TextDecoder': The encoding label provided ('replacement') is invalid.
+33 { const f = document.createElement('form'); f.acceptCharset = 'iso-202	\"about:blank?_charset_=replacement&a=%C3%A9\"
+34 [...new URLSearchParams({ '\\uD835x': '1', xx: '2', '\\uD83Dx': '3' })]	[object Array][[\"�x\",\"3\"],[\"xx\",\"2\"]]
+35 [...await new Response('\\uFEFFtest=\\uFEFF', { headers: { 'content-type	[object Array][[\"feff,74,65,73,74\",\"feff\"]]

@@ -1,0 +1,17 @@
+name    = "play"
+version = "0.1.0"
+public  = ["aria", "browser", "coding", "fake", "os", "pattern", "selector", "syntax", "wire", "zip"]
+
+[c]
+sources = ["lib/library.c", "at_once.c"]
+
+[deps]
+css  = { path = "../css" }
+dom  = { path = "../dom" }
+gfx  = { path = "../gfx" }
+jsvm   = { path = "../js" }
+jslib = { path = "../jslib" }
+keys = { path = "../keys" }
+net  = { path = "../net" }
+text = { path = "../text" }
+web  = { path = "../web" }

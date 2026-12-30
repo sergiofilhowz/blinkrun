@@ -1,0 +1,403 @@
+import net::url
+import std::math
+import std::mem
+import web
+
+// Navigations and what a frame's document has reached: `goto`, `reload`, `goBack`, `setContent` and
+// the load states.
+
+// How long a frame must have no request for `networkidle`.
+const QUIET: f64 = 500
+
+pub struct Navigation {
+    pub until: String = "load",
+    pub timeout: f64 = 0,
+    pub referrer: String = "",
+    // `extraHTTPHeaders` have another one.
+    pub is_told_twice: bool = false,
+}
+
+fn (p: mut Page)->reach(frame: u32, state: String) {
+    var data = Record.new()
+    data->text("state", state)
+    p->say("loadstate", p.frame_id(frame), data->data())
+}
+
+// The states of a frame are kept from the moment it is there.
+fn (p: mut Page)->note_frame(frame: u32) {
+    if !p.states.contains(frame) {
+        p.states->put(frame, FrameStates{ quiet_since: p.now, .. })
+    }
+}
+
+fn (p: mut Page)->state_of_frame(frame: u32) mut FrameStates in p {
+    p->note_frame(frame)
+    let found: ?mut FrameStates = mut p.states->get(frame)
+    if found == null {
+        panic("play: a frame without states")
+    }
+    return found
+}
+
+// The empty document of a page that the test opened has loaded when the test gets it.
+fn (p: mut Page)->is_there_empty(now: f64) {
+    p.now = now
+    let states: mut FrameStates = mut p->state_of_frame(web::MAIN_FRAME)
+    states.parsed = true
+    states.loaded = true
+    states.idle = false
+    states.quiet_since = now
+    p->reach(web::MAIN_FRAME, "domcontentloaded")
+    p->reach(web::MAIN_FRAME, "load")
+}
+
+// Whether a frame has come as far as `until` says.
+fn (p: Page).has_reached(frame: u32, until: String) bool {
+    let states: ?FrameStates = p.states.get(frame)
+    if states == null {
+        return false
+    }
+    match until {
+        "commit" => return true
+        "domcontentloaded" => return states.parsed
+        "networkidle" => return states.idle
+        _ => return states.loaded
+    }
+}
+
+// ---- operations ---------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->goto(id: u32, frame: u32, url: String, how: Navigation) {
+    if how.is_told_twice {
+        p->fail(id, not_begun("\"referer\" is already specified as extra HTTP header", url, how))
+        return
+    }
+    let number: u32 = p.tab->navigate(frame, url, how.referrer, web::NavigationKind.Push)
+    p->wait_for_navigation(id, frame, number, url, how)
+}
+
+pub fn (p: mut Page)->reload(id: u32, how: Navigation) {
+    let main: ?web::Frame = p.frame_record(web::MAIN_FRAME)
+    let url: String
+    if main != null {
+        url = main.url.clone()
+    } else {
+        url = "about:blank"
+    }
+    let number: u32 = p.tab->navigate(web::MAIN_FRAME, url, "", web::NavigationKind.Reload)
+    p->wait_for_navigation(id, web::MAIN_FRAME, number, url, how)
+}
+
+pub fn (p: mut Page)->go(id: u32, delta: i32, how: Navigation) {
+    let number: u32 = p.tab->go(delta)
+    if number == 0 {
+        p->settle(id, Data.Null)
+        return
+    }
+    p->wait_for_navigation(id, web::MAIN_FRAME, number, "", how)
+}
+
+fn is_address(text: String) bool {
+    return url::Url.parse(text, null) != null
+}
+
+// A `goto` that came to nothing before anything was asked for.
+fn not_begun(message: String, url: String, how: Navigation) Failure {
+    var log = List<String>.new()
+    log->push("navigating to \"${url}\", waiting until \"${how.until}\"")
+    return Failure{ message: message.clone(), log: own log, .. }
+}
+
+fn (p: mut Page)->wait_for_navigation(
+    id: u32,
+    frame: u32,
+    number: u32,
+    url: String,
+    how: Navigation,
+) {
+    if number == 0 {
+        if !is_address(url) {
+            p->fail(
+                id,
+                not_begun(
+                    "Protocol error (Page.navigate): Cannot navigate to invalid URL",
+                    url,
+                    how,
+                ),
+            )
+            return
+        }
+        if p.tab.frame(frame) == null {
+            p->fail(id, not_begun("Frame was detached", url, how))
+            return
+        }
+        // The page was asked (`beforeunload`), and stays.
+        p->fail(id, not_begun("net::ERR_ABORTED at ${url}", url, how))
+        return
+    }
+    let work = Work.Navigate{
+        navigation: number,
+        until: how.until.clone(),
+        url: url.clone(),
+        committed: false,
+        request: 0,
+    }
+    var wait: Wait = Wait.new(id, own work, Options{ timeout: how.timeout, .. }, p.now)
+    wait.frame = frame
+    if url != "" {
+        wait.log->say("navigating to \"${url}\", waiting until \"${how.until}\"")
+    } else {
+        wait.log->say("waiting for navigation until \"${how.until}\"")
+    }
+    p.waits->push(own wait)
+}
+
+pub fn (p: mut Page)->set_content(id: u32, frame: u32, html: String, how: Navigation) {
+    p.states->put(frame, FrameStates{ quiet_since: p.now, .. })
+    p.tab->set_content(frame, html)
+    let work = Work.Content{ until: how.until.clone() }
+    var wait: Wait = Wait.new(id, own work, Options{ timeout: how.timeout, .. }, p.now)
+    wait.frame = frame
+    wait.log->say("setting frame content, waiting until \"${how.until}\"")
+    p.waits->push(own wait)
+}
+
+fn (p: Page).try_navigate(w: Wait) Outcome {
+    match w.work {
+        Work.Navigate => {
+            if w.work.committed && p.has_reached(w.frame, w.work.until) {
+                return Outcome.Done{ data: Data.Number{ n: f64(w.work.request) } }
+            }
+        }
+        _ => {}
+    }
+    return Outcome.Later
+}
+
+fn (p: Page).try_content(w: Wait) Outcome {
+    match w.work {
+        Work.Content => {
+            if p.has_reached(w.frame, w.work.until) {
+                return done()
+            }
+        }
+        _ => {}
+    }
+    return Outcome.Later
+}
+
+fn (p: Page).try_load(w: Wait) Outcome {
+    match w.work {
+        Work.Load => {
+            if p.has_reached(w.frame, w.work.state) {
+                return done()
+            }
+        }
+        _ => {}
+    }
+    return Outcome.Later
+}
+
+// ---- what the page tells ------------------------------------------------------------------------------------------
+
+// A frame shows a new document, or its address changed within the old one.
+fn (p: mut Page)->committed(
+    frame: u32,
+    navigation: u32,
+    fetch: u32,
+    same_document: bool,
+    url: String,
+) {
+    let it: ?web::Frame = p.frame_record(frame)
+    let name: String
+    if it != null {
+        name = it.name.clone()
+    } else {
+        name = ""
+    }
+    let request: u64
+    if fetch != 0 {
+        request = p.request_id(p.finals.get(fetch) ?? fetch)
+    } else {
+        request = 0
+    }
+    if !same_document {
+        p.documents->put(frame, p.document_in(frame) + 1)
+        p->forget_document(frame)
+        let requests: u32 = p->state_of_frame(frame).requests
+        p.states->put(frame, FrameStates{ requests: requests, quiet_since: p.now, .. })
+    }
+    if p.loading.get(frame) == navigation || !same_document {
+        if p.loading->remove(frame) == null {}
+    }
+    if frame == web::MAIN_FRAME {
+        p->remark("at ${url}")
+    }
+    var data = Record.new()
+    data->text("url", url)
+    data->text("name", name)
+    data->number("request", f64(request))
+    data->flag("sameDocument", same_document)
+    p->say("framenavigated", p.frame_id(frame), data->data())
+    p->end_navigations(frame, navigation, request, same_document, url)
+}
+
+// Tells the operations that wait for a navigation of the frame.
+fn (p: mut Page)->end_navigations(
+    frame: u32,
+    navigation: u32,
+    request: u64,
+    same_document: bool,
+    url: String,
+) {
+    var left: List<Wait> = mem::replace(mut p.waits, List<Wait>.new())
+    for let next = left->pop_first() {
+        var wait: Wait = own next
+        var broken_by: ?String = null
+        if wait.frame == frame {
+            match wait.work {
+                Work.Navigate => {
+                    if wait.work.navigation == navigation {
+                        if same_document {
+                            p->settle(wait.id, Data.Number{ n: 0 })
+                            continue
+                        }
+                        wait.work.committed = true
+                        wait.work.request = request
+                        if wait.work.url == "" {
+                            wait.log->say("  navigated to \"${url}\"")
+                        }
+                    } else if !wait.work.committed && !same_document {
+                        broken_by = "Navigation to \"${wait.work.url}\" is interrupted by another navigation to \"${url}\""
+                    }
+                }
+                _ => {}
+            }
+        }
+        if broken_by != null {
+            var failure: Failure = Failure.plain(broken_by)
+            failure.log = own wait.log.lines
+            p->fail(wait.id, own failure)
+            continue
+        }
+        p.waits->push(own wait)
+    }
+}
+
+fn (p: mut Page)->navigation_failed(frame: u32, navigation: u32, url: String, words: String) {
+    if p.loading->remove(frame) == null {}
+    var data = Record.new()
+    // The frame shows what it showed.
+    let here: ?web::Frame = p.frame_record(frame)
+    if here != null {
+        data->text("url", here.url)
+        data->text("name", here.name)
+    } else {
+        data->text("url", url)
+        data->text("name", "")
+    }
+    data->number("request", 0)
+    data->flag("sameDocument", false)
+    data->text("error", words)
+    p->say("framenavigated", p.frame_id(frame), data->data())
+    var left: List<Wait> = mem::replace(mut p.waits, List<Wait>.new())
+    for let next = left->pop_first() {
+        let wait: Wait = own next
+        var is_it: bool = false
+        match wait.work {
+            Work.Navigate => is_it = wait.frame == frame && wait.work.navigation == navigation
+            _ => {}
+        }
+        if !is_it {
+            p.waits->push(own wait)
+            continue
+        }
+        var failure: Failure = Failure.plain("${words} at ${url}")
+        if p.downloading == frame {
+            failure.message = "Download is starting"
+        } else if p.tab.frame(frame) == null {
+            failure.message = "Frame was detached"
+        }
+        failure.log = own wait.log.lines
+        p->fail(wait.id, own failure)
+    }
+    p.downloading = null
+}
+
+fn (p: mut Page)->loaded(frame: u32, state: web::LoadState) {
+    let states: mut FrameStates = mut p->state_of_frame(frame)
+    match state {
+        web::LoadState.DomContentLoaded => {
+            states.parsed = true
+            p->reach(frame, "domcontentloaded")
+        }
+        web::LoadState.Load => {
+            states.loaded = true
+            p->reach(frame, "load")
+        }
+    }
+}
+
+// ---- quiet ----------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->request_began(frame: u32) {
+    let states: mut FrameStates = mut p->state_of_frame(frame)
+    states.requests += 1
+}
+
+pub fn (p: mut Page)->request_ended(frame: u32) {
+    let now: f64 = p.now
+    let states: mut FrameStates = mut p->state_of_frame(frame)
+    if states.requests > 0 {
+        states.requests -= 1
+    }
+    states.quiet_since = now
+}
+
+// Finds the frames that have been quiet long enough: the frame itself and all below it.
+fn (p: mut Page)->settle_quiet() {
+    for frame in p.tab.frames() {
+        let since: ?f64 = p.quiet_since(frame.id)
+        if since != null && p.now >= since + QUIET {
+            let states: mut FrameStates = mut p->state_of_frame(frame.id)
+            states.idle = true
+            p->reach(frame.id, "networkidle")
+        }
+    }
+}
+
+// Since when a frame that isn't idle yet has no request under way; null while it has one, or isn't
+// parsed.
+fn (p: Page).quiet_since(id: u32) ?f64 {
+    let states: ?FrameStates = p.states.get(id)
+    if states == null || states.idle || !states.parsed || states.requests > 0 {
+        return null
+    }
+    var since: f64 = states.quiet_since
+    for frame in p.tab.frames() {
+        if frame.parent != id {
+            continue
+        }
+        let below: ?FrameStates = p.states.get(frame.id)
+        if below == null || below.idle {
+            continue
+        }
+        let inner: ?f64 = p.quiet_since(frame.id)
+        if inner == null {
+            return null
+        }
+        since = math::max(since, inner)
+    }
+    return since
+}
+
+fn (p: Page).next_quiet() f64 {
+    var first: f64 = never()
+    for frame in p.tab.frames() {
+        let since: ?f64 = p.quiet_since(frame.id)
+        if since != null {
+            first = math::min(first, since + QUIET)
+        }
+    }
+    return first
+}

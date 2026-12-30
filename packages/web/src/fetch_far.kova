@@ -1,0 +1,87 @@
+import jsvm
+
+// What the document of another frame made and a native of here takes as if it were its own:
+// `fetch(new frame.Request(url))`, a body that is a stream over there. Values like blobs are copied
+// by `here`.
+
+// Whether an object lives in the realm of another frame, whose document this one may look into.
+pub fn (p: Page).is_far(vm: jsvm::Vm, value: jsvm::Value) bool {
+    if p.remote.known.len() == 0 || !value.is_object() {
+        return false
+    }
+    let name: ?RemoteName = p.remote_name(vm, value)
+    return name != null && name.realm != 0 && p.sees_into(name.frame)
+}
+
+// A request of here with all that one of another frame is, for the time that something reads it; 0
+// when that is no request. Its body comes along, and is used over there.
+fn (p: mut Page)->request_from_far(vm: mut jsvm::Vm, far: jsvm::Value) u32!jsvm::Thrown {
+    let name: ?RemoteName = p.remote_name(vm, far)
+    if name == null || !p.is_far(vm, far) || try p->class_far(mut vm, name) != CLASS_REQUEST {
+        return 0
+    }
+    let ask = RemoteAsk{ what: ASK_REQUEST, name: name, given: List<Passed>.new(), property: null }
+    let answer: RemoteAnswer = try p->ask_realm(mut vm, name.frame, ask)
+    let parts: ?RequestParts = answer.request.clone()
+    if parts == null {
+        return 0
+    }
+    let used: bool = p->bring_in(mut vm, answer.values[0]) == jsvm::TRUE
+    let stream: jsvm::Value = p->bring_in(mut vm, answer.values[1])
+    let follows: u32
+    if parts.follows != 0 {
+        let signal: jsvm::Value = try vm->get_named(mut p, far, "signal")
+        follows = try p->handle_from_far(mut vm, signal, CLASS_ABORT_SIGNAL, CLASS_ABORT_SIGNAL)
+    } else {
+        follows = 0
+    }
+    let body: u32
+    if parts.body != null {
+        var state = BodyState{ bytes: parts.body.bytes.clone(), used: used, .. }
+        if !stream.is_undefined() {
+            state.stream = try p->stream_from_far(mut vm, stream)
+            state.given = true
+        }
+        body = p->add_body(own state)
+    } else {
+        body = 0
+    }
+    let made: u32 = p->keep_request(parts, body)
+    p.data.requests->at(made).follows = follows
+    return made
+}
+
+// In the realm of the request: its parts, whether its body was used, and the stream that a script
+// gave as its body.
+fn (p: mut Page)->request_for_far(vm: mut jsvm::Vm, object: jsvm::Value) RemoteAnswer!jsvm::Thrown {
+    let from: u32 = u32.wrap(vm.host_data(object))
+    let body: u32 = p.data.requests.at(from).body
+    let used: bool = try p->is_body_taken(mut vm, body)
+    var parts: RequestParts = try p->first_parts(mut vm, jsvm::UNDEFINED, from, 0)
+    parts.list = p.data.headers.at(p.data.requests.at(from).headers).list.clone()
+    var stream: jsvm::Value = jsvm::UNDEFINED
+    if body != 0 && !used {
+        let taken: GivenBody = p->take_body(body)
+        stream = taken.stream
+        parts.body = GivenBody{ bytes: taken.bytes.clone(), .. }
+    } else if body != 0 {
+        parts.body = GivenBody{ bytes: List<u8>.new(), .. }
+    }
+    var answer = RemoteAnswer{ request: own parts, .. }
+    answer.values->push(Passed.Plain{ value: jsvm::Value.boolean(used) })
+    answer.values->push(p->pass_out(mut vm, stream))
+    return answer
+}
+
+// A stream of here that hands on what one of another frame gives; any other value as it is.
+fn (p: mut Page)->stream_from_far(vm: mut jsvm::Vm, value: jsvm::Value) jsvm::Value!jsvm::Thrown {
+    if !p.is_far(vm, value) {
+        return value
+    }
+    return try p->call_library(mut vm, "far.js", "streamHere", [value])
+}
+
+// `is_far` for lib/*.js.
+pub fn (p: Page).internals_is_far(vm: jsvm::Vm, value: jsvm::Value) bool {
+    return p.is_far(vm, value)
+}

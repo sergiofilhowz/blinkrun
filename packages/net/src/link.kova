@@ -1,0 +1,283 @@
+// An open connection, plain or secure, and the bytes read ahead of what was asked for.
+
+import net::http1
+import net::tls
+import net::url
+import std
+import std::net
+
+enum LinkReader {
+    Plain {
+        half: net::ReadHalf,
+    },
+    Secure {
+        half: tls::Connection,
+    },
+}
+
+enum LinkWriter {
+    Plain {
+        half: net::WriteHalf,
+    },
+    Secure {
+        half: tls::WriteHalf,
+    },
+}
+
+const BUFFER: usize = 65536
+
+struct Link {
+    reader: LinkReader,
+    writer: LinkWriter,
+    // Where it goes, as `Response.address`.
+    address: String,
+    // What came, from `at` to `end`; the room behind it is for the next read.
+    buffer: List<u8>,
+    at: usize,
+    end: usize,
+    // Whether an exchange has ended on it.
+    used: bool,
+}
+
+fn (r: mut LinkReader)->read(buf: mut []u8, io: std::Io) ?[]u8!std::IoError in buf {
+    match r {
+        LinkReader.Plain => return try r.half->read(mut buf, io)
+        LinkReader.Secure => return try r.half->read(mut buf, io)
+    }
+}
+
+fn (w: mut LinkWriter)->write(bytes: []u8, io: std::Io) !std::IoError {
+    match w {
+        LinkWriter.Plain => try w.half->write(bytes, io)
+        LinkWriter.Secure => try w.half->write(bytes, io)
+    }
+}
+
+fn failure_of(cause: std::IoError) Failure {
+    match cause {
+        std::IoError.Refused => return Failure.ConnectionRefused
+        std::IoError.Reset => return Failure.ConnectionReset
+        std::IoError.UnexpectedEof => return Failure.ConnectionClosed
+        std::IoError.UnknownHost => return Failure.NameNotResolved
+        std::IoError.TimedOut => return Failure.TimedOut
+        std::IoError.Cancelled => return Failure.Aborted
+        std::IoError.CertificateExpired => return Failure.CertificateExpired
+        std::IoError.CertificateUntrusted => return Failure.CertificateUntrusted
+        std::IoError.CertificateWrongName => return Failure.CertificateWrongName
+        std::IoError.TlsFailed => return Failure.TlsProtocol
+        _ => return Failure.ConnectionFailed
+    }
+}
+
+struct Route {
+    conn: net::Connection,
+    address: String,
+}
+
+// Connects to the host of `u`. `localhost` means this machine, whatever the name service says.
+fn open_route(u: url::Url, io: std::Io) Route!Failure {
+    let port: u16 = u.connection_port() ?? 80
+    let host: String = u.hostname().trim_suffix(".")
+    var addresses = List<String>.new()
+    if host == "localhost" || host.ends_with(".localhost") {
+        addresses->push("127.0.0.1:${port}")
+        addresses->push("[::1]:${port}")
+    } else {
+        addresses->push("${host}:${port}")
+    }
+    var last: Failure = Failure.ConnectionFailed
+    for address in addresses {
+        let opened: net::Connection!std::IoError = net::Connection.open(address, io)
+        if opened.error == null {
+            let known: String
+            if url::is_loopback(u.hostname()) || url::is_ip_address(u.hostname()) {
+                known = address.clone()
+            } else {
+                known = ""
+            }
+            return Route{ conn: own opened, address: own known }
+        }
+        last = failure_of(opened.error)
+        if last != Failure.ConnectionRefused {
+            break
+        }
+    }
+    return last
+}
+
+// Asks a proxy for a tunnel to the host of `u`.
+fn (route: mut Route)->open_tunnel(u: url::Url, proxy: Proxy, io: std::Io) !Failure {
+    let target: String = "${u.hostname()}:${u.connection_port() ?? 443}"
+    var ask = "CONNECT ${target} HTTP/1.1\r\nHost: ${target}\r\nProxy-Connection: keep-alive\r\n"
+    if proxy.authorization.len() > 0 {
+        ask->append("Proxy-Authorization: ${proxy.authorization}\r\n")
+    }
+    ask->append("\r\n")
+    let sent: !std::IoError = route.conn->write(ask.bytes(), io)
+    if sent.error != null {
+        return failure_of(sent.error)
+    }
+    var answer = List<u8>.new()
+    var buffer = [4096]u8.filled(0)
+    for {
+        let got: ?[]u8!std::IoError = route.conn->read(mut buffer, io)
+        if got.error != null {
+            return failure_of(got.error)
+        }
+        if got == null {
+            return Failure.TunnelFailed
+        }
+        answer->append(got)
+        let head: ?http1::ResponseHead!http1::WireError = http1::parse_response(answer, 0)
+        if head.error != null {
+            return Failure.TunnelFailed
+        }
+        if head == null {
+            continue
+        }
+        if head.status / 100 != 2 || answer.len() > head.length {
+            return Failure.TunnelFailed
+        }
+        return
+    }
+}
+
+// Opens a connection for `request`, noting when each step came.
+fn (p: Pool).open_link(request: Request, marks: mut Marks, io: std::Io) Link!Failure {
+    marks.connect_start = marks.since(io)
+    let secure: bool = request.url.scheme() == "https" || request.url.scheme() == "wss"
+    let proxy: ?Proxy = request.proxy
+    let route: Route
+    if proxy == null {
+        route = try open_route(request.url, io)
+    } else {
+        let to_proxy: Route!Failure = open_route(proxy.url, io)
+        if to_proxy.error != null {
+            if to_proxy.error == Failure.Aborted || to_proxy.error == Failure.TimedOut {
+                return to_proxy.error
+            }
+            return Failure.ProxyFailed
+        }
+        var through: Route = own to_proxy
+        if secure || request.url.scheme() == "ws" {
+            try through->open_tunnel(request.url, proxy, io)
+        }
+        route = own through
+    }
+    let reader: LinkReader
+    let writer: LinkWriter
+    if secure {
+        marks.secure_start = marks.since(io)
+        let roots: ?tls::Roots = try p.roots_for(request, io)
+        let shaken: tls::Connection!std::IoError = tls::Connection.client(
+            own route.conn,
+            request.url.hostname(),
+            roots,
+            io,
+        )
+        if shaken.error != null {
+            return failure_of(shaken.error)
+        }
+        let halves: ?tls::Halves = (own shaken).split()
+        if halves == null {
+            return Failure.TlsProtocol
+        }
+        reader = LinkReader.Secure{ half: own halves.reader }
+        writer = LinkWriter.Secure{ half: own halves.writer }
+    } else {
+        let halves: net::Halves = (own route.conn).split()
+        reader = LinkReader.Plain{ half: own halves.reader }
+        writer = LinkWriter.Plain{ half: own halves.writer }
+    }
+    marks.connect_end = marks.since(io)
+    return Link{
+        reader: own reader,
+        writer: own writer,
+        address: own route.address,
+        buffer: List<u8>.filled(BUFFER, 0),
+        at: 0,
+        end: 0,
+        used: false,
+    }
+}
+
+// The certificates to trust, null for any. The system's are read once.
+fn (p: Pool).roots_for(request: Request, io: std::Io) ?tls::Roots!Failure {
+    if request.any_certificate {
+        return null
+    }
+    lock p.roots {
+        if p.roots != null {
+            return p.roots.clone()
+        }
+    }
+    let read: tls::Roots!std::IoError = tls::Roots.system(io)
+    if read.error != null {
+        return Failure.CertificateUntrusted
+    }
+    lock mut p.roots {
+        p.roots.* = read.clone()
+    }
+    return read
+}
+
+fn (l: Link).is_secure() bool {
+    match l.reader {
+        LinkReader.Plain => return false
+        LinkReader.Secure => return true
+    }
+}
+
+// Bytes that came and weren't used.
+fn (l: Link).ahead() []u8 in l {
+    return l.buffer[l.at..<l.end]
+}
+
+fn (l: mut Link)->skip(count: usize) {
+    l.at += count
+    if l.at == l.end {
+        l.at = 0
+        l.end = 0
+    }
+}
+
+// Reads once more, behind what is there; false at the end of the stream.
+fn (l: mut Link)->more(io: std::Io) bool!std::IoError {
+    if l.end == l.buffer.len() {
+        if l.at > 0 {
+            let rest: List<u8> = l.buffer[l.at..<l.end].clone()
+            l.buffer[..<rest.len()] = rest
+            l.at = 0
+            l.end = rest.len()
+        } else {
+            l.buffer->append(List<u8>.filled(l.buffer.len(), 0))
+        }
+    }
+    let got: ?[]u8 = try l.reader->read(mut l.buffer[l.end..], io)
+    if got == null {
+        return false
+    }
+    l.end += got.len()
+    return true
+}
+
+// Whether an idle connection is still good: its server has neither ended it nor said something
+// unasked. One that ends it without a word may still read what comes, so a request written there
+// arrives, and then once more over the next connection. Chromium looks before every request. Here a
+// look takes 60 µs, a thread's start, so it is for requests that must not come twice.
+fn (l: mut Link)->is_quiet(io: std::Io) bool {
+    // A deadline won't do: one that is over stops the read before it has looked, and the shortest
+    // other one takes a millisecond.
+    let enough = std::Stop.new()
+    let io_look: std::Io = io.until(enough)
+    let is_quiet: bool
+    taskgroup (io) {
+        spawn end_look(enough)
+        is_quiet = l->more(io_look).error == std::IoError.Cancelled
+    }
+    return is_quiet && l.ahead().len() == 0
+}
+
+fn end_look(enough: std::Stop) {
+    enough.request()
+}

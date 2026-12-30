@@ -1,0 +1,366 @@
+// How tall the rows and sections of a table are: Blink's `table_layout_utils`, the part of the
+// block axis.
+
+import std
+
+struct RowSize implements std::Equality {
+    size: i32,
+    first_cell: usize,
+    cells: usize,
+    // `NONE` when it depends on contents sized in percent, which only the final layout tells.
+    baseline: i32,
+    // `NO_PERCENT` without one.
+    percent: f32,
+    constrained: bool,
+    has_span_start: bool,
+    collapsed: bool,
+}
+
+struct SectionSize implements std::Equality {
+    first_row: usize,
+    rows: usize,
+    size: i32,
+    percent: f32,
+    constrained: bool,
+    is_body: bool,
+    grew: bool,
+}
+
+// A cell that spans rows, and the block size it needs.
+struct TallCell implements std::Equality {
+    row: usize,
+    rows: usize,
+    size: i32,
+}
+
+fn (a: TallCell).is_in(z: TallCell) bool {
+    return a.row >= z.row && a.row + a.rows <= z.row + z.rows
+}
+
+// `RowspanCell::operator<`: cells inside others come first.
+fn (a: TallCell).goes_first(z: TallCell) bool {
+    if a.row == z.row && a.rows == z.rows {
+        return a.size > z.size
+    }
+    if a.is_in(z) {
+        return true
+    }
+    if z.is_in(a) {
+        return false
+    }
+    return a.row < z.row
+}
+
+// `RowBaselineTabulator`
+struct RowBaseline implements std::Equality {
+    ascent: i32,
+    descent: i32,
+    fallback: i32,
+    by_percent: bool,
+    fallback_by_percent: bool,
+}
+
+const NO_ROW_BASELINE: RowBaseline = RowBaseline{
+    ascent: NONE,
+    descent: NONE,
+    fallback: NONE,
+    by_percent: false,
+    fallback_by_percent: false,
+}
+
+// What a laid out cell tells its row.
+struct CellBaseline implements std::Equality {
+    // The block size on the table's axis.
+    size: i32,
+    // `NONE` for cells that aren't aligned to the baseline, or have none.
+    baseline: i32,
+    // Border and padding at the block end.
+    end: i32,
+    spans: bool,
+    by_percent: bool,
+}
+
+fn (r: mut RowBaseline)->add(c: CellBaseline) {
+    if c.baseline != NONE {
+        r.by_percent = r.by_percent || c.by_percent
+        r.ascent = imax(r.ascent, c.baseline)
+        if c.spans {
+            r.descent = imax(r.descent, 0)
+        } else {
+            r.descent = imax(r.descent, c.size - c.baseline)
+        }
+    }
+    if r.ascent == NONE {
+        r.fallback_by_percent = r.fallback_by_percent || c.by_percent
+        if r.fallback == NONE {
+            r.fallback = c.end
+        } else {
+            r.fallback = imin(r.fallback, c.end)
+        }
+    }
+}
+
+fn (r: RowBaseline).row_size(tallest: i32) i32 {
+    if r.ascent != NONE {
+        return imax(tallest, r.ascent + r.descent)
+    }
+    return tallest
+}
+
+fn (r: RowBaseline).baseline(row_size: i32) i32 {
+    if r.ascent != NONE {
+        return r.ascent
+    }
+    if r.fallback != NONE {
+        return not_negative(row_size - r.fallback)
+    }
+    return 0
+}
+
+fn (r: RowBaseline).waits() bool {
+    if r.ascent != NONE {
+        return r.by_percent
+    }
+    return r.fallback != NONE && r.fallback_by_percent
+}
+
+// How much more room a row needs for its percentage of `whole`.
+fn (r: RowSize).missing(whole: i32) i32 {
+    return not_negative(lu(r.percent * px_of(whole) / 100.0) - r.size)
+}
+
+// Gives each of `list` a part of `room`, by `amounts` of `total` or evenly where that is 0, and
+// what is left to the last. Returns the parts.
+fn parts_of(room: i32, amounts: []i32, total: i32) List<i32> {
+    var out = List<i32>.new()
+    var left: i32 = room
+    for s in amounts {
+        let v: i32
+        if total > 0 {
+            v = mul_div(room, s, total)
+        } else {
+            v = room / i32(amounts.len())
+        }
+        left -= v
+        out->push(v)
+    }
+    if out.len() > 0 {
+        out[out.len() - 1] += left
+    }
+    return out
+}
+
+// `DistributeExcessBlockSizeToRows`: makes `count` rows fill `wanted`. `base` is what percentages
+// are of.
+fn fill_rows(
+    rows: mut List<RowSize>,
+    start: usize,
+    count: usize,
+    wanted: i32,
+    by_span: bool,
+    spacing: i32,
+    base: i32,
+) {
+    if count == 0 {
+        return
+    }
+    var with_spans = List<usize>.new()
+    var lacking = List<usize>.new()
+    var free = List<usize>.new()
+    var empty = List<usize>.new()
+    var full = List<usize>.new()
+    var free_empty = List<usize>.new()
+    var held: usize = 0
+    var total: i32 = 0
+    var lack: i32 = 0
+    var free_total: i32 = 0
+    for i in start..<(start + count) {
+        let row: RowSize = rows[i]
+        total += row.size
+        if by_span && i != start && row.has_span_start {
+            with_spans->push(i)
+        }
+        var is_empty: bool = row.size == 0
+        if row.percent > 0.0 && base != INDEFINITE {
+            let more: i32 = row.missing(base)
+            if more != 0 {
+                lacking->push(i)
+                lack += more
+                is_empty = false
+            }
+        }
+        let constrained: bool = row.constrained && (row.percent < 0.0 || base != INDEFINITE)
+        if is_empty {
+            empty->push(i)
+            if !constrained {
+                free_empty->push(i)
+            }
+        } else {
+            full->push(i)
+            if constrained {
+                held += 1
+            } else {
+                free->push(i)
+                free_total += row.size
+            }
+        }
+    }
+    var room: i32 = wanted - spacing * i32(count - 1) - total
+    if room <= 0 {
+        return
+    }
+    if lacking.len() > 0 {
+        var amounts = List<i32>.new()
+        for i in lacking {
+            amounts->push(rows[i].missing(base))
+        }
+        let given: i32 = imin(lack, room)
+        add_parts(mut rows, lacking, parts_of(given, amounts, lack))
+        // As in Blink, the total goes without what rounding left to the last row.
+        for s in amounts {
+            total += mul_div(given, s, lack)
+        }
+        room -= given
+        if room <= 0 {
+            return
+        }
+    }
+    if with_spans.len() > 0 {
+        add_parts(mut rows, with_spans, parts_of(room, List<i32>.filled(with_spans.len(), 0), 0))
+        return
+    }
+    if free.len() > 0 {
+        add_parts(mut rows, free, parts_of(room, sizes_of(rows, free), free_total))
+        return
+    }
+    if empty.len() > 0 {
+        let only_empty: bool = empty.len() == count
+        if by_span {
+            if only_empty {
+                rows[start + count - 1].size += room
+                return
+            }
+        } else if only_empty || empty.len() + held == count {
+            if free_empty.len() > 0 {
+                empty = own free_empty
+            }
+            for i in empty {
+                rows[i].size = 0
+            }
+            add_parts(mut rows, empty, parts_of(room, List<i32>.filled(empty.len(), 0), 0))
+            return
+        }
+    }
+    if full.len() > 0 {
+        add_parts(mut rows, full, parts_of(room, sizes_of(rows, full), total))
+    }
+}
+
+fn sizes_of(rows: []RowSize, list: []usize) List<i32> {
+    var out = List<i32>.new()
+    for i in list {
+        out->push(rows[i].size)
+    }
+    return out
+}
+
+fn add_parts(rows: mut List<RowSize>, list: []usize, amounts: []i32) {
+    for k in 0..<list.len() {
+        rows[list[k]].size += amounts[k]
+    }
+}
+
+// The size a section with `percent` asks for, or its own.
+fn (s: SectionSize).percent_size(whole: i32) i32 {
+    if s.percent < 0.0 {
+        return s.size
+    }
+    return imax(s.size, lu(s.percent * px_of(whole) / 100.0))
+}
+
+// `DistributeTableBlockSizeToSections`
+fn fill_sections(
+    sections: mut List<SectionSize>,
+    rows: mut List<RowSize>,
+    size: i32,
+    spacing: i32,
+) {
+    if sections.len() == 0 {
+        return
+    }
+    let whole: i32 = not_negative(size - i32(sections.len() + 1) * spacing)
+    var least: i32 = 0
+    var with_percent: i32 = 0
+    var has_body = false
+    for s in sections {
+        least += s.size
+        with_percent += s.percent_size(whole)
+        has_body = has_body || s.is_body
+    }
+    if whole <= least {
+        return
+    }
+    let has_shared: bool = with_percent > least
+    if has_shared {
+        let room: i32 = imin(with_percent, whole) - least
+        var list = List<usize>.new()
+        var amounts = List<i32>.new()
+        for i in 0..<sections.len() {
+            if sections[i].percent >= 0.0 {
+                list->push(i)
+                amounts->push(sections[i].percent_size(whole) - sections[i].size)
+            }
+        }
+        grow_by(mut sections, list, parts_of(room, amounts, with_percent - least))
+        least += room
+    }
+    let room: i32 = whole - least
+    if room > 0 {
+        // Bodies first, and among them those without a height, then those with one, then those in
+        // percent.
+        var list = List<usize>.new()
+        var chosen: i32 = 0
+        for kind in [_]i32([0, 1, 2]) {
+            if list.len() == 0 {
+                chosen = kind
+                for i in 0..<sections.len() {
+                    let s: SectionSize = sections[i]
+                    let mine: i32
+                    if s.percent >= 0.0 {
+                        mine = 2
+                    } else if s.constrained {
+                        mine = 1
+                    } else {
+                        mine = 0
+                    }
+                    if mine == kind && (s.is_body || !has_body) {
+                        list->push(i)
+                    }
+                }
+            }
+        }
+        var amounts = List<i32>.new()
+        var total: i32 = 0
+        for i in list {
+            amounts->push(sections[i].size)
+            total += sections[i].size
+        }
+        if chosen == 2 && !has_shared {
+            // Blink only sums these up when it gave them their percentages.
+            total = 0
+        }
+        grow_by(mut sections, list, parts_of(room, amounts, total))
+    }
+    for s in sections {
+        if s.grew {
+            fill_rows(mut rows, s.first_row, s.rows, s.size, false, spacing, s.size)
+        }
+    }
+}
+
+fn grow_by(sections: mut List<SectionSize>, list: []usize, amounts: []i32) {
+    for k in 0..<list.len() {
+        sections[list[k]].size += amounts[k]
+        sections[list[k]].grew = true
+    }
+}

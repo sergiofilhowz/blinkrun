@@ -1,0 +1,67 @@
+import jsvm
+import jslib::builtins
+import std::math
+import text::intl
+
+// `Intl.PluralRules`.
+
+fn install_plural_rules(vm: mut Vm, at: Installer) {
+    let p: Value = at.class(mut vm, C_PLURAL_RULES, 0, plural_rules_constructor)
+    builtins::method(mut vm, p, "resolvedOptions", 0, plural_rules_resolved)
+    builtins::method(mut vm, p, "select", 1, plural_rules_select)
+    builtins::method(mut vm, p, "selectRange", 2, plural_rules_select_range)
+    builtins::tag(mut vm, p, "Intl.PluralRules")
+}
+
+fn plural_rules_constructor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    try check_new(mut vm, args, C_PLURAL_RULES)
+    let proto: Value = try new_prototype(mut vm, mut host, args, C_PLURAL_RULES)
+    let asked: List<String> = try requested_locales(mut vm, mut host, vm.arg(args, 0))
+    let bag: Value = try coerced_options(mut vm, mut host, vm.arg(args, 1), "Intl.PluralRules")
+    let options: String = try read_options(mut vm, mut host, "PluralRules", bag)
+    let request: String = request_text(PLURALS, asked, options)
+    return try with_formatter(mut vm, proto, C_PLURAL_RULES, request)
+}
+
+fn plural_rules_resolved(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let f: Value = try receiver(mut vm, mut host, args, C_PLURAL_RULES, "resolvedOptions")
+    let place: usize = try formatter_of(mut vm, f)
+    return resolved_at(mut vm, place)
+}
+
+fn plural_rules_select(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let f: Value = try receiver(mut vm, mut host, args, C_PLURAL_RULES, "select")
+    let n: f64 = try vm->to_number(mut host, vm.arg(args, 0))
+    let place: usize = try formatter_of(mut vm, f)
+    let kept: jsvm::Formatter = vm.library.formatters[place].formatter
+    var out = "other"
+    match kept {
+        jsvm::Formatter.Plural => out = kept.plural.select(intl::Decimal.from_f64(n))
+        _ => {}
+    }
+    return vm->string(out)
+}
+
+fn plural_rules_select_range(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let f: Value = try receiver(mut vm, mut host, args, C_PLURAL_RULES, "selectRange")
+    try check_end(mut vm, vm.arg(args, 0), "startRange")
+    try check_end(mut vm, vm.arg(args, 1), "endRange")
+    let from: f64 = try vm->to_number(mut host, vm.arg(args, 0))
+    let to: f64 = try vm->to_number(mut host, vm.arg(args, 1))
+    if math::is_nan(from) {
+        return vm->throw_range("Invalid startRange : NaN")
+    }
+    if math::is_nan(to) {
+        return vm->throw_range("Invalid endRange : NaN")
+    }
+    let place: usize = try formatter_of(mut vm, f)
+    let kept: jsvm::Formatter = vm.library.formatters[place].formatter
+    var out = "other"
+    match kept {
+        jsvm::Formatter.Plural => {
+            out = kept.plural.select_range(intl::Decimal.from_f64(from), intl::Decimal.from_f64(to))
+        }
+        _ => {}
+    }
+    return vm->string(out)
+}

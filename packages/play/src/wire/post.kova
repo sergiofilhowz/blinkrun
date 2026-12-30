@@ -1,0 +1,160 @@
+import std
+import std::mem
+import std::time
+
+// What waits to be written, for every socket, process and worker by its id. The loop puts and never
+// waits; each writing task takes all there is at once, so that many small writes go out as one.
+
+enum Close implements std::Equality {
+    // More may come.
+    Open,
+    // What is there still goes out, then the stream ends.
+    Finish,
+    // What is there still goes out, then the stream begins TLS.
+    Secure,
+    // What is there still goes out, as a kernel does for a socket that was closed, then both sides
+    // end.
+    Drop,
+}
+
+struct Tray {
+    bytes: List<u8>,
+    close: Close,
+    // With `Close.Secure`.
+    wish: ?TlsWish,
+    // The writer sleeps, and wakes when this is requested.
+    asleep: ?std::Stop,
+    // A connection stands behind it; false while it is being made.
+    is_up: bool,
+    // The writer has taken bytes that may not have gone out yet.
+    is_busy: bool,
+}
+
+pub struct Post {
+    trays: std::Mutex<Map<u32, Tray>>,
+}
+
+struct Batch {
+    bytes: List<u8>,
+    close: Close,
+    wish: ?TlsWish,
+}
+
+pub fn Post.new() Post {
+    return Post{ trays: std::Mutex<Map<u32, Tray>>.new(Map<u32, Tray>.new()) }
+}
+
+// From here on `put` knows the id.
+pub fn (p: Post).open(id: u32) {
+    lock mut p.trays {
+        p.trays->put(
+            id,
+            Tray{
+                bytes: List<u8>.new(),
+                close: Close.Open,
+                wish: null,
+                asleep: null,
+                is_up: false,
+                is_busy: false,
+            },
+        )
+    }
+}
+
+// Unknown ids take it and forget it.
+pub fn (p: Post).put(id: u32, bytes: []u8) {
+    lock mut p.trays {
+        let tray: ?mut Tray = mut p.trays->get(id)
+        if tray != null {
+            tray.bytes->append(bytes)
+            let asleep: ?std::Stop = mem::replace(mut tray.asleep, null)
+            if asleep != null {
+                asleep.request()
+            }
+        }
+    }
+}
+
+fn (p: Post).set_close(id: u32, close: Close, wish: own ?TlsWish) {
+    lock mut p.trays {
+        let tray: ?mut Tray = mut p.trays->get(id)
+        if tray != null {
+            tray.close = close
+            tray.wish = own wish
+            let asleep: ?std::Stop = mem::replace(mut tray.asleep, null)
+            if asleep != null {
+                asleep.request()
+            }
+        }
+    }
+}
+
+// Ends the stream after what is there.
+pub fn (p: Post).finish(id: u32) {
+    p.set_close(id, Close.Finish, null)
+}
+
+// A socket is destroyed: false when nothing has to go out any more, and the caller can cut it off.
+pub fn (p: Post).drop(id: u32) bool {
+    var is_waiting = false
+    lock p.trays {
+        let tray: ?Tray = p.trays.get(id)
+        if tray != null {
+            is_waiting = tray.is_up && (tray.is_busy || tray.bytes.len() > 0)
+        }
+    }
+    if is_waiting {
+        p.set_close(id, Close.Drop, null)
+    }
+    return is_waiting
+}
+
+fn (p: Post).is_up(id: u32) {
+    lock mut p.trays {
+        let tray: ?mut Tray = mut p.trays->get(id)
+        if tray != null {
+            tray.is_up = true
+        }
+    }
+}
+
+// Begins TLS after what is there. What is put from now on goes out encrypted.
+pub fn (p: Post).secure(id: u32, wish: own TlsWish) {
+    p.set_close(id, Close.Secure, own wish)
+}
+
+fn (p: Post).forget(id: u32) {
+    lock mut p.trays {
+        if p.trays->remove(id) == null {}
+    }
+}
+
+// Waits for something to write. Null when `io` stopped or nobody will put any more.
+fn (p: Post).take(id: u32, io: std::Io) ?Batch {
+    for !io.cancelled() && !io.timed_out() {
+        let asleep = std::Stop.new()
+        let called: std::Stop = asleep.after(0s)
+        lock mut p.trays {
+            let tray: ?mut Tray = mut p.trays->get(id)
+            if tray == null {
+                return null
+            }
+            if tray.bytes.len() > 0 || tray.close != Close.Open {
+                let batch = Batch{
+                    bytes: mem::replace(mut tray.bytes, List<u8>.new()),
+                    close: tray.close,
+                    wish: mem::replace(mut tray.wish, null),
+                }
+                if tray.close == Close.Secure {
+                    tray.close = Close.Open
+                }
+                tray.is_busy = batch.bytes.len() > 0
+                return batch
+            }
+            tray.is_busy = false
+            tray.asleep = own asleep
+        }
+        if time::sleep(3600s, io.until(called)).error != null {}
+    }
+    return null
+}

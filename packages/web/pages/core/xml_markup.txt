@@ -1,0 +1,61 @@
+html in xml	<a xmlns=\"http://www.w3.org/1999/xhtml\"></a>,<br xmlns=\"http://www.w3.org/1999/xhtml\" />,<script xmlns=\"http://www.w3.org/1999/xhtml\"></script>,<noscript xmlns=\"http://www.w3.org/1999/xhtml\"></noscript>,<textarea xmlns=\"http://www.w3.org/1999/xhtml\"></textarea>
+text	<r a=\"&lt;&quot;&#10;\">1 &amp; 2 &lt; 3 &gt; 4  <b/><!--c--><?p d?><![CDATA[x<y]]></r> 1 &amp; 2 &lt; 3 &gt; 4  <b/><!--c--><?p d?><![CDATA[x<y]]>
+spaces	<p:c xmlns:p=\"urn:b\" p:d=\"1\"/><e xmlns=\"\"/> <p:c xmlns:p=\"urn:b\" p:d=\"1\"/> <e xmlns=\"\"/>
+svg in html	<svg><g></g><path></path></svg>
+svg in xml	<svg xmlns=\"http://www.w3.org/2000/svg\"><g/><path/></svg>http://www.w3.org/2000/svg
+set after	<r><a/>t<B x=\"1\"><c/></B></r>
+set	1 a   | 3 #text   | 1 B  
+set default after	<r xmlns=\"urn:a\"><a/><b xmlns=\"urn:b\"/></r>
+set default	1 a urn:a  | 1 b urn:b 
+set prefix after	<r xmlns:p=\"urn:p\"><p:a p:b=\"1\"/></r>
+set prefix	1 p:a urn:p p
+set outer prefix after	<p:r xmlns:p=\"urn:p\"><p:a/><b/></p:r>
+set outer prefix	1 p:a urn:p p | 1 b  
+set bad after	<r><old/></r>
+set bad	SyntaxError: Failed to set the 'innerHTML' property on 'Element': The provided markup is invalid XML, and therefore cannot be inserted into an XML document.
+set bad entity after	<r><old/></r>
+set bad entity	SyntaxError: Failed to set the 'innerHTML' property on 'Element': The provided markup is invalid XML, and therefore cannot be inserted into an XML document.
+set bad prefix after	<r><q:a/></r>
+set bad prefix	1 q:a  
+set text after	<r>only &lt; text</r>
+set text	3 #text  
+set empty after	<r/>
+set empty	
+set cdata after	<r><![CDATA[a<b]]><!--c--><?p d?></r>
+set cdata	4 #cdata-section   | 8 #comment   | 7 p  
+set declaration after	<r/>
+set declaration	SyntaxError: Failed to set the 'innerHTML' property on 'Element': The provided markup is invalid XML, and therefore cannot be inserted into an XML document.
+set doctype after	<r/>
+set doctype	SyntaxError: Failed to set the 'innerHTML' property on 'Element': The provided markup is invalid XML, and therefore cannot be inserted into an XML document.
+set closes after	<r/>
+set closes	SyntaxError: Failed to set the 'innerHTML' property on 'Element': The provided markup is invalid XML, and therefore cannot be inserted into an XML document.
+set xhtml after	<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><p>1<br /></p></body></html>
+set xhtml	1 body http://www.w3.org/1999/xhtml 
+set xhtml open after	<html xmlns=\"http://www.w3.org/1999/xhtml\"><body></body></html>
+set xhtml open	SyntaxError: Failed to set the 'innerHTML' property on 'Element': The provided markup is invalid XML, and therefore cannot be inserted into an XML document.
+nested	<r xmlns=\"urn:a\" xmlns:p=\"urn:p\"><m xmlns:q=\"urn:q\"><n><p:a/><q:b/><c/></n></m></r>urn:p,urn:q,urn:a
+outer	<r xmlns=\"urn:a\"><x/>y<z/></r>
+outer bad	SyntaxError: Failed to set the 'outerHTML' property on 'Element': The provided markup is invalid XML, and therefore cannot be inserted into an XML document.
+outer root	NoModificationAllowedError: Failed to set the 'outerHTML' property on 'Element': This element's parent is of type '#document', which is not an element node.
+adjacent beforebegin	<r xmlns=\"urn:a\"><x/><m>1</m></r>
+adjacent afterbegin	<r xmlns=\"urn:a\"><m><x/>1</m></r>
+adjacent beforeend	<r xmlns=\"urn:a\"><m>1<x/></m></r>
+adjacent afterend	<r xmlns=\"urn:a\"><m>1</m><x/></r>
+adjacent bad	SyntaxError: Failed to execute 'insertAdjacentHTML' on 'Element': The provided markup is invalid XML, and therefore cannot be inserted into an XML document.
+unsafe	<r><m><x/></m></r>
+getHTML	<m>1<br/></m>
+fragment	urn:a2
+fragment bad	SyntaxError: Failed to execute 'createContextualFragment' on 'Range': The provided markup is invalid XML, and therefore cannot be inserted into an XML document.
+shadow	<b xmlns=\"http://www.w3.org/1999/xhtml\"></b>1http://www.w3.org/1999/xhtml
+template	0|1|<i xmlns=\"http://www.w3.org/1999/xhtml\"></i>|0|1|<template xmlns=\"http://www.w3.org/1999/xhtml\"><b></b></template>
+script	0
+noscript here	1 &lt;b&gt;&amp;<i>x</i> <noscript>&lt;b&gt;&amp;<i>x</i></noscript> &lt;b&gt;&amp;<i>x</i>
+noscript parsed	0  <noscript></noscript> 
+noscript unsafe	0  <noscript></noscript> 
+noscript_template	2 &lt;b&gt;&amp;<i>x</i> <noscript>&lt;b&gt;&amp;<i>x</i></noscript> <b>&x<noscript>&lt;b&gt;&amp;<i>x</i></noscript>
+noscript made	2 &lt;b&gt;&amp;<i>x</i> <noscript>&lt;b&gt;&amp;<i>x</i></noscript> <b>&x
+noscript made fragment	2 &lt;b&gt;&amp;<i>x</i> <noscript>&lt;b&gt;&amp;<i>x</i></noscript> <b>&x
+noscript written	0  <noscript></noscript> 
+noscript_written_open	2 &lt;b&gt;&amp;<i>x</i> <noscript>&lt;b&gt;&amp;<i>x</i></noscript> <b>&x
+noscript moved	<noscript><b></noscript><noscript>&lt;b&gt;</noscript>
+noscript getHTML	<noscript>&lt;b&gt;&amp;<i>x</i></noscript>

@@ -1,0 +1,147 @@
+import jsvm
+import std::math
+import text::date
+
+// The setters of `Date`. Every argument is converted before anything else happens, also for an
+// invalid date.
+
+// What a setter starts with: the first of year, month, day, hour, minute, second, millisecond that
+// it sets. It takes the ones after it too, as far as `count` arguments go.
+fn set_parts(
+    vm: mut Vm,
+    host: mut Host,
+    args: Args,
+    name: String,
+    first: usize,
+    most: u32,
+    local: bool,
+) Value!Thrown {
+    var t: f64 = try this_date(mut vm, mut host, args, name)
+    var given: [7]f64 = [7]f64.filled(0.0)
+    let count: u32 = math::clamp(args.count, 1, most)
+    for i in 0..<count {
+        given[first + usize(i)] = try vm->to_number(mut host, vm.arg(args, i))
+    }
+    if math::is_nan(t) {
+        // Only a year makes a valid date of an invalid one.
+        if first != 0 {
+            return jsvm::Value.number(t)
+        }
+        t = 0.0
+    } else if local {
+        t = to_local(mut vm, t)
+    }
+    let f: date::Fields = date::fields(t)
+    var parts: [7]f64 = [
+        f64(f.year),
+        f64(f.month),
+        f64(f.day),
+        f64(f.hour),
+        f64(f.minute),
+        f64(f.second),
+        f64(f.millisecond),
+    ]
+    for i in first..<(first + usize(count)) {
+        parts[i] = given[i]
+    }
+    return finish_date(mut vm, args, parts, local)
+}
+
+fn finish_date(vm: mut Vm, args: Args, parts: [7]f64, local: bool) Value {
+    let day: f64 = date::make_day(parts[0], parts[1], parts[2])
+    let time: f64 = date::make_time(parts[3], parts[4], parts[5], parts[6])
+    var t: f64 = date::make_date(day, time)
+    if local {
+        t = to_utc(mut vm, t)
+    } else {
+        t = date::time_clip(t)
+    }
+    let v = jsvm::Value.number(t)
+    vm->set_internal(args.this, 0, v)
+    return v
+}
+
+fn date_set_time(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    try this_date(mut vm, mut host, args, "setTime")
+    let t: f64 = try vm->to_number(mut host, vm.arg(args, 0))
+    let v = jsvm::Value.number(date::time_clip(t))
+    vm->set_internal(args.this, 0, v)
+    return v
+}
+
+fn date_set_year(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    var t: f64 = try this_date(mut vm, mut host, args, "setYear")
+    let year: f64 = full_year(try vm->to_number(mut host, vm.arg(args, 0)))
+    if math::is_nan(t) {
+        t = 0.0
+    } else {
+        t = to_local(mut vm, t)
+    }
+    let f: date::Fields = date::fields(t)
+    let parts: [7]f64 = [
+        year,
+        f64(f.month),
+        f64(f.day),
+        f64(f.hour),
+        f64(f.minute),
+        f64(f.second),
+        f64(f.millisecond),
+    ]
+    return finish_date(mut vm, args, parts, true)
+}
+
+fn date_set_date(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try set_parts(mut vm, mut host, args, "setDate", 2, 1, true)
+}
+
+fn date_set_utc_date(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try set_parts(mut vm, mut host, args, "setUTCDate", 2, 1, false)
+}
+
+fn date_set_full_year(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try set_parts(mut vm, mut host, args, "setFullYear", 0, 3, true)
+}
+
+fn date_set_utc_full_year(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try set_parts(mut vm, mut host, args, "setUTCFullYear", 0, 3, false)
+}
+
+fn date_set_hours(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try set_parts(mut vm, mut host, args, "setHours", 3, 4, true)
+}
+
+fn date_set_utc_hours(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try set_parts(mut vm, mut host, args, "setUTCHours", 3, 4, false)
+}
+
+fn date_set_milliseconds(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try set_parts(mut vm, mut host, args, "setMilliseconds", 6, 1, true)
+}
+
+fn date_set_utc_milliseconds(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try set_parts(mut vm, mut host, args, "setUTCMilliseconds", 6, 1, false)
+}
+
+fn date_set_minutes(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try set_parts(mut vm, mut host, args, "setMinutes", 4, 3, true)
+}
+
+fn date_set_utc_minutes(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try set_parts(mut vm, mut host, args, "setUTCMinutes", 4, 3, false)
+}
+
+fn date_set_month(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try set_parts(mut vm, mut host, args, "setMonth", 1, 2, true)
+}
+
+fn date_set_utc_month(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try set_parts(mut vm, mut host, args, "setUTCMonth", 1, 2, false)
+}
+
+fn date_set_seconds(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try set_parts(mut vm, mut host, args, "setSeconds", 5, 2, true)
+}
+
+fn date_set_utc_seconds(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try set_parts(mut vm, mut host, args, "setUTCSeconds", 5, 2, false)
+}

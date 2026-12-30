@@ -1,0 +1,61 @@
+import jsvm
+
+// How many entries of requests `getEntries` keeps, and what happens when there is no room for more:
+// they wait until the page has heard `resourcetimingbufferfull`, where it can make room.
+
+pub const STEP_BUFFER_FULL: u32 = 2035
+
+const PERFORMANCE_TARGET: Target = Target{ class: CLASS_PERFORMANCE, handle: 1 }
+
+fn (p: Page).has_room() bool {
+    return p.data.timeline.kept_resources < p.data.timeline.resource_limit
+}
+
+// Whether an entry is worth making: somebody watches, or it is kept, or the page wants to hear that
+// it can't be.
+fn (p: Page).wants_resources() bool {
+    return (
+        p.has_room()
+        || p.is_observed(CLASS_PERFORMANCE_RESOURCE_TIMING)
+        || p.listeners.find(PERFORMANCE_TARGET) != 0
+    )
+}
+
+fn (p: mut Page)->keep_resource(entry: u32) {
+    if p.has_room() && !p.data.timeline.is_full {
+        p.data.timeline.kept_resources += 1
+        p.data.timeline.kept->push(entry)
+        return
+    }
+    if p.listeners.find(PERFORMANCE_TARGET) == 0 {
+        // Nobody would make room.
+        p.data.timeline.dropped += 1
+        return
+    }
+    p.data.timeline.waiting->push(entry)
+    if !p.data.timeline.is_full {
+        p.data.timeline.is_full = true
+        p->post(STEP_BUFFER_FULL, 0, 0, jsvm::UNDEFINED)
+    }
+}
+
+// As long as each event makes some room there is another one for those that still wait. What finds
+// none then is lost.
+fn (p: mut Page)->tell_buffer_full(vm: mut jsvm::Vm) {
+    for p.data.timeline.waiting.len() > 0 {
+        let before: usize = p.data.timeline.waiting.len()
+        if !p.has_room() {
+            let kind: u32 = p.dom.atoms->intern("resourcetimingbufferfull")
+            p->fire(mut vm, PERFORMANCE_TARGET, CLASS_EVENT, kind, EVENT_PLAIN)
+        }
+        for p.data.timeline.waiting.len() > 0 && p.has_room() {
+            p.data.timeline.kept->push(p.data.timeline.waiting->remove_at(0))
+            p.data.timeline.kept_resources += 1
+        }
+        if p.data.timeline.waiting.len() >= before {
+            p.data.timeline.dropped += u32(p.data.timeline.waiting.len())
+            p.data.timeline.waiting->clear()
+        }
+    }
+    p.data.timeline.is_full = false
+}

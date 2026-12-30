@@ -1,0 +1,14 @@
+<!DOCTYPE html><!-- shot {"width": 460, "height": 130} --><meta charset="utf-8"><title>What is positioned in items with an order</title>
+<style>
+body{margin:10px}
+.f{display:flex;position:relative;width:100px;height:100px;float:left;margin-right:12px;background:#eee}
+.g{display:grid}
+.i{position:absolute;width:60px;height:60px}
+.a .i,.a.i{background:#c33;left:0;top:0} .b .i,.b.i{background:#393;left:20px;top:20px} .c .i,.c.i{background:#33c;left:40px;top:40px}
+.a{order:3}.b{order:2}.c{order:1}
+.s{width:50px;height:50px;opacity:.9}.s+.s{margin-left:-20px}
+</style>
+<div class="f"><div class="a"><div class="i"></div></div><div class="b"><div class="i"></div></div><div class="c"><div class="i"></div></div></div>
+<div class="f g"><div class="a i"></div><div class="b i"></div><div class="c i"></div></div>
+<div class="f"><div class="a"><p><b class="i"></b></p></div><div class="b"><div class="i"></div></div><div class="c" style="position:relative"><div><div class="i"></div></div></div></div>
+<div class="f"><div class="a s" style="background:#c33"></div><div class="b s" style="background:#393"></div><div class="c s" style="background:#33c"></div></div>

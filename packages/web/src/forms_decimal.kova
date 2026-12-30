@@ -1,0 +1,593 @@
+import std
+import std::math
+import text::number
+
+// Decimal numbers of 18 digits, as Blink's `Decimal`: what `step`, `min` and `stepUp()` of number
+// and date fields count with, so that 0.1 + 0.2 is 0.3.
+
+pub enum DecimalKind implements std::Equality {
+    Normal,
+    Zero,
+    Infinity,
+    Nan,
+}
+
+pub struct Decimal {
+    pub negative: bool,
+    pub kind: DecimalKind,
+    pub exponent: i32,
+    pub digits: u64,
+}
+
+const MOST_DECIMAL: u64 = 999_999_999_999_999_999
+
+const DECIMAL_PLACES: i32 = 18
+
+const DECIMAL_EXPONENT: i32 = 1023
+
+pub const DECIMAL_NAN: Decimal = Decimal{
+    negative: false,
+    kind: DecimalKind.Nan,
+    exponent: 0,
+    digits: 0,
+}
+
+pub const DECIMAL_ZERO: Decimal = Decimal{
+    negative: false,
+    kind: DecimalKind.Zero,
+    exponent: 0,
+    digits: 0,
+}
+
+pub fn Decimal.infinity(negative: bool) Decimal {
+    return Decimal{ negative: negative, kind: DecimalKind.Infinity, exponent: 0, digits: 0 }
+}
+
+pub fn Decimal.zero(negative: bool) Decimal {
+    return Decimal{ negative: negative, kind: DecimalKind.Zero, exponent: 0, digits: 0 }
+}
+
+pub fn Decimal.new(negative: bool, exponent: i32, digits: u64) Decimal {
+    var e: i32 = exponent
+    var n: u64 = digits
+    if e >= -DECIMAL_EXPONENT && e <= DECIMAL_EXPONENT {
+        for n > MOST_DECIMAL {
+            n /= 10
+            e += 1
+        }
+    }
+    if e > DECIMAL_EXPONENT {
+        return Decimal.infinity(negative)
+    }
+    if e < -DECIMAL_EXPONENT {
+        return Decimal.zero(negative)
+    }
+    let kind: DecimalKind
+    if n == 0 {
+        kind = DecimalKind.Zero
+    } else {
+        kind = DecimalKind.Normal
+    }
+    return Decimal{ negative: negative, kind: kind, exponent: e, digits: n }
+}
+
+pub fn Decimal.of(n: i64) Decimal {
+    if n < 0 {
+        return Decimal.new(true, 0, u64(-n))
+    }
+    return Decimal.new(false, 0, u64(n))
+}
+
+pub fn Decimal.from_number(n: f64) Decimal {
+    if math::is_nan(n) {
+        return DECIMAL_NAN
+    }
+    if !math::is_finite(n) {
+        return Decimal.infinity(n < 0.0)
+    }
+    return Decimal.parse(number::to_text(n))
+}
+
+// Null digits for anything that is no number: the caller checks `is_finite`.
+pub fn Decimal.parse(text: String) Decimal {
+    var i: usize = 0
+    let negative: bool = text.len() > 0 && text[0] == '-'
+    if i < text.len() && (text[i] == '-' || text[i] == '+') {
+        i += 1
+    }
+    var n: u64 = 0
+    var count: i32 = 0
+    var after_dot: i32 = 0
+    var extra: i32 = 0
+    var seen = false
+    for i < text.len() && text[i] >= '0' && text[i] <= '9' {
+        seen = true
+        if count < DECIMAL_PLACES {
+            if n != 0 || text[i] != '0' {
+                count += 1
+            }
+            n = n * 10 + u64(text[i] - '0')
+        } else {
+            extra += 1
+        }
+        i += 1
+    }
+    if i < text.len() && text[i] == '.' {
+        i += 1
+        let first: usize = i
+        for i < text.len() && text[i] >= '0' && text[i] <= '9' {
+            if count < DECIMAL_PLACES {
+                count += 1
+                after_dot += 1
+                n = n * 10 + u64(text[i] - '0')
+            }
+            i += 1
+        }
+        if i == first {
+            return DECIMAL_NAN
+        }
+        seen = true
+    }
+    if !seen {
+        return DECIMAL_NAN
+    }
+    var exponent: i32 = 0
+    if i < text.len() && (text[i] == 'e' || text[i] == 'E') {
+        i += 1
+        let below: bool = i < text.len() && text[i] == '-'
+        if i < text.len() && (text[i] == '-' || text[i] == '+') {
+            i += 1
+        }
+        let first: usize = i
+        for i < text.len() && text[i] >= '0' && text[i] <= '9' {
+            exponent = exponent * 10 + i32(text[i] - '0')
+            if exponent > DECIMAL_EXPONENT + DECIMAL_PLACES {
+                if n != 0 && !below {
+                    return Decimal.infinity(negative)
+                }
+                return Decimal.zero(negative && n == 0)
+            }
+            i += 1
+        }
+        if i == first {
+            return DECIMAL_NAN
+        }
+        if below {
+            exponent = -exponent
+        }
+    }
+    if i != text.len() {
+        return DECIMAL_NAN
+    }
+    var result: i32 = exponent - after_dot + extra
+    if result < -DECIMAL_EXPONENT {
+        return DECIMAL_ZERO
+    }
+    let overflow: i32 = result - DECIMAL_EXPONENT + 1
+    if overflow > 0 {
+        if overflow + count - after_dot > DECIMAL_PLACES {
+            return Decimal.infinity(negative)
+        }
+        n = scale_up(n, overflow)
+        result -= overflow
+    }
+    return Decimal.new(negative, result, n)
+}
+
+fn digit_count(x: u64) i32 {
+    var count: i32 = 0
+    var rest: u64 = x
+    for rest > 0 {
+        count += 1
+        rest /= 10
+    }
+    return count
+}
+
+fn scale_up(x: u64, n: i32) u64 {
+    var y: u64 = x
+    for _ in 0..<n {
+        y *%= 10
+    }
+    return y
+}
+
+fn scale_down(x: u64, n: i32) u64 {
+    var y: u64 = x
+    var left: i32 = n
+    for left > 0 && y > 0 {
+        y /= 10
+        left -= 1
+    }
+    return y
+}
+
+pub fn (a: Decimal).is_finite() bool {
+    return a.kind == DecimalKind.Normal || a.kind == DecimalKind.Zero
+}
+
+pub fn (a: Decimal).is_zero() bool {
+    return a.kind == DecimalKind.Zero
+}
+
+pub fn -(a: Decimal) Decimal {
+    return Decimal{ negative: !a.negative, kind: a.kind, exponent: a.exponent, digits: a.digits }
+}
+
+pub fn (a: Decimal).magnitude() Decimal {
+    return Decimal{ negative: false, kind: a.kind, exponent: a.exponent, digits: a.digits }
+}
+
+struct Aligned {
+    a: u64,
+    b: u64,
+    exponent: i32,
+}
+
+// Brings two finite numbers to one exponent, dropping the digits that 18 places can't hold.
+fn (a: Decimal).align(b: Decimal) Aligned {
+    if a.exponent < b.exponent {
+        let turned: Aligned = b.align(a)
+        return Aligned{ a: turned.b, b: turned.a, exponent: turned.exponent }
+    }
+    var x: u64 = a.digits
+    var y: u64 = b.digits
+    var exponent: i32 = b.exponent
+    let count: i32 = digit_count(x)
+    if a.exponent > b.exponent && count > 0 {
+        let shift: i32 = a.exponent - b.exponent
+        let overflow: i32 = count + shift - DECIMAL_PLACES
+        if overflow <= 0 {
+            x = scale_up(x, shift)
+        } else {
+            x = scale_up(x, shift - overflow)
+            y = scale_down(y, overflow)
+            exponent += overflow
+        }
+    }
+    return Aligned{ a: x, b: y, exponent: exponent }
+}
+
+pub fn (a: Decimal) + (b: Decimal) Decimal {
+    if a.kind == DecimalKind.Nan || b.kind == DecimalKind.Nan {
+        return DECIMAL_NAN
+    }
+    if a.kind == DecimalKind.Infinity {
+        if b.kind == DecimalKind.Infinity && a.negative != b.negative {
+            return DECIMAL_NAN
+        }
+        return a
+    }
+    if b.kind == DecimalKind.Infinity {
+        return b
+    }
+    let both: Aligned = a.align(b)
+    if a.negative == b.negative {
+        return Decimal.new(a.negative, both.exponent, both.a + both.b)
+    }
+    if both.a == both.b {
+        return Decimal.new(false, both.exponent, 0)
+    }
+    if both.a > both.b {
+        return Decimal.new(a.negative, both.exponent, both.a - both.b)
+    }
+    return Decimal.new(b.negative, both.exponent, both.b - both.a)
+}
+
+pub fn (a: Decimal) - (b: Decimal) Decimal {
+    return a + (-b)
+}
+
+pub fn (a: Decimal) * (b: Decimal) Decimal {
+    if a.kind == DecimalKind.Nan || b.kind == DecimalKind.Nan {
+        return DECIMAL_NAN
+    }
+    let negative: bool = a.negative != b.negative
+    if a.kind == DecimalKind.Infinity || b.kind == DecimalKind.Infinity {
+        if a.is_zero() || b.is_zero() {
+            return DECIMAL_NAN
+        }
+        return Decimal.infinity(negative)
+    }
+    // The product in 128 bits, cut back to 64.
+    let mask: u64 = 0xFFFF_FFFF
+    let al: u64 = a.digits & mask
+    let ah: u64 = a.digits >> 32
+    let bl: u64 = b.digits & mask
+    let bh: u64 = b.digits >> 32
+    let middle: u64 = ah * bl + ((al * bl) >> 32)
+    var high: u64 = ah * bh + (middle >> 32) + ((al * bh + (middle & mask)) >> 32)
+    var low: u64 = a.digits *% b.digits
+    var exponent: i32 = a.exponent + b.exponent
+    for high > 0 {
+        // 128 bits by 10, 32 at a time.
+        let p3: u64 = high >> 32
+        let p2: u64 = ((p3 % 10) << 32) | (high & mask)
+        let p1: u64 = ((p2 % 10) << 32) | (low >> 32)
+        let p0: u64 = ((p1 % 10) << 32) | (low & mask)
+        high = ((p3 / 10) << 32) | (p2 / 10)
+        low = ((p1 / 10) << 32) | (p0 / 10)
+        exponent += 1
+    }
+    return Decimal.new(negative, exponent, low)
+}
+
+pub fn (a: Decimal) / (b: Decimal) Decimal {
+    if a.kind == DecimalKind.Nan || b.kind == DecimalKind.Nan {
+        return DECIMAL_NAN
+    }
+    let negative: bool = a.negative != b.negative
+    if a.kind == DecimalKind.Infinity {
+        if b.kind == DecimalKind.Infinity {
+            return DECIMAL_NAN
+        }
+        return Decimal.infinity(negative)
+    }
+    if b.kind == DecimalKind.Infinity {
+        return Decimal.zero(negative)
+    }
+    if b.is_zero() {
+        if a.is_zero() {
+            return DECIMAL_NAN
+        }
+        return Decimal.infinity(negative)
+    }
+    var exponent: i32 = a.exponent - b.exponent
+    if a.is_zero() {
+        return Decimal.new(negative, exponent, 0)
+    }
+    var remainder: u64 = a.digits
+    var result: u64 = 0
+    for {
+        for remainder < b.digits && result < MOST_DECIMAL / 10 {
+            remainder *= 10
+            result *= 10
+            exponent -= 1
+        }
+        if remainder < b.digits {
+            break
+        }
+        let quotient: u64 = remainder / b.digits
+        if result > MOST_DECIMAL - quotient {
+            break
+        }
+        result += quotient
+        remainder %= b.digits
+        if remainder == 0 {
+            break
+        }
+    }
+    if remainder > b.digits / 2 {
+        result += 1
+    }
+    return Decimal.new(negative, exponent, result)
+}
+
+// Below 0, 0 or above 0; 2 when one of them is no number.
+pub fn (a: Decimal).compare(b: Decimal) i32 {
+    if a.kind == DecimalKind.Infinity && b.kind == a.kind && a.negative == b.negative {
+        return 0
+    }
+    let difference: Decimal = a - b
+    match difference.kind {
+        DecimalKind.Nan => return 2
+        DecimalKind.Zero => return 0
+        _ => {
+            if difference.negative {
+                return -1
+            }
+            return 1
+        }
+    }
+}
+
+pub fn (a: Decimal).below(b: Decimal) bool {
+    return a.compare(b) == -1
+}
+
+pub fn (a: Decimal).above(b: Decimal) bool {
+    return a.compare(b) == 1
+}
+
+pub fn (a: Decimal).same(b: Decimal) bool {
+    return a.compare(b) == 0
+}
+
+// The whole part, and how the rest counts.
+fn (a: Decimal).whole(up_if: fn(bool, bool, u64) bool) Decimal {
+    if !a.is_finite() || a.exponent >= 0 {
+        return a
+    }
+    let drop: i32 = -a.exponent
+    let kept: u64 = scale_down(a.digits, drop)
+    let inexact: bool = scale_up(kept, drop) != a.digits || (kept == 0 && a.digits != 0)
+    let first: u64 = scale_down(a.digits, drop - 1) % 10
+    if up_if(a.negative, inexact, first) {
+        return Decimal.new(a.negative, 0, kept + 1)
+    }
+    if kept == 0 {
+        return DECIMAL_ZERO
+    }
+    return Decimal.new(a.negative, 0, kept)
+}
+
+pub fn (a: Decimal).floor() Decimal {
+    return a.whole(fn(negative: bool, inexact: bool, _: u64) bool {
+        return negative && inexact
+    })
+}
+
+pub fn (a: Decimal).ceil() Decimal {
+    return a.whole(fn(negative: bool, inexact: bool, _: u64) bool {
+        return !negative && inexact
+    })
+}
+
+// Halves go away from zero.
+pub fn (a: Decimal).round() Decimal {
+    return a.whole(fn(_: bool, _: bool, first: u64) bool {
+        return first >= 5
+    })
+}
+
+pub fn (a: Decimal).remainder(b: Decimal) Decimal {
+    let quotient: Decimal = a / b
+    if !quotient.is_finite() {
+        return quotient
+    }
+    let whole: Decimal
+    if quotient.negative {
+        whole = quotient.ceil()
+    } else {
+        whole = quotient.floor()
+    }
+    return a - whole * b
+}
+
+pub fn (a: Decimal).to_number() f64 {
+    match a.kind {
+        DecimalKind.Nan => return f64.NAN
+        DecimalKind.Zero => return 0.0
+        DecimalKind.Infinity => {
+            if a.negative {
+                return -f64.INF
+            }
+            return f64.INF
+        }
+        DecimalKind.Normal => return f64.parse(a.to_text()) ?? f64.NAN
+    }
+}
+
+pub fn (a: Decimal).to_text() String {
+    match a.kind {
+        DecimalKind.Nan => return "NaN"
+        DecimalKind.Infinity => {
+            if a.negative {
+                return "-Infinity"
+            }
+            return "Infinity"
+        }
+        _ => {}
+    }
+    var out = ""
+    if a.negative {
+        out->append("-")
+    }
+    var exponent: i32 = a.exponent
+    var n: u64 = a.digits
+    if exponent < 0 {
+        // As many digits as a double holds for sure.
+        var last: u64 = 0
+        for digit_count(n) > 15 {
+            last = n % 10
+            n /= 10
+            exponent += 1
+        }
+        if last >= 5 {
+            n += 1
+        }
+        for exponent < 0 && n > 0 && n % 10 == 0 {
+            n /= 10
+            exponent += 1
+        }
+    }
+    let digits: String = "${n}"
+    let count = i32(digits.len())
+    let adjusted: i32 = exponent + count - 1
+    if exponent <= 0 && adjusted >= -6 {
+        if exponent == 0 {
+            out->append(digits)
+        } else if adjusted >= 0 {
+            out->append(digits[..<usize(adjusted + 1)])
+            out->append(".")
+            out->append(digits[usize(adjusted + 1)..])
+        } else {
+            out->append("0.")
+            for _ in (adjusted + 1)..<0 {
+                out->append("0")
+            }
+            out->append(digits)
+        }
+        return out
+    }
+    out->append(digits[..<1])
+    var end: usize = digits.len()
+    for end >= 2 && digits[end - 1] == '0' {
+        end -= 1
+    }
+    if end >= 2 {
+        out->append(".")
+        out->append(digits[1..<end])
+    }
+    if adjusted != 0 {
+        if adjusted < 0 {
+            out->append("e")
+        } else {
+            out->append("e+")
+        }
+        out->append("${adjusted}")
+    }
+    return out
+}
+
+// ---- the rules of number fields ----------------------------------------------------------------------
+
+// A "valid floating-point number" of HTML; not finite for anything else.
+pub fn parse_field_decimal(text: String) Decimal {
+    if text.len() == 0 || (text[0] != '-' && text[0] != '.' && (text[0] < '0' || text[0] > '9')) {
+        return DECIMAL_NAN
+    }
+    let n: Decimal = Decimal.parse(text)
+    if !n.is_finite() {
+        return DECIMAL_NAN
+    }
+    if n.is_zero() {
+        return DECIMAL_ZERO
+    }
+    let most: Decimal = Decimal.from_number(f64.MAX)
+    if n.magnitude().above(most) {
+        return DECIMAL_NAN
+    }
+    return n
+}
+
+// The same as a double; NaN for anything else.
+pub fn parse_field_number(text: String) f64 {
+    if text.len() == 0 || (text[0] != '-' && text[0] != '.' && (text[0] < '0' || text[0] > '9')) {
+        return f64.NAN
+    }
+    if text.ends_with(".") {
+        return f64.NAN
+    }
+    // Digits, a dot, digits, an exponent: `f64.parse` takes words too.
+    for b in text.bytes() {
+        if (b < '0' || b > '9') && b != '-' && b != '+' && b != '.' && b != 'e' && b != 'E' {
+            return f64.NAN
+        }
+    }
+    let n: ?f64
+    if text[0] == '.' {
+        n = f64.parse("0${text}")
+    } else if text.starts_with("-.") {
+        n = f64.parse("-0${text[1..]}")
+    } else {
+        n = f64.parse(text)
+    }
+    if n == null || !math::is_finite(n) {
+        return f64.NAN
+    }
+    if n == 0.0 {
+        return 0.0
+    }
+    return n
+}
+
+pub fn (n: Decimal).to_field() String {
+    if n.is_zero() {
+        if n.negative {
+            return "-0"
+        }
+        return "0"
+    }
+    return n.to_text()
+}

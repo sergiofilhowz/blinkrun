@@ -1,0 +1,24 @@
+one	0,34,34
+last of two	0,0,0
+none	0,0,0
+hidden	0,0,0
+index down	0,0,102,102 scroll
+index up	102,102,17,17 scroll
+in view	17,17,17,17 
+value	17,17,136,136 scroll
+selected	136,136,0,0 scroll
+same again	0,60,0,0 scroll
+none on	0,0,0,0 
+attribute	0,0,153,153 scroll
+add	153,153,170,170 scroll
+added first	170,187,0,0 scroll
+twice	0,0,0,0 
+removed	0,0,0,0 
+several	0,0,34,34 scroll
+off	34,0,34,34 scroll
+grown	34,0,0,0 scroll
+group	0,0,68,68 scroll
+group up	68,68,17,17 scroll
+not in the page	0,0,0,0 
+put in	0,0,0,0 
+row	0,19,select-multiple

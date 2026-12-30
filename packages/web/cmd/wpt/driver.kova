@@ -1,0 +1,130 @@
+import std::json
+import std::serde
+import web
+
+// Does the steps that `driver.js` asks for: `web::Tab`'s mouse, keyboard, wheel and fingers.
+
+struct Driver {
+    keys: web::UsKeyboard,
+    at: web::Point,
+    buttons: u32,
+}
+
+fn Driver.new() Driver {
+    return Driver{ keys: web::UsKeyboard.new(), at: web::Point{ x: 0.0, y: 0.0 }, buttons: 0 }
+}
+
+fn number_in(step: json::Value, name: String) f64 {
+    return as_number(step.get(name))
+}
+
+fn as_number(value: ?json::Value) f64 {
+    if value == null {
+        return 0.0
+    }
+    let text: ?String = value.number()
+    if text == null {
+        return 0.0
+    }
+    return f64.parse(text) ?? 0.0
+}
+
+fn word(step: json::Value, name: String) String {
+    let value: ?json::Value = step.get(name)
+    if value == null {
+        return ""
+    }
+    return (value.text() ?? "").clone()
+}
+
+fn (d: mut Driver)->perform(tab: mut web::Tab, asked: String) {
+    let parsed: json::Value!serde::DocumentError = json::deserialize<json::Value>(asked.clone())
+    if parsed.error != null {
+        return
+    }
+    let step: json::Value = parsed
+    let button = u32(number_in(step, "button"))
+    match word(step, "do") {
+        "move" => {
+            d.at = web::Point{ x: number_in(step, "x"), y: number_in(step, "y") }
+            tab->mouse(web::MouseKind.Move, d.at, 0, d.buttons, 0, d.keys.modifiers)
+        }
+        "down" => {
+            d.buttons |= held_as(button)
+            tab->mouse(
+                web::MouseKind.Down,
+                d.at,
+                button,
+                d.buttons,
+                u32(number_in(step, "count")),
+                d.keys.modifiers,
+            )
+        }
+        "up" => {
+            d.buttons &= ~held_as(button)
+            tab->mouse(web::MouseKind.Up, d.at, button, d.buttons, 1, d.keys.modifiers)
+        }
+        "wheel" => {
+            let at = web::Point{ x: number_in(step, "x"), y: number_in(step, "y") }
+            let by = web::Point{ x: number_in(step, "dx"), y: number_in(step, "dy") }
+            tab->wheel(at, by, d.keys.modifiers)
+        }
+        "key" => d->key(mut tab, word(step, "key"), word(step, "way") == "down")
+        "touch" => {
+            var points = List<web::Point>.new()
+            let given: ?json::Value = step.get("points")
+            for i in 0..<16 {
+                if given == null {
+                    break
+                }
+                let point: ?json::Value = given.item(i)
+                if point == null {
+                    break
+                }
+                points->push(web::Point{ x: as_number(point.item(0)), y: as_number(point.item(1)) })
+            }
+            let kind: web::TouchKind
+            match word(step, "kind") {
+                "start" => kind = web::TouchKind.Start
+                "move" => kind = web::TouchKind.Move
+                _ => kind = web::TouchKind.End
+            }
+            tab->touch(kind, points, d.keys.modifiers)
+        }
+        "permit" => permit(mut tab, word(step, "name"), word(step, "state"))
+        _ => {}
+    }
+}
+
+// `button` as `buttons` counts it: the right one is the second bit.
+fn held_as(button: u32) u32 {
+    match button {
+        1 => return 4
+        2 => return 2
+        _ => return u32(1) << button
+    }
+}
+
+fn (d: mut Driver)->key(tab: mut web::Tab, name: String, down: bool) {
+    if web::has_us_key(name) {
+        if down {
+            d.keys->press(mut tab, name)
+        } else {
+            d.keys->let_go(mut tab, name)
+        }
+    } else if down {
+        tab->insert_text(name)
+    }
+}
+
+fn permit(tab: mut web::Tab, name: String, state: String) {
+    tab.page.shared.permissions->keep_where(fn(it: web::Permission) bool {
+        return it.name != name
+    })
+    if state == "granted" {
+        tab.page.shared.permissions->push(web::Permission{ origin: "*", name: name.clone() })
+    } else {
+        // As soon as there is a list, what isn't in it is denied.
+        tab.page.shared.permissions->push(web::Permission{ origin: "*", name: "" })
+    }
+}

@@ -1,0 +1,522 @@
+// Outlines and the ring around what has the focus: Blink's `OutlinePainter`.
+
+import css
+import gfx
+import gfx::raster
+import layout
+import std::math
+
+fn (r: mut Recorder)->outline(page: Page, source: layout::StyleSource, b: layout::BoxId) {
+    if !page.is_visible(b) || !paints_own_style(page.layout.tree, b) {
+        return
+    }
+    let s: css::Style = source.style(page.layout.tree.style(b).id)
+    if !has_outline(s) {
+        return
+    }
+    let at: Place = r.places[usize(b)]
+    if at.cut != 0 {
+        // Each piece has an outline of its own, closed where the column ends.
+        let box: layout::Rect = r.limits[usize(at.cut)].cut_of(page.place_box(at, b))
+        r->under(at.transform, at.uncut, at.effect)
+        r->outline_around(source.tables(), s, [_]layout::Rect([box]), page.ring_radius(b, s))
+        return
+    }
+    r->under_box(at)
+    let all: Outlined = r.outlined(page, s, b)
+    r->outline_around(source.tables(), s, all.rects, page.ring_radius(b, s))
+}
+
+fn has_outline(s: css::Style) bool {
+    return (
+        s.outline_style == css::BorderStyle.Auto
+        || (
+            s.outline_width > 0.0
+            && s.outline_style != css::BorderStyle.None
+            && s.outline_style != css::BorderStyle.Hidden
+        )
+    )
+}
+
+// The outline of an inline box goes around all its parts: once, with the first.
+fn (r: mut Recorder)->outline_fragment(
+    page: Page,
+    source: layout::StyleSource,
+    root: layout::BoxId,
+    at: u32,
+) {
+    let l: layout::Layout = page.layout
+    let b: layout::BoxId = l.line_set(root).fragments[usize(at)].box
+    if (
+        l.work.first_fragment[usize(b)] != at || !page.is_visible(b) || !paints_own_style(l.tree, b)
+    ) {
+        return
+    }
+    let s: css::Style = source.style(l.tree.style(b).id)
+    if !has_outline(s) {
+        return
+    }
+    let place: Place = r.places[usize(b)]
+    r->under_box(place)
+    let all: Outlined = r.outlined(page, s, b)
+    r->outline_around(source.tables(), s, all.rects, RING_RADIUS)
+}
+
+// `PaintOutlineRects`
+fn (r: mut Recorder)->outline_around(
+    t: css::StyleTables,
+    s: css::Style,
+    rects: []layout::Rect,
+    radius: f32,
+) {
+    if rects.len() == 0 {
+        return
+    }
+    if s.outline_style == css::BorderStyle.Auto && s.outline_color.a > 0.0 {
+        r->focus_ring(t, s, rects, radius)
+        return
+    }
+    let first: raster::Rect = rect_of(snapped_box(rects[0]))
+    var all: raster::Rect = first
+    for one in rects[1..] {
+        let box: raster::Rect = rect_of(snapped_box(one))
+        all = raster::Rect{
+            left: math::min(all.left, box.left),
+            top: math::min(all.top, box.top),
+            right: math::max(all.right, box.right),
+            bottom: math::max(all.bottom, box.bottom),
+        }
+    }
+    if all == first {
+        r->outline_rect(t, s, rects[0])
+    } else {
+        r->outline_many(t, s, rects)
+    }
+}
+
+// Whole px, no more than places are counted in.
+fn whole_of(v: f32) i32 {
+    return i32(math::clamp(v, -1_000_000.0, 1_000_000.0))
+}
+
+// An outline can't be pulled in further than the middle, across and down each on its own.
+fn limited_offset(offset: i32, size: i32) i32 {
+    return layout::imax(offset, -(layout::round_px(size) / 2))
+}
+
+fn (r: mut Recorder)->outline_rect(t: css::StyleTables, s: css::Style, box: layout::Rect) {
+    if s.outline_color.a <= 0.0 {
+        // Blink draws one that nobody sees too, so it counts where a layer asks what is over it.
+        let reach: i32 = layout::imax(layout::lu(s.outline_offset + s.outline_width), 0)
+        r->touches(contracted(box, [-reach, -reach, -reach, -reach]))
+        return
+    }
+    let offset: i32 = whole_of(s.outline_offset)
+    let width: i32 = whole_of(s.outline_width)
+    let edge: Edge = border_edge(s.outline_width, s.outline_style, s.outline_color, true)
+    let across: i32 = limited_offset(offset, box.w)
+    let down: i32 = limited_offset(offset, box.h)
+    let out_x: i32 = -(across + width) * 64
+    let out_y: i32 = -(down + width) * 64
+    let in_x: i32 = -across * 64
+    let in_y: i32 = -down * 64
+    r->border_of(
+        t,
+        s,
+        BorderJob{
+            edges: [edge, edge, edge, edge],
+            outer: moved_round(t, s, box, [out_y, out_x, out_y, out_x], ALL_SIDES),
+            inner: moved_round(t, s, box, [in_y, in_x, in_y, in_x], ALL_SIDES),
+            box: box,
+            outside: [-out_y, -out_x],
+            sides: ALL_SIDES,
+            rounded: false,
+            clipped: false,
+            layered: false,
+        },
+    )
+}
+
+// ---- the focus ring ---------------------------------------------------------------------
+
+// Of the middle of the line around a box with sharp corners, however far off the ring is; controls
+// have rounder ones.
+const RING_RADIUS: f32 = 3.0
+const CONTROL_RADIUS: f32 = 2.0
+const CIRCLE: f32 = 10000.0
+
+struct Ring {
+    inner: gfx::Color,
+    outer: gfx::Color,
+    offset: f32,
+    zoom: f32,
+}
+
+fn ring_of(s: css::Style, border: f32) Ring {
+    let zoom: f32 = math::max(s.zoom, 1.0)
+    // The ring covers up to a px of the border.
+    let offset: f32 = math::trunc(s.outline_offset) - math::min(border, zoom)
+    if (s.color_scheme & 2) != 0 {
+        let gray: f32 = 16.0 / 255.0
+        return Ring{
+            inner: gfx::WHITE,
+            outer: gfx::Color{ r: gray, g: gray, b: gray, a: 1.0 },
+            offset: offset,
+            zoom: zoom,
+        }
+    }
+    return Ring{ inner: color_of(s.outline_color), outer: gfx::WHITE, offset: offset, zoom: zoom }
+}
+
+fn least_border(s: css::Style) f32 {
+    return math::min(
+        math::min(s.border_top_width, s.border_bottom_width),
+        math::min(s.border_left_width, s.border_right_width),
+    )
+}
+
+// `GetFocusRingCornerRadii`: only of these does Blink ask the theme, and not when the page took
+// their look away.
+fn (page: Page).ring_radius(b: layout::BoxId, s: css::Style) f32 {
+    let widget: Widget = page.widget_of(b, s)
+    if widget == Widget.Radio {
+        return CIRCLE
+    }
+    let asks: bool = (
+        widget == Widget.Checkbox
+        || widget == Widget.Button
+        || widget == Widget.Field
+        || widget == Widget.Area
+    )
+    if asks && !widget.is_styled(s) {
+        return CONTROL_RADIUS
+    }
+    return RING_RADIUS
+}
+
+// Two lines of the same width, the inner one half over the outer, around all of `rects`. The first
+// has the corners.
+fn (r: mut Recorder)->focus_ring(
+    t: css::StyleTables,
+    s: css::Style,
+    rects: []layout::Rect,
+    radius: f32,
+) {
+    let ring: Ring = ring_of(s, least_border(s))
+    let round: raster::RoundRect = border_round(t, s, rects[0], ALL_SIDES)
+    var line: raster::RoundRect = raster::RoundRect.even(round.rect, radius * ring.zoom)
+    if !round.is_plain() {
+        line = grown_round(round, math::trunc(s.outline_offset))
+        for i in 0..<4 {
+            line.x[i] = math::max(line.x[i], RING_RADIUS * ring.zoom)
+            line.y[i] = math::max(line.y[i], RING_RADIUS * ring.zoom)
+        }
+    }
+    for outer in [true, false] {
+        let by: f32
+        let color: gfx::Color
+        if outer {
+            by = ring.offset + ring.zoom
+            color = ring.outer
+        } else {
+            by = ring.offset
+            color = ring.inner
+        }
+        let loops: List<List<raster::Point>> = outlines_of(grown_rects(rects, by, 0.0))
+        if loops.len() == 1 && loops[0].len() == 4 {
+            // The radius doesn't follow the ring onto the border.
+            line.rect = rect_between(loops[0][0], loops[0][2])
+            r->ring_line(line, 2.0 * ring.zoom, color)
+            continue
+        }
+        var path = raster::Path.new()
+        if has_even_corners(line) {
+            for loop in loops {
+                add_softened(mut path, from_first_band(loop, loops), line.x[0])
+            }
+        } else {
+            path = rounded_loops(loops, line, line)
+        }
+        r->stroke_boxes(own path, 2.0 * ring.zoom, color)
+    }
+}
+
+fn has_even_corners(r: raster::RoundRect) bool {
+    for i in 0..<4 {
+        if r.x[i] != r.x[0] || r.y[i] != r.x[0] {
+            return false
+        }
+    }
+    return true
+}
+
+fn rect_between(a: raster::Point, b: raster::Point) raster::Rect {
+    return raster::Rect{
+        left: math::min(a.x, b.x),
+        top: math::min(a.y, b.y),
+        right: math::max(a.x, b.x),
+        bottom: math::max(a.y, b.y),
+    }
+}
+
+fn (r: mut Recorder)->ring_line(round: raster::RoundRect, width: f32, color: gfx::Color) {
+    if round.rect.is_empty() {
+        return
+    }
+    var path = raster::Path.new()
+    path->add_round_rect(round.fitted())
+    r->stroke_boxes(own path, width, color)
+}
+
+// ---- several rects ----------------------------------------------------------------------
+
+// `ComplexOutlinePainter`: the outline of rects that may touch goes around what they cover
+// together. All styles but `double` are painted as `solid`.
+fn (r: mut Recorder)->outline_many(t: css::StyleTables, s: css::Style, rects: []layout::Rect) {
+    if s.outline_color.a <= 0.0 {
+        for one in rects {
+            r->outline_rect(t, s, one)
+        }
+        return
+    }
+    let offset: i32 = whole_of(s.outline_offset)
+    let width: i32 = whole_of(s.outline_width)
+    let round: raster::RoundRect = border_round(t, s, rects[0], ALL_SIDES)
+    let loops: List<List<raster::Point>> = outlines_of(grown_rects(rects, f32(offset), f32(width)))
+    if s.outline_style == css::BorderStyle.Double && width > 2 {
+        let line: i32 = i32(math::round(f32(width) / 3.0))
+        r->outline_between(s, loops, round, [width, 0, line])
+        r->outline_between(s, loops, round, [width, width - line, width])
+        return
+    }
+    r->outline_between(s, loops, round, [width, 0, width])
+}
+
+// The part of an outline between two distances from its outer edge.
+fn (r: mut Recorder)->outline_between(
+    s: css::Style,
+    loops: []List<raster::Point>,
+    round: raster::RoundRect,
+    width: [3]i32,
+) {
+    let offset: i32 = whole_of(s.outline_offset)
+    var paths = List<raster::Path>.new()
+    for by in width[1..] {
+        let convex: raster::RoundRect = grown_round(round, f32(offset + width[0] - by))
+        let concave: raster::RoundRect = grown_round(round, f32(offset + by))
+        paths->push(rounded_loops(shrunk_loops(loops, f32(by)), convex, concave))
+    }
+    // `MakeClipOutPath`: a box the other way around leaves out what is inside, and keeps where the
+    // inner edge crosses itself.
+    let box: raster::Rect = paths[0].bounds()
+    var out: raster::Path = paths[1].clone()
+    out->move_to(box.left, box.top)
+    out->line_to(box.left, box.bottom)
+    out->line_to(box.right, box.bottom)
+    out->line_to(box.right, box.top)
+    out->close()
+    r->save()
+    r->clip_to_path(paths[0].clone(), false, true)
+    r->clip_to_path(own out, false, true)
+    r->fill(box, color_of(s.outline_color))
+    r->restore()
+}
+
+// `AdjustedOutlineOffset`: none is pulled in further than its middle; what is added to that comes
+// after.
+fn grown_rects(rects: []layout::Rect, by: f32, more: f32) List<raster::Rect> {
+    var out = List<raster::Rect>.new()
+    for box in rects {
+        let one: raster::Rect = snapped(box.x, box.y, box.w, box.h)
+        let across: f32 = math::max(by, -math::trunc((one.right - one.left) / 2.0))
+        let down: f32 = math::max(by, -math::trunc((one.bottom - one.top) / 2.0))
+        let larger: raster::Rect = one.outset(across + more, down + more)
+        if !larger.is_empty() {
+            out->push(larger)
+        }
+    }
+    return out
+}
+
+// `ShrinkRightAnglePath`
+fn shrunk_loops(loops: []List<raster::Point>, by: f32) List<List<raster::Point>> {
+    var out = List<List<raster::Point>>.new()
+    for points in loops {
+        var loop = List<raster::Point>.new()
+        let n: usize = points.len()
+        for i in 0..<n {
+            let before: raster::Point = step_to(points[(i + n - 1) % n], points[i])
+            let after: raster::Point = step_to(points[i], points[(i + 1) % n])
+            // Inside is to the right of the way around.
+            loop->push(
+                raster::Point{
+                    x: points[i].x - (before.y + after.y) * by,
+                    y: points[i].y + (before.x + after.x) * by,
+                },
+            )
+        }
+        out->push(own loop)
+    }
+    return out
+}
+
+// The direction from a corner to the next, one long.
+fn step_to(from: raster::Point, to: raster::Point) raster::Point {
+    return raster::Point{ x: sign_of(to.x - from.x), y: sign_of(to.y - from.y) }
+}
+
+fn sign_of(v: f32) f32 {
+    if v > 0.0 {
+        return 1.0
+    }
+    if v < 0.0 {
+        return -1.0
+    }
+    return 0.0
+}
+
+// `AddCornerRadiiToPath`: corners that point outwards are round as in `convex`, others as in
+// `concave`.
+fn rounded_loops(
+    loops: []List<raster::Point>,
+    convex: raster::RoundRect,
+    concave: raster::RoundRect,
+) raster::Path {
+    var out = raster::Path.new()
+    for points in loops {
+        let n: usize = points.len()
+        var last: raster::Point = raster::Point{ x: 0.0, y: 0.0 }
+        // The line before the first corner is only looked at for its end.
+        for i in 0..<(n + 1) {
+            let from: raster::Point = points[(i + n - 1) % n]
+            let to: raster::Point = points[i % n]
+            let before: raster::Point = points[(i + n - 2) % n]
+            let after: raster::Point = points[(i + 1) % n]
+            let across: bool = from.y == to.y
+            var a: f32 = corner_reach(before, from, to, across, convex, concave)
+            var b: f32 = corner_reach(from, to, after, across, convex, concave)
+            let far: f32 = math::abs(to.x - from.x) + math::abs(to.y - from.y)
+            if a + b > far {
+                let k: f32 = far / (a + b)
+                a = math::floor(a * k)
+                b = math::floor(b * k)
+            }
+            let along: raster::Point = step_to(from, to)
+            let start = raster::Point{ x: from.x + along.x * a, y: from.y + along.y * a }
+            let end = raster::Point{ x: to.x - along.x * b, y: to.y - along.y * b }
+            if i == 0 {
+                out->move_to(end.x, end.y)
+            } else {
+                if start != last {
+                    out->conic_to(from.x, from.y, start.x, start.y, QUARTER)
+                }
+                out->line_to(end.x, end.y)
+            }
+            last = end
+        }
+        out->close()
+    }
+    return out
+}
+
+// `GetRadiiCorner`: how much of a side the round of a corner takes, for the side `across` or the
+// one down.
+fn corner_reach(
+    before: raster::Point,
+    corner: raster::Point,
+    after: raster::Point,
+    across: bool,
+    convex: raster::RoundRect,
+    concave: raster::RoundRect,
+) f32 {
+    let one: raster::Point = step_to(before, corner)
+    let two: raster::Point = step_to(corner, after)
+    // Which corner of a box it looks like, by where its two sides are.
+    let which: usize
+    if two.y - one.y > 0.0 {
+        if two.x - one.x > 0.0 {
+            which = 0
+        } else {
+            which = 1
+        }
+    } else if two.x - one.x > 0.0 {
+        which = 3
+    } else {
+        which = 2
+    }
+    let round: raster::RoundRect
+    if one.x * two.y - one.y * two.x > 0.0 {
+        round = convex
+    } else {
+        round = concave
+    }
+    if across {
+        return round.x[which]
+    }
+    return round.y[which]
+}
+
+// `SkRegion::getBoundaryPath` begins on the left, where the first of the bands ends that a region
+// is made of. When the side goes on there the point stays in the middle of it, and the corner below
+// has less room.
+fn from_first_band(points: []raster::Point, loops: []List<raster::Point>) List<raster::Point> {
+    let n: usize = points.len()
+    var first: usize = 0
+    for i in 0..<n {
+        let p: raster::Point = points[i]
+        if p.x < points[first].x || (p.x == points[first].x && p.y < points[first].y) {
+            first = i
+        }
+    }
+    let top: raster::Point = points[first]
+    let below: raster::Point = points[(first + n - 1) % n]
+    var out = List<raster::Point>.new()
+    if below.x == top.x {
+        var end: f32 = below.y
+        for loop in loops {
+            for p in loop {
+                if p.y > top.y && p.y < end {
+                    end = p.y
+                }
+            }
+        }
+        if end < below.y {
+            out->push(raster::Point{ x: top.x, y: end })
+        }
+    }
+    for i in 0..<n {
+        out->push(points[(first + i) % n])
+    }
+    return out
+}
+
+fn add_softened(out: mut raster::Path, points: []raster::Point, radius: f32) {
+    let n: usize = points.len()
+    for i in 0..<n {
+        let here: raster::Point = points[i]
+        let before: raster::Point = points[(i + n - 1) % n]
+        let after: raster::Point = points[(i + 1) % n]
+        let start: raster::Point = toward(here, before, radius)
+        let end: raster::Point = toward(here, after, radius)
+        if i == 0 {
+            out->move_to(start.x, start.y)
+        } else {
+            out->line_to(start.x, start.y)
+        }
+        if radius > 0.0 {
+            out->quad_to(here.x, here.y, end.x, end.y)
+        }
+    }
+    out->close()
+}
+
+fn toward(from: raster::Point, to: raster::Point, by: f32) raster::Point {
+    let far: f32 = distance(to.x - from.x, to.y - from.y)
+    let k: f32
+    if far <= by * 2.0 {
+        k = 0.5
+    } else {
+        k = by / far
+    }
+    return raster::Point{ x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k }
+}

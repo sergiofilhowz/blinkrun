@@ -1,0 +1,41 @@
+import net::fetch
+import std::math
+
+// The steps of a request between its start and its answer, as `performance` shows them.
+
+pub struct Steps {
+    pub first: f64 = 0.0,
+    pub sent: f64 = 0.0,
+    pub connect: f64 = 0.0,
+    // 0 without TLS.
+    pub secure: f64 = 0.0,
+    pub connected: f64 = 0.0,
+}
+
+// `head`: when the head of the answer was here; `from`: when its address was asked for. Both on the
+// clock that the steps are wanted on. A connection that is used again was there at once.
+fn steps_of(answer: fetch::Answer, head: f64, from: f64) Steps {
+    var out = Steps{ first: head, sent: from, connect: from, connected: from, .. }
+    let trip: ?fetch::Trip = answer.trip
+    if trip == null || trip.sent == 0.0 {
+        return out
+    }
+    out.first = math::max(head - trip.first, from)
+    out.sent = held_within(head - trip.sent, from, out.first)
+    if trip.connected == 0.0 {
+        if answer.url.scheme() == "https" {
+            out.secure = from
+        }
+        return out
+    }
+    out.connect = held_within(head - trip.connect, from, out.sent)
+    out.connected = held_within(head - trip.connected, out.connect, out.sent)
+    if trip.secure > 0.0 {
+        out.secure = held_within(head - trip.secure, out.connect, out.connected)
+    }
+    return out
+}
+
+fn held_within(time: f64, least: f64, most: f64) f64 {
+    return math::min(math::max(time, least), most)
+}

@@ -1,0 +1,760 @@
+import css
+import dom
+import dom::names
+import layout
+import paint
+import std
+import std::math
+
+// What is at a point: the paint order of CSS 2.1 (appendix E) read from the top down.
+//
+// Boxes that are positioned or make a stacking context are layers. `Layers` has, for each stacking
+// context, the layers in it in the order they are painted; it is made when the first one asks after
+// a change of boxes. What isn't a layer is found on the way down from the layer it is in, in three
+// rounds: what stands in lines, floats, then backgrounds of blocks.
+
+pub struct Layer {
+    box: layout::BoxId,
+    z: i32,
+    // Makes a stacking context of its own, whose layers are a list of its own.
+    stacks: bool,
+    // The nearest box around it, or itself, with a `clip: rect(…)`: that cuts all that is in it,
+    // `fixed` or not. 0 for none.
+    clip: layout::BoxId,
+}
+
+pub struct Layers {
+    contexts: Map<layout::BoxId, List<Layer>>,
+    // From a box with a `clip: rect(…)` to the next one around it.
+    clips: Map<layout::BoxId, layout::BoxId>,
+    // Boxes that hold lines, some of whose inline boxes are layers.
+    inline_layers: bool,
+    // No box and no style changed since.
+    fresh: bool,
+}
+
+pub fn Layers.new() Layers {
+    return Layers{
+        contexts: Map<layout::BoxId, List<Layer>>.new(),
+        clips: Map<layout::BoxId, layout::BoxId>.new(),
+        inline_layers: false,
+        fresh: false,
+    }
+}
+
+pub struct Hit {
+    // The deepest element, 0 for none.
+    pub element: u32,
+    // Its text node when a character was hit.
+    pub text: u32,
+    // The box that was hit.
+    box: layout::BoxId,
+}
+
+struct Probe {
+    // In the window, screen pixels.
+    at: layout::Point,
+    // What is asked with, for the boxes of the layer at hand.
+    pixel: Pixel,
+    // Goes on after the first and keeps all.
+    all: bool,
+    first: Hit,
+    elements: List<u32>,
+    // `Layers.inline_layers`.
+    minds_layers: bool,
+}
+
+enum Round implements std::Equality {
+    Lines,
+    Floats,
+    Blocks,
+}
+
+fn (p: Page).is_layer(b: layout::BoxId) bool {
+    if !p.box_style(b).positioned && !p.view.boxes.tree.stacks(b) {
+        return false
+    }
+    // Text has the style of what it is in, and boxes made up for others share theirs.
+    match p.view.boxes.tree.kind(b) {
+        layout::BoxKind.Text, layout::BoxKind.Break, layout::BoxKind.WordBreak => return false
+        _ => {}
+    }
+    let part: layout::Part = p.view.boxes.tree.part(b)
+    return part != layout::Part.Anonymous && part != layout::Part.BlockInInline
+}
+
+// Who asks for many points without changing boxes in between spares each the search for the layers.
+fn (p: mut Page)->arrange_layers() {
+    if !p.view.layers.fresh {
+        p.view.layers = p.layers_now()
+    }
+}
+
+fn (p: Page).layers_now() Layers {
+    var all: Layers = Layers.new()
+    all.fresh = true
+    let root: layout::BoxId = p.view.boxes.tree.root
+    if root != 0 {
+        p.gather_layers_in(root, root, 0, mut all)
+    }
+    return all
+}
+
+// Adds the layers below `b` to the stacking context `context`.
+fn (p: Page).gather_layers_in(
+    context: layout::BoxId,
+    b: layout::BoxId,
+    clip: layout::BoxId,
+    all: mut Layers,
+) {
+    var c: layout::BoxId = p.view.boxes.tree.first(b)
+    for c != 0 {
+        var inner: layout::BoxId = context
+        var cut: layout::BoxId = clip
+        if p.view.boxes.tree.is_island(c) {
+            inner = c
+        } else if b == p.view.boxes.tree.root || p.is_layer(c) {
+            // The root element and what is in the top layer stand by themselves.
+            let is_top: bool = b == p.view.boxes.tree.root
+            let stacks: bool = is_top || p.view.boxes.tree.stacks(c)
+            let z: i32
+            if is_top {
+                z = 0
+            } else {
+                z = p.view.boxes.tree.z_of(c)
+            }
+            if p.is_in_lines(c) {
+                all.inline_layers = true
+            }
+            if p.has_css_clip(c) {
+                all.clips->put(c, clip)
+                cut = c
+            }
+            all->add(context, Layer{ box: c, z: z, stacks: stacks, clip: cut })
+            if stacks {
+                inner = c
+            }
+        }
+        if p.view.boxes.tree.first(c) != 0 {
+            p.gather_layers_in(inner, c, cut, mut all)
+        }
+        c = p.view.boxes.tree.next(c)
+    }
+}
+
+// In the order of `z`, later ones after earlier ones.
+fn (all: mut Layers)->add(context: layout::BoxId, layer: Layer) {
+    let list: ?mut List<Layer> = mut all.contexts->get(context)
+    if list == null {
+        all.contexts->put(context, List<Layer>.from([layer]))
+        return
+    }
+    var at: usize = list.len()
+    for at > 0 && list[at - 1].z > layer.z {
+        at -= 1
+    }
+    list->insert_at(at, layer)
+}
+
+fn (p: Page).probe(at: Point, all: bool) Probe {
+    if p.is_covered() {
+        return p.probe_cover(at, all)
+    }
+    if p.view.layers.fresh {
+        return p.probe_with(p.view.layers, at, all)
+    }
+    return p.probe_with(p.layers_now(), at, all)
+}
+
+fn (p: Page).probe_with(layers: Layers, at: Point, all: bool) Probe {
+    var probe = Probe{
+        at: layout::Point{ x: at.x, y: at.y },
+        pixel: pixel_at(layout::Point{ x: at.x * UNIT, y: at.y * UNIT }),
+        all: all,
+        first: Hit{ element: 0, text: 0, box: 0 },
+        elements: List<u32>.new(),
+        minds_layers: layers.inline_layers,
+    }
+    let size: Size = p.inner_size()
+    if at.x < 0.0 || at.y < 0.0 || at.x >= size.width || at.y >= size.height {
+        return probe
+    }
+    let root: layout::BoxId = p.view.boxes.tree.root
+    if root != 0 {
+        p.probe_layers(layers, root, true, mut probe)
+    }
+    // Empty space is the root element's.
+    let html: u32 = p.dom.document_element(p.document)
+    if html != 0 && (probe.first.element == 0 || all) {
+        if probe.first.element == 0 {
+            probe.first.element = html
+        }
+        if !probe.elements.contains(html) {
+            probe.elements->push(html)
+        }
+    }
+    return probe
+}
+
+pub fn (p: Page).hit_test(at: Point) Hit {
+    let first: Hit = p.probe(at, false).first
+    return Hit{ element: p.area_of_hit(first, at), text: first.text, box: first.box }
+}
+
+// Notes a hit; true when the search is over.
+fn (probe: mut Probe)->found(element: u32, text: u32, b: layout::BoxId) bool {
+    if probe.first.element == 0 {
+        probe.first = Hit{ element: element, text: text, box: b }
+    }
+    if !probe.all {
+        return true
+    }
+    // One whose parts lie above and below another element comes again.
+    if probe.elements.len() == 0 || probe.elements[probe.elements.len() - 1] != element {
+        probe.elements->push(element)
+    }
+    return false
+}
+
+// The layers of a stacking context: those above its own contents, or those below.
+fn (p: Page).probe_layers(
+    layers: Layers,
+    context: layout::BoxId,
+    above: bool,
+    probe: mut Probe,
+) bool {
+    let list: ?List<Layer> = layers.contexts.get(context)
+    if list == null {
+        return false
+    }
+    for i in (0..<list.len()).reversed() {
+        let it: Layer = list[i]
+        if (it.z >= 0) != above {
+            continue
+        }
+        if p.probe_layer(layers, it, mut probe) {
+            return true
+        }
+    }
+    return false
+}
+
+fn (p: Page).probe_layer(layers: Layers, it: Layer, probe: mut Probe) bool {
+    if it.stacks && !p.is_in_clip(it.box, probe.at) {
+        return false
+    }
+    var clip: layout::BoxId = it.clip
+    for clip != 0 {
+        if !p.is_in_css_clip(clip, probe.at) {
+            return false
+        }
+        clip = layers.clips.get(clip) ?? 0
+    }
+    if it.stacks && p.probe_layers(layers, it.box, true, mut probe) {
+        return true
+    }
+    if p.is_in_lines(it.box) {
+        if p.probe_inline_layer(it.box, mut probe) {
+            return true
+        }
+        return it.stacks && p.probe_layers(layers, it.box, false, mut probe)
+    }
+    if !p.view.boxes.work.is_laid_out(it.box) {
+        return false
+    }
+    let spot: ?Spot = p.spot_in(it.box, probe.at, true)
+    if spot != null {
+        probe.pixel = spot.pixel
+        if p.probe_contents(it.box, spot.at.x, spot.at.y, mut probe) {
+            return true
+        }
+    }
+    if it.stacks && p.probe_layers(layers, it.box, false, mut probe) {
+        return true
+    }
+    if spot == null {
+        return false
+    }
+    probe.pixel = spot.pixel
+    return p.probe_self(it.box, spot.at.x, spot.at.y, mut probe)
+}
+
+// Whether the `clip-path` of a box leaves a point of the window. It cuts all that is within the box
+// in the tree.
+fn (p: Page).is_in_clip(b: layout::BoxId, point: layout::Point) bool {
+    if p.styled.style(p.view.boxes.tree.style(b).id).clip_path == 0 {
+        return true
+    }
+    let spot: ?Spot
+    if p.is_in_lines(b) {
+        spot = p.into_lines(b, point)
+    } else {
+        spot = p.spot_in(b, point, false)
+    }
+    if spot == null {
+        return false
+    }
+    // Of an outline, Chromium's hit test counts the left and the upper side, `is_in_clip` every
+    // one.
+    return paint::is_in_clip(
+        p.view.boxes,
+        p.dom,
+        p.styled,
+        b,
+        f32(spot.at.x / UNIT + 0.001),
+        f32(spot.at.y / UNIT + 0.001),
+    )
+}
+
+// ---- without layers ------------------------------------------------------------------------------------------------------------
+
+// All that a box holds, but not the box itself. `x`, `y` are from its corner, in 1/64 px.
+fn (p: Page).probe_contents(b: layout::BoxId, x: f64, y: f64, probe: mut Probe) bool {
+    if p.probe_drawing(b, x, y, mut probe) {
+        return true
+    }
+    if p.view.boxes.tree.first(b) == 0 {
+        return false
+    }
+    if !p.lets_flow_in(b, x, y, probe.pixel) {
+        return false
+    }
+    return (
+        p.probe_round(b, x, y, Round.Lines, mut probe)
+        || p.probe_round(b, x, y, Round.Floats, mut probe)
+        || p.probe_round(b, x, y, Round.Blocks, mut probe)
+    )
+}
+
+// The shapes of an `svg`, which may reach out of its box.
+fn (p: Page).probe_drawing(b: layout::BoxId, x: f64, y: f64, probe: mut Probe) bool {
+    if p.view.boxes.tree.kind(b) != layout::BoxKind.Replaced {
+        return false
+    }
+    let node: u32 = p.view.boxes.tree.boxes[usize(b)].node
+    if !p.is_svg(node) || p.is_blocked(node) {
+        return false
+    }
+    let hits: List<layout::DrawnHit> = layout::Drawings{ layout: p.view.boxes, dom: p.dom }.hits(
+        p.styled,
+        b,
+        x / UNIT,
+        y / UNIT,
+        probe.all,
+    )
+    for it in hits {
+        if p.dom.node(it.element).name == names::CAMEL_FOREIGN_OBJECT {
+            if p.probe_island(p.view.boxes.box_of(it.element), mut probe) {
+                return true
+            }
+        } else if probe->found(it.element, it.text, b) {
+            return true
+        }
+    }
+    return false
+}
+
+// The box of a `foreignObject`: a stacking context that stands in the drawing instead of among the
+// layers around it.
+fn (p: Page).probe_island(b: layout::BoxId, probe: mut Probe) bool {
+    if b == 0 {
+        return false
+    }
+    let it = Layer{ box: b, z: 0, stacks: true, clip: 0 }
+    let pixel: Pixel = probe.pixel
+    let found: bool
+    if p.view.layers.fresh {
+        found = p.probe_layer(p.view.layers, it, mut probe)
+    } else {
+        found = p.probe_layer(p.layers_now(), it, mut probe)
+    }
+    probe.pixel = pixel
+    return found
+}
+
+// One round over what is in the flow of a box.
+fn (p: Page).probe_round(b: layout::BoxId, x: f64, y: f64, round: Round, probe: mut Probe) bool {
+    let t: layout::Tree = p.view.boxes.tree
+    let by: layout::Offset = p.scrolled(b)
+    let px: f64 = x + f64(by.x)
+    let py: f64 = y + f64(by.y)
+    if t.has(b, layout::INLINE_CHILDREN) {
+        if round == Round.Floats {
+            return p.probe_floats_in_lines(b, b, px, py, mut probe)
+        }
+        if !p.view.boxes.work.is_laid_out(b) {
+            return false
+        }
+        return p.probe_lines(b, px, py, round, mut probe)
+    }
+    // Items of these are painted whole, one after the other.
+    let holds_items: bool = t.kind(b) == layout::BoxKind.Flex || t.kind(b) == layout::BoxKind.Grid
+    var c: layout::BoxId = t.boxes[usize(b)].last
+    for c != 0 {
+        if !p.is_layer(c) && p.view.boxes.work.is_laid_out(c) && !t.is_out_of_flow(c) {
+            let place: layout::Offset = p.view.boxes.place_of(c)
+            let cx: f64 = px - f64(place.x)
+            let cy: f64 = py - f64(place.y)
+            if holds_items {
+                if round == Round.Lines && p.probe_whole(c, cx, cy, mut probe) {
+                    return true
+                }
+            } else if t.is_floating(c) {
+                if round == Round.Floats && p.probe_whole(c, cx, cy, mut probe) {
+                    return true
+                }
+            } else {
+                let inside: bool = t.first(c) != 0 && p.lets_flow_in(c, cx, cy, probe.pixel)
+                if inside && p.probe_round(c, cx, cy, round, mut probe) {
+                    return true
+                }
+                if round == Round.Lines && p.probe_drawing(c, cx, cy, mut probe) {
+                    return true
+                }
+                if round == Round.Blocks && p.probe_self(c, cx, cy, mut probe) {
+                    return true
+                }
+            }
+        }
+        c = t.boxes[usize(c)].previous
+    }
+    return false
+}
+
+// A box with all its rounds: floats, `inline-block`, items of flex and grid.
+fn (p: Page).probe_whole(b: layout::BoxId, x: f64, y: f64, probe: mut Probe) bool {
+    return p.probe_contents(b, x, y, mut probe) || p.probe_self(b, x, y, mut probe)
+}
+
+// Floats that stand between the characters of `root`.
+fn (p: Page).probe_floats_in_lines(
+    root: layout::BoxId,
+    b: layout::BoxId,
+    x: f64,
+    y: f64,
+    probe: mut Probe,
+) bool {
+    if !p.view.boxes.items_of(root).has_floats && !p.view.boxes.items_of(root).has_blocks {
+        return false
+    }
+    let t: layout::Tree = p.view.boxes.tree
+    var c: layout::BoxId = t.boxes[usize(b)].last
+    for c != 0 {
+        if !p.is_layer(c) {
+            if t.is_floating(c) {
+                if p.view.boxes.work.is_laid_out(c) {
+                    let place: layout::Offset = p.view.boxes.place_of(c)
+                    if p.probe_whole(c, x - f64(place.x), y - f64(place.y), mut probe) {
+                        return true
+                    }
+                }
+            } else if t.kind(c) == layout::BoxKind.Inline {
+                if p.probe_floats_in_lines(root, c, x, y, mut probe) {
+                    return true
+                }
+            } else if t.part(c) == layout::Part.BlockInInline {
+                let place: layout::Offset = p.view.boxes.place_of(c)
+                if p.probe_round(c, x - f64(place.x), y - f64(place.y), Round.Floats, mut probe) {
+                    return true
+                }
+            }
+        }
+        c = t.boxes[usize(c)].previous
+    }
+    return false
+}
+
+// The nearest inline box around `b` that is a layer, 0 for none.
+fn (p: Page).inline_layer_of(b: layout::BoxId, root: layout::BoxId) layout::BoxId {
+    var at: layout::BoxId = b
+    for at != root && at != 0 {
+        if (
+            p.is_in_lines(at)
+            && p.is_layer(at)
+            && p.view.boxes.tree.kind(at) == layout::BoxKind.Inline
+        ) {
+            return at
+        }
+        at = p.view.boxes.tree.parent(at)
+    }
+    return 0
+}
+
+fn (p: Page).probe_lines(root: layout::BoxId, x: f64, y: f64, round: Round, probe: mut Probe) bool {
+    return p.probe_fragments(root, 0, x, y, round, mut probe)
+}
+
+// The fragments of an inline box that is a layer.
+fn (p: Page).probe_inline_layer(b: layout::BoxId, probe: mut Probe) bool {
+    let root: layout::BoxId = p.view.boxes.tree.line_root(p.view.boxes.tree.parent(b))
+    if root == 0 || !p.view.boxes.work.is_laid_out(root) {
+        return false
+    }
+    let spot: ?Spot = p.into_lines(b, probe.at)
+    if spot == null {
+        return false
+    }
+    probe.pixel = spot.pixel
+    return (
+        p.probe_fragments(root, b, spot.at.x, spot.at.y, Round.Lines, mut probe)
+        || p.probe_fragments(root, b, spot.at.x, spot.at.y, Round.Blocks, mut probe)
+    )
+}
+
+// Where a point of the window is for the fragments of an inline box; null where something around it
+// cuts it off.
+fn (p: Page).into_lines(b: layout::BoxId, point: layout::Point) ?Spot {
+    let root: layout::BoxId = p.view.boxes.tree.line_root(p.view.boxes.tree.parent(b))
+    let spot: ?Spot = p.spot_in(root, point, true)
+    if spot == null || !p.lets_in(root, spot.at.x, spot.at.y, spot.pixel) {
+        return null
+    }
+    let by: layout::Offset = p.scrolled(root)
+    let shift: layout::Offset = p.view.boxes.inline_shift(b)
+    return spot.moved(f64(by.x) - f64(shift.x), f64(by.y) - f64(shift.y))
+}
+
+// The fragments of `root`'s lines whose nearest inline layer is `layer`, the last ones first.
+fn (p: Page).probe_fragments(
+    root: layout::BoxId,
+    layer: layout::BoxId,
+    x: f64,
+    y: f64,
+    round: Round,
+    probe: mut Probe,
+) bool {
+    if round == Round.Blocks && !p.view.boxes.items_of(root).has_blocks {
+        return false
+    }
+    let t: layout::Tree = p.view.boxes.tree
+    let set: layout::LineSet = p.view.boxes.line_set(root)
+    let minds_layers: bool = probe.minds_layers
+    for i in (0..<set.lines.len()).reversed() {
+        let line: layout::Line = set.lines[i]
+        var at: u32 = line.end
+        for at > line.first {
+            at -= 1
+            let f: layout::Fragment = set.fragments[usize(at)]
+            if (f.flags & layout::FRAGMENT_HIDDEN) != 0 {
+                continue
+            }
+            if minds_layers || layer != 0 {
+                if p.inline_layer_of(f.box, root) != layer {
+                    continue
+                }
+            }
+            match f.kind {
+                layout::FragmentKind.Atomic, layout::FragmentKind.BlockInside => {
+                    if p.is_layer(f.box) {
+                        continue
+                    }
+                    let g: layout::Geometry = p.geometry(f.box)
+                    let cx: f64 = x - f64(g.x)
+                    let cy: f64 = y - f64(g.y)
+                    if f.kind == layout::FragmentKind.Atomic {
+                        if round == Round.Lines && p.probe_whole(f.box, cx, cy, mut probe) {
+                            return true
+                        }
+                    } else if p.probe_round(f.box, cx, cy, round, mut probe) {
+                        return true
+                    }
+                }
+                _ => {
+                    let left = f64(f.x)
+                    let top = f64(f.y)
+                    let right = f64(f.x + f.w)
+                    let bottom = f64(f.y + f.h)
+                    if round != Round.Lines || !probe.pixel.meets(x, y, left, top, right, bottom) {
+                        continue
+                    }
+                    let node: u32 = t.boxes[usize(f.box)].node
+                    if t.kind(f.box) == layout::BoxKind.Text {
+                        let owner: u32 = p.element_of(node)
+                        if !p.takes_points(t.style(f.box).id, owner) {
+                            continue
+                        }
+                        let text: u32
+                        if owner != node {
+                            text = node
+                        } else {
+                            text = 0
+                        }
+                        if probe.all {
+                            p.find_around_text(f.box, node, mut probe)
+                            continue
+                        }
+                        if probe->found(owner, text, f.box) {
+                            return true
+                        }
+                    } else if probe.all && probe.elements.contains(node) {
+                        // The words in it have named it.
+                        continue
+                    } else if p.takes_points(t.style(f.box).id, node) {
+                        let s: css::Style = p.styled.engine.style_at(t.style(f.box).id)
+                        if is_round(s) && !probe.pixel.meets_round(x, y, p.round_fragment(s, f)) {
+                            continue
+                        }
+                        if probe->found(node, 0, f.box) {
+                            return true
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return false
+}
+
+// `elementsFromPoint` doesn't ask for text, unless it is what a `slot` shows by itself, which has
+// no box. The elements in the line around it may have no fragment of their own: its words name
+// them.
+fn (p: Page).find_around_text(b: layout::BoxId, text: u32, probe: mut Probe) {
+    let parent: u32 = p.dom.node(text).parent
+    if p.dom.is_html(parent, names::SLOT) {
+        probe->found(parent, text, b)
+    }
+    let t: layout::Tree = p.view.boxes.tree
+    var at: layout::BoxId = t.parent(b)
+    for at != 0 && p.is_in_lines(at) && t.kind(at) == layout::BoxKind.Inline {
+        let node: u32 = p.element_of(t.boxes[usize(at)].node)
+        if p.takes_points(t.style(at).id, node) && !probe.elements.contains(node) {
+            probe->found(node, 0, at)
+        }
+        at = t.parent(at)
+    }
+}
+
+// The element of a node that may be a text.
+fn (p: Page).element_of(node: u32) u32 {
+    if p.dom.is_element(node) {
+        return node
+    }
+    return p.dom.flat_parent(node)
+}
+
+// Whether something with this style can be hit.
+fn (p: Page).takes_points(style: css::StyleId, element: u32) bool {
+    if element == 0 {
+        return false
+    }
+    let s: css::Style = p.styled.engine.style_at(style)
+    if s.inert || s.pointer_events == css::PointerEvents.None || p.is_blocked(element) {
+        return false
+    }
+    return s.visibility == css::Visibility.Visible
+}
+
+// The box itself, `x` and `y` from its corner.
+fn (p: Page).probe_self(b: layout::BoxId, x: f64, y: f64, probe: mut Probe) bool {
+    if b == p.view.boxes.tree.root {
+        return false
+    }
+    let part: layout::Part = p.view.boxes.tree.part(b)
+    if (
+        part == layout::Part.Anonymous
+        || part == layout::Part.BlockInInline
+        || part == layout::Part.DetailsContent
+        || part == layout::Part.FieldsetContent
+    ) {
+        return false
+    }
+    // What is between the cells of a table is the table's.
+    match p.view.boxes.tree.kind(b) {
+        layout::BoxKind.TableRow, layout::BoxKind.TableSection => return false
+        _ => {}
+    }
+    let g: layout::Geometry = p.geometry(b)
+    if !probe.pixel.meets(x, y, 0.0, 0.0, f64(g.w), f64(g.h)) {
+        return false
+    }
+    let node: u32 = p.element_of(p.view.boxes.tree.boxes[usize(b)].node)
+    let id: css::StyleId = p.box_style(b).id
+    if !p.takes_points(id, node) {
+        return false
+    }
+    if is_round(p.styled.engine.style_at(id)) && !probe.pixel.meets_round(x, y, p.round_box(b)) {
+        return false
+    }
+    return probe->found(node, 0, b)
+}
+
+// ---- `elementFromPoint` ----------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->document_element_from_point(this: dom::NodeId, x: f64, y: f64) dom::NodeId {
+    return p->element_from_point(this, x, y)
+}
+
+pub fn (p: mut Page)->shadow_root_element_from_point(
+    this: dom::NodeId,
+    x: f64,
+    y: f64,
+) dom::NodeId {
+    return p->element_from_point(this, x, y)
+}
+
+// Chromium looks whether the whole px next to a point is still in the window.
+fn (p: Page).is_past_window(x: f64, y: f64) bool {
+    let size: Size = p.inner_size()
+    return math::floor(x + 0.5) >= size.width || math::floor(y + 0.5) >= size.height
+}
+
+fn (p: mut Page)->element_from_point(root: u32, x: f64, y: f64) u32 {
+    if (p.dom.node(root).document != p.document && root != p.document) || p.is_past_window(x, y) {
+        return 0
+    }
+    p->ensure_layout()
+    let found: Hit = p.hit_test(Point{ x: x, y: y })
+    if found.element == 0 {
+        return 0
+    }
+    let node: u32
+    if found.text != 0 {
+        node = p.around_text(found.text)
+    } else {
+        node = found.element
+    }
+    return p.retarget(Target.node(node), Target.node(root)).as_node()
+}
+
+// What `elementFromPoint` names for a text: the element that it was written in, also when it stands
+// in a slot, whereas events go to the slot.
+fn (p: Page).around_text(node: u32) u32 {
+    let parent: u32 = p.dom.node(node).parent
+    if p.dom.node(parent).kind == dom::NodeKind.ShadowRoot {
+        return p.dom.node(parent).host
+    }
+    return parent
+}
+
+pub fn (p: mut Page)->document_elements_from_point(
+    this: dom::NodeId,
+    x: f64,
+    y: f64,
+) List<dom::NodeId> {
+    return p->elements_from_point(this, x, y)
+}
+
+pub fn (p: mut Page)->shadow_root_elements_from_point(
+    this: dom::NodeId,
+    x: f64,
+    y: f64,
+) List<dom::NodeId> {
+    return p->elements_from_point(this, x, y)
+}
+
+fn (p: mut Page)->elements_from_point(root: u32, x: f64, y: f64) List<u32> {
+    var out = List<u32>.new()
+    if (p.dom.node(root).document != p.document && root != p.document) || p.is_past_window(x, y) {
+        return out
+    }
+    p->ensure_layout()
+    p->arrange_layers()
+    let probe: Probe = p.probe(Point{ x: x, y: y }, true)
+    for element in probe.elements {
+        let shown: u32 = p.retarget(Target.node(element), Target.node(root)).as_node()
+        if shown != 0 && (out.len() == 0 || out[out.len() - 1] != shown) {
+            out->push(shown)
+        }
+    }
+    return out
+}

@@ -1,0 +1,161 @@
+import jsvm::syntax
+import std::ptr
+import std::testing
+
+// Damaged code: `Code.from_bytes` refuses it, or it runs without a fault. This build has the checks
+// of the language, and at the end the collector walks all that is left. tools/fuzz.py does the same
+// for longer, with an interpreter that looks at every register it reads.
+
+const DAMAGES: u32 = 400
+
+struct Dice {
+    state: u64,
+}
+
+// A number below `n`.
+fn (d: mut Dice)->roll(n: usize) usize {
+    d.state ^= d.state << 13
+    d.state ^= d.state >> 7
+    d.state ^= d.state << 17
+    return usize(d.state % u64(n))
+}
+
+// Changes something in the words of an image, mostly in its code: `count` words from `from` on.
+fn (d: mut Dice)->damage(w: mut List<u64>, from: usize, count: usize) {
+    let at: usize
+    match d->roll(16) {
+        0 => at = d->roll(syntax::IMAGE_HEAD)
+        1, 2, 3 => at = d->roll(w.len())
+        _ => at = from + d->roll(count)
+    }
+    match d->roll(6) {
+        0 => w[at] ^= 1 << u64(d->roll(64))
+        1 => w[at] = (w[at] & ~0xFF) | u64(d->roll(176))
+        2 => {
+            // Another register, most often one that the function has.
+            let shift = u64(1 + d->roll(3)) * 16
+            w[at] = (w[at] & ~(0xFFFF << shift)) | (u64(d->roll(20)) << shift)
+        }
+        3 => {
+            let other: u64 = w[from + d->roll(count)]
+            w[at] = other
+        }
+        4 => {
+            let shift = u64(d->roll(2)) * 32
+            w[at] = w[at] +% ((u64(d->roll(9)) -% 4) << shift)
+        }
+        _ => w->swap(at, from + d->roll(count))
+    }
+}
+
+fn words_in(code: Code) List<u64> {
+    var words = List<u64>.new()
+    for i in 0..<(code.size() / 8) {
+        words->push(ptr::read(ptr::add(code.words(), i)))
+    }
+    return words
+}
+
+// What `Code.to_bytes` writes at the end.
+fn sum_of(words: []u64) u64 {
+    var a: u64 = 0x9E37_79B9_7F4A_7C15
+    for w in words {
+        a = (a ^ w) *% 0x0000_0100_0000_01B3
+        a ^= a >> 29
+    }
+    return a
+}
+
+fn bytes_of(words: []u64) List<u8> {
+    var out = List<u8>.new()
+    for w in words {
+        out->append(u64.to_little_endian(w))
+    }
+    out->append(u64.to_little_endian(sum_of(words)))
+    return out
+}
+
+fn run_damaged(code: Code) {
+    var vm: Vm = small_realm()
+    var h: TestHost = TestHost.new()
+    h.patience = 6
+    let g: Value = vm.global()
+    vm->method(g, "log", HOST_NATIVES, 1)
+    vm->method(g, "node", HOST_NATIVES + 6, 1)
+    let name: Key = vm->key("iterator")
+    let symbol: Value = vm->key_value(Key.atom(SYM_ITERATOR))
+    vm->define(g, name, symbol, PLAIN)
+    let failed: ?Thrown
+    if code.is_module() {
+        let m: u32 = vm->add_module(code, "damaged.js")
+        let r: Value!Thrown = vm->evaluate_module(mut h, m)
+        failed = r.error
+    } else {
+        let r: Value!Thrown = vm->run_script(mut h, code)
+        failed = r.error
+    }
+    if failed == Thrown.Exception {
+        // Its text and its trace come from the image, too.
+        let e: Value = vm->take_exception()
+        vm->inspect(mut h, e)
+    }
+    let jobs: !Thrown = vm->run_jobs(mut h)
+    if jobs.error != null {
+        h.log->push("threw")
+    }
+    vm->collect(mut h)
+}
+
+fn sources() List<String> {
+    return List<String>.from([
+        "function f(a, b = a + 1, ...c) { return [a, b, c.length] } log(f(1)[1] + f(1, 2, 3)[2])",
+        "let s = 0; for (let i = 0; i < 9; i++) { if (i % 2) continue; s += i } log(s); var o = {a: 1, s}; o.a += 2",
+        "let fs = []; for (let i = 0; i < 3; i++) { fs[i] = () => i++ } for (const k in fs) log(fs[k]() + k)",
+        "const a = {[iterator]() { let n = 3; return {next: () => ({value: n, done: !n--})} }}; for (const x of a) { try { if (x == 2) continue; log(x) } finally { log('f') } } const [p, , ...q] = a; log(p, q)",
+        "function* g(x) { try { const y = yield x; yield* h(y) } catch (e) { log(e) } finally { yield 9 } } function* h(y) { yield y; throw 1 } const i = g(1); log(i.next, g)",
+        "async function f(x) { try { await x; throw x } catch (e) { log(e); await using r = null } return await 3 } f(1); (async () => { for await (const x of [f(1), 2]) log(x) })()",
+        "switch (3) { case 1: log(1); case 2: log(2); case 3: log(3); case 4: log(4); break; case 5: log(5); default: log(0) } switch ('b') { case 'a': case 'b': case 'c': case 'd': case 'e': log('t') }",
+        "class A { #x = 2; static s = 1; get x() { return this.#x } set x(v) { this.#x = v } m() { return #x in this } } class B extends A { constructor() { super(); this.y = super.m() } ['z' + 1]() { return super.x } } const b = new B(); b.x = 4; log(b.x + b.z1()); log(b.y)",
+        "function f(a, b) { arguments[0] = 5; var g = () => a + arguments.length; eval; with ({b: 7}) { log(b); b = 8; delete b } return g() } log(f(1, 2)); label: { break label } log(typeof nothing, void 0, -1.5e300, 12n, `a\${1}b`)",
+        "let {a, b: {c = 3} = {}, ...rest} = {a: 1, d: 4}; ({a, b: c} = {a: c, b: a}); log(a?.b?.c ?? c); log([...'ab', ...[1]].length, {...rest, get x() { return 1 }}); (x => log`t\${x}u`)(1)",
+        "function deep(n) { let o = {n}; { let n = 1; o.f = () => n } return n ? deep(n - 1) : o } deep(5).f(); try { null.x } catch ({message}) { log(message) } x = 1; new deep(1)",
+    ])
+}
+
+test "damaged code is refused, or it runs without a fault" {
+    var d = Dice{ state: 0x2545_F491_4F6C_DD1D }
+    var accepted: u32 = 0
+    var scripts: List<String> = sources()
+    scripts->push(
+        "export let a = 1; export default class { }; import.meta; log(a); export const f = () => a++; f(); await f; log(a)",
+    )
+    for i in 0..<scripts.len() {
+        let kind: Kind
+        if i == scripts.len() - 1 {
+            kind = Kind.Module
+        } else {
+            kind = Kind.Script
+        }
+        let code: Code!SyntaxError = compile(scripts[i], "test.js", Options{ kind: kind, .. })
+        if code.error != null {
+            panic("${scripts[i]}: ${code.error.message}")
+        }
+        let fine: List<u64> = words_in(code)
+        let from = usize(fine[syntax::IMAGE_CODE] & 0xFFFF_FFFF)
+        let count = usize(fine[syntax::IMAGE_CODE] >> 32)
+        run_damaged(code)
+        for _ in 0..<DAMAGES {
+            var w: List<u64> = fine.clone()
+            for _ in 0..=d->roll(2) {
+                d->damage(mut w, from, count)
+            }
+            let read: ?Code = Code.from_bytes(bytes_of(w))
+            if read != null {
+                accepted += 1
+                run_damaged(read)
+            }
+        }
+    }
+    // Much of it is still code, only another.
+    testing::expect(accepted > DAMAGES)
+}

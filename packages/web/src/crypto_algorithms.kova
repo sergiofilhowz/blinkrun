@@ -1,0 +1,440 @@
+import jsvm
+import keys::curve
+import keys::hash
+import std
+import std::math
+
+// Reading the `AlgorithmIdentifier`s of `crypto.subtle`: what each operation wants to know of each
+// algorithm.
+
+pub enum Method implements std::Equality {
+    AesCbc,
+    AesCtr,
+    AesGcm,
+    AesKw,
+    Hmac,
+    RsaSsa,
+    RsaPss,
+    RsaOaep,
+    Ecdsa,
+    Ecdh,
+    Ed25519,
+    X25519,
+    Hkdf,
+    Pbkdf2,
+    Sha1,
+    Sha256,
+    Sha384,
+    Sha512,
+}
+
+const METHODS: [18]Method = [
+    Method.AesCbc,
+    Method.AesCtr,
+    Method.AesGcm,
+    Method.AesKw,
+    Method.Hmac,
+    Method.RsaSsa,
+    Method.RsaPss,
+    Method.RsaOaep,
+    Method.Ecdsa,
+    Method.Ecdh,
+    Method.Ed25519,
+    Method.X25519,
+    Method.Hkdf,
+    Method.Pbkdf2,
+    Method.Sha1,
+    Method.Sha256,
+    Method.Sha384,
+    Method.Sha512,
+]
+
+pub fn (m: Method).name() String {
+    match m {
+        Method.AesCbc => return "AES-CBC"
+        Method.AesCtr => return "AES-CTR"
+        Method.AesGcm => return "AES-GCM"
+        Method.AesKw => return "AES-KW"
+        Method.Hmac => return "HMAC"
+        Method.RsaSsa => return "RSASSA-PKCS1-v1_5"
+        Method.RsaPss => return "RSA-PSS"
+        Method.RsaOaep => return "RSA-OAEP"
+        Method.Ecdsa => return "ECDSA"
+        Method.Ecdh => return "ECDH"
+        Method.Ed25519 => return "Ed25519"
+        Method.X25519 => return "X25519"
+        Method.Hkdf => return "HKDF"
+        Method.Pbkdf2 => return "PBKDF2"
+        Method.Sha1 => return "SHA-1"
+        Method.Sha256 => return "SHA-256"
+        Method.Sha384 => return "SHA-384"
+        Method.Sha512 => return "SHA-512"
+    }
+}
+
+fn (m: Method).as_hash() ?hash::Algorithm {
+    match m {
+        Method.Sha1 => return hash::Algorithm.Sha1
+        Method.Sha256 => return hash::Algorithm.Sha256
+        Method.Sha384 => return hash::Algorithm.Sha384
+        Method.Sha512 => return hash::Algorithm.Sha512
+        _ => return null
+    }
+}
+
+pub enum Operation implements std::Equality {
+    Encrypt,
+    Decrypt,
+    Sign,
+    Verify,
+    Digest,
+    GenerateKey,
+    ImportKey,
+    DeriveBits,
+    KeyLength,
+    WrapKey,
+    UnwrapKey,
+}
+
+fn (o: Operation).name() String {
+    match o {
+        Operation.Encrypt => return "encrypt"
+        Operation.Decrypt => return "decrypt"
+        Operation.Sign => return "sign"
+        Operation.Verify => return "verify"
+        Operation.Digest => return "digest"
+        Operation.GenerateKey => return "generateKey"
+        Operation.ImportKey => return "importKey"
+        Operation.DeriveBits => return "deriveBits"
+        Operation.KeyLength => return "get key length"
+        Operation.WrapKey => return "wrapKey"
+        Operation.UnwrapKey => return "unwrapKey"
+    }
+}
+
+// What an algorithm needs for an operation, under the names of the dictionaries in Chromium's
+// texts. "" for nothing; null when it can't do that.
+fn (m: Method).wants(o: Operation) ?String {
+    match o {
+        Operation.Encrypt, Operation.Decrypt => {
+            match m {
+                Method.AesCbc => return "AesCbcParams"
+                Method.AesCtr => return "AesCtrParams"
+                Method.AesGcm => return "AeadParams"
+                Method.RsaOaep => return "RsaOaepParams"
+                _ => return null
+            }
+        }
+        Operation.WrapKey, Operation.UnwrapKey => {
+            match m {
+                Method.AesCbc => return "AesCbcParams"
+                Method.AesCtr => return "AesCtrParams"
+                Method.AesGcm => return "AeadParams"
+                Method.RsaOaep => return "RsaOaepParams"
+                Method.AesKw => return ""
+                _ => return null
+            }
+        }
+        Operation.Sign, Operation.Verify => {
+            match m {
+                Method.Hmac, Method.RsaSsa, Method.Ed25519 => return ""
+                Method.RsaPss => return "RsaPssParams"
+                Method.Ecdsa => return "EcdsaParams"
+                _ => return null
+            }
+        }
+        Operation.Digest => {
+            match m {
+                Method.Sha1, Method.Sha256, Method.Sha384, Method.Sha512 => return ""
+                _ => return null
+            }
+        }
+        Operation.GenerateKey => {
+            match m {
+                Method.AesCbc, Method.AesCtr, Method.AesGcm, Method.AesKw => {
+                    return "AesKeyGenParams"
+                }
+                Method.Hmac => return "HmacKeyGenParams"
+                Method.RsaSsa, Method.RsaPss, Method.RsaOaep => return "RsaHashedKeyGenParams"
+                Method.Ecdsa, Method.Ecdh => return "EcKeyGenParams"
+                Method.Ed25519, Method.X25519 => return ""
+                _ => return null
+            }
+        }
+        Operation.ImportKey => {
+            match m {
+                Method.Sha1, Method.Sha256, Method.Sha384, Method.Sha512 => return null
+                Method.Hmac => return "HmacImportParams"
+                Method.RsaSsa, Method.RsaPss, Method.RsaOaep => return "RsaHashedImportParams"
+                Method.Ecdsa, Method.Ecdh => return "EcKeyImportParams"
+                _ => return ""
+            }
+        }
+        Operation.DeriveBits => {
+            match m {
+                Method.Ecdh, Method.X25519 => return "EcdhKeyDeriveParams"
+                Method.Hkdf => return "HkdfParams"
+                Method.Pbkdf2 => return "Pbkdf2Params"
+                _ => return null
+            }
+        }
+        Operation.KeyLength => {
+            match m {
+                Method.AesCbc, Method.AesCtr, Method.AesGcm, Method.AesKw => {
+                    return "AesDerivedKeyParams"
+                }
+                Method.Hmac => return "HmacImportParams"
+                Method.Hkdf, Method.Pbkdf2 => return ""
+                _ => return null
+            }
+        }
+    }
+}
+
+// An algorithm that was read.
+pub struct Recipe {
+    pub method: Method,
+    pub hash: hash::Algorithm = hash::Algorithm.Sha256,
+    // In bits, as the operation means it: of the key, of the counter, of GCM's tag.
+    pub length: ?u32 = null,
+    // The initialization vector, counter, salt or label.
+    pub first: List<u8> = List<u8>.new(),
+    // Additional data or `info`.
+    pub second: List<u8> = List<u8>.new(),
+    // `iterations` and `saltLength`.
+    pub count: u32 = 0,
+    pub curve: curve::Curve = curve::Curve.P256,
+    pub exponent: List<u8> = List<u8>.new(),
+    // The other side's key.
+    pub public: u32 = 0,
+}
+
+fn (p: mut Page)->read_recipe(
+    vm: mut jsvm::Vm,
+    given: jsvm::Value,
+    operation: Operation,
+    where: u32,
+) Recipe!jsvm::Thrown {
+    return try p->read_recipe_in(mut vm, given, operation, "", where)
+}
+
+// `context` stands before the text of errors: "HmacKeyGenParams: hash: ".
+fn (p: mut Page)->read_recipe_in(
+    vm: mut jsvm::Vm,
+    given: jsvm::Value,
+    operation: Operation,
+    context: String,
+    where: u32,
+) Recipe!jsvm::Thrown {
+    let name: String
+    if given.is_object() {
+        let member: jsvm::Value = try p->dictionary_member(mut vm, given, "name")
+        if member.is_undefined() {
+            return p->fail_type(mut vm, where, "${context}Algorithm: name: Missing or not a string")
+        }
+        name = try p->value_text(mut vm, member, where)
+    } else {
+        name = try p->value_text(mut vm, given, where)
+    }
+    var found: ?Method = null
+    for method in METHODS {
+        if lower_ascii(method.name()) == lower_ascii(name) {
+            found = method
+        }
+    }
+    if found == null {
+        return p->fail(mut vm, where, "NotSupportedError", "${context}Algorithm: Unrecognized name")
+    }
+    let wants: ?String = found.wants(operation)
+    if wants == null {
+        return p->fail(
+            mut vm,
+            where,
+            "NotSupportedError",
+            "${context}${found.name()}: Unsupported operation: ${operation.name()}",
+        )
+    }
+    var out = Recipe{ method: found, .. }
+    let r = RecipeReader{ given: given, context: "${context}${wants}: ", where: where }
+    match wants {
+        "AesCbcParams" => out.first = try p->recipe_bytes(mut vm, r, "iv", true)
+        "AesCtrParams" => {
+            out.first = try p->recipe_bytes(mut vm, r, "counter", true)
+            out.length = try p->recipe_number(mut vm, r, "length", 255, true)
+        }
+        "AeadParams" => {
+            out.first = try p->recipe_bytes(mut vm, r, "iv", true)
+            out.second = try p->recipe_bytes(mut vm, r, "additionalData", false)
+            out.length = try p->recipe_number(mut vm, r, "tagLength", 255, false)
+        }
+        "RsaOaepParams" => out.first = try p->recipe_bytes(mut vm, r, "label", false)
+        "RsaPssParams" => {
+            out.count = (try p->recipe_number(mut vm, r, "saltLength", MAX_LONG, true)) ?? 0
+        }
+        "EcdsaParams", "RsaHashedImportParams" => out.hash = try p->recipe_hash(mut vm, r)
+        "AesKeyGenParams", "AesDerivedKeyParams" => {
+            out.length = try p->recipe_number(mut vm, r, "length", 65535, true)
+        }
+        "HmacKeyGenParams", "HmacImportParams" => {
+            out.hash = try p->recipe_hash(mut vm, r)
+            out.length = try p->recipe_number(mut vm, r, "length", MAX_LONG, false)
+        }
+        "RsaHashedKeyGenParams" => {
+            out.length = try p->recipe_number(mut vm, r, "modulusLength", MAX_LONG, true)
+            let exponent: jsvm::Value = try p->recipe_member(mut vm, r, "publicExponent")
+            if vm.typed_array_kind(exponent) != jsvm::Elements.Uint8 {
+                return p->fail_recipe(mut vm, r, "publicExponent", "Missing or not a Uint8Array")
+            }
+            out.exponent = bytes_or_none(vm, exponent)
+            out.hash = try p->recipe_hash(mut vm, r)
+        }
+        "EcKeyGenParams", "EcKeyImportParams" => {
+            let member: jsvm::Value = try p->recipe_member(mut vm, r, "namedCurve")
+            if member.is_undefined() {
+                return p->fail_recipe(mut vm, r, "namedCurve", "Missing or not a string")
+            }
+            let text: String = try p->value_text(mut vm, member, where)
+            match text {
+                "P-256" => out.curve = curve::Curve.P256
+                "P-384" => out.curve = curve::Curve.P384
+                "P-521" => out.curve = curve::Curve.P521
+                _ => {
+                    return p->fail(
+                        mut vm,
+                        where,
+                        "NotSupportedError",
+                        "${r.context}Unrecognized namedCurve",
+                    )
+                }
+            }
+        }
+        "EcdhKeyDeriveParams" => {
+            let member: jsvm::Value = try p->recipe_member(mut vm, r, "public")
+            out.public = p.handle_of(vm, member, CLASS_CRYPTO_KEY, CLASS_CRYPTO_KEY)
+            if out.public == 0 {
+                return p->fail_recipe(mut vm, r, "public", "Must be a CryptoKey")
+            }
+        }
+        "HkdfParams" => {
+            out.hash = try p->recipe_hash(mut vm, r)
+            out.first = try p->recipe_bytes(mut vm, r, "salt", true)
+            out.second = try p->recipe_bytes(mut vm, r, "info", true)
+        }
+        "Pbkdf2Params" => {
+            out.first = try p->recipe_bytes(mut vm, r, "salt", true)
+            out.count = (try p->recipe_number(mut vm, r, "iterations", MAX_LONG, true)) ?? 0
+            out.hash = try p->recipe_hash(mut vm, r)
+        }
+        _ => {}
+    }
+    return out
+}
+
+const MAX_LONG: f64 = 4294967295.0
+
+struct RecipeReader {
+    given: jsvm::Value,
+    // What stands before the texts of its errors.
+    context: String,
+    where: u32,
+}
+
+fn (p: mut Page)->fail_recipe(
+    vm: mut jsvm::Vm,
+    r: RecipeReader,
+    member: String,
+    text: String,
+) jsvm::Thrown {
+    return p->fail_type(mut vm, r.where, "${r.context}${member}: ${text}")
+}
+
+// An algorithm that is only a name has no members.
+fn (p: mut Page)->recipe_member(
+    vm: mut jsvm::Vm,
+    r: RecipeReader,
+    name: String,
+) jsvm::Value!jsvm::Thrown {
+    if !r.given.is_object() {
+        return jsvm::UNDEFINED
+    }
+    return try p->dictionary_member(mut vm, r.given, name)
+}
+
+fn bytes_or_none(vm: jsvm::Vm, v: jsvm::Value) List<u8> {
+    let held: ?[]u8 = vm.bytes_of(v)
+    if held == null {
+        return List<u8>.new()
+    }
+    return List<u8>.from(held)
+}
+
+fn (p: mut Page)->recipe_bytes(
+    vm: mut jsvm::Vm,
+    r: RecipeReader,
+    name: String,
+    required: bool,
+) List<u8>!jsvm::Thrown {
+    let member: jsvm::Value = try p->recipe_member(mut vm, r, name)
+    if member.is_undefined() {
+        if required {
+            return p->fail_recipe(mut vm, r, name, "Missing required property")
+        }
+        return List<u8>.new()
+    }
+    if !is_buffer_source(vm, member) {
+        return p->fail_recipe(mut vm, r, name, "Not a BufferSource")
+    }
+    return bytes_or_none(vm, member)
+}
+
+fn (p: mut Page)->recipe_number(
+    vm: mut jsvm::Vm,
+    r: RecipeReader,
+    name: String,
+    most: f64,
+    required: bool,
+) ?u32!jsvm::Thrown {
+    let member: jsvm::Value = try p->recipe_member(mut vm, r, name)
+    if member.is_undefined() {
+        if required {
+            return p->fail_recipe(mut vm, r, name, "Missing required property")
+        }
+        return null
+    }
+    let n: f64 = try vm->to_number(mut p, member)
+    if !math::is_finite(n) {
+        return p->fail_recipe(mut vm, r, name, "Is not a number")
+    }
+    if n <= -1.0 || n >= most + 1.0 {
+        return p->fail_recipe(mut vm, r, name, "Outside of numeric range")
+    }
+    return u32(n)
+}
+
+fn (p: mut Page)->recipe_hash(vm: mut jsvm::Vm, r: RecipeReader) hash::Algorithm!jsvm::Thrown {
+    let member: jsvm::Value = try p->recipe_member(mut vm, r, "hash")
+    if !member.is_object() && !member.is_string() {
+        return p->fail_recipe(mut vm, r, "hash", "Missing or not an AlgorithmIdentifier")
+    }
+    let inner: Recipe = try p->read_recipe_in(
+        mut vm,
+        member,
+        Operation.Digest,
+        "${r.context}hash: ",
+        r.where,
+    )
+    return inner.method.as_hash() ?? hash::Algorithm.Sha256
+}
+
+// `sequence<KeyUsage>` as bits.
+fn (p: mut Page)->read_usages(vm: mut jsvm::Vm, given: jsvm::Value, where: u32) u32!jsvm::Thrown {
+    var bits: u32 = 0
+    for name in try p->text_list(mut vm, given, where) {
+        let at: ?usize = KEY_USAGES.index_of(name)
+        if at == null {
+            return p->fail_type(mut vm, where, "Invalid keyUsages argument")
+        }
+        bits = bits | (1 << u32(at))
+    }
+    return bits
+}

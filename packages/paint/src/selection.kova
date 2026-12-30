@@ -1,0 +1,743 @@
+// What is selected or highlighted: its ground, and the text on it in its own colours. And the
+// caret.
+
+import css
+import gfx
+import gfx::raster
+import layout
+import std::math
+
+// The colours of a selection that the author says nothing of, on Linux without a desktop:
+// `BlendWithWhite` made the ground.
+const SELECTION_GROUND: gfx::Color = gfx::Color{ r: 0.0, g: 65.0 / 255.0, b: 197.0 / 255.0, a: 0.8 }
+const SELECTION_GROUND_ASLEEP: gfx::Color = gfx::Color{
+    r: 163.0 / 255.0,
+    g: 163.0 / 255.0,
+    b: 163.0 / 255.0,
+    a: 0.6,
+}
+const SELECTED_TEXT_ASLEEP: gfx::Color = gfx::Color{
+    r: 50.0 / 255.0,
+    g: 50.0 / 255.0,
+    b: 50.0 / 255.0,
+    a: 1.0,
+}
+
+// A marked part of a fragment, in bytes of the content.
+struct Part {
+    from: u32,
+    to: u32,
+    style: css::StyleId,
+    // Something after the fragment is marked too.
+    goes_on: bool,
+    is_highlight: bool,
+}
+
+// The byte of the content that shows a byte of a node's text.
+fn (page: Page).shown_byte(root: layout::BoxId, b: layout::BoxId, byte: u32) u32 {
+    var at: u32 = 0
+    let items: layout::InlineItems = page.layout.items_of(root)
+    for step in items.map {
+        if step.box != b {
+            continue
+        }
+        if byte < step.from {
+            break
+        }
+        if step.kind == layout::MapKind.Same {
+            at = math::min(step.start + (byte - step.from), step.end)
+        } else if byte == step.from {
+            at = step.start
+        } else {
+            at = step.end
+        }
+        if byte < step.to {
+            break
+        }
+    }
+    return at
+}
+
+// The marked parts of a fragment, from the lowest to the topmost.
+fn (page: Page).parts_of(root: layout::BoxId, f: layout::Fragment) List<Part> {
+    var out = List<Part>.new()
+    if page.state.selected.len() == 0 || f.kind != layout::FragmentKind.Text {
+        return out
+    }
+    let t: layout::Tree = page.layout.tree
+    let part: layout::Part = t.part(t.parent(f.box))
+    if t.kind(f.box) != layout::BoxKind.Text && t.kind(f.box) != layout::BoxKind.Break {
+        return out
+    }
+    if (
+        part != layout::Part.Main
+        && part != layout::Part.Anonymous
+        && part != layout::Part.InnerEditor
+        && part != layout::Part.FirstLetter
+    ) {
+        if part != layout::Part.BlockInInline && part != layout::Part.DetailsContent {
+            return out
+        }
+    }
+    let marks: ?List<Marked> = page.state.selected.get(t.boxes[usize(f.box)].node)
+    if marks == null {
+        return out
+    }
+    for m in marks {
+        let from: u32
+        let to: u32
+        var goes_on: bool = false
+        if t.kind(f.box) == layout::BoxKind.Break {
+            from = f.start
+            to = f.end
+        } else {
+            let last: u32 = page.shown_byte(root, f.box, m.end)
+            goes_on = last > f.end || m.end > page.length_of(f.box)
+            from = math::max(page.shown_byte(root, f.box, m.start), f.start)
+            to = math::min(last, f.end)
+        }
+        if from < to {
+            out->push(
+                Part{
+                    from: from,
+                    to: to,
+                    style: m.style,
+                    goes_on: goes_on && !m.is_highlight,
+                    is_highlight: m.is_highlight,
+                },
+            )
+        }
+    }
+    return out
+}
+
+// Bytes of the text that a box shows.
+fn (page: Page).length_of(b: layout::BoxId) u32 {
+    let it: layout::BoxNode = page.layout.tree.boxes[usize(b)]
+    if it.data != 0 {
+        return u32(page.layout.tree.texts[usize(it.data)].len())
+    }
+    return u32(page.dom.node(it.node).data.len())
+}
+
+// Replaced elements that are selected: tinted as high as their line.
+fn (r: mut Recorder)->tint(page: Page, source: layout::StyleSource, b: layout::BoxId) {
+    let l: layout::Layout = page.layout
+    let marks: ?List<Marked> = page.state.selected.get(l.tree.boxes[usize(b)].node)
+    if marks == null || marks.len() == 0 {
+        return
+    }
+    let at: Place = r.places[usize(b)]
+    var area: layout::Rect = page.place_box(at, b)
+    let first: u32 = l.work.first_fragment[usize(b)]
+    if first != 0 {
+        let root: layout::BoxId = l.tree.line_root(l.tree.parent(b))
+        let set: layout::LineSet = l.line_set(root)
+        let line: layout::Line = set.lines[usize(set.fragments[usize(first)].line)]
+        area.y = r.places[usize(root)].inner_y + line.y
+        area.h = line.h
+    }
+    r->under(at.transform, at.clip, at.effect)
+    let look: ?css::Style = style_or_none(source, marks[marks.len() - 1].style)
+    let ground: gfx::Color = page.state.ground_of(source.tables(), look, false, gfx::BLACK)
+    r->fill(rect_of(snapped_box(area)), seen_through(ground))
+}
+
+// `Color::BlendWithWhite`: an opaque colour as one that gives the same on white, with some of what
+// is below it.
+fn seen_through(c: gfx::Color) gfx::Color {
+    if c.a < 1.0 {
+        return c
+    }
+    var made: gfx::Color = c
+    for alpha in [_]i32([153, 170, 187, 204]) {
+        let r: i32 = without_white(c.r, alpha)
+        let g: i32 = without_white(c.g, alpha)
+        let b: i32 = without_white(c.b, alpha)
+        made = gfx::Color{
+            r: f32(math::max(r, 0)) / 255.0,
+            g: f32(math::max(g, 0)) / 255.0,
+            b: f32(math::max(b, 0)) / 255.0,
+            a: f32(alpha) / 255.0,
+        }
+        if r >= 0 && g >= 0 && b >= 0 {
+            break
+        }
+    }
+    return made
+}
+
+fn without_white(part: f32, alpha: i32) i32 {
+    let level: i32 = i32(math::round(part * 255.0)) - (255 - alpha)
+    return i32(f32(level) / (f32(alpha) / 255.0))
+}
+
+// What the rules of a highlight, or of an ancestor's, give a property.
+fn value_given(t: css::StyleTables, s: css::Style, property: u16) ?css::Value {
+    for one in t.rare[usize(s.given)].items {
+        if one.property == property {
+            return one.value
+        }
+    }
+    return null
+}
+
+// `Color.exact` of `currentcolor`.
+const CURRENT: u32 = 1
+
+// The browser's own colours count until a rule sets one of the two: then the other is as if it had
+// been left out. `ink` is the colour of the text in the part, for `currentcolor`.
+fn (state: State).ground_of(
+    t: css::StyleTables,
+    s: ?css::Style,
+    is_highlight: bool,
+    ink: gfx::Color,
+) gfx::Color {
+    if s != null && (is_highlight || t.chooses_colors(s)) {
+        if s.background_color.exact == CURRENT {
+            return ink
+        }
+        return color_of(s.background_color)
+    }
+    if state.active {
+        return SELECTION_GROUND
+    }
+    return SELECTION_GROUND_ASLEEP
+}
+
+// The colour of the text of a part, null for the one that it has below the part.
+fn (state: State).text_of(t: css::StyleTables, s: ?css::Style, is_highlight: bool) ?gfx::Color {
+    if s != null && (is_highlight || t.chooses_colors(s)) {
+        let given: ?css::Value = value_given(t, s, css::P_COLOR)
+        if t.gives_color(s) && (given == null || !given.is_keyword(css::KW_CURRENTCOLOR)) {
+            return fill_color(s)
+        }
+        return null
+    }
+    if state.active {
+        return gfx::WHITE
+    }
+    return SELECTED_TEXT_ASLEEP
+}
+
+// Where a part of the text at hand begins and ends, from the left of its fragment.
+fn (r: Recorder).extent(from: u32, to: u32) raster::Rect {
+    var pen: f32 = 0.0
+    var left: f32 = 1.0e9
+    var right: f32 = 0.0
+    for run in r.runs {
+        for g in run.glyphs {
+            if g.cluster >= from && g.cluster < to {
+                left = math::min(left, pen)
+                right = math::max(right, pen + g.advance)
+            }
+            pen += g.advance
+        }
+    }
+    return raster::Rect{ left: math::min(left, right), top: 0.0, right: right, bottom: 0.0 }
+}
+
+// Puts the glyphs of a part of the text at hand into the list, for a pen that starts at the part's
+// left.
+fn (r: mut Recorder)->push_part(from: u32, to: u32) {
+    for i in 0..<r.runs.len() {
+        let run: gfx::GlyphRun = r.runs[i]
+        var part = gfx::GlyphRun{
+            font: run.font,
+            size: run.size,
+            start: run.start,
+            end: run.end,
+            rtl: run.rtl,
+            advance: 0.0,
+            glyphs: List<gfx::Glyph>.new(),
+            upright: run.upright,
+        }
+        for g in run.glyphs {
+            if g.cluster >= from && g.cluster < to {
+                part.glyphs->push(g)
+                part.advance += g.advance
+            }
+        }
+        if part.glyphs.len() > 0 {
+            r.list.runs->push(own part)
+        }
+    }
+}
+
+fn (r: mut Recorder)->part_of_words(w: Words, from: u32, to: u32) Words {
+    var out: Words = w.clone()
+    let side: raster::Rect = r.extent(from, to)
+    out.x += side.left
+    out.width = side.right - side.left
+    out.first = u32(r.list.runs.len())
+    r->push_part(from, to)
+    out.end = u32(r.list.runs.len())
+    return out
+}
+
+// Where a marked part shows: as high as its line and its text, and a space wider where the line
+// ends within the selection. That of a highlight is just as large as the text.
+fn (r: mut Recorder)->marked_area(
+    page: Page,
+    root: layout::BoxId,
+    f: layout::Fragment,
+    part: Part,
+) layout::Rect {
+    let l: layout::Layout = page.layout
+    let line: layout::Line = page.level_line(root, f.line)
+    let at: Place = r.places[usize(root)]
+    var left: i32 = f.x
+    var right: i32 = f.x + f.w
+    // A tab has a width and no glyph.
+    if part.from > f.start || part.to < f.end {
+        let side: raster::Rect = r.extent(part.from - f.start, part.to - f.start)
+        left = f.x + i32(math::floor(side.left * 64.0))
+        right = f.x + i32(math::ceil(side.right * 64.0))
+    }
+    if page.shows_break(root, f) || page.goes_on(root, f, part) {
+        let look: layout::BoxStyle = l.fragment_style(root, f)
+        let space: i32 = i32(r->space_width(look) * 64.0)
+        if (line.flags & layout::LINE_RTL) != 0 {
+            left -= space
+        } else {
+            right += space
+        }
+    }
+    var there = layout::Rect{ x: left, y: f.y, w: right - left, h: f.h }
+    if !part.is_highlight {
+        there.y = math::min(f.y, line.y)
+        there.h = math::max(f.y + f.h, line.y + line.h) - there.y
+    }
+    var box: layout::Rect = page.laid(root, f.line, there)
+    box.x += at.inner_x
+    box.y += at.inner_y
+    return box
+}
+
+// A turned text is recorded as if it ran from left to right.
+fn (r: Recorder).along(page: Page, root: layout::BoxId, area: raster::Rect) raster::Rect {
+    if page.turning(root) == Turning.None {
+        return area
+    }
+    let back: ?raster::Matrix = r.list.turns[r.list.turns.len() - 1].inverse()
+    if back == null {
+        return area
+    }
+    return area.mapped(back)
+}
+
+fn (r: mut Recorder)->space_width(look: layout::BoxStyle) f32 {
+    let system: mut ?gfx::FontSystem = mut r.fonts.system
+    if system == null {
+        return 0.0
+    }
+    var runs = List<gfx::GlyphRun>.new()
+    system->shape(look.font.set, look.font.px(), " ", gfx::TextOptions{ .. }, mut runs)
+    if runs.len() == 0 {
+        return 0.0
+    }
+    return runs[0].advance
+}
+
+// A line break, or a preserved newline, is as wide as a space where it is selected, but not the
+// last break of the page.
+fn (page: Page).shows_break(root: layout::BoxId, f: layout::Fragment) bool {
+    let t: layout::Tree = page.layout.tree
+    if t.kind(f.box) != layout::BoxKind.Break {
+        return f.end == f.start + 1 && page.layout.items_of(root).text[usize(f.start)] == '\n'
+    }
+    var b: layout::BoxId = f.box
+    for b != 0 {
+        if t.next(b) != 0 {
+            return true
+        }
+        b = t.parent(b)
+    }
+    return false
+}
+
+// Buttons put their contents in a box of its own.
+fn (page: Page).in_button(root: layout::BoxId) bool {
+    let t: layout::Tree = page.layout.tree
+    return t.has(root, layout::BUTTON) || t.has(t.parent(root), layout::BUTTON)
+}
+
+// Whether a fragment is the last of its line, and the selection has what follows too.
+fn (page: Page).goes_on(root: layout::BoxId, f: layout::Fragment, part: Part) bool {
+    if part.to != f.end || !part.goes_on {
+        return false
+    }
+    let l: layout::Layout = page.layout
+    let set: layout::LineSet = l.line_set(root)
+    let line: layout::Line = set.lines[usize(f.line)]
+    // Not in an `inline-block` or button, nor when the text runs against its line.
+    if l.tree.has(root, layout::INLINE_LEVEL) || page.in_button(root) {
+        return false
+    }
+    if (f.level % 2 == 1) != ((line.flags & layout::LINE_RTL) != 0) {
+        return false
+    }
+    let s: layout::BoxStyle = l.tree.style(root)
+    if s.ellipsis && s.overflow_x != css::Overflow.Visible {
+        return false
+    }
+    // Something later on this line?
+    var at: u32 = line.first
+    for at < line.end {
+        let other: layout::Fragment = set.fragments[usize(at)]
+        if other.kind != layout::FragmentKind.Box && other.start > f.start {
+            return false
+        }
+        at += 1
+    }
+    return true
+}
+
+// The colour that text has between two places as far as the first `count` parts say, `base` without
+// them.
+fn (page: Page).ink_over(
+    source: layout::StyleSource,
+    parts: []Part,
+    count: usize,
+    from: u32,
+    to: u32,
+    base: gfx::Color,
+) gfx::Color {
+    var ink: gfx::Color = base
+    for i in 0..<count {
+        let part: Part = parts[i]
+        if part.from <= from && part.to >= to {
+            let rules: ?css::Style = style_or_none(source, part.style)
+            ink = page.state.text_of(source.tables(), rules, part.is_highlight) ?? ink
+        }
+    }
+    return ink
+}
+
+// A part whole, or cut at each of the places where the colour of the text may change.
+fn (part: Part).cut_at(cuts: []u32, is_cut: bool) List<Part> {
+    var out = List<Part>.new()
+    if !is_cut {
+        out->push(part)
+        return out
+    }
+    for i in 1..<cuts.len() {
+        if cuts[i] > cuts[i - 1] && cuts[i - 1] >= part.from && cuts[i] <= part.to {
+            var piece: Part = part
+            piece.from = cuts[i - 1]
+            piece.to = cuts[i]
+            piece.goes_on = part.goes_on && piece.to == part.to
+            out->push(piece)
+        }
+    }
+    return out
+}
+
+fn has_current_shadow(t: css::StyleTables, s: css::Style) bool {
+    for one in t.shadows[usize(s.text_shadow)].items {
+        if one.color.exact == CURRENT {
+            return true
+        }
+    }
+    return false
+}
+
+// What lies below the text of a fragment with marked parts: for each highlight, from the lowest,
+// its grounds and then the shadows that it gives the letters.
+fn (r: mut Recorder)->below_marked(
+    page: Page,
+    source: layout::StyleSource,
+    root: layout::BoxId,
+    f: layout::Fragment,
+    base: gfx::Color,
+    whole: Words,
+    parts: []Part,
+    cuts: []u32,
+) {
+    let t: css::StyleTables = source.tables()
+    var first: usize = 0
+    for first < parts.len() {
+        let layer: Part = parts[first]
+        var end: usize = first + 1
+        for (
+            end < parts.len()
+            && parts[end].style == layer.style
+            && parts[end].is_highlight == layer.is_highlight
+        ) {
+            end += 1
+        }
+        let rules: ?css::Style = style_or_none(source, layer.style)
+        let varies: bool = rules != null && rules.background_color.exact == CURRENT
+        for i in first..<end {
+            for piece in parts[i].cut_at(cuts, varies) {
+                let ink: gfx::Color = page.ink_over(source, parts, end, piece.from, piece.to, base)
+                let box: layout::Rect = r->marked_area(page, root, f, piece)
+                let area: raster::Rect = r.along(page, root, rect_of(snapped_box(box)))
+                r->fill(area, page.state.ground_of(t, rules, layer.is_highlight, ink))
+            }
+        }
+        if rules != null && rules.text_shadow != 0 {
+            let is_cut: bool = has_current_shadow(t, rules)
+            for i in first..<end {
+                for piece in parts[i].cut_at(cuts, is_cut) {
+                    let words: Words = r->part_of_words(
+                        whole,
+                        piece.from - f.start,
+                        piece.to - f.start,
+                    )
+                    let ink: gfx::Color = page.ink_over(
+                        source,
+                        parts,
+                        end,
+                        piece.from,
+                        piece.to,
+                        base,
+                    )
+                    r->text_shadows(t, rules, words, ink)
+                }
+            }
+        }
+        first = end
+    }
+}
+
+// A fragment with marked parts.
+fn (r: mut Recorder)->marked_text(
+    page: Page,
+    source: layout::StyleSource,
+    root: layout::BoxId,
+    f: layout::Fragment,
+    s: css::Style,
+    look: layout::BoxStyle,
+    whole: Words,
+    parts: []Part,
+) {
+    let t: css::StyleTables = source.tables()
+    r->letter_shadows(t, s, whole)
+    if parts.len() == 1 && !parts[0].is_highlight && s.decorations == 0 && s.text_emphasis == 0 {
+        let rules: ?css::Style = style_or_none(source, parts[0].style)
+        if rules == null || rules.decorations == 0 {
+            r->selected_text(page, t, root, f, s, whole, parts[0], rules)
+            return
+        }
+    }
+    // Between two places where a part begins or ends the topmost part says how text looks.
+    var cuts = List<u32>.new()
+    cuts->push(f.start)
+    cuts->push(f.end)
+    for part in parts {
+        cuts->push(part.from)
+        cuts->push(part.to)
+    }
+    cuts->sort()
+    r->below_marked(page, source, root, f, fill_color(s), whole, parts, cuts)
+    for i in 1..<cuts.len() {
+        let from: u32 = cuts[i - 1]
+        let to: u32 = cuts[i]
+        if from == to {
+            continue
+        }
+        let piece: Words = r->part_of_words(whole, from - f.start, to - f.start)
+        var ink: ?gfx::Color = null
+        var lined = false
+        var has_edges = true
+        for part in parts {
+            if part.from > from || part.to < to {
+                continue
+            }
+            let rules: ?css::Style = style_or_none(source, part.style)
+            let given: ?gfx::Color = page.state.text_of(t, rules, part.is_highlight)
+            if given != null {
+                ink = given
+            }
+            if rules != null {
+                lined = lined || rules.decorations != 0
+                has_edges = false
+            }
+        }
+        if lined {
+            r->lines_of_highlights(page, source, parts, piece, from, to, false, fill_color(s))
+        }
+        // Letters end where their piece does, on whole px, but not at the ends of the text.
+        var room: raster::Rect = whole.box.outset(whole.size, whole.size * 2.0)
+        if from > f.start {
+            room.left = math::floor(piece.x)
+        }
+        if to < f.end {
+            room.right = math::ceil(piece.x + piece.width)
+        }
+        r->piece_of_text(t, s, ink, whole, piece, from - f.start, to - f.start, room, has_edges)
+        if lined {
+            r->lines_of_highlights(page, source, parts, piece, from, to, true, fill_color(s))
+        }
+        if s.text_emphasis != 0 {
+            r->save()
+            r->clip_to(room, false)
+            r->marks_of(page, source, root, f, s, look, whole, ink)
+            r->restore()
+        }
+    }
+}
+
+// A text without lines, one part of which is selected: what isn't lies below the ground, and
+// letters that reach out of the ground have their own colour there.
+fn (r: mut Recorder)->selected_text(
+    page: Page,
+    t: css::StyleTables,
+    root: layout::BoxId,
+    f: layout::Fragment,
+    s: css::Style,
+    whole: Words,
+    part: Part,
+    rules: ?css::Style,
+) {
+    if part.from > f.start {
+        let before: Words = r->part_of_words(whole, 0, part.from - f.start)
+        r->letters(s, before, null)
+    }
+    if part.to < f.end {
+        let after: Words = r->part_of_words(whole, part.to - f.start, f.end - f.start)
+        r->letters(s, after, null)
+    }
+    let box: layout::Rect = r->marked_area(page, root, f, part)
+    let ground: raster::Rect = r.along(page, root, rect_of(snapped_box(box)))
+    let ink: ?gfx::Color = page.state.text_of(t, rules, false)
+    let shade: gfx::Color = ink ?? fill_color(s)
+    r->fill(ground, page.state.ground_of(t, rules, false, shade))
+    let piece: Words = r->part_of_words(whole, part.from - f.start, part.to - f.start)
+    if part.from == f.start && part.to == f.end {
+        if rules != null {
+            r->text_shadows(t, rules, piece, shade)
+        }
+        r->selected_letters(s, piece, ink, rules == null)
+        return
+    }
+    let inside: raster::Rect = r.along(page, root, rect_of(box))
+    if rules != null && rules.text_shadow != 0 {
+        r->save()
+        r->clip_to(with_shadows(t, rules, inside), false)
+        r->text_shadows(t, rules, piece, shade)
+        r->restore()
+    }
+    r->save()
+    r->cut_out(inside)
+    r->letters(s, piece, null)
+    r->restore()
+    r->save()
+    r->clip_to(inside, false)
+    r->selected_letters(s, piece, ink, rules == null)
+    r->restore()
+}
+
+// `ShadowList::AdjustRectForShadow`: a box with the room that the shadows of a style take around
+// it.
+fn with_shadows(t: css::StyleTables, s: css::Style, box: raster::Rect) raster::Rect {
+    var out: raster::Rect = box
+    for one in t.shadows[usize(s.text_shadow)].items {
+        let reach: f32 = math::ceil(one.blur * 1.5)
+        out.left = math::min(out.left, box.left - reach + one.x)
+        out.top = math::min(out.top, box.top - reach + one.y)
+        out.right = math::max(out.right, box.right + reach + one.x)
+        out.bottom = math::max(out.bottom, box.bottom + reach + one.y)
+    }
+    return out
+}
+
+// Letters in the colour of a selection. Their edges keep their own, and are gone with a rule for
+// the selection.
+fn (r: mut Recorder)->selected_letters(s: css::Style, w: Words, ink: ?gfx::Color, has_edges: bool) {
+    if has_edges && s.paint_order_stroke {
+        r->letter_edges(s, w, null)
+    }
+    r->glyphs(w, 0.0, 0.0, ink ?? fill_color(s), 0.0)
+    if has_edges && !s.paint_order_stroke {
+        r->letter_edges(s, w, null)
+    }
+}
+
+// Underlines and the like that highlights put on a piece of the text: they begin with the piece.
+fn (r: mut Recorder)->lines_of_highlights(
+    page: Page,
+    source: layout::StyleSource,
+    parts: []Part,
+    piece: Words,
+    from: u32,
+    to: u32,
+    through: bool,
+    base: gfx::Color,
+) {
+    let t: css::StyleTables = source.tables()
+    var cut: raster::Rect = piece.box.outset(0.0, piece.size * 2.0)
+    cut.left = math::floor(piece.x + 0.5)
+    cut.right = math::floor(piece.x + piece.width + 0.5)
+    for i, part in parts {
+        if part.style == 0 || part.from > from || part.to < to {
+            continue
+        }
+        let look: css::Style = source.style(part.style)
+        if look.text_decoration_line == 0 || look.decorations == 0 {
+            continue
+        }
+        var lines: Words = piece.clone()
+        lines.line_x = cut.left
+        lines.width = cut.right - cut.left
+        let count: usize = t.decorations[usize(look.decorations)].items.len()
+        lines.lines = List<Decorating>.filled(count, piece.own_lines)
+        // Those before its own are the element's, which are painted with the text.
+        lines.skipped = count - 1
+        r->save()
+        r->clip_to(cut, false)
+        // A line without a colour has that which its highlight gives the letters.
+        var shade: ?gfx::Color = null
+        let given: ?css::Value = value_given(t, look, css::P_TEXT_DECORATION_COLOR)
+        if given == null || given.is_keyword(css::KW_CURRENTCOLOR) {
+            shade = page.ink_over(source, parts, i + 1, from, to, base)
+        }
+        r->text_lines(t, look, lines, through, shade, 0.0)
+        r->restore()
+    }
+}
+
+fn style_or_none(source: layout::StyleSource, id: css::StyleId) ?css::Style {
+    if id == 0 {
+        return null
+    }
+    return source.style(id)
+}
+
+// The lines of the whole text are cut to the piece, so that waves and dashes go on.
+fn (r: mut Recorder)->piece_of_text(
+    t: css::StyleTables,
+    s: css::Style,
+    ink: ?gfx::Color,
+    whole: Words,
+    piece: Words,
+    from: u32,
+    to: u32,
+    room: raster::Rect,
+    has_edges: bool,
+) {
+    var cut: raster::Rect = whole.box.outset(0.0, whole.size * 2.0)
+    let side: raster::Rect = r.extent(from, to)
+    cut.left = whole.x + side.left
+    cut.right = whole.x + side.right
+    if s.decorations != 0 {
+        r->save()
+        r->clip_to(cut, false)
+        // Lines are painted with their shadows, those of the letters lie below the ground.
+        r->shades_of_lines(t, s, whole, false)
+        r->text_lines(t, s, whole, false, ink, 0.0)
+        r->restore()
+    }
+    r->save()
+    r->clip_to(room, false)
+    r->selected_letters(s, piece, ink, has_edges)
+    r->restore()
+    if s.decorations != 0 {
+        r->save()
+        r->clip_to(cut, false)
+        r->shades_of_lines(t, s, whole, true)
+        r->text_lines(t, s, whole, true, ink, 0.0)
+        r->restore()
+    }
+}

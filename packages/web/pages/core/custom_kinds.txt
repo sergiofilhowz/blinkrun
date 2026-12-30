@@ -1,0 +1,24 @@
+created	<p is=\"k-p\"></p> null true 1
+nobody	<p is=\"k-none\"></p> null false 0
+empty	<p is=\"\"></p> null false 0
+other	<b is=\"k-p\"></b> null false 0
+constructed	<p is=\"k-p\"></p> null true 1
+ns	<p is=\"k-p\"></p> null true 1
+said_later	<p is=\"k-p\"></p> k-p true 0
+first	<p is=\"k-p\" class=\"c\"></p> null true 1
+over	<p class=\"c\" is=\"k-none\"></p> k-none true 1
+off	<p is=\"k-p\" class=\"c\"></p> null true 1
+markup	<p is=\"k-p\">1</p> k-p true 1 | <p is=\"k-none\">2</p> k-none false 0 | <p is=\"\">3</p>  false 0 | <k-a></k-a> null true 0 | <k-b></k-b> null false 0 | <font-face></font-face> null true 0 | <missing-glyph></missing-glyph> null true 0 | <annotation-xml></annotation-xml> null true 0
+cloned	<p is=\"k-p\">1</p> k-p true 1 | <p is=\"k-none\">2</p> k-none false 0 | <p is=\"\">3</p>  false 0 | <k-a></k-a> null true 0 | <k-b></k-b> null false 0 | <font-face></font-face> null true 0 | <missing-glyph></missing-glyph> null true 0 | <annotation-xml></annotation-xml> null true 0
+clone_of_made	<p is=\"k-p\" class=\"c\"></p> null true 1
+clone_nobody	<p is=\"k-none\"></p> null false 0
+template	<p is=\"k-p\"></p> k-p false 0 | <p is=\"k-none\"></p> k-none false 0 | <k-a></k-a> null false 0
+imported	<p is=\"k-p\"></p> k-p true 1 | <p is=\"k-none\"></p> k-none false 0 | <k-a></k-a> null true 0
+copied	<p is=\"k-p\"></p> k-p false 0 | <p is=\"k-none\"></p> k-none false 0 | <k-a></k-a> null false 0
+far	<p is=\"k-p\"></p> null false 0
+adopted	<p is=\"k-p\"></p> null true 1
+far_import	<p is=\"k-p\"></p> null true 1
+waits	<p is=\"k-late\"></p> null false 0
+came	<p is=\"k-late\"></p> null true 2 | <p is=\"k-late\"></p> k-late true 0
+xml	<p xmlns=\"http://www.w3.org/1999/xhtml\"></p>
+xhtml	false 1

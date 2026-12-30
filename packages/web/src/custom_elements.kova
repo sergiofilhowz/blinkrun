@@ -1,0 +1,869 @@
+import css
+import dom
+import jsvm
+import std
+
+// Custom elements: `customElements`, and the callbacks that elements hear. What a tree change means
+// for them is read in `changed`, after the native that made it: where the standard has its
+// reactions.
+
+// Places in `CustomDefinition.callbacks`.
+const CUSTOM_CONNECTED: usize = 0
+
+const CUSTOM_DISCONNECTED: usize = 1
+
+// Chromium looks the callbacks of a class up in this order.
+const CUSTOM_MOVED: usize = 2
+
+const CUSTOM_ADOPTED: usize = 3
+
+const CUSTOM_ATTRIBUTE: usize = 4
+
+pub const CUSTOM_FORM_ASSOCIATED: usize = 5
+
+pub const CUSTOM_FORM_RESET: usize = 6
+
+pub const CUSTOM_FORM_DISABLED: usize = 7
+
+pub const CUSTOM_FORM_RESTORE: usize = 8
+
+const CALLBACK_NAMES: [9]String = [
+    "connectedCallback",
+    "disconnectedCallback",
+    "connectedMoveCallback",
+    "adoptedCallback",
+    "attributeChangedCallback",
+    "formAssociatedCallback",
+    "formResetCallback",
+    "formDisabledCallback",
+    "formStateRestoreCallback",
+]
+
+pub struct CustomDefinition {
+    // The name it was defined with, and the element it is for: they differ with `extends`.
+    pub name: u32,
+    pub local: u32,
+    pub maker: jsvm::Value,
+    pub callbacks: List<jsvm::Value>,
+    observed: List<u32>,
+    pub form_associated: bool,
+    pub no_internals: bool,
+    pub no_shadow: bool,
+    // Elements whose constructor runs, the innermost last; 0 for one that has its object.
+    stack: List<u32>,
+    // Another realm's: it came with an element (custom_moved.kova).
+    is_guest: bool = false,
+}
+
+enum CustomState implements std::Equality {
+    // Has an `is` and waits for its definition.
+    Waiting,
+    // Its constructor runs, or threw.
+    Failed,
+    Custom,
+}
+
+struct CustomNode {
+    // Counts from 1, 0 for none.
+    definition: u32,
+    state: CustomState,
+    // Where it was when it last heard of it.
+    home: u32 = 0,
+    connected: bool = false,
+}
+
+struct DefinitionWait {
+    name: u32,
+    promise: jsvm::Value,
+}
+
+pub struct Custom {
+    definitions: List<CustomDefinition>,
+    nodes: Map<u32, CustomNode>,
+    waits: List<DefinitionWait>,
+    // What elements have yet to hear, by element, and which have something since the last
+    // `take_waiting`.
+    queues: Map<u32, List<Reaction>>,
+    waiting: List<u32>,
+    // A constructor is being read by `define`.
+    defining: bool,
+    // `moveBefore` runs.
+    moving: bool,
+    // What the parser made hears of itself next, and while it does, how many constructors and
+    // changes of attributes are at it.
+    by_parser: bool = false,
+    locked: u32 = 0,
+}
+
+pub fn Custom.new() Custom {
+    return Custom{
+        definitions: List<CustomDefinition>.new(),
+        nodes: Map<u32, CustomNode>.new(),
+        waits: List<DefinitionWait>.new(),
+        queues: Map<u32, List<Reaction>>.new(),
+        waiting: List<u32>.new(),
+        defining: false,
+        moving: false,
+        ..
+    }
+}
+
+// The number of the definition an element would get, 0 for none.
+fn (c: Custom).definition_for(local: u32, is: u32) u32 {
+    for i, it in c.definitions {
+        if it.local == local && (it.name == local || it.name == is) && !it.is_guest {
+            return u32(i + 1)
+        }
+    }
+    return 0
+}
+
+fn (c: Custom).definition_of_maker(maker: jsvm::Value) u32 {
+    for i, it in c.definitions {
+        if it.maker == maker && !it.is_guest {
+            return u32(i + 1)
+        }
+    }
+    return 0
+}
+
+// The kind an element of another name was made as: by `createElement`, or by its attribute when the
+// parser made it. What a script writes into the attribute later is only text.
+fn (p: Page).made_as(node: u32) u32 {
+    return p.dom.is_values.get(node) ?? 0
+}
+
+// Whether the class of an element of this name wants no shadow tree.
+fn (p: Page).lacks_shadow(node: u32) bool {
+    let at: u32 = p.custom.definition_for(p.dom.node(node).name, p.made_as(node))
+    return at != 0 && p.custom.definitions[usize(at - 1)].no_shadow
+}
+
+fn (c: Custom).is_custom(node: u32) bool {
+    if c.definitions.len() == 0 {
+        return false
+    }
+    let it: ?CustomNode = c.nodes.get(node)
+    return it != null && it.state == CustomState.Custom
+}
+
+// Whether an element that comes into the page is custom, or will be now.
+fn (c: Custom).is_candidate(tree: dom::Dom, node: u32) bool {
+    if c.definitions.len() == 0 || tree.node(node).namespace != dom::Namespace.Html {
+        return false
+    }
+    let it: ?CustomNode = c.nodes.get(node)
+    if it != null && it.state != CustomState.Waiting {
+        return it.state == CustomState.Custom
+    }
+    return c.definition_for(tree.node(node).name, tree.is_values.get(node) ?? 0) != 0
+}
+
+// Whether its constructor runs or has run without an error.
+fn (c: Custom).has_begun(node: u32) bool {
+    let it: ?CustomNode = c.nodes.get(node)
+    if it == null || it.state == CustomState.Waiting {
+        return false
+    }
+    return it.state == CustomState.Custom || c.definitions[usize(it.definition - 1)].stack.len() > 0
+}
+
+// The definition of a custom element, null for others.
+pub fn (p: Page).custom_definition(node: u32) ?CustomDefinition in p {
+    let it: ?CustomNode = p.custom.nodes.get(node)
+    if it == null || it.state != CustomState.Custom {
+        return null
+    }
+    return p.custom.definitions[usize(it.definition - 1)]
+}
+
+// ---- `customElements` ------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->window_custom_elements(vm: mut jsvm::Vm) jsvm::Value {
+    return p->single(mut vm, CLASS_CUSTOM_ELEMENT_REGISTRY)
+}
+
+fn is_custom_name(name: String) bool {
+    if name.len() == 0 || name[0] < 'a' || name[0] > 'z' || !name.contains("-") {
+        return false
+    }
+    if has_upper(name) || !is_element_text(name) {
+        return false
+    }
+    match name {
+        "annotation-xml",
+        "color-profile",
+        "font-face",
+        "font-face-src",
+        "font-face-uri",
+        "font-face-format",
+        "font-face-name",
+        "missing-glyph" => return false
+        _ => return true
+    }
+}
+
+pub fn (p: mut Page)->custom_element_registry_define(
+    vm: mut jsvm::Vm,
+    name: String,
+    constructor: jsvm::Value,
+    options: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    if !vm.is_constructor(constructor) {
+        return p->fail_type(mut vm, where, "constructor argument is not a constructor")
+    }
+    if !is_custom_name(name) {
+        return p->fail(
+            mut vm,
+            where,
+            "SyntaxError",
+            "\"${name}\" is not a valid custom element name",
+        )
+    }
+    let atom: u32 = p.dom.atoms->intern(name)
+    if !p.custom_element_registry_get(name).is_undefined() {
+        return p->fail(
+            mut vm,
+            where,
+            "NotSupportedError",
+            "the name \"${name}\" has already been used with this registry",
+        )
+    }
+    if p.custom.definition_of_maker(constructor) != 0 {
+        return p->fail(
+            mut vm,
+            where,
+            "NotSupportedError",
+            "this constructor has already been used with this registry",
+        )
+    }
+    var local: u32 = atom
+    let base: jsvm::Value = try p->dictionary_member(mut vm, options, "extends")
+    if !base.is_undefined() {
+        let text: String = try vm->to_text(mut p, base)
+        if is_custom_name(text) {
+            return p->fail(
+                mut vm,
+                where,
+                "NotSupportedError",
+                "\"${text}\" is a valid custom element name",
+            )
+        }
+        local = p.dom.atoms->intern(text)
+        if html_element_class(local) == 0 {
+            return p->fail(
+                mut vm,
+                where,
+                "NotSupportedError",
+                "\"${text}\" is an HTMLUnknownElement",
+            )
+        }
+    }
+    if p.custom.defining {
+        return p->fail(
+            mut vm,
+            where,
+            "NotSupportedError",
+            "an element definition is already being processed",
+        )
+    }
+    p.custom.defining = true
+    let read: CustomDefinition!jsvm::Thrown = p->read_definition(
+        mut vm,
+        constructor,
+        atom,
+        local,
+        where,
+    )
+    p.custom.defining = false
+    if read.error != null {
+        return read.error
+    }
+    p.custom.definitions->push(own read)
+    p->tell_parser_of(p.custom.definitions.len() - 1)
+    p->upgrade_all(mut vm, u32(p.custom.definitions.len()))
+    let at: ?usize = p.custom.waits.index_where(fn(it: DefinitionWait) bool {
+        return it.name == atom
+    })
+    if at != null {
+        let wait: DefinitionWait = p.custom.waits->remove_at(at)
+        try vm->resolve(mut p, wait.promise, constructor)
+    }
+}
+
+fn (p: mut Page)->read_definition(
+    vm: mut jsvm::Vm,
+    maker: jsvm::Value,
+    name: u32,
+    local: u32,
+    where: u32,
+) CustomDefinition!jsvm::Thrown {
+    let prototype: jsvm::Value = try vm->get(mut p, maker, jsvm::Key.atom(jsvm::A_PROTOTYPE))
+    if !prototype.is_object() {
+        return p->fail_type(mut vm, where, "constructor prototype is not an object")
+    }
+    var callbacks = List<jsvm::Value>.new()
+    for i in 0..<CUSTOM_FORM_ASSOCIATED {
+        callbacks->push(try p->read_callback(mut vm, prototype, CALLBACK_NAMES[i], where))
+    }
+    var observed = List<u32>.new()
+    if !callbacks[CUSTOM_ATTRIBUTE].is_undefined() {
+        let listed: jsvm::Value = try vm->get_named(mut p, maker, "observedAttributes")
+        if !listed.is_undefined() {
+            for text in try p->text_list(mut vm, listed, where) {
+                observed->push(p.dom.atoms->intern(text))
+            }
+        }
+    }
+    var no_internals = false
+    var no_shadow = false
+    let disabled: jsvm::Value = try vm->get_named(mut p, maker, "disabledFeatures")
+    if !disabled.is_undefined() {
+        for text in try p->text_list(mut vm, disabled, where) {
+            if text == "internals" {
+                no_internals = true
+            } else if text == "shadow" {
+                no_shadow = true
+            }
+        }
+    }
+    let for_forms: jsvm::Value = try vm->get_named(mut p, maker, "formAssociated")
+    let associated: bool = vm.truthy(for_forms)
+    for i in CUSTOM_FORM_ASSOCIATED..<CALLBACK_NAMES.len() {
+        if associated {
+            callbacks->push(try p->read_callback(mut vm, prototype, CALLBACK_NAMES[i], where))
+        } else {
+            callbacks->push(jsvm::UNDEFINED)
+        }
+    }
+    return CustomDefinition{
+        name: name,
+        local: local,
+        maker: maker,
+        callbacks: own callbacks,
+        observed: own observed,
+        form_associated: associated,
+        no_internals: no_internals,
+        no_shadow: no_shadow,
+        stack: List<u32>.new(),
+        ..
+    }
+}
+
+fn (p: mut Page)->read_callback(
+    vm: mut jsvm::Vm,
+    prototype: jsvm::Value,
+    name: String,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    let value: jsvm::Value = try vm->get_named(mut p, prototype, name)
+    if !value.is_undefined() && !vm.is_callable(value) {
+        return p->fail_type(mut vm, where, "\"${name}\" is not a function")
+    }
+    return value
+}
+
+// `sequence<DOMString>`.
+fn (p: mut Page)->text_list(
+    vm: mut jsvm::Vm,
+    value: jsvm::Value,
+    where: u32,
+) List<String>!jsvm::Thrown {
+    if !value.is_object() {
+        return p->fail_type(mut vm, where, "The provided value cannot be converted to a sequence.")
+    }
+    var out = List<String>.new()
+    for item in try vm->list_from_iterable(mut p, value) {
+        out->push(try vm->to_text(mut p, item))
+    }
+    return out
+}
+
+pub fn (p: Page).custom_element_registry_get(name: String) jsvm::Value {
+    let atom: u32 = p.dom.atoms.find(name)
+    if atom != 0 {
+        for it in p.custom.definitions {
+            if it.name == atom && !it.is_guest {
+                return it.maker
+            }
+        }
+    }
+    return jsvm::UNDEFINED
+}
+
+pub fn (p: Page).custom_element_registry_get_name(constructor: jsvm::Value) ?String {
+    let at: u32 = p.custom.definition_of_maker(constructor)
+    if at == 0 {
+        return null
+    }
+    return p.dom.atoms.text(p.custom.definitions[usize(at - 1)].name).clone()
+}
+
+pub fn (p: mut Page)->custom_element_registry_when_defined(
+    vm: mut jsvm::Vm,
+    name: String,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    if !is_custom_name(name) {
+        return p->fail(
+            mut vm,
+            where,
+            "SyntaxError",
+            "\"${name}\" is not a valid custom element name",
+        )
+    }
+    let maker: jsvm::Value = p.custom_element_registry_get(name)
+    if !maker.is_undefined() {
+        let promise: jsvm::Value = vm->promise()
+        try vm->resolve(mut p, promise, maker)
+        return promise
+    }
+    let atom: u32 = p.dom.atoms->intern(name)
+    for it in p.custom.waits {
+        if it.name == atom {
+            return it.promise
+        }
+    }
+    let promise: jsvm::Value = vm->promise()
+    p.custom.waits->push(DefinitionWait{ name: atom, promise: promise })
+    return promise
+}
+
+pub fn (p: mut Page)->custom_element_registry_upgrade(vm: mut jsvm::Vm, root: dom::NodeId) {
+    p->upgrade_tree(mut vm, root)
+}
+
+// ---- making elements ----------------------------------------------------------------------------------------------------------------
+
+// The object of an element that `createElement` made; its constructor runs when it is a custom one.
+fn (p: mut Page)->finish_element(
+    vm: mut jsvm::Vm,
+    node: u32,
+    options: jsvm::Value,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    if options.is_object() {
+        let value: jsvm::Value = try p->dictionary_member(mut vm, options, "is")
+        if !value.is_undefined() {
+            let is: u32 = p.dom.atoms->intern(try vm->to_text(mut p, value))
+            p.dom.is_values->put(node, is)
+        }
+    }
+    let it: dom::Node = p.dom.node(node)
+    if (
+        p.custom.definitions.len() == 0
+        || it.namespace != dom::Namespace.Html
+        || it.document != p.document
+    ) {
+        return p->wrap_node(mut vm, node)
+    }
+    let at: u32 = p.custom.definition_for(it.name, p.made_as(node))
+    if at == 0 {
+        return p->wrap_node(mut vm, node)
+    }
+    if p.custom.definitions[usize(at - 1)].name != p.custom.definitions[usize(at - 1)].local {
+        p->upgrade(mut vm, node)
+        p->run_reactions(mut vm, [node])
+        return p->wrap_node(mut vm, node)
+    }
+    return try p->make_custom(mut vm, node, at, where)
+}
+
+// Has a class make an element for `node`, which was made in its place and has its name. For one
+// that fails an element of no known kind stands in. `where` is null when the parser asks.
+fn (p: mut Page)->make_custom(
+    vm: mut jsvm::Vm,
+    node: u32,
+    at: u32,
+    where: ?u32,
+) jsvm::Value!jsvm::Thrown {
+    let maker: jsvm::Value = p.custom.definitions[usize(at - 1)].maker
+    let made: jsvm::Value!jsvm::Thrown = vm->construct(mut p, maker, [])
+    if where == null {
+        // No script waits for this one, so microtasks run before anybody looks at what was made.
+        p->checkpoint(mut vm)
+    }
+    if made.error == null {
+        let flaw: String = p.flaw_of_new(vm, node, made)
+        if flaw == "" {
+            let prefixed: ?dom::QualifiedName = p.dom.qualified.get(node)
+            if prefixed != null {
+                p.dom.qualified->put(p.node_in(vm, made), prefixed)
+            }
+            return made
+        }
+        // Chromium shows these without a text.
+        if flaw == NOT_AN_ELEMENT {
+            if where == null {
+                vm->throw_type(flaw)
+            } else {
+                p->fail_type(mut vm, where, flaw)
+            }
+            p->report_thrown(mut vm, jsvm::Thrown.Exception)
+        } else {
+            p->report_flaw(mut vm, where ?? 0, flaw)
+        }
+    } else {
+        p->report_thrown_by(mut vm, maker, made.error)
+    }
+    // Another element stands in, which is of no known kind.
+    let name: u32 = p.dom.node(node).name
+    let other: u32 = p.dom->create_element(p.document, dom::Namespace.Html, name)
+    p.custom.nodes->put(other, CustomNode{ definition: at, state: CustomState.Failed, .. })
+    let object: jsvm::Value = p->wrap_node(mut vm, other)
+    try vm->set_prototype(mut p, object, p.prototype_of_class(CLASS_HTML_UNKNOWN_ELEMENT))
+    return object
+}
+
+// Chromium shows it without a text.
+fn (p: mut Page)->report_flaw(vm: mut jsvm::Vm, where: u32, flaw: String) {
+    p->fail(mut vm, where, "NotSupportedError", flaw)
+    let value: jsvm::Value = vm->take_exception()
+    p->report_error_at(mut vm, value, "Uncaught ", SourcePlace{ url: "", line: 0, column: 0 })
+}
+
+const NOT_AN_ELEMENT: String = "The result must implement HTMLElement interface"
+
+// What a constructor may not have done.
+fn (p: Page).flaw_of_new(vm: jsvm::Vm, node: u32, made: jsvm::Value) String {
+    if p.remote_name(vm, made) != null {
+        return "The result must be in the same document"
+    }
+    let other: u32 = p.node_in(vm, made)
+    if (
+        other == 0 || !p.dom.is_element(other) || p.dom.node(other).namespace != dom::Namespace.Html
+    ) {
+        return NOT_AN_ELEMENT
+    }
+    let it: dom::Node = p.dom.node(other)
+    if it.attributes.len() > 0 {
+        return "The result must not have attributes"
+    }
+    if it.first_child != 0 {
+        return "The result must not have children"
+    }
+    if it.parent != 0 {
+        return "The result must not have a parent"
+    }
+    if it.document != p.document {
+        return "The result must be in the same document"
+    }
+    if it.name != p.dom.node(node).name {
+        return "The result must have the same localName"
+    }
+    return ""
+}
+
+// Runs the constructor of a definition for an element that is there.
+fn (p: mut Page)->construct_custom(
+    vm: mut jsvm::Vm,
+    node: u32,
+    definition: u32,
+) jsvm::Value!jsvm::Thrown {
+    let at = usize(definition - 1)
+    p.custom.nodes->put(node, CustomNode{ definition: definition, state: CustomState.Failed, .. })
+    p.custom.definitions[at].stack->push(node)
+    let maker: jsvm::Value = p.custom.definitions[at].maker
+    let made: jsvm::Value!jsvm::Thrown = vm->construct(mut p, maker, [])
+    p.custom.definitions[at].stack->pop()
+    if made.error != null {
+        return made.error
+    }
+    let it: dom::Node = p.dom.node(node)
+    p.custom.nodes->put(
+        node,
+        CustomNode{
+            definition: definition,
+            state: CustomState.Custom,
+            home: it.document,
+            connected: it.connected,
+        },
+    )
+    p.node_states->set(node, css::STATE_DEFINED, true)
+    return made
+}
+
+// The prototype of a class of elements in the realm of a function.
+fn (p: mut Page)->prototype_beside(
+    vm: mut jsvm::Vm,
+    maker: jsvm::Value,
+    class: u32,
+) jsvm::Value!jsvm::Thrown {
+    var at: jsvm::Value = maker
+    var name: ?RemoteName = p.remote_name(vm, at)
+    for name == null && vm.proxy_target(at).is_object() {
+        at = vm.proxy_target(at)
+        name = p.remote_name(vm, at)
+    }
+    if name == null || !p.sees_into(name.frame) {
+        return p.prototype_of_class(class)
+    }
+    let window: jsvm::Value = p->remote_window(mut vm, name.frame)
+    let owner: jsvm::Value = try vm->get_named(mut p, window, CLASS_NAMES[usize(class)])
+    return try vm->get(mut p, owner, jsvm::Key.atom(jsvm::A_PROTOTYPE))
+}
+
+// `super()` of a class that extends an element's.
+fn (p: mut Page)->construct_element(
+    vm: mut jsvm::Vm,
+    class: u32,
+    args: jsvm::Args,
+) jsvm::Value!jsvm::Thrown {
+    let where: u32 = FIRST_CONSTRUCTOR + class
+    let definition: u32 = p.custom.definition_of_maker(args.new_target)
+    if definition == 0 || args.new_target == p.realm.constructors[usize(class)] {
+        return p->fail_type(mut vm, where, "Illegal constructor")
+    }
+    let at = usize(definition - 1)
+    let local: u32 = p.custom.definitions[at].local
+    if p.custom.definitions[at].name == local {
+        if class != CLASS_HTML_ELEMENT {
+            return p->fail_type(
+                mut vm,
+                where,
+                "Illegal constructor: autonomous custom elements must extend HTMLElement",
+            )
+        }
+    } else if html_element_class(local) != class {
+        return p->fail_type(
+            mut vm,
+            where,
+            "Illegal constructor: localName does not match the HTML element interface",
+        )
+    }
+    var prototype: jsvm::Value = try vm->get(
+        mut p,
+        args.new_target,
+        jsvm::Key.atom(jsvm::A_PROTOTYPE),
+    )
+    if !prototype.is_object() {
+        prototype = try p->prototype_beside(mut vm, args.new_target, class)
+    }
+    let depth: usize = p.custom.definitions[at].stack.len()
+    let node: u32
+    if depth == 0 {
+        node = p.dom->create_element(p.document, dom::Namespace.Html, local)
+        if p.custom.definitions[at].name != local {
+            p.dom.is_values->put(node, p.custom.definitions[at].name)
+        }
+        p.custom.nodes->put(
+            node,
+            CustomNode{
+                definition: definition,
+                state: CustomState.Custom,
+                home: p.document,
+                connected: false,
+            },
+        )
+        p.node_states->set(node, css::STATE_DEFINED, true)
+    } else {
+        node = p.custom.definitions[at].stack[depth - 1]
+        if node == 0 {
+            return p->fail_type(mut vm, where, "This instance is already constructed")
+        }
+        p.custom.definitions[at].stack[depth - 1] = 0
+    }
+    if p.custom.definitions[at].form_associated {
+        p->control_begins(node)
+    }
+    let object: jsvm::Value = p->wrap_node(mut vm, node)
+    try vm->set_prototype(mut p, object, prototype)
+    return object
+}
+
+// ---- upgrading ---------------------------------------------------------------------------------------------------------------------------
+
+// Notes for an element that is not custom yet; `run_reactions` is at it and goes on after the
+// constructor.
+fn (p: mut Page)->expect_reaction(
+    vm: mut jsvm::Vm,
+    node: u32,
+    definition: u32,
+    which: usize,
+    args: own List<jsvm::Value>,
+) {
+    let callback: jsvm::Value = p.custom.definitions[usize(definition - 1)].callbacks[which]
+    if !callback.is_undefined() {
+        p->push_reaction(mut vm, node, which, callback, own args)
+    }
+}
+
+// All attributes that it has and its class wants to know of.
+fn (p: mut Page)->expect_attributes(vm: mut jsvm::Vm, node: u32, definition: u32) {
+    for attribute in p.dom.node(node).attributes.clone() {
+        let local: u32 = p->local_atom(attribute.namespace, attribute.name)
+        if p.custom.definitions[usize(definition - 1)].observed.contains(local) {
+            let args: List<jsvm::Value> = p->attribute_args(
+                mut vm,
+                local,
+                null,
+                attribute.value,
+                attribute.namespace,
+            )
+            p->expect_reaction(mut vm, node, definition, CUSTOM_ATTRIBUTE, own args)
+        }
+    }
+}
+
+// What it is to hear of its attributes and its place comes after the constructor, but is noted
+// before: that may change them.
+fn (p: mut Page)->upgrade(vm: mut jsvm::Vm, node: u32) {
+    let it: ?CustomNode = p.custom.nodes.get(node)
+    if it != null && it.state != CustomState.Waiting {
+        return
+    }
+    let definition: u32 = p.custom.definition_for(p.dom.node(node).name, p.made_as(node))
+    if definition == 0 {
+        return
+    }
+    p->control_waited(node)
+    p->expect_attributes(mut vm, node, definition)
+    if p.dom.node(node).connected {
+        p->expect_reaction(mut vm, node, definition, CUSTOM_CONNECTED, List<jsvm::Value>.new())
+    }
+    if p.custom.definitions[usize(definition - 1)].no_shadow && p.dom.node(node).shadow != 0 {
+        p.custom.queues->remove(node)
+        p.custom.nodes->put(
+            node,
+            CustomNode{ definition: definition, state: CustomState.Failed, .. },
+        )
+        p->report_flaw(
+            mut vm,
+            0,
+            "The element already has a ShadowRoot though it is disabled by disabledFeatures static field.",
+        )
+        return
+    }
+    let object: jsvm::Value = p->wrap_node(mut vm, node)
+    let made: jsvm::Value!jsvm::Thrown = p->construct_custom(mut vm, node, definition)
+    if made.error != null {
+        p.custom.queues->remove(node)
+        let maker: jsvm::Value = p.custom.definitions[usize(definition - 1)].maker
+        p->report_thrown_by(mut vm, maker, made.error)
+        return
+    }
+    if made != object {
+        p.custom.queues->remove(node)
+        p.custom.nodes->put(
+            node,
+            CustomNode{ definition: definition, state: CustomState.Failed, .. },
+        )
+        p.node_states->set(node, css::STATE_DEFINED, false)
+        let thrown: jsvm::Thrown = vm->throw_type(
+            "custom element constructors must call super() first and must not return a different object",
+        )
+        p->report_thrown(mut vm, thrown)
+        return
+    }
+    p->control_ready(mut vm, node)
+}
+
+// Elements of the page that waited for a definition, in the order of the tree.
+fn (p: mut Page)->upgrade_all(vm: mut jsvm::Vm, definition: u32) {
+    let local: u32 = p.custom.definitions[usize(definition - 1)].local
+    var waiting = List<u32>.new()
+    var roots = List<u32>.new()
+    roots->push(p.document)
+    p.gather_waiting(p.document, local, mut waiting)
+    for node in waiting {
+        if p.waits_for(node, definition) {
+            p->note_upgrade(mut vm, node)
+        }
+    }
+}
+
+fn (p: Page).gather_waiting(root: u32, local: u32, out: mut List<u32>) {
+    var at: u32 = root
+    for at != 0 {
+        let it: dom::Node = p.dom.node(at)
+        if (
+            it.name == local
+            && it.kind == dom::NodeKind.Element
+            && it.namespace == dom::Namespace.Html
+        ) {
+            out->push(at)
+        }
+        if it.shadow != 0 {
+            p.gather_waiting(it.shadow, local, mut out)
+        }
+        at = p.dom.next_in_tree(at, root)
+    }
+}
+
+fn (p: Page).waits_for(node: u32, definition: u32) bool {
+    let it: ?CustomNode = p.custom.nodes.get(node)
+    if it != null && it.state != CustomState.Waiting {
+        return false
+    }
+    return p.custom.definition_for(p.dom.node(node).name, p.made_as(node)) == definition
+}
+
+// Whether a node is in the contents of a `template`, where nothing is alive.
+pub fn (p: Page).is_inert(node: u32) bool {
+    let top: dom::Node = p.dom.node(p.dom.root(node))
+    return top.kind == dom::NodeKind.DocumentFragment && top.host != 0
+}
+
+// Upgrades what `innerHTML`, `cloneNode` or `importNode` made, wherever it stands.
+pub fn (p: mut Page)->upgrade_tree(vm: mut jsvm::Vm, top: u32) {
+    if p.custom.definitions.len() == 0 || !p.is_of_page(top) {
+        return
+    }
+    var found = List<u32>.new()
+    p.gather_candidates(top, mut found)
+    for node in found {
+        if !p.custom.is_custom(node) && p.custom.is_candidate(p.dom, node) {
+            p->note_upgrade(mut vm, node)
+        }
+    }
+}
+
+fn (p: Page).gather_candidates(root: u32, out: mut List<u32>) {
+    var at: u32 = root
+    for at != 0 {
+        if p.dom.is_element(at) {
+            if p.custom.is_candidate(p.dom, at) {
+                out->push(at)
+            }
+            if p.dom.node(at).shadow != 0 {
+                p.gather_candidates(p.dom.node(at).shadow, mut out)
+            }
+        }
+        at = p.dom.next_in_tree(at, root)
+    }
+}
+
+// ---- the memory of it all ------------------------------------------------------------------------------------------
+
+// What is known of nodes that are gone goes with them, for their numbers will name others.
+fn (p: mut Page)->custom_forgets(root: u32) {
+    if p.custom.nodes.len() == 0 {
+        return
+    }
+    var at: u32 = root
+    for at != 0 {
+        p.custom.nodes->remove(at)
+        p.custom.queues->remove(at)
+        if p.dom.node(at).shadow != 0 {
+            p->custom_forgets(p.dom.node(at).shadow)
+        }
+        if p.dom.node(at).content != 0 {
+            p->custom_forgets(p.dom.node(at).content)
+        }
+        at = p.dom.next_in_tree(at, root)
+    }
+}
+
+fn (p: Page).mark_custom(marker: mut jsvm::Marker) {
+    p.mark_reactions(mut marker)
+    for it in p.custom.definitions {
+        marker->mark(it.maker)
+        for callback in it.callbacks {
+            marker->mark(callback)
+        }
+    }
+    for it in p.custom.waits {
+        marker->mark(it.promise)
+    }
+}

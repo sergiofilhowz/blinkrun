@@ -1,0 +1,97 @@
+illegal	TypeError: Failed to construct 'AudioNode': Illegal constructor
+illegal_base	TypeError: Failed to construct 'BaseAudioContext': Illegal constructor
+illegal_param	TypeError: Failed to construct 'AudioParam': Illegal constructor
+states	[\"running\",\"suspended\",\"statechange suspended falsefalsetrue\",\"statechange suspended falsefalsetrue\",\"running\",\"closed\",\"statechange closed falsefalsetrue\",\"statechange closed falsefalsetrue\"]
+closed	[\"InvalidStateError: Cannot close a closed AudioContext.\",\"InvalidStateError: Cannot resume a closed AudioContext.\",\"InvalidStateError: Cannot suspend a closed AudioContext.\",\"gain\",true]
+time	[0,true,true,true]
+stamp	[\"contextTime\",\"performanceTime\"]
+options	[22050,true]
+options_rate	NotSupportedError: Failed to construct 'AudioContext': The hardware sample rate provided (1) is outside the range [3000, 768000].
+options_hint	TypeError: Failed to construct 'AudioContext': Failed to read the 'latencyHint' property from 'AudioContextOptions': The provided value 'x' is not a valid enum value of type AudioContextLatencyCategory.
+connect	[true,null,null,null,null]
+connect_none	TypeError: Failed to execute 'connect' on 'AudioNode': 1 argument required, but only 0 present.
+connect_bad	TypeError: Failed to execute 'connect' on 'AudioNode': Overload resolution failed.
+connect_other	InvalidAccessError: Failed to execute 'connect' on 'AudioNode': cannot connect to an AudioNode belonging to a different audio context.
+connect_output	IndexSizeError: Failed to execute 'connect' on 'AudioNode': output index (1) exceeds number of outputs (1).
+connect_input	IndexSizeError: Failed to execute 'connect' on 'AudioNode': input index (1) exceeds number of inputs (1).
+connect_param_output	IndexSizeError: Failed to execute 'connect' on 'AudioNode': output index (2) exceeds number of outputs (1).
+disconnect_none	InvalidAccessError: Failed to execute 'disconnect' on 'AudioNode': the given destination is not connected.
+disconnect_output	IndexSizeError: Failed to execute 'disconnect' on 'AudioNode': The output index provided (4) is outside the range [0, 0].
+count	NotSupportedError: Failed to set the 'channelCount' property on 'AudioNode': The channel count provided (0) is outside the range [1, 32].
+count_big	NotSupportedError: Failed to set the 'channelCount' property on 'AudioNode': The channel count provided (40) is outside the range [1, 32].
+count_destination	IndexSizeError: Failed to set the 'channelCount' property on 'AudioNode': The channel count provided (3) is outside the range [1, 2].
+count_panner	NotSupportedError: Failed to set the 'channelCount' property on 'AudioNode': The channelCount provided (3) is outside the range [1, 2].
+mode_panner	NotSupportedError: Failed to set the 'channelCountMode' property on 'AudioNode': StereoPanner: 'max' is not allowed
+mode_bad	[\"max\",\"discrete\"]
+merger	InvalidStateError: Failed to set the 'channelCount' property on 'AudioNode': ChannelMerger: channelCount cannot be changed from 1
+merger_none	IndexSizeError: Failed to execute 'createChannelMerger' on 'BaseAudioContext': The number of inputs provided (0) is outside the range [1, 32].
+splitter_many	IndexSizeError: Failed to execute 'createChannelSplitter' on 'BaseAudioContext': The number of outputs provided (33) is outside the range [1, 32].
+make	[0.5,1,\"discrete\",\"square\",100,3,true]
+make_none	TypeError: Failed to construct 'GainNode': 1 argument required, but only 0 present.
+make_bad	TypeError: Failed to construct 'GainNode': parameter 1 is not of type 'BaseAudioContext'.
+make_delay	5
+make_analyser	[64,32,-90]
+make_buffer_source	true
+param	TypeError: Failed to set the 'value' property on 'AudioParam': The provided float value is non-finite.
+param_nan	TypeError: Failed to set the 'value' property on 'AudioParam': The provided float value is non-finite.
+param_time	RangeError: Failed to execute 'setValueAtTime' on 'AudioParam': Time must be a finite non-negative number: -1
+param_exp	RangeError: Failed to execute 'exponentialRampToValueAtTime' on 'AudioParam': The float target value provided (0) should not be in the range (-1.40130e-45, 1.40130e-45).
+param_curve	InvalidStateError: Failed to execute 'setValueCurveAtTime' on 'AudioParam': The curve length provided (1) is less than the minimum bound (2).
+param_curve_none	RangeError: Failed to execute 'setValueCurveAtTime' on 'AudioParam': Duration must be a finite positive number: 0
+param_overlap	NotSupportedError: Failed to execute 'setValueAtTime' on 'AudioParam': setValueAtTime(1, 2) overlaps setValueCurveAtTime(..., 1, 2)
+param_target	RangeError: Failed to execute 'setTargetAtTime' on 'AudioParam': Time constant must be a finite non-negative number: -1
+param_rate	InvalidStateError: Failed to set the 'automationRate' property on 'AudioParam': AudioBufferSource.playbackRate.automationRate is fixed and cannot be changed to \"a-rate\"
+param_few	TypeError: Failed to execute 'setValueAtTime' on 'AudioParam': 2 arguments required, but only 1 present.
+fft	IndexSizeError: Failed to set the 'fftSize' property on 'AnalyserNode': The value provided (100) is not a power of two.
+decibels	IndexSizeError: Failed to set the 'minDecibels' property on 'AnalyserNode': The minDecibels provided (-20) is greater than the maximum bound (-30).
+smoothing	IndexSizeError: Failed to set the 'smoothingTimeConstant' property on 'AnalyserNode': The smoothing value provided (2) is outside the range [0, 1].
+analyse	[[0,0,0,0],[\"-Infinity\",\"-Infinity\"],[128,128,128,128],[0,0]]
+oscillator	[\"ended\",\"Event\",true,true]
+oscillator_twice	InvalidStateError: Failed to execute 'start' on 'AudioScheduledSourceNode': cannot call start more than once.
+oscillator_stop	InvalidStateError: Failed to execute 'stop' on 'AudioScheduledSourceNode': cannot call stop without calling start first.
+oscillator_time	RangeError: Failed to execute 'start' on 'AudioScheduledSourceNode': The start time provided (-1) is less than the minimum bound (0).
+oscillator_type	sine
+oscillator_custom	InvalidStateError: Failed to set the 'type' property on 'OscillatorNode': 'type' cannot be set directly to 'custom'.  Use setPeriodicWave() to create a custom Oscillator type.
+oscillator_wave	custom
+wave_short	IndexSizeError: Failed to execute 'createPeriodicWave' on 'BaseAudioContext': The length of the real array provided (1) is less than the minimum bound (2).
+wave_unequal	IndexSizeError: Failed to execute 'createPeriodicWave' on 'BaseAudioContext': length of real array (2) and length of imaginary array (3) must match.
+source	1
+source_twice	InvalidStateError: Failed to set the 'buffer' property on 'AudioBufferSourceNode': Cannot set buffer to non-null after it has been already been set to a non-null buffer
+source_bad	TypeError: Failed to set the 'buffer' property on 'AudioBufferSourceNode': Failed to convert value to 'AudioBuffer'.
+source_silent	string
+buffer	[true,[2,3],[0,0,0,9]]
+buffer_channel	IndexSizeError: Failed to execute 'getChannelData' on 'AudioBuffer': channel index (1) exceeds number of channels (1)
+buffer_zero	NotSupportedError: Failed to execute 'createBuffer' on 'BaseAudioContext': The number of channels provided (0) is outside the range [1, 32].
+buffer_length	NotSupportedError: Failed to execute 'createBuffer' on 'BaseAudioContext': The number of frames provided (0) is less than or equal to the minimum bound (0).
+buffer_rate	NotSupportedError: Failed to execute 'createBuffer' on 'BaseAudioContext': The sample rate provided (1) is outside the range [3000, 768000].
+buffer_new	[1,0.000625]
+buffer_new_none	TypeError: Failed to construct 'AudioBuffer': Failed to read the 'sampleRate' property from 'AudioBufferOptions': Required member is undefined.
+decode	[\"[object AudioBuffer]\",1.5,1,44100]
+decode_callback	true
+decode_bad	[\"EncodingError: Unable to decode audio data\",\"EncodingError: Unable to decode audio data\"]
+decode_none	TypeError: Failed to execute 'decodeAudioData' on 'BaseAudioContext': 1 argument required, but only 0 present.
+decode_detached	[0,\"DataCloneError: Cannot decode detached ArrayBuffer\"]
+element	[\"[object MediaElementAudioSourceNode]\",true,0]
+element_twice	InvalidStateError: Failed to execute 'createMediaElementSource' on 'AudioContext': HTMLMediaElement already connected previously to a different MediaElementSourceNode.
+stream	InvalidStateError: Failed to execute 'createMediaStreamSource' on 'AudioContext': MediaStream has no audio track
+stream_out	[1,true,true]
+offline	[1000,\"closed\",1000,8000,1,\"[object OfflineAudioCompletionEvent]\",true,0.128]
+offline_twice	InvalidStateError: Failed to execute 'startRendering' on 'OfflineAudioContext': cannot startRendering when an OfflineAudioContext is running
+offline_options	[5,\"suspended\",1]
+offline_bad	NotSupportedError: Failed to construct 'OfflineAudioContext': The number of frames provided (0) is less than the minimum bound (1).
+offline_close	undefined
+worklet	[true,\"[object AudioWorklet]\",\"function\"]
+worklet_node	InvalidStateError: Failed to construct 'AudioWorkletNode': AudioWorkletNode cannot be created: AudioWorklet does not have a valid AudioWorkletGlobalScope. Load a script via audioWorklet.addModule() first.
+iir	NotSupportedError: Failed to execute 'createIIRFilter' on 'BaseAudioContext': The number of feedforward coefficients provided (0) is outside the range [1, 20].
+iir_zero	InvalidStateError: Failed to execute 'createIIRFilter' on 'BaseAudioContext': First feedback coefficient cannot be zero.
+response	[1,0]
+response_bad	InvalidAccessError: Failed to execute 'getFrequencyResponse' on 'BiquadFilterNode': The magResponse length provided (2) is outside the range [1, 1].
+delay_bad	NotSupportedError: Failed to execute 'createDelay' on 'BaseAudioContext': The max delay time provided (200) is outside the range (0, 180).
+curve	[[1,2],\"2x\"]
+curve_bad	InvalidAccessError: Failed to set the 'curve' property on 'WaveShaperNode': The curve length provided (1) is less than the minimum bound (2).
+processor	[1024,1]
+processor_bad	IndexSizeError: Failed to execute 'createScriptProcessor' on 'BaseAudioContext': buffer size (1000) must be 0 or a power of two between 256 and 16384.
+panner	[0,0,0,\"HRTF\",\"linear\"]
+heard	{\"none\":[1,\"running\"],\"gain\":[1,\"running\"],\"analyser\":[0.25,\"running\"],\"stream\":[0.25,\"running\"],\"script\":[1,\"running\"],\"param\":[0.25,\"running\"],\"output\":[0.25,\"running\"]}
+panner_bad	RangeError: Failed to set the 'refDistance' property on 'PannerNode': The refDistance provided (-1) is less than the minimum bound (0).
+many	20

@@ -1,0 +1,15 @@
+shown own	load true 1
+none own	false 1 load shown true
+zero own	load true 1
+small own	load true 1
+far own	false 1
+shown given	load true 1
+none given	false 1 load shown true
+zero given	load true 1
+small given	load true 1
+far given	false 1
+shown moved	load true 1
+none moved	false 1 load shown true
+zero moved	load true 1
+small moved	load true 1
+far moved	false 1

@@ -1,0 +1,436 @@
+import dom
+import dom::names
+import jsvm
+import std
+import text::utf16
+
+// The commands for paragraphs: where their text stands, what they are, how deep and in which list.
+
+// Null for a command that is none of these.
+fn (p: mut Page)->run_block_command(vm: mut jsvm::Vm, name: String, value: String) ?bool {
+    match name {
+        "justifycenter" => p->align_chosen(mut vm, "center", "formatJustifyCenter")
+        "justifyfull" => p->align_chosen(mut vm, "justify", "formatJustifyFull")
+        "justifyleft" => p->align_chosen(mut vm, "left", "formatJustifyLeft")
+        "justifyright" => p->align_chosen(mut vm, "right", "formatJustifyRight")
+        "formatblock" => return p->format_block(mut vm, value)
+        "indent" => p->indent_chosen(mut vm)
+        "outdent" => p->outdent_chosen(mut vm)
+        "insertorderedlist" => p->list_chosen(mut vm, TAG_OL, "insertOrderedList")
+        "insertunorderedlist" => p->list_chosen(mut vm, TAG_UL, "insertUnorderedList")
+        "transpose" => return p->transpose(mut vm)
+        _ => return null
+    }
+    return true
+}
+
+// What a command for paragraphs works on, and what it keeps of the selection.
+struct BlockEdit {
+    from: EditStart,
+    now: Seen,
+    // The paragraphs between these.
+    range: PlaceRange,
+    // The selection, by lines and characters: the nodes that it is in may change.
+    start: CountedPlace,
+    end: CountedPlace,
+    // The tables that it begins before and ends behind, 0 for none.
+    table_before: u32,
+    table_after: u32,
+    is_caret: bool,
+}
+
+fn (p: mut Page)->start_blocks(step: BlockStep) ?BlockEdit {
+    p->ensure_layout()
+    let now: ?Seen = p.seen_range()
+    if now == null || !p.is_editable(now.root) {
+        return null
+    }
+    let root: u32 = now.root
+    let range: PlaceRange
+    if step == BlockStep.Align {
+        range = now.range
+    } else {
+        range = p.parts_chosen(now.range, root)
+    }
+    return BlockEdit{
+        from: p->start_edit_in(root),
+        now: now,
+        range: range,
+        start: p.count_place(p.in_tree(range.start), root),
+        end: p.count_place(p.in_tree(range.end), root),
+        table_before: p.table_at(range.start, false),
+        table_after: p.table_at(range.end, true),
+        is_caret: range.is_empty(),
+    }
+}
+
+fn (p: mut Page)->finish_blocks(vm: mut jsvm::Vm, it: BlockEdit, how: String) {
+    p->settle_edit(mut vm)
+    let root: u32 = it.now.root
+    var start: Position = p.place_counted(it.start, root)
+    var end: Position = p.place_counted(it.end, root)
+    if it.table_before != 0 && p.dom.node(it.table_before).connected {
+        start = p.before_node(it.table_before)
+    }
+    if it.table_after != 0 && p.dom.node(it.table_after).connected {
+        end = p.after_node(it.table_after)
+    }
+    if !it.is_caret {
+        start = p.in_tree(p.before_next(start, root))
+        end = p.in_tree(p.behind_last(end, root))
+    }
+    p->finish_blocks_at(mut vm, it, PlaceRange{ start: start, end: end }, how)
+}
+
+fn (p: Page).table_at(place: Position, after: bool) u32 {
+    if p.is_table_box(place.node) && (place.offset > 0) == after {
+        return place.node
+    }
+    return 0
+}
+
+fn (p: mut Page)->finish_blocks_at(vm: mut jsvm::Vm, it: BlockEdit, left: PlaceRange, how: String) {
+    let chosen: Chosen = left.towards(p.selection.backward)
+    p->choose(chosen.anchor, chosen.focus)
+    let by = Edit{ how: how.clone(), data: null, .. }
+    p->tell_moved(it.from.stood, false)
+    p->remember_changes(it.from.mark, it.from.chosen, by)
+    p->tell_input(mut vm, it.from.root, by.how, by.data, jsvm::NULL)
+}
+
+// ---- one paragraph after the other ----------------------------------------------------------------------------------------------------
+
+enum BlockStep implements std::Equality {
+    Align,
+    Wrap,
+    Indent,
+    Outdent,
+    List,
+}
+
+struct BlockJob {
+    step: BlockStep,
+    // Where text stands, for `Align`.
+    value: String = "",
+    // What a paragraph becomes, or the kind of list.
+    tag: dom::Atom = 0,
+    // The block that the paragraph before went into.
+    made: u32 = 0,
+}
+
+// Where a paragraph began: the node there stays the same when it moves. In the middle of a text the
+// place is held.
+struct PartMark {
+    place: Position,
+    held: u32,
+}
+
+fn (p: mut Page)->run_blocks(vm: mut jsvm::Vm, job: mut BlockJob, how: String) {
+    let it: ?BlockEdit = p->start_blocks(job.step)
+    if it == null {
+        return
+    }
+    let root: u32 = it.now.root
+    let first: Part = p.part_at(it.range.start, root)
+    let is_caret: bool = it.now.range.is_empty()
+    let makes_block: bool = job.step == BlockStep.Wrap || job.step == BlockStep.Indent
+    if makes_block && first.table == 0 && !first.line.is_visible() {
+        p->put_empty_block(mut vm, job.tag, it, first.line.start, how)
+        return
+    }
+    let end: u32 = p->hold_place(p.in_tree(it.range.end))
+    var work = ListWork{
+        tag: job.tag,
+        root: root,
+        makes: false,
+        start: p->hold_place(p.in_tree(it.now.range.start)),
+        end: p->hold_place(p.in_tree(it.now.range.end)),
+        ..
+    }
+    let waiting: ?TypingStyle = p.input.typing_style.clone()
+    let marks: List<PartMark> = p->places_of_parts(first, it.range.end, root)
+    if job.step == BlockStep.Outdent {
+        let behind: ?Part = p.part_after(p.part_at(it.range.end, root), root)
+        if behind != null {
+            work.after = p.anchor_of(behind, root)
+        }
+    }
+    if job.step == BlockStep.List && marks.len() > 1 {
+        work.makes = !p.are_listed(first, it.range.end, job.tag, root)
+    }
+    // An item that went as a whole.
+    var passed: u32 = 0
+    for mark in marks {
+        let part: ?Part = p->marked_part(mark, root)
+        if part == null || (passed != 0 && p.dom.contains(passed, p.anchor_of(part, root))) {
+            continue
+        }
+        // One block doesn't reach over the cells of a table.
+        let cell: u32 = p.cell_around(p.anchor_of(part, root), root)
+        if job.made != 0 && p.cell_around(job.made, root) != cell {
+            job.made = 0
+        }
+        match job.step {
+            BlockStep.Align => p->align_line(mut vm, part, job.value, root)
+            BlockStep.Wrap => {
+                let last: Position = p->held_place(end)
+                job.made = p->wrap_line(mut vm, part, job.tag, job.made, last, root)
+            }
+            BlockStep.Indent => {
+                if p->indent_item(mut vm, part, mut passed, root) {
+                    job.made = 0
+                } else {
+                    job.made = p->quote_line(mut vm, part, job.made, root)
+                }
+            }
+            BlockStep.Outdent => {
+                p->outdent_line(mut vm, mut work, part)
+                if work.stops {
+                    break
+                }
+            }
+            BlockStep.List => {
+                if !p->list_line(mut vm, mut work, part) {
+                    break
+                }
+            }
+        }
+        p->ensure_layout()
+    }
+    p->let_go(end)
+    p->let_go(work.start)
+    p->let_go(work.end)
+    if job.step == BlockStep.List && is_caret && work.item != 0 {
+        let at: Position
+        if first.line.is_visible() {
+            at = p.nearest_caret(Position{ node: work.item, offset: 0 }, root)
+        } else {
+            at = Position{ node: root, offset: 0 }
+        }
+        p->finish_blocks_at(mut vm, it, PlaceRange{ start: at, end: at }, how)
+        return
+    }
+    p->finish_blocks(mut vm, it, how)
+    let now: ?Chosen = p.chosen()
+    if job.step == BlockStep.Outdent && waiting != null && now != null && waiting.at == now.focus {
+        // To leave a quote moves no caret: what waits at it waits on.
+        p.input.typing_style = own waiting
+    }
+}
+
+fn (p: mut Page)->places_of_parts(first: Part, end: Position, root: u32) List<PartMark> {
+    var out = List<PartMark>.new()
+    var it: Part = first.clone()
+    for {
+        let place: Position
+        var held: u32 = 0
+        if it.table == 0 {
+            place = p.before_next(it.line.start, root)
+            if place.offset > 0 {
+                held = p->hold_place(p.in_tree(place))
+            }
+        } else {
+            place = Position{ node: it.table, offset: 0 }
+        }
+        out->push(PartMark{ place: place, held: held })
+        if p.is_last_part(it, end) {
+            return out
+        }
+        let next: ?Part = p.part_after(it, root)
+        if next == null {
+            return out
+        }
+        it = next.clone()
+    }
+}
+
+// Null when it isn't in the page any more.
+fn (p: mut Page)->marked_part(mark: PartMark, root: u32) ?Part {
+    let place: Position
+    if mark.held != 0 {
+        place = p->held_place(mark.held)
+        p->let_go(mark.held)
+    } else {
+        place = mark.place
+    }
+    if !p.dom.node(place.node).connected {
+        return null
+    }
+    if p.is_table_box(place.node) {
+        return p.part_at(place, root)
+    }
+    return p.part_at(p.in_tree(place), root)
+}
+
+// In an editor or a cell without anything the block is for what will be typed.
+fn (p: mut Page)->put_empty_block(
+    vm: mut jsvm::Vm,
+    tag: dom::Atom,
+    it: BlockEdit,
+    place: Position,
+    how: String,
+) {
+    let block: u32 = p->new_element(tag)
+    if tag == TAG_BLOCKQUOTE && how == "formatIndent" {
+        p.dom->set_attribute(block, names::STYLE, INDENT_STYLE.clone())
+    }
+    p.dom->append(block, p->new_element(TAG_BR))
+    p->place_node(block, place)
+    p->settle_edit(mut vm)
+    let at = Position{ node: block, offset: 0 }
+    p->finish_blocks_at(mut vm, it, PlaceRange{ start: at, end: at }, how)
+}
+
+// ---- the commands -----------------------------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->align_chosen(vm: mut jsvm::Vm, value: String, how: String) {
+    var job = BlockJob{ step: BlockStep.Align, value: value.clone(), .. }
+    p->run_blocks(mut vm, mut job, how)
+}
+
+fn (p: mut Page)->indent_chosen(vm: mut jsvm::Vm) {
+    var job = BlockJob{ step: BlockStep.Indent, tag: TAG_BLOCKQUOTE, .. }
+    p->run_blocks(mut vm, mut job, "formatIndent")
+}
+
+fn (p: mut Page)->outdent_chosen(vm: mut jsvm::Vm) {
+    var job = BlockJob{ step: BlockStep.Outdent, .. }
+    p->run_blocks(mut vm, mut job, "formatOutdent")
+}
+
+fn (p: mut Page)->list_chosen(vm: mut jsvm::Vm, tag: dom::Atom, how: String) {
+    var job = BlockJob{ step: BlockStep.List, tag: tag, .. }
+    p->run_blocks(mut vm, mut job, how)
+}
+
+// Only the elements that hold paragraphs are taken, with their `<` and `>` or without.
+fn (p: mut Page)->format_block(vm: mut jsvm::Vm, value: String) bool {
+    var name: String = lower_ascii(value)
+    if name.len() > 2 && name.starts_with("<") && name.ends_with(">") {
+        name = name[1..<(name.len() - 1)].clone()
+    }
+    let tag: ?dom::Atom = format_tag(name)
+    if tag == null {
+        return false
+    }
+    var job = BlockJob{ step: BlockStep.Wrap, tag: tag, .. }
+    p->run_blocks(mut vm, mut job, "")
+    return true
+}
+
+fn format_tag(name: String) ?dom::Atom {
+    match name {
+        "address" => return TAG_ADDRESS
+        "article" => return TAG_ARTICLE
+        "aside" => return TAG_ASIDE
+        "blockquote" => return TAG_BLOCKQUOTE
+        "dd" => return TAG_DD
+        "div" => return TAG_DIV
+        "dl" => return TAG_DL
+        "dt" => return TAG_DT
+        "footer" => return TAG_FOOTER
+        "h1" => return TAG_H1
+        "h2" => return TAG_H2
+        "h3" => return TAG_H3
+        "h4" => return TAG_H4
+        "h5" => return TAG_H5
+        "h6" => return TAG_H6
+        "header" => return TAG_HEADER
+        "hgroup" => return TAG_HGROUP
+        "main" => return TAG_MAIN
+        "nav" => return TAG_NAV
+        "p" => return TAG_P
+        "pre" => return TAG_PRE
+        "section" => return TAG_SECTION
+        _ => return null
+    }
+}
+
+// `queryCommandValue("formatBlock")`: the nearest such element around all that is selected.
+fn (p: mut Page)->block_name() String {
+    p->ensure_layout()
+    let now: ?Seen = p.seen_range()
+    if now == null || !p.is_editable(now.root) {
+        return ""
+    }
+    var at: u32 = p.in_tree(now.range.start).node
+    let end: u32 = p.in_tree(now.range.end).node
+    for at != now.root && at != 0 {
+        if p.is_format_block(at) && (at == end || p.dom.contains(at, end)) {
+            return p.dom.name_text(at).clone()
+        }
+        at = p.dom.node(at).parent
+    }
+    return ""
+}
+
+// Whether what is selected is in one list of a kind, and none of the other stands right in that.
+fn (p: mut Page)->is_in_list(tag: dom::Atom) bool {
+    p->ensure_layout()
+    let now: ?Seen = p.seen_range()
+    if now == null || p.focused_field() != 0 {
+        return false
+    }
+    let list: u32 = p.kind_around(p.in_tree(now.range.start).node, tag, now.root)
+    if list == 0 || now.range.is_empty() {
+        return list != 0
+    }
+    if p.kind_around(p.in_tree(now.range.end).node, tag, now.root) != list {
+        return false
+    }
+    var node: u32 = p.dom.next_in_tree(list, list)
+    for node != 0 {
+        if p.is_list(node) && p.dom.node(node).name != tag {
+            return false
+        }
+        node = p.dom.next_in_tree(node, list)
+    }
+    return true
+}
+
+fn (p: Page).kind_around(node: u32, tag: dom::Atom, root: u32) u32 {
+    var at: u32 = node
+    for at != 0 {
+        if p.dom.is_html(at, tag) {
+            return at
+        }
+        if at == root {
+            return 0
+        }
+        at = p.dom.node(at).parent
+    }
+    return 0
+}
+
+// `transpose`: the characters on both sides of the caret change places, at the end of a line the
+// last two.
+fn (p: mut Page)->transpose(vm: mut jsvm::Vm) bool {
+    p->ensure_layout()
+    let now: ?Chosen = p.chosen()
+    let host: u32 = p.edited_host()
+    if now == null || host == 0 {
+        return false
+    }
+    let at: Position = p.nearest_caret(now.anchor, host)
+    let line: Passage = p.passage_at(at, host)
+    var offset: u32 = p.offset_within(line, at)
+    if usize(offset) < line.units.len() {
+        offset += 1
+    }
+    if offset < 2 {
+        return false
+    }
+    let first: u16 = line.units[usize(offset) - 2]
+    let second: u16 = line.units[usize(offset) - 1]
+    let words: String = utf16::to_text([second, first])
+    let range = PlaceRange{
+        start: p.place_within(line, offset - 2),
+        end: p.place_within(line, offset),
+    }
+    if !p->ask_before_input(mut vm, host, "insertTranspose", words, range, jsvm::NULL) {
+        return false
+    }
+    p->choose(range.start, range.end)
+    p->insert_rich_text(mut vm, words, "insertTranspose")
+    return true
+}

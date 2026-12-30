@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<style>
+  body { margin: 0; width: 600px; font: 16px/20px sans-serif; }
+  .l::first-letter { font-size: 40px; line-height: 44px; padding: 0 3px; }
+  .f::first-letter { float: left; font-size: 40px; line-height: 44px; margin-right: 5px; }
+  .b::before { content: "x"; }
+  .q::before { content: open-quote; }
+  .e::before { content: ""; }
+  .bb::before { content: "Yes"; display: block; }
+  .n::first-letter { font-size: 24px; margin-left: 7px; }
+  .m::first-letter { font-size: 30px; }
+</style>
+<div class="l">Plain <b>text</b></div>
+<div class="l">   "Quoted" <b>text</b></div>
+<div class="l">"<b>Quoted</b>" text</div>
+<div class="l">" <b>Quoted</b>" text</div>
+<div class="l">(<i>[</i><b>Many</b>] marks) text</div>
+<div class="l">A"). <b>more</b></div>
+<div class="l">A ") <b>more</b></div>
+<div class="l">...<b>dots</b></div>
+<div class="l"><b>...</b></div>
+<div class="l"><b>Inside</b> of an <i>inline</i></div>
+<div class="l"><b> <i> </i></b><u>Later</u> text</div>
+<div class="l"><span></span><u>Empty</u> before</div>
+<div class="l"><br>After <b>a break</b></div>
+<div class="l"><wbr>After <b>a wbr</b></div>
+<div class="l"><img width="5" height="5">After <b>an image</b></div>
+<div class="l"><span style="display:inline-block">Atomic</span> <b>rest</b></div>
+<div class="l"><span style="display:inline-block"></span>Rest <b>after an atomic</b></div>
+<div class="l"><span style="display:inline-flex">Flex</span> <b>rest</b></div>
+<div class="l"><span style="display:inline-table">Table</span> <b>rest</b></div>
+<div class="l"><span style="float:right">Float</span>Rest <b>of it</b></div>
+<div class="l"><span style="position:absolute;left:400px">Out</span>Rest <b>of it</b></div>
+<div class="l"><span style="position:relative;left:400px">Rel</span>Rest <b>of it</b></div>
+<div class="l"><div>Block <b>in it</b></div><p>Second</p></div>
+<div class="l"><div></div><p>Second <b>block</b></p></div>
+<div class="l"><div>  </div>text <b>after it</b></div>
+<div class="l"><div style="display:flex">Flex <b>items</b></div><p>Second <b>block</b></p></div>
+<div class="l"><div style="display:flex"></div><p>Second <b>block</b></p></div>
+<div class="l"><div style="display:grid">Grid <b>items</b></div>Text <b>after</b></div>
+<div class="l"><table><tr><td>Cell <b>one</b><td>Two</table><p>Second <b>block</b></p></div>
+<div class="l"><table><caption>Head <b>line</b></caption><tr><td>Cell <b>one</b><td>Two</table></div>
+<table><tr><td class="l">Cell <b>one</b><td>Two</table>
+<table><tr class="l"><td>Cell <b>one</b><td>Two</table>
+<table class="l"><tr><td>Cell <b>one</b><td>Two</table>
+<div class="l"><div class="n">Nested <b>rule</b></div></div>
+<div class="l"><div class="n"></div>Text <b>after</b></div>
+<div class="l"><div class="n"><p class="m">Three <b>rules</b></p></div></div>
+<div class="n"><span class="l">Inline <b>rule</b></span></div>
+<span class="l">Inline <b>alone</b></span>
+<div class="l b">Before <b>it</b></div>
+<div class="l q">Quote <b>before</b></div>
+<div class="l e">Empty <b>before</b></div>
+<div class="l bb">Block <b>before</b></div>
+<div class="l" style="display:inline-block">Inline-block <b>itself</b></div>
+<div class="l" style="display:flex">Flex <b>itself</b></div>
+<div class="l" style="display:inline-flex">Flex <b>itself</b></div>
+<div class="l" style="display:grid"><p>Grid <b>itself</b></p></div>
+<div class="l" style="display:flow-root">Flow <b>root</b></div>
+<div class="l" style="columns:2">Columns <b>of</b> some text that goes on for a while, and then for another while, and yet for another</div>
+<ul><li class="l">Item <b>one</b><li class="l" style="list-style-position:inside">Item <b>two</b><li class="l"><p>Item <b>three</b></p></ul>
+<ul class="l"><li>Item <b>one</b><li>Item</ul>
+<div class="f">Float <b>of a letter</b> beside some text that goes on for a while, and then for another while, and yet for another</div>
+<div class="f"><b>Float</b> of a letter inside of an inline box</div>
+<div class="f" style="clear:both">"F</div>
+<div class="f" style="clear:both">F</div>
+<div style="clear:both"></div>
+<div class="l" style="white-space:pre">  Spaces <b>kept</b></div>
+<div class="l" style="white-space:pre">
+Break <b>kept</b></div>
+<div class="l" style="white-space:pre-line">
+Break <b>kept</b></div>
+<div class="l" style="text-transform:uppercase">ßtraße <b>x</b></div>
+<div class="l" style="text-transform:capitalize">'tis so <b>x</b></div>
+<div class="l">e&#x301;clair <b>x</b></div>
+<div class="l">👩‍👩‍👧 family <b>x</b></div>
+<div class="l">- dash <b>x</b></div>
+<div class="l">-dash <b>x</b></div>
+<div class="l">$5 <b>x</b></div>
+<div class="l">¿Qué? <b>x</b></div>
+<div class="l">«Mot» <b>x</b></div>
+<div class="l">« Mot» <b>x</b></div>
+<div class="l">«&nbsp;Mot» <b>x</b></div>
+<div class="l">&nbsp;Mot <b>x</b></div>
+<div class="l">&#x3000;Mot <b>x</b></div>
+<div class="l">A' ' <b>x</b></div>
+<div class="l">&#x2003;Mot <b>x</b></div>
+<div class="l">«&#x2009;Mot <b>x</b></div>
+<div class="l">&#x202F;Mot <b>x</b></div>
+<div class="l">M&#x3000;»ot <b>x</b></div>
+<div class="l">「日本」<b>x</b></div>
+<div class="l" dir="rtl">שלום <b>x</b></div>
+<div class="l" dir="rtl">Latin <b>x</b></div>
+<button class="l">Button <b>x</b></button>
+<fieldset class="l"><legend>Legend <b>x</b></legend>Content <b>x</b></fieldset>
+<fieldset><legend class="l">Legend <b>x</b></legend>Content <b>x</b></fieldset>
+<details class="l" open><summary>Sum <b>x</b></summary>Content <b>x</b></details>
+<details open><summary class="l">Sum <b>x</b></summary>Content <b>x</b></details>
+<div class="l"><span><div>Block <b>in inline</b></div></span></div>
+<div class="l"><div style="display:contents">Con<b>tents</b></div></div>
+<div class="l" style="overflow-wrap:anywhere;width:30px">Word<b>s</b></div>
+<div class="l" style="text-align:justify;width:150px">Some <b>words</b> that are to be justified here</div>
+<div class="l"><textarea rows="1">Area</textarea><b>x</b></div>
+<div class="l"><input value="Area"><b>x</b></div>
+<div class="l"><svg width="50" height="20"><text y="15">Svg</text></svg>Text <b>x</b></div>

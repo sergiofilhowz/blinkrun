@@ -1,0 +1,247 @@
+import std::math
+
+// SPDX-License-Identifier: LGPL-2.1-or-later
+//
+// Not under the licence of the rest: this follows `s_sin.c` of the GNU C Library, the IBM Accurate
+// Mathematical Library, written by International Business Machines Corp., Copyright (C) 2001-2021
+// Free Software Foundation, Inc. Written in Kova in December 2026, with a reduction of large
+// arguments and a table of its own. See THIRD_PARTY_NOTICES.md.
+//
+// Sine and cosine by the algorithm of that library, as V8 took it over: an argument brought near zero, the values at the closest multiple of
+// 1/128 from a table, and short polynomials for the rest. The order of the operations makes the
+// last bit.
+
+const ROUND_TO_128TH: f64 = 52776558133248.0
+
+const HALF_PI: f64 = 1.5707963267948966
+
+const HALF_PI_LOW: f64 = 6.123233995736766e-17
+
+// `u` is `ROUND_TO_128TH` plus the argument: its last bits are a multiple of 1/128.
+fn table_place(u: f64) usize {
+    return usize(f64.to_bits(u) & 0xFFFF) * 4
+}
+
+fn near_sin(x: f64, dx: f64) f64 {
+    let xx: f64 = x * x
+    var p: f64 = -2.5022014848318398e-08 * xx + 2.7557298068607710e-06
+    p = p * xx + -1.9841269834414642e-04
+    p = p * xx + 8.3333333333323288e-03
+    p = p * xx + -1.6666666666666666e-01
+    return x + ((p * x - 0.5 * dx) * xx + dx)
+}
+
+const SN3: f64 = -1.66666666666664880952546298448555e-01
+
+const SN5: f64 = 8.33333214285722277379541354343671e-03
+
+const CS2: f64 = 4.99999999999999999999950396842453e-01
+
+const CS4: f64 = -4.16666666666664434524222570944589e-02
+
+const CS6: f64 = 1.38888874937402180187213640441265e-03
+
+fn do_sin(value: f64, low: f64) f64 {
+    if math::abs(value) < 0.126 {
+        return near_sin(value, low)
+    }
+    var dx: f64 = low
+    if value <= 0.0 {
+        dx = -dx
+    }
+    let u: f64 = ROUND_TO_128TH + math::abs(value)
+    let x: f64 = math::abs(value) - (u - ROUND_TO_128TH)
+    let xx: f64 = x * x
+    let s: f64 = x + (dx + x * xx * (SN3 + xx * SN5))
+    let c: f64 = x * dx + xx * (CS2 + xx * (CS4 + xx * CS6))
+    let k: usize = table_place(u)
+    let sn: f64 = TRIG_TABLE[k]
+    let more: f64 = (TRIG_TABLE[k + 1] + s * TRIG_TABLE[k + 3] - sn * c) + TRIG_TABLE[k + 2] * s
+    return math::copysign(sn + more, value)
+}
+
+fn do_cos(value: f64, low: f64) f64 {
+    var dx: f64 = low
+    if value < 0.0 {
+        dx = -dx
+    }
+    let u: f64 = ROUND_TO_128TH + math::abs(value)
+    let x: f64 = math::abs(value) - (u - ROUND_TO_128TH) + dx
+    let xx: f64 = x * x
+    let s: f64 = x + x * xx * (SN3 + xx * SN5)
+    let c: f64 = xx * (CS2 + xx * (CS4 + xx * CS6))
+    let k: usize = table_place(u)
+    let cs: f64 = TRIG_TABLE[k + 2]
+    let more: f64 = (TRIG_TABLE[k + 3] - s * TRIG_TABLE[k + 1] - cs * c) - TRIG_TABLE[k] * s
+    return cs + more
+}
+
+// An argument less `quarter` times π/2, in two doubles.
+struct Reduced {
+    high: f64,
+    low: f64,
+    quarter: i32,
+}
+
+fn reduced(x: f64) Reduced {
+    let t: f64 = x * 0.6366197723675814 + 6755399441055744.0
+    let n: f64 = t - 6755399441055744.0
+    let y: f64 = (x - n * 1.5707963407039642) - n * -1.3909067564377153e-08
+    let t1: f64 = n * -4.9789962314799099e-17
+    let t2: f64 = y - t1
+    var low: f64 = (y - t2) - t1
+    let t3: f64 = n * -1.9034889620193266e-25
+    let high: f64 = t2 - t3
+    low += (t2 - high) - t3
+    return Reduced{ high: high, low: low, quarter: i32(f64.to_bits(t) & 3) }
+}
+
+// Of an argument above 100 million. It is a whole number times a power of two: of the product with
+// 2/π only the last two bits before the point and those behind it matter.
+fn far_reduced(x: f64) Reduced {
+    let bits: u64 = f64.to_bits(math::abs(x))
+    let mantissa: u64 = (bits & 0xF_FFFF_FFFF_FFFF) | 0x10_0000_0000_0000
+    let power: i32 = i32(bits >> 52) - 1075
+    // The bits of 2/π before this one give multiples of four.
+    let skip: i32 = math::max(power - 2, 0)
+    let shift: u32 = u32(skip % 32)
+    // 256 bits of 2/π, the least word first, and their product with the mantissa.
+    var product = [10]u32.filled(0)
+    let parts: [2]u64 = [mantissa & 0xFFFF_FFFF, mantissa >> 32]
+    for j, part in parts {
+        var carry: u64 = 0
+        for i in 0..<8 {
+            let at: usize = usize(skip / 32) + 7 - i
+            let pair: u64 = (word_of(at) << 32) | word_of(at + 1)
+            let word: u64 = (pair >> (32 - u64(shift))) & 0xFFFF_FFFF
+            let sum: u64 = word * part + u64(product[i + j]) + carry
+            product[i + j] = u32(sum & 0xFFFF_FFFF)
+            carry = sum >> 32
+        }
+        product[8 + j] = u32(carry)
+    }
+    // The point stands this many bits above the end of the product.
+    let point: i32 = 256 + skip - power
+    var quarter: i32 = i32(bits_at(product, point, 2))
+    var fraction = [5]u64.filled(0)
+    for i in 0..<5 {
+        fraction[i] = bits_at(product, point - 32 * (i32(i) + 1), 32)
+    }
+    let sign: f64
+    if fraction[0] >= 0x8000_0000 {
+        // Closer to the next: what is left is negative.
+        quarter += 1
+        sign = -1.0
+        var carry: u64 = 1
+        for i in 0..<5 {
+            let word: u64 = (fraction[4 - i] ^ 0xFFFF_FFFF) + carry
+            fraction[4 - i] = word & 0xFFFF_FFFF
+            carry = word >> 32
+        }
+    } else {
+        sign = 1.0
+    }
+    var high: f64 = 0.0
+    var low: f64 = 0.0
+    var weight: f64 = 1.0
+    for word in fraction {
+        weight /= 4294967296.0
+        let part: f64 = f64(word) * weight
+        let sum: f64 = high + part
+        low += part - (sum - high)
+        high = sum
+    }
+    // Times π/2, in two doubles.
+    let whole: f64 = high * HALF_PI
+    let a: f64 = high_half(high)
+    let b: f64 = high_half(HALF_PI)
+    let left: f64 = high - a
+    let rest: f64 = HALF_PI - b
+    var error: f64 = ((a * b - whole) + a * rest + left * b) + left * rest
+    error += high * HALF_PI_LOW + low * HALF_PI
+    let out: f64 = whole + error
+    let out_low: f64 = (whole - out) + error
+    if x < 0.0 {
+        return Reduced{ high: -sign * out, low: -sign * out_low, quarter: -quarter }
+    }
+    return Reduced{ high: sign * out, low: sign * out_low, quarter: quarter }
+}
+
+fn word_of(i: usize) u64 {
+    return u64(TWO_OVER_PI[i])
+}
+
+// The upper half of the bits of a double, so that products of halves are exact.
+fn high_half(x: f64) f64 {
+    let scaled: f64 = x * 134217729.0
+    return scaled - (scaled - x)
+}
+
+// Some bits of a number of words, the least first.
+fn bits_at(words: [10]u32, at: i32, count: i32) u64 {
+    var out: u64 = 0
+    for i in 0..<count {
+        let bit: i32 = at + count - 1 - i
+        out <<= 1
+        if bit >= 0 {
+            out |= u64((words[usize(bit / 32)] >> u32(bit % 32)) & 1)
+        }
+    }
+    return out
+}
+
+fn (r: Reduced).by_quarter(turn: i32) f64 {
+    let n: i32 = r.quarter + turn
+    let value: f64
+    if (n & 1) != 0 {
+        value = do_cos(r.high, r.low)
+    } else {
+        value = do_sin(r.high, r.low)
+    }
+    if (n & 2) != 0 {
+        return -value
+    }
+    return value
+}
+
+pub fn sin(x: f64) f64 {
+    let k: i32 = high_word(x) & 0x7FFF_FFFF
+    if k < 0x3E50_0000 {
+        return x
+    }
+    if k < 0x3FEB_6000 {
+        return do_sin(x, 0.0)
+    }
+    if k < 0x4003_68FD {
+        return math::copysign(do_cos(HALF_PI - math::abs(x), HALF_PI_LOW), x)
+    }
+    if k < 0x4199_21FB {
+        return reduced(x).by_quarter(0)
+    }
+    if k < 0x7FF0_0000 {
+        return far_reduced(x).by_quarter(0)
+    }
+    return f64.NAN
+}
+
+pub fn cos(x: f64) f64 {
+    let k: i32 = high_word(x) & 0x7FFF_FFFF
+    if k < 0x3E40_0000 {
+        return 1.0
+    }
+    if k < 0x3FEB_6000 {
+        return do_cos(x, 0.0)
+    }
+    if k < 0x4003_68FD {
+        let y: f64 = HALF_PI - math::abs(x)
+        let a: f64 = y + HALF_PI_LOW
+        return do_sin(a, (y - a) + HALF_PI_LOW)
+    }
+    if k < 0x4199_21FB {
+        return reduced(x).by_quarter(1)
+    }
+    if k < 0x7FF0_0000 {
+        return far_reduced(x).by_quarter(1)
+    }
+    return f64.NAN
+}

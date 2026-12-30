@@ -1,0 +1,235 @@
+// The selection and the caret that a case asks for with `data-from` and `data-to`, as
+// `tools/chromium.mjs` sets them.
+
+import css
+import dom
+import dom::names
+import gfx
+import layout
+import paint
+import std::math
+import text::utf16
+
+fn (p: Opened).marked_element(name: String) dom::NodeId {
+    let atom: dom::Atom = p.dom.atoms.find(name)
+    if atom == 0 {
+        return 0
+    }
+    var node: dom::NodeId = p.dom.next_in_tree(p.document, p.document)
+    for node != 0 {
+        if p.dom.is_element(node) && p.dom.attribute(node, atom) != null {
+            return node
+        }
+        node = p.dom.next_in_tree(node, p.document)
+    }
+    return 0
+}
+
+fn (p: Opened).first_text(e: dom::NodeId) dom::NodeId {
+    var child: dom::NodeId = p.dom.node(e).first_child
+    for child != 0 && !p.dom.is_text(child) {
+        child = p.dom.node(child).next
+    }
+    return child
+}
+
+fn (p: Opened).number(e: dom::NodeId, name: String) ?u32 {
+    let text: ?String = p.dom.attribute(e, p.dom.atoms.find(name))
+    if text == null {
+        return null
+    }
+    return u32.parse(text)
+}
+
+fn (p: Opened).is_field(e: dom::NodeId) bool {
+    let name: String = p.dom.name_text(e)
+    return name == "input" || name == "textarea"
+}
+
+fn (p: mut Opened)->select(l: layout::Layout, fonts: mut layout::Fonts) {
+    var first: dom::NodeId = p.marked_element("data-from")
+    if first == 0 {
+        // A field that gets the focus has its caret before the first letter.
+        first = p.marked_element("data-focus")
+        if first == 0 || !p.is_field(first) {
+            return
+        }
+    }
+    var last: dom::NodeId = p.marked_element("data-to")
+    if last == 0 {
+        last = first
+    }
+    let start: u32 = p.number(first, "data-from") ?? 0
+    let end: u32 = p.number(last, "data-to") ?? start
+    if p.is_field(first) {
+        let text: String
+        if p.dom.name_text(first) == "input" {
+            text = (p.dom.attribute(first, names::VALUE) ?? "").clone()
+        } else {
+            text = p.dom.text_content(first)
+        }
+        if start == end {
+            p->put_caret(l, first, text, start, mut fonts)
+        } else {
+            p->mark(first, first, text, start, end)
+        }
+        return
+    }
+    let from: dom::NodeId = p.first_text(first)
+    let to: dom::NodeId = p.first_text(last)
+    if from == to && start == end {
+        p->put_caret(l, from, p.dom.node(from).data.clone(), start, mut fonts)
+        return
+    }
+    var node: dom::NodeId = from
+    for node != 0 {
+        if p.dom.is_text(node) {
+            let data: String = p.dom.node(node).data.clone()
+            let a: u32
+            let b: u32
+            if node == from {
+                a = start
+            } else {
+                a = 0
+            }
+            if node == to {
+                b = end
+            } else {
+                b = 0xFFFF_FFFF
+            }
+            p->mark(node, p.dom.node(node).parent, data, a, b)
+        } else if p.dom.name_text(node) == "br" || p.dom.name_text(node) == "img" {
+            p->mark(node, node, "x", 0, 1)
+        }
+        if node == to {
+            return
+        }
+        node = p.dom.next_in_tree(node, p.document)
+    }
+}
+
+fn (p: mut Opened)->mark(
+    node: dom::NodeId,
+    element: dom::NodeId,
+    text: String,
+    start: u32,
+    end: u32,
+) {
+    var last = u32(utf16::byte_offset(text, usize(end)))
+    if end == 0xFFFF_FFFF {
+        last += 1
+    }
+    let marked = paint::Marked{
+        start: u32(utf16::byte_offset(text, usize(start))),
+        end: last,
+        style: p.engine.pseudo_id(element, css::PseudoElement.Selection),
+        is_highlight: false,
+    }
+    p.state.selected->put(node, List<paint::Marked>.from([marked]))
+}
+
+// Only for text without transforms around it.
+fn (p: mut Opened)->put_caret(
+    l: layout::Layout,
+    node: dom::NodeId,
+    text: String,
+    at: u32,
+    fonts: mut layout::Fonts,
+) {
+    let byte = u32(utf16::byte_offset(text, usize(at)))
+    p.state.caret_node = node
+    for b in 1..<l.tree.boxes.len() {
+        if l.tree.boxes[b].node != node || l.tree.kind(u32(b)) != layout::BoxKind.Text {
+            continue
+        }
+        let root: layout::BoxId = l.tree.line_root(l.tree.parent(u32(b)))
+        let set: layout::LineSet = l.line_set(root)
+        var next: u32 = l.work.first_fragment[b]
+        for next != 0 {
+            let f: layout::Fragment = set.fragments[usize(next)]
+            next = f.next
+            if byte < f.start || (byte >= f.end && next != 0) {
+                continue
+            }
+            var runs = List<gfx::GlyphRun>.new()
+            l.append_glyphs(root, f, mut fonts, mut runs)
+            var pen: f32 = 0.0
+            for run in runs {
+                for g in run.glyphs {
+                    if g.cluster < byte - f.start {
+                        pen += g.advance
+                    }
+                }
+            }
+            let corner: layout::Bounds = l.bounding_rect(l.tree.boxes[usize(root)].node)
+            p.state.caret = layout::Rect{
+                x: layout::lu(f32(corner.x))
+                + inset(l, root).x
+                + f.x
+                + i32(math::floor(pen * 64.0)),
+                y: layout::lu(f32(corner.y)) + inset(l, root).y + f.y,
+                w: 64,
+                h: f.h,
+            }
+        }
+    }
+}
+
+// From the element's box to the block of its lines: the inner editor of a field stands inside.
+fn inset(l: layout::Layout, root: layout::BoxId) layout::Offset {
+    var out = layout::Offset{ x: 0, y: 0 }
+    var b: layout::BoxId = root
+    for b != 0 && l.tree.part(b) != layout::Part.Main {
+        let g: layout::Geometry = l.work.geo[usize(b)]
+        out.x += g.x
+        out.y += g.y
+        b = l.tree.parent(b)
+    }
+    return out
+}
+
+// Attributes without a constant of their own, which stand for what a script sets.
+fn (p: Opened).has_named(e: dom::NodeId, name: String) bool {
+    let atom: dom::Atom = p.dom.atoms.find(name)
+    return atom != 0 && p.dom.attribute(e, atom) != null
+}
+
+// States that scripts or attributes give controls.
+fn (p: mut Opened)->check() {
+    var node: dom::NodeId = p.dom.next_in_tree(p.document, p.document)
+    for node != 0 {
+        if p.dom.is_element(node) {
+            if (
+                p.dom.has_attribute(node, names::CHECKED)
+                || p.dom.has_attribute(node, names::SELECTED)
+            ) {
+                p.states->set(node, css::STATE_CHECKED, true)
+            }
+            if p.has_named(node, "indeterminate") {
+                p.states->set(node, css::STATE_INDETERMINATE, true)
+                p.state.controls->put(node, paint::Control{ indeterminate: true, .. })
+            }
+        }
+        node = p.dom.next_in_tree(node, p.document)
+    }
+}
+
+// Fields and hosts of editing show that they have the focus.
+fn (p: mut Opened)->focus() {
+    var node: dom::NodeId = p.marked_element("data-focus")
+    if node == 0 {
+        node = p.marked_element("data-from")
+        if node == 0 || !(p.is_field(node) || p.dom.has_attribute(node, names::CONTENTEDITABLE)) {
+            return
+        }
+    }
+    p.states->set(node, css::STATE_FOCUS | css::STATE_FOCUS_VISIBLE, true)
+    let kind: String = p.dom.attribute(node, names::TYPE) ?? "text"
+    if kind == "number" || kind == "search" || kind == "text" {
+        p.state.controls->put(node, paint::Control{ focused: true, .. })
+    }
+    for node != 0 {
+        p.states->set(node, css::STATE_FOCUS_WITHIN, true)
+        node = p.dom.parent_element(node)
+    }
+}

@@ -1,0 +1,2234 @@
+import std::math
+import dom
+import std
+
+// Selectors as compiled for matching. A complex selector is a run of parts from right to left: the
+// parts of the last compound, then those of the one before it. Each part says by `relation` how the
+// next one is reached.
+
+pub struct Selectors {
+    pub parts: List<Part>,
+    // Complex selectors, those inside of `:is()` and its like included.
+    pub items: List<Selector>,
+    // Lists of selectors, `(start, count)` in `items`. List 0 is empty.
+    pub lists: List<SelectorList>,
+    // Values of attributes, languages and the names of `::part()`.
+    pub texts: List<String>,
+    // What `@namespace` gave a prefix.
+    spaces: List<NamedSpace>,
+    // The browser's own sheet is read, which knows more than those of pages.
+    of_browser: bool,
+}
+
+pub struct SelectorList {
+    pub start: u32,
+    pub count: u32,
+}
+
+pub struct Selector {
+    // Where its parts start.
+    pub start: u32,
+    // Ids, classes and types, ten bits each.
+    pub specificity: u32,
+    pub pseudo: PseudoElement,
+    // The name of a pseudo-element that has one (`::highlight(name)`, `::-webkit-…`).
+    pub pseudo_name: dom::Atom,
+    // Bits of `NodeStates` that the pseudo-element itself has, and that it hasn't:
+    // `::file-selector-button:hover`.
+    pub has: u32,
+    pub hasnt: u32,
+    // Written with `&`, or inside of a rule that adds one.
+    pub nested: bool,
+}
+
+pub struct Part {
+    pub kind: PartKind,
+    pub relation: Relation,
+    pub pseudo: PseudoElement,
+    // For attributes: how values compare. For types: the namespace. For states: `STATE_BARE`.
+    pub mode: u8,
+    // The name as written, and in lowercase for HTML.
+    pub name: dom::Atom,
+    pub lower: dom::Atom,
+    // A place in `Selectors.texts`, or bits of `NodeStates`. For types one more than the place of
+    // the prefix that is written before them, 0 for none.
+    pub value: u32,
+    pub list: u32,
+    // `an + b`. For types `a` is the address of a namespace that has no `SPACE_…`. For attributes
+    // it is 0, `ANY_NAMESPACE`, or `NAMED_SPACE` and the place of the prefix in `texts`; `b` is the
+    // address then.
+    pub a: i32,
+    pub b: i32,
+}
+
+// `[*|name]`
+const ANY_NAMESPACE: i32 = 1
+// `[prefix|name]`
+const NAMED_SPACE: i32 = 2
+// `Part.mode` of a pseudo-element that nothing matches, for one that may stand after `::slotted()`.
+const AFTER_SLOTTED: u8 = 1
+
+pub enum Relation implements std::Equality {
+    // The next part is of the same compound.
+    Same,
+    // There is no next part.
+    End,
+    Descendant,
+    Child,
+    Next,
+    Later,
+    // From a slotted element to its slot.
+    Slot,
+    // From an element with a `part` to its host.
+    PartHost,
+}
+
+pub enum PartKind implements std::Equality {
+    Universal,
+    Tag,
+    Id,
+    Class,
+    HasAttribute,
+    AttributeIs,
+    AttributeHasWord,
+    AttributeHasDash,
+    AttributeStarts,
+    AttributeEnds,
+    AttributeContains,
+    // All bits of `value` are set.
+    State,
+    Root,
+    Scope,
+    // `&`: `list` is the parent rule's.
+    Nest,
+    // The element of `:has()`, at the left of what `:has()` looks for.
+    Anchor,
+    Empty,
+    FirstChild,
+    LastChild,
+    OnlyChild,
+    FirstOfType,
+    LastOfType,
+    OnlyOfType,
+    NthChild,
+    NthLastChild,
+    NthOfType,
+    NthLastOfType,
+    Is,
+    Where,
+    Not,
+    Has,
+    AnyLink,
+    Link,
+    Checked,
+    Indeterminate,
+    Disabled,
+    Enabled,
+    Required,
+    Optional,
+    ReadOnly,
+    ReadWrite,
+    PlaceholderShown,
+    Default,
+    InRange,
+    OutOfRange,
+    Valid,
+    Invalid,
+    Defined,
+    Open,
+    Lang,
+    Dir,
+    Host,
+    HostContext,
+    CustomState,
+    // `b` names, the first at `value`.
+    ViewTransitionType,
+    // Selects nothing in this browser.
+    Never,
+    Slotted,
+    PartName,
+    // For parsing only: a pseudo-element, which `Selector.pseudo` keeps, and a name that isn't
+    // known.
+    PseudoElement,
+    Unknown,
+}
+
+fn (kind: PartKind).is_host() bool {
+    return kind == PartKind.Host || kind == PartKind.HostContext
+}
+
+pub enum PseudoElement implements std::Equality {
+    None,
+    Before,
+    After,
+    Marker,
+    Selection,
+    Placeholder,
+    Backdrop,
+    FirstLine,
+    FirstLetter,
+    FileSelectorButton,
+    DetailsContent,
+    Scrollbar,
+    ScrollbarThumb,
+    ScrollbarTrack,
+    ScrollbarButton,
+    ScrollbarCorner,
+    ScrollbarTrackPiece,
+    Resizer,
+    Highlight,
+    // The parts of the built-in controls, `::-webkit-…`: outer ones before those inside of them.
+    SliderContainer,
+    SliderTrack,
+    SliderThumb,
+    FieldContainer,
+    SpinButton,
+    SearchCancelButton,
+    PickerIndicator,
+    DatetimeEdit,
+    DatetimeFields,
+    DatetimeText,
+    DatetimeAmPm,
+    DatetimeDay,
+    DatetimeHour,
+    DatetimeMillisecond,
+    DatetimeMinute,
+    DatetimeMonth,
+    DatetimeSecond,
+    DatetimeWeek,
+    DatetimeYear,
+    ColorSwatchWrapper,
+    ColorSwatch,
+    ProgressInner,
+    ProgressBar,
+    ProgressValue,
+    MeterInner,
+    MeterBar,
+    MeterOptimum,
+    MeterSuboptimum,
+    MeterEvenLessGood,
+    // Any other `::-webkit-…`, by its name.
+    Webkit,
+    // The rest: parsed and never matched.
+    Other,
+}
+
+pub const ATTRIBUTE_AS_IS: u8 = 0
+// `i`
+pub const ATTRIBUTE_FOLDS: u8 = 1
+// `s`
+pub const ATTRIBUTE_EXACT: u8 = 2
+// No flag, and an attribute whose values HTML compares without case.
+pub const ATTRIBUTE_FOLDS_IN_HTML: u8 = 3
+
+pub const SPACE_ANY: u8 = 0
+// `|a`: no namespace.
+pub const SPACE_NONE: u8 = 1
+pub const SPACE_HTML: u8 = 2
+pub const SPACE_SVG: u8 = 3
+pub const SPACE_MATHML: u8 = 4
+pub const SPACE_OTHER: u8 = 5
+
+// A namespace as selectors ask for it.
+struct Space implements std::Equality {
+    mode: u8,
+    address: dom::Atom,
+}
+
+const ANY_SPACE: Space = Space{ mode: SPACE_ANY, address: 0 }
+
+struct NamedSpace {
+    prefix: dom::Atom,
+    space: Space,
+    // The one before it in the same sheet, counted from 1.
+    before: u32,
+}
+
+fn Space.of(atoms: mut dom::Atoms, address: String) Space {
+    let mode: u8
+    match address {
+        "" => return Space{ mode: SPACE_NONE, address: 0 }
+        "http://www.w3.org/1999/xhtml" => mode = SPACE_HTML
+        "http://www.w3.org/2000/svg" => mode = SPACE_SVG
+        "http://www.w3.org/1998/Math/MathML" => mode = SPACE_MATHML
+        _ => mode = SPACE_OTHER
+    }
+    return Space{ mode: mode, address: atoms->intern(address) }
+}
+
+// Has the selectors read from now on know a namespace. Without a prefix it is the default one.
+fn (x: mut Selectors)->open_space(context: mut SelectorContext, prefix: dom::Atom, space: Space) {
+    if prefix == 0 {
+        context.default_space = space
+        context.implies_space = true
+        return
+    }
+    x.spaces->push(NamedSpace{ prefix: prefix, space: space, before: context.spaces })
+    context.spaces = u32(x.spaces.len())
+}
+
+fn (x: Selectors).space_named(context: SelectorContext, prefix: dom::Atom) ?Space {
+    var at: u32 = context.spaces
+    for at != 0 {
+        let one: NamedSpace = x.spaces[usize(at - 1)]
+        if one.prefix == prefix {
+            return one.space
+        }
+        at = one.before
+    }
+    return null
+}
+
+// The mode of a `:scope` that a selector in `@scope` begins with though nobody wrote it.
+const SCOPE_UNWRITTEN: u8 = 1
+
+const ONE_ID: u32 = 1 << 20
+const ONE_CLASS: u32 = 1 << 10
+const ONE_TYPE: u32 = 1
+
+// What the text around a selector allows.
+pub struct SelectorContext {
+    // The list of the rule around it, 0 at the top.
+    pub parent: u32,
+    // A rule inside of another one: a leading combinator is allowed and `&` is added where it is
+    // missing.
+    pub nested: bool,
+    // Of types without a prefix.
+    default_space: Space,
+    // It is that of compounds without a type, too.
+    implies_space: bool,
+    // The last of its prefixes in `Selectors.spaces`, counted from 1.
+    spaces: u32,
+    // Directly in an `@scope`: what names neither its start nor `&` is looked for below the start.
+    scoped: bool,
+    // In `:is()` and its like, whose own compound (the last one of a list) needs no namespace.
+    in_same: bool,
+    // Directly inside of `:has()`, and anywhere inside of one, where there can't be another.
+    pub in_has: bool,
+    pub no_has: bool,
+    // Only one compound, no combinators.
+    pub compound_only: bool,
+    pub pseudo_elements: bool,
+    // Items that can't be read are left out.
+    pub forgiving: bool,
+    // `@supports selector()` asks: nothing is left out.
+    pub strict: bool,
+}
+
+pub struct SelectorError implements std::Error {
+    // The text that isn't a selector.
+    pub text: String,
+}
+
+pub fn SelectorContext.top() SelectorContext {
+    return SelectorContext{
+        parent: 0,
+        nested: false,
+        default_space: ANY_SPACE,
+        implies_space: false,
+        spaces: 0,
+        scoped: false,
+        in_same: false,
+        in_has: false,
+        no_has: false,
+        compound_only: false,
+        pseudo_elements: true,
+        forgiving: false,
+        strict: false,
+    }
+}
+
+pub fn Selectors.new() Selectors {
+    var x = Selectors{
+        parts: List<Part>.new(),
+        items: List<Selector>.new(),
+        lists: List<SelectorList>.new(),
+        texts: List<String>.new(),
+        spaces: List<NamedSpace>.new(),
+        of_browser: false,
+    }
+    x.lists->push(SelectorList{ start: 0, count: 0 })
+    return x
+}
+
+// Compiles the text of `querySelector`, `matches` and `closest`. The names are atoms of the `Dom`
+// it is for.
+pub fn parse_selectors(text: String, atoms: mut dom::Atoms) Selectors!SelectorError {
+    var x: Selectors = Selectors.new()
+    var s: Scanner = Scanner.open(text)
+    let list: ?u32 = x->read_list(mut s, mut atoms, SelectorContext.top())
+    if list == null || !s.at_end() {
+        return SelectorError{ text: text.clone() }
+    }
+    return x
+}
+
+// Reads selectors up to a `{`, a `)` or the end. Null when they aren't valid; the scanner is then
+// anywhere before that.
+pub fn (x: mut Selectors)->read_list(
+    s: mut Scanner,
+    atoms: mut dom::Atoms,
+    context: SelectorContext,
+) ?u32 {
+    var found = List<Selector>.new()
+    if context.forgiving && s.ends_list() {
+        return x->add_list(found)
+    }
+    for {
+        let parts: usize = x.parts.len()
+        let from: usize = s.start
+        let one: ?Selector = x->read_complex(mut s, mut atoms, context)
+        if one != null && (s.ends_list() || s.kind == Token.Comma) {
+            found->push(one)
+        } else if context.forgiving {
+            x.parts->keep_first(parts)
+            s.at = from
+            s->next()
+            for !s.ends_list() && s.kind != Token.Comma {
+                s->skip_item()
+            }
+        } else {
+            return null
+        }
+        if s.kind != Token.Comma {
+            break
+        }
+        s->next()
+    }
+    return x->add_list(found)
+}
+
+fn (x: mut Selectors)->add_list(found: List<Selector>) u32 {
+    x.lists->push(SelectorList{ start: u32(x.items.len()), count: u32(found.len()) })
+    for it in found {
+        x.items->push(it)
+    }
+    return u32(x.lists.len() - 1)
+}
+
+// Goes past a closing bracket. The end of the text closes what is open.
+fn (s: mut Scanner)->ends_with(bracket: Token) bool {
+    if s.kind == bracket {
+        s->next()
+        return true
+    }
+    return s.kind == Token.End
+}
+
+fn (s: Scanner).ends_list() bool {
+    match s.kind {
+        Token.End, Token.OpenCurly, Token.CloseParen => return true
+        _ => return false
+    }
+}
+
+fn (x: mut Selectors)->read_complex(
+    s: mut Scanner,
+    atoms: mut dom::Atoms,
+    context: SelectorContext,
+) ?Selector {
+    // Compounds from left to right: the place in `parts` where each starts, and the relation to the
+    // one before it.
+    var parts = List<Part>.new()
+    var starts = List<usize>.new()
+    var relations = List<Relation>.new()
+    var pseudo: PseudoElement = PseudoElement.None
+    var pseudo_name: dom::Atom = 0
+    // What the pseudo-element is, with its own states.
+    var its_part: Part = Part.of(PartKind.Unknown)
+    var relation: Relation = s.combinator_at()
+    let leading: bool = relation != Relation.Same
+    if leading {
+        if !context.nested && !context.in_has && !context.scoped {
+            return null
+        }
+        s->next()
+    } else {
+        relation = Relation.End
+    }
+    // Where the last compound began: one that reads nothing would begin there again, for ever.
+    var began: ?usize = null
+    for {
+        if began == s.start {
+            return null
+        }
+        began = s.start
+        let before: usize = parts.len()
+        starts->push(before)
+        relations->push(relation)
+        let shadow: Relation = s.shadow_pseudo_at()
+        if shadow == Relation.Same && !x->read_compound(mut s, mut atoms, context, mut parts) {
+            return null
+        }
+        if parts.len() > before && parts[parts.len() - 1].kind == PartKind.PseudoElement {
+            its_part = parts[parts.len() - 1]
+            pseudo = its_part.pseudo
+            pseudo_name = its_part.name
+            parts->pop()
+        } else if context.pseudo_elements {
+            note_bare_states(mut parts, before)
+        }
+        if parts.len() == before {
+            if shadow == Relation.Same && pseudo == PseudoElement.None {
+                return null
+            }
+            parts->push(context.implied())
+        }
+        if s.ends_list() || s.kind == Token.Comma {
+            break
+        }
+        if context.compound_only || pseudo != PseudoElement.None {
+            return null
+        }
+        let slotted: Relation = s.shadow_pseudo_at()
+        // What is spaced belongs to the next compound, unless this one begins with it.
+        if slotted != Relation.Same && (!s.spaced || shadow != Relation.Same) {
+            if !context.pseudo_elements {
+                return null
+            }
+            starts->push(parts.len())
+            relations->push(slotted)
+            if !x->read_shadow_pseudo(mut s, mut atoms, context, slotted, mut parts) {
+                return null
+            }
+            if !s.ends_list() && s.kind != Token.Comma {
+                var behind: SelectorContext = context
+                behind.implies_space = false
+                if s.spaced || !x->read_compound(mut s, mut atoms, behind, mut parts) {
+                    return null
+                }
+                if parts[parts.len() - 1].kind == PartKind.PseudoElement {
+                    its_part = parts[parts.len() - 1]
+                    pseudo = its_part.pseudo
+                    pseudo_name = its_part.name
+                    parts->pop()
+                }
+                for part in parts[(starts[starts.len() - 1] + 1)..] {
+                    if (
+                        slotted == Relation.Slot
+                        || !part.may_follow_part()
+                        || (context.strict && !x.follows(part, Followers.All, atoms))
+                    ) {
+                        return null
+                    }
+                }
+                if (
+                    slotted == Relation.Slot
+                    && !pseudo.may_follow_slotted()
+                    && its_part.mode != AFTER_SLOTTED
+                ) {
+                    return null
+                }
+                if !s.ends_list() && s.kind != Token.Comma {
+                    return null
+                }
+            }
+            break
+        }
+        relation = s.combinator_at()
+        if relation != Relation.Same {
+            s->next()
+        } else if s.spaced {
+            relation = Relation.Descendant
+        } else {
+            return null
+        }
+    }
+    var has_nest = false
+    var names_start = false
+    for part in parts {
+        has_nest = has_nest || part.kind == PartKind.Nest || x.list_has_nest(part.list)
+        names_start = names_start || part.kind == PartKind.Scope || x.list_names_start(part.list)
+    }
+    // What `:has()` looks for starts at its element, and a nested rule's selector at the parent's.
+    var lead: Part = Part.of(PartKind.Unknown)
+    if context.in_has {
+        lead = Part.of(PartKind.Anchor)
+    } else if context.nested && (leading || !has_nest) {
+        lead = Part.of(PartKind.Nest)
+        lead.list = context.parent
+        has_nest = true
+    } else if context.scoped && !context.nested && (leading || !(has_nest || names_start)) {
+        lead = Part.of(PartKind.Scope)
+        lead.mode = SCOPE_UNWRITTEN
+    }
+    if lead.kind != PartKind.Unknown && !leading {
+        relations[0] = Relation.Descendant
+    }
+    var specificity: u32 = 0
+    let start: usize = x.parts.len()
+    for i in (0..<starts.len()).reversed() {
+        let end: usize
+        if i + 1 < starts.len() {
+            end = starts[i + 1]
+        } else {
+            end = parts.len()
+        }
+        for j in starts[i]..<end {
+            specificity += x.specificity_of(parts[j])
+            x.parts->push(parts[j])
+        }
+        let last: usize = x.parts.len() - 1
+        x.parts[last].relation = relations[i]
+    }
+    if lead.kind != PartKind.Unknown {
+        specificity += x.specificity_of(lead)
+        x.parts->push(lead)
+        let last: usize = x.parts.len() - 1
+        x.parts[last].relation = Relation.End
+    }
+    if pseudo != PseudoElement.None {
+        specificity += ONE_TYPE + u32(its_part.a)
+    }
+    return Selector{
+        start: u32(start),
+        specificity: specificity,
+        pseudo: pseudo,
+        pseudo_name: pseudo_name,
+        has: its_part.value,
+        hasnt: its_part.list,
+        nested: has_nest,
+    }
+}
+
+// The combinator at hand, `Same` when there is none.
+fn (s: Scanner).combinator_at() Relation {
+    if s.kind != Token.Delim {
+        return Relation.Same
+    }
+    match s.mark {
+        '>' => return Relation.Child
+        '+' => return Relation.Next
+        '~' => return Relation.Later
+        _ => return Relation.Same
+    }
+}
+
+// Whether `::slotted(` or `::part(` stands here: they lead to another element.
+fn (s: Scanner).shadow_pseudo_at() Relation {
+    if s.kind != Token.Colon || s.byte(s.start + 1) != ':' {
+        return Relation.Same
+    }
+    if s.has_word(s.start + 2, "slotted(") {
+        return Relation.Slot
+    }
+    if s.has_word(s.start + 2, "part(") {
+        return Relation.PartHost
+    }
+    return Relation.Same
+}
+
+fn (s: Scanner).has_word(at: usize, text: String) bool {
+    return at + text.len() <= s.limit && same_ignoring_case(s.text[at..<(at + text.len())], text)
+}
+
+fn (x: mut Selectors)->read_shadow_pseudo(
+    s: mut Scanner,
+    atoms: mut dom::Atoms,
+    context: SelectorContext,
+    relation: Relation,
+    parts: mut List<Part>,
+) bool {
+    // The colons, then the first token of the arguments.
+    s->next()
+    s->next()
+    s->next()
+    if relation == Relation.Slot {
+        var inner: SelectorContext = SelectorContext.top()
+        inner.default_space = context.default_space
+        inner.implies_space = context.implies_space
+        inner.spaces = context.spaces
+        inner.compound_only = true
+        inner.pseudo_elements = false
+        inner.no_has = true
+        let list: ?u32 = x->read_list(mut s, mut atoms, inner)
+        if list == null || x.lists[usize(list)].count != 1 {
+            return false
+        }
+        var part: Part = Part.of(PartKind.Slotted)
+        part.list = list
+        parts->push(part)
+        return s->ends_with(Token.CloseParen)
+    }
+    var names = ""
+    for s.kind == Token.Ident {
+        if names.len() > 0 {
+            // A name may have a space in it.
+            names->append("\0")
+        }
+        names->append(s.name())
+        s->next()
+    }
+    if names.len() == 0 || !s->ends_with(Token.CloseParen) {
+        return false
+    }
+    var part: Part = Part.of(PartKind.PartName)
+    part.value = x->add_text(names)
+    parts->push(part)
+    return true
+}
+
+// `:hover` and `:active` with nothing beside them, which in quirks mode are for links alone.
+const STATE_BARE: u8 = 1
+
+fn note_bare_states(parts: mut List<Part>, first: usize) {
+    for i in first..<parts.len() {
+        let part: Part = parts[i]
+        let is_bare: bool = (
+            part.kind == PartKind.State && (part.value & (STATE_HOVER | STATE_ACTIVE)) == part.value
+        )
+        if !is_bare && part.kind != PartKind.Universal {
+            return
+        }
+    }
+    for i in first..<parts.len() {
+        if parts[i].kind == PartKind.State {
+            parts[i].mode = STATE_BARE
+        }
+    }
+}
+
+fn (x: mut Selectors)->add_text(text: String) u32 {
+    x.texts->push(text.clone())
+    return u32(x.texts.len() - 1)
+}
+
+fn Part.of(kind: PartKind) Part {
+    return Part{
+        kind: kind,
+        relation: Relation.Same,
+        pseudo: PseudoElement.None,
+        mode: 0,
+        name: 0,
+        lower: 0,
+        value: 0,
+        list: 0,
+        a: 0,
+        b: 0,
+    }
+}
+
+// Whether a pseudo-class may stand after `::part()`: those of the element's state, not of its
+// place.
+fn (pseudo: PseudoElement).may_follow_slotted() bool {
+    match pseudo {
+        PseudoElement.Before,
+        PseudoElement.After,
+        PseudoElement.Marker,
+        PseudoElement.Placeholder,
+        PseudoElement.Backdrop,
+        PseudoElement.FileSelectorButton,
+        PseudoElement.DetailsContent => return true
+        _ => return false
+    }
+}
+
+fn (p: Part).may_follow_part() bool {
+    match p.kind {
+        PartKind.State,
+        PartKind.AnyLink,
+        PartKind.Link,
+        PartKind.Checked,
+        PartKind.Indeterminate,
+        PartKind.Disabled,
+        PartKind.Enabled,
+        PartKind.Required,
+        PartKind.Optional,
+        PartKind.ReadOnly,
+        PartKind.ReadWrite,
+        PartKind.PlaceholderShown,
+        PartKind.Default,
+        PartKind.InRange,
+        PartKind.OutOfRange,
+        PartKind.Valid,
+        PartKind.Invalid,
+        PartKind.Defined,
+        PartKind.Open,
+        PartKind.Lang,
+        PartKind.Dir,
+        PartKind.CustomState,
+        PartKind.ViewTransitionType,
+        PartKind.Never,
+        PartKind.Is,
+        PartKind.Where,
+        PartKind.Not => return true
+        _ => return false
+    }
+}
+
+fn (x: Selectors).list_has_nest(list: u32) bool {
+    let it: SelectorList = x.lists[usize(list)]
+    for i in it.start..<(it.start + it.count) {
+        if x.items[usize(i)].nested {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether `:scope` stands somewhere in a list.
+fn (x: Selectors).list_names_start(list: u32) bool {
+    let it: SelectorList = x.lists[usize(list)]
+    for i in it.start..<(it.start + it.count) {
+        var at = usize(x.items[usize(i)].start)
+        for {
+            let part: Part = x.parts[at]
+            if part.kind == PartKind.Scope || x.list_names_start(part.list) {
+                return true
+            }
+            if part.relation == Relation.End {
+                break
+            }
+            at += 1
+        }
+    }
+    return false
+}
+
+fn (x: Selectors).specificity_of(part: Part) u32 {
+    match part.kind {
+        PartKind.Universal, PartKind.Where, PartKind.Anchor, PartKind.Unknown => return 0
+        PartKind.Tag, PartKind.PartName => return ONE_TYPE
+        PartKind.Slotted => return ONE_TYPE + x.highest(part.list)
+        PartKind.Id => return ONE_ID
+        PartKind.Is, PartKind.Not, PartKind.Has, PartKind.Nest => return x.highest(part.list)
+        PartKind.NthChild, PartKind.NthLastChild, PartKind.Host, PartKind.HostContext => {
+            return ONE_CLASS + x.highest(part.list)
+        }
+        PartKind.Scope => {
+            if part.mode == SCOPE_UNWRITTEN {
+                return 0
+            }
+            return ONE_CLASS
+        }
+        _ => return ONE_CLASS
+    }
+}
+
+// The specificity of the most specific selector of a list.
+pub fn (x: Selectors).highest(list: u32) u32 {
+    let it: SelectorList = x.lists[usize(list)]
+    var most: u32 = 0
+    for i in it.start..<(it.start + it.count) {
+        let one: u32 = x.items[usize(i)].specificity
+        if one > most {
+            most = one
+        }
+    }
+    return most
+}
+
+// What stands for the type in a compound without one.
+fn (context: SelectorContext).implied() Part {
+    var part: Part = Part.of(PartKind.Universal)
+    if context.implies_space {
+        part.mode = context.default_space.mode
+        part.a = i32(context.default_space.address)
+    }
+    return part
+}
+
+// Reads the simple selectors that stand side by side into `parts`. False when one isn't valid.
+fn (x: mut Selectors)->read_compound(
+    s: mut Scanner,
+    atoms: mut dom::Atoms,
+    context: SelectorContext,
+    parts: mut List<Part>,
+) bool {
+    let first: usize = parts.len()
+    if !x->read_simple(mut s, mut atoms, context, mut parts) {
+        return false
+    }
+    if context.implies_space && parts.len() > first && !(context.in_same && s.ends_list()) {
+        match parts[first].kind {
+            PartKind.Tag, PartKind.Universal, PartKind.Host, PartKind.HostContext => {}
+            _ => parts->insert_at(first, context.implied())
+        }
+    }
+    return true
+}
+
+fn (x: mut Selectors)->read_simple(
+    s: mut Scanner,
+    atoms: mut dom::Atoms,
+    context: SelectorContext,
+    parts: mut List<Part>,
+) bool {
+    let first: usize = parts.len()
+    for {
+        if parts.len() > first && s.spaced {
+            return true
+        }
+        match s.kind {
+            Token.Ident => {
+                if parts.len() > first {
+                    return false
+                }
+                if !x->read_type(mut s, mut atoms, context, mut parts) {
+                    return false
+                }
+            }
+            Token.Hash => {
+                if !s.is_id {
+                    return false
+                }
+                var part: Part = Part.of(PartKind.Id)
+                part.name = atoms->intern(s.name())
+                part.lower = atoms.lower(part.name)
+                parts->push(part)
+                s->next()
+            }
+            Token.OpenSquare => {
+                if !x->read_attribute(mut s, mut atoms, context, mut parts) {
+                    return false
+                }
+            }
+            Token.Colon => {
+                if s.shadow_pseudo_at() != Relation.Same {
+                    return true
+                }
+                if !x->read_pseudo(mut s, mut atoms, context, mut parts) {
+                    return false
+                }
+                if parts[parts.len() - 1].kind == PartKind.PseudoElement {
+                    return x->read_after_pseudo_element(mut s, mut atoms, context.strict, mut parts)
+                }
+            }
+            Token.Delim => {
+                match s.mark {
+                    '.' => {
+                        s->next()
+                        if s.kind != Token.Ident || s.spaced {
+                            return false
+                        }
+                        var part: Part = Part.of(PartKind.Class)
+                        part.name = atoms->intern(s.name())
+                        part.lower = atoms.lower(part.name)
+                        parts->push(part)
+                        s->next()
+                    }
+                    '*', '|' => {
+                        if (
+                            parts.len() > first
+                            || !x->read_type(mut s, mut atoms, context, mut parts)
+                        ) {
+                            return false
+                        }
+                    }
+                    '&' => {
+                        var part: Part = Part.of(PartKind.Nest)
+                        part.list = context.parent
+                        parts->push(part)
+                        s->next()
+                    }
+                    _ => return parts.len() > first
+                }
+            }
+            _ => return parts.len() > first
+        }
+    }
+}
+
+// `a`, `*`, `*|a`, `|a` and `prefix|a`.
+fn (x: mut Selectors)->read_type(
+    s: mut Scanner,
+    atoms: mut dom::Atoms,
+    context: SelectorContext,
+    parts: mut List<Part>,
+) bool {
+    var space: Space = context.default_space
+    // One more than its place in `texts`. A prefix for the default namespace isn't kept.
+    var prefix: u32 = 0
+    if s.kind == Token.Delim && s.mark == '|' {
+        space = Space{ mode: SPACE_NONE, address: 0 }
+        if space != context.default_space {
+            prefix = x->add_text("") + 1
+        }
+        s->next()
+        if s.spaced {
+            return false
+        }
+    } else if s.byte(s.stop) == '|' && s.byte(s.stop + 1) != '=' && s.byte(s.stop + 1) != '|' {
+        var written = "*"
+        if s.kind == Token.Ident {
+            written = s.name().clone()
+            let named: ?Space = x.space_named(context, atoms->intern(written))
+            if named == null {
+                return false
+            }
+            space = named
+        } else {
+            space = ANY_SPACE
+        }
+        if space != context.default_space {
+            prefix = x->add_text(written) + 1
+        }
+        s->next()
+        s->next()
+        if s.spaced {
+            return false
+        }
+    }
+    if s.is_mark('*') {
+        var part: Part = Part.of(PartKind.Universal)
+        part.mode = space.mode
+        part.a = i32(space.address)
+        part.value = prefix
+        parts->push(part)
+        s->next()
+        return true
+    }
+    if s.kind != Token.Ident {
+        return false
+    }
+    var part: Part = Part.of(PartKind.Tag)
+    part.mode = space.mode
+    part.a = i32(space.address)
+    part.value = prefix
+    part.name = atoms->intern(s.name())
+    part.lower = lower_atom(mut atoms, part.name)
+    parts->push(part)
+    s->next()
+    return true
+}
+
+pub fn lower_atom(atoms: mut dom::Atoms, name: dom::Atom) dom::Atom {
+    var has_capital = false
+    for b in atoms.text(name).bytes() {
+        if b >= 'A' && b <= 'Z' {
+            has_capital = true
+        }
+    }
+    if !has_capital {
+        return name
+    }
+    return atoms->intern(lower_text(atoms.text(name)))
+}
+
+pub fn lower_text(text: String) String {
+    var out = ""
+    out->reserve(text.len())
+    for b in text.bytes() {
+        out->push(lower_byte(b))
+    }
+    return out
+}
+
+fn (x: mut Selectors)->read_attribute(
+    s: mut Scanner,
+    atoms: mut dom::Atoms,
+    context: SelectorContext,
+    parts: mut List<Part>,
+) bool {
+    var part: Part = Part.of(PartKind.HasAttribute)
+    s->next()
+    if s.is_mark('*') && s.byte(s.stop) == '|' {
+        part.a = ANY_NAMESPACE
+        s->next()
+        s->next()
+        if s.spaced {
+            return false
+        }
+    } else if s.is_mark('|') {
+        s->next()
+        if s.spaced {
+            return false
+        }
+    } else if s.kind == Token.Ident && s.byte(s.stop) == '|' && s.byte(s.stop + 1) != '=' {
+        let named: ?Space = x.space_named(context, atoms->intern(s.name()))
+        if named == null {
+            return false
+        }
+        part.a = NAMED_SPACE + i32(x->add_text(s.name()))
+        part.b = i32(named.address)
+        s->next()
+        s->next()
+        if s.spaced {
+            return false
+        }
+    }
+    if s.kind != Token.Ident {
+        return false
+    }
+    part.name = atoms->intern(s.name())
+    part.lower = lower_atom(mut atoms, part.name)
+    s->next()
+    if s->ends_with(Token.CloseSquare) {
+        parts->push(part)
+        return true
+    }
+    if s.kind != Token.Delim {
+        return false
+    }
+    let mark: u8 = s.mark
+    match mark {
+        '=' => part.kind = PartKind.AttributeIs
+        '~' => part.kind = PartKind.AttributeHasWord
+        '|' => part.kind = PartKind.AttributeHasDash
+        '^' => part.kind = PartKind.AttributeStarts
+        '$' => part.kind = PartKind.AttributeEnds
+        '*' => part.kind = PartKind.AttributeContains
+        _ => return false
+    }
+    if mark != '=' {
+        if s.byte(s.stop) != '=' {
+            return false
+        }
+        s->next()
+    }
+    s->next()
+    if s.kind != Token.Ident && s.kind != Token.Text {
+        return false
+    }
+    part.value = x->add_text(s.name())
+    s->next()
+    if s.kind == Token.Ident {
+        // `s` isn't in Chromium 145.
+        if !s.is("i") {
+            return false
+        }
+        part.mode = ATTRIBUTE_FOLDS
+        s->next()
+    } else if folds_in_html(atoms.text(part.lower)) {
+        part.mode = ATTRIBUTE_FOLDS_IN_HTML
+    }
+    parts->push(part)
+    return s->ends_with(Token.CloseSquare)
+}
+
+fn folds_in_html(name: String) bool {
+    match name {
+        "accept",
+        "accept-charset",
+        "align",
+        "alink",
+        "axis",
+        "bgcolor",
+        "charset",
+        "checked",
+        "clear",
+        "codetype",
+        "color",
+        "compact",
+        "declare",
+        "defer",
+        "dir",
+        "direction",
+        "disabled",
+        "enctype",
+        "face",
+        "frame",
+        "hreflang",
+        "http-equiv",
+        "lang",
+        "language",
+        "link",
+        "media",
+        "method",
+        "multiple",
+        "nohref",
+        "noresize",
+        "noshade",
+        "nowrap",
+        "readonly",
+        "rel",
+        "rev",
+        "rules",
+        "scope",
+        "scrolling",
+        "selected",
+        "shape",
+        "target",
+        "text",
+        "type",
+        "valign",
+        "valuetype",
+        "vlink" => return true
+        _ => return false
+    }
+}
+
+struct PseudoClass {
+    kind: PartKind,
+    bits: u32,
+}
+
+fn (kind: PartKind).is_kind() PseudoClass {
+    return PseudoClass{ kind: kind, bits: 0 }
+}
+
+fn is_state(bits: u32) PseudoClass {
+    return PseudoClass{ kind: PartKind.State, bits: bits }
+}
+
+fn plain_pseudo_class(name: String) PseudoClass {
+    match name {
+        "hover" => return is_state(STATE_HOVER)
+        "active" => return is_state(STATE_ACTIVE)
+        "focus" => return is_state(STATE_FOCUS)
+        "focus-visible" => return is_state(STATE_FOCUS_VISIBLE)
+        "focus-within" => return is_state(STATE_FOCUS_WITHIN)
+        "target" => return is_state(STATE_TARGET)
+        "user-invalid" => return is_state(STATE_USER_INVALID)
+        "user-valid" => return is_state(STATE_USER_VALID)
+        "autofill", "-webkit-autofill" => return is_state(STATE_AUTOFILL)
+        "modal" => return is_state(STATE_MODAL)
+        "popover-open" => return is_state(STATE_POPOVER_OPEN)
+        "fullscreen", "-webkit-full-screen" => return is_state(STATE_FULLSCREEN)
+        "-webkit-full-screen-ancestor" => return is_state(STATE_FULLSCREEN_ANCESTOR)
+        "visited" => return is_state(STATE_VISITED)
+        "active-view-transition" => return is_state(STATE_VIEW_TRANSITION)
+        "any-link", "-webkit-any-link" => return PartKind.AnyLink.is_kind()
+        "link" => return PartKind.Link.is_kind()
+        "root" => return PartKind.Root.is_kind()
+        "scope" => return PartKind.Scope.is_kind()
+        "empty" => return PartKind.Empty.is_kind()
+        "first-child" => return PartKind.FirstChild.is_kind()
+        "last-child" => return PartKind.LastChild.is_kind()
+        "only-child" => return PartKind.OnlyChild.is_kind()
+        "first-of-type" => return PartKind.FirstOfType.is_kind()
+        "last-of-type" => return PartKind.LastOfType.is_kind()
+        "only-of-type" => return PartKind.OnlyOfType.is_kind()
+        "checked" => return PartKind.Checked.is_kind()
+        "indeterminate" => return PartKind.Indeterminate.is_kind()
+        "disabled" => return PartKind.Disabled.is_kind()
+        "enabled" => return PartKind.Enabled.is_kind()
+        "required" => return PartKind.Required.is_kind()
+        "optional" => return PartKind.Optional.is_kind()
+        "read-only" => return PartKind.ReadOnly.is_kind()
+        "read-write" => return PartKind.ReadWrite.is_kind()
+        "placeholder-shown" => return PartKind.PlaceholderShown.is_kind()
+        "default" => return PartKind.Default.is_kind()
+        "in-range" => return PartKind.InRange.is_kind()
+        "out-of-range" => return PartKind.OutOfRange.is_kind()
+        "valid" => return PartKind.Valid.is_kind()
+        "invalid" => return PartKind.Invalid.is_kind()
+        "defined" => return PartKind.Defined.is_kind()
+        "open" => return PartKind.Open.is_kind()
+        "host" => return PartKind.Host.is_kind()
+        "target-current",
+        "target-before",
+        "target-after",
+        "window-inactive",
+        "picture-in-picture",
+        "xr-overlay",
+        "corner-present",
+        "decrement",
+        "increment",
+        "horizontal",
+        "vertical",
+        "start",
+        "end",
+        "single-button",
+        "double-button",
+        "no-button",
+        "current",
+        "past",
+        "future",
+        "-internal-autofill-previewed",
+        "-internal-autofill-selected",
+        "-webkit-drag",
+        "interest-source",
+        "interest-target" => return PartKind.Never.is_kind()
+        _ => return PartKind.Unknown.is_kind()
+    }
+}
+
+fn functional_pseudo_class(name: String) PartKind {
+    match name {
+        "is", "-webkit-any" => return PartKind.Is
+        "where" => return PartKind.Where
+        "not" => return PartKind.Not
+        "has" => return PartKind.Has
+        "nth-child" => return PartKind.NthChild
+        "nth-last-child" => return PartKind.NthLastChild
+        "nth-of-type" => return PartKind.NthOfType
+        "nth-last-of-type" => return PartKind.NthLastOfType
+        "lang" => return PartKind.Lang
+        "dir" => return PartKind.Dir
+        "host" => return PartKind.Host
+        "host-context" => return PartKind.HostContext
+        "state" => return PartKind.CustomState
+        "active-view-transition-type" => return PartKind.ViewTransitionType
+        _ => return PartKind.Unknown
+    }
+}
+
+// The pseudo-element of a name without its colons, `None` for one that takes arguments or that
+// nobody knows.
+pub fn pseudo_element_named(name: String) PseudoElement {
+    return plain_pseudo_element(name)
+}
+
+fn plain_pseudo_element(name: String) PseudoElement {
+    match name {
+        "before" => return PseudoElement.Before
+        "after" => return PseudoElement.After
+        "marker" => return PseudoElement.Marker
+        "selection" => return PseudoElement.Selection
+        "placeholder", "-webkit-input-placeholder" => return PseudoElement.Placeholder
+        "backdrop" => return PseudoElement.Backdrop
+        "first-line" => return PseudoElement.FirstLine
+        "first-letter" => return PseudoElement.FirstLetter
+        "file-selector-button", "-webkit-file-upload-button" => {
+            return PseudoElement.FileSelectorButton
+        }
+        "details-content" => return PseudoElement.DetailsContent
+        "-webkit-scrollbar" => return PseudoElement.Scrollbar
+        "-webkit-scrollbar-thumb" => return PseudoElement.ScrollbarThumb
+        "-webkit-scrollbar-track" => return PseudoElement.ScrollbarTrack
+        "-webkit-scrollbar-button" => return PseudoElement.ScrollbarButton
+        "-webkit-scrollbar-corner" => return PseudoElement.ScrollbarCorner
+        "-webkit-scrollbar-track-piece" => return PseudoElement.ScrollbarTrackPiece
+        "-webkit-resizer" => return PseudoElement.Resizer
+        "-webkit-slider-container" => return PseudoElement.SliderContainer
+        "-webkit-slider-runnable-track" => return PseudoElement.SliderTrack
+        "-webkit-slider-thumb" => return PseudoElement.SliderThumb
+        "-webkit-textfield-decoration-container" => return PseudoElement.FieldContainer
+        "-webkit-inner-spin-button" => return PseudoElement.SpinButton
+        "-webkit-search-cancel-button" => return PseudoElement.SearchCancelButton
+        "-webkit-calendar-picker-indicator" => return PseudoElement.PickerIndicator
+        "-webkit-datetime-edit" => return PseudoElement.DatetimeEdit
+        "-webkit-datetime-edit-fields-wrapper" => return PseudoElement.DatetimeFields
+        "-webkit-datetime-edit-text" => return PseudoElement.DatetimeText
+        "-webkit-datetime-edit-ampm-field" => return PseudoElement.DatetimeAmPm
+        "-webkit-datetime-edit-day-field" => return PseudoElement.DatetimeDay
+        "-webkit-datetime-edit-hour-field" => return PseudoElement.DatetimeHour
+        "-webkit-datetime-edit-millisecond-field" => return PseudoElement.DatetimeMillisecond
+        "-webkit-datetime-edit-minute-field" => return PseudoElement.DatetimeMinute
+        "-webkit-datetime-edit-month-field" => return PseudoElement.DatetimeMonth
+        "-webkit-datetime-edit-second-field" => return PseudoElement.DatetimeSecond
+        "-webkit-datetime-edit-week-field" => return PseudoElement.DatetimeWeek
+        "-webkit-datetime-edit-year-field" => return PseudoElement.DatetimeYear
+        "-webkit-color-swatch-wrapper" => return PseudoElement.ColorSwatchWrapper
+        "-webkit-color-swatch" => return PseudoElement.ColorSwatch
+        "-webkit-progress-inner-element" => return PseudoElement.ProgressInner
+        "-webkit-progress-bar" => return PseudoElement.ProgressBar
+        "-webkit-progress-value" => return PseudoElement.ProgressValue
+        "-webkit-meter-inner-element" => return PseudoElement.MeterInner
+        "-webkit-meter-bar" => return PseudoElement.MeterBar
+        "-webkit-meter-optimum-value" => return PseudoElement.MeterOptimum
+        "-webkit-meter-suboptimum-value" => return PseudoElement.MeterSuboptimum
+        "-webkit-meter-even-less-good-value" => return PseudoElement.MeterEvenLessGood
+        "target-text",
+        "spelling-error",
+        "grammar-error",
+        "view-transition",
+        "cue",
+        "picker-icon",
+        "checkmark",
+        "column",
+        "scroll-marker",
+        "scroll-marker-group",
+        "search-text",
+        "interest-hint",
+        "permission-icon" => return PseudoElement.Other
+        _ => {
+            if name.starts_with("-webkit-") {
+                return PseudoElement.Webkit
+            }
+            return PseudoElement.None
+        }
+    }
+}
+
+fn functional_pseudo_element(name: String) PseudoElement {
+    match name {
+        "highlight" => return PseudoElement.Highlight
+        "view-transition-group",
+        "view-transition-old",
+        "view-transition-new",
+        "view-transition-image-pair",
+        "view-transition-group-children",
+        "scroll-button",
+        "cue",
+        "picker" => return PseudoElement.Other
+        _ => return PseudoElement.None
+    }
+}
+
+fn is_scroll_side(name: String) bool {
+    match name {
+        "left",
+        "right",
+        "up",
+        "down",
+        "block-start",
+        "block-end",
+        "inline-start",
+        "inline-end",
+        "prev",
+        "next" => return true
+        _ => return false
+    }
+}
+
+// From the colon of a pseudo-class or pseudo-element.
+fn (x: mut Selectors)->read_pseudo(
+    s: mut Scanner,
+    atoms: mut dom::Atoms,
+    context: SelectorContext,
+    parts: mut List<Part>,
+) bool {
+    s->next()
+    if s.spaced {
+        return false
+    }
+    let is_element: bool = s.kind == Token.Colon
+    if is_element {
+        s->next()
+        if s.spaced {
+            return false
+        }
+    }
+    if s.kind != Token.Ident && s.kind != Token.Function {
+        return false
+    }
+    let has_arguments: bool = s.kind == Token.Function
+    let name: String = lower_text(s.name())
+    var part: Part = Part.of(PartKind.PseudoElement)
+    part.name = atoms->intern(name)
+    s->next()
+    let old_form: bool = (
+        !has_arguments
+        && (name == "before" || name == "after" || name == "first-line" || name == "first-letter")
+    )
+    if is_element || old_form {
+        if !context.pseudo_elements {
+            return false
+        }
+        if !has_arguments {
+            part.pseudo = plain_pseudo_element(name)
+            if part.pseudo == PseudoElement.Webkit {
+                // Known by nobody: the name is only written.
+                var written = ""
+                append_ident(mut written, name)
+                part.name = atoms->intern(written)
+            }
+        } else {
+            part.pseudo = functional_pseudo_element(name)
+            if !s.is_mark('*') && !(s.kind == Token.Ident) {
+                return false
+            }
+            // `::highlight(a)` is known by its argument; the others are written with theirs, but
+            // `::picker()`.
+            if name == "scroll-button" && !s.is_mark('*') && !is_scroll_side(s.name()) {
+                return false
+            }
+            if part.pseudo == PseudoElement.Highlight {
+                part.name = atoms->intern(s.name())
+            } else if name != "picker" {
+                part.name = atoms->intern("${name}(${s.text[s.start..<s.stop]})")
+            }
+            s->next()
+            if !s->ends_with(Token.CloseParen) {
+                return false
+            }
+        }
+        if part.pseudo == PseudoElement.None {
+            return false
+        }
+        parts->push(part)
+        return true
+    }
+    if !has_arguments {
+        let known: PseudoClass = plain_pseudo_class(name)
+        part.kind = known.kind
+        part.value = known.bits
+        if part.kind == PartKind.Unknown {
+            return false
+        }
+        parts->push(part)
+        return true
+    }
+    part.kind = functional_pseudo_class(name)
+    match part.kind {
+        PartKind.Unknown => return false
+        PartKind.Is, PartKind.Where, PartKind.Not, PartKind.Has => {
+            if part.kind == PartKind.Has && context.no_has {
+                return false
+            }
+            var inner: SelectorContext = context
+            inner.pseudo_elements = false
+            inner.nested = false
+            inner.scoped = false
+            inner.compound_only = context.compound_only || name == "-webkit-any"
+            inner.in_has = part.kind == PartKind.Has
+            inner.no_has = context.no_has || inner.in_has
+            inner.in_same = context.in_same || name != "-webkit-any"
+            inner.forgiving = (
+                (part.kind == PartKind.Is || part.kind == PartKind.Where)
+                && name != "-webkit-any"
+                && !context.strict
+            )
+            let list: ?u32 = x->read_list(mut s, mut atoms, inner)
+            if list == null {
+                return false
+            }
+            part.list = list
+        }
+        PartKind.Host, PartKind.HostContext => {
+            var inner: SelectorContext = context
+            inner.pseudo_elements = false
+            inner.nested = false
+            inner.scoped = false
+            inner.compound_only = true
+            inner.no_has = true
+            inner.forgiving = false
+            let list: ?u32 = x->read_list(mut s, mut atoms, inner)
+            if list == null || x.lists[usize(list)].count != 1 {
+                return false
+            }
+            part.list = list
+        }
+        PartKind.NthChild, PartKind.NthLastChild, PartKind.NthOfType, PartKind.NthLastOfType => {
+            if !s->read_nth(mut part) {
+                return false
+            }
+            let has_of: bool = part.kind == PartKind.NthChild || part.kind == PartKind.NthLastChild
+            if has_of && s.kind == Token.Ident && s.is("of") {
+                s->next()
+                var inner: SelectorContext = context
+                inner.pseudo_elements = true
+                inner.nested = false
+                inner.scoped = false
+                inner.in_has = false
+                inner.compound_only = false
+                inner.forgiving = false
+                let list: ?u32 = x->read_list(mut s, mut atoms, inner)
+                if list == null {
+                    return false
+                }
+                part.list = list
+            }
+        }
+        PartKind.Lang => {
+            // Chromium takes one identifier only.
+            if s.kind != Token.Ident {
+                return false
+            }
+            part.value = x->add_text(s.name())
+            s->next()
+        }
+        PartKind.Dir => {
+            if s.kind != Token.Ident {
+                return false
+            }
+            part.value = x->add_text(s.name())
+            s->next()
+        }
+        PartKind.ViewTransitionType => {
+            part.value = u32(x.texts.len())
+            for {
+                if s.kind != Token.Ident {
+                    return false
+                }
+                x->add_text(s.name())
+                part.b += 1
+                s->next()
+                if s.kind != Token.Comma {
+                    break
+                }
+                s->next()
+            }
+        }
+        _ => {
+            if s.kind != Token.Ident {
+                return false
+            }
+            part.value = x->add_text(s.name())
+            part.lower = atoms->intern(s.name())
+            s->next()
+        }
+    }
+    parts->push(part)
+    return s->ends_with(Token.CloseParen)
+}
+
+// What a pseudo-element, `::part()` and `::slotted()` aside, takes behind it.
+enum Followers implements std::Equality {
+    // At most a pseudo-element of its own.
+    None,
+    WindowInactive,
+    // What the pointer and the focus do.
+    Actions,
+    // The same, and whether it is the current one.
+    Marker,
+    OfScrollBars,
+    // It is as good as an element: whatever doesn't ask for its place in the tree.
+    All,
+}
+
+fn (element: Part).followers(atoms: dom::Atoms) Followers {
+    match element.pseudo {
+        PseudoElement.Scrollbar,
+        PseudoElement.ScrollbarThumb,
+        PseudoElement.ScrollbarTrack,
+        PseudoElement.ScrollbarButton,
+        PseudoElement.ScrollbarCorner,
+        PseudoElement.ScrollbarTrackPiece,
+        PseudoElement.Resizer => return Followers.OfScrollBars
+        PseudoElement.Selection => return Followers.WindowInactive
+        PseudoElement.FileSelectorButton => return Followers.Actions
+        PseudoElement.DetailsContent => return Followers.All
+        PseudoElement.Other => {
+            match atoms.text(element.name) {
+                "picker" => return Followers.All
+                "scroll-marker" => return Followers.Marker
+                _ => return Followers.None
+            }
+        }
+        _ => {
+            if element.pseudo == PseudoElement.Webkit || element.pseudo.is_of_control() {
+                return Followers.Actions
+            }
+            return Followers.None
+        }
+    }
+}
+
+fn (x: Selectors).follows(next: Part, which: Followers, atoms: dom::Atoms) bool {
+    match next.kind {
+        PartKind.Is, PartKind.Where, PartKind.Not => {
+            let list: SelectorList = x.lists[usize(next.list)]
+            for i in list.start..<(list.start + list.count) {
+                if !x.item_follows(x.items[usize(i)], which, atoms) {
+                    return false
+                }
+            }
+            return true
+        }
+        _ => {}
+    }
+    if which == Followers.All {
+        return next.may_follow_part()
+    }
+    let name: String = atoms.text(next.name)
+    if which == Followers.Marker {
+        return name == "target-current" || x.follows(next, Followers.Actions, atoms)
+    }
+    match name {
+        "hover", "active" => return which == Followers.Actions || which == Followers.OfScrollBars
+        "focus", "focus-visible", "focus-within" => return which == Followers.Actions
+        "window-inactive" => {
+            return which == Followers.WindowInactive || which == Followers.OfScrollBars
+        }
+        "enabled",
+        "disabled",
+        "horizontal",
+        "vertical",
+        "decrement",
+        "increment",
+        "start",
+        "end",
+        "single-button",
+        "double-button",
+        "no-button",
+        "corner-present" => return which == Followers.OfScrollBars
+        _ => return false
+    }
+}
+
+// The pseudo-element that follows another one makes one of its own.
+fn (next: Part).may_follow_element(element: Part, which: Followers, atoms: dom::Atoms) bool {
+    if which == Followers.All {
+        return true
+    }
+    if next.pseudo == PseudoElement.Marker {
+        return element.pseudo == PseudoElement.Before || element.pseudo == PseudoElement.After
+    }
+    return atoms.text(element.name) == "column" && atoms.text(next.name) == "scroll-marker"
+}
+
+fn (x: Selectors).item_follows(one: Selector, which: Followers, atoms: dom::Atoms) bool {
+    if one.pseudo != PseudoElement.None {
+        return false
+    }
+    var at = usize(one.start)
+    for {
+        let part: Part = x.parts[at]
+        if !x.follows(part, which, atoms) {
+            return false
+        }
+        if part.relation != Relation.Same {
+            return part.relation == Relation.End
+        }
+        at += 1
+    }
+}
+
+// `:is()` and `:where()` leave out what may not follow the pseudo-element.
+fn (x: mut Selectors)->forgive_followers(next: Part, which: Followers, atoms: dom::Atoms) {
+    match next.kind {
+        PartKind.Is, PartKind.Where, PartKind.Not => {}
+        _ => return
+    }
+    let list: SelectorList = x.lists[usize(next.list)]
+    var kept: u32 = list.start
+    for i in list.start..<(list.start + list.count) {
+        var one: Selector = x.items[usize(i)]
+        var at = usize(one.start)
+        var specificity: u32 = 0
+        for {
+            let part: Part = x.parts[at]
+            x->forgive_followers(part, which, atoms)
+            specificity += x.specificity_of(part)
+            if part.relation != Relation.Same {
+                break
+            }
+            at += 1
+        }
+        if next.kind != PartKind.Not && !x.item_follows(one, which, atoms) {
+            continue
+        }
+        if x.parts[at].relation == Relation.End {
+            one.specificity = specificity
+        }
+        x.items[usize(kept)] = one
+        kept += 1
+    }
+    x.lists[usize(next.list)].count = kept - list.start
+}
+
+// What a pseudo-class asks of a pseudo-element: states that it has and others that it hasn't.
+struct Asked {
+    // False when that is no single set of states. Nothing matches it then.
+    known: bool,
+    never: bool,
+    has: u32,
+    hasnt: u32,
+}
+
+fn Asked.nothing() Asked {
+    return Asked{ known: true, never: false, has: 0, hasnt: 0 }
+}
+
+fn (a: Asked).is_nothing() bool {
+    return a.known && !a.never && a.has == 0 && a.hasnt == 0
+}
+
+fn (x: Selectors).asked_by(next: Part) Asked {
+    var all: Asked = Asked.nothing()
+    match next.kind {
+        PartKind.State => {
+            all.has = next.value
+            return all
+        }
+        PartKind.Is, PartKind.Where, PartKind.Not => {}
+        _ => {
+            all.known = false
+            return all
+        }
+    }
+    let is_not: bool = next.kind == PartKind.Not
+    all.never = !is_not
+    let list: SelectorList = x.lists[usize(next.list)]
+    for i in list.start..<(list.start + list.count) {
+        let one: Asked = x.asked_by_compound(usize(x.items[usize(i)].start))
+        if one.never {
+            continue
+        }
+        if one.is_nothing() {
+            var other: Asked = Asked.nothing()
+            other.never = is_not
+            return other
+        }
+        if is_not {
+            // Of two states in one `:not()` either may be missing.
+            all.known = (
+                all.known
+                && one.known
+                && math::count_ones(one.has) + math::count_ones(one.hasnt) == 1
+            )
+            all.has |= one.hasnt
+            all.hasnt |= one.has
+        } else if all.never {
+            all = one
+        } else {
+            all.known = false
+        }
+    }
+    return all
+}
+
+fn (x: Selectors).asked_by_compound(start: usize) Asked {
+    var all: Asked = Asked.nothing()
+    var at: usize = start
+    for {
+        let one: Asked = x.asked_by(x.parts[at])
+        all.known = all.known && one.known
+        all.never = all.never || one.never
+        all.has |= one.has
+        all.hasnt |= one.hasnt
+        if x.parts[at].relation != Relation.Same {
+            break
+        }
+        at += 1
+    }
+    all.never = all.never || (all.has & all.hasnt) != 0
+    return all
+}
+
+fn (x: mut Selectors)->read_after_pseudo_element(
+    s: mut Scanner,
+    atoms: mut dom::Atoms,
+    strict: bool,
+    parts: mut List<Part>,
+) bool {
+    let element: Part = parts[parts.len() - 1]
+    let which: Followers = element.followers(atoms)
+    var rest = ""
+    var has: u32 = 0
+    var hasnt: u32 = 0
+    var specificity: u32 = 0
+    // Nothing matches it with something else behind it than states.
+    var may_match = true
+    for s.kind == Token.Colon && !s.spaced {
+        let from: usize = parts.len()
+        let begin: usize = s.start
+        if x.of_browser && s.has_word(begin, ":-internal-") {
+            s->next()
+            match s.name() {
+                "-internal-drawn" => has |= STATE_DRAWN
+                "-internal-has-list" => has |= STATE_HAS_LIST
+                "-internal-slides-across" => has |= STATE_SLIDES_ACROSS
+                "-internal-turned" => has |= STATE_TURNED
+                _ => has |= STATE_SLIDES_DOWN
+            }
+            s->next()
+            rest->append(s.text[begin..<s.start].trim())
+            continue
+        }
+        var context: SelectorContext = SelectorContext.top()
+        context.strict = strict
+        if (
+            s.shadow_pseudo_at() != Relation.Same
+            || !x->read_pseudo(mut s, mut atoms, context, mut parts)
+        ) {
+            return false
+        }
+        let next: Part = parts[from]
+        parts->keep_first(from)
+        if next.kind == PartKind.PseudoElement {
+            if !next.may_follow_element(element, which, atoms) {
+                return false
+            }
+            may_match = false
+            rest->append(s.text[begin..<s.start].trim())
+            continue
+        }
+        if !strict {
+            x->forgive_followers(next, which, atoms)
+        }
+        if !x.follows(next, which, atoms) {
+            return false
+        }
+        let asked: Asked = x.asked_by(next)
+        may_match = may_match && asked.known && !asked.never
+        has |= asked.has
+        hasnt |= asked.hasnt
+        specificity += x.specificity_of(next)
+        x.append_part(mut rest, atoms, next)
+    }
+    if rest.len() > 0 {
+        let last: usize = parts.len() - 1
+        if element.pseudo == PseudoElement.Highlight {
+            // Its name alone is what it is found by.
+            parts[last].name = atoms->intern("highlight(${atoms.text(element.name)})${rest}")
+            may_match = false
+        } else {
+            parts[last].name = atoms->intern("${atoms.text(element.name)}${rest}")
+        }
+        if may_match && (has & hasnt) == 0 {
+            parts[last].value = has
+            parts[last].list = hasnt
+            parts[last].a = i32(specificity)
+        } else {
+            parts[last].pseudo = PseudoElement.Other
+            if element.pseudo.may_follow_slotted() {
+                parts[last].mode = AFTER_SLOTTED
+            }
+        }
+    }
+    return true
+}
+
+// `an + b`, `odd`, `even`. Stops at `of` or the closing parenthesis.
+fn (s: mut Scanner)->read_nth(part: mut Part) bool {
+    if s.kind == Token.Ident && (s.is("odd") || s.is("even")) {
+        part.a = 2
+        part.b = 0
+        if s.is("odd") {
+            part.b = 1
+        }
+        s->next()
+        return true
+    }
+    if s.kind == Token.Number {
+        if !s.is_integer {
+            return false
+        }
+        part.b = to_integer(s.number)
+        s->next()
+        return true
+    }
+    // What stands after `n` in the same token: nothing, `-` or `-` and digits.
+    let rest: String
+    if s.kind == Token.Dimension {
+        if !s.is_integer {
+            return false
+        }
+        part.a = to_integer(s.number)
+        rest = lower_text(s.name())
+    } else {
+        part.a = 1
+        if s.is_mark('+') {
+            s->next()
+            if s.spaced {
+                return false
+            }
+        }
+        if s.kind != Token.Ident {
+            return false
+        }
+        let name: String = lower_text(s.name())
+        if name.starts_with("-") {
+            part.a = -1
+            rest = name[1..].clone()
+        } else {
+            rest = own name
+        }
+    }
+    if !rest.starts_with("n") {
+        return false
+    }
+    s->next()
+    if rest.len() == 1 {
+        if s.kind == Token.Number && s.has_sign && s.is_integer {
+            part.b = to_integer(s.number)
+            s->next()
+            return true
+        }
+        if s.is_mark('+') || s.is_mark('-') {
+            let negative: bool = s.is_mark('-')
+            s->next()
+            if s.kind != Token.Number || s.has_sign || !s.is_integer {
+                return false
+            }
+            part.b = to_integer(s.number)
+            if negative {
+                part.b = -part.b
+            }
+            s->next()
+        }
+        return true
+    }
+    if rest == "n-" {
+        if s.kind != Token.Number || s.has_sign || !s.is_integer {
+            return false
+        }
+        part.b = -to_integer(s.number)
+        s->next()
+        return true
+    }
+    if rest[1] != '-' {
+        return false
+    }
+    var number: f64 = 0.0
+    for b in rest[2..].bytes() {
+        if b < '0' || b > '9' {
+            return false
+        }
+        number = number * 10.0 + f64(b - '0')
+        if number > 2147483648.0 {
+            return false
+        }
+    }
+    part.b = to_integer(-number)
+    return true
+}
+
+fn to_integer(x: f64) i32 {
+    if x > 2147483647.0 {
+        return 2147483647
+    }
+    if x < -2147483648.0 {
+        return -2147483648
+    }
+    if math::is_nan(x) {
+        return 0
+    }
+    return i32(x)
+}
+
+// ---- writing ---------------------------------------------------------------------------
+
+// The text of a list as `selectorText` gives it.
+pub fn (x: Selectors).list_text(atoms: dom::Atoms, list: u32) String {
+    var out = ""
+    x.append_list(mut out, atoms, list)
+    return out
+}
+
+fn (x: Selectors).append_list(out: mut String, atoms: dom::Atoms, list: u32) {
+    let it: SelectorList = x.lists[usize(list)]
+    for i in 0..<it.count {
+        if i > 0 {
+            out->append(", ")
+        }
+        x.append_selector(mut out, atoms, it.start + i)
+    }
+}
+
+pub fn (x: Selectors).append_selector(out: mut String, atoms: dom::Atoms, item: u32) {
+    let selector: Selector = x.items[usize(item)]
+    // The compounds, first to last in the parts, are written in the other order.
+    var starts = List<usize>.new()
+    var at: usize = usize(selector.start)
+    starts->push(at)
+    for x.parts[at].relation != Relation.End {
+        if x.parts[at].relation != Relation.Same {
+            starts->push(at + 1)
+        }
+        at += 1
+    }
+    let end: usize = at + 1
+    for i in (0..<starts.len()).reversed() {
+        let stop: usize
+        if i + 1 < starts.len() {
+            stop = starts[i + 1]
+        } else {
+            stop = end
+        }
+        let relation: Relation
+        if i > 0 {
+            relation = x.parts[starts[i] - 1].relation
+        } else {
+            relation = Relation.End
+        }
+        // `:has(> a)` starts with its combinator, and so may a rule in `@scope`.
+        let last: Part = x.parts[stop - 1]
+        if (
+            last.kind == PartKind.Anchor
+            || (last.kind == PartKind.Scope && last.mode == SCOPE_UNWRITTEN)
+        ) {
+            append_combinator(mut out, relation)
+            continue
+        }
+        let to_shadow: bool = relation == Relation.Slot || relation == Relation.PartHost
+        let covered: bool = (
+            stop - starts[i] > 1 || to_shadow || (i == 0 && selector.pseudo != PseudoElement.None)
+        )
+        for j in starts[i]..<stop {
+            let part: Part = x.parts[j]
+            // `*:host` is nothing, and `:host` is something.
+            let before_host: bool = j + 1 < stop && x.parts[j + 1].kind.is_host()
+            if part.kind == PartKind.Universal && covered && part.value == 0 && !before_host {
+                continue
+            }
+            x.append_part(mut out, atoms, part)
+        }
+        if i > 0 && !to_shadow {
+            out->append(" ")
+            append_combinator(mut out, relation)
+        }
+    }
+    if selector.pseudo != PseudoElement.None {
+        out->append("::")
+        if selector.pseudo == PseudoElement.Highlight {
+            out->append("highlight(")
+            // As it is, though `::highlight(\ a)` isn't read again then: so Chromium does.
+            out->append(atoms.text(selector.pseudo_name))
+            out->append(")")
+        } else {
+            out->append(atoms.text(selector.pseudo_name))
+        }
+    }
+}
+
+fn append_combinator(out: mut String, relation: Relation) {
+    match relation {
+        Relation.Child => out->append("> ")
+        Relation.Next => out->append("+ ")
+        Relation.Later => out->append("~ ")
+        _ => {}
+    }
+}
+
+fn (x: Selectors).append_part(out: mut String, atoms: dom::Atoms, part: Part) {
+    match part.kind {
+        PartKind.Anchor => {}
+        PartKind.Nest => out->append("&")
+        PartKind.Universal => {
+            x.append_prefix(mut out, part)
+            out->append("*")
+        }
+        PartKind.Tag => {
+            x.append_prefix(mut out, part)
+            append_ident(mut out, atoms.text(part.lower))
+        }
+        PartKind.Id => {
+            out->append("#")
+            append_ident(mut out, atoms.text(part.name))
+        }
+        PartKind.Class => {
+            out->append(".")
+            append_ident(mut out, atoms.text(part.name))
+        }
+        PartKind.HasAttribute,
+        PartKind.AttributeIs,
+        PartKind.AttributeHasWord,
+        PartKind.AttributeHasDash,
+        PartKind.AttributeStarts,
+        PartKind.AttributeEnds,
+        PartKind.AttributeContains => x.append_attribute(mut out, atoms, part)
+        PartKind.Slotted => {
+            out->append("::slotted(")
+            x.append_list(mut out, atoms, part.list)
+            out->append(")")
+        }
+        PartKind.PartName => {
+            out->append("::part(")
+            for i, name in x.texts[usize(part.value)].split("\0") {
+                if i > 0 {
+                    out->append(" ")
+                }
+                append_ident(mut out, name)
+            }
+            out->append(")")
+        }
+        _ => {
+            out->append(":")
+            out->append(atoms.text(part.name))
+            x.append_arguments(mut out, atoms, part)
+        }
+    }
+}
+
+// The namespace before a type.
+fn (x: Selectors).append_prefix(out: mut String, part: Part) {
+    if part.value != 0 {
+        let prefix: String = x.texts[usize(part.value - 1)]
+        if prefix == "*" {
+            out->append(prefix)
+        } else {
+            append_ident(mut out, prefix)
+        }
+        out->append("|")
+    }
+}
+
+fn (x: Selectors).append_attribute(out: mut String, atoms: dom::Atoms, part: Part) {
+    out->append("[")
+    if part.a == ANY_NAMESPACE {
+        out->append("*|")
+    } else if part.a >= NAMED_SPACE {
+        append_ident(mut out, x.texts[usize(part.a - NAMED_SPACE)])
+        out->append("|")
+    }
+    append_ident(mut out, atoms.text(part.lower))
+    match part.kind {
+        PartKind.AttributeIs => out->append("=")
+        PartKind.AttributeHasWord => out->append("~=")
+        PartKind.AttributeHasDash => out->append("|=")
+        PartKind.AttributeStarts => out->append("^=")
+        PartKind.AttributeEnds => out->append("$=")
+        PartKind.AttributeContains => out->append("*=")
+        _ => {
+            out->append("]")
+            return
+        }
+    }
+    append_quoted(mut out, x.texts[usize(part.value)])
+    if part.mode == ATTRIBUTE_FOLDS {
+        out->append(" i")
+    } else if part.mode == ATTRIBUTE_EXACT {
+        out->append(" s")
+    }
+    out->append("]")
+}
+
+fn (x: Selectors).append_arguments(out: mut String, atoms: dom::Atoms, part: Part) {
+    match part.kind {
+        PartKind.Is, PartKind.Where, PartKind.Not, PartKind.Has, PartKind.HostContext => {
+            out->append("(")
+            x.append_list(mut out, atoms, part.list)
+            out->append(")")
+        }
+        PartKind.Host => {
+            if part.list != 0 {
+                out->append("(")
+                x.append_list(mut out, atoms, part.list)
+                out->append(")")
+            }
+        }
+        PartKind.NthChild, PartKind.NthLastChild, PartKind.NthOfType, PartKind.NthLastOfType => {
+            out->append("(")
+            append_nth(mut out, part.a, part.b)
+            if part.list != 0 {
+                out->append(" of ")
+                x.append_list(mut out, atoms, part.list)
+            }
+            out->append(")")
+        }
+        PartKind.Lang => {
+            out->append("(")
+            append_ident(mut out, x.texts[usize(part.value)])
+            out->append(")")
+        }
+        PartKind.Dir, PartKind.CustomState => {
+            out->append("(")
+            append_ident(mut out, x.texts[usize(part.value)])
+            out->append(")")
+        }
+        PartKind.ViewTransitionType => {
+            out->append("(")
+            for i, name in x.names_of(part) {
+                if i > 0 {
+                    out->append(", ")
+                }
+                append_ident(mut out, name)
+            }
+            out->append(")")
+        }
+        _ => {}
+    }
+}
+
+// The names in the parentheses of `:active-view-transition-type()`.
+fn (x: Selectors).names_of(part: Part) []String in x {
+    let start = usize(part.value)
+    return x.texts[start..<(start + usize(part.b))]
+}
+
+fn append_nth(out: mut String, a: i32, b: i32) {
+    if a == 0 {
+        out->append("${b}")
+        return
+    }
+    if a == 1 {
+        out->append("n")
+    } else if a == -1 {
+        out->append("-n")
+    } else {
+        out->append("${a}n")
+    }
+    if b > 0 {
+        out->append("+${b}")
+    } else if b < 0 {
+        out->append("${b}")
+    }
+}
+
+// Whether it is a part of a built-in control that has styles of its own.
+pub fn (p: PseudoElement).is_of_control() bool {
+    return p.number() >= FIRST_OF_CONTROLS
+}
+
+// The names of parts that this browser's controls don't have, though Chromium knows them.
+fn is_known_webkit(name: String) bool {
+    match name {
+        "-webkit-clear-button", "-webkit-date-and-time-value" => return true
+        _ => return name.starts_with("-webkit-media-")
+    }
+}

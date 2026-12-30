@@ -1,0 +1,184 @@
+import jsvm
+import jsvm::syntax
+
+// The interfaces written in JavaScript: `lib/*.js`, listed in `idl/js.txt`. A file is the body of a
+// function with the parameters `window`, `internals` (the natives of `idl/internals*.idl`) and
+// `library` (`library("fetch.js")` gives what another file returned); it returns an object with its
+// classes by name. A file runs when the page first touches one of its globals, or when
+// `page->library_class` asks.
+pub struct Library {
+    // What each file returned, `HOLE` until it ran.
+    results: List<jsvm::Value>,
+}
+
+pub fn Library.new() Library {
+    return Library{ results: List<jsvm::Value>.filled(LIBRARY_NAMES.len(), jsvm::HOLE) }
+}
+
+// Puts accessors for the globals of the files on the window: each gives way to the class on the
+// first touch.
+fn (p: mut Page)->install_library_globals(vm: mut jsvm::Vm) {
+    for i in 0..<LIBRARY_GLOBALS.len() {
+        if (LIBRARY_GLOBAL_SCOPES[i] & scope_bit(CLASS_WINDOW)) != 0 {
+            p->install_library_global(mut vm, i)
+        }
+    }
+}
+
+fn (p: mut Page)->install_library_global(vm: mut jsvm::Vm, i: usize) {
+    let name: String = LIBRARY_GLOBALS[i]
+    let data: jsvm::Value = jsvm::Value.count(i)
+    let getter: jsvm::Value = vm->native_closure(
+        internal_id(INTERNAL_LIBRARY_GLOBAL),
+        name,
+        0,
+        data,
+    )
+    let setter: jsvm::Value = vm->native_closure(
+        internal_id(INTERNAL_SET_LIBRARY_GLOBAL),
+        name,
+        1,
+        data,
+    )
+    let change = jsvm::PropertyChange{
+        getter: getter,
+        setter: setter,
+        enumerable: false,
+        configurable: true,
+        ..
+    }
+    let global: jsvm::Value = p.realm.global
+    let done: bool!jsvm::Thrown = vm->define_property(mut p, global, vm->key(name), change)
+    if done.error != null {
+        panic("a global of lib/ could not be defined")
+    }
+}
+
+// Whether a global of the library still waits for its first touch: a script may have put something
+// else there, and some scopes and pages that aren't secure go without.
+fn (p: mut Page)->is_untouched(vm: mut jsvm::Vm, i: usize) bool!jsvm::Thrown {
+    let global: jsvm::Value = p.realm.global
+    let now: ?jsvm::Property = try vm->own_property(mut p, global, vm->key(LIBRARY_GLOBALS[i]))
+    if now == null || !vm.is_callable(now.getter) {
+        return false
+    }
+    return vm.function_data(now.getter) == jsvm::Value.count(i)
+}
+
+fn (p: mut Page)->read_library_global(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let i = usize(vm.function_data(vm.callee(args)).as_int())
+    return try p->library_value(mut vm, usize(LIBRARY_GLOBAL_FILES[i]), LIBRARY_GLOBALS[i])
+}
+
+fn (p: Page).write_library_global(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let i = usize(vm.function_data(vm.callee(args)).as_int())
+    vm->define(p.realm.global, vm->key(LIBRARY_GLOBALS[i]), vm.arg(args, 0), jsvm::HIDDEN)
+    return jsvm::UNDEFINED
+}
+
+// A class written in JavaScript, by its name.
+pub fn (p: mut Page)->library_class(vm: mut jsvm::Vm, name: String) jsvm::Value!jsvm::Thrown {
+    for i, known in LIBRARY_GLOBALS {
+        if known == name {
+            return try p->library_value(mut vm, usize(LIBRARY_GLOBAL_FILES[i]), name)
+        }
+    }
+    return vm->throw_type("blinkrun: lib/ has no ${name}")
+}
+
+fn (p: mut Page)->library_value(
+    vm: mut jsvm::Vm,
+    file: usize,
+    name: String,
+) jsvm::Value!jsvm::Thrown {
+    let result: jsvm::Value = try p->load_library(mut vm, file)
+    return try vm->get_named(mut p, result, name)
+}
+
+// Whether a file of `lib/` ran already: then a script may have objects of its classes.
+pub fn (p: Page).has_library(name: String) bool {
+    for i, known in LIBRARY_NAMES {
+        if known == name {
+            return !p.library.results[i].is_hole()
+        }
+    }
+    return false
+}
+
+// Calls a function that a file of `lib/` gives beside its classes.
+pub fn (p: mut Page)->call_library(
+    vm: mut jsvm::Vm,
+    file: String,
+    name: String,
+    args: []jsvm::Value,
+) jsvm::Value!jsvm::Thrown {
+    for i, known in LIBRARY_NAMES {
+        if known == file {
+            let f: jsvm::Value = try p->library_value(mut vm, i, name)
+            return try vm->call(mut p, f, jsvm::UNDEFINED, args)
+        }
+    }
+    return vm->throw_type("blinkrun: there is no lib/${file}")
+}
+
+// Runs a file of `lib/` once, and makes its globals plain properties.
+pub fn (p: mut Page)->load_library(vm: mut jsvm::Vm, file: usize) jsvm::Value!jsvm::Thrown {
+    let known: jsvm::Value = p.library.results[file]
+    if !known.is_hole() {
+        return known
+    }
+    let options = jsvm::Options{
+        kind: jsvm::Kind.Function,
+        library: true,
+        parameters: List<String>.from(["window", "internals", "library"]),
+        ..
+    }
+    let code: syntax::Code!syntax::SyntaxError = jsvm::compile(
+        library_text(file),
+        LIBRARY_NAMES[file],
+        options,
+    )
+    if code.error != null {
+        return vm->throw_syntax("${LIBRARY_NAMES[file]}:${code.error.line}: ${code.error.message}")
+    }
+    let body: jsvm::Value = try vm->run_script(mut p, code)
+    let internals: jsvm::Value = p.realm.prototypes[usize(CLASS_INTERNALS)]
+    let other: jsvm::Value = vm->native_function(internal_id(INTERNAL_LIBRARY), "library", 1)
+    let given: [3]jsvm::Value = [p.realm.global, internals, other]
+    let result: jsvm::Value = try vm->call(mut p, body, jsvm::UNDEFINED, given)
+    p.library.results[file] = result
+    for i, global in LIBRARY_GLOBALS {
+        if usize(LIBRARY_GLOBAL_FILES[i]) != file || !(try p->is_untouched(mut vm, i)) {
+            continue
+        }
+        let class: jsvm::Value = try vm->get_named(mut p, result, global)
+        vm->define(p.realm.global, vm->key(global), class, jsvm::HIDDEN)
+    }
+    return result
+}
+
+// `library(name)` within a file of `lib/`.
+fn (p: mut Page)->require_library(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let name: String = try vm->to_text(mut p, vm.arg(args, 0))
+    for i, known in LIBRARY_NAMES {
+        if known == name {
+            return try p->load_library(mut vm, i)
+        }
+    }
+    return vm->throw_type("blinkrun: there is no lib/${name}")
+}
+
+// ---- natives for lib/ ----------------------------------------------------------------------
+
+// The name of the interface of an object of the browser, `undefined` for any other value.
+pub fn (_: mut Page)->internals_class_of(vm: mut jsvm::Vm, object: jsvm::Value) jsvm::Value {
+    let class: u32 = vm.host_class(object)
+    if class == 0 || class > CLASS_COUNT {
+        return jsvm::UNDEFINED
+    }
+    return vm->string(CLASS_NAMES[usize(class)])
+}
+
+pub fn (p: mut Page)->internals_report_exception(vm: mut jsvm::Vm, reason: jsvm::Value) {
+    p->report_exception(mut vm, reason)
+}

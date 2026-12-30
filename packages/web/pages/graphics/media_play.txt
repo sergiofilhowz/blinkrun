@@ -1,0 +1,38 @@
+play	[\"r4,play r4,playing r4,PLAYED,r4P,timeupdate r4P,pause r4P\",true,true,1,0]
+stands	true
+seek	r1PS,1,seeking r1PS,timeupdate r4P,seeked r4P,canplay r4P,canplaythrough r4P
+seek_twice	1.5,seeking r1PS,seeking r1PS,timeupdate r4P,seeked r4P,canplay r4P,canplaythrough r4P
+seek_far	2.01,seeking r1PS,timeupdate r4PE,seeked r4PE,canplay r4PE,canplaythrough r4PE
+seek_before	0,seeking r1PS,timeupdate r4P,seeked r4P,canplay r4P,canplaythrough r4P
+ended	[\"play r4,playing r4,timeupdate r4PE,pause r4PE,ended r4PE\",2.006,\"r4PE\"]
+replay	r1S,0,seeking r1S,play r1S,waiting r1S,timeupdate r4,seeked r4,canplay r4,playing r4,PLAYED,canplaythrough r4
+loop	play r4,playing r4,seeking r1S,waiting r1S,timeupdate r4,seeked r4,canplay r4,playing r4,canplaythrough r4
+loop_ended	false
+seek_playing	seeking r1S,waiting r1S,timeupdate r4,seeked r4,canplay r4,playing r4,canplaythrough r4
+play_pause	[\"ok\",\"play r4P,playing r4P\"]
+play_pause_after	play r4P,playing r4P,timeupdate r4P,pause r4P
+interrupted	AbortError: The play() request was interrupted by a call to pause(). https://goo.gl/LdLk22
+reloaded	[\"AbortError: The play() request was interrupted by a new load request. https://goo.gl/LdLk22\",\"r0P\"]
+at_once	ok r4
+no_source	[\"ok\",\"r0,play r0,waiting r0,r0,loadstart r0,durationchange r1,resize r1,loadedmetadata r1,progress r4,suspend r4,loadeddata r4,canplay r4,playing r4\"]
+bad	[\"NotSupportedError: Failed to load because no supported source was found.\",\"play r0,waiting r0,loadstart r0,error r0\",\"NotSupportedError: The element has no supported sources.\"]
+many	[\"play r4,playing r4\",[null,null]]
+sets	[\"volumechange r4P,volumechange r4P,ratechange r4P,ratechange r4P\",0.5,true,2,1.5,false]
+errors	{\"() => (v.volume = 2)\":\"IndexSizeError: Failed to set the 'volume' property on 'HTMLMediaElement': The volume provided (2) is outside the range [0, 1].\",\"() => (v.volume = -1)\":\"IndexSizeError: Failed to set the 'volume' property on 'HTMLMediaElement': The volume provided (-1) is outside the range [0, 1].\",\"() => (v.volume = NaN)\":\"TypeError: Failed to set the 'volume' property on 'HTMLMediaElement': The provided double value is non-finite.\",\"() => (v.playbackRate = 100)\":\"NotSupportedError: Failed to set the 'playbackRate' property on 'HTMLMediaElement': The provided playback rate (100) is not in the supported playback range.\",\"() => (v.playbackRate = -1)\":\"NotSupportedError: Failed to set the 'playbackRate' property on 'HTMLMediaElement': The provided playback rate (-1) is not in the supported playback range.\",\"() => (v.playbackRate = 0.01)\":\"NotSupportedError: Failed to set the 'playbackRate' property on 'HTMLMediaElement': The provided playback rate (0.01) is not in the supported playback range.\",\"() => (v.currentTime = NaN)\":\"TypeError: Failed to set the 'currentTime' property on 'HTMLMediaElement': The provided double value is non-finite.\",\"() => v.buffered.start(4)\":\"IndexSizeError: Failed to execute 'start' on 'TimeRanges': The index provided (4) is greater than the maximum bound (1).\",\"() => v.buffered.end(1)\":\"IndexSizeError: Failed to execute 'end' on 'TimeRanges': The index provided (1) is greater than or equal to the maximum bound (1).\",\"() => v.played.end(0)\":\"IndexSizeError: Failed to execute 'end' on 'TimeRanges': The index provided (0) is greater than or equal to the maximum bound (0).\",\"() => v.fastSeek(1)\":\"TypeError: v.fastSeek is not a function\",\"() => (v.srcObject = {})\":\"TypeError: Failed to set the 'srcObject' property on 'HTMLMediaElement': The provided value is not of type '(MediaSourceHandle or MediaStream)'.\",\"() => v.canPlayType()\":\"TypeError: Failed to execute 'canPlayType' on 'HTMLMediaElement': 1 argument required, but only 0 present.\"}
+load_playing	r0P,abortP,emptiedP,timeupdateP,loadstartP,durationchangeP,resizeP,loadedmetadataP,progressP,suspendP,loadeddataP,canplayP,canplaythroughP
+early	[1,\"r4P\"]
+autoplay	loadstart,durationchange,resize,loadedmetadata,progress,suspend,loadeddata,canplay,play,playing,canplaythrough
+leaves	r4,timeupdate r4P,pause r4P
+outside	r4
+enters	r4
+stopped	[\"ratechange r4,play r4,playing r4\",0]
+moves	true
+fast	true
+auto	[false,true,false,false]
+watched	[true,false,true,true]
+drawn	[0,0,0]
+drawn_after	[255,255,0]
+bitmap_after	[64,48]
+bitmap	[null,null,\"InvalidStateError: Failed to execute 'createImageBitmap' on 'Window': The image source is not usable.\"]
+nothing	0
+no_bitmap	InvalidStateError: Failed to execute 'createImageBitmap' on 'Window': The image source is not usable.

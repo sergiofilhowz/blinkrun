@@ -1,0 +1,811 @@
+import css
+import dom
+import jsvm
+
+// `KeyframeEffect`: keyframes and timings as scripts write them, and as they read them.
+
+// The options of an effect, from `animate`, from a constructor.
+struct GivenEffect {
+    delay: f64,
+    direction: String,
+    // `undefined` for "auto".
+    duration: jsvm::Value,
+    easing: String,
+    end_delay: f64,
+    fill: String,
+    iteration_start: f64,
+    iterations: f64,
+    composite: String,
+    pseudo: ?String,
+}
+
+// One that gives only a number.
+fn GivenEffect.lasting(duration: jsvm::Value) GivenEffect {
+    return GivenEffect{
+        delay: 0.0,
+        direction: "normal",
+        duration: duration,
+        easing: "linear",
+        end_delay: 0.0,
+        fill: "auto",
+        iteration_start: 0.0,
+        iterations: 1.0,
+        composite: "replace",
+        pseudo: null,
+    }
+}
+
+// A keyframe before the engine has it.
+struct GivenFrame {
+    offset: ?f64,
+    easing: String,
+    composite: String,
+    // CSS names of properties, and what is said of each.
+    names: List<String>,
+    values: List<String>,
+}
+
+fn GivenFrame.new() GivenFrame {
+    return GivenFrame{
+        offset: null,
+        easing: "linear",
+        composite: "auto",
+        names: List<String>.new(),
+        values: List<String>.new(),
+    }
+}
+
+const FILLS: [5]String = ["none", "forwards", "backwards", "both", "auto"]
+
+const DIRECTIONS: [4]String = ["normal", "reverse", "alternate", "alternate-reverse"]
+
+const COMPOSITES: [3]String = ["replace", "add", "accumulate"]
+
+// Which of a list, for what was checked before.
+fn index_among(names: []String, name: String) u8 {
+    for i, one in names {
+        if one == name {
+            return u8(i)
+        }
+    }
+    return 0
+}
+
+// ---- making --------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->new_keyframe_effect(
+    vm: mut jsvm::Vm,
+    args: jsvm::Args,
+    where: u32,
+) u32!jsvm::Thrown {
+    let first: jsvm::Value = vm.arg(args, 0)
+    if args.count == 1 {
+        // Of the two constructors, the one that copies.
+        let source: u32 = try p->value_object(
+            mut vm,
+            first,
+            CLASS_KEYFRAME_EFFECT,
+            u32(CLASS_LASTS[usize(CLASS_KEYFRAME_EFFECT)]),
+            where + (1 << 15),
+        )
+        let it: css::MotionEffect = p.styled.engine.motions.effect(p.motions.effects.at(source))
+        let node: u32 = it.node
+        let pseudo: css::PseudoElement = it.pseudo
+        let frames: List<css::Keyframe> = it.frames.clone()
+        let timing: css::EffectTiming = it.timing.clone()
+        let composite: u8 = it.composite
+        let copy: u32 = p.styled.engine.motions->new_effect(
+            node,
+            pseudo,
+            own frames,
+            own timing,
+            composite,
+        )
+        return p->effect_object(copy)
+    }
+    let node: u32 = try p->value_object_or_null(
+        mut vm,
+        first,
+        CLASS_ELEMENT,
+        u32(CLASS_LASTS[usize(CLASS_ELEMENT)]),
+        where + (1 << 15),
+    )
+    let options: jsvm::Value = vm.arg(args, 2)
+    let given: GivenEffect
+    if options.is_object() || options.is_nullish() {
+        let read: KeyframeEffectOptions = try p->read_keyframe_effect_options(
+            mut vm,
+            options,
+            where + (3 << 15),
+        )
+        given = GivenEffect{
+            delay: read.delay,
+            direction: read.direction.clone(),
+            duration: read.duration,
+            easing: read.easing.clone(),
+            end_delay: read.end_delay,
+            fill: read.fill.clone(),
+            iteration_start: read.iteration_start,
+            iterations: read.iterations,
+            composite: read.composite.clone(),
+            pseudo: read.pseudo_element.clone(),
+        }
+    } else {
+        given = GivenEffect.lasting(options)
+    }
+    let effect: u32 = try p->make_effect(mut vm, node, vm.arg(args, 1), given, where)
+    return p->effect_object(effect)
+}
+
+// Makes an effect of the engine; `where` is the function that errors name.
+fn (p: mut Page)->make_effect(
+    vm: mut jsvm::Vm,
+    node: u32,
+    keyframes: jsvm::Value,
+    given: GivenEffect,
+    where: u32,
+) u32!jsvm::Thrown {
+    var timing: css::EffectTiming = css::EffectTiming.new()
+    timing.delay = given.delay + 0.0
+    timing.end_delay = given.end_delay
+    timing.direction = index_among(DIRECTIONS, given.direction)
+    timing.fill = index_among(FILLS, given.fill)
+    try p->set_duration(mut vm, mut timing, given.duration, where)
+    try p->set_iterations(mut vm, mut timing, given.iteration_start, given.iterations, where)
+    timing.timing = try p->easing_of(mut vm, given.easing, where)
+    let pseudo: css::PseudoElement = try p->effect_pseudo(mut vm, given.pseudo, where)
+    let frames: List<css::Keyframe> = try p->read_keyframes(mut vm, keyframes, where)
+    return p.styled.engine.motions->new_effect(
+        node,
+        pseudo,
+        own frames,
+        own timing,
+        index_among(COMPOSITES, given.composite),
+    )
+}
+
+fn (p: mut Page)->effect_pseudo(
+    vm: mut jsvm::Vm,
+    text: ?String,
+    where: u32,
+) css::PseudoElement!jsvm::Thrown {
+    if text == null {
+        return css::PseudoElement.None
+    }
+    let known: ?css::PseudoElement = pseudo_element(lower_ascii(text))
+    if known == null {
+        return p->fail(
+            mut vm,
+            where,
+            "SyntaxError",
+            "${text} is a syntactically invalid pseudo-element",
+        )
+    }
+    return known
+}
+
+fn pseudo_text(which: css::PseudoElement) String {
+    match which {
+        css::PseudoElement.None => return ""
+        css::PseudoElement.Before => return "::before"
+        css::PseudoElement.After => return "::after"
+        css::PseudoElement.FirstLine => return "::first-line"
+        css::PseudoElement.FirstLetter => return "::first-letter"
+        css::PseudoElement.Marker => return "::marker"
+        css::PseudoElement.Selection => return "::selection"
+        css::PseudoElement.Placeholder => return "::placeholder"
+        css::PseudoElement.Backdrop => return "::backdrop"
+        css::PseudoElement.FileSelectorButton => return "::file-selector-button"
+        css::PseudoElement.DetailsContent => return "::details-content"
+        css::PseudoElement.Scrollbar => return "::-webkit-scrollbar"
+        css::PseudoElement.ScrollbarButton => return "::-webkit-scrollbar-button"
+        css::PseudoElement.ScrollbarThumb => return "::-webkit-scrollbar-thumb"
+        css::PseudoElement.ScrollbarTrack => return "::-webkit-scrollbar-track"
+        css::PseudoElement.ScrollbarTrackPiece => return "::-webkit-scrollbar-track-piece"
+        css::PseudoElement.ScrollbarCorner => return "::-webkit-scrollbar-corner"
+        css::PseudoElement.Resizer => return "::-webkit-resizer"
+        _ => return ""
+    }
+}
+
+// The object of an effect of the engine.
+fn (p: mut Page)->effect_object(effect: u32) u32 {
+    let known: ?u32 = p.motions.of_effects.get(effect)
+    if known != null {
+        return known
+    }
+    p.styled.engine.motions->effect(effect).held = true
+    let made: u32 = p.motions.effects->add(CLASS_KEYFRAME_EFFECT, effect)
+    p.motions.of_effects->put(effect, made)
+    return made
+}
+
+pub fn (p: mut Page)->wrap_animation_effect(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.motions.effects->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_animation_effect(handle: u32) {
+    let effect: u32 = p.motions.effects.at(handle)
+    p.motions.of_effects->remove(effect)
+    p.motions.effects->remove(handle)
+    p.styled.engine.motions->release_effect(effect)
+}
+
+// ---- timing ---------------------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->set_duration(
+    vm: mut jsvm::Vm,
+    timing: mut css::EffectTiming,
+    given: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    if given.is_undefined() {
+        return
+    }
+    if !given.is_number() {
+        let text: String = try p->value_text(mut vm, given, where)
+        if text == "auto" {
+            timing.duration = -1.0
+            return
+        }
+        return p->fail_type(mut vm, where, "duration must be non-negative or auto")
+    }
+    let duration: f64 = given.as_number()
+    if !(duration >= 0.0) {
+        return p->fail_type(mut vm, where, "duration must be non-negative or auto")
+    }
+    timing.duration = duration
+}
+
+fn (p: mut Page)->set_iterations(
+    vm: mut jsvm::Vm,
+    timing: mut css::EffectTiming,
+    start: f64,
+    count: f64,
+    where: u32,
+) !jsvm::Thrown {
+    if start < 0.0 {
+        return p->fail_type(mut vm, where, "iterationStart must be non-negative")
+    }
+    if !(count >= 0.0) {
+        return p->fail_type(mut vm, where, "iterationCount must be non-negative")
+    }
+    timing.iteration_start = start
+    timing.iterations = count
+}
+
+fn (p: mut Page)->easing_of(vm: mut jsvm::Vm, text: String, where: u32) css::Timing!jsvm::Thrown {
+    if text == "" {
+        return p->fail_type(mut vm, where, "Easing may not be the empty string")
+    }
+    let known: ?css::Timing = p.styled.engine->read_easing(text)
+    if known == null {
+        return p->fail_type(mut vm, where, "'${text}' is not a valid value for easing")
+    }
+    return known.clone()
+}
+
+fn put_member(vm: mut jsvm::Vm, o: jsvm::Value, name: String, value: jsvm::Value) {
+    vm->define(o, vm->key(name), value, jsvm::PLAIN)
+}
+
+// The members of `EffectTiming`, `resolved` as `getComputedTiming` has them.
+fn timing_object(vm: mut jsvm::Vm, timing: css::EffectTiming, resolved: bool) jsvm::Value {
+    let out: jsvm::Value = vm->object()
+    put_member(mut vm, out, "delay", jsvm::Value.number(timing.delay))
+    let direction: jsvm::Value = vm->string(DIRECTIONS[usize(timing.direction)])
+    put_member(mut vm, out, "direction", direction)
+    let duration: jsvm::Value
+    if timing.duration >= 0.0 {
+        duration = jsvm::Value.number(timing.duration)
+    } else if resolved {
+        duration = jsvm::Value.int(0)
+    } else {
+        duration = vm->string("auto")
+    }
+    put_member(mut vm, out, "duration", duration)
+    let easing: jsvm::Value = vm->string(timing.timing.text())
+    put_member(mut vm, out, "easing", easing)
+    put_member(mut vm, out, "endDelay", jsvm::Value.number(timing.end_delay))
+    var fill: u8 = timing.fill
+    if resolved && fill == css::FILL_AUTO {
+        fill = 0
+    }
+    let fill_text: jsvm::Value = vm->string(FILLS[usize(fill)])
+    put_member(mut vm, out, "fill", fill_text)
+    put_member(mut vm, out, "iterationStart", jsvm::Value.number(timing.iteration_start))
+    put_member(mut vm, out, "iterations", jsvm::Value.number(timing.iterations))
+    return out
+}
+
+pub fn (p: mut Page)->animation_effect_get_timing(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    let effect: u32 = p.motions.effects.at(this)
+    p->effect_follows_styles(effect)
+    let timing: css::EffectTiming = p.styled.engine.motions.effect(effect).timing.clone()
+    return timing_object(mut vm, timing, false)
+}
+
+pub fn (p: mut Page)->animation_effect_get_computed_timing(
+    vm: mut jsvm::Vm,
+    this: u32,
+) jsvm::Value {
+    let effect: u32 = p.motions.effects.at(this)
+    p->follow_clock()
+    let timing: css::EffectTiming = p.styled.engine.motions.effect(effect).timing.clone()
+    let motion: u32 = p.styled.engine.motions.effect(effect).motion
+    let time: ?f64
+    let rate: f64
+    if motion != 0 {
+        time = p.styled.engine.motions.current_time(motion)
+        rate = p.styled.engine.motions.motion(motion).rate
+    } else {
+        time = null
+        rate = 1.0
+    }
+    let at: css::Progress = timing.at(time, rate)
+    let out: jsvm::Value = timing_object(mut vm, timing, true)
+    put_member(mut vm, out, "activeDuration", jsvm::Value.number(timing.active_duration()))
+    put_member(mut vm, out, "currentIteration", number_or_null(at.iteration))
+    put_member(mut vm, out, "endTime", jsvm::Value.number(timing.end_time()))
+    put_member(mut vm, out, "localTime", number_or_null(time))
+    put_member(mut vm, out, "progress", number_or_null(at.progress))
+    return out
+}
+
+// What an `animation` rule made reads as the rules are now.
+fn (p: mut Page)->effect_follows_styles(effect: u32) {
+    let motion: u32 = p.styled.engine.motions.effect(effect).motion
+    if motion != 0 && p.styled.engine.motions.motion(motion).kind == css::MotionKind.Rule {
+        p->ensure_style()
+    }
+}
+
+pub fn (p: mut Page)->animation_effect_update_timing(
+    vm: mut jsvm::Vm,
+    this: u32,
+    timing: ?OptionalEffectTiming,
+    where: u32,
+) !jsvm::Thrown {
+    if timing == null {
+        return
+    }
+    let effect: u32 = p.motions.effects.at(this)
+    var next: css::EffectTiming = p.styled.engine.motions.effect(effect).timing.clone()
+    try p->set_iterations(
+        mut vm,
+        mut next,
+        timing.iteration_start ?? next.iteration_start,
+        timing.iterations ?? next.iterations,
+        where,
+    )
+    try p->set_duration(mut vm, mut next, timing.duration, where)
+    if timing.easing != null {
+        next.timing = try p->easing_of(mut vm, timing.easing, where)
+    }
+    next.delay = timing.delay ?? next.delay
+    next.end_delay = timing.end_delay ?? next.end_delay
+    if timing.fill != null {
+        next.fill = index_among(FILLS, timing.fill)
+    }
+    if timing.direction != null {
+        next.direction = index_among(DIRECTIONS, timing.direction)
+    }
+    p->follow_clock()
+    let changed: mut css::MotionEffect = mut p.styled.engine.motions->effect(effect)
+    changed.timing = own next
+    changed.kept.delay = changed.kept.delay || timing.delay != null
+    changed.kept.duration = changed.kept.duration || !timing.duration.is_undefined()
+    changed.kept.iterations = changed.kept.iterations || timing.iterations != null
+    changed.kept.direction = changed.kept.direction || timing.direction != null
+    changed.kept.fill = changed.kept.fill || timing.fill != null
+    p.styled.engine.motions->timing_changed(effect)
+    p->read_motion_notes(mut vm)
+}
+
+// ---- the members of a keyframe effect ----------------------------------------------------------------------------------------------
+
+pub fn (p: Page).keyframe_effect_target(this: u32) dom::NodeId {
+    return p.styled.engine.motions.effect(p.motions.effects.at(this)).node
+}
+
+pub fn (p: mut Page)->set_keyframe_effect_target(this: u32, value: dom::NodeId) {
+    let effect: u32 = p.motions.effects.at(this)
+    let pseudo: css::PseudoElement = p.styled.engine.motions.effect(effect).pseudo
+    p.styled.engine.motions->set_target(effect, value, pseudo)
+}
+
+pub fn (p: Page).keyframe_effect_pseudo_element(this: u32) ?String {
+    let it: css::MotionEffect = p.styled.engine.motions.effect(p.motions.effects.at(this))
+    if it.pseudo == css::PseudoElement.None {
+        return null
+    }
+    return pseudo_text(it.pseudo)
+}
+
+pub fn (p: mut Page)->set_keyframe_effect_pseudo_element(
+    vm: mut jsvm::Vm,
+    this: u32,
+    value: ?String,
+    where: u32,
+) !jsvm::Thrown {
+    let effect: u32 = p.motions.effects.at(this)
+    let pseudo: css::PseudoElement = try p->effect_pseudo(mut vm, value, where)
+    let node: u32 = p.styled.engine.motions.effect(effect).node
+    p.styled.engine.motions->set_target(effect, node, pseudo)
+}
+
+pub fn (p: Page).keyframe_effect_composite(this: u32) String {
+    let effect: u32 = p.motions.effects.at(this)
+    return COMPOSITES[usize(p.styled.engine.motions.effect(effect).composite)].clone()
+}
+
+pub fn (p: mut Page)->set_keyframe_effect_composite(this: u32, value: String) {
+    let effect: u32 = p.motions.effects.at(this)
+    let changed: mut css::MotionEffect = mut p.styled.engine.motions->effect(effect)
+    changed.composite = index_among(COMPOSITES, value)
+    changed.kept.composite = true
+    p.styled.engine.motions->touch_effect(effect)
+}
+
+pub fn (p: mut Page)->keyframe_effect_set_keyframes(
+    vm: mut jsvm::Vm,
+    this: u32,
+    keyframes: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    let effect: u32 = p.motions.effects.at(this)
+    let frames: List<css::Keyframe> = try p->read_keyframes(mut vm, keyframes, where)
+    let changed: mut css::MotionEffect = mut p.styled.engine.motions->effect(effect)
+    changed.frames = own frames
+    changed.kept.frames = true
+    p.styled.engine.motions->touch_effect(effect)
+}
+
+pub fn (p: mut Page)->keyframe_effect_get_keyframes(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    let effect: u32 = p.motions.effects.at(this)
+    p->effect_follows_styles(effect)
+    let frames: List<css::Keyframe> = p.styled.engine->shown_keyframes(p.dom, p.node_states, effect)
+    var out = List<jsvm::Value>.new()
+    for frame in frames {
+        let o: jsvm::Value = vm->object()
+        put_member(mut vm, o, "offset", number_or_null(frame.offset))
+        let easing: jsvm::Value = vm->string(frame.timing.text())
+        put_member(mut vm, o, "easing", easing)
+        let composite: jsvm::Value
+        if frame.composite == null {
+            composite = vm->string("auto")
+        } else {
+            composite = vm->string(COMPOSITES[usize(frame.composite)])
+        }
+        put_member(mut vm, o, "composite", composite)
+        for said in frame.said {
+            let name: String
+            if said.name.starts_with("--") {
+                name = said.name.clone()
+            } else if said.name == "float" {
+                name = "cssFloat"
+            } else {
+                name = camel(said.name)
+            }
+            let value: jsvm::Value = vm->string(said.value)
+            put_member(mut vm, o, name, value)
+        }
+        put_member(mut vm, o, "computedOffset", jsvm::Value.number(frame.place))
+        out->push(o)
+    }
+    return vm->array(out)
+}
+
+// ---- keyframes from scripts --------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->read_keyframes(
+    vm: mut jsvm::Vm,
+    value: jsvm::Value,
+    where: u32,
+) List<css::Keyframe>!jsvm::Thrown {
+    if value.is_nullish() {
+        return List<css::Keyframe>.new()
+    }
+    if !value.is_object() {
+        return p->fail_type(mut vm, where, "parameter 1 is not of type 'object'.")
+    }
+    let method: jsvm::Value = try vm->get(mut p, value, jsvm::Key.atom(jsvm::SYM_ITERATOR))
+    let given: List<GivenFrame>
+    if method.is_nullish() {
+        given = try p->read_indexed_frames(mut vm, value, where)
+        let first: ?GivenFrame = given.get(0)
+        if first != null && first.offset != null && first.offset < 0.0 {
+            // Chromium looks at the order before the range, as if there were one at 0 before it.
+            return p->fail_type(mut vm, where, NOT_IN_ORDER)
+        }
+    } else {
+        given = try p->read_listed_frames(mut vm, value, where)
+    }
+    try p->check_offsets(mut vm, given, where)
+    var frames = List<css::Keyframe>.new()
+    for one in given {
+        let timing: css::Timing = try p->easing_of(mut vm, one.easing, where)
+        let composite: ?u8
+        if one.composite == "auto" {
+            composite = null
+        } else {
+            composite = index_among(COMPOSITES, one.composite)
+        }
+        let said: List<css::Said> = p->said_in_frame(one, false)
+        // Of the texts as the script wrote them: the shown ones don't tell `0px` from `0%`
+        // everywhere.
+        let block: u32 = p.styled.engine->block_of_said(p->said_in_frame(one, true))
+        frames->push(
+            css::Keyframe{
+                offset: one.offset,
+                place: one.offset ?? -1.0,
+                timing: own timing,
+                composite: composite,
+                block: block,
+                said: own said,
+            },
+        )
+    }
+    css::space_keyframes(mut frames)
+    return frames
+}
+
+const NOT_IN_ORDER: String = "Offsets must be monotonically non-decreasing."
+
+fn (p: mut Page)->check_offsets(
+    vm: mut jsvm::Vm,
+    given: List<GivenFrame>,
+    where: u32,
+) !jsvm::Thrown {
+    var last: f64 = 0.0
+    for one in given {
+        if one.offset == null {
+            continue
+        }
+        if !(one.offset >= 0.0 && one.offset <= 1.0) {
+            return p->fail_type(mut vm, where, "Offsets must be null or in the range [0,1].")
+        }
+        if one.offset < last {
+            return p->fail_type(mut vm, where, NOT_IN_ORDER)
+        }
+        last = one.offset
+    }
+}
+
+// What the engine takes of a keyframe: valid values of properties that it knows, as they were
+// written or as scripts see them.
+fn (p: mut Page)->said_in_frame(one: GivenFrame, as_written: bool) List<css::Said> {
+    var said = List<css::Said>.new()
+    for i, name in one.names {
+        let block: ?u32 = p.styled.engine->block_set(0, name, one.values[i], false)
+        if block != null && block != 0 {
+            let text: String
+            if as_written {
+                text = one.values[i].clone()
+            } else {
+                text = p.styled.engine.block_value(block, name).clone()
+            }
+            said->push(css::Said{ name: name.clone(), value: own text })
+        }
+    }
+    return said
+}
+
+// `[{opacity: 0}, {opacity: 1}]`
+fn (p: mut Page)->read_listed_frames(
+    vm: mut jsvm::Vm,
+    value: jsvm::Value,
+    where: u32,
+) List<GivenFrame>!jsvm::Thrown {
+    let items: List<jsvm::Value> = try p->value_list(mut vm, value, where)
+    var out = List<GivenFrame>.new()
+    for item in items {
+        if item.is_nullish() {
+            out->push(GivenFrame.new())
+            continue
+        }
+        if !item.is_object() {
+            return p->fail_type(mut vm, where, "Keyframes must be objects, or null or undefined")
+        }
+        let base: BaseKeyframe = try p->read_base_keyframe(mut vm, item, where)
+        var frame: GivenFrame = GivenFrame.new()
+        frame.offset = try p->offset_of(
+            mut vm,
+            base.offset,
+            in_field(where, "BaseKeyframe", "offset"),
+            where,
+        )
+        frame.easing = base.easing.clone()
+        frame.composite = base.composite.clone()
+        for name in try p->animated_members(mut vm, item) {
+            let v: jsvm::Value = try vm->get_named(mut p, item, name)
+            frame.values->push(try vm->to_text(mut p, v))
+            frame.names->push(p->animated_property(name) ?? "")
+        }
+        out->push(own frame)
+    }
+    return out
+}
+
+// `{opacity: [0, 1], offset: [0, 0.5]}`
+fn (p: mut Page)->read_indexed_frames(
+    vm: mut jsvm::Vm,
+    value: jsvm::Value,
+    where: u32,
+) List<GivenFrame>!jsvm::Thrown {
+    let base: BasePropertyIndexedKeyframe = try p->read_base_property_indexed_keyframe(
+        mut vm,
+        value,
+        where,
+    )
+    let composites: List<jsvm::Value> = try p->one_or_more(mut vm, base.composite, where)
+    var composite_texts = List<String>.new()
+    for one in composites {
+        composite_texts->push(
+            try p->value_enum(
+                mut vm,
+                one,
+                "CompositeOperationOrAuto",
+                "|replace|add|accumulate|auto|",
+                in_field(where, "BasePropertyIndexedKeyframe", "composite"),
+            ),
+        )
+    }
+    let easings: List<jsvm::Value> = try p->one_or_more(mut vm, base.easing, where)
+    var easing_texts = List<String>.new()
+    for one in easings {
+        easing_texts->push(try vm->to_text(mut p, one))
+    }
+    var offsets = List<?f64>.new()
+    for one in try p->one_or_more(mut vm, base.offset, where) {
+        offsets->push(
+            try p->offset_of(
+                mut vm,
+                one,
+                in_field(where, "BasePropertyIndexedKeyframe", "offset"),
+                where,
+            ),
+        )
+    }
+    // The keyframes of all properties, by their places.
+    var places = List<f64>.new()
+    var out = List<GivenFrame>.new()
+    for name in try p->animated_members(mut vm, value) {
+        let v: jsvm::Value = try vm->get_named(mut p, value, name)
+        let values: List<jsvm::Value> = try p->one_or_more(mut vm, v, where)
+        for i, one in values {
+            let text: String = try vm->to_text(mut p, one)
+            let place: f64
+            if values.len() == 1 {
+                place = 1.0
+            } else {
+                place = f64(i) / f64(values.len() - 1)
+            }
+            var at: usize = 0
+            for at < places.len() && places[at] < place {
+                at += 1
+            }
+            if at == places.len() || places[at] != place {
+                places->insert_at(at, place)
+                out->insert_at(at, GivenFrame.new())
+            }
+            out[at].names->push(p->animated_property(name) ?? "")
+            out[at].values->push(own text)
+        }
+    }
+    // Those that no keyframe takes are looked at too.
+    for text in easing_texts {
+        try p->easing_of(mut vm, text, where)
+    }
+    for i in 0..<out.len() {
+        if i < offsets.len() {
+            out[i].offset = offsets[i]
+        }
+        if easing_texts.len() > 0 {
+            out[i].easing = easing_texts[i % easing_texts.len()].clone()
+        }
+        if composite_texts.len() > 0 {
+            out[i].composite = composite_texts[i % composite_texts.len()].clone()
+        }
+    }
+    return out
+}
+
+// The place of a keyframe: a number, or a text that stands for one. Ranges of scroll timelines are
+// none here.
+fn (p: mut Page)->offset_of(
+    vm: mut jsvm::Vm,
+    value: jsvm::Value,
+    field: u32,
+    where: u32,
+) ?f64!jsvm::Thrown {
+    if value.is_nullish() {
+        return null
+    }
+    if value.is_number() {
+        return try p->value_finite(mut vm, value, field)
+    }
+    if value.is_object() {
+        return p->fail_type(
+            mut vm,
+            where,
+            "timeline offset must be a range offset pair.  Missing the offset.",
+        )
+    }
+    let text: String = try vm->to_text(mut p, value)
+    let known: ?f64 = p.styled.engine->read_offset(text)
+    if known == null {
+        return p->fail_type(
+            mut vm,
+            where,
+            "timeline offset must be of the form [timeline-range-name] <percentage>",
+        )
+    }
+    return known
+}
+
+// The values of a member that is a list or a single one.
+fn (p: mut Page)->one_or_more(
+    vm: mut jsvm::Vm,
+    value: jsvm::Value,
+    where: u32,
+) List<jsvm::Value>!jsvm::Thrown {
+    if value.is_undefined() {
+        return List<jsvm::Value>.new()
+    }
+    if value.is_object() {
+        let method: jsvm::Value = try vm->get(mut p, value, jsvm::Key.atom(jsvm::SYM_ITERATOR))
+        if !method.is_nullish() {
+            return try p->value_list(mut vm, value, where)
+        }
+    }
+    return List<jsvm::Value>.from([value])
+}
+
+// The names of an object's own members that are properties to move, sorted.
+fn (p: mut Page)->animated_members(vm: mut jsvm::Vm, o: jsvm::Value) List<String>!jsvm::Thrown {
+    var names = List<String>.new()
+    for key in try vm->own_keys(mut p, o) {
+        let named: jsvm::Value = vm->key_value(key)
+        if !named.is_string() {
+            continue
+        }
+        let name: String = vm.text(named).clone()
+        if p->animated_property(name) == null {
+            continue
+        }
+        let it: ?jsvm::Property = try vm->own_property(mut p, o, key)
+        if it != null && (it.attributes & jsvm::ENUMERABLE) != 0 {
+            names->push(own name)
+        }
+    }
+    names->sort()
+    return names
+}
+
+// The CSS name of a member of a keyframe, null for one that names no property to move.
+fn (p: mut Page)->animated_property(name: String) ?String {
+    if name.starts_with("--") {
+        return name.clone()
+    }
+    match name {
+        "cssFloat" => return "float"
+        "cssOffset" => return "offset"
+        "float", "offset", "easing", "composite", "all" => return null
+        _ => {}
+    }
+    if (
+        name.contains("-")
+        || name.starts_with("webkit")
+        || name.starts_with("Webkit")
+        || name.starts_with("animation")
+        || name.starts_with("transition")
+    ) {
+        return null
+    }
+    let property: String = p->property_name(name)
+    if property == "" || !css::can_move(property) {
+        return null
+    }
+    return property
+}

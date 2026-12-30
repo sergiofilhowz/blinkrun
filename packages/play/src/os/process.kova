@@ -1,0 +1,447 @@
+import c
+import std
+import std::math
+import std::ptr
+
+// This process, its machine, and programs run to their end while it waits.
+
+const SIGNALS: [30]String = [
+    "SIGHUP",
+    "SIGINT",
+    "SIGQUIT",
+    "SIGILL",
+    "SIGTRAP",
+    "SIGABRT",
+    "SIGBUS",
+    "SIGFPE",
+    "SIGKILL",
+    "SIGUSR1",
+    "SIGSEGV",
+    "SIGUSR2",
+    "SIGPIPE",
+    "SIGALRM",
+    "SIGTERM",
+    "SIGCHLD",
+    "SIGCONT",
+    "SIGSTOP",
+    "SIGTSTP",
+    "SIGTTIN",
+    "SIGTTOU",
+    "SIGURG",
+    "SIGXCPU",
+    "SIGXFSZ",
+    "SIGVTALRM",
+    "SIGPROF",
+    "SIGWINCH",
+    "SIGIO",
+    "SIGPWR",
+    "SIGSYS",
+]
+
+#c(never_blocks)
+fn number_of(which: i32) i32 {
+    return c::kv_signal_number(which)
+}
+
+// 0 for a name nobody knows.
+pub fn signal_number(name: String) i32 {
+    for i in 0..<SIGNALS.len() {
+        if SIGNALS[i] == name {
+            return number_of(i32(i))
+        }
+    }
+    return 0
+}
+
+pub fn signal_name(number: i32) String {
+    for i in 0..<SIGNALS.len() {
+        if number_of(i32(i)) == number {
+            return SIGNALS[i].clone()
+        }
+    }
+    return "SIG${number}"
+}
+
+// Where signals can be read from, one byte each.
+#c(never_blocks)
+pub fn watch_signals() i32 {
+    return c::kv_watch_signals()
+}
+
+// Ends the process as the signal would have.
+#c(never_blocks)
+pub fn die_of(signal: i32) {
+    c::kv_die_of(signal)
+}
+
+// Ends the child as soon as more than `limit` bytes of memory are its own; `over_memory` then tells
+// how much it had.
+#c(never_blocks)
+pub fn guard_memory(child: i64, limit: u64) {
+    c::kv_guard_memory(child, limit)
+}
+
+// What a child had when `guard_memory` ended it, 0 for one that ended otherwise. Told once.
+#c(never_blocks)
+pub fn over_memory(child: i64) u64 {
+    return c::kv_over_memory(child)
+}
+
+// Ends this process with the one that started it, whatever it does then.
+#c(never_blocks)
+pub fn follow_parent() {
+    c::kv_follow_parent()
+}
+
+#c(never_blocks)
+pub fn pid() i64 {
+    return c::kv_pid()
+}
+
+#c(never_blocks)
+pub fn parent_pid() i64 {
+    return c::kv_ppid()
+}
+
+#c(never_blocks)
+pub fn kill(target: i64, signal: i32) !OsError {
+    try checked(c::kv_kill(target, signal))
+}
+
+#c(never_blocks)
+pub fn change_directory(path: String) !OsError {
+    let text: ptr::CString = try c_path(path)
+    try checked(c::kv_chdir(text))
+}
+
+#c(never_blocks)
+pub fn working_directory() String!OsError {
+    var out: List<u8> = List<u8>.filled(4096, 0)
+    let length: i64 = try checked(c::kv_cwd(mut out, 4096))
+    return String.from(out[..<usize(length)].clone())
+}
+
+// Ends the process now: nothing that waits is written or closed.
+#c(never_blocks)
+pub fn exit_now(code: i32) {
+    c::kv_exit(code)
+}
+
+#c(never_blocks)
+pub fn is_terminal(fd: i32) bool {
+    return c::kv_isatty(fd) == 1
+}
+
+// 0 when it isn't a terminal.
+#c(never_blocks)
+pub fn terminal_columns(fd: i32) i64 {
+    return c::kv_columns(fd)
+}
+
+pub struct Usage {
+    // Bytes.
+    pub resident: f64,
+    // Microseconds.
+    pub user: f64,
+    pub system: f64,
+}
+
+#c(never_blocks)
+fn time_used(of_system: bool) f64 {
+    return c::kv_cpu_us(of_system)
+}
+
+// What the children had that are over and were waited for, theirs included; in microseconds.
+#c(never_blocks)
+pub fn time_of_children() f64 {
+    return c::kv_children_cpu_us()
+}
+
+pub fn usage() Usage {
+    // Pages of the program, resident ones second.
+    var pages: f64 = 0
+    let text: List<u8>!OsError = read_file("/proc/self/statm")
+    if text.error == null {
+        var field: usize = 0
+        for word in String.from(own text).words() {
+            if field == 1 {
+                pages = f64.parse(word) ?? 0
+            }
+            field += 1
+        }
+    }
+    return Usage{ resident: pages * 4096, user: time_used(false), system: time_used(true) }
+}
+
+#c(never_blocks)
+fn hardware_threads(available: bool) i64 {
+    return c::kv_cpus(available)
+}
+
+fn read_text(path: String) String {
+    let text: List<u8>!OsError = read_file(path)
+    if text.error != null {
+        return ""
+    }
+    return String.from(own text)
+}
+
+pub fn thread_count() i64 {
+    return hardware_threads(false)
+}
+
+// What the cgroup of this process says in one of its files; empty without one.
+fn group_text(file: String) String {
+    // In a container the group is the root of what it sees; else it is named.
+    for line in read_text("/proc/self/cgroup").lines() {
+        if line.starts_with("0::/") && line != "0::/" {
+            return read_text("/sys/fs/cgroup${line[3..]}/${file}")
+        }
+    }
+    return read_text("/sys/fs/cgroup/${file}")
+}
+
+// The threads worth starting: those this process may run on, less where a cgroup gives it less
+// time. Whole ones, as Node says it.
+pub fn available_cpus() i64 {
+    let allowed: i64 = hardware_threads(true)
+    let words: String = group_text("cpu.max")
+    var quota: f64 = 0
+    var period: f64 = 0
+    for word in words.words() {
+        if quota == 0 {
+            quota = f64.parse(word) ?? 0
+        } else {
+            period = f64.parse(word) ?? 0
+        }
+    }
+    if quota <= 0 || period <= 0 {
+        return allowed
+    }
+    var share: i64 = i64(quota / period)
+    if share < 1 {
+        share = 1
+    }
+    if share < allowed {
+        return share
+    }
+    return allowed
+}
+
+pub fn processor_model() String {
+    for line in read_text("/proc/cpuinfo").lines() {
+        if line.starts_with("model name") {
+            let cut: ?usize = line.index_of(":")
+            if cut != null {
+                return line[(cut + 1)..].trim().clone()
+            }
+        }
+    }
+    return "unknown"
+}
+
+#c(never_blocks)
+pub fn total_memory() f64 {
+    return c::kv_total_memory()
+}
+
+// The number behind a name, in bytes: `MemAvailable:  51816556 kB`, `inactive_file 4096`.
+fn number_after(text: String, name: String) ?f64 {
+    for line in text.lines() {
+        if !line.starts_with(name) {
+            continue
+        }
+        var number: ?f64 = null
+        for word in line.words() {
+            if word == "kB" {
+                return (number ?? 0) * 1024
+            }
+            let value: ?f64 = f64.parse(word)
+            if value != null {
+                number = value
+            }
+        }
+        return number
+    }
+    return null
+}
+
+// What the machine can still give without swapping.
+pub fn free_memory() f64 {
+    return number_after(read_text("/proc/meminfo"), "MemAvailable") ?? 0
+}
+
+// The same for this process: less where its cgroup has a limit.
+pub fn available_memory() f64 {
+    let free: f64 = free_memory()
+    let most: ?f64 = f64.parse(group_text("memory.max").trim())
+    let taken: ?f64 = f64.parse(group_text("memory.current").trim())
+    if most == null || taken == null {
+        return free
+    }
+    // What was read from files and lies idle goes when it is needed.
+    let idle: f64 = number_after(group_text("memory.stat"), "inactive_file") ?? 0
+    return math::max(math::min(free, most - taken + idle), 0)
+}
+
+#c(never_blocks)
+fn name_text(which: i32) String {
+    var out: List<u8> = List<u8>.filled(1024, 0)
+    let length: i64 = c::kv_name(which, mut out, 1024)
+    if length < 0 {
+        return ""
+    }
+    return String.from(out[..<usize(length)].clone())
+}
+
+pub fn host_name() String {
+    return name_text(0)
+}
+
+pub fn kernel_release() String {
+    return name_text(1)
+}
+
+pub fn user_name() String {
+    return name_text(2)
+}
+
+pub fn home_directory() String {
+    return name_text(3)
+}
+
+pub fn login_shell() String {
+    return name_text(4)
+}
+
+#c(never_blocks)
+pub fn user_id() i64 {
+    return c::kv_uid()
+}
+
+#c(never_blocks)
+pub fn group_id() i64 {
+    return c::kv_gid()
+}
+
+// Never backwards; its zero means nothing.
+#c(never_blocks)
+pub fn monotonic_ms() f64 {
+    return c::kv_monotonic_ms()
+}
+
+// Since 1970.
+#c(never_blocks)
+pub fn epoch_ms() f64 {
+    return c::kv_epoch_ms()
+}
+
+#c(never_blocks)
+pub fn random_bytes(count: usize) List<u8>!OsError {
+    var out: List<u8> = List<u8>.filled(count, 0)
+    try checked(c::kv_random(mut out, count))
+    return out
+}
+
+// From here on what is written to fd 1 goes to fd 2; the old fd 1 is the one given.
+#c(never_blocks)
+pub fn take_stdout() i32!OsError {
+    return i32(try checked(c::kv_take_stdout()))
+}
+
+pub enum Channel implements std::Equality {
+    Pipe,
+    Inherit,
+    Nothing,
+}
+
+pub struct Program {
+    pub file: String,
+    // The first is the name it is called by.
+    pub arguments: List<String>,
+    // `NAME=value`
+    pub environment: List<String>,
+    pub directory: ?String,
+    pub stdin: Channel,
+    pub stdout: Channel,
+    pub stderr: Channel,
+}
+
+pub struct Ran {
+    pub pid: i64,
+    // Null when a signal ended it.
+    pub code: ?i32,
+    pub signal: ?i32,
+    pub output: List<u8>,
+    pub errors: List<u8>,
+    pub timed_out: bool,
+}
+
+// The strings one behind the other, each ended by NUL.
+fn pack(texts: []String) List<u8>!OsError {
+    var out = List<u8>.new()
+    for text in texts {
+        if text.contains("\0") {
+            return OsError{ number: EINVAL }
+        }
+        out->append(text.bytes().clone())
+        out->push(0)
+    }
+    return out
+}
+
+fn (channel: Channel).letter() u8 {
+    match channel {
+        Channel.Pipe => return 'p'
+        Channel.Inherit => return 'i'
+        Channel.Nothing => return 'n'
+    }
+}
+
+// Runs it to its end. `timeout` in ms, 0 for none; `signal` is what ends it then.
+#c(never_blocks)
+pub fn (p: Program).run(input: []u8, timeout: f64, signal: i32) Ran!OsError {
+    let file: ptr::CString = try c_path(p.file)
+    let directory: ptr::CString = try c_path(p.directory ?? "")
+    let arguments: List<u8> = try pack(p.arguments)
+    let environment: List<u8> = try pack(p.environment)
+    let stdio: [4]u8 = [p.stdin.letter(), p.stdout.letter(), p.stderr.letter(), 0]
+    var ran: c::kv_ran = c::kv_ran.zero()
+    let done: i64!OsError = checked(
+        c::kv_run(
+            file,
+            arguments,
+            p.arguments.len(),
+            environment,
+            p.environment.len(),
+            directory,
+            stdio,
+            input,
+            input.len(),
+            timeout,
+            signal,
+            mut ran,
+        ),
+    )
+    let output: List<u8> = ptr::read_bytes(ran.out, ran.out_length)
+    let errors: List<u8> = ptr::read_bytes(ran.err, ran.err_length)
+    c::kv_ran_free(mut ran)
+    if done.error != null {
+        return done.error
+    }
+    var code: ?i32 = null
+    var ended_by: ?i32 = null
+    if (ran.status & 0x7F) == 0 {
+        code = (ran.status >> 8) & 0xFF
+    } else {
+        ended_by = ran.status & 0x7F
+    }
+    return Ran{
+        pid: ran.pid,
+        code: code,
+        signal: ended_by,
+        output: own output,
+        errors: own errors,
+        timed_out: ran.timed_out,
+    }
+}

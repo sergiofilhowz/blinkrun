@@ -1,0 +1,26 @@
+// Windows of other frames and tabs. Each frame has a realm of its own, so a page sees another only as pages of other origins see
+// each other: these are the objects behind `contentWindow`, `parent`, `top` and what `window.open` gives. No page sees their names.
+
+[Exposed=Window]
+interface RemoteWindow : EventTarget {
+  readonly attribute any window;
+  readonly attribute any self;
+  readonly attribute any frames;
+  readonly attribute any parent;
+  readonly attribute any top;
+  readonly attribute any opener;
+  readonly attribute unsigned long length;
+  readonly attribute boolean closed;
+  [PutForwards=href] readonly attribute any location;
+  undefined postMessage(any message, optional any options, optional any transfer);
+  undefined close();
+  undefined focus();
+  undefined blur();
+};
+
+[Exposed=Window]
+interface RemoteLocation {
+  attribute USVString href;
+  undefined assign(USVString url);
+  undefined replace(USVString url);
+};

@@ -1,0 +1,303 @@
+{"job": "1fa6a50ed1ba", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<code>bXc</code>d</div></div> | #bXc:2 | input  "], "errors": []}}
+{"job": "76e50e0f071c", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<code>b</code><b>X</b><code>c</code>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "9fcb0fcdc12c", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<code>b</code>X<code>c</code>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "8abb6bb43529", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<code>b</code>X</div><div><code>Yc</code>d</div></div> | #Yc:1 | input  "], "errors": []}}
+{"job": "5b93ab73a7c9", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<code>b</code></div><hr><div><code>c</code>d</div></div> | div:2 | input  "], "errors": []}}
+{"job": "e05636aebb70", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<code>bXc</code>d</li></ul></div> | #bXc:2 | input  "], "errors": []}}
+{"job": "9a14e9df342a", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<code>b<b>X</b>c</code>d</li></ul></div> | #X:1 | input  "], "errors": []}}
+{"job": "2938c909aadb", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<code>bX<code>c</code>d<br></code></li></ul></div> | #bX:2 | input  "], "errors": []}}
+{"job": "62f76fb77c0b", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<code>bX<br><br>Yc</code>d</li></ul></div> | #Yc:1 | input  "], "errors": []}}
+{"job": "45fb611f22e9", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<code>b<hr>c</code>d</li></ul></div> | code:2 | input  "], "errors": []}}
+{"job": "01c9e5e1a309", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<code>bXc</code>d</div> | #bXc:2 | input  "], "errors": []}}
+{"job": "8776f9c1fcef", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<code>b<b>X</b>c</code>d</div> | #X:1 | input  "], "errors": []}}
+{"job": "b5f22498ba41", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<code>bX<code>c</code>d<br></code></div> | #bX:2 | input  "], "errors": []}}
+{"job": "8ff820ca6d9b", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<code>bX<br><br>Yc</code>d</div> | #Yc:1 | input  "], "errors": []}}
+{"job": "b6e355746130", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<code>b<hr>c</code>d</div> | code:2 | input  "], "errors": []}}
+{"job": "4d4264dc5227", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>aX<code>bc</code>d</div></div> | #aX:2 | input  "], "errors": []}}
+{"job": "778459540920", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<b>X</b><code>bc</code>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "751dee2f39bc", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>aX<code>bc</code>d</div></div> | #aX:2 | input  "], "errors": []}}
+{"job": "006fb552a81b", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>aX</div><div><code>Ybc</code>d</div></div> | #Ybc:1 | input  "], "errors": []}}
+{"job": "a442d756dc5d", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a</div><hr><div><code>bc</code>d</div></div> | div:2 | input  "], "errors": []}}
+{"job": "6de0c0261080", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<code>bcX</code>d</div></div> | #bcX:3 | input  "], "errors": []}}
+{"job": "5ba9164eb79d", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<code>bc</code><b>X</b>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "e3a2236945f1", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<code>bc</code>Xd</div></div> | #Xd:1 | input  "], "errors": []}}
+{"job": "07c706aa0e56", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<code>bc</code>X</div><div>Yd</div></div> | #Yd:1 | input  "], "errors": []}}
+{"job": "28c422873b22", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<code>bc</code></div><hr><div>d</div></div> | div:2 | input  "], "errors": []}}
+{"job": "ef25bc0dd8d5", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<del>bXc</del>d</div></div> | #bXc:2 | input  "], "errors": []}}
+{"job": "2398964cc21b", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<del>b</del><b>X</b><del>c</del>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "3e5922d394d1", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<del>b</del>X<del>c</del>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "7fd83f2411b9", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<del>b</del>X</div><div><del>Yc</del>d</div></div> | #Yc:1 | input  "], "errors": []}}
+{"job": "4ef383e7becc", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<del>b</del></div><hr><div><del>c</del>d</div></div> | div:2 | input  "], "errors": []}}
+{"job": "369a18ab7b19", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<del>bXc</del>d</li></ul></div> | #bXc:2 | input  "], "errors": []}}
+{"job": "82afa108169d", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<del>b<b>X</b>c</del>d</li></ul></div> | #X:1 | input  "], "errors": []}}
+{"job": "713461b190c2", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<del>bX<del>c</del>d<br></del></li></ul></div> | #bX:2 | input  "], "errors": []}}
+{"job": "f846cab061ff", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<del>bX<br><br>Yc</del>d</li></ul></div> | #Yc:1 | input  "], "errors": []}}
+{"job": "c845b14e8a07", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<del>b<hr>c</del>d</li></ul></div> | del:2 | input  "], "errors": []}}
+{"job": "5343341752a3", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<del>bXc</del>d</div> | #bXc:2 | input  "], "errors": []}}
+{"job": "50dc05f96922", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<del>b<b>X</b>c</del>d</div> | #X:1 | input  "], "errors": []}}
+{"job": "afaf891609f1", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<del>bX<del>c</del>d<br></del></div> | #bX:2 | input  "], "errors": []}}
+{"job": "6d51fb1ce0b4", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<del>bX<br><br>Yc</del>d</div> | #Yc:1 | input  "], "errors": []}}
+{"job": "c03dacbc2f18", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<del>b<hr>c</del>d</div> | del:2 | input  "], "errors": []}}
+{"job": "17c6fab577c0", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>aX<del>bc</del>d</div></div> | #aX:2 | input  "], "errors": []}}
+{"job": "363aa55c2fa5", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<b>X</b><del>bc</del>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "82cc1f8214ab", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>aX<del>bc</del>d</div></div> | #aX:2 | input  "], "errors": []}}
+{"job": "89dde7c5a654", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>aX</div><div><del>Ybc</del>d</div></div> | #Ybc:1 | input  "], "errors": []}}
+{"job": "f02dc48b11c6", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a</div><hr><div><del>bc</del>d</div></div> | div:2 | input  "], "errors": []}}
+{"job": "7050c39e6e44", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<del>bcX</del>d</div></div> | #bcX:3 | input  "], "errors": []}}
+{"job": "2296bed4475a", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<del>bc</del><b>X</b>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "a76c64f04d88", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<del>bc</del>Xd</div></div> | #Xd:1 | input  "], "errors": []}}
+{"job": "4f1758f3ce05", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<del>bc</del>X</div><div>Yd</div></div> | #Yd:1 | input  "], "errors": []}}
+{"job": "19b9f099060b", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<del>bc</del></div><hr><div>d</div></div> | div:2 | input  "], "errors": []}}
+{"job": "052522f62359", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<mark>bXc</mark>d</div></div> | #bXc:2 | input  "], "errors": []}}
+{"job": "f41a82a52249", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<mark>b</mark><b>X</b><mark>c</mark>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "6846328fb899", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<mark>b</mark>X<mark>c</mark>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "a24171f4ff28", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<mark>b</mark>X</div><div><mark>Yc</mark>d</div></div> | #Yc:1 | input  "], "errors": []}}
+{"job": "4af2b1077fc5", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<mark>b</mark></div><hr><div><mark>c</mark>d</div></div> | div:2 | input  "], "errors": []}}
+{"job": "2582d94137f1", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<mark>bXc</mark>d</li></ul></div> | #bXc:2 | input  "], "errors": []}}
+{"job": "5233f2b3303e", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<mark>b<b>X</b>c</mark>d</li></ul></div> | #X:1 | input  "], "errors": []}}
+{"job": "21a98dd0358e", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<mark>bX<mark>c</mark>d<br></mark></li></ul></div> | #bX:2 | input  "], "errors": []}}
+{"job": "dbde91dce343", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<mark>bX<br><br>Yc</mark>d</li></ul></div> | #Yc:1 | input  "], "errors": []}}
+{"job": "d54b334d7cc3", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<mark>b<hr>c</mark>d</li></ul></div> | mark:2 | input  "], "errors": []}}
+{"job": "0c42a8d2a492", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<mark>bXc</mark>d</div> | #bXc:2 | input  "], "errors": []}}
+{"job": "e0e016851e13", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<mark>b<b>X</b>c</mark>d</div> | #X:1 | input  "], "errors": []}}
+{"job": "b0f9563edd28", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<mark>bX<mark>c</mark>d<br></mark></div> | #bX:2 | input  "], "errors": []}}
+{"job": "b5cad965288c", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<mark>bX<br><br>Yc</mark>d</div> | #Yc:1 | input  "], "errors": []}}
+{"job": "12b6ad656431", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<mark>b<hr>c</mark>d</div> | mark:2 | input  "], "errors": []}}
+{"job": "1dda5aa6c404", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>aX<mark>bc</mark>d</div></div> | #aX:2 | input  "], "errors": []}}
+{"job": "053f41ea22c5", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<b>X</b><mark>bc</mark>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "500510cc669a", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>aX<mark>bc</mark>d</div></div> | #aX:2 | input  "], "errors": []}}
+{"job": "0c4628824963", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>aX</div><div><mark>Ybc</mark>d</div></div> | #Ybc:1 | input  "], "errors": []}}
+{"job": "a8ad9d6f6874", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a</div><hr><div><mark>bc</mark>d</div></div> | div:2 | input  "], "errors": []}}
+{"job": "d6c3ecd3c2ee", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<mark>bcX</mark>d</div></div> | #bcX:3 | input  "], "errors": []}}
+{"job": "ecc6c9b27183", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<mark>bc</mark><b>X</b>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "f0fc40706a7d", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<mark>bc</mark>Xd</div></div> | #Xd:1 | input  "], "errors": []}}
+{"job": "ab4927fc4da1", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<mark>bc</mark>X</div><div>Yd</div></div> | #Yd:1 | input  "], "errors": []}}
+{"job": "a433c633134b", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<mark>bc</mark></div><hr><div>d</div></div> | div:2 | input  "], "errors": []}}
+{"job": "bb5ca878e8fb", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<i>b</i>X<i>c</i>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "173d5fb3ef5e", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<i>b</i><b>X</b><i>c</i>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "90ed10cd0e11", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<i>b</i>X<i>c</i>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "2e1962b2b244", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<i>b</i>X</div><div>Y<i>c</i>d</div></div> | #Y:1 | input  "], "errors": []}}
+{"job": "2f5e66425087", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<i>b</i></div><hr><div><i>c</i>d</div></div> | div:2 | input  "], "errors": []}}
+{"job": "17ce8c4e33b2", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<i>bXc</i>d</li></ul></div> | #bX:2 | input  "], "errors": []}}
+{"job": "0fd997579d6b", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<i>b<b>X</b>c</i>d</li></ul></div> | #X:1 | input  "], "errors": []}}
+{"job": "0c677880d716", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<i>bX<i>c</i>d<br></i></li></ul></div> | #bX:2 | input  "], "errors": []}}
+{"job": "8d10d141fab7", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<i>bX<br><br>Yc</i>d</li></ul></div> | #Yc:1 | input  "], "errors": []}}
+{"job": "05e0cc18ab54", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<i>b<hr>c</i>d</li></ul></div> | i:2 | input  "], "errors": []}}
+{"job": "e0bc08b68d7d", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<i>b</i>X<i>c</i>d</div> | #X:1 | input  "], "errors": []}}
+{"job": "7634fe109d37", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<i>b</i><b>X</b><i>c</i>d</div> | #X:1 | input  "], "errors": []}}
+{"job": "4f79b96787f5", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<i>b</i>X<i>c</i>d<br></div> | #X:1 | input  "], "errors": []}}
+{"job": "45babc12049e", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<i>b</i>X<i><br></i><br>Y<i>c</i>d</div> | #Y:1 | input  "], "errors": []}}
+{"job": "0fb26e30bdad", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<i>b</i><hr><i>c</i>d</div> | div:3 | input  "], "errors": []}}
+{"job": "c48de003a6bf", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>aX<i>bc</i>d</div></div> | #aX:2 | input  "], "errors": []}}
+{"job": "ca9b5c580280", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<b>X</b><i>bc</i>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "44d336e80fdd", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>aX<i>bc</i>d</div></div> | #aX:2 | input  "], "errors": []}}
+{"job": "bd58ae6b635a", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>aX</div><div>Y<i>bc</i>d</div></div> | #Y:1 | input  "], "errors": []}}
+{"job": "943421119c3e", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a</div><hr><div><i>bc</i>d</div></div> | div:2 | input  "], "errors": []}}
+{"job": "a3a033614d7d", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<i>bc</i>Xd</div></div> | #Xd:1 | input  "], "errors": []}}
+{"job": "40c31c8f31dc", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<i>bc</i><b>X</b>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "6d1454ae5399", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<i>bc</i>Xd</div></div> | #Xd:1 | input  "], "errors": []}}
+{"job": "a5dc915da6fc", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<i>bc</i>X</div><div>Yd</div></div> | #Yd:1 | input  "], "errors": []}}
+{"job": "dce2d5cafefe", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<i>bc</i></div><hr><div>d</div></div> | div:2 | input  "], "errors": []}}
+{"job": "c31c8a64c813", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<b><i>b</i></b>X<b><i>c</i></b>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "28440e7723bd", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<b><i>b</i></b><b>X</b><b><i>c</i></b>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "23fca7c84619", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<b><i>b</i></b>X<b><i>c</i></b>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "a8c730083edf", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<b><i>b</i></b>X</div><div>Y<b><i>c</i></b>d</div></div> | #Y:1 | input  "], "errors": []}}
+{"job": "e46de0495c56", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<b><i>b</i></b></div><hr><div><b><i>c</i></b>d</div></div> | div:2 | input  "], "errors": []}}
+{"job": "8b526ff82d43", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<b><i>bXc</i></b>d</li></ul></div> | #bX:2 | input  "], "errors": []}}
+{"job": "48c8d56ea391", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<b><i>b<b>X</b>c</i></b>d</li></ul></div> | #X:1 | input  "], "errors": []}}
+{"job": "1e9dee2587ab", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<b><i>bX<b><i>c</i></b>d<br></i></b></li></ul></div> | #bX:2 | input  "], "errors": []}}
+{"job": "1cae7c2289d3", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<b><i>bX<br><br>Yc</i></b>d</li></ul></div> | #Yc:1 | input  "], "errors": []}}
+{"job": "20a76ccfe8fb", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<b><i>b<hr>c</i></b>d</li></ul></div> | i:2 | input  "], "errors": []}}
+{"job": "95f720a846d0", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<b><i>b</i></b>X<b><i>c</i></b>d</div> | #X:1 | input  "], "errors": []}}
+{"job": "022741914b69", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<b><i>b</i></b><b>X</b><b><i>c</i></b>d</div> | #X:1 | input  "], "errors": []}}
+{"job": "ae2c5313fb3b", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<b><i>b</i></b>X<b><i>c</i></b>d<br></div> | #X:1 | input  "], "errors": []}}
+{"job": "766c6534975c", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<b><i>b</i></b>X<b><i><br></i></b><br>Y<b><i>c</i></b>d</div> | #Y:1 | input  "], "errors": []}}
+{"job": "7ab113b1c26b", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<b><i>b</i></b><hr><b><i>c</i></b>d</div> | div:3 | input  "], "errors": []}}
+{"job": "5d9c7a99a937", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>aX<b><i>bc</i></b>d</div></div> | #aX:2 | input  "], "errors": []}}
+{"job": "b8dea47c9554", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<b>X</b><b><i>bc</i></b>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "6ff07ee7d6d6", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>aX<b><i>bc</i></b>d</div></div> | #aX:2 | input  "], "errors": []}}
+{"job": "0392a72e8c2e", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>aX</div><div>Y<b><i>bc</i></b>d</div></div> | #Y:1 | input  "], "errors": []}}
+{"job": "841b38ed14de", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a</div><hr><div><b><i>bc</i></b>d</div></div> | div:2 | input  "], "errors": []}}
+{"job": "c65101a62177", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<b><i>bc</i></b>Xd</div></div> | #Xd:1 | input  "], "errors": []}}
+{"job": "092b5c2bd947", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<b><i>bc</i></b><b>X</b>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "26b7a15ade63", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<b><i>bc</i></b>Xd</div></div> | #Xd:1 | input  "], "errors": []}}
+{"job": "7f4a46b9e44d", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<b><i>bc</i></b>X</div><div>Yd</div></div> | #Yd:1 | input  "], "errors": []}}
+{"job": "8bebb56c2ed1", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<b><i>bc</i></b></div><hr><div>d</div></div> | div:2 | input  "], "errors": []}}
+{"job": "3e2ced61dd0a", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<span class=\"k\">bXc</span>d</div></div> | #bXc:2 | input  "], "errors": []}}
+{"job": "037c79a868c2", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<span class=\"k\">b</span><b>X</b><span class=\"k\">c</span>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "44c9a1c05fc7", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<span class=\"k\">b</span>X<span class=\"k\">c</span>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "900a2452bdff", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<span class=\"k\">b</span>X</div><div><span class=\"k\">Yc</span>d</div></div> | #Yc:1 | input  "], "errors": []}}
+{"job": "dc47be7a0e36", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<span class=\"k\">b</span></div><hr><div><span class=\"k\">c</span>d</div></div> | div:2 | input  "], "errors": []}}
+{"job": "4e75621c7df2", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<span class=\"k\">bXc</span>d</li></ul></div> | #bXc:2 | input  "], "errors": []}}
+{"job": "0ff70f25b087", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<span class=\"k\">b<b>X</b>c</span>d</li></ul></div> | #X:1 | input  "], "errors": []}}
+{"job": "cad59dbbef53", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<span class=\"k\">bXcd<br></span></li></ul></div> | #bXcd:2 | input  "], "errors": []}}
+{"job": "ad0ab82e44f6", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<span class=\"k\">bX<br><br>Yc</span>d</li></ul></div> | #Yc:1 | input  "], "errors": []}}
+{"job": "525090e8c01b", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<span class=\"k\">b<hr>c</span>d</li></ul></div> | span:2 | input  "], "errors": []}}
+{"job": "9c6af0530e9f", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<span class=\"k\">bXc</span>d</div> | #bXc:2 | input  "], "errors": []}}
+{"job": "637bca72db69", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<span class=\"k\">b<b>X</b>c</span>d</div> | #X:1 | input  "], "errors": []}}
+{"job": "4c7672907edc", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<span class=\"k\">bX<span class=\"k\">c</span>d<br></span></div> | #bX:2 | input  "], "errors": []}}
+{"job": "c1db8bda2356", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<span class=\"k\">bX<br><br>Yc</span>d</div> | #Yc:1 | input  "], "errors": []}}
+{"job": "13ef6aa1b478", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<span class=\"k\">b<hr>c</span>d</div> | span:2 | input  "], "errors": []}}
+{"job": "c4fa3aaa6a17", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>aX<span class=\"k\">bc</span>d</div></div> | #aX:2 | input  "], "errors": []}}
+{"job": "dcdb45bbffe2", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<b>X</b><span class=\"k\">bc</span>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "720219633304", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>aX<span class=\"k\">bc</span>d</div></div> | #aX:2 | input  "], "errors": []}}
+{"job": "bb97935401f8", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>aX</div><div><span class=\"k\">Ybc</span>d</div></div> | #Ybc:1 | input  "], "errors": []}}
+{"job": "f374118de64d", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a</div><hr><div><span class=\"k\">bc</span>d</div></div> | div:2 | input  "], "errors": []}}
+{"job": "41a8feba123e", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<span class=\"k\">bcX</span>d</div></div> | #bcX:3 | input  "], "errors": []}}
+{"job": "37d6e888b070", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<span class=\"k\">bc</span><b>X</b>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "2c263b0444dd", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<span class=\"k\">bc</span>Xd</div></div> | #Xd:1 | input  "], "errors": []}}
+{"job": "47c0bf9827b7", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<span class=\"k\">bc</span>X</div><div>Yd</div></div> | #Yd:1 | input  "], "errors": []}}
+{"job": "24097ab637fb", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<span class=\"k\">bc</span></div><hr><div>d</div></div> | div:2 | input  "], "errors": []}}
+{"job": "2824dbb10316", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<span style=\"color:red\">b</span>X<span style=\"color: red;\">c</span>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "040c3e8139bc", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<span style=\"color:red\">b</span><b>X</b><span style=\"color: red;\">c</span>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "a53a3c5dba46", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<span style=\"color:red\">b</span>X<span style=\"color: red;\">c</span>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "50baef366b24", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<span style=\"color:red\">b</span>X</div><div>Y<span style=\"color:red\">c</span>d</div></div> | #Y:1 | input  "], "errors": []}}
+{"job": "53ddc3918cf2", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<span style=\"color:red\">b</span></div><hr><div><span style=\"color:red\">c</span>d</div></div> | div:2 | input  "], "errors": []}}
+{"job": "7e78d0215931", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<span style=\"color:red\">bXc</span>d</li></ul></div> | #bX:2 | input  "], "errors": []}}
+{"job": "135e04c2508f", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<span style=\"color:red\">b<b>X</b>c</span>d</li></ul></div> | #X:1 | input  "], "errors": []}}
+{"job": "673960b0b617", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<span style=\"color:red\">bXcd<br></span></li></ul></div> | #bXcd:2 | input  "], "errors": []}}
+{"job": "ddbb3ad8ed19", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<span style=\"color:red\">bX<br><br>Yc</span>d</li></ul></div> | #Yc:1 | input  "], "errors": []}}
+{"job": "b40fd9249ba8", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<span style=\"color:red\">b<hr>c</span>d</li></ul></div> | span:2 | input  "], "errors": []}}
+{"job": "21f341f14252", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<span style=\"color:red\">b</span>X<span style=\"color:red\">c</span>d</div> | #X:1 | input  "], "errors": []}}
+{"job": "283e3fd741da", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<span style=\"color:red\">b</span><b>X</b><span style=\"color:red\">c</span>d</div> | #X:1 | input  "], "errors": []}}
+{"job": "4464023772d9", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<span style=\"color:red\">b</span>X<span style=\"color: red;\">c</span>d<br></div> | #X:1 | input  "], "errors": []}}
+{"job": "c8db49871ff0", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<span style=\"color:red\">b</span>X<span style=\"color:red\"><br></span><br>Y<span style=\"color:red\">c</span>d</div> | #Y:1 | input  "], "errors": []}}
+{"job": "255c784fa463", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<span style=\"color:red\">b</span><hr><span style=\"color:red\">c</span>d</div> | div:3 | input  "], "errors": []}}
+{"job": "9afc63a8ac82", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>aX<span style=\"color:red\">bc</span>d</div></div> | #aX:2 | input  "], "errors": []}}
+{"job": "9bcf3017d982", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<b>X</b><span style=\"color: red;\">bc</span>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "7aacac7cfc76", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>aX<span style=\"color: red;\">bc</span>d</div></div> | #aX:2 | input  "], "errors": []}}
+{"job": "8a29bca37dc8", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>aX</div><div>Y<span style=\"color:red\">bc</span>d</div></div> | #Y:1 | input  "], "errors": []}}
+{"job": "e333da98833d", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a</div><hr><div><span style=\"color:red\">bc</span>d</div></div> | div:2 | input  "], "errors": []}}
+{"job": "04fb6852056d", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<span style=\"color:red\">bc</span>Xd</div></div> | #Xd:1 | input  "], "errors": []}}
+{"job": "f61315ba28db", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<span style=\"color:red\">bc</span><b>X</b>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "eed8c7f575ce", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<span style=\"color:red\">bc</span>Xd</div></div> | #Xd:1 | input  "], "errors": []}}
+{"job": "8a0bfe499b42", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<span style=\"color:red\">bc</span>X</div><div>Yd</div></div> | #Yd:1 | input  "], "errors": []}}
+{"job": "33d32d056e1f", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<span style=\"color:red\">bc</span></div><hr><div>d</div></div> | div:2 | input  "], "errors": []}}
+{"job": "e9c3fa7c748b", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<a href=\"x\">bXc</a>d</div></div> | #bXc:2 | input  "], "errors": []}}
+{"job": "c3222fdbfbde", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<a href=\"x\">b</a><b>X</b><a href=\"x\">c</a>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "826b4fa91a2c", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<a href=\"x\">b</a>X<a href=\"x\">c</a>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "6032504c9a75", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<a href=\"x\">b</a>X</div><div>Y<a href=\"x\">c</a>d</div></div> | #Y:1 | input  "], "errors": []}}
+{"job": "defc41e58c0e", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<a href=\"x\">b</a></div><hr><div><a href=\"x\">c</a>d</div></div> | div:2 | input  "], "errors": []}}
+{"job": "7856119bede6", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<a href=\"x\">bXc</a>d</li></ul></div> | #bXc:2 | input  "], "errors": []}}
+{"job": "35bbe4ab5b23", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<a href=\"x\">b<b>X</b>c</a>d</li></ul></div> | #X:1 | input  "], "errors": []}}
+{"job": "c84744a549d7", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<a href=\"x\">b<a href=\"x\"><p style=\"display: inline !important;\">X</p></a><a href=\"x\">c</a>d<br></a></li></ul></div> | #X:1 | input  "], "errors": []}}
+{"job": "0a69932a1525", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<a href=\"x\">b<a href=\"x\"><p style=\"display: inline !important;\">X</p></a><br><br><a href=\"x\"><p style=\"display: inline !important;\">Y</p></a>c</a>d</li></ul></div> | #Y:1 | input  "], "errors": []}}
+{"job": "492b6eff82ba", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<a href=\"x\">b<hr>c</a>d</li></ul></div> | a:2 | input  "], "errors": []}}
+{"job": "9453bfa74941", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<a href=\"x\">bXc</a>d</div> | #bXc:2 | input  "], "errors": []}}
+{"job": "2c9628bcc9fc", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<a href=\"x\">b<b>X</b>c</a>d</div> | #X:1 | input  "], "errors": []}}
+{"job": "4f7803d73d22", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<a href=\"x\">b<a href=\"x\"><p style=\"display: inline !important;\">X</p></a><a href=\"x\">c</a>d<br></a></div> | #X:1 | input  "], "errors": []}}
+{"job": "a7cde939c4ba", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<a href=\"x\">b<a href=\"x\"><p style=\"display: inline !important;\">X</p></a><br><br><a href=\"x\"><p style=\"display: inline !important;\">Y</p></a>c</a>d</div> | #Y:1 | input  "], "errors": []}}
+{"job": "5c1b197f24bb", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<a href=\"x\">b<hr>c</a>d</div> | a:2 | input  "], "errors": []}}
+{"job": "191cb1533d28", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>aX<a href=\"x\">bc</a>d</div></div> | #aX:2 | input  "], "errors": []}}
+{"job": "9319f19ba1fc", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<b>X</b><a href=\"x\">bc</a>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "9672ddf2d12e", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>aX<a href=\"x\">bc</a>d</div></div> | #aX:2 | input  "], "errors": []}}
+{"job": "a27058c6e52a", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>aX</div><div>Y<a href=\"x\">bc</a>d</div></div> | #Y:1 | input  "], "errors": []}}
+{"job": "367bae952550", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a</div><hr><div><a href=\"x\">bc</a>d</div></div> | div:2 | input  "], "errors": []}}
+{"job": "f48276587911", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<a href=\"x\">bcX</a>d</div></div> | #bcX:3 | input  "], "errors": []}}
+{"job": "a1e646206387", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<a href=\"x\">bc</a><b>X</b>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "efaf19b17100", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<a href=\"x\">bc</a>Xd</div></div> | #Xd:1 | input  "], "errors": []}}
+{"job": "fb34fd81dadd", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<a href=\"x\">bc</a>X</div><div>Yd</div></div> | #Yd:1 | input  "], "errors": []}}
+{"job": "6a6e01df639c", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<a href=\"x\">bc</a></div><hr><div>d</div></div> | div:2 | input  "], "errors": []}}
+{"job": "06386e7f0de9", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<font color=\"red\">b</font>X<font color=\"red\">c</font>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "d36df1c19a76", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<font color=\"red\">b</font><b>X</b><font color=\"red\">c</font>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "510f826d02d3", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<font color=\"red\">b</font>X<font color=\"red\">c</font>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "77c312ad01c6", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<font color=\"red\">b</font>X</div><div>Y<font color=\"red\">c</font>d</div></div> | #Y:1 | input  "], "errors": []}}
+{"job": "19d38199755c", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<font color=\"red\">b</font></div><hr><div><font color=\"red\">c</font>d</div></div> | div:2 | input  "], "errors": []}}
+{"job": "821f409027f5", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<font color=\"red\">bXc</font>d</li></ul></div> | #bX:2 | input  "], "errors": []}}
+{"job": "7778fd79cd5c", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<font color=\"red\">b<b>X</b>c</font>d</li></ul></div> | #X:1 | input  "], "errors": []}}
+{"job": "f21128625249", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<font color=\"red\">bX<font color=\"red\">c</font>d<br></font></li></ul></div> | #bX:2 | input  "], "errors": []}}
+{"job": "dfffdf39f034", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<font color=\"red\">bX<br><br>Yc</font>d</li></ul></div> | #Yc:1 | input  "], "errors": []}}
+{"job": "eb64b457c3ea", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<font color=\"red\">b<hr>c</font>d</li></ul></div> | font:2 | input  "], "errors": []}}
+{"job": "17d0b4693dc3", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<font color=\"red\">b</font>X<font color=\"red\">c</font>d</div> | #X:1 | input  "], "errors": []}}
+{"job": "6564ffd9c576", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<font color=\"red\">b</font><b>X</b><font color=\"red\">c</font>d</div> | #X:1 | input  "], "errors": []}}
+{"job": "042a83bc243c", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<font color=\"red\">b</font>X<font color=\"red\">c</font>d<br></div> | #X:1 | input  "], "errors": []}}
+{"job": "68d25c7ea4ac", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<font color=\"red\">b</font>X<font color=\"red\"><br></font><br>Y<font color=\"red\">c</font>d</div> | #Y:1 | input  "], "errors": []}}
+{"job": "d855013aa4bc", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<font color=\"red\">b</font><hr><font color=\"red\">c</font>d</div> | div:3 | input  "], "errors": []}}
+{"job": "bd695a0f8377", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>aX<font color=\"red\">bc</font>d</div></div> | #aX:2 | input  "], "errors": []}}
+{"job": "dc67cfad7bf6", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<b>X</b><font color=\"red\">bc</font>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "440dd46e787d", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>aX<font color=\"red\">bc</font>d</div></div> | #aX:2 | input  "], "errors": []}}
+{"job": "cc1957e7bbb0", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>aX</div><div>Y<font color=\"red\">bc</font>d</div></div> | #Y:1 | input  "], "errors": []}}
+{"job": "33499192d31f", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a</div><hr><div><font color=\"red\">bc</font>d</div></div> | div:2 | input  "], "errors": []}}
+{"job": "5560ea057e18", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<font color=\"red\">bc</font>Xd</div></div> | #Xd:1 | input  "], "errors": []}}
+{"job": "3ffd99b5833e", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<font color=\"red\">bc</font><b>X</b>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "ea853da21bd8", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<font color=\"red\">bc</font>Xd</div></div> | #Xd:1 | input  "], "errors": []}}
+{"job": "755e5e0570a7", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<font color=\"red\">bc</font>X</div><div>Yd</div></div> | #Yd:1 | input  "], "errors": []}}
+{"job": "947164f19f0e", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<font color=\"red\">bc</font></div><hr><div>d</div></div> | div:2 | input  "], "errors": []}}
+{"job": "7dd6841ebba2", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<i class=\"k\">bXc</i>d</div></div> | #bXc:2 | input  "], "errors": []}}
+{"job": "596f9244cce1", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<i class=\"k\">b</i><b>X</b><i class=\"k\">c</i>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "e936f5b4a5a4", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<i class=\"k\">b</i>X<i class=\"k\">c</i>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "19ae9cc80d46", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<i class=\"k\">b</i>X</div><div><i class=\"k\">Yc</i>d</div></div> | #Yc:1 | input  "], "errors": []}}
+{"job": "30a3310c1a81", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<i class=\"k\">b</i></div><hr><div><i class=\"k\">c</i>d</div></div> | div:2 | input  "], "errors": []}}
+{"job": "f2cd0de7ba66", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<i class=\"k\">bXc</i>d</li></ul></div> | #bXc:2 | input  "], "errors": []}}
+{"job": "f1ec31b5fd91", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<i class=\"k\">b<b>X</b>c</i>d</li></ul></div> | #X:1 | input  "], "errors": []}}
+{"job": "88d9d919033a", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<i class=\"k\">bX<i class=\"k\">c</i>d<br></i></li></ul></div> | #bX:2 | input  "], "errors": []}}
+{"job": "868d9cbf902c", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<i class=\"k\">bX<br><br>Yc</i>d</li></ul></div> | #Yc:1 | input  "], "errors": []}}
+{"job": "95c677084259", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<i class=\"k\">b<hr>c</i>d</li></ul></div> | i:2 | input  "], "errors": []}}
+{"job": "e2123ba32c0e", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<i class=\"k\">bXc</i>d</div> | #bXc:2 | input  "], "errors": []}}
+{"job": "7384493962ba", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<i class=\"k\">b<b>X</b>c</i>d</div> | #X:1 | input  "], "errors": []}}
+{"job": "73fa123feac6", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<i class=\"k\">bX<i class=\"k\">c</i>d<br></i></div> | #bX:2 | input  "], "errors": []}}
+{"job": "bbedeb017f9a", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<i class=\"k\">bX<br><br>Yc</i>d</div> | #Yc:1 | input  "], "errors": []}}
+{"job": "a8ac41538f55", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<i class=\"k\">b<hr>c</i>d</div> | i:2 | input  "], "errors": []}}
+{"job": "72fccab88ca3", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>aX<i class=\"k\">bc</i>d</div></div> | #aX:2 | input  "], "errors": []}}
+{"job": "5b84fba52aaf", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<b>X</b><i class=\"k\">bc</i>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "0aef65c48c9a", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>aX<i class=\"k\">bc</i>d</div></div> | #aX:2 | input  "], "errors": []}}
+{"job": "a966010ac856", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>aX</div><div><i class=\"k\">Ybc</i>d</div></div> | #Ybc:1 | input  "], "errors": []}}
+{"job": "07cae0fed797", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a</div><hr><div><i class=\"k\">bc</i>d</div></div> | div:2 | input  "], "errors": []}}
+{"job": "4ab22de02470", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<i class=\"k\">bcX</i>d</div></div> | #bcX:3 | input  "], "errors": []}}
+{"job": "401e17325a59", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<i class=\"k\">bc</i><b>X</b>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "e48ce160b226", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<i class=\"k\">bc</i>Xd</div></div> | #Xd:1 | input  "], "errors": []}}
+{"job": "4d3c3b67471a", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<i class=\"k\">bc</i>X</div><div>Yd</div></div> | #Yd:1 | input  "], "errors": []}}
+{"job": "1ee66cb73c70", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<i class=\"k\">bc</i></div><hr><div>d</div></div> | div:2 | input  "], "errors": []}}
+{"job": "51cda63282fe", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<code><i>b</i></code>X<code><i>c</i></code>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "ca7ecd434659", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<code><i>b</i></code><b>X</b><code><i>c</i></code>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "ecd92b105b9d", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<code><i>b</i></code>X<code><i>c</i></code>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "ed16eb2098eb", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<code><i>b</i></code>X</div><div><code>Y<i>c</i></code>d</div></div> | #Y:1 | input  "], "errors": []}}
+{"job": "fd801e695adf", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<code><i>b</i></code></div><hr><div><code><i>c</i></code>d</div></div> | div:2 | input  "], "errors": []}}
+{"job": "8b690821233b", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<code><i>bXc</i></code>d</li></ul></div> | #bX:2 | input  "], "errors": []}}
+{"job": "6044f76ad78f", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<code><i>b<b>X</b>c</i></code>d</li></ul></div> | #X:1 | input  "], "errors": []}}
+{"job": "c30a4395165b", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<code><i>bX<code><i>c</i></code>d<br></i></code></li></ul></div> | #bX:2 | input  "], "errors": []}}
+{"job": "f9278a872116", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<code><i>bX<br><br>Yc</i></code>d</li></ul></div> | #Yc:1 | input  "], "errors": []}}
+{"job": "1b607e1a364b", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<code><i>b<hr>c</i></code>d</li></ul></div> | i:2 | input  "], "errors": []}}
+{"job": "0f6c2218c5f7", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<code><i>b</i>X<i>c</i></code>d</div> | #X:1 | input  "], "errors": []}}
+{"job": "ff0dd37f4b79", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<code><i>b</i><b>X</b><i>c</i></code>d</div> | #X:1 | input  "], "errors": []}}
+{"job": "d4be73adf692", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<code><i>b</i>X<code><i>c</i></code>d<br></code></div> | #X:1 | input  "], "errors": []}}
+{"job": "2bc694e6788f", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<code><i>b</i>X<i><br></i><br>Y<i>c</i></code>d</div> | #Y:1 | input  "], "errors": []}}
+{"job": "7e90fdd6cf61", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<code><i>b</i><hr><i>c</i></code>d</div> | code:2 | input  "], "errors": []}}
+{"job": "b09acc74d7f9", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>aX<code><i>bc</i></code>d</div></div> | #aX:2 | input  "], "errors": []}}
+{"job": "ffd824e8b45a", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<b>X</b><code><i>bc</i></code>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "2de11bcab35b", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>aX<code><i>bc</i></code>d</div></div> | #aX:2 | input  "], "errors": []}}
+{"job": "539447c25489", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>aX</div><div><code>Y<i>bc</i></code>d</div></div> | #Y:1 | input  "], "errors": []}}
+{"job": "8bc1c22b1ba6", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a</div><hr><div><code><i>bc</i></code>d</div></div> | div:2 | input  "], "errors": []}}
+{"job": "fa5639607fb2", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<code><i>bc</i></code>Xd</div></div> | #Xd:1 | input  "], "errors": []}}
+{"job": "c9ff61be1a37", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<code><i>bc</i></code><b>X</b>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "7ee7b71bd2ab", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<code><i>bc</i></code>Xd</div></div> | #Xd:1 | input  "], "errors": []}}
+{"job": "9d7678402a08", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<code><i>bc</i></code>X</div><div>Yd</div></div> | #Yd:1 | input  "], "errors": []}}
+{"job": "a9bc2274c426", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<code><i>bc</i></code></div><hr><div>d</div></div> | div:2 | input  "], "errors": []}}
+{"job": "d9c345c7f484", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<i><code>b</code></i>X<i><code>c</code></i>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "e1654944d1e4", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<i><code>b</code></i><b>X</b><i><code>c</code></i>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "368dc28cd1ff", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<i><code>b</code></i>X<i><code>c</code></i>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "f6dbc8005b00", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<i><code>b</code></i>X</div><div>Y<i><code>c</code></i>d</div></div> | #Y:1 | input  "], "errors": []}}
+{"job": "59a0f6d2cdfc", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<i><code>b</code></i></div><hr><div><i><code>c</code></i>d</div></div> | div:2 | input  "], "errors": []}}
+{"job": "c66656992d41", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<i><code>bXc</code></i>d</li></ul></div> | #bX:2 | input  "], "errors": []}}
+{"job": "4691e8b7a9a1", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<i><code>b<b>X</b>c</code></i>d</li></ul></div> | #X:1 | input  "], "errors": []}}
+{"job": "389d571b1c2f", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<i><code>bX<i><code>c</code></i>d<br></code></i></li></ul></div> | #bX:2 | input  "], "errors": []}}
+{"job": "db7e74adee96", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<i><code>bX<br><br>Yc</code></i>d</li></ul></div> | #Yc:1 | input  "], "errors": []}}
+{"job": "f8d101d123b4", "answer": {"steps": [null, true, "<div contenteditable=\"\"><ul><li>a<i><code>b<hr>c</code></i>d</li></ul></div> | code:2 | input  "], "errors": []}}
+{"job": "222d9b9a5136", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<i><code>b</code></i>X<i><code>c</code></i>d</div> | #X:1 | input  "], "errors": []}}
+{"job": "4eb5f8678a50", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<i><code>b</code></i><b>X</b><i><code>c</code></i>d</div> | #X:1 | input  "], "errors": []}}
+{"job": "cfd980451449", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<i><code>b</code></i>X<i><code>c</code></i>d<br></div> | #X:1 | input  "], "errors": []}}
+{"job": "8f1001993f6c", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<i><code>b</code></i>X<i><code><br></code></i><br>Y<i><code>c</code></i>d</div> | #Y:1 | input  "], "errors": []}}
+{"job": "a0909274ef79", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<i><code>b</code></i><hr><i><code>c</code></i>d</div> | div:3 | input  "], "errors": []}}
+{"job": "5c7486d6a92b", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>aX<i><code>bc</code></i>d</div></div> | #aX:2 | input  "], "errors": []}}
+{"job": "f2757758cc7d", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<b>X</b><i><code>bc</code></i>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "680d5e9bb01a", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>aX<i><code>bc</code></i>d</div></div> | #aX:2 | input  "], "errors": []}}
+{"job": "ee8c546ea536", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>aX</div><div>Y<i><code>bc</code></i>d</div></div> | #Y:1 | input  "], "errors": []}}
+{"job": "5672bc823315", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a</div><hr><div><i><code>bc</code></i>d</div></div> | div:2 | input  "], "errors": []}}
+{"job": "7b12f4eae27a", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<i><code>bc</code></i>Xd</div></div> | #Xd:1 | input  "], "errors": []}}
+{"job": "7184e278e536", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<i><code>bc</code></i><b>X</b>d</div></div> | #X:1 | input  "], "errors": []}}
+{"job": "3760dcdfff83", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<i><code>bc</code></i>Xd</div></div> | #Xd:1 | input  "], "errors": []}}
+{"job": "0d326ec9f0f5", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<i><code>bc</code></i>X</div><div>Yd</div></div> | #Yd:1 | input  "], "errors": []}}
+{"job": "ba1fa129182f", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>a<i><code>bc</code></i></div><hr><div>d</div></div> | div:2 | input  "], "errors": []}}
+{"job": "bf8999b2a974", "answer": {"steps": [null, true, "<div contenteditable=\"\"><p id=\"q\">aXb</p></div> | #aXb:2 | input  "], "errors": []}}
+{"job": "7132559a83d7", "answer": {"steps": [null, true, "<div contenteditable=\"\"><p id=\"q\">a</p><hr><p id=\"q\">b</p></div> | div:2 | input  "], "errors": []}}
+{"job": "3af2efefc493", "answer": {"steps": [null, true, "<div contenteditable=\"\"><p id=\"q\">aX</p><p id=\"q\">Yb</p></div> | #Yb:1 | input  "], "errors": []}}

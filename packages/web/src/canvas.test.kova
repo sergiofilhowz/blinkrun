@@ -1,0 +1,602 @@
+import jsvm
+import std::testing
+
+// What a script does with a context, one statement after the other:
+// `fillStyle='red';fillRect(1,1,3,3)`.
+fn (s: mut Stage)->draw(context: jsvm::Value, script: String) {
+    for line in script.split(";") {
+        let statement: String = line.trim()
+        if statement == "" {
+            continue
+        }
+        let open: ?usize = statement.index_of("(")
+        let equals: ?usize = statement.index_of("=")
+        if equals != null && (open == null || equals < open) {
+            let key: jsvm::Key = s.tab.vm->key(statement[..<equals])
+            let value: jsvm::Value = s->literal(statement[(equals + 1)..])
+            let done: !jsvm::Thrown = s.tab.vm->set(mut s.tab.page, context, key, value)
+            if done.error != null {
+                panic("${statement} threw")
+            }
+        } else if open != null {
+            var args = List<jsvm::Value>.new()
+            for part in statement[(open + 1)..<(statement.len() - 1)].split("|") {
+                if part != "" {
+                    args->push(s->literal(part))
+                }
+            }
+            let result: jsvm::Value = s->call(context, statement[..<open], args)
+            if !result.is_undefined() {
+                panic("${statement}: ${s->show(result)}")
+            }
+        }
+    }
+}
+
+fn (s: mut Stage)->literal(text: String) jsvm::Value {
+    if text.starts_with("'") {
+        return s->text(text[1..<(text.len() - 1)])
+    }
+    match text {
+        "true" => return jsvm::TRUE
+        "false" => return jsvm::Value.boolean(false)
+        _ => {}
+    }
+    let number: ?f64 = f64.parse(text)
+    if number == null {
+        panic("no literal: ${text}")
+    }
+    return jsvm::Value.number(number)
+}
+
+struct Painted {
+    canvas: jsvm::Value,
+    context: jsvm::Value,
+}
+
+fn (s: mut Stage)->canvas(width: u32, height: u32) Painted {
+    let document: jsvm::Value = s->global("document")
+    let name: jsvm::Value = s->text("canvas")
+    let canvas: jsvm::Value = s->call(document, "createElement", [name])
+    s->draw(canvas, "width=${width};height=${height}")
+    let kind: jsvm::Value = s->text("2d")
+    let context: jsvm::Value = s->call(canvas, "getContext", [kind])
+    if !context.is_object() {
+        panic("no context")
+    }
+    return Painted{ canvas: canvas, context: context }
+}
+
+// All px as `aabbggrr`, equal neighbours counted: `00000000*8 ff0000ff`.
+fn (s: mut Stage)->pixels(context: jsvm::Value, width: u32, height: u32) List<u32> {
+    let zero = jsvm::Value.int(0)
+    let w = jsvm::Value.int(i32(width))
+    let h = jsvm::Value.int(i32(height))
+    let image: jsvm::Value = s->call(context, "getImageData", [zero, zero, w, h])
+    let data: jsvm::Value = s->get(image, "data")
+    let bytes: List<u8> = s.bytes(data)
+    var out = List<u32>.new()
+    for i in 0..<(bytes.len() / 4) {
+        var px: u32 = 0
+        for k in 0..<4 {
+            px |= u32(bytes[4 * i + usize(k)]) << (8 * u32(k))
+        }
+        out->push(px)
+    }
+    return out
+}
+
+fn pixels_text(pixels: []u32) String {
+    var out = ""
+    var i: usize = 0
+    for i < pixels.len() {
+        var end: usize = i + 1
+        for end < pixels.len() && pixels[end] == pixels[i] {
+            end += 1
+        }
+        if i > 0 {
+            out->push(' ')
+        }
+        for digit in 0..<8 {
+            out->push("0123456789abcdef"[usize((pixels[i] >> (28 - 4 * u32(digit))) & 15)])
+        }
+        if end > i + 1 {
+            out->append("*${end - i}")
+        }
+        i = end
+    }
+    return out
+}
+
+fn read_pixels(text: String) List<u32> {
+    var out = List<u32>.new()
+    for word in text.words() {
+        var px: u32 = 0
+        for i in 0..<8 {
+            px = px * 16 + hex_value(word[usize(i)])
+        }
+        let count: usize = usize.parse(word[8..].trim_prefix("*")) ?? 1
+        for _ in 0..<count {
+            out->push(px)
+        }
+    }
+    return out
+}
+
+// Nothing when a drawing looks as in Chromium: no channel is further from `wanted` than `far`.
+fn (s: mut Stage)->differs(script: String, wanted: String, far: i32) String {
+    let it: Painted = s->canvas(8, 8)
+    s->draw(it.context, script)
+    return s->unlike(it, script, wanted, far)
+}
+
+fn (s: mut Stage)->unlike(it: Painted, script: String, wanted: String, far: i32) String {
+    let found: List<u32> = s->pixels(it.context, 8, 8)
+    if is_close(found, read_pixels(wanted), far) {
+        return ""
+    }
+    return "\n${script}\n  is     ${pixels_text(found)}\n  wanted ${wanted}"
+}
+
+fn is_close(a: []u32, b: []u32, far: i32) bool {
+    if a.len() != b.len() {
+        return false
+    }
+    for i, one in a {
+        for k in 0..<4 {
+            let shift: u32 = 8 * u32(k)
+            let by: i32 = i32((one >> shift) & 255) - i32((b[i] >> shift) & 255)
+            if by > far || by < -far {
+                return false
+            }
+        }
+    }
+    return true
+}
+
+fn hex_value(c: u8) u32 {
+    if c <= '9' {
+        return u32(c) - 48
+    }
+    return u32(c) - 87
+}
+
+// Sets a property to one text after the other; what it reads as each time where that isn't
+// `wanted`.
+fn (s: mut Stage)->misread(
+    context: jsvm::Value,
+    name: String,
+    texts: []String,
+    wanted: []String,
+) String {
+    var out = ""
+    for i, text in texts {
+        s->set(context, name, text)
+        let read: String = s->shown(context, name)
+        if read != wanted[i] {
+            out->append("\n${name} = ${text}\n  is     ${read}\n  wanted ${wanted[i]}")
+        }
+    }
+    return out
+}
+
+test "what a script set reads as in Chromium" {
+    var s = Stage.at("https://a.test/")
+    let it: Painted = s->canvas(300, 150)
+    s->attach(it.canvas)
+    var wrong = ""
+    wrong->append(
+        s->misread(
+            it.context,
+            "fillStyle",
+            [
+                "red",
+                "#abc8",
+                "rgba(1,2,3,.5)",
+                "rgb(1 2 3 / 0.1)",
+                "hsl(120 50% 50%)",
+                "currentcolor",
+                "color(srgb 1 0 0)",
+                "color(display-p3 1 0 0 / .4)",
+                "oklch(0.7 0.1 30)",
+                "lab(50 20 10)",
+                "nope",
+                "transparent",
+                "inherit",
+            ],
+            [
+                "#ff0000",
+                "rgba(170, 187, 204, 0.533)",
+                "rgba(1, 2, 3, 0.5)",
+                "rgba(1, 2, 3, 0.1)",
+                "#40bf40",
+                "#000000",
+                "color(srgb 1 0 0)",
+                "color(display-p3 1 0 0 / 0.4)",
+                "oklch(0.7 0.1 30)",
+                "lab(50 20 10)",
+                "lab(50 20 10)",
+                "rgba(0, 0, 0, 0)",
+                "rgba(0, 0, 0, 0)",
+            ],
+        ),
+    )
+    wrong->append(
+        s->misread(
+            it.context,
+            "fillStyle",
+            [
+                "CanvasText",
+                "rgba(1,2,3,0.123456)",
+                "color-mix(in srgb, red, blue)",
+                "light-dark(red,blue)",
+                "rgb(none 1 2)",
+                "rgb(10.6 2 3)",
+                "RED ",
+                "rgba(0,0,0,0.5)",
+                "rgba(10,20,30,0.004)",
+                "color(srgb-linear 1 .5 .2)",
+            ],
+            [
+                "#000000",
+                "rgba(1, 2, 3, 0.12)",
+                "color(srgb 0.5 0 0.5)",
+                "color(srgb 0.5 0 0.5)",
+                "#000102",
+                "#0b0203",
+                "#ff0000",
+                "rgba(0, 0, 0, 0.5)",
+                "rgba(10, 20, 30, 0.004)",
+                "color(srgb-linear 1 0.5 0.2)",
+            ],
+        ),
+    )
+    wrong->append(
+        s->misread(
+            it.context,
+            "font",
+            [
+                "bold 14px Arial",
+                "italic small-caps 700 20px/1.5 \"My Font\", serif",
+                "600 12pt sans-serif",
+                "14px",
+                "x",
+                "inherit",
+                "1.5em Foo",
+                "120% bar",
+                "oblique 10deg 10px a",
+                "condensed 10px a",
+                "10px \"A B\",C D",
+                "lighter 10px a",
+                "larger a",
+                "italic 10px system-ui, -apple-system, \"Segoe UI\"",
+                "0px a",
+                "-1px a",
+                "10px var(--x)",
+                "calc(10px + 2px) serif",
+                "500 10px a",
+                "normal 400 10px a",
+                "xx-small a",
+                "10.123456px a",
+                "10px 'x\"y'",
+                "10PX Arial",
+                "10px Arial, ARIAL",
+                "2vw a",
+                "font 10px a",
+                "10px a b c",
+                "10px initial",
+            ],
+            [
+                "bold 14px Arial",
+                "italic bold small-caps 20px \"My Font\", serif",
+                "600 16px sans-serif",
+                "600 16px sans-serif",
+                "600 16px sans-serif",
+                "600 16px sans-serif",
+                "24px Foo",
+                "19.2px bar",
+                "10px a",
+                "10px a",
+                "10px \"A B\", \"C D\"",
+                "100 10px a",
+                "19.2px a",
+                "italic 10px system-ui, -apple-system, \"Segoe UI\"",
+                "0px a",
+                "0px a",
+                "0px a",
+                "12px serif",
+                "500 10px a",
+                "10px a",
+                "9px a",
+                "10.1235px a",
+                "10px \"x\\\"y\"",
+                "10px Arial",
+                "10px Arial, ARIAL",
+                "25.6px a",
+                "25.6px a",
+                "10px \"a b c\"",
+                "10px \"a b c\"",
+            ],
+        ),
+    )
+    wrong->append(
+        s->misread(
+            it.context,
+            "letterSpacing",
+            ["3px", "1em", "1", "x", "-2px", "10%", "calc(1px + 2px)", "normal"],
+            ["3px", "1em", "1em", "1em", "-2px", "-2px", "-2px", "-2px"],
+        ),
+    )
+    wrong->append(
+        s->misread(
+            it.context,
+            "fontKerning",
+            ["none", "x", "NORMAL", "normal"],
+            ["none", "none", "none", "normal"],
+        ),
+    )
+    wrong->append(
+        s->misread(
+            it.context,
+            "fontStretch",
+            ["condensed", "75%", "x"],
+            ["condensed", "condensed", "condensed"],
+        ),
+    )
+    wrong->append(
+        s->misread(
+            it.context,
+            "filter",
+            [
+                "blur(3px)",
+                "none",
+                "x",
+                "",
+                "brightness(50%) blur(1em)",
+                "drop-shadow(1px 2px 3px red)",
+                "url(#a)",
+            ],
+            [
+                "blur(3px)",
+                "none",
+                "none",
+                "none",
+                "brightness(50%) blur(1em)",
+                "drop-shadow(1px 2px 3px red)",
+                "url(#a)",
+            ],
+        ),
+    )
+    wrong->append(
+        s->misread(
+            it.context,
+            "lineCap",
+            ["round", "x", "Square", "square"],
+            ["round", "round", "round", "square"],
+        ),
+    )
+    wrong->append(
+        s->misread(
+            it.context,
+            "globalCompositeOperation",
+            [
+                "copy",
+                "x",
+                "lighter",
+                "plus-lighter",
+                "plus-darker",
+                "darker",
+                "multiply",
+                "source-over",
+            ],
+            ["copy", "copy", "lighter", "lighter", "lighter", "lighter", "multiply", "source-over"],
+        ),
+    )
+    testing::expect(wrong == "")
+}
+
+fn (s: mut Stage)->attach(node: jsvm::Value) {
+    let document: jsvm::Value = s->global("document")
+    let root: jsvm::Value = s->get(document, "documentElement")
+    let body: jsvm::Value = s->get(document, "body")
+    if body.is_object() {
+        s->call(body, "append", [node])
+    } else if root.is_object() {
+        s->call(root, "append", [node])
+    } else {
+        s->call(document, "append", [node])
+    }
+}
+
+// What Chromium 145 showed for each script on a canvas of 8 by 8 px.
+struct DrawingCase {
+    script: String,
+    // How much a channel may differ.
+    far: i32,
+    wanted: String,
+}
+
+fn drawings() List<DrawingCase> {
+    return List<DrawingCase>.from([
+        DrawingCase{
+            script: "fillStyle='red';fillRect(1.25|1.5|3|3)",
+            far: 1,
+            wanted: "00000000*9 600000ff 800000ff*2 200000ff 00000000*4 c00000ff ff0000ff*2 400000ff 00000000*4 c00000ff ff0000ff*2 400000ff 00000000*4 600000ff 800000ff*2 200000ff 00000000*27",
+        },
+        DrawingCase{
+            script: "fillStyle='red';fillRect(0|0|8|8);clearRect(1.25|1.5|3|3)",
+            far: 0,
+            wanted: "ff0000ff*17 00000000*3 ff0000ff*5 00000000*3 ff0000ff*5 00000000*3 ff0000ff*28",
+        },
+        DrawingCase{
+            script: "fillStyle='red';shadowColor='rgba(0,0,255,.5)';shadowOffsetX=3;fillRect(1|1|3|3)",
+            far: 1,
+            wanted: "00000000*9 ff0000ff*3 80ff0000*3 00000000*2 ff0000ff*3 80ff0000*3 00000000*2 ff0000ff*3 80ff0000*3 00000000*33",
+        },
+        DrawingCase{
+            script: "globalAlpha=0.5;fillStyle='rgba(255,0,0,.5)';shadowColor='rgba(0,0,255,.5)';shadowOffsetX=1;fillRect(1|1|3|3)",
+            far: 2,
+            wanted: "00000000*9 400000ff 584600b9*2 20ff0000 00000000*4 400000ff 584600b9*2 20ff0000 00000000*4 400000ff 584600b9*2 20ff0000 00000000*35",
+        },
+        DrawingCase{
+            script: "fillStyle='red';fillRect(0|0|4|4);globalCompositeOperation='source-in';fillStyle='blue';fillRect(2|2|4|4)",
+            far: 0,
+            wanted: "00000000*18 ffff0000*2 00000000*6 ffff0000*2 00000000*36",
+        },
+        DrawingCase{
+            script: "fillStyle='red';fillRect(0|0|4|4);globalCompositeOperation='copy';fillStyle='blue';fillRect(2|2|4|4)",
+            far: 0,
+            wanted: "00000000*18 ffff0000*4 00000000*4 ffff0000*4 00000000*4 ffff0000*4 00000000*4 ffff0000*4 00000000*18",
+        },
+        DrawingCase{
+            script: "fillStyle='red';fillRect(0|0|8|8);beginPath();rect(1|1|4|4);clip();globalCompositeOperation='copy';fillStyle='blue';fillRect(2|2|4|4)",
+            far: 0,
+            wanted: "ff0000ff*9 00000000*4 ff0000ff*4 00000000 ffff0000*3 ff0000ff*4 00000000 ffff0000*3 ff0000ff*4 00000000 ffff0000*3 ff0000ff*27",
+        },
+        DrawingCase{
+            script: "fillStyle='red';fillRect(0|0|4|4);globalCompositeOperation='source-in';fillStyle='blue';shadowColor='lime';shadowOffsetX=1;fillRect(2|2|4|4)",
+            far: 0,
+            wanted: "00000000*19 ffff0000 00000000*7 ffff0000 00000000*36",
+        },
+        DrawingCase{
+            script: "fillStyle='red';fillRect(0|0|8|8);globalCompositeOperation='multiply';fillStyle='#8080ff';shadowColor='lime';shadowOffsetX=1;fillRect(2|2|4|4)",
+            far: 0,
+            wanted: "ff0000ff*18 ff000080 ff000000*4 ff0000ff*3 ff000080 ff000000*4 ff0000ff*3 ff000080 ff000000*4 ff0000ff*3 ff000080 ff000000*4 ff0000ff*17",
+        },
+        DrawingCase{
+            script: "filter='invert(1)';fillStyle='red';fillRect(2|2|4|4)",
+            far: 0,
+            wanted: "00000000*18 ffffff00*4 00000000*4 ffffff00*4 00000000*4 ffffff00*4 00000000*4 ffffff00*4 00000000*18",
+        },
+        DrawingCase{
+            script: "filter='opacity(.5)';shadowColor='lime';shadowOffsetX=1;fillStyle='red';fillRect(2|2|4|4)",
+            far: 1,
+            wanted: "00000000*18 7f0000ff bf0055aa*3 7f00ff00 00000000*3 7f0000ff bf0055aa*3 7f00ff00 00000000*3 7f0000ff bf0055aa*3 7f00ff00 00000000*3 7f0000ff bf0055aa*3 7f00ff00 00000000*17",
+        },
+        DrawingCase{
+            script: "strokeStyle='red';strokeRect(2|2|4|4)",
+            far: 3,
+            wanted: "00000000*9 400000ff 800000ff*4 400000ff 00000000*2 800000ff c00000ff 800000ff*2 bf0000ff 800000ff 00000000*2 800000ff*2 00000000*2 7f0000ff 800000ff 00000000*2 800000ff*2 00000000*2 7f0000ff 800000ff 00000000*2 800000ff bf0000ff 7f0000ff*2 bf0000ff 800000ff 00000000*2 400000ff 800000ff*4 400000ff 00000000*9",
+        },
+    ])
+}
+
+test "shapes come out as in Chromium" {
+    var s = Stage.at("https://a.test/")
+    var wrong = ""
+    for it in drawings() {
+        wrong->append(s->differs(it.script, it.wanted, it.far))
+    }
+    testing::expect(wrong == "")
+}
+
+fn numbers(values: []f64) List<jsvm::Value> {
+    var out = List<jsvm::Value>.new()
+    for n in values {
+        out->push(jsvm::Value.number(n))
+    }
+    return out
+}
+
+test "gradients" {
+    var s = Stage.at("https://a.test/")
+    let it: Painted = s->canvas(8, 8)
+    let ends: List<jsvm::Value> = numbers([0.0, 0.0, 8.0, 0.0])
+    let line: jsvm::Value = s->call(it.context, "createLinearGradient", ends)
+    s->draw(line, "addColorStop(0|'red');addColorStop(1|'rgba(0,0,255,0)')")
+    s->put(it.context, "fillStyle", line)
+    s->draw(it.context, "fillRect(0|0|8|1)")
+    let wanted = "ef0f00ef cf3000d0 af4f00af 8f700090 708d006d 50af0050 30cf0030 10ef0010 00000000*56"
+    testing::expect(s->unlike(it, "a gradient", wanted, 3) == "")
+    let read: jsvm::Value = s->get(it.context, "fillStyle")
+    testing::expect(read == line)
+}
+
+test "pixels in and out" {
+    var s = Stage.at("https://a.test/")
+    let it: Painted = s->canvas(8, 8)
+    let data: jsvm::Value = s->make("ImageData", numbers([2.0, 2.0]))
+    let bytes: jsvm::Value = s->get(data, "data")
+    let px: [4]u32 = [0x80ff0000, 0x01020304, 0xffffffff, 0x40404040]
+    for i, one in px {
+        for k in 0..<4 {
+            let place: jsvm::Key = s.tab.vm->key("${4 * i + usize(k)}")
+            let value = jsvm::Value.number(f64((one >> (8 * u32(k))) & 255))
+            let set: !jsvm::Thrown = s.tab.vm->set(mut s.tab.page, bytes, place, value)
+            testing::expect(set.error == null)
+        }
+    }
+    for at in [
+        [1.0, 1.0, 0.0, 0.0, 2.0, 2.0],
+        [5.0, 5.0, 1.0, 1.0, -1.0, -1.0],
+        [4.0, 0.0, 0.0, 1.0, 5.0, 5.0],
+    ] {
+        var args: List<jsvm::Value> = numbers(at)
+        args->insert_at(0, data)
+        s->call(it.context, "putImageData", args)
+    }
+    let wanted = "00000000*9 80ff0000 01000000 00000000 ffffffff 40404040 00000000*3 ffffffff 40404040 00000000*26 80ff0000 00000000*18"
+    testing::expect(s->unlike(it, "putImageData", wanted, 0) == "")
+}
+
+fn (s: mut Stage)->put(object: jsvm::Value, name: String, value: jsvm::Value) {
+    let key: jsvm::Key = s.tab.vm->key(name)
+    let done: !jsvm::Thrown = s.tab.vm->set(mut s.tab.page, object, key, value)
+    if done.error != null {
+        panic("a setter threw")
+    }
+}
+
+// Two px of a diagonal, red and blue.
+fn (s: mut Stage)->diagonal() Painted {
+    let small: Painted = s->canvas(2, 2)
+    s->draw(small.context, "fillStyle='red';fillRect(0|0|1|1);fillStyle='blue';fillRect(1|1|1|1)")
+    return small
+}
+
+test "one canvas in another" {
+    var s = Stage.at("https://a.test/")
+    let it: Painted = s->canvas(8, 8)
+    let small: Painted = s->diagonal()
+    let places: [3]List<f64> = [
+        List<f64>.from([0.0, 0.0, 4.0, 4.0]),
+        List<f64>.from([1.0, 1.0, 1.0, 1.0, 4.0, 4.0, 4.0, 4.0]),
+        List<f64>.from([0.0, 0.0, 2.0, 2.0, 4.0, 0.0, 4.0, 4.0]),
+    ]
+    for i, at in places {
+        s->put(it.context, "imageSmoothingEnabled", jsvm::Value.boolean(i == 2))
+        var args: List<jsvm::Value> = numbers(at)
+        args->insert_at(0, small.canvas)
+        s->call(it.context, "drawImage", args)
+    }
+    // What the small one shows later changes nothing.
+    s->draw(small.context, "fillRect(0|0|2|2)")
+    let wanted = "ff0000ff*2 00000000*2 ff0000ff bf0000ff 3f0000ff 00000000 ff0000ff*2 00000000*2 bf0000ff 9f1800e5 5f7e007e 3fff0000 00000000*2 ffff0000*2 3f0000ff 5f7e007e 9fe50018 bfff0000 00000000*2 ffff0000*2 00000000 3fff0000 bfff0000 ffff0000 00000000*4 ffff0000*4 00000000*4 ffff0000*4 00000000*4 ffff0000*4 00000000*4 ffff0000*4"
+    testing::expect(s->unlike(it, "drawImage", wanted, 1) == "")
+}
+
+test "patterns" {
+    var s = Stage.at("https://a.test/")
+    let it: Painted = s->canvas(8, 8)
+    let small: Painted = s->diagonal()
+    for i, how in ["repeat", "repeat-x", "repeat-y", "no-repeat"] {
+        let text: jsvm::Value = s->text(how)
+        let pattern: jsvm::Value = s->call(it.context, "createPattern", [small.canvas, text])
+        s->put(it.context, "fillStyle", pattern)
+        s->draw(it.context, "fillRect(${(i % 2) * 4}|${(i / 2) * 4}|4|4)")
+    }
+    let wanted = "ff0000ff 00000000 ff0000ff 00000000 ff0000ff 00000000 ff0000ff 00000000*2 ffff0000 00000000 ffff0000 00000000 ffff0000 00000000 ffff0000 ff0000ff 00000000 ff0000ff 00000000*6 ffff0000 00000000 ffff0000 00000000*4 ff0000ff 00000000*8 ffff0000 00000000*6 ff0000ff 00000000*8 ffff0000 00000000*6"
+    testing::expect(s->unlike(it, "patterns", wanted, 0) == "")
+}
+
+test "what a canvas is as a file" {
+    var s = Stage.at("https://a.test/")
+    let it: Painted = s->canvas(2, 1)
+    s->draw(it.context, "fillStyle='red';fillRect(0|0|1|1)")
+    let url: jsvm::Value = s->call(it.canvas, "toDataURL", [])
+    let text: String = s->show(url)
+    testing::expect(text.starts_with("data:image/png;base64,iVBORw0KGgo"))
+    let nothing: Painted = s->canvas(0, 5)
+    let none: jsvm::Value = s->call(nothing.canvas, "toDataURL", [])
+    testing::expect(s->show(none) == "data:,")
+}

@@ -1,0 +1,281 @@
+import dom::names
+import jsvm
+
+// The commands for formats: `bold` and its kin, colors and fonts.
+
+// Null for a command that is none of these.
+fn (p: mut Page)->run_format(vm: mut jsvm::Vm, name: String, value: String) ?bool {
+    match name {
+        "bold" => p->toggle_look(mut vm, "font-weight", "bold", "normal", "formatBold")
+        "italic" => p->toggle_look(mut vm, "font-style", "italic", "normal", "formatItalic")
+        "subscript" => {
+            p->toggle_look(mut vm, "vertical-align", "sub", "baseline", "formatSubscript")
+        }
+        "superscript" => {
+            p->toggle_look(mut vm, "vertical-align", "super", "baseline", "formatSuperscript")
+        }
+        "underline" => p->toggle_line(mut vm, "underline", "formatUnderline")
+        "strikethrough" => p->toggle_line(mut vm, "line-through", "formatStrikeThrough")
+        "forecolor" => p->apply_value(mut vm, "color", value)
+        "backcolor", "hilitecolor" => p->apply_value(mut vm, "background-color", value)
+        "fontname" => p->apply_value(mut vm, "font-family", value)
+        "fontsize" => {
+            let word: ?String = size_word(value)
+            if word == null {
+                return false
+            }
+            p->apply_value(mut vm, "font-size", word)
+        }
+        "removeformat" => p->remove_formats(mut vm)
+        "createlink" => return p->create_link(mut vm, value)
+        "unlink" => p->remove_links(mut vm)
+        "stylewithcss" => p.input.styles_with_css = lower_ascii(value) != "false"
+        // It says the opposite of its name.
+        "usecss" => p.input.styles_with_css = lower_ascii(value) == "false"
+        "defaultparagraphseparator" => {
+            match lower_ascii(value) {
+                "div" => p.input.parts_with_p = false
+                "p" => p.input.parts_with_p = true
+                _ => {}
+            }
+        }
+        _ => return null
+    }
+    return true
+}
+
+// Ctrl+B and its kin; false where text has no formats.
+fn (p: mut Page)->run_format_key(vm: mut jsvm::Vm, name: String) bool {
+    let how: String
+    let command: String
+    match name {
+        "ToggleBold" => {
+            how = "formatBold"
+            command = "bold"
+        }
+        "ToggleItalic" => {
+            how = "formatItalic"
+            command = "italic"
+        }
+        "ToggleUnderline" => {
+            how = "formatUnderline"
+            command = "underline"
+        }
+        _ => return false
+    }
+    let host: u32 = p.edited_host()
+    if host == 0 || p.focused_field() != 0 || !p.is_richly_editable(host) {
+        return false
+    }
+    if p->ask_before_input(mut vm, host, how, null, p.chosen_range(), jsvm::NULL) {
+        p->ensure_layout()
+        p->run_format(mut vm, command, "")
+    }
+    return true
+}
+
+// ---- what is put on ---------------------------------------------------------------------------------------------------------------------
+
+// A format is taken off when all that is selected has it, and put on otherwise.
+fn (p: mut Page)->toggle_look(
+    vm: mut jsvm::Vm,
+    name: String,
+    on: String,
+    off: String,
+    how: String,
+) {
+    let value: String
+    if p->presence_of(name, on) == Presence.Yes {
+        value = off.clone()
+    } else {
+        value = on.clone()
+    }
+    p->apply_look(
+        mut vm,
+        List<StyleValue>.from([StyleValue{ name: name.clone(), value: own value }]),
+        how,
+    )
+}
+
+// Lines go by where the selection begins, and the others there stay.
+fn (p: mut Page)->toggle_line(vm: mut jsvm::Vm, line: String, how: String) {
+    let at: ?StyledPlace = p->style_at_start()
+    if at == null {
+        return
+    }
+    let there: String = p->worn(at.element, LINES, at.waiting)
+    let value: String
+    if there == "none" {
+        value = line.clone()
+    } else if there == line {
+        value = "none"
+    } else if there.contains(line) {
+        value = lines_without(there, line)
+    } else {
+        value = lines_with(there, line)
+    }
+    p->apply_look(
+        mut vm,
+        List<StyleValue>.from([StyleValue{ name: LINES.clone(), value: own value }]),
+        how,
+    )
+}
+
+fn (p: mut Page)->apply_value(vm: mut jsvm::Vm, name: String, text: String) {
+    var look = List<StyleValue>.new()
+    let value: ?String = p->style_value(name, text)
+    if value != null {
+        look->push(StyleValue{ name: name.clone(), value: own value })
+    }
+    p->apply_look(mut vm, look, "")
+}
+
+// Gives what is selected a look; at a caret it waits for what is typed.
+fn (p: mut Page)->apply_look(vm: mut jsvm::Vm, look: []StyleValue, how: String) {
+    p->ensure_layout()
+    let now: ?Seen = p.seen_range()
+    if now == null {
+        return
+    }
+    if now.range.is_empty() {
+        p->wait_with(now, look)
+        return
+    }
+    // A value that isn't one changes nothing, and `input` tells of it all the same.
+    let from: EditStart = p->start_edit_in(now.root)
+    var job = FormatJob{
+        root: now.root,
+        look: look.clone(),
+        start: now.range.start,
+        end: now.range.end,
+        ..
+    }
+    if look.len() > 0 {
+        p->put_format(mut vm, mut job)
+    }
+    p->finish_format(mut vm, from, now, PlaceRange{ start: job.start, end: job.end }, how, null)
+}
+
+// What is typed at a caret will have a look, beside what waits there already.
+fn (p: mut Page)->wait_with(now: Seen, look: []StyleValue) {
+    var all: List<StyleValue> = p.waiting_look(now.at)
+    if look.len() == 0 {
+        all->clear()
+    }
+    for it in look {
+        put_value(mut all, it.name, it.value)
+    }
+    let left: List<StyleValue> = p->lacking(all, now.range.start.node, [], false)
+    if left.len() == 0 {
+        p.input.typing_style = null
+    } else {
+        p.input.typing_style = TypingStyle{ at: now.at, values: own left }
+    }
+}
+
+// An edit that leaves something selected.
+fn (p: mut Page)->finish_format(
+    vm: mut jsvm::Vm,
+    from: EditStart,
+    now: Seen,
+    left: PlaceRange,
+    how: String,
+    data: ?String,
+) {
+    p->settle_edit(mut vm)
+    let ends: PlaceRange = p.left_range(left, from.root, now.island)
+    let chosen: Chosen = ends.towards(p.selection.backward)
+    p->choose(chosen.anchor, chosen.focus)
+    let by = Edit{ how: how.clone(), data: data.clone(), .. }
+    p->tell_moved(from.stood, false)
+    p->remember_changes(from.mark, from.chosen, by)
+    p->tell_input(mut vm, from.root, by.how, by.data, jsvm::NULL)
+}
+
+// ---- links -----------------------------------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->create_link(vm: mut jsvm::Vm, address: String) bool {
+    p->ensure_layout()
+    let now: ?Seen = p.seen_range()
+    if address == "" || now == null {
+        return false
+    }
+    let from: EditStart = p->start_edit_in(now.root)
+    let link: u32 = p->new_element(TAG_A)
+    p.dom->set_attribute(link, names::HREF, address.clone())
+    if now.range.is_empty() {
+        // The address is the text of the link.
+        let text: u32 = p.dom->create_text(p.document, address.clone())
+        p.dom->append(link, text)
+        p->place_node(link, now.range.start)
+        p->settle_edit(mut vm)
+        let left = PlaceRange{ start: p.first_place(text), end: p.last_place(text) }
+        p->finish_format(mut vm, from, now, left, "insertLink", address)
+        return true
+    }
+    var job = FormatJob{
+        root: now.root,
+        look: List<StyleValue>.new(),
+        link: link,
+        start: now.range.start,
+        end: now.range.end,
+        ..
+    }
+    p->put_format(mut vm, mut job)
+    p->finish_format(
+        mut vm,
+        from,
+        now,
+        PlaceRange{ start: job.start, end: job.end },
+        "insertLink",
+        address,
+    )
+    return true
+}
+
+fn (p: mut Page)->remove_links(vm: mut jsvm::Vm) {
+    p->drop_elements(mut vm, List<StyleValue>.new(), Unwanted.Links, "")
+}
+
+// ---- without formats -----------------------------------------------------------------------------------------------------------------------
+
+// `removeFormat`: what text in the editor would have by itself, and none of the elements for
+// formats.
+fn (p: mut Page)->remove_formats(vm: mut jsvm::Vm) {
+    let now: ?Seen = p.seen_range()
+    var look = List<StyleValue>.new()
+    if now != null {
+        look = p->look_of(now.root)
+        for it in mut look {
+            if it.name == "background-color" {
+                it.value = "transparent"
+            }
+        }
+    }
+    p->drop_elements(mut vm, own look, Unwanted.Formats, "formatRemove")
+}
+
+fn (p: mut Page)->drop_elements(
+    vm: mut jsvm::Vm,
+    look: own List<StyleValue>,
+    unwanted: Unwanted,
+    how: String,
+) {
+    p->ensure_layout()
+    let now: ?Seen = p.seen_range()
+    if now == null || now.range.is_empty() {
+        return
+    }
+    let from: EditStart = p->start_edit_in(now.root)
+    var job = FormatJob{
+        root: now.root,
+        look: own look,
+        unwanted: unwanted,
+        only_removes: true,
+        start: now.range.start,
+        end: now.range.end,
+        ..
+    }
+    p->put_format(mut vm, mut job)
+    p->finish_format(mut vm, from, now, PlaceRange{ start: job.start, end: job.end }, how, null)
+}

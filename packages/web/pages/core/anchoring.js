@@ -1,0 +1,77 @@
+(async () => {
+  // Scroll anchoring: [scrollTop at once, two frames later, the events, what the step returned].
+  const out = {};
+  const wait = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  const style = document.head.appendChild(document.createElement("style"));
+  style.textContent = "nav{height:200px;width:300px;overflow-y:auto;position:relative} nav>div{height:30px} nav p{margin:0;font:10px/20px Arial}";
+  const run = async (name, top, f, html) => {
+    const nav = document.body.appendChild(document.createElement("nav"));
+    nav.innerHTML = html ?? Array.from({ length: 30 }, (_, i) => `<div id=r${i}>row ${i}</div>`).join("");
+    nav.scrollTop = top;
+    await wait();
+    const told = [];
+    nav.addEventListener("scroll", () => told.push("scroll " + nav.scrollTop));
+    nav.addEventListener("scrollend", () => told.push("end " + nav.scrollTop));
+    const add = (n, at) => { const d = document.createElement("div"); d.style.height = n + "px"; nav.insertBefore(d, at === undefined ? nav.firstChild : at === null ? null : typeof at === "number" ? nav.children[at] : at); return d; };
+    let r;
+    try { r = await f(nav, add); } catch (e) { r = String(e); }
+    const now = nav.scrollTop;
+    await wait(); await wait();
+    out[name] = [now, nav.scrollTop, told, r];
+    nav.remove();
+  };
+  await run("above", 100, (n, add) => { add(60); });
+  await run("above, read at once", 100, (n, add) => { add(60); return n.scrollTop; });
+  await run("below", 100, (n, add) => { add(60, 20); });
+  await run("at the start", 0, (n, add) => { add(60); });
+  await run("same task", 0, (n, add) => { n.scrollTop = 200; add(50); });
+  await run("none", 100, (n, add) => { n.style.overflowAnchor = "none"; add(60); });
+  await run("none on the rows", 100, (n, add) => { for (const c of n.children) c.style.overflowAnchor = "none"; add(60); });
+  await run("none on the first", 100, (n, add) => { n.children[3].style.overflowAnchor = "none"; n.children[4].style.overflowAnchor = "none"; add(60); });
+  await run("removed above", 100, (n) => { n.firstChild.remove(); });
+  await run("removed itself", 100, (n) => { n.children[3].remove(); });
+  await run("removed the first whole", 100, (n) => { n.children[4].remove(); });
+  await run("removed all seen", 90, (n) => { for (let i = 0; i < 7; i++) n.children[3].remove(); });
+  await run("grows above", 100, (n) => { n.firstChild.style.height = "100px"; });
+  await run("shrinks above", 100, (n) => { n.firstChild.style.height = "0"; });
+  await run("the first grows", 100, (n) => { n.children[3].style.height = "100px"; });
+  await run("anchor grows", 90, (n) => { n.children[3].style.height = "100px"; });
+  await run("margin of the anchor", 90, (n) => { n.children[3].style.marginTop = "40px"; });
+  await run("padding of the scroller", 90, (n) => { n.style.paddingTop = "40px"; });
+  await run("anchor colour and above", 90, (n, add) => { n.children[3].style.color = "red"; add(30); });
+  await run("anchor size and above", 90, (n, add) => { n.children[3].style.width = "50px"; add(30); });
+  await run("near the end", 700, (n) => { n.firstChild.remove(); n.firstChild.remove(); });
+  await run("at the end", 700, (n, add) => { add(60); });
+  await run("at the end, more below", 700, (n, add) => { add(60, null); });
+  await run("fraction", 100, (n, add) => { add(10.4); });
+  await run("fraction half", 100, (n, add) => { add(10.5); });
+  await run("twice", 100, async (n, add) => { add(20); n.scrollTop; add(30); return n.scrollTop; });
+  await run("many", 100, async (n, add) => { const l = []; for (let i = 0; i < 4; i++) { add(10.3); await wait(); l.push(n.scrollTop); } return l; });
+  await run("in the first partly", 100, (n) => { n.querySelector("p").before(Object.assign(document.createElement("p"), { textContent: "new" })); }, "<section>" + "<p>one</p>".repeat(40) + "</section>");
+  await run("text", 105, (n) => { n.querySelector("p").prepend("new", document.createElement("br")); }, "<p>" + "one<br>".repeat(40) + "</p>");
+  await run("one long text", 105, (n) => { n.prepend(Object.assign(document.createElement("p"), { textContent: "new" })); }, "<p>" + "word ".repeat(800) + "</p>");
+  await run("sticky first", 100, (n, add) => { add(60, 1); }, "<div style='position:sticky;top:0'>head</div>" + "<div>row</div>".repeat(30));
+  await run("absolute inside", 100, (n, add) => { add(60); }, "<div style='position:absolute;top:110px;height:20px'>abs</div>" + "<div>row</div>".repeat(30));
+  await run("absolute only", 100, (n, add) => { add(60); }, "<div style='position:absolute;top:110px;height:20px'>abs</div><div style='height:900px;overflow-anchor:none'>row</div>");
+  await run("transform above", 100, (n) => { n.children[0].style.transform = "translateY(50px)"; });
+  await run("display none above", 100, (n) => { n.children[0].style.display = "none"; });
+  await run("display none itself", 90, (n) => { n.children[3].style.display = "none"; });
+  await run("inline boxes", 100, (n) => { n.prepend(Object.assign(document.createElement("p"), { textContent: "new" })); }, "<p>" + "<span>one two </span><img width=20 height=20> ".repeat(300) + "</p>");
+  await run("position relative row", 90, (n, add) => { n.children[3].style.position = "relative"; add(30); });
+  await run("reordered", 90, (n) => { n.append(n.children[3]); });
+  await run("moved before", 90, (n) => { n.prepend(n.children[20]); });
+  await run("replaced contents", 90, (n) => { n.innerHTML = Array.from({ length: 31 }, (_, i) => `<div>row ${i}</div>`).join(""); });
+  await run("horizontal", 90, (n, add) => { n.scrollLeft = 50; add(30).style.width = "900px"; return n.scrollLeft; }, "<div style='width:900px'>row</div>".repeat(30));
+  await run("scroll padding", 95, (n, add) => { n.style.scrollPaddingTop = "50px"; n.children[4].style.overflowAnchor = "auto"; n.children[3].remove(); });
+  // The window's own.
+  document.body.insertAdjacentHTML("beforeend", "<div id=tall>" + "<div style='height:50px'>row</div>".repeat(60) + "</div>");
+  scrollTo(0, 500); await wait();
+  document.body.insertAdjacentHTML("afterbegin", "<div style='height:70px'>new</div>");
+  out.window = [scrollY]; await wait(); out.window.push(scrollY);
+  document.body.style.overflowAnchor = "none";
+  document.body.insertAdjacentHTML("afterbegin", "<div style='height:70px'>new</div>"); out.window.push(scrollY);
+  document.body.style.overflowAnchor = "";
+  document.documentElement.style.overflowAnchor = "none";
+  document.body.insertAdjacentHTML("afterbegin", "<div style='height:70px'>new</div>"); out.window.push(scrollY);
+  return out;
+})()

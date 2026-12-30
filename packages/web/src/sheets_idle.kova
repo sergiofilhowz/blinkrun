@@ -1,0 +1,52 @@
+import dom
+import dom::names
+
+// Sheets of documents that are in no window, as those `DOMParser` makes. They style nothing, so
+// nobody tells of what becomes of their `style` elements: a sheet is read when a script asks for
+// it.
+
+// Makes the entries of a tree's `style` elements what the elements say now.
+fn (p: mut Page)->read_idle_sheets(root: u32) {
+    if root == p.document || p.dom.node(root).kind != dom::NodeKind.Document {
+        return
+    }
+    var at: u32 = p.dom.next_in_tree(root, root)
+    for at != 0 {
+        if p.dom.node(at).name == names::STYLE {
+            p->read_idle_sheet(at)
+        }
+        at = p.dom.next_in_tree(at, root)
+    }
+}
+
+fn (p: mut Page)->read_idle_sheet(node: u32) {
+    if p.is_in_page(node) || p.dom.node(node).name != names::STYLE {
+        return
+    }
+    let kind: String = lower_ascii(p.dom.attribute(node, names::TYPE) ?? "")
+    let is_in_document: bool = p.dom.node(p.dom.root(node)).kind == dom::NodeKind.Document
+    if !is_in_document || (kind != "" && kind != "text/css") {
+        p->drop_sheet(node)
+        return
+    }
+    let text: String = p.child_text(node)
+    let known: ?usize = p.sheets.find(node)
+    if known != null && p.sheets.items[known].text == text {
+        return
+    }
+    p->drop_sheet(node)
+    let at: usize = p.sheets->entry_of(node)
+    p.sheets.items[at].idle = true
+    p.sheets.items[at].present = true
+    p.sheets.items[at].text = own text
+}
+
+// A tree is freed.
+fn (p: mut Page)->idle_sheets_forget(root: u32) {
+    for i in (0..<p.sheets.items.len()).reversed() {
+        let node: u32 = p.sheets.items[i].node
+        if p.sheets.items[i].idle && p.dom.root(node) == root {
+            p->drop_sheet(node)
+        }
+    }
+}

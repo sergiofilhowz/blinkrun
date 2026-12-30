@@ -1,0 +1,228 @@
+import web
+
+// Playwright's keyboard: what `press('Shift+A')` and `type('…')` press, and which keys are down.
+
+pub const ALT: u32 = 1
+pub const CONTROL: u32 = 2
+pub const META: u32 = 4
+pub const SHIFT: u32 = 8
+
+struct Key {
+    code: String,
+    key: String,
+    number: u32,
+    text: String,
+    location: u32,
+    // The key with shift, "" when it is the same.
+    shifted: String,
+}
+
+fn read_row(row: String) Key {
+    var parts = List<String>.new()
+    for part in row.split("\t") {
+        parts->push(part.clone())
+    }
+    return Key{
+        code: parts[0].clone(),
+        key: parts[1].clone(),
+        number: u32.parse(parts[2]) ?? 0,
+        text: parts[4].clone(),
+        location: u32.parse(parts[5]) ?? 0,
+        shifted: parts[3].clone(),
+    }
+}
+
+// The key of a code (`KeyA`), a name (`a`, `Enter`), or what it gives with shift (`A`). In the
+// order Playwright's table is filled: a later key takes a name from an earlier one. Only a code
+// heeds a shift that is down: `Shift+KeyA` is `A`, `Shift+a` stays `a`.
+fn find_key(name: String) ?Key {
+    let wanted: String
+    match name {
+        "Shift", "Control", "Alt", "Meta" => wanted = "${name}Left"
+        "\n", "\r" => wanted = "Enter"
+        "ControlOrMeta" => wanted = "ControlLeft"
+        _ => wanted = name.clone()
+    }
+    var found: ?Key = null
+    for row in LAYOUT {
+        if !row.contains(wanted) {
+            continue
+        }
+        let key: Key = read_row(row)
+        if key.code == wanted {
+            found = own key
+        } else if key.location == 0 && is_one_character(wanted) {
+            if key.shifted == wanted {
+                found = Key{
+                    code: key.code.clone(),
+                    key: key.shifted.clone(),
+                    number: key.number,
+                    text: key.shifted.clone(),
+                    location: 0,
+                    shifted: "",
+                }
+            } else if key.key == wanted {
+                var plain: Key = own key
+                plain.shifted = ""
+                found = own plain
+            }
+        }
+    }
+    return found
+}
+
+fn is_one_character(text: String) bool {
+    var n: usize = 0
+    for b in text.bytes() {
+        if (b & 0xC0) != 0x80 {
+            n += 1
+        }
+    }
+    return n == 1
+}
+
+pub struct Keyboard {
+    // `ALT` and so on, of those that are down.
+    pub modifiers: u32,
+    down: List<String>,
+}
+
+pub fn Keyboard.new() Keyboard {
+    return Keyboard{ modifiers: 0, down: List<String>.new() }
+}
+
+fn modifier_of(key: String) u32 {
+    match key {
+        "Alt" => return ALT
+        "Control" => return CONTROL
+        "Meta" => return META
+        "Shift" => return SHIFT
+        _ => return 0
+    }
+}
+
+// The key as it is with what is down now.
+fn (k: Keyboard).describe(name: String) ?Key {
+    let found: ?Key = find_key(name)
+    if found == null {
+        return null
+    }
+    var key: Key = found.clone()
+    if (k.modifiers & SHIFT) != 0 && key.shifted != "" {
+        key.key = key.shifted.clone()
+        key.text = key.shifted.clone()
+    }
+    if (k.modifiers & (ALT | CONTROL | META)) != 0 {
+        key.text = ""
+    }
+    return key
+}
+
+fn (k: Key).input(repeat: bool) web::KeyInput {
+    var code: String = k.code.clone()
+    if code == "AltGraph" {
+        // Playwright's name for a key that has none.
+        code = ""
+    }
+    var text: String = k.text.clone()
+    if text == "\0" {
+        // NumpadDecimal without shift: nothing is typed.
+        text = ""
+    }
+    return web::KeyInput{
+        key: k.key.clone(),
+        code: own code,
+        key_code: k.number,
+        location: k.location,
+        text: own text,
+        repeat: repeat,
+    }
+}
+
+// Presses a key down and leaves it so; false for a name that is none.
+pub fn (k: mut Keyboard)->press_down(tab: mut web::Tab, name: String) bool {
+    let key: ?Key = k.describe(name)
+    if key == null {
+        return false
+    }
+    let repeat: bool = k.down.contains(key.code)
+    if !repeat {
+        k.down->push(key.code.clone())
+    }
+    k.modifiers |= modifier_of(key.key)
+    tab->key(web::KeyKind.Down, key.input(repeat), k.modifiers)
+    return true
+}
+
+pub fn (k: mut Keyboard)->let_go(tab: mut web::Tab, name: String) bool {
+    let key: ?Key = k.describe(name)
+    if key == null {
+        return false
+    }
+    let code: String = key.code.clone()
+    k.modifiers &= ~modifier_of(key.key)
+    k.down->keep_where(fn(it: String) bool {
+        return it != code
+    })
+    var input: web::KeyInput = key.input(false)
+    if input.location == 3 {
+        // Playwright says of a release only a place, which has room for left and right, and not
+        // that the key is of the number pad.
+        input.location = 1
+    }
+    tab->key(web::KeyKind.Up, input, k.modifiers)
+    return true
+}
+
+// The keys of `Control+Shift+K`: a plus sign that ends a name stands between two, one that begins a
+// name is the key.
+pub fn split_keys(text: String) List<String> {
+    var out = List<String>.new()
+    var building: String = ""
+    for piece in characters(text) {
+        if piece == "+" && building != "" {
+            out->push(own building)
+            building = ""
+        } else {
+            building->append(piece)
+        }
+    }
+    out->push(own building)
+    return out
+}
+
+// The characters of a text, each as a text.
+pub fn characters(text: String) List<String> {
+    var out = List<String>.new()
+    let bytes: []u8 = text.bytes()
+    var at: usize = 0
+    for at < bytes.len() {
+        var end: usize = at + 1
+        for end < bytes.len() && (bytes[end] & 0xC0) == 0x80 {
+            end += 1
+        }
+        out->push(text[at..<end].clone())
+        at = end
+    }
+    return out
+}
+
+// Whether `type` presses a key for a character; others go in as text.
+pub fn has_key(character: String) bool {
+    return find_key(character) != null
+}
+
+// Brings the modifiers to what an action wants; gives those that were down.
+pub fn (k: mut Keyboard)->ensure(tab: mut web::Tab, wanted: u32) u32 {
+    let before: u32 = k.modifiers
+    let names: [4]String = ["Alt", "Control", "Meta", "Shift"]
+    for name in names {
+        let bit: u32 = modifier_of(name)
+        if (wanted & bit) != 0 && (k.modifiers & bit) == 0 {
+            k->press_down(mut tab, name)
+        } else if (wanted & bit) == 0 && (k.modifiers & bit) != 0 {
+            k->let_go(mut tab, name)
+        }
+    }
+    return before
+}

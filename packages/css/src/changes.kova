@@ -1,0 +1,360 @@
+import dom
+
+// What a change of style means for the boxes.
+
+fn (e: mut StyleEngine)->tell_change(
+    node: dom::NodeId,
+    pseudo: PseudoElement,
+    before: StyleId,
+    after: StyleId,
+) {
+    var kind: ChangeKind = e->kind_between(before, after)
+    if kind == ChangeKind.Paint && !e.tells_paint {
+        kind = ChangeKind.Layout
+    }
+    e.changes->push(
+        StyleChange{ node: node, pseudo: pseudo, before: before, after: after, kind: kind },
+    )
+}
+
+// How much of the work after it a change of style brings about.
+fn (e: mut StyleEngine)->kind_between(before: StyleId, after: StyleId) ChangeKind {
+    if before == 0 || after == 0 {
+        return ChangeKind.Tree
+    }
+    let key: u64 = (u64(before) << 32) | u64(after)
+    let known: ?ChangeKind = e.kinds.get(key)
+    if known != null {
+        return known
+    }
+    let a: Style = e.styles[usize(before)]
+    let b: Style = e.styles[usize(after)]
+    var kind: ChangeKind = ChangeKind.Paint
+    if (
+        a.zoom != b.zoom
+        || a.language != b.language
+        || a.author_background != b.author_background
+        || a.author_border != b.author_border
+    ) {
+        kind = ChangeKind.Layout
+    }
+    kind = kind.or(e.tables.kind_between_lists(a.rare, b.rare))
+    if kind != ChangeKind.Tree {
+        kind = kind.or(e.tables.kind_between_lists(a.inherited, b.inherited))
+    }
+    e.kinds->put(key, kind)
+    return kind
+}
+
+// Whether Chromium makes a layout of a change of style, after which it looks again at what is under
+// a mouse that stands still. It isn't what the boxes need: `transform` that comes to what stacks
+// already is none, and `text-shadow` is one. Measured in Chromium 145 with 60 properties and 16
+// styles.
+pub fn (e: mut StyleEngine)->lays_out(before: StyleId, after: StyleId) bool {
+    if before == after {
+        return false
+    }
+    if before == 0 || after == 0 {
+        return true
+    }
+    let key: u64 = (u64(before) << 32) | u64(after)
+    let known: ?bool = e.layouts.get(key)
+    if known != null {
+        return known
+    }
+    let made: bool = e.is_new_layout(e.styles[usize(before)], e.styles[usize(after)])
+    e.layouts->put(key, made)
+    return made
+}
+
+fn (e: StyleEngine).is_new_layout(a: Style, b: Style) bool {
+    if e.tables.stacks(a) != e.tables.stacks(b) || a.zoom != b.zoom || a.language != b.language {
+        return true
+    }
+    let is_still: bool = a.position == Position.Static && b.position == Position.Static
+    for property in e.tables.properties_between(a, b) {
+        match property {
+            P_TRANSFORM,
+            P_TRANSLATE,
+            P_ROTATE,
+            P_SCALE,
+            P_PERSPECTIVE,
+            P_FILTER,
+            P_BACKDROP_FILTER,
+            P_TRANSFORM_STYLE,
+            P_TRANSFORM_BOX,
+            P_WILL_CHANGE => {}
+            P_TOP, P_RIGHT, P_BOTTOM, P_LEFT => {
+                if !is_still {
+                    return true
+                }
+            }
+            P_TEXT_SHADOW => return true
+            P_BOX_SHADOW, P_OUTLINE_STYLE, P_OUTLINE_WIDTH, P_OUTLINE_OFFSET => {
+                if b.display == Display.Inline {
+                    return true
+                }
+            }
+            _ => {
+                let from: Value = e.tables.value_in(a, property)
+                let to: Value = e.tables.value_in(b, property)
+                if kind_of_property(property, from, to) != ChangeKind.Paint {
+                    return true
+                }
+            }
+        }
+    }
+    return false
+}
+
+// Whether a style makes a stacking context by itself: `contain` and its like aren't asked.
+fn (t: StyleTables).stacks(s: Style) bool {
+    if s.position == Position.Fixed || s.position == Position.Sticky {
+        return true
+    }
+    if s.position != Position.Static && !t.value_in(s, P_Z_INDEX).is_keyword(KW_AUTO) {
+        return true
+    }
+    // All bits but those of `scroll-position`, `contents` and the insets.
+    if s.opacity < 1.0 || s.preserve_3d || (s.will_change & 0b1010_0111) != 0 {
+        return true
+    }
+    for property in MAKES_STACKS {
+        if t.value_in(s, property) != t.computed_initials[usize(property)] {
+            return true
+        }
+    }
+    return false
+}
+
+const MAKES_STACKS: [11]u16 = [
+    P_TRANSFORM,
+    P_TRANSLATE,
+    P_ROTATE,
+    P_SCALE,
+    P_PERSPECTIVE,
+    P_FILTER,
+    P_BACKDROP_FILTER,
+    P_CLIP_PATH,
+    P_MASK_IMAGE,
+    P_MIX_BLEND_MODE,
+    P_ISOLATION,
+]
+
+fn (a: ChangeKind).or(b: ChangeKind) ChangeKind {
+    match a {
+        ChangeKind.Tree => return a
+        ChangeKind.Layout => {
+            if b == ChangeKind.Tree {
+                return b
+            }
+            return a
+        }
+        ChangeKind.Paint => return b
+    }
+}
+
+fn (t: StyleTables).kind_between_lists(before: u32, after: u32) ChangeKind {
+    var kind: ChangeKind = ChangeKind.Paint
+    if before == after {
+        return kind
+    }
+    let a: []RareValue = t.rare[usize(before)].items
+    let b: []RareValue = t.rare[usize(after)].items
+    var i: usize = 0
+    var j: usize = 0
+    for (i < a.len() || j < b.len()) && kind != ChangeKind.Tree {
+        let property: u16
+        if j == b.len() || (i < a.len() && a[i].property <= b[j].property) {
+            property = a[i].property
+        } else {
+            property = b[j].property
+        }
+        var from: Value = t.computed_initials[usize(property)]
+        var to: Value = from
+        if i < a.len() && a[i].property == property {
+            from = a[i].value
+            i += 1
+        }
+        if j < b.len() && b[j].property == property {
+            to = b[j].value
+            j += 1
+        }
+        if from != to {
+            kind = kind.or(kind_of_property(property, from, to))
+        }
+    }
+    return kind
+}
+
+fn kind_of_property(property: u16, from: Value, to: Value) ChangeKind {
+    match property {
+        P_DISPLAY,
+        P_POSITION,
+        P_FLOAT,
+        P_CONTENT,
+        P_QUOTES,
+        P_COUNTER_INCREMENT,
+        P_COUNTER_RESET,
+        P_COUNTER_SET,
+        P_LIST_STYLE_IMAGE,
+        P_LIST_STYLE_POSITION,
+        P_LIST_STYLE_TYPE,
+        P_COLUMN_COUNT,
+        P_COLUMN_WIDTH,
+        P_COLUMN_SPAN,
+        P_WRITING_MODE,
+        P_APPEARANCE,
+        P_CONTAINER_TYPE,
+        P_CONTAIN,
+        P_TRANSFORM_STYLE,
+        P_WILL_CHANGE,
+        P_CONTENT_VISIBILITY => return ChangeKind.Tree
+        // They change what the fixed and absolute boxes inside are placed in when they come or go.
+        P_TRANSFORM, P_TRANSLATE, P_ROTATE, P_SCALE, P_PERSPECTIVE, P_FILTER, P_BACKDROP_FILTER => {
+            if from.is_none() || to.is_none() {
+                return ChangeKind.Tree
+            }
+            return ChangeKind.Paint
+        }
+        P_VISIBILITY => {
+            if from.is_keyword(KW_COLLAPSE) || to.is_keyword(KW_COLLAPSE) {
+                return ChangeKind.Layout
+            }
+            return ChangeKind.Paint
+        }
+        P_ACCENT_COLOR,
+        P_ANIMATION_COMPOSITION,
+        P_ANIMATION_DELAY,
+        P_ANIMATION_DIRECTION,
+        P_ANIMATION_DURATION,
+        P_ANIMATION_FILL_MODE,
+        P_ANIMATION_ITERATION_COUNT,
+        P_ANIMATION_NAME,
+        P_ANIMATION_PLAY_STATE,
+        P_ANIMATION_RANGE_END,
+        P_ANIMATION_RANGE_START,
+        P_ANIMATION_TIMELINE,
+        P_ANIMATION_TIMING_FUNCTION,
+        P_BACKFACE_VISIBILITY,
+        P_BACKGROUND_ATTACHMENT,
+        P_BACKGROUND_BLEND_MODE,
+        P_BACKGROUND_CLIP,
+        P_BACKGROUND_COLOR,
+        P_BACKGROUND_IMAGE,
+        P_BACKGROUND_ORIGIN,
+        P_BACKGROUND_POSITION_X,
+        P_BACKGROUND_POSITION_Y,
+        P_BACKGROUND_REPEAT,
+        P_BACKGROUND_SIZE,
+        P_BORDER_BOTTOM_COLOR,
+        P_BORDER_BOTTOM_LEFT_RADIUS,
+        P_BORDER_BOTTOM_RIGHT_RADIUS,
+        P_BORDER_BOTTOM_STYLE,
+        P_BORDER_IMAGE_OUTSET,
+        P_BORDER_IMAGE_REPEAT,
+        P_BORDER_IMAGE_SLICE,
+        P_BORDER_IMAGE_SOURCE,
+        P_BORDER_IMAGE_WIDTH,
+        P_BORDER_LEFT_COLOR,
+        P_BORDER_LEFT_STYLE,
+        P_BORDER_RIGHT_COLOR,
+        P_BORDER_RIGHT_STYLE,
+        P_BORDER_TOP_COLOR,
+        P_BORDER_TOP_LEFT_RADIUS,
+        P_BORDER_TOP_RIGHT_RADIUS,
+        P_BORDER_TOP_STYLE,
+        P_BOX_SHADOW,
+        P_CARET_COLOR,
+        P_CLIP,
+        P_CLIP_PATH,
+        P_CLIP_RULE,
+        P_COLOR,
+        P_COLOR_INTERPOLATION,
+        P_COLOR_INTERPOLATION_FILTERS,
+        P_COLOR_SCHEME,
+        P_COLUMN_RULE_COLOR,
+        P_COLUMN_RULE_STYLE,
+        P_CURSOR,
+        P_FILL,
+        P_FILL_OPACITY,
+        P_FILL_RULE,
+        P_FLOOD_COLOR,
+        P_FLOOD_OPACITY,
+        P_IMAGE_RENDERING,
+        P_ISOLATION,
+        P_LIGHTING_COLOR,
+        P_MASK_CLIP,
+        P_MASK_COMPOSITE,
+        P_MASK_IMAGE,
+        P_MASK_MODE,
+        P_MASK_ORIGIN,
+        P_MASK_REPEAT,
+        P_MASK_SIZE,
+        P_MASK_TYPE,
+        P_MIX_BLEND_MODE,
+        P_OBJECT_FIT,
+        P_OBJECT_POSITION,
+        P_OPACITY,
+        P_OUTLINE_COLOR,
+        P_OUTLINE_OFFSET,
+        P_OUTLINE_STYLE,
+        P_OUTLINE_WIDTH,
+        P_OVERSCROLL_BEHAVIOR_X,
+        P_OVERSCROLL_BEHAVIOR_Y,
+        P_PAINT_ORDER,
+        P_PERSPECTIVE_ORIGIN,
+        P_POINTER_EVENTS,
+        P_RESIZE,
+        P_SCROLL_BEHAVIOR,
+        P_SCROLL_MARGIN_BOTTOM,
+        P_SCROLL_MARGIN_LEFT,
+        P_SCROLL_MARGIN_RIGHT,
+        P_SCROLL_MARGIN_TOP,
+        P_SCROLL_PADDING_BOTTOM,
+        P_SCROLL_PADDING_LEFT,
+        P_SCROLL_PADDING_RIGHT,
+        P_SCROLL_PADDING_TOP,
+        P_SCROLL_SNAP_ALIGN,
+        P_SCROLL_SNAP_STOP,
+        P_SCROLL_SNAP_TYPE,
+        P_SCROLLBAR_COLOR,
+        P_SHAPE_RENDERING,
+        P_STOP_COLOR,
+        P_STOP_OPACITY,
+        P_STROKE,
+        P_STROKE_DASHARRAY,
+        P_STROKE_DASHOFFSET,
+        P_STROKE_LINECAP,
+        P_STROKE_LINEJOIN,
+        P_STROKE_MITERLIMIT,
+        P_STROKE_OPACITY,
+        P_TEXT_DECORATION_COLOR,
+        P_TEXT_DECORATION_LINE,
+        P_TEXT_DECORATION_SKIP_INK,
+        P_TEXT_DECORATION_STYLE,
+        P_TEXT_DECORATION_THICKNESS,
+        P_TEXT_EMPHASIS_COLOR,
+        P_TEXT_SHADOW,
+        P_TEXT_UNDERLINE_OFFSET,
+        P_TEXT_UNDERLINE_POSITION,
+        P_TOUCH_ACTION,
+        P_TRANSFORM_ORIGIN,
+        P_TRANSITION_BEHAVIOR,
+        P_TRANSITION_DELAY,
+        P_TRANSITION_DURATION,
+        P_TRANSITION_PROPERTY,
+        P_TRANSITION_TIMING_FUNCTION,
+        P_USER_SELECT,
+        P_WEBKIT_MASK_POSITION_X,
+        P_WEBKIT_MASK_POSITION_Y,
+        P_WEBKIT_TAP_HIGHLIGHT_COLOR,
+        P_WEBKIT_TEXT_FILL_COLOR,
+        P_WEBKIT_TEXT_STROKE_COLOR,
+        P_WEBKIT_TEXT_STROKE_WIDTH,
+        P_WEBKIT_USER_DRAG,
+        P_WEBKIT_USER_MODIFY,
+        P_Z_INDEX => return ChangeKind.Paint
+        _ => return ChangeKind.Layout
+    }
+}

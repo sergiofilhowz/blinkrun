@@ -1,0 +1,32 @@
+parsed still	object | before:  | object | after: 
+parsed clone	object | before:  | object | after: input true; img
+parsed deep	object | before:  | object | after: input true; img
+parsed import	function | before: b true true | function | after: b true true; input true; img
+parsed move	object | before:  | object | after: input true; img
+parsed adopt	function | before: b true true | function | after: b true true; input true; img
+parsed text	function | before: b true true | function | after: b true true; input true; img
+set still	object | before:  | object | after: 
+set clone	object | before:  | object | after: input true; img
+set deep	object | before:  | object | after: input true; img
+set import	function | before: b true true | function | after: b true true; input true; img
+set move	object | before:  | object | after: input true; img
+set adopt	function | before: b true true | function | after: b true true; input true; img
+set text	function | before: b true true | function | after: b true true; input true; img
+nested still	object | before:  | object | after: 
+nested clone	object | before:  | object | after: input true; img
+nested deep	object | before:  | object | after: input true; img
+nested import	function | before: b true true | function | after: b true true; input true; img
+nested move	object | before:  | object | after: input true; img
+nested adopt	function | before: b true true | function | after: b true true; input true; img
+nested text	function | before: b true true | function | after: b true true; input true; img
+shadow unsafe	b true true; input true; img
+shadow far	b true true; input true; img
+shadow copy	b true true; input true; img; img
+shadow written	none
+pieces	toggle; here
+later	object 
+later_in	object 
+property	property,property
+far_template	function 1
+body	<p></p>
+window	object object

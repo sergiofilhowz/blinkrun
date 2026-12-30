@@ -1,0 +1,192 @@
+import jsvm
+
+// What nobody should use but Chromium has: `RegExp.$1`, `RegExp.lastMatch` and their like, which
+// tell of the last match. And `RegExp.escape`, which is new.
+
+fn install_regexp_statics(vm: mut Vm, c: Value) {
+    for name in ["input", "$_"] {
+        accessor(mut vm, c, name, last_input, set_last_input)
+    }
+    for name in ["lastMatch", "$&"] {
+        accessor(mut vm, c, name, last_match, set_nothing)
+    }
+    for name in ["lastParen", "$+"] {
+        accessor(mut vm, c, name, last_paren, set_nothing)
+    }
+    for name in ["leftContext", "$`"] {
+        accessor(mut vm, c, name, left_context, set_nothing)
+    }
+    for name in ["rightContext", "$'"] {
+        accessor(mut vm, c, name, right_context, set_nothing)
+    }
+    let groups: [9]jsvm::NativeFn = [
+        last_group_1,
+        last_group_2,
+        last_group_3,
+        last_group_4,
+        last_group_5,
+        last_group_6,
+        last_group_7,
+        last_group_8,
+        last_group_9,
+    ]
+    for i, f in groups {
+        accessor(mut vm, c, "$${i + 1}", f, set_nothing)
+    }
+    vm.library.roots[R_LAST_SUBJECT] = EMPTY
+    vm.library.last_groups = List<i32>.from([0, 0])
+}
+
+fn set_nothing(_: mut Vm, _: mut Host, _: Args) Value!Thrown {
+    return UNDEFINED
+}
+
+fn last_input(vm: mut Vm, _: mut Host, _: Args) Value!Thrown {
+    reads_only(mut vm)
+    let set: Value = vm.library.roots[R_LAST_INPUT]
+    if set.is_string() {
+        return set
+    }
+    return vm.library.roots[R_LAST_SUBJECT]
+}
+
+fn set_last_input(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: Value = try vm->to_string(mut host, vm.arg(args, 0))
+    vm.library.roots[R_LAST_INPUT] = v
+    return UNDEFINED
+}
+
+// Group `i` of the last match; empty for one that took no part.
+fn last_group(vm: mut Vm, i: usize) Value {
+    let s: Value = vm.library.roots[R_LAST_SUBJECT]
+    if i * 2 >= vm.library.last_groups.len() || vm.library.last_groups[i * 2] < 0 {
+        return EMPTY
+    }
+    let start = u32(vm.library.last_groups[i * 2])
+    return vm->substring(s, start, u32(vm.library.last_groups[i * 2 + 1]))
+}
+
+fn last_match(vm: mut Vm, _: mut Host, _: Args) Value!Thrown {
+    return last_group(mut vm, 0)
+}
+
+fn last_paren(vm: mut Vm, _: mut Host, _: Args) Value!Thrown {
+    let count: usize = vm.library.last_groups.len() / 2
+    if count < 2 {
+        return EMPTY
+    }
+    return last_group(mut vm, count - 1)
+}
+
+fn left_context(vm: mut Vm, _: mut Host, _: Args) Value!Thrown {
+    let s: Value = vm.library.roots[R_LAST_SUBJECT]
+    return vm->substring(s, 0, u32(vm.library.last_groups[0]))
+}
+
+fn right_context(vm: mut Vm, _: mut Host, _: Args) Value!Thrown {
+    let s: Value = vm.library.roots[R_LAST_SUBJECT]
+    return vm->substring(s, u32(vm.library.last_groups[1]), vm.string_length(s))
+}
+
+fn last_group_1(vm: mut Vm, _: mut Host, _: Args) Value!Thrown {
+    return last_group(mut vm, 1)
+}
+
+fn last_group_2(vm: mut Vm, _: mut Host, _: Args) Value!Thrown {
+    return last_group(mut vm, 2)
+}
+
+fn last_group_3(vm: mut Vm, _: mut Host, _: Args) Value!Thrown {
+    return last_group(mut vm, 3)
+}
+
+fn last_group_4(vm: mut Vm, _: mut Host, _: Args) Value!Thrown {
+    return last_group(mut vm, 4)
+}
+
+fn last_group_5(vm: mut Vm, _: mut Host, _: Args) Value!Thrown {
+    return last_group(mut vm, 5)
+}
+
+fn last_group_6(vm: mut Vm, _: mut Host, _: Args) Value!Thrown {
+    return last_group(mut vm, 6)
+}
+
+fn last_group_7(vm: mut Vm, _: mut Host, _: Args) Value!Thrown {
+    return last_group(mut vm, 7)
+}
+
+fn last_group_8(vm: mut Vm, _: mut Host, _: Args) Value!Thrown {
+    return last_group(mut vm, 8)
+}
+
+fn last_group_9(vm: mut Vm, _: mut Host, _: Args) Value!Thrown {
+    return last_group(mut vm, 9)
+}
+
+// ---- escape --------------------------------------------------------------------------
+
+fn regexp_escape(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    let s: Value = vm.arg(args, 0)
+    if !s.is_string() {
+        return vm->throw_type("input argument must be a string")
+    }
+    var out = Builder.new()
+    let u: jsvm::Units = vm->units(s)
+    var i: u32 = 0
+    for i < u.len() {
+        let cp: u32 = code_point_of(vm, u, i)
+        if cp > 0xFFFF {
+            out->push_code_point(cp)
+            i += 2
+            continue
+        }
+        // A digit or letter at the start could belong to an escape before the text.
+        if i == 0 && cp < 0x80 && digit_value(u16(cp)) < 36 {
+            out->push_hex_escape(cp)
+        } else {
+            out->push_escaped(cp)
+        }
+        i += 1
+    }
+    return try out.finish(mut vm)
+}
+
+fn (out: mut Builder)->push_escaped(cp: u32) {
+    match cp {
+        0x24, 0x28..=0x2B, 0x2E, 0x2F, 0x3F, 0x5B..=0x5E, 0x7B..=0x7D => {
+            out->push_unit(0x5C)
+            out->push_unit(u16(cp))
+        }
+        0x09 => out->push_ascii("\\t")
+        0x0A => out->push_ascii("\\n")
+        0x0B => out->push_ascii("\\v")
+        0x0C => out->push_ascii("\\f")
+        0x0D => out->push_ascii("\\r")
+        0x20..=0x23, 0x25..=0x27, 0x2C, 0x2D, 0x3A..=0x3E, 0x40, 0x60, 0x7E, 0xA0 => {
+            out->push_hex_escape(cp)
+        }
+        0xD800..=0xDFFF => out->push_hex_escape(cp)
+        _ => {
+            if cp > 0xFF && is_space_unit(u16(cp)) {
+                out->push_hex_escape(cp)
+            } else {
+                out->push_unit(u16(cp))
+            }
+        }
+    }
+}
+
+// `\x2d` or `\u2028`.
+fn (out: mut Builder)->push_hex_escape(cp: u32) {
+    let digits: String = "0123456789abcdef"
+    if cp <= 0xFF {
+        out->push_ascii("\\x")
+    } else {
+        out->push_ascii("\\u")
+        out->push_unit(u16(digits[usize(cp >> 12)]))
+        out->push_unit(u16(digits[usize((cp >> 8) & 15)]))
+    }
+    out->push_unit(u16(digits[usize((cp >> 4) & 15)]))
+    out->push_unit(u16(digits[usize(cp & 15)]))
+}

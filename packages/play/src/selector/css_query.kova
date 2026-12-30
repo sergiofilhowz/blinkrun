@@ -1,0 +1,849 @@
+import css
+import dom
+import play::aria
+import play::syntax
+import std
+import std::math
+import web
+
+// CSS selectors with Playwright's pseudo-classes, through shadow roots: `SelectorEvaluatorImpl`.
+
+// What a pseudo-class was given besides selectors.
+enum CallPlan {
+    Plain,
+    Text {
+        matcher: TextMatcher,
+    },
+    Layout {
+        distance: ?f64,
+    },
+    Index {
+        index: usize,
+    },
+}
+
+pub struct CssPlan {
+    css: syntax::CssSelector,
+    // One for each of `css.texts`.
+    compiled: List<css::Selectors>,
+    // By `PseudoCall.id`.
+    calls: List<CallPlan>,
+    // The whole selector, when CSS alone can answer it.
+    whole: ?css::Selectors,
+}
+
+struct Scope {
+    // Only what is below it matches.
+    node: u32,
+    // What `:scope` means when `node` is above it; else 0.
+    original: u32,
+    // Whether shadow trees are entered.
+    pierce: bool,
+}
+
+struct ListKey implements std::Equality, std::Hash {
+    call: u32,
+    node: u32,
+    original: u32,
+    pierce: bool,
+}
+
+// What one evaluation remembers.
+struct CssRun {
+    finds: Map<u32, Finds>,
+    lists: Map<ListKey, List<u32>>,
+    // The distance of elements that a layout pseudo-class took: the answer goes by it.
+    scores: Map<u32, f64>,
+}
+
+fn css_error(message: String) syntax::SelectorError {
+    return syntax::SelectorError{ message: "Error: ${message}" }
+}
+
+fn compile_css(text: String, atoms: mut dom::Atoms) css::Selectors!syntax::SelectorError {
+    let compiled: css::Selectors!css::SelectorError = css::parse_selectors(text, mut atoms)
+    if compiled.error != null {
+        return syntax::SelectorError{
+            message: "SyntaxError: Failed to execute 'querySelectorAll' on 'Document': '${text}' is not a valid selector.",
+        }
+    }
+    return compiled
+}
+
+fn expects_selectors(name: String, arguments: []syntax::Argument) !syntax::SelectorError {
+    if arguments.len() == 0 {
+        return css_error("\"${name}\" engine expects non-empty selector list")
+    }
+    for argument in arguments {
+        match argument {
+            syntax::Argument.Selector => {}
+            syntax::Argument.Text => return css_error("Malformed selector \"${argument.text}\"")
+            syntax::Argument.Number => {
+                return css_error("Malformed selector \"${argument.value:no_dot_zero}\"")
+            }
+        }
+    }
+}
+
+fn expects_text(name: String, arguments: []syntax::Argument) String!syntax::SelectorError {
+    if arguments.len() == 1 {
+        let only: syntax::Argument = arguments[0]
+        match only {
+            syntax::Argument.Text => return only.text.clone()
+            _ => {}
+        }
+    }
+    return css_error("\"${name}\" engine expects a single string")
+}
+
+fn expects_pattern(arguments: []syntax::Argument) TextMatcher!syntax::SelectorError {
+    var parts = List<String>.new()
+    for argument in arguments {
+        match argument {
+            syntax::Argument.Text => parts->push(argument.text.clone())
+            _ => {}
+        }
+    }
+    if parts.len() != arguments.len() || parts.len() == 0 || parts.len() > 2 {
+        return css_error("\"text-matches\" engine expects a regexp body and optional regexp flags")
+    }
+    if parts.len() == 1 {
+        parts->push("")
+    }
+    return try TextMatcher.regex(parts[0], parts[1])
+}
+
+fn plan_call(call: syntax::PseudoCall) CallPlan!syntax::SelectorError {
+    let given: List<syntax::Argument> = call.arguments
+    match call.class {
+        syntax::PseudoClass.Not => try expects_selectors("not", given)
+        syntax::PseudoClass.Is => try expects_selectors("is", given)
+        syntax::PseudoClass.Has => try expects_selectors("has", given)
+        syntax::PseudoClass.Light => try expects_selectors("light", given)
+        syntax::PseudoClass.Scope => {
+            if given.len() > 0 {
+                return css_error("\"scope\" engine expects no arguments")
+            }
+        }
+        syntax::PseudoClass.Visible => {
+            if given.len() > 0 {
+                return css_error("\"visible\" engine expects no arguments")
+            }
+        }
+        syntax::PseudoClass.Text => {
+            return CallPlan.Text{
+                matcher: TextMatcher.of(TextKind.Lax, try expects_text("text", given)),
+            }
+        }
+        syntax::PseudoClass.HasText => {
+            return CallPlan.Text{
+                matcher: TextMatcher.of(TextKind.Lax, try expects_text("has-text", given)),
+            }
+        }
+        syntax::PseudoClass.TextIs => {
+            return CallPlan.Text{
+                matcher: TextMatcher.of(TextKind.OwnRun, try expects_text("text-is", given)),
+            }
+        }
+        syntax::PseudoClass.TextMatches => {
+            return CallPlan.Text{ matcher: try expects_pattern(given) }
+        }
+        syntax::PseudoClass.NthMatch => {
+            if given.len() < 2 {
+                return css_error(
+                    "\"nth-match\" engine expects non-empty selector list and an index argument",
+                )
+            }
+            let last: syntax::Argument = given[given.len() - 1]
+            match last {
+                syntax::Argument.Number => {
+                    if last.value >= 1 {
+                        try expects_selectors("is", given[..<(given.len() - 1)])
+                        return CallPlan.Index{ index: usize(math::floor(last.value)) - 1 }
+                    }
+                }
+                _ => {}
+            }
+            return css_error("\"nth-match\" engine expects a one-based index as the last argument")
+        }
+        syntax::PseudoClass.Above,
+        syntax::PseudoClass.Below,
+        syntax::PseudoClass.LeftOf,
+        syntax::PseudoClass.RightOf,
+        syntax::PseudoClass.Near => return try plan_layout(call)
+    }
+    return CallPlan.Plain
+}
+
+fn side_name(class: syntax::PseudoClass) String {
+    match class {
+        syntax::PseudoClass.Above => return "above"
+        syntax::PseudoClass.Below => return "below"
+        syntax::PseudoClass.LeftOf => return "left-of"
+        syntax::PseudoClass.RightOf => return "right-of"
+        _ => return "near"
+    }
+}
+
+fn plan_layout(call: syntax::PseudoCall) CallPlan!syntax::SelectorError {
+    let given: List<syntax::Argument> = call.arguments
+    var distance: ?f64 = null
+    var selectors: usize = given.len()
+    if selectors > 0 {
+        let last: syntax::Argument = given[selectors - 1]
+        match last {
+            syntax::Argument.Number => {
+                distance = last.value
+                selectors -= 1
+            }
+            _ => {}
+        }
+    }
+    if selectors == 0 {
+        return css_error(
+            "\"${side_name(call.class)}\" engine expects a selector list and optional maximum distance in pixels",
+        )
+    }
+    try expects_selectors("is", given[..<selectors])
+    return CallPlan.Layout{ distance: distance }
+}
+
+fn plan_calls(c: syntax::Complex, calls: mut List<CallPlan>) !syntax::SelectorError {
+    for compound in c.compounds {
+        for call in compound.calls {
+            let plan: CallPlan = try plan_call(call)
+            for calls.len() <= usize(call.id) {
+                calls->push(CallPlan.Plain)
+            }
+            calls[usize(call.id)] = own plan
+            for argument in call.arguments {
+                match argument {
+                    syntax::Argument.Selector => try plan_calls(argument.selector, mut calls)
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
+pub fn CssPlan.of(
+    css: syntax::CssSelector,
+    source: String,
+    atoms: mut dom::Atoms,
+) CssPlan!syntax::SelectorError {
+    var compiled = List<css::Selectors>.new()
+    for text in css.texts {
+        compiled->push(try compile_css(text, mut atoms))
+    }
+    var calls = List<CallPlan>.new()
+    var plain: bool = true
+    for complex in css.alternatives {
+        try plan_calls(complex, mut calls)
+        plain = plain && complex.is_plain()
+    }
+    var whole: ?css::Selectors = null
+    if plain {
+        let all: css::Selectors!css::SelectorError = css::parse_selectors(source, mut atoms)
+        if all.error == null {
+            whole = own all
+        }
+    }
+    return CssPlan{ css: css.clone(), compiled: own compiled, calls: own calls, whole: own whole }
+}
+
+// ---- layout --------------------------------------------------------------------------------
+
+fn gap(distance: f64, limit: ?f64, extra: f64) ?f64 {
+    if distance < 0 || (limit != null && distance > limit) {
+        return null
+    }
+    return distance + extra
+}
+
+fn over(a: f64) f64 {
+    if a > 0 {
+        return a
+    }
+    return 0
+}
+
+// How well a box stands on a side of another: less is better, null not at all.
+fn box_score(side: syntax::PseudoClass, a: web::Rect, b: web::Rect, limit: ?f64) ?f64 {
+    let a_right: f64 = a.x + a.width
+    let a_bottom: f64 = a.y + a.height
+    let b_right: f64 = b.x + b.width
+    let b_bottom: f64 = b.y + b.height
+    let vertical: f64 = over(b_bottom - a_bottom) + over(a.y - b.y)
+    let horizontal: f64 = over(a.x - b.x) + over(b_right - a_right)
+    match side {
+        syntax::PseudoClass.RightOf => return gap(a.x - b_right, limit, vertical)
+        syntax::PseudoClass.LeftOf => return gap(b.x - a_right, limit, vertical)
+        syntax::PseudoClass.Above => return gap(b.y - a_bottom, limit, horizontal)
+        syntax::PseudoClass.Below => return gap(a.y - b_bottom, limit, horizontal)
+        _ => {
+            let score: f64 = (
+                over(a.x - b_right)
+                + over(b.x - a_right)
+                + over(b.y - a_bottom)
+                + over(a.y - b_bottom)
+            )
+            if score > (limit ?? 50) {
+                return null
+            }
+            return score
+        }
+    }
+}
+
+pub fn layout_score(
+    look: web::Look,
+    side: syntax::PseudoClass,
+    node: u32,
+    others: []u32,
+    limit: ?f64,
+) ?f64 {
+    let a: web::Rect = look.rect(node)
+    var best: ?f64 = null
+    for other in others {
+        if other == node {
+            continue
+        }
+        let score: ?f64 = box_score(side, a, look.rect(other), limit)
+        if score != null && (best == null || score < best) {
+            best = score
+        }
+    }
+    return best
+}
+
+// ---- matching ------------------------------------------------------------------------------
+
+// What `:scope` stands for.
+fn (s: Scope).meant() u32 {
+    if s.original != 0 {
+        return s.original
+    }
+    return s.node
+}
+
+fn widened(d: dom::Dom, scope: Scope) Scope {
+    if !d.is_element(scope.node) {
+        return scope
+    }
+    let above: u32 = aria::parent_or_host(d, scope.node)
+    if above == 0 {
+        return scope
+    }
+    let original: u32
+    if scope.original != 0 {
+        original = scope.original
+    } else {
+        original = scope.node
+    }
+    return Scope{ node: above, original: original, pierce: scope.pierce }
+}
+
+fn parent_in(d: dom::Dom, node: u32, scope: Scope) u32 {
+    if node == scope.node {
+        return 0
+    }
+    if !scope.pierce {
+        return d.parent_element(node)
+    }
+    return aria::parent_or_host(d, node)
+}
+
+fn previous_in(d: dom::Dom, node: u32, scope: Scope) u32 {
+    if node == scope.node {
+        return 0
+    }
+    return d.previous_element(node)
+}
+
+fn (e: mut Engine)->matches_any(
+    look: web::Look,
+    plan: CssPlan,
+    node: u32,
+    choices: []syntax::Argument,
+    scope: Scope,
+    run: mut CssRun,
+) bool {
+    for choice in choices {
+        match choice {
+            syntax::Argument.Selector => {
+                if e->matches_complex(look, plan, node, choice.selector, scope, mut run) {
+                    return true
+                }
+            }
+            _ => {}
+        }
+    }
+    return false
+}
+
+fn (e: mut Engine)->matches_complex(
+    look: web::Look,
+    plan: CssPlan,
+    node: u32,
+    c: syntax::Complex,
+    scope: Scope,
+    run: mut CssRun,
+) bool {
+    let inside: Scope
+    if c.has_scope() {
+        inside = widened(look.tree(), scope)
+    } else {
+        inside = scope
+    }
+    let last: usize = c.compounds.len() - 1
+    if !e->matches_compound(look, plan, node, c.compounds[last], inside, mut run) {
+        return false
+    }
+    return last == 0 || e->matches_before(look, plan, node, c, last - 1, inside, mut run)
+}
+
+fn (e: mut Engine)->matches_compound(
+    look: web::Look,
+    plan: CssPlan,
+    node: u32,
+    c: syntax::Compound,
+    scope: Scope,
+    run: mut CssRun,
+) bool {
+    if node == scope.node {
+        return false
+    }
+    if (
+        c.text != syntax::NO_TEXT
+        && !plan.compiled[usize(c.text)].matches(look.tree(), node, 0, look.states())
+    ) {
+        return false
+    }
+    for call in c.calls {
+        if !e->matches_call(look, plan, node, call, scope, mut run) {
+            return false
+        }
+    }
+    return true
+}
+
+// Whether the compounds up to `index` stand where they must before `node`.
+fn (e: mut Engine)->matches_before(
+    look: web::Look,
+    plan: CssPlan,
+    node: u32,
+    c: syntax::Complex,
+    index: usize,
+    scope: Scope,
+    run: mut CssRun,
+) bool {
+    let d: dom::Dom = look.tree()
+    let compound: syntax::Compound = c.compounds[index]
+    let sideways: bool = compound.combinator == 43 || compound.combinator == 126
+    let once: bool = compound.combinator == 43 || compound.combinator == 62
+    var at: u32 = node
+    for {
+        if sideways {
+            at = previous_in(d, at, scope)
+        } else {
+            at = parent_in(d, at, scope)
+        }
+        if at == 0 {
+            return false
+        }
+        if e->matches_compound(look, plan, at, compound, scope, mut run) {
+            if index == 0 || e->matches_before(look, plan, at, c, index - 1, scope, mut run) {
+                return true
+            }
+            // Going on in the same direction finds nothing that wasn't tried.
+            if c.compounds[index - 1].combinator == compound.combinator && !once {
+                return false
+            }
+        }
+        if once {
+            return false
+        }
+    }
+}
+
+fn (e: mut Engine)->matches_text(
+    look: web::Look,
+    node: u32,
+    id: u32,
+    m: TextMatcher,
+    run: mut CssRun,
+) TextMatch {
+    e.texts->know(look, node)
+    if !run.finds.contains(id) {
+        run.finds->put(id, e.texts.find(m))
+    }
+    return e.texts.match_of(look, node, m, run.finds.at(id))
+}
+
+fn (e: mut Engine)->matches_call(
+    look: web::Look,
+    plan: CssPlan,
+    node: u32,
+    call: syntax::PseudoCall,
+    scope: Scope,
+    run: mut CssRun,
+) bool {
+    let d: dom::Dom = look.tree()
+    let extra: CallPlan = plan.calls[usize(call.id)]
+    match call.class {
+        syntax::PseudoClass.Is => {
+            return e->matches_any(look, plan, node, call.arguments, scope, mut run)
+        }
+        syntax::PseudoClass.Not => {
+            return !e->matches_any(look, plan, node, call.arguments, scope, mut run)
+        }
+        syntax::PseudoClass.Has => {
+            return e->has_any(look, plan, node, call.arguments, scope, mut run)
+        }
+        syntax::PseudoClass.Light => {
+            let light = Scope{ node: scope.node, original: scope.original, pierce: false }
+            return e->matches_any(look, plan, node, call.arguments, light, mut run)
+        }
+        syntax::PseudoClass.Scope => {
+            let meant: u32 = scope.meant()
+            if d.node(meant).kind == dom::NodeKind.Document {
+                return node == d.document_element(meant)
+            }
+            return node == meant
+        }
+        syntax::PseudoClass.Visible => return aria::is_visible(look, node)
+        _ => {}
+    }
+    match extra {
+        CallPlan.Text => {
+            if call.class == syntax::PseudoClass.HasText {
+                e.texts->know(look, node)
+                if e.texts.is_mute(node) {
+                    return false
+                }
+                if !run.finds.contains(call.id) {
+                    run.finds->put(call.id, e.texts.find(extra.matcher))
+                }
+                return e.texts.fits(look, node, extra.matcher, run.finds.at(call.id))
+            }
+            let found: TextMatch = e->matches_text(look, node, call.id, extra.matcher, mut run)
+            if call.class == syntax::PseudoClass.TextIs {
+                return found != TextMatch.None
+            }
+            return found == TextMatch.Itself
+        }
+        CallPlan.Layout => {
+            var given: usize = call.arguments.len()
+            if extra.distance != null {
+                given -= 1
+            }
+            let key: ListKey = e->list_of(look, plan, call, given, scope, mut run)
+            let score: ?f64 = layout_score(
+                look,
+                call.class,
+                node,
+                run.lists.at(key),
+                extra.distance,
+            )
+            if score == null {
+                return false
+            }
+            run.scores->put(node, score)
+            return true
+        }
+        CallPlan.Index => {
+            let key: ListKey = e->list_of(
+                look,
+                plan,
+                call,
+                call.arguments.len() - 1,
+                scope,
+                mut run,
+            )
+            let list: List<u32> = run.lists.at(key)
+            return extra.index < list.len() && list[extra.index] == node
+        }
+        CallPlan.Plain => return false
+    }
+}
+
+// Finds what the first `given` arguments of a call match, once; it is in `run.lists` then.
+fn (e: mut Engine)->list_of(
+    look: web::Look,
+    plan: CssPlan,
+    call: syntax::PseudoCall,
+    given: usize,
+    scope: Scope,
+    run: mut CssRun,
+) ListKey {
+    let key = ListKey{
+        call: call.id,
+        node: scope.node,
+        original: scope.original,
+        pierce: scope.pierce,
+    }
+    if !run.lists.contains(key) {
+        let list: List<u32> = e->query_any(look, plan, call.arguments[..<given], scope, mut run)
+        run.lists->put(key, own list)
+    }
+    return key
+}
+
+// `:has()`: whether anything within `node` matches.
+fn (e: mut Engine)->has_any(
+    look: web::Look,
+    plan: CssPlan,
+    node: u32,
+    choices: []syntax::Argument,
+    outer: Scope,
+    run: mut CssRun,
+) bool {
+    let d: dom::Dom = look.tree()
+    let scope = Scope{ node: node, original: outer.original, pierce: outer.pierce }
+    for choice in choices {
+        match choice {
+            syntax::Argument.Selector => {
+                let first: u8 = choice.selector.compounds[0].combinator
+                let domain: u32
+                if choice.selector.has_scope() && (first == 43 || first == 126) {
+                    // `:has(+ x)` looks beside the element.
+                    domain = widened(d, scope).node
+                } else {
+                    domain = node
+                }
+                for below in elements_below(d, domain, scope.pierce) {
+                    if e->matches_complex(look, plan, below, choice.selector, scope, mut run) {
+                        return true
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    return false
+}
+
+// ---- querying --------------------------------------------------------------------------------
+
+// All elements below `root` in Playwright's order: the tree, then the shadow trees in it, one after
+// the other.
+pub fn elements_below(d: dom::Dom, root: u32, pierce: bool) List<u32> {
+    var out = List<u32>.new()
+    add_elements(d, root, pierce && d.shadows.len() > 0, mut out)
+    return out
+}
+
+fn add_elements(d: dom::Dom, root: u32, pierce: bool, out: mut List<u32>) {
+    let begin: usize = out.len()
+    var at: u32 = d.next_in_tree(root, root)
+    for at != 0 {
+        if d.is_element(at) {
+            out->push(at)
+        }
+        at = d.next_in_tree(at, root)
+    }
+    if !pierce {
+        return
+    }
+    let end: usize = out.len()
+    if d.node(root).shadow != 0 {
+        add_elements(d, d.node(root).shadow, pierce, mut out)
+    }
+    for i in begin..<end {
+        let shadow: u32 = d.node(out[i]).shadow
+        if shadow != 0 {
+            add_elements(d, shadow, pierce, mut out)
+        }
+    }
+}
+
+fn css_below(look: web::Look, selectors: css::Selectors, scope: Scope) List<u32> {
+    let d: dom::Dom = look.tree()
+    if !scope.pierce || d.shadows.len() == 0 {
+        return selectors.all(d, scope.node, look.states())
+    }
+    var out = List<u32>.new()
+    for node in elements_below(d, scope.node, true) {
+        if selectors.matches(d, node, 0, look.states()) {
+            out->push(node)
+        }
+    }
+    return out
+}
+
+fn (e: mut Engine)->query_any(
+    look: web::Look,
+    plan: CssPlan,
+    choices: []syntax::Argument,
+    scope: Scope,
+    run: mut CssRun,
+) List<u32> {
+    var out = List<u32>.new()
+    for choice in choices {
+        match choice {
+            syntax::Argument.Selector => {
+                out->append(e->query_complex(look, plan, choice.selector, scope, mut run))
+            }
+            _ => {}
+        }
+    }
+    if choices.len() > 1 {
+        e->sort_in_order(look, mut out)
+    }
+    return out
+}
+
+// What a pseudo-class finds by itself, in its own order; null for those that only judge.
+fn (e: mut Engine)->candidates_of(
+    look: web::Look,
+    plan: CssPlan,
+    call: syntax::PseudoCall,
+    scope: Scope,
+    run: mut CssRun,
+) ?List<u32> {
+    let d: dom::Dom = look.tree()
+    match call.class {
+        syntax::PseudoClass.Is => return e->query_any(look, plan, call.arguments, scope, mut run)
+        syntax::PseudoClass.Light => {
+            let light = Scope{ node: scope.node, original: scope.original, pierce: false }
+            return e->query_any(look, plan, call.arguments, light, mut run)
+        }
+        syntax::PseudoClass.Scope => {
+            var out = List<u32>.new()
+            let meant: u32 = scope.meant()
+            if d.is_element(meant) {
+                out->push(meant)
+            } else if (
+                d.node(meant).kind == dom::NodeKind.Document && d.document_element(meant) != 0
+            ) {
+                out->push(d.document_element(meant))
+            }
+            return out
+        }
+        syntax::PseudoClass.NthMatch => {
+            let extra: CallPlan = plan.calls[usize(call.id)]
+            var out = List<u32>.new()
+            match extra {
+                CallPlan.Index => {
+                    let key: ListKey = e->list_of(
+                        look,
+                        plan,
+                        call,
+                        call.arguments.len() - 1,
+                        scope,
+                        mut run,
+                    )
+                    let list: List<u32> = run.lists.at(key)
+                    if extra.index < list.len() {
+                        out->push(list[extra.index])
+                    }
+                }
+                _ => {}
+            }
+            return out
+        }
+        _ => return null
+    }
+}
+
+fn (e: mut Engine)->query_complex(
+    look: web::Look,
+    plan: CssPlan,
+    c: syntax::Complex,
+    outer: Scope,
+    run: mut CssRun,
+) List<u32> {
+    let d: dom::Dom = look.tree()
+    let scope: Scope
+    if c.has_scope() {
+        scope = widened(d, outer)
+    } else {
+        scope = outer
+    }
+    let last: usize = c.compounds.len() - 1
+    let compound: syntax::Compound = c.compounds[last]
+    // The call that gave the candidates, which needn't be asked again.
+    var used: ?u32 = null
+    var candidates = List<u32>.new()
+    if compound.text != syntax::NO_TEXT && (compound.css != "*" || compound.calls.len() == 0) {
+        candidates = css_below(look, plan.compiled[usize(compound.text)], scope)
+    } else {
+        for call in compound.calls {
+            let given: ?List<u32> = e->candidates_of(look, plan, call, scope, mut run)
+            if given != null {
+                candidates = own given
+                used = call.id
+                break
+            }
+        }
+        if used == null {
+            candidates = elements_below(d, scope.node, scope.pierce)
+        }
+    }
+    let outer_scores: Map<u32, f64> = run.scores.clone()
+    run.scores->clear()
+    var out = List<u32>.new()
+    for node in candidates {
+        var fits: bool = true
+        for call in compound.calls {
+            if (
+                (used == null || call.id != used)
+                && !e->matches_call(look, plan, node, call, scope, mut run)
+            ) {
+                fits = false
+                break
+            }
+        }
+        if fits && (last == 0 || e->matches_before(look, plan, node, c, last - 1, scope, mut run)) {
+            out->push(node)
+        }
+    }
+    if run.scores.len() > 0 {
+        sort_by_score(mut out, run.scores)
+    }
+    run.scores = own outer_scores
+    return out
+}
+
+struct Scored {
+    node: u32,
+    score: f64,
+    place: usize,
+}
+
+// Elements without a score go last.
+fn sort_by_score(nodes: mut List<u32>, scores: Map<u32, f64>) {
+    var list = List<Scored>.new()
+    for i in 0..<nodes.len() {
+        list->push(Scored{ node: nodes[i], score: scores.get(nodes[i]) ?? f64.INF, place: i })
+    }
+    list->sort_by(fn(a: Scored, b: Scored) bool {
+        return a.score < b.score || (a.score == b.score && a.place < b.place)
+    })
+    for i in 0..<nodes.len() {
+        nodes[i] = list[i].node
+    }
+}
+
+// `querySelectorAll` of a CSS part from `root`.
+pub fn (e: mut Engine)->css_all(look: web::Look, plan: CssPlan, root: u32, pierce: bool) List<u32> {
+    let d: dom::Dom = look.tree()
+    let scope = Scope{ node: root, original: 0, pierce: pierce }
+    let whole: ?css::Selectors = plan.whole
+    if whole != null && d.shadows.len() == 0 && d.node(root).kind == dom::NodeKind.Document {
+        return whole.all(d, root, look.states())
+    }
+    var run = CssRun{
+        finds: Map<u32, Finds>.new(),
+        lists: Map<ListKey, List<u32>>.new(),
+        scores: Map<u32, f64>.new(),
+    }
+    var out = List<u32>.new()
+    for c in plan.css.alternatives {
+        out->append(e->query_complex(look, plan, c, scope, mut run))
+    }
+    if plan.css.alternatives.len() > 1 {
+        e->sort_in_order(look, mut out)
+    }
+    return out
+}

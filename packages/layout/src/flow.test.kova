@@ -1,0 +1,166 @@
+import std::testing
+
+const STYLE_OF_FLOW: String = "<!DOCTYPE html><body style='margin: 0; font: 16px/20px Arial'><style>li { margin: 0 } td { padding: 0 } table { border-spacing: 0 }</style>"
+
+// The rects are Chromium's.
+test "a marker alone makes a line, and one beside an empty block among inline boxes none" {
+    let p: Page = Page.read(
+        "${STYLE_OF_FLOW}<li id=a></li><li id=b><div style='float: left; width: 5px; height: 5px'></div></li><li id=c><span><div></div></span></li>",
+    )
+    testing::expect(p.layout.bounding_rect(p.find("a")).h == 20.0)
+    testing::expect(p.layout.bounding_rect(p.find("b")).h == 20.0)
+    testing::expect(p.layout.bounding_rect(p.find("c")).h == 0.0)
+}
+
+test "a block that takes no room leaves the first line, and its indent, to come" {
+    let p: Page = Page.read(
+        "${STYLE_OF_FLOW}<div style='text-indent: 10px'><span><div></div><b id=a>x</b></span></div><div style='text-indent: 10px'><span><div>x</div><b id=b>x</b></span></div>",
+    )
+    testing::expect(p.layout.bounding_rect(p.find("a")).x == 10.0)
+    testing::expect(p.layout.bounding_rect(p.find("b")).x == 0.0)
+}
+
+test "a cell's height counts for percentages also of blocks among inline boxes" {
+    let p: Page = Page.read(
+        "${STYLE_OF_FLOW}<table><tr><td style='height: 40px'><span><div id=a style='height: 50%'></div></span></table>",
+    )
+    testing::expect(p.layout.bounding_rect(p.find("a")).h == 20.0)
+}
+
+test "relative offsets in percent are of the height that a ratio gives, not of the contents'" {
+    let p: Page = Page.read(
+        "${STYLE_OF_FLOW}<div style='width: 20px; aspect-ratio: 2'><div id=a style='height: 30px; position: relative; top: 50%'></div></div>",
+    )
+    testing::expect(p.layout.bounding_rect(p.find("a")).y == 5.0)
+}
+
+test "tables hold what is out of the flow when they contain layout or paint" {
+    let p: Page = Page.read(
+        "${STYLE_OF_FLOW}<table style='margin-left: 50px; contain: layout'><tr><td style='width: 30px; height: 30px'><i id=a style='position: absolute; inset: 0'></i></table>",
+    )
+    testing::expect(
+        p.layout.bounding_rect(p.find("a")) == Bounds{ x: 50.0, y: 0.0, w: 30.0, h: 30.0 },
+    )
+}
+
+test "a grid without contents that count has the sizes of its tracks" {
+    let p: Page = Page.read(
+        "${STYLE_OF_FLOW}<div id=a style='float: left; display: grid; grid-template-columns: 50px 1fr; contain: size'><p style='width: 90px'></p></div>",
+    )
+    testing::expect(p.layout.bounding_rect(p.find("a")).w == 50.0)
+}
+
+test "an inline box is never narrower than nothing" {
+    let p: Page = Page.read(
+        "${STYLE_OF_FLOW}<div style='padding-left: 50px'><span id=a><i style='display: inline-block; margin: 0 -8px'></i></span></div>",
+    )
+    let a: Bounds = p.layout.bounding_rect(p.find("a"))
+    testing::expect(a.x == 50.0 && a.w == 0.0)
+}
+
+test "in quirks mode a percentage goes by the next box of a known height, also through floats" {
+    for float in ["", "float:left", "display:inline-block", "overflow:hidden"] {
+        let text: String = "<div style='height:100px'><div style='${float}'><div id=a style='height:50%;width:10px'></div></div></div>"
+        let p: Page = Page.read(text)
+        testing::expect(p.layout.bounding_rect(p.find("a")).h == 50.0)
+        let standard: Page = Page.read("<!DOCTYPE html>${text}")
+        testing::expect(standard.layout.bounding_rect(standard.find("a")).h == 0.0)
+    }
+    let p: Page = Page.read(
+        "<div style='height:100px'><div style='display:flex'><div><div id=a style='height:50%'></div></div></div></div>",
+    )
+    testing::expect(p.layout.bounding_rect(p.find("a")).h == 0.0)
+}
+
+test "a list shows its options, not its own text and buttons" {
+    let p: Page = Page.read(
+        "${STYLE_OF_FLOW}<select id=s size=2>text<button id=b>b</button><option id=o>x</option>more</select>",
+    )
+    testing::expect(p.layout.box_of(p.find("b")) == 0)
+    testing::expect(
+        p.layout.bounding_rect(p.find("o")).y == p.layout.bounding_rect(p.find("s")).y + 1.0,
+    )
+}
+
+test "a -webkit-box knows nothing of align-self" {
+    let p: Page = Page.read(
+        "${STYLE_OF_FLOW}<div style='display: -webkit-box; width: 90px; height: 90px'><div id=a style='width: 10px; align-self: center'></div></div>",
+    )
+    testing::expect(p.layout.bounding_rect(p.find("a")).h == 90.0)
+}
+
+test "items on a line have their marker in it, and a flow-root item keeps margins in" {
+    let p: Page = Page.read(
+        "${STYLE_OF_FLOW}<div>a <span id=a style='display: inline list-item; list-style-type: decimal'>x</span></div><span id=b style='display: flow-root list-item'><div style='margin: 20px 0'>x</div></span>",
+    )
+    // "1. " and "x", 16 px each with the fonts of these tests.
+    testing::expect(p.layout.bounding_rect(p.find("a")).w == 4.0 * 16.0)
+    testing::expect(p.layout.bounding_rect(p.find("b")).h == 60.0)
+}
+
+test "-webkit-box-align places what is larger than the box as well" {
+    let p: Page = Page.read(
+        "${STYLE_OF_FLOW}<div style='display: -webkit-box; -webkit-box-align: end; width: 90px; height: 90px'><div id=a style='width: 10px; height: 50px'></div><div id=b style='width: 10px; height: 100px'></div></div>",
+    )
+    testing::expect(p.layout.bounding_rect(p.find("a")).y == 40.0)
+    testing::expect(p.layout.bounding_rect(p.find("b")).y == -10.0)
+}
+
+test "a percentage of 0 is one: it is of no known size while contents are measured" {
+    let p: Page = Page.read(
+        "${STYLE_OF_FLOW}<div id=a style='float: left'><div id=b style='width: calc(40px + 0%)'>xx</div></div>",
+    )
+    testing::expect(p.layout.bounding_rect(p.find("a")).w == 32.0)
+    testing::expect(p.layout.bounding_rect(p.find("b")).w == 40.0)
+}
+
+test "a control stays one piece on its line, and has no marker there" {
+    let p: Page = Page.read(
+        "${STYLE_OF_FLOW}<div>a<button id=b style='display: inline list-item; border: 0; padding: 0; font: inherit'>x</button></div><details id=d style='display: list-item; list-style-position: inside'><summary id=s>s</summary></details>",
+    )
+    testing::expect(p.layout.bounding_rect(p.find("b")).w == 16.0)
+    // The marker of a `details` has a line above its summary.
+    testing::expect(p.layout.bounding_rect(p.find("s")).y > p.layout.bounding_rect(p.find("d")).y)
+}
+
+test "what makes a stacking context" {
+    let p: Page = Page.read(
+        "${STYLE_OF_FLOW}<div id=a style='container-type: inline-size'></div><div id=b style='will-change: mask-image'></div><div id=c style='z-index: 1; opacity: 0.5'></div><div id=d style='z-index: 1'></div><div style='display: flex'><div id=e style='z-index: 1'></div><div style='display: contents'><div id=f style='z-index: -1'></div></div><div id=g></div></div><div style='display: -webkit-box'><div id=h style='z-index: 1'></div></div><div id=i style='position: relative; z-index: 2'></div>",
+    )
+    let of: Tree = p.layout.tree
+    for id in ["b", "c", "e", "f", "i"] {
+        testing::expect(of.stacks(of.box_of(p.find(id))))
+    }
+    for id in ["a", "d", "g", "h"] {
+        testing::expect(!of.stacks(of.box_of(p.find(id))))
+        testing::expect(of.z_of(of.box_of(p.find(id))) == 0)
+    }
+    testing::expect(of.z_of(of.box_of(p.find("c"))) == 0)
+    testing::expect(of.z_of(of.box_of(p.find("e"))) == 1)
+    testing::expect(of.z_of(of.box_of(p.find("f"))) == -1)
+    testing::expect(of.z_of(of.box_of(p.find("i"))) == 2)
+}
+
+test "an empty line is as thick as a full one for what is aligned in it out of flow" {
+    let p: Page = Page.read(
+        "${STYLE_OF_FLOW}<div><span><b id=a style='position: absolute; align-self: center; width: 9px; height: 8px'></b></span></div><div><span><b id=b style='position: absolute; align-self: end; width: 9px; height: 8px'></b></span></div>",
+    )
+    testing::expect(p.layout.bounding_rect(p.find("a")).y == 6.0)
+    testing::expect(p.layout.bounding_rect(p.find("b")).y == 12.0)
+}
+
+test "margins that are `auto` and edges of 0% make no line" {
+    let p: Page = Page.read(
+        "${STYLE_OF_FLOW}<div id=a><i style='margin: 0 auto; padding: 0 0%'></i></div><div id=b><i style='margin-left: 1px'></i></div>",
+    )
+    testing::expect(p.layout.bounding_rect(p.find("a")).h == 0.0)
+    testing::expect(p.layout.bounding_rect(p.find("b")).h == 20.0)
+}
+
+test "over a flipped line is its end" {
+    let p: Page = Page.read(
+        "${STYLE_OF_FLOW}<div style='writing-mode: vertical-lr'>x<i id=a style='padding: 0 3px 0 11px'>x</i></div>",
+    )
+    testing::expect(p.layout.bounding_rect(p.find("a")).x == -9.0)
+    testing::expect(p.layout.bounding_rect(p.find("a")).w == 30.0)
+}

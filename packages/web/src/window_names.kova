@@ -1,0 +1,97 @@
+import dom
+import dom::names
+import jsvm
+
+// `window.name` for child frames and elements: what a global that nobody declared may be.
+
+fn (p: mut Page)->named_on_window(vm: mut jsvm::Vm, name: jsvm::Value) ?jsvm::Value {
+    let text: String = vm.text(name)
+    if text == "" {
+        return null
+    }
+    let frame: u32 = p.child_named(text)
+    if frame != 0 {
+        return p->remote_window(mut vm, frame)
+    }
+    var found = List<u32>.new()
+    // One that was never made is nobody's id.
+    let atom: u32 = p.dom.atoms.find(text)
+    if atom != 0 {
+        var at: u32 = p.dom.any_with_id(atom)
+        for at != 0 {
+            if p.is_in_document(at) {
+                found->push(at)
+            }
+            at = p.dom.next_with_id(at)
+        }
+    }
+    for node in p.with_names {
+        let is_other: bool = atom == 0 || p.dom.node(node).id != atom
+        if is_other && p.has_window_name(node, text) && p.is_in_document(node) {
+            found->push(node)
+        }
+    }
+    match found.len() {
+        0 => return null
+        1 => return p->wrap_node(mut vm, found[0])
+        _ => {}
+    }
+    let name_of_all: u32 = p.dom.atoms->intern(text)
+    let list: u32 = p->live_collection(CollectionKind.WindowNamed, p.document, name_of_all, 0)
+    return p->wrap_html_collection(mut vm, list)
+}
+
+fn (p: Page).is_in_document(node: u32) bool {
+    return p.dom.node(node).connected && p.dom.root(node) == p.document
+}
+
+// Remembers an element that has a `name`, if it is one of those that the window knows by it. What
+// it is called is looked at when somebody asks.
+fn (p: mut Page)->note_window_name(node: u32) {
+    if p.is_named_by_name(node) && !p.with_names.contains(node) {
+        p.with_names->push(node)
+    }
+}
+
+fn (p: mut Page)->forget_window_names() {
+    var kept = List<u32>.new()
+    for node in p.with_names {
+        if p.is_named_by_name(node) {
+            kept->push(node)
+        }
+    }
+    p.with_names = own kept
+}
+
+fn (p: Page).is_named_by_name(node: u32) bool {
+    let it: dom::Node = p.dom.node(node)
+    if it.kind != dom::NodeKind.Element || it.namespace != dom::Namespace.Html {
+        return false
+    }
+    match it.name {
+        TAG_EMBED, TAG_FORM, TAG_IMG, TAG_OBJECT => return true
+        _ => return false
+    }
+}
+
+// Every element by its id; these by their `name` too.
+fn (p: Page).is_named_on_window(node: u32, name: u32) bool {
+    if !p.dom.is_element(node) {
+        return false
+    }
+    return p.dom.node(node).id == name || p.has_window_name(node, p.dom.atoms.text(name))
+}
+
+fn (p: Page).has_window_name(node: u32, name: String) bool {
+    return p.is_named_by_name(node) && p.dom.attribute(node, names::NAME) == name
+}
+
+fn (p: Page).child_named(name: String) u32 {
+    for i in 0..<p.children.len() {
+        let owner: u32 = p.children[i].owner
+        if p.dom.attribute(owner, names::NAME) == name {
+            return p.frame_of_node(owner)
+        }
+    }
+    return 0
+}

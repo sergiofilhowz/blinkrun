@@ -1,0 +1,648 @@
+import gfx::raster
+import std
+import std::math
+import std::simd
+
+pub enum GradientShape {
+    Linear {
+        from: raster::Point,
+        to: raster::Point,
+    },
+    // Between two circles; CSS's radial gradients have both at one point and the first without
+    // size.
+    Radial {
+        from: raster::Point,
+        from_radius: f32,
+        to: raster::Point,
+        to_radius: f32,
+    },
+    // `start` in radians, clockwise from the right.
+    Conic {
+        center: raster::Point,
+        start: f32,
+    },
+}
+
+// What a gradient shows before its first stop and after its last.
+pub enum Spread implements std::Equality {
+    Pad,
+    Repeat,
+    Reflect,
+}
+
+pub struct Stop {
+    // 0 to 1, never falling along the list.
+    pub at: f32,
+    pub color: Color,
+}
+
+pub struct Gradient {
+    pub shape: GradientShape,
+    pub stops: List<Stop>,
+    pub spread: Spread,
+    // CSS mixes colours with their alpha multiplied in; canvas and SVG don't.
+    pub premultiplied: bool,
+    // From the gradient's own space to that of the shape it fills.
+    pub matrix: raster::Matrix,
+}
+
+// Between two stops each channel is `scale * t + shift`.
+struct Slope {
+    from: f32,
+    scale: [4]f32,
+    shift: [4]f32,
+}
+
+// Where the px of a painter are counted from. Chromium paints pages in tiles and layers as surfaces
+// of their own, and both the pattern over gradients and the roundings begin at their corners.
+struct Grid {
+    corner: LayerCorner,
+    tiles: TileGrid,
+}
+
+fn (g: Grid).start_x(x: i32) i32 {
+    let across: TileAxis = g.tiles.across()
+    return math::max(across.origin(across.index(x)) + g.corner.shift_x, g.corner.least_x)
+}
+
+fn (g: Grid).start_y(y: i32) i32 {
+    let down: TileAxis = g.tiles.down()
+    return math::max(down.origin(down.index(y)) + g.corner.shift_y, g.corner.least_y)
+}
+
+// The first px after `x` that belongs to another tile.
+fn (g: Grid).stop_x(x: i32) i32 {
+    let across: TileAxis = g.tiles.across()
+    return across.shown(across.index(x))[1]
+}
+
+// What a px, counted in its tile, gains in steps of a channel, or loses: less than half of one. The
+// pattern hides the steps between colours and is Skia's, of 8 by 8 px.
+fn grain(x: i32, y: i32) f32 {
+    // A layer that is filtered begins before the first tile.
+    let across: u32 = u32(x & 7)
+    let down: u32 = u32(y & 7) ^ across
+    let place: u32 = (
+        ((down & 1) << 5)
+        | ((across & 1) << 4)
+        | ((down & 2) << 2)
+        | ((across & 2) << 1)
+        | ((down & 4) >> 1)
+        | ((across & 4) >> 2)
+    )
+    return f32(place) * (2.0 / 128.0) - 63.0 / 128.0
+}
+
+// A gradient ready to give the colours of px.
+struct Shader {
+    shape: GradientShape,
+    spread: Spread,
+    premultiplied: bool,
+    // From the gradient's own space to px, and from there to where `t` is easy to find.
+    forth: raster::Matrix,
+    unit: raster::Matrix,
+    slopes: List<Slope>,
+    kind: ShaderKind,
+    // Of two circles: see `cone`.
+    radius: f32,
+    growth: f32,
+    // The alpha of the paint.
+    fade: f32,
+    grid: Grid,
+    dither: bool,
+    mean: Color,
+}
+
+enum ShaderKind implements std::Equality {
+    // `t` is x.
+    Linear,
+    // `t` is the distance from the origin, times `growth`, plus `radius`.
+    Radial,
+    // The general two circles, the first at the origin and the second at (1, 0).
+    Cone,
+    // `t` is the angle.
+    Sweep,
+}
+
+fn (c: Color).channels(premultiplied: bool) [4]f32 {
+    if premultiplied {
+        return [c.r * c.a, c.g * c.a, c.b * c.a, c.a]
+    }
+    return [c.r, c.g, c.b, c.a]
+}
+
+fn (g: Gradient).slopes() List<Slope> {
+    var out = List<Slope>.new()
+    let flat: [4]f32 = [0.0, 0.0, 0.0, 0.0]
+    if g.stops.len() == 0 {
+        out->push(Slope{ from: -f32.INF, scale: flat, shift: flat })
+        return out
+    }
+    let first: Stop = g.stops[0]
+    out->push(Slope{ from: -f32.INF, scale: flat, shift: first.color.channels(g.premultiplied) })
+    for i in 1..<g.stops.len() {
+        let a: Stop = g.stops[i - 1]
+        let b: Stop = g.stops[i]
+        if b.at <= a.at {
+            continue
+        }
+        let from: [4]f32 = a.color.channels(g.premultiplied)
+        let to: [4]f32 = b.color.channels(g.premultiplied)
+        var piece = Slope{ from: a.at, scale: flat, shift: flat }
+        let long: f32 = 1.0 / (b.at - a.at)
+        for k in 0..<4 {
+            piece.scale[k] = (to[k] - from[k]) * long
+            piece.shift[k] = from[k] - piece.scale[k] * a.at
+        }
+        out->push(piece)
+    }
+    let last: Stop = g.stops[g.stops.len() - 1]
+    out->push(Slope{ from: last.at, scale: flat, shift: last.color.channels(g.premultiplied) })
+    return out
+}
+
+// A turn about a point.
+fn turning(sin: f32, cos: f32, x: f32, y: f32) raster::Matrix {
+    let rest: f32 = 1.0 - cos
+    return raster::Matrix{
+        a: cos,
+        b: sin,
+        c: -sin,
+        d: cos,
+        e: sin * y + rest * x,
+        f: -sin * x + rest * y,
+    }
+}
+
+// The mean of its colours, wherever they stand, without their alpha.
+fn (g: Gradient).mean() Color {
+    let count: usize = g.stops.len()
+    if count == 0 {
+        return BLACK
+    }
+    var sum = Color{ r: 0.0, g: 0.0, b: 0.0, a: 1.0 }
+    var n: f32 = 0.0
+    for i, s in g.stops {
+        // Blink adds stops at the ends where there are none.
+        var times: f32 = 1.0
+        if i == 0 && s.at > 0.0 {
+            times += 1.0
+        }
+        if i + 1 == count && s.at < 1.0 {
+            times += 1.0
+        }
+        sum.r += s.color.r * times
+        sum.g += s.color.g * times
+        sum.b += s.color.b * times
+        n += times
+    }
+    return Color{ r: sum.r / n, g: sum.g / n, b: sum.b / n, a: 1.0 }
+}
+
+// Prepares the gradient for px, `matrix` leading from the shape's space to them. Null when it
+// paints nothing.
+fn (g: Gradient).shader(matrix: raster::Matrix, fade: f32, grid: Grid, dither: bool) ?Shader {
+    var out = Shader{
+        shape: g.shape,
+        spread: g.spread,
+        premultiplied: g.premultiplied,
+        forth: g.matrix.then(matrix),
+        unit: raster::Matrix{ .. },
+        slopes: g.slopes(),
+        kind: ShaderKind.Linear,
+        radius: 0.0,
+        growth: 1.0,
+        fade: fade,
+        grid: grid,
+        dither: dither,
+        mean: g.mean(),
+    }
+    let shape: GradientShape = g.shape
+    match shape {
+        GradientShape.Linear => {
+            let dx: f32 = shape.to.x - shape.from.x
+            let dy: f32 = shape.to.y - shape.from.y
+            let long: f32 = math::sqrt(dx * dx + dy * dy)
+            if long == 0.0 {
+                return null
+            }
+            let k: f32 = 1.0 / long
+            let turn: raster::Matrix = turning(-(dy * k), dx * k, shape.from.x, shape.from.y)
+            let shift: raster::Matrix = raster::Matrix.translation(-shape.from.x, -shape.from.y)
+            out.unit = turn.then(shift).then(raster::Matrix.scaling(k, k))
+        }
+        GradientShape.Radial => {
+            let dx: f32 = shape.to.x - shape.from.x
+            let dy: f32 = shape.to.y - shape.from.y
+            let apart: f32 = math::sqrt(dx * dx + dy * dy)
+            let shift: raster::Matrix = raster::Matrix.translation(-shape.from.x, -shape.from.y)
+            if apart < 1.0 / 4096.0 {
+                if shape.from_radius == shape.to_radius {
+                    return null
+                }
+                out.kind = ShaderKind.Radial
+                if shape.from_radius == 0.0 {
+                    let k: f32 = 1.0 / shape.to_radius
+                    out.unit = shift.then(raster::Matrix.scaling(k, k))
+                } else {
+                    let most: f32 = math::max(shape.from_radius, shape.to_radius)
+                    let k: f32 = 1.0 / most
+                    out.unit = shift.then(raster::Matrix.scaling(k, k))
+                    out.growth = most / (shape.to_radius - shape.from_radius)
+                    out.radius = -shape.from_radius / (shape.to_radius - shape.from_radius)
+                }
+            } else {
+                let k: f32 = 1.0 / (apart * apart)
+                let turn = raster::Matrix{
+                    a: dx * k,
+                    b: -dy * k,
+                    c: dy * k,
+                    d: dx * k,
+                    e: 0.0,
+                    f: 0.0,
+                }
+                out.unit = shift.then(turn)
+                out.kind = ShaderKind.Cone
+                out.radius = shape.from_radius / apart
+                out.growth = (shape.to_radius - shape.from_radius) / apart
+            }
+        }
+        GradientShape.Conic => {
+            let sin: f32 = f32(math::sin(f64(shape.start)))
+            let cos: f32 = f32(math::cos(f64(shape.start)))
+            let turn: raster::Matrix = turning(
+                near_zero(sin),
+                near_zero(cos),
+                shape.center.x,
+                shape.center.y,
+            )
+            out.forth = turn.then(out.forth)
+            out.unit = raster::Matrix.translation(-shape.center.x, -shape.center.y)
+            out.kind = ShaderKind.Sweep
+        }
+    }
+    if out.forth.inverse() == null {
+        return null
+    }
+    return out
+}
+
+fn near_zero(x: f32) f32 {
+    if math::abs(x) <= 1.0 / 65536.0 {
+        return 0.0
+    }
+    return x
+}
+
+// Where two circles growing into each other reach (x, y): the largest t whose circle has a radius
+// of 0 or more.
+fn (s: Shader).cone(x: f32, y: f32) f32 {
+    let a: f32 = 1.0 - s.growth * s.growth
+    let b: f32 = x + s.radius * s.growth
+    let c: f32 = x * x + y * y - s.radius * s.radius
+    if math::abs(a) < 1.0e-6 {
+        if b == 0.0 {
+            return f32.NAN
+        }
+        let t: f32 = c / (2.0 * b)
+        return s.reached(t)
+    }
+    let inner: f32 = b * b - a * c
+    if inner < 0.0 {
+        return f32.NAN
+    }
+    let root: f32 = math::sqrt(inner)
+    let one: f32 = (b + root) / a
+    let two: f32 = (b - root) / a
+    let high: f32 = s.reached(math::max(one, two))
+    if !math::is_nan(high) {
+        return high
+    }
+    return s.reached(math::min(one, two))
+}
+
+fn (s: Shader).reached(t: f32) f32 {
+    if s.radius + t * s.growth < 0.0 {
+        return f32.NAN
+    }
+    return t
+}
+
+// The angles of points as shares of a whole turn, by the polynomial Skia uses.
+fn shares_of_turn(x: f32x8, y: f32x8) f32x8 {
+    let zero: f32x8 = f32x8.filled(0.0)
+    let one: f32x8 = f32x8.filled(1.0)
+    let wide: f32x8 = simd::abs(x)
+    let high: f32x8 = simd::abs(y)
+    let most: f32x8 = simd::max(wide, high)
+    let slope: f32x8 = simd::min(wide, high) / (most == zero).select(one, most)
+    let s: f32x8 = slope * slope
+    let inner: f32x8 = simd::fma(
+        s,
+        f32x8.filled(-7.0547382347285747528076171875e-3),
+        f32x8.filled(2.476101927459239959716796875e-2),
+    )
+    let outer: f32x8 = simd::fma(s, inner, f32x8.filled(-5.185396969318389892578125e-2))
+    var turn: f32x8 = slope * simd::fma(s, outer, f32x8.filled(0.15912117063999176025390625))
+    turn = (wide < high).select(f32x8.filled(0.25) - turn, turn)
+    turn = (x < zero).select(f32x8.filled(0.5) - turn, turn)
+    turn = (y < zero).select(one - turn, turn)
+    return (most == zero).select(zero, turn)
+}
+
+// From the px of the tile that holds (x, y) to where `t` is easy to find.
+fn (s: Shader).back(left: i32, top: i32) raster::Matrix {
+    var m: raster::Matrix = s.forth
+    m.e -= f32(left)
+    m.f -= f32(top)
+    let inverse: ?raster::Matrix = m.inverse()
+    if inverse == null {
+        return raster::Matrix{ .. }
+    }
+    return inverse.then(s.unit)
+}
+
+// A part of a row inside one tile, on its way through a gradient.
+struct Walk {
+    // The place of the first px in its tile.
+    x: i32,
+    m: raster::Matrix,
+    from_x: f32,
+    from_y: f32,
+    // The slope used last.
+    slope: usize,
+    // All px have one colour, but for the grain.
+    level: bool,
+    // What eight px gain, from any that is a multiple of eight px after the first.
+    grains: f32x8,
+}
+
+fn (s: Shader).walk(x: i32, y: i32) Walk {
+    let left: i32 = s.grid.start_x(x)
+    let top: i32 = s.grid.start_y(y)
+    let m: raster::Matrix = s.back(left, top)
+    let py: f32 = f32(y - top) + 0.5
+    var grains: [8]f32 = [8]f32.filled(0.0)
+    if s.dither {
+        for k in i32(0)..<8 {
+            grains[usize(k)] = grain(x - left + k, y - top)
+        }
+    }
+    return Walk{
+        x: x - left,
+        m: m,
+        from_x: math::fma(py, m.c, m.e),
+        from_y: math::fma(py, m.d, m.f),
+        slope: 0,
+        level: m.a == 0.0 && s.kind == ShaderKind.Linear,
+        grains: f32x8.load(grains[0..<8]),
+    }
+}
+
+const STEPS: [8]f32 = [0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5]
+
+// The channels of eight px from the one `at` px into the walk on, before they are rounded.
+fn (s: Shader).colors(w: mut Walk, at: usize) Lanes {
+    let px: f32x8 = f32x8.filled(f32(w.x + i32(at))) + f32x8.load(STEPS[0..<8])
+    let x: f32x8 = simd::fma(px, f32x8.filled(w.m.a), f32x8.filled(w.from_x))
+    var t: f32x8 = x
+    // Where a gradient paints nothing.
+    var blank: mask32x8 = x != x
+    if s.kind != ShaderKind.Linear {
+        let y: f32x8 = simd::fma(px, f32x8.filled(w.m.b), f32x8.filled(w.from_y))
+        match s.kind {
+            ShaderKind.Radial => {
+                let far: f32x8 = simd::sqrt(x * x + y * y)
+                t = far * f32x8.filled(s.growth) + f32x8.filled(s.radius)
+            }
+            ShaderKind.Sweep => t = shares_of_turn(x, y)
+            _ => {
+                var places: [8]f32 = [8]f32.filled(0.0)
+                x.store(mut places[0..<8])
+                var downs: [8]f32 = [8]f32.filled(0.0)
+                y.store(mut downs[0..<8])
+                for k in 0..<8 {
+                    places[k] = s.cone(places[k], downs[k])
+                }
+                t = f32x8.load(places[0..<8])
+                blank = t != t
+                t = blank.select(f32x8.filled(0.0), t)
+            }
+        }
+    }
+    let zero: f32x8 = f32x8.filled(0.0)
+    let one: f32x8 = f32x8.filled(1.0)
+    if s.spread == Spread.Repeat {
+        t = within(t - simd::floor(t), one)
+    } else if s.spread == Spread.Reflect {
+        let two: f32x8 = f32x8.filled(2.0)
+        let half: f32x8 = (t - one) * f32x8.filled(0.5)
+        let swing: f32x8 = simd::abs(t - one - two * simd::floor(half) - one)
+        t = within(swing, one)
+    }
+    let made: Lanes
+    if s.holds(w.slope, t) {
+        let p: Slope = s.slopes[w.slope]
+        made = s.mixed(t, Lanes.filled(p.scale), Lanes.filled(p.shift), p.scale[3] == 0.0)
+    } else {
+        // A stop lies between these px.
+        var places: [8]f32 = [8]f32.filled(0.0)
+        t.store(mut places[0..<8])
+        var scales: [4][8]f32 = [4][8]f32.filled([8]f32.filled(0.0))
+        var shifts: [4][8]f32 = [4][8]f32.filled([8]f32.filled(0.0))
+        for k in 0..<8 {
+            w.slope = s.slope_at(places[k], w.slope)
+            let p: Slope = s.slopes[w.slope]
+            for c in 0..<4 {
+                scales[c][k] = p.scale[c]
+                shifts[c][k] = p.shift[c]
+            }
+        }
+        made = s.mixed(t, lanes_of(scales), lanes_of(shifts), false)
+    }
+    if !blank.any() {
+        return made
+    }
+    return Lanes{
+        r: blank.select(zero, made.r),
+        g: blank.select(zero, made.g),
+        b: blank.select(zero, made.b),
+        a: blank.select(zero, made.a),
+    }
+}
+
+fn lanes_of(p: [4][8]f32) Lanes {
+    return Lanes{
+        r: f32x8.load(p[0][0..<8]),
+        g: f32x8.load(p[1][0..<8]),
+        b: f32x8.load(p[2][0..<8]),
+        a: f32x8.load(p[3][0..<8]),
+    }
+}
+
+// Whether one slope serves all of these.
+fn (s: Shader).holds(at: usize, t: f32x8) bool {
+    return (
+        (at == 0 || (t >= f32x8.filled(s.slopes[at].from)).all())
+        && (at + 1 >= s.slopes.len() || (t < f32x8.filled(s.slopes[at + 1].from)).all())
+    )
+}
+
+// The last slope that begins at or before `t`; the first when none does.
+fn (s: Shader).slope_at(t: f32, hint: usize) usize {
+    var at: usize = hint
+    for at + 1 < s.slopes.len() && s.slopes[at + 1].from <= t {
+        at += 1
+    }
+    for at > 0 && s.slopes[at].from > t {
+        at -= 1
+    }
+    return at
+}
+
+// `even` says that alpha stays the same along the slope.
+fn (s: Shader).mixed(t: f32x8, scale: Lanes, shift: Lanes, even: bool) Lanes {
+    var a: f32x8 = shift.a * f32x8.filled(s.fade)
+    if !even {
+        a = simd::fma(t, scale.a, shift.a) * f32x8.filled(s.fade)
+    }
+    let k: f32x8
+    if !s.premultiplied {
+        k = f32x8.filled(255.0) * a
+    } else {
+        k = f32x8.filled(255.0 * s.fade)
+    }
+    return Lanes{
+        r: simd::fma(t, scale.r, shift.r) * k,
+        g: simd::fma(t, scale.g, shift.g) * k,
+        b: simd::fma(t, scale.b, shift.b) * k,
+        a: a * f32x8.filled(255.0),
+    }
+}
+
+fn (l: Lanes).grained(by: f32x8) Lanes {
+    return Lanes{
+        r: within(l.r + by, l.a),
+        g: within(l.g + by, l.a),
+        b: within(l.b + by, l.a),
+        a: l.a,
+    }
+}
+
+// The colours of a run of px, premultiplied, from the middle of px (x, y) on.
+fn (s: Shader).shade(x: i32, y: i32, out: mut []u32) {
+    var from: usize = 0
+    for from < out.len() {
+        let at: i32 = x + i32(from)
+        let count: usize = math::min(out.len() - from, usize(s.grid.stop_x(at) - at))
+        var w: Walk = s.walk(at, y)
+        let row: mut []u32 = mut out[from..<(from + count)]
+        var level: u32x8 = u32x8.filled(0)
+        var i: usize = 0
+        for i < count {
+            if i == 0 || !w.level {
+                level = s.colors(mut w, i).grained_by(s.dither, w.grains).pixels()
+            }
+            if i + 8 <= count {
+                level.store(mut row[i..<(i + 8)])
+            } else {
+                level.store_partial(mut row[i..<count])
+            }
+            i += 8
+        }
+        from += count
+    }
+}
+
+fn (l: Lanes).grained_by(dither: bool, by: f32x8) Lanes {
+    if dither {
+        return l.grained(by)
+    }
+    return l
+}
+
+// Lays the gradient over a run of px, each as far as it is covered, without rounding on the way.
+fn (s: Shader).cover(x: i32, y: i32, target: mut []u32, coverage: []u8) {
+    var from: usize = 0
+    for from < target.len() {
+        let at: i32 = x + i32(from)
+        let count: usize = math::min(target.len() - from, usize(s.grid.stop_x(at) - at))
+        s.cover_part(at, y, mut target[from..<(from + count)], coverage[from..<(from + count)])
+        from += count
+    }
+}
+
+// The same by the coverage of each channel, as `lcd_mask` makes it.
+fn (s: Shader).cover_lcd(x: i32, y: i32, target: mut []u32, mask: []u32) {
+    var from: usize = 0
+    for from < target.len() {
+        let at: i32 = x + i32(from)
+        let end: usize = from + math::min(target.len() - from, usize(s.grid.stop_x(at) - at))
+        var w: Walk = s.walk(at, y)
+        var i: usize = from
+        for i < end {
+            let stop: usize = math::min(i + 8, end)
+            let shares: u32x8 = u32x8.load_padded(mask[i..<stop], 0)
+            if shares.max() > 0 {
+                let ink: Lanes = s.colors(mut w, i - from).grained_by(s.dither, w.grains)
+                let under: Lanes = Lanes.from_pixels(u32x8.load_padded(target[i..<stop], 0))
+                let mixed: u32x8 = ink.over_by_channel(under, shares).pixels()
+                mixed.store_partial(mut target[i..<stop])
+            }
+            i = stop
+        }
+        from = end
+    }
+}
+
+// The same for px of one tile.
+fn (s: Shader).cover_part(x: i32, y: i32, target: mut []u32, coverage: []u8) {
+    var w: Walk = s.walk(x, y)
+    var colors: Lanes = Lanes.filled([0.0, 0.0, 0.0, 0.0])
+    var ready: u32x8 = u32x8.filled(0)
+    var known: bool = false
+    let count: usize = target.len()
+    var i: usize = 0
+    for i < count {
+        let whole: bool = i + 8 <= count
+        let shares: u64
+        if whole {
+            shares = u64.from_little_endian(coverage[i..<(i + 8)])
+        } else {
+            shares = 1
+        }
+        if shares == 0 {
+            i += 8
+            continue
+        }
+        if !known {
+            colors = s.colors(mut w, i).grained_by(s.dither, w.grains)
+            ready = colors.pixels()
+            known = w.level
+        }
+        if shares == u64.MAX && colors.is_opaque() {
+            ready.store(mut target[i..<(i + 8)])
+            i += 8
+            continue
+        }
+        if whole {
+            let share: f32x8
+            if shares == u64.MAX {
+                share = f32x8.filled(1.0)
+            } else {
+                share = reals(byte_lanes(coverage[i..<(i + 8)])) / f32x8.filled(255.0)
+            }
+            let under: Lanes = Lanes.from_pixels(u32x8.load(target[i..<(i + 8)]))
+            colors.over(under, share).pixels().store(mut target[i..<(i + 8)])
+        } else {
+            var last: [8]u8 = [8]u8.filled(0)
+            for k in i..<count {
+                last[k - i] = coverage[k]
+            }
+            let share: f32x8 = reals(byte_lanes(last[0..<8])) / f32x8.filled(255.0)
+            let under: Lanes = Lanes.from_pixels(u32x8.load_padded(target[i..<count], 0))
+            colors.over(under, share).pixels().store_partial(mut target[i..<count])
+        }
+        i += 8
+    }
+}

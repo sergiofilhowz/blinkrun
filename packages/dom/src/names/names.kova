@@ -1,0 +1,1896 @@
+// Names with fixed atoms, written by tools/names.py. A name is its text in capitals with `_` for
+// what isn't a letter; `TAG_` stands before the ones Kova would refuse (`TAG_A`, `TAG_H1`),
+// `CAMEL_` before those with capitals.
+
+pub const NO_NAME: u32 = 0
+pub const HTML: u32 = 1
+pub const HEAD: u32 = 2
+pub const TITLE: u32 = 3
+pub const BASE: u32 = 4
+pub const LINK: u32 = 5
+pub const META: u32 = 6
+pub const STYLE: u32 = 7
+pub const SCRIPT: u32 = 8
+pub const NOSCRIPT: u32 = 9
+pub const TEMPLATE: u32 = 10
+pub const SLOT: u32 = 11
+pub const BODY: u32 = 12
+pub const ARTICLE: u32 = 13
+pub const SECTION: u32 = 14
+pub const NAV: u32 = 15
+pub const ASIDE: u32 = 16
+pub const TAG_H1: u32 = 17
+pub const TAG_H2: u32 = 18
+pub const TAG_H3: u32 = 19
+pub const TAG_H4: u32 = 20
+pub const TAG_H5: u32 = 21
+pub const TAG_H6: u32 = 22
+pub const HGROUP: u32 = 23
+pub const HEADER: u32 = 24
+pub const FOOTER: u32 = 25
+pub const ADDRESS: u32 = 26
+pub const TAG_P: u32 = 27
+pub const HR: u32 = 28
+pub const PRE: u32 = 29
+pub const BLOCKQUOTE: u32 = 30
+pub const OL: u32 = 31
+pub const UL: u32 = 32
+pub const MENU: u32 = 33
+pub const LI: u32 = 34
+pub const DL: u32 = 35
+pub const DT: u32 = 36
+pub const DD: u32 = 37
+pub const FIGURE: u32 = 38
+pub const FIGCAPTION: u32 = 39
+pub const MAIN: u32 = 40
+pub const SEARCH: u32 = 41
+pub const DIV: u32 = 42
+pub const TAG_A: u32 = 43
+pub const EM: u32 = 44
+pub const STRONG: u32 = 45
+pub const SMALL: u32 = 46
+pub const TAG_S: u32 = 47
+pub const CITE: u32 = 48
+pub const TAG_Q: u32 = 49
+pub const DFN: u32 = 50
+pub const ABBR: u32 = 51
+pub const RUBY: u32 = 52
+pub const RB: u32 = 53
+pub const RT: u32 = 54
+pub const RTC: u32 = 55
+pub const RP: u32 = 56
+pub const DATA: u32 = 57
+pub const TIME: u32 = 58
+pub const CODE: u32 = 59
+pub const VAR: u32 = 60
+pub const SAMP: u32 = 61
+pub const KBD: u32 = 62
+pub const SUB: u32 = 63
+pub const SUP: u32 = 64
+pub const TAG_I: u32 = 65
+pub const TAG_B: u32 = 66
+pub const TAG_U: u32 = 67
+pub const MARK: u32 = 68
+pub const BDI: u32 = 69
+pub const BDO: u32 = 70
+pub const SPAN: u32 = 71
+pub const BR: u32 = 72
+pub const WBR: u32 = 73
+pub const INS: u32 = 74
+pub const DEL: u32 = 75
+pub const PICTURE: u32 = 76
+pub const SOURCE: u32 = 77
+pub const IMG: u32 = 78
+pub const IFRAME: u32 = 79
+pub const EMBED: u32 = 80
+pub const OBJECT: u32 = 81
+pub const PARAM: u32 = 82
+pub const VIDEO: u32 = 83
+pub const AUDIO: u32 = 84
+pub const TRACK: u32 = 85
+pub const MAP: u32 = 86
+pub const AREA: u32 = 87
+pub const TABLE: u32 = 88
+pub const CAPTION: u32 = 89
+pub const COLGROUP: u32 = 90
+pub const COL: u32 = 91
+pub const TBODY: u32 = 92
+pub const THEAD: u32 = 93
+pub const TFOOT: u32 = 94
+pub const TR: u32 = 95
+pub const TD: u32 = 96
+pub const TH: u32 = 97
+pub const FORM: u32 = 98
+pub const LABEL: u32 = 99
+pub const INPUT: u32 = 100
+pub const BUTTON: u32 = 101
+pub const SELECT: u32 = 102
+pub const DATALIST: u32 = 103
+pub const OPTGROUP: u32 = 104
+pub const OPTION: u32 = 105
+pub const TEXTAREA: u32 = 106
+pub const OUTPUT: u32 = 107
+pub const PROGRESS: u32 = 108
+pub const METER: u32 = 109
+pub const FIELDSET: u32 = 110
+pub const LEGEND: u32 = 111
+pub const DETAILS: u32 = 112
+pub const SUMMARY: u32 = 113
+pub const DIALOG: u32 = 114
+pub const CANVAS: u32 = 115
+pub const APPLET: u32 = 116
+pub const ACRONYM: u32 = 117
+pub const BASEFONT: u32 = 118
+pub const BGSOUND: u32 = 119
+pub const BIG: u32 = 120
+pub const BLINK: u32 = 121
+pub const CENTER: u32 = 122
+pub const COMMAND: u32 = 123
+pub const CONTENT: u32 = 124
+pub const DIR: u32 = 125
+pub const FONT: u32 = 126
+pub const FRAME: u32 = 127
+pub const FRAMESET: u32 = 128
+pub const IMAGE: u32 = 129
+pub const ISINDEX: u32 = 130
+pub const KEYGEN: u32 = 131
+pub const LISTING: u32 = 132
+pub const MARQUEE: u32 = 133
+pub const MENUITEM: u32 = 134
+pub const MULTICOL: u32 = 135
+pub const NEXTID: u32 = 136
+pub const NOBR: u32 = 137
+pub const NOEMBED: u32 = 138
+pub const NOFRAMES: u32 = 139
+pub const PLAINTEXT: u32 = 140
+pub const RBC: u32 = 141
+pub const SHADOW: u32 = 142
+pub const SPACER: u32 = 143
+pub const STRIKE: u32 = 144
+pub const TT: u32 = 145
+pub const XMP: u32 = 146
+pub const PORTAL: u32 = 147
+pub const SELECTEDCONTENT: u32 = 148
+pub const GEOLOCATION: u32 = 149
+pub const SVG: u32 = 150
+pub const TAG_G: u32 = 151
+pub const DEFS: u32 = 152
+pub const SYMBOL: u32 = 153
+pub const USE: u32 = 154
+pub const DESC: u32 = 155
+pub const METADATA: u32 = 156
+pub const PATH: u32 = 157
+pub const RECT: u32 = 158
+pub const CIRCLE: u32 = 159
+pub const ELLIPSE: u32 = 160
+pub const LINE: u32 = 161
+pub const POLYLINE: u32 = 162
+pub const POLYGON: u32 = 163
+pub const TEXT: u32 = 164
+pub const TSPAN: u32 = 165
+pub const CAMEL_TEXT_PATH: u32 = 166
+pub const MARKER: u32 = 167
+pub const PATTERN: u32 = 168
+pub const CAMEL_CLIP_PATH: u32 = 169
+pub const MASK: u32 = 170
+pub const CAMEL_LINEAR_GRADIENT: u32 = 171
+pub const CAMEL_RADIAL_GRADIENT: u32 = 172
+pub const STOP: u32 = 173
+pub const FILTER: u32 = 174
+pub const CAMEL_FOREIGN_OBJECT: u32 = 175
+pub const SWITCH: u32 = 176
+pub const VIEW: u32 = 177
+pub const ANIMATE: u32 = 178
+pub const CAMEL_ANIMATE_MOTION: u32 = 179
+pub const CAMEL_ANIMATE_TRANSFORM: u32 = 180
+pub const SET: u32 = 181
+pub const MPATH: u32 = 182
+pub const CAMEL_FE_BLEND: u32 = 183
+pub const CAMEL_FE_COLOR_MATRIX: u32 = 184
+pub const CAMEL_FE_COMPONENT_TRANSFER: u32 = 185
+pub const CAMEL_FE_COMPOSITE: u32 = 186
+pub const CAMEL_FE_CONVOLVE_MATRIX: u32 = 187
+pub const CAMEL_FE_DIFFUSE_LIGHTING: u32 = 188
+pub const CAMEL_FE_DISPLACEMENT_MAP: u32 = 189
+pub const CAMEL_FE_DISTANT_LIGHT: u32 = 190
+pub const CAMEL_FE_DROP_SHADOW: u32 = 191
+pub const CAMEL_FE_FLOOD: u32 = 192
+pub const CAMEL_FE_FUNC_A: u32 = 193
+pub const CAMEL_FE_FUNC_B: u32 = 194
+pub const CAMEL_FE_FUNC_G: u32 = 195
+pub const CAMEL_FE_FUNC_R: u32 = 196
+pub const CAMEL_FE_GAUSSIAN_BLUR: u32 = 197
+pub const CAMEL_FE_IMAGE: u32 = 198
+pub const CAMEL_FE_MERGE: u32 = 199
+pub const CAMEL_FE_MERGE_NODE: u32 = 200
+pub const CAMEL_FE_MORPHOLOGY: u32 = 201
+pub const CAMEL_FE_OFFSET: u32 = 202
+pub const CAMEL_FE_POINT_LIGHT: u32 = 203
+pub const CAMEL_FE_SPECULAR_LIGHTING: u32 = 204
+pub const CAMEL_FE_SPOT_LIGHT: u32 = 205
+pub const CAMEL_FE_TILE: u32 = 206
+pub const CAMEL_FE_TURBULENCE: u32 = 207
+pub const CAMEL_ALT_GLYPH: u32 = 208
+pub const CAMEL_ALT_GLYPH_DEF: u32 = 209
+pub const CAMEL_ALT_GLYPH_ITEM: u32 = 210
+pub const CAMEL_ANIMATE_COLOR: u32 = 211
+pub const CAMEL_GLYPH_REF: u32 = 212
+pub const HATCH: u32 = 213
+pub const HATCHPATH: u32 = 214
+pub const MESH: u32 = 215
+pub const SOLIDCOLOR: u32 = 216
+pub const ALTGLYPH: u32 = 217
+pub const ALTGLYPHDEF: u32 = 218
+pub const ALTGLYPHITEM: u32 = 219
+pub const ANIMATECOLOR: u32 = 220
+pub const ANIMATEMOTION: u32 = 221
+pub const ANIMATETRANSFORM: u32 = 222
+pub const CLIPPATH: u32 = 223
+pub const FEBLEND: u32 = 224
+pub const FECOLORMATRIX: u32 = 225
+pub const FECOMPONENTTRANSFER: u32 = 226
+pub const FECOMPOSITE: u32 = 227
+pub const FECONVOLVEMATRIX: u32 = 228
+pub const FEDIFFUSELIGHTING: u32 = 229
+pub const FEDISPLACEMENTMAP: u32 = 230
+pub const FEDISTANTLIGHT: u32 = 231
+pub const FEDROPSHADOW: u32 = 232
+pub const FEFLOOD: u32 = 233
+pub const FEFUNCA: u32 = 234
+pub const FEFUNCB: u32 = 235
+pub const FEFUNCG: u32 = 236
+pub const FEFUNCR: u32 = 237
+pub const FEGAUSSIANBLUR: u32 = 238
+pub const FEIMAGE: u32 = 239
+pub const FEMERGE: u32 = 240
+pub const FEMERGENODE: u32 = 241
+pub const FEMORPHOLOGY: u32 = 242
+pub const FEOFFSET: u32 = 243
+pub const FEPOINTLIGHT: u32 = 244
+pub const FESPECULARLIGHTING: u32 = 245
+pub const FESPOTLIGHT: u32 = 246
+pub const FETILE: u32 = 247
+pub const FETURBULENCE: u32 = 248
+pub const FOREIGNOBJECT: u32 = 249
+pub const GLYPHREF: u32 = 250
+pub const LINEARGRADIENT: u32 = 251
+pub const RADIALGRADIENT: u32 = 252
+pub const TEXTPATH: u32 = 253
+pub const MATH: u32 = 254
+pub const MI: u32 = 255
+pub const MN: u32 = 256
+pub const MO: u32 = 257
+pub const MS: u32 = 258
+pub const MTEXT: u32 = 259
+pub const MSPACE: u32 = 260
+pub const MROW: u32 = 261
+pub const MFRAC: u32 = 262
+pub const MSQRT: u32 = 263
+pub const MROOT: u32 = 264
+pub const MSTYLE: u32 = 265
+pub const MERROR: u32 = 266
+pub const MPADDED: u32 = 267
+pub const MPHANTOM: u32 = 268
+pub const MFENCED: u32 = 269
+pub const MENCLOSE: u32 = 270
+pub const MSUB: u32 = 271
+pub const MSUP: u32 = 272
+pub const MSUBSUP: u32 = 273
+pub const MUNDER: u32 = 274
+pub const MOVER: u32 = 275
+pub const MUNDEROVER: u32 = 276
+pub const MMULTISCRIPTS: u32 = 277
+pub const MPRESCRIPTS: u32 = 278
+pub const NONE: u32 = 279
+pub const MTABLE: u32 = 280
+pub const MTR: u32 = 281
+pub const MTD: u32 = 282
+pub const MLABELEDTR: u32 = 283
+pub const MALIGNGROUP: u32 = 284
+pub const MALIGNMARK: u32 = 285
+pub const MACTION: u32 = 286
+pub const SEMANTICS: u32 = 287
+pub const ANNOTATION: u32 = 288
+pub const ANNOTATION_XML: u32 = 289
+pub const MGLYPH: u32 = 290
+pub const ID: u32 = 291
+pub const CLASS: u32 = 292
+pub const LANG: u32 = 293
+pub const HIDDEN: u32 = 294
+pub const TABINDEX: u32 = 295
+pub const ACCESSKEY: u32 = 296
+pub const AUTOFOCUS: u32 = 297
+pub const CONTENTEDITABLE: u32 = 298
+pub const DRAGGABLE: u32 = 299
+pub const ENTERKEYHINT: u32 = 300
+pub const INERT: u32 = 301
+pub const INPUTMODE: u32 = 302
+pub const IS: u32 = 303
+pub const ITEMID: u32 = 304
+pub const ITEMPROP: u32 = 305
+pub const ITEMREF: u32 = 306
+pub const ITEMSCOPE: u32 = 307
+pub const ITEMTYPE: u32 = 308
+pub const NONCE: u32 = 309
+pub const POPOVER: u32 = 310
+pub const SPELLCHECK: u32 = 311
+pub const TRANSLATE: u32 = 312
+pub const WRITINGSUGGESTIONS: u32 = 313
+pub const AUTOCAPITALIZE: u32 = 314
+pub const AUTOCORRECT: u32 = 315
+pub const PART: u32 = 316
+pub const EXPORTPARTS: u32 = 317
+pub const ROLE: u32 = 318
+pub const HREF: u32 = 319
+pub const TARGET: u32 = 320
+pub const DOWNLOAD: u32 = 321
+pub const PING: u32 = 322
+pub const REL: u32 = 323
+pub const HREFLANG: u32 = 324
+pub const TYPE: u32 = 325
+pub const REFERRERPOLICY: u32 = 326
+pub const SRC: u32 = 327
+pub const SRCSET: u32 = 328
+pub const SIZES: u32 = 329
+pub const ALT: u32 = 330
+pub const WIDTH: u32 = 331
+pub const HEIGHT: u32 = 332
+pub const LOADING: u32 = 333
+pub const DECODING: u32 = 334
+pub const FETCHPRIORITY: u32 = 335
+pub const CROSSORIGIN: u32 = 336
+pub const USEMAP: u32 = 337
+pub const ISMAP: u32 = 338
+pub const INTEGRITY: u32 = 339
+pub const ASYNC: u32 = 340
+pub const DEFER: u32 = 341
+pub const NOMODULE: u32 = 342
+pub const BLOCKING: u32 = 343
+pub const CHARSET: u32 = 344
+pub const NAME: u32 = 345
+pub const HTTP_EQUIV: u32 = 346
+pub const MEDIA: u32 = 347
+pub const COLOR: u32 = 348
+pub const AS: u32 = 349
+pub const DISABLED: u32 = 350
+pub const VALUE: u32 = 351
+pub const CHECKED: u32 = 352
+pub const READONLY: u32 = 353
+pub const REQUIRED: u32 = 354
+pub const PLACEHOLDER: u32 = 355
+pub const MAXLENGTH: u32 = 356
+pub const MINLENGTH: u32 = 357
+pub const MIN: u32 = 358
+pub const MAX: u32 = 359
+pub const STEP: u32 = 360
+pub const MULTIPLE: u32 = 361
+pub const SIZE: u32 = 362
+pub const ACCEPT: u32 = 363
+pub const AUTOCOMPLETE: u32 = 364
+pub const LIST: u32 = 365
+pub const DIRNAME: u32 = 366
+pub const CAPTURE: u32 = 367
+pub const ACTION: u32 = 368
+pub const METHOD: u32 = 369
+pub const ENCTYPE: u32 = 370
+pub const NOVALIDATE: u32 = 371
+pub const FORMACTION: u32 = 372
+pub const FORMMETHOD: u32 = 373
+pub const FORMENCTYPE: u32 = 374
+pub const FORMNOVALIDATE: u32 = 375
+pub const FORMTARGET: u32 = 376
+pub const POPOVERTARGET: u32 = 377
+pub const POPOVERTARGETACTION: u32 = 378
+pub const COMMANDFOR: u32 = 379
+pub const FOR: u32 = 380
+pub const SELECTED: u32 = 381
+pub const ROWS: u32 = 382
+pub const COLS: u32 = 383
+pub const WRAP: u32 = 384
+pub const OPEN: u32 = 385
+pub const START: u32 = 386
+pub const REVERSED: u32 = 387
+pub const DATETIME: u32 = 388
+pub const COLSPAN: u32 = 389
+pub const ROWSPAN: u32 = 390
+pub const HEADERS: u32 = 391
+pub const SCOPE: u32 = 392
+pub const CONTROLS: u32 = 393
+pub const AUTOPLAY: u32 = 394
+pub const LOOP: u32 = 395
+pub const MUTED: u32 = 396
+pub const POSTER: u32 = 397
+pub const PRELOAD: u32 = 398
+pub const PLAYSINLINE: u32 = 399
+pub const DEFAULT: u32 = 400
+pub const KIND: u32 = 401
+pub const SRCLANG: u32 = 402
+pub const COORDS: u32 = 403
+pub const SHAPE: u32 = 404
+pub const SANDBOX: u32 = 405
+pub const SRCDOC: u32 = 406
+pub const ALLOW: u32 = 407
+pub const ALLOWFULLSCREEN: u32 = 408
+pub const HIGH: u32 = 409
+pub const LOW: u32 = 410
+pub const OPTIMUM: u32 = 411
+pub const SHADOWROOTMODE: u32 = 412
+pub const SHADOWROOTDELEGATESFOCUS: u32 = 413
+pub const SHADOWROOTCLONABLE: u32 = 414
+pub const SHADOWROOTSERIALIZABLE: u32 = 415
+pub const SHADOWROOTCUSTOMELEMENTREGISTRY: u32 = 416
+pub const CLOSEDBY: u32 = 417
+pub const ALIGN: u32 = 418
+pub const VALIGN: u32 = 419
+pub const BGCOLOR: u32 = 420
+pub const BACKGROUND: u32 = 421
+pub const BORDER: u32 = 422
+pub const CELLPADDING: u32 = 423
+pub const CELLSPACING: u32 = 424
+pub const CLEAR: u32 = 425
+pub const FACE: u32 = 426
+pub const FRAMEBORDER: u32 = 427
+pub const HSPACE: u32 = 428
+pub const VSPACE: u32 = 429
+pub const VLINK: u32 = 430
+pub const ALINK: u32 = 431
+pub const MARGINHEIGHT: u32 = 432
+pub const MARGINWIDTH: u32 = 433
+pub const NOWRAP: u32 = 434
+pub const NOSHADE: u32 = 435
+pub const SCROLLING: u32 = 436
+pub const COMPACT: u32 = 437
+pub const RULES: u32 = 438
+pub const AXIS: u32 = 439
+pub const CHAR: u32 = 440
+pub const CHAROFF: u32 = 441
+pub const VERSION: u32 = 442
+pub const LANGUAGE: u32 = 443
+pub const EVENT: u32 = 444
+pub const ARCHIVE: u32 = 445
+pub const CLASSID: u32 = 446
+pub const CODEBASE: u32 = 447
+pub const CODETYPE: u32 = 448
+pub const DECLARE: u32 = 449
+pub const STANDBY: u32 = 450
+pub const LONGDESC: u32 = 451
+pub const PROFILE: u32 = 452
+pub const SCHEME: u32 = 453
+pub const MANIFEST: u32 = 454
+pub const NOHREF: u32 = 455
+pub const PROMPT: u32 = 456
+pub const WEBKITDIRECTORY: u32 = 457
+pub const INCREMENTAL: u32 = 458
+pub const RESULTS: u32 = 459
+pub const CONTROLSLIST: u32 = 460
+pub const DISABLEPICTUREINPICTURE: u32 = 461
+pub const DISABLEREMOTEPLAYBACK: u32 = 462
+pub const X_WEBKIT_AIRPLAY: u32 = 463
+pub const ENCODING: u32 = 464
+pub const DEFINITIONURL: u32 = 465
+pub const CAMEL_DEFINITION_URL: u32 = 466
+pub const INTERESTFOR: u32 = 467
+pub const CREDENTIALLESS: u32 = 468
+pub const BROWSINGTOPICS: u32 = 469
+pub const ATTRIBUTIONSRC: u32 = 470
+pub const IMAGESIZES: u32 = 471
+pub const IMAGESRCSET: u32 = 472
+pub const ELEMENTTIMING: u32 = 473
+pub const TAG_X: u32 = 474
+pub const TAG_Y: u32 = 475
+pub const TAG_Z: u32 = 476
+pub const TAG_X1: u32 = 477
+pub const TAG_X2: u32 = 478
+pub const TAG_Y1: u32 = 479
+pub const TAG_Y2: u32 = 480
+pub const CX: u32 = 481
+pub const CY: u32 = 482
+pub const TAG_R: u32 = 483
+pub const RX: u32 = 484
+pub const RY: u32 = 485
+pub const FX: u32 = 486
+pub const FY: u32 = 487
+pub const FR: u32 = 488
+pub const TAG_D: u32 = 489
+pub const DX: u32 = 490
+pub const DY: u32 = 491
+pub const POINTS: u32 = 492
+pub const CAMEL_VIEW_BOX: u32 = 493
+pub const CAMEL_PRESERVE_ASPECT_RATIO: u32 = 494
+pub const TRANSFORM: u32 = 495
+pub const FILL: u32 = 496
+pub const FILL_OPACITY: u32 = 497
+pub const FILL_RULE: u32 = 498
+pub const STROKE: u32 = 499
+pub const STROKE_WIDTH: u32 = 500
+pub const STROKE_LINECAP: u32 = 501
+pub const STROKE_LINEJOIN: u32 = 502
+pub const STROKE_MITERLIMIT: u32 = 503
+pub const STROKE_DASHARRAY: u32 = 504
+pub const STROKE_DASHOFFSET: u32 = 505
+pub const STROKE_OPACITY: u32 = 506
+pub const OPACITY: u32 = 507
+pub const STOP_COLOR: u32 = 508
+pub const STOP_OPACITY: u32 = 509
+pub const OFFSET: u32 = 510
+pub const CAMEL_GRADIENT_UNITS: u32 = 511
+pub const CAMEL_GRADIENT_TRANSFORM: u32 = 512
+pub const CAMEL_SPREAD_METHOD: u32 = 513
+pub const CAMEL_PATTERN_UNITS: u32 = 514
+pub const CAMEL_PATTERN_CONTENT_UNITS: u32 = 515
+pub const CAMEL_PATTERN_TRANSFORM: u32 = 516
+pub const CLIP_PATH: u32 = 517
+pub const CLIP_RULE: u32 = 518
+pub const CAMEL_CLIP_PATH_UNITS: u32 = 519
+pub const CAMEL_MASK_UNITS: u32 = 520
+pub const CAMEL_MASK_CONTENT_UNITS: u32 = 521
+pub const MARKER_START: u32 = 522
+pub const MARKER_MID: u32 = 523
+pub const MARKER_END: u32 = 524
+pub const CAMEL_MARKER_WIDTH: u32 = 525
+pub const CAMEL_MARKER_HEIGHT: u32 = 526
+pub const CAMEL_MARKER_UNITS: u32 = 527
+pub const CAMEL_REF_X: u32 = 528
+pub const CAMEL_REF_Y: u32 = 529
+pub const ORIENT: u32 = 530
+pub const XLINK_HREF: u32 = 531
+pub const XLINK_TITLE: u32 = 532
+pub const XLINK_ACTUATE: u32 = 533
+pub const XLINK_ARCROLE: u32 = 534
+pub const XLINK_ROLE: u32 = 535
+pub const XLINK_SHOW: u32 = 536
+pub const XLINK_TYPE: u32 = 537
+pub const XML_LANG: u32 = 538
+pub const XML_SPACE: u32 = 539
+pub const XMLNS: u32 = 540
+pub const XMLNS_XLINK: u32 = 541
+pub const XLINK: u32 = 542
+pub const XML: u32 = 543
+pub const TEXT_ANCHOR: u32 = 544
+pub const DOMINANT_BASELINE: u32 = 545
+pub const ALIGNMENT_BASELINE: u32 = 546
+pub const BASELINE_SHIFT: u32 = 547
+pub const FONT_SIZE: u32 = 548
+pub const FONT_FAMILY: u32 = 549
+pub const FONT_WEIGHT: u32 = 550
+pub const FONT_STYLE: u32 = 551
+pub const FONT_VARIANT: u32 = 552
+pub const FONT_STRETCH: u32 = 553
+pub const LETTER_SPACING: u32 = 554
+pub const WORD_SPACING: u32 = 555
+pub const TEXT_DECORATION: u32 = 556
+pub const TEXT_RENDERING: u32 = 557
+pub const SHAPE_RENDERING: u32 = 558
+pub const IMAGE_RENDERING: u32 = 559
+pub const COLOR_RENDERING: u32 = 560
+pub const COLOR_INTERPOLATION: u32 = 561
+pub const COLOR_INTERPOLATION_FILTERS: u32 = 562
+pub const FLOOD_COLOR: u32 = 563
+pub const FLOOD_OPACITY: u32 = 564
+pub const LIGHTING_COLOR: u32 = 565
+pub const VECTOR_EFFECT: u32 = 566
+pub const PAINT_ORDER: u32 = 567
+pub const POINTER_EVENTS: u32 = 568
+pub const VISIBILITY: u32 = 569
+pub const DISPLAY: u32 = 570
+pub const OVERFLOW: u32 = 571
+pub const CURSOR: u32 = 572
+pub const DIRECTION: u32 = 573
+pub const UNICODE_BIDI: u32 = 574
+pub const WRITING_MODE: u32 = 575
+pub const CAMEL_FILTER_UNITS: u32 = 576
+pub const CAMEL_PRIMITIVE_UNITS: u32 = 577
+pub const IN: u32 = 578
+pub const IN2: u32 = 579
+pub const RESULT: u32 = 580
+pub const CAMEL_STD_DEVIATION: u32 = 581
+pub const MODE: u32 = 582
+pub const OPERATOR: u32 = 583
+pub const VALUES: u32 = 584
+pub const TAG_K1: u32 = 585
+pub const TAG_K2: u32 = 586
+pub const TAG_K3: u32 = 587
+pub const TAG_K4: u32 = 588
+pub const SCALE: u32 = 589
+pub const CAMEL_X_CHANNEL_SELECTOR: u32 = 590
+pub const CAMEL_Y_CHANNEL_SELECTOR: u32 = 591
+pub const CAMEL_BASE_FREQUENCY: u32 = 592
+pub const CAMEL_NUM_OCTAVES: u32 = 593
+pub const SEED: u32 = 594
+pub const CAMEL_STITCH_TILES: u32 = 595
+pub const CAMEL_SURFACE_SCALE: u32 = 596
+pub const CAMEL_SPECULAR_CONSTANT: u32 = 597
+pub const CAMEL_SPECULAR_EXPONENT: u32 = 598
+pub const CAMEL_DIFFUSE_CONSTANT: u32 = 599
+pub const CAMEL_KERNEL_MATRIX: u32 = 600
+pub const CAMEL_KERNEL_UNIT_LENGTH: u32 = 601
+pub const ORDER: u32 = 602
+pub const DIVISOR: u32 = 603
+pub const BIAS: u32 = 604
+pub const CAMEL_TARGET_X: u32 = 605
+pub const CAMEL_TARGET_Y: u32 = 606
+pub const CAMEL_EDGE_MODE: u32 = 607
+pub const CAMEL_PRESERVE_ALPHA: u32 = 608
+pub const RADIUS: u32 = 609
+pub const AZIMUTH: u32 = 610
+pub const ELEVATION: u32 = 611
+pub const CAMEL_POINTS_AT_X: u32 = 612
+pub const CAMEL_POINTS_AT_Y: u32 = 613
+pub const CAMEL_POINTS_AT_Z: u32 = 614
+pub const CAMEL_LIMITING_CONE_ANGLE: u32 = 615
+pub const CAMEL_ATTRIBUTE_NAME: u32 = 616
+pub const CAMEL_ATTRIBUTE_TYPE: u32 = 617
+pub const BEGIN: u32 = 618
+pub const DUR: u32 = 619
+pub const END: u32 = 620
+pub const FROM: u32 = 621
+pub const TO: u32 = 622
+pub const BY: u32 = 623
+pub const CAMEL_REPEAT_COUNT: u32 = 624
+pub const CAMEL_REPEAT_DUR: u32 = 625
+pub const RESTART: u32 = 626
+pub const CAMEL_CALC_MODE: u32 = 627
+pub const CAMEL_KEY_TIMES: u32 = 628
+pub const CAMEL_KEY_SPLINES: u32 = 629
+pub const CAMEL_KEY_POINTS: u32 = 630
+pub const ROTATE: u32 = 631
+pub const CAMEL_TEXT_LENGTH: u32 = 632
+pub const CAMEL_LENGTH_ADJUST: u32 = 633
+pub const CAMEL_START_OFFSET: u32 = 634
+pub const SPACING: u32 = 635
+pub const GLYPH_ORIENTATION_HORIZONTAL: u32 = 636
+pub const GLYPH_ORIENTATION_VERTICAL: u32 = 637
+pub const CAMEL_PATH_LENGTH: u32 = 638
+pub const CAMEL_SYSTEM_LANGUAGE: u32 = 639
+pub const CAMEL_REQUIRED_EXTENSIONS: u32 = 640
+pub const CAMEL_REQUIRED_FEATURES: u32 = 641
+pub const CAMEL_BASE_PROFILE: u32 = 642
+pub const CAMEL_CONTENT_SCRIPT_TYPE: u32 = 643
+pub const CAMEL_CONTENT_STYLE_TYPE: u32 = 644
+pub const CAMEL_EXTERNAL_RESOURCES_REQUIRED: u32 = 645
+pub const FOCUSABLE: u32 = 646
+pub const CAMEL_TABLE_VALUES: u32 = 647
+pub const SLOPE: u32 = 648
+pub const INTERCEPT: u32 = 649
+pub const AMPLITUDE: u32 = 650
+pub const EXPONENT: u32 = 651
+pub const CAMEL_ZOOM_AND_PAN: u32 = 652
+pub const ATTRIBUTENAME: u32 = 653
+pub const ATTRIBUTETYPE: u32 = 654
+pub const BASEFREQUENCY: u32 = 655
+pub const BASEPROFILE: u32 = 656
+pub const CALCMODE: u32 = 657
+pub const CLIPPATHUNITS: u32 = 658
+pub const CONTENTSCRIPTTYPE: u32 = 659
+pub const CONTENTSTYLETYPE: u32 = 660
+pub const DIFFUSECONSTANT: u32 = 661
+pub const EDGEMODE: u32 = 662
+pub const EXTERNALRESOURCESREQUIRED: u32 = 663
+pub const FILTERRES: u32 = 664
+pub const FILTERUNITS: u32 = 665
+pub const GRADIENTTRANSFORM: u32 = 666
+pub const GRADIENTUNITS: u32 = 667
+pub const KERNELMATRIX: u32 = 668
+pub const KERNELUNITLENGTH: u32 = 669
+pub const KEYPOINTS: u32 = 670
+pub const KEYSPLINES: u32 = 671
+pub const KEYTIMES: u32 = 672
+pub const LENGTHADJUST: u32 = 673
+pub const LIMITINGCONEANGLE: u32 = 674
+pub const MARKERHEIGHT: u32 = 675
+pub const MARKERUNITS: u32 = 676
+pub const MARKERWIDTH: u32 = 677
+pub const MASKCONTENTUNITS: u32 = 678
+pub const MASKUNITS: u32 = 679
+pub const NUMOCTAVES: u32 = 680
+pub const PATHLENGTH: u32 = 681
+pub const PATTERNCONTENTUNITS: u32 = 682
+pub const PATTERNTRANSFORM: u32 = 683
+pub const PATTERNUNITS: u32 = 684
+pub const POINTSATX: u32 = 685
+pub const POINTSATY: u32 = 686
+pub const POINTSATZ: u32 = 687
+pub const PRESERVEALPHA: u32 = 688
+pub const PRESERVEASPECTRATIO: u32 = 689
+pub const PRIMITIVEUNITS: u32 = 690
+pub const REFX: u32 = 691
+pub const REFY: u32 = 692
+pub const REPEATCOUNT: u32 = 693
+pub const REPEATDUR: u32 = 694
+pub const REQUIREDEXTENSIONS: u32 = 695
+pub const REQUIREDFEATURES: u32 = 696
+pub const SPECULARCONSTANT: u32 = 697
+pub const SPECULAREXPONENT: u32 = 698
+pub const SPREADMETHOD: u32 = 699
+pub const STARTOFFSET: u32 = 700
+pub const STDDEVIATION: u32 = 701
+pub const STITCHTILES: u32 = 702
+pub const SURFACESCALE: u32 = 703
+pub const SYSTEMLANGUAGE: u32 = 704
+pub const TABLEVALUES: u32 = 705
+pub const TARGETX: u32 = 706
+pub const TARGETY: u32 = 707
+pub const TEXTLENGTH: u32 = 708
+pub const VIEWBOX: u32 = 709
+pub const VIEWTARGET: u32 = 710
+pub const CAMEL_VIEW_TARGET: u32 = 711
+pub const XCHANNELSELECTOR: u32 = 712
+pub const YCHANNELSELECTOR: u32 = 713
+pub const ZOOMANDPAN: u32 = 714
+pub const COLUMNALIGN: u32 = 715
+pub const COLUMNLINES: u32 = 716
+pub const COLUMNSPACING: u32 = 717
+pub const COLUMNSPAN: u32 = 718
+pub const DEPTH: u32 = 719
+pub const DISPLAYSTYLE: u32 = 720
+pub const FENCE: u32 = 721
+pub const FRAMESPACING: u32 = 722
+pub const LINETHICKNESS: u32 = 723
+pub const LSPACE: u32 = 724
+pub const RSPACE: u32 = 725
+pub const MATHBACKGROUND: u32 = 726
+pub const MATHCOLOR: u32 = 727
+pub const MATHSIZE: u32 = 728
+pub const MATHVARIANT: u32 = 729
+pub const MAXSIZE: u32 = 730
+pub const MINSIZE: u32 = 731
+pub const MOVABLELIMITS: u32 = 732
+pub const NOTATION: u32 = 733
+pub const ROWALIGN: u32 = 734
+pub const ROWLINES: u32 = 735
+pub const ROWSPACING: u32 = 736
+pub const SCRIPTLEVEL: u32 = 737
+pub const SEPARATOR: u32 = 738
+pub const SEPARATORS: u32 = 739
+pub const STRETCHY: u32 = 740
+pub const SYMMETRIC: u32 = 741
+pub const VOFFSET: u32 = 742
+pub const ACCENT: u32 = 743
+pub const ACCENTUNDER: u32 = 744
+pub const XREF: u32 = 745
+pub const SELECTION: u32 = 746
+pub const ACTIONTYPE: u32 = 747
+pub const ARIA_ACTIVEDESCENDANT: u32 = 748
+pub const ARIA_ATOMIC: u32 = 749
+pub const ARIA_AUTOCOMPLETE: u32 = 750
+pub const ARIA_BRAILLELABEL: u32 = 751
+pub const ARIA_BRAILLEROLEDESCRIPTION: u32 = 752
+pub const ARIA_BUSY: u32 = 753
+pub const ARIA_CHECKED: u32 = 754
+pub const ARIA_COLCOUNT: u32 = 755
+pub const ARIA_COLINDEX: u32 = 756
+pub const ARIA_COLINDEXTEXT: u32 = 757
+pub const ARIA_COLSPAN: u32 = 758
+pub const ARIA_CONTROLS: u32 = 759
+pub const ARIA_CURRENT: u32 = 760
+pub const ARIA_DESCRIBEDBY: u32 = 761
+pub const ARIA_DESCRIPTION: u32 = 762
+pub const ARIA_DETAILS: u32 = 763
+pub const ARIA_DISABLED: u32 = 764
+pub const ARIA_DROPEFFECT: u32 = 765
+pub const ARIA_ERRORMESSAGE: u32 = 766
+pub const ARIA_EXPANDED: u32 = 767
+pub const ARIA_FLOWTO: u32 = 768
+pub const ARIA_GRABBED: u32 = 769
+pub const ARIA_HASPOPUP: u32 = 770
+pub const ARIA_HIDDEN: u32 = 771
+pub const ARIA_INVALID: u32 = 772
+pub const ARIA_KEYSHORTCUTS: u32 = 773
+pub const ARIA_LABEL: u32 = 774
+pub const ARIA_LABELLEDBY: u32 = 775
+pub const ARIA_LEVEL: u32 = 776
+pub const ARIA_LIVE: u32 = 777
+pub const ARIA_MODAL: u32 = 778
+pub const ARIA_MULTILINE: u32 = 779
+pub const ARIA_MULTISELECTABLE: u32 = 780
+pub const ARIA_ORIENTATION: u32 = 781
+pub const ARIA_OWNS: u32 = 782
+pub const ARIA_PLACEHOLDER: u32 = 783
+pub const ARIA_POSINSET: u32 = 784
+pub const ARIA_PRESSED: u32 = 785
+pub const ARIA_READONLY: u32 = 786
+pub const ARIA_RELEVANT: u32 = 787
+pub const ARIA_REQUIRED: u32 = 788
+pub const ARIA_ROLEDESCRIPTION: u32 = 789
+pub const ARIA_ROWCOUNT: u32 = 790
+pub const ARIA_ROWINDEX: u32 = 791
+pub const ARIA_ROWINDEXTEXT: u32 = 792
+pub const ARIA_ROWSPAN: u32 = 793
+pub const ARIA_SELECTED: u32 = 794
+pub const ARIA_SETSIZE: u32 = 795
+pub const ARIA_SORT: u32 = 796
+pub const ARIA_VALUEMAX: u32 = 797
+pub const ARIA_VALUEMIN: u32 = 798
+pub const ARIA_VALUENOW: u32 = 799
+pub const ARIA_VALUETEXT: u32 = 800
+pub const ONABORT: u32 = 801
+pub const ONANIMATIONCANCEL: u32 = 802
+pub const ONANIMATIONEND: u32 = 803
+pub const ONANIMATIONITERATION: u32 = 804
+pub const ONANIMATIONSTART: u32 = 805
+pub const ONAUXCLICK: u32 = 806
+pub const ONBEFORECOPY: u32 = 807
+pub const ONBEFORECUT: u32 = 808
+pub const ONBEFOREINPUT: u32 = 809
+pub const ONBEFOREMATCH: u32 = 810
+pub const ONBEFOREPASTE: u32 = 811
+pub const ONBEFORETOGGLE: u32 = 812
+pub const ONBEFOREXRSELECT: u32 = 813
+pub const ONBLUR: u32 = 814
+pub const ONCANCEL: u32 = 815
+pub const ONCANPLAY: u32 = 816
+pub const ONCANPLAYTHROUGH: u32 = 817
+pub const ONCHANGE: u32 = 818
+pub const ONCLICK: u32 = 819
+pub const ONCLOSE: u32 = 820
+pub const ONCOMMAND: u32 = 821
+pub const ONCONTENTVISIBILITYAUTOSTATECHANGE: u32 = 822
+pub const ONCONTEXTLOST: u32 = 823
+pub const ONCONTEXTMENU: u32 = 824
+pub const ONCONTEXTRESTORED: u32 = 825
+pub const ONCOPY: u32 = 826
+pub const ONCUECHANGE: u32 = 827
+pub const ONCUT: u32 = 828
+pub const ONDBLCLICK: u32 = 829
+pub const ONDRAG: u32 = 830
+pub const ONDRAGEND: u32 = 831
+pub const ONDRAGENTER: u32 = 832
+pub const ONDRAGLEAVE: u32 = 833
+pub const ONDRAGOVER: u32 = 834
+pub const ONDRAGSTART: u32 = 835
+pub const ONDROP: u32 = 836
+pub const ONDURATIONCHANGE: u32 = 837
+pub const ONEMPTIED: u32 = 838
+pub const ONENDED: u32 = 839
+pub const ONERROR: u32 = 840
+pub const ONFOCUS: u32 = 841
+pub const ONFOCUSIN: u32 = 842
+pub const ONFOCUSOUT: u32 = 843
+pub const ONFORMDATA: u32 = 844
+pub const ONFULLSCREENCHANGE: u32 = 845
+pub const ONFULLSCREENERROR: u32 = 846
+pub const ONGOTPOINTERCAPTURE: u32 = 847
+pub const ONINPUT: u32 = 848
+pub const ONINVALID: u32 = 849
+pub const ONKEYDOWN: u32 = 850
+pub const ONKEYPRESS: u32 = 851
+pub const ONKEYUP: u32 = 852
+pub const ONLOAD: u32 = 853
+pub const ONLOADEDDATA: u32 = 854
+pub const ONLOADEDMETADATA: u32 = 855
+pub const ONLOADSTART: u32 = 856
+pub const ONLOSTPOINTERCAPTURE: u32 = 857
+pub const ONMOUSEDOWN: u32 = 858
+pub const ONMOUSEENTER: u32 = 859
+pub const ONMOUSELEAVE: u32 = 860
+pub const ONMOUSEMOVE: u32 = 861
+pub const ONMOUSEOUT: u32 = 862
+pub const ONMOUSEOVER: u32 = 863
+pub const ONMOUSEUP: u32 = 864
+pub const ONMOUSEWHEEL: u32 = 865
+pub const ONPASTE: u32 = 866
+pub const ONPAUSE: u32 = 867
+pub const ONPLAY: u32 = 868
+pub const ONPLAYING: u32 = 869
+pub const ONPOINTERCANCEL: u32 = 870
+pub const ONPOINTERDOWN: u32 = 871
+pub const ONPOINTERENTER: u32 = 872
+pub const ONPOINTERLEAVE: u32 = 873
+pub const ONPOINTERMOVE: u32 = 874
+pub const ONPOINTEROUT: u32 = 875
+pub const ONPOINTEROVER: u32 = 876
+pub const ONPOINTERRAWUPDATE: u32 = 877
+pub const ONPOINTERUP: u32 = 878
+pub const ONPROGRESS: u32 = 879
+pub const ONRATECHANGE: u32 = 880
+pub const ONRESET: u32 = 881
+pub const ONRESIZE: u32 = 882
+pub const ONSCROLL: u32 = 883
+pub const ONSCROLLEND: u32 = 884
+pub const ONSCROLLSNAPCHANGE: u32 = 885
+pub const ONSCROLLSNAPCHANGING: u32 = 886
+pub const ONSEARCH: u32 = 887
+pub const ONSECURITYPOLICYVIOLATION: u32 = 888
+pub const ONSEEKED: u32 = 889
+pub const ONSEEKING: u32 = 890
+pub const ONSELECT: u32 = 891
+pub const ONSELECTIONCHANGE: u32 = 892
+pub const ONSELECTSTART: u32 = 893
+pub const ONSLOTCHANGE: u32 = 894
+pub const ONSTALLED: u32 = 895
+pub const ONSUBMIT: u32 = 896
+pub const ONSUSPEND: u32 = 897
+pub const ONTIMEUPDATE: u32 = 898
+pub const ONTOGGLE: u32 = 899
+pub const ONTOUCHCANCEL: u32 = 900
+pub const ONTOUCHEND: u32 = 901
+pub const ONTOUCHMOVE: u32 = 902
+pub const ONTOUCHSTART: u32 = 903
+pub const ONTRANSITIONCANCEL: u32 = 904
+pub const ONTRANSITIONEND: u32 = 905
+pub const ONTRANSITIONRUN: u32 = 906
+pub const ONTRANSITIONSTART: u32 = 907
+pub const ONVOLUMECHANGE: u32 = 908
+pub const ONWAITING: u32 = 909
+pub const ONWEBKITANIMATIONEND: u32 = 910
+pub const ONWEBKITANIMATIONITERATION: u32 = 911
+pub const ONWEBKITANIMATIONSTART: u32 = 912
+pub const ONWEBKITFULLSCREENCHANGE: u32 = 913
+pub const ONWEBKITFULLSCREENERROR: u32 = 914
+pub const ONWEBKITTRANSITIONEND: u32 = 915
+pub const ONWHEEL: u32 = 916
+pub const ONAFTERPRINT: u32 = 917
+pub const ONBEFOREPRINT: u32 = 918
+pub const ONBEFOREUNLOAD: u32 = 919
+pub const ONHASHCHANGE: u32 = 920
+pub const ONLANGUAGECHANGE: u32 = 921
+pub const ONMESSAGE: u32 = 922
+pub const ONMESSAGEERROR: u32 = 923
+pub const ONOFFLINE: u32 = 924
+pub const ONONLINE: u32 = 925
+pub const ONPAGEHIDE: u32 = 926
+pub const ONPAGEREVEAL: u32 = 927
+pub const ONPAGESHOW: u32 = 928
+pub const ONPAGESWAP: u32 = 929
+pub const ONPOPSTATE: u32 = 930
+pub const ONREJECTIONHANDLED: u32 = 931
+pub const ONSTORAGE: u32 = 932
+pub const ONUNHANDLEDREJECTION: u32 = 933
+pub const ONUNLOAD: u32 = 934
+pub const HTML_ADDRESS: u32 = 935
+pub const SVG_ADDRESS: u32 = 936
+pub const MATHML_ADDRESS: u32 = 937
+pub const XLINK_ADDRESS: u32 = 938
+pub const XML_ADDRESS: u32 = 939
+pub const XMLNS_ADDRESS: u32 = 940
+pub const BORDERCOLOR: u32 = 941
+pub const LEFTMARGIN: u32 = 942
+pub const TOPMARGIN: u32 = 943
+
+// The texts, by atom.
+pub const NAMES: [944]String = [
+    "",
+    "html",
+    "head",
+    "title",
+    "base",
+    "link",
+    "meta",
+    "style",
+    "script",
+    "noscript",
+    "template",
+    "slot",
+    "body",
+    "article",
+    "section",
+    "nav",
+    "aside",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "hgroup",
+    "header",
+    "footer",
+    "address",
+    "p",
+    "hr",
+    "pre",
+    "blockquote",
+    "ol",
+    "ul",
+    "menu",
+    "li",
+    "dl",
+    "dt",
+    "dd",
+    "figure",
+    "figcaption",
+    "main",
+    "search",
+    "div",
+    "a",
+    "em",
+    "strong",
+    "small",
+    "s",
+    "cite",
+    "q",
+    "dfn",
+    "abbr",
+    "ruby",
+    "rb",
+    "rt",
+    "rtc",
+    "rp",
+    "data",
+    "time",
+    "code",
+    "var",
+    "samp",
+    "kbd",
+    "sub",
+    "sup",
+    "i",
+    "b",
+    "u",
+    "mark",
+    "bdi",
+    "bdo",
+    "span",
+    "br",
+    "wbr",
+    "ins",
+    "del",
+    "picture",
+    "source",
+    "img",
+    "iframe",
+    "embed",
+    "object",
+    "param",
+    "video",
+    "audio",
+    "track",
+    "map",
+    "area",
+    "table",
+    "caption",
+    "colgroup",
+    "col",
+    "tbody",
+    "thead",
+    "tfoot",
+    "tr",
+    "td",
+    "th",
+    "form",
+    "label",
+    "input",
+    "button",
+    "select",
+    "datalist",
+    "optgroup",
+    "option",
+    "textarea",
+    "output",
+    "progress",
+    "meter",
+    "fieldset",
+    "legend",
+    "details",
+    "summary",
+    "dialog",
+    "canvas",
+    "applet",
+    "acronym",
+    "basefont",
+    "bgsound",
+    "big",
+    "blink",
+    "center",
+    "command",
+    "content",
+    "dir",
+    "font",
+    "frame",
+    "frameset",
+    "image",
+    "isindex",
+    "keygen",
+    "listing",
+    "marquee",
+    "menuitem",
+    "multicol",
+    "nextid",
+    "nobr",
+    "noembed",
+    "noframes",
+    "plaintext",
+    "rbc",
+    "shadow",
+    "spacer",
+    "strike",
+    "tt",
+    "xmp",
+    "portal",
+    "selectedcontent",
+    "geolocation",
+    "svg",
+    "g",
+    "defs",
+    "symbol",
+    "use",
+    "desc",
+    "metadata",
+    "path",
+    "rect",
+    "circle",
+    "ellipse",
+    "line",
+    "polyline",
+    "polygon",
+    "text",
+    "tspan",
+    "textPath",
+    "marker",
+    "pattern",
+    "clipPath",
+    "mask",
+    "linearGradient",
+    "radialGradient",
+    "stop",
+    "filter",
+    "foreignObject",
+    "switch",
+    "view",
+    "animate",
+    "animateMotion",
+    "animateTransform",
+    "set",
+    "mpath",
+    "feBlend",
+    "feColorMatrix",
+    "feComponentTransfer",
+    "feComposite",
+    "feConvolveMatrix",
+    "feDiffuseLighting",
+    "feDisplacementMap",
+    "feDistantLight",
+    "feDropShadow",
+    "feFlood",
+    "feFuncA",
+    "feFuncB",
+    "feFuncG",
+    "feFuncR",
+    "feGaussianBlur",
+    "feImage",
+    "feMerge",
+    "feMergeNode",
+    "feMorphology",
+    "feOffset",
+    "fePointLight",
+    "feSpecularLighting",
+    "feSpotLight",
+    "feTile",
+    "feTurbulence",
+    "altGlyph",
+    "altGlyphDef",
+    "altGlyphItem",
+    "animateColor",
+    "glyphRef",
+    "hatch",
+    "hatchpath",
+    "mesh",
+    "solidcolor",
+    "altglyph",
+    "altglyphdef",
+    "altglyphitem",
+    "animatecolor",
+    "animatemotion",
+    "animatetransform",
+    "clippath",
+    "feblend",
+    "fecolormatrix",
+    "fecomponenttransfer",
+    "fecomposite",
+    "feconvolvematrix",
+    "fediffuselighting",
+    "fedisplacementmap",
+    "fedistantlight",
+    "fedropshadow",
+    "feflood",
+    "fefunca",
+    "fefuncb",
+    "fefuncg",
+    "fefuncr",
+    "fegaussianblur",
+    "feimage",
+    "femerge",
+    "femergenode",
+    "femorphology",
+    "feoffset",
+    "fepointlight",
+    "fespecularlighting",
+    "fespotlight",
+    "fetile",
+    "feturbulence",
+    "foreignobject",
+    "glyphref",
+    "lineargradient",
+    "radialgradient",
+    "textpath",
+    "math",
+    "mi",
+    "mn",
+    "mo",
+    "ms",
+    "mtext",
+    "mspace",
+    "mrow",
+    "mfrac",
+    "msqrt",
+    "mroot",
+    "mstyle",
+    "merror",
+    "mpadded",
+    "mphantom",
+    "mfenced",
+    "menclose",
+    "msub",
+    "msup",
+    "msubsup",
+    "munder",
+    "mover",
+    "munderover",
+    "mmultiscripts",
+    "mprescripts",
+    "none",
+    "mtable",
+    "mtr",
+    "mtd",
+    "mlabeledtr",
+    "maligngroup",
+    "malignmark",
+    "maction",
+    "semantics",
+    "annotation",
+    "annotation-xml",
+    "mglyph",
+    "id",
+    "class",
+    "lang",
+    "hidden",
+    "tabindex",
+    "accesskey",
+    "autofocus",
+    "contenteditable",
+    "draggable",
+    "enterkeyhint",
+    "inert",
+    "inputmode",
+    "is",
+    "itemid",
+    "itemprop",
+    "itemref",
+    "itemscope",
+    "itemtype",
+    "nonce",
+    "popover",
+    "spellcheck",
+    "translate",
+    "writingsuggestions",
+    "autocapitalize",
+    "autocorrect",
+    "part",
+    "exportparts",
+    "role",
+    "href",
+    "target",
+    "download",
+    "ping",
+    "rel",
+    "hreflang",
+    "type",
+    "referrerpolicy",
+    "src",
+    "srcset",
+    "sizes",
+    "alt",
+    "width",
+    "height",
+    "loading",
+    "decoding",
+    "fetchpriority",
+    "crossorigin",
+    "usemap",
+    "ismap",
+    "integrity",
+    "async",
+    "defer",
+    "nomodule",
+    "blocking",
+    "charset",
+    "name",
+    "http-equiv",
+    "media",
+    "color",
+    "as",
+    "disabled",
+    "value",
+    "checked",
+    "readonly",
+    "required",
+    "placeholder",
+    "maxlength",
+    "minlength",
+    "min",
+    "max",
+    "step",
+    "multiple",
+    "size",
+    "accept",
+    "autocomplete",
+    "list",
+    "dirname",
+    "capture",
+    "action",
+    "method",
+    "enctype",
+    "novalidate",
+    "formaction",
+    "formmethod",
+    "formenctype",
+    "formnovalidate",
+    "formtarget",
+    "popovertarget",
+    "popovertargetaction",
+    "commandfor",
+    "for",
+    "selected",
+    "rows",
+    "cols",
+    "wrap",
+    "open",
+    "start",
+    "reversed",
+    "datetime",
+    "colspan",
+    "rowspan",
+    "headers",
+    "scope",
+    "controls",
+    "autoplay",
+    "loop",
+    "muted",
+    "poster",
+    "preload",
+    "playsinline",
+    "default",
+    "kind",
+    "srclang",
+    "coords",
+    "shape",
+    "sandbox",
+    "srcdoc",
+    "allow",
+    "allowfullscreen",
+    "high",
+    "low",
+    "optimum",
+    "shadowrootmode",
+    "shadowrootdelegatesfocus",
+    "shadowrootclonable",
+    "shadowrootserializable",
+    "shadowrootcustomelementregistry",
+    "closedby",
+    "align",
+    "valign",
+    "bgcolor",
+    "background",
+    "border",
+    "cellpadding",
+    "cellspacing",
+    "clear",
+    "face",
+    "frameborder",
+    "hspace",
+    "vspace",
+    "vlink",
+    "alink",
+    "marginheight",
+    "marginwidth",
+    "nowrap",
+    "noshade",
+    "scrolling",
+    "compact",
+    "rules",
+    "axis",
+    "char",
+    "charoff",
+    "version",
+    "language",
+    "event",
+    "archive",
+    "classid",
+    "codebase",
+    "codetype",
+    "declare",
+    "standby",
+    "longdesc",
+    "profile",
+    "scheme",
+    "manifest",
+    "nohref",
+    "prompt",
+    "webkitdirectory",
+    "incremental",
+    "results",
+    "controlslist",
+    "disablepictureinpicture",
+    "disableremoteplayback",
+    "x-webkit-airplay",
+    "encoding",
+    "definitionurl",
+    "definitionURL",
+    "interestfor",
+    "credentialless",
+    "browsingtopics",
+    "attributionsrc",
+    "imagesizes",
+    "imagesrcset",
+    "elementtiming",
+    "x",
+    "y",
+    "z",
+    "x1",
+    "x2",
+    "y1",
+    "y2",
+    "cx",
+    "cy",
+    "r",
+    "rx",
+    "ry",
+    "fx",
+    "fy",
+    "fr",
+    "d",
+    "dx",
+    "dy",
+    "points",
+    "viewBox",
+    "preserveAspectRatio",
+    "transform",
+    "fill",
+    "fill-opacity",
+    "fill-rule",
+    "stroke",
+    "stroke-width",
+    "stroke-linecap",
+    "stroke-linejoin",
+    "stroke-miterlimit",
+    "stroke-dasharray",
+    "stroke-dashoffset",
+    "stroke-opacity",
+    "opacity",
+    "stop-color",
+    "stop-opacity",
+    "offset",
+    "gradientUnits",
+    "gradientTransform",
+    "spreadMethod",
+    "patternUnits",
+    "patternContentUnits",
+    "patternTransform",
+    "clip-path",
+    "clip-rule",
+    "clipPathUnits",
+    "maskUnits",
+    "maskContentUnits",
+    "marker-start",
+    "marker-mid",
+    "marker-end",
+    "markerWidth",
+    "markerHeight",
+    "markerUnits",
+    "refX",
+    "refY",
+    "orient",
+    "xlink:href",
+    "xlink:title",
+    "xlink:actuate",
+    "xlink:arcrole",
+    "xlink:role",
+    "xlink:show",
+    "xlink:type",
+    "xml:lang",
+    "xml:space",
+    "xmlns",
+    "xmlns:xlink",
+    "xlink",
+    "xml",
+    "text-anchor",
+    "dominant-baseline",
+    "alignment-baseline",
+    "baseline-shift",
+    "font-size",
+    "font-family",
+    "font-weight",
+    "font-style",
+    "font-variant",
+    "font-stretch",
+    "letter-spacing",
+    "word-spacing",
+    "text-decoration",
+    "text-rendering",
+    "shape-rendering",
+    "image-rendering",
+    "color-rendering",
+    "color-interpolation",
+    "color-interpolation-filters",
+    "flood-color",
+    "flood-opacity",
+    "lighting-color",
+    "vector-effect",
+    "paint-order",
+    "pointer-events",
+    "visibility",
+    "display",
+    "overflow",
+    "cursor",
+    "direction",
+    "unicode-bidi",
+    "writing-mode",
+    "filterUnits",
+    "primitiveUnits",
+    "in",
+    "in2",
+    "result",
+    "stdDeviation",
+    "mode",
+    "operator",
+    "values",
+    "k1",
+    "k2",
+    "k3",
+    "k4",
+    "scale",
+    "xChannelSelector",
+    "yChannelSelector",
+    "baseFrequency",
+    "numOctaves",
+    "seed",
+    "stitchTiles",
+    "surfaceScale",
+    "specularConstant",
+    "specularExponent",
+    "diffuseConstant",
+    "kernelMatrix",
+    "kernelUnitLength",
+    "order",
+    "divisor",
+    "bias",
+    "targetX",
+    "targetY",
+    "edgeMode",
+    "preserveAlpha",
+    "radius",
+    "azimuth",
+    "elevation",
+    "pointsAtX",
+    "pointsAtY",
+    "pointsAtZ",
+    "limitingConeAngle",
+    "attributeName",
+    "attributeType",
+    "begin",
+    "dur",
+    "end",
+    "from",
+    "to",
+    "by",
+    "repeatCount",
+    "repeatDur",
+    "restart",
+    "calcMode",
+    "keyTimes",
+    "keySplines",
+    "keyPoints",
+    "rotate",
+    "textLength",
+    "lengthAdjust",
+    "startOffset",
+    "spacing",
+    "glyph-orientation-horizontal",
+    "glyph-orientation-vertical",
+    "pathLength",
+    "systemLanguage",
+    "requiredExtensions",
+    "requiredFeatures",
+    "baseProfile",
+    "contentScriptType",
+    "contentStyleType",
+    "externalResourcesRequired",
+    "focusable",
+    "tableValues",
+    "slope",
+    "intercept",
+    "amplitude",
+    "exponent",
+    "zoomAndPan",
+    "attributename",
+    "attributetype",
+    "basefrequency",
+    "baseprofile",
+    "calcmode",
+    "clippathunits",
+    "contentscripttype",
+    "contentstyletype",
+    "diffuseconstant",
+    "edgemode",
+    "externalresourcesrequired",
+    "filterres",
+    "filterunits",
+    "gradienttransform",
+    "gradientunits",
+    "kernelmatrix",
+    "kernelunitlength",
+    "keypoints",
+    "keysplines",
+    "keytimes",
+    "lengthadjust",
+    "limitingconeangle",
+    "markerheight",
+    "markerunits",
+    "markerwidth",
+    "maskcontentunits",
+    "maskunits",
+    "numoctaves",
+    "pathlength",
+    "patterncontentunits",
+    "patterntransform",
+    "patternunits",
+    "pointsatx",
+    "pointsaty",
+    "pointsatz",
+    "preservealpha",
+    "preserveaspectratio",
+    "primitiveunits",
+    "refx",
+    "refy",
+    "repeatcount",
+    "repeatdur",
+    "requiredextensions",
+    "requiredfeatures",
+    "specularconstant",
+    "specularexponent",
+    "spreadmethod",
+    "startoffset",
+    "stddeviation",
+    "stitchtiles",
+    "surfacescale",
+    "systemlanguage",
+    "tablevalues",
+    "targetx",
+    "targety",
+    "textlength",
+    "viewbox",
+    "viewtarget",
+    "viewTarget",
+    "xchannelselector",
+    "ychannelselector",
+    "zoomandpan",
+    "columnalign",
+    "columnlines",
+    "columnspacing",
+    "columnspan",
+    "depth",
+    "displaystyle",
+    "fence",
+    "framespacing",
+    "linethickness",
+    "lspace",
+    "rspace",
+    "mathbackground",
+    "mathcolor",
+    "mathsize",
+    "mathvariant",
+    "maxsize",
+    "minsize",
+    "movablelimits",
+    "notation",
+    "rowalign",
+    "rowlines",
+    "rowspacing",
+    "scriptlevel",
+    "separator",
+    "separators",
+    "stretchy",
+    "symmetric",
+    "voffset",
+    "accent",
+    "accentunder",
+    "xref",
+    "selection",
+    "actiontype",
+    "aria-activedescendant",
+    "aria-atomic",
+    "aria-autocomplete",
+    "aria-braillelabel",
+    "aria-brailleroledescription",
+    "aria-busy",
+    "aria-checked",
+    "aria-colcount",
+    "aria-colindex",
+    "aria-colindextext",
+    "aria-colspan",
+    "aria-controls",
+    "aria-current",
+    "aria-describedby",
+    "aria-description",
+    "aria-details",
+    "aria-disabled",
+    "aria-dropeffect",
+    "aria-errormessage",
+    "aria-expanded",
+    "aria-flowto",
+    "aria-grabbed",
+    "aria-haspopup",
+    "aria-hidden",
+    "aria-invalid",
+    "aria-keyshortcuts",
+    "aria-label",
+    "aria-labelledby",
+    "aria-level",
+    "aria-live",
+    "aria-modal",
+    "aria-multiline",
+    "aria-multiselectable",
+    "aria-orientation",
+    "aria-owns",
+    "aria-placeholder",
+    "aria-posinset",
+    "aria-pressed",
+    "aria-readonly",
+    "aria-relevant",
+    "aria-required",
+    "aria-roledescription",
+    "aria-rowcount",
+    "aria-rowindex",
+    "aria-rowindextext",
+    "aria-rowspan",
+    "aria-selected",
+    "aria-setsize",
+    "aria-sort",
+    "aria-valuemax",
+    "aria-valuemin",
+    "aria-valuenow",
+    "aria-valuetext",
+    "onabort",
+    "onanimationcancel",
+    "onanimationend",
+    "onanimationiteration",
+    "onanimationstart",
+    "onauxclick",
+    "onbeforecopy",
+    "onbeforecut",
+    "onbeforeinput",
+    "onbeforematch",
+    "onbeforepaste",
+    "onbeforetoggle",
+    "onbeforexrselect",
+    "onblur",
+    "oncancel",
+    "oncanplay",
+    "oncanplaythrough",
+    "onchange",
+    "onclick",
+    "onclose",
+    "oncommand",
+    "oncontentvisibilityautostatechange",
+    "oncontextlost",
+    "oncontextmenu",
+    "oncontextrestored",
+    "oncopy",
+    "oncuechange",
+    "oncut",
+    "ondblclick",
+    "ondrag",
+    "ondragend",
+    "ondragenter",
+    "ondragleave",
+    "ondragover",
+    "ondragstart",
+    "ondrop",
+    "ondurationchange",
+    "onemptied",
+    "onended",
+    "onerror",
+    "onfocus",
+    "onfocusin",
+    "onfocusout",
+    "onformdata",
+    "onfullscreenchange",
+    "onfullscreenerror",
+    "ongotpointercapture",
+    "oninput",
+    "oninvalid",
+    "onkeydown",
+    "onkeypress",
+    "onkeyup",
+    "onload",
+    "onloadeddata",
+    "onloadedmetadata",
+    "onloadstart",
+    "onlostpointercapture",
+    "onmousedown",
+    "onmouseenter",
+    "onmouseleave",
+    "onmousemove",
+    "onmouseout",
+    "onmouseover",
+    "onmouseup",
+    "onmousewheel",
+    "onpaste",
+    "onpause",
+    "onplay",
+    "onplaying",
+    "onpointercancel",
+    "onpointerdown",
+    "onpointerenter",
+    "onpointerleave",
+    "onpointermove",
+    "onpointerout",
+    "onpointerover",
+    "onpointerrawupdate",
+    "onpointerup",
+    "onprogress",
+    "onratechange",
+    "onreset",
+    "onresize",
+    "onscroll",
+    "onscrollend",
+    "onscrollsnapchange",
+    "onscrollsnapchanging",
+    "onsearch",
+    "onsecuritypolicyviolation",
+    "onseeked",
+    "onseeking",
+    "onselect",
+    "onselectionchange",
+    "onselectstart",
+    "onslotchange",
+    "onstalled",
+    "onsubmit",
+    "onsuspend",
+    "ontimeupdate",
+    "ontoggle",
+    "ontouchcancel",
+    "ontouchend",
+    "ontouchmove",
+    "ontouchstart",
+    "ontransitioncancel",
+    "ontransitionend",
+    "ontransitionrun",
+    "ontransitionstart",
+    "onvolumechange",
+    "onwaiting",
+    "onwebkitanimationend",
+    "onwebkitanimationiteration",
+    "onwebkitanimationstart",
+    "onwebkitfullscreenchange",
+    "onwebkitfullscreenerror",
+    "onwebkittransitionend",
+    "onwheel",
+    "onafterprint",
+    "onbeforeprint",
+    "onbeforeunload",
+    "onhashchange",
+    "onlanguagechange",
+    "onmessage",
+    "onmessageerror",
+    "onoffline",
+    "ononline",
+    "onpagehide",
+    "onpagereveal",
+    "onpageshow",
+    "onpageswap",
+    "onpopstate",
+    "onrejectionhandled",
+    "onstorage",
+    "onunhandledrejection",
+    "onunload",
+    "http://www.w3.org/1999/xhtml",
+    "http://www.w3.org/2000/svg",
+    "http://www.w3.org/1998/Math/MathML",
+    "http://www.w3.org/1999/xlink",
+    "http://www.w3.org/XML/1998/namespace",
+    "http://www.w3.org/2000/xmlns/",
+    "bordercolor",
+    "leftmargin",
+    "topmargin",
+]

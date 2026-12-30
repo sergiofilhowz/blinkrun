@@ -1,0 +1,251 @@
+import jsvm
+import std
+
+// Attributes that name other elements by their ids, as members that give the elements:
+// `popoverTargetElement`, `ariaControlsElements`. A script may set such a member to any element.
+// The attribute is then empty, and what was given counts until someone writes the attribute.
+// `ElementInternals` has the same members without attributes.
+
+pub struct LinkKey implements std::Equality, std::Hash {
+    node: u32,
+    name: u32,
+    // Of `ElementInternals`.
+    inner: bool,
+}
+
+pub struct LinkState {
+    to: List<u32>,
+    // The attribute was emptied for it, which `link_attribute_changed` has yet to hear.
+    fresh: bool,
+}
+
+// The array a member gave last: it gives the same one while the elements are the same.
+pub struct LinkArray {
+    to: List<u32>,
+    array: jsvm::Value,
+}
+
+pub struct Links {
+    given: Map<LinkKey, LinkState>,
+    arrays: Map<LinkKey, LinkArray>,
+}
+
+pub fn Links.new() Links {
+    return Links{ given: Map<LinkKey, LinkState>.new(), arrays: Map<LinkKey, LinkArray>.new() }
+}
+
+fn (p: mut Page)->link_attribute_changed(node: u32, name: u32) {
+    let key = LinkKey{ node: node, name: name, inner: false }
+    if !p.input.links.given.contains(key) {
+        return
+    }
+    let it: mut LinkState = mut p.input.links.given->at(key)
+    if it.fresh {
+        it.fresh = false
+        return
+    }
+    p.input.links.given->remove(key)
+}
+
+// A node is no more.
+fn (p: mut Page)->forget_links(node: u32) {
+    if p.input.links.given.len() > 0 {
+        p.input.links.given->keep_where(fn(it: std::MapEntry<LinkKey, LinkState>) bool {
+            return it.key.node != node && !it.value.to.contains(node)
+        })
+    }
+    if p.input.links.arrays.len() > 0 {
+        p.input.links.arrays->keep_where(fn(it: std::MapEntry<LinkKey, LinkArray>) bool {
+            return it.key.node != node
+        })
+    }
+}
+
+// An array lives as long as the object of its element.
+fn (p: Page).mark_links(marker: mut jsvm::Marker) {
+    for it in p.input.links.arrays.entries() {
+        let bits: u64 = p.dom.node(it.key.node).wrapper
+        if bits != 0 && marker.is_marked(jsvm::Value{ bits: bits }) {
+            marker->mark(it.value.array)
+        }
+    }
+}
+
+// The element an attribute names by its id, or one that was given; 0 for none.
+fn (p: Page).named_element(node: u32, name: u32) u32 {
+    let given: ?LinkState = p.input.links.given.get(LinkKey{ node: node, name: name, inner: false })
+    if given != null {
+        let target: u32 = given.to[0]
+        if p.is_reachable(node, target) {
+            return target
+        }
+        return 0
+    }
+    return p.element_with_id(node, p.dom.attribute(node, name) ?? "")
+}
+
+fn (p: Page).element_with_id(node: u32, word: String) u32 {
+    let id: u32 = p.dom.atoms.find(word)
+    if word == "" || id == 0 {
+        return 0
+    }
+    return p.dom.element_by_id(p.dom.root(node), id)
+}
+
+// Whether `target` stands in the tree of `node`, or in one around it: scripts can't name what is
+// hidden in a shadow tree.
+fn (p: Page).is_reachable(node: u32, target: u32) bool {
+    let wanted: u32 = p.dom.root(target)
+    var at: u32 = p.dom.root(node)
+    for at != 0 {
+        if at == wanted {
+            return true
+        }
+        let host: u32 = p.dom.node(at).host
+        if host == 0 {
+            return false
+        }
+        at = p.dom.root(host)
+    }
+    return false
+}
+
+// `null`, an attribute gone, is for `null` and none.
+fn (p: mut Page)->give_target(node: u32, name: u32, target: u32) {
+    if target == 0 {
+        p->give_links(node, name, null)
+    } else {
+        p->give_links(node, name, List<u32>.from([target]))
+    }
+}
+
+fn (p: mut Page)->give_links(node: u32, name: u32, targets: ?List<u32>) {
+    let key = LinkKey{ node: node, name: name, inner: false }
+    p.input.links.given->remove(key)
+    if targets == null {
+        p.dom->remove_attribute(node, name)
+        return
+    }
+    p.dom->set_attribute(node, name, "")
+    p.input.links.given->put(key, LinkState{ to: without_repeats(targets), fresh: true })
+}
+
+fn without_repeats(nodes: []u32) List<u32> {
+    var out = List<u32>.new()
+    for node in nodes {
+        if !out.contains(node) {
+            out->push(node)
+        }
+    }
+    return out
+}
+
+// The elements an attribute with several ids names, or those given; null without the attribute.
+fn (p: Page).named_elements(node: u32, name: u32) ?List<u32> {
+    var out = List<u32>.new()
+    let given: ?LinkState = p.input.links.given.get(LinkKey{ node: node, name: name, inner: false })
+    if given != null {
+        for target in given.to {
+            if p.is_reachable(node, target) {
+                out->push(target)
+            }
+        }
+        return out
+    }
+    let text: ?String = p.dom.attribute(node, name)
+    if text == null {
+        return null
+    }
+    var at: usize = 0
+    for at < text.len() {
+        var end: usize = at
+        for end < text.len() && !is_space(text[end]) {
+            end += 1
+        }
+        let target: u32 = p.element_with_id(node, text[at..<end])
+        if target != 0 {
+            out->push(target)
+        }
+        at = end + 1
+    }
+    return out
+}
+
+pub fn (p: mut Page)->linked_array(vm: mut jsvm::Vm, node: u32, name: u32) jsvm::Value {
+    return p->link_array(
+        mut vm,
+        LinkKey{ node: node, name: name, inner: false },
+        p.named_elements(node, name),
+    )
+}
+
+fn (p: mut Page)->link_array(vm: mut jsvm::Vm, key: LinkKey, to: ?List<u32>) jsvm::Value {
+    if to == null {
+        p.input.links.arrays->remove(key)
+        return jsvm::NULL
+    }
+    let known: ?LinkArray = p.input.links.arrays.get(key)
+    if known != null && known.to == to {
+        return known.array
+    }
+    var values = List<jsvm::Value>.new()
+    for node in to {
+        values->push(p->wrap_node(mut vm, node))
+    }
+    let array: jsvm::Value = frozen_array(mut vm, values)
+    p.input.links.arrays->put(key, LinkArray{ to: to.clone(), array: array })
+    return array
+}
+
+// ---- `ElementInternals` ---------------------------------------------------------------------------------------------------------------
+
+fn (p: Page).inner_key(this: u32, name: u32) LinkKey {
+    return LinkKey{ node: p.parts.slab.at(this).node, name: name, inner: true }
+}
+
+pub fn (p: Page).inner_element(this: u32, name: u32) u32 {
+    let given: ?LinkState = p.input.links.given.get(p.inner_key(this, name))
+    if given == null {
+        return 0
+    }
+    return given.to[0]
+}
+
+pub fn (p: mut Page)->set_inner_element(this: u32, name: u32, target: u32) {
+    if target == 0 {
+        p->set_inner_elements(this, name, null)
+    } else {
+        p->set_inner_elements(this, name, List<u32>.from([target]))
+    }
+}
+
+pub fn (p: mut Page)->set_inner_elements(this: u32, name: u32, targets: ?List<u32>) {
+    let key: LinkKey = p.inner_key(this, name)
+    if targets == null {
+        p.input.links.given->remove(key)
+    } else {
+        p.input.links.given->put(key, LinkState{ to: targets.clone(), fresh: false })
+    }
+}
+
+pub fn (p: mut Page)->inner_array(vm: mut jsvm::Vm, this: u32, name: u32) jsvm::Value {
+    let key: LinkKey = p.inner_key(this, name)
+    let given: ?LinkState = p.input.links.given.get(key)
+    if given == null {
+        return p->link_array(mut vm, key, null)
+    }
+    return p->link_array(mut vm, key, given.to.clone())
+}
+
+// `FrozenArray<Element>?` as an argument.
+pub fn (p: mut Page)->value_elements_or_null(
+    vm: mut jsvm::Vm,
+    v: jsvm::Value,
+    last: u32,
+    where: u32,
+) ?List<u32>!jsvm::Thrown {
+    if v.is_null() || v.is_undefined() {
+        return null
+    }
+    return try p->value_objects(mut vm, v, CLASS_ELEMENT, last, where)
+}

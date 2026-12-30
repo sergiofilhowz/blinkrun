@@ -1,0 +1,237 @@
+import jsvm
+import jslib
+import net::fetch
+import net::headers
+import net::url
+import std::testing
+
+// A page with workers, and an outside that has some scripts for them.
+struct Office {
+    template: Tab,
+    tab: Tab,
+    now: f64 = 5_000_000_000_000.0,
+    // What was asked for: "worker script same-origin http://… for …".
+    asked: List<String> = List<String>.new(),
+    // Of `PageEvent`: "started 3 http://…", "ended 3", "log 3 text", "thrown 3 message".
+    told: List<String> = List<String>.new(),
+}
+
+fn Office.open() Office {
+    let template: Tab = Tab.template(jslib::template())
+    var tab: Tab = template.open(TabOptions{ .. })
+    let address: ?url::Url = url::Url.parse("https://a.test/dir/page", null)
+    if address != null {
+        tab.page->set_address(address)
+        tab.page.origin = address.origin()
+    }
+    tab.page.fetch_now = script_now
+    return Office{ template: own template, tab: own tab, .. }
+}
+
+fn script_now(_: u64, _: mut Shared, request: FetchRequest) List<IoEvent> {
+    return events_at_once(request.id, request.script())
+}
+
+fn (request: FetchRequest).script() ?LoadedNow {
+    let text: ?String = script_at(request.ask.url.pathname())
+    if text == null {
+        return null
+    }
+    var answer: fetch::Answer = script_answer(request.ask.url)
+    if request.ask.url.hostname() != "a.test" {
+        answer = answer_from_afar(own answer)
+    }
+    return LoadedNow{ answer: own answer, body: List<u8>.from(text.bytes()) }
+}
+
+fn script_answer(address: url::Url) fetch::Answer {
+    var list = headers::Headers.new()
+    list->add("Content-Type", "text/javascript")
+    return local_answer(address, own list)
+}
+
+fn script_at(path: String) ?String {
+    match path {
+        "/dir/echo.js" => {
+            return "onmessage = (e) => postMessage(name + ':' + e.data); postMessage('here');"
+        }
+        "/dir/module.js" => {
+            return "import { word } from './part.js'; postMessage([word, typeof importScripts, location.pathname].join());"
+        }
+        "/dir/part.js" => return "export const word = 'part';"
+        "/dir/broken.js" => return "import './gone.js';"
+        "/dir/helped.js" => {
+            return "importScripts('part2.js', '/dir/part3.js'); postMessage(two + three);"
+        }
+        "/dir/part2.js" => return "const two = 2;"
+        "/dir/part3.js" => return "let three = 3;"
+        _ => return told_script(path)
+    }
+}
+
+fn (o: mut Office)->run(code: String) jsvm::Value {
+    let compiled: jsvm::Code!jsvm::syntax::SyntaxError = jsvm::compile(
+        code,
+        "test",
+        jsvm::Options{ .. },
+    )
+    if compiled.error != null {
+        panic("a script of the test does not compile")
+    }
+    let done: jsvm::Value!jsvm::Thrown = o.tab.vm->run_script(mut o.tab.page, compiled)
+    if done.error != null {
+        let error: jsvm::Value = o.tab.vm->take_exception()
+        return o.tab.vm->string(o->show(error))
+    }
+    return done
+}
+
+fn (o: mut Office)->show(value: jsvm::Value) String {
+    let text: String!jsvm::Thrown = o.tab.vm->to_text(mut o.tab.page, value)
+    if text.error != null {
+        panic("a value has no text")
+    }
+    return text
+}
+
+// Runs the code and all that follows from it; the page's `log`.
+fn (o: mut Office)->after(code: String) String {
+    o->run(code)
+    for _ in 0..<200 {
+        o.tab->run_tasks(o.template, o.now)
+        o->answer()
+        o->listen()
+        let due: ?f64 = o.tab.next_deadline()
+        if due == null {
+            break
+        }
+        if due > o.now {
+            o.now = due
+        } else {
+            // A frame is wanted, which nobody draws here.
+            o.now += 1.0
+        }
+    }
+    let log: jsvm::Value = o->run("log.join(' | ')")
+    return o->show(log)
+}
+
+fn (o: mut Office)->answer() {
+    for request in o.tab->take_io() {
+        match request {
+            IoRequest.Fetch => {
+                let it: FetchRequest = request.request
+                let address: url::Url = it.ask.url
+                o.asked->push("${it.resource_type} ${address.pathname()} ${it.frame}")
+                let text: ?String = script_at(address.pathname())
+                if text == null {
+                    o.tab->finish(IoEvent.Failed{ id: it.id, text: "net::ERR_FAILED" })
+                    continue
+                }
+                o.tab->finish(IoEvent.Head{ id: it.id, answer: script_answer(address) })
+                o.tab->finish(IoEvent.Body{ id: it.id, bytes: List<u8>.from(text.bytes()) })
+                o.tab->finish(IoEvent.End{ id: it.id })
+            }
+            _ => {}
+        }
+    }
+}
+
+fn (o: mut Office)->listen() {
+    for event in o.tab->take_events() {
+        match event {
+            PageEvent.WorkerStarted => o.told->push("started ${event.worker} ${event.url}")
+            PageEvent.WorkerEnded => o.told->push("ended ${event.worker}")
+            PageEvent.Console => o.told->push("log ${event.worker} ${event.text}")
+            PageEvent.Thrown => {
+                let there: ?mut Tab = mut o.tab->frame_tab_mut(event.frame)
+                if there == null {
+                    o.told->push("thrown nowhere")
+                    continue
+                }
+                let text: String!jsvm::Thrown = there.vm->to_text(mut there.page, event.value)
+                if text.error == null {
+                    o.told->push("thrown ${event.frame} ${text}")
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+const START: String = """
+    var log = [];
+    var start = (script, options) => {
+        const w = new Worker(script, options);
+        w.onmessage = (e) => log.push(e.data);
+        w.onerror = (e) => log.push(e.constructor.name + ' ' + e.message);
+        return w;
+    };
+    var here = (code, options) => start(URL.createObjectURL(new Blob([code])), options);
+
+    """
+
+test "a worker with a script of its own" {
+    var o = Office.open()
+    o->run(START)
+    let first: String = o->after(
+        "var w = start('echo.js', { name: 'n' }); w.postMessage(1); w.postMessage(2)",
+    )
+    testing::expect(first == "here | n:1 | n:2")
+    testing::expect(o.asked.join(", ") == "script /dir/echo.js 1")
+    testing::expect(o.told.len() == 1)
+    testing::expect(o.told[0].starts_with("started "))
+    testing::expect(o.told[0].ends_with(" https://a.test/dir/echo.js"))
+    let last: String = o->after("w.postMessage(3); w.terminate(); w.postMessage(4)")
+    testing::expect(last == first)
+    testing::expect(o.told.len() == 2 && o.told[1].starts_with("ended "))
+    testing::expect(o.tab.page.data.running.len() == 0)
+}
+
+test "a module and what it imports" {
+    var o = Office.open()
+    o->run(START)
+    testing::expect(
+        o->after("start('module.js', { type: 'module' })") == "part,function,/dir/module.js",
+    )
+    testing::expect(o.asked.join(", ") == "script /dir/module.js 1, script /dir/part.js 1")
+    // It ends when something of it is missing, and the event says nothing.
+    testing::expect(
+        o->after("log = []; start('broken.js', { type: 'module' })") == "Event undefined",
+    )
+    testing::expect(o.told[o.told.len() - 1].starts_with("ended "))
+}
+
+test "scripts that it waits for" {
+    var o = Office.open()
+    o->run(START)
+    testing::expect(o->after("start('helped.js')") == "5")
+    testing::expect(o.asked.len() == 1)
+}
+
+test "what it throws comes up, in its place among the messages" {
+    var o = Office.open()
+    o->run(START)
+    let log: String = o->after(
+        "here('postMessage(1); setTimeout(() => postMessage(2)); console.log(\"said\"); throw new Error(\"up\")')",
+    )
+    testing::expect(log == "1 | ErrorEvent Uncaught Error: up | 2")
+    // The outside hears of it once, from the worker.
+    testing::expect(o.told.len() == 3)
+    testing::expect(o.told[1].starts_with("log ") && o.told[1].ends_with(" said"))
+    testing::expect(o.told[2].starts_with("thrown ") && o.told[2].ends_with(" Error: up"))
+}
+
+test "workers of workers go with them" {
+    var o = Office.open()
+    o->run(START)
+    let inner: String = "postMessage('inner')"
+    let log: String = o->after("""
+        here(`const u = URL.createObjectURL(new Blob(["${inner}; setInterval(() => {}, 1000)"]));
+        new Worker(u).onmessage = (e) => { postMessage(e.data); close(); }`)
+        """)
+    testing::expect(log == "inner")
+    testing::expect(o.told.len() == 4)
+    testing::expect(o.told[2].starts_with("ended ") && o.told[3].starts_with("ended "))
+    testing::expect(o.tab.page.next_worker_deadline() == null)
+}

@@ -1,0 +1,135 @@
+import jsvm
+import net::headers
+import net::chromium
+import net::url
+import std::testing
+
+// What a sheet's element hears, how many rules the sheet has and what the console says, when the
+// file came with a status and headers. `how`: "link", or "style" for one that `<style>` imports,
+// whose rules are then those of the imported one.
+fn sheet_told(doctype: String, how: String, status: u16, given: []headers::Header) String {
+    var s = Stage.at("http://localhost:5200/")
+    s.tab->set_content(s.tab.page.frame, "${doctype}<body>")
+    s->settle()
+    s->asked()
+    let script: String
+    if how == "link" {
+        script = "const it = document.createElement('link'); it.rel = 'stylesheet'; it.href = '/a.css'"
+    } else {
+        script = "const it = document.createElement('style'); it.textContent = '@import url(/a.css)'"
+    }
+    s->evaluate("""
+        globalThis.told = 'nothing'; ${script};
+        it.onload = it.onerror = (event) => { told = event.type }; document.head.append(it); globalThis.it = it; ''
+        """)
+    s->settle()
+    let id: u32 = s->asked()[0].id
+    s->answers(id, status, given)
+    s->sends(id, "p { color: red } b { color: red }")
+    s->ends(id)
+    s->settle()
+    let seen: String = s->evaluate("""
+        told + ' ' + (() => { try { const own = it.sheet;
+        return (it.localName === 'link' ? own : own.cssRules[0].styleSheet).cssRules.length } catch (error) { return error.name } })()
+        """)
+    let said: String = s->console_lines()
+    if said.contains("Refused to apply style") {
+        return "${seen} refused"
+    }
+    return seen
+}
+
+// Runs a script and gives its value as text.
+fn (s: mut Stage)->evaluate(script: String) String {
+    let value: jsvm::Value!jsvm::Thrown = s.tab.vm->evaluate(mut s.tab.page, script, "")
+    if value.error != null {
+        panic("the script threw")
+    }
+    return s.tab.vm.text(value)
+}
+
+fn typed_as(kind: String) List<headers::Header> {
+    return List<headers::Header>.from([
+        headers::Header{ name: "Content-Type", value: kind.clone() },
+    ])
+}
+
+fn nosniff_typed(kind: String) List<headers::Header> {
+    var out: List<headers::Header> = typed_as(kind)
+    out->push(headers::Header{ name: "X-Content-Type-Options", value: "nosniff" })
+    return out
+}
+
+test "a style sheet by the type and the status it comes with" {
+    // As Chromium 145 has it: a file of another type is a sheet without rules, which came well.
+    for how in ["link", "style"] {
+        for doctype in ["<!doctype html>", ""] {
+            let other: String
+            if doctype == "" {
+                other = "load 2"
+            } else {
+                other = "load 0"
+            }
+            testing::expect(
+                sheet_told(doctype, how, 200, typed_as("TEXT/CSS; charset=x")) == "load 2",
+            )
+            testing::expect(sheet_told(doctype, how, 200, []) == "load 2")
+            testing::expect(
+                sheet_told(doctype, how, 200, typed_as("application/x-unknown-content-type"))
+                == "load 2",
+            )
+            testing::expect(sheet_told(doctype, how, 200, typed_as("oops")) == other)
+            testing::expect(sheet_told(doctype, how, 200, typed_as("text/plain")) == other)
+            testing::expect(sheet_told(doctype, how, 200, nosniff_typed("text/css")) == "load 2")
+            testing::expect(sheet_told(doctype, how, 404, typed_as("text/css")) == "error 0")
+            for kind in ["", "oops", "text/plain"] {
+                testing::expect(
+                    sheet_told(doctype, how, 200, nosniff_typed(kind))
+                    == "error SecurityError refused",
+                )
+            }
+        }
+    }
+}
+
+// The path and the referrer of each request.
+fn from_whom(asked: []FetchRequest) String {
+    var out = ""
+    for it in asked {
+        let from: ?url::Url = it.ask.referrer
+        let shown: String
+        if from == null {
+            shown = "none"
+        } else {
+            shown = from.pathname().clone()
+        }
+        out->append("${it.ask.url.pathname()} from ${shown} ")
+    }
+    return out
+}
+
+fn (s: mut Stage)->brings_sheet(asked: FetchRequest, text: String) {
+    var list = headers::Headers.new()
+    list->add("Content-Type", "text/css")
+    s.tab->finish(IoEvent.Head{ id: asked.id, answer: local_answer(asked.ask.url, own list) })
+    s->sends(asked.id, text)
+    s->ends(asked.id)
+    s->settle()
+}
+
+test "what a sheet from outside names is asked for in its name" {
+    var s = Stage.at("http://localhost:5200/page")
+    s->evaluate(
+        "document.body.innerHTML = '<link rel=stylesheet referrerpolicy=no-referrer href=/css/a.css><style>i { background: url(/own.png) }</style><b>x</b><i>y</i>'",
+    )
+    let sheets: List<FetchRequest> = s->asked()
+    s->brings_sheet(sheets[0], "@import 'b.css'; b { background: url(c.png) }")
+    let asked: List<FetchRequest> = s->asked()
+    testing::expect(from_whom(asked) == "/css/b.css from /css/a.css ")
+    testing::expect(asked[0].ask.policy == chromium::Policy.StrictOriginWhenCrossOrigin)
+    s->brings_sheet(asked[0], "")
+    s->evaluate(
+        "getComputedStyle(document.querySelector('b')).color + getComputedStyle(document.querySelector('i')).color",
+    )
+    testing::expect(from_whom(s->asked()) == "/css/c.png from /css/a.css /own.png from /page ")
+}

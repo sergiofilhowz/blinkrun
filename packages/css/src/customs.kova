@@ -1,0 +1,684 @@
+// The custom properties of an element: worked out in the order they need each other, whatever is on
+// a cycle left out. A typed one may count in the element's own font, which may itself be named
+// after custom properties: the size of the font and the height of the line take part like two more
+// of them.
+
+struct CustomValue {
+    name: u32,
+    value: Value,
+    source: u32,
+    important: bool,
+    // `TO_DO`, `AT_WORK`, `WORKED_OUT` or `NOT_DECLARED`
+    state: u8,
+    // The text once it is known, 0 for the guaranteed-invalid value.
+    text: u32,
+    // How many were being worked out when its turn came.
+    place: u32,
+}
+
+const TO_DO: u8 = 0
+const AT_WORK: u8 = 1
+const WORKED_OUT: u8 = 2
+// As if no rule named it.
+const NOT_DECLARED: u8 = 3
+
+// The font's size, or the line's height, among the custom properties.
+struct Awaited {
+    state: u8,
+    place: u32,
+}
+
+// What working them out needs beside the cascade.
+struct Customs {
+    // The parent's set, and the same without what doesn't inherit.
+    above: u32,
+    base: u32,
+    // How many are being worked out; those from `cycle` up to `cycle_end` wait for each other.
+    depth: u32,
+    cycle: u32,
+    cycle_end: u32,
+    font: Awaited,
+    line: Awaited,
+    // `COUNTS_…`: what `m` is right for.
+    measured: u8,
+    // The fonts' own properties are asking: what they name counts in the parent's font.
+    early: bool,
+    // What was made holds for this element's font, viewport and colours only.
+    relative: bool,
+    m: Measures,
+    parent: Style,
+    making: Making,
+    dark: bool,
+}
+
+const NO_CYCLE: u32 = 0xFFFFFFFF
+// Deeper than this is taken for a cycle.
+const DEEPEST_REFERENCE: u32 = 64
+
+fn (w: mut Customs)->enter() u32 {
+    w.depth += 1
+    return w.depth - 1
+}
+
+// One being worked out is needed again.
+fn (w: mut Customs)->meet(place: u32) {
+    if w.cycle > place {
+        w.cycle = place
+    }
+    w.cycle_end = w.depth
+}
+
+// Whether the one that is finished was on a cycle.
+fn (w: mut Customs)->leave(place: u32) bool {
+    let caught: bool = w.cycle <= place && place < w.cycle_end
+    w.depth = place
+    if w.cycle_end > place {
+        w.cycle_end = place
+    }
+    if place <= w.cycle {
+        w.cycle = NO_CYCLE
+        w.cycle_end = 0
+    }
+    return caught
+}
+
+fn (c: mut Cascade)->put_custom(name: u32, v: Value, source: u32, important: bool) {
+    let made = CustomValue{
+        name: name,
+        value: v,
+        source: source,
+        important: important,
+        state: TO_DO,
+        text: NOT_SET,
+        place: 0,
+    }
+    for i in 0..<c.customs.len() {
+        if c.customs[i].name == name {
+            c.customs[i] = made
+            return
+        }
+    }
+    c.customs->push(made)
+}
+
+fn (c: Cascade).custom_named(name: u32) ?usize {
+    for i in 0..<c.customs.len() {
+        if c.customs[i].name == name {
+            return i
+        }
+    }
+    return null
+}
+
+// Works out the custom properties an element declares and returns the number of its set.
+fn (c: mut Cascade)->variables(
+    t: mut StyleTables,
+    x: Sheets,
+    applied: List<Applied>,
+    w: mut Customs,
+) u32 {
+    c->put_pulled_customs()
+    if c.customs.len() == 0 {
+        return w.base
+    }
+    w.early = true
+    for property in FONTS_ARE_MADE_WITH {
+        c->work_out_for(mut t, x, applied, property, false, mut w)
+    }
+    w.early = false
+    w.measured = 0
+    for i in 0..<c.customs.len() {
+        c->work_out(mut t, x, applied, i, mut w)
+    }
+    return c.set_so_far(mut t, w.base)
+}
+
+const FONTS_ARE_MADE_WITH: [9]u16 = [
+    P_ZOOM,
+    P_FONT_FAMILY,
+    P_FONT_WEIGHT,
+    P_FONT_STYLE,
+    P_FONT_STRETCH,
+    P_FONT_SIZE_ADJUST,
+    P_FONT_FEATURE_SETTINGS,
+    P_FONT_VARIATION_SETTINGS,
+    P_FONT_VARIANT_LIGATURES,
+]
+
+// The set of what is worked out.
+fn (c: Cascade).set_so_far(t: mut StyleTables, base: u32) u32 {
+    var items = List<Variable>.new()
+    var local = List<Variable>.new()
+    for one in c.customs {
+        if one.state != WORKED_OUT && one.state != NOT_DECLARED {
+            continue
+        }
+        let made = Variable{ name: one.name, value: one.text }
+        if t.inherits(one.name) {
+            let above: u32 = t.variable(base, one.name)
+            if one.state == WORKED_OUT && above != one.text {
+                put_variable(mut items, made.name, made.value)
+            } else if above == NOT_SET && !t.names_variable(base, one.name) {
+                // Without a value too, it is in the list that scripts read.
+                put_variable(mut items, made.name, NOT_SET)
+            }
+        } else if one.state == WORKED_OUT {
+            put_variable(mut local, made.name, made.value)
+        }
+    }
+    return t->variable_set(base, items, local)
+}
+
+// What working one out may come to beside a text.
+const COMES_TO_NOTHING: u32 = 0xFFFFFFFF
+const IS_UNDECLARED: u32 = 0xFFFFFFFE
+
+fn (c: mut Cascade)->work_out(
+    t: mut StyleTables,
+    x: Sheets,
+    applied: List<Applied>,
+    i: usize,
+    w: mut Customs,
+) {
+    if c.customs[i].state != TO_DO {
+        return
+    }
+    let place: u32 = w->enter()
+    c.customs[i].state = AT_WORK
+    c.customs[i].place = place
+    let name: u32 = c.customs[i].name
+    let declared: CustomValue = c.customs[i]
+    var text: u32 = c->custom_from(mut t, x, applied, declared, mut w)
+    if c.pulls.len() > 0 {
+        text = c->moved_custom(mut t, x, applied, declared, text, mut w)
+    }
+    if w->leave(place) || text == COMES_TO_NOTHING {
+        text = t.without_value(w.above, name)
+    }
+    if text == IS_UNDECLARED {
+        c.customs[i].state = NOT_DECLARED
+        return
+    }
+    c.customs[i].text = text
+    c.customs[i].state = WORKED_OUT
+}
+
+// What a property has whose value is invalid at computed-value time. Only a type makes it fall back
+// to what it is undeclared.
+fn (t: StyleTables).without_value(parent: u32, name: u32) u32 {
+    let known: ?Registered = t.registered.get(name)
+    if known == null || t.takes_anything(known.syntax) {
+        return NOT_SET
+    }
+    return t.undeclared(parent, name)
+}
+
+// Follows a declared value to its computed text.
+fn (c: mut Cascade)->custom_from(
+    t: mut StyleTables,
+    x: Sheets,
+    applied: List<Applied>,
+    declared: CustomValue,
+    w: mut Customs,
+) u32 {
+    var one: CustomValue = declared
+    var rounds: u32 = 0
+    for rounds < 8 {
+        rounds += 1
+        match one.value.keyword() {
+            0 => {
+                let raw: u32 = one.value.text_id()
+                let text: u32 = c->with_customs(mut t, x, applied, raw, mut w)
+                if text == COMES_TO_NOTHING {
+                    return COMES_TO_NOTHING
+                }
+                if text != raw {
+                    // `var(--a, inherit)` is as good as the word itself.
+                    let id: u16 = find_keyword(t.texts[usize(text)].trim())
+                    if is_wide_keyword(id) {
+                        one.value = word(id)
+                        continue
+                    }
+                }
+                let base: u32 = t.base
+                t.base = x.base_of(applied, one.source, base)
+                let made: u32 = c->fit(mut t, x, applied, one.name, text, mut w)
+                t.base = base
+                return made
+            }
+            KW_REVERT, KW_REVERT_LAYER => {
+                let before: Before = Cascade.before_source(
+                    x,
+                    applied,
+                    P_CUSTOM,
+                    one.name,
+                    one.source,
+                    one.important,
+                    one.value.keyword() == KW_REVERT,
+                    null,
+                )
+                if before.found {
+                    one.value = before.value
+                    one.source = before.source
+                    one.important = before.important
+                } else {
+                    one.value = word(KW_UNSET)
+                }
+            }
+            KW_INITIAL => return t.registered_initial(one.name)
+            KW_UNSET => {
+                if t.inherits(one.name) {
+                    return IS_UNDECLARED
+                }
+                return t.registered_initial(one.name)
+            }
+            _ => return t.variable(w.above, one.name)
+        }
+    }
+    return t.registered_initial(one.name)
+}
+
+// A text with its functions replaced, after what it names is worked out.
+fn (c: mut Cascade)->with_customs(
+    t: mut StyleTables,
+    x: Sheets,
+    applied: List<Applied>,
+    raw: u32,
+    w: mut Customs,
+) u32 {
+    let text: String = t.texts[usize(raw)].clone()
+    if !may_substitute(text, 0, text.len()) {
+        return raw
+    }
+    c->work_out_named(mut t, x, applied, text, false, mut w)
+    return t->substitute(raw, w.base, c.known_so_far(), c.attributes) ?? COMES_TO_NOTHING
+}
+
+// What the element itself declares while its set isn't made yet.
+fn (c: Cascade).known_so_far() List<Variable> {
+    var near = List<Variable>.new()
+    for other in c.customs {
+        match other.state {
+            WORKED_OUT => near->push(Variable{ name: other.name, value: other.text })
+            // It isn't there, whatever the parent has.
+            AT_WORK => near->push(Variable{ name: other.name, value: NOT_SET })
+            _ => {}
+        }
+    }
+    return near
+}
+
+// Works out the custom properties that a text names. What stands after the comma counts only when
+// it is used, which it isn't once a cycle is found. True when one of them is being worked out
+// already, which makes a cycle unless it is asked `quietly`.
+fn (c: mut Cascade)->work_out_named(
+    t: mut StyleTables,
+    x: Sheets,
+    applied: List<Applied>,
+    text: String,
+    quietly: bool,
+    w: mut Customs,
+) bool {
+    var waits = false
+    var s: Scanner = Scanner.open(text)
+    for !s.at_end() {
+        if s.kind != Token.Function || !s.is("var") {
+            s->next()
+            continue
+        }
+        s->next()
+        if s.kind != Token.Ident {
+            continue
+        }
+        let name: ?u32 = t.text_index.get(s.name())
+        s->next()
+        var there = false
+        if name != null {
+            let i: ?usize = c.custom_named(name)
+            if i != null && c.customs[i].state == AT_WORK {
+                waits = true
+                if !quietly {
+                    w->meet(c.customs[i].place)
+                }
+            } else {
+                there = c->has_custom(mut t, x, applied, name, i, mut w)
+            }
+        }
+        if !there && !waits && w.cycle == NO_CYCLE {
+            // What stands after the comma is used.
+            continue
+        }
+        // Past the parenthesis that closes it.
+        var open: u32 = 1
+        for !s.at_end() && open > 0 {
+            match s.kind {
+                Token.OpenParen, Token.Function, Token.OpenSquare, Token.OpenCurly => open += 1
+                Token.CloseParen, Token.CloseSquare, Token.CloseCurly => open -= 1
+                _ => {}
+            }
+            s->next()
+        }
+    }
+    return waits
+}
+
+// Whether a custom property, the `i`th of the element's own or none of them, has a value on it
+// after it is worked out.
+fn (c: mut Cascade)->has_custom(
+    t: mut StyleTables,
+    x: Sheets,
+    applied: List<Applied>,
+    name: u32,
+    i: ?usize,
+    w: mut Customs,
+) bool {
+    if i == null {
+        return t.variable(w.base, name) != NOT_SET
+    }
+    if w.depth > DEEPEST_REFERENCE {
+        w->meet(0)
+        return false
+    }
+    c->work_out(mut t, x, applied, i, mut w)
+    if c.customs[i].state == NOT_DECLARED {
+        return t.variable(w.base, name) != NOT_SET
+    }
+    return c.customs[i].text != NOT_SET
+}
+
+// The computed text of a value of a registered property.
+fn (c: mut Cascade)->fit(
+    t: mut StyleTables,
+    x: Sheets,
+    applied: List<Applied>,
+    name: u32,
+    text: u32,
+    w: mut Customs,
+) u32 {
+    let known: ?Registered = t.registered.get(name)
+    if known == null || t.takes_anything(known.syntax) {
+        return text
+    }
+    let v: Typed = t->typed(known.syntax, text)
+    if !v.fits {
+        return COMES_TO_NOTHING
+    }
+    if v.counts == 0 {
+        return v.text
+    }
+    w.relative = true
+    if w.early {
+        if (v.counts & w.measured) != v.counts {
+            w.m.em = t.value_in(w.parent, P_FONT_SIZE).amount()
+            t.measure_font(w.parent, mut w.m)
+            w.measured = v.counts
+        }
+        return t->typed_text(v, mut w.m)
+    }
+    var counts: u8 = v.counts
+    if w.making.is_root {
+        // Its font is the root's.
+        if (counts & COUNTS_ROOT_FONT) != 0 {
+            counts |= COUNTS_FONT
+        }
+        if (counts & COUNTS_ROOT_LINE) != 0 {
+            counts |= COUNTS_LINE
+        }
+    }
+    if (counts & COUNTS_LINE) != 0 {
+        // A line is as high as its font says.
+        counts |= COUNTS_FONT | COUNTS_METRICS
+    }
+    if (counts & COUNTS_FONT) != 0 {
+        c->font_first(mut t, x, applied, mut w)
+    }
+    if (counts & COUNTS_LINE) != 0 {
+        c->line_first(mut t, x, applied, mut w)
+    }
+    if (counts & ~w.measured & ~(COUNTS_VIEW | COUNTS_CONTAINER)) != 0 {
+        c->measure_fonts(mut t, x, applied, mut w)
+        w.measured |= counts
+    }
+    return t->typed_text(v, mut w.m)
+}
+
+// The size of the font has to be known. When it waits for the one that asks, it is as if no rule
+// set it.
+fn (c: mut Cascade)->font_first(
+    t: mut StyleTables,
+    x: Sheets,
+    applied: List<Applied>,
+    w: mut Customs,
+) {
+    if w.font.state == AT_WORK {
+        w->meet(w.font.place)
+    }
+    if w.font.state != TO_DO {
+        return
+    }
+    let place: u32 = w->enter()
+    w.font = Awaited{ state: AT_WORK, place: place }
+    c->work_out_for(mut t, x, applied, P_FONT_SIZE, false, mut w)
+    if w->leave(place) {
+        c.values[usize(P_FONT_SIZE)] = word(KW_UNSET)
+    }
+    w.font.state = WORKED_OUT
+}
+
+fn (c: mut Cascade)->line_first(
+    t: mut StyleTables,
+    x: Sheets,
+    applied: List<Applied>,
+    w: mut Customs,
+) {
+    if w.line.state == AT_WORK {
+        w->meet(w.line.place)
+    }
+    if w.line.state != TO_DO {
+        return
+    }
+    let place: u32 = w->enter()
+    w.line = Awaited{ state: AT_WORK, place: place }
+    c->work_out_for(mut t, x, applied, P_LINE_HEIGHT, false, mut w)
+    if w->leave(place) {
+        c.values[usize(P_LINE_HEIGHT)] = word(KW_UNSET)
+    }
+    w.line.state = WORKED_OUT
+}
+
+const MEASURING: [10]u16 = [
+    P_DIRECTION,
+    P_WRITING_MODE,
+    P_COLOR_SCHEME,
+    P_ZOOM,
+    P_FONT_FAMILY,
+    P_FONT_STYLE,
+    P_FONT_WEIGHT,
+    P_FONT_STRETCH,
+    P_FONT_SIZE,
+    P_LINE_HEIGHT,
+]
+
+// Measures the element's font, with what is worked out until now. What waits for the one that asks
+// is taken from the parent.
+fn (c: mut Cascade)->measure_fonts(
+    t: mut StyleTables,
+    x: Sheets,
+    applied: List<Applied>,
+    w: mut Customs,
+) {
+    var waiting = List<u16>.new()
+    for property in MEASURING {
+        if c->work_out_for(mut t, x, applied, property, true, mut w) {
+            waiting->push(property)
+        }
+    }
+    let set: u32 = c.set_so_far(mut t, w.base)
+    var before = List<Value>.new()
+    for property in MEASURING {
+        before->push(c.values[usize(property)])
+        if waiting.contains(property) {
+            c.values[usize(property)] = word(KW_INHERIT)
+        } else if c.is_set(property) {
+            let made: Settled = c.settled(
+                mut t,
+                x,
+                applied,
+                property,
+                set,
+                w.making.highlights,
+                null,
+            )
+            c.values[usize(property)] = made.value
+        }
+    }
+    c.seen_variables = set
+    for property in MEASURING {
+        if c.is_pulled(property) {
+            c->put_still(property)
+        }
+    }
+    var s: Style = t.initial
+    s->take_inherited(w.parent)
+    var inherited = List<RareValue>.new()
+    c->fonts_of(mut t, mut s, mut inherited, w.parent, w.making, w.dark, mut w.m)
+    // They are settled again with the whole set.
+    for i, property in MEASURING {
+        if before[i] != Value.Empty {
+            c.values[usize(property)] = before[i]
+        }
+    }
+}
+
+// Works out what the value of a property names. True when some of it is being worked out already.
+fn (c: mut Cascade)->work_out_for(
+    t: mut StyleTables,
+    x: Sheets,
+    applied: List<Applied>,
+    property: u16,
+    quietly: bool,
+    w: mut Customs,
+) bool {
+    if !c.is_set(property) {
+        return false
+    }
+    match c.values[usize(property)] {
+        Value.Raw, Value.Part => {
+            let text: String = t.texts[usize(c.values[usize(property)].text_id())].clone()
+            return c->work_out_named(mut t, x, applied, text, quietly, mut w)
+        }
+        _ => return false
+    }
+}
+
+// ---- those that move -------------------------------------------------------------------------------------------------
+
+// Declares the custom properties that move and that no rule names.
+fn (c: mut Cascade)->put_pulled_customs() {
+    for i in 0..<c.pulls.len() {
+        if c.pulls[i].property != P_CUSTOM {
+            continue
+        }
+        let name: u32 = c.pulls[i].name
+        if c.custom_named(name) != null {
+            continue
+        }
+        c.customs->push(
+            CustomValue{
+                name: name,
+                value: word(KW_UNSET),
+                source: 0,
+                important: false,
+                state: TO_DO,
+                text: NOT_SET,
+                place: 0,
+            },
+        )
+    }
+}
+
+// The text of a custom property after all that moves it.
+fn (c: mut Cascade)->moved_custom(
+    t: mut StyleTables,
+    x: Sheets,
+    applied: List<Applied>,
+    declared: CustomValue,
+    still: u32,
+    w: mut Customs,
+) u32 {
+    var text: u32 = still
+    for k in 0..<c.pulls.len() {
+        let one: Pull = c.pulls[k]
+        if (
+            one.property != P_CUSTOM
+            || one.name != declared.name
+            || (declared.important && !one.computed)
+        ) {
+            continue
+        }
+        if text == IS_UNDECLARED {
+            text = t.variable(w.above, one.name)
+        } else if text == COMES_TO_NOTHING {
+            text = t.without_value(w.above, one.name)
+        }
+        let from: u32 = c->custom_end(mut t, x, applied, one, one.from, one.from_adds, text, mut w)
+        let to: u32 = c->custom_end(mut t, x, applied, one, one.to, one.to_adds, text, mut w)
+        if from == to {
+            text = from
+            continue
+        }
+        let made: ?u32 = t->customs_between(one.name, from, to, Mix.to(one.at), 0)
+        if made != null {
+            text = made
+        } else if one.at < 0.5 {
+            text = from
+        } else {
+            text = to
+        }
+    }
+    return text
+}
+
+fn (c: mut Cascade)->custom_end(
+    t: mut StyleTables,
+    x: Sheets,
+    applied: List<Applied>,
+    one: Pull,
+    v: Value,
+    adds: u8,
+    under: u32,
+    w: mut Customs,
+) u32 {
+    if v == Value.Empty {
+        return under
+    }
+    if one.computed {
+        return v.text_id()
+    }
+    if v.is_keyword(KW_REVERT_LAYER) {
+        return under
+    }
+    if v.is_keyword(KW_REVERT) {
+        return t.undeclared(w.above, one.name)
+    }
+    let declared = CustomValue{
+        name: one.name,
+        value: v,
+        source: 0,
+        important: false,
+        state: AT_WORK,
+        text: NOT_SET,
+        place: 0,
+    }
+    let made: u32 = c->custom_from(mut t, x, applied, declared, mut w)
+    if made == IS_UNDECLARED {
+        return t.variable(w.above, one.name)
+    }
+    if made == COMES_TO_NOTHING {
+        return t.without_value(w.above, one.name)
+    }
+    if adds != 0 && under != NOT_SET {
+        return t->customs_added(one.name, under, made, adds == 2, 0) ?? made
+    }
+    return made
+}

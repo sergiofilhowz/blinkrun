@@ -1,0 +1,135 @@
+// Redirects: which hop comes after an answer.
+
+import net::chromium
+import net::headers
+import net::url
+import std
+
+// Chromium follows this many.
+pub const MOST: u32 = 20
+
+// One less for what its browser process loads instead of the page's: whatever opens a document, in
+// frames as well, and the first script of a worker.
+pub fn most_for(a: chromium::Ask) u32 {
+    if a.mode == chromium::Mode.Navigate {
+        return MOST - 1
+    }
+    match a.destination {
+        chromium::Destination.Worker, chromium::Destination.SharedWorker => return MOST - 1
+        _ => return MOST
+    }
+}
+
+pub enum Refusal implements std::Error, std::Equality {
+    // The page asked for no redirects: `redirect: "error"`.
+    Unwanted,
+    // More than `most_for` allows: `net::ERR_TOO_MANY_REDIRECTS`.
+    TooMany,
+    // `Location` is no URL: `net::ERR_INVALID_REDIRECT`.
+    Invalid,
+    // To a scheme that a server may not send to: `net::ERR_UNSAFE_REDIRECT`.
+    Unsafe,
+    // A CORS request to an address with a user name: `net::ERR_FAILED`.
+    Credentials,
+}
+
+pub fn is_redirect(status: u16) bool {
+    match status {
+        301, 302, 303, 307, 308 => return true
+        _ => return false
+    }
+}
+
+// The hop after `h`, null when the answer is no redirect to follow. `count` is how many came
+// before. `a.headers` loses what must not go on.
+pub fn next_hop(
+    a: mut chromium::Ask,
+    h: chromium::Hop,
+    status: u16,
+    answer: headers::Headers,
+    count: u32,
+) ?chromium::Hop!Refusal {
+    let location: ?String = answer.first("location")
+    if !is_redirect(status) || location == null || location.len() == 0 {
+        return null
+    }
+    if a.redirect == chromium::RedirectMode.Manual {
+        return null
+    }
+    if a.redirect == chromium::RedirectMode.Fail {
+        return Refusal.Unwanted
+    }
+    if count >= most_for(a) {
+        return Refusal.TooMany
+    }
+    var target: ?url::Url = url::Url.parse(location, h.url)
+    if target == null {
+        return Refusal.Invalid
+    }
+    if !target.is_http() {
+        return Refusal.Unsafe
+    }
+    // The fragment goes along unless the new address has one.
+    if target.fragment() == null && h.url.fragment() != null {
+        target->set_hash(h.url.hash_text())
+    }
+    let here: url::Origin = h.url.origin()
+    let there: url::Origin = target.origin()
+    let crosses: bool = !here.is_same(there)
+    if a.mode == chromium::Mode.Cors && target.has_credentials() && crosses {
+        return Refusal.Credentials
+    }
+    var method: String = h.method.clone()
+    let has_body: bool
+    let turns: bool = (
+        (status == 303 && method != "GET" && method != "HEAD")
+        || ((status == 301 || status == 302) && method == "POST")
+    )
+    if turns {
+        method = "GET"
+        has_body = false
+        for name in [
+            "content-type",
+            "content-length",
+            "content-encoding",
+            "content-language",
+            "content-location",
+        ] {
+            a.headers->remove(name)
+        }
+    } else {
+        has_body = h.has_body
+    }
+    if crosses {
+        a.headers->remove("authorization")
+    }
+    var origin: ?url::Origin = null
+    if h.origin != null {
+        // An answer of a third party that sends on to a fourth hides who asked at first.
+        if !crosses || h.origin.is_same(here) {
+            origin = h.origin.clone()
+        }
+    }
+    let policy: chromium::Policy = (
+        chromium::Policy.from_header(answer.get("referrer-policy")) ?? h.policy
+    )
+    var referrer = ""
+    if h.referrer.len() > 0 {
+        // From what was sent before, which may have been cut already.
+        let said: ?url::Url = url::Url.parse(h.referrer, null)
+        if said != null {
+            referrer = policy.referrer(said, target)
+        }
+    }
+    let site: chromium::Site = h.site.farthest(chromium::site_between(a.origin, there))
+    return chromium::Hop{
+        url: target.clone(),
+        method: own method,
+        has_body: has_body,
+        origin: own origin,
+        site: site,
+        referrer: own referrer,
+        policy: policy,
+        is_redirected: true,
+    }
+}

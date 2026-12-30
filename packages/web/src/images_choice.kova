@@ -1,0 +1,385 @@
+import css
+import dom::names
+import jsvm
+import std::math
+
+// Which picture an `<img>` shows: `srcset`, `sizes` and the `source`s of a `<picture>`, as Blink
+// chooses.
+
+pub struct ImageChoice {
+    // As it is written.
+    pub address: String,
+    pub density: f64,
+}
+
+// One entry of a `srcset`.
+struct ImageCandidate {
+    address: String,
+    // Device px for each px; negative while nothing says it.
+    density: f64 = -1.0,
+    // From a `w` descriptor, 0 for none.
+    width: f64 = 0.0,
+}
+
+const IMAGE_TYPES: String = "|image/png|image/apng|image/jpeg|image/jpg|image/pjpeg|image/gif|image/webp|image/avif|image/bmp|image/x-png|image/x-icon|image/vnd.microsoft.icon|image/x-xbitmap|image/svg+xml|"
+
+// Null when there is nothing to show.
+pub fn (p: mut Page)->choose_image(node: u32) ?ImageChoice {
+    if p.dom.is_html(node, names::VIDEO) {
+        let poster: String = p.reflect_text(node, names::POSTER).trim().clone()
+        return p->choose_candidate("", poster, null)
+    }
+    if p.is_svg_image(node) {
+        return p->choose_candidate("", p.svg_image_address(node).trim(), null)
+    }
+    if p.is_filter_image(node) {
+        return p->choose_candidate("", p.filter_image_address(node), null)
+    }
+    if is_object(p.dom.node(node).name) {
+        return p->choose_candidate("", p.object_address(node), null)
+    }
+    let parent: u32 = p.dom.node(node).parent
+    if parent != 0 && p.dom.is_html(parent, names::PICTURE) {
+        var child: u32 = p.dom.node(parent).first_child
+        for child != 0 && child != node {
+            let at: u32 = child
+            child = p.dom.node(at).next
+            if !p.dom.is_html(at, names::SOURCE) {
+                continue
+            }
+            let choice: ?ImageChoice = p->choose_of_source(at)
+            if choice != null {
+                return choice
+            }
+        }
+    }
+    let source: String = p.reflect_text(node, names::SRC).trim().clone()
+    let list: String = p.reflect_text(node, names::SRCSET).clone()
+    let sizes: ?String = p.reflect_text_or_null(node, names::SIZES).clone()
+    return p->choose_candidate(list, source, sizes)
+}
+
+fn (p: mut Page)->choose_of_source(node: u32) ?ImageChoice {
+    let list: String = p.reflect_text(node, names::SRCSET).clone()
+    if list.trim() == "" {
+        return null
+    }
+    let kind: ?String = p.dom.attribute(node, names::TYPE)
+    if kind != null {
+        let end: usize = kind.index_of(";") ?? kind.len()
+        let essence: String = lower_ascii(kind[..<end].trim())
+        if essence != "" && !IMAGE_TYPES.contains("|${essence}|") {
+            return null
+        }
+    }
+    let media: ?String = p.dom.attribute(node, names::MEDIA)
+    if media != null {
+        let query: String = media.clone()
+        if !p->fits_media(query) {
+            return null
+        }
+    }
+    let sizes: ?String = p.reflect_text_or_null(node, names::SIZES).clone()
+    return p->choose_candidate(list, "", sizes)
+}
+
+fn (p: mut Page)->choose_candidate(list: String, source: String, sizes: ?String) ?ImageChoice {
+    var candidates: List<ImageCandidate> = read_candidates(list)
+    let scale: f64 = p.options.scale
+    var by_width: bool = false
+    for one in candidates {
+        if one.width > 0.0 {
+            by_width = true
+        }
+    }
+    if by_width {
+        // The width of the place, which `sizes` says because layout isn't known yet.
+        let room: f64 = p->source_size(sizes)
+        for one in mut candidates {
+            if one.width > 0.0 {
+                one.density = one.width / room
+            }
+        }
+    }
+    for one in mut candidates {
+        if one.density < 0.0 {
+            one.density = 1.0
+        }
+    }
+    if source != "" && !by_width {
+        candidates->push(ImageCandidate{ address: source.clone(), density: 1.0, .. })
+    }
+    if candidates.len() == 0 {
+        if source == "" {
+            return null
+        }
+        return ImageChoice{ address: source.clone(), density: 1.0 }
+    }
+    candidates->sort_by(fn(a: ImageCandidate, b: ImageCandidate) bool {
+        return a.density < b.density
+    })
+    var kept = List<ImageCandidate>.new()
+    for one in candidates {
+        if kept.len() == 0 || kept[kept.len() - 1].density != one.density {
+            kept->push(one.clone())
+        }
+    }
+    let best: ImageCandidate = kept[p.without_request(kept, best_density(kept, scale))]
+    return ImageChoice{ address: best.address.clone(), density: best.density }
+}
+
+// The candidate for a screen: the next larger one once the scale is past the middle of the two.
+fn best_density(candidates: []ImageCandidate, scale: f64) usize {
+    for i in 0..<(candidates.len() - 1) {
+        let next: f64 = candidates[i + 1].density
+        if next < scale {
+            continue
+        }
+        let here: f64 = candidates[i].density
+        if (scale <= 1.0 && scale > here) || scale >= math::sqrt(here * next) {
+            return i + 1
+        }
+        return i
+    }
+    return candidates.len() - 1
+}
+
+// A denser one than `best` that needs no request: it is within its address, or the document has it.
+// Else `best`.
+fn (p: Page).without_request(candidates: []ImageCandidate, best: usize) usize {
+    var i: usize = candidates.len() - 1
+    for i > best {
+        if is_data_address(candidates[i].address) {
+            return i
+        }
+        let full: String = p.image_address(candidates[i].address)
+        let file: ?u32 = p.graphics.images.known.get(full)
+        if file != null && p.graphics.images.files.at(file).state == FileState.Ready {
+            return i
+        }
+        i -= 1
+    }
+    return best
+}
+
+fn is_data_address(address: String) bool {
+    return address.len() > 5 && lower_ascii(address[..<5]) == "data:"
+}
+
+// ---- the window --------------------------------------------------------------------------------------------------------------
+
+// An element left the page. One that never was in it still follows the window.
+fn (p: mut Page)->image_left(node: u32) {
+    let it: ?mut ImageElement = mut p.graphics.images.elements->get(node)
+    if it != null {
+        it.has_left = true
+        if p.is_filter_image(node) {
+            p->post(STEP_FILTER_IMAGE_LEFT, node, 0, jsvm::UNDEFINED)
+        }
+    }
+}
+
+// The window has another size, or media another look: images with `sizes` or in a `picture` choose
+// again, between the `resize` event and those of media queries. The picture before stays until the
+// next one is there.
+fn (p: mut Page)->images_see_window(vm: mut jsvm::Vm) {
+    if !p.graphics.images.window_changed {
+        return
+    }
+    p.graphics.images.window_changed = false
+    var nodes = List<u32>.new()
+    for it in p.graphics.images.elements.entries() {
+        // One that waits looks by itself.
+        if (
+            it.value.waits
+            || (it.value.has_left && !p.is_in_page(it.key))
+            || !p.dom.is_html(it.key, names::IMG)
+        ) {
+            continue
+        }
+        if p.is_in_picture(it.key) || p.dom.has_attribute(it.key, names::SRCSET) {
+            nodes->push(it.key)
+        }
+    }
+    for node in nodes {
+        p->image_sees_window(mut vm, node)
+    }
+}
+
+fn (p: mut Page)->image_sees_window(vm: mut jsvm::Vm, node: u32) {
+    let choice: ?ImageChoice = p->choose_image(node)
+    let address: String
+    if choice != null {
+        address = p.image_address(choice.address)
+    } else {
+        address = ""
+    }
+    let it: ?mut ImageElement = mut p.graphics.images.elements->get(node)
+    if it == null {
+        return
+    }
+    // Of those that are too far away only one within its address comes now.
+    if it.put_off && !is_data_address(address) {
+        return
+    }
+    if it.address != address {
+        p->renew_image_for(mut vm, node, true)
+        return
+    }
+    if choice == null || it.density == choice.density {
+        return
+    }
+    // The same picture in another size.
+    it.density = choice.density
+    if it.shown == it.file {
+        it.shown_density = choice.density
+    }
+    p->image_resized(node)
+}
+
+// ---- srcset ----------------------------------------------------------------------------------------------------------------
+
+fn read_candidates(text: String) List<ImageCandidate> {
+    var out = List<ImageCandidate>.new()
+    var i: usize = 0
+    for {
+        for i < text.len() && (is_space(text[i]) || text[i] == ',') {
+            i += 1
+        }
+        if i >= text.len() {
+            return out
+        }
+        let start: usize = i
+        for i < text.len() && !is_space(text[i]) {
+            i += 1
+        }
+        var end: usize = i
+        let from: usize = i
+        if text[end - 1] == ',' {
+            for end > start && text[end - 1] == ',' {
+                end -= 1
+            }
+        } else {
+            // Brackets don't nest here.
+            var inside: bool = false
+            for i < text.len() && (inside || text[i] != ',') {
+                if text[i] == '(' {
+                    inside = true
+                } else if text[i] == ')' {
+                    inside = false
+                }
+                i += 1
+            }
+        }
+        let one: ?ImageCandidate = read_candidate(text[start..<end], text[from..<i])
+        if one != null {
+            out->push(own one)
+        }
+    }
+}
+
+// Null when a descriptor makes no sense: the whole entry falls out.
+fn read_candidate(address: String, descriptors: String) ?ImageCandidate {
+    var out = ImageCandidate{ address: address.clone(), .. }
+    var has_height: bool = false
+    for part in words_between_spaces(descriptors) {
+        let last: u8 = part[part.len() - 1]
+        let number: String = part[..<(part.len() - 1)]
+        match last {
+            'x' => {
+                let n: ?f64 = read_density(number)
+                if n == null || n < 0.0 || out.density >= 0.0 || out.width > 0.0 || has_height {
+                    return null
+                }
+                out.density = n
+            }
+            'w', 'h' => {
+                let n: ?f64 = positive_whole(number)
+                if n == null || n <= 0.0 || out.density >= 0.0 {
+                    return null
+                }
+                if last == 'h' {
+                    if has_height {
+                        return null
+                    }
+                    has_height = true
+                } else {
+                    if out.width > 0.0 {
+                        return null
+                    }
+                    out.width = n
+                }
+            }
+            _ => return null
+        }
+    }
+    if has_height && out.width == 0.0 {
+        return null
+    }
+    return out
+}
+
+// The parts of a text between the spaces of HTML, which are fewer than Unicode's.
+fn words_between_spaces(text: String) List<String> {
+    var out = List<String>.new()
+    var start: usize = 0
+    for i in 0..=text.len() {
+        if i < text.len() && !is_space(text[i]) {
+            continue
+        }
+        if i > start {
+            out->push(text[start..<i].clone())
+        }
+        start = i + 1
+    }
+    return out
+}
+
+// Digits may be missing before the point, but not behind it, and there is no `+`.
+fn read_density(text: String) ?f64 {
+    if text.starts_with(".") {
+        return f64.parse("0${text}")
+    }
+    if text.starts_with("+") || text.ends_with(".") {
+        return null
+    }
+    return f64.parse(text)
+}
+
+fn positive_whole(text: String) ?f64 {
+    if text == "" {
+        return null
+    }
+    var n: f64 = 0.0
+    for b in text.bytes() {
+        if !is_digit(b) {
+            return null
+        }
+        n = n * 10.0 + f64(b - '0')
+    }
+    return n
+}
+
+// ---- sizes and media ----------------------------------------------------------------------------------------------------------
+
+// What media queries ask about.
+pub fn (p: Page).media_environment() css::Environment {
+    var it: css::Environment = p.options.environment()
+    it.fullscreen = p.graphics.fullscreen.stack.len() > 0
+    return it
+}
+
+fn (p: mut Page)->fits_media(query: String) bool {
+    let environment: css::Environment = p.media_environment()
+    return p->value_reader()->fits(query, environment)
+}
+
+pub fn (r: mut ValueReader)->fits(query: String, environment: css::Environment) bool {
+    if query.trim() == "" {
+        return true
+    }
+    var conditions: css::Conditions = css::Conditions.new()
+    var reader: css::Reader = css::Reader.new(query, false)
+    let list: u32 = conditions->read_media(mut reader, mut r.engine.tables)
+    return conditions.media_matches(list, r.engine.tables, environment)
+}

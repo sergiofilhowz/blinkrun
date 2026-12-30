@@ -1,0 +1,127 @@
+import dom
+import jsvm
+
+// The constructors of the events that the core sends itself.
+
+pub fn (p: mut Page)->new_error_event(kind: dom::Atom, init: ErrorEventInit) u32 {
+    let e: u32 = p->make_event(
+        CLASS_ERROR_EVENT,
+        kind,
+        event_flags(init.bubbles, init.cancelable, init.composed),
+    )
+    let it: mut EventState = mut p.dom_events->at(e)
+    it.text = init.message.clone()
+    it.text2 = init.filename.clone()
+    it.number = f64(init.lineno)
+    it.number2 = f64(init.colno)
+    it.value = init.error_
+    return e
+}
+
+pub fn (p: mut Page)->new_hash_change_event(kind: dom::Atom, init: HashChangeEventInit) u32 {
+    let e: u32 = p->make_event(
+        CLASS_HASH_CHANGE_EVENT,
+        kind,
+        event_flags(init.bubbles, init.cancelable, init.composed),
+    )
+    let it: mut EventState = mut p.dom_events->at(e)
+    it.text = init.old_url.clone()
+    it.text2 = init.new_url.clone()
+    return e
+}
+
+pub fn (p: mut Page)->new_pop_state_event(kind: dom::Atom, init: PopStateEventInit) u32 {
+    let e: u32 = p->make_event(
+        CLASS_POP_STATE_EVENT,
+        kind,
+        event_flags(init.bubbles, init.cancelable, init.composed),
+    )
+    let it: mut EventState = mut p.dom_events->at(e)
+    it.value = init.state
+    it.flag = init.has_ua_visual_transition
+    return e
+}
+
+pub fn (p: mut Page)->new_page_transition_event(
+    kind: dom::Atom,
+    init: PageTransitionEventInit,
+) u32 {
+    let e: u32 = p->make_event(
+        CLASS_PAGE_TRANSITION_EVENT,
+        kind,
+        event_flags(init.bubbles, init.cancelable, init.composed),
+    )
+    p.dom_events->at(e).flag = init.persisted
+    return e
+}
+
+pub fn (p: mut Page)->new_promise_rejection_event(
+    vm: mut jsvm::Vm,
+    kind: dom::Atom,
+    init: PromiseRejectionEventInit,
+) u32!jsvm::Thrown {
+    let promise: jsvm::Value = try vm->promise_of(mut p, init.promise)
+    let e: u32 = p->make_event(
+        CLASS_PROMISE_REJECTION_EVENT,
+        kind,
+        event_flags(init.bubbles, init.cancelable, init.composed),
+    )
+    let it: mut EventState = mut p.dom_events->at(e)
+    it.value = promise
+    it.value2 = init.reason
+    return e
+}
+
+pub fn (p: mut Page)->new_track_event(
+    vm: mut jsvm::Vm,
+    kind: dom::Atom,
+    init: TrackEventInit,
+    where: u32,
+) u32!jsvm::Thrown {
+    let given: jsvm::Value = init.track
+    let track: jsvm::Value
+    if given.is_undefined() || given == jsvm::NULL {
+        track = jsvm::NULL
+    } else if p.handle_of(vm, given, CLASS_TEXT_TRACK, CLASS_TEXT_TRACK) == 0 {
+        return p->fail_type(
+            mut vm,
+            in_field(where, "TrackEventInit", "track"),
+            "The provided value is not of type '(AudioTrack or TextTrack or VideoTrack)'.",
+        )
+    } else {
+        track = given
+    }
+    let e: u32 = p->make_event(
+        CLASS_TRACK_EVENT,
+        kind,
+        event_flags(init.bubbles, init.cancelable, init.composed),
+    )
+    p.dom_events->at(e).value = track
+    return e
+}
+
+pub fn (p: mut Page)->new_transition_event(kind: dom::Atom, init: TransitionEventInit) u32 {
+    let e: u32 = p->make_event(
+        CLASS_TRANSITION_EVENT,
+        kind,
+        event_flags(init.bubbles, init.cancelable, init.composed),
+    )
+    let it: mut EventState = mut p.dom_events->at(e)
+    it.text = init.property_name.clone()
+    it.number = init.elapsed_time
+    it.text2 = init.pseudo_element.clone()
+    return e
+}
+
+pub fn (p: mut Page)->new_animation_event(kind: dom::Atom, init: AnimationEventInit) u32 {
+    let e: u32 = p->make_event(
+        CLASS_ANIMATION_EVENT,
+        kind,
+        event_flags(init.bubbles, init.cancelable, init.composed),
+    )
+    let it: mut EventState = mut p.dom_events->at(e)
+    it.text = init.animation_name.clone()
+    it.number = init.elapsed_time
+    it.text2 = init.pseudo_element.clone()
+    return e
+}

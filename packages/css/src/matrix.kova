@@ -1,0 +1,207 @@
+import std::math
+
+// Transforms as matrices of four columns with four numbers each, as `matrix3d()` writes them.
+
+pub type Matrix = [16]f64
+
+const IDENTITY: [16]f64 = [
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+]
+
+pub fn identity_matrix() Matrix {
+    return IDENTITY
+}
+
+// `a` after `b`: a point goes through `b` first.
+pub fn matrix_product(a: Matrix, b: Matrix) Matrix {
+    var out: Matrix = IDENTITY
+    for column in 0..<4 {
+        for row in 0..<4 {
+            var sum: f64 = 0.0
+            for k in 0..<4 {
+                sum += a[usize(k * 4 + row)] * b[usize(column * 4 + k)]
+            }
+            out[usize(column * 4 + row)] = sum
+        }
+    }
+    return out
+}
+
+pub fn is_flat_matrix(m: Matrix) bool {
+    return (
+        m[2] == 0.0
+        && m[3] == 0.0
+        && m[6] == 0.0
+        && m[7] == 0.0
+        && m[8] == 0.0
+        && m[9] == 0.0
+        && m[10] == 1.0
+        && m[11] == 0.0
+        && m[14] == 0.0
+        && m[15] == 1.0
+    )
+}
+
+fn degrees_sine(angle: f64) f64 {
+    // Right angles are exact.
+    let turn: f64 = angle - math::floor(angle / 360.0) * 360.0
+    if turn == 0.0 || turn == 180.0 {
+        return 0.0
+    }
+    if turn == 90.0 {
+        return 1.0
+    }
+    if turn == 270.0 {
+        return -1.0
+    }
+    return math::sin(angle * math::PI / 180.0)
+}
+
+fn degrees_cosine(angle: f64) f64 {
+    return degrees_sine(angle + 90.0)
+}
+
+fn rotation(x: f64, y: f64, z: f64, angle: f64) Matrix {
+    var m: Matrix = IDENTITY
+    let length: f64 = math::sqrt(x * x + y * y + z * z)
+    if length == 0.0 {
+        return m
+    }
+    let u: f64 = x / length
+    let v: f64 = y / length
+    let w: f64 = z / length
+    let s: f64 = degrees_sine(angle)
+    let c: f64 = degrees_cosine(angle)
+    let k: f64 = 1.0 - c
+    m[0] = u * u * k + c
+    m[1] = u * v * k + w * s
+    m[2] = u * w * k - v * s
+    m[4] = u * v * k - w * s
+    m[5] = v * v * k + c
+    m[6] = v * w * k + u * s
+    m[8] = u * w * k + v * s
+    m[9] = v * w * k - u * s
+    m[10] = w * w * k + c
+    return m
+}
+
+fn degrees_tangent(angle: f64) f64 {
+    return degrees_sine(angle) / degrees_cosine(angle)
+}
+
+// The matrix of one function for a reference box of this size.
+pub fn (t: StyleTables).function_matrix(f: TransformFunction, width: f32, height: f32) Matrix {
+    var m: Matrix = IDENTITY
+    match f {
+        TransformFunction.TranslateX => m[12] = f64(t.resolve_or_zero(f.x, width))
+        TransformFunction.TranslateY => m[13] = f64(t.resolve_or_zero(f.y, height))
+        TransformFunction.TranslateZ => m[14] = f64(f.z)
+        TransformFunction.Translate => {
+            m[12] = f64(t.resolve_or_zero(f.x, width))
+            m[13] = f64(t.resolve_or_zero(f.y, height))
+        }
+        TransformFunction.Translate3d => {
+            m[12] = f64(t.resolve_or_zero(f.x, width))
+            m[13] = f64(t.resolve_or_zero(f.y, height))
+            m[14] = f64(f.z)
+        }
+        TransformFunction.ScaleX => m[0] = f64(f.x)
+        TransformFunction.ScaleY => m[5] = f64(f.y)
+        TransformFunction.ScaleZ => m[10] = f64(f.z)
+        TransformFunction.Scale => {
+            m[0] = f64(f.x)
+            m[5] = f64(f.y)
+        }
+        TransformFunction.Scale3d => {
+            m[0] = f64(f.x)
+            m[5] = f64(f.y)
+            m[10] = f64(f.z)
+        }
+        TransformFunction.Rotate => return rotation(0.0, 0.0, 1.0, f64(f.angle))
+        TransformFunction.RotateZ => return rotation(0.0, 0.0, 1.0, f64(f.angle))
+        TransformFunction.RotateX => return rotation(1.0, 0.0, 0.0, f64(f.angle))
+        TransformFunction.RotateY => return rotation(0.0, 1.0, 0.0, f64(f.angle))
+        TransformFunction.Rotate3d => return rotation(f64(f.x), f64(f.y), f64(f.z), f64(f.angle))
+        TransformFunction.SkewX => m[4] = degrees_tangent(f64(f.x))
+        TransformFunction.SkewY => m[1] = degrees_tangent(f64(f.y))
+        TransformFunction.Skew => {
+            m[4] = degrees_tangent(f64(f.x))
+            m[1] = degrees_tangent(f64(f.y))
+        }
+        TransformFunction.Matrix => {
+            m[0] = f64(f.m[0])
+            m[1] = f64(f.m[1])
+            m[4] = f64(f.m[2])
+            m[5] = f64(f.m[3])
+            m[12] = f64(f.m[4])
+            m[13] = f64(f.m[5])
+        }
+        TransformFunction.Matrix3d => {
+            for i in 0..<16 {
+                m[usize(i)] = f64(f.m[usize(i)])
+            }
+        }
+        TransformFunction.Perspective => {
+            // Distances below 1px count as 1px.
+            if !math::is_inf(f64(f.depth)) {
+                m[11] = -1.0 / larger(f64(f.depth), 1.0)
+            }
+        }
+    }
+    return m
+}
+
+// The matrix of a list of functions: `StyleTables.transforms`.
+pub fn (t: StyleTables).transform_matrix(transform: u32, width: f32, height: f32) Matrix {
+    var m: Matrix = IDENTITY
+    for f in t.transforms[usize(transform)].items {
+        m = matrix_product(m, t.function_matrix(f, width, height))
+    }
+    return m
+}
+
+fn append_matrix(out: mut String, m: Matrix, zoom: f64) {
+    if is_flat_matrix(m) {
+        out->append("matrix(")
+        for i, place in [_]u32([0, 1, 4, 5, 12, 13]) {
+            if i > 0 {
+                out->append(", ")
+            }
+            var x: f64 = m[usize(place)]
+            if place >= 12 {
+                x = x / zoom
+            }
+            append_number(mut out, x)
+        }
+    } else {
+        out->append("matrix3d(")
+        for i in 0..<16 {
+            if i > 0 {
+                out->append(", ")
+            }
+            var x: f64 = m[usize(i)]
+            if i >= 12 && i < 15 {
+                x = x / zoom
+            } else if i % 4 == 3 && i < 12 {
+                x = x * zoom
+            }
+            append_number(mut out, x)
+        }
+    }
+    out->append(")")
+}

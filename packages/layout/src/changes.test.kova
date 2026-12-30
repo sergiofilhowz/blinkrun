@@ -1,0 +1,678 @@
+import css
+import dom
+import dom::html
+import dom::names
+import std::testing
+
+struct Page {
+    dom: dom::Dom,
+    document: dom::NodeId,
+    states: css::NodeStates,
+    styled: Styled,
+    contents: Contents,
+    fonts: Fonts,
+    layout: Layout,
+}
+
+struct Styled implements StyleSource {
+    engine: css::StyleEngine,
+}
+
+pub fn (s: Styled).copy_of(within: u32, user: dom::NodeId) u32 {
+    return s.engine.copy_of(within, user)
+}
+
+pub fn (s: Styled).style_in(copy: u32, node: dom::NodeId) css::StyleId {
+    return s.engine.style_in(copy, node)
+}
+
+pub fn (s: Styled).style_of(node: dom::NodeId) css::StyleId {
+    return s.engine.style_id(node)
+}
+
+pub fn (s: Styled).pseudo_of(node: dom::NodeId, which: Pseudo) css::StyleId {
+    return s.engine.pseudo_id(node, which.in_css())
+}
+
+pub fn (s: Styled).style(id: css::StyleId) css::Style in s {
+    return s.engine.style_at(id)
+}
+
+pub fn (s: Styled).tables() css::StyleTables in s {
+    return s.engine.tables
+}
+
+fn Page.read(text: String) Page {
+    return Page.read_with(text, Fonts.fixed(1.0, 0.8, 0.2))
+}
+
+fn Page.read_with(text: String, fonts: own Fonts) Page {
+    var d: dom::Dom = dom::Dom.new()
+    let document: dom::NodeId = d->create_document(true)
+    html::parse(mut d, document, text, true)
+    var engine: css::StyleEngine = css::StyleEngine.new(
+        document,
+        css::Environment.desktop(800.0, 600.0, 1.0),
+    )
+    engine->load_style_elements(mut d)
+    var p = Page{
+        dom: own d,
+        document: document,
+        states: css::NodeStates.new(),
+        styled: Styled{ engine: own engine },
+        contents: Contents.new(),
+        fonts: own fonts,
+        layout: Layout.new(),
+    }
+    p->follow()
+    return p
+}
+
+// Brings the layout up to date, and checks it against a new one. How many boxes that took.
+fn (p: mut Page)->follow() u64 {
+    p.styled.engine->update(mut p.dom, mut p.states)
+    p.layout->styles_changed(p.styled.engine.changes)
+    p.styled.engine.changes->clear()
+    let before: u64 = p.layout.work.laid_out
+    p.layout->update(p.dom, p.document, p.styled, p.contents, mut p.fonts, 800.0, 600.0)
+    var fresh: Layout = Layout.new()
+    fresh.tree.recounted = p.layout.tree.recounted
+    fresh->update(p.dom, p.document, p.styled, p.contents, mut p.fonts, 800.0, 600.0)
+    testing::expect(p.layout.difference_from(fresh) == "")
+    return p.layout.work.laid_out - before
+}
+
+fn (p: Page).find(id: String) dom::NodeId {
+    return p.dom.element_by_id(p.document, p.dom.atoms.find(id))
+}
+
+const LIST: String = """
+    <!DOCTYPE html><style>
+    .row { display: flex; padding: 4px }
+    .wide { width: 300px }
+    .red { color: red }
+    .turned { transform: rotate(10deg) }
+    .away { position: absolute; top: 4px }
+    .gone { display: none }
+    .row::before { content: 'x' }
+    </style><body><div id=a class=row><b id=b>one</b> two</div>
+    <div id=c class=row>three</div><p id=d>four <i id=e>five</i> six</p><div id=f><div id=g>seven</div></div></body>
+    """
+
+test "a change lays out the boxes it reaches and no others" {
+    var p: Page = Page.read(LIST)
+    let all: u64 = p.layout.work.laid_out
+    testing::expect(p->follow() == 0)
+    p.dom->set_data(p.dom.node(p.find("b")).first_child, "another")
+    let one: u64 = p->follow()
+    testing::expect(one > 0 && one < all / 2)
+    // Painted otherwise, and turned: nothing is laid out.
+    let version: u64 = p.layout.version
+    p.dom->set_attribute(p.find("d"), names::CLASS, "red")
+    testing::expect(p->follow() == 0)
+    testing::expect(p.layout.version == version)
+    p.dom->set_attribute(p.find("d"), names::CLASS, "turned")
+    testing::expect(p->follow() == 0)
+    testing::expect(p.layout.version > version)
+    p.dom->set_attribute(p.find("e"), names::CLASS, "red")
+    testing::expect(p->follow() == 0)
+    p.dom->set_attribute(p.find("g"), names::CLASS, "wide")
+    testing::expect(p->follow() < all / 2)
+}
+
+test "boxes come, go, move and become others" {
+    var p: Page = Page.read(LIST)
+    for class in ["away", "gone", "row", "wide away", ""] {
+        for id in ["a", "b", "c", "d", "e", "g"] {
+            p.dom->set_attribute(p.find(id), names::CLASS, class.clone())
+            p->follow()
+        }
+    }
+    let body: dom::NodeId = p.dom.node(p.find("a")).parent
+    p.dom->insert(p.find("e"), p.find("c"), 0)
+    p->follow()
+    p.dom->insert(body, p.find("c"), p.find("a"))
+    p->follow()
+    p.dom->append(p.find("c"), p.dom->create_text(p.document, "more"))
+    p.dom->remove(p.find("b"))
+    p->follow()
+    p.contents.top_layer->push(p.find("g"))
+    p->follow()
+    p.dom->remove(p.find("f"))
+    p.contents.top_layer->clear()
+    p->follow()
+}
+
+test "a change in a fieldset lays its lines out" {
+    var p: Page = Page.read(
+        "<!DOCTYPE html><body><fieldset id=a><legend>one</legend>two <b id=b>three</b></fieldset></body>",
+    )
+    let inner: BoxId = p.layout.tree.parent(p.layout.tree.box_of(p.find("b")))
+    testing::expect(p.layout.tree.has(inner, INLINE_CHILDREN))
+    p.dom->set_attribute(p.find("b"), names::STYLE, "font-size: 40px")
+    p->follow()
+}
+
+test "a height in percent is laid out again when what is beside it shrinks" {
+    var p: Page = Page.read("""
+        <!DOCTYPE html><body><div style='display: inline-flex'>
+        <div><img style='float: right; height: 100%'></div><div>a<p id=a>b</p></div></div></body>
+        """)
+    p.dom->remove(p.find("a"))
+    p->follow()
+}
+
+test "the label of a select follows its options, also when nothing of them shows" {
+    var p: Page = Page.read(
+        "<!DOCTYPE html><body><select id=a><option id=b>one<option>two</select><details id=c style='display: inline'>x</details></body>",
+    )
+    let text: dom::NodeId = p.dom.node(p.find("b")).first_child
+    for data in ["another", "", "last"] {
+        p.dom->set_data(text, data.clone())
+        p->follow()
+    }
+    p.contents.top_layer->push(p.find("b"))
+    p->follow()
+    p.dom->set_data(text, "shown twice")
+    p->follow()
+    p.dom->set_attribute(p.find("c"), names::STYLE, "display: inline; font-size: 30px")
+    p->follow()
+}
+
+test "an image that failed is a sign and its text, unless it has nothing to say" {
+    var p: Page = Page.read(
+        "<!DOCTYPE html><body><img id=a src=x alt=words width=50><img id=b src=x><img id=c src=x alt=''></body>",
+    )
+    let first: dom::NodeId = p.find("a")
+    testing::expect(p.layout.bounding_rect(first).w == 50.0)
+    for id in ["a", "b", "c"] {
+        p.contents.broken->add(p.find(id))
+        p.layout->contents_changed(p.find(id))
+    }
+    p->follow()
+    testing::expect(p.layout.tree.has(p.layout.tree.box_of(first), FAILED))
+    testing::expect(p.layout.bounding_rect(first).w == 16.0 + 5.0 * 16.0)
+    testing::expect(p.layout.bounding_rect(p.find("b")).w == 16.0)
+    testing::expect(p.layout.bounding_rect(p.find("c")).w == 0.0)
+    p.dom->set_attribute(first, names::ALT, "a")
+    p->follow()
+    testing::expect(p.layout.bounding_rect(first).w == 32.0)
+    p.contents.broken->remove(first)
+    p.contents.naturals->put(first, Natural.px(40.0, 20.0))
+    p.layout->contents_changed(first)
+    p->follow()
+    testing::expect(p.layout.bounding_rect(first).w == 50.0)
+}
+
+test "a table shares its width between columns, and follows its cells" {
+    var p: Page = Page.read(
+        "<!DOCTYPE html><style>body { margin: 0; font: 10px/10px x } td { padding: 0 }</style><table id=t style='border-spacing: 2px; width: 106px'><tr><td id=a style='width: 30px'>aa<td id=b rowspan=2>bbb<tr><td id=c>c c c</table>",
+    )
+    let a: dom::NodeId = p.find("a")
+    let b: dom::NodeId = p.find("b")
+    testing::expect(p.layout.bounding_rect(a) == Bounds{ x: 2.0, y: 2.0, w: 30.0, h: 10.0 })
+    testing::expect(p.layout.bounding_rect(b) == Bounds{ x: 34.0, y: 2.0, w: 70.0, h: 32.0 })
+    // Two lines of the third cell make the other row 20 px high; one letter less makes it one line.
+    p.dom->set_data(p.dom.node(p.find("c")).first_child, "c c")
+    p->follow()
+    testing::expect(p.layout.bounding_rect(b).h == 22.0)
+}
+
+test "collapsed borders are shared, and the stronger one is drawn" {
+    let p: Page = Page.read(
+        "<!DOCTYPE html><style>body { margin: 0; font: 10px/10px x } td { padding: 0; border: 2px solid }</style><table id=t style='border-collapse: collapse; border: 6px solid'><tr><td id=a>a<td id=b style='border-left: 4px solid'>b</table>",
+    )
+    let table: BoxId = p.layout.box_of(p.find("t"))
+    let b: BoxId = p.layout.box_of(p.find("b"))
+    testing::expect(p.layout.work.geo[usize(table)].border == [192, 192, 192, 192])
+    testing::expect(p.layout.work.geo[usize(b)].border == [192, 192, 192, 128])
+    let lines: List<CollapsedLine> = p.layout.collapsed_lines(table)
+    testing::expect(lines.len() == 7)
+    var between: usize = 0
+    for line in lines {
+        if line.edge.box == b && line.edge.side == 3 {
+            between += 1
+            testing::expect(line.width == 256 && line.from.x == line.to.x)
+            testing::expect(line.from.x == p.layout.work.geo[usize(b)].x + 192)
+        } else {
+            testing::expect(line.edge.box == table && line.width == 384)
+        }
+    }
+    testing::expect(between == 1)
+}
+
+test "a grid's width follows the height that says how many rows it has" {
+    var p: Page = Page.read(
+        "<style>.t{width:max-content;height:200px}.g{display:grid;grid-auto-flow:column;grid-template-rows:repeat(auto-fill,100px);grid-auto-columns:50px;max-height:100%}</style><div class=t id=a><div class=g id=b><i></i><i></i><i></i><i></i></div></div>",
+    )
+    testing::expect(p.layout.bounding_rect(p.find("a")).w == 100.0)
+    p.dom->set_attribute(p.find("a"), names::STYLE, "height:400px")
+    p->follow()
+    testing::expect(p.layout.bounding_rect(p.find("a")).w == 50.0)
+}
+
+test "what leaves a shadow root leaves its host's box" {
+    var p: Page = Page.read("<!DOCTYPE html><body><div id=h></div><div id=o></div></body>")
+    let info = dom::ShadowInfo{
+        open: true,
+        delegates_focus: false,
+        manual_slots: false,
+        clonable: false,
+        serializable: false,
+    }
+    let root: dom::NodeId = p.dom->attach_shadow(p.find("h"), info) ?? 0
+    let input: dom::NodeId = p.dom->create_element(p.document, dom::Namespace.Html, names::INPUT)
+    p.dom->append(root, input)
+    p->follow()
+    testing::expect(p.layout.bounding_rect(p.find("h")).h > 0.0)
+    p.dom->append(p.find("o"), input)
+    p->follow()
+    testing::expect(p.layout.bounding_rect(p.find("h")).h == 0.0)
+}
+
+test "slotted list items have their numbers" {
+    var p: Page = Page.read(
+        "<!DOCTYPE html><style>b{display:list-item;list-style:decimal inside}</style><body><span id=h><b id=b></b></span> a</body>",
+    )
+    let info = dom::ShadowInfo{
+        open: true,
+        delegates_focus: false,
+        manual_slots: false,
+        clonable: false,
+        serializable: false,
+    }
+    let root: dom::NodeId = p.dom->attach_shadow(p.find("h"), info) ?? 0
+    let made: dom::NodeId = p.dom->create_element(p.document, dom::Namespace.Html, names::TR)
+    p.dom->append(root, made)
+    let slot: dom::NodeId = p.dom->create_element(p.document, dom::Namespace.Html, names::SLOT)
+    p.dom->append(made, slot)
+    p->follow()
+}
+
+test "a host with no box of its own shows what its slots have" {
+    var p: Page = Page.read(
+        "<!DOCTYPE html><body><p><span id=h style='display:contents'><i id=i style='display:inline-block;height:50px'></i></span></p></body>",
+    )
+    let info = dom::ShadowInfo{
+        open: true,
+        delegates_focus: false,
+        manual_slots: false,
+        clonable: false,
+        serializable: false,
+    }
+    let root: dom::NodeId = p.dom->attach_shadow(p.find("h"), info) ?? 0
+    let made: dom::NodeId = p.dom->create_element(p.document, dom::Namespace.Html, names::DIV)
+    p.dom->append(root, made)
+    p.dom->append(made, p.dom->create_element(p.document, dom::Namespace.Html, names::SLOT))
+    p->follow()
+    testing::expect(p.layout.bounding_rect(made).h >= 50.0)
+    p.dom->remove(p.find("i"))
+    p->follow()
+    testing::expect(p.layout.bounding_rect(made).h == 0.0)
+}
+
+test "what is in a node made again is made again in the top layer too" {
+    var p: Page = Page.read(
+        "<!DOCTYPE html><body><p id=p><span id=a><b id=b>in <i id=i>top</i></b></span> rest</p></body>",
+    )
+    p.contents.top_layer->push(p.find("b"))
+    p->follow()
+    p.dom->set_attribute(p.find("a"), names::CONTENTEDITABLE, "true")
+    p.dom->insert(p.find("i"), p.dom->create_text(p.document, "more "), 0)
+    p.dom->append(p.find("p"), p.dom->create_text(p.document, " and more"))
+    p->follow()
+}
+
+test "a backdrop is the box of its pseudo-element as long as it shows" {
+    var p: Page = Page.read(
+        "<!DOCTYPE html><style>::backdrop { position: fixed; inset: 0 }</style><body><dialog id=d open>words</dialog></body>",
+    )
+    let d: dom::NodeId = p.find("d")
+    testing::expect(p.layout.tree.pseudo_box(d, Pseudo.Backdrop) == 0)
+    p.contents.top_layer->push(d)
+    p->follow()
+    let back: BoxId = p.layout.tree.pseudo_box(d, Pseudo.Backdrop)
+    testing::expect(back != 0 && p.layout.work.geo[usize(back)].w == 800 * 64)
+    p.contents.top_layer->clear()
+    p->follow()
+    testing::expect(p.layout.tree.pseudo_box(d, Pseudo.Backdrop) == 0)
+}
+
+test "one transform after another moves the scroll extent and no box" {
+    var p: Page = Page.read(
+        "<!DOCTYPE html><body style='margin: 0'><div id=o style='overflow: auto; height: 50px'><div id=a style='height: 50px; transform: translateY(10px)'></div></div></body>",
+    )
+    let scroller: BoxId = p.layout.box_of(p.find("o"))
+    testing::expect(p.layout.scroll_range(scroller).h == 60)
+    p.dom->set_attribute(p.find("a"), names::STYLE, "height: 50px; transform: translateY(70px)")
+    testing::expect(p->follow() == 0)
+    testing::expect(p.layout.scroll_range(scroller).h == 120)
+    testing::expect(p.layout.bounding_rect(p.find("a")).y == 70.0)
+}
+
+test "a first letter leaves its text, and comes back when the rule goes" {
+    var p: Page = Page.read(
+        "<!DOCTYPE html><style>.l::first-letter { font-size: 40px }</style><body><p id=p class=l>\"<b id=b>Words</b> and more</p></body>",
+    )
+    let block: dom::NodeId = p.find("p")
+    let word: dom::NodeId = p.dom.node(p.find("b")).first_child
+    let mark: dom::NodeId = p.dom.node(block).first_child
+    let letter: BoxId = p.layout.tree.pseudo_box(block, Pseudo.FirstLetter)
+    // The mark alone makes the letter: the word stands in another text.
+    testing::expect(letter != 0 && p.layout.tree.letter_of(p.layout.box_of(mark)) != 0)
+    testing::expect(p.layout.tree.letter_of(p.layout.box_of(word)) == 0)
+
+    p.dom->remove(mark)
+    p->follow()
+    let rest: BoxId = p.layout.box_of(word)
+    let first: BoxId = p.layout.tree.letter_of(rest)
+    testing::expect(first != 0 && p.layout.tree.boxes[usize(rest)].extra == 1)
+    var quads = List<Quad>.new()
+    p.layout.append_quads(rest, mut quads)
+    testing::expect(quads.len() == 2 && quads[0].bounds().h > quads[1].bounds().h)
+
+    // As long as before, but another letter.
+    p.dom->set_data(word, "Birds")
+    p->follow()
+    p.dom->set_attribute(block, names::CLASS, "")
+    p->follow()
+    testing::expect(p.layout.tree.pseudo_box(block, Pseudo.FirstLetter) == 0)
+    testing::expect(p.layout.tree.boxes[usize(p.layout.box_of(word))].extra == 0)
+}
+
+test "marks make a letter only with what stands right after them" {
+    for text in [
+        "<b>(</b> x",
+        "<b>(</b><i> )</i><u>x</u>",
+        "<b>(</b><i>) </i><u>x</u>",
+        "<b>( </b>x",
+    ] {
+        let p: Page = Page.read(
+            "<!DOCTYPE html><style>p::first-letter { font-size: 40px }</style><p id=p>${text}</p>",
+        )
+        testing::expect(p.layout.tree.pseudo_box(p.find("p"), Pseudo.FirstLetter) == 0)
+    }
+    for text in ["<b>(</b><i></i><u>x</u>", "<b>(</b><i>)</i><u>x</u>", " <b> (</b>x"] {
+        let p: Page = Page.read(
+            "<!DOCTYPE html><style>p::first-letter { font-size: 40px }</style><p id=p>${text}</p>",
+        )
+        testing::expect(p.layout.tree.pseudo_box(p.find("p"), Pseudo.FirstLetter) != 0)
+    }
+}
+
+test "a letter of generated text follows its counter" {
+    var p: Page = Page.read(
+        "<!DOCTYPE html><style>i { counter-increment: n } p::before { content: counter(n) ' of ' counter(n) } p::first-letter { float: left; font-size: 40px }</style><body><i id=a></i><i></i><p id=p>words</p></body>",
+    )
+    let block: dom::NodeId = p.find("p")
+    let letter: BoxId = p.layout.tree.pseudo_box(block, Pseudo.FirstLetter)
+    testing::expect(
+        p.layout.tree.texts[usize(p.layout.tree.boxes[usize(p.layout.tree.first(letter))].data)]
+        == "2",
+    )
+    p.dom->remove(p.find("a"))
+    p->follow()
+    let now: BoxId = p.layout.tree.pseudo_box(block, Pseudo.FirstLetter)
+    testing::expect(
+        p.layout.tree.texts[usize(p.layout.tree.boxes[usize(p.layout.tree.first(now))].data)]
+        == "1",
+    )
+}
+
+test "columns that go leave no box out of the narrowest contents, and no marker behind" {
+    var p: Page = Page.read(
+        "<!DOCTYPE html><style>.c { columns: 2 }</style><body><div id=o class=c><div style='width: min-content'><div style='column-span: all'><div style='width: 40px; height: 5px'></div></div></div></div><ul><li class=c><table id=t><tr><td>x</table></ul></body>",
+    )
+    p.dom->set_attribute(p.find("o"), names::CLASS, "")
+    p->follow()
+    p.dom->remove(p.dom.node(p.find("t")).first_child)
+    p->follow()
+}
+
+test "a fieldset that clips from now on cuts off what its contents reach" {
+    var p: Page = Page.read(
+        "<!DOCTYPE html><body><fieldset id=f style='height: 40px'><div style='height: 100px'></div></fieldset></body>",
+    )
+    p.dom->set_attribute(p.find("f"), names::STYLE, "height: 40px; overflow: clip")
+    p->follow()
+    p.dom->set_attribute(p.find("f"), names::STYLE, "height: 40px")
+    p->follow()
+}
+
+test "options show their labels, and a list is as high as some of its highest rows" {
+    var p: Page = Page.read(
+        "<!DOCTYPE html><style>body { margin: 0 } select { font: 10px/10px x; padding: 0; border: 0 } option { font-size: 10px }</style><select id=s size=3><option id=a>a <b>bold</b><optgroup id=g label=' the  group '><option id=c label=chosen>text</optgroup></select>",
+    )
+    let select: dom::NodeId = p.find("s")
+    let a: Bounds = p.layout.bounding_rect(p.find("a"))
+    testing::expect(p.layout.box_of(p.dom.first_element(p.find("a"))) == 0)
+    // The group's label is a row of 12 px and a padding of 1 px.
+    testing::expect(p.layout.bounding_rect(p.find("c")).y == a.y + a.h + 13.0)
+    testing::expect(p.layout.bounding_rect(p.find("g")).w == 9.0 * 10.0 + 4.0)
+    testing::expect(p.layout.bounding_rect(select).h == 3.0 * 13.0)
+    p.dom->set_attribute(p.find("c"), names::LABEL, "a longer label")
+    p.dom->set_attribute(p.find("a"), names::STYLE, "height: 20px")
+    p->follow()
+    testing::expect(p.layout.bounding_rect(p.find("g")).w == 14.0 * 10.0 + 22.0)
+    testing::expect(p.layout.bounding_rect(select).h == 3.0 * 21.0)
+    // A menu lays none of them out.
+    p.dom->remove_attribute(select, names::SIZE)
+    p->follow()
+    testing::expect(p.layout.box_of(p.find("g")) == 0)
+}
+
+test "all parts of a table count as laid out, and what is skipped doesn't" {
+    let p: Page = Page.read(
+        "<!DOCTYPE html><table id=t><caption id=a>a<tbody id=b><tr id=c><td id=d>x</table><fieldset id=e><legend id=f>l</legend>x</fieldset><div style='content-visibility: hidden'><p id=g>x</p></div>",
+    )
+    for id in ["t", "a", "b", "c", "d", "e", "f"] {
+        testing::expect(p.layout.work.is_laid_out(p.layout.box_of(p.find(id))))
+    }
+    testing::expect(!p.layout.work.is_laid_out(p.layout.box_of(p.find("g"))))
+}
+
+fn (p: Page).red_of(text: dom::NodeId) f32 {
+    return p.styled.style(p.layout.tree.style(p.layout.box_of(text)).id).color.r
+}
+
+test "text in an element without a box looks as the element says, also when its surroundings change" {
+    var p: Page = Page.read(
+        "<!DOCTYPE html><style>#b{display:contents;color:red}</style><p id=a><b id=b>x</b>y</p>",
+    )
+    let inside: dom::NodeId = p.dom.flat_first_child(p.find("b"))
+    testing::expect(p.red_of(inside) == 1.0)
+    let beside: dom::NodeId = p.dom.flat_next(p.find("b"))
+    testing::expect(p.red_of(beside) == 0.0)
+    p.dom->set_attribute(p.find("a"), names::STYLE, "color: red")
+    p->follow()
+    testing::expect(p.red_of(beside) == 1.0)
+    p.dom->set_attribute(p.find("a"), names::STYLE, "color: blue")
+    p->follow()
+    testing::expect(p.red_of(inside) == 1.0)
+    testing::expect(p.red_of(beside) == 0.0)
+}
+
+test "scrollbar-gutter keeps room, that of the root element in the viewport" {
+    var p: Page = Page.read(
+        "<!DOCTYPE html><style>.thin::-webkit-scrollbar{width:7px}</style><body style='margin:0'><div id=a style='overflow:auto;width:200px'><p id=b>x</p></div><div id=c style='position:fixed;inset:0'></div>",
+    )
+    testing::expect(p.layout.client_rects(p.find("c"))[0].w == 800.0)
+    p.dom->set_attribute(
+        p.find("a"),
+        names::STYLE,
+        "overflow:auto;width:200px;scrollbar-gutter:stable",
+    )
+    p->follow()
+    testing::expect(p.layout.client_rects(p.find("b"))[0].w == 185.0)
+    p.dom->set_attribute(p.find("a"), names::CLASS, "thin")
+    p->follow()
+    testing::expect(p.layout.client_rects(p.find("b"))[0].w == 193.0)
+    let html: dom::NodeId = p.dom.document_element(p.document)
+    p.dom->set_attribute(html, names::STYLE, "scrollbar-gutter: stable both-edges")
+    p->follow()
+    let c: Bounds = p.layout.client_rects(p.find("c"))[0]
+    testing::expect(c.x == 15.0 && c.w == 770.0)
+    // The body says how thick the viewport's bars are.
+    p.dom->set_attribute(p.dom.flat_parent(p.find("a")), names::CLASS, "thin")
+    p->follow()
+    testing::expect(p.layout.client_rects(p.find("c"))[0].w == 786.0)
+}
+
+test "what is below an item that is only a marker follows the margins above it" {
+    var p: Page = Page.read(
+        "<!DOCTYPE html><style>#d{display:list-item;margin:0 0 5px 40px}</style><body style='margin:0'><div id=a style='margin:30px 0'></div>x<div id=b style='margin:10px 0'><div id=d><div></div></div></div><p id=c style='margin:0'>x</p>",
+    )
+    let b: dom::NodeId = p.find("b")
+    let c: dom::NodeId = p.find("c")
+    let below: f64 = p.layout.bounding_rect(c).y - p.layout.bounding_rect(b).y
+    p.dom->insert(b, p.find("a"), p.find("d"))
+    p->follow()
+    // They count again there: 30 px instead of 10.
+    testing::expect(p.layout.bounding_rect(c).y - p.layout.bounding_rect(b).y == below + 20.0)
+}
+
+test "fixed boxes stand in the window that a phone shows, the others in the viewport" {
+    var p: Page = Page.read(
+        "<!DOCTYPE html><body style='margin:0'><div style='width:900px'>x</div><div id=a style='position:fixed;right:0;bottom:0;width:10px;height:10px'></div><div id=b style='position:fixed;width:50%;height:50%;top:25%;left:0'></div><div id=c style='position:fixed;inset:0;margin:auto;width:20px;height:20px'></div><div id=d style='position:absolute;inset:0'></div><div id=e style='position:fixed'>x</div>",
+    )
+    let version: u64 = p.layout.version
+    let laid_out: u64 = p.layout.work.laid_out
+    p.layout->fixed_viewport(900.0, 675.0)
+    p.layout->update(p.dom, p.document, p.styled, p.contents, mut p.fonts, 800.0, 600.0)
+    // As Chromium's: the ones that go by an edge or a percentage move.
+    testing::expect(p.layout.version > version)
+    testing::expect(p.layout.work.laid_out - laid_out <= 5)
+    testing::expect(
+        p.layout.bounding_rect(p.find("a")) == Bounds{ x: 890.0, y: 665.0, w: 10.0, h: 10.0 },
+    )
+    testing::expect(
+        p.layout.bounding_rect(p.find("b")) == Bounds{ x: 0.0, y: 168.75, w: 450.0, h: 337.5 },
+    )
+    testing::expect(
+        p.layout.bounding_rect(p.find("c")) == Bounds{ x: 440.0, y: 327.5, w: 20.0, h: 20.0 },
+    )
+    testing::expect(
+        p.layout.bounding_rect(p.find("d")) == Bounds{ x: 0.0, y: 0.0, w: 800.0, h: 600.0 },
+    )
+    testing::expect(p.layout.bounding_rect(p.find("e")).y == 16.0)
+    p.layout->update(p.dom, p.document, p.styled, p.contents, mut p.fonts, 800.0, 600.0)
+    testing::expect(p.layout.version == version + 1)
+    p.layout->fixed_viewport(0.0, 0.0)
+    p->follow()
+    testing::expect(p.layout.bounding_rect(p.find("a")).x == 790.0)
+}
+
+test "an object with nothing to show is an ordinary element with its children" {
+    var p: Page = Page.read(
+        "<!DOCTYPE html><style>* { margin: 0; font-size: 16px }</style><body><div>a<object id=o data=x width=70 height=50><b id=b>word</b><embed id=e></object></div></body>",
+    )
+    let o: dom::NodeId = p.find("o")
+    testing::expect(p.layout.bounding_rect(o).w == 70.0)
+    testing::expect(p.layout.box_of(p.find("b")) == 0)
+    p.contents.fallbacks->add(o)
+    p.layout->contents_changed(o)
+    p->follow()
+    testing::expect(p.layout.bounding_rect(o).w == 4.0 * 16.0)
+    testing::expect(p.layout.bounding_rect(p.find("b")).w == 4.0 * 16.0)
+    // With neither an address nor a type it stands for nothing.
+    testing::expect(p.layout.box_of(p.find("e")) == 0)
+    p.dom->set_attribute(p.find("e"), names::SRC, "x")
+    p->follow()
+    testing::expect(p.layout.bounding_rect(p.find("e")).w == 300.0)
+    p.contents.fallbacks->remove(o)
+    p.contents.naturals->put(o, Natural.px(40.0, 20.0))
+    p.layout->contents_changed(o)
+    p->follow()
+    testing::expect(p.layout.bounding_rect(o).w == 70.0)
+    testing::expect(p.layout.box_of(p.find("b")) == 0)
+}
+
+test "an image of a style takes its place when it has loaded" {
+    var p: Page = Page.read(
+        "<!DOCTYPE html><style>body { margin: 0; font: 10px/10px x } #a::before { content: url(data:,a) } #b { content: url(data:,a); padding: 1px } li { list-style: inside disc url(data:,b) }</style><p><b id=a>a</b> <b id=b>text</b></p><li><b id=c>c</b></li>",
+    )
+    let a: dom::NodeId = p.find("a")
+    let b: dom::NodeId = p.find("b")
+    let c: dom::NodeId = p.find("c")
+    testing::expect(p.layout.bounding_rect(a).w == 10.0)
+    testing::expect(p.layout.bounding_rect(b).w == 2.0)
+    let with_sign: f64 = p.layout.bounding_rect(c).x
+    for address in ["data:,a", "data:,b"] {
+        p.contents.pictures->put(address.clone(), Natural.px(30.0, 20.0))
+        p.layout->picture_changed(p.styled, address)
+    }
+    p->follow()
+    testing::expect(p.layout.bounding_rect(a).w == 40.0)
+    testing::expect(p.layout.bounding_rect(b) == Bounds{ x: 50.0, y: 10.0, w: 32.0, h: 22.0 })
+    testing::expect(p.layout.bounding_rect(c).x == 37.0 && with_sign != 37.0)
+    let shown: u32 = p.layout.tree.shown_images.at(p.layout.box_of(b))
+    testing::expect(shown != 0)
+    p.contents.pictures->remove("data:,b")
+    p.layout->picture_changed(p.styled, "data:,b")
+    p->follow()
+    testing::expect(p.layout.bounding_rect(c).x == with_sign)
+    p.contents.loading->add("data:,b")
+    p.layout->picture_changed(p.styled, "data:,b")
+    p->follow()
+    testing::expect(p.layout.bounding_rect(c).x == 7.0)
+}
+
+test "a density makes pictures smaller, but no drawings" {
+    var p: Page = Page.read(
+        "<!DOCTYPE html><style>body { margin: 0 } b { display: inline-block } #a::before { content: image-set(url(data:,a) 2x) } #b::before { content: image-set(url(data:,b) 2x) }</style><b id=a></b> <b id=b></b>",
+    )
+    p.contents.drawings->add("data:,b")
+    for address in ["data:,a", "data:,b"] {
+        p.contents.pictures->put(address.clone(), Natural.px(30.0, 20.0))
+        p.layout->picture_changed(p.styled, address)
+    }
+    p->follow()
+    testing::expect(p.layout.bounding_rect(p.find("a")).w == 15.0)
+    testing::expect(p.layout.bounding_rect(p.find("b")).w == 30.0)
+}
+
+test "an image before the text of a `foreignObject` takes its place when it has loaded" {
+    var p: Page = Page.read(
+        "<!DOCTYPE html><style>body { margin: 0; font: 10px/10px x } #f::before { content: url(data:,a) }</style><svg width=100 height=100><foreignObject id=f width=90 height=90><b id=b>a</b></foreignObject></svg>",
+    )
+    testing::expect(p.layout.bounding_rect(p.find("b")).x == 0.0)
+    p.contents.pictures->put("data:,a", Natural.px(30.0, 20.0))
+    p.layout->picture_changed(p.styled, "data:,a")
+    p->follow()
+    testing::expect(p.layout.bounding_rect(p.find("b")).x == 30.0)
+}
+
+test "`details` that become a column of a table show nothing" {
+    var p: Page = Page.read(
+        "<!DOCTYPE html><style>.c { display: table-column }</style><details id=d open><b id=b>a</b></details>",
+    )
+    testing::expect(p.layout.box_of(p.find("b")) != 0)
+    p.dom->set_attribute(p.find("d"), names::CLASS, "c")
+    p->follow()
+    testing::expect(p.layout.box_of(p.find("b")) == 0)
+}
+
+test "a checkbox holds its `::before`, a size only without its native look" {
+    var p: Page = Page.read(
+        "<!DOCTYPE html><style>body{margin:0} input{margin:0;width:30px;height:30px} input::before{content:'';display:block;width:50px;height:20px} .own{appearance:none;width:auto;height:auto}</style><body><input id=a type=checkbox><input id=b type=checkbox class=own></body>",
+    )
+    let a: Bounds = p.layout.bounding_rect(p.find("a"))
+    let b: Bounds = p.layout.bounding_rect(p.find("b"))
+    testing::expect(a.w == 30.0 && a.h == 30.0)
+    testing::expect(b.w == 50.0 && b.h == 20.0 && b.y == 10.0)
+    p.dom->set_attribute(p.find("a"), names::CLASS, "own")
+    testing::expect(p->follow() > 0)
+    testing::expect(p.layout.bounding_rect(p.find("a")).w == 50.0)
+}
+
+test "containment means nothing for an inline box" {
+    let p: Page = Page.read(
+        "<!DOCTYPE html><body><span id=a style='contain:paint'>x</span><b id=b style='contain:layout;display:inline-block'>x</b><i id=c style='opacity:.5'>x</i></body>",
+    )
+    let t: Tree = p.layout.tree
+    let a: BoxId = p.layout.box_of(p.find("a"))
+    let b: BoxId = p.layout.box_of(p.find("b"))
+    testing::expect(!t.stacks(a) && !t.holds_fixed(a) && !t.holds_absolute(a))
+    testing::expect(t.stacks(b) && t.holds_fixed(b) && t.holds_absolute(b))
+    testing::expect(t.stacks(p.layout.box_of(p.find("c"))))
+}

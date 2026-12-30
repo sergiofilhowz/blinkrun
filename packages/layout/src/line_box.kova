@@ -1,0 +1,1492 @@
+// Puts what the line breaker chose for a line in its place: Blink's `LogicalLineBuilder`,
+// `InlineLayoutStateStack` and `LineTruncator`. Offsets are from the line's left and, while the
+// line is made, from its baseline.
+
+import css
+import std
+import text::utf16
+
+// What stands above and below a baseline.
+struct Height implements std::Equality {
+    above: i32,
+    below: i32,
+}
+
+const NO_HEIGHT: Height = Height{ above: LU_MIN, below: LU_MIN }
+
+const ZERO_HEIGHT: Height = Height{ above: 0, below: 0 }
+
+fn (h: Height).is_empty() bool {
+    return h.above == LU_MIN && h.below == LU_MIN
+}
+
+fn (h: Height).sum() i32 {
+    if h.is_empty() {
+        return 0
+    }
+    return h.above + h.below
+}
+
+fn (h: mut Height)->unite(o: Height) {
+    h.above = imax(h.above, o.above)
+    h.below = imax(h.below, o.below)
+}
+
+fn (h: mut Height)->move_down(by: i32) {
+    h.above -= by
+    h.below += by
+}
+
+// The height of a line of this font with a line height: the space between lines goes half above, in
+// whole px, and the rest below.
+fn (h: Height).with_leading(line_height: i32) Height {
+    let free: i32 = line_height - h.above - h.below
+    let above: i32 = floor_px(free / 2)
+    return Height{ above: h.above + above, below: h.below + free - above }
+}
+
+fn font_height(ascent: f32, descent: f32, central: bool) Height {
+    if central {
+        let sum = i32(ascent + descent)
+        return Height{ above: (sum - sum / 2) * 64, below: sum / 2 * 64 }
+    }
+    return Height{ above: lu(ascent), below: lu(descent) }
+}
+
+fn (s: BoxStyle).font_height() Height {
+    return font_height(s.metrics.ascent, s.metrics.descent, s.central)
+}
+
+// The room a line gives to text of this style.
+fn (s: BoxStyle).text_height() Height {
+    let font: Height = s.font_height()
+    var height: Height = font.with_leading(s.line_height)
+    if s.mark_over != 0 || s.mark_under != 0 {
+        height->unite(Height{ above: font.above + s.mark_over, below: font.below + s.mark_under })
+    }
+    return height
+}
+
+pub enum FragmentKind implements std::Equality {
+    // Characters of `InlineItems.text`.
+    Text,
+    // An inline box, or the part of it that is on the line. Its contents follow it.
+    Box,
+    // An `inline-block`, image or the like, whose geometry is its own.
+    Atomic,
+    // A block inside an inline box.
+    BlockInside,
+    Hyphen,
+    Ellipsis,
+}
+
+// Flags of `Fragment`.
+pub const FRAGMENT_HIDDEN: u8 = 1
+// The box begins or ends here, by the line's left and right.
+pub const FRAGMENT_LEFT: u8 = 2
+pub const FRAGMENT_RIGHT: u8 = 4
+// Part of a text cut for an ellipsis; the whole is there too, hidden.
+pub const FRAGMENT_CUT: u8 = 8
+// Of an inline box around a block: only there to be asked for its rect.
+pub const FRAGMENT_UNPAINTED: u8 = 16
+
+// A part of a line. Rects are from the border box of the block container, physical after its
+// layout.
+pub struct Fragment implements std::Equality {
+    pub kind: FragmentKind,
+    pub flags: u8,
+    pub level: u8,
+    pub box: BoxId,
+    // Text: bytes of the content.
+    pub start: u32,
+    pub end: u32,
+    pub item: u32,
+    pub line: u32,
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+    // What justification adds to each opportunity, in 1/65536 px, and to the line's last one.
+    pub gap: i32,
+    pub last_gap: i32,
+    // Boxes: how many fragments follow that are inside.
+    pub inside: u32,
+    // The next fragment of the same box, 0 for the last.
+    pub next: u32,
+}
+
+pub const LINE_FORCED: u8 = 1
+pub const LINE_LAST: u8 = 2
+// No height: only floats and out-of-flow boxes.
+pub const LINE_EMPTY: u8 = 4
+pub const LINE_BLOCK: u8 = 8
+pub const LINE_RTL: u8 = 16
+// Spaces hang over its end.
+pub const LINE_HANGS: u8 = 32
+// It has no height, and stands at the end of a column, not at the start of the next one.
+pub const LINE_AT_COLUMN_END: u8 = 64
+
+pub struct Line implements std::Equality {
+    pub flags: u8,
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+    // From the top of the line.
+    pub baseline: i32,
+    // Fragments
+    pub first: u32,
+    pub end: u32,
+    // Text
+    pub start: u32,
+    pub finish: u32,
+}
+
+// The lines of one inline formatting context. `fragments[0]` is none.
+pub struct LineSet {
+    pub lines: List<Line>,
+    pub fragments: List<Fragment>,
+    // How far the contents were moved down in the block: by `align-content`, or a cell's alignment.
+    shift: i32,
+}
+
+pub fn LineSet.new() LineSet {
+    return LineSet{ lines: List<Line>.new(), fragments: List<Fragment>.new(), shift: 0 }
+}
+
+const NO_FRAGMENT: Fragment = Fragment{
+    kind: FragmentKind.Text,
+    flags: 0,
+    level: 0,
+    box: 0,
+    start: 0,
+    end: 0,
+    item: 0,
+    line: 0,
+    x: 0,
+    y: 0,
+    w: 0,
+    h: 0,
+    gap: 0,
+    last_gap: 0,
+    inside: 0,
+    next: 0,
+}
+
+enum CellKind implements std::Equality {
+    Text,
+    Hyphen,
+    Ellipsis,
+    // The place where an inline box begins; it has a size of its own only when it is empty.
+    Box,
+    Atomic,
+    Float,
+    OutOfFlow,
+    // Holds a bidirectional level, nothing else.
+    Level,
+}
+
+struct Cell implements std::Equality {
+    kind: CellKind,
+    level: u8,
+    // `FRAGMENT_…`
+    flags: u8,
+    // An inline box without contents: it takes room by itself.
+    is_closed: bool,
+    trails: bool,
+    item: u32,
+    box: BoxId,
+    start: u32,
+    end: u32,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    advance: i32,
+    shift: i32,
+    gap: i32,
+    last_gap: i32,
+    // The innermost box around it: a place in `Span`s plus one.
+    span: u32,
+}
+
+const NO_CELL: Cell = Cell{
+    kind: CellKind.Level,
+    level: 0,
+    flags: 0,
+    is_closed: false,
+    trails: false,
+    item: 0,
+    box: 0,
+    start: 0,
+    end: 0,
+    x: 0,
+    y: 0,
+    w: 0,
+    h: 0,
+    advance: 0,
+    shift: 0,
+    gap: 0,
+    last_gap: 0,
+    span: 0,
+}
+
+fn (c: Cell).is_in_flow() bool {
+    match c.kind {
+        CellKind.Text, CellKind.Hyphen, CellKind.Atomic => return true
+        CellKind.Box => return c.is_closed
+        _ => return false
+    }
+}
+
+// An inline box that is open, the line's own first.
+struct BoxState implements std::Equality {
+    box: BoxId,
+    style: u32,
+    first: usize,
+    shows: bool,
+    has_start: bool,
+    has_end: bool,
+    uses_fonts: bool,
+    height: Height,
+    text: Height,
+    text_top: i32,
+    text_size: i32,
+    edges: InlineEdges,
+    item: u32,
+}
+
+// The cells an inline box spans.
+struct Span implements std::Equality {
+    first: usize,
+    // After the last
+    end: usize,
+    box: BoxId,
+    style: u32,
+    item: u32,
+    parent: u32,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    has_left: bool,
+    has_right: bool,
+    margin_left: i32,
+    margin_right: i32,
+    // Margin, border and padding
+    edge_left: i32,
+    edge_right: i32,
+    // Where the box goes on after reordering tore it: a place in the list plus one.
+    split_from: u32,
+}
+
+// Boxes aligned to the top or bottom of the line or of their parent's text wait until its height is
+// known.
+struct Waiting implements std::Equality {
+    owner: usize,
+    first: usize,
+    end: usize,
+    height: Height,
+    align: css::VerticalAlign,
+}
+
+struct LineMaker {
+    cells: List<Cell>,
+    stack: List<BoxState>,
+    spans: List<Span>,
+    waiting: List<Waiting>,
+    torn: List<Span>,
+    padding: List<i32>,
+    levels: List<u8>,
+    order: List<u32>,
+    moved: List<Cell>,
+    // The boxes open where the next line starts.
+    open: List<BoxId>,
+    quirks: bool,
+    has_waiting: bool,
+}
+
+fn LineMaker.new(quirks: bool) LineMaker {
+    return LineMaker{
+        cells: List<Cell>.new(),
+        stack: List<BoxState>.new(),
+        spans: List<Span>.new(),
+        waiting: List<Waiting>.new(),
+        torn: List<Span>.new(),
+        padding: List<i32>.new(),
+        levels: List<u8>.new(),
+        order: List<u32>.new(),
+        moved: List<Cell>.new(),
+        open: List<BoxId>.new(),
+        quirks: quirks,
+        has_waiting: false,
+    }
+}
+
+fn (m: mut LineMaker)->push_state(box: BoxId, style: u32, item: u32) usize {
+    m.stack->push(
+        BoxState{
+            box: box,
+            style: style,
+            first: m.cells.len(),
+            shows: false,
+            has_start: false,
+            has_end: false,
+            uses_fonts: false,
+            height: NO_HEIGHT,
+            text: NO_HEIGHT,
+            text_top: 0,
+            text_size: 0,
+            edges: InlineEdges{ margins: NO_EDGES, borders: NO_EDGES, padding: NO_EDGES },
+            item: item,
+        },
+    )
+    return m.stack.len() - 1
+}
+
+// `ComputeTextMetrics`
+fn (m: mut LineMaker)->use_font(t: Tree, at: usize) {
+    let state: mut BoxState = mut m.stack[at]
+    let s: BoxStyle = t.styles[usize(state.style)]
+    let font: Height = s.font_height()
+    state.text = s.text_height()
+    state.text_top = -font.above
+    state.text_size = font.above + font.below
+    state.height->unite(state.text)
+    state.uses_fonts = s.line_height_normal
+}
+
+fn (m: mut LineMaker)->ensure_font(t: Tree, at: usize) {
+    if m.stack[at].text.is_empty() {
+        m->use_font(t, at)
+    }
+}
+
+// The cell a box starts with; its height is that of the font with border and padding.
+fn (m: mut LineMaker)->show_box(t: Tree, at: usize, is_empty: bool) {
+    let state: mut BoxState = mut m.stack[at]
+    state.shows = true
+    let s: BoxStyle = t.styles[usize(state.style)]
+    var cell: Cell = NO_CELL
+    cell.kind = CellKind.Box
+    cell.item = state.item
+    cell.box = state.box
+    if !is_empty {
+        let font: Height = s.font_height()
+        // What is over the line is after it where lines stand flipped.
+        let over: i32
+        if is_flipped_lines(s.wd) {
+            over = state.edges.borders.b1 + state.edges.padding.b1
+        } else {
+            over = state.edges.borders.b0 + state.edges.padding.b0
+        }
+        cell.y = -font.above - over
+        cell.h = font.sum() + state.edges.borders.block_sum() + state.edges.padding.block_sum()
+    }
+    m.cells->push(cell)
+}
+
+// `OnBeginPlaceItems`
+fn (m: mut LineMaker)->begin(t: Tree, n: InlineItems, child: BlockSpace, is_empty: bool) {
+    m.cells->clear()
+    m.spans->clear()
+    m.waiting->clear()
+    m.stack->clear()
+    let root: u32 = t.boxes[usize(n.root)].style
+    m->push_state(n.root, root, 0)
+    if !m.quirks || t.has(n.root, LIST_ITEM) {
+        m->use_font(t, 0)
+    }
+    for i in 0..<m.open.len() {
+        let c: BoxId = m.open[i]
+        let at: usize = m->push_state(c, t.boxes[usize(c)].style, n.open_item(c))
+        let s: BoxStyle = t.style(c)
+        if s.has_margin || s.has_border || s.has_padding {
+            m.stack[at].edges = t.inline_edges(c, child)
+        }
+        if n.items[usize(m.stack[at].item)].has(ITEM_BOX) {
+            m->show_box(t, at, is_empty)
+            m.stack[at].has_start = s.decoration_clone
+        }
+        if !m.quirks {
+            m->use_font(t, at)
+        }
+    }
+}
+
+// How far `vertical-align` of the open boxes moves a block that collapses through: its line is an
+// empty one, whose boxes align as ever.
+fn (m: mut LineMaker)->shift_of_empty(t: Tree, n: InlineItems, child: BlockSpace) i32 {
+    m->begin(t, n, child, true)
+    let at: usize = m.cells.len()
+    m.cells->push(NO_CELL)
+    for i in (0..<m.stack.len()).reversed() {
+        m->end_state(t, i)
+    }
+    return m.cells[at].y
+}
+
+// The item where an inline box starts.
+fn (n: InlineItems).open_item(c: BoxId) u32 {
+    for i in 0..<n.items.len() {
+        if n.items[i].box == c && n.items[i].kind == ItemKind.Open {
+            return u32(i)
+        }
+    }
+    return 0
+}
+
+fn (m: mut LineMaker)->add_text(p: Piece, item: Item, kind: CellKind, size: i32) {
+    let state: BoxState = m.stack[m.stack.len() - 1]
+    var cell: Cell = NO_CELL
+    cell.kind = kind
+    cell.level = item.level
+    cell.item = p.item
+    cell.box = item.box
+    cell.start = p.start
+    cell.end = p.end
+    cell.y = state.text_top
+    cell.h = state.text_size
+    cell.w = size
+    cell.advance = size
+    cell.trails = p.bidi_spaces
+    cell.gap = p.expansion
+    cell.last_gap = p.before
+    m.cells->push(cell)
+}
+
+// Everything on the line, from the breaker's pieces.
+fn (w: Work).fill_line(t: Tree, n: InlineItems, b: Breaker, m: mut LineMaker) {
+    m->begin(t, n, b.child, b.is_empty)
+    for i in 0..<b.pieces.len() {
+        let p: Piece = b.pieces[i]
+        let item: Item = n.items[usize(p.item)]
+        match item.kind {
+            ItemKind.Text => {
+                if p.start == p.end {
+                    continue
+                }
+                let top: usize = m.stack.len() - 1
+                if m.quirks {
+                    m->ensure_font(t, top)
+                }
+                if m.stack[top].uses_fonts && n.used_fonts.len() > 0 {
+                    m->use_fallbacks(t, n, top, p.start, p.end)
+                }
+                if p.hyphenated {
+                    m->add_text(p, item, CellKind.Text, p.size - p.hyphen)
+                    m->add_text(p, item, CellKind.Hyphen, p.hyphen)
+                } else {
+                    m->add_text(p, item, CellKind.Text, p.size)
+                }
+            }
+            ItemKind.Tab, ItemKind.Newline, ItemKind.BreakSpot => {
+                if item.has(ITEM_GENERATED) || p.start == p.end {
+                    continue
+                }
+                if m.quirks {
+                    m->ensure_font(t, m.stack.len() - 1)
+                }
+                m->add_text(p, item, CellKind.Text, p.size)
+            }
+            ItemKind.Open => {
+                let at: usize = m->push_state(item.box, item.style, p.item)
+                let s: BoxStyle = t.styles[usize(item.style)]
+                m.stack[at].has_start = true
+                if s.has_margin || s.has_border || s.has_padding {
+                    m.stack[at].edges = t.inline_edges(item.box, b.child)
+                }
+                if item.has(ITEM_BOX) {
+                    m->show_box(t, at, b.is_empty)
+                }
+                if !m.quirks || !item.has(ITEM_EMPTY) {
+                    m->use_font(t, at)
+                }
+            }
+            ItemKind.Close => {
+                let at: usize = m.stack.len() - 1
+                if m.quirks && !item.has(ITEM_EMPTY) {
+                    m->ensure_font(t, at)
+                }
+                m.stack[at].has_end = true
+                m->end_state(t, at)
+                m.stack->pop()
+            }
+            ItemKind.Atomic => w.add_box(t, n, p, item, b.child, mut m)
+            ItemKind.Marker => {
+                if m.quirks {
+                    m->ensure_font(t, 0)
+                }
+            }
+            ItemKind.OutOfFlow, ItemKind.Float => {
+                var cell: Cell = NO_CELL
+                cell.kind = CellKind.OutOfFlow
+                if item.kind == ItemKind.Float {
+                    cell.kind = CellKind.Float
+                    cell.x = p.float_line
+                    cell.y = p.float_b
+                    cell.is_closed = p.float_mark >= 0
+                }
+                cell.level = item.level
+                cell.item = p.item
+                cell.box = item.box
+                m.cells->push(cell)
+            }
+            ItemKind.Bidi => {
+                var cell: Cell = NO_CELL
+                cell.level = item.level
+                m.cells->push(cell)
+            }
+            ItemKind.BlockInside => {}
+        }
+    }
+    for at in (0..<m.stack.len()).reversed() {
+        if (
+            !m.stack[at].has_end
+            && m.stack[at].shows
+            && t.styles[usize(m.stack[at].style)].decoration_clone
+        ) {
+            m.stack[at].has_end = true
+        }
+        m->end_state(t, at)
+    }
+    for i in 0..<m.spans.len() {
+        m.spans[i].y = m.cells[m.spans[i].first].y
+    }
+}
+
+// `AccumulateUsedFonts`: with `line-height: normal`, other fonts than the style's first make a line
+// higher.
+fn (m: mut LineMaker)->use_fallbacks(t: Tree, n: InlineItems, at: usize, start: u32, end: u32) {
+    let s: BoxStyle = t.styles[usize(m.stack[at].style)]
+    for used in n.used_fonts {
+        if used.start < end && used.end > start {
+            let font: Height = font_height(used.ascent, used.descent, s.central)
+            m.stack[at].height->unite(font.with_leading(lu(used.line_spacing)))
+        }
+    }
+}
+
+// Where the baseline of a box that stands on a line is: `LogicalBoxFragment::BaselineMetrics`.
+fn (w: Work).box_height(t: Tree, c: BoxId, wd: u8, margins: Edges, central: bool) Height {
+    let size: i32 = w.size_in(c, wd).h
+    let s: BoxStyle = t.style(c)
+    let out: Outcome = w.slots[usize(w.slot_of[usize(c)])].outcome
+    var baseline: i32 = NONE
+    if is_parallel(s.wd, wd) && !out.synthesize_baseline {
+        baseline = out.first_baseline
+        if out.last_for_inline {
+            baseline = out.last_baseline
+        }
+    }
+    if baseline != NONE {
+        if is_flipped_lines(wd) {
+            return Height{ above: size - baseline + margins.b1, below: baseline + margins.b0 }
+        }
+        return Height{ above: baseline + margins.b0, below: size - baseline + margins.b1 }
+    }
+    let is_plain_swatch: bool = t.has(c, SWATCH) && t.first(c) == 0 && !t.parts_left_out.contains(c)
+    if is_plain_swatch && !central && is_parallel(s.wd, wd) {
+        // The sample's lower edge: 4 px inside what holds it, which is as high as the content box
+        // but never lower than its own padding and is centred then; the sample has at least its
+        // border.
+        let g: Geometry = w.geo[usize(c)]
+        let zoom: f32 = t.style(c).zoom
+        let edge: i32 = lu(4.0 * zoom)
+        let after: i32 = g.border[2] + g.padding[2]
+        let room: i32 = not_negative(size - g.border[0] - g.padding[0] - after)
+        let least: i32 = 2 * sample_border(zoom)
+        let holder: i32 = imax(room, 2 * edge)
+        let sample: i32 = imax(holder - 2 * edge, least)
+        let below: i32 = after + room - (room - holder) / 2 - edge - sample
+        return Height{ above: margins.b0 + size - below, below: below + margins.b1 }
+    }
+    // What stands on the baseline, the margin box unless told otherwise, and what is around it.
+    var stands: i32 = size + margins.block_sum()
+    var over: i32 = 0
+    var under: i32 = 0
+    if t.has(c, BUTTON) {
+        // One without a label stands on its content box.
+        let g: Geometry = w.geo[usize(c)]
+        let above: usize = physical_side(wd, BLOCK_START)
+        let below: usize = physical_side(wd, BLOCK_END)
+        over = margins.b0 + g.border[above] + g.padding[above]
+        under = margins.b1 + imin(g.border[below] + g.padding[below], size)
+        stands = not_negative(stands - over - under)
+    } else if t.has(c, CHECKABLE) || t.has(c, RANGE) {
+        // The margin below hangs from the baseline.
+        over = margins.b0
+        under = margins.b1
+        stands = size
+    }
+    if central {
+        if is_flipped_lines(wd) {
+            let was: i32 = over
+            over = under
+            under = was
+        }
+        return Height{ above: over + stands - stands / 2, below: under + stands / 2 }
+    }
+    return Height{ above: size + margins.b0 + margins.b1 - under, below: under }
+}
+
+fn (w: Work).add_box(
+    t: Tree,
+    n: InlineItems,
+    p: Piece,
+    item: Item,
+    child: BlockSpace,
+    m: mut LineMaker,
+) {
+    let c: BoxId = item.box
+    let at: usize = m->push_state(c, item.style, p.item)
+    let s: BoxStyle = t.styles[usize(item.style)]
+    let margins: Edges = t.margins_of(s, not_negative(child.pct_i), child.wd)
+    let central: bool = t.style(n.root).central
+    let height: Height = w.box_height(t, c, child.wd, margins, central)
+    m.stack[at].height->unite(height)
+    let size: Size = w.size_in(c, child.wd)
+    var over: i32 = margins.b0
+    if is_flipped_lines(child.wd) {
+        over = margins.b1
+    }
+    var cell: Cell = NO_CELL
+    cell.kind = CellKind.Atomic
+    cell.level = item.level
+    cell.item = p.item
+    cell.box = c
+    cell.start = p.start
+    cell.end = p.end
+    cell.x = margins.line_left(child.wd)
+    cell.y = over - height.above
+    cell.w = size.w
+    cell.h = size.h
+    cell.advance = p.size
+    m.cells->push(cell)
+    m.stack[at].has_end = true
+    m->end_state(t, at)
+    m.stack->pop()
+}
+
+// `EndBoxState`
+fn (m: mut LineMaker)->end_state(t: Tree, at: usize) {
+    if m.stack[at].shows {
+        m->add_span(t, at)
+    }
+    let waits: bool = m->align(t, at)
+    if at > 0 && !waits {
+        let height: Height = m.stack[at].height
+        m.stack[at - 1].height->unite(height)
+    }
+}
+
+// `AddBoxData`
+fn (m: mut LineMaker)->add_span(t: Tree, at: usize) {
+    let state: BoxState = m.stack[at]
+    let e: InlineEdges = state.edges
+    var span = Span{
+        first: state.first,
+        end: m.cells.len(),
+        box: state.box,
+        style: state.style,
+        item: state.item,
+        parent: 0,
+        x: 0,
+        y: 0,
+        w: 0,
+        h: m.cells[state.first].h,
+        has_left: state.has_start,
+        has_right: state.has_end,
+        margin_left: 0,
+        margin_right: 0,
+        edge_left: 0,
+        edge_right: 0,
+        split_from: 0,
+    }
+    if state.has_start {
+        span.margin_left = e.margins.i0
+        span.edge_left = e.start_size()
+    }
+    if state.has_end {
+        span.margin_right = e.margins.i1
+        span.edge_right = e.end_size()
+    }
+    if is_rtl(t.styles[usize(state.style)].wd) {
+        let left: Span = span
+        span.has_left = left.has_right
+        span.has_right = left.has_left
+        span.margin_left = left.margin_right
+        span.margin_right = left.margin_left
+        span.edge_left = left.edge_right
+        span.edge_right = left.edge_left
+    }
+    if span.end > span.first + 1 {
+        m.spans->push(span)
+        return
+    }
+    let cell: mut Cell = mut m.cells[span.first]
+    cell.x += span.margin_left
+    cell.advance = span.edge_left + span.edge_right
+    cell.w = cell.advance - span.margin_left - span.margin_right
+    cell.is_closed = true
+    if span.has_left {
+        cell.flags |= FRAGMENT_LEFT
+    }
+    if span.has_right {
+        cell.flags |= FRAGMENT_RIGHT
+    }
+}
+
+fn (m: mut LineMaker)->move_down(by: i32, first: usize, end: usize) {
+    if by == 0 {
+        return
+    }
+    for i in first..<end {
+        if m.cells[i].kind != CellKind.Float {
+            m.cells[i].y += by
+        }
+    }
+}
+
+// `ApplyBaselineShift`. True when the box's height counts only later, once that of the line is
+// known.
+fn (m: mut LineMaker)->align(t: Tree, at: usize) bool {
+    if m.waiting.len() > 0 {
+        m->settle_waiting(t, at)
+    }
+    let state: BoxState = m.stack[at]
+    let s: BoxStyle = t.styles[usize(state.style)]
+    let end: usize = m.cells.len()
+    if at == 0 || s.vertical_align == css::VerticalAlign.Baseline || state.first == end {
+        return false
+    }
+    let parent: BoxStyle = t.styles[usize(m.stack[at - 1].style)]
+    let shift: i32
+    match s.vertical_align {
+        css::VerticalAlign.Sub => shift = lu_round(parent.font.px()) / 5 + 64
+        css::VerticalAlign.Super => shift = -(lu_round(parent.font.px()) / 3 + 64)
+        css::VerticalAlign.Length => shift = -t.resolve(s.vertical_align_length, s.line_height)
+        css::VerticalAlign.Middle => {
+            shift = (
+                (state.height.above - state.height.below) / 2
+                - lu_round(parent.metrics.x_height / 2.0)
+            )
+        }
+        css::VerticalAlign.Top, css::VerticalAlign.Bottom => {
+            var owner: usize = at - 1
+            for owner > 0 {
+                let align: css::VerticalAlign = t.styles[usize(m.stack[owner].style)].vertical_align
+                if align == css::VerticalAlign.Top || align == css::VerticalAlign.Bottom {
+                    break
+                }
+                owner -= 1
+            }
+            m.waiting->push(
+                Waiting{
+                    owner: owner,
+                    first: state.first,
+                    end: end,
+                    height: state.height,
+                    align: s.vertical_align,
+                },
+            )
+            return true
+        }
+        _ => {
+            m.waiting->push(
+                Waiting{
+                    owner: at - 1,
+                    first: state.first,
+                    end: end,
+                    height: state.height,
+                    align: s.vertical_align,
+                },
+            )
+            return true
+        }
+    }
+    if !state.height.is_empty() {
+        m.stack[at].height->move_down(shift)
+    }
+    m->move_down(shift, state.first, end)
+    return false
+}
+
+fn (m: mut LineMaker)->settle_waiting(t: Tree, at: usize) {
+    let s: BoxStyle = t.styles[usize(m.stack[at].style)]
+    var to_edges = false
+    for i in 0..<m.waiting.len() {
+        if m.waiting[i].owner != at {
+            continue
+        }
+        if m.waiting[i].height.is_empty() {
+            m.waiting[i].height = ZERO_HEIGHT
+        }
+        let one: Waiting = m.waiting[i]
+        let shift: i32
+        match one.align {
+            css::VerticalAlign.TextTop => {
+                var top: i32 = m.stack[at].text_top
+                if m.stack[at].text.is_empty() {
+                    top = -s.font_height().above
+                }
+                shift = one.height.above + top
+            }
+            css::VerticalAlign.TextBottom => shift = s.font_height().below - one.height.below
+            _ => {
+                to_edges = true
+                continue
+            }
+        }
+        m->settle(i, at, shift)
+    }
+    if to_edges {
+        let whole: Height = m.edges_height(t, at)
+        for i in 0..<m.waiting.len() {
+            let one: Waiting = m.waiting[i]
+            if one.owner != at {
+                continue
+            }
+            match one.align {
+                css::VerticalAlign.Top => m->settle(i, at, one.height.above - whole.above)
+                css::VerticalAlign.Bottom => m->settle(i, at, whole.below - one.height.below)
+                _ => {}
+            }
+        }
+    }
+    var kept: usize = 0
+    for i in 0..<m.waiting.len() {
+        if m.waiting[i].owner != at {
+            let one: Waiting = m.waiting[i]
+            m.waiting[kept] = one
+            kept += 1
+        }
+    }
+    m.waiting->keep_first(kept)
+}
+
+fn (m: mut LineMaker)->settle(i: usize, at: usize, shift: i32) {
+    m.waiting[i].height->move_down(shift)
+    let one: Waiting = m.waiting[i]
+    m.stack[at].height->unite(one.height)
+    m->move_down(shift, one.first, one.end)
+}
+
+// `MetricsForTopAndBottomAlign`
+fn (m: LineMaker).edges_height(t: Tree, at: usize) Height {
+    var height: Height = m.stack[at].height
+    for span in m.spans {
+        let s: BoxStyle = t.styles[usize(span.style)]
+        if (
+            s.vertical_align == css::VerticalAlign.Top
+            || s.vertical_align == css::VerticalAlign.Bottom
+        ) {
+            continue
+        }
+        let y: i32 = m.cells[span.first].y
+        var mine = Height{ above: -y, below: span.h + y }
+        let e: Edges = t.padding_edges_of(s)
+        mine.above -= e.b0
+        mine.below -= e.b1
+        height->unite(mine.with_leading(s.line_height))
+    }
+    if height.is_empty() {
+        height = ZERO_HEIGHT
+    }
+    var most: Height = height
+    for one in m.waiting {
+        if one.owner != at || one.height.sum() <= most.sum() {
+            continue
+        }
+        match one.align {
+            css::VerticalAlign.Top => {
+                most = Height{ above: height.above, below: one.height.sum() - height.above }
+            }
+            css::VerticalAlign.Bottom => {
+                most = Height{ above: one.height.sum() - height.below, below: height.below }
+            }
+            _ => {}
+        }
+    }
+    return most
+}
+
+// Block padding in px alone: percentages were resolved for the box itself, and matter here only for
+// its line's height.
+fn (t: Tree).padding_edges_of(s: BoxStyle) Edges {
+    if !s.has_padding {
+        return NO_EDGES
+    }
+    return Edges{
+        i0: 0,
+        i1: 0,
+        b0: not_negative(t.resolve(s.padding[physical_side(s.wd, BLOCK_START)], 0)),
+        b1: not_negative(t.resolve(s.padding[physical_side(s.wd, BLOCK_END)], 0)),
+    }
+}
+
+// ---- Order
+
+const OPAQUE_LEVEL: u8 = 255
+
+// Unicode's rule L2, with the boxes torn where their contents part.
+fn (m: mut LineMaker)->reorder(rtl: bool) {
+    if m.cells.len() == 0 {
+        return
+    }
+    let base: u8 = u8(rtl)
+    m.levels->clear()
+    var has_opaque = false
+    var highest: u8 = 0
+    var lowest_odd: u8 = OPAQUE_LEVEL
+    for c in m.cells {
+        var level: u8 = c.level
+        if c.kind == CellKind.Box {
+            level = OPAQUE_LEVEL
+            has_opaque = true
+        } else if c.trails {
+            level = base
+        }
+        m.levels->push(level)
+    }
+    if has_opaque {
+        // Boxes take the level of what follows them.
+        var last: u8 = base
+        for i in (0..<m.levels.len()).reversed() {
+            if m.levels[i] == OPAQUE_LEVEL {
+                m.levels[i] = last
+            } else {
+                last = m.levels[i]
+            }
+        }
+    }
+    for level in m.levels {
+        if level > highest {
+            highest = level
+        }
+        if (level & 1) == 1 && level < lowest_odd {
+            lowest_odd = level
+        }
+    }
+    if lowest_odd == OPAQUE_LEVEL {
+        return
+    }
+    m->prepare_spans()
+    let count: usize = m.cells.len()
+    m.order->clear()
+    for i in 0..<count {
+        m.order->push(u32(i))
+    }
+    var level: u8 = highest
+    for level >= lowest_odd {
+        var i: usize = 0
+        for i < count {
+            if m.levels[usize(m.order[i])] < level {
+                i += 1
+                continue
+            }
+            var j: usize = i
+            for j < count && m.levels[usize(m.order[j])] >= level {
+                j += 1
+            }
+            m.order[i..<j]->reverse()
+            i = j
+        }
+        level -= 1
+    }
+    m.moved->clear()
+    for i in 0..<count {
+        m.moved->push(m.cells[usize(m.order[i])])
+    }
+    for i in 0..<count {
+        m.cells[i] = m.moved[i]
+    }
+    m->restore_spans()
+}
+
+// `PrepareForReorder`
+fn (m: mut LineMaker)->prepare_spans() {
+    for i in 0..<m.spans.len() {
+        let index: u32 = u32(i) + 1
+        for k in m.spans[i].first..<m.spans[i].end {
+            var inner: u32 = m.cells[k].span
+            if inner == 0 {
+                m.cells[k].span = index
+                continue
+            }
+            // Up to the outermost known box around the cell.
+            for m.spans[usize(inner - 1)].parent != 0 && m.spans[usize(inner - 1)].parent != index {
+                inner = m.spans[usize(inner - 1)].parent
+            }
+            if inner != index {
+                m.spans[usize(inner - 1)].parent = index
+            }
+        }
+    }
+}
+
+// `UpdateAfterReorder`
+fn (m: mut LineMaker)->restore_spans() {
+    if m.spans.len() == 0 {
+        return
+    }
+    for i in 0..<m.spans.len() {
+        m.spans[i].first = 0
+        m.spans[i].end = 0
+    }
+    m.torn->clear()
+    var i: usize = 0
+    for i < m.cells.len() {
+        i = m->find_range(i)
+    }
+    if m.torn.len() > 0 {
+        m->tear_edges()
+    }
+}
+
+fn (m: mut LineMaker)->find_range(from: usize) usize {
+    var at: usize = from
+    for at < m.cells.len() {
+        let index: u32 = m.cells[at].span
+        if index == 0 {
+            at += 1
+            continue
+        }
+        let box: usize = usize(index - 1)
+        let parent: u32 = m.spans[box].parent
+        m.cells[at].span = parent
+        let start: usize = at
+        at += 1
+        for at < m.cells.len() {
+            for m.cells[at].span != 0 && m.cells[at].span < index {
+                m->find_range(at)
+            }
+            if m.cells[at].span != index {
+                break
+            }
+            m.cells[at].span = parent
+            at += 1
+        }
+        if m.spans[box].end == 0 {
+            m.spans[box].first = start
+            m.spans[box].end = at
+        } else {
+            var piece: Span = m.spans[box]
+            piece.first = start
+            piece.end = at
+            piece.split_from = index
+            m.torn->push(piece)
+        }
+        if parent != 0 {
+            return start
+        }
+        return at
+    }
+    return at
+}
+
+// `UpdateFragmentedBoxDataEdges`: the right edge goes to the box's last part.
+fn (m: mut LineMaker)->tear_edges() {
+    for i in 0..<m.torn.len() {
+        var piece: Span = m.torn[i]
+        piece.has_left = false
+        piece.margin_left = 0
+        piece.edge_left = 0
+        var is_last = true
+        for k in 0..<m.torn.len() {
+            if k != i && m.torn[k].split_from == piece.split_from && m.torn[k].first > piece.first {
+                is_last = false
+            }
+        }
+        let whole: mut Span = mut m.spans[usize(piece.split_from - 1)]
+        if is_last {
+            whole.has_right = false
+            whole.margin_right = 0
+            whole.edge_right = 0
+        } else {
+            piece.has_right = false
+            piece.margin_right = 0
+            piece.edge_right = 0
+        }
+        m.spans->push(piece)
+    }
+}
+
+// ---- Places along the line
+
+// `ComputeInlinePositions`: returns where the line ends.
+fn (m: mut LineMaker)->spread(start: i32) i32 {
+    var position: i32 = start
+    for i in 0..<m.cells.len() {
+        let c: mut Cell = mut m.cells[i]
+        if c.kind == CellKind.Float {
+            // It has its place already; an inline box that ends with it ends here on the line.
+            c.shift = c.x - position
+            continue
+        }
+        c.shift = c.x
+        c.x += position
+        position += c.advance
+    }
+    if m.spans.len() == 0 {
+        return position
+    }
+    for i in 0..<m.spans.len() {
+        let span: Span = m.spans[i]
+        if span.edge_left != 0 {
+            m->move_right(span.edge_left, span.first)
+            position += span.edge_left
+        }
+        if span.edge_right != 0 {
+            m->move_right(span.edge_right, span.end)
+            position += span.edge_right
+        }
+    }
+    m.padding->clear()
+    for _ in 0..<(2 * m.cells.len()) {
+        m.padding->push(0)
+    }
+    for i in 0..<m.spans.len() {
+        let span: mut Span = mut m.spans[i]
+        let last: usize = span.end - 1
+        m.padding[2 * span.first] += span.edge_left
+        m.padding[2 * last + 1] += span.edge_right
+        let left: i32 = (
+            m.cells[span.first].x
+            - m.cells[span.first].shift
+            + span.margin_left
+            - m.padding[2 * span.first]
+        )
+        let right: i32 = (
+            m.cells[last].x
+            - m.cells[last].shift
+            + m.cells[last].advance
+            - span.margin_right
+            + m.padding[2 * last + 1]
+        )
+        span.x = left
+        span.w = right - left
+    }
+    return position
+}
+
+fn (m: mut LineMaker)->move_right(by: i32, first: usize) {
+    for i in first..<m.cells.len() {
+        if m.cells[i].kind == CellKind.Float {
+            m.cells[i].shift -= by
+        } else {
+            m.cells[i].x += by
+        }
+    }
+}
+
+// ---- Ellipsis
+
+// `LineTruncator::TruncateLine`. Returns the new width of the line.
+fn (m: mut LineMaker)->truncate(
+    n: InlineItems,
+    s: BoxStyle,
+    ellipsis: i32,
+    room: i32,
+    width: i32,
+    rtl: bool,
+) i32 {
+    var kept: usize = NOTHING
+    var cut: ?Cell = null
+    let count: usize = m.cells.len()
+    var first: usize = NOTHING
+    for k in 0..<count {
+        let i: usize
+        if rtl {
+            i = count - 1 - k
+        } else {
+            i = k
+        }
+        if m.cells[i].is_in_flow() {
+            first = i
+            break
+        }
+    }
+    for k in 0..<count {
+        var i: usize = count - 1 - k
+        if rtl {
+            i = k
+        }
+        let c: Cell = m.cells[i]
+        if !c.is_in_flow() || c.kind == CellKind.Box {
+            continue
+        }
+        let at: i32
+        if rtl {
+            at = width - (c.x + c.advance)
+        } else {
+            at = c.x
+        }
+        var free: i32 = room - at
+        if free <= 0 {
+            if i != first {
+                m.cells[i].flags |= FRAGMENT_HIDDEN
+            }
+            continue
+        }
+        free -= ellipsis
+        if free >= c.advance {
+            kept = i
+            break
+        }
+        if free > 0 || i == first {
+            if c.kind != CellKind.Text {
+                if i == first {
+                    kept = i
+                    break
+                }
+            } else {
+                let short: ?Cell = n.cut_text(c, free, i == first, rtl)
+                if short != null {
+                    cut = short
+                    kept = i
+                    break
+                }
+            }
+        }
+        if i != first {
+            m.cells[i].flags |= FRAGMENT_HIDDEN
+        }
+    }
+    if kept == NOTHING {
+        return width
+    }
+    if cut != null {
+        var short: Cell = cut
+        if rtl {
+            short.x += m.cells[kept].advance - short.advance
+        }
+        m.cells[kept].flags |= FRAGMENT_HIDDEN
+        m->insert(kept + 1, short)
+        kept += 1
+    }
+    var dots: Cell = NO_CELL
+    let font: Height = s.font_height()
+    dots.kind = CellKind.Ellipsis
+    dots.item = m.cells[kept].item
+    dots.box = m.cells[kept].box
+    dots.y = -font.above
+    dots.h = font.sum()
+    dots.w = ellipsis
+    if rtl {
+        dots.x = m.cells[kept].x - ellipsis
+    } else {
+        dots.x = m.cells[kept].x + m.cells[kept].advance
+    }
+    m.cells->push(dots)
+    return imax(dots.x + ellipsis, width)
+}
+
+fn (m: mut LineMaker)->insert(at: usize, c: Cell) {
+    m.cells->insert_at(at, c)
+    for i in 0..<m.spans.len() {
+        if m.spans[i].first >= at {
+            m.spans[i].first += 1
+        }
+        if m.spans[i].end >= at {
+            m.spans[i].end += 1
+        }
+    }
+}
+
+// The part of a text that fits in `free`, or null when nothing does.
+fn (n: InlineItems).cut_text(c: Cell, free: i32, is_first: bool, rtl: bool) ?Cell {
+    let is_forward: bool = ((c.level & 1) == 1) == rtl
+    let limit: i64 = i64(not_negative(free)) * 1024
+    var k: u32 = c.start
+    var out: Cell = c
+    if is_forward {
+        for {
+            let next: u32 = n.next_cluster(k, c.end)
+            if next > c.end || n.units(c.start, next) > limit {
+                break
+            }
+            k = next
+            if k == c.end {
+                break
+            }
+        }
+        if k == c.start || k == c.end {
+            if !is_first {
+                return null
+            }
+            if k == c.start {
+                k = n.next_cluster(c.start, c.end)
+            } else {
+                k = n.previous_cluster(c.end, c.start)
+            }
+        }
+        out.end = k
+        out.advance = ceil_units(n.units(c.start, k))
+    } else {
+        k = c.end
+        for k > c.start {
+            let next: u32 = n.previous_cluster(k, c.start)
+            if n.units(next, c.end) > limit {
+                break
+            }
+            k = next
+        }
+        if k == c.start || k == c.end {
+            if !is_first {
+                return null
+            }
+            if k == c.end {
+                k = n.previous_cluster(c.end, c.start)
+            } else {
+                k = n.next_cluster(c.start, c.end)
+            }
+        }
+        out.start = k
+        out.advance = ceil_units(n.units(k, c.end))
+    }
+    out.w = out.advance
+    out.flags |= FRAGMENT_CUT
+    return out
+}
+
+fn (n: InlineItems).next_cluster(at: u32, end: u32) u32 {
+    if at >= end {
+        return end
+    }
+    var k: u32 = n.after_character(at)
+    for k < end && (n.marks[usize(k)] & MARK_CLUSTER) == 0 {
+        k = n.after_character(k)
+    }
+    return k
+}
+
+fn (n: InlineItems).previous_cluster(at: u32, start: u32) u32 {
+    if at <= start {
+        return start
+    }
+    var k: u32 = n.character_start(at - 1)
+    for k > start && (n.marks[usize(k)] & MARK_CLUSTER) == 0 {
+        k = n.character_start(k - 1)
+    }
+    return k
+}
+
+// ---- Justification
+
+fn is_justified_space(cp: u32) bool {
+    return cp == 0x20 || cp == 0x09 || cp == 0x0A || cp == 0xA0
+}
+
+fn is_ideograph(cp: u32) bool {
+    if cp < 0x2E80 {
+        return false
+    }
+    return (
+        cp <= 0x312F
+        || (cp >= 0x3190 && cp <= 0x4DBF)
+        || (cp >= 0x4E00 && cp <= 0x9FFF)
+        || (cp >= 0xF900 && cp <= 0xFAFF)
+        || (cp >= 0xFE30 && cp <= 0xFE4F)
+        || (cp >= 0xFF00 && cp <= 0xFF60)
+        || (cp >= 0xFFE0 && cp <= 0xFFE6)
+        || (cp >= 0x1F000 && cp <= 0x1FAFF)
+        || (cp >= 0x20000 && cp <= 0x3FFFF)
+    )
+}
+
+// How many places in a part of the text justification may widen. `after` tells whether one just
+// passed.
+fn (n: InlineItems).opportunities(start: u32, end: u32, after: mut bool) i32 {
+    var count: i32 = 0
+    var k: u32 = start
+    for k < end {
+        let c: u8 = n.text[usize(k)]
+        var cp: u32 = u32(c)
+        if c >= 0x80 {
+            cp = utf16::decode_at(n.text, usize(k)).code_point
+        }
+        if is_justified_space(cp) {
+            count += 1
+            after.* = true
+        } else if is_ideograph(cp) {
+            if !after {
+                count += 1
+            }
+            count += 1
+            after.* = true
+        } else {
+            after.* = false
+        }
+        k = n.after_character(k)
+    }
+    return count
+}
+
+// Spreads what the line has left over between its words. False when there is no place for it.
+fn (b: mut Breaker)->justify(n: InlineItems, space: i32) bool {
+    if space <= 0 || b.is_empty || b.justify_end <= b.line_at {
+        return false
+    }
+    var count: i32 = 0
+    var after = true
+    for p in b.pieces {
+        let kind: ItemKind = n.items[usize(p.item)].kind
+        if p.start >= b.justify_end {
+            break
+        }
+        if kind == ItemKind.Text || kind == ItemKind.Tab {
+            count += n.opportunities(p.start, p.end_before(b.justify_end), mut after)
+        } else if kind == ItemKind.Atomic {
+            after = false
+        }
+    }
+    if after && count > 0 {
+        count -= 1
+    }
+    if count == 0 {
+        return false
+    }
+    let total: i64 = i64(space) * 1024
+    let each: i32 = i32(total / i64(count))
+    let rest: i32 = i32(total - i64(each) * i64(count - 1)) - each
+    var seen: i32 = 0
+    after = true
+    for i in 0..<b.pieces.len() {
+        let p: mut Piece = mut b.pieces[i]
+        let kind: ItemKind = n.items[usize(p.item)].kind
+        if p.hanging || p.start >= b.justify_end || seen >= count {
+            break
+        }
+        if kind == ItemKind.Atomic {
+            after = false
+        }
+        if kind != ItemKind.Text && kind != ItemKind.Tab {
+            continue
+        }
+        let mine: i32 = n.opportunities(p.start, p.end_before(b.justify_end), mut after)
+        if mine == 0 {
+            continue
+        }
+        var used: i32 = mine
+        p.expansion = each
+        if seen + mine >= count {
+            used = count - seen
+            p.before = rest
+        }
+        seen += mine
+        p.units += i64(each) * i64(used) + i64(p.before)
+        p.size = ceil_units(p.units)
+        if p.hyphenated {
+            p.size += p.hyphen
+        }
+    }
+    return true
+}
+
+fn (p: Piece).end_before(end: u32) u32 {
+    if p.end < end {
+        return p.end
+    }
+    return end
+}

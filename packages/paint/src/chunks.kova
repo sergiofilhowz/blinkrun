@@ -1,0 +1,277 @@
+// Where one chunk ends and the next begins: Blink's `PaintChunker`, and the breaks that
+// `PaintLayerPainter` asks for around what it may keep for the next frame
+// (`ShouldCreateSubsequence`). They tell which text is painted sharp: layers are made of whole
+// chunks, and the text of a chunk lies on an opaque ground or it doesn't.
+
+import css
+import gfx::raster
+import layout
+import std::math
+
+struct Seams {
+    // The next that is painted begins a chunk, whatever it is under.
+    due: bool,
+    now: Seam,
+    before: Seam,
+    // While boxes are given their places: Blink's `PaintLayer`s so far, and those with two or more
+    // others inside.
+    layers: u32,
+    crowded: Set<layout::BoxId>,
+}
+
+// What is known of the chunk at hand, or of the one before it.
+struct Seam {
+    // It began though what it is under didn't change.
+    forced: bool,
+    // A pointer finds something of it.
+    felt: bool,
+    // What its marks up to `read` reach.
+    reach: raster::Rect,
+    read: u32,
+}
+
+const NO_SEAM: Seam = Seam{ forced: false, felt: false, reach: NOWHERE, read: 0 }
+
+// What follows is painted under these.
+fn (r: mut Recorder)->under(transform: u32, clip: u32, effect: u32) {
+    if r.stenciling {
+        // It goes where the background is.
+        return
+    }
+    if r.list.chunks.len() > 0 {
+        let c: Chunk = r.list.chunks[r.list.chunks.len() - 1]
+        let empty: bool = r.is_empty_chunk(c)
+        if (
+            c.transform == transform
+            && c.clip == clip
+            && c.effect == effect
+            && c.scroller == 0
+            && (empty || !r.seams.due)
+        ) {
+            r.seams.now.forced = r.seams.now.forced || r.seams.due
+            r.seams.due = false
+            return
+        }
+        r->close_chunk()
+        // The second: another column shows it.
+        if empty || (r.nowhere != 0 && r.list.clip_is_under(r.nowhere, c.clip)) {
+            r->drop_chunk()
+            r->under(transform, clip, effect)
+            return
+        }
+    }
+    let first = u32(r.list.marks.len())
+    r.seams.before = r.seams.now
+    r.seams.now = Seam{ forced: r.seams.due, felt: false, reach: NOWHERE, read: first }
+    r.seams.due = false
+    r.list.chunks->push(
+        Chunk{
+            transform: transform,
+            clip: clip,
+            effect: effect,
+            first: first,
+            end: first,
+            bounds: NOWHERE,
+            opaque: NOWHERE,
+            ground: NOWHERE,
+            ink: NOWHERE,
+            painted: NOWHERE,
+            scroller: 0,
+            has_text: false,
+            on_ground: true,
+        },
+    )
+}
+
+fn (r: Recorder).is_empty_chunk(c: Chunk) bool {
+    return c.scroller == 0 && c.ink.is_empty() && c.first == u32(r.list.marks.len())
+}
+
+// The chunk at hand goes, and the one before it may go on.
+fn (r: mut Recorder)->drop_chunk() {
+    let last: usize = r.list.chunks.len() - 1
+    r.list.marks->keep_first(usize(r.list.chunks[last].first))
+    r.list.chunks->pop()
+    r.seams.due = r.seams.due || r.seams.now.forced
+    r.seams.now = r.seams.before
+}
+
+fn (r: mut Recorder)->close_chunk() {
+    if r.list.chunks.len() == 0 {
+        return
+    }
+    let last: usize = r.list.chunks.len() - 1
+    let end: usize = r.list.marks.len()
+    var box: raster::Rect = NOWHERE
+    // `text_over` tells of text.
+    var painted: raster::Rect = r.list.chunks[last].painted
+    for at in usize(r.list.chunks[last].first)..<end {
+        let m: Mark = r.list.marks[at]
+        box = union(box, m.bounds)
+        if m.kind != MarkKind.Text {
+            painted = union(painted, m.bounds)
+        }
+    }
+    r.list.chunks[last].painted = painted
+    r.list.chunks[last].ink = union(r.list.chunks[last].ink, painted)
+    r.list.chunks[last].end = u32(end)
+    r.list.chunks[last].bounds = box
+}
+
+fn (r: mut Recorder)->under_box(at: Place) {
+    r->under(at.transform, at.clip, at.effect)
+}
+
+// Something that the chunk at hand is as large as, whether anything of it is painted or not.
+fn (r: mut Recorder)->touches(box: layout::Rect) {
+    let area: raster::Rect = rect_of(snapped_box(box))
+    if r.stenciling || area.is_empty() {
+        return
+    }
+    let last: usize = r.list.chunks.len() - 1
+    r.list.chunks[last].ink = union(r.list.chunks[last].ink, area)
+}
+
+// A box where a pointer may find something (`RecordHitTestData`).
+fn (r: mut Recorder)->meets_pointers(s: css::Style, box: layout::Rect) {
+    r->touches(box)
+    if !escapes_pointers(s) && box.w > 0 && box.h > 0 {
+        r.seams.now.felt = true
+    }
+}
+
+fn escapes_pointers(s: css::Style) bool {
+    return s.pointer_events == css::PointerEvents.None || s.inert
+}
+
+// How large Chromium takes the chunk at hand to be so far.
+fn (r: mut Recorder)->reach_so_far(ink: raster::Rect) raster::Rect {
+    for r.seams.now.read < u32(r.list.marks.len()) {
+        let m: Mark = r.list.marks[usize(r.seams.now.read)]
+        if m.kind != MarkKind.Text {
+            r.seams.now.reach = union(r.seams.now.reach, m.bounds)
+        }
+        r.seams.now.read += 1
+    }
+    return union(r.seams.now.reach, ink)
+}
+
+// 100x100 px that two rects may leave empty between them.
+const LOOSE_AREA: f32 = 10_000.0
+
+// `ShouldCreateSubsequence`: whether what a layer paints itself is in chunks of its own.
+fn (r: mut Recorder)->stands_apart(page: Page, source: layout::StyleSource, b: layout::BoxId) bool {
+    let l: layout::Layout = page.layout
+    if r.stenciling || b == l.tree.root || b == l.tree.first(l.tree.root) || !page.is_visible(b) {
+        return false
+    }
+    if r.list.chunks.len() > 0 && r.is_empty_chunk(r.list.chunks[r.list.chunks.len() - 1]) {
+        r->drop_chunk()
+    }
+    let at: Place = r.places[usize(b)]
+    let some: usize = r.list.chunks.len()
+    let goes_on: bool
+    if some == 0 {
+        // The document itself is always there.
+        goes_on = at.transform == 0 && at.clip == 0 && at.effect == 0
+    } else {
+        let last: Chunk = r.list.chunks[some - 1]
+        goes_on = last.transform == at.transform && last.clip == at.clip && last.effect == at.effect
+    }
+    let s: css::Style = source.style(l.tree.style(b).id)
+    let mine: raster::Rect = r.own_reach(page, source, s, b)
+    if mine.is_empty() && !page.has_own_contents(b) {
+        // What doesn't meet the viewport isn't asked.
+        return false
+    }
+    if !goes_on || r.seams.crowded.contains(b) {
+        return true
+    }
+    if some == 0 {
+        return false
+    }
+    let last: Chunk = r.list.chunks[some - 1]
+    let unfelt: bool = !r.seams.due && !r.seams.now.felt && last.scroller == 0
+    if escapes_pointers(s) != unfelt {
+        return true
+    }
+    let before: raster::Rect = r->reach_so_far(last.ink)
+    return size_of(union(before, mine)) > LOOSE_AREA + size_of(before) + size_of(mine)
+}
+
+// Whether something in a box is painted with it, not as a layer.
+fn (page: Page).has_own_contents(b: layout::BoxId) bool {
+    var child: layout::BoxId = page.layout.tree.first(b)
+    for child != 0 {
+        if page.layout.tree.kind(child) == layout::BoxKind.Text || !page.is_layer(child) {
+            return true
+        }
+        child = page.layout.tree.next(child)
+    }
+    return false
+}
+
+fn size_of(r: raster::Rect) f32 {
+    if r.is_empty() {
+        return 0.0
+    }
+    return (r.right - r.left) * (r.bottom - r.top)
+}
+
+// `SelfVisualOverflowRect`: the box with its shadows and outline.
+fn (r: Recorder).own_reach(
+    page: Page,
+    source: layout::StyleSource,
+    s: css::Style,
+    b: layout::BoxId,
+) raster::Rect {
+    let box: raster::Rect = Recorder.own_area(page, b, r.places[usize(b)])
+    var out: raster::Rect = box
+    for one in source.tables().shadows[usize(s.box_shadow)].items {
+        if !one.inset {
+            let by: f32 = one.blur + one.spread
+            out = union(
+                out,
+                raster::Rect{
+                    left: box.left + one.x - by,
+                    top: box.top + one.y - by,
+                    right: box.right + one.x + by,
+                    bottom: box.bottom + one.y + by,
+                },
+            )
+        }
+    }
+    if has_outline(s) {
+        let by: f32 = math::max(s.outline_width + s.outline_offset, 0.0)
+        out = union(
+            out,
+            raster::Rect{
+                left: box.left - by,
+                top: box.top - by,
+                right: box.right + by,
+                bottom: box.bottom + by,
+            },
+        )
+    }
+    if out.is_empty() {
+        return NOWHERE
+    }
+    return raster::Rect{
+        left: math::floor(out.left),
+        top: math::floor(out.top),
+        right: math::ceil(out.right),
+        bottom: math::ceil(out.bottom),
+    }
+}
+
+// Whether Blink has a `PaintLayer` for a box.
+fn has_layer(tree: layout::Tree, b: layout::BoxId, geometric: bool) bool {
+    let s: layout::BoxStyle = tree.style(b)
+    if s.positioned || tree.stacks(b) {
+        return true
+    }
+    return (
+        geometric
+        && (s.overflow_x != css::Overflow.Visible || s.overflow_y != css::Overflow.Visible)
+    )
+}

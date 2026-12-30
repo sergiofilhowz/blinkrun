@@ -1,0 +1,483 @@
+import std::mem
+import web
+
+// The traces of contexts, `N.startTrace` and its kin. A context writes into its trace as long as
+// that goes; what was stopped lies here until the library has read it or thrown it away. A context
+// that closes in the meantime is kept for its requests alone.
+
+pub struct Trace {
+    id: u32,
+    context: u32,
+    wish: TraceWish,
+    notes: List<Note>,
+    // By page. The notes only have the numbers of the pictures.
+    films: Map<u32, Reel>,
+    requests: List<TracedRequest>,
+}
+
+struct TracedRequest {
+    at: f64,
+    id: u32,
+}
+
+// The call that the next promise of the boundary is for.
+struct NextCall {
+    // 0: its promise wasn't made yet.
+    op: u32,
+    call: TracedCall,
+}
+
+// `machine` has the fonts, should the film paint.
+fn (t: mut Trace)->add(notes: own List<Note>, machine: mut web::Machine) {
+    for let next = notes->pop_first() {
+        var note: Note = own next
+        match note.what {
+            Noted.Filmed => {
+                let frame: ?FilmFrame = mem::replace(mut note.what.frame, null)
+                if frame == null {
+                    continue
+                }
+                let what = Noted.Picture{ number: frame.number, sides: frame.sketch.sides() }
+                if !t.films.contains(note.page) {
+                    t.films->put(note.page, Reel.new())
+                }
+                t.films->at(note.page)->add(own frame, mut machine)
+                t.notes->push(Note{ at: note.at, page: note.page, what: own what })
+                continue
+            }
+            _ => {}
+        }
+        t.notes->push(own note)
+    }
+}
+
+// ---- what the browser says of a page -------------------------------------------------------------------------------------------
+
+fn (c: mut Context)->jot_of_page(page: u32, kind: String, data: own Data) {
+    if c.trace != null {
+        let what: Noted = Noted.Told{ kind: kind.clone(), data: own data }
+        c.trace.notes->push(Note{ at: c.trace.wish.now(), page: page, what: own what })
+    }
+}
+
+// A new page.
+fn (c: mut Context)->trace_page(page: mut Page, opener: u32) {
+    if c.trace != null {
+        page->start_tracing(c.trace.wish)
+        var data = Record.new()
+        data->number("opener", f64(opener))
+        c->jot_of_page(page.id, "page", data->data())
+    }
+}
+
+// After each turn of a page.
+fn (c: mut Context)->take_notes(page: mut Page, machine: mut web::Machine) {
+    if page.tracing.notes.len() == 0 {
+        return
+    }
+    let notes: List<Note> = mem::replace(mut page.tracing.notes, List<Note>.new())
+    if c.trace != null && c.trace.id == page.tracing.wish.trace {
+        c.trace->add(own notes, mut machine)
+    }
+}
+
+fn (c: mut Context)->end_traced_page(page: mut Page, machine: mut web::Machine) {
+    c->take_notes(mut page, mut machine)
+    c->jot_of_page(page.id, "pageclose", Data.None)
+}
+
+fn (b: mut Browser)->jot_of_page(page: u32, kind: String, data: own Data) {
+    let it: ?Page = b.pages.get(page)
+    if it != null {
+        let c: ?mut Context = mut b.contexts->get(it.context)
+        if c != null {
+            c->jot_of_page(page, kind, own data)
+        }
+    }
+}
+
+// `words`: the type, the message, the default value.
+fn (b: mut Browser)->trace_dialog(page: u32, words: []String) {
+    var data = Record.new()
+    data->text("dialogType", words[0])
+    data->text("message", words[1])
+    data->text("defaultValue", words[2])
+    b->jot_of_page(page, "dialog", data->data())
+}
+
+fn (b: mut Browser)->trace_download(page: u32, address: String, name: String) {
+    var data = Record.new()
+    data->text("url", address)
+    data->text("suggestedFilename", name)
+    b->jot_of_page(page, "download", data->data())
+}
+
+// ---- the life of a trace --------------------------------------------------------------------------------------------------------
+
+// `N.startTrace`; 0: the context is gone.
+pub fn (b: mut Browser)->start_trace(
+    context: u32,
+    snapshots: bool,
+    pictures: bool,
+    ahead: f64,
+) u32 {
+    let id: u32 = b->take_id()
+    let wish = TraceWish{ trace: id, snapshots: snapshots, pictures: pictures, ahead: ahead }
+    let c: ?mut Context = mut b.contexts->get(context)
+    if c == null {
+        return 0
+    }
+    let made = Trace{
+        id: id,
+        context: context,
+        wish: wish,
+        notes: List<Note>.new(),
+        films: Map<u32, Reel>.new(),
+        requests: List<TracedRequest>.new(),
+    }
+    let before: ?Trace = mem::replace(mut c.trace, own made)
+    let pages: List<u32> = c.pages.clone()
+    if before != null {
+        b.kept_traces->put(before.id, own before)
+    }
+    for page in pages {
+        b->ask(0, page, Command.StartTrace{ wish: wish })
+    }
+    return id
+}
+
+pub fn (b: mut Browser)->stop_trace(id: u32) {
+    var context: u32 = 0
+    for c in b.contexts.values() {
+        if c.trace != null && c.trace.id == id {
+            context = c.id
+        }
+    }
+    let c: ?mut Context = mut b.contexts->get(context)
+    if c == null {
+        return
+    }
+    let pages: List<u32> = c.pages.clone()
+    let trace: ?Trace = mem::replace(mut c.trace, null)
+    if trace != null {
+        b.kept_traces->put(id, own trace)
+    }
+    for page in pages {
+        b->ask(0, page, Command.StopTrace)
+    }
+}
+
+// The context closes: its trace can still be read, and `closed` has the requests.
+fn (b: mut Browser)->keep_trace(context: mut Context) {
+    let trace: ?Trace = mem::replace(mut context.trace, null)
+    if trace != null {
+        b.kept_traces->put(trace.id, own trace)
+    }
+}
+
+fn (b: Browser).is_in_trace(context: u32) bool {
+    for t in b.kept_traces.values() {
+        if t.context == context {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether the trace is read or not, what it held is free. The requests can stay, for a later trace
+// of the context.
+pub fn (b: mut Browser)->free_trace(id: u32, keeps_requests: bool) {
+    b->stop_trace(id)
+    let t: ?mut Trace = mut b.kept_traces->get(id)
+    if t == null {
+        return
+    }
+    if keeps_requests {
+        t.notes = List<Note>.new()
+        t.films = Map<u32, Reel>.new()
+        return
+    }
+    let context: u32 = t.context
+    let requests: List<TracedRequest> = mem::replace(mut t.requests, List<TracedRequest>.new())
+    b.kept_traces->remove(id)
+    let c: ?mut Context = mut b.contexts->get(context)
+    if c != null {
+        release_records(mut c.records, requests)
+        return
+    }
+    for it in mut b.closed {
+        if it.context == context {
+            release_records(mut it.records, requests)
+        }
+    }
+}
+
+// ---- calls ------------------------------------------------------------------------------------------------------------------------
+
+pub fn (b: mut Browser)->trace_call(call: u32, snapshots: bool) {
+    b.next_call = NextCall{ op: 0, call: TracedCall{ call: call, snapshots: snapshots, .. } }
+}
+
+pub fn (b: mut Browser)->note_promise(op: u32) {
+    if b.next_call != null && b.next_call.op == 0 {
+        b.next_call.op = op
+    }
+}
+
+// The call that a command is for, given once.
+fn (b: mut Browser)->call_of(op: u32) ?TracedCall {
+    if op == 0 || b.next_call == null || b.next_call.op != op {
+        return null
+    }
+    let next: ?NextCall = mem::replace(mut b.next_call, null)
+    if next == null {
+        return null
+    }
+    return next.call
+}
+
+// ---- requests ---------------------------------------------------------------------------------------------------------------------
+
+// A request that a trace has stays, with the body of its answer.
+fn (c: mut Context)->trace_record(id: u32) {
+    let r: ?mut Exchange = mut c.records->get(id)
+    if r != null && c.trace != null {
+        r.is_traced = true
+        c.trace.requests->push(TracedRequest{ at: r.began, id: id })
+    }
+}
+
+fn release_records(records: mut Map<u32, Exchange>, requests: []TracedRequest) {
+    for request in requests {
+        let r: ?mut Exchange = mut records->get(request.id)
+        if r == null {
+            continue
+        }
+        r.is_traced = false
+        r.is_read = false
+        if r.is_gone {
+            r.received = List<u8>.new()
+        }
+        if r.is_unwanted() {
+            records->remove(request.id)
+        }
+    }
+}
+
+// Scripts are most of what is loaded, and the viewer runs none.
+fn (r: Exchange).keeps_body() bool {
+    return r.keeps || (r.is_traced && r.resource_type != "script")
+}
+
+// Of a page that was closed the test gets no bodies, but the trace does.
+fn uncover(records: mut Map<u32, Exchange>, requests: []TracedRequest) {
+    for request in requests {
+        let r: ?mut Exchange = mut records->get(request.id)
+        if r != null {
+            r.is_read = true
+        }
+    }
+}
+
+// What a route made of a request.
+fn (c: mut Context)->note_outcome(route: u32, outcome: String) {
+    let flight: ?Flight = c.flights.get(route & ~ROUTE_BIT)
+    if flight == null {
+        return
+    }
+    let r: ?mut Exchange = mut c.records->get(flight.record)
+    if r != null && r.is_traced {
+        r.outcome = outcome.clone()
+    }
+}
+
+fn (b: mut Browser)->body_of_closed(op: u32, context: u32, id: u32) {
+    for it in b.closed {
+        if it.context == context {
+            let r: ?Exchange = it.records.get(id)
+            if r != null && r.is_read {
+                b.ways->give_body(op, r)
+                return
+            }
+        }
+    }
+    b.ways->fail(op, Failure.closed())
+}
+
+// ---- reading ----------------------------------------------------------------------------------------------------------------------
+
+// The events of a trace that was stopped, with times since `origin`. Snapshots and what was said
+// are given once.
+pub fn (b: mut Browser)->read_trace(id: u32, origin: f64) Data {
+    var out = List<Data>.new()
+    let t: ?mut Trace = mut b.kept_traces->get(id)
+    if t == null {
+        return Data.Items{ items: own out }
+    }
+    let context: u32 = t.context
+    for request in t.requests {
+        var o = Record.new()
+        o->number("time", request.at - origin)
+        o->text("type", "request")
+        o->number("request", f64((u64(context) << 32) | u64(request.id)))
+        out->push(o->data())
+    }
+    let requests: List<TracedRequest> = t.requests.clone()
+    var notes: List<Note> = mem::replace(mut t.notes, List<Note>.new())
+    var writers = Map<u64, web::SnapshotWriter>.new()
+    for let next = notes->pop_first() {
+        var note: Note = own next
+        match note.what {
+            Noted.Shown => {
+                for let frame = note.what.frames->pop_first() {
+                    let page: u32 = note.page
+                    let main: Record = note.head(origin, note.what.call, note.what.name)
+                    out->push(
+                        written_snapshot(mut writers, page, own main, note.what.took, own frame),
+                    )
+                }
+            }
+            _ => out->push(note.event(origin))
+        }
+    }
+    let c: ?mut Context = mut b.contexts->get(context)
+    if c != null {
+        uncover(mut c.records, requests)
+    }
+    for it in mut b.closed {
+        if it.context == context {
+            uncover(mut it.records, requests)
+        }
+    }
+    return Data.Items{ items: own out }
+}
+
+fn (n: Note).event(origin: f64) Data {
+    var o = Record.new()
+    o->number("time", n.at - origin)
+    match n.what {
+        Noted.Line => {
+            o->text("type", "log")
+            o->number("call", f64(n.what.call))
+            o->text("message", n.what.text)
+        }
+        Noted.Input => {
+            o->text("type", "input")
+            o->number("call", f64(n.what.call))
+            let point: ?web::Point = n.what.point
+            if point != null {
+                var at = Record.new()
+                at->number("x", point.x)
+                at->number("y", point.y)
+                o->put("point", at->data())
+            }
+        }
+        Noted.Told => {
+            o->text("type", n.what.kind)
+            o->number("page", f64(n.page))
+            match n.what.data {
+                Data.Fields => {
+                    for field in n.what.data.fields {
+                        o->put(field.name, field.data.clone())
+                    }
+                }
+                _ => {}
+            }
+        }
+        Noted.Picture => {
+            o->text("type", "picture")
+            o->number("page", f64(n.page))
+            o->number("picture", f64((u64(n.page) << 32) | u64(n.what.number)))
+            o->number("width", f64(n.what.sides[0]))
+            o->number("height", f64(n.what.sides[1]))
+            o->number("wallTime", n.at)
+        }
+        Noted.Shown, Noted.Filmed => {}
+    }
+    return o->data()
+}
+
+// What the snapshots of all frames at one moment have in common.
+fn (n: Note).head(origin: f64, call: u32, name: String) Record {
+    var o = Record.new()
+    o->number("time", n.at - origin)
+    o->text("type", "snapshot")
+    o->number("call", f64(call))
+    o->text("name", name)
+    o->number("page", f64(n.page))
+    o->number("wallTime", n.at)
+    return o
+}
+
+// Frames within the page go by their numbers in it there, and by those of the boundary everywhere
+// else. Quotes in the page's own texts and attributes are escaped, so it is none of these.
+fn with_ids(html: String, page: u32) String {
+    let mark = "\"src\":\"/snapshot/frame@"
+    if !html.contains(mark) {
+        return html.clone()
+    }
+    var out = ""
+    var is_first = true
+    for part in html.split(mark) {
+        if is_first {
+            is_first = false
+            out->append(part)
+            continue
+        }
+        var frame: u64 = 0
+        var size: usize = 0
+        for size < part.len() && part[size] >= '0' && part[size] <= '9' {
+            frame = frame * 10 + u64(part[size] - '0')
+            size += 1
+        }
+        out->append("${mark}${(u64(page) << 32) | frame}")
+        out->append(part[size..])
+    }
+    return out
+}
+
+fn written_snapshot(
+    writers: mut Map<u64, web::SnapshotWriter>,
+    page: u32,
+    head: own Record,
+    took: f64,
+    frame: own web::Snapshot,
+) Data {
+    let id: u64 = (u64(page) << 32) | u64(frame.frame)
+    let is_main: bool = frame.frame == web::MAIN_FRAME
+    if !writers.contains(id) {
+        writers->put(id, web::SnapshotWriter.new())
+    }
+    let it: web::WrittenSnapshot = writers->at(id)->write(own frame)
+    var size = Record.new()
+    size->number("width", it.viewport.width)
+    size->number("height", it.viewport.height)
+    var o: Record = own head
+    o->number("frame", f64(id))
+    o->flag("isMainFrame", is_main)
+    o->text("url", it.url)
+    if it.doctype != null {
+        o->text("doctype", it.doctype)
+    }
+    o->put("viewport", size->data())
+    o->number("collectionTime", took)
+    o->text("html", with_ids(it.html, page))
+    o->text("overrides", it.overrides)
+    return o->data()
+}
+
+// `N.tracePicture`. The upper half of the number is the page.
+pub fn (b: mut Browser)->trace_picture(id: u64) List<u8> {
+    let page: u32 = u32(id >> 32)
+    let number: u32 = u32(id & 0xFFFF_FFFF)
+    for t in b.kept_traces.values() {
+        let film: ?Reel = t.films.get(page)
+        if film != null {
+            let picture: ?List<u8> = film.picture(number, mut b.machine)
+            if picture != null {
+                return picture
+            }
+        }
+    }
+    return List<u8>.new()
+}

@@ -1,0 +1,25 @@
+<!doctype html><!-- shot {"width": 640, "height": 380} -->
+<style>body{margin:0;background:#fff}img,div,svg{position:absolute}</style>
+<body><script>
+// Letters in SVG images that are seen in another size of the same proportions: they are set at the size they are seen in, so
+// they are as far apart as that font has them, not as the image's own.
+const text = y => `<text x="10" y="${y}" font-family="Arial" font-size="19" font-weight="600" fill="#18181b">Jump to a setting</text>`
+const file = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="60" viewBox="0 0 200 60"><rect width="200" height="60" fill="#dde"/>' + text(25) + text(50) + '</svg>'
+const address = 'data:image/svg+xml,' + encodeURIComponent(file)
+const put = (name, css, html) => {
+  const it = document.createElement(name)
+  it.style.cssText = css
+  if (name === 'img') it.src = address
+  if (html) it.innerHTML = html
+  document.body.append(it)
+}
+let y = 4
+for (const width of [200, 150, 100, 110]) { put('img', `left:4px;top:${y}px;width:${width}px`); y += 64 }
+y = 4
+for (const fit of ['contain', 'cover', 'scale-down', 'none']) { put('img', `left:210px;top:${y}px;width:140px;height:60px;object-fit:${fit}`); y += 64 }
+y = 4
+for (const size of ['150px 45px', '100px', 'contain', 'cover']) { put('div', `left:360px;top:${y}px;width:130px;height:60px;background:url("${address}") 0 0 / ${size} no-repeat`); y += 64 }
+put('div', 'left:500px;top:4px;width:130px;height:180px', `<svg width="130" height="180"><image href="${address}" width="130" height="39"/><image href="${address}" y="60" width="100" height="60"/></svg>`)
+put('img', 'left:4px;top:290px;width:100px;transform:scale(2);transform-origin:0 0')
+put('img', 'left:210px;top:290px;width:100px;zoom:1.5')
+</script>

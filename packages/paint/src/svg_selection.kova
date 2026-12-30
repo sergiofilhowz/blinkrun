@@ -1,0 +1,157 @@
+// Letters of drawings that are selected or highlighted: only their ground, and with a selection
+// their paints and shadows, are told by its rules.
+
+import css
+import gfx
+import gfx::raster
+import layout
+import std::math
+
+// A piece of text of which something is marked. Returns whether it is.
+fn (r: mut Recorder)->write_marked(
+    page: Page,
+    source: layout::StyleSource,
+    piece: layout::DrawnPiece,
+    s: css::Style,
+    w: Written,
+    at: Scene,
+) bool {
+    let marks: ?List<Marked> = page.state.selected.get(piece.node)
+    if marks == null {
+        return false
+    }
+    let t: css::StyleTables = source.tables()
+    let end: u32 = page.shown_length(piece, s, piece.end)
+    var selection: ?Marked = null
+    var is_marked = false
+    for m in marks {
+        if m.start >= piece.end || m.end <= piece.start {
+            continue
+        }
+        is_marked = true
+        if !m.is_highlight {
+            selection = m
+        }
+    }
+    if !is_marked {
+        return false
+    }
+    // Blink means to paint the shadows here, and paints the letters with them.
+    if s.text_shadow != 0 {
+        r->write_letters(page, source, s, null, w, at)
+    }
+    for m in marks {
+        if m.is_highlight && m.start < piece.end && m.end > piece.start {
+            let from: u32 = page.shown_length(piece, s, m.start)
+            let to: u32 = page.shown_length(piece, s, m.end)
+            r->ground_of_letters(page, source, w, r.reach_of(w, from, to, end), m, at)
+        }
+    }
+    if selection == null {
+        r->write_lines(page, source, s, w, false, at)
+        r->write_letters(page, source, s, null, w, at)
+        r->write_lines(page, source, s, w, true, at)
+        return true
+    }
+    let from: u32 = page.shown_length(piece, s, selection.start)
+    let to: u32 = page.shown_length(piece, s, selection.end)
+    let rules: ?css::Style = style_or_none(source, selection.style)
+    let side: raster::Rect = r.reach_of(w, from, to, end)
+    // With lines the ground comes first, without them it covers what isn't selected.
+    if s.decorations != 0 {
+        r->ground_of_letters(page, source, w, side, selection, at)
+        r->write_lines(page, source, s, w, false, at)
+    }
+    if from > 0 {
+        r->write_letters(page, source, s, null, r->part_of_written(w, 0, from), at)
+    }
+    if to < end {
+        r->write_letters(page, source, s, null, r->part_of_written(w, to, end), at)
+    }
+    if s.decorations == 0 {
+        r->ground_of_letters(page, source, w, side, selection, at)
+    }
+    let within: Written = r->part_of_written(w, from, to)
+    if (from == 0 && to == end) || s.decorations != 0 {
+        r->write_letters(page, source, s, rules, within, at)
+    } else {
+        let inside: raster::Rect = w.letters_box(side)
+        r->under_scene(r->turned(at, w.matrix))
+        if rules != null && rules.text_shadow != 0 {
+            r->save()
+            r->clip_to(with_shadows(t, rules, inside), false)
+            r->write_letters(page, source, s, rules, within, at)
+            r->restore()
+        }
+        r->save()
+        r->cut_out(inside)
+        r->write_letters(page, source, s, null, within, at)
+        r->restore()
+        r->save()
+        r->clip_to(inside, false)
+        r->write_letters(page, source, s, rules, within, at)
+        r->restore()
+    }
+    if s.decorations != 0 {
+        r->write_lines(page, source, s, w, true, at)
+    }
+    return true
+}
+
+// How long what a piece shows is up to a byte of its node.
+fn (page: Page).shown_length(piece: layout::DrawnPiece, s: css::Style, byte: u32) u32 {
+    if byte <= piece.start {
+        return 0
+    }
+    var begun: layout::DrawnPiece = piece
+    begun.end = math::min(byte, piece.end)
+    return u32(page.shown_text(begun, s).len())
+}
+
+// From where to where some letters of a piece reach. All of them have the width that layout found.
+fn (r: Recorder).reach_of(w: Written, from: u32, to: u32, end: u32) raster::Rect {
+    if from == 0 && to == end {
+        return raster::Rect{ left: 0.0, top: 0.0, right: w.area.right - w.area.left, bottom: 0.0 }
+    }
+    return r.extent(from, to)
+}
+
+// The box of some of its letters, in their units.
+fn (w: Written).letters_box(side: raster::Rect) raster::Rect {
+    return raster::Rect{
+        left: w.home.x + math::floor(side.left * 64.0) / 64.0,
+        top: w.area.top,
+        right: w.home.x + math::ceil(side.right * 64.0) / 64.0,
+        bottom: w.area.bottom,
+    }
+}
+
+// On whole px of the size that the letters are made for, as if they stood upright.
+fn (r: mut Recorder)->ground_of_letters(
+    page: Page,
+    source: layout::StyleSource,
+    w: Written,
+    side: raster::Rect,
+    m: Marked,
+    at: Scene,
+) {
+    let box: raster::Rect = w.letters_box(side)
+    let area = raster::Rect{
+        left: math::floor(box.left + w.moved.x + 0.5) - w.moved.x,
+        top: math::floor(box.top + w.moved.y + 0.5) - w.moved.y,
+        right: math::floor(box.right + w.moved.x + 0.5) - w.moved.x,
+        bottom: math::floor(box.bottom + w.moved.y + 0.5) - w.moved.y,
+    }
+    r->under_scene(r->turned(at, w.matrix))
+    let rules: ?css::Style = style_or_none(source, m.style)
+    r->fill(area, page.state.ground_of(source.tables(), rules, m.is_highlight, gfx::BLACK))
+}
+
+fn (r: mut Recorder)->part_of_written(w: Written, from: u32, to: u32) Written {
+    var out: Written = w
+    out.home.x += r.extent(from, to).left
+    out.first = u32(r.list.runs.len())
+    r->push_part(from, to)
+    out.end = u32(r.list.runs.len())
+    return out
+}

@@ -1,0 +1,355 @@
+// Values as Chromium describes them to who listens to `console.log`, in the one line that
+// Playwright makes of that: `{a: 1, b: x}`, `[1, 2]`, `Map(2)`, an error with its stack.
+
+const SHOWN_NAMES: u32 = 5
+
+const SHOWN_ITEMS: u32 = 100
+
+const SHOWN_UNITS: u32 = 100
+
+// The text of one value of a `console.log`. Getters aren't called; what goes wrong is left out.
+//
+// Objects of the host are named after their constructors, unless it has a describer. Chromium says
+// `JSHandle@node` for a node that isn't within another value, and lists what a NodeList has: that
+// is the host's to do.
+pub fn (vm: mut Vm)->inspect(host: mut Host, v: Value) String {
+    if v.is_string() {
+        return vm.text(v)
+    }
+    if v.is_bigint() {
+        // So it is: the protocol has no JSON value for them, and nobody looks further.
+        return "undefined"
+    }
+    if v.is_symbol() {
+        return vm.symbol_text(v.cell())
+    }
+    if !v.is_object() {
+        return vm->text_or(mut host, v, "")
+    }
+    if vm.proxied(v).is_undefined() {
+        if vm.is_callable(v) {
+            return vm.function_source(v)
+        }
+        if vm.is_array(v) || vm.is_arguments(v) {
+            return vm->inspect_array(mut host, v)
+        }
+    }
+    let name: String = vm->describe_object(mut host, v)
+    if name == "Object" {
+        return vm->inspect_object(mut host, v)
+    }
+    return name
+}
+
+// From now on `inspect` asks the host's native `id` what to call an object of the host, its first
+// argument, also within other values: `[div#id.class]`. The name of its constructor stays when the
+// answer isn't a string, or an error.
+pub fn (vm: mut Vm)->set_describer(id: u32) {
+    vm.describer = id
+}
+
+// What the host calls an object of its own.
+fn (vm: mut Vm)->host_text(host: mut Host, v: Value) ?String {
+    if vm.describer == 0 || vm.host_class(v) == 0 {
+        return null
+    }
+    let r: Value!Thrown = vm->ask_native(mut host, vm.describer, [v])
+    if r.error != null {
+        vm->take_exception()
+        return null
+    }
+    if !r.is_string() {
+        return null
+    }
+    return vm.text(r)
+}
+
+// The target of a proxy, `undefined` for all else.
+fn (vm: Vm).proxied(v: Value) Value {
+    if kind_of(vm.w(v.cell())) == T_PROXY {
+        return vm.proxy_target(v)
+    }
+    return UNDEFINED
+}
+
+fn (vm: mut Vm)->text_or(host: mut Host, v: Value, other: String) String {
+    let text: String!Thrown = vm->to_text(mut host, v)
+    if text.error != null {
+        vm->take_exception()
+        return other.clone()
+    }
+    return text
+}
+
+fn (vm: mut Vm)->inspect_object(host: mut Host, v: Value) String {
+    let keys: List<Key>!Thrown = vm->own_keys(mut host, v)
+    if keys.error != null {
+        vm->take_exception()
+        return "{}"
+    }
+    var parts = List<String>.new()
+    var items: u32 = 0
+    var names: u32 = 0
+    for key in keys {
+        if key.is_index() {
+            if items == SHOWN_ITEMS {
+                continue
+            }
+        } else if names == SHOWN_NAMES {
+            break
+        } else if key.as_atom() == A_CONSTRUCTOR {
+            continue
+        }
+        let text: ?String = vm->inspect_property(mut host, v, key)
+        if text == null {
+            continue
+        }
+        if key.is_index() {
+            items += 1
+            parts->push("${key.as_index()}: ${text}")
+            continue
+        }
+        names += 1
+        let name: Value = vm->key_value(key)
+        if name.is_symbol() {
+            parts->push("${vm.symbol_text(name.cell())}: ${text}")
+        } else {
+            parts->push("${vm.text(name)}: ${text}")
+        }
+    }
+    return "{${parts.join(", ")}}"
+}
+
+fn (vm: mut Vm)->inspect_array(host: mut Host, v: Value) String {
+    var parts = List<String>.new()
+    var items: u32 = 0
+    var next: u32 = 0
+    let count: ?u32 = vm.packed_length(v)
+    if count != null {
+        for i in 0..<count {
+            if i == SHOWN_ITEMS {
+                break
+            }
+            parts->push(vm->preview(mut host, vm.element(v, i)))
+        }
+        return "[${parts.join(", ")}]"
+    }
+    let keys: List<Key>!Thrown = vm->own_keys(mut host, v)
+    if keys.error != null {
+        vm->take_exception()
+        return "[]"
+    }
+    for key in keys {
+        if !key.is_index() || items == SHOWN_ITEMS {
+            break
+        }
+        let text: ?String = vm->inspect_property(mut host, v, key)
+        if text == null {
+            continue
+        }
+        let i: u32 = key.as_index()
+        if i == next + 1 {
+            parts->push("empty")
+        } else if i > next {
+            parts->push("empty x ${i - next}")
+        }
+        parts->push(own text)
+        next = i + 1
+        items += 1
+    }
+    return "[${parts.join(", ")}]"
+}
+
+// What an own property shows, null for one that isn't shown.
+fn (vm: mut Vm)->inspect_property(host: mut Host, o: Value, key: Key) ?String {
+    let p: ?Property!Thrown = vm->own_property(mut host, o, key)
+    if p.error != null {
+        vm->take_exception()
+        return null
+    }
+    if p == null {
+        return null
+    }
+    if p.is_accessor() {
+        if p.getter.is_undefined() {
+            return null
+        }
+        return "undefined"
+    }
+    return vm->preview(mut host, p.value)
+}
+
+// A value within another.
+fn (vm: mut Vm)->preview(host: mut Host, v: Value) String {
+    if v.is_string() {
+        return vm->shortened(v)
+    }
+    if v.is_symbol() {
+        let text: Value = vm->string(vm.symbol_text(v.cell()))
+        if vm.string_length(text) <= SHOWN_UNITS {
+            return vm.text(text)
+        }
+        let start: Value = vm->substring(text, 0, SHOWN_UNITS - 1)
+        return "${vm.text(start)}…"
+    }
+    if v.is_number() && v.as_number() == 0.0 && 1.0 / v.as_number() < 0.0 {
+        return "-0"
+    }
+    if vm.is_callable(v) && vm.proxied(v).is_undefined() {
+        return ""
+    }
+    let text: String
+    if v.is_object() {
+        text = vm->describe_object(mut host, v)
+    } else if v.is_bigint() {
+        text = "${vm->text_or(mut host, v, "")}n"
+    } else {
+        text = vm->text_or(mut host, v, "")
+    }
+    if text.len() <= usize(SHOWN_UNITS) {
+        return text
+    }
+    return vm->shortened(vm->string(text))
+}
+
+// A string without its middle when it is long.
+fn (vm: mut Vm)->shortened(text: Value) String {
+    let length: u32 = vm.string_length(text)
+    if length <= SHOWN_UNITS {
+        return vm.text(text)
+    }
+    let start: Value = vm->substring(text, 0, SHOWN_UNITS / 2)
+    let end: Value = vm->substring(text, length - SHOWN_UNITS / 2 + 1, length)
+    return "${vm.text(start)}…${vm.text(end)}"
+}
+
+// The name of an object's kind, with its size if it has one; the text of errors, dates and regular
+// expressions.
+fn (vm: mut Vm)->describe_object(host: mut Host, v: Value) String {
+    let target: Value = vm.proxied(v)
+    if target.is_object() {
+        if vm.is_callable(target) {
+            return "Proxy(Function)"
+        }
+        return "Proxy(${vm.maker_name(target)})"
+    }
+    let own_text: ?String = vm->host_text(mut host, v)
+    if own_text != null {
+        return own_text
+    }
+    if vm.is_error(v) {
+        return vm->describe_error(mut host, v)
+    }
+    let name: String = vm.maker_name(v)
+    if vm.is_array(v) {
+        if name == "Object" {
+            return "Array(${vm.array_length(v)})"
+        }
+        return "${name}(${vm.array_length(v)})"
+    }
+    if vm.is_arguments(v) {
+        return "Arguments(${vm->text_of(mut host, v, "length")})"
+    }
+    if vm.is_array_buffer(v) {
+        return "${name}(${vm->text_of(mut host, v, "byteLength")})"
+    }
+    if vm.typed_array_kind(v) != null || kind_of(vm.w(v.cell())) == T_DATA_VIEW {
+        return "${name}(${vm.view_length(v)})"
+    }
+    match vm.internal_class(v) {
+        CLASS_DATE, CLASS_REGEXP => return vm->text_or(mut host, v, name)
+        CLASS_MAP, CLASS_SET => {
+            let table: Value = vm.internal(v, 0)
+            return "${name}(${vm.table_size(table)})"
+        }
+        _ => return name
+    }
+}
+
+fn (vm: mut Vm)->text_of(host: mut Host, o: Value, name: String) String {
+    let v: Value!Thrown = vm->get_named(mut host, o, name)
+    if v.error != null {
+        vm->take_exception()
+        return ""
+    }
+    return vm->text_or(mut host, v, "")
+}
+
+// The `stack` of an error with the name and the message that it has by now.
+fn (vm: mut Vm)->describe_error(host: mut Host, v: Value) String {
+    var text: String = vm->error_part(mut host, v, "name")
+    if text.len() == 0 || text == "Error" {
+        text = vm.maker_name(v)
+    }
+    if text == "Object" {
+        text = "Error"
+    }
+    let message: String = vm->error_part(mut host, v, "message")
+    if message.len() > 0 {
+        text->append(": ")
+        text->append(message)
+    }
+    let stack: String = vm->error_part(mut host, v, "stack")
+    let frames: ?usize = stack.index_of("\n    at ")
+    if frames != null {
+        text->append(stack[frames..])
+    }
+    return text
+}
+
+// A string that an error has or inherits, without calling a getter of its own.
+fn (vm: mut Vm)->error_part(host: mut Host, o: Value, name: String) String {
+    let key: Key = vm->key(name)
+    let mine: ?Property!Thrown = vm->own_property(mut host, o, key)
+    if mine.error != null {
+        vm->take_exception()
+        return ""
+    }
+    if mine != null && mine.is_accessor() && name != "stack" {
+        return ""
+    }
+    let v: Value!Thrown = vm->get(mut host, o, key)
+    if v.error != null {
+        vm->take_exception()
+        return ""
+    }
+    if !v.is_string() {
+        return ""
+    }
+    return vm.text(v)
+}
+
+// The name of the function that made an object, as far as its prototypes tell.
+fn (vm: Vm).maker_name(v: Value) String {
+    var o: Value = vm.prototype(v)
+    for o.is_object() && vm.proxied(o).is_undefined() {
+        let maker: Value = vm.plain_property(o, Key.atom(A_CONSTRUCTOR))
+        if maker.is_object() && vm.is_callable(maker) {
+            let name: String = vm.plain_function_name(maker.cell())
+            if name == "Object" {
+                break
+            }
+            if name.len() > 0 {
+                return name
+            }
+        }
+        o = vm.prototype(o)
+    }
+    o = v
+    for o.is_object() && vm.proxied(o).is_undefined() {
+        let tag: Value = vm.plain_property(o, Key.atom(SYM_TO_STRING_TAG))
+        if tag.is_string() {
+            let name: String = vm.text(tag)
+            match name {
+                "Map Iterator" => return "MapIterator"
+                "Set Iterator" => return "SetIterator"
+                "String Iterator" => return "StringIterator"
+                "RegExp String Iterator" => return "RegExpStringIterator"
+                "Iterator Helper" => return "Iterator"
+                _ => return name
+            }
+        }
+        o = vm.prototype(o)
+    }
+    return "Object"
+}

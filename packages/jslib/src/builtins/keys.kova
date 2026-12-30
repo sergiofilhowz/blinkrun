@@ -1,0 +1,111 @@
+import jsvm
+
+// The keys the built-ins look up, as constants.
+
+pub const K_LENGTH: Key = jsvm::Key{ bits: u64(jsvm::A_LENGTH) }
+
+pub const K_NAME: Key = jsvm::Key{ bits: u64(jsvm::A_NAME) }
+
+pub const K_PROTOTYPE: Key = jsvm::Key{ bits: u64(jsvm::A_PROTOTYPE) }
+
+pub const K_CONSTRUCTOR: Key = jsvm::Key{ bits: u64(jsvm::A_CONSTRUCTOR) }
+
+pub const K_MESSAGE: Key = jsvm::Key{ bits: u64(jsvm::A_MESSAGE) }
+
+pub const K_STACK: Key = jsvm::Key{ bits: u64(jsvm::A_STACK) }
+
+pub const K_CAUSE: Key = jsvm::Key{ bits: u64(jsvm::A_CAUSE) }
+
+pub const K_ERRORS: Key = jsvm::Key{ bits: u64(jsvm::A_ERRORS) }
+
+pub const K_VALUE: Key = jsvm::Key{ bits: u64(jsvm::A_VALUE) }
+
+pub const K_DONE: Key = jsvm::Key{ bits: u64(jsvm::A_DONE) }
+
+pub const K_NEXT: Key = jsvm::Key{ bits: u64(jsvm::A_NEXT) }
+
+pub const K_RETURN: Key = jsvm::Key{ bits: u64(jsvm::A_RETURN) }
+
+pub const K_THROW: Key = jsvm::Key{ bits: u64(jsvm::A_THROW) }
+
+pub const K_THEN: Key = jsvm::Key{ bits: u64(jsvm::A_THEN) }
+
+pub const K_GET: Key = jsvm::Key{ bits: u64(jsvm::A_GET) }
+
+pub const K_SET: Key = jsvm::Key{ bits: u64(jsvm::A_SET) }
+
+pub const K_ENUMERABLE: Key = jsvm::Key{ bits: u64(jsvm::A_ENUMERABLE) }
+
+pub const K_CONFIGURABLE: Key = jsvm::Key{ bits: u64(jsvm::A_CONFIGURABLE) }
+
+pub const K_WRITABLE: Key = jsvm::Key{ bits: u64(jsvm::A_WRITABLE) }
+
+pub const K_TO_STRING: Key = jsvm::Key{ bits: u64(jsvm::A_TO_STRING) }
+
+pub const K_VALUE_OF: Key = jsvm::Key{ bits: u64(jsvm::A_VALUE_OF) }
+
+pub const K_TO_JSON: Key = jsvm::Key{ bits: u64(jsvm::A_TO_JSON) }
+
+pub const K_RAW: Key = jsvm::Key{ bits: u64(jsvm::A_RAW) }
+
+pub const K_INDEX: Key = jsvm::Key{ bits: u64(jsvm::A_INDEX) }
+
+pub const K_INPUT: Key = jsvm::Key{ bits: u64(jsvm::A_INPUT) }
+
+pub const K_GROUPS: Key = jsvm::Key{ bits: u64(jsvm::A_GROUPS) }
+
+pub const K_INDICES: Key = jsvm::Key{ bits: u64(jsvm::A_INDICES) }
+
+pub const K_LAST_INDEX: Key = jsvm::Key{ bits: u64(jsvm::A_LAST_INDEX) }
+
+pub const K_FLAGS: Key = jsvm::Key{ bits: u64(jsvm::A_FLAGS) }
+
+pub const K_SOURCE: Key = jsvm::Key{ bits: u64(jsvm::A_SOURCE) }
+
+pub const K_RESOLVE: Key = jsvm::Key{ bits: u64(jsvm::A_RESOLVE) }
+
+pub const K_HAS: Key = jsvm::Key{ bits: u64(jsvm::A_HAS) }
+
+pub const K_SIZE: Key = jsvm::Key{ bits: u64(jsvm::A_SIZE) }
+
+pub const K_KEYS: Key = jsvm::Key{ bits: u64(jsvm::A_KEYS) }
+
+pub const K_ADD: Key = jsvm::Key{ bits: u64(jsvm::A_ADD) }
+
+pub const K_EXEC: Key = jsvm::Key{ bits: u64(jsvm::A_EXEC) }
+
+pub const K_JOIN: Key = jsvm::Key{ bits: u64(jsvm::A_JOIN) }
+
+pub const K_STATUS: Key = jsvm::Key{ bits: u64(jsvm::A_STATUS) }
+
+pub const K_REASON: Key = jsvm::Key{ bits: u64(jsvm::A_REASON) }
+
+pub const S_ASYNC_ITERATOR: Key = jsvm::Key{ bits: u64(jsvm::SYM_ASYNC_ITERATOR) }
+
+pub const S_HAS_INSTANCE: Key = jsvm::Key{ bits: u64(jsvm::SYM_HAS_INSTANCE) }
+
+pub const S_IS_CONCAT_SPREADABLE: Key = jsvm::Key{ bits: u64(jsvm::SYM_IS_CONCAT_SPREADABLE) }
+
+pub const S_ITERATOR: Key = jsvm::Key{ bits: u64(jsvm::SYM_ITERATOR) }
+
+pub const S_MATCH: Key = jsvm::Key{ bits: u64(jsvm::SYM_MATCH) }
+
+pub const S_MATCH_ALL: Key = jsvm::Key{ bits: u64(jsvm::SYM_MATCH_ALL) }
+
+pub const S_REPLACE: Key = jsvm::Key{ bits: u64(jsvm::SYM_REPLACE) }
+
+pub const S_SEARCH: Key = jsvm::Key{ bits: u64(jsvm::SYM_SEARCH) }
+
+pub const S_SPECIES: Key = jsvm::Key{ bits: u64(jsvm::SYM_SPECIES) }
+
+pub const S_SPLIT: Key = jsvm::Key{ bits: u64(jsvm::SYM_SPLIT) }
+
+pub const S_TO_PRIMITIVE: Key = jsvm::Key{ bits: u64(jsvm::SYM_TO_PRIMITIVE) }
+
+pub const S_TO_STRING_TAG: Key = jsvm::Key{ bits: u64(jsvm::SYM_TO_STRING_TAG) }
+
+pub const S_UNSCOPABLES: Key = jsvm::Key{ bits: u64(jsvm::SYM_UNSCOPABLES) }
+
+pub const S_DISPOSE: Key = jsvm::Key{ bits: u64(jsvm::SYM_DISPOSE) }
+
+pub const S_ASYNC_DISPOSE: Key = jsvm::Key{ bits: u64(jsvm::SYM_ASYNC_DISPOSE) }

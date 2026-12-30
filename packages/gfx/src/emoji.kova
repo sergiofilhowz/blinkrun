@@ -1,0 +1,111 @@
+import gfx::raster
+import gfx::sfnt
+import std::math
+
+// Glyphs that are pictures: the colour emoji of `CBDT` tables.
+
+// The matrix from the px of a glyph's picture, with its origin on the baseline and y down, to those
+// of the surface, and the box that the picture gets there. Null for glyphs without one.
+struct PictureGlyph {
+    bitmap: sfnt::Bitmap,
+    matrix: raster::Matrix,
+    box: raster::Rect,
+}
+
+fn (f: FontSystem).picture_glyph(
+    font_id: u32,
+    glyph: u32,
+    size: f32,
+    m: raster::Matrix,
+) ?PictureGlyph {
+    let font: Font = f.fonts[usize(font_id)]
+    let face: sfnt::Face = f.faces[usize(font.face)].face
+    let bitmap: ?sfnt::Bitmap = face.bitmap(glyph)
+    if bitmap == null || face.metrics.units == 0 {
+        return null
+    }
+    let scale: f32 = size / f32(face.metrics.units)
+    var matrix: raster::Matrix = raster::Matrix.scaling(scale, scale)
+    if font.synthetic_italic {
+        matrix = matrix.then(raster::Matrix{ a: 1.0, b: 0.0, c: -0.25, d: 1.0, e: 0.0, f: 0.0 })
+    }
+    matrix = matrix.then(m)
+    let left: f32 = f32(bitmap.left)
+    let top: f32 = -f32(bitmap.top)
+    let box: raster::Rect = raster::Rect{
+        left: left,
+        top: top,
+        right: left + f32(bitmap.width),
+        bottom: top + f32(bitmap.height),
+    }.mapped(matrix)
+    let out = raster::Rect{
+        left: math::floor(box.left),
+        top: math::floor(box.top),
+        right: math::ceil(box.right),
+        bottom: math::ceil(box.bottom),
+    }
+    return PictureGlyph{ bitmap: bitmap, matrix: matrix, box: out }
+}
+
+// The picture of a glyph as a mask: in its colours, or for its shadow only how opaque it is.
+fn (f: FontSystem).picture_mask(key: GlyphKey, m: raster::Matrix) GlyphMask {
+    var out = GlyphMask{
+        left: 0,
+        top: 0,
+        width: 0,
+        height: 0,
+        kind: key.kind,
+        gray: List<u8>.new(),
+        pixels: List<u32>.new(),
+    }
+    let glyph: ?PictureGlyph = f.picture_glyph(key.font, key.glyph, f32.from_bits(key.size), m)
+    if glyph == null {
+        return out
+    }
+    let wide: f32 = glyph.box.right - glyph.box.left
+    let high: f32 = glyph.box.bottom - glyph.box.top
+    if !(wide >= 1.0 && high >= 1.0 && wide <= 4096.0 && high <= 4096.0) {
+        return out
+    }
+    let face: sfnt::Face = f.faces[usize(f.fonts[usize(key.font)].face)].face
+    let picture: ?Surface = decode(face.bitmap_bytes(glyph.bitmap))
+    if picture == null {
+        return out
+    }
+    var painter = Painter.new(u32(wide), u32(high))
+    painter->translate(-glyph.box.left, -glyph.box.top)
+    painter->transform(glyph.matrix)
+    painter->translate(f32(glyph.bitmap.left), -f32(glyph.bitmap.top))
+    painter->draw_shrunk(picture)
+    let drawn: Surface = painter->finish()
+    out.left = i32(glyph.box.left)
+    out.top = i32(glyph.box.top)
+    out.width = drawn.width
+    out.height = drawn.height
+    if key.kind == MaskKind.Color {
+        out.pixels = drawn.pixels.clone()
+        return out
+    }
+    for p in drawn.pixels {
+        out.gray->push(u8(p >> 24))
+    }
+    return out
+}
+
+// Draws a whole picture at (0, 0) from the nearest half of its size that Skia keeps.
+fn (p: mut Painter)->draw_shrunk(image: Surface) {
+    var small: Surface = image.clone()
+    for _ in 0..<u32(math::floor(live_level(p.state.matrix) + 0.5)) {
+        small = small.halved()
+    }
+    let goal = raster::Rect{
+        left: 0.0,
+        top: 0.0,
+        right: f32(image.width),
+        bottom: f32(image.height),
+    }
+    let wide: usize = usize(image.width)
+    let high: usize = usize(image.height)
+    let m: raster::Matrix = p.state.matrix
+    p->draw_scaled(small, goal, m, wide, high, Paint.solid(BLACK))
+}

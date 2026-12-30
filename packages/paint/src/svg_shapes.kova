@@ -1,0 +1,635 @@
+// The shapes of SVG as paths, their strokes and their markers.
+
+import css
+import dom
+import dom::names
+import gfx::raster
+import layout
+import std::math
+
+// The path of a shape, null when it shows nothing.
+fn (page: Page).shape_of(
+    source: layout::StyleSource,
+    node: dom::NodeId,
+    s: css::Style,
+    at: Scene,
+) ?raster::Path {
+    let t: css::StyleTables = source.tables()
+    var out = raster::Path.new()
+    match page.dom.node(node).name {
+        IS_PATH => {
+            if s.path != 0 {
+                return layout::path_of_data(t.texts[usize(s.path)])
+            }
+            let data: ?String = page.dom.attribute(node, names::TAG_D)
+            if data == null {
+                return null
+            }
+            return layout::path_of_data(data)
+        }
+        IS_RECT => {
+            let round: raster::RoundRect = svg_round(t, s, at)
+            if round.rect.is_empty() {
+                return null
+            }
+            if round.is_plain() {
+                out->add_rect(round.rect)
+            } else {
+                out->add_round_rect(round)
+            }
+        }
+        IS_CIRCLE => {
+            let r: f32 = t.resolve_or_zero(s.r, at.diagonal())
+            if r <= 0.0 {
+                return null
+            }
+            out->add_ellipse(t.resolve_or_zero(s.cx, at.w), t.resolve_or_zero(s.cy, at.h), r, r)
+        }
+        IS_ELLIPSE => {
+            var rx: f32 = t.resolve_or_zero(s.rx, at.w)
+            var ry: f32 = t.resolve_or_zero(s.ry, at.h)
+            if s.rx == css::Length.Auto {
+                rx = ry
+            }
+            if s.ry == css::Length.Auto {
+                ry = rx
+            }
+            if rx <= 0.0 || ry <= 0.0 {
+                return null
+            }
+            out->add_ellipse(t.resolve_or_zero(s.cx, at.w), t.resolve_or_zero(s.cy, at.h), rx, ry)
+        }
+        IS_LINE => {
+            out->move_to(
+                page.length(node, names::TAG_X1, at.w, 0.0),
+                page.length(node, names::TAG_Y1, at.h, 0.0),
+            )
+            out->line_to(
+                page.length(node, names::TAG_X2, at.w, 0.0),
+                page.length(node, names::TAG_Y2, at.h, 0.0),
+            )
+        }
+        IS_POLYLINE, IS_POLYGON => {
+            let v: List<f32> = numbers_of(page.dom.attribute(node, names::POINTS) ?? "")
+            if v.len() < 2 {
+                return null
+            }
+            out->move_to(v[0], v[1])
+            for i in 1..<(v.len() / 2) {
+                out->line_to(v[i * 2], v[i * 2 + 1])
+            }
+            if page.dom.node(node).name == names::POLYGON {
+                out->close()
+            }
+        }
+        _ => return null
+    }
+    return out
+}
+
+// What percentages of lengths that go neither along nor down count in.
+fn (at: Scene).diagonal() f32 {
+    return math::sqrt((at.w * at.w + at.h * at.h) / 2.0)
+}
+
+fn svg_round(t: css::StyleTables, s: css::Style, at: Scene) raster::RoundRect {
+    let x: f32 = t.resolve_or_zero(s.x, at.w)
+    let y: f32 = t.resolve_or_zero(s.y, at.h)
+    let w: f32 = t.resolve_or_zero(s.width, at.w)
+    let h: f32 = t.resolve_or_zero(s.height, at.h)
+    let rect = raster::Rect{ left: x, top: y, right: x + w, bottom: y + h }
+    var rx: f32 = t.resolve_or_zero(s.rx, at.w)
+    var ry: f32 = t.resolve_or_zero(s.ry, at.h)
+    if s.rx == css::Length.Auto {
+        rx = ry
+    }
+    if s.ry == css::Length.Auto {
+        ry = rx
+    }
+    rx = math::clamp(rx, 0.0, math::max(w / 2.0, 0.0))
+    ry = math::clamp(ry, 0.0, math::max(h / 2.0, 0.0))
+    return raster::RoundRect{ rect: rect, x: [rx, rx, rx, rx], y: [ry, ry, ry, ry] }
+}
+
+// The box around an element in its own units, without its stroke.
+fn (page: Page).extent(source: layout::StyleSource, node: dom::NodeId, at: Scene) raster::Rect {
+    return page.reference_box(source, node, at, false)
+}
+
+fn (page: Page).reference_box(
+    source: layout::StyleSource,
+    node: dom::NodeId,
+    at: Scene,
+    stroked: bool,
+) raster::Rect {
+    let m: raster::Matrix = at.matrix
+    let to_page = layout::Affine{
+        a: f64(m.a),
+        b: f64(m.b),
+        c: f64(m.c),
+        d: f64(m.d),
+        e: f64(m.e),
+        f: f64(m.f),
+    }
+    let spot: layout::Spot = layout::Spot.at(to_page, at.w, at.h, at.copy)
+    let box: raster::Rect = layout::Drawings{ layout: page.layout, dom: page.dom }.own_extent(
+        source,
+        node,
+        spot,
+        stroked,
+    )
+    if page.dom.node(node).name != names::USE {
+        return box
+    }
+    // Its `x` and `y` belong to the matrix: `own_matrix`.
+    let s: css::Style = source.style(source.style_in(at.copy, node))
+    let t: css::StyleTables = source.tables()
+    let x: f32 = t.resolve_or_zero(s.x, at.w)
+    let y: f32 = t.resolve_or_zero(s.y, at.h)
+    return raster::Rect{
+        left: box.left - x,
+        top: box.top - y,
+        right: box.right - x,
+        bottom: box.bottom - y,
+    }
+}
+
+fn (r: mut Recorder)->shape(
+    page: Page,
+    source: layout::StyleSource,
+    node: dom::NodeId,
+    s: css::Style,
+    at: Scene,
+) {
+    if s.visibility != css::Visibility.Visible {
+        return
+    }
+    let path: ?raster::Path = page.shape_of(source, node, s, at)
+    if path == null || path.is_empty() {
+        return
+    }
+    if s.paint_order_stroke {
+        r->stroke_shape(page, source, node, s, path, at)
+        r->fill_shape(page, source, node, s, path, at)
+    } else {
+        r->fill_shape(page, source, node, s, path, at)
+        r->stroke_shape(page, source, node, s, path, at)
+    }
+    if s.marker_start != 0 || s.marker_mid != 0 || s.marker_end != 0 {
+        r->markers(page, source, node, s, path, at)
+    }
+}
+
+fn (r: mut Recorder)->fill_shape(
+    page: Page,
+    source: layout::StyleSource,
+    node: dom::NodeId,
+    s: css::Style,
+    path: raster::Path,
+    at: Scene,
+) {
+    if s.fill == css::SvgPaint.None || page.dom.node(node).name == names::LINE {
+        return
+    }
+    let paint: ?Inked = r->paint_server(page, source, s.fill, s.fill_opacity, path, node, at)
+    if paint == null {
+        return
+    }
+    let rule: bool = s.fill_rule == css::FillRule.EvenOdd
+    r->under_scene(at)
+    if paint.pattern != 0 {
+        var inside: Scene = at
+        inside.clip = r->clip_path(at.clip, at.transform, path.clone(), rule)
+        r->fill_pattern(page, source, paint.pattern, tight_bounds(path), inside)
+        return
+    }
+    var m: Mark = MarkKind.Path.plain_mark()
+    m.color = paint.color
+    m.b = paint.gradient
+    m.smooth = !is_crisp(s)
+    // Those of the curves, not of their control points: a layer for a filter ends there, and cuts
+    // curves differently than one that is larger.
+    m.bounds = tight_bounds(path)
+    if page.dom.node(node).name == names::RECT {
+        let plain: ?raster::Rect = path.as_rect()
+        if plain != null {
+            m.kind = MarkKind.Rect
+            m.rect = plain
+            r.list.marks->push(m)
+            return
+        }
+    }
+    m.a = r.list->path(path.clone())
+    m.c = u32(rule)
+    r.list.marks->push(m)
+}
+
+fn is_crisp(s: css::Style) bool {
+    return s.shape_rendering == 1 || s.shape_rendering == 2
+}
+
+fn stroke_of(t: css::StyleTables, s: css::Style, width: f32, at: Scene) raster::Stroke {
+    var out = raster::Stroke{ width: width, miter: s.stroke_miterlimit, .. }
+    match s.stroke_linecap {
+        css::LineCap.Butt => out.cap = raster::Cap.Butt
+        css::LineCap.Round => out.cap = raster::Cap.Round
+        css::LineCap.Square => out.cap = raster::Cap.Square
+    }
+    match s.stroke_linejoin {
+        css::LineJoin.Miter => out.join = raster::Join.Miter
+        css::LineJoin.Round => out.join = raster::Join.Round
+        css::LineJoin.Bevel => out.join = raster::Join.Bevel
+    }
+    if s.stroke_dasharray != 0 {
+        var all: f32 = 0.0
+        for item in t.dashes[usize(s.stroke_dasharray)].items {
+            let one: f32 = t.resolve_or_zero(item, at.diagonal())
+            out.dashes->push(one)
+            all += one
+        }
+        if all <= 0.0 {
+            out.dashes->clear()
+        }
+        out.dash_offset = t.resolve_or_zero(s.stroke_dashoffset, at.diagonal())
+    }
+    return out
+}
+
+fn (r: mut Recorder)->stroke_shape(
+    page: Page,
+    source: layout::StyleSource,
+    node: dom::NodeId,
+    s: css::Style,
+    path: raster::Path,
+    at: Scene,
+) {
+    if s.stroke == css::SvgPaint.None {
+        return
+    }
+    let t: css::StyleTables = source.tables()
+    let width: f32 = t.resolve_or_zero(s.stroke_width, at.diagonal())
+    if width <= 0.0 {
+        return
+    }
+    let paint: ?Inked = r->paint_server(page, source, s.stroke, s.stroke_opacity, path, node, at)
+    if paint == null || paint.pattern != 0 {
+        return
+    }
+    var there: Scene = at
+    var line: raster::Path = path.clone()
+    if s.vector_effect_non_scaling {
+        there.transform = at.ground
+        line = path.mapped(at.matrix)
+    }
+    var stroke: raster::Stroke = stroke_of(t, s, width, at)
+    // `pathLength` stretches the dashes.
+    let told: f32 = page.length(node, names::CAMEL_PATH_LENGTH, 1.0, 0.0)
+    if told > 0.0 && stroke.dashes.len() > 0 {
+        let k: f32 = path_length(path) / told
+        for i in 0..<stroke.dashes.len() {
+            stroke.dashes[i] *= k
+        }
+        stroke.dash_offset *= k
+    }
+    r->under_scene(there)
+    let reach: f32 = stroke_reach(stroke)
+    let box: raster::Rect = tight_bounds(line)
+    // Blink draws those without round corners as rectangles, whose frames keep their corners when
+    // they are thin; outlines of paths become four lines then, which leave the corners out.
+    let is_frame: bool = (
+        page.dom.node(node).name == names::RECT
+        && line.points.len() == 4
+        && !s.vector_effect_non_scaling
+        && stroke.join == raster::Join.Miter
+        && stroke.miter >= 1.4142135
+        && stroke.dashes.len() == 0
+    )
+    var m: Mark = MarkKind.Stroke.plain_mark()
+    if is_frame {
+        m.kind = MarkKind.Rim
+        m.rect = box
+        m.amount = width
+    } else {
+        m.a = r.list->path(own line)
+        r.list.strokes->push(own stroke)
+        m.c = u32(r.list.strokes.len() - 1)
+    }
+    m.bounds = box.outset(reach, reach)
+    m.color = paint.color
+    m.b = paint.gradient
+    m.smooth = !is_crisp(s)
+    r.list.marks->push(m)
+}
+
+// ---- markers ----------------------------------------------------------------------------
+
+struct Vertex {
+    at: raster::Point,
+    // The directions in and out, zero where there is none.
+    before: raster::Point,
+    after: raster::Point,
+}
+
+fn vertices(path: raster::Path) List<Vertex> {
+    var out = List<Vertex>.new()
+    let none: raster::Point = point(0.0, 0.0)
+    var at: usize = 0
+    var last: raster::Point = none
+    var start: raster::Point = none
+    var first: usize = 0
+    for verb in path.verbs {
+        if verb == raster::Verb.Close {
+            let way: raster::Point = point(start.x - last.x, start.y - last.y)
+            let end: usize = out.len()
+            if end > 0 {
+                out[end - 1].after = way
+                out->push(Vertex{ at: start, before: way, after: out[first].after })
+                out[first].before = way
+            }
+            last = start
+            continue
+        }
+        let count: usize = verb_points(verb)
+        let rest: []raster::Point = path.points[at..<(at + count)]
+        at += count
+        let to: raster::Point = rest[count - 1]
+        if verb == raster::Verb.Move {
+            start = to
+            first = out.len()
+            out->push(Vertex{ at: to, before: none, after: none })
+            last = to
+            continue
+        }
+        let leaves: raster::Point = way_out(last, rest)
+        let comes: raster::Point = way_in(last, rest)
+        if out.len() > 0 {
+            out[out.len() - 1].after = leaves
+        }
+        out->push(Vertex{ at: to, before: comes, after: none })
+        last = to
+    }
+    return out
+}
+
+fn way_out(from: raster::Point, rest: []raster::Point) raster::Point {
+    for p in rest {
+        if p != from {
+            return point(p.x - from.x, p.y - from.y)
+        }
+    }
+    return point(0.0, 0.0)
+}
+
+fn way_in(from: raster::Point, rest: []raster::Point) raster::Point {
+    let end: raster::Point = rest[rest.len() - 1]
+    var i: usize = rest.len() - 1
+    for i > 0 {
+        i -= 1
+        if rest[i] != end {
+            return point(end.x - rest[i].x, end.y - rest[i].y)
+        }
+    }
+    return point(end.x - from.x, end.y - from.y)
+}
+
+// The middle of both directions, in degrees.
+fn (v: Vertex).angle() f32 {
+    let has_in: bool = v.before.x != 0.0 || v.before.y != 0.0
+    let has_out: bool = v.after.x != 0.0 || v.after.y != 0.0
+    let a = f32(math::atan2(f64(v.before.y), f64(v.before.x)) * 180.0 / math::PI)
+    let b = f32(math::atan2(f64(v.after.y), f64(v.after.x)) * 180.0 / math::PI)
+    if !has_in {
+        return b
+    }
+    if !has_out {
+        return a
+    }
+    var middle: f32 = (a + b) / 2.0
+    if math::abs(a - b) > 180.0 {
+        middle += 180.0
+    }
+    return middle
+}
+
+fn (r: mut Recorder)->markers(
+    page: Page,
+    source: layout::StyleSource,
+    node: dom::NodeId,
+    s: css::Style,
+    path: raster::Path,
+    at: Scene,
+) {
+    match page.dom.node(node).name {
+        IS_RECT, IS_CIRCLE, IS_ELLIPSE => return
+        _ => {}
+    }
+    let t: css::StyleTables = source.tables()
+    let list: List<Vertex> = vertices(path)
+    let width: f32 = t.resolve_or_zero(s.stroke_width, at.diagonal())
+    for i, v in list {
+        let which: u32
+        if i == 0 {
+            which = s.marker_start
+        } else if i == list.len() - 1 {
+            which = s.marker_end
+        } else {
+            which = s.marker_mid
+        }
+        if which != 0 {
+            let marker: dom::NodeId = page.named(t.texts[usize(which)], node)
+            r->marker(page, source, marker, v, i == 0, width, at)
+        }
+    }
+}
+
+fn (r: mut Recorder)->marker(
+    page: Page,
+    source: layout::StyleSource,
+    node: dom::NodeId,
+    v: Vertex,
+    start: bool,
+    width: f32,
+    around: Scene,
+) {
+    if node == 0 || page.dom.node(node).name != names::MARKER {
+        return
+    }
+    let w: f32 = page.length(node, names::CAMEL_MARKER_WIDTH, around.w, 3.0)
+    let h: f32 = page.length(node, names::CAMEL_MARKER_HEIGHT, around.h, 3.0)
+    let id: css::StyleId = source.style_of(node)
+    if w <= 0.0 || h <= 0.0 || id == 0 {
+        return
+    }
+    let orient: String = page.dom.attribute(node, names::ORIENT) ?? "0"
+    let angle: f32
+    if orient.contains("auto") {
+        if start && orient.contains("reverse") {
+            angle = v.angle() + 180.0
+        } else {
+            angle = v.angle()
+        }
+    } else {
+        angle = length_of(orient, 0.0) ?? 0.0
+    }
+    let k: f32
+    if (page.dom.attribute(node, names::CAMEL_MARKER_UNITS) ?? "") == "userSpaceOnUse" {
+        k = 1.0
+    } else {
+        k = width
+    }
+    let fits: raster::Matrix
+    var inner: Scene = around
+    inner.w = w
+    inner.h = h
+    let view: ?raster::Rect = page.view_box(node)
+    if view != null {
+        if view.is_empty() {
+            return
+        }
+        fits = page.fit_view(node, view, w, h)
+        inner.w = view.right - view.left
+        inner.h = view.bottom - view.top
+    } else {
+        fits = STILL
+    }
+    let reference: raster::Point = fits.apply(
+        point(
+            page.length(node, names::CAMEL_REF_X, inner.w, 0.0),
+            page.length(node, names::CAMEL_REF_Y, inner.h, 0.0),
+        ),
+    )
+    let turn: f64 = f64(angle) * math::PI / 180.0
+    let spun = raster::Matrix{
+        a: f32(math::cos(turn)) * k,
+        b: f32(math::sin(turn)) * k,
+        c: -f32(math::sin(turn)) * k,
+        d: f32(math::cos(turn)) * k,
+        e: v.at.x,
+        f: v.at.y,
+    }
+    let place: raster::Matrix = raster::Matrix.translation(-reference.x, -reference.y).then(spun)
+    var there: Scene = r->turned(inner, place)
+    there.depth += 1
+    there.copy = 0
+    let s: css::Style = source.style(id)
+    if s.overflow_x != css::Overflow.Visible {
+        let box = raster::Rect{ left: 0.0, top: 0.0, right: w, bottom: h }
+        there.clip = r->clip_rect(there.clip, there.transform, box)
+        // `clipRect` without smoothing: marks that end at the side are soft once.
+        r.list.clips[usize(there.clip)].kind = ClipKind.Hard
+    }
+    let inside: Scene = r->turned(there, fits)
+    r->children(page, source, node, inside)
+}
+
+// ---- bounds -----------------------------------------------------------------------------
+
+// The box around the curves themselves.
+fn tight_bounds(p: raster::Path) raster::Rect {
+    if p.points.len() == 0 {
+        return NOWHERE
+    }
+    var box = raster::Rect{ left: f32.INF, top: f32.INF, right: -f32.INF, bottom: -f32.INF }
+    var at: usize = 0
+    var weight: usize = 0
+    var last: raster::Point = point(0.0, 0.0)
+    for i, verb in p.verbs {
+        let count: usize = verb_points(verb)
+        if count == 0 {
+            continue
+        }
+        let rest: []raster::Point = p.points[at..<(at + count)]
+        at += count
+        let w: f32
+        if verb == raster::Verb.Conic {
+            w = p.weights[weight]
+            weight += 1
+        } else {
+            w = 1.0
+        }
+        let lone: bool = verb == raster::Verb.Move && is_lone(p.verbs, i)
+        if !lone {
+            add_point(mut box, rest[count - 1])
+        }
+        if count == 2 {
+            for t in [_]f32([
+                quad_turn(last.x, rest[0].x, rest[1].x, w),
+                quad_turn(last.y, rest[0].y, rest[1].y, w),
+            ]) {
+                if t > 0.0 && t < 1.0 {
+                    add_point(mut box, curve_at(last, rest, w, t))
+                }
+            }
+        } else if count == 3 {
+            for t in cubic_turns(last.x, rest[0].x, rest[1].x, rest[2].x) {
+                if t > 0.0 && t < 1.0 {
+                    add_point(mut box, curve_at(last, rest, 1.0, t))
+                }
+            }
+            for t in cubic_turns(last.y, rest[0].y, rest[1].y, rest[2].y) {
+                if t > 0.0 && t < 1.0 {
+                    add_point(mut box, curve_at(last, rest, 1.0, t))
+                }
+            }
+        }
+        last = rest[count - 1]
+    }
+    if box.left > box.right {
+        return NOWHERE
+    }
+    return box
+}
+
+// A move that nothing follows.
+fn is_lone(verbs: List<raster::Verb>, i: usize) bool {
+    return i + 1 >= verbs.len() || verbs[i + 1] == raster::Verb.Move
+}
+
+fn add_point(box: mut raster::Rect, p: raster::Point) {
+    box.left = math::min(box.left, p.x)
+    box.top = math::min(box.top, p.y)
+    box.right = math::max(box.right, p.x)
+    box.bottom = math::max(box.bottom, p.y)
+}
+
+// Where a quadratic or conic curve turns back, along one axis.
+fn quad_turn(a: f32, b: f32, c: f32, w: f32) f32 {
+    if w == 1.0 {
+        let d: f32 = a - 2.0 * b + c
+        if d == 0.0 {
+            return -1.0
+        }
+        return (a - b) / d
+    }
+    // The derivative's numerator: (w - 1)(c - a) t² + ((c - a) - 2 w (b - a)) t + w (b - a)
+    let p: f32 = (w - 1.0) * (c - a)
+    let q: f32 = (c - a) - 2.0 * w * (b - a)
+    let s: f32 = w * (b - a)
+    let roots: [2]f32 = square_roots(p, q, s)
+    if roots[0] > 0.0 && roots[0] < 1.0 {
+        return roots[0]
+    }
+    return roots[1]
+}
+
+fn cubic_turns(a: f32, b: f32, c: f32, d: f32) [2]f32 {
+    let p: f32 = d - 3.0 * c + 3.0 * b - a
+    let q: f32 = 2.0 * (a - 2.0 * b + c)
+    return square_roots(p, q, b - a)
+}
+
+// Where `p t² + q t + s` is 0; -1 for no such place.
+fn square_roots(p: f32, q: f32, s: f32) [2]f32 {
+    if math::abs(p) < 1.0e-9 {
+        if q == 0.0 {
+            return [-1.0, -1.0]
+        }
+        return [-s / q, -1.0]
+    }
+    let d: f32 = q * q - 4.0 * p * s
+    if d < 0.0 {
+        return [-1.0, -1.0]
+    }
+    let root: f32 = math::sqrt(d)
+    return [(-q - root) / (2.0 * p), (-q + root) / (2.0 * p)]
+}

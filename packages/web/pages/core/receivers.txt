@@ -1,0 +1,156 @@
+navigator.locks.request on {}	rejected Failed to execute 'request' on 'LockManager': Illegal invocation
+navigator.locks.request on nothing	rejected Failed to execute 'request' on 'LockManager': Illegal invocation
+navigator.locks.request on another	rejected Failed to execute 'request' on 'LockManager': Illegal invocation
+navigator.locks.query on {}	rejected Failed to execute 'query' on 'LockManager': Illegal invocation
+navigator.locks.query on nothing	rejected Failed to execute 'query' on 'LockManager': Illegal invocation
+navigator.locks.query on another	rejected Failed to execute 'query' on 'LockManager': Illegal invocation
+navigator.clipboard.readText on {}	rejected Failed to execute 'readText' on 'Clipboard': Illegal invocation
+navigator.clipboard.readText on nothing	rejected Failed to execute 'readText' on 'Clipboard': Illegal invocation
+navigator.clipboard.readText on another	rejected Failed to execute 'readText' on 'Clipboard': Illegal invocation
+navigator.clipboard.writeText on {}	rejected Failed to execute 'writeText' on 'Clipboard': Illegal invocation
+navigator.clipboard.writeText on nothing	rejected Failed to execute 'writeText' on 'Clipboard': Illegal invocation
+navigator.clipboard.writeText on another	rejected Failed to execute 'writeText' on 'Clipboard': Illegal invocation
+navigator.permissions.query on {}	rejected Failed to execute 'query' on 'Permissions': Illegal invocation
+navigator.permissions.query on nothing	rejected Failed to execute 'query' on 'Permissions': Illegal invocation
+navigator.permissions.query on another	rejected Failed to execute 'query' on 'Permissions': Illegal invocation
+navigator.storage.estimate on {}	rejected Failed to execute 'estimate' on 'StorageManager': Illegal invocation
+navigator.storage.estimate on nothing	rejected Failed to execute 'estimate' on 'StorageManager': Illegal invocation
+navigator.storage.estimate on another	rejected Failed to execute 'estimate' on 'StorageManager': Illegal invocation
+navigator.plugins.length on {}	TypeError: Illegal invocation
+navigator.plugins.length on nothing	TypeError: Illegal invocation
+navigator.plugins.length on another	TypeError: Illegal invocation
+navigator.plugins.item on {}	TypeError: Illegal invocation
+navigator.plugins.item on nothing	TypeError: Illegal invocation
+navigator.plugins.item on another	TypeError: Illegal invocation
+navigator.userActivation.isActive on {}	TypeError: Illegal invocation
+navigator.userActivation.isActive on nothing	TypeError: Illegal invocation
+navigator.userActivation.isActive on another	TypeError: Illegal invocation
+crypto.subtle.digest on {}	rejected Failed to execute 'digest' on 'SubtleCrypto': Illegal invocation
+crypto.subtle.digest on nothing	rejected Failed to execute 'digest' on 'SubtleCrypto': Illegal invocation
+crypto.subtle.digest on another	rejected Failed to execute 'digest' on 'SubtleCrypto': Illegal invocation
+crypto.subtle.encrypt on {}	rejected Failed to execute 'encrypt' on 'SubtleCrypto': Illegal invocation
+crypto.subtle.encrypt on nothing	rejected Failed to execute 'encrypt' on 'SubtleCrypto': Illegal invocation
+crypto.subtle.encrypt on another	rejected Failed to execute 'encrypt' on 'SubtleCrypto': Illegal invocation
+selection.anchorNode on {}	TypeError: Illegal invocation
+selection.anchorNode on nothing	TypeError: Illegal invocation
+selection.anchorNode on another	TypeError: Illegal invocation
+selection.toString on {}	TypeError: Illegal invocation
+selection.toString on nothing	TypeError: Illegal invocation
+selection.toString on another	TypeError: Illegal invocation
+selection.removeAllRanges on {}	TypeError: Illegal invocation
+selection.removeAllRanges on nothing	TypeError: Illegal invocation
+selection.removeAllRanges on another	TypeError: Illegal invocation
+selection.getRangeAt on {}	TypeError: Illegal invocation
+selection.getRangeAt on nothing	TypeError: Illegal invocation
+selection.getRangeAt on another	TypeError: Illegal invocation
+parser.parseFromString on {}	TypeError: Illegal invocation
+parser.parseFromString on nothing	TypeError: Illegal invocation
+parser.parseFromString on another	TypeError: Illegal invocation
+serializer.serializeToString on {}	TypeError: Illegal invocation
+serializer.serializeToString on nothing	TypeError: Illegal invocation
+serializer.serializeToString on another	TypeError: Illegal invocation
+encoder.encode on {}	TypeError: Illegal invocation
+encoder.encode on nothing	TypeError: Illegal invocation
+encoder.encode on another	TypeError: Illegal invocation
+encoder.encoding on {}	TypeError: Illegal invocation
+encoder.encoding on nothing	TypeError: Illegal invocation
+encoder.encoding on another	TypeError: Illegal invocation
+decoder.decode on {}	TypeError: Illegal invocation
+decoder.decode on nothing	TypeError: Illegal invocation
+decoder.decode on another	TypeError: Illegal invocation
+decoder.encoding on {}	TypeError: Illegal invocation
+decoder.encoding on nothing	TypeError: Illegal invocation
+decoder.encoding on another	TypeError: Illegal invocation
+navigator.userAgent on {}	TypeError: Illegal invocation
+navigator.userAgent on nothing	TypeError: Illegal invocation
+navigator.userAgent on another	TypeError: Illegal invocation
+navigator.language on {}	TypeError: Illegal invocation
+navigator.language on nothing	TypeError: Illegal invocation
+navigator.language on another	TypeError: Illegal invocation
+navigator.vibrate on {}	TypeError: Illegal invocation
+navigator.vibrate on nothing	TypeError: Illegal invocation
+navigator.vibrate on another	TypeError: Illegal invocation
+navigator.sendBeacon on {}	TypeError: Illegal invocation
+navigator.sendBeacon on nothing	TypeError: Illegal invocation
+navigator.sendBeacon on another	TypeError: Illegal invocation
+navigator.permissions on {}	TypeError: Illegal invocation
+navigator.permissions on nothing	TypeError: Illegal invocation
+navigator.permissions on another	TypeError: Illegal invocation
+history.length on {}	TypeError: Illegal invocation
+history.length on nothing	TypeError: Illegal invocation
+history.length on another	TypeError: Illegal invocation
+history.back on {}	TypeError: Illegal invocation
+history.back on nothing	TypeError: Illegal invocation
+history.back on another	TypeError: Illegal invocation
+history.pushState on {}	TypeError: Illegal invocation
+history.pushState on nothing	TypeError: Illegal invocation
+history.pushState on another	TypeError: Illegal invocation
+screen.width on {}	TypeError: Illegal invocation
+screen.width on nothing	TypeError: Illegal invocation
+screen.width on another	TypeError: Illegal invocation
+screen.availHeight on {}	TypeError: Illegal invocation
+screen.availHeight on nothing	TypeError: Illegal invocation
+screen.availHeight on another	TypeError: Illegal invocation
+location.reload on {}	TypeError: Illegal invocation
+location.reload on nothing	TypeError: Illegal invocation
+location.reload on another	TypeError: Illegal invocation
+location.assign on {}	TypeError: Illegal invocation
+location.assign on nothing	TypeError: Illegal invocation
+location.assign on another	TypeError: Illegal invocation
+location.toString on {}	TypeError: Illegal invocation
+location.toString on nothing	TypeError: Illegal invocation
+location.toString on another	TypeError: Illegal invocation
+locationbar.visible on {}	TypeError: Illegal invocation
+locationbar.visible on nothing	TypeError: Illegal invocation
+locationbar.visible on another	TypeError: Illegal invocation
+crypto.randomUUID on {}	TypeError: Illegal invocation
+crypto.randomUUID on nothing	TypeError: Illegal invocation
+crypto.randomUUID on another	TypeError: Illegal invocation
+crypto.subtle on {}	TypeError: Illegal invocation
+crypto.subtle on nothing	TypeError: Illegal invocation
+crypto.subtle on another	TypeError: Illegal invocation
+customElements.get on {}	TypeError: Illegal invocation
+customElements.get on nothing	TypeError: Illegal invocation
+customElements.get on another	TypeError: Illegal invocation
+customElements.define on {}	TypeError: Illegal invocation
+customElements.define on nothing	TypeError: Illegal invocation
+customElements.define on another	TypeError: Illegal invocation
+customElements.whenDefined on {}	rejected Failed to execute 'whenDefined' on 'CustomElementRegistry': Illegal invocation
+customElements.whenDefined on nothing	rejected Failed to execute 'whenDefined' on 'CustomElementRegistry': Illegal invocation
+customElements.whenDefined on another	rejected Failed to execute 'whenDefined' on 'CustomElementRegistry': Illegal invocation
+indexedDB.open on {}	TypeError: Illegal invocation
+indexedDB.open on nothing	TypeError: Illegal invocation
+indexedDB.open on another	TypeError: Illegal invocation
+indexedDB.cmp on {}	TypeError: Illegal invocation
+indexedDB.cmp on nothing	TypeError: Illegal invocation
+indexedDB.cmp on another	TypeError: Illegal invocation
+indexedDB.databases on {}	rejected Failed to execute 'databases' on 'IDBFactory': Illegal invocation
+indexedDB.databases on nothing	rejected Failed to execute 'databases' on 'IDBFactory': Illegal invocation
+indexedDB.databases on another	rejected Failed to execute 'databases' on 'IDBFactory': Illegal invocation
+caches.open on {}	rejected Failed to execute 'open' on 'CacheStorage': Illegal invocation
+caches.open on nothing	rejected Failed to execute 'open' on 'CacheStorage': Illegal invocation
+caches.open on another	rejected Failed to execute 'open' on 'CacheStorage': Illegal invocation
+caches.match on {}	rejected Failed to execute 'match' on 'CacheStorage': Illegal invocation
+caches.match on nothing	rejected Failed to execute 'match' on 'CacheStorage': Illegal invocation
+caches.match on another	rejected Failed to execute 'match' on 'CacheStorage': Illegal invocation
+CSS.supports on {}	false
+CSS.supports on nothing	false
+CSS.supports on another	false
+CSS.escape on {}	a
+CSS.escape on nothing	a
+CSS.escape on another	a
+CSS.highlights on {}	[object HighlightRegistry]
+CSS.highlights on nothing	[object HighlightRegistry]
+CSS.highlights on another	[object HighlightRegistry]
+scheduler.postTask on {}	rejected Failed to execute 'postTask' on 'Scheduler': Illegal invocation
+scheduler.postTask on nothing	rejected Failed to execute 'postTask' on 'Scheduler': Illegal invocation
+scheduler.postTask on another	rejected Failed to execute 'postTask' on 'Scheduler': Illegal invocation
+scheduler.yield on {}	rejected Failed to execute 'yield' on 'Scheduler': Illegal invocation
+scheduler.yield on nothing	rejected Failed to execute 'yield' on 'Scheduler': Illegal invocation
+scheduler.yield on another	rejected Failed to execute 'yield' on 'Scheduler': Illegal invocation
+performance.now on {}	TypeError: Illegal invocation
+performance.now on nothing	TypeError: Illegal invocation
+performance.now on another	TypeError: Illegal invocation
+performance.timeOrigin on {}	TypeError: Illegal invocation
+performance.timeOrigin on nothing	TypeError: Illegal invocation
+performance.timeOrigin on another	TypeError: Illegal invocation

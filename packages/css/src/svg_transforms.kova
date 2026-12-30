@@ -1,0 +1,100 @@
+// `transform`, `gradientTransform` and `patternTransform` of drawings are presentation attributes
+// in a grammar of their own: numbers without units, commas or none between them, `rotate()` about a
+// point.
+
+// What such a text says in CSS; null when it says nothing. One mistake spoils all of it.
+fn svg_transforms(text: String) ?String {
+    var s: Scanner = Scanner.open(text)
+    var out = ""
+    for !s.at_end() {
+        let name: String = s.name().clone()
+        if s.kind == Token.Ident {
+            s->next()
+            if s.kind != Token.OpenParen {
+                return null
+            }
+        } else if s.kind != Token.Function {
+            return null
+        }
+        s->next()
+        let v: ?List<f64> = s->numbers_of_call()
+        if v == null || !append_transform(mut out, name, v) {
+            return null
+        }
+        if s.kind == Token.Comma {
+            s->next()
+            if s.at_end() {
+                return null
+            }
+        }
+    }
+    if out == "" {
+        return null
+    }
+    return out
+}
+
+// Up to the closing bracket and past it.
+fn (s: mut Scanner)->numbers_of_call() ?List<f64> {
+    var numbers = List<f64>.new()
+    for s.kind != Token.CloseParen {
+        if numbers.len() > 0 && s.kind == Token.Comma {
+            s->next()
+        }
+        if s.kind != Token.Number {
+            return null
+        }
+        numbers->push(s.number)
+        s->next()
+    }
+    s->next()
+    return numbers
+}
+
+// False for a name or a count of numbers that isn't there.
+fn append_transform(out: mut String, name: String, v: List<f64>) bool {
+    match name {
+        "matrix" => {
+            if v.len() != 6 {
+                return false
+            }
+            out->append("matrix(${v[0]},${v[1]},${v[2]},${v[3]},${v[4]},${v[5]}) ")
+        }
+        "translate" => {
+            if v.len() != 1 && v.len() != 2 {
+                return false
+            }
+            append_move(mut out, v[0], v[v.len() - 1] * f64(v.len() - 1))
+        }
+        "scale" => {
+            if v.len() != 1 && v.len() != 2 {
+                return false
+            }
+            out->append("scale(${v[0]},${v[v.len() - 1]}) ")
+        }
+        "rotate" => {
+            if v.len() != 1 && v.len() != 3 {
+                return false
+            }
+            if v.len() == 3 {
+                append_move(mut out, v[1], v[2])
+            }
+            out->append("rotate(${v[0]}deg) ")
+            if v.len() == 3 {
+                append_move(mut out, 0.0 - v[1], 0.0 - v[2])
+            }
+        }
+        "skewX", "skewY" => {
+            if v.len() != 1 {
+                return false
+            }
+            out->append("${name}(${v[0]}deg) ")
+        }
+        _ => return false
+    }
+    return true
+}
+
+fn append_move(out: mut String, x: f64, y: f64) {
+    out->append("translate(${x}px,${y}px) ")
+}

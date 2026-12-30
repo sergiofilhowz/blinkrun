@@ -1,0 +1,33 @@
+{"job": "0f112790ef11", "answer": {"steps": [null, "<p>abc</p><br><p>ghi</p> | div:1 | beforeinput deleteContentForward #x:0~#x:1; input deleteContentForward "], "errors": []}}
+{"job": "1bc25e0de977", "answer": {"steps": [null, "<p>abc</p><br><p>ghi</p> | div:1 | beforeinput deleteContentBackward #x:0~#x:1; input deleteContentBackward "], "errors": []}}
+{"job": "2b8eb5a66b97", "answer": {"steps": [null, false, "<p>abc</p>x<p>ghi</p> | #x:0~#x:1 | "], "errors": []}}
+{"job": "6dc1e4a222fa", "answer": {"steps": [null, "<p>abc</p><br><p>ghi</p> | div:1 | beforeinput deleteContentForward #x:0~#x:1; input deleteContentForward "], "errors": []}}
+{"job": "ee69d7db023e", "answer": {"steps": [null, "<p>abc</p><br><p>ghi</p> | div:1 | beforeinput deleteContentBackward #x:0~#x:1; input deleteContentBackward "], "errors": []}}
+{"job": "dea4259db20f", "answer": {"steps": [null, false, "<p>abc</p><span>x</span><p>ghi</p> | #x:0~#x:1 | "], "errors": []}}
+{"job": "950d8c2849f7", "answer": {"steps": [null, "<p>abc</p><br> | div:1 | beforeinput deleteContentForward #x:0~#x:1; input deleteContentForward "], "errors": []}}
+{"job": "da93fffcf35f", "answer": {"steps": [null, "<p>abc</p><br> | div:1 | beforeinput deleteContentBackward #x:0~#x:1; input deleteContentBackward "], "errors": []}}
+{"job": "b2c09bc62133", "answer": {"steps": [null, false, "<p>abc</p>x | #x:0~#x:1 | "], "errors": []}}
+{"job": "9a3af6654ee8", "answer": {"steps": [null, "<br><p>ghi</p> | div:0 | beforeinput deleteContentForward #x:0~#x:1; input deleteContentForward "], "errors": []}}
+{"job": "ae802894e220", "answer": {"steps": [null, "<br><p>ghi</p> | div:0 | beforeinput deleteContentBackward #x:0~#x:1; input deleteContentBackward "], "errors": []}}
+{"job": "237b3b6680d8", "answer": {"steps": [null, false, "x<p>ghi</p> | #x:0~#x:1 | "], "errors": []}}
+{"job": "a9d2204e2860", "answer": {"steps": [null, "<p>abc</p>xghi | #xghi:1 | beforeinput deleteContentForward #x:1~p:0; input deleteContentForward "], "errors": []}}
+{"job": "f637bd7713e1", "answer": {"steps": [null, "<p>abc</p><br><p>ghi</p> | div:1 | beforeinput deleteContentBackward #x:0~#x:1; input deleteContentBackward "], "errors": []}}
+{"job": "4ff515184d03", "answer": {"steps": [null, false, "<p>abc</p>x<p>ghi</p> | #x:1 | "], "errors": []}}
+{"job": "10a850544b47", "answer": {"steps": [null, "<p>abc</p><p>ghi</p> | #ghi:0 | beforeinput deleteContentForward div:1~div:2; input deleteContentForward "], "errors": []}}
+{"job": "d82e76a5a4a0", "answer": {"steps": [null, "<p>abc</p><p>ghi</p> | #ghi:0 | beforeinput deleteContentBackward div:1~div:2; input deleteContentBackward "], "errors": []}}
+{"job": "54211bc9c317", "answer": {"steps": [null, false, "<p>abc</p><img><p>ghi</p> | div:1~div:2 | "], "errors": []}}
+{"job": "22fbc43b7e7b", "answer": {"steps": [null, "<p>abc</p><img>ghi | div:2 | beforeinput deleteContentForward div:2~p:0; input deleteContentForward "], "errors": []}}
+{"job": "6c3cda620fd4", "answer": {"steps": [null, "<p>abc</p><p>ghi</p> | #ghi:0 | beforeinput deleteContentBackward div:1~div:2; input deleteContentBackward "], "errors": []}}
+{"job": "125ee42395fa", "answer": {"steps": [null, false, "<p>abc</p><img><p>ghi</p> | div:2 | "], "errors": []}}
+{"job": "2795149167ef", "answer": {"steps": [null, "<p>abc</p><br><p>ghi</p> | div:1 | beforeinput deleteContentForward #xy:0~#z:1; input deleteContentForward "], "errors": []}}
+{"job": "2e4737b71452", "answer": {"steps": [null, "<p>abc</p><br><p>ghi</p> | div:1 | beforeinput deleteContentBackward #xy:0~#z:1; input deleteContentBackward "], "errors": []}}
+{"job": "f98f02d6e096", "answer": {"steps": [null, false, "<p>abc</p>xy<b>z</b><p>ghi</p> | #xy:0~#z:1 | "], "errors": []}}
+{"job": "1493b8346b36", "answer": {"steps": [null, "abc<div><br></div>ghi | div:0 | beforeinput deleteContentForward #x:0~#x:1; input deleteContentForward "], "errors": []}}
+{"job": "08dce7f2e38d", "answer": {"steps": [null, "abc<div><br></div>ghi | div:0 | beforeinput deleteContentBackward #x:0~#x:1; input deleteContentBackward "], "errors": []}}
+{"job": "df6dbfdacb29", "answer": {"steps": [null, false, "<div>abc<div>x</div>ghi</div> | #x:0~#x:1 | "], "errors": []}}
+{"job": "f7c22d4f360b", "answer": {"steps": [null, "<p>abc</p><br> | div:1 | beforeinput deleteContentForward #x:0~#x:1; input deleteContentForward "], "errors": []}}
+{"job": "0a217e902f97", "answer": {"steps": [null, "<p>abc</p><br> | div:1 | beforeinput deleteContentBackward #x:0~#x:1; input deleteContentBackward "], "errors": []}}
+{"job": "d3970e0b279b", "answer": {"steps": [null, false, "<div><p>abc</p>x</div> | #x:0~#x:1 | "], "errors": []}}
+{"job": "6098a3ceb656", "answer": {"steps": [null, "<ul><li><p>abc</p><br></li></ul> | li:1 | beforeinput deleteContentForward #x:0~#x:1; input deleteContentForward "], "errors": []}}
+{"job": "58a9803e50d6", "answer": {"steps": [null, "<ul><li><p>abc</p><br></li></ul> | li:1 | beforeinput deleteContentBackward #x:0~#x:1; input deleteContentBackward "], "errors": []}}
+{"job": "530bd3173181", "answer": {"steps": [null, false, "<ul><li><p>abc</p>x</li></ul> | #x:0~#x:1 | "], "errors": []}}

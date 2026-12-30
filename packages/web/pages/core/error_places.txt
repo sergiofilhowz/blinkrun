@@ -1,0 +1,25 @@
+timer	Uncaught ReferenceError: nope1 is not defined |  | 1:1 | ReferenceError: nope1 is not defined ~     at <anonymous>:1:1
+timer_lines	Uncaught ReferenceError: nope2 is not defined |  | 3:3 | ReferenceError: nope2 is not defined ~     at <anonymous>:3:3
+timer_syntax	Uncaught SyntaxError: Unexpected token '=' | PAGE | 1:7 | SyntaxError: Unexpected token '='
+interval	Uncaught ReferenceError: nope3 is not defined |  | 1:34 | ReferenceError: nope3 is not defined ~     at <anonymous>:1:34
+eval_in_timer	Uncaught ReferenceError: nope4 is not defined |  | 1:1 | ReferenceError: nope4 is not defined ~     at eval (eval at <anonymous> (FILE:7:43), <anonymous>:1:1)
+indirect_eval	Uncaught ReferenceError: nope5 is not defined |  | 1:1 | ReferenceError: nope5 is not defined ~     at eval (eval at <anonymous> (FILE:8:52), <anonymous>:1:1)
+named_eval	Uncaught ReferenceError: nope6 is not defined | named.js | 1:1 | ReferenceError: nope6 is not defined ~     at eval (named.js:1:1)
+named_timer	Uncaught ReferenceError: nope7 is not defined | timed.js | 1:1 | ReferenceError: nope7 is not defined ~     at timed.js:1:1
+made	Uncaught ReferenceError: nope8 is not defined |  | 3:1 | ReferenceError: nope8 is not defined ~     at eval (eval at made (FILE:n), <anonymous>:3:1)
+handler	Uncaught ReferenceError: nope9 is not defined | PAGE | 1:1 | ReferenceError: nope9 is not defined ~     at HTMLElement.onclick (PAGE:1:1)
+handler_syntax	Uncaught SyntaxError: Failed to execute 'click' on 'HTMLElement': Unexpected token '=' | PAGE | 1:7 | SyntaxError: Unexpected token '=' ~     at handler_syntax (FILE:n)
+script	Uncaught ReferenceError: nope10 is not defined |  | 1:1 | ReferenceError: nope10 is not defined ~     at <anonymous>:1:1
+script_syntax	Uncaught SyntaxError: Failed to execute 'append' on 'Element': Unexpected token '=' | PAGE | 1:7 | SyntaxError: Unexpected token '=' ~     at script_syntax (FILE:n)
+named_script	Uncaught ReferenceError: nope11 is not defined | own.js | 1:1 | ReferenceError: nope11 is not defined ~     at own.js:1:1
+blob	Uncaught ReferenceError: nope12 is not defined | BLOB | 1:1 | ReferenceError: nope12 is not defined ~     at BLOB:1:1
+data	Uncaught ReferenceError: nope13 is not defined | data:text/javascript,nope13() | 1:1 | ReferenceError: nope13 is not defined ~     at data:text/javascript,nope13():1:1
+data_syntax	Uncaught SyntaxError: Unexpected token '=' | data:text/javascript,let = = 6 | 1:7 | SyntaxError: Unexpected token '='
+error_of_dom	Uncaught HierarchyRequestError: Failed to execute 'append' on 'Element': The new child element contains the parent. | FILE | n:n | HierarchyRequestError: Failed to execute 'append' on 'Element': The new child element contains the parent. ~     at FILE:n
+error_like	Uncaught [object Object] | FILE | n:n | s
+error_without_stack	Uncaught Error: w | FILE | n:n | mine
+made_before	Uncaught RangeError: b | FILE | n:n | RangeError: b ~     at made_before (FILE:n)
+reported	Uncaught Error: r | FILE | n:n | Error: r ~     at reported (FILE:n)
+reported_value	Uncaught 5 | FILE | n:n | 5
+reported_null	Uncaught null | FILE | n:n | null
+reported_text	Uncaught text | FILE | n:n | text

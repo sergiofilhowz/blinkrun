@@ -1,0 +1,1704 @@
+import std
+import std::math
+
+// Specified values into computed ones: lengths in px, colours known, math done. What needs the size
+// of a box stays.
+
+// What relative units and colours are measured by. Lengths are in px before `zoom`.
+struct Measures {
+    em: f64,
+    rem: f64,
+    // The font's x-height, width of `0`, height of capitals and width of an ideograph, for 1em;
+    // then the root's.
+    ex: f64,
+    ch: f64,
+    cap: f64,
+    ic: f64,
+    root_ex: f64,
+    root_ch: f64,
+    root_cap: f64,
+    root_ic: f64,
+    line: f64,
+    root_line: f64,
+    // A hundredth of the viewport and of the size container.
+    view_width: f64,
+    view_height: f64,
+    container_width: f64,
+    container_height: f64,
+    vertical: bool,
+    dark: bool,
+    // The colour `currentcolor` stands for, 0 to leave it.
+    current: u32,
+    // Which of the facts above were asked for: `USES_*`.
+    used: u32,
+    // The colour at hand goes into another one, which wants it as it was written.
+    in_mix: bool,
+    // A keyframe has a `font-size` that counts in the parent's.
+    moves_in_parent: bool,
+    // The font is `monospace`, whose named sizes are smaller.
+    fixed_font: bool,
+    // The element's font is never smaller than `SMALLEST_FONT`.
+    may_grow: bool,
+}
+
+const USES_VIEWPORT: u32 = 1
+const USES_CONTAINER: u32 = 2
+// It takes a value that isn't inherited from the parent.
+const USES_PARENT: u32 = 16
+const USES_ROOT_FONT: u32 = 4
+const USES_FONT_METRICS: u32 = 8
+const USES_LINE: u32 = 32
+// The same for the root's font.
+const USES_ROOT_METRICS: u32 = 64
+
+fn (m: mut Measures)->pixels(x: f64, unit: u8) f64 {
+    if unit <= U_PC {
+        return x * unit_factor(unit)
+    }
+    match unit {
+        U_EM => return x * m.em
+        U_REM => {
+            m.used |= USES_ROOT_FONT
+            return x * m.rem
+        }
+        U_EX, U_CH, U_CAP, U_IC => {
+            m.used |= USES_FONT_METRICS
+            match unit {
+                U_EX => return x * m.em * m.ex
+                U_CH => return x * m.em * m.ch
+                U_CAP => return x * m.em * m.cap
+                _ => return x * m.em * m.ic
+            }
+        }
+        U_REX, U_RCH, U_RCAP, U_RIC => {
+            m.used |= USES_ROOT_FONT | USES_ROOT_METRICS
+            match unit {
+                U_REX => return x * m.rem * m.root_ex
+                U_RCH => return x * m.rem * m.root_ch
+                U_RCAP => return x * m.rem * m.root_cap
+                _ => return x * m.rem * m.root_ic
+            }
+        }
+        U_LH => {
+            m.used |= USES_LINE
+            return x * m.line
+        }
+        U_RLH => {
+            m.used |= USES_ROOT_FONT | USES_ROOT_METRICS
+            return x * m.root_line
+        }
+        U_CQW, U_CQH, U_CQI, U_CQB, U_CQMIN, U_CQMAX => {
+            m.used |= USES_CONTAINER
+            return x * m.side_of(unit, m.container_width, m.container_height)
+        }
+        _ => {
+            m.used |= USES_VIEWPORT
+            return x * m.side_of(unit, m.view_width, m.view_height)
+        }
+    }
+}
+
+fn (m: Measures).side_of(unit: u8, width: f64, height: f64) f64 {
+    match unit {
+        U_VW, U_SVW, U_LVW, U_DVW, U_CQW => return width
+        U_VH, U_SVH, U_LVH, U_DVH, U_CQH => return height
+        U_VI, U_SVI, U_LVI, U_DVI, U_CQI => {
+            if m.vertical {
+                return height
+            }
+            return width
+        }
+        U_VB, U_SVB, U_LVB, U_DVB, U_CQB => {
+            if m.vertical {
+                return width
+            }
+            return height
+        }
+        U_VMIN, U_SVMIN, U_LVMIN, U_DVMIN, U_CQMIN => return smaller(width, height)
+        _ => return larger(width, height)
+    }
+}
+
+// Whether a value could compute to another one, for the lists that hold it.
+fn (t: StyleTables).is_fluid(v: Value) bool {
+    match v {
+        Value.Dimension => return v.unit != canonical_unit(v.unit) || is_relative(v.unit)
+        Value.Keyword => return is_color_keyword(v.id)
+        Value.Url => {
+            let it: Address = t.addresses[usize(v.id)]
+            return it.written != it.full
+        }
+        Value.List => return t.values.lists[usize(v.id)].fluid
+        Value.Function => {
+            match v.name {
+                KW_LIGHT_DARK, KW_COLOR_MIX => return true
+                _ => {
+                    return (
+                        t.values.lists[usize(v.list)].fluid
+                        || v.is_math()
+                        || relative_function(v.name) != null
+                    )
+                }
+            }
+        }
+        _ => return false
+    }
+}
+
+fn relative_function(name: u16) ?ColorFunction {
+    match name {
+        KW_RGB_FROM => return ColorFunction.Rgb
+        KW_HSL_FROM => return ColorFunction.Hsl
+        KW_HWB_FROM => return ColorFunction.Hwb
+        KW_LAB_FROM => return ColorFunction.Lab
+        KW_LCH_FROM => return ColorFunction.Lch
+        KW_OKLAB_FROM => return ColorFunction.Oklab
+        KW_OKLCH_FROM => return ColorFunction.Oklch
+        KW_COLOR_FROM => return ColorFunction.Srgb
+        _ => return null
+    }
+}
+
+fn (t: mut StyleTables)->compute(v: Value, m: mut Measures) Value {
+    if !t.is_fluid(v) {
+        return v
+    }
+    match v {
+        Value.Dimension => {
+            if v.unit <= U_CQMAX {
+                return px(m->pixels(v.v, v.unit))
+            }
+            return v.canonical()
+        }
+        Value.Keyword => {
+            if v.id == KW_CURRENTCOLOR {
+                if m.current != 0 {
+                    return Value.Color{ id: m.current }
+                }
+                return v
+            }
+            let c: ?ExactColor = keyword_color(v.id, m.dark)
+            if c == null {
+                return v
+            }
+            return Value.Color{ id: t->color(c) }
+        }
+        Value.List => {
+            let list: ValueList = t.values.lists[usize(v.id)]
+            var items = List<Value>.new()
+            t->compute_items(mut items, v.id, mut m)
+            return Value.List{ id: t->list(list.separator, items) }
+        }
+        Value.Function => return t->compute_function(v.name, v.list, mut m)
+        Value.Url => {
+            let full: u32 = t.address(v)
+            return Value.Url{ id: t->keep_address(full, full) }
+        }
+        _ => return v
+    }
+}
+
+fn (t: mut StyleTables)->compute_items(items: mut List<Value>, list: u32, m: mut Measures) {
+    for i in 0..<t.values.of(list).len() {
+        let item: Value = t.values.of(list)[i]
+        items->push(t->compute(item, mut m))
+    }
+}
+
+fn (t: mut StyleTables)->compute_function(name: u16, list: u32, m: mut Measures) Value {
+    var items = List<Value>.new()
+    if name == KW_LIGHT_DARK {
+        let sides: []Value = t.values.of(list)
+        let chosen: Value
+        if m.dark {
+            chosen = sides[1]
+        } else {
+            chosen = sides[0]
+        }
+        return t->compute(chosen, mut m)
+    }
+    let outer: bool = m.in_mix
+    if name == KW_COLOR_MIX || relative_function(name) != null {
+        m.in_mix = true
+    }
+    t->compute_items(mut items, list, mut m)
+    m.in_mix = outer
+    if !is_math_name(name) {
+        for i in 0..<items.len() {
+            items[i] = t->one_percent(items[i], false).as_scale(name)
+        }
+    } else {
+        let made: Value = t->rebuild_math(name, items)
+        match made {
+            Value.Number, Value.Percent, Value.Dimension => {
+                if name == KW_CALC && !is_finite_number(made.amount()) {
+                    return made.with_amount(finite(made.amount()))
+                }
+            }
+            _ => {}
+        }
+        return made
+    }
+    match name {
+        KW_COLOR_MIX => {
+            let mixed: ?ExactColor = t.mixed(items)
+            if mixed == null {
+                return t->call(name, items)
+            }
+            return Value.Color{ id: t->color(mixed) }
+        }
+        KW_RGB, KW_RGBA, KW_HSL, KW_HSLA, KW_HWB, KW_LAB, KW_LCH, KW_OKLAB, KW_OKLCH, KW_COLOR => {
+            let made: ?ExactColor = color_of_call(name, items, m.in_mix)
+            if made == null {
+                return t->call_spaced(name, items)
+            }
+            return Value.Color{ id: t->color(made) }
+        }
+        _ => {}
+    }
+    let relative: ?ColorFunction = relative_function(name)
+    if relative != null {
+        let made: ?ExactColor = t->relative_color(relative, name, items, m.in_mix)
+        if made == null {
+            return t->call_spaced(name, items)
+        }
+        return Value.Color{ id: t->color(made) }
+    }
+    let separator: Separator = t.values.lists[usize(list)].separator
+    return Value.Function{ name: name, list: t->list(separator, items) }
+}
+
+// Math whose parts are computed, simplified again.
+fn (t: mut StyleTables)->rebuild_math(name: u16, items: List<Value>) Value {
+    match name {
+        KW_CALC => {
+            match items[0] {
+                Value.Function => {
+                    let inner: Value = items[0]
+                    if (
+                        inner.is_call(KW_CALC_SUM)
+                        || inner.is_call(KW_CALC_PRODUCT)
+                        || inner.is_call(KW_CALC_INVERT)
+                    ) {
+                        return t->call_spaced(KW_CALC, items)
+                    }
+                    return inner
+                }
+                _ => return items[0]
+            }
+        }
+        KW_CALC_SUM => {
+            let made: Value = t->sum(items)
+            match made {
+                Value.Function => {
+                    if made.name == KW_CALC_SUM {
+                        return t->finite_sum(made, made.list)
+                    }
+                }
+                _ => {}
+            }
+            return t->still_settled(items, made)
+        }
+        KW_CALC_PRODUCT => return t->still_settled(items, t->product(items))
+        KW_CALC_NEGATE => return t->negate(items[0])
+        KW_CALC_INVERT => return t->invert(items[0])
+        _ => {
+            let made: Value = t->math_call(name, items)
+            if !made.is_call(name) {
+                return made
+            }
+            return t->settled_call(name, items) ?? made
+        }
+    }
+}
+
+// What `settled_call` made of a part keeps its `calc()` in the whole.
+fn (t: mut StyleTables)->still_settled(parts: List<Value>, made: Value) Value {
+    match made {
+        Value.Dimension => {
+            for part in parts {
+                if part.is_call(KW_CALC) {
+                    return t->call_spaced(KW_CALC, List<Value>.from([made]))
+                }
+            }
+        }
+        _ => {}
+    }
+    return made
+}
+
+// A length beside a percentage is a number that a float holds, and nothing beside one of 0.
+fn (t: mut StyleTables)->finite_sum(made: Value, list: u32) Value {
+    var terms = List<Value>.new()
+    var has_percent = false
+    var is_nothing = true
+    for item in t.values.of(list) {
+        match item {
+            Value.Percent => has_percent = true
+            Value.Dimension => {}
+            _ => return made
+        }
+        terms->push(item.with_amount(finite(item.amount())))
+        is_nothing = is_nothing && finite(item.amount()) == 0.0
+    }
+    if !has_percent {
+        return made
+    }
+    if is_nothing {
+        return Value.Percent{ v: 0.0 }
+    }
+    return t->sum(terms)
+}
+
+// A value of percentages alone is one of them, `max(1%, 2%)` is 2%, unless it is a place that
+// `background-position` or `mask-position` gave (their longhands don't keep such). What
+// `settled_call` found to be no length is 0%.
+fn (t: mut StyleTables)->one_percent(v: Value, keeps: bool) Value {
+    match v {
+        Value.List => {
+            let list: ValueList = t.values.lists[usize(v.id)]
+            if list.separator == Separator.None && list.count == 1 {
+                return t->one_percent(t.values.of(v.id)[0], true)
+            }
+            var items = List<Value>.new()
+            var is_other = false
+            for i in 0..<t.values.of(v.id).len() {
+                let item: Value = t.values.of(v.id)[i]
+                let made: Value = t->one_percent(item, keeps)
+                is_other = is_other || made != item
+                items->push(made)
+            }
+            if is_other {
+                return Value.List{ id: t->list(list.separator, items) }
+            }
+            return v
+        }
+        Value.Function => {
+            if !v.is_math() {
+                return v
+            }
+            if v.name == KW_CALC && t.values.of(v.list)[0] == px(0.0) {
+                return Value.Percent{ v: 0.0 }
+            }
+            if keeps {
+                return v
+            }
+            return t->percentages_done(v) ?? v
+        }
+        _ => return v
+    }
+}
+
+// The result of math with percentages and numbers; null where there is something else in it.
+fn (t: mut StyleTables)->percentages_done(v: Value) ?Value {
+    let made: ?Value = t->as_numbers(v)
+    if made == null {
+        return null
+    }
+    match made {
+        Value.Number => {
+            if t.measure_of(v) == Measure.Percent {
+                return Value.Percent{ v: made.v }
+            }
+            return made
+        }
+        Value.Dimension => return made
+        _ => return null
+    }
+}
+
+// The same with numbers for percentages; null where there is something else.
+fn (t: mut StyleTables)->as_numbers(v: Value) ?Value {
+    match v {
+        Value.Number => return v
+        Value.Percent => return Value.Number{ v: v.v }
+        Value.Keyword => return v
+        Value.Function => {
+            if !v.is_math() {
+                return null
+            }
+            var items = List<Value>.new()
+            for i in 0..<t.values.of(v.list).len() {
+                let item: ?Value = t->as_numbers(t.values.of(v.list)[i])
+                if item == null {
+                    return null
+                }
+                items->push(item)
+            }
+            return t->rebuild_math(v.name, items)
+        }
+        _ => return null
+    }
+}
+
+// What Chromium can tell of `max()` and the like though there are percentages in them: when all of
+// these are 0, what comes out is a length, and no percentage any more.
+fn (t: mut StyleTables)->settled_call(name: u16, items: List<Value>) ?Value {
+    var lengths = List<Value>.new()
+    for item in items {
+        match item {
+            Value.Keyword => {
+                lengths->push(item)
+                continue
+            }
+            _ => {}
+        }
+        let length: ?f64 = t.length_beside_percent(item)
+        if length != null {
+            lengths->push(px(length))
+        }
+    }
+    if lengths.len() != items.len() {
+        return null
+    }
+    let made: Value = t->math_call(name, lengths)
+    match made {
+        Value.Dimension => return t->call_spaced(KW_CALC, List<Value>.from([made]))
+        Value.Number => return made
+        _ => return null
+    }
+}
+
+// The px of a sum whose percentages are 0.
+fn (t: StyleTables).length_beside_percent(v: Value) ?f64 {
+    match v {
+        Value.Dimension => {
+            if v.unit == U_PX {
+                return v.v
+            }
+            return null
+        }
+        Value.Percent => {
+            if v.v == 0.0 {
+                return 0.0
+            }
+            return null
+        }
+        Value.Function => {
+            if v.name != KW_CALC && v.name != KW_CALC_SUM {
+                return null
+            }
+            var all: f64 = 0.0
+            for item in t.values.of(v.list) {
+                let one: ?f64 = t.length_beside_percent(item)
+                if one == null {
+                    return null
+                }
+                all += one
+            }
+            return all
+        }
+        _ => return null
+    }
+}
+
+// `rgb()` and its like whose parts became known.
+fn color_of_call(name: u16, items: List<Value>, mixes: bool) ?ExactColor {
+    var function: ColorFunction = color_function(name)
+    let from: usize
+    if name == KW_COLOR {
+        function = color_space(items[0].keyword()) ?? function
+        from = 1
+    } else {
+        from = 0
+    }
+    let parts: List<Value> = List<Value>.from(items[from..<(from + 3)])
+    if items.len() > from + 3 {
+        return function.known_color(parts, items[from + 3], mixes)
+    }
+    return function.known_color(parts, null, mixes)
+}
+
+// `color-mix(in space, a 30%, b)` of known colours.
+fn (t: StyleTables).mixed(items: List<Value>) ?ExactColor {
+    let a: Value = t.mixed_color(items[1])
+    let b: Value = t.mixed_color(items[2])
+    let first: ExactColor
+    let second: ExactColor
+    match a {
+        Value.Color => first = t.colors[usize(a.id)]
+        _ => return null
+    }
+    match b {
+        Value.Color => second = t.colors[usize(b.id)]
+        _ => return null
+    }
+    var one: f64 = t.mix_share(items[1])
+    var other: f64 = t.mix_share(items[2])
+    if one < 0.0 && other < 0.0 {
+        one = 50.0
+        other = 50.0
+    } else if one < 0.0 {
+        one = 100.0 - other
+    } else if other < 0.0 {
+        other = 100.0 - one
+    }
+    let total: f64 = one + other
+    if total <= 0.0 {
+        return null
+    }
+    let way: []Value = t.values.of(items[0].list_id())
+    let space: ColorFunction = mixing_space(way[1].keyword()) ?? ColorFunction.Oklab
+    let path: HuePath
+    if way.len() > 2 {
+        path = hue_path(way[2].keyword())
+    } else {
+        path = HuePath.Shorter
+    }
+    var made: ExactColor = first.mix_colors(second, other / total, space, path)
+    if total < 100.0 {
+        made.alpha = narrow(f64(made.alpha) * total / 100.0)
+    }
+    if space == ColorFunction.Hsl || space == ColorFunction.Hwb {
+        // They are ways to go, not to say what came out.
+        return made.in_space(ColorFunction.Srgb)
+    }
+    return made
+}
+
+fn hue_path(id: u16) HuePath {
+    match id {
+        KW_LONGER => return HuePath.Longer
+        KW_INCREASING => return HuePath.Increasing
+        KW_DECREASING => return HuePath.Decreasing
+        _ => return HuePath.Shorter
+    }
+}
+
+// `oklch(from red l c h / 50%)` once the origin is known.
+fn (t: mut StyleTables)->relative_color(
+    relative: ColorFunction,
+    name: u16,
+    items: List<Value>,
+    mixes: bool,
+) ?ExactColor {
+    let origin: ExactColor
+    match items[0] {
+        Value.Color => {
+            match items[0] {
+                Value.Color => origin = t.color_at(items[0])
+                _ => return null
+            }
+        }
+        _ => return null
+    }
+    var function: ColorFunction = relative
+    let from: usize
+    if name == KW_COLOR_FROM {
+        function = color_space(items[1].keyword()) ?? relative
+        from = 2
+    } else {
+        from = 1
+    }
+    let base: ExactColor = origin.in_space(function)
+    var parts = List<Value>.new()
+    for i in from..<items.len() {
+        parts->push(t->with_channels(items[i], function, base))
+    }
+    let alpha: ?Value
+    if parts.len() > 3 {
+        alpha = parts[3]
+    } else {
+        alpha = Value.Number{ v: f64(base.alpha) }
+    }
+    let three: List<Value> = List<Value>.from(parts[..<3])
+    let made: ?ExactColor = function.make_exact(three, alpha)
+    if made == null || !mixes || function == ColorFunction.Rgb {
+        return made
+    }
+    // In its own notation, where a part may be `none`, and may be more than what is written can be.
+    var kept: ExactColor = made.in_space(function)
+    let said: ?ExactColor = function.exact_color(three, alpha)
+    if said != null && function != made.function {
+        kept.missing |= said.missing
+    }
+    return kept
+}
+
+fn (t: StyleTables).color_at(v: Value) ExactColor {
+    match v {
+        Value.Color => return t.colors[usize(v.id)]
+        _ => return t.colors[0]
+    }
+}
+
+// The channels' names replaced by the origin's components.
+fn (t: mut StyleTables)->with_channels(v: Value, function: ColorFunction, base: ExactColor) Value {
+    match v {
+        Value.Keyword => {
+            if v.id == KW_NONE {
+                return v
+            }
+            return Value.Number{ v: function.channel(v.id, base) }
+        }
+        Value.Function => {
+            var items = List<Value>.new()
+            for i in 0..<t.values.of(v.list).len() {
+                items->push(t->with_channels(t.values.of(v.list)[i], function, base))
+            }
+            return t->rebuild_math(v.name, items)
+        }
+        _ => return v
+    }
+}
+
+fn (function: ColorFunction).channel(id: u16, base: ExactColor) f64 {
+    let letters: [3]u16
+    match function {
+        ColorFunction.Rgb,
+        ColorFunction.Srgb,
+        ColorFunction.SrgbLinear,
+        ColorFunction.DisplayP3,
+        ColorFunction.DisplayP3Linear,
+        ColorFunction.A98Rgb,
+        ColorFunction.ProphotoRgb,
+        ColorFunction.Rec2020 => letters = [KW_R, KW_G, KW_B]
+        ColorFunction.Hsl => letters = [KW_H, KW_S, KW_L]
+        ColorFunction.Hwb => letters = [KW_H, KW_W, KW_B]
+        ColorFunction.Lab, ColorFunction.Oklab => letters = [KW_L, KW_A, KW_B]
+        ColorFunction.Lch, ColorFunction.Oklch => letters = [KW_L, KW_C, KW_H]
+        ColorFunction.XyzD50, ColorFunction.XyzD65 => letters = [KW_X, KW_Y, KW_Z]
+    }
+    if id == KW_ALPHA {
+        return f64(base.alpha)
+    }
+    if id == letters[0] {
+        return f64(base.c0)
+    }
+    if id == letters[1] {
+        return f64(base.c1)
+    }
+    if id == letters[2] {
+        return f64(base.c2)
+    }
+    return 0.0
+}
+
+// As `make_color`, but relative colours in `rgb()`, `hsl()` and `hwb()` come out as
+// `color(srgb …)`.
+fn (function: ColorFunction).make_exact(parts: List<Value>, alpha: ?Value) ?ExactColor {
+    match function {
+        ColorFunction.Rgb, ColorFunction.Hsl, ColorFunction.Hwb => {}
+        _ => return function.make_color(parts, alpha)
+    }
+    // The alpha goes through the ordinary way, the components aren't rounded.
+    let plain_parts: List<Value> = List<Value>.from([
+        Value.Number{ v: 0.0 },
+        Value.Number{ v: 0.0 },
+        Value.Number{ v: 0.0 },
+    ])
+    let with_alpha: ?ExactColor = ColorFunction.Srgb.make_color(plain_parts, alpha)
+    if with_alpha == null {
+        return null
+    }
+    var c: [3]f64 = [0.0, 0.0, 0.0]
+    var missing: u8 = 0
+    for i in 0..<3 {
+        match parts[i] {
+            Value.Number => c[i] = parts[i].amount()
+            Value.Percent => c[i] = parts[i].amount() * function.whole_of(u32(i)) / 100.0
+            Value.Dimension => c[i] = parts[i].canonical().amount()
+            Value.Keyword => {
+                // Only red, green and blue have their like in what comes out.
+                if function == ColorFunction.Rgb {
+                    missing |= 1 << u8(i)
+                }
+            }
+            _ => return null
+        }
+    }
+    let rgb: Triple
+    match function {
+        ColorFunction.Rgb => rgb = Triple{ x: c[0] / 255.0, y: c[1] / 255.0, z: c[2] / 255.0 }
+        ColorFunction.Hsl => rgb = hsl_to_srgb(c[0] - 360.0 * math::floor(c[0] / 360.0), c[1], c[2])
+        _ => rgb = hwb_to_srgb(c[0] - 360.0 * math::floor(c[0] / 360.0), c[1], c[2])
+    }
+    return ExactColor{
+        function: ColorFunction.Srgb,
+        c0: narrow(rgb.x),
+        c1: narrow(rgb.y),
+        c2: narrow(rgb.z),
+        alpha: with_alpha.alpha,
+        missing: with_alpha.missing | missing,
+    }
+}
+
+// A computed colour with `currentcolor` known: what is painted.
+fn (t: mut StyleTables)->solid(v: Value, current: u32) Value {
+    match v {
+        Value.Color => return v
+        _ => {
+            var m: Measures = Measures.plain()
+            m.current = current
+            return t->compute(v, mut m)
+        }
+    }
+}
+
+fn Measures.plain() Measures {
+    return Measures{
+        em: 16.0,
+        rem: 16.0,
+        ex: 0.5,
+        ch: 0.5,
+        cap: 0.7,
+        ic: 1.0,
+        root_ex: 0.5,
+        root_ch: 0.5,
+        root_cap: 0.7,
+        root_ic: 1.0,
+        line: 18.0,
+        root_line: 18.0,
+        view_width: 0.0,
+        view_height: 0.0,
+        container_width: 0.0,
+        container_height: 0.0,
+        vertical: false,
+        dark: false,
+        current: 0,
+        used: 0,
+        in_mix: false,
+        moves_in_parent: false,
+        fixed_font: false,
+        may_grow: false,
+    }
+}
+
+// ---- by property -----------------------------------------------------------------------
+
+// The sizes of `xx-small` to `xxx-large`, for a default of 16px and for the 13px of `monospace`.
+const NAMED_SIZES: [8]f64 = [9.0, 10.0, 13.0, 16.0, 18.0, 24.0, 32.0, 48.0]
+const NAMED_FIXED_SIZES: [8]f64 = [9.0, 10.0, 12.0, 13.0, 16.0, 20.0, 26.0, 39.0]
+
+// A size that counts in the user's own is at least this large on the screen.
+const SMALLEST_FONT: f64 = 6.0
+
+// The size of the font of an element whose `font-size` is `size`.
+fn font_shown(size: f64, may_grow: bool) f64 {
+    if may_grow && size > 0.0 && size < SMALLEST_FONT {
+        return SMALLEST_FONT
+    }
+    return size
+}
+
+fn named_size(id: u16, fixed: bool) f64 {
+    let i: usize
+    match id {
+        KW_XX_SMALL => i = 0
+        KW_X_SMALL => i = 1
+        KW_SMALL => i = 2
+        KW_LARGE => i = 4
+        KW_X_LARGE => i = 5
+        KW_XX_LARGE => i = 6
+        KW_XXX_LARGE, KW_WEBKIT_XXX_LARGE => i = 7
+        _ => i = 3
+    }
+    if fixed {
+        return NAMED_FIXED_SIZES[i]
+    }
+    return NAMED_SIZES[i]
+}
+
+// `font-size`, in px. `parent` is the parent's.
+fn (t: mut StyleTables)->font_size_of(v: Value, parent: f64, fixed: bool, m: mut Measures) f64 {
+    match v {
+        Value.Keyword => {
+            match v.id {
+                KW_LARGER => return parent * 1.2
+                KW_SMALLER => return parent / 1.2
+                KW_MATH => return parent
+                _ => return named_size(v.id, fixed)
+            }
+        }
+        _ => {}
+    }
+    m.em = parent
+    let computed: Value = t->compute(v, mut m)
+    let size: Length = t->unzoomed_length(computed)
+    return smaller(larger(f64(t.resolve_or_zero(size, narrow(parent))), 0.0), F32_LARGEST)
+}
+
+// A length as it is in values, before `zoom`.
+fn (t: mut StyleTables)->unzoomed_length(v: Value) Length {
+    let zoom: f32 = t.zoom
+    t.zoom = 1.0
+    let made: Length = t->length_of(v)
+    t.zoom = zoom
+    return made
+}
+
+fn (v: Value).weight_of(parent: f64) f64 {
+    match v {
+        Value.Keyword => {
+            match v.id {
+                KW_BOLD => return 700.0
+                KW_BOLDER => {
+                    if parent < 350.0 {
+                        return 400.0
+                    }
+                    if parent < 550.0 {
+                        return 700.0
+                    }
+                    return larger(parent, 900.0)
+                }
+                KW_LIGHTER => {
+                    if parent < 100.0 {
+                        return parent
+                    }
+                    if parent < 550.0 {
+                        return 100.0
+                    }
+                    if parent < 750.0 {
+                        return 400.0
+                    }
+                    return 700.0
+                }
+                _ => return 400.0
+            }
+        }
+        _ => return quarters(bounded(v.amount(), 1.0, 1000.0))
+    }
+}
+
+// `oblique` with its angle in quarters. Fourteen degrees go without saying.
+fn (t: mut StyleTables)->slant_in_quarters(v: Value) Value {
+    match v {
+        Value.List => {}
+        _ => return v
+    }
+    let angle: f64 = quarters(t.items_of(v)[1].canonical().amount())
+    if angle == 0.0 {
+        return word(KW_NORMAL)
+    }
+    if angle == 14.0 {
+        return word(KW_OBLIQUE)
+    }
+    return t->spaced([word(KW_OBLIQUE), Value.Dimension{ v: angle, unit: U_DEG }])
+}
+
+// A number, or a percentage as one.
+fn (v: Value).canonical_share() f64 {
+    match v {
+        Value.Percent => return v.v / 100.0
+        _ => return v.amount()
+    }
+}
+
+fn (v: Value).stretch_of() Value {
+    let share: f64
+    match v.keyword() {
+        0 => return v.with_amount(quarters(bounded(v.amount(), 0.0, 8191.75)))
+        KW_ULTRA_CONDENSED => share = 50.0
+        KW_EXTRA_CONDENSED => share = 62.5
+        KW_CONDENSED => share = 75.0
+        KW_SEMI_CONDENSED => share = 87.5
+        KW_SEMI_EXPANDED => share = 112.5
+        KW_EXPANDED => share = 125.0
+        KW_EXTRA_EXPANDED => share = 150.0
+        KW_ULTRA_EXPANDED => share = 200.0
+        _ => share = 100.0
+    }
+    return Value.Percent{ v: share }
+}
+
+// Widths of borders and outlines: whole device px, but never less than one of them.
+fn (v: Value).named_width() f64 {
+    match v.keyword() {
+        KW_THIN => return 1.0
+        KW_MEDIUM => return 3.0
+        KW_THICK => return 5.0
+        _ => return larger(v.amount(), 0.0)
+    }
+}
+
+// A length as layout keeps it: 64ths of a px of the screen.
+fn (v: Value).in_64ths(scale: f64) Value {
+    let size: f64 = bounded(v.amount() * scale, -33554432.0, 33554432.0)
+    return px(math::floor(size * 64.0) / 64.0 / scale)
+}
+
+// A line's width in whole px of the screen, one at least.
+fn (v: Value).line_width_of(scale: f64) Value {
+    var width: f64 = v.named_width()
+    if width > 0.0 {
+        let device: f64 = width * scale
+        if device < 1.0 {
+            width = 1.0 / scale
+        } else {
+            width = math::floor(device) / scale
+        }
+    }
+    return px(width)
+}
+
+// A list where the layers that a shorthand left out have the initial value.
+fn (t: mut StyleTables)->with_initials(property: u16, v: Value) Value {
+    match v {
+        Value.List => {
+            if !t.values.of(v.id).contains(word(KW_INITIAL)) {
+                return v
+            }
+            var items: List<Value> = List<Value>.from(t.values.of(v.id))
+            let usual: Value = t.first_of(t.initials[usize(property)])
+            for i in 0..<items.len() {
+                if items[i].is_keyword(KW_INITIAL) {
+                    items[i] = usual
+                }
+            }
+            return t->with_commas(items)
+        }
+        _ => return v
+    }
+}
+
+// The computed value of a property that needs no other property's than the fonts'. The rest is done
+// by the caller.
+fn (t: mut StyleTables)->compute_property(
+    property: u16,
+    specified: Value,
+    m: mut Measures,
+    scale: f64,
+) Value {
+    let types: u32 = PROPERTY_TYPES[usize(property)]
+    var v: Value = specified
+    if (types & TAKES_LIST) != 0 {
+        v = t->with_initials(property, specified)
+    }
+    if t.is_fluid(v) {
+        v = t->one_percent(t->compute(v, mut m), false)
+    }
+    match property {
+        P_FONT_STRETCH => return v.stretch_of()
+        P_FONT_STYLE => return t->slant_in_quarters(v)
+        P_BORDER_TOP_WIDTH,
+        P_BORDER_RIGHT_WIDTH,
+        P_BORDER_BOTTOM_WIDTH,
+        P_BORDER_LEFT_WIDTH,
+        P_OUTLINE_WIDTH,
+        P_COLUMN_RULE_WIDTH => return v.line_width_of(scale)
+        P_OUTLINE_OFFSET => return v.in_64ths(scale)
+        P_WEBKIT_TEXT_STROKE_WIDTH => return px(v.named_width())
+        P_LINE_HEIGHT => {
+            // Of the element's own font size, unlike a number for the children too.
+            match v {
+                Value.Percent => {
+                    // Whole ones, of the font that is there.
+                    let share: f64 = math::trunc(v.v)
+                    return px(font_shown(m.em, m.may_grow) * share / 100.0)
+                }
+                Value.Function => {
+                    let size: f64 = t->font_size_of(v, font_shown(m.em, m.may_grow), false, mut m)
+                    return px(size).in_64ths(scale)
+                }
+                _ => {}
+            }
+        }
+        P_WORD_SPACING => {
+            if v.is_keyword(KW_NORMAL) {
+                return px(0.0)
+            }
+        }
+        P_LETTER_SPACING => {
+            if v == px(0.0) {
+                return word(KW_NORMAL)
+            }
+        }
+        P_BASELINE_SHIFT => {
+            if v.is_keyword(KW_BASELINE) {
+                return px(0.0)
+            }
+        }
+        P_OPACITY, P_FILL_OPACITY, P_STROKE_OPACITY, P_STOP_OPACITY, P_FLOOD_OPACITY => {
+            if t.moving {
+                if v.keyword() != 0 {
+                    return v
+                }
+                return Value.Number{ v: v.canonical_share() }
+            }
+            match v {
+                Value.Percent => return Value.Number{ v: bounded(v.v / 100.0, 0.0, 1.0) }
+                Value.Number => return Value.Number{ v: bounded(v.v, 0.0, 1.0) }
+                _ => return v
+            }
+        }
+        P_OVERFLOW_X, P_OVERFLOW_Y => {
+            if v.is_keyword(KW_OVERLAY) {
+                return word(KW_AUTO)
+            }
+        }
+        P_CURSOR => return v.plain_cursor()
+        P_STROKE_DASHARRAY => {
+            if v.is_keyword(KW_NONE) {
+                return v
+            }
+            var items: List<Value> = t.items_of(v)
+            for i in 0..<items.len() {
+                match items[i] {
+                    Value.Number => items[i] = px(items[i].amount())
+                    _ => {}
+                }
+            }
+            return t->with_commas(items)
+        }
+        P_BOX_SHADOW, P_TEXT_SHADOW => {
+            if v.is_keyword(KW_NONE) {
+                return v
+            }
+            var items = List<Value>.new()
+            for one in t.items_of(v) {
+                items->push(t->full_shadow(one, 3 + usize(property == P_BOX_SHADOW)))
+            }
+            return t->with_commas(items)
+        }
+        P_FILTER, P_BACKDROP_FILTER => {
+            var items: List<Value> = t.items_of(v)
+            var changed = false
+            for i in 0..<items.len() {
+                let one: Value = items[i]
+                match one {
+                    Value.Function => {
+                        items[i] = t->computed_filter(one.name, one.list)
+                        changed = true
+                    }
+                    _ => {}
+                }
+            }
+            if changed {
+                return t->spaced(items)
+            }
+        }
+        P_TEXT_ALIGN => {
+            if v.is_keyword(KW_WEBKIT_AUTO) {
+                return word(KW_START)
+            }
+        }
+        P_BACKGROUND_POSITION_X,
+        P_BACKGROUND_POSITION_Y,
+        P_WEBKIT_MASK_POSITION_X,
+        P_WEBKIT_MASK_POSITION_Y => {
+            var items: List<Value> = t.items_of(v)
+            for i in 0..<items.len() {
+                items[i] = t->computed_axis(items[i])
+            }
+            return t->with_commas(items)
+        }
+        P_OBJECT_POSITION, P_OFFSET_ANCHOR, P_OFFSET_POSITION, P_PERSPECTIVE_ORIGIN => {
+            return t->computed_place(v)
+        }
+        P_TRANSFORM_ORIGIN => {
+            var axes: List<Value> = t.items_of(v)
+            for i in 0..<axes.len() {
+                axes[i] = t->computed_axis(axes[i])
+            }
+            return t->spaced(axes)
+        }
+        P_ANIMATION_TIMING_FUNCTION, P_TRANSITION_TIMING_FUNCTION => {
+            var items: List<Value> = t.items_of(v)
+            for i in 0..<items.len() {
+                match items[i].keyword() {
+                    KW_STEP_START => {
+                        items[i] = t->call(KW_STEPS, [Value.Number{ v: 1.0 }, word(KW_START)])
+                    }
+                    KW_STEP_END => items[i] = t->call(KW_STEPS, [Value.Number{ v: 1.0 }])
+                    _ => {
+                        if items[i].is_call(KW_STEPS) {
+                            items[i] = t->each_number(items[i], Range.WholeFromOne)
+                        }
+                    }
+                }
+            }
+            return t->with_commas(items)
+        }
+        P_CLIP_PATH, P_OFFSET_PATH, P_D => return t->computed_path(v)
+        P_WEBKIT_BORDER_HORIZONTAL_SPACING, P_WEBKIT_BORDER_VERTICAL_SPACING => {
+            // Whole px of the screen.
+            return px(math::floor(larger(v.amount(), 0.0) * scale + 0.0001) / scale)
+        }
+        P_BACKGROUND_SIZE,
+        P_MASK_SIZE,
+        P_BORDER_IMAGE_WIDTH,
+        P_BORDER_IMAGE_OUTSET,
+        P_WEBKIT_MASK_BOX_IMAGE_WIDTH,
+        P_WEBKIT_MASK_BOX_IMAGE_OUTSET,
+        P_CONTAIN_INTRINSIC_WIDTH,
+        P_CONTAIN_INTRINSIC_HEIGHT,
+        P_CONTAIN_INTRINSIC_INLINE_SIZE,
+        P_CONTAIN_INTRINSIC_BLOCK_SIZE,
+        P_GRID_TEMPLATE_COLUMNS,
+        P_GRID_TEMPLATE_ROWS,
+        P_GRID_AUTO_COLUMNS,
+        P_GRID_AUTO_ROWS,
+        P_ANIMATION_DURATION,
+        P_TRANSITION_DURATION,
+        P_ANIMATION_ITERATION_COUNT,
+        P_BORDER_TOP_LEFT_RADIUS,
+        P_BORDER_TOP_RIGHT_RADIUS,
+        P_BORDER_BOTTOM_RIGHT_RADIUS,
+        P_BORDER_BOTTOM_LEFT_RADIUS,
+        P_ASPECT_RATIO => return t->each_number(v, Range.FromZero)
+        P_FONT_SIZE_ADJUST => return t->each_number(t->own_aspect(v, mut m), Range.FromZero)
+        P_FONT_VARIANT_LIGATURES => return t->in_word_order(v, LIGATURE_WORDS)
+        P_FONT_VARIANT_NUMERIC => return t->in_word_order(v, NUMERIC_WORDS)
+        P_FONT_PALETTE => return t->computed_palette(v)
+        P_BORDER_IMAGE_SLICE, P_WEBKIT_MASK_BOX_IMAGE_SLICE => {
+            return t->each_number(v, Range.WholeFromZero)
+        }
+        P_HYPHENATE_LIMIT_CHARS => return t->each_number(v, Range.WholeByte)
+        P_INITIAL_LETTER => {
+            // The height is any number, how far it sinks a whole one.
+            var parts: List<Value> = t.items_of(v)
+            if parts.len() > 1 {
+                parts[1] = t->each_number(parts[1], Range.WholeFromOne)
+            }
+            return t->single_or_spaced(parts)
+        }
+        P_FONT_FEATURE_SETTINGS => return t->in_tag_order(t->each_number(v, Range.Whole))
+        P_FONT_VARIATION_SETTINGS => return t->in_tag_order(v)
+        P_COUNTER_RESET, P_COUNTER_INCREMENT, P_COUNTER_SET => return t->each_number(v, Range.Whole)
+        P_MATH_DEPTH => return t->each_number(v, Range.WholeShort)
+        P_SCALE => {
+            if v.is_keyword(KW_NONE) {
+                return v
+            }
+            var axes: List<Value> = t.items_of(v)
+            for i in 0..<axes.len() {
+                let one: Value = axes[i]
+                match one {
+                    Value.Percent => axes[i] = Value.Number{ v: one.v / 100.0 }
+                    _ => {}
+                }
+            }
+            return t->single_or_spaced(axes)
+        }
+        P_SHAPE_IMAGE_THRESHOLD => {
+            match v {
+                Value.Percent => return Value.Number{ v: bounded(v.v / 100.0, 0.0, 1.0) }
+                _ => return Value.Number{ v: bounded(v.amount(), 0.0, 1.0) }
+            }
+        }
+        P_GRID_ROW_START, P_GRID_ROW_END, P_GRID_COLUMN_START, P_GRID_COLUMN_END => {
+            let whole: Value = t->each_number(v, Range.WholeLine)
+            var parts: List<Value> = t.items_of(whole)
+            for i in 0..<parts.len() {
+                match parts[i] {
+                    Value.Dimension => parts[i] = whole_number(property, parts[i].amount())
+                    _ => {}
+                }
+            }
+            return t->single_or_spaced(parts)
+        }
+        P_OFFSET_ROTATE => {
+            // The angle is always written.
+            if v.is_keyword(KW_AUTO) || v.is_keyword(KW_REVERSE) {
+                return t->spaced([v, Value.Dimension{ v: 0.0, unit: U_DEG }])
+            }
+        }
+        P_ZOOM => {
+            match v {
+                Value.Keyword => return Value.Number{ v: 1.0 }
+                Value.Percent => return Value.Number{ v: v.v / 100.0 }
+                _ => {
+                    if v.amount() <= 0.0 {
+                        return Value.Number{ v: 1.0 }
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    match v {
+        Value.Number => {
+            // Results of math are brought into the property's range.
+            if (types & TAKES_INTEGER) != 0 && (types & TAKES_NUMBER) == 0 {
+                var x: f64 = math::floor(v.v + 0.5)
+                if (types & TAKES_FROM_ONE) != 0 {
+                    x = larger(x, 1.0)
+                }
+                return whole_number(property, x)
+            }
+            if (types & TAKES_NO_NEGATIVE) != 0 && v.v < 0.0 {
+                return Value.Number{ v: 0.0 }
+            }
+        }
+        Value.Percent, Value.Dimension => {
+            if (types & TAKES_NO_NEGATIVE) != 0 && v.amount() < 0.0 {
+                return v.with_amount(0.0)
+            }
+            if (types & TAKES_INTEGER) != 0 {
+                return whole_number(property, v.amount())
+            }
+        }
+        _ => {}
+    }
+    return v
+}
+
+// What a property keeps of an integer: Chromium holds some in 16 bits, and all but `z-index` and
+// counters are numbers from then on, which text shows with six digits.
+fn whole_number(property: u16, x: f64) Value {
+    match property {
+        P_COLUMN_COUNT => return Value.Number{ v: math::min(x, 65535.0) }
+        P_ORPHANS, P_WIDOWS => return Value.Number{ v: math::min(x, 32767.0) }
+        P_Z_INDEX => {
+            if x >= 1000000.0 || x <= -1000000.0 {
+                return Value.Dimension{
+                    v: bounded(x, -2147483648.0, 2147483647.0),
+                    unit: U_INTEGER,
+                }
+            }
+        }
+        _ => {}
+    }
+    return Value.Number{ v: x }
+}
+
+// What the results of math inside a value are brought into. Written numbers out of it are no value
+// at all. The tag at the front of a setting of a font.
+fn (t: StyleTables).tag_of(setting: Value) String {
+    var tag: Value = setting
+    match setting {
+        Value.List => tag = t.values.of(setting.id)[0]
+        _ => {}
+    }
+    match tag {
+        Value.Text => return t.texts[usize(tag.id)].clone()
+        _ => return ""
+    }
+}
+
+// Settings of a font, sorted by their tags; the last of those with the same one counts.
+fn (t: mut StyleTables)->in_tag_order(v: Value) Value {
+    if v.keyword() != 0 {
+        return v
+    }
+    let given: List<Value> = t.layers_in(v)
+    var is_sorted = true
+    for i in 1..<given.len() {
+        if t.tag_of(given[i - 1]) >= t.tag_of(given[i]) {
+            is_sorted = false
+            break
+        }
+    }
+    if is_sorted {
+        return v
+    }
+    var out = List<Value>.new()
+    for one in given {
+        let tag: String = t.tag_of(one)
+        var at: usize = 0
+        for at < out.len() && t.tag_of(out[at]) < tag {
+            at += 1
+        }
+        if at < out.len() && t.tag_of(out[at]) == tag {
+            out[at] = one
+        } else {
+            out->insert_at(at, one)
+        }
+    }
+    return t->with_commas(out)
+}
+
+enum Range implements std::Equality {
+    FromZero,
+    Whole,
+    WholeFromZero,
+    WholeFromOne,
+    // From 1 to 255
+    WholeByte,
+    // At most 32767
+    WholeShort,
+    // A line of a grid
+    WholeLine,
+}
+
+fn (range: Range).holding(x: f64) f64 {
+    match range {
+        Range.FromZero => return larger(x, 0.0)
+        Range.Whole => return bounded(math::floor(x + 0.5), -2147483648.0, 2147483647.0)
+        Range.WholeByte => return bounded(math::floor(x + 0.5), 1.0, 255.0)
+        Range.WholeShort => return math::min(math::floor(x + 0.5), 32767.0)
+        Range.WholeLine => return bounded(math::floor(x + 0.5), -10000000.0, 10000000.0)
+        Range.WholeFromZero => return larger(math::floor(x + 0.5), 0.0)
+        Range.WholeFromOne => return larger(math::floor(x + 0.5), 1.0)
+    }
+}
+
+// The value with each number in it brought into the range.
+fn (t: mut StyleTables)->each_number(v: Value, range: Range) Value {
+    if t.is_within(v, range) {
+        return v
+    }
+    let list: u32
+    match v {
+        Value.List => list = v.id
+        Value.Function => list = v.list
+        _ => {
+            let x: f64 = range.holding(v.amount())
+            if range == Range.Whole {
+                return whole_number(P_Z_INDEX, x)
+            }
+            return v.with_amount(x)
+        }
+    }
+    var items = List<Value>.new()
+    for i in 0..<t.values.of(list).len() {
+        let item: Value = t.values.of(list)[i]
+        items->push(t->each_number(item, range))
+    }
+    let separator: Separator = t.values.lists[usize(list)].separator
+    let made: u32 = t->list(separator, items)
+    match v {
+        Value.Function => return Value.Function{ name: v.name, list: made }
+        _ => return Value.List{ id: made }
+    }
+}
+
+fn (t: StyleTables).is_within(v: Value, range: Range) bool {
+    let list: u32
+    match v {
+        Value.Number, Value.Percent, Value.Dimension => {
+            return range.holding(v.amount()) == v.amount()
+        }
+        Value.List => list = v.id
+        Value.Function => {
+            if v.is_math() {
+                return true
+            }
+            list = v.list
+        }
+        _ => return true
+    }
+    for one in t.values.of(list) {
+        if !t.is_within(one, range) {
+            return false
+        }
+    }
+    return true
+}
+
+// A filter with its amount as a number, the usual one when it was left out.
+fn (t: mut StyleTables)->computed_filter(name: u16, list: u32) Value {
+    if name == KW_DROP_SHADOW {
+        let full: Value = t->full_shadow(t.values.of(list)[0], 3)
+        return t->call_spaced(KW_DROP_SHADOW, t.items_of(full))
+    }
+    let amount: ?Value
+    if t.values.of(list).len() > 0 {
+        amount = t.values.of(list)[0]
+    } else {
+        amount = null
+    }
+    match name {
+        KW_BLUR => {
+            let radius: Value = amount ?? px(0.0)
+            return t->call(name, [t->each_number(radius, Range.FromZero)])
+        }
+        KW_HUE_ROTATE => {
+            let angle: Value = amount ?? Value.Dimension{ v: 0.0, unit: U_DEG }
+            return t->call(name, [angle])
+        }
+        KW_BRIGHTNESS, KW_CONTRAST, KW_SATURATE, KW_GRAYSCALE, KW_INVERT, KW_OPACITY, KW_SEPIA => {}
+        _ => return Value.Function{ name: name, list: list }
+    }
+    let given: Value = amount ?? Value.Number{ v: 1.0 }
+    var x: f64 = given.amount()
+    match given {
+        Value.Percent => x /= 100.0
+        Value.Function => return t->call(name, [given])
+        _ => {}
+    }
+    let most: f64
+    match name {
+        KW_BRIGHTNESS, KW_CONTRAST, KW_SATURATE => most = F32_LARGEST
+        _ => most = 1.0
+    }
+    return t->call(name, [Value.Number{ v: bounded(x, 0.0, most) }])
+}
+
+// One axis of a place, from the start: `right 10px` is `calc(100% - 10px)`.
+fn (t: mut StyleTables)->computed_axis(v: Value) Value {
+    match v {
+        Value.Keyword => {
+            match v.id {
+                KW_LEFT, KW_TOP => return Value.Percent{ v: 0.0 }
+                KW_RIGHT, KW_BOTTOM => return Value.Percent{ v: 100.0 }
+                KW_CENTER => return Value.Percent{ v: 50.0 }
+                _ => return v
+            }
+        }
+        Value.List => {
+            let side: Value = t.values.of(v.id)[0]
+            let offset: Value = t.values.of(v.id)[1]
+            if side.is_keyword(KW_RIGHT) || side.is_keyword(KW_BOTTOM) {
+                return t->from_far_side(offset)
+            }
+            return offset
+        }
+        _ => return v
+    }
+}
+
+fn (t: mut StyleTables)->computed_place(v: Value) Value {
+    let axes: List<Value> = t.items_of(v)
+    if axes.len() != 2 {
+        return v
+    }
+    let x: Value = t->computed_axis(axes[0])
+    let y: Value = t->computed_axis(axes[1])
+    return t->spaced([x, y])
+}
+
+// `path()` with places from the start of its box, not from the point before.
+fn (t: mut StyleTables)->computed_path(v: Value) Value {
+    let call: Value = t.side(v, 0)
+    let made: Value
+    match call.call_name() {
+        KW_PATH => {
+            var parts: List<Value> = t.items_of_call(call)
+            let last: usize = parts.len() - 1
+            let path: String = absolute_path(t.texts[usize(parts[last].text_id())])
+            parts[last] = Value.Text{ id: t->text(path) }
+            made = t->call(KW_PATH, parts)
+        }
+        KW_RECT, KW_XYWH => {
+            // An `inset()` from here on.
+            let sides: List<Value> = List<Value>.from(t->inset_sides(call)[..<4])
+            var parts: List<Value> = List<Value>.from([t->single_or_spaced(shortest_sides(sides))])
+            let given: List<Value> = t.items_of_call(call)
+            for i in 4..<given.len() {
+                // `round` and the radii
+                parts->push(given[i])
+            }
+            made = t->call_spaced(KW_INSET, parts)
+        }
+        KW_RAY => {
+            var parts: List<Value> = t.items_of_call(call)
+            for i in 1..<parts.len() {
+                if parts[i - 1].is_keyword(KW_AT) {
+                    parts[i] = t->computed_start(parts[i])
+                }
+            }
+            made = t->call_spaced(KW_RAY, parts)
+        }
+        _ => return v
+    }
+    match v {
+        Value.List => {
+            var items: List<Value> = t.items_of(v)
+            items[0] = made
+            return t->spaced(items)
+        }
+        _ => return made
+    }
+}
+
+// Where a ray starts: words are distances, from the start where they can be.
+fn (t: mut StyleTables)->computed_start(place: Value) Value {
+    var axes: List<Value> = t.items_of(place)
+    for i in 0..<axes.len() {
+        let axis: Value = axes[i]
+        match axis {
+            Value.Keyword => {
+                match axis.id {
+                    KW_LEFT, KW_TOP => axes[i] = px(0.0)
+                    KW_RIGHT, KW_BOTTOM => axes[i] = t->spaced([axis, px(0.0)])
+                    _ => axes[i] = t->computed_axis(axis)
+                }
+            }
+            Value.List => {
+                let parts: List<Value> = t.items_of(axis)
+                if parts[0].is_keyword(KW_LEFT) || parts[0].is_keyword(KW_TOP) {
+                    axes[i] = parts[1]
+                }
+            }
+            _ => {}
+        }
+    }
+    return t->spaced(axes)
+}
+
+// The gradients of a value with their places from the start.
+fn (t: mut StyleTables)->computed_gradients(v: Value) Value {
+    match v {
+        Value.List => {
+            let separator: Separator = t.values.lists[usize(v.id)].separator
+            var items: List<Value> = t.items_of(v)
+            for i in 0..<items.len() {
+                items[i] = t->computed_gradients(items[i])
+            }
+            return Value.List{ id: t->list(separator, items) }
+        }
+        Value.Function => {
+            match v.name {
+                KW_RADIAL_GRADIENT,
+                KW_REPEATING_RADIAL_GRADIENT,
+                KW_CONIC_GRADIENT,
+                KW_REPEATING_CONIC_GRADIENT => {
+                    var items: List<Value> = t.items_of_call(v)
+                    var prelude: List<Value> = t.items_of(items[0])
+                    for i in 1..<prelude.len() {
+                        if prelude[i - 1].is_keyword(KW_AT) {
+                            prelude[i] = t->computed_place(prelude[i])
+                            items[0] = t->spaced(prelude)
+                            return t->call(v.name, items)
+                        }
+                    }
+                }
+                KW_CROSS_FADE, KW_WEBKIT_CROSS_FADE, KW_IMAGE_SET => {
+                    var items: List<Value> = t.items_of_call(v)
+                    for i in 0..<items.len() {
+                        items[i] = t->computed_gradients(items[i])
+                    }
+                    return t->call(v.name, items)
+                }
+                _ => {}
+            }
+            return v
+        }
+        _ => return v
+    }
+}
+
+// A shadow with its colour and all of its lengths.
+fn (t: mut StyleTables)->full_shadow(v: Value, lengths: usize) Value {
+    var made: List<Value> = List<Value>.from([word(KW_CURRENTCOLOR)])
+    var inset = false
+    for item in t.items_of(v) {
+        match item {
+            Value.Dimension => made->push(item)
+            Value.Empty => {}
+            _ => {
+                if item.is_keyword(KW_INSET) {
+                    inset = true
+                } else {
+                    made[0] = item
+                }
+            }
+        }
+    }
+    for made.len() < lengths + 1 {
+        made->push(px(0.0))
+    }
+    if made[3].amount() < 0.0 {
+        made[3] = px(0.0)
+    }
+    if inset {
+        made->push(word(KW_INSET))
+    }
+    return t->spaced(made)
+}
+
+fn (v: Value).plain_cursor() Value {
+    match v.keyword() {
+        KW_WEBKIT_GRAB => return word(KW_GRAB)
+        KW_WEBKIT_GRABBING => return word(KW_GRABBING)
+        KW_WEBKIT_ZOOM_IN => return word(KW_ZOOM_IN)
+        KW_WEBKIT_ZOOM_OUT => return word(KW_ZOOM_OUT)
+        _ => return v
+    }
+}
+
+// The display of a box that a float, a position or a flex container makes a block.
+fn blockified(id: u16) u16 {
+    match id {
+        KW_INLINE, KW_INLINE_BLOCK, KW_RUBY_TEXT => return KW_BLOCK
+        KW_TABLE_ROW_GROUP,
+        KW_TABLE_HEADER_GROUP,
+        KW_TABLE_FOOTER_GROUP,
+        KW_TABLE_ROW,
+        KW_TABLE_CELL,
+        KW_TABLE_COLUMN_GROUP,
+        KW_TABLE_COLUMN,
+        KW_TABLE_CAPTION => return KW_BLOCK
+        KW_INLINE_TABLE => return KW_TABLE
+        KW_INLINE_FLEX => return KW_FLEX
+        KW_INLINE_GRID => return KW_GRID
+        KW_WEBKIT_INLINE_BOX => return KW_WEBKIT_BOX
+        KW_INLINE_LIST_ITEM => return KW_LIST_ITEM
+        KW_INLINE_FLOW_ROOT_LIST_ITEM => return KW_FLOW_ROOT_LIST_ITEM
+        KW_RUBY => return KW_BLOCK_RUBY
+        KW_MATH => return KW_BLOCK_MATH
+        _ => return id
+    }
+}
+
+// `from-font`: the aspect that the font itself has.
+fn (t: mut StyleTables)->own_aspect(v: Value, m: mut Measures) Value {
+    if v.is_keyword(KW_FROM_FONT) {
+        m.used |= USES_FONT_METRICS
+        return Value.Number{ v: m.ex }
+    }
+    var items: List<Value> = t.items_of(v)
+    if items.len() != 2 || !items[1].is_keyword(KW_FROM_FONT) {
+        return v
+    }
+    m.used |= USES_FONT_METRICS
+    let share: f64
+    match items[0].keyword() {
+        KW_CAP_HEIGHT => share = m.cap
+        KW_CH_WIDTH => share = m.ch
+        _ => share = m.ic
+    }
+    items[1] = Value.Number{ v: share }
+    return t->spaced(items)
+}
+
+const LIGATURE_WORDS: [8]u16 = [
+    KW_COMMON_LIGATURES,
+    KW_NO_COMMON_LIGATURES,
+    KW_DISCRETIONARY_LIGATURES,
+    KW_NO_DISCRETIONARY_LIGATURES,
+    KW_HISTORICAL_LIGATURES,
+    KW_NO_HISTORICAL_LIGATURES,
+    KW_CONTEXTUAL,
+    KW_NO_CONTEXTUAL,
+]
+
+const NUMERIC_WORDS: [8]u16 = [
+    KW_LINING_NUMS,
+    KW_OLDSTYLE_NUMS,
+    KW_PROPORTIONAL_NUMS,
+    KW_TABULAR_NUMS,
+    KW_DIAGONAL_FRACTIONS,
+    KW_STACKED_FRACTIONS,
+    KW_ORDINAL,
+    KW_SLASHED_ZERO,
+]
+
+fn (t: mut StyleTables)->in_word_order(v: Value, order: []u16) Value {
+    let given: List<Value> = t.items_of(v)
+    if given.len() < 2 {
+        return v
+    }
+    var items = List<Value>.new()
+    for id in order {
+        for one in given {
+            if one.is_keyword(id) {
+                items->push(one)
+            }
+        }
+    }
+    return t->spaced(items)
+}
+
+// A mix of palettes with its shares worked out.
+fn (t: mut StyleTables)->computed_palette(v: Value) Value {
+    let list: u32
+    match v {
+        Value.Function => list = v.list
+        _ => return v
+    }
+    let items: List<Value> = t.values.of(list).clone()
+    var sides = List<Value>.new()
+    var shares: List<?Value> = List<?Value>.new()
+    for i in 1..<items.len() {
+        let parts: List<Value> = t.items_of(items[i])
+        sides->push(t->computed_palette(parts[0]))
+        if parts.len() < 2 {
+            shares->push(null)
+        } else {
+            shares->push(Value.Percent{ v: bounded(t.inner_term(parts[1]).amount(), 0.0, 100.0) })
+        }
+    }
+    return t->mixed_palettes(items[0], sides, shares[0], shares[1])
+}

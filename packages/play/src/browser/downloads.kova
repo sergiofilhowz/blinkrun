@@ -1,0 +1,246 @@
+import net::form
+import net::url
+import play::os
+
+// Files that pages give away. They stay in memory until the test wants them on disk.
+
+struct DownloadWish {
+    op: u32,
+    command: String,
+    path: String,
+}
+
+struct Download {
+    page: u32,
+    context: u32,
+    url: String,
+    // `<a download="…">`
+    name: String,
+    // The test has heard of it: that waits for the head of the answer, which may have another name
+    // for it.
+    is_told: bool,
+    is_deleted: bool,
+    // The request whose body it is; 0: all of it is here.
+    fetch: u32,
+    bytes: List<u8>,
+    is_over: bool,
+    failure: String,
+    // Where it lies once it was written.
+    path: String,
+    wishes: List<DownloadWish>,
+}
+
+fn (b: mut Browser)->begin_download(
+    page: u32,
+    fetch: u32,
+    bytes: own List<u8>,
+    url: String,
+    name: String,
+) {
+    let it: ?Page = b.pages.get(page)
+    if it == null {
+        return
+    }
+    let context: u32 = it.context
+    let record: u32 = it.finals.get(fetch) ?? fetch
+    let id: u32 = b->take_id()
+    b.downloads->put(
+        id,
+        Download{
+            page: page,
+            context: context,
+            url: url.clone(),
+            name: name.clone(),
+            is_told: false,
+            is_deleted: false,
+            fetch: record,
+            bytes: own bytes,
+            is_over: fetch == 0,
+            failure: "",
+            path: "",
+            wishes: List<DownloadWish>.new(),
+        },
+    )
+    b->tell_of_download(id)
+}
+
+// Says its name as soon as that is known.
+fn (b: mut Browser)->tell_of_download(id: u32) {
+    let it: ?mut Download = mut b.downloads->get(id)
+    if it == null || it.is_told {
+        return
+    }
+    var address: String = it.url.clone()
+    let disposition: ?String
+    var kind: String = ""
+    if it.fetch != 0 {
+        let context: ?Context = b.contexts.get(it.context)
+        if context == null {
+            return
+        }
+        let r: ?Exchange = context.records.get(it.fetch)
+        if r == null || r.reply == null {
+            return
+        }
+        address = r.reply.url.clone()
+        disposition = r.reply.headers.get("content-disposition")
+        kind = (r.reply.headers.first("content-type") ?? "").clone()
+    } else {
+        disposition = null
+    }
+    it.is_told = true
+    let page: u32 = it.page
+    if it.fetch == 0 && address.starts_with("blob:") {
+        // What has no name is called after the end of its address and its type.
+        let context: ?Context = b.contexts.get(it.context)
+        if context != null {
+            for blob in context.shared.blob_urls {
+                if blob.url == address {
+                    kind = blob.blob.mime.clone()
+                }
+            }
+        }
+    }
+    let parsed: ?url::Url = url::Url.parse(address.trim_prefix("blob:"), null)
+    let name: String
+    if parsed == null {
+        name = it.name.clone()
+    } else {
+        name = form::download_name(disposition, it.name, parsed, kind)
+    }
+    var data = Record.new()
+    data->number("download", f64(id))
+    data->text("url", address)
+    data->text("suggestedFilename", name)
+    b->trace_download(page, address, name)
+    b.ways->say("download", u64(page), data->data())
+}
+
+// `N.download`
+pub fn (b: mut Browser)->wish_of_download(op: u32, id: u32, command: String, path: String) {
+    let it: ?mut Download = mut b.downloads->get(id)
+    if it == null || it.is_deleted {
+        b.ways->fail(op, Failure.plain("Target page, context or browser has been closed"))
+        return
+    }
+    if command == "cancel" {
+        if !it.is_over {
+            it.is_over = true
+            it.failure = "canceled"
+        }
+        b.ways->settle(op, Data.Null)
+        return
+    }
+    it.wishes->push(DownloadWish{ op: op, command: command.clone(), path: path.clone() })
+}
+
+// Downloads that are whole, and what is wanted of them.
+fn (b: mut Browser)->look_after_downloads() {
+    var ready = List<u32>.new()
+    var untold = List<u32>.new()
+    for entry in b.downloads.entries() {
+        if !entry.value.is_told {
+            untold->push(entry.key)
+        }
+        if entry.value.wishes.len() > 0 {
+            ready->push(entry.key)
+        }
+    }
+    for id in untold {
+        b->tell_of_download(id)
+    }
+    for id in ready {
+        let it: ?mut Download = mut b.downloads->get(id)
+        if it == null {
+            continue
+        }
+        if !it.is_over {
+            let context: ?Context = b.contexts.get(it.context)
+            if context == null {
+                it.is_over = true
+                it.failure = "canceled"
+            } else {
+                let body: ?Exchange = context.records.get(it.fetch)
+                if body == null {
+                    it.is_over = true
+                    it.failure = "canceled"
+                } else if body.is_over {
+                    it.is_over = true
+                    if !body.is_whole {
+                        it.failure = body.failure.clone()
+                    }
+                    it.bytes = body.received.clone()
+                }
+            }
+        }
+        if it.is_over {
+            for let wish = it.wishes->pop_first() {
+                it->grant(mut b.ways, id, wish)
+            }
+        }
+    }
+}
+
+// The downloads of a context go with it.
+fn (b: mut Browser)->drop_downloads(context: u32) {
+    var its = List<u32>.new()
+    for entry in b.downloads.entries() {
+        if entry.value.context == context {
+            its->push(entry.key)
+        }
+    }
+    for id in its {
+        let it: ?Download = b.downloads->remove(id)
+        if it != null && it.path != "" && os::remove(it.path).error == null {
+            // The folder goes with its last file.
+            if os::remove_directory(artifacts_folder()).error != null {}
+        }
+    }
+}
+
+// Where files lie that the test asks for without saying where.
+fn artifacts_folder() String {
+    return "${os::temporary_folder()}/blinkrun-artifacts-${os::pid()}"
+}
+
+const WRITE_NEW: i32 = 0o1101
+
+fn (d: mut Download)->grant(w: mut Ways, id: u32, wish: DownloadWish) {
+    if wish.command == "failure" {
+        if d.failure == "" {
+            w->settle(wish.op, Data.Null)
+        } else {
+            w->settle(wish.op, as_text(d.failure))
+        }
+        return
+    }
+    if wish.command == "delete" {
+        d.bytes = List<u8>.new()
+        if d.path != "" && os::remove(d.path).error != null {}
+        d.is_deleted = true
+        w->settle(wish.op, Data.Null)
+        return
+    }
+    if d.failure != "" {
+        w->fail(wish.op, Failure.plain(d.failure))
+        return
+    }
+    let to: String
+    if wish.command == "saveAs" {
+        to = wish.path.clone()
+    } else if d.path != "" {
+        w->settle(wish.op, as_text(d.path))
+        return
+    } else {
+        to = "${artifacts_folder()}/${id}"
+        d.path = to.clone()
+    }
+    let folder: ?usize = to.last_index_of("/")
+    if folder != null && folder > 0 && os::make_directories(to[0..<folder]).error != null {}
+    let written: ?os::OsError = os::write_file(to, d.bytes, WRITE_NEW, 0o666).error
+    if written != null {
+        w->fail(wish.op, Failure{ message: "${written}", code: written.code(), .. })
+        return
+    }
+    w->settle(wish.op, as_text(to))
+}

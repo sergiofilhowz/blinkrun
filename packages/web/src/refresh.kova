@@ -1,0 +1,148 @@
+import jsvm
+import net::url
+import std::ascii
+import std::math
+
+// `<meta http-equiv=refresh>` and the header `Refresh`: the page goes elsewhere some time after
+// `load`.
+
+const STEP_REFRESH: u32 = 43
+
+// Longer waits are none, as in Chromium.
+const LONGEST_REFRESH: f64 = 2147483.0
+
+pub struct Refresh {
+    // In seconds.
+    delay: f64,
+    address: url::Url,
+    timer: u32,
+}
+
+struct RefreshWords {
+    delay: f64,
+    // What follows the number, "" for the page's own address.
+    address: String,
+}
+
+// Reads `3; url=/there`, and all that Chromium takes for it. Null when it doesn't begin with a
+// number.
+fn read_refresh(text: String) ?RefreshWords {
+    let words: String = text.trim()
+    var end: usize = 0
+    var whole: usize = 0
+    var has_dot = false
+    for end < words.len() {
+        let c: u8 = words.bytes()[end]
+        if c == ',' || c == ';' || ascii::is_space(c) {
+            break
+        }
+        if c == '.' {
+            has_dot = true
+        } else if c < '0' || c > '9' {
+            return null
+        } else if !has_dot {
+            whole = end + 1
+        }
+        end += 1
+    }
+    if end == 0 {
+        return null
+    }
+    // Parts of a second don't count.
+    let delay: f64 = f64.parse(words[..<whole]) ?? 0.0
+    var rest: String = words[end..].trim_start().clone()
+    if rest.starts_with(",") || rest.starts_with(";") {
+        rest = rest[1..].trim_start().clone()
+    }
+    if rest.len() > 3 && lower_ascii(rest[..<3]) == "url" {
+        let behind: String = rest[3..].trim_start()
+        if behind.starts_with("=") {
+            rest = behind[1..].trim_start().clone()
+        }
+    }
+    if rest.starts_with("\"") || rest.starts_with("'") {
+        let mark: String = rest[..<1].clone()
+        rest = rest[1..].clone()
+        let last: ?usize = rest.last_index_of(mark)
+        if last != null && last > 0 {
+            rest = rest[..<last].clone()
+        }
+    }
+    return RefreshWords{ delay: delay, address: rest.trim().clone() }
+}
+
+// Takes what a tag or a header says. Of several the one that comes first counts, the last of those
+// that wait as long.
+fn (p: mut Page)->refresh_said(text: String) {
+    let words: ?RefreshWords = read_refresh(text)
+    if words == null || words.delay > LONGEST_REFRESH {
+        return
+    }
+    var address: url::Url = p.address.clone()
+    if words.address != "" {
+        let found: ?url::Url = p.resolve(words.address)
+        if found == null {
+            address = blank_address()
+            address->set_hash("blocked")
+        } else {
+            address = found.clone()
+        }
+    }
+    if address.scheme() == "javascript" {
+        p->log_error("Refused to refresh ${p.url} to a javascript: URL")
+        return
+    }
+    let known: ?Refresh = p.refresh
+    if known != null {
+        if known.delay < words.delay {
+            return
+        }
+        p->clear_timer(known.timer)
+    }
+    p.refresh = Refresh{ delay: words.delay, address: own address, timer: 0 }
+    // The header comes before the document begins.
+    if p.loading.phase == Phase.Complete && p.loading.times.parsing > 0.0 {
+        p->begin_refresh()
+    }
+}
+
+// `load` was: the time runs from here.
+fn (p: mut Page)->begin_refresh() {
+    let it: ?Refresh = p.refresh
+    if it == null || it.timer != 0 {
+        return
+    }
+    // The page around this one hears of `load` before it goes.
+    let due: f64 = p.clock.time() + math::max(it.delay * 1000.0, 1.0)
+    let timer: u32 = p.timers->add_step(due, Task{ step: STEP_REFRESH, .. })
+    p.refresh = Refresh{ delay: it.delay, address: it.address.clone(), timer: timer }
+}
+
+fn (p: mut Page)->drop_refresh() {
+    let it: ?Refresh = p.refresh
+    if it != null {
+        p->clear_timer(it.timer)
+        p.refresh = null
+    }
+}
+
+fn (p: mut Page)->refresh_now(vm: mut jsvm::Vm) {
+    let it: ?Refresh = p.refresh
+    if it == null {
+        return
+    }
+    let address: url::Url = it.address.clone()
+    let delay: f64 = it.delay
+    p.refresh = null
+    var how = NavigationAsk{ .. }
+    // The page's own address is no reload, the cache may answer, and a place in the page is a step
+    // of its own.
+    if is_same_page(address, p.address) {
+        if address.fragment() == null {
+            how.kind = NavigationKind.Replace
+        }
+    } else if delay <= 1.0 {
+        how.kind = NavigationKind.Replace
+    }
+    p->go_to(mut vm, address, own how)
+}

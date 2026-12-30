@@ -1,0 +1,197 @@
+import jsvm
+import layout
+import std
+import text::utf16
+
+// The line of text that a caret stands in, from the boxes: `line_around` for End and Home, and for
+// moves up and down.
+
+// A line of an inline formatting context, by its number.
+struct LineNumber implements std::Equality {
+    root: layout::BoxId,
+    line: u32,
+}
+
+// The line in which a caret is shown; at the place where a line breaks that is the second. Null
+// without a box.
+fn (p: Page).line_number(place: Position) ?LineNumber {
+    if p.dom.is_text(place.node) || p.is_text_field(place.node) {
+        let b: layout::BoxId = p.text_box(place.node)
+        if b == 0 {
+            return null
+        }
+        let f: ?layout::Fragment = p.fragment_of(b, p.byte_of(place))
+        if f == null {
+            return null
+        }
+        let t: layout::Tree = p.view.boxes.tree
+        return LineNumber{ root: t.line_root(t.parent(b)), line: f.line }
+    }
+    let child: u32 = p.dom.child_at(place.node, place.offset)
+    let after: ?LineNumber = p.line_of_node(child, false)
+    if after != null || place.offset == 0 {
+        return after
+    }
+    return p.line_of_node(p.dom.child_at(place.node, place.offset - 1), true)
+}
+
+// The line where a node begins, or ends.
+fn (p: Page).line_of_node(node: u32, last: bool) ?LineNumber {
+    if node == 0 {
+        return null
+    }
+    let b: layout::BoxId = p.box(node)
+    if b == 0 || !p.is_in_lines(b) {
+        return null
+    }
+    let t: layout::Tree = p.view.boxes.tree
+    let root: layout::BoxId = t.line_root(t.parent(b))
+    if root == 0 || !p.view.boxes.work.is_laid_out(root) || t.boxes[usize(root)].lines == 0 {
+        return null
+    }
+    let set: layout::LineSet = p.view.boxes.line_set(root)
+    var at: u32 = p.view.boxes.work.first_fragment[usize(b)]
+    if at == 0 {
+        return null
+    }
+    for last && set.fragments[usize(at)].next != 0 {
+        at = set.fragments[usize(at)].next
+    }
+    return LineNumber{ root: root, line: set.fragments[usize(at)].line }
+}
+
+// The box that shows a byte of a text: that of the letter which `::first-letter` cut off, or that
+// of the rest; 0 for none.
+fn (p: Page).text_box_at(node: u32, byte: u32) layout::BoxId {
+    let rest: layout::BoxId = p.box(node)
+    if rest == 0 {
+        return 0
+    }
+    let t: layout::Tree = p.view.boxes.tree
+    let letter: layout::BoxId = t.letter_of(rest)
+    if letter == 0 {
+        return rest
+    }
+    let size: u32 = t.boxes[usize(rest)].extra
+    if byte < size || usize(size) == p.dom.node(node).data.len() {
+        return letter
+    }
+    return rest
+}
+
+// The box of a text, and the one inside a field; 0 for none, as in an empty field.
+fn (p: Page).text_box(node: u32) layout::BoxId {
+    if p.dom.is_text(node) {
+        return p.box(node)
+    }
+    let editor: layout::BoxId = p.editor_box(node)
+    if editor == 0 {
+        return 0
+    }
+    let t: layout::Tree = p.view.boxes.tree
+    var b: layout::BoxId = t.first(editor)
+    for b != 0 && t.kind(b) != layout::BoxKind.Text {
+        b = t.next(b)
+    }
+    return b
+}
+
+fn (p: Page).byte_of(place: Position) u32 {
+    if p.dom.is_text(place.node) {
+        return u32(utf16::byte_offset(p.dom.node(place.node).data, usize(place.offset)))
+    }
+    return u32(utf16::byte_offset(p.field_text(place.node), usize(place.offset)))
+}
+
+// The passage's part that is in the same line. Its end is where the next line begins, when nothing
+// but the width ended it.
+pub fn (p: Page).line_around(place: Position) PlaceRange {
+    let root: u32 = p.caret_root(place.node)
+    let it: Passage = p.passage_at(place, root)
+    let length: u32 = u32(it.units.len())
+    let at: u32 = p.offset_within(it, place)
+    let here: ?LineNumber = p.line_number(p.place_starting(it, at))
+    if here == null {
+        return PlaceRange{ start: p.place_within(it, 0), end: p.place_within(it, length) }
+    }
+    // Lines follow one another, so each edge is found by halves.
+    var low: u32 = 0
+    var high: u32 = at
+    for low < high {
+        let middle: u32 = (low + high) / 2
+        if p.comes_before(it, middle, here) {
+            low = middle + 1
+        } else {
+            high = middle
+        }
+    }
+    let start: u32 = low
+    low = at
+    high = length
+    for low < high {
+        let middle: u32 = (low + high + 1) / 2
+        if p.comes_after(it, middle, here) {
+            high = middle - 1
+        } else {
+            low = middle
+        }
+    }
+    if low < length {
+        low += 1
+    }
+    return PlaceRange{ start: p.place_within(it, start), end: p.place_within(it, low) }
+}
+
+// Whether a place of a passage is in a line before another. What has lines of its own, an
+// `inline-block`, counts by them.
+fn (p: Page).comes_before(it: Passage, offset: u32, line: LineNumber) bool {
+    let there: ?LineNumber = p.line_number(p.place_starting(it, offset))
+    return there != null && (there.root != line.root || there.line < line.line)
+}
+
+fn (p: Page).comes_after(it: Passage, offset: u32, line: LineNumber) bool {
+    let there: ?LineNumber = p.line_number(p.place_starting(it, offset))
+    return there != null && (there.root != line.root || there.line > line.line)
+}
+
+// The height in which PageUp and PageDown find their step: that of the scroller of what is edited,
+// else the window's.
+fn (p: Page).shown_height(node: u32) f64 {
+    let b: layout::BoxId = p.own_box(node)
+    if b == 0 {
+        return 0.0
+    }
+    return p.out_bounds(p.out_of_box(b, p.content_box(b)).bounds()).height
+}
+
+// Scrolls what is around the caret so that it is seen, as after typing.
+fn (p: mut Page)->reveal_caret(vm: mut jsvm::Vm) {
+    let it: ?Chosen = p.chosen()
+    if it != null {
+        p->show_caret_at(mut vm, it.focus, ScrollPlace.Nearest)
+    }
+}
+
+fn (p: mut Page)->show_caret_at(vm: mut jsvm::Vm, at: Position, place: ScrollPlace) {
+    p->ensure_layout()
+    var rect: Rect = p.caret_rect(at)
+    let node: u32
+    if p.dom.is_text(at.node) {
+        node = p.dom.node(at.node).parent
+    } else {
+        node = at.node
+    }
+    let inner: layout::BoxId = p.scroller_box(node)
+    if inner != 0 && inner != p.view.boxes.tree.root {
+        // First what it is written in: the line of a field, a text area.
+        rect = p->bring_into(inner, rect, place, place, false)
+    }
+    let box: Rect = p.rect(node)
+    let within = Rect{
+        x: rect.x - box.x,
+        y: rect.y - box.y,
+        width: rect.width,
+        height: rect.height,
+    }
+    p->reveal(mut vm, node, within, place, place)
+}

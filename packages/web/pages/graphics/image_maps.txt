@@ -1,0 +1,131 @@
+rect	html a a a a i i html
+edges	a a a a a a a a
+edges wide border	a a a i i a i i
+edges middle border	i a a i i
+poly square	a a a a a a a a
+triangle edge	a a a a a a html a
+circle over	a
+floats	a a i a a i
+units	a i a i
+minus	i i i
+image missing	a
+no href	html a a a a i i html
+two	html a a a a b b html
+default	html a a a a b b html
+default first	html a a a a b b html
+circle	a a a i a i a a i
+circle bad	i
+circle zero	i
+circle neg	i
+circle percent	a a a
+poly	a a i a a i
+poly odd	a a i
+poly two	i i
+poly star	i a a i
+poly nested	a i i a
+polygon	a a i
+circ	a i
+rectangle	html a a a a i i html
+unknown	html a a a a i i html
+RECT	html a a a a i i html
+rect swapped	html a a a a i i html
+rect three	html i i i i i i html
+rect five	html a a a a i i html
+no coords	html i i i i i i html
+empty coords	html i i i i i i html
+words	html a a a a i i html
+spaces	html a a a a i i html
+points	i a a i
+border	a a a a i i i
+padding	a a a a i i i
+scaled	a a i i i
+transformed	a a a a i
+object fit	a a a html
+pointer-events none	p
+area pointer-events none	a
+area hidden	a
+area invisible	a
+nested	a
+ismap	a
+name none	i
+name other	i
+name id	a
+name both	a
+name both2	b
+name case	i
+name no hash	i
+name garbage	a
+name two hashes	i
+name two hashes 2	a
+name empty	i
+name name#	a
+name id#	i
+name hash hash	i
+name hash hash 2	a
+name elsewhere	a
+name first empty	i
+name percent	i
+inline	a a a i i i
+turned	      
+shadow	[\"host\",\"sa\"]
+broken	[\"i\",\"i\"]
+broken2	[\"i\"]
+changes	[\"a\",\"i\",\"a\",\"i\",\"a\",\"i\"]
+quirk	[\"#m\",false]
+failed none auto block	[800,16,\"i\",\"i\",\"i\",\"a\",\"html\"]
+failed none auto abs	[16,16,\"i\",\"i\",\"i\",\"html\",\"p\"]
+failed none auto inline	[16,16,\"i\",\"i\",\"i\",\"div\",\"html\"]
+failed none 1px block	[800,1,\"i\",\"html\",\"html\",\"html\",\"html\"]
+failed none 1px abs	[16,1,\"i\",\"html\",\"html\",\"html\",\"p\"]
+failed none 1px inline	[16,16,\"i\",\"i\",\"i\",\"div\",\"html\"]
+failed none both block	[60,40,\"a\",\"a\",\"a\",\"a\",\"i\"]
+failed none both abs	[60,40,\"a\",\"a\",\"a\",\"a\",\"i\"]
+failed none both inline	[60,40,\"a\",\"a\",\"a\",\"a\",\"i\"]
+failed none w block	[60,16,\"i\",\"i\",\"i\",\"a\",\"html\"]
+failed none w abs	[60,16,\"i\",\"i\",\"i\",\"a\",\"p\"]
+failed none w inline	[16,16,\"i\",\"i\",\"i\",\"div\",\"html\"]
+failed empty auto block	[800,0,\"html\",\"html\",\"html\",\"html\",\"html\"]
+failed empty auto abs	[0,0,\"html\",\"html\",\"html\",\"html\",\"p\"]
+failed empty auto inline	[0,0,\"div\",\"div\",\"html\",\"html\",\"html\"]
+failed empty 1px block	[800,1,\"a\",\"html\",\"html\",\"html\",\"html\"]
+failed empty 1px abs	[0,1,\"html\",\"html\",\"html\",\"html\",\"p\"]
+failed empty 1px inline	[0,0,\"div\",\"div\",\"html\",\"html\",\"html\"]
+failed empty both block	[60,40,\"a\",\"a\",\"a\",\"a\",\"i\"]
+failed empty both abs	[60,40,\"a\",\"a\",\"a\",\"a\",\"i\"]
+failed empty both inline	[60,40,\"a\",\"a\",\"a\",\"a\",\"i\"]
+failed empty w block	[60,0,\"html\",\"html\",\"html\",\"html\",\"html\"]
+failed empty w abs	[60,0,\"html\",\"html\",\"html\",\"html\",\"p\"]
+failed empty w inline	[0,0,\"div\",\"div\",\"html\",\"html\",\"html\"]
+failed text auto block	[800,18,\"i\",\"i\",\"i\",\"a\",\"html\"]
+failed text auto abs	[77.765625,18,\"i\",\"i\",\"i\",\"a\",\"p\"]
+failed text auto inline	[77.765625,18,\"i\",\"i\",\"i\",\"a\",\"html\"]
+failed text 1px block	[800,1,\"i\",\"html\",\"html\",\"html\",\"html\"]
+failed text 1px abs	[77.765625,1,\"i\",\"html\",\"html\",\"html\",\"p\"]
+failed text 1px inline	[77.765625,18,\"i\",\"i\",\"i\",\"a\",\"html\"]
+failed text both block	[60,40,\"i\",\"i\",\"i\",\"a\",\"i\"]
+failed text both abs	[60,40,\"i\",\"i\",\"i\",\"a\",\"i\"]
+failed text both inline	[77.765625,18,\"i\",\"i\",\"i\",\"a\",\"html\"]
+failed text w block	[60,36,\"i\",\"i\",\"i\",\"a\",\"i\"]
+failed text w abs	[60,36,\"i\",\"i\",\"i\",\"a\",\"i\"]
+failed text w inline	[77.765625,18,\"i\",\"i\",\"i\",\"a\",\"html\"]
+failed title auto block	[800,18,\"i\",\"i\",\"i\",\"a\",\"html\"]
+failed title auto abs	[20.453125,18,\"i\",\"i\",\"i\",\"html\",\"p\"]
+failed title auto inline	[20.453125,18,\"i\",\"i\",\"i\",\"div\",\"html\"]
+failed title 1px block	[800,1,\"i\",\"html\",\"html\",\"html\",\"html\"]
+failed title 1px abs	[20.453125,1,\"i\",\"html\",\"html\",\"html\",\"p\"]
+failed title 1px inline	[20.453125,18,\"i\",\"i\",\"i\",\"div\",\"html\"]
+failed title both block	[60,40,\"a\",\"a\",\"a\",\"a\",\"i\"]
+failed title both abs	[60,40,\"a\",\"a\",\"a\",\"a\",\"i\"]
+failed title both inline	[60,40,\"a\",\"a\",\"a\",\"a\",\"i\"]
+failed title w block	[60,18,\"i\",\"i\",\"i\",\"a\",\"html\"]
+failed title w abs	[60,18,\"i\",\"i\",\"i\",\"a\",\"p\"]
+failed title w inline	[20.453125,18,\"i\",\"i\",\"i\",\"div\",\"html\"]
+object	o
+input	o
+all	[\"i\",\"p\",\"body\",\"html\"]
+rects	[0,50,0,0,1,0,0,0,0,\"inline\",true]
+click	[[\"click\",\"a\",\"a\",0,0],[\"click\",\"a\",\"\",0,0]]
+hash	#hit
+dom	[\"\",\"0,0,50,25\",true,0,0,2]
+focus	a
+focus2	body

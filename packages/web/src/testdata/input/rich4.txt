@@ -1,0 +1,308 @@
+# look 1
+<div style="color: blue;"><p style="color: red;">ab</p><p>|cd</p></div>
+> Backspace
+<div style="color: blue;"><p style="color: red;">ab|<span style="color: blue;">cd</span></p></div>
+
+# look 2
+<div style="color: blue;"><p>ab</p></div><p>|cd</p>
+> Backspace
+<div style="color: blue;"><p>ab|cd</p></div>
+
+# look 3
+<p>ab</p><div style="color: blue;"><p>|cd</p></div>
+> Backspace
+<p>ab|<span style="color: blue;">cd</span></p>
+
+# look 4
+<p style="font-size: 30px;">ab</p><p>|cd</p>
+> Backspace
+<p style="font-size: 30px;">ab|<span style="font-size: 20px;">cd</span></p>
+
+# look 5
+<p style="font-weight: bold;">ab</p><p>|cd</p>
+> Backspace
+<p style="font-weight: bold;">ab|<span style="font-weight: normal;">cd</span></p>
+
+# look 6
+<p style="font-style: italic;">ab</p><p>|cd</p>
+> Backspace
+<p style="font-style: italic;">ab|<span style="font-style: normal;">cd</span></p>
+
+# look 7
+<p style="text-align: center;">ab</p><p>|cd</p>
+> Backspace
+<p style="text-align: center;">ab|cd</p>
+
+# look 8
+<p style="font-family: serif;">ab</p><p>|cd</p>
+> Backspace
+<p style="font-family: serif;">ab|<span style="font-family: monospace;">cd</span></p>
+
+# look 9
+<p style="text-decoration: underline;">ab</p><p>|cd</p>
+> Backspace
+<p style="text-decoration: underline;">ab|cd</p>
+
+# look 10
+<p style="background-color: yellow;">ab</p><p>|cd</p>
+> Backspace
+<p style="background-color: yellow;">ab|cd</p>
+
+# look 11
+<p>ab</p><p style="background-color: yellow;">|cd</p>
+> Backspace
+<p>ab|<span style="background-color: yellow;">cd</span></p>
+
+# look 12
+<p>ab</p><p style="text-decoration: underline;">|cd</p>
+> Backspace
+<p>ab|<span style="text-decoration-line: underline;">cd</span></p>
+
+# look 13
+<p>ab</p><p style="font-family: serif; line-height: 30px; margin-left: 3px;">|cd</p>
+> Backspace
+<p>ab|<span style="font-family: serif;">cd</span></p>
+
+# look 14
+<p style="letter-spacing: 2px;">ab</p><p>|cd</p>
+> Backspace
+<p style="letter-spacing: 2px;">ab|cd</p>
+
+# look 15
+<p style="text-transform: uppercase;">ab</p><p>|cd</p>
+> Backspace
+<p style="text-transform: uppercase;">ab|cd</p>
+
+# look 16
+<p style="font-size: 30px;">ab</p><p>|cd<b>ef</b></p>
+> Backspace
+<p style="font-size: 30px;">ab|<span style="font-size: 20px;">cd</span><b style="font-size: 20px;">ef</b></p>
+
+# look 17
+<p>ab</p><p><img>|</p><p>cd</p>
+> Backspace
+<p>ab</p><p>|<br></p><p>cd</p>
+> Backspace
+<p>ab|</p><p>cd</p>
+
+# look 18
+<ul><li>ab</li></ul><ul><li>|cd</li><li>ef</li></ul>
+> Backspace
+<ul><li>ab|</li><li>cd</li><li>ef</li></ul>
+
+# look 19
+<ul><li>|<br></li></ul>
+> Backspace
+<div>|<br></div>
+
+# look 20
+<ul><li>|<br></li><li>ab</li></ul>
+> Backspace
+<div>|<br></div><ul><li>ab</li></ul>
+
+# look 21
+<p>x</p><ul><li>|<br></li></ul>
+> Backspace
+<p>x|</p>
+
+# look 22
+<table><tbody><tr><td><ul><li>|<br></li></ul></td></tr></tbody></table>
+> Backspace
+<table><tbody><tr><td><div>|<br></div></td></tr></tbody></table>
+
+# look 23
+<table><tbody><tr><td>ab</td></tr></tbody></table><p>|<br></p>
+> Backspace
+<table><tbody><tr><td>ab</td></tr></tbody></table>|
+
+# look 24
+<p>ab|</p><table><tbody><tr><td>cd</td></tr></tbody></table>
+> Delete
+<p>ab[</p><table><tbody><tr><td>cd</td></tr></tbody></table>]
+> Delete
+<p>ab|</p>
+
+# look 25
+<p>|<br></p><table><tbody><tr><td>cd</td></tr></tbody></table>
+> Delete
+<p>[<br></p><table><tbody><tr><td>cd</td></tr></tbody></table>]
+
+# look 26 ~ a br that holds a line open stays
+<p>|<br></p><hr><p>x</p>
+> Delete
+<p></p><p>|x</p>
+
+# look 27
+<p>ab|</p><img style="display: block;"><p>cd</p>
+> Delete
+<p>ab|</p><img style="display: block;"><p>cd</p>
+
+# look 28 ~ no br in a cell that has text
+<table><tbody><tr><td>a[b</td><td>cd]</td></tr></tbody></table>
+> Delete
+<table><tbody><tr><td>a|<br></td><td></td></tr></tbody></table>
+
+# look 29
+<table><tbody><tr><td>[ab</td><td>cd]</td></tr></tbody></table>
+> Delete
+|<br>
+
+# look 30
+<table><tbody><tr><td>[ab</td></tr><tr><td>cd]</td></tr></tbody></table>
+> Delete
+|<br>
+
+# look 31
+<p>x[y</p><table><tbody><tr><td>ab</td></tr></tbody></table><p>c]d</p>
+> Delete
+<p>x|d</p>
+
+# look 32
+<table><tbody><tr><td>a[b</td></tr></tbody></table><p>c]d</p>
+> Delete
+<table><tbody><tr><td>a|d</td></tr></tbody></table>
+
+# look 33
+<p>a👨‍👩‍👧|b</p>
+> Backspace
+<p>a|b</p>
+
+# look 34
+<p>ae\u0301|b</p>
+> Backspace
+<p>ae\u030|b</p>
+
+# look 35
+<p>|e\u0301b</p>
+> Delete
+<p>|\u0301b</p>
+
+# look 36
+<p>a[b]c</p>
+> Backspace
+<p>a|c</p>
+> Backspace
+<p>|c</p>
+
+# look 37
+<p>one two three|</p>
+> Control+Backspace
+<p>one two&nbsp;|</p>
+> Control+Backspace
+<p>one&nbsp;|</p>
+> Control+z
+<p>one two&nbsp;|</p>
+
+# look 38
+<p>one two three|</p>
+> Backspace
+<p>one two thre|</p>
+> Backspace
+<p>one two thr|</p>
+> 'x
+<p>one two thrx|</p>
+> Backspace
+<p>one two thr|</p>
+> Control+z
+<p>one two thrx|</p>
+> Control+z
+<p>one two three|</p>
+> Control+z
+<p>one two three|</p>
+
+# look 39
+<p>one two three|</p>
+> 'x
+<p>one two threex|</p>
+> ArrowLeft
+<p>one two three|x</p>
+> 'y
+<p>one two threey|x</p>
+> Control+z
+<p>one two three|x</p>
+> Control+z
+<p>one two three|</p>
+> Control+y
+<p>one two threex|</p>
+
+# look 40
+<p><u>ab|</u></p>
+> Enter
+<p><u>ab</u></p><p><u>|<br></u></p>
+> 'x
+<p><u>ab</u></p><p><u>x|</u></p>
+
+# look 41
+<p><u>[ab]</u></p>
+> 'x
+<p><u>x|</u></p>
+
+# look 42
+<p><i><b>[ab]</b></i></p>
+> Delete
+<p>|<br></p>
+> 'x
+<p><b><i>x|</i></b></p>
+
+# look 43
+<p><b><i><u>[ab]</u></i></b>c</p>
+> Delete
+<p>|c</p>
+> 'x
+<p><b><i><u>x|</u></i></b>c</p>
+
+# look 44
+<p><span style="font-size: 30px;">[ab]</span></p>
+> Delete
+<p>|<br></p>
+> 'x
+<p><span style="font-size: 30px;">x|</span></p>
+
+# look 45
+<p><span style="font-family: serif;">[ab]</span></p>
+> Delete
+<p>|<br></p>
+> 'x
+<p><font face="serif">x|</font></p>
+
+# look 46
+<p><font color="red" size="5" face="Arial">[ab]</font></p>
+> Delete
+<p>|<br></p>
+> 'x
+<p><font color="#ff0000" face="Arial" size="5">x|</font></p>
+
+# look 47
+<p><sub>[ab]</sub></p>
+> Delete
+<p>|<br></p>
+> 'x
+<p><span style="font-size: 16.6667px;">x|</span></p>
+
+# look 48
+<p><code>[ab]</code></p>
+> Delete
+<p>|<br></p>
+> 'x
+<p>x|</p>
+
+# look 49
+<p><span style="background-color: yellow;">[ab]</span></p>
+> Delete
+<p>|<br></p>
+> 'x
+<p><span style="background-color: rgb(255, 255, 0);">x|</span></p>
+
+# look 50
+<p><s>[ab]</s></p>
+> Delete
+<p>|<br></p>
+> 'x
+<p><strike>x|</strike></p>
+
+# look 51
+<p><span class="q">[ab]</span></p>
+> Delete
+<p>|<br></p>
+> 'x
+<p>x|</p>

@@ -1,0 +1,308 @@
+import charset
+import jsvm
+import std::math
+
+// `Blob`, `File` and the addresses of `URL.createObjectURL`. A blob owns its bytes: a slice is a
+// copy.
+
+pub struct BlobState {
+    pub bytes: List<u8> = List<u8>.new(),
+    // In lower case, "" when it isn't said.
+    pub mime: String = "",
+    // For a `File`; null for a blob.
+    pub name: ?String = null,
+    pub modified: f64 = 0.0,
+    // Of a file that a user chose, where it is on the disk.
+    pub path: String = "",
+    // The files of the origin it was taken from: when one changes, nobody may read this any more.
+    pub sources: List<FileSource> = List<FileSource>.new(),
+}
+
+// A `blob:` address and what it stands for. It lives in the context, as workers and other pages may
+// read it.
+pub struct BlobUrl {
+    pub url: String,
+    pub blob: BlobState,
+    // The document that made it, by `page->page_number()`: they go together.
+    pub owner: u32,
+}
+
+pub fn (p: mut Page)->add_blob(state: own BlobState) u32 {
+    let class: u32
+    if state.name == null {
+        class = CLASS_BLOB
+    } else {
+        class = CLASS_FILE
+    }
+    return p.data.blobs->add(class, own state)
+}
+
+pub fn (p: mut Page)->wrap_blob(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.data.blobs->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_blob(handle: u32) {
+    p.data.blobs->remove(handle)
+}
+
+pub fn (p: mut Page)->new_blob(
+    vm: mut jsvm::Vm,
+    parts: jsvm::Value,
+    options: BlobPropertyBag,
+    where: u32,
+) u32!jsvm::Thrown {
+    var sources = List<FileSource>.new()
+    let native: bool = options.endings == "native"
+    let bytes: List<u8> = try p->bytes_of_parts(mut vm, parts, native, mut sources, where)
+    return p->add_blob(
+        BlobState{ bytes: own bytes, mime: blob_type(options.type), sources: own sources, .. },
+    )
+}
+
+pub fn (p: mut Page)->new_file(
+    vm: mut jsvm::Vm,
+    parts: jsvm::Value,
+    name: String,
+    options: FilePropertyBag,
+    where: u32,
+) u32!jsvm::Thrown {
+    var sources = List<FileSource>.new()
+    let native: bool = options.endings == "native"
+    let bytes: List<u8> = try p->bytes_of_parts(mut vm, parts, native, mut sources, where)
+    let modified: f64
+    if options.last_modified == null {
+        modified = math::floor(p.clock.time())
+    } else {
+        modified = f64(options.last_modified)
+    }
+    return p->add_blob(
+        BlobState{
+            bytes: own bytes,
+            mime: blob_type(options.type),
+            name: name.clone(),
+            modified: modified,
+            sources: own sources,
+            ..
+        },
+    )
+}
+
+// The `type` of a blob: kept in lower case when all of it is printable ASCII.
+fn blob_type(given: String) String {
+    for b in given.bytes() {
+        if b < 0x20 || b > 0x7E {
+            return ""
+        }
+    }
+    return lower_ascii(given)
+}
+
+fn (p: mut Page)->bytes_of_parts(
+    vm: mut jsvm::Vm,
+    parts: jsvm::Value,
+    native: bool,
+    sources: mut List<FileSource>,
+    where: u32,
+) List<u8>!jsvm::Thrown {
+    var out = List<u8>.new()
+    if parts.is_undefined() {
+        return out
+    }
+    // Each part is read before the next is asked for: turning one to text may change the list.
+    var walk: PartWalk = try p->walk_parts(mut vm, parts, where)
+    for {
+        let given: ?jsvm::Value = try p->next_part(mut vm, mut walk)
+        if given == null {
+            return out
+        }
+        let part: jsvm::Value = try p->here(mut vm, given)
+        let blob: u32 = p.blob_of(vm, part)
+        if blob != 0 {
+            out->append(p.data.blobs.at(blob).bytes.clone())
+            sources->append(p.data.blobs.at(blob).sources.clone())
+            continue
+        }
+        let bytes: ?[]u8 = vm.bytes_of(part)
+        if bytes != null {
+            out->append(bytes.clone())
+            continue
+        }
+        if vm.is_array_buffer(part) || vm.typed_array_kind(part) != null {
+            // Detached: nothing.
+            continue
+        }
+        var text: String = try p->value_scalar_text(mut vm, part, where)
+        if native {
+            text = unix_lines(text)
+        }
+        out->append(List<u8>.from(text.bytes()))
+    }
+}
+
+// Goes through the parts of a blob.
+struct PartWalk {
+    // An array goes by its place, as long as it stays a plain one; anything else by its iterator.
+    list: jsvm::Value,
+    at: u32 = 0,
+    walker: jsvm::Value,
+    next: jsvm::Value,
+}
+
+fn (p: mut Page)->walk_parts(
+    vm: mut jsvm::Vm,
+    parts: jsvm::Value,
+    where: u32,
+) PartWalk!jsvm::Thrown {
+    if !parts.is_object() {
+        return p->fail_type(mut vm, where, "The provided value cannot be converted to a sequence.")
+    }
+    if vm.packed_length(parts) != null {
+        return PartWalk{ list: parts, walker: jsvm::UNDEFINED, next: jsvm::UNDEFINED, .. }
+    }
+    let method: jsvm::Value = try vm->get(mut p, parts, jsvm::Key.atom(jsvm::SYM_ITERATOR))
+    if !vm.is_callable(method) {
+        return p->fail_type(mut vm, where, "The object must have a callable @@iterator property.")
+    }
+    let walker: jsvm::Value = try vm->call(mut p, method, parts, [])
+    let next: jsvm::Value = try vm->get_named(mut p, walker, "next")
+    return PartWalk{ list: parts, walker: walker, next: next, .. }
+}
+
+fn (p: mut Page)->next_part(vm: mut jsvm::Vm, walk: mut PartWalk) ?jsvm::Value!jsvm::Thrown {
+    if walk.walker.is_undefined() {
+        let at: u32 = walk.at
+        walk.at += 1
+        let count: ?u32 = vm.packed_length(walk.list)
+        if count != null {
+            if at >= count {
+                return null
+            }
+            return vm.element(walk.list, at)
+        }
+        let length: jsvm::Value = try vm->get_named(mut p, walk.list, "length")
+        if f64(at) >= try vm->to_number(mut p, length) {
+            return null
+        }
+        return try vm->get(mut p, walk.list, vm->key("${at}"))
+    }
+    let step: jsvm::Value = try vm->call(mut p, walk.next, walk.walker, [])
+    let done: jsvm::Value = try vm->get_named(mut p, step, "done")
+    if vm.truthy(done) {
+        return null
+    }
+    return try vm->get_named(mut p, step, "value")
+}
+
+// `\r\n` and `\r` as `\n`.
+fn unix_lines(text: String) String {
+    var out = ""
+    var last: u8 = 0
+    for b in text.bytes() {
+        if b == '\r' {
+            out->push('\n')
+        } else if b != '\n' || last != '\r' {
+            out->push(b)
+        }
+        last = b
+    }
+    return out
+}
+
+// The handle of a `Blob` or a `File`, 0 for anything else.
+pub fn (p: Page).blob_of(vm: jsvm::Vm, v: jsvm::Value) u32 {
+    return p.handle_of(vm, v, CLASS_BLOB, u32(CLASS_LASTS[usize(CLASS_BLOB)]))
+}
+
+pub fn (p: Page).blob_size(this: u32) f64 {
+    return f64(p.data.blobs.at(this).bytes.len())
+}
+
+pub fn (p: Page).blob_type(this: u32) String {
+    return p.data.blobs.at(this).mime.clone()
+}
+
+pub fn (p: mut Page)->blob_slice(this: u32, start: ?i64, end: ?i64, content: ?String) u32 {
+    let size = i64(p.data.blobs.at(this).bytes.len())
+    let from: usize = place_in(start ?? 0, size)
+    let to: usize = math::max(from, place_in(end ?? size, size))
+    let bytes: List<u8> = p.data.blobs.at(this).bytes[from..<to].clone()
+    let sources: List<FileSource> = p.data.blobs.at(this).sources.clone()
+    return p->add_blob(
+        BlobState{ bytes: own bytes, mime: blob_type(content ?? ""), sources: own sources, .. },
+    )
+}
+
+// A place counted from the end when it is negative, within the size.
+fn place_in(at: i64, size: i64) usize {
+    if at < 0 {
+        return usize(math::max(size + math::max(at, -size), 0))
+    }
+    return usize(math::min(at, size))
+}
+
+pub fn (p: mut Page)->blob_text(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    let refused: ?jsvm::Value = p->refuse_stale(mut vm, this)
+    if refused != null {
+        return refused
+    }
+    let text: String = charset::decode(charset::UTF_8, p.data.blobs.at(this).bytes)
+    return p->promise_soon(mut vm, vm->string(text))
+}
+
+pub fn (p: mut Page)->blob_array_buffer(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    let refused: ?jsvm::Value = p->refuse_stale(mut vm, this)
+    if refused != null {
+        return refused
+    }
+    let buffer: jsvm::Value = vm->array_buffer(p.data.blobs.at(this).bytes.clone())
+    return p->promise_soon(mut vm, buffer)
+}
+
+pub fn (p: mut Page)->blob_bytes(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    let refused: ?jsvm::Value = p->refuse_stale(mut vm, this)
+    if refused != null {
+        return refused
+    }
+    return p->promise_soon(mut vm, uint8_array(mut vm, p.data.blobs.at(this).bytes.clone()))
+}
+
+pub fn (p: mut Page)->blob_stream(vm: mut jsvm::Vm, this: jsvm::Value) jsvm::Value!jsvm::Thrown {
+    return try p->call_library(mut vm, "streams.js", "blobStream", [this])
+}
+
+pub fn (p: Page).internals_blob_bytes(vm: mut jsvm::Vm, blob: u32, from: u64, to: u64) jsvm::Value {
+    if p.fault_of(p.data.blobs.at(blob)) != null {
+        return jsvm::NULL
+    }
+    let bytes: List<u8> = p.data.blobs.at(blob).bytes
+    let end: usize = math::min(usize(to), bytes.len())
+    return uint8_array(mut vm, bytes[math::min(usize(from), end)..<end].clone())
+}
+
+// A `Uint8Array` with bytes of its own.
+pub fn uint8_array(vm: mut jsvm::Vm, bytes: own List<u8>) jsvm::Value {
+    let length = u32(bytes.len())
+    let buffer: jsvm::Value = vm->array_buffer(own bytes)
+    return vm->typed_array(jsvm::Elements.Uint8, buffer, 0, length)
+}
+
+// A promise that a task of its own settles: what comes of the outside in Chromium isn't there at
+// once.
+pub fn (p: mut Page)->promise_soon(vm: mut jsvm::Vm, value: jsvm::Value) jsvm::Value {
+    let promise: jsvm::Value = vm->promise()
+    p->post(STEP_SETTLE, 0, 0, vm->array([promise, value]))
+    return promise
+}
+
+// `fails`: the promise is rejected with the value.
+fn (p: mut Page)->settle_now(vm: mut jsvm::Vm, both: jsvm::Value, fails: bool) {
+    p->settle_wait(mut vm, vm.element(both, 0), vm.element(both, 1), fails)
+}
+
+pub fn (p: Page).file_name(this: u32) String {
+    return p.data.blobs.at(this).name.clone() ?? ""
+}
+
+pub fn (p: Page).file_last_modified(this: u32) f64 {
+    return p.data.blobs.at(this).modified
+}

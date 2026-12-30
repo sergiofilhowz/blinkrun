@@ -1,0 +1,258 @@
+// Ranges: the track, the thumb, and the marks of a `datalist`, as `ThemePainterDefault` and
+// `NativeThemeBase` draw them.
+
+import css
+import dom
+import dom::names
+import gfx
+import gfx::raster
+import layout
+import std::math
+
+const TRACK_THICKNESS: f32 = 8.0
+const TICK_LENGTH: f32 = 1.0
+const TICK_THICKNESS: f32 = 4.0
+const TICK_FROM_MIDDLE: f32 = 7.0
+
+struct Slider {
+    is_vertical: bool,
+    // What is chosen lies to the right of the thumb, or below it.
+    from_end: bool,
+    // Where the thumb is in its track, on whole px.
+    thumb_x: f32,
+    thumb_y: f32,
+    thumb: layout::BoxId,
+    track: layout::BoxId,
+}
+
+fn part_within(tree: layout::Tree, b: layout::BoxId, part: layout::Part) layout::BoxId {
+    var child: layout::BoxId = tree.first(b)
+    for child != 0 {
+        if tree.part(child) == part {
+            return child
+        }
+        let deeper: layout::BoxId = part_within(tree, child, part)
+        if deeper != 0 {
+            return deeper
+        }
+        child = tree.next(child)
+    }
+    return 0
+}
+
+fn (page: Page).slider_of(b: layout::BoxId) Slider {
+    let l: layout::Layout = page.layout
+    let s: layout::BoxStyle = l.tree.style(b)
+    let is_turned: bool = s.appearance == css::Appearance.SliderVertical
+    let is_written_down: bool = layout::is_vertical(s.wd)
+    var a = Slider{
+        is_vertical: is_written_down || is_turned,
+        // `slider-vertical` has the least value below.
+        from_end: runs_back(s.wd) || (!is_written_down && is_turned),
+        thumb_x: 0.0,
+        thumb_y: 0.0,
+        thumb: part_within(l.tree, b, layout::Part.Thumb),
+        track: part_within(l.tree, b, layout::Part.Track),
+    }
+    if a.thumb != 0 && l.work.is_laid_out(a.thumb) {
+        let there: layout::Geometry = l.work.geo[usize(a.thumb)]
+        let g: layout::Geometry = l.work.geo[usize(b)]
+        a.thumb_x = f32(layout::round_px(there.x) + (g.padding[3] + g.border[3]) / 64)
+        a.thumb_y = f32(layout::round_px(there.y) + (g.padding[0] + g.border[0]) / 64)
+    }
+    return a
+}
+
+// `AlignSliderTrack`: a bar in the middle of a box, as long as the box is.
+fn bar_in(box: raster::Rect, is_vertical: bool, thick: f32) raster::Rect {
+    let half: f32 = thick / 2.0
+    var line: raster::Rect = box
+    if is_vertical {
+        let middle: f32 = (box.left + box.right) / 2.0
+        line.left = math::max(box.left, middle - half)
+        line.right = math::min(box.right, middle + half)
+    } else {
+        let middle: f32 = (box.top + box.bottom) / 2.0
+        line.top = math::max(box.top, middle - half)
+        line.bottom = math::min(box.bottom, middle + half)
+    }
+    return line
+}
+
+// As much of a track as is chosen: up to somewhere below the thumb.
+fn (a: Slider).chosen(box: raster::Rect, thick: f32) raster::Rect {
+    let half: f32 = thick / 2.0
+    var line: raster::Rect = bar_in(box, a.is_vertical, thick)
+    if a.is_vertical && a.from_end {
+        line.top = box.top + a.thumb_y + half
+    } else if a.is_vertical {
+        line.bottom = box.top + a.thumb_y + half
+    } else if a.from_end {
+        line.left = box.left + a.thumb_x + half
+    } else {
+        line.right = box.left + a.thumb_x + half
+    }
+    return line
+}
+
+fn (r: mut Recorder)->track(
+    page: Page,
+    s: css::Style,
+    state: Control,
+    b: layout::BoxId,
+    box: raster::Rect,
+    zoom: f32,
+) {
+    let a: Slider = page.slider_of(b)
+    r->ticks(page, s, a, b, box, zoom)
+    let thick: f32 = TRACK_THICKNESS * zoom
+    var bar: raster::Rect = bar_in(box, a.is_vertical, thick)
+    // The thumb covers its ends.
+    if a.is_vertical {
+        bar = bar.outset(0.0, -1.0)
+    } else {
+        bar = bar.outset(-1.0, 0.0)
+    }
+    let colors: Palette = accented(s, state, rgb(0xEFEFEF))
+    r->round_fill(bar, 40.0, colors.fill, true)
+    r->save()
+    r->clip_to(a.chosen(box, thick), true)
+    r->round_fill(bar, 40.0, colors.slider, true)
+    r->restore()
+    let width: f32 = line_width(zoom)
+    r->round_stroke(bar.outset(-width / 2.0, -width / 2.0), 40.0, width, colors.track_border, true)
+}
+
+// `s` is the style of the range, which has the accent.
+fn (r: mut Recorder)->knob(box: raster::Rect, s: css::Style, state: Control) {
+    let round: raster::Rect = box.outset(-0.5, -0.5)
+    r->round_fill(round, 40.0, accented(s, state, rgb(0xEFEFEF)).slider, true)
+}
+
+// `ThemePainter::PaintSliderTicks`: a mark for each value that the `datalist` proposes.
+fn (r: mut Recorder)->ticks(
+    page: Page,
+    s: css::Style,
+    a: Slider,
+    b: layout::BoxId,
+    box: raster::Rect,
+    zoom: f32,
+) {
+    let l: layout::Layout = page.layout
+    let d: dom::Dom = page.dom
+    let node: dom::NodeId = l.tree.boxes[usize(b)].node
+    let name: ?String = d.attribute(node, names::LIST)
+    if name == null || a.track == 0 || a.thumb == 0 {
+        return
+    }
+    let list: dom::NodeId = d.element_by_id(d.root(node), d.atoms.find(name))
+    if list == 0 || !d.is_html(list, names::DATALIST) {
+        return
+    }
+    let least: f64 = f64(number_of(d.attribute(node, names::MIN)) ?? 0.0)
+    let greatest: f64 = f64(
+        number_of(d.attribute(node, names::MAX)) ?? math::max(f32(least), 100.0)
+    )
+    if least >= greatest {
+        return
+    }
+    let thumb: layout::Geometry = l.work.geo[usize(a.thumb)]
+    let track: layout::Rect = page.place_box(r.places[usize(a.track)], a.track)
+    let long: f32 = TICK_LENGTH * zoom
+    let thick: f32 = TICK_THICKNESS * zoom
+    // Where the first mark is, and how far it is to the last.
+    let start: i32
+    let room: i32
+    let mark: raster::Rect
+    if a.is_vertical {
+        let middle: f32 = (box.left + box.right) / 2.0
+        let left: f32
+        if (l.tree.style(b).wd & 0xFE) == layout::WD_SIDEWAYS_RL {
+            left = math::floor(middle - TICK_FROM_MIDDLE * zoom - thick)
+        } else {
+            left = math::floor(middle + TICK_FROM_MIDDLE * zoom)
+        }
+        mark = raster::Rect{
+            left: left,
+            top: 0.0,
+            right: left + math::floor(thick),
+            bottom: math::floor(long),
+        }
+        start = i32(f32((track.y + 63) >> 6) + (f32(thumb.h >> 6) - long) / 2.0)
+        room = (track.h >> 6) - (thumb.h >> 6)
+    } else {
+        let top: f32 = math::floor((box.top + box.bottom) / 2.0 + TICK_FROM_MIDDLE * zoom)
+        mark = raster::Rect{
+            left: 0.0,
+            top: top,
+            right: math::floor(long),
+            bottom: top + math::floor(thick),
+        }
+        start = i32(f32((track.x + 63) >> 6) + (f32(thumb.w >> 6) - long) / 2.0)
+        room = (track.w >> 6) - (thumb.w >> 6)
+    }
+    let color: gfx::Color = color_of(s.color)
+    var at: dom::NodeId = d.next_in_tree(list, list)
+    for at != 0 {
+        let value: ?f64 = proposed_by(d, at, node, least, greatest)
+        if value != null {
+            var share: f64 = (value - least) / (greatest - least)
+            if a.from_end {
+                share = 1.0 - share
+            }
+            let place: f32 = f32(math::floor(f64(start) + f64(room) * share + 0.5))
+            if a.is_vertical {
+                r->fill(
+                    raster::Rect{
+                        left: mark.left,
+                        top: mark.top + place,
+                        right: mark.right,
+                        bottom: mark.bottom + place,
+                    },
+                    color,
+                )
+            } else {
+                r->fill(
+                    raster::Rect{
+                        left: mark.left + place,
+                        top: mark.top,
+                        right: mark.right + place,
+                        bottom: mark.bottom,
+                    },
+                    color,
+                )
+            }
+        }
+        at = d.next_in_tree(at, list)
+    }
+}
+
+// The number that an option of a `datalist` proposes for a range, null when the range can't take
+// it.
+fn proposed_by(
+    d: dom::Dom,
+    option: dom::NodeId,
+    range: dom::NodeId,
+    least: f64,
+    greatest: f64,
+) ?f64 {
+    if !d.is_html(option, names::OPTION) || d.has_attribute(option, names::DISABLED) {
+        return null
+    }
+    let written: String = d.text_content(option)
+    let given: ?f32 = number_of(d.attribute(option, names::VALUE) ?? written)
+    if given == null || f64(given) < least || f64(given) > greatest {
+        return null
+    }
+    if d.attribute(range, names::STEP) != "any" {
+        var step: f64 = f64(number_of(d.attribute(range, names::STEP)) ?? 1.0)
+        if step <= 0.0 {
+            step = 1.0
+        }
+        let steps: f64 = (f64(given) - least) / step
+        if math::abs(steps - math::floor(steps + 0.5)) > 1.0e-5 {
+            return null
+        }
+    }
+    return f64(given)
+}

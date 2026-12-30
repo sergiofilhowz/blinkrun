@@ -1,0 +1,127 @@
+import dom
+
+// The names of SVG and MathML that the tokenizer made lowercase.
+
+fn (t: mut Tokenizer)->adjust_svg() {
+    t.name = svg_tag(t.name)
+    for attribute in mut t.attributes {
+        attribute.name = svg_attribute(attribute.name)
+        attribute.namespace = dom::attribute_space(attribute.name)
+    }
+}
+
+fn (t: mut Tokenizer)->adjust_mathml() {
+    for attribute in mut t.attributes {
+        if attribute.name == DEFINITIONURL {
+            attribute.name = CAMEL_DEFINITION_URL
+        }
+        attribute.namespace = dom::attribute_space(attribute.name)
+    }
+}
+
+fn svg_tag(name: Atom) Atom {
+    match name {
+        ALTGLYPH => return CAMEL_ALT_GLYPH
+        ALTGLYPHDEF => return CAMEL_ALT_GLYPH_DEF
+        ALTGLYPHITEM => return CAMEL_ALT_GLYPH_ITEM
+        ANIMATECOLOR => return CAMEL_ANIMATE_COLOR
+        ANIMATEMOTION => return CAMEL_ANIMATE_MOTION
+        ANIMATETRANSFORM => return CAMEL_ANIMATE_TRANSFORM
+        CLIPPATH => return CAMEL_CLIP_PATH
+        FEBLEND => return CAMEL_FE_BLEND
+        FECOLORMATRIX => return CAMEL_FE_COLOR_MATRIX
+        FECOMPONENTTRANSFER => return CAMEL_FE_COMPONENT_TRANSFER
+        FECOMPOSITE => return CAMEL_FE_COMPOSITE
+        FECONVOLVEMATRIX => return CAMEL_FE_CONVOLVE_MATRIX
+        FEDIFFUSELIGHTING => return CAMEL_FE_DIFFUSE_LIGHTING
+        FEDISPLACEMENTMAP => return CAMEL_FE_DISPLACEMENT_MAP
+        FEDISTANTLIGHT => return CAMEL_FE_DISTANT_LIGHT
+        FEDROPSHADOW => return CAMEL_FE_DROP_SHADOW
+        FEFLOOD => return CAMEL_FE_FLOOD
+        FEFUNCA => return CAMEL_FE_FUNC_A
+        FEFUNCB => return CAMEL_FE_FUNC_B
+        FEFUNCG => return CAMEL_FE_FUNC_G
+        FEFUNCR => return CAMEL_FE_FUNC_R
+        FEGAUSSIANBLUR => return CAMEL_FE_GAUSSIAN_BLUR
+        FEIMAGE => return CAMEL_FE_IMAGE
+        FEMERGE => return CAMEL_FE_MERGE
+        FEMERGENODE => return CAMEL_FE_MERGE_NODE
+        FEMORPHOLOGY => return CAMEL_FE_MORPHOLOGY
+        FEOFFSET => return CAMEL_FE_OFFSET
+        FEPOINTLIGHT => return CAMEL_FE_POINT_LIGHT
+        FESPECULARLIGHTING => return CAMEL_FE_SPECULAR_LIGHTING
+        FESPOTLIGHT => return CAMEL_FE_SPOT_LIGHT
+        FETILE => return CAMEL_FE_TILE
+        FETURBULENCE => return CAMEL_FE_TURBULENCE
+        FOREIGNOBJECT => return CAMEL_FOREIGN_OBJECT
+        GLYPHREF => return CAMEL_GLYPH_REF
+        LINEARGRADIENT => return CAMEL_LINEAR_GRADIENT
+        RADIALGRADIENT => return CAMEL_RADIAL_GRADIENT
+        TEXTPATH => return CAMEL_TEXT_PATH
+        _ => return name
+    }
+}
+
+fn svg_attribute(name: Atom) Atom {
+    match name {
+        ATTRIBUTENAME => return CAMEL_ATTRIBUTE_NAME
+        ATTRIBUTETYPE => return CAMEL_ATTRIBUTE_TYPE
+        BASEFREQUENCY => return CAMEL_BASE_FREQUENCY
+        BASEPROFILE => return CAMEL_BASE_PROFILE
+        CALCMODE => return CAMEL_CALC_MODE
+        CLIPPATHUNITS => return CAMEL_CLIP_PATH_UNITS
+        DIFFUSECONSTANT => return CAMEL_DIFFUSE_CONSTANT
+        EDGEMODE => return CAMEL_EDGE_MODE
+        FILTERUNITS => return CAMEL_FILTER_UNITS
+        GLYPHREF => return CAMEL_GLYPH_REF
+        GRADIENTTRANSFORM => return CAMEL_GRADIENT_TRANSFORM
+        GRADIENTUNITS => return CAMEL_GRADIENT_UNITS
+        KERNELMATRIX => return CAMEL_KERNEL_MATRIX
+        KERNELUNITLENGTH => return CAMEL_KERNEL_UNIT_LENGTH
+        KEYPOINTS => return CAMEL_KEY_POINTS
+        KEYSPLINES => return CAMEL_KEY_SPLINES
+        KEYTIMES => return CAMEL_KEY_TIMES
+        LENGTHADJUST => return CAMEL_LENGTH_ADJUST
+        LIMITINGCONEANGLE => return CAMEL_LIMITING_CONE_ANGLE
+        MARKERHEIGHT => return CAMEL_MARKER_HEIGHT
+        MARKERUNITS => return CAMEL_MARKER_UNITS
+        MARKERWIDTH => return CAMEL_MARKER_WIDTH
+        MASKCONTENTUNITS => return CAMEL_MASK_CONTENT_UNITS
+        MASKUNITS => return CAMEL_MASK_UNITS
+        NUMOCTAVES => return CAMEL_NUM_OCTAVES
+        PATHLENGTH => return CAMEL_PATH_LENGTH
+        PATTERNCONTENTUNITS => return CAMEL_PATTERN_CONTENT_UNITS
+        PATTERNTRANSFORM => return CAMEL_PATTERN_TRANSFORM
+        PATTERNUNITS => return CAMEL_PATTERN_UNITS
+        POINTSATX => return CAMEL_POINTS_AT_X
+        POINTSATY => return CAMEL_POINTS_AT_Y
+        POINTSATZ => return CAMEL_POINTS_AT_Z
+        PRESERVEALPHA => return CAMEL_PRESERVE_ALPHA
+        PRESERVEASPECTRATIO => return CAMEL_PRESERVE_ASPECT_RATIO
+        PRIMITIVEUNITS => return CAMEL_PRIMITIVE_UNITS
+        REFX => return CAMEL_REF_X
+        REFY => return CAMEL_REF_Y
+        REPEATCOUNT => return CAMEL_REPEAT_COUNT
+        REPEATDUR => return CAMEL_REPEAT_DUR
+        REQUIREDEXTENSIONS => return CAMEL_REQUIRED_EXTENSIONS
+        REQUIREDFEATURES => return CAMEL_REQUIRED_FEATURES
+        SPECULARCONSTANT => return CAMEL_SPECULAR_CONSTANT
+        SPECULAREXPONENT => return CAMEL_SPECULAR_EXPONENT
+        SPREADMETHOD => return CAMEL_SPREAD_METHOD
+        STARTOFFSET => return CAMEL_START_OFFSET
+        STDDEVIATION => return CAMEL_STD_DEVIATION
+        STITCHTILES => return CAMEL_STITCH_TILES
+        SURFACESCALE => return CAMEL_SURFACE_SCALE
+        SYSTEMLANGUAGE => return CAMEL_SYSTEM_LANGUAGE
+        TABLEVALUES => return CAMEL_TABLE_VALUES
+        TARGETX => return CAMEL_TARGET_X
+        TARGETY => return CAMEL_TARGET_Y
+        TEXTLENGTH => return CAMEL_TEXT_LENGTH
+        VIEWBOX => return CAMEL_VIEW_BOX
+        VIEWTARGET => return CAMEL_VIEW_TARGET
+        XCHANNELSELECTOR => return CAMEL_X_CHANNEL_SELECTOR
+        YCHANNELSELECTOR => return CAMEL_Y_CHANNEL_SELECTOR
+        ZOOMANDPAN => return CAMEL_ZOOM_AND_PAN
+        _ => return name
+    }
+}

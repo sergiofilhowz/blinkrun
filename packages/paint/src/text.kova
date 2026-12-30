@@ -1,0 +1,362 @@
+// Text: glyphs with their shadows, strokes and decorations, and the signs of list markers.
+
+import css
+import gfx
+import gfx::raster
+import layout
+import std::math
+
+fn fill_color(s: css::Style) gfx::Color {
+    return color_of(s.text_fill_color)
+}
+
+fn (r: mut Recorder)->paint_text(
+    page: Page,
+    source: layout::StyleSource,
+    root: layout::BoxId,
+    index: u32,
+) {
+    let l: layout::Layout = page.layout
+    let given: layout::Fragment = l.line_set(root).fragments[usize(index)]
+    let f: layout::Fragment = page.level(root, given)
+    let look: layout::BoxStyle = l.fragment_style(root, f)
+    // Letters without a size aren't there for the layers either.
+    if look.visibility != css::Visibility.Visible || look.font.px() <= 0.0 {
+        return
+    }
+    var holder: layout::BoxId = l.tree.parent(f.box)
+    if l.tree.kind(f.box) != layout::BoxKind.Text {
+        holder = root
+    }
+    var at: Place = r.places[usize(holder)]
+    let lines_top: i32 = at.inner_y
+    r->under(at.inner_transform, at.inner_clip, at.effect)
+    // Blink puts what holds a text on whole px downwards, for even lines, and the text is as far
+    // from there as it was.
+    let over: i32 = at.inner_y + page.top_around(root, index)
+    at.inner_y += layout::lu(math::floor(px(over) + 0.5)) - over
+    let s: css::Style = source.style(look.id)
+    let sign: ?layout::Rect = l.symbol_rect(root, given)
+    if sign != null {
+        let box = layout::Rect{
+            x: at.inner_x + sign.x,
+            y: at.inner_y + sign.y,
+            w: sign.w,
+            h: sign.h,
+        }
+        r->list_sign(source.tables(), s, box)
+        return
+    }
+    let way: Turning = page.turning(root)
+    if way == Turning.None {
+        let still: raster::Matrix = raster::Matrix.translation(0.0, 0.0)
+        r->text_in_line(page, source, root, f, s, look, at, lines_top, still)
+        return
+    }
+    let left: i32 = at.inner_x + given.x
+    let top: i32 = at.inner_y + given.y
+    let m: raster::Matrix = way.matrix(px(left), px(top), px(f.w), px(f.h))
+    var here: Place = at
+    here.inner_x = left - f.x
+    here.inner_y = top - f.y
+    let turn: usize = r->begin_turn(m)
+    r->text_in_line(page, source, root, f, s, look, here, lines_top, m)
+    r->end_turn(turn)
+}
+
+// The top of the inline box or line that a fragment is in.
+fn (page: Page).top_around(root: layout::BoxId, index: u32) i32 {
+    let set: layout::LineSet = page.layout.line_set(root)
+    let line: layout::Line = set.lines[usize(set.fragments[usize(index)].line)]
+    var at: u32 = index
+    for at > line.first {
+        at -= 1
+        let one: layout::Fragment = set.fragments[usize(at)]
+        if one.kind == layout::FragmentKind.Box && at + one.inside >= index {
+            return one.y
+        }
+    }
+    return line.y
+}
+
+// `m` turns the line; `lines_top` is the top of all lines, not rounded.
+fn (r: mut Recorder)->text_in_line(
+    page: Page,
+    source: layout::StyleSource,
+    root: layout::BoxId,
+    f: layout::Fragment,
+    s: css::Style,
+    look: layout::BoxStyle,
+    at: Place,
+    lines_top: i32,
+    m: raster::Matrix,
+) {
+    let l: layout::Layout = page.layout
+    let x: f32 = px(at.inner_x + f.x)
+    // Lines that run down stand on the middle of their letters, which are painted from their
+    // baseline all the same.
+    let above: i32
+    if layout::is_vertical(l.tree.style(root).wd) {
+        above = layout::lu(look.metrics.ascent)
+    } else {
+        above = l.text_baseline(root, f)
+    }
+    let y: f32 = px(at.inner_y + f.y + above)
+    r.runs->clear()
+    l.append_glyphs(root, f, mut r.fonts, mut r.runs)
+    let first = u32(r.list.runs.len())
+    var width: f32 = 0.0
+    for run in r.runs {
+        width += run.advance
+        r.list.runs->push(run.clone())
+    }
+    let end = u32(r.list.runs.len())
+    let box = raster::Rect{
+        left: x,
+        top: px(at.inner_y + f.y),
+        right: x + width,
+        bottom: px(at.inner_y + f.y + f.h),
+    }
+    let own_lines: Decorating = decorating(look, at.inner_y + f.y + above)
+    let lines: List<Decorating>
+    if s.decorations != 0 {
+        if page.turning(root) == Turning.None {
+            lines = page.decorating_boxes(source, root, f, s, lines_top)
+        } else {
+            // In lines that run down each text has lines of its own size.
+            let count: usize = source.tables().decorations[usize(s.decorations)].items.len()
+            lines = List<Decorating>.filled(count, own_lines)
+        }
+    } else {
+        lines = List<Decorating>.new()
+    }
+    let words = Words{
+        first: first,
+        end: end,
+        x: x,
+        y: y,
+        line_x: x,
+        width: px(f.w),
+        size: look.font.px(),
+        box: box,
+        lines: own lines,
+        skipped: 0,
+        own_lines: own_lines,
+        under: s.text_underline_under,
+        central: look.central,
+        over: look.central && is_from_east(source.tables().texts[usize(s.language)]),
+    }
+    if r.stenciling {
+        r->words(source.tables(), s, words, gfx::BLACK)
+        r->marks_of(page, source, root, f, s, look, words, gfx::BLACK)
+        return
+    }
+    r->text_over(box.mapped(m))
+    let parts: List<Part> = page.parts_of(root, f)
+    if parts.len() > 0 {
+        r->marked_text(page, source, root, f, s, look, words, parts)
+        return
+    }
+    r->text_shadows(source.tables(), s, words, null)
+    r->words(source.tables(), s, words, null)
+    r->marks_of(page, source, root, f, s, look, words, null)
+}
+
+// A piece of a line that is painted at once.
+struct Words {
+    // Runs of the list
+    first: u32,
+    end: u32,
+    // The pen on the baseline.
+    x: f32,
+    y: f32,
+    // Where its decorations begin, and how long they are.
+    line_x: f32,
+    width: f32,
+    size: f32,
+    box: raster::Rect,
+    // For each of the text's decorations
+    lines: List<Decorating>,
+    // How many of the first aren't painted.
+    skipped: usize,
+    // For those of highlights on it
+    own_lines: Decorating,
+    // Underlines run below the letters, not just below their baseline.
+    under: bool,
+    // The line runs down with its letters on the middle: underlines run at its side.
+    central: bool,
+    // They run where overlines do, and overlines where they do.
+    over: bool,
+}
+
+// Languages that have their underlines at the right in lines that run down.
+fn is_from_east(language: String) bool {
+    return (
+        language == "ja"
+        || language == "ko"
+        || language.starts_with("ja-")
+        || language.starts_with("ko-")
+    )
+}
+
+// Lines below and above, the glyphs, then lines through them.
+fn (r: mut Recorder)->words(t: css::StyleTables, s: css::Style, w: Words, ink: ?gfx::Color) {
+    if s.decorations != 0 {
+        r->text_lines(t, s, w, false, ink, 0.0)
+    }
+    r->letters(s, w, ink)
+    if s.decorations != 0 {
+        r->text_lines(t, s, w, true, ink, 0.0)
+    }
+}
+
+// Glyphs reach out of their line: accents, swashes, slanted ends.
+fn text_bounds(box: raster::Rect, size: f32) raster::Rect {
+    return box.outset(size, size * 0.75)
+}
+
+fn (r: mut Recorder)->glyphs(w: Words, dx: f32, dy: f32, color: gfx::Color, sigma: f32) {
+    r->glyph_marks(w, dx, dy, color, sigma, 0)
+}
+
+// `AS_SHAPE` gives emoji one colour, for shadows.
+fn (r: mut Recorder)->glyph_marks(
+    w: Words,
+    dx: f32,
+    dy: f32,
+    color: gfx::Color,
+    sigma: f32,
+    shape: u32,
+) {
+    if color.a <= 0.0 {
+        return
+    }
+    let there: raster::Rect = text_bounds(w.box, w.size).outset(sigma * 3.0, sigma * 3.0)
+    let bounds: raster::Rect = moved(raster::RoundRect.plain(there), dx, dy).rect
+    var pen: f32 = w.x + dx
+    for at in w.first..<w.end {
+        var m: Mark = MarkKind.Text.plain_mark()
+        m.a = at
+        m.amount = sigma
+        m.rect = raster::Rect{ left: pen, top: w.y + dy, right: pen, bottom: w.y + dy }
+        m.bounds = bounds
+        m.color = color
+        m.c = shape
+        // Only on the page itself do glyphs keep their subpixels.
+        m.smooth = !r.stenciling
+        r.list.marks->push(m)
+        pen += r.list.runs[usize(at)].advance
+    }
+}
+
+// `ink` is what `currentcolor` means in a highlight: the colour of the text there.
+fn (r: mut Recorder)->text_shadows(t: css::StyleTables, s: css::Style, w: Words, ink: ?gfx::Color) {
+    if s.text_shadow == 0 {
+        return
+    }
+    let count: usize = t.shadows[usize(s.text_shadow)].items.len()
+    for i in 0..<count {
+        var one: css::Shadow = t.shadows[usize(s.text_shadow)].items[count - 1 - i]
+        if ink != null && one.color.exact == CURRENT {
+            one.color = with_color(one.color, ink)
+        }
+        r->shade_of_lines(t, s, w, false, one)
+        // The edge of `-webkit-text-stroke` casts none.
+        r->glyph_marks(w, one.x, one.y, color_of(one.color), one.blur / 2.0, AS_SHAPE)
+        r->shade_of_lines(t, s, w, true, one)
+    }
+}
+
+// The shadows of the letters alone.
+fn (r: mut Recorder)->letter_shadows(t: css::StyleTables, s: css::Style, w: Words) {
+    if s.text_shadow == 0 {
+        return
+    }
+    let count: usize = t.shadows[usize(s.text_shadow)].items.len()
+    for i in 0..<count {
+        let one: css::Shadow = t.shadows[usize(s.text_shadow)].items[count - 1 - i]
+        r->glyph_marks(w, one.x, one.y, color_of(one.color), one.blur / 2.0, AS_SHAPE)
+    }
+}
+
+fn (r: mut Recorder)->shades_of_lines(t: css::StyleTables, s: css::Style, w: Words, through: bool) {
+    if s.text_shadow == 0 {
+        return
+    }
+    let count: usize = t.shadows[usize(s.text_shadow)].items.len()
+    for i in 0..<count {
+        r->shade_of_lines(t, s, w, through, t.shadows[usize(s.text_shadow)].items[count - 1 - i])
+    }
+}
+
+// The shadow of glyphs is a blurred mask, that of lines a blurred layer, which shows.
+fn (r: mut Recorder)->shade_of_lines(
+    t: css::StyleTables,
+    s: css::Style,
+    w: Words,
+    through: bool,
+    one: css::Shadow,
+) {
+    if s.decorations == 0 {
+        return
+    }
+    var there: Words = w.clone()
+    there.x += one.x
+    there.line_x += one.x
+    there.y += one.y
+    there.box = moved(raster::RoundRect.plain(w.box), one.x, one.y).rect
+    if one.blur > 0.0 {
+        r->begin_blur(one.blur / 2.0, there.box.outset(there.size, there.size * 2.0))
+    }
+    r->text_lines(t, s, there, through, color_of(one.color), one.y)
+    if one.blur > 0.0 {
+        r->restore()
+    }
+}
+
+// Discs, circles, squares and the triangles of `details`.
+fn (r: mut Recorder)->list_sign(t: css::StyleTables, s: css::Style, box: layout::Rect) {
+    let color: gfx::Color = color_of(s.color)
+    let name: String = t.texts[usize(s.list_style_type)]
+    let area: raster::Rect
+    if name.starts_with("disclosure") {
+        area = exact(box.x, box.y, box.w, box.h)
+    } else {
+        area = snapped(box.x, box.y, box.w, box.h)
+    }
+    var path = raster::Path.new()
+    let x: f32 = (area.left + area.right) / 2.0
+    let y: f32 = (area.top + area.bottom) / 2.0
+    let half: f32 = (area.right - area.left) / 2.0
+    match name {
+        "square" => {
+            r->fill(area, color)
+            return
+        }
+        "circle" => {
+            path->add_ellipse(x, y, half, (area.bottom - area.top) / 2.0)
+            r->stroke(own path, raster::Stroke{ width: 1.0, .. }, color)
+            return
+        }
+        "disclosure-open" => {
+            path->move_to(area.left, area.top + (area.bottom - area.top) * 0.07)
+            path->line_to(area.right, area.top + (area.bottom - area.top) * 0.07)
+            path->line_to(x, area.top + (area.bottom - area.top) * 0.93)
+            path->close()
+        }
+        "disclosure-closed" => {
+            var from: f32 = area.left
+            var tip: f32 = area.left + half * 1.72
+            if s.direction == css::Direction.Rtl {
+                from = area.right
+                tip = area.right - half * 1.72
+            }
+            path->move_to(from, area.top)
+            path->line_to(tip, y)
+            path->line_to(from, area.bottom)
+            path->close()
+        }
+        _ => path->add_ellipse(x, y, half, (area.bottom - area.top) / 2.0)
+    }
+    r->fill_path(own path, false, color, true)
+}

@@ -1,0 +1,186 @@
+// A server for tests: it answers what the path asks for, and echoes WebSocket messages.
+//
+//     /hello              hello
+//     /echo               the request's body, with its type
+//     /head               the request's head as it came
+//     /bytes/N            N bytes; /chunks/N the same in pieces, without a length
+//     /status/N           that status; with ?to=URL a Location
+//     /wait/N             hello, after N ms
+//     /cookie?a=b         Set-Cookie: a=b
+//     /ws                 echoes messages; /ws/close/CODE closes at once; a subprotocol offered first is taken
+
+import net::headers
+import net::http1
+import net::url
+import net::ws
+import std
+import std::net
+import std::time
+
+// Serves until `stop` is requested.
+pub fn echo(listener: mut net::Listener, stop: std::Stop, io: std::Io) {
+    let io_open: std::Io = io.until(stop)
+    taskgroup (io_open) {
+        for !stop.requested() && !io_open.cancelled() {
+            let conn: net::Connection!std::IoError = listener->accept(io_open)
+            if conn.error == null {
+                spawn echo_client(own conn, io_open)
+            }
+        }
+    }
+}
+
+fn echo_client(conn: own net::Connection, io: std::Io) {
+    // A client that goes away is no failure here.
+    if echo_until_gone(own conn, io).error != null {}
+}
+
+fn number_after(path: String, prefix: String) u64 {
+    return u64.parse(path.trim_prefix(prefix)) ?? 0
+}
+
+fn echo_until_gone(conn: own net::Connection, io: std::Io) !std::IoError {
+    var c: Conn = Conn.over(own conn)
+    for {
+        let head: ?http1::RequestHead = try c->next(io)
+        if head == null {
+            return
+        }
+        if head.headers.has_token("connection", "upgrade") {
+            if head.target == "/ws/login" && !head.headers.has("authorization") {
+                var asks: headers::Headers = headers::Headers.new()
+                asks->add("WWW-Authenticate", "Basic realm=\"echo\"")
+                try c->respond(401, asks, "", io)
+                continue
+            }
+            if head.target.starts_with("/ws/wait/") {
+                try time::sleep(1ms * i64(number_after(head.target, "/ws/wait/")), io)
+            }
+            try echo_messages(head, own c, io)
+            return
+        }
+        let cut: ?std::Cut = head.target.cut("?")
+        let path: String
+        let query: String
+        if cut != null {
+            path = cut.before.clone()
+            query = cut.after.clone()
+        } else {
+            path = head.target.clone()
+            query = ""
+        }
+        var h: headers::Headers = headers::Headers.new()
+        if path == "/echo" {
+            let body: List<u8> = try c->read_all(1 << 30, io)
+            h->add("Content-Type", head.headers.first("content-type") ?? "text/plain")
+            try c->respond(200, h, body, io)
+        } else if path == "/head" {
+            var text: List<u8> = List<u8>.from("${head.method} ${head.target}\r\n")
+            head.headers.write(mut text)
+            h->add("Content-Type", "text/plain")
+            try c->respond(200, h, text, io)
+        } else if path.starts_with("/bytes/") {
+            let length: u64 = number_after(path, "/bytes/")
+            h->add("Content-Type", "application/octet-stream")
+            try c->begin(200, h, length, io)
+            try c->write_many(length, io)
+        } else if path.starts_with("/chunks/") {
+            try c->begin(200, h, null, io)
+            try c->write_many(number_after(path, "/chunks/"), io)
+            try c->finish(io)
+        } else if path.starts_with("/status/") {
+            let to: url::SearchParams = url::SearchParams.parse(query)
+            let place: ?String = to.get("to")
+            if place != null {
+                h->add("Location", place)
+            }
+            try c->respond(u16(number_after(path, "/status/")), h, "", io)
+        } else if path.starts_with("/wait/") {
+            try time::sleep(1ms * i64(number_after(path, "/wait/")), io)
+            try c->respond(200, h, "hello", io)
+        } else if path == "/cookie" {
+            h->add("Set-Cookie", query)
+            try c->respond(200, h, "", io)
+        } else if path == "/hello" {
+            h->add("Content-Type", "text/plain")
+            try c->respond(200, h, "hello", io)
+        } else {
+            try c->respond(404, h, "", io)
+        }
+    }
+}
+
+fn (c: mut Conn)->write_many(count: u64, io: std::Io) !std::IoError {
+    let block = List<u8>.filled(262144, 'x')
+    var left: u64 = count
+    for left > 0 {
+        var part: usize = block.len()
+        if u64(part) > left {
+            part = usize(left)
+        }
+        try c->write(block[..<part], io)
+        left -= u64(part)
+    }
+}
+
+fn echo_messages(head: http1::RequestHead, c: own Conn, io: std::Io) !std::IoError {
+    var h: headers::Headers = headers::Headers.new()
+    h->add("Upgrade", "websocket")
+    h->add("Connection", "Upgrade")
+    h->add("Sec-WebSocket-Accept", ws::accept_of(head.headers.first("sec-websocket-key") ?? ""))
+    let offered: ?String = head.headers.first("sec-websocket-protocol")
+    if offered != null {
+        let first: ?std::Cut = offered.cut(",")
+        if first == null {
+            h->add("Sec-WebSocket-Protocol", offered)
+        } else {
+            h->add("Sec-WebSocket-Protocol", headers::trimmed(first.before))
+        }
+    }
+    var answer: List<u8> = List<u8>.from("HTTP/1.1 101 Switching Protocols\r\n")
+    h.write(mut answer)
+    answer->append("\r\n")
+    var raw: Raw = (own c).into_raw()
+    try raw.writer->write(answer, io)
+    var out = List<u8>.new()
+    if head.target.starts_with("/ws/close/") {
+        ws::write_close(mut out, u16(number_after(head.target, "/ws/close/")), "as asked", null)
+        try raw.writer->write(out, io)
+        out->clear()
+    }
+    var incoming: ws::Incoming = ws::Incoming.new(true)
+    var buffer = List<u8>.filled(BUFFER, 0)
+    var items = List<ws::Item>.new()
+    var pushed: !ws::WsError = incoming->push(raw.ahead, mut items)
+    for {
+        for item in items {
+            match item {
+                ws::Item.Message => ws::write_message(mut out, item.message, null)
+                ws::Item.Ping => ws::write_frame(mut out, ws::PONG, item.bytes, null)
+                ws::Item.Pong => {}
+                ws::Item.Close => {
+                    if !head.target.starts_with("/ws/close/") {
+                        ws::write_close(mut out, item.code, item.reason, null)
+                    }
+                    try raw.writer->write(out, io)
+                    return
+                }
+            }
+        }
+        items->clear()
+        if pushed.error != null {
+            ws::write_close(mut out, 1002, "", null)
+            try raw.writer->write(out, io)
+            return
+        }
+        if out.len() > 0 {
+            try raw.writer->write(out, io)
+            out->clear()
+        }
+        let got: ?[]u8 = try raw.reader->read(mut buffer, io)
+        if got == null {
+            return
+        }
+        pushed = incoming->push(got, mut items)
+    }
+}

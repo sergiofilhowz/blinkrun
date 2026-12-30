@@ -1,0 +1,21 @@
+test crash.spec.ts --workers=1
+test unhandled.spec.ts --workers=1
+test duplicate.spec.ts --workers=1
+test only.spec.ts --workers=1
+test only.spec.ts --workers=1 --forbid-only
+test missing.spec.ts --workers=1
+test empty.spec.ts --workers=1
+test usage.spec.ts --workers=1
+test throws.spec.ts crash.spec.ts --workers=1
+test unhandled.spec.ts --project=nope
+test --config=wrong.config.ts
+test --config=broken.config.ts
+test --config=nothere.config.ts
+test --shard=4/3
+test --nonsense
+test only.spec.ts --reporter=junit
+test --workers=1 fail-worker.spec.ts
+test late.spec.ts --workers=1
+test worker-only.spec.ts --workers=1
+test worker-only.spec.ts --workers=1 --reporter=json --retries=1
+test other-tests.spec.ts --workers=1

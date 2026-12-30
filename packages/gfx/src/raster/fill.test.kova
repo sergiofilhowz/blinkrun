@@ -1,0 +1,88 @@
+import std::testing
+
+// The px of a path that a region holds, added up.
+fn (path: Path).covered(within: Region) u64 {
+    var filler = Filler.new()
+    filler->start(path, FillRule.NonZero, within)
+    var sum: u64 = 0
+    for let row = filler->next_row() {
+        for c in filler.coverage(row) {
+            sum += u64(c)
+        }
+    }
+    return sum
+}
+
+fn zigzag() Path {
+    var p = Path.new()
+    p->move_to(105.0, 57.0)
+    p->line_to(78.0, 75.0)
+    p->line_to(2.0, 92.0)
+    p->line_to(93.0, 53.0)
+    p->line_to(-14.0, -5.0)
+    p->line_to(64.0, 18.0)
+    return p
+}
+
+test "a region sees the path that covers it by a single edge" {
+    let all: u64 = zigzag().covered(Region{ left: 0, top: 10, right: 100, bottom: 21 })
+    var parts: u64 = 0
+    for i in i32(0)..<10 {
+        parts += zigzag().covered(Region{ left: i * 10, top: 10, right: i * 10 + 10, bottom: 21 })
+    }
+    testing::expect(all > 0)
+    // Cutting the edges rounds them, as it does in Skia.
+    testing::expect(parts < all + 1000 && all < parts + 1000)
+}
+
+// The coverage of row `y` from px `left` on, `count` of them.
+fn (path: Path).row_at(y: i32, left: usize, count: usize) List<u8> {
+    var filler = Filler.new()
+    filler->start(path, FillRule.NonZero, Region{ left: 0, top: 0, right: 52, bottom: 13 })
+    var out = List<u8>.filled(count, 0)
+    for let row = filler->next_row() {
+        if row.y != y {
+            continue
+        }
+        for i, c in filler.coverage(row) {
+            let x: usize = usize(row.left) + i
+            if x >= left && x < left + count {
+                out[x - left] = c
+            }
+        }
+    }
+    return out
+}
+
+// The numbers are of Skia. The lines that begin at half a px cross the one that begins behind them,
+// further down.
+test "a row goes by quarters when a new line will cross the next to begin" {
+    var p = Path.new()
+    p->move_to(6.3125, 9.40625)
+    p->line_to(1.625, 0.390625)
+    p->line_to(24.625, 7.609375)
+    p->line_to(37.625, 0.0)
+    p->line_to(43.4375, 0.59375)
+    p->line_to(38.1875, 1.40625)
+    p->close()
+    let left: [3]u8 = [0, 26, 60]
+    let right: [4]u8 = [0, 89, 227, 237]
+    testing::expect(p.row_at(0, 0, 3)[0..<3] == left)
+    testing::expect(p.row_at(0, 35, 4)[0..<4] == right)
+}
+
+// A round side whose roundings reach a hair past its own left end, as in the "d" of Liberation
+// Sans.
+test "a side may pass the bounds of its path" {
+    var p = Path.new()
+    p->move_to(38.0, 3.0)
+    p->line_to(17.0, 3.0)
+    p->quad_to(3.0, 3.0, 3.0, 8.046875)
+    p->quad_to(3.0, 10.53125, 6.375, 11.765625)
+    p->line_to(38.0, 11.765625)
+    p->line_to(30.0, 7.0)
+    p->line_to(38.0, 3.0)
+    p->close()
+    let wanted: [4]u8 = [0, 239, 255, 255]
+    testing::expect(p.row_at(7, 2, 4)[0..<4] == wanted)
+}

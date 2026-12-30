@@ -1,0 +1,412 @@
+import gfx::sfnt
+import gfx::ucd
+import std::math
+
+// What the features of a font lead to. The autohinter treats small capitals and the like as letters
+// of another kind.
+
+// The most rules looked at for one feature: broken fonts could ask for billions.
+const MOST_RULES: u32 = 400000
+
+struct Reached {
+    glyphs: GlyphSet,
+    done: List<bool>,
+    left: u32,
+}
+
+// The glyphs that the lookups of some scripts put into text, by one feature or, without one, by
+// any. For a single feature only when it changes one of `letters`, and without the glyphs that it
+// also moves.
+pub fn (l: mut FaceLayout)->reach(
+    b: []u8,
+    scripts: []u32,
+    feature: ?u32,
+    letters: []u32,
+) List<u32> {
+    var out = List<u32>.new()
+    let lookups: List<u32> = l.gsub.lookups_of(b, scripts, feature)
+    if lookups.len() == 0 {
+        return out
+    }
+    if feature != null {
+        var found: bool = false
+        for i in lookups {
+            for g in letters {
+                found = found || l->changes(b, usize(i), g)
+            }
+        }
+        if !found {
+            return out
+        }
+    }
+    var r = Reached{
+        glyphs: GlyphSet.new(l.glyphs),
+        done: List<bool>.filled(l.gsub.lookups.len(), false),
+        left: MOST_RULES,
+    }
+    for i in lookups {
+        l->add_outputs(b, usize(i), mut r)
+    }
+    var moved: GlyphSet = GlyphSet.new(l.glyphs)
+    if feature != null {
+        for i in l.gpos.lookups_of(b, scripts, feature) {
+            l->prepare(b, true, usize(i))
+            for w, word in l.gpos.lookups[usize(i)].first.words {
+                moved.words[w] |= word
+            }
+        }
+    }
+    for g in 0..<l.glyphs {
+        if r.glyphs.has(g) && !moved.has(g) {
+            out->push(g)
+        }
+    }
+    return out
+}
+
+fn (t: LookupTable).lookups_of(b: []u8, scripts: []u32, feature: ?u32) List<u32> {
+    var used = List<bool>.filled(t.lookups.len(), false)
+    for tag in scripts {
+        let script: usize = find_script(b, t.script_list, tag)
+        if script == 0 {
+            continue
+        }
+        let languages: usize = usize(sfnt::be16(b, script + 2))
+        for i in 0..<(languages + 1) {
+            let offset: usize
+            if i == 0 {
+                offset = usize(sfnt::be16(b, script))
+            } else {
+                offset = usize(sfnt::be16(b, script + 2 + i * 6))
+            }
+            if offset == 0 || script + offset + 6 > b.len() {
+                continue
+            }
+            let language: usize = script + offset
+            if feature == null && sfnt::be16(b, language + 2) != 0xFFFF {
+                t.mark_lookups(b, sfnt::be16(b, language + 2), mut used)
+            }
+            for k in 0..<usize(sfnt::be16(b, language + 4)) {
+                let index: u32 = sfnt::be16(b, language + 6 + k * 2)
+                if (
+                    feature == null
+                    || feature == sfnt::be32(b, t.feature_list + 2 + usize(index) * 6)
+                ) {
+                    t.mark_lookups(b, index, mut used)
+                }
+            }
+        }
+    }
+    var out = List<u32>.new()
+    for i, is_in in used {
+        if is_in {
+            out->push(u32(i))
+        }
+    }
+    return out
+}
+
+fn (t: LookupTable).mark_lookups(b: []u8, feature: u32, used: mut List<bool>) {
+    if t.feature_list == 0 || feature >= sfnt::be16(b, t.feature_list) {
+        return
+    }
+    let at: usize = t.feature_table(b, feature, [])
+    for k in 0..<usize(sfnt::be16(b, at + 2)) {
+        let lookup: usize = usize(sfnt::be16(b, at + 4 + k * 2))
+        if lookup < used.len() {
+            used[lookup] = true
+        }
+    }
+}
+
+fn covered_count(b: []u8, at: usize) usize {
+    var glyphs: GlyphSet = GlyphSet.new(0xFFFF)
+    add_coverage(b, at, mut glyphs)
+    var count: usize = 0
+    for w in glyphs.words {
+        var rest: u64 = w
+        for rest != 0 {
+            rest &= rest - 1
+            count += 1
+        }
+    }
+    return count
+}
+
+// Adds what a lookup puts into the text, and what the lookups it calls do.
+fn (l: mut FaceLayout)->add_outputs(b: []u8, index: usize, r: mut Reached) {
+    if index >= r.done.len() || r.done[index] {
+        return
+    }
+    r.done[index] = true
+    l->prepare(b, false, index)
+    let subtables: List<Subtable> = l.gsub.lookups[index].subtables.clone()
+    for s in subtables {
+        let at: usize = s.at
+        let count: usize = usize(sfnt::be16(b, at + 4))
+        match s.kind {
+            1 => {
+                if s.format == 1 {
+                    var from: GlyphSet = GlyphSet.new(0xFFFF)
+                    add_coverage(b, at + usize(sfnt::be16(b, at + 2)), mut from)
+                    for g in u32(0)..=0xFFFF {
+                        if from.has(g) {
+                            r.glyphs->add((g + sfnt::be16(b, at + 4)) & 0xFFFF)
+                        }
+                    }
+                } else {
+                    let covered: usize = covered_count(b, at + usize(sfnt::be16(b, at + 2)))
+                    add_glyphs(b, at + 6, math::min(count, covered), mut r)
+                }
+            }
+            2, 3 => {
+                for i in 0..<count {
+                    let set: usize = at + usize(sfnt::be16(b, at + 6 + i * 2))
+                    add_glyphs(b, set + 2, usize(sfnt::be16(b, set)), mut r)
+                }
+            }
+            4 => {
+                for i in 0..<count {
+                    let set: usize = at + usize(sfnt::be16(b, at + 6 + i * 2))
+                    for k in 0..<usize(sfnt::be16(b, set)) {
+                        if r.left == 0 {
+                            return
+                        }
+                        add_glyphs(b, set + usize(sfnt::be16(b, set + 2 + k * 2)), 1, mut r)
+                    }
+                }
+            }
+            5, 6 => l->add_nested(b, s, mut r)
+            8 => {
+                let ahead: usize = at + 6 + count * 2
+                let list: usize = ahead + 2 + usize(sfnt::be16(b, ahead)) * 2
+                add_glyphs(b, list + 2, usize(sfnt::be16(b, list)), mut r)
+            }
+            _ => {}
+        }
+    }
+}
+
+fn add_glyphs(b: []u8, at: usize, count: usize, r: mut Reached) {
+    for i in 0..<count {
+        if r.left == 0 || at + i * 2 + 2 > b.len() {
+            return
+        }
+        r.left -= 1
+        r.glyphs->add(sfnt::be16(b, at + i * 2))
+    }
+}
+
+// The parts of a contextual rule: how many glyphs come before, how many it is about, how many
+// after, and the lookups.
+struct Rule {
+    before: usize,
+    inputs: usize,
+    ahead: usize,
+    records: usize,
+    record_count: usize,
+}
+
+// Reads a rule whose glyphs, classes or coverages are lists of numbers. In lists of glyphs and
+// classes the first of the input is left out.
+fn read_rule(b: []u8, from: usize, chained: bool, shorter: usize) Rule {
+    var at: usize = from
+    let before: usize
+    if chained {
+        before = usize(sfnt::be16(b, at))
+        at += 2 + before * 2
+    } else {
+        before = 0
+    }
+    let inputs: usize = usize(sfnt::be16(b, at))
+    let listed: usize
+    if inputs > shorter {
+        listed = inputs - shorter
+    } else {
+        listed = 0
+    }
+    if !chained {
+        return Rule{
+            before: 0,
+            inputs: inputs,
+            ahead: 0,
+            records: at + 4 + listed * 2,
+            record_count: usize(sfnt::be16(b, at + 2)),
+        }
+    }
+    at += 2 + listed * 2
+    let ahead: usize = usize(sfnt::be16(b, at))
+    at += 2 + ahead * 2
+    return Rule{
+        before: before,
+        inputs: inputs,
+        ahead: ahead,
+        records: at + 2,
+        record_count: usize(sfnt::be16(b, at)),
+    }
+}
+
+// Where the lists of rules of a contextual subtable begin, for formats 1 and 2: their count, then
+// their places.
+fn (s: Subtable).rule_sets() usize {
+    if s.format == 1 {
+        return s.at + 4
+    }
+    if s.kind == 5 {
+        return s.at + 6
+    }
+    return s.at + 10
+}
+
+fn (l: mut FaceLayout)->add_nested(b: []u8, s: Subtable, r: mut Reached) {
+    let chained: bool = s.kind == 6
+    if s.format == 3 {
+        l->add_called(b, read_rule(b, s.at + 2, chained, 0), mut r)
+        return
+    }
+    let sets: usize = s.rule_sets()
+    for i in 0..<usize(sfnt::be16(b, sets)) {
+        let offset: usize = usize(sfnt::be16(b, sets + 2 + i * 2))
+        if offset == 0 {
+            continue
+        }
+        let set: usize = s.at + offset
+        for k in 0..<usize(sfnt::be16(b, set)) {
+            if r.left == 0 {
+                return
+            }
+            r.left -= 1
+            let rule: usize = set + usize(sfnt::be16(b, set + 2 + k * 2))
+            l->add_called(b, read_rule(b, rule, chained, 1), mut r)
+        }
+    }
+}
+
+fn (l: mut FaceLayout)->add_called(b: []u8, rule: Rule, r: mut Reached) {
+    for i in 0..<rule.record_count {
+        if r.left == 0 || rule.records + i * 4 + 4 > b.len() {
+            return
+        }
+        r.left -= 1
+        l->add_outputs(b, usize(sfnt::be16(b, rule.records + i * 4 + 2)), mut r)
+    }
+}
+
+// Whether a lookup does something to a glyph that stands alone.
+fn (l: mut FaceLayout)->changes(b: []u8, index: usize, glyph: u32) bool {
+    l->prepare(b, false, index)
+    if !l.gsub.lookups[index].first.has(glyph) {
+        return false
+    }
+    for s in l.gsub.lookups[index].subtables {
+        if s.kind != 5 && s.kind != 6 {
+            let place: i32 = coverage(b, s.at + usize(sfnt::be16(b, s.at + 2)), glyph)
+            if place < 0 {
+                continue
+            }
+            if s.kind != 4 {
+                return true
+            }
+            let set: usize = s.at + usize(sfnt::be16(b, s.at + 6 + usize(place) * 2))
+            for k in 0..<usize(sfnt::be16(b, set)) {
+                if sfnt::be16(b, set + usize(sfnt::be16(b, set + 2 + k * 2)) + 2) == 1 {
+                    return true
+                }
+            }
+        } else if s.format == 3 {
+            let rule: Rule = read_rule(b, s.at + 2, s.kind == 6, 0)
+            if rule.inputs == 1 && rule.before == 0 && rule.ahead == 0 {
+                return true
+            }
+        } else if s.lone_rule(b, glyph) {
+            return true
+        }
+    }
+    return false
+}
+
+fn (s: Subtable).lone_rule(b: []u8, glyph: u32) bool {
+    let place: i32 = coverage(b, s.at + usize(sfnt::be16(b, s.at + 2)), glyph)
+    if place < 0 {
+        return false
+    }
+    var which: usize = usize(place)
+    if s.format == 2 && s.kind == 5 {
+        which = usize(class_of(b, s.at + usize(sfnt::be16(b, s.at + 4)), glyph))
+    } else if s.format == 2 {
+        which = usize(class_of(b, s.at + usize(sfnt::be16(b, s.at + 6)), glyph))
+    }
+    let sets: usize = s.rule_sets()
+    if which >= usize(sfnt::be16(b, sets)) || sfnt::be16(b, sets + 2 + which * 2) == 0 {
+        return false
+    }
+    let set: usize = s.at + usize(sfnt::be16(b, sets + 2 + which * 2))
+    for k in 0..<usize(sfnt::be16(b, set)) {
+        let at: usize = set + usize(sfnt::be16(b, set + 2 + k * 2))
+        let rule: Rule = read_rule(b, at, s.kind == 6, 1)
+        if rule.inputs == 1 && rule.before == 0 && rule.ahead == 0 {
+            return true
+        }
+    }
+    return false
+}
+
+// Shapes a few letters by themselves, in font units, as HarfBuzz does for a text of unknown script
+// and language.
+pub fn (l: mut FaceLayout)->shape_alone(
+    face: mut sfnt::Face,
+    letters: []u32,
+    feature: ?u32,
+    buf: mut Buffer,
+) {
+    let common: u32 = ucd::script_number(0x5A797979)
+    var script: u32 = common
+    for letter in letters {
+        let own_script: u32 = ucd::script(ucd::properties(letter))
+        let iso: u32 = ucd::script_tag(own_script)
+        if script == common && iso != 0x5A797979 && iso != 0x5A696E68 && iso != 0x5A7A7A7A {
+            script = own_script
+        }
+    }
+    let rtl: bool = is_rightwards(script)
+    buf->clear(rtl, false)
+    for i, letter in letters {
+        buf->add(letter, u32(i))
+    }
+    buf->map_glyphs(mut face)
+    var asked = List<Feature>.new()
+    let set: u32
+    if feature != null {
+        asked->push(Feature{ tag: feature, value: 1 })
+        set = feature
+    } else {
+        set = 0
+    }
+    let plan: usize = l->plan(face.bytes(), script, 0, rtl, false, set, asked)
+    l->substitute_all(face.bytes(), mut buf, plan)
+    for i in buf.info {
+        buf.pos->push(Position.at_advance(i32(face.advance_at(i.glyph, l.coords))))
+    }
+    let units: u32 = face.metrics.units
+    l->position_all(face.bytes(), mut buf, plan, i64(units), units)
+}
+
+fn is_rightwards(script: u32) bool {
+    match ucd::script_tag(script) {
+        // Arab, Hebr, Syrc, Thaa, Nkoo, Adlm, Rohg, Avst, Cprt, Orkh, Mand, Samr, Mend
+        0x41726162,
+        0x48656272,
+        0x53797263,
+        0x54686161,
+        0x4E6B6F6F,
+        0x41646C6D,
+        0x526F6867,
+        0x41767374,
+        0x43707274,
+        0x4F726B68,
+        0x4D616E64,
+        0x53616D72,
+        0x4D656E64 => return true
+        _ => return false
+    }
+}

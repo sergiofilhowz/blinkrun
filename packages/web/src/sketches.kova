@@ -1,0 +1,402 @@
+import gfx
+import gfx::raster
+import layout
+import paint
+import std::math
+import std::mem
+
+// Pictures of a page that are painted when somebody wants to see them, if ever: for the film of a
+// trace, which is thrown away with every test that passes. A sketch is the page's display list with
+// numbers in place of what the page only lends to a painting: files that show pictures, SVG images
+// and the px of canvases. Those lie in a book, each once. A sketch needs its book and the fonts of
+// the machine, not its page, which may have gone.
+
+pub struct Sketch {
+    list: paint::DisplayList,
+    area: raster::Rect,
+    scale: f32,
+    under: gfx::Color,
+    shows: Shows,
+    // What the book hasn't got yet: see `SketchBook->take_in`.
+    brings: SketchBook,
+}
+
+// Numbers in the book, by the places in `paint::State.pictures` and `drawings`.
+struct Shows {
+    pictures: List<u32>,
+    drawings: List<ShownDrawing>,
+}
+
+enum ShownDrawing {
+    // An SVG image.
+    Book {
+        number: u32,
+    },
+    // A frame of the page.
+    Frame {
+        list: paint::DisplayList,
+        width: f32,
+        height: f32,
+        shows: Shows,
+    },
+}
+
+pub struct SketchBook {
+    pictures: List<BookPicture>,
+    drawings: List<paint::Drawing>,
+}
+
+enum BookPicture {
+    File {
+        content: u64,
+        orientation: u8,
+        bytes: List<u8>,
+    },
+    // Of a canvas, or in place of a video.
+    Px {
+        surface: gfx::Surface,
+    },
+}
+
+// What a page remembers of the book that its sketches fill.
+pub struct SketchIndex {
+    pictures: u32,
+    files: Map<u64, u32>,
+    // By their number.
+    svgs: List<DrawnKey>,
+    // The px of the last sketch, by what they look like: a canvas that stands is there once.
+    px: Map<u64, u32>,
+    next_px: Map<u64, u32>,
+}
+
+pub fn SketchIndex.new() SketchIndex {
+    return SketchIndex{
+        pictures: 0,
+        files: Map<u64, u32>.new(),
+        svgs: List<DrawnKey>.new(),
+        px: Map<u64, u32>.new(),
+        next_px: Map<u64, u32>.new(),
+    }
+}
+
+pub fn SketchBook.new() SketchBook {
+    return SketchBook{ pictures: List<BookPicture>.new(), drawings: List<paint::Drawing>.new() }
+}
+
+// Before the sketch is painted, and in the order in which they were made.
+pub fn (b: mut SketchBook)->take_in(sketch: mut Sketch) {
+    for let one = sketch.brings.pictures->pop_first() {
+        b.pictures->push(own one)
+    }
+    for let one = sketch.brings.drawings->pop_first() {
+        b.drawings->push(own one)
+    }
+}
+
+// ---- making one ---------------------------------------------------------------------------------------------------------------------
+
+// The tab with its frames as `paint` would show it now.
+pub fn (t: mut Tab)->sketch(what: Paint, index: mut SketchIndex) Sketch {
+    let held: List<HeldMotions> = t->stand_for_picture(what)
+    let made: Sketch = t.page->sketch_shot(t.page.shot_of(what), what, mut index)
+    if held.len() > 0 {
+        t->resume_motions(held)
+    }
+    return made
+}
+
+fn (p: mut Page)->sketch_shot(shot: Shot, what: Paint, index: mut SketchIndex) Sketch {
+    var shown: Shown = p->shown_things(shot.area, what.hide_caret)
+    let list: paint::DisplayList = p->record_fitted(mut shown)
+    let under: gfx::Color
+    if what.background {
+        under = list.base
+    } else {
+        under = paint::CLEAR
+    }
+    var brings = SketchBook.new()
+    let shows: Shows = p.shows_of(mut shown.state, shown.loans, mut index, mut brings)
+    p->take_back(mut shown.state, shown.loans)
+    index.px = mem::replace(mut index.next_px, Map<u64, u32>.new())
+    return Sketch{
+        list: own list,
+        area: shot.area.part_of(),
+        scale: f32(shot.scale),
+        under: under,
+        shows: own shows,
+        brings: own brings,
+    }
+}
+
+// Takes from the state what the page won't need back.
+fn (p: Page).shows_of(
+    state: mut paint::State,
+    loans: Loans,
+    index: mut SketchIndex,
+    brings: mut SketchBook,
+) Shows {
+    var pictures = List<u32>.new()
+    for place in 0..<state.pictures.len() {
+        var number: u32 = 0
+        var is_lent: bool = false
+        for it in loans.pictures {
+            if usize(it.place) == place {
+                number = index->number_of_file(p.graphics.images.files.at(it.file), mut brings)
+                is_lent = true
+                break
+            }
+        }
+        if !is_lent {
+            let px: gfx::Surface = mem::replace(mut state.pictures[place], gfx::Surface.new(0, 0))
+            number = index->number_of_px(own px, mut brings)
+        }
+        pictures->push(number)
+    }
+    var drawings = List<ShownDrawing>.new()
+    for place in 0..<state.drawings.len() {
+        drawings->push(
+            p.shown_drawing(mut state.drawings[place], u32(place), loans, mut index, mut brings),
+        )
+    }
+    return Shows{ pictures: own pictures, drawings: own drawings }
+}
+
+// Those that aren't lent as SVG images are frames.
+fn (p: Page).shown_drawing(
+    drawing: mut paint::Drawing,
+    place: u32,
+    loans: Loans,
+    index: mut SketchIndex,
+    brings: mut SketchBook,
+) ShownDrawing {
+    for it in loans.drawings {
+        if it.place == place {
+            return ShownDrawing.Book{
+                number: index->number_of_drawing(it.key, drawing, mut brings),
+            }
+        }
+    }
+    var shows = Shows{ pictures: List<u32>.new(), drawings: List<ShownDrawing>.new() }
+    for it in loans.frames {
+        if it.place == place {
+            let inner: Page = p.children[it.child].tab.page
+            shows = inner.shows_of(mut drawing.state, it.loans, mut index, mut brings)
+            break
+        }
+    }
+    return ShownDrawing.Frame{
+        list: mem::replace(mut drawing.list, paint::DisplayList.new()),
+        width: drawing.width,
+        height: drawing.height,
+        shows: own shows,
+    }
+}
+
+fn (i: mut SketchIndex)->number_of_drawing(
+    key: DrawnKey,
+    drawing: paint::Drawing,
+    brings: mut SketchBook,
+) u32 {
+    for number, one in i.svgs {
+        if one == key {
+            return u32(number)
+        }
+    }
+    i.svgs->push(key)
+    brings.drawings->push(drawing.clone())
+    return u32(i.svgs.len() - 1)
+}
+
+fn (i: mut SketchIndex)->number_of_file(file: ImageFile, brings: mut SketchBook) u32 {
+    let known: ?u32 = i.files.get(file.content)
+    if known != null {
+        return known
+    }
+    let number: u32 = i.pictures
+    i.pictures += 1
+    i.files->put(file.content, number)
+    brings.pictures->push(
+        BookPicture.File{
+            content: file.content,
+            orientation: file.orientation,
+            bytes: file.bytes.clone(),
+        },
+    )
+    return number
+}
+
+fn (i: mut SketchIndex)->number_of_px(px: own gfx::Surface, brings: mut SketchBook) u32 {
+    var look: u64 = (u64(px.width) << 32) | u64(px.height)
+    for one in px.pixels {
+        look = (look ^ u64(one)) *% 0x100_0000_01B3
+        look ^= look >> 29
+    }
+    for before in [i.px.get(look), i.next_px.get(look)] {
+        if before != null {
+            i.next_px->put(look, before)
+            return before
+        }
+    }
+    let number: u32 = i.pictures
+    i.pictures += 1
+    i.next_px->put(look, number)
+    brings.pictures->push(BookPicture.Px{ surface: own px })
+    return number
+}
+
+// The size of its picture, in px.
+pub fn (s: Sketch).sides() [2]u32 {
+    let width: f32 = (s.area.right - s.area.left) * s.scale
+    let height: f32 = (s.area.bottom - s.area.top) * s.scale
+    return [u32(math::max(math::round(width), 1.0)), u32(math::max(math::round(height), 1.0))]
+}
+
+// Drops the px that `past` shows and `next` doesn't: later sketches only refer to px of the one
+// right before them. Gives how many bytes that were. `past` can't be painted any more.
+pub fn (b: mut SketchBook)->forget_px(past: Sketch, next: Sketch) usize {
+    var stays = Set<u32>.new()
+    next.shows.numbers(mut stays)
+    var goes = Set<u32>.new()
+    past.shows.numbers(mut goes)
+    var freed: usize = 0
+    for number in goes.items() {
+        if stays.contains(number) {
+            continue
+        }
+        let it: mut BookPicture = mut b.pictures[usize(number)]
+        match it {
+            BookPicture.Px => {
+                freed += it.surface.pixels.len() * 4
+                it.surface = gfx::Surface.new(0, 0)
+            }
+            BookPicture.File => {}
+        }
+    }
+    return freed
+}
+
+fn (s: Shows).numbers(out: mut Set<u32>) {
+    for number in s.pictures {
+        out->add(number)
+    }
+    for one in s.drawings {
+        match one {
+            ShownDrawing.Frame => one.shows.numbers(mut out)
+            _ => {}
+        }
+    }
+}
+
+// About how many bytes it holds, with what it brings.
+pub fn (s: Sketch).size() usize {
+    var size: usize = size_of_list(s.list) + s.shows.size()
+    for one in s.brings.pictures {
+        match one {
+            BookPicture.File => size += one.bytes.len()
+            BookPicture.Px => size += one.surface.pixels.len() * 4
+        }
+    }
+    for one in s.brings.drawings {
+        size += size_of_list(one.list)
+    }
+    return size
+}
+
+fn (s: Shows).size() usize {
+    var size: usize = 0
+    for one in s.drawings {
+        match one {
+            ShownDrawing.Frame => size += size_of_list(one.list) + one.shows.size()
+            ShownDrawing.Book => {}
+        }
+    }
+    return size
+}
+
+fn size_of_list(l: paint::DisplayList) usize {
+    var size: usize = l.marks.len() * 96 + l.chunks.len() * 96
+    for run in l.runs {
+        size += 48 + run.glyphs.len() * 24
+    }
+    for path in l.paths {
+        size += 72 + path.points.len() * 8
+    }
+    return size + (l.transforms.len() + l.clips.len() + l.effects.len()) * 128
+}
+
+// ---- painting it --------------------------------------------------------------------------------------------------------------------
+
+pub fn (m: mut Machine)->paint_sketch(sketch: Sketch, book: SketchBook) gfx::Surface {
+    var state: paint::State = m->state_of(sketch.shows, book)
+    let known: ?layout::Fonts = mem::replace(mut m.measures, null)
+    var fonts: layout::Fonts = own known ?? layout::Fonts.fixed(0.5, 0.8, 0.2)
+    fonts.system = mem::replace(mut m.fonts, null)
+    let made: gfx::Surface = sketch.list.draw_with(
+        sketch.area,
+        sketch.scale,
+        sketch.under,
+        state,
+        mut fonts,
+    )
+    m.fonts = mem::replace(mut fonts.system, null)
+    m.measures = own fonts
+    m->take_files_back(mut state, sketch.shows, book)
+    return made
+}
+
+// What was lent when the sketch was made. Px of files are lent again.
+fn (m: mut Machine)->state_of(shows: Shows, book: SketchBook) paint::State {
+    var state: paint::State = paint::State.new()
+    for number in shows.pictures {
+        let it: BookPicture = book.pictures[usize(number)]
+        match it {
+            BookPicture.File => {
+                var px: ?gfx::Surface = null
+                if m->decode(it.content, it.bytes, it.orientation) {
+                    px = m->take_decoded(it.content)
+                }
+                if px == null {
+                    // It is lent to the page around this frame.
+                    px = decode_upright(it.bytes, it.orientation)
+                }
+                state.pictures->push(own px ?? gfx::Surface.new(0, 0))
+            }
+            BookPicture.Px => state.pictures->push(it.surface.clone())
+        }
+    }
+    for one in shows.drawings {
+        match one {
+            ShownDrawing.Book => state.drawings->push(book.drawings[usize(one.number)].clone())
+            ShownDrawing.Frame => {
+                state.drawings->push(
+                    paint::Drawing{
+                        list: one.list.clone(),
+                        state: m->state_of(one.shows, book),
+                        width: one.width,
+                        height: one.height,
+                    },
+                )
+            }
+        }
+    }
+    return state
+}
+
+fn (m: mut Machine)->take_files_back(state: mut paint::State, shows: Shows, book: SketchBook) {
+    for i, number in shows.pictures {
+        let it: BookPicture = book.pictures[usize(number)]
+        match it {
+            BookPicture.File => {
+                let px: gfx::Surface = mem::replace(mut state.pictures[i], gfx::Surface.new(0, 0))
+                m->keep_decoded(it.content, own px)
+            }
+            BookPicture.Px => {}
+        }
+    }
+    for i, one in shows.drawings {
+        match one {
+            ShownDrawing.Frame => m->take_files_back(mut state.drawings[i].state, one.shows, book)
+            _ => {}
+        }
+    }
+}

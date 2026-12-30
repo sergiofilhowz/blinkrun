@@ -1,0 +1,40 @@
+p var w = open('', 'kid'); const d = w.document; [d.readyState, d.URL, d.body.childNodes.length, w.location.href, d.compatMode, w.opener === window, d.referrer, w.origin, d === w.document, d instanceof Document, d instanceof w.Document, w.name, w.length, w.history.length, w.innerWidth]
+= "complete,about:blank,0,about:blank,BackCompat,true,https://a.test/page,https://a.test,true,false,true,kid,0,0,1280"
+p w.document.write('<p id=a>one</p><script>opener.said = [document.URL, this === opener.w, typeof a]<\/script>'); w.document.close(); [w.document.body.innerHTML.length, window.said, w.document.URL, w.document.readyState]
+= "91,https://a.test/page,true,object,https://a.test/page,complete"
+p w.a.textContent = 'two'; w.a.addEventListener('click', (e) => { log.push([e.type, e.target === w.a, e instanceof w.Event, e instanceof Event].join()) }); w.a.click(); log
+= "click,true,true,false"
+p w.setTimeout(() => log.push('timer ' + w.document.title), 1); w.document.title = 'hi'; w.x = { y: 1 }; w.eval('x.y += 1'); [w.x.y, w.eval('opener.w === window')]
+= "2,true"
+wait
+p log
+= "click,true,true,false,timer hi"
+q [document.title, x.y, a.textContent, document.URL, opener.log.length]
+= "hi,2,two,https://a.test/page,2"
+q opener.document.body.append(opener.document.createElement('b')); opener.log.push('from kid'); opener.document.body.lastChild.localName
+= "b"
+p [log.at(-1), document.body.innerHTML.slice(-7)]
+= "from kid,<b></b>"
+p const f = w.document.createElement('iframe'); w.document.body.append(f); f.contentWindow.k = 5; [w.length, w[0].k, w[0].parent === w, w[0].top === w, w.frames[0].opener]
+= "1,5,true,true,"
+q [frames[0].k, frames[0].parent === window]
+= "5,true"
+p w.document.body.innerHTML = '<div style="width:30px;height:20px"></div>'; const r = w.document.body.firstChild.getBoundingClientRect(); [r.width, r instanceof w.DOMRect, w.getComputedStyle(w.document.body.firstChild).height]
+= "30,true,20px"
+p document.body.append(w.document.body.firstChild); [document.body.lastChild.ownerDocument === document, w.document.body.childNodes.length]
+= "true,0"
+p w.Promise.resolve(3).then((v) => log.push('promise ' + v)); log.at(-1)
+= "from kid"
+p log.at(-1)
+= "promise 3"
+p w.eval('new Promise((r) => { self.go = r })').then((v) => log.push('go ' + v)); w.go(8); 0
+= "0"
+p log.at(-1)
+= "go 8"
+p w.close(); [w.closed, w.document.title, w.location.href]
+= "true,hi,https://a.test/page"
+wait
+p [w.closed, w.document, w.opener, w.location.href]
+= "true,[object HTMLDocument],,https://a.test/page"
+p [w.x, w.a, w.length]
+= "[object Object],,0"

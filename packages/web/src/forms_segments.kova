@@ -1,0 +1,891 @@
+import dom::names
+import jsvm
+import layout
+import std
+import std::math
+import text::date
+
+// The segments of date and time fields: a month, a day, an hour are typed and stepped each for
+// itself, and the field has a value only when all of them make a date. After Blink's
+// `DateTimeEditElement` and its fields; Chromium's answers are in `testdata/input/dates1.jsonl`. No
+// event tells of the focus going from one to the next.
+
+pub enum SegmentKind implements std::Equality {
+    Year,
+    Month,
+    // Of a month field, where it is a word.
+    MonthName,
+    Week,
+    Day,
+    // 1 to 12, with a `Half` beside it.
+    Hour12,
+    Hour,
+    Minute,
+    Second,
+    Ms,
+    // AM or PM.
+    Half,
+}
+
+pub struct Segment {
+    pub kind: SegmentKind,
+    // What stands before it.
+    before: String,
+    // What it shows without a value.
+    empty: String,
+    // -1 for none. Names of months count from 0.
+    value: i64 = -1,
+    // What was typed since it got the focus: digits, or letters of a name.
+    typed: String = "",
+    // The arrows stay between them; typing knows only what is possible at all.
+    low: i64,
+    high: i64,
+    step: i64 = 1,
+    base: i64 = 0,
+    // Where the arrows begin: the limits, or this year.
+    first: i64,
+    last: i64,
+}
+
+pub struct SegmentedField {
+    pub parts: List<Segment>,
+    // Which has the focus, while the field has it; `parts.len()` is the button that opens the
+    // picker.
+    pub at: usize,
+    // Of the last letter typed into a name, and that letter when it was the first.
+    letter_time: f64 = 0.0,
+    letter: String = "",
+}
+
+struct SegmentLimits {
+    low: i64,
+    high: i64,
+}
+
+// What is possible at all.
+fn (k: SegmentKind).limits() SegmentLimits {
+    match k {
+        SegmentKind.Year => return SegmentLimits{ low: FIRST_YEAR, high: LAST_YEAR }
+        SegmentKind.Month, SegmentKind.Hour12 => return SegmentLimits{ low: 1, high: 12 }
+        SegmentKind.MonthName => return SegmentLimits{ low: 0, high: 11 }
+        SegmentKind.Week => return SegmentLimits{ low: 1, high: 53 }
+        SegmentKind.Day => return SegmentLimits{ low: 1, high: 31 }
+        SegmentKind.Hour => return SegmentLimits{ low: 0, high: 23 }
+        SegmentKind.Minute, SegmentKind.Second => return SegmentLimits{ low: 0, high: 59 }
+        SegmentKind.Ms => return SegmentLimits{ low: 0, high: 999 }
+        SegmentKind.Half => return SegmentLimits{ low: 0, high: 1 }
+    }
+}
+
+fn (k: SegmentKind).is_name() bool {
+    return k == SegmentKind.MonthName || k == SegmentKind.Half
+}
+
+fn (k: SegmentKind).digits(n: i64) String {
+    match k {
+        SegmentKind.Year => return "${n:04}"
+        SegmentKind.Ms => return "${n:03}"
+        _ => return "${n:02}"
+    }
+}
+
+fn (k: SegmentKind).name_of(n: i64, portuguese: bool) String {
+    if k == SegmentKind.Half {
+        if n == 0 {
+            return "AM"
+        }
+        return "PM"
+    }
+    if portuguese {
+        return MONTHS_PT[usize(n)].clone()
+    }
+    return MONTHS_EN[usize(n)].clone()
+}
+
+fn (s: Segment).shown(portuguese: bool) String {
+    if s.kind.is_name() {
+        if s.value < 0 {
+            return s.empty.clone()
+        }
+        return s.kind.name_of(s.value, portuguese)
+    }
+    if s.typed != "" {
+        return s.kind.digits(typed_digits(s.typed))
+    }
+    if s.value < 0 {
+        return s.empty.clone()
+    }
+    return s.kind.digits(s.value)
+}
+
+fn typed_digits(text: String) i64 {
+    var n: i64 = 0
+    for b in text.bytes() {
+        n = n * 10 + i64(b - '0')
+    }
+    return n
+}
+
+pub fn (f: SegmentedField).shown(portuguese: bool) String {
+    var out = ""
+    for part in f.parts {
+        out->append(part.before)
+        out->append(part.shown(portuguese))
+    }
+    return out
+}
+
+pub fn (f: SegmentedField).has_some() bool {
+    for part in f.parts {
+        if part.value >= 0 {
+            return true
+        }
+    }
+    return false
+}
+
+fn (f: SegmentedField).place_of(kind: SegmentKind) ?usize {
+    for i, part in f.parts {
+        if part.kind == kind {
+            return i
+        }
+    }
+    return null
+}
+
+// The date that they make, "" while one is missing. It may be a day that doesn't exist.
+fn (f: SegmentedField).text(kind: InputKind) String {
+    var out = FieldDate{ kind: kind, .. }
+    var half: i64 = 0
+    for part in f.parts {
+        if part.value < 0 && part.kind != SegmentKind.Second && part.kind != SegmentKind.Ms {
+            return ""
+        }
+        let n: i64 = part.value
+        match part.kind {
+            SegmentKind.Year => out.year = n
+            SegmentKind.Month => out.month = n - 1
+            SegmentKind.MonthName => out.month = n
+            SegmentKind.Week => out.week = n
+            SegmentKind.Day => out.day = n
+            SegmentKind.Hour12 => out.hour = n % 12
+            SegmentKind.Hour => out.hour = n
+            SegmentKind.Minute => out.minute = n
+            SegmentKind.Second => out.second = math::max(n, 0)
+            SegmentKind.Ms => out.ms = math::max(n, 0)
+            SegmentKind.Half => half = n
+        }
+    }
+    out.hour += half * 12
+    return out.to_text(SecondsShown.None)
+}
+
+fn (f: mut SegmentedField)->fill(d: FieldDate) {
+    for i in 0..<f.parts.len() {
+        let n: i64
+        match f.parts[i].kind {
+            SegmentKind.Year => n = d.year
+            SegmentKind.Month => n = d.month + 1
+            SegmentKind.MonthName => n = d.month
+            SegmentKind.Week => n = d.week
+            SegmentKind.Day => n = d.day
+            SegmentKind.Hour12 => n = (d.hour + 11) % 12 + 1
+            SegmentKind.Hour => n = d.hour
+            SegmentKind.Minute => n = d.minute
+            SegmentKind.Second => n = d.second
+            SegmentKind.Ms => n = d.ms
+            SegmentKind.Half => n = d.hour / 12
+        }
+        f.parts[i].value = n
+        f.parts[i].typed = ""
+    }
+}
+
+// ---- which segments a field has -----------------------------------------------------------------------------------------
+
+struct SegmentMaker {
+    parts: List<Segment>,
+    range: StepRange,
+    before: String,
+}
+
+fn (m: mut SegmentMaker)->put(kind: SegmentKind, empty: String, limits: SegmentLimits) {
+    m.parts->push(
+        Segment{
+            kind: kind,
+            before: m.before.clone(),
+            empty: empty.clone(),
+            low: limits.low,
+            high: limits.high,
+            first: limits.low,
+            last: limits.high,
+            ..
+        },
+    )
+    m.before = ""
+}
+
+// A part of a time: `unit` is what one of it is in milliseconds, and `size` how many there are. The
+// arrows go by the field's step where that falls together with it.
+fn (m: mut SegmentMaker)->put_clock(
+    kind: SegmentKind,
+    limits: SegmentLimits,
+    unit: f64,
+    size: f64,
+) {
+    let empty: String
+    if kind == SegmentKind.Ms {
+        empty = "---"
+    } else {
+        empty = "--"
+    }
+    m->put(kind, empty, limits)
+    let whole: f64 = unit * size
+    var step: f64 = m.range.step.to_number()
+    if step % whole == 0.0 {
+        step = whole
+    }
+    if whole % step == 0.0 && step % unit == 0.0 {
+        let part: mut Segment = mut m.parts[m.parts.len() - 1]
+        part.step = i64(step / unit)
+        part.base = i64(math::floor(m.range.base.to_number() / unit) % size)
+    }
+}
+
+fn (m: mut SegmentMaker)->put_day(
+    portuguese: bool,
+    year: Segment,
+    month: SegmentLimits,
+    day: SegmentLimits,
+) {
+    if portuguese {
+        m->put(SegmentKind.Day, "dd", day)
+        m.before = "/"
+        m->put(SegmentKind.Month, "mm", month)
+    } else {
+        m->put(SegmentKind.Month, "mm", month)
+        m.before = "/"
+        m->put(SegmentKind.Day, "dd", day)
+    }
+    m.parts->push(year.clone())
+}
+
+// The hours of a half of the day that lie between two of the whole one.
+fn (day: SegmentLimits).of_half() SegmentLimits {
+    var out = SegmentLimits{ low: 1, high: 12 }
+    if day.high < 12 {
+        out = day
+    } else if day.low >= 12 {
+        out = SegmentLimits{ low: day.low - 12, high: day.high - 12 }
+    }
+    if out.low == 0 {
+        out.low = 12
+    }
+    if out.high == 0 {
+        out.high = 12
+    }
+    if out.low > out.high {
+        return SegmentLimits{ low: 1, high: 12 }
+    }
+    return out
+}
+
+// The segments as the value, the limits and the step say.
+fn (p: Page).segments_of(node: u32) SegmentedField {
+    let kind: InputKind = p.input_kind(node)
+    let portuguese: bool = p.input.portuguese
+    let range: StepRange = p.step_range(node, true)
+    let known: ?FieldDate = FieldDate.parse(kind, p.field_value(node))
+    let least: ?FieldDate = FieldDate.parse(kind, p.dom.attribute(node, names::MIN) ?? "")
+    let most: ?FieldDate = FieldDate.parse(kind, p.dom.attribute(node, names::MAX) ?? "")
+    var year = Segment{
+        kind: SegmentKind.Year,
+        before: "",
+        empty: "----",
+        low: FIRST_YEAR,
+        high: LAST_YEAR,
+        first: 0,
+        last: 0,
+        ..
+    }
+    let this_year: i64 = p.year_now()
+    year.first = this_year
+    year.last = this_year
+    if least != null {
+        year.low = least.year
+        year.first = least.year
+    }
+    if most != null {
+        year.high = most.year
+        year.last = most.year
+    }
+    if year.low > year.high {
+        year->swap_years(least != null, most != null, this_year)
+    }
+    // Where both limits lie in one year, those of its months count, and so on down.
+    var month: SegmentLimits = SegmentKind.Month.limits()
+    var week: SegmentLimits = SegmentKind.Week.limits()
+    var day: SegmentLimits = SegmentKind.Day.limits()
+    var hour: SegmentLimits = SegmentKind.Hour.limits()
+    var minute: SegmentLimits = SegmentKind.Minute.limits()
+    var second: SegmentLimits = SegmentKind.Second.limits()
+    var ms: SegmentLimits = SegmentKind.Ms.limits()
+    if least != null && most != null {
+        let one_year: bool = least.year == most.year
+        if one_year && least.month <= most.month {
+            month = SegmentLimits{ low: least.month + 1, high: most.month + 1 }
+        }
+        if one_year && least.week <= most.week {
+            week = SegmentLimits{ low: least.week, high: most.week }
+        }
+        if one_year && least.month == most.month && least.day <= most.day {
+            day = SegmentLimits{ low: least.day, high: most.day }
+        }
+        if (kind == InputKind.Time || day.low == day.high) && least.hour <= most.hour {
+            hour = SegmentLimits{ low: least.hour, high: most.hour }
+        }
+        if hour.low == hour.high && least.minute <= most.minute {
+            minute = SegmentLimits{ low: least.minute, high: most.minute }
+        }
+        if minute.low == minute.high && least.second <= most.second {
+            second = SegmentLimits{ low: least.second, high: most.second }
+        }
+        if second.low == second.high && least.ms <= most.ms {
+            ms = SegmentLimits{ low: least.ms, high: most.ms }
+        }
+    }
+    var m = SegmentMaker{ parts: List<Segment>.new(), range: range, before: "" }
+    match kind {
+        InputKind.Month => {
+            let names_of = SegmentLimits{ low: month.low - 1, high: month.high - 1 }
+            m->put(SegmentKind.MonthName, "---------", names_of)
+            if portuguese {
+                year.before = " de "
+            } else {
+                year.before = " "
+            }
+            m.parts->push(year.clone())
+        }
+        InputKind.Week => {
+            if portuguese {
+                m.before = "Semana "
+            } else {
+                m.before = "Week "
+            }
+            m->put(SegmentKind.Week, "--", week)
+            year.before = ", "
+            m.parts->push(year.clone())
+        }
+        InputKind.Time => {}
+        _ => {
+            year.before = "/"
+            if portuguese {
+                year.empty = "aaaa"
+            } else {
+                year.empty = "yyyy"
+            }
+            m->put_day(portuguese, year.clone(), month, day)
+            m.before = ", "
+        }
+    }
+    if kind == InputKind.Time || kind == InputKind.DateTimeLocal {
+        let lowest: f64 = range.minimum.to_number()
+        let step: f64 = range.step.to_number()
+        let has_ms: bool = (
+            (known != null && known.ms != 0) || lowest % 1000.0 != 0.0 || step % 1000.0 != 0.0
+        )
+        let has_seconds: bool = (
+            has_ms
+            || (known != null && known.second != 0)
+            || lowest % 60_000.0 != 0.0
+            || step % 60_000.0 != 0.0
+        )
+        if portuguese {
+            m->put_clock(SegmentKind.Hour, hour, 3_600_000.0, 24.0)
+        } else {
+            m->put_clock(SegmentKind.Hour12, hour.of_half(), 3_600_000.0, 12.0)
+        }
+        m.before = ":"
+        m->put_clock(SegmentKind.Minute, minute, 60_000.0, 60.0)
+        if has_seconds {
+            m.before = ":"
+            m->put_clock(SegmentKind.Second, second, 1000.0, 60.0)
+        }
+        if has_ms {
+            if portuguese {
+                m.before = ","
+            } else {
+                m.before = "."
+            }
+            m->put_clock(SegmentKind.Ms, ms, 1.0, 1000.0)
+        }
+        if !portuguese {
+            m.before = "\u{202F}"
+            m->put(SegmentKind.Half, "--", SegmentKind.Half.limits())
+        }
+    }
+    var out = SegmentedField{ parts: own m.parts, at: 0, .. }
+    if known != null {
+        out->fill(known)
+    }
+    return out
+}
+
+// `min` lies after `max`: they change places.
+fn (year: mut Segment)->swap_years(has_least: bool, has_most: bool, now: i64) {
+    let low: i64 = year.high
+    year.high = year.low
+    year.low = low
+    year.first = now
+    year.last = now
+    if has_most {
+        year.first = year.low
+    }
+    if has_least {
+        year.last = year.high
+    }
+}
+
+fn (p: Page).year_now() i64 {
+    let days: i64 = i64(math::floor(p.clock.time() / date::DAY_MS))
+    return i64(date::day_of(days).year)
+}
+
+// ---- keeping them ----------------------------------------------------------------------------------------------------------
+
+// The field's segments, kept from the first time that somebody touches them.
+fn (p: mut Page)->segmented(node: u32) mut SegmentedField in p {
+    if !p.input.dates.contains(node) {
+        let made: SegmentedField = p.segments_of(node)
+        p.input.dates->put(node, own made)
+    }
+    return p.input.dates->at(node)
+}
+
+// The value was given by a script, or the limits changed: whatever was typed halfway is gone. The
+// segment that has the focus keeps it.
+fn (p: mut Page)->renew_segments(node: u32) {
+    let old: ?SegmentedField = p.input.dates.get(node)
+    if old == null {
+        return
+    }
+    if !p.is_input(node) || !p.input_kind(node).is_temporal() {
+        p.input.dates->remove(node)
+        return
+    }
+    var at: usize = old.at
+    let was_button: bool = at >= old.parts.len()
+    var made: SegmentedField = p.segments_of(node)
+    if was_button {
+        at = made.parts.len()
+    } else {
+        let same: ?usize = made.place_of(old.parts[at].kind)
+        at = same ?? math::min(at, made.parts.len() - 1)
+    }
+    made.at = at
+    p.input.dates->put(node, own made)
+    p->field_changed(node)
+}
+
+// What the field shows.
+fn (p: Page).shown_segments(node: u32) String {
+    let kept: ?SegmentedField = p.input.dates.get(node)
+    if kept != null {
+        return kept.shown(p.input.portuguese)
+    }
+    return p.segments_of(node).shown(p.input.portuguese)
+}
+
+// Something stands in it, but it is no date.
+fn (p: Page).has_half_a_date(node: u32) bool {
+    let kept: ?SegmentedField = p.input.dates.get(node)
+    return kept != null && kept.has_some()
+}
+
+// ---- changing one ----------------------------------------------------------------------------------------------------------
+
+// A segment shows something else now: the field has another value, or none.
+fn (p: mut Page)->segment_changed(vm: mut jsvm::Vm, node: u32) {
+    let kind: InputKind = p.input_kind(node)
+    let made: String = p->segmented(node).text(kind)
+    let next: String = p.clean_value(node, kind, made)
+    if next == p.field_value(node) {
+        p->field_changed(node)
+        p->refresh_control(node)
+        return
+    }
+    p->type_value(node, next)
+    p->fire_input_event(mut vm, node)
+}
+
+// Gives one a value, -1 for none, and other typed digits; the event comes if it shows something
+// else than before.
+fn (p: mut Page)->put_segment(vm: mut jsvm::Vm, node: u32, at: usize, value: i64, typed: String) {
+    let portuguese: bool = p.input.portuguese
+    let field: mut SegmentedField = mut p->segmented(node)
+    let before: String = field.parts[at].shown(portuguese)
+    field.parts[at].typed = typed.clone()
+    if value < 0 {
+        field.parts[at].value = -1
+    } else {
+        field->put_part(at, value)
+    }
+    if field.parts[at].shown(portuguese) != before {
+        p->segment_changed(mut vm, node)
+    }
+}
+
+fn (f: mut SegmentedField)->put_part(at: usize, value: i64) {
+    let kind: SegmentKind = f.parts[at].kind
+    let limits: SegmentLimits = kind.limits()
+    if kind == SegmentKind.Hour12 {
+        if value > 12 {
+            f->turn_half(1)
+        }
+        f.parts[at].value = (math::clamp(value, 0, 24) + 11) % 12 + 1
+        return
+    }
+    f.parts[at].value = math::clamp(value, limits.low, limits.high)
+}
+
+// The hour went over noon or midnight.
+fn (f: mut SegmentedField)->turn_half(value: i64) {
+    let at: ?usize = f.place_of(SegmentKind.Half)
+    if at != null {
+        f.parts[at].value = value
+    }
+}
+
+fn (f: mut SegmentedField)->change_half() {
+    let at: ?usize = f.place_of(SegmentKind.Half)
+    if at != null {
+        if f.parts[at].value == 0 {
+            f.parts[at].value = 1
+        } else {
+            f.parts[at].value = 0
+        }
+    }
+}
+
+// The next step up from a number, itself included, and the one down.
+fn (s: Segment).step_from(n: i64, up: bool) i64 {
+    let less: i64 = date::floor_div(n - s.base, s.step) * s.step + s.base
+    if up && less != n {
+        return less + s.step
+    }
+    return less
+}
+
+fn (p: mut Page)->step_segment(vm: mut jsvm::Vm, node: u32, up: bool) {
+    let field: mut SegmentedField = mut p->segmented(node)
+    let at: usize = field.at
+    let part: Segment = field.parts[at].clone()
+    var next: i64 = 0
+    if up {
+        if part.value >= 0 {
+            next = part.value + 1
+        } else {
+            next = part.first
+        }
+    } else if part.value >= 0 {
+        next = part.value - 1
+    } else {
+        next = part.last
+    }
+    next = part.step_from(next, up)
+    if next < part.low || next > part.high {
+        if up {
+            next = part.step_from(part.low, true)
+        } else {
+            next = part.step_from(part.high, false)
+        }
+    }
+    if part.kind == SegmentKind.Hour12 && part.value >= 0 && part.step <= 12 && next != part.value {
+        let over_noon: bool = up && next == 12 && part.value + part.step == next
+        let under_noon: bool = (
+            !up && part.value > 11 && next <= 11 && part.value - part.step == next
+        )
+        if over_noon || under_noon {
+            field->change_half()
+        }
+    }
+    p->put_segment(mut vm, node, at, next, "")
+}
+
+// ---- the focus -------------------------------------------------------------------------------------------------------------
+
+// The focus goes to another segment, or away: what was typed counts, brought within what is
+// possible.
+fn (p: mut Page)->leave_segment(vm: mut jsvm::Vm, node: u32) {
+    let field: ?SegmentedField = p.input.dates.get(node)
+    if field == null || field.at >= field.parts.len() {
+        return
+    }
+    let at: usize = field.at
+    let typed: String = field.parts[at].typed.clone()
+    if typed != "" {
+        if field.parts[at].kind.is_name() {
+            p->segmented(node).parts[at].typed = ""
+        } else {
+            p->put_segment(mut vm, node, at, typed_digits(typed), "")
+        }
+    }
+}
+
+fn (p: mut Page)->go_to_segment(vm: mut jsvm::Vm, node: u32, at: usize) {
+    p->leave_segment(mut vm, node)
+    p->segmented(node).at = at
+}
+
+// Tab within a field: false when it leaves it. The button is a stop too, unless the field is read
+// only.
+fn (p: mut Page)->tab_in_date(vm: mut jsvm::Vm, forward: bool) bool {
+    let node: u32 = p.input.focus.node
+    if node == 0 || !p.is_input(node) || !p.input_kind(node).is_temporal() {
+        return false
+    }
+    let at: usize = p->segmented(node).at
+    var stops: usize = p->segmented(node).parts.len()
+    if !p.dom.has_attribute(node, names::READONLY) {
+        stops += 1
+    }
+    if forward && at + 1 < stops {
+        p->go_to_segment(mut vm, node, at + 1)
+    } else if !forward && at > 0 {
+        p->go_to_segment(mut vm, node, at - 1)
+    } else {
+        return false
+    }
+    p->fire_edit_change(mut vm, node)
+    return true
+}
+
+// The field got the focus: by Shift+Tab its last stop has it, else the first segment.
+fn (p: mut Page)->enter_segments(node: u32, backward: bool) {
+    let is_fixed: bool = p.dom.has_attribute(node, names::READONLY)
+    let field: mut SegmentedField = mut p->segmented(node)
+    field.at = 0
+    if backward {
+        field.at = field.parts.len()
+        if is_fixed {
+            field.at -= 1
+        }
+    }
+    // The page's selection goes there too, and shows as a caret before the field.
+    let parent: u32 = p.dom.node(node).parent
+    if !p.is_editable(parent) {
+        let place = Position{ node: parent, offset: p.dom.index(node) }
+        p->select(place, place)
+    }
+}
+
+// The field lost it.
+fn (p: mut Page)->leave_segments(vm: mut jsvm::Vm, node: u32) {
+    p->leave_segment(mut vm, node)
+    p->fire_edit_change(mut vm, node)
+}
+
+// The mouse was pressed in a date field that has the focus.
+fn (p: mut Page)->press_segment(vm: mut jsvm::Vm, node: u32, at: Point) {
+    if p.input.focus.node != node || !p.is_input(node) || !p.input_kind(node).is_temporal() {
+        return
+    }
+    p->ensure_layout()
+    let hit: ?usize = p.segment_at(node, at)
+    if hit != null && p->segmented(node).at != hit {
+        p->go_to_segment(mut vm, node, hit)
+        p->fire_edit_change(mut vm, node)
+    }
+}
+
+// The segment at a point: layout makes a box for each, in their order, and texts for the signs
+// between them. Blink rounds the point and the edges of the boxes and takes the last.
+fn (p: Page).segment_at(node: u32, at: Point) ?usize {
+    if p.is_in_part(node, layout::Part.Picker, at) {
+        return null
+    }
+    let x: f64 = math::round(at.x)
+    let y: f64 = math::round(at.y)
+    let t: layout::Tree = p.view.boxes.tree
+    var box: layout::BoxId = t.first(p.part_box(node, layout::Part.InnerEditor))
+    var count: usize = 0
+    var hit: ?usize = null
+    for box != 0 {
+        let part: layout::Part = t.part(box)
+        // Once the page styles a part of a date its signs have boxes, too.
+        let is_segment: bool = (
+            part == layout::Part.DateField
+            || (part != layout::Part.DateSign && t.kind(box) == layout::BoxKind.Inline)
+        )
+        var quads = List<layout::Quad>.new()
+        p.view.boxes.append_quads(box, mut quads)
+        for q in quads {
+            let r: Rect = p.out_bounds(q.bounds())
+            let is_across: bool = x >= math::round(r.x) && x < math::round(r.x + r.width)
+            if is_across && y >= math::round(r.y) && y < math::round(r.y + r.height) {
+                if is_segment {
+                    hit = count
+                } else {
+                    hit = null
+                }
+            }
+        }
+        if is_segment {
+            count += 1
+        }
+        box = t.next(box)
+    }
+    return hit
+}
+
+// ---- keys ------------------------------------------------------------------------------------------------------------------
+
+// `keydown` on a date field: true when it did something, and no `keypress` follows then.
+fn (p: mut Page)->date_keydown(vm: mut jsvm::Vm, node: u32, k: KeyStroke) bool {
+    let went: bool = p->date_key(mut vm, node, k)
+    p->fire_edit_change(mut vm, node)
+    return went
+}
+
+fn (p: mut Page)->date_key(vm: mut jsvm::Vm, node: u32, k: KeyStroke) bool {
+    let with_alt: bool = k.has(MODIFIER_ALT)
+    if k.key == " " || k.key == "F4" || (k.key == "ArrowDown" && with_alt) {
+        // The picker is a window of its own, which nothing in the page tells of.
+        return true
+    }
+    let at: usize = p->segmented(node).at
+    let count: usize = p->segmented(node).parts.len()
+    if at >= count {
+        // The button.
+        return false
+    }
+    if k.key == "ArrowLeft" {
+        if at == 0 {
+            return false
+        }
+        p->go_to_segment(mut vm, node, at - 1)
+        return true
+    }
+    if k.key == "ArrowRight" {
+        if at + 1 >= count {
+            return false
+        }
+        p->go_to_segment(mut vm, node, at + 1)
+        return true
+    }
+    if p.dom.has_attribute(node, names::READONLY) {
+        return false
+    }
+    if k.key == "ArrowDown" || k.key == "ArrowUp" {
+        p->step_segment(mut vm, node, k.key == "ArrowUp")
+        return true
+    }
+    if k.key == "Backspace" || k.key == "Delete" {
+        p->put_segment(mut vm, node, at, -1, "")
+        return true
+    }
+    return false
+}
+
+fn (p: mut Page)->date_keypress(vm: mut jsvm::Vm, node: u32, k: KeyStroke) bool {
+    let at: usize = p->segmented(node).at
+    let is_button: bool = at >= p->segmented(node).parts.len()
+    if is_button || k.text == "" || p.dom.has_attribute(node, names::READONLY) {
+        return false
+    }
+    let went: bool
+    if p->segmented(node).parts[at].kind.is_name() {
+        went = p->type_name(mut vm, node, k.text)
+    } else {
+        went = p->type_digit(mut vm, node, k.text)
+    }
+    p->fire_edit_change(mut vm, node)
+    return went
+}
+
+fn (p: mut Page)->type_digit(vm: mut jsvm::Vm, node: u32, text: String) bool {
+    if text.len() != 1 || text[0] < '0' || text[0] > '9' {
+        return false
+    }
+    let at: usize = p->segmented(node).at
+    let part: Segment = p->segmented(node).parts[at].clone()
+    // As many as the greatest number has; one more pushes the first out.
+    let most: usize = part.kind.digits(part.high).len()
+    var typed: String = part.typed.clone()
+    if typed.len() >= most {
+        typed = typed[(typed.len() - (most - 1))..].clone()
+    }
+    typed->append(text)
+    let n: i64 = typed_digits(typed)
+    if n >= part.kind.limits().low {
+        p->put_segment(mut vm, node, at, n, typed)
+    } else {
+        p->put_segment(mut vm, node, at, -1, typed)
+    }
+    let is_full: bool = typed.len() >= most || n * 10 > part.high
+    if is_full && p.input.focus.node == node && at + 1 < p->segmented(node).parts.len() {
+        p->go_to_segment(mut vm, node, at + 1)
+    }
+    return true
+}
+
+const LETTERS_TOGETHER: f64 = 1000.0
+
+// Letters look for a name that begins with them; the same one again goes on to the next. Numbers
+// count the names.
+fn (p: mut Page)->type_name(vm: mut jsvm::Vm, node: u32, text: String) bool {
+    let now: f64 = p.clock.time()
+    let portuguese: bool = p.input.portuguese
+    let field: mut SegmentedField = mut p->segmented(node)
+    let at: usize = field.at
+    let kind: SegmentKind = field.parts[at].kind
+    var typed: String = field.parts[at].typed.clone()
+    if kind == SegmentKind.Half || now - field.letter_time > LETTERS_TOGETHER {
+        typed = ""
+    }
+    field.letter_time = now
+    typed->append(text)
+    var from: i64 = 1
+    let wanted: String
+    if field.letter == text {
+        wanted = lower_ascii(text)
+    } else {
+        wanted = lower_ascii(typed)
+        if typed.len() > text.len() {
+            field.letter = ""
+            from = 0
+        } else {
+            field.letter = text.clone()
+        }
+    }
+    field.parts[at].typed = typed.clone()
+    let count: i64 = kind.limits().high + 1
+    let first: i64 = math::max(field.parts[at].value, 0) + from
+    var found: i64 = -1
+    for i in 0..<count {
+        let n: i64 = (first + i) % count
+        if lower_ascii(kind.name_of(n, portuguese)).starts_with(wanted) {
+            found = n
+            break
+        }
+    }
+    if found < 0 && typed.len() <= 2 && all_digits(typed) {
+        let n: i64 = typed_digits(typed)
+        if n >= 1 && n <= count {
+            found = n - 1
+        }
+    }
+    if found >= 0 {
+        p->put_segment(mut vm, node, at, found, typed)
+    }
+    return true
+}
+
+fn all_digits(text: String) bool {
+    for b in text.bytes() {
+        if b < '0' || b > '9' {
+            return false
+        }
+    }
+    return true
+}

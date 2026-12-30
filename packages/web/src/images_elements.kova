@@ -1,0 +1,51 @@
+import dom
+import dom::names
+import jsvm
+
+// The `<image>` of a drawing loads as an `<img>` does; its address stands in `href`, or in
+// `xlink:href` as it once was.
+
+pub fn (p: Page).is_svg_image(node: u32) bool {
+    let it: dom::Node = p.dom.node(node)
+    return (
+        it.name == names::IMAGE
+        && it.namespace == dom::Namespace.Svg
+        && it.kind == dom::NodeKind.Element
+    )
+}
+
+fn (p: Page).has_svg_address(node: u32) bool {
+    return (
+        p.is_svg_image(node)
+        && (p.dom.has_attribute(node, names::HREF) || p.dom.has_attribute(node, names::XLINK_HREF))
+    )
+}
+
+fn (p: Page).svg_image_address(node: u32) String {
+    let plain: ?String = p.dom.attribute(node, names::HREF)
+    return (plain ?? (p.dom.attribute(node, names::XLINK_HREF) ?? "")).clone()
+}
+
+fn (p: mut Page)->svg_image_changed(vm: mut jsvm::Vm, node: u32, name: u32) {
+    if name == names::HREF || name == names::XLINK_HREF {
+        p->renew_image(mut vm, node)
+    } else if name == names::CROSSORIGIN {
+        p->image_changed(mut vm, node, name)
+    }
+}
+
+pub fn (p: mut Page)->svg_image_element_decode(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    return p->html_image_element_decode(mut vm, this)
+}
+
+pub fn (p: Page).svg_image_element_decoding(this: u32) String {
+    return p.html_image_element_decoding(this)
+}
+
+pub fn (p: Page).svg_image_element_cross_origin(this: u32) ?String {
+    return p.html_image_element_cross_origin(this)
+}
+
+pub fn (p: mut Page)->set_svg_image_element_cross_origin(this: u32, value: ?String) {
+    p->set_html_image_element_cross_origin(this, value)
+}

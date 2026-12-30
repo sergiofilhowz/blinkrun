@@ -1,0 +1,74 @@
+import std::math
+import web
+
+// A page whose script never ends. Chromium's page has a process of its own: nothing that is asked
+// of it is answered any more, until a time limit ends the wait or the page is closed, and the test
+// goes on beside it. Here page and test share one thread, so somebody has to end the script. The
+// engine asks for the time now and then, and `web::Machine.until` says how long a script may run.
+// Afterwards nothing of the page runs, and it answers as little as Chromium's: a test sees the
+// same.
+
+// What a script gets in any case, however late it is: pages do some work after the test's time is
+// over too, and hooks look at them.
+const SHORTEST_RUN: f64 = 1000
+
+// How much longer than an operation's time limit a script may run. A long one ends some day, and
+// tests go on after a limit they expect.
+const AFTER_OPERATION: f64 = 10000
+
+// Until when scripts may run in this turn. `time` is the limit of what the test runs just now.
+fn (p: Page).script_limit(time: f64, now: f64) f64 {
+    var limit: f64 = time
+    for wait in p.waits {
+        limit = math::min(limit, wait.deadline + AFTER_OPERATION)
+    }
+    return math::max(limit, now + SHORTEST_RUN)
+}
+
+// Frames share the process of their page, but not those of another site; here they all count.
+fn (p: Page).is_stuck() bool {
+    return is_ended(p.tab)
+}
+
+fn is_ended(tab: web::Tab) bool {
+    if tab.vm.is_terminated() {
+        return true
+    }
+    for child in tab.page.children {
+        if is_ended(child.tab) {
+            return true
+        }
+    }
+    return false
+}
+
+// What would be read of a stuck page waits as in one that is being left.
+fn (p: Page).is_silent() bool {
+    return p.is_leaving() || p.is_stuck()
+}
+
+// What needs no script and tells where the page stood: pictures, and the text that goes with an
+// error. The runner asks for them when a test has failed, and Playwright waits five seconds there
+// for nothing.
+fn (w: Wait).works_when_stuck() bool {
+    match w.work {
+        Work.Picture => return true
+        Work.Act => {
+            match w.work.action {
+                Action.AriaSnapshot => return w.work.action.for_reader
+                _ => return false
+            }
+        }
+        _ => return false
+    }
+}
+
+// Another document is there: what the script before it left without an answer gets one.
+fn (p: mut Page)->answer_the_unanswered() {
+    if p.unanswered.len() == 0 || p.is_stuck() {
+        return
+    }
+    for let id = p.unanswered->pop_first() {
+        p->refuse(id, detached())
+    }
+}

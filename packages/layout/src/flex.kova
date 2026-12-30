@@ -1,0 +1,1577 @@
+// Flexible boxes: Blink's `FlexLayoutAlgorithm` and `LineFlexer`, without fragmentation.
+//
+// Sizes along the main axis are kept as content sizes, with the borders and padding of the item
+// beside them. Margins are on the container's logical axes.
+
+import css
+import std
+import std::math
+
+enum Flexing implements std::Equality {
+    Free,
+    TooSmall,
+    TooLarge,
+    Frozen,
+}
+
+enum FlexPhase implements std::Equality {
+    Layout,
+    RowSizes,
+    // The width of a column container that wraps comes from its lines.
+    ColumnSizes,
+}
+
+struct FlexItem implements std::Equality {
+    box: BoxId,
+    grow: f32,
+    shrink: f32,
+    base: i32,
+    hypothetical: i32,
+    range: MinMax,
+    border_padding: i32,
+    contribution: MinMax,
+    margins: Edges,
+    auto_margins: i32,
+    align: css::Align,
+    safe: bool,
+    // The writing mode whose baseline the item gives, and whether it aligns from the line's start.
+    baseline_mode: u8,
+    major: bool,
+    indefinite_block: bool,
+    // Whether the contents decided the flex basis.
+    by_content: bool,
+    fraction: f64,
+    state: Flexing,
+    size: i32,
+}
+
+struct FlexLine implements std::Equality {
+    // Items of the container's list.
+    first: usize,
+    end: usize,
+    // What the hypothetical sizes of the items come to, with gaps.
+    sum: i32,
+    free: i32,
+    cross: i32,
+    major: i32,
+    minor: i32,
+    auto_margins: i32,
+    at: i32,
+}
+
+struct FlexRun {
+    b: BoxId,
+    sp: Space,
+    frame: Frame,
+    insets: Edges,
+    child: BlockSpace,
+    wd: u8,
+    column: bool,
+    reverse: bool,
+    wraps: bool,
+    wrap_reverse: bool,
+    // `-webkit-box`
+    old_box: bool,
+    // Whether the main axis is horizontal.
+    horizontal: bool,
+    item_gap: i32,
+    line_gap: i32,
+    items: List<FlexItem>,
+    lines: List<FlexLine>,
+    largest_min: i32,
+    count: i32,
+    percent_basis: bool,
+}
+
+// Shares a length among so many places without losing a unit: `LayoutUnitDiffuser`.
+struct Shares implements std::Equality {
+    base: i32,
+    dx: i64,
+    dy: i64,
+    x: i64,
+    y: i64,
+    left: i32,
+}
+
+const NO_SHARES: Shares = Shares{ base: 0, dx: 0, dy: 0, x: 0, y: 0, left: 0 }
+
+fn shares(size: i32, count: i32) Shares {
+    return Shares{
+        base: size / count,
+        dx: i64(size % count) * 2,
+        dy: i64(count) * 2,
+        x: 0,
+        y: i64(count),
+        left: count,
+    }
+}
+
+fn (s: mut Shares)->next() i32 {
+    if s.left == 0 {
+        return 0
+    }
+    s.left -= 1
+    s.x += s.dx
+    if s.x >= s.y {
+        s.y += s.dy
+        return s.base + 1
+    }
+    return s.base
+}
+
+fn (e: Edges).main_start(column: bool) i32 {
+    if column {
+        return e.b0
+    }
+    return e.i0
+}
+
+fn (e: Edges).main_sum(column: bool) i32 {
+    if column {
+        return e.block_sum()
+    }
+    return e.inline_sum()
+}
+
+fn (e: Edges).cross_start(column: bool) i32 {
+    if column {
+        return e.i0
+    }
+    return e.b0
+}
+
+fn (e: Edges).cross_end(column: bool) i32 {
+    if column {
+        return e.i1
+    }
+    return e.b1
+}
+
+fn (e: Edges).cross_sum(column: bool) i32 {
+    if column {
+        return e.inline_sum()
+    }
+    return e.block_sum()
+}
+
+fn (i: FlexItem).hypothetical_box(column: bool) i32 {
+    return i.hypothetical + i.border_padding + i.margins.main_sum(column)
+}
+
+fn (i: FlexItem).base_box(column: bool) i32 {
+    return i.base + i.border_padding + i.margins.main_sum(column)
+}
+
+fn (i: FlexItem).margin_box(column: bool) i32 {
+    return i.size + i.border_padding + i.margins.main_sum(column)
+}
+
+fn (i: FlexItem).border_box() i32 {
+    return i.size + i.border_padding
+}
+
+// Marks a size as given, on an axis of the container.
+fn (sp: mut Space)->fix(container_inline: bool) {
+    if container_inline != sp.orthogonal {
+        sp.fixed_i = true
+    } else {
+        sp.fixed_b = true
+    }
+}
+
+fn (sp: mut Space)->stretch(container_inline: bool) {
+    if container_inline != sp.orthogonal {
+        sp.inline_auto = STRETCH_EXPLICIT
+    } else {
+        sp.block_auto = STRETCH_EXPLICIT
+    }
+}
+
+// Which way a flex container puts its items, `display: -webkit-box` included.
+struct FlexFlow {
+    old: bool,
+    column: bool,
+    reverse: bool,
+    wrap_reverse: bool,
+}
+
+fn (s: BoxStyle).flex_flow() FlexFlow {
+    if s.display == css::Display.WebkitBox || s.display == css::Display.WebkitInlineBox {
+        return FlexFlow{
+            old: true,
+            column: s.box_orient_vertical,
+            reverse: s.box_reverse,
+            wrap_reverse: false,
+        }
+    }
+    let to: css::FlexDirection = s.flex_direction
+    return FlexFlow{
+        old: false,
+        column: to == css::FlexDirection.Column || to == css::FlexDirection.ColumnReverse,
+        reverse: to == css::FlexDirection.RowReverse || to == css::FlexDirection.ColumnReverse,
+        wrap_reverse: s.flex_wrap == css::FlexWrap.WrapReverse,
+    }
+}
+
+fn (t: Tree).flex_run(b: BoxId, sp: Space, frame: Frame) FlexRun {
+    let s: BoxStyle = t.style(b)
+    let flow: FlexFlow = s.flex_flow()
+    let child: BlockSpace = t.block_space(b, sp, frame)
+    let row_gap: i32 = t.resolve(s.row_gap, definite(child.pct_b))
+    let column_gap: i32 = t.resolve(s.column_gap, definite(child.pct_i))
+    var r = FlexRun{
+        b: b,
+        sp: sp,
+        frame: frame,
+        insets: frame.insets(),
+        child: child,
+        wd: s.wd,
+        column: flow.column,
+        reverse: flow.reverse,
+        wraps: !flow.old && s.flex_wrap != css::FlexWrap.NoWrap,
+        wrap_reverse: flow.wrap_reverse,
+        old_box: flow.old,
+        horizontal: flow.column == is_vertical(s.wd),
+        item_gap: column_gap,
+        line_gap: row_gap,
+        items: List<FlexItem>.new(),
+        lines: List<FlexLine>.new(),
+        largest_min: 0,
+        count: 0,
+        percent_basis: false,
+    }
+    if flow.column {
+        r.item_gap = row_gap
+        r.line_gap = column_gap
+    }
+    return r
+}
+
+// Whether a side of the item in the main axis, or in the cross axis, has an `auto` margin.
+fn (r: FlexRun).auto_margin(s: BoxStyle, main: bool, end: bool) bool {
+    var side: usize = usize(end)
+    if main == r.column {
+        side += BLOCK_START
+    }
+    return s.margin_at(r.wd, side).is_auto()
+}
+
+fn old_box_align(a: css::Align) css::Align {
+    match a {
+        css::Align.Start => return css::Align.FlexStart
+        css::Align.End => return css::Align.FlexEnd
+        _ => return a
+    }
+}
+
+fn (r: FlexRun).align_of(s: BoxStyle, parent: BoxStyle, out_of_flow: bool) css::Alignment {
+    if !out_of_flow && (r.auto_margin(s, false, false) || r.auto_margin(s, false, true)) {
+        return css::Alignment{ align: css::Align.FlexStart, safe: false }
+    }
+    if r.old_box {
+        // It knows only `-webkit-box-align`.
+        return css::Alignment{ align: old_box_align(parent.box_align), safe: false }
+    }
+    var a: css::Alignment = resolve_self(s.align_self, parent.align_items, css::Align.Stretch)
+    match a.align {
+        css::Align.Start => {
+            a.align = css::Align.FlexStart
+            return a
+        }
+        css::Align.End => {
+            a.align = css::Align.FlexEnd
+            return a
+        }
+        css::Align.SelfStart, css::Align.SelfEnd => {
+            let flipped: bool
+            if r.column {
+                flipped = is_flipped_inline(s.wd, r.wd)
+            } else {
+                flipped = is_flipped_block(s.wd, r.wd)
+            }
+            if (a.align == css::Align.SelfStart) != flipped {
+                a.align = css::Align.FlexStart
+            } else {
+                a.align = css::Align.FlexEnd
+            }
+            return a
+        }
+        css::Align.FlexStart => {
+            if r.wrap_reverse {
+                a.align = css::Align.FlexEnd
+            }
+        }
+        css::Align.FlexEnd => {
+            if r.wrap_reverse {
+                a.align = css::Align.FlexStart
+            }
+        }
+        css::Align.AnchorCenter => a.align = css::Align.Center
+        _ => {}
+    }
+    return a
+}
+
+// The size of the container's content box on the main axis, for items that come to `sum`; `LU_MAX`
+// without a limit.
+fn (t: Tree).main_extent(r: FlexRun, sum: i32) i32 {
+    if !r.column {
+        return r.child.avail_i
+    }
+    let edges: i32 = r.insets.block_sum()
+    let bp: Edges = r.frame.border_padding()
+    var intrinsic: i32 = sum
+    if sum != INDEFINITE {
+        intrinsic += edges
+    }
+    let size: i32 = t.block_size_of(r.b, r.sp, bp, intrinsic, r.frame.i)
+    if size != INDEFINITE {
+        return not_negative(size - edges)
+    }
+    let most: i32 = t.initial_min_max_block(r.b, r.sp, bp, INDEFINITE).max
+    if most != LU_MAX {
+        return not_negative(most - edges)
+    }
+    return LU_MAX
+}
+
+struct ItemSpace implements std::Equality {
+    indefinite_block: bool,
+    // The width of an item of a column container that wraps, while its lines are found; or `NONE`.
+    width: i32,
+    // The border box on the main axis and the line on the cross axis, or `NONE`.
+    main: i32,
+    line: i32,
+}
+
+// `BuildSpaceForLayout`
+fn (r: FlexRun).item_space(t: Tree, c: BoxId, align: css::Align, how: ItemSpace) Space {
+    var room: BlockSpace = r.child
+    if r.column {
+        if how.width != NONE {
+            room.avail_i = how.width
+        } else if how.line != NONE {
+            room.avail_i = how.line
+        }
+        if how.main != NONE {
+            room.avail_b = how.main
+        }
+    } else {
+        if how.line != NONE {
+            room.avail_b = how.line
+        }
+        if how.main != NONE {
+            room.avail_i = how.main
+        }
+    }
+    if how.indefinite_block && how.main == NONE {
+        room.avail_b = INDEFINITE
+        room.pct_b = INDEFINITE
+    }
+    room.replaced_pct_b = room.pct_b
+    var sp: Space = room.space(t.style(c).wd)
+    sp.new_context = true
+    if r.column && how.width != NONE {
+        sp->fix(true)
+    }
+    if how.main != NONE {
+        sp->fix(!r.column)
+    }
+    let is_definite: bool = how.line != NONE || (!r.wraps && r.has_definite_cross())
+    if is_definite && align == css::Align.Stretch {
+        sp->stretch(r.column)
+    }
+    sp.fixed_b_indefinite = how.indefinite_block
+    return sp
+}
+
+fn (r: FlexRun).has_definite_cross() bool {
+    return r.column || r.child.avail_b != INDEFINITE
+}
+
+// The space in which the content sizes of an item on the container's inline axis are found.
+fn (r: FlexRun).sizing_space(t: Tree, c: BoxId, align: css::Align) Space {
+    var room: BlockSpace = r.child
+    room.avail_i = INDEFINITE
+    room.pct_i = INDEFINITE
+    room.replaced_pct_b = room.pct_b
+    var sp: Space = room.space(t.style(c).wd)
+    sp.new_context = true
+    if !r.column && !r.wraps && align == css::Align.Stretch {
+        sp->stretch(false)
+    }
+    return sp
+}
+
+// Content sizes for `resolve_inline`, measured only when the length asks for them.
+fn (w: mut Work)->sizes_if_asked(t: Tree, c: BoxId, sp: Space, l: Len) ContentSizes {
+    if !l.is_content_or_intrinsic() {
+        return MEASURE
+    }
+    return w->min_max(t, c, sp, l.kind == LenKind.MinIntrinsic, NO_FLOATS).sizes.given_sizes()
+}
+
+// The block size of an item's contents, border box: `BlockSizeFunc`.
+fn (w: mut Work)->item_block_size(
+    t: Tree,
+    c: BoxId,
+    sp: Space,
+    basis: Space,
+    bp: Edges,
+    intrinsic: bool,
+) i32 {
+    if t.is_replaced(c) {
+        return w.replaced_size(t, c, sp, bp, ReplacedMode.IgnoreBlock).h
+    }
+    let s: BoxStyle = t.style(c)
+    if s.has_ratio() && !intrinsic {
+        let i: i32 = w->inline_size_of(t, c, sp, bp)
+        if i != INDEFINITE {
+            return bp.ratio_block(s.logical_ratio(), s.ratio_border_box(), i)
+        }
+    }
+    let mine: i32 = t.content_block_size(c)
+    let size: i32
+    if mine != NONE {
+        size = mine + bp.block_sum() + w.scrollbars_of(t, c).block_sum()
+    } else {
+        size = w->measure(t, c, sp).intrinsic_b
+    }
+    if s.has_ratio() {
+        let range: MinMax = w->min_max_inline(t, c, basis, bp, LEN_AUTO, MEASURE, false)
+        let ratio: Size = s.logical_ratio()
+        return ratio.transferred_block(range, bp, s.ratio_border_box()).clamp(size)
+    }
+    return size
+}
+
+// Whether the block size that `l` gives in `sp` is that of the contents.
+fn (l: Len).asks_block_content(sp: Space) bool {
+    return (
+        l.is_content_or_intrinsic()
+        || (l.has_percent() && sp.pct_b == INDEFINITE)
+        || (l.kind == LenKind.Stretch && sp.avail_b == INDEFINITE)
+    )
+}
+
+struct Basis implements std::Equality {
+    size: i32,
+    by_content: bool,
+}
+
+// The border box that a length gives an item on the main axis: `resolve_main_length`.
+fn (w: mut Work)->main_length(
+    t: Tree,
+    c: BoxId,
+    parallel: bool,
+    sp: Space,
+    basis: Space,
+    bp: Edges,
+    length: Len,
+    auto_length: Len,
+) Basis {
+    var l: Len = length
+    if l.is_auto() {
+        l = auto_length
+    }
+    if parallel {
+        let sizes: ContentSizes = w->sizes_if_asked(t, c, sp, l)
+        let v: i32 = w->resolve_inline(t, c, basis, bp, l, LEN_AUTO, SizeRole.Main, sizes)
+        if v != INDEFINITE {
+            return Basis{ size: v, by_content: l.is_content_or_intrinsic() }
+        }
+        return Basis{ size: w->min_max(t, c, sp, false, NO_FLOATS).sizes.max, by_content: true }
+    }
+    let asks: bool = l.asks_block_content(basis)
+    var content: BlockContent = block_content(INDEFINITE, INDEFINITE)
+    if asks {
+        content.content = w->item_block_size(t, c, sp, basis, bp, false)
+        if l.kind == LenKind.MinIntrinsic {
+            content.intrinsic = w->item_block_size(t, c, sp, basis, bp, true)
+        }
+    }
+    let v: i32 = t.resolve_block(c, basis, bp, l, LEN_AUTO, SizeRole.Main, content)
+    return Basis{ size: v, by_content: asks }
+}
+
+// By `order`, those of the same order as they come.
+fn (t: Tree).sort_by_order(children: mut List<BoxId>) {
+    for i in 1..<children.len() {
+        let c: BoxId = children[i]
+        let order: i32 = t.style(c).order
+        var at: usize = i
+        for at > 0 && t.style(children[at - 1]).order > order {
+            children[at] = children[at - 1]
+            at -= 1
+        }
+        children[at] = c
+    }
+}
+
+fn (w: mut Work)->add_items(t: Tree, r: mut FlexRun, phase: FlexPhase) {
+    let b: BoxId = r.b
+    let parent: BoxStyle = t.style(b)
+    var children = List<BoxId>.new()
+    var c: BoxId = t.first(b)
+    var is_ordered = true
+    for c != 0 {
+        if t.style(c).order != 0 {
+            is_ordered = false
+        }
+        children->push(c)
+        r.count += 1
+        c = t.next(c)
+    }
+    if !is_ordered {
+        t.sort_by_order(mut children)
+    }
+    for child in children {
+        if t.is_out_of_flow(child) {
+            continue
+        }
+        w->add_item(t, mut r, parent, child, phase)
+    }
+}
+
+fn (w: mut Work)->add_item(t: Tree, r: mut FlexRun, parent: BoxStyle, c: BoxId, phase: FlexPhase) {
+    let s: BoxStyle = t.style(c)
+    let grow: f32
+    let shrink_by: f32
+    if r.old_box {
+        grow = math::max(s.box_flex, 0.0)
+        shrink_by = grow
+    } else {
+        grow = s.flex_grow
+        shrink_by = s.flex_shrink
+    }
+    let align: css::Alignment = r.align_of(s, parent, false)
+    let margins: Edges = t.margins_of(s, r.child.pct_i, r.wd)
+    var width: i32 = NONE
+    let contribution: MinMax
+    if phase == FlexPhase.Layout {
+        contribution = MinMax{ min: 0, max: 0 }
+    } else {
+        let sizing: Space = r.sizing_space(t, c, align.align)
+        contribution = w->contribution(t, c, r.wd, sizing, NO_FLOATS).sizes
+        if phase == FlexPhase.ColumnSizes {
+            width = contribution.max
+            r.largest_min = imax(r.largest_min, contribution.min + margins.inline_sum())
+        }
+    }
+    let parallel: bool = is_vertical(s.wd) != r.horizontal
+    var basis: Space = r.child.space(s.wd)
+    basis.replaced_pct_b = basis.pct_b
+    basis.new_context = true
+    let bp: Edges = w.borders_of(t, c, basis) + t.padding_of(s, basis)
+    var auto_margins: i32 = 0
+    for end in [false, true] {
+        if r.auto_margin(s, true, end) {
+            auto_margins += 1
+        }
+    }
+    let edges: i32
+    if parallel {
+        edges = bp.inline_sum()
+    } else {
+        edges = bp.block_sum()
+    }
+    let first = ItemSpace{
+        indefinite_block: r.column && !parallel,
+        width: width,
+        main: NONE,
+        line: NONE,
+    }
+    let sp: Space = r.item_space(t, c, align.align, first)
+    let specified: Len = s.size[usize(!r.horizontal)]
+    let least: Len = s.min[usize(!r.horizontal)]
+    if r.column && s.flex_basis.has_percent_or_stretch() {
+        r.percent_basis = true
+    }
+    // The flex basis.
+    var by_content = false
+    var used: Len = s.flex_basis
+    if used.kind == LenKind.None {
+        used = LEN_MAX_CONTENT
+    }
+    if used.is_auto() {
+        let fallback: Len
+        if r.old_box && !parent.box_orient_vertical {
+            fallback = LEN_FIT_CONTENT
+        } else {
+            fallback = LEN_MAX_CONTENT
+        }
+        let found: Basis = w->main_length(t, c, parallel, sp, basis, bp, specified, fallback)
+        by_content = found.by_content
+        var size: i32 = found.size
+        if !s.border_box {
+            size -= edges
+        }
+        used = Len{ kind: LenKind.Px, v: px_of(size), n: size }
+    }
+    let main: Basis = w->main_length(t, c, parallel, sp, basis, bp, used, LEN_AUTO)
+    by_content = by_content || main.by_content
+    var base: i32 = main.size
+    if !parallel && !by_content && t.kind(c) == BoxKind.Table {
+        base += w->caption_size(t, c, sp)
+    }
+    // `min-width: auto`
+    let auto_min: Len
+    let has_auto_min: bool = (
+        !r.old_box && !t.contains_block_size(c) && !s.is_scroller && least.is_auto()
+    )
+    if has_auto_min {
+        var size: i32 = w->auto_minimum(
+            t,
+            r,
+            c,
+            parallel,
+            sp,
+            basis,
+            bp,
+            specified,
+            base,
+            shrink_by,
+            margins,
+        )
+        if !s.border_box {
+            size -= edges
+        }
+        auto_min = Len{ kind: LenKind.Px, v: px_of(size), n: size }
+    } else {
+        auto_min = LEN_AUTO
+    }
+    var range = MinMax{ min: 0, max: 0 }
+    let most: Len = s.max[usize(!r.horizontal)]
+    if parallel {
+        let asks: bool = (
+            least.is_content_or_intrinsic()
+            || most.is_content_or_intrinsic()
+            || t.kind(c) == BoxKind.Table
+        )
+        let sizes: ContentSizes
+        if asks {
+            sizes = w->min_max(t, c, sp, false, NO_FLOATS).sizes.given_sizes()
+        } else {
+            sizes = MEASURE
+        }
+        range = w->min_max_inline(t, c, basis, bp, auto_min, sizes, false)
+    } else {
+        var content: BlockContent = block_content(INDEFINITE, INDEFINITE)
+        let is_table: bool = t.kind(c) == BoxKind.Table
+        if least.asks_block_content(basis) || most.asks_block_content(basis) || is_table {
+            content.content = w->item_block_size(t, c, sp, basis, bp, false)
+            content.intrinsic = w->item_block_size(t, c, sp, basis, bp, true)
+        }
+        range = t.min_max_block(c, basis, bp, auto_min, content)
+    }
+    range = MinMax{ min: range.min - edges, max: range.max - edges }
+    base -= edges
+    let gives_block: bool = (
+        !parallel
+        && !t.is_replaced(c)
+        && s.has_ratio()
+        && w->inline_size_of(t, c, sp, bp) != INDEFINITE
+    )
+    let mode: u8 = baseline_mode(r.wd, s.wd, !r.column)
+    r.items->push(
+        FlexItem{
+            box: c,
+            grow: grow,
+            shrink: shrink_by,
+            base: base,
+            hypothetical: range.clamp(base),
+            range: range,
+            border_padding: edges,
+            contribution: contribution,
+            margins: margins,
+            auto_margins: auto_margins,
+            align: align.align,
+            safe: align.safe && !r.old_box,
+            baseline_mode: mode,
+            major: is_major(r.wd, mode, !r.column, align.align == css::Align.LastBaseline)
+            != r.wrap_reverse,
+            indefinite_block: r.column
+            && !parallel
+            && r.child.avail_b == INDEFINITE
+            && by_content
+            && !gives_block,
+            by_content: by_content,
+            fraction: 0.0,
+            state: Flexing.Free,
+            size: range.clamp(base),
+        },
+    )
+}
+
+// The automatic minimum size, border box. Whether a box is an item of a flex container whose main
+// axis is the item's inline axis.
+fn (t: Tree).is_row_item(b: BoxId) bool {
+    let up: BoxId = t.parent(b)
+    if t.kind(up) != BoxKind.Flex {
+        return false
+    }
+    let s: BoxStyle = t.style(up)
+    return s.flex_flow().column != is_parallel(s.wd, t.style(b).wd)
+}
+
+fn (w: mut Work)->auto_minimum(
+    t: Tree,
+    r: FlexRun,
+    c: BoxId,
+    parallel: bool,
+    sp: Space,
+    basis: Space,
+    bp: Edges,
+    specified: Len,
+    base: i32,
+    shrink_by: f32,
+    margins: Edges,
+) i32 {
+    var given: i32 = LU_MAX
+    if !specified.is_auto() {
+        if parallel {
+            let sizes: ContentSizes = w->sizes_if_asked(t, c, sp, specified)
+            given = w->resolve_inline(t, c, basis, bp, specified, LEN_AUTO, SizeRole.Main, sizes)
+        } else {
+            given = w->main_length(t, c, false, sp, basis, bp, specified, LEN_AUTO).size
+        }
+        if given == INDEFINITE {
+            given = LU_MAX
+        }
+    }
+    // The contents are only measured when they can matter.
+    if given <= base {
+        if shrink_by == 0.0 {
+            return given
+        }
+        let extent: i32 = t.main_extent(r, INDEFINITE)
+        let fits: bool = extent != LU_MAX && given + margins.main_sum(r.column) <= extent
+        if fits && (r.wraps || r.count == 1) {
+            return given
+        }
+    }
+    let s: BoxStyle = t.style(c)
+    let content: i32
+    if parallel {
+        content = w->min_max(t, c, sp, false, NO_FLOATS).sizes.min
+    } else {
+        content = w->item_block_size(t, c, sp, basis, bp, false)
+    }
+    if !t.is_replaced(c) && s.has_ratio() {
+        let other: i32
+        if parallel {
+            other = w->min_max(t, c, sp, true, NO_FLOATS).sizes.min
+        } else {
+            other = w->item_block_size(t, c, sp, basis, bp, true)
+        }
+        return imin(given, imax(content, other))
+    }
+    return imin(given, content)
+}
+
+// The first or last baseline of a laid out box in the writing mode `mode`, or a made up one:
+// `FirstBaselineOrSynthesize`.
+fn (w: Work).baseline_in(t: Tree, c: BoxId, out: Outcome, mode: u8, last: bool, central: bool) i32 {
+    let v: i32 = w.size_in(c, mode).h
+    return t.baseline_of(c, out, v, mode, last, central)
+}
+
+// The same from the outcome alone, whatever the box was laid out for last.
+fn (t: Tree).outcome_baseline(c: BoxId, out: Outcome, mode: u8, last: bool, central: bool) i32 {
+    return t.baseline_of(c, out, t.block_in_mode(c, out, mode), mode, last, central)
+}
+
+fn (t: Tree).has_baseline_in(c: BoxId, out: Outcome, mode: u8) bool {
+    return (t.style(c).wd & 0xFE) == mode && out.first_baseline != NONE
+}
+
+fn (t: Tree).baseline_of(
+    c: BoxId,
+    out: Outcome,
+    size: i32,
+    mode: u8,
+    last: bool,
+    central: bool,
+) i32 {
+    let s: BoxStyle = t.style(c)
+    if (s.wd & 0xFE) == mode {
+        let v: i32
+        if last {
+            v = out.last_baseline
+        } else {
+            v = out.first_baseline
+        }
+        if v != NONE {
+            return v
+        }
+    }
+    return synthesized_baseline(size, mode, central)
+}
+
+fn synthesized_baseline(size: i32, mode: u8, central: bool) i32 {
+    if central {
+        return size / 2
+    }
+    if is_flipped_lines(mode) {
+        return 0
+    }
+    return size
+}
+
+// From the cross start of an item's margin box (or its end, in the minor group) to the baseline it
+// aligns by.
+fn (w: Work).item_ascent(t: Tree, r: FlexRun, item: FlexItem, out: Outcome) i32 {
+    let last: bool = item.align == css::Align.LastBaseline
+    let central: bool = t.style(r.b).central
+    let baseline: i32 = w.baseline_in(t, item.box, out, item.baseline_mode, last, central)
+    return r.ascent_of(item, baseline, w.size_in(item.box, item.baseline_mode).h)
+}
+
+fn (r: FlexRun).ascent_of(item: FlexItem, baseline: i32, size: i32) i32 {
+    var v: i32 = baseline
+    if r.wrap_reverse != (item.align == css::Align.LastBaseline) {
+        v = size - v
+    }
+    if item.major {
+        return item.margins.cross_start(r.column) + v
+    }
+    return item.margins.cross_end(r.column) + v
+}
+
+// Finds the lines of the items; their widest sum is returned.
+fn (r: mut FlexRun)->break_lines(limit: i32) i32 {
+    var widest: i32 = 0
+    var i: usize = 0
+    for i < r.items.len() {
+        let first: usize = i
+        var sum: i32 = 0
+        for i < r.items.len() {
+            let size: i32 = r.items[i].hypothetical_box(r.column)
+            if r.wraps && i > first && sum + size > limit {
+                break
+            }
+            sum += size + r.item_gap
+            i += 1
+        }
+        sum -= r.item_gap
+        widest = imax(widest, sum)
+        r.lines->push(
+            FlexLine{
+                first: first,
+                end: i,
+                sum: sum,
+                free: 0,
+                cross: 0,
+                major: LU_MIN,
+                minor: LU_MIN,
+                auto_margins: 0,
+                at: 0,
+            },
+        )
+    }
+    return widest
+}
+
+struct Flexer {
+    grows: bool,
+    size: i32,
+    free: i32,
+    factors: f64,
+}
+
+// Freezes items, shares the rest of the space out by factor.
+fn (f: mut Flexer)->freeze(r: mut FlexRun, line: FlexLine, which: Flexing) {
+    f.factors = 0.0
+    var weighted: f64 = 0.0
+    f.free = f.size
+    for i in line.first..<line.end {
+        let item: mut FlexItem = mut r.items[i]
+        if item.state != Flexing.Frozen {
+            var stops: bool = item.state == which
+            if which == Flexing.Free {
+                // At first: what can't flex, or would flex the wrong way.
+                if f.grows {
+                    stops = item.grow == 0.0 || item.base > item.hypothetical
+                } else {
+                    stops = item.shrink == 0.0 || item.base < item.hypothetical
+                }
+            }
+            if stops {
+                item.state = Flexing.Frozen
+            } else {
+                item.state = Flexing.Free
+            }
+        }
+        if item.state == Flexing.Frozen {
+            f.free -= item.margin_box(r.column) + r.item_gap
+            continue
+        }
+        item.size = item.hypothetical
+        if f.grows {
+            f.factors += f64(item.grow)
+            item.fraction = f64(item.grow) / f.factors
+        } else {
+            f.factors += f64(item.shrink)
+            let weight: f64 = f64(item.shrink) * (f64(item.base) / 64.0)
+            weighted += weight
+            item.fraction = weight / weighted
+        }
+        f.free -= item.base_box(r.column) + r.item_gap
+    }
+    f.free += r.item_gap
+}
+
+// Resolves the flexible lengths of a line: `LineFlexer`.
+fn (r: mut FlexRun)->flex(line: FlexLine, size: i32) {
+    var f = Flexer{ grows: line.sum < size, size: size, free: 0, factors: 0.0 }
+    f->freeze(mut r, line, Flexing.Free)
+    let initial: i32 = f.free
+    for {
+        if f.factors > 0.0 && f.factors < 1.0 {
+            let part: i32 = i32(f64(initial) / 64.0 * f.factors * 64.0)
+            if math::abs(part) < math::abs(f.free) {
+                f.free = part
+            }
+        }
+        if f.free == 0 || f.grows != (f.free > 0) {
+            return
+        }
+        var violation: i32 = 0
+        for n in 0..<(line.end - line.first) {
+            let item: mut FlexItem = mut r.items[line.end - 1 - n]
+            if item.state == Flexing.Frozen {
+                continue
+            }
+            var extra: i32 = f.free
+            if item.fraction != 1.0 {
+                let share: f64 = f64(f.free) / 64.0 * item.fraction
+                extra = 0
+                if math::is_finite(share) {
+                    extra = i32(math::round(share * 64.0))
+                }
+            }
+            f.free -= extra
+            let wanted: i32 = item.base + extra
+            item.size = item.range.clamp(wanted)
+            let by: i32 = item.size - wanted
+            if by < 0 {
+                item.state = Flexing.TooLarge
+            } else if by > 0 {
+                item.state = Flexing.TooSmall
+            }
+            violation += by
+        }
+        if violation == 0 {
+            return
+        }
+        if violation < 0 {
+            f->freeze(mut r, line, Flexing.TooLarge)
+        } else {
+            f->freeze(mut r, line, Flexing.TooSmall)
+        }
+    }
+}
+
+// The size of the only line of a container whose cross size is known, or `NONE`.
+fn (t: Tree).definite_line(r: FlexRun) i32 {
+    if r.wraps {
+        return NONE
+    }
+    if r.column {
+        if r.child.avail_i == INDEFINITE {
+            return NONE
+        }
+        return r.child.avail_i
+    }
+    if r.child.avail_b == INDEFINITE {
+        return NONE
+    }
+    let s: BoxStyle = t.style(r.b)
+    let least: Len = s.min_block(s.wd)
+    if s.has_ratio() && !s.is_scroller && least.is_auto() {
+        return NONE
+    }
+    if least.is_content_or_intrinsic() || s.max_block(s.wd).is_content_or_intrinsic() {
+        return NONE
+    }
+    return r.child.avail_b
+}
+
+// Finds the items and lines with their sizes: `PlaceFlexItems`. The intrinsic block size is
+// returned.
+fn (w: mut Work)->place_items(t: Tree, r: mut FlexRun, phase: FlexPhase) i32 {
+    w->add_items(t, mut r, phase)
+    let widest: i32 = r->break_lines(t.main_extent(r, INDEFINITE))
+    let size: i32 = t.main_extent(r, widest)
+    let definite_cross: i32 = t.definite_line(r)
+    var sum: i32 = 0
+    for l in 0..<r.lines.len() {
+        var line: FlexLine = r.lines[l]
+        r->flex(line, size)
+        line.free = size - i32(line.end - line.first - 1) * r.item_gap
+        var major_descent: i32 = LU_MIN
+        var minor_descent: i32 = LU_MIN
+        for i in line.first..<line.end {
+            let item: FlexItem = r.items[i]
+            line.free -= item.margin_box(r.column)
+            line.auto_margins += item.auto_margins
+            let on_baseline: bool = (
+                item.align == css::Align.Baseline || item.align == css::Align.LastBaseline
+            )
+            if !on_baseline && definite_cross != NONE {
+                continue
+            }
+            var cross: i32 = w->cross_size(t, r, item, phase)
+            let border_box: i32 = cross
+            cross += item.margins.cross_sum(r.column)
+            if on_baseline {
+                let ascent: i32
+                if phase != FlexPhase.ColumnSizes && t.is_laid_out_for_cross(r, item) {
+                    let out: Outcome = w.slots[usize(w.slot_of[usize(item.box)])].outcome
+                    ascent = w.item_ascent(t, r, item, out)
+                } else {
+                    let central: bool = t.style(r.b).central
+                    let v: i32 = synthesized_baseline(border_box, item.baseline_mode, central)
+                    ascent = r.ascent_of(item, v, border_box)
+                }
+                let descent: i32 = cross - ascent
+                if item.major {
+                    line.major = imax(line.major, ascent)
+                    major_descent = imax(major_descent, descent)
+                    cross = line.major + major_descent
+                } else {
+                    line.minor = imax(line.minor, ascent)
+                    minor_descent = imax(minor_descent, descent)
+                    cross = line.minor + minor_descent
+                }
+            }
+            line.cross = imax(line.cross, cross)
+        }
+        if definite_cross != NONE {
+            line.cross = definite_cross
+        }
+        sum += line.cross
+        r.lines[l] = line
+    }
+    var intrinsic: i32 = 0
+    if r.lines.len() > 0 {
+        if r.column {
+            intrinsic = widest
+        } else {
+            intrinsic = sum + i32(r.lines.len() - 1) * r.line_gap
+        }
+    } else if t.has(r.b, LINE_IF_EMPTY) {
+        intrinsic = t.style(r.b).line_height
+    }
+    let mine: i32 = t.content_block_size(r.b)
+    if mine != NONE {
+        intrinsic = mine
+    }
+    return intrinsic + r.insets.block_sum()
+}
+
+// Whether the cross size of an item comes from laying it out, so that it has a baseline then.
+fn (t: Tree).is_laid_out_for_cross(r: FlexRun, item: FlexItem) bool {
+    return !t.is_replaced(item.box) && is_vertical(t.style(item.box).wd) != r.horizontal
+}
+
+// The border box of an item on the cross axis once its main size is known.
+fn (w: mut Work)->cross_size(t: Tree, r: FlexRun, item: FlexItem, phase: FlexPhase) i32 {
+    let c: BoxId = item.box
+    let s: BoxStyle = t.style(c)
+    var how = ItemSpace{
+        indefinite_block: item.indefinite_block,
+        width: NONE,
+        main: item.border_box(),
+        line: NONE,
+    }
+    if phase == FlexPhase.ColumnSizes {
+        how.width = item.contribution.max
+    }
+    let sp: Space = r.item_space(t, c, item.align, how)
+    let bp: Edges = w.borders_of(t, c, sp) + t.padding_of(s, sp)
+    let parallel: bool = is_vertical(s.wd) != r.horizontal
+    if t.is_replaced(c) {
+        let size: Size = w.replaced_size(t, c, sp, bp, ReplacedMode.Normal)
+        if parallel {
+            return size.h
+        }
+        return size.w
+    }
+    if !parallel {
+        return w->inline_size_of(t, c, sp, bp)
+    }
+    if phase == FlexPhase.ColumnSizes {
+        return item.contribution.max
+    }
+    // `perform`, not `measure`: the slot's outcome is read for the baseline.
+    return w->perform(t, c, sp).b
+}
+
+// `justify-content` with the physical and old keywords resolved.
+fn (r: FlexRun).justify(s: BoxStyle) css::Alignment {
+    var a: css::Alignment = s.justify_content
+    if r.old_box {
+        a.safe = false
+        match s.box_pack {
+            1 => a.align = css::Align.Center
+            2 => a.align = css::Align.FlexEnd
+            3 => a.align = css::Align.SpaceBetween
+            _ => a.align = css::Align.FlexStart
+        }
+        return a
+    }
+    if a.align == css::Align.Left || a.align == css::Align.Right {
+        let is_left: bool = a.align == css::Align.Left
+        if !r.column {
+            if is_left != is_rtl(r.wd) {
+                a.align = css::Align.Start
+            } else {
+                a.align = css::Align.End
+            }
+        } else if !is_vertical(r.wd) {
+            a.align = css::Align.Start
+        } else if is_left != is_flipped_blocks(r.wd) {
+            a.align = css::Align.Start
+        } else {
+            a.align = css::Align.End
+        }
+    }
+    return a
+}
+
+// `InitialContentPositionOffset`
+fn content_start(a: css::Alignment, free: i32, count: i32, reverse: bool) i32 {
+    let at_reverse: i32
+    if reverse {
+        at_reverse = free
+    } else {
+        at_reverse = 0
+    }
+    match a.align {
+        css::Align.SpaceBetween => {
+            if free > 0 && count > 1 {
+                return 0
+            }
+            return at_reverse
+        }
+        css::Align.SpaceAround => {
+            if free > 0 && count > 0 {
+                return free / (2 * count)
+            }
+            return not_negative(free / 2)
+        }
+        css::Align.SpaceEvenly => {
+            if free > 0 && count > 0 {
+                return free / (count + 1)
+            }
+            return not_negative(free / 2)
+        }
+        css::Align.Stretch => return at_reverse
+        _ => {}
+    }
+    if free <= 0 && a.safe {
+        return 0
+    }
+    match a.align {
+        css::Align.Center => return free / 2
+        css::Align.Start => return 0
+        css::Align.End => return free
+        css::Align.FlexEnd => {
+            if reverse {
+                return 0
+            }
+            return free
+        }
+        _ => return at_reverse
+    }
+}
+
+// What goes between each two: `ContentDistributionSpace`.
+fn content_between(a: css::Alignment, free: i32, count: i32) Shares {
+    if free <= 0 || count <= 1 {
+        return NO_SHARES
+    }
+    match a.align {
+        css::Align.SpaceBetween => return shares(free, count - 1)
+        css::Align.SpaceEvenly => return shares(free, count + 1)
+        css::Align.SpaceAround => return shares(free, count)
+        _ => return NO_SHARES
+    }
+}
+
+fn (w: mut Work)->layout_flex(t: Tree, b: BoxId, sp: Space, frame: Frame) Outcome {
+    var r: FlexRun = t.flex_run(b, sp, frame)
+    let s: BoxStyle = t.style(b)
+    let bp: Edges = frame.border_padding()
+    let intrinsic: i32 = w->place_items(t, mut r, FlexPhase.Layout)
+    let size: i32 = t.block_size_of(b, sp, bp, intrinsic, frame.i)
+    let known: i32 = t.initial_block_size(b, sp, bp, frame.i)
+    var out = Outcome{
+        i: frame.i,
+        b: size,
+        intrinsic_b: intrinsic,
+        bfc_b: sp.replaced_bfc_b(),
+        indefinite_b: known == INDEFINITE,
+        pct_b_dependent: s.block_depends(sp),
+        pct_b_descendant: r.percent_basis,
+        ..
+    }
+    w->position_items(t, mut r, size, mut out)
+    w->place_flex_statics(t, r, size)
+    if (s.contain & CONTAIN_LAYOUT) != 0 {
+        out.first_baseline = NONE
+        out.last_baseline = NONE
+    }
+    w->finish_children(t, b, out)
+    return out
+}
+
+// `GiveItemsFinalPositionAndSize`
+fn (w: mut Work)->position_items(t: Tree, r: mut FlexRun, size: i32, out: mut Outcome) {
+    let count: usize = r.lines.len()
+    if count == 0 {
+        return
+    }
+    let s: BoxStyle = t.style(r.b)
+    let justify: css::Alignment = r.justify(s)
+    let align: css::Alignment = s.align_content
+    let content: i32
+    if r.column {
+        content = not_negative(r.frame.i - r.insets.inline_sum())
+    } else {
+        content = not_negative(size - r.insets.block_sum())
+    }
+    var free: i32 = content - i32(count - 1) * r.line_gap
+    for line in r.lines {
+        free -= line.cross
+    }
+    if !r.wraps {
+        r.lines[0].cross = content
+        free = 0
+    } else if free >= 0 && (align.align == css::Align.Stretch || align.align == css::Align.Normal) {
+        let delta: i32 = free / i32(count)
+        for i in 0..<count {
+            r.lines[i].cross += delta
+        }
+        free = 0
+    }
+    var between_lines: Shares = content_between(align, free, i32(count))
+    var at: i32 = r.insets.cross_start(r.column)
+    at += content_start(align, free, i32(count), r.wrap_reverse)
+    var first_major: i32 = NONE
+    var first_minor: i32 = NONE
+    var first_fallback: i32 = NONE
+    var last_major: i32 = NONE
+    var last_minor: i32 = NONE
+    var last_fallback: i32 = NONE
+    let central: bool = s.central
+    for n in 0..<count {
+        let l: usize
+        if r.wrap_reverse {
+            l = count - 1 - n
+        } else {
+            l = n
+        }
+        let line: FlexLine = r.lines[l]
+        if !r.column {
+            if n == 0 {
+                if line.major != LU_MIN {
+                    first_major = at + line.major
+                }
+                if line.minor != LU_MIN {
+                    first_minor = at + line.cross - line.minor
+                }
+            }
+            if n + 1 == count {
+                if line.major != LU_MIN {
+                    last_major = at + line.major
+                }
+                if line.minor != LU_MIN {
+                    last_minor = at + line.cross - line.minor
+                }
+            }
+        }
+        let uses_margins: bool = line.auto_margins > 0 && line.free > 0
+        let main_free: i32
+        var margin_shares: Shares = NO_SHARES
+        if uses_margins {
+            main_free = 0
+            margin_shares = shares(line.free, line.auto_margins)
+        } else {
+            main_free = line.free
+        }
+        let in_line = i32(line.end - line.first)
+        var between: Shares = content_between(justify, main_free, in_line)
+        var main_at: i32 = r.insets.main_start(r.column)
+        main_at += content_start(justify, main_free, in_line, r.reverse)
+        for k in 0..<(line.end - line.first) {
+            var index: usize = line.first + k
+            if r.reverse {
+                index = line.end - 1 - k
+            }
+            let item: FlexItem = r.items[index]
+            let c: BoxId = item.box
+            let cs: BoxStyle = t.style(c)
+            let how = ItemSpace{
+                indefinite_block: item.indefinite_block,
+                width: NONE,
+                main: item.border_box(),
+                line: line.cross,
+            }
+            let space: Space = r.item_space(t, c, item.align, how)
+            let found: Outcome = w->perform(t, c, space)
+            let box_size: Size = w.size_in(c, r.wd)
+            let cross: i32
+            if r.column {
+                cross = box_size.w
+            } else {
+                cross = box_size.h
+            }
+            var margins: Edges = item.margins
+            let room: i32 = line.cross - margins.cross_sum(r.column) - cross
+            let auto_start: bool = r.auto_margin(cs, false, false)
+            let auto_end: bool = r.auto_margin(cs, false, true)
+            var cross_start: i32 = margins.cross_start(r.column)
+            var cross_end: i32 = margins.cross_end(r.column)
+            let spare: i32 = not_negative(room)
+            if auto_start && auto_end {
+                cross_start = spare / 2
+                cross_end = spare / 2
+            } else if auto_start {
+                cross_start = spare
+            } else if auto_end {
+                cross_end = spare
+            }
+            var main_start: i32 = margins.main_start(r.column)
+            var main_end: i32 = margins.main_sum(r.column) - main_start
+            if r.auto_margin(cs, true, false) {
+                main_start = margin_shares->next()
+            }
+            if r.auto_margin(cs, true, true) {
+                main_end = margin_shares->next()
+            }
+            if r.column {
+                margins = Edges{ i0: cross_start, i1: cross_end, b0: main_start, b1: main_end }
+            } else {
+                margins = Edges{ i0: main_start, i1: main_end, b0: cross_start, b1: cross_end }
+            }
+            var move_by: i32 = room
+            if item.safe {
+                move_by = spare
+            }
+            match item.align {
+                css::Align.Center => move_by = move_by / 2
+                css::Align.FlexEnd => {}
+                css::Align.Stretch => {
+                    if !r.wrap_reverse {
+                        move_by = 0
+                    }
+                }
+                css::Align.Baseline, css::Align.LastBaseline => {
+                    let ascent: i32 = w.item_ascent(t, r, item, found)
+                    if item.major {
+                        move_by = line.major - ascent
+                    } else {
+                        move_by -= line.minor - ascent
+                    }
+                }
+                _ => move_by = 0
+            }
+            let cross_at: i32 = at + move_by + cross_start
+            main_at += main_start
+            let block_at: i32
+            if r.column {
+                block_at = main_at
+                w->place(c, r.b, cross_at, main_at)
+            } else {
+                block_at = cross_at
+                w->place(c, r.b, main_at, cross_at)
+            }
+            main_at += item.border_box() + main_end + between->next() + r.item_gap
+            w->keep_margins(c, r.wd, margins)
+            if (
+                found.pct_b_dependent
+                || !is_parallel(cs.wd, r.wd)
+                || cs.shifts_by_block_percent(r.wd)
+            ) {
+                out.pct_b_descendant = true
+            }
+            if n == 0 && first_fallback == NONE {
+                first_fallback = block_at + w.baseline_in(t, c, found, r.wd & 0xFE, false, central)
+            }
+            if n + 1 == count {
+                last_fallback = block_at + w.baseline_in(t, c, found, r.wd & 0xFE, true, central)
+            }
+        }
+        at += line.cross + between_lines->next() + r.line_gap
+    }
+    out.first_baseline = first_known(first_major, first_minor, first_fallback)
+    out.last_baseline = first_known(last_minor, last_major, last_fallback)
+}
+
+fn first_known(a: i32, b: i32, c: i32) i32 {
+    if a != NONE {
+        return a
+    }
+    if b != NONE {
+        return b
+    }
+    return c
+}
+
+// Where out-of-flow children would be, each as the only item: `HandleOutOfFlowPositionedItems`.
+fn (w: mut Work)->place_flex_statics(t: Tree, r: FlexRun, size: i32) {
+    let s: BoxStyle = t.style(r.b)
+    var c: BoxId = t.first(r.b)
+    for c != 0 {
+        if t.is_out_of_flow(c) {
+            let justify: css::Alignment = r.justify(s)
+            var main: u8 = AT_START
+            match justify.align {
+                css::Align.FlexEnd => {
+                    if !r.reverse {
+                        main = AT_END
+                    }
+                }
+                css::Align.Center, css::Align.SpaceAround, css::Align.SpaceEvenly => {
+                    main = AT_CENTER
+                }
+                css::Align.Start => {}
+                css::Align.End => main = AT_END
+                _ => {
+                    if r.reverse {
+                        main = AT_END
+                    }
+                }
+            }
+            var cross: u8 = AT_START
+            match r.align_of(t.style(c), s, true).align {
+                css::Align.Stretch => {
+                    if r.wrap_reverse {
+                        cross = AT_END
+                    }
+                }
+                css::Align.FlexEnd, css::Align.LastBaseline => cross = AT_END
+                css::Align.Center => cross = AT_CENTER
+                _ => {}
+            }
+            var place = Static{
+                i: r.insets.i0,
+                b: r.insets.b0,
+                inline_edge: main,
+                block_edge: cross,
+                swapped: r.column,
+                parent: r.b,
+                ..
+            }
+            if r.column {
+                place.inline_edge = cross
+                place.block_edge = main
+            }
+            place->move_to_edges(
+                not_negative(r.frame.i - r.insets.inline_sum()),
+                not_negative(size - r.insets.block_sum()),
+            )
+            w->keep_static(c, place)
+        }
+        c = t.next(c)
+    }
+}
+
+// From the start corner of an area to the edges the place is kept from.
+fn (p: mut Static)->move_to_edges(i: i32, b: i32) {
+    match p.inline_edge {
+        AT_CENTER => p.i += i / 2
+        AT_END => p.i += i
+        _ => {}
+    }
+    match p.block_edge {
+        AT_CENTER => p.b += b / 2
+        AT_END => p.b += b
+        _ => {}
+    }
+}
+
+fn (w: mut Work)->flex_min_max(t: Tree, b: BoxId, sp: Space, insets: Edges, known: i32) Intrinsic {
+    let frame = Frame{ i: INDEFINITE, b: known, border: insets, padding: NO_EDGES, bars: NO_EDGES }
+    var r: FlexRun = t.flex_run(b, sp, frame)
+    if r.column && !r.wraps {
+        return insets.add_to(w->column_sizes(t, r))
+    }
+    if r.column {
+        w->place_items(t, mut r, FlexPhase.ColumnSizes)
+        var most: i32 = 0
+        for line in r.lines {
+            most += line.cross
+        }
+        if r.lines.len() > 0 {
+            most += i32(r.lines.len() - 1) * r.line_gap
+        }
+        let sizes = MinMax{ min: r.largest_min, max: most }
+        return insets.add_to(Intrinsic{ sizes: sizes, by_block: true, .. })
+    }
+    w->add_items(t, mut r, FlexPhase.RowSizes)
+    var sizes = MinMax{ min: 0, max: 0 }
+    var by_block = false
+    var largest: i32 = 0
+    for item in r.items {
+        let sizing: Space = r.sizing_space(t, item.box, item.align)
+        let found: Intrinsic = w->contribution(t, item.box, r.wd, sizing, NO_FLOATS)
+        by_block = by_block || found.by_block
+        let margins: i32 = item.margins.inline_sum()
+        if r.wraps {
+            largest = imax(largest, found.sizes.min + margins)
+        } else {
+            sizes.min += item.settled(found.sizes.min) + margins
+        }
+        sizes.max += item.settled(found.sizes.max) + margins
+    }
+    if r.items.len() > 0 {
+        let gaps: i32 = i32(r.items.len() - 1) * r.item_gap
+        sizes.max += gaps
+        if r.wraps {
+            sizes.min = largest
+        } else {
+            sizes.min += gaps
+        }
+    }
+    sizes.max = imax(sizes.max, sizes.min)
+    sizes = sizes.encompass(0)
+    return insets.add_to(Intrinsic{ sizes: sizes, by_block: by_block, .. })
+}
+
+// What an item gives to the content size of a row: its contribution, unless it can't flex there.
+fn (item: FlexItem).settled(contribution: i32) i32 {
+    let base: i32 = item.base + item.border_padding
+    let is_stuck: bool = (
+        (contribution > base && item.grow == 0.0) || (contribution < base && item.shrink == 0.0)
+    )
+    if is_stuck && !item.by_content {
+        return item.hypothetical + item.border_padding
+    }
+    return contribution
+}
+
+fn (w: mut Work)->column_sizes(t: Tree, r: FlexRun) Intrinsic {
+    let parent: BoxStyle = t.style(r.b)
+    var sizes = MinMax{ min: 0, max: 0 }
+    var by_block = false
+    var c: BoxId = t.first(r.b)
+    for c != 0 {
+        if !t.is_out_of_flow(c) {
+            let s: BoxStyle = t.style(c)
+            let align: css::Alignment = r.align_of(s, parent, false)
+            let sizing: Space = r.sizing_space(t, c, align.align)
+            let found: Intrinsic = w->contribution(t, c, r.wd, sizing, NO_FLOATS)
+            let margins: i32 = t.margins_of(s, 0, r.wd).inline_sum()
+            by_block = by_block || found.by_block
+            sizes.min = imax(sizes.min, found.sizes.min + margins)
+            sizes.max = imax(sizes.max, found.sizes.max + margins)
+        }
+        c = t.next(c)
+    }
+    sizes.max = imax(sizes.max, sizes.min)
+    sizes = sizes.encompass(0)
+    return Intrinsic{ sizes: sizes, by_block: by_block, .. }
+}

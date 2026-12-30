@@ -1,0 +1,12 @@
+click	
+message	
+port	
+xhr	
+image	
+unload	
+listener	
+listenerBad	
+abort	
+onerror	Uncaught Error: mine
+before	
+worker	heard|err Uncaught Error: in

@@ -1,0 +1,940 @@
+import dom
+import std
+import std::ascii
+import std::math
+import text::utf16
+
+// Evaluates XPath over a tree, by the rules browsers have for HTML documents.
+
+// A node, or an attribute of one.
+pub struct Item implements std::Equality {
+    pub node: u32,
+    // The place among the attributes plus one; 0 is the node itself.
+    pub attribute: u32,
+}
+
+pub enum Outcome {
+    Nodes {
+        items: List<Item>,
+    },
+    Number {
+        value: f64,
+    },
+    Text {
+        text: String,
+    },
+    Boolean {
+        on: bool,
+    },
+}
+
+struct Place {
+    item: Item,
+    position: usize,
+    size: usize,
+}
+
+fn item_text(d: dom::Dom, item: Item) String {
+    if item.attribute != 0 {
+        return d.node(item.node).attributes[usize(item.attribute) - 1].value.clone()
+    }
+    match d.node(item.node).kind {
+        dom::NodeKind.Element, dom::NodeKind.DocumentFragment, dom::NodeKind.ShadowRoot => {
+            return d.text_content(item.node)
+        }
+        dom::NodeKind.Document => {
+            var out = ""
+            var at: u32 = d.next_in_tree(item.node, item.node)
+            for at != 0 {
+                if d.is_text(at) {
+                    out->append(d.node(at).data)
+                }
+                at = d.next_in_tree(at, item.node)
+            }
+            return out
+        }
+        _ => return d.node(item.node).data.clone()
+    }
+}
+
+// As Chromium writes it: six digits and no more.
+fn number_text(value: f64) String {
+    if math::is_nan(value) {
+        return "NaN"
+    }
+    if value == f64.INF {
+        return "Infinity"
+    }
+    if value == -f64.INF {
+        return "-Infinity"
+    }
+    if value == 0 {
+        return "0"
+    }
+    let long: String = "${value:.5e}"
+    let split: ?usize = long.index_of("e")
+    let exponent: i32
+    if split == null {
+        exponent = 0
+    } else {
+        exponent = i32.parse(long[(split + 1)..]) ?? 0
+    }
+    if exponent < -6 || exponent >= 6 {
+        if exponent < 0 || split == null {
+            return long
+        }
+        return "${long[..<split]}e+${exponent}"
+    }
+    let places = usize(5 - exponent)
+    let plain: String = "${value:.places$}"
+    if !plain.contains(".") {
+        return plain
+    }
+    var length: usize = plain.len()
+    for plain[length - 1] == '0' {
+        length -= 1
+    }
+    return plain[..<length].trim_suffix(".").clone()
+}
+
+// What XML calls white space.
+fn is_blank(b: u8) bool {
+    return b == ' ' || b == '\t' || b == '\n' || b == '\r'
+}
+
+fn words_of(text: String) List<String> {
+    var out = List<String>.new()
+    let bytes: []u8 = text.bytes()
+    var at: usize = 0
+    for at < bytes.len() {
+        for at < bytes.len() && is_blank(bytes[at]) {
+            at += 1
+        }
+        let from: usize = at
+        for at < bytes.len() && !is_blank(bytes[at]) {
+            at += 1
+        }
+        if at > from {
+            out->push(text[from..<at].clone())
+        }
+    }
+    return out
+}
+
+fn text_number(text: String) f64 {
+    let words: List<String> = words_of(text)
+    if words.len() != 1 {
+        return f64.NAN
+    }
+    let bare: String = words[0]
+    for i, b in bare.bytes() {
+        if !(is_digit(b) || b == '.' || (b == '-' && i == 0)) {
+            return f64.NAN
+        }
+    }
+    if bare == "." || bare == "-" || bare == "-." {
+        return f64.NAN
+    }
+    let size: f64 = f64.parse("0${bare.trim_prefix("-").trim_suffix(".")}") ?? f64.NAN
+    if bare.starts_with("-") {
+        return -size
+    }
+    return size
+}
+
+pub fn (o: Outcome).as_text(d: dom::Dom) String {
+    match o {
+        Outcome.Nodes => {
+            if o.items.len() == 0 {
+                return ""
+            }
+            return item_text(d, first_item(d, o.items))
+        }
+        Outcome.Number => return number_text(o.value)
+        Outcome.Text => return o.text.clone()
+        Outcome.Boolean => return "${o.on}"
+    }
+}
+
+fn first_item(d: dom::Dom, items: []Item) Item {
+    var first: Item = items[0]
+    for item in items {
+        if item.node != first.node && d.comes_before(item.node, first.node) {
+            first = item
+        }
+    }
+    return first
+}
+
+pub fn (o: Outcome).as_number(d: dom::Dom) f64 {
+    match o {
+        Outcome.Number => return o.value
+        Outcome.Boolean => {
+            if o.on {
+                return 1
+            }
+            return 0
+        }
+        _ => return text_number(o.as_text(d))
+    }
+}
+
+pub fn (o: Outcome).as_boolean() bool {
+    match o {
+        Outcome.Nodes => return o.items.len() > 0
+        Outcome.Number => return !math::is_nan(o.value) && o.value != 0
+        Outcome.Text => return o.text != ""
+        Outcome.Boolean => return o.on
+    }
+}
+
+fn (operator: Operator).compare_numbers(a: f64, b: f64) bool {
+    match operator {
+        Operator.Equal => return a == b
+        Operator.Differ => return a != b
+        Operator.Less => return a < b
+        Operator.LessEqual => return a <= b
+        Operator.Greater => return a > b
+        _ => return a >= b
+    }
+}
+
+fn (operator: Operator).compare_texts(a: String, b: String) bool {
+    if operator == Operator.Equal {
+        return a == b
+    }
+    if operator == Operator.Differ {
+        return a != b
+    }
+    return operator.compare_numbers(text_number(a), text_number(b))
+}
+
+fn compare(d: dom::Dom, operator: Operator, a: Outcome, b: Outcome) bool {
+    match a {
+        Outcome.Nodes => {
+            match b {
+                Outcome.Nodes => {
+                    for x in a.items {
+                        let left: String = item_text(d, x)
+                        for y in b.items {
+                            if operator.compare_texts(left, item_text(d, y)) {
+                                return true
+                            }
+                        }
+                    }
+                    return false
+                }
+                Outcome.Boolean => {
+                    return operator.compare_numbers(truth(a.items.len() > 0), truth(b.on))
+                }
+                Outcome.Number => {
+                    for x in a.items {
+                        if operator.compare_numbers(text_number(item_text(d, x)), b.value) {
+                            return true
+                        }
+                    }
+                    return false
+                }
+                Outcome.Text => {
+                    for x in a.items {
+                        if operator.compare_texts(item_text(d, x), b.text) {
+                            return true
+                        }
+                    }
+                    return false
+                }
+            }
+        }
+        _ => {}
+    }
+    match b {
+        Outcome.Nodes => {
+            match a {
+                Outcome.Boolean => {
+                    return operator.compare_numbers(truth(a.on), truth(b.items.len() > 0))
+                }
+                Outcome.Number => {
+                    for y in b.items {
+                        if operator.compare_numbers(a.value, text_number(item_text(d, y))) {
+                            return true
+                        }
+                    }
+                    return false
+                }
+                _ => {
+                    let left: String = a.as_text(d)
+                    for y in b.items {
+                        if operator.compare_texts(left, item_text(d, y)) {
+                            return true
+                        }
+                    }
+                    return false
+                }
+            }
+        }
+        _ => {}
+    }
+    if operator != Operator.Equal && operator != Operator.Differ {
+        return operator.compare_numbers(a.as_number(d), b.as_number(d))
+    }
+    if a.is_truth() || b.is_truth() {
+        return (a.as_boolean() == b.as_boolean()) == (operator == Operator.Equal)
+    }
+    if a.is_number() || b.is_number() {
+        return operator.compare_numbers(a.as_number(d), b.as_number(d))
+    }
+    return operator.compare_texts(a.as_text(d), b.as_text(d))
+}
+
+fn (o: Outcome).is_truth() bool {
+    match o {
+        Outcome.Boolean => return true
+        _ => return false
+    }
+}
+
+fn (o: Outcome).is_number() bool {
+    match o {
+        Outcome.Number => return true
+        _ => return false
+    }
+}
+
+fn truth(on: bool) f64 {
+    if on {
+        return 1
+    }
+    return 0
+}
+
+fn whole_node(node: u32) Item {
+    return Item{ node: node, attribute: 0 }
+}
+
+const XMLNS: String = "http://www.w3.org/2000/xmlns/"
+
+const XML: String = "http://www.w3.org/XML/1998/namespace"
+
+// The namespace of an element, "" for none.
+fn space_of_element(d: dom::Dom, node: u32) String in d {
+    match d.node(node).namespace {
+        dom::Namespace.Html => return "http://www.w3.org/1999/xhtml"
+        dom::Namespace.Svg => return "http://www.w3.org/2000/svg"
+        dom::Namespace.MathMl => return "http://www.w3.org/1998/Math/MathML"
+        dom::Namespace.None => return ""
+        dom::Namespace.Other => {
+            let qualified: ?dom::QualifiedName = d.qualified.get(node)
+            if qualified == null {
+                return ""
+            }
+            return d.atoms.text(qualified.address)
+        }
+    }
+}
+
+// The name of an attribute without its prefix.
+fn local_name(d: dom::Dom, attribute: dom::Attribute) String in d {
+    let name: String = d.atoms.text(attribute.name)
+    if attribute.namespace == 0 {
+        return name
+    }
+    let colon: ?usize = name.index_of(":")
+    if colon == null {
+        return name
+    }
+    return name[(colon + 1)..]
+}
+
+fn (t: NodeTest).takes_attribute(d: dom::Dom, item: Item) bool {
+    let attribute: dom::Attribute = d.node(item.node).attributes[usize(item.attribute) - 1]
+    let declares: bool = attribute.namespace != 0 && d.atoms.text(attribute.namespace) == XMLNS
+    match t {
+        NodeTest.Any => return true
+        NodeTest.AnyName => return !declares
+        NodeTest.AnyOf => return attribute.namespace == t.space && !declares
+        NodeTest.Name => {
+            if attribute.namespace != t.space || declares {
+                return false
+            }
+            if attribute.name == t.name {
+                return true
+            }
+            if t.space != 0 {
+                return local_name(d, attribute) == d.atoms.text(t.name)
+            }
+            // The names of HTML's attributes are written small in the tree and as one likes in a
+            // path.
+            return (
+                attribute.name == t.lower
+                && d.node(item.node).namespace == dom::Namespace.Html
+                && d.in_html_document(item.node)
+            )
+        }
+        _ => return false
+    }
+}
+
+fn (t: NodeTest).takes(d: dom::Dom, item: Item) bool {
+    if item.attribute != 0 {
+        return t.takes_attribute(d, item)
+    }
+    let node: dom::Node = d.node(item.node)
+    match t {
+        NodeTest.Any => return true
+        NodeTest.Text => return d.is_text(item.node)
+        NodeTest.Comment => return node.kind == dom::NodeKind.Comment
+        NodeTest.Instruction => {
+            return (
+                node.kind == dom::NodeKind.ProcessingInstruction
+                && (t.target == 0 || node.name == t.target)
+            )
+        }
+        NodeTest.AnyName => return node.kind == dom::NodeKind.Element
+        NodeTest.AnyOf => {
+            return (
+                node.kind == dom::NodeKind.Element
+                && space_of_element(d, item.node) == d.atoms.text(t.space)
+            )
+        }
+        NodeTest.Name => {
+            if node.kind != dom::NodeKind.Element {
+                return false
+            }
+            if !d.in_html_document(item.node) {
+                return node.name == t.name && space_is(d, item.node, t.space)
+            }
+            // A name without a prefix means HTML's elements and no other, as browsers have it.
+            if node.namespace == dom::Namespace.Html {
+                return node.name == t.lower && (t.space == 0 || space_is(d, item.node, t.space))
+            }
+            return node.name == t.name && t.space != 0 && space_is(d, item.node, t.space)
+        }
+    }
+}
+
+fn space_is(d: dom::Dom, node: u32, space: dom::Atom) bool {
+    if space == 0 {
+        return d.node(node).namespace == dom::Namespace.None
+    }
+    return space_of_element(d, node) == d.atoms.text(space)
+}
+
+// The nodes of an axis, nearest first.
+fn axis_items(d: dom::Dom, axis: Axis, item: Item) List<Item> {
+    var out = List<Item>.new()
+    let node: u32 = item.node
+    if item.attribute != 0 {
+        match axis {
+            Axis.Itself => out->push(item)
+            Axis.Parent => out->push(whole_node(node))
+            Axis.AncestorOrSelf, Axis.Ancestor => {
+                if axis == Axis.AncestorOrSelf {
+                    out->push(item)
+                }
+                out->append(axis_items(d, Axis.AncestorOrSelf, whole_node(node)))
+            }
+            Axis.DescendantOrSelf => out->push(item)
+            Axis.Following => {
+                // What its element holds comes after it.
+                let root: u32 = d.root(node)
+                var at: u32 = d.next_in_tree(node, root)
+                for at != 0 {
+                    out->push(whole_node(at))
+                    at = d.next_in_tree(at, root)
+                }
+            }
+            Axis.Preceding => return axis_items(d, axis, whole_node(node))
+            _ => {}
+        }
+        return out
+    }
+    match axis {
+        Axis.Itself => out->push(item)
+        Axis.Child => {
+            var at: u32 = d.node(node).first_child
+            for at != 0 {
+                out->push(whole_node(at))
+                at = d.node(at).next
+            }
+        }
+        Axis.Descendant, Axis.DescendantOrSelf => {
+            if axis == Axis.DescendantOrSelf {
+                out->push(item)
+            }
+            var at: u32 = d.next_in_tree(node, node)
+            for at != 0 {
+                out->push(whole_node(at))
+                at = d.next_in_tree(at, node)
+            }
+        }
+        Axis.Parent => {
+            if d.node(node).parent != 0 {
+                out->push(whole_node(d.node(node).parent))
+            }
+        }
+        Axis.Ancestor, Axis.AncestorOrSelf => {
+            var at: u32 = node
+            if axis == Axis.Ancestor {
+                at = d.node(node).parent
+            }
+            for at != 0 {
+                out->push(whole_node(at))
+                at = d.node(at).parent
+            }
+        }
+        Axis.FollowingSibling => {
+            var at: u32 = d.node(node).next
+            for at != 0 {
+                out->push(whole_node(at))
+                at = d.node(at).next
+            }
+        }
+        Axis.PrecedingSibling => {
+            var at: u32 = d.node(node).previous
+            for at != 0 {
+                out->push(whole_node(at))
+                at = d.node(at).previous
+            }
+        }
+        Axis.Following => {
+            let root: u32 = d.root(node)
+            var at: u32 = d.next_after(node, root)
+            for at != 0 {
+                out->push(whole_node(at))
+                at = d.next_in_tree(at, root)
+            }
+        }
+        Axis.Preceding => {
+            let root: u32 = d.root(node)
+            var before = List<Item>.new()
+            var at: u32 = root
+            for at != 0 && at != node {
+                if !d.contains(at, node) {
+                    before->push(whole_node(at))
+                }
+                at = d.next_in_tree(at, root)
+            }
+            for i in 0..<before.len() {
+                out->push(before[before.len() - 1 - i])
+            }
+        }
+        Axis.Attribute => {
+            for i in 0..<d.node(node).attributes.len() {
+                out->push(Item{ node: node, attribute: u32(i) + 1 })
+            }
+        }
+        Axis.Namespace => {}
+    }
+    return out
+}
+
+fn filtered(d: dom::Dom, items: own List<Item>, predicates: []Expression) List<Item> {
+    var left: List<Item> = own items
+    for predicate in predicates {
+        var kept = List<Item>.new()
+        for i in 0..<left.len() {
+            let place = Place{ item: left[i], position: i + 1, size: left.len() }
+            let outcome: Outcome = predicate.evaluate(d, place)
+            let fits: bool
+            match outcome {
+                Outcome.Number => fits = outcome.value == f64(i + 1)
+                _ => fits = outcome.as_boolean()
+            }
+            if fits {
+                kept->push(left[i])
+            }
+        }
+        left = own kept
+    }
+    return left
+}
+
+fn take_step(d: dom::Dom, from: []Item, step: Step) List<Item> {
+    var out = List<Item>.new()
+    var seen = Set<u64>.new()
+    for item in from {
+        var found = List<Item>.new()
+        for candidate in axis_items(d, step.axis, item) {
+            if step.node_test.takes(d, candidate) {
+                found->push(candidate)
+            }
+        }
+        for one in filtered(d, own found, step.predicates) {
+            let key: u64 = (u64(one.node) << 32) | u64(one.attribute)
+            if from.len() == 1 || !seen.contains(key) {
+                seen->add(key)
+                out->push(one)
+            }
+        }
+    }
+    return out
+}
+
+fn (e: Expression).evaluate(d: dom::Dom, place: Place) Outcome {
+    match e {
+        Expression.Number => return Outcome.Number{ value: e.value }
+        Expression.Text => return Outcome.Text{ text: e.text.clone() }
+        Expression.Negative => return Outcome.Number{ value: -e.of.evaluate(d, place).as_number(d) }
+        Expression.Path => {
+            var items = List<Item>.new()
+            if e.absolute {
+                items->push(whole_node(d.root(place.item.node)))
+            } else {
+                items->push(place.item)
+            }
+            for step in e.steps {
+                items = take_step(d, items, step)
+            }
+            return Outcome.Nodes{ items: own items }
+        }
+        Expression.Filter => {
+            let base: Outcome = e.base.evaluate(d, place)
+            match base {
+                Outcome.Nodes => {
+                    var items: List<Item> = filtered(d, in_order(d, base.items), e.predicates)
+                    for step in e.steps {
+                        items = take_step(d, items, step)
+                    }
+                    return Outcome.Nodes{ items: own items }
+                }
+                _ => return base
+            }
+        }
+        Expression.Call => return call_function(d, place, e.name, e.arguments)
+        Expression.Binary => {
+            match e.operator {
+                Operator.Or => {
+                    return Outcome.Boolean{
+                        on: e.left.evaluate(d, place).as_boolean()
+                        || e.right.evaluate(d, place).as_boolean(),
+                    }
+                }
+                Operator.And => {
+                    return Outcome.Boolean{
+                        on: e.left.evaluate(d, place).as_boolean()
+                        && e.right.evaluate(d, place).as_boolean(),
+                    }
+                }
+                _ => {}
+            }
+            return combine(d, e.operator, e.left.evaluate(d, place), e.right.evaluate(d, place))
+        }
+    }
+}
+
+fn combine(d: dom::Dom, operator: Operator, a: Outcome, b: Outcome) Outcome {
+    match operator {
+        Operator.Union => {
+            var items = List<Item>.new()
+            match a {
+                Outcome.Nodes => items->append(a.items.clone())
+                _ => {}
+            }
+            match b {
+                Outcome.Nodes => items->append(b.items.clone())
+                _ => {}
+            }
+            return Outcome.Nodes{ items: in_order(d, items) }
+        }
+        Operator.Add => return Outcome.Number{ value: a.as_number(d) + b.as_number(d) }
+        Operator.Subtract => return Outcome.Number{ value: a.as_number(d) - b.as_number(d) }
+        Operator.Multiply => return Outcome.Number{ value: a.as_number(d) * b.as_number(d) }
+        Operator.Divide => return Outcome.Number{ value: a.as_number(d) / b.as_number(d) }
+        Operator.Modulo => return Outcome.Number{ value: a.as_number(d) % b.as_number(d) }
+        _ => return Outcome.Boolean{ on: compare(d, operator, a, b) }
+    }
+}
+
+struct Ranked {
+    item: Item,
+    rank: u32,
+}
+
+// Document order, each once.
+fn in_order(d: dom::Dom, items: []Item) List<Item> {
+    if items.len() < 2 {
+        return items.clone()
+    }
+    // Ranks by one walk of the tree cost less than comparing paths once there are more than a few.
+    var ranks = Map<u32, u32>.new()
+    for item in items {
+        ranks->put(item.node, 0)
+    }
+    let root: u32 = d.root(items[0].node)
+    var at: u32 = root
+    var rank: u32 = 0
+    for at != 0 {
+        rank += 1
+        if ranks.contains(at) {
+            ranks->put(at, rank)
+        }
+        at = d.next_in_tree(at, root)
+    }
+    var ranked = List<Ranked>.new()
+    for item in items {
+        ranked->push(Ranked{ item: item, rank: ranks.get(item.node) ?? 0 })
+    }
+    ranked->sort_by(fn(a: Ranked, b: Ranked) bool {
+        return a.rank < b.rank || (a.rank == b.rank && a.item.attribute < b.item.attribute)
+    })
+    var out = List<Item>.new()
+    for i in 0..<ranked.len() {
+        if i == 0 || ranked[i].item != ranked[i - 1].item {
+            out->push(ranked[i].item)
+        }
+    }
+    return out
+}
+
+// ---- functions -----------------------------------------------------------------------------------
+
+fn name_of_item(d: dom::Dom, item: Item, full: bool) String {
+    if item.attribute != 0 {
+        let attribute: dom::Attribute = d.node(item.node).attributes[usize(item.attribute) - 1]
+        if full {
+            return d.atoms.text(attribute.name).clone()
+        }
+        return local_name(d, attribute).clone()
+    }
+    match d.node(item.node).kind {
+        dom::NodeKind.Element => {
+            let qualified: ?dom::QualifiedName = d.qualified.get(item.node)
+            if full && qualified != null && qualified.prefix != 0 {
+                return "${d.atoms.text(qualified.prefix)}:${d.name_text(item.node)}"
+            }
+            return d.name_text(item.node).clone()
+        }
+        dom::NodeKind.ProcessingInstruction => return d.name_text(item.node).clone()
+        _ => return ""
+    }
+}
+
+fn space_of_item(d: dom::Dom, item: Item) String {
+    if item.attribute != 0 {
+        let space: dom::Atom = d.node(item.node).attributes[usize(item.attribute) - 1].namespace
+        if space == 0 {
+            return ""
+        }
+        return d.atoms.text(space).clone()
+    }
+    if !d.is_element(item.node) {
+        return ""
+    }
+    return space_of_element(d, item.node).clone()
+}
+
+fn substring(text: String, from: f64, length: ?f64) String {
+    let units: List<u16> = utf16::from_text(text)
+    let start: f64 = round_half_up(from)
+    let end: f64
+    if length != null {
+        end = start + round_half_up(length)
+    } else {
+        end = f64.INF
+    }
+    var out = List<u16>.new()
+    for i in 0..<units.len() {
+        let position: f64 = f64(i + 1)
+        if position >= start && position < end {
+            out->push(units[i])
+        }
+    }
+    return utf16::to_text(out)
+}
+
+fn round_half_up(value: f64) f64 {
+    return math::floor(value + 0.5)
+}
+
+fn translate_text(text: String, from: String, to: String) String {
+    let sources: List<u16> = utf16::from_text(from)
+    let targets: List<u16> = utf16::from_text(to)
+    var out = List<u16>.new()
+    for unit in utf16::from_text(text) {
+        let at: ?usize = sources.index_of(unit)
+        if at == null {
+            out->push(unit)
+        } else if at < targets.len() {
+            out->push(targets[at])
+        }
+    }
+    return utf16::to_text(out)
+}
+
+fn answer(on: bool) Outcome {
+    return Outcome.Boolean{ on: on }
+}
+
+fn call_function(d: dom::Dom, place: Place, name: String, arguments: []Expression) Outcome {
+    match name {
+        "last" => return Outcome.Number{ value: f64(place.size) }
+        "position" => return Outcome.Number{ value: f64(place.position) }
+        "true" => return answer(true)
+        "false" => return answer(false)
+        _ => {}
+    }
+    // Without an argument, the context node.
+    let first: Outcome
+    if arguments.len() > 0 {
+        first = arguments[0].evaluate(d, place)
+    } else {
+        var items = List<Item>.new()
+        items->push(place.item)
+        first = Outcome.Nodes{ items: own items }
+    }
+    match name {
+        "count", "sum", "id", "local-name", "name", "namespace-uri" => {
+            return node_function(d, place, name, first)
+        }
+        "string" => return Outcome.Text{ text: first.as_text(d) }
+        "number" => return Outcome.Number{ value: first.as_number(d) }
+        "boolean" => return answer(first.as_boolean())
+        "not" => return answer(!first.as_boolean())
+        "floor" => return Outcome.Number{ value: math::floor(first.as_number(d)) }
+        "ceiling" => return Outcome.Number{ value: math::ceil(first.as_number(d)) }
+        "round" => return Outcome.Number{ value: round_half_up(first.as_number(d)) }
+        "string-length" => return Outcome.Number{ value: f64(utf16::length(first.as_text(d))) }
+        "normalize-space" => {
+            var out: String = ""
+            for word in words_of(first.as_text(d)) {
+                if out != "" {
+                    out->push(32)
+                }
+                out->append(word)
+            }
+            return Outcome.Text{ text: own out }
+        }
+        "lang" => {
+            let wanted: String = ascii::lower(first.as_text(d))
+            var at: u32 = place.item.node
+            for at != 0 {
+                // `xml:lang` it is, not HTML's `lang`.
+                for one in d.node(at).attributes {
+                    if (
+                        one.namespace != 0
+                        && d.atoms.text(one.namespace) == XML
+                        && local_name(d, one) == "lang"
+                    ) {
+                        let written: String = ascii::lower(one.value)
+                        return answer(written == wanted || written.starts_with("${wanted}-"))
+                    }
+                }
+                at = d.parent_element(at)
+            }
+            return answer(false)
+        }
+        _ => {}
+    }
+    let text: String = first.as_text(d)
+    if name == "concat" {
+        var out: String = own text
+        for i in 1..<arguments.len() {
+            out->append(arguments[i].evaluate(d, place).as_text(d))
+        }
+        return Outcome.Text{ text: own out }
+    }
+    let second: Outcome = arguments[1].evaluate(d, place)
+    if name == "substring" {
+        let length: ?f64
+        if arguments.len() == 3 {
+            length = arguments[2].evaluate(d, place).as_number(d)
+        } else {
+            length = null
+        }
+        return Outcome.Text{ text: substring(text, second.as_number(d), length) }
+    }
+    let part: String = second.as_text(d)
+    match name {
+        "starts-with" => return answer(part == "" || text.starts_with(part))
+        "contains" => return answer(part == "" || text.contains(part))
+        "translate" => {
+            return Outcome.Text{
+                text: translate_text(text, part, arguments[2].evaluate(d, place).as_text(d)),
+            }
+        }
+        _ => {}
+    }
+    // substring-before and substring-after.
+    if part == "" {
+        if name == "substring-after" {
+            return Outcome.Text{ text: text.clone() }
+        }
+        return Outcome.Text{ text: "" }
+    }
+    let at: ?usize = text.index_of(part)
+    if at == null {
+        return Outcome.Text{ text: "" }
+    }
+    if name == "substring-before" {
+        return Outcome.Text{ text: text[..<at].clone() }
+    }
+    return Outcome.Text{ text: text[(at + part.len())..].clone() }
+}
+
+fn node_function(d: dom::Dom, place: Place, name: String, first: Outcome) Outcome {
+    var items = List<Item>.new()
+    match first {
+        Outcome.Nodes => items = first.items.clone()
+        _ => {}
+    }
+    if name == "count" {
+        return Outcome.Number{ value: f64(items.len()) }
+    }
+    if name == "sum" {
+        var total: f64 = 0
+        for item in items {
+            total += text_number(item_text(d, item))
+        }
+        return Outcome.Number{ value: total }
+    }
+    if name == "id" {
+        var ids: String = ""
+        match first {
+            Outcome.Nodes => {
+                for item in items {
+                    ids->append(item_text(d, item))
+                    ids->push(32)
+                }
+            }
+            _ => ids = first.as_text(d)
+        }
+        var found = List<Item>.new()
+        for node in elements_by_ids(d, place.item.node, ids) {
+            found->push(whole_node(node))
+        }
+        return Outcome.Nodes{ items: own found }
+    }
+    if items.len() == 0 {
+        return Outcome.Text{ text: "" }
+    }
+    let item: Item = first_item(d, items)
+    if name == "namespace-uri" {
+        return Outcome.Text{ text: space_of_item(d, item) }
+    }
+    return Outcome.Text{ text: name_of_item(d, item, name == "name") }
+}
+
+fn elements_by_ids(d: dom::Dom, node: u32, ids: String) List<u32> {
+    var out = List<u32>.new()
+    let root: u32 = d.root(node)
+    match d.node(root).kind {
+        dom::NodeKind.Document, dom::NodeKind.ShadowRoot, dom::NodeKind.DocumentFragment => {}
+        _ => return out
+    }
+    for id in words_of(ids) {
+        let found: u32 = d.element_by_id(root, d.atoms.find(id))
+        if found != 0 && !out.contains(found) {
+            out->push(found)
+        }
+    }
+    return out
+}
+
+// The value from a node or an attribute; nodes come in the order of the document, each once.
+pub fn (p: Path).evaluate(d: dom::Dom, from: Item) Outcome {
+    let found: Outcome = p.expression.evaluate(d, Place{ item: from, position: 1, size: 1 })
+    match found {
+        Outcome.Nodes => return Outcome.Nodes{ items: in_order(d, found.items) }
+        _ => return found
+    }
+}

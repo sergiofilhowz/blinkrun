@@ -1,0 +1,72 @@
+// `Content-Encoding`, undone piece by piece.
+
+import net::brotli
+import net::headers
+import net::inflate
+import net::zstd
+import std::ascii
+
+enum Coding {
+    Inflate {
+        decoder: inflate::Inflater,
+    },
+    Brotli {
+        decoder: brotli::BrotliDecoder,
+    },
+    Zstd {
+        decoder: zstd::ZstdDecoder,
+    },
+}
+
+struct Decoder {
+    // The last coding applied comes first.
+    codings: List<Coding>,
+}
+
+fn Decoder.of(response: headers::Headers) Decoder {
+    var codings = List<Coding>.new()
+    for value in response.each("content-encoding") {
+        for piece in value.split(",") {
+            match ascii::lower(headers::trimmed(piece)) {
+                "gzip", "x-gzip" => {
+                    codings->push(
+                        Coding.Inflate{ decoder: inflate::Inflater.new(inflate::Wrapper.Gzip) },
+                    )
+                }
+                "deflate" => {
+                    codings->push(
+                        Coding.Inflate{ decoder: inflate::Inflater.new(inflate::Wrapper.Deflate) },
+                    )
+                }
+                "br" => codings->push(Coding.Brotli{ decoder: brotli::BrotliDecoder.new() })
+                "zstd" => codings->push(Coding.Zstd{ decoder: zstd::ZstdDecoder.new() })
+                _ => {}
+            }
+        }
+    }
+    codings->reverse()
+    return Decoder{ codings: own codings }
+}
+
+fn (d: Decoder).is_identity() bool {
+    return d.codings.len() == 0
+}
+
+// What `piece` adds to the decoded body; null when it is broken.
+fn (d: mut Decoder)->push(piece: []u8) ?List<u8> {
+    var data: List<u8> = piece.clone()
+    for coding in mut d.codings {
+        var out = List<u8>.new()
+        let ok: bool
+        match coding {
+            Coding.Inflate => ok = coding.decoder->push(data, mut out).error == null
+            Coding.Brotli => ok = coding.decoder->push(data, mut out).error == null
+            Coding.Zstd => ok = coding.decoder->push(data, mut out).error == null
+        }
+        if !ok {
+            return null
+        }
+        data = own out
+    }
+    return data
+}

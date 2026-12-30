@@ -1,0 +1,199 @@
+// The intrinsic objects of a realm, empty: `jslib` fills them in.
+
+fn (vm: mut Vm)->make_prototype(which: Intrinsic, parent: Intrinsic) {
+    let above: Value = vm.intrinsic(parent)
+    let shape: u32 = vm->root_shape(above.cell())
+    vm->set_intrinsic(which, Value.object_at(vm->new_object(shape, 0)))
+}
+
+fn (vm: mut Vm)->make_intrinsics() {
+    vm.lexicals = vm->new_object(vm->root_shape(0), 0)
+    let object: u32 = vm->new_object(vm->root_shape(0), 0)
+    vm->set_intrinsic(Intrinsic.ObjectPrototype, Value.object_at(object))
+    // `Function.prototype` is a function, and `Array.prototype` an array.
+    let shape: u32 = vm->root_shape(object)
+    let function: u32 = vm->alloc(5)
+    vm->put(function, header(T_NATIVE, O_CALLABLE | (5 << 16), shape))
+    vm->put(function + 1, 0)
+    vm->put(function + 2, 0)
+    vm->put(function + 3, BITS_UNDEFINED)
+    vm->put(function + 4, u64(A_EMPTY))
+    vm->set_intrinsic(Intrinsic.FunctionPrototype, Value.object_at(function))
+    vm->add_native(Vm.return_nothing)
+    vm->add_slot(function, A_LENGTH, Value.int(0).bits, CONFIGURABLE)
+    vm->add_slot(function, A_NAME, Value.string_at(A_EMPTY).bits, CONFIGURABLE)
+    vm.array_shape = shape
+    let array: u32 = vm->new_array(0, 0)
+    vm->set_intrinsic(Intrinsic.ArrayPrototype, Value.object_at(array))
+    vm.array_shape = vm->root_shape(array)
+    vm.object_shape = shape
+    let text: Value = vm->primitive_object(Value.object_at(object), Value.string_at(A_EMPTY))
+    vm->set_intrinsic(Intrinsic.StringPrototype, text)
+    let number: Value = vm->primitive_object(Value.object_at(object), Value.int(0))
+    vm->set_intrinsic(Intrinsic.NumberPrototype, number)
+    let boolean: Value = vm->primitive_object(Value.object_at(object), FALSE)
+    vm->set_intrinsic(Intrinsic.BooleanPrototype, boolean)
+    for which in [
+        Intrinsic.SymbolPrototype,
+        Intrinsic.BigIntPrototype,
+        Intrinsic.ErrorPrototype,
+        Intrinsic.PromisePrototype,
+        Intrinsic.IteratorPrototype,
+        Intrinsic.AsyncIteratorPrototype,
+        Intrinsic.ArrayBufferPrototype,
+        Intrinsic.TypedArrayPrototype,
+        Intrinsic.DataViewPrototype,
+        Intrinsic.RegExpPrototype,
+        Intrinsic.DatePrototype,
+        Intrinsic.MapPrototype,
+        Intrinsic.SetPrototype,
+    ] {
+        vm->make_prototype(which, Intrinsic.ObjectPrototype)
+    }
+    for which in [
+        Intrinsic.EvalErrorPrototype,
+        Intrinsic.RangeErrorPrototype,
+        Intrinsic.ReferenceErrorPrototype,
+        Intrinsic.SyntaxErrorPrototype,
+        Intrinsic.TypeErrorPrototype,
+        Intrinsic.UriErrorPrototype,
+        Intrinsic.AggregateErrorPrototype,
+        Intrinsic.SuppressedErrorPrototype,
+    ] {
+        vm->make_prototype(which, Intrinsic.ErrorPrototype)
+    }
+    for which in [
+        Intrinsic.Int8ArrayPrototype,
+        Intrinsic.Uint8ArrayPrototype,
+        Intrinsic.Uint8ClampedArrayPrototype,
+        Intrinsic.Int16ArrayPrototype,
+        Intrinsic.Uint16ArrayPrototype,
+        Intrinsic.Int32ArrayPrototype,
+        Intrinsic.Uint32ArrayPrototype,
+        Intrinsic.Float16ArrayPrototype,
+        Intrinsic.Float32ArrayPrototype,
+        Intrinsic.Float64ArrayPrototype,
+        Intrinsic.BigInt64ArrayPrototype,
+        Intrinsic.BigUint64ArrayPrototype,
+    ] {
+        vm->make_prototype(which, Intrinsic.TypedArrayPrototype)
+    }
+    for which in [
+        Intrinsic.ArrayIteratorPrototype,
+        Intrinsic.GeneratorPrototype,
+        Intrinsic.IteratorHelperPrototype,
+        Intrinsic.WrapForValidIteratorPrototype,
+    ] {
+        vm->make_prototype(which, Intrinsic.IteratorPrototype)
+    }
+    vm->make_prototype(Intrinsic.AsyncGeneratorPrototype, Intrinsic.AsyncIteratorPrototype)
+    vm->make_prototype(Intrinsic.GeneratorFunctionPrototype, Intrinsic.FunctionPrototype)
+    vm->make_prototype(Intrinsic.AsyncFunctionPrototype, Intrinsic.FunctionPrototype)
+    vm->make_prototype(Intrinsic.AsyncGeneratorFunctionPrototype, Intrinsic.FunctionPrototype)
+    vm->make_function_shapes(SHAPE_PLAIN, Intrinsic.FunctionPrototype, WRITABLE)
+    vm->make_function_shapes(SHAPE_METHOD, Intrinsic.FunctionPrototype, null)
+    vm->make_function_shapes(SHAPE_CLASS, Intrinsic.FunctionPrototype, FROZEN)
+    vm->make_function_shapes(SHAPE_GENERATOR, Intrinsic.GeneratorFunctionPrototype, WRITABLE)
+    vm->make_function_shapes(SHAPE_ASYNC, Intrinsic.AsyncFunctionPrototype, null)
+    vm->make_function_shapes(
+        SHAPE_ASYNC_GENERATOR,
+        Intrinsic.AsyncGeneratorFunctionPrototype,
+        WRITABLE,
+    )
+    vm->make_function_shapes(SHAPE_NATIVE, Intrinsic.FunctionPrototype, null)
+    let done: u32 = vm->shape_with(vm.object_shape, A_VALUE, PLAIN)
+    vm.result_shape = vm->shape_with(done, A_DONE, PLAIN)
+    let counted: u32 = vm->shape_with(vm.object_shape, A_LENGTH, HIDDEN)
+    let sloppy: u32 = vm->shape_with(counted, A_CALLEE, HIDDEN)
+    vm.arguments_shape = vm->shape_with(sloppy, SYM_ITERATOR, HIDDEN)
+    let strict: u32 = vm->shape_with(counted, A_CALLEE, ACCESSOR)
+    vm.strict_arguments_shape = vm->shape_with(strict, SYM_ITERATOR, HIDDEN)
+    vm.globals = vm->new_object(vm.object_shape, 0)
+    vm->put(vm.globals, vm.w(vm.globals) | O_PROTOTYPE)
+    vm->put(vm.lexicals, vm.w(vm.lexicals) | O_PROTOTYPE)
+    vm->make_promise_natives()
+    vm->make_async_from_sync()
+    vm->make_module_natives()
+    vm->make_trace_natives()
+}
+
+// The native of number 0: `Function.prototype()`.
+fn (_: mut Vm)->return_nothing(_: mut Host, _: Args) Value!Thrown {
+    return UNDEFINED
+}
+
+// The global object.
+pub fn (vm: Vm).global() Value {
+    return Value.object_at(vm.globals)
+}
+
+// An intrinsic object.
+pub fn (vm: Vm).intrinsic(which: Intrinsic) Value {
+    return vm.intrinsics[which.number()]
+}
+
+// Replaces an intrinsic object.
+pub fn (vm: mut Vm)->set_intrinsic(which: Intrinsic, v: Value) {
+    vm.intrinsics[which.number()] = v
+}
+
+fn (which: Intrinsic).number() usize {
+    match which {
+        Intrinsic.ObjectPrototype => return 0
+        Intrinsic.FunctionPrototype => return 1
+        Intrinsic.ArrayPrototype => return 2
+        Intrinsic.StringPrototype => return 3
+        Intrinsic.NumberPrototype => return 4
+        Intrinsic.BooleanPrototype => return 5
+        Intrinsic.SymbolPrototype => return 6
+        Intrinsic.BigIntPrototype => return 7
+        Intrinsic.ErrorPrototype => return 8
+        Intrinsic.EvalErrorPrototype => return 9
+        Intrinsic.RangeErrorPrototype => return 10
+        Intrinsic.ReferenceErrorPrototype => return 11
+        Intrinsic.SyntaxErrorPrototype => return 12
+        Intrinsic.TypeErrorPrototype => return 13
+        Intrinsic.UriErrorPrototype => return 14
+        Intrinsic.AggregateErrorPrototype => return 15
+        Intrinsic.PromisePrototype => return 16
+        Intrinsic.IteratorPrototype => return 17
+        Intrinsic.AsyncIteratorPrototype => return 18
+        Intrinsic.ArrayIteratorPrototype => return 19
+        Intrinsic.GeneratorPrototype => return 20
+        Intrinsic.AsyncGeneratorPrototype => return 21
+        Intrinsic.GeneratorFunctionPrototype => return 22
+        Intrinsic.AsyncFunctionPrototype => return 23
+        Intrinsic.AsyncGeneratorFunctionPrototype => return 24
+        Intrinsic.ArrayBufferPrototype => return 25
+        Intrinsic.TypedArrayPrototype => return 26
+        Intrinsic.Int8ArrayPrototype => return 27
+        Intrinsic.Uint8ArrayPrototype => return 28
+        Intrinsic.Uint8ClampedArrayPrototype => return 29
+        Intrinsic.Int16ArrayPrototype => return 30
+        Intrinsic.Uint16ArrayPrototype => return 31
+        Intrinsic.Int32ArrayPrototype => return 32
+        Intrinsic.Uint32ArrayPrototype => return 33
+        Intrinsic.Float16ArrayPrototype => return 34
+        Intrinsic.Float32ArrayPrototype => return 35
+        Intrinsic.Float64ArrayPrototype => return 36
+        Intrinsic.BigInt64ArrayPrototype => return 37
+        Intrinsic.BigUint64ArrayPrototype => return 38
+        Intrinsic.DataViewPrototype => return 39
+        Intrinsic.RegExpPrototype => return 40
+        Intrinsic.DatePrototype => return 41
+        Intrinsic.MapPrototype => return 42
+        Intrinsic.SetPrototype => return 43
+        Intrinsic.MakeRegExp => return 44
+        Intrinsic.ArrayValues => return 45
+        Intrinsic.ArrayIteratorNext => return 46
+        Intrinsic.ThrowTypeError => return 47
+        Intrinsic.Eval => return 48
+        Intrinsic.SuppressedErrorPrototype => return 49
+        Intrinsic.IteratorHelperPrototype => return 50
+        Intrinsic.WrapForValidIteratorPrototype => return 51
+        Intrinsic.FunctionHasInstance => return 52
+        Intrinsic.PromiseConstructor => return 53
+        Intrinsic.PromiseThen => return 54
+        Intrinsic.ErrorConstructor => return 55
+    }
+}

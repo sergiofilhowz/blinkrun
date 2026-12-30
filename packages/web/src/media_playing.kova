@@ -1,0 +1,384 @@
+import dom::names
+import jsvm
+import std::math
+import std::mem
+
+// The clock of `<video>` and `<audio>`: play, pause, seek, the end. Time is the page's own; a timer
+// runs only while something plays, four times a second, as often as Chromium tells of the time.
+
+const TIME_STEP_MS: f64 = 250.0
+
+fn (it: MediaElement).time_at(now: f64) f64 {
+    if it.since == 0.0 {
+        return it.position
+    }
+    return math::min(
+        it.position + math::max(now - it.since, 0.0) / 1000.0 * it.rate,
+        it.info.length,
+    )
+}
+
+fn (p: Page).media_time(node: u32) f64 {
+    let it: ?MediaElement = p.media_element(node)
+    if it == null {
+        return 0.0
+    }
+    if it.ready == HAVE_NOTHING {
+        return it.start
+    }
+    return it.time_at(p.clock.time())
+}
+
+fn (p: Page).is_at_end(node: u32) bool {
+    let it: ?MediaElement = p.media_element(node)
+    return (
+        it != null
+        && it.ready >= HAVE_METADATA
+        && !it.seeking
+        && it.time_at(p.clock.time()) >= it.info.length
+    )
+}
+
+// The time stands still from here on.
+fn (p: mut Page)->stop_clock(node: u32) {
+    let now: f64 = p.clock.time()
+    let it: mut MediaElement = mut p->media_state(node)
+    let timer: u32 = it.timer
+    it.timer = 0
+    if it.since != 0.0 {
+        let at: f64 = it.time_at(now)
+        add_range(mut it.played, it.position, at)
+        it.position = at
+        it.since = 0.0
+    }
+    if timer != 0 {
+        p->clear_timer(timer)
+    }
+}
+
+// Lets the time go on if it may.
+fn (p: mut Page)->start_clock(node: u32) {
+    p->stop_clock(node)
+    let now: f64 = p.clock.time()
+    let cue: f64 = p.next_cue(node, p.media_time(node)) ?? f64.INF
+    let it: mut MediaElement = mut p->media_state(node)
+    if it.paused || it.seeking || it.ready < HAVE_FUTURE_DATA || it.rate <= 0.0 {
+        return
+    }
+    it.since = now
+    let left: f64 = math::max(math::min(it.info.length, cue) - it.position, 0.0) / it.rate * 1000.0
+    let due: f64 = math::min(now + left, it.told + TIME_STEP_MS)
+    let timer: u32 = p.timers->add_step(due, Task{ step: STEP_MEDIA_TIME, a: node, .. })
+    p->media_state(node).timer = timer
+    p->plan_frame(node)
+}
+
+// The timer of `start_clock`.
+fn (p: mut Page)->media_goes_on(node: u32) {
+    if !p.graphics.media.elements.contains(node) {
+        return
+    }
+    let now: f64 = p.clock.time()
+    p->media_state(node).timer = 0
+    let before: f64 = p->media_state(node).position
+    p->stop_clock(node)
+    let it: mut MediaElement = mut p->media_state(node)
+    // A timer may come a little before the time it is for.
+    if it.position < it.info.length - 0.001 {
+        it.position += 0.001 * it.rate
+        let time: f64 = it.position
+        if now - it.told >= TIME_STEP_MS - 1.0 {
+            it.told = now
+            p->say_media(node, "timeupdate")
+        }
+        p->march_cues(node, before, time, false)
+        p->start_clock(node)
+        return
+    }
+    p->media_ends(node, before)
+}
+
+fn (p: mut Page)->media_ends(node: u32, before: f64) {
+    let end: f64 = p->media_state(node).info.length
+    p->media_state(node).position = end
+    p->march_cues(node, before, end, false)
+    let it: mut MediaElement = mut p->media_state(node)
+    if it.info.duration == FOREVER {
+        // Now it is known.
+        it.info.duration = it.info.length
+        p->say_media(node, "durationchange")
+    }
+    if p.dom.has_attribute(node, names::LOOP) {
+        p->seek_media(node, 0.0)
+        return
+    }
+    p->media_state(node).paused = true
+    p->say_media(node, "timeupdate")
+    p->say_media(node, "pause")
+    p->say_media(node, "ended")
+}
+
+fn (p: mut Page)->seek_media(node: u32, to: f64) {
+    if p->media_state(node).ready == HAVE_NOTHING {
+        p->media_state(node).start = to
+        return
+    }
+    p->stop_clock(node)
+    let it: mut MediaElement = mut p->media_state(node)
+    if it.has_ranges {
+        it.position = math::clamp(to, 0.0, it.info.length)
+    } else {
+        it.position = 0.0
+    }
+    it.seeking = true
+    it.waits_for_tracks = false
+    it.has_picture = true
+    it.seeks += 1
+    it.ready = HAVE_METADATA
+    let plays: bool = !it.paused
+    let seek: u32 = it.seeks
+    p->hide_poster(node)
+    p->say_media(node, "seeking")
+    if plays {
+        p->say_media(node, "waiting")
+    }
+    // What a script says after it, as `play()`, comes first: Chromium takes some milliseconds.
+    let due: f64 = p.clock.time() + 1.0
+    p.timers->add_step(due, Task{ step: STEP_MEDIA_SEEKED, a: node, b: seek, .. })
+}
+
+fn (p: mut Page)->end_seek(node: u32, seek: u32) {
+    if !p.graphics.media.elements.contains(node) {
+        return
+    }
+    let it: mut MediaElement = mut p->media_state(node)
+    if !it.seeking || it.seeks != seek {
+        return
+    }
+    it.seeking = false
+    it.ready = HAVE_CURRENT_DATA
+    p->say_media(node, "timeupdate")
+    p->say_media(node, "seeked")
+    p->show_frame(node)
+    let time: f64 = p->media_state(node).position
+    p->march_cues(node, time, time, true)
+    p->media_can_play(node)
+}
+
+// Enough is there to play, for the first time or again. But the tracks that are in use come first.
+fn (p: mut Page)->media_can_play(node: u32) {
+    let is_early: bool = !p.has_tracks_ready(node)
+    p->media_state(node).waits_for_tracks = is_early
+    if is_early {
+        return
+    }
+    p->media_state(node).ready = HAVE_ENOUGH_DATA
+    p->say_media(node, "canplay")
+    p->autoplay(node)
+    let it: ?MediaElement = p.media_element(node)
+    if it != null && !it.paused && it.since == 0.0 {
+        p->begin_to_play(node)
+    }
+    p->say_media(node, "canplaythrough")
+}
+
+fn (p: mut Page)->begin_to_play(node: u32) {
+    let now: f64 = p.clock.time()
+    p->media_state(node).has_picture = true
+    p->media_state(node).told = now
+    p->say_media(node, "playing")
+    p->answer_plays(node, 0)
+    p->hide_poster(node)
+    p->start_clock(node)
+}
+
+fn (p: mut Page)->hide_poster(node: u32) {
+    let it: mut MediaElement = mut p->media_state(node)
+    if it.shows_poster {
+        it.shows_poster = false
+        p->media_resized(node)
+    }
+}
+
+// `autoplay` starts, once, what can be heard, in the document or not. A muted video waits until it
+// is seen.
+fn (p: mut Page)->autoplay(node: u32) {
+    let it: ?MediaElement = p.media_element(node)
+    if it == null || !it.autoplays || !it.paused || it.ready < HAVE_ENOUGH_DATA {
+        return
+    }
+    if !p.dom.has_attribute(node, names::AUTOPLAY) {
+        return
+    }
+    if it.muted && p.dom.is_html(node, names::VIDEO) {
+        p.frames.wanted = true
+        return
+    }
+    p->start_by_itself(node)
+}
+
+fn (p: mut Page)->start_by_itself(node: u32) {
+    p->media_state(node).paused = false
+    p->say_media(node, "play")
+    p->begin_to_play(node)
+}
+
+// With each frame: muted videos that nobody asked to play or pause play while they are in the
+// window.
+fn (p: mut Page)->watch_autoplay() {
+    if p.graphics.media.elements.len() == 0 {
+        return
+    }
+    var nodes = List<u32>.new()
+    for entry in p.graphics.media.elements.entries() {
+        let it: MediaElement = entry.value
+        if it.muted && it.autoplays && it.ready >= HAVE_FUTURE_DATA && p.is_in_page(entry.key) {
+            nodes->push(entry.key)
+        }
+    }
+    for node in nodes {
+        if !p.dom.is_html(node, names::VIDEO) || !p.dom.has_attribute(node, names::AUTOPLAY) {
+            continue
+        }
+        p->ensure_layout()
+        let shown: bool = p.is_in_window(node)
+        let paused: bool = p->media_state(node).paused
+        if shown && paused {
+            p->start_by_itself(node)
+        } else if !shown && !paused {
+            p->pause_media(node)
+            p->media_state(node).autoplays = true
+        }
+    }
+}
+
+fn (p: Page).is_in_window(node: u32) bool {
+    if p.box(node) == 0 {
+        return false
+    }
+    let r: Rect = p.rect(node)
+    let view: Size = p.inner_size()
+    return r.x < view.width && r.y < view.height && r.x + r.width > 0.0 && r.y + r.height > 0.0
+}
+
+// Takes the promises of `play()` that wait and settles them in a task: fulfils them for 0, else
+// refuses them for that reason.
+fn (p: mut Page)->answer_plays(node: u32, refusal: u32) {
+    let it: mut MediaElement = mut p->media_state(node)
+    let promises: List<jsvm::Value> = mem::replace(mut it.promises, List<jsvm::Value>.new())
+    for promise in promises {
+        p->post(STEP_MEDIA_PLAYED, refusal, 0, promise)
+    }
+}
+
+// Settles a promise of `play()`, or an array of them.
+fn (p: mut Page)->settle_plays(vm: mut jsvm::Vm, value: jsvm::Value, refusal: u32) {
+    if vm.is_array(value) {
+        for i in 0..<vm.array_length(value) {
+            p->settle_plays(mut vm, vm.element(value, i), refusal)
+        }
+        return
+    }
+    if refusal == 0 {
+        p->settle_with(mut vm, value, jsvm::UNDEFINED)
+        return
+    }
+    let name: String
+    if refusal == REFUSED_BY_PAUSE || refusal == REFUSED_BY_LOAD {
+        name = "AbortError"
+    } else {
+        name = "NotSupportedError"
+    }
+    let reason: jsvm::Value = p->dom_exception(mut vm, name, REFUSALS[usize(refusal)])
+    p->reject_with(mut vm, value, reason)
+}
+
+// ---- what scripts call ---------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->html_media_element_play(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    let promise: jsvm::Value = vm->promise()
+    if p->media_state(this).failure != 0 {
+        p->settle_plays(mut vm, promise, REFUSED_FOR_NONE)
+        return promise
+    }
+    p->media_state(this).promises->push(promise)
+    p->play_media(this)
+    return promise
+}
+
+fn (p: mut Page)->play_media(node: u32) {
+    if p->media_state(node).network == NETWORK_EMPTY {
+        p->choose_source_soon(node)
+    }
+    if p.is_at_end(node) {
+        p->seek_media(node, 0.0)
+    }
+    let it: mut MediaElement = mut p->media_state(node)
+    it.autoplays = false
+    let is_ready: bool = it.ready >= HAVE_FUTURE_DATA
+    if it.paused {
+        it.paused = false
+        p->say_media(node, "play")
+        if is_ready {
+            p->begin_to_play(node)
+        } else {
+            p->say_media(node, "waiting")
+            p->load_deferred(node)
+        }
+    } else if is_ready {
+        p->answer_plays(node, 0)
+    }
+}
+
+pub fn (p: mut Page)->html_media_element_pause(this: u32) {
+    if p.media_element(this) == null {
+        return
+    }
+    if p->media_state(this).network == NETWORK_EMPTY {
+        p->choose_source_soon(this)
+    }
+    p->pause_media(this)
+}
+
+fn (p: mut Page)->pause_media(node: u32) {
+    p->media_state(node).autoplays = false
+    if p->media_state(node).paused {
+        return
+    }
+    p->stop_clock(node)
+    p->media_state(node).paused = true
+    p->say_media(node, "timeupdate")
+    p->say_media(node, "pause")
+    p->answer_plays(node, REFUSED_BY_PAUSE)
+}
+
+// The task after it left the document: unless it is back, it stops.
+fn (p: mut Page)->media_is_gone(node: u32) {
+    if p.graphics.media.elements.contains(node) && !p.is_in_page(node) {
+        p->pause_media(node)
+    }
+}
+
+// Adds a stretch to ranges in order, joined with those it touches.
+fn add_range(ranges: mut List<[2]f64>, from: f64, to: f64) {
+    var made: [2]f64 = [from, to]
+    var out = List<[2]f64>.new()
+    var is_in = false
+    for one in ranges {
+        if one[1] < made[0] - 0.002 {
+            out->push(one)
+        } else if one[0] > made[1] {
+            if !is_in {
+                out->push(made)
+                is_in = true
+            }
+            out->push(one)
+        } else {
+            made = [math::min(one[0], made[0]), math::max(one[1], made[1])]
+        }
+    }
+    if !is_in {
+        out->push(made)
+    }
+    ranges.* = own out
+}

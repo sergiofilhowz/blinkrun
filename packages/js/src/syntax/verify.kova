@@ -1,0 +1,1450 @@
+// What the interpreter believes about an image, proven once: by `compile` for what the generator
+// wrote, by `Code.from_bytes` for what comes from a file. The interpreter reads registers, words of
+// code and variables of scopes without a check, so a wrong number there would read or write memory
+// that isn't its own. Nothing runs that hasn't passed here.
+//
+// Of every part: that it lies in the image, and that all numbers of strings, functions, tables and
+// variables in it name one.
+//
+// Of every function: instructions are whole and known; jumps, switches and handlers lead to the
+// start of one in the same function; nothing runs on behind its end. Then its instructions are
+// followed along all ways they can take, with what each register holds:
+//   a value          what JavaScript may have, and the mark of a missing one
+//   something inner  a kind of what the engine keeps in registers, K_*
+//   nothing          never written, or not the same on all ways that lead here
+// An instruction that reads a value refuses the other two, one that needs something inner takes
+// only that kind, and nothing copies those. So no value of a page can be taken for something of
+// the engine, and nothing of the engine gets to a page. For scopes it is also known how many
+// variables they have, and those around them.
+//
+// What isn't proven here is of which type a value is. Instructions that need a string, an array or
+// a function of those they are given look themselves, at the value's own tag.
+
+// The cell of a scope; what is known of it is an index in `chains`.
+const K_SCOPE: u64 = 1
+
+// The three registers of an iterator that is walked, see iteration.kova.
+const K_WALKED: u64 = 2
+
+const K_NEXT: u64 = 3
+
+const K_DONE: u64 = 4
+
+// The three of `for (… in …)`.
+const K_NAMES: u64 = 5
+
+const K_NAMED: u64 = 6
+
+const K_NAME_AT: u64 = 7
+
+// The state of an async function, and that of a generator.
+const K_ASYNC: u64 = 8
+
+const K_GENERATOR: u64 = 9
+
+// Where a name was found.
+const K_PLACE: u64 = 10
+
+// What `using` disposes of.
+const K_RESOURCES: u64 = 11
+
+// How instructions name things: see `OP_LINKS`.
+const LINK_HIGH: u8 = 1
+
+const LINK_WORD: u8 = 2
+
+const LINK_WORDS: u8 = 3
+
+const LINK_VALUE: u8 = 4
+
+const LINK_VARIABLE: u8 = 5
+
+const LINK_IMPORT: u8 = 6
+
+const LINK_NAMES: u8 = 7
+
+const LINK_CACHE: u8 = 8
+
+const LINK_CASES: u8 = 9
+
+// Words of a function in an image: see image.kova.
+const RECORD_SIZE: usize = 7
+
+// The registers below the function of a call that is laid out: its frame gets them.
+const FRAME_HEAD: u32 = 4
+
+// The object of `{…}` is made with all its places.
+const MOST_PROPERTIES: u32 = 64
+
+const TAG_INT: u64 = 0xFFF9
+
+// The first bits that aren't a number.
+const BITS_OTHER: u64 = 0xFFFA_0000_0000_0000
+
+const NONE: u32 = 0xFFFF_FFFF
+
+// A mark: an instruction starts here.
+const START: u32 = 1 << 31
+
+// Another: it is an OP_LOOP. Only there may a jump lead back to.
+const BACK: u32 = 1 << 30
+
+const PLACE: u32 = BACK - 1
+
+// Scopes as they are known before any is made. The first stands for what is around a script or an
+// `eval`: of that nothing is known.
+struct Chain {
+    parent: u32,
+    // The variables that instructions can name.
+    count: u32,
+}
+
+struct Verifier {
+    // Empty as long as nothing is.
+    wrong: String,
+    strings: u32,
+    functions: u32,
+    // The variables of the module, and which are imports.
+    variables: u32,
+    module: bool,
+    imports: List<u64>,
+    chains: List<Chain>,
+    // By function: the scope it is made in + 1, 0 while nothing that runs makes it.
+    made_in: List<u32>,
+    // By word of the code: START, BACK, and where in `states` its state is, + 1; for the second
+    // word of OP_NEW_SCOPE the scope it makes.
+    marks: List<u32>,
+    // What holds where jumps lead: a set as below, then a count and as many inner ones.
+    states: List<u64>,
+    // Of the function that is looked at.
+    f: u32,
+    flags: u32,
+    registers: u32,
+    around: u32,
+    first: u32,
+    end: u32,
+    // By word: the number of its handler + 1. Empty without handlers.
+    covers: List<u32>,
+    // Where each handler is | the register it gets the exception in << 32.
+    handler_at: List<u64>,
+    // The registers that hold a value here: bits for the first 64, and for the others, which few
+    // functions have.
+    few: u64,
+    many: List<u64>,
+    // The others that hold something: register | kind << 16 | more << 32.
+    inner: List<u64>,
+    at: u32,
+    // The first place behind us of which less is true than we took for granted.
+    again: u32,
+    // How many instructions may be looked at before it is too much.
+    patience: u64,
+}
+
+// What is wrong with an image, null when nothing is.
+fn verify(w: []u64) ?String {
+    var v = Verifier{
+        wrong: "",
+        strings: 0,
+        functions: 0,
+        variables: 0,
+        module: false,
+        imports: List<u64>.new(),
+        chains: List<Chain>.new(),
+        made_in: List<u32>.new(),
+        marks: List<u32>.new(),
+        states: List<u64>.new(),
+        f: 0,
+        flags: 0,
+        registers: 0,
+        around: 0,
+        first: 0,
+        end: 0,
+        covers: List<u32>.new(),
+        handler_at: List<u64>.new(),
+        few: 0,
+        many: List<u64>.new(),
+        inner: List<u64>.new(),
+        at: 0,
+        again: NONE,
+        // It ends without that, too, but nobody waits for what was made to take long. The code of
+        // an application takes less than a step for each of its words.
+        patience: u64(w.len()) * 256 + 10_000_000,
+    }
+    v->parts(w)
+    if v.is_fine() {
+        v->module_lists(w)
+    }
+    if v.is_fine() {
+        v->all_functions(w)
+    }
+    if v.is_fine() {
+        return null
+    }
+    return v.wrong.clone()
+}
+
+fn (v: Verifier).is_fine() bool {
+    return v.wrong.len() == 0
+}
+
+fn (v: mut Verifier)->fail(what: String) {
+    if v.wrong.len() == 0 {
+        v.wrong = what.clone()
+    }
+}
+
+fn low_half(w: u64) u32 {
+    return u32.wrap(w)
+}
+
+fn high_half(w: u64) u32 {
+    return u32.wrap(w >> 32)
+}
+
+// The parts of the image.
+
+fn (v: mut Verifier)->parts(w: []u64) {
+    if w.len() <= IMAGE_HEAD || w.len() > 0x1FFF_FFFF {
+        v->fail("a size")
+        return
+    }
+    let size: u64 = u64(w.len())
+    for which in IMAGE_FUNCTIONS..=IMAGE_TEXT {
+        let from: u64 = w[which] & 0xFFFF_FFFF
+        let count: u64 = w[which] >> 32
+        let words: u64
+        match which {
+            IMAGE_POSITIONS, IMAGE_TEXT => words = (count + 7) / 8
+            _ => words = count
+        }
+        if from < u64(IMAGE_HEAD) || from + words > size {
+            v->fail("a part outside")
+            return
+        }
+    }
+    let text: u64 = w[IMAGE_TEXT] >> 32
+    let source: u64 = w[IMAGE_SOURCE] & 0xFFFF_FFFF
+    // A byte is between the source and the url.
+    if source + 1 + (w[IMAGE_SOURCE] >> 32) > text {
+        v->fail("a source")
+    }
+    if (w[IMAGE_GIVEN_NAME] & 0xFFFF_FFFF) + (w[IMAGE_GIVEN_NAME] >> 32) > text {
+        v->fail("a name")
+    }
+    v.strings = high_half(w[IMAGE_STRINGS])
+    for i in 0..<usize(v.strings) {
+        let place: u64 = w[usize(low_half(w[IMAGE_STRINGS])) + i]
+        if (place & 0xFFFF_FFFF) + (place >> 32) > text {
+            v->fail("a string")
+        }
+    }
+    for i in 0..<usize(high_half(w[IMAGE_DECLARATIONS])) {
+        let d: u64 = w[usize(low_half(w[IMAGE_DECLARATIONS])) + i]
+        if !v.is_string(low_half(d)) || high_half(d) > DECLARE_FUNCTION {
+            v->fail("a declaration")
+        }
+    }
+    for n in 0..<high_half(w[IMAGE_TEMPLATES]) {
+        let at: usize = table_at(w, IMAGE_TEMPLATES, n)
+        if at == 0 {
+            v->fail("a template")
+            return
+        }
+        for i in 0..<usize(low_half(w[at])) {
+            let s: u64 = w[at + 1 + i]
+            if !v.is_string_or_none(low_half(s)) || !v.is_string(high_half(s)) {
+                v->fail("a template")
+            }
+        }
+    }
+    for n in 0..<high_half(w[IMAGE_TABLES]) {
+        let at: usize = table_at(w, IMAGE_TABLES, n)
+        if at == 0 {
+            v->fail("a table")
+            return
+        }
+        for i in 0..<usize(low_half(w[at])) {
+            if !v.is_string(low_half(w[at + 1 + i])) {
+                v->fail("a table")
+            }
+        }
+    }
+}
+
+// Where table `n` of a part begins; 0 when it isn't all within the image.
+fn table_at(w: []u64, which: usize, n: u32) usize {
+    let from = usize(low_half(w[which]))
+    let count = usize(high_half(w[which]))
+    let at: usize = from + count + usize(low_half(w[from + usize(n)]))
+    if at >= w.len() || at + usize(low_half(w[at])) >= w.len() {
+        return 0
+    }
+    return at
+}
+
+fn (v: Verifier).is_string(s: u32) bool {
+    return s < v.strings
+}
+
+fn (v: Verifier).is_string_or_none(s: u32) bool {
+    return s < v.strings || s == NO_NAME
+}
+
+// The lists of a module, and its variables: see `module_part`.
+fn (v: mut Verifier)->module_lists(w: []u64) {
+    v.chains->push(Chain{ parent: 0, count: 0 })
+    v.module = (w[IMAGE_FLAGS] & IMAGE_IS_MODULE) != 0
+    let sizes: u64 = w[IMAGE_VARIABLES]
+    if !v.module {
+        if sizes != 0 {
+            v->fail("variables without a module")
+        }
+        return
+    }
+    v.variables = low_half(sizes)
+    v.imports = List<u64>.filled(usize(v.variables) / 64 + 1, 0)
+    if v.variables > 0xFFFF || (high_half(sizes) & 0xFFFF) > v.variables || (sizes >> 49) != 0 {
+        v->fail("the variables of a module")
+        return
+    }
+    // Its variables are read with instructions of their own.
+    v.chains->push(Chain{ parent: 0, count: 0 })
+    var at = usize(low_half(w[IMAGE_MODULE]))
+    let end: usize = at + usize(high_half(w[IMAGE_MODULE]))
+    var requests: u32 = 0
+    for part in 0..<3 {
+        if at >= end || usize(low_half(w[at])) > (end - at - 1) / 2 {
+            v->fail("a list of a module")
+            return
+        }
+        let count: u32 = low_half(w[at])
+        for i in 0..<usize(count) {
+            let one: u64 = w[at + 1 + i * 2]
+            let two: u64 = w[at + 2 + i * 2]
+            let fine: bool
+            match part {
+                0 => {
+                    fine = (
+                        v.is_string(low_half(one))
+                        && v.is_string_or_none(high_half(one))
+                        && v.is_string_or_none(low_half(two))
+                    )
+                }
+                1 => {
+                    let slot: u32 = low_half(two)
+                    fine = (
+                        low_half(one) < requests
+                        && v.is_string_or_none(high_half(one))
+                        && slot < v.variables
+                    )
+                    if fine {
+                        v.imports[usize(slot) / 64] |= 1 << (u64(slot) % 64)
+                    }
+                }
+                _ => fine = v.is_export(one, two, requests)
+            }
+            if !fine {
+                v->fail("an entry of a module")
+                return
+            }
+        }
+        if part == 0 {
+            requests = count
+        }
+        at += 1 + usize(count) * 2
+    }
+    if (sizes >> 48) != 0 {
+        if high_half(w[IMAGE_TABLES]) == 0 {
+            v->fail("the table of a module")
+            return
+        }
+        let kind: u64 = w[table_at(w, IMAGE_TABLES, 0)] >> 32
+        if kind != TABLE_BLOCK && kind != TABLE_FUNCTION {
+            v->fail("the table of a module")
+        }
+        v->names_fit(w, 0, v.variables, true)
+    }
+}
+
+fn (v: Verifier).is_export(one: u64, two: u64, requests: u32) bool {
+    match u64(high_half(one)) {
+        EXPORT_LOCAL => {
+            let slot: u32 = low_half(two)
+            return v.is_string(low_half(one)) && slot < v.variables && !v.is_import(slot)
+        }
+        EXPORT_FROM => {
+            return (
+                v.is_string(low_half(one))
+                && low_half(two) < requests
+                && v.is_string_or_none(high_half(two))
+            )
+        }
+        EXPORT_ALL => return low_half(one) == NO_NAME && low_half(two) < requests
+        _ => return false
+    }
+}
+
+fn (v: Verifier).is_import(slot: u32) bool {
+    return ((v.imports[usize(slot) / 64] >> (u64(slot) % 64)) & 1) != 0
+}
+
+// The names of a scope lie in its first `count` variables. What an import holds is a place of
+// another module: only a name that is known for one leads to it.
+fn (v: mut Verifier)->names_fit(w: []u64, table: u32, count: u32, module: bool) {
+    let at: usize = table_at(w, IMAGE_TABLES, table)
+    let names: u32 = low_half(w[at])
+    v->spend(u64(names))
+    for i in 0..<usize(names) {
+        let e: u32 = high_half(w[at + 1 + i])
+        let slot: u32 = e & 0xFFFF
+        let imported: bool = (u64(e >> 16) & TABLE_IMPORT) != 0
+        if slot >= count || imported != (module && v.is_import(slot)) {
+            v->fail("the place of a name")
+            return
+        }
+    }
+}
+
+fn (v: mut Verifier)->spend(steps: u64) {
+    if v.patience < steps {
+        v->fail("code that goes around too often")
+        v.patience = 0
+    } else {
+        v.patience -= steps
+    }
+}
+
+// Functions.
+
+fn (v: mut Verifier)->all_functions(w: []u64) {
+    let code: u32 = high_half(w[IMAGE_CODE])
+    let count: u32 = high_half(w[IMAGE_FUNCTIONS])
+    if count == 0 || count % u32(RECORD_SIZE) != 0 || code >= START {
+        v->fail("the functions")
+        return
+    }
+    v.functions = count / u32(RECORD_SIZE)
+    v.made_in = List<u32>.filled(usize(v.functions), 0)
+    v.made_in[0] = 1 + u32(v.module)
+    v.marks = List<u32>.filled(usize(code), 0)
+    // One lies behind the other, so that none shares its code.
+    var from: u32 = 0
+    for f in 0..<v.functions {
+        let at: usize = usize(low_half(w[IMAGE_FUNCTIONS])) + usize(f) * RECORD_SIZE
+        let record: []u64 = w[at..<(at + RECORD_SIZE)]
+        v.f = f
+        v.first = low_half(record[0])
+        if v.first != from || high_half(record[0]) == 0 || high_half(record[0]) > code - from {
+            v->fail("the place of a function")
+            return
+        }
+        v.end = from + high_half(record[0])
+        from = v.end
+        v->function_record(w, record)
+        if v.is_fine() {
+            v->instructions(w)
+        }
+        if v.is_fine() && v.made_in[usize(f)] != 0 {
+            v->follow(w, record)
+        }
+        if !v.is_fine() {
+            let what: String = v.wrong.clone()
+            v.wrong = "${what} at ${v.at - v.first} of function ${f}"
+            return
+        }
+    }
+    if from != code {
+        v->fail("code without a function")
+    }
+}
+
+fn (v: mut Verifier)->function_record(w: []u64, record: []u64) {
+    v.flags = low_half(record[1])
+    v.registers = high_half(record[1]) & 0xFFFF
+    v.at = v.first
+    let parameters: u32 = high_half(record[1]) >> 16
+    let handlers: u64 = (record[4] & 0xFFFF_FFFF) + (record[4] >> 32)
+    let positions: u64 = (record[5] & 0xFFFF_FFFF) + (record[5] >> 32)
+    if (
+        parameters + 2 > v.registers
+        || !v.is_string(low_half(record[2]))
+        || high_half(record[2]) > 0xFFFF
+        || low_half(record[3]) > high_half(record[3])
+        || high_half(record[3]) > low_half(w[IMAGE_SOURCE])
+        || handlers * 2 > (w[IMAGE_HANDLERS] >> 32)
+        || positions > (w[IMAGE_POSITIONS] >> 32)
+        || record[6] >= (record[0] >> 32)
+        || (record[6] != 0 && (v.f != 0 || !v.module))
+        || ((v.flags & FN_DERIVED) != 0 && (v.flags & FN_CLASS) == 0)
+    ) {
+        v->fail("a function")
+    }
+}
+
+// How many words the instruction `i` takes.
+fn words_of(i: u64) u32 {
+    let op = u8.wrap(i)
+    let words = u32(OP_WORDS[usize(op)])
+    match op {
+        OP_OBJECT => return words + (u32.wrap(i >> 48) + 1) / 2
+        OP_SWITCH_INT => return words + ((u32.wrap(i >> 32) & 0xFFFF) + 1) / 2
+        OP_SWITCH_TEXT => return words + (u32.wrap(i >> 32) & 0xFFFF)
+        _ => return words
+    }
+}
+
+// Marks where instructions start, and looks at what linking makes of them.
+fn (v: mut Verifier)->instructions(w: []u64) {
+    let from = usize(low_half(w[IMAGE_CODE]))
+    let k: []u64 = w[from..<(from + usize(v.end))]
+    var once: bool = true
+    var at: u32 = v.first
+    for at < v.end {
+        v.at = at
+        let i: u64 = k[usize(at)]
+        if usize(u8.wrap(i)) >= OP_WORDS.len() {
+            v->fail("an instruction that isn't one")
+            return
+        }
+        let words: u32 = words_of(i)
+        if words > v.end - at {
+            v->fail("half an instruction")
+            return
+        }
+        v.marks[usize(at)] = START
+        match u8.wrap(i) {
+            OP_LOOP => {
+                v.marks[usize(at)] = START | BACK
+                once = false
+            }
+            OP_START_GENERATOR, OP_START_ASYNC => {
+                // A frame has one state for as long as it runs.
+                if !once {
+                    v->fail("a function that starts twice")
+                }
+                once = false
+            }
+            OP_IMPORT_META => {
+                if !v.module {
+                    v->fail("a module that isn't one")
+                }
+            }
+            _ => {}
+        }
+        let link: u8 = OP_LINKS[usize(u8.wrap(i))]
+        if link != 0 && !v.links(link, i, k[usize(at)..<usize(at + words)]) {
+            v->fail("what an instruction names")
+            return
+        }
+        at += words
+    }
+}
+
+fn (v: Verifier).links(link: u8, i: u64, k: []u64) bool {
+    let high: u32 = high_half(i)
+    match link {
+        LINK_HIGH => return v.is_string(high)
+        LINK_WORD => return v.is_string(low_half(k[1]))
+        LINK_WORDS => {
+            if u8.wrap(i) == OP_CHECK_OBJECT {
+                return v.is_string_or_none(low_half(k[1])) && v.is_string(high_half(k[1]))
+            }
+            return v.is_string(low_half(k[1])) && v.is_string(high_half(k[1]))
+        }
+        LINK_VALUE => return v.is_string(low_half(k[1]))
+        LINK_VARIABLE => return high < v.variables && !v.is_import(high)
+        LINK_IMPORT => return high < v.variables && v.is_import(high) && v.is_string(low_half(k[1]))
+        LINK_NAMES => {
+            let count: u32 = high >> 16
+            if count > MOST_PROPERTIES || k[1] != 0 {
+                return false
+            }
+            for n in 0..<usize(count) {
+                if !v.is_string(u32.wrap(k[2 + n / 2] >> (u64(n % 2) * 32))) {
+                    return false
+                }
+            }
+            return true
+        }
+        // The caches behind the name begin empty.
+        LINK_CACHE => {
+            return (
+                v.is_string(low_half(k[1]))
+                && high_half(k[1]) == 0
+                && k[2] == 0
+                && (high >> 16) == 0
+            )
+        }
+        LINK_CASES => {
+            // A table: a power of two, with a free place where a search ends.
+            let count: u32 = high & 0xFFFF
+            var free: u32 = 0
+            for c in k[2..] {
+                if !v.is_string_or_none(low_half(c)) {
+                    return false
+                }
+                free += u32(low_half(c) == NO_NAME)
+            }
+            return count != 0 && (count & (count - 1)) == 0 && free != 0
+        }
+        _ => return false
+    }
+}
+
+// The ways through a function.
+
+fn (v: mut Verifier)->follow(w: []u64, record: []u64) {
+    let from = usize(low_half(w[IMAGE_CODE]))
+    let k: []u64 = w[from..<(from + usize(v.end))]
+    let parameters: u32 = high_half(record[1]) >> 16
+    v.few = 0
+    v.many = List<u64>.filled((usize(v.registers) - 1) / 64, 0)
+    v.inner->clear()
+    v.around = v.made_in[usize(v.f)] - 1
+    for r in 0..<(parameters + 2) {
+        v->note(r)
+    }
+    v.covers->clear()
+    if high_half(record[4]) != 0 {
+        v->handlers(w, record)
+    }
+    v.at = v.first
+    if record[6] != 0 {
+        // A module runs a second time from there on, in a frame of its own.
+        v->flow(v.first + low_half(record[6]), NONE)
+        v.again = NONE
+    }
+    var at: u32 = v.first
+    var live: bool = true
+    for at < v.end && v.is_fine() {
+        let i: u64 = k[usize(at)]
+        let words: u32 = words_of(i)
+        v.at = at
+        v.again = NONE
+        let mark: u32 = v.marks[usize(at)] & ~START
+        if mark != 0 {
+            if live {
+                v->join(at, NONE)
+                v.again = NONE
+            }
+            if !v->take_state(at) {
+                at += words
+                continue
+            }
+            live = true
+        } else if !live {
+            at += words
+            continue
+        }
+        v->spend(1)
+        v->thrown()
+        live = v->step(w, i, k)
+        v->thrown()
+        if v.again != NONE {
+            at = v.again
+            live = false
+        } else {
+            at += words
+        }
+    }
+    if live {
+        v->fail("a function without an end")
+    }
+}
+
+// Which handler each instruction has: the first in the list that covers it.
+fn (v: mut Verifier)->handlers(w: []u64, record: []u64) {
+    let length: u32 = v.end - v.first
+    v.covers = List<u32>.filled(usize(length), 0)
+    v.handler_at->clear()
+    let first: u32 = low_half(record[4])
+    for n in (0..<high_half(record[4])).reversed() {
+        let at: usize = usize(low_half(w[IMAGE_HANDLERS])) + usize(first + n) * 2
+        let from: u32 = low_half(w[at])
+        let end: u32 = high_half(w[at])
+        let to: u32 = low_half(w[at + 1])
+        let register: u32 = high_half(w[at + 1])
+        if (
+            from >= end
+            || end > length
+            || !v.starts(from)
+            || (end < length && !v.starts(end))
+            || to >= length
+            || !v.starts(to)
+            || register == 0
+            || register >= v.registers
+        ) {
+            v->fail("a handler")
+            return
+        }
+        v->spend(u64(end - from) / 8)
+        v.handler_at->push(u64(to) | (u64(register) << 32))
+        for i in from..<end {
+            v.covers[usize(i)] = u32(v.handler_at.len())
+        }
+    }
+}
+
+// Whether an instruction starts at this distance from the function's start.
+fn (v: Verifier).starts(offset: u32) bool {
+    return (v.marks[usize(v.first + offset)] & START) != 0
+}
+
+// A jump leads from here to `to`. `given` is a register that gets a value on the way.
+//
+// Only an OP_LOOP may be led back to. A place that ways fall into has a state only when a jump is
+// known to lead there, so those that are found to later must be known from the start.
+fn (v: mut Verifier)->flow(to: u32, given: u32) {
+    if to < v.first || to >= v.end || (v.marks[usize(to)] & START) == 0 {
+        v->fail("a jump into nothing")
+        return
+    }
+    if to <= v.at && (v.marks[usize(to)] & BACK) == 0 {
+        v->fail("a jump back to where no loop is")
+        return
+    }
+    v->join(to, given)
+}
+
+// What holds here holds at `to`, too: there remains what is true of both.
+fn (v: mut Verifier)->join(to: u32, given: u32) {
+    let known: u32 = v.marks[usize(to)] & PLACE
+    if known == 0 {
+        v->new_state(to, given)
+        return
+    }
+    var at = usize(known - 1)
+    var less: bool = false
+    let few: u64 = v.states[at]
+    let both: u64 = few & (v.few | bit_of(given, 0))
+    if both != few {
+        v.states[at] = both
+        less = true
+    }
+    for n in 0..<v.many.len() {
+        at += 1
+        let known_there: u64 = v.states[at]
+        let in_both: u64 = known_there & (v.many[n] | bit_of(given, n + 1))
+        if in_both != known_there {
+            v.states[at] = in_both
+            less = true
+        }
+    }
+    let list: usize = at + 1
+    var i: usize = 0
+    for i < usize(v.states[list]) {
+        let e: u64 = v.states[list + 1 + i]
+        if (low_half(e) & 0xFFFF) != given && v.inner.contains(e) {
+            i += 1
+            continue
+        }
+        let last: usize = list + usize(v.states[list])
+        v.states[list + 1 + i] = v.states[last]
+        v.states[list] -= 1
+        less = true
+    }
+    if less && to <= v.at && to < v.again {
+        v.again = to
+    }
+}
+
+// The first way that leads to a place.
+fn (v: mut Verifier)->new_state(to: u32, given: u32) {
+    let begin: usize = v.states.len()
+    if begin >= usize(PLACE) {
+        v->fail("too many ways")
+        return
+    }
+    v.marks[usize(to)] |= u32(begin + 1)
+    v.states->push(v.few | bit_of(given, 0))
+    for n in 0..<v.many.len() {
+        v.states->push(v.many[n] | bit_of(given, n + 1))
+    }
+    let list: usize = v.states.len()
+    v.states->push(0)
+    for e in v.inner {
+        if (low_half(e) & 0xFFFF) != given {
+            v.states->push(e)
+            v.states[list] += 1
+        }
+    }
+    if to <= v.at && to < v.again {
+        v.again = to
+    }
+}
+
+// The bit of register `r` among the 64 that begin at `n * 64`.
+fn bit_of(r: u32, n: usize) u64 {
+    if r != NONE && usize(r) / 64 == n {
+        return 1 << (u64(r) % 64)
+    }
+    return 0
+}
+
+// Goes on with what holds at a place that jumps lead to; false when none did yet.
+fn (v: mut Verifier)->take_state(at: u32) bool {
+    let known: u32 = v.marks[usize(at)] & PLACE
+    if known == 0 {
+        return false
+    }
+    var from = usize(known - 1)
+    v.few = v.states[from]
+    for n in 0..<v.many.len() {
+        from += 1
+        v.many[n] = v.states[from]
+    }
+    v.inner->clear()
+    from += 1
+    for i in 0..<usize(v.states[from]) {
+        v.inner->push(v.states[from + 1 + i])
+    }
+    return true
+}
+
+// An exception may leave the function's straight way here.
+fn (v: mut Verifier)->thrown() {
+    if v.covers.len() == 0 {
+        return
+    }
+    let h: u32 = v.covers[usize(v.at - v.first)]
+    if h != 0 {
+        let to: u64 = v.handler_at[usize(h - 1)]
+        v->flow(v.first + low_half(to), high_half(to))
+    }
+}
+
+// Registers.
+
+fn (v: Verifier).has_value(r: u32) bool {
+    if r < 64 {
+        return ((v.few >> u64(r)) & 1) != 0
+    }
+    return r < v.registers && ((v.many[usize(r) / 64 - 1] >> (u64(r) % 64)) & 1) != 0
+}
+
+// The instruction reads the value of a register.
+fn (v: mut Verifier)->use(r: u32) {
+    if !v.has_value(r) {
+        v->fail("register ${r} read without a value")
+    }
+}
+
+fn (v: mut Verifier)->use_all(from: u32, count: u32) {
+    v->spend(u64(count) / 8)
+    for n in 0..<count {
+        v->use(from + n)
+    }
+}
+
+fn (v: mut Verifier)->note(r: u32) {
+    if r < 64 {
+        v.few |= 1 << u64(r)
+    } else {
+        v.many[usize(r) / 64 - 1] |= 1 << (u64(r) % 64)
+    }
+}
+
+// It writes a value: not to the first register, that is the function that runs, and stays that.
+fn (v: mut Verifier)->set(r: u32) {
+    if r == 0 || r >= v.registers {
+        v->fail("register ${r} written")
+        return
+    }
+    if !v.has_value(r) {
+        v->forget(r)
+        v->note(r)
+    }
+}
+
+// Nothing is known any more of what a register holds.
+fn (v: mut Verifier)->forget(r: u32) {
+    if r < 64 {
+        v.few &= ~(1 << u64(r))
+    } else {
+        v.many[usize(r) / 64 - 1] &= ~(1 << (u64(r) % 64))
+    }
+    // A register is in the list once at most.
+    for i in 0..<v.inner.len() {
+        if (low_half(v.inner[i]) & 0xFFFF) == r {
+            v->drop_inner(i)
+            return
+        }
+    }
+}
+
+fn (v: mut Verifier)->drop_inner(i: usize) {
+    v.inner->swap(i, v.inner.len() - 1)
+    v.inner->pop()
+}
+
+// The same of all from `r` on: a call uses them.
+fn (v: mut Verifier)->forget_from(r: u32) {
+    if r < 64 {
+        v.few &= (1 << u64(r)) - 1
+    }
+    for n in 0..<v.many.len() {
+        let first: u32 = u32(n + 1) * 64
+        if r <= first {
+            v.many[n] = 0
+        } else if r < first + 64 {
+            v.many[n] &= (1 << u64(r - first)) - 1
+        }
+    }
+    var i: usize = 0
+    for i < v.inner.len() {
+        if (low_half(v.inner[i]) & 0xFFFF) >= r {
+            v->drop_inner(i)
+        } else {
+            i += 1
+        }
+    }
+}
+
+// Puts something inner into a register.
+fn (v: mut Verifier)->keep(r: u32, kind: u64, more: u32) {
+    if r == 0 || r >= v.registers {
+        v->fail("register ${r} written")
+        return
+    }
+    v->forget(r)
+    v.inner->push(u64(r) | (kind << 16) | (u64(more) << 32))
+}
+
+// The instruction needs something inner of a kind; gives what else is known of it.
+fn (v: mut Verifier)->want(r: u32, kind: u64) u32 {
+    let wanted: u32 = r | (u32(kind) << 16)
+    if r < v.registers {
+        for e in v.inner {
+            if low_half(e) == wanted {
+                return high_half(e)
+            }
+        }
+    }
+    v->fail("register ${r} isn't of the kind ${kind}")
+    return 0
+}
+
+// An iterator lies in three registers.
+fn (v: mut Verifier)->want_walker(r: u32) {
+    v->want(r, K_WALKED)
+    v->want(r + 1, K_NEXT)
+    v->want(r + 2, K_DONE)
+}
+
+// Three that belong together: none of the old ones is left when the instruction throws midway.
+fn (v: mut Verifier)->keep_three(r: u32, first: u64) {
+    if v.registers < 3 || r == 0 || r > v.registers - 3 {
+        v->fail("register ${r} written")
+        return
+    }
+    v->forget(r)
+    v->forget(r + 1)
+    v->forget(r + 2)
+    v->thrown()
+    v->keep(r, first, 0)
+    v->keep(r + 1, first + 1, 0)
+    v->keep(r + 2, first + 2, 0)
+}
+
+// The scope that an instruction names, 0 for the function's own.
+fn (v: mut Verifier)->scope_of(r: u32) u32 {
+    if r == 0 {
+        return v.around
+    }
+    return v->want(r, K_SCOPE)
+}
+
+// The scope `steps` out from `scope` has a variable `slot`.
+fn (v: mut Verifier)->variable(scope: u32, steps: u32, slot: u32) {
+    var s: u32 = scope
+    for _ in 0..<steps {
+        s = v.chains[usize(s)].parent
+    }
+    if slot >= v.chains[usize(s)].count {
+        v->fail("a variable that the scope hasn't")
+    }
+}
+
+// The scope that OP_NEW_SCOPE makes. Each such instruction makes one of its own kind: what it is
+// was noted at its second word when it was first looked at.
+fn (v: mut Verifier)->new_scope(w: []u64, i: u64, more: u64) {
+    let parent: u32 = v->scope_of(high_half(i) & 0xFFFF)
+    var count: u32 = high_half(i) >> 16
+    let holes: u32 = low_half(more)
+    let table: u32 = high_half(more)
+    if holes > count || table > high_half(w[IMAGE_TABLES]) {
+        v->fail("a scope")
+        return
+    }
+    if table != 0 {
+        let kind: u64 = w[table_at(w, IMAGE_TABLES, table - 1)] >> 32
+        if (
+            kind > TABLE_PARAMETERS || (kind != TABLE_BLOCK && kind != TABLE_FUNCTION && count == 0)
+        ) {
+            v->fail("the table of a scope")
+            return
+        }
+        if kind == TABLE_GROWS || kind == TABLE_PARAMETERS {
+            // The last variable is for what an `eval` declares.
+            count -= 1
+        }
+        v->names_fit(w, table - 1, count, false)
+    }
+    let known: u32 = v.marks[usize(v.at) + 1]
+    let scope: u32
+    if known == 0 {
+        scope = u32(v.chains.len())
+        v.chains->push(Chain{ parent: parent, count: count })
+        v.marks[usize(v.at) + 1] = scope
+    } else {
+        scope = known
+        if v.chains[usize(scope)].parent != parent {
+            v->fail("the scope around a scope")
+        }
+    }
+    v->keep(low_half(i) >> 16, K_SCOPE, scope)
+}
+
+// The function `f` is made here, within a scope: the same wherever that happens. Functions are
+// numbered so that those within come later.
+fn (v: mut Verifier)->makes(w: []u64, f: u32, scope: u32, class: bool) {
+    if f <= v.f || f >= v.functions {
+        v->fail("the number of a function")
+        return
+    }
+    let flags: u64 = w[usize(low_half(w[IMAGE_FUNCTIONS])) + usize(f) * RECORD_SIZE + 1]
+    let known: u32 = v.made_in[usize(f)]
+    if ((flags & u64(FN_CLASS)) != 0) != class || (known != 0 && known != scope + 1) {
+        v->fail("how a function is made")
+        return
+    }
+    v.made_in[usize(f)] = scope + 1
+}
+
+// A constant of OP_LDC in a register.
+fn (v: mut Verifier)->constant(r: u32, which: u32) {
+    match which {
+        CONST_UNDEFINED, CONST_NULL, CONST_FALSE, CONST_TRUE, CONST_HOLE => v->set(r)
+        CONST_RESOURCES => v->keep(r, K_RESOURCES, 0)
+        _ => v->fail("a constant that isn't one")
+    }
+}
+
+// A call laid out from register `b` on, with `count` arguments: its frame takes the registers. Only
+// `new` without a target of its own has nothing for `this`.
+fn (v: mut Verifier)->call(b: u32, count: u32, to: u32, this: bool) {
+    if b == 0 {
+        v->fail("a call over the running function")
+        return
+    }
+    v->use(b + FRAME_HEAD)
+    if this {
+        v->use(b + FRAME_HEAD + 1)
+    }
+    v->use_all(b + FRAME_HEAD + 2, count)
+    v->forget_from(b)
+    v->thrown()
+    v->set(to)
+}
+
+// What an instruction reads and writes, and where it leads. False: never on to the next one.
+fn (v: mut Verifier)->step(w: []u64, i: u64, k: []u64) bool {
+    let op = u8.wrap(i)
+    let x: u32 = low_half(i >> 8) & 0xFF
+    let a: u32 = low_half(i) >> 16
+    let b: u32 = high_half(i) & 0xFFFF
+    let c: u32 = high_half(i) >> 16
+    match op {
+        OP_MOV => {
+            v->use(b)
+            v->set(a)
+        }
+        OP_LDK => {
+            let bits: u64 = v.word(k, 1)
+            if bits >= BITS_OTHER || ((bits >> 48) == TAG_INT && ((bits >> 32) & 0xFFFF) != 0) {
+                v->fail("a constant that is no number")
+            }
+            v->set(a)
+        }
+        OP_LDS, OP_BIGINT, OP_LDI, OP_GET_GLOBAL, OP_GET_IMPORT, OP_NEW_OBJECT, OP_REGEXP => {
+            v->set(a)
+        }
+        OP_PRIVATE_NAME, OP_NEW_TARGET, OP_IMPORT_META => v->set(a)
+        OP_LDC => v->constant(a, x)
+        OP_FILL => {
+            v->spend(u64(b) / 8)
+            for n in 0..<b {
+                v->constant(a + n, x)
+            }
+        }
+        OP_CHECK, OP_CHECK_NEW => v->use(a)
+        OP_THROW_CONST, OP_THROW_ERROR => return false
+        OP_NEW_SCOPE => v->new_scope(w, i, v.word(k, 1))
+        OP_COPY_SCOPE => v->want(a, K_SCOPE)
+        OP_GET_SCOPED => {
+            let scope: u32 = v->want(b, K_SCOPE)
+            v->variable(scope, x, c)
+            v->set(a)
+        }
+        OP_SET_SCOPED => {
+            let scope: u32 = v->want(b, K_SCOPE)
+            v->variable(scope, x, c)
+            v->use(a)
+        }
+        OP_GET_OUTER => {
+            v->variable(v.around, x, c)
+            v->set(a)
+        }
+        OP_SET_OUTER => {
+            v->variable(v.around, x, c)
+            v->use(a)
+        }
+        OP_GET_UNIT => v->set(a)
+        OP_SET_GLOBAL, OP_SET_UNIT, OP_INIT_GLOBAL, OP_DEFINE_GLOBAL => v->use(a)
+        OP_GET_DYNAMIC, OP_DELETE_DYNAMIC => {
+            v->scope_of(b)
+            v->set(a)
+        }
+        OP_CALLEE_DYNAMIC => {
+            v->scope_of(b)
+            v->set(a)
+            v->set(a + 1)
+        }
+        OP_RESOLVE => {
+            v->scope_of(b)
+            v->forget_one(a)
+            v->thrown()
+            v->keep(a, K_PLACE, 0)
+        }
+        OP_GET_RESOLVED => {
+            v->want(b, K_PLACE)
+            v->set(a)
+        }
+        OP_SET_RESOLVED => {
+            v->want(b, K_PLACE)
+            v->use(a)
+        }
+        OP_DECLARE_DYNAMIC => {
+            v->scope_of(b)
+            if x == 1 {
+                v->use(a)
+            } else if x > 2 {
+                v->fail("a declaration")
+            }
+        }
+        OP_ADD, OP_SUB, OP_MUL, OP_DIV, OP_MOD, OP_POW, OP_BIT_AND, OP_BIT_OR, OP_BIT_XOR => {
+            v->two_to_one(a, b, c)
+        }
+        OP_SHL, OP_SHR, OP_USHR, OP_LT, OP_LE, OP_GT, OP_GE, OP_EQ, OP_NE, OP_SAME => {
+            v->two_to_one(a, b, c)
+        }
+        OP_NOT_SAME, OP_IN, OP_INSTANCEOF, OP_GET_INDEX, OP_DELETE_INDEX, OP_GET_SUPER_INDEX => {
+            v->two_to_one(a, b, c)
+        }
+        OP_GET_PRIVATE, OP_HAS_PRIVATE, OP_IMPORT => v->two_to_one(a, b, c)
+        OP_ADD_INT, OP_SUB_INT, OP_AND_INT, OP_OR_INT, OP_SHL_INT, OP_SHR_INT, OP_USHR_INT => {
+            v->use(b)
+            v->set(a)
+        }
+        OP_INC,
+        OP_DEC,
+        OP_NEG,
+        OP_BIT_NOT,
+        OP_TO_NUMBER,
+        OP_TO_NUMERIC,
+        OP_TO_STRING,
+        OP_TO_KEY => {
+            v->use(b)
+            v->set(a)
+        }
+        OP_TO_OBJECT, OP_NOT, OP_TYPEOF, OP_GET, OP_GET_LENGTH, OP_DELETE, OP_GET_SUPER => {
+            v->use(b)
+            v->set(a)
+        }
+        OP_GET_FIELDS, OP_PARENT => {
+            v->use(b)
+            v->set(a)
+        }
+        OP_JUMP => {
+            v->flow(v.at +% high_half(i), NONE)
+            return false
+        }
+        OP_LOOP => {}
+        OP_JUMP_TRUE, OP_JUMP_FALSE, OP_JUMP_NULLISH, OP_JUMP_NOT_NULLISH, OP_JUMP_DEFINED => {
+            v->use(a)
+            v->flow(v.at +% high_half(i), NONE)
+        }
+        OP_JUMP_UNDEFINED, OP_JUMP_IS, OP_JUMP_CONST, OP_JUMP_NOT_CONST, OP_JUMP_SAME_INT => {
+            v->use(a)
+            v->flow(v.at +% high_half(i), NONE)
+        }
+        OP_JUMP_NOT_SAME_INT, OP_JUMP_BITS, OP_JUMP_NO_BITS => {
+            v->use(a)
+            v->flow(v.at +% high_half(i), NONE)
+        }
+        OP_JUMP_LT..=OP_JUMP_NOT_SAME => {
+            v->use(low_half(i >> 8) & 0xFFF)
+            v->use(low_half(i >> 20) & 0xFFF)
+            v->flow(v.at +% high_half(i), NONE)
+        }
+        OP_SWITCH_INT => {
+            v->use(a)
+            v->spend(u64(b))
+            for n in 0..<b {
+                let ways: u64 = v.word(k, 2 + n / 2)
+                v->flow(v.at +% u32.wrap(ways >> (u64(n % 2) * 32)), NONE)
+            }
+            v->flow(v.at +% high_half(v.word(k, 1)), NONE)
+            return false
+        }
+        OP_SWITCH_TEXT => {
+            v->use(a)
+            v->spend(u64(b))
+            for n in 0..<b {
+                let case: u64 = v.word(k, 2 + n)
+                if low_half(case) != NO_NAME {
+                    v->flow(v.at +% high_half(case), NONE)
+                }
+            }
+            v->flow(v.at +% high_half(v.word(k, 1)), NONE)
+            return false
+        }
+        OP_SET, OP_DEFINE, OP_METHOD, OP_SET_SUPER, OP_PUSH, OP_PUSH_ALL => {
+            v->use(a)
+            v->use(b)
+        }
+        OP_SET_PROTOTYPE, OP_HOME, OP_SET_FIELDS, OP_NAME_FUNCTION => {
+            v->use(a)
+            v->use(b)
+        }
+        OP_SET_INDEX, OP_DEFINE_INDEX, OP_METHOD_INDEX, OP_SET_SUPER_INDEX, OP_SET_PRIVATE => {
+            v->use(a)
+            v->use(b)
+            v->use(c)
+        }
+        OP_ADD_PRIVATE => {
+            v->use(a)
+            v->use(b)
+            v->use(c)
+            if x > PRIVATE_SET {
+                v->fail("a kind of private name")
+            }
+        }
+        OP_OBJECT => {
+            v->use_all(b, c)
+            v->set(a)
+        }
+        OP_NEW_ARRAY => {
+            v->use_all(b, c)
+            v->set(a)
+        }
+        OP_COPY_PROPERTIES => {
+            v->use(a)
+            v->use(b)
+            v->use_all(c, x)
+        }
+        OP_CLOSURE => {
+            let scope: u32 = v->scope_of(b)
+            v->makes(w, c | (x << 16), scope, false)
+            v->set(a)
+        }
+        OP_CLASS => {
+            let scope: u32 = v->scope_of(b)
+            v->makes(w, low_half(v.word(k, 1)), scope, true)
+            if x != 0 {
+                v->use(a + 2)
+            }
+            v->set(a)
+            v->set(a + 1)
+        }
+        OP_TEMPLATE => {
+            if high_half(i) >= high_half(w[IMAGE_TEMPLATES]) {
+                v->fail("the number of a template")
+            }
+            v->set(a)
+        }
+        OP_CONCAT => {
+            if c == 0 {
+                v->fail("nothing to join")
+            }
+            v->use_all(b, c)
+            v->set(a)
+        }
+        OP_CALL => v->call(b, c, a, true)
+        OP_NEW => v->call(b, c, a, x != 0)
+        OP_CALL_LIST => v->call(b, 1, a, true)
+        OP_NEW_LIST => v->call(b, 1, a, x != 0)
+        OP_CALL_EVAL => {
+            v->scope_of(low_half(v.word(k, 1)))
+            if (x & 2) != 0 {
+                v->call(b, 1, a, true)
+            } else {
+                v->call(b, c, a, true)
+            }
+        }
+        OP_RETURN, OP_RETURN_UNDEFINED => {
+            if op == OP_RETURN {
+                v->use(a)
+            }
+            return false
+        }
+        OP_RETURN_NEW => {
+            v->use(a)
+            v->use(b)
+            return false
+        }
+        OP_THROW => {
+            v->use(a)
+            return false
+        }
+        // The arguments that have no register of their own lie where the others are, so these two
+        // come before anything is written.
+        OP_ARGUMENTS => {
+            if v.at != v.first || (v.marks[usize(v.at)] & ~START) != 0 {
+                v->fail("arguments that are gone")
+            }
+            v->set(a)
+        }
+        OP_REST => {
+            let behind: bool = v.at == v.first + 1 && u8.wrap(k[usize(v.first)]) == OP_ARGUMENTS
+            let given: u32
+            if behind {
+                given = low_half(k[usize(v.first)]) >> 16
+            } else {
+                given = 0
+            }
+            let early: bool = behind || v.at == v.first
+            if !early || c != given || (v.marks[usize(v.at)] & ~START) != 0 {
+                v->fail("arguments that are gone")
+            }
+            v->set(a)
+        }
+        OP_MAP_ARGUMENTS => {
+            let made: u32 = v->want(b, K_SCOPE)
+            let scope: Chain = v.chains[usize(made)]
+            let first: u64 = v.word(k, 1)
+            v->use(a)
+            if first > u64(scope.count) || first + u64(c) > u64(scope.count) {
+                v->fail("a variable that the scope hasn't")
+            }
+        }
+        OP_THIS => v->use(1)
+        OP_START_GENERATOR => v->keep(a, K_GENERATOR, 0)
+        OP_START_ASYNC => v->keep(a, K_ASYNC, 0)
+        OP_AWAIT => {
+            v->use(b)
+            v->state(c, (v.flags & FN_ASYNC) != 0)
+            v->set(a)
+            if (x & YIELD_THROWS) != 0 {
+                v->set(a + 1)
+            }
+        }
+        OP_YIELD => {
+            v->use(b)
+            v->want(c, K_GENERATOR)
+            v->set(a)
+            v->set(a + 1)
+        }
+        OP_END_ASYNC => {
+            v->use(a)
+            v->want(b, K_ASYNC)
+            return false
+        }
+        OP_ITERATE => {
+            v->use(b)
+            v->keep_three(a, K_WALKED)
+        }
+        OP_NEXT => {
+            v->want_walker(b)
+            v->flow(v.at +% low_half(v.word(k, 1)), NONE)
+            v->set(a)
+        }
+        OP_NEXT_VALUE, OP_NEXT_REST, OP_NEXT_RESULT => {
+            v->want_walker(b)
+            v->set(a)
+        }
+        OP_OPEN_RESULT => {
+            v->use(b)
+            // Its value is only written on the way it is for.
+            let to: u32 = v.at +% low_half(v.word(k, 1))
+            if x == OPEN_NEXT {
+                v->flow(to, NONE)
+                v->set(a)
+            } else if x == OPEN_LAST {
+                if a == 0 || a >= v.registers {
+                    v->fail("register ${a} written")
+                }
+                v->flow(to, a)
+            } else {
+                v->set(a)
+                v->flow(to, NONE)
+            }
+        }
+        OP_CLOSE => v->want_walker(a)
+        OP_CLOSE_ASYNC => {
+            v->want_walker(b)
+            v->set(a)
+            v->set(a + 1)
+        }
+        OP_DELEGATE => {
+            v->want_walker(b)
+            v->use(c)
+            v->use(c + 1)
+            v->set(a)
+            v->set(a + 1)
+        }
+        OP_CHECK_RESULT, OP_CHECK_OBJECT => v->use(a)
+        OP_FOR_IN => {
+            v->use(b)
+            v->keep_three(a, K_NAMES)
+        }
+        OP_NEXT_NAME => {
+            v->want(b, K_NAMES)
+            v->want(b + 1, K_NAMED)
+            v->want(b + 2, K_NAME_AT)
+            v->flow(v.at +% low_half(v.word(k, 1)), NONE)
+            v->set(a)
+        }
+        OP_USE => {
+            v->want(a, K_RESOURCES)
+            v->use(b)
+        }
+        OP_DISPOSE => {
+            v->want(b, K_RESOURCES)
+            v->set(a)
+            v->set(a + 1)
+        }
+        OP_DISPOSE_FAILED => {
+            v->use(a)
+            v->use(b)
+            v->set(a)
+        }
+        _ => v->fail("an instruction that isn't one")
+    }
+    return true
+}
+
+// The word `n` of the instruction that is looked at.
+fn (v: Verifier).word(k: []u64, n: u32) u64 {
+    return k[usize(v.at + n)]
+}
+
+fn (v: mut Verifier)->two_to_one(a: u32, b: u32, c: u32) {
+    v->use(b)
+    v->use(c)
+    v->set(a)
+}
+
+// The state that `await` keeps the frame in: of an async function, or of an async generator.
+fn (v: mut Verifier)->state(r: u32, async: bool) {
+    if async && v.inner.contains(u64(r) | (K_GENERATOR << 16)) {
+        return
+    }
+    v->want(r, K_ASYNC)
+}
+
+fn (v: mut Verifier)->forget_one(r: u32) {
+    if r < v.registers {
+        v->forget(r)
+    }
+}

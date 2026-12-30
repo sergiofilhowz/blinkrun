@@ -1,0 +1,702 @@
+import gfx::deflate
+import gfx::inflate
+import std::math
+import std::simd
+
+const PNG_MARK: [8]u8 = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+
+fn is_png(b: []u8) bool {
+    return b.len() >= 8 && b[0..<8] == PNG_MARK
+}
+
+// What a PNG says before its px.
+struct PngInfo {
+    width: u32,
+    height: u32,
+    depth: u32,
+    kind: u32,
+    interlaced: bool,
+    // Colours of the palette as pixels, multiplied with their alpha once `settle` ran.
+    palette: List<u32>,
+    // The colour that counts as transparent, when there is one: a channel each.
+    clear: [3]u32,
+    has_clear: bool,
+    // Whether px are left without their alpha multiplied in, as `Tint` wants them.
+    bare: bool,
+}
+
+// One picture of an animation: where it lies and what becomes of it.
+struct PngFrame {
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+    delay: u32,
+    dispose: u8,
+    blend: u8,
+    // Its compressed px, as (from, to) in the file.
+    parts: List<[2]usize>,
+}
+
+struct PngFile {
+    info: PngInfo,
+    colors: PngColors,
+    // The still picture.
+    parts: List<[2]usize>,
+    frames: List<PngFrame>,
+    animated: bool,
+    plays: u32,
+    orientation: u8,
+}
+
+fn (i: PngInfo).channels() usize {
+    match i.kind {
+        0 => return 1
+        2 => return 3
+        3 => return 1
+        4 => return 2
+        _ => return 4
+    }
+}
+
+fn (i: PngInfo).row_bytes(width: usize) usize {
+    return (width * i.channels() * usize(i.depth) + 7) / 8
+}
+
+fn read_png(b: []u8) ?PngFile {
+    if !is_png(b) || b.len() < 33 || be32(b, 12) != 0x49484452 {
+        return null
+    }
+    var file = PngFile{
+        info: PngInfo{
+            width: be32(b, 16),
+            height: be32(b, 20),
+            depth: u32(b[24]),
+            kind: u32(b[25]),
+            interlaced: b[28] == 1,
+            palette: List<u32>.new(),
+            clear: [0, 0, 0],
+            has_clear: false,
+            bare: false,
+        },
+        colors: PngColors.blank(),
+        parts: List<[2]usize>.new(),
+        frames: List<PngFrame>.new(),
+        animated: false,
+        plays: 0,
+        orientation: 1,
+    }
+    let depth: u32 = file.info.depth
+    let fits: bool
+    match file.info.kind {
+        0 => fits = depth == 1 || depth == 2 || depth == 4 || depth == 8 || depth == 16
+        3 => fits = depth == 1 || depth == 2 || depth == 4 || depth == 8
+        2 => fits = depth == 8 || depth == 16
+        4 => fits = depth == 8 || depth == 16
+        6 => fits = depth == 8 || depth == 16
+        _ => fits = false
+    }
+    if !fits || !size_is_fine(file.info.width, file.info.height) {
+        return null
+    }
+    var at: usize = 33
+    for at + 12 <= b.len() {
+        let length: usize = usize(be32(b, at))
+        let kind: u32 = be32(b, at + 4)
+        let from: usize = at + 8
+        // A file cut short still shows what it has.
+        let to: usize = math::min(from + length, b.len())
+        at = from + length + 4
+        match kind {
+            // PLTE
+            0x504C5445 => {
+                file.info.palette->clear()
+                for i in 0..<((to - from) / 3) {
+                    let k: usize = from + i * 3
+                    file.info.palette->push(rgba(b[k], b[k + 1], b[k + 2], 255))
+                }
+            }
+            // tRNS
+            0x74524E53 => file.info->read_clear(b[from..<to])
+            // IDAT
+            0x49444154 => {
+                file.parts->push([from, to])
+                let last: usize = file.frames.len()
+                if last == 1 {
+                    file.frames[0].parts->push([from, to])
+                }
+            }
+            // acTL
+            0x6163544C => {
+                if to - from >= 8 {
+                    file.animated = true
+                    file.plays = be32(b, from + 4)
+                }
+            }
+            // fcTL
+            0x6663544C => {
+                if to - from >= 26 {
+                    var under: u32 = be16(b, from + 22)
+                    if under == 0 {
+                        under = 100
+                    }
+                    file.frames->push(
+                        PngFrame{
+                            x: be32(b, from + 12),
+                            y: be32(b, from + 16),
+                            width: be32(b, from + 4),
+                            height: be32(b, from + 8),
+                            delay: be16(b, from + 20) * 1000 / under,
+                            dispose: b[from + 24],
+                            blend: b[from + 25],
+                            parts: List<[2]usize>.new(),
+                        },
+                    )
+                }
+            }
+            // fdAT
+            0x66644154 => {
+                let last: usize = file.frames.len()
+                if last > 0 && to >= from + 4 {
+                    file.frames[last - 1].parts->push([from + 4, to])
+                }
+            }
+            // eXIf
+            0x65584966 => file.orientation = read_orientation(b[from..<to])
+            // IEND
+            0x49454E44 => break
+            _ => {
+                // What is said about colours after the first px comes too late.
+                if file.parts.len() == 0 {
+                    file.colors->read(kind, b, from, to)
+                }
+            }
+        }
+    }
+    if file.info.kind == 3 && file.info.palette.len() == 0 {
+        return null
+    }
+    return file
+}
+
+fn (i: mut PngInfo)->read_clear(b: []u8) {
+    if i.kind == 3 {
+        for k in 0..<math::min(b.len(), i.palette.len()) {
+            i.palette[k] = (i.palette[k] & 0xFFFFFF) | (u32(b[k]) << 24)
+        }
+    } else if i.kind == 0 && b.len() >= 2 {
+        let gray: u32 = be16(b, 0)
+        i.clear = [gray, gray, gray]
+        i.has_clear = true
+    } else if i.kind == 2 && b.len() >= 6 {
+        i.clear = [be16(b, 0), be16(b, 2), be16(b, 4)]
+        i.has_clear = true
+    }
+}
+
+fn decode_png(b: []u8) ?Picture {
+    let file: ?PngFile = read_png(b)
+    if file == null {
+        return null
+    }
+    return file.still(b)
+}
+
+fn (f: PngFile).still(b: []u8) ?Picture {
+    var info: PngInfo = f.info.clone()
+    let tint: ?Tint = f.colors.tint(b, info.kind == 0 || info.kind == 4)
+    info->settle(tint)
+    let picture: ?Picture = info.read_pixels(b, f.parts, info.width, info.height)
+    if picture == null || tint == null || info.kind == 3 {
+        return picture
+    }
+    var out: Picture = own picture
+    tint.turn_all(mut out.pixels)
+    return out
+}
+
+// Gets the palette ready, which spares a look at each px, and says what else is to be done with the
+// px.
+fn (i: mut PngInfo)->settle(tint: ?Tint) {
+    if tint != null {
+        tint.turn_all(mut i.palette)
+        i.bare = true
+        return
+    }
+    for p in mut i.palette {
+        p.* = premultiplied(p)
+    }
+}
+
+fn (info: PngInfo).read_pixels(b: []u8, parts: [][2]usize, width: u32, height: u32) ?Picture {
+    if parts.len() == 0 {
+        return null
+    }
+    var z = inflate::Inflater.new(inflate::Wrapper.Deflate)
+    var raw = List<u8>.new()
+    raw->reserve((info.row_bytes(usize(width)) + 1) * usize(height) + 64)
+    for part in parts {
+        if z->push(b[part[0]..<part[1]], mut raw).error != null {
+            break
+        }
+    }
+    var out = Picture{
+        width: width,
+        height: height,
+        pixels: List<u32>.filled(usize(width) * usize(height), 0),
+    }
+    if !info.interlaced {
+        info.read_pass(mut raw, 0, mut out, 0, 0, 1, 1)
+        return out
+    }
+    var at: usize = 0
+    let starts: [7][4]usize = [
+        [0, 0, 8, 8],
+        [4, 0, 8, 8],
+        [0, 4, 4, 8],
+        [2, 0, 4, 4],
+        [0, 2, 2, 4],
+        [1, 0, 2, 2],
+        [0, 1, 1, 2],
+    ]
+    for s in starts {
+        at = info.read_pass(mut raw, at, mut out, s[0], s[1], s[2], s[3])
+    }
+    return out
+}
+
+// Undoes the filters of the rows from `at` on and places their px. The result is where the next
+// pass begins.
+fn (info: PngInfo).read_pass(
+    raw: mut List<u8>,
+    at: usize,
+    out: mut Picture,
+    left: usize,
+    top: usize,
+    step_x: usize,
+    step_y: usize,
+) usize {
+    let width: usize = usize(out.width)
+    let height: usize = usize(out.height)
+    if left >= width || top >= height {
+        return at
+    }
+    let columns: usize = (width - left + step_x - 1) / step_x
+    let rows: usize = (height - top + step_y - 1) / step_y
+    let size: usize = info.row_bytes(columns)
+    let back: usize = math::max(info.channels() * usize(info.depth) / 8, 1)
+    var line = List<u32>.filled(columns, 0)
+    for y in 0..<rows {
+        let from: usize = at + y * (size + 1)
+        if from + 1 + size > raw.len() {
+            break
+        }
+        let filter: u8 = raw[from]
+        unfilter(mut raw, from + 1, size, back, filter, y > 0)
+        info.read_row(raw[(from + 1)..<(from + 1 + size)], mut line)
+        let to: usize = (top + y * step_y) * width + left
+        if step_x == 1 {
+            for x in 0..<columns {
+                out.pixels[to + x] = line[x]
+            }
+        } else {
+            for x in 0..<columns {
+                out.pixels[to + x * step_x] = line[x]
+            }
+        }
+    }
+    return at + rows * (size + 1)
+}
+
+// Undoes the filter of the row at `at`; the row before ends at the byte before its filter's.
+fn unfilter(raw: mut []u8, at: usize, size: usize, back: usize, filter: u8, has_above: bool) {
+    let above: usize
+    if has_above {
+        above = at - size - 1
+    } else {
+        above = 0
+    }
+    match filter {
+        1 => {
+            for i in back..<size {
+                raw[at + i] = raw[at + i] +% raw[at + i - back]
+            }
+        }
+        2 => {
+            if !has_above {
+                return
+            }
+            var i: usize = 0
+            for i + 32 <= size {
+                let sum: u8x32 = (
+                    u8x32.load(raw[(at + i)..<(at + i + 32)])
+                    +% u8x32.load(raw[(above + i)..<(above + i + 32)])
+                )
+                sum.store(mut raw[(at + i)..<(at + i + 32)])
+                i += 32
+            }
+            for k in i..<size {
+                raw[at + k] = raw[at + k] +% raw[above + k]
+            }
+        }
+        3 => {
+            for i in 0..<size {
+                var sum: u32 = 0
+                if i >= back {
+                    sum += u32(raw[at + i - back])
+                }
+                if has_above {
+                    sum += u32(raw[above + i])
+                }
+                raw[at + i] = raw[at + i] +% u8(sum / 2)
+            }
+        }
+        4 => {
+            for i in 0..<size {
+                let left: i32
+                let up: i32
+                var corner: i32 = 0
+                if i >= back {
+                    left = i32(raw[at + i - back])
+                } else {
+                    left = 0
+                }
+                if has_above {
+                    up = i32(raw[above + i])
+                    if i >= back {
+                        corner = i32(raw[above + i - back])
+                    }
+                } else {
+                    up = 0
+                }
+                let by_left: i32 = math::abs(up - corner)
+                let by_up: i32 = math::abs(left - corner)
+                let by_corner: i32 = math::abs(left + up - 2 * corner)
+                let best: i32
+                if by_left <= by_up && by_left <= by_corner {
+                    best = left
+                } else if by_up <= by_corner {
+                    best = up
+                } else {
+                    best = corner
+                }
+                raw[at + i] = raw[at + i] +% u8(best)
+            }
+        }
+        _ => {}
+    }
+}
+
+fn (info: PngInfo).read_row(row: []u8, line: mut []u32) {
+    let count: usize = line.len()
+    if info.kind == 6 && info.depth == 8 {
+        if info.bare {
+            for x in 0..<count {
+                line[x] = u32.from_little_endian(row[(x * 4)..<(x * 4 + 4)])
+            }
+            return
+        }
+        for x in 0..<count {
+            line[x] = premultiplied(u32.from_little_endian(row[(x * 4)..<(x * 4 + 4)]))
+        }
+        return
+    }
+    if info.kind == 2 && info.depth == 8 && !info.has_clear {
+        for x in 0..<count {
+            line[x] = rgba(row[x * 3], row[x * 3 + 1], row[x * 3 + 2], 255)
+        }
+        return
+    }
+    if info.kind == 3 {
+        for x in 0..<count {
+            let index: usize = usize(sample(row, x, info.depth))
+            if index < info.palette.len() {
+                line[x] = info.palette[index]
+            } else {
+                // Beyond the palette lies black.
+                line[x] = 0xFF000000
+            }
+        }
+        return
+    }
+    let channels: usize = info.channels()
+    for x in 0..<count {
+        let first: u32 = sample(row, x * channels, info.depth)
+        let green: u32
+        let blue: u32
+        var alpha: u32 = 255
+        if info.kind == 2 || info.kind == 6 {
+            green = sample(row, x * channels + 1, info.depth)
+            blue = sample(row, x * channels + 2, info.depth)
+        } else {
+            green = first
+            blue = first
+        }
+        if (
+            info.has_clear
+            && first == info.clear[0]
+            && green == info.clear[1]
+            && blue == info.clear[2]
+        ) {
+            alpha = 0
+        }
+        if info.kind == 4 || info.kind == 6 {
+            alpha = to_byte(sample(row, x * channels + channels - 1, info.depth), info.depth)
+        }
+        line[x] = (
+            to_byte(first, info.depth)
+            | (to_byte(green, info.depth) << 8)
+            | (to_byte(blue, info.depth) << 16)
+            | (alpha << 24)
+        )
+        if !info.bare {
+            line[x] = premultiplied(line[x])
+        }
+    }
+}
+
+// The number at place `i` of a row whose numbers have `depth` bits.
+fn sample(row: []u8, i: usize, depth: u32) u32 {
+    match depth {
+        8 => return u32(row[i])
+        16 => return be16(row, i * 2)
+        _ => {
+            let bit: usize = i * usize(depth)
+            let shift: u32 = 8 - depth - u32(bit % 8)
+            return (u32(row[bit / 8]) >> shift) & ((1 << depth) - 1)
+        }
+    }
+}
+
+fn to_byte(v: u32, depth: u32) u32 {
+    match depth {
+        1 => return v * 255
+        2 => return v * 85
+        4 => return v * 17
+        // The low byte is dropped, not rounded.
+        16 => return v >> 8
+        _ => return v
+    }
+}
+
+// The pictures of an animation, each as the whole looks at its time. A still picture is one frame.
+fn png_frames(b: []u8) ?List<Frame> {
+    let file: ?PngFile = read_png(b)
+    if file == null {
+        return null
+    }
+    var out = List<Frame>.new()
+    if !file.animated || file.frames.len() == 0 {
+        let still: ?Picture = file.still(b)
+        if still == null {
+            return null
+        }
+        out->push(Frame{ picture: own still, delay: 0 })
+        return out
+    }
+    var info: PngInfo = file.info.clone()
+    info->settle(null)
+    var canvas = Canvas.new(info.width, info.height)
+    for f in file.frames {
+        if !canvas.holds(f.x, f.y, f.width, f.height) {
+            continue
+        }
+        let picture: ?Picture = info.read_pixels(b, f.parts, f.width, f.height)
+        if picture == null {
+            continue
+        }
+        let dispose: Dispose
+        match f.dispose {
+            1 => dispose = Dispose.Clear
+            2 => dispose = Dispose.Restore
+            _ => dispose = Dispose.Keep
+        }
+        out->push(
+            Frame{
+                picture: canvas->show(picture, f.x, f.y, f.blend == 1, dispose),
+                delay: f.delay,
+            },
+        )
+    }
+    // Frames are laid over each other in the colours of the file.
+    let tint: ?Tint = file.colors.tint(b, info.kind == 0 || info.kind == 4)
+    if tint != null {
+        tint.turn_frames(mut out)
+    }
+    return out
+}
+
+// Compresses premultiplied px, fast. Without transparent ones there is no channel for alpha.
+pub fn encode_png(width: u32, height: u32, pixels: []u32) List<u8> {
+    let columns: usize = usize(width)
+    let opaque: bool = is_opaque(pixels)
+    let kind: u8
+    let size: usize
+    if opaque {
+        kind = 2
+        size = 3
+    } else {
+        kind = 6
+        size = 4
+    }
+    let row: usize = columns * size
+    // A row before the first keeps `y - 1` simple; each row has its filter in front.
+    var plain = List<u8>.filled((row + 1) * (usize(height) + 1), 0)
+    for y in 0..<usize(height) {
+        let line: []u32 = pixels[(y * columns)..<((y + 1) * columns)]
+        let to: usize = (y + 1) * (row + 1) + 1
+        if opaque {
+            write_opaque(mut plain[to..<(to + row)], line)
+        } else {
+            for x in 0..<columns {
+                let c: [4]u8 = u32.to_little_endian(divided(line[x]))
+                for k in 0..<4 {
+                    plain[to + x * 4 + k] = c[k]
+                }
+            }
+        }
+    }
+    var filtered = List<u8>.filled((row + 1) * usize(height), 0)
+    for y in 0..<usize(height) {
+        let from: usize = (y + 1) * (row + 1) + 1
+        let to: usize = y * (row + 1)
+        filter_row(
+            mut filtered[to..<(to + row + 1)],
+            plain[from..<(from + row)],
+            plain[(from - row - 1)..<(from - 1)],
+            size,
+        )
+    }
+    var out = List<u8>.new()
+    out->append(PNG_MARK)
+    var header = List<u8>.new()
+    header->append(u32.to_big_endian(width))
+    header->append(u32.to_big_endian(height))
+    header->append([8, kind, 0, 0, 0])
+    add_chunk(mut out, "IHDR", header)
+    add_chunk(mut out, "IDAT", deflate::zlib(filtered))
+    add_chunk(mut out, "IEND", [])
+    return out
+}
+
+fn write_opaque(to: mut []u8, line: []u32) {
+    for x in 0..<line.len() {
+        let p: u32 = line[x]
+        to[x * 3] = u8(p & 0xFF)
+        to[x * 3 + 1] = u8((p >> 8) & 0xFF)
+        to[x * 3 + 2] = u8((p >> 16) & 0xFF)
+    }
+}
+
+// Rows like the one above become zeros; others of flat colours stay as they are, which repeats
+// well; photos get the filter that leaves the smallest numbers.
+fn filter_row(to: mut []u8, row: []u8, above: []u8, back: usize) {
+    let count: usize = row.len()
+    if row == above {
+        to[0] = 2
+        return
+    }
+    var same_left: usize = 0
+    var same_up: usize = 0
+    var left_sum: u64 = 0
+    var up_sum: u64 = 0
+    var i: usize = back
+    for i + 32 <= count {
+        let here: u8x32 = u8x32.load(row[i..<(i + 32)])
+        let by_left: u8x32 = here -% u8x32.load(row[(i - back)..<(i - back + 32)])
+        let by_up: u8x32 = here -% u8x32.load(above[i..<(i + 32)])
+        let zero: u8x32 = u8x32.filled(0)
+        same_left += (by_left == zero).count()
+        same_up += (by_up == zero).count()
+        left_sum += simd::min(by_left, zero -% by_left).sum()
+        up_sum += simd::min(by_up, zero -% by_up).sum()
+        i += 32
+    }
+    let flat: bool = math::max(same_left, same_up) * 2 > count
+    if flat && same_left >= same_up {
+        to[0] = 0
+        copy_bytes(mut to[1..<(count + 1)], row)
+        return
+    }
+    if !flat && left_sum < up_sum {
+        to[0] = 1
+        copy_bytes(mut to[1..<(back + 1)], row[0..<back])
+        subtract(mut to[(1 + back)..<(count + 1)], row[back..<count], row[0..<(count - back)])
+        return
+    }
+    to[0] = 2
+    subtract(mut to[1..<(count + 1)], row, above)
+}
+
+fn subtract(to: mut []u8, a: []u8, b: []u8) {
+    var i: usize = 0
+    for i + 32 <= to.len() {
+        let less: u8x32 = u8x32.load(a[i..<(i + 32)]) -% u8x32.load(b[i..<(i + 32)])
+        less.store(mut to[i..<(i + 32)])
+        i += 32
+    }
+    for k in i..<to.len() {
+        to[k] = a[k] -% b[k]
+    }
+}
+
+fn copy_bytes(to: mut []u8, from: []u8) {
+    var i: usize = 0
+    for i + 32 <= to.len() {
+        u8x32.load(from[i..<(i + 32)]).store(mut to[i..<(i + 32)])
+        i += 32
+    }
+    for k in i..<to.len() {
+        to[k] = from[k]
+    }
+}
+
+fn add_chunk(out: mut List<u8>, name: String, data: []u8) {
+    out->append(u32.to_big_endian(u32(data.len())))
+    let from: usize = out.len()
+    out->append(name.bytes())
+    out->append(data)
+    let sum: u32 = crc32(out[from..<out.len()])
+    out->append(u32.to_big_endian(sum))
+}
+
+// Four tables let four bytes go at a time.
+fn crc_tables() List<u32> {
+    var t = List<u32>.new()
+    for i in u32(0)..<256 {
+        var c: u32 = i
+        for _ in 0..<8 {
+            if (c & 1) != 0 {
+                c = (c >> 1) ^ 0xEDB88320
+            } else {
+                c >>= 1
+            }
+        }
+        t->push(c)
+    }
+    for i in 256..<1024 {
+        let c: u32 = t[i - 256]
+        t->push((c >> 8) ^ t[usize(c & 0xFF)])
+    }
+    return t
+}
+
+pub fn crc32(data: []u8) u32 {
+    let t: List<u32> = crc_tables()
+    var c: u32 = 0xFFFFFFFF
+    var i: usize = 0
+    for i + 4 <= data.len() {
+        c ^= u32.from_little_endian(data[i..<(i + 4)])
+        c = (
+            t[768 + usize(c & 0xFF)]
+            ^ t[512 + usize((c >> 8) & 0xFF)]
+            ^ t[256 + usize((c >> 16) & 0xFF)]
+            ^ t[usize(c >> 24)]
+        )
+        i += 4
+    }
+    for k in i..<data.len() {
+        c = (c >> 8) ^ t[usize((c ^ u32(data[k])) & 0xFF)]
+    }
+    return ~c
+}

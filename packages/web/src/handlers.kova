@@ -1,0 +1,425 @@
+import dom
+import dom::names
+import jsvm
+import jsvm::syntax
+
+// Event handlers: `onclick` and its kind, as properties and as attributes.
+
+// The target that handles a handler of `target`: some of the body's are the window's.
+fn (p: Page).handler_target(target: Target, kind: String) Target {
+    let node: u32 = target.as_node()
+    if node == 0 || !p.dom.is_element(node) {
+        return target
+    }
+    let name: u32 = p.dom.node(node).name
+    if name != names::BODY && name != names::FRAMESET {
+        return target
+    }
+    match kind {
+        "blur", "error", "focus", "load", "resize", "scroll" => return WINDOW_TARGET
+        "afterprint",
+        "beforeprint",
+        "beforeunload",
+        "hashchange",
+        "languagechange",
+        "message",
+        "messageerror",
+        "offline",
+        "online",
+        "orientationchange",
+        "pagehide",
+        "pageshow",
+        "popstate",
+        "rejectionhandled",
+        "storage",
+        "unhandledrejection",
+        "unload" => return WINDOW_TARGET
+        _ => return target
+    }
+}
+
+// Where the handler of a type stands in a target's list.
+fn (l: Listeners).find_handler(set: u32, kind: u32) ?usize {
+    for i, item in l.sets[usize(set)].items {
+        if item.handler && !item.removed && item.kind == kind {
+            return i
+        }
+    }
+    return null
+}
+
+pub fn (p: mut Page)->event_handler(vm: mut jsvm::Vm, this: jsvm::Value, kind: String) jsvm::Value {
+    let given: Target = p.target_or_window(vm, this)
+    if given.is_none() {
+        return jsvm::NULL
+    }
+    let target: Target = p.handler_target(given, kind)
+    let set: u32 = p.listeners.find(target)
+    let at: ?usize = p.listeners.find_handler(set, p.dom.atoms.find(handled_type(kind)))
+    if at == null {
+        return jsvm::NULL
+    }
+    let known: jsvm::Value = p.listeners.sets[usize(set)].items[at].callback
+    if known.is_hole() {
+        return p->compile_handler(mut vm, set, at)
+    }
+    return known
+}
+
+fn (p: Page).target_or_window(vm: jsvm::Vm, this: jsvm::Value) Target {
+    if this.is_nullish() {
+        return WINDOW_TARGET
+    }
+    return p.target_of(vm, this)
+}
+
+pub fn (p: mut Page)->set_event_handler(
+    vm: jsvm::Vm,
+    this: jsvm::Value,
+    kind: String,
+    value: jsvm::Value,
+) {
+    let given: Target = p.target_or_window(vm, this)
+    if given.is_none() {
+        return
+    }
+    let target: Target = p.handler_target(given, kind)
+    let name: u32 = p.dom.atoms->intern(handled_type(kind))
+    let callback: jsvm::Value
+    if value.is_object() {
+        callback = value
+    } else {
+        callback = jsvm::NULL
+    }
+    p->put_handler(target, name, callback)
+    if !target.is_node() && !target.is_window() {
+        p.listeners->tie(target, this)
+    }
+}
+
+// The type a handler hears, by the name behind its `on`.
+fn handled_type(name: String) String {
+    match name {
+        "webkitanimationstart" => return "webkitAnimationStart"
+        "webkitanimationiteration" => return "webkitAnimationIteration"
+        "webkitanimationend" => return "webkitAnimationEnd"
+        "webkittransitionend" => return "webkitTransitionEnd"
+        _ => return name.clone()
+    }
+}
+
+// Sets the handler of a type. It keeps its place among the listeners when it changes.
+fn (p: mut Page)->put_handler(target: Target, kind: u32, callback: jsvm::Value) {
+    let set: u32 = p.listeners.find(target)
+    let at: ?usize = p.listeners.find_handler(set, kind)
+    if at != null {
+        if callback.is_null() {
+            p.listeners->remove_at(set, at)
+            p.listeners->tidy(set)
+        } else {
+            p.listeners.sets[usize(set)].items[at].callback = callback
+        }
+        return
+    }
+    if !callback.is_null() {
+        p.listeners->push(target, Listener{ kind: kind, callback: callback, handler: true, .. })
+    }
+}
+
+// The types that an attribute of any element can handle. No others do, though elements have
+// properties for some.
+fn is_attribute_type(kind: String) bool {
+    match kind {
+        "abort",
+        "animationcancel",
+        "animationend",
+        "animationiteration",
+        "animationstart",
+        "auxclick",
+        "beforecopy",
+        "beforecut",
+        "beforeinput",
+        "beforepaste",
+        "beforetoggle",
+        "blur",
+        "cancel",
+        "canplay",
+        "canplaythrough",
+        "change",
+        "click",
+        "close",
+        "command",
+        "contextlost",
+        "contextmenu",
+        "contextrestored",
+        "copy",
+        "cuechange",
+        "cut",
+        "dblclick",
+        "drag",
+        "dragend",
+        "dragenter",
+        "dragleave",
+        "dragover",
+        "dragstart",
+        "drop",
+        "durationchange",
+        "emptied",
+        "ended",
+        "error",
+        "focus",
+        "focusin",
+        "focusout",
+        "formdata",
+        "gotpointercapture",
+        "input",
+        "invalid",
+        "keydown",
+        "keypress",
+        "keyup",
+        "load",
+        "loadeddata",
+        "loadedmetadata",
+        "loadstart",
+        "lostpointercapture",
+        "mousedown",
+        "mouseenter",
+        "mouseleave",
+        "mousemove",
+        "mouseout",
+        "mouseover",
+        "mouseup",
+        "mousewheel",
+        "paste",
+        "pause",
+        "play",
+        "playing",
+        "pointercancel",
+        "pointerdown",
+        "pointerenter",
+        "pointerleave",
+        "pointermove",
+        "pointerout",
+        "pointerover",
+        "pointerrawupdate",
+        "pointerup",
+        "progress",
+        "ratechange",
+        "reset",
+        "resize",
+        "scroll",
+        "scrollend",
+        "scrollsnapchange",
+        "scrollsnapchanging",
+        "securitypolicyviolation",
+        "seeked",
+        "seeking",
+        "select",
+        "selectionchange",
+        "selectstart",
+        "slotchange",
+        "stalled",
+        "submit",
+        "suspend",
+        "timeupdate",
+        "toggle",
+        "touchcancel",
+        "touchend",
+        "touchmove",
+        "touchstart",
+        "volumechange",
+        "waiting",
+        "webkitanimationend",
+        "webkitanimationiteration",
+        "webkitanimationstart",
+        "webkitfullscreenchange",
+        "webkitfullscreenerror",
+        "webkittransitionend",
+        "wheel" => return true
+        _ => return false
+    }
+}
+
+// The target that handles what an attribute of an element says, none if it says nothing.
+fn (p: Page).attribute_target(node: u32, kind: String) Target {
+    let is_body: bool = p.dom.is_html(node, names::BODY)
+    let is_frameset: bool = p.dom.is_html(node, names::FRAMESET)
+    if is_body || is_frameset {
+        match kind {
+            "blur",
+            "error",
+            "focus",
+            "load",
+            "resize",
+            "scroll",
+            "afterprint",
+            "beforeprint",
+            "beforeunload",
+            "hashchange",
+            "languagechange",
+            "message",
+            "offline",
+            "online",
+            "pagehide",
+            "pageshow",
+            "popstate",
+            "storage",
+            "unload" => return WINDOW_TARGET
+            "messageerror" => {
+                if is_body {
+                    return WINDOW_TARGET
+                }
+            }
+            "focusin", "focusout" => {
+                if is_frameset {
+                    return WINDOW_TARGET
+                }
+            }
+            "orientationchange" => {
+                if is_body && p.options.mobile {
+                    return WINDOW_TARGET
+                }
+            }
+            "selectionchange" => {
+                if is_body {
+                    return Target.node(p.document)
+                }
+            }
+            _ => {}
+        }
+    }
+    if p.dom.node(node).namespace == dom::Namespace.Other || !is_attribute_type(kind) {
+        return NO_TARGET
+    }
+    return Target.node(node)
+}
+
+// An attribute that may be a handler's came, changed or went.
+pub fn (p: mut Page)->handler_attribute(node: u32, name: u32) {
+    let text: String = p.dom.atoms.text(name)
+    if text.len() < 3 || !text.starts_with("on") {
+        return
+    }
+    let kind: String
+    if text == "ontransitionend" {
+        // As Chromium has it. Each `transitionend` that nobody hears is one of these too.
+        kind = "webkittransitionend"
+    } else {
+        kind = text[2..].clone()
+    }
+    let target: Target = p.attribute_target(node, kind)
+    // In a document without a window an element has its handler too, and takes it along. There is
+    // none only when its first use is there: the text isn't compiled then, nor later.
+    if target.is_none() || (target != Target.node(node) && !p.is_of_page(node)) {
+        return
+    }
+    let event: u32 = p.dom.atoms->intern(handled_type(kind))
+    let value: ?String = p.dom.attribute(node, name)
+    if value == null {
+        p->put_handler(target, event, jsvm::NULL)
+        return
+    }
+    if target != Target.node(node) {
+        p.listeners->put_outer_text(target, event, value.clone())
+    }
+    p->put_handler(target, event, jsvm::HOLE)
+}
+
+// Compiles the text of a handler's attribute on its first use. In it, the names of the element, its
+// form and the document come before the globals.
+fn (p: mut Page)->compile_handler(vm: mut jsvm::Vm, set: u32, index: usize) jsvm::Value {
+    let kind: u32 = p.listeners.sets[usize(set)].items[index].kind
+    let target: Target = p.listeners.sets[usize(set)].target
+    let made: jsvm::Value = p->compile_attribute(mut vm, target, kind)
+    if made.is_null() {
+        p.listeners->remove_at(set, index)
+        p.listeners->tidy(set)
+    } else {
+        p.listeners.sets[usize(set)].items[index].callback = made
+    }
+    return made
+}
+
+fn (p: mut Page)->compile_attribute(vm: mut jsvm::Vm, target: Target, kind: u32) jsvm::Value {
+    // 0 for what the window and the document handle, whose texts see the globals only.
+    let node: u32
+    let body: String
+    var name: String = lower_ascii("on${p.dom.atoms.text(kind)}")
+    if target.is_window() || target == Target.node(p.document) {
+        node = 0
+        body = p.listeners->take_outer_text(target, kind)
+    } else {
+        node = target.as_node()
+        if name == "onwebkittransitionend" && !p.dom.has_attribute(node, p.dom.atoms.find(name)) {
+            name = "ontransitionend"
+        }
+        let text: ?String = p.dom.attribute(node, p.dom.atoms.find(name))
+        if text == null || !p.is_of_page(node) {
+            return jsvm::NULL
+        }
+        body = text.clone()
+    }
+    if !p.options.scripts {
+        return jsvm::NULL
+    }
+    let parameters: String
+    if name == "onerror" && target.is_window() {
+        parameters = "event, source, lineno, colno, error"
+    } else if node != 0 && p.dom.node(node).namespace == dom::Namespace.Svg {
+        parameters = "evt"
+    } else {
+        parameters = "event"
+    }
+    // Alone first: a stray brace must not close the function around it.
+    let alone: syntax::Code!syntax::SyntaxError = jsvm::compile(
+        body,
+        p.url,
+        jsvm::Options{ kind: jsvm::Kind.Function, parameters: List<String>.from(["event"]), .. },
+    )
+    if alone.error != null {
+        p->report_syntax_error(mut vm, alone.error, p.url.clone())
+        return jsvm::NULL
+    }
+    // `this` holds the three: a name for them would hide the page's own.
+    let scopes_text: String
+    if node == 0 {
+        scopes_text = ""
+    } else {
+        scopes_text = "with (this[0]) with (this[1]) with (this[2]) "
+    }
+    let source: String = "${scopes_text}return function ${name}(${parameters}) {\n${body}\n}"
+    let code: syntax::Code!syntax::SyntaxError = jsvm::compile(
+        source,
+        p.url,
+        // Lines count from the text of the attribute.
+        jsvm::Options{ kind: jsvm::Kind.Function, binds_name: false, first_line: 0, .. },
+    )
+    if code.error != null {
+        p->report_syntax_error(mut vm, code.error, p.url.clone())
+        return jsvm::NULL
+    }
+    let scopes: jsvm::Value
+    if node == 0 {
+        scopes = jsvm::UNDEFINED
+    } else {
+        let form: jsvm::Value
+        let owner: u32 = p.form_of(node)
+        if owner == 0 {
+            form = vm->object_with(jsvm::NULL)
+        } else {
+            form = p->wrap_node(mut vm, owner)
+        }
+        scopes = vm->array([p->wrap_node(mut vm, p.document), form, p->wrap_node(mut vm, node)])
+    }
+    let outer: jsvm::Value!jsvm::Thrown = vm->run_script(mut p, code)
+    if outer.error != null {
+        p->report_thrown(mut vm, outer.error)
+        return jsvm::NULL
+    }
+    let made: jsvm::Value!jsvm::Thrown = vm->call(mut p, outer, scopes, [])
+    if made.error != null {
+        p->report_thrown(mut vm, made.error)
+        return jsvm::NULL
+    }
+    return made
+}

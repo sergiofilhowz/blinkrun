@@ -1,0 +1,122 @@
+<!doctype html><style>
+i{font:20px/30px serif;color:rgb(1,2,3);display:block}
+.none input{appearance:none}
+.part ::-webkit-slider-runnable-track{color:red;height:4px;font-size:30px;background:#eee;border-radius:3px;display:flex}
+.part ::-webkit-slider-thumb{appearance:none;width:10px;height:10px;border:1px solid;background:currentcolor;margin-top:-3px}
+.part ::-webkit-inner-spin-button{appearance:none;margin:0;color:red}
+.part ::-webkit-search-cancel-button{-webkit-appearance:none;display:inline-block;padding:1em}
+.part ::-webkit-textfield-decoration-container{display:block;font-size:200%;color:blue;gap:3px}
+.part ::-webkit-datetime-edit{color:red;font-size:12px;padding:0;overflow:visible}
+.part ::-webkit-datetime-edit-fields-wrapper{padding:0;white-space:normal;font-weight:700}
+.part ::-webkit-datetime-edit-year-field{color:blue;font-size:30px;padding:0 2em;text-transform:uppercase}
+.part ::-webkit-datetime-edit-text{padding:0 3px;font:9px sans-serif}
+.part ::-webkit-calendar-picker-indicator{filter:invert(1);opacity:.5;cursor:pointer;display:none;padding:9px;background-color:red}
+.part ::-webkit-color-swatch-wrapper{padding:0;display:block;color:red}
+.part ::-webkit-color-swatch{border:none;border-radius:50%;display:inline}
+.part ::-webkit-progress-inner-element{color:red;font-size:9px}
+.part ::-webkit-progress-bar{background:#eee;border-radius:2em;display:inline-block}
+.part ::-webkit-progress-value{background:linear-gradient(red,blue);color:inherit}
+.part ::-webkit-meter-inner-element{color:red;font-size:9px;display:block}
+.part ::-webkit-meter-bar{border-radius:2em;height:5px;background:none}
+.part ::-webkit-meter-optimum-value,.part ::-webkit-meter-suboptimum-value{background-color:currentcolor}
+.one input::-webkit-slider-thumb{color:red}.one input::-webkit-inner-spin-button{color:red}.one input::-webkit-search-cancel-button{color:red}
+.one input::-webkit-datetime-edit{color:red}.one input::-webkit-color-swatch{color:red}
+.one progress::-webkit-progress-value{color:red}.one meter::-webkit-meter-bar{color:red}
+.one input::-webkit-calendar-picker-indicator{color:red}
+.own progress,.own meter{background:red}.own.line progress,.own.line meter{background:none;border:1px solid}
+.big ::-webkit-calendar-picker-indicator{opacity:.2 !important;display:none !important}
+.dark{color-scheme:dark}
+.loose ::-webkit-slider-container,.loose ::-webkit-textfield-decoration-container,.loose ::-webkit-datetime-edit,.loose ::-webkit-color-swatch-wrapper{display:block}
+.loose ::-webkit-progress-inner-element,.loose ::-webkit-meter-inner-element{display:inline}
+.inl ::-webkit-slider-container{display:inline}
+.inl ::-webkit-slider-runnable-track{display:inline}
+.inl ::-webkit-slider-thumb{display:inline}
+.inl ::-webkit-textfield-decoration-container{display:inline}
+.inl ::-webkit-inner-spin-button{display:inline}
+.inl ::-webkit-search-cancel-button{display:inline}
+.inl ::-webkit-calendar-picker-indicator{display:inline}
+.inl ::-webkit-datetime-edit{display:inline}
+.inl ::-webkit-datetime-edit-fields-wrapper{display:inline}
+.inl ::-webkit-datetime-edit-text{display:inline}
+.inl ::-webkit-datetime-edit-ampm-field{display:inline}
+.inl ::-webkit-datetime-edit-day-field{display:inline}
+.inl ::-webkit-datetime-edit-hour-field{display:inline}
+.inl ::-webkit-datetime-edit-millisecond-field{display:inline}
+.inl ::-webkit-datetime-edit-minute-field{display:inline}
+.inl ::-webkit-datetime-edit-month-field{display:inline}
+.inl ::-webkit-datetime-edit-second-field{display:inline}
+.inl ::-webkit-datetime-edit-week-field{display:inline}
+.inl ::-webkit-datetime-edit-year-field{display:inline}
+.inl ::-webkit-color-swatch-wrapper{display:inline}
+.inl ::-webkit-color-swatch{display:inline}
+.inl ::-webkit-progress-inner-element{display:inline}
+.inl ::-webkit-progress-bar{display:inline}
+.inl ::-webkit-progress-value{display:inline}
+.inl ::-webkit-meter-inner-element{display:inline}
+.inl ::-webkit-meter-bar{display:inline}
+.inl ::-webkit-meter-optimum-value{display:inline}
+.inl ::-webkit-meter-suboptimum-value{display:inline}
+.inl ::-webkit-meter-even-less-good-value{display:inline}
+.inl ::file-selector-button{display:inline}
+.cell ::-webkit-slider-container{display:table-cell}
+.cell ::-webkit-slider-runnable-track{display:table-cell}
+.cell ::-webkit-slider-thumb{display:table-cell}
+.cell ::-webkit-textfield-decoration-container{display:table-cell}
+.cell ::-webkit-inner-spin-button{display:table-cell}
+.cell ::-webkit-search-cancel-button{display:table-cell}
+.cell ::-webkit-calendar-picker-indicator{display:table-cell}
+.cell ::-webkit-datetime-edit{display:table-cell}
+.cell ::-webkit-datetime-edit-fields-wrapper{display:table-cell}
+.cell ::-webkit-datetime-edit-text{display:table-cell}
+.cell ::-webkit-datetime-edit-ampm-field{display:table-cell}
+.cell ::-webkit-datetime-edit-day-field{display:table-cell}
+.cell ::-webkit-datetime-edit-hour-field{display:table-cell}
+.cell ::-webkit-datetime-edit-millisecond-field{display:table-cell}
+.cell ::-webkit-datetime-edit-minute-field{display:table-cell}
+.cell ::-webkit-datetime-edit-month-field{display:table-cell}
+.cell ::-webkit-datetime-edit-second-field{display:table-cell}
+.cell ::-webkit-datetime-edit-week-field{display:table-cell}
+.cell ::-webkit-datetime-edit-year-field{display:table-cell}
+.cell ::-webkit-color-swatch-wrapper{display:table-cell}
+.cell ::-webkit-color-swatch{display:table-cell}
+.cell ::-webkit-progress-inner-element{display:table-cell}
+.cell ::-webkit-progress-bar{display:table-cell}
+.cell ::-webkit-progress-value{display:table-cell}
+.cell ::-webkit-meter-inner-element{display:table-cell}
+.cell ::-webkit-meter-bar{display:table-cell}
+.cell ::-webkit-meter-optimum-value{display:table-cell}
+.cell ::-webkit-meter-suboptimum-value{display:table-cell}
+.cell ::-webkit-meter-even-less-good-value{display:table-cell}
+.cell ::file-selector-button{display:table-cell}
+.bare ::-webkit-slider-thumb,.bare ::-webkit-inner-spin-button,.bare ::-webkit-search-cancel-button,.bare ::-webkit-slider-container,.bare ::-webkit-meter-inner-element,.bare ::file-selector-button{appearance:none}
+.start ::-webkit-slider-container{align-self:start !important;touch-action:none !important}
+.undrawn ::-webkit-slider-container,.undrawn ::-webkit-inner-spin-button{appearance:none}
+.start ::-webkit-inner-spin-button{min-width:3px !important}
+.drawn ::-webkit-slider-container{appearance:auto}
+.tall ::-webkit-slider-container{min-height:5px}
+</style><div id=plain></div>
+<i class="one"><input id=one-range type=range><input id=one-number type=number><input id=one-search type=search><input id=one-date type=date><input id=one-time type=time><input id=one-month type=month><input id=one-week type=week><input id=one-datetime-local type=datetime-local><input id=one-color type=color><input id=one-text type=text list=l><progress id=one-progress value=.3></progress><meter id=one-meter value=.3 low=.5 high=.8 optimum=.9></meter></i>
+<i class="part"><input id=part-range type=range><input id=part-number type=number><input id=part-search type=search><input id=part-date type=date><input id=part-time type=time><input id=part-month type=month><input id=part-week type=week><input id=part-datetime-local type=datetime-local><input id=part-color type=color><input id=part-text type=text list=l><progress id=part-progress value=.3></progress><meter id=part-meter value=.3 low=.5 high=.8 optimum=.9></meter></i>
+<i class="one none"><input id=none-range type=range><input id=none-number type=number><input id=none-search type=search><input id=none-date type=date><input id=none-time type=time><input id=none-month type=month><input id=none-week type=week><input id=none-datetime-local type=datetime-local><input id=none-color type=color><input id=none-text type=text list=l><progress id=none-progress value=.3></progress><meter id=none-meter value=.3 low=.5 high=.8 optimum=.9></meter></i>
+<i class="one own"><progress id=own-progress value=.3></progress><meter id=own-meter value=.3 low=.5 high=.8 optimum=.9></meter></i>
+<i class="one own line"><progress id=line-progress value=.3></progress><meter id=line-meter value=.3 low=.5 high=.8 optimum=.9></meter></i>
+<i class="one dark"><input id=dark-range type=range><input id=dark-number type=number><input id=dark-search type=search><input id=dark-date type=date><input id=dark-time type=time><input id=dark-month type=month><input id=dark-week type=week><input id=dark-datetime-local type=datetime-local><input id=dark-color type=color><input id=dark-text type=text list=l><progress id=dark-progress value=.3></progress><meter id=dark-meter value=.3 low=.5 high=.8 optimum=.9></meter></i>
+<i class="one"><input id=off-range type=range disabled><input id=off-number type=number disabled><input id=off-search type=search disabled><input id=off-date type=date disabled><input id=off-time type=time disabled><input id=off-month type=month disabled><input id=off-week type=week disabled><input id=off-datetime-local type=datetime-local disabled><input id=off-color type=color disabled><input id=off-text type=text list=l disabled><progress id=off-progress value=.3></progress><meter id=off-meter value=.3 low=.5 high=.8 optimum=.9></meter></i>
+<i class="one"><input id=fixed-range type=range readonly><input id=fixed-number type=number readonly><input id=fixed-search type=search readonly><input id=fixed-date type=date readonly><input id=fixed-time type=time readonly><input id=fixed-month type=month readonly><input id=fixed-week type=week readonly><input id=fixed-datetime-local type=datetime-local readonly><input id=fixed-color type=color readonly><input id=fixed-text type=text list=l readonly><progress id=fixed-progress value=.3></progress><meter id=fixed-meter value=.3 low=.5 high=.8 optimum=.9></meter></i>
+<i class="part one none dark"><input id=both-range type=range disabled><input id=both-number type=number disabled><input id=both-search type=search disabled><input id=both-date type=date disabled><input id=both-time type=time disabled><input id=both-month type=month disabled><input id=both-week type=week disabled><input id=both-datetime-local type=datetime-local disabled><input id=both-color type=color disabled><input id=both-text type=text list=l disabled><progress id=both-progress value=.3></progress><meter id=both-meter value=.3 low=.5 high=.8 optimum=.9></meter></i>
+<i class="part big"><input id=list-range type=range list=l><input id=list-number type=number list=l><input id=list-search type=search list=l><input id=list-date type=date list=l><input id=list-time type=time list=l><input id=list-month type=month list=l><input id=list-week type=week list=l><input id=list-datetime-local type=datetime-local list=l><input id=list-color type=color list=l><input id=list-text type=text list=l list=l><progress id=list-progress value=.3></progress><meter id=list-meter value=.3 low=.5 high=.8 optimum=.9></meter></i>
+<i class="loose"><input id=loose-range type=range><input id=loose-number type=number><input id=loose-search type=search><input id=loose-date type=date><input id=loose-time type=time><input id=loose-month type=month><input id=loose-week type=week><input id=loose-datetime-local type=datetime-local><input id=loose-color type=color><input id=loose-text type=text list=l><progress id=loose-progress value=.3 class=x></progress><meter id=loose-meter value=.3></meter></i>
+<i class="one"><input id=named-range type=range list=l><input id=empty-range type=range list=e><input id=nobody-range type=range list=n><input id=other-range type=range list=plain><input id=zoomed-range type=range list=l style="zoom:2"></i><i class="tall"><input id=tall-range type=range list=l></i>
+<i class="inl"><input id=inl-range type=range><input id=inl-number type=number><input id=inl-search type=search><input id=inl-date type=date><input id=inl-color type=color><input id=inl-text type=text list=l><input id=inl-file type=file><progress id=inl-progress value=.3 class=n></progress><meter id=inl-meter value=.3></meter></i>
+<i class="cell"><input id=cell-range type=range><input id=cell-number type=number><input id=cell-search type=search><input id=cell-date type=date><input id=cell-color type=color><input id=cell-text type=text list=l><input id=cell-file type=file><progress id=cell-progress value=.3 class=n></progress><meter id=cell-meter value=.3></meter></i>
+<i class="inl bare"><input id=bare-range type=range><input id=bare-number type=number><input id=bare-search type=search><input id=bare-date type=date><input id=bare-color type=color><input id=bare-text type=text list=l><input id=bare-file type=file><progress id=bare-progress value=.3 class=n></progress><meter id=bare-meter value=.3></meter></i>
+<i class="one"><input id=slides0 type=range style=""><input id=slides1 type=range style="appearance:none"><input id=slides2 type=range style="writing-mode:vertical-lr"><input id=slides3 type=range style="writing-mode:vertical-rl;direction:rtl"><input id=slides4 type=range style="writing-mode:sideways-lr"><input id=slides5 type=range style="writing-mode:vertical-lr;appearance:none"><input id=slides6 type=range style="appearance:slider-vertical"><input id=slides7 type=range style="background:red"><input id=slides8 type=range list=l style=""><input id=slides9 type=range list=l style="appearance:none"><input id=slides10 type=range list=l style="writing-mode:vertical-lr"><input id=slides11 type=range list=l style="writing-mode:vertical-rl;direction:rtl"><input id=slides12 type=range list=l style="writing-mode:sideways-lr"><input id=slides13 type=range list=l style="writing-mode:vertical-lr;appearance:none"><input id=slides14 type=range list=l style="appearance:slider-vertical"><input id=slides15 type=range list=l style="background:red"></i>
+<i class="start"><input id=slides16 type=range style=""><input id=slides17 type=range style="appearance:none"><input id=slides18 type=range style="writing-mode:vertical-lr"><input id=slides19 type=range style="writing-mode:vertical-rl;direction:rtl"><input id=slides20 type=range style="writing-mode:sideways-lr"><input id=slides21 type=range style="writing-mode:vertical-lr;appearance:none"><input id=slides22 type=range style="appearance:slider-vertical"><input id=slides23 type=range style="background:red"><input id=slides24 type=range list=l style=""><input id=slides25 type=range list=l style="appearance:none"><input id=slides26 type=range list=l style="writing-mode:vertical-lr"><input id=slides27 type=range list=l style="writing-mode:vertical-rl;direction:rtl"><input id=slides28 type=range list=l style="writing-mode:sideways-lr"><input id=slides29 type=range list=l style="writing-mode:vertical-lr;appearance:none"><input id=slides30 type=range list=l style="appearance:slider-vertical"><input id=slides31 type=range list=l style="background:red"></i>
+<i class="start undrawn"><input id=slides32 type=range style=""><input id=slides33 type=range style="appearance:none"><input id=slides34 type=range style="writing-mode:vertical-lr"><input id=slides35 type=range style="writing-mode:vertical-rl;direction:rtl"><input id=slides36 type=range style="writing-mode:sideways-lr"><input id=slides37 type=range style="writing-mode:vertical-lr;appearance:none"><input id=slides38 type=range style="appearance:slider-vertical"><input id=slides39 type=range style="background:red"><input id=slides40 type=range list=l style=""><input id=slides41 type=range list=l style="appearance:none"><input id=slides42 type=range list=l style="writing-mode:vertical-lr"><input id=slides43 type=range list=l style="writing-mode:vertical-rl;direction:rtl"><input id=slides44 type=range list=l style="writing-mode:sideways-lr"><input id=slides45 type=range list=l style="writing-mode:vertical-lr;appearance:none"><input id=slides46 type=range list=l style="appearance:slider-vertical"><input id=slides47 type=range list=l style="background:red"></i>
+<i class="one drawn"><input id=slides48 type=range style=""><input id=slides49 type=range style="appearance:none"><input id=slides50 type=range style="writing-mode:vertical-lr"><input id=slides51 type=range style="writing-mode:vertical-rl;direction:rtl"><input id=slides52 type=range style="writing-mode:sideways-lr"><input id=slides53 type=range style="writing-mode:vertical-lr;appearance:none"><input id=slides54 type=range style="appearance:slider-vertical"><input id=slides55 type=range style="background:red"><input id=slides56 type=range list=l style=""><input id=slides57 type=range list=l style="appearance:none"><input id=slides58 type=range list=l style="writing-mode:vertical-lr"><input id=slides59 type=range list=l style="writing-mode:vertical-rl;direction:rtl"><input id=slides60 type=range list=l style="writing-mode:sideways-lr"><input id=slides61 type=range list=l style="writing-mode:vertical-lr;appearance:none"><input id=slides62 type=range list=l style="appearance:slider-vertical"><input id=slides63 type=range list=l style="background:red"></i>
+<i class="start drawn"><input id=slides64 type=range style=""><input id=slides65 type=range style="appearance:none"><input id=slides66 type=range style="writing-mode:vertical-lr"><input id=slides67 type=range style="writing-mode:vertical-rl;direction:rtl"><input id=slides68 type=range style="writing-mode:sideways-lr"><input id=slides69 type=range style="writing-mode:vertical-lr;appearance:none"><input id=slides70 type=range style="appearance:slider-vertical"><input id=slides71 type=range style="background:red"><input id=slides72 type=range list=l style=""><input id=slides73 type=range list=l style="appearance:none"><input id=slides74 type=range list=l style="writing-mode:vertical-lr"><input id=slides75 type=range list=l style="writing-mode:vertical-rl;direction:rtl"><input id=slides76 type=range list=l style="writing-mode:sideways-lr"><input id=slides77 type=range list=l style="writing-mode:vertical-lr;appearance:none"><input id=slides78 type=range list=l style="appearance:slider-vertical"><input id=slides79 type=range list=l style="background:red"></i>
+<i class="one"><input id=slides80 type=range style="appearance:slider-vertical;writing-mode:vertical-lr"><input id=slides81 type=range style="appearance:slider-vertical;direction:rtl"><input id=slides82 type=range list=l style="appearance:slider-vertical;writing-mode:vertical-lr"><input id=slides83 type=range list=l style="appearance:slider-vertical;direction:rtl"></i>
+<i class="one"><input id=spins0 type=number style=""><input id=spins1 type=number style="appearance:none"><input id=spins2 type=number style="writing-mode:vertical-lr"><input id=spins3 type=number style="zoom:2"></i>
+<i class="start"><input id=spins4 type=number style=""><input id=spins5 type=number style="appearance:none"><input id=spins6 type=number style="writing-mode:vertical-lr"><input id=spins7 type=number style="zoom:2"></i>
+<i class="start undrawn"><input id=spins8 type=number style=""><input id=spins9 type=number style="appearance:none"><input id=spins10 type=number style="writing-mode:vertical-lr"><input id=spins11 type=number style="zoom:2"></i>
+<datalist id=e></datalist><datalist id=l><option>a</datalist>

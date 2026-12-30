@@ -1,0 +1,490 @@
+// List markers, counters and quotes: texts that depend on what comes before them in the document.
+// They are written in one walk over the flat tree once the boxes stand.
+
+import css
+import dom
+import dom::names
+import std
+import std::math
+
+// Writes every text that counts, from `top` down.
+fn (t: mut Tree)->number(d: dom::Dom, source: StyleSource, top: dom::NodeId) {
+    var n: Numbering = Numbering.new()
+    n.lists->push(NO_LIST)
+    t->number_node(d, source, mut n, top)
+}
+
+fn (t: mut Tree)->number_node(
+    d: dom::Dom,
+    source: StyleSource,
+    n: mut Numbering,
+    node: dom::NodeId,
+) {
+    if !d.is_element(node) || source.style_of(node) == 0 {
+        return
+    }
+    let s: css::Style = source.style(source.style_of(node))
+    if s.display == css::Display.None {
+        return
+    }
+    let tables: css::StyleTables = source.tables()
+    n.serial += 1
+    let me: u32 = n.serial
+    let mine: BoxId = t.box_of(node)
+    // Without a box of its own an element changes nothing.
+    let counts: bool = s.display != css::Display.Contents
+    let change: ItemChange = item_change(s, tables)
+    let is_item: bool = mine != 0 && t.has(mine, LIST_ITEM)
+    let given: ?i32 = given_number(d, node, is_item)
+    let list: usize = n.lists.len() - 1
+    let owns: bool = owns_items(d, node, s)
+    let inner: ListCount
+    if owns {
+        inner = t.initial_count(d, source, node)
+    } else {
+        inner = NO_LIST
+    }
+    // `list-item` counts without being asked, for the elements of lists.
+    let is_implicit: bool = (
+        counts
+        && !change.any
+        && (is_list_element(d, node) || d.is_html(node, names::LI) || d.is_html(node, names::DIR))
+    )
+    if counts {
+        n->change_counters(s, tables)
+    }
+    if is_implicit {
+        let known: ?i32
+        if t.recounted {
+            known = given
+        } else {
+            known = null
+        }
+        n->count_item(is_item, d.is_html(node, names::LI), known, list, inner.start)
+    }
+    let number: i32
+    if is_item {
+        number = n.lists[list]->take(change, given)
+    } else {
+        number = 0
+    }
+    let is_contained: bool = counts && contains_style(s)
+    let quotes: i32 = n.quotes
+    if is_contained {
+        n->enter_containment()
+    }
+    n.around->push(me)
+    if is_item {
+        t->write_marker(source, mut n, node, number, s)
+    }
+    let opens: bool = owns || !n.lists[list].owned
+    if opens {
+        n.lists->push(inner)
+    }
+    t->number_pseudo(source, mut n, node, Pseudo.Before)
+    if (
+        mine == 0
+        || t.kind(mine) != BoxKind.Replaced
+        || d.node(node).namespace == dom::Namespace.Svg
+    ) {
+        var c: dom::NodeId = d.flat_first_child(node)
+        for c != 0 {
+            t->number_node(d, source, mut n, c)
+            c = d.flat_next(c)
+        }
+    } else {
+        t->number_top_layer(d, source, mut n, node)
+    }
+    t->number_pseudo(source, mut n, node, Pseudo.After)
+    n.around->pop()
+    if opens {
+        n.lists->pop()
+    }
+    if is_contained {
+        n->leave_containment()
+    }
+    if contains_style(s) {
+        // For quotes an element needs no box to keep what is in it to itself.
+        n.quotes = quotes
+    }
+    if counts {
+        n->let_go_of_resets(s, tables, me)
+    }
+    if is_implicit {
+        n->let_go(LIST_ITEM_COUNTER, me)
+    }
+}
+
+// What is in an image, `object` or the like has no boxes, unless it is in the top layer.
+fn (t: mut Tree)->number_top_layer(
+    d: dom::Dom,
+    source: StyleSource,
+    n: mut Numbering,
+    node: dom::NodeId,
+) {
+    var c: dom::NodeId = d.flat_first_child(node)
+    for c != 0 {
+        if t.box_of(c) != 0 {
+            t->number_node(d, source, mut n, c)
+        } else {
+            t->number_top_layer(d, source, mut n, c)
+        }
+        c = d.flat_next(c)
+    }
+}
+
+fn (t: mut Tree)->number_pseudo(
+    source: StyleSource,
+    n: mut Numbering,
+    node: dom::NodeId,
+    which: Pseudo,
+) {
+    let id: css::StyleId = source.pseudo_of(node, which)
+    if id == 0 {
+        return
+    }
+    let s: css::Style = source.style(id)
+    if s.content <= 1 || s.display == css::Display.None {
+        return
+    }
+    let tables: css::StyleTables = source.tables()
+    n.serial += 1
+    let me: u32 = n.serial
+    let b: BoxId = t.pseudo_box(node, which)
+    if s.display != css::Display.Contents {
+        n->change_counters(s, tables)
+    }
+    let change: ItemChange = item_change(s, tables)
+    let list: usize = n.lists.len() - 1
+    if b != 0 && t.has(b, LIST_ITEM) {
+        let number: i32 = n.lists[list]->take(change, null)
+        let marker: BoxId = t.first(b)
+        if marker != 0 && t.part(marker) == Part.Marker {
+            t->write_sign(source, marker, number, s)
+        }
+    }
+    t->write_content(source, mut n, b, s)
+    if s.display != css::Display.Contents {
+        n->let_go_of_resets(s, tables, me)
+    }
+}
+
+// Writes the counters and quotes among the texts of a pseudo-element's box.
+fn (t: mut Tree)->write_content(source: StyleSource, n: mut Numbering, b: BoxId, s: css::Style) {
+    if b == 0 {
+        return
+    }
+    let tables: css::StyleTables = source.tables()
+    let items: List<css::ContentItem> = tables.contents[usize(s.content)].items.clone()
+    var c: BoxId = t.first(b)
+    for c != 0 {
+        let x: BoxNode = t.boxes[usize(c)]
+        if x.kind == BoxKind.Text && x.extra != 0 && x.data != 0 {
+            let text: String = n->content_text(tables, items[usize(x.extra - 1)], s)
+            t->write_text(c, own text)
+        }
+        c = t.next_box(c, b)
+    }
+}
+
+// Changes a generated text.
+fn (t: mut Tree)->write_text(b: BoxId, text: own String) {
+    let at: usize = usize(t.boxes[usize(b)].data)
+    if t.letters.len() > 0 && t->is_cut_from(b, text) {
+        return
+    }
+    if t.texts[at] == text {
+        return
+    }
+    t.texts[at] = own text
+    t.rewritten->push(b)
+}
+
+fn (n: mut Numbering)->content_text(
+    tables: css::StyleTables,
+    item: css::ContentItem,
+    s: css::Style,
+) String {
+    match item {
+        css::ContentItem.Counter => {
+            return counter_text(
+                n->value_of(counter_name(tables, item.name)),
+                tables.texts[usize(item.style)],
+            )
+        }
+        css::ContentItem.Counters => {
+            let name: u32 = counter_name(tables, item.name)
+            var out = ""
+            var any = false
+            n->drop_stale(name)
+            for one in n.counters {
+                if one.name != name {
+                    continue
+                }
+                if any {
+                    out->append(tables.texts[usize(item.separator)])
+                }
+                any = true
+                out->append(counter_text(one.value, tables.texts[usize(item.style)]))
+            }
+            if !any {
+                return counter_text(0, tables.texts[usize(item.style)])
+            }
+            return out
+        }
+        css::ContentItem.OpenQuote => {
+            n.quotes += 1
+            return quote_text(tables, s, n.quotes - 1, true)
+        }
+        css::ContentItem.CloseQuote => {
+            if n.quotes > 0 {
+                n.quotes -= 1
+                return quote_text(tables, s, n.quotes, false)
+            }
+            return ""
+        }
+        css::ContentItem.NoOpenQuote => {
+            n.quotes += 1
+            return ""
+        }
+        css::ContentItem.NoCloseQuote => {
+            if n.quotes > 0 {
+                n.quotes -= 1
+            }
+            return ""
+        }
+        _ => return ""
+    }
+}
+
+fn quote_text(tables: css::StyleTables, s: css::Style, level: i32, opens: bool) String {
+    let quotes: css::Quotes = tables.quotes[usize(s.quotes)]
+    if quotes.none {
+        return ""
+    }
+    if quotes.pairs.len() == 0 {
+        if level == 0 {
+            if opens {
+                return "\u{201C}"
+            }
+            return "\u{201D}"
+        }
+        if opens {
+            return "\u{2018}"
+        }
+        return "\u{2019}"
+    }
+    let pair: usize = math::min(usize(level), quotes.pairs.len() / 2 - 1)
+    return tables.texts[usize(quotes.pairs[pair * 2 + usize(!opens)])].clone()
+}
+
+// ---- Markers
+
+// The box of a list item's `::marker`: beside the item, or first on its line.
+fn (t: mut Tree)->build_marker(
+    source: StyleSource,
+    contents: Contents,
+    fonts: mut Fonts,
+    b: mut Builder,
+    node: dom::NodeId,
+    item: BoxId,
+) {
+    let id: css::StyleId = source.pseudo_of(node, Pseudo.Marker)
+    if id == 0 {
+        return
+    }
+    let mine: css::Style = source.style(source.style_of(node))
+    let own_style: u32 = t->style_index_of(id, source, mut fonts)
+    let content: u32 = source.style(id).content
+    let marker: BoxId = t->make_marker(
+        source,
+        contents,
+        mut b,
+        node,
+        item,
+        mine,
+        content,
+        own_style,
+    )
+    if marker != 0 {
+        t.pseudos->put(pseudo_key(node, Part.Marker), marker)
+    }
+}
+
+// The marker of `item`, whose style is `mine`, or 0 when it has none.
+fn (t: mut Tree)->make_marker(
+    source: StyleSource,
+    contents: Contents,
+    b: mut Builder,
+    node: dom::NodeId,
+    item: BoxId,
+    mine: css::Style,
+    content: u32,
+    own_style: u32,
+) BoxId {
+    let kind: String = source.tables().texts[usize(mine.list_style_type)]
+    let image: ?Natural = contents.marker_image(source.tables(), mine)
+    if content == 1 || (content == 0 && mine.list_style_type == 0 && image == null) {
+        return 0
+    }
+    let marker: BoxId
+    if has_inside_marker(mine) {
+        let style: u32 = t->marker_style(source, contents, mine, content, own_style)
+        marker = t->new_box(BoxKind.Inline, Part.Marker, node, style)
+    } else {
+        marker = t->new_box(BoxKind.Block, Part.Marker, node, own_style)
+        t.boxes[usize(marker)].flags |= OUTSIDE_MARKER | NEW_CONTEXT
+    }
+    t->link(item, marker)
+    if content > 1 {
+        t->build_content(source, contents, mut b, node, content, marker)
+    } else if image != null {
+        // One without a size of its own is as large as a disc's line is high.
+        let side: i32 = i32(t.style(marker).metrics.ascent) * 64 / 2
+        let natural: Natural = image.zoomed(t.style(marker).zoom).in_square(side)
+        t.shown_images->put(
+            t->build_atom(node, marker, ANONYMOUS_ATOM, natural),
+            mine.list_style_image,
+        )
+    } else {
+        b.has_generated = true
+        if mine.list_style_image != 0 {
+            t.shown_images->put(marker, mine.list_style_image)
+        }
+        if !is_symbol_style(kind) {
+            t->count_text(t->build_generated(node, marker, ""))
+        } else {
+            t->build_sign(node, marker, kind)
+        }
+    }
+    t->finish_children_of(marker)
+    return marker
+}
+
+// The image that stands for an item's sign, null for none and one that isn't there.
+fn (c: Contents).marker_image(tables: css::StyleTables, item: css::Style) ?Natural {
+    if item.list_style_image == 0 {
+        return null
+    }
+    let known: ?Natural = c.picture(tables, item.list_style_image)
+    if known == null && c.is_loading(tables, item.list_style_image) {
+        return Natural.px(0.0, 0.0)
+    }
+    return known
+}
+
+// The drawn sign of a marker, a text for whoever reads it.
+fn (t: mut Tree)->build_sign(node: dom::NodeId, marker: BoxId, kind: String) {
+    let text: BoxId = t->build_generated(node, marker, "${counter_text(0, kind)} ")
+    t.boxes[usize(text)].flags |= SYMBOL
+    let s: BoxStyle = t.style(marker)
+    let width: i32
+    let start: i32
+    if is_disclosure(kind) {
+        width = i32(f64(s.font.px()) * 0.66 * 64.0)
+        start = -width - 8 * 64
+    } else {
+        width = s.symbol_width()
+        start = -(i32(s.metrics.ascent) * 2 / 3) * 64 - 8 * 64
+    }
+    let sign: ListSign
+    match kind {
+        "circle" => sign = ListSign.Circle
+        "square" => sign = ListSign.Square
+        "disclosure-open" => sign = ListSign.Open
+        "disclosure-closed" => sign = ListSign.Closed
+        _ => sign = ListSign.Disc
+    }
+    t.symbols->put(marker, SymbolMarker{ sign: sign, width: width, start: start })
+}
+
+pub enum ListSign implements std::Equality {
+    Disc,
+    Circle,
+    Square,
+    // The triangles of a `summary`.
+    Open,
+    Closed,
+}
+
+// The measures of a disc, circle, square or disclosure marker, in 1/64 px.
+pub struct SymbolMarker implements std::Equality {
+    pub sign: ListSign,
+    pub width: i32,
+    // Where one outside its item starts, from the item's content edge.
+    pub start: i32,
+}
+
+// The style of a marker's box: one on the first line has margins that its own style knows nothing
+// of. `inline list-item` has no place for a marker outside.
+fn has_inside_marker(item: css::Style) bool {
+    return item.list_style_inside || item.display == css::Display.Inline
+}
+
+fn (t: mut Tree)->marker_style(
+    source: StyleSource,
+    contents: Contents,
+    item: css::Style,
+    content: u32,
+    own_style: u32,
+) u32 {
+    if !has_inside_marker(item) || content != 0 {
+        return own_style
+    }
+    if contents.marker_image(source.tables(), item) != null {
+        return t->anonymous_style(own_style, INSIDE_IMAGE)
+    }
+    let kind: String = source.tables().texts[usize(item.list_style_type)]
+    if is_disclosure(kind) {
+        return t->anonymous_style(own_style, INSIDE_DISCLOSURE)
+    }
+    if is_symbol_style(kind) {
+        return t->anonymous_style(own_style, INSIDE_SYMBOL)
+    }
+    return own_style
+}
+
+fn (t: mut Tree)->write_marker(
+    source: StyleSource,
+    n: mut Numbering,
+    node: dom::NodeId,
+    value: i32,
+    item: css::Style,
+) {
+    let marker: BoxId = t.pseudo_box(node, Pseudo.Marker)
+    if marker == 0 {
+        return
+    }
+    let s: css::Style = source.style(source.pseudo_of(node, Pseudo.Marker))
+    if s.content > 1 {
+        t->write_content(source, mut n, marker, s)
+    } else {
+        t->write_sign(source, marker, value, item)
+    }
+}
+
+// The number, or what `list-style-type` has in its place.
+fn (t: mut Tree)->write_sign(source: StyleSource, marker: BoxId, value: i32, item: css::Style) {
+    let text: BoxId = t.first(marker)
+    if text == 0 || t.kind(text) != BoxKind.Text {
+        return
+    }
+    let kind: String = source.tables().texts[usize(item.list_style_type)]
+    if kind.starts_with("\"") && kind.len() >= 2 {
+        t->write_text(text, kind[1..<(kind.len() - 1)].clone())
+    } else {
+        t->write_text(text, "${counter_text(value, kind)}${counter_style(kind).suffix}")
+    }
+}
+
+// `ListMarker::InlineMarginsForOutside`: where an outside marker starts.
+fn (t: Tree).marker_offset(m: BoxId, inline_size: i32) i32 {
+    let symbol: ?SymbolMarker = t.symbols.get(m)
+    if symbol != null {
+        return symbol.start
+    }
+    if t.first(m) != 0 && t.kind(t.first(m)) == BoxKind.Replaced {
+        return -inline_size - 7 * 64
+    }
+    return -inline_size
+}

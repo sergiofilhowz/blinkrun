@@ -1,0 +1,679 @@
+import jsvm
+import std::math
+
+// Turning what scripts give into dates, times, zones and durations: the `ToTemporal…` operations.
+// Each reads the options where the standard does, between the fields and the check of their values.
+
+// `ToTemporalTimeZoneIdentifier`.
+pub fn to_zone(vm: mut Vm, v: Value) TimeZone!Thrown {
+    if is_kind(vm, v, C_ZONED) {
+        return zoned_of(vm, v).zone
+    }
+    if !v.is_string() {
+        return fail_type(mut vm, "Time zone must be string or ZonedDateTime object.")
+    }
+    return try zone_from_text(mut vm, vm.text(v))
+}
+
+fn zone_from_text(vm: mut Vm, text: String) TimeZone!Thrown {
+    var id: String = text.clone()
+    if !is_zone_name(text) && offset_minutes(text) == null {
+        let p: ?Parsed = parse_any(text)
+        if p == null {
+            return fail(mut vm, "Not a valid time zone string")
+        }
+        if p.zone != "" {
+            id = p.zone.clone()
+        } else if p.utc {
+            id = "UTC"
+        } else if p.has_offset && !p.offset_has_seconds {
+            id = offset_text(p.offset / NANOS)
+        } else {
+            return fail(mut vm, "Not a valid time zone string")
+        }
+    }
+    let zone: ?TimeZone = zone_of(mut vm, id)
+    if zone == null {
+        return fail(mut vm, "Not a valid time zone string")
+    }
+    return zone
+}
+
+// `CanonicalizeCalendar`.
+fn calendar_named(vm: mut Vm, name: String) Calendar!Thrown {
+    if name == "" {
+        return Calendar.Iso
+    }
+    let c: ?Calendar = Calendar.named(name)
+    if c == null {
+        return fail(mut vm, "unknown calendar")
+    }
+    return c
+}
+
+// `ToTemporalCalendarIdentifier`: a name, or a string with one in it.
+pub fn to_calendar(vm: mut Vm, v: Value) Calendar!Thrown {
+    let own_one: ?Calendar = calendar_slot(vm, v)
+    if own_one != null {
+        return own_one
+    }
+    if !v.is_string() {
+        return fail_type(mut vm, "Calendar must be string.")
+    }
+    let text: String = vm.text(v)
+    let p: ?Parsed = parse_any(text)
+    if p != null {
+        return try calendar_named(mut vm, p.calendar)
+    }
+    let c: ?Calendar = Calendar.named(text)
+    if c == null {
+        return fail(mut vm, "Invalid calendar string")
+    }
+    return c
+}
+
+// `GetTemporalCalendarIdentifierWithISODefault`.
+fn calendar_of(vm: mut Vm, host: mut Host, o: Value) Calendar!Thrown {
+    let own_one: ?Calendar = calendar_slot(vm, o)
+    if own_one != null {
+        return own_one
+    }
+    let v: Value = try vm->get_named(mut host, o, "calendar")
+    if v.is_undefined() {
+        return Calendar.Iso
+    }
+    return try to_calendar(mut vm, v)
+}
+
+fn (p: Parsed).days() i64 {
+    return Day{ year: p.year, month: p.month, day: p.day }.days()
+}
+
+// `reason` is what Chromium's parser says of the string, if it was found.
+fn bad_text(vm: mut Vm, reason: String, what: String) Thrown {
+    if reason.len() > 0 {
+        return fail(mut vm, reason)
+    }
+    return fail(mut vm, "Invalid ${what} string.")
+}
+
+// ---- dates and times -------------------------------------------------------------------
+
+pub fn to_date(vm: mut Vm, host: mut Host, v: Value, options: Value, who: String) Dated!Thrown {
+    if v.is_object() {
+        let out: Dated
+        match vm.internal_class(v) {
+            C_DATE => out = dated(vm, v)
+            C_ZONED => {
+                let z: Zoned = zoned_of(vm, v)
+                out = Dated{ days: z.local(vm).days, calendar: z.calendar }
+            }
+            C_DATE_TIME => {
+                let l: Local = local_of(vm, v)
+                out = Dated{ days: l.at.days, calendar: l.calendar }
+            }
+            _ => {
+                let c: Calendar = try calendar_of(mut vm, mut host, v)
+                let f: Fields = try read_fields(mut vm, mut host, v, c, F_DATE)
+                let bag: Value = try options_object(mut vm, options, "overflow")
+                let reject: bool = try rejects(mut vm, mut host, bag, who)
+                if f.lacks_date() {
+                    return fail_type(mut vm, "Invalid PlainDate fields provided.")
+                }
+                let days: i64 = try f.days(mut vm, c, F_DATE, reject)
+                if !is_date_in_limits(days) {
+                    return date_out_of_range(mut vm)
+                }
+                return Dated{ days: days, calendar: c }
+            }
+        }
+        let bag: Value = try options_object(mut vm, options, "overflow")
+        try rejects(mut vm, mut host, bag, who)
+        return out
+    }
+    if !v.is_string() {
+        return fail_type(mut vm, "Date argument must be object or string.")
+    }
+    let p: ?Parsed = parse_date_time(vm.text(v))
+    if p == null || p.utc {
+        return bad_text(mut vm, date_reason(vm.text(v)), "date")
+    }
+    let c: Calendar = try calendar_named(mut vm, p.calendar)
+    let bag: Value = try options_object(mut vm, options, "overflow")
+    try rejects(mut vm, mut host, bag, who)
+    let days: i64 = p.days()
+    if !is_date_in_limits(days) {
+        return date_out_of_range(mut vm)
+    }
+    return Dated{ days: days, calendar: c }
+}
+
+pub fn to_time(vm: mut Vm, host: mut Host, v: Value, options: Value, who: String) i64!Thrown {
+    if v.is_object() {
+        let time: i64
+        match vm.internal_class(v) {
+            C_TIME => time = time_of(vm, v)
+            C_ZONED => time = zoned_of(vm, v).local(vm).time
+            C_DATE_TIME => time = local_of(vm, v).at.time
+            _ => {
+                let parts: [6]?i64 = try read_time(mut vm, mut host, v)
+                let bag: Value = try options_object(mut vm, options, "overflow")
+                let reject: bool = try rejects(mut vm, mut host, bag, who)
+                var f: Fields = Fields.new()
+                f.time = parts
+                return try f.time_of_day(mut vm, reject)
+            }
+        }
+        let bag: Value = try options_object(mut vm, options, "overflow")
+        try rejects(mut vm, mut host, bag, who)
+        return time
+    }
+    if !v.is_string() {
+        return fail_type(mut vm, "Time argument must be object or string.")
+    }
+    let p: ?Parsed = parse_time(vm.text(v))
+    if p == null {
+        let reason: String = time_reason(vm.text(v))
+        if reason.len() > 0 {
+            return fail(mut vm, reason)
+        }
+        return fail(mut vm, "PlainTime can only be parsed from strings with a time component.")
+    }
+    let bag: Value = try options_object(mut vm, options, "overflow")
+    try rejects(mut vm, mut host, bag, who)
+    return p.time
+}
+
+// `ToTemporalTimeRecord`: some field has to be there.
+pub fn read_time(vm: mut Vm, host: mut Host, o: Value) [6]?i64!Thrown {
+    let f: Fields = try read_fields(mut vm, mut host, o, Calendar.Iso, F_TIME)
+    for n in f.time {
+        if n != null {
+            return f.time
+        }
+    }
+    return fail_type(mut vm, "Must specify at least one time field.")
+}
+
+pub fn to_date_time(
+    vm: mut Vm,
+    host: mut Host,
+    v: Value,
+    options: Value,
+    who: String,
+) Local!Thrown {
+    if v.is_object() {
+        let out: Local
+        match vm.internal_class(v) {
+            C_DATE_TIME => out = local_of(vm, v)
+            C_ZONED => {
+                let z: Zoned = zoned_of(vm, v)
+                out = Local{ at: z.local(vm), calendar: z.calendar }
+            }
+            C_DATE => {
+                let d: Dated = dated(vm, v)
+                out = Local{ at: Moment{ days: d.days, time: 0 }, calendar: d.calendar }
+            }
+            _ => {
+                let c: Calendar = try calendar_of(mut vm, mut host, v)
+                let f: Fields = try read_fields(mut vm, mut host, v, c, F_DATE | F_TIME)
+                let bag: Value = try options_object(mut vm, options, "overflow")
+                let reject: bool = try rejects(mut vm, mut host, bag, who)
+                return Local{ at: try f.moment(mut vm, c, reject), calendar: c }
+            }
+        }
+        let bag: Value = try options_object(mut vm, options, "overflow")
+        try rejects(mut vm, mut host, bag, who)
+        if !out.at.is_in_limits() {
+            return date_out_of_range(mut vm)
+        }
+        return out
+    }
+    if !v.is_string() {
+        return fail_type(mut vm, "DateTime argument must be object or string.")
+    }
+    let p: ?Parsed = parse_date_time(vm.text(v))
+    if p == null || p.utc {
+        return bad_text(mut vm, date_reason(vm.text(v)), "date and time")
+    }
+    let c: Calendar = try calendar_named(mut vm, p.calendar)
+    let bag: Value = try options_object(mut vm, options, "overflow")
+    try rejects(mut vm, mut host, bag, who)
+    let at = Moment{ days: p.days(), time: math::max(p.time, 0) }
+    if !at.is_in_limits() {
+        return date_out_of_range(mut vm)
+    }
+    return Local{ at: at, calendar: c }
+}
+
+// `InterpretTemporalDateTimeFields`.
+pub fn (f: Fields).moment(vm: mut Vm, c: Calendar, reject: bool) Moment!Thrown {
+    let at: Moment = try f.any_moment(mut vm, c, reject)
+    if !at.is_in_limits() {
+        return date_out_of_range(mut vm)
+    }
+    return at
+}
+
+// The same with the midnight that starts the first date there is, which no PlainDateTime can be.
+fn (f: Fields).any_moment(vm: mut Vm, c: Calendar, reject: bool) Moment!Thrown {
+    let days: i64 = try f.days(mut vm, c, F_DATE, reject)
+    return Moment{ days: days, time: try f.time_of_day(mut vm, reject) }
+}
+
+pub fn to_instant(vm: mut Vm, host: mut Host, v: Value) Span!Thrown {
+    var text: Value = v
+    if v.is_object() {
+        if is_kind(vm, v, C_INSTANT) || is_kind(vm, v, C_ZONED) {
+            return span_of(vm, v)
+        }
+        text = try vm->to_primitive(mut host, v, jsvm::Hint.Text)
+    }
+    if !text.is_string() {
+        return fail_type(mut vm, "Instant argument must be Instant or string.")
+    }
+    let p: ?Parsed = parse_date_time(vm.text(text))
+    if p == null {
+        return bad_text(mut vm, date_reason(vm.text(text)), "instant")
+    }
+    if p.time < 0 || (!p.utc && !p.has_offset) {
+        return fail(mut vm, "Required fields missing from Instant string.")
+    }
+    let local = Moment{ days: p.days(), time: p.time }
+    let at: Span = local.as_utc() - Span.of(0, p.offset)
+    if !at.is_instant() {
+        return fail(mut vm, "Nanoseconds out of range.")
+    }
+    return at
+}
+
+// ---- zoned -----------------------------------------------------------------------------
+
+// Where an instant comes from: the wall clock alone, an exact time, or a clock with an offset.
+pub const BY_WALL: u32 = 0
+
+pub const BY_EXACT: u32 = 1
+
+pub const BY_OFFSET: u32 = 2
+
+pub struct Placing {
+    pub how: u32,
+    pub offset: i64,
+    // Whether the offset may be the zone's rounded to minutes.
+    pub by_minutes: bool,
+    pub gap: usize,
+    pub offsets: usize,
+    // A date alone, which starts when its day does.
+    pub starts_day: bool,
+}
+
+// `InterpretISODateTimeOffset`.
+pub fn place(vm: mut Vm, zone: TimeZone, local: Moment, p: Placing) Span!Thrown {
+    if p.starts_day {
+        if !is_date_in_limits(local.days) {
+            return date_out_of_range(mut vm)
+        }
+        return try checked_instant(mut vm, zone.start_of_day(vm, local.days))
+    }
+    if !local.is_in_limits() {
+        return date_out_of_range(mut vm)
+    }
+    if p.how == BY_EXACT || (p.how == BY_OFFSET && p.offsets == OFFSET_USE) {
+        if local.days < FIRST_DAY + 1 && p.offset >= 0 {
+            return fail(mut vm, "Nanoseconds out of range.")
+        }
+        return try checked_instant(mut vm, local.as_utc() - Span.of(0, p.offset))
+    }
+    if p.how == BY_OFFSET && p.offsets != OFFSET_IGNORE {
+        if local.days < FIRST_DAY + 1 {
+            return date_out_of_range(mut vm)
+        }
+        let at: ?Span = zone.instant_with(vm, local, p.offset, p.by_minutes)
+        if at != null {
+            return try checked_instant(mut vm, at)
+        }
+        if p.offsets == OFFSET_REJECT {
+            return fail(mut vm, "Offsets could not be determined without disambiguation")
+        }
+    }
+    return try instant_in(mut vm, zone, local, p.gap)
+}
+
+fn checked_instant(vm: mut Vm, at: Span) Span!Thrown {
+    if !at.is_instant() {
+        return fail(mut vm, "Nanoseconds out of range.")
+    }
+    return at
+}
+
+// The instant of a local time in a zone, by the rule for skipped and repeated times.
+pub fn instant_in(vm: mut Vm, zone: TimeZone, local: Moment, gap: usize) Span!Thrown {
+    let at: ?Span = zone.instant(vm, local, gap)
+    if at == null {
+        return fail(mut vm, "Reject disambiguation: the local time is skipped or repeated")
+    }
+    return try checked_instant(mut vm, at)
+}
+
+pub fn to_zoned(vm: mut Vm, host: mut Host, v: Value, options: Value, who: String) Zoned!Thrown {
+    if v.is_object() {
+        if is_kind(vm, v, C_ZONED) {
+            let bag: Value = try options_object(mut vm, options, "disambiguation")
+            try disambiguation(mut vm, mut host, bag, who)
+            try offset_option(mut vm, mut host, bag, OFFSET_REJECT, who)
+            try rejects(mut vm, mut host, bag, who)
+            return zoned_of(vm, v)
+        }
+        let c: Calendar = try calendar_of(mut vm, mut host, v)
+        let wanted: u32 = F_DATE | F_TIME | F_OFFSET | F_ZONE | F_ZONE_NEEDED
+        let f: Fields = try read_fields(mut vm, mut host, v, c, wanted)
+        let bag: Value = try options_object(mut vm, options, "disambiguation")
+        let gap: usize = try disambiguation(mut vm, mut host, bag, who)
+        let offsets: usize = try offset_option(mut vm, mut host, bag, OFFSET_REJECT, who)
+        let reject: bool = try rejects(mut vm, mut host, bag, who)
+        let local: Moment = try f.moment(mut vm, c, reject)
+        let zone: TimeZone = f.zone.clone() ?? system_zone(mut vm)
+        let at: Span = try place(
+            mut vm,
+            zone,
+            local,
+            Placing{
+                how: i64_to_how(f.offset != null),
+                offset: f.offset ?? 0,
+                by_minutes: false,
+                gap: gap,
+                offsets: offsets,
+                starts_day: false,
+            },
+        )
+        return Zoned{ at: at, calendar: c, zone: own zone }
+    }
+    if !v.is_string() {
+        return fail_type(mut vm, "ZonedDateTime argument must be object or string.")
+    }
+    let p: ?Parsed = parse_date_time(vm.text(v))
+    if p == null {
+        return bad_text(mut vm, date_reason(vm.text(v)), "zoned date time")
+    }
+    if p.zone == "" {
+        return fail(mut vm, "Time zone annotation is required for parsing a zoned date time.")
+    }
+    let zone: TimeZone = try zone_from_text(mut vm, p.zone)
+    let c: Calendar = try calendar_named(mut vm, p.calendar)
+    let bag: Value = try options_object(mut vm, options, "disambiguation")
+    let gap: usize = try disambiguation(mut vm, mut host, bag, who)
+    let offsets: usize = try offset_option(mut vm, mut host, bag, OFFSET_REJECT, who)
+    try rejects(mut vm, mut host, bag, who)
+    let at: Span = try place_parsed(mut vm, zone, p, gap, offsets)
+    return Zoned{ at: at, calendar: c, zone: own zone }
+}
+
+fn i64_to_how(has_offset: bool) u32 {
+    if has_offset {
+        return BY_OFFSET
+    }
+    return BY_WALL
+}
+
+fn place_parsed(vm: mut Vm, zone: TimeZone, p: Parsed, gap: usize, offsets: usize) Span!Thrown {
+    var how: u32 = i64_to_how(p.has_offset)
+    if p.utc {
+        how = BY_EXACT
+    }
+    return try place(
+        mut vm,
+        zone,
+        Moment{ days: p.days(), time: math::max(p.time, 0) },
+        Placing{
+            how: how,
+            offset: p.offset,
+            by_minutes: !p.offset_has_seconds,
+            gap: gap,
+            offsets: offsets,
+            starts_day: p.time < 0,
+        },
+    )
+}
+
+// ---- year and month, month and day -----------------------------------------------------
+
+pub fn to_year_month(
+    vm: mut Vm,
+    host: mut Host,
+    v: Value,
+    options: Value,
+    who: String,
+) Dated!Thrown {
+    if v.is_object() {
+        if is_kind(vm, v, C_YEAR_MONTH) {
+            let bag: Value = try options_object(mut vm, options, "overflow")
+            try rejects(mut vm, mut host, bag, who)
+            return dated(vm, v)
+        }
+        let c: Calendar = try calendar_of(mut vm, mut host, v)
+        let f: Fields = try read_fields(mut vm, mut host, v, c, F_YEAR | F_MONTH)
+        let bag: Value = try options_object(mut vm, options, "overflow")
+        let reject: bool = try rejects(mut vm, mut host, bag, who)
+        let days: i64 = try f.days(mut vm, c, F_YEAR | F_MONTH, reject)
+        return try checked_month(mut vm, days, c)
+    }
+    if !v.is_string() {
+        return fail_type(mut vm, "YearMonth argument must be object or string.")
+    }
+    let p: ?Parsed = parse_year_month(vm.text(v))
+    if p == null {
+        return bad_text(mut vm, year_month_reason(vm.text(v)), "year and month")
+    }
+    let c: Calendar = try calendar_named(mut vm, p.calendar)
+    let bag: Value = try options_object(mut vm, options, "overflow")
+    try rejects(mut vm, mut host, bag, who)
+    let from: Dated = try checked_month(mut vm, p.days(), c)
+    return try checked_month(mut vm, c.month_start(from.days), c)
+}
+
+// The first day of the month of a day.
+pub fn (c: Calendar).month_start(days: i64) i64 {
+    return days - c.date_of(days).day + 1
+}
+
+// `ISOYearMonthWithinLimits`.
+pub fn checked_month(vm: mut Vm, days: i64, c: Calendar) Dated!Thrown {
+    if days < FIRST_DAY - 18 || days > LAST_DAY + 17 {
+        return fail(mut vm, "YearMonth was not valid.")
+    }
+    return Dated{ days: days, calendar: c }
+}
+
+pub fn to_month_day(
+    vm: mut Vm,
+    host: mut Host,
+    v: Value,
+    options: Value,
+    who: String,
+) Dated!Thrown {
+    if v.is_object() {
+        if is_kind(vm, v, C_MONTH_DAY) {
+            let bag: Value = try options_object(mut vm, options, "overflow")
+            try rejects(mut vm, mut host, bag, who)
+            return dated(vm, v)
+        }
+        let c: Calendar = try calendar_of(mut vm, mut host, v)
+        let f: Fields = try read_fields(mut vm, mut host, v, c, F_DATE)
+        let bag: Value = try options_object(mut vm, options, "overflow")
+        let reject: bool = try rejects(mut vm, mut host, bag, who)
+        return Dated{ days: try f.month_day(mut vm, c, reject), calendar: c }
+    }
+    if !v.is_string() {
+        return fail_type(mut vm, "MonthDay argument must be object or string.")
+    }
+    let p: ?Parsed = parse_month_day(vm.text(v))
+    if p == null {
+        return bad_text(mut vm, month_day_reason(vm.text(v)), "month and day")
+    }
+    let c: Calendar = try calendar_named(mut vm, p.calendar)
+    let bag: Value = try options_object(mut vm, options, "overflow")
+    try rejects(mut vm, mut host, bag, who)
+    if c == Calendar.Iso {
+        let day = Day{ year: 1972, month: p.month, day: p.day }
+        return Dated{ days: day.days(), calendar: c }
+    }
+    let days: i64 = p.days()
+    if !is_date_in_limits(days) {
+        return date_out_of_range(mut vm)
+    }
+    let f: Fields = c.fields_of(days, F_MONTH | F_DAY)
+    return Dated{ days: try f.month_day(mut vm, c, false), calendar: c }
+}
+
+// ---- durations -------------------------------------------------------------------------
+
+// Where the units stand in the order of the alphabet, in which bags are read.
+const SORTED_UNITS: [10]i32 = [
+    DAY,
+    HOUR,
+    MICROSECOND,
+    MILLISECOND,
+    MINUTE,
+    MONTH,
+    NANOSECOND,
+    SECOND,
+    WEEK,
+    YEAR,
+]
+
+// `ToTemporalPartialDurationRecord` over another duration, for `with`.
+pub fn duration_with(vm: mut Vm, host: mut Host, o: Value, base: Duration) Duration!Thrown {
+    if !o.is_object() {
+        return fail_type(mut vm, "Duration argument must be Duration or string.")
+    }
+    var out: Duration = base
+    var any = false
+    for unit in SORTED_UNITS {
+        let v: Value = try vm->get_named(mut host, o, "${UNIT_NAMES[usize(unit)]}s")
+        if !v.is_undefined() {
+            any = true
+            out.parts[usize(unit)] = try integral(mut vm, mut host, v)
+        }
+    }
+    if !any {
+        return fail_type(mut vm, "Did not provide any valid Duration fields.")
+    }
+    return try checked_duration(mut vm, out)
+}
+
+pub fn checked_duration(vm: mut Vm, d: Duration) Duration!Thrown {
+    if !d.is_valid() {
+        return fail(mut vm, "Duration was not valid.")
+    }
+    return d
+}
+
+pub fn to_duration(vm: mut Vm, host: mut Host, v: Value) Duration!Thrown {
+    if v.is_object() {
+        if is_kind(vm, v, C_DURATION) {
+            return duration_of(vm, v)
+        }
+        return try duration_with(mut vm, mut host, v, Duration.zero())
+    }
+    if !v.is_string() {
+        return fail_type(mut vm, "Duration argument must be Duration or string.")
+    }
+    let d: ?Duration = parse_duration(vm.text(v))
+    if d == null {
+        return fail(mut vm, duration_reason(vm.text(v)))
+    }
+    return try checked_duration(mut vm, d)
+}
+
+// `GetTemporalRelativeToOption`: where a duration starts, or none.
+pub fn relative_to(vm: mut Vm, host: mut Host, options: Value) ?Origin!Thrown {
+    if options.is_undefined() {
+        return null
+    }
+    let v: Value = try vm->get_named(mut host, options, "relativeTo")
+    if v.is_undefined() {
+        return null
+    }
+    if v.is_object() {
+        match vm.internal_class(v) {
+            C_ZONED => {
+                let z: Zoned = zoned_of(vm, v)
+                return Origin.zoned(vm, z.calendar, z.at, z.zone)
+            }
+            C_DATE => return dated(vm, v).origin()
+            C_DATE_TIME => {
+                let l: Local = local_of(vm, v)
+                return Dated{ days: l.at.days, calendar: l.calendar }.origin()
+            }
+            _ => {}
+        }
+        let c: Calendar = try calendar_of(mut vm, mut host, v)
+        let wanted: u32 = F_DATE | F_TIME | F_OFFSET | F_ZONE
+        let f: Fields = try read_fields(mut vm, mut host, v, c, wanted)
+        let local: Moment = try f.any_moment(mut vm, c, false)
+        if f.zone == null {
+            return Dated{ days: local.days, calendar: c }.origin()
+        }
+        let at: Span = try place(
+            mut vm,
+            f.zone,
+            local,
+            Placing{
+                how: i64_to_how(f.offset != null),
+                offset: f.offset ?? 0,
+                by_minutes: false,
+                gap: COMPATIBLE,
+                offsets: OFFSET_REJECT,
+                starts_day: false,
+            },
+        )
+        return Origin.zoned(vm, c, at, f.zone)
+    }
+    if !v.is_string() {
+        return fail_type(mut vm, "relativeTo must be object or string.")
+    }
+    let p: ?Parsed = parse_date_time(vm.text(v))
+    if p == null || (p.zone == "" && p.utc) {
+        return bad_text(mut vm, date_reason(vm.text(v)), "relativeTo")
+    }
+    if p.zone == "" {
+        let c: Calendar = try calendar_named(mut vm, p.calendar)
+        let days: i64 = p.days()
+        if !is_date_in_limits(days) {
+            return date_out_of_range(mut vm)
+        }
+        return Dated{ days: days, calendar: c }.origin()
+    }
+    let zone: TimeZone = try zone_from_text(mut vm, p.zone)
+    let c: Calendar = try calendar_named(mut vm, p.calendar)
+    let at: Span = try place_parsed(mut vm, zone, p, COMPATIBLE, OFFSET_REJECT)
+    return Origin.zoned(vm, c, at, zone)
+}
+
+pub fn (d: Dated).origin() Origin {
+    return Origin.plain(d.calendar, Moment{ days: d.days, time: 0 })
+}
+
+// `IsPartialTemporalObject`: a plain bag for `with`.
+pub fn check_bag(vm: mut Vm, host: mut Host, v: Value) !Thrown {
+    let text: String = "Argument to with() must contain some date/time fields."
+    if (
+        !v.is_object()
+        || (
+            vm.internal_class(v) >= C_DATE
+            && vm.internal_class(v) <= C_MONTH_DAY
+            && vm.internal_class(v) != C_DURATION
+            && vm.internal_class(v) != C_INSTANT
+        )
+    ) {
+        return fail_type(mut vm, text)
+    }
+    let c: Value = try vm->get_named(mut host, v, "calendar")
+    if !c.is_undefined() {
+        return fail_type(mut vm, text)
+    }
+    let z: Value = try vm->get_named(mut host, v, "timeZone")
+    if !z.is_undefined() {
+        return fail_type(mut vm, text)
+    }
+}

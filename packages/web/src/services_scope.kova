@@ -1,0 +1,441 @@
+import dom
+import jsvm
+import std::mem
+
+// A service worker seen from within: how its script begins, its events and how long they last, and
+// its members.
+
+pub struct ServiceScope {
+    // Its number, 0 for every other page.
+    pub version: u32,
+    pub registration: u32,
+    pub compares: bool,
+    pub errands: List<Errand>,
+    // Events that are being dispatched or that somebody still waits for, by number.
+    pub extended: Map<u32, ExtendedEvent>,
+    pub clients: Slab<ClientState>,
+    // What `importScripts` got while it was installed: later it gets nothing else.
+    pub imported: Map<String, String>,
+    // While `update()` compares what it imports: the main script, how many are still to come, and
+    // whether one is new.
+    pub main: String = "",
+    pub checks: u32 = 0,
+    pub differs: bool = false,
+    // The imported scripts that `update()` couldn't have: should the new version want one, it gets
+    // none either.
+    pub missing: List<String> = List<String>.new(),
+    // Promises of `skipWaiting()`.
+    pub skips: List<jsvm::Value> = List<jsvm::Value>.new(),
+}
+
+pub fn ServiceScope.new() ServiceScope {
+    return ServiceScope{
+        version: 0,
+        registration: 0,
+        compares: false,
+        errands: List<Errand>.new(),
+        extended: Map<u32, ExtendedEvent>.new(),
+        clients: Slab<ClientState>.new(),
+        imported: Map<String, String>.new(),
+        ..
+    }
+}
+
+// `waitUntil` keeps an event going.
+pub struct ExtendedEvent {
+    pub errand: Errand,
+    pub dispatching: bool = true,
+    // How many promises are still open.
+    pub waits: u32 = 0,
+    pub failed: bool = false,
+    // `respondWith` was called.
+    pub answered: bool = false,
+    pub handled: jsvm::Value = jsvm::UNDEFINED,
+    // `preventDefault()`.
+    pub canceled: bool = false,
+}
+
+pub struct ClientState {
+    pub document: u32,
+    pub id: String,
+    pub address: String,
+    pub kind: String,
+    pub frame_kind: String,
+    pub focused: bool,
+}
+
+pub const STEP_ERRAND: u32 = 2015
+
+const INTERNAL_WAITED: u32 = 2016
+
+const INTERNAL_WAIT_FAILED: u32 = 2017
+
+const INTERNAL_WAIT_OVER: u32 = 2023
+
+const INTERNAL_WAIT_LOST: u32 = 2024
+
+// ---- errands --------------------------------------------------------------------------------------------------------------------
+
+// Takes what there is to do for it, each a task of its own.
+fn (p: mut Page)->take_errands() {
+    let version: u32 = p.data.service.version
+    if p.data.scope.begins {
+        return
+    }
+    var i: usize = 0
+    for i < p.shared.services.errands.len() {
+        let it: Errand = p.shared.services.errands[i]
+        if it.version() != version || !p.shared.services.can_do(it) {
+            i += 1
+            continue
+        }
+        p.data.service.errands->push(p.shared.services.errands->remove_at(i))
+        p->post(STEP_ERRAND, 0, 0, jsvm::UNDEFINED)
+    }
+}
+
+fn (p: mut Page)->run_errand(vm: mut jsvm::Vm) {
+    let next: ?Errand = p.data.service.errands->pop_first()
+    if next == null {
+        return
+    }
+    let errand: Errand = next
+    let id: u32 = p.shared->take_id()
+    let event: u32
+    match errand {
+        Errand.Install => {
+            let kind: u32 = p.dom.atoms->intern("install")
+            p->change_own_state("installing")
+            event = p->make_event(CLASS_INSTALL_EVENT, kind, EVENT_PLAIN)
+        }
+        Errand.Activate => {
+            let kind: u32 = p.dom.atoms->intern("activate")
+            event = p->make_event(CLASS_EXTENDABLE_EVENT, kind, EVENT_PLAIN)
+        }
+        Errand.Message => event = p->open_errand_message(mut vm, errand)
+        Errand.Fetch => event = p->make_fetch_event(mut vm, errand)
+    }
+    p.dom_events->at(event).trusted = true
+    p.dom_events->at(event).number = f64(id)
+    p.data.service.extended->put(id, ExtendedEvent{ errand: errand.clone(), .. })
+    let own_version: ?usize = p.shared.services.version_at(p.data.service.version)
+    if own_version != null {
+        p.shared.services.versions[own_version].events += 1
+    }
+    let goes_on: bool = p->dispatch(mut vm, event, WINDOW_TARGET)
+    let state: ?mut ExtendedEvent = mut p.data.service.extended->get(id)
+    if state != null {
+        state.dispatching = false
+        state.canceled = !goes_on
+    }
+    match errand {
+        Errand.Activate => {
+            for promise in mem::replace(mut p.data.service.skips, List<jsvm::Value>.new()) {
+                p->settle_wait(mut vm, promise, jsvm::UNDEFINED, false)
+            }
+            // Who waited for that finds the worker still "activating".
+            p->checkpoint(mut vm)
+        }
+        _ => {}
+    }
+    p->is_event_over(mut vm, id)
+}
+
+// Its script runs for the first time, or `install` does.
+fn (p: Page).is_installing() bool {
+    let state: String = p.shared.services.state_of(p.data.service.version)
+    return state == "parsed" || state == "installing"
+}
+
+fn (p: mut Page)->change_own_state(state: String) {
+    let known: ?u32 = p.data.view.worker_of.get(p.data.service.version)
+    if known != null {
+        p.data.view.workers->at(known).state = state.clone()
+    }
+}
+
+fn (p: mut Page)->open_errand_message(vm: mut jsvm::Vm, errand: Errand) u32 {
+    let kind: u32 = p.names.message
+    let e: u32 = p->make_event(CLASS_EXTENDABLE_MESSAGE_EVENT, kind, EVENT_PLAIN)
+    match errand {
+        Errand.Message => {
+            let opened: Opened = p->open_parcel(mut vm, errand.parcel.clone())
+            let ports: jsvm::Value = frozen_array(mut vm, opened.ports)
+            let source: jsvm::Value = p->sender_object(mut vm, errand.from)
+            let event: mut EventState = mut p.dom_events->at(e)
+            event.value = opened.value
+            event.value2 = source
+            event.value3 = ports
+            event.text = errand.origin.clone()
+            event.text2 = ""
+        }
+        _ => {}
+    }
+    return e
+}
+
+// A client, or another service worker.
+fn (p: mut Page)->sender_object(vm: mut jsvm::Vm, document: u32) jsvm::Value {
+    let by: ?usize = p.shared.services.versions.index_where(fn(it: ServiceVersion) bool {
+        return it.document == document
+    })
+    if by == null {
+        return p->client_object(mut vm, document)
+    }
+    let seen: ServiceSeen = p.shared.services.seen_version(p.shared.services.versions[by].id)
+    return p->wrap_service_worker(mut vm, p->worker_seen(seen))
+}
+
+// ---- how long an event lasts ---------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->extendable_event_wait_until(
+    vm: mut jsvm::Vm,
+    this: u32,
+    promise: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    let id = u32(p.dom_events.at(this).number)
+    if id == 0 {
+        return p->fail(
+            mut vm,
+            where,
+            "InvalidStateError",
+            "Can not call waitUntil on a script constructed ExtendableEvent.",
+        )
+    }
+    let state: ?ExtendedEvent = p.data.service.extended.get(id)
+    if state == null {
+        return p->fail(
+            mut vm,
+            where,
+            "InvalidStateError",
+            "The event handler is already finished and no extend lifetime promises are outstanding.",
+        )
+    }
+    try p->wait_for(mut vm, id, promise, INTERNAL_WAITED, INTERNAL_WAIT_FAILED)
+}
+
+fn (p: mut Page)->wait_for(
+    vm: mut jsvm::Vm,
+    id: u32,
+    given: jsvm::Value,
+    ok: u32,
+    fails: u32,
+) !jsvm::Thrown {
+    let promise: jsvm::Value = try vm->promise_of(mut p, given)
+    let state: ?mut ExtendedEvent = mut p.data.service.extended->get(id)
+    if state != null {
+        state.waits += 1
+    }
+    try vm->then_native(
+        mut p,
+        promise,
+        internal_id(ok),
+        internal_id(fails),
+        jsvm::Value.number(f64(id)),
+    )
+}
+
+// One of the promises of an event is settled. What scripts hang on the same promise may still
+// lengthen the event, so it counts as open for one microtask more.
+fn (p: mut Page)->wait_ends(vm: mut jsvm::Vm, id: u32, fails: bool) {
+    let soon: jsvm::Value = vm->promise()
+    p->settle_wait(mut vm, soon, jsvm::UNDEFINED, false)
+    let next: u32
+    if fails {
+        next = INTERNAL_WAIT_LOST
+    } else {
+        next = INTERNAL_WAIT_OVER
+    }
+    let done: !jsvm::Thrown = vm->then_native(
+        mut p,
+        soon,
+        internal_id(next),
+        0,
+        jsvm::Value.number(f64(id)),
+    )
+    if done.error != null {
+        vm->take_exception()
+        p->waited(mut vm, id, fails)
+    }
+}
+
+fn (p: mut Page)->waited(vm: mut jsvm::Vm, id: u32, fails: bool) {
+    let state: ?mut ExtendedEvent = mut p.data.service.extended->get(id)
+    if state == null {
+        return
+    }
+    state.waits -= 1
+    if fails {
+        state.failed = true
+    }
+    p->is_event_over(mut vm, id)
+}
+
+fn (p: mut Page)->is_event_over(vm: mut jsvm::Vm, id: u32) {
+    let found: ?ExtendedEvent = p.data.service.extended.get(id)
+    if found == null || found.dispatching {
+        return
+    }
+    let state: ExtendedEvent = found.clone()
+    match state.errand {
+        Errand.Fetch => {
+            if !state.answered {
+                p->pass_fetch(mut vm, id)
+            }
+        }
+        _ => {}
+    }
+    if state.waits > 0 {
+        return
+    }
+    p.data.service.extended->remove(id)
+    match state.errand {
+        Errand.Install => p->is_installed(!state.failed)
+        Errand.Activate => p->is_activated()
+        _ => {}
+    }
+    p->event_over(p.data.service.version)
+}
+
+fn (p: mut Page)->is_installed(went_well: bool) {
+    let version: u32 = p.data.service.version
+    let registration: u32 = p.data.service.registration
+    let at: ?usize = p.shared.services.registration_at(registration)
+    if at == null || p.shared.services.registrations[at].installing != version {
+        return
+    }
+    if !went_well {
+        p->drop_version(registration, version)
+        return
+    }
+    let place: ?usize = p.shared.services.version_at(version)
+    if place != null {
+        // `install` may have imported more.
+        p.shared.services.versions[place].imports = p.data.service.imported.clone()
+    }
+    let before: u32 = p.shared.services.registrations[at].waiting
+    p.shared.services.registrations[at].installing = 0
+    p.shared.services.registrations[at].waiting = version
+    if before != 0 {
+        p->change_version(before, "redundant")
+        p->end_service(before)
+    }
+    p->change_version(version, "installed")
+    p->try_activate(registration)
+}
+
+// `activate` is over, well or not.
+fn (p: mut Page)->is_activated() {
+    p->change_version(p.data.service.version, "activated")
+    // The next one may have waited for that.
+    p->try_activate(p.data.service.registration)
+}
+
+fn (p: Page).mark_extended(marker: mut jsvm::Marker) {
+    for promise in p.data.service.skips {
+        marker->mark(promise)
+    }
+    for event in p.data.service.extended.values() {
+        marker->mark(event.handled)
+    }
+    for handle in p.data.service.clients.handles() {
+        marker->mark(p.data.service.clients.object(handle))
+    }
+}
+
+// ---- constructors of events ----------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->new_extendable_event(kind: dom::Atom, init: ExtendableEventInit) u32 {
+    let flags: EventFlags = event_flags(init.bubbles, init.cancelable, init.composed)
+    return p->make_event(CLASS_EXTENDABLE_EVENT, kind, flags)
+}
+
+pub fn (p: mut Page)->new_install_event(kind: dom::Atom, init: ExtendableEventInit) u32 {
+    let flags: EventFlags = event_flags(init.bubbles, init.cancelable, init.composed)
+    return p->make_event(CLASS_INSTALL_EVENT, kind, flags)
+}
+
+pub fn (p: mut Page)->new_extendable_message_event(
+    vm: mut jsvm::Vm,
+    kind: dom::Atom,
+    init: ExtendableMessageEventInit,
+    where: u32,
+) u32!jsvm::Thrown {
+    if !init.source.is_nullish() {
+        match vm.host_class(init.source) {
+            CLASS_CLIENT, CLASS_WINDOW_CLIENT, CLASS_SERVICE_WORKER, CLASS_MESSAGE_PORT => {}
+            _ => {
+                return p->fail_type(
+                    mut vm,
+                    where,
+                    "Failed to read the 'source' property from 'ExtendableMessageEventInit': The provided value is not of type '(Client or MessagePort or ServiceWorker)'.",
+                )
+            }
+        }
+    }
+    let flags: EventFlags = event_flags(init.bubbles, init.cancelable, init.composed)
+    let ports: jsvm::Value = p->port_array(mut vm, init.ports)
+    let e: u32 = p->make_event(CLASS_EXTENDABLE_MESSAGE_EVENT, kind, flags)
+    let event: mut EventState = mut p.dom_events->at(e)
+    event.value = null_for_nothing(init.data)
+    event.value2 = null_for_nothing(init.source)
+    event.value3 = ports
+    event.text = init.origin.clone()
+    event.text2 = init.last_event_id.clone()
+    return e
+}
+
+fn null_for_nothing(v: jsvm::Value) jsvm::Value {
+    if v.is_undefined() {
+        return jsvm::NULL
+    }
+    return v
+}
+
+// ---- members of the scope --------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->service_worker_global_scope_registration() u32 {
+    // Once it knows it, only the news changes what it sees.
+    let known: ?u32 = p.data.view.registration_of.get(p.data.service.registration)
+    if known != null {
+        return known
+    }
+    let at: ?usize = p.shared.services.registration_at(p.data.service.registration)
+    if at == null {
+        return 0
+    }
+    return p->registration_seen(p.shared.services.seen(at))
+}
+
+pub fn (p: mut Page)->service_worker_global_scope_service_worker() u32 {
+    let known: ?u32 = p.data.view.worker_of.get(p.data.service.version)
+    if known != null {
+        return known
+    }
+    return p->worker_seen(p.shared.services.seen_version(p.data.service.version))
+}
+
+pub fn (p: mut Page)->service_worker_global_scope_clients(vm: mut jsvm::Vm) jsvm::Value {
+    return p->single(mut vm, CLASS_CLIENTS)
+}
+
+pub fn (p: mut Page)->wrap_clients(vm: mut jsvm::Vm, _: u32) jsvm::Value {
+    return p->single(mut vm, CLASS_CLIENTS)
+}
+
+pub fn (p: mut Page)->service_worker_global_scope_skip_waiting(vm: mut jsvm::Vm) jsvm::Value {
+    let at: ?usize = p.shared.services.version_at(p.data.service.version)
+    if at != null {
+        p.shared.services.versions[at].skips = true
+        if p.shared.services.versions[at].state == "installed" {
+            let promise: jsvm::Value = vm->promise()
+            p.data.service.skips->push(promise)
+            p->try_activate(p.data.service.registration)
+            return promise
+        }
+    }
+    let promise: jsvm::Value = vm->promise()
+    p->settle_wait(mut vm, promise, jsvm::UNDEFINED, false)
+    return promise
+}

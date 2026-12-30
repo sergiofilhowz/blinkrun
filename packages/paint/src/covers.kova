@@ -1,0 +1,270 @@
+// What needn't be painted: the first look at a list before it is drawn. Pages lay ground on ground,
+// a dialog or a menu hides what is below it, and layers or masks as large as the page would cost
+// more than all that is painted in them.
+
+import gfx
+import gfx::raster
+import std::math
+
+// How far outside of the picture something may lie whose blur or shadow is seen.
+const FILTER_ROOM: f32 = 256.0
+
+// Finds what each chunk and effect can touch, in px of the surface.
+fn (p: mut Player)->look_over(l: DisplayList) {
+    // What each clip lets through at most, and for sure.
+    var seen = List<raster::Rect>.new()
+    var held = List<raster::Rect>.new()
+    var inside = List<bool>.new()
+    for i in 0..<l.clips.len() {
+        let c: ClipNode = l.clips[i]
+        inside->push(p.only == ALL_LAYERS || (i != 0 && c.parent == p.base_clip))
+        if i != 0 && p.only != ALL_LAYERS && inside[usize(c.parent)] {
+            inside[i] = true
+        }
+        if i == 0 || !inside[i] {
+            seen->push(EVERYWHERE)
+            held->push(EVERYWHERE)
+            continue
+        }
+        let m: raster::Matrix = p->matrix_of(l, c.transform)
+        let part: raster::Rect
+        if c.rect == EVERYWHERE {
+            part = EVERYWHERE
+        } else {
+            part = c.rect.mapped(m)
+        }
+        seen->push(part.intersect(seen[usize(c.parent)]))
+        var inner: raster::Rect = NOWHERE
+        if m.b == 0.0 && m.c == 0.0 {
+            match c.kind {
+                ClipKind.Rect => inner = part
+                ClipKind.Hard => inner = part.outset(-0.5, -0.5)
+                ClipKind.Round => inner = core_of(l.rounds[usize(c.shape)]).mapped(m)
+                _ => {}
+            }
+        }
+        held->push(inner.intersect(held[usize(c.parent)]))
+    }
+    var cover: raster::Rect = NOWHERE
+    var i: usize = p.to
+    for i > p.from {
+        i -= 1
+        let c: Chunk = l.chunks[i]
+        if (p.only != ALL_LAYERS && p.layers[i] != p.only) || l.is_turned_away(c.transform) {
+            continue
+        }
+        let m: raster::Matrix = p->matrix_of(l, c.transform)
+        let apart: bool = p.is_apart(p.layers[i])
+        var box: raster::Rect = NOWHERE
+        if apart {
+            let g: Laid = p.laid[usize(p.layers[i])]
+            box = g.shown(g.size()).intersect(seen[usize(g.clip)])
+        } else {
+            box = c.bounds.mapped(m).intersect(seen[usize(c.clip)])
+        }
+        var filtered: bool = false
+        var looks_below: bool = false
+        var gone: bool = false
+        var at: u32 = c.effect
+        for at != p.base_effect && at != 0 {
+            let e: EffectNode = l.effects[usize(at)]
+            gone = gone || e.opacity <= 0.0
+            filtered = filtered || e.filters.len() > 0
+            if e.backdrop.len() > 0 {
+                looks_below = true
+                let glass: raster::Rect = l.rounds[usize(e.backdrop_shape)].rect
+                box = union(box, glass.mapped(p->matrix_of(l, e.transform)))
+            }
+            at = e.parent
+        }
+        if gone {
+            // A layer that adds nothing would still take its share of what lies below.
+            continue
+        }
+        if filtered {
+            box = box.intersect(p.area.outset(FILTER_ROOM, FILTER_ROOM))
+        } else {
+            box = whole_px(box).intersect(p.area)
+            if holds(cover, box) {
+                continue
+            }
+            p.covers[i] = cover
+        }
+        p.boxes[i] = box
+        if filtered && !apart {
+            // A layer for a filter reaches as far as Blink takes the marks to go, in whole units of
+            // their own space and whatever clips there are: Skia cuts curves at its sides.
+            box = whole_px(c.bounds).mapped(m).intersect(p.area.outset(FILTER_ROOM, FILTER_ROOM))
+        }
+        p->widen_effects(l, c.effect, box)
+        if looks_below {
+            // A blurred backdrop shows px from below that later ground covers.
+            cover = NOWHERE
+        }
+        // The ground of a scrolling box is taken for one that its contents have, but was painted
+        // with the box, further down.
+        let t: TransformNode = l.transforms[usize(c.transform)]
+        let lent: bool = t.scrolls && t.opaque
+        if (
+            c.effect == p.base_effect
+            && !apart
+            && m.b == 0.0
+            && m.c == 0.0
+            && !c.opaque.is_empty()
+            && !lent
+        ) {
+            let sure: raster::Rect = (
+                c.opaque
+                .mapped(m)
+                .intersect(held[usize(c.clip)])
+                .intersect(p.area)
+            )
+            if !sure.is_empty() {
+                cover = covered_by(cover, within_px(sure))
+            }
+        }
+    }
+}
+
+fn (p: mut Player)->widen_effects(l: DisplayList, effect: u32, given: raster::Rect) {
+    var box: raster::Rect = given
+    var at: u32 = effect
+    for at != p.base_effect && at != 0 && !box.is_empty() {
+        p.extents[usize(at)] = union(p.extents[usize(at)], box)
+        box = p.outside_of(l, at)
+        at = l.effects[usize(at)].parent
+    }
+}
+
+// What is touched outside of an effect by what was painted in it.
+fn (p: Player).outside_of(l: DisplayList, effect: u32) raster::Rect {
+    let e: EffectNode = l.effects[usize(effect)]
+    match e.blend {
+        gfx::Blend.SourceIn, gfx::Blend.SourceOut, gfx::Blend.DestinationIn => return p.area
+        _ => {}
+    }
+    if e.filters.len() > 0 {
+        return p.area
+    }
+    return p.extents[usize(effect)]
+}
+
+// In the units of `m`; null when all of the clip may be touched.
+fn (p: Player).extent(e: EffectNode, node: u32, m: raster::Matrix) ?raster::Rect {
+    match e.blend {
+        gfx::Blend.SourceIn, gfx::Blend.SourceOut, gfx::Blend.DestinationIn => return null
+        _ => {}
+    }
+    let back: ?raster::Matrix = m.inverse()
+    if back == null || p.extents[usize(node)].is_empty() {
+        return null
+    }
+    if e.filters.len() > 0 {
+        // Patterns within a filtered layer count from the corner of what is in it.
+        return p.extents[usize(node)].mapped(back)
+    }
+    return p.extents[usize(node)].outset(1.0, 1.0).mapped(back)
+}
+
+// The mark of a chunk to begin with: the last ground that fills all that is seen of it.
+fn (p: Player).first_seen(l: DisplayList, c: Chunk, box: raster::Rect, m: raster::Matrix) usize {
+    let first: usize = usize(c.first)
+    if p.fade < 1.0 || m.b != 0.0 || m.c != 0.0 {
+        return first
+    }
+    var at: usize = usize(c.end)
+    var depth: u32 = 0
+    for at > first {
+        at -= 1
+        let k: Mark = l.marks[at]
+        match k.kind {
+            MarkKind.Restore => depth += 1
+            MarkKind.Save, MarkKind.Layer => depth -= 1
+            MarkKind.Rect => {
+                let fills: bool = k.color.a >= 1.0 && k.b == 0 && k.blend == gfx::Blend.SourceOver
+                if depth == 0 && fills && holds(k.rect.mapped(m), box) {
+                    return at
+                }
+            }
+            _ => {}
+        }
+    }
+    return first
+}
+
+// What the marks touch that a clip at `at` holds for; null when that isn't known.
+fn (l: DisplayList).clipped_after(at: usize, end: usize) ?raster::Rect {
+    var box: raster::Rect = NOWHERE
+    var depth: u32 = 0
+    for i in (at + 1)..<end {
+        let m: Mark = l.marks[i]
+        match m.kind {
+            MarkKind.Save => depth += 1
+            MarkKind.Restore => {
+                if depth == 0 {
+                    return box
+                }
+                depth -= 1
+            }
+            MarkKind.ClipRect, MarkKind.ClipRound, MarkKind.ClipOut, MarkKind.ClipPath => {}
+            MarkKind.Turn => {}
+            MarkKind.Layer => return null
+            _ => box = union(box, m.bounds)
+        }
+    }
+    return box
+}
+
+// Whether a rounded clip cuts what is in `box`, px of the surface, like its plain rect: a mask of
+// the whole shape is slow.
+fn is_plain_for(shape: raster::RoundRect, m: raster::Matrix, box: raster::Rect) bool {
+    if m.b != 0.0 || m.c != 0.0 || m.a <= 0.0 || m.d <= 0.0 {
+        return false
+    }
+    let r: raster::Rect = shape.rect.mapped(m)
+    if r != whole_px(r) {
+        return false
+    }
+    let part: raster::Rect = box.intersect(r)
+    if part.is_empty() {
+        return true
+    }
+    for i in 0..<4 {
+        let x: f32 = shape.x[i] * m.a + 1.0
+        let y: f32 = shape.y[i] * m.d + 1.0
+        let at_left: bool = i == 0 || i == 3
+        let near_side: bool = (
+            (at_left && part.left < r.left + x) || (!at_left && part.right > r.right - x)
+        )
+        let near_end: bool = (
+            (i < 2 && part.top < r.top + y) || (i >= 2 && part.bottom > r.bottom - y)
+        )
+        if near_side && near_end {
+            return false
+        }
+    }
+    return true
+}
+
+// All px that the rect touches.
+fn whole_px(r: raster::Rect) raster::Rect {
+    if r.is_empty() {
+        return NOWHERE
+    }
+    return raster::Rect{
+        left: math::floor(r.left),
+        top: math::floor(r.top),
+        right: math::ceil(r.right),
+        bottom: math::ceil(r.bottom),
+    }
+}
+
+// The px that lie in it with all they have.
+fn within_px(r: raster::Rect) raster::Rect {
+    return raster::Rect{
+        left: math::ceil(r.left),
+        top: math::ceil(r.top),
+        right: math::floor(r.right),
+        bottom: math::floor(r.bottom),
+    }
+}

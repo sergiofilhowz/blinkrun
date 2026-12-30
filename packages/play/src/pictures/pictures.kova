@@ -1,0 +1,267 @@
+import gfx::codec
+import std::math
+
+// Pictures compared as Playwright compares them: pixelmatch (Mapbox, ISC licence;
+// lib/third_party/pixelmatch.js of playwright-core), its texts and its picture of the differences.
+// The px here are premultiplied, and what is transparent counts as if it stood on white, as there.
+
+pub struct Limits {
+    pub threshold: f64 = 0.2,
+    pub most_pixels: ?f64 = null,
+    pub most_ratio: ?f64 = null,
+}
+
+// What tells two pictures apart.
+pub struct Difference {
+    pub message: String,
+    pub diff: codec::Picture,
+}
+
+struct Frame {
+    width: usize,
+    height: usize,
+    // Where the neighbours of a px are.
+    left: usize,
+    right: usize,
+    top: usize,
+    bottom: usize,
+}
+
+// The colour difference that pixelmatch calls the largest there is.
+const FARTHEST: f64 = 35215
+
+// null: the same within the limits.
+pub fn compare(actual: codec::Picture, expected: codec::Picture, limits: Limits) ?Difference {
+    let width: u32 = math::max(actual.width, expected.width)
+    let height: u32 = math::max(actual.height, expected.height)
+    var message: String = ""
+    let count: usize
+    let diff: codec::Picture
+    if actual.width != expected.width || actual.height != expected.height {
+        message = "Expected an image ${expected.width}px by ${expected.height}px, received ${actual.width}px by ${actual.height}px. "
+        let a: codec::Picture = padded(actual, width, height)
+        let b: codec::Picture = padded(expected, width, height)
+        var drawn: codec::Picture = blank(width, height)
+        count = differing(b, a, limits.threshold, mut drawn)
+        diff = own drawn
+    } else {
+        if actual.pixels == expected.pixels {
+            return null
+        }
+        var drawn: codec::Picture = blank(width, height)
+        count = differing(expected, actual, limits.threshold, mut drawn)
+        diff = own drawn
+    }
+    let all = f64(width) * f64(height)
+    var most: f64 = 0
+    let by_ratio: ?f64 = limits.most_ratio
+    let by_count: ?f64 = limits.most_pixels
+    if by_ratio != null {
+        most = by_ratio * all
+    }
+    if by_count != null && (by_ratio == null || by_count < most) {
+        most = by_count
+    }
+    if f64(count) > most {
+        let ratio: f64 = math::ceil(f64(count) / all * 100) / 100
+        message->append("${count} pixels (ratio ${ratio:.2} of all image pixels) are different.")
+    }
+    if message == "" {
+        return null
+    }
+    return Difference{ message: own message, diff: own diff }
+}
+
+fn blank(width: u32, height: u32) codec::Picture {
+    return codec::Picture{
+        width: width,
+        height: height,
+        pixels: List<u32>.filled(usize(width) * usize(height), 0),
+    }
+}
+
+// Transparent where the picture ends.
+fn padded(p: codec::Picture, width: u32, height: u32) codec::Picture {
+    var out: codec::Picture = blank(width, height)
+    let columns = usize(p.width)
+    for y in 0..<usize(p.height) {
+        let to: usize = y * usize(width)
+        out.pixels[to..<(to + columns)] = p.pixels[(y * columns)..<((y + 1) * columns)]
+    }
+    return out
+}
+
+// How many px differ by more than smoothed edges would, drawn: red for those, yellow for edges, the
+// rest pale and grey.
+fn differing(
+    a: codec::Picture,
+    b: codec::Picture,
+    threshold: f64,
+    drawn: mut codec::Picture,
+) usize {
+    let most: f64 = FARTHEST * threshold * threshold
+    let width = usize(a.width)
+    let height = usize(a.height)
+    var count: usize = 0
+    for y in 0..<height {
+        for x in 0..<width {
+            let at: usize = y * width + x
+            let one: u32 = a.pixels[at]
+            let other: u32 = b.pixels[at]
+            if one == other || math::abs(distance(one, other)) <= most {
+                drawn.pixels[at] = pale(one)
+                continue
+            }
+            let f: Frame = frame_at(x, y, width, height)
+            if is_edge(a.pixels, b.pixels, x, y, f) || is_edge(b.pixels, a.pixels, x, y, f) {
+                drawn.pixels[at] = 0xFF00_FFFF
+            } else {
+                drawn.pixels[at] = 0xFF00_00FF
+                count += 1
+            }
+        }
+    }
+    return count
+}
+
+fn frame_at(x: usize, y: usize, width: usize, height: usize) Frame {
+    var f = Frame{ width: width, height: height, left: x, right: x, top: y, bottom: y }
+    if x > 0 {
+        f.left = x - 1
+    }
+    if x + 1 < width {
+        f.right = x + 1
+    }
+    if y > 0 {
+        f.top = y - 1
+    }
+    if y + 1 < height {
+        f.bottom = y + 1
+    }
+    return f
+}
+
+fn (f: Frame).is_at_border(x: usize, y: usize) bool {
+    return f.left == x || f.right == x || f.top == y || f.bottom == y
+}
+
+// Whether a px smooths an edge: it has darker and brighter neighbours, few like itself, and the
+// darkest or the brightest of them belongs to an area of one colour in both pictures ("Anti-aliased
+// Pixel and Intensity Slope Detector", V. Vysniauskas, 2009).
+fn is_edge(a: []u32, b: []u32, x: usize, y: usize, f: Frame) bool {
+    var same: u32 = 0
+    if f.is_at_border(x, y) {
+        same = 1
+    }
+    let here: f64 = brightness(a[y * f.width + x])
+    var darkest: f64 = 0
+    var brightest: f64 = 0
+    var dark_x: usize = 0
+    var dark_y: usize = 0
+    var bright_x: usize = 0
+    var bright_y: usize = 0
+    for nx in f.left..=f.right {
+        for ny in f.top..=f.bottom {
+            if nx == x && ny == y {
+                continue
+            }
+            let delta: f64 = here - brightness(a[ny * f.width + nx])
+            if delta == 0 {
+                same += 1
+                if same > 2 {
+                    return false
+                }
+            } else if delta < darkest {
+                darkest = delta
+                dark_x = nx
+                dark_y = ny
+            } else if delta > brightest {
+                brightest = delta
+                bright_x = nx
+                bright_y = ny
+            }
+        }
+    }
+    if darkest == 0 || brightest == 0 {
+        return false
+    }
+    return (
+        (has_many_like_it(a, dark_x, dark_y, f) && has_many_like_it(b, dark_x, dark_y, f))
+        || (
+            has_many_like_it(a, bright_x, bright_y, f) && has_many_like_it(b, bright_x, bright_y, f)
+        )
+    )
+}
+
+fn has_many_like_it(a: []u32, x: usize, y: usize, around: Frame) bool {
+    let f: Frame = frame_at(x, y, around.width, around.height)
+    var same: u32 = 0
+    if f.is_at_border(x, y) {
+        same = 1
+    }
+    let here: u32 = a[y * f.width + x]
+    for nx in f.left..=f.right {
+        for ny in f.top..=f.bottom {
+            if (nx != x || ny != y) && a[ny * f.width + nx] == here {
+                same += 1
+                if same > 2 {
+                    return true
+                }
+            }
+        }
+    }
+    return false
+}
+
+// A px on white: its parts from 0 to 255.
+struct Colour {
+    r: f64,
+    g: f64,
+    b: f64,
+}
+
+fn on_white(p: u32) Colour {
+    let rest: f64 = 255 - f64(p >> 24)
+    return Colour{
+        r: f64(p & 0xFF) + rest,
+        g: f64((p >> 8) & 0xFF) + rest,
+        b: f64((p >> 16) & 0xFF) + rest,
+    }
+}
+
+fn (c: Colour).y() f64 {
+    return c.r * 0.29889531 + c.g * 0.58662247 + c.b * 0.11448223
+}
+
+fn brightness(p: u32) f64 {
+    return on_white(p).y()
+}
+
+// Below 0: `b` is darker. After "Measuring perceived color difference using YIQ NTSC transmission
+// color space in mobile applications", Y. Kotsarenko and F. Ramos.
+fn distance(a: u32, b: u32) f64 {
+    let p: Colour = on_white(a)
+    let q: Colour = on_white(b)
+    let y: f64 = p.y() - q.y()
+    let r: f64 = p.r - q.r
+    let g: f64 = p.g - q.g
+    let blue: f64 = p.b - q.b
+    let i: f64 = r * 0.59597799 - g * 0.27417610 - blue * 0.32180189
+    let k: f64 = r * 0.21147017 - g * 0.52261711 + blue * 0.31114694
+    let delta: f64 = 0.5053 * y * y + 0.299 * i * i + 0.1957 * k * k
+    if y > 0 {
+        return -delta
+    }
+    return delta
+}
+
+// The px in grey, a tenth of it on white.
+fn pale(p: u32) u32 {
+    let own_light: f64 = (
+        f64(p & 0xFF) * 0.29889531
+        + f64((p >> 8) & 0xFF) * 0.58662247
+        + f64((p >> 16) & 0xFF) * 0.11448223
+    )
+    let v = u32(255 + (own_light - f64(p >> 24)) * 0.1)
+    return 0xFF00_0000 | (v << 16) | (v << 8) | v
+}

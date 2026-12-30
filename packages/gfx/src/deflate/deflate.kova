@@ -1,0 +1,560 @@
+// Compression to DEFLATE (RFC 1951), fast rather than small: one look for a repeat at each place,
+// Huffman codes made for each block.
+
+import std::math
+
+const HASH_BITS: u32 = 15
+const FARTHEST: usize = 32768
+const LONGEST: usize = 258
+// A block ends after this many literals and repeats.
+const BLOCK: usize = 32768
+
+const LENGTH_FROM: [29]u16 = [
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    13,
+    15,
+    17,
+    19,
+    23,
+    27,
+    31,
+    35,
+    43,
+    51,
+    59,
+    67,
+    83,
+    99,
+    115,
+    131,
+    163,
+    195,
+    227,
+    258,
+]
+const LENGTH_EXTRA: [29]u8 = [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    1,
+    1,
+    1,
+    2,
+    2,
+    2,
+    2,
+    3,
+    3,
+    3,
+    3,
+    4,
+    4,
+    4,
+    4,
+    5,
+    5,
+    5,
+    5,
+    0,
+]
+const DISTANCE_FROM: [30]u16 = [
+    1,
+    2,
+    3,
+    4,
+    5,
+    7,
+    9,
+    13,
+    17,
+    25,
+    33,
+    49,
+    65,
+    97,
+    129,
+    193,
+    257,
+    385,
+    513,
+    769,
+    1025,
+    1537,
+    2049,
+    3073,
+    4097,
+    6145,
+    8193,
+    12289,
+    16385,
+    24577,
+]
+const LENGTHS_ORDER: [19]u8 = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]
+
+// Writes numbers of some bits each, lowest bit first.
+pub struct BitWriter {
+    pub out: List<u8>,
+    bits: u64,
+    count: u32,
+}
+
+pub fn BitWriter.new() BitWriter {
+    return BitWriter{ out: List<u8>.new(), bits: 0, count: 0 }
+}
+
+pub fn (w: mut BitWriter)->put(value: u32, count: u32) {
+    w.bits |= u64(value) << u64(w.count)
+    w.count += count
+    if w.count >= 32 {
+        w.out->append(u32.to_little_endian(u32(w.bits & 0xFFFFFFFF)))
+        w.bits >>= 32
+        w.count -= 32
+    }
+}
+
+// Fills the byte up with zeros.
+pub fn (w: mut BitWriter)->align() {
+    for w.count > 0 {
+        w.out->push(u8(w.bits & 0xFF))
+        w.bits >>= 8
+        w.count -= math::min(w.count, 8)
+    }
+    w.bits = 0
+}
+
+// The code of each symbol, ready to write lowest bit first, and its length above bit 16.
+pub struct Codes {
+    pub lengths: List<u8>,
+    pub codes: List<u32>,
+}
+
+// Lengths of at most `limit` bits for symbols by how often they occur.
+fn code_lengths(counts: []u32, limit: u32) List<u8> {
+    var lengths = List<u8>.filled(counts.len(), 0)
+    // Symbols from the rarest up, as count << 9 | symbol.
+    var order = List<u64>.new()
+    for i, c in counts {
+        if c > 0 {
+            order->push((u64(c) << 9) | u64(i))
+        }
+    }
+    let used: usize = order.len()
+    if used == 0 {
+        return lengths
+    }
+    if used == 1 {
+        lengths[usize(order[0] & 511)] = 1
+        return lengths
+    }
+    order->sort()
+    // Two queues: leaves in order, and joined nodes, which come out in order too.
+    var weights = List<u64>.new()
+    var parents = List<u32>.filled(used * 2, 0)
+    for o in order {
+        weights->push(o >> 9)
+    }
+    var leaf: usize = 0
+    var node: usize = used
+    for weights.len() < used * 2 - 1 {
+        var sum: u64 = 0
+        let made: u32 = u32(weights.len())
+        for _ in 0..<2 {
+            if node >= weights.len() || (leaf < used && weights[leaf] <= weights[node]) {
+                sum += weights[leaf]
+                parents[leaf] = made
+                leaf += 1
+            } else {
+                sum += weights[node]
+                parents[node] = made
+                node += 1
+            }
+        }
+        weights->push(sum)
+    }
+    let root: usize = weights.len() - 1
+    var depths = List<u32>.filled(root + 1, 0)
+    for i in (0..<root).reversed() {
+        depths[i] = depths[usize(parents[i])] + 1
+    }
+    // Too long codes are cut, which overfills the tree; codes that can grow make room again.
+    var room: i64 = i64(1) << i64(limit)
+    for i in 0..<used {
+        depths[i] = math::min(depths[i], limit)
+        room -= i64(1) << i64(limit - depths[i])
+    }
+    for room < 0 {
+        for i in 0..<used {
+            if depths[i] < limit {
+                depths[i] += 1
+                room += i64(1) << i64(limit - depths[i])
+                if room >= 0 {
+                    break
+                }
+            }
+        }
+    }
+    for i in (0..<used).reversed() {
+        for depths[i] > 1 && (i64(1) << i64(limit - depths[i])) <= room {
+            room -= i64(1) << i64(limit - depths[i])
+            depths[i] -= 1
+        }
+    }
+    for i in 0..<used {
+        lengths[usize(order[i] & 511)] = u8(depths[i])
+    }
+    return lengths
+}
+
+pub fn Codes.of(counts: []u32, limit: u32) Codes {
+    let lengths: List<u8> = code_lengths(counts, limit)
+    var next: [17]u32 = [17]u32.filled(0)
+    var at: [17]u32 = [17]u32.filled(0)
+    for l in lengths {
+        at[usize(l)] += 1
+    }
+    at[0] = 0
+    var code: u32 = 0
+    for bits in 1..<17 {
+        code = (code + at[bits - 1]) << 1
+        next[bits] = code
+    }
+    var codes = List<u32>.new()
+    for l in lengths {
+        if l == 0 {
+            codes->push(0)
+            continue
+        }
+        var forward: u32 = next[usize(l)]
+        next[usize(l)] += 1
+        var turned: u32 = 0
+        for _ in 0..<l {
+            turned = (turned << 1) | (forward & 1)
+            forward >>= 1
+        }
+        codes->push(turned | (u32(l) << 16))
+    }
+    return Codes{ lengths: own lengths, codes: own codes }
+}
+
+pub fn (w: mut BitWriter)->code(c: u32) {
+    w->put(c & 0xFFFF, c >> 16)
+}
+
+// Finds repeats and writes blocks.
+struct Deflater {
+    writer: BitWriter,
+    // Where each hash was last seen, plus one.
+    heads: List<u32>,
+    // Literals as they are; repeats as distance << 9 | length, both above 8 bits, with the top bit
+    // set.
+    tokens: List<u32>,
+    literals: List<u32>,
+    distances: List<u32>,
+    length_symbols: List<u8>,
+}
+
+const REPEAT: u32 = 1 << 31
+
+fn distance_symbol(distance: u32) usize {
+    var i: usize = 0
+    for i + 1 < 30 && u32(DISTANCE_FROM[i + 1]) <= distance {
+        i += 1
+    }
+    return i
+}
+
+fn Deflater.new() Deflater {
+    var symbols = List<u8>.filled(259, 0)
+    for i in 0..<29 {
+        for l in usize(LENGTH_FROM[i])..<259 {
+            symbols[l] = u8(i)
+        }
+    }
+    var out = Deflater{
+        writer: BitWriter.new(),
+        heads: List<u32>.filled(1 << usize(HASH_BITS), 0),
+        tokens: List<u32>.new(),
+        literals: List<u32>.filled(286, 0),
+        distances: List<u32>.filled(30, 0),
+        length_symbols: own symbols,
+    }
+    out.tokens->reserve(BLOCK + 8)
+    return out
+}
+
+fn four_bytes(data: []u8, at: usize) u32 {
+    return u32.from_little_endian(data[at..<(at + 4)])
+}
+
+fn hash(word: u32) usize {
+    return usize((word *% 0x9E3779B1) >> (32 - HASH_BITS))
+}
+
+// How many bytes are the same from `a` and `b` on.
+fn match_length(data: []u8, a: usize, b: usize) usize {
+    let most: usize = math::min(data.len() - b, LONGEST)
+    var n: usize = 0
+    for n + 32 <= most {
+        let same: mask8x32 = (
+            u8x32.load(data[(a + n)..<(a + n + 32)]) != u8x32.load(data[(b + n)..<(b + n + 32)])
+        )
+        let first: ?usize = same.first()
+        if first != null {
+            return n + first
+        }
+        n += 32
+    }
+    for n < most && data[a + n] == data[b + n] {
+        n += 1
+    }
+    return n
+}
+
+fn (d: mut Deflater)->run(data: []u8) {
+    let count: usize = data.len()
+    var at: usize = 0
+    var misses: usize = 0
+    for at < count {
+        if d.tokens.len() >= BLOCK {
+            d->end_block(false)
+        }
+        if at + 4 > count {
+            d->literal(data[at])
+            at += 1
+            continue
+        }
+        let word: u32 = four_bytes(data, at)
+        let slot: usize = hash(word)
+        let seen: usize = usize(d.heads[slot])
+        d.heads[slot] = u32(at + 1)
+        if seen > 0 && at + 1 - seen <= FARTHEST && four_bytes(data, seen - 1) == word {
+            let length: usize = match_length(data, seen - 1, at)
+            let distance: u32 = u32(at + 1 - seen)
+            d.tokens->push(REPEAT | (distance << 9) | u32(length))
+            d.literals[257 + usize(d.length_symbols[length])] += 1
+            d.distances[distance_symbol(distance)] += 1
+            // A few places inside, so that what follows is found again.
+            if length > 4 && at + length + 4 <= count {
+                d.heads[hash(four_bytes(data, at + 1))] = u32(at + 2)
+                d.heads[hash(four_bytes(data, at + length - 1))] = u32(at + length)
+            }
+            at += length
+            misses = 0
+            continue
+        }
+        misses += 1
+        // Where nothing repeats, don't look at every place.
+        let step: usize = math::min(1 + (misses >> 6), 16)
+        for _ in 0..<math::min(step, count - at) {
+            d->literal(data[at])
+            at += 1
+        }
+    }
+    d->end_block(true)
+}
+
+fn (d: mut Deflater)->literal(b: u8) {
+    d.tokens->push(u32(b))
+    d.literals[usize(b)] += 1
+}
+
+fn (d: mut Deflater)->end_block(last: bool) {
+    d.literals[256] = 1
+    let main: Codes = Codes.of(d.literals, 15)
+    let far: Codes = Codes.of(d.distances, 15)
+    d.writer->put(u32(last), 1)
+    d.writer->put(2, 2)
+    d.writer->lengths(main.lengths, far.lengths)
+    for t in d.tokens {
+        if (t & REPEAT) == 0 {
+            d.writer->code(main.codes[usize(t)])
+            continue
+        }
+        let length: u32 = t & 511
+        let distance: u32 = (t >> 9) & 0xFFFF
+        let l: usize = usize(d.length_symbols[usize(length)])
+        d.writer->code(main.codes[257 + l])
+        d.writer->put(length - u32(LENGTH_FROM[l]), u32(LENGTH_EXTRA[l]))
+        let s: usize = distance_symbol(distance)
+        d.writer->code(far.codes[s])
+        let extra: u32
+        if s < 4 {
+            extra = 0
+        } else {
+            extra = u32(s / 2 - 1)
+        }
+        d.writer->put(distance - u32(DISTANCE_FROM[s]), extra)
+    }
+    d.writer->code(main.codes[256])
+    d.tokens->clear()
+    for c in mut d.literals {
+        c.* = 0
+    }
+    for c in mut d.distances {
+        c.* = 0
+    }
+}
+
+// Lengths of codes as DEFLATE and WebP write them: symbols, each with the value of its extra bits.
+// 16 says the last length 3 to 6 times more, 17 stands for 3 to 10 zeros, 18 for 11 to 138.
+pub fn length_rows(all: []u8) List<[2]u32> {
+    var rows = List<[2]u32>.new()
+    var i: usize = 0
+    for i < all.len() {
+        let length: u8 = all[i]
+        var run: usize = 1
+        for i + run < all.len() && all[i + run] == length {
+            run += 1
+        }
+        i += run
+        if length == 0 {
+            for run >= 11 {
+                let n: usize = math::min(run, 138)
+                rows->push([18, u32(n - 11)])
+                run -= n
+            }
+            if run >= 3 {
+                rows->push([17, u32(run - 3)])
+                run = 0
+            }
+        } else {
+            rows->push([u32(length), 0])
+            run -= 1
+            for run >= 3 {
+                let n: usize = math::min(run, 6)
+                rows->push([16, u32(n - 3)])
+                run -= n
+            }
+        }
+        for _ in 0..<run {
+            rows->push([u32(length), 0])
+        }
+    }
+    return rows
+}
+
+// Writes the two tables of code lengths, themselves packed.
+fn (w: mut BitWriter)->lengths(main: []u8, far: []u8) {
+    var main_count: usize = 286
+    for main_count > 257 && main[main_count - 1] == 0 {
+        main_count -= 1
+    }
+    var far_count: usize = 30
+    for far_count > 1 && far[far_count - 1] == 0 {
+        far_count -= 1
+    }
+    var all = List<u8>.new()
+    all->append(main[0..<main_count])
+    all->append(far[0..<far_count])
+    let rows: List<[2]u32> = length_rows(all)
+    var counts = List<u32>.filled(19, 0)
+    for p in rows {
+        counts[usize(p[0])] += 1
+    }
+    let codes: Codes = Codes.of(counts, 7)
+    var used: usize = 19
+    for used > 4 && codes.lengths[usize(LENGTHS_ORDER[used - 1])] == 0 {
+        used -= 1
+    }
+    w->put(u32(main_count - 257), 5)
+    w->put(u32(far_count - 1), 5)
+    w->put(u32(used - 4), 4)
+    for k in 0..<used {
+        w->put(u32(codes.lengths[usize(LENGTHS_ORDER[k])]), 3)
+    }
+    for p in rows {
+        w->code(codes.codes[usize(p[0])])
+        match p[0] {
+            16 => w->put(p[1], 2)
+            17 => w->put(p[1], 3)
+            18 => w->put(p[1], 7)
+            _ => {}
+        }
+    }
+}
+
+// The data compressed, without a wrapper.
+pub fn deflate(data: []u8) List<u8> {
+    var d = Deflater.new()
+    d->run(data)
+    d.writer->align()
+    return d.writer.out.clone()
+}
+
+// The data compressed in zlib's wrapper, as PNG has it.
+pub fn zlib(data: []u8) List<u8> {
+    var d = Deflater.new()
+    d.writer.out->append([0x78, 0x01])
+    d->run(data)
+    d.writer->align()
+    d.writer.out->append(u32.to_big_endian(adler32(data)))
+    return d.writer.out.clone()
+}
+
+const ADLER: u32 = 65521
+
+pub fn adler32(data: []u8) u32 {
+    var a: u32 = 1
+    var b: u32 = 0
+    var i: usize = 0
+    let masks: [5]u8x32 = weight_masks()
+    // The largest count of bytes whose sums stay below 2^32.
+    for i < data.len() {
+        let end: usize = math::min(i + 5536, data.len())
+        for i + 32 <= end {
+            let lanes: u8x32 = u8x32.load(data[i..<(i + 32)])
+            b += a * 32
+            if lanes.max() != 0 {
+                a += u32(lanes.sum())
+                b += weigh(lanes, masks)
+            }
+            i += 32
+        }
+        for i < end {
+            a += u32(data[i])
+            b += a
+            i += 1
+        }
+        a %= ADLER
+        b %= ADLER
+    }
+    return (b << 16) | a
+}
+
+// A mask for each bit of 31 - i, i being the lane.
+fn weight_masks() [5]u8x32 {
+    var masks: [5]u8x32 = [5]u8x32.filled(u8x32.filled(0))
+    for bit in 0..<5 {
+        var row: [32]u8 = [32]u8.filled(0)
+        for i in 0..<32 {
+            if ((u32(31 - i) >> u32(bit)) & 1) != 0 {
+                row[i] = 255
+            }
+        }
+        masks[bit] = u8x32.load(row)
+    }
+    return masks
+}
+
+// The sum of 32 bytes, the first 32 times, the last once.
+fn weigh(lanes: u8x32, masks: [5]u8x32) u32 {
+    var sum: u32 = u32(lanes.sum())
+    for bit in 0..<5 {
+        sum += u32((lanes & masks[bit]).sum()) << u32(bit)
+    }
+    return sum
+}

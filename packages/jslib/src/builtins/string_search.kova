@@ -1,0 +1,428 @@
+import jsvm
+import std::math
+
+// The methods of strings that look for something: another string, or what a RegExp or an object
+// with the right symbol finds.
+
+// Whether `part` stands in `s` at unit `at`, where it has room.
+fn is_part_at(vm: Vm, s: jsvm::Units, part: jsvm::Units, at: u32) bool {
+    for i in 0..<part.len() {
+        if vm.unit_of(s, at + i) != vm.unit_of(part, i) {
+            return false
+        }
+    }
+    return true
+}
+
+fn string_index_of(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let s: Value = try this_string(mut vm, mut host, args, "indexOf")
+    let part: Value = try vm->to_string(mut host, vm.arg(args, 0))
+    let at: f64 = try vm->to_integer(mut host, vm.arg(args, 1))
+    let start = u32(math::clamp(at, 0.0, f64(vm.string_length(s))))
+    return jsvm::Value.int(find_part(mut vm, s, part, start))
+}
+
+fn string_last_index_of(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let s: Value = try this_string(mut vm, mut host, args, "lastIndexOf")
+    let part: Value = try vm->to_string(mut host, vm.arg(args, 0))
+    let given: f64 = try vm->to_number(mut host, vm.arg(args, 1))
+    let length: u32 = vm.string_length(s)
+    let n: u32 = vm.string_length(part)
+    if n > length {
+        return jsvm::Value.int(-1)
+    }
+    var at: u32 = length - n
+    if !math::is_nan(given) {
+        at = u32(math::clamp(math::trunc(given), 0.0, f64(at)))
+    }
+    vm->units(s)
+    let p: jsvm::Units = vm->units(part)
+    let u: jsvm::Units = vm->units(s)
+    for {
+        if is_part_at(vm, u, p, at) {
+            return jsvm::Value.int(i32(at))
+        }
+        if at == 0 {
+            return jsvm::Value.int(-1)
+        }
+        // Text that is nearly the same everywhere takes the lengths times each other.
+        vm->hurry(n / AT_ONCE)
+        try vm->tick(mut host)
+        at -= 1
+    }
+}
+
+// The string to look for in `includes`, `startsWith` and `endsWith`: no RegExp.
+fn plain_part(vm: mut Vm, host: mut Host, v: Value, name: String) Value!Thrown {
+    if try is_regexp(mut vm, mut host, v) {
+        return vm->throw_type(
+            "First argument to String.prototype.${name} must not be a regular expression",
+        )
+    }
+    return try vm->to_string(mut host, v)
+}
+
+fn string_includes(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let s: Value = try this_string(mut vm, mut host, args, "includes")
+    let part: Value = try plain_part(mut vm, mut host, vm.arg(args, 0), "includes")
+    let at: f64 = try vm->to_integer(mut host, vm.arg(args, 1))
+    let start = u32(math::clamp(at, 0.0, f64(vm.string_length(s))))
+    return jsvm::Value.boolean(find_part(mut vm, s, part, start) >= 0)
+}
+
+// The first place of `part` in `s` from unit `from` on, or -1.
+pub fn find_part(vm: mut Vm, s: Value, part: Value, from: u32) i32 {
+    // Flattening one may move the other: both are flat before either is looked at.
+    vm->units(s)
+    let p: jsvm::Units = vm->units(part)
+    let u: jsvm::Units = vm->units(s)
+    return vm.find_units(u, p, from)
+}
+
+fn string_starts_with(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let s: Value = try this_string(mut vm, mut host, args, "startsWith")
+    let part: Value = try plain_part(mut vm, mut host, vm.arg(args, 0), "startsWith")
+    let at: f64 = try vm->to_integer(mut host, vm.arg(args, 1))
+    let start = u32(math::clamp(at, 0.0, f64(vm.string_length(s))))
+    if vm.string_length(part) > vm.string_length(s) - start {
+        return FALSE
+    }
+    vm->units(s)
+    let p: jsvm::Units = vm->units(part)
+    let u: jsvm::Units = vm->units(s)
+    return jsvm::Value.boolean(is_part_at(vm, u, p, start))
+}
+
+fn string_ends_with(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let s: Value = try this_string(mut vm, mut host, args, "endsWith")
+    let part: Value = try plain_part(mut vm, mut host, vm.arg(args, 0), "endsWith")
+    var end: u32 = vm.string_length(s)
+    if !vm.arg(args, 1).is_undefined() {
+        let at: f64 = try vm->to_integer(mut host, vm.arg(args, 1))
+        end = u32(math::clamp(at, 0.0, f64(end)))
+    }
+    let n: u32 = vm.string_length(part)
+    if n > end {
+        return FALSE
+    }
+    vm->units(s)
+    let p: jsvm::Units = vm->units(part)
+    let u: jsvm::Units = vm->units(s)
+    return jsvm::Value.boolean(is_part_at(vm, u, p, end - n))
+}
+
+// ---- what an object does with the string -------------------------------------------
+
+// The method an object argument has for one of the symbols; `undefined` when it has none or is a
+// primitive, which nobody asks since ECMAScript 2025.
+fn symbol_method(vm: mut Vm, host: mut Host, v: Value, key: Key) Value!Thrown {
+    if !v.is_object() {
+        return UNDEFINED
+    }
+    let f: Value = try vm->get(mut host, v, key)
+    if f.is_nullish() {
+        return UNDEFINED
+    }
+    if !vm.is_callable(f) {
+        return not_callable(mut vm, f)
+    }
+    return f
+}
+
+fn receiver(vm: mut Vm, args: Args, name: String) !Thrown {
+    if args.this.is_nullish() {
+        return null_receiver(mut vm, "String.prototype.${name}")
+    }
+}
+
+// Throws unless a RegExp has the flag `g`.
+fn needs_global(vm: mut Vm, host: mut Host, v: Value, name: String) !Thrown {
+    if !(try is_regexp(mut vm, mut host, v)) {
+        return
+    }
+    let flags: Value = try vm->get(mut host, v, K_FLAGS)
+    if flags.is_nullish() {
+        return null_receiver(mut vm, "String.prototype.${name}")
+    }
+    let text: String = try vm->to_text(mut host, flags)
+    if !text.contains("g") {
+        return vm->throw_type("String.prototype.${name} called with a non-global RegExp argument")
+    }
+}
+
+fn string_match(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    try receiver(mut vm, args, "match")
+    if args.this.is_string() && is_plain_regexp(vm, vm.arg(args, 0)) {
+        return try match_plain(mut vm, mut host, vm.arg(args, 0), args.this)
+    }
+    return try with_regexp(mut vm, mut host, args, S_MATCH, "")
+}
+
+fn string_match_all(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    try receiver(mut vm, args, "matchAll")
+    if vm.arg(args, 0).is_object() {
+        try needs_global(mut vm, mut host, vm.arg(args, 0), "matchAll")
+    }
+    return try with_regexp(mut vm, mut host, args, S_MATCH_ALL, "g")
+}
+
+fn string_search(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    try receiver(mut vm, args, "search")
+    if args.this.is_string() && is_plain_regexp(vm, vm.arg(args, 0)) {
+        return try search_plain(mut vm, mut host, vm.arg(args, 0), args.this)
+    }
+    return try with_regexp(mut vm, mut host, args, S_SEARCH, "")
+}
+
+// Gives the string to the argument's own method, or to that of a RegExp made of the argument.
+fn with_regexp(vm: mut Vm, host: mut Host, args: Args, key: Key, flags: String) Value!Thrown {
+    let pattern: Value = vm.arg(args, 0)
+    let f: Value = try symbol_method(mut vm, mut host, pattern, key)
+    if !f.is_undefined() {
+        return try vm->call(mut host, f, pattern, [args.this])
+    }
+    let s: Value = try vm->to_string(mut host, args.this)
+    let r: Value = try new_regexp(mut vm, mut host, pattern, vm->string(flags))
+    return try invoke(mut vm, mut host, r, key, [s])
+}
+
+fn string_split(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    try receiver(mut vm, args, "split")
+    let separator: Value = vm.arg(args, 0)
+    let limit: Value = vm.arg(args, 1)
+    let f: Value = try symbol_method(mut vm, mut host, separator, S_SPLIT)
+    if !f.is_undefined() {
+        return try vm->call(mut host, f, separator, [args.this, limit])
+    }
+    let s: Value = try vm->to_string(mut host, args.this)
+    let most: u32
+    if !limit.is_undefined() {
+        most = try vm->to_uint32(mut host, limit)
+    } else {
+        most = 4294967295
+    }
+    let part: Value = try vm->to_string(mut host, separator)
+    if most == 0 {
+        return vm->array([])
+    }
+    if separator.is_undefined() {
+        return vm->array([s])
+    }
+    let length: u32 = vm.string_length(s)
+    if length == 0 {
+        if vm.string_length(part) == 0 {
+            return vm->array([])
+        }
+        return vm->array([s])
+    }
+    var out = List<Value>.new()
+    let n: u32 = vm.string_length(part)
+    if n == 0 {
+        for i in 0..<math::min(length, most) {
+            out->push(vm->substring(s, i, i + 1))
+        }
+        return vm->array(out)
+    }
+    var from: u32 = 0
+    for {
+        let found: i32 = find_part(mut vm, s, part, from)
+        if found < 0 {
+            break
+        }
+        out->push(vm->substring(s, from, u32(found)))
+        if u32(out.len()) == most {
+            return vm->array(out)
+        }
+        from = u32(found) + n
+    }
+    out->push(vm->substring(s, from, length))
+    return vm->array(out)
+}
+
+fn string_replace(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    try receiver(mut vm, args, "replace")
+    let pattern: Value = vm.arg(args, 0)
+    var by: Value = vm.arg(args, 1)
+    let calls: bool = vm.is_callable(by)
+    if args.this.is_string() && (calls || by.is_string()) && is_plain_regexp(vm, pattern) {
+        // Nothing here can run a script before the first match, so there is no method to look up.
+        return try replace_plain(mut vm, mut host, pattern, args.this, by, calls)
+    }
+    let f: Value = try symbol_method(mut vm, mut host, pattern, S_REPLACE)
+    if !f.is_undefined() {
+        return try vm->call(mut host, f, pattern, [args.this, by])
+    }
+    let s: Value = try vm->to_string(mut host, args.this)
+    let part: Value = try vm->to_string(mut host, pattern)
+    if !calls {
+        by = try vm->to_string(mut host, by)
+    }
+    let at: i32 = find_part(mut vm, s, part, 0)
+    if at < 0 {
+        return s
+    }
+    var out = Builder.new()
+    try out->push_replaced(mut vm, mut host, s, part, u32(at), by, calls, 0)
+    let end: u32 = u32(at) + vm.string_length(part)
+    let u: jsvm::Units = vm->units(s)
+    out->push_part(mut vm, s, u, end, u.len())
+    return try out.finish(mut vm)
+}
+
+fn string_replace_all(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    try receiver(mut vm, args, "replaceAll")
+    let pattern: Value = vm.arg(args, 0)
+    var by: Value = vm.arg(args, 1)
+    if pattern.is_object() {
+        try needs_global(mut vm, mut host, pattern, "replaceAll")
+    }
+    let f: Value = try symbol_method(mut vm, mut host, pattern, S_REPLACE)
+    if !f.is_undefined() {
+        return try vm->call(mut host, f, pattern, [args.this, by])
+    }
+    let s: Value = try vm->to_string(mut host, args.this)
+    let part: Value = try vm->to_string(mut host, pattern)
+    let calls: bool = vm.is_callable(by)
+    if !calls {
+        by = try vm->to_string(mut host, by)
+    }
+    let n: u32 = vm.string_length(part)
+    let length: u32 = vm.string_length(s)
+    var out = Builder.new()
+    var done: u32 = 0
+    var at: i32 = find_part(mut vm, s, part, 0)
+    if at < 0 {
+        return s
+    }
+    for at >= 0 {
+        try out->push_replaced(mut vm, mut host, s, part, u32(at), by, calls, done)
+        done = u32(at) + n
+        let next: u32 = u32(at) + math::max(n, 1)
+        if next > length {
+            break
+        }
+        at = find_part(mut vm, s, part, next)
+    }
+    let u: jsvm::Units = vm->units(s)
+    out->push_part(mut vm, s, u, done, length)
+    return try out.finish(mut vm)
+}
+
+// Appends what stands between `done` and the match at `at`, and what replaces the match.
+fn (out: mut Builder)->push_replaced(
+    vm: mut Vm,
+    host: mut Host,
+    s: Value,
+    part: Value,
+    at: u32,
+    by: Value,
+    calls: bool,
+    done: u32,
+) !Thrown {
+    let text: Value
+    if calls {
+        let v: Value = try vm->call(mut host, by, UNDEFINED, [part, jsvm::Value.int(i32(at)), s])
+        text = try vm->to_string(mut host, v)
+    } else {
+        text = by
+    }
+    let u: jsvm::Units = vm->units(s)
+    out->push_part(mut vm, s, u, done, at)
+    if calls {
+        out->push_string(mut vm, text)
+        return
+    }
+    let m = Match{ whole: part, subject: s, at: at, groups: UNDEFINED }
+    try out->push_template(mut vm, mut host, m, [], by)
+}
+
+// What `GetSubstitution` needs of a match.
+pub struct Match {
+    whole: Value,
+    subject: Value,
+    at: u32,
+    // The object of named groups, `undefined` for none.
+    groups: Value,
+}
+
+// `GetSubstitution`: appends the text `by` with `$1` and its like filled in.
+pub fn (out: mut Builder)->push_template(
+    vm: mut Vm,
+    host: mut Host,
+    m: Match,
+    captures: []Value,
+    by: Value,
+) !Thrown {
+    let u: jsvm::Units = vm->units(by)
+    let n: u32 = u.len()
+    var start: u32 = 0
+    var i: u32 = 0
+    for i < n {
+        let t: jsvm::Units = vm->units(by)
+        if vm.unit_of(t, i) != 0x24 || i + 1 == n {
+            i += 1
+            continue
+        }
+        let c: u16 = vm.unit_of(t, i + 1)
+        var end: u32 = i + 2
+        var given: Value = HOLE
+        match c {
+            0x24 => given = vm->string("$")
+            0x26 => given = m.whole
+            0x60 => given = vm->substring(m.subject, 0, m.at)
+            0x27 => {
+                let length: u32 = vm.string_length(m.subject)
+                let from: u32 = math::min(m.at + vm.string_length(m.whole), length)
+                given = vm->substring(m.subject, from, length)
+            }
+            0x30..=0x39 => {
+                let first = u32(c) - 0x30
+                var which: u32 = first
+                if end < n {
+                    let d = u32(vm.unit_of(t, end))
+                    if d >= 0x30 && d <= 0x39 {
+                        let both: u32 = first * 10 + d - 0x30
+                        if both >= 1 && both <= u32(captures.len()) {
+                            which = both
+                            end += 1
+                        }
+                    }
+                }
+                if which >= 1 && which <= u32(captures.len()) {
+                    given = captures[usize(which - 1)]
+                }
+            }
+            0x3C => {
+                if !m.groups.is_undefined() {
+                    var stop: u32 = end
+                    for stop < n && vm.unit_of(t, stop) != 0x3E {
+                        stop += 1
+                    }
+                    if stop < n {
+                        let name: Value = vm->substring(by, end, stop)
+                        let key: Key = try vm->to_key(mut host, name)
+                        given = try vm->get(mut host, m.groups, key)
+                        if !given.is_undefined() {
+                            given = try vm->to_string(mut host, given)
+                        }
+                        end = stop + 1
+                    }
+                }
+            }
+            _ => {}
+        }
+        if given == HOLE {
+            i += 1
+            continue
+        }
+        let now: jsvm::Units = vm->units(by)
+        out->push_part(mut vm, by, now, start, i)
+        if !given.is_undefined() {
+            out->push_string(mut vm, given)
+        }
+        start = end
+        i = end
+    }
+    let rest: jsvm::Units = vm->units(by)
+    out->push_part(mut vm, by, rest, start, n)
+}

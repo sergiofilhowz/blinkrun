@@ -1,0 +1,464 @@
+import jsvm
+
+// The constructors of typed arrays and what makes new ones.
+
+// The kinds in the order of their globals in Chromium.
+const VIEW_KINDS: [12]jsvm::Elements = [
+    jsvm::Elements.Uint8,
+    jsvm::Elements.Int8,
+    jsvm::Elements.Uint16,
+    jsvm::Elements.Int16,
+    jsvm::Elements.Uint32,
+    jsvm::Elements.Int32,
+    jsvm::Elements.Float16,
+    jsvm::Elements.Float32,
+    jsvm::Elements.Float64,
+    jsvm::Elements.Uint8Clamped,
+    jsvm::Elements.BigUint64,
+    jsvm::Elements.BigInt64,
+]
+
+pub fn kind_name(kind: jsvm::Elements) String {
+    match kind {
+        jsvm::Elements.Int8 => return "Int8Array"
+        jsvm::Elements.Uint8 => return "Uint8Array"
+        jsvm::Elements.Uint8Clamped => return "Uint8ClampedArray"
+        jsvm::Elements.Int16 => return "Int16Array"
+        jsvm::Elements.Uint16 => return "Uint16Array"
+        jsvm::Elements.Int32 => return "Int32Array"
+        jsvm::Elements.Uint32 => return "Uint32Array"
+        jsvm::Elements.Float16 => return "Float16Array"
+        jsvm::Elements.Float32 => return "Float32Array"
+        jsvm::Elements.Float64 => return "Float64Array"
+        jsvm::Elements.BigInt64 => return "BigInt64Array"
+        jsvm::Elements.BigUint64 => return "BigUint64Array"
+        jsvm::Elements.View => return "DataView"
+    }
+}
+
+fn kind_prototype(kind: jsvm::Elements) jsvm::Intrinsic {
+    match kind {
+        jsvm::Elements.Int8 => return jsvm::Intrinsic.Int8ArrayPrototype
+        jsvm::Elements.Uint8 => return jsvm::Intrinsic.Uint8ArrayPrototype
+        jsvm::Elements.Uint8Clamped => return jsvm::Intrinsic.Uint8ClampedArrayPrototype
+        jsvm::Elements.Int16 => return jsvm::Intrinsic.Int16ArrayPrototype
+        jsvm::Elements.Uint16 => return jsvm::Intrinsic.Uint16ArrayPrototype
+        jsvm::Elements.Int32 => return jsvm::Intrinsic.Int32ArrayPrototype
+        jsvm::Elements.Uint32 => return jsvm::Intrinsic.Uint32ArrayPrototype
+        jsvm::Elements.Float16 => return jsvm::Intrinsic.Float16ArrayPrototype
+        jsvm::Elements.Float32 => return jsvm::Intrinsic.Float32ArrayPrototype
+        jsvm::Elements.Float64 => return jsvm::Intrinsic.Float64ArrayPrototype
+        jsvm::Elements.BigInt64 => return jsvm::Intrinsic.BigInt64ArrayPrototype
+        jsvm::Elements.BigUint64 => return jsvm::Intrinsic.BigUint64ArrayPrototype
+        jsvm::Elements.View => return jsvm::Intrinsic.DataViewPrototype
+    }
+}
+
+pub fn holds_bigints(kind: jsvm::Elements) bool {
+    return kind == jsvm::Elements.BigInt64 || kind == jsvm::Elements.BigUint64
+}
+
+pub fn install_typed_arrays(vm: mut Vm) {
+    let p: Value = vm.intrinsic(jsvm::Intrinsic.TypedArrayPrototype)
+    let abstract_id: u32 = vm->add_native(abstract_constructor)
+    let base: Value = vm->native_constructor(abstract_id, "TypedArray", 0, p)
+    vm.library.roots[R_TYPED_ARRAY] = base
+    method(mut vm, base, "of", 0, view_of)
+    method(mut vm, base, "from", 1, view_from)
+    species_getter(mut vm, base)
+    install_view_methods(mut vm, p)
+    let id: u32 = vm->add_native(view_constructor)
+    for i, kind in VIEW_KINDS {
+        let proto: Value = vm.intrinsic(kind_prototype(kind))
+        let name: String = kind_name(kind)
+        let c: Value = vm->native_constructor(id, name, 3, proto)
+        vm->set_function_data(c, jsvm::Value.count(i))
+        vm->set_plain_prototype(c, base)
+        vm.library.roots[R_VIEWS + i] = c
+        hidden(mut vm, vm.global(), name, c)
+        let size: Value = jsvm::Value.count(usize(kind.size()))
+        constant(mut vm, c, "BYTES_PER_ELEMENT", size)
+        constant(mut vm, proto, "BYTES_PER_ELEMENT", size)
+        if kind == jsvm::Elements.Uint8 {
+            install_base64(mut vm, c, proto)
+        }
+    }
+}
+
+fn abstract_constructor(vm: mut Vm, _: mut Host, _: Args) Value!Thrown {
+    return vm->throw_type("Abstract class TypedArray not directly constructable")
+}
+
+fn bad_view_length(vm: mut Vm, n: f64) Thrown {
+    return vm->throw_range("Invalid typed array length: ${number_text(n)}")
+}
+
+fn cannot_mix(vm: mut Vm) Thrown {
+    return vm->throw_type("Cannot mix BigInt and other types, use explicit conversions")
+}
+
+pub fn out_of_bounds(vm: mut Vm, name: String) Thrown {
+    return vm->throw_type("Cannot perform ${name} on a detached or out-of-bounds ArrayBuffer")
+}
+
+// A new typed array of zeros with a buffer of its own.
+pub fn new_view(vm: mut Vm, kind: jsvm::Elements, proto: Value, length: f64) Value!Thrown {
+    if length > 4294967295.0 * 256.0 / f64(kind.size()) {
+        return bad_view_length(mut vm, length)
+    }
+    let bytes: List<u8> = try new_bytes(mut vm, length * f64(kind.size()))
+    let b: Value = vm->array_buffer(own bytes)
+    return vm->view_with(kind, b, 0, u32(length), proto)
+}
+
+fn view_constructor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let kind: jsvm::Elements = VIEW_KINDS[usize(closure_data(vm, args).as_int())]
+    if args.new_target.is_undefined() {
+        return needs_new(mut vm, kind_name(kind))
+    }
+    let first: Value = vm.arg(args, 0)
+    if !first.is_object() {
+        let n: f64 = try vm->to_integer(mut host, first)
+        if n < 0.0 || n > MAX_SAFE {
+            return bad_view_length(mut vm, n)
+        }
+        let proto: Value = try view_prototype(mut vm, mut host, args, kind)
+        return try new_view(mut vm, kind, proto, n)
+    }
+    let proto: Value = try view_prototype(mut vm, mut host, args, kind)
+    if vm.is_array_buffer(first) {
+        return try view_on_buffer(mut vm, mut host, args, kind, proto)
+    }
+    let source: ?jsvm::Elements = vm.typed_array_kind(first)
+    if source != null && source != jsvm::Elements.View {
+        return try copy_view(mut vm, first, source, kind, proto)
+    }
+    let using: Value = try vm->get(mut host, first, S_ITERATOR)
+    if !using.is_nullish() {
+        if !vm.is_callable(using) {
+            return vm->throw_type(
+                "TypedArray's constructor requires that the property of the first argument, items[Symbol.iterator], when exists, be a function",
+            )
+        }
+        let items: List<Value> = try items_with(mut vm, mut host, first, using)
+        return try view_of_items(mut vm, mut host, kind, proto, items)
+    }
+    let length: f64 = try length_of(mut vm, mut host, first)
+    let v: Value = try new_view(mut vm, kind, proto, length)
+    for i in 0..<u32(length) {
+        let x: Value = try vm->get(mut host, first, jsvm::Key.index(i))
+        try put_item(mut vm, mut host, v, kind, i, x)
+    }
+    return v
+}
+
+fn view_prototype(vm: mut Vm, host: mut Host, args: Args, kind: jsvm::Elements) Value!Thrown {
+    let which: jsvm::Intrinsic = kind_prototype(kind)
+    if args.new_target == vm.callee(args) {
+        return vm.intrinsic(which)
+    }
+    return try vm->prototype_for(mut host, args.new_target, which)
+}
+
+fn items_with(vm: mut Vm, host: mut Host, v: Value, using: Value) List<Value>!Thrown {
+    var it: Iter = try iterate_with(mut vm, mut host, v, using)
+    var out = List<Value>.new()
+    for let item = try next_item(mut vm, mut host, mut it) {
+        out->push(item)
+    }
+    return out
+}
+
+fn view_of_items(
+    vm: mut Vm,
+    host: mut Host,
+    kind: jsvm::Elements,
+    proto: Value,
+    items: List<Value>,
+) Value!Thrown {
+    let v: Value = try new_view(mut vm, kind, proto, f64(items.len()))
+    for i, x in items {
+        try put_item(mut vm, mut host, v, kind, u32(i), x)
+    }
+    return v
+}
+
+// The value an element of a kind takes: a number, or a BigInt.
+pub fn element_value(vm: mut Vm, host: mut Host, kind: jsvm::Elements, x: Value) Value!Thrown {
+    if holds_bigints(kind) {
+        return try vm->to_bigint(mut host, x)
+    }
+    if x.is_number() {
+        return x
+    }
+    return jsvm::Value.number(try vm->to_number(mut host, x))
+}
+
+// `v[i] = x` of a typed array: nothing happens past its end.
+pub fn put_item(
+    vm: mut Vm,
+    host: mut Host,
+    v: Value,
+    kind: jsvm::Elements,
+    i: u32,
+    x: Value,
+) !Thrown {
+    let n: Value = try element_value(mut vm, mut host, kind, x)
+    write_item(mut vm, v, kind, i, n)
+}
+
+fn write_item(vm: mut Vm, v: Value, kind: jsvm::Elements, i: u32, n: Value) {
+    if i < vm.view_length(v) {
+        vm->view_write(v, kind, i * kind.size(), n, true)
+    }
+}
+
+// `v[i]` of a typed array.
+pub fn read_item(vm: mut Vm, v: Value, kind: jsvm::Elements, i: u32) Value {
+    if i < vm.view_length(v) {
+        return vm->view_read(v, kind, i * kind.size(), true)
+    }
+    return UNDEFINED
+}
+
+fn copy_view(
+    vm: mut Vm,
+    from: Value,
+    from_kind: jsvm::Elements,
+    kind: jsvm::Elements,
+    proto: Value,
+) Value!Thrown {
+    if vm.view_is_out_of_bounds(from) {
+        return out_of_bounds(mut vm, "Construct")
+    }
+    let length: u32 = vm.view_length(from)
+    let v: Value = try new_view(mut vm, kind, proto, f64(length))
+    if holds_bigints(kind) != holds_bigints(from_kind) {
+        return cannot_mix(mut vm)
+    }
+    copy_items_between(mut vm, from, from_kind, 0, v, kind, 0, length)
+    return v
+}
+
+// Copies elements between typed arrays that hold the same sort of values, as if all were read
+// before the first is written.
+fn copy_items_between(
+    vm: mut Vm,
+    from: Value,
+    from_kind: jsvm::Elements,
+    from_at: u32,
+    to: Value,
+    kind: jsvm::Elements,
+    to_at: u32,
+    count: u32,
+) {
+    if from_kind == kind {
+        let size: u32 = kind.size()
+        copy_bytes(mut vm, from, from_at * size, to, to_at * size, count * size)
+        return
+    }
+    if vm.view_buffer(from) == vm.view_buffer(to) {
+        var taken = List<Value>.new()
+        for i in 0..<count {
+            taken->push(read_item(mut vm, from, from_kind, from_at + i))
+        }
+        for i, x in taken {
+            write_item(mut vm, to, kind, to_at + u32(i), x)
+        }
+        return
+    }
+    for i in 0..<count {
+        let x: Value = read_item(mut vm, from, from_kind, from_at + i)
+        write_item(mut vm, to, kind, to_at + i, x)
+    }
+}
+
+fn view_on_buffer(
+    vm: mut Vm,
+    host: mut Host,
+    args: Args,
+    kind: jsvm::Elements,
+    proto: Value,
+) Value!Thrown {
+    let b: Value = vm.arg(args, 0)
+    let size = f64(kind.size())
+    let name: String = kind_name(kind)
+    let offset: f64 = try vm->to_integer(mut host, vm.arg(args, 1))
+    if offset < 0.0 || offset > MAX_SAFE {
+        return outside(mut vm, offset)
+    }
+    if offset % size != 0.0 {
+        return vm->throw_range(
+            "start offset of ${name} should be a multiple of ${number_text(size)}",
+        )
+    }
+    let asked: Value = vm.arg(args, 2)
+    let length: f64
+    if !asked.is_undefined() {
+        length = try vm->to_integer(mut host, asked)
+        if length < 0.0 || length > MAX_SAFE {
+            return bad_view_length(mut vm, length)
+        }
+    } else {
+        length = 0.0
+    }
+    if vm.is_detached(b) {
+        return detached_buffer(mut vm, "Construct")
+    }
+    let have = f64(buffer_size(vm, b))
+    if asked.is_undefined() {
+        if vm.buffer_max(b) != null {
+            if offset > have {
+                return outside(mut vm, offset)
+            }
+            return vm->view_with(kind, b, u32(offset), null, proto)
+        }
+        if have % size != 0.0 {
+            return vm->throw_range(
+                "byte length of ${name} should be a multiple of ${number_text(size)}",
+            )
+        }
+        if offset > have {
+            return outside(mut vm, offset)
+        }
+        return vm->view_with(kind, b, u32(offset), u32((have - offset) / size), proto)
+    }
+    if offset + length * size > have {
+        return bad_view_length(mut vm, length)
+    }
+    return vm->view_with(kind, b, u32(offset), u32(length), proto)
+}
+
+fn outside(vm: mut Vm, offset: f64) Thrown {
+    return vm->throw_range(
+        "Start offset ${number_text(offset)} is outside the bounds of the buffer",
+    )
+}
+
+// `TypedArrayCreateFromConstructor` with a length, for the method `name`.
+fn create_view(vm: mut Vm, host: mut Host, c: Value, length: f64, name: String) Value!Thrown {
+    let v: Value = try vm->construct(mut host, c, [jsvm::Value.number(length)])
+    try check_view(mut vm, mut host, v, name)
+    if f64(vm.view_length(v)) < length {
+        return vm->throw_type("Derived TypedArray constructor created an array which was too small")
+    }
+    return v
+}
+
+// `ValidateTypedArray` of what a constructor of a script made.
+fn check_view(vm: mut Vm, host: mut Host, v: Value, name: String) jsvm::Elements!Thrown {
+    let kind: ?jsvm::Elements = vm.typed_array_kind(v)
+    if kind == null || kind == jsvm::Elements.View {
+        return wrong_receiver(mut vm, mut host, name, v)
+    }
+    if vm.view_is_out_of_bounds(v) {
+        return out_of_bounds(mut vm, name)
+    }
+    return kind
+}
+
+// The constructor `TypedArraySpeciesCreate` asks for; `undefined` for the usual one.
+fn view_species(vm: mut Vm, host: mut Host, v: Value, kind: jsvm::Elements) Value!Thrown {
+    let usual: Value = usual_constructor(vm, kind)
+    let c: Value = try species_constructor(mut vm, mut host, v, usual)
+    if c == usual {
+        return UNDEFINED
+    }
+    return c
+}
+
+fn usual_constructor(vm: Vm, kind: jsvm::Elements) Value {
+    for i, k in VIEW_KINDS {
+        if k == kind {
+            return vm.library.roots[R_VIEWS + i]
+        }
+    }
+    return UNDEFINED
+}
+
+// `TypedArraySpeciesCreate(v, length)`.
+fn species_view(
+    vm: mut Vm,
+    host: mut Host,
+    v: Value,
+    kind: jsvm::Elements,
+    length: f64,
+    name: String,
+) Value!Thrown {
+    let c: Value = try view_species(mut vm, mut host, v, kind)
+    if c.is_undefined() {
+        return try new_view(mut vm, kind, vm.intrinsic(kind_prototype(kind)), length)
+    }
+    let made: Value = try create_view(mut vm, mut host, c, length, name)
+    if holds_bigints(vm.typed_array_kind(made) ?? kind) != holds_bigints(kind) {
+        return cannot_mix(mut vm)
+    }
+    return made
+}
+
+fn view_of(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    if !vm.is_constructor(args.this) {
+        return not_constructor(mut vm, mut host, args.this)
+    }
+    let name = "%TypedArray%.of"
+    let v: Value = try create_view(mut vm, mut host, args.this, f64(args.count), name)
+    let kind: jsvm::Elements = try check_view(mut vm, mut host, v, name)
+    for i in 0..<args.count {
+        try put_item(mut vm, mut host, v, kind, i, vm.arg(args, i))
+    }
+    return v
+}
+
+fn view_from(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let c: Value = args.this
+    if !vm.is_constructor(c) {
+        return not_constructor(mut vm, mut host, c)
+    }
+    let f: Value = vm.arg(args, 1)
+    if !f.is_undefined() && !vm.is_callable(f) {
+        return not_callable(mut vm, f)
+    }
+    let source: Value = vm.arg(args, 0)
+    if source.is_nullish() {
+        return not_iterable(mut vm, source)
+    }
+    let name = "%TypedArray%.from"
+    let using: Value = try vm->get(mut host, source, S_ITERATOR)
+    let items: List<jsvm::Value>
+    if !using.is_nullish() {
+        if !vm.is_callable(using) {
+            return vm->throw_type(
+                "${name} requires that the property of the first argument, items[Symbol.iterator], when exists, be a function",
+            )
+        }
+        items = try items_with(mut vm, mut host, source, using)
+        let v: Value = try create_view(mut vm, mut host, c, f64(items.len()), name)
+        let kind: jsvm::Elements = try check_view(mut vm, mut host, v, name)
+        for i, item in items {
+            let x: Value = try map_item(mut vm, mut host, args, item, u32(i))
+            try put_item(mut vm, mut host, v, kind, u32(i), x)
+        }
+        return v
+    } else {
+        items = List<Value>.new()
+    }
+    let o: Value = try vm->to_object(mut host, source)
+    let length: f64 = try length_of(mut vm, mut host, o)
+    let v: Value = try create_view(mut vm, mut host, c, length, name)
+    let kind: jsvm::Elements = try check_view(mut vm, mut host, v, name)
+    for i in 0..<u32(length) {
+        let item: Value = try vm->get(mut host, o, jsvm::Key.index(i))
+        let x: Value = try map_item(mut vm, mut host, args, item, i)
+        try put_item(mut vm, mut host, v, kind, i, x)
+    }
+    return v
+}
+
+// What the callback of `from`, if any, makes of an item.
+fn map_item(vm: mut Vm, host: mut Host, args: Args, item: Value, i: u32) Value!Thrown {
+    let f: Value = vm.arg(args, 1)
+    if f.is_undefined() {
+        return item
+    }
+    return try vm->call(mut host, f, vm.arg(args, 2), [item, jsvm::Value.count(usize(i))])
+}

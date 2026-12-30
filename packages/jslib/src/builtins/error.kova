@@ -1,0 +1,173 @@
+import jsvm
+
+// `Error` and its subclasses, `AggregateError` and `SuppressedError`.
+
+pub fn install_error(vm: mut Vm) {
+    let c: Value = class_of(mut vm, "Error", 1, error_constructor, jsvm::Intrinsic.ErrorPrototype)
+    vm->set_intrinsic(jsvm::Intrinsic.ErrorConstructor, c)
+    method(mut vm, c, "captureStackTrace", 2, capture_stack_trace)
+    method(mut vm, c, "isError", 1, error_is_error)
+    plain(mut vm, c, "stackTraceLimit", jsvm::Value.int(10))
+    let p: Value = vm.intrinsic(jsvm::Intrinsic.ErrorPrototype)
+    name_error(mut vm, p, "Error")
+    method(mut vm, p, "toString", 0, error_to_string)
+    vm.library.roots[R_ERROR_TO_STRING] = own_value(vm, p, K_TO_STRING)
+    subclass(
+        mut vm,
+        c,
+        "AggregateError",
+        2,
+        aggregate_error,
+        jsvm::Intrinsic.AggregateErrorPrototype,
+    )
+    subclass(mut vm, c, "EvalError", 1, eval_error, jsvm::Intrinsic.EvalErrorPrototype)
+    subclass(mut vm, c, "RangeError", 1, range_error, jsvm::Intrinsic.RangeErrorPrototype)
+    subclass(
+        mut vm,
+        c,
+        "ReferenceError",
+        1,
+        reference_error,
+        jsvm::Intrinsic.ReferenceErrorPrototype,
+    )
+    subclass(mut vm, c, "SyntaxError", 1, syntax_error, jsvm::Intrinsic.SyntaxErrorPrototype)
+    subclass(mut vm, c, "TypeError", 1, type_error, jsvm::Intrinsic.TypeErrorPrototype)
+    subclass(mut vm, c, "URIError", 1, uri_error, jsvm::Intrinsic.UriErrorPrototype)
+    subclass(
+        mut vm,
+        c,
+        "SuppressedError",
+        3,
+        suppressed_error,
+        jsvm::Intrinsic.SuppressedErrorPrototype,
+    )
+}
+
+fn name_error(vm: mut Vm, proto: Value, name: String) {
+    let v: Value = vm->string(name)
+    vm->define(proto, K_NAME, v, jsvm::HIDDEN)
+    let empty: Value = vm->string("")
+    vm->define(proto, K_MESSAGE, empty, jsvm::HIDDEN)
+}
+
+fn subclass(
+    vm: mut Vm,
+    parent: Value,
+    name: String,
+    length: u32,
+    f: own jsvm::NativeFn,
+    which: jsvm::Intrinsic,
+) {
+    let c: Value = class_of(mut vm, name, length, f, which)
+    vm->set_plain_prototype(c, parent)
+    let proto: Value = vm.intrinsic(which)
+    name_error(mut vm, proto, name)
+}
+
+// The new error with its message and cause.
+fn make_error(
+    vm: mut Vm,
+    host: mut Host,
+    args: Args,
+    which: jsvm::Intrinsic,
+    message_at: u32,
+) Value!Thrown {
+    let target: Value
+    if args.new_target.is_undefined() {
+        target = vm.callee(args)
+    } else {
+        target = args.new_target
+    }
+    let proto: Value = try vm->prototype_for(mut host, target, which)
+    let e: Value = vm->error_object(proto)
+    let message: Value = vm.arg(args, message_at)
+    if !message.is_undefined() {
+        let text: Value = try vm->to_string(mut host, message)
+        vm->define(e, K_MESSAGE, text, jsvm::HIDDEN)
+    }
+    let options: Value = vm.arg(args, message_at + 1)
+    if options.is_object() && which != jsvm::Intrinsic.SuppressedErrorPrototype {
+        if try vm->has(mut host, options, K_CAUSE) {
+            let cause: Value = try vm->get(mut host, options, K_CAUSE)
+            vm->define(e, K_CAUSE, cause, jsvm::HIDDEN)
+        }
+    }
+    return e
+}
+
+fn error_constructor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try make_error(mut vm, mut host, args, jsvm::Intrinsic.ErrorPrototype, 0)
+}
+
+fn eval_error(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try make_error(mut vm, mut host, args, jsvm::Intrinsic.EvalErrorPrototype, 0)
+}
+
+fn range_error(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try make_error(mut vm, mut host, args, jsvm::Intrinsic.RangeErrorPrototype, 0)
+}
+
+fn reference_error(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try make_error(mut vm, mut host, args, jsvm::Intrinsic.ReferenceErrorPrototype, 0)
+}
+
+fn syntax_error(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try make_error(mut vm, mut host, args, jsvm::Intrinsic.SyntaxErrorPrototype, 0)
+}
+
+fn type_error(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try make_error(mut vm, mut host, args, jsvm::Intrinsic.TypeErrorPrototype, 0)
+}
+
+fn uri_error(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try make_error(mut vm, mut host, args, jsvm::Intrinsic.UriErrorPrototype, 0)
+}
+
+fn aggregate_error(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let which: jsvm::Intrinsic = jsvm::Intrinsic.AggregateErrorPrototype
+    let e: Value = try make_error(mut vm, mut host, args, which, 1)
+    let items: List<Value> = try items_of(mut vm, mut host, vm.arg(args, 0))
+    let list: Value = vm->array(items)
+    vm->define(e, K_ERRORS, list, jsvm::HIDDEN)
+    return e
+}
+
+fn suppressed_error(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let which: jsvm::Intrinsic = jsvm::Intrinsic.SuppressedErrorPrototype
+    let e: Value = try make_error(mut vm, mut host, args, which, 2)
+    hidden(mut vm, e, "error", vm.arg(args, 0))
+    hidden(mut vm, e, "suppressed", vm.arg(args, 1))
+    return e
+}
+
+fn capture_stack_trace(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    let o: Value = vm.arg(args, 0)
+    if !o.is_object() {
+        return vm->throw_type("invalid_argument")
+    }
+    vm->capture_trace(o, vm.arg(args, 1))
+    return UNDEFINED
+}
+
+fn error_is_error(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    reads_only(mut vm)
+    return jsvm::Value.boolean(vm.is_error(vm.arg(args, 0)))
+}
+
+fn error_to_string(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = args.this
+    if !o.is_object() {
+        return wrong_receiver(mut vm, mut host, "Error.prototype.toString", o)
+    }
+    let name_value: Value = try vm->get(mut host, o, K_NAME)
+    let name: String = try text_or(mut vm, mut host, name_value, "Error")
+    let message_value: Value = try vm->get(mut host, o, K_MESSAGE)
+    let message: String = try text_or(mut vm, mut host, message_value, "")
+    if name.len() == 0 {
+        return vm->string(message)
+    }
+    if message.len() == 0 {
+        return vm->string(name)
+    }
+    return vm->string("${name}: ${message}")
+}

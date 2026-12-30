@@ -1,0 +1,2362 @@
+// Grid containers: Blink's `GridLayoutAlgorithm`, without fragmentation.
+//
+// A grid and the subgrids in it are sized together. `GridRun.nodes` holds them in tree order, the
+// grid first; the items of a subgrid also count as items of the grid on the axes it shares with it.
+// Every axis (0 for columns, 1 for rows) is one of the node at hand.
+
+import css
+import std
+
+// Where an item goes in its area.
+const EDGE_START: u8 = 0
+const EDGE_CENTER: u8 = 1
+const EDGE_END: u8 = 2
+const EDGE_FIRST_BASELINE: u8 = 3
+const EDGE_LAST_BASELINE: u8 = 4
+const NO_EDGE: u8 = 255
+
+struct GridItemAxis implements std::Equality {
+    edge: u8,
+    // What stands in when the item can't take part in baseline alignment.
+    fallback: u8,
+    safe: bool,
+    auto: u8,
+    // The writing mode whose baseline the item gives, and whether it aligns from the start of its
+    // area.
+    mode: u8,
+    major: bool,
+    // On the axis of the grid the item is laid out in, whether the item's own start is the grid's
+    // end.
+    opposite: bool,
+    // The item is a subgrid on this axis.
+    subgrid: bool,
+    // Whether its size counts for the tracks; or, for a subgrid, the sizes of what is in it.
+    counts: bool,
+    inner_counts: bool,
+    span: TrackSpan,
+    // Ranges and sets that it spans, once they are found.
+    is_found: bool,
+    first_range: usize,
+    last_range: usize,
+    first_set: usize,
+    end_set: usize,
+    props: u16,
+}
+
+struct GridItem implements std::Equality {
+    box: BoxId,
+    axes: [2]GridItemAxis,
+    parallel: bool,
+    // Whether its size on the inline axis depends on the size of its rows.
+    by_block: bool,
+    // The subgrid it stands in and its place there, when it isn't an item of the node itself.
+    is_inner: bool,
+    home: usize,
+    home_item: usize,
+    // Its own node, when it is a subgrid.
+    node: usize,
+}
+
+struct GridNode {
+    b: BoxId,
+    sp: Space,
+    frame: Frame,
+    avail: [2]i32,
+    // The least and most the content box can be, when its size isn't known.
+    least: [2]i32,
+    most: [2]i32,
+    contained_b: i32,
+    parent: usize,
+    parent_item: usize,
+    // How many nodes the node and the subgrids in it are.
+    size: usize,
+    // Its own items first, `count` of them, then those of its subgrids.
+    items: List<GridItem>,
+    count: usize,
+    lines: GridLines,
+    starts: [2]i32,
+    // Content sizes of a subgrid with an axis of its own, and the tracks of the other axis they are
+    // right for.
+    has_sizes: bool,
+    sizes: MinMax,
+    sizes_key: u64,
+}
+
+struct GridRun {
+    nodes: List<GridNode>,
+    // Two for each node: columns and rows.
+    tracks: List<Tracks>,
+    childless: bool,
+}
+
+// Whether rows changed something that columns were sized by.
+struct SecondPass {
+    asked: bool,
+    needed: bool,
+}
+
+// What is kept of a grid after its layout: for boxes placed by its lines, and for subgrids to be
+// laid out by what their grid found.
+pub struct GridState {
+    pub box: BoxId,
+    pub columns: Tracks,
+    pub rows: Tracks,
+    lines: GridLines,
+    starts: [2]i32,
+    // Where its items are, in the order they are placed in.
+    spans: List<GridArea>,
+    key: u64,
+}
+
+fn GridItemAxis.new(span: TrackSpan) GridItemAxis {
+    return GridItemAxis{
+        edge: EDGE_START,
+        fallback: NO_EDGE,
+        safe: false,
+        auto: FIT_CONTENT_AUTO,
+        mode: 0,
+        major: true,
+        opposite: false,
+        subgrid: false,
+        counts: false,
+        inner_counts: false,
+        span: span,
+        is_found: false,
+        first_range: 0,
+        last_range: 0,
+        first_set: 0,
+        end_set: 0,
+        props: 0,
+    }
+}
+
+fn (a: GridItemAxis).used_edge() u8 {
+    if a.fallback != NO_EDGE {
+        return a.fallback
+    }
+    return a.edge
+}
+
+fn (a: GridItemAxis).is_safe() bool {
+    return a.fallback != NO_EDGE || a.safe
+}
+
+fn (a: GridItemAxis).asks_baseline() bool {
+    return a.edge == EDGE_FIRST_BASELINE || a.edge == EDGE_LAST_BASELINE
+}
+
+fn (a: GridItemAxis).on_baseline() bool {
+    return a.asks_baseline() && a.fallback == NO_EDGE
+}
+
+fn (a: GridItemAxis).has(p: u16) bool {
+    return (a.props & p) != 0
+}
+
+fn (i: GridItem).is_subgrid() bool {
+    return i.axes[COLUMNS].subgrid || i.axes[ROWS].subgrid
+}
+
+// Whether its place among the tracks of the node is of use.
+fn (i: GridItem).is_seen(axis: usize) bool {
+    return !i.is_inner || i.axes[axis].counts || i.axes[axis].inner_counts
+}
+
+fn (a: mut GridItemAxis)->find_sets(x: Tracks) {
+    if !a.is_found {
+        a.first_range = x.range_at(a.span.start)
+        a.last_range = x.range_at(a.span.end - 1)
+        a.is_found = true
+    }
+    a.first_set = x.ranges[a.first_range].first_set
+    a.end_set = x.ranges[a.last_range].first_set + x.ranges[a.last_range].sets
+}
+
+// The logical sides of an axis.
+fn axis_side(axis: usize, end: bool) usize {
+    return axis * 2 + usize(end)
+}
+
+fn (e: Edges).at(axis: usize, end: bool) i32 {
+    if axis == COLUMNS {
+        if end {
+            return e.i1
+        }
+        return e.i0
+    }
+    if end {
+        return e.b1
+    }
+    return e.b0
+}
+
+fn (e: Edges).sum(axis: usize) i32 {
+    if axis == COLUMNS {
+        return e.inline_sum()
+    }
+    return e.block_sum()
+}
+
+// `AxisEdgeFromItemPosition`: `parent` is the grid or subgrid the item is a child of, `root` the
+// grid it is aligned in.
+fn (a: mut GridItemAxis)->align(
+    axis: usize,
+    s: BoxStyle,
+    parent: BoxStyle,
+    root: BoxStyle,
+    is_replaced: bool,
+) {
+    if a.subgrid {
+        a.auto = STRETCH_IMPLICIT
+        a.safe = true
+        a.edge = EDGE_START
+        return
+    }
+    let given: css::Alignment
+    if (axis == COLUMNS) == is_parallel(root.wd, parent.wd) {
+        given = resolve_self(s.justify_self, parent.justify_items, css::Align.Normal)
+    } else {
+        given = resolve_self(s.align_self, parent.align_items, css::Align.Normal)
+    }
+    a.auto = FIT_CONTENT_AUTO
+    a.safe = given.safe
+    if s.has_margin && !s.is_out_of_flow() {
+        let start: bool = s.margin_at(root.wd, axis_side(axis, false)).is_auto()
+        let end: bool = s.margin_at(root.wd, axis_side(axis, true)).is_auto()
+        if start || end {
+            a.safe = true
+            if start && end {
+                a.edge = EDGE_CENTER
+            } else if start {
+                a.edge = EDGE_END
+            } else {
+                a.edge = EDGE_START
+            }
+            return
+        }
+    }
+    match given.align {
+        css::Align.SelfStart, css::Align.SelfEnd => {
+            let flipped: bool
+            if axis == COLUMNS {
+                flipped = is_flipped_inline(s.wd, root.wd)
+            } else {
+                flipped = is_flipped_block(s.wd, root.wd)
+            }
+            if (given.align == css::Align.SelfStart) == flipped {
+                a.edge = EDGE_END
+            }
+        }
+        css::Align.Center, css::Align.AnchorCenter => a.edge = EDGE_CENTER
+        css::Align.End, css::Align.FlexEnd => a.edge = EDGE_END
+        css::Align.Stretch => a.auto = STRETCH_EXPLICIT
+        css::Align.Baseline => a.edge = EDGE_FIRST_BASELINE
+        css::Align.LastBaseline => a.edge = EDGE_LAST_BASELINE
+        css::Align.Left => {
+            if is_rtl(root.wd) {
+                a.edge = EDGE_END
+            }
+        }
+        css::Align.Right => {
+            if !is_rtl(root.wd) {
+                a.edge = EDGE_END
+            }
+        }
+        css::Align.Normal => {
+            if !is_replaced {
+                a.auto = STRETCH_IMPLICIT
+            }
+        }
+        _ => {}
+    }
+}
+
+// Whether a grid can share an axis with the grid it is an item of.
+fn (t: Tree).can_be_subgrid(b: BoxId) bool {
+    let s: BoxStyle = t.style(b)
+    return (
+        t.kind(b) == BoxKind.Grid
+        && (s.contain & (CONTAIN_LAYOUT | CONTAIN_PAINT)) == 0
+        && s.content_visibility == css::ContentVisibility.Visible
+        && s.container_type == css::ContainerType.Normal
+    )
+}
+
+fn (t: Tree).grid_item(
+    b: BoxId,
+    area: GridArea,
+    parent: BoxStyle,
+    root: BoxStyle,
+    counts: [2]bool,
+) GridItem {
+    let s: BoxStyle = t.style(b)
+    let parallel: bool = is_parallel(s.wd, root.wd)
+    var out = GridItem{
+        box: b,
+        axes: [GridItemAxis.new(area.spans[COLUMNS]), GridItemAxis.new(area.spans[ROWS])],
+        parallel: parallel,
+        by_block: false,
+        is_inner: false,
+        home: 0,
+        home_item: 0,
+        node: 0,
+    }
+    let can_be_subgrid: bool = t.can_be_subgrid(b)
+    let is_replaced: bool = t.is_replaced(b)
+    for axis in [COLUMNS, ROWS] {
+        var a: GridItemAxis = out.axes[axis]
+        if can_be_subgrid {
+            let mine: usize
+            if parallel {
+                mine = axis
+            } else {
+                mine = 1 - axis
+            }
+            a.subgrid = t.tracks[s.template(mine)].subgrid
+        }
+        a->align(axis, s, parent, root, is_replaced)
+        a.mode = baseline_mode(root.wd, s.wd, axis == ROWS)
+        a.major = is_major(root.wd, a.mode, axis == ROWS, a.edge == EDGE_LAST_BASELINE)
+        if axis == COLUMNS {
+            a.opposite = is_flipped_inline(s.wd, root.wd)
+        } else {
+            a.opposite = is_flipped_block(s.wd, root.wd)
+        }
+        a.counts = counts[axis] && !a.subgrid
+        a.inner_counts = counts[axis] && a.subgrid
+        out.axes[axis] = a
+    }
+    return out
+}
+
+// ---- Nodes
+
+fn (w: mut Work)->new_grid_node(
+    t: Tree,
+    b: BoxId,
+    sp: Space,
+    frame: Frame,
+    childless: bool,
+) GridNode {
+    var node = GridNode{
+        b: b,
+        sp: sp,
+        frame: frame,
+        avail: [INDEFINITE, INDEFINITE],
+        least: [0, 0],
+        most: [0, 0],
+        contained_b: NONE,
+        parent: 0,
+        parent_item: 0,
+        size: 1,
+        items: List<GridItem>.new(),
+        count: 0,
+        lines: GridLines.plain(0, 0),
+        starts: [0, 0],
+        has_sizes: false,
+        sizes: MinMax{ min: 0, max: 0 },
+        sizes_key: 0,
+    }
+    w->set_grid_frame(t, mut node, sp, frame, childless)
+    return node
+}
+
+fn content_most(v: i32, insets: i32) i32 {
+    if v == LU_MAX {
+        return LU_MAX
+    }
+    return not_negative(v - insets)
+}
+
+// `ComputeAvailableSizes`
+fn (w: mut Work)->set_grid_frame(
+    t: Tree,
+    node: mut GridNode,
+    sp: Space,
+    frame: Frame,
+    childless: bool,
+) {
+    let b: BoxId = node.b
+    node.sp = sp
+    node.frame = frame
+    let insets: Edges = frame.insets()
+    let bp: Edges = frame.border_padding()
+    let i: i32 = shrink(frame.i, insets.inline_sum())
+    var block: i32 = shrink(frame.b, insets.block_sum())
+    if sp.fixed_b_indefinite {
+        block = INDEFINITE
+    }
+    node.avail = [i, block]
+    node.least = node.avail
+    node.most = node.avail
+    if i == INDEFINITE {
+        let none: ContentSizes = MinMax{ min: INDEFINITE, max: INDEFINITE }.given_sizes()
+        let range: MinMax = w->min_max_inline(t, b, sp, bp, LEN_AUTO, none, true)
+        node.least[COLUMNS] = not_negative(range.min - insets.inline_sum())
+        node.most[COLUMNS] = content_most(range.max, insets.inline_sum())
+    }
+    if block == INDEFINITE {
+        let range: MinMax = t.initial_min_max_block(b, sp, bp, INDEFINITE)
+        node.least[ROWS] = not_negative(range.min - insets.block_sum())
+        node.most[ROWS] = content_most(range.max, insets.block_sum())
+    }
+    if block == INDEFINITE && t.contains_block_size(b) && !childless {
+        let s: BoxStyle = t.style(b)
+        var given: i32 = s.contain_height
+        if is_vertical(s.wd) {
+            given = s.contain_width
+        }
+        if given == NONE {
+            var r: GridRun = GridRun.new(true)
+            r.nodes->push(w->new_grid_node(t, b, sp, frame, true))
+            w->build_grid(t, mut r, 0)
+            w->init_tracks(t, mut r, 0, ROWS)
+            var pass = SecondPass{ asked: false, needed: false }
+            w->size_grid_tracks(t, mut r, ROWS, Sizing.Layout, mut pass)
+            given = r.tracks[ROWS].total()
+        }
+        node.contained_b = given + insets.block_sum()
+        let size: i32 = t.block_size_of(b, sp, bp, node.contained_b, frame.i)
+        let content: i32 = not_negative(size - insets.block_sum())
+        node.avail[ROWS] = content
+        node.least[ROWS] = content
+        node.most[ROWS] = content
+    }
+}
+
+fn GridRun.new(childless: bool) GridRun {
+    return GridRun{
+        nodes: List<GridNode>.new(),
+        tracks: List<Tracks>.from([Tracks.new(), Tracks.new()]),
+        childless: childless,
+    }
+}
+
+fn (t: Tree).gutter(s: BoxStyle, axis: usize, available: i32, parent: i32) i32 {
+    var gap: Len = s.column_gap
+    if axis == ROWS {
+        gap = s.row_gap
+    }
+    if gap.kind == LenKind.None {
+        return parent
+    }
+    return t.resolve(gap, definite(available))
+}
+
+// `ComputeAutomaticRepetitions`: `span` is what a subgrid spans on the axis, else -1.
+fn (t: Tree).repetitions(node: GridNode, axis: usize, span: i32) i32 {
+    let s: BoxStyle = t.style(node.b)
+    let d: TrackDefs = t.tracks[s.template(axis)]
+    if d.auto_repeater == NO_REPEATER {
+        return 0
+    }
+    if d.subgrid {
+        let size: i32 = d.auto_size()
+        if span < 0 || i32(d.plain_count) > span || size > span || size == 0 {
+            return 0
+        }
+        return (span - i32(d.plain_count) + 1) / size
+    }
+    let gutter: i32 = t.gutter(s, axis, node.avail[axis], 0)
+    var available: i32 = node.avail[axis]
+    var most: i32 = node.most[axis]
+    if available == INDEFINITE {
+        available = node.least[axis]
+    } else {
+        most = available
+    }
+    var repeated: i64 = 0
+    var other: i64 = 0
+    for i in 0..<d.repeaters.len() {
+        let r: Repeater = d.repeaters[i]
+        var size: i64 = 0
+        for n in 0..<usize(r.size) {
+            let def: TrackDef = d.tracks[usize(r.first) + n]
+            var one: i32 = 0
+            let has_min: bool = def.min.kind == BreadthKind.Length && !def.fit_content
+            let has_max: bool = def.max.kind == BreadthKind.Length && !def.fit_content
+            if !has_min && !has_max {
+                return 0
+            }
+            if has_max {
+                one = t.resolve(def.max.length, available)
+            }
+            if has_min {
+                let least: i32 = t.resolve(def.min.length, available)
+                if has_max {
+                    one = imax(one, least)
+                } else {
+                    one = least
+                }
+            }
+            if r.count == 0 {
+                one = imax(64, one)
+            }
+            size += i64(one) + i64(gutter)
+        }
+        if r.count == 0 {
+            repeated = size
+        } else {
+            other += size * i64(r.count)
+        }
+    }
+    other -= i64(gutter)
+    if repeated <= 0 {
+        return 1
+    }
+    let count: i64
+    if most != LU_MAX {
+        count = math_floor_div(i64(most) - other, repeated)
+    } else {
+        count = -math_floor_div(other - i64(available), repeated)
+    }
+    if count <= 0 {
+        return 1
+    }
+    return i32(count)
+}
+
+fn math_floor_div(a: i64, b: i64) i64 {
+    let q: i64 = a / b
+    if a % b != 0 && a < 0 {
+        return q - 1
+    }
+    return q
+}
+
+// What a subgrid spans in its parent, on its own axes; an axis of its own has a span without a
+// place.
+fn (r: GridRun).subgrid_spans(n: usize) [2]TrackSpan {
+    if n == 0 {
+        return [tracks_of(1), tracks_of(1)]
+    }
+    let item: GridItem = r.nodes[r.nodes[n].parent].items[r.nodes[n].parent_item]
+    var out: [2]TrackSpan = [tracks_of(1), tracks_of(1)]
+    for axis in [COLUMNS, ROWS] {
+        if item.axes[axis].subgrid {
+            if item.parallel {
+                out[axis] = item.axes[axis].span
+            } else {
+                out[1 - axis] = item.axes[axis].span
+            }
+        }
+    }
+    return out
+}
+
+fn (t: Tree).grid_children(b: BoxId) List<BoxId> {
+    var out = List<BoxId>.new()
+    var is_ordered = true
+    var c: BoxId = t.first(b)
+    for c != 0 {
+        if !t.is_out_of_flow(c) {
+            is_ordered = is_ordered && t.style(c).order == 0
+            out->push(c)
+        }
+        c = t.next(c)
+    }
+    if !is_ordered {
+        t.sort_by_order(mut out)
+    }
+    return out
+}
+
+// `BuildGridSizingSubtree`: finds the items and ranges of a node and of the subgrids in it.
+fn (w: mut Work)->build_grid(t: Tree, r: mut GridRun, n: usize) {
+    let b: BoxId = r.nodes[n].b
+    let s: BoxStyle = t.style(b)
+    let spans: [2]TrackSpan = r.subgrid_spans(n)
+    var repetitions: [2]i32 = [0, 0]
+    for axis in [COLUMNS, ROWS] {
+        let span: i32
+        if spans[axis].placed {
+            span = spans[axis].count()
+        } else {
+            span = -1
+        }
+        repetitions[axis] = t.repetitions(r.nodes[n], axis, span)
+    }
+    let lines: GridLines
+    if n == 0 {
+        lines = GridLines.plain(repetitions[COLUMNS], repetitions[ROWS])
+    } else {
+        let p: usize = r.nodes[n].parent
+        lines = GridLines.subgrid(
+            t,
+            s,
+            r.nodes[p].lines,
+            t.style(r.nodes[p].b),
+            spans[COLUMNS],
+            spans[ROWS],
+            repetitions,
+        )
+    }
+    var has_subgrid = false
+    var items = List<GridItem>.new()
+    if !r.childless {
+        let children: List<BoxId> = t.grid_children(b)
+        let places: GridPlaces = lines.place_items(t, s, children)
+        let counts: [2]bool = [!spans[COLUMNS].placed, !spans[ROWS].placed]
+        items->reserve(children.len())
+        for i in 0..<children.len() {
+            let item: GridItem = t.grid_item(children[i], places.areas[i], s, s, counts)
+            has_subgrid = has_subgrid || item.is_subgrid()
+            items->push(item)
+        }
+        r.nodes[n].starts = places.starts
+    }
+    r.nodes[n].count = items.len()
+    r.nodes[n].items = own items
+    r.nodes[n].lines = own lines
+    for axis in [COLUMNS, ROWS] {
+        r.tracks[n * 2 + axis].own_axis = !spans[axis].placed
+        if !spans[axis].placed {
+            r->find_ranges(t, n, axis)
+        }
+    }
+    if !has_subgrid {
+        return
+    }
+    for axis in [COLUMNS, ROWS] {
+        Work.init_track_collection(t, mut r, n, axis)
+        if !spans[axis].placed {
+            r.tracks[n * 2 + axis]->definite_geometry()
+        }
+    }
+    for i in 0..<r.nodes[n].count {
+        if !r.nodes[n].items[i].is_subgrid() {
+            continue
+        }
+        for axis in [COLUMNS, ROWS] {
+            r.nodes[n].items[i].axes[axis]->find_sets(r.tracks[n * 2 + axis])
+        }
+        let sp: Space = r.item_space(t, n, i, 0).space
+        let c: BoxId = r.nodes[n].items[i].box
+        let child: usize = r.nodes.len()
+        let frame: Frame = w->subgrid_frame(t, mut r, n, i, sp, false)
+        var node: GridNode = w->new_grid_node(t, c, sp, frame, r.childless)
+        node.parent = n
+        node.parent_item = i
+        r.nodes->push(own node)
+        r.tracks->push(Tracks.new())
+        r.tracks->push(Tracks.new())
+        r.nodes[n].items[i].node = child
+        w->build_grid(t, mut r, child)
+        r.nodes[n].size += r.nodes[child].size
+        for axis in [COLUMNS, ROWS] {
+            r.nodes[n].items[i].axes[axis].is_found = false
+        }
+    }
+    r->add_inner_items(t, n)
+    for axis in [COLUMNS, ROWS] {
+        if !spans[axis].placed {
+            r->find_ranges(t, n, axis)
+        }
+    }
+}
+
+// The items of subgrids, as items of the node: `AppendSubgriddedItems`.
+fn (r: mut GridRun)->add_inner_items(t: Tree, n: usize) {
+    let root: BoxStyle = t.style(r.nodes[n].b)
+    var i: usize = 0
+    for i < r.nodes[n].items.len() {
+        let outer: GridItem = r.nodes[n].items[i]
+        i += 1
+        let counts: [2]bool = [outer.axes[COLUMNS].inner_counts, outer.axes[ROWS].inner_counts]
+        if !counts[COLUMNS] && !counts[ROWS] {
+            continue
+        }
+        let parent: BoxStyle = t.style(outer.box)
+        for k in 0..<r.nodes[outer.node].count {
+            let known: GridItem = r.nodes[outer.node].items[k]
+            var area = GridArea{ spans: [known.axes[COLUMNS].span, known.axes[ROWS].span] }
+            if !outer.parallel {
+                area = GridArea{ spans: [known.axes[ROWS].span, known.axes[COLUMNS].span] }
+            }
+            for axis in [COLUMNS, ROWS] {
+                let a: GridItemAxis = outer.axes[axis]
+                if !a.inner_counts {
+                    continue
+                }
+                var span: TrackSpan = area.spans[axis]
+                if a.opposite {
+                    span = span_between(a.span.count() - span.end, a.span.count() - span.start)
+                }
+                area.spans[axis] = span.moved(a.span.start)
+            }
+            var item: GridItem = t.grid_item(known.box, area, parent, root, counts)
+            item.is_inner = true
+            item.home = outer.node
+            item.home_item = k
+            item.node = known.node
+            r.nodes[n].items->push(item)
+        }
+    }
+}
+
+fn (r: mut GridRun)->find_ranges(t: Tree, n: usize, axis: usize) {
+    let s: BoxStyle = t.style(r.nodes[n].b)
+    var edges = List<TrackSpan>.new()
+    var has_baselines = false
+    for item in r.nodes[n].items {
+        let a: GridItemAxis = item.axes[axis]
+        has_baselines = has_baselines || (a.counts && a.asks_baseline())
+        if item.is_seen(axis) {
+            edges->push(a.span)
+        }
+    }
+    let first: i32 = r.nodes[n].starts[axis]
+    var area_end: i32 = first
+    if s.grid_areas != 0 {
+        if axis == COLUMNS {
+            area_end += i32(t.areas[usize(s.grid_areas)].columns)
+        } else {
+            area_end += i32(t.areas[usize(s.grid_areas)].rows)
+        }
+    }
+    let ranges: List<GridRange> = t.tracks[s.template(axis)].ranges(
+        t.tracks[s.auto_tracks(axis)],
+        r.nodes[n].lines.repetitions[axis],
+        first,
+        area_end,
+        edges,
+    )
+    let x: mut Tracks = mut r.tracks[n * 2 + axis]
+    x.ranges = own ranges
+    x.has_baselines = has_baselines
+    for i in 0..<r.nodes[n].items.len() {
+        r.nodes[n].items[i].axes[axis].is_found = false
+    }
+}
+
+// `InitializeTrackCollection`
+fn Work.init_track_collection(t: Tree, r: mut GridRun, n: usize, axis: usize) {
+    let s: BoxStyle = t.style(r.nodes[n].b)
+    if !r.tracks[n * 2 + axis].own_axis {
+        Work.cut_subgrid_tracks(t, mut r, n, axis)
+        return
+    }
+    let available: i32 = r.nodes[n].avail[axis]
+    r.tracks[n * 2 + axis]->build_sets(
+        t,
+        t.tracks[s.template(axis)],
+        t.tracks[s.auto_tracks(axis)],
+        available,
+        t.gutter(s, axis, available, 0),
+    )
+}
+
+// `CreateSubgridTrackCollection`
+fn Work.cut_subgrid_tracks(t: Tree, r: mut GridRun, n: usize, axis: usize) {
+    let p: usize = r.nodes[n].parent
+    let item: GridItem = r.nodes[p].items[r.nodes[n].parent_item]
+    let s: BoxStyle = t.style(r.nodes[n].b)
+    let outer: usize
+    if item.parallel {
+        outer = axis
+    } else {
+        outer = 1 - axis
+    }
+    let a: GridItemAxis = item.axes[outer]
+    let margins: Edges = t.margins_of(s, r.nodes[n].sp.edge_base(), s.wd)
+    let insets: Edges = r.nodes[n].frame.insets()
+    let gutter: i32 = t.gutter(s, axis, r.nodes[n].avail[axis], r.tracks[p * 2 + outer].gutter)
+    let made: Tracks = r.tracks[p * 2 + outer].subgrid(
+        a.first_range,
+        a.last_range,
+        gutter,
+        [margins.at(axis, false), margins.at(axis, true)],
+        [insets.at(axis, false), insets.at(axis, true)],
+        a.opposite,
+    )
+    r.tracks[n * 2 + axis] = own made
+}
+
+// ---- Spaces
+
+struct ItemPlace implements std::Equality {
+    space: Space,
+    // The item's area, from the corner of the node's border box.
+    area: Rect,
+}
+
+// `CreateConstraintSpace`: `area` is on the axes of `n`, `fixed` is `INDEFINITE` where the size
+// isn't given.
+fn (r: GridRun).space_in(
+    t: Tree,
+    n: usize,
+    item: GridItem,
+    area: Size,
+    fixed: Size,
+    key: u64,
+) Space {
+    var room = BlockSpace{
+        wd: t.style(r.nodes[n].b).wd,
+        avail_i: area.w,
+        avail_b: area.h,
+        pct_i: area.w,
+        pct_b: area.h,
+        replaced_pct_b: area.h,
+        fallback: INDEFINITE,
+        baseline: BASELINE_DEFAULT,
+        in_columns: false,
+    }
+    if fixed.w != INDEFINITE {
+        room.avail_i = fixed.w
+    }
+    if fixed.h != INDEFINITE {
+        room.avail_b = fixed.h
+    }
+    var sp: Space = room.space(t.style(item.box).wd)
+    sp.new_context = true
+    if fixed.w != INDEFINITE {
+        sp->fix(true)
+    }
+    if fixed.h != INDEFINITE {
+        sp->fix(false)
+    }
+    if sp.orthogonal {
+        sp.inline_auto = item.axes[ROWS].auto
+        sp.block_auto = item.axes[COLUMNS].auto
+    } else {
+        sp.inline_auto = item.axes[COLUMNS].auto
+        sp.block_auto = item.axes[ROWS].auto
+    }
+    sp.subgrid = key
+    return sp
+}
+
+const NO_SIZE: Size = Size{ w: INDEFINITE, h: INDEFINITE }
+
+fn (z: Size).less(m: Edges) Size {
+    return Size{ w: shrink(z.w, m.inline_sum()), h: shrink(z.h, m.block_sum()) }
+}
+
+// How much room the tracks give the item, and where: `CalculateAvailableSize`.
+fn (x: Tracks).room(a: GridItemAxis) i32 {
+    return x.span_size(a.first_set, a.end_set)
+}
+
+// `CreateConstraintSpaceForLayout`
+fn (r: GridRun).item_space(t: Tree, n: usize, i: usize, key: u64) ItemPlace {
+    let item: GridItem = r.nodes[n].items[i]
+    let columns: Tracks = r.tracks[n * 2]
+    let rows: Tracks = r.tracks[n * 2 + 1]
+    let area = Rect{
+        x: columns.offsets[item.axes[COLUMNS].first_set],
+        y: rows.offsets[item.axes[ROWS].first_set],
+        w: columns.room(item.axes[COLUMNS]),
+        h: rows.room(item.axes[ROWS]),
+    }
+    let size = Size{ w: area.w, h: area.h }
+    var fixed: Size = NO_SIZE
+    if item.is_subgrid() {
+        let m: Edges = t.margins_of(t.style(item.box), definite(area.w), t.style(r.nodes[n].b).wd)
+        let inner: Size = size.less(m)
+        if item.axes[COLUMNS].subgrid {
+            fixed.w = inner.w
+        }
+        if item.axes[ROWS].subgrid {
+            fixed.h = inner.h
+        }
+    }
+    return ItemPlace{ space: r.space_in(t, n, item, size, fixed, key), area: area }
+}
+
+// The item as its own grid or subgrid knows it, and that one's node.
+struct HomeItem {
+    node: usize,
+    item: GridItem,
+}
+
+fn (r: GridRun).at_home(n: usize, item: GridItem) HomeItem {
+    if item.is_inner {
+        return HomeItem{ node: item.home, item: r.nodes[item.home].items[item.home_item] }
+    }
+    return HomeItem{ node: n, item: item }
+}
+
+// The tracks of `home` on the axis `axis` of `n`.
+fn (r: GridRun).home_tracks(t: Tree, n: usize, home: usize, axis: usize) usize {
+    if n == home || is_parallel(t.style(r.nodes[n].b).wd, t.style(r.nodes[home].b).wd) {
+        return home * 2 + axis
+    }
+    return home * 2 + 1 - axis
+}
+
+// `CreateConstraintSpaceForMeasure`: the space for a size on the axis `axis`. `given` is the item's
+// inline size, or `NONE`.
+fn (r: GridRun).measure_space(t: Tree, n: usize, item: GridItem, axis: usize, given: i32) Space {
+    let found: HomeItem = r.at_home(n, item)
+    let home: usize = found.node
+    let inner: GridItem = found.item
+    let other: usize = r.home_tracks(t, n, home, 1 - axis)
+    let room: i32 = r.tracks[other].room(inner.axes[other % 2])
+    var area: Size = NO_SIZE
+    if axis == COLUMNS {
+        area.h = room
+    } else {
+        area.w = room
+    }
+    var fixed: Size = NO_SIZE
+    let wd: u8 = t.style(r.nodes[n].b).wd
+    if inner.is_subgrid() {
+        fixed = area.less(t.margins_of(t.style(item.box), definite(area.w), wd))
+    }
+    if given != NONE {
+        if is_parallel(t.style(item.box).wd, wd) {
+            fixed.w = given
+        } else {
+            fixed.h = given
+        }
+    }
+    return r.space_in(t, n, inner, area, fixed, 0)
+}
+
+// ---- Subgrids
+
+// `CalculateInitialFragmentGeometryForSubgrid`: the first measures of the subgrid that the item `i`
+// of `n` is, its content sizes taken from its node when `is_built`.
+fn (w: mut Work)->subgrid_frame(
+    t: Tree,
+    r: mut GridRun,
+    n: usize,
+    i: usize,
+    sp: Space,
+    is_built: bool,
+) Frame {
+    let item: GridItem = r.nodes[n].items[i]
+    let c: BoxId = item.box
+    if !t.asks_content(c, sp) {
+        return w->frame_of(t, c, sp)
+    }
+    let own_columns: bool
+    if item.parallel {
+        own_columns = !item.axes[COLUMNS].subgrid
+    } else {
+        own_columns = !item.axes[ROWS].subgrid
+    }
+    if own_columns && is_built {
+        let sizes: MinMax = w->subgrid_sizes(t, mut r, item.node, sp)
+        return w->frame_with(t, c, sp, sizes.given_sizes())
+    }
+    return w.intrinsic_frame(t, c, sp)
+}
+
+// Whether the inline size of `b` in `sp` can't be told without its contents.
+fn (t: Tree).asks_content(b: BoxId, sp: Space) bool {
+    if sp.fixed_i {
+        return false
+    }
+    let s: BoxStyle = t.style(b)
+    let l: Len = s.inline_size(s.wd)
+    let stretches: bool = (
+        l.is_auto() && sp.avail_i != INDEFINITE && sp.inline_auto != FIT_CONTENT_AUTO
+    )
+    let is_plain: bool = l.kind == LenKind.Px || (l.has_percent() && sp.pct_i != INDEFINITE)
+    return (
+        !(stretches || is_plain)
+        || s.has_ratio()
+        || s.min_inline(s.wd).is_content_or_intrinsic()
+        || s.max_inline(s.wd).is_content_or_intrinsic()
+    )
+}
+
+// The first measures of a box whose content sizes are being found.
+fn (w: Work).intrinsic_frame(t: Tree, b: BoxId, sp: Space) Frame {
+    let s: BoxStyle = t.style(b)
+    let border: Edges = w.borders_of(t, b, sp)
+    let padding: Edges = t.padding_of(s, sp)
+    let known: i32
+    if sp.fixed_b_indefinite {
+        known = INDEFINITE
+    } else {
+        known = t.block_size_of(b, sp, border + padding, INDEFINITE, INDEFINITE)
+    }
+    let bars: Edges = w.scrollbars_of(t, b)
+    return Frame{ i: INDEFINITE, b: known, border: border, padding: padding, bars: bars }
+}
+
+// `ComputeSubgridMinMaxSizes`
+fn (w: mut Work)->subgrid_sizes(t: Tree, r: mut GridRun, n: usize, sp: Space) MinMax {
+    if r.nodes[n].has_sizes {
+        return r.nodes[n].sizes
+    }
+    let frame: Frame = w.intrinsic_frame(t, r.nodes[n].b, sp)
+    w->set_grid_frame(t, mut r.nodes[n], sp, frame, r.childless)
+    let edges: i32 = frame.insets().inline_sum()
+    w->use_track_sizes(t, mut r, n, COLUMNS, Sizing.MinContent)
+    let least: i32 = edges + r.tracks[n * 2].total_size()
+    w->use_track_sizes(t, mut r, n, COLUMNS, Sizing.MaxContent)
+    let most: i32 = edges + r.tracks[n * 2].total_size()
+    r.nodes[n].has_sizes = true
+    r.nodes[n].sizes = MinMax{ min: least, max: most }
+    return r.nodes[n].sizes
+}
+
+// `ComputeBlockSizeForSubgrid`
+fn (w: mut Work)->subgrid_block_size(t: Tree, r: mut GridRun, n: usize, sp: Space) i32 {
+    let b: BoxId = r.nodes[n].b
+    if !r.nodes[n].has_sizes {
+        let frame: Frame = w.intrinsic_frame(t, b, sp)
+        w->set_grid_frame(t, mut r.nodes[n], sp, frame, r.childless)
+        w->use_track_sizes(t, mut r, n, ROWS, Sizing.MaxContent)
+        let size: i32 = frame.insets().block_sum() + r.tracks[n * 2 + 1].total_size()
+        r.nodes[n].has_sizes = true
+        r.nodes[n].sizes = MinMax{ min: size, max: size }
+    }
+    let bp: Edges = w.borders_of(t, b, sp) + t.padding_of(t.style(b), sp)
+    return t.block_size_of(b, sp, bp, r.nodes[n].sizes.max, sp.avail_i)
+}
+
+// `ValidateMinMaxSizesCache`
+fn (r: mut GridRun)->check_sizes(n: usize) bool {
+    var is_stale = false
+    for i in 0..<r.nodes[n].count {
+        let child: usize = r.nodes[n].items[i].node
+        if child != 0 {
+            let changed: bool = r->check_sizes(child)
+            is_stale = is_stale || changed
+        }
+    }
+    let own_columns: bool = r.tracks[n * 2].own_axis
+    if own_columns == r.tracks[n * 2 + 1].own_axis {
+        return is_stale
+    }
+    let shared: usize = n * 2 + usize(own_columns)
+    let key: u64 = r.tracks[shared].key(0)
+    if r.nodes[n].has_sizes && r.nodes[n].sizes_key != key {
+        is_stale = true
+    }
+    if is_stale {
+        r.nodes[n].has_sizes = false
+    }
+    r.nodes[n].sizes_key = key
+    return is_stale
+}
+
+fn mix(h: u64, v: i32) u64 {
+    return (h ^ u64(u32(v & 0x7FFF_FFFF)) ^ (u64(u32(v < 0)) << 40)) *% 0x0000_0100_0000_01B3
+}
+
+// A number that tells the lines apart from others, so that a subgrid is laid out again when they
+// changed.
+fn (x: Tracks).key(seed: u64) u64 {
+    var h: u64 = seed ^ 0xCBF2_9CE4_8422_2325
+    for v in [x.gutter, x.gutter_delta, x.start_margin, x.end_margin] {
+        h = mix(h, v)
+    }
+    for v in x.offsets {
+        h = mix(h, v)
+    }
+    for v in x.counts {
+        h = mix(h, v)
+    }
+    for v in x.unknown_until {
+        h = mix(h, i32(v))
+    }
+    for v in x.major {
+        h = mix(h, v)
+    }
+    for v in x.minor {
+        h = mix(h, v)
+    }
+    for r in x.ranges {
+        h = mix(h, r.start)
+        h = mix(h, r.count)
+        h = mix(h, i32(r.first_set))
+    }
+    return h
+}
+
+// Runs the first measures of every subgrid of `n` again, for the tracks that `n` has now.
+fn (w: mut Work)->renew_subgrid(t: Tree, r: mut GridRun, n: usize, i: usize, is_built: bool) usize {
+    let child: usize = r.nodes[n].items[i].node
+    let sp: Space = r.item_space(t, n, i, 0).space
+    let frame: Frame = w->subgrid_frame(t, mut r, n, i, sp, is_built)
+    w->set_grid_frame(t, mut r.nodes[child], sp, frame, r.childless)
+    return child
+}
+
+fn (item: GridItem).inner_axis(axis: usize) usize {
+    if item.parallel {
+        return axis
+    }
+    return 1 - axis
+}
+
+// ---- Sizes of tracks
+
+// `CacheGridItemsProperties`
+fn (r: mut GridRun)->find_props(n: usize, axis: usize) {
+    let x: Tracks = r.tracks[n * 2 + axis]
+    for i in 0..<r.nodes[n].items.len() {
+        if !r.nodes[n].items[i].is_seen(axis) {
+            continue
+        }
+        var a: GridItemAxis = r.nodes[n].items[i].axes[axis]
+        a->find_sets(x)
+        a.props = 0
+        for k in a.first_range..=a.last_range {
+            a.props |= x.ranges[k].props
+        }
+        r.nodes[n].items[i].axes[axis] = a
+    }
+}
+
+// `InitializeTrackSizes`
+fn (w: mut Work)->init_tracks(t: Tree, r: mut GridRun, n: usize, axis: usize) {
+    Work.init_track_collection(t, mut r, n, axis)
+    let at: usize = n * 2 + axis
+    if !r.tracks[at].own_axis {
+        for i in 0..<r.nodes[n].count {
+            r.nodes[n].items[i].axes[axis]->find_sets(r.tracks[at])
+        }
+    } else {
+        r->find_props(n, axis)
+        if !r.tracks[at].has(NOT_DEFINITE) {
+            r->align_tracks(t, n, axis)
+        } else {
+            let start: i32 = r.nodes[n].frame.insets().at(axis, false)
+            r.tracks[at]->first_geometry(start)
+        }
+        if r.tracks[at].has_baselines {
+            r.tracks[at]->reset_baselines()
+        }
+    }
+    for i in 0..<r.nodes[n].count {
+        let item: GridItem = r.nodes[n].items[i]
+        if item.node != 0 {
+            let child: usize = w->renew_subgrid(t, mut r, n, i, false)
+            w->init_tracks(t, mut r, child, item.inner_axis(axis))
+        }
+    }
+}
+
+fn (r: mut GridRun)->align_tracks(t: Tree, n: usize, axis: usize) {
+    let s: BoxStyle = t.style(r.nodes[n].b)
+    let start: i32 = r.nodes[n].frame.insets().at(axis, false)
+    let a: css::Alignment
+    if axis == COLUMNS {
+        a = s.justify_content
+    } else {
+        a = s.align_content
+    }
+    let x: mut Tracks = mut r.tracks[n * 2 + axis]
+    let g: Gutters = x.aligned(a, r.nodes[n].avail[axis], start, is_rtl(s.wd))
+    x->final_geometry(g.start, g.gutter)
+}
+
+// `ComputeUsedTrackSizes`
+fn (w: mut Work)->use_track_sizes(t: Tree, r: mut GridRun, n: usize, axis: usize, how: Sizing) {
+    Work.init_track_collection(t, mut r, n, axis)
+    let at: usize = n * 2 + axis
+    // Room for the edges of subgrids.
+    for i in 0..<r.nodes[n].items.len() {
+        let item: GridItem = r.nodes[n].items[i]
+        let a: GridItemAxis = item.axes[axis]
+        if !a.inner_counts || !a.has(INTRINSIC) || item.node == 0 {
+            continue
+        }
+        let inner: usize = item.node * 2 + item.inner_axis(axis)
+        var start: i32 = r.tracks[inner].start_margin
+        var end: i32 = r.tracks[inner].end_margin
+        if a.opposite {
+            let kept: i32 = start
+            start = end
+            end = kept
+        }
+        if a.first_set + 1 < a.end_set {
+            r.tracks[at]->make_room(a.first_set, start)
+            r.tracks[at]->make_room(a.end_set - 1, end)
+        } else if a.first_set < a.end_set {
+            r.tracks[at]->make_room(a.first_set, start + end)
+        }
+    }
+    let s: BoxStyle = t.style(r.nodes[n].b)
+    if r.tracks[at].has(INTRINSIC) {
+        w->size_intrinsic_tracks(t, mut r, n, axis, how)
+    }
+    let available: i32 = r.nodes[n].avail[axis]
+    r.tracks[at]->maximize(axis, available, how)
+    if r.tracks[at].has(FLEXIBLE) {
+        w->expand_flexible_tracks(t, mut r, n, axis, how)
+    }
+    let a: css::Alignment
+    if axis == COLUMNS {
+        a = s.justify_content
+    } else {
+        a = s.align_content
+    }
+    r.tracks[at]->stretch_auto(axis, available, r.nodes[n].least[axis], how, a)
+}
+
+fn (x: mut Tracks)->make_room(set: usize, size: i32) {
+    if x.sets[set].is(MIN_INTRINSIC) && x.sets[set].base < size {
+        x.sets[set]->set_base(size)
+    }
+}
+
+// An item and a number that goes with it: how many tracks it spans, or the size of them.
+struct Spanning implements std::Equality {
+    count: i32,
+    item: usize,
+}
+
+fn (a: Spanning).is_shorter(z: Spanning) bool {
+    return a.count < z.count
+}
+
+// `ResolveIntrinsicTrackSizes`
+fn (w: mut Work)->size_intrinsic_tracks(
+    t: Tree,
+    r: mut GridRun,
+    n: usize,
+    axis: usize,
+    how: Sizing,
+) {
+    // Items by the number of tracks they span, those that span flexible ones last.
+    var order = List<Spanning>.new()
+    for i in 0..<r.nodes[n].items.len() {
+        let a: GridItemAxis = r.nodes[n].items[i].axes[axis]
+        if a.counts && a.has(INTRINSIC) {
+            if a.has(FLEXIBLE) {
+                order->push(Spanning{ count: MAX_TRACKS + 1, item: i })
+            } else {
+                order->push(Spanning{ count: a.span.count(), item: i })
+            }
+        }
+    }
+    order->sort_by(Spanning.is_shorter)
+    var first: usize = 0
+    for first < order.len() {
+        let span: i32 = order[first].count
+        var end: usize = first
+        var group = List<usize>.new()
+        for end < order.len() && order[end].count == span {
+            group->push(order[end].item)
+            end += 1
+        }
+        let is_flexible: bool = span > MAX_TRACKS
+        for c in [
+            Contribution.IntrinsicMinimums,
+            Contribution.ContentBasedMinimums,
+            Contribution.MaxContentMinimums,
+            Contribution.IntrinsicMaximums,
+            Contribution.MaxContentMaximums,
+        ] {
+            if is_flexible && c.is_for_limits() {
+                break
+            }
+            w->fit_items(t, mut r, n, axis, how, group, c, is_flexible)
+        }
+        first = end
+    }
+}
+
+// `IncreaseTrackSizesToAccommodateGridItems`
+fn (w: mut Work)->fit_items(
+    t: Tree,
+    r: mut GridRun,
+    n: usize,
+    axis: usize,
+    how: Sizing,
+    group: []usize,
+    c: Contribution,
+    is_flexible: bool,
+) {
+    let at: usize = n * 2 + axis
+    for i in 0..<r.tracks[at].sets.len() {
+        r.tracks[at].sets[i].planned = INDEFINITE
+    }
+    for i in group {
+        let a: GridItemAxis = r.nodes[n].items[i].axes[axis]
+        var grow = List<usize>.new()
+        var beyond = List<usize>.new()
+        var factors: f32 = 0.0
+        var size: i64 = i64(r.tracks[at].gutter) * i64(a.span.count() - 1)
+        for k in a.first_set..<a.end_set {
+            let set: GridSet = r.tracks[at].sets[k]
+            size += i64(set.affected(c))
+            if (is_flexible && !set.is(MAX_FLEX)) || !set.takes(c) {
+                continue
+            }
+            if set.planned == INDEFINITE {
+                r.tracks[at].sets[k].planned = 0
+            }
+            if is_flexible {
+                factors += set.fr
+            }
+            grow->push(k)
+            if set.grows_beyond(c) {
+                beyond->push(k)
+            }
+        }
+        if grow.len() == 0 {
+            continue
+        }
+        let wanted: i32 = w->grid_contribution(t, mut r, n, axis, how, c, i)
+        let extra: i32 = clamp_lu(i64(wanted) - size)
+        if extra <= 0 {
+            continue
+        }
+        if is_flexible && factors >= 1.192_092_9e-7 {
+            r.tracks[at]->distribute(extra, factors, c, mut grow, beyond, false)
+        } else {
+            if beyond.len() == 0 {
+                beyond = grow.clone()
+            }
+            r.tracks[at]->distribute(extra, 0.0, c, mut grow, beyond, true)
+        }
+        for k in grow {
+            let set: mut GridSet = mut r.tracks[at].sets[k]
+            set.planned = imax(set.incurred, set.planned)
+        }
+    }
+    r.tracks[at]->grow_planned(c)
+}
+
+fn (w: mut Work)->expand_flexible_tracks(
+    t: Tree,
+    r: mut GridRun,
+    n: usize,
+    axis: usize,
+    how: Sizing,
+) {
+    let at: usize = n * 2 + axis
+    let available: i32 = r.nodes[n].avail[axis]
+    let free: i32 = r.tracks[at].free_space(axis, available, how)
+    if free == 0 {
+        return
+    }
+    var fr: f32 = 0.0
+    if free != INDEFINITE {
+        fr = r.tracks[at].fr_size(0, r.tracks[at].sets.len(), available)
+    } else {
+        for i in 0..<r.nodes[n].items.len() {
+            let a: GridItemAxis = r.nodes[n].items[i].axes[axis]
+            if !a.counts || !a.has(FLEXIBLE) {
+                continue
+            }
+            let c = Contribution.MaxContentMaximums
+            let size: i32 = w->grid_contribution(t, mut r, n, axis, how, c, i)
+            let found: f32 = r.tracks[at].fr_size(a.first_set, a.end_set, size)
+            if found > fr {
+                fr = found
+            }
+        }
+        for k in r.tracks[at].sets {
+            if k.is(MAX_FLEX) {
+                var factor: f32 = k.fr
+                if factor < f32(k.count) {
+                    factor = f32(k.count)
+                }
+                let found: f32 = f32(k.base) / factor
+                if found > fr {
+                    fr = found
+                }
+            }
+        }
+    }
+    r.tracks[at]->take_fr(fr)
+}
+
+// `CompleteTrackSizingAlgorithm` for the whole run.
+fn (w: mut Work)->size_grid_tracks(
+    t: Tree,
+    r: mut GridRun,
+    axis: usize,
+    how: Sizing,
+    pass: mut SecondPass,
+) {
+    r->check_sizes(0)
+    w->align_baselines(t, mut r, 0, axis)
+    w->complete_tracks(t, mut r, 0, axis, how, mut pass)
+}
+
+fn (w: mut Work)->complete_tracks(
+    t: Tree,
+    r: mut GridRun,
+    n: usize,
+    axis: usize,
+    how: Sizing,
+    pass: mut SecondPass,
+) {
+    let at: usize = n * 2 + axis
+    if r.tracks[at].has(NOT_DEFINITE) {
+        if !r.tracks[at].own_axis {
+            Work.cut_subgrid_tracks(t, mut r, n, axis)
+        } else {
+            w->use_track_sizes(t, mut r, n, axis, how)
+            let checks: bool = axis == ROWS && pass.asked && !pass.needed
+            var before = List<Spanning>.new()
+            if checks {
+                for i in 0..<r.nodes[n].count {
+                    if r.nodes[n].items[i].by_block {
+                        let room: i32 = r.tracks[at].room(r.nodes[n].items[i].axes[ROWS])
+                        before->push(Spanning{ count: room, item: i })
+                    }
+                }
+            }
+            r->align_tracks(t, n, axis)
+            for known in before {
+                if r.tracks[at].room(r.nodes[n].items[known.item].axes[ROWS]) != known.count {
+                    pass.needed = true
+                }
+            }
+        }
+    }
+    for i in 0..<r.nodes[n].count {
+        let item: GridItem = r.nodes[n].items[i]
+        if item.node != 0 {
+            let child: usize = w->renew_subgrid(t, mut r, n, i, true)
+            w->complete_tracks(t, mut r, child, item.inner_axis(axis), how, mut pass)
+        }
+    }
+}
+
+// ---- Contributions of items
+
+// What the margin box of an item asks of the tracks it spans: `ContributionSizeForGridItem`.
+fn (w: mut Work)->grid_contribution(
+    t: Tree,
+    r: mut GridRun,
+    n: usize,
+    axis: usize,
+    how: Sizing,
+    c: Contribution,
+    i: usize,
+) i32 {
+    let item: GridItem = r.nodes[n].items[i]
+    let b: BoxId = item.box
+    let s: BoxStyle = t.style(b)
+    let found: HomeItem = r.at_home(n, item)
+    let home: usize = found.node
+    let inner: GridItem = found.item
+    let parallel: bool = (axis == COLUMNS) == item.parallel
+    let sp: Space = r.measure_space(t, n, item, axis, NONE)
+    var ask = ItemAsk{
+        n: n,
+        i: i,
+        axis: axis,
+        how: how,
+        sp: sp,
+        shim: 0,
+        has_sizes: false,
+        sizes: MinMax{ min: 0, max: 0 },
+    }
+    let tracks_at: usize = r.home_tracks(t, n, home, axis)
+    let margins: Edges = t.margins_of(s, sp.edge_base(), t.style(r.nodes[n].b).wd)
+    let a: GridItemAxis = inner.axes[tracks_at % 2]
+    let margin_sum: i32 = (
+        margins.sum(axis)
+        + r.tracks[tracks_at].start_extra(a.first_set)
+        + r.tracks[tracks_at].end_extra(a.end_set)
+    )
+    let size: i32
+    match c {
+        Contribution.MaxContentMinimums, Contribution.MaxContentMaximums => {
+            if parallel {
+                size = w->item_content(t, mut r, mut ask, false)
+            } else {
+                size = w->item_block(t, mut r, mut ask)
+            }
+        }
+        Contribution.IntrinsicMinimums => {
+            size = w->least_contribution(t, mut r, mut ask, parallel, margin_sum, tracks_at, a)
+        }
+        _ => {
+            if parallel {
+                size = w->item_content(t, mut r, mut ask, true)
+            } else {
+                size = w->item_block(t, mut r, mut ask)
+            }
+        }
+    }
+    return not_negative(clamp_lu(i64(size) + i64(margin_sum)))
+}
+
+struct ItemAsk {
+    n: usize,
+    i: usize,
+    axis: usize,
+    how: Sizing,
+    sp: Space,
+    // What baseline alignment adds above the item.
+    shim: i32,
+    has_sizes: bool,
+    sizes: MinMax,
+}
+
+// The kForIntrinsicMinimums case.
+fn (w: mut Work)->least_contribution(
+    t: Tree,
+    r: mut GridRun,
+    ask: mut ItemAsk,
+    parallel: bool,
+    margin_sum: i32,
+    tracks_at: usize,
+    spanned: GridItemAxis,
+) i32 {
+    let item: GridItem = r.nodes[ask.n].items[ask.i]
+    let b: BoxId = item.box
+    let s: BoxStyle = t.style(b)
+    let a: GridItemAxis = item.axes[ask.axis]
+    let is_special: bool = !a.has(AUTO_MINIMUM) || (a.has(FLEXIBLE) && a.span.count() > 1)
+    let least: i32
+    let most: i32
+    if parallel {
+        least = w->item_content(t, mut r, mut ask, true)
+        most = w->item_content(t, mut r, mut ask, false)
+    } else {
+        least = w->item_block(t, mut r, mut ask)
+        most = least
+    }
+    let main: Len
+    let min: Len
+    if parallel {
+        main = s.inline_size(s.wd)
+        min = s.min_inline(s.wd)
+    } else {
+        main = s.block_size(s.wd)
+        min = s.min_block(s.wd)
+    }
+    match main.kind {
+        LenKind.MaxContent => return most
+        LenKind.Px, LenKind.MinContent => return least
+        _ => {}
+    }
+    let sp: Space = ask.sp
+    let bp: Edges = w.borders_of(t, b, sp) + t.padding_of(s, sp)
+    if !min.is_auto() || s.is_scroller || is_special {
+        if !parallel {
+            let c: BlockContent = block_content(INDEFINITE, INDEFINITE)
+            if min.is_content_or_intrinsic() {
+                return bp.block_sum()
+            }
+            return t.resolve_min_block(b, sp, bp, LEN_AUTO, c)
+        }
+        let sizes: ContentSizes
+        if item.is_subgrid() && item.node != 0 {
+            sizes = w->subgrid_sizes(t, mut r, item.node, sp).given_sizes()
+        } else {
+            sizes = MEASURE
+        }
+        return w->resolve_min_inline(t, b, sp, bp, LEN_AUTO, sizes)
+    }
+    let room: i32 = r.tracks[tracks_at].span_size(spanned.first_set, spanned.end_set)
+    if room == INDEFINITE {
+        return least
+    }
+    let edges: i32
+    if parallel {
+        edges = bp.inline_sum()
+    } else {
+        edges = bp.block_sum()
+    }
+    let limit: i32 = imax(room, margin_sum + ask.shim + edges)
+    return imin(least + margin_sum, limit) - margin_sum
+}
+
+// `MinOrMaxContentSize`
+fn (w: mut Work)->item_content(t: Tree, r: mut GridRun, ask: mut ItemAsk, least: bool) i32 {
+    let item: GridItem = r.nodes[ask.n].items[ask.i]
+    let b: BoxId = item.box
+    if !ask.has_sizes {
+        let found: Intrinsic
+        if item.is_subgrid() {
+            let sizes: MinMax = w->subgrid_sizes(t, mut r, item.node, ask.sp)
+            let bp: Edges = w.borders_of(t, b, ask.sp) + t.padding_of(t.style(b), ask.sp)
+            found = w->contribution_of(t, b, ask.sp, bp, Intrinsic{ sizes: sizes, .. })
+        } else {
+            found = w->contribution(t, b, t.style(b).wd, ask.sp, NO_FLOATS)
+        }
+        ask.has_sizes = true
+        ask.sizes = found.sizes
+        if item.parallel && found.by_block {
+            r.nodes[ask.n].items[ask.i].by_block = true
+        }
+    }
+    let size: i32
+    if least {
+        size = ask.sizes.min
+    } else {
+        size = ask.sizes.max
+    }
+    let a: GridItemAxis = item.axes[ask.axis]
+    if a.on_baseline() {
+        let central: bool = r.central_of(t, ask.n, item)
+        var v: i32 = synthesized_baseline(size, a.mode, central)
+        if a.edge == EDGE_LAST_BASELINE {
+            v = size - v
+        }
+        Work.set_shim(t, r, mut ask, v)
+    }
+    return size + ask.shim
+}
+
+// Whether baselines are taken from the middle of the font: that of the item's own container.
+fn (r: GridRun).central_of(t: Tree, n: usize, item: GridItem) bool {
+    if item.is_inner {
+        return t.style(r.nodes[item.home].b).central
+    }
+    return t.style(r.nodes[n].b).central
+}
+
+fn Work.set_shim(t: Tree, r: GridRun, ask: mut ItemAsk, baseline: i32) {
+    let item: GridItem = r.nodes[ask.n].items[ask.i]
+    let a: GridItemAxis = item.axes[ask.axis]
+    let known: i32 = r.tracks[ask.n * 2 + ask.axis].baseline_for(a)
+    if known == LU_MIN {
+        return
+    }
+    ask.shim = known - baseline - r.extra_for_baseline(t, ask.n, item, ask.axis, ask.sp)
+}
+
+fn (x: Tracks).baseline_for(a: GridItemAxis) i32 {
+    if !x.has_baselines || a.first_set >= a.end_set {
+        return LU_MIN
+    }
+    if a.major {
+        return x.major[a.first_set]
+    }
+    return x.minor[a.end_set - 1]
+}
+
+// `GetExtraMarginForBaseline`
+fn (r: GridRun).extra_for_baseline(t: Tree, n: usize, item: GridItem, axis: usize, sp: Space) i32 {
+    let found: HomeItem = r.at_home(n, item)
+    let inner: GridItem = found.item
+    let at: usize = r.home_tracks(t, n, found.node, axis)
+    let a: GridItemAxis = inner.axes[at % 2]
+    let same: GridItemAxis = inner.axes[axis]
+    let mode: u8 = item.axes[axis].mode
+    let margins: Edges = t.margins_of(t.style(item.box), sp.edge_base(), mode)
+    let extra: i32
+    if same.major {
+        extra = r.tracks[at].start_extra(a.first_set)
+    } else {
+        extra = r.tracks[at].end_extra(a.end_set)
+    }
+    if same.edge == EDGE_LAST_BASELINE {
+        return extra + margins.b1
+    }
+    return extra + margins.b0
+}
+
+// `BlockContributionSize`
+fn (w: mut Work)->item_block(t: Tree, r: mut GridRun, ask: mut ItemAsk) i32 {
+    let item: GridItem = r.nodes[ask.n].items[ask.i]
+    if item.is_subgrid() {
+        return w->subgrid_block_size(t, mut r, item.node, ask.sp)
+    }
+    if ask.axis == COLUMNS {
+        r.nodes[ask.n].items[ask.i].by_block = true
+    }
+    var sp: Space = ask.sp
+    if sp.avail_i == INDEFINITE {
+        let given: i32 = w->item_content(t, mut r, mut ask, false)
+        sp = r.measure_space(t, ask.n, item, ask.axis, given)
+    }
+    let out: Outcome = w->measure(t, item.box, sp)
+    let a: GridItemAxis = item.axes[ask.axis]
+    let central: bool = r.central_of(t, ask.n, item)
+    if a.on_baseline() {
+        Work.set_shim(t, r, mut ask, t.item_baseline(item.box, out, a, central))
+    }
+    return t.block_in_mode(item.box, out, a.mode) + ask.shim
+}
+
+// The size of a laid out box on the block axis of a writing mode.
+fn (t: Tree).block_in_mode(b: BoxId, out: Outcome, mode: u8) i32 {
+    if is_parallel(t.style(b).wd, mode) {
+        return out.b
+    }
+    return out.i
+}
+
+// The baseline an item gives, from the edge it is aligned from: `GetLogicalBaseline`.
+fn (t: Tree).item_baseline(b: BoxId, out: Outcome, a: GridItemAxis, central: bool) i32 {
+    let last: bool = a.edge == EDGE_LAST_BASELINE
+    let size: i32 = t.block_in_mode(b, out, a.mode)
+    let v: i32 = t.outcome_baseline(b, out, a.mode, last, central)
+    if last {
+        return size - v
+    }
+    return v
+}
+
+// `ComputeBaselineAlignment`
+fn (w: mut Work)->align_baselines(t: Tree, r: mut GridRun, n: usize, axis: usize) {
+    let at: usize = n * 2 + axis
+    if !r.tracks[at].own_axis {
+        let item: GridItem = r.nodes[r.nodes[n].parent].items[r.nodes[n].parent_item]
+        if r.tracks[r.nodes[n].parent * 2 + item.inner_axis(axis)].has_baselines {
+            Work.cut_subgrid_tracks(t, mut r, n, axis)
+        }
+    } else if r.tracks[at].has_baselines {
+        w->find_baselines(t, mut r, n, axis)
+    }
+    for i in 0..<r.nodes[n].count {
+        let item: GridItem = r.nodes[n].items[i]
+        if item.node != 0 {
+            let child: usize = w->renew_subgrid(t, mut r, n, i, false)
+            w->align_baselines(t, mut r, child, item.inner_axis(axis))
+        }
+    }
+}
+
+// `ComputeGridItemBaselines`
+fn (w: mut Work)->find_baselines(t: Tree, r: mut GridRun, n: usize, axis: usize) {
+    let at: usize = n * 2 + axis
+    r.tracks[at]->reset_baselines()
+    for i in 0..<r.nodes[n].items.len() {
+        let item: GridItem = r.nodes[n].items[i]
+        let a: GridItemAxis = item.axes[axis]
+        if !a.asks_baseline() || !a.counts {
+            continue
+        }
+        let key: u64
+        if item.is_subgrid() {
+            if r.has_unknown(item.node) {
+                continue
+            }
+            key = w->keep_grid(r, item.node)
+        } else {
+            key = 0
+        }
+        let found: HomeItem = r.at_home(n, item)
+        let home: usize = found.node
+        let inner: GridItem = found.item
+        let area = Size{
+            w: r.tracks[home * 2].room(inner.axes[COLUMNS]),
+            h: r.tracks[home * 2 + 1].room(inner.axes[ROWS]),
+        }
+        let sp: Space = r.space_in(t, n, inner, area, NO_SIZE, key)
+        if !t.is_replaced(item.box) && w->frame_of(t, item.box, sp).i == INDEFINITE {
+            continue
+        }
+        let out: Outcome = w->measure(t, item.box, sp)
+        let central: bool = r.central_of(t, n, item)
+        let is_made_up: bool = !t.has_baseline_in(item.box, out, a.mode)
+        r.nodes[n].items[i].axes[axis].fallback = NO_EDGE
+        if is_made_up && a.has(INTRINSIC | FLEXIBLE) && t.depends_on_tracks(item, axis) {
+            if a.major {
+                r.nodes[n].items[i].axes[axis].fallback = EDGE_START
+            } else {
+                r.nodes[n].items[i].axes[axis].fallback = EDGE_END
+            }
+            continue
+        }
+        let baseline: i32 = (
+            r.extra_for_baseline(t, n, item, axis, sp) + t.item_baseline(item.box, out, a, central)
+        )
+        if a.first_set >= a.end_set {
+            continue
+        }
+        let x: mut Tracks = mut r.tracks[at]
+        if a.major {
+            x.major[a.first_set] = imax(x.major[a.first_set], baseline)
+        } else {
+            x.minor[a.end_set - 1] = imax(x.minor[a.end_set - 1], baseline)
+        }
+    }
+}
+
+// Whether the size of the item on the axis is a part of what its tracks turn out to be.
+fn (t: Tree).depends_on_tracks(item: GridItem, axis: usize) bool {
+    let s: BoxStyle = t.style(item.box)
+    let physical: usize
+    if item.parallel == (axis == ROWS) {
+        physical = usize(!is_vertical(s.wd))
+    } else {
+        physical = usize(is_vertical(s.wd))
+    }
+    return (
+        s.size[physical].has_percent_or_stretch()
+        || s.min[physical].has_percent_or_stretch()
+        || s.max[physical].has_percent_or_stretch()
+    )
+}
+
+fn (r: GridRun).has_unknown(n: usize) bool {
+    for k in n..<(n + r.nodes[n].size) {
+        if r.tracks[k * 2].has_unknown() || r.tracks[k * 2 + 1].has_unknown() {
+            return true
+        }
+    }
+    return false
+}
+
+// ---- Layout
+
+// Keeps what was found of a node, for its layout; the number returned tells it apart from what was
+// found before.
+fn (w: mut Work)->keep_grid(r: GridRun, n: usize) u64 {
+    let node: GridNode = r.nodes[n]
+    var key: u64 = r.tracks[n * 2 + 1].key(r.tracks[n * 2].key(0))
+    var spans = List<GridArea>.new()
+    for i in 0..<node.count {
+        let item: GridItem = node.items[i]
+        spans->push(GridArea{ spans: [item.axes[COLUMNS].span, item.axes[ROWS].span] })
+        if item.node != 0 {
+            key = mix(key, i32(w->keep_grid(r, item.node) & 0x7FFF_FFFF))
+        }
+    }
+    if key == 0 {
+        key = 1
+    }
+    let state = GridState{
+        box: node.b,
+        columns: r.tracks[n * 2].clone(),
+        rows: r.tracks[n * 2 + 1].clone(),
+        lines: node.lines.clone(),
+        starts: node.starts,
+        spans: own spans,
+        key: key,
+    }
+    let known: ?u32 = w.grid_of.get(node.b)
+    if known != null {
+        w.grids[usize(known)] = own state
+    } else {
+        let free: ?u32 = w.free_grids->pop()
+        if free != null {
+            w.grid_of->put(node.b, free)
+            w.grids[usize(free)] = own state
+        } else {
+            w.grid_of->put(node.b, u32(w.grids.len()))
+            w.grids->push(own state)
+        }
+    }
+    return key
+}
+
+// The run of a subgrid, from what its grid found.
+fn (w: mut Work)->kept_run(t: Tree, b: BoxId, sp: Space, frame: Frame) GridRun {
+    var r: GridRun = GridRun.new(false)
+    r.nodes->push(w->new_grid_node(t, b, sp, frame, true))
+    let state: GridState = w.grids[usize(w.grid_of.get(b) ?? 0)]
+    let s: BoxStyle = t.style(b)
+    r.tracks[0] = state.columns.clone()
+    r.tracks[1] = state.rows.clone()
+    r.nodes[0].lines = state.lines.clone()
+    r.nodes[0].starts = state.starts
+    let children: List<BoxId> = t.grid_children(b)
+    let counts: [2]bool = [state.columns.own_axis, state.rows.own_axis]
+    for i in 0..<children.len() {
+        var item: GridItem = t.grid_item(children[i], state.spans[i], s, s, counts)
+        for axis in [COLUMNS, ROWS] {
+            item.axes[axis]->find_sets(r.tracks[axis])
+        }
+        r.nodes[0].items->push(item)
+    }
+    r.nodes[0].count = children.len()
+    return r
+}
+
+// `ComputeGridGeometry`; returns the block size the tracks ask for, border box.
+fn (w: mut Work)->grid_geometry(t: Tree, r: mut GridRun) i32 {
+    let b: BoxId = r.nodes[0].b
+    let s: BoxStyle = t.style(b)
+    w->build_grid(t, mut r, 0)
+    w->init_tracks(t, mut r, 0, COLUMNS)
+    w->init_tracks(t, mut r, 0, ROWS)
+    var pass = SecondPass{ asked: true, needed: false }
+    w->size_grid_tracks(t, mut r, COLUMNS, Sizing.Layout, mut pass)
+    w->size_grid_tracks(t, mut r, ROWS, Sizing.Layout, mut pass)
+    let intrinsic: i32 = r.intrinsic_block(t)
+    let least_is_auto: bool = s.has_ratio() && !s.is_scroller && s.min_block(s.wd).is_auto()
+    if r.nodes[0].avail[ROWS] == INDEFINITE || least_is_auto {
+        let sp: Space = r.nodes[0].sp
+        let bp: Edges = r.nodes[0].frame.border_padding()
+        let i: i32 = r.nodes[0].frame.i
+        let size: i32 = t.block_size_of(b, sp, bp, intrinsic, i)
+        let content: i32 = not_negative(size - r.nodes[0].frame.insets().block_sum())
+        r.nodes[0].avail[ROWS] = content
+        r.nodes[0].least[ROWS] = content
+        r.nodes[0].most[ROWS] = content
+        pass.needed = pass.needed || s.row_gap.has_percent() || r.tracks[ROWS].has(BY_AVAILABLE)
+        if sp.fixed_b_indefinite && !pass.needed {
+            pass.needed = t.block_size_of(b, sp, bp, INDEFINITE, i) != INDEFINITE
+        }
+        if !pass.needed && s.align_content.align != css::Align.Normal {
+            r->align_tracks(t, 0, ROWS)
+        }
+    }
+    if pass.needed {
+        var last = SecondPass{ asked: false, needed: false }
+        w->init_tracks(t, mut r, 0, COLUMNS)
+        w->size_grid_tracks(t, mut r, COLUMNS, Sizing.Layout, mut last)
+        w->init_tracks(t, mut r, 0, ROWS)
+        w->size_grid_tracks(t, mut r, ROWS, Sizing.Layout, mut last)
+    }
+    w->align_baselines(t, mut r, 0, COLUMNS)
+    w->align_baselines(t, mut r, 0, ROWS)
+    return intrinsic
+}
+
+fn (r: GridRun).intrinsic_block(t: Tree) i32 {
+    if r.nodes[0].contained_b != NONE {
+        return r.nodes[0].contained_b
+    }
+    let edges: i32 = r.nodes[0].frame.insets().block_sum()
+    let b: BoxId = r.nodes[0].b
+    var size: i32 = r.tracks[ROWS].total()
+    if r.nodes[0].items.len() == 0 && t.has(b, LINE_IF_EMPTY) {
+        size = imax(size, t.style(b).line_height)
+    }
+    let mine: i32 = t.content_block_size(b)
+    if mine != NONE {
+        size = mine
+    }
+    return size + edges
+}
+
+// `GridBaselineAccumulator`
+struct GridBaselines {
+    first_row: usize,
+    last_row: usize,
+    any: bool,
+    first: i32,
+    last: i32,
+    first_area: GridArea,
+    last_area: GridArea,
+}
+
+fn (g: mut GridBaselines)->add(item: GridItem, first: i32, last: i32) {
+    let rows: GridItemAxis = item.axes[ROWS]
+    let area = GridArea{ spans: [item.axes[COLUMNS].span, rows.span] }
+    let starts_before: bool = (
+        rows.span.start < g.first_area.spans[ROWS].start
+        || (
+            rows.span.start == g.first_area.spans[ROWS].start
+            && area.spans[COLUMNS].start < g.first_area.spans[COLUMNS].start
+        )
+    )
+    let ends_after: bool = (
+        rows.span.end > g.last_area.spans[ROWS].end
+        || (
+            rows.span.end == g.last_area.spans[ROWS].end
+            && area.spans[COLUMNS].end >= g.last_area.spans[COLUMNS].end
+        )
+    )
+    if !g.any || starts_before {
+        g.first = first
+        g.first_area = area
+    }
+    if !g.any || ends_after {
+        g.last = last
+        g.last_area = area
+    }
+    let last_row: usize
+    if rows.end_set > 0 {
+        last_row = rows.end_set - 1
+    } else {
+        last_row = 0
+    }
+    if !g.any || rows.first_set < g.first_row {
+        g.first_row = rows.first_set
+    }
+    if !g.any || last_row > g.last_row {
+        g.last_row = last_row
+    }
+    g.any = true
+}
+
+fn (g: GridBaselines).first_of(rows: Tracks) i32 {
+    if !g.any {
+        return NONE
+    }
+    if rows.has_baselines && g.first_row < rows.major.len() {
+        let at: usize = g.first_row
+        if rows.major[at] != LU_MIN && !rows.has_earlier(rows.major, at) {
+            return rows.offsets[at] + rows.major[at]
+        }
+        if rows.minor[at] != LU_MIN && !rows.has_earlier(rows.minor, at) {
+            return rows.offsets[at] + rows.span_size(at, at + 1) - rows.minor[at]
+        }
+    }
+    return g.first
+}
+
+fn (g: GridBaselines).last_of(rows: Tracks) i32 {
+    if !g.any {
+        return NONE
+    }
+    if rows.has_baselines && g.last_row < rows.major.len() {
+        let at: usize = g.last_row
+        if rows.minor[at] != LU_MIN && !rows.has_later(rows.minor, at) {
+            return rows.offsets[at] + rows.span_size(at, at + 1) - rows.minor[at]
+        }
+        if rows.major[at] != LU_MIN && !rows.has_later(rows.major, at) {
+            return rows.offsets[at] + rows.major[at]
+        }
+    }
+    return g.last
+}
+
+fn (_: Tracks).has_earlier(values: []i32, at: usize) bool {
+    for i in 0..<at {
+        if values[i] != LU_MIN {
+            return true
+        }
+    }
+    return false
+}
+
+fn (_: Tracks).has_later(values: []i32, at: usize) bool {
+    for i in (at + 1)..<values.len() {
+        if values[i] != LU_MIN {
+            return true
+        }
+    }
+    return false
+}
+
+fn aligned_offset(free: i32, start: i32, baseline: i32, a: GridItemAxis) i32 {
+    var room: i32 = free
+    if a.is_safe() {
+        room = not_negative(room)
+    }
+    match a.used_edge() {
+        EDGE_START => return start
+        EDGE_CENTER => return start + room / 2
+        EDGE_END => return start + room
+        _ => return baseline
+    }
+}
+
+fn (w: mut Work)->layout_grid(t: Tree, b: BoxId, sp: Space, frame: Frame) Outcome {
+    let r: GridRun
+    let intrinsic: i32
+    if sp.subgrid != 0 {
+        r = w->kept_run(t, b, sp, frame)
+        intrinsic = r.intrinsic_block(t)
+    } else {
+        var made: GridRun = GridRun.new(false)
+        made.nodes->push(w->new_grid_node(t, b, sp, frame, false))
+        intrinsic = w->grid_geometry(t, mut made)
+        w->keep_grid(made, 0)
+        r = own made
+    }
+    let s: BoxStyle = t.style(b)
+    let bp: Edges = frame.border_padding()
+    let size: i32 = t.block_size_of(b, sp, bp, intrinsic, frame.i)
+    let known: i32 = t.initial_block_size(b, sp, bp, frame.i)
+    var out = Outcome{
+        i: frame.i,
+        b: size,
+        intrinsic_b: intrinsic,
+        bfc_b: sp.replaced_bfc_b(),
+        indefinite_b: known == INDEFINITE,
+        pct_b_dependent: s.block_depends(sp),
+        ..
+    }
+    w->place_grid_items(t, r, mut out)
+    if (s.contain & CONTAIN_LAYOUT) != 0 {
+        out.first_baseline = NONE
+        out.last_baseline = NONE
+    }
+    w->place_grid_statics(t, b, size, frame)
+    w->finish_children(t, b, out)
+    return out
+}
+
+// `PlaceGridItems`
+fn (w: mut Work)->place_grid_items(t: Tree, r: GridRun, out: mut Outcome) {
+    let b: BoxId = r.nodes[0].b
+    let s: BoxStyle = t.style(b)
+    let no_area = GridArea{ spans: [tracks_of(1), tracks_of(1)] }
+    var found = GridBaselines{
+        first_row: 0,
+        last_row: 0,
+        any: false,
+        first: NONE,
+        last: NONE,
+        first_area: no_area,
+        last_area: no_area,
+    }
+    for i in 0..<r.nodes[0].count {
+        let item: GridItem = r.nodes[0].items[i]
+        let c: BoxId = item.box
+        let key: u64
+        if item.is_subgrid() {
+            key = w.grids[usize(w.grid_of.get(c) ?? 0)].key
+        } else {
+            key = 0
+        }
+        let place: ItemPlace = r.item_space(t, 0, i, key)
+        let area: Rect = place.area
+        let cs: BoxStyle = t.style(c)
+        let margins: Edges = t.margins_of(cs, place.space.edge_base(), s.wd)
+        let laid: Outcome = w->perform(t, c, place.space)
+        let size: Size = w.size_in(c, s.wd)
+        var at: [2]i32 = [area.x, area.y]
+        for axis in [COLUMNS, ROWS] {
+            let a: GridItemAxis = item.axes[axis]
+            let room: i32
+            let mine: i32
+            if axis == COLUMNS {
+                room = area.w
+                mine = size.w
+            } else {
+                room = area.h
+                mine = size.h
+            }
+            let baseline: i32
+            if a.on_baseline() {
+                let by: i32 = (
+                    r.tracks[axis].baseline_for(a) - t.item_baseline(c, laid, a, s.central)
+                )
+                if a.major {
+                    baseline = by
+                } else {
+                    baseline = room - by - mine
+                }
+            } else {
+                baseline = 0
+            }
+            let free: i32 = room - mine - margins.sum(axis)
+            at[axis] += aligned_offset(free, margins.at(axis, false), baseline, a)
+        }
+        w->place(c, b, at[COLUMNS], at[ROWS])
+        w->keep_margins(c, s.wd, margins)
+        if cs.position == css::Position.Relative {
+            w.relative_areas->put(c, physical_size(s.wd, area.w, area.h))
+        }
+        let mode: u8 = s.wd & 0xFE
+        found->add(
+            item,
+            at[ROWS] + w.baseline_in(t, c, laid, mode, false, s.central),
+            at[ROWS] + w.baseline_in(t, c, laid, mode, true, s.central),
+        )
+    }
+    out.first_baseline = found.first_of(r.tracks[ROWS])
+    out.last_baseline = found.last_of(r.tracks[ROWS])
+}
+
+// The size of the contents: `ComputeMinMaxSizes`.
+fn (w: mut Work)->grid_min_max(t: Tree, b: BoxId, sp: Space, insets: Edges, known: i32) Intrinsic {
+    if sp.subgrid != 0 {
+        let state: GridState = w.grids[usize(w.grid_of.get(b) ?? 0)]
+        let size: i32 = state.columns.total() + insets.inline_sum()
+        return Intrinsic{ sizes: MinMax{ min: size, max: size }, .. }
+    }
+    var frame: Frame = w.intrinsic_frame(t, b, sp)
+    frame.b = known
+    // How many rows are repeated, and with it where items go, depends on the height.
+    var by_block: bool = t.tracks[t.style(b).template(ROWS)].auto_repeater != NO_REPEATER
+    var sizes: [2]i32 = [0, 0]
+    var r: GridRun = GridRun.new(t.contains_inline_size(b))
+    r.nodes->push(w->new_grid_node(t, b, sp, frame, r.childless))
+    w->build_grid(t, mut r, 0)
+    for k in 0..<2 {
+        let how: Sizing
+        if k == 0 {
+            how = Sizing.MinContent
+        } else {
+            how = Sizing.MaxContent
+        }
+        w->init_tracks(t, mut r, 0, COLUMNS)
+        w->init_tracks(t, mut r, 0, ROWS)
+        var pass = SecondPass{ asked: true, needed: false }
+        w->size_grid_tracks(t, mut r, COLUMNS, how, mut pass)
+        if pass.needed || r.depends_on_rows() {
+            by_block = true
+            w->size_grid_tracks(t, mut r, ROWS, how, mut pass)
+            if pass.needed {
+                var last = SecondPass{ asked: false, needed: false }
+                w->init_tracks(t, mut r, 0, COLUMNS)
+                w->size_grid_tracks(t, mut r, COLUMNS, how, mut last)
+            }
+        }
+        sizes[k] = r.tracks[COLUMNS].total() + insets.inline_sum()
+    }
+    return Intrinsic{ sizes: MinMax{ min: sizes[0], max: sizes[1] }, by_block: by_block, .. }
+}
+
+fn (r: GridRun).depends_on_rows() bool {
+    for item in r.nodes[0].items {
+        if item.by_block {
+            return true
+        }
+    }
+    return false
+}
+
+// ---- Boxes out of the flow
+
+// The start of the track at `line`, or the end of the one before it: `TrackStartOffset` and
+// `TrackEndOffset`.
+fn (x: Tracks).line_offset(line: i32, at_end: bool) i32 {
+    let count: usize = x.ranges.len()
+    if count == 0 {
+        return x.offsets[0]
+    }
+    var range: usize = count - 1
+    if at_end {
+        range = 0
+        if line > 0 {
+            range = x.range_at(line - 1)
+        }
+    } else if line < x.last_line() {
+        range = x.range_at(line)
+    }
+    let r: GridRange = x.ranges[range]
+    let inside: i32 = line - r.start
+    let snaps: bool
+    if at_end {
+        snaps = !(inside == 0 && range == 0)
+    } else {
+        snaps = inside == r.count && range == count - 1
+    }
+    var at: i32 = x.offsets[r.first_set]
+    if inside == r.count {
+        at = x.offsets[r.first_set + r.sets]
+    } else if r.sets > 0 && inside > 0 {
+        // Tracks of a set share its size, the first ones having a unit more.
+        let sets = i32(r.sets)
+        at += x.gutter * inside
+        for i in 0..<sets {
+            let set: usize = r.first_set + usize(i)
+            let tracks: i32 = x.counts[set + 1]
+            let size: i32 = not_negative(x.offsets[set + 1] - x.offsets[set] - x.gutter * tracks)
+            var before: i32 = inside / sets
+            if inside % sets > i {
+                before += 1
+            }
+            at += imin(before, size % tracks) + before * (size / tracks)
+        }
+    }
+    if snaps && (r.sets > 0 || range > 0) {
+        at -= x.gutter
+    }
+    return at
+}
+
+fn (s: BoxStyle).has_grid_place() bool {
+    return (
+        s.grid_column_start.kind != GridPosKind.Auto
+        || s.grid_column_end.kind != GridPosKind.Auto
+        || s.grid_row_start.kind != GridPosKind.Auto
+        || s.grid_row_end.kind != GridPosKind.Auto
+    )
+}
+
+// The area of an out-of-flow box in a grid that holds it, logical, from the corner of the border
+// box: `ComputeOutOfFlowItemContainingRect`.
+fn (w: Work).grid_area(t: Tree, c: BoxId, b: BoxId, size_i: i32, size_b: i32) Rect {
+    let s: BoxStyle = t.style(b)
+    let border: Edges = s.border_edges(s.wd)
+    var start: [2]i32 = [border.i0, border.b0]
+    var end: [2]i32 = [size_i - border.i1, size_b - border.b1]
+    let known: ?u32 = w.grid_of.get(b)
+    if known != null {
+        let state: GridState = w.grids[usize(known)]
+        let cs: BoxStyle = t.style(c)
+        for axis in [COLUMNS, ROWS] {
+            let span: TrackSpan = state.lines.resolve(t, s, cs, axis)
+            if !span.placed {
+                continue
+            }
+            let x: Tracks
+            if axis == COLUMNS {
+                x = state.columns
+            } else {
+                x = state.rows
+            }
+            let from: i32 = span.start + state.starts[axis]
+            let to: i32 = span.end + state.starts[axis]
+            let last: i32 = x.last_line()
+            if from >= 0 && from <= last && cs.grid_pos(axis, false).kind != GridPosKind.Auto {
+                start[axis] = x.line_offset(from, false)
+            }
+            if to >= 0 && to <= last && cs.grid_pos(axis, true).kind != GridPosKind.Auto {
+                end[axis] = x.line_offset(to, true)
+            }
+        }
+    }
+    return Rect{
+        x: start[COLUMNS],
+        y: start[ROWS],
+        w: not_negative(end[COLUMNS] - start[COLUMNS]),
+        h: not_negative(end[ROWS] - start[ROWS]),
+    }
+}
+
+// The containing block that `holder` gives an out-of-flow box, physical, from the corner of its
+// border box.
+fn (w: Work).grid_area_of(t: Tree, c: BoxId, holder: BoxId) Rect {
+    if t.kind(holder) != BoxKind.Grid || !t.style(c).has_grid_place() {
+        return w.padding_box(t, holder)
+    }
+    let g: Geometry = w.geo[usize(holder)]
+    let wd: u8 = t.style(holder).wd
+    let outer = Size{ w: g.w, h: g.h }
+    let size: Size = physical_size(wd, g.w, g.h)
+    let area: Rect = w.grid_area(t, c, holder, size.w, size.h)
+    let inner: Size = physical_size(wd, area.w, area.h)
+    let at: Offset = to_physical(wd, area.x, area.y, outer, inner)
+    return Rect{ x: at.x, y: at.y, w: inner.w, h: inner.h }
+}
+
+// `PlaceOutOfFlowItems`
+fn (w: mut Work)->place_grid_statics(t: Tree, b: BoxId, size: i32, frame: Frame) {
+    let s: BoxStyle = t.style(b)
+    let insets: Edges = frame.insets()
+    var c: BoxId = t.first(b)
+    for c != 0 {
+        if t.is_out_of_flow(c) {
+            var area = Rect{
+                x: insets.i0,
+                y: insets.b0,
+                w: not_negative(frame.i - insets.inline_sum()),
+                h: not_negative(size - insets.block_sum()),
+            }
+            // Chromium asks no more of the grid for `fixed` boxes.
+            if t.holds_absolute(b) {
+                area = w.grid_area(t, c, b, frame.i, size)
+            }
+            let area_of = GridArea{ spans: [tracks_of(1), tracks_of(1)] }
+            let item: GridItem = t.grid_item(c, area_of, s, s, [false, false])
+            var place = Static{
+                i: area.x,
+                b: area.y,
+                inline_edge: item.axes[COLUMNS].static_edge(),
+                block_edge: item.axes[ROWS].static_edge(),
+                swapped: false,
+                parent: b,
+                ..
+            }
+            place->move_to_edges(area.w, area.h)
+            w->keep_static(c, place)
+        }
+        c = t.next(c)
+    }
+}
+
+fn (a: GridItemAxis).static_edge() u8 {
+    match a.edge {
+        EDGE_CENTER => return AT_CENTER
+        EDGE_END, EDGE_LAST_BASELINE => return AT_END
+        _ => return AT_START
+    }
+}
+
+// The sizes of all tracks of a grid on one axis, implied ones too, for `getComputedStyle`;
+// collapsed ones are 0. Empty for other boxes, a `fieldset` with `display: grid` among them:
+// `LayoutGrid::TrackSizesForComputedStyle`.
+pub fn (l: Layout).grid_tracks(b: BoxId, rows: bool) List<i32> {
+    var out = List<i32>.new()
+    let known: ?u32 = l.work.grid_of.get(b)
+    if known == null {
+        return out
+    }
+    let state: GridState = l.work.grids[usize(known)]
+    if rows {
+        state.rows.expand(mut out)
+    } else {
+        state.columns.expand(mut out)
+    }
+    return out
+}

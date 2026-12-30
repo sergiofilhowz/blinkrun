@@ -1,0 +1,308 @@
+import dom::names
+import std
+
+// `min`, `max` and `step` of the fields that count: numbers, ranges, dates.
+
+// How the attribute `step` is read: any number, a whole number of units, or a number that is whole
+// when scaled.
+enum StepRule implements std::Equality {
+    Real,
+    WholeUnits,
+    WholeScaled,
+}
+
+pub struct StepRange {
+    pub base: Decimal,
+    pub minimum: Decimal,
+    pub maximum: Decimal,
+    pub step: Decimal,
+    pub has_step: bool,
+    // One of the limits is an attribute.
+    pub limited: bool,
+    // A time from evening to morning.
+    pub turned: bool,
+    rule: StepRule,
+}
+
+// The number that a value of this type stands for; not finite for none.
+pub fn (k: InputKind).to_decimal(text: String) Decimal {
+    if k == InputKind.Number || k == InputKind.Range {
+        return parse_field_decimal(text)
+    }
+    let date: ?FieldDate = FieldDate.parse(k, text)
+    if date == null {
+        return DECIMAL_NAN
+    }
+    return Decimal.from_number(date.to_number())
+}
+
+// The value that stands for a number: "" when none does. `node` gives the seconds that its `step`
+// asks for.
+pub fn (p: Page).from_decimal(node: u32, kind: InputKind, n: Decimal) String {
+    if !n.is_finite() {
+        return ""
+    }
+    if kind == InputKind.Number || kind == InputKind.Range {
+        return n.to_field()
+    }
+    return p.date_text(node, kind, FieldDate.from_number(kind, n.to_number()))
+}
+
+fn (p: Page).date_text(node: u32, kind: InputKind, date: ?FieldDate) String {
+    if date == null {
+        return ""
+    }
+    if kind != InputKind.Time && kind != InputKind.DateTimeLocal {
+        return date.to_text(SecondsShown.None)
+    }
+    // As fine as the step.
+    let range: StepRange = p.step_range(node, true)
+    let least: SecondsShown
+    if !range.step.remainder_by(60_000) {
+        least = SecondsShown.None
+    } else if !range.step.remainder_by(1000) {
+        least = SecondsShown.Seconds
+    } else {
+        least = SecondsShown.All
+    }
+    return date.to_text(least)
+}
+
+// Whether something is left over.
+fn (a: Decimal).remainder_by(n: i64) bool {
+    return !a.remainder(Decimal.of(n)).is_zero()
+}
+
+struct StepUnits {
+    // What the attribute's numbers count, and the default of it.
+    scale: i64,
+    step: i64,
+    base: i64,
+    rule: StepRule,
+    least: f64,
+    most: f64,
+}
+
+fn (k: InputKind).units() StepUnits {
+    var it = StepUnits{
+        scale: 1,
+        step: 1,
+        base: 0,
+        rule: StepRule.Real,
+        least: -f64.MAX,
+        most: f64.MAX,
+    }
+    match k {
+        InputKind.Range => {
+            it.least = 0.0
+            it.most = 100.0
+        }
+        InputKind.Date => {
+            it.scale = 86_400_000
+            it.rule = StepRule.WholeUnits
+            it.least = -62_135_596_800_000.0
+            it.most = 8_640_000_000_000_000.0
+        }
+        InputKind.Month => {
+            it.rule = StepRule.WholeUnits
+            it.least = -23_628.0
+            it.most = 3_285_488.0
+        }
+        InputKind.Week => {
+            it.scale = 604_800_000
+            it.base = -259_200_000
+            it.rule = StepRule.WholeUnits
+            it.least = -62_135_596_800_000.0
+            it.most = 8_639_999_568_000_000.0
+        }
+        InputKind.Time => {
+            it.scale = 1000
+            it.step = 60
+            it.rule = StepRule.WholeScaled
+            it.least = 0.0
+            it.most = 86_399_999.0
+        }
+        InputKind.DateTimeLocal => {
+            it.scale = 1000
+            it.step = 60
+            it.rule = StepRule.WholeScaled
+            it.least = -62_135_596_800_000.0
+            it.most = 8_640_000_000_000_000.0
+        }
+        _ => {}
+    }
+    return it
+}
+
+// `any_steps` counts `step=any` as the default step instead of none.
+pub fn (p: Page).step_range(node: u32, any_steps: bool) StepRange {
+    let kind: InputKind = p.input_kind(node)
+    let units: StepUnits = kind.units()
+    let low: Decimal = kind.to_decimal(p.dom.attribute(node, names::MIN) ?? "")
+    let high: Decimal = kind.to_decimal(p.dom.attribute(node, names::MAX) ?? "")
+    var base: Decimal = low
+    if !base.is_finite() {
+        base = kind.to_decimal(p.dom.attribute(node, names::VALUE) ?? "")
+        if !base.is_finite() {
+            base = Decimal.of(units.base)
+        }
+    }
+    var minimum: Decimal = low
+    if !low.is_finite() {
+        minimum = Decimal.from_number(units.least)
+    }
+    var maximum: Decimal = high
+    if !high.is_finite() {
+        maximum = Decimal.from_number(units.most)
+    }
+    let is_range: bool = kind == InputKind.Range
+    if is_range && maximum.below(minimum) {
+        maximum = minimum
+    }
+    let limited: bool = low.is_finite() || high.is_finite() || is_range
+    let word: String = p.dom.attribute(node, names::STEP) ?? ""
+    let is_any: bool = lower_ascii(word) == "any"
+    return StepRange{
+        base: base,
+        minimum: minimum,
+        maximum: maximum,
+        step: units.read_step(word),
+        has_step: !is_any || any_steps,
+        limited: limited,
+        turned: kind == InputKind.Time && limited && maximum.below(minimum),
+        rule: units.rule,
+    }
+}
+
+fn (u: StepUnits).read_step(word: String) Decimal {
+    let scale: Decimal = Decimal.of(u.scale)
+    let step: Decimal = parse_field_decimal(word)
+    if !step.is_finite() || step.is_zero() || step.negative {
+        return Decimal.of(u.step) * scale
+    }
+    match u.rule {
+        StepRule.Real => return step * scale
+        StepRule.WholeUnits => return step.round().at_least_one() * scale
+        StepRule.WholeScaled => return (step * scale).round().at_least_one()
+    }
+}
+
+fn (a: Decimal).at_least_one() Decimal {
+    if a.below(Decimal.of(1)) {
+        return Decimal.of(1)
+    }
+    return a
+}
+
+// Where a range starts without a value.
+pub fn (r: StepRange).middle() Decimal {
+    return r.minimum + (r.maximum - r.minimum) / Decimal.of(2)
+}
+
+fn (r: StepRange).round(n: Decimal) Decimal {
+    return r.base + ((n - r.base) / r.step).round() * r.step
+}
+
+// The nearest number that is allowed.
+pub fn (r: StepRange).clamp(n: Decimal) Decimal {
+    var inside: Decimal = n
+    if inside.above(r.maximum) {
+        inside = r.maximum
+    }
+    if inside.below(r.minimum) {
+        inside = r.minimum
+    }
+    if !r.has_step {
+        return inside
+    }
+    var rounded: Decimal = r.round(inside)
+    if rounded.above(r.maximum) {
+        rounded = rounded - r.step
+    } else if rounded.below(r.minimum) {
+        rounded = rounded + r.step
+    }
+    if rounded.below(r.minimum) || rounded.above(r.maximum) {
+        return inside
+    }
+    return rounded
+}
+
+// Whether a number lies between the steps.
+pub fn (r: StepRange).mismatches(n: Decimal) bool {
+    if !r.has_step || !n.is_finite() {
+        return false
+    }
+    let value: Decimal = (n - r.base).magnitude()
+    if !value.is_finite() {
+        return false
+    }
+    // Past what a double tells apart there is nothing to compare.
+    if (value / Decimal.of(9_007_199_254_740_992)).above(r.step) {
+        return false
+    }
+    let rest: Decimal = (value - r.step * (value / r.step).round()).magnitude()
+    let error: Decimal
+    if r.rule == StepRule.Real {
+        error = r.step / Decimal.of(16_777_216)
+    } else {
+        error = DECIMAL_ZERO
+    }
+    return error.below(rest) && rest.below(r.step - error)
+}
+
+// The last step that is not past the maximum; not finite when there is none.
+fn (r: StepRange).last_step() Decimal {
+    if (r.base - r.step).same(r.base) || !(r.base / r.step).is_finite() {
+        return DECIMAL_NAN
+    }
+    let steps: Decimal = (r.maximum - r.base) / r.step
+    var last: Decimal = r.maximum
+    if !steps.same(steps.floor()) {
+        last = r.base + steps.floor() * r.step
+    }
+    if last.above(r.maximum) {
+        last = last - r.step
+    }
+    if last.below(r.minimum) {
+        return DECIMAL_NAN
+    }
+    return last
+}
+
+// Where `stepUp(count)` leads from `current`; null when nowhere. `any` is `step=any`.
+fn (r: StepRange).stepped(current: Decimal, was_none: bool, count: f64, any: bool) ?Decimal {
+    if r.minimum.above(r.maximum) {
+        return null
+    }
+    let last: Decimal = r.last_step()
+    if !last.is_finite() {
+        return null
+    }
+    var left: f64 = count
+    var n: Decimal = current
+    if !any && r.mismatches(current) {
+        // The first step goes to the next allowed number.
+        let steps: Decimal = (n - r.base) / r.step
+        if left < 0.0 {
+            n = r.base + steps.floor() * r.step
+            left += 1.0
+        } else if left > 0.0 {
+            n = r.base + steps.ceil() * r.step
+            left -= 1.0
+        }
+    }
+    n = n + r.step * Decimal.from_number(left)
+    if !any && n.below(Decimal.new(false, 21, 1)) && !r.mismatches(current) {
+        n = r.round(n)
+    }
+    if n.below(r.minimum) {
+        n = r.base + ((r.minimum - r.base) / r.step).ceil() * r.step
+    }
+    if n.above(r.maximum) {
+        n = last
+    }
+    if !was_none && ((left < 0.0 && current.below(n)) || (left > 0.0 && current.above(n))) {
+        return null
+    }
+    return n
+}

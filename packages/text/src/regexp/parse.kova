@@ -1,0 +1,1455 @@
+// From the text of a pattern to a tree, as V8's parser reads it: the same patterns are refused,
+// with the same reasons in the same order.
+
+import std
+import std::stack
+import text::unicode
+import text::utf16
+
+const END: u32 = 0xFFFFFFFF
+const NO_LIMIT: u32 = 0x7FFFFFFF
+
+struct Problem implements std::Error {
+    reason: String,
+}
+
+fn problem(reason: String) Problem {
+    return Problem{ reason: reason.clone() }
+}
+
+const ASSERT_START: u8 = 0
+const ASSERT_END: u8 = 1
+const ASSERT_LINE_START: u8 = 2
+const ASSERT_LINE_END: u8 = 3
+const ASSERT_BOUNDARY: u8 = 4  // and 5, its opposite
+const ASSERT_FOLDED_BOUNDARY: u8 = 6  // and 7, its opposite
+
+// Nodes name each other by their index in `Tree.nodes`, sets by theirs in `Tree.sets`.
+enum Node {
+    Empty,
+    Char {
+        c: u32,
+    },
+    Set {
+        set: u32,
+    },
+    Sequence {
+        items: List<u32>,
+    },
+    Choice {
+        items: List<u32>,
+    },
+    Capture {
+        group: u32,
+        body: u32,
+    },
+    Repeat {
+        body: u32,
+        min: u32,
+        max: u32,
+        greedy: bool,
+        first_group: u32,
+        past_group: u32,
+    },
+    Look {
+        body: u32,
+        ahead: bool,
+        negative: bool,
+    },
+    Back {
+        groups: List<u32>,
+        fold: bool,
+    },
+    Assert {
+        kind: u8,
+    },
+}
+
+struct Tree {
+    nodes: List<Node>,
+    sets: List<CharSet>,
+    root: u32,
+    groups: u32,  // with the whole match as group 0
+    names: List<GroupName>,
+}
+
+// Where a named group stands: the alternatives around it.
+struct Place {
+    choice: u32,
+    alternative: u32,
+}
+
+struct NamedBack {
+    node: u32,
+    name: List<u16>,
+}
+
+struct Parser {
+    text: List<u16>,
+    at: usize,
+    wide: bool,  // `u` or `v`: the pattern is code points
+    sets_mode: bool,  // `v`
+    fold: bool,
+    multiline: bool,
+    dot_all: bool,
+    tree: Tree,
+    total_groups: ?u32,
+    has_names: ?bool,
+    open_groups: List<u32>,
+    places: List<Place>,
+    name_places: List<List<Place>>,
+    choices: u32,
+    waiting: List<NamedBack>,
+}
+
+fn parse_pattern(pattern: []u16, flags: Flags) Tree!Problem {
+    var p = Parser{
+        text: pattern.clone(),
+        at: 0,
+        wide: flags.unicode || flags.unicode_sets,
+        sets_mode: flags.unicode_sets,
+        fold: flags.ignore_case,
+        multiline: flags.multiline,
+        dot_all: flags.dot_all,
+        tree: Tree{
+            nodes: List<Node>.new(),
+            sets: List<CharSet>.new(),
+            root: 0,
+            groups: 1,
+            names: List<GroupName>.new(),
+        },
+        total_groups: null,
+        has_names: null,
+        open_groups: List<u32>.new(),
+        places: List<Place>.new(),
+        name_places: List<List<Place>>.new(),
+        choices: 0,
+        waiting: List<NamedBack>.new(),
+    }
+    let root: u32 = try p->disjunction()
+    if p.current() == 0x29 {
+        return problem("Unmatched ')'")
+    }
+    try p->join_names()
+    p.tree.root = root
+    return p.tree
+}
+
+// ---- reading -------------------------------------------------------------------
+
+fn (p: Parser).unit(ahead: usize) u32 {
+    if p.at + ahead < p.text.len() {
+        return u32(p.text[p.at + ahead])
+    }
+    return END
+}
+
+fn (p: Parser).current() u32 {
+    if p.at >= p.text.len() {
+        return END
+    }
+    if p.wide {
+        return utf16::code_point_at(p.text, p.at)
+    }
+    return u32(p.text[p.at])
+}
+
+fn (p: Parser).is_at(first: u32, second: u32) bool {
+    return p.unit(0) == first && p.unit(1) == second
+}
+
+// Takes the current character.
+fn (p: mut Parser)->take() u32 {
+    let c: u32 = p.current()
+    p.at += utf16::unit_length(c)
+    return c
+}
+
+fn (p: mut Parser)->takes(c: u32) bool {
+    if p.unit(0) != c {
+        return false
+    }
+    p.at += 1
+    return true
+}
+
+// ---- making nodes --------------------------------------------------------------
+
+fn (p: mut Parser)->node(n: own Node) u32 {
+    p.tree.nodes->push(own n)
+    return u32(p.tree.nodes.len() - 1)
+}
+
+fn (p: mut Parser)->set_node(set: own CharSet) u32 {
+    for i in 0..<p.tree.sets.len() {
+        if p.tree.sets[i] == set {
+            return p->node(Node.Set{ set: u32(i) })
+        }
+    }
+    p.tree.sets->push(own set)
+    return p->node(Node.Set{ set: u32(p.tree.sets.len() - 1) })
+}
+
+fn (p: mut Parser)->char_node(c: u32) u32 {
+    if p.fold {
+        var set = CharSet.one(c)
+        set->close_over_case(p.wide)
+        if set.bounds.len() > 2 || set.bounds[1] > c + 1 {
+            return p->set_node(own set)
+        }
+    }
+    return p->node(Node.Char{ c: c })
+}
+
+fn (p: mut Parser)->sequence(items: own List<u32>) u32 {
+    if items.len() == 0 {
+        return p->node(Node.Empty)
+    }
+    if items.len() == 1 {
+        return items[0]
+    }
+    return p->node(Node.Sequence{ items: own items })
+}
+
+// ---- disjunctions and terms ----------------------------------------------------
+
+fn (p: mut Parser)->disjunction() u32!Problem {
+    if stack::is_low() {
+        return problem("Regular expression too large")
+    }
+    let choice: u32 = p.choices
+    p.choices += 1
+    p.places->push(Place{ choice: choice, alternative: 0 })
+    var alternatives = List<u32>.new()
+    for {
+        alternatives->push(try p->alternative())
+        if !p->takes(0x7C) {
+            break
+        }
+        p.places[p.places.len() - 1].alternative += 1
+    }
+    p.places->pop()
+    if alternatives.len() == 1 {
+        return alternatives[0]
+    }
+    return p->node(Node.Choice{ items: own alternatives })
+}
+
+fn (p: mut Parser)->alternative() u32!Problem {
+    var items = List<u32>.new()
+    for {
+        let c: u32 = p.current()
+        if c == END || c == 0x7C || c == 0x29 {
+            break
+        }
+        try p->term(mut items)
+    }
+    return p->sequence(own items)
+}
+
+fn (p: mut Parser)->assertion(items: mut List<u32>, kind: u8) {
+    items->push(p->node(Node.Assert{ kind: kind }))
+}
+
+fn (p: mut Parser)->term(items: mut List<u32>) !Problem {
+    let first_group: u32 = p.tree.groups
+    let c: u32 = p.current()
+    match c {
+        0x2A, 0x2B, 0x3F => return problem("Nothing to repeat")
+        0x5E => {
+            p.at += 1
+            if p.multiline {
+                p->assertion(mut items, ASSERT_LINE_START)
+            } else {
+                p->assertion(mut items, ASSERT_START)
+            }
+            return
+        }
+        0x24 => {
+            p.at += 1
+            if p.multiline {
+                p->assertion(mut items, ASSERT_LINE_END)
+            } else {
+                p->assertion(mut items, ASSERT_END)
+            }
+            return
+        }
+        0x28 => items->push(try p->group())
+        0x5B => items->push(try p->class())
+        0x2E => {
+            p.at += 1
+            var any = CharSet.empty()
+            if !p.dot_all {
+                any = CharSet.of(LINE_ENDS)
+            }
+            any->invert()
+            items->push(p->set_node(own any))
+        }
+        0x5C => {
+            let made: ?u32 = try p->escape(mut items)
+            if made == null {
+                return
+            }
+            items->push(made)
+        }
+        0x7B => {
+            let start: usize = p.at
+            if p->interval() != null {
+                return problem("Nothing to repeat")
+            }
+            p.at = start
+            if p.wide {
+                return problem("Lone quantifier brackets")
+            }
+            p.at += 1
+            items->push(p->char_node(c))
+        }
+        0x7D, 0x5D => {
+            if p.wide {
+                return problem("Lone quantifier brackets")
+            }
+            p.at += 1
+            items->push(p->char_node(c))
+        }
+        _ => {
+            p->take()
+            items->push(p->char_node(c))
+        }
+    }
+    try p->quantifier(mut items, first_group)
+}
+
+struct Interval {
+    min: u32,
+    max: u32,
+}
+
+fn (p: mut Parser)->number() ?u32 {
+    if !is_decimal(p.unit(0)) {
+        return null
+    }
+    var value: u32 = 0
+    for is_decimal(p.unit(0)) {
+        let digit: u32 = p.unit(0) - 0x30
+        if value > (NO_LIMIT - digit) / 10 {
+            value = NO_LIMIT
+        } else if value != NO_LIMIT {
+            value = value * 10 + digit
+        }
+        p.at += 1
+    }
+    return value
+}
+
+fn is_decimal(c: u32) bool {
+    return c >= 0x30 && c <= 0x39
+}
+
+// `{2}`, `{2,}` or `{2,3}`; null, with the place unchanged, for anything else.
+fn (p: mut Parser)->interval() ?Interval {
+    let start: usize = p.at
+    p.at += 1
+    let min: ?u32 = p->number()
+    if min == null {
+        p.at = start
+        return null
+    }
+    var max: u32 = min
+    if p->takes(0x2C) {
+        if p.unit(0) == 0x7D {
+            max = NO_LIMIT
+        } else {
+            let read: ?u32 = p->number()
+            if read == null {
+                p.at = start
+                return null
+            }
+            max = read
+        }
+    }
+    if !p->takes(0x7D) {
+        p.at = start
+        return null
+    }
+    return Interval{ min: min, max: max }
+}
+
+// A quantifier after the last item, which it then holds.
+fn (p: mut Parser)->quantifier(items: mut List<u32>, first_group: u32) !Problem {
+    var min: u32 = 0
+    var max: u32 = NO_LIMIT
+    match p.unit(0) {
+        0x2A => p.at += 1
+        0x2B => {
+            min = 1
+            p.at += 1
+        }
+        0x3F => {
+            max = 1
+            p.at += 1
+        }
+        0x7B => {
+            let found: ?Interval = p->interval()
+            if found == null {
+                if p.wide {
+                    return problem("Incomplete quantifier")
+                }
+                return
+            }
+            if found.max < found.min {
+                return problem("numbers out of order in {} quantifier")
+            }
+            min = found.min
+            max = found.max
+        }
+        _ => return
+    }
+    let greedy: bool = !p->takes(0x3F)
+    let body: ?u32 = items->pop()
+    if body == null {
+        return
+    }
+    match p.tree.nodes[usize(body)] {
+        Node.Look => {
+            if p.wide || !p.is_ahead(body) {
+                return problem("Invalid quantifier")
+            }
+        }
+        _ => {}
+    }
+    let repeat = Node.Repeat{
+        body: body,
+        min: min,
+        max: max,
+        greedy: greedy,
+        first_group: first_group,
+        past_group: p.tree.groups,
+    }
+    items->push(p->node(own repeat))
+}
+
+fn (p: Parser).is_ahead(at: u32) bool {
+    let n: Node = p.tree.nodes[usize(at)]
+    match n {
+        Node.Look => return n.ahead
+        _ => return false
+    }
+}
+
+// ---- groups --------------------------------------------------------------------
+
+fn (p: mut Parser)->group() u32!Problem {
+    p.at += 1
+    let fold: bool = p.fold
+    let multiline: bool = p.multiline
+    let dot_all: bool = p.dot_all
+    var group: u32 = 0
+    var look: bool = false
+    var ahead: bool = true
+    var negative: bool = false
+    if p.unit(0) != 0x3F {
+        group = try p->open_group(null)
+    } else {
+        match p.unit(1) {
+            0x3A => p.at += 2
+            0x3D, 0x21 => {
+                look = true
+                negative = p.unit(1) == 0x21
+                p.at += 2
+            }
+            0x2D, 0x69, 0x6D, 0x73 => {
+                p.at += 1
+                try p->modifiers()
+            }
+            0x3C => {
+                if p.unit(2) == 0x3D || p.unit(2) == 0x21 {
+                    look = true
+                    ahead = false
+                    negative = p.unit(2) == 0x21
+                    p.at += 3
+                } else {
+                    p.at += 2
+                    let name: List<u16> = try p->group_name()
+                    group = try p->open_group(own name)
+                }
+            }
+            _ => return problem("Invalid group")
+        }
+    }
+    if group > 0 {
+        p.open_groups->push(group)
+    }
+    let body: u32 = try p->disjunction()
+    if !p->takes(0x29) {
+        return problem("Unterminated group")
+    }
+    p.fold = fold
+    p.multiline = multiline
+    p.dot_all = dot_all
+    if group > 0 {
+        try p.check_name(group)
+        p.open_groups->pop()
+        return p->node(Node.Capture{ group: group, body: body })
+    }
+    if look {
+        return p->node(Node.Look{ body: body, ahead: ahead, negative: negative })
+    }
+    match p.tree.nodes[usize(body)] {
+        // Else a quantifier would find the lookaround itself, which it may not repeat.
+        Node.Look => return p->node(Node.Sequence{ items: List<u32>.from([body]) })
+        _ => return body
+    }
+}
+
+const MOST_GROUPS: u32 = 32767
+
+fn (p: mut Parser)->open_group(name: own ?List<u16>) u32!Problem {
+    let group: u32 = p.tree.groups
+    if group > MOST_GROUPS {
+        return problem("Too many captures")
+    }
+    p.tree.groups += 1
+    if name == null {
+        return group
+    }
+    p.tree.names->push(GroupName{ name: own name, group: group })
+    p.name_places->push(p.places.clone())
+    return group
+}
+
+// V8 looks for a second group of the same name where it closes: other mistakes inside it come
+// first.
+fn (p: Parser).check_name(group: u32) !Problem {
+    var own_name: usize = p.tree.names.len()
+    for i, known in p.tree.names {
+        if known.group == group {
+            own_name = i
+        }
+    }
+    if own_name == p.tree.names.len() {
+        return
+    }
+    for i in 0..<own_name {
+        if (
+            p.tree.names[i].name == p.tree.names[own_name].name
+            && !excludes(p.name_places[i], p.places)
+        ) {
+            return problem("Duplicate capture group name")
+        }
+    }
+}
+
+// True when two places are in different alternatives of one disjunction.
+fn excludes(a: []Place, b: []Place) bool {
+    for i, place in a {
+        if i >= b.len() || b[i].choice != place.choice {
+            return false
+        }
+        if b[i].alternative != place.alternative {
+            return true
+        }
+    }
+    return false
+}
+
+fn (p: mut Parser)->modifiers() !Problem {
+    var seen: u32 = 0
+    var on: bool = true
+    var any: bool = false
+    for {
+        let c: u32 = p.unit(0)
+        p.at += 1
+        match c {
+            0x2D => {
+                if !on {
+                    return problem("Multiple dashes in flag group")
+                }
+                on = false
+            }
+            0x69, 0x6D, 0x73 => {
+                let bit: u32 = 1 << (c - 0x69)
+                if (seen & bit) != 0 {
+                    return problem("Repeated flag in flag group")
+                }
+                seen |= bit
+                any = true
+                match c {
+                    0x69 => p.fold = on
+                    0x6D => p.multiline = on
+                    _ => p.dot_all = on
+                }
+            }
+            0x3A => {
+                if !any {
+                    return problem("Invalid flag group")
+                }
+                return
+            }
+            _ => return problem("Invalid group")
+        }
+    }
+}
+
+fn is_name_start(c: u32) bool {
+    return c == 0x24 || c == 0x5F || (c <= 0x10FFFF && unicode::is_id_start(c))
+}
+
+fn is_name_part(c: u32) bool {
+    return c == 0x24 || c == 0x200C || c == 0x200D || (c <= 0x10FFFF && unicode::is_id_continue(c))
+}
+
+// The name after `(?<` or `\k<`, up to and with its `>`.
+fn (p: mut Parser)->group_name() List<u16>!Problem {
+    var name = List<u16>.new()
+    for {
+        if p.at >= p.text.len() {
+            return problem("Invalid capture group name")
+        }
+        // Names are code points in every mode.
+        var c: u32 = utf16::code_point_at(p.text, p.at)
+        p.at += utf16::unit_length(c)
+        if c == 0x5C {
+            if p.unit(0) != 0x75 {
+                return problem("Invalid capture group name")
+            }
+            p.at += 1
+            let read: ?u32 = p->unicode_escape(true)
+            if read == null {
+                return problem("Invalid Unicode escape")
+            }
+            c = read
+        } else if c == 0x3E && name.len() > 0 {
+            return name
+        }
+        if (name.len() == 0 && !is_name_start(c)) || !is_name_part(c) {
+            return problem("Invalid capture group name")
+        }
+        utf16::push(mut name, c)
+    }
+}
+
+// ---- how many groups there are -------------------------------------------------
+
+// Counts the groups of the whole pattern, before all of it is parsed.
+fn (p: mut Parser)->scan_groups() {
+    var groups: u32 = 0
+    var names: bool = false
+    var i: usize = 0
+    let text: []u16 = p.text
+    for i < text.len() {
+        let c: u16 = text[i]
+        i += 1
+        match c {
+            0x5C => i += 1
+            0x5B => {
+                // Classes nest under `v` only.
+                var depth: usize = 1
+                for i < text.len() && depth > 0 {
+                    if text[i] == 0x5C {
+                        i += 1
+                    } else if text[i] == 0x5D {
+                        depth -= 1
+                    } else if text[i] == 0x5B && p.sets_mode {
+                        depth += 1
+                    }
+                    i += 1
+                }
+            }
+            0x28 => {
+                if i < text.len() && text[i] == 0x3F {
+                    let after: u16 = text.get(i + 2) ?? 0
+                    let named: bool = text.get(i + 1) == 0x3C && after != 0x3D && after != 0x21
+                    if !named {
+                        continue
+                    }
+                    names = true
+                }
+                groups += 1
+            }
+            _ => {}
+        }
+    }
+    p.total_groups = groups
+    p.has_names = names
+}
+
+fn (p: mut Parser)->group_total() u32 {
+    if p.total_groups == null {
+        p->scan_groups()
+    }
+    return p.total_groups ?? 0
+}
+
+fn (p: mut Parser)->names_groups() bool {
+    if p.has_names == null {
+        p->scan_groups()
+    }
+    return p.has_names ?? false
+}
+
+// ---- escapes -------------------------------------------------------------------
+
+// An escape outside a class; null when it was an assertion, which takes no quantifier.
+fn (p: mut Parser)->escape(items: mut List<u32>) ?u32!Problem {
+    let c: u32 = p.unit(1)
+    match c {
+        END => return problem("\\ at end of pattern")
+        0x31..=0x39 => {
+            let start: usize = p.at
+            p.at += 1
+            let index: ?u32 = p->back_index()
+            if index != null {
+                if p.open_groups.contains(index) {
+                    return p->node(Node.Empty)
+                }
+                return p->node(Node.Back{ groups: List<u32>.from([index]), fold: p.fold })
+            }
+            p.at = start
+            if p.wide {
+                return problem("Invalid escape")
+            }
+            if c >= 0x38 {
+                p.at += 2
+                return p->char_node(c)
+            }
+            p.at += 1
+            let octal: u32 = p->octal()
+            return p->char_node(octal)
+        }
+        0x30 => {
+            p.at += 1
+            if p.wide && is_decimal(p.unit(1)) {
+                return problem("Invalid decimal escape")
+            }
+            let octal: u32 = p->octal()
+            return p->char_node(octal)
+        }
+        0x62, 0x42 => {
+            p.at += 2
+            let opposite: u8 = u8(c == 0x42)
+            if p.fold && p.wide {
+                p->assertion(mut items, ASSERT_FOLDED_BOUNDARY + opposite)
+            } else {
+                p->assertion(mut items, ASSERT_BOUNDARY + opposite)
+            }
+            return null
+        }
+        0x64, 0x44, 0x73, 0x53, 0x77, 0x57 => {
+            p.at += 2
+            let set = CharSet.escape(c, p.fold && p.wide)
+            return p->set_node(own set)
+        }
+        0x70, 0x50 => {
+            if !p.wide {
+                p.at += 2
+                return p->char_node(c)
+            }
+            p.at += 2
+            var found: Members = try p->property(c == 0x50, "Invalid property name")
+            if p.fold {
+                found.set->close_over_case(true)
+            }
+            return p->members_node(own found)
+        }
+        0x6B => {
+            if p.wide || p->names_groups() {
+                p.at += 2
+                if !p->takes(0x3C) {
+                    return problem("Invalid named reference")
+                }
+                let name: List<u16> = try p->group_name()
+                let made: u32 = p->node(Node.Back{ groups: List<u32>.new(), fold: p.fold })
+                if p.is_inside(name) {
+                    p.tree.nodes[usize(made)] = Node.Empty
+                    return made
+                }
+                p.waiting->push(NamedBack{ node: made, name: own name })
+                return made
+            }
+        }
+        _ => {}
+    }
+    let read: u32 = try p->character_escape(false)
+    return p->char_node(read)
+}
+
+// True inside a group of this name.
+fn (p: Parser).is_inside(name: []u16) bool {
+    for known in p.tree.names {
+        if known.name == List<u16>.from(name.clone()) && p.open_groups.contains(known.group) {
+            return true
+        }
+    }
+    return false
+}
+
+fn (p: mut Parser)->join_names() !Problem {
+    for i in 0..<p.waiting.len() {
+        var groups = List<u32>.new()
+        for known in p.tree.names {
+            if known.name == p.waiting[i].name {
+                groups->push(known.group)
+            }
+        }
+        if groups.len() == 0 {
+            return problem("Invalid named capture referenced")
+        }
+        let at: usize = usize(p.waiting[i].node)
+        match p.tree.nodes[at] {
+            Node.Back => p.tree.nodes[at] = Node.Back{ groups: own groups, fold: p.is_folded(at) }
+            _ => {}
+        }
+    }
+}
+
+fn (p: Parser).is_folded(at: usize) bool {
+    let n: Node = p.tree.nodes[at]
+    match n {
+        Node.Back => return n.fold
+        _ => return false
+    }
+}
+
+// The number of a backreference that a group answers to; null for any other number.
+fn (p: mut Parser)->back_index() ?u32 {
+    var value: u32 = 0
+    for is_decimal(p.unit(0)) {
+        value = value * 10 + (p.unit(0) - 0x30)
+        if value > 65535 {
+            return null
+        }
+        p.at += 1
+    }
+    if value >= p.tree.groups && value > p->group_total() {
+        return null
+    }
+    return value
+}
+
+// Up to three octal digits below 0o400, from the current one.
+fn (p: mut Parser)->octal() u32 {
+    var value: u32 = 0
+    for _ in 0..<3 {
+        let digit: u32 = p.unit(0)
+        if digit < 0x30 || digit > 0x37 || value * 8 + (digit - 0x30) > 255 {
+            break
+        }
+        value = value * 8 + (digit - 0x30)
+        p.at += 1
+    }
+    return value
+}
+
+fn hex_digit(c: u32) ?u32 {
+    if is_decimal(c) {
+        return c - 0x30
+    }
+    if (c | 0x20) >= 0x61 && (c | 0x20) <= 0x66 {
+        return (c | 0x20) - 0x61 + 10
+    }
+    return null
+}
+
+fn (p: mut Parser)->hex(digits: usize) ?u32 {
+    var value: u32 = 0
+    for i in 0..<digits {
+        let digit: ?u32 = hex_digit(p.unit(i))
+        if digit == null {
+            return null
+        }
+        value = value * 16 + digit
+    }
+    p.at += digits
+    return value
+}
+
+// After `\u`: four digits, a pair of such escapes, or `{…}`. Null, with the place unchanged, for
+// anything else.
+fn (p: mut Parser)->unicode_escape(wide: bool) ?u32 {
+    let start: usize = p.at
+    if p.unit(0) == 0x7B && wide {
+        p.at += 1
+        var value: u32 = 0
+        var digits: usize = 0
+        for {
+            let digit: ?u32 = hex_digit(p.unit(0))
+            if digit == null {
+                break
+            }
+            value = value * 16 + digit
+            if value > 0x10FFFF {
+                p.at = start
+                return null
+            }
+            digits += 1
+            p.at += 1
+        }
+        if digits == 0 || !p->takes(0x7D) {
+            p.at = start
+            return null
+        }
+        return value
+    }
+    let high: ?u32 = p->hex(4)
+    if high == null {
+        return null
+    }
+    if wide && utf16::is_high_surrogate(high) && p.is_at(0x5C, 0x75) {
+        let after: usize = p.at
+        p.at += 2
+        let low: ?u32 = p->hex(4)
+        if low != null && utf16::is_low_surrogate(low) {
+            return utf16::join_surrogates(high, low)
+        }
+        p.at = after
+    }
+    return high
+}
+
+fn is_syntax_character(c: u32) bool {
+    match c {
+        0x24, 0x28..=0x2B, 0x2E, 0x2F, 0x3F, 0x5B..=0x5E, 0x7B..=0x7D => return true
+        _ => return false
+    }
+}
+
+// The one character an escape stands for.
+fn (p: mut Parser)->character_escape(in_class: bool) u32!Problem {
+    p.at += 1
+    let c: u32 = p->take()
+    match c {
+        0x66 => return 0x0C
+        0x6E => return 0x0A
+        0x72 => return 0x0D
+        0x74 => return 0x09
+        0x76 => return 0x0B
+        0x63 => {
+            let letter: u32 = p.unit(0)
+            if letter != END && is_ascii_letter(letter) {
+                p.at += 1
+                return letter & 0x1F
+            }
+            if p.wide {
+                return problem("Invalid Unicode escape")
+            }
+            if in_class && (is_decimal(letter) || letter == 0x5F) {
+                p.at += 1
+                return letter & 0x1F
+            }
+            // The backslash is a character of its own, and the `c` the next one.
+            p.at -= 1
+            return 0x5C
+        }
+        0x30..=0x37 => {
+            if p.wide && (c != 0x30 || is_decimal(p.unit(0))) {
+                return problem("Invalid decimal escape")
+            }
+            p.at -= 1
+            return p->octal()
+        }
+        0x78 => {
+            let value: ?u32 = p->hex(2)
+            if value != null {
+                return value
+            }
+            if p.wide {
+                return problem("Invalid escape")
+            }
+            return c
+        }
+        0x75 => {
+            let value: ?u32 = p->unicode_escape(p.wide)
+            if value != null {
+                return value
+            }
+            if p.wide {
+                return problem("Invalid Unicode escape")
+            }
+            return c
+        }
+        _ => {}
+    }
+    if (p.wide && !is_syntax_character(c)) || (c == 0x6B && p->names_groups()) {
+        return problem("Invalid escape")
+    }
+    return c
+}
+
+// ---- classes -------------------------------------------------------------------
+
+// What a class of `v` mode holds: characters, and strings of none or several of them.
+struct Members {
+    set: CharSet,
+    strings: List<List<u32>>,
+    may_have_strings: bool = false,  // by the look of it, as V8 judges `[^…]`
+}
+
+fn Members.of(set: own CharSet) Members {
+    return Members{ set: own set, strings: List<List<u32>>.new(), .. }
+}
+
+fn Members.empty() Members {
+    return Members.of(CharSet.empty())
+}
+
+// The strings first, longest first, then the characters, then the empty string.
+fn (p: mut Parser)->members_node(members: own Members) u32 {
+    if members.strings.len() == 0 {
+        return p->set_node(own members.set)
+    }
+    members.strings->sort_by(fn(a: List<u32>, b: List<u32>) bool {
+        return a.len() > b.len()
+    })
+    var items = List<u32>.new()
+    var has_empty: bool = false
+    for text in members.strings {
+        if text.len() == 0 {
+            has_empty = true
+            continue
+        }
+        var parts = List<u32>.new()
+        for c in text {
+            parts->push(p->char_node(c))
+        }
+        items->push(p->sequence(own parts))
+    }
+    if members.set.bounds.len() > 0 {
+        items->push(p->set_node(own members.set))
+    }
+    if has_empty {
+        items->push(p->node(Node.Empty))
+    }
+    return p->node(Node.Choice{ items: own items })
+}
+
+// After `\p` or `\P`.
+fn (p: mut Parser)->property(negated: bool, reason: String) Members!Problem {
+    if !p->takes(0x7B) {
+        return problem(reason)
+    }
+    var name = ""
+    var value: ?String = null
+    for {
+        let c: u32 = p.unit(0)
+        p.at += 1
+        if c == 0x7D {
+            break
+        }
+        if c == 0x3D && value == null {
+            value = ""
+            continue
+        }
+        if !is_name_part(c) || c >= 0x80 || c == 0x24 {
+            return problem(reason)
+        }
+        if value == null {
+            name->push(u8(c))
+        } else {
+            value->push(u8(c))
+        }
+    }
+    let ranges: ?List<u32> = unicode::property_ranges(name, value)
+    if ranges != null {
+        var set = CharSet{ bounds: own ranges }
+        if negated {
+            // Under `v` without case, what is left out goes with everything that equals it.
+            if p.sets_mode && p.fold {
+                set->close_over_case(true)
+            }
+            set->invert()
+        }
+        return Members.of(own set)
+    }
+    if p.sets_mode && !negated && value == null {
+        let sequences: ?unicode::Sequences = unicode::property_sequences(name)
+        if sequences != null {
+            var members = Members.of(CharSet.of(sequences.ranges))
+            for text in sequences.strings {
+                var points = List<u32>.new()
+                for c in utf16::code_points(text) {
+                    points->push(c)
+                }
+                members.strings->push(own points)
+            }
+            return members
+        }
+    }
+    return problem(reason)
+}
+
+fn (p: mut Parser)->class() u32!Problem {
+    p.at += 1
+    let negated: bool = p->takes(0x5E)
+    if p.sets_mode {
+        let members: Members = try p->class_set(negated)
+        return p->members_node(own members)
+    }
+    var set = CharSet.empty()
+    for p.at < p.text.len() && p.unit(0) != 0x5D {
+        let first: ?u32 = try p->class_atom(mut set)
+        if p.unit(0) != 0x2D {
+            set->add_atom(first)
+            continue
+        }
+        p.at += 1
+        if p.at >= p.text.len() {
+            break
+        }
+        if p.unit(0) == 0x5D {
+            set->add_atom(first)
+            set->add(0x2D, 0x2E)
+            break
+        }
+        let last: ?u32 = try p->class_atom(mut set)
+        if first == null || last == null {
+            if p.wide {
+                return problem("Invalid character class")
+            }
+            set->add_atom(first)
+            set->add(0x2D, 0x2E)
+            set->add_atom(last)
+            continue
+        }
+        if first > last {
+            return problem("Range out of order in character class")
+        }
+        set->add(first, last + 1)
+    }
+    if !p->takes(0x5D) {
+        return problem("Unterminated character class")
+    }
+    if p.fold {
+        set->close_over_case(p.wide)
+    }
+    if negated {
+        set->invert()
+    }
+    return p->set_node(own set)
+}
+
+fn (set: mut CharSet)->add_atom(atom: ?u32) {
+    if atom != null {
+        set->add(atom, atom + 1)
+    }
+}
+
+// One character of a class; null for `\d` and its like, whose members go into `set`.
+fn (p: mut Parser)->class_atom(set: mut CharSet) ?u32!Problem {
+    if p.unit(0) != 0x5C {
+        return p->take()
+    }
+    let c: u32 = p.unit(1)
+    match c {
+        END => return problem("\\ at end of pattern")
+        0x62 => {
+            p.at += 2
+            return 0x08
+        }
+        0x2D => {
+            if p.wide {
+                p.at += 2
+                return c
+            }
+        }
+        0x64, 0x44, 0x73, 0x53, 0x77, 0x57 => {
+            p.at += 2
+            set->unite(CharSet.escape(c, p.fold && p.wide))
+            return null
+        }
+        0x70, 0x50 => {
+            if p.wide {
+                p.at += 2
+                let found: Members = try p->property(
+                    c == 0x50,
+                    "Invalid property name in character class",
+                )
+                set->unite(found.set)
+                return null
+            }
+        }
+        _ => {}
+    }
+    return try p->character_escape(true)
+}
+
+// ---- classes of `v` mode -------------------------------------------------------
+
+struct Operand {
+    members: Members,
+    c: ?u32,  // when it is one character, which may start a range
+    may_have_strings: bool,
+}
+
+// After `[` or `[^`, up to and with the `]`.
+fn (p: mut Parser)->class_set(negated: bool) Members!Problem {
+    if stack::is_low() {
+        return problem("Regular expression too large")
+    }
+    if p->takes(0x5D) {
+        var none = Members.empty()
+        if negated {
+            none.set->invert()
+        }
+        return none
+    }
+    let first: Operand = try p->class_operand()
+    if p.is_at(0x26, 0x26) || p.is_at(0x2D, 0x2D) {
+        return try p->class_operation(negated, own first)
+    }
+    var members = Members.empty()
+    var strings: bool = first.may_have_strings
+    var last: ?u32 = first.c  // a character that may still start a range
+    members->unite(first.members)
+    for p.at < p.text.len() && p.unit(0) != 0x5D {
+        if p.is_at(0x2D, 0x2D) {
+            return problem("Invalid set operation in character class")
+        }
+        let is_range: bool = p->takes(0x2D)
+        if is_range && last == null {
+            return problem("Invalid character class")
+        }
+        let next: Operand = try p->class_operand()
+        if !is_range {
+            strings = strings || next.may_have_strings
+            last = next.c
+            members->unite(next.members)
+            continue
+        }
+        let from: u32 = last ?? 0
+        let to: ?u32 = next.c
+        if to == null {
+            return problem("Invalid character class")
+        }
+        if from > to {
+            return problem("Range out of order in character class")
+        }
+        var range = CharSet.of([from, to + 1])
+        if p.fold {
+            range->close_over_case(true)
+        }
+        members.set->unite(range)
+        last = null
+    }
+    if !p->takes(0x5D) {
+        return problem("Unterminated character class")
+    }
+    if negated {
+        if strings {
+            return problem("Negated character class may contain strings")
+        }
+        members.set->invert()
+    }
+    members.may_have_strings = strings
+    return members
+}
+
+fn (m: mut Members)->unite(other: Members) {
+    m.set->unite(other.set)
+    for text in other.strings {
+        if !m.strings.contains(text) {
+            m.strings->push(text.clone())
+        }
+    }
+}
+
+// The rest of `[a&&b&&c]` or `[a--b--c]` after its first operand.
+fn (p: mut Parser)->class_operation(negated: bool, first: own Operand) Members!Problem {
+    let sign: u32 = p.unit(0)
+    let keep: bool = sign == 0x26
+    var strings: bool = first.may_have_strings
+    if negated && strings && !keep {
+        return problem("Negated character class may contain strings")
+    }
+    var members: Members = own first.members
+    for p.at < p.text.len() && p.unit(0) != 0x5D {
+        if !p.is_at(sign, sign) {
+            return problem("Invalid set operation in character class")
+        }
+        p.at += 2
+        if keep && p.unit(0) == 0x26 {
+            return problem("Invalid character in character class")
+        }
+        let right: Operand = try p->class_operand()
+        strings = strings && (right.may_have_strings || !keep)
+        members->combine_members(right.members, keep, p.fold)
+    }
+    if !p->takes(0x5D) {
+        return problem("Unterminated character class")
+    }
+    if negated {
+        if strings {
+            return problem("Negated character class may contain strings")
+        }
+        members.set->invert()
+    }
+    members.may_have_strings = strings
+    return members
+}
+
+fn (members: mut Members)->combine_members(other: Members, keep: bool, fold: bool) {
+    if keep {
+        members.set->intersect(other.set)
+    } else {
+        members.set->subtract(other.set)
+    }
+    members.strings->keep_where(fn(text: List<u32>) bool {
+        return holds_text(other.strings, text, fold) == keep
+    })
+}
+
+fn holds_text(strings: []List<u32>, wanted: List<u32>, fold: bool) bool {
+    for text in strings {
+        if text.len() != wanted.len() {
+            continue
+        }
+        var same: bool = true
+        for i, c in text {
+            if c != wanted[i] && !(fold && canonical(c, true) == canonical(wanted[i], true)) {
+                same = false
+                break
+            }
+        }
+        if same {
+            return true
+        }
+    }
+    return false
+}
+
+fn (p: Parser).one_character(c: u32) Operand {
+    var set = CharSet.one(c)
+    if p.fold {
+        set->close_over_case(true)
+    }
+    return Operand{ members: Members.of(own set), c: c, may_have_strings: false }
+}
+
+fn (p: mut Parser)->class_operand() Operand!Problem {
+    if p->takes(0x5B) {
+        let negated: bool = p->takes(0x5E)
+        let inner: Members = try p->class_set(negated)
+        let strings: bool = inner.may_have_strings
+        return Operand{ members: own inner, c: null, may_have_strings: strings }
+    }
+    if p.unit(0) == 0x5C {
+        let c: u32 = p.unit(1)
+        match c {
+            END => return problem("\\ at end of pattern")
+            0x62 => {
+                p.at += 2
+                return p.one_character(0x08)
+            }
+            0x64, 0x44, 0x73, 0x53, 0x77, 0x57 => {
+                p.at += 2
+                let set = CharSet.escape(c, p.fold)
+                let members = Members.of(own set)
+                return Operand{ members: own members, c: null, may_have_strings: false }
+            }
+            0x70, 0x50 => {
+                p.at += 2
+                var found: Members = try p->property(
+                    c == 0x50,
+                    "Invalid property name in character class",
+                )
+                if p.fold {
+                    found.set->close_over_case(true)
+                }
+                let strings: bool = found.strings.len() > 0
+                return Operand{ members: own found, c: null, may_have_strings: strings }
+            }
+            0x71 => {
+                if p.unit(2) == 0x7B {
+                    p.at += 3
+                    return try p->quoted_strings()
+                }
+            }
+            _ => {}
+        }
+        let read: u32 = try p->set_character()
+        return p.one_character(read)
+    }
+    let read: u32 = try p->set_character()
+    return p.one_character(read)
+}
+
+// `\q{abc|d}`, after its `{`.
+fn (p: mut Parser)->quoted_strings() Operand!Problem {
+    var members = Members.empty()
+    var strings: bool = false
+    var text = List<u32>.new()
+    for {
+        if p.at >= p.text.len() {
+            return problem("Unterminated character class")
+        }
+        let c: u32 = p.unit(0)
+        if c != 0x7C && c != 0x7D {
+            text->push(try p->set_character())
+            continue
+        }
+        p.at += 1
+        if text.len() == 1 {
+            members.set->add(text[0], text[0] + 1)
+        } else {
+            strings = true
+            if !members.strings.contains(text) {
+                members.strings->push(own text)
+            }
+        }
+        text = List<u32>.new()
+        if c == 0x7D {
+            break
+        }
+    }
+    if p.fold {
+        members.set->close_over_case(true)
+    }
+    return Operand{ members: own members, c: null, may_have_strings: strings }
+}
+
+fn is_double_punctuator(c: u32) bool {
+    match c {
+        0x21, 0x23..=0x26, 0x2A..=0x2C, 0x2E, 0x3A..=0x40, 0x5E, 0x60, 0x7E => return true
+        _ => return false
+    }
+}
+
+// ClassSetCharacter.
+fn (p: mut Parser)->set_character() u32!Problem {
+    let c: u32 = p.current()
+    if c == END {
+        return problem("Unterminated character class")
+    }
+    if c == 0x5C {
+        let next: u32 = p.unit(1)
+        if next == END {
+            return problem("\\ at end of pattern")
+        }
+        if next == 0x62 {
+            p.at += 2
+            return 0x08
+        }
+        if next == 0x2D || (next < 0x80 && is_set_punctuator(next)) {
+            p.at += 2
+            return next
+        }
+        return try p->character_escape(true)
+    }
+    match c {
+        0x28, 0x29, 0x5B, 0x5D, 0x7B, 0x7D, 0x2F, 0x2D, 0x7C => {
+            return problem("Invalid character in character class")
+        }
+        _ => {}
+    }
+    if is_double_punctuator(c) && p.unit(1) == c {
+        return problem("Invalid set operation in character class")
+    }
+    return p->take()
+}
+
+// What may be escaped in a class of `v` mode only.
+fn is_set_punctuator(c: u32) bool {
+    match c {
+        0x21, 0x23, 0x25, 0x26, 0x2C, 0x3A..=0x3E, 0x40, 0x60, 0x7E => return true
+        _ => return false
+    }
+}

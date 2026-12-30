@@ -1,0 +1,106 @@
+import std::math
+
+// WebM (Matroska) around frames of VP8.
+
+pub struct Movie {
+    width: usize,
+    height: usize,
+    clusters: List<Cluster>,
+}
+
+struct Cluster {
+    // In milliseconds.
+    start: u64,
+    blocks: List<u8>,
+}
+
+pub fn Movie.new(width: usize, height: usize) Movie {
+    return Movie{ width: width, height: height, clusters: List<Cluster>.new() }
+}
+
+// A frame that is shown from `at` on, in milliseconds since the beginning.
+pub fn (m: mut Movie)->add(at: u64, frame: []u8, whole: bool) {
+    if whole || m.clusters.len() == 0 {
+        m.clusters->push(Cluster{ start: at, blocks: List<u8>.new() })
+    }
+    let last: usize = m.clusters.len() - 1
+    let since: u64 = math::min(at - m.clusters[last].start, 32_767)
+    var block = List<u8>.new()
+    block->append([0x81, u8(since >> 8), u8(since & 0xFF), u8(whole) * 0x80])
+    block->append(frame)
+    put(mut m.clusters[last].blocks, 0xA3, block)
+}
+
+pub fn (m: Movie).bytes(duration: u64) List<u8> {
+    var out = List<u8>.new()
+    var head = List<u8>.new()
+    put_number(mut head, 0x4286, 1)
+    put_number(mut head, 0x42F7, 1)
+    put_number(mut head, 0x42F2, 4)
+    put_number(mut head, 0x42F3, 8)
+    put(mut head, 0x4282, "webm".bytes())
+    put_number(mut head, 0x4287, 2)
+    put_number(mut head, 0x4285, 2)
+    put(mut out, 0x1A45DFA3, head)
+
+    var body = List<u8>.new()
+    var info = List<u8>.new()
+    // One millisecond.
+    put_number(mut info, 0x2AD7B1, 1_000_000)
+    put(mut info, 0x4489, u64.to_big_endian(f64.to_bits(f64(duration))))
+    put(mut info, 0x4D80, "blinkrun".bytes())
+    put(mut info, 0x5741, "blinkrun".bytes())
+    put(mut body, 0x1549A966, info)
+
+    var size = List<u8>.new()
+    put_number(mut size, 0xB0, u64(m.width))
+    put_number(mut size, 0xBA, u64(m.height))
+    var track = List<u8>.new()
+    put_number(mut track, 0xD7, 1)
+    put_number(mut track, 0x73C5, 1)
+    put_number(mut track, 0x83, 1)
+    put(mut track, 0x86, "V_VP8".bytes())
+    put(mut track, 0xE0, size)
+    var tracks = List<u8>.new()
+    put(mut tracks, 0xAE, track)
+    put(mut body, 0x1654AE6B, tracks)
+
+    var cues = List<u8>.new()
+    for it in m.clusters {
+        var place = List<u8>.new()
+        put_number(mut place, 0xF7, 1)
+        put_number(mut place, 0xF1, u64(body.len()))
+        var cue = List<u8>.new()
+        put_number(mut cue, 0xB3, it.start)
+        put(mut cue, 0xB7, place)
+        put(mut cues, 0xBB, cue)
+        var cluster = List<u8>.new()
+        put_number(mut cluster, 0xE7, it.start)
+        cluster->append(it.blocks.clone())
+        put(mut body, 0x1F43B675, cluster)
+    }
+    put(mut body, 0x1C53BB6B, cues)
+    put(mut out, 0x18538067, body)
+    return out
+}
+
+// An element: its name with the length in its first bits, eight bytes for its size, and what is in
+// it.
+fn put(out: mut List<u8>, id: u32, content: []u8) {
+    for i in 0..<4 {
+        let b: u32 = (id >> (24 - u32(i) * 8)) & 0xFF
+        if (id >> (24 - u32(i) * 8)) != 0 {
+            out->push(u8(b))
+        }
+    }
+    out->append(u64.to_big_endian(u64(content.len()) | (1 << 56)))
+    out->append(content)
+}
+
+fn put_number(out: mut List<u8>, id: u32, value: u64) {
+    var bytes: List<u8> = List<u8>.from(u64.to_big_endian(value))
+    for bytes.len() > 1 && bytes[0] == 0 {
+        if bytes->pop_first() == null {}
+    }
+    put(mut out, id, bytes)
+}

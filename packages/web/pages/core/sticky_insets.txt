@@ -1,0 +1,10 @@
+top:10%	10px auto auto auto | 45,315 45,25 45,25 -255,25
+bottom:10%	auto auto 10px auto | 45,85 45,25 45,-285 -255,15
+top:calc(10% + 1px)	11px auto auto auto | 45,315 45,26 45,26 -255,26
+left:10%	auto auto auto 20px | 65,315 65,25 65,-285 65,15
+right:10%	auto 20px auto auto | 45,315 45,25 45,-285 -255,15
+top:5px;bottom:5px	5px auto 5px auto | 45,90 45,25 45,20 -255,20
+top:50%;left:50%	50px auto auto 100px | 145,315 145,65 145,65 145,65
+inset:auto	auto auto auto auto | 45,315 45,25 45,-285 -255,15
+window	60px 40px auto
+letter	rgb(255, 0, 0) 40px 3px left block

@@ -1,0 +1,23 @@
+// The values of SVG's DOM: lengths and transforms, how they are read, set and written.
+(async () => {
+const out={};const f=v=>typeof v==='number'?Math.round(v*1e4)/1e4:v;
+const tr=(fn)=>{try{const v=fn();return typeof v==='number'?f(v):v===undefined?'undefined':v}catch(e){return e.name+': '+e.message}};
+document.body.innerHTML=`<svg id=s width=400 height=300 viewBox="0 0 200 100" style="font:20px Geist, Inter, sans-serif"><rect id=r x=10 y="5%" width="50%" height="2em"/><g id=g transform="translate(3 4) rotate(45,1,2) scale(2) matrix(1 2 3 4 5 6) skewX(10) skewY(20)" class="q w"><text id=t x="1 2,3px 10%" rotate="1 2 3">abc</text></g><polygon id=p points="1,2 3 4 5 6"/><line id=l x1=1 /><marker id=m orient="45deg" /><radialGradient id=rg gradientUnits="userSpaceOnUse"/><path id=path d="M0 0h100v50z" pathLength=3 />
+<svg id=in x=1 y=2 width=50 height=50><rect id=r2 width="10%" height="10%"/></svg></svg>`;
+const $=(i)=>document.getElementById(i);const len=(l)=>[l.unitType,f(l.value),f(l.valueInSpecifiedUnits),l.valueAsString];
+out.lens=[$('r').x,$('r').y,$('r').width,$('r').height,$('r').rx,$('s').width,$('s').x,$('in').width,$('r2').width,$('rg').cx,$('rg').r,$('l').x2,$('m').markerWidth,$('t').textLength,$('rg').fx].map(a=>len(a.baseVal));
+const r=$('r');const units=[];for(const v of ['1','1px','1em','1ex','1rem','1ch','1vw','1vh','1vmin','1cm','1mm','1in','1pt','1pc','1%','calc(1px + 2em)','calc(10%)','bogus','',' 5 ','5 px','1e2','-3','+3','.5','5PX','1q','max(1px,2px)','var(--x)','1e','auto']){r.setAttribute('x',v);units.push([v,...tr(()=>len(r.x.baseVal))])}out.units=units;
+r.setAttribute('width','-5');out.negative=[len(r.width.baseVal),r.getBBox().width];r.setAttribute('width','50%');r.setAttribute('x','10');
+const x=r.x.baseVal;out.same=[r.x===r.x,r.x.baseVal===r.x.baseVal,r.x.baseVal===r.x.animVal,x===r.x.baseVal];
+const set=(fn)=>{const e=tr(fn);return [e,r.getAttribute('x'),...len(r.x.baseVal)]};
+out.set=[set(()=>{x.value=5}),set(()=>{x.value=5.5}),set(()=>{x.valueAsString='3em'}),set(()=>{x.value=40}),set(()=>{x.valueInSpecifiedUnits=7}),set(()=>{x.valueAsString='bad'}),set(()=>{x.valueAsString=''}),set(()=>{x.newValueSpecifiedUnits(6,2)}),set(()=>{x.convertToSpecifiedUnits(5)}),set(()=>{x.convertToSpecifiedUnits(2)}),set(()=>{x.newValueSpecifiedUnits(0,1)}),set(()=>{x.newValueSpecifiedUnits(11,1)}),set(()=>{x.convertToSpecifiedUnits(0)}),set(()=>{x.value='a'}),set(()=>{x.value=1/3}),set(()=>{x.value=1e10}),set(()=>{x.value=1e-10}),set(()=>{x.value=123456.789})];
+r.setAttribute('x','7');out.after=[len(x),x===r.x.baseVal];
+out.anim=[tr(()=>{r.x.animVal.value=3}),tr(()=>{r.x.animVal.valueAsString='3'}),tr(()=>{r.x.animVal.newValueSpecifiedUnits(1,1)}),tr(()=>{$('p').animatedPoints[0].x=3}),tr(()=>{$('t').x.animVal.clear()}),tr(()=>{$('t').x.animVal[0].value=3}),tr(()=>{$('g').transform.animVal.clear()}),tr(()=>{$('g').transform.animVal[0].setTranslate(1,1)}),tr(()=>{$('g').transform.animVal[0].matrix.a=3})];
+const free=s.createSVGLength();out.free=[len(free),tr(()=>{free.valueAsString='2em';return len(free)}),tr(()=>{free.valueAsString='50%';return len(free)}),tr(()=>{free.value=8;return len(free)})];
+const g=$('g');const tl=g.transform.baseVal;const tt=(t)=>[t.type,f(t.angle),['a','b','c','d','e','f'].map(k=>f(t.matrix[k]))];
+out.transforms=[tl.length,tl.numberOfItems,[...tl].map(tt)];
+const gs=(fn)=>{const e=tr(fn);return [typeof e==='object'?String(e):e,g.getAttribute('transform'),tl.length]};
+out.tset=[gs(()=>{tl[0].setTranslate(5,6)}),gs(()=>{tl[1].setRotate(30,0,0)}),gs(()=>{tl[2].setScale(3,3)}),gs(()=>{tl[2].setScale(3,4)}),gs(()=>{tl[3].matrix.a=9}),gs(()=>{tl[0].matrix.e=9}),gs(()=>{tl[4].setSkewX(5)}),gs(()=>tl.consolidate()),gs(()=>tl.clear()),gs(()=>tl.consolidate()),gs(()=>tl.appendItem(s.createSVGTransform())),gs(()=>{const t=s.createSVGTransform();t.setRotate(10,20,30);tl.insertItemBefore(t,0);return t===tl[0]}),gs(()=>{const t=s.createSVGTransformFromMatrix(s.createSVGMatrix().translate(1,2));return tl.initialize(t)===t}),gs(()=>tl.createSVGTransformFromMatrix(s.createSVGMatrix())),gs(()=>tl.removeItem(0)),gs(()=>tl.removeItem(0)),gs(()=>tl.getItem(3)),gs(()=>tl[3]),gs(()=>tl.replaceItem(s.createSVGTransform(),5)),gs(()=>tl.appendItem({})),gs(()=>tl.appendItem(null))];
+const strs=[];for(const v of ['translate(1)','translate(1,2)','translate(1 2) , scale(2)','scale(2)x','rotate(10)','rotate(10 1 1)','rotate(10 1)','none','','foo(1)','translate(1px,2px)','translate(1)(2)','matrix(1 2 3)','scale(1)scale(2)',' translate( 1 , 2 ) ','rotate(10deg)','translate(1,2,3)','skewX(1) bad','scale(1e1)']){g.setAttribute('transform',v);strs.push([v,[...tl].map(tt)])}out.parse=strs;
+return out;
+})()

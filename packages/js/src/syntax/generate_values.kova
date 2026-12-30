@@ -1,0 +1,1753 @@
+import std::math
+import std::stack
+
+// The code of expressions. `value` puts the value of one into a register, and writes it last: until
+// then the register keeps what it had, unless `is_direct` says otherwise. `operand` gives a
+// register that has the value: a variable's own when there is one.
+
+// What an assignment goes to, with its parts already worked out.
+struct Reference {
+    kind: u8,
+    node: u32,
+    object: u32,
+    key: u32,
+    // It was read before it is written: an object as its key becomes a name only once.
+    read: bool = false,
+}
+
+const REF_NAME: u8 = 0
+
+const REF_MEMBER: u8 = 1
+
+const REF_INDEX: u8 = 2
+
+const REF_PRIVATE: u8 = 3
+
+const REF_SUPER: u8 = 4
+
+const REF_SUPER_INDEX: u8 = 5
+
+// A name looked up as the code runs: `object` is where it was found.
+const REF_DYNAMIC: u8 = 6
+
+const REF_PATTERN: u8 = 7
+
+// `f() = 1`: an error, but only when it runs.
+const REF_CALL: u8 = 8
+
+const NO_CONST: u32 = 99
+
+// Unary operators that are words.
+const TYPEOF_OP: u8 = u8(W_TYPEOF)
+
+const VOID_OP: u8 = u8(W_VOID)
+
+fn (g: Generator).node(n: u32) Node {
+    return g.p.nodes[usize(n)]
+}
+
+fn (g: Generator).list_length(list: u32) u32 {
+    return g.p.extra[usize(list)]
+}
+
+fn (g: Generator).item(list: u32, i: u32) u32 {
+    return g.p.extra[usize(list + 1 + i)]
+}
+
+// The constant that an expression is: CONST_*, or NO_CONST.
+fn (g: Generator).constant(node: u32) u32 {
+    let n: Node = g.p.nodes[usize(node)]
+    match n.kind {
+        E_NULL => return CONST_NULL
+        E_TRUE => return CONST_TRUE
+        E_FALSE => return CONST_FALSE
+        E_HOLE => return CONST_HOLE
+        E_NAME => {
+            if n.a == W_UNDEFINED && n.b == 0 && (n.flags & NF_DYNAMIC) == 0 {
+                return CONST_UNDEFINED
+            }
+        }
+        E_UNARY => {
+            let x: Node = g.p.nodes[usize(n.a)]
+            if x.kind == E_NUMBER {
+                if n.op == VOID_OP {
+                    return CONST_UNDEFINED
+                }
+                if n.op == TK_BANG {
+                    if x.b == 0 && x.c == 0 {
+                        return CONST_TRUE
+                    }
+                    return CONST_FALSE
+                }
+            }
+        }
+        _ => {}
+    }
+    return NO_CONST
+}
+
+fn (n: Node).number_of() f64 {
+    return f64.from_bits(u64(n.b) | (u64(n.c) << 32))
+}
+
+// The number that an expression is, when it is a literal.
+fn (g: Generator).literal(node: u32) ?f64 {
+    let n: Node = g.p.nodes[usize(node)]
+    if n.kind == E_NUMBER {
+        return n.number_of()
+    }
+    if n.kind == E_UNARY && n.op == TK_MINUS && g.p.kind(n.a) == E_NUMBER {
+        return -g.p.nodes[usize(n.a)].number_of()
+    }
+    return null
+}
+
+// The same when it is an integer that fits an instruction.
+fn (g: Generator).small_int(node: u32) ?i32 {
+    let x: ?f64 = g.literal(node)
+    if x == null || x < -32768.0 || x > 32767.0 || x != math::floor(x) {
+        return null
+    }
+    if x == 0.0 && f64.to_bits(x) != 0 {
+        return null
+    }
+    return i32(x)
+}
+
+fn (g: mut Generator)->load_number(to: u32, x: f64) {
+    if (
+        x >= -2147483648.0
+        && x <= 2147483647.0
+        && x == math::floor(x)
+        && !(x == 0.0 && f64.to_bits(x) != 0)
+    ) {
+        g->load_int(to, u32.wrap(i32(x)))
+        return
+    }
+    g->emit(OP_LDK, 0, to, 0, 0)
+    g->emit_word(f64.to_bits(x))
+}
+
+// Whether `value` may write to a variable that the expression itself reads.
+fn (g: Generator).is_direct(node: u32) bool {
+    let n: Node = g.p.nodes[usize(node)]
+    match n.kind {
+        E_NUMBER,
+        E_STRING,
+        E_NULL,
+        E_TRUE,
+        E_FALSE,
+        E_FUNCTION,
+        E_BINARY,
+        E_CALL,
+        E_NEW,
+        E_MEMBER => return true
+        E_INDEX, E_TEMPLATE, E_REGEXP, E_THIS, E_AWAIT, E_TAGGED => return true
+        E_NAME => return (n.flags & NF_CHECK) == 0
+        E_UNARY => return true
+        E_CONDITION => return g.is_direct(n.b) && g.is_direct(n.c)
+        _ => return false
+    }
+}
+
+// A register with the value of an expression. With `copy` it is one that nothing can change.
+fn (g: mut Generator)->operand(node: u32, copy: bool) u32 {
+    let n: Node = g.p.nodes[usize(node)]
+    if !copy {
+        if n.kind == E_NAME {
+            let r: u32 = g->own_register(n)
+            if r != NO_PLACE {
+                return r
+            }
+        } else if n.kind == E_THIS {
+            if n.b != 0 || (n.flags & NF_DYNAMIC) != 0 {
+                let r: u32 = g->own_register(n)
+                if r != NO_PLACE {
+                    return r
+                }
+            } else if (g.function.flags & FN_ARROW) == 0 {
+                return 1
+            }
+        }
+    }
+    let r: u32 = g->take(1)
+    g->value(node, r)
+    return r
+}
+
+// The register that a name's variable is, or NO_PLACE.
+fn (g: mut Generator)->own_register(n: Node) u32 {
+    if n.b == 0 || (n.flags & NF_DYNAMIC) != 0 {
+        return NO_PLACE
+    }
+    let v: Variable = g.p.variables[usize(n.b - 1)]
+    if (v.flags & VF_CAPTURED) != 0 {
+        return NO_PLACE
+    }
+    if (n.flags & NF_CHECK) != 0 {
+        g->mark_read(n.pos)
+        g->check(v.slot, v.name)
+    }
+    // What comes next begins no statement any more, but if one has just begun, a name that is
+    // called still gets its place.
+    if g.begun_at != g.at() {
+        g.latest = n.pos
+    }
+    g.begun_at = NO_PLACE
+    return v.slot
+}
+
+fn (g: mut Generator)->check(r: u32, name: u32) {
+    let s: u32 = g->string(name)
+    g->emit_wide(OP_CHECK, 0, r, s)
+}
+
+fn (g: mut Generator)->mark_name(position: u32, called: bool) {
+    if called {
+        g->mark(g.latest)
+    } else {
+        g->mark_read(position)
+    }
+}
+
+// Reads a name, or `this` through its variable.
+fn (g: mut Generator)->load_name(n: Node, to: u32, may_be_missing: bool) {
+    g->load_name_at(n, to, may_be_missing, false)
+}
+
+// The same. With `called` its errors are at the place of what came before, as V8's are.
+fn (g: mut Generator)->load_name_at(n: Node, to: u32, may_be_missing: bool, called: bool) {
+    if (n.flags & NF_DYNAMIC) != 0 {
+        g->mark_name(n.pos, called)
+        let s: u32 = g->string(n.a)
+        g->emit(OP_GET_DYNAMIC, u32(may_be_missing), to, g.scope_register, 0)
+        g->emit_word(u64(s))
+        return
+    }
+    if n.b == 0 {
+        if n.a == W_UNDEFINED {
+            g->load_const(to, CONST_UNDEFINED)
+            return
+        }
+        g->mark_name(n.pos, called)
+        let s: u32 = g->string(n.a)
+        g->emit(OP_GET_GLOBAL, u32(may_be_missing), to, 0, 0)
+        g->emit_word(u64(s))
+        g->emit_word(0)
+        return
+    }
+    let v: Variable = g.p.variables[usize(n.b - 1)]
+    if v.kind == VAR_IMPORT {
+        g->mark_name(n.pos, called)
+    }
+    if (n.flags & NF_CHECK) != 0 && v.kind != VAR_IMPORT {
+        let top: u32 = g.top
+        let r: u32
+        if (v.flags & VF_CAPTURED) == 0 {
+            r = v.slot
+        } else {
+            r = g->take(1)
+            g->read_variable(r, n.b - 1)
+        }
+        g->mark_read(n.pos)
+        g->check(r, v.name)
+        g->move(to, r)
+        g.top = top
+        g.latest = n.pos
+        return
+    }
+    g->read_variable(to, n.b - 1)
+    g.latest = n.pos
+}
+
+// Assigns to a name, or gives a declared one its value.
+fn (g: mut Generator)->store_name(node: u32, from: u32) {
+    g->store_name_at(node, from, g.p.nodes[usize(node)].pos)
+}
+
+// The same, with the place of the assignment for its errors.
+fn (g: mut Generator)->store_name_at(node: u32, from: u32, pos: u32) {
+    let n: Node = g.p.nodes[usize(node)]
+    if (n.flags & NF_DECLARES) != 0 {
+        let v: Variable = g.p.variables[usize(n.b - 1)]
+        if g.p.scopes[usize(v.scope)].kind == SCOPE_SCRIPT {
+            let s: u32 = g->string(v.name)
+            g->emit(OP_INIT_GLOBAL, 0, from, 0, 0)
+            g->emit_word(u64(s))
+        } else {
+            g->write_variable(n.b - 1, from)
+        }
+        return
+    }
+    if (n.flags & NF_DYNAMIC) != 0 {
+        let r: u32 = g->take(1)
+        g->resolve_name(n, r)
+        g->store_resolved(n, r, from)
+        g.top = r
+        return
+    }
+    if n.b == 0 {
+        let s: u32 = g->string(n.a)
+        g->mark(pos)
+        g->emit(OP_SET_GLOBAL, u32(g.strict), from, 0, 0)
+        g->emit_word(u64(s))
+        g->emit_word(0)
+        return
+    }
+    let v: Variable = g.p.variables[usize(n.b - 1)]
+    if (n.flags & NF_CHECK) != 0 && v.kind != VAR_IMPORT {
+        let top: u32 = g.top
+        let r: u32 = g->take(1)
+        g->read_variable(r, n.b - 1)
+        g->mark(pos)
+        g->check(r, v.name)
+        g.top = top
+    }
+    match v.kind {
+        VAR_CONST, VAR_IMPORT, VAR_USING, VAR_AWAIT_USING => {
+            g->mark(pos)
+            let s: u32 = g->string(v.name)
+            g->emit_wide(OP_THROW_CONST, 0, 0, s)
+        }
+        VAR_SELF => {
+            if g.strict {
+                g->mark(pos)
+                let s: u32 = g->string(v.name)
+                g->emit_wide(OP_THROW_CONST, 0, 0, s)
+            }
+        }
+        _ => g->write_variable(n.b - 1, from)
+    }
+}
+
+fn (g: mut Generator)->resolve_name(n: Node, to: u32) {
+    let s: u32 = g->string(n.a)
+    g->mark(n.pos)
+    g->emit(OP_RESOLVE, 0, to, g.scope_register, 0)
+    g->emit_word(u64(s))
+}
+
+fn (g: mut Generator)->store_resolved(n: Node, place: u32, from: u32) {
+    let s: u32 = g->string(n.a)
+    g->emit(OP_SET_RESOLVED, u32(g.strict), from, place, 0)
+    g->emit_word(u64(s))
+}
+
+// Puts the value of an expression into register `to`.
+fn (g: mut Generator)->value(node: u32, to: u32) {
+    if stack::is_low() {
+        g.p->fail(g.p.nodes[usize(node)].pos, "Maximum call stack size exceeded")
+        return
+    }
+    let known: u32 = g.constant(node)
+    if known != NO_CONST {
+        g->load_const(to, known)
+        return
+    }
+    let n: Node = g.p.nodes[usize(node)]
+    let top: u32 = g.top
+    match n.kind {
+        E_NUMBER => g->load_number(to, n.number_of())
+        E_STRING => g->load_string(to, n.a)
+        E_BIGINT => {
+            let s: u32 = g->string(n.a)
+            g->emit_wide(OP_BIGINT, 0, to, s)
+        }
+        E_NAME => g->load_name(n, to, false)
+        E_THIS => {
+            if n.b == 0 && (n.flags & NF_DYNAMIC) == 0 {
+                if (g.function.flags & FN_ARROW) != 0 {
+                    // At the top of a script it is the global object.
+                    g->emit(OP_GET_DYNAMIC, 0, to, 0, 0)
+                    g->emit_word(u64(g->string(W_LEXICAL_THIS)))
+                } else {
+                    g->move(to, 1)
+                }
+            } else {
+                g->load_name(n, to, false)
+            }
+        }
+        E_TEMPLATE => g->template_value(n, to)
+        E_TAGGED => g->tagged_template(n, to)
+        E_REGEXP => {
+            let pattern: u32 = g->string(n.a)
+            let flags: u32 = g->string(n.b)
+            g->mark(n.pos)
+            g->emit(OP_REGEXP, 0, to, 0, 0)
+            g->emit_word(u64(pattern) | (u64(flags) << 32))
+        }
+        E_ARRAY => g->array_value(n, to)
+        E_OBJECT => g->object_value(n, to)
+        E_FUNCTION => g->closure(to, n.a)
+        E_CLASS => g->class_value(n.a, to)
+        E_UNARY => g->unary_value(n, to)
+        E_UPDATE => g->update_value(n, to, true)
+        E_BINARY => g->binary_value(n, to)
+        E_LOGICAL => {
+            let done: u32 = g->new_label()
+            g->value(n.a, to)
+            g->jump_logical(n.op, to, done)
+            g->value(n.b, to)
+            g->place(done)
+        }
+        E_ASSIGN => {
+            let r: u32 = g->assign(n)
+            g->move(to, r)
+        }
+        E_CONDITION => {
+            let other: u32 = g->new_label()
+            let done: u32 = g->new_label()
+            g->branch(n.a, false, other)
+            g->value(n.b, to)
+            g->jump(done)
+            g->place(other)
+            g->value(n.c, to)
+            g->place(done)
+        }
+        E_CALL => g->call_value(n, to)
+        E_NEW => g->new_value(n, to)
+        E_MEMBER, E_INDEX, E_PRIVATE => {
+            let object: Node = g.p.nodes[usize(n.a)]
+            if object.kind == E_SUPER {
+                let this: u32 = g->operand(object.a, (n.flags & NF_ASSIGNS) != 0)
+                g->get_super(n, this, to)
+            } else {
+                let r: u32 = g->operand(n.a, (n.flags & NF_ASSIGNS) != 0)
+                g->get_link(n, r, to)
+            }
+        }
+        E_CHAIN => {
+            let missing: u32 = g->new_label()
+            let done: u32 = g->new_label()
+            g.chains->push(missing)
+            g->value(n.a, to)
+            g.chains->pop()
+            g->jump(done)
+            g->place(missing)
+            g->load_const(to, CONST_UNDEFINED)
+            g->place(done)
+        }
+        E_SEQUENCE => {
+            let count: u32 = g.list_length(n.a)
+            for i in 0..<(count - 1) {
+                g->discard(g.item(n.a, i))
+            }
+            g->begin(g.place_of(g.item(n.a, count - 1)))
+            g->value(g.item(n.a, count - 1), to)
+        }
+        E_YIELD => g->yield_value(n, to)
+        E_AWAIT => {
+            let r: u32 = g->operand(n.a, false)
+            g->mark(n.pos)
+            g->emit(OP_AWAIT, 0, to, r, g.state)
+        }
+        E_IMPORT => {
+            g.begun_at = NO_PLACE
+            let r: u32 = g->take(2)
+            g->value(n.a, r)
+            if n.b != 0 {
+                g->value(n.b, r + 1)
+            } else {
+                g->load_const(r + 1, CONST_UNDEFINED)
+            }
+            g->mark(n.pos)
+            g->emit(OP_IMPORT, 0, to, r, r + 1)
+        }
+        E_IMPORT_META => g->emit(OP_IMPORT_META, 0, to, 0, 0)
+        E_NEW_TARGET => {
+            if n.b != 0 || (n.flags & NF_DYNAMIC) != 0 {
+                g->load_name(n, to, false)
+            } else {
+                g->emit(OP_NEW_TARGET, 0, to, 0, 0)
+            }
+        }
+        E_PRIVATE_IN => {
+            let key: u32 = g->operand(n.a, false)
+            let object: u32 = g->operand(n.b, false)
+            g->mark(n.pos)
+            g->emit(OP_HAS_PRIVATE, 0, to, object, key)
+        }
+        E_SUPER_CALL => g->super_call(n, to)
+        _ => g.p->fail(n.pos, "Unexpected token")
+    }
+    g.top = top
+}
+
+// Runs an expression whose value nobody wants.
+fn (g: mut Generator)->discard(node: u32) {
+    let n: Node = g.p.nodes[usize(node)]
+    let top: u32 = g.top
+    match n.kind {
+        E_NUMBER, E_STRING, E_NULL, E_TRUE, E_FALSE, E_FUNCTION => {}
+        E_UPDATE => g->update_value(n, g->take(1), false)
+        E_ASSIGN => g->assign(n)
+        E_SEQUENCE => {
+            for i in 0..<g.list_length(n.a) {
+                if i != 0 {
+                    g->begin(g.place_of(g.item(n.a, i)))
+                }
+                g->discard(g.item(n.a, i))
+            }
+        }
+        E_LOGICAL => {
+            let done: u32 = g->new_label()
+            if n.op == TK_NULLISH {
+                let r: u32 = g->operand(n.a, false)
+                g->jump_on(OP_JUMP_NOT_NULLISH, 0, r, done)
+            } else {
+                g->branch(n.a, n.op == TK_OR, done)
+            }
+            g.top = top
+            g->discard(n.b)
+            g->place(done)
+        }
+        E_CONDITION => {
+            let other: u32 = g->new_label()
+            let done: u32 = g->new_label()
+            g->branch(n.a, false, other)
+            g->discard(n.b)
+            g->jump(done)
+            g->place(other)
+            g->discard(n.c)
+            g->place(done)
+        }
+        E_UNARY => {
+            if n.op == TK_BANG || n.op == VOID_OP {
+                g->discard(n.a)
+            } else {
+                g->value(node, g->take(1))
+            }
+        }
+        _ => g->value(node, g->take(1))
+    }
+    g.top = top
+}
+
+fn (g: mut Generator)->jump_logical(op: u8, r: u32, label: u32) {
+    let how: u8
+    match op {
+        TK_AND => how = OP_JUMP_FALSE
+        TK_OR => how = OP_JUMP_TRUE
+        _ => how = OP_JUMP_NOT_NULLISH
+    }
+    g->jump_on(how, 0, r, label)
+}
+
+// Goes to `label` when the expression is truthy, or with `sense` false when it isn't.
+fn (g: mut Generator)->branch(node: u32, sense: bool, label: u32) {
+    let n: Node = g.p.nodes[usize(node)]
+    let top: u32 = g.top
+    let known: u32 = g.constant(node)
+    if known != NO_CONST {
+        if (known == CONST_TRUE) == sense {
+            g->jump(label)
+        }
+        return
+    }
+    if n.kind == E_NUMBER {
+        let x: f64 = n.number_of()
+        if (x != 0.0) == sense {
+            g->jump(label)
+        }
+        return
+    }
+    if n.kind == E_UNARY && n.op == TK_BANG {
+        g->branch(n.a, !sense, label)
+        return
+    }
+    if n.kind == E_LOGICAL && n.op != TK_NULLISH && !stack::is_low() {
+        let all: bool = n.op == TK_AND
+        if all != sense {
+            // One side decides.
+            g->branch(n.a, sense, label)
+            g->branch(n.b, sense, label)
+        } else {
+            let past: u32 = g->new_label()
+            g->branch(n.a, !sense, past)
+            g->branch(n.b, sense, label)
+            g->place(past)
+        }
+        return
+    }
+    if n.kind == E_BINARY && n.op >= TK_EQ && n.op <= TK_GE && g->compare_jump(n, sense, label) {
+        g.top = top
+        return
+    }
+    if g->test_bits(n, sense, label) {
+        g.top = top
+        return
+    }
+    let r: u32 = g->operand(node, false)
+    if sense {
+        g->jump_on(OP_JUMP_TRUE, 0, r, label)
+    } else {
+        g->jump_on(OP_JUMP_FALSE, 0, r, label)
+    }
+    g.top = top
+}
+
+// `x & 4`: goes to `label` when it isn't 0, or with `sense` false when it is; false when the node
+// is something else.
+fn (g: mut Generator)->test_bits(n: Node, sense: bool, label: u32) bool {
+    if n.kind != E_BINARY || n.op != TK_BIT_AND {
+        return false
+    }
+    for swap in [false, true] {
+        let side: u32
+        let other: u32
+        if swap {
+            side = n.a
+            other = n.b
+        } else {
+            side = n.b
+            other = n.a
+        }
+        let mask: f64 = g.literal(side) ?? 0.5
+        if mask < 0.0 || mask > 4294967295.0 || mask != math::floor(mask) {
+            continue
+        }
+        let r: u32 = g->operand(other, false)
+        g->mark(n.pos)
+        g->jump_on(either(sense, OP_JUMP_BITS, OP_JUMP_NO_BITS), 0, r, label)
+        g->emit_word(u64(mask))
+        return true
+    }
+    return false
+}
+
+// A comparison and its jump in one instruction; false when it can't be one.
+fn (g: mut Generator)->compare_jump(n: Node, sense: bool, label: u32) bool {
+    let equal: bool = (n.op == TK_EQ || n.op == TK_SAME) == sense
+    if n.op <= TK_NOT_SAME {
+        // `x === undefined`, `x == null`.
+        for swap in [false, true] {
+            let side: u32
+            let other: u32
+            if swap {
+                side = n.a
+                other = n.b
+            } else {
+                side = n.b
+                other = n.a
+            }
+            let c: u32 = g.constant(side)
+            let loose: bool = n.op == TK_EQ || n.op == TK_NE
+            if !loose && (c == CONST_NULL || c == CONST_TRUE || c == CONST_FALSE) {
+                let r: u32 = g->operand(other, false)
+                g->jump_on(either(equal, OP_JUMP_CONST, OP_JUMP_NOT_CONST), c, r, label)
+                return true
+            }
+            if !loose && c == NO_CONST {
+                let x: f64 = g.literal(side) ?? 0.5
+                if x < 0.0 || x > 255.0 || x != math::floor(x) {
+                    continue
+                }
+                let tested: Node = g.p.nodes[usize(other)]
+                if x == 0.0 && g->test_bits(tested, !equal, label) {
+                    return true
+                }
+                let r: u32 = g->operand(other, false)
+                let how: u8 = either(equal, OP_JUMP_SAME_INT, OP_JUMP_NOT_SAME_INT)
+                g->jump_on(how, u32(x), r, label)
+                return true
+            }
+            if c != CONST_UNDEFINED && c != CONST_NULL {
+                continue
+            }
+            let how: u8
+            if loose {
+                if equal {
+                    how = OP_JUMP_NULLISH
+                } else {
+                    how = OP_JUMP_NOT_NULLISH
+                }
+            } else if equal {
+                how = OP_JUMP_UNDEFINED
+            } else {
+                how = OP_JUMP_DEFINED
+            }
+            let r: u32 = g->operand(other, false)
+            g->jump_on(how, 0, r, label)
+            return true
+        }
+    }
+    let left: u32 = g->operand(n.a, (n.flags & NF_ASSIGNS) != 0)
+    let right: u32 = g->operand(n.b, false)
+    g->mark(n.pos)
+    if left >= 4096 || right >= 4096 {
+        let r: u32 = g->take(1)
+        g->emit(compare_op(n.op), 0, r, left, right)
+        if sense {
+            g->jump_on(OP_JUMP_TRUE, 0, r, label)
+        } else {
+            g->jump_on(OP_JUMP_FALSE, 0, r, label)
+        }
+        return true
+    }
+    let how: u8
+    match n.op {
+        TK_EQ => how = either(sense, OP_JUMP_EQ, OP_JUMP_NE)
+        TK_NE => how = either(sense, OP_JUMP_NE, OP_JUMP_EQ)
+        TK_SAME => how = either(sense, OP_JUMP_SAME, OP_JUMP_NOT_SAME)
+        TK_NOT_SAME => how = either(sense, OP_JUMP_NOT_SAME, OP_JUMP_SAME)
+        TK_LT => how = either(sense, OP_JUMP_LT, OP_JUMP_NOT_LT)
+        TK_LE => how = either(sense, OP_JUMP_LE, OP_JUMP_NOT_LE)
+        TK_GT => how = either(sense, OP_JUMP_GT, OP_JUMP_NOT_GT)
+        _ => how = either(sense, OP_JUMP_GE, OP_JUMP_NOT_GE)
+    }
+    g.patches->push(Patch{ at: g.at(), label: label, word: g.at(), high: true })
+    g->emit_word(u64(how) | (u64(left) << 8) | (u64(right) << 20))
+    return true
+}
+
+fn either(sense: bool, yes: u8, no: u8) u8 {
+    if sense {
+        return yes
+    }
+    return no
+}
+
+fn compare_op(op: u8) u8 {
+    match op {
+        TK_EQ => return OP_EQ
+        TK_NE => return OP_NE
+        TK_SAME => return OP_SAME
+        TK_NOT_SAME => return OP_NOT_SAME
+        TK_LT => return OP_LT
+        TK_GT => return OP_GT
+        TK_LE => return OP_LE
+        _ => return OP_GE
+    }
+}
+
+fn binary_op(op: u8) u8 {
+    match op {
+        TK_BIT_OR => return OP_BIT_OR
+        TK_BIT_XOR => return OP_BIT_XOR
+        TK_BIT_AND => return OP_BIT_AND
+        TK_IN => return OP_IN
+        TK_INSTANCEOF => return OP_INSTANCEOF
+        TK_SHL => return OP_SHL
+        TK_SHR => return OP_SHR
+        TK_USHR => return OP_USHR
+        TK_PLUS => return OP_ADD
+        TK_MINUS => return OP_SUB
+        TK_STAR => return OP_MUL
+        TK_SLASH => return OP_DIV
+        TK_PERCENT => return OP_MOD
+        TK_POWER => return OP_POW
+        _ => return compare_op(op)
+    }
+}
+
+// The form of an operator whose right side is a small integer, or OP_MOV.
+fn int_op(op: u8) u8 {
+    match op {
+        TK_PLUS => return OP_ADD_INT
+        TK_MINUS => return OP_SUB_INT
+        TK_BIT_AND => return OP_AND_INT
+        TK_BIT_OR => return OP_OR_INT
+        TK_SHL => return OP_SHL_INT
+        TK_SHR => return OP_SHR_INT
+        TK_USHR => return OP_USHR_INT
+        _ => return OP_MOV
+    }
+}
+
+fn (g: mut Generator)->binary_value(n: Node, to: u32) {
+    let left: u32 = g->operand(n.a, (n.flags & NF_ASSIGNS) != 0)
+    g->operate(n.op, left, n.b, to, n.pos)
+}
+
+// `left op right`, with the right side still an expression.
+fn (g: mut Generator)->operate(op: u8, left: u32, right: u32, to: u32, pos: u32) {
+    let short: u8 = int_op(op)
+    if short != OP_MOV {
+        let i: ?i32 = g.small_int(right)
+        if i != null {
+            g->mark(pos)
+            g->emit(short, 0, to, left, u32.wrap(i) & 0xFFFF)
+            return
+        }
+    }
+    let r: u32 = g->operand(right, false)
+    g->mark(pos)
+    g->emit(binary_op(op), 0, to, left, r)
+}
+
+fn (g: mut Generator)->unary_value(n: Node, to: u32) {
+    match n.op {
+        TK_MINUS => {
+            let x: ?f64 = g.literal(n.a)
+            if x != null {
+                g->load_number(to, -x)
+                return
+            }
+            g->unary_op(OP_NEG, n, to)
+        }
+        TK_PLUS => g->unary_op(OP_TO_NUMBER, n, to)
+        TK_TILDE => g->unary_op(OP_BIT_NOT, n, to)
+        TK_BANG => g->unary_op(OP_NOT, n, to)
+        TYPEOF_OP => {
+            let x: Node = g.p.nodes[usize(n.a)]
+            let r: u32
+            if x.kind == E_NAME && (x.b == 0 || (x.flags & NF_DYNAMIC) != 0) {
+                r = g->take(1)
+                g->load_name(x, r, true)
+            } else {
+                r = g->operand(n.a, false)
+            }
+            g->emit(OP_TYPEOF, 0, to, r, 0)
+        }
+        VOID_OP => {
+            g->discard(n.a)
+            g->load_const(to, CONST_UNDEFINED)
+        }
+        _ => g->delete_value(n, to)
+    }
+}
+
+fn (g: mut Generator)->unary_op(op: u8, n: Node, to: u32) {
+    let r: u32 = g->operand(n.a, false)
+    g->mark(n.pos)
+    g->emit(op, 0, to, r, 0)
+}
+
+fn (g: mut Generator)->delete_value(n: Node, to: u32) {
+    let x: Node = g.p.nodes[usize(n.a)]
+    match x.kind {
+        E_MEMBER, E_INDEX => {
+            let object: Node = g.p.nodes[usize(x.a)]
+            if object.kind == E_SUPER {
+                g->discard(object.a)
+                if x.kind == E_INDEX {
+                    g->discard(x.b)
+                }
+                g->mark(n.pos)
+                g->throw_error(ERROR_REFERENCE, "Unsupported reference to 'super'")
+                return
+            }
+            let r: u32 = g->operand(x.a, (x.flags & NF_ASSIGNS) != 0)
+            if (x.flags & NF_OPTIONAL) != 0 {
+                g->jump_on(OP_JUMP_NULLISH, 0, r, g.chains[g.chains.len() - 1])
+            }
+            if x.kind == E_MEMBER {
+                g->mark(n.pos)
+                let s: u32 = g->string(x.b)
+                g->emit(OP_DELETE, u32(g.strict), to, r, 0)
+                g->emit_word(u64(s))
+            } else {
+                let key: u32 = g->operand(x.b, false)
+                g->mark(n.pos)
+                g->emit(OP_DELETE_INDEX, u32(g.strict), to, r, key)
+            }
+        }
+        E_CHAIN => {
+            // A chain with a link missing has nothing to delete.
+            let missing: u32 = g->new_label()
+            let done: u32 = g->new_label()
+            g.chains->push(missing)
+            g->delete_value(
+                Node{ kind: E_UNARY, op: n.op, flags: 0, pos: n.pos, a: x.a, b: 0, c: 0 },
+                to,
+            )
+            g.chains->pop()
+            g->jump(done)
+            g->place(missing)
+            g->load_const(to, CONST_TRUE)
+            g->place(done)
+        }
+        E_NAME => {
+            if (x.flags & NF_DYNAMIC) == 0 && x.b != 0 {
+                g->load_const(to, CONST_FALSE)
+                return
+            }
+            let s: u32 = g->string(x.a)
+            g->mark(n.pos)
+            g->emit(OP_DELETE_DYNAMIC, 0, to, g.scope_register, 0)
+            g->emit_word(u64(s))
+        }
+        _ => {
+            g->discard(n.a)
+            g->load_const(to, CONST_TRUE)
+        }
+    }
+}
+
+// Members.
+
+// The number that a property name spells, when it is an index.
+fn (g: Generator).index_name(name: u32) ?f64 {
+    let n: Name = g.p.names[usize(name)]
+    if n.length == 0 || n.length > 10 {
+        return null
+    }
+    let at = usize(n.at)
+    if g.p.text[at] == '0' && n.length > 1 {
+        return null
+    }
+    var x: f64 = 0.0
+    for i in 0..<usize(n.length) {
+        let b: u8 = g.p.text[at + i]
+        if b < '0' || b > '9' {
+            return null
+        }
+        x = x * 10.0 + f64(b - '0')
+    }
+    if x >= 4294967295.0 {
+        return null
+    }
+    return x
+}
+
+// `r.x`, `r[x]` or `r.#x`, for a node whose object is in `r`.
+fn (g: mut Generator)->get_link(n: Node, r: u32, to: u32) {
+    if (n.flags & NF_OPTIONAL) != 0 {
+        g->jump_on(OP_JUMP_NULLISH, 0, r, g.chains[g.chains.len() - 1])
+    }
+    match n.kind {
+        E_MEMBER => {
+            g->mark(n.pos)
+            g->get_named(r, n.b, to)
+        }
+        E_PRIVATE => {
+            let key: u32 = g->operand(n.b, false)
+            g->mark(n.pos)
+            g->emit(OP_GET_PRIVATE, 0, to, r, key)
+        }
+        _ => {
+            let key: Node = g.p.nodes[usize(n.b)]
+            if key.kind == E_STRING && g.index_name(key.a) == null {
+                g->mark(n.pos)
+                g->get_named(r, key.a, to)
+                return
+            }
+            let k: u32 = g->operand(n.b, false)
+            g->mark(n.pos)
+            g->emit(OP_GET_INDEX, 0, to, r, k)
+        }
+    }
+}
+
+fn (g: mut Generator)->get_named(r: u32, name: u32, to: u32) {
+    let s: u32 = g->string(name)
+    if name == W_LENGTH {
+        g->emit(OP_GET_LENGTH, 0, to, r, 0)
+    } else {
+        g->emit(OP_GET, 0, to, r, 0)
+    }
+    g->emit_word(u64(s))
+    g->emit_word(0)
+}
+
+fn (g: mut Generator)->set_named(r: u32, name: u32, from: u32) {
+    let s: u32 = g->string(name)
+    g->emit(OP_SET, u32(g.strict), from, r, 0)
+    g->emit_word(u64(s))
+    g->emit_word(0)
+}
+
+// Defines the own property `name` of `r`.
+fn (g: mut Generator)->define_named(r: u32, name: u32, from: u32) {
+    let index: ?f64 = g.index_name(name)
+    if index != null {
+        let k: u32 = g->take(1)
+        g->load_number(k, index)
+        g->emit(OP_DEFINE_INDEX, 0, from, r, k)
+        g.top = k
+        return
+    }
+    let s: u32 = g->string(name)
+    g->emit(OP_DEFINE, 0, from, r, 0)
+    g->emit_word(u64(s))
+    g->emit_word(0)
+}
+
+// `super.x` or `super[x]` with `this` in a register.
+fn (g: mut Generator)->get_super(n: Node, this: u32, to: u32) {
+    if n.kind == E_MEMBER {
+        g->mark(n.pos)
+        let s: u32 = g->string(n.b)
+        g->emit(OP_GET_SUPER, 0, to, this, 0)
+        g->emit_word(u64(s))
+    } else {
+        let k: u32 = g->operand(n.b, false)
+        g->mark(n.pos)
+        g->emit(OP_GET_SUPER_INDEX, 0, to, this, k)
+    }
+}
+
+// Assignments.
+
+// Works out the parts of what is assigned to. With `copy`, what follows may change variables.
+fn (g: mut Generator)->reference(node: u32, copy: bool) Reference {
+    let n: Node = g.p.nodes[usize(node)]
+    var r = Reference{ kind: REF_NAME, node: node, object: 0, key: 0, .. }
+    match n.kind {
+        E_NAME => {
+            if (n.flags & NF_DYNAMIC) != 0 && (n.flags & NF_DECLARES) == 0 {
+                r.kind = REF_DYNAMIC
+                r.object = g->take(1)
+                g->resolve_name(n, r.object)
+            }
+        }
+        E_MEMBER, E_INDEX, E_PRIVATE => {
+            let object: Node = g.p.nodes[usize(n.a)]
+            if object.kind == E_SUPER {
+                r.object = g->operand(object.a, copy)
+                r.kind = REF_SUPER
+            } else {
+                r.object = g->operand(n.a, copy || (n.flags & NF_ASSIGNS) != 0)
+                r.kind = REF_MEMBER
+            }
+            if n.kind == E_PRIVATE {
+                r.kind = REF_PRIVATE
+                r.key = g->operand(n.b, false)
+            } else if n.kind == E_INDEX {
+                let key: Node = g.p.nodes[usize(n.b)]
+                if key.kind == E_STRING && g.index_name(key.a) == null && r.kind == REF_MEMBER {
+                    // Like a name.
+                    return r
+                }
+                r.kind += 1
+                r.key = g->operand(n.b, copy)
+            }
+        }
+        E_ARRAY_PATTERN, E_OBJECT_PATTERN => r.kind = REF_PATTERN
+        E_CALL => {
+            r.kind = REF_CALL
+            g->discard(node)
+            g->mark(n.pos)
+            g->throw_error(ERROR_REFERENCE, "Invalid left-hand side in assignment")
+        }
+        _ => g.p->fail(n.pos, "Invalid left-hand side in assignment")
+    }
+    return r
+}
+
+// The name of a REF_MEMBER's property.
+fn (g: Generator).member_name(r: Reference) u32 {
+    let n: Node = g.p.nodes[usize(r.node)]
+    if n.kind == E_INDEX {
+        return g.p.nodes[usize(n.b)].a
+    }
+    return n.b
+}
+
+// Reads what is assigned after that.
+fn (g: mut Generator)->fetch(r: mut Reference, to: u32) {
+    r.read = true
+    // What is read from an object has no place of its own in V8 here.
+    let n: Node = g.p.nodes[usize(r.node)]
+    match r.kind {
+        REF_NAME => g->load_name(n, to, false)
+        REF_DYNAMIC => {
+            let s: u32 = g->string(n.a)
+            g->mark(n.pos)
+            g->emit(OP_GET_RESOLVED, 0, to, r.object, 0)
+            g->emit_word(u64(s))
+        }
+        REF_MEMBER => {
+            let name: u32 = g.member_name(r)
+            g->mark(g.latest)
+            g->get_named(r.object, name, to)
+        }
+        REF_INDEX => {
+            g->mark(g.latest)
+            g->emit(OP_GET_INDEX, 1, to, r.object, r.key)
+        }
+        REF_PRIVATE => {
+            g->mark(n.pos)
+            g->emit(OP_GET_PRIVATE, 0, to, r.object, r.key)
+        }
+        REF_SUPER => {
+            g->mark(n.pos)
+            let s: u32 = g->string(n.b)
+            g->emit(OP_GET_SUPER, 0, to, r.object, 0)
+            g->emit_word(u64(s))
+        }
+        REF_SUPER_INDEX => {
+            g->mark(n.pos)
+            g->emit(OP_GET_SUPER_INDEX, 1, to, r.object, r.key)
+        }
+        _ => {
+            g->mark(n.pos)
+            g->throw_error(ERROR_REFERENCE, "Invalid left-hand side in assignment")
+        }
+    }
+}
+
+// Assigns register `from`; `pos` is where the assignment stands.
+fn (g: mut Generator)->put(r: Reference, from: u32, pos: u32) {
+    let n: Node = g.p.nodes[usize(r.node)]
+    match r.kind {
+        REF_NAME => g->store_name_at(r.node, from, pos)
+        REF_DYNAMIC => {
+            g->mark(n.pos)
+            g->store_resolved(n, r.object, from)
+        }
+        REF_MEMBER => {
+            g->mark(pos)
+            g->set_named(r.object, g.member_name(r), from)
+        }
+        REF_INDEX => {
+            g->mark(pos)
+            g->emit(OP_SET_INDEX, u32(g.strict) | (u32(r.read) << 1), from, r.object, r.key)
+        }
+        REF_PRIVATE => {
+            g->mark(pos)
+            g->emit(OP_SET_PRIVATE, 0, from, r.object, r.key)
+        }
+        REF_SUPER => {
+            g->mark(pos)
+            let s: u32 = g->string(n.b)
+            g->emit(OP_SET_SUPER, u32(g.strict), from, r.object, 0)
+            g->emit_word(u64(s))
+        }
+        REF_SUPER_INDEX => {
+            g->mark(pos)
+            g->emit(OP_SET_SUPER_INDEX, u32(g.strict) | (u32(r.read) << 1), from, r.object, r.key)
+        }
+        REF_PATTERN => g->bind(r.node, from, WITHIN_PATTERN)
+        _ => {
+            g->mark(n.pos)
+            g->throw_error(ERROR_REFERENCE, "Invalid left-hand side in assignment")
+        }
+    }
+}
+
+// The register of a variable that an assignment may write to directly, or NO_PLACE.
+fn (g: Generator).plain_variable(node: u32) u32 {
+    let n: Node = g.p.nodes[usize(node)]
+    if n.kind != E_NAME || n.b == 0 || (n.flags & (NF_DYNAMIC | NF_CHECK)) != 0 {
+        return NO_PLACE
+    }
+    let v: Variable = g.p.variables[usize(n.b - 1)]
+    if (v.flags & VF_CAPTURED) != 0 {
+        return NO_PLACE
+    }
+    match v.kind {
+        VAR_LET, VAR_VAR, VAR_PARAMETER, VAR_FUNCTION, VAR_CLASS, VAR_CATCH => return v.slot
+        _ => return NO_PLACE
+    }
+}
+
+// An assignment; gives the register with its value.
+fn (g: mut Generator)->assign(n: Node) u32 {
+    let own_place: u32 = g.plain_variable(n.a)
+    let copy: bool = (n.flags & NF_ASSIGNS) != 0
+    if n.op == TK_ASSIGN {
+        if own_place != NO_PLACE {
+            if g.is_direct(n.b) {
+                g->value(n.b, own_place)
+            } else {
+                let r: u32 = g->operand(n.b, false)
+                g->move(own_place, r)
+            }
+            return own_place
+        }
+        let r: Reference = g->reference(n.a, copy)
+        // A pattern may write to the variable that it takes apart: `({ a: x, b: y } = x)`.
+        let v: u32 = g->operand(n.b, r.kind == REF_PATTERN)
+        if g.p.kind(n.a) == E_ARRAY_PATTERN {
+            let top: u32 = g.top
+            let pattern: Node = g.p.nodes[usize(n.a)]
+            g->array_pattern(pattern, v, n.pos)
+            g.top = top
+        } else if r.kind == REF_PATTERN {
+            g->bind(n.a, v, n.b)
+        } else {
+            g->put(r, v, n.pos)
+        }
+        return v
+    }
+    if n.op == TK_AND || n.op == TK_OR || n.op == TK_NULLISH {
+        var r: Reference = g->reference(n.a, copy)
+        let v: u32 = g->take(1)
+        let done: u32 = g->new_label()
+        g->fetch(mut r, v)
+        g->jump_logical(n.op, v, done)
+        g->value(n.b, v)
+        g->put(r, v, n.pos)
+        g->place(done)
+        return v
+    }
+    if own_place != NO_PLACE {
+        g.begun_at = NO_PLACE
+        if copy {
+            let before: u32 = g->take(1)
+            g->move(before, own_place)
+            g->operate(n.op, before, n.b, own_place, n.pos)
+        } else {
+            g->operate(n.op, own_place, n.b, own_place, n.pos)
+        }
+        return own_place
+    }
+    var r: Reference = g->reference(n.a, copy)
+    let v: u32 = g->take(1)
+    g->fetch(mut r, v)
+    g->operate(n.op, v, n.b, v, n.pos)
+    g->put(r, v, n.pos)
+    return v
+}
+
+// `++` and `--`. Without `wanted` the value goes nowhere.
+fn (g: mut Generator)->update_value(n: Node, to: u32, wanted: bool) {
+    let op: u8 = either(n.op == TK_INC, OP_INC, OP_DEC)
+    let prefix: bool = (n.flags & NF_PREFIX) != 0
+    let own_place: u32 = g.plain_variable(n.a)
+    if own_place != NO_PLACE {
+        g->mark(n.pos)
+        if prefix || !wanted {
+            g->emit(op, 0, own_place, own_place, 0)
+            if wanted {
+                g->move(to, own_place)
+            }
+            return
+        }
+        let before: u32 = g->take(1)
+        g->emit(OP_TO_NUMERIC, 0, before, own_place, 0)
+        g->emit(op, 0, own_place, before, 0)
+        g->move(to, before)
+        return
+    }
+    var r: Reference = g->reference(n.a, false)
+    let v: u32 = g->take(1)
+    g->fetch(mut r, v)
+    if prefix || !wanted {
+        g->mark(n.pos)
+        g->emit(op, 0, v, v, 0)
+        g->put(r, v, n.b)
+        if wanted {
+            g->move(to, v)
+        }
+        return
+    }
+    let next: u32 = g->take(1)
+    g->mark(n.pos)
+    g->emit(OP_TO_NUMERIC, 0, v, v, 0)
+    g->emit(op, 0, next, v, 0)
+    g->put(r, next, n.b)
+    g->move(to, v)
+}
+
+// Calls.
+
+// Puts a function and the `this` for its call into registers `f` and `f + 1`.
+fn (g: mut Generator)->callee(node: u32, f: u32) {
+    let n: Node = g.p.nodes[usize(node)]
+    let top: u32 = g.top
+    match n.kind {
+        E_MEMBER, E_INDEX, E_PRIVATE => {
+            let object: Node = g.p.nodes[usize(n.a)]
+            if object.kind == E_SUPER {
+                g->value(object.a, f + 1)
+                g->get_super(n, f + 1, f)
+            } else {
+                g->value(n.a, f + 1)
+                g->get_link(n, f + 1, f)
+            }
+        }
+        E_NAME => {
+            if (n.flags & NF_DYNAMIC) != 0 {
+                let s: u32 = g->string(n.a)
+                g->mark(g.latest)
+                g->emit(OP_CALLEE_DYNAMIC, 0, f, g.scope_register, 0)
+                g->emit_word(u64(s))
+            } else {
+                g->load_name_at(n, f, false, true)
+                g->load_const(f + 1, CONST_UNDEFINED)
+            }
+        }
+        E_CHAIN => {
+            let missing: u32 = g->new_label()
+            let done: u32 = g->new_label()
+            g.chains->push(missing)
+            g->callee(n.a, f)
+            g.chains->pop()
+            g->jump(done)
+            g->place(missing)
+            g->emit(OP_FILL, CONST_UNDEFINED, f, 2, 0)
+            g->place(done)
+        }
+        _ => {
+            g->value(node, f)
+            g->load_const(f + 1, CONST_UNDEFINED)
+        }
+    }
+    g.top = top
+}
+
+const MOST_ARGUMENTS: u32 = 250
+
+// Arguments into the registers that follow, or as one array when they are many or have a spread;
+// gives how many, NO_PLACE for the array.
+fn (g: mut Generator)->arguments(list: u32, flags: u16) u32 {
+    if list == 0 {
+        return 0
+    }
+    let count: u32 = g.list_length(list)
+    if (flags & NF_SPREAD) != 0 || count > MOST_ARGUMENTS {
+        let r: u32 = g->take(1)
+        g->list_value(list, r)
+        return NO_PLACE
+    }
+    for i in 0..<count {
+        let r: u32 = g->take(1)
+        g->value(g.item(list, i), r)
+    }
+    return count
+}
+
+fn (g: mut Generator)->call_value(n: Node, to: u32) {
+    let base: u32 = g->take(6)
+    g->callee(n.a, base + 4)
+    if (n.flags & NF_OPTIONAL) != 0 {
+        g->jump_on(OP_JUMP_NULLISH, 0, base + 4, g.chains[g.chains.len() - 1])
+    }
+    let count: u32 = g->arguments(n.b, n.flags)
+    let f: Node = g.p.nodes[usize(n.a)]
+    g->mark(n.pos)
+    if (
+        f.kind == E_NAME
+        && f.a == W_EVAL
+        && (n.flags & NF_OPTIONAL) == 0
+        && (f.flags & NF_PAREN) == 0
+    ) {
+        if count == NO_PLACE {
+            g->emit(OP_CALL_EVAL, u32(g.strict) | 2, to, base, 0)
+        } else {
+            g->emit(OP_CALL_EVAL, u32(g.strict), to, base, count)
+        }
+        g->emit_word(u64(g.scope_register) | (u64(n.c) << 32))
+        return
+    }
+    if count == NO_PLACE {
+        g->emit(OP_CALL_LIST, 0, to, base, 0)
+    } else {
+        g->emit(OP_CALL, 0, to, base, count)
+    }
+}
+
+fn (g: mut Generator)->new_value(n: Node, to: u32) {
+    let base: u32 = g->take(6)
+    g->value(n.a, base + 4)
+    let count: u32 = g->arguments(n.b, n.flags)
+    g->mark(n.pos)
+    if count == NO_PLACE {
+        g->emit(OP_NEW_LIST, 0, to, base, 0)
+    } else {
+        g->emit(OP_NEW, 0, to, base, count)
+    }
+}
+
+// `super(…)`: makes the object, which becomes `this` and gets its fields.
+fn (g: mut Generator)->super_call(n: Node, to: u32) {
+    let made: u32 = g->take(1)
+    let constructor: u32 = g->operand(n.c + 1, false)
+    let base: u32 = g->take(6)
+    g->emit(OP_PARENT, 0, base + 4, constructor, 0)
+    let count: u32 = g->arguments(n.b, n.flags)
+    g->value(n.c, base + 5)
+    g->mark(n.pos)
+    if count == NO_PLACE {
+        g->emit(OP_NEW_LIST, 1, made, base, 0)
+    } else {
+        g->emit(OP_NEW, 1, made, base, count)
+    }
+    let this: Node = g.p.nodes[usize(n.a)]
+    if (this.flags & NF_DYNAMIC) != 0 {
+        g->resolve_name(this, base)
+        g->store_resolved(this, base, made)
+    } else {
+        g->read_variable(base, this.b - 1)
+        g->emit(OP_CHECK_NEW, 0, base, 0, 0)
+        g->write_variable(this.b - 1, made)
+    }
+    g->call_fields(constructor, made, base)
+    if (g.function.flags & FN_DERIVED) != 0 {
+        let function: Function = g.function
+        g->assign_properties(function)
+    }
+    g->move(to, made)
+}
+
+// Gives `this` the fields of the class in register `constructor`; `base` begins six free registers.
+fn (g: mut Generator)->call_fields(constructor: u32, this: u32, base: u32) {
+    let none: u32 = g->new_label()
+    g->emit(OP_GET_FIELDS, 0, base + 4, constructor, 0)
+    g->jump_on(OP_JUMP_UNDEFINED, 0, base + 4, none)
+    g->move(base + 5, this)
+    g->emit(OP_CALL, 0, base, base, 0)
+    g->place(none)
+}
+
+// Literals.
+
+fn (g: mut Generator)->template_value(n: Node, to: u32) {
+    let count: u32 = g.list_length(n.a)
+    let first: u32 = g.top
+    for i in 0..=count {
+        let text: u32 = g.item(n.b, i * 2)
+        if g.p.names[usize(text)].length != 0 {
+            let r: u32 = g->take(1)
+            g->load_string(r, text)
+        }
+        if i < count {
+            let r: u32 = g->take(1)
+            let node: u32 = g.item(n.a, i)
+            g->value(node, r)
+            g->mark(g.p.nodes[usize(node)].pos)
+            g->emit(OP_TO_STRING, 0, r, r, 0)
+        }
+    }
+    let pieces: u32 = g.top - first
+    if pieces == 0 {
+        g->load_string(to, W_EMPTY)
+    } else if pieces == 1 {
+        g->move(to, first)
+    } else {
+        g->emit(OP_CONCAT, 0, to, first, pieces)
+    }
+}
+
+fn (g: mut Generator)->tagged_template(n: Node, to: u32) {
+    let base: u32 = g->take(6)
+    g->callee(n.a, base + 4)
+    let t: Node = g.p.nodes[usize(n.b)]
+    let strings: u32 = g->take(1)
+    let count: u32 = g.list_length(t.b)
+    let number: u32 = u32(g.template_starts.len())
+    g.template_starts->push(u32(g.templates.len()))
+    g.templates->push(u64(count / 2))
+    for i in 0..<(count / 2) {
+        let cooked: u32 = g.item(t.b, i * 2)
+        let raw: u32 = g.item(t.b, i * 2 + 1)
+        let first: u32
+        if cooked == NO_NAME {
+            first = NO_NAME
+        } else {
+            first = g->string(cooked)
+        }
+        let second: u32 = g->string(raw)
+        g.templates->push(u64(first) | (u64(second) << 32))
+    }
+    g->emit_wide(OP_TEMPLATE, 0, strings, number)
+    let values: u32 = g.list_length(t.a)
+    for i in 0..<values {
+        let r: u32 = g->take(1)
+        g->value(g.item(t.a, i), r)
+    }
+    g->mark(n.pos)
+    g->emit(OP_CALL, 0, to, base, values + 1)
+}
+
+const ARRAY_PIECE: u32 = 64
+
+fn (g: mut Generator)->array_value(n: Node, to: u32) {
+    let count: u32 = g.list_length(n.a)
+    let begins: bool = g.begun_at == g.at()
+    // V8 makes the array first, unless it is a copy at its beginning.
+    g.begun_at = NO_PLACE
+    if count <= ARRAY_PIECE && (n.flags & NF_SPREAD) == 0 {
+        g->list_value(n.a, to)
+        return
+    }
+    let r: u32 = g->take(1)
+    if begins && g.p.kind(g.item(n.a, 0)) == E_SPREAD {
+        g->mark(g.latest)
+        g.begun_at = g.at() + 1
+    }
+    g->list_value(n.a, r)
+    g->move(to, r)
+}
+
+// An array of the values of a list, some of which may be spreads.
+fn (g: mut Generator)->list_value(list: u32, to: u32) {
+    let count: u32 = g.list_length(list)
+    let first: u32 = g.top
+    var i: u32 = 0
+    var holes: bool = false
+    for i < count && i < ARRAY_PIECE && g.p.kind(g.item(list, i)) != E_SPREAD {
+        let r: u32 = g->take(1)
+        g->value(g.item(list, i), r)
+        holes = holes || g.p.kind(g.item(list, i)) == E_HOLE
+        i += 1
+    }
+    g->emit(OP_NEW_ARRAY, u32(holes), to, first, i)
+    g.top = first
+    for i < count {
+        let node: u32 = g.item(list, i)
+        let x: Node = g.p.nodes[usize(node)]
+        if x.kind == E_SPREAD {
+            let r: u32 = g->operand(x.a, false)
+            g->mark(g.p.nodes[usize(x.a)].pos)
+            g->emit(OP_PUSH_ALL, 0, to, r, 0)
+        } else {
+            let r: u32 = g->take(1)
+            g->value(node, r)
+            g->emit(OP_PUSH, 0, to, r, 0)
+        }
+        g.top = first
+        i += 1
+    }
+}
+
+const OBJECT_PIECE: u32 = 32
+
+const METHOD_GET: u32 = 1
+
+const METHOD_SET: u32 = 2
+
+const METHOD_ENUMERABLE: u32 = 4
+
+// Whether a property of a literal is `name: value`, so that many can be made at once.
+fn (g: Generator).is_plain_property(x: Node) bool {
+    if x.kind != E_PROPERTY || (x.flags & NF_COMPUTED) != 0 {
+        return false
+    }
+    if x.op == PROPERTY_METHOD {
+        let f: u32 = g.p.nodes[usize(x.b)].a
+        if (g.p.functions[usize(f)].flags & FN_HOME) != 0 {
+            return false
+        }
+    } else if x.op != PROPERTY_VALUE || (x.a == W_PROTO && (x.flags & NF_SHORTHAND) == 0) {
+        return false
+    }
+    return g.index_name(x.a) == null
+}
+
+fn (g: mut Generator)->object_value(n: Node, to: u32) {
+    let count: u32 = g.list_length(n.a)
+    // V8 makes the object first, unless it is a copy at its beginning.
+    if count == 0 || g.p.kind(g.item(n.a, 0)) != E_SPREAD {
+        g.begun_at = NO_PLACE
+    }
+    var names = List<u32>.new()
+    let first: u32 = g.top
+    var i: u32 = 0
+    for i < count && i < OBJECT_PIECE {
+        let x: Node = g.p.nodes[usize(g.item(n.a, i))]
+        if !g.is_plain_property(x) || names.contains(x.a) {
+            break
+        }
+        names->push(x.a)
+        let r: u32 = g->take(1)
+        g.latest = g.p.start_of(x.b)
+        g->value(x.b, r)
+        i += 1
+    }
+    let whole: bool = i == count
+    let o: u32
+    if whole {
+        o = to
+    } else {
+        o = g->take(1)
+    }
+    if names.len() == 0 {
+        g->emit(OP_NEW_OBJECT, 0, o, 0, 0)
+    } else {
+        g->emit(OP_OBJECT, 0, o, first, u32(names.len()))
+        g->emit_word(0)
+        for k in 0..<((names.len() + 1) / 2) {
+            let one: u32 = g->string(names[k * 2])
+            let two: u32
+            if k * 2 + 1 < names.len() {
+                two = g->string(names[k * 2 + 1])
+            } else {
+                two = 0
+            }
+            g->emit_word(u64(one) | (u64(two) << 32))
+        }
+    }
+    let top: u32 = g.top
+    for i < count {
+        let x: Node = g.p.nodes[usize(g.item(n.a, i))]
+        g->object_property(x, o)
+        g.top = top
+        i += 1
+    }
+    g->move(to, o)
+}
+
+fn (g: mut Generator)->object_property(x: Node, o: u32) {
+    if x.kind == E_SPREAD {
+        let r: u32 = g->operand(x.a, false)
+        g->mark(g.p.nodes[usize(x.a)].pos)
+        g->emit(OP_COPY_PROPERTIES, 0, o, r, 0)
+        return
+    }
+    let computed: bool = (x.flags & NF_COMPUTED) != 0
+    if x.op != PROPERTY_VALUE {
+        g->define_method(x, o, METHOD_ENUMERABLE)
+        return
+    }
+    if computed {
+        let k: u32 = g->take(1)
+        g->value(x.a, k)
+        g->mark(g.p.nodes[usize(x.a)].pos)
+        g->emit(OP_TO_KEY, 0, k, k, 0)
+        g.latest = g.p.start_of(x.b)
+        let v: u32 = g->operand(x.b, false)
+        if g.is_anonymous(x.b) {
+            g->emit(OP_NAME_FUNCTION, 0, v, k, 0)
+        }
+        g->mark(x.pos)
+        g->emit(OP_DEFINE_INDEX, 0, v, o, k)
+        return
+    }
+    let v: u32 = g->operand(x.b, false)
+    if x.a == W_PROTO && (x.flags & NF_SHORTHAND) == 0 {
+        g->emit(OP_SET_PROTOTYPE, 0, o, v, 0)
+        return
+    }
+    g->define_named(o, x.a, v)
+}
+
+// A function or class expression without a name.
+fn (g: Generator).is_anonymous(node: u32) bool {
+    let n: Node = g.p.nodes[usize(node)]
+    if n.kind == E_FUNCTION {
+        return g.p.functions[usize(n.a)].name == NO_NAME
+    }
+    return n.kind == E_CLASS && g.p.classes[usize(n.a)].name == NO_NAME
+}
+
+// A method, getter or setter of the object in register `o`.
+fn (g: mut Generator)->define_method(x: Node, o: u32, extra: u32) {
+    var kind: u32 = extra
+    if x.op == PROPERTY_GET {
+        kind |= METHOD_GET
+    } else if x.op == PROPERTY_SET {
+        kind |= METHOD_SET
+    }
+    var k: u32 = 0
+    let computed: bool = (x.flags & NF_COMPUTED) != 0
+    let index: ?f64
+    if computed {
+        index = null
+        k = g->take(1)
+        g->value(x.a, k)
+        g->mark(g.p.nodes[usize(x.a)].pos)
+        g->emit(OP_TO_KEY, 0, k, k, 0)
+    } else {
+        index = g.index_name(x.a)
+        if index != null {
+            k = g->take(1)
+            g->load_number(k, index)
+        }
+    }
+    let r: u32 = g->take(1)
+    g->value(x.b, r)
+    g->mark(x.pos)
+    if computed || index != null {
+        g->emit(OP_METHOD_INDEX, kind, r, o, k)
+    } else {
+        let s: u32 = g->string(x.a)
+        g->emit(OP_METHOD, kind, r, o, 0)
+        g->emit_word(u64(s))
+    }
+}
+
+// Generators.
+
+const YIELD_RESULT: u32 = 1
+
+// `throw` of the generator is told like `return`, not thrown where the `yield` stands.
+const YIELD_THROWS: u32 = 2
+
+const HOW_RETURN: u32 = 2
+
+const DELEGATE_NONE: u32 = 1
+
+const DELEGATE_CLOSED: u32 = 2
+
+const OPEN_NEXT: u32 = 0
+
+// The value is read only when the walker is done.
+const OPEN_LAST: u32 = 1
+
+const OPEN_BOTH: u32 = 2
+
+fn (g: mut Generator)->yield_value(n: Node, to: u32) {
+    let async: bool = (g.function.flags & FN_ASYNC) != 0
+    if (n.flags & NF_DELEGATE) != 0 {
+        g->delegate(n, to, async)
+        return
+    }
+    let r: u32 = g->take(2)
+    if n.a == 0 {
+        g->load_const(r, CONST_UNDEFINED)
+    } else {
+        g->value(n.a, r)
+    }
+    g->mark(n.pos)
+    if async {
+        g->emit(OP_AWAIT, 0, r, r, g.state)
+    }
+    g->emit(OP_YIELD, 0, r, r, g.state)
+    let next: u32 = g->new_label()
+    g->jump_on(OP_JUMP_IS, 0, r + 1, next)
+    if async {
+        g->emit(OP_AWAIT, 0, r, r, g.state)
+    }
+    g->exit(EXIT_RETURN, 0, r)
+    g->place(next)
+    g->move(to, r)
+}
+
+fn (g: mut Generator)->delegate(n: Node, to: u32, async: bool) {
+    let walker: u32 = g->take(3)
+    let received: u32 = g->take(2)
+    let result: u32 = g->take(2)
+    let v: u32 = g->take(1)
+    let source: u32 = g->operand(n.a, false)
+    g->mark(n.pos)
+    g->emit(OP_ITERATE, u32(async), walker, source, 0)
+    g->load_const(received, CONST_UNDEFINED)
+    g->load_int(received + 1, 0)
+    let again: u32 = g->placed_label()
+    let missing: u32 = g->new_label()
+    let done: u32 = g->new_label()
+    let returned: u32 = g->new_label()
+    let end: u32 = g->new_label()
+    g->mark(n.pos)
+    g->emit(OP_DELEGATE, u32(async), result, walker, received)
+    g->jump_on(OP_JUMP_IS, DELEGATE_NONE, result + 1, missing)
+    if async {
+        let closed: u32 = g->new_label()
+        let going: u32 = g->new_label()
+        let awaited: u32 = g->new_label()
+        g->emit(OP_AWAIT, 0, result, result, g.state)
+        g->jump_on(OP_JUMP_IS, DELEGATE_CLOSED, result + 1, closed)
+        g->jump(going)
+        g->place(closed)
+        g->emit(OP_CHECK_RESULT, 0, result, 0, 0)
+        g->throw_error(ERROR_TYPE, "The walker does not provide a 'throw' method")
+        g->place(going)
+        g->emit(OP_OPEN_RESULT, OPEN_BOTH, v, result, 0)
+        g->word_to(done)
+        g->emit(OP_YIELD, YIELD_THROWS, received, v, g.state)
+        g->jump_on(OP_JUMP_IS, HOW_RETURN, received + 1, awaited)
+        g->jump(again)
+        g->place(awaited)
+        g->emit(OP_AWAIT, YIELD_THROWS, received, received, g.state)
+    } else {
+        g->emit(OP_OPEN_RESULT, OPEN_LAST, v, result, 0)
+        g->word_to(done)
+        g->emit(OP_YIELD, YIELD_THROWS | YIELD_RESULT, received, result, g.state)
+    }
+    g->jump(again)
+    g->place(missing)
+    if async {
+        g->emit(OP_AWAIT, 0, result, result, g.state)
+    }
+    g->exit(EXIT_RETURN, 0, result)
+    g->place(done)
+    g->jump_on(OP_JUMP_IS, HOW_RETURN, received + 1, returned)
+    g->move(to, v)
+    g->jump(end)
+    g->place(returned)
+    g->exit(EXIT_RETURN, 0, v)
+    g->place(end)
+}

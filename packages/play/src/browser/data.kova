@@ -1,0 +1,175 @@
+import jsvm
+import play::clone
+import std::math
+import std
+import std::mem
+
+// What the browser says to the test realm, as plain data: the realm's half turns it into values.
+
+pub struct Field {
+    pub name: String,
+    pub data: Data,
+}
+
+pub enum Data {
+    // `undefined`
+    None,
+    Null,
+    Flag {
+        on: bool,
+    },
+    Number {
+        n: f64,
+    },
+    Text {
+        text: String,
+    },
+    Bytes {
+        bytes: List<u8>,
+    },
+    // A value of a page.
+    Value {
+        value: clone::Packed,
+    },
+    Items {
+        items: List<Data>,
+    },
+    Fields {
+        fields: List<Field>,
+    },
+}
+
+pub struct Record {
+    fields: List<Field>,
+}
+
+pub fn Record.new() Record {
+    return Record{ fields: List<Field>.new() }
+}
+
+pub fn (r: mut Record)->put(name: String, data: own Data) {
+    r.fields->push(Field{ name: name.clone(), data: own data })
+}
+
+pub fn (r: mut Record)->text(name: String, text: String) {
+    r->put(name, Data.Text{ text: text.clone() })
+}
+
+pub fn (r: mut Record)->number(name: String, n: f64) {
+    r->put(name, Data.Number{ n: n })
+}
+
+pub fn (r: mut Record)->flag(name: String, on: bool) {
+    r->put(name, Data.Flag{ on: on })
+}
+
+// All of it, once.
+pub fn (r: mut Record)->data() Data {
+    return Data.Fields{ fields: mem::replace(mut r.fields, List<Field>.new()) }
+}
+
+pub fn as_texts(items: []String) Data {
+    var out = List<Data>.new()
+    for item in items {
+        out->push(Data.Text{ text: item.clone() })
+    }
+    return Data.Items{ items: own out }
+}
+
+pub fn as_text(of: String) Data {
+    return Data.Text{ text: of.clone() }
+}
+
+// Why something failed, as `Failure` in native.d.ts.
+pub struct Failure implements std::Error, std::Format {
+    // `Error` for what has no name of its own.
+    pub name: String = "Error",
+    pub message: String,
+    pub log: List<String> = List<String>.new(),
+    pub stack: ?String = null,
+    pub code: String = "",
+    pub value: ?clone::Packed = null,
+}
+
+pub fn (f: Failure).format(out: mut String) {
+    out->append(f.message)
+}
+
+pub fn Failure.plain(message: String) Failure {
+    return Failure{ message: message.clone(), .. }
+}
+
+pub fn Failure.closed() Failure {
+    return Failure{
+        name: "TargetClosedError",
+        message: "Target page, context or browser has been closed",
+        ..
+    }
+}
+
+pub fn Failure.late(timeout: f64) Failure {
+    return Failure{
+        name: "TimeoutError",
+        message: "Timeout ${jsvm::number_text(timeout)}ms exceeded.",
+        ..
+    }
+}
+
+pub enum Out {
+    // `N.onEvent(name, target, data)`
+    Event {
+        name: String,
+        target: u64,
+        data: Data,
+    },
+    // The promise of an operation.
+    Settled {
+        id: u32,
+        data: Data,
+    },
+    Failed {
+        id: u32,
+        failure: Failure,
+    },
+}
+
+// A selector inside a message: the realm's half puts `N.asLocator(selector)` in its place, which
+// the library writes.
+pub const SELECTOR_BEGINS: u8 = 1
+pub const SELECTOR_ENDS: u8 = 2
+
+pub fn as_locator(selector: String) String {
+    return "\x01${selector}\x02"
+}
+
+// For whoever reads a trace.
+pub fn (d: Data).brief() String {
+    match d {
+        Data.None => return "-"
+        Data.Null => return "null"
+        Data.Flag => return "${d.on}"
+        Data.Number => return "${d.n}"
+        Data.Text => return d.text[..<math::min(d.text.len(), 300)].clone()
+        Data.Bytes => {
+            let bytes: []u8 = d.bytes[..<math::min(d.bytes.len(), 300)]
+            return "${d.bytes.len()} bytes ${String.over(bytes)}"
+        }
+        Data.Value => return "a value"
+        Data.Items => {
+            var out: String = "["
+            for it in d.items {
+                out->append("${it.brief()}, ")
+            }
+            out->append("]")
+            return out
+        }
+        Data.Fields => {
+            var out: String = "{"
+            for it in d.fields {
+                out->append("${it.name}: ${it.data.brief()}, ")
+            }
+            out->append("}")
+            return out
+        }
+    }
+}

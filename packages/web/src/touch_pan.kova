@@ -1,0 +1,369 @@
+import css
+import jsvm
+import std::math
+
+// What fingers scroll. A finger that strays further than a tap may begins to pan: which ways it may
+// go, `touch-action` said when it went down. The first scroller that has room keeps the gesture to
+// its end; what begins along one axis stays on it until the finger has left it clearly. From then
+// on no event of the touch can be canceled. Measured in Chromium 145:
+// testdata/input/fingers1.jsonl.
+
+const WAY_LEFT: u32 = 1
+
+const WAY_RIGHT: u32 = 2
+
+const WAY_UP: u32 = 4
+
+const WAY_DOWN: u32 = 8
+
+const WAY_PINCH: u32 = 16
+
+const WAYS_ACROSS: u32 = WAY_LEFT | WAY_RIGHT
+
+const WAYS_ALONG: u32 = WAY_UP | WAY_DOWN
+
+const WAYS_PAN: u32 = WAYS_ACROSS | WAYS_ALONG
+
+const ALL_WAYS: u32 = WAYS_PAN | WAY_PINCH
+
+// How far two fingers may move together before it is a gesture.
+const PAIR_REACH: f64 = 8.0
+
+// One axis counts alone when it has so much more of the way than the other, until the other has had
+// this many pixels.
+const RAIL_RATIO: f64 = 1.25
+
+const RAIL_WIDTH: f64 = 46.875
+
+pub enum Rail {
+    None,
+    Across,
+    Along,
+}
+
+pub struct Pan {
+    // The ways that `touch-action` leaves, of all fingers together.
+    pub ways: u32,
+    // Whether the page is waited for: a listener could cancel, or `touch-action: none` holds
+    // somewhere around.
+    pub is_blocking: bool,
+    // `touchstart` was canceled: nothing comes of the gesture.
+    pub is_kept: bool,
+    // The finger strayed; from here it scrolls or it never does.
+    pub is_begun: bool,
+    // Not that, but one of several went up.
+    pub is_thinner: bool,
+    // Where the way that scrolls begins, null for where the finger went down.
+    pub from: ?Point,
+    // What scrolls, 0 as long as nothing did.
+    pub scroller: u32,
+    pub rail: Rail,
+    pub strayed: Point,
+}
+
+pub fn Pan.new() Pan {
+    return Pan{
+        ways: ALL_WAYS,
+        is_blocking: false,
+        is_kept: false,
+        is_begun: false,
+        is_thinner: false,
+        from: null,
+        scroller: 0,
+        rail: Rail.None,
+        strayed: Point{ x: 0.0, y: 0.0 },
+    }
+}
+
+// A finger goes down on a node; nothing was told yet.
+fn (p: mut Page)->pan_may_come(node: u32) {
+    p.input.touched.pan.ways &= p->ways_at(node)
+    if p->waits_for_touch(node) {
+        p.input.touched.pan.is_blocking = true
+    }
+}
+
+// The effective `touch-action`: what the element and all around it allow, where a scroller lets
+// those within it pan whatever is said around it.
+fn (p: mut Page)->ways_at(node: u32) u32 {
+    var ways: u32 = ALL_WAYS
+    var is_within: bool = false
+    var at: u32 = node
+    for at != 0 {
+        if p.dom.is_element(at) {
+            var own_ways: u32 = p->own_ways(at)
+            if is_within {
+                own_ways |= WAYS_PAN
+            }
+            ways &= own_ways
+            if p.scroller_box(at) != 0 {
+                is_within = true
+            }
+        }
+        at = p.event_parent(at)
+    }
+    return ways
+}
+
+fn (p: mut Page)->own_ways(node: u32) u32 {
+    let style: ?css::Style = p.style_or_none(node)
+    if style == null || !p.takes_touch_action(node, style) {
+        return ALL_WAYS
+    }
+    let words: String = p->touch_action_of(node)
+    var ways: u32 = 0
+    for word in words.split(" ") {
+        match word {
+            "auto", "manipulation" => return ALL_WAYS
+            "pan-x" => ways |= WAYS_ACROSS
+            "pan-y" => ways |= WAYS_ALONG
+            "pan-left" => ways |= WAY_LEFT
+            "pan-right" => ways |= WAY_RIGHT
+            "pan-up" => ways |= WAY_UP
+            "pan-down" => ways |= WAY_DOWN
+            "pinch-zoom" => ways |= WAY_PINCH
+            _ => {}
+        }
+    }
+    return ways
+}
+
+fn (p: mut Page)->touch_action_of(node: u32) String {
+    return (
+        p.styled.engine->computed_text(
+            p.dom,
+            p.node_states,
+            node,
+            css::PseudoElement.None,
+            "touch-action",
+            null,
+        )
+        ?? "auto"
+    )
+}
+
+// Not lines of text, nor rows and columns of tables.
+fn (p: Page).takes_touch_action(node: u32, style: css::Style) bool {
+    match style.display {
+        // Pictures and the like have a box of their own.
+        css::Display.Inline => return p.view.boxes.tree.is_replaced(p.box(node))
+        css::Display.TableRow,
+        css::Display.TableRowGroup,
+        css::Display.TableHeaderGroup,
+        css::Display.TableFooterGroup,
+        css::Display.TableColumn,
+        css::Display.TableColumnGroup,
+        css::Display.None,
+        css::Display.Contents => return false
+        _ => return true
+    }
+}
+
+fn (p: mut Page)->waits_for_touch(node: u32) bool {
+    var at: u32 = node
+    for at != 0 {
+        if p.stops_touch(Target.node(at)) {
+            return true
+        }
+        if p.dom.is_element(at) {
+            let style: ?css::Style = p.style_or_none(at)
+            if (
+                style != null && p.takes_touch_action(at, style) && p->touch_action_of(at) == "none"
+            ) {
+                return true
+            }
+        }
+        at = p.event_parent(at)
+    }
+    return p.input.touched.is_watched || p.stops_touch(WINDOW_TARGET)
+}
+
+fn (p: Page).stops_touch(target: Target) bool {
+    return (
+        p.listeners.may_cancel(target, p.input.names.touchstart)
+        || p.listeners.may_cancel(target, p.input.names.touchmove)
+    )
+}
+
+// Whether the next event of the touch can be canceled.
+fn (p: Page).touch_can_stop(kind: u32) bool {
+    let names: InputNames = p.input.names
+    let pan: Pan = p.input.touched.pan
+    if kind == names.touchcancel || p.input.touched.scrolls {
+        return false
+    }
+    let is_last: bool = kind == names.touchend && p.input.touched.fingers.len() == 1
+    if pan.is_blocking {
+        return !pan.is_begun || (is_last && pan.is_thinner)
+    }
+    return is_last
+}
+
+// How far the fingers went since a place was where the first one is: the mean of all.
+fn (p: Page).fingers_far() Point {
+    var x: f64 = 0.0
+    var y: f64 = 0.0
+    for finger in p.input.touched.fingers {
+        x += finger.start.x - finger.at.x
+        y += finger.start.y - finger.at.y
+    }
+    let count = f64(math::max(p.input.touched.fingers.len(), usize(1)))
+    return Point{ x: x / count, y: y / count }
+}
+
+// Whether one finger is still where a tap would leave it: then nobody hears of its moves but as a
+// pointer.
+fn (p: Page).is_almost_still() bool {
+    if p.input.touched.pan.is_begun || p.input.touched.fingers.len() != 1 {
+        return false
+    }
+    let far: Point = p.fingers_far()
+    return far.x * far.x + far.y * far.y <= TAP_REACH * TAP_REACH
+}
+
+// After the page was told of a move by which nothing scrolls yet; `went` is false when a listener
+// canceled that.
+fn (p: mut Page)->begin_pan(vm: mut jsvm::Vm, went: bool, modifiers: u32) {
+    let pan: Pan = p.input.touched.pan
+    if pan.is_kept || pan.is_begun {
+        return
+    }
+    let whole: Point = p.fingers_far()
+    let is_pair: bool = p.input.touched.fingers.len() > 1
+    let reach: f64
+    if is_pair {
+        reach = PAIR_REACH
+    } else {
+        reach = TAP_REACH
+    }
+    let length: f64 = math::sqrt(whole.x * whole.x + whole.y * whole.y)
+    if !went {
+        if length > reach {
+            // That much is spent. The next move may begin.
+            p.input.touched.pan.from = whole
+        }
+        return
+    }
+    let by: Point
+    if pan.from != null {
+        by = Point{ x: whole.x - pan.from.x, y: whole.y - pan.from.y }
+    } else {
+        if length <= reach && !(is_pair && p.fingers_part()) {
+            return
+        }
+        let left: f64 = math::max(1.0 - reach / math::max(length, 0.001), 0.0)
+        by = Point{ x: whole.x * left, y: whole.y * left }
+    }
+    p.input.touched.pan.is_begun = true
+    let is_allowed: bool
+    if is_pair {
+        is_allowed = (pan.ways & WAY_PINCH) != 0
+    } else {
+        is_allowed = (pan.ways & whole.way()) != 0
+    }
+    if !is_allowed {
+        return
+    }
+    if is_pair {
+        p.input.touched.pan.ways = ALL_WAYS
+    }
+    // The browser has it from here on.
+    p.input.touched.scrolls = true
+    for finger in p.input.touched.fingers.clone() {
+        let nowhere = Point{ x: 0.0, y: 0.0 }
+        let m = PointerInput{ at: nowhere, screen: nowhere, modifiers: modifiers, .. }
+        p->end_pointer(mut vm, p.input.names.pointercancel, finger, m)
+    }
+    if math::abs(whole.x) > RAIL_RATIO * math::abs(whole.y) {
+        p.input.touched.pan.rail = Rail.Across
+    } else if math::abs(whole.y) > RAIL_RATIO * math::abs(whole.x) {
+        p.input.touched.pan.rail = Rail.Along
+    }
+    p->pan_by(mut vm, by, false)
+}
+
+// Two fingers that go apart or together, wherever their middle is.
+fn (p: Page).fingers_part() bool {
+    let a: Finger = p.input.touched.fingers[0]
+    let b: Finger = p.input.touched.fingers[1]
+    let before: f64 = math::hypot(a.start.x - b.start.x, a.start.y - b.start.y)
+    let now: f64 = math::hypot(a.at.x - b.at.x, a.at.y - b.at.y)
+    return math::abs(now - before) > PAIR_REACH
+}
+
+// The way that counts of a distance to scroll by.
+fn (by: Point).way() u32 {
+    if math::abs(by.x) > math::abs(by.y) {
+        if by.x < 0.0 {
+            return WAY_LEFT
+        }
+        return WAY_RIGHT
+    }
+    if by.y < 0.0 {
+        return WAY_UP
+    }
+    return WAY_DOWN
+}
+
+fn (p: mut Page)->pan_by(vm: mut jsvm::Vm, by: Point, counts: bool) {
+    let left: Point = p->on_rail(by, counts)
+    var way: Point = left
+    if (p.input.touched.pan.ways & WAYS_ACROSS) == 0 {
+        way.x = 0.0
+    }
+    if (p.input.touched.pan.ways & WAYS_ALONG) == 0 {
+        way.y = 0.0
+    }
+    if way == (Point{ x: 0.0, y: 0.0 }) {
+        return
+    }
+    p->ensure_layout()
+    if p.input.touched.pan.scroller == 0 {
+        let first: u32 = p.input.touched.fingers[0].node
+        // Where nothing has room, the window has the gesture.
+        p.input.touched.pan.scroller = p.scroller_around(first, way) ?? p.document
+    }
+    let scroller: u32 = p.input.touched.pan.scroller
+    if scroller == 0 || !p.dom.node(scroller).connected {
+        return
+    }
+    let open: Point = p.way_open(scroller, way)
+    if open != (Point{ x: 0.0, y: 0.0 }) {
+        p->scroll_node_by(mut vm, scroller, open.x, open.y)
+        p->follow_scroll(mut vm)
+    }
+}
+
+// What is left of a move on the rail; `counts` is false for the one that begins.
+fn (p: mut Page)->on_rail(by: Point, counts: bool) Point {
+    let pan: mut Pan = mut p.input.touched.pan
+    if counts {
+        pan.strayed = Point{ x: pan.strayed.x + by.x, y: pan.strayed.y + by.y }
+    }
+    let nothing = Point{ x: 0.0, y: 0.0 }
+    let is_far_across: bool = math::abs(pan.strayed.x) > RAIL_WIDTH
+    let is_far_along: bool = math::abs(pan.strayed.y) > RAIL_WIDTH
+    match pan.rail {
+        Rail.None => return by
+        Rail.Across => {
+            if is_far_along {
+                pan.rail = Rail.None
+                return by
+            }
+            if is_far_across {
+                pan.strayed = nothing
+            }
+            return Point{ x: by.x, y: 0.0 }
+        }
+        Rail.Along => {
+            if is_far_across {
+                pan.rail = Rail.None
+                return by
+            }
+            if is_far_along {
+                pan.strayed = nothing
+            }
+            return Point{ x: 0.0, y: by.y }
+        }
+    }
+}

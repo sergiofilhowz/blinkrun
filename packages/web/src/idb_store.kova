@@ -1,0 +1,619 @@
+import std
+import std::math
+import std::mem
+
+// What IndexedDB keeps, in memory: stores of records, their indexes, and the way back when a
+// transaction is aborted. The databases they are in, and who may change them when, is in
+// idb_vault.kova.
+
+pub struct VaultStore {
+    pub id: u32,
+    pub name: String,
+    pub path: KeyPath,
+    pub makes_keys: bool,
+    pub next_key: u64 = 1,
+    // Deleted, but what was asked of it before comes first.
+    pub removed: bool = false,
+    // By key.
+    pub records: List<VaultRecord> = List<VaultRecord>.new(),
+    pub indexes: List<VaultIndex> = List<VaultIndex>.new(),
+}
+
+pub struct VaultRecord {
+    pub key: VaultKey,
+    pub value: Parcel,
+    // Its keys in the indexes of the store.
+    pub indexed: List<IndexedKey> = List<IndexedKey>.new(),
+}
+
+pub struct IndexedKey {
+    pub index: u32,
+    pub key: VaultKey,
+}
+
+pub struct VaultIndex {
+    pub id: u32,
+    pub name: String,
+    pub path: KeyPath,
+    pub unique: bool,
+    // Each item of an array is a key.
+    pub multiple: bool,
+    pub removed: bool = false,
+    // By key, then by that of the record.
+    pub entries: List<IndexEntry> = List<IndexEntry>.new(),
+}
+
+pub struct IndexEntry {
+    pub key: VaultKey,
+    pub primary: VaultKey,
+}
+
+pub enum KeyPath {
+    None,
+    One {
+        path: String,
+    },
+    Many {
+        paths: List<String>,
+    },
+}
+
+// ---- keys ---------------------------------------------------------------------------------------------------------------------------
+
+// A key as bytes that stand in the order of the keys: numbers, dates, strings by their units,
+// binary data, arrays. Each says where it ends, so that keys of an array follow each other.
+pub struct VaultKey implements std::Equality, std::Order {
+    pub bytes: List<u8>,
+}
+
+pub const KEY_NUMBER: u8 = 0x10
+
+pub const KEY_DATE: u8 = 0x20
+
+pub const KEY_TEXT: u8 = 0x30
+
+pub const KEY_BYTES: u8 = 0x40
+
+pub const KEY_ARRAY: u8 = 0x50
+
+pub fn (a: VaultKey) < (b: VaultKey) bool {
+    let x: []u8 = a.bytes
+    let y: []u8 = b.bytes
+    for i in 0..<math::min(x.len(), y.len()) {
+        if x[i] != y[i] {
+            return x[i] < y[i]
+        }
+    }
+    return x.len() < y.len()
+}
+
+pub fn put_key_number(out: mut List<u8>, kind: u8, value: f64) {
+    out->push(kind)
+    // -0 is 0.
+    var bits: u64 = f64.to_bits(value + 0.0)
+    if (bits >> 63) == 0 {
+        bits |= u64(1) << 63
+    } else {
+        bits = ~bits
+    }
+    out->append(u64.to_big_endian(bits))
+}
+
+pub fn put_key_text(out: mut List<u8>, units: []u16) {
+    out->push(KEY_TEXT)
+    for unit in units {
+        if unit < 2 {
+            out->append([0, 1, u8(unit)])
+        } else {
+            out->append(u16.to_big_endian(unit))
+        }
+    }
+    out->append([0, 0])
+}
+
+pub fn put_key_bytes(out: mut List<u8>, bytes: []u8) {
+    out->push(KEY_BYTES)
+    for b in bytes {
+        if b < 2 {
+            out->append([1, b + 1])
+        } else {
+            out->push(b)
+        }
+    }
+    out->push(0)
+}
+
+pub fn VaultKey.of_number(value: f64) VaultKey {
+    var bytes = List<u8>.new()
+    put_key_number(mut bytes, KEY_NUMBER, value)
+    return VaultKey{ bytes: own bytes }
+}
+
+// Reads a key back, piece by piece.
+pub struct KeyReader {
+    pub bytes: List<u8>,
+    pub at: usize = 0,
+}
+
+pub fn (r: mut KeyReader)->byte() u8 {
+    r.at += 1
+    return r.bytes[r.at - 1]
+}
+
+// Behind the kind.
+pub fn (r: mut KeyReader)->number() f64 {
+    var bits: u64 = 0
+    for _ in 0..<8 {
+        bits = (bits << 8) | u64(r->byte())
+    }
+    if (bits >> 63) == 0 {
+        bits = ~bits
+    } else {
+        bits &= ~(u64(1) << 63)
+    }
+    return f64.from_bits(bits)
+}
+
+pub fn (r: mut KeyReader)->units() List<u16> {
+    var units = List<u16>.new()
+    for {
+        let unit: u16 = (u16(r->byte()) << 8) | u16(r->byte())
+        if unit == 0 {
+            return units
+        }
+        if unit == 1 {
+            units->push(u16(r->byte()))
+        } else {
+            units->push(unit)
+        }
+    }
+}
+
+pub fn (r: mut KeyReader)->binary() List<u8> {
+    var bytes = List<u8>.new()
+    for {
+        let b: u8 = r->byte()
+        if b == 0 {
+            return bytes
+        }
+        if b == 1 {
+            bytes->push(r->byte() - 1)
+        } else {
+            bytes->push(b)
+        }
+    }
+}
+
+// Whether an array ends here.
+pub fn (r: mut KeyReader)->ends() bool {
+    if r.bytes[r.at] != 0 {
+        return false
+    }
+    r.at += 1
+    return true
+}
+
+pub struct VaultRange {
+    pub lower: ?VaultKey = null,
+    pub upper: ?VaultKey = null,
+    pub lower_open: bool = false,
+    pub upper_open: bool = false,
+}
+
+pub fn VaultRange.only(key: VaultKey) VaultRange {
+    return VaultRange{ lower: key.clone(), upper: key.clone(), .. }
+}
+
+pub fn (r: VaultRange).holds(key: VaultKey) bool {
+    if r.lower != null && (key < r.lower || (r.lower_open && key == r.lower)) {
+        return false
+    }
+    return r.upper == null || (key < r.upper || (!r.upper_open && key == r.upper))
+}
+
+// ---- rows: the records of a store, or the entries of one of its indexes -----------------------------------------------------------------
+
+// Rows from `from` up to `to`.
+pub struct RowSpan {
+    pub from: usize,
+    pub to: usize,
+}
+
+pub enum Direction implements std::Equality {
+    Next,
+    NextUnique,
+    Prev,
+    PrevUnique,
+}
+
+// Where a cursor stands, and where it shall go.
+pub struct RowSearch {
+    pub direction: Direction,
+    pub key: ?VaultKey = null,
+    pub primary: ?VaultKey = null,
+    pub wanted: ?VaultKey = null,
+    pub wanted_primary: ?VaultKey = null,
+}
+
+pub fn (s: VaultStore).index_at(id: u32) ?usize {
+    return s.indexes.index_where(fn(it: VaultIndex) bool {
+        return it.id == id
+    })
+}
+
+pub fn (s: VaultStore).row_count(index: ?usize) usize {
+    if index == null {
+        return s.records.len()
+    }
+    return s.indexes[index].entries.len()
+}
+
+pub fn (s: VaultStore).row_key(index: ?usize, at: usize) VaultKey in s {
+    if index == null {
+        return s.records[at].key
+    }
+    return s.indexes[index].entries[at].key
+}
+
+pub fn (s: VaultStore).row_primary(index: ?usize, at: usize) VaultKey in s {
+    if index == null {
+        return s.records[at].key
+    }
+    return s.indexes[index].entries[at].primary
+}
+
+// Where the record of a row is.
+pub fn (s: VaultStore).row_record(index: ?usize, at: usize) ?usize {
+    if index == null {
+        return at
+    }
+    return s.record_at(s.indexes[index].entries[at].primary)
+}
+
+// The first row at `key` (and `primary`) or behind it; `after`: only behind it.
+pub fn (s: VaultStore).seek(index: ?usize, key: VaultKey, primary: ?VaultKey, after: bool) usize {
+    var from: usize = 0
+    var to: usize = s.row_count(index)
+    for from < to {
+        let middle: usize = (from + to) / 2
+        let here: VaultKey = s.row_key(index, middle)
+        let is_before: bool
+        if here != key {
+            is_before = here < key
+        } else if primary == null || index == null {
+            is_before = after
+        } else {
+            let its: VaultKey = s.row_primary(index, middle)
+            is_before = its < primary || (after && its == primary)
+        }
+        if is_before {
+            from = middle + 1
+        } else {
+            to = middle
+        }
+    }
+    return from
+}
+
+pub fn (s: VaultStore).span(index: ?usize, range: VaultRange) RowSpan {
+    var span = RowSpan{ from: 0, to: s.row_count(index) }
+    if range.lower != null {
+        span.from = s.seek(index, range.lower, null, range.lower_open)
+    }
+    if range.upper != null {
+        span.to = s.seek(index, range.upper, null, !range.upper_open)
+    }
+    span.to = math::max(span.from, span.to)
+    return span
+}
+
+// The next row for a cursor.
+pub fn (s: VaultStore).next_row(index: ?usize, range: VaultRange, search: RowSearch) ?usize {
+    let span: RowSpan = s.span(index, range)
+    let unique: bool = (
+        search.direction == Direction.NextUnique || search.direction == Direction.PrevUnique
+    )
+    let primary: ?VaultKey
+    if unique {
+        primary = null
+    } else {
+        primary = search.primary
+    }
+    if search.direction == Direction.Next || search.direction == Direction.NextUnique {
+        var at: usize = span.from
+        if search.key != null {
+            at = math::max(at, s.seek(index, search.key, primary, true))
+        }
+        if search.wanted != null {
+            at = math::max(at, s.seek(index, search.wanted, search.wanted_primary, false))
+        }
+        if at < span.to {
+            return at
+        }
+        return null
+    }
+    var end: usize = span.to
+    if search.key != null {
+        end = math::min(end, s.seek(index, search.key, primary, false))
+    }
+    if search.wanted != null {
+        end = math::min(end, s.seek(index, search.wanted, search.wanted_primary, true))
+    }
+    if end <= span.from {
+        return null
+    }
+    if !unique {
+        return end - 1
+    }
+    // Of rows with one key the first counts, also on the way back.
+    return s.seek(index, s.row_key(index, end - 1), null, false)
+}
+
+// ---- changing records -------------------------------------------------------------------------------------------------------------------
+
+// Where the record of a key is.
+pub fn (s: VaultStore).record_at(key: VaultKey) ?usize {
+    let at: usize = s.seek(null, key, null, false)
+    if at < s.records.len() && s.records[at].key == key {
+        return at
+    }
+    return null
+}
+
+pub fn (s: mut VaultStore)->take_record(at: usize) VaultRecord {
+    let record: VaultRecord = s.records->remove_at(at)
+    for it in record.indexed {
+        let index: ?usize = s.index_at(it.index)
+        if index == null {
+            continue
+        }
+        let place: usize = s.seek(index, it.key, record.key, false)
+        if place < s.indexes[index].entries.len() {
+            s.indexes[index].entries->remove_at(place)
+        }
+    }
+    return record
+}
+
+// There is none with its key.
+pub fn (s: mut VaultStore)->put_record(record: own VaultRecord) {
+    for it in record.indexed {
+        s->add_entry(it.index, it.key, record.key)
+    }
+    let at: usize = s.seek(null, record.key, null, false)
+    s.records->insert_at(at, own record)
+}
+
+fn (s: mut VaultStore)->add_entry(id: u32, key: VaultKey, primary: VaultKey) {
+    let index: ?usize = s.index_at(id)
+    if index != null {
+        let place: usize = s.seek(index, key, primary, false)
+        s.indexes[index].entries->insert_at(
+            place,
+            IndexEntry{ key: key.clone(), primary: primary.clone() },
+        )
+    }
+}
+
+// Gives a record its keys in a new index; false when one belongs to another record already.
+pub fn (s: mut VaultStore)->index_record(at: usize, keys: own List<IndexedKey>) bool {
+    let probe = VaultRecord{
+        key: s.records[at].key.clone(),
+        value: Parcel{ .. },
+        indexed: own keys,
+    }
+    if s.conflict(probe) != null {
+        return false
+    }
+    for it in probe.indexed {
+        s->add_entry(it.index, it.key, probe.key)
+        s.records[at].indexed->push(it.clone())
+    }
+    return true
+}
+
+// What a store and its indexes hold.
+pub struct StoreRows {
+    pub records: List<VaultRecord>,
+    pub entries: List<IndexRows>,
+}
+
+pub struct IndexRows {
+    pub index: u32,
+    pub entries: List<IndexEntry>,
+}
+
+pub fn (s: mut VaultStore)->take_rows() StoreRows {
+    var rows = StoreRows{
+        records: mem::replace(mut s.records, List<VaultRecord>.new()),
+        entries: List<IndexRows>.new(),
+    }
+    for it in mut s.indexes {
+        let entries: List<IndexEntry> = mem::replace(mut it.entries, List<IndexEntry>.new())
+        rows.entries->push(IndexRows{ index: it.id, entries: own entries })
+    }
+    return rows
+}
+
+fn (s: mut VaultStore)->put_rows(rows: own StoreRows) {
+    var back: StoreRows = own rows
+    s.records = mem::replace(mut back.records, List<VaultRecord>.new())
+    for it in mut back.entries {
+        let at: ?usize = s.index_at(it.index)
+        if at != null {
+            s.indexes[at].entries = mem::replace(mut it.entries, List<IndexEntry>.new())
+        }
+    }
+}
+
+// The name of a unique index that has one of the keys already, for another record.
+pub fn (s: VaultStore).conflict(record: VaultRecord) ?String in s {
+    for it in record.indexed {
+        let index: ?usize = s.index_at(it.index)
+        if index == null || !s.indexes[index].unique {
+            continue
+        }
+        let place: usize = s.seek(index, it.key, null, false)
+        let entries: []IndexEntry = s.indexes[index].entries
+        if (
+            place < entries.len()
+            && entries[place].key == it.key
+            && entries[place].primary != record.key
+        ) {
+            return s.indexes[index].name
+        }
+    }
+    return null
+}
+
+// A key that a script gave moves the generator on.
+pub fn (s: mut VaultStore)->pass_key(key: VaultKey) {
+    if !s.makes_keys || key.bytes[0] != KEY_NUMBER {
+        return
+    }
+    var r = KeyReader{ bytes: key.bytes.clone(), at: 1 }
+    let value: f64 = r->number()
+    if value < f64(s.next_key) {
+        return
+    }
+    if value >= f64(LAST_KEY) {
+        s.next_key = LAST_KEY + 1
+    } else {
+        s.next_key = u64(math::floor(value)) + 1
+    }
+}
+
+// The largest key that a generator makes.
+pub const LAST_KEY: u64 = 9_007_199_254_740_992
+
+// ---- the way back -----------------------------------------------------------------------------------------------------------------------
+
+// How to undo one change of a transaction.
+pub enum VaultUndo {
+    RecordPut {
+        store: u32,
+        key: VaultKey,
+    },
+    RecordTaken {
+        store: u32,
+        record: VaultRecord,
+    },
+    Cleared {
+        store: u32,
+        rows: StoreRows,
+    },
+    KeyMade {
+        store: u32,
+        next: u64,
+    },
+    StoreMade {
+        store: u32,
+    },
+    StoreRemoved {
+        store: u32,
+    },
+    StoreDropped {
+        data: VaultStore,
+    },
+    StoreNamed {
+        store: u32,
+        name: String,
+    },
+    IndexMade {
+        store: u32,
+        index: u32,
+    },
+    IndexRemoved {
+        store: u32,
+        index: u32,
+    },
+    IndexDropped {
+        store: u32,
+        data: VaultIndex,
+    },
+    IndexNamed {
+        store: u32,
+        index: u32,
+        name: String,
+    },
+    Version {
+        version: u64,
+    },
+}
+
+pub fn (d: VaultDatabase).store_at(id: u32) ?usize {
+    return d.stores.index_where(fn(it: VaultStore) bool {
+        return it.id == id
+    })
+}
+
+pub fn (d: mut VaultDatabase)->undo(step: own VaultUndo) {
+    match step {
+        VaultUndo.StoreDropped => {
+            d.stores->push(own step.data)
+            return
+        }
+        VaultUndo.Version => {
+            d.version = step.version
+            return
+        }
+        _ => {}
+    }
+    let at: ?usize = d.store_at(step.store_id())
+    if at == null {
+        return
+    }
+    let store: mut VaultStore = mut d.stores[at]
+    match step {
+        VaultUndo.RecordPut => {
+            let place: ?usize = store.record_at(step.key)
+            if place != null {
+                store->take_record(place)
+            }
+        }
+        VaultUndo.RecordTaken => store->put_record(own step.record)
+        VaultUndo.Cleared => store->put_rows(own step.rows)
+        VaultUndo.KeyMade => store.next_key = step.next
+        VaultUndo.StoreMade => d.stores->remove_at(at)
+        VaultUndo.StoreRemoved => store.removed = false
+        VaultUndo.StoreNamed => store.name = step.name.clone()
+        VaultUndo.IndexMade => {
+            let id: u32 = step.index
+            store.indexes->keep_where(fn(it: VaultIndex) bool {
+                return it.id != id
+            })
+        }
+        VaultUndo.IndexRemoved => {
+            let place: ?usize = store.index_at(step.index)
+            if place != null {
+                store.indexes[place].removed = false
+            }
+        }
+        VaultUndo.IndexDropped => store.indexes->push(own step.data)
+        VaultUndo.IndexNamed => {
+            let place: ?usize = store.index_at(step.index)
+            if place != null {
+                store.indexes[place].name = step.name.clone()
+            }
+        }
+        _ => {}
+    }
+}
+
+fn (u: VaultUndo).store_id() u32 {
+    match u {
+        VaultUndo.RecordPut => return u.store
+        VaultUndo.RecordTaken => return u.store
+        VaultUndo.Cleared => return u.store
+        VaultUndo.KeyMade => return u.store
+        VaultUndo.StoreMade => return u.store
+        VaultUndo.StoreRemoved => return u.store
+        VaultUndo.StoreDropped => return u.data.id
+        VaultUndo.StoreNamed => return u.store
+        VaultUndo.IndexMade => return u.store
+        VaultUndo.IndexRemoved => return u.store
+        VaultUndo.IndexDropped => return u.store
+        VaultUndo.IndexNamed => return u.store
+        VaultUndo.Version => return 0
+    }
+}

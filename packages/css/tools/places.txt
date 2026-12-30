@@ -1,0 +1,49 @@
+# What rules may set on `::first-letter`, `::first-line` and `::marker` in Chromium 145, asked of it property by property; the
+# rest of such a rule is nothing. Custom properties always count. `text-indent` and those of `text-align` are among the marker's for
+# the sheet of the browser, whose own are `!important`.
+
+letter:
+background-attachment background-blend-mode background-clip background-color background-image background-origin
+background-position-x background-position-y background-repeat background-size border-block-end-color
+border-block-end-style border-block-end-width border-block-start-color border-block-start-style
+border-block-start-width border-bottom-color border-bottom-left-radius border-bottom-right-radius border-bottom-style
+border-bottom-width border-end-end-radius border-end-start-radius border-image-outset border-image-repeat
+border-image-slice border-image-source border-image-width border-inline-end-color border-inline-end-style
+border-inline-end-width border-inline-start-color border-inline-start-style border-inline-start-width
+border-left-color border-left-style border-left-width border-right-color border-right-style border-right-width
+border-start-end-radius border-start-start-radius border-top-color border-top-left-radius border-top-right-radius
+border-top-style border-top-width box-shadow color corner-bottom-left-shape corner-bottom-right-shape
+corner-end-end-shape corner-end-start-shape corner-start-end-shape corner-start-start-shape corner-top-left-shape
+corner-top-right-shape float font-family font-feature-settings font-kerning font-optical-sizing font-palette font-size
+font-size-adjust font-stretch font-style font-synthesis-small-caps font-synthesis-style font-synthesis-weight
+font-variant-alternates font-variant-caps font-variant-east-asian font-variant-emoji font-variant-ligatures
+font-variant-numeric font-variant-position font-variation-settings font-weight initial-letter letter-spacing
+line-height margin-block-end margin-block-start margin-bottom margin-inline-end margin-inline-start margin-left
+margin-right margin-top opacity padding-bottom padding-left padding-right padding-top text-decoration-color
+text-decoration-line text-decoration-skip-ink text-decoration-style text-decoration-thickness text-justify text-shadow
+text-transform text-underline-offset text-underline-position vertical-align visibility word-spacing
+-webkit-border-horizontal-spacing -webkit-border-image -webkit-border-vertical-spacing -webkit-font-smoothing
+
+line:
+background-attachment background-blend-mode background-clip background-color background-image background-origin
+background-position-x background-position-y background-repeat background-size box-shadow color font-family
+font-feature-settings font-kerning font-optical-sizing font-palette font-size font-size-adjust font-stretch font-style
+font-synthesis-small-caps font-synthesis-style font-synthesis-weight font-variant-alternates font-variant-caps
+font-variant-east-asian font-variant-emoji font-variant-ligatures font-variant-numeric font-variant-position
+font-variation-settings font-weight letter-spacing line-height opacity ruby-position text-decoration-color
+text-decoration-line text-decoration-skip-ink text-decoration-style text-decoration-thickness text-justify text-shadow
+text-transform text-underline-offset text-underline-position vertical-align visibility word-spacing
+-webkit-font-smoothing
+
+marker:
+animation-composition animation-delay animation-direction animation-duration animation-fill-mode
+animation-iteration-count animation-name animation-play-state animation-range-end animation-range-start
+animation-timeline animation-timing-function color content cursor direction font-family font-feature-settings
+font-kerning font-optical-sizing font-palette font-size font-size-adjust font-stretch font-style
+font-synthesis-small-caps font-synthesis-style font-synthesis-weight font-variant-alternates font-variant-caps
+font-variant-east-asian font-variant-emoji font-variant-ligatures font-variant-numeric font-variant-position
+font-variation-settings font-weight hyphens letter-spacing line-break line-height overflow-wrap tab-size text-align
+text-align-last text-combine-upright text-decoration-skip-ink text-emphasis-color text-emphasis-position
+text-emphasis-style text-indent text-orientation text-shadow text-transform text-wrap-style transition-behavior
+transition-delay transition-duration transition-property transition-timing-function unicode-bidi word-break
+word-spacing -webkit-text-orientation

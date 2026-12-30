@@ -1,0 +1,180 @@
+transition get_currentTime	no
+transition set_currentTime	no
+transition get_startTime	no
+transition set_startTime	no
+transition get_playState	flushes
+transition get_pending	no
+transition get_rate	no
+transition set_rate	no
+transition update_rate	no
+transition play	no
+transition pause	no
+transition reverse	no
+transition finish	no
+transition cancel	no
+transition commit	flushes
+transition persist	no
+transition replace	no
+transition ready	no
+transition finished	no
+transition effect	no
+transition set_effect	no
+transition timeline	no
+transition set_timeline	no
+transition name	no
+transition id	no
+transition onfinish	no
+transition progress	no
+transition target	no
+transition timing	no
+transition computed	no
+transition update	no
+transition update2	no
+transition frames	no
+transition set_frames	no
+transition composite	no
+transition set_composite	no
+transition pseudo	no
+transition set_target	no
+transition doc	flushes
+transition clock	no
+transition element	flushes
+transition child	flushes
+transition animate	no
+transition effect2	no
+transition nothing	no
+animation get_currentTime	no
+animation set_currentTime	no
+animation get_startTime	no
+animation set_startTime	no
+animation get_playState	flushes
+animation get_pending	flushes
+animation get_rate	no
+animation set_rate	no
+animation update_rate	no
+animation play	no
+animation pause	no
+animation reverse	no
+animation finish	no
+animation cancel	no
+animation commit	flushes
+animation persist	no
+animation replace	no
+animation ready	flushes
+animation finished	no
+animation effect	no
+animation set_effect	no
+animation timeline	no
+animation set_timeline	no
+animation name	no
+animation id	no
+animation onfinish	no
+animation progress	no
+animation target	no
+animation timing	flushes
+animation computed	no
+animation update	no
+animation update2	no
+animation frames	flushes
+animation set_frames	no
+animation composite	no
+animation set_composite	no
+animation pseudo	no
+animation set_target	no
+animation doc	flushes
+animation clock	no
+animation element	flushes
+animation child	flushes
+animation animate	no
+animation effect2	no
+animation nothing	no
+script get_currentTime	no
+script set_currentTime	no
+script get_startTime	no
+script set_startTime	no
+script get_playState	no
+script get_pending	no
+script get_rate	no
+script set_rate	no
+script update_rate	no
+script play	no
+script pause	no
+script reverse	no
+script finish	no
+script cancel	no
+script commit	flushes
+script persist	no
+script replace	no
+script ready	no
+script finished	no
+script effect	no
+script set_effect	no
+script timeline	no
+script set_timeline	no
+script name	no
+script id	no
+script onfinish	no
+script progress	no
+script target	no
+script timing	no
+script computed	no
+script update	no
+script update2	no
+script frames	no
+script set_frames	no
+script composite	no
+script set_composite	no
+script pseudo	no
+script set_target	no
+script doc	flushes
+script clock	no
+script element	flushes
+script child	flushes
+script animate	no
+script effect2	no
+script nothing	no
+script value get_currentTime	no
+script value set_currentTime	no
+script value get_startTime	no
+script value set_startTime	no
+script value get_playState	no
+script value get_pending	no
+script value get_rate	no
+script value set_rate	no
+script value update_rate	no
+script value play	no
+script value pause	no
+script value reverse	no
+script value finish	no
+script value cancel	no
+script value commit	flushes
+script value persist	no
+script value replace	no
+script value ready	no
+script value finished	no
+script value effect	no
+script value set_effect	no
+script value timeline	no
+script value set_timeline	no
+script value name	no
+script value id	no
+script value onfinish	no
+script value progress	no
+script value target	no
+script value timing	no
+script value computed	no
+script value update	no
+script value update2	no
+script value frames	no
+script value set_frames	no
+script value composite	no
+script value set_composite	no
+script value pseudo	no
+script value set_target	no
+script value doc	flushes
+script value clock	no
+script value element	flushes
+script value child	flushes
+script value animate	no
+script value effect2	no
+script value nothing	no

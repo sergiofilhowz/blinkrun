@@ -1,0 +1,1147 @@
+// Texts of drawings: `x`, `y`, `dx`, `dy`, `rotate`, `textLength` and `text-anchor` as Blink's
+// `SvgTextLayoutAlgorithm` applies them. They are measured with the page, at the size they are seen
+// in, and kept until their `svg` changes.
+
+import css
+import dom
+import dom::names
+import gfx
+import gfx::raster
+import std
+import std::math
+
+// Characters that stand together, in the units of their text. The box is the font's height around
+// the baseline, turned about (x, y) by `turn` degrees.
+pub struct DrawnPiece implements std::Equality {
+    // The text node, and the bytes of its data.
+    pub node: dom::NodeId,
+    pub start: u32,
+    pub end: u32,
+    pub x: f32,
+    // Of the baseline that the text is aligned by; `drop` further down is the one of the letters.
+    pub y: f32,
+    pub drop: f32,
+    pub w: f32,
+    pub ascent: f32,
+    pub descent: f32,
+    pub turn: f32,
+    // How `lengthAdjust` stretches the glyphs.
+    pub stretch: f32,
+    // What `gfx::TextOptions.latin` was when the glyphs were measured.
+    pub latin: bool,
+    // The box and what the glyphs reach beyond it.
+    ink: raster::Rect,
+}
+
+// What layout keeps of a page's drawings, by element.
+pub struct Drawn {
+    // By `text` element.
+    pub texts: Map<dom::NodeId, List<DrawnPiece>>,
+    // What of them stands past the ends of its path: it isn't drawn, but counts in the boxes of its
+    // elements.
+    lost: Map<dom::NodeId, List<DrawnPiece>>,
+    // The sizes of the pictures that `image` elements show.
+    pub naturals: Map<dom::NodeId, Natural>,
+    // The drawings with texts, by box, and the matrix each was measured at; null before.
+    grounds: Map<BoxId, ?Affine>,
+    // Those with a text along a path that isn't in the same drawing: nothing here tells when that
+    // changes.
+    borrowers: Set<BoxId>,
+}
+
+fn Drawn.new() Drawn {
+    return Drawn{
+        texts: Map<dom::NodeId, List<DrawnPiece>>.new(),
+        lost: Map<dom::NodeId, List<DrawnPiece>>.new(),
+        naturals: Map<dom::NodeId, Natural>.new(),
+        grounds: Map<BoxId, ?Affine>.new(),
+        borrowers: Set<BoxId>.new(),
+    }
+}
+
+// Values that attributes give to single characters, counted from the start of the text.
+struct Givens {
+    x: List<?f32>,
+    y: List<?f32>,
+    dx: List<?f32>,
+    dy: List<?f32>,
+    turns: List<?f32>,
+}
+
+struct Lengthened {
+    node: dom::NodeId,
+    from: usize,
+    to: usize,
+    length: f32,
+    glyphs: bool,
+}
+
+// The characters of a `textPath`.
+struct AlongPath {
+    node: dom::NodeId,
+    from: usize,
+    to: usize,
+}
+
+struct DrawnGlyph {
+    node: dom::NodeId,
+    start: u32,
+    end: u32,
+}
+
+struct TextGatherer {
+    // One entry a character, with the bytes of its data.
+    glyphs: List<DrawnGlyph>,
+    givens: Givens,
+    lengths: List<Lengthened>,
+    paths: List<AlongPath>,
+    // Whether the element at hand is in a `textPath`, and the characters that such elements give an
+    // `x`.
+    on_path: bool,
+    placed: Set<usize>,
+    after_space: bool,
+}
+
+fn put_given(list: mut List<?f32>, at: usize, value: f32) {
+    for list.len() <= at {
+        list->push(null)
+    }
+    list[at] = value
+}
+
+fn given_at(list: List<?f32>, at: usize) ?f32 {
+    if at < list.len() {
+        return list[at]
+    }
+    return null
+}
+
+fn (g: mut TextGatherer)->note(which: usize, at: usize, value: f32) {
+    match which {
+        0 => put_given(mut g.givens.x, at, value)
+        1 => put_given(mut g.givens.y, at, value)
+        2 => put_given(mut g.givens.dx, at, value)
+        3 => put_given(mut g.givens.dy, at, value)
+        _ => put_given(mut g.givens.turns, at, value)
+    }
+}
+
+fn (g: mut TextGatherer)->gather(
+    d: dom::Dom,
+    source: StyleSource,
+    node: dom::NodeId,
+    w: f32,
+    h: f32,
+) {
+    let s: css::Style = source.style(source.style_of(node))
+    let from: usize = g.glyphs.len()
+    var last_turn: ?f32 = null
+    var turns: usize = 0
+    for which, name in [_]dom::Atom([
+        names::TAG_X,
+        names::TAG_Y,
+        names::DX,
+        names::DY,
+        names::ROTATE,
+    ]) {
+        let text: ?String = d.attribute(node, name)
+        if text == null || d.node(node).name == names::CAMEL_TEXT_PATH {
+            continue
+        }
+        let base: f32
+        if which == 1 || which == 3 {
+            base = h
+        } else {
+            base = w
+        }
+        for i, one in parts(text, true) {
+            let v: ?f32 = drawn_length(one, base, s.font_size / s.zoom)
+            if v != null {
+                g->note(which, from + i, v)
+                if which == 0 && g.on_path {
+                    g.placed->add(from + i)
+                }
+                if which == 4 {
+                    last_turn = v
+                    turns = i + 1
+                }
+            }
+        }
+    }
+    let collapses: bool = (
+        s.white_space_collapse == css::WhiteSpaceCollapse.Collapse
+        || s.white_space_collapse == css::WhiteSpaceCollapse.PreserveBreaks
+    )
+    let begins_path: bool = d.node(node).name == names::CAMEL_TEXT_PATH && !g.on_path
+    if begins_path {
+        g.on_path = true
+    }
+    var child: dom::NodeId = d.node(node).first_child
+    for child != 0 {
+        let it: dom::Node = d.node(child)
+        if d.is_text(child) {
+            g->gather_text(it.data, child, collapses)
+        } else if (
+            (
+                it.name == names::TSPAN
+                || it.name == names::TAG_A
+                || (it.name == names::CAMEL_TEXT_PATH && !g.on_path)
+            )
+            && it.kind == dom::NodeKind.Element
+            && source.style_of(child) != 0
+        ) {
+            g->gather(d, source, child, w, h)
+        }
+        child = it.next
+    }
+    if begins_path {
+        g.on_path = false
+        g->end_path(node, from)
+    }
+    // The last turn goes for the rest of the characters.
+    if last_turn != null {
+        for i in (from + turns)..<g.glyphs.len() {
+            if given_at(g.givens.turns, i) == null {
+                put_given(mut g.givens.turns, i, last_turn)
+            }
+        }
+    }
+    let told: ?String = d.attribute(node, names::CAMEL_TEXT_LENGTH)
+    if told != null && g.glyphs.len() > from {
+        let length: f32 = drawn_length(told, w, s.font_size / s.zoom) ?? 0.0
+        if length > 0.0 {
+            g.lengths->push(
+                Lengthened{
+                    node: node,
+                    from: from,
+                    to: g.glyphs.len(),
+                    length: length,
+                    glyphs: (d.attribute(node, names::CAMEL_LENGTH_ADJUST) ?? "")
+                    == "spacingAndGlyphs",
+                },
+            )
+        }
+    }
+}
+
+// The path says where its characters are across it. Along it they begin at 0.
+fn (g: mut TextGatherer)->end_path(node: dom::NodeId, from: usize) {
+    let to: usize = g.glyphs.len()
+    if to == from {
+        return
+    }
+    g.paths->push(AlongPath{ node: node, from: from, to: to })
+    for i in from..<math::min(to, g.givens.y.len()) {
+        g.givens.y[i] = null
+    }
+    if given_at(g.givens.x, from) == null {
+        put_given(mut g.givens.x, from, 0.0)
+    }
+}
+
+// The `textPath` that a character stands on: its index in `paths`.
+fn (g: TextGatherer).path_of(glyph: usize) ?usize {
+    for i, one in g.paths {
+        if glyph >= one.from && glyph < one.to {
+            return i
+        }
+    }
+    return null
+}
+
+fn (g: mut TextGatherer)->gather_text(data: String, node: dom::NodeId, collapses: bool) {
+    var i: usize = 0
+    for i < data.len() {
+        let b: u8 = data[i]
+        var size: usize = 1
+        if b >= 0xF0 {
+            size = 4
+        } else if b >= 0xE0 {
+            size = 3
+        } else if b >= 0xC0 {
+            size = 2
+        }
+        size = math::min(size, data.len() - i)
+        let blank: bool = dom::is_html_space(b)
+        if !(blank && collapses && g.after_space) {
+            g.glyphs->push(DrawnGlyph{ node: node, start: u32(i), end: u32(i + size) })
+        }
+        g.after_space = blank && collapses
+        i += size
+    }
+}
+
+// The characters of a `text` element that take part, in order.
+fn TextGatherer.of(d: dom::Dom, source: StyleSource, node: dom::NodeId, at: Spot) TextGatherer {
+    var g = TextGatherer{
+        glyphs: List<DrawnGlyph>.new(),
+        givens: Givens{
+            x: List<?f32>.new(),
+            y: List<?f32>.new(),
+            dx: List<?f32>.new(),
+            dy: List<?f32>.new(),
+            turns: List<?f32>.new(),
+        },
+        lengths: List<Lengthened>.new(),
+        paths: List<AlongPath>.new(),
+        on_path: false,
+        placed: Set<usize>.new(),
+        after_space: true,
+    }
+    g->gather(d, source, node, at.w, at.h)
+    // A space at the end takes no room.
+    if g.after_space && g.glyphs.len() > 0 {
+        g.glyphs->pop()
+        if g.paths.len() > 0 {
+            let last: mut AlongPath = mut g.paths[g.paths.len() - 1]
+            last.to = math::min(last.to, g.glyphs.len())
+        }
+    }
+    return g
+}
+
+// A piece while it finds its place: Blink's `SvgPerCharacterInfo`, in px of the screen.
+struct Placed {
+    glyph: usize,
+    count: usize,
+    ink: raster::Rect,
+    x: f32,
+    y: f32,
+    shift: f32,
+    w: f32,
+    stretch: f32,
+    is_long: bool,
+    chunk: bool,
+    turn: f32,
+    // Of a `textPath`, where the path is no more.
+    hidden: bool,
+}
+
+fn (l: mut Layout)->write_text(
+    d: dom::Dom,
+    source: StyleSource,
+    fonts: mut Fonts,
+    node: dom::NodeId,
+    at: Spot,
+) {
+    let g: TextGatherer = TextGatherer.of(d, source, node, at)
+    var out = List<DrawnPiece>.new()
+    var lost = List<DrawnPiece>.new()
+    l.drawn.lost->remove(node)
+    let k = f32(at.matrix.scale())
+    if g.glyphs.len() == 0 || k <= 0.0 || !math::is_finite(k) {
+        l.drawn.texts->put(node, own out)
+        return
+    }
+    // Where a piece begins: at a given place, in another node, and at every character that a
+    // `textLength` spreads.
+    let count: usize = g.glyphs.len()
+    var starts = List<bool>.filled(count, false)
+    for i in 0..<count {
+        starts[i] = (
+            i == 0
+            || g.glyphs[i].node != g.glyphs[i - 1].node
+            || given_at(g.givens.x, i) != null
+            || given_at(g.givens.y, i) != null
+            || (given_at(g.givens.dx, i) != null)
+            || (given_at(g.givens.dy, i) != null)
+            || (given_at(g.givens.turns, i) != null)
+        )
+    }
+    for one in g.lengths {
+        if one.glyphs {
+            continue
+        }
+        for i in one.from..<math::min(one.to + 1, count) {
+            starts[i] = true
+        }
+    }
+    for one in g.paths {
+        for i in one.from..<math::min(one.to + 1, count) {
+            starts[i] = true
+        }
+    }
+    let latin: bool = g.is_latin(d, source)
+    let sizes: List<MeasuredGlyph> = fonts->measure_text(d, source, g, k)
+    var pieces = List<Placed>.new()
+    var pen: f32 = 0.0
+    var dx: f32 = 0.0
+    var dy: f32 = 0.0
+    var i: usize = 0
+    for i < count {
+        var end: usize = i + 1
+        for end < count && !starts[end] {
+            end += 1
+        }
+        var w: f32 = 0.0
+        var ink: raster::Rect = NOWHERE
+        for c in i..<end {
+            ink = with_ink(ink, sizes[c].ink, w)
+            w += sizes[c].w
+        }
+        w = f32(lu_ceil(w)) / 64.0
+        let x: ?f32 = given_at(g.givens.x, i)
+        let y: ?f32 = given_at(g.givens.y, i)
+        let path: ?usize = g.path_of(i)
+        let begins_path: bool = path != null && g.paths[path].from == i
+        if x != null || i == 0 {
+            dx = 0.0
+        }
+        if y != null || begins_path {
+            dy = 0.0
+        }
+        let is_chunk: bool
+        if path != null {
+            is_chunk = begins_path || g.placed.contains(i)
+        } else {
+            is_chunk = i == 0 || x != null || y != null
+        }
+        dx += given_at(g.givens.dx, i) ?? 0.0
+        dy += given_at(g.givens.dy, i) ?? 0.0
+        pieces->push(
+            Placed{
+                glyph: i,
+                count: end - i,
+                ink: ink,
+                x: pen + dx * k,
+                y: dy * k,
+                shift: 0.0,
+                w: w,
+                stretch: 1.0,
+                is_long: false,
+                chunk: is_chunk,
+                turn: given_at(g.givens.turns, i) ?? 0.0,
+                hidden: false,
+            },
+        )
+        pen += w
+        i = end
+    }
+    for one in g.lengths {
+        stretch_pieces(mut pieces, one, k)
+    }
+    // Given places move all that follows.
+    pen = 0.0
+    var move_x: f32 = 0.0
+    var move_y: f32 = 0.0
+    for p in 0..<pieces.len() {
+        let it: mut Placed = mut pieces[p]
+        let x: ?f32 = given_at(g.givens.x, it.glyph)
+        let y: ?f32 = given_at(g.givens.y, it.glyph)
+        if x != null {
+            move_x = x * k - pen - it.shift
+        } else if p == 0 {
+            move_x = -it.shift
+        }
+        let path: ?usize = g.path_of(it.glyph)
+        if y != null {
+            move_y = y * k
+        } else if path != null && g.paths[path].from == it.glyph {
+            move_y = 0.0
+        }
+        pen += it.natural_width()
+        it.x += move_x
+        it.y += move_y
+    }
+    l.anchor_pieces(d, source, g, mut pieces)
+    Drawings{ layout: l, dom: d }.bend_pieces(source, g, mut pieces, at, k)
+    let t: css::StyleTables = source.tables()
+    for it in pieces {
+        let first: DrawnGlyph = g.glyphs[it.glyph]
+        let s: css::Style = source.style(source.style_of(d.flat_parent(first.node)))
+        let m: FontMetrics = fonts->metrics(fonts->scaled_key(s, t, k))
+        let drop: f32 = m.baseline_drop(t.texts[usize(s.dominant_baseline)])
+        // From the start of the baseline that the text is aligned by.
+        var ink = raster::Rect{
+            left: 0.0,
+            top: drop - m.ascent,
+            right: it.w,
+            bottom: drop + m.descent,
+        }
+        if !it.ink.is_empty() {
+            ink.left = math::min(ink.left, it.ink.left * it.stretch)
+            ink.top = math::min(ink.top, it.ink.top + drop)
+            ink.right = math::max(ink.right, it.ink.right * it.stretch)
+            ink.bottom = math::max(ink.bottom, it.ink.bottom + drop)
+        }
+        let piece = DrawnPiece{
+            node: first.node,
+            start: first.start,
+            end: g.glyphs[it.glyph + it.count - 1].end,
+            x: it.x / k,
+            y: it.y / k,
+            drop: drop / k,
+            w: it.w / k,
+            ascent: m.ascent / k,
+            descent: m.descent / k,
+            turn: it.turn,
+            stretch: it.stretch,
+            latin: latin,
+            ink: raster::Rect{
+                left: ink.left / k,
+                top: ink.top / k,
+                right: ink.right / k,
+                bottom: ink.bottom / k,
+            },
+        }
+        if it.hidden {
+            lost->push(piece)
+        } else {
+            out->push(piece)
+        }
+    }
+    if lost.len() > 0 {
+        l.drawn.lost->put(node, own lost)
+    }
+    l.drawn.texts->put(node, own out)
+}
+
+fn (p: Placed).natural_width() f32 {
+    return p.w / p.stretch
+}
+
+// The font of a style as it is seen at `k` times its size.
+pub fn (f: mut Fonts)->scaled_key(s: css::Style, t: css::StyleTables, k: f32) FontKey {
+    var key: FontKey = f->key(s, t)
+    key.size = f32.to_bits(f32(math::max(f64(s.font_size / s.zoom) * f64(k), 0.0)))
+    return key
+}
+
+// A character as measured: how far the pen goes, and the box around its glyphs with the pen at 0.
+struct MeasuredGlyph {
+    w: f32,
+    ink: raster::Rect,
+    // False when an earlier character's glyph stands for this one too.
+    leads: bool,
+}
+
+// What a font is asked for, for some characters of a text.
+struct Lettering {
+    key: FontKey,
+    options: gfx::TextOptions,
+}
+
+fn (f: mut Fonts)->lettering(
+    d: dom::Dom,
+    source: StyleSource,
+    node: dom::NodeId,
+    latin: bool,
+    k: f32,
+) Lettering {
+    let s: css::Style = source.style(source.style_of(d.flat_parent(node)))
+    let key: FontKey = f->scaled_key(s, source.tables(), k)
+    return Lettering{
+        key: key,
+        options: key.options(
+            s.direction == css::Direction.Rtl,
+            latin,
+            s.letter_spacing * k / s.zoom,
+            s.word_spacing * k / s.zoom,
+        ),
+    }
+}
+
+// As `InlineItems.latin`.
+fn (g: TextGatherer).is_latin(d: dom::Dom, source: StyleSource) bool {
+    var node: dom::NodeId = 0
+    for c in g.glyphs {
+        if d.node(c.node).data[usize(c.start)] > 0xC3 {
+            return false
+        }
+        if c.node != node {
+            node = c.node
+            let s: css::Style = source.style(source.style_of(d.flat_parent(node)))
+            if s.direction == css::Direction.Rtl {
+                return false
+            }
+        }
+    }
+    return true
+}
+
+// Measures all characters. A font sees its neighbours of the same font, in other elements too, up
+// to where one is given a place of its own.
+fn (fonts: mut Fonts)->measure_text(
+    d: dom::Dom,
+    source: StyleSource,
+    g: TextGatherer,
+    k: f32,
+) List<MeasuredGlyph> {
+    var out = List<MeasuredGlyph>.new()
+    let latin: bool = g.is_latin(d, source)
+    let count: usize = g.glyphs.len()
+    var from: usize = 0
+    for from < count {
+        let mine: Lettering = fonts->lettering(d, source, g.glyphs[from].node, latin, k)
+        var to: usize = from + 1
+        for to < count && given_at(g.givens.x, to) == null && given_at(g.givens.y, to) == null {
+            if g.glyphs[to].node != g.glyphs[to - 1].node {
+                let next: Lettering = fonts->lettering(d, source, g.glyphs[to].node, latin, k)
+                if next.key != mine.key || next.options != mine.options {
+                    break
+                }
+            }
+            to += 1
+        }
+        fonts->measure_glyphs(d, g, mine, from, to, mut out)
+        from = to
+    }
+    return out
+}
+
+fn (fonts: mut Fonts)->measure_glyphs(
+    d: dom::Dom,
+    g: TextGatherer,
+    by: Lettering,
+    from: usize,
+    to: usize,
+    out: mut List<MeasuredGlyph>,
+) {
+    let base: usize = out.len()
+    var text = ""
+    // The character each byte belongs to.
+    var owner = List<usize>.new()
+    for i in from..<to {
+        let c: DrawnGlyph = g.glyphs[i]
+        let data: String = d.node(c.node).data
+        if dom::is_html_space(data[usize(c.start)]) {
+            text->append(" ")
+        } else {
+            text->append(data[usize(c.start)..<usize(c.end)])
+        }
+        for owner.len() < text.len() {
+            owner->push(base + i - from)
+        }
+        out->push(MeasuredGlyph{ w: 0.0, ink: NOWHERE, leads: false })
+    }
+    let system: mut ?gfx::FontSystem = mut fonts.system
+    if system == null {
+        for i in base..<out.len() {
+            out[i].w = fonts.advance * by.key.px()
+            out[i].leads = true
+        }
+        return
+    }
+    fonts.runs->clear()
+    system->shape(by.key.set, by.key.px(), text, by.options, mut fonts.runs)
+    for run in fonts.runs {
+        var one: gfx::GlyphRun = run.clone()
+        for glyph in run.glyphs {
+            one.glyphs->clear()
+            one.glyphs->push(glyph)
+            let it: mut MeasuredGlyph = mut out[owner[usize(glyph.cluster)]]
+            it.ink = with_ink(it.ink, system->ink_box(one), it.w)
+            it.w += glyph.advance
+            it.leads = true
+        }
+    }
+}
+
+// The box with that of a further glyph, whose pen stands at `pen`.
+fn with_ink(box: raster::Rect, one: raster::Rect, pen: f32) raster::Rect {
+    if one.is_empty() {
+        return box
+    }
+    let there = raster::Rect{
+        left: one.left + pen,
+        top: one.top,
+        right: one.right + pen,
+        bottom: one.bottom,
+    }
+    if box.is_empty() {
+        return there
+    }
+    return around_both(box, there) ?? there
+}
+
+// How far below the line a text is aligned by the baseline of its letters lies.
+pub fn (m: FontMetrics).baseline_drop(name: String) f32 {
+    match name {
+        "middle" => return m.x_height / 2.0
+        "central" => return (m.ascent - m.descent) / 2.0
+        "hanging" => return m.ascent * 0.8
+        "text-before-edge", "text-top" => return m.ascent
+        "text-after-edge", "text-bottom", "ideographic" => return -m.descent
+        "mathematical" => return m.ascent / 2.0
+        _ => return 0.0
+    }
+}
+
+// `textLength` of one element: spreads its characters, or stretches them.
+fn stretch_pieces(pieces: mut List<Placed>, by: Lengthened, k: f32) {
+    var from: usize = 0
+    for from < pieces.len() && pieces[from].glyph < by.from {
+        from += 1
+    }
+    var to: usize = from
+    var low: f32 = f32.INF
+    var high: f32 = -f32.INF
+    var free: u32 = 0
+    for to < pieces.len() && pieces[to].glyph < by.to {
+        low = math::min(low, pieces[to].x)
+        high = math::max(high, pieces[to].x + pieces[to].w)
+        free += u32(!pieces[to].is_long)
+        to += 1
+    }
+    if to == from {
+        return
+    }
+    let length: f32 = by.length * k
+    var shift: f32 = 0.0
+    if by.glyphs {
+        if low >= high {
+            return
+        }
+        let ratio: f32 = length / (high - low)
+        for i in from..<to {
+            let it: mut Placed = mut pieces[i]
+            let before: f32 = it.x
+            it.x = low + (it.x - low) * ratio
+            it.shift += it.x - before
+            if !it.is_long {
+                it.stretch = ratio
+                it.w *= ratio
+            }
+            it.is_long = true
+        }
+        shift = length - (high - low)
+    } else {
+        let step: f32
+        if free > 1 {
+            step = (length - (high - low)) / f32(free - 1)
+        } else {
+            step = 0.0
+        }
+        for i in from..<to {
+            let it: mut Placed = mut pieces[i]
+            it.x += shift
+            it.shift += shift
+            if !it.is_long {
+                shift += step
+            }
+            it.is_long = true
+        }
+    }
+    for i in to..<pieces.len() {
+        if pieces[i].chunk {
+            return
+        }
+        pieces[i].x += shift
+    }
+}
+
+// `text-anchor`: what hangs on one given place is aligned as one.
+fn (_: Layout).anchor_pieces(
+    d: dom::Dom,
+    source: StyleSource,
+    g: TextGatherer,
+    pieces: mut List<Placed>,
+) {
+    var from: usize = 0
+    for from < pieces.len() {
+        var to: usize = from + 1
+        let path: ?usize = g.path_of(pieces[from].glyph)
+        for (
+            to < pieces.len()
+            && !pieces[to].chunk
+            && (path == null || pieces[to].glyph < g.paths[path].to)
+        ) {
+            to += 1
+        }
+        var low: f32 = f32.INF
+        var high: f32 = -f32.INF
+        for i in from..<to {
+            low = math::min(low, pieces[i].x)
+            high = math::max(high, pieces[i].x + pieces[i].w)
+        }
+        let node: dom::NodeId = g.glyphs[pieces[from].glyph].node
+        let s: css::Style = source.style(source.style_of(d.flat_parent(node)))
+        let ltr: bool = s.direction == css::Direction.Ltr
+        let start: f32 = pieces[from].x
+        let shift: f32
+        if s.text_anchor == css::TextAnchor.Middle {
+            shift = start - (low + high) / 2.0
+        } else if (s.text_anchor == css::TextAnchor.Start) == ltr {
+            shift = start - low
+        } else {
+            shift = start - high
+        }
+        for i in from..<to {
+            pieces[i].x += shift
+        }
+        from = to
+    }
+}
+
+// Where a `textPath` takes its characters: Blink's `PathPositionMapper`.
+struct Bent {
+    path: raster::Path,
+    length: f32,
+    start: f32,
+}
+
+// How finely a path is measured for its text, `spot_at`: more roughly than for scripts.
+const FINE: f32 = 1.0
+
+fn (g: Drawings).bent(source: StyleSource, node: dom::NodeId, at: Spot) ?Bent {
+    let target: dom::NodeId = g.target(node)
+    if target == 0 || g.dom.node(target).name != names::PATH {
+        return null
+    }
+    let id: css::StyleId = source.style_in(at.copy, target)
+    if id == 0 {
+        return null
+    }
+    var there: Spot = at
+    there.matrix = UNMOVED
+    let line: ?raster::Path = g.outline(source, target, source.style(id), there)
+    if line == null {
+        return null
+    }
+    let path: raster::Path = line.mapped(g.step_in(source, target, there).matrix.narrow())
+    let length: f32 = path.length(FINE)
+    let mine: css::Style = source.style(source.style_in(at.copy, node))
+    let em: f32 = mine.font_size / mine.zoom
+    // `pathLength` says what the page takes the length for.
+    let told: ?f32 = drawn_length(g.dom.attribute(target, names::CAMEL_PATH_LENGTH) ?? "", 0.0, em)
+    let whole: f32
+    let scale: f32
+    if told == null || told < 0.0 {
+        whole = length
+        scale = 1.0
+    } else if told > 0.0 {
+        whole = told
+        scale = length / told
+    } else {
+        whole = 0.0
+        scale = 0.0
+    }
+    let start: ?f32 = drawn_length(
+        g.dom.attribute(node, names::CAMEL_START_OFFSET) ?? "",
+        whole,
+        em,
+    )
+    return Bent{ path: own path, length: length, start: (start ?? 0.0) * scale }
+}
+
+// `SvgTextLayoutAlgorithm::PositionOnPath`
+fn (g: Drawings).bend_pieces(
+    source: StyleSource,
+    all: TextGatherer,
+    pieces: mut List<Placed>,
+    at: Spot,
+    k: f32,
+) {
+    if all.paths.len() == 0 {
+        return
+    }
+    var bent: ?Bent = null
+    var current: ?usize = null
+    var is_after: bool = false
+    // How far the end of the path moves what follows it.
+    var x: f32 = 0.0
+    var y: f32 = 0.0
+    for i in 0..<pieces.len() {
+        let path: ?usize = all.path_of(pieces[i].glyph)
+        if path != null {
+            if current == null || current != path {
+                bent = g.bent(source, all.paths[path].node, at)
+            }
+            current = path
+            is_after = false
+            if bent == null {
+                pieces[i].hidden = true
+            } else {
+                pieces[i]->stand_on(bent, k)
+            }
+            continue
+        }
+        if current != null {
+            current = null
+            is_after = true
+            if bent != null {
+                let end: ?raster::PathSpot = bent.path.spot_at(bent.length, FINE)
+                x = 0.0
+                y = 0.0
+                if end != null {
+                    x = end.at.x * k - pieces[i].x
+                    y = end.at.y * k - pieces[i].y
+                }
+            } else {
+                // Blink looks for the character before from the wrong end.
+                let last: Placed = pieces[pieces.len() - 1]
+                x = last.x + last.w - pieces[i].x
+                y = last.y - pieces[i].y
+            }
+        }
+        if pieces[i].chunk {
+            is_after = false
+        }
+        if is_after {
+            pieces[i].x += x
+            pieces[i].y += y
+        }
+    }
+}
+
+fn (p: mut Placed)->stand_on(b: Bent, k: f32) {
+    let middle: f32 = (p.x + p.w / 2.0) / k + b.start
+    let spot: ?raster::PathSpot = b.path.spot_at(middle, FINE)
+    if middle < 0.0 || middle > b.length || spot == null {
+        p.hidden = true
+        p.x = -p.w / 2.0
+        return
+    }
+    let angle: f64 = math::atan2(f64(spot.way.y), f64(spot.way.x))
+    p.turn += f32(angle * 180.0 / math::PI)
+    // About the middle of the baseline.
+    let start: Point = Affine.spin(f64(p.turn)).apply(f64(-p.w / 2.0), f64(p.y))
+    p.x = spot.at.x * k + f32(start.x)
+    p.y = spot.at.y * k + f32(start.y)
+}
+
+// ---- when they are measured ---------------------------------------------------------------------
+
+// Whether a drawing has texts or pictures.
+fn has_drawn_contents(d: dom::Dom, top: dom::NodeId) bool {
+    var n: dom::NodeId = d.next_in_tree(top, top)
+    for n != 0 {
+        let name: dom::Atom = d.node(n).name
+        if name == names::TEXT || name == names::IMAGE {
+            return true
+        }
+        n = next_drawn(d, n, top)
+    }
+    return false
+}
+
+// Measures the texts and pictures of drawings that changed, or that are drawn in another size.
+fn (l: mut Layout)->write_drawings(
+    d: dom::Dom,
+    source: StyleSource,
+    contents: Contents,
+    fonts: mut Fonts,
+) {
+    for b in l.tree.drawings {
+        // Most are icons, which have nothing to measure.
+        if has_drawn_contents(d, l.tree.boxes[usize(b)].node) {
+            l.drawn.grounds->put(b, null)
+        } else {
+            l.drawn.grounds->remove(b)
+        }
+    }
+    l.tree.drawings->clear()
+    for b in l.drawn.borrowers.items() {
+        if l.drawn.grounds.contains(b) {
+            l.drawn.grounds->put(b, null)
+        }
+    }
+    l.drawn.borrowers->clear()
+    if l.drawn.grounds.len() == 0 {
+        return
+    }
+    let all: Map<BoxId, ?Affine> = l.drawn.grounds.clone()
+    for e in all.entries() {
+        let b: BoxId = e.key
+        if (
+            usize(b) >= l.tree.boxes.len() || d.node(l.tree.boxes[usize(b)].node).name != names::SVG
+        ) {
+            l.drawn.grounds->remove(b)
+            continue
+        }
+        let at: ?Spot = Drawings{ layout: l, dom: d }.ground(source, b)
+        if at == null || (e.value != null && e.value == at.matrix) {
+            continue
+        }
+        l.drawn.grounds->put(b, at.matrix)
+        let top: dom::NodeId = l.tree.boxes[usize(b)].node
+        var n: dom::NodeId = d.next_in_tree(top, top)
+        for n != 0 {
+            let name: dom::Atom = d.node(n).name
+            if d.is_element(n) && source.style_of(n) != 0 {
+                if name == names::TEXT {
+                    let there: ?Spot = Drawings{ layout: l, dom: d }.spot(source, n)
+                    if there != null {
+                        l->write_text(d, source, mut fonts, n, there)
+                    }
+                } else if name == names::CAMEL_TEXT_PATH {
+                    let path: dom::NodeId = Drawings{ layout: l, dom: d }.target(n)
+                    if path == 0 || !d.contains(top, path) {
+                        l.drawn.borrowers->add(b)
+                    }
+                } else if name == names::IMAGE {
+                    let natural: ?Natural = contents.naturals.get(n)
+                    if natural != null {
+                        l.drawn.naturals->put(n, natural)
+                    } else {
+                        l.drawn.naturals->remove(n)
+                    }
+                }
+            }
+            n = next_drawn(d, n, top)
+        }
+    }
+}
+
+// The box around the text of an element, in the units of its text.
+fn (g: Drawings).extent_of_text(node: dom::NodeId) ?raster::Rect {
+    var top: dom::NodeId = node
+    for top != 0 && g.dom.node(top).name != names::TEXT {
+        top = g.dom.flat_parent(top)
+    }
+    let pieces: ?List<DrawnPiece> = g.layout.drawn.texts.get(top)
+    if pieces == null {
+        return null
+    }
+    let lost: ?List<DrawnPiece> = g.layout.drawn.lost.get(top)
+    let out: ?raster::Rect = g.around_pieces(pieces, node, top, null)
+    if lost == null {
+        return out
+    }
+    return g.around_pieces(lost, node, top, out)
+}
+
+fn (g: Drawings).around_pieces(
+    pieces: List<DrawnPiece>,
+    node: dom::NodeId,
+    top: dom::NodeId,
+    around: ?raster::Rect,
+) ?raster::Rect {
+    var out: ?raster::Rect = around
+    for p in pieces {
+        if p.w > 0.0 && (node == top || g.dom.contains(node, p.node)) {
+            out = around_both(out, p.matrix().reach(p.ink))
+        }
+    }
+    return out
+}
+
+// A UTF-16 unit of a drawing's text, as its DOM counts them.
+pub struct DrawnCharacter implements std::Equality {
+    pub piece: DrawnPiece,
+    // The byte of the text node that its character starts at.
+    pub byte: u32,
+    // How far along the piece it starts and ends, in the units of the text.
+    pub from: f32,
+    pub to: f32,
+}
+
+// `SvgTextQuery`: the characters of a `text` element or a part of one that take part in layout, in
+// order. The halves of a pair, and characters that share a glyph, stand in one place. Nothing where
+// the element isn't laid out.
+pub fn (g: Drawings).characters(
+    source: StyleSource,
+    fonts: mut Fonts,
+    node: dom::NodeId,
+) List<DrawnCharacter> {
+    var out = List<DrawnCharacter>.new()
+    var top: dom::NodeId = node
+    for top != 0 && g.dom.node(top).name != names::TEXT {
+        top = g.dom.flat_parent(top)
+    }
+    let pieces: ?List<DrawnPiece> = g.layout.drawn.texts.get(top)
+    let at: ?Spot = g.spot(source, top)
+    if pieces == null || at == null {
+        return out
+    }
+    let k = f32(at.matrix.scale())
+    let all: TextGatherer = TextGatherer.of(g.dom, source, top, at)
+    let sizes: List<MeasuredGlyph> = fonts->measure_text(g.dom, source, all, k)
+    var i: usize = 0
+    for p in pieces {
+        let is_asked: bool = node == top || g.dom.contains(node, p.node)
+        for (
+            i < all.glyphs.len() && (all.glyphs[i].node != p.node || all.glyphs[i].start < p.start)
+        ) {
+            g.add_lost(all.glyphs[i], node, top, mut out)
+            i += 1
+        }
+        let first: usize = i
+        var pen: f32 = 0.0
+        for i < all.glyphs.len() && all.glyphs[i].node == p.node && all.glyphs[i].start < p.end {
+            // What one glyph, or several over each other, stand for.
+            var end: usize = i + 1
+            for (
+                end < all.glyphs.len()
+                && all.glyphs[end].node == p.node
+                && all.glyphs[end].start < p.end
+                && !sizes[end].leads
+            ) {
+                end += 1
+            }
+            let next: f32 = pen + sizes[i].w
+            var from: f32 = f32(lu_floor(pen)) / 64.0 * p.stretch / k
+            var to: f32 = f32(lu_ceil(next)) / 64.0 * p.stretch / k
+            let is_single: bool = i == first && all.glyphs[end - 1].end == p.end
+            if is_single {
+                from = 0.0
+                to = p.w
+            }
+            for c in all.glyphs[i..<end] {
+                if !is_asked {
+                    break
+                }
+                let one = DrawnCharacter{ piece: p, byte: c.start, from: from, to: to }
+                out->push(one)
+                if c.end - c.start == 4 {
+                    out->push(one)
+                }
+            }
+            pen = next
+            i = end
+        }
+    }
+    for i < all.glyphs.len() {
+        g.add_lost(all.glyphs[i], node, top, mut out)
+        i += 1
+    }
+    return out
+}
+
+// A character past the ends of its path counts, but is nowhere: all about it is 0.
+fn (g: Drawings).add_lost(
+    c: DrawnGlyph,
+    node: dom::NodeId,
+    top: dom::NodeId,
+    out: mut List<DrawnCharacter>,
+) {
+    if node != top && !g.dom.contains(node, c.node) {
+        return
+    }
+    let one = DrawnCharacter{
+        piece: DrawnPiece{
+            node: c.node,
+            start: c.start,
+            end: c.end,
+            x: 0.0,
+            y: 0.0,
+            drop: 0.0,
+            w: 0.0,
+            ascent: 0.0,
+            descent: 0.0,
+            turn: 0.0,
+            stretch: 1.0,
+            latin: false,
+            ink: NOWHERE,
+        },
+        byte: c.start,
+        from: 0.0,
+        to: 0.0,
+    }
+    out->push(one)
+    if c.end - c.start == 4 {
+        out->push(one)
+    }
+}
+
+// From the units about the start of a piece's baseline to those of its text.
+pub fn (p: DrawnPiece).matrix() Affine {
+    if p.turn == 0.0 {
+        return Affine.shift(f64(p.x), f64(p.y))
+    }
+    return Affine.spin(f64(p.turn)).then(Affine.shift(f64(p.x), f64(p.y)))
+}
+
+pub fn (p: DrawnPiece).box() raster::Rect {
+    return raster::Rect{ left: 0.0, top: p.drop - p.ascent, right: p.w, bottom: p.drop + p.descent }
+}

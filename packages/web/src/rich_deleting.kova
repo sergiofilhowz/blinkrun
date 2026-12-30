@@ -1,0 +1,743 @@
+import jsvm
+
+// Deleting in `contenteditable`: what is between two places goes, and the paragraphs it was in
+// join. The answers of Chromium that this follows are in `testdata/input/rich*.txt`.
+
+// Deletes what is between two places and tells where the caret goes. The look of what went stays
+// for the text typed next. `takes_links`: a link that goes as a whole takes its paragraph with it.
+fn (p: mut Page)->delete_span(
+    vm: mut jsvm::Vm,
+    from: Position,
+    to: Position,
+    root: u32,
+    takes_links: bool,
+) Position {
+    p->ensure_layout()
+    let near: Position = p.place_of_text(from, root)
+    let far: Position = p.place_of_text(to, root)
+    let start: Position = p.nearest_caret(near, root)
+    let end: Position = p.nearest_caret(far, root)
+    let first: Passage = p.passage_at(start, root)
+    let last: Passage = p.passage_at(end, root)
+    let a: u32 = p.offset_within(first, start)
+    let b: u32 = p.offset_within(last, end)
+    var left: Position = p.place_ending(first, a)
+    var right: Position = p.place_starting(last, b)
+    if p.is_after_box(near) {
+        left = near
+    }
+    if p.is_after_box(far) {
+        right = far
+    }
+    let table: u32 = p.whole_table(first, a, last, b, root)
+    if table != 0 {
+        left = p.before_node(table)
+        right = p.after_node(table)
+    }
+    if p.compare_places(left, right) >= 0 {
+        return left
+    }
+    let look: List<StyleValue> = p->look_that_stays(
+        p.place_starting(first, a),
+        p.place_ending(last, b),
+        root,
+    )
+    let holders: List<u32> = p.holders_of(p.place_starting(first, a).node, root)
+    let kept: u32 = p.block_of(left.node, root)
+    // An empty line that isn't all of its block goes alone.
+    let was_open: bool = (
+        first.units.len() == 0
+        && first.break_by == PassageBreak.LineBreak
+        && !(p.starts_block(first, kept) && p.ends_block(first, kept))
+    )
+    // What goes last, when it is a picture or the like, or a link that goes as a whole.
+    let thing: u32 = last.thing_at(b)
+    let whole: u32
+    if first.start != last.start {
+        whole = 0
+    } else if thing != 0 && p.is_island(thing) {
+        whole = thing
+    } else if takes_links {
+        whole = p.link_taken(start, end, root)
+    } else {
+        whole = 0
+    }
+    let holder: u32 = p.dom.node(whole).parent
+    let was_in_root: bool = thing != 0 && p.dom.node(thing).parent == root
+    let caret: u32 = p->hold_place(left)
+    let rest: u32 = p->hold_place(right)
+    // The spaces beside what goes: one may be alone at an edge then.
+    var before: u32 = 0
+    if a > 0 && first.units[usize(a) - 1] == 0x20 {
+        let place: ?Position = first.unit_place(a - 1)
+        if place != null {
+            before = p->hold_place(place)
+        }
+    }
+    var after: u32 = 0
+    if usize(b) < last.units.len() && last.units[usize(b)] == 0x20 {
+        let place: ?Position = last.unit_place(b)
+        if place != null {
+            after = p->hold_place(place)
+        }
+    }
+    let ending: u32 = p.block_of(right.node, root)
+    p->clear_between(left, right, root, kept)
+    p->settle_edit(mut vm)
+    if ending != kept && !p.dom.node(ending).connected && p->runs_on(rest) {
+        // The last block went as a whole: what stands beside it isn't of its paragraph, and stays a
+        // line of its own.
+        let place: Position = p->held_place(caret)
+        p->place_node(p->new_element(TAG_BR), place)
+        p->put_held(caret, place)
+    } else if first.start != last.start && p->is_at_rest(caret, rest, root, was_open) {
+        // Not to `rest` itself: with its block gone that is a place among blocks.
+        let met: Position = p->held_place(rest)
+        p->put_held(caret, p.nearest_caret(met, root))
+    } else {
+        p->join_blocks(mut vm, caret, rest, root)
+    }
+    p->settle_edit(mut vm)
+    var at: Position = p->held_place(caret)
+    for held in [before, after] {
+        if held != 0 {
+            let place: Position = p->held_place(held)
+            if held == after && p.is_unseen_start(place, root) {
+                // Alone in its node it has no box, and Chromium lets it go.
+                p.dom->remove(place.node)
+                p->settle_edit(mut vm)
+            } else {
+                p->keep_space(place, root)
+            }
+            p->let_go(held)
+        }
+    }
+    p->put_held(caret, at)
+    let here: Passage = p.passage_at(at, root)
+    if p.is_after_box(at) && !here.is_visible() {
+        // After a table nothing holds a line, and nothing needs to.
+        p->let_go(caret)
+        p->let_go(rest)
+        return at
+    }
+    if (
+        here.units.len() == 0
+        && here.break_by == PassageBreak.Block
+        && p.dom.is_element(at.node)
+        && !p.stands_in_line(root)
+    ) {
+        if was_in_root && at.node == root && !p.follows_break(first, root) {
+            // A picture alone in a line right in the editor leaves nothing.
+            p->let_go(caret)
+            p->let_go(rest)
+            at = p.nearest_caret(at, root)
+            p->leave_look(at, look, p.look_holder(holders, false, at, root))
+            return at
+        }
+        // Something must hold the line open. What went with a `br` at its end had nothing to hold.
+        if last.units.len() > 0 || last.break_by != PassageBreak.LineBreak {
+            at = p->open_needless([caret, rest], root)
+        }
+        let emptied: u32 = p.block_of(at.node, root)
+        if whole != 0 && holder == emptied && emptied != root && !p.is_cell(emptied) {
+            // To Chromium a link that goes as a whole, and an island, is more than words: the
+            // paragraph doesn't stay without it.
+            at = p.before_node(emptied)
+            p.dom->remove(emptied)
+            p->put_held(caret, at)
+            p->put_held(rest, at)
+        }
+        p.dom->insert(at.node, p->new_element(TAG_BR), p.dom.child_at(at.node, at.offset))
+        p->settle_edit(mut vm)
+    }
+    if p.ends_unseen_line(at, root) {
+        at = p->hold_last_line(at.node)
+        p->put_held(caret, at)
+        p->settle_edit(mut vm)
+    }
+    let line: Passage = p.passage_at(at, root)
+    if line.units.len() > 0 {
+        p->drop_unseen_at(line, p.offset_within(line, at), root)
+        p->settle_edit(mut vm)
+    }
+    at = p->held_place(caret)
+    if first.start == last.start && usize(b) < last.units.len() {
+        // In one paragraph the spaces of what follows are looked at, which may be another text than
+        // the caret's.
+        let next: Position = p->held_place(rest)
+        p->balance_at(next, root)
+    } else {
+        p->balance_at(p.nearest_caret(at, root), root)
+    }
+    p->settle_edit(mut vm)
+    at = p.nearest_caret(at, root)
+    p->let_go(caret)
+    p->let_go(rest)
+    p->leave_look(at, look, p.look_holder(holders, first.start != last.start, at, root))
+    return at
+}
+
+// Whether a place is behind a line feed that ends a block: with nothing after it, there is no line
+// for the caret.
+fn (p: Page).ends_unseen_line(at: Position, root: u32) bool {
+    if !p.dom.is_text(at.node) || at.offset == 0 || at.offset != p.length_of(at.node) {
+        return false
+    }
+    if !p.dom.node(at.node).data.ends_with("\n") || !p.keeps_feeds(p.dom.node(at.node).parent) {
+        return false
+    }
+    let here: Passage = p.passage_from(at, root)
+    return here.units.len() == 0 && here.break_by == PassageBreak.Block
+}
+
+// Holds the line after a text open with a `br`, and gives the place before it.
+fn (p: mut Page)->hold_last_line(text: u32) Position {
+    let after: Position = p.after_node(text)
+    p.dom->insert(after.node, p->new_element(TAG_BR), p.dom.child_at(after.node, after.offset))
+    return after
+}
+
+// The look of what goes between two places, for the words that come next. When only a part of one
+// text goes, or a picture begins it, there is nothing to remember, also when the rest of the text
+// was white space that goes along.
+fn (p: mut Page)->look_that_stays(from: Position, to: Position, root: u32) List<StyleValue> {
+    let is_whole: bool = from.offset == 0 && to.offset >= p.length_of(to.node)
+    if !p.dom.is_text(from.node) || (from.node == to.node && !is_whole) {
+        return List<StyleValue>.new()
+    }
+    return p->look_beside_link(from.node, root)
+}
+
+// A node and what is around it, up to the root.
+fn (p: Page).holders_of(node: u32, root: u32) List<u32> {
+    var out = List<u32>.new()
+    var at: u32 = node
+    for at != 0 {
+        out->push(at)
+        if at == root {
+            break
+        }
+        at = p.dom.node(at).parent
+    }
+    return out
+}
+
+// What is left of the nodes that the first words which went were in: a look that it has too is no
+// look of these words. So a plain letter that goes from behind a bold word leaves the caret bold.
+// When a paragraph joined, its first words count.
+fn (p: Page).look_holder(holders: []u32, joins: bool, at: Position, root: u32) u32 {
+    if joins {
+        let line: Passage = p.passage_at(at, root)
+        let offset: u32 = p.offset_within(line, at)
+        if offset < u32(line.units.len()) {
+            return p.place_starting(line, offset).node
+        }
+    }
+    if p.offset_within(p.passage_at(at, root), at) == 0 {
+        // Nothing stands before the caret: it goes into what comes next.
+        return at.node
+    }
+    for node in holders {
+        if p.dom.node(node).connected {
+            return node
+        }
+    }
+    return at.node
+}
+
+// The look of a node without what a link around it gives: words that take the place of the link
+// aren't links.
+fn (p: mut Page)->look_beside_link(node: u32, root: u32) List<StyleValue> {
+    let look: List<StyleValue> = p->look_of(node)
+    let link: u32 = p.link_around(node, p.block_of(node, root))
+    if link == 0 {
+        return look
+    }
+    let given: List<StyleValue> = values_beside(
+        p->look_of(link),
+        p->look_of(p.dom.node(link).parent),
+    )
+    var out = List<StyleValue>.new()
+    for it in look {
+        if look_value(given, it.name) != it.value {
+            out->push(it.clone())
+        }
+    }
+    return out
+}
+
+// Whether something in a line follows a held place in its node.
+fn (p: mut Page)->runs_on(held: u32) bool {
+    let place: Position = p->held_place(held)
+    if !p.dom.is_element(place.node) {
+        return false
+    }
+    var node: u32 = p.dom.child_at(place.node, place.offset)
+    for node != 0 && p.dom.is_text(node) && p.is_all_blank(node) {
+        node = p.dom.node(node).next
+    }
+    return node != 0 && !p.is_block(node)
+}
+
+// Whether a `br` ends the line before.
+fn (p: Page).follows_break(line: Passage, root: u32) bool {
+    let before: ?Passage = p.passage_before(line, root)
+    return before != null && before.break_by == PassageBreak.LineBreak
+}
+
+// The picture or the like that ends at an offset, 0 for none.
+fn (it: Passage).thing_at(offset: u32) u32 {
+    for piece in it.pieces {
+        if piece.is_thing && piece.at + piece.length == offset {
+            return piece.node
+        }
+    }
+    return 0
+}
+
+// The link that ends where a range does and lies in it as a whole, 0 for none.
+fn (p: Page).link_taken(start: Position, end: Position, root: u32) u32 {
+    let link: u32 = p.link_around(end.node, p.block_of(end.node, root))
+    if link == 0 {
+        return 0
+    }
+    let line: Passage = p.passage_at(end, root)
+    let last: u32 = p.offset_within(line, Position{ node: link, offset: p.length_of(link) })
+    let first: Position = p.nearest_caret(Position{ node: link, offset: 0 }, root)
+    if last != p.offset_within(line, end) || p.compare_places(start, first) > 0 {
+        return 0
+    }
+    return link
+}
+
+// Whether the caret at a held place is where the caret at the other is, with nothing to join them.
+// An emptied block doesn't count, but for one with an empty line in it, when that line went.
+fn (p: mut Page)->is_at_rest(caret: u32, rest: u32, root: u32, was_open: bool) bool {
+    let left: Position = p->held_place(caret)
+    let right: Position = p->held_place(rest)
+    let to: Position = p.nearest_caret(left, root)
+    if (
+        to != p.nearest_caret(right, root) || !p.dom.contains(p.block_of(right.node, root), to.node)
+    ) {
+        return false
+    }
+    return was_open || p.dom.contains(p.block_of(left.node, root), to.node)
+}
+
+// Takes away each plain `div` around an emptied line that is all there is in what is around it:
+// Chromium's `RemoveRedundantBlocks`. The held places, of which the first is the caret, stay beside
+// what they were beside.
+fn (p: mut Page)->open_needless(held: []u32, root: u32) Position {
+    var node: u32 = p->held_place(held[0]).node
+    for node != root && node != 0 {
+        let around: u32 = p.dom.node(node).parent
+        let is_alone: bool = p.dom.node(around).first_child == p.dom.node(around).last_child
+        if is_alone && p.dom.is_html(node, TAG_DIV) && p.dom.node(node).attributes.len() == 0 {
+            var places = List<Position>.new()
+            for it in held {
+                places->push(p->held_place(it))
+            }
+            p->unwrap(node)
+            for i, it in held {
+                if places[i].node == node {
+                    // It was all there was: the offsets are the same around it.
+                    p->put_held(it, Position{ node: around, offset: places[i].offset })
+                } else {
+                    p->put_held(it, places[i])
+                }
+            }
+        }
+        node = around
+    }
+    return p->held_place(held[0])
+}
+
+// A place beside a rule, a table or the like that stands among text: where the text next to it ends
+// or begins. Chromium takes the places that scripts give so.
+fn (p: Page).place_of_text(place: Position, root: u32) Position {
+    if p.dom.is_text(place.node) || p.is_text_field(place.node) {
+        return place
+    }
+    let next: u32 = p.dom.child_at(place.node, place.offset)
+    if next != 0 && p.is_block_thing(next, root) {
+        let line: Passage = p.passage_from(p.passage_start(place, root), root)
+        if line.units.len() > 0 && p.compare_places(line.start, place) < 0 {
+            return p.place_within(line, u32(line.units.len()))
+        }
+    }
+    if place.offset > 0 && p.is_block_thing(p.dom.child_at(place.node, place.offset - 1), root) {
+        let line: Passage = p.passage_from(place, root)
+        if line.units.len() > 0 && line.break_by != PassageBreak.Thing {
+            return p.place_within(line, 0)
+        }
+    }
+    return place
+}
+
+// Whether a text of nothing but white space begins a line of which more is left.
+fn (p: Page).is_unseen_start(place: Position, root: u32) bool {
+    if !p.dom.is_text(place.node) || !p.is_in_page(place.node) || p.shows(place, root) {
+        return false
+    }
+    if p.dom.node(place.node).data.trim() != "" {
+        return false
+    }
+    let line: Passage = p.passage_at(place, root)
+    return line.units.len() > 0 && p.offset_within(line, place) == 0
+}
+
+// Whether a place is right after a table, or a picture or the like on a line of its own.
+fn (p: Page).is_after_box(at: Position) bool {
+    if !p.dom.is_element(at.node) || at.offset == 0 {
+        return false
+    }
+    let before: u32 = p.dom.child_at(at.node, at.offset - 1)
+    return p.dom.is_html(before, TAG_TABLE) || p.is_block_thing(before, 0)
+}
+
+fn (p: Page).is_before_box(at: Position) bool {
+    if !p.dom.is_element(at.node) {
+        return false
+    }
+    let next: u32 = p.dom.child_at(at.node, at.offset)
+    return next != 0 && (p.dom.is_html(next, TAG_TABLE) || p.is_block_thing(next, 0))
+}
+
+// The table that is selected from its first cell to its last, which goes as a whole; 0 for none.
+fn (p: Page).whole_table(first: Passage, a: u32, last: Passage, b: u32, root: u32) u32 {
+    let one: u32 = p.cell_around(first.start.node, root)
+    let other: u32 = p.cell_around(last.start.node, root)
+    if one == 0 || other == 0 || one == other || a > 0 || usize(b) < last.units.len() {
+        return 0
+    }
+    var at: u32 = one
+    for at != root && at != 0 {
+        if p.dom.is_html(at, TAG_TABLE) && p.dom.contains(at, other) {
+            if p.starts_block(first, at) && p.ends_block(last, at) {
+                return at
+            }
+            return 0
+        }
+        at = p.dom.node(at).parent
+    }
+    return 0
+}
+
+// Takes away what lies between two places. Parts of a table that isn't gone as a whole stay, and so
+// does the block `kept`.
+fn (p: mut Page)->clear_between(from: Position, to: Position, root: u32, kept: u32) {
+    var gone = List<u32>.new()
+    p.find_covered(root, from, to, mut gone)
+    for i in 0..<gone.len() {
+        let node: u32 = gone[i]
+        let parent: u32 = p.dom.node(node).parent
+        if p.dom.is_text(node) {
+            let start: u32 = p.start_in(node, from)
+            let end: u32 = p.end_in(node, to)
+            if start > 0 || end < p.length_of(node) {
+                p.dom->replace_data(node, start, end - start, "")
+                continue
+            }
+        }
+        p.dom->remove(node)
+        p->prune(parent, root, kept)
+    }
+}
+
+// Where the part of a text that lies behind a place begins, and where the part before one ends.
+fn (_: Page).start_in(node: u32, from: Position) u32 {
+    if node == from.node {
+        return from.offset
+    }
+    return 0
+}
+
+fn (p: Page).end_in(node: u32, to: Position) u32 {
+    if node == to.node {
+        return to.offset
+    }
+    return p.length_of(node)
+}
+
+// The nodes to go, topmost only; texts at the ends also when only some of them does.
+fn (p: Page).find_covered(node: u32, from: Position, to: Position, out: mut List<u32>) {
+    var index: u32 = 0
+    var child: u32 = p.dom.node(node).first_child
+    for child != 0 {
+        let before = Position{ node: node, offset: index }
+        let after = Position{ node: node, offset: index + 1 }
+        let next: u32 = p.dom.node(child).next
+        if p.compare_places(before, to) >= 0 {
+            return
+        }
+        if p.compare_places(after, from) > 0 {
+            if child == from.node && from.offset == p.length_of(child) && p.dom.is_text(child) {
+                // The caret is at its end: nothing of it goes.
+            } else if p.dom.is_text(child) && (child == from.node || child == to.node) {
+                if child != to.node || to.offset > 0 {
+                    out->push(child)
+                }
+            } else {
+                let is_whole: bool = (
+                    p.compare_places(before, from) >= 0 && p.compare_places(after, to) <= 0
+                )
+                if is_whole && !p.is_table_part(child) {
+                    out->push(child)
+                } else {
+                    p.find_covered(child, from, to, mut out)
+                }
+            }
+        }
+        index += 1
+        child = next
+    }
+}
+
+// ---- the keys --------------------------------------------------------------------------------------------------------------------
+
+// Backspace, Delete and their kin.
+fn (p: mut Page)->delete_rich(vm: mut jsvm::Vm, ahead: bool, unit: Unit, how: String, asks: bool) {
+    let root: u32 = p->enter_host()
+    if root == 0 {
+        return
+    }
+    p->ensure_layout()
+    p->gather_caret(root)
+    if asks {
+        let range: ?PlaceRange = p.range_to_delete(ahead, unit, root)
+        let told: ?PlaceRange
+        if range == null {
+            told = null
+        } else {
+            told = p.told_range(range, root)
+        }
+        if !p->ask_before_input(mut vm, root, how, null, told, jsvm::NULL) {
+            return
+        }
+        if p.edited_host() != root {
+            return
+        }
+    }
+    let from: EditStart = p->start_edit()
+    var by = Edit.of_deletion(ahead, unit)
+    by.how = deletion_name(ahead, p.joined_unit(by.typed, unit))
+    p->gather_caret(root)
+    let now: ?Chosen = p.chosen()
+    if now == null {
+        return
+    }
+    if now.is_caret() {
+        let done: CaretDeletion = p->delete_beside(mut vm, now.focus, ahead, root)
+        if done.is_done {
+            if done.at != null {
+                p->finish_edit(mut vm, from, done.at, by)
+                p->reveal_caret(mut vm)
+            }
+            return
+        }
+    }
+    let range: ?PlaceRange = p.range_to_delete(ahead, unit, root)
+    if range == null || range.is_empty() {
+        return
+    }
+    let at: Position = p->delete_span(mut vm, range.start, range.end, root, !now.is_caret())
+    p->finish_edit(mut vm, from, at, by)
+    p->reveal_caret(mut vm)
+}
+
+// A selection with no more in it than one place for a caret, as around an empty item, is that
+// caret.
+fn (p: mut Page)->gather_caret(root: u32) {
+    let now: ?PlaceRange = p.chosen_range()
+    if now == null {
+        return
+    }
+    let start: Position = p.nearest_caret(p.place_of_text(now.start, root), root)
+    if now.is_empty() {
+        if p.place_of_text(now.start, root) != now.start {
+            p->choose(start, start)
+        }
+        return
+    }
+    if p.is_one_caret(now, root) {
+        p->choose(start, start)
+    }
+}
+
+fn (p: Page).is_one_caret(range: PlaceRange, root: u32) bool {
+    if range.is_empty() {
+        return true
+    }
+    let start: Position = p.nearest_caret(p.place_of_text(range.start, root), root)
+    let end: Position = p.nearest_caret(p.place_of_text(range.end, root), root)
+    return start == end && p.table_apart(start.node, range.start.node, root) == 0
+}
+
+// What a deletion takes: the selection, or from the caret as far as its unit goes.
+fn (p: Page).range_to_delete(ahead: bool, unit: Unit, root: u32) ?PlaceRange {
+    let now: ?PlaceRange = p.chosen_range()
+    if now == null || !now.is_empty() {
+        return now
+    }
+    let at: Position = p.nearest_caret(now.start, root)
+    if unit == Unit.Character && !ahead {
+        let line: Passage = p.passage_at(at, root)
+        let offset: u32 = p.offset_within(line, at)
+        if offset > 0 {
+            let start: usize = deleted_start(line.units, usize(offset))
+            return PlaceRange{ start: p.place_within(line, u32(start)), end: at }
+        }
+        let table: u32 = p.table_before(line, root)
+        if table != 0 {
+            return PlaceRange{ start: p.after_node(table), end: at }
+        }
+    }
+    var to: Position = p.moved(at, ahead, unit, root).to
+    if to == at && unit != Unit.Character {
+        to = p.moved(at, ahead, Unit.Character, root).to
+    }
+    return p.in_order(at, to)
+}
+
+// The table or the picture on its own line that ends right before a line that isn't in it; 0 for
+// none.
+fn (p: Page).table_before(line: Passage, root: u32) u32 {
+    let before: ?Passage = p.passage_before(line, root)
+    if before == null {
+        return 0
+    }
+    if before.break_by == PassageBreak.Thing {
+        return p.dom.child_at(before.start.node, before.start.offset)
+    }
+    return p.table_apart(before.start.node, line.start.node, root)
+}
+
+// The outermost table around a node that isn't around another one.
+fn (p: Page).table_apart(node: u32, other: u32, root: u32) u32 {
+    var found: u32 = 0
+    var at: u32 = node
+    for at != 0 && at != root {
+        if p.dom.is_html(at, TAG_TABLE) && !p.dom.contains(at, other) {
+            found = at
+        }
+        at = p.dom.node(at).parent
+    }
+    return found
+}
+
+// How a deletion at a caret went that isn't one of a range: `at` is null when nothing was to be
+// done.
+struct CaretDeletion {
+    is_done: bool,
+    at: ?Position,
+}
+
+// The cases that aren't a deletion between two places: empty items and editors, cells, tables and
+// lines across.
+fn (p: mut Page)->delete_beside(
+    vm: mut jsvm::Vm,
+    caret: Position,
+    ahead: bool,
+    root: u32,
+) CaretDeletion {
+    let no = CaretDeletion{ is_done: false, at: null }
+    let nothing = CaretDeletion{ is_done: true, at: null }
+    let at: Position = p.nearest_caret(caret, root)
+    let line: Passage = p.passage_at(at, root)
+    let offset: u32 = p.offset_within(line, at)
+    let cell: u32 = p.cell_around(at.node, root)
+    if ahead {
+        if offset < u32(line.units.len()) {
+            return no
+        }
+        let next: ?Passage = p.passage_after(line, root)
+        if next == null || (cell != 0 && p.ends_block(line, cell)) {
+            return nothing
+        }
+        let table: u32 = p.table_apart(next.start.node, at.node, root)
+        if table != 0 {
+            // It is selected first, and goes with the next press.
+            p->choose(at, p.after_node(table))
+            return nothing
+        }
+        if next.break_by == PassageBreak.Thing {
+            let thing: u32 = p.dom.child_at(next.start.node, next.start.offset)
+            if !p.dom.is_html(thing, TAG_HR) {
+                return nothing
+            }
+            if p.dom.node(thing).parent == p.block_of(at.node, root) {
+                p->drop_unseen_at(line, offset, root)
+                if line.break_by == PassageBreak.LineBreak {
+                    // It is between the caret and what is behind the rule.
+                    p.dom->remove(line.break_node)
+                }
+            }
+            p.dom->remove(thing)
+            return CaretDeletion{ is_done: true, at: at }
+        }
+        return no
+    }
+    if offset > 0 {
+        return no
+    }
+    let before: ?Passage = p.passage_before(line, root)
+    if before == null || p.cell_around(before.start.node, root) != cell {
+        let item: u32 = p.item_around(at.node, root)
+        if (
+            item != 0
+            && line.units.len() == 0
+            && p.starts_block(line, item)
+            && p.ends_block(line, item)
+        ) {
+            let out: ?Position = p->leave_list(item, root)
+            if out != null {
+                return CaretDeletion{ is_done: true, at: out }
+            }
+        }
+    }
+    if before == null {
+        if line.units.len() > 0 || p.passage_after(line, root) != null {
+            return nothing
+        }
+        return p->empty_root(mut vm, root)
+    }
+    if cell != 0 && p.starts_block(line, cell) {
+        return nothing
+    }
+    if before.break_by == PassageBreak.Thing {
+        let thing: u32 = p.dom.child_at(before.start.node, before.start.offset)
+        if p.dom.is_html(thing, TAG_HR) {
+            var to: Position = at
+            if p.dom.node(thing).parent == p.block_of(at.node, root) {
+                // The line runs on from the text that stood before.
+                let old: Passage = p.passage_from(p.passage_start(before.start, root), root)
+                p->drop_unseen(p.after_node(thing), p.place_starting(line, 0), root)
+                if old.units.len() > 0 && old.break_by != PassageBreak.Thing {
+                    to = p.past_unseen(old, p.place_within(old, u32(old.units.len())))
+                }
+            }
+            p.dom->remove(thing)
+            return CaretDeletion{ is_done: true, at: to }
+        }
+    }
+    return no
+}
+
+// An editor that shows nothing any more is emptied; without a height of its own a `br` keeps a line
+// in it.
+fn (p: mut Page)->empty_root(vm: mut jsvm::Vm, root: u32) CaretDeletion {
+    let first: u32 = p.dom.node(root).first_child
+    let is_inline: bool = p.stands_in_line(root)
+    if first == 0 || (!is_inline && p.dom.is_html(first, TAG_BR) && p.dom.node(first).next == 0) {
+        return CaretDeletion{ is_done: true, at: null }
+    }
+    for p.dom.node(root).first_child != 0 {
+        p.dom->remove(p.dom.node(root).first_child)
+    }
+    p->settle_edit(mut vm)
+    p->ensure_layout()
+    if !is_inline && p.rect(root).height == 0.0 {
+        p.dom->append(root, p->new_element(TAG_BR))
+    }
+    return CaretDeletion{ is_done: true, at: Position{ node: root, offset: 0 } }
+}

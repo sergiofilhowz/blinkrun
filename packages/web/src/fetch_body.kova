@@ -1,0 +1,641 @@
+import charset
+import jsvm
+import net::form
+import net::mime
+import net::url
+import std
+import std::mem
+
+// The bodies of `Request` and `Response`. A body is bytes that are here, with more to come from a
+// request under way; a `ReadableStream` (lib/streams.js) is only made when a script asks for
+// `body`, or gives one itself. What a script then reads goes through the stream, else everything
+// stays here.
+
+pub enum BodyUse {
+    Text,
+    Json,
+    Buffer,
+    Bytes,
+    Blob,
+    Form,
+}
+
+pub enum BodyFailure implements std::Equality {
+    None,
+    // The connection broke, or a stream gave what is no bytes.
+    Network,
+    // The signal of the request.
+    Aborted,
+}
+
+// Who waits for the whole of a body.
+pub struct BodyWait {
+    pub use: BodyUse,
+    pub promise: jsvm::Value,
+    // The call, for the text of errors.
+    pub where: u32,
+    pub mime: String,
+}
+
+pub struct BodyState {
+    pub bytes: List<u8>,
+    // Nothing follows.
+    pub ended: bool = true,
+    pub failure: BodyFailure = BodyFailure.None,
+    // Read with `text()` or the like, or handed on.
+    pub used: bool = false,
+    // The stream of a script, or the one that `body` made; `undefined` while there is none.
+    pub stream: jsvm::Value = jsvm::UNDEFINED,
+    // The stream came from a script: the bytes are in it.
+    pub given: bool = false,
+    pub wait: ?BodyWait = null,
+    // The promise that the stream's `pull` waits for.
+    pub pull: jsvm::Value = jsvm::UNDEFINED,
+    // The `Request` or `Response`, while someone waits: it must not go.
+    pub owner: jsvm::Value = jsvm::UNDEFINED,
+    // Whose bytes these are: a number in `p.data.fetches`, 0 for none.
+    pub source: u32 = 0,
+    // From the network: its stream hears of the end at once, not when it asks for more.
+    pub fetched: bool = false,
+    // The stream was told of its end, or a chunk is on its way to it.
+    pub told: bool = false,
+    pub handing: bool = false,
+    // The bytes go on to a document as they come.
+    pub reader: BodyReader = BodyReader{ .. },
+}
+
+// A request of a document that a service worker answers with this body, 0 for none.
+pub struct BodyReader {
+    pub document: u32 = 0,
+    pub request: u32 = 0,
+}
+
+const INTERNAL_BODY_DRAINED: u32 = 2010
+
+const INTERNAL_BODY_BROKEN: u32 = 2011
+
+pub fn (p: mut Page)->add_body(state: own BodyState) u32 {
+    return p.data.bodies->add(0, own state)
+}
+
+// Its request goes on without it.
+fn (p: mut Page)->drop_body(body: u32) {
+    if body == 0 || !p.data.bodies.holds(body) {
+        return
+    }
+    p->leave_fetch(body)
+    p.data.bodies->remove(body)
+}
+
+// ---- what a script gives --------------------------------------------------------------------------------------------
+
+// `BodyInit` as bytes with their type, or as the stream that has them.
+pub struct GivenBody {
+    pub bytes: List<u8>,
+    // For `Content-Type`, "" for none.
+    pub mime: String = "",
+    pub stream: jsvm::Value = jsvm::UNDEFINED,
+    // A blob of a file that changed: what is made of it can't be read.
+    pub failure: BodyFailure = BodyFailure.None,
+}
+
+pub fn (p: mut Page)->read_body_init(
+    vm: mut jsvm::Vm,
+    given: jsvm::Value,
+    where: u32,
+) GivenBody!jsvm::Thrown {
+    let copied: jsvm::Value = try p->here(mut vm, given)
+    let v: jsvm::Value = try p->stream_from_far(mut vm, copied)
+    match vm.host_class(v) {
+        CLASS_BLOB, CLASS_FILE => {
+            let blob: BlobState = p.data.blobs.at(p.blob_of(vm, v))
+            let failure: BodyFailure
+            if p.fault_of(blob) == null {
+                failure = BodyFailure.None
+            } else {
+                failure = BodyFailure.Network
+            }
+            return GivenBody{
+                bytes: blob.bytes.clone(),
+                mime: blob.mime.clone(),
+                failure: failure,
+                ..
+            }
+        }
+        CLASS_FORM_DATA => {
+            let entries: List<form::Entry> = p.entries_for_sending(
+                vm,
+                p.data.forms.at(p.form_data_of(vm, v)),
+            )
+            let boundary: String = p->form_boundary()
+            return GivenBody{
+                bytes: bytes_of_multipart(own entries, boundary),
+                mime: "multipart/form-data; boundary=${boundary}",
+                ..
+            }
+        }
+        CLASS_URL_SEARCH_PARAMS => {
+            let text: String = p.data.params.at(u32.wrap(vm.host_data(v))).list.serialize()
+            return GivenBody{
+                bytes: List<u8>.from(text.bytes()),
+                mime: "application/x-www-form-urlencoded;charset=UTF-8",
+                ..
+            }
+        }
+        _ => {}
+    }
+    if is_buffer_source(vm, v) {
+        let held: ?[]u8 = vm.bytes_of(v)
+        if held == null {
+            return GivenBody{ bytes: List<u8>.new(), .. }
+        }
+        return GivenBody{ bytes: held.clone(), .. }
+    }
+    let state: ?u32 = try p->stream_state(mut vm, v)
+    if state != null {
+        if state != 0 {
+            return p->fail_type(
+                mut vm,
+                where,
+                "Response body object should not be disturbed or locked",
+            )
+        }
+        return GivenBody{ bytes: List<u8>.new(), stream: v, .. }
+    }
+    let text: String = try p->value_scalar_text(mut vm, v, where)
+    return GivenBody{ bytes: List<u8>.from(text.bytes()), mime: "text/plain;charset=UTF-8", .. }
+}
+
+// ---- streams --------------------------------------------------------------------------------------------------------------------
+
+const STREAM_DISTURBED: u32 = 1
+
+const STREAM_LOCKED: u32 = 2
+
+// What the `ReadableStream` is: `STREAM_*`; null when the value is none. While nobody touched
+// lib/streams.js, there are none.
+fn (p: mut Page)->stream_state(vm: mut jsvm::Vm, v: jsvm::Value) ?u32!jsvm::Thrown {
+    if !v.is_object() || !p.has_library("streams.js") {
+        return null
+    }
+    let state: jsvm::Value = try p->call_library(mut vm, "streams.js", "stateOf", [v])
+    if !state.is_int() {
+        return null
+    }
+    return u32(state.as_int())
+}
+
+// The body as the `body` of its object: made when it is first asked for.
+fn (p: mut Page)->body_stream(
+    vm: mut jsvm::Vm,
+    owner: jsvm::Value,
+    body: u32,
+) jsvm::Value!jsvm::Thrown {
+    if body == 0 {
+        return jsvm::NULL
+    }
+    let known: jsvm::Value = p.data.bodies.at(body).stream
+    if !known.is_undefined() {
+        return known
+    }
+    let spent: jsvm::Value = jsvm::Value.boolean(p.data.bodies.at(body).used)
+    let made: jsvm::Value = try p->call_library(mut vm, "streams.js", "bodyStream", [owner, spent])
+    p.data.bodies->at(body).stream = made
+    p->feed_stream(mut vm, body)
+    return made
+}
+
+fn (p: mut Page)->body_state_of_stream(vm: mut jsvm::Vm, body: u32) u32!jsvm::Thrown {
+    let stream: jsvm::Value = p.data.bodies.at(body).stream
+    if stream.is_undefined() {
+        return 0
+    }
+    return (try p->stream_state(mut vm, stream)) ?? 0
+}
+
+fn (p: mut Page)->is_body_used(vm: mut jsvm::Vm, body: u32) bool!jsvm::Thrown {
+    if body == 0 {
+        return false
+    }
+    if p.data.bodies.at(body).used {
+        return true
+    }
+    return ((try p->body_state_of_stream(mut vm, body)) & STREAM_DISTURBED) != 0
+}
+
+// Whether nobody may read it any more.
+fn (p: mut Page)->is_body_taken(vm: mut jsvm::Vm, body: u32) bool!jsvm::Thrown {
+    if body == 0 {
+        return false
+    }
+    return p.data.bodies.at(body).used || (try p->body_state_of_stream(mut vm, body)) != 0
+}
+
+// The body of a `Request` or a `Response` object, 0 for none.
+fn (p: Page).body_of_owner(vm: jsvm::Vm, owner: jsvm::Value) u32 {
+    let handle: u32 = u32.wrap(vm.host_data(owner))
+    match vm.host_class(owner) {
+        CLASS_RESPONSE => return p.data.responses.at(handle).body
+        CLASS_REQUEST => return p.data.requests.at(handle).body
+        _ => return 0
+    }
+}
+
+// `internals.readBody(owner)`, for the `pull` of the stream: a promise of the bytes there are, null
+// at the end.
+pub fn (p: mut Page)->internals_read_body(
+    vm: mut jsvm::Vm,
+    owner: jsvm::Value,
+) jsvm::Value!jsvm::Thrown {
+    let promise: jsvm::Value = vm->promise()
+    let body: u32 = p.body_of_owner(vm, owner)
+    if body == 0 {
+        try vm->resolve(mut p, promise, jsvm::NULL)
+        return promise
+    }
+    let state: mut BodyState = mut p.data.bodies->at(body)
+    state.pull = promise
+    state.owner = owner
+    p->feed_stream(mut vm, body)
+    return promise
+}
+
+// `internals.cancelBody(owner)`: nobody wants the rest.
+pub fn (p: mut Page)->internals_cancel_body(vm: jsvm::Vm, owner: jsvm::Value) {
+    let body: u32 = p.body_of_owner(vm, owner)
+    if body == 0 {
+        return
+    }
+    p.data.bodies->at(body).bytes->clear()
+    let source: u32 = p.data.bodies.at(body).source
+    if source != 0 && p.data.fetches.holds(source) && p.data.fetches.at(source).bodies.len() == 1 {
+        p->end_fetch(source, true)
+    }
+    p.data.bodies->at(body).ended = true
+}
+
+// Gives a waiting stream what there is.
+fn (p: mut Page)->feed_stream(vm: mut jsvm::Vm, body: u32) {
+    p->feed_reader(body)
+    let state: mut BodyState = mut p.data.bodies->at(body)
+    let promise: jsvm::Value = state.pull
+    if promise.is_undefined() {
+        p->tell_stream_of_end(mut vm, body)
+        return
+    }
+    if state.failure == BodyFailure.None && state.bytes.len() == 0 && !state.ended {
+        return
+    }
+    let failure: BodyFailure = state.failure
+    let bytes: List<u8> = mem::replace(mut state.bytes, List<u8>.new())
+    let is_end: bool = state.ended && bytes.len() == 0
+    state.pull = jsvm::UNDEFINED
+    if state.wait == null {
+        state.owner = jsvm::UNDEFINED
+    }
+    state.told = failure != BodyFailure.None || is_end
+    state.handing = !state.told
+    if is_end {
+        p->leave_fetch(body)
+    }
+    let done: !jsvm::Thrown
+    if failure != BodyFailure.None {
+        let reason: jsvm::Value = p->broken_stream(mut vm, failure)
+        done = vm->reject(mut p, promise, reason)
+    } else if bytes.len() == 0 {
+        done = vm->resolve(mut p, promise, jsvm::NULL)
+    } else {
+        let chunk: jsvm::Value = uint8_array(mut vm, own bytes)
+        done = vm->resolve(mut p, promise, chunk)
+    }
+    if done.error != null {
+        p->report_thrown(mut vm, done.error)
+    }
+}
+
+// The stream closes with its last chunk, and breaks when the request does, whether it waits for
+// something or not.
+fn (p: mut Page)->tell_stream_of_end(vm: mut jsvm::Vm, body: u32) {
+    let state: BodyState = p.data.bodies.at(body)
+    let is_over: bool = state.failure != BodyFailure.None || (state.ended && state.bytes.len() == 0)
+    if !is_over || !state.fetched || state.told || state.handing || state.stream.is_undefined() {
+        return
+    }
+    let failure: BodyFailure = state.failure
+    let stream: jsvm::Value = state.stream
+    let told: mut BodyState = mut p.data.bodies->at(body)
+    told.told = true
+    p->leave_fetch(body)
+    var args = List<jsvm::Value>.new()
+    args->push(stream)
+    if failure != BodyFailure.None {
+        args->push(p->broken_stream(mut vm, failure))
+    }
+    let done: jsvm::Value!jsvm::Thrown = p->call_library(mut vm, "streams.js", "endBody", args)
+    if done.error != null {
+        p->report_thrown(mut vm, done.error)
+    }
+}
+
+fn (p: mut Page)->broken_stream(vm: mut jsvm::Vm, failure: BodyFailure) jsvm::Value {
+    if failure == BodyFailure.Aborted {
+        return p->dom_exception(mut vm, "AbortError", "BodyStreamBuffer was aborted")
+    }
+    return vm->error(jsvm::ErrorKind.Type, "network error")
+}
+
+// `internals.isBodyOver(owner)`, once a chunk has got into the stream: whether it was the last.
+pub fn (p: mut Page)->internals_is_body_over(vm: jsvm::Vm, owner: jsvm::Value) bool {
+    let body: u32 = p.body_of_owner(vm, owner)
+    if body == 0 {
+        return true
+    }
+    let state: mut BodyState = mut p.data.bodies->at(body)
+    state.handing = false
+    if state.failure != BodyFailure.None || !state.ended || state.bytes.len() > 0 {
+        return false
+    }
+    state.told = true
+    p->leave_fetch(body)
+    return true
+}
+
+// ---- reading all of it ---------------------------------------------------------------------------------------------------
+
+// `text()`, `json()` and the others of an object with this body.
+fn (p: mut Page)->read_body(
+    vm: mut jsvm::Vm,
+    owner: jsvm::Value,
+    body: u32,
+    use: BodyUse,
+    mime: String,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    let promise: jsvm::Value = vm->promise()
+    let wait = BodyWait{ use: use, promise: promise, where: where, mime: mime.clone() }
+    if body == 0 {
+        p->settle_body(mut vm, wait, List<u8>.new(), true)
+        return promise
+    }
+    let state: u32 = try p->body_state_of_stream(mut vm, body)
+    if !p.data.bodies.at(body).used && (state & STREAM_LOCKED) != 0 {
+        return p->fail_type(mut vm, where, "body stream is locked")
+    }
+    if p.data.bodies.at(body).used || state != 0 {
+        return p->fail_type(mut vm, where, "body stream already read")
+    }
+    let stream: jsvm::Value = p.data.bodies.at(body).stream
+    let kept: mut BodyState = mut p.data.bodies->at(body)
+    kept.used = true
+    kept.wait = own wait
+    kept.owner = owner
+    if stream.is_undefined() {
+        p->feed_wait(mut vm, body)
+        return promise
+    }
+    let all: jsvm::Value = try p->call_library(mut vm, "streams.js", "drain", [stream])
+    try vm->then_native(
+        mut p,
+        all,
+        internal_id(INTERNAL_BODY_DRAINED),
+        internal_id(INTERNAL_BODY_BROKEN),
+        owner,
+    )
+    return promise
+}
+
+// The stream was read to its end, or broke.
+fn (p: mut Page)->body_drained(vm: mut jsvm::Vm, args: jsvm::Args, broken: bool) {
+    let body: u32 = p.body_of_owner(vm, vm.arg(args, 1))
+    if body == 0 {
+        return
+    }
+    var bytes = List<u8>.new()
+    if !broken {
+        let held: ?[]u8 = vm.bytes_of(vm.arg(args, 0))
+        if held != null {
+            bytes = held.clone()
+        }
+    }
+    let state: mut BodyState = mut p.data.bodies->at(body)
+    if broken && state.failure == BodyFailure.None {
+        state.failure = BodyFailure.Network
+    }
+    state.bytes = own bytes
+    state.ended = true
+    p->feed_reader(body)
+    p->finish_wait(mut vm, body)
+}
+
+// Settles who waits for all of the body, once it is all here. What goes through a stream comes with
+// `body_drained`.
+fn (p: mut Page)->feed_wait(vm: mut jsvm::Vm, body: u32) {
+    if p.data.bodies.at(body).stream.is_undefined() {
+        p->finish_wait(mut vm, body)
+    }
+}
+
+fn (p: mut Page)->finish_wait(vm: mut jsvm::Vm, body: u32) {
+    let state: mut BodyState = mut p.data.bodies->at(body)
+    if state.failure == BodyFailure.None && !state.ended {
+        return
+    }
+    let taken: ?BodyWait = mem::replace(mut state.wait, null)
+    if taken == null {
+        return
+    }
+    let failure: BodyFailure = state.failure
+    let bytes: List<u8> = mem::replace(mut state.bytes, List<u8>.new())
+    if state.pull.is_undefined() {
+        state.owner = jsvm::UNDEFINED
+    }
+    p->leave_fetch(body)
+    if failure == BodyFailure.None {
+        p->settle_body(mut vm, taken, own bytes, false)
+        return
+    }
+    let reason: jsvm::Value
+    if failure == BodyFailure.Aborted {
+        reason = p->dom_exception(mut vm, "AbortError", "The user aborted a request.")
+    } else {
+        reason = vm->error(jsvm::ErrorKind.Type, "Failed to fetch")
+    }
+    p->settle_wait(mut vm, taken.promise, reason, true)
+}
+
+fn (p: mut Page)->settle_wait(
+    vm: mut jsvm::Vm,
+    promise: jsvm::Value,
+    value: jsvm::Value,
+    fails: bool,
+) {
+    let done: !jsvm::Thrown
+    if fails {
+        done = vm->reject(mut p, promise, value)
+    } else {
+        done = vm->resolve(mut p, promise, value)
+    }
+    if done.error != null {
+        p->report_thrown(mut vm, done.error)
+    }
+}
+
+// Makes of the bytes what was asked for. `absent`: there is no body at all.
+fn (p: mut Page)->settle_body(vm: mut jsvm::Vm, wait: BodyWait, bytes: own List<u8>, absent: bool) {
+    var fails = false
+    let value: jsvm::Value
+    match wait.use {
+        BodyUse.Text => value = vm->string(charset::decode(charset::UTF_8, bytes))
+        BodyUse.Buffer => value = vm->array_buffer(own bytes)
+        BodyUse.Bytes => value = uint8_array(mut vm, own bytes)
+        BodyUse.Blob => {
+            let blob: u32 = p->add_blob(BlobState{ bytes: own bytes, mime: wait.mime.clone(), .. })
+            value = p->wrap_blob(mut vm, blob)
+        }
+        BodyUse.Json => {
+            if absent {
+                fails = true
+                value = vm->error(jsvm::ErrorKind.Syntax, "Unexpected end of input")
+            } else {
+                let text: String = charset::decode(charset::UTF_8, bytes)
+                let parsed: jsvm::Value!jsvm::Thrown = p->parse_json(mut vm, text)
+                if parsed.error == null {
+                    value = parsed
+                } else {
+                    fails = true
+                    let error: jsvm::Value = vm->take_exception()
+                    let message: String = p->text_of(mut vm, error, "message")
+                    value = vm->error(
+                        jsvm::ErrorKind.Syntax,
+                        "${place_text(wait.where)}: ${message}",
+                    )
+                }
+            }
+        }
+        BodyUse.Form => {
+            let made: ?jsvm::Value = p->read_form(mut vm, wait.mime, bytes)
+            if made == null {
+                fails = true
+                value = vm->error(jsvm::ErrorKind.Type, "Failed to fetch")
+            } else if made.is_undefined() {
+                fails = true
+                value = vm->error(jsvm::ErrorKind.Type, "Invalid MIME type")
+            } else {
+                value = made
+            }
+        }
+    }
+    p->settle_wait(mut vm, wait.promise, value, fails)
+}
+
+// A `FormData` of a body with this type: null when it can't be read, `undefined` when the type says
+// too little.
+fn (p: mut Page)->read_form(vm: mut jsvm::Vm, kind: String, bytes: []u8) ?jsvm::Value {
+    let known: ?mime::MimeType = mime::MimeType.parse(kind)
+    if known == null {
+        return jsvm::UNDEFINED
+    }
+    match known.essence {
+        "multipart/form-data" => {
+            let boundary: ?String = known.parameter("boundary")
+            if boundary == null {
+                return jsvm::UNDEFINED
+            }
+            let read: ?List<form::Entry> = form::parse_multipart(bytes, boundary)
+            if read == null {
+                return null
+            }
+            return p->form_data_from(mut vm, read.clone())
+        }
+        "application/x-www-form-urlencoded" => {
+            var entries = List<FormEntry>.new()
+            // U+FEFF at the start belongs to the first name.
+            var decoder: charset::Decoder = charset::Decoder.new(charset::UTF_8, false, true)
+            let list: url::SearchParams = url::SearchParams.parse(
+                next_text(mut decoder, bytes, true),
+            )
+            for pair in list.pairs {
+                entries->push(FormEntry{ name: pair.name.clone(), text: pair.value.clone(), .. })
+            }
+            let handle: u32 = p->add_form_data(own entries)
+            return p->wrap_form_data(mut vm, handle)
+        }
+        _ => return null
+    }
+}
+
+// `JSON.parse` as it was before any script could change it.
+pub fn (p: mut Page)->parse_json(vm: mut jsvm::Vm, text: String) jsvm::Value!jsvm::Thrown {
+    let given: jsvm::Value = vm->string(text)
+    let parse: jsvm::Value = p.data.json_parse
+    return try vm->call(mut p, parse, jsvm::UNDEFINED, [given])
+}
+
+// ---- in two --------------------------------------------------------------------------------------------------------------
+
+// Another body with the same bytes, those to come too. The caller has seen that nobody read it.
+fn (p: mut Page)->clone_body(vm: mut jsvm::Vm, body: u32) u32!jsvm::Thrown {
+    if body == 0 {
+        return 0
+    }
+    let stream: jsvm::Value = p.data.bodies.at(body).stream
+    if !stream.is_undefined() {
+        let both: jsvm::Value = try p->call_library(mut vm, "streams.js", "tee", [stream])
+        let state: mut BodyState = mut p.data.bodies->at(body)
+        state.stream = vm.element(both, 0)
+        state.given = true
+        return p->add_body(
+            BodyState{ bytes: List<u8>.new(), stream: vm.element(both, 1), given: true, .. },
+        )
+    }
+    let state: BodyState = p.data.bodies.at(body)
+    let source: u32 = state.source
+    let made: u32 = p->add_body(
+        BodyState{
+            bytes: state.bytes.clone(),
+            ended: state.ended,
+            failure: state.failure,
+            source: source,
+            ..
+        },
+    )
+    if source != 0 && p.data.fetches.holds(source) {
+        p.data.fetches->at(source).bodies->push(made)
+    }
+    return made
+}
+
+fn (p: Page).mark_bodies(marker: mut jsvm::Marker) {
+    for body in p.data.bodies.handles() {
+        let state: BodyState = p.data.bodies.at(body)
+        marker->mark(state.owner)
+        marker->mark(state.pull)
+        if state.wait != null {
+            marker->mark(state.wait.promise)
+        }
+    }
+    for handle in p.data.responses.handles() {
+        if marker.is_marked(p.data.responses.object(handle)) {
+            let state: ResponseState = p.data.responses.at(handle)
+            p.mark_message(mut marker, state.headers, state.body)
+        }
+    }
+    for handle in p.data.requests.handles() {
+        if marker.is_marked(p.data.requests.object(handle)) {
+            let state: RequestState = p.data.requests.at(handle)
+            p.mark_message(mut marker, state.headers, state.body)
+            for signal in [state.signal, state.follows] {
+                if signal != 0 {
+                    marker->mark(p.signals.object(signal))
+                }
+            }
+        }
+    }
+}
+
+fn (p: Page).mark_message(marker: mut jsvm::Marker, list: u32, body: u32) {
+    marker->mark(p.data.headers.object(list))
+    if body != 0 {
+        marker->mark(p.data.bodies.at(body).stream)
+    }
+}

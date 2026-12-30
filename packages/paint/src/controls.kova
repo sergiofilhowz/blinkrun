@@ -1,0 +1,678 @@
+// Form controls as Chromium draws them on Linux: `NativeThemeBase`, and `ThemePainterDefault` for
+// what goes into it.
+
+import css
+import dom
+import dom::names
+import gfx
+import gfx::raster
+import layout
+import std
+import std::math
+
+enum Widget implements std::Equality {
+    None,
+    Checkbox,
+    Radio,
+    Range,
+    Progress,
+    Meter,
+    Field,
+    Area,
+    Button,
+    Menu,
+}
+
+// The colours of a control.
+struct Palette {
+    ground: gfx::Color,
+    // Of tracks
+    fill: gfx::Color,
+    border: gfx::Color,
+    button: gfx::Color,
+    button_border: gfx::Color,
+    // The border of tracks lets them through.
+    track_border: gfx::Color,
+    // What is chosen in a box to check, and in a range.
+    accent: gfx::Color,
+    slider: gfx::Color,
+}
+
+fn rgb(hex: u32) gfx::Color {
+    return gfx::Color.from_bytes(u8(hex >> 16), u8((hex >> 8) & 255), u8(hex & 255), 255)
+}
+
+fn faded(c: gfx::Color, alpha: f32) gfx::Color {
+    return gfx::Color{ r: c.r, g: c.g, b: c.b, a: c.a * alpha }
+}
+
+fn is_dark(s: css::Style) bool {
+    return (s.color_scheme & 2) != 0
+}
+
+// 0x4D and 0x80 of 255
+const FAINT: f32 = 77.0 / 255.0
+const HALF_SEEN: f32 = 128.0 / 255.0
+
+fn palette(dark: bool, state: Control) Palette {
+    if dark {
+        return state.dark_palette()
+    }
+    var p = Palette{
+        ground: gfx::WHITE,
+        fill: rgb(0xEFEFEF),
+        border: rgb(0x767676),
+        button: rgb(0xEFEFEF),
+        button_border: rgb(0x767676),
+        track_border: faded(rgb(0x767676), HALF_SEEN),
+        accent: rgb(0x0075FF),
+        slider: rgb(0x0075FF),
+    }
+    if state.disabled {
+        p.ground = faded(gfx::WHITE, 0.6)
+        p.fill = faded(p.fill, FAINT)
+        p.border = faded(p.border, FAINT)
+        p.button = p.fill
+        p.button_border = p.border
+        p.track_border = p.border
+        p.accent = p.border
+        p.slider = rgb(0xCBCBCB)
+    } else if state.pressed {
+        p.fill = rgb(0xF5F5F5)
+        p.border = rgb(0x8D8D8D)
+        p.button = p.fill
+        p.button_border = p.border
+        p.track_border = faded(p.border, HALF_SEEN)
+        p.accent = rgb(0x377EFF)
+        p.slider = p.accent
+    } else if state.hovered {
+        p.fill = rgb(0xE5E5E5)
+        p.border = rgb(0x4F4F4F)
+        p.button = p.fill
+        p.button_border = p.border
+        p.track_border = faded(p.border, HALF_SEEN)
+        p.accent = rgb(0x005CC8)
+        p.slider = p.accent
+    }
+    return p
+}
+
+fn (state: Control).dark_palette() Palette {
+    var p = Palette{
+        ground: rgb(0x3B3B3B),
+        fill: rgb(0x3B3B3B),
+        border: rgb(0x858585),
+        button: rgb(0x6B6B6B),
+        button_border: rgb(0x6B6B6B),
+        track_border: rgb(0x858585),
+        accent: rgb(0x99C8FF),
+        slider: rgb(0x99C8FF),
+    }
+    if state.disabled {
+        p.fill = rgb(0x363636)
+        p.border = rgb(0x626262)
+        p.button = rgb(0x363636)
+        p.button_border = rgb(0x363636)
+        p.accent = rgb(0x757575)
+        p.slider = p.accent
+    } else if state.pressed {
+        p.border = rgb(0x6E6E6E)
+        p.button = rgb(0x616161)
+        p.button_border = p.button
+        p.accent = rgb(0x61A9FF)
+        p.slider = p.accent
+    } else if state.hovered {
+        p.border = rgb(0xACACAC)
+        p.button = rgb(0x7B7B7B)
+        p.button_border = p.button
+        p.accent = rgb(0xD1E6FF)
+        p.slider = p.accent
+    }
+    p.track_border = p.border
+    return p
+}
+
+// The state the page's scripts and pointer gave a control, or what its attributes say.
+fn (page: Page).control_state(node: dom::NodeId) Control {
+    let known: ?Control = page.state.controls.get(node)
+    if known != null {
+        return known
+    }
+    let d: dom::Dom = page.dom
+    return Control{
+        checked: d.has_attribute(node, names::CHECKED),
+        disabled: d.has_attribute(node, names::DISABLED),
+        fraction: page.fraction_of(node),
+        ..
+    }
+}
+
+// A `select` that shows the chosen option only.
+fn (page: Page).is_menu(node: dom::NodeId) bool {
+    let d: dom::Dom = page.dom
+    if !d.is_html(node, names::SELECT) || d.has_attribute(node, names::MULTIPLE) {
+        return false
+    }
+    let size: ?f32 = number_of(d.attribute(node, names::SIZE))
+    return size == null || size <= 1.0
+}
+
+fn (page: Page).widget_of(b: layout::BoxId, s: css::Style) Widget {
+    let t: layout::Tree = page.layout.tree
+    if s.appearance == css::Appearance.None || t.part(b) != layout::Part.Main {
+        return Widget.None
+    }
+    let node: dom::NodeId = t.boxes[usize(b)].node
+    let d: dom::Dom = page.dom
+    if d.is_html(node, names::SELECT) {
+        // Lists show the ground and the border of their style, as any box.
+        if page.is_menu(node) {
+            return Widget.Menu
+        }
+        return Widget.None
+    }
+    if d.is_html(node, names::PROGRESS) || d.is_html(node, names::METER) {
+        // Made of boxes when the page styles it.
+        if s.author_background || s.author_border {
+            return Widget.None
+        }
+        if d.is_html(node, names::METER) {
+            return Widget.Meter
+        }
+        return Widget.Progress
+    }
+    if t.has(b, layout::CHECKABLE) {
+        if is_radio(d.attribute(node, names::TYPE)) {
+            return Widget.Radio
+        }
+        return Widget.Checkbox
+    }
+    if t.has(b, layout::RANGE) {
+        return Widget.Range
+    }
+    if t.has(b, layout::TEXT_FIELD) {
+        return Widget.Field
+    }
+    if t.has(b, layout::TEXT_AREA) {
+        return Widget.Area
+    }
+    if t.has(b, layout::BUTTON) || t.has(b, layout::SWATCH) {
+        return Widget.Button
+    }
+    if t.has(b, layout::CONTROL) && d.is_html(node, names::BUTTON) {
+        return Widget.Button
+    }
+    return Widget.None
+}
+
+fn is_radio(kind: ?String) bool {
+    return kind != null && css::lower_text(kind) == "radio"
+}
+
+// The page gave the control a background or border of its own, which takes its native look away.
+fn (w: Widget).is_styled(s: css::Style) bool {
+    // Fields lose it by a shadow too, buttons don't.
+    return s.author_background || s.author_border || (w != Widget.Button && s.box_shadow != 0)
+}
+
+// Whether the button of a file input looks as the theme has it.
+fn has_button_theme(s: css::Style) bool {
+    return s.appearance != css::Appearance.None && !Widget.Button.is_styled(s)
+}
+
+// ---- painting ---------------------------------------------------------------------------
+
+// True when nothing of the box's own background and border is left to paint.
+fn (r: mut Recorder)->paint_control(
+    page: Page,
+    source: layout::StyleSource,
+    b: layout::BoxId,
+    s: css::Style,
+    at: Place,
+) bool {
+    let widget: Widget = page.widget_of(b, s)
+    if widget == Widget.None {
+        return false
+    }
+    let node: dom::NodeId = page.layout.tree.boxes[usize(b)].node
+    let state: Control = page.control_state(node)
+    let g: layout::Geometry = page.layout.work.geo[usize(b)]
+    let place: layout::Rect = page.place_box(at, b)
+    let box: raster::Rect = snapped(place.x, place.y, place.w, place.h)
+    if box.is_empty() {
+        return true
+    }
+    match widget {
+        Widget.Field, Widget.Area, Widget.Button, Widget.Menu => {
+            if widget.is_styled(s) {
+                if widget == Widget.Menu {
+                    // The arrow follows after the background.
+                    r.arrows->push(b)
+                }
+                return false
+            }
+        }
+        _ => {}
+    }
+    r->under_box(at)
+    if s.box_shadow != 0 {
+        r->outer_shadows(source.tables(), s, place, ALL_SIDES, true)
+    }
+    let colors: Palette = palette(is_dark(s), state)
+    let zoom: f32 = math::max(s.zoom, 0.01)
+    let wd: u8 = page.layout.tree.style(b).wd
+    match widget {
+        Widget.Checkbox => r->checkbox(s, state, box, zoom)
+        Widget.Radio => r->radio(s, state, box, zoom)
+        Widget.Range => r->track(page, s, state, b, box, zoom)
+        Widget.Progress => r->progress(s, state, box, zoom, wd)
+        Widget.Meter => r->meter(page, s, node, place, wd)
+        Widget.Button => r->button(colors, color_of(s.background_color), state, box, zoom)
+        Widget.Menu => {
+            // The theme's own ground; the one of the style says what a button has.
+            r->field(colors, colors.ground, state, box, zoom)
+            r->arrow(s, g, box)
+        }
+        _ => r->field(colors, color_of(s.background_color), state, box, zoom)
+    }
+    return true
+}
+
+// Lines get at least a px, and whole ones.
+fn line_width(zoom: f32) f32 {
+    return math::max(math::floor(zoom), 1.0)
+}
+
+fn (r: mut Recorder)->round_stroke(
+    box: raster::Rect,
+    radius: f32,
+    width: f32,
+    color: gfx::Color,
+    smooth: bool,
+) {
+    var path = raster::Path.new()
+    path->add_round_rect(raster::RoundRect.even(box, radius).fitted())
+    r->stroke(own path, raster::Stroke{ width: width, .. }, color)
+    if !smooth && r.list.marks.len() > 0 {
+        r->roughen()
+    }
+}
+
+fn (r: mut Recorder)->round_fill(box: raster::Rect, radius: f32, color: gfx::Color, smooth: bool) {
+    if color.a <= 0.0 || box.is_empty() {
+        return
+    }
+    r->fill_round(raster::RoundRect.even(box, radius).fitted(), color, 0)
+    r.list.marks[r.list.marks.len() - 1].smooth = smooth
+}
+
+// Something light goes below controls that are switched off, as they let through what is behind
+// them.
+fn (r: mut Recorder)->lighten(box: raster::Rect, radius: f32, state: Control) {
+    if state.disabled {
+        r->round_fill(box, radius, faded(rgb(0xA9A9A9), 0.2), true)
+    }
+}
+
+// Fields are drawn without smooth edges.
+fn (r: mut Recorder)->field(
+    colors: Palette,
+    ground: gfx::Color,
+    state: Control,
+    box: raster::Rect,
+    zoom: f32,
+) {
+    let radius: f32 = 2.0 * zoom
+    let width: f32 = line_width(zoom)
+    let line: raster::Rect = box.outset(-width / 2.0, -width / 2.0)
+    r->lighten(line, radius, state)
+    let fill: gfx::Color
+    if state.disabled {
+        fill = colors.ground
+    } else {
+        fill = ground
+    }
+    r->round_fill(line, radius, fill, false)
+    r->round_stroke(line, radius, width, colors.border, false)
+}
+
+fn (r: mut Recorder)->button(
+    colors: Palette,
+    ground: gfx::Color,
+    state: Control,
+    box: raster::Rect,
+    zoom: f32,
+) {
+    let width: f32 = line_width(zoom)
+    let line: raster::Rect = box.outset(-width / 2.0, -width / 2.0)
+    let radius: f32 = 2.0 * zoom
+    let fill: gfx::Color
+    if state.disabled || state.pressed || state.hovered {
+        fill = colors.button
+    } else {
+        fill = ground
+    }
+    r->lighten(line, radius, state)
+    r->round_fill(line, radius, fill, true)
+    r->round_stroke(line, radius, width, colors.button_border, true)
+}
+
+// The middle square of a box.
+fn square_of(box: raster::Rect) raster::Rect {
+    let w: f32 = box.right - box.left
+    let h: f32 = box.bottom - box.top
+    if w == h {
+        return box
+    }
+    let size: f32 = math::min(w, h)
+    let x: f32 = box.left + (w - size) / 2.0
+    let y: f32 = box.top + (h - size) / 2.0
+    return raster::Rect{ left: x, top: y, right: x + size, bottom: y + size }
+}
+
+// The author's accent, and the palette that shows against it: `CalculateColorSchemeForAccentColor`.
+// `beside` is what lies beside the accent where the page is light.
+fn accented(s: css::Style, state: Control, beside: gfx::Color) Palette {
+    let dark: bool = is_dark(s)
+    var colors: Palette = palette(dark, state)
+    if state.disabled || s.accent_color_auto {
+        return colors
+    }
+    let accent: gfx::Color = opaque_accent(color_of(s.accent_color), dark)
+    let light: f64 = contrast(accent, beside)
+    let other: f64 = contrast(accent, rgb(0x3B3B3B))
+    if (dark && other < 3.0 && other < light) || (!dark && light < 3.0 && light < other) {
+        colors = palette(!dark, state)
+    }
+    colors.accent = accent
+    colors.slider = accent
+    return colors
+}
+
+// The colours of a box to check: what isn't checked has no accent.
+fn checked_palette(s: css::Style, state: Control) Palette {
+    if state.checked {
+        return accented(s, state, gfx::WHITE)
+    }
+    var colors: Palette = palette(is_dark(s), state)
+    if !state.disabled && !s.accent_color_auto {
+        colors.accent = opaque_accent(color_of(s.accent_color), is_dark(s))
+    }
+    return colors
+}
+
+// `ComputedStyle::AccentColorResolved`: what is seen through an accent is the browser's ground, not
+// the page's.
+fn opaque_accent(c: gfx::Color, dark: bool) gfx::Color {
+    let ground: f32
+    if dark {
+        ground = 18.0 / 255.0
+    } else {
+        ground = 1.0
+    }
+    let rest: f32 = ground * (1.0 - c.a)
+    return gfx::Color{ r: c.r * c.a + rest, g: c.g * c.a + rest, b: c.b * c.a + rest, a: 1.0 }
+}
+
+fn contrast(a: gfx::Color, b: gfx::Color) f64 {
+    let x: f64 = luminance(a) + 0.05
+    let y: f64 = luminance(b) + 0.05
+    if x > y {
+        return x / y
+    }
+    return y / x
+}
+
+fn (r: mut Recorder)->check_frame(
+    colors: Palette,
+    state: Control,
+    box: raster::Rect,
+    radius: f32,
+    zoom: f32,
+    framed: bool,
+) {
+    let width: f32 = line_width(zoom)
+    let ground: raster::Rect = box.outset(-width * 0.2, -width * 0.2)
+    r->lighten(ground, radius, state)
+    r->round_fill(ground, radius, colors.ground, true)
+    if framed {
+        let color: gfx::Color
+        if state.checked {
+            color = colors.accent
+        } else {
+            color = colors.border
+        }
+        r->round_stroke(box.outset(-width / 2.0, -width / 2.0), radius, width, color, true)
+    }
+}
+
+fn (r: mut Recorder)->checkbox(s: css::Style, state: Control, given: raster::Rect, zoom: f32) {
+    let box: raster::Rect = square_of(given)
+    let size: f32 = box.right - box.left
+    let colors: Palette = checked_palette(s, state)
+    let radius: f32 = 2.0 * zoom
+    let full: bool = state.checked || state.indeterminate
+    r->check_frame(colors, state, box, radius, zoom, !full)
+    if !full {
+        return
+    }
+    r->round_fill(box, radius, colors.accent, true)
+    let sign: gfx::Color = colors.ground
+    if state.indeterminate {
+        r->round_fill(box.outset(-size * 2.5 / 13.0, -size * 5.5 / 13.0), radius, sign, true)
+        return
+    }
+    var path = raster::Path.new()
+    let x: f32 = box.left + size * 0.2
+    let y: f32 = box.top + size * 0.5
+    path->move_to(x, y)
+    path->line_to(x + size * 0.2, y + size * 0.2)
+    path->line_to(x + size * 0.6, y - size * 0.3)
+    r->stroke(own path, raster::Stroke{ width: size * 0.16, .. }, sign)
+}
+
+fn (r: mut Recorder)->radio(s: css::Style, state: Control, given: raster::Rect, zoom: f32) {
+    let box: raster::Rect = square_of(given)
+    let size: f32 = box.right - box.left
+    let colors: Palette = checked_palette(s, state)
+    r->check_frame(colors, state, box, size / 2.0, zoom, true)
+    if state.checked {
+        r->round_fill(box.outset(-size * 0.2, -size * 0.2), size / 2.0, colors.accent, true)
+    }
+}
+
+// The track of a range: 8 px high in the middle, a px shorter at both ends. Where it goes counts
+// from the box's exact place. Half the width of a line smaller than its box. The last mark goes
+// without smooth edges.
+fn (r: mut Recorder)->roughen() {
+    let count: usize = r.list.marks.len()
+    if count > 0 {
+        r.list.marks[count - 1].smooth = false
+    }
+}
+
+// The corner that resizes a box: two dark lines, each with a light one below
+// (`ScrollableAreaPainter`).
+fn (r: mut Recorder)->resizer(page: Page, source: layout::StyleSource, b: layout::BoxId) {
+    if page.layout.tree.part(b) != layout::Part.Main || !page.is_visible(b) {
+        return
+    }
+    let s: css::Style = source.style(page.layout.tree.style(b).id)
+    if s.resize == css::Resize.None || s.overflow_x == css::Overflow.Visible {
+        return
+    }
+    let g: layout::Geometry = page.layout.work.geo[usize(b)]
+    let at: Place = r.places[usize(b)]
+    let inner: raster::Rect = rect_of(snapped_box(contracted(page.place_box(at, b), g.border)))
+    r->under_box(at)
+    // It is 15 px large.
+    let y: f32 = inner.bottom
+    for i in 0..<2 {
+        let down = f32(i)
+        var path = raster::Path.new()
+        if s.direction == css::Direction.Rtl {
+            let x: f32 = inner.left
+            path->move_to(x + 1.0, y - 8.0 + down)
+            path->line_to(x + 8.0 - down, y - 1.0)
+            path->move_to(x + 1.0, y - 4.0 + down)
+            path->line_to(x + 4.0 - down, y - 1.0)
+        } else {
+            let x: f32 = inner.right
+            path->move_to(x - 1.0, y - 8.0 + down)
+            path->line_to(x - 8.0 + down, y - 1.0)
+            path->move_to(x - 1.0, y - 4.0 + down)
+            path->line_to(x - 4.0 + down, y - 1.0)
+        }
+        r->stroke(own path, raster::Stroke{ width: 1.0, .. }, faded(rgb(0xFFFFFF * u32(i)), 0.6))
+        r.list.marks[r.list.marks.len() - 1].smooth = false
+    }
+}
+
+// The arrow of a select, in the colour of its text.
+fn (r: mut Recorder)->arrow(s: css::Style, g: layout::Geometry, box: raster::Rect) {
+    let size: f32 = 8.0 * s.zoom
+    let high: f32 = math::floor(size / 2.0)
+    let middle: f32 = box.top + math::floor((box.bottom - box.top) / 2.0)
+    let top: f32 = middle - math::floor(high / 2.0)
+    // `SetupMenuListArrow`: in the middle of a box as wide as a scrollbar, at whole px.
+    let room: f32 = 15.0 * s.zoom
+    let left: f32
+    if s.direction == css::Direction.Rtl {
+        left = math::trunc(box.left + math::floor(px(g.border[3])) + (room - size) / 2.0)
+    } else {
+        left = math::trunc(box.right - math::floor(px(g.border[1])) - (room + size) / 2.0)
+    }
+    var path = raster::Path.new()
+    path->move_to(left, top)
+    path->line_to(left + size / 2.0, top + high)
+    path->line_to(left + size, top)
+    r->stroke(own path, raster::Stroke{ width: 2.0 * s.zoom, .. }, color_of(s.color))
+}
+
+// The colour an `input type=color` shows.
+fn (page: Page).chosen_color(node: dom::NodeId) gfx::Color {
+    return page.state.colors.get(node) ?? hex_color(page.dom.attribute(node, names::VALUE))
+}
+
+// Its sample, when nothing of the page has a style for that.
+fn (r: mut Recorder)->swatch(page: Page, source: layout::StyleSource, b: layout::BoxId) {
+    let t: layout::Tree = page.layout.tree
+    if !t.has(b, layout::SWATCH) || t.first(b) != 0 {
+        return
+    }
+    let s: css::Style = source.style(t.style(b).id)
+    let g: layout::Geometry = page.layout.work.geo[usize(b)]
+    let place: layout::Rect = page.place_box(r.places[usize(b)], b)
+    let pad_x: i32 = layout::lu(2.0 * s.zoom)
+    let pad_y: i32 = layout::lu(4.0 * s.zoom)
+    let left: i32 = place.x + g.border[3] + g.padding[3] + pad_x
+    let top: i32 = place.y + g.border[0] + g.padding[0] + pad_y
+    let right: i32 = place.x + place.w - g.border[1] - g.padding[1] - pad_x
+    let bottom: i32 = place.y + place.h - g.border[2] - g.padding[2] - pad_y
+    let box: raster::Rect = snapped(left, top, right - left, bottom - top)
+    r->fill(box, page.chosen_color(t.boxes[usize(b)].node))
+    r->frame(box, 1.0, rgb(0x777777))
+}
+
+fn hex_color(text: ?String) gfx::Color {
+    if text == null || text.len() != 7 || text[0] != '#' {
+        return gfx::BLACK
+    }
+    var value: u32 = 0
+    for c in text.bytes()[1..<7] {
+        let digit: u32
+        if c >= '0' && c <= '9' {
+            digit = u32(c - '0')
+        } else if c >= 'a' && c <= 'f' {
+            digit = u32(c - 'a') + 10
+        } else if c >= 'A' && c <= 'F' {
+            digit = u32(c - 'A') + 10
+        } else {
+            return gfx::BLACK
+        }
+        value = value * 16 + digit
+    }
+    return rgb(value)
+}
+
+// Whether the browser draws a part with a style of its own nevertheless.
+fn is_native_part(t: layout::Tree, b: layout::BoxId, s: css::Style) bool {
+    let is_native: bool = s.appearance != css::Appearance.None
+    match t.part(b) {
+        layout::Part.InnerButton => return has_button_theme(s)
+        // `SliderThumbElement::AdjustStyle`: whatever its own style says while the range has its
+        // look.
+        layout::Part.Thumb => {
+            let range: layout::BoxId = t.box_of(t.boxes[usize(b)].node)
+            return is_native || t.style(range).appearance != css::Appearance.None
+        }
+        layout::Part.ClearButton, layout::Part.SpinButton => return is_native
+        _ => return false
+    }
+}
+
+// The style that a box is painted with: the sample of a colour has that for its ground, whatever
+// the rules say.
+fn (page: Page).shown_style(source: layout::StyleSource, b: layout::BoxId) css::Style {
+    let t: layout::Tree = page.layout.tree
+    let s: css::Style = source.style(t.style(b).id)
+    if t.part(b) != layout::Part.Swatch {
+        return s
+    }
+    var a: css::Style = s
+    a.background_color = with_color(s.background_color, page.chosen_color(t.boxes[usize(b)].node))
+    return a
+}
+
+// The insides of controls that show something.
+fn (r: mut Recorder)->paint_part(page: Page, source: layout::StyleSource, b: layout::BoxId) {
+    let t: layout::Tree = page.layout.tree
+    let node: dom::NodeId = t.boxes[usize(b)].node
+    let s: css::Style = source.style(t.style(b).id)
+    let at: Place = r.places[usize(b)]
+    let place: layout::Rect = page.place_box(at, b)
+    let box: raster::Rect = snapped(place.x, place.y, place.w, place.h)
+    match t.part(b) {
+        layout::Part.Thumb => {
+            if is_native_part(t, b, s) {
+                r->under_box(at)
+                let range: layout::BoxId = t.box_of(node)
+                r->knob(box, source.style(t.style(range).id), page.control_state(node))
+            }
+        }
+        layout::Part.Picker => {
+            r->under_box(at)
+            r->picker(page, s, b, node, place)
+        }
+        // With a style of their own that says whether they are seen.
+        layout::Part.ClearButton => {
+            if t.is_styled_part(b) || page.offers_tools(node) {
+                r->under_box(at)
+                let g: layout::Geometry = page.layout.work.geo[usize(b)]
+                r->cross(s, cross_place(contracted(place, sum_of(g.border, g.padding))))
+            }
+        }
+        layout::Part.SpinButton => {
+            if t.is_styled_part(b) || page.offers_tools(node) {
+                r->under_box(at)
+                r->spinner(s, box)
+            }
+        }
+        layout::Part.InnerButton => {
+            r->under_box(at)
+            let state: Control = page.control_state(node)
+            let colors: Palette = palette(is_dark(s), state)
+            r->button(colors, color_of(s.background_color), state, box, math::max(s.zoom, 0.01))
+        }
+        _ => {}
+    }
+}
+
+// A square at the start of the contents, in the middle of their height.
+fn cross_place(inner: layout::Rect) raster::Rect {
+    let area: raster::Rect = snapped(inner.x, inner.y, inner.w, inner.h)
+    let high: f32 = area.bottom - area.top
+    let size: f32 = math::min(area.right - area.left, high)
+    let top: f32 = area.top + math::floor((high - size + 1.0) / 2.0)
+    return raster::Rect{ left: area.left, top: top, right: area.left + size, bottom: top + size }
+}

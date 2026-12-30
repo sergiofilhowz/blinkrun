@@ -1,0 +1,666 @@
+import dom
+import dom::names
+import jsvm
+import std::base64
+import std::ascii
+
+// Copying, cutting and pasting by the user: the events of the clipboard and what the browser does
+// when nobody takes them. The clipboard is the context's: what one page copied another one pastes.
+// `navigator.clipboard` is in clipboard_async.kova.
+
+// One form of what is on the clipboard.
+pub struct ClipboardEntry {
+    // Its type: "text/plain", "text/html", an image's, one that a page made up, or "web …" of
+    // `navigator.clipboard`.
+    pub kind: String,
+    pub text: String = "",
+    // Of images, which have no text.
+    pub bytes: List<u8> = List<u8>.new(),
+}
+
+fn (e: ClipboardEntry).is_image() bool {
+    return e.kind.starts_with("image/") && e.kind != "image/svg+xml"
+}
+
+fn (p: Page).clipboard_entry(kind: String) ?String {
+    for entry in p.shared.clipboard {
+        if entry.kind == kind && !entry.is_image() {
+            return entry.text.clone()
+        }
+    }
+    return null
+}
+
+// ---- the events ----------------------------------------------------------------------------------------------------------------
+
+// Whom a clipboard event tells: the field or the element that the selection begins in or at, else
+// the body. By a key, a caret that doesn't show counts for nothing, and the element with the focus
+// is told.
+fn (p: Page).clipboard_target(by_key: bool) u32 {
+    let field: u32 = p.focused_field()
+    if field != 0 {
+        return field
+    }
+    if !by_key && p.selected_field() != 0 {
+        // It keeps its selection without the focus.
+        return p.selected_field()
+    }
+    if by_key && p.is_selection_hidden() {
+        if p.input.focus.node != 0 && !p.is_editable(p.input.focus.node) {
+            return p.input.focus.node
+        }
+        let hidden_body: u32 = p.document_body(p.document)
+        if hidden_body != 0 {
+            return hidden_body
+        }
+    }
+    let now: ?PlaceRange = p.chosen_range()
+    if now != null && p.selection.field == 0 {
+        let element: u32 = p.element_begun(now)
+        if element != 0 {
+            return element
+        }
+    }
+    let body: u32 = p.document_body(p.document)
+    if body != 0 {
+        return body
+    }
+    return p.dom.document_element(p.document)
+}
+
+// The element that what is seen of a range begins in, or an image, a field and the like that it
+// begins with.
+fn (p: Page).element_begun(range: PlaceRange) u32 {
+    var root: u32 = p.edited_host()
+    if root == 0 {
+        root = p.document_body(p.document)
+    }
+    let start: Position
+    if root == 0 {
+        start = range.start
+    } else {
+        start = p.told_range(range, root).start
+    }
+    if p.dom.is_element(start.node) {
+        var thing: u32 = p.dom.child_at(start.node, start.offset)
+        if thing == 0 && start.offset > 0 {
+            thing = p.dom.child_at(start.node, start.offset - 1)
+        }
+        if thing != 0 && p.is_closed_to_ranges(thing) {
+            return thing
+        }
+    }
+    return p.styled_at(start.node)
+}
+
+// Elements that a selection stands beside, never in: Blink's `CanContainRangeEndPoint`.
+fn (p: Page).is_closed_to_ranges(node: u32) bool {
+    let it: dom::Node = p.dom.node(node)
+    if it.namespace != dom::Namespace.Html {
+        return false
+    }
+    match it.name {
+        TAG_BR,
+        TAG_IMG,
+        TAG_HR,
+        TAG_INPUT,
+        TAG_TEXTAREA,
+        TAG_SELECT,
+        TAG_IFRAME,
+        TAG_METER,
+        TAG_PROGRESS,
+        TAG_EMBED => return true
+        TAG_OBJECT => return !p.shows_fallback(node)
+        _ => return false
+    }
+}
+
+// Whether nothing of the selection is seen: there is none, or it is a caret and the focus is
+// elsewhere.
+fn (p: Page).is_selection_hidden() bool {
+    let now: ?PlaceRange = p.chosen_range()
+    if now == null {
+        return true
+    }
+    if !now.is_empty() {
+        return false
+    }
+    // Without a focus the whole document has it.
+    let focused: u32 = p.input.focus.node
+    if focused == 0 {
+        return false
+    }
+    let edits: bool = p.is_editable(now.start.node)
+    var at: u32 = now.start.node
+    for at != 0 {
+        if edits && !p.is_editable(at) {
+            return true
+        }
+        if at == focused {
+            return false
+        }
+        at = p.dom.flat_parent(at)
+    }
+    return true
+}
+
+// Sends one of them with what it carries; false when a listener canceled it.
+fn (p: mut Page)->send_clipboard(vm: mut jsvm::Vm, kind: u32, node: u32, transfer: u32) bool {
+    if p.listeners.count(kind) == 0 {
+        return true
+    }
+    let data: jsvm::Value = p->wrap_data_transfer(mut vm, transfer)
+    let event: u32 = p->make_event(CLASS_CLIPBOARD_EVENT, kind, EVENT_INPUT)
+    let it: mut EventState = mut p.dom_events->at(event)
+    it.trusted = true
+    it.value = data
+    return p->dispatch(mut vm, event, Target.node(node))
+}
+
+fn (p: mut Page)->empty_transfer() u32 {
+    return p->add_transfer(TransferState{ effect_allowed: "uninitialized", .. })
+}
+
+// After its event nobody reads or writes it any more. One that no script saw goes at once.
+fn (p: mut Page)->close_transfer(transfer: u32) {
+    if p.input.transfers.all.seen(transfer) {
+        p.input.transfers.all->at(transfer).access = TransferAccess.None
+    } else {
+        p->free_data_transfer(transfer)
+    }
+}
+
+// `beforecopy` and `beforecut` ask whether there is something to copy: a listener that cancels one
+// says yes.
+fn (p: mut Page)->asks_clipboard(vm: mut jsvm::Vm, kind: u32, by_key: bool) bool {
+    if p.listeners.count(kind) == 0 {
+        return false
+    }
+    let transfer: u32 = p->empty_transfer()
+    let went: bool = p->send_clipboard(mut vm, kind, p.clipboard_target(by_key), transfer)
+    p->close_transfer(transfer)
+    return !went
+}
+
+// ---- copy and cut ----------------------------------------------------------------------------------------------------------------
+
+// Whether something is selected that may leave the page.
+fn (p: Page).can_copy() bool {
+    let field: u32 = p.selected_field()
+    if field != 0 {
+        let now: FieldSelection = p.field_selection(field)
+        return now.start != now.end && !p.is_input_of(field, InputKind.Password)
+    }
+    let now: ?PlaceRange = p.chosen_range()
+    return now != null && !now.is_empty()
+}
+
+fn (p: Page).can_cut() bool {
+    let field: u32 = p.focused_field()
+    if field != 0 {
+        return p.can_copy() && !p.is_fixed(field)
+    }
+    return p.can_copy() && p.edited_host() != 0
+}
+
+// Whether the selection is where the user could change it.
+fn (p: Page).is_editing() bool {
+    return p.focused_field() != 0 || p.edited_host() != 0
+}
+
+// Whether what is selected is where the keys go: around, inside or at the focused element, and not
+// in an editable part of the page that doesn't have the focus itself. Blink's `SelectionHasFocus`.
+fn (p: Page).selection_has_focus() bool {
+    if p.focused_field() != 0 {
+        return true
+    }
+    let range: ?PlaceRange = p.chosen_range()
+    if range == null || p.selected_field() != 0 {
+        return false
+    }
+    let focused: u32
+    if p.input.focus.node != 0 {
+        focused = p.input.focus.node
+    } else {
+        focused = p.dom.document_element(p.document)
+    }
+    let first = Position{ node: focused, offset: 0 }
+    if p.compare_places(range.start, first) <= 0 && p.compare_places(range.end, first) >= 0 {
+        return true
+    }
+    let is_edited: bool = p.is_editable(range.start.node)
+    var at: u32 = range.start.node
+    for at != 0 {
+        if is_edited && !p.is_editable(at) {
+            return false
+        }
+        if at == focused {
+            return true
+        }
+        at = p.dom.flat_parent(at)
+    }
+    return false
+}
+
+// By a key, or by `execCommand`, which needs an act of the user. Nothing has to be selected: a
+// listener may have words of its own to copy.
+fn (p: mut Page)->copy_command(vm: mut jsvm::Vm, by_key: bool) bool {
+    if !by_key && !p.has_activation() {
+        return false
+    }
+    p->asks_clipboard(mut vm, p.input.names.beforecopy, by_key)
+    if !p->let_scripts_copy(mut vm, p.input.names.copy, by_key) || !p.can_copy() {
+        return true
+    }
+    if by_key && p.selected_field() != 0 && p.focused_field() == 0 {
+        // What a field without the focus has selected doesn't show.
+        return true
+    }
+    p->copy_selection(mut vm)
+    return true
+}
+
+fn (p: mut Page)->cut_command(vm: mut jsvm::Vm, by_key: bool) bool {
+    if !by_key && !p.has_activation() {
+        return false
+    }
+    if !by_key || p.selection_has_focus() {
+        p->asks_clipboard(mut vm, p.input.names.beforecut, by_key)
+    }
+    if !p->let_scripts_copy(mut vm, p.input.names.cut, by_key) || !p.can_cut() {
+        return true
+    }
+    if by_key && p.is_selection_away() {
+        return true
+    }
+    let field: u32 = p.focused_field()
+    if field == 0 {
+        p->enter_host()
+    }
+    p->copy_selection(mut vm)
+    if by_key {
+        let range: ?PlaceRange = p.changed_range(field)
+        let node: u32 = p.clipboard_target(false)
+        if !p->ask_before_input(mut vm, node, "deleteByCut", null, range, jsvm::NULL) {
+            return true
+        }
+    }
+    let by = Edit{ how: "deleteByCut", .. }
+    p->close_step()
+    if field != 0 {
+        let now: FieldSelection = p.field_selection(field)
+        p->change_field(mut vm, field, now.start, now.end, "", by)
+    } else {
+        let from: EditStart = p->start_edit()
+        if from.root != 0 {
+            let at: Position = p->clear_chosen(mut vm, from)
+            p->finish_edit(mut vm, from, at, by)
+        }
+    }
+    p->close_step()
+    p->reveal_caret(mut vm)
+    return true
+}
+
+// The `copy` or `cut` event; false when a listener did the work: what it gave is on the clipboard
+// then.
+fn (p: mut Page)->let_scripts_copy(vm: mut jsvm::Vm, kind: u32, by_key: bool) bool {
+    let transfer: u32 = p->empty_transfer()
+    let went: bool = p->send_clipboard(mut vm, kind, p.clipboard_target(by_key), transfer)
+    if !went {
+        var given = List<ClipboardEntry>.new()
+        for item in p.transfer(transfer).items {
+            if item.file.is_undefined() {
+                given->push(ClipboardEntry{ kind: item.kind.clone(), text: item.text.clone(), .. })
+            }
+        }
+        if given.len() > 0 {
+            p->fill_clipboard(own given)
+        }
+    }
+    p->close_transfer(transfer)
+    return went
+}
+
+fn (p: mut Page)->copy_selection(vm: mut jsvm::Vm) {
+    let field: u32 = p.selected_field()
+    if field == 0 {
+        // What was copied before stays when nothing is selected that shows.
+        let range: ?PlaceRange = p.chosen_range()
+        if range == null {
+            return
+        }
+        p->ensure_layout()
+        let seen: PlaceRange = p.told_range(range, p.document)
+        if seen.is_empty() || !p.passage_at(seen.start, p.document).is_visible() {
+            return
+        }
+    }
+    let entries: List<ClipboardEntry> = p->selected_entries(mut vm, field)
+    p->fill_clipboard(own entries)
+}
+
+// What is selected, as it leaves the page.
+fn (p: mut Page)->selected_entries(vm: mut jsvm::Vm, field: u32) List<ClipboardEntry> {
+    var out = List<ClipboardEntry>.new()
+    if field != 0 {
+        out->push(ClipboardEntry{ kind: "text/plain", text: p.field_selection_text() ?? "", .. })
+        return out
+    }
+    let range: ?PlaceRange = p.chosen_range()
+    if range == null {
+        return out
+    }
+    // A hard space is a space to other programs.
+    p->ensure_layout()
+    let now: PlaceRange = p.told_range(range, p.document)
+    let text: String = p.text_within(
+        now,
+        TextAsk{ as_written: true, selectable: true, with_fields: true },
+    )
+    out->push(ClipboardEntry{ kind: "text/plain", text: text.replace_all("\u{a0}", " "), .. })
+    out->push(
+        ClipboardEntry{
+            kind: "text/html",
+            text: p->markup_between(mut vm, now.start, now.end),
+            ..
+        },
+    )
+    return out
+}
+
+// ---- paste -------------------------------------------------------------------------------------------------------------------------
+
+// What a paste carries. `plain`: the text alone.
+fn (p: mut Page)->clipboard_transfer(vm: mut jsvm::Vm, plain: bool) u32 {
+    var items = List<TransferItem>.new()
+    // Files last: each is an object, which the list keeps once it has one itself.
+    for entry in p.shared.clipboard {
+        // What `navigator.clipboard` wrote under a made up name only `navigator.clipboard` reads.
+        if entry.is_image() || entry.kind.starts_with("web ") {
+            continue
+        }
+        if !plain || entry.kind == "text/plain" {
+            let is_drawing: bool = entry.kind == "image/svg+xml"
+            let text: String
+            if is_drawing {
+                // Its type is told, what it holds is not.
+                text = ""
+            } else {
+                text = entry.text.clone()
+            }
+            items->push(TransferItem{ kind: entry.kind.clone(), text: own text, .. })
+        }
+    }
+    let transfer: u32 = p->add_transfer(
+        TransferState{
+            items: own items,
+            access: TransferAccess.Read,
+            effect_allowed: "uninitialized",
+            ..
+        },
+    )
+    if plain {
+        return transfer
+    }
+    p->wrap_data_transfer(mut vm, transfer)
+    for i in 0..<p.shared.clipboard.len() {
+        if !p.shared.clipboard[i].is_image() {
+            continue
+        }
+        let entry: ClipboardEntry = p.shared.clipboard[i].clone()
+        let file = FileData{
+            name: "image.${entry.kind["image/".len()..]}",
+            mime_type: entry.kind.clone(),
+            bytes: entry.bytes.clone(),
+            ..
+        }
+        let object: jsvm::Value = p->make_file(mut vm, file)
+        p.input.transfers.all->at(transfer).items->push(
+            TransferItem{ kind: entry.kind.clone(), file: object, .. },
+        )
+    }
+    return transfer
+}
+
+// `plain`: as text, whatever there is.
+fn (p: mut Page)->paste_command(vm: mut jsvm::Vm, plain: bool) bool {
+    let transfer: u32 = p->clipboard_transfer(mut vm, plain)
+    let went: bool = p->send_clipboard(
+        mut vm,
+        p.input.names.paste,
+        p.clipboard_target(true),
+        transfer,
+    )
+    p->close_transfer(transfer)
+    if !went || !p.is_editing() || p.is_selection_away() {
+        return true
+    }
+    p->close_step()
+    let field: u32 = p.focused_field()
+    if field != 0 {
+        p->paste_in_field(mut vm, field)
+    } else if p->enter_host() != 0 {
+        p->paste_rich(mut vm, plain || !p.is_richly_editable(p.edited_host()))
+    }
+    p->close_step()
+    p->reveal_caret(mut vm)
+    return true
+}
+
+fn (p: mut Page)->paste_in_field(vm: mut jsvm::Vm, field: u32) {
+    let text: ?String = p.clipboard_entry("text/plain")
+    if text == null || text == "" || p.is_fixed(field) {
+        return
+    }
+    if !p->ask_before_input(mut vm, field, "insertFromPaste", text, null, jsvm::NULL) {
+        return
+    }
+    if !p->ask_text_input(mut vm, field, text) || p.focused_field() != field {
+        return
+    }
+    let now: FieldSelection = p.field_selection(field)
+    let fits: String = p.fitting(field, text)
+    let by = Edit{ how: "insertFromPaste", data: fits.clone(), .. }
+    p->change_field(mut vm, field, now.start, now.end, fits, by)
+}
+
+fn (p: mut Page)->paste_rich(vm: mut jsvm::Vm, plain: bool) {
+    let node: u32 = p.clipboard_target(false)
+    let html: ?String
+    if plain {
+        html = null
+    } else {
+        html = p.clipboard_entry("text/html")
+    }
+    let text: String = p.clipboard_entry("text/plain") ?? ""
+    let image: ?ClipboardEntry = p.clipboard_image()
+    if html == null && text == "" && (plain || image == null) {
+        return
+    }
+    let transfer: u32 = p->clipboard_transfer(mut vm, plain)
+    let data: jsvm::Value = p->wrap_data_transfer(mut vm, transfer)
+    let range: ?PlaceRange = p.changed_range(0)
+    if (
+        p->ask_before_input(mut vm, node, "insertFromPaste", null, range, data)
+        && p->ask_text_input(mut vm, node, text)
+        && p.edited_host() != 0
+    ) {
+        let fragment: u32
+        if html != null {
+            fragment = p->pasted_markup(mut vm, html)
+        } else if text != "" || image == null {
+            fragment = p->pasted_words(text)
+        } else {
+            fragment = p->pasted_image(image)
+        }
+        let told: jsvm::Value
+        if plain {
+            told = jsvm::NULL
+        } else {
+            told = data
+        }
+        p->insert_fragment(mut vm, fragment, Edit{ how: "insertFromPaste", .. }, told, html == null)
+    }
+    p->close_transfer(transfer)
+}
+
+// What another page put there runs nothing here.
+fn (p: mut Page)->pasted_markup(vm: mut jsvm::Vm, text: String) u32 {
+    var context: u32 = p.document_body(p.document)
+    if context == 0 {
+        context = p->new_element(names::BODY)
+    }
+    var fragment: u32 = p->parse_markup(mut vm, context, text, false, context)
+    if fragment == 0 {
+        fragment = p.dom->create_fragment(p.document)
+    }
+    p->disarm(fragment)
+    return fragment
+}
+
+// Takes away what would run: scripts, handlers, addresses of scripts and plugins; and what belongs
+// to a head.
+fn (p: mut Page)->disarm(fragment: u32) {
+    var node: u32 = p.dom.next_in_tree(fragment, fragment)
+    for node != 0 {
+        if !p.dom.is_element(node) {
+            node = p.dom.next_in_tree(node, fragment)
+            continue
+        }
+        if p.is_unwanted(node) {
+            let after: u32 = p.dom.next_after(node, fragment)
+            p.dom->remove(node)
+            node = after
+            continue
+        }
+        var bad = List<u32>.new()
+        for attribute in p.dom.node(node).attributes {
+            let is_script: bool = ascii::lower(attribute.value.trim()).starts_with("javascript:")
+            if p.dom.atoms.text(attribute.name).starts_with("on") || is_script {
+                bad->push(attribute.name)
+            }
+        }
+        for name in bad {
+            p.dom->remove_attribute(node, name)
+        }
+        node = p.dom.next_in_tree(node, fragment)
+    }
+}
+
+fn (p: Page).is_unwanted(node: u32) bool {
+    if p.dom.node(node).namespace != dom::Namespace.Html {
+        let name: String = p.dom.atoms.text(p.dom.node(node).name)
+        return name == "script" || name == "style"
+    }
+    match p.dom.node(node).name {
+        TAG_SCRIPT, TAG_OBJECT, TAG_EMBED => return true
+        TAG_STYLE, TAG_META, TAG_TITLE, TAG_BASE, TAG_LINK => return true
+        _ => return false
+    }
+}
+
+fn (p: Page).clipboard_image() ?ClipboardEntry {
+    for entry in p.shared.clipboard {
+        if entry.is_image() {
+            return entry.clone()
+        }
+    }
+    return null
+}
+
+fn (p: mut Page)->pasted_image(image: ClipboardEntry) u32 {
+    let fragment: u32 = p.dom->create_fragment(p.document)
+    let node: u32 = p->new_element(names::IMG)
+    p.dom->set_attribute(
+        node,
+        names::SRC,
+        "data:${image.kind};base64,${base64::encode(image.bytes)}",
+    )
+    p.dom->set_attribute(node, names::ALT, "")
+    p.dom->append(fragment, node)
+    return fragment
+}
+
+// Text becomes paragraphs, unless line feeds show where it goes.
+fn (p: mut Page)->pasted_words(text: String) u32 {
+    let fragment: u32 = p.dom->create_fragment(p.document)
+    let now: ?PlaceRange = p.chosen_range()
+    let clean: String = text.replace_all("\r\n", "\n").replace_all("\r", "\n")
+    let keeps_feeds: bool = now != null && p.keeps_feeds(p.styled_at(now.start.node))
+    if keeps_feeds || !clean.contains("\n") {
+        p->append_words(fragment, clean, keeps_feeds)
+        return fragment
+    }
+    var lines = List<String>.new()
+    for line in clean.split("\n") {
+        lines->push(line.clone())
+    }
+    for i, line in lines {
+        // A line feed at the end closes the last line and begins none.
+        if line == "" && i + 1 == lines.len() {
+            let br: u32 = p->new_element(names::BR)
+            p.dom->set_attribute(br, names::CLASS, "Apple-interchange-newline")
+            p.dom->append(fragment, br)
+            break
+        }
+        let block: u32 = p->copied_block()
+        if line == "" {
+            let br: u32 = p->new_element(names::BR)
+            p.dom->append(block, br)
+        } else {
+            p->append_words(block, line, false)
+        }
+        p.dom->append(fragment, block)
+    }
+    return fragment
+}
+
+// An empty block like the one of the caret, for one more line of text.
+fn (p: mut Page)->copied_block() u32 {
+    let now: ?PlaceRange = p.chosen_range()
+    if now != null {
+        let root: u32 = p.edited_host()
+        let block: u32 = p.block_of(now.start.node, root)
+        if block != 0 && block != root && !p.is_cell(block) {
+            return p.dom->clone_node(block, p.document, false)
+        }
+    }
+    return p->new_element(names::DIV)
+}
+
+// Words with spaces that show: every second of a row is a hard one, tabs stand in a `span` of their
+// own.
+fn (p: mut Page)->append_words(parent: u32, text: String, as_is: bool) {
+    if as_is {
+        let node: u32 = p.dom->create_text(p.document, text.clone())
+        p.dom->append(parent, node)
+        return
+    }
+    for i, piece in text.split("\t") {
+        if i > 0 {
+            let span: u32 = p->new_element(names::SPAN)
+            p.dom->set_attribute(span, names::STYLE, "white-space:pre")
+            let tab: u32 = p.dom->create_text(p.document, "\t")
+            p.dom->append(span, tab)
+            p.dom->append(parent, span)
+        }
+        if piece == "" {
+            continue
+        }
+        var shown = ""
+        var was_space = false
+        for j, b in piece.bytes() {
+            let is_edge: bool = j == 0 || piece[j..].trim() == ""
+            if b == ' ' && (is_edge || (!was_space && piece[j + 1] == ' ')) {
+                shown->append("\u{a0}")
+                was_space = true
+            } else {
+                shown->push(b)
+                was_space = false
+            }
+        }
+        let node: u32 = p.dom->create_text(p.document, own shown)
+        p.dom->append(parent, node)
+    }
+}

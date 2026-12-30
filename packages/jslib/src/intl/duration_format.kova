@@ -1,0 +1,481 @@
+import jsvm
+import jslib::builtins
+import jslib::temporal
+import text::intl
+
+// `Intl.DurationFormat`. An object keeps the locale, the numbering system, the style, for each unit
+// how it is written and whether it shows when it is zero, and how many digits a fraction has.
+
+const DURATION_UNITS: [10]String = [
+    "years",
+    "months",
+    "weeks",
+    "days",
+    "hours",
+    "minutes",
+    "seconds",
+    "milliseconds",
+    "microseconds",
+    "nanoseconds",
+]
+
+const HOURS_AT: usize = 4
+
+const MINUTES_AT: usize = 5
+
+const SECONDS_AT: usize = 6
+
+const NANOSECONDS_AT: usize = 9
+
+const UNIT_STYLES: [6]String = ["long", "short", "narrow", "numeric", "2-digit", "fractional"]
+
+const LONG: usize = 0
+
+const SHORT: usize = 1
+
+const NUMERIC: usize = 3
+
+const TWO_DIGITS: usize = 4
+
+// A part of a second that is written behind the point of a larger one: `numeric` to scripts.
+const FRACTIONAL: usize = 5
+
+const DURATION_STYLES: [4]String = ["long", "short", "narrow", "digital"]
+
+const DIGITAL: usize = 3
+
+// Its internal values.
+
+const I_LOCALE: u32 = 0
+
+const I_NUMBERING: u32 = 1
+
+const I_STYLE: u32 = 2
+
+// -1 for as many as there are.
+const I_DIGITS: u32 = 3
+
+// Twice the style of the first unit, and one more when it always shows; then the other units.
+const I_UNITS: u32 = 4
+
+fn install_duration_format(vm: mut Vm, at: Installer) {
+    let p: Value = at.class(mut vm, C_DURATION_FORMAT, 0, duration_format_constructor)
+    builtins::method(mut vm, p, "resolvedOptions", 0, duration_format_resolved)
+    builtins::method(mut vm, p, "format", 1, duration_format_format)
+    builtins::method(mut vm, p, "formatToParts", 1, duration_format_to_parts)
+    builtins::tag(mut vm, p, "Intl.DurationFormat")
+}
+
+fn duration_format_constructor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    try check_new(mut vm, args, C_DURATION_FORMAT)
+    let proto: Value = try new_prototype(mut vm, mut host, args, C_DURATION_FORMAT)
+    let asked: List<String> = try requested_locales(mut vm, mut host, vm.arg(args, 0))
+    let bag: Value = try options_object(mut vm, vm.arg(args, 1))
+    return try new_duration_format(mut vm, mut host, proto, asked, bag)
+}
+
+fn new_duration_format(
+    vm: mut Vm,
+    host: mut Host,
+    proto: Value,
+    asked: []String,
+    bag: Value,
+) Value!Thrown {
+    let class: String = "DurationFormat"
+    try text_option(mut vm, mut host, bag, class, "localeMatcher", ["lookup", "best fit"])
+    let system: ?String = try text_option(mut vm, mut host, bag, class, "numberingSystem", [])
+    var options = ""
+    if system != null {
+        if !intl::is_keyword_value(system) {
+            return vm->throw_range("Invalid numberingSystem : ${system}")
+        }
+        push_option(mut options, "numberingSystem", system)
+    }
+    // A number format settles the locale and the digits.
+    let place: usize = try formatter_for(mut vm, request_text(NUMBERS, asked, options))
+    var locale = ""
+    var numbering = ""
+    for option in resolved_numbers(vm, place) {
+        match option.name {
+            "locale" => locale = option.value.clone()
+            "numberingSystem" => numbering = option.value.clone()
+            _ => {}
+        }
+    }
+    let base: ?String = try text_option(mut vm, mut host, bag, class, "style", DURATION_STYLES)
+    let style: usize = DURATION_STYLES.index_of(own base ?? "short") ?? SHORT
+    let out: Value = vm->internal_object(proto, C_DURATION_FORMAT, I_UNITS + 10)
+    var before: usize = LONG
+    for i in 0..<DURATION_UNITS.len() {
+        let unit: UnitStyle = try unit_style(mut vm, mut host, bag, i, style, before)
+        before = unit.style
+        let packed_unit: usize = unit.style * 2 + usize(unit.is_always)
+        vm->set_internal(out, I_UNITS + u32(i), jsvm::Value.count(packed_unit))
+    }
+    let digits: ?i32
+    if bag.is_object() {
+        digits = try number_option(mut vm, mut host, bag, "fractionalDigits", 0.0, 9.0)
+    } else {
+        digits = null
+    }
+    let locale_text: Value = vm->string(locale)
+    vm->set_internal(out, I_LOCALE, locale_text)
+    let numbering_text: Value = vm->string(numbering)
+    vm->set_internal(out, I_NUMBERING, numbering_text)
+    vm->set_internal(out, I_STYLE, jsvm::Value.count(style))
+    vm->set_internal(out, I_DIGITS, jsvm::Value.int(digits ?? -1))
+    return out
+}
+
+struct UnitStyle {
+    style: usize,
+    is_always: bool,
+}
+
+fn is_clock(style: usize) bool {
+    return style >= NUMERIC
+}
+
+// `GetDurationUnitOptions`: `before` is the style of the larger unit.
+fn unit_style(
+    vm: mut Vm,
+    host: mut Host,
+    bag: Value,
+    unit: usize,
+    base: usize,
+    before: usize,
+) UnitStyle!Thrown {
+    let class: String = "DurationFormat"
+    let name: String = DURATION_UNITS[unit]
+    let count: usize
+    if unit < HOURS_AT {
+        count = 3
+    } else if unit > SECONDS_AT {
+        count = 4
+    } else {
+        count = 5
+    }
+    let allowed: []String = UNIT_STYLES[0..<count]
+    let asked: ?String = try text_option(mut vm, mut host, bag, class, name, allowed)
+    let is_time: bool = unit >= HOURS_AT && unit <= SECONDS_AT
+    var is_always = true
+    var style: usize = base
+    if asked != null {
+        style = UNIT_STYLES.index_of(asked) ?? SHORT
+    } else if base == DIGITAL {
+        is_always = is_time
+        style = SHORT
+        if unit >= HOURS_AT {
+            style = NUMERIC
+        }
+    } else if is_clock(before) {
+        is_always = unit == MINUTES_AT || unit == SECONDS_AT
+        style = NUMERIC
+    } else {
+        is_always = false
+    }
+    if style == NUMERIC && unit > SECONDS_AT {
+        style = FRACTIONAL
+        is_always = false
+    }
+    let shows: [2]String = ["auto", "always"]
+    let shown: ?String = try text_option(mut vm, mut host, bag, class, "${name}Display", shows)
+    if shown != null {
+        is_always = shown == "always"
+    }
+    let is_wrong: bool = (
+        (is_always && style == FRACTIONAL)
+        || (before == FRACTIONAL && style != FRACTIONAL)
+        || (is_clock(before) && !is_clock(style))
+    )
+    if is_wrong {
+        return vm->throw_range("Invalid object : ${builtins::shown(mut vm, mut host, bag)}")
+    }
+    if is_clock(before) && (unit == MINUTES_AT || unit == SECONDS_AT) {
+        style = TWO_DIGITS
+    }
+    return UnitStyle{ style: style, is_always: is_always }
+}
+
+fn duration_format_resolved(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let f: Value = try receiver(mut vm, mut host, args, C_DURATION_FORMAT, "resolvedOptions")
+    let out: Value = vm->object()
+    builtins::plain(mut vm, out, "locale", vm.internal(f, I_LOCALE))
+    builtins::plain(mut vm, out, "numberingSystem", vm.internal(f, I_NUMBERING))
+    let style: Value = vm->string(DURATION_STYLES[usize(vm.internal(f, I_STYLE).as_int())])
+    builtins::plain(mut vm, out, "style", style)
+    for i, name in DURATION_UNITS {
+        let unit: UnitStyle = style_of(vm, f, i)
+        var shown: usize = unit.style
+        if shown == FRACTIONAL {
+            shown = NUMERIC
+        }
+        let text: Value = vm->string(UNIT_STYLES[shown])
+        builtins::plain(mut vm, out, name, text)
+        let display: String
+        if unit.is_always {
+            display = "always"
+        } else {
+            display = "auto"
+        }
+        let display_text: Value = vm->string(display)
+        builtins::plain(mut vm, out, "${name}Display", display_text)
+    }
+    let digits: Value = vm.internal(f, I_DIGITS)
+    if digits.as_int() >= 0 {
+        builtins::plain(mut vm, out, "fractionalDigits", digits)
+    }
+    return out
+}
+
+fn style_of(vm: Vm, f: Value, unit: usize) UnitStyle {
+    let bits: usize = usize(vm.internal(f, I_UNITS + u32(unit)).as_int())
+    return UnitStyle{ style: bits / 2, is_always: bits % 2 == 1 }
+}
+
+fn duration_format_format(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let f: Value = try receiver(mut vm, mut host, args, C_DURATION_FORMAT, "format")
+    let d: temporal::Duration = try temporal::to_duration(mut vm, mut host, vm.arg(args, 0))
+    return vm->string(try duration_text(mut vm, f, d))
+}
+
+// The text of a duration.
+fn duration_text(vm: mut Vm, f: Value, d: temporal::Duration) String!Thrown {
+    var out = ""
+    for piece in try duration_pieces(mut vm, f, d) {
+        out->append(piece.text)
+    }
+    return out
+}
+
+fn duration_format_to_parts(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let f: Value = try receiver(mut vm, mut host, args, C_DURATION_FORMAT, "formatToParts")
+    let d: temporal::Duration = try temporal::to_duration(mut vm, mut host, vm.arg(args, 0))
+    let out: Value = vm->array([])
+    for piece in try duration_pieces(mut vm, f, d) {
+        let o: Value = vm->object()
+        let kind: Value = vm->string(piece.kind.name())
+        builtins::plain(mut vm, o, "type", kind)
+        let text: Value = vm->string(piece.text)
+        builtins::plain(mut vm, o, "value", text)
+        if piece.unit.len() > 0 {
+            let unit: Value = vm->string(piece.unit)
+            builtins::plain(mut vm, o, "unit", unit)
+        }
+        vm->push_element(out, o)
+    }
+    return out
+}
+
+struct DurationPiece {
+    kind: intl::PartKind,
+    text: String,
+    unit: String,  // empty between units
+}
+
+// `PartitionDurationFormatPattern`, as V8 does it: units that tell the time join the one before
+// them with a colon, all others make a list.
+fn duration_pieces(vm: mut Vm, f: Value, d: temporal::Duration) List<DurationPiece>!Thrown {
+    var elements = List<List<DurationPiece>>.new()
+    var shows_sign: bool = d.sign() < 0
+    var has_hours = false
+    var i: usize = 0
+    for i < DURATION_UNITS.len() {
+        let unit: UnitStyle = style_of(vm, f, i)
+        var value: intl::Decimal = intl::Decimal.from_f64(d.parts[i])
+        var is_zero: bool = d.parts[i] == 0.0
+        // The smaller units go behind the point.
+        let has_fraction: bool = (
+            i >= SECONDS_AT && i < NANOSECONDS_AT && style_of(vm, f, i + 1).style == FRACTIONAL
+        )
+        if has_fraction {
+            let text: String = with_fraction(d, i)
+            value = intl::Decimal.from_text(text.bytes())
+            is_zero = !has_other_than_zero(text)
+        }
+        var is_shown: bool = !is_zero || unit.is_always
+        if i == MINUTES_AT && has_hours && !is_shown {
+            // Minutes stand between hours and seconds.
+            let seconds: UnitStyle = style_of(vm, f, SECONDS_AT)
+            is_shown = seconds.is_always || has_other_than_zero(with_fraction(d, SECONDS_AT))
+        }
+        if is_shown {
+            var options = ""
+            if !shows_sign {
+                push_option(mut options, "signDisplay", "never")
+            } else if is_zero {
+                value = intl::Decimal.from_f64(-0.0)
+            }
+            shows_sign = false
+            if has_fraction {
+                push_fraction_options(mut options, vm.internal(f, I_DIGITS).as_int())
+            }
+            let pieces: List<DurationPiece> = try unit_pieces(
+                mut vm,
+                f,
+                i,
+                unit.style,
+                options,
+                value,
+            )
+            let joins: bool = (
+                (i == MINUTES_AT && is_clock(style_of(vm, f, HOURS_AT).style)) || i == SECONDS_AT
+            )
+            if joins && is_clock(unit.style) && elements.len() > 0 {
+                let last: usize = elements.len() - 1
+                elements[last]->push(
+                    DurationPiece{
+                        kind: intl::PartKind.Literal,
+                        text: clock_separator(vm.text(vm.internal(f, I_LOCALE))),
+                        unit: "",
+                    },
+                )
+                for piece in pieces {
+                    elements[last]->push(piece.clone())
+                }
+            } else {
+                elements->push(own pieces)
+            }
+            has_hours = has_hours || (i == HOURS_AT && is_clock(unit.style))
+        }
+        if has_fraction {
+            break
+        }
+        i += 1
+    }
+    return try joined_elements(mut vm, f, elements)
+}
+
+fn has_other_than_zero(text: String) bool {
+    for c in text.bytes() {
+        if c >= '1' && c <= '9' {
+            return true
+        }
+    }
+    return false
+}
+
+// A unit and all below it, as a decimal number: exact, which a `f64` would not be.
+fn with_fraction(d: temporal::Duration, unit: usize) String {
+    var below: temporal::Duration = d
+    for i in 0..<unit {
+        below.parts[i] = 0.0
+    }
+    var out = ""
+    let time: temporal::Span = below.time().magnitude()
+    if below.sign() < 0 {
+        out->push('-')
+    }
+    out->append("${time.seconds}${time.nanos:09}")
+    let digits: usize = out.len()
+    let places: usize = (NANOSECONDS_AT - unit) * 3
+    return "${out[0..<(digits - places)]}.${out[(digits - places)..]}"
+}
+
+fn push_fraction_options(options: mut String, digits: i32) {
+    let least: i32
+    let most: i32
+    if digits >= 0 {
+        least = digits
+        most = digits
+    } else {
+        least = 0
+        most = 9
+    }
+    push_option(mut options, "maximumFractionDigits", "${most}")
+    push_option(mut options, "minimumFractionDigits", "${least}")
+    push_option(mut options, "roundingMode", "trunc")
+}
+
+fn unit_pieces(
+    vm: mut Vm,
+    f: Value,
+    unit: usize,
+    style: usize,
+    options: String,
+    value: intl::Decimal,
+) List<DurationPiece>!Thrown {
+    let singular: String = DURATION_UNITS[unit].trim_suffix("s").clone()
+    var asked: String = options.clone()
+    push_option(mut asked, "numberingSystem", vm.text(vm.internal(f, I_NUMBERING)))
+    if is_clock(style) {
+        push_option(mut asked, "useGrouping", "false")
+        if style == TWO_DIGITS {
+            push_option(mut asked, "minimumIntegerDigits", "2")
+        }
+    } else {
+        push_option(mut asked, "style", "unit")
+        push_option(mut asked, "unit", singular)
+        push_option(mut asked, "unitDisplay", UNIT_STYLES[style])
+    }
+    let locale: String = vm.text(vm.internal(f, I_LOCALE))
+    let place: usize = try formatter_for(mut vm, request_text(NUMBERS, [locale], asked))
+    let done: intl::Formatted = number_at(vm, place, value)
+    var out = List<DurationPiece>.new()
+    for i, part in done.parts {
+        out->push(
+            DurationPiece{
+                kind: part.kind,
+                text: done.part_text(i).clone(),
+                unit: singular.clone(),
+            },
+        )
+    }
+    return out
+}
+
+// What stands between hours, minutes and seconds.
+fn clock_separator(locale: String) String {
+    for language in ["da", "fi", "id"] {
+        if locale == language || locale.starts_with("${language}-") {
+            return "."
+        }
+    }
+    return ":"
+}
+
+fn joined_elements(
+    vm: mut Vm,
+    f: Value,
+    elements: List<List<DurationPiece>>,
+) List<DurationPiece>!Thrown {
+    var style: String = DURATION_STYLES[usize(vm.internal(f, I_STYLE).as_int())].clone()
+    if style == "digital" {
+        style = "short"
+    }
+    var options = ""
+    push_option(mut options, "type", "unit")
+    push_option(mut options, "style", style)
+    let locale: String = vm.text(vm.internal(f, I_LOCALE))
+    let place: usize = try formatter_for(mut vm, request_text(LISTS, [locale], options))
+    var texts = List<String>.new()
+    for element in elements {
+        var text = ""
+        for piece in element {
+            text->append(piece.text)
+        }
+        texts->push(own text)
+    }
+    let list: intl::Formatted = list_at(vm, place, texts)
+    var out = List<DurationPiece>.new()
+    var next: usize = 0
+    for i, part in list.parts {
+        if part.kind == intl::PartKind.Element {
+            for piece in elements[next] {
+                out->push(piece.clone())
+            }
+            next += 1
+        } else {
+            out->push(DurationPiece{ kind: part.kind, text: list.part_text(i).clone(), unit: "" })
+        }
+    }
+    return out
+}
+
+fn resolved_numbers(vm: Vm, place: usize) List<intl::ResolvedOption> {
+    let kept: jsvm::Formatter = vm.library.formatters[place].formatter
+    match kept {
+        jsvm::Formatter.Number => return kept.number.resolved()
+        _ => return List<intl::ResolvedOption>.new()
+    }
+}

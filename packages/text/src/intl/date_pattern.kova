@@ -1,0 +1,563 @@
+// The pattern of a date for a set of fields, as ICU's DateTimePatternGenerator chooses it: the
+// known pattern that is nearest, with its fields made as wide as asked, and what is missing in it
+// appended.
+
+import std
+import std::ascii
+import std::math
+
+const FIELD_COUNT: usize = 16
+const YEAR: usize = 1
+const MONTH: usize = 3
+const WEEKDAY: usize = 6
+const DAY_PERIOD: usize = 10
+const HOUR: usize = 11
+const MINUTE: usize = 12
+const SECOND: usize = 13
+const FRACTION: usize = 14
+const DATE_FIELDS: u32 = (1 << 10) - 1
+const TIME_FIELDS: u32 = 0xFFFF - DATE_FIELDS
+
+// How a field is written: a number, or a text of some width. What another letter does differently
+// is `STEP` away.
+const NUMERIC: i32 = 0x100
+const NARROW: i32 = -0x101
+const SHORTER: i32 = -0x102
+const SHORT: i32 = -0x103
+const LONG: i32 = -0x104
+const STEP: i32 = 0x10
+const EXTRA: i32 = 0x10000
+const MISSING: i32 = 0x1000
+
+struct FieldKind {
+    field: usize,
+    kind: i32,
+    least: usize,  // the shortest run of the letter that means the same
+}
+
+fn numeric(field: usize, steps: i32) FieldKind {
+    return FieldKind{ field: field, kind: NUMERIC + steps * STEP, least: 1 }
+}
+
+fn wide(field: usize, steps: i32, length: usize, shortest: usize) FieldKind {
+    match length {
+        4 => return FieldKind{ field: field, kind: LONG - steps * STEP, least: 4 }
+        5 => return FieldKind{ field: field, kind: NARROW - steps * STEP, least: 5 }
+        6 => return FieldKind{ field: field, kind: SHORTER - steps * STEP, least: 6 }
+        _ => return FieldKind{ field: field, kind: SHORT - steps * STEP, least: shortest }
+    }
+}
+
+// What a run of a letter stands for; null for a letter that is no field of ours.
+fn field_kind(letter: u8, length: usize) ?FieldKind {
+    match letter {
+        'G' => return wide(0, 0, length, 1)
+        'y' => return numeric(YEAR, 0)
+        'Q', 'q' => {
+            let steps: i32 = i32(letter == 'q')
+            if length < 3 {
+                return numeric(2, steps)
+            }
+            return wide(2, steps, length, 3)
+        }
+        'M', 'L' => {
+            let steps: i32 = i32(letter == 'L')
+            if length < 3 {
+                return numeric(MONTH, steps)
+            }
+            return wide(MONTH, steps, length, 3)
+        }
+        'w' => return numeric(4, 0)
+        'W' => return numeric(5, 0)
+        'E' => return wide(WEEKDAY, 0, length, 1)
+        'c' => {
+            if length < 3 {
+                return numeric(WEEKDAY, 2)
+            }
+            return wide(WEEKDAY, 2, length, 3)
+        }
+        'D' => return numeric(7, 0)
+        'F' => return numeric(8, 0)
+        'd' => return numeric(9, 0)
+        'a' => return wide(DAY_PERIOD, 0, length, 1)
+        'b' => return wide(DAY_PERIOD, 1, length, 1)
+        'B' => return wide(DAY_PERIOD, 3, length, 1)
+        'H' => return numeric(HOUR, 10)
+        'k' => return numeric(HOUR, 11)
+        'h' => return numeric(HOUR, 0)
+        'K' => return numeric(HOUR, 1)
+        'm' => return numeric(MINUTE, 0)
+        's' => return numeric(SECOND, 0)
+        'S' => return numeric(FRACTION, 0)
+        'v' => return wide(15, 2, length, 1)
+        'z' => return wide(15, 0, length, 1)
+        'O' => return wide(15, 1, length, 1)
+        _ => return null
+    }
+}
+
+// A piece of a pattern: a run of one letter, or a literal that `letter` 0 marks, with its quotes.
+struct Token {
+    letter: u8,
+    start: usize,
+    end: usize,
+}
+
+fn pattern_tokens(pattern: String) List<Token> {
+    var out = List<Token>.new()
+    var at: usize = 0
+    for at < pattern.len() {
+        let byte: u8 = pattern[at]
+        var end: usize = at + 1
+        if ascii::is_letter(byte) {
+            for end < pattern.len() && pattern[end] == byte {
+                end += 1
+            }
+            out->push(Token{ letter: byte, start: at, end: end })
+            at = end
+            continue
+        }
+        if byte == '\'' {
+            for end < pattern.len() && pattern[end] != '\'' {
+                end += 1
+            }
+            if end < pattern.len() {
+                end += 1
+            }
+        }
+        out->push(Token{ letter: 0, start: at, end: end })
+        at = end
+    }
+    return out
+}
+
+struct SkeletonField implements std::Equality {
+    letter: u8,
+    length: u8,  // 0 when the field is not there
+    least: u8,
+    kind: i32,
+}
+
+const NO_FIELD: SkeletonField = SkeletonField{ letter: 0, length: 0, least: 0, kind: 0 }
+
+// The fields of a pattern, one of each.
+struct Skeleton {
+    fields: [16]SkeletonField,
+}
+
+fn (s: mut Skeleton)->put(letter: u8, length: usize) {
+    let known: ?FieldKind = field_kind(letter, length)
+    if known == null {
+        return
+    }
+    var kind: i32 = known.kind
+    if kind > 0 {
+        kind += i32(length)
+    }
+    s.fields[known.field] = SkeletonField{
+        letter: letter,
+        length: u8(length),
+        least: u8(known.least),
+        kind: kind,
+    }
+}
+
+fn Skeleton.read(pattern: String) Skeleton {
+    var out = Skeleton{ fields: [16]SkeletonField.filled(NO_FIELD) }
+    for token in pattern_tokens(pattern) {
+        if token.letter != 0 {
+            out->put(token.letter, token.end - token.start)
+        }
+    }
+    if out.has(MINUTE) && out.has(FRACTION) && !out.has(SECOND) {
+        out->put('s', 1)
+    }
+    if out.has(HOUR) {
+        let hour: u8 = out.fields[HOUR].letter
+        if hour != 'h' && hour != 'K' {
+            out.fields[DAY_PERIOD] = NO_FIELD
+        } else if !out.has(DAY_PERIOD) {
+            out->put('a', 1)
+        }
+    }
+    return out
+}
+
+fn (s: Skeleton).has(field: usize) bool {
+    return s.fields[field].kind != 0
+}
+
+fn (s: Skeleton).mask() u32 {
+    var out: u32 = 0
+    for i, field in s.fields {
+        if field.kind != 0 {
+            out |= 1 << u32(i)
+        }
+    }
+    return out
+}
+
+fn (s: Skeleton).first_letter() u8 {
+    for field in s.fields {
+        if field.kind != 0 {
+            return field.letter
+        }
+    }
+    return 0
+}
+
+fn (a: Skeleton).has_same_base(b: Skeleton) bool {
+    for i, field in a.fields {
+        if field.letter != b.fields[i].letter || field.least != b.fields[i].least {
+            return false
+        }
+    }
+    return true
+}
+
+fn (a: Skeleton).has_same_kinds(b: Skeleton) bool {
+    for i, field in a.fields {
+        if field.kind != b.fields[i].kind {
+            return false
+        }
+    }
+    return true
+}
+
+struct KnownPattern {
+    skeleton: Skeleton,
+    pattern: String,
+    is_specified: bool,  // the locale gives the skeleton, not only the pattern
+}
+
+pub struct PatternGenerator {
+    bundle: Bundle,
+    known: List<KnownPattern>,
+    decimal: String,
+}
+
+const CANONICAL_ITEMS: String = "GyQMwWEDFdaHmsSv"
+const STYLES: [4]String = ["full", "long", "medium", "short"]
+
+fn PatternGenerator.new(bundle: Bundle, numbering: String, has_styles: bool) PatternGenerator {
+    var out = PatternGenerator{
+        bundle: bundle,
+        known: List<KnownPattern>.new(),
+        decimal: NumberSymbols.of(bundle, numbering, false).decimal.clone(),
+    }
+    for i in 0..<CANONICAL_ITEMS.len() {
+        out->add(CANONICAL_ITEMS[i..<(i + 1)], null)
+    }
+    if has_styles {
+        for style in STYLES {
+            out->add(bundle.text("d/date/${style}"), null)
+            out->add(bundle.text("d/time/${style}"), null)
+        }
+    }
+    for entry in bundle.under("d/s/") {
+        out->add(entry.value, entry.key)
+    }
+    return out
+}
+
+// A pattern of the locale with its own skeleton takes the place of one from a style, never that of
+// another such.
+fn (g: mut PatternGenerator)->add(pattern: String, given: ?String) {
+    let skeleton: Skeleton = Skeleton.read(given ?? pattern)
+    for known in g.known {
+        if known.skeleton.has_same_base(skeleton) {
+            if given == null && !known.is_specified {
+                return
+            }
+            break
+        }
+    }
+    for known in g.known {
+        if known.skeleton.fields == skeleton.fields {
+            if given == null || known.is_specified {
+                return
+            }
+            break
+        }
+    }
+    for i in 0..<g.known.len() {
+        let known: mut KnownPattern = mut g.known[i]
+        if known.skeleton.has_same_base(skeleton) && known.skeleton.has_same_kinds(skeleton) {
+            known.pattern = pattern.clone()
+            known.is_specified = given != null
+            return
+        }
+    }
+    g.known->push(
+        KnownPattern{ skeleton: skeleton, pattern: pattern.clone(), is_specified: given != null },
+    )
+}
+
+struct Match {
+    index: usize,
+    missing: u32,
+    extra: u32,
+}
+
+// The nearest known pattern to the fields of `mask`.
+fn (g: PatternGenerator).nearest(wanted: Skeleton, mask: u32) Match {
+    var best = Match{ index: 0, missing: 0, extra: 0 }
+    var best_distance: i32 = i32.MAX
+    var best_letter: u8 = 0
+    for i, known in g.known {
+        var distance: i32 = 0
+        var missing: u32 = 0
+        var extra: u32 = 0
+        for field in 0..<FIELD_COUNT {
+            let bit: u32 = 1 << u32(field)
+            let mine: i32
+            if (mask & bit) == 0 {
+                mine = 0
+            } else {
+                mine = wanted.fields[field].kind
+            }
+            let other: i32 = known.skeleton.fields[field].kind
+            if mine == other {
+                continue
+            }
+            if mine == 0 {
+                distance += EXTRA
+                extra |= bit
+            } else if other == 0 {
+                distance += MISSING
+                missing |= bit
+            } else {
+                distance += math::abs(mine - other)
+            }
+        }
+        if distance > best_distance {
+            continue
+        }
+        // ICU walks through the patterns by the first letter of their skeletons.
+        let letter: u8 = known.skeleton.first_letter()
+        if (
+            distance < best_distance
+            || missing > best.missing
+            || (missing == best.missing && letter < best_letter)
+        ) {
+            best_distance = distance
+            best_letter = letter
+            best = Match{ index: i, missing: missing, extra: extra }
+        }
+    }
+    return best
+}
+
+// Writes a pattern with its fields as wide as asked. Minutes and seconds stay as they are, and so
+// do fields that the locale wants of another width for this very skeleton.
+fn (wanted: Skeleton).adjusted(pattern: String, known: ?Skeleton, fits_hours: bool) String {
+    var out = ""
+    for token in pattern_tokens(pattern) {
+        let text: String = pattern[token.start..<token.end]
+        let kind: ?FieldKind = field_kind(token.letter, text.len())
+        if kind == null || !wanted.has(kind.field) {
+            out->append(text)
+            continue
+        }
+        let asked: SkeletonField = wanted.fields[kind.field]
+        var length: usize = usize(asked.length)
+        if asked.letter == 'E' && length < 3 {
+            length = 3
+        }
+        if kind.field == MINUTE || kind.field == SECOND || (kind.field == HOUR && !fits_hours) {
+            length = text.len()
+        } else if known != null && asked.letter != 'c' {
+            let given: SkeletonField = known.fields[kind.field]
+            if usize(given.length) == length || (kind.kind > 0) != (given.kind > 0) {
+                length = text.len()
+            }
+        }
+        var letter: u8 = asked.letter
+        if (
+            kind.field == HOUR || kind.field == MONTH || kind.field == WEEKDAY || kind.field == YEAR
+        ) {
+            letter = token.letter
+        }
+        for _ in 0..<length {
+            out->push(letter)
+        }
+    }
+    return out
+}
+
+const APPEND_NAMES: [16]String = [
+    "Era",
+    "Year",
+    "Quarter",
+    "Month",
+    "Week",
+    "",
+    "Day-Of-Week",
+    "",
+    "",
+    "Day",
+    "",
+    "Hour",
+    "Minute",
+    "Second",
+    "",
+    "Timezone",
+]
+const DISPLAY_NAMES: [16]String = [
+    "era",
+    "year",
+    "quarter",
+    "month",
+    "week",
+    "weekOfMonth",
+    "weekday",
+    "dayOfYear",
+    "weekdayOfMonth",
+    "day",
+    "dayperiod",
+    "hour",
+    "minute",
+    "second",
+    "",
+    "zone",
+]
+
+fn (g: PatternGenerator).specified(at: usize) ?Skeleton {
+    if g.known[at].is_specified {
+        return g.known[at].skeleton
+    }
+    return null
+}
+
+// The pattern for the fields of `mask`, appending one after the other those that the nearest does
+// not have.
+fn (g: PatternGenerator).appended(wanted: Skeleton, mask: u32, fits_hours: bool) String {
+    if mask == 0 {
+        return ""
+    }
+    var found: Match = g.nearest(wanted, mask)
+    var out: String = wanted.adjusted(
+        g.known[found.index].pattern,
+        g.specified(found.index),
+        fits_hours,
+    )
+    var last: u32 = 0
+    let seconds: u32 = 1 << u32(SECOND)
+    let fraction: u32 = 1 << u32(FRACTION)
+    for found.missing != 0 && found.missing != last {
+        let missing: u32 = found.missing
+        if (
+            (missing & (seconds | fraction)) == fraction
+            && (mask & (seconds | fraction)) == (seconds | fraction)
+        ) {
+            out = g.with_fraction(out, usize(wanted.fields[FRACTION].length))
+            found.missing = missing & ~fraction
+            continue
+        }
+        found = g.nearest(wanted, missing)
+        let next: String = wanted.adjusted(
+            g.known[found.index].pattern,
+            g.specified(found.index),
+            fits_hours,
+        )
+        var top: usize = FIELD_COUNT - 1
+        for top > 0 && ((missing & ~found.missing) & (1 << u32(top))) == 0 {
+            top -= 1
+        }
+        var how: String = "{0} \u{251C}{2}: {1}\u{2524}"
+        if APPEND_NAMES[top].len() > 0 {
+            how = g.bundle.find("d/append/${APPEND_NAMES[top]}") ?? own how
+        }
+        let name: String = g.bundle.find("r/${DISPLAY_NAMES[top]}/name") ?? "F${top}"
+        out = how.replace_all("{0}", out).replace_all("{1}", next).replace_all("{2}", "'${name}'")
+        // As in ICU, whatever this leaves missing stays so.
+        last = found.missing
+    }
+    return out
+}
+
+// `ss` becomes `ss.SSS`.
+fn (g: PatternGenerator).with_fraction(pattern: String, digits: usize) String {
+    var out = ""
+    for token in pattern_tokens(pattern) {
+        out->append(pattern[token.start..<token.end])
+        if token.letter == 's' {
+            out->append(g.decimal)
+            out->append("S".repeat(digits))
+        }
+    }
+    return out
+}
+
+// The pattern for a skeleton such as `yMMMd`; `fits_hours` makes the hours as wide as asked too.
+fn (g: PatternGenerator).best_pattern(skeleton: String, fits_hours: bool) String {
+    let wanted: Skeleton = Skeleton.read(skeleton)
+    let found: Match = g.nearest(wanted, 0xFFFF)
+    if found.missing == 0 && found.extra == 0 {
+        return wanted.adjusted(g.known[found.index].pattern, g.specified(found.index), fits_hours)
+    }
+    let date: String = g.appended(wanted, wanted.mask() & DATE_FIELDS, fits_hours)
+    let time: String = g.appended(wanted, wanted.mask() & TIME_FIELDS, fits_hours)
+    if date.len() == 0 {
+        return time
+    }
+    if time.len() == 0 {
+        return date
+    }
+    var style = "short"
+    let month: SkeletonField = wanted.fields[MONTH]
+    if month.least == 4 {
+        style = "long"
+        if wanted.has(WEEKDAY) {
+            style = "full"
+        }
+    } else if month.least == 3 {
+        style = "medium"
+    }
+    return joined(g.bundle.text("d/at/${style}"), date, time)
+}
+
+// `{1}, {0}` with a date for 1 and a time for 0.
+fn joined(how: String, date: String, time: String) String {
+    var out = ""
+    var at: usize = 0
+    for at < how.len() {
+        let rest: String = how[at..]
+        if rest.starts_with("{0}") {
+            out->append(time)
+            at += 3
+        } else if rest.starts_with("{1}") {
+            out->append(date)
+            at += 3
+        } else {
+            out->push(how[at])
+            at += 1
+        }
+    }
+    return out
+}
+
+// The fields of a pattern in the order of ICU, as `staticGetSkeleton` gives them.
+fn skeleton_text(pattern: String) String {
+    let skeleton: Skeleton = Skeleton.read(pattern)
+    var out = ""
+    for i, field in skeleton.fields {
+        // A day period that the hour alone brings does not show.
+        if i == DAY_PERIOD && field.letter == 'a' && !has_letter(pattern, 'a') {
+            continue
+        }
+        for _ in 0..<field.length {
+            out->push(field.letter)
+        }
+    }
+    return out
+}
+
+fn has_letter(pattern: String, letter: u8) bool {
+    for token in pattern_tokens(pattern) {
+        if token.letter == letter {
+            return true
+        }
+    }
+    return false
+}

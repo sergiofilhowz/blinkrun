@@ -1,0 +1,249 @@
+import jsvm
+import std::math
+
+// Iterator helpers: `map`, `filter`, `take`, `drop` and `flatMap`. The specification writes them as
+// generators; here each is an object that knows what to do for its next item.
+
+// The internal values of a helper.
+const H_KIND: u32 = 0
+
+const H_OBJECT: u32 = 1
+
+const H_NEXT: u32 = 2
+
+// The callback, or how many items are left to take or drop.
+const H_ARG: u32 = 3
+
+const H_COUNT: u32 = 4
+
+// The iterator that `flatMap` is in, `undefined` for none, and its `next`.
+const H_INNER: u32 = 5
+
+const H_INNER_NEXT: u32 = 6
+
+const H_STATE: u32 = 7
+
+const HELPER_MAP: i32 = 0
+
+const HELPER_FILTER: i32 = 1
+
+const HELPER_TAKE: i32 = 2
+
+const HELPER_DROP: i32 = 3
+
+const HELPER_FLAT_MAP: i32 = 4
+
+const STATE_READY: i32 = 0
+
+const STATE_RUNNING: i32 = 1
+
+const STATE_DONE: i32 = 2
+
+// `next` wasn't called yet.
+const STATE_NEW: i32 = 3
+
+fn install_iterator_helpers(vm: mut Vm) {
+    let h: Value = vm.intrinsic(jsvm::Intrinsic.IteratorHelperPrototype)
+    method(mut vm, h, "next", 0, helper_next)
+    method(mut vm, h, "return", 0, helper_return)
+    tag(mut vm, h, "Iterator Helper")
+    let w: Value = vm.intrinsic(jsvm::Intrinsic.WrapForValidIteratorPrototype)
+    method(mut vm, w, "next", 0, wrapped_next)
+    method(mut vm, w, "return", 0, wrapped_return)
+}
+
+fn new_helper(vm: mut Vm, kind: i32, it: Iter, arg: Value) Value {
+    let proto: Value = vm.intrinsic(jsvm::Intrinsic.IteratorHelperPrototype)
+    let values: [8]Value = [
+        jsvm::Value.int(kind),
+        it.object,
+        it.next,
+        arg,
+        jsvm::Value.int(0),
+        UNDEFINED,
+        UNDEFINED,
+        jsvm::Value.int(STATE_NEW),
+    ]
+    return with_values(mut vm, proto, C_ITERATOR_HELPER, values)
+}
+
+fn iterator_map(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let it: Iter = try iterator_visit(mut vm, mut host, args, "map")
+    return new_helper(mut vm, HELPER_MAP, it, vm.arg(args, 0))
+}
+
+fn iterator_filter(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let it: Iter = try iterator_visit(mut vm, mut host, args, "filter")
+    return new_helper(mut vm, HELPER_FILTER, it, vm.arg(args, 0))
+}
+
+fn iterator_flat_map(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let it: Iter = try iterator_visit(mut vm, mut host, args, "flatMap")
+    return new_helper(mut vm, HELPER_FLAT_MAP, it, vm.arg(args, 0))
+}
+
+fn iterator_take(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try limited(mut vm, mut host, args, HELPER_TAKE, "take")
+}
+
+fn iterator_drop(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try limited(mut vm, mut host, args, HELPER_DROP, "drop")
+}
+
+fn limited(vm: mut Vm, host: mut Host, args: Args, kind: i32, name: String) Value!Thrown {
+    let o: Value = try iterator_this(mut vm, args, name)
+    let limit: Value = vm.arg(args, 0)
+    let n: f64!Thrown = vm->to_number(mut host, limit)
+    if n.error != null {
+        return close_object_with(mut vm, mut host, o, n.error)
+    }
+    let count: f64 = math::trunc(n)
+    if math::is_nan(count) || count < 0.0 {
+        let text: String = shown(mut vm, mut host, limit)
+        let cause: Thrown = vm->throw_range("${text} must be positive")
+        return close_object_with(mut vm, mut host, o, cause)
+    }
+    let it: Iter = try iterate_object(mut vm, mut host, o)
+    return new_helper(mut vm, kind, it, jsvm::Value.number(count))
+}
+
+fn helper_next(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let h: Value = args.this
+    if vm.internal_class(h) != C_ITERATOR_HELPER {
+        return wrong_receiver(mut vm, mut host, "Iterator Helper.prototype.next", h)
+    }
+    let state: i32 = vm.internal(h, H_STATE).as_int()
+    if state == STATE_RUNNING {
+        return vm->throw_type("Generator is already running")
+    }
+    if state == STATE_DONE {
+        return vm->iterator_result(UNDEFINED, true)
+    }
+    vm->set_internal(h, H_STATE, jsvm::Value.int(STATE_RUNNING))
+    let v: ?Value!Thrown = helper_step(mut vm, mut host, h)
+    if v.error != null {
+        vm->set_internal(h, H_STATE, jsvm::Value.int(STATE_DONE))
+        return v.error
+    }
+    if v == null {
+        vm->set_internal(h, H_STATE, jsvm::Value.int(STATE_DONE))
+        return vm->iterator_result(UNDEFINED, true)
+    }
+    vm->set_internal(h, H_STATE, jsvm::Value.int(STATE_READY))
+    return vm->iterator_result(v, false)
+}
+
+// The next item of a helper, null at the end.
+fn helper_step(vm: mut Vm, host: mut Host, h: Value) ?Value!Thrown {
+    var it: Iter = iter_of(vm, vm.internal(h, H_OBJECT), vm.internal(h, H_NEXT))
+    let arg: Value = vm.internal(h, H_ARG)
+    let kind: i32 = vm.internal(h, H_KIND).as_int()
+    if kind == HELPER_TAKE {
+        let left: f64 = arg.as_number()
+        if left == 0.0 {
+            try close(mut vm, mut host, it)
+            return null
+        }
+        vm->set_internal(h, H_ARG, jsvm::Value.number(left - 1.0))
+        return try next_item(mut vm, mut host, mut it)
+    }
+    if kind == HELPER_DROP {
+        var left: f64 = arg.as_number()
+        vm->set_internal(h, H_ARG, jsvm::Value.int(0))
+        for left > 0.0 {
+            // The items passed over are never read.
+            if (try next_result(mut vm, mut host, mut it)) == null {
+                return null
+            }
+            left -= 1.0
+        }
+        return try next_item(mut vm, mut host, mut it)
+    }
+    if kind == HELPER_FLAT_MAP {
+        return try flat_map_step(mut vm, mut host, h, mut it, arg)
+    }
+    for let item = try next_item(mut vm, mut host, mut it) {
+        let k: f64 = next_count(mut vm, h)
+        let r: Value = try visit_item(mut vm, mut host, it, arg, item, k)
+        if kind == HELPER_MAP {
+            return r
+        }
+        if vm.truthy(r) {
+            return item
+        }
+    }
+    return null
+}
+
+fn next_count(vm: mut Vm, h: Value) f64 {
+    let k: f64 = vm.internal(h, H_COUNT).as_number()
+    vm->set_internal(h, H_COUNT, jsvm::Value.number(k + 1.0))
+    return k
+}
+
+fn flat_map_step(vm: mut Vm, host: mut Host, h: Value, it: mut Iter, f: Value) ?Value!Thrown {
+    for {
+        let inner_object: Value = vm.internal(h, H_INNER)
+        if !inner_object.is_undefined() {
+            var inner: Iter = iter_of(vm, inner_object, vm.internal(h, H_INNER_NEXT))
+            let v: ?Value!Thrown = next_item(mut vm, mut host, mut inner)
+            if v.error != null {
+                return close_with(mut vm, mut host, it, v.error)
+            }
+            if v != null {
+                return v
+            }
+            vm->set_internal(h, H_INNER, UNDEFINED)
+        }
+        let item: ?Value = try next_item(mut vm, mut host, mut it)
+        if item == null {
+            return null
+        }
+        let k: f64 = next_count(mut vm, h)
+        let mapped: Value = try visit_item(mut vm, mut host, it, f, item, k)
+        let name = "Iterator.prototype.flatMap"
+        let inner: Iter!Thrown = iterate_flattenable(mut vm, mut host, mapped, false, name)
+        if inner.error != null {
+            return close_with(mut vm, mut host, it, inner.error)
+        }
+        vm->set_internal(h, H_INNER, inner.object)
+        vm->set_internal(h, H_INNER_NEXT, inner.next)
+    }
+}
+
+fn helper_return(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let h: Value = args.this
+    if vm.internal_class(h) != C_ITERATOR_HELPER {
+        return wrong_receiver(mut vm, mut host, "Iterator Helper.prototype.return", h)
+    }
+    let state: i32 = vm.internal(h, H_STATE).as_int()
+    if state == STATE_RUNNING {
+        return vm->throw_type("Generator is already running")
+    }
+    if state != STATE_DONE {
+        // A generator that hasn't started is done at once; one that has runs until it is closed.
+        if state == STATE_NEW {
+            vm->set_internal(h, H_STATE, jsvm::Value.int(STATE_DONE))
+        } else {
+            vm->set_internal(h, H_STATE, jsvm::Value.int(STATE_RUNNING))
+        }
+        let closed: !Thrown = close_helper(mut vm, mut host, h)
+        vm->set_internal(h, H_STATE, jsvm::Value.int(STATE_DONE))
+        if closed.error != null {
+            return closed.error
+        }
+    }
+    return vm->iterator_result(UNDEFINED, true)
+}
+
+fn close_helper(vm: mut Vm, host: mut Host, h: Value) !Thrown {
+    let object: Value = vm.internal(h, H_OBJECT)
+    let inner: Value = vm.internal(h, H_INNER)
+    if !inner.is_undefined() {
+        let r: !Thrown = close_object(mut vm, mut host, inner)
+        if r.error != null {
+            return close_object_with(mut vm, mut host, object, r.error)
+        }
+    }
+    try close_object(mut vm, mut host, object)
+}

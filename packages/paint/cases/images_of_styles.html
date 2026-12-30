@@ -1,0 +1,17 @@
+<!DOCTYPE html><meta charset="utf-8"><title>Images in content and list-style-image</title>
+<style>
+body { margin: 8px; font: 16px Inter } ul { margin: 0 0 10px; width: 200px } div { margin-bottom: 8px }
+.p::before { content: url(images_of_styles.png) } .q::after { content: "a " url(images_of_styles.png) " b" }
+.r::before { content: linear-gradient(red, blue) } .g { position: relative; width: 60px; height: 20px }
+.g::before { content: linear-gradient(90deg, red, blue); position: absolute; inset: 0 }
+.e { content: url(images_of_styles.png); width: 50px; height: 30px; border: 3px solid #333; border-radius: 10px; object-fit: cover }
+.k { content: linear-gradient(90deg, red, blue); width: 50px; height: 30px; border-radius: 10px; padding: 4px; background: #ccc }
+</style>
+<ul style="list-style-image: url(images_of_styles.png)"><li>Outside<li>Outside</ul>
+<ul style="list-style-image: url(images_of_styles.png); list-style-position: inside"><li>Inside</ul>
+<ul style="list-style-image: linear-gradient(red, blue)"><li>Drawn<li>Drawn</ul>
+<ul style="list-style-image: url(missing.png)"><li>Missing</ul>
+<ul style="list-style-image: image-set(url(images_of_styles.png) 2x)"><li>Twice</ul>
+<div class="p"> picture before</div><div class="q">after </div><div class="r">drawn</div><div class="g"></div>
+<div class="e">hidden</div><div class="k">hidden</div>
+<div style="width:60px;height:30px;background:image-set(url(images_of_styles.png) 2x)"></div>

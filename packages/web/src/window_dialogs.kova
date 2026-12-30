@@ -1,0 +1,61 @@
+import dom::names
+import jsvm
+
+// What the browser itself asks the user: `alert`, `confirm`, `prompt`, `print` and the file
+// chooser. The outside answers while the script waits; when nobody listens, dialogs are dismissed.
+
+fn (p: mut Page)->ask_user(
+    kind: DialogKind,
+    name: String,
+    message: String,
+    value: String,
+) ?DialogAnswer {
+    if p.unloading {
+        p->warn("Blocked ${name}('${message}') during beforeunload.")
+        return null
+    }
+    let ask: AskFn = p.ask
+    return ask(p.ask_token, kind, message, value)
+}
+
+pub fn (p: mut Page)->window_alert(message: ?String) {
+    p->ask_user(DialogKind.Alert, "alert", message ?? "", "")
+}
+
+pub fn (p: mut Page)->window_confirm(message: String) bool {
+    let answer: ?DialogAnswer = p->ask_user(DialogKind.Confirm, "confirm", message, "")
+    return answer != null && answer.accept
+}
+
+pub fn (p: mut Page)->window_prompt(message: String, value: String) ?String {
+    let answer: ?DialogAnswer = p->ask_user(DialogKind.Prompt, "prompt", message, value)
+    if answer == null || !answer.accept {
+        return null
+    }
+    if answer.text == null {
+        return value.clone()
+    }
+    return answer.text.clone()
+}
+
+// Nothing is printed, but the page hears of it.
+pub fn (p: mut Page)->window_print(vm: mut jsvm::Vm) {
+    p->fire_named(mut vm, WINDOW_TARGET, "beforeprint", EVENT_PLAIN)
+    p->fire_named(mut vm, WINDOW_TARGET, "afterprint", EVENT_PLAIN)
+}
+
+// Shows the file chooser of a file input. When nobody waits for it, it is dismissed at once, as
+// without a screen.
+fn (p: mut Page)->ask_for_files(node: u32) {
+    if p.intercept_files {
+        p.events->push(
+            PageEvent.FileChooser{
+                frame: p.frame,
+                node: node,
+                multiple: p.dom.has_attribute(node, names::MULTIPLE),
+            },
+        )
+        return
+    }
+    p->post(STEP_FILES_DISMISSED, node, 0, jsvm::UNDEFINED)
+}

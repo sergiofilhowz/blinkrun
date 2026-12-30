@@ -1,0 +1,343 @@
+import dom::names
+import std::testing
+
+fn (d: mut Dom)->small_tree() NodeId {
+    let document: NodeId = d->create_document(true)
+    let html: NodeId = d->create_element(document, Namespace.Html, 1)
+    d->append(document, html)
+    return html
+}
+
+test "nodes are linked, connected and counted" {
+    var d: Dom = Dom.new()
+    let html: NodeId = d->small_tree()
+    let document: NodeId = d.node(html).document
+    let a: NodeId = d->create_text(document, "a")
+    let c: NodeId = d->create_text(document, "c")
+    d->append(html, a)
+    d->append(html, c)
+    let b: NodeId = d->create_text(document, "b")
+    testing::expect(!d.node(b).connected)
+    d->insert(html, b, c)
+    testing::expect(d.text_content(html) == "abc" && d.node(b).connected)
+    testing::expect(d.index(c) == 2 && d.child_at(html, 1) == b)
+    d->remove(b)
+    testing::expect(d.text_content(html) == "ac" && !d.node(b).connected)
+    d->insert(html, c, a)
+    testing::expect(d.text_content(html) == "ca")
+    testing::expect(d.comes_before(c, a) && !d.comes_before(a, c))
+    testing::expect(d.position(c, a) == 4 && d.position(a, html) == 10)
+}
+
+test "id and class are kept in step" {
+    var d: Dom = Dom.new()
+    let html: NodeId = d->small_tree()
+    let id: Atom = d.atoms->intern("id")
+    let class: Atom = d.atoms->intern("class")
+    d->set_attribute(html, id, "top")
+    d->set_attribute(html, class, " a b\ta ")
+    let a: Atom = d.atoms.find("a")
+    testing::expect(d.node(html).id == d.atoms.find("top"))
+    testing::expect(d.node(html).classes.len() == 2 && d.node(html).has_class(a))
+    d->remove_attribute(html, class)
+    testing::expect(d.node(html).classes.len() == 0)
+    let last: ?Mutation = d.mutations.get_last()
+    if last == null {
+        panic("expected a record")
+    }
+    match last {
+        Mutation.Attribute => testing::expect(last.old == " a b\ta ")
+        _ => panic("expected an attribute record")
+    }
+}
+
+test "text is replaced by UTF-16 offsets, pairs cut and joined" {
+    var d: Dom = Dom.new()
+    let document: NodeId = d->create_document(true)
+    let text: NodeId = d->create_text(document, "a😀é")
+    testing::expect(d.data_length(text) == 4 && !d.node(text).ascii)
+    d->replace_data(text, 2, 1, "x")
+    testing::expect(d.node(text).data == "a\xED\xA0\xBDxé")
+    d->replace_data(text, 2, 1, "\xED\xB8\x80")
+    testing::expect(d.node(text).data == "a😀é")
+    d->replace_data(text, 1, 3, "b")
+    testing::expect(d.node(text).data == "ab" && d.node(text).ascii)
+}
+
+test "a slot that leaves its shadow tree lets go of what it had" {
+    var d: Dom = Dom.new()
+    let html: NodeId = d->small_tree()
+    let document: NodeId = d.node(html).document
+    let div: Atom = d.atoms->intern("div")
+    let slot_name: Atom = d.atoms->intern("slot")
+    let host: NodeId = d->create_element(document, Namespace.Html, div)
+    d->append(html, host)
+    let text: NodeId = d->create_text(document, "T")
+    d->append(host, text)
+    let info = ShadowInfo{
+        open: true,
+        delegates_focus: false,
+        manual_slots: false,
+        clonable: false,
+        serializable: false,
+    }
+    let root: ?NodeId = d->attach_shadow(host, info)
+    if root == null {
+        panic("a div takes a shadow tree")
+    }
+    let slot: NodeId = d->create_element(document, Namespace.Html, slot_name)
+    d->append(root, slot)
+    testing::expect((d.slot_of.get(text) ?? 0) == slot)
+    // From a node of the shadow tree up to the light one, and not the other way.
+    testing::expect(d.contains_deep(html, slot) && !d.contains_deep(slot, html))
+    d->append(html, slot)
+    testing::expect(d.slot_of.get(text) == null && d.assigned.get(slot) == null)
+}
+
+fn (d: mut Dom)->manual_host(parent: NodeId) NodeId {
+    let document: NodeId = d.node(parent).document
+    let host: NodeId = d->create_element(document, Namespace.Html, d.atoms->intern("div"))
+    d->append(parent, host)
+    let info = ShadowInfo{
+        open: true,
+        delegates_focus: false,
+        manual_slots: true,
+        clonable: false,
+        serializable: false,
+    }
+    testing::expect(d->attach_shadow(host, info) != null)
+    return host
+}
+
+// What a slot shows, `first` being `a`, and whether each node knows it.
+fn (d: Dom).shown_by(slot: NodeId, first: NodeId) String {
+    var out = ""
+    let nodes: ?List<NodeId> = d.assigned.get(slot)
+    if nodes != null {
+        for node in nodes {
+            testing::expect(d.slot_of.get(node) == slot && d.flat_parent(node) == slot)
+            out->push(u8(node - first) + 'a')
+        }
+    }
+    return out
+}
+
+test "what slot.assign() was given shows while it is a child of the host" {
+    var d: Dom = Dom.new()
+    let html: NodeId = d->small_tree()
+    let document: NodeId = d.node(html).document
+    let host: NodeId = d->manual_host(html)
+    let other: NodeId = d->manual_host(html)
+    let root: NodeId = d.node(host).shadow
+    let a: NodeId = d->create_text(document, "a")
+    let b: NodeId = d->create_text(document, "b")
+    let c: NodeId = d->create_text(document, "c")
+    testing::expect(b == a + 1 && c == a + 2)
+    d->append(host, a)
+    d->append(host, b)
+    let slot: NodeId = d->create_element(document, Namespace.Html, names::SLOT)
+    let second: NodeId = d->create_element(document, Namespace.Html, names::SLOT)
+    d->append(root, second)
+    // Before the slot is anywhere.
+    d->assign_manually(slot, List<NodeId>.from([c, b, a]))
+    testing::expect(d.shown_by(slot, a) == "")
+    d->append(root, slot)
+    testing::expect(d.shown_by(slot, a) == "ba")
+    // A node that comes later shows in the order it was given in, and goes when it leaves.
+    d->append(host, c)
+    testing::expect(d.shown_by(slot, a) == "cba")
+    d->append(html, b)
+    testing::expect(d.shown_by(slot, a) == "ca" && d.slot_of.get(b) == null)
+    d->append(host, b)
+    // Another slot takes one, and giving it back to nobody doesn't return it.
+    d->assign_manually(second, List<NodeId>.from([b]))
+    testing::expect(d.shown_by(slot, a) == "ca" && d.shown_by(second, a) == "b")
+    d->assign_manually(second, List<NodeId>.new())
+    testing::expect(d.shown_by(slot, a) == "ca" && d.shown_by(second, a) == "")
+    testing::expect(d.slot_of.get(b) == null && d.flat_parent(b) == 0)
+    // In another tree the slot has none, and has them again when it is back.
+    d->append(d.node(other).shadow, slot)
+    testing::expect(d.shown_by(slot, a) == "" && d.slot_of.get(a) == null)
+    d->append(root, slot)
+    testing::expect(d.shown_by(slot, a) == "ca")
+    // A slot of another shadow tree takes a node that isn't there.
+    let far: NodeId = d->create_element(document, Namespace.Html, names::SLOT)
+    d->append(d.node(other).shadow, far)
+    d->assign_manually(far, List<NodeId>.from([a]))
+    testing::expect(d.shown_by(slot, a) == "c" && d.shown_by(far, a) == "")
+    testing::expect(d.given_to.get(a) == far)
+}
+
+test "attributes with the same name in different namespaces" {
+    var d: Dom = Dom.new()
+    let html: NodeId = d->small_tree()
+    let space: Atom = d.atoms->intern("urn:x")
+    d->set_attribute_in(html, space, names::ID, "far")
+    testing::expect(d.node(html).id == 0)
+    d->set_attribute_in(html, 0, names::ID, "near")
+    testing::expect(d.node(html).attributes.len() == 2)
+    testing::expect(d.node(html).id == d.atoms.find("near"))
+    testing::expect(d.attribute(html, names::ID) == "near")
+    testing::expect(d.node(html).attribute_in(space, names::ID) == "far")
+    // `setAttribute` and `removeAttribute` go to the first one.
+    d->set_named_attribute(html, names::ID, "first")
+    testing::expect(d.node(html).attribute_in(space, names::ID) == "first")
+    testing::expect(d.node(html).id == d.atoms.find("near"))
+    let last: Mutation = d.mutations[d.mutations.len() - 1].clone()
+    match last {
+        Mutation.Attribute => testing::expect(last.namespace == space && last.old == "far")
+        _ => panic("expected an attribute record")
+    }
+    testing::expect(d->remove_named_attribute(html, names::ID))
+    let left: ?Attribute = d.node(html).named_attribute(names::ID)
+    testing::expect(left != null && left.namespace == 0)
+    testing::expect(!d->remove_attribute_in(html, space, names::ID))
+    testing::expect(d->remove_attribute_in(html, 0, names::ID) && d.node(html).id == 0)
+}
+
+test "attributes with a prefix" {
+    var d: Dom = Dom.new()
+    let html: NodeId = d->small_tree()
+    d->set_attribute_in(html, 0, names::XML_LANG, "plain")
+    d->set_attribute_in(html, names::XML_ADDRESS, names::XML_LANG, "real")
+    testing::expect(d.attribute(html, names::XML_LANG) == "real")
+    let attributes: List<Attribute> = d.node(html).attributes.clone()
+    testing::expect(d.local_name(attributes[0]) == names::XML_LANG)
+    testing::expect(d.local_name(attributes[1]) == names::LANG)
+}
+
+test "an attribute of another namespace says nothing to the browser" {
+    var d: Dom = Dom.new()
+    let html: NodeId = d->small_tree()
+    d->set_attribute_in(html, d.atoms->intern("urn:x"), names::TITLE, "far")
+    testing::expect(!d.has_attribute(html, names::TITLE))
+    testing::expect(!d->remove_attribute(html, names::TITLE))
+    d->set_attribute(html, names::TITLE, "own")
+    testing::expect(d.node(html).attribute(names::TITLE) == "own")
+    testing::expect(d.node(html).attributes.len() == 2)
+}
+
+test "xlink:href with any prefix" {
+    var d: Dom = Dom.new()
+    let html: NodeId = d->small_tree()
+    for name in ["href", "xlink:href", "other:href"] {
+        let written: Atom = d.atoms->intern(name)
+        d->set_attribute_in(html, names::XLINK_ADDRESS, written, "#a")
+        testing::expect(d.attribute(html, names::XLINK_HREF) == "#a")
+        testing::expect(!d.has_attribute(html, names::HREF))
+        d->set_attribute(html, names::XLINK_HREF, "#b")
+        testing::expect(d.node(html).attributes.len() == 1)
+        testing::expect(d->remove_attribute(html, names::XLINK_HREF))
+    }
+    // As `setAttribute('xlink:href')` writes it.
+    d->set_attribute_in(html, 0, names::XLINK_HREF, "#a")
+    testing::expect(!d.has_attribute(html, names::XLINK_HREF))
+    d->set_attribute(html, names::XLINK_HREF, "#b")
+    testing::expect(d.attribute(html, names::XLINK_HREF) == "#b")
+}
+
+test "the place of what is taken out, in any order" {
+    var state: u32 = 7
+    for _ in 0..<200 {
+        var d: Dom = Dom.new()
+        let html: NodeId = d->small_tree()
+        let document: NodeId = d.node(html).document
+        var left = List<NodeId>.new()
+        for _ in 0..<12 {
+            left->push(d->create_text(document, "x"))
+            d->append(html, left[left.len() - 1])
+        }
+        let before: u32 = d.child_count(html) - 12
+        for left.len() > 0 {
+            state = state *% 1664525 +% 1013904223
+            // Often the last one or the first, and now and then something else happens in between.
+            let at: usize
+            match (state >> 16) % 5 {
+                0 => at = usize(state >> 20) % left.len()
+                1, 2 => at = 0
+                _ => at = left.len() - 1
+            }
+            let node: NodeId = left->remove_at(at)
+            d->remove(node)
+            let told: Mutation = d.mutations[d.mutations.len() - 1].clone()
+            match told {
+                Mutation.Removed => testing::expect(told.index == before + u32(at))
+                _ => panic("expected a removal")
+            }
+            if (state >> 24) % 7 == 0 {
+                let made: NodeId = d->create_text(document, "y")
+                d->insert(html, made, d.node(html).first_child)
+                d->remove(made)
+                d->insert(html, node, d.node(html).first_child)
+                d->remove(node)
+            }
+        }
+    }
+}
+
+test "the first element with an id, whatever happens to the tree" {
+    var d: Dom = Dom.new()
+    let html: NodeId = d->small_tree()
+    let document: NodeId = d.node(html).document
+    var random: u32 = 7
+    let names: [5]String = ["a", "b", "c", "d", ""]
+    var nodes: List<NodeId> = List<NodeId>.from([html])
+    for _ in 0..<3000 {
+        random = random *% 1103515245 +% 12345
+        let one: NodeId = nodes[usize(random >> 8) % nodes.len()]
+        let other: NodeId = nodes[usize(random >> 16) % nodes.len()]
+        match (random >> 4) % 8 {
+            0, 1 => {
+                let made: NodeId = d->create_element(document, Namespace.Html, 1)
+                d->set_attribute(made, names::ID, names[usize(random >> 20) % 5].clone())
+                d->append(one, made)
+                nodes->push(made)
+            }
+            2, 3 => d->set_attribute(one, names::ID, names[usize(random >> 20) % 5].clone())
+            4 => d->remove_attribute(one, names::ID)
+            5 => {
+                if one != html && !d.contains(one, other) {
+                    d->remove(one)
+                    d->append(other, one)
+                }
+            }
+            6 => {
+                if one != html && d.node(one).first_child == 0 && nodes.len() > 20 {
+                    d->remove(one)
+                    d->release(one)
+                    let at: ?usize = nodes.index_of(one)
+                    if at != null {
+                        nodes->remove_at(at)
+                    }
+                }
+            }
+            _ => {
+                if d.node(one).parent != 0 && one != html {
+                    // Out of the tree, where its ids don't count for the document.
+                    d->remove(one)
+                    testing::expect(d.element_by_id(document, d.node(one).id) != one)
+                    d->append(html, one)
+                }
+            }
+        }
+        for name in names {
+            let id: Atom = d.atoms.find(name)
+            if id == 0 {
+                continue
+            }
+            testing::expect(d.element_by_id(document, id) == d.first_with_id(document, id))
+            testing::expect(d.element_by_id(one, id) == d.first_with_id(one, id))
+        }
+    }
+}
+
+test "names that differ in case alone have one lowercase name" {
+    var atoms: Atoms = Atoms.new()
+    let upper: Atom = atoms->intern("Foo-É")
+    let other: Atom = atoms->intern("fOO-É")
+    let lower: Atom = atoms->intern("foo-É")
+    testing::expect(upper != other && atoms.lower(upper) == lower)
+    testing::expect(atoms.lower(other) == lower && atoms.lower(lower) == lower)
+    let far: Atom = atoms->intern("foo-é")
+    testing::expect(atoms.lower(far) != lower)
+}

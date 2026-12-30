@@ -1,0 +1,14 @@
+xml namespace	[\"http://www.w3.org/1999/xhtml\",false,\"http://www.w3.org/1999/xhtml\",\"http://www.w3.org/1999/xhtml\",null,null,\"\"]
+template	[false,true,\"new:t in:t:true\"]
+other document	[\"new: adopted(true,true):o:true in:o:true out:o:false\",false,false]
+ranges	[\"new:r0 new:r00 new:r1\",\"new:r0 new:r00 out:r1:false\",\"new:r0 new:r00 out:r1:false\"]
+no shadow	[false,\"Uncaught \",\"\",false]
+itself	TypeError: Failed to construct 'HTMLElement': Illegal constructor
+itself, made	[\"HTMLUnknownElement\",\"Uncaught TypeError: Failed to construct 'HTMLElement': Illegal constructor\"]
+not an object	true
+into a frame	[\"out:f:true adopted(true,true):f:true in:f:true\",true,false,true,\"hello f\",true,true,\"title=null,x:f:true\",\"out:f:false\",\"in:f:true\",\"out:f:true adopted(false,true):f:true in:f:true\",true,\"hello f\",true,\"title=x,y:f:true\",\"out:f:false\"]
+into a frame, within	[\"new:u in:u:true p in\",\"out:u:true adopted(true,true):u:true in:u:true p in\",\"out:u:true in:u:true p in\",\"out:u:false\",\"new: adopted(true,true)::false\"]
+its registry	[\"new: adopted(true,true):z:true in:z:true\",true,true,\"b in true\",true,null,\"b in true\",true,true,null]
+imported	[true,\"<p is=\\\"p-p\\\"></p>\"]
+moved while made	[false,\"HTMLUnknownElement\",\"Uncaught \",false,\"HTMLUnknownElement\",\"Uncaught \",true,\"M\",\"\"]
+errors in their realms	[\"frame Uncaught Error: there\",\"frame Uncaught Error: heard\",\"here \"]

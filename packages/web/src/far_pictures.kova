@@ -1,0 +1,159 @@
+import net::url
+import std::ascii
+
+// Pictures that styles name and nobody has asked for. Styles are worked out when something reads
+// them, so a page that nobody measures would never ask for the background of an element that came
+// later, as Chromium does within a frame. So a page that knows such addresses looks at its styles
+// by itself after a change; one whose styles name none, or whose pictures are all there, does not.
+// The faces of `@font-face` are alike, but only a layout says which of them the text needs.
+
+// At most this often, in milliseconds.
+const LOOKS_APART: f64 = 100.0
+
+const STEP_LOOK: u32 = 48
+
+pub struct FarPictures {
+    // The addresses in sheets that no style in use has had yet.
+    unasked: List<String> = List<String>.new(),
+    // There may be a face that no text has needed yet.
+    has_faces: bool = false,
+    // A look is to come, with the next frame or with a timer.
+    is_due: bool = false,
+    last: f64 = 0.0,
+}
+
+// Remembers the pictures that the text of a sheet or a rule names.
+fn (p: mut Page)->mind_pictures(text: String, base: String) {
+    if !text.contains("url(") {
+        return
+    }
+    // A sheet without an address of its own has the document's.
+    let around: ?url::Url = url::Url.parse(base, p.base)
+    var from: usize = 0
+    for let step = text[from..].index_of("url(") {
+        let at: usize = from + step
+        from = at + 4
+        let end: usize = text[from..].index_of(")") ?? (text.len() - from)
+        let written: String = unquoted(text[from..<(from + end)].trim())
+        if written == "" || written[0] == '#' || has_scheme(written, "data:") {
+            continue
+        }
+        if is_of_font(text, at) {
+            p.far_pictures.has_faces = true
+            continue
+        }
+        let address: ?url::Url = url::Url.parse(written, around)
+        if address == null {
+            continue
+        }
+        let name: String = address.href()
+        if !p.far_pictures.unasked.contains(name) {
+            p.far_pictures.unasked->push(name.clone())
+        }
+    }
+    p->mind_change()
+}
+
+fn unquoted(text: String) String in text {
+    if text.len() >= 2 && (text[0] == '"' || text[0] == '\'') {
+        return text[1..<(text.len() - 1)]
+    }
+    return text
+}
+
+fn has_scheme(address: String, scheme: String) bool {
+    return address.len() >= scheme.len() && ascii::lower(address[..<scheme.len()]) == scheme
+}
+
+// Whether what stands at `at` is in an `@font-face` rule, or in one without a block: `@import`,
+// `@namespace`.
+fn is_of_font(text: String, at: usize) bool {
+    var i: usize = at
+    for i > 0 && text[i - 1] != '{' && text[i - 1] != '}' {
+        i -= 1
+    }
+    if i == 0 || text[i - 1] == '}' {
+        return true
+    }
+    return ascii::lower(text[..<(i - 1)].trim_end()).ends_with("@font-face")
+}
+
+fn (p: mut Page)->mind_rule(text: String, sheet: u32) {
+    if !text.contains("url(") {
+        return
+    }
+    let at: ?usize = p.sheets.items.index_where(fn(it: SheetEntry) bool {
+        return it.sheet == sheet
+    })
+    let base: String
+    if at != null {
+        base = p.sheets.items[at].href.clone()
+    } else {
+        base = ""
+    }
+    p->mind_pictures(text, base)
+}
+
+// Something changed that styles may follow: is there a picture or a face that only they would ask
+// for? While the page loads too: what it waits for may take longer than they do.
+fn (p: mut Page)->mind_change() {
+    let has_some: bool = p.far_pictures.unasked.len() > 0 || p.far_pictures.has_faces
+    if !has_some || p.far_pictures.is_due || p.is_worker() {
+        return
+    }
+    p.far_pictures.is_due = true
+    let next: f64 = p.far_pictures.last + LOOKS_APART
+    if next <= p.clock.time() {
+        p.frames.wanted = true
+    } else {
+        p.timers->add_step(next, Task{ step: STEP_LOOK, .. })
+    }
+}
+
+fn (p: mut Page)->look_with_next_frame() {
+    p.far_pictures.is_due = true
+    p.frames.wanted = true
+}
+
+// An element has a picture of its own, by its `style`.
+fn (p: mut Page)->mind_style(style: String) {
+    if style.contains("url(") {
+        p->look_with_next_frame()
+    }
+}
+
+// In a frame, or when the time for it has come.
+fn (p: mut Page)->look_for_pictures() {
+    if !p.far_pictures.is_due {
+        return
+    }
+    p.far_pictures.is_due = false
+    if p.is_dark() {
+        // The sheet that comes has it look again.
+        return
+    }
+    p.far_pictures.last = p.clock.time()
+    p->ensure_style()
+    if p.far_pictures.has_faces {
+        p->ensure_layout()
+        p.far_pictures.has_faces = p.graphics.fonts.has_unloaded()
+    }
+    var left = List<String>.new()
+    for it in p.far_pictures.unasked {
+        if !p.graphics.images.by_style.contains(it) {
+            left->push(it.clone())
+        }
+    }
+    p.far_pictures.unasked = own left
+}
+
+// Nothing is seen of the page, and nothing asked for that styles name, before the sheets of its
+// head are there.
+fn (p: Page).is_dark() bool {
+    for it in p.sheets.items {
+        if it.hides {
+            return true
+        }
+    }
+    return false
+}

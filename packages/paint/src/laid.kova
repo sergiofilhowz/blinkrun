@@ -1,0 +1,683 @@
+// Layers that don't lie on the px of the screen: turned ones, those moved by parts of a px, and
+// those that said they will move and are shown smaller than they are. cc paints such a layer in its
+// own space, upright, and draws the picture into the page; its px are mixed then.
+
+import gfx
+import gfx::raster
+import layout
+import std::math
+
+struct Laid {
+    // Whether the layer gets a picture of its own; the rest holds only then.
+    apart: bool = false,
+    done: bool = false,
+    // The transform whose space it is painted in, the clip it is under and the effect it belongs
+    // to.
+    base: u32 = 0,
+    clip: u32 = 0,
+    effect: u32 = 0,
+    // Its whole px in that space, and how many px of the picture make one of them.
+    box: raster::Rect = NOWHERE,
+    // Where something is painted in that.
+    painted: raster::Rect = NOWHERE,
+    x: f32 = 1.0,
+    y: f32 = 1.0,
+    // How far into the px of the picture the layer begins: a layer with text that is only moved by
+    // a part of a px is painted on the px of the screen all the same, and only its edges are cut
+    // where they are.
+    shift_x: f32 = 0.0,
+    shift_y: f32 = 0.0,
+    // Whether px of the picture lie on those of the surface.
+    meets: bool = false,
+    // Whether nothing can be seen through it.
+    opaque: bool = false,
+    // Whether it is nothing but one colour, which cc draws as a rect without a picture: it ends
+    // where it ends.
+    plain: bool = false,
+    // From px of the picture to those of the surface, row by row; before the division by the depth.
+    matrix: [9]f64 = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+}
+
+// `kMinScaleRatioForWillChangeTransform`
+const LEAST_SHOWN: f64 = 0.25
+
+// The player of a page paints all layers but those apart; the player of such a layer paints only
+// that.
+const ALL_LAYERS: u32 = 4_294_967_295
+
+fn (c: Compositor).laid(l: DisplayList, view: raster::Matrix) List<Laid> {
+    var out = List<Laid>.new()
+    for i, layer in c.layers {
+        out->push(c.laid_layer(l, layer, u32(i), view))
+    }
+    return out
+}
+
+fn (c: Compositor).laid_layer(
+    l: DisplayList,
+    layer: Pending,
+    index: u32,
+    view: raster::Matrix,
+) Laid {
+    let e: EffectNode = l.effects[usize(layer.effect)]
+    let base: u32 = c.space_of(l, layer.transform, index)
+    if base == 0 || e.blend == gfx::Blend.DestinationIn {
+        return Laid{ .. }
+    }
+    let scale: f64 = f64(view.a)
+    let m: layout::Matrix = l.screen_matrix(base, scale)
+    // `ComputeTransform2dScaleComponents`: how long a px gets on its way, in depth too.
+    var x: f64 = scale * stretch_of(m.m[0], m.m[4], m.m[8])
+    var y: f64 = scale * stretch_of(m.m[1], m.m[5], m.m[9])
+    if m.m[12] != 0.0 || m.m[13] != 0.0 {
+        x = scale
+        y = scale
+    }
+    if l.will_move(base) {
+        // It isn't painted smaller than it is, to be sharp when it grows, unless it is shown at
+        // less than a quarter.
+        let least: f64
+        if math::max(x, y) < scale * LEAST_SHOWN {
+            least = math::max(x, y) * LEAST_SHOWN
+        } else {
+            least = scale
+        }
+        x = math::max(x, least)
+        y = math::max(y, least)
+    }
+    let lies_flat: bool = m.m[1] == 0.0 && m.m[4] == 0.0 && m.m[12] == 0.0 && m.m[13] == 0.0
+    if x <= 0.0 || y <= 0.0 {
+        return Laid{ .. }
+    }
+    let box: raster::Rect = whole_px(c.box_in(l, index, base, layer.clip, false))
+    if box.is_empty() || box.right - box.left > FAR_AWAY || box.bottom - box.top > FAR_AWAY {
+        return Laid{ .. }
+    }
+    // To the space of the layer, to the page, to the surface.
+    let from: [3]f64 = [1.0 / x, 1.0 / y, 1.0]
+    let rows: [3]usize = [0, 4, 12]
+    var out: [9]f64 = [9]f64.filled(0.0)
+    for r in 0..<3 {
+        let at: usize = rows[r]
+        let last: f64 = m.m[at] * f64(box.left) + m.m[at + 1] * f64(box.top) + m.m[at + 3]
+        out[r * 3] = m.m[at] * from[0]
+        out[r * 3 + 1] = m.m[at + 1] * from[1]
+        out[r * 3 + 2] = last
+    }
+    for i in 0..<3 {
+        out[i] = out[i] * scale + f64(view.e) * out[6 + i]
+        out[3 + i] = out[3 + i] * scale + f64(view.f) * out[6 + i]
+    }
+    let keeps_size: bool = lies_flat && is_same(x, scale * m.m[0]) && is_same(y, scale * m.m[5])
+    var shift_x: f64 = 0.0
+    var shift_y: f64 = 0.0
+    let meets: bool
+    let plain: bool = layer.plain
+    let opaque: bool = holds(
+        layer.opaque.outset(0.001, 0.001),
+        box.mapped(flattened(l.screen_matrix(base, 1.0))),
+    )
+    if keeps_size {
+        let off_x: f64 = out[2] - math::floor(out[2] + 0.0002)
+        let off_y: f64 = out[5] - math::floor(out[5] + 0.0002)
+        let last_x: f64 = f64(box.right - box.left) * x
+        let last_y: f64 = f64(box.bottom - box.top) * y
+        let is_whole: bool = (
+            math::abs(last_x - math::round(last_x)) < 0.0002
+            && math::abs(last_y - math::round(last_y)) < 0.0002
+        )
+        // What is opaque fills its last px too, however much of them the layer reaches.
+        if off_x < 0.0002 && off_y < 0.0002 && (is_whole || !(opaque || plain)) {
+            return Laid{ .. }
+        }
+        meets = layer.has_text
+        if meets {
+            // `CalculateRasterTranslation`
+            shift_x = math::max(off_x, 0.0)
+            shift_y = math::max(off_y, 0.0)
+            out[2] -= shift_x
+            out[5] -= shift_y
+        }
+    } else {
+        meets = false
+    }
+    return Laid{
+        apart: true,
+        base: base,
+        clip: layer.clip,
+        effect: layer.effect,
+        box: box,
+        painted: c.box_in(l, index, base, layer.clip, true),
+        x: f32(x),
+        y: f32(y),
+        shift_x: f32(shift_x),
+        shift_y: f32(shift_y),
+        meets: meets,
+        opaque: opaque,
+        plain: plain,
+        matrix: out,
+        ..
+    }
+}
+
+fn stretch_of(x: f64, y: f64, z: f64) f64 {
+    return math::sqrt(x * x + y * y + z * z)
+}
+
+fn is_same(a: f64, b: f64) bool {
+    return math::abs(a - b) <= 1.0e-6
+}
+
+// `DecompositeTransforms`: what only moves its layer is taken into the layer, unless its edges
+// would let something through then that they hide now.
+fn (c: Compositor).space_of(l: DisplayList, node: u32, index: u32) u32 {
+    var at: u32 = node
+    for at != 0 {
+        let t: TransformNode = l.transforms[usize(at)]
+        let moves: bool = is_translation(t.matrix) && t.matrix.m[11] == 0.0
+        if c.scrollers[usize(at)] || !moves || (t.direct && !t.trivial) {
+            break
+        }
+        if t.direct && c.is_filled(l, index, at) {
+            break
+        }
+        at = t.parent
+    }
+    return at
+}
+
+// Whether a layer is opaque all over, or nothing but one colour.
+fn (c: Compositor).is_filled(l: DisplayList, index: u32, base: u32) bool {
+    var ground: raster::Rect = NOWHERE
+    var clip: u32 = 0
+    for i, chunk in l.chunks {
+        if c.of_chunk[i] != index {
+            continue
+        }
+        clip = chunk.clip
+        let m: raster::Matrix = flattened(l.matrix_within(chunk.transform, base, 1.0))
+        if m.keeps_rects() {
+            ground = covered_by(ground, chunk.ground.mapped(m))
+        }
+    }
+    return (
+        c.layers[usize(index)].plain
+        || holds(ground, whole_px(c.box_in(l, index, base, clip, false)))
+    )
+}
+
+// Whether a transform or one around it said that it will move.
+fn (l: DisplayList).will_move(node: u32) bool {
+    var at: u32 = node
+    for at != 0 {
+        if l.transforms[usize(at)].wavers {
+            return true
+        }
+        at = l.transforms[usize(at)].parent
+    }
+    return false
+}
+
+// What a layer covers in the space of `base`, cut by its clips within the one it is `under`; or
+// only what is `painted` of it.
+fn (c: Compositor).box_in(
+    l: DisplayList,
+    index: u32,
+    base: u32,
+    under: u32,
+    painted: bool,
+) raster::Rect {
+    var out: raster::Rect = NOWHERE
+    for i, chunk in l.chunks {
+        if c.of_chunk[i] != index {
+            continue
+        }
+        var box: raster::Rect = chunk.ink
+        if painted {
+            box = chunk.painted
+        }
+        box = (
+            box
+            .intersect(l.limit_of(chunk.transform, chunk.clip))
+            .mapped(flattened(l.matrix_within(chunk.transform, base, 1.0)))
+        )
+        var at: u32 = chunk.clip
+        for at != under && at != 0 {
+            let clip: ClipNode = l.clips[usize(at)]
+            let m: raster::Matrix = flattened(l.matrix_within(clip.transform, base, 1.0))
+            box = box.intersect(clip.rect.mapped(m))
+            at = clip.parent
+        }
+        out = union(out, box)
+    }
+    return out
+}
+
+// The size of the picture of the whole layer.
+fn (g: Laid).size() raster::Rect {
+    return raster::Rect{
+        left: 0.0,
+        top: 0.0,
+        right: math::ceil(g.shift_x + math::ceil((g.box.right - g.box.left) * g.x)),
+        bottom: math::ceil(g.shift_y + math::ceil((g.box.bottom - g.box.top) * g.y)),
+    }
+}
+
+fn (g: Laid).tiles() gfx::TileGrid {
+    let some = raster::Rect{
+        left: g.shift_x + (g.painted.left - g.box.left) * g.x,
+        top: g.shift_y + (g.painted.top - g.box.top) * g.y,
+        right: g.shift_x + (g.painted.right - g.box.left) * g.x,
+        bottom: g.shift_y + (g.painted.bottom - g.box.top) * g.y,
+    }
+    return tiles_of(g.size(), some)
+}
+
+// The part of the picture that is drawn.
+fn (g: Laid).drawn() raster::Rect {
+    if g.plain {
+        return raster::Rect{
+            left: 0.0,
+            top: 0.0,
+            right: (g.box.right - g.box.left) * g.x,
+            bottom: (g.box.bottom - g.box.top) * g.y,
+        }
+    }
+    return raster::Rect{
+        left: g.shift_x,
+        top: g.shift_y,
+        right: g.shift_x + math::ceil((g.box.right - g.box.left) * g.x),
+        bottom: g.shift_y + math::ceil((g.box.bottom - g.box.top) * g.y),
+    }
+}
+
+fn (g: Laid).is_upright() bool {
+    let m: [9]f64 = g.matrix
+    return m[1] == 0.0 && m[3] == 0.0 && m[6] == 0.0 && m[7] == 0.0 && m[8] == 1.0
+}
+
+// What a part of the picture touches on the surface.
+fn (g: Laid).shown(part: raster::Rect) raster::Rect {
+    let m: [9]f64 = g.matrix
+    var out: raster::Rect = NOWHERE
+    var first: bool = true
+    for i in 0..<4 {
+        var x: f64 = f64(part.left)
+        var y: f64 = f64(part.top)
+        if i % 2 == 1 {
+            x = f64(part.right)
+        }
+        if i >= 2 {
+            y = f64(part.bottom)
+        }
+        let w: f64 = m[6] * x + m[7] * y + m[8]
+        if w <= 0.0 {
+            // It goes behind the eye.
+            return EVERYWHERE
+        }
+        let at_x: f32 = f32((m[0] * x + m[1] * y + m[2]) / w)
+        let at_y: f32 = f32((m[3] * x + m[4] * y + m[5]) / w)
+        if first {
+            out = raster::Rect{ left: at_x, top: at_y, right: at_x, bottom: at_y }
+            first = false
+        }
+        out = raster::Rect{
+            left: math::min(out.left, at_x),
+            top: math::min(out.top, at_y),
+            right: math::max(out.right, at_x),
+            bottom: math::max(out.bottom, at_y),
+        }
+    }
+    return out
+}
+
+// The part of the picture that a part of the surface shows.
+fn (g: Laid).part_for(seen: raster::Rect) raster::Rect {
+    if g.matrix[6] != 0.0 || g.matrix[7] != 0.0 {
+        return g.size()
+    }
+    return whole_px(g.behind(seen))
+}
+
+// The same as cc counts it: of the layer's own px, those that are seen in part are seen
+// (`visible_layer_rect`). So a clip as large as the layer cuts nothing of it, wherever that lies.
+fn (g: Laid).open_part(seen: raster::Rect) raster::Rect {
+    let all: raster::Rect = g.drawn()
+    if g.matrix[6] != 0.0 || g.matrix[7] != 0.0 {
+        return all
+    }
+    let there: raster::Rect = g.behind(seen)
+    let first = raster::Rect{
+        left: math::floor((there.left - g.shift_x) / g.x + 0.001),
+        top: math::floor((there.top - g.shift_y) / g.y + 0.001),
+        right: math::ceil((there.right - g.shift_x) / g.x - 0.001),
+        bottom: math::ceil((there.bottom - g.shift_y) / g.y - 0.001),
+    }
+    var out = raster::Rect{ left: all.left, top: all.top, right: all.right, bottom: all.bottom }
+    if first.left > 0.0 {
+        out.left = math::floor(first.left * g.x + g.shift_x)
+    }
+    if first.top > 0.0 {
+        out.top = math::floor(first.top * g.y + g.shift_y)
+    }
+    if first.right < g.box.right - g.box.left {
+        out.right = math::ceil(first.right * g.x + g.shift_x)
+    }
+    if first.bottom < g.box.bottom - g.box.top {
+        out.bottom = math::ceil(first.bottom * g.y + g.shift_y)
+    }
+    return out.intersect(all)
+}
+
+fn (g: Laid).behind(seen: raster::Rect) raster::Rect {
+    let by: f64 = 1.0 / g.matrix[8]
+    let m = raster::Matrix{
+        a: f32(g.matrix[0] * by),
+        b: f32(g.matrix[3] * by),
+        c: f32(g.matrix[1] * by),
+        d: f32(g.matrix[4] * by),
+        e: f32(g.matrix[2] * by),
+        f: f32(g.matrix[5] * by),
+    }
+    let back: ?raster::Matrix = m.inverse()
+    if back == null {
+        return NOWHERE
+    }
+    return seen.mapped(back)
+}
+
+// Paints a layer on its own and draws it, all of its chunks at once: what lies between them doesn't
+// touch the later ones.
+fn (p: mut Player)->lay(
+    l: DisplayList,
+    layer: usize,
+    pictures: []gfx::Surface,
+    drawings: []Drawing,
+    fonts: mut layout::Fonts,
+) {
+    let g: Laid = p.laid[layer]
+    if g.done {
+        return
+    }
+    p.laid[layer].done = true
+    var seen: raster::Rect = NOWHERE
+    for i, at in p.layers {
+        if usize(at) == layer {
+            seen = union(seen, p.boxes[i])
+        }
+    }
+    if seen.is_empty() {
+        return
+    }
+    p.layer = layer
+    p->reach(l, g.effect, g.clip, seen)
+    let region: raster::Rect = bounds_of_region(p.painter.clip_region()).intersect(seen)
+    if region.is_empty() {
+        return
+    }
+    let size: raster::Rect = g.size()
+    // The px around a place are mixed into it.
+    let part: raster::Rect = g.part_for(region).outset(1.0, 1.0).intersect(size)
+    if part.is_empty() {
+        return
+    }
+    // One in a single colour has no picture (`SolidColorLayer`).
+    let picture: gfx::Surface
+    if g.plain {
+        picture = gfx::Surface.new(0, 0)
+    } else {
+        var inner: Player = p.of_layer(l, g, layer, part)
+        if g.opaque && (g.meets || g.is_scaled()) {
+            inner->fill_edges(l, g, part)
+        }
+        inner->all(l, pictures, drawings, mut fonts)
+        picture = inner.painter->finish()
+    }
+    let open: raster::Rect = g.open_part(p.open_for(l, g))
+    // As many as the layer has at its own scale, which may be other ones than at the size it is
+    // seen in.
+    let tiles: gfx::TileGrid = g.tiles()
+    var paint: gfx::Paint = gfx::Paint.solid(gfx::BLACK)
+    // cc smooths the edges of a layer in one tile that is seen as a whole.
+    paint.smooth = tiles.step == 0 && open == g.drawn() && !g.is_settled()
+    let e: EffectNode = l.effects[usize(g.effect)]
+    if g.plain {
+        paint.color = p.plain_color(l, layer)
+    }
+    if e.folds {
+        paint.color.a *= e.opacity
+    } else if g.opaque && !g.plain {
+        // Its px take the place of those below without a look at their alpha, and at the last ones
+        // that is less than 1.
+        paint.blend = gfx::Blend.Source
+    }
+    p.painter->save()
+    p->use_tiles(false)
+    // Each tile is a picture of its own: at its edge no px of the next one are mixed in.
+    for y in cuts_of(tiles.top, size.bottom, tiles.step) {
+        for x in cuts_of(tiles.left, size.right, tiles.step) {
+            let tile = raster::Rect{ left: x.from, top: y.from, right: x.to, bottom: y.to }
+            p->lay_tile(g, picture, part, tile.intersect(open).intersect(part), paint)
+        }
+    }
+    p.painter->restore()
+}
+
+struct Cut {
+    from: f32,
+    to: f32,
+}
+
+// Where the tiles from `start` on take over from each other along a side: they share two px, of
+// which the first belongs to the first.
+fn cuts_of(start: i32, length: f32, step: i32) List<Cut> {
+    var out = List<Cut>.new()
+    var at: f32 = 0.0
+    if step > 0 {
+        var next: f32 = f32(start + step) + 1.0
+        for next + 1.0 < length {
+            out->push(Cut{ from: at, to: next })
+            at = next
+            next += f32(step)
+        }
+    }
+    out->push(Cut{ from: at, to: length })
+    return out
+}
+
+// Draws a piece of the layer's picture, of which `part` was painted.
+fn (p: mut Player)->lay_tile(
+    g: Laid,
+    picture: gfx::Surface,
+    part: raster::Rect,
+    piece: raster::Rect,
+    paint: gfx::Paint,
+) {
+    if piece.is_empty() {
+        return
+    }
+    // From the px of the part.
+    var m: [9]f32 = [9]f32.filled(0.0)
+    for r in 0..<3 {
+        let a: f64 = g.matrix[r * 3]
+        let b: f64 = g.matrix[r * 3 + 1]
+        m[r * 3] = f32(a)
+        m[r * 3 + 1] = f32(b)
+        m[r * 3 + 2] = f32(g.matrix[r * 3 + 2] + a * f64(part.left) + b * f64(part.top))
+    }
+    let from = raster::Rect{
+        left: piece.left - part.left,
+        top: piece.top - part.top,
+        right: piece.right - part.left,
+        bottom: piece.bottom - part.top,
+    }
+    if g.plain {
+        p.painter->set_matrix(raster::Matrix{ .. })
+        p.painter->fill_projected(from, m, paint)
+        return
+    }
+    if g.is_upright() {
+        p.painter->set_matrix(raster::Matrix{ a: m[0], b: 0.0, c: 0.0, d: m[4], e: m[2], f: m[5] })
+        let how = gfx::Sampling{ quality: gfx::Quality.Low, .. }
+        p.painter->draw_image(picture, from, from, how, paint)
+        return
+    }
+    p.painter->set_matrix(raster::Matrix{ .. })
+    let region = raster::Region{
+        left: i32(from.left),
+        top: i32(from.top),
+        right: i32(from.right),
+        bottom: i32(from.bottom),
+    }
+    p.painter->draw_projected(picture, region, m, paint)
+}
+
+// What can be seen of a layer at all, in px of the surface.
+fn (p: Player).open_for(l: DisplayList, g: Laid) raster::Rect {
+    let back: ?raster::Matrix = p.view.inverse()
+    if back == null {
+        return p.screen
+    }
+    return p.screen.mapped(back).intersect(l.seen_until(g.clip, 0)).mapped(p.view)
+}
+
+// Whether the layer isn't turned and begins on a whole px: its edges are cut at px then, wherever
+// they are (`SoftwareRenderer::DoDrawQuad`).
+fn (g: Laid).is_settled() bool {
+    if !g.is_upright() {
+        return false
+    }
+    let m: [9]f64 = g.matrix
+    let all: raster::Rect = g.drawn()
+    let x: f64 = m[2] + m[0] * f64(all.left)
+    let y: f64 = m[5] + m[4] * f64(all.top)
+    return math::abs(x - math::round(x)) < 0.0002 && math::abs(y - math::round(y)) < 0.0002
+}
+
+fn (g: Laid).is_scaled() bool {
+    return g.x != 1.0 || g.y != 1.0
+}
+
+// The colour of a layer that has one alone.
+fn (p: Player).plain_color(l: DisplayList, layer: usize) gfx::Color {
+    for i, chunk in l.chunks {
+        if usize(p.layers[i]) == layer && chunk.end > chunk.first {
+            return l.marks[usize(chunk.first)].color
+        }
+    }
+    return gfx::BLACK
+}
+
+// `RasterSource::ClearForOpaqueRaster`: the px at the edges of a layer that nothing can be seen
+// through are opaque too, although the layer begins or ends within them. The last ones are missed
+// when the layer isn't scaled.
+fn (p: mut Player)->fill_edges(l: DisplayList, g: Laid, part: raster::Rect) {
+    let color: ?gfx::Color = p.ground_of(l)
+    if color == null {
+        return
+    }
+    var all: raster::Rect = g.size()
+    if !g.is_scaled() {
+        let drawn: raster::Rect = g.drawn()
+        all.right = drawn.right - drawn.left
+        all.bottom = drawn.bottom - drawn.top
+    }
+    let last_x: f32 = math::ceil((g.box.right - g.box.left) * g.x + g.shift_x)
+    let last_y: f32 = math::ceil((g.box.bottom - g.box.top) * g.y + g.shift_y)
+    p.painter->save()
+    p.painter->set_matrix(raster::Matrix.translation(-part.left, -part.top))
+    let paint: gfx::Paint = gfx::Paint.solid(color)
+    var side: raster::Rect = all
+    side.right = 1.0
+    p.painter->fill_rect(side, paint)
+    side = all
+    side.bottom = 1.0
+    p.painter->fill_rect(side, paint)
+    if !g.is_scaled() {
+        p.painter->restore()
+        return
+    }
+    side = all
+    side.left = math::max(1.0, last_x - 1.0)
+    p.painter->fill_rect(side, paint)
+    side = all
+    side.top = math::max(1.0, last_y - 1.0)
+    p.painter->fill_rect(side, paint)
+    p.painter->restore()
+}
+
+// The colour that Blink gives the layer that is painted alone: that of the largest part in one
+// colour, the last of those.
+fn (p: Player).ground_of(l: DisplayList) ?gfx::Color {
+    var out: ?gfx::Color = null
+    var widest_area: f32 = 0.0
+    for i, chunk in l.chunks {
+        if p.layers[i] != p.only || chunk.opaque.is_empty() {
+            continue
+        }
+        for at in chunk.first..<chunk.end {
+            let mark: Mark = l.marks[usize(at)]
+            let fills: bool = (
+                mark.kind == MarkKind.Rect
+                && mark.b == 0
+                && mark.blend == gfx::Blend.SourceOver
+                && mark.color.a >= 1.0
+            )
+            if fills && area_of(mark.rect) >= widest_area {
+                widest_area = area_of(mark.rect)
+                out = mark.color
+            }
+        }
+    }
+    return out
+}
+
+// The player of a part of one layer's picture.
+fn (p: Player).of_layer(l: DisplayList, g: Laid, layer: usize, part: raster::Rect) Player {
+    let w: u32 = u32(part.right - part.left)
+    let h: u32 = u32(part.bottom - part.top)
+    var grids: List<gfx::TileGrid> = p.grids.clone()
+    grids[layer] = g.tiles()
+    grids[layer].left -= i32(part.left)
+    grids[layer].right -= i32(part.left)
+    grids[layer].top -= i32(part.top)
+    grids[layer].bottom -= i32(part.top)
+    return Player{
+        painter: gfx::Painter.new(w, h),
+        view: raster::Matrix{
+            a: g.x,
+            b: 0.0,
+            c: 0.0,
+            d: g.y,
+            e: g.shift_x - g.box.left * g.x - part.left,
+            f: g.shift_y - g.box.top * g.y - part.top,
+        },
+        area: raster::Rect{ left: 0.0, top: 0.0, right: f32(w), bottom: f32(h) },
+        screen: p.screen,
+        base: g.base,
+        lead: [f64(g.shift_x), f64(g.shift_y)],
+        base_clip: g.clip,
+        base_effect: g.effect,
+        only: u32(layer),
+        from: 0,
+        to: l.chunks.len(),
+        lent: 0,
+        laid: List<Laid>.new(),
+        stack: List<Entry>.new(),
+        matrices: List<?raster::Matrix>.filled(l.transforms.len(), null),
+        extents: List<raster::Rect>.filled(l.effects.len(), NOWHERE),
+        boxes: List<raster::Rect>.filled(l.chunks.len(), NOWHERE),
+        covers: List<raster::Rect>.filled(l.chunks.len(), NOWHERE),
+        cover: NOWHERE,
+        paints: List<u32>.filled(l.gradients.len(), 0),
+        sharp: p.sharp.clone(),
+        is_sharp: false,
+        grids: own grids,
+        homes: p.homes.clone(),
+        surfaces: p.surfaces.clone(),
+        layers: p.layers.clone(),
+        layer: layer,
+        is_tiled: true,
+        fade: 1.0,
+    }
+}

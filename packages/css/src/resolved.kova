@@ -1,0 +1,845 @@
+import dom
+import std
+import std::math
+
+// What `getComputedStyle` answers: computed values, and used ones where CSS asks for them.
+
+// What layout knows of an element's box, in its px (with the `zoom` of the style in them).
+pub struct UsedBox implements std::Equality {
+    // An inline box: sizes and margins read as computed.
+    pub is_inline: bool,
+    pub content_width: f32,
+    pub content_height: f32,
+    // With paddings and borders.
+    pub border_width: f32,
+    pub border_height: f32,
+    pub margin_top: f32,
+    pub margin_right: f32,
+    pub margin_bottom: f32,
+    pub margin_left: f32,
+    pub padding_top: f32,
+    pub padding_right: f32,
+    pub padding_bottom: f32,
+    pub padding_left: f32,
+    // The insets of a positioned box.
+    pub top: f32,
+    pub right: f32,
+    pub bottom: f32,
+    pub left: f32,
+    // What percentages of the insets refer to.
+    pub holder_width: f32,
+    pub holder_height: f32,
+    // The sizes of a grid's tracks, implied ones too; empty for other boxes.
+    pub columns: List<f32>,
+    pub rows: List<f32>,
+}
+
+// The names of the longhands that `getComputedStyle` lists, in its order.
+pub fn computed_names() List<String> {
+    var names = List<String>.new()
+    for property in COMPUTED_ORDER {
+        names->push(PROPERTY_NAMES[usize(property)].clone())
+    }
+    return names
+}
+
+// All longhands, those that `getComputedStyle` answers for without listing them too.
+pub fn longhand_names() List<String> {
+    var names = List<String>.new()
+    for property in 1..=LONGHANDS {
+        names->push(PROPERTY_NAMES[usize(property)].clone())
+    }
+    return names
+}
+
+// The physical property that a logical one means in a style; others mean themselves.
+fn (s: Style).physical(property: u16) u16 {
+    let p = usize(property)
+    if p >= LOGICAL_GROUP.len() || LOGICAL_GROUP[p] == 0 {
+        return property
+    }
+    let group = usize(LOGICAL_GROUP[p] - 1)
+    let ltr: bool = s.direction == Direction.Ltr
+    return LOGICAL_PHYSICAL[group * 4 + physical_part(LOGICAL_PART[p], s.writing_mode, ltr)]
+}
+
+// Whether a property reads as what layout made of it, so that the page must be laid out first.
+pub fn wants_box(property: String) bool {
+    match find_property(property) {
+        P_WIDTH,
+        P_HEIGHT,
+        P_INLINE_SIZE,
+        P_BLOCK_SIZE,
+        P_TOP,
+        P_RIGHT,
+        P_BOTTOM,
+        P_LEFT,
+        P_INSET,
+        P_INSET_BLOCK,
+        P_INSET_INLINE,
+        P_INSET_BLOCK_START,
+        P_INSET_BLOCK_END,
+        P_INSET_INLINE_START,
+        P_INSET_INLINE_END,
+        P_MARGIN,
+        P_MARGIN_TOP,
+        P_MARGIN_RIGHT,
+        P_MARGIN_BOTTOM,
+        P_MARGIN_LEFT,
+        P_MARGIN_BLOCK,
+        P_MARGIN_INLINE,
+        P_MARGIN_BLOCK_START,
+        P_MARGIN_BLOCK_END,
+        P_MARGIN_INLINE_START,
+        P_MARGIN_INLINE_END,
+        P_PADDING,
+        P_PADDING_TOP,
+        P_PADDING_RIGHT,
+        P_PADDING_BOTTOM,
+        P_PADDING_LEFT,
+        P_PADDING_BLOCK,
+        P_PADDING_INLINE,
+        P_PADDING_BLOCK_START,
+        P_PADDING_BLOCK_END,
+        P_PADDING_INLINE_START,
+        P_PADDING_INLINE_END,
+        P_TRANSFORM,
+        P_TRANSFORM_ORIGIN,
+        P_PERSPECTIVE_ORIGIN,
+        P_GRID_TEMPLATE_COLUMNS,
+        P_GRID_TEMPLATE_ROWS,
+        P_GRID_TEMPLATE,
+        P_GRID => return true
+        _ => return false
+    }
+}
+
+fn (t: StyleTables).in_px(x: f32, s: Style) String {
+    return t.value_text(px(f64(x / s.zoom)))
+}
+
+// The used size of a property with one, null for the others.
+fn (t: StyleTables).used_px(s: Style, property: u16, used: UsedBox) ?f32 {
+    match property {
+        P_WIDTH, P_HEIGHT => {
+            if used.is_inline {
+                return null
+            }
+            if s.box_sizing == BoxSizing.BorderBox {
+                return pick_side(property == P_WIDTH, used.border_width, used.border_height)
+            }
+            return pick_side(property == P_WIDTH, used.content_width, used.content_height)
+        }
+        P_TOP => {
+            return t.used_inset(s, [s.top, s.bottom], used.top, used.holder_height, used.is_inline)
+        }
+        P_RIGHT => {
+            return t.used_inset(s, [s.right, s.left], used.right, used.holder_width, used.is_inline)
+        }
+        P_BOTTOM => {
+            return t.used_inset(
+                s,
+                [s.bottom, s.top],
+                used.bottom,
+                used.holder_height,
+                used.is_inline,
+            )
+        }
+        P_LEFT => {
+            return t.used_inset(s, [s.left, s.right], used.left, used.holder_width, used.is_inline)
+        }
+        P_MARGIN_TOP, P_MARGIN_RIGHT, P_MARGIN_BOTTOM, P_MARGIN_LEFT => {
+            if used.is_inline {
+                return null
+            }
+            match property {
+                P_MARGIN_TOP => return used.margin_top
+                P_MARGIN_RIGHT => return used.margin_right
+                P_MARGIN_BOTTOM => return used.margin_bottom
+                _ => return used.margin_left
+            }
+        }
+        P_PADDING_TOP, P_PADDING_RIGHT, P_PADDING_BOTTOM, P_PADDING_LEFT => {
+            if used.is_inline {
+                return null
+            }
+            match property {
+                P_PADDING_TOP => return used.padding_top
+                P_PADDING_RIGHT => return used.padding_right
+                P_PADDING_BOTTOM => return used.padding_bottom
+                _ => return used.padding_left
+            }
+        }
+        _ => return null
+    }
+}
+
+// A side of `margin` or `padding`.
+fn is_space(property: u16) bool {
+    match property {
+        P_MARGIN_TOP,
+        P_MARGIN_RIGHT,
+        P_MARGIN_BOTTOM,
+        P_MARGIN_LEFT,
+        P_PADDING_TOP,
+        P_PADDING_RIGHT,
+        P_PADDING_BOTTOM,
+        P_PADDING_LEFT => return true
+        _ => return false
+    }
+}
+
+fn pick_side(first: bool, a: f32, b: f32) f32 {
+    if first {
+        return a
+    }
+    return b
+}
+
+// Only `auto` asks where an absolute box came to be; a percentage, how large its containing block
+// is. Null for what reads as it is computed. `insets` has the one that is asked for, and the one
+// across from it.
+fn (t: StyleTables).used_inset(
+    s: Style,
+    insets: [2]Length,
+    at: f32,
+    holder: f32,
+    is_inline: bool,
+) ?f32 {
+    let inset: Length = insets[0]
+    let opposite: Length = insets[1]
+    match s.position {
+        Position.Static => return null
+        Position.Absolute, Position.Fixed => {
+            if inset == Length.Auto {
+                return at
+            }
+        }
+        Position.Sticky => {}
+        Position.Relative => {
+            // Percentages of a box in lines have nothing to refer to there.
+            if is_inline && (inset.has_percent() || opposite.has_percent()) {
+                return null
+            }
+            if inset == Length.Auto {
+                return 0.0 - t.resolve_or_zero(opposite, holder)
+            }
+        }
+    }
+    let size: ?f32 = t.resolve(inset, holder)
+    if size == null || !inset.has_percent() {
+        return size
+    }
+    // Shares are cut to what layout counts in.
+    return math::trunc(size * 64.0) / 64.0
+}
+
+// The text of the used value of a property with one, null for the others.
+fn (t: StyleTables).used_text(s: Style, property: u16, used: UsedBox) ?String {
+    let size: ?f32 = t.used_px(s, property, used)
+    if size != null {
+        if is_space(property) {
+            // As it was written, when that is a length: layout cuts it.
+            match t.value_in(s, property) {
+                Value.Dimension => return null
+                _ => {}
+            }
+        }
+        return t.in_px(size, s)
+    }
+    match property {
+        P_PERSPECTIVE_ORIGIN => {
+            let x: f32 = t.resolve_or_zero(s.perspective_origin_x, used.border_width)
+            let y: f32 = t.resolve_or_zero(s.perspective_origin_y, used.border_height)
+            return "${t.in_px(x, s)} ${t.in_px(y, s)}"
+        }
+        P_TRANSFORM_ORIGIN => {
+            let x: f32 = t.resolve_or_zero(s.transform_origin_x, used.border_width)
+            let y: f32 = t.resolve_or_zero(s.transform_origin_y, used.border_height)
+            var out: String = "${t.in_px(x, s)} ${t.in_px(y, s)}"
+            if s.transform_origin_z != 0.0 {
+                out->append(" ")
+                out->append(t.in_px(s.transform_origin_z, s))
+            }
+            return out
+        }
+        _ => return null
+    }
+}
+
+// The tracks of a grid as they came to be, with the names of the lines between them; null for what
+// has none of its own.
+fn (t: mut StyleTables)->used_tracks(s: Style, property: u16, used: ?UsedBox) ?Value {
+    if used == null {
+        return null
+    }
+    let sizes: List<f32>
+    if property == P_GRID_TEMPLATE_COLUMNS {
+        sizes = used.columns
+    } else {
+        sizes = used.rows
+    }
+    if sizes.len() == 0 {
+        return null
+    }
+    let written: List<Value> = t.items_of(t.value_in(s, property))
+    var lines = GridLineNames{
+        names: List<List<Value>>.from([List<Value>.new()]),
+        most: sizes.len() + 1,
+    }
+    // Those that `auto-fill` makes are all that the others leave.
+    var own_tracks: usize = 0
+    var repeated: usize = 0
+    for item in written {
+        let count: usize = t.track_count(item)
+        if item.is_call(KW_REPEAT) && t.values.of(item.list_id())[0].keyword() != 0 {
+            repeated = count
+        } else {
+            own_tracks += count
+        }
+    }
+    let times: usize
+    if repeated > 0 && sizes.len() > own_tracks {
+        times = (sizes.len() - own_tracks) / repeated
+    } else {
+        times = 0
+    }
+    t.name_lines(mut lines, written, times)
+    var items = List<Value>.new()
+    for i in 0..=sizes.len() {
+        if i < lines.names.len() && lines.names[i].len() > 0 {
+            items->push(t->call_spaced(KW_LINE_NAMES, lines.names[i]))
+        }
+        if i < sizes.len() {
+            items->push(px(f64(sizes[i] / s.zoom)))
+        }
+    }
+    return t->spaced(items)
+}
+
+// The names of each line of a grid.
+struct GridLineNames {
+    names: List<List<Value>>,
+    most: usize,
+}
+
+// How many tracks an item of a list makes; for `repeat(auto-fill)`, each time.
+fn (t: StyleTables).track_count(item: Value) usize {
+    if item.is_call(KW_LINE_NAMES) || item.keyword() == KW_NONE {
+        return 0
+    }
+    if !item.is_call(KW_REPEAT) {
+        return 1
+    }
+    let parts: []Value = t.values.of(item.list_id())
+    var count: usize = 0
+    for one in t.items_of(parts[1]) {
+        count += t.track_count(one)
+    }
+    if parts[0].keyword() != 0 {
+        return count
+    }
+    return count * usize(parts[0].amount())
+}
+
+fn (t: StyleTables).name_lines(lines: mut GridLineNames, items: List<Value>, times: usize) {
+    for item in items {
+        if item.is_call(KW_LINE_NAMES) {
+            for name in t.values.of(item.list_id()) {
+                lines.names[lines.names.len() - 1]->push(name)
+            }
+        } else if item.is_call(KW_REPEAT) {
+            let parts: []Value = t.values.of(item.list_id())
+            let count: usize
+            if parts[0].keyword() == 0 {
+                count = usize(parts[0].amount())
+            } else {
+                count = times
+            }
+            for _ in 0..<count {
+                if lines.names.len() >= lines.most {
+                    break
+                }
+                t.name_lines(mut lines, t.items_of(parts[1]), 0)
+            }
+        } else if item.keyword() != KW_NONE {
+            lines.names->push(List<Value>.new())
+        }
+    }
+}
+
+// The text of a longhand or shorthand of a style. `is_item` tells that the box is a flex or grid
+// item.
+fn (t: mut StyleTables)->resolved_text(
+    s: Style,
+    asked: u16,
+    used: ?UsedBox,
+    is_item: bool,
+) ?String {
+    if is_shorthand(asked) {
+        var values = List<Value>.new()
+        for property in longhands_of(asked) {
+            let side: u16 = s.physical(property)
+            let size: ?f32
+            if used != null {
+                size = t.used_px(s, side, used)
+            } else {
+                size = null
+            }
+            if size != null {
+                values->push(px(f64(size / s.zoom)))
+            } else {
+                let v: Value = t->resolved_value(s, side, is_item)
+                values->push(t->shares_alone(v))
+            }
+        }
+        if asked == P_GRID || asked == P_GRID_TEMPLATE {
+            // The second says how large only what nobody sized came to be.
+            for i in 0..<2 {
+                let tracks: ?Value = t->used_tracks(s, longhands_of(asked)[i], used)
+                if tracks != null && (asked == P_GRID || values[i].is_none()) {
+                    values[i] = tracks
+                }
+            }
+        }
+        return t.computed_shorthand(asked, values, t.value_in(s, P_COLOR))
+    }
+    for i in [_]usize([0, 2, 4, 6, 8]) {
+        if SURROGATES[i] == asked {
+            let v: Value = t.value_in(s, SURROGATES[i + 1])
+            match v.keyword() {
+                KW_MIXED => return "vertical-right"
+                KW_ALL => return "horizontal"
+                KW_OVER => return "before"
+                KW_UNDER => return "after"
+                _ => return t.value_text(v)
+            }
+        }
+    }
+    let property: u16 = s.physical(asked)
+    if property == P_GRID_TEMPLATE_COLUMNS || property == P_GRID_TEMPLATE_ROWS {
+        let tracks: ?Value = t->used_tracks(s, property, used)
+        if tracks != null {
+            return t.value_text(tracks)
+        }
+    }
+    if used != null {
+        let text: ?String = t.used_text(s, property, used)
+        if text != null {
+            return text
+        }
+    }
+    if property == P_TRANSFORM {
+        if s.transform == 0 {
+            return "none"
+        }
+        let width: f32
+        let height: f32
+        if used != null {
+            width = used.border_width
+            height = used.border_height
+        } else {
+            width = 0.0
+            height = 0.0
+        }
+        var out = ""
+        append_matrix(mut out, t.transform_matrix(s.transform, width, height), f64(s.zoom))
+        return out
+    }
+    let v: Value = t->resolved_value(s, property, is_item)
+    let written: Value = t->shares_alone(v)
+    return t.value_text(written)
+}
+
+// `calc(10% + 0px)` reads as `10%`. The style keeps it as math, which a table's cell takes for
+// `auto`.
+fn (t: mut StyleTables)->shares_alone(v: Value) Value {
+    if !t.has_shares_alone(v) {
+        return v
+    }
+    if v.is_call(KW_CALC) {
+        return Value.Percent{ v: f64(t.share_alone(v)) }
+    }
+    let list: u32
+    match v {
+        Value.List => list = v.id
+        Value.Function => list = v.list
+        _ => return v
+    }
+    var items = List<Value>.new()
+    for i in 0..<t.values.of(list).len() {
+        let item: Value = t.values.of(list)[i]
+        items->push(t->shares_alone(item))
+    }
+    let separator: Separator = t.values.lists[usize(list)].separator
+    let made: u32 = t->list(separator, items)
+    match v {
+        Value.Function => return Value.Function{ name: v.name, list: made }
+        _ => return Value.List{ id: made }
+    }
+}
+
+fn (t: StyleTables).has_shares_alone(v: Value) bool {
+    let list: u32
+    match v {
+        Value.List => list = v.id
+        Value.Function => {
+            if v.name == KW_CALC {
+                return t.share_alone(v) != 0.0
+            }
+            list = v.list
+        }
+        _ => return false
+    }
+    for one in t.values.of(list) {
+        if t.has_shares_alone(one) {
+            return true
+        }
+    }
+    return false
+}
+
+// The percentage of a sum of one and no length, 0 for all else.
+fn (t: StyleTables).share_alone(v: Value) f32 {
+    var sum = Calc{ px: 0.0, percent: 0.0, nodes: List<CalcNode>.new() }
+    var has_percent = false
+    if t.simple_sum(mut sum, mut has_percent, v) && sum.px == 0.0 {
+        return sum.percent
+    }
+    return 0.0
+}
+
+// `font-size`, which the font on the screen may be larger than.
+fn (t: StyleTables).font_asked(s: Style) f64 {
+    return t.value_in(s, P_FONT_SIZE).amount()
+}
+
+fn (t: mut StyleTables)->resolved_value(s: Style, property: u16, is_item: bool) Value {
+    let v: Value = t.value_in(s, property)
+    match property {
+        P_ANIMATION_DURATION => {
+            // `auto` is nothing on the timeline of the document.
+            if !t.is_usual(P_ANIMATION_TIMELINE, t.value_in(s, P_ANIMATION_TIMELINE)) {
+                return v
+            }
+            var items: List<Value> = t.items_of(v)
+            for i in 0..<items.len() {
+                if items[i].is_keyword(KW_AUTO) {
+                    items[i] = Value.Dimension{ v: 0.0, unit: U_S }
+                }
+            }
+            return t->with_commas(items)
+        }
+        P_LINE_HEIGHT => {
+            match v {
+                Value.Number => return px(v.v * font_shown(t.font_asked(s), !s.font_absolute))
+                _ => return v
+            }
+        }
+        P_FONT_SIZE => return px(font_shown(t.font_asked(s), !s.font_absolute))
+        P_FONT_STYLE => {
+            // The same slant, but only `oblique` moves to another.
+            if v.is_keyword(KW_OBLIQUE) {
+                return word(KW_ITALIC)
+            }
+            return v
+        }
+        P_MIN_WIDTH, P_MIN_HEIGHT => {
+            // `auto` means something for items alone.
+            if (
+                v.is_keyword(KW_AUTO)
+                && (
+                    !is_item
+                    || s.display == Display.None
+                    || s.position == Position.Absolute
+                    || s.position == Position.Fixed
+                )
+            ) {
+                return px(0.0)
+            }
+            return v
+        }
+        P_BACKGROUND_SIZE,
+        P_BACKGROUND_POSITION_X,
+        P_BACKGROUND_POSITION_Y,
+        P_BACKGROUND_REPEAT,
+        P_BACKGROUND_ATTACHMENT,
+        P_BACKGROUND_ORIGIN,
+        P_BACKGROUND_CLIP,
+        P_BACKGROUND_BLEND_MODE => {
+            return t->repeated(v, t.items_of(t.value_in(s, P_BACKGROUND_IMAGE)).len())
+        }
+        P_MASK_SIZE,
+        P_WEBKIT_MASK_POSITION_X,
+        P_WEBKIT_MASK_POSITION_Y,
+        P_MASK_REPEAT,
+        P_MASK_ORIGIN,
+        P_MASK_CLIP,
+        P_MASK_COMPOSITE,
+        P_MASK_MODE => return t->repeated(v, t.items_of(t.value_in(s, P_MASK_IMAGE)).len())
+        P_CARET_COLOR => {
+            if v.is_keyword(KW_AUTO) {
+                return t.value_in(s, P_COLOR)
+            }
+        }
+        P_COLOR => return v
+        P_BACKGROUND_IMAGE,
+        P_MASK_IMAGE,
+        P_BORDER_IMAGE_SOURCE,
+        P_WEBKIT_MASK_BOX_IMAGE_SOURCE,
+        P_LIST_STYLE_IMAGE,
+        P_SHAPE_OUTSIDE,
+        P_CONTENT => {
+            let made: Value = t->computed_gradients(v)
+            if !t.has_current_color(made) {
+                return made
+            }
+            var m: Measures = Measures.plain()
+            m.current = t.value_in(s, P_COLOR).color_id()
+            return t->compute(made, mut m)
+        }
+        P_WEBKIT_TEXT_DECORATIONS_IN_EFFECT => return t->lines_in_effect(s)
+        _ => {}
+    }
+    if !t.has_current_color(v) {
+        return v
+    }
+    var m: Measures = Measures.plain()
+    m.current = t.value_in(s, P_COLOR).color_id()
+    return t->compute(v, mut m)
+}
+
+// As many items as there are images.
+fn (t: mut StyleTables)->repeated(v: Value, count: usize) Value {
+    let given: List<Value> = t.items_of(v)
+    if given.len() == count {
+        return v
+    }
+    var items = List<Value>.new()
+    for i in 0..<count {
+        items->push(given[i % given.len()])
+    }
+    return t->with_commas(items)
+}
+
+// The lines of all decorations that reach the element's text.
+fn (t: mut StyleTables)->lines_in_effect(s: Style) Value {
+    var bits: u8 = 0
+    for one in t.decorations[usize(s.decorations)].items {
+        bits |= one.line
+    }
+    var items = List<Value>.new()
+    for i, name in [_]u16([KW_UNDERLINE, KW_OVERLINE, KW_LINE_THROUGH]) {
+        if (bits & (1 << u8(i))) != 0 {
+            items->push(word(name))
+        }
+    }
+    if items.len() == 0 {
+        return word(KW_NONE)
+    }
+    return t->spaced(items)
+}
+
+fn (t: StyleTables).has_current_color(v: Value) bool {
+    match v {
+        Value.Keyword => return v.id == KW_CURRENTCOLOR
+        Value.List => {
+            for item in t.values.of(v.id) {
+                if t.has_current_color(item) {
+                    return true
+                }
+            }
+            return false
+        }
+        Value.Function => {
+            for item in t.values.of(v.list) {
+                if t.has_current_color(item) {
+                    return true
+                }
+            }
+            return false
+        }
+        _ => return false
+    }
+}
+
+// A property of `getComputedStyle(node, pseudo)`: longhands, shorthands and custom properties; null
+// for a name that isn't one. `used` comes from layout when the element has a box.
+pub fn (e: mut StyleEngine)->computed_text(
+    d: dom::Dom,
+    states: NodeStates,
+    node: dom::NodeId,
+    pseudo: PseudoElement,
+    property: String,
+    used: ?UsedBox,
+) ?String {
+    let id: StyleId = e->style_for_script(d, states, node, pseudo)
+    return e->text_of_style(d, node, id, property, used)
+}
+
+// The names, in `StyleTables.texts`, of the custom properties an element has: all it declares and
+// inherits, and the registered ones with an initial value.
+pub fn (e: mut StyleEngine)->custom_names(
+    d: dom::Dom,
+    states: NodeStates,
+    node: dom::NodeId,
+    pseudo: PseudoElement,
+) List<u32> {
+    let id: StyleId = e->style_for_script(d, states, node, pseudo)
+    var names = List<u32>.new()
+    if id == 0 {
+        return names
+    }
+    for one in e.tables.variables_of(e.styles[usize(id)].variables) {
+        names->push(one.name)
+    }
+    for one in e.tables.registered.entries() {
+        if one.value.initial != NOT_SET && !names.contains(one.key) {
+            names->push(one.key)
+        }
+    }
+    return names
+}
+
+// The same for a style that is known, such as that of a `::highlight()`.
+pub fn (e: mut StyleEngine)->text_of_style(
+    d: dom::Dom,
+    node: dom::NodeId,
+    id: StyleId,
+    property: String,
+    used: ?UsedBox,
+) ?String {
+    if id == 0 {
+        return null
+    }
+    let s: Style = e.styles[usize(id)]
+    if property.starts_with("--") {
+        let name: ?u32 = e.tables.text_index.get(property)
+        if name == null {
+            return ""
+        }
+        return e.tables.texts[usize(e.tables.variable(s.variables, name))].clone()
+    }
+    let asked: u16 = find_property(property)
+    if asked == 0 {
+        return null
+    }
+    match asked {
+        P_PAGE_ORIENTATION,
+        P_SIZE,
+        P_WEBKIT_PERSPECTIVE_ORIGIN_X,
+        P_WEBKIT_PERSPECTIVE_ORIGIN_Y,
+        P_WEBKIT_TRANSFORM_ORIGIN_X,
+        P_WEBKIT_TRANSFORM_ORIGIN_Y,
+        P_WEBKIT_TRANSFORM_ORIGIN_Z => return ""
+        _ => {}
+    }
+    if asked == P_TRANSFORM && e.style_id(node) == 0 {
+        // Without a box there is nothing to work it out by.
+        return "none"
+    }
+    return e.tables->resolved_text(s, asked, used, e.is_item(d, node))
+}
+
+fn (e: StyleEngine).is_item(d: dom::Dom, node: dom::NodeId) bool {
+    let parent: dom::NodeId = d.flat_parent(node)
+    return parent != 0 && usize(parent) < e.nodes.len() && e.nodes[usize(parent)].items
+}
+
+// The style of any connected element, also of one below `display: none`, whose styles aren't kept.
+fn (e: mut StyleEngine)->style_for_script(
+    d: dom::Dom,
+    states: NodeStates,
+    node: dom::NodeId,
+    pseudo: PseudoElement,
+) StyleId {
+    var style: StyleId = e.style_id(node)
+    if style == 0 {
+        // Down from the nearest ancestor that has one.
+        var path = List<dom::NodeId>.new()
+        var at: dom::NodeId = node
+        for at != 0 && e.style_id(at) == 0 {
+            if d.is_element(at) {
+                path->push(at)
+            }
+            at = d.flat_parent(at)
+        }
+        if !d.node(node).connected {
+            return 0
+        }
+        style = e.style_id(at)
+        var is_item: bool = at != 0 && usize(at) < e.nodes.len() && e.nodes[usize(at)].items
+        e.ancestors.off = true
+        for one in path.reversed() {
+            var rules: Found = Found.new()
+            let matched: u32 = e->match_node(d, states, one, mut rules)
+            let making: Making = making_of(d, one, style == 0, is_item, states.is_on_top(one))
+            let base: StyleId = e->style_for(d, one, style, matched, making)
+            style = e->still_moved(d, one, PseudoElement.None, style, matched, making, base)
+            is_item = e.lays_out_items(style)
+            e.unseen->put(one, style)
+        }
+        e.unseen->clear()
+        e.ancestors.off = false
+    }
+    if pseudo == PseudoElement.None {
+        return style
+    }
+    let known: StyleId = e.pseudo_id(node, pseudo)
+    if known != 0 {
+        return known
+    }
+    e.ancestors.off = true
+    var found: Found = Found.new()
+    e.find_rules(d, states, node, mut found)
+    e.ancestors.off = false
+    let list: u32 = e->applied_list(found.list, pseudo, 0, 0)
+    let making: Making = e->making_of_pseudo(d, states, node, pseudo, style)
+    // Without a box nothing moves it.
+    return e->style_for(d, node, style, list, making)
+}
+
+// The style that a node would have with nothing but these pulls moving it; 0 for one outside of the
+// document.
+fn (e: mut StyleEngine)->style_with(
+    d: dom::Dom,
+    states: NodeStates,
+    node: dom::NodeId,
+    pseudo: PseudoElement,
+    pulls: own List<Pull>,
+) StyleId {
+    if node == 0 || !d.node(node).connected {
+        return 0
+    }
+    let above: StyleId
+    let list: u32
+    let making: Making
+    e.ancestors.off = true
+    if pseudo == PseudoElement.None {
+        let parent: dom::NodeId = d.flat_parent(node)
+        if d.is_element(parent) {
+            above = e->style_for_script(d, states, parent, pseudo)
+        } else {
+            above = 0
+        }
+        var rules: Found = Found.new()
+        e.ancestors.off = true
+        list = e->match_node(d, states, node, mut rules)
+        making = making_of(
+            d,
+            node,
+            above == 0,
+            above != 0 && e.lays_out_items(above),
+            states.is_on_top(node),
+        )
+    } else {
+        above = e->style_for_script(d, states, node, PseudoElement.None)
+        var found: Found = Found.new()
+        e.ancestors.off = true
+        e.find_rules(d, states, node, mut found)
+        list = e->applied_list(found.list, pseudo, 0, 0)
+        making = e->making_of_pseudo(d, states, node, pseudo, above)
+    }
+    e.ancestors.off = false
+    return e->pulled_style(d, node, above, list, making, own pulls)
+}

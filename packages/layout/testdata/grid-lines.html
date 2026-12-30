@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<style>
+body { margin: 0 }
+.g { display: grid; width: 200px; grid-template-columns: repeat(auto-fill, 30px [autobar]); }
+.g div { height: 25px }
+.h { grid-template-columns: repeat(auto-fill, [a] 30px [b]); }
+.gap { grid-column-gap: 20px }
+.n { grid-template-columns: [x] 20px [y] repeat(auto-fill, [a] 30px [b]) [z] 10px [w]; }
+</style>
+<div class=g><div style="grid-column: 1 / span 6 autobar"></div></div>
+<div class=g><div style="grid-column: 1 / span 2 autobar"></div></div>
+<div class=g><div style="grid-column: autobar / span 2 autobar"></div></div>
+<div class="g gap"><div style="grid-column: autobar 2 / span 3"></div></div>
+<div class="g h"><div style="grid-column: a 2 / b 4"></div></div>
+<div class="g h"><div style="grid-column: a -2 / b"></div></div>
+<div class="g n"><div style="grid-column: x / z"></div></div>
+<div class="g n"><div style="grid-column: a 2 / w"></div></div>
+<div class="g n"><div style="grid-column: b 2 / w 2"></div></div>
+<div class="g n"><div style="grid-column: y / 3"></div></div>

@@ -1,0 +1,256 @@
+import jsvm
+import dom
+import std
+
+// What `queryCommandState`, `queryCommandIndeterm` and `queryCommandValue` tell of the selection.
+
+// Whether what is selected has a format.
+enum Presence implements std::Equality {
+    No,
+    // Some of it.
+    Mixed,
+    Yes,
+}
+
+// Where the look of a selection is read, and what waits there.
+struct StyledPlace {
+    element: u32,
+    waiting: List<StyleValue>,
+}
+
+fn (p: mut Page)->style_at_start() ?StyledPlace {
+    let field: u32 = p.focused_field()
+    if field != 0 {
+        return StyledPlace{ element: field, waiting: List<StyleValue>.new() }
+    }
+    p->ensure_layout()
+    let now: ?Seen = p.seen_range()
+    if now == null {
+        return null
+    }
+    let place: Position
+    if now.range.is_empty() {
+        place = now.range.start
+    } else {
+        place = p.first_chosen(now.range.start, now.root)
+    }
+    let element: u32 = p.styled_at(place.node)
+    if element == 0 {
+        return null
+    }
+    return StyledPlace{ element: element, waiting: p.waiting_look(now.at) }
+}
+
+// Where the first of what is selected is: past the end of a paragraph, a `br` as well, that is the
+// start of the next.
+fn (p: Page).first_chosen(start: Position, root: u32) Position {
+    let at: Position = p.before_next(start, root)
+    if p.dom.is_html(at.node, TAG_BR) && at.offset == 0 {
+        let next: ?Passage = p.passage_after(p.passage_at(p.in_tree(at), root), root)
+        if next != null {
+            return p.before_next(next.start, root)
+        }
+    }
+    return p.inside_start(start, root)
+}
+
+fn (p: mut Page)->has_all(element: u32, name: String, value: String, waiting: []StyleValue) bool {
+    if (
+        (
+            p
+            ->lacking(
+                [StyleValue{ name: name.clone(), value: value.clone() }],
+                element,
+                waiting,
+                false,
+            )
+            .len()
+        )
+        == 0
+    ) {
+        return true
+    }
+    if name != "vertical-align" || p->worn(element, name, waiting) != "baseline" {
+        return false
+    }
+    // It goes for what is inside as well.
+    var at: u32 = element
+    for at != 0 && p.dom.is_element(at) {
+        if p->computed_of(at, name) == value {
+            return true
+        }
+        at = p.dom.node(at).parent
+    }
+    return false
+}
+
+fn (p: mut Page)->presence_of(name: String, value: String) Presence {
+    p->ensure_layout()
+    let now: ?Seen = p.seen_range()
+    if now == null || now.range.is_empty() || p.focused_field() != 0 {
+        let at: ?StyledPlace = p->style_at_start()
+        if at != null && p->has_all(at.element, name, value, at.waiting) {
+            return Presence.Yes
+        }
+        return Presence.No
+    }
+    let root: u32 = now.root
+    let range: PlaceRange = now.range
+    var state: Presence = Presence.No
+    var is_first: bool = true
+    var node: u32 = range.start.node
+    for node != 0 {
+        if p.has_look(node, root) && p.is_editable(node) {
+            let has: bool = p->has_all(p.styled_at(node), name, value, [])
+            if is_first {
+                is_first = false
+                if has {
+                    state = Presence.Yes
+                }
+            } else if has != (state == Presence.Yes) && p.dom.is_text(node) {
+                return Presence.Mixed
+            }
+        }
+        if node == range.end.node {
+            break
+        }
+        node = p.dom.next_in_tree(node, p.document)
+    }
+    return state
+}
+
+fn (p: mut Page)->state_of(command_id: String) Presence {
+    match lower_ascii(command_id) {
+        "bold" => return p->presence_of("font-weight", "bold")
+        "italic" => return p->presence_of("font-style", "italic")
+        "subscript" => return p->presence_of("vertical-align", "sub")
+        "superscript" => return p->presence_of("vertical-align", "super")
+        "underline" => return p->presence_of(LINES, "underline")
+        "strikethrough" => return p->presence_of(LINES, "line-through")
+        "justifycenter" => return p->presence_of("text-align", "center")
+        "justifyfull" => return p->presence_of("text-align", "justify")
+        "justifyleft" => return p->presence_of("text-align", "left")
+        "justifyright" => return p->presence_of("text-align", "right")
+        "insertorderedlist" => {
+            if p->is_in_list(TAG_OL) {
+                return Presence.Yes
+            }
+        }
+        "insertunorderedlist" => {
+            if p->is_in_list(TAG_UL) {
+                return Presence.Yes
+            }
+        }
+        "stylewithcss" => {
+            if p.input.styles_with_css {
+                return Presence.Yes
+            }
+        }
+        _ => {}
+    }
+    return Presence.No
+}
+
+// Whether `queryCommandValue` of a command is its state.
+fn has_state(command: String) bool {
+    match command {
+        "bold", "italic", "subscript", "superscript", "underline", "strikethrough" => return true
+        "justifycenter", "justifyfull", "justifyleft", "justifyright" => return true
+        "insertorderedlist", "insertunorderedlist" => return true
+        _ => return false
+    }
+}
+
+pub fn (p: mut Page)->document_query_command_state(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    command_id: String,
+    where: u32,
+) bool!jsvm::Thrown {
+    if !try p->takes_commands(mut vm, this, "queryCommandState", where) {
+        return false
+    }
+    return p->state_of(command_id) == Presence.Yes
+}
+
+pub fn (p: mut Page)->document_query_command_indeterm(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    command_id: String,
+    where: u32,
+) bool!jsvm::Thrown {
+    if !try p->takes_commands(mut vm, this, "queryCommandIndeterm", where) {
+        return false
+    }
+    return p->state_of(command_id) == Presence.Mixed
+}
+
+pub fn (p: mut Page)->document_query_command_value(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    command_id: String,
+    where: u32,
+) String!jsvm::Thrown {
+    if !try p->takes_commands(mut vm, this, "queryCommandValue", where) {
+        return ""
+    }
+    let command: String = lower_ascii(command_id)
+    if has_state(command) {
+        if p->state_of(command) == Presence.Yes {
+            return "true"
+        }
+        return "false"
+    }
+    match command {
+        "defaultparagraphseparator" => {
+            if p.input.parts_with_p {
+                return "p"
+            }
+            return "div"
+        }
+        "formatblock" => return p->block_name()
+        "forecolor" => return p->value_at_start("color")
+        "backcolor" => return p->value_at_start("background-color")
+        "fontname" => return p->value_at_start("font-family")
+        "fontsize" => {
+            let at: ?StyledPlace = p->style_at_start()
+            if at == null {
+                return ""
+            }
+            var size: String = p->worn(at.element, "font-size", at.waiting)
+            if size == p->computed_of(at.element, "font-size") {
+                // A word is told as such: none of the numbers is so small as the smallest.
+                let word: String = p->word_of_size(at.element)
+                if word == "xx-small" {
+                    return "0"
+                }
+                if word != "" {
+                    size = own word
+                }
+            }
+            return "${nearest_size(size, p->is_monospace(at.element))}"
+        }
+        _ => return ""
+    }
+}
+
+fn (p: mut Page)->value_at_start(name: String) String {
+    let at: ?StyledPlace = p->style_at_start()
+    if at == null {
+        return ""
+    }
+    let value: String = p->worn(at.element, name, at.waiting)
+    if name != "background-color" || !p->is_clear(value) {
+        return value
+    }
+    // What shows behind all of the selection.
+    let now: ?Seen = p.seen_range()
+    if now == null {
+        return value
+    }
+    var around: u32 = p.styled_at(now.range.start.node)
+    for around != 0 && !p.dom.contains(around, now.range.end.node) {
+        around = p.dom.node(around).parent
+    }
+    return p->ground_of(around)
+}

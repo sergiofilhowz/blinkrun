@@ -1,0 +1,91 @@
+import std::testing
+
+// Of Chromium's years, by tools/calendar_tables.py.
+const NAMES: [15]String = [
+    "gregory",
+    "japanese",
+    "roc",
+    "buddhist",
+    "coptic",
+    "ethiopic",
+    "ethioaa",
+    "hebrew",
+    "indian",
+    "islamic-civil",
+    "islamic-tbla",
+    "islamic-umalqura",
+    "persian",
+    "chinese",
+    "dangi",
+]
+
+const SUMS: [15]i64 = [
+    1239675,
+    1239675,
+    786698429,
+    592030527,
+    446279608,
+    318779029,
+    430180553,
+    20367205,
+    621371567,
+    194180736,
+    655503700,
+    703749687,
+    691929283,
+    10940589,
+    946771695,
+]
+
+fn (c: Calendar).add_year(year: i64, sum: i64) i64 {
+    let months: i64 = c.months_in_year(year)
+    var leap: i64 = 0
+    for m in 1..=months {
+        if c.code_of(year, m).leap {
+            leap = m
+        }
+    }
+    var h: i64 = sum
+    for n in [year, c.year_start(year), leap] {
+        h = floor_mod(h * 31 + n, 1_000_000_007)
+    }
+    for m in 1..=months {
+        h = floor_mod(h * 31 + c.days_in_month(year, m), 1_000_000_007)
+    }
+    return h
+}
+
+test "years are Chromium's" {
+    for i, name in NAMES {
+        let c: Calendar = Calendar.named(name) ?? Calendar.Iso
+        var h: i64 = 0
+        var year: i64 = -5000
+        for year <= 9000 {
+            h = c.add_year(year, h)
+            year += 97
+        }
+        for y in 1200..=1700 {
+            h = c.add_year(i64(y), h)
+        }
+        for y in 1850..=2150 {
+            h = c.add_year(i64(y), h)
+        }
+        testing::expect("${name} ${h}" == "${name} ${SUMS[i]}")
+    }
+}
+
+test "a day gives a date that gives the day" {
+    for i in 0..<16 {
+        let c: Calendar = Calendar.at(u32(i))
+        var days: i64 = -100_000_001
+        for days <= 100_000_000 {
+            let d: CalendarDate = c.date_of(days)
+            testing::expect("${c.id()} ${c.days_of(d)}" == "${c.id()} ${days}")
+            days += 7_654_321
+        }
+        for step in 0..<600 {
+            let near: i64 = i64(step) * 3 - 900
+            testing::expect(c.days_of(c.date_of(near)) == near)
+        }
+    }
+}

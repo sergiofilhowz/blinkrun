@@ -1,0 +1,43 @@
+import dom
+
+// Names that the browser itself uses all the time, as atoms: types of events first of all.
+pub struct Names {
+    pub load: u32,
+    // "error"
+    pub failed: u32,
+    pub click: u32,
+    pub abort: u32,
+    pub message: u32,
+    pub scroll: u32,
+    pub resize: u32,
+    pub change: u32,
+    pub toggle: u32,
+    pub slotchange: u32,
+    pub readystatechange: u32,
+    pub dom_content_loaded: u32,
+    pub popstate: u32,
+    pub hashchange: u32,
+    pub unhandledrejection: u32,
+    pub rejectionhandled: u32,
+}
+
+pub fn Names.new(atoms: mut dom::Atoms) Names {
+    return Names{
+        load: atoms->intern("load"),
+        failed: atoms->intern("error"),
+        click: atoms->intern("click"),
+        abort: atoms->intern("abort"),
+        message: atoms->intern("message"),
+        scroll: atoms->intern("scroll"),
+        resize: atoms->intern("resize"),
+        change: atoms->intern("change"),
+        toggle: atoms->intern("toggle"),
+        slotchange: atoms->intern("slotchange"),
+        readystatechange: atoms->intern("readystatechange"),
+        dom_content_loaded: atoms->intern("DOMContentLoaded"),
+        popstate: atoms->intern("popstate"),
+        hashchange: atoms->intern("hashchange"),
+        unhandledrejection: atoms->intern("unhandledrejection"),
+        rejectionhandled: atoms->intern("rejectionhandled"),
+    }
+}

@@ -1,0 +1,672 @@
+import dom
+import dom::names
+import jsvm
+import std
+import std::math
+
+// Members of `HTMLInputElement`, `HTMLButtonElement`, `HTMLFormElement`, `HTMLOutputElement` and
+// labels that are more than a field. What is the same for all controls is in forms_checks.kova and
+// `idl/fields_forms.txt`.
+
+pub fn (p: Page).html_input_element_type(this: dom::NodeId) String {
+    return p.input_kind(this).type_name()
+}
+
+pub fn (p: mut Page)->set_html_input_element_type(this: dom::NodeId, value: String) {
+    p.dom->set_attribute(this, names::TYPE, value.clone())
+}
+
+pub fn (p: Page).html_input_element_value(this: dom::NodeId) String {
+    return p.field_value(this)
+}
+
+pub fn (p: mut Page)->set_html_input_element_value(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    value: String,
+    where: u32,
+) !jsvm::Thrown {
+    match p.input_kind(this).value_mode() {
+        ValueMode.Value => p->put_value(this, value, CaretAfter.End)
+        ValueMode.Default, ValueMode.DefaultOn => {
+            p.dom->set_attribute(this, names::VALUE, value.clone())
+        }
+        ValueMode.Filename => {
+            if value != "" {
+                return p->fail(
+                    mut vm,
+                    where,
+                    "InvalidStateError",
+                    "This input element accepts a filename, which may only be programmatically set to the empty string.",
+                )
+            }
+            p->clear_files(this)
+        }
+    }
+}
+
+pub fn (p: Page).html_input_element_checked(this: dom::NodeId) bool {
+    return p.is_checked(this)
+}
+
+pub fn (p: mut Page)->set_html_input_element_checked(this: dom::NodeId, value: bool) {
+    p->touch(this).dirty_checked = true
+    p->put_checked(this, value)
+}
+
+pub fn (p: Page).html_input_element_indeterminate(this: dom::NodeId) bool {
+    let state: ?Control = p.control(this)
+    return state != null && state.indeterminate
+}
+
+pub fn (p: mut Page)->set_html_input_element_indeterminate(this: dom::NodeId, value: bool) {
+    p->touch(this).indeterminate = value
+    p->refresh_control(this)
+}
+
+// ---- numbers and dates -----------------------------------------------------------------------------------------
+
+pub fn (p: Page).html_input_element_value_as_number(this: dom::NodeId) f64 {
+    let kind: InputKind = p.input_kind(this)
+    let value: String = p.field_value(this)
+    if kind == InputKind.Number || kind == InputKind.Range {
+        return parse_field_number(value)
+    }
+    let date: ?FieldDate = FieldDate.parse(kind, value)
+    if date == null {
+        return f64.NAN
+    }
+    return date.to_number()
+}
+
+pub fn (p: mut Page)->set_html_input_element_value_as_number(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    value: f64,
+    where: u32,
+) !jsvm::Thrown {
+    if value == f64.INF || value == -f64.INF {
+        return p->fail_type(mut vm, where, "The value provided is infinite.")
+    }
+    let kind: InputKind = p.input_kind(this)
+    if !kind.is_steppable() {
+        return p->fail(
+            mut vm,
+            where,
+            "InvalidStateError",
+            "This input element does not support Number values.",
+        )
+    }
+    let text: String
+    if !math::is_nan(value) {
+        if kind.is_temporal() {
+            text = p.date_text(this, kind, FieldDate.from_number(kind, value))
+        } else if kind == InputKind.Number {
+            text = jsvm::number_text(value)
+        } else {
+            text = p.from_decimal(this, kind, Decimal.from_number(value))
+        }
+    } else {
+        // Cleaning gives a range its middle.
+        text = ""
+    }
+    p->put_value(this, text, CaretAfter.End)
+}
+
+// A `Date` of JavaScript.
+fn date_object(vm: mut jsvm::Vm, ms: f64) jsvm::Value {
+    let proto: jsvm::Value = vm.intrinsic(jsvm::Intrinsic.DatePrototype)
+    let date: jsvm::Value = vm->internal_object(proto, jsvm::CLASS_DATE, 1)
+    vm->set_internal(date, 0, jsvm::Value.number(ms))
+    return date
+}
+
+// The time of a `Date`, null for any other value.
+fn date_time(vm: jsvm::Vm, value: jsvm::Value) ?f64 {
+    if !value.is_object() || vm.internal_class(value) != jsvm::CLASS_DATE {
+        return null
+    }
+    return vm.internal(value, 0).as_number()
+}
+
+fn (k: InputKind).gives_date() bool {
+    return k.is_temporal() && k != InputKind.DateTimeLocal
+}
+
+pub fn (p: Page).html_input_element_value_as_date(vm: mut jsvm::Vm, this: dom::NodeId) jsvm::Value {
+    let kind: InputKind = p.input_kind(this)
+    if !kind.gives_date() {
+        return jsvm::NULL
+    }
+    let date: ?FieldDate = FieldDate.parse(kind, p.field_value(this))
+    if date == null {
+        return jsvm::NULL
+    }
+    return date_object(mut vm, date.to_ms())
+}
+
+pub fn (p: mut Page)->set_html_input_element_value_as_date(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    value: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    let ms: ?f64 = date_time(vm, value)
+    if ms == null && !value.is_nullish() {
+        return p->fail_type(mut vm, where, "The provided value is not a Date.")
+    }
+    let kind: InputKind = p.input_kind(this)
+    if !kind.gives_date() {
+        return p->fail(
+            mut vm,
+            where,
+            "InvalidStateError",
+            "This input element does not support Date values.",
+        )
+    }
+    let text: String
+    if ms != null && !math::is_nan(ms) {
+        text = p.date_text(this, kind, FieldDate.from_ms(kind, ms))
+    } else {
+        text = ""
+    }
+    p->put_value(this, text, CaretAfter.End)
+}
+
+fn (p: mut Page)->step_by(vm: mut jsvm::Vm, node: u32, count: f64, where: u32) !jsvm::Thrown {
+    let kind: InputKind = p.input_kind(node)
+    if !kind.is_steppable() {
+        return p->fail(mut vm, where, "InvalidStateError", "This form element is not steppable.")
+    }
+    let range: StepRange = p.step_range(node, false)
+    if !range.has_step {
+        return p->fail(
+            mut vm,
+            where,
+            "InvalidStateError",
+            "This form element does not have an allowed value step.",
+        )
+    }
+    var current: Decimal = kind.to_decimal(p.field_value(node))
+    let was_none: bool = !current.is_finite()
+    if was_none {
+        current = DECIMAL_ZERO
+    }
+    let next: ?Decimal = range.stepped(current, was_none, count, false)
+    if next != null {
+        p->put_value(node, p.from_decimal(node, kind, next), CaretAfter.End)
+    }
+}
+
+pub fn (p: mut Page)->html_input_element_step_up(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    n: i32,
+    where: u32,
+) !jsvm::Thrown {
+    try p->step_by(mut vm, this, f64(n), where)
+}
+
+pub fn (p: mut Page)->html_input_element_step_down(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    n: i32,
+    where: u32,
+) !jsvm::Thrown {
+    try p->step_by(mut vm, this, -f64(n), where)
+}
+
+// ---- the rest of an input ----------------------------------------------------------------------------------------
+
+pub fn (p: Page).html_input_element_list(this: dom::NodeId) dom::NodeId {
+    let id: String = p.dom.attribute(this, names::LIST) ?? ""
+    if id == "" || !p.input_kind(this).supports_list() {
+        return 0
+    }
+    let atom: u32 = p.dom.atoms.find(id)
+    if atom == 0 {
+        return 0
+    }
+    let found: u32 = p.dom.element_by_id(p.dom.root(this), atom)
+    if found == 0 || !p.dom.is_html(found, names::DATALIST) {
+        return 0
+    }
+    return found
+}
+
+pub fn (p: mut Page)->html_input_element_labels(vm: mut jsvm::Vm, this: dom::NodeId) jsvm::Value {
+    if p.input_kind(this) == InputKind.Hidden {
+        return jsvm::NULL
+    }
+    let list: u32 = p->live_list(CollectionKind.Labels, this)
+    return p->wrap_node_list(mut vm, list)
+}
+
+// `size` 0 is refused; the other members that only name an attribute are made by the generator.
+pub fn (p: mut Page)->set_html_input_element_size(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    value: u32,
+    where: u32,
+) !jsvm::Thrown {
+    if value == 0 {
+        return p->fail(
+            mut vm,
+            where,
+            "IndexSizeError",
+            "The value provided is 0, which is an invalid size.",
+        )
+    }
+    let size: u32
+    if value > 0x7FFF_FFFF {
+        size = 20
+    } else {
+        size = value
+    }
+    p.dom->set_attribute(this, names::SIZE, "${size}")
+}
+
+pub fn (p: Page).html_input_element_size(this: dom::NodeId) u32 {
+    let size: u32 = whole_number(p.dom.attribute(this, names::SIZE) ?? "") ?? 0
+    if size == 0 {
+        return 20
+    }
+    return size
+}
+
+fn (p: mut Page)->put_length_limit(
+    vm: mut jsvm::Vm,
+    node: u32,
+    name: u32,
+    value: i32,
+    where: u32,
+) !jsvm::Thrown {
+    if value < 0 {
+        return p->fail(
+            mut vm,
+            where,
+            "IndexSizeError",
+            "The value provided (${value}) is not positive or 0.",
+        )
+    }
+    if name == names::MAXLENGTH {
+        let least: ?u32 = p.length_limit(node, names::MINLENGTH)
+        if least != null && u32(value) < least {
+            return p->fail(
+                mut vm,
+                where,
+                "IndexSizeError",
+                "The maxLength provided (${value}) is less than the minimum bound (${least}).",
+            )
+        }
+    } else {
+        let most: ?u32 = p.length_limit(node, names::MAXLENGTH)
+        if most != null && u32(value) > most {
+            return p->fail(
+                mut vm,
+                where,
+                "IndexSizeError",
+                "The minLength provided (${value}) is greater than the maximum bound (${most}).",
+            )
+        }
+    }
+    p.dom->set_attribute(node, name, "${value}")
+}
+
+pub fn (p: mut Page)->set_html_input_element_max_length(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    value: i32,
+    where: u32,
+) !jsvm::Thrown {
+    try p->put_length_limit(mut vm, this, names::MAXLENGTH, value, where)
+}
+
+pub fn (p: mut Page)->set_html_input_element_min_length(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    value: i32,
+    where: u32,
+) !jsvm::Thrown {
+    try p->put_length_limit(mut vm, this, names::MINLENGTH, value, where)
+}
+
+pub fn (p: mut Page)->set_html_text_area_element_max_length(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    value: i32,
+    where: u32,
+) !jsvm::Thrown {
+    try p->put_length_limit(mut vm, this, names::MAXLENGTH, value, where)
+}
+
+pub fn (p: mut Page)->set_html_text_area_element_min_length(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    value: i32,
+    where: u32,
+) !jsvm::Thrown {
+    try p->put_length_limit(mut vm, this, names::MINLENGTH, value, where)
+}
+
+pub fn (p: mut Page)->html_input_element_show_picker(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    where: u32,
+) !jsvm::Thrown {
+    if p.is_fixed_input(this) {
+        return p->fail(
+            mut vm,
+            where,
+            "InvalidStateError",
+            "HTMLInputElement::showPicker() cannot be used on immutable controls.",
+        )
+    }
+    if !p->use_activation() {
+        return p->fail(
+            mut vm,
+            where,
+            "NotAllowedError",
+            "HTMLInputElement::showPicker() requires a user gesture.",
+        )
+    }
+    if p.input_kind(this) == InputKind.File {
+        p->ask_for_files(this)
+    }
+}
+
+// The inside of an image button's box; the others have no size of their own.
+pub fn (p: mut Page)->html_input_element_width(this: dom::NodeId) u32 {
+    if p.input_kind(this) != InputKind.Image {
+        return 0
+    }
+    return p->image_side(this, names::WIDTH)
+}
+
+pub fn (p: mut Page)->html_input_element_height(this: dom::NodeId) u32 {
+    if p.input_kind(this) != InputKind.Image {
+        return 0
+    }
+    return p->image_side(this, names::HEIGHT)
+}
+
+// ---- buttons -------------------------------------------------------------------------------------------------------
+
+pub enum ButtonType implements std::Equality {
+    Submit,
+    Reset,
+    Button,
+}
+
+fn (t: ButtonType).name() String {
+    match t {
+        ButtonType.Submit => return "submit"
+        ButtonType.Reset => return "reset"
+        ButtonType.Button => return "button"
+    }
+}
+
+pub fn (p: Page).button_type(node: u32) ButtonType {
+    let word: ?String = p.dom.attribute(node, names::TYPE)
+    if word != null {
+        match lower_ascii(word) {
+            "submit" => return ButtonType.Submit
+            "reset" => return ButtonType.Reset
+            "button" => return ButtonType.Button
+            _ => {}
+        }
+    }
+    // One that commands something is no submit button unless it says so.
+    if p.dom.has_attribute(node, names::COMMAND) || p.dom.has_attribute(node, names::COMMANDFOR) {
+        return ButtonType.Button
+    }
+    return ButtonType.Submit
+}
+
+// ---- forms ----------------------------------------------------------------------------------------------------------
+
+const PLAIN_ENCODING: String = "application/x-www-form-urlencoded"
+
+fn (p: Page).reflect_encoding(node: u32, name: u32, missing: String) String {
+    let word: ?String = p.dom.attribute(node, name)
+    if word == null {
+        return missing.clone()
+    }
+    match lower_ascii(word) {
+        "multipart/form-data" => return "multipart/form-data"
+        "text/plain" => return "text/plain"
+        _ => return PLAIN_ENCODING
+    }
+}
+
+fn (p: Page).reflect_method(node: u32, name: u32, missing: String) String {
+    let word: ?String = p.dom.attribute(node, name)
+    if word == null {
+        return missing.clone()
+    }
+    match lower_ascii(word) {
+        "post" => return "post"
+        "dialog" => return "dialog"
+        _ => return "get"
+    }
+}
+
+// Where a form or a button sends to; without the attribute the page itself.
+fn (p: Page).action_url(node: u32, name: u32) String {
+    let text: String = trim_spaces(p.dom.attribute(node, name) ?? "")
+    if text == "" {
+        if p.is_of_page(node) {
+            return p.url.clone()
+        }
+        let address: String = p.fallback_base_of(node).href().clone()
+        if address == "about:blank" {
+            return ""
+        }
+        return address
+    }
+    let whole: ?String = p.absolute_at(node, text)
+    if whole == null && p.is_of_page(node) {
+        return text
+    }
+    return own whole ?? ""
+}
+
+pub fn (p: Page).html_form_element_autocomplete(this: dom::NodeId) String {
+    if lower_ascii(p.dom.attribute(this, names::AUTOCOMPLETE) ?? "") == "off" {
+        return "off"
+    }
+    return "on"
+}
+
+pub fn (p: mut Page)->set_html_form_element_autocomplete(this: dom::NodeId, value: String) {
+    p.dom->set_attribute(this, names::AUTOCOMPLETE, value.clone())
+}
+
+pub fn (p: Page).html_form_element_length(this: dom::NodeId) u32 {
+    return u32(p.controls_of(this, false).len())
+}
+
+pub fn (p: mut Page)->html_form_element_item(this: dom::NodeId, index: u32) dom::NodeId {
+    let list: u32 = p->live_list(CollectionKind.FormElements, this)
+    return p->node_list_item(list, index)
+}
+
+// The controls of a form with a name, or its images when no control has it.
+fn (p: Page).named_controls(form: u32, name: String) List<u32> {
+    var out = List<u32>.new()
+    if name == "" {
+        return out
+    }
+    for node in p.controls_of(form, false) {
+        if p.goes_by(node, name) {
+            out->push(node)
+        }
+    }
+    if out.len() == 0 {
+        let top: u32
+        if p.dom.parser_forms.len() > 0 {
+            // The parser gives images elsewhere to a form as it does with controls.
+            top = p.dom.root(form)
+        } else {
+            top = form
+        }
+        var at: u32 = p.dom.next_in_tree(top, top)
+        for at != 0 {
+            if (
+                p.dom.is_html(at, names::IMG)
+                && p.goes_by(at, name)
+                && (top == form || p.form_of(at) == form)
+            ) {
+                out->push(at)
+            }
+            at = p.dom.next_in_tree(at, top)
+        }
+    }
+    return out
+}
+
+fn (p: Page).goes_by(node: u32, name: String) bool {
+    return p.dom.attribute(node, names::ID) == name || p.dom.attribute(node, names::NAME) == name
+}
+
+// One control, or a `RadioNodeList` of several.
+fn (p: mut Page)->named_control(vm: mut jsvm::Vm, form: u32, name: String) ?jsvm::Value {
+    let found: List<u32> = p.named_controls(form, name)
+    if found.len() == 0 {
+        return null
+    }
+    if found.len() == 1 {
+        return p->wrap_node(mut vm, found[0])
+    }
+    let atom: u32 = p.dom.atoms->intern(name)
+    let list: u32 = p->live_collection(CollectionKind.NamedControls, form, atom, 0)
+    return p->wrap_node_list(mut vm, list)
+}
+
+pub fn (p: mut Page)->html_form_element_named(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    name: String,
+) ?jsvm::Value {
+    return p->named_control(mut vm, this, name)
+}
+
+pub fn (p: Page).html_form_element_names(this: dom::NodeId) List<String> {
+    var out = List<String>.new()
+    for node in p.controls_of(this, false) {
+        for name in [names::ID, names::NAME] {
+            let word: String = p.dom.attribute(node, name) ?? ""
+            if word != "" && !out.contains(word) {
+                out->push(word.clone())
+            }
+        }
+    }
+    return out
+}
+
+pub fn (p: mut Page)->html_form_controls_collection_named(
+    vm: mut jsvm::Vm,
+    this: u32,
+    name: String,
+) ?jsvm::Value {
+    return p->named_control(mut vm, p.collection_root(this), name)
+}
+
+pub fn (p: mut Page)->html_form_controls_collection_named_item(
+    vm: mut jsvm::Vm,
+    this: u32,
+    name: String,
+) jsvm::Value {
+    return p->named_control(mut vm, p.collection_root(this), name) ?? jsvm::NULL
+}
+
+pub fn (p: mut Page)->html_form_controls_collection_names(this: u32) List<String> {
+    return p->html_collection_names(this)
+}
+
+pub fn (p: mut Page)->radio_node_list_value(this: u32) String {
+    p->refresh_collection(this)
+    for node in p.collections.slab.at(this).items {
+        if p.is_input_of(node, InputKind.Radio) && p.is_checked(node) {
+            return p.field_value(node)
+        }
+    }
+    return ""
+}
+
+pub fn (p: mut Page)->set_radio_node_list_value(this: u32, value: String) {
+    p->refresh_collection(this)
+    var found: u32 = 0
+    for node in p.collections.slab.at(this).items {
+        if p.is_input_of(node, InputKind.Radio) && p.field_value(node) == value {
+            found = node
+            break
+        }
+    }
+    if found != 0 {
+        p->set_html_input_element_checked(found, true)
+    }
+}
+
+// ---- output, labels, checks -------------------------------------------------------------------------------------------
+
+pub fn (p: Page).html_output_element_value(this: dom::NodeId) String {
+    return p.dom.text_content(this)
+}
+
+pub fn (p: mut Page)->set_html_output_element_value(this: dom::NodeId, value: String) {
+    let default: String = p.html_output_element_default_value(this)
+    if !p.input.controls.contains(this) {
+        // From now on its text is no longer its default.
+        p->touch(this).value = own default
+    }
+    p->replace_children_with_text(this, value)
+}
+
+pub fn (p: Page).html_output_element_default_value(this: dom::NodeId) String {
+    let state: ?Control = p.control(this)
+    if state != null {
+        return state.value.clone()
+    }
+    return p.dom.text_content(this)
+}
+
+pub fn (p: mut Page)->set_html_output_element_default_value(this: dom::NodeId, value: String) {
+    if p.input.controls.contains(this) {
+        p->touch(this).value = value.clone()
+        return
+    }
+    p->replace_children_with_text(this, value)
+}
+
+fn (p: Page).label_form(label: u32) u32 {
+    let control: u32 = p.labeled_by(label)
+    if control == 0 {
+        return 0
+    }
+    return p.form_of(control)
+}
+
+fn (p: Page).legend_form(legend: u32) u32 {
+    let parent: u32 = p.dom.node(legend).parent
+    if parent == 0 || !p.dom.is_html(parent, names::FIELDSET) {
+        return 0
+    }
+    return p.form_of(parent)
+}
+
+pub fn (p: mut Page)->put_custom_error(node: u32, error: String) {
+    p->touch(node).custom_error = normal_lines(error)
+    if !p.dom.is_html(node, names::BUTTON) && !p.is_listed(node) {
+        return
+    }
+    p->refresh_control(node)
+}
+
+pub fn (p: mut Page)->html_form_element_check_validity(vm: mut jsvm::Vm, this: dom::NodeId) bool {
+    return p->check_form(mut vm, this, false)
+}
+
+pub fn (p: mut Page)->html_form_element_report_validity(vm: mut jsvm::Vm, this: dom::NodeId) bool {
+    return p->check_form(mut vm, this, true)
+}

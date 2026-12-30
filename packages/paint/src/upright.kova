@@ -1,0 +1,248 @@
+// Filters of what is turned. Skia blurs along the axes only (`MatrixCapability::kScaleTranslate`):
+// it paints a layer for such a filter without the turn, at the size it is seen in, and turns the
+// finished picture (`Mapping::decomposeCTM`). That makes what is in it a little soft.
+
+import css
+import gfx
+import gfx::raster
+import layout
+import std::math
+
+// Whether what CSS says of filters leaves Skia such a layer. A shadow does without a blur too, and
+// a reference to an SVG filter with each of its primitives, for they are cut at a box.
+fn stays_upright(filters: []css::Filter, made: []gfx::Filter) bool {
+    if made.len() == 0 {
+        return false
+    }
+    for f in filters {
+        match f {
+            css::Filter.Blur, css::Filter.DropShadow, css::Filter.Url => return true
+            _ => {}
+        }
+    }
+    return false
+}
+
+// The filters of an upright layer: those until the last one that moves px, or the ones after that.
+// They only change colours, and Skia leaves them until the picture is drawn
+// (`FilterResult::applyColorFilter`), when its px are mixed already.
+fn steps_of(filters: []gfx::Filter, late: bool) List<gfx::Filter> {
+    var out = List<gfx::Filter>.new()
+    var moves: bool = false
+    for i in 0..<filters.len() {
+        let f: gfx::Filter = filters[filters.len() - 1 - i]
+        var recolors: bool = false
+        match f {
+            gfx::Filter.Blur, gfx::Filter.DropShadow, gfx::Filter.Noise => moves = true
+            gfx::Filter.Graph => moves = true
+            gfx::Filter.Crop => {}
+            _ => recolors = true
+        }
+        if late == (recolors && !moves) {
+            out->push(f.clone())
+        }
+    }
+    out->reverse()
+    return out
+}
+
+// The outermost effect around a chunk that is painted upright and turned then; 0 when there is
+// none.
+fn (p: mut Player)->turned_effect(l: DisplayList, effect: u32) u32 {
+    var found: u32 = 0
+    var at: u32 = effect
+    for at != 0 && at != p.base_effect {
+        let e: EffectNode = l.effects[usize(at)]
+        if e.stays_upright && e.backdrop.len() == 0 {
+            let m: raster::Matrix = p->matrix_of(l, e.transform)
+            if m.b != 0.0 || m.c != 0.0 {
+                found = at
+            }
+        }
+        at = e.parent
+    }
+    return found
+}
+
+// The transform that what is in an effect has or comes from: not the one of an effect that counts
+// from the corner of its box (`counts_from_corner`), which nothing else is in.
+fn (l: DisplayList).home_of(e: EffectNode, inside: Chunk) u32 {
+    var at: u32 = inside.transform
+    for at != 0 {
+        if at == e.transform {
+            return at
+        }
+        at = l.transforms[usize(at)].parent
+    }
+    return l.transforms[usize(e.transform)].parent
+}
+
+// Where the chunks of an effect end that has its first one at `first`; 0 when they aren't all in
+// one layer, or it began before.
+fn (p: Player).end_of_effect(l: DisplayList, effect: u32, first: usize) usize {
+    if first > p.from && l.effect_is_under(effect, l.chunks[first - 1].effect) {
+        return 0
+    }
+    var last: usize = first
+    for i in first..<l.chunks.len() {
+        if l.effect_is_under(effect, l.chunks[i].effect) {
+            last = i
+        }
+    }
+    for i in first..=last {
+        if p.layers[i] != p.layers[first] || !l.effect_is_under(effect, l.chunks[i].effect) {
+            return 0
+        }
+    }
+    return last + 1
+}
+
+// Paints the chunks from `first` to `end`, which are all of `effect`.
+fn (p: mut Player)->upright(
+    l: DisplayList,
+    effect: u32,
+    first: usize,
+    end: usize,
+    pictures: []gfx::Surface,
+    drawings: []Drawing,
+    fonts: mut layout::Fonts,
+) {
+    let e: EffectNode = l.effects[usize(effect)]
+    let home: u32 = l.home_of(e, l.chunks[first])
+    let m: raster::Matrix = p->matrix_of(l, home)
+    let wide: f32 = math::sqrt(m.a * m.a + m.b * m.b)
+    let high: f32 = math::sqrt(m.c * m.c + m.d * m.d)
+    if wide <= 0.0 || high <= 0.0 {
+        return
+    }
+    let turn: raster::Matrix = raster::Matrix.scaling(1.0 / wide, 1.0 / high).then(m)
+    let back: ?raster::Matrix = turn.inverse()
+    if back == null {
+        return
+    }
+    p.layer = usize(p.layers[first])
+    p->use_tiles(true)
+    let around: raster::Rect = p.area
+    p->reach(l, e.parent, e.clip, around)
+    if p.painter.clip_region().is_empty() {
+        return
+    }
+    // The px that the turned ones are mixed from, and one more to each side.
+    var part: raster::Rect = whole_px(
+        bounds_of_region(p.painter.clip_region()).mapped(back).outset(2.0, 2.0),
+    )
+    let scale: raster::Matrix = raster::Matrix.scaling(wide, high)
+    let held: raster::Rect = p.reached(l, effect, home, first, end, scale)
+    part = part.intersect(whole_px(held.outset(2.0, 2.0)))
+    if part.is_empty() {
+        return
+    }
+    var inner: Player = p.of_effect(l, effect, home, part, scale)
+    inner.from = first
+    inner.to = end
+    inner->all(l, pictures, drawings, mut fonts)
+    let picture: gfx::Surface = inner.painter->finish()
+    let last: List<gfx::Filter> = steps_of(e.filters, true)
+    var paint: gfx::Paint = gfx::Paint.solid(gfx::BLACK)
+    p.painter->set_matrix(raster::Matrix{ .. })
+    if last.len() > 0 {
+        p.painter->begin_layer(
+            null,
+            gfx::LayerOptions{ opacity: e.opacity, blend: e.blend, filters: own last, .. },
+        )
+    } else {
+        paint.color.a = e.opacity
+        paint.blend = e.blend
+        p.painter->save()
+    }
+    p.painter->set_matrix(raster::Matrix.translation(part.left, part.top).then(turn))
+    let all = raster::Rect{
+        left: 0.0,
+        top: 0.0,
+        right: f32(picture.width),
+        bottom: f32(picture.height),
+    }
+    p.painter->draw_image(picture, all, all, gfx::Sampling{ quality: gfx::Quality.Low, .. }, paint)
+    p.painter->restore()
+}
+
+// What the chunks of an effect paint with its filters, at most, in the units that `scale` leads to
+// from those of the effect.
+fn (_: Player).reached(
+    l: DisplayList,
+    effect: u32,
+    base: u32,
+    first: usize,
+    end: usize,
+    scale: raster::Matrix,
+) raster::Rect {
+    var out: raster::Rect = NOWHERE
+    for i in first..<end {
+        let c: Chunk = l.chunks[i]
+        let m: raster::Matrix = flattened(l.matrix_from(c.transform, base, 1.0, [0.0, 0.0])).then(
+            scale,
+        )
+        var box: raster::Rect = c.bounds.mapped(m)
+        var at: u32 = c.effect
+        for at != 0 {
+            let e: EffectNode = l.effects[usize(at)]
+            if fill_alone(e.filters) || e.blend == gfx::Blend.DestinationIn {
+                return EVERYWHERE
+            }
+            // Theirs may be turned against each other: the longer way counts for both sides.
+            let room: f32 = room_of(e.filters, scale) + 1.0
+            box = box.outset(room, room)
+            if at == effect {
+                break
+            }
+            at = e.parent
+        }
+        out = union(out, box)
+    }
+    return out
+}
+
+// The player of `part` of an effect's upright layer.
+fn (p: Player).of_effect(
+    l: DisplayList,
+    effect: u32,
+    home: u32,
+    part: raster::Rect,
+    scale: raster::Matrix,
+) Player {
+    let e: EffectNode = l.effects[usize(effect)]
+    let w: u32 = u32(part.right - part.left)
+    let h: u32 = u32(part.bottom - part.top)
+    let area = raster::Rect{ left: 0.0, top: 0.0, right: f32(w), bottom: f32(h) }
+    return Player{
+        painter: gfx::Painter.new(w, h),
+        view: scale.then(raster::Matrix.translation(-part.left, -part.top)),
+        area: area,
+        screen: area,
+        base: home,
+        lead: [0.0, 0.0],
+        base_clip: e.clip,
+        base_effect: e.parent,
+        only: u32(p.layer),
+        from: 0,
+        to: l.chunks.len(),
+        lent: effect,
+        laid: List<Laid>.new(),
+        stack: List<Entry>.new(),
+        matrices: List<?raster::Matrix>.filled(l.transforms.len(), null),
+        extents: List<raster::Rect>.filled(l.effects.len(), NOWHERE),
+        boxes: List<raster::Rect>.filled(l.chunks.len(), NOWHERE),
+        covers: List<raster::Rect>.filled(l.chunks.len(), NOWHERE),
+        cover: NOWHERE,
+        paints: List<u32>.filled(l.gradients.len(), 0),
+        sharp: p.sharp.clone(),
+        is_sharp: false,
+        grids: p.grids.clone(),
+        homes: p.homes.clone(),
+        surfaces: p.surfaces.clone(),
+        layers: p.layers.clone(),
+        layer: p.layer,
+        is_tiled: false,
+        fade: 1.0,
+    }
+}

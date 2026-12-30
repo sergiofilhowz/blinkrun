@@ -1,0 +1,801 @@
+import dom::names
+import jsvm
+import layout
+import net::chromium
+import net::data_url
+import net::fetch
+import net::url
+import std::math
+import std::mem
+
+// `<img>`: which picture it shows, how that is loaded, and what scripts hear of it. As Blink's
+// `ImageLoader`.
+
+pub struct ImageElement {
+    // The file it has or waits for, 0 for none, with its address and how many of its px go into
+    // one.
+    pub file: u32 = 0,
+    pub address: String = "",
+    pub density: f64 = 1.0,
+    // What stands on the page: the file before stays until the one that follows it is there.
+    pub shown: u32 = 0,
+    pub shown_density: f64 = 1.0,
+    // Counts the changes: what an older one started doesn't count any more.
+    pub turn: u32 = 0,
+    // A microtask will look at the attributes.
+    pub waits: bool = false,
+    // There was a source, and nothing came of it.
+    pub broken: bool = false,
+    // The event of the last load is still to come: `complete` is true already, the document's
+    // `load` waits.
+    pub event_waits: bool = false,
+    // Promises of `decode()`: those that wait for the file, and those whose file is there, to be
+    // fulfilled by a task.
+    pub decodes: List<jsvm::Value> = List<jsvm::Value>.new(),
+    pub decoding: List<jsvm::Value> = List<jsvm::Value>.new(),
+    // Holds back the document's `load` event.
+    pub holds: bool = false,
+    // It is lazy, and not near the window yet.
+    pub put_off: bool = false,
+    // It is lazy and came once: it isn't put off again.
+    pub came: bool = false,
+    // It left the page: the window doesn't concern it until it is back.
+    pub has_left: bool = false,
+    // The window made it choose again, not the page: it doesn't wait to come near then, and nobody
+    // hears of a failure.
+    pub by_window: bool = false,
+    // How `crossorigin` and `referrerpolicy` were when it last looked: another way to write the
+    // same changes nothing.
+    pub manners: String = "",
+}
+
+pub const STEP_TO_BLOB: u32 = 3000
+pub const STEP_CONVERT: u32 = 3001
+pub const STEP_BITMAP: u32 = 3002
+
+// The event of an image: `a` the node, `b` the turn.
+pub const STEP_IMAGE_EVENT: u32 = 3003
+
+// Of `decode()`: those of the image `a` are fulfilled, or those of the array `value` rejected.
+pub const STEP_DECODED: u32 = 3004
+
+pub const STEP_FONTS: u32 = 3005
+
+// Of the face `a`: its promise is due, and what else waits for it.
+pub const STEP_FACE_PROMISE: u32 = 3006
+
+pub const STEP_FACE_ENDS: u32 = 3007
+
+// The canvas `a` takes the size of its drawing `b`.
+pub const STEP_CANVAS_SIZE: u32 = 3008
+
+// The `feImage` `a` left the page.
+pub const STEP_FILTER_IMAGE_LEFT: u32 = 3022
+
+// Looks at the attributes of the image `a` after the script that runs.
+const INTERNAL_IMAGE_TURN: u32 = INTERNAL_GRAPHICS
+
+fn (p: Page).image_element(node: u32) ?ImageElement in p {
+    return p.graphics.images.elements.get(node)
+}
+
+// The file of an image that scripts can draw, 0 while there is none.
+pub fn (p: Page).drawable_file(node: u32) u32 {
+    let it: ?ImageElement = p.image_element(node)
+    if it == null || it.file == 0 {
+        return 0
+    }
+    if p.graphics.images.files.at(it.file).state != FileState.Ready {
+        return 0
+    }
+    return it.file
+}
+
+// The same for a canvas: what is about to be another picture isn't drawn any more.
+pub fn (p: Page).image_to_draw(node: u32) u32 {
+    let it: ?ImageElement = p.image_element(node)
+    if it == null || it.waits {
+        return 0
+    }
+    return p.drawable_file(node)
+}
+
+// Whether nothing came of its address. An empty one is only an image without a picture.
+pub fn (p: Page).is_broken_image(node: u32) bool {
+    let it: ?ImageElement = p.image_element(node)
+    return it != null && it.broken && !it.waits && it.address != ""
+}
+
+// What an image shows on the page: a file of `ImageStore.files`, 0 for nothing.
+pub fn (p: Page).shown_file(node: u32) u32 {
+    let it: ?ImageElement = p.image_element(node)
+    if it == null {
+        return 0
+    }
+    return it.shown
+}
+
+// The size of an image in px, as `naturalWidth` and `naturalHeight` tell it; null while nothing is
+// known.
+pub fn (p: Page).natural_of(node: u32) ?Size {
+    let file: u32 = p.drawable_file(node)
+    let it: ?ImageElement = p.image_element(node)
+    if file == 0 || it == null {
+        return null
+    }
+    let f: ImageFile = p.graphics.images.files.at(file)
+    return Size{
+        width: natural_side(f.width, it.density),
+        height: natural_side(f.height, it.density),
+    }
+}
+
+// What a length holds, in px: `srcset="big.png 0x"` asks for more.
+const LONGEST_PX: f64 = 33554431.0
+
+fn natural_side(px: u32, density: f64) f64 {
+    if density == 1.0 || px == 0 {
+        return f64(px)
+    }
+    return math::min(f64(px) / density, LONGEST_PX)
+}
+
+// ---- what follows from attributes ----------------------------------------------------------------------------------------
+
+const IMAGE_ATTRIBUTES: [5]u32 = [
+    names::SRC,
+    names::SRCSET,
+    names::SIZES,
+    names::CROSSORIGIN,
+    names::REFERRERPOLICY,
+]
+
+// An `img` was made with attributes (`name` 0), or one of them changed.
+fn (p: mut Page)->image_changed(vm: mut jsvm::Vm, node: u32, name: u32) {
+    if name == 0 {
+        if !p.has_image_source(node) {
+            return
+        }
+    } else if name == names::LOADING {
+        p->image_loading_changed(node)
+        return
+    } else if !IMAGE_ATTRIBUTES.contains(name) {
+        return
+    } else if name == names::CROSSORIGIN || name == names::REFERRERPOLICY {
+        let it: ?ImageElement = p.image_element(node)
+        if it != null && it.manners == p.image_manners(node) {
+            return
+        }
+    }
+    p->renew_image(mut vm, node)
+}
+
+// The same for a control: an `<input>` shows a picture while it is an image button.
+fn (p: mut Page)->image_button_changed(vm: mut jsvm::Vm, node: u32, name: u32) {
+    if name != names::SRC && name != names::TYPE {
+        return
+    }
+    if p.is_input_of(node, InputKind.Image) {
+        if p.image_element(node) != null || p.dom.has_attribute(node, names::SRC) {
+            p->renew_image(mut vm, node)
+        }
+    } else if p.image_element(node) != null {
+        p->image_forgets(node)
+    }
+}
+
+fn (p: Page).is_in_picture(node: u32) bool {
+    let parent: u32 = p.dom.node(node).parent
+    return parent != 0 && p.dom.is_html(parent, names::PICTURE)
+}
+
+// What a `source` says about pictures.
+const IMAGE_SOURCE_ATTRIBUTES: [4]u32 = [names::SRCSET, names::SIZES, names::MEDIA, names::TYPE]
+
+// A child of a `picture` came or went; `next` stands or stood behind it. An `img` chooses again
+// when it is that child itself, or when a `source` before it is.
+fn (p: mut Page)->picture_changed(vm: mut jsvm::Vm, node: u32, next: u32) {
+    if p.dom.is_html(node, names::SOURCE) {
+        p->images_from(mut vm, next)
+    } else if p.dom.is_html(node, names::IMG) {
+        p->renew_image(mut vm, node)
+    }
+}
+
+// The images among a node and those behind it choose again.
+fn (p: mut Page)->images_from(vm: mut jsvm::Vm, first: u32) {
+    var child: u32 = first
+    for child != 0 {
+        let next: u32 = p.dom.node(child).next
+        if p.dom.is_html(child, names::IMG) {
+            p->renew_image(mut vm, child)
+        }
+        child = next
+    }
+}
+
+// The source may be another one. What the document has already is there at once; for the rest a
+// microtask looks at the attributes after the script that runs, and until then the image is what it
+// was. A file that others still show but that isn't shared any more, as with the cache off, is
+// asked for at once (`ImageLoader::ShouldLoadImmediately`).
+fn (p: mut Page)->renew_image(vm: mut jsvm::Vm, node: u32) {
+    p->renew_image_for(mut vm, node, false)
+}
+
+fn (p: mut Page)->renew_image_for(vm: mut jsvm::Vm, node: u32, by_window: bool) {
+    if !p->may_load(node) {
+        p->image_forgets(node)
+        return
+    }
+    let choice: ?ImageChoice = p->choose_image(node)
+    let has_source: bool = p.has_image_source(node)
+    let ready: u32
+    if choice != null {
+        ready = p.known_image(node, choice.address)
+    } else {
+        ready = 0
+    }
+    if p.image_element(node) == null {
+        p.graphics.images.elements->put(node, ImageElement{ .. })
+    }
+    let manners: String = p.image_manners(node)
+    let at_once: bool = (
+        ready == 0 && choice != null && p.is_used_file(p.image_address(choice.address))
+    )
+    let address: String
+    if choice != null {
+        address = p.image_address(choice.address)
+    } else {
+        address = ""
+    }
+    let it: ?mut ImageElement = mut p.graphics.images.elements->get(node)
+    if it == null {
+        return
+    }
+    let waited: bool = it.waits
+    let rejected: List<jsvm::Value> = mem::replace(mut it.decodes, List<jsvm::Value>.new())
+    let gone: List<jsvm::Value>
+    if it.address != address {
+        gone = mem::replace(mut it.decoding, List<jsvm::Value>.new())
+    } else {
+        gone = List<jsvm::Value>.new()
+    }
+    it.turn += 1
+    it.manners = own manners
+    it.event_waits = false
+    it.put_off = false
+    it.by_window = by_window
+    it.waits = ready == 0
+    let loses_sign: bool = it.broken && it.waits
+    if choice == null {
+        it.broken = false
+    }
+    if !it.holds && has_source {
+        it.holds = true
+        p->hold_load()
+    }
+    if gone.len() > 0 {
+        p->post(STEP_DECODED, 0, 0, vm->array(gone))
+    }
+    p->reject_decodes(mut vm, rejected)
+    if ready != 0 && choice != null {
+        p->hold_file(ready)
+        p->give_file(node, ready, choice.density, p.image_address(choice.address))
+        p->image_is_there(node)
+        return
+    }
+    if choice == null {
+        // `img.src = ""` empties it at once.
+        p->give_file(node, 0, 1.0, "")
+        p->show_file(node)
+    } else if at_once {
+        p->image_turn(mut vm, node)
+        return
+    } else if loses_sign {
+        p->image_resized(node)
+    }
+    if !waited {
+        vm->queue_job(p->graphics_function(mut vm, INTERNAL_IMAGE_TURN), jsvm::Value.int(i32(node)))
+    }
+}
+
+// The element has another file now, which the caller held for it.
+fn (p: mut Page)->give_file(node: u32, file: u32, density: f64, address: String) {
+    p->note(node)
+    let it: ?mut ImageElement = mut p.graphics.images.elements->get(node)
+    if it == null {
+        return
+    }
+    let before: u32 = it.file
+    it.file = file
+    it.density = density
+    it.address = address.clone()
+    if before != 0 {
+        p->drop_file(before)
+    }
+}
+
+// The page shows the file that the element has now.
+fn (p: mut Page)->show_file(node: u32) {
+    let file: u32 = p.drawable_file(node)
+    if file != 0 {
+        p->hold_file(file)
+    }
+    let it: ?mut ImageElement = mut p.graphics.images.elements->get(node)
+    if it == null {
+        return
+    }
+    let before: u32 = it.shown
+    it.shown = file
+    it.shown_density = it.density
+    if before != 0 {
+        p->drop_file(before)
+    }
+    p->image_resized(node)
+}
+
+fn (p: Page).image_manners(node: u32) String {
+    let cross: String = p.html_image_element_cross_origin(node) ?? "none"
+    return "${cross} ${p.html_image_element_referrer_policy(node)}"
+}
+
+// Whether the element has any attribute that could give it a picture.
+fn (p: Page).has_image_source(node: u32) bool {
+    if p.dom.is_html(node, names::VIDEO) {
+        return p.dom.has_attribute(node, names::POSTER)
+    }
+    if p.is_svg_image(node) {
+        return p.has_svg_address(node)
+    }
+    if is_object(p.dom.node(node).name) {
+        return p.object_state(node) == ObjectShow.Picture
+    }
+    return (
+        p.dom.has_attribute(node, names::SRC)
+        || p.dom.has_attribute(node, names::SRCSET)
+        || p.is_in_picture(node)
+    )
+}
+
+fn (p: Page).image_address(text: String) String {
+    return p.absolute_url(text) ?? text.clone()
+}
+
+// What sets files for the same address apart.
+fn (p: Page).image_name(node: u32, address: String) String {
+    let cross: ?String = p.html_image_element_cross_origin(node)
+    if cross == null || p.is_filter_image(node) {
+        return address.clone()
+    }
+    return "${cross} ${address}"
+}
+
+// The file the document has for an address, 0 when it must be asked for.
+fn (p: Page).known_image(node: u32, address: String) u32 {
+    let full: ?String = p.absolute_url(address)
+    if full == null {
+        return 0
+    }
+    let file: ?u32 = p.shared_file(full, p.image_name(node, full))
+    if file == null || p.graphics.images.files.at(file).state != FileState.Ready {
+        return 0
+    }
+    return file
+}
+
+// The microtask of `renew_image`.
+fn (p: mut Page)->image_turn(vm: mut jsvm::Vm, node: u32) {
+    if p.image_element(node) != null && !p->may_load(node) {
+        p->image_forgets(node)
+        return
+    }
+    let known: ?mut ImageElement = mut p.graphics.images.elements->get(node)
+    if known == null || !known.waits {
+        return
+    }
+    let had_failed: bool = known.broken
+    known.waits = false
+    known.broken = false
+    p->start_image(node)
+    let now: ?mut ImageElement = mut p.graphics.images.elements->get(node)
+    if now == null || now.broken {
+        return
+    }
+    if now.file == 0 && !now.put_off {
+        // There is no source.
+        p->reject_decodes(mut vm, mem::replace(mut now.decodes, List<jsvm::Value>.new()))
+    }
+    if had_failed {
+        p->show_file(node)
+    }
+}
+
+// Chooses the source and asks for it.
+fn (p: mut Page)->start_image(node: u32) {
+    let it: ?ImageElement = p.image_element(node)
+    let goes_on: bool = it != null && (it.by_window || it.came)
+    if !goes_on && p.is_lazy_image(node) && p.has_image_source(node) {
+        p->put_off_image(node)
+    } else {
+        p->load_image(node)
+    }
+}
+
+fn (p: mut Page)->load_image(node: u32) {
+    let choice: ?ImageChoice = p->choose_image(node)
+    if choice == null {
+        // An empty `src` is an error, none is none.
+        if p.dom.has_attribute(node, names::SRC) || p.has_svg_address(node) {
+            p->image_failed(node)
+        } else {
+            p->release_image(node)
+        }
+        return
+    }
+    let full: String = p.image_address(choice.address)
+    let address: ?url::Url = p.resolve(choice.address)
+    if address == null {
+        p->give_file(node, 0, choice.density, full)
+        p->image_failed(node)
+        return
+    }
+    let name: String = p.image_name(node, full)
+    let known: ?u32 = p.shared_file(full, name)
+    let file: u32
+    if known != null {
+        file = known
+        p->hold_file(file)
+    } else if address.scheme() == "data" {
+        file = p->file_of_data(address, name)
+    } else {
+        let ask: chromium::Ask
+        if p.is_filter_image(node) {
+            // No attribute of its own says how.
+            var plain: chromium::Ask = p.ask_for(
+                address,
+                chromium::Destination.Image,
+                chromium::Mode.NoCors,
+            )
+            plain.credentials = chromium::Credentials.Include
+            ask = own plain
+        } else {
+            ask = p.ask_as_element(node, address, chromium::Destination.Image)
+        }
+        let by: String
+        if is_object(p.dom.node(node).name) {
+            by = p.dom.atoms.text(p.dom.node(node).name).clone()
+        } else {
+            by = "img"
+        }
+        file = p->request_file(own ask, name, by)
+        p->note_initiator(p.graphics.images.files.at(file).request, node)
+    }
+    p->give_file(node, file, choice.density, full)
+    match p.graphics.images.files.at(file).state {
+        FileState.Ready => p->image_is_there(node)
+        FileState.Broken => p->image_failed(node)
+        FileState.Loading => {
+            let it: ?ImageElement = p.image_element(node)
+            if it != null {
+                let waiter = ImageWaiter{ node: node, turn: it.turn }
+                p.graphics.images.files->at(file).waiting->push(waiter)
+            }
+        }
+    }
+}
+
+// The file in a `data:` address: there at once, and no request that anybody hears of. The caller
+// holds it.
+fn (p: mut Page)->file_of_data(address: url::Url, name: String) u32 {
+    var made = ImageFile{ name: name.clone(), .. }
+    let data: ?data_url::Data = data_url::parse(address)
+    if data != null {
+        made.bytes = data.bytes.clone()
+    }
+    made->settle()
+    let is_ready: bool = made.state == FileState.Ready
+    if !is_ready {
+        made.name = ""
+    }
+    let file: u32 = p.graphics.images.files->add(0, own made)
+    if is_ready {
+        p->know_file(name, file)
+    }
+    return file
+}
+
+// A file that comes over the network, under a name of the document. The caller holds it.
+fn (p: mut Page)->request_file(ask: own chromium::Ask, name: String, initiator: String) u32 {
+    let file: u32 = p.graphics.images.files->add(0, ImageFile{ name: name.clone(), .. })
+    p->know_file(name, file)
+    let request: u32 = p->request(
+        own ask,
+        List<u8>.new(),
+        RequestFor{
+            owner: LoadOwner.Graphics,
+            token: TOKEN_IMAGE + file,
+            resource_type: "image",
+            initiator: initiator.clone(),
+            // An `<img>` holds the document's `load` itself, until its own event.
+            holds_load: initiator == "css" || initiator == "body",
+            ..
+        },
+    )
+    p.graphics.images.files->at(file).request = request
+    return file
+}
+
+// What an answer is for: `token` counts from one of these.
+pub const TOKEN_IMAGE: u32 = 0x1000_0000
+pub const TOKEN_FONT: u32 = 0x2000_0000
+pub const TOKEN_MEDIA: u32 = 0x3000_0000
+pub const TOKEN_TRACK: u32 = 0x4000_0000
+
+fn (p: mut Page)->finish_image(vm: mut jsvm::Vm, event: IoEvent, file: u32) {
+    if !p.graphics.images.files.holds(file) {
+        return
+    }
+    let it: mut ImageFile = mut p.graphics.images.files->at(file)
+    match event {
+        IoEvent.Head => {
+            it.tainted = event.answer.kind == fetch::Kind.Opaque
+            it.kind = document_type(real_headers(event.answer))
+            it.is_gone = real_status(event.answer) >= 400
+            it.is_for_one = forbids_storing(real_headers(event.answer))
+        }
+        IoEvent.Body => it.bytes->append(event.bytes.clone())
+        IoEvent.End => {
+            // The status doesn't matter: a 404 with a picture shows the picture.
+            it->settle()
+            p->tell_waiters(mut vm, file)
+        }
+        IoEvent.Failed => {
+            it.bytes->clear()
+            it->settle()
+            p->tell_waiters(mut vm, file)
+        }
+        _ => {}
+    }
+}
+
+fn (p: mut Page)->tell_waiters(_: mut jsvm::Vm, file: u32) {
+    let it: mut ImageFile = mut p.graphics.images.files->at(file)
+    let waiting: List<ImageWaiter> = it.waiting.clone()
+    it.waiting->clear()
+    let ready: bool = it.state == FileState.Ready
+    if !ready {
+        // The next element that wants it asks again.
+        let name: String = it.name.clone()
+        it.name = ""
+        p.graphics.images.known->remove(name)
+    }
+    p->style_image_came(file)
+    for one in waiting {
+        let element: ?ImageElement = p.image_element(one.node)
+        if element == null || element.turn != one.turn {
+            continue
+        }
+        if ready {
+            p->image_is_there(one.node)
+        } else {
+            p->image_failed(one.node)
+        }
+    }
+}
+
+// ---- what scripts hear -------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->image_is_there(node: u32) {
+    if p.is_refused_picture(node) {
+        p->image_failed(node)
+        return
+    }
+    let is_lazy: bool = p.is_lazy_image(node)
+    let it: ?mut ImageElement = mut p.graphics.images.elements->get(node)
+    if it == null {
+        return
+    }
+    it.event_waits = true
+    it.broken = false
+    it.came = it.came || is_lazy
+    let turn: u32 = it.turn
+    p->post(STEP_IMAGE_EVENT, node, turn, jsvm::UNDEFINED)
+    p->show_file(node)
+}
+
+fn (p: mut Page)->image_failed(node: u32) {
+    if p->object_picture_failed(node) {
+        return
+    }
+    let is_lazy: bool = p.is_lazy_image(node)
+    let it: ?mut ImageElement = mut p.graphics.images.elements->get(node)
+    if it == null {
+        return
+    }
+    it.event_waits = true
+    it.broken = true
+    it.came = it.came || is_lazy
+    let turn: u32 = it.turn
+    let file: u32 = it.file
+    it.file = 0
+    p->post(STEP_IMAGE_EVENT, node, turn, jsvm::UNDEFINED)
+    if file != 0 {
+        p->drop_file(file)
+    }
+    p->show_file(node)
+}
+
+// The document's `load` event doesn't wait for the image any more.
+fn (p: mut Page)->release_image(node: u32) {
+    let it: ?mut ImageElement = mut p.graphics.images.elements->get(node)
+    if it != null && it.holds {
+        it.holds = false
+        p->release_load()
+    }
+}
+
+fn (p: mut Page)->fire_image_event(vm: mut jsvm::Vm, node: u32, turn: u32) {
+    let it: ?mut ImageElement = mut p.graphics.images.elements->get(node)
+    if it == null || it.turn != turn || !it.event_waits {
+        return
+    }
+    it.event_waits = false
+    let broken: bool = it.broken
+    let unheard: bool = broken && it.by_window
+    let decodes: List<jsvm::Value> = it.decodes.clone()
+    it.decodes->clear()
+    let kind: String
+    if broken {
+        kind = "error"
+        p->reject_decodes(mut vm, decodes)
+    } else {
+        kind = "load"
+        if decodes.len() > 0 {
+            it.decoding->append(own decodes)
+            p->post(STEP_DECODED, node, 0, jsvm::UNDEFINED)
+        }
+    }
+    // Nobody hears of the poster of a video, or of a picture in a filter.
+    if !unheard && !p.dom.is_html(node, names::VIDEO) && !p.is_filter_image(node) {
+        p->fire_named(mut vm, Target.node(node), kind, EventFlags{ .. })
+    }
+    if broken && p.dom.is_html(node, names::OBJECT) {
+        // What stands in it is seen now, and the document waits for it.
+        p->watch_boxless_objects(true)
+    }
+    p->release_image(node)
+}
+
+const CANNOT_DECODE: String = "The source image cannot be decoded."
+
+fn (p: mut Page)->reject_decodes(vm: mut jsvm::Vm, promises: List<jsvm::Value>) {
+    for promise in promises {
+        let reason: jsvm::Value = p->dom_exception(mut vm, "EncodingError", CANNOT_DECODE)
+        let done: !jsvm::Thrown = vm->reject(mut p, promise, reason)
+        if done.error != null {
+            p->report_thrown(mut vm, done.error)
+        }
+    }
+}
+
+fn (p: mut Page)->finish_decodes(vm: mut jsvm::Vm, node: u32, rejected: jsvm::Value) {
+    if node == 0 {
+        var promises = List<jsvm::Value>.new()
+        for i in 0..<vm.array_length(rejected) {
+            promises->push(vm.element(rejected, i))
+        }
+        p->reject_decodes(mut vm, promises)
+        return
+    }
+    let it: ?mut ImageElement = mut p.graphics.images.elements->get(node)
+    if it == null {
+        return
+    }
+    for promise in mem::replace(mut it.decoding, List<jsvm::Value>.new()) {
+        let done: !jsvm::Thrown = vm->resolve(mut p, promise, jsvm::UNDEFINED)
+        if done.error != null {
+            p->report_thrown(mut vm, done.error)
+        }
+    }
+}
+
+pub fn (p: mut Page)->html_image_element_decode(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    let promise: jsvm::Value = vm->promise()
+    let it: ?ImageElement = p.graphics.images.elements.get(this).clone()
+    if it == null || (!it.waits && (it.broken || (it.file == 0 && !it.put_off))) {
+        p->reject_decodes(mut vm, List<jsvm::Value>.from([promise]))
+        return promise
+    }
+    let is_there: bool = !it.waits && p.drawable_file(this) != 0
+    let changed: ?mut ImageElement = mut p.graphics.images.elements->get(this)
+    if changed == null {
+        return promise
+    }
+    if is_there {
+        // Px are decoded when somebody looks at them.
+        changed.decoding->push(promise)
+        p->post(STEP_DECODED, this, 0, jsvm::UNDEFINED)
+    } else {
+        changed.decodes->push(promise)
+    }
+    return promise
+}
+
+// ---- for layout ----------------------------------------------------------------------------------------------------------------------
+
+// Tells layout what an image shows now: its size, or that there is nothing.
+fn (p: mut Page)->image_resized(node: u32) {
+    if p.dom.is_html(node, names::VIDEO) {
+        p->media_resized(node)
+        return
+    }
+    let file: u32 = p.shown_file(node)
+    if file == 0 && p.object_state(node) == ObjectShow.Picture {
+        p.view.contents.naturals->put(node, layout::Natural.px(0.0, 0.0))
+    } else if file == 0 {
+        p.view.contents.naturals->remove(node)
+    } else {
+        let it: ?ImageElement = p.image_element(node)
+        let k: f64
+        if it != null {
+            k = 1.0 / it.shown_density
+        } else {
+            k = 1.0
+        }
+        p.view.contents.naturals->put(node, p.graphics.images.files.at(file).natural.for_layout(k))
+    }
+    // An empty address fails too, but shows no sign of it.
+    let known: ?ImageElement = p.image_element(node)
+    if (
+        known != null
+        && known.broken
+        && !known.waits
+        && known.address != ""
+        && p.object_state(node) == ObjectShow.Nothing
+        && !p.is_filter_image(node)
+    ) {
+        p.view.contents.broken->add(node)
+    } else {
+        p.view.contents.broken->remove(node)
+    }
+    p->contents_changed(node)
+    if p.is_in_page(node) {
+        p.frames.wanted = true
+    }
+}
+
+// For layout, `k` of its px for each px of the picture.
+fn (s: OwnSize).for_layout(k: f64) layout::Natural {
+    let w: i32 = natural_length(s.width, k)
+    let h: i32 = natural_length(s.height, k)
+    return layout::Natural.with_ratio(w, h, s.ratio[0], s.ratio[1])
+}
+
+fn natural_length(side: ?f64, k: f64) i32 {
+    if side == null {
+        return layout::NONE
+    }
+    if side == 0.0 || k == 0.0 {
+        return 0
+    }
+    return i32(math::min(math::round(side * k * 64.0), LONGEST_PX * 64.0 + 63.0))
+}
+
+fn (p: mut Page)->image_forgets(node: u32) {
+    let known: ?ImageElement = p.graphics.images.elements->remove(node)
+    if known == null {
+        return
+    }
+    if known.file != 0 {
+        p->drop_file(known.file)
+    }
+    if known.shown != 0 {
+        p->drop_file(known.shown)
+    }
+    if known.holds {
+        p->release_load()
+    }
+    p.view.contents.naturals->remove(node)
+    p.view.contents.broken->remove(node)
+    p->contents_changed(node)
+}

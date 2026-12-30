@@ -1,0 +1,137 @@
+// A laid out page as px, as Chromium 145 paints it in software. See README.md for how it is used.
+
+import css
+import dom
+import gfx
+import layout
+import std::mem
+
+// Everything a page shows. `fonts` are lent for the time of the call.
+pub fn record(
+    l: layout::Layout,
+    d: dom::Dom,
+    source: layout::StyleSource,
+    state: State,
+    fonts: mut layout::Fonts,
+) DisplayList {
+    var held: layout::Fonts = layout::Fonts.fixed(0.5, 0.8, 0.2)
+    mem::swap(mut held, mut fonts)
+    var r: Recorder = Recorder.new(own held)
+    if l.tree.root != 0 {
+        r->record_page(Page{ layout: l, dom: d, state: state }, source)
+    }
+    mem::swap(mut r.fonts, mut fonts)
+    return r.list
+}
+
+fn (r: mut Recorder)->record_page(page: Page, source: layout::StyleSource) {
+    let root: layout::BoxId = page.layout.tree.root
+    r.root_scroll = page.layout.scroll_of(root)
+    r.caret_root = page.caret_root()
+    for drawing in page.state.drawings {
+        r.lettered->push(drawing.list.has_text())
+    }
+    r->find_places(page, source)
+    r->paint_canvas(page, source)
+    r->paint_layer(page, source, root)
+    r->close_chunk()
+    r.list->fold()
+}
+
+// Whether the background of a box goes to the canvas.
+fn (r: Recorder).lent_ground(b: layout::BoxId) bool {
+    return b != 0 && b == r.list.canvas_box
+}
+
+// The root's background, or the body's when the root has none, covers all of the canvas.
+fn (r: mut Recorder)->paint_canvas(page: Page, source: layout::StyleSource) {
+    let l: layout::Layout = page.layout
+    let html: layout::BoxId = l.tree.first(l.tree.root)
+    let view: layout::Size = l.tree.view
+    r.list.width = px(view.w)
+    r.list.height = px(view.h)
+    if html == 0 {
+        return
+    }
+    let area: layout::Rect = r.canvas_area(page)
+    r.list.width = px(area.w)
+    r.list.height = px(area.h)
+    r.list.ground = rect_of(area)
+    let s: css::Style = source.style(l.tree.style(html).id)
+    if (s.color_scheme & 2) != 0 {
+        let dark: f32 = 18.0 / 255.0
+        r.list.base = gfx::Color{ r: dark, g: dark, b: dark, a: 1.0 }
+    }
+    let from: layout::BoxId
+    let ground: css::Style
+    if s.background_color.a <= 0.0 && s.background == 0 {
+        var child: layout::BoxId = l.tree.first(html)
+        for child != 0 && !l.tree.has(child, layout::BODY) {
+            child = l.tree.next(child)
+        }
+        if child == 0 || page.is_contained(source, html) || page.is_contained(source, child) {
+            return
+        }
+        from = child
+        ground = source.style(l.tree.style(child).id)
+        if ground.background_color.a <= 0.0 && ground.background == 0 {
+            return
+        }
+    } else {
+        from = html
+        ground = s
+    }
+    r.list.canvas_box = from
+    let at: Place = r.places[usize(html)]
+    let g: layout::Geometry = l.work.geo[usize(html)]
+    var whole: layout::Rect = page.place_box(at, html)
+    if at.transform != 0 {
+        // The canvas isn't turned with the root (`PreTransform`), which begins on a whole px then.
+        let offset: layout::Offset = l.place_of(html)
+        whole.x = layout::round_px(offset.x - r.root_scroll.x) * 64
+        whole.y = layout::round_px(offset.y - r.root_scroll.y) * 64
+    }
+    r->under(0, at.clip, at.effect)
+    if ground.background_color.a >= 1.0 {
+        r->covers(rect_of(area))
+    }
+    r->background(
+        page,
+        source,
+        ground,
+        Ground{
+            box: area,
+            sides: ALL_SIDES,
+            border: g.border,
+            padding: g.padding,
+            bleed: Bleed.None,
+            whole: whole,
+            view: layout::Rect{ x: 0, y: 0, w: view.w, h: view.h },
+            root: true,
+            gap: NO_GAP,
+            mask: false,
+            text: NO_TEXT,
+            ..
+        },
+    )
+}
+
+// Whether a box keeps what is in it to itself: the body's ground then doesn't go to the canvas.
+fn (page: Page).is_contained(source: layout::StyleSource, b: layout::BoxId) bool {
+    let s: css::Style = source.style(page.layout.tree.style(b).id)
+    return (
+        s.contain != 0
+        || s.container_type != css::ContainerType.Normal
+        || s.content_visibility != css::ContentVisibility.Visible
+    )
+}
+
+// The viewport, or all that can be scrolled to.
+fn (r: Recorder).canvas_area(page: Page) layout::Rect {
+    let l: layout::Layout = page.layout
+    let view: layout::Size = l.tree.view
+    let all: layout::ScrollRange = l.scroll_range(l.tree.root)
+    let w: i32 = layout::imax(view.w, all.w * 64)
+    let h: i32 = layout::imax(view.h, all.h * 64)
+    return layout::Rect{ x: -r.root_scroll.x, y: -r.root_scroll.y, w: w, h: h }
+}

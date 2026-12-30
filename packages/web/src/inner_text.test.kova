@@ -1,0 +1,91 @@
+import std::testing
+
+// `document.body.innerText` of small pages, as Chromium 145 gives it.
+
+const PAGES: [65][2]String = [
+    ["<div>a  b\n c</div>", "a b c"],
+    ["<div> a <b> b </b> c </div>", "a b c"],
+    ["<div>a<br>b<br></div>", "a\nb\n"],
+    ["<div>a<div>b</div>c</div>", "a\nb\nc"],
+    ["<p>a</p><p>b</p>", "a\n\nb"],
+    ["<div><p>a</p>b</div>", "a\n\nb"],
+    ["<div>a<p>b</p>c<p>d</p></div>", "a\n\nb\n\nc\n\nd"],
+    ["<h1>a</h1><h2>b</h2>x", "a\nb\nx"],
+    ["<pre>a\n  b\n</pre>", "a\n  b\n"],
+    ["<div style=\"white-space:pre-line\">a  b \n c</div>", "a b\nc"],
+    ["<div style=\"white-space:pre-wrap\"> a  b </div>", " a  b "],
+    ["<table><tr><td>a<td>b<tr><td>c<td>d</table>", "a\tb\nc\td"],
+    ["<table><caption>cap</caption><tr><th>a<td><p>b</p></table>x", "cap\na\t\n\nb\n\nx"],
+    ["<ul><li>a<li>b</ul>", "a\nb"],
+    ["<ol><li>a<ul><li>b</ul></ol>", "a\nb"],
+    ["<div>a<span style=\"display:none\">h</span>b</div>", "ab"],
+    [
+        "<div>a<span style=\"visibility:hidden\">h<i style=\"visibility:visible\">v</i></span>b</div>",
+        "avb",
+    ],
+    ["<div style=\"text-transform:uppercase\">abc \u{df}</div>", "ABC SS"],
+    ["<div>a<span style=\"display:inline-block\">b</span>c</div>", "abc"],
+    ["<div>a <span style=\"display:inline-block\"> b </span> c</div>", "a b c"],
+    ["<div><button>go  on</button> <input value=x><textarea>t</textarea></div>", "go on "],
+    ["<select><option>a<option>b</select>", "a\nb"],
+    ["<select><optgroup label=g><option>a</optgroup></select>", "a"],
+    ["<div>a&nbsp;b&#8203;c&shy;d</div>", "a\u{a0}b\u{200b}c\u{ad}d"],
+    ["<div style=\"width:20px\">aaa bbb ccc</div>", "aaa bbb ccc"],
+    ["<div>a\t\tb</div>", "a b"],
+    ["<div style=\"display:flex\"><span>a</span><span>b</span></div>", "a\nb"],
+    ["<div style=\"display:flex\">x<span>a</span> <div>b</div></div>", "x\na\nb"],
+    ["<div>a<!--c-->b</div>", "ab"],
+    ["<div>a<img alt=x>b</div>", "ab"],
+    ["<div>x<div></div>y</div>", "x\ny"],
+    ["<div>x<p></p>y</div>", "x\n\ny"],
+    ["<div><br></div>", "\n"],
+    ["<div>a<br><br>b</div>", "a\n\nb"],
+    ["<div>a <br> b</div>", "a\nb"],
+    ["<style>x</style><script>1</script><div>q</div>", "q"],
+    ["<div style=\"float:left\">a</div>b", "a\nb"],
+    ["<span style=\"position:absolute\">a</span>b", "a\nb"],
+    ["<div style=\"display:contents\">a<p>b</p></div>c", "a\n\nb\n\nc"],
+    ["<details><summary>s</summary>body</details>", "s"],
+    ["<details open><summary>s</summary>body</details>", "s\nbody"],
+    ["<iframe>x</iframe>z", "z"],
+    ["<video>x</video>z", "z"],
+    ["<div>a<hr>b</div>", "a\nb"],
+    ["<fieldset><legend>l</legend>x</fieldset>", "l\nx"],
+    ["<label>a <input type=checkbox> b</label>", "a  b"],
+    ["<div>  </div>x", "x"],
+    ["<div style=\"overflow:hidden;height:0\">a</div>b", "a\nb"],
+    ["<div style=\"content-visibility:hidden\">a</div>b", "b"],
+    ["<div>one <a href=#> two </a> three</div>", "one two three"],
+    ["<svg><text>t</text><title>ti</title></svg>z", "t\nz"],
+    ["<ruby>a<rt>b</rt></ruby>", "ab"],
+    ["<dl><dt>a<dd>b</dl>", "a\nb"],
+    ["<div style=\"display:grid\"><span>a</span><span>b</span></div>", "a\nb"],
+    ["<div>a<div style=\"display:inline-flex\">b</div>c</div>", "abc"],
+    [
+        "<div style=\"display:table\"><div style=\"display:table-row\"><div style=\"display:table-cell\">a</div><div style=\"display:table-cell\">b</div></div></div>",
+        "a\tb",
+    ],
+    ["<table><thead><tr><th>h1<th>h2</thead><tbody><tr><td>1<td>2</tbody></table>", "h1\th2\n1\t2"],
+    ["<style>q::before{content:\"!\"}</style><q>a</q>", "a"],
+    ["<div>a\n</div>\n<div>b</div>", "a\nb"],
+    ["<b>a</b> <i> b</i>", "a b"],
+    ["<div>a<wbr>b</div>", "ab"],
+    ["<div style=\"white-space:nowrap\"> a   b </div>", "a b"],
+    ["<div style=\"white-space:pre\">a\r\nb\n\nc</div>", "a\nb\n\nc"],
+    ["<blockquote>a</blockquote>b", "a\nb"],
+    ["<div>&#x2028;a</div>", "\u{2028}a"],
+]
+
+test "innerText shows the lines and tabs that boxes make" {
+    var wrong = ""
+    for it in PAGES {
+        let page: Page = page_of("<!doctype html><body>${it[0]}")
+        let text: String = page.inner_text(page.document_body(page.document))
+        if text != it[1] {
+            wrong->append(
+                "${it[0]}\n    got    ${text.replace_all("\n", "|")}\n    wanted ${it[1].replace_all("\n", "|")}\n",
+            )
+        }
+    }
+    testing::expect(wrong == "")
+}

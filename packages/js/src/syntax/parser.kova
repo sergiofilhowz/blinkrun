@@ -1,0 +1,1153 @@
+import text::regexp
+
+// The parser: recursive descent over the tokens. A mistake is kept in the parser, which then sees
+// nothing but the end of the text, so that everything returns by itself.
+
+struct Parser {
+    // The source, a 0, then text that isn't in the source as it is.
+    text: List<u8>,
+    end: u32,
+    typescript: bool,
+    module: bool,
+    // The text of an `eval`, and whether it can see the scopes around the call.
+    eval: bool,
+    direct_eval: bool,
+    // The name that the text gives itself, if it does.
+    url_at: u32,
+    url_end: u32,
+    // The token.
+    at: u32,
+    tok: u8,
+    op: u8,
+    start: u32,
+    last_end: u32,
+    newline: bool,
+    escaped: bool,
+    name: u32,
+    raw: u32,
+    number: f64,
+    bad_escape: String,
+    bad_escape_at: u32,
+    // Where what the token stands for begins at the end of `text`.
+    token_text: usize,
+    names: List<Name>,
+    name_table: List<u32>,
+    // The variable that each name means here, + 1.
+    declared: List<u32>,
+    nodes: List<Node>,
+    extra: List<u32>,
+    // Nodes that wait to become a list.
+    waiting: List<u32>,
+    variables: List<Variable>,
+    scopes: List<Scope>,
+    uses: List<Use>,
+    functions: List<Function>,
+    classes: List<Class>,
+    requests: List<Request>,
+    imports: List<Import>,
+    exports: List<Export>,
+    scope: u32,
+    // Where `var` goes.
+    var_scope: u32,
+    function: u32,
+    strict: bool,
+    in_async: bool,
+    in_generator: bool,
+    // `await` as a name is a mistake here: parameters of async functions, static blocks.
+    no_await: bool,
+    no_yield: bool,
+    no_in: bool,
+    super_call: bool,
+    super_property: bool,
+    new_target: bool,
+    // The function whose function expressions don't see their own names, + 1, or 0 for none.
+    nameless_in: u32,
+    // The body of a function or a static block: `return` may stand in the first.
+    can_return: bool,
+    // Statements that `break` and `continue` can name.
+    targets: List<Target>,
+    // Where `{a = 1}` stands, a mistake unless it turns out to be a pattern.
+    cover_at: u32,
+    // Where a second `__proto__: v` stands, likewise.
+    proto_at: u32,
+    // Where the first old octal number or escape stands.
+    octal_at: u32,
+    // Assignments to names so far.
+    assignments: u32,
+    // The start of the assignment expression that is being read: arrows stand only there.
+    arrow_at: u32,
+    // The part of the text whose arrow functions `scan_parens` has found.
+    scanned_from: u32,
+    scanned_to: u32,
+    arrows: List<u32>,
+    // Within the middle of `a ? b : c`, where TypeScript's `(b): c =>` is no arrow function.
+    in_condition: u32,
+    // The members of the TypeScript enum that is being read, and its name.
+    enum_name: u32,
+    enum_members: List<u32>,
+    failed: bool,
+    mistake: String,
+    mistake_at: u32,
+    first_line: u32,
+}
+
+struct Target {
+    // NO_NAME for a statement without a label.
+    label: u32,
+    node: u32,
+    // A loop: `continue` can go on with it. A `switch` or loop: a plain `break` ends it.
+    loop: bool,
+    breaks: bool,
+}
+
+// What a function changes about the parser's state, to put it back.
+struct Outside {
+    function: u32,
+    scope: u32,
+    var_scope: u32,
+    strict: bool,
+    in_async: bool,
+    in_generator: bool,
+    no_await: bool,
+    no_yield: bool,
+    no_in: bool,
+    super_call: bool,
+    super_property: bool,
+    new_target: bool,
+    can_return: bool,
+    targets: List<Target>,
+    in_condition: u32,
+}
+
+fn Parser.new(source: String, typescript: bool, module: bool) Parser {
+    var text = List<u8>.new()
+    text->reserve(source.len() + source.len() / 16 + 2048)
+    text->append(source)
+    text->push(0)
+    let guess: usize = source.len() / 4 + 64
+    var nodes = List<Node>.new()
+    nodes->reserve(guess)
+    var extra = List<u32>.new()
+    extra->reserve(guess / 2)
+    var p = Parser{
+        text: own text,
+        end: u32(source.len()),
+        typescript: typescript,
+        module: module,
+        eval: false,
+        direct_eval: false,
+        url_at: 0,
+        url_end: 0,
+        at: 0,
+        tok: TK_END,
+        op: 0,
+        start: 0,
+        last_end: 0,
+        newline: true,
+        escaped: false,
+        name: 0,
+        raw: 0,
+        number: 0.0,
+        bad_escape: "",
+        bad_escape_at: NO_PLACE,
+        token_text: 0,
+        names: List<Name>.new(),
+        name_table: List<u32>.new(),
+        declared: List<u32>.new(),
+        nodes: own nodes,
+        extra: own extra,
+        waiting: List<u32>.new(),
+        variables: List<Variable>.new(),
+        scopes: List<Scope>.new(),
+        uses: List<Use>.new(),
+        functions: List<Function>.new(),
+        classes: List<Class>.new(),
+        requests: List<Request>.new(),
+        imports: List<Import>.new(),
+        exports: List<Export>.new(),
+        scope: 0,
+        var_scope: 0,
+        function: 0,
+        strict: module,
+        in_async: module,
+        in_generator: false,
+        no_await: false,
+        no_yield: false,
+        no_in: false,
+        super_call: false,
+        super_property: false,
+        new_target: false,
+        nameless_in: 0,
+        can_return: false,
+        targets: List<Target>.new(),
+        cover_at: NO_PLACE,
+        proto_at: NO_PLACE,
+        octal_at: NO_PLACE,
+        assignments: 0,
+        arrow_at: NO_PLACE,
+        scanned_from: 0,
+        scanned_to: 0,
+        arrows: List<u32>.new(),
+        in_condition: 0,
+        enum_name: NO_NAME,
+        enum_members: List<u32>.new(),
+        failed: false,
+        mistake: "",
+        mistake_at: 0,
+        first_line: 1,
+    }
+    p->start_names()
+    // Node 0 and list 0 are none.
+    p->new_node(0, 0, 0, 0, 0)
+    p.extra->push(0)
+    return p
+}
+
+fn (p: mut Parser)->new_node(kind: u8, pos: u32, a: u32, b: u32, c: u32) u32 {
+    let n = u32(p.nodes.len())
+    p.nodes->push(Node{ kind: kind, op: 0, flags: 0, pos: pos, a: a, b: b, c: c })
+    return n
+}
+
+fn (p: mut Parser)->new_flagged(
+    kind: u8,
+    op: u8,
+    flags: u16,
+    pos: u32,
+    a: u32,
+    b: u32,
+    c: u32,
+) u32 {
+    let n = u32(p.nodes.len())
+    p.nodes->push(Node{ kind: kind, op: op, flags: flags, pos: pos, a: a, b: b, c: c })
+    return n
+}
+
+fn (p: mut Parser)->add_flags(node: u32, flags: u16) {
+    p.nodes[usize(node)].flags |= flags
+}
+
+fn (p: Parser).kind(node: u32) u8 {
+    return p.nodes[usize(node)].kind
+}
+
+// Where the text of an expression begins.
+fn (p: Parser).start_of(node: u32) u32 {
+    var at: u32 = node
+    for {
+        let n: Node = p.nodes[usize(at)]
+        match n.kind {
+            E_BINARY, E_LOGICAL, E_ASSIGN, E_CONDITION, E_CALL, E_TAGGED => at = n.a
+            E_MEMBER, E_INDEX, E_PRIVATE, E_CHAIN => at = n.a
+            E_SEQUENCE => at = p.extra[usize(n.a + 1)]
+            _ => return n.pos
+        }
+    }
+}
+
+// Where V8 says that a pattern can't take a value apart: at what its first property goes to.
+fn (p: Parser).pattern_place(node: u32) u32 {
+    let n: Node = p.nodes[usize(node)]
+    if n.kind == E_OBJECT_PATTERN && p.extra[usize(n.a)] != 0 {
+        let first: Node = p.nodes[usize(p.extra[usize(n.a + 1)])]
+        if first.kind == E_PROPERTY && (first.flags & NF_COMPUTED) == 0 {
+            return p.start_of(first.b)
+        }
+    }
+    return n.pos
+}
+
+// Makes a list of the nodes that wait from `from` on.
+fn (p: mut Parser)->take_list(from: usize) u32 {
+    let list = u32(p.extra.len())
+    p.extra->push(u32(p.waiting.len() - from))
+    p.extra->append(p.waiting[from..])
+    p.waiting->keep_first(from)
+    return list
+}
+
+fn (p: mut Parser)->eat(tok: u8) bool {
+    if p.tok == tok {
+        p->next()
+        return true
+    }
+    return false
+}
+
+fn (p: mut Parser)->expect(tok: u8) {
+    if p.tok == tok {
+        p->next()
+    } else {
+        p->unexpected()
+    }
+}
+
+// Whether the token is the word `w`, written without escapes.
+fn (p: Parser).is_word(w: u32) bool {
+    return p.name == w && (p.tok == TK_NAME || p.tok == TK_WORD) && !p.escaped
+}
+
+fn (p: mut Parser)->eat_word(w: u32) bool {
+    if p.is_word(w) {
+        p->next()
+        return true
+    }
+    return false
+}
+
+fn (p: mut Parser)->expect_word(w: u32) {
+    if !p->eat_word(w) {
+        p->unexpected()
+    }
+}
+
+fn (p: mut Parser)->semicolon() {
+    if p.tok == TK_SEMICOLON {
+        p->next()
+        return
+    }
+    if p.tok == TK_RBRACE || p.tok == TK_END || p.newline {
+        return
+    }
+    p->unexpected()
+}
+
+fn (p: Parser).ends_statement() bool {
+    return p.tok == TK_SEMICOLON || p.tok == TK_RBRACE || p.tok == TK_END || p.newline
+}
+
+// A whole file. The function 0 is its top level code.
+fn (p: mut Parser)->parse_program(kind: Kind, parameters: []String) {
+    var flags: u32 = FN_TOP | FN_SIMPLE
+    let sort: u8
+    if kind == Kind.Module {
+        flags |= FN_STRICT | FN_ASYNC
+        sort = SCOPE_MODULE
+    } else {
+        sort = SCOPE_SCRIPT
+    }
+    p->open_program(flags, sort)
+    if kind == Kind.Function {
+        p->parse_wrapped(parameters)
+    } else {
+        let body: u32 = p->statement_list(true)
+        if p.tok != TK_END {
+            p->unexpected()
+        }
+        p.functions[0].body = body
+    }
+    if !p.failed {
+        p->check_exports()
+    }
+    p->close_scope()
+    p->refuse_private_names()
+}
+
+// Function 0 and its scope, up to the first token.
+fn (p: mut Parser)->open_program(flags: u32, scope: u8) {
+    p.functions->push(
+        Function{
+            flags: flags,
+            name: NO_NAME,
+            length: 0,
+            scope: 0,
+            body_scope: 0,
+            parameters: 0,
+            body: 0,
+            start: 0,
+            end: p.end,
+            properties: 0,
+            class: 0,
+        },
+    )
+    p->open_scope(scope, 0)
+    p->next()
+}
+
+// Private names that no class declares.
+fn (p: mut Parser)->refuse_private_names() {
+    if p.failed {
+        return
+    }
+    for u in p.uses.clone() {
+        if p.text[usize(p.names[usize(u.name)].at)] == '#' {
+            p->fail(
+                p.nodes[usize(u.node)].pos,
+                "Private field '${p.name_text(u.name)}' must be declared in an enclosing class",
+            )
+            return
+        }
+    }
+}
+
+// `Kind.Function`: a program whose value is the function that the text is the body of.
+fn (p: mut Parser)->parse_wrapped(parameters: []String) {
+    let outside: Outside = p->open_function(FN_SIMPLE, NO_NAME, 0)
+    let f: u32 = p.function
+    let base: usize = p.waiting.len()
+    for x in parameters {
+        let name: u32 = p->intern_text(x)
+        let v: u32 = p->declare(name, VAR_PARAMETER, 0)
+        p.variables[usize(v)].ready = 0
+        p.waiting->push(p->new_flagged(E_NAME, 0, NF_DECLARES, 0, name, v + 1, 0))
+    }
+    p.functions[usize(f)].length = u32(parameters.len())
+    p.functions[usize(f)].parameters = p->take_list(base)
+    p.can_return = true
+    p.functions[usize(f)].body = p->statement_list(true)
+    if p.tok != TK_END {
+        p->unexpected()
+    }
+    p.functions[usize(f)].end = p.end
+    p->close_function(own outside)
+    let value: u32 = p->new_node(E_FUNCTION, 0, f, 0, 0)
+    p.waiting->push(p->new_node(S_EXPRESSION, 0, value, 0, 0))
+    p.functions[0].body = p->take_list(base)
+}
+
+// Statements up to a `}` or the end. With `directives`, those of a function or a program.
+fn (p: mut Parser)->statement_list(directives: bool) u32 {
+    let base: usize = p.waiting.len()
+    if directives {
+        for p.tok == TK_STRING {
+            let start: u32 = p.start
+            let plain: bool = !p.escaped
+            let raw: String = p.source_text(p.start + 1, p.at - 1)
+            let statement: u32 = p->statement()
+            p.waiting->push(statement)
+            let value: Node = p.nodes[usize(p.nodes[usize(statement)].a)]
+            if (
+                value.kind != E_STRING
+                || (value.flags & NF_PAREN) != 0
+                || p.kind(statement) != S_EXPRESSION
+            ) {
+                break
+            }
+            if plain && raw == "use strict" {
+                p->become_strict(start)
+            }
+        }
+    }
+    for p.tok != TK_RBRACE && p.tok != TK_END {
+        let s: u32 = p->statement()
+        if p.kind(s) != S_EMPTY {
+            p.waiting->push(s)
+        }
+    }
+    return p->take_list(base)
+}
+
+// "use strict": what was read already may be a mistake now.
+fn (p: mut Parser)->become_strict(at: u32) {
+    let f: Function = p.functions[usize(p.function)]
+    if (f.flags & FN_SIMPLE) == 0 {
+        p->fail(at, "Illegal 'use strict' directive in function with non-simple parameter list")
+        return
+    }
+    if p.octal_at != NO_PLACE && p.octal_at >= f.start {
+        if p.text[usize(p.octal_at)] == '\\' {
+            p->fail(p.octal_at, "Octal escape sequences are not allowed in strict mode.")
+        } else {
+            p->fail(p.octal_at, "Octal literals are not allowed in strict mode.")
+        }
+        return
+    }
+    p.strict = true
+    p.functions[usize(p.function)].flags |= FN_STRICT
+    // The token behind the directive was read before it.
+    if (
+        p.tok == TK_NUMBER
+        && p.text[usize(p.start)] == '0'
+        && p.at > p.start + 1
+        && CLASSES[usize(p.text[usize(p.start) + 1])] == C_DIGIT
+    ) {
+        p->fail(p.start, "Octal literals are not allowed in strict mode.")
+    }
+}
+
+// A name that a binding may have.
+fn (p: mut Parser)->binding_name() u32 {
+    if p.tok != TK_NAME {
+        p->unexpected()
+        return 0
+    }
+    let name: u32 = p.name
+    p->check_name(name, p.start)
+    if p.strict && (name == W_EVAL || name == W_ARGUMENTS) {
+        p->fail(p.start, "Unexpected eval or arguments in strict mode")
+    }
+    p->next()
+    return name
+}
+
+// Refuses names that are words of the language where the parser is.
+fn (p: mut Parser)->check_name(name: u32, at: u32) {
+    if name >= KNOWN_WORDS_ID {
+        return
+    }
+    if name < STRICT_END {
+        if name < RESERVED_END {
+            p->fail(at, "Unexpected token '${p.name_text(name)}'")
+        } else if p.strict || (name == W_YIELD && (p.in_generator || p.no_yield)) {
+            p->fail(at, "Unexpected strict mode reserved word")
+        }
+        return
+    }
+    if name == W_AWAIT && (p.in_async || p.no_await || p.module) {
+        p->fail(at, "Unexpected reserved word")
+    }
+}
+
+// The target of a declaration: a name or a pattern.
+fn (p: mut Parser)->binding_target(kind: u8) u32 {
+    let start: u32 = p.start
+    if p.tok == TK_LBRACK {
+        return p->array_binding(kind)
+    }
+    if p.tok == TK_LBRACE {
+        return p->object_binding(kind)
+    }
+    let name: u32 = p->binding_name()
+    if p.failed {
+        return 0
+    }
+    if name == W_LET && (is_lexical(kind)) {
+        p->fail(start, "let is disallowed as a lexically bound name")
+        return 0
+    }
+    return p->declaring_node(name, kind, start)
+}
+
+// Whether a `with` of the function that is being read is around.
+fn (p: Parser).in_with() bool {
+    var s: u32 = p.scope
+    for s != p.var_scope {
+        if p.scopes[usize(s)].kind == SCOPE_WITH {
+            return true
+        }
+        s = p.scopes[usize(s)].parent
+    }
+    return false
+}
+
+fn (p: mut Parser)->declaring_node(name: u32, kind: u8, start: u32) u32 {
+    let v: u32 = p->declare(name, kind, start)
+    let node: u32 = p->new_flagged(E_NAME, 0, NF_DECLARES, start, name, v + 1, 0)
+    if p.failed {
+        return node
+    }
+    if (
+        kind == VAR_VAR
+        && (
+            p.in_with()
+            || p.scopes[usize(p.var_scope)].kind == SCOPE_SCRIPT
+            || p.scopes[usize(p.var_scope)].kind == SCOPE_EVAL
+            || p.declared[usize(name)] != v + 1
+        )
+    ) {
+        // Assigned like any name: a `with` or the parameter of a `catch` may have it.
+        p.nodes[usize(node)].flags = NF_ASSIGNS
+        p.nodes[usize(node)].b = 0
+        p->use_name(node, name, start)
+    }
+    return node
+}
+
+fn (p: mut Parser)->array_binding(kind: u8) u32 {
+    let start: u32 = p.start
+    let base: usize = p.waiting.len()
+    p->next()
+    for p.tok != TK_RBRACK {
+        if p.tok == TK_COMMA {
+            p.waiting->push(p->new_node(E_HOLE, p.start, 0, 0, 0))
+            p->next()
+            continue
+        }
+        let at: u32 = p.start
+        if p->eat(TK_ELLIPSIS) {
+            let rest: u32 = p->binding_target(kind)
+            p.waiting->push(p->new_node(E_REST, at, rest, 0, 0))
+            if p.tok != TK_RBRACK {
+                p->fail(p.start, "Rest element must be last element")
+            }
+            break
+        }
+        p.waiting->push(p->binding_element(kind))
+        if p.tok != TK_RBRACK {
+            p->expect(TK_COMMA)
+        }
+        if p.failed {
+            break
+        }
+    }
+    p->expect(TK_RBRACK)
+    return p->new_node(E_ARRAY_PATTERN, start, p->take_list(base), 0, 0)
+}
+
+fn (p: mut Parser)->binding_element(kind: u8) u32 {
+    let start: u32 = p.start
+    let target: u32 = p->binding_target(kind)
+    if p.tok != TK_ASSIGN {
+        return target
+    }
+    p->next()
+    let before: bool = p.no_in
+    p.no_in = false
+    let value: u32 = p->assignment()
+    p.no_in = before
+    p->name_value(value, target)
+    return p->new_node(E_DEFAULT, start, target, value, 0)
+}
+
+fn (p: mut Parser)->object_binding(kind: u8) u32 {
+    let start: u32 = p.start
+    let base: usize = p.waiting.len()
+    p->next()
+    for p.tok != TK_RBRACE {
+        let at: u32 = p.start
+        if p->eat(TK_ELLIPSIS) {
+            let name: u32 = p->binding_name()
+            let rest: u32 = p->declaring_node(name, kind, at + 3)
+            p.waiting->push(p->new_node(E_REST, at, rest, 0, 0))
+            if p.tok != TK_RBRACE {
+                p->fail(p.start, "Rest element must be last element")
+            }
+            break
+        }
+        let is_name: bool = p.tok == TK_NAME
+        let word: u32 = p.name
+        let place: Place = p.here()
+        var flags: u16 = 0
+        let key: u32 = p->property_key(mut flags)
+        if p->eat(TK_COLON) {
+            let value: u32 = p->binding_element(kind)
+            p.waiting->push(p->new_flagged(E_PROPERTY, 0, flags, at, key, value, 0))
+        } else if is_name && (flags & NF_COMPUTED) == 0 {
+            let after: Place = p.here()
+            p->rewind(place)
+            let name: u32 = p->binding_name()
+            p->rewind_unless_failed(after)
+            if name == W_LET && is_lexical(kind) {
+                p->fail(at, "let is disallowed as a lexically bound name")
+            }
+            if p.failed {
+                break
+            }
+            var target: u32 = p->declaring_node(word, kind, at)
+            if p.tok == TK_ASSIGN {
+                p->next()
+                let before: bool = p.no_in
+                p.no_in = false
+                let value: u32 = p->assignment()
+                p.no_in = before
+                p->name_value(value, target)
+                target = p->new_node(E_DEFAULT, at, target, value, 0)
+            }
+            p.waiting->push(p->new_flagged(E_PROPERTY, 0, flags | NF_SHORTHAND, at, key, target, 0))
+        } else {
+            p->unexpected()
+        }
+        if p.tok != TK_RBRACE {
+            p->expect(TK_COMMA)
+        }
+        if p.failed {
+            break
+        }
+    }
+    p->expect(TK_RBRACE)
+    return p->new_node(E_OBJECT_PATTERN, start, p->take_list(base), 0, 0)
+}
+
+fn (p: mut Parser)->rewind_unless_failed(to: Place) {
+    if !p.failed {
+        p->rewind(to)
+    }
+}
+
+// A property's key: a name, or with NF_COMPUTED an expression. Numbers become what they spell.
+fn (p: mut Parser)->property_key(flags: mut u16) u32 {
+    match p.tok {
+        TK_NAME, TK_WORD, TK_STRING => {
+            let name: u32 = p.name
+            p->next()
+            return name
+        }
+        TK_NUMBER => {
+            let text: String = number_text(p.number)
+            let name: u32 = p->intern_text(text)
+            p->next()
+            return name
+        }
+        TK_BIGINT => {
+            let digits: String = bigint_digits(p.name_text(p.name))
+            let name: u32 = p->intern_text(digits)
+            p->next()
+            return name
+        }
+        TK_LBRACK => {
+            p->next()
+            let before: bool = p.no_in
+            p.no_in = false
+            let key: u32 = p->assignment()
+            p.no_in = before
+            p->expect(TK_RBRACK)
+            flags.* |= NF_COMPUTED
+            return key
+        }
+        _ => {
+            p->unexpected()
+            return 0
+        }
+    }
+}
+
+// A function or class without a name takes that of `target`.
+fn (p: mut Parser)->name_value(value: u32, target: u32) {
+    let t: Node = p.nodes[usize(target)]
+    if t.kind == E_NAME && (t.flags & NF_PAREN) == 0 {
+        p->give_name(value, t.a)
+    }
+}
+
+fn (p: mut Parser)->give_name(value: u32, name: u32) {
+    let v: Node = p.nodes[usize(value)]
+    if v.kind == E_FUNCTION {
+        if p.functions[usize(v.a)].name == NO_NAME {
+            // Not a variable within: the flag keeps `VAR_SELF` away, as the scope is closed.
+            p.functions[usize(v.a)].name = name
+        }
+    } else if v.kind == E_CLASS {
+        if p.classes[usize(v.a)].name == NO_NAME {
+            p.classes[usize(v.a)].name = name
+        }
+    }
+}
+
+// Functions.
+
+fn (p: mut Parser)->open_function(flags: u32, name: u32, start: u32) Outside {
+    let outside = Outside{
+        function: p.function,
+        scope: p.scope,
+        var_scope: p.var_scope,
+        strict: p.strict,
+        in_async: p.in_async,
+        in_generator: p.in_generator,
+        no_await: p.no_await,
+        no_yield: p.no_yield,
+        no_in: p.no_in,
+        super_call: p.super_call,
+        super_property: p.super_property,
+        new_target: p.new_target,
+        can_return: p.can_return,
+        targets: p.targets.clone(),
+        in_condition: p.in_condition,
+    }
+    var all: u32 = flags
+    if p.strict {
+        all |= FN_STRICT
+    }
+    p.function = u32(p.functions.len())
+    p.functions->push(
+        Function{
+            flags: all,
+            name: name,
+            length: 0,
+            scope: 0,
+            body_scope: 0,
+            parameters: 0,
+            body: 0,
+            start: start,
+            end: 0,
+            properties: 0,
+            class: 0,
+        },
+    )
+    let s: u32 = p->open_scope(SCOPE_FUNCTION, start)
+    p.functions[usize(p.function)].scope = s
+    p.var_scope = s
+    if (flags & FN_ARROW) == 0 {
+        p.in_async = (flags & FN_ASYNC) != 0
+        p.in_generator = (flags & FN_GENERATOR) != 0
+        p.no_await = false
+        p.no_yield = false
+        p.new_target = true
+        p.super_property = (flags & (FN_METHOD | FN_CLASS)) != 0
+        p.super_call = (flags & FN_DERIVED) != 0
+    } else {
+        p.no_await = p.no_await || p.in_async
+        p.no_yield = p.no_yield || p.in_generator
+        p.in_async = (flags & FN_ASYNC) != 0
+        p.in_generator = false
+    }
+    p.no_in = false
+    p.in_condition = 0
+    p.can_return = false
+    p.targets->clear()
+    return outside
+}
+
+fn (p: mut Parser)->close_function(outside: own Outside) {
+    if p.scope != p.functions[usize(p.function)].scope && !p.failed {
+        p->close_scope()
+    }
+    if !p.failed {
+        p->close_scope()
+    }
+    p.function = outside.function
+    p.scope = outside.scope
+    p.var_scope = outside.var_scope
+    p.strict = outside.strict
+    p.in_async = outside.in_async
+    p.in_generator = outside.in_generator
+    p.no_await = outside.no_await
+    p.no_yield = outside.no_yield
+    p.no_in = outside.no_in
+    p.super_call = outside.super_call
+    p.super_property = outside.super_property
+    p.new_target = outside.new_target
+    p.can_return = outside.can_return
+    p.in_condition = outside.in_condition
+    p.targets = own outside.targets
+}
+
+// Parameters and body of a function, from its `(` on; gives its number.
+fn (p: mut Parser)->function_rest(flags: u32, name: u32, start: u32) u32 {
+    let outside: Outside = p->open_function(flags | FN_SIMPLE, name, start)
+    let f: u32 = p.function
+    if p.typescript && p.tok == TK_LT {
+        p->skip_type_parameters()
+    }
+    p->parameter_list()
+    if p.typescript && p.tok == TK_COLON {
+        p->next()
+        p->skip_return_type()
+    }
+    if p.typescript && p.tok != TK_LBRACE {
+        p->semicolon()
+        p.functions[usize(f)].flags |= FN_SIGNATURE
+        p.functions[usize(f)].end = p.last_end
+        p->close_function(own outside)
+        return f
+    }
+    p->function_body()
+    p->close_function(own outside)
+    return f
+}
+
+fn (p: mut Parser)->parameter_list() {
+    p->expect(TK_LPAREN)
+    let f = usize(p.function)
+    let base: usize = p.waiting.len()
+    var properties = List<u32>.new()
+    let in_async: bool = p.in_async
+    let in_generator: bool = p.in_generator
+    let await_before: bool = p.no_await
+    let yield_before: bool = p.no_yield
+    // Parameters can't wait or yield.
+    p.no_await = p.no_await || in_async
+    p.no_yield = p.no_yield || in_generator
+    p.in_async = false
+    p.in_generator = false
+    var length: u32 = 0
+    var counting: bool = true
+    for p.tok != TK_RPAREN && !p.failed {
+        if p.typescript {
+            if p.tok == TK_WORD && p.name == W_THIS {
+                p->next()
+                p->optional_type()
+                p->eat(TK_COMMA)
+                continue
+            }
+            let property: bool = p->skip_modifiers()
+            if property && p.tok == TK_NAME {
+                properties->push(p.name)
+            }
+        }
+        let at: u32 = p.start
+        if p->eat(TK_ELLIPSIS) {
+            p.functions[f].flags &= ~FN_SIMPLE
+            p.functions[f].flags |= FN_REST
+            let rest: u32 = p->binding_target(VAR_PARAMETER)
+            if p.typescript {
+                p->optional_type()
+            }
+            p.waiting->push(p->new_node(E_REST, at, rest, 0, 0))
+            if p.tok != TK_RPAREN {
+                p->fail(p.start, "Rest parameter must be last formal parameter")
+            }
+            break
+        }
+        let first: usize = p.variables.len()
+        var target: u32 = p->binding_target(VAR_PARAMETER)
+        if p.typescript {
+            p->eat(TK_QUESTION)
+            p->optional_type()
+        }
+        if p.kind(target) != E_NAME {
+            p.functions[f].flags &= ~FN_SIMPLE
+        }
+        if p->eat(TK_ASSIGN) {
+            p.functions[f].flags &= ~FN_SIMPLE
+            counting = false
+            let value: u32 = p->assignment()
+            p->name_value(value, target)
+            target = p->new_node(E_DEFAULT, at, target, value, 0)
+        }
+        for i in first..<p.variables.len() {
+            p.variables[i].ready = p.last_end
+        }
+        if counting {
+            length += 1
+        }
+        p.waiting->push(target)
+        if p.tok != TK_RPAREN {
+            p->expect(TK_COMMA)
+        }
+    }
+    p->expect(TK_RPAREN)
+    p.functions[f].length = length
+    p.functions[f].parameters = p->take_list(base)
+    p.in_async = in_async
+    p.in_generator = in_generator
+    p.no_await = await_before
+    p.no_yield = yield_before
+    if properties.len() > 0 {
+        p.functions[f].properties = u32(p.extra.len())
+        p.extra->push(u32(properties.len()))
+        p.extra->append(own properties)
+    }
+}
+
+// The body in braces, with the checks that wait for it.
+fn (p: mut Parser)->function_body() {
+    let f = usize(p.function)
+    let strict: bool = p.strict
+    if (
+        p.functions[f].parameters != 0
+        && (p.functions[f].flags & FN_SIMPLE) == 0
+        && p.has_expressions(p.functions[f].parameters)
+    ) {
+        // Functions among the parameters don't see the variables of the body.
+        p.var_scope = p->open_scope(SCOPE_BODY, p.start)
+        p.functions[f].body_scope = p.var_scope + 1
+    }
+    p->expect(TK_LBRACE)
+    p.can_return = true
+    let body: u32 = p->statement_list(true)
+    p.functions[f].body = body
+    p.functions[f].end = p.at
+    let strict_now: bool = p.strict
+    if p.tok != TK_RBRACE {
+        p->unexpected()
+    }
+    if strict_now && !strict {
+        p->check_strict_function()
+    }
+    p->check_parameters()
+    // The token behind the body is read as the code around it is.
+    p.strict = strict
+    p->next()
+    p.strict = strict_now
+}
+
+fn (p: Parser).has_expressions(list: u32) bool {
+    let count: u32 = p.extra[usize(list)]
+    for i in 1..=count {
+        if p.has_expression(p.extra[usize(list + i)]) {
+            return true
+        }
+    }
+    return false
+}
+
+fn (p: Parser).has_expression(target: u32) bool {
+    let n: Node = p.nodes[usize(target)]
+    match n.kind {
+        E_DEFAULT => return true
+        E_ARRAY_PATTERN, E_OBJECT_PATTERN => return p.has_expressions(n.a)
+        E_PROPERTY => return (n.flags & NF_COMPUTED) != 0 || p.has_expression(n.b)
+        E_REST => return p.has_expression(n.a)
+        _ => return false
+    }
+}
+
+// The body made the function strict: names read before it may be refused now.
+fn (p: mut Parser)->check_strict_function() {
+    let f: Function = p.functions[usize(p.function)]
+    if f.name != NO_NAME && (f.flags & (FN_METHOD | FN_ARROW)) == 0 {
+        if f.name == W_EVAL || f.name == W_ARGUMENTS {
+            p->fail(f.start, "Unexpected eval or arguments in strict mode")
+        } else if f.name >= RESERVED_END && f.name < STRICT_END {
+            p->fail(f.start, "Unexpected strict mode reserved word")
+        }
+    }
+    for i in 1..=p.extra[usize(f.parameters)] {
+        let n: Node = p.nodes[usize(p.extra[usize(f.parameters + i)])]
+        if n.kind == E_NAME {
+            if n.a == W_EVAL || n.a == W_ARGUMENTS {
+                p->fail(n.pos, "Unexpected eval or arguments in strict mode")
+            } else if n.a >= RESERVED_END && n.a < STRICT_END {
+                p->fail(n.pos, "Unexpected strict mode reserved word")
+            }
+        }
+    }
+}
+
+// Two parameters of the same name: only in sloppy functions with plain ones.
+fn (p: mut Parser)->check_parameters() {
+    let f: Function = p.functions[usize(p.function)]
+    let list = usize(f.parameters)
+    let plain: bool = (
+        (f.flags & FN_SIMPLE) != 0 && (f.flags & (FN_ARROW | FN_METHOD)) == 0 && !p.strict
+    )
+    if !plain && (f.flags & FN_REPEATED) != 0 {
+        p->fail(
+            p.nodes[usize(p.extra[list + 1])].pos,
+            "Duplicate parameter name not allowed in this context",
+        )
+    }
+}
+
+const FN_REPEATED: u32 = 1 << 24
+
+// A function expression or declaration: the token is `function`. `flags` has FN_ASYNC when `async`
+// stands before it.
+fn (p: mut Parser)->function_expression(start: u32, async: u32) u32 {
+    p->next()
+    var flags: u32 = async
+    if p->eat(TK_STAR) {
+        flags |= FN_GENERATOR
+    }
+    let name: u32
+    if p.tok == TK_NAME {
+        // Its own name is read as within the function.
+        let in_async: bool = p.in_async
+        let in_generator: bool = p.in_generator
+        let no_await: bool = p.no_await
+        p.in_async = async != 0
+        p.in_generator = (flags & FN_GENERATOR) != 0
+        p.no_await = false
+        name = p->binding_name()
+        p.in_async = in_async
+        p.in_generator = in_generator
+        p.no_await = no_await
+    } else {
+        name = NO_NAME
+    }
+    let f: u32 = p->function_rest(flags, name, start)
+    return p->new_node(E_FUNCTION, start, f, 0, 0)
+}
+
+fn (p: mut Parser)->function_declaration(start: u32, async: u32, exported: bool) u32 {
+    p->next()
+    var flags: u32 = async | FN_DECLARATION
+    if p->eat(TK_STAR) {
+        flags |= FN_GENERATOR
+    }
+    let name: u32
+    let at: u32 = p.start
+    if p.tok == TK_NAME || !exported {
+        name = p->binding_name()
+    } else {
+        name = W_STAR_DEFAULT
+    }
+    if p.failed {
+        return 0
+    }
+    let known: usize = p.variables.len()
+    let v: u32 = p->declare(name, VAR_FUNCTION, at)
+    if p.failed {
+        return 0
+    }
+    if (flags & (FN_ASYNC | FN_GENERATOR)) != 0 {
+        if usize(v) < known && p.scope != p.var_scope && !p.typescript {
+            p->redeclared(name, at)
+            return 0
+        }
+        p.variables[usize(v)].flags |= VF_SPECIAL
+    }
+    p.variables[usize(v)].ready = p.start
+    let f: u32 = p->function_rest(flags, name, start)
+    if (p.functions[usize(f)].flags & FN_SIGNATURE) != 0 {
+        return p->new_node(S_EMPTY, start, 0, 0, 0)
+    }
+    let place = u32(p.extra.len())
+    p.extra->push(f)
+    p.extra->push(0)
+    let scope = usize(p.scope)
+    let node: u32 = p->new_node(S_FUNCTION, start, place, v + 1, p.scopes[scope].functions)
+    p.scopes[scope].functions = node
+    return node
+}
+
+// An arrow function whose token is its first: a name, or `(`.
+fn (p: mut Parser)->arrow_function(start: u32, async: u32) u32 {
+    let outside: Outside = p->open_function(FN_ARROW | FN_SIMPLE | async, NO_NAME, start)
+    let f: u32 = p.function
+    if p.typescript && p.tok == TK_LT {
+        p->skip_type_parameters()
+    }
+    if p.tok == TK_LPAREN {
+        p->parameter_list()
+        if p.typescript && p.tok == TK_COLON {
+            p->next()
+            p->skip_return_type()
+        }
+    } else {
+        let base: usize = p.waiting.len()
+        p.no_await = p.no_await || async != 0
+        let in_async: bool = p.in_async
+        p.in_async = false
+        let target: u32 = p->binding_target(VAR_PARAMETER)
+        p.in_async = in_async
+        if !p.failed {
+            p.variables[usize(p.nodes[usize(target)].b - 1)].ready = p.last_end
+        }
+        p.no_await = outside.no_await || outside.in_async
+        p.waiting->push(target)
+        p.functions[usize(f)].length = 1
+        p.functions[usize(f)].parameters = p->take_list(base)
+    }
+    if p.tok != TK_ARROW || p.newline {
+        p->unexpected()
+    }
+    p.no_await = false
+    p.no_yield = false
+    p->next()
+    if p.tok == TK_LBRACE {
+        p->function_body()
+    } else {
+        if (
+            (p.functions[usize(f)].flags & FN_SIMPLE) == 0
+            && p.has_expressions(p.functions[usize(f)].parameters)
+        ) {
+            p.var_scope = p->open_scope(SCOPE_BODY, p.start)
+            p.functions[usize(f)].body_scope = p.var_scope + 1
+        }
+        p.no_in = outside.no_in
+        let value: u32 = p->assignment()
+        p.functions[usize(f)].flags |= FN_EXPRESSION
+        p.functions[usize(f)].body = value
+        p.functions[usize(f)].end = p.last_end
+        p->check_parameters()
+    }
+    p->close_function(own outside)
+    return p->new_node(E_FUNCTION, start, f, 0, 0)
+}
+
+// A regular expression is checked where it stands.
+fn (p: mut Parser)->check_regexp(at: u32) {
+    let flags: ?regexp::Flags = regexp::Flags.parse(utf16_units(p.name_text(p.raw)))
+    if flags == null {
+        p->fail(at, "Invalid regular expression flags")
+        return
+    }
+    let e: ?String = regexp_mistake(p.name_text(p.name), flags)
+    if e != null {
+        p->fail(
+            at,
+            "Invalid regular expression: /${p.name_text(p.name)}/${p.name_text(p.raw)}: ${e}",
+        )
+    }
+}

@@ -1,0 +1,260 @@
+// `@font-palette-values` and `@font-feature-values`: kept, and shown as Chromium shows them.
+// Nothing draws by them.
+
+import std::math
+
+// What a `@font-palette-values` rule declares.
+pub struct PaletteRule {
+    pub name: String,
+    pub said: List<Descriptor>,
+}
+
+pub struct FeatureBlock {
+    // `styleset`, without the `@`.
+    pub name: String,
+    pub values: List<FeatureValue>,
+}
+
+pub struct FeatureValue {
+    pub name: String,
+    pub numbers: List<i32>,
+}
+
+// In the order in which a rule is written.
+const FEATURE_BLOCKS: [6]String = [
+    "annotation",
+    "ornaments",
+    "stylistic",
+    "swash",
+    "character-variant",
+    "styleset",
+]
+
+const PALETTE_DESCRIPTORS: [3]String = ["font-family", "base-palette", "override-colors"]
+
+pub fn (e: mut StyleEngine)->palette_rule(rule: u32) PaletteRule {
+    return e.sheets.palette_rule(mut e.tables, rule)
+}
+
+// The families of a `@font-feature-values` rule, as text.
+pub fn (e: mut StyleEngine)->feature_families(rule: u32) String {
+    let prelude: String = e.tables.texts[usize(e.sheets.rules[usize(rule)].prelude)].clone()
+    return e.tables->family_list(prelude) ?? ""
+}
+
+fn (x: Sheets).palette_rule(t: mut StyleTables, rule: u32) PaletteRule {
+    let it: Rule = x.rules[usize(rule)].clone()
+    let name: Reader = Reader.new(t.texts[usize(it.prelude)], false)
+    let given: List<Descriptor> = t->descriptors_in(x.source_text(it), true)
+    var said = List<Descriptor>.new()
+    for wanted in PALETTE_DESCRIPTORS {
+        for one in given {
+            if one.name == wanted {
+                said->push(one.clone())
+            }
+        }
+    }
+    return PaletteRule{ name: name.s.name().clone(), said: own said }
+}
+
+fn (t: mut StyleTables)->palette_text(name: String, value: String) ?String {
+    var r: Reader = Reader.new(value, false)
+    let made: ?Value
+    match name {
+        "font-family" => made = r->named_families(mut t)
+        "base-palette" => {
+            let named: ?Value = r->one_of([KW_LIGHT, KW_DARK])
+            if named != null {
+                made = named
+            } else {
+                made = r->known_place(mut t)
+            }
+        }
+        "override-colors" => made = r->palette_colors(mut t)
+        _ => return null
+    }
+    if made == null || !r.s.at_end() {
+        return null
+    }
+    return t.value_text(made)
+}
+
+// The number of a palette or of a colour in one, which counts no elements.
+fn (r: mut Reader)->known_place(t: mut StyleTables) ?Value {
+    let place: ?Value = r->typed(mut t, TAKES_INTEGER | TAKES_NO_NEGATIVE)
+    if place == null || !t.inner_term(place).is_numeric() {
+        return null
+    }
+    return place
+}
+
+// `a, "b c"`: no generic family has a palette or features of its own.
+fn (r: mut Reader)->named_families(t: mut StyleTables) ?Value {
+    var items = List<Value>.new()
+    for {
+        let one: ?Value = r->one_family(mut t)
+        if one == null || one.keyword() != 0 {
+            return null
+        }
+        items->push(one)
+        if !r->take_comma() {
+            break
+        }
+    }
+    return t->with_commas(items)
+}
+
+fn (t: mut StyleTables)->family_list(text: String) ?String {
+    var r: Reader = Reader.new(text, false)
+    let made: ?Value = r->named_families(mut t)
+    if made == null {
+        return null
+    }
+    return t.value_text(made)
+}
+
+// `0 red, 3 #123`: only colours that no element has a say in.
+fn (r: mut Reader)->palette_colors(t: mut StyleTables) ?Value {
+    var items = List<Value>.new()
+    for {
+        let place: ?Value = r->known_place(mut t)
+        if place == null {
+            return null
+        }
+        let shown: ?Value = r->color(mut t)
+        if shown == null || !t.stands_alone(shown) {
+            return null
+        }
+        items->push(t->spaced([place, shown]))
+        if !r->take_comma() {
+            break
+        }
+    }
+    return t->with_commas(items)
+}
+
+// Whether a colour is the same for every element.
+fn (t: StyleTables).stands_alone(v: Value) bool {
+    match v {
+        Value.Keyword => return v.id == KW_TRANSPARENT || v.id <= NAMED_COLORS
+        Value.Function => {
+            if v.name == KW_LIGHT_DARK {
+                return false
+            }
+            for one in t.values.of(v.list) {
+                if one.keyword() == KW_CURRENTCOLOR || !t.stands_alone_inside(one) {
+                    return false
+                }
+            }
+        }
+        _ => {}
+    }
+    return true
+}
+
+fn (t: StyleTables).stands_alone_inside(v: Value) bool {
+    match v {
+        Value.Keyword => return v.id != KW_CURRENTCOLOR
+        Value.List => {
+            for one in t.values.of(v.id) {
+                if !t.stands_alone_inside(one) {
+                    return false
+                }
+            }
+            return true
+        }
+        Value.Function => return t.stands_alone(v)
+        _ => return true
+    }
+}
+
+// The blocks of a rule that say something; those of one name are one.
+fn (t: mut StyleTables)->feature_blocks(text: String) List<FeatureBlock> {
+    var found = List<FeatureBlock>.new()
+    for name in FEATURE_BLOCKS {
+        found->push(FeatureBlock{ name: name.clone(), values: List<FeatureValue>.new() })
+    }
+    var r: Reader = Reader.new(text, false)
+    for !r.s.at_end() {
+        if r.s.kind != Token.AtKeyword {
+            // No declarations stand here: all up to the next block goes with it.
+            for !r.s.at_end() && r.s.kind != Token.OpenCurly {
+                r.s->skip_item()
+            }
+            r.s->skip_item()
+            continue
+        }
+        let at: usize = r.s.start
+        let place: ?usize = List<String>.from(FEATURE_BLOCKS).index_of(lower_text(r.s.name()))
+        r.s->next()
+        if place == null || r.s.kind != Token.OpenCurly {
+            r->back_to(at)
+            r->pass_rule()
+            continue
+        }
+        let from: usize = r.s.stop
+        let end: usize = r.s.pass_over(from, Passing.Block).at
+        for one in t->feature_values(text[from..<end], place) {
+            found[place]->put(one)
+        }
+        r->go_to(end + 1)
+    }
+    found->keep_where(fn(one: FeatureBlock) bool {
+        return one.values.len() > 0
+    })
+    return found
+}
+
+// A name that comes again keeps its place.
+fn (b: mut FeatureBlock)->put(value: FeatureValue) {
+    for i in 0..<b.values.len() {
+        if b.values[i].name == value.name {
+            b.values[i] = value.clone()
+            return
+        }
+    }
+    b.values->push(value.clone())
+}
+
+// `a: 1 2; b: 3`. One mistake spoils the whole block, as in Chromium.
+fn (t: mut StyleTables)->feature_values(text: String, block: usize) List<FeatureValue> {
+    var found = List<FeatureValue>.new()
+    let most: usize
+    match FEATURE_BLOCKS[block] {
+        "styleset" => most = text.len()
+        "character-variant" => most = 2
+        _ => most = 1
+    }
+    var r: Reader = Reader.new(text, false)
+    for !r.s.at_end() {
+        if r.s.kind == Token.Semicolon {
+            r.s->next()
+            continue
+        }
+        if r.s.kind != Token.Ident {
+            return List<FeatureValue>.new()
+        }
+        var one = FeatureValue{ name: r.s.name().clone(), numbers: List<i32>.new() }
+        r.s->next()
+        if r.s.kind != Token.Colon {
+            return List<FeatureValue>.new()
+        }
+        r.s->next()
+        for !r.s.at_end() && r.s.kind != Token.Semicolon {
+            let number: ?Value = r->typed(mut t, TAKES_INTEGER | TAKES_NO_NEGATIVE)
+            if number == null {
+                return List<FeatureValue>.new()
+            }
+            let known: Value = t.inner_term(number)
+            if !known.is_numeric() {
+                return List<FeatureValue>.new()
+            }
+            one.numbers->push(i32(bounded(math::floor(known.amount() + 0.5), 0.0, 2147483647.0)))
+        }
+        if one.numbers.len() == 0 || one.numbers.len() > most {
+            return List<FeatureValue>.new()
+        }
+        found->push(own one)
+    }
+    return found
+}

@@ -1,0 +1,64 @@
+import std::math
+
+// The call log of one operation. An operation that is tried again and again says the same each
+// time: what repeats is kept a limited number of times, for the library folds it anyway
+// (`14 × retrying…`).
+
+const KEPT_REPEATS: u32 = 60
+
+pub struct Log {
+    pub lines: List<String>,
+    // Where the lines of this try began, and those of the last one.
+    began: usize,
+    before: usize,
+    repeats: u32,
+    // How many lines a trace has.
+    told: usize,
+}
+
+pub fn Log.new() Log {
+    return Log{ lines: List<String>.new(), began: 0, before: 0, repeats: 0, told: 0 }
+}
+
+pub fn (l: mut Log)->say(line: String) {
+    l.lines->push(line.clone())
+}
+
+// Playwright says some things only after the page has answered: when that failed, they aren't
+// there.
+pub fn (l: mut Log)->take_back(start: String) {
+    if l.lines.len() > 0 && l.lines[l.lines.len() - 1].starts_with(start) {
+        if l.lines->pop() == null {}
+    }
+}
+
+// It has nothing to tell a trace but what that has already.
+fn (l: Log).is_repeating() bool {
+    return l.repeats > KEPT_REPEATS
+}
+
+// Before each try.
+pub fn (l: mut Log)->next_try() {
+    let size: usize = l.lines.len() - l.began
+    var same: bool = size > 0 && l.began - l.before == size
+    if same {
+        for i in 0..<size {
+            if l.lines[l.before + i] != l.lines[l.began + i] {
+                same = false
+                break
+            }
+        }
+    }
+    if !same {
+        l.repeats = 0
+    } else {
+        l.repeats += 1
+        if l.repeats > KEPT_REPEATS {
+            l.lines->keep_first(l.began)
+            l.told = math::min(l.told, l.began)
+            return
+        }
+    }
+    l.before = l.began
+    l.began = l.lines.len()
+}

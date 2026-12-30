@@ -1,0 +1,175 @@
+1 [[\"--x\",\"<length>\",false,\"1px\"]]  | font-size:10px;line-height:20px;color:blue;--x:14em	140px
+2 [[\"--x\",\"<length>\",false,\"1px\"]]  | font-size:10px;line-height:20px;color:blue;--x:2lh	40px
+3 [[\"--x\",\"<length>\",false,\"1px\"]]  | font-size:10px;line-height:20px;color:blue;--x:1rem	16px
+4 [[\"--x\",\"<length>\",false,\"1px\"]]  | font-size:10px;line-height:20px;color:blue;--x:1in	96px
+5 [[\"--x\",\"<length>\",false,\"1px\"]]  | font-size:10px;line-height:20px;color:blue;--x:calc(1em + 1px)	11px
+6 [[\"--x\",\"<length>\",false,\"1px\"]]  | font-size:10px;line-height:20px;color:blue;--x:max(1em, 5px)	10px
+7 [[\"--x\",\"<length>\",false,\"1px\"]]  | font-size:10px;line-height:20px;color:blue;--x:10%	1px
+8 [[\"--x\",\"<length>\",false,\"1px\"]]  | font-size:10px;line-height:20px;color:blue;--x:0	0px
+9 [[\"--x\",\"<length>\",false,\"1px\"]]  | font-size:10px;line-height:20px;color:blue;--x:red	1px
+10 [[\"--x\",\"<length>\",false,\"1px\"]]  | font-size:10px;line-height:20px;color:blue;--x:10vw	80px
+11 [[\"--x\",\"<length>\",false,\"1px\"]]  | font-size:10px;line-height:20px;color:blue;--x:0.1px	0.1px
+12 [[\"--x\",\"<length>\",false,\"1px\"]]  | font-size:10px;line-height:20px;color:blue;--x:1e3px	1000px
+13 [[\"--x\",\"<length>\",false,\"1px\"]]  | font-size:10px;line-height:20px;color:blue;--x:1.23456789px	1.23457px
+14 [[\"--x\",\"<length>\",false,\"1px\"]]  | font-size:10px;line-height:20px;color:blue;--x:-0px	0px
+15 [[\"--x\",\"<length>\",false,\"1px\"]]  | font-size:10px;line-height:20px;color:blue;--x:calc(1px / 0)	3.35544e+07px
+16 [[\"--x\",\"<length>\",false,\"1px\"]]  | font-size:10px;line-height:20px;color:blue;--x:3cqw	24px
+17 [[\"--x\",\"<length-percentage>\",false,\"1px\"]]  | font-size:10px;line-height:20px;color:blue;--x:18%	18%
+18 [[\"--x\",\"<length-percentage>\",false,\"1px\"]]  | font-size:10px;line-height:20px;color:blue;--x:calc(19em - 2%)	calc(-2% + 190px)
+19 [[\"--x\",\"<length-percentage>\",false,\"1px\"]]  | font-size:10px;line-height:20px;color:blue;--x:calc(10% + 0px)	10%
+20 [[\"--x\",\"<length-percentage>\",false,\"1px\"]]  | font-size:10px;line-height:20px;color:blue;--x:min(10%, 5em)	min(10%, 50px)
+21 [[\"--x\",\"<percentage>\",false,\"1%\"]]  | font-size:10px;line-height:20px;color:blue;--x:18%	18%
+22 [[\"--x\",\"<percentage>\",false,\"1%\"]]  | font-size:10px;line-height:20px;color:blue;--x:calc(1% + 2%)	3%
+23 [[\"--x\",\"<percentage>\",false,\"1%\"]]  | font-size:10px;line-height:20px;color:blue;--x:3px	1%
+24 [[\"--x\",\"<percentage>\",false,\"1%\"]]  | font-size:10px;line-height:20px;color:blue;--x:1.23456789%	1.23457%
+25 [[\"--x\",\"<number>\",false,\"1\"]]  | font-size:10px;line-height:20px;color:blue;--x:18	18
+26 [[\"--x\",\"<number>\",false,\"1\"]]  | font-size:10px;line-height:20px;color:blue;--x:calc(1 + 2)	3
+27 [[\"--x\",\"<number>\",false,\"1\"]]  | font-size:10px;line-height:20px;color:blue;--x:3px	1
+28 [[\"--x\",\"<number>\",false,\"1\"]]  | font-size:10px;line-height:20px;color:blue;--x:1.23456789	1.23457
+29 [[\"--x\",\"<number>\",false,\"1\"]]  | font-size:10px;line-height:20px;color:blue;--x:1e10	1e+10
+30 [[\"--x\",\"<number>\",false,\"1\"]]  | font-size:10px;line-height:20px;color:blue;--x:-0	0
+31 [[\"--x\",\"<number>\",false,\"1\"]]  | font-size:10px;line-height:20px;color:blue;--x:.5	0.5
+32 [[\"--x\",\"<integer>\",false,\"1\"]]  | font-size:10px;line-height:20px;color:blue;--x:18	18
+33 [[\"--x\",\"<integer>\",false,\"1\"]]  | font-size:10px;line-height:20px;color:blue;--x:calc(1.4 + 2.1)	4
+34 [[\"--x\",\"<integer>\",false,\"1\"]]  | font-size:10px;line-height:20px;color:blue;--x:1.5	1
+35 [[\"--x\",\"<integer>\",false,\"1\"]]  | font-size:10px;line-height:20px;color:blue;--x:-3	-3
+36 [[\"--x\",\"<integer>\",false,\"1\"]]  | font-size:10px;line-height:20px;color:blue;--x:+4	4
+37 [[\"--x\",\"<angle>\",false,\"1deg\"]]  | font-size:10px;line-height:20px;color:blue;--x:18deg	18deg
+38 [[\"--x\",\"<angle>\",false,\"1deg\"]]  | font-size:10px;line-height:20px;color:blue;--x:1turn	360deg
+39 [[\"--x\",\"<angle>\",false,\"1deg\"]]  | font-size:10px;line-height:20px;color:blue;--x:100grad	90deg
+40 [[\"--x\",\"<angle>\",false,\"1deg\"]]  | font-size:10px;line-height:20px;color:blue;--x:1rad	57.2958deg
+41 [[\"--x\",\"<angle>\",false,\"1deg\"]]  | font-size:10px;line-height:20px;color:blue;--x:calc(1turn + 1deg)	361deg
+42 [[\"--x\",\"<angle>\",false,\"1deg\"]]  | font-size:10px;line-height:20px;color:blue;--x:0	1deg
+43 [[\"--x\",\"<time>\",false,\"1s\"]]  | font-size:10px;line-height:20px;color:blue;--x:18ms	0.018s
+44 [[\"--x\",\"<time>\",false,\"1s\"]]  | font-size:10px;line-height:20px;color:blue;--x:1.5s	1.5s
+45 [[\"--x\",\"<time>\",false,\"1s\"]]  | font-size:10px;line-height:20px;color:blue;--x:calc(1s + 1ms)	1.001s
+46 [[\"--x\",\"<time>\",false,\"1s\"]]  | font-size:10px;line-height:20px;color:blue;--x:0	1s
+47 [[\"--x\",\"<resolution>\",false,\"1dppx\"]]  | font-size:10px;line-height:20px;color:blue;--x:96dpi	1dppx
+48 [[\"--x\",\"<resolution>\",false,\"1dppx\"]]  | font-size:10px;line-height:20px;color:blue;--x:2x	2dppx
+49 [[\"--x\",\"<resolution>\",false,\"1dppx\"]]  | font-size:10px;line-height:20px;color:blue;--x:1dpcm	0.0264583dppx
+50 [[\"--x\",\"<resolution>\",false,\"1dppx\"]]  | font-size:10px;line-height:20px;color:blue;--x:-1x	1dppx
+51 [[\"--x\",\"<resolution>\",false,\"1dppx\"]]  | font-size:10px;line-height:20px;color:blue;--x:calc(1x + 96dpi)	2dppx
+52 [[\"--x\",\"<color>\",false,\"black\"]]  | font-size:10px;line-height:20px;color:blue;--x:red	rgb(255, 0, 0)
+53 [[\"--x\",\"<color>\",false,\"black\"]]  | font-size:10px;line-height:20px;color:blue;--x:#f00	rgb(255, 0, 0)
+54 [[\"--x\",\"<color>\",false,\"black\"]]  | font-size:10px;line-height:20px;color:blue;--x:#ff000080	rgba(255, 0, 0, 0.5)
+55 [[\"--x\",\"<color>\",false,\"black\"]]  | font-size:10px;line-height:20px;color:blue;--x:currentcolor	currentcolor
+56 [[\"--x\",\"<color>\",false,\"black\"]]  | font-size:10px;line-height:20px;color:blue;--x:color-mix(in srgb, currentcolor, red)	color-mix(in srgb, currentcolor, rgb(255, 0, 0))
+57 [[\"--x\",\"<color>\",false,\"black\"]]  | font-size:10px;line-height:20px;color:blue;--x:hsl(120 100% 50%)	rgb(0, 255, 0)
+58 [[\"--x\",\"<color>\",false,\"black\"]]  | font-size:10px;line-height:20px;color:blue;--x:oklch(0.5 0.1 20)	oklch(0.5 0.1 20)
+59 [[\"--x\",\"<color>\",false,\"black\"]]  | font-size:10px;line-height:20px;color:blue;--x:transparent	rgba(0, 0, 0, 0)
+60 [[\"--x\",\"<color>\",false,\"black\"]]  | font-size:10px;line-height:20px;color:blue;--x:canvastext	rgb(0, 0, 0)
+61 [[\"--x\",\"<color>\",false,\"black\"]]  | font-size:10px;line-height:20px;color:blue;--x:light-dark(red, green)	rgb(255, 0, 0)
+62 [[\"--x\",\"<color>\",false,\"black\"]]  | font-size:10px;line-height:20px;color:blue;--x:rgb(1 2 3 / 50%)	rgba(1, 2, 3, 0.5)
+63 [[\"--x\",\"<color>\",false,\"black\"]]  | font-size:10px;line-height:20px;color:blue;--x:rgb(from red r g b / 0.5)	color(srgb 1 0 0 / 0.5)
+64 [[\"--x\",\"<color>\",false,\"black\"]]  | font-size:10px;line-height:20px;color:blue;--x:RED	rgb(255, 0, 0)
+65 [[\"--x\",\"<color>\",false,\"black\"]]  | font-size:10px;line-height:20px;color:blue;--x:none	rgb(0, 0, 0)
+66 [[\"--x\",\"<image>\",false,\"linear-gradient(red, blue)\"]]  | font-size:10px;line-height:20px;color:blue;--x:url(a.png)	url(\"a.png\")
+67 [[\"--x\",\"<image>\",false,\"linear-gradient(red, blue)\"]]  | font-size:10px;line-height:20px;color:blue;--x:linear-gradient(red 0%, blue 1em)	linear-gradient(red 0%, blue 1em)
+68 [[\"--x\",\"<image>\",false,\"linear-gradient(red, blue)\"]]  | font-size:10px;line-height:20px;color:blue;--x:none	linear-gradient(red, blue)
+69 [[\"--x\",\"<image>\",false,\"linear-gradient(red, blue)\"]]  | font-size:10px;line-height:20px;color:blue;--x:image-set(\"a.png\" 1x)	url(\"a.png\") 1x
+70 [[\"--x\",\"<image>\",false,\"linear-gradient(red, blue)\"]]  | font-size:10px;line-height:20px;color:blue;--x:conic-gradient(from 45deg, red, currentcolor)	conic-gradient(from 45deg, red, currentcolor)
+71 [[\"--x\",\"<url>\",false,\"url(a)\"]]  | font-size:10px;line-height:20px;color:blue;--x:url(a.png)	url(\"http://localhost:5200/a.png\")
+72 [[\"--x\",\"<url>\",false,\"url(a)\"]]  | font-size:10px;line-height:20px;color:blue;--x:url(\"a b.png\")	url(\"http://localhost:5200/a%20b.png\")
+73 [[\"--x\",\"<url>\",false,\"url(a)\"]]  | font-size:10px;line-height:20px;color:blue;--x:url(#x)	url(\"#x\")
+74 [[\"--x\",\"<url>\",false,\"url(a)\"]]  | font-size:10px;line-height:20px;color:blue;--x:\"a\"	url(\"http://localhost:5200/a\")
+75 [[\"--x\",\"<transform-function>\",false,\"scale(1)\"]]  | font-size:10px;line-height:20px;color:blue;--x:translateX(1em)	translateX(10px)
+76 [[\"--x\",\"<transform-function>\",false,\"scale(1)\"]]  | font-size:10px;line-height:20px;color:blue;--x:scale(2)	scale(2)
+77 [[\"--x\",\"<transform-function>\",false,\"scale(1)\"]]  | font-size:10px;line-height:20px;color:blue;--x:rotate(1turn)	rotate(360deg)
+78 [[\"--x\",\"<transform-function>\",false,\"scale(1)\"]]  | font-size:10px;line-height:20px;color:blue;--x:translate(10%, 1em) scale(2)	scale(1)
+79 [[\"--x\",\"<transform-function>\",false,\"scale(1)\"]]  | font-size:10px;line-height:20px;color:blue;--x:none	scale(1)
+80 [[\"--x\",\"<transform-function>\",false,\"scale(1)\"]]  | font-size:10px;line-height:20px;color:blue;--x:matrix(1,0,0,1,0,0)	matrix(1, 0, 0, 1, 0, 0)
+81 [[\"--x\",\"<transform-function>\",false,\"scale(1)\"]]  | font-size:10px;line-height:20px;color:blue;--x:rotate(calc(1turn / 4))	rotate(90deg)
+82 [[\"--x\",\"<transform-list>\",false,\"scale(1)\"]]  | font-size:10px;line-height:20px;color:blue;--x:translateX(1em) scale(2)	translateX(10px) scale(2)
+83 [[\"--x\",\"<transform-list>\",false,\"scale(1)\"]]  | font-size:10px;line-height:20px;color:blue;--x:none	none
+84 [[\"--x\",\"<transform-list>\",false,\"scale(1)\"]]  | font-size:10px;line-height:20px;color:blue;--x:translateX(calc(1em + 10%))	translateX(calc(10% + 10px))
+85 [[\"--x\",\"<string>\",false,\"\\\"a\\\"\"]]  | font-size:10px;line-height:20px;color:blue;--x:\"x\"	\"x\"
+86 [[\"--x\",\"<string>\",false,\"\\\"a\\\"\"]]  | font-size:10px;line-height:20px;color:blue;--x:'y'	\"y\"
+87 [[\"--x\",\"<string>\",false,\"\\\"a\\\"\"]]  | font-size:10px;line-height:20px;color:blue;--x:\"a\\\"b\"	\"a\\\"b\"
+88 [[\"--x\",\"<string>\",false,\"\\\"a\\\"\"]]  | font-size:10px;line-height:20px;color:blue;--x:x	\"a\"
+89 [[\"--x\",\"<custom-ident>\",false,\"a\"]]  | font-size:10px;line-height:20px;color:blue;--x:foo	foo
+90 [[\"--x\",\"<custom-ident>\",false,\"a\"]]  | font-size:10px;line-height:20px;color:blue;--x:Foo	Foo
+91 [[\"--x\",\"<custom-ident>\",false,\"a\"]]  | font-size:10px;line-height:20px;color:blue;--x:initial	a
+92 [[\"--x\",\"<custom-ident>\",false,\"a\"]]  | font-size:10px;line-height:20px;color:blue;--x:default	a
+93 [[\"--x\",\"<custom-ident>\",false,\"a\"]]  | font-size:10px;line-height:20px;color:blue;--x:a b	a
+94 [[\"--x\",\"foo | bar\",false,\"foo\"]]  | font-size:10px;line-height:20px;color:blue;--x:bar	bar
+95 [[\"--x\",\"foo | bar\",false,\"foo\"]]  | font-size:10px;line-height:20px;color:blue;--x:Bar	foo
+96 [[\"--x\",\"foo | bar\",false,\"foo\"]]  | font-size:10px;line-height:20px;color:blue;--x:baz	foo
+97 [[\"--x\",\"foo | bar\",false,\"foo\"]]  | font-size:10px;line-height:20px;color:blue;--x:foo bar	foo
+98 [[\"--x\",\"foo+ | <length>#\",false,\"foo\"]]  | font-size:10px;line-height:20px;color:blue;--x:foo foo	foo foo
+99 [[\"--x\",\"foo+ | <length>#\",false,\"foo\"]]  | font-size:10px;line-height:20px;color:blue;--x:1em,2em	10px, 20px
+100 [[\"--x\",\"foo+ | <length>#\",false,\"foo\"]]  | font-size:10px;line-height:20px;color:blue;--x:1em , 2em	10px, 20px
+101 [[\"--x\",\"foo+ | <length>#\",false,\"foo\"]]  | font-size:10px;line-height:20px;color:blue;--x:1em 2em	foo
+102 [[\"--x\",\"<length>+\",false,\"1px\"]]  | font-size:10px;line-height:20px;color:blue;--x:1em 2em	10px 20px
+103 [[\"--x\",\"<length>+\",false,\"1px\"]]  | font-size:10px;line-height:20px;color:blue;--x:1em  2em	10px 20px
+104 [[\"--x\",\"<length>+\",false,\"1px\"]]  | font-size:10px;line-height:20px;color:blue;--x:1em, 2em	1px
+105 [[\"--x\",\"<length>+\",false,\"1px\"]]  | font-size:10px;line-height:20px;color:blue;--x:1em	10px
+106 [[\"--x\",\"<length>#\",false,\"1px\"]]  | font-size:10px;line-height:20px;color:blue;--x:1em,2em	10px, 20px
+107 [[\"--x\",\"<length>#\",false,\"1px\"]]  | font-size:10px;line-height:20px;color:blue;--x:1em  ,  2em	10px, 20px
+108 [[\"--x\",\"<length>#\",false,\"1px\"]]  | font-size:10px;line-height:20px;color:blue;--x:1em 2em	1px
+109 [[\"--x\",\"<color>#\",false,\"red\"]]  | font-size:10px;line-height:20px;color:blue;--x:red,blue	rgb(255, 0, 0), rgb(0, 0, 255)
+110 [[\"--x\",\"<color>#\",false,\"red\"]]  | font-size:10px;line-height:20px;color:blue;--x:currentcolor , #fff	currentcolor, rgb(255, 255, 255)
+111 [[\"--x\",\"*\",false,\"x\"]]  | font-size:10px;line-height:20px;color:blue;--x:red	red
+112 [[\"--x\",\"*\",false,\"x\"]]  | font-size:10px;line-height:20px;color:blue;--x:  a   b  	a   b
+113 [[\"--x\",\"*\",false,\"x\"]]  | font-size:10px;line-height:20px;color:blue;--x:1em	1em
+114 [[\"--x\",\"*\",false,\"x\"]]  | font-size:10px;line-height:20px;color:blue;--x:	
+115 [[\"--x\",\"<length> | <percentage> | auto\",false,\"auto\"]]  | font-size:10px;line-height:20px;color:blue;--x:1em	10px
+116 [[\"--x\",\"<length> | <percentage> | auto\",false,\"auto\"]]  | font-size:10px;line-height:20px;color:blue;--x:5%	5%
+117 [[\"--x\",\"<length> | <percentage> | auto\",false,\"auto\"]]  | font-size:10px;line-height:20px;color:blue;--x:auto	auto
+118 [[\"--x\",\"<length> | <percentage> | auto\",false,\"auto\"]]  | font-size:10px;line-height:20px;color:blue;--x:none	auto
+119 [[\"--x\",\"<integer> | <number>\",false,\"1\"]]  | font-size:10px;line-height:20px;color:blue;--x:1.5	1.5
+120 [[\"--x\",\"<integer> | <number>\",false,\"1\"]]  | font-size:10px;line-height:20px;color:blue;--x:1	1
+121 [[\"--x\",\"<integer> | <number>\",false,\"1\"]]  | font-size:10px;line-height:20px;color:blue;--x:calc(1.6)	2
+122 [[\"--x\",\"<number> | <integer>\",false,\"1\"]]  | font-size:10px;line-height:20px;color:blue;--x:1.5	1.5
+123 [[\"--x\",\"<number> | <integer>\",false,\"1\"]]  | font-size:10px;line-height:20px;color:blue;--x:1	1
+124 [[\"--x\",\"<number> | <integer>\",false,\"1\"]]  | font-size:10px;line-height:20px;color:blue;--x:calc(1.6)	1.6
+125 [[\"--x\",\"<color> | <custom-ident>\",false,\"red\"]]  | font-size:10px;line-height:20px;color:blue;--x:blue	rgb(0, 0, 255)
+126 [[\"--x\",\"<color> | <custom-ident>\",false,\"red\"]]  | font-size:10px;line-height:20px;color:blue;--x:x	x
+127 [[\"--x\",\"<custom-ident> | <color>\",false,\"red\"]]  | font-size:10px;line-height:20px;color:blue;--x:blue	blue
+128 [[\"--x\",\"<custom-ident> | <color>\",false,\"red\"]]  | font-size:10px;line-height:20px;color:blue;--x:#fff	rgb(255, 255, 255)
+129 [[\"--x\",\"<length>\",false,\"1px\"]]  | font-size:10px;line-height:20px;color:blue;--x:inherit	1px
+130 [[\"--x\",\"<length>\",false,\"1px\"]]  | font-size:10px;line-height:20px;color:blue;--x:initial	1px
+131 [[\"--x\",\"<length>\",false,\"1px\"]]  | font-size:10px;line-height:20px;color:blue;--x:unset	1px
+132 [[\"--x\",\"<length>\",false,\"1px\"]]  | font-size:10px;line-height:20px;color:blue;--x:revert	1px
+133 [[\"--x\",\"<length>\",false,\"1px\"]]  | font-size:10px;line-height:20px;color:blue;--x:var(--none)	1px
+134 [[\"--x\",\"<length>\",false,\"1px\"]]  | font-size:10px;line-height:20px;color:blue;--x:var(--none, 3em)	30px
+135 [[\"--x\",\"<length>\",false,\"1px\"]]  | font-size:10px;line-height:20px;color:blue;--x:var(--none, red)	1px
+136 [[\"--x\",\"<length>\",true,\"1px\"]] --x:2em;font-size:10px | font-size:30px	20px
+137 [[\"--x\",\"<length>\",true,\"1px\"]] --x:2em;font-size:10px | font-size:30px;--x:red	20px
+138 [[\"--x\",\"<length>\",false,\"1px\"]] --x:2em;font-size:10px | font-size:30px;--x:red	1px
+139 [[\"--x\",\"<length>\",false,\"1px\"]] --x:2em;font-size:10px | --x:inherit	20px
+140 [[\"--x\",\"<length>\",false,\"1px\"]] --x:2em;font-size:10px | --y:var(--x)	1px ; 1px
+141 [[\"--x\",\"<length>\",false,\"1px\"]] --x:2em;font-size:10px | --x:3em;--y:var(--x) 1em;font-size:20px	60px ; 60px 1em
+142 [[\"--x\",\"<length>\",false,\"1px\"]] font-size:10px | --x:3em;font-size:var(--x)	1px ; 10px
+143 [[\"--x\",\"<length>\",false,\"1px\"]] font-size:10px | --x:3em;font-size:var(--x, 7px)	1px ; 10px
+144 [[\"--x\",\"<length>\",true,\"1px\"]] font-size:10px;--x:5px | --x:3em;font-size:var(--x, 7px)	5px ; 10px
+145 [[\"--x\",\"<length>\",false,\"1px\"]] font-size:10px | --x:3em;--y:var(--x);--z:var(--x) var(--y);font-size:var(--y)	1px ; 10px ;  ; 
+146 [[\"--x\",\"<length>\",false,\"1px\"]] font-size:10px | --x:3em;font-size:var(--none, var(--x))	1px ; 10px
+147 [[\"--x\",\"<length>\",false,\"1px\"]] font-size:10px | --x:3em;--y:4px;font-size:var(--y, var(--x))	12px ; 4px
+148 [[\"--x\",\"<length>\",false,\"1px\"]] font-size:10px | --x:3vw;font-size:var(--x)	24px ; 24px
+149 [[\"--x\",\"<length>\",false,\"1px\"]] font-size:10px | --x:2lh;line-height:var(--x)	1px ; normal
+150 [[\"--x\",\"<length>\",false,\"1px\"]] font-size:10px;line-height:15px | --x:2em;line-height:var(--x)	20px ; 20px
+151 [[\"--x\",\"<length>\",false,\"1px\"]] font-size:10px;line-height:15px | --x:2em;font-weight:calc(400 + 100 * sign(var(--x)))	20px ; 500
+152 [[\"--x\",\"<number>\",false,\"1\"]] font-size:10px | --x:calc(600 * sign(1em - 1px));font-weight:var(--x)	600 ; 600
+153 [[\"--x\",\"<number>\",false,\"1\"]] font-size:10px | --x:calc(2 * sign(1em - 1px));font-size:calc(10px * var(--x))	1 ; 10px
+154 [[\"--x\",\"<color>\",false,\"red\"]] color:lime | --x:currentcolor;color:var(--x)	currentcolor ; rgb(0, 255, 0)
+155 [[\"--x\",\"<color>\",true,\"red\"]] color:lime;--x:currentcolor | color:blue	currentcolor ; rgb(0, 0, 255)
+156 [[\"--x\",\"<color>\",false,\"red\"]] color:lime | --x:currentcolor;color:blue;background:var(--x)	currentcolor ; rgb(0, 0, 255)
+157 [[\"--x\",\"<color>\",false,\"red\"]] color:lime | --x:light-dark(red,blue);color-scheme:dark	rgb(0, 0, 255)
+158 [[\"--x\",\"<color>\",false,\"red\"]] color:lime | --x:light-dark(red,blue);--s:dark;color-scheme:var(--s)	rgb(0, 0, 255)
+159 [[\"--x\",\"<length>\",false,\"1px\"]]  | zoom:2;font-size:10px;--x:2em;width:var(--x);height:20px	20px ; 20px ; 20px
+160 [[\"--x\",\"<length>\",false,\"1px\"]] zoom:2 | zoom:2;font-size:10px;--x:2px;width:var(--x);height:2px	2px ; 2px ; 2px
+161 [[\"--x\",\"<length>\",false]]  | --x:red;width:var(--x, 5px)	red ; 784px
+162 [[\"--x\",\"<length>\",false,\"1em\"]]  | --y:1	
+163 [[\"--x\",\"*\",false]] --x:3 | --y:var(--x, 4)	 ; 4
+164 [[\"--x\",\"*\",true]] --x:3 | --y:var(--x, 4)	3 ; 3
+165 [[\"--x\",\"<length>\",false,\"4px\"]] --x:3px | --y:var(--x, 4)	4px ; 4px
+166 [[\"--x\",\"<length>\",false,\"4px\"],[\"--x\",\"<color>\",false,\"red\"]]  | --y:var(--x, 4)	rgb(255, 0, 0) ; rgb(255, 0, 0)
+167 [[\"--x\",\"<length>\",false,\"4px\"],[\"--x\",\"<color>\",false]]  | --y:var(--x, 4)	4px ; 4px
+168 [[\"--x\",\"<length>\",false,\"red\"]]  | --x:3px	3px
+169 [[\"--x\",\"<foo>\",false,\"3px\"]] --x:7px | --y:1	7px
+170 [[\"--x\",\"\",false,\"3px\"]] --x:7px | --y:1	7px
+171 [[\"--x\",\"<length>\",false,\"var(--y)\"]] --x:7px | --y:1px	7px
+172 [[\"--x\",\"<length>\",false,\"calc(1px + 2px)\"]] --x:7px | --y:1px	3px
+173 [[\"--x\",\"*\",false,\"calc(1px + 2px) var(--y)\"]] --x:7px | --y:1px	7px
+174 [[\"--x\",\"<length> \",false,\"3px\"]] --x:7px | --y:1	3px
+175 [[\"--x\",\"<length>\",\"maybe\",\"3px\"]] --x:7px | --y:1	7px

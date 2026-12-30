@@ -1,0 +1,265 @@
+import jsvm
+import jslib
+import net::fetch
+import net::url
+import std::testing
+
+// What each address answers: `status type|text`, "" for a network that is down.
+fn answer_at(path: String) String {
+    match path {
+        "/page", "/page.html", "/page.png" => return "200 text/html|<!doctype html><body>in"
+        "/svg", "/svg.svg" => {
+            return "200 image/svg+xml|<svg xmlns='http://www.w3.org/2000/svg' width='40' height='20'/>"
+        }
+        "/lost.gif" => {
+            return "404 image/gif|<svg xmlns='http://www.w3.org/2000/svg' width='40' height='20'/>"
+        }
+        "/bin" => return "200 application/octet-stream|x"
+        "/red" => {
+            return "200 text/html|<!doctype html><body style='margin:0;height:100vh;background:red' onmousedown='parent.log.push(event.clientX)'>"
+        }
+        "/gone", "/gone.gif" => return "404 text/html|<!doctype html><body>gone"
+        "/empty" => return "204 text/html|"
+        _ => return ""
+    }
+}
+
+struct Theatre {
+    template: Tab,
+    tab: Tab,
+    now: f64,
+    // What was asked for: `path as kind`.
+    asked: List<String>,
+}
+
+const LISTENS: String = "<script>log=[];for(const t of ['load','error'])document.addEventListener(t,e=>log.push(e.type+(e.target.id||'')),true);onload=()=>log.push('window')</script>"
+
+fn Theatre.of(markup: String) Theatre {
+    let template: Tab = Tab.template(jslib::template())
+    // The order of a page and its frames is Chromium's only when no turn is cut short by a slow
+    // machine.
+    var tab: Tab = template.open(TabOptions{ turn_ms: 1e9, .. })
+    let now: f64 = tab.page.clock.origin + 60000.0
+    tab->navigate(tab.page.frame, "http://a.test/", "", NavigationKind.Push)
+    var t = Theatre{ template: own template, tab: own tab, now: now, asked: List<String>.new() }
+    t->play(markup)
+    return t
+}
+
+fn (t: mut Theatre)->play(markup: String) {
+    for _ in 0..<12 {
+        for it in t.tab->take_io() {
+            match it {
+                IoRequest.Fetch => {
+                    let address: url::Url = it.request.ask.url
+                    let id: u32 = it.request.id
+                    if it.request.frame == t.tab.page.frame && it.request.navigation {
+                        t->serve(
+                            id,
+                            address,
+                            "200 text/html|<!doctype html><body>${LISTENS}${markup}",
+                        )
+                    } else {
+                        let path: String = address.pathname()
+                        t.asked->push("${path[1..]} as ${it.request.resource_type}")
+                        t->serve(id, address, answer_at(path))
+                    }
+                }
+                _ => {}
+            }
+        }
+        t.now += 20.0
+        t.tab->run_tasks(t.template, t.now)
+        t.tab->render(t.now)
+    }
+}
+
+fn (t: mut Theatre)->serve(id: u32, address: url::Url, what: String) {
+    if what == "" {
+        t.tab->finish(IoEvent.Failed{ id: id, text: "net::ERR_FAILED" })
+        return
+    }
+    let bar: usize = what.index_of("|") ?? 0
+    var answer: fetch::Answer = answer_as(address, what[4..<bar])
+    answer.status = u16.parse(what[..<3]) ?? 0
+    t.tab->finish(IoEvent.Head{ id: id, answer: own answer })
+    t.tab->finish(IoEvent.Body{ id: id, bytes: List<u8>.from(what[(bar + 1)..].bytes()) })
+    t.tab->finish(IoEvent.End{ id: id })
+}
+
+fn (t: mut Theatre)->says(script: String) String {
+    let seen: jsvm::Value!jsvm::Thrown = t.tab.vm->evaluate(mut t.tab.page, script, "")
+    if seen.error != null {
+        return "threw"
+    }
+    return t.tab.vm.text(seen).clone()
+}
+
+const TELLS: String = "(()=>{const e=document.querySelector('object,embed'),r=e.getBoundingClientRect(),d=e.contentDocument;return [r.width+'x'+r.height,frames.length,d===undefined?'-':d?d.URL.slice(13)||d.URL:'none',document.body.innerText.trim(),log.splice(0).join(' ')].join('|')})()"
+
+// The size, the frames, the document, the text, the events; and what was asked for.
+fn object_told(markup: String) String {
+    var t = Theatre.of(markup)
+    return "${t->says(TELLS)}|${t.asked.join(", ")}"
+}
+
+// All as Chromium 145 has it, but for the letters of tests: 8 by 16 px.
+test "an address that is a document" {
+    testing::expect(
+        object_told("<object data=/page><b>f</b></object>")
+        == "300x150|1|/page||load window|page as document",
+    )
+    testing::expect(object_told("<embed src=/page>") == "300x150|1|-||load window|page as document")
+    testing::expect(
+        object_told("<object data=/page type='TEXT/HTML; charset=x' width=50 height=60></object>")
+        == "50x60|1|/page||load window|page as document",
+    )
+    testing::expect(
+        object_told("<object data=/svg></object>") == "40x20|1|/svg||load window|svg as document",
+    )
+    testing::expect(
+        object_told("<embed src=/svg.svg>") == "40x20|1|-||load window|svg.svg as document",
+    )
+    testing::expect(
+        object_told("<object type=text/html><b>f</b></object>")
+        == "300x150|1|about:blank||load window|",
+    )
+}
+
+test "an address that is a picture" {
+    testing::expect(
+        object_told("<object data='${SMALL_PNG}'>f</object>") == "3x2|0|none||load window|",
+    )
+    testing::expect(object_told("<embed src='${SMALL_PNG}'>") == "3x2|0|-||load window|")
+    testing::expect(
+        object_told("<div style='display:none'><object data='${SMALL_PNG}'></object></div>")
+        == "0x0|0|none||load window|",
+    )
+    testing::expect(object_told("<object type=image/gif>f</object>") == "0x0|0|none||window|")
+    // What only calls itself one.
+    testing::expect(
+        object_told("<object data=/page.png>f</object>")
+        == "300x150|1|/page.png||window load|page.png as image, page.png as document",
+    )
+    testing::expect(
+        object_told("<embed src=/page.png>") == "0x0|0|-||error window|page.png as image",
+    )
+}
+
+test "nothing to show" {
+    testing::expect(object_told("<object><b>f</b></object>") == "8x16|0|none|f|window|")
+    testing::expect(object_told("<embed>") == "0x0|0|-||window|")
+    testing::expect(
+        object_told("<object data=/none><b>f</b></object>")
+        == "8x16|0|none|f|error window|none as document",
+    )
+    testing::expect(
+        object_told("<object data=/gone.gif><b>f</b></object>")
+        == "8x16|0|none|f|window error|gone.gif as image, gone.gif as document",
+    )
+    testing::expect(
+        object_told("<object data=/none.png><b>f</b></object>")
+        == "8x16|0|none|f|error window|none.png as image",
+    )
+    // One that came, and still isn't there.
+    testing::expect(
+        object_told("<object data=/lost.gif>f</object>")
+        == "8x16|0|none|f|error window|lost.gif as image",
+    )
+    testing::expect(
+        object_told("<embed src=/lost.gif>") == "40x20|0|-||load window|lost.gif as image",
+    )
+    testing::expect(object_told("<embed src=/gone>") == "300x150|1|-||load window|gone as document")
+    testing::expect(
+        object_told("<embed src=/none.png>") == "0x0|0|-||error window|none.png as image",
+    )
+    for what in [
+        "data=/a.pdf",
+        "data=/page type=foo/bar",
+        "data=/page classid=x:y",
+        "data='javascript:1'",
+    ] {
+        testing::expect(
+            object_told("<object ${what}><b>f</b></object>") == "8x16|0|none|f|error window|",
+        )
+    }
+    testing::expect(object_told("<embed src=/a.pdf>") == "300x150|0|-||window|")
+    // Neither is there to show: the frame stays as it was.
+    testing::expect(
+        object_told("<object data=/bin>f</object>")
+        == "300x150|1|about:blank||window|bin as document",
+    )
+    testing::expect(
+        object_told("<object data=/empty>f</object>")
+        == "300x150|1|about:blank||window|empty as document",
+    )
+}
+
+test "a frame whose answer is no document holds nothing back" {
+    for path in ["/empty", "/bin"] {
+        var t = Theatre.of("<iframe src=${path}></iframe>")
+        testing::expect(t->says("log.join(' ')") == "window")
+    }
+}
+
+test "an object that has no box loads when it gets one" {
+    var t = Theatre.of("<object id=o data=/page style='display: none'></object>")
+    testing::expect(t->says(TELLS) == "0x0|0|none||window")
+    testing::expect(t.asked.len() == 0)
+    t->says("o.style.display = ''")
+    t->play("")
+    testing::expect(t->says(TELLS) == "300x150|1|/page||loado")
+    // Hiding it again leaves the frame.
+    t->says("o.style.display = 'none'")
+    t->play("")
+    testing::expect(t->says(TELLS) == "0x0|1|/page||")
+    // What stands within one that shows something has none.
+    t = Theatre.of("<object id=o data=/page><embed id=e src=/svg></object>")
+    testing::expect(t.asked.join(", ") == "page as document")
+    t = Theatre.of("<object id=o data=/gone><embed id=e src=/svg></object>")
+    testing::expect(t.asked.join(", ") == "gone as document, svg as document")
+    testing::expect(t->says("log.join(' ')") == "erroro window loade")
+    t = Theatre.of("<object id=o data=/none.png><embed id=e src=/svg></object>")
+    testing::expect(t->says("log.join(' ')") == "erroro loade window")
+}
+
+test "an object changes what it shows" {
+    var t = Theatre.of("<object id=o data=/page><b>f</b></object>")
+    t->says("log.length = 0; o.data = '/page.html'")
+    t->play("")
+    testing::expect(t->says(TELLS) == "300x150|1|/page.html||loado")
+    t->says("o.data = '${SMALL_PNG}'")
+    t->play("")
+    testing::expect(t->says(TELLS) == "3x2|0|none||loado")
+    t->says("o.data = '/none'")
+    t->play("")
+    testing::expect(t->says(TELLS) == "8x16|0|none|f|erroro")
+    t->says("o.data = '/svg'")
+    t->play("")
+    testing::expect(t->says(TELLS) == "40x20|1|/svg||loado")
+    testing::expect(t->says("o.getSVGDocument().documentElement.localName") == "svg")
+    t->says("o.removeAttribute('data')")
+    t->play("")
+    testing::expect(t->says(TELLS) == "8x16|0|none|f|")
+    t->says("o.data = '/page'; o.remove()")
+    t->play("")
+    testing::expect(t->says("log.length + ' ' + frames.length") == "0 0")
+    testing::expect(t.tab.page.objects.elements.len() == 0)
+}
+
+test "what an object shows is painted, and hears of the mouse" {
+    var t = Theatre.of(
+        "<style>body{margin:0}object,embed{display:block}</style><object data=/red width=30 height=20></object><embed src=/red width=30 height=20><object data='${SMALL_PNG}' width=30 height=20></object>",
+    )
+    t->says("log.length = 0")
+    let shown: Picture = t.tab->paint(Paint{ .. })
+    testing::expect(shown.at(25, 10) == RED)
+    testing::expect(shown.at(25, 30) == RED)
+    testing::expect(shown.at(2, 42) == RED)
+    testing::expect(shown.at(35, 10) != RED)
+    for y in [10.0, 30.0] {
+        t.tab->mouse(MouseKind.Down, Point{ x: 7.0, y: y }, 0, 1, 1, 0)
+        t.tab->mouse(MouseKind.Up, Point{ x: 7.0, y: y }, 0, 0, 1, 0)
+    }
+    testing::expect(t->says("log.join()") == "7,7")
+}

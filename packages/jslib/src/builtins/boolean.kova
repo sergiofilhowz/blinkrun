@@ -1,0 +1,42 @@
+import jsvm
+
+// `Boolean`.
+
+pub fn install_boolean(vm: mut Vm) {
+    class_of(mut vm, "Boolean", 1, boolean_constructor, jsvm::Intrinsic.BooleanPrototype)
+    let p: Value = vm.intrinsic(jsvm::Intrinsic.BooleanPrototype)
+    method(mut vm, p, "toString", 0, boolean_to_string)
+    method(mut vm, p, "valueOf", 0, boolean_value_of)
+}
+
+fn boolean_constructor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let b: Value = jsvm::Value.boolean(vm.truthy(vm.arg(args, 0)))
+    if args.new_target.is_undefined() {
+        return b
+    }
+    let which: jsvm::Intrinsic = jsvm::Intrinsic.BooleanPrototype
+    let proto: Value = try vm->prototype_for(mut host, args.new_target, which)
+    return vm->primitive_object(proto, b)
+}
+
+fn this_boolean(vm: mut Vm, args: Args, name: String) Value!Thrown {
+    if args.this.is_boolean() {
+        return args.this
+    }
+    if args.this.is_object() {
+        let v: Value = vm.primitive_of(args.this)
+        if v.is_boolean() {
+            return v
+        }
+    }
+    return wrong_this(mut vm, name, "Boolean")
+}
+
+fn boolean_to_string(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    let b: Value = try this_boolean(mut vm, args, "Boolean.prototype.toString")
+    return vm->string("${b.as_boolean()}")
+}
+
+fn boolean_value_of(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    return try this_boolean(mut vm, args, "Boolean.prototype.valueOf")
+}

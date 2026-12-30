@@ -1,0 +1,678 @@
+import net::url
+
+// Service workers. They belong to a context, not to a page: their realms lie in `Shared`, and run
+// in the turns of whichever page has it. Pages and workers tell each other by letters, addressed by
+// the number of the document: `page->page_number()`.
+
+pub struct Services {
+    pub registrations: List<ServiceRegistration> = List<ServiceRegistration>.new(),
+    pub versions: List<ServiceVersion> = List<ServiceVersion>.new(),
+    pub clients: List<ServiceClient> = List<ServiceClient>.new(),
+    // Realms to be made at the next turn.
+    pub starts: List<ServiceStart> = List<ServiceStart>.new(),
+    pub running: List<RunningService> = List<RunningService>.new(),
+    pub errands: List<Errand> = List<Errand>.new(),
+    // Registrations that a navigation went through, and when their scripts are looked at again.
+    pub looks: Map<u32, f64> = Map<u32, f64>.new(),
+    // Requests that service workers answer and nobody waits for any more.
+    pub stops: List<u32> = List<u32>.new(),
+    pub leaving: List<Leaving> = List<Leaving>.new(),
+    // Counts what documents were told.
+    pub told: u32 = 0,
+    pub sent: List<SentRequest> = List<SentRequest>.new(),
+    pub moves: List<ServiceMove> = List<ServiceMove>.new(),
+    // Shared workers: see workers_shared.kova. Their realms are in `running` too.
+    pub commons: List<CommonWorker> = List<CommonWorker>.new(),
+}
+
+// `client.navigate()`: who waits, which document is to go, and the id of the client that will come.
+pub struct ServiceMove {
+    pub asker: u32,
+    pub job: u32,
+    pub from: u32,
+    pub client: String,
+}
+
+pub struct ServiceRegistration {
+    pub id: u32,
+    pub origin: String,
+    // An address: what begins with it is under the registration.
+    pub scope: String,
+    pub via_cache: String,
+    // Numbers of versions, 0 for none.
+    pub installing: u32 = 0,
+    pub waiting: u32 = 0,
+    pub active: u32 = 0,
+    // Counts its changes, so that old news is known as such.
+    pub revision: u32 = 0,
+    // `unregister()`: it goes with the last page it controls.
+    pub is_gone: bool = false,
+    pub preloads: bool = false,
+    pub preload_header: String = "true",
+}
+
+// What a document was told, and when.
+pub struct Heard {
+    pub turn: u32,
+    pub word: ServiceWord,
+}
+
+// An `unregister()` that waits until the version before it is installed.
+pub struct Leaving {
+    pub registration: u32,
+    pub document: u32,
+    pub job: u32,
+}
+
+pub struct ServiceVersion {
+    pub id: u32,
+    pub registration: u32,
+    pub script: String,
+    pub is_module: bool,
+    // "parsed", "installing", "installed", "activating" or "activated". One that is "redundant" is
+    // no longer here.
+    pub state: String = "parsed",
+    // The number of its document, 0 until its realm is there.
+    pub document: u32 = 0,
+    // It listens to `fetch`.
+    pub answers: bool = false,
+    pub routes: List<ServiceRoute> = List<ServiceRoute>.new(),
+    // `skipWaiting()` was called.
+    pub skips: bool = false,
+    // How many of its events aren't over.
+    pub events: u32 = 0,
+    // What its script says, to tell whether another is the same, and the same of those it imported,
+    // by address.
+    pub text: String = "",
+    pub imports: Map<String, String> = Map<String, String>.new(),
+    // Who waits for it to be registered.
+    pub askers: List<ServiceAsker> = List<ServiceAsker>.new(),
+}
+
+// A call of `register()` or `update()`, by the number of its document and that of the call in
+// there.
+pub struct ServiceAsker {
+    pub document: u32,
+    pub job: u32,
+}
+
+// A document, or a worker, that a service worker may know of.
+pub struct ServiceClient {
+    pub document: u32,
+    // Made up when somebody asks.
+    pub id: String = "",
+    pub origin: String,
+    pub address: String,
+    pub kind: String,
+    pub frame_kind: String,
+    // The version that answers its requests, 0 for none.
+    pub controller: u32 = 0,
+    pub focused: bool = false,
+    // The address that registrations are matched with.
+    pub place: String = "",
+    // Grows with each window that gets the focus, 0 for one that never had it.
+    pub focus_turn: u32 = 0,
+}
+
+pub struct ServiceStart {
+    pub version: u32,
+    pub address: url::Url,
+    pub referrer: url::Url,
+    // `update()`: a script that says the same as before ends it.
+    pub compares: bool,
+}
+
+pub struct RunningService {
+    // Or the number of a shared worker.
+    pub version: u32,
+    pub ended: bool,
+    pub tab: Tab,
+}
+
+// A request of a service worker, and the tab whose `io` it left with.
+pub struct SentRequest {
+    pub id: u32,
+    pub tab: u32,
+}
+
+// What a service worker has to do.
+pub enum Errand {
+    Install {
+        version: u32,
+    },
+    Activate {
+        version: u32,
+    },
+    Message {
+        version: u32,
+        parcel: Parcel,
+        origin: String,
+        // The document it comes from.
+        from: u32,
+    },
+    Fetch {
+        version: u32,
+        request: FetchRequest,
+        // The document that waits for the answer.
+        to: u32,
+        // The document that asks or is left, and the id of the one that will come of a navigation.
+        from: u32,
+        next: String,
+    },
+}
+
+// A version as documents see it.
+pub struct ServiceSeen {
+    pub version: u32 = 0,
+    pub script: String = "",
+    pub state: String = "",
+}
+
+pub struct RegistrationSeen {
+    pub id: u32,
+    pub revision: u32,
+    pub scope: String,
+    pub via_cache: String,
+    pub installing: ServiceSeen,
+    pub waiting: ServiceSeen,
+    pub active: ServiceSeen,
+}
+
+// What a service worker, or the browser for it, tells a document.
+pub enum ServiceWord {
+    // `register()` or `update()` is done.
+    Registered {
+        job: u32,
+        seen: RegistrationSeen,
+    },
+    Refused {
+        job: u32,
+        // Of the `DOMException`, or "TypeError".
+        name: String,
+        message: String,
+    },
+    Unregistered {
+        job: u32,
+        found: bool,
+    },
+    // `updatefound`.
+    Found {
+        seen: RegistrationSeen,
+    },
+    // A version has another state.
+    Changed {
+        seen: RegistrationSeen,
+        version: u32,
+        state: String,
+    },
+    Controlled {
+        by: ServiceSeen,
+    },
+    Message {
+        from: ServiceSeen,
+        parcel: Parcel,
+        origin: String,
+    },
+    // `client.navigate()`, and what came of it: the number of the new document, 0 for none that may
+    // be shown.
+    Navigate {
+        to: url::Url,
+    },
+    Moved {
+        job: u32,
+        document: u32,
+    },
+    // The request is not for the service worker: it goes over the network after all.
+    Passed {
+        request: FetchRequest,
+    },
+    // The service worker answered a navigation with a redirect: its document asks for the next
+    // address, which may have another one.
+    Onward {
+        request: FetchRequest,
+    },
+    // What came for a request.
+    Served {
+        event: IoEvent,
+    },
+}
+
+fn (e: Errand).version() u32 {
+    match e {
+        Errand.Install => return e.version
+        Errand.Activate => return e.version
+        Errand.Message => return e.version
+        Errand.Fetch => return e.version
+    }
+}
+
+// ---- finding ------------------------------------------------------------------------------------------------------------
+
+fn (s: Services).registration_at(id: u32) ?usize {
+    return s.registrations.index_where(fn(it: ServiceRegistration) bool {
+        return it.id == id
+    })
+}
+
+fn (s: Services).version_at(id: u32) ?usize {
+    return s.versions.index_where(fn(it: ServiceVersion) bool {
+        return it.id == id
+    })
+}
+
+fn (s: Services).client_at(document: u32) ?usize {
+    return s.clients.index_where(fn(it: ServiceClient) bool {
+        return it.document == document
+    })
+}
+
+fn (s: Services).running_at(version: u32) ?usize {
+    return s.running.index_where(fn(it: RunningService) bool {
+        return it.version == version && !it.ended
+    })
+}
+
+fn (s: Services).state_of(version: u32) String {
+    let at: ?usize = s.version_at(version)
+    if at == null {
+        return "redundant"
+    }
+    return s.versions[at].state.clone()
+}
+
+fn (s: Services).seen_version(version: u32) ServiceSeen {
+    let at: ?usize = s.version_at(version)
+    if at == null {
+        return ServiceSeen{ .. }
+    }
+    return ServiceSeen{
+        version: version,
+        script: s.versions[at].script.clone(),
+        state: s.versions[at].state.clone(),
+    }
+}
+
+fn (s: Services).seen(at: usize) RegistrationSeen {
+    let it: ServiceRegistration = s.registrations[at]
+    return RegistrationSeen{
+        id: it.id,
+        revision: it.revision,
+        scope: it.scope.clone(),
+        via_cache: it.via_cache.clone(),
+        installing: s.seen_version(it.installing),
+        waiting: s.seen_version(it.waiting),
+        active: s.seen_version(it.active),
+    }
+}
+
+// The registration with the longest scope that an address is under.
+fn (s: Services).covering(address: String, origin: String) ?usize {
+    var found: ?usize = null
+    for i, it in s.registrations {
+        if it.is_gone || !it.is_known() || it.origin != origin || !address.starts_with(it.scope) {
+            continue
+        }
+        if found == null || s.registrations[found].scope.len() < it.scope.len() {
+            found = i
+        }
+    }
+    return found
+}
+
+// The version that controls what begins at an address, 0 for none.
+fn (p: Page).active_for(address: url::Url) u32 {
+    let at: ?usize = p.shared.services.covering(address.href(), p.origin.serialize())
+    if at == null {
+        return 0
+    }
+    return p.shared.services.registrations[at].active
+}
+
+// Before its first script has run a registration doesn't exist for anybody.
+fn (r: ServiceRegistration).is_known() bool {
+    return r.installing != 0 || r.waiting != 0 || r.active != 0
+}
+
+// Whether it has requests or messages to deal with: nobody takes its place before that.
+fn (s: Services).is_busy(version: u32) bool {
+    let at: ?usize = s.version_at(version)
+    if at != null && s.versions[at].events > 0 {
+        return true
+    }
+    for it in s.errands {
+        if it.version() == version {
+            return true
+        }
+    }
+    return false
+}
+
+// An event of a version is over: what waited for that happens now.
+fn (p: mut Page)->event_over(version: u32) {
+    let at: ?usize = p.shared.services.version_at(version)
+    if at == null {
+        return
+    }
+    p.shared.services.versions[at].events -= 1
+    let registration: u32 = p.shared.services.versions[at].registration
+    let from: ?usize = p.shared.services.registration_at(registration)
+    if from == null || p.shared.services.versions[at].events > 0 {
+        return
+    }
+    if p.shared.services.registrations[from].is_gone {
+        p->clear_registration(registration, false)
+    } else {
+        p->try_activate(registration)
+    }
+}
+
+fn (s: Services).controls_any(version: u32) bool {
+    return (
+        s.clients.index_where(fn(it: ServiceClient) bool {
+            return it.controller == version
+        })
+        != null
+    )
+}
+
+// ---- clients ------------------------------------------------------------------------------------------------------------
+
+// The document begins: from now on service workers may know of it, and the active one of its
+// address controls it.
+fn (p: mut Page)->enter_client(id: String) {
+    let around: ?url::Origin = p.embedder_origin
+    let inherits: bool = !p.address.is_http() && around != null && around.is_same(p.origin)
+    if inherits {
+        p.data.view.controller = p.embedder_controller
+    }
+    if !p.address.is_http() && p.address.scheme() != "blob" && p.data.view.controller == 0 {
+        // Of those without an address of the web only the documents of `srcdoc` are clients, and
+        // only with a service worker around them.
+        return
+    }
+    let origin: String = p.origin.serialize()
+    let address: String = p.address.href().clone()
+    let document: u32 = p->page_number()
+    var controller: u32 = 0
+    if p.is_worker() {
+        // It comes from the page that made the worker.
+        controller = p.data.view.controller
+    } else if inherits {
+        controller = p.embedder_controller
+    } else {
+        let at: ?usize = p.shared.services.covering(address, origin)
+        if at != null {
+            controller = p.shared.services.registrations[at].active
+        }
+    }
+    p.data.view.controller = controller
+    let kind: String
+    let frame_kind: String
+    if p.data.scope.common != 0 {
+        kind = "sharedworker"
+        frame_kind = "none"
+    } else if p.is_worker() {
+        kind = "worker"
+        frame_kind = "none"
+    } else if p.has_parent {
+        kind = "window"
+        frame_kind = "nested"
+    } else {
+        kind = "window"
+        frame_kind = "top-level"
+    }
+    p.shared.services.clients->push(
+        ServiceClient{
+            document: document,
+            id: id.clone(),
+            origin: own origin,
+            address: own address,
+            kind: own kind,
+            frame_kind: own frame_kind,
+            controller: controller,
+            focused: !p.is_worker() && p.has_tab_focus(),
+            place: p.client_place(),
+            ..
+        },
+    )
+    if id != "" {
+        p->end_move(id, document)
+    }
+}
+
+fn (p: Page).client_place() String {
+    if p.data.place != "" {
+        return p.data.place.clone()
+    }
+    return p.address.href().clone()
+}
+
+// The focus of the tab came to this document, or left it, or moves among its frames.
+pub fn (p: mut Page)->client_focus_changed() {
+    let at: ?usize = p.shared.services.client_at(p.data.number)
+    if p.data.number == 0 || at == null {
+        return
+    }
+    p.shared.services.clients[at].focused = p.has_tab_focus()
+    if p.input.focus.is_here {
+        p.shared.services.clients[at].focus_turn = p.shared->take_id()
+    }
+}
+
+// The document that a service worker sent on its way is there.
+fn (p: mut Page)->end_move(client: String, document: u32) {
+    let at: ?usize = p.shared.services.moves.index_where(fn(it: ServiceMove) bool {
+        return it.client == client
+    })
+    if at != null {
+        let it: ServiceMove = p.shared.services.moves->remove_at(at)
+        p->tell_document(it.asker, ServiceWord.Moved{ job: it.job, document: document })
+    }
+}
+
+// The document goes: what waited for that happens now.
+fn (p: mut Page)->leave_client() {
+    let document: u32 = p.data.number
+    let at: ?usize = p.shared.services.client_at(document)
+    if document == 0 || at == null {
+        return
+    }
+    let version: u32 = p.shared.services.clients[at].controller
+    p.shared.services.clients->remove_at(at)
+    p->client_left(version)
+}
+
+// A version controls one client less: the next one may take its place, or its registration go.
+fn (p: mut Page)->client_left(version: u32) {
+    let place: ?usize = p.shared.services.version_at(version)
+    if place == null {
+        return
+    }
+    let registration: u32 = p.shared.services.versions[place].registration
+    let from: ?usize = p.shared.services.registration_at(registration)
+    if from == null {
+        return
+    }
+    if p.shared.services.registrations[from].is_gone {
+        p->clear_registration(registration, false)
+    } else {
+        p->try_activate(registration)
+    }
+}
+
+// Its id, 36 characters that say nothing.
+fn (p: mut Page)->uuid_of_client(document: u32) String {
+    let at: ?usize = p.shared.services.client_at(document)
+    if at == null {
+        return ""
+    }
+    if p.shared.services.clients[at].id == "" {
+        let made: String = p->crypto_random_uuid()
+        p.shared.services.clients[at].id = own made
+    }
+    return p.shared.services.clients[at].id.clone()
+}
+
+// ---- telling -------------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->tell_document(document: u32, word: own ServiceWord) {
+    p.shared.services.told += 1
+    let heard = Heard{ turn: p.shared.services.told, word: own word }
+    p.shared.mail->push(Letter.Service{ to: document, heard: own heard })
+}
+
+// Tells all documents of the origin of a registration, and its service workers.
+fn (p: mut Page)->tell_all_of(registration: u32, word: ServiceWord) {
+    let at: ?usize = p.shared.services.registration_at(registration)
+    if at == null {
+        return
+    }
+    let origin: String = p.shared.services.registrations[at].origin.clone()
+    var to = List<u32>.new()
+    for it in p.shared.services.versions {
+        if it.registration == registration && it.document != 0 {
+            to->push(it.document)
+        }
+    }
+    for it in p.shared.services.clients {
+        if it.origin == origin {
+            to->push(it.document)
+        }
+    }
+    for document in to {
+        p->tell_document(document, word.clone())
+    }
+}
+
+// Gives a version its next state and tells everybody.
+fn (p: mut Page)->change_version(version: u32, state: String) {
+    let at: ?usize = p.shared.services.version_at(version)
+    if at == null {
+        return
+    }
+    p.shared.services.versions[at].state = state.clone()
+    let registration: u32 = p.shared.services.versions[at].registration
+    let from: ?usize = p.shared.services.registration_at(registration)
+    if from == null {
+        return
+    }
+    p.shared.services.registrations[from].revision += 1
+    let seen: RegistrationSeen = p.shared.services.seen(from)
+    p->tell_all_of(
+        registration,
+        ServiceWord.Changed{ seen: seen, version: version, state: state.clone() },
+    )
+}
+
+// ---- from one state to the next ---------------------------------------------------------------------------------------------------
+
+// The waiting version takes over, if the one before it has nobody left or need not be asked.
+fn (p: mut Page)->try_activate(registration: u32) {
+    let at: ?usize = p.shared.services.registration_at(registration)
+    if at == null {
+        return
+    }
+    let it: ServiceRegistration = p.shared.services.registrations[at].clone()
+    if it.waiting == 0 || it.is_gone {
+        return
+    }
+    let place: ?usize = p.shared.services.version_at(it.waiting)
+    let skips: bool = place != null && p.shared.services.versions[place].skips
+    if it.active != 0 && !skips && p.shared.services.controls_any(it.active) {
+        return
+    }
+    if it.active != 0 && p.shared.services.is_busy(it.active) {
+        // It is asked again when that is over, `activate` too.
+        return
+    }
+    p.shared.services.registrations[at].waiting = 0
+    p.shared.services.registrations[at].active = it.waiting
+    if it.active != 0 {
+        p->change_version(it.active, "redundant")
+        p->end_service(it.active)
+    }
+    p->change_version(it.waiting, "activating")
+    if it.active != 0 {
+        p->hand_clients(it.active, it.waiting)
+    }
+    p.shared.services.errands->push(Errand.Activate{ version: it.waiting })
+}
+
+// The clients of one version get another.
+fn (p: mut Page)->hand_clients(from: u32, to: u32) {
+    var changed = List<u32>.new()
+    for it in mut p.shared.services.clients {
+        if it.controller == from {
+            it.controller = to
+            changed->push(it.document)
+        }
+    }
+    let by: ServiceSeen = p.shared.services.seen_version(to)
+    for document in changed {
+        p->tell_document(document, ServiceWord.Controlled{ by: by.clone() })
+    }
+}
+
+// Nobody needs the registration any more: its versions end. `unregister()` itself (`is_asked`)
+// doesn't wait for what they have to do.
+fn (p: mut Page)->clear_registration(registration: u32, is_asked: bool) {
+    let at: ?usize = p.shared.services.registration_at(registration)
+    if at == null {
+        return
+    }
+    let it: ServiceRegistration = p.shared.services.registrations[at].clone()
+    if it.active != 0 && p.shared.services.controls_any(it.active) {
+        return
+    }
+    if it.active != 0 && !is_asked && p.shared.services.is_busy(it.active) {
+        return
+    }
+    p.shared.services.registrations[at].installing = 0
+    p.shared.services.registrations[at].waiting = 0
+    p.shared.services.registrations[at].active = 0
+    for version in [it.installing, it.waiting, it.active] {
+        if version != 0 {
+            p->change_version(version, "redundant")
+            p->end_service(version)
+        }
+    }
+    p.shared.services.registrations->keep_where(fn(other: ServiceRegistration) bool {
+        return other.id != registration
+    })
+}
+
+fn (p: mut Page)->end_service(version: u32) {
+    p.shared.services.errands->keep_where(fn(it: Errand) bool {
+        return it.version() != version
+    })
+    let at: ?usize = p.shared.services.running_at(version)
+    if at != null {
+        p.shared.services.running[at].ended = true
+    } else if p.data.service.version == version {
+        // It ends itself: its tab isn't in the list while it runs.
+        p.data.scope.closing = true
+    }
+    p.shared.services.versions->keep_where(fn(it: ServiceVersion) bool {
+        return it.id != version
+    })
+}
+
+// A version that never came to work, or did not manage to install.
+fn (p: mut Page)->drop_version(registration: u32, version: u32) {
+    let at: ?usize = p.shared.services.registration_at(registration)
+    if at != null && p.shared.services.registrations[at].installing == version {
+        p.shared.services.registrations[at].installing = 0
+        p->change_version(version, "redundant")
+    }
+    p->end_service(version)
+    // The next one may have begun, or wait for its turn.
+    let next: ?usize = p.shared.services.versions.index_where(fn(it: ServiceVersion) bool {
+        return it.registration == registration && it.id != version
+    })
+    if next != null {
+        return
+    }
+    p.shared.services.registrations->keep_where(fn(it: ServiceRegistration) bool {
+        return it.id != registration || it.is_known()
+    })
+}

@@ -1,0 +1,68 @@
+import jsvm
+
+// `%ArrayIteratorPrototype%` and the methods that make its iterators, for arrays and typed arrays.
+
+fn install_array_iterator(vm: mut Vm) {
+    let p: Value = vm.intrinsic(jsvm::Intrinsic.ArrayIteratorPrototype)
+    method(mut vm, p, "next", 0, array_iterator_next)
+    vm->set_intrinsic(jsvm::Intrinsic.ArrayIteratorNext, own_value(vm, p, K_NEXT))
+    tag(mut vm, p, "Array Iterator")
+}
+
+pub fn array_iterator(vm: mut Vm, o: Value, kind: i32) Value {
+    let p: Value = vm.intrinsic(jsvm::Intrinsic.ArrayIteratorPrototype)
+    let values: [3]Value = [o, jsvm::Value.int(0), jsvm::Value.int(kind)]
+    return with_values(mut vm, p, C_ARRAY_ITERATOR, values)
+}
+
+fn array_keys(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = try this_object(mut vm, mut host, args)
+    return array_iterator(mut vm, o, KIND_KEYS)
+}
+
+fn array_values(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = try this_object(mut vm, mut host, args)
+    return array_iterator(mut vm, o, KIND_VALUES)
+}
+
+fn array_entries(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = try this_object(mut vm, mut host, args)
+    return array_iterator(mut vm, o, KIND_ENTRIES)
+}
+
+fn array_iterator_next(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let it: Value = args.this
+    if vm.internal_class(it) != C_ARRAY_ITERATOR {
+        return wrong_receiver(mut vm, mut host, "Array Iterator.prototype.next", it)
+    }
+    let o: Value = vm.internal(it, 0)
+    if o.is_undefined() {
+        return vm->iterator_result(UNDEFINED, true)
+    }
+    let at: Value = vm.internal(it, 1)
+    let k: f64 = at.as_number()
+    let length: f64
+    if vm.typed_array_kind(o) != null {
+        if vm.view_is_out_of_bounds(o) {
+            return out_of_bounds(mut vm, "Array Iterator.prototype.next")
+        }
+        length = f64(vm.view_length(o))
+    } else {
+        length = try length_of(mut vm, mut host, o)
+    }
+    if k >= length {
+        vm->set_internal(it, 0, UNDEFINED)
+        return vm->iterator_result(UNDEFINED, true)
+    }
+    vm->set_internal(it, 1, jsvm::Value.number(k + 1.0))
+    let kind: i32 = vm.internal(it, 2).as_int()
+    if kind == KIND_KEYS {
+        return vm->iterator_result(at, false)
+    }
+    let v: Value = try item_at(mut vm, mut host, o, k)
+    if kind == KIND_VALUES {
+        return vm->iterator_result(v, false)
+    }
+    let pair: Value = vm->array([at, v])
+    return vm->iterator_result(pair, false)
+}

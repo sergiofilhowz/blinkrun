@@ -1,0 +1,99 @@
+// The code of `eval` and of functions made of text.
+
+// What the code of an `eval` may do, by where the call stands.
+pub struct Surroundings {
+    // A call of `eval` by its name: the code sees the variables around it. Else it is global code.
+    pub direct: bool = false,
+    pub strict: bool = false,
+    pub new_target: bool = false,
+    pub super_property: bool = false,
+    pub super_call: bool = false,
+    // In the value of a class's field: there is no `arguments`.
+    pub in_field: bool = false,
+    // The private names of the classes around the call, with their `#`.
+    pub private_names: List<String> = List<String>.new(),
+}
+
+// Compiles the text of an `eval`.
+pub fn compile_eval(source: String, url: String, around: Surroundings) Code!SyntaxError {
+    var p: Parser = Parser.new(source, false, false)
+    p.eval = true
+    p.direct_eval = around.direct
+    p.new_target = around.new_target
+    p.super_property = around.super_property
+    p.super_call = around.super_call
+    var flags: u32 = FN_TOP | FN_SIMPLE
+    if around.strict {
+        p.strict = true
+        flags |= FN_STRICT
+    }
+    p->open_program(flags, SCOPE_EVAL)
+    let body: u32 = p->statement_list(true)
+    if p.tok != TK_END {
+        p->unexpected()
+    }
+    p.functions[0].body = body
+    p->close_scope()
+    if !p.failed {
+        p->resolve_outside(around)
+    }
+    if p.failed {
+        return p.syntax_error()
+    }
+    return try (own p).generate(url, Options{ .. })
+}
+
+// Names that the text itself doesn't declare.
+fn (p: mut Parser)->resolve_outside(around: Surroundings) {
+    for u in p.uses.clone() {
+        let name: String = p.name_text(u.name)
+        let at: u32 = p.nodes[usize(u.node)].pos
+        if name.starts_with("#") && u.name != W_PRIVATE_CONSTRUCTOR {
+            if !around.private_names.contains(name) {
+                p->fail(at, "Private field '${name}' must be declared in an enclosing class")
+                return
+            }
+        }
+        if u.name == W_ARGUMENTS && around.in_field {
+            p->fail(
+                at,
+                "'arguments' is not allowed in class field initializer or static initialization block",
+            )
+            return
+        }
+        if around.direct {
+            p.nodes[usize(u.node)].flags |= NF_DYNAMIC
+        }
+    }
+}
+
+// Compiles a text that is one function and nothing else, as `Function` puts it together: running it
+// gives the function.
+pub fn compile_function(source: String, url: String) Code!SyntaxError {
+    var p: Parser = Parser.new(source, false, false)
+    p->open_program(FN_TOP | FN_SIMPLE, SCOPE_SCRIPT)
+    var flags: u32 = FN_DECLARATION
+    for p.tok != TK_LPAREN && !p.failed {
+        if p.name == W_ASYNC && p.tok == TK_NAME {
+            flags |= FN_ASYNC
+        } else if p.tok == TK_STAR {
+            flags |= FN_GENERATOR
+        }
+        p->next()
+    }
+    let base: usize = p.waiting.len()
+    let name: u32 = p->intern_text("anonymous")
+    let f: u32 = p->function_rest(flags, name, 0)
+    if p.tok != TK_END {
+        p->unexpected()
+    }
+    let value: u32 = p->new_node(E_FUNCTION, 0, f, 0, 0)
+    p.waiting->push(p->new_node(S_EXPRESSION, 0, value, 0, 0))
+    p.functions[0].body = p->take_list(base)
+    p->close_scope()
+    p->refuse_private_names()
+    if p.failed {
+        return p.syntax_error()
+    }
+    return try (own p).generate(url, Options{ .. })
+}

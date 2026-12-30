@@ -1,0 +1,77 @@
+import dom
+import jsvm
+import layout
+
+// `document.startViewTransition`. When its parts happen and how long they take is in
+// lib/view_transitions.js. Here is what the page does meanwhile: it stands behind pictures of its
+// old and its new state, so that every point of it is the root's.
+
+const TRANSITIONS_FILE: String = "view_transitions.js"
+
+pub fn (p: mut Page)->document_start_view_transition(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    callback_options: jsvm::Value,
+) jsvm::Value!jsvm::Thrown {
+    let document: jsvm::Value = p->wrap_node(mut vm, this)
+    let given: [4]jsvm::Value = [
+        document,
+        callback_options,
+        jsvm::Value.boolean(this == p.document && !p.is_departed()),
+        jsvm::Value.boolean(p.is_hidden),
+    ]
+    return try p->call_library(mut vm, TRANSITIONS_FILE, "start", given)
+}
+
+pub fn (p: mut Page)->document_active_view_transition(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+) jsvm::Value!jsvm::Thrown {
+    if p.covered == 0 {
+        return jsvm::NULL
+    }
+    let document: jsvm::Value = p->wrap_node(mut vm, this)
+    return try p->call_library(mut vm, TRANSITIONS_FILE, "activeOf", [document])
+}
+
+pub fn (p: mut Page)->internals_cover_page(vm: mut jsvm::Vm, types: jsvm::Value) !jsvm::Thrown {
+    let root: u32 = p.dom.document_element(p.document)
+    if types.is_null() {
+        p.covered = 0
+        if root != 0 {
+            p.node_states->set_view_transition(root, null)
+        }
+        return
+    }
+    p.covered = p.document
+    var names = List<dom::Atom>.new()
+    for i in 0..<vm.array_length(types) {
+        let name: String = try vm->to_text(mut p, vm.element(types, i))
+        names->push(p.dom.atoms->intern(name))
+    }
+    if root != 0 {
+        p.node_states->set_view_transition(root, own names)
+    }
+}
+
+// Another document of the window is not covered.
+fn (p: Page).is_covered() bool {
+    return p.covered != 0 && p.covered == p.document
+}
+
+fn (p: Page).probe_cover(at: Point, all: bool) Probe {
+    var probe = Probe{
+        at: layout::Point{ x: at.x, y: at.y },
+        pixel: pixel_at(layout::Point{ x: at.x * UNIT, y: at.y * UNIT }),
+        all: all,
+        first: Hit{ element: 0, text: 0, box: 0 },
+        elements: List<u32>.new(),
+        minds_layers: false,
+    }
+    let size: Size = p.inner_size()
+    let root: u32 = p.dom.document_element(p.document)
+    if root != 0 && at.x >= 0.0 && at.y >= 0.0 && at.x < size.width && at.y < size.height {
+        probe->found(root, 0, p.box(root))
+    }
+    return probe
+}

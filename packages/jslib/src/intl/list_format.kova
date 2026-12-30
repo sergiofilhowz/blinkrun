@@ -1,0 +1,120 @@
+import jsvm
+import jslib::builtins
+import text::intl
+
+// `Intl.ListFormat` and `Intl.DisplayNames`.
+
+fn install_list_format(vm: mut Vm, at: Installer) {
+    let p: Value = at.class(mut vm, C_LIST_FORMAT, 0, list_format_constructor)
+    builtins::method(mut vm, p, "resolvedOptions", 0, list_format_resolved)
+    builtins::method(mut vm, p, "format", 1, list_format_format)
+    builtins::method(mut vm, p, "formatToParts", 1, list_format_to_parts)
+    builtins::tag(mut vm, p, "Intl.ListFormat")
+}
+
+fn list_format_constructor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    try check_new(mut vm, args, C_LIST_FORMAT)
+    let proto: Value = try new_prototype(mut vm, mut host, args, C_LIST_FORMAT)
+    let asked: List<String> = try requested_locales(mut vm, mut host, vm.arg(args, 0))
+    let bag: Value = try options_object(mut vm, vm.arg(args, 1))
+    let options: String = try read_options(mut vm, mut host, "ListFormat", bag)
+    let request: String = request_text(LISTS, asked, options)
+    return try with_formatter(mut vm, proto, C_LIST_FORMAT, request)
+}
+
+fn list_format_resolved(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let f: Value = try receiver(mut vm, mut host, args, C_LIST_FORMAT, "resolvedOptions")
+    let place: usize = try formatter_of(mut vm, f)
+    return resolved_at(mut vm, place)
+}
+
+fn list_format_format(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let f: Value = try receiver(mut vm, mut host, args, C_LIST_FORMAT, "format")
+    let items: List<String> = try texts_of(mut vm, mut host, vm.arg(args, 0))
+    let place: usize = try formatter_of(mut vm, f)
+    return vm->string(list_at(vm, place, items).text)
+}
+
+fn list_format_to_parts(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let f: Value = try receiver(mut vm, mut host, args, C_LIST_FORMAT, "formatToParts")
+    let items: List<String> = try texts_of(mut vm, mut host, vm.arg(args, 0))
+    let place: usize = try formatter_of(mut vm, f)
+    let out: intl::Formatted = list_at(vm, place, items)
+    return parts_array(mut vm, out, "", false)
+}
+
+fn list_at(vm: Vm, place: usize, items: []String) intl::Formatted {
+    let kept: jsvm::Formatter = vm.library.formatters[place].formatter
+    match kept {
+        jsvm::Formatter.Lists => return kept.list.formatted(items)
+        _ => return intl::Formatted{ text: "", parts: List<intl::Part>.new() }
+    }
+}
+
+// `StringListFromIterable`.
+fn texts_of(vm: mut Vm, host: mut Host, v: Value) List<String>!Thrown {
+    var out = List<String>.new()
+    if v.is_undefined() {
+        return out
+    }
+    var it: builtins::Iter = try builtins::iterate(mut vm, mut host, v)
+    for {
+        let item: ?Value = try builtins::next_item(mut vm, mut host, mut it)
+        if item == null {
+            return out
+        }
+        if !item.is_string() {
+            let shown: String = builtins::shown(mut vm, mut host, item)
+            let e: Thrown = vm->throw_type("Iterable yielded ${shown} which is not a string")
+            return builtins::close_with(mut vm, mut host, it, e)
+        }
+        out->push(vm.text(item))
+    }
+}
+
+// ---- DisplayNames ----------------------------------------------------------------------
+
+fn install_display_names(vm: mut Vm, at: Installer) {
+    let p: Value = at.class(mut vm, C_DISPLAY_NAMES, 2, display_names_constructor)
+    builtins::method(mut vm, p, "resolvedOptions", 0, display_names_resolved)
+    builtins::method(mut vm, p, "of", 1, display_names_of)
+    builtins::tag(mut vm, p, "Intl.DisplayNames")
+}
+
+fn display_names_constructor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    try check_new(mut vm, args, C_DISPLAY_NAMES)
+    let proto: Value = try new_prototype(mut vm, mut host, args, C_DISPLAY_NAMES)
+    let asked: List<String> = try requested_locales(mut vm, mut host, vm.arg(args, 0))
+    let bag: Value = vm.arg(args, 1)
+    if !bag.is_object() {
+        return vm->throw_type("invalid_argument")
+    }
+    let options: String = try read_options(mut vm, mut host, "DisplayNames", bag)
+    let request: String = request_text(NAMES, asked, options)
+    return try with_formatter(mut vm, proto, C_DISPLAY_NAMES, request)
+}
+
+fn display_names_resolved(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let f: Value = try receiver(mut vm, mut host, args, C_DISPLAY_NAMES, "resolvedOptions")
+    let place: usize = try formatter_of(mut vm, f)
+    return resolved_at(mut vm, place)
+}
+
+fn display_names_of(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let f: Value = try receiver(mut vm, mut host, args, C_DISPLAY_NAMES, "of")
+    let code: String = try vm->to_text(mut host, vm.arg(args, 0))
+    let place: usize = try formatter_of(mut vm, f)
+    let kept: jsvm::Formatter = vm.library.formatters[place].formatter
+    var name: ?String!intl::IntlError = null
+    match kept {
+        jsvm::Formatter.Names => name = kept.names.of(code)
+        _ => {}
+    }
+    if name.error != null {
+        return thrown(mut vm, name.error)
+    }
+    if name == null {
+        return jsvm::UNDEFINED
+    }
+    return vm->string(name)
+}

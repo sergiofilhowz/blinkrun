@@ -1,0 +1,234 @@
+import dom::names
+import jsvm
+
+// What a drop does by itself in a field or an editor: what was dragged comes in where the mouse is,
+// and leaves where it was when that can be edited too. Blink's `DragController::ConcludeEditDrag`.
+
+// Whether text, a link or markup that is dragged could be put in at a point. Not where it is taken
+// from.
+fn (p: Page).takes_words(at: Point) bool {
+    let it: TransferState = p.transfer(p.input.drag.transfer)
+    var fits = false
+    for kind in TARGET_ORDER {
+        fits = fits || it.find(kind) != null
+    }
+    if !fits {
+        return false
+    }
+    let node: u32 = p.pointed(at)
+    if node == 0 {
+        return false
+    }
+    if p.is_text_field(node) {
+        if p.is_fixed(node) {
+            return false
+        }
+    } else if !p.is_editable(node) {
+        return false
+    }
+    return !p.is_over_selection(at)
+}
+
+// Whether what is selected goes from its old place, which only an editable one lets it. Control
+// asks for a copy.
+fn (p: Page).moves_words(m: PointerInput) bool {
+    if (m.modifiers & MODIFIER_CONTROL) != 0 {
+        return false
+    }
+    let field: u32 = p.focused_field()
+    if field != 0 {
+        return !p.is_fixed(field)
+    }
+    return p.edited_host() != 0
+}
+
+fn (p: mut Page)->drop_words(vm: mut jsvm::Vm, m: PointerInput) {
+    p->ensure_layout()
+    let node: u32 = p.pointed(m.at)
+    if node == 0 {
+        return
+    }
+    let root: u32 = p.root_pressed(node)
+    let is_field: bool = p.is_text_field(root)
+    let place: Position = p.pointed_place(m.at, root)
+    if root == p.document || place.node == 0 {
+        return
+    }
+    let source: TransferState = p.transfer(p.input.drag.transfer)
+    var text: String = source.text("text/plain")
+    if text == "" {
+        text = source.text("text/uri-list")
+    }
+    if !p->ask_text_input(mut vm, root, text) || !p.input.drag.is_on {
+        return
+    }
+    let moves: bool = p.moves_words(m)
+    let is_rich: bool = !is_field && p.is_richly_editable(root)
+    if !is_rich && text == "" {
+        return
+    }
+    p->close_step()
+    let steps: usize = p.input.undo.done.len()
+    let at: Position
+    if moves {
+        let held: ?Position = p->take_dragged(mut vm, place)
+        if held == null {
+            return
+        }
+        at = held
+        p->close_step()
+    } else {
+        at = place
+    }
+    let was_removed: bool = p.input.undo.done.len() > steps
+    if !p.is_in_page(root) || !p.input.drag.is_on {
+        return
+    }
+    if p.input.focus.node != root && p.is_focusable(root) {
+        p->set_focus(mut vm, root, FocusAsk{ .. })
+    }
+    p->choose(at, at)
+    if is_field {
+        p->drop_in_field(mut vm, root, text)
+    } else {
+        p->drop_rich(mut vm, node, root, text, is_rich)
+    }
+    let last: usize = p.input.undo.done.len()
+    if was_removed && last > steps + 1 {
+        // One Ctrl+Z puts it back.
+        p.input.undo.done[last - 1].follows = true
+    }
+    p->close_step()
+    p->reveal_caret(mut vm)
+}
+
+// Takes what is dragged from its place and tells where the drop is after that; null when a listener
+// didn't want it.
+fn (p: mut Page)->take_dragged(vm: mut jsvm::Vm, place: Position) ?Position {
+    let field: u32 = p.focused_field()
+    let by = Edit{ how: "deleteByDrag", .. }
+    if field != 0 {
+        let now: FieldSelection = p.field_selection(field)
+        if now.start == now.end {
+            return place
+        }
+        if !p->ask_before_input(mut vm, field, by.how, null, null, jsvm::NULL) {
+            return null
+        }
+        p->change_field(mut vm, field, now.start, now.end, "", by)
+        if place.node == field && place.offset >= now.end {
+            return Position{ node: field, offset: place.offset - (now.end - now.start) }
+        }
+        return place
+    }
+    let host: u32 = p->enter_host()
+    let range: ?PlaceRange = p.chosen_range()
+    if range == null || range.is_empty() || host == 0 {
+        return place
+    }
+    let is_inside: bool = !p.is_text_field(place.node)
+    let held: u32
+    if is_inside {
+        held = p->hold_place(place)
+    } else {
+        held = 0
+    }
+    let asked: bool = p->ask_before_input(mut vm, host, by.how, null, range, jsvm::NULL)
+    if asked && p.edited_host() == host {
+        let from: EditStart = p->start_edit()
+        let left: Position = p->clear_chosen(mut vm, from)
+        p->finish_edit(mut vm, from, left, by)
+    }
+    // The words went from there with what held them: the editor around them hears how it ends.
+    if !p.is_in_page(p.input.drag.source) {
+        p.input.drag.source = host
+    }
+    let at: Position
+    if is_inside {
+        at = p->held_place(held)
+        p->let_go(held)
+    } else {
+        at = place
+    }
+    if !asked || !p.is_place(at) {
+        return null
+    }
+    return at
+}
+
+fn (p: mut Page)->drop_in_field(vm: mut jsvm::Vm, field: u32, text: String) {
+    if !p->ask_before_input(mut vm, field, "insertFromDrop", text, null, jsvm::NULL) {
+        return
+    }
+    if p.focused_field() != field {
+        return
+    }
+    let now: FieldSelection = p.field_selection(field)
+    let fits: String = p.fitting(field, text)
+    let by = Edit{ how: "insertFromDrop", data: fits.clone(), selects: true, .. }
+    p->change_field(mut vm, field, now.start, now.end, fits, by)
+}
+
+fn (p: mut Page)->drop_rich(vm: mut jsvm::Vm, node: u32, root: u32, text: String, is_rich: bool) {
+    let transfer: u32 = p->target_transfer(TransferAccess.Read)
+    let data: jsvm::Value = p->wrap_data_transfer(mut vm, transfer)
+    let range: ?PlaceRange = p.changed_range(0)
+    if (
+        p->ask_before_input(mut vm, node, "insertFromDrop", null, range, data)
+        && p.edited_host() == root
+    ) {
+        let source: TransferState = p.transfer(transfer)
+        let html: String = source.text("text/html")
+        let address: String = source.text("text/uri-list")
+        let fragment: u32
+        if is_rich && html != "" {
+            fragment = p->pasted_markup(mut vm, html)
+        } else if is_rich && address != "" {
+            fragment = p.dom->create_fragment(p.document)
+            let link: u32 = p->new_element(names::TAG_A)
+            p.dom->set_attribute(link, names::HREF, address.clone())
+            p->append_words(link, address, true)
+            p.dom->append(fragment, link)
+        } else {
+            fragment = p->pasted_words(text)
+        }
+        let by = Edit{ how: "insertFromDrop", selects: true, .. }
+        p->insert_fragment(mut vm, fragment, by, data, !is_rich || html == "")
+    }
+    p->close_transfer(transfer)
+}
+
+// ---- a place that is counted ---------------------------------------------------------------------------------------------
+
+// A place by the lines and characters before it, which stay when something is put in there.
+struct CountedPlace {
+    lines: u32,
+    offset: u32,
+}
+
+fn (p: Page).count_place(at: Position, root: u32) CountedPlace {
+    let line: Passage = p.passage_at(at, root)
+    var lines: u32 = 0
+    var before: ?Passage = p.passage_before(line, root)
+    for before != null {
+        lines += 1
+        before = p.passage_before(before, root)
+    }
+    return CountedPlace{ lines: lines, offset: p.offset_within(line, at) }
+}
+
+fn (p: Page).place_counted(it: CountedPlace, root: u32) Position {
+    var line: Passage = p.passage_at(Position{ node: root, offset: 0 }, root)
+    if !line.is_visible() {
+        // A block stands first.
+        line = p.passage_after(line, root) ?? own line
+    }
+    for _ in 0..<it.lines {
+        let next: ?Passage = p.passage_after(line, root)
+        if next == null {
+            break
+        }
+        line = next.clone()
+    }
+    return p.place_within(line, it.offset)
+}

@@ -1,0 +1,434 @@
+import jsvm
+import jslib::builtins
+
+// `Temporal.ZonedDateTime`.
+
+pub fn install_zoned(vm: mut Vm, temporal: Value) {
+    let k: Class = new_kind(mut vm, temporal, C_ZONED, 2, zoned_constructor, zoned_from)
+    builtins::method(mut vm, k.constructor, "compare", 2, zoned_compare)
+    let p: Value = k.prototype
+    builtins::getter(mut vm, p, "timeZoneId", zoned_zone_id)
+    field_getters(
+        mut vm,
+        p,
+        C_ZONED,
+        [
+            "calendarId",
+            "era",
+            "eraYear",
+            "year",
+            "month",
+            "monthCode",
+            "day",
+            "hour",
+            "minute",
+            "second",
+            "millisecond",
+            "microsecond",
+            "nanosecond",
+        ],
+    )
+    builtins::getter(mut vm, p, "epochMilliseconds", zoned_milliseconds)
+    builtins::getter(mut vm, p, "epochNanoseconds", zoned_nanoseconds)
+    field_getters(mut vm, p, C_ZONED, ["dayOfWeek", "dayOfYear", "weekOfYear", "yearOfWeek"])
+    builtins::getter(mut vm, p, "hoursInDay", zoned_hours_in_day)
+    field_getters(
+        mut vm,
+        p,
+        C_ZONED,
+        ["daysInWeek", "daysInMonth", "daysInYear", "monthsInYear", "inLeapYear"],
+    )
+    builtins::getter(mut vm, p, "offsetNanoseconds", zoned_offset_nanoseconds)
+    builtins::getter(mut vm, p, "offset", zoned_offset)
+    builtins::method(mut vm, p, "with", 1, zoned_with)
+    builtins::method(mut vm, p, "withCalendar", 1, zoned_with_calendar)
+    builtins::method(mut vm, p, "withPlainTime", 0, zoned_with_time)
+    builtins::method(mut vm, p, "withTimeZone", 1, zoned_with_zone)
+    builtins::method(mut vm, p, "add", 1, zoned_add)
+    builtins::method(mut vm, p, "subtract", 1, zoned_subtract)
+    builtins::method(mut vm, p, "until", 1, zoned_until)
+    builtins::method(mut vm, p, "since", 1, zoned_since)
+    builtins::method(mut vm, p, "round", 1, zoned_round)
+    builtins::method(mut vm, p, "equals", 1, zoned_equals)
+    builtins::method(mut vm, p, "toLocaleString", 0, builtins::needs_intl)
+    builtins::method(mut vm, p, "toString", 0, zoned_to_string)
+    builtins::method(mut vm, p, "toJSON", 0, zoned_to_json)
+    finish_kind(mut vm, k, C_ZONED)
+    builtins::method(mut vm, p, "startOfDay", 0, zoned_start_of_day)
+    builtins::method(mut vm, p, "getTimeZoneTransition", 1, zoned_transition)
+    builtins::method(mut vm, p, "toInstant", 0, zoned_to_instant)
+    builtins::method(mut vm, p, "toPlainDate", 0, zoned_to_date)
+    builtins::method(mut vm, p, "toPlainTime", 0, zoned_to_time)
+    builtins::method(mut vm, p, "toPlainDateTime", 0, zoned_to_date_time)
+}
+
+fn zoned_constructor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    try check_new(mut vm, args, C_ZONED)
+    let at: Span = try span_arg(mut vm, mut host, vm.arg(args, 0))
+    let id: Value = vm.arg(args, 1)
+    if !id.is_string() {
+        return fail_type(mut vm, "Time zone must be string")
+    }
+    let zone: ?TimeZone = zone_of(mut vm, vm.text(id))
+    if zone == null {
+        return fail(mut vm, "Unknown time zone identifier")
+    }
+    let c: Calendar = try calendar_arg(mut vm, vm.arg(args, 2))
+    return try constructed(mut vm, mut host, args, try new_zoned(mut vm, at, zone, c))
+}
+
+fn zoned_from(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: Value = vm.arg(args, 0)
+    let who: String = "Temporal.ZonedDateTime.from"
+    let z: Zoned = try to_zoned(mut vm, mut host, v, vm.arg(args, 1), who)
+    return try z.object(mut vm)
+}
+
+fn (z: Zoned).object(vm: mut Vm) Value!Thrown {
+    return try new_zoned(mut vm, z.at, z.zone, z.calendar)
+}
+
+fn zoned_arg(vm: mut Vm, host: mut Host, args: Args, i: u32) Zoned!Thrown {
+    return try to_zoned(mut vm, mut host, vm.arg(args, i), NO_OPTIONS, "")
+}
+
+fn zoned_compare(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let a: Zoned = try zoned_arg(mut vm, mut host, args, 0)
+    let b: Zoned = try zoned_arg(mut vm, mut host, args, 1)
+    return jsvm::Value.int(a.at.compare(b.at))
+}
+
+fn this_zoned(vm: mut Vm, host: mut Host, args: Args, name: String) Zoned!Thrown {
+    let v: Value = try receiver(mut vm, mut host, args, C_ZONED, name)
+    return zoned_of(vm, v)
+}
+
+fn zoned_zone_id(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let z: Zoned = try this_zoned(mut vm, mut host, args, "timeZoneId")
+    return vm->string(z.zone.id)
+}
+
+fn zoned_milliseconds(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let z: Zoned = try this_zoned(mut vm, mut host, args, "epochMilliseconds")
+    return z.at.milliseconds()
+}
+
+fn zoned_nanoseconds(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let z: Zoned = try this_zoned(mut vm, mut host, args, "epochNanoseconds")
+    return span_bigint(mut vm, z.at)
+}
+
+fn zoned_hours_in_day(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let z: Zoned = try this_zoned(mut vm, mut host, args, "hoursInDay")
+    let days: i64 = z.local(vm).days
+    if !is_date_in_limits(days) || !is_date_in_limits(days + 1) {
+        return date_out_of_range(mut vm)
+    }
+    let start: Span = z.zone.start_of_day(vm, days)
+    let end: Span = z.zone.start_of_day(vm, days + 1)
+    if !start.is_instant() || !end.is_instant() {
+        return fail(mut vm, "Nanoseconds out of range.")
+    }
+    return jsvm::Value.number((end - start).in_units(unit_span(HOUR)))
+}
+
+fn zoned_offset_nanoseconds(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let z: Zoned = try this_zoned(mut vm, mut host, args, "offsetNanoseconds")
+    return number(z.zone.offset(vm, z.at) * NANOS)
+}
+
+fn zoned_offset(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let z: Zoned = try this_zoned(mut vm, mut host, args, "offset")
+    return vm->string(offset_text(z.zone.offset(vm, z.at)))
+}
+
+fn zoned_with(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let z: Zoned = try this_zoned(mut vm, mut host, args, "with")
+    let v: Value = vm.arg(args, 0)
+    try check_bag(mut vm, mut host, v)
+    let c: Calendar = z.calendar
+    var f: Fields = c.fields_at(z.local(vm))
+    f.offset = z.zone.offset(vm, z.at) * NANOS
+    let wanted: u32 = F_DATE | F_TIME | F_OFFSET | F_PARTIAL
+    let bag: Fields = try read_fields(mut vm, mut host, v, c, wanted)
+    f->merge(c, bag)
+    let options: Value = try options_object(mut vm, vm.arg(args, 1), "disambiguation")
+    let who: String = "Temporal.ZonedDateTime.prototype.with"
+    let gap: usize = try disambiguation(mut vm, mut host, options, who)
+    let offsets: usize = try offset_option(mut vm, mut host, options, OFFSET_PREFER, who)
+    let reject: bool = try rejects(mut vm, mut host, options, who)
+    let local: Moment = try f.moment(mut vm, c, reject)
+    let at: Span = try place(
+        mut vm,
+        z.zone,
+        local,
+        Placing{
+            how: BY_OFFSET,
+            offset: f.offset ?? 0,
+            by_minutes: false,
+            gap: gap,
+            offsets: offsets,
+            starts_day: false,
+        },
+    )
+    return try new_zoned(mut vm, at, z.zone, c)
+}
+
+fn zoned_with_calendar(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let z: Zoned = try this_zoned(mut vm, mut host, args, "withCalendar")
+    let c: Calendar = try to_calendar(mut vm, vm.arg(args, 0))
+    return try new_zoned(mut vm, z.at, z.zone, c)
+}
+
+fn zoned_with_time(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let z: Zoned = try this_zoned(mut vm, mut host, args, "withPlainTime")
+    let days: i64 = z.local(vm).days
+    let v: Value = vm.arg(args, 0)
+    if v.is_undefined() {
+        return try new_zoned(mut vm, z.zone.start_of_day(vm, days), z.zone, z.calendar)
+    }
+    let time: i64 = try to_time(mut vm, mut host, v, NO_OPTIONS, "")
+    let local = Moment{ days: days, time: time }
+    if !local.is_in_limits() {
+        return date_out_of_range(mut vm)
+    }
+    let at: Span = try instant_in(mut vm, z.zone, local, COMPATIBLE)
+    return try new_zoned(mut vm, at, z.zone, z.calendar)
+}
+
+fn zoned_with_zone(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let z: Zoned = try this_zoned(mut vm, mut host, args, "withTimeZone")
+    let zone: TimeZone = try to_zone(mut vm, vm.arg(args, 0))
+    return try new_zoned(mut vm, z.at, zone, z.calendar)
+}
+
+fn zoned_add(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try zoned_plus(mut vm, mut host, args, "add")
+}
+
+fn zoned_subtract(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try zoned_plus(mut vm, mut host, args, "subtract")
+}
+
+fn zoned_plus(vm: mut Vm, host: mut Host, args: Args, name: String) Value!Thrown {
+    let z: Zoned = try this_zoned(mut vm, mut host, args, name)
+    let duration: Duration = try duration_arg(mut vm, mut host, args, name)
+    let bag: Value = try options_object(mut vm, vm.arg(args, 1), "overflow")
+    let who: String = "Temporal.ZonedDateTime.prototype.${name}"
+    let reject: bool = try rejects(mut vm, mut host, bag, who)
+    let at: Span = try z.after(mut vm, duration.internal(), reject)
+    return try new_zoned(mut vm, at, z.zone, z.calendar)
+}
+
+// `AddZonedDateTime`: the date moves on the wall clock, the time in exact hours.
+pub fn (z: Zoned).after(vm: mut Vm, d: Internal, reject: bool) Span!Thrown {
+    var at: Span = z.at
+    if d.date.sign() != 0 {
+        let local: Moment = z.local(vm)
+        let days: ?i64 = z.calendar.add(local.days, d.date, reject)
+        if days == null {
+            return date_out_of_range(mut vm)
+        }
+        let moved = Moment{ days: days, time: local.time }
+        if !moved.is_in_limits() {
+            return date_out_of_range(mut vm)
+        }
+        at = try instant_in(mut vm, z.zone, moved, COMPATIBLE)
+    }
+    return try checked_instant(mut vm, at + d.time)
+}
+
+fn zoned_until(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try zoned_way(mut vm, mut host, args, "until")
+}
+
+fn zoned_since(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try zoned_way(mut vm, mut host, args, "since")
+}
+
+fn zoned_way(vm: mut Vm, host: mut Host, args: Args, name: String) Value!Thrown {
+    let z: Zoned = try this_zoned(mut vm, mut host, args, name)
+    let other: Zoned = try zoned_arg(mut vm, mut host, args, 0)
+    try same_calendar(mut vm, z.calendar, other.calendar)
+    let bag: Value = try options_object(mut vm, vm.arg(args, 1), "largestUnit")
+    let since: bool = name == "since"
+    let who: String = "Temporal.ZonedDateTime.prototype.${name}"
+    let round: RoundTo = try difference_settings(
+        mut vm,
+        mut host,
+        bag,
+        since,
+        YEAR,
+        NANOSECOND,
+        HOUR,
+        who,
+    )
+    if round.largest <= DAY && !z.zone.equals(vm, other.zone) {
+        return fail(mut vm, "Timezones must be the same if unit is a day unit.")
+    }
+    let from: Origin = Origin.zoned(vm, z.calendar, z.at, z.zone)
+    let nowhere = Moment{ days: 0, time: 0 }
+    let out: Internal = try from.until(mut vm, nowhere, other.at, round)
+    // Days of a zone may be shorter than 24 hours: hours don't become days.
+    let largest: i32 = i32(round.largest <= DAY) * HOUR + i32(round.largest > DAY) * round.largest
+    return try difference_object(mut vm, out, largest, since)
+}
+
+fn zoned_round(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let z: Zoned = try this_zoned(mut vm, mut host, args, "round")
+    // The messages name the method that Chromium wrote first.
+    let who: String = "Temporal.PlainDateTime.prototype.round"
+    let round: RoundTo = try round_settings(mut vm, mut host, vm.arg(args, 0), DAY, who)
+    try check_day_increment(mut vm, round)
+    if round.smallest == NANOSECOND && round.increment == 1 {
+        return try z.object(mut vm)
+    }
+    let local: Moment = z.local(vm)
+    if round.smallest == DAY {
+        let start: Span = z.zone.start_of_day(vm, local.days)
+        let end: Span = z.zone.start_of_day(vm, local.days + 1)
+        if !start.is_instant() || !end.is_instant() {
+            return fail(mut vm, "Nanoseconds out of range.")
+        }
+        let done: Span = z.at - start
+        let half: i32 = (done + done).compare(end - start)
+        if done.sign() > 0 && round.mode.goes_up(false, half, true) {
+            return try new_zoned(mut vm, end, z.zone, z.calendar)
+        }
+        return try new_zoned(mut vm, start, z.zone, z.calendar)
+    }
+    return try z.rounded_to(mut vm, unit_span(round.smallest) * round.increment, round.mode)
+}
+
+// Rounds the time on the wall clock and keeps the offset if the zone still has it.
+fn (z: Zoned).rounded_to(vm: mut Vm, step: Span, mode: Rounding) Value!Thrown {
+    let local: Moment = z.local(vm)
+    let near: Moment = Moment.of_utc(Span.of(0, local.time).rounded(step, mode, false))
+    let at: Span = try place(
+        mut vm,
+        z.zone,
+        Moment{ days: local.days + near.days, time: near.time },
+        Placing{
+            how: BY_OFFSET,
+            offset: z.zone.offset(vm, z.at) * NANOS,
+            by_minutes: false,
+            gap: COMPATIBLE,
+            offsets: OFFSET_PREFER,
+            starts_day: false,
+        },
+    )
+    return try new_zoned(mut vm, at, z.zone, z.calendar)
+}
+
+fn zoned_equals(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let z: Zoned = try this_zoned(mut vm, mut host, args, "equals")
+    let other: Zoned = try zoned_arg(mut vm, mut host, args, 0)
+    let same: bool = z.at == other.at && z.zone.equals(vm, other.zone)
+    return jsvm::Value.boolean(same && z.calendar == other.calendar)
+}
+
+fn zoned_to_string(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let z: Zoned = try this_zoned(mut vm, mut host, args, "toString")
+    let bag: Value = try options_object(mut vm, vm.arg(args, 0), "calendarName")
+    let who: String = "Temporal.ZonedDateTime.prototype.toString"
+    let show: usize = try calendar_name(mut vm, mut host, bag, who)
+    let digits: i32 = try digits_option(mut vm, mut host, bag)
+    let offsets: [2]String = ["auto", "never"]
+    let offset: usize = try choice(mut vm, mut host, bag, "offset", offsets, 0, who)
+    let mode: Rounding = try rounding_mode(mut vm, mut host, bag, Rounding.Trunc, who)
+    let smallest: i32 = try unit_option(mut vm, mut host, bag, "smallestUnit", who)
+    let names: [3]String = ["auto", "never", "critical"]
+    let zone_name: usize = try choice(mut vm, mut host, bag, "timeZoneName", names, 0, who)
+    let style = TimeStyle{ digits: digits, mode: mode, smallest: smallest }
+    let p: Precision = try style.precision(mut vm)
+    let near: Span = z.at.rounded(p.step, mode, true)
+    if !near.is_instant() {
+        return fail(mut vm, "Nanoseconds out of range.")
+    }
+    return vm->string(z.text(vm, near, p.digits, offset == 0, zone_name, show))
+}
+
+fn (z: Zoned).text(
+    vm: Vm,
+    at: Span,
+    digits: i32,
+    shows_offset: bool,
+    zone_name: usize,
+    show: usize,
+) String {
+    let local: Moment = z.zone.local(vm, at)
+    var out = ""
+    push_date(mut out, local.days)
+    out->push('T')
+    push_time(mut out, local.time, digits)
+    if shows_offset {
+        out->append(rounded_offset(z.zone.offset(vm, at)))
+    }
+    if zone_name != 1 {
+        out->push('[')
+        if zone_name == 2 {
+            out->push('!')
+        }
+        out->append("${z.zone.id}]")
+    }
+    push_calendar(mut out, z.calendar, show)
+    return out
+}
+
+// An offset to the minute, as strings of RFC 9557 have it.
+pub fn rounded_offset(seconds: i64) String {
+    let near: Span = Span.of(seconds, 0).rounded(unit_span(MINUTE), Rounding.HalfExpand, false)
+    return offset_text(near.seconds)
+}
+
+fn zoned_to_json(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let z: Zoned = try this_zoned(mut vm, mut host, args, "toJSON")
+    return vm->string(z.text(vm, z.at, AUTO_DIGITS, true, 0, CALENDAR_AUTO))
+}
+
+fn zoned_start_of_day(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let z: Zoned = try this_zoned(mut vm, mut host, args, "startOfDay")
+    let at: Span = z.zone.start_of_day(vm, z.local(vm).days)
+    return try new_zoned(mut vm, at, z.zone, z.calendar)
+}
+
+fn zoned_transition(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let z: Zoned = try this_zoned(mut vm, mut host, args, "getTimeZoneTransition")
+    let bag: Value = try round_options(
+        mut vm,
+        vm.arg(args, 0),
+        "direction",
+        "Must specify a direction parameter.",
+    )
+    let who: String = "Temporal.ZonedDateTime.prototype.getTimeZoneTransition"
+    let names: [2]String = ["next", "previous"]
+    let direction: usize = try choice(mut vm, mut host, bag, "direction", names, 2, who)
+    if direction == 2 {
+        return vm->throw_range("Value undefined out of range for ${who} options property direction")
+    }
+    let at: ?Span = z.zone.change(vm, z.at, direction == 0)
+    if at == null {
+        return jsvm::NULL
+    }
+    return try new_zoned(mut vm, at, z.zone, z.calendar)
+}
+
+fn zoned_to_instant(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let z: Zoned = try this_zoned(mut vm, mut host, args, "toInstant")
+    return try new_instant(mut vm, z.at)
+}
+
+fn zoned_to_date(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let z: Zoned = try this_zoned(mut vm, mut host, args, "toPlainDate")
+    return try new_date(mut vm, z.local(vm).days, z.calendar)
+}
+
+fn zoned_to_time(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let z: Zoned = try this_zoned(mut vm, mut host, args, "toPlainTime")
+    return new_time(mut vm, z.local(vm).time)
+}
+
+fn zoned_to_date_time(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let z: Zoned = try this_zoned(mut vm, mut host, args, "toPlainDateTime")
+    return try new_date_time(mut vm, z.local(vm), z.calendar)
+}

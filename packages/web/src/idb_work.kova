@@ -1,0 +1,485 @@
+import jsvm
+import std
+import std::math
+
+// What requests of IndexedDB do when their turn comes.
+
+pub enum IdbWork {
+    Put {
+        store: u32,
+        // Null: the store makes one.
+        key: ?VaultKey,
+        value: Parcel,
+        indexed: List<IndexedKey>,
+        // Indexes that want to see the value with the key that the store makes, instead.
+        rules: List<IndexRule>,
+        // Fails when there is one with its key.
+        adds: bool,
+    },
+    Delete {
+        store: u32,
+        range: VaultRange,
+    },
+    Clear {
+        store: u32,
+    },
+    // `index` is 0 for the store itself.
+    Get {
+        store: u32,
+        index: u32,
+        range: VaultRange,
+        // Only the key of the record.
+        key_only: bool,
+    },
+    GetAll {
+        store: u32,
+        index: u32,
+        range: VaultRange,
+        // 0 for all.
+        count: u32,
+        direction: Direction,
+        what: Gather,
+    },
+    Count {
+        store: u32,
+        index: u32,
+        range: VaultRange,
+    },
+    // Moves a cursor on.
+    Walk {
+        cursor: u32,
+        steps: u32,
+        wanted: ?VaultKey,
+        wanted_primary: ?VaultKey,
+    },
+    // Fills an index that was made for a store with records.
+    Build {
+        store: u32,
+        index: u32,
+    },
+    DropStore {
+        store: u32,
+    },
+    DropIndex {
+        store: u32,
+        index: u32,
+    },
+}
+
+pub enum Gather implements std::Equality {
+    Values,
+    Keys,
+    Records,
+}
+
+pub enum Outcome {
+    Value {
+        value: jsvm::Value,
+    },
+    Failed {
+        name: String,
+        text: String,
+    },
+}
+
+// How an index gets its keys.
+pub struct IndexRule {
+    pub id: u32,
+    pub path: KeyPath,
+    pub multiple: bool,
+}
+
+fn outcome_of(value: jsvm::Value) Outcome {
+    return Outcome.Value{ value: value }
+}
+
+fn (p: mut Page)->do_work(vm: mut jsvm::Vm, t: u32, work: IdbWork) Outcome {
+    let at: ?usize = p.base_at(p.data.idb.transactions.at(t).base)
+    if at == null {
+        return outcome_of(jsvm::UNDEFINED)
+    }
+    match work {
+        IdbWork.Put => {
+            return p->do_put(
+                mut vm,
+                t,
+                at,
+                work.store,
+                VaultRecord{
+                    key: work.key.clone() ?? VaultKey{ bytes: List<u8>.new() },
+                    value: work.value.clone(),
+                    indexed: work.indexed.clone(),
+                },
+                work.rules,
+                work.adds,
+            )
+        }
+        IdbWork.Delete => {
+            p->do_delete(t, at, work.store, work.range)
+            return outcome_of(jsvm::UNDEFINED)
+        }
+        IdbWork.Clear => {
+            p->do_clear(t, at, work.store)
+            return outcome_of(jsvm::UNDEFINED)
+        }
+        IdbWork.Get => {
+            return p->do_get(mut vm, at, work.store, work.index, work.range, work.key_only)
+        }
+        IdbWork.GetAll => {
+            return p->do_get_all(
+                mut vm,
+                at,
+                work.store,
+                work.index,
+                work.range,
+                work.count,
+                work.direction,
+                work.what,
+            )
+        }
+        IdbWork.Count => {
+            let s: ?usize = p.shared.vault.databases[at].store_at(work.store)
+            if s == null {
+                return outcome_of(jsvm::Value.int(0))
+            }
+            let store: VaultStore = p.shared.vault.databases[at].stores[s]
+            let span: RowSpan = store.span(store.row_set(work.index), work.range)
+            return outcome_of(jsvm::Value.count(span.to - span.from))
+        }
+        IdbWork.Walk => {
+            return p->do_walk(
+                mut vm,
+                at,
+                work.cursor,
+                work.steps,
+                work.wanted.clone(),
+                work.wanted_primary.clone(),
+            )
+        }
+        IdbWork.Build => return p->build_index(mut vm, at, work.store, work.index)
+        IdbWork.DropStore => {
+            p->drop_store(t, at, work.store)
+            return outcome_of(jsvm::UNDEFINED)
+        }
+        IdbWork.DropIndex => {
+            p->drop_index(t, at, work.store, work.index)
+            return outcome_of(jsvm::UNDEFINED)
+        }
+    }
+}
+
+// Which rows an index has: null for the records themselves.
+fn (s: VaultStore).row_set(index: u32) ?usize {
+    if index == 0 {
+        return null
+    }
+    return s.index_at(index)
+}
+
+fn (p: mut Page)->do_put(
+    vm: mut jsvm::Vm,
+    t: u32,
+    at: usize,
+    id: u32,
+    given: own VaultRecord,
+    rules: List<IndexRule>,
+    adds: bool,
+) Outcome {
+    let place: ?usize = p.shared.vault.databases[at].store_at(id)
+    if place == null {
+        return outcome_of(jsvm::UNDEFINED)
+    }
+    var record: VaultRecord = own given
+    let next: u64 = p.shared.vault.databases[at].stores[place].next_key
+    if record.key.bytes.len() == 0 {
+        if next > LAST_KEY {
+            return Outcome.Failed{
+                name: "ConstraintError",
+                text: "Maximum key generator value reached.",
+            }
+        }
+        record.key = VaultKey.of_number(f64(next))
+        if rules.len() > 0 {
+            let path: KeyPath = p.shared.vault.databases[at].stores[place].path.clone()
+            let value: jsvm::Value = p->open_record(mut vm, record.value.clone(), record.key, path)
+            record.indexed = p->keys_of_clone(mut vm, value, rules)
+        }
+    }
+    let store: mut VaultStore = mut p.shared.vault.databases[at].stores[place]
+    let known: ?usize = store.record_at(record.key)
+    if adds && known != null {
+        return Outcome.Failed{
+            name: "ConstraintError",
+            text: "Key already exists in the object store.",
+        }
+    }
+    let conflict: ?String = store.conflict(record)
+    if conflict != null {
+        return Outcome.Failed{ name: "ConstraintError", text: not_unique(conflict) }
+    }
+    store->pass_key(record.key)
+    if store.next_key != next {
+        p->log_change(t, VaultUndo.KeyMade{ store: id, next: next })
+    }
+    let writer: mut VaultStore = mut p.shared.vault.databases[at].stores[place]
+    let old: ?VaultRecord
+    if known == null {
+        old = null
+    } else {
+        old = writer->take_record(known)
+    }
+    let key: VaultKey = record.key.clone()
+    writer->put_record(own record)
+    if old != null {
+        p->log_change(t, VaultUndo.RecordTaken{ store: id, record: own old })
+    }
+    p->log_change(t, VaultUndo.RecordPut{ store: id, key: key.clone() })
+    return outcome_of(value_of_key(mut vm, key))
+}
+
+fn not_unique(index: String) String {
+    return "Unable to add key to index '${index}': at least one key does not satisfy the uniqueness requirements."
+}
+
+fn (p: mut Page)->do_delete(t: u32, at: usize, id: u32, range: VaultRange) {
+    let place: ?usize = p.shared.vault.databases[at].store_at(id)
+    if place == null {
+        return
+    }
+    let span: RowSpan = p.shared.vault.databases[at].stores[place].span(null, range)
+    for i in (span.from..<span.to).reversed() {
+        let record: VaultRecord = p.shared.vault.databases[at].stores[place]->take_record(i)
+        p->log_change(t, VaultUndo.RecordTaken{ store: id, record: own record })
+    }
+}
+
+fn (p: mut Page)->do_clear(t: u32, at: usize, id: u32) {
+    let place: ?usize = p.shared.vault.databases[at].store_at(id)
+    if place == null {
+        return
+    }
+    let rows: StoreRows = p.shared.vault.databases[at].stores[place]->take_rows()
+    p->log_change(t, VaultUndo.Cleared{ store: id, rows: own rows })
+}
+
+// ---- reading ----------------------------------------------------------------------------------------------------------------------------
+
+// The value of a record, with its key in it when the store made that.
+fn (p: mut Page)->record_value(
+    vm: mut jsvm::Vm,
+    at: usize,
+    place: usize,
+    record: usize,
+) jsvm::Value {
+    let store: VaultStore = p.shared.vault.databases[at].stores[place]
+    let parcel: Parcel = store.records[record].value.clone()
+    let key: VaultKey = store.records[record].key.clone()
+    let path: KeyPath
+    if store.makes_keys {
+        path = store.path.clone()
+    } else {
+        path = KeyPath.None
+    }
+    return p->open_record(mut vm, own parcel, key, path)
+}
+
+// Opens a value, and puts the key at the path where it has none.
+fn (p: mut Page)->open_record(
+    vm: mut jsvm::Vm,
+    parcel: own Parcel,
+    key: VaultKey,
+    path: KeyPath,
+) jsvm::Value {
+    let value: jsvm::Value = p->open_parcel(mut vm, own parcel).value
+    match path {
+        KeyPath.One => {
+            // No getter of a script runs in a value that was cloned, so nothing is thrown.
+            let there: jsvm::Value!jsvm::Thrown = p->value_at(mut vm, value, path.path)
+            if there.error != null {
+                vm->take_exception()
+                return value
+            }
+            if there.is_hole() {
+                let done: !jsvm::Thrown = p->inject_key(mut vm, value, path.path, key)
+                if done.error != null {
+                    vm->take_exception()
+                }
+            }
+        }
+        _ => {}
+    }
+    return value
+}
+
+fn (p: mut Page)->keys_of_clone(
+    vm: mut jsvm::Vm,
+    value: jsvm::Value,
+    rules: []IndexRule,
+) List<IndexedKey> {
+    let keys: List<IndexedKey>!jsvm::Thrown = p->index_keys(mut vm, value, rules)
+    if keys.error != null {
+        vm->take_exception()
+        return List<IndexedKey>.new()
+    }
+    return keys
+}
+
+fn (p: mut Page)->do_get(
+    vm: mut jsvm::Vm,
+    at: usize,
+    id: u32,
+    index: u32,
+    range: VaultRange,
+    key_only: bool,
+) Outcome {
+    let place: ?usize = p.shared.vault.databases[at].store_at(id)
+    if place == null {
+        return outcome_of(jsvm::UNDEFINED)
+    }
+    let store: VaultStore = p.shared.vault.databases[at].stores[place]
+    let rows: ?usize = store.row_set(index)
+    let span: RowSpan = store.span(rows, range)
+    if span.from == span.to {
+        return outcome_of(jsvm::UNDEFINED)
+    }
+    if key_only {
+        return outcome_of(value_of_key(mut vm, store.row_primary(rows, span.from)))
+    }
+    let record: ?usize = store.row_record(rows, span.from)
+    if record == null {
+        return outcome_of(jsvm::UNDEFINED)
+    }
+    return outcome_of(p->record_value(mut vm, at, place, record))
+}
+
+fn (p: mut Page)->do_get_all(
+    vm: mut jsvm::Vm,
+    at: usize,
+    id: u32,
+    index: u32,
+    range: VaultRange,
+    count: u32,
+    direction: Direction,
+    what: Gather,
+) Outcome {
+    let list: jsvm::Value = vm->array([])
+    let place: ?usize = p.shared.vault.databases[at].store_at(id)
+    if place == null {
+        return outcome_of(list)
+    }
+    let rows: ?usize = p.shared.vault.databases[at].stores[place].row_set(index)
+    let picked: List<usize> = p.shared.vault.databases[at].stores[place].pick(
+        rows,
+        range,
+        count,
+        direction,
+    )
+    for i, row in picked {
+        let store: VaultStore = p.shared.vault.databases[at].stores[place]
+        let primary: VaultKey = store.row_primary(rows, row).clone()
+        let item: jsvm::Value
+        if what == Gather.Keys {
+            item = value_of_key(mut vm, primary)
+        } else {
+            let key: VaultKey = store.row_key(rows, row).clone()
+            let record: ?usize = store.row_record(rows, row)
+            let value: jsvm::Value
+            if record == null {
+                value = jsvm::UNDEFINED
+            } else {
+                value = p->record_value(mut vm, at, place, record)
+            }
+            if what == Gather.Values {
+                item = value
+            } else {
+                item = p->found_record(mut vm, own key, own primary, value)
+            }
+        }
+        vm->define(list, jsvm::Key.index(u32(i)), item, jsvm::PLAIN)
+    }
+    return outcome_of(list)
+}
+
+// The rows for `getAll` and its kind.
+fn (s: VaultStore).pick(
+    rows: ?usize,
+    range: VaultRange,
+    count: u32,
+    direction: Direction,
+) List<usize> {
+    var picked = List<usize>.new()
+    let span: RowSpan = s.span(rows, range)
+    let limit: usize
+    if count == 0 {
+        limit = span.to - span.from
+    } else {
+        limit = math::min(usize(count), span.to - span.from)
+    }
+    if direction == Direction.Next {
+        for i in 0..<limit {
+            picked->push(span.from + i)
+        }
+        return picked
+    }
+    if direction == Direction.Prev {
+        for i in 0..<limit {
+            picked->push(span.to - 1 - i)
+        }
+        return picked
+    }
+    var search = RowSearch{ direction: direction, .. }
+    for picked.len() < limit {
+        let row: ?usize = s.next_row(rows, range, search)
+        if row == null {
+            break
+        }
+        picked->push(row)
+        search.key = s.row_key(rows, row).clone()
+    }
+    return picked
+}
+
+// ---- stores and indexes -----------------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->build_index(vm: mut jsvm::Vm, at: usize, id: u32, index: u32) Outcome {
+    let place: ?usize = p.shared.vault.databases[at].store_at(id)
+    if place == null {
+        return outcome_of(jsvm::UNDEFINED)
+    }
+    let which: ?usize = p.shared.vault.databases[at].stores[place].index_at(index)
+    if which == null {
+        return outcome_of(jsvm::UNDEFINED)
+    }
+    let found: VaultIndex = p.shared.vault.databases[at].stores[place].indexes[which]
+    let rule = IndexRule{ id: index, path: found.path.clone(), multiple: found.multiple }
+    let name: String = found.name.clone()
+    let count: usize = p.shared.vault.databases[at].stores[place].records.len()
+    for i in 0..<count {
+        let value: jsvm::Value = p->record_value(mut vm, at, place, i)
+        let keys: List<IndexedKey> = p->keys_of_clone(mut vm, value, [rule])
+        if !p.shared.vault.databases[at].stores[place]->index_record(i, own keys) {
+            return Outcome.Failed{ name: "ConstraintError", text: not_unique(name) }
+        }
+    }
+    return outcome_of(jsvm::UNDEFINED)
+}
+
+fn (p: mut Page)->drop_store(t: u32, at: usize, id: u32) {
+    let place: ?usize = p.shared.vault.databases[at].store_at(id)
+    if place != null {
+        let data: VaultStore = p.shared.vault.databases[at].stores->remove_at(place)
+        p->log_change(t, VaultUndo.StoreDropped{ data: own data })
+    }
+}
+
+fn (p: mut Page)->drop_index(t: u32, at: usize, id: u32, index: u32) {
+    let place: ?usize = p.shared.vault.databases[at].store_at(id)
+    if place == null {
+        return
+    }
+    let which: ?usize = p.shared.vault.databases[at].stores[place].index_at(index)
+    if which != null {
+        let data: VaultIndex = p.shared.vault.databases[at].stores[place].indexes->remove_at(which)
+        p->log_change(t, VaultUndo.IndexDropped{ store: id, data: own data })
+    }
+}

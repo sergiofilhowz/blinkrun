@@ -1,0 +1,76 @@
+div ontransitionend	null window null document null
+body ontransitionend	null window null document null
+video ontransitionend	null window null document null
+div ontransitionstart	null window null document null
+body ontransitionstart	null window null document null
+video ontransitionstart	null window null document null
+div onfullscreenchange	null window undefined document null
+body onfullscreenchange	null window undefined document null
+video onfullscreenchange	null window undefined document null
+div onbeforematch	null window null document null
+body onbeforematch	null window null document null
+video onbeforematch	null window null document null
+div onencrypted	undefined window undefined document undefined
+body onencrypted	undefined window undefined document undefined
+video onencrypted	null window undefined document undefined
+div onfoo	undefined window undefined document undefined
+body onfoo	undefined window undefined document undefined
+video onfoo	undefined window undefined document undefined
+div onunhandledrejection	undefined window null document undefined
+body onunhandledrejection	null window null document undefined
+video onunhandledrejection	undefined window null document undefined
+div onreadystatechange	undefined window undefined document null
+body onreadystatechange	undefined window undefined document null
+video onreadystatechange	undefined window undefined document null
+div onsearch	null window null document null
+body onsearch	null window null document null
+video onsearch	null window null document null
+div onorientationchange	undefined window undefined document undefined
+body onorientationchange	undefined window undefined document undefined
+video onorientationchange	undefined window undefined document undefined
+transition transitionend	no
+transition webkitTransitionEnd	yes
+selectionchange	null document function window null
+selectionchange ran	document
+selectionchange gone	null document function
+selectionchange property	function document function
+body blur	function same true
+body blur ran	window undefined
+body blur removed	null
+frameset blur	function same true
+frameset blur ran	window undefined
+frameset blur removed	null
+two bodies	two
+two bodies after	null
+parsed	null no
+parsed moved	null no
+parsed set again	function 2
+inert	null no
+inert moved	null no
+inert set again	function 2
+made	null no
+made moved	null no
+made set again	function 2
+loose body	null window null
+loose property	function property
+leaves compiled	function here
+comes back compiled	function here
+leaves raw	null no
+comes back raw	null no
+namespace	property
+namespace_removed	function
+error text	function onerror(event, source, lineno, colno, error) {\nreturn 1\n}
+error text div	function onerror(event) {\nreturn 1\n}
+scope title3	missing
+scope click title3	found
+scope selectionchange title3	missing
+scope title4	missing
+scope click title4	found
+scope selectionchange title4	missing
+scope tagName	missing
+scope click tagName	found
+scope selectionchange tagName	missing
+scope createElement	missing
+scope click createElement	found
+scope selectionchange createElement	missing
+late	function onclick(event) {\nreturn 2\n}

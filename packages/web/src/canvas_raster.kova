@@ -1,0 +1,509 @@
+import gfx
+import gfx::raster
+import std::mem
+
+// The px of canvases and pictures, made from what was written down when somebody asks for them.
+
+const IDENTITY: raster::Matrix = raster::Matrix{ a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: 0.0, f: 0.0 }
+
+// Draws all that waits. The painter is there afterwards unless the canvas is blank or has no size.
+pub fn (p: mut Page)->rasterise(drawing: u32) {
+    let d: Drawing = p.graphics.canvas.drawings.at(drawing)
+    if d.log.steps.len() == 0 || d.width == 0 || d.height == 0 {
+        return
+    }
+    // Pictures first: they may be other canvases with something waiting.
+    for picture in d.log.pictures.clone() {
+        p->ready_picture(picture)
+    }
+    let taken: mut Drawing = mut p.graphics.canvas.drawings->at(drawing)
+    let fresh = DrawLog{ epoch: taken.log.epoch + 1, .. }
+    let log: DrawLog = mem::replace(mut taken.log, own fresh)
+    var painter: gfx::Painter = taken->take_painter()
+    var fonts: ?gfx::FontSystem = p->take_fonts()
+    p->replay(drawing, log, mut painter, mut fonts)
+    p->give_fonts(own fonts)
+    let done: mut Drawing = mut p.graphics.canvas.drawings->at(drawing)
+    done.painter = own painter
+    for picture in log.pictures {
+        p->drop_picture(picture)
+    }
+}
+
+// The painter with all that is drawn already, or a new one.
+fn (d: mut Drawing)->take_painter() gfx::Painter {
+    let known: ?gfx::Painter = mem::replace(mut d.painter, null)
+    if known != null {
+        return known
+    }
+    var made: gfx::Painter = gfx::Painter.new(d.width, d.height)
+    if d.opaque {
+        made->clear(gfx::BLACK)
+    }
+    return made
+}
+
+// What a drawing shows, as a surface of its own.
+fn (p: Page).surface_of_drawing(drawing: u32) gfx::Surface {
+    let d: Drawing = p.graphics.canvas.drawings.at(drawing)
+    let painter: ?gfx::Painter = d.painter
+    if painter != null {
+        var shown: gfx::Surface = painter.surface().clone()
+        if d.opaque {
+            for px in mut shown.pixels {
+                px.* |= 0xFF00_0000
+            }
+        }
+        return shown
+    }
+    var blank: gfx::Surface = gfx::Surface.new(d.width, d.height)
+    if d.opaque {
+        for px in mut blank.pixels {
+            px.* = 0xFF00_0000
+        }
+    }
+    return blank
+}
+
+// Makes the px of a picture, so that `with_picture` finds them.
+fn (p: mut Page)->ready_picture(picture: u32) {
+    let source: PictureSource = p.graphics.canvas.pictures.at(picture).source
+    match source {
+        PictureSource.Canvas => {
+            let drawing: u32 = source.drawing
+            p->rasterise(drawing)
+        }
+        PictureSource.Cut => {
+            let of: u32 = source.picture
+            let from: raster::Rect = source.from
+            let flip: bool = source.flip
+            let quality: u8 = source.quality
+            p->cut_picture(picture, of, from, flip, quality)
+        }
+        _ => {}
+    }
+}
+
+// Draws a cut picture: from then on it has px of its own.
+fn (p: mut Page)->cut_picture(picture: u32, of: u32, from: raster::Rect, flip: bool, quality: u8) {
+    p->ready_picture(of)
+    let entry: Picture2D = p.graphics.canvas.pictures.at(picture)
+    let to = raster::Rect{ left: 0.0, top: 0.0, right: f32(entry.width), bottom: f32(entry.height) }
+    var painter: gfx::Painter = gfx::Painter.new(entry.width, entry.height)
+    if flip {
+        painter->set_matrix(raster::Matrix{ a: 1.0, b: 0.0, c: 0.0, d: -1.0, e: 0.0, f: to.bottom })
+    }
+    let same: bool = from.right - from.left == to.right && from.bottom - from.top == to.bottom
+    let how: u8
+    if same {
+        how = 0
+    } else {
+        how = quality
+    }
+    p->paint_picture(mut painter, of, from, to, how, gfx::Paint.solid(gfx::BLACK))
+    let made: gfx::Surface = painter->finish()
+    p.graphics.canvas.pictures->at(picture).source = PictureSource.Pixels{ surface: own made }
+    p->drop_picture(of)
+}
+
+// Draws a picture that is ready.
+fn (p: mut Page)->paint_picture(
+    painter: mut gfx::Painter,
+    picture: u32,
+    from: raster::Rect,
+    to: raster::Rect,
+    quality: u8,
+    paint: gfx::Paint,
+) {
+    let it: PictureSource = p.graphics.canvas.pictures.at(picture).source
+    match it {
+        PictureSource.Pixels => paint_image(mut painter, it.surface, from, to, quality, true, paint)
+        PictureSource.Canvas => {
+            let d: Drawing = p.graphics.canvas.drawings.at(it.drawing)
+            let shown: ?gfx::Painter = d.painter
+            if shown != null {
+                paint_image(mut painter, shown.surface(), from, to, quality, true, paint)
+            } else if d.opaque {
+                let blank: gfx::Surface = p.surface_of_drawing(it.drawing)
+                paint_image(mut painter, blank, from, to, quality, true, paint)
+            }
+        }
+        PictureSource.File => {
+            let file: ImageFile = p.graphics.images.files.at(it.file)
+            if p.shared.machine->decode(file.content, file.bytes, file.orientation) {
+                let shown: ?gfx::Surface = p.shared.machine.decoded(file.content)
+                if shown != null {
+                    paint_image(mut painter, shown, from, to, quality, false, paint)
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+// As Skia draws a picture on a canvas. `live` for px that a script made: those of a file were
+// halved as it was decoded.
+fn paint_image(
+    painter: mut gfx::Painter,
+    image: gfx::Surface,
+    from: raster::Rect,
+    to: raster::Rect,
+    quality: u8,
+    live: bool,
+    paint: gfx::Paint,
+) {
+    let m: raster::Matrix = painter.matrix()
+    let place: raster::Rect = to.mapped(m)
+    var flat: gfx::Paint = paint
+    let thin: bool = place.right - place.left < 1.0 || place.bottom - place.top < 1.0
+    flat.smooth = !m.keeps_rects() || thin
+    let how: gfx::Quality = QUALITY_KINDS[usize(quality)]
+    painter->draw_image(
+        image,
+        from,
+        to,
+        gfx::Sampling{ quality: how, apart: false, live: live },
+        flat,
+    )
+}
+
+const QUALITY_KINDS: [4]gfx::Quality = [
+    gfx::Quality.Nearest,
+    gfx::Quality.Low,
+    gfx::Quality.Medium,
+    gfx::Quality.High,
+]
+
+// The px of a picture as a surface of its own.
+pub fn (p: mut Page)->surface_of_picture(picture: u32) gfx::Surface {
+    p->ready_picture(picture)
+    let it: PictureSource = p.graphics.canvas.pictures.at(picture).source
+    match it {
+        PictureSource.Pixels => return it.surface.clone()
+        PictureSource.Canvas => return p.surface_of_drawing(it.drawing)
+        PictureSource.File => {
+            let file: ImageFile = p.graphics.images.files.at(it.file)
+            if p.shared.machine->decode(file.content, file.bytes, file.orientation) {
+                let shown: ?gfx::Surface = p.shared.machine.decoded(file.content)
+                if shown != null {
+                    return shown.clone()
+                }
+            }
+        }
+        _ => {}
+    }
+    let of: Picture2D = p.graphics.canvas.pictures.at(picture)
+    return gfx::Surface.new(of.width, of.height)
+}
+
+// Writes a picture as a file: PNG, JPEG or WebP. WebP is always written without loss, whatever the
+// quality is.
+fn (p: mut Page)->encode_picture(picture: u32, mime: String, quality: f32) EncodedPicture {
+    let of: Picture2D = p.graphics.canvas.pictures.at(picture)
+    if of.width == 0 || of.height == 0 {
+        return EncodedPicture{ mime: "", bytes: List<u8>.new() }
+    }
+    let surface: gfx::Surface = p->surface_of_picture(picture)
+    let bytes: ?List<u8>
+    match mime {
+        "image/jpeg" => bytes = surface.encode_jpeg(u32(f64(quality) * 100.0 + 0.5))
+        "image/webp" => bytes = surface.encode_webp()
+        _ => bytes = surface.encode_png()
+    }
+    if bytes == null {
+        // Too wide or too high for the kind.
+        return EncodedPicture{ mime: "", bytes: List<u8>.new() }
+    }
+    return EncodedPicture{ mime: mime.clone(), bytes: bytes.clone() }
+}
+
+// ---- replay -----------------------------------------------------------------------------------------------------------------
+
+// What a replay keeps between its steps.
+struct Replay {
+    // The clip the painter has, 0 for none; the painter is one `save` deep then.
+    clip: u32,
+    // The painter's numbers for the log's shades, 0 for those it hasn't got yet.
+    shades: List<u32>,
+    drawing: u32,
+}
+
+fn (p: mut Page)->replay(
+    drawing: u32,
+    log: DrawLog,
+    painter: mut gfx::Painter,
+    fonts: mut ?gfx::FontSystem,
+) {
+    var r = Replay{ clip: 0, shades: List<u32>.filled(log.shades.len(), 0), drawing: drawing }
+    let opaque: bool = p.graphics.canvas.drawings.at(drawing).opaque
+    for step in log.steps {
+        if step.kind == DrawKind.Block {
+            // Px of data go in as they are, whatever the clip.
+            let block: DrawBlock = log.blocks[usize(step.item)]
+            painter->put_pixels(block.x, block.y, block.width, block.height, block.pixels)
+            continue
+        }
+        if step.look == 0 {
+            // A bitmap on a `bitmaprenderer`.
+            let image: DrawImage = log.images[usize(step.item)]
+            painter->set_matrix(IDENTITY)
+            let paint: gfx::Paint = gfx::Paint.solid(gfx::BLACK)
+            p->paint_picture(mut painter, image.picture, image.from, image.to, 0, paint)
+            continue
+        }
+        let look: DrawLook = log.looks[usize(step.look - 1)]
+        r->set_clip(p, mut painter, look.clip)
+        painter->set_matrix(look.matrix)
+        if step.kind == DrawKind.Clear {
+            let paint: gfx::Paint
+            if opaque {
+                paint = gfx::Paint{ color: gfx::BLACK, smooth: false, .. }
+            } else {
+                paint = gfx::Paint{ color: gfx::BLACK, blend: gfx::Blend.Clear, smooth: false, .. }
+            }
+            painter->fill_rect(step.box, paint)
+            continue
+        }
+        p->paint_step(mut r, log, step, look, mut painter, mut fonts)
+    }
+    r->set_clip(p, mut painter, 0)
+    painter->set_matrix(IDENTITY)
+    painter->clear_paints()
+}
+
+fn (r: mut Replay)->set_clip(p: Page, painter: mut gfx::Painter, clip: u32) {
+    if r.clip == clip {
+        return
+    }
+    if r.clip != 0 {
+        painter->restore()
+    }
+    r.clip = clip
+    if clip == 0 {
+        return
+    }
+    painter->save()
+    painter->set_matrix(IDENTITY)
+    let clips: List<ClipStep> = p.graphics.canvas.clips_of(r.drawing)
+    var at: u32 = clip
+    for at != 0 {
+        let step: ClipStep = clips[usize(at - 1)]
+        painter->clip_path(step.path, step.rule, true)
+        at = step.parent
+    }
+}
+
+// The operators that also change px beside the shape.
+fn reaches_all(operator: u8) bool {
+    match OPERATORS[usize(operator)] {
+        "source-in", "source-out", "destination-in", "destination-atop", "copy" => return true
+        _ => return false
+    }
+}
+
+// As Blink's `CompositedDraw`: shadows, filters and the operators that reach beyond the shape go
+// through layers.
+fn (p: mut Page)->paint_step(
+    r: mut Replay,
+    log: DrawLog,
+    step: DrawStep,
+    look: DrawLook,
+    painter: mut gfx::Painter,
+    fonts: mut ?gfx::FontSystem,
+) {
+    let blend: gfx::Blend = OPERATOR_BLENDS[usize(look.operator)]
+    let has_shadow: bool = look.shadow.color.a > 0.0
+    if !has_shadow && look.filter == 0 && !reaches_all(look.operator) {
+        p->paint_shape(mut r, log, step, look, blend, mut painter, mut fonts)
+        return
+    }
+    let over: gfx::Blend = gfx::Blend.SourceOver
+    let filters: List<gfx::Filter>
+    if look.filter != 0 {
+        let text: String = p.dom.atoms.text(look.filter).clone()
+        filters = p->value_reader()->filters_of(text, look.font_size)
+    } else {
+        filters = List<gfx::Filter>.new()
+    }
+    if has_shadow {
+        var with_shadow: List<gfx::Filter> = filters.clone()
+        with_shadow->push(
+            gfx::Filter.DropShadow{
+                dx: look.shadow.x,
+                dy: look.shadow.y,
+                sigma: look.shadow.sigma,
+                color: look.shadow.color,
+                only: true,
+            },
+        )
+        // The offset of a shadow is in px of the canvas.
+        painter->set_matrix(IDENTITY)
+        painter->begin_layer(null, gfx::LayerOptions{ blend: blend, filters: own with_shadow, .. })
+        painter->set_matrix(look.matrix)
+        p->paint_shape(mut r, log, step, look, over, mut painter, mut fonts)
+        painter->restore()
+    }
+    painter->set_matrix(IDENTITY)
+    painter->begin_layer(null, gfx::LayerOptions{ blend: blend, filters: own filters, .. })
+    painter->set_matrix(look.matrix)
+    p->paint_shape(mut r, log, step, look, over, mut painter, mut fonts)
+    painter->restore()
+    painter->set_matrix(look.matrix)
+}
+
+fn (p: mut Page)->paint_of_ink(
+    r: mut Replay,
+    log: DrawLog,
+    ink: DrawInk,
+    alpha: f32,
+    blend: gfx::Blend,
+    painter: mut gfx::Painter,
+) gfx::Paint {
+    var color: gfx::Color = ink.color
+    color.a *= alpha
+    if ink.shade == 0 {
+        return gfx::Paint{ color: color, blend: blend, .. }
+    }
+    let place = usize(ink.shade - 1)
+    if r.shades[place] == 0 {
+        let shade: DrawShade = log.shades[place]
+        let gradient: ?gfx::Gradient = shade.gradient
+        if gradient != null {
+            r.shades[place] = painter->add_gradient(gradient.clone())
+        } else {
+            let tile: gfx::Surface = p->surface_of_picture(shade.picture)
+            let image: u32 = painter->add_image(own tile)
+            r.shades[place] = painter->add_pattern(
+                gfx::Pattern{
+                    image: image,
+                    matrix: shade.matrix,
+                    repeat_x: shade.repeat_x,
+                    repeat_y: shade.repeat_y,
+                    quality: QUALITY_KINDS[usize(shade.quality)],
+                },
+            )
+        }
+    }
+    return gfx::Paint{ color: color, shader: r.shades[place], blend: blend, .. }
+}
+
+fn (pen: DrawPen).to_stroke() raster::Stroke {
+    let cap: raster::Cap
+    match pen.cap {
+        1 => cap = raster::Cap.Round
+        2 => cap = raster::Cap.Square
+        _ => cap = raster::Cap.Butt
+    }
+    let join: raster::Join
+    match pen.join {
+        1 => join = raster::Join.Round
+        2 => join = raster::Join.Bevel
+        _ => join = raster::Join.Miter
+    }
+    return raster::Stroke{
+        width: pen.width,
+        cap: cap,
+        join: join,
+        miter: pen.miter,
+        dashes: pen.dashes.clone(),
+        dash_offset: pen.dash_offset,
+    }
+}
+
+fn (p: mut Page)->paint_shape(
+    r: mut Replay,
+    log: DrawLog,
+    step: DrawStep,
+    look: DrawLook,
+    blend: gfx::Blend,
+    painter: mut gfx::Painter,
+    fonts: mut ?gfx::FontSystem,
+) {
+    let strokes: bool = (
+        step.kind == DrawKind.StrokeBox
+        || step.kind == DrawKind.StrokePath
+        || step.kind == DrawKind.StrokeText
+    )
+    let ink: DrawInk
+    if strokes {
+        ink = look.stroke
+    } else {
+        ink = look.fill
+    }
+    let item = usize(step.item)
+    match step.kind {
+        DrawKind.Image => {
+            let image: DrawImage = log.images[item]
+            let color = gfx::Color{ r: 0.0, g: 0.0, b: 0.0, a: look.alpha }
+            let paint = gfx::Paint{ color: color, blend: blend, .. }
+            p->paint_picture(mut painter, image.picture, image.from, image.to, look.quality, paint)
+        }
+        DrawKind.FillBox => {
+            let paint: gfx::Paint = p->paint_of_ink(mut r, log, ink, look.alpha, blend, mut painter)
+            painter->fill_rect(step.box, paint)
+        }
+        DrawKind.StrokeBox => {
+            let paint: gfx::Paint = p->paint_of_ink(mut r, log, ink, look.alpha, blend, mut painter)
+            painter->stroke_rect(step.box, look.pen.to_stroke(), paint)
+        }
+        DrawKind.FillPath => {
+            let paint: gfx::Paint = p->paint_of_ink(mut r, log, ink, look.alpha, blend, mut painter)
+            let rule: raster::FillRule
+            if step.even_odd {
+                rule = raster::FillRule.EvenOdd
+            } else {
+                rule = raster::FillRule.NonZero
+            }
+            painter->fill_path(log.paths[item], rule, paint)
+        }
+        DrawKind.StrokePath => {
+            let paint: gfx::Paint = p->paint_of_ink(mut r, log, ink, look.alpha, blend, mut painter)
+            painter->stroke_path(log.paths[item], look.pen.to_stroke(), paint)
+        }
+        DrawKind.FillText, DrawKind.StrokeText => {
+            let paint: gfx::Paint = p->paint_of_ink(mut r, log, ink, look.alpha, blend, mut painter)
+            if fonts != null {
+                log.texts[item].paint(mut painter, mut fonts, paint, look, strokes)
+            }
+        }
+        _ => {}
+    }
+}
+
+fn (t: DrawText).paint(
+    painter: mut gfx::Painter,
+    fonts: mut gfx::FontSystem,
+    paint: gfx::Paint,
+    look: DrawLook,
+    strokes: bool,
+) {
+    let line: ShapedLine = t.line.shaped(mut fonts)
+    let m: gfx::Metrics = canvas_metrics(mut fonts, t.line.set, t.line.size)
+    let squeezed: bool = t.room > 0.0 && t.room < line.width
+    let width: f32
+    if squeezed {
+        width = t.room
+    } else {
+        width = line.width
+    }
+    var x: f32 = t.x - align_shift(t.align, t.line.rtl, width)
+    var y: f32 = t.y + baseline_above(m, t.line.size, t.baseline)
+    if squeezed {
+        painter->translate(x, y)
+        painter->scale(width / line.width, 1.0)
+        x = 0.0
+        y = 0.0
+    }
+    for run in line.runs {
+        if strokes {
+            let pen: raster::Stroke = look.pen.to_stroke()
+            painter->draw_stroked_glyphs(mut fonts, run, x, y, pen, paint, false)
+        } else {
+            painter->draw_glyphs(mut fonts, run, x, y, paint, false)
+        }
+        x += run.advance
+    }
+    if squeezed {
+        painter->set_matrix(look.matrix)
+    }
+}

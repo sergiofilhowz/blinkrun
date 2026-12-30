@@ -1,0 +1,228 @@
+import jsvm
+import jslib
+import net::fetch
+import net::headers
+import net::url
+
+// A tab to try natives in: what a script would call is called from here.
+struct Stage {
+    tab: Tab,
+}
+
+fn Stage.at(place: String) Stage {
+    let template: Tab = Tab.template(jslib::template())
+    let address: ?url::Url = url::Url.parse(place, null)
+    // As `open` does, but the first document has the address already: a blank one isn't secure and
+    // lacks half of what is tested.
+    var tab: Tab = template.clone()
+    tab.page.shared.next_id = 0x8000_0000
+    tab.page->begin(MAIN_FRAME, TabOptions{ .. })
+    if address != null {
+        tab.page->set_address(address)
+    }
+    tab.page->show_blank(mut tab.vm)
+    return Stage{ tab: own tab }
+}
+
+fn (s: mut Stage)->text(text: String) jsvm::Value {
+    return s.tab.vm->string(text)
+}
+
+fn (s: mut Stage)->object(names: []String, values: []jsvm::Value) jsvm::Value {
+    let made: jsvm::Value = s.tab.vm->object()
+    for i, name in names {
+        let key: jsvm::Key = s.tab.vm->key(name)
+        s.tab.vm->define(made, key, values[i], jsvm::PLAIN)
+    }
+    return made
+}
+
+fn (s: mut Stage)->get(object: jsvm::Value, name: String) jsvm::Value {
+    let value: jsvm::Value!jsvm::Thrown = s.tab.vm->get_named(mut s.tab.page, object, name)
+    if value.error != null {
+        let error: jsvm::Value = s.tab.vm->take_exception()
+        let message: String = s->shown(error, "message")
+        panic("${name} threw ${message}")
+    }
+    return value
+}
+
+fn (s: mut Stage)->global(name: String) jsvm::Value {
+    let global: jsvm::Value = s.tab.page.realm.global
+    return s->get(global, name)
+}
+
+fn (s: mut Stage)->shown(object: jsvm::Value, name: String) String {
+    let value: jsvm::Value = s->get(object, name)
+    return s->show(value)
+}
+
+fn (s: mut Stage)->show(value: jsvm::Value) String {
+    let text: String!jsvm::Thrown = s.tab.vm->to_text(mut s.tab.page, value)
+    if text.error != null {
+        panic("a value has no text")
+    }
+    return text
+}
+
+// Calls a method; what it throws comes back as its text.
+fn (s: mut Stage)->call(object: jsvm::Value, name: String, args: []jsvm::Value) jsvm::Value {
+    let f: jsvm::Value = s->get(object, name)
+    let r: jsvm::Value!jsvm::Thrown = s.tab.vm->call(mut s.tab.page, f, object, args)
+    if r.error != null {
+        return s->caught()
+    }
+    return r
+}
+
+fn (s: mut Stage)->make(class: String, args: []jsvm::Value) jsvm::Value {
+    let f: jsvm::Value = s->global(class)
+    let r: jsvm::Value!jsvm::Thrown = s.tab.vm->construct(mut s.tab.page, f, args)
+    if r.error != null {
+        return s->caught()
+    }
+    return r
+}
+
+fn (s: mut Stage)->run(name: String, args: []jsvm::Value) jsvm::Value {
+    let global: jsvm::Value = s.tab.page.realm.global
+    return s->call(global, name, args)
+}
+
+fn (s: mut Stage)->caught() jsvm::Value {
+    let error: jsvm::Value = s.tab.vm->take_exception()
+    let message: String = s->shown(error, "message")
+    if s.tab.page.exceptions.last() > 0 && s.tab.vm.host_class(error) == CLASS_DOM_EXCEPTION {
+        let name: String = s->shown(error, "name")
+        return s->text("${name}: ${message}")
+    }
+    return s->text(message)
+}
+
+// Runs all that waits.
+fn (s: mut Stage)->settle() {
+    for _ in 0..<100 {
+        let task: ?Task = s.tab.page.tasks->take()
+        if task == null {
+            return
+        }
+        s.tab.page->run_step(mut s.tab.vm, task)
+        s.tab.page->after_task(mut s.tab.vm)
+    }
+}
+
+// Moves the clock on, and runs the timers that are due then.
+fn (s: mut Stage)->pass(ms: f64) {
+    let now: f64 = s.tab.page.clock.time() + ms
+    s.tab.page.clock->set(now)
+    for _ in 0..<100 {
+        let next: ?TimerEntry = s.tab.page.timers->next_entry()
+        if next == null || next.due > now {
+            break
+        }
+        s.tab.page->run_timer(mut s.tab.vm, now)
+        s.tab.page->after_task(mut s.tab.vm)
+    }
+    s->settle()
+}
+
+// What a promise came to.
+fn (s: mut Stage)->awaited(promise: jsvm::Value) jsvm::Value {
+    s->settle()
+    return s.tab.vm.promise_result(promise)
+}
+
+// The function of the outside that keeps what it is called with, to be a listener.
+fn (s: mut Stage)->hearer() jsvm::Value {
+    s.tab.page.expose_function(mut s.tab.vm, "heard")
+    return s->global("heard")
+}
+
+fn (s: mut Stage)->listen(target: jsvm::Value, kind: String) {
+    let heard: jsvm::Value = s->hearer()
+    let name: jsvm::Value = s->text(kind)
+    s->call(target, "addEventListener", [name, heard])
+}
+
+// What the hearer got since the last time: the first argument of each call.
+fn (s: mut Stage)->heard() List<jsvm::Value> {
+    s->settle()
+    var out = List<jsvm::Value>.new()
+    for event in s.tab.page.events {
+        match event {
+            PageEvent.Called => out->push(s.tab.vm.element(event.args, 0))
+            _ => {}
+        }
+    }
+    s.tab.page.events->clear()
+    return out
+}
+
+fn (s: Stage).bytes(value: jsvm::Value) List<u8> {
+    let held: ?[]u8 = s.tab.vm.bytes_of(value)
+    if held == null {
+        panic("no bytes")
+    }
+    return held.clone()
+}
+
+fn (s: mut Stage)->set(object: jsvm::Value, name: String, text: String) {
+    let key: jsvm::Key = s.tab.vm->key(name)
+    let value: jsvm::Value = s->text(text)
+    let done: !jsvm::Thrown = s.tab.vm->set(mut s.tab.page, object, key, value)
+    if done.error != null {
+        panic("a setter threw")
+    }
+}
+
+// ---- the network, as the loop plays it -----------------------------------------------------------------------------
+
+// The requests since the last time.
+fn (s: mut Stage)->asked() List<FetchRequest> {
+    var out = List<FetchRequest>.new()
+    for it in s.tab->take_io() {
+        match it {
+            IoRequest.Fetch => out->push(it.request.clone())
+            _ => {}
+        }
+    }
+    return out
+}
+
+fn (s: mut Stage)->answers(id: u32, status: u16, given: []headers::Header) {
+    var list = headers::Headers.new()
+    for one in given {
+        list->add(one.name, one.value)
+    }
+    let address: url::Url = s.tab.page.address.clone()
+    var answer: fetch::Answer = local_answer(address, own list)
+    answer.status = status
+    s.tab->finish(IoEvent.Head{ id: id, answer: own answer })
+}
+
+fn (s: mut Stage)->sends(id: u32, text: String) {
+    s.tab->finish(IoEvent.Body{ id: id, bytes: List<u8>.from(text.bytes()) })
+}
+
+fn (s: mut Stage)->ends(id: u32) {
+    s.tab->finish(IoEvent.End{ id: id })
+}
+
+// What a promise was rejected with, as text; "" while it isn't.
+fn (s: mut Stage)->rejected(promise: jsvm::Value) String {
+    s->settle()
+    if s.tab.vm.promise_state(promise) != jsvm::PromiseState.Rejected {
+        return ""
+    }
+    let reason: jsvm::Value = s.tab.vm.promise_result(promise)
+    if !reason.is_object() {
+        return s->show(reason)
+    }
+    let message: String = s->shown(reason, "message")
+    let name: String = s->shown(reason, "name")
+    // The errors of the language have no names here: that is the library's work.
+    if name == "undefined" {
+        return message
+    }
+    return "${name}: ${message}"
+}

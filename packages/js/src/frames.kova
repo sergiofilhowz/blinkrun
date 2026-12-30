@@ -1,0 +1,170 @@
+import jsvm::syntax
+
+// Frames of functions of ours: how they begin, and where an exception goes on.
+
+// Makes the function in register `at` the one that runs, with the `count` arguments behind it.
+// `result` is the register of the caller that gets its value.
+fn (vm: mut Vm)->enter(host: mut Host, at: u32, count: u32, flags: u64, result: u32) !Thrown {
+    let s: Ptr<u64> = vm.stack->at()
+    let c: u32 = low(rd(s, at))
+    let info: u32 = low(vm.w(c + 2))
+    let kind: u32 = low(vm.w(info + 2))
+    let constructing: bool = (flags & FR_CONSTRUCT) != 0
+    if (kind & FN_CLASS) != 0 && !constructing {
+        let name: String = vm.plain_function_name(c)
+        if (kind & FN_LIBRARY) != 0 {
+            // A class of the browser that is written in JavaScript.
+            return vm->throw_type(
+                "Failed to construct '${name}': Please use the 'new' operator, this DOM object constructor cannot be called as a function.",
+            )
+        }
+        if name.len() == 0 {
+            return vm->throw_type("Class constructors cannot be invoked without 'new'")
+        }
+        return vm->throw_type("Class constructor ${name} cannot be invoked without 'new'")
+    }
+    // Functions that call each other may have no end either.
+    if vm.loops == 0 {
+        try vm->look_up(mut host)
+    }
+    vm.loops -%= 1
+    var start: u32 = low(vm.w(info + 5))
+    if start == 0 {
+        start = vm->load_function(info)
+    }
+    let sizes: u32 = high(vm.w(info + 1))
+    let registers: u32 = sizes & 0xFFFF
+    let parameters: u32 = sizes >> 16
+    var end: u32 = at + registers
+    if end < at + 2 + count {
+        end = at + 2 + count
+    }
+    if end + FRAME_ROOM > vm.stack_soft {
+        try vm->use_stack(end + FRAME_ROOM)
+    }
+    for i in count..<parameters {
+        wr(s, at + 2 + i, BITS_UNDEFINED)
+    }
+    if constructing {
+        if (kind & FN_DERIVED) != 0 {
+            wr(s, at + 1, BITS_HOLE)
+        } else {
+            let before: u32 = vm.sp
+            vm.sp = end
+            let this: Value!Thrown = vm->new_instance(mut host, Value{ bits: rd(s, at - 4) })
+            vm.sp = before
+            if this.error != null {
+                return this.error
+            }
+            wr(s, at + 1, this.bits)
+        }
+    } else {
+        wr(s, at - 4, BITS_UNDEFINED)
+    }
+    wr(s, at - 3, pair(vm.pc, result))
+    wr(s, at - 2, pair(vm.fp, vm.sp))
+    wr(s, at - 1, u64(count) | flags)
+    vm.fp = at
+    vm.pc = start
+    vm.sp = at + registers
+}
+
+// Registers beyond a frame's own that are free without asking: a call lays itself out there.
+const FRAME_ROOM: u32 = 64
+
+// The object that a constructor begins with. A function remembers the shape of its instances.
+fn (vm: mut Vm)->new_instance(host: mut Host, new_target: Value) Value!Thrown {
+    let c: u32 = new_target.cell()
+    let w: u64 = vm.w(c)
+    if kind_of(w) != T_FUNCTION {
+        let proto: Value = try vm->prototype_for(mut host, new_target, Intrinsic.ObjectPrototype)
+        return vm->object_with(proto)
+    }
+    let info: u32 = low(vm.w(c + 2))
+    var shape: u32 = high(vm.w(c + 3))
+    if shape == 0 {
+        let proto: Value = try vm->get_value(mut host, new_target, Key.atom(A_PROTOTYPE))
+        if !proto.is_object() {
+            return vm->object()
+        }
+        shape = vm->root_shape(proto.cell())
+        vm->put(c + 3, pair(low(vm.w(c + 3)), shape))
+    }
+    let known: u32 = high(vm.w(info + 3))
+    if known == 0 {
+        return Value.object_at(vm->new_object(shape, 4))
+    }
+    return Value.object_at(vm->new_object(shape, known))
+}
+
+// Runs the frame that begins at register `at`, until its function returns.
+fn (vm: mut Vm)->run_frame(host: mut Host, at: u32) Value!Thrown {
+    return try vm->run_from(mut host, at, false)
+}
+
+// The same; with `throwing`, `vm.exception` is thrown where the frame stands.
+fn (vm: mut Vm)->run_from(host: mut Host, at: u32, throwing: bool) Value!Thrown {
+    let s: Ptr<u64> = vm.stack->at()
+    let back: u64 = rd(s, at - 3)
+    let caller: u64 = rd(s, at - 2)
+    vm.depth += 1
+    var failed: bool = throwing || vm.terminated
+    var thrown: Thrown = Thrown.Exception
+    if vm.terminated {
+        thrown = Thrown.Terminated
+    }
+    for {
+        if failed && (thrown == Thrown.Terminated || !vm->unwind(at)) {
+            vm.fp = low(caller)
+            vm.sp = high(caller)
+            vm.pc = low(back)
+            vm.depth -= 1
+            return thrown
+        }
+        let r: Value!Thrown = vm->execute(mut host)
+        if r.error == null {
+            vm.fp = low(caller)
+            vm.sp = high(caller)
+            vm.pc = low(back)
+            vm.depth -= 1
+            return r
+        }
+        thrown = r.error
+        failed = true
+    }
+}
+
+// Goes to the handler of the exception that waits, in the running function or one that called it,
+// no further than the frame at `last`; false when there is none.
+fn (vm: mut Vm)->unwind(last: u32) bool {
+    let s: Ptr<u64> = vm.stack->at()
+    for {
+        let fp: u32 = vm.fp
+        let info: u32 = low(vm.w(low(rd(s, fp)) + 2))
+        let u: u32 = high(vm.w(info + 2))
+        let table: u64 = vm.record(u, low(vm.w(info + 3)), RECORD_HANDLERS)
+        if high(table) != 0 {
+            let start: u32 = low(vm.w(info + 5))
+            let here: u32 = vm.pc - 1 - start
+            let p: Ptr<u64> = vm.image(u)
+            let first: u32 = part_at(p, syntax::IMAGE_HANDLERS) + low(table) * 2
+            for i in 0..<high(table) {
+                let range: u64 = rd(p, first + i * 2)
+                if here >= low(range) && here < high(range) {
+                    let to: u64 = rd(p, first + i * 2 + 1)
+                    let v: Value = vm->take_exception()
+                    wr(s, fp + high(to), v.bits)
+                    vm.pc = start + low(to)
+                    return true
+                }
+            }
+        }
+        if fp == last {
+            return false
+        }
+        let caller: u64 = rd(s, fp - 2)
+        vm.pc = low(rd(s, fp - 3))
+        vm.fp = low(caller)
+        vm.sp = high(caller)
+    }
+}

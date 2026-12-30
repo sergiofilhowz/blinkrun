@@ -1,0 +1,99 @@
+import jsvm
+
+// Natives that carry data: what the operations of promises and async iteration hand out.
+
+const N_EXECUTOR: usize = 0
+
+const N_THEN_OK: usize = 1
+
+const N_THEN_ERROR: usize = 2
+
+const N_THEN_FINALLY: usize = 3
+
+const N_CATCH_FINALLY: usize = 4
+
+const N_GIVE: usize = 5
+
+const N_THROW: usize = 6
+
+const N_ALL_ELEMENT: usize = 7
+
+const N_SETTLED_OK: usize = 8
+
+const N_SETTLED_ERROR: usize = 9
+
+const N_ANY_ERROR: usize = 10
+
+const N_REVOKE: usize = 11
+
+// Natives of `then_native`, which get their data as second argument.
+const N_ASYNC_LIST_STEP: usize = 12
+
+const N_ASYNC_LIST_ERROR: usize = 13
+
+const N_DISPOSE_STEP: usize = 14
+
+const N_DISPOSE_ERROR: usize = 15
+
+const N_UNWRAP: usize = 16
+
+const N_UNWRAP_ERROR: usize = 17
+
+const N_VOID: usize = 18
+
+fn install_closures(vm: mut Vm) {
+    let all: [19]jsvm::NativeFn = [
+        capability_executor,
+        then_ok,
+        then_error,
+        then_finally,
+        catch_finally,
+        give_data,
+        throw_data,
+        all_element,
+        settled_ok,
+        settled_error,
+        any_error,
+        revoke_proxy,
+        async_list_step,
+        async_list_error,
+        dispose_step,
+        dispose_error,
+        unwrap_result,
+        unwrap_error,
+        give_undefined,
+    ]
+    for f in all {
+        let id: u32 = vm->add_native(f)
+        vm.library.natives->push(id)
+    }
+    // The records of these are laid out as traces expect them.
+    vm->trace_element(vm.library.natives[N_ALL_ELEMENT], "Promise.all")
+    vm->trace_element(vm.library.natives[N_SETTLED_OK], "Promise.allSettled")
+    vm->trace_element(vm.library.natives[N_ANY_ERROR], "Promise.any")
+}
+
+// A nameless function that gets `data`.
+fn closure(vm: mut Vm, which: usize, length: u32, data: Value) Value {
+    let id: u32 = vm.library.natives[which]
+    return vm->native_closure(id, "", length, data)
+}
+
+// The data of the closure that runs.
+fn closure_data(vm: Vm, args: Args) Value {
+    return vm.function_data(vm.callee(args))
+}
+
+fn give_data(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    reads_only(mut vm)
+    return closure_data(vm, args)
+}
+
+fn throw_data(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    let v: Value = closure_data(vm, args)
+    return vm->throw_value(v)
+}
+
+fn give_undefined(_: mut Vm, _: mut Host, _: Args) Value!Thrown {
+    return UNDEFINED
+}

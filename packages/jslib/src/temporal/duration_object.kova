@@ -1,0 +1,264 @@
+import jsvm
+import jslib::builtins
+import std::math
+
+// `Temporal.Duration`.
+
+pub fn install_duration(vm: mut Vm, temporal: Value) {
+    let k: Class = new_kind(mut vm, temporal, C_DURATION, 0, duration_constructor, duration_from)
+    builtins::method(mut vm, k.constructor, "compare", 2, duration_compare)
+    let p: Value = k.prototype
+    let id: u32 = vm->add_native(duration_part)
+    for i, name in UNIT_NAMES {
+        vm->getter_with(p, "${name}s", id, jsvm::Value.count(i))
+    }
+    builtins::getter(mut vm, p, "sign", duration_sign)
+    builtins::getter(mut vm, p, "blank", duration_blank)
+    builtins::method(mut vm, p, "with", 1, duration_with_parts)
+    builtins::method(mut vm, p, "negated", 0, duration_negated)
+    builtins::method(mut vm, p, "abs", 0, duration_abs)
+    builtins::method(mut vm, p, "add", 1, duration_add)
+    builtins::method(mut vm, p, "subtract", 1, duration_subtract)
+    builtins::method(mut vm, p, "round", 1, duration_round)
+    builtins::method(mut vm, p, "total", 1, duration_total)
+    builtins::method(mut vm, p, "toLocaleString", 0, builtins::needs_intl)
+    builtins::method(mut vm, p, "toString", 0, duration_to_string)
+    builtins::method(mut vm, p, "toJSON", 0, duration_to_json)
+    finish_kind(mut vm, k, C_DURATION)
+}
+
+fn duration_constructor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    try check_new(mut vm, args, C_DURATION)
+    var d: Duration = Duration.zero()
+    for i in 0..<d.parts.len() {
+        let v: Value = vm.arg(args, u32(i))
+        if !v.is_undefined() {
+            d.parts[i] = try integral(mut vm, mut host, v)
+        }
+    }
+    return try constructed(mut vm, mut host, args, try new_duration(mut vm, d))
+}
+
+fn duration_from(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try new_duration(mut vm, try to_duration(mut vm, mut host, vm.arg(args, 0)))
+}
+
+fn this_duration(vm: mut Vm, host: mut Host, args: Args, name: String) Duration!Thrown {
+    let v: Value = try receiver(mut vm, mut host, args, C_DURATION, name)
+    return duration_of(vm, v)
+}
+
+fn duration_part(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let i: i32 = vm.function_data(vm.callee(args)).as_int()
+    let name: String = "${UNIT_NAMES[usize(i)]}s"
+    let v: Value = try receiver(mut vm, mut host, args, C_DURATION, name)
+    return vm.internal(v, u32(i))
+}
+
+fn duration_sign(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let d: Duration = try this_duration(mut vm, mut host, args, "sign")
+    return jsvm::Value.int(d.sign())
+}
+
+fn duration_blank(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let d: Duration = try this_duration(mut vm, mut host, args, "blank")
+    return jsvm::Value.boolean(d.sign() == 0)
+}
+
+fn duration_with_parts(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let d: Duration = try this_duration(mut vm, mut host, args, "with")
+    let changed: Duration = try duration_with(mut vm, mut host, vm.arg(args, 0), d)
+    return try new_duration(mut vm, changed)
+}
+
+fn duration_negated(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let d: Duration = try this_duration(mut vm, mut host, args, "negated")
+    return try new_duration(mut vm, -d)
+}
+
+fn duration_abs(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let d: Duration = try this_duration(mut vm, mut host, args, "abs")
+    if d.sign() < 0 {
+        return try new_duration(mut vm, -d)
+    }
+    return try new_duration(mut vm, d)
+}
+
+fn duration_add(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try duration_plus(mut vm, mut host, args, "add")
+}
+
+fn duration_subtract(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try duration_plus(mut vm, mut host, args, "subtract")
+}
+
+fn duration_plus(vm: mut Vm, host: mut Host, args: Args, name: String) Value!Thrown {
+    let d: Duration = try this_duration(mut vm, mut host, args, name)
+    let other: Duration = try duration_arg(mut vm, mut host, args, name)
+    let largest: i32 = math::min(d.largest_unit(), other.largest_unit())
+    if is_calendar_unit(largest) {
+        return fail(mut vm, "Largest unit cannot be a calendar unit when adding two durations.")
+    }
+    let time: Span = d.with_24_hour_days().time + other.with_24_hour_days().time
+    let out = Internal{ date: DateDuration{ .. }, time: time }
+    return try new_duration(mut vm, out.split(largest))
+}
+
+fn duration_compare(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let a: Duration = try to_duration(mut vm, mut host, vm.arg(args, 0))
+    let b: Duration = try to_duration(mut vm, mut host, vm.arg(args, 1))
+    let bag: Value = try options_object(mut vm, vm.arg(args, 2), "relativeTo")
+    let from: ?Origin = try relative_to(mut vm, mut host, bag)
+    if a == b {
+        return jsvm::Value.int(0)
+    }
+    let largest: i32 = math::min(a.largest_unit(), b.largest_unit())
+    if from != null && from.zone != null && largest <= DAY {
+        let z: Zoned = from.zoned_origin(from.zone)
+        let one: Span = try z.after(mut vm, a.internal(), false)
+        let two: Span = try z.after(mut vm, b.internal(), false)
+        return jsvm::Value.int(one.compare(two))
+    }
+    let one: Span = a.time().plus_days(try a.days_from(mut vm, from))
+    let two: Span = b.time().plus_days(try b.days_from(mut vm, from))
+    if !one.is_duration() || !two.is_duration() {
+        return fail(mut vm, "SubtractTimeDuration exceeded a valid Duration range.")
+    }
+    return jsvm::Value.int(one.compare(two))
+}
+
+fn (o: Origin).zoned_origin(zone: TimeZone) Zoned {
+    return Zoned{ at: o.at, calendar: o.calendar, zone: zone.clone() }
+}
+
+fn needs_relative(vm: mut Vm) Thrown {
+    // Chromium's message is empty here.
+    return fail(mut vm, "")
+}
+
+// `DateDurationDays`: the days of the calendar units, from a date on.
+fn (d: Duration).days_from(vm: mut Vm, from: ?Origin) i64!Thrown {
+    let date: DateDuration = d.date()
+    if date.with_days(0).sign() == 0 {
+        return date.days
+    }
+    if from == null {
+        return needs_relative(mut vm)
+    }
+    let end: ?i64 = from.calendar.add(from.local.days, date.with_days(0), false)
+    if end == null {
+        return date_out_of_range(mut vm)
+    }
+    return date.days + end - from.local.days
+}
+
+// Where a duration ends, from its origin on: as a local time, or as an instant in a zone.
+fn (o: Origin).end_of(vm: mut Vm, d: Duration) Origin!Thrown {
+    if o.zone != null {
+        let at: Span = try o.zoned_origin(o.zone).after(mut vm, d.internal(), false)
+        return Origin{ calendar: o.calendar, local: o.local, at: at, zone: null }
+    }
+    let local: ?Moment = o.local.after(o.calendar, d, false)
+    if local == null {
+        return date_out_of_range(mut vm)
+    }
+    return Origin.plain(o.calendar, local)
+}
+
+fn duration_round(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let d: Duration = try this_duration(mut vm, mut host, args, "round")
+    let who: String = "Temporal.Duration.prototype.round"
+    let bag: Value = try round_options(
+        mut vm,
+        vm.arg(args, 0),
+        "smallestUnit",
+        "Must specify a roundTo parameter.",
+    )
+    var largest: i32 = try unit_option(mut vm, mut host, bag, "largestUnit", who)
+    let from: ?Origin = try relative_to(mut vm, mut host, bag)
+    let increment: i64 = try increment_option(mut vm, mut host, bag)
+    let mode: Rounding = try rounding_mode(mut vm, mut host, bag, Rounding.HalfExpand, who)
+    var smallest: i32 = try unit_option(mut vm, mut host, bag, "smallestUnit", who)
+    try check_unit(mut vm, smallest, YEAR, NANOSECOND)
+    if smallest == UNSET && largest == UNSET {
+        return fail(mut vm, "smallestUnit and largestUnit cannot both be None.")
+    }
+    if smallest == UNSET {
+        smallest = NANOSECOND
+    }
+    let existing: i32 = d.largest_unit()
+    if largest == UNSET || largest == AUTO {
+        largest = math::min(existing, smallest)
+    }
+    if largest > smallest {
+        return fail(mut vm, "smallestUnit is larger than largestUnit.")
+    }
+    try check_increment(mut vm, increment, increment_limit(smallest), false)
+    if increment > 1 && largest != smallest && is_date_unit(smallest) {
+        return fail(mut vm, "Invalid rounding increment for units that balance.")
+    }
+    let round = RoundTo{ largest: largest, smallest: smallest, increment: increment, mode: mode }
+    if from != null {
+        let end: Origin = try from.end_of(mut vm, d)
+        let out: Internal = try from.until(mut vm, end.local, end.at, round)
+        if from.zone != null {
+            largest = math::max(largest, HOUR)
+        }
+        return try new_duration(mut vm, out.split(largest))
+    }
+    if is_calendar_unit(existing) || is_calendar_unit(largest) {
+        return needs_relative(mut vm)
+    }
+    let step: Span = unit_span(smallest) * increment
+    let time: Span = d.with_24_hour_days().time.rounded(step, mode, false)
+    let out = Internal{ date: DateDuration{ .. }, time: time }
+    return try new_duration(mut vm, out.split(largest))
+}
+
+fn duration_total(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let d: Duration = try this_duration(mut vm, mut host, args, "total")
+    let who: String = "Temporal.Duration.prototype.total"
+    let bag: Value = try round_options(
+        mut vm,
+        vm.arg(args, 0),
+        "unit",
+        "Must specify a totalOf parameter",
+    )
+    let from: ?Origin = try relative_to(mut vm, mut host, bag)
+    let unit: i32 = try unit_option(mut vm, mut host, bag, "unit", who)
+    if unit == UNSET {
+        return vm->throw_range("Value undefined out of range for ${who} options property unit")
+    }
+    try check_unit(mut vm, unit, YEAR, NANOSECOND)
+    if from != null {
+        let end: Origin = try from.end_of(mut vm, d)
+        return jsvm::Value.number(try from.total(mut vm, end.local, end.at, unit))
+    }
+    if is_calendar_unit(d.largest_unit()) || is_calendar_unit(unit) {
+        return needs_relative(mut vm)
+    }
+    return jsvm::Value.number(d.with_24_hour_days().time.in_units(unit_span(unit)))
+}
+
+fn duration_to_string(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let d: Duration = try this_duration(mut vm, mut host, args, "toString")
+    let bag: Value = try options_object(mut vm, vm.arg(args, 0), "fractionalSecondDigits")
+    let who: String = "Temporal.Duration.prototype.toString"
+    let style: TimeStyle = try time_style(mut vm, mut host, bag, who)
+    if style.smallest == HOUR || style.smallest == MINUTE {
+        return fail(mut vm, "smallestUnit must be a valid time unit.")
+    }
+    let p: Precision = try style.precision(mut vm)
+    if p.step == unit_span(NANOSECOND) {
+        return vm->string(d.text(p.digits))
+    }
+    let time: Span = d.time().rounded(p.step, style.mode, false)
+    let near = Internal{ date: d.date(), time: time }
+    let out: Duration = near.split(math::min(d.largest_unit(), SECOND))
+    return vm->string((try checked_duration(mut vm, out)).text(p.digits))
+}
+
+fn duration_to_json(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let d: Duration = try this_duration(mut vm, mut host, args, "toJSON")
+    return vm->string(d.text(AUTO_DIGITS))
+}

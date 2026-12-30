@@ -1,0 +1,230 @@
+import dom::html
+import dom::names
+import jsvm
+import std::testing
+
+// Two pages as Chromium 145 lays them out, and what it finds at their points (tools/oracle). No
+// text: fonts have tests of their own.
+
+const OFFSETS_PAGE: String = "<!doctype html><body style=\"margin:8px\"><div id=s style=\"width:100.4px;height:50.6px;overflow:auto;border:1.4px solid;padding:3.3px;position:relative\"><div id=c style=\"width:300.5px;height:200.3px;margin:5.2px 7px\"></div></div><div id=big style=\"height:3000.4px;width:2000px\"></div><div id=n style=\"display:none\"><b id=nb></b></div><div id=t style=\"transform:translate(10px,20px) scale(2);width:10px;height:10px;transform-origin:0 0\"></div><div id=h style=\"overflow:hidden;width:50px;height:30px;padding:4px\"><div id=hc style=\"width:80px;height:60px;margin-left:-20px\"></div><div id=ha style=\"position:absolute;width:300px;height:300px\"></div></div><div id=r style=\"position:relative;left:5px;top:6px;border:3px solid;width:40px;height:40px\"><div id=rc style=\"position:absolute;right:4px;bottom:5px;width:11px;height:12px\"><p id=p style=\"margin:0;height:3px\"></p></div></div><div id=fx style=\"position:fixed;top:10px;right:20px;width:30px;height:30px\"><div id=fxc style=\"height:10px\"></div></div></body>"
+
+const LAYERS_PAGE: String = "<!doctype html><body style=\"margin:0\"><style>div{box-sizing:border-box}</style><div id=a style=\"width:200px;height:100px\"><div id=a1 style=\"float:left;width:50px;height:50px\"></div><div id=a2 style=\"height:60px\"><div id=a3 style=\"height:20px;margin-top:-10px\"></div></div></div><div id=b style=\"position:relative;width:200px;height:100px\"><div id=b1 style=\"position:absolute;z-index:2;left:20px;top:10px;width:60px;height:60px\"><div id=b1c style=\"position:absolute;z-index:-1;left:30px;top:30px;width:60px;height:60px\"></div></div><div id=b2 style=\"position:absolute;z-index:1;left:40px;top:20px;width:60px;height:60px\"></div><div id=b3 style=\"position:absolute;z-index:-1;left:0;top:0;width:150px;height:90px\"></div><div id=b4 style=\"position:absolute;z-index:3;left:100px;top:0;width:50px;height:50px;pointer-events:none\"><div id=b4c style=\"pointer-events:auto;width:20px;height:20px\"></div></div></div><div id=c style=\"width:100px;height:100px;overflow:hidden;border-radius:50px;position:relative\"><div id=c1 style=\"position:absolute;left:0;top:80px;width:200px;height:40px\"></div><div id=c2 style=\"transform:rotate(45deg);width:50px;height:50px;margin:20px 60px\"></div></div><div id=d style=\"display:flex;width:200px;height:50px\"><div id=d1 style=\"width:80px\"><div id=d1c style=\"width:100px;height:30px\"></div></div><div id=d2 style=\"width:80px;margin-left:-20px\"></div><div id=d3 style=\"visibility:hidden;width:40px\"><div id=d3c style=\"visibility:visible;height:10px\"></div></div></div><div id=e style=\"width:100px;height:40px;overflow:auto\"><div id=e1 style=\"height:30px\"></div><div id=e2 style=\"height:30px\"></div><div id=e3 style=\"height:30px\"></div></div><div id=f style=\"opacity:.5;width:200px;height:40px\"><div id=f1 style=\"position:absolute;z-index:100;width:50px;height:60px\"></div></div><div id=g style=\"position:sticky;top:0;width:120px;height:30px\"></div><div id=i style=\"position:fixed;left:150px;top:380px;width:100px;height:100px;clip-path:none\"></div></body>"
+
+// `offsetTop offsetLeft offsetWidth offsetHeight clientTop clientLeft clientWidth clientHeight
+// scrollWidth scrollHeight` and the offset parent.
+fn (p: mut Page)->measures(node: u32) String {
+    let parent: u32 = p->html_element_offset_parent(node)
+    let name: String
+    if parent == 0 {
+        name = "none"
+    } else {
+        name = p.id_or_name(parent)
+    }
+    let place = "${p->html_element_offset_top(node)} ${p->html_element_offset_left(node)}"
+    let outer = "${p->html_element_offset_width(node)} ${p->html_element_offset_height(node)}"
+    let edge = "${p->element_client_top(node)} ${p->element_client_left(node)}"
+    let inner = "${p->element_client_width(node)} ${p->element_client_height(node)}"
+    let whole = "${p->element_scroll_width(node)} ${p->element_scroll_height(node)}"
+    return "${place} ${outer} ${edge} ${inner} ${whole} ${name}"
+}
+
+fn (p: Page).id_or_name(node: u32) String {
+    if node == 0 {
+        return "none"
+    }
+    return (p.dom.attribute(node, names::ID) ?? p.dom.name_text(node)).clone()
+}
+
+fn first_word(line: String) String {
+    for word in line.words() {
+        return word.clone()
+    }
+    return ""
+}
+
+fn page_of(markup: String) Page {
+    var vm: jsvm::Vm = jsvm::Vm.new(jsvm::Config{ heap_bytes: 1 << 26, stack_values: 1 << 14 })
+    var page: Page = Page.new(1, TabOptions{ viewport: Size{ width: 800.0, height: 600.0 }, .. })
+    let document: u32 = page.document
+    html::parse(mut page.dom, document, markup, true)
+    page->changed(mut vm)
+    page->ensure_layout()
+    return page
+}
+
+fn (p: Page).named(id: String) u32 {
+    if id == "html" {
+        return p.dom.document_element(p.document)
+    }
+    if id == "body" {
+        return p.document_body(p.document)
+    }
+    return p.dom.element_by_id(p.document, p.dom.atoms.find(id))
+}
+
+test "offsets and sizes" {
+    let expected: [_]String = [
+        "s 8 8 109 59 1 1 107 57 321 217 body",
+        "c 8 10 301 200 0 0 301 200 301 200 s",
+        "big 67 8 2000 3000 0 0 2000 3000 2000 3000 body",
+        "n 0 0 0 0 0 0 0 0 0 0 none",
+        "nb 0 0 0 0 0 0 0 0 0 0 none",
+        "t 3068 8 10 10 0 0 10 10 10 10 body",
+        "h 3078 8 58 38 0 0 58 38 68 68 body",
+        "hc 3082 -8 80 60 0 0 80 60 80 60 body",
+        "ha 3142 12 300 300 0 0 300 300 300 300 body",
+        "r 3122 13 46 46 3 3 40 40 40 40 body",
+        "rc 23 25 11 12 0 0 11 12 11 12 r",
+        "p 0 0 11 3 0 0 11 3 11 3 rc",
+        "fx 10 750 30 30 0 0 30 30 30 30 none",
+        "fxc 0 0 30 10 0 0 30 10 30 10 fx",
+        "html 0 0 800 3170 0 0 800 600 2008 3442 none",
+        "body 0 0 784 3154 0 0 784 3154 2000 3160 none",
+    ]
+    var wrong = ""
+    var page: Page = page_of(OFFSETS_PAGE)
+    for line in expected {
+        let id: String = first_word(line)
+        let got = "${id} ${page->measures(page.named(id))}"
+        if got != line {
+            wrong->append("\n${got} | ${line}")
+        }
+    }
+    testing::expect(wrong == "")
+}
+
+test "rects in a scrolled page" {
+    let expected: [_]String = [
+        "s -22 -2834 108.984375 59.1875",
+        "c -19.703125 -2833.515625 300.5 200.296875",
+        "big -22 -2774.8125 2000 3000.390625",
+        "n 0 0 0 0",
+        "nb 0 0 0 0",
+        "t -12 245.578125 20 20",
+        "h -22 235.578125 58 38",
+        "hc -38 239.578125 80 60",
+        "ha -18 299.578125 300 300",
+        "r -17 279.578125 46 46",
+        "rc 11 305.578125 11 12",
+        "p 11 305.578125 11 3",
+        "fx 750 10 30 30",
+        "fxc 750 10 30 10",
+    ]
+    var wrong = ""
+    var page: Page = page_of(OFFSETS_PAGE)
+    page->put_scroll(page.document, Point{ x: 30.0, y: 3000.0 })
+    page->put_scroll(page.named("s"), Point{ x: 9.0, y: 9.0 })
+    for line in expected {
+        let id: String = first_word(line)
+        let r: Rect = page.rect(page.named(id))
+        let got: String = (
+            "${id} ${r.x} ${r.y} ${r.width} ${r.height} "
+            .replace_all(".0 ", " ")
+            .trim()
+            .clone()
+        )
+        if got != line {
+            wrong->append("\n${got} | ${line}")
+        }
+    }
+    testing::expect(wrong == "")
+}
+
+test "what is at a point" {
+    let expected: [_]String = [
+        "a1 a1 a1 a3 a3 a3 a3 a3 a3 a3 a3 a3 a3 body",
+        "a1 a1 a1 a2 a2 a2 a2 a2 a2 a2 a2 a2 a2 body",
+        "a1 a1 a1 a2 a2 a2 a2 a2 a2 a2 a2 a2 a2 body",
+        "a a a a a a a a a a a a a body",
+        "a a a a a a a a a a a a a body",
+        "a a a a a a a a a a a a a body",
+        "b b b b b b b b4c b b b b b body",
+        "b b1 b1 b1 b1 b2 b2 b b b b b b body",
+        "b b1 b1 b1 b1 b2 b2 b b b b b b body",
+        "b b1 b1 b1c b1c b1c b1c b b b b b b body",
+        "b b1 b1 b1c b1c b1c b1c b b b b b b body",
+        "b b b b1c b1c b1c b1c b b b b b b body",
+        "b b b b1c b1c b1c b1c b b b b b b body",
+        "body c c c c c body body body body body body body body",
+        "body c c c c c2 c2 body body body body body body body",
+        "c c c c c2 c2 c2 body body body body body body body",
+        "c c c c c2 c2 c2 body body body body body body body",
+        "c c c c c c2 c2 body body body body body body body",
+        "c1 c1 c1 c1 c1 c1 c1 body body body body body body body",
+        "d1c d1c d1c d1c d2 d2 d2 d2 d2 d3c d3c d3c d body",
+        "d1c d1c d1c d1c d2 d2 d2 d2 d2 d d d d body",
+        "d1 d1 d1 d1 d2 d2 d2 d2 d2 d d d d body",
+        "d1 d1 d1 d1 d2 d2 d2 d2 d2 d d d d body",
+        "e2 e2 e2 e2 e2 e2 e2 body body body body body body body",
+        "e2 e2 e2 e2 e2 e2 e2 body body body body body body body",
+        "f1 f1 f1 f f f f f f f i i i i",
+        "f1 f1 f1 f f f f f f f i i i i",
+        "f1 f1 f1 f f f f f f f i i i i",
+        "g g g g g g g g body body i i i i",
+        "g g g g g g g g body body i i i i",
+        "html html html html html html html html html html i i i i",
+        "html html html html html html html html html html i i i i",
+        "html html html html html html html html html html html html html html",
+    ]
+    var wrong = ""
+    var page: Page = page_of(LAYERS_PAGE)
+    page->put_scroll(page.named("e"), Point{ x: 0.0, y: 25.0 })
+    for row, line in expected {
+        var got = ""
+        for column in 0..<14 {
+            let at = Point{ x: f64(5 + 15 * column), y: f64(5 + 15 * row) }
+            if column > 0 {
+                got->append(" ")
+            }
+            got->append(page.id_or_name(page.hit(at)))
+        }
+        if got != line {
+            wrong->append("\n${got} | ${line}")
+        }
+    }
+    testing::expect(wrong == "")
+}
+
+test "all that is at a point" {
+    var page: Page = page_of(LAYERS_PAGE)
+    testing::expect(page->all_at(45.0, 125.0) == "b1 b2 b body b3 html")
+    testing::expect(page->all_at(5.0, 5.0) == "a1 a3 a2 a body html")
+    testing::expect(page->all_at(90.0, 230.0) == "c2 c body html")
+    testing::expect(page->all_at(30.0, 330.0) == "d1 d body html")
+    testing::expect(page->all_at(70.0, 310.0) == "d2 d1c d1 d body html")
+}
+
+fn (p: mut Page)->all_at(x: f64, y: f64) String {
+    var out = ""
+    for element in p->document_elements_from_point(p.document, x, y) {
+        if out != "" {
+            out->append(" ")
+        }
+        out->append(p.id_or_name(element))
+    }
+    return out
+}
+
+// A header that folds: `overflow: hidden` of its fold hides the title long before the window's edge
+// would.
+test "the part of a box in view" {
+    let page: Page = page_of(
+        "<!doctype html><body style=\"margin:0\"><div style=\"width:100px;height:40px;overflow:hidden\"><p id=a style=\"margin:10px 0 0;height:60px\"></p><p id=b style=\"margin:0;height:20px\"></p></div><div id=c style=\"position:absolute;top:580px;width:10px;height:40px\"></div><div id=n style=\"display:none\"></div></body>",
+    )
+    let expected: [_]String = ["a 0 10 100 30", "b none", "c 0 580 10 20", "n none"]
+    var wrong: String = ""
+    for line in expected {
+        let name: String = first_word(line)
+        let seen: ?Rect = page.part_in_view(page.named(name))
+        let said: String
+        if seen == null {
+            said = "${name} none"
+        } else {
+            said = "${name} ${i32(seen.x)} ${i32(seen.y)} ${i32(seen.width)} ${i32(seen.height)}"
+        }
+        if said != line {
+            wrong->append("\n${said} | ${line}")
+        }
+    }
+    testing::expect(wrong == "")
+}

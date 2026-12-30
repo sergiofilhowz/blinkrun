@@ -1,0 +1,403 @@
+# more 1
+a<br>|<br>cd
+> 'x
+a<br>x|<br>cd
+> Backspace
+a<br>|<br>cd
+> Backspace
+a|<br>cd
+
+# more 2
+<p>|<br>cd</p>
+> 'x
+<p>x|<br>cd</p>
+
+# more 3
+<p><b>[ab]</b></p>
+> Delete
+<p>|<br></p>
+> 'x
+<p><b>x|</b></p>
+
+# more 4
+<p><b>a|</b></p>
+> Backspace
+<p>|<br></p>
+> 'x
+<p><b>x|</b></p>
+
+# more 5
+<p>x<b>a|</b></p>
+> Backspace
+<p>x|</p>
+> 'x
+<p>x<b>x|</b></p>
+
+# more 6
+<p>x<b>a|</b>y</p>
+> Backspace
+<p>x|y</p>
+> 'z
+<p>x<b>z|</b>y</p>
+
+# more 7
+<p>x<b>a</b>|y</p>
+> Delete
+<p>x<b>a|</b></p>
+> Backspace
+<p>x|</p>
+> 'z
+<p>x<b>z|</b></p>
+
+# more 8
+<p>ab[</p><ul><li>cd]</li></ul>
+> Delete
+<p>ab|</p>
+
+# more 9
+<p>ab</p><p style="color: red;">|cd</p>
+> Backspace
+<p>ab|<span style="color: red;">cd</span></p>
+
+# more 10
+<p style="color: red;">ab</p><p>|cd</p>
+> Backspace
+<p style="color: red;">ab|cd</p>
+
+# more 11
+<p>ab</p><div style="font-weight: bold;">|cd</div>
+> Backspace
+<p>ab|<span style="font-weight: bold;">cd</span></p>
+
+# more 12
+<p>ab</p><p style="color: red;"><i>|cd</i> e<b>f</b></p>
+> Backspace
+<p>ab|<i style="color: red;">cd</i><span style="color: red;"> e</span><b style="color: red;">f</b></p>
+
+# more 13
+<p>ab</p><h1 style="color: red;">|cd</h1>
+> Backspace
+<p>ab|<span style="color: red;">cd</span></p>
+
+# more 14
+<p>ab</p><h2><i>|cd</i></h2>
+> Backspace
+<p>ab|<i>cd</i></p>
+
+# more 15
+<h1>ab</h1><h2>|cd</h2>
+> Backspace
+<h1>ab|<span style="font-size: 20px; font-weight: normal;">cd</span></h1>
+
+# more 16
+<h1>ab</h1><p>|cd <b>ef</b> gh</p>
+> Backspace
+<h1>ab|<span style="font-size: 20px; font-weight: normal;">cd </span><b style="font-size: 20px;">ef</b><span style="font-size: 20px; font-weight: normal;"> gh</span></h1>
+
+# more 17
+<h1>ab</h1><p><img>|cd</p>
+> Backspace
+<h1>ab</h1><p>|cd</p>
+
+# more 18
+<p>ab</p><p class="x">|cd</p>
+> Backspace
+<p>ab|cd</p>
+
+# more 19
+<p>ab</p><pre>|c  d</pre>
+> Backspace
+<p>ab|c  d</p>
+
+# more 20
+<pre>ab</pre><p>|cd</p>
+> Backspace
+<pre>ab|cd</pre>
+
+# more 21
+<p>ab</p><div style="text-align: center;">|cd</div>
+> Backspace
+<p>ab|<span style="text-align: center;">cd</span></p>
+
+# more 22
+<p>ab </p><p>|cd</p>
+> Backspace
+<p>ab|cd</p>
+
+# more 23
+<p>ab</p><p> |cd</p>
+> Backspace
+<p>ab|cd</p>
+
+# more 24
+<p>ab |</p>
+> 'c
+<p>abc|</p>
+
+# more 25
+<p> |ab</p>
+> 'c
+<p>c|ab</p>
+
+# more 26
+<p>a<b>b|</b></p><p>cd</p>
+> Delete
+<p>a<b>b|</b>cd</p>
+
+# more 27
+<p>a<b>b|</b></p><p><b>c</b>d</p>
+> Delete
+<p>a<b>b|</b><b>c</b>d</p>
+
+# more 28
+<p>a<a href="x">b|</a></p><p>cd</p>
+> Delete
+<p>a<a href="x">b|</a>cd</p>
+
+# more 29
+<p><br></p><ul><li>|ab</li></ul>
+> Backspace
+<ul><li>|ab</li></ul>
+
+# more 30
+<p class="x"><br></p><p>|ab</p>
+> Backspace
+<p class="x">|ab</p>
+
+# more 31
+<p class="x">|<br></p><p>ab</p>
+> Delete
+<p class="x">|ab</p>
+
+# more 32
+<ul><li>|<br></li><li>ab</li></ul>
+> Delete
+<ul><li>|ab</li></ul>
+
+# more 33
+<ul><li>ab|</li></ul><p>cd</p>
+> Delete
+<ul><li>ab|cd</li></ul>
+
+# more 34
+<ul><li>ab|</li></ul><ul><li>cd</li><li>ef</li></ul>
+> Delete
+<ul><li>ab|</li><li>cd</li><li>ef</li></ul>
+
+# more 35
+<ul><li>ab|</li></ul><ol><li>cd</li><li>ef</li></ol>
+> Delete
+<ul><li>ab|cd</li></ul><ol><li>ef</li></ol>
+
+# more 36
+<ul><li>ab|<ul><li>cd</li></ul></li><li>ef</li></ul>
+> Delete
+<ul><li>ab|cd</li><li>ef</li></ul>
+
+# more 37
+<ul><li>ab<ul><li>cd|</li></ul></li><li>ef</li></ul>
+> Delete
+<ul><li>ab<ul><li>cd|ef</li></ul></li></ul>
+
+# more 38
+<ul><li>a[b</li></ul><ul><li>c]d</li><li>ef</li></ul>
+> Delete
+<ul><li>a|</li><li>d</li><li>ef</li></ul>
+
+# more 39
+<ul><li>[ab</li><li>c]d</li></ul>
+> Delete
+<ul><li>|d</li></ul>
+
+# more 40
+<p>[ab</p><ul><li>c]d</li></ul>
+> Delete
+<ul><li>|d</li></ul>
+
+# more 41
+<p>a[b</p><ul><li>cd]</li></ul>
+> Delete
+<p>a|</p>
+
+# more 42
+<p>a[b</p><ul><li>cd]</li><li>e</li></ul>
+> Delete
+<p>a|</p><ul><li>e</li></ul>
+
+# more 43
+<div><p>a[b</p></div><div><p>cd]</p></div>
+> Delete
+<div><p>a|</p></div>
+
+# more 44
+<p>[ab</p><p>c]d</p>
+> Delete
+<p>|d</p>
+> 'x
+<p>x|d</p>
+
+# more 45
+<p>a[b</p><p>cd]</p>
+> Delete
+<p>a|</p>
+> 'x
+<p>ax|</p>
+
+# more 46
+<p>a[b</p>c]d
+> Delete
+<p>a|d</p>
+
+# more 47
+a[b<p>c]d</p>
+> Delete
+a|d
+
+# more 48
+a[b<p>c]d</p>ef
+> Delete
+a|d<br>ef
+
+# more 49
+<p>a[b</p><hr><p>c]d</p>
+> Delete
+<p>a|d</p>
+
+# more 50
+<p>ab<i>[cd</i></p><p><i>ef]</i>gh</p>
+> Delete
+<p>ab|gh</p>
+> 'x
+<p>ab<i>x|</i>gh</p>
+
+# more 51
+<b>[ab]</b>
+> Delete
+|<br>
+> 'x
+<b>x|</b>
+
+# more 52
+[ab]
+> Delete
+|<br>
+> 'x
+x|
+
+# more 53
+<b>ab|</b>
+> Control+Backspace
+|<br>
+> 'x
+<b>x|</b>
+
+# more 54
+<p>a<span style="color: red;">b|</span></p>
+> Backspace
+<p>a|</p>
+> 'x
+<p>a<font color="#ff0000">x|</font></p>
+
+# more 55
+<p><span style="color: red;">b|</span></p>
+> Backspace
+<p>|<br></p>
+> 'x
+<p><font color="#ff0000">x|</font></p>
+
+# more 56
+<p>a[b]<br>cd</p>
+> Delete
+<p>a|<br>cd</p>
+
+# more 57
+<p>[ab]<br>cd</p>
+> Delete
+<p>|<br>cd</p>
+> 'x
+<p>x|<br>cd</p>
+
+# more 58
+<p>ab<br>[cd]</p>
+> Delete
+<p>ab<br>|<br></p>
+> 'x
+<p>ab<br>x|</p>
+
+# more 59
+<p>ab<br>[cd]<br>ef</p>
+> Delete
+<p>ab<br>|<br>ef</p>
+> 'x
+<p>ab<br>x|<br>ef</p>
+
+# more 60
+<p>ab<br>c|<br>ef</p>
+> Backspace
+<p>ab<br>|<br>ef</p>
+> 'x
+<p>ab<br>x|<br>ef</p>
+
+# more 61
+<p>ab[<br>]cd</p>
+> Delete
+<p>ab|cd</p>
+
+# more 62
+<p>x[<img>]y</p>
+> Delete
+<p>x|y</p>
+
+# more 63
+<p>[<img>]</p>
+> Delete
+<p>|<br></p>
+
+# more 64
+<p>x<img>[y]</p>
+> Delete
+<p>x<img>|</p>
+
+# more 65
+<p>a <span contenteditable="false">x</span> |b</p>
+> Backspace
+<p>a <span contenteditable="false">x</span>|b</p>
+> Backspace
+<p>a |b</p>
+> Backspace
+<p>a|b</p>
+
+# more 66
+<p>a|<span contenteditable="false">x</span>b</p>
+> Delete
+<p>a|b</p>
+
+# more 67
+<div contenteditable="false">x</div><p>|ab</p>
+> Backspace
+<div contenteditable="false">x</div><p>|ab</p>
+
+# more 68
+<p>ab</p><div contenteditable="false">x</div><p>|cd</p>
+> Backspace
+<p>ab|cd</p>
+> Backspace
+<p>a|cd</p>
+
+# more 69
+<p>ab</p><img style="display: block;"><p>|cd</p>
+> Backspace
+<p>ab</p><img style="display: block;">|cd
+
+# more 70
+<p>a</p><p>b</p><p>|c</p>
+> Backspace
+<p>a</p><p>b|c</p>
+> Backspace
+<p>a</p><p>|c</p>
+> Backspace
+<p>a|c</p>
+> Control+z
+<p>a</p><p>b</p><p>|c</p>
+> Control+z
+<p>a</p><p>b</p><p>|c</p>

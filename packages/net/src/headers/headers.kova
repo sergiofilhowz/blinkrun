@@ -1,0 +1,277 @@
+// The headers of a request or a response: in order, with the case they were written in, repeats
+// kept.
+
+import std
+import std::ascii
+
+struct Span {
+    name_start: u32,
+    name_end: u32,
+    value_start: u32,
+    value_end: u32,
+}
+
+pub struct Headers implements std::Equality {
+    // All names and values; `spans` says where.
+    text: String,
+    spans: List<Span>,
+}
+
+pub struct Header {
+    pub name: String,
+    pub value: String,
+}
+
+pub fn Headers.new() Headers {
+    return Headers{ text: "", spans: List<Span>.new() }
+}
+
+// Equal in names (whatever their case), values and order.
+pub fn (a: Headers) == (b: Headers) bool {
+    if a.spans.len() != b.spans.len() {
+        return false
+    }
+    for i in 0..<a.spans.len() {
+        if !ascii::equal_ignore_case(a.name(i), b.name(i)) || a.value(i) != b.value(i) {
+            return false
+        }
+    }
+    return true
+}
+
+pub fn (h: Headers).len() usize {
+    return h.spans.len()
+}
+
+pub fn (h: Headers).name(i: usize) String in h {
+    let span: Span = h.spans[i]
+    return h.text[usize(span.name_start)..<usize(span.name_end)]
+}
+
+pub fn (h: Headers).value(i: usize) String in h {
+    let span: Span = h.spans[i]
+    return h.text[usize(span.value_start)..<usize(span.value_end)]
+}
+
+// Whether the header at `i` has this name, whatever its case.
+pub fn (h: Headers).is_named(i: usize, name: String) bool {
+    return ascii::equal_ignore_case(h.name(i), name)
+}
+
+// Appends a header, even if there is one of that name.
+pub fn (h: mut Headers)->add(name: String, value: String) {
+    let name_start: usize = h.text.len()
+    h.text->append(name)
+    let value_start: usize = h.text.len()
+    h.text->append(value)
+    h.spans->push(
+        Span{
+            name_start: u32(name_start),
+            name_end: u32(value_start),
+            value_start: u32(value_start),
+            value_end: u32(h.text.len()),
+        },
+    )
+}
+
+// Gives the first header of the name this value and drops the others; appends it when there is
+// none.
+pub fn (h: mut Headers)->set(name: String, value: String) {
+    let first: ?usize = h.index_of(name)
+    if first == null {
+        h->add(name, value)
+        return
+    }
+    let value_start: usize = h.text.len()
+    h.text->append(value)
+    h.spans[first].value_start = u32(value_start)
+    h.spans[first].value_end = u32(h.text.len())
+    for i in ((first + 1)..<h.spans.len()).reversed() {
+        if ascii::equal_ignore_case(h.name(i), name) {
+            h.spans->remove_at(i)
+        }
+    }
+}
+
+// Changes the header at `i`.
+pub fn (h: mut Headers)->set_at(i: usize, name: String, value: String) {
+    h->add(name, value)
+    h.spans[i] = h.spans[h.spans.len() - 1]
+    h.spans->pop()
+}
+
+pub fn (h: mut Headers)->remove(name: String) {
+    for i in (0..<h.spans.len()).reversed() {
+        if ascii::equal_ignore_case(h.name(i), name) {
+            h.spans->remove_at(i)
+        }
+    }
+}
+
+pub fn (h: Headers).index_of(name: String) ?usize {
+    for i in 0..<h.spans.len() {
+        if ascii::equal_ignore_case(h.name(i), name) {
+            return i
+        }
+    }
+    return null
+}
+
+pub fn (h: Headers).has(name: String) bool {
+    return h.index_of(name) != null
+}
+
+// The value of the first header of the name.
+pub fn (h: Headers).first(name: String) ?String in h {
+    let i: ?usize = h.index_of(name)
+    if i == null {
+        return null
+    }
+    return h.value(i)
+}
+
+// All values of the name, joined with `, ` as the Fetch standard combines them.
+pub fn (h: Headers).get(name: String) ?String {
+    var out: ?String = null
+    for i in 0..<h.spans.len() {
+        if ascii::equal_ignore_case(h.name(i), name) {
+            if out == null {
+                out = h.value(i).clone()
+            } else {
+                out->append(", ")
+                out->append(h.value(i))
+            }
+        }
+    }
+    return out
+}
+
+// The values of the name, one by one: for `Set-Cookie`, which can't be joined.
+pub iterator (h: Headers).each(name: String) String in h {
+    for i in 0..<h.spans.len() {
+        if ascii::equal_ignore_case(h.name(i), name) {
+            yield h.value(i)
+        }
+    }
+}
+
+// Whether a list of tokens (`Connection`, `Vary`…) holds `token`, whatever its case.
+pub fn (h: Headers).has_token(name: String, token: String) bool {
+    for value in h.each(name) {
+        for piece in value.split(",") {
+            if ascii::equal_ignore_case(trimmed(piece), token) {
+                return true
+            }
+        }
+    }
+    return false
+}
+
+// The headers as script sees them: names in lowercase, sorted, equal names joined, `Set-Cookie`
+// apart.
+pub fn (h: Headers).sorted_and_combined() List<Header> {
+    var out = List<Header>.new()
+    for i in 0..<h.spans.len() {
+        let name: String = ascii::lower(h.name(i))
+        var known: bool = false
+        if name != "set-cookie" {
+            for item in mut out {
+                if item.name == name {
+                    item.value->append(", ")
+                    item.value->append(h.value(i))
+                    known = true
+                }
+            }
+        }
+        if !known {
+            out->push(Header{ name: own name, value: h.value(i).clone() })
+        }
+    }
+    out->sort_by(fn(a: Header, b: Header) bool {
+        return a.name < b.name
+    })
+    return out
+}
+
+// Appends `Name: value` lines as HTTP/1.1 sends them.
+pub fn (h: Headers).write(out: mut List<u8>) {
+    for span in h.spans {
+        out->append(h.text[usize(span.name_start)..<usize(span.name_end)].bytes())
+        out->append(": ")
+        out->append(h.text[usize(span.value_start)..<usize(span.value_end)].bytes())
+        out->append("\r\n")
+    }
+}
+
+// Text without the spaces, tabs and line breaks around it.
+pub fn trimmed(text: String) String in text {
+    var from: usize = 0
+    var to: usize = text.len()
+    for from < to && is_blank(text[from]) {
+        from += 1
+    }
+    for to > from && is_blank(text[to - 1]) {
+        to -= 1
+    }
+    return text[from..<to]
+}
+
+fn is_blank(b: u8) bool {
+    return b == ' ' || b == '\t' || b == '\r' || b == '\n'
+}
+
+// Names that script may not set on a request: the browser writes them (the Fetch standard's
+// forbidden request-headers).
+pub fn is_forbidden(name: String) bool {
+    let small: String = ascii::lower(name)
+    match small {
+        "accept-charset",
+        "accept-encoding",
+        "access-control-request-headers",
+        "access-control-request-method",
+        "access-control-request-private-network",
+        "connection",
+        "content-length",
+        "cookie",
+        "cookie2",
+        "date",
+        "dnt",
+        "expect",
+        "host",
+        "keep-alive",
+        "origin",
+        "referer",
+        "set-cookie",
+        "te",
+        "trailer",
+        "transfer-encoding",
+        "upgrade",
+        "via" => return true
+        _ => return small.starts_with("sec-") || small.starts_with("proxy-")
+    }
+}
+
+// Whether `text` can name a header, or a method: an RFC 9110 token.
+pub fn is_token(text: String) bool {
+    for b in text.bytes() {
+        match b {
+            '!', '#', '$', '%', '&', '\'', '*', '+', '-', '.', '^', '_', '`', '|', '~' => {}
+            _ => {
+                if !ascii::is_letter(b) && !ascii::is_digit(b) {
+                    return false
+                }
+            }
+        }
+    }
+    return text.len() > 0
+}
+
+// Whether `text` can be sent as a value: no NUL and no line break. Spaces around it are cut before.
+pub fn is_value(text: String) bool {
+    for b in text.bytes() {
+        if b == 0 || b == '\r' || b == '\n' {
+            return false
+        }
+    }
+    return true
+}

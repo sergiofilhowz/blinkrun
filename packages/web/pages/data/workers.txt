@@ -1,0 +1,84 @@
+1 hear(start(\"/workers/classic.js\")))	[object Array][\"more\",\"[object DedicatedWorkerGlobalScope]\",\"http://localhost:5200/workers/classic.js\",\"\",\"undefined\",\"undefined\",true]
+2 hear(start(\"/workers/module.js\", { type: \"module\", name: \"a name\" })))	[object Array][\"part\",\"late\",\"http://localhost:5200/workers/module.js\",\"function\",\"a name\"]
+3 hear(start(\"/workers/syntax.js\")))	[object Array][\"error\",\"ErrorEvent\",\"Uncaught SyntaxError: let is disallowed as a lexically bound name\",\"http://localhost:5200/workers/syntax.js\",1,5,null,true,false,true]
+4 hear(start(\"/workers/syntax.js\", { type: \"module\" })))	[object Array][\"error\",\"Event\",null,\"\",null,null,null,true,false,true]
+5 hear(start(\"/workers/throws.js\"), 2))	[object Array][\"before\",[\"error\",\"ErrorEvent\",\"Uncaught RangeError: top\",\"http://localhost:5200/workers/throws.js\",2,7,null,true,false,true]]
+6 hear(start(\"/workers/none.js\")))	[object Array][\"error\",\"Event\",null,\"\",null,null,null,true,false,true]
+7 hear(start(\"/workers/none.js\", { type: \"module\" })))	[object Array][\"error\",\"Event\",null,\"\",null,null,null,true,false,true]
+8 hear(start(\"/workers/missing_import.js\", { type: \"module\" })))	[object Array][\"error\",\"Event\",null,\"\",null,null,null,true,false,true]
+9 new Worker())	THROWS TypeError: Failed to construct 'Worker': 1 argument required, but only 0 present.
+10 new Worker(\"http://[\"))	THROWS DOM SyntaxError: Failed to construct 'Worker': 'http://[' is not a valid URL.
+11 new Worker(\"http://127.0.0.1:1/x.js\"))	THROWS DOM SecurityError: Failed to construct 'Worker': Script at 'http://127.0.0.1:1/x.js' cannot be accessed from origin 'http://localhost:5200'.
+12 new Worker(\"/workers/classic.js\", { type: \"x\" }))	THROWS TypeError: Failed to construct 'Worker': Failed to read the 'type' property from 'WorkerOptions': The provided value 'x' is not a valid enum value of type WorkerType.
+13 new Worker(\"/workers/classic.js\", 1))	THROWS TypeError: Failed to construct 'Worker': The provided value is not of type 'WorkerOptions'.
+14 new Worker(\"/workers/classic.js\", { type: \"module\", credentials: \"x\" }	THROWS TypeError: Failed to construct 'Worker': Failed to read the 'credentials' property from 'WorkerOptions': The provided value 'x' is not a valid enum value of type RequestCredentials.
+15 Worker(\"/workers/classic.js\"))	THROWS TypeError: Failed to construct 'Worker': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+16 Object.getOwnPropertyNames(Worker.prototype).sort().join())	\"constructor,onerror,onmessage,postMessage,terminate\"
+17 [String(Object.getPrototypeOf(Worker.prototype)), Worker.length, Worke	[object Array][\"[object EventTarget]\",1,\"Worker\"]
+18 { const w = start(\"\"); return [String(w), w.onmessage, w.onerror, w.on	[object Array][\"[object Worker]\",null,null,null,null,null,null]
+19 { const w = start(\"onmessage = (e) => postMessage([e.data, e.origin, e	[object Array][{\"a\":[1,\"1970-01-01T00:00:00.000Z\"]},\"\",null,0,\"\",true,true,true,\"MessageEvent\"]
+20 { const w = start(\"postMessage(1)\"); return await new Promise((r) => {	[object Array][\"\",null,0,true,true,2]
+21 { const w = start(\"onmessage = (e) => { postMessage(e.data * 2); }\"); 	[object Array][2,4,6]
+22 { const w = start(\"onmessage = (e) => postMessage(e.data.byteLength, [	[object Array][0,8]
+23 { const w = start(\"onmessage = (e) => { const b = e.data; postMessage(	[object Array][2,0]
+24 { const w = start(\"onmessage = (e) => { const p = e.ports[0]; p.onmess	[object Array][\"ready\",\"hello!\"]
+25 { const w = start(\"postMessage(() => 1)\"); return await hear(w); }	[object Array][\"error\",\"ErrorEvent\",\"Uncaught DataCloneError: Failed to execute 'postMessage' on 'DedicatedWorkerGlobalScope': () => 1 could not be cloned.\",\"blob\",1,1,null,true,false,true]
+26 { const w = start(\"try { postMessage(() => 1) } catch (e) { postMessag	\"DataCloneError: Failed to execute 'postMessage' on 'DedicatedWorkerGlobalScope': () => 1 could not be cloned.\"
+27 { const w = start(\"try { postMessage() } catch (e) { postMessage(e.nam	\"TypeError: Failed to execute 'postMessage' on 'DedicatedWorkerGlobalScope': 1 argument required, but only 0 present.\"
+28 { const w = start(\"\"); w.postMessage(() => 1); }	THROWS DOM DataCloneError: Failed to execute 'postMessage' on 'Worker': () => 1 could not be cloned.
+29 { const w = start(\"\"); w.postMessage(); }	THROWS TypeError: Failed to execute 'postMessage' on 'Worker': 1 argument required, but only 0 present.
+30 { const w = start(\"onmessage = () => { throw new TypeError('in handler	[object Array][\"error\",\"ErrorEvent\",\"Uncaught TypeError: in handler\",\"blob\",1,27,null,true,false,true]
+31 { const w = start(\"setTimeout(() => { throw 'text' })\"); return await 	[object Array][\"error\",\"ErrorEvent\",\"Uncaught text\",\"blob\",1,20,null,true,false,true]
+32 { const w = start(\"setTimeout(() => { throw { a: 1 } })\"); return awai	[object Array][\"error\",\"ErrorEvent\",\"Uncaught [object Object]\",\"blob\",1,20,null,true,false,true]
+33 { const w = start(\"onerror = (...a) => { postMessage([a[0], a[2], a[3]	[object Array][\"Uncaught Error: caught\",1,110,\"Error: caught\"]
+34 { const w = start(\"addEventListener('error', (e) => { postMessage([e.m	[object Array][\"Uncaught Error: caught\",\"Error: caught\"]
+35 { const w = start(\"onunhandledrejection = (e) => postMessage([e.type, 	[object Array][\"unhandledrejection\",\"Error: no\"]
+36 { const w = start(\"Promise.reject(new Error('no')); setTimeout(() => p	\"after\"
+37 { const l = []; const old = window.onerror; window.onerror = (...a) =>	[object Array][[\"Uncaught Error: up\",\"blob:\",1,26,null]]
+38 { const l = []; const old = window.onerror; window.onerror = (...a) =>	[object Array][\"Uncaught Error: up\"]
+39 { const w = start(\"postMessage(1); close(); postMessage(2); setTimeout	[object Array][1,2,4]
+40 { const w = start(\"onmessage = () => postMessage('late'); postMessage(	[object Array][]
+41 { const w = start(\"let n = 0; setInterval(() => postMessage(++n), 1)\")	0
+42 say(\"[location.href.slice(0, 5), location.origin, location.protocol, l	[object Array][\"blob:\",\"http://localhost:5200\",\"blob:\",\"\",\"\",\"\",true,\"\",\"\",true]
+43 say(\"[Object.prototype.toString.call(self), Object.getPrototypeOf(self	[object Array][\"[object DedicatedWorkerGlobalScope]\",true,true,true,\"function DedicatedWorkerGlobalScope() { [native code] }\"]
+44 say(\"Object.getOwnPropertyNames(WorkerGlobalScope.prototype).sort().jo	\"atob,btoa,caches,clearInterval,clearTimeout,constructor,createImageBitmap,crossOriginIsolated,crypto,fetch,fonts,importScripts,indexedDB,isSecureContext,location,navigator,onerror,onlanguagechange,onrejectionhandled,onunhandledrejection,origin,performance,queueMicrotask,reportError,scheduler,self,setInterval,setTimeout,structuredClone,trustedTypes\"
+45 say(\"Object.getOwnPropertyNames(DedicatedWorkerGlobalScope.prototype).	\"PERSISTENT,TEMPORARY,constructor\"
+46 say(\"['name', 'onmessage', 'onmessageerror', 'close', 'postMessage', '	[object Array][[\"name\",true,true],[\"onmessage\",true,true],[\"onmessageerror\",true,true],[\"close\",true,true],[\"postMessage\",true,true],[\"requestAnimationFrame\",true,true],[\"fetch\",false,true],[\"self\",false,true],[\"crypto\",false,true],[\"location\",false,true]]
+47 say(\"['window', 'document', 'localStorage', 'alert', 'parent', 'top', 	[object Array][]
+48 say(\"['fetch', 'Request', 'Response', 'Headers', 'FormData', 'Blob', '	[object Array][]
+49 say(\"[navigator.constructor.name, navigator.userAgent === '', navigato	[object Array][\"WorkerNavigator\",false,\"en-US\",[\"en-US\"],true,\"Linux x86_64\",\"Netscape\",\"Gecko\"]
+50 say(\"[isSecureContext, crossOriginIsolated, origin, typeof performance	[object Array][true,false,\"http://localhost:5200\",\"number\",\"Performance\",\"undefined\",false]
+51 say(\"(() => { try { new WorkerGlobalScope() } catch (e) { return e.mes	\"Failed to construct 'WorkerGlobalScope': Illegal constructor\"
+52 say(\"(() => { try { importScripts('http://[') } catch (e) { return [e.	[object Array][\"SyntaxError\",\"Failed to execute 'importScripts' on 'WorkerGlobalScope': The URL 'http://[' is invalid.\"]
+53 say(\"(() => { try { importScripts('http://localhost:5200/workers/none.	[object Array][\"NetworkError\",\"Failed to execute 'importScripts' on 'WorkerGlobalScope': The script at 'http://localhost:5200/workers/none.js' failed to load.\"]
+54 say(\"(() => { try { importScripts('http://localhost:5200/workers/synta	[object Array][\"SyntaxError\",\"Failed to execute 'importScripts' on 'WorkerGlobalScope': let is disallowed as a lexically bound name\"]
+55 say(\"(() => { try { importScripts('http://localhost:5200/workers/throw	\"before\"
+56 say(\"(() => { importScripts('http://localhost:5200/workers/more.js', '	[object Array][\"more\",\"more2\",null]
+57 say(\"(() => { importScripts('data:text/javascript,var v=1;let w=2;cons	[object Array][1,2,3,1,null]
+58 say(\"(() => { try { importScripts('data:text/plain,1') } catch (e) { r	undefined
+59 { const w = start(\"try { importScripts('x.js') } catch (e) { postMessa	[object Array][\"TypeError\",\"Failed to execute 'importScripts' on 'WorkerGlobalScope': Module scripts don't support importScripts().\"]
+60 { const w = start(\"(async () => { const r = await fetch('http://localh	[object Array][200,\"http://localhost:5200/workers/more.js\",\"self.more = \\\"more\\\";\\n\"]
+61 { const w = start(\"fetch('/x').catch((e) => postMessage([e.name, e.mes	[object Array][\"TypeError\",\"Failed to execute 'fetch' on 'WorkerGlobalScope': Failed to parse URL from /x\"]
+62 { const w = start(\"const x = new XMLHttpRequest(); x.open('GET', 'http	[object Array][200,\"self.more = \\\"more\\\";\\n\",false]
+63 { const w = start(\"const x = new XMLHttpRequest(); x.open('GET', 'http	[object Array][200,\"self.more = \\\"more\\\";\\n\"]
+64 { const w = start(\"const x = new XMLHttpRequest(); x.open('GET', 'http	20
+65 { const w = start(\"(async () => { const c = new OffscreenCanvas(20, 10	[object Array][\"image/webp\",true,20,10,[255,0,0,255]]
+66 { const w = start(\"const c = new OffscreenCanvas(4, 3); c.getContext('	[object Array][\"[object ImageBitmap]\",4,3]
+67 { const c = document.createElement(\"canvas\"); c.width = 7; const o = c	[object Array][7,true,\"[object OffscreenCanvasRenderingContext2D]\"]
+68 { const w = start(\"requestAnimationFrame((t) => postMessage([typeof t,	[object Array][\"number\",true]
+69 { const w = start(\"const f = new FileReaderSync(); const b = new Blob(	[object Array][\"hé\",\"data:text/x;base64,aMOp\",\"hÃ©\",3,\"[object FileReaderSync]\"]
+70 { const w = start(\"const c = new BroadcastChannel('ch'); c.onmessage =	\"there back\"
+71 { const w = start(\"const inner = new Worker(URL.createObjectURL(new Bl	[object Array][\"inner\",2]
+72 { const w = start(\"name = 'x'; self.performance = 1; self.origin = 'o'	[object Array][\"x\",1,\"o\",true,true]
+73 { const w = start(\"setTimeout('postMessage(this === self)', 0)\"); retu	true
+74 { const w = start(\"postMessage([typeof this, this === self, (function 	[object Array][\"object\",true,true,null]
+75 { const w = start(\"postMessage([typeof this, (function () { return thi	[object Array][\"undefined\",true,\"number\"]
+76 { const w = start(\"import { value } from 'http://localhost:5200/worker	\"part\"
+77 { const w = start(\"import { value } from './part.js'; postMessage(valu	[object Array][\"error\",\"Event\",null,\"\",null,null,null,true,false,true]
+78 { const w = start(\"import('http://localhost:5200/workers/none.js').cat	[object Array][\"TypeError\",\"Failed to fetch dynamically imported module: http://localhost:5200/workers/none.js\"]
+79 { const w = start(\"import('http://localhost:5200/workers/part.js').the	\"part\"
+80 { const w = start(\"throw new Error('soon')\", { type: \"module\" }); retu	[object Array][\"error\",\"ErrorEvent\",\"Uncaught Error: soon\",\"blob\",1,7,null,true,false,true]
+81 { const w = start(\"await 1; throw new Error('later')\", { type: \"module	[object Array][\"error\",\"ErrorEvent\",\"Uncaught Error: later\",\"blob\",1,16,null,true,false,true]
+82 { const w = start(\"postMessage(new Error('sent'))\"); const e = await h	[object Array][\"Error\",\"sent\",true]
+83 { const w = start(\"reportError(new Error('given'))\"); return await hea	[object Array][\"error\",\"ErrorEvent\",\"Uncaught Error: given\",\"blob\",1,13,null,true,false,true]
+84 { const w = start(\"console.log('x'); dispatchEvent(new Event('message'	\"message5\"

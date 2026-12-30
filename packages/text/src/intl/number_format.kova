@@ -1,0 +1,809 @@
+// Intl.NumberFormat, with the texts and the choices of ICU in Chromium.
+
+import std
+import std::ascii
+import text::unicode
+import text::utf16
+
+pub enum Notation implements std::Equality {
+    Standard,
+    Scientific,
+    Engineering,
+    Compact,
+}
+
+pub enum SignDisplay implements std::Equality {
+    Auto,
+    Never,
+    Always,
+    ExceptZero,
+    Negative,
+}
+
+pub enum Grouping implements std::Equality {
+    Off,
+    Auto,
+    Always,
+    Min2,
+}
+
+// A text for a plural category; `{0}` is the number.
+struct Form {
+    category: String,
+    text: String,
+}
+
+// How a compact number of a magnitude is written.
+struct CompactLevel {
+    power: i32,  // the power of ten it is divided by
+    forms: List<Form>,
+}
+
+pub struct NumberFormat {
+    language: String,
+    numbering: String,
+    style: String,
+    currency: String,  // its code, upper case
+    currency_text: String,  // its code, its symbol or nothing
+    options: Options,
+    digits: DigitOptions,
+    notation: Notation,
+    sign: SignDisplay,
+    grouping: Grouping,
+    least_grouping: i32,  // digits that must be left of the first separator
+    symbols: NumberSymbols,
+    pattern: NumberPattern,
+    levels: List<CompactLevel>,  // from 10^0 up
+    unit_forms: List<Form>,  // for a unit or the name of a currency
+    is_percent: bool,
+    range: String,
+    negotiated: Negotiated,
+}
+
+const CATEGORIES: [5]String = ["one", "two", "few", "many", "other"]
+
+fn (bundle: Bundle).read_forms(key: String) List<Form> {
+    var out = List<Form>.new()
+    for category in CATEGORIES {
+        let text: ?String = bundle.find("${key}/${category}")
+        if text != null {
+            out->push(Form{ category: category.clone(), text: text.clone() })
+        }
+    }
+    return out
+}
+
+fn choose_form(forms: []Form, category: String) String {
+    var other = ""
+    for form in forms {
+        if form.category == category {
+            return form.text.clone()
+        }
+        if form.category == "other" {
+            other = form.text.clone()
+        }
+    }
+    return other
+}
+
+// Whether a text is a currency's code: three letters.
+pub fn is_currency_code(text: String) bool {
+    return all_of(text, 3, 3, ascii::is_letter)
+}
+
+const SIMPLE_UNITS: String = " acre bit byte celsius centimeter day degree fahrenheit fluid-ounce foot gallon gigabit gigabyte gram hectare hour inch kilobit kilobyte kilogram kilometer liter megabit megabyte meter microsecond mile mile-scandinavian milliliter millimeter millisecond minute month nanosecond ounce percent petabyte pound second stone terabit terabyte week yard year "
+
+fn is_simple_unit(name: String) bool {
+    return name.len() > 0 && !name.contains(" ") && SIMPLE_UNITS.contains(" ${name} ")
+}
+
+// The units that ECMA-402 has, alone or as `kilometer-per-hour`.
+pub fn is_unit(name: String) bool {
+    let halves: ?std::Cut = name.cut("-per-")
+    if halves == null {
+        return is_simple_unit(name)
+    }
+    return is_simple_unit(halves.before) && is_simple_unit(halves.after)
+}
+
+fn (bundle: Bundle).unit_forms(unit: String, width: String) List<Form> {
+    let key: String = "u/${width}/${unit}"
+    var forms: List<Form> = bundle.read_forms(key)
+    if forms.len() > 0 {
+        return forms
+    }
+    let halves: ?std::Cut = unit.cut("-per-")
+    if halves == null {
+        return forms
+    }
+    // The second half has a pattern to follow another unit, or else its own text goes into the
+    // pattern of all.
+    let below: String = "u/${width}/${halves.after}"
+    var per: String = bundle.text("${below}/per")
+    if per.len() == 0 {
+        let name: String = bundle.find("${below}/one") ?? bundle.text("${below}/other")
+        per = bundle.text("u/${width}/per").replace_all("{1}", name.replace_all("{0}", "").trim())
+    }
+    forms = bundle.read_forms("u/${width}/${halves.before}")
+    for i in 0..<forms.len() {
+        let text: String = per.replace_all("{0}", forms[i].text)
+        forms[i].text = own text
+    }
+    return forms
+}
+
+fn (bundle: Bundle).compact_levels(kind: String) List<CompactLevel> {
+    var out = List<CompactLevel>.new()
+    for magnitude in 0..<15 {
+        let forms: List<Form> = bundle.read_forms("n/k/${kind}/${magnitude}")
+        let power: i32
+        let pattern: String = choose_form(forms, "other")
+        if pattern.len() > 0 && pattern != "0" {
+            power = i32(magnitude) - count_zeros(pattern) + 1
+        } else {
+            power = 0
+        }
+        if power == 0 {
+            out->push(CompactLevel{ power: 0, forms: List<Form>.new() })
+        } else {
+            out->push(CompactLevel{ power: power, forms: own forms })
+        }
+    }
+    return out
+}
+
+// How many digits a currency shows after the point.
+fn currency_digits(currency: String) i32 {
+    return i32.parse(supplement("fraction/${currency}") ?? "2") ?? 2
+}
+
+pub fn NumberFormat.new(requested: []String, options: Options) NumberFormat!IntlError {
+    try options.check("NumberFormat")
+    var negotiated: Negotiated = negotiate(requested, Service.Formats)
+    let numbering: String = try negotiated->choose_numbering(options)
+    let style: String = options.text("style", "decimal")
+    let currency: ?String = options.find("currency")
+    if currency != null && !is_currency_code(currency) {
+        return range_error("Invalid currency code : ${currency}")
+    }
+    if style == "currency" && currency == null {
+        return type_error("Currency code is required with currency style.")
+    }
+    let unit: ?String = options.find("unit")
+    if unit != null && !is_unit(unit) {
+        return range_error("Invalid unit argument for Intl.NumberFormat() '${unit}'")
+    }
+    if style == "unit" && unit == null {
+        return type_error("Invalid unit argument for Intl.NumberFormat() ''")
+    }
+    let code: String = ascii::upper(own currency ?? "")
+    let is_compact: bool = options.text("notation", "standard") == "compact"
+    var least: i32 = 0
+    let most: i32
+    if style == "currency" && options.text("notation", "standard") == "standard" {
+        least = currency_digits(code)
+        most = least
+    } else if style == "percent" {
+        most = 0
+    } else {
+        most = 3
+    }
+    let digits: DigitOptions = try options.read_digit_options(least, most, is_compact)
+    let bundle: Bundle = Bundle.of(negotiated.data)
+    var f = NumberFormat{
+        language: bundle.language(),
+        numbering: numbering.clone(),
+        style: style.clone(),
+        currency: "",
+        currency_text: "",
+        options: options.clone(),
+        digits: own digits,
+        notation: notation_of(options.text("notation", "standard")),
+        sign: sign_of(options.text("signDisplay", "auto")),
+        grouping: grouping_of(options.text("useGrouping", ""), is_compact),
+        least_grouping: i32.parse(bundle.text("n/grouping")) ?? 1,
+        symbols: NumberSymbols.of(bundle, numbering, style == "currency"),
+        pattern: NumberPattern.read(bundle.text("n/f/decimal")),
+        levels: List<CompactLevel>.new(),
+        unit_forms: List<Form>.new(),
+        is_percent: style == "percent",
+        range: bundle.text("n/range"),
+        negotiated: own negotiated,
+    }
+    if style == "currency" {
+        f->use_currency(bundle, code)
+    } else if (
+        style == "unit"
+        && (unit != "percent" || is_compact || options.text("unitDisplay", "short") == "long")
+    ) {
+        f.unit_forms = bundle.unit_forms(own unit ?? "", options.text("unitDisplay", "short"))
+    } else if style == "percent" && is_compact {
+        f.unit_forms = bundle.unit_forms("percent", "short")
+    } else if style != "decimal" {
+        // Per cent, as a style or as a unit.
+        var pattern: String = bundle.text("n/f/percent")
+        if numbering == "arab" {
+            pattern = "#,##0%"
+        }
+        f.pattern = NumberPattern.read(pattern)
+    }
+    if is_compact {
+        var kind: String = options.text("compactDisplay", "short")
+        if f.currency_text.len() > 0 && options.text("currencyDisplay", "symbol") != "name" {
+            kind = "currency"
+        }
+        f.levels = bundle.compact_levels(kind)
+    }
+    return f
+}
+
+fn (f: mut NumberFormat)->use_currency(bundle: Bundle, code: String) {
+    f.currency = code.clone()
+    // Some currencies have a pattern and separators of their own in a locale, and `*` has those of
+    // its country's.
+    var own_key: String = "c/${code}"
+    if bundle.find("${own_key}/decimal") == null {
+        own_key = "c/*"
+    }
+    let display: String = f.options.text("currencyDisplay", "symbol")
+    if display == "name" {
+        // The name goes around the number as a unit does.
+        for category in CATEGORIES {
+            let name: ?String = bundle.find("c/${code}/${category}")
+            let pattern: ?String = bundle.find("n/name/${category}")
+            if name == null && pattern == null && category != "other" {
+                continue
+            }
+            let around: String = own pattern ?? bundle.text("n/name/other")
+            let text: String = (
+                own name
+                ?? (bundle.find("c/${code}/other") ?? (bundle.find("c/${code}/d") ?? code.clone()))
+            )
+            f.unit_forms->push(
+                Form{ category: category.clone(), text: around.replace_all("{1}", text) },
+            )
+        }
+        if bundle.find("${own_key}/pattern") == null {
+            return
+        }
+        // ICU writes the symbol too then.
+    }
+    let symbol: String = bundle.find("c/${code}/s") ?? code.clone()
+    if display == "code" {
+        f.currency_text = code.clone()
+    } else if display == "narrowSymbol" {
+        f.currency_text = bundle.find("c/${code}/n") ?? symbol.clone()
+    } else {
+        f.currency_text = symbol.clone()
+    }
+    var sign: String = f.options.text("currencySign", "standard")
+    if f.sign == SignDisplay.Never {
+        sign = "standard"
+    }
+    var pattern: String = bundle.text("n/f/${sign}")
+    if f.numbering == "arab" {
+        pattern = "#,##0.00\u{A0}¤"
+    }
+    f.pattern = NumberPattern.read(bundle.find("${own_key}/pattern") ?? own pattern)
+    f.symbols.decimal = bundle.find("${own_key}/decimal") ?? f.symbols.decimal.clone()
+    f.symbols.group = bundle.find("${own_key}/group") ?? f.symbols.group.clone()
+}
+
+fn notation_of(name: String) Notation {
+    match name {
+        "scientific" => return Notation.Scientific
+        "engineering" => return Notation.Engineering
+        "compact" => return Notation.Compact
+        _ => return Notation.Standard
+    }
+}
+
+fn sign_of(name: String) SignDisplay {
+    match name {
+        "never" => return SignDisplay.Never
+        "always" => return SignDisplay.Always
+        "exceptZero" => return SignDisplay.ExceptZero
+        "negative" => return SignDisplay.Negative
+        _ => return SignDisplay.Auto
+    }
+}
+
+fn grouping_of(name: String, is_compact: bool) Grouping {
+    match name {
+        "false" => return Grouping.Off
+        "always" => return Grouping.Always
+        "min2" => return Grouping.Min2
+        "auto" => return Grouping.Auto
+        _ => {
+            if is_compact {
+                return Grouping.Min2
+            }
+            return Grouping.Auto
+        }
+    }
+}
+
+// ---- writing ----
+
+// A number in pieces, from the outside in: what a range writes once or twice.
+struct Pieces {
+    before_unit: Formatted,
+    before: Formatted,
+    body: Formatted,
+    exponent: Formatted,
+    after: Formatted,
+    after_unit: Formatted,
+}
+
+// A number ready to write: scaled and rounded.
+struct Scaled {
+    value: Decimal,
+    shown: i32,  // digits after the point
+    power: i32,  // that it was divided by
+}
+
+// The power of ten that a number of a magnitude is divided by.
+fn (f: NumberFormat).power_for(magnitude: i32) i32 {
+    match f.notation {
+        Notation.Standard => return 0
+        Notation.Scientific => return magnitude
+        Notation.Engineering => {
+            let rest: i32 = ((magnitude % 3) + 3) % 3
+            return magnitude - rest
+        }
+        Notation.Compact => {
+            if magnitude < 0 {
+                return 0
+            }
+            return f.levels[f.level_for(magnitude)].power
+        }
+    }
+}
+
+fn (f: NumberFormat).level_for(magnitude: i32) usize {
+    if usize(magnitude) >= f.levels.len() {
+        return f.levels.len() - 1
+    }
+    return usize(magnitude)
+}
+
+fn (f: NumberFormat).scale(x: Decimal) Scaled {
+    var value: Decimal = x.clone()
+    if value.kind != DecimalKind.Finite {
+        return Scaled{ value: own value, shown: 0, power: 0 }
+    }
+    if f.is_percent && value.digits.len() > 0 {
+        value.point += 2
+    }
+    let magnitude: i32 = value.magnitude()
+    let power: i32 = f.power_for(magnitude)
+    var out = Scaled{ value: value.clone(), shown: 0, power: power }
+    if value.digits.len() > 0 {
+        out.value.point -= power
+    }
+    out.shown = f.digits.rounding.apply(mut out.value)
+    if out.value.digits.len() > 0 && out.value.magnitude() + power != magnitude {
+        // Rounding made it a digit longer: 999999 is 1M.
+        let next: i32 = f.power_for(magnitude + 1)
+        if next != power {
+            out.power = next
+            out.value.point += power - next
+            out.shown = f.digits.rounding.apply(mut out.value)
+        }
+    }
+    return out
+}
+
+fn (f: NumberFormat).group_at(position: i32, whole: i32) bool {
+    let first: i32 = f.pattern.first_group
+    if f.grouping == Grouping.Off || first == 0 || position < first {
+        return false
+    }
+    var least: i32 = f.least_grouping
+    if f.grouping == Grouping.Always {
+        least = 1
+    } else if (f.grouping == Grouping.Min2 || f.notation == Notation.Compact) && least < 2 {
+        least = 2
+    }
+    return (position - first) % f.pattern.other_groups == 0 && whole - first >= least
+}
+
+fn (f: NumberFormat).push_digits(out: mut Formatted, s: Scaled) {
+    var whole: i32 = f.digits.rounding.min_integer
+    if s.value.digits.len() > 0 && s.value.point > whole {
+        whole = s.value.point
+    }
+    var text = ""
+    var power: i32 = whole - 1
+    for power >= 0 {
+        f.symbols.push_digit(mut text, s.value.digit(power))
+        if power > 0 && f.group_at(power, whole) {
+            out->push(PartKind.Integer, text)
+            out->push(PartKind.Group, f.symbols.group)
+            text = ""
+        }
+        power -= 1
+    }
+    out->push(PartKind.Integer, text)
+    if s.shown > 0 {
+        text = ""
+        for power >= -s.shown {
+            f.symbols.push_digit(mut text, s.value.digit(power))
+            power -= 1
+        }
+        out->push(PartKind.Decimal, f.symbols.decimal)
+        out->push(PartKind.Fraction, text)
+    }
+}
+
+fn (f: NumberFormat).push_exponent(out: mut Formatted, power: i32) {
+    out->push(PartKind.ExponentSeparator, f.symbols.exponent)
+    var left: i32 = power
+    if left < 0 {
+        out->push_trimmed(PartKind.ExponentMinusSign, f.symbols.minus)
+        left = -left
+    }
+    var text = ""
+    for c in "${left}".bytes() {
+        f.symbols.push_digit(mut text, c - '0')
+    }
+    out->push(PartKind.ExponentInteger, text)
+}
+
+enum Sign implements std::Equality {
+    None,
+    Minus,
+    Plus,
+}
+
+fn (f: NumberFormat).sign_for(x: Decimal) Sign {
+    let is_zero: bool = x.kind != DecimalKind.Infinite && x.digits.len() == 0
+    let is_negative: bool = x.is_negative && x.kind != DecimalKind.Nan
+    match f.sign {
+        SignDisplay.Never => return Sign.None
+        SignDisplay.Auto => {
+            if is_negative {
+                return Sign.Minus
+            }
+            return Sign.None
+        }
+        SignDisplay.Always => {
+            if is_negative {
+                return Sign.Minus
+            }
+            return Sign.Plus
+        }
+        SignDisplay.ExceptZero => {
+            if is_zero {
+                return Sign.None
+            }
+            if is_negative {
+                return Sign.Minus
+            }
+            return Sign.Plus
+        }
+        SignDisplay.Negative => {
+            if is_negative && !is_zero {
+                return Sign.Minus
+            }
+            return Sign.None
+        }
+    }
+}
+
+// What an affix needs to be written.
+struct AffixWriter {
+    letters: PartKind,  // what its letters are
+    sign: Sign,
+    is_approximate: bool,
+    is_by_digit: bool,
+}
+
+fn (f: NumberFormat).push_sign(out: mut Formatted, w: AffixWriter) {
+    if w.is_approximate {
+        out->push(PartKind.ApproximatelySign, f.symbols.approximately)
+    }
+    match w.sign {
+        Sign.Minus => out->push_trimmed(PartKind.MinusSign, f.symbols.minus)
+        Sign.Plus => out->push_trimmed(PartKind.PlusSign, f.symbols.plus)
+        Sign.None => {}
+    }
+}
+
+fn (f: NumberFormat).push_affix(
+    out: mut Formatted,
+    affix: String,
+    w: AffixWriter,
+    is_prefix: bool,
+) {
+    var text = ""
+    var is_quoted = false
+    var at: usize = 0
+    for at < affix.len() {
+        let c: utf16::Decoded = utf16::decode_at(affix.bytes(), at)
+        let start: usize = at
+        at += usize(c.length)
+        if c.code_point == u32('\'') {
+            is_quoted = !is_quoted
+            continue
+        }
+        let is_currency: bool = c.code_point == 0xA4
+        if is_quoted || (!is_currency && c.code_point != u32('%') && c.code_point != u32('-')) {
+            text->append(affix[start..<at])
+            continue
+        }
+        out->push_trimmed(w.letters, text)
+        text = ""
+        if is_currency {
+            if !is_prefix && start == 0 && w.is_by_digit && needs_space(f.currency_text, false) {
+                out->push(PartKind.Literal, "\u{A0}")
+            }
+            out->push_trimmed(PartKind.Currency, f.currency_text)
+            if (
+                is_prefix
+                && at == affix.len()
+                && w.is_by_digit
+                && needs_space(f.currency_text, true)
+            ) {
+                out->push(PartKind.Literal, "\u{A0}")
+            }
+        } else if c.code_point == u32('%') {
+            let kind: PartKind
+            if f.style == "unit" {
+                kind = PartKind.Unit
+            } else {
+                kind = PartKind.PercentSign
+            }
+            out->push_trimmed(kind, f.symbols.percent)
+        } else {
+            f.push_sign(mut out, w)
+        }
+    }
+    out->push_trimmed(w.letters, text)
+}
+
+// Whether a currency must be kept off the digit beside it: when a letter of it would touch.
+fn needs_space(currency: String, is_before: bool) bool {
+    let c: u32
+    if is_before {
+        c = utf16::decode_before(currency.bytes(), currency.len()).code_point
+    } else {
+        c = utf16::decode_at(currency.bytes(), 0).code_point
+    }
+    let kind: u8 = unicode::category(c)
+    return (
+        kind != unicode::GC_SM
+        && kind != unicode::GC_SC
+        && kind != unicode::GC_SK
+        && kind != unicode::GC_SO
+        && kind != unicode::GC_ZS
+    )
+}
+
+// The plural category that a number asks of the words around it.
+fn (f: NumberFormat).category(s: Scaled) String {
+    if s.value.kind != DecimalKind.Finite {
+        return "other"
+    }
+    return cardinal(f.language, Operands.of(s.value, s.shown, s.power))
+}
+
+// `range` is the plural category of a whole range, or empty for a number alone.
+fn (f: NumberFormat).pieces(x: Decimal, is_approximate: bool, range: String) Pieces {
+    let s: Scaled = f.scale(x)
+    var out = Pieces{
+        before_unit: Formatted.empty(),
+        before: Formatted.empty(),
+        body: Formatted.empty(),
+        exponent: Formatted.empty(),
+        after: Formatted.empty(),
+        after_unit: Formatted.empty(),
+    }
+    match s.value.kind {
+        DecimalKind.Nan => out.body->push(PartKind.Nan, f.symbols.nan)
+        DecimalKind.Infinite => out.body->push(PartKind.Infinity, f.symbols.infinity)
+        DecimalKind.Finite => {
+            f.push_digits(mut out.body, s)
+            if f.notation == Notation.Scientific || f.notation == Notation.Engineering {
+                f.push_exponent(mut out.exponent, s.power)
+            }
+        }
+    }
+    var w = AffixWriter{
+        letters: PartKind.Literal,
+        sign: f.sign_for(s.value),
+        is_approximate: is_approximate,
+        is_by_digit: s.value.kind == DecimalKind.Finite,
+    }
+    if s.power != 0 && f.notation == Notation.Compact {
+        // The pattern of its size takes the place of that of the style.
+        let category: String = cardinal(f.language, Operands.of(s.value, s.shown, 0))
+        w.letters = PartKind.Compact
+        let level: usize = f.level_for(s.value.magnitude() + s.power)
+        f.push_around(mut out, NumberPattern.read(choose_form(f.levels[level].forms, category)), w)
+    } else {
+        f.push_around(mut out, f.pattern, w)
+    }
+    if f.unit_forms.len() > 0 {
+        var category: String = f.category(s)
+        if range.len() > 0 {
+            category = range.clone()
+        }
+        let form: String = choose_form(f.unit_forms, category)
+        let around: ?std::Cut = form.cut("{0}")
+        let kind: PartKind
+        if f.style == "currency" {
+            kind = PartKind.Currency
+        } else {
+            kind = PartKind.Unit
+        }
+        if around != null {
+            out.before_unit->push_trimmed(kind, around.before)
+            out.after_unit->push_trimmed(kind, around.after)
+        }
+    }
+    return out
+}
+
+fn (f: NumberFormat).push_around(out: mut Pieces, pattern: NumberPattern, w: AffixWriter) {
+    let negative: ?Affixes = pattern.negative
+    var affixes: Affixes = pattern.positive.clone()
+    var has_sign: bool = w.sign != Sign.None || w.is_approximate
+    if negative != null {
+        let has_minus: bool = negative.prefix.contains("-") || negative.suffix.contains("-")
+        if w.sign == Sign.Minus || (has_minus && has_sign) {
+            affixes = negative.clone()
+            has_sign = false
+        }
+    }
+    if has_sign {
+        f.push_sign(mut out.before, w)
+    }
+    f.push_affix(mut out.before, affixes.prefix, w, true)
+    f.push_affix(mut out.after, affixes.suffix, w, false)
+}
+
+fn (p: Pieces).joined() Formatted {
+    var out = Formatted.empty()
+    out->append(p.before_unit)
+    out->append(p.before)
+    out->append(p.body)
+    out->append(p.exponent)
+    out->append(p.after)
+    out->append(p.after_unit)
+    return out
+}
+
+pub fn (f: NumberFormat).formatted(x: Decimal) Formatted {
+    return f.pieces(x, false, "").joined()
+}
+
+pub fn (f: NumberFormat).format_number(x: f64) String {
+    let formatted: Formatted = f.formatted(Decimal.from_f64(x))
+    return formatted.text.clone()
+}
+
+// ---- ranges ----
+
+fn code_point_count(text: String) usize {
+    var count: usize = 0
+    for _ in utf16::code_points(text.bytes()) {
+        count += 1
+    }
+    return count
+}
+
+// `$3–5`, `3–5 km` or `~3`, by what the ends have in common. An end that is not a number is a
+// mistake.
+pub fn (f: NumberFormat).formatted_range(from: Decimal, to: Decimal) Formatted!IntlError {
+    if from.kind == DecimalKind.Nan {
+        return range_error("Invalid start : NaN")
+    }
+    if to.kind == DecimalKind.Nan {
+        return range_error("Invalid end : NaN")
+    }
+    let category: String = range_category(
+        f.language,
+        f.category(f.scale(from)),
+        f.category(f.scale(to)),
+    )
+    let a: Pieces = f.pieces(from, false, category)
+    let b: Pieces = f.pieces(to, false, category)
+    // The space between a currency and a digit does not count: infinity has none.
+    let is_same_around: bool = (
+        a.before.text.trim_suffix("\u{A0}") == b.before.text.trim_suffix("\u{A0}")
+        && a.after.text == b.after.text
+    )
+    if is_same_around && a.exponent.text == b.exponent.text && a.body.text == b.body.text {
+        // ICU goes over the number twice, so that 3 to 3 per cent is ~30,000%.
+        let once: Scaled = f.scale(from)
+        var both: Decimal = once.value.clone()
+        if both.digits.len() > 0 {
+            both.point += once.power
+        }
+        return f.pieces(both, true, "").joined()
+    }
+    let length: usize = code_point_count(a.before.text) + code_point_count(a.after.text)
+    let is_shared: bool = is_same_around && length > 1
+    var out = Formatted.empty()
+    out->append(a.before_unit)
+    if is_shared {
+        out->append(a.before)
+        a.push_middle(mut out, Source.Start, false)
+    } else {
+        a.push_middle(mut out, Source.Start, true)
+    }
+    let is_repeated: bool = a.exponent.text.len() > 0 || (!is_shared && length > 0)
+    var infix: String = f.range.replace_all("{0}", "").replace_all("{1}", "")
+    if is_repeated {
+        if !starts_blank(infix) {
+            infix = " ${infix}"
+        }
+        if !ends_blank(infix) {
+            infix = "${infix} "
+        }
+    }
+    out->push(PartKind.Literal, infix)
+    if is_shared {
+        b.push_middle(mut out, Source.End, false)
+        out->append(a.after)
+    } else {
+        b.push_middle(mut out, Source.End, true)
+    }
+    out->append(b.after_unit)
+    return out
+}
+
+fn (p: Pieces).push_middle(out: mut Formatted, source: Source, is_whole: bool) {
+    if is_whole {
+        out->append_from(p.before, source)
+    }
+    out->append_from(p.body, source)
+    out->append_from(p.exponent, source)
+    if is_whole {
+        out->append_from(p.after, source)
+    }
+}
+
+fn starts_blank(text: String) bool {
+    return text.len() > 0 && is_blank(utf16::decode_at(text.bytes(), 0).code_point)
+}
+
+fn ends_blank(text: String) bool {
+    return text.len() > 0 && is_blank(utf16::decode_before(text.bytes(), text.len()).code_point)
+}
+
+// ---- resolvedOptions ----
+
+pub fn (f: NumberFormat).resolved() List<ResolvedOption> {
+    var out = Resolved{ list: List<ResolvedOption>.new() }
+    out->text("locale", f.negotiated.locale())
+    out->text("numberingSystem", f.numbering)
+    out->text("style", f.style)
+    if f.style == "currency" {
+        out->text("currency", f.currency)
+        out->text("currencyDisplay", f.options.text("currencyDisplay", "symbol"))
+        var sign: String = f.options.text("currencySign", "standard")
+        if f.sign == SignDisplay.Never {
+            sign = "standard"  // V8 can't tell then
+        }
+        out->text("currencySign", sign)
+    } else if f.style == "unit" {
+        out->text("unit", f.options.text("unit", ""))
+        out->text("unitDisplay", f.options.text("unitDisplay", "short"))
+    }
+    f.digits.show_digits(mut out)
+    match f.grouping {
+        Grouping.Off => out->boolean("useGrouping", false)
+        Grouping.Auto => out->text("useGrouping", "auto")
+        Grouping.Always => out->text("useGrouping", "always")
+        Grouping.Min2 => out->text("useGrouping", "min2")
+    }
+    out->text("notation", f.options.text("notation", "standard"))
+    if f.notation == Notation.Compact {
+        out->text("compactDisplay", f.options.text("compactDisplay", "short"))
+    }
+    out->text("signDisplay", f.options.text("signDisplay", "auto"))
+    f.digits.show_rounding(mut out)
+    return out.list
+}

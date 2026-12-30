@@ -1,0 +1,145 @@
+// Backgrounds that show only where text is, `background-clip: text`: Blink paints the layer, then
+// keeps what lies under the text of the box, painted black in a layer of its own.
+
+import css
+import gfx
+import gfx::raster
+import layout
+
+// Whose text it is: the box's, or that of the fragments `from..<end` on the lines of `box`.
+struct TextOf {
+    box: layout::BoxId,
+    from: u32,
+    end: u32,
+}
+
+const NO_TEXT: TextOf = TextOf{ box: 0, from: 0, end: 0 }
+
+// What is painted until `keep_text` lies in a layer as large as the box.
+fn (r: mut Recorder)->begin_text_ground(g: Ground, blend: gfx::Blend) {
+    r->save()
+    r->clip_to(snapped(g.box.x, g.box.y, g.box.w, g.box.h), false)
+    r->begin_layer(1.0, blend)
+}
+
+fn (r: mut Recorder)->keep_text(page: Page, source: layout::StyleSource, g: Ground) {
+    r->begin_layer(1.0, gfx::Blend.DestinationIn)
+    let outer: bool = r.stenciling
+    r.stenciling = true
+    if g.text.from != 0 {
+        r->stencil_fragments(page, source, g.text)
+    } else if g.text.box != 0 {
+        r->stencil(page, source, g.text.box)
+    }
+    r.stenciling = outer
+    r->restore()
+    r->restore()
+    r->restore()
+}
+
+// The text of a box and of all in it that isn't a layer.
+fn (r: mut Recorder)->stencil(page: Page, source: layout::StyleSource, b: layout::BoxId) {
+    let t: layout::Tree = page.layout.tree
+    if t.kind(b) == layout::BoxKind.Replaced || t.has(b, layout::LOCKED) {
+        return
+    }
+    if t.has(b, layout::INLINE_CHILDREN) {
+        let set: layout::LineSet = page.layout.line_set(b)
+        let end = u32(set.fragments.len())
+        r->stencil_fragments(page, source, TextOf{ box: b, from: 1, end: end })
+    }
+    var child: layout::BoxId = t.first(b)
+    for child != 0 {
+        r->stencil_child(page, source, child)
+        child = t.next(child)
+    }
+}
+
+fn (r: mut Recorder)->stencil_child(page: Page, source: layout::StyleSource, b: layout::BoxId) {
+    let t: layout::Tree = page.layout.tree
+    let kind: layout::BoxKind = t.kind(b)
+    if kind == layout::BoxKind.Text || kind == layout::BoxKind.Break || page.is_layer(b) {
+        return
+    }
+    if kind != layout::BoxKind.Inline {
+        let on_line: bool = t.has(b, layout::INLINE_LEVEL) && !t.is_floating(b)
+        if !is_geometric(kind) || !page.layout.work.is_laid_out(b) || on_line {
+            return
+        }
+        r->stencil(page, source, b)
+        return
+    }
+    // Floats may stand inside.
+    var child: layout::BoxId = t.first(b)
+    for child != 0 {
+        r->stencil_child(page, source, child)
+        child = t.next(child)
+    }
+}
+
+fn (r: mut Recorder)->stencil_fragments(page: Page, source: layout::StyleSource, of: TextOf) {
+    let set: layout::LineSet = page.layout.line_set(of.box)
+    var at: u32 = of.from
+    for at < of.end {
+        let f: layout::Fragment = set.fragments[usize(at)]
+        at += 1
+        match f.kind {
+            layout::FragmentKind.Box => {
+                if page.is_layer(f.box) {
+                    at += f.inside
+                }
+            }
+            layout::FragmentKind.Atomic, layout::FragmentKind.BlockInside => {
+                if !page.is_layer(f.box) {
+                    r->stencil(page, source, f.box)
+                }
+            }
+            _ => {
+                if (f.flags & layout::FRAGMENT_HIDDEN) == 0 {
+                    r->paint_text(page, source, of.box, at - 1)
+                }
+            }
+        }
+    }
+}
+
+// ---- letters with an outline ------------------------------------------------------------
+
+// The glyphs of a text, filled and with the line of `-webkit-text-stroke` around them.
+fn (r: mut Recorder)->letters(s: css::Style, w: Words, ink: ?gfx::Color) {
+    if s.paint_order_stroke {
+        r->letter_edges(s, w, ink)
+    }
+    r->glyphs(w, 0.0, 0.0, ink ?? fill_color(s), 0.0)
+    if !s.paint_order_stroke {
+        r->letter_edges(s, w, ink)
+    }
+}
+
+fn (r: mut Recorder)->letter_edges(s: css::Style, w: Words, ink: ?gfx::Color) {
+    if s.text_stroke_width > 0.0 {
+        r->glyph_edges(w, 0.0, 0.0, s.text_stroke_width, ink ?? color_of(s.text_stroke_color))
+    }
+}
+
+fn (r: mut Recorder)->glyph_edges(w: Words, dx: f32, dy: f32, width: f32, color: gfx::Color) {
+    if color.a <= 0.0 {
+        return
+    }
+    let pen = raster::Stroke{ width: width, miter: 4.0, .. }
+    let reach: f32 = stroke_reach(pen)
+    r.list.strokes->push(own pen)
+    let there: raster::Rect = text_bounds(w.box, w.size).outset(reach, reach)
+    var x: f32 = w.x + dx
+    for at in w.first..<w.end {
+        var m: Mark = MarkKind.Edges.plain_mark()
+        m.a = at
+        m.c = u32(r.list.strokes.len() - 1)
+        m.rect = raster::Rect{ left: x, top: w.y + dy, right: x, bottom: w.y + dy }
+        m.bounds = moved(raster::RoundRect.plain(there), dx, dy).rect
+        m.color = color
+        m.smooth = !r.stenciling
+        r.list.marks->push(m)
+        x += r.list.runs[usize(at)].advance
+    }
+}

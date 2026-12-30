@@ -1,0 +1,228 @@
+import dom
+import jsvm
+
+// State and tasks of the "graphics" part: canvas, images, media, fonts. See docs/WEB.md for who
+// writes what.
+
+pub struct GraphicsState {
+    pub geometry: Geometry,
+    pub canvas: CanvasStore,
+    pub images: ImageStore,
+    pub fonts: PageFonts,
+    pub media: MediaStore,
+    pub tracks: TrackStore,
+    pub fullscreen: FullscreenState,
+    pub image_data: Slab<ImageDataState>,
+    pub bitmaps: Slab<BitmapState>,
+    // Work of tasks that wait, by the task's `a`. The lists empty themselves when all is done.
+    pub bitmap_jobs: List<BitmapJob>,
+    pub bitmaps_done: usize,
+    pub encode_jobs: List<EncodeJob>,
+    pub encodings_done: usize,
+    // Elements that load nothing until they come to the page.
+    pub away: Set<u32>,
+}
+
+pub fn GraphicsState.new() GraphicsState {
+    return GraphicsState{
+        geometry: Geometry.new(),
+        canvas: CanvasStore.new(),
+        images: ImageStore.new(),
+        fonts: PageFonts.new(),
+        media: MediaStore.new(),
+        tracks: TrackStore.new(),
+        fullscreen: FullscreenState{ .. },
+        image_data: Slab<ImageDataState>.new(),
+        bitmaps: Slab<BitmapState>.new(),
+        bitmap_jobs: List<BitmapJob>.new(),
+        bitmaps_done: 0,
+        encode_jobs: List<EncodeJob>.new(),
+        encodings_done: 0,
+        away: Set<u32>.new(),
+    }
+}
+
+// Internal functions from `INTERNAL_GRAPHICS` on.
+fn (p: mut Page)->call_internal_graphics(
+    vm: mut jsvm::Vm,
+    internal: u32,
+    args: jsvm::Args,
+) jsvm::Value!jsvm::Thrown {
+    match internal {
+        INTERNAL_IMAGE_TURN => {
+            let node: u32 = u32(vm.arg(args, 0).as_int())
+            p->image_turn(mut vm, node)
+        }
+        INTERNAL_FULLSCREEN => p->enter_fullscreen(mut vm)
+        INTERNAL_FULLSCREEN_EXIT => p->leave_fullscreen(mut vm, vm.arg(args, 0))
+        _ => {}
+    }
+    return jsvm::UNDEFINED
+}
+
+// A function that runs an internal of this part, to queue as a microtask.
+fn (_: mut Page)->graphics_function(vm: mut jsvm::Vm, internal: u32) jsvm::Value {
+    return vm->native_closure(internal_id(internal), "", 1, jsvm::UNDEFINED)
+}
+
+// Tasks with a step from 3000 on.
+fn (p: mut Page)->run_graphics_step(vm: mut jsvm::Vm, task: Task) {
+    match task.step {
+        STEP_TO_BLOB => p->finish_to_blob(mut vm, task)
+        STEP_CONVERT => p->finish_convert(mut vm, task)
+        STEP_BITMAP => {
+            let job: BitmapJob = p.graphics.bitmap_jobs[usize(task.a)]
+            p.graphics.bitmaps_done += 1
+            if p.graphics.bitmaps_done == p.graphics.bitmap_jobs.len() {
+                p.graphics.bitmap_jobs->clear()
+                p.graphics.bitmaps_done = 0
+            }
+            p->finish_bitmap(mut vm, job, task.value)
+        }
+        STEP_IMAGE_EVENT => p->fire_image_event(mut vm, task.a, task.b)
+        STEP_FONTS => p->tell_fonts(mut vm)
+        STEP_FACE_PROMISE => p->tell_face(mut vm, task.a)
+        STEP_FACE_ENDS => p->end_face(mut vm, task.a)
+        STEP_CANVAS_SIZE => p->follow_size(task.a, task.b)
+        STEP_FILTER_IMAGE_LEFT => p->filter_image_is_gone(task.a)
+        STEP_DECODED => p->finish_decodes(mut vm, task.a, task.value)
+        STEP_MEDIA_TURN => p->media_turn(task.a)
+        STEP_SOURCE_ERROR => p->fire_source_error(mut vm, task.a, task.b)
+        STEP_MEDIA_EVENT => p->fire_media_event(mut vm, task.a, task.b)
+        STEP_MEDIA_DATA => p->media_has_data(task.a, task.b)
+        STEP_MEDIA_SEEKED => p->end_seek(task.a, task.b)
+        STEP_MEDIA_TIME => p->media_goes_on(task.a)
+        STEP_MEDIA_PLAYED => p->settle_plays(mut vm, task.value, task.a)
+        STEP_MEDIA_LEFT => p->media_is_gone(task.a)
+        STEP_FULLSCREEN => p->enter_fullscreen(mut vm)
+        STEP_FULLSCREEN_EXIT => p->leave_fullscreen(mut vm, task.value)
+        STEP_TRACK => {
+            if task.b == 0 {
+                p->begin_track(task.a)
+            } else {
+                p->ask_for_track(task.a)
+            }
+        }
+        STEP_TRACK_LIST => p->fire_track_list(mut vm, task.a, task.b, task.value)
+        STEP_MEDIA_FRAME => p->tell_frame(mut vm, task.a)
+        _ => {}
+    }
+}
+
+fn (p: Page).mark_graphics(marker: mut jsvm::Marker) {
+    p.graphics.geometry.mark(mut marker)
+    p.graphics.canvas.mark(p, mut marker)
+    p.graphics.fonts.mark(mut marker)
+    p.mark_tracks(mut marker)
+    for ask in p.graphics.fullscreen.asks {
+        marker->mark(ask.promise)
+    }
+    for handle in p.graphics.image_data.handles() {
+        if marker.is_marked(p.graphics.image_data.object(handle)) {
+            marker->mark(p.graphics.image_data.at(handle).data)
+        }
+    }
+    for entry in p.graphics.images.elements.entries() {
+        let node: u32 = entry.key
+        let it: ImageElement = entry.value
+        if it.decodes.len() + it.decoding.len() > 0 && p.node_lives(marker, node) {
+            for promise in it.decodes {
+                marker->mark(promise)
+            }
+            for promise in it.decoding {
+                marker->mark(promise)
+            }
+        }
+    }
+    for entry in p.graphics.media.elements.entries() {
+        if p.node_lives(marker, entry.key) {
+            for promise in entry.value.promises {
+                marker->mark(promise)
+            }
+            for ask in entry.value.asks {
+                marker->mark(ask.callback)
+            }
+            marker->mark(entry.value.stream)
+        }
+    }
+}
+
+// An image that still loads stays, for its events, whoever forgot it; so does what plays.
+fn (p: Page).held_by_graphics(out: mut List<u32>) {
+    for ask in p.graphics.fullscreen.asks {
+        out->push(ask.element.node)
+    }
+    for it in p.graphics.fullscreen.events {
+        out->push(it.node)
+    }
+    for entry in p.graphics.images.elements.entries() {
+        let node: u32 = entry.key
+        let it: ImageElement = entry.value
+        if it.waits || it.event_waits || it.decoding.len() > 0 || p.is_loading_image(it) {
+            out->push(node)
+        }
+    }
+    for entry in p.graphics.media.elements.entries() {
+        let it: MediaElement = entry.value
+        if !it.paused || it.seeking || it.network == NETWORK_LOADING || it.waits {
+            out->push(entry.key)
+        }
+        for source in it.refused {
+            out->push(source)
+        }
+    }
+    for entry in p.graphics.tracks.elements.entries() {
+        if entry.value.due || entry.value.request != 0 {
+            out->push(entry.key)
+        }
+    }
+}
+
+fn (p: Page).is_loading_image(it: ImageElement) bool {
+    return it.file != 0 && p.graphics.images.files.at(it.file).state == FileState.Loading
+}
+
+// A tree goes: what is known of its nodes goes with it, for their numbers will name others.
+fn (p: mut Page)->graphics_forgets(root: u32) {
+    if (
+        p.graphics.images.elements.len() == 0
+        && p.graphics.away.len() == 0
+        && p.graphics.canvas.elements.len() == 0
+        && p.graphics.media.elements.len() == 0
+        && p.graphics.tracks.tracks.last() == 0
+    ) {
+        return
+    }
+    var roots = List<u32>.new()
+    roots->push(root)
+    for let top = roots->pop() {
+        var at: u32 = top
+        for at != 0 {
+            p.graphics.away->remove(at)
+            p->image_forgets(at)
+            p->canvas_forgets(at)
+            p->media_forgets(at)
+            p->tracks_forget(at)
+            let it: dom::Node = p.dom.node(at)
+            if it.shadow != 0 {
+                roots->push(it.shadow)
+            }
+            if it.content != 0 {
+                roots->push(it.content)
+            }
+            at = p.dom.next_in_tree(at, top)
+        }
+    }
+}
+
+// What came back for a request of this part, with the `token` it was given.
+fn (p: mut Page)->finish_graphics(vm: mut jsvm::Vm, event: IoEvent, token: u32) {
+    let number: u32 = token & 0x0FFF_FFFF
+    match token - number {
+        TOKEN_IMAGE => p->finish_image(mut vm, event, number)
+        TOKEN_FONT => p->finish_font(event, number)
+        TOKEN_MEDIA => p->finish_media(event, number)
+        TOKEN_TRACK => p->finish_track(event, number)
+        _ => {}
+    }
+}

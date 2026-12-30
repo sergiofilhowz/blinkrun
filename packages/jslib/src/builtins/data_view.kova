@@ -1,0 +1,268 @@
+import jsvm
+
+// `DataView`.
+
+pub fn install_data_view(vm: mut Vm) {
+    let which: jsvm::Intrinsic = jsvm::Intrinsic.DataViewPrototype
+    class_of(mut vm, "DataView", 1, data_view_constructor, which)
+    let p: Value = vm.intrinsic(which)
+    getter(mut vm, p, "buffer", data_view_buffer)
+    getter(mut vm, p, "byteLength", data_view_byte_length)
+    getter(mut vm, p, "byteOffset", data_view_byte_offset)
+    method(mut vm, p, "getInt8", 1, get_int8)
+    method(mut vm, p, "setInt8", 2, set_int8)
+    method(mut vm, p, "getUint8", 1, get_uint8)
+    method(mut vm, p, "setUint8", 2, set_uint8)
+    method(mut vm, p, "getInt16", 1, get_int16)
+    method(mut vm, p, "setInt16", 2, set_int16)
+    method(mut vm, p, "getUint16", 1, get_uint16)
+    method(mut vm, p, "setUint16", 2, set_uint16)
+    method(mut vm, p, "getInt32", 1, get_int32)
+    method(mut vm, p, "setInt32", 2, set_int32)
+    method(mut vm, p, "getUint32", 1, get_uint32)
+    method(mut vm, p, "setUint32", 2, set_uint32)
+    method(mut vm, p, "getFloat32", 1, get_float32)
+    method(mut vm, p, "setFloat32", 2, set_float32)
+    method(mut vm, p, "getFloat64", 1, get_float64)
+    method(mut vm, p, "setFloat64", 2, set_float64)
+    method(mut vm, p, "getBigInt64", 1, get_bigint64)
+    method(mut vm, p, "setBigInt64", 2, set_bigint64)
+    method(mut vm, p, "getBigUint64", 1, get_biguint64)
+    method(mut vm, p, "setBigUint64", 2, set_biguint64)
+    method(mut vm, p, "getFloat16", 1, get_float16)
+    method(mut vm, p, "setFloat16", 2, set_float16)
+    tag(mut vm, p, "DataView")
+}
+
+fn data_view_constructor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    if args.new_target.is_undefined() {
+        return needs_new(mut vm, "DataView")
+    }
+    let b: Value = vm.arg(args, 0)
+    if !vm.is_array_buffer(b) {
+        return vm->throw_type("First argument to DataView constructor must be an ArrayBuffer")
+    }
+    let offset: f64 = try vm->to_integer(mut host, vm.arg(args, 1))
+    if offset < 0.0 || offset > MAX_SAFE {
+        return outside(mut vm, offset)
+    }
+    if vm.is_detached(b) {
+        return detached_buffer(mut vm, "DataView constructor")
+    }
+    if offset > f64(buffer_size(vm, b)) {
+        return outside(mut vm, offset)
+    }
+    let asked: Value = vm.arg(args, 2)
+    var length: ?f64 = null
+    if asked.is_undefined() {
+        if vm.buffer_max(b) == null {
+            length = f64(buffer_size(vm, b)) - offset
+        }
+    } else {
+        let n: f64 = try vm->to_integer(mut host, asked)
+        if n < 0.0 || n > MAX_SAFE || offset + n > f64(buffer_size(vm, b)) {
+            return bad_data_view_length(mut vm, n)
+        }
+        length = n
+    }
+    let which: jsvm::Intrinsic = jsvm::Intrinsic.DataViewPrototype
+    var proto: Value = vm.intrinsic(which)
+    if args.new_target != vm.callee(args) {
+        // Looking for the prototype may run a script that takes the buffer away.
+        proto = try vm->prototype_for(mut host, args.new_target, which)
+        if vm.is_detached(b) {
+            return detached_buffer(mut vm, "DataView constructor")
+        }
+        let have = f64(buffer_size(vm, b))
+        if offset > have {
+            return outside(mut vm, offset)
+        }
+        if length != null && offset + length > have {
+            return bad_data_view_length(mut vm, length)
+        }
+    }
+    let count: ?u32
+    if length != null {
+        count = u32(length)
+    } else {
+        count = null
+    }
+    return vm->view_with(jsvm::Elements.View, b, u32(offset), count, proto)
+}
+
+fn bad_data_view_length(vm: mut Vm, n: f64) Thrown {
+    return vm->throw_range("Invalid DataView length ${number_text(n)}")
+}
+
+fn this_data_view(vm: mut Vm, host: mut Host, args: Args, name: String) Value!Thrown {
+    let kind: ?jsvm::Elements = vm.typed_array_kind(args.this)
+    if kind == null || kind != jsvm::Elements.View {
+        return wrong_receiver(mut vm, mut host, name, args.this)
+    }
+    return args.this
+}
+
+fn data_view_buffer(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let v: Value = try this_data_view(mut vm, mut host, args, "get DataView.prototype.buffer")
+    return vm.view_buffer(v)
+}
+
+fn data_view_byte_length(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let name = "get DataView.prototype.byteLength"
+    let v: Value = try this_data_view(mut vm, mut host, args, name)
+    if vm.view_is_out_of_bounds(v) {
+        return out_of_bounds(mut vm, name)
+    }
+    return jsvm::Value.count(usize(vm.view_length(v)))
+}
+
+fn data_view_byte_offset(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let name = "get DataView.prototype.byteOffset"
+    let v: Value = try this_data_view(mut vm, mut host, args, name)
+    if vm.view_is_out_of_bounds(v) {
+        return out_of_bounds(mut vm, name)
+    }
+    return jsvm::Value.count(usize(vm.view_offset(v)))
+}
+
+fn outside_data_view(vm: mut Vm) Thrown {
+    return vm->throw_range("Offset is outside the bounds of the DataView")
+}
+
+// `GetViewValue`.
+fn read_view(
+    vm: mut Vm,
+    host: mut Host,
+    args: Args,
+    kind: jsvm::Elements,
+    name: String,
+) Value!Thrown {
+    let full = "DataView.prototype.get${name}"
+    let v: Value = try this_data_view(mut vm, mut host, args, full)
+    let at: ?f64 = try to_index(mut vm, mut host, vm.arg(args, 0))
+    if at == null {
+        return outside_data_view(mut vm)
+    }
+    let little: bool = vm.truthy(vm.arg(args, 1))
+    if vm.view_is_out_of_bounds(v) {
+        return out_of_bounds(mut vm, full)
+    }
+    if at + f64(kind.size()) > f64(vm.view_length(v)) {
+        return outside_data_view(mut vm)
+    }
+    return vm->view_read(v, kind, u32(at), little)
+}
+
+// `SetViewValue`.
+fn write_view(
+    vm: mut Vm,
+    host: mut Host,
+    args: Args,
+    kind: jsvm::Elements,
+    name: String,
+) Value!Thrown {
+    let full = "DataView.prototype.set${name}"
+    let v: Value = try this_data_view(mut vm, mut host, args, full)
+    let at: ?f64 = try to_index(mut vm, mut host, vm.arg(args, 0))
+    if at == null {
+        return outside_data_view(mut vm)
+    }
+    let x: Value = try element_value(mut vm, mut host, kind, vm.arg(args, 1))
+    let little: bool = vm.truthy(vm.arg(args, 2))
+    if vm.view_is_out_of_bounds(v) {
+        return out_of_bounds(mut vm, full)
+    }
+    if at + f64(kind.size()) > f64(vm.view_length(v)) {
+        return outside_data_view(mut vm)
+    }
+    vm->view_write(v, kind, u32(at), x, little)
+    return UNDEFINED
+}
+
+fn get_int8(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try read_view(mut vm, mut host, args, jsvm::Elements.Int8, "Int8")
+}
+
+fn set_int8(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try write_view(mut vm, mut host, args, jsvm::Elements.Int8, "Int8")
+}
+
+fn get_uint8(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try read_view(mut vm, mut host, args, jsvm::Elements.Uint8, "Uint8")
+}
+
+fn set_uint8(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try write_view(mut vm, mut host, args, jsvm::Elements.Uint8, "Uint8")
+}
+
+fn get_int16(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try read_view(mut vm, mut host, args, jsvm::Elements.Int16, "Int16")
+}
+
+fn set_int16(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try write_view(mut vm, mut host, args, jsvm::Elements.Int16, "Int16")
+}
+
+fn get_uint16(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try read_view(mut vm, mut host, args, jsvm::Elements.Uint16, "Uint16")
+}
+
+fn set_uint16(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try write_view(mut vm, mut host, args, jsvm::Elements.Uint16, "Uint16")
+}
+
+fn get_int32(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try read_view(mut vm, mut host, args, jsvm::Elements.Int32, "Int32")
+}
+
+fn set_int32(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try write_view(mut vm, mut host, args, jsvm::Elements.Int32, "Int32")
+}
+
+fn get_uint32(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try read_view(mut vm, mut host, args, jsvm::Elements.Uint32, "Uint32")
+}
+
+fn set_uint32(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try write_view(mut vm, mut host, args, jsvm::Elements.Uint32, "Uint32")
+}
+
+fn get_float32(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try read_view(mut vm, mut host, args, jsvm::Elements.Float32, "Float32")
+}
+
+fn set_float32(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try write_view(mut vm, mut host, args, jsvm::Elements.Float32, "Float32")
+}
+
+fn get_float64(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try read_view(mut vm, mut host, args, jsvm::Elements.Float64, "Float64")
+}
+
+fn set_float64(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try write_view(mut vm, mut host, args, jsvm::Elements.Float64, "Float64")
+}
+
+fn get_bigint64(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try read_view(mut vm, mut host, args, jsvm::Elements.BigInt64, "BigInt64")
+}
+
+fn set_bigint64(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try write_view(mut vm, mut host, args, jsvm::Elements.BigInt64, "BigInt64")
+}
+
+fn get_biguint64(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try read_view(mut vm, mut host, args, jsvm::Elements.BigUint64, "BigUint64")
+}
+
+fn set_biguint64(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try write_view(mut vm, mut host, args, jsvm::Elements.BigUint64, "BigUint64")
+}
+
+fn get_float16(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try read_view(mut vm, mut host, args, jsvm::Elements.Float16, "Float16")
+}
+
+fn set_float16(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try write_view(mut vm, mut host, args, jsvm::Elements.Float16, "Float16")
+}

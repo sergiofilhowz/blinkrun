@@ -1,0 +1,364 @@
+// The size of replaced elements, as Blink's `ComputeReplacedSize`.
+
+import css
+import std
+
+enum ReplacedMode implements std::Equality {
+    Normal,
+    IgnoreInline,
+    IgnoreBlock,
+}
+
+fn (t: Tree).contains_inline_size(b: BoxId) bool {
+    let s: BoxStyle = t.style(b)
+    return (
+        (
+            (s.contain & (CONTAIN_SIZE | CONTAIN_INLINE_SIZE)) != 0
+            || s.container_type != css::ContainerType.Normal
+            || t.has(b, LOCKED)
+        )
+        && t.can_contain(b)
+    )
+}
+
+fn (t: Tree).contains_block_size(b: BoxId) bool {
+    let s: BoxStyle = t.style(b)
+    return (
+        (
+            (s.contain & CONTAIN_SIZE) != 0
+            || s.container_type == css::ContainerType.Size
+            || t.has(b, LOCKED)
+        )
+        && t.can_contain(b)
+    )
+}
+
+// Containment doesn't apply to inline boxes and the parts of tables. Whether `contain: layout` and
+// `paint` mean something for a box.
+fn (t: Tree).can_hold(b: BoxId) bool {
+    let kind: BoxKind = t.kind(b)
+    return kind == BoxKind.Table || kind == BoxKind.TableCell || t.can_contain(b)
+}
+
+fn (t: Tree).can_contain(b: BoxId) bool {
+    match t.kind(b) {
+        BoxKind.Inline, BoxKind.Text, BoxKind.TableSection, BoxKind.TableRow => return false
+        BoxKind.Table, BoxKind.TableCell => return false
+        _ => return true
+    }
+}
+
+// The natural size and ratio of a replaced box, on its own axes; `NONE` where it has none.
+fn (t: Tree).natural(b: BoxId) Natural {
+    let s: BoxStyle = t.style(b)
+    var n: Natural = t.naturals[usize(t.boxes[usize(b)].data)]
+    let no_width: bool = t.contains_inline_size(b)
+    let no_height: bool = t.contains_block_size(b)
+    if no_width || no_height {
+        n.ratio_w = 0
+        n.ratio_h = 0
+        let both: bool = no_width && no_height
+        if both || (no_width && !is_vertical(s.wd)) || (no_height && is_vertical(s.wd)) {
+            n.w = 0
+            if s.contain_width != NONE {
+                n.w = s.contain_width
+            }
+        }
+        if both || (no_height && !is_vertical(s.wd)) || (no_width && is_vertical(s.wd)) {
+            n.h = 0
+            if s.contain_height != NONE {
+                n.h = s.contain_height
+            }
+        }
+    }
+    if is_vertical(s.wd) {
+        return Natural{ w: n.h, h: n.w, ratio_w: n.ratio_h, ratio_h: n.ratio_w }
+    }
+    return n
+}
+
+fn (t: Tree).replaced_ratio(b: BoxId, n: Natural) Size {
+    let s: BoxStyle = t.style(b)
+    if s.has_ratio() && !s.ratio_auto {
+        return s.logical_ratio()
+    }
+    if n.ratio_w > 0 && n.ratio_h > 0 {
+        return Size{ w: n.ratio_w, h: n.ratio_h }
+    }
+    if s.has_ratio() {
+        return s.logical_ratio()
+    }
+    return Size{ w: 0, h: 0 }
+}
+
+fn (s: BoxStyle).default_natural() Size {
+    let across = i32(300.0 * 64.0 * s.zoom)
+    let down = i32(150.0 * 64.0 * s.zoom)
+    if is_vertical(s.wd) {
+        return Size{ w: down, h: across }
+    }
+    return Size{ w: across, h: down }
+}
+
+// The natural size as a border box, with what one axis lacks taken from the other by the ratio; `w`
+// is `NONE` when there is a ratio alone.
+fn (t: Tree).natural_border_box(b: BoxId, bp: Edges, n: Natural, ratio: Size) Size {
+    let s: BoxStyle = t.style(b)
+    let no_ratio: bool = ratio.w <= 0 || ratio.h <= 0
+    let fallback: Size = s.default_natural()
+    var i: i32 = n.w
+    var size: i32 = n.h
+    if i != NONE {
+        i += bp.inline_sum()
+    } else if no_ratio {
+        i = fallback.w + bp.inline_sum()
+    }
+    if size != NONE {
+        size += bp.block_sum()
+    } else if no_ratio {
+        size = fallback.h + bp.block_sum()
+    }
+    if i == NONE && size != NONE {
+        i = bp.ratio_inline(ratio, s.ratio_border_box(), size)
+    }
+    if i != NONE && (size == NONE || !no_ratio) {
+        size = bp.ratio_block(ratio, s.ratio_border_box(), i)
+    }
+    if i == NONE || size == NONE {
+        return Size{ w: NONE, h: NONE }
+    }
+    return Size{ w: i, h: size }
+}
+
+// The border box of a replaced element, on its own axes.
+fn (w: Work).replaced_size(t: Tree, b: BoxId, sp: Space, bp: Edges, mode: ReplacedMode) Size {
+    let s: BoxStyle = t.style(b)
+    let n: Natural = t.natural(b)
+    let ratio: Size = t.replaced_ratio(b, n)
+    let no_ratio: bool = ratio.w <= 0 || ratio.h <= 0
+    let border_box: bool = s.ratio_border_box()
+    let natural: Size = t.natural_border_box(b, bp, n, ratio)
+
+    var block_range = MinMax{ min: 0, max: LU_MAX }
+    var block: i32 = NONE
+    if mode != ReplacedMode.IgnoreBlock {
+        var content: i32 = INDEFINITE
+        let mine: Len = s.block_size(s.wd)
+        let by_content: bool = (
+            mine.kind != LenKind.Px
+            || s.min_block(s.wd).is_content_or_intrinsic()
+            || s.max_block(s.wd).is_content_or_intrinsic()
+        )
+        if no_ratio {
+            content = natural.h
+        } else if mode == ReplacedMode.Normal {
+            if by_content {
+                content = w.replaced_size(t, b, sp, bp, ReplacedMode.IgnoreBlock).h
+            }
+        } else if natural.h != NONE {
+            content = natural.h
+        }
+        var c: BlockContent = block_content(content, content)
+        if t.quirks && !s.is_out_of_flow() {
+            c.pct_base = sp.avail_b
+        }
+        block_range.min = t.resolve_min_block(b, sp, bp, LEN_AUTO, c)
+        block_range.max = imax(block_range.min, t.resolve_max_block(b, sp, bp, c))
+        if sp.fixed_b {
+            block = sp.avail_b
+        } else {
+            let known: BlockContent = block_content(INDEFINITE, INDEFINITE)
+            var length: Len = mine
+            if length.is_auto() && sp.block_auto != FIT_CONTENT_AUTO {
+                length = LEN_STRETCH
+            }
+            let size: i32
+            if length.is_auto() || length.is_content_or_intrinsic() {
+                size = content
+            } else {
+                size = t.resolve_block(b, sp, bp, length, LEN_AUTO, SizeRole.Main, known)
+            }
+            if size != INDEFINITE {
+                block = block_range.clamp(size)
+            }
+        }
+    }
+    let transferred: MinMax
+    if !no_ratio {
+        transferred = ratio.transferred_inline(block_range, bp, border_box)
+    } else {
+        transferred = MinMax{ min: 0, max: LU_MAX }
+    }
+    var inline_range = MinMax{ min: 0, max: LU_MAX }
+    var inline_size: i32 = NONE
+    if mode == ReplacedMode.IgnoreInline {
+        inline_range = transferred
+    } else {
+        let mine: Len = s.inline_size(s.wd)
+        let min_length: Len = s.min_inline(s.wd)
+        let max_length: Len = s.max_inline(s.wd)
+        var content: i32 = INDEFINITE
+        if (
+            mine.is_auto()
+            || mine.is_content_or_intrinsic()
+            || min_length.is_content_or_intrinsic()
+            || max_length.is_content_or_intrinsic()
+        ) {
+            if no_ratio {
+                content = natural.w
+            } else if block != NONE {
+                content = bp.ratio_inline(ratio, border_box, block)
+            } else if natural.w != NONE {
+                content = natural.w
+                if mode == ReplacedMode.Normal {
+                    content = w.replaced_size(t, b, sp, bp, ReplacedMode.IgnoreInline).w
+                }
+            }
+        }
+        inline_range.min = t.replaced_inline(b, sp, bp, min_length, SizeRole.Min, content)
+        if inline_range.min == INDEFINITE {
+            inline_range.min = bp.inline_sum()
+        }
+        if max_length.kind != LenKind.None {
+            let most: i32 = t.replaced_inline(b, sp, bp, max_length, SizeRole.Max, content)
+            if most != INDEFINITE {
+                inline_range.max = most
+            }
+        }
+        if mine.is_auto() && sp.inline_auto != STRETCH_EXPLICIT {
+            inline_range.min = imax(inline_range.min, imin(transferred.min, inline_range.max))
+            inline_range.max = imin(inline_range.max, transferred.max)
+        }
+        inline_range.max = imax(inline_range.min, inline_range.max)
+        if sp.fixed_i {
+            inline_size = sp.avail_i
+        } else {
+            var length: Len = mine
+            if length.is_auto() && sp.inline_auto != FIT_CONTENT_AUTO {
+                length = LEN_STRETCH
+            }
+            let size: i32
+            if length.is_auto() && sp.avail_i != INDEFINITE {
+                size = content
+            } else {
+                size = t.replaced_inline(b, sp, bp, length, SizeRole.Main, content)
+            }
+            if size != INDEFINITE {
+                inline_size = inline_range.clamp(size)
+            }
+        }
+    }
+    if inline_size != NONE && block != NONE {
+        return Size{ w: inline_size, h: block }
+    }
+    if natural.w == NONE && inline_size == NONE && block == NONE {
+        var stretch: i32 = bp.inline_sum()
+        if sp.avail_i != INDEFINITE {
+            stretch = t.replaced_inline(b, sp, bp, LEN_STRETCH, SizeRole.Main, INDEFINITE)
+        } else if s.inline_size(s.wd).has_percent() {
+            stretch += s.default_natural().w
+        }
+        inline_size = inline_range.clamp(stretch)
+    }
+    if inline_size != NONE {
+        block = natural.h
+        if !no_ratio {
+            block = bp.ratio_block(ratio, border_box, inline_size)
+        }
+        return Size{ w: inline_size, h: block_range.clamp(block) }
+    }
+    if block != NONE {
+        inline_size = natural.w
+        if !no_ratio {
+            inline_size = bp.ratio_inline(ratio, border_box, block)
+        }
+        return Size{ w: inline_range.clamp(inline_size), h: block }
+    }
+    return Size{ w: inline_range.clamp(natural.w), h: block_range.clamp(natural.h) }
+}
+
+fn (t: Tree).replaced_inline(
+    b: BoxId,
+    sp: Space,
+    bp: Edges,
+    l: Len,
+    role: SizeRole,
+    content: i32,
+) i32 {
+    let s: BoxStyle = t.style(b)
+    match l.kind {
+        LenKind.Auto => {
+            if role == SizeRole.Min {
+                return bp.inline_sum()
+            }
+            return INDEFINITE
+        }
+        LenKind.None => return INDEFINITE
+        LenKind.Stretch => {
+            if sp.avail_i == INDEFINITE {
+                return INDEFINITE
+            }
+            let m: Edges = t.margins_of(s, sp.edge_base(), s.wd)
+            var available: i32 = sp.avail_i
+            if !sp.ignore_margin_i0 {
+                available -= m.i0
+            }
+            if !sp.ignore_margin_i1 {
+                available -= m.i1
+            }
+            return imax(bp.inline_sum(), available)
+        }
+        LenKind.Px, LenKind.Percent, LenKind.Calc => {
+            var base: i32 = sp.pct_i
+            if l.has_percent() && base == INDEFINITE {
+                if role != SizeRole.Min {
+                    return INDEFINITE
+                }
+                base = 0
+            }
+            let v: i32 = not_negative(t.resolve(l, base))
+            if s.border_box {
+                return imax(bp.inline_sum(), v)
+            }
+            return v + bp.inline_sum()
+        }
+        LenKind.FitContent => {
+            if sp.avail_i == INDEFINITE && role == SizeRole.Main {
+                return INDEFINITE
+            }
+            return content
+        }
+        LenKind.MinContent, LenKind.MaxContent, LenKind.MinIntrinsic => return content
+    }
+}
+
+fn (w: Work).replaced_contribution(t: Tree, b: BoxId, sp: Space, bp: Edges) Intrinsic {
+    let s: BoxStyle = t.style(b)
+    let size: i32 = w.replaced_size(t, b, sp, bp, ReplacedMode.Normal).w
+    var sizes = MinMax{ min: size, max: size }
+    if s.inline_size(s.wd).has_percent() || s.max_inline(s.wd).has_percent() {
+        let least: i32 = t.replaced_inline(
+            b,
+            sp,
+            bp,
+            s.min_inline(s.wd),
+            SizeRole.Min,
+            bp.inline_sum(),
+        )
+        sizes.min = least
+        if least == INDEFINITE {
+            sizes.min = bp.inline_sum()
+        }
+    }
+    return Intrinsic{ sizes: sizes, by_block: s.block_depends(sp), .. }
+}
+
+// Whether the block size is taken of the container's: in percent, or stretched.
+fn (s: BoxStyle).block_depends(sp: Space) bool {
+    return (
+        s.block_size(s.wd).has_percent_or_stretch()
+        || s.min_block(s.wd).has_percent_or_stretch()
+        || s.max_block(s.wd).has_percent_or_stretch()
+        || (s.block_size(s.wd).is_auto() && sp.block_auto != FIT_CONTENT_AUTO)
+    )
+}

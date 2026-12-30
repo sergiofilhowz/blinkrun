@@ -1,0 +1,206 @@
+// Times the kernels of `kernels.js`:
+//
+//     kova run --release -- [--node] [name…]
+//
+// prints the nanoseconds of an operation, the best of seven rounds; with `--node` those of
+// `node --jitless` beside them, with whether both computed the same.
+
+import jsvm
+import jslib
+import std
+import std::fs
+import std::process
+import std::stdout
+import std::time
+
+struct Quiet implements jsvm::Host {
+    rejections: u32,
+}
+
+pub fn (_: mut Quiet)->native(_: mut jsvm::Vm, _: u32, _: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    return jsvm::UNDEFINED
+}
+
+pub fn (_: mut Quiet)->exotic_get(
+    _: mut jsvm::Vm,
+    _: jsvm::Value,
+    _: jsvm::Key,
+) ?jsvm::Value!jsvm::Thrown {
+    return null
+}
+
+pub fn (_: mut Quiet)->exotic_set(
+    _: mut jsvm::Vm,
+    _: jsvm::Value,
+    _: jsvm::Key,
+    _: jsvm::Value,
+) bool!jsvm::Thrown {
+    return false
+}
+
+pub fn (_: mut Quiet)->exotic_delete(
+    _: mut jsvm::Vm,
+    _: jsvm::Value,
+    _: jsvm::Key,
+) ?bool!jsvm::Thrown {
+    return null
+}
+
+pub fn (_: mut Quiet)->exotic_keys(_: mut jsvm::Vm, _: jsvm::Value) List<jsvm::Key>!jsvm::Thrown {
+    return List<jsvm::Key>.new()
+}
+
+pub fn (_: mut Quiet)->import_module(
+    vm: mut jsvm::Vm,
+    specifier: String,
+    _: u32,
+    _: jsvm::Value,
+    _: String,
+) !jsvm::Thrown {
+    return vm->throw_type("no module ${specifier}")
+}
+
+pub fn (_: mut Quiet)->import_meta(_: mut jsvm::Vm, _: u32, _: jsvm::Value) !jsvm::Thrown {}
+
+pub fn (_: mut Quiet)->write_object(_: mut jsvm::Vm, _: jsvm::Value) ?List<u8>!jsvm::Thrown {
+    return null
+}
+
+pub fn (_: mut Quiet)->read_object(_: mut jsvm::Vm, _: []u8) jsvm::Value!jsvm::Thrown {
+    return jsvm::UNDEFINED
+}
+
+pub fn (h: mut Quiet)->rejection(_: mut jsvm::Vm, _: jsvm::Value, _: jsvm::Value, _: bool) {
+    h.rejections += 1
+}
+
+pub fn (_: mut Quiet)->now(_: mut jsvm::Vm) f64 {
+    return 0.0
+}
+
+pub fn (_: mut Quiet)->random(_: mut jsvm::Vm) f64 {
+    return 0.5
+}
+
+pub fn (_: mut Quiet)->trace(_: mut jsvm::Marker) {}
+
+const ROUNDS: u32 = 7
+
+fn main(args: []String, io: std::Io) u8!std::IoError {
+    var beside: bool = false
+    var wanted = List<String>.new()
+    for a in args[1..] {
+        if a == "--node" {
+            beside = true
+        } else {
+            wanted->push(a.clone())
+        }
+    }
+    var node = Map<String, String>.new()
+    if beside {
+        var given = List<String>.new()
+        given->push("--jitless")
+        given->push("node.js")
+        given->append(wanted.clone())
+        let command = process::Command.new("node", given)
+        let out: process::Output = try command.run(process::Stdin.Empty, io)
+        for line in out.stdout.split("\n") {
+            let cut: ?std::Cut = line.cut("\t")
+            if cut != null {
+                node->put(cut.before.clone(), cut.after.clone())
+            }
+        }
+    }
+    var file = try fs::FileReader.open("kernels.js", io)
+    let source: String = try file->read_all(1_000_000, io)
+    let code: jsvm::Code!jsvm::SyntaxError = jsvm::compile(
+        source,
+        "kernels.js",
+        jsvm::Options{ .. },
+    )
+    if code.error != null {
+        try stdout::print("${code.error.message}\n", io)
+        return 1
+    }
+    var h = Quiet{ rejections: 0 }
+    var vm: jsvm::Vm = jslib::template().clone()
+    let started: jsvm::Value!jsvm::Thrown = vm->run_script(mut h, code)
+    if started.error != null {
+        try stdout::print("${thrown_text(mut vm, mut h)}\n", io)
+        return 1
+    }
+    let g: jsvm::Value = vm.global()
+    let kernels: jsvm::Value!jsvm::Thrown = vm->get_named(mut h, g, "kernels")
+    if kernels.error != null {
+        return 1
+    }
+    let keys: List<jsvm::Key>!jsvm::Thrown = vm->own_keys(mut h, kernels)
+    if keys.error != null {
+        return 1
+    }
+    for key in keys {
+        let shown: jsvm::Value = vm->key_value(key)
+        let name: String = vm.text(shown)
+        if wanted.len() > 0 && !wanted.contains(name) {
+            continue
+        }
+        var best: f64 = 1.0e18
+        for _ in 0..<ROUNDS {
+            vm->collect(mut h)
+            let f: jsvm::Value!jsvm::Thrown = vm->get(mut h, kernels, key)
+            if f.error != null {
+                return 1
+            }
+            let start: std::Instant = time::monotonic(io)
+            let count: jsvm::Value!jsvm::Thrown = vm->call(mut h, f, kernels, [])
+            let spent: i64 = (time::monotonic(io) - start) / 1ns
+            if count.error != null {
+                try stdout::print("${name}: ${thrown_text(mut vm, mut h)}\n", io)
+                break
+            }
+            let each: f64 = f64(spent) / count.as_number()
+            if each < best {
+                best = each
+            }
+        }
+        let made: jsvm::Value!jsvm::Thrown = vm->get_named(mut h, g, "sink")
+        if made.error != null {
+            return 1
+        }
+        let sink: String = text_of(vm, made)
+        let ours: String = "${best:.1}"
+        var line: String = "${name:<20}${ours:>9}"
+        let other: ?String = node.get(name)
+        if other != null {
+            let cut: ?std::Cut = other.cut("\t")
+            if cut != null {
+                line->append("${cut.before:>9}")
+                if cut.after != sink {
+                    line->append("  computed ${sink}, not ${cut.after}")
+                }
+            }
+        }
+        line->append("\n")
+        try stdout::print(line, io)
+    }
+    return 0
+}
+
+fn thrown_text(vm: mut jsvm::Vm, h: mut Quiet) String {
+    let e: jsvm::Value = vm->take_exception()
+    let text: String!jsvm::Thrown = vm->to_text(mut h, e)
+    if text.error != null {
+        return "threw"
+    }
+    return text.clone()
+}
+
+fn text_of(vm: jsvm::Vm, v: jsvm::Value) String {
+    if v.is_string() {
+        return vm.text(v)
+    }
+    if v.is_number() {
+        return jsvm::number_text(v.as_number())
+    }
+    return ""
+}

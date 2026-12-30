@@ -1,0 +1,195 @@
+// Paints pages and compares them with Chromium's pictures.
+//
+// Usage: compare [--root <dir>] [--fonts <dir>] [--show] <file with a job per line> A job is what
+// `tools/compare.sh` writes:
+// `<page>\t<Chromium's png>\t<out dir>\t<width>\t<height>\t<scale>\t<flags>`, the flags some of
+// `dark`, `full` and `transparent`. One line per page: `ok`, or `bad` with how many px differ, how
+// many of them pixelmatch would see at Playwright's threshold, and by how much at most. The out
+// directory gets `ours.png` and `diff.png`: Chromium's, ours, and the differences side by side.
+
+import gfx
+import layout
+import paint::page
+import std
+import std::fs
+import std::math
+import std::stdout
+
+fn main(args: []String, io: std::Io) u8!std::IoError {
+    var root: String = ""
+    var fonts_dir: String = "fonts"
+    var file: String = ""
+    var i: usize = 1
+    for i < args.len() {
+        let next: String = args.get(i + 1) ?? ""
+        match args[i] {
+            "--root" => {
+                root = next.clone()
+                i += 1
+            }
+            "--fonts" => {
+                fonts_dir = next.clone()
+                i += 1
+            }
+            _ => file = args[i].clone()
+        }
+        i += 1
+    }
+    var fonts: layout::Fonts = layout::Fonts.over(try gfx::FontSystem.open([fonts_dir], io))
+    var reader = try fs::FileReader.open(file, io)
+    let jobs: String = try reader->read_all(16_000_000, io)
+    var good: u32 = 0
+    var all: u32 = 0
+    for line in jobs.lines() {
+        if line == "" {
+            continue
+        }
+        all += 1
+        if try compare(line, root, mut fonts, io) {
+            good += 1
+        }
+    }
+    try stdout::print("${good} of ${all} equal\n", io)
+    return 0
+}
+
+fn read(path: String, io: std::Io) ?gfx::Surface!std::IoError {
+    if (try fs::stat(path, io)) == null {
+        return null
+    }
+    var reader = try fs::FileReader.open(path, io)
+    let bytes: String = try reader->read_all(256_000_000, io)
+    return gfx::decode(bytes.bytes())
+}
+
+fn compare(line: String, root: String, fonts: mut layout::Fonts, io: std::Io) bool!std::IoError {
+    var cells = List<String>.new()
+    for part in line.split("\t") {
+        cells->push(part.clone())
+    }
+    let theirs: ?gfx::Surface = try read(cells[1], io)
+    if theirs == null {
+        try stdout::print("skip ${cells[0]}\n", io)
+        return false
+    }
+    let flags: String = cells[6]
+    let o = page::Options{
+        width: f32.parse(cells[3]) ?? 800.0,
+        height: f32.parse(cells[4]) ?? 600.0,
+        scale: f32.parse(cells[5]) ?? 1.0,
+        dark: flags.contains("dark"),
+        full_page: flags.contains("full"),
+        transparent: flags.contains("transparent"),
+        root: root.clone(),
+        ..
+    }
+    // Printed first: a page that stops the program is the last one named.
+    try stdout::print("${cells[0]} ", io)
+    var p: page::Opened = try o.open(cells[0], mut fonts, io)
+    let ours: gfx::Surface = try p->shot(mut fonts, io)
+    let d: Difference = difference(theirs, ours)
+    if d.count == 0 {
+        try stdout::print("ok\n", io)
+        return true
+    }
+    try page::write_file("${cells[2]}.ours.png", ours.encode_png(), io)
+    try page::write_file("${cells[2]}.diff.png", side_by_side(theirs, ours).encode_png(), io)
+    let size: String
+    if theirs.width != ours.width || theirs.height != ours.height {
+        size = " size ${theirs.width}x${theirs.height} ours ${ours.width}x${ours.height}"
+    } else {
+        size = ""
+    }
+    try stdout::print(
+        "bad ${d.count} px, ${d.seen} seen, at most ${d.most}, first at ${d.x},${d.y}${size}\n",
+        io,
+    )
+    return false
+}
+
+struct Difference {
+    count: u32,
+    // Px that pixelmatch counts with a threshold of 0.2, before it forgives antialiasing.
+    seen: u32,
+    // The largest step of a channel.
+    most: u32,
+    x: u32,
+    y: u32,
+}
+
+fn at_or_clear(s: gfx::Surface, x: u32, y: u32) u32 {
+    if x < s.width && y < s.height {
+        return s.pixel(x, y)
+    }
+    return 0
+}
+
+fn difference(a: gfx::Surface, b: gfx::Surface) Difference {
+    var out = Difference{ count: 0, seen: 0, most: 0, x: 0, y: 0 }
+    for y in 0..<math::max(a.height, b.height) {
+        for x in 0..<math::max(a.width, b.width) {
+            let p: u32 = at_or_clear(a, x, y)
+            let q: u32 = at_or_clear(b, x, y)
+            if p == q {
+                continue
+            }
+            if out.count == 0 {
+                out.x = x
+                out.y = y
+            }
+            out.count += 1
+            for shift in [_]u32([0, 8, 16, 24]) {
+                let u: i32 = i32((p >> shift) & 255)
+                let v: i32 = i32((q >> shift) & 255)
+                out.most = math::max(out.most, u32(math::abs(u - v)))
+            }
+            if delta(p, q) > 35215.0 * 0.04 {
+                out.seen += 1
+            }
+        }
+    }
+    return out
+}
+
+// pixelmatch's distance of two colours over white, in YIQ.
+fn delta(p: u32, q: u32) f64 {
+    let a: [3]f64 = over_white(p)
+    let b: [3]f64 = over_white(q)
+    let r: f64 = a[0] - b[0]
+    let g: f64 = a[1] - b[1]
+    let c: f64 = a[2] - b[2]
+    let y: f64 = r * 0.29889531 + g * 0.58662247 + c * 0.11448223
+    let i: f64 = r * 0.59597799 - g * 0.27417610 - c * 0.32180189
+    let j: f64 = r * 0.21147017 - g * 0.52261711 + c * 0.31114694
+    return 0.5053 * y * y + 0.299 * i * i + 0.1957 * j * j
+}
+
+fn over_white(p: u32) [3]f64 {
+    let rest: f64 = f64(255 - (p >> 24))
+    return [f64(p & 255) + rest, f64((p >> 8) & 255) + rest, f64((p >> 16) & 255) + rest]
+}
+
+fn side_by_side(a: gfx::Surface, b: gfx::Surface) gfx::Surface {
+    let w: u32 = math::max(a.width, b.width)
+    let h: u32 = math::max(a.height, b.height)
+    var out: gfx::Surface = gfx::Surface.new(w * 3 + 20, h)
+    for y in 0..<h {
+        let row: usize = usize(y) * usize(out.width)
+        for x in 0..<w {
+            let p: u32 = at_or_clear(a, x, y)
+            let q: u32 = at_or_clear(b, x, y)
+            out.pixels[row + usize(x)] = p
+            out.pixels[row + usize(x + w + 10)] = q
+            let shown: u32
+            if p == q {
+                shown = 0xFFFFFFFF
+            } else if delta(p, q) > 35215.0 * 0.04 {
+                shown = 0xFF0000FF
+            } else {
+                shown = 0xFF00A5FF
+            }
+            out.pixels[row + usize(x + 2 * w + 20)] = shown
+        }
+    }
+    return out
+}

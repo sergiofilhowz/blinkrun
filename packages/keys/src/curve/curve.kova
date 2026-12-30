@@ -1,0 +1,367 @@
+// Elliptic curves: the ones of NIST and secp256k1 in Jacobian coordinates, Ed25519 in extended
+// ones, X25519.
+
+import keys::number
+import std
+
+pub enum CurveError implements std::Error, std::Equality {
+    // The bytes are no point of the curve, or no number in its range.
+    BadKey,
+    BadSignature,
+}
+
+pub enum Curve implements std::Equality {
+    P256,
+    P384,
+    P521,
+    K256,
+}
+
+// A curve by the names OpenSSL, WebCrypto and JWKs use.
+pub fn Curve.named(name: String) ?Curve {
+    match name {
+        "P-256", "prime256v1", "secp256r1" => return Curve.P256
+        "P-384", "secp384r1" => return Curve.P384
+        "P-521", "secp521r1" => return Curve.P521
+        "secp256k1" => return Curve.K256
+        _ => return null
+    }
+}
+
+// The name OpenSSL uses.
+pub fn (c: Curve).name() String {
+    match c {
+        Curve.P256 => return "prime256v1"
+        Curve.P384 => return "secp384r1"
+        Curve.P521 => return "secp521r1"
+        Curve.K256 => return "secp256k1"
+    }
+}
+
+// The name JWKs and WebCrypto use.
+pub fn (c: Curve).web_name() String {
+    match c {
+        Curve.P256 => return "P-256"
+        Curve.P384 => return "P-384"
+        Curve.P521 => return "P-521"
+        Curve.K256 => return "secp256k1"
+    }
+}
+
+// The bytes of a coordinate.
+pub fn (c: Curve).size() usize {
+    match c {
+        Curve.P384 => return 48
+        Curve.P521 => return 66
+        _ => return 32
+    }
+}
+
+struct Group {
+    field: number::Modulus,
+    order: number::Modulus,
+    a: number::Residue,
+    b: number::Residue,
+    base: Point,
+}
+
+// Infinity has `z` 0.
+struct Point {
+    x: number::Residue,
+    y: number::Residue,
+    z: number::Residue,
+}
+
+fn (c: Curve).group() Group {
+    match c {
+        Curve.P256 => return Group.of(P256_P, P256_N, P256_A, P256_B, P256_X, P256_Y)
+        Curve.P384 => return Group.of(P384_P, P384_N, P384_A, P384_B, P384_X, P384_Y)
+        Curve.P521 => return Group.of(P521_P, P521_N, P521_A, P521_B, P521_X, P521_Y)
+        Curve.K256 => return Group.of(K256_P, K256_N, K256_A, K256_B, K256_X, K256_Y)
+    }
+}
+
+fn Group.of(p: []u8, n: []u8, a_: []u8, b_: []u8, x_: []u8, y_: []u8) Group {
+    let field: number::Modulus = number::Modulus.new(number::Number.from_bytes(p))
+    let order: number::Modulus = number::Modulus.new(number::Number.from_bytes(n))
+    let a: number::Residue = field.enter(number::Number.from_bytes(a_))
+    let b: number::Residue = field.enter(number::Number.from_bytes(b_))
+    let x: number::Residue = field.enter(number::Number.from_bytes(x_))
+    let y: number::Residue = field.enter(number::Number.from_bytes(y_))
+    let z: number::Residue = field.one()
+    return Group{
+        field: own field,
+        order: own order,
+        a: own a,
+        b: own b,
+        base: Point{ x: own x, y: own y, z: own z },
+    }
+}
+
+fn (g: Group).twice(p: Point) Point {
+    let f: number::Modulus = g.field
+    if f.is_zero(p.z) {
+        return p.clone()
+    }
+    let xx: number::Residue = f.times(p.x, p.x)
+    let yy: number::Residue = f.times(p.y, p.y)
+    let zz: number::Residue = f.times(p.z, p.z)
+    // s = 4 x y^2, m = 3 x^2 + a z^4
+    let half: number::Residue = f.times(p.x, yy)
+    let half_s: number::Residue = f.plus(half, half)
+    let s: number::Residue = f.plus(half_s, half_s)
+    let m: number::Residue = f.plus(f.plus(f.plus(xx, xx), xx), f.times(g.a, f.times(zz, zz)))
+    let x: number::Residue = f.minus(f.times(m, m), f.plus(s, s))
+    let y4: number::Residue = f.times(yy, yy)
+    let y4_2: number::Residue = f.plus(y4, y4)
+    let y4_4: number::Residue = f.plus(y4_2, y4_2)
+    let y: number::Residue = f.minus(f.times(m, f.minus(s, x)), f.plus(y4_4, y4_4))
+    let yz: number::Residue = f.times(p.y, p.z)
+    return Point{ x: own x, y: own y, z: f.plus(yz, yz) }
+}
+
+fn (g: Group).add(p: Point, q: Point) Point {
+    let f: number::Modulus = g.field
+    if f.is_zero(p.z) {
+        return q.clone()
+    }
+    if f.is_zero(q.z) {
+        return p.clone()
+    }
+    let z1: number::Residue = f.times(p.z, p.z)
+    let z2: number::Residue = f.times(q.z, q.z)
+    let u1: number::Residue = f.times(p.x, z2)
+    let u2: number::Residue = f.times(q.x, z1)
+    let s1: number::Residue = f.times(p.y, f.times(z2, q.z))
+    let s2: number::Residue = f.times(q.y, f.times(z1, p.z))
+    let h: number::Residue = f.minus(u2, u1)
+    let r: number::Residue = f.minus(s2, s1)
+    if f.is_zero(h) {
+        if f.is_zero(r) {
+            return g.twice(p)
+        }
+        return Point{ x: f.one(), y: f.one(), z: f.zero() }
+    }
+    let hh: number::Residue = f.times(h, h)
+    let hhh: number::Residue = f.times(hh, h)
+    let v: number::Residue = f.times(u1, hh)
+    let x: number::Residue = f.minus(f.minus(f.times(r, r), hhh), f.plus(v, v))
+    let y: number::Residue = f.minus(f.times(r, f.minus(v, x)), f.times(s1, hhh))
+    let z: number::Residue = f.times(f.times(p.z, q.z), h)
+    return Point{ x: own x, y: own y, z: own z }
+}
+
+fn (g: Group).times(p: Point, k: number::Number) Point {
+    var table = List<Point>.new()
+    table->push(Point{ x: g.field.one(), y: g.field.one(), z: g.field.zero() })
+    for i in 1..<16 {
+        table->push(g.add(table[i - 1], p))
+    }
+    var out: Point = table[0].clone()
+    let digits: usize = (k.bit_length() + 3) / 4
+    for i in (0..<digits).reversed() {
+        for _ in 0..<4 {
+            out = g.twice(out)
+        }
+        var digit: usize = 0
+        for b in 0..<4 {
+            digit |= usize(u32(k.bit(i * 4 + b))) << b
+        }
+        if digit != 0 {
+            out = g.add(out, table[digit])
+        }
+    }
+    return out
+}
+
+struct Affine {
+    x: number::Number,
+    y: number::Number,
+}
+
+fn (g: Group).flat(p: Point) ?Affine {
+    let f: number::Modulus = g.field
+    if f.is_zero(p.z) {
+        return null
+    }
+    let i: number::Residue = f.inverse(p.z)
+    let ii: number::Residue = f.times(i, i)
+    return Affine{ x: f.leave(f.times(p.x, ii)), y: f.leave(f.times(p.y, f.times(ii, i))) }
+}
+
+// The point of two coordinates, null when it isn't on the curve.
+fn (g: Group).point(x: []u8, y: []u8) ?Point {
+    let f: number::Modulus = g.field
+    let nx: number::Number = number::Number.from_bytes(x)
+    let ny: number::Number = number::Number.from_bytes(y)
+    if nx.compare(f.n) >= 0 || ny.compare(f.n) >= 0 {
+        return null
+    }
+    let rx: number::Residue = f.enter(nx)
+    let ry: number::Residue = f.enter(ny)
+    let right: number::Residue = f.plus(f.times(f.plus(f.times(rx, rx), g.a), rx), g.b)
+    if f.times(ry, ry) != right {
+        return null
+    }
+    return Point{ x: own rx, y: own ry, z: f.one() }
+}
+
+// ---- keys ----------------------------------------------------------------------------------------
+
+// A public point, big-endian coordinates of `curve.size()` bytes.
+pub struct PublicPoint implements std::Equality {
+    pub x: List<u8>,
+    pub y: List<u8>,
+}
+
+// The uncompressed form: 4, x, y.
+pub fn (p: PublicPoint).to_bytes() List<u8> {
+    var out = List<u8>.from([4])
+    out->append(p.x.clone())
+    out->append(p.y.clone())
+    return out
+}
+
+// Reads the uncompressed and the compressed form, and checks that the point is on the curve.
+pub fn (c: Curve).read_point(bytes: []u8) ?PublicPoint {
+    let size: usize = c.size()
+    if bytes.len() == 1 + size * 2 && bytes[0] == 4 {
+        let point = PublicPoint{ x: bytes[1..<(1 + size)].clone(), y: bytes[(1 + size)..].clone() }
+        if !c.holds(point) {
+            return null
+        }
+        return point
+    }
+    if bytes.len() != 1 + size || (bytes[0] != 2 && bytes[0] != 3) {
+        return null
+    }
+    let g: Group = c.group()
+    let f: number::Modulus = g.field
+    let x: number::Number = number::Number.from_bytes(bytes[1..])
+    if x.compare(f.n) >= 0 {
+        return null
+    }
+    let rx: number::Residue = f.enter(x)
+    let right: number::Residue = f.plus(f.times(f.plus(f.times(rx, rx), g.a), rx), g.b)
+    // All these primes are 3 modulo 4: the root is a power.
+    let exponent: number::Number = f.n.plus(number::Number.of(1)).half().half()
+    let root: number::Residue = f.power(right, exponent)
+    if f.times(root, root) != right {
+        return null
+    }
+    var y: number::Number = f.leave(root)
+    if y.is_odd() != (bytes[0] == 3) {
+        y = f.n.minus(y)
+    }
+    return PublicPoint{ x: x.to_bytes(size), y: y.to_bytes(size) }
+}
+
+pub fn (c: Curve).holds(p: PublicPoint) bool {
+    return p.x.len() == c.size() && p.y.len() == c.size() && c.group().point(p.x, p.y) != null
+}
+
+// Whether the bytes are a private key: a number from 1 to below the order.
+pub fn (c: Curve).takes(private: []u8) bool {
+    let d: number::Number = number::Number.from_bytes(private)
+    return !d.is_zero() && d.compare(c.group().order.n) < 0
+}
+
+pub fn (c: Curve).public_of(private: []u8) ?PublicPoint {
+    if !c.takes(private) {
+        return null
+    }
+    let g: Group = c.group()
+    let p: ?Affine = g.flat(g.times(g.base, number::Number.from_bytes(private)))
+    if p == null {
+        return null
+    }
+    return PublicPoint{ x: p.x.to_bytes(c.size()), y: p.y.to_bytes(c.size()) }
+}
+
+// A new private key, `size` bytes long.
+pub fn (c: Curve).generate(random: mut number::Random) List<u8> {
+    return c.group().order.n.random_below(mut random).to_bytes(c.size())
+}
+
+// The x coordinate of the shared point.
+pub fn (c: Curve).agree(private: []u8, public: PublicPoint) List<u8>!CurveError {
+    let g: Group = c.group()
+    let there: ?Point = g.point(public.x, public.y)
+    if there == null || !c.takes(private) {
+        return CurveError.BadKey
+    }
+    let p: ?Affine = g.flat(g.times(there, number::Number.from_bytes(private)))
+    if p == null {
+        return CurveError.BadKey
+    }
+    return p.x.to_bytes(c.size())
+}
+
+// ---- ECDSA ---------------------------------------------------------------------------------------
+
+// The leftmost bits of a digest as a number of the order's length.
+fn digest_number(digest: []u8, order: number::Number) number::Number {
+    var n: number::Number = number::Number.from_bytes(digest)
+    let over: usize = digest.len() * 8
+    for _ in order.bit_length()..<over {
+        n = n.half()
+    }
+    return n
+}
+
+// The signature of a digest, r and s each `size` bytes long.
+pub fn (c: Curve).sign(
+    private: []u8,
+    digest: []u8,
+    random: mut number::Random,
+) List<u8>!CurveError {
+    if !c.takes(private) {
+        return CurveError.BadKey
+    }
+    let g: Group = c.group()
+    let n: number::Modulus = g.order
+    let d: number::Number = number::Number.from_bytes(private)
+    let z: number::Number = digest_number(digest, n.n)
+    for {
+        let k: number::Number = n.n.random_below(mut random)
+        let p: ?Affine = g.flat(g.times(g.base, k))
+        if p == null {
+            continue
+        }
+        let r: number::Number = p.x.modulo(n.n)
+        if r.is_zero() {
+            continue
+        }
+        let sum: number::Residue = n.plus(n.enter(z), n.times(n.enter(r), n.enter(d)))
+        let s: number::Number = n.leave(n.times(n.inverse(n.enter(k)), sum))
+        if s.is_zero() {
+            continue
+        }
+        var out: List<u8> = r.to_bytes(c.size())
+        out->append(s.to_bytes(c.size()))
+        return out
+    }
+}
+
+pub fn (c: Curve).verify(public: PublicPoint, digest: []u8, signature: []u8) bool {
+    let size: usize = c.size()
+    if signature.len() != size * 2 {
+        return false
+    }
+    let g: Group = c.group()
+    let n: number::Modulus = g.order
+    let r: number::Number = number::Number.from_bytes(signature[..<size])
+    let s: number::Number = number::Number.from_bytes(signature[size..])
+    if r.is_zero() || s.is_zero() || r.compare(n.n) >= 0 || s.compare(n.n) >= 0 {
+        return false
+    }
+    let there: ?Point = g.point(public.x, public.y)
+    if there == null {
+        return false
+    }
+    let w: number::Residue = n.inverse(n.enter(s))
+    let u1: number::Number = n.leave(n.times(n.enter(digest_number(digest, n.n)), w))
+    let u2: number::Number = n.leave(n.times(n.enter(r), w))
+    let p: ?Affine = g.flat(g.add(g.times(g.base, u1), g.times(there, u2)))
+    return p != null && p.x.modulo(n.n) == r
+}

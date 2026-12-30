@@ -1,0 +1,22 @@
+import std
+import std::fs
+import std::testing
+
+// Each line has a style, a value and what `counter()` writes in Chromium 145, taken from its
+// accessibility tree.
+test "counter styles write numbers as Chromium does" (io: std::Io) {
+    var file = try fs::FileReader.open("testdata/counter_styles.txt", io)
+    let table: String = try file->read_all(1_000_000, io)
+    var wrong = ""
+    for line in table.lines() {
+        var cells = List<String>.new()
+        for cell in line.split("\t") {
+            cells->push(cell.clone())
+        }
+        let ours: String = counter_text(whole_number(cells[1]) ?? 0, cells[0])
+        if ours != cells[2] {
+            wrong->append("${line} but ${ours}\n")
+        }
+    }
+    testing::expect(wrong == "")
+}

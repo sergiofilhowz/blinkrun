@@ -1,0 +1,43 @@
+font-weight 450.3	font-weight: 450.3; 450.25 450.25 16px \"Times New Roman\"
+font-weight 450.25	font-weight: 450.25; 450.25 450.25 16px \"Times New Roman\"
+font-weight 1.1	font-weight: 1.1; 1 1 16px \"Times New Roman\"
+font-weight 999.99	font-weight: 999.99; 999.75 999.75 16px \"Times New Roman\"
+font-weight calc(450.3)	font-weight: calc(450.3); 450.25 450.25 16px \"Times New Roman\"
+font-weight 0.5	 400 16px \"Times New Roman\"
+font-weight 1000.4	 400 16px \"Times New Roman\"
+font-stretch 50.3%	font-stretch: 50.3%; 50.25% 
+font-stretch 50.1%	font-stretch: 50.1%; 50% ultra-condensed 16px \"Times New Roman\"
+font-stretch 99.9%	font-stretch: 99.9%; 99.75% 
+font-stretch 100.2%	font-stretch: 100.2%; 100% 16px \"Times New Roman\"
+font-stretch calc(30% * 0.9999999)	font-stretch: calc(30%); 29.75% 
+font-stretch 0.1%	font-stretch: 0.1%; 0% 
+font-stretch 0%	font-stretch: 0%; 0% 
+font-stretch 1000%	font-stretch: 1000%; 1000% 
+font-stretch 30%	font-stretch: 30%; 30% 
+font-stretch 33.33%	font-stretch: 33.33%; 33.25% 
+font-stretch 20000%	font-stretch: 20000%; 8191.75% 
+font-style oblique 10.3deg	font-style: oblique 10.3deg; oblique 10.25deg oblique 10.25deg 16px \"Times New Roman\"
+font-style oblique 10.1deg	font-style: oblique 10.1deg; oblique 10deg oblique 10deg 16px \"Times New Roman\"
+font-style oblique -10.3deg	font-style: oblique -10.3deg; oblique -10.25deg oblique -10.25deg 16px \"Times New Roman\"
+font-style oblique 89.9deg	font-style: oblique 89.9deg; oblique 89.75deg oblique 89.75deg 16px \"Times New Roman\"
+font-style oblique 0.1deg	font-style: oblique 0.1deg; normal 16px \"Times New Roman\"
+font-style oblique 14.01deg	font-style: oblique 14.01deg; italic italic 16px \"Times New Roman\"
+font-style oblique 0.2rad	font-style: oblique 0.2rad; oblique 11.25deg oblique 11.25deg 16px \"Times New Roman\"
+font-style oblique 90deg	font-style: oblique 90deg; oblique 90deg oblique 90deg 16px \"Times New Roman\"
+font-style oblique 91deg	 normal 16px \"Times New Roman\"
+font-style oblique	font-style: oblique; italic italic 16px \"Times New Roman\"
+font-style oblique 14deg	font-style: oblique 14deg; italic italic 16px \"Times New Roman\"
+font-style oblique 13.99deg	font-style: oblique 13.99deg; oblique 13.75deg oblique 13.75deg 16px \"Times New Roman\"
+font-style italic	font-style: italic; italic italic 16px \"Times New Roman\"
+font-style oblique calc(7deg * 2)	font-style: oblique calc(14deg); italic italic 16px \"Times New Roman\"
+font-style oblique calc(100deg * 2)	font-style: oblique 90deg; oblique 90deg oblique 90deg 16px \"Times New Roman\"
+font-style oblique 0deg	font-style: normal; normal 16px \"Times New Roman\"
+fontStyleoblique 10degitalic	oblique 10deg
+fontStyleoblique 21degitalic	oblique 21deg
+fontStylenormalitalic	normal
+fontStyleobliquenormal	oblique 9.25deg
+fontStyleoblique 14degoblique 30deg	oblique 19.25deg
+fontStylenormaloblique 30deg	oblique 9.75deg
+fontWeight400451	416.75
+fontStretch50%61%	53.5%
+fontStyleoblique 10degoblique 21deg	oblique 13.5deg

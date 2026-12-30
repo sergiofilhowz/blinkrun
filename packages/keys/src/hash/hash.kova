@@ -1,0 +1,330 @@
+// Hash functions by name, HMAC and what derives keys from passwords. Whole inputs or piece by
+// piece.
+
+import std
+import std::crypto
+import std::math
+import std::mem
+
+pub enum Algorithm implements std::Equality {
+    Md5,
+    Sha1,
+    Sha224,
+    Sha256,
+    Sha384,
+    Sha512,
+    Sha512Of256,
+    Sha3Of256,
+    Sha3Of384,
+    Sha3Of512,
+    Ripemd160,
+}
+
+// The algorithm of a name as OpenSSL and WebCrypto write them: "sha256", "SHA-256", "RSA-SHA256".
+pub fn Algorithm.named(name: String) ?Algorithm {
+    var small = ""
+    for b in name.bytes() {
+        if b == '-' || b == '/' || b == '_' {
+            continue
+        }
+        if b >= 'A' && b <= 'Z' {
+            small->push(b + 32)
+        } else {
+            small->push(b)
+        }
+    }
+    match small.trim_prefix("rsa") {
+        "md5" => return Algorithm.Md5
+        "sha1" => return Algorithm.Sha1
+        "sha224" => return Algorithm.Sha224
+        "sha256" => return Algorithm.Sha256
+        "sha384" => return Algorithm.Sha384
+        "sha512" => return Algorithm.Sha512
+        "sha512256" => return Algorithm.Sha512Of256
+        "sha3256" => return Algorithm.Sha3Of256
+        "sha3384" => return Algorithm.Sha3Of384
+        "sha3512" => return Algorithm.Sha3Of512
+        "ripemd160", "rmd160" => return Algorithm.Ripemd160
+        _ => return null
+    }
+}
+
+// How many bytes a digest has.
+pub fn (a: Algorithm).digest_length() usize {
+    match a {
+        Algorithm.Md5 => return 16
+        Algorithm.Sha1, Algorithm.Ripemd160 => return 20
+        Algorithm.Sha224 => return 28
+        Algorithm.Sha256, Algorithm.Sha512Of256, Algorithm.Sha3Of256 => return 32
+        Algorithm.Sha384, Algorithm.Sha3Of384 => return 48
+        Algorithm.Sha512, Algorithm.Sha3Of512 => return 64
+    }
+}
+
+// The bytes the function takes at a time: what HMAC pads its key to.
+pub fn (a: Algorithm).block_length() usize {
+    match a {
+        Algorithm.Sha384, Algorithm.Sha512, Algorithm.Sha512Of256 => return 128
+        Algorithm.Sha3Of256 => return 136
+        Algorithm.Sha3Of384 => return 104
+        Algorithm.Sha3Of512 => return 72
+        _ => return 64
+    }
+}
+
+enum State {
+    Md5 {
+        h: crypto::Md5,
+    },
+    Sha1 {
+        h: crypto::Sha1,
+    },
+    Sha256 {
+        h: crypto::Sha256,
+    },
+    Sha384 {
+        h: crypto::Sha384,
+    },
+    Sha512 {
+        h: crypto::Sha512,
+    },
+    Own {
+        h: Blocks,
+    },
+}
+
+// A hash under way; `.clone()` forks it.
+pub struct Hasher {
+    pub algorithm: Algorithm,
+    state: State,
+}
+
+pub fn Hasher.new(algorithm: Algorithm) Hasher {
+    let state: State
+    match algorithm {
+        Algorithm.Md5 => state = State.Md5{ h: crypto::Md5.new() }
+        Algorithm.Sha1 => state = State.Sha1{ h: crypto::Sha1.new() }
+        Algorithm.Sha256 => state = State.Sha256{ h: crypto::Sha256.new() }
+        Algorithm.Sha384 => state = State.Sha384{ h: crypto::Sha384.new() }
+        Algorithm.Sha512 => state = State.Sha512{ h: crypto::Sha512.new() }
+        _ => state = State.Own{ h: Blocks.new(algorithm) }
+    }
+    return Hasher{ algorithm: algorithm, state: own state }
+}
+
+pub fn (h: mut Hasher)->update(bytes: []u8) {
+    match h.state {
+        State.Md5 => h.state.h->update(bytes)
+        State.Sha1 => h.state.h->update(bytes)
+        State.Sha256 => h.state.h->update(bytes)
+        State.Sha384 => h.state.h->update(bytes)
+        State.Sha512 => h.state.h->update(bytes)
+        State.Own => h.state.h->update(bytes)
+    }
+}
+
+// The digest of what came so far; more may come after it.
+pub fn (h: Hasher).digest() List<u8> {
+    match h.state {
+        State.Md5 => return listed(h.state.h.digest())
+        State.Sha1 => return listed(h.state.h.digest())
+        State.Sha256 => return listed(h.state.h.digest())
+        State.Sha384 => return listed(h.state.h.digest())
+        State.Sha512 => return listed(h.state.h.digest())
+        State.Own => return h.state.h.digest()
+    }
+}
+
+fn listed(bytes: []u8) List<u8> {
+    return bytes.clone()
+}
+
+// The digest of `bytes`.
+pub fn (algorithm: Algorithm).digest(bytes: []u8) List<u8> {
+    var h: Hasher = Hasher.new(algorithm)
+    h->update(bytes)
+    return h.digest()
+}
+
+// ---- HMAC -------------------------------------------------------------------------------------
+
+// An HMAC under way; `.clone()` forks it, which saves the work on the key when it signs often.
+pub struct Mac {
+    inner: Hasher,
+    outer: Hasher,
+}
+
+pub fn Mac.new(algorithm: Algorithm, key: []u8) Mac {
+    let size: usize = algorithm.block_length()
+    var padded: List<u8> = key.clone()
+    if key.len() > size {
+        padded = algorithm.digest(key)
+    }
+    for padded.len() < size {
+        padded->push(0)
+    }
+    for b in mut padded {
+        b.* ^= 0x36
+    }
+    var inner: Hasher = Hasher.new(algorithm)
+    inner->update(padded)
+    for b in mut padded {
+        b.* ^= 0x36 ^ 0x5C
+    }
+    var outer: Hasher = Hasher.new(algorithm)
+    outer->update(padded)
+    return Mac{ inner: own inner, outer: own outer }
+}
+
+pub fn (m: mut Mac)->update(bytes: []u8) {
+    m.inner->update(bytes)
+}
+
+pub fn (m: Mac).digest() List<u8> {
+    var outer: Hasher = m.outer.clone()
+    outer->update(m.inner.digest())
+    return outer.digest()
+}
+
+pub fn (algorithm: Algorithm).hmac(key: []u8, bytes: []u8) List<u8> {
+    var m: Mac = Mac.new(algorithm, key)
+    m->update(bytes)
+    return m.digest()
+}
+
+// ---- keys from passwords and secrets ------------------------------------------------------------
+
+// RFC 8018. `iterations` is at least 1.
+pub fn (algorithm: Algorithm).pbkdf2(
+    password: []u8,
+    salt: []u8,
+    iterations: u32,
+    length: usize,
+) List<u8> {
+    let keyed: Mac = Mac.new(algorithm, password)
+    var out = List<u8>.new()
+    var block: u32 = 1
+    for out.len() < length {
+        var first: Mac = keyed.clone()
+        first->update(salt)
+        first->update(u32.to_big_endian(block))
+        var u: List<u8> = first.digest()
+        var t: List<u8> = u.clone()
+        for _ in 1..<iterations {
+            var next: Mac = keyed.clone()
+            next->update(u)
+            u = next.digest()
+            for i, b in mut t {
+                b.* ^= u[i]
+            }
+        }
+        out->append(own t)
+        block += 1
+    }
+    out->keep_first(length)
+    return out
+}
+
+// RFC 5869, both steps. Null when `length` is over 255 digests.
+pub fn (algorithm: Algorithm).hkdf(secret: []u8, salt: []u8, info: []u8, length: usize) ?List<u8> {
+    if length > 255 * algorithm.digest_length() {
+        return null
+    }
+    let extracted: List<u8>
+    if salt.len() == 0 {
+        extracted = algorithm.hmac(List<u8>.filled(algorithm.digest_length(), 0), secret)
+    } else {
+        extracted = algorithm.hmac(salt, secret)
+    }
+    let keyed: Mac = Mac.new(algorithm, extracted)
+    var out = List<u8>.new()
+    var last = List<u8>.new()
+    var count: u8 = 1
+    for out.len() < length {
+        var next: Mac = keyed.clone()
+        next->update(last)
+        next->update(info)
+        next->update([count])
+        last = next.digest()
+        out->append(last.clone())
+        // It wraps after the last block only.
+        count +%= 1
+    }
+    out->keep_first(length)
+    return out
+}
+
+// RFC 7914. `cost` is a power of two above 1; the memory is 128 * `block` * `cost` bytes.
+pub fn scrypt(
+    password: []u8,
+    salt: []u8,
+    cost: usize,
+    block: usize,
+    lanes: usize,
+    length: usize,
+) List<u8> {
+    let size: usize = 32 * block
+    let begun: List<u8> = Algorithm.Sha256.pbkdf2(password, salt, 1, size * 4 * lanes)
+    var mixed = List<u8>.new()
+    for lane in 0..<lanes {
+        var x: List<u32> = List<u32>.filled(size, 0)
+        for i in 0..<size {
+            let at: usize = (lane * size + i) * 4
+            x[i] = u32.from_little_endian(begun[at..<(at + 4)])
+        }
+        scrypt_lane(mut x, cost)
+        for word in x {
+            mixed->append(u32.to_little_endian(word))
+        }
+    }
+    return Algorithm.Sha256.pbkdf2(password, mixed, 1, length)
+}
+
+fn scrypt_lane(x: mut List<u32>, cost: usize) {
+    let size: usize = x.len()
+    var seen = List<u32>.new()
+    seen->reserve(size * cost)
+    var spare: List<u32> = List<u32>.filled(size, 0)
+    for _ in 0..<cost {
+        seen->append(x.clone())
+        scrypt_mix(mut x, mut spare)
+    }
+    for _ in 0..<cost {
+        let at: usize = (usize(x[size - 16]) & (cost - 1)) * size
+        for i, word in mut x {
+            word.* ^= seen[at + i]
+        }
+        scrypt_mix(mut x, mut spare)
+    }
+}
+
+// BlockMix with Salsa20/8.
+fn scrypt_mix(x: mut List<u32>, spare: mut List<u32>) {
+    let size: usize = x.len()
+    let half: usize = size / 32
+    var s: [16]u32 = [16]u32.filled(0)
+    for i in 0..<16 {
+        s[i] = x[size - 16 + i]
+    }
+    for block in 0..<(size / 16) {
+        for i in 0..<16 {
+            s[i] ^= x[block * 16 + i]
+        }
+        let before: [16]u32 = s
+        for _ in 0..<4 {
+            for turn in SALSA {
+                let sum: u32 = s[usize(turn[1])] +% s[usize(turn[2])]
+                s[usize(turn[0])] ^= math::rotate_left(sum, u32(turn[3]))
+            }
+        }
+        var to: usize = block / 2
+        if block % 2 == 1 {
+            to += half
+        }
+        for i in 0..<16 {
+            s[i] +%= before[i]
+            spare[to * 16 + i] = s[i]
+        }
+    }
+    mem::swap(mut x, mut spare)
+}

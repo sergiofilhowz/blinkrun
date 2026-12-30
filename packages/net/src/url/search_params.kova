@@ -1,0 +1,150 @@
+// `URLSearchParams` and `application/x-www-form-urlencoded`.
+
+import std
+import std::utf8
+
+pub struct Pair implements std::Equality {
+    pub name: String,
+    pub value: String,
+}
+
+// The ordered list of names and values of a query or a form.
+pub struct SearchParams implements std::Equality {
+    pub pairs: List<Pair>,
+}
+
+pub fn SearchParams.new() SearchParams {
+    return SearchParams{ pairs: List<Pair>.new() }
+}
+
+// Reads a query without its `?`.
+pub fn SearchParams.parse(query: String) SearchParams {
+    var pairs = List<Pair>.new()
+    for piece in query.split("&") {
+        if piece.len() == 0 {
+            continue
+        }
+        let cut: ?std::Cut = piece.cut("=")
+        if cut == null {
+            pairs->push(Pair{ name: decode_field(piece), value: "" })
+        } else {
+            pairs->push(Pair{ name: decode_field(cut.before), value: decode_field(cut.after) })
+        }
+    }
+    return SearchParams{ pairs: own pairs }
+}
+
+fn decode_field(text: String) String {
+    let spaced: String = text.replace_all("+", " ")
+    return utf8::replace_invalid(decode(spaced))
+}
+
+fn encode_field(out: mut String, text: String) {
+    for i, piece in text.split(" ") {
+        if i > 0 {
+            out->append("+")
+        }
+        encode_into(mut out, piece, FORM)
+    }
+}
+
+pub fn (p: SearchParams).serialize() String {
+    var out = ""
+    for i, pair in p.pairs {
+        if i > 0 {
+            out->append("&")
+        }
+        encode_field(mut out, pair.name)
+        out->append("=")
+        encode_field(mut out, pair.value)
+    }
+    return out
+}
+
+pub fn (p: SearchParams).len() usize {
+    return p.pairs.len()
+}
+
+pub fn (p: mut SearchParams)->append(name: String, value: String) {
+    p.pairs->push(Pair{ name: replaced_surrogates(name), value: replaced_surrogates(value) })
+}
+
+// The value of the first pair with the name.
+pub fn (p: SearchParams).get(name: String) ?String in p {
+    for pair in p.pairs {
+        if pair.name == name {
+            return pair.value
+        }
+    }
+    return null
+}
+
+pub fn (p: SearchParams).get_all(name: String) List<String> {
+    var out = List<String>.new()
+    for pair in p.pairs {
+        if pair.name == name {
+            out->push(pair.value.clone())
+        }
+    }
+    return out
+}
+
+// Whether a pair has the name, and the value when one is given.
+pub fn (p: SearchParams).has(name: String, value: ?String) bool {
+    for pair in p.pairs {
+        if pair.name == name && (value == null || pair.value == value) {
+            return true
+        }
+    }
+    return false
+}
+
+// Removes the pairs with the name, and the value when one is given.
+pub fn (p: mut SearchParams)->delete(name: String, value: ?String) {
+    p.pairs->keep_where(fn(pair: Pair) bool {
+        return pair.name != name || (value != null && pair.value != value)
+    })
+}
+
+// Gives the first pair with the name the value and removes the others; appends when there is none.
+pub fn (p: mut SearchParams)->set(name: String, value: String) {
+    let first: ?usize = p.pairs.index_where(fn(pair: Pair) bool {
+        return pair.name == name
+    })
+    if first == null {
+        p->append(name, value)
+        return
+    }
+    p.pairs[first].value = replaced_surrogates(value)
+    for i in ((first + 1)..<p.pairs.len()).reversed() {
+        if p.pairs[i].name == name {
+            p.pairs->remove_at(i)
+        }
+    }
+}
+
+// Sorts by name, stably, in the order of UTF-16 code units.
+pub fn (p: mut SearchParams)->sort() {
+    p.pairs->sort_by(fn(a: Pair, b: Pair) bool {
+        return utf16_less(a.name, b.name)
+    })
+}
+
+// UTF-8 orders as code points do; UTF-16 puts U+E000 to U+FFFF after what takes two units.
+fn utf16_less(a: String, b: String) bool {
+    var i: usize = 0
+    for i < a.len() && i < b.len() && a[i] == b[i] {
+        i += 1
+    }
+    if i == a.len() || i == b.len() {
+        return a.len() < b.len()
+    }
+    return unit_rank(a[i]) < unit_rank(b[i])
+}
+
+fn unit_rank(b: u8) u32 {
+    if b >= 0xF0 {
+        return 0xED00 + u32(b)
+    }
+    return u32(b) << 8
+}

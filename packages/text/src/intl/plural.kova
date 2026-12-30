@@ -1,0 +1,192 @@
+// Plural categories of the four languages: `one`, `two`, `few`, `many` and `other`, as CLDR's rules
+// give them.
+
+pub struct PluralRules {
+    language: String,
+    options: Options,
+    digits: DigitOptions,
+    notation: Notation,
+    is_ordinal: bool,
+    negotiated: Negotiated,
+}
+
+pub fn PluralRules.new(requested: []String, options: Options) PluralRules!IntlError {
+    try options.check("PluralRules")
+    let negotiated: Negotiated = negotiate(requested, Service.Plurals)
+    let notation: String = options.text("notation", "standard")
+    let digits: DigitOptions = try options.read_digit_options(0, 3, notation == "compact")
+    return PluralRules{
+        language: Bundle.of(negotiated.data).language(),
+        options: options.clone(),
+        digits: own digits,
+        notation: notation_of(notation),
+        is_ordinal: options.text("type", "cardinal") == "ordinal",
+        negotiated: own negotiated,
+    }
+}
+
+// The category of a number: `one`, `other` and so on.
+pub fn (p: PluralRules).select(x: Decimal) String {
+    if x.kind != DecimalKind.Finite {
+        return "other"
+    }
+    var value: Decimal = x.clone()
+    var power: i32 = 0
+    if value.digits.len() > 0 {
+        power = p.power_for(value.magnitude())
+    }
+    value.point -= power
+    let magnitude: i32 = value.magnitude()
+    var shown: i32 = p.digits.rounding.apply(mut value)
+    if value.magnitude() > magnitude {
+        // Rounding made it a digit longer.
+        let next: i32 = p.power_for(value.magnitude() + power)
+        value.point += power - next
+        power = next
+        shown = p.digits.rounding.apply(mut value)
+    }
+    let operands: Operands = Operands.of(value, shown, power)
+    if p.is_ordinal {
+        return ordinal(p.language, operands)
+    }
+    return cardinal(p.language, operands)
+}
+
+// The category of `1–2`. An end that is not a number is the caller's mistake to report.
+pub fn (p: PluralRules).select_range(from: Decimal, to: Decimal) String {
+    return range_category(p.language, p.select(from), p.select(to))
+}
+
+// The power of ten that a number is divided by. Compact numbers leave out thousands, millions and
+// so on, up to trillions, in all four languages.
+fn (p: PluralRules).power_for(magnitude: i32) i32 {
+    match p.notation {
+        Notation.Standard => return 0
+        Notation.Scientific => return magnitude
+        Notation.Engineering => return magnitude - ((magnitude % 3) + 3) % 3
+        Notation.Compact => {
+            if magnitude < 3 {
+                return 0
+            }
+            if magnitude > 14 {
+                return 12
+            }
+            return magnitude - magnitude % 3
+        }
+    }
+}
+
+pub fn (p: PluralRules).resolved() List<ResolvedOption> {
+    var out = Resolved{ list: List<ResolvedOption>.new() }
+    out->text("locale", p.negotiated.locale())
+    out->text("type", p.options.text("type", "cardinal"))
+    out->text("notation", p.options.text("notation", "standard"))
+    if p.notation == Notation.Compact {
+        out->text("compactDisplay", p.options.text("compactDisplay", "short"))
+    }
+    var digits: DigitOptions = p.digits.clone()
+    if digits.has_significant {
+        digits.has_fraction = false
+    }
+    digits.show_digits(mut out)
+    out->text("pluralCategories", p.categories().join(","))
+    p.digits.show_rounding(mut out)
+    return out.list
+}
+
+// The categories that numbers of the language have. `resolved` joins them with commas; they are an
+// array.
+pub fn (p: PluralRules).categories() List<String> {
+    var text = "one other"
+    if p.is_ordinal {
+        text = "other"
+        if p.language == "en" {
+            text = "one two few other"
+        }
+    } else if p.language != "en" && p.language != "de" {
+        text = "one many other"
+    }
+    var out = List<String>.new()
+    for category in text.words() {
+        out->push(category.clone())
+    }
+    return out
+}
+
+// What the rules look at: the whole part, the digits that show after the point, and the power of
+// ten that a compact number leaves out.
+struct Operands {
+    whole: u64,  // its last 18 digits
+    is_short: bool,
+    fraction_digits: i32,
+    has_fraction: bool,  // one that is not zero
+    exponent: i32,
+}
+
+fn Operands.of(d: Decimal, shown: i32, exponent: i32) Operands {
+    var fraction: i32 = shown - exponent
+    if fraction < 0 {
+        fraction = 0
+    }
+    // The number is what it stands for: 1.2M is 1200000.
+    var whole: Decimal = d.clone()
+    if whole.digits.len() > 0 {
+        whole.point += exponent
+    }
+    return Operands{
+        whole: whole.whole_modulo(1_000_000_000_000_000_000),
+        is_short: whole.point <= 18,
+        fraction_digits: fraction,
+        has_fraction: whole.fraction_length() > 0,
+        exponent: exponent,
+    }
+}
+
+fn cardinal(language: String, o: Operands) String {
+    let is_many_language: bool = language != "en" && language != "de"
+    // Checked before `one`, as ICU does: 5E-7 is of many.
+    if is_many_language {
+        let is_nothing: bool = o.whole == 0
+        let is_millions: bool = !is_nothing && o.whole % 1_000_000 == 0 && o.fraction_digits == 0
+        if o.exponent > 5 || o.exponent < 0 || (o.exponent == 0 && is_millions) {
+            return "many"
+        }
+    }
+    let is_one: bool
+    match language {
+        "es" => is_one = o.whole == 1 && o.is_short && !o.has_fraction
+        "pt" => is_one = o.whole <= 1
+        _ => is_one = o.whole == 1 && o.fraction_digits == 0
+    }
+    if is_one {
+        return "one"
+    }
+    return "other"
+}
+
+fn ordinal(language: String, o: Operands) String {
+    if language != "en" || o.has_fraction {
+        return "other"
+    }
+    let hundred: u64 = o.whole % 100
+    if hundred > 10 && hundred < 14 {
+        return "other"
+    }
+    match hundred % 10 {
+        1 => return "one"
+        2 => return "two"
+        3 => return "few"
+        _ => return "other"
+    }
+}
+
+// The category of a range, from those of its ends.
+fn range_category(language: String, from: String, to: String) String {
+    if (
+        to == "one"
+        && ((language == "de" && from == "other") || (language.starts_with("pt") && from == "one"))
+    ) {
+        return "one"
+    }
+    return "other"
+}

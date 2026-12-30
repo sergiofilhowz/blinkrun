@@ -1,0 +1,47 @@
+// The regular expressions of locators, expectations and routes, outside any realm.
+
+import std
+import text::regexp
+import text::utf16
+
+pub struct PatternError implements std::Error, std::Format {
+    // V8's words: `Invalid regular expression: /(/: Unterminated group`.
+    pub message: String,
+}
+
+pub fn (e: PatternError).format(out: mut String) {
+    out->append(e.message)
+}
+
+pub struct Pattern {
+    pub source: String,
+    pub flags: String,
+    program: regexp::Program,
+}
+
+// `g` and `y` play no part: a pattern here has no `lastIndex`.
+pub fn compile(source: String, flags: String) Pattern!PatternError {
+    let read: ?regexp::Flags = regexp::Flags.parse(utf16::from_text(flags))
+    if read == null {
+        return PatternError{ message: "Invalid flags supplied to RegExp constructor '${flags}'" }
+    }
+    var kept: regexp::Flags = read
+    kept.sticky = false
+    let program: regexp::Program!regexp::RegexpError = regexp::Program.compile(
+        utf16::from_text(source),
+        kept,
+    )
+    if program.error != null {
+        return PatternError{ message: program.error.message.clone() }
+    }
+    return Pattern{ source: source.clone(), flags: flags.clone(), program: own program }
+}
+
+// `re.test(text)`, from the start.
+pub fn (p: Pattern).found_in(text: String) bool {
+    var captures = List<i32>.new()
+    if utf16::is_ascii(text.bytes()) {
+        return p.program.exec_latin1(text.bytes(), 0, mut captures)
+    }
+    return p.program.exec(utf16::from_text(text), 0, mut captures)
+}

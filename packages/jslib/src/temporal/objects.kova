@@ -1,0 +1,229 @@
+import jsvm
+import jslib::builtins
+
+// The objects of Temporal: which internal values each kind has, making them and reading them.
+
+// Internals: the days since 1970, the calendar.
+pub const C_DATE: u8 = 20
+
+// The nanoseconds of the day.
+pub const C_TIME: u8 = 21
+
+// The days, the nanoseconds of the day, the calendar.
+pub const C_DATE_TIME: u8 = 22
+
+// The seconds and nanoseconds since 1970, the calendar, the zone's identifier and its place.
+pub const C_ZONED: u8 = 23
+
+// The ten numbers of a duration.
+pub const C_DURATION: u8 = 24
+
+// The seconds and nanoseconds since 1970.
+pub const C_INSTANT: u8 = 25
+
+// The days of the reference date, the calendar.
+pub const C_YEAR_MONTH: u8 = 26
+
+pub const C_MONTH_DAY: u8 = 27
+
+pub const KIND_NAMES: [8]String = [
+    "PlainDate",
+    "PlainTime",
+    "PlainDateTime",
+    "ZonedDateTime",
+    "Duration",
+    "Instant",
+    "PlainYearMonth",
+    "PlainMonthDay",
+]
+
+// Where the prototype of a kind is kept.
+pub fn root_of(kind: u8) usize {
+    return builtins::R_TEMPORAL + usize(kind - C_DATE)
+}
+
+pub fn is_kind(vm: Vm, v: Value, kind: u8) bool {
+    return v.is_object() && vm.internal_class(v) == kind
+}
+
+// The receiver of a method or getter, which has to be of a kind.
+pub fn receiver(vm: mut Vm, host: mut Host, args: Args, kind: u8, name: String) Value!Thrown {
+    if !is_kind(vm, args.this, kind) {
+        let class: String = KIND_NAMES[usize(kind - C_DATE)].clone()
+        return builtins::wrong_receiver(
+            mut vm,
+            mut host,
+            "Temporal.${class}.prototype.${name}",
+            args.this,
+        )
+    }
+    return args.this
+}
+
+fn make(vm: mut Vm, kind: u8, values: []Value) Value {
+    let proto: Value = vm.library.roots[root_of(kind)]
+    return builtins::with_values(mut vm, proto, kind, values)
+}
+
+// The object a constructor gives: one made with the prototype of `new.target`.
+pub fn constructed(vm: mut Vm, host: mut Host, args: Args, v: Value) Value!Thrown {
+    if args.new_target != vm.callee(args) {
+        let at: usize = root_of(vm.internal_class(v))
+        let proto: Value = try builtins::prototype_from(mut vm, mut host, args, at)
+        vm->set_plain_prototype(v, proto)
+    }
+    return v
+}
+
+fn number(n: i64) Value {
+    return jsvm::Value.number(f64(n))
+}
+
+fn integer_of(v: Value) i64 {
+    return i64(v.as_number())
+}
+
+fn (c: Calendar).as_value() Value {
+    return jsvm::Value.int(i32(c.index()))
+}
+
+fn calendar_in(vm: Vm, v: Value, i: u32) Calendar {
+    return Calendar.at(u32(vm.internal(v, i).as_int()))
+}
+
+// The calendar of an object that has one; none for others.
+pub fn calendar_slot(vm: Vm, v: Value) ?Calendar {
+    if !v.is_object() {
+        return null
+    }
+    match vm.internal_class(v) {
+        C_DATE, C_YEAR_MONTH, C_MONTH_DAY => return calendar_in(vm, v, 1)
+        C_DATE_TIME, C_ZONED => return calendar_in(vm, v, 2)
+        _ => return null
+    }
+}
+
+// ---- making ----------------------------------------------------------------------------
+
+pub fn date_out_of_range(vm: mut Vm) Thrown {
+    return fail(mut vm, "Date is not within ISO date time limits.")
+}
+
+pub fn new_date(vm: mut Vm, days: i64, c: Calendar) Value!Thrown {
+    if !is_date_in_limits(days) {
+        return date_out_of_range(mut vm)
+    }
+    return make(mut vm, C_DATE, [number(days), c.as_value()])
+}
+
+pub fn new_time(vm: mut Vm, time: i64) Value {
+    return make(mut vm, C_TIME, [number(time)])
+}
+
+pub fn new_date_time(vm: mut Vm, m: Moment, c: Calendar) Value!Thrown {
+    if !m.is_in_limits() {
+        return date_out_of_range(mut vm)
+    }
+    return make(mut vm, C_DATE_TIME, [number(m.days), number(m.time), c.as_value()])
+}
+
+pub fn new_instant(vm: mut Vm, at: Span) Value!Thrown {
+    if !at.is_instant() {
+        return fail(mut vm, "Nanoseconds out of range.")
+    }
+    return make(mut vm, C_INSTANT, [number(at.seconds), number(at.nanos)])
+}
+
+pub fn new_zoned(vm: mut Vm, at: Span, zone: TimeZone, c: Calendar) Value!Thrown {
+    if !at.is_instant() {
+        return fail(mut vm, "Nanoseconds out of range.")
+    }
+    let id: Value = vm->string(zone.id)
+    return make(
+        mut vm,
+        C_ZONED,
+        [number(at.seconds), number(at.nanos), c.as_value(), id, zone.place()],
+    )
+}
+
+pub fn new_duration(vm: mut Vm, d: Duration) Value!Thrown {
+    if !d.is_valid() {
+        return fail(mut vm, "Duration was not valid.")
+    }
+    var values = List<Value>.new()
+    for n in d.parts {
+        values->push(jsvm::Value.number(n))
+    }
+    return make(mut vm, C_DURATION, values)
+}
+
+pub fn new_year_month(vm: mut Vm, days: i64, c: Calendar) Value!Thrown {
+    // The months from April -271821 to September 275760.
+    if days < FIRST_DAY - 18 || days > LAST_DAY + 17 {
+        return fail(mut vm, "YearMonth was not valid.")
+    }
+    return make(mut vm, C_YEAR_MONTH, [number(days), c.as_value()])
+}
+
+pub fn new_month_day(vm: mut Vm, days: i64, c: Calendar) Value!Thrown {
+    if !is_date_in_limits(days) {
+        return fail(mut vm, "MonthDay was not valid.")
+    }
+    return make(mut vm, C_MONTH_DAY, [number(days), c.as_value()])
+}
+
+// ---- reading ---------------------------------------------------------------------------
+
+// A day in a calendar: what a PlainDate, a PlainYearMonth and a PlainMonthDay hold.
+pub struct Dated {
+    pub days: i64,
+    pub calendar: Calendar,
+}
+
+pub fn dated(vm: Vm, v: Value) Dated {
+    return Dated{ days: integer_of(vm.internal(v, 0)), calendar: calendar_in(vm, v, 1) }
+}
+
+pub struct Local {
+    pub at: Moment,
+    pub calendar: Calendar,
+}
+
+pub fn local_of(vm: Vm, v: Value) Local {
+    let at = Moment{ days: integer_of(vm.internal(v, 0)), time: integer_of(vm.internal(v, 1)) }
+    return Local{ at: at, calendar: calendar_in(vm, v, 2) }
+}
+
+pub fn time_of(vm: Vm, v: Value) i64 {
+    return integer_of(vm.internal(v, 0))
+}
+
+pub fn span_of(vm: Vm, v: Value) Span {
+    return Span{ seconds: integer_of(vm.internal(v, 0)), nanos: integer_of(vm.internal(v, 1)) }
+}
+
+pub struct Zoned {
+    pub at: Span,
+    pub calendar: Calendar,
+    pub zone: TimeZone,
+}
+
+pub fn zoned_of(vm: Vm, v: Value) Zoned {
+    return Zoned{
+        at: span_of(vm, v),
+        calendar: calendar_in(vm, v, 2),
+        zone: zone_at(vm, vm.internal(v, 3), vm.internal(v, 4)),
+    }
+}
+
+pub fn (z: Zoned).local(vm: Vm) Moment {
+    return z.zone.local(vm, z.at)
+}
+
+pub fn duration_of(vm: Vm, v: Value) Duration {
+    var out: Duration = Duration.zero()
+    for i in 0..<out.parts.len() {
+        out.parts[i] = vm.internal(v, u32(i)).as_number()
+    }
+    return out
+}

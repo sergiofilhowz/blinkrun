@@ -1,0 +1,1519 @@
+// From the flat tree and its styles to boxes, as Blink's `LayoutTreeBuilder` and the `AddChild` of
+// its layout objects make them: anonymous blocks around lines beside blocks, anonymous parts of
+// tables, blocks inside inline boxes.
+
+import css
+import dom
+import dom::names
+
+// Kinds of anonymous styles: what `anonymous_index` names beside the style they inherit from.
+const ANONYMOUS_BLOCK: u32 = 0
+const ANONYMOUS_INLINE: u32 = 1
+const ANONYMOUS_TABLE: u32 = 2
+const ANONYMOUS_INLINE_TABLE: u32 = 3
+const ANONYMOUS_SECTION: u32 = 4
+const ANONYMOUS_ROW: u32 = 5
+const ANONYMOUS_CELL: u32 = 6
+const ANONYMOUS_ATOM: u32 = 7
+const EDITOR_LINE: u32 = 8
+const EDITOR_AREA: u32 = 9
+const NORMAL_LINES: u32 = 10
+const ANONYMOUS_VIEW: u32 = 11
+const WITHOUT_OVERFLOW: u32 = 12
+// An image that failed, where it stands on a line, and the sign it shows.
+const FAILED_ON_LINE: u32 = 13
+const FAILED_SIGN: u32 = 14
+// The marker of a list item on its first line, with the margins that its kind of sign has:
+// `InlineMarginsForInside`.
+const INSIDE_SYMBOL: u32 = 15
+const INSIDE_DISCLOSURE: u32 = 16
+const INSIDE_IMAGE: u32 = 17
+// The contents of a `fieldset`, which take from its style what is about them.
+const FIELDSET_CONTENT: u32 = 18
+// The same style in another writing mode: this and `wd * 2 + central`.
+const WITH_MODE: u32 = 32
+// A first letter: inline or a floating block, whatever its style says.
+const AS_LETTER: u32 = 19
+// A control that asks to be `inline`.
+const CONTROL_ON_LINE: u32 = 20
+// An image without a size in generated content.
+const FILLING_ATOM: u32 = 21
+
+// The marker of a `::before` or `::after` that is a list item: the user agent's sheet and nothing
+// else. One outside honours the space at its end and doesn't break.
+const NESTED_MARKER: u32 = 22
+const NESTED_OUTSIDE: u32 = 23
+
+// A style with the inherited properties of `s` and nothing else.
+fn (s: BoxStyle).inherited() BoxStyle {
+    var a: BoxStyle = s.clone()
+    let none: [4]Len = [LEN_ZERO, LEN_ZERO, LEN_ZERO, LEN_ZERO]
+    a.display = css::Display.Block
+    a.original_display = css::Display.Block
+    a.position = css::Position.Static
+    a.float = css::Float.None
+    a.clear = css::Clear.None
+    a.border_box = false
+    a.overflow_x = css::Overflow.Visible
+    a.overflow_y = css::Overflow.Visible
+    a.scroll_container = false
+    a.is_scroller = false
+    a.gutter_stable = false
+    a.inset = [LEN_AUTO, LEN_AUTO, LEN_AUTO, LEN_AUTO]
+    a.margin = none
+    a.padding = none
+    a.border = [0, 0, 0, 0]
+    a.has_margin = false
+    a.has_padding = false
+    a.has_border = false
+    a.size = [LEN_AUTO, LEN_AUTO]
+    a.min = [LEN_AUTO, LEN_AUTO]
+    a.max = [LEN_NONE, LEN_NONE]
+    a.ratio_w = 0
+    a.ratio_h = 0
+    a.contain = 0
+    a.container_type = css::ContainerType.Normal
+    a.content_visibility = css::ContentVisibility.Visible
+    a.z_index = 0
+    a.z_auto = true
+    a.z_waits = false
+    a.opacity_layer = false
+    a.transformed = false
+    a.contains_fixed = false
+    a.transform = 0
+    a.contains_absolute = false
+    a.filtered = false
+    a.transform_related = false
+    a.positioned = false
+    a.stacking = false
+    a.appearance = css::Appearance.None
+    a.field_sizing_content = false
+    a.flex_grow = 0.0
+    a.flex_shrink = 1.0
+    a.flex_basis = LEN_AUTO
+    a.order = 0
+    let normal = css::Alignment{ align: css::Align.Normal, safe: false }
+    a.align_content = normal
+    a.unsafe_alignment = 0
+    a.align_items = normal
+    a.align_self = css::Alignment{ align: css::Align.Auto, safe: false }
+    a.justify_content = normal
+    a.justify_items = normal
+    a.justify_self = css::Alignment{ align: css::Align.Auto, safe: false }
+    let line = GridPos{ kind: GridPosKind.Auto, number: 0, name: 0, area_line: 0 }
+    a.grid_column_start = line
+    a.grid_column_end = line
+    a.grid_row_start = line
+    a.grid_row_end = line
+    a.line_clamp = 0
+    a.table_fixed = false
+    a.column_count = 0
+    a.column_width = LEN_AUTO
+    a.column_span_all = false
+    a.vertical_align = css::VerticalAlign.Baseline
+    a.vertical_align_length = LEN_ZERO
+    a.unicode_bidi = 0
+    a.ellipsis = false
+    a.decoration_clone = false
+    a.decorated = false
+    a.shows_box = false
+    return a
+}
+
+// An index in `styles` of a style derived from another one.
+fn (t: mut Tree)->anonymous_style(from: u32, kind: u32) u32 {
+    let key: u64 = (u64(from) << 8) | u64(kind)
+    let known: ?u32 = t.anonymous_index.get(key)
+    if known != null {
+        return known
+    }
+    var a: BoxStyle = t.styles[usize(from)].inherited()
+    match kind {
+        WITHOUT_OVERFLOW => {
+            a = t.styles[usize(from)].clone()
+            a.overflow_x = css::Overflow.Visible
+            a.overflow_y = css::Overflow.Visible
+            a.scroll_container = false
+            a.gutter_stable = false
+        }
+        FAILED_ON_LINE => {
+            a = t.styles[usize(from)].clone()
+            a.display = css::Display.InlineBlock
+            a.size = [LEN_AUTO, LEN_AUTO]
+            a.ratio_w = 0
+            a.ratio_h = 0
+        }
+        CONTROL_ON_LINE => {
+            a = t.styles[usize(from)].clone()
+            a.display = css::Display.InlineBlock
+            a.list_item = false
+        }
+        AS_LETTER => {
+            a = t.styles[usize(from)].clone()
+            if a.float == css::Float.None {
+                a.display = css::Display.Inline
+            } else {
+                a.display = css::Display.Block
+            }
+            a.position = css::Position.Static
+        }
+        FAILED_SIGN => {
+            if is_rtl(a.wd) {
+                a.float = css::Float.Right
+            } else {
+                a.float = css::Float.Left
+            }
+        }
+        INSIDE_SYMBOL, INSIDE_DISCLOSURE, INSIDE_IMAGE => {
+            a = t.styles[usize(from)].clone()
+            let em: f32 = a.font.px()
+            let start: f32
+            let end: f32
+            if kind == INSIDE_SYMBOL {
+                start = -1.0
+                end = em
+            } else if kind == INSIDE_DISCLOSURE {
+                start = 0.0
+                // Of the font's size before `zoom`.
+                end = 0.4 * em / a.zoom
+            } else {
+                start = 0.0
+                end = 7.0
+            }
+            a.margin[physical_side(a.wd, INLINE_START)] = Len{
+                kind: LenKind.Px,
+                v: start,
+                n: lu(start),
+            }
+            a.margin[physical_side(a.wd, INLINE_END)] = Len{ kind: LenKind.Px, v: end, n: lu(end) }
+            a.has_margin = true
+            a.display = css::Display.Inline
+            a.original_display = css::Display.Inline
+        }
+        FIELDSET_CONTENT => a = t.styles[usize(from)].fieldset_content()
+        ANONYMOUS_INLINE => {
+            a.display = css::Display.Inline
+            // `CreateAnonymousStyleWithDisplay` hands it on, though it isn't inherited: text in a
+            // `div` without a box is isolated.
+            a.unicode_bidi = t.styles[usize(from)].unicode_bidi
+        }
+        NESTED_MARKER, NESTED_OUTSIDE => {
+            if kind == NESTED_OUTSIDE {
+                a.collapse = css::WhiteSpaceCollapse.Preserve
+                a.no_wrap = true
+            }
+            a.text_transform = css::TextTransform.None
+            a.text_indent = LEN_ZERO
+            // `isolate`
+            a.unicode_bidi = 3
+        }
+        ANONYMOUS_TABLE => a.display = css::Display.Table
+        ANONYMOUS_INLINE_TABLE => a.display = css::Display.InlineTable
+        ANONYMOUS_SECTION => a.display = css::Display.TableRowGroup
+        ANONYMOUS_ROW => a.display = css::Display.TableRow
+        ANONYMOUS_CELL => a.display = css::Display.TableCell
+        ANONYMOUS_ATOM => a.display = css::Display.InlineBlock
+        FILLING_ATOM => {
+            a.display = css::Display.InlineBlock
+            a.size = [LEN_FULL, LEN_FULL]
+        }
+        EDITOR_LINE => {
+            a.collapse = css::WhiteSpaceCollapse.Preserve
+            a.no_wrap = true
+            a.overflow_x = css::Overflow.Hidden
+            a.overflow_y = css::Overflow.Hidden
+            a.scroll_container = true
+        }
+        NORMAL_LINES => {
+            let before: BoxStyle = t.styles[usize(from)]
+            a.collapse = before.collapse
+            a.no_wrap = before.no_wrap
+            a.overflow_x = before.overflow_x
+            a.overflow_y = before.overflow_y
+            a.scroll_container = before.scroll_container
+            a.line_height_normal = true
+            a.line_height = lu(a.metrics.line_spacing)
+            a.line_height_cut = a.line_height
+        }
+        _ => {}
+    }
+    if kind >= WITH_MODE {
+        a = t.styles[usize(from)].clone()
+        a.wd = u8((kind - WITH_MODE) / 2)
+        a.central = (kind & 1) != 0
+    } else if kind != WITHOUT_OVERFLOW && (kind < INSIDE_SYMBOL || kind > INSIDE_IMAGE) {
+        a.original_display = a.display
+    }
+    let index = u32(t.styles.len())
+    t.styles->push(own a)
+    t.anonymous_index->put(key, index)
+    return index
+}
+
+fn (t: mut Tree)->style_index_of(id: css::StyleId, source: StyleSource, fonts: mut Fonts) u32 {
+    let known: ?u32 = t.style_index.get(id)
+    if known != null {
+        return known
+    }
+    let made: BoxStyle = t->new_style(id, source.style(id), source.tables(), mut fonts)
+    if made.column_span_all {
+        t.has_spanners = true
+    }
+    let index = u32(t.styles.len())
+    t.styles->push(own made)
+    t.style_index->put(id, index)
+    return index
+}
+
+fn (t: mut Tree)->new_box(kind: BoxKind, part: Part, node: dom::NodeId, style: u32) BoxId {
+    var x: BoxNode = NO_BOX
+    x.kind = kind
+    x.part = part
+    x.node = node
+    x.style = style
+    let free: ?BoxId = t.free->pop()
+    if free != null {
+        t.boxes[usize(free)] = x
+        return free
+    }
+    t.boxes->push(x)
+    return u32(t.boxes.len() - 1)
+}
+
+// Puts a box last among the children of another, with no box made in between.
+fn (t: mut Tree)->link(parent: BoxId, c: BoxId) {
+    t->link_before(parent, c, 0)
+}
+
+fn (t: mut Tree)->link_before(parent: BoxId, c: BoxId, before: BoxId) {
+    let last: BoxId
+    if before != 0 {
+        last = t.boxes[usize(before)].previous
+        t.boxes[usize(before)].previous = c
+    } else {
+        last = t.boxes[usize(parent)].last
+        t.boxes[usize(parent)].last = c
+    }
+    t.boxes[usize(c)].parent = parent
+    t.boxes[usize(c)].previous = last
+    t.boxes[usize(c)].next = before
+    if last != 0 {
+        t.boxes[usize(last)].next = c
+    } else {
+        t.boxes[usize(parent)].first = c
+    }
+}
+
+fn (t: mut Tree)->unlink(c: BoxId) {
+    let x: BoxNode = t.boxes[usize(c)]
+    if x.parent == 0 {
+        return
+    }
+    if x.previous != 0 {
+        t.boxes[usize(x.previous)].next = x.next
+    } else {
+        t.boxes[usize(x.parent)].first = x.next
+    }
+    if x.next != 0 {
+        t.boxes[usize(x.next)].previous = x.previous
+    } else {
+        t.boxes[usize(x.parent)].last = x.previous
+    }
+    t.boxes[usize(c)].parent = 0
+    t.boxes[usize(c)].previous = 0
+    t.boxes[usize(c)].next = 0
+}
+
+fn (t: Tree).is_inline_level(b: BoxId) bool {
+    let x: BoxNode = t.boxes[usize(b)]
+    match x.kind {
+        BoxKind.Inline, BoxKind.Text, BoxKind.Break, BoxKind.WordBreak => return true
+        _ => return (x.flags & INLINE_LEVEL) != 0
+    }
+}
+
+// Whether the box takes part in the flow of its container: neither a float nor out of flow.
+fn (t: Tree).is_in_flow(b: BoxId) bool {
+    if t.kind(b) == BoxKind.Text || t.part(b) == Part.Anonymous || t.part(b) == Part.BlockInInline {
+        return true
+    }
+    let s: BoxStyle = t.style(b)
+    return !s.is_out_of_flow() && s.float == css::Float.None
+}
+
+fn (t: Tree).last_in_flow(b: BoxId) BoxId {
+    var c: BoxId = t.boxes[usize(b)].last
+    for c != 0 && !t.is_in_flow(c) {
+        c = t.boxes[usize(c)].previous
+    }
+    return c
+}
+
+fn (kind: BoxKind).is_table() bool {
+    match kind {
+        BoxKind.Table, BoxKind.TableSection, BoxKind.TableRow, BoxKind.TableCell => return true
+        _ => return false
+    }
+}
+
+fn (t: Tree).is_caption(b: BoxId) bool {
+    return t.style(b).display == css::Display.TableCaption
+}
+
+// Whether `c` is a part of a table that `parent` isn't in. Tables, sections and rows put what isn't
+// theirs into cells, where it gets a table.
+fn (t: Tree).needs_table(parent: BoxId, c: BoxId) bool {
+    let p: BoxKind = t.kind(parent)
+    if p == BoxKind.Table || p == BoxKind.TableSection || p == BoxKind.TableRow {
+        return false
+    }
+    match t.kind(c) {
+        BoxKind.TableColumn => return p != BoxKind.TableColumnGroup
+        BoxKind.TableColumnGroup, BoxKind.TableSection, BoxKind.TableRow, BoxKind.TableCell => {
+            return true
+        }
+        BoxKind.Block => return t.is_caption(c)
+        _ => return false
+    }
+}
+
+// The last child when it is an anonymous box of a kind; else a new one.
+fn (t: mut Tree)->anonymous_last(parent: BoxId, kind: BoxKind, style: u32, part: Part) BoxId {
+    let last: BoxId = t.boxes[usize(parent)].last
+    if last != 0 {
+        let x: BoxNode = t.boxes[usize(last)]
+        if x.kind == kind && x.part == part {
+            return last
+        }
+    }
+    let p: BoxNode = t.boxes[usize(parent)]
+    let made: BoxId = t->new_box(kind, part, p.node, t->anonymous_style(p.style, style))
+    if style == ANONYMOUS_INLINE_TABLE {
+        t.boxes[usize(made)].flags |= INLINE_LEVEL
+    }
+    t->link(parent, made)
+    return made
+}
+
+fn (t: Tree).is_column(b: BoxId) bool {
+    let kind: BoxKind = t.kind(b)
+    return kind == BoxKind.TableColumn || kind == BoxKind.TableColumnGroup
+}
+
+// Columns hold nothing, and groups of them only columns: other children have no boxes.
+fn (t: Tree).fits_in_columns(parent: BoxId, display: css::Display, is_own: bool) bool {
+    if t.kind(parent) == BoxKind.TableColumn {
+        return false
+    }
+    return display == css::Display.Contents || (display == css::Display.TableColumn && !is_own)
+}
+
+// `AddChild`: puts a box last in another, making the anonymous boxes that go between them.
+fn (t: mut Tree)->add_child(parent: BoxId, c: BoxId) {
+    let p: BoxKind = t.kind(parent)
+    if t.needs_table(parent, c) {
+        let style: u32
+        if p == BoxKind.Inline {
+            style = ANONYMOUS_INLINE_TABLE
+        } else {
+            style = ANONYMOUS_TABLE
+        }
+        t->add_child(t->anonymous_last(parent, BoxKind.Table, style, Part.Anonymous), c)
+        return
+    }
+    let kind: BoxKind = t.kind(c)
+    match p {
+        BoxKind.Table => {
+            let fits: bool = (
+                kind == BoxKind.TableSection
+                || kind == BoxKind.TableColumn
+                || kind == BoxKind.TableColumnGroup
+                || t.is_caption(c)
+            )
+            if !fits {
+                let section: BoxId = t->anonymous_last(
+                    parent,
+                    BoxKind.TableSection,
+                    ANONYMOUS_SECTION,
+                    Part.Anonymous,
+                )
+                t->add_child(section, c)
+                return
+            }
+        }
+        BoxKind.TableSection => {
+            if kind != BoxKind.TableRow {
+                let row: BoxId = t->anonymous_last(
+                    parent,
+                    BoxKind.TableRow,
+                    ANONYMOUS_ROW,
+                    Part.Anonymous,
+                )
+                t->add_child(row, c)
+                return
+            }
+        }
+        BoxKind.TableRow => {
+            if kind != BoxKind.TableCell {
+                let cell: BoxId = t->anonymous_last(
+                    parent,
+                    BoxKind.TableCell,
+                    ANONYMOUS_CELL,
+                    Part.Anonymous,
+                )
+                t.boxes[usize(cell)].flags |= NEW_CONTEXT
+                t.boxes[usize(cell)].data = 1
+                t.boxes[usize(cell)].extra = 1
+                t->add_child(cell, c)
+                return
+            }
+        }
+        BoxKind.Flex, BoxKind.Grid => {
+            if t.is_inline_level(c) && t.is_in_flow(c) {
+                let block: BoxId = t->anonymous_last(
+                    parent,
+                    BoxKind.Block,
+                    ANONYMOUS_BLOCK,
+                    Part.Anonymous,
+                )
+                t.boxes[usize(block)].flags |= NEW_CONTEXT | INLINE_CHILDREN
+                t->link(block, c)
+                return
+            }
+            if t.is_in_flow(c) && kind == BoxKind.Block {
+                t.boxes[usize(c)].flags |= NEW_CONTEXT
+            }
+        }
+        BoxKind.Inline => {
+            if !t.is_inline_level(c) && t.is_in_flow(c) {
+                let block: BoxId = t->anonymous_last(
+                    parent,
+                    BoxKind.Block,
+                    ANONYMOUS_BLOCK,
+                    Part.BlockInInline,
+                )
+                t->link(block, c)
+                return
+            }
+        }
+        _ => {}
+    }
+    t->link(parent, c)
+}
+
+// Once a block has all its children: lines beside blocks get anonymous blocks around them.
+fn (t: mut Tree)->finish_children_of(b: BoxId) {
+    var made: BoxId = t.first(b)
+    for made != 0 {
+        if t.part(made) == Part.Anonymous && t.kind(made).is_table() {
+            t->finish_children_of(made)
+        }
+        made = t.next(made)
+    }
+    if t.kind(b) != BoxKind.Block && t.kind(b) != BoxKind.TableCell {
+        return
+    }
+    t.boxes[usize(b)].flags &= ~INLINE_CHILDREN
+    var has_marker = false
+    var has_inline = false
+    var has_block: bool = t.has(b, MULTICOL)
+    var c: BoxId = t.first(b)
+    for c != 0 {
+        if t.has(c, OUTSIDE_MARKER) {
+            has_marker = true
+        } else if t.is_in_flow(c) {
+            if t.is_inline_level(c) {
+                has_inline = true
+            } else {
+                has_block = true
+            }
+        }
+        c = t.next(c)
+    }
+    if !has_block && has_marker {
+        // The marker alone makes a line.
+        has_inline = true
+    }
+    if !has_inline {
+        return
+    }
+    if !has_block {
+        t.boxes[usize(b)].flags |= INLINE_CHILDREN
+        return
+    }
+    c = t.first(b)
+    if c != 0 && t.has(c, OUTSIDE_MARKER) {
+        c = t.next(c)
+    }
+    for c != 0 {
+        if t.is_in_flow(c) && !t.is_inline_level(c) {
+            c = t.next(c)
+            continue
+        }
+        // A run of inline boxes, floats and out-of-flow boxes.
+        let start: BoxId = c
+        var saw_inline = false
+        for c != 0 && (!t.is_in_flow(c) || t.is_inline_level(c)) {
+            saw_inline = saw_inline || t.is_in_flow(c)
+            c = t.next(c)
+        }
+        if saw_inline {
+            t->wrap(b, start, c)
+        }
+    }
+}
+
+// Moves the children of `b` from `start` up to `end` into a new anonymous block.
+fn (t: mut Tree)->wrap(b: BoxId, start: BoxId, end: BoxId) {
+    let x: BoxNode = t.boxes[usize(b)]
+    let block: BoxId = t->new_box(
+        BoxKind.Block,
+        Part.Anonymous,
+        x.node,
+        t->anonymous_style(x.style, ANONYMOUS_BLOCK),
+    )
+    t->link_before(b, block, start)
+    var c: BoxId = start
+    for c != end {
+        let next: BoxId = t.next(c)
+        t->unlink(c)
+        t->link(block, c)
+        c = next
+    }
+    t.boxes[usize(block)].flags |= INLINE_CHILDREN
+}
+
+// Whether white space alone makes a box in `parent`: `Text::TextLayoutObjectIsNeeded`.
+fn (t: Tree).keeps_white_space(d: dom::Dom, parent: BoxId, s: BoxStyle) bool {
+    let last: BoxId = t.last_in_flow(parent)
+    match t.kind(parent) {
+        BoxKind.TableColumn, BoxKind.TableColumnGroup => return false
+        BoxKind.Table, BoxKind.TableRow, BoxKind.TableSection, BoxKind.Flex, BoxKind.Grid => {
+            // `CanHaveWhitespaceChildren`: only after text, which an out-of-flow box has cut in
+            // two.
+            var before: BoxId = last
+            for before != 0 && t.kind(before) != BoxKind.Text && t.part(before) == Part.Anonymous {
+                before = t.last_in_flow(before)
+            }
+            return (
+                before != 0
+                && t.kind(before) == BoxKind.Text
+                && (s.preserves_breaks() || !t.ends_blank(d, before))
+            )
+        }
+        _ => {}
+    }
+    if s.preserves_breaks() {
+        return true
+    }
+    if last != 0 && (t.kind(last) == BoxKind.Break || !t.is_inline_level(last)) {
+        return false
+    }
+    if last != 0 && t.kind(last) == BoxKind.Table && t.boxes[usize(last)].part == Part.Anonymous {
+        // What came before is a part of a table, which isn't inline.
+        return false
+    }
+    if t.kind(parent) == BoxKind.Inline {
+        return true
+    }
+    return last != 0
+}
+
+fn (t: Tree).ends_blank(d: dom::Dom, b: BoxId) bool {
+    let x: BoxNode = t.boxes[usize(b)]
+    if x.part == Part.Main {
+        return ends_white(d.node(x.node).data)
+    }
+    return ends_white(t.texts[usize(x.data)])
+}
+
+fn ends_white(text: String) bool {
+    let bytes: []u8 = text.bytes()
+    return bytes.len() > 0 && is_white(bytes[bytes.len() - 1])
+}
+
+fn is_blank(text: String) bool {
+    for c in text.bytes() {
+        if !is_white(c) {
+            return false
+        }
+    }
+    return true
+}
+
+fn is_white(c: u8) bool {
+    return c == ' ' || c == '\n' || c == '\t' || c == '\r' || c == 0x0C
+}
+
+// Everything needed to make boxes, gone when the pass is over.
+struct Builder {
+    // Elements whose boxes count or show counters: their texts are written once all boxes stand.
+    has_generated: bool,
+    // Whether text can be typed in the element being built.
+    editable: bool,
+    // Whether nothing in the element is laid out. Boxes that were, somewhere else, aren't put
+    // there.
+    locked: bool,
+}
+
+// Builds all boxes from nothing.
+fn (t: mut Tree)->build(
+    d: dom::Dom,
+    document: dom::NodeId,
+    source: StyleSource,
+    contents: Contents,
+    fonts: mut Fonts,
+) {
+    if t.counted > 0 {
+        t.recounted = true
+    }
+    t->clear_boxes()
+    t.quirks = d.quirks(document) == dom::Quirks.Yes
+    let html: dom::NodeId = d.document_element(document)
+    if html == 0 || source.style_of(html) == 0 {
+        return
+    }
+    let style: u32 = t->find_viewport_element(d, source, mut fonts, html)
+    let view: BoxId = t->new_box(
+        BoxKind.Block,
+        Part.Anonymous,
+        document,
+        t->anonymous_style(style, ANONYMOUS_VIEW),
+    )
+    t.boxes[usize(view)].flags |= NEW_CONTEXT
+    t.root = view
+    var b = Builder{ has_generated: false, editable: false, locked: false }
+    t.top_layer = contents.top_layer.clone()
+    t->fill_view(d, source, contents, mut fonts, mut b, html)
+    t->number(d, source, html)
+    // All of it is gathered and laid out anyway.
+    var all: Renewal = Renewal.new()
+    t->place_letters(d, source, mut fonts, mut all)
+    t->collect_all(d, mut fonts, view)
+    t->list_positioned()
+}
+
+// The root element and the top layer, in the viewport's box.
+fn (t: mut Tree)->fill_view(
+    d: dom::Dom,
+    source: StyleSource,
+    contents: Contents,
+    fonts: mut Fonts,
+    b: mut Builder,
+    html: dom::NodeId,
+) {
+    t->build_node(d, source, contents, mut fonts, mut b, html, t.root)
+    for node in contents.top_layer {
+        t->build_top(d, source, contents, mut fonts, mut b, node, t.root)
+    }
+    t->finish_children_of(t.root)
+}
+
+// The element whose `overflow` is the viewport's (`Document::ViewportDefiningElement`), and the
+// style that the root's box has, in the writing mode of the body.
+fn (t: mut Tree)->find_viewport_element(
+    d: dom::Dom,
+    source: StyleSource,
+    fonts: mut Fonts,
+    html: dom::NodeId,
+) u32 {
+    let html_style: u32 = t->style_index_of(source.style_of(html), source, mut fonts)
+    var html_used: u32 = html_style
+    t.viewport_node = html
+    var style: u32 = html_style
+    var bar_width: i32 = t.styles[usize(html_style)].bar_width()
+    var bar_height: i32 = t.styles[usize(html_style)].bar_height()
+    if d.is_html(html, names::HTML) && t.styles[usize(html_style)].contain == 0 {
+        var c: dom::NodeId = d.node(html).first_child
+        for c != 0 && !d.is_html(c, names::BODY) {
+            c = d.node(c).next
+        }
+        if c != 0 && source.style_of(c) != 0 {
+            let body: u32 = t->style_index_of(source.style_of(c), source, mut fonts)
+            // The viewport's bars are drawn as the body's `::-webkit-scrollbar` says, where there
+            // is one.
+            if t.styles[usize(body)].webkit_scrollbar_width >= 0.0 {
+                bar_width = t.styles[usize(body)].bar_width()
+            }
+            if t.styles[usize(body)].webkit_scrollbar_height >= 0.0 {
+                bar_height = t.styles[usize(body)].bar_height()
+            }
+            if t.styles[usize(body)].contain == 0 {
+                if t.styles[usize(html_style)].shows_overflow() {
+                    t.viewport_node = c
+                    style = body
+                }
+                let wd: u8 = t.styles[usize(body)].wd
+                if wd != t.styles[usize(html_style)].wd {
+                    let central = u32(t.styles[usize(body)].central)
+                    let kind: u32 = WITH_MODE + u32(wd) * 2 + central
+                    html_used = t->anonymous_style(html_style, kind)
+                }
+            }
+        }
+    }
+    t.view_overflow = [t.styles[usize(style)].overflow_x, t.styles[usize(style)].overflow_y]
+    t.html_style = html_used
+    t.view_gutter = [0, 0, 0, 0]
+    if t.styles[usize(html_used)].gutter_stable {
+        // The viewport's bar stands on the right, also of a page that reads from right to left.
+        t.view_gutter = t.styles[usize(html_used)].gutters(1, bar_width, bar_height)
+    }
+    return html_used
+}
+
+fn (s: BoxStyle).shows_overflow() bool {
+    return s.overflow_x == css::Overflow.Visible && s.overflow_y == css::Overflow.Visible
+}
+
+fn (t: mut Tree)->clear_boxes() {
+    t.boxes->clear()
+    t.boxes->push(NO_BOX)
+    t.free->clear()
+    t.by_node->clear()
+    t.pseudos->clear()
+    t.letters->clear()
+    t.made_whole->clear()
+    t.symbols->clear()
+    t.shown_images->clear()
+    t.list_boxes->clear()
+    t.thumbs->clear()
+    t.control_parts->clear()
+    t.parts_left_out->clear()
+    t.listed->clear()
+    t.rewritten->clear()
+    t.counted = 0
+    t.free_texts->clear()
+    t.free_naturals->clear()
+    t.generations->clear()
+    t.dropped->clear()
+    t.dropped_lines->clear()
+    t.texts->keep_first(1)
+    t.inlines->keep_first(1)
+    t.free_inlines->clear()
+    t.naturals->keep_first(1)
+    t.root = 0
+}
+
+// Notes the boxes that are placed after the flow, in tree order.
+fn (t: mut Tree)->list_positioned() {
+    t.positioned->clear()
+    t.placed->clear()
+    t.stickies->clear()
+    t.islands->clear()
+    t.placed_in->clear()
+    // The islands around, and the box after each.
+    var open = List<usize>.new()
+    var ends = List<BoxId>.new()
+    var b: BoxId = t.root
+    for b != 0 {
+        let kind: BoxKind = t.kind(b)
+        for ends.len() > 0 && ends[ends.len() - 1] == b {
+            open->pop()
+            ends->pop()
+        }
+        if t.is_island(b) {
+            t.islands->push(b)
+            open->push(t.islands.len())
+            ends->push(t.next_beside(b, t.root))
+        }
+        let island: usize
+        if open.len() > 0 {
+            island = open[open.len() - 1]
+        } else {
+            island = 0
+        }
+        if kind != BoxKind.Text && t.part(b) != Part.Anonymous && t.part(b) != Part.BlockInInline {
+            let at: css::Position = t.style(b).position
+            match at {
+                css::Position.Static => {}
+                css::Position.Relative => {
+                    t.placed->push(b)
+                    t.placed_in->push(island)
+                }
+                css::Position.Sticky => {
+                    if island == 0 || t.sticks_in(b, t.islands[island - 1]) {
+                        t.stickies->push(b)
+                    }
+                }
+                css::Position.Absolute, css::Position.Fixed => {
+                    t.positioned->push(b)
+                    t.placed->push(b)
+                    t.placed_in->push(island)
+                }
+            }
+        }
+        b = t.next_box(b, t.root)
+    }
+}
+
+// The backdrop and box of an element in the top layer: children of the view.
+fn (t: mut Tree)->build_top(
+    d: dom::Dom,
+    source: StyleSource,
+    contents: Contents,
+    fonts: mut Fonts,
+    b: mut Builder,
+    node: dom::NodeId,
+    view: BoxId,
+) {
+    if !is_in_flat_tree(d, node) {
+        return
+    }
+    let backdrop: css::StyleId = source.pseudo_of(node, Pseudo.Backdrop)
+    if backdrop != 0 {
+        let style: u32 = t->style_index_of(backdrop, source, mut fonts)
+        let made: BoxId = t->new_box(BoxKind.Block, Part.Backdrop, node, style)
+        t.boxes[usize(made)].flags |= NEW_CONTEXT
+        t.pseudos->put(pseudo_key(node, Part.Backdrop), made)
+        t->link(view, made)
+    }
+    t.building_top = true
+    t->build_node(d, source, contents, mut fonts, mut b, node, view)
+    t.building_top = false
+}
+
+// The children of a host that no slot takes aren't shown, and nothing in them is.
+fn is_in_flat_tree(d: dom::Dom, node: dom::NodeId) bool {
+    if d.shadows.len() == 0 {
+        return true
+    }
+    let root: dom::NodeId = d.document_element(d.node(node).document)
+    var n: dom::NodeId = node
+    for n != 0 {
+        if n == root {
+            return true
+        }
+        n = d.flat_parent(n)
+    }
+    return false
+}
+
+fn (t: mut Tree)->set_node_box(d: dom::Dom, node: dom::NodeId, b: BoxId) {
+    for t.by_node.len() <= usize(node) {
+        t.by_node->push(0)
+        t.generations->push(0)
+    }
+    t.by_node[usize(node)] = b
+    t.generations[usize(node)] = d.node(node).generation
+}
+
+pub fn (t: Tree).box_of(node: dom::NodeId) BoxId {
+    if usize(node) >= t.by_node.len() {
+        return 0
+    }
+    return t.by_node[usize(node)]
+}
+
+// The kind of box a value of `display` gives.
+fn (s: BoxStyle).kind_of() BoxKind {
+    match s.display {
+        css::Display.Inline, css::Display.Ruby, css::Display.RubyText => return BoxKind.Inline
+        css::Display.Contents, css::Display.None => return BoxKind.Free
+        css::Display.Flex, css::Display.InlineFlex => return BoxKind.Flex
+        css::Display.WebkitBox, css::Display.WebkitInlineBox => {
+            if s.line_clamp > 0 && s.box_orient_vertical {
+                return BoxKind.Block
+            }
+            return BoxKind.Flex
+        }
+        css::Display.Grid, css::Display.InlineGrid => return BoxKind.Grid
+        css::Display.Table, css::Display.InlineTable => return BoxKind.Table
+        css::Display.TableRowGroup => return BoxKind.TableSection
+        css::Display.TableHeaderGroup, css::Display.TableFooterGroup => return BoxKind.TableSection
+        css::Display.TableRow => return BoxKind.TableRow
+        css::Display.TableCell => return BoxKind.TableCell
+        css::Display.TableColumnGroup => return BoxKind.TableColumnGroup
+        css::Display.TableColumn => return BoxKind.TableColumn
+        _ => return BoxKind.Block
+    }
+}
+
+// Whether the outer display is inline: the box stands on a line.
+fn is_atom(d: css::Display) bool {
+    match d {
+        css::Display.InlineBlock, css::Display.InlineFlex, css::Display.InlineGrid => return true
+        css::Display.InlineTable, css::Display.WebkitInlineBox => return true
+        _ => return false
+    }
+}
+
+// `LayoutBlockFlow::CreatesNewFormattingContext`, but what the parent decides.
+fn (t: Tree).starts_context(s: BoxStyle, parent: BoxId) bool {
+    return (
+        is_atom(s.display)
+        || s.is_out_of_flow()
+        || s.float != css::Float.None
+        || s.scroll_container
+        || s.flow_root
+        || s.display == css::Display.TableCaption
+        || s.display == css::Display.TableCell
+        || (s.contain & (CONTAIN_LAYOUT | CONTAIN_PAINT)) != 0
+        || s.content_visibility != css::ContentVisibility.Visible
+        || s.container_type != css::ContainerType.Normal
+        || s.line_clamp > 0
+        || s.column_count != 0
+        || !s.column_width.is_auto()
+        || s.column_span_all
+        || s.align_content.align != css::Align.Normal
+        || (parent != 0 && is_vertical(s.wd) != is_vertical(t.style(parent).wd))
+        || (parent != 0 && s.wd / 2 != t.style(parent).wd / 2)
+    )
+}
+
+// Makes the boxes of a node and all below it, and adds them to `parent`.
+fn (t: mut Tree)->build_node(
+    d: dom::Dom,
+    source: StyleSource,
+    contents: Contents,
+    fonts: mut Fonts,
+    b: mut Builder,
+    node: dom::NodeId,
+    parent: BoxId,
+) {
+    if is_left_out_of_select(d, source, node) || is_empty_embed(d, node) {
+        return
+    }
+    if d.is_text(node) {
+        t->build_text(d, source, mut fonts, node, parent)
+        return
+    }
+    if !d.is_element(node) {
+        return
+    }
+    let id: css::StyleId = source.style_of(node)
+    if id == 0 {
+        return
+    }
+    var style: u32 = 0
+    if d.node(node).parent == t.boxes[usize(t.root)].node {
+        // The root element.
+        style = t.html_style
+    } else {
+        style = t->style_index_of(id, source, mut fonts)
+    }
+    if node == t.viewport_node && !t.styles[usize(style)].shows_overflow() {
+        style = t->anonymous_style(style, WITHOUT_OVERFLOW)
+    }
+    let display: css::Display = t.styles[usize(style)].display
+    let it: dom::Node = d.node(node)
+    let is_island: bool = is_foreign(d, node) && t.kind(parent) == BoxKind.Replaced
+    if (
+        display == css::Display.None
+        || (it.namespace == dom::Namespace.Svg && it.name != names::SVG && !is_island)
+    ) {
+        // Parts of drawings are nothing outside of one.
+        return
+    }
+    if t.is_column(parent) && !t.fits_in_columns(parent, display, is_own_kind(d, node)) {
+        return
+    }
+    if !t.building_top && contents.top_layer.len() > 0 {
+        for top in contents.top_layer {
+            if top == node {
+                return
+            }
+        }
+    }
+    t.building_top = false
+    // The style of an island's box isn't renewed in its place.
+    let keeps_box: bool = !b.locked && (!is_island || t.style(t.box_of(node)).id == id)
+    if keeps_box && t->put_back(node, parent) {
+        return
+    }
+    if is_island {
+        style = t->foreign_style(node, style)
+    } else if display == css::Display.Contents {
+        t->build_children(d, source, contents, mut fonts, mut b, node, parent)
+        return
+    }
+    if display == css::Display.Inline && is_form_control(d, node) {
+        style = t->anonymous_style(style, CONTROL_ON_LINE)
+    }
+    let kind: BoxKind = t.styles[usize(style)].kind_of()
+    let made: BoxId = t->new_box(kind, Part.Main, node, style)
+    t->set_node_box(d, node, made)
+    let s: BoxStyle = t.styles[usize(style)]
+    var flags: u32 = 0
+    if is_atom(s.display) {
+        flags |= INLINE_LEVEL
+    }
+    if t.starts_context(s, parent) {
+        flags |= NEW_CONTEXT
+    }
+    if s.column_count != 0 || !s.column_width.is_auto() {
+        flags |= MULTICOL
+    }
+    if s.content_visibility == css::ContentVisibility.Hidden && t.can_contain(made) {
+        flags |= LOCKED
+    }
+    if s.line_clamp > 0 && s.box_orient_vertical {
+        flags |= CLAMPS
+    }
+    if s.list_item {
+        flags |= LIST_ITEM
+    }
+    if kind == BoxKind.TableCell && t.quirks {
+        flags |= QUIRKY
+    }
+    t.boxes[usize(made)].flags = flags
+    t->want_letter(d, source, node, made)
+    let was_editable: bool = b.editable
+    let was_locked: bool = b.locked
+    b.locked = was_locked || (flags & LOCKED) != 0
+    let is_html: bool = d.node(node).namespace == dom::Namespace.Html
+    let image: u32 = image_instead(d, source, node)
+    if image != 0 {
+        t->set_picture(made, contents.picture_or_nothing(source.tables(), image))
+        t.shown_images->put(made, image)
+        t->add_child(parent, made)
+        b.locked = was_locked
+        return
+    }
+    if is_html {
+        let editing: ?String = d.attribute(node, names::CONTENTEDITABLE)
+        if editing != null {
+            b.editable = editing != "false"
+            if b.editable && !was_editable {
+                t.boxes[usize(made)].flags |= LINE_IF_EMPTY
+                fonts->ask(t.style(made).font)
+            }
+        }
+        if t->build_special(d, source, contents, mut fonts, mut b, node, made, parent) {
+            b.editable = was_editable
+            b.locked = was_locked
+            return
+        }
+    } else if d.node(node).namespace == dom::Namespace.Svg && !is_island {
+        let styled: css::Style = source.style(t.style(made).id)
+        t->build_svg(d, node, made, styled.font_size / styled.zoom)
+        for inner in shown_foreign(d, source, node) {
+            t->build_node(d, source, contents, mut fonts, mut b, inner, made)
+        }
+        t->add_child(parent, made)
+        b.editable = was_editable
+        b.locked = was_locked
+        return
+    }
+    t->add_child(parent, made)
+    t->build_children(d, source, contents, mut fonts, mut b, node, made)
+    t->finish_children_of(made)
+    b.editable = was_editable
+    b.locked = was_locked
+}
+
+// The children of a node with its pseudo-elements, in `parent`.
+fn (t: mut Tree)->build_children(
+    d: dom::Dom,
+    source: StyleSource,
+    contents: Contents,
+    fonts: mut Fonts,
+    b: mut Builder,
+    node: dom::NodeId,
+    parent: BoxId,
+) {
+    if t.boxes[usize(parent)].node == node && t.has(parent, LIST_ITEM) {
+        t->build_marker(source, contents, mut fonts, mut b, node, parent)
+    }
+    t->build_pseudo(source, contents, mut fonts, mut b, node, Pseudo.Before, parent)
+    var c: dom::NodeId = d.flat_first_child(node)
+    for c != 0 {
+        t->build_node(d, source, contents, mut fonts, mut b, c, parent)
+        c = d.flat_next(c)
+    }
+    t->build_pseudo(source, contents, mut fonts, mut b, node, Pseudo.After, parent)
+}
+
+fn (t: mut Tree)->build_text(
+    d: dom::Dom,
+    source: StyleSource,
+    fonts: mut Fonts,
+    node: dom::NodeId,
+    parent: BoxId,
+) {
+    let data: String = d.node(node).data
+    if data.len() == 0 || t.is_column(parent) {
+        return
+    }
+    var style: u32 = t.boxes[usize(parent)].style
+    let holder: dom::NodeId = d.flat_parent(node)
+    if holder != t.boxes[usize(parent)].node && d.is_element(holder) {
+        // `display: contents`: what the element has of its own to say about its text needs a box to
+        // say it.
+        t.has_boxless = true
+        let own_style: u32 = t->style_index_of(source.style_of(holder), source, mut fonts)
+        if !t->same_text(source, own_style, style) {
+            style = t->anonymous_style(own_style, ANONYMOUS_INLINE)
+        }
+    }
+    if is_blank(data) && !t.keeps_white_space(d, parent, t.styles[usize(style)]) {
+        return
+    }
+    let made: BoxId = t->new_box(BoxKind.Text, Part.Main, node, style)
+    t->set_node_box(d, node, made)
+    if style == t.boxes[usize(parent)].style {
+        t->add_child(parent, made)
+        return
+    }
+    let around: BoxId = t->new_box(BoxKind.Inline, Part.Anonymous, holder, style)
+    t->add_child(parent, around)
+    t->add_child(around, made)
+    t->finish_children_of(around)
+}
+
+// Whether text has the same looks and measures in both styles, but for what only boxes have.
+fn (t: mut Tree)->same_text(source: StyleSource, a: u32, b: u32) bool {
+    if a == b {
+        return true
+    }
+    let key: u64 = (u64(a) << 32) | u64(b)
+    let known: ?bool = t.same_texts.get(key)
+    if known != null {
+        return known
+    }
+    let p: BoxStyle = t.styles[usize(a)].clone()
+    let q: BoxStyle = t.styles[usize(b)].clone()
+    // Only what is inherited: gaps, borders and the like say nothing about text.
+    var m: BoxStyle = q.clone()
+    m.wd = p.wd
+    m.visibility = p.visibility
+    m.font = p.font
+    m.metrics = p.metrics
+    m.line_height_normal = p.line_height_normal
+    m.line_height = p.line_height
+    m.line_height_cut = p.line_height_cut
+    m.zoom = p.zoom
+    m.letter_spacing = p.letter_spacing
+    m.word_spacing = p.word_spacing
+    m.text_align = p.text_align
+    m.text_align_last = p.text_align_last
+    m.text_align_last_auto = p.text_align_last_auto
+    m.text_indent = p.text_indent
+    m.text_transform = p.text_transform
+    m.collapse = p.collapse
+    m.no_wrap = p.no_wrap
+    m.text_wrap = p.text_wrap
+    m.word_break = p.word_break
+    m.overflow_wrap = p.overflow_wrap
+    m.line_break = p.line_break
+    m.hyphens_none = p.hyphens_none
+    m.tab_size = p.tab_size
+    m.tab_size_px = p.tab_size_px
+    m.text_security = p.text_security
+    m.language = p.language
+    m.mark_over = p.mark_over
+    m.mark_under = p.mark_under
+    m.central = p.central
+    let x: css::Style = source.style(p.id)
+    let y: css::Style = source.style(q.id)
+    let is_same: bool = (
+        m == q
+        && x.color == y.color
+        && x.text_fill_color == y.text_fill_color
+        && x.text_stroke_color == y.text_stroke_color
+        && x.text_stroke_width == y.text_stroke_width
+        && x.text_shadow == y.text_shadow
+        && x.text_emphasis == y.text_emphasis
+        && x.text_emphasis_color == y.text_emphasis_color
+        && x.decorations == y.decorations
+        && x.pointer_events == y.pointer_events
+        && x.user_select == y.user_select
+        && x.cursor == y.cursor
+    )
+    t.same_texts->put(key, is_same)
+    return is_same
+}
+
+// A text that no node holds, in `parent`.
+fn (t: mut Tree)->build_generated(node: dom::NodeId, parent: BoxId, text: own String) BoxId {
+    let made: BoxId = t->new_box(BoxKind.Text, Part.Anonymous, node, t.boxes[usize(parent)].style)
+    let free: ?u32 = t.free_texts->pop()
+    if free != null {
+        t.boxes[usize(made)].data = free
+        t.texts[usize(free)] = own text
+    } else {
+        t.boxes[usize(made)].data = u32(t.texts.len())
+        t.texts->push(own text)
+    }
+    t->add_child(parent, made)
+    return made
+}
+
+// Notes a text that `number` writes.
+fn (t: mut Tree)->count_text(b: BoxId) {
+    t.boxes[usize(b)].flags |= COUNTED
+    t.counted += 1
+}
+
+fn (which: Pseudo).pseudo_part() Part {
+    match which {
+        Pseudo.Before => return Part.Before
+        Pseudo.After => return Part.After
+        Pseudo.Marker => return Part.Marker
+        Pseudo.Placeholder => return Part.Placeholder
+        Pseudo.FileButton => return Part.InnerButton
+        Pseudo.Backdrop => return Part.Backdrop
+        Pseudo.FirstLetter => return Part.FirstLetter
+        Pseudo.Inside => return Part.Anonymous
+    }
+}
+
+fn pseudo_key(node: dom::NodeId, which: Part) u64 {
+    let place: u64
+    match which {
+        Part.Before => place = 1
+        Part.After => place = 2
+        Part.Marker => place = 3
+        Part.Placeholder => place = 4
+        Part.InnerButton => place = 5
+        Part.Backdrop => place = 6
+        Part.FirstLetter => place = 7
+        _ => place = 0
+    }
+    return u64(node) * 8 + place
+}
+
+// The box of a node's pseudo-element, 0 when there is none.
+pub fn (t: Tree).pseudo_box(node: dom::NodeId, which: Pseudo) BoxId {
+    let known: ?BoxId = t.pseudos.get(pseudo_key(node, which.pseudo_part()))
+    if known != null {
+        return known
+    }
+    return 0
+}
+
+// `::before` and `::after`
+fn (t: mut Tree)->build_pseudo(
+    source: StyleSource,
+    contents: Contents,
+    fonts: mut Fonts,
+    b: mut Builder,
+    node: dom::NodeId,
+    which: Pseudo,
+    parent: BoxId,
+) {
+    let id: css::StyleId = source.pseudo_of(node, which)
+    if id == 0 {
+        return
+    }
+    let own_style: css::Style = source.style(id)
+    if own_style.content <= 1 || own_style.display == css::Display.None {
+        return
+    }
+    if t.is_column(parent) && !t.fits_in_columns(parent, own_style.display, false) {
+        return
+    }
+    let content: u32 = own_style.content
+    let part: Part = which.pseudo_part()
+    let style: u32 = t->style_index_of(id, source, mut fonts)
+    let made: BoxId
+    let s: BoxStyle = t.styles[usize(style)].clone()
+    if s.display == css::Display.Contents {
+        made = t->new_box(
+            BoxKind.Inline,
+            Part.Anonymous,
+            node,
+            t->anonymous_style(style, ANONYMOUS_INLINE),
+        )
+        t->add_child(parent, made)
+    } else {
+        var flags: u32 = 0
+        if is_atom(s.display) {
+            flags |= INLINE_LEVEL
+        }
+        if t.starts_context(s, parent) {
+            flags |= NEW_CONTEXT
+        }
+        if s.list_item {
+            flags |= LIST_ITEM
+        }
+        made = t->new_box(s.kind_of(), part, node, style)
+        t.boxes[usize(made)].flags = flags
+        t.pseudos->put(pseudo_key(node, part), made)
+        t->add_child(parent, made)
+    }
+    if t.has(made, LIST_ITEM) {
+        let kind: u32
+        if has_inside_marker(source.style(id)) {
+            kind = NESTED_MARKER
+        } else {
+            kind = NESTED_OUTSIDE
+        }
+        let plain: u32 = t->anonymous_style(t.boxes[usize(made)].style, kind)
+        t->make_marker(source, contents, mut b, node, made, source.style(id), 0, plain)
+    }
+    t->build_content(source, contents, mut b, node, content, made)
+    t->finish_children_of(made)
+}
+
+// The boxes for the items of `content`. Counters and quotes are written by `number`.
+fn (t: mut Tree)->build_content(
+    source: StyleSource,
+    contents: Contents,
+    b: mut Builder,
+    node: dom::NodeId,
+    content: u32,
+    parent: BoxId,
+) {
+    let tables: css::StyleTables = source.tables()
+    for i in 0..<tables.contents[usize(content)].items.len() {
+        let item: css::ContentItem = tables.contents[usize(content)].items[i]
+        match item {
+            css::ContentItem.Text => {
+                t->build_generated(node, parent, tables.texts[usize(item.text)].clone())
+            }
+            css::ContentItem.Image => {
+                t->build_shown_image(tables, contents, node, parent, item.image)
+            }
+            _ => {
+                b.has_generated = true
+                let made: BoxId = t->build_generated(node, parent, "")
+                // Which item of `content` the text is.
+                t.boxes[usize(made)].extra = u32(i) + 1
+                t->count_text(made)
+            }
+        }
+    }
+}
+
+// An image among the items of `content`. One that is drawn has no size but fills what holds it:
+// `match_parent_size`.
+fn (t: mut Tree)->build_shown_image(
+    tables: css::StyleTables,
+    contents: Contents,
+    node: dom::NodeId,
+    parent: BoxId,
+    image: u32,
+) {
+    var natural: Natural = Natural.px(0.0, 0.0)
+    var kind: u32 = ANONYMOUS_ATOM
+    if is_gradient(tables, image) {
+        kind = FILLING_ATOM
+    } else {
+        natural = (contents.picture(tables, image) ?? natural).zoomed(t.style(parent).zoom)
+    }
+    let made: BoxId = t->build_atom(node, parent, kind, natural)
+    t.shown_images->put(made, image)
+}
+
+fn is_gradient(tables: css::StyleTables, image: u32) bool {
+    let it: css::Image = tables.images[usize(image)]
+    match it {
+        css::Image.Gradient => return true
+        css::Image.Scaled => return is_gradient(tables, it.image)
+        _ => return false
+    }
+}
+
+// The image that an element shows instead of what is in it: `content` with an image and nothing
+// else. 0 for none.
+fn image_instead(d: dom::Dom, source: StyleSource, node: dom::NodeId) u32 {
+    let content: u32 = source.style(source.style_of(node)).content
+    if content <= 1 || !d.is_element(node) || d.node(node).namespace != dom::Namespace.Html {
+        return 0
+    }
+    if (
+        d.node(node).name != names::IMG
+        && (
+            is_own_kind(d, node)
+            || d.node(node).name == names::HTML
+            || d.node(node).name == names::BUTTON
+        )
+    ) {
+        return 0
+    }
+    let items: List<css::ContentItem> = source.tables().contents[usize(content)].items
+    if items.len() != 1 {
+        return 0
+    }
+    let it: css::ContentItem = items[0]
+    match it {
+        css::ContentItem.Image => return it.image
+        _ => return 0
+    }
+}
+
+// An inline replaced box that stands for no element of its own.
+fn (t: mut Tree)->build_atom(node: dom::NodeId, parent: BoxId, kind: u32, natural: Natural) BoxId {
+    let made: BoxId = t->new_box(
+        BoxKind.Replaced,
+        Part.Anonymous,
+        node,
+        t->anonymous_style(t.boxes[usize(parent)].style, kind),
+    )
+    t.boxes[usize(made)].flags |= INLINE_LEVEL
+    t.boxes[usize(made)].data = t->keep_natural(natural)
+    t->add_child(parent, made)
+    return made
+}
+
+// The same for a size in the page's units, which `zoom` hasn't reached.
+fn (t: mut Tree)->set_picture(b: BoxId, natural: Natural) {
+    t->set_natural(b, natural.zoomed(t.style(b).zoom))
+}
+
+fn (t: mut Tree)->set_natural(b: BoxId, natural: Natural) {
+    t.boxes[usize(b)].kind = BoxKind.Replaced
+    t.boxes[usize(b)].flags &= ~(NEW_CONTEXT | LIST_ITEM | MULTICOL | CLAMPS)
+    if t.style(b).display == css::Display.Inline {
+        t.boxes[usize(b)].flags |= INLINE_LEVEL
+    }
+    t.boxes[usize(b)].data = t->keep_natural(natural)
+}
+
+fn (t: mut Tree)->keep_natural(natural: Natural) u32 {
+    let free: ?u32 = t.free_naturals->pop()
+    if free != null {
+        t.naturals[usize(free)] = natural
+        return free
+    }
+    t.naturals->push(natural)
+    return u32(t.naturals.len() - 1)
+}
+
+// Gathers the lines' contents of every inline formatting context from `top` down.
+fn (t: mut Tree)->collect_all(d: dom::Dom, fonts: mut Fonts, top: BoxId) {
+    var c: BoxId = top
+    for c != 0 {
+        if t.has(c, INLINE_CHILDREN) {
+            t->collect_at(d, c, mut fonts)
+        }
+        c = t.next_box(c, top)
+    }
+}
+
+fn (t: mut Tree)->collect_at(d: dom::Dom, b: BoxId, fonts: mut Fonts) {
+    if t.boxes[usize(b)].lines == 0 {
+        t.boxes[usize(b)].lines = t->free_inline()
+    }
+    t->collect_inlines(d, b, mut fonts)
+}
+
+fn (t: mut Tree)->free_inline() u32 {
+    let free: ?u32 = t.free_inlines->pop()
+    if free != null {
+        return free
+    }
+    t.inlines->push(InlineItems.new())
+    return u32(t.inlines.len() - 1)
+}
+
+// The next box in tree order, `top` being the root of the walk.
+pub fn (t: Tree).next_box(b: BoxId, top: BoxId) BoxId {
+    if t.first(b) != 0 {
+        return t.first(b)
+    }
+    return t.next_beside(b, top)
+}
+
+// The same, past the children.
+pub fn (t: Tree).next_beside(b: BoxId, top: BoxId) BoxId {
+    var c: BoxId = b
+    for c != 0 && c != top {
+        if t.next(c) != 0 {
+            return t.next(c)
+        }
+        c = t.parent(c)
+    }
+    return 0
+}

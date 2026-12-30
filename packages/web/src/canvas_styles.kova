@@ -1,0 +1,211 @@
+import gfx
+import gfx::raster
+import jsvm
+import text::number
+
+// `CanvasGradient` and `CanvasPattern`.
+
+pub struct CanvasGradientState {
+    pub shape: gfx::GradientShape,
+    pub stops: List<gfx::Stop>,
+    // How often it changed: what is drawn already keeps its colours.
+    pub version: u32 = 0,
+}
+
+pub struct CanvasPatternState {
+    pub picture: u32,
+    pub repeat_x: bool,
+    pub repeat_y: bool,
+    pub matrix: FlatMatrix = FlatMatrix{ .. },
+    pub version: u32 = 0,
+    pub tainted: bool = false,
+}
+
+pub fn (g: CanvasGradientState).to_gradient() gfx::Gradient {
+    return gfx::Gradient{
+        shape: g.shape,
+        stops: g.stops.clone(),
+        spread: gfx::Spread.Pad,
+        premultiplied: false,
+        matrix: raster::Matrix{ .. },
+    }
+}
+
+fn (p: mut Page)->add_canvas_gradient(shape: gfx::GradientShape) u32 {
+    return p.graphics.canvas.gradients->add(
+        CLASS_CANVAS_GRADIENT,
+        CanvasGradientState{ shape: shape, stops: List<gfx::Stop>.new(), .. },
+    )
+}
+
+pub fn (p: mut Page)->wrap_canvas_gradient(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.graphics.canvas.gradients->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_canvas_gradient(handle: u32) {
+    p.graphics.canvas.gradients->remove(handle)
+}
+
+pub fn (p: mut Page)->canvas_fill_stroke_styles_create_linear_gradient(
+    _: u32,
+    x0: f64,
+    y0: f64,
+    x1: f64,
+    y1: f64,
+) u32 {
+    return p->add_canvas_gradient(
+        gfx::GradientShape.Linear{
+            from: raster::Point{ x: clamped_float(x0), y: clamped_float(y0) },
+            to: raster::Point{ x: clamped_float(x1), y: clamped_float(y1) },
+        },
+    )
+}
+
+pub fn (p: mut Page)->canvas_fill_stroke_styles_create_radial_gradient(
+    vm: mut jsvm::Vm,
+    _: u32,
+    x0: f64,
+    y0: f64,
+    r0: f64,
+    x1: f64,
+    y1: f64,
+    r1: f64,
+    where: u32,
+) u32!jsvm::Thrown {
+    if r0 < 0.0 {
+        return p->fail(mut vm, where, "IndexSizeError", "The r0 provided is less than 0.")
+    }
+    if r1 < 0.0 {
+        return p->fail(mut vm, where, "IndexSizeError", "The r1 provided is less than 0.")
+    }
+    return p->add_canvas_gradient(
+        gfx::GradientShape.Radial{
+            from: raster::Point{ x: clamped_float(x0), y: clamped_float(y0) },
+            from_radius: clamped_float(r0),
+            to: raster::Point{ x: clamped_float(x1), y: clamped_float(y1) },
+            to_radius: clamped_float(r1),
+        },
+    )
+}
+
+pub fn (p: mut Page)->canvas_fill_stroke_styles_create_conic_gradient(
+    _: u32,
+    start: f64,
+    x: f64,
+    y: f64,
+) u32 {
+    return p->add_canvas_gradient(
+        gfx::GradientShape.Conic{
+            center: raster::Point{ x: clamped_float(x), y: clamped_float(y) },
+            start: clamped_float(start),
+        },
+    )
+}
+
+pub fn (p: mut Page)->canvas_gradient_add_color_stop(
+    vm: mut jsvm::Vm,
+    this: u32,
+    offset: f64,
+    color: String,
+    where: u32,
+) !jsvm::Thrown {
+    if offset < 0.0 || offset > 1.0 {
+        return p->fail(
+            mut vm,
+            where,
+            "IndexSizeError",
+            "The provided value (${number::to_text(offset)}) is outside the range (0.0, 1.0).",
+        )
+    }
+    let read: ?CanvasColor = p->read_color(0, color)
+    if read == null {
+        return p->fail(
+            mut vm,
+            where,
+            "SyntaxError",
+            "The value provided ('${color}') could not be parsed as a color.",
+        )
+    }
+    let g: mut CanvasGradientState = mut p.graphics.canvas.gradients->at(this)
+    // In order of their places; one at the same place as another comes after it.
+    var at: usize = g.stops.len()
+    for at > 0 && g.stops[at - 1].at > f32(offset) {
+        at -= 1
+    }
+    g.stops->insert_at(at, gfx::Stop{ at: f32(offset), color: read.color })
+    g.version += 1
+    p->forget_looks()
+}
+
+// Something that a recorded look was made from changed.
+fn (p: mut Page)->forget_looks() {
+    let contexts: mut Slab<CanvasContext> = mut p.graphics.canvas.contexts
+    for handle in 1..=contexts.last() {
+        if contexts.holds(handle) {
+            contexts->at(handle).look = 0
+        }
+    }
+}
+
+// ---- patterns -----------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->wrap_canvas_pattern(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.graphics.canvas.patterns->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_canvas_pattern(handle: u32) {
+    let picture: u32 = p.graphics.canvas.patterns.at(handle).picture
+    p.graphics.canvas.patterns->remove(handle)
+    p->drop_picture(picture)
+}
+
+pub fn (p: mut Page)->canvas_fill_stroke_styles_create_pattern(
+    vm: mut jsvm::Vm,
+    _: u32,
+    image: jsvm::Value,
+    repetition: String,
+    where: u32,
+) u32!jsvm::Thrown {
+    let source: ImageSource = try p->read_image_source(mut vm, image, where)
+    match repetition {
+        "", "repeat", "repeat-x", "repeat-y", "no-repeat" => {}
+        _ => {
+            return p->fail(
+                mut vm,
+                where,
+                "SyntaxError",
+                "The provided type ('${repetition}') is not one of 'repeat', 'no-repeat', 'repeat-x', or 'repeat-y'.",
+            )
+        }
+    }
+    let picture: u32 = try p->picture_of_source(mut vm, source, where)
+    if picture == 0 {
+        return 0
+    }
+    return p.graphics.canvas.patterns->add(
+        CLASS_CANVAS_PATTERN,
+        CanvasPatternState{
+            picture: picture,
+            repeat_x: repetition != "repeat-y" && repetition != "no-repeat",
+            repeat_y: repetition != "repeat-x" && repetition != "no-repeat",
+            tainted: p.graphics.canvas.pictures.at(picture).tainted,
+            ..
+        },
+    )
+}
+
+pub fn (p: mut Page)->canvas_pattern_set_transform(
+    vm: mut jsvm::Vm,
+    this: u32,
+    transform: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    let m: FlatMatrix = (try p->read_flat_matrix(mut vm, transform, where)).to_flat()
+    if !m.is_finite() {
+        return
+    }
+    let pattern: mut CanvasPatternState = mut p.graphics.canvas.patterns->at(this)
+    pattern.matrix = m
+    pattern.version += 1
+    p->forget_looks()
+}

@@ -1,0 +1,56 @@
+import gfx::raster
+import std::testing
+
+// The px of Chromium: a lime layer turned by 45 degrees and twice as large (WPT's
+// individual-transform-2a), and a green one that a turn around the x axis makes lower
+// (rotate_x_45deg).
+
+const TURNED: [9]f32 = [1.41421356, -1.41421356, 180.0, 1.41421356, 1.41421356, 0.0, 0.0, 0.0, 1.0]
+
+fn lime_picture() Surface {
+    var out = Surface.new(100, 120)
+    for p in mut out.pixels {
+        p.* = 0xFF00FF00
+    }
+    return out
+}
+
+test "the edges of a turned layer round as in Skia's pipeline in bytes" {
+    for filled in [false, true] {
+        var p: Painter = page_of(340, 320)
+        if filled {
+            p->fill_projected(area(0.0, 0.0, 100.0, 120.0), TURNED, ink(0x00FF00, 1.0))
+        } else {
+            let all = raster::Region{ left: 0, top: 0, right: 100, bottom: 120 }
+            p->draw_projected(lime_picture(), all, TURNED, ink(0, 1.0))
+        }
+        // From these rows on the px that the side goes through is as red as this.
+        let steps: [5][2]usize = [[1, 127], [46, 135], [47, 143], [139, 157], [140, 0]]
+        for k in 0..<4 {
+            for y in steps[k][0]..<steps[k + 1][0] {
+                testing::expect(p.red_at(179 + y, y) == 0)
+                testing::expect(p.red_at(180 + y, y) == u32(steps[k][1]))
+                testing::expect(p.red_at(181 + y, y) == 255)
+            }
+        }
+    }
+}
+
+test "a layer in one colour that isn't turned has the edges of a box" {
+    var p: Painter = page_of(20, 80)
+    let lower: [9]f32 = [1.0, 0.0, 0.0, 0.0, 0.70710678, 0.64466094, 0.0, 0.0, 1.0]
+    p->fill_projected(area(0.0, 0.0, 20.0, 100.0), lower, ink(0x008000, 1.0))
+    let edge: u32 = 0xFFA4D2A4
+    testing::expect(p.target.pixels[5] == edge)
+    testing::expect(p.target.pixels[20 + 5] == 0xFF008000)
+    testing::expect(p.target.pixels[70 * 20 + 5] == 0xFF008000)
+    testing::expect(p.target.pixels[71 * 20 + 5] == edge)
+    testing::expect(p.target.pixels[72 * 20 + 5] == 0xFFFFFFFF)
+}
+
+test "a layer behind the eye isn't drawn" {
+    var p: Painter = page_of(20, 20)
+    let behind: [9]f32 = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, -1.0]
+    p->fill_projected(area(0.0, 0.0, 20.0, 20.0), behind, ink(0, 1.0))
+    testing::expect(p.red_at(10, 10) == 255)
+}

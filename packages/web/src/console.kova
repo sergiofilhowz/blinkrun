@@ -1,0 +1,278 @@
+import jsvm
+
+// `console`: every call becomes a `PageEvent.Console`.
+
+const CONSOLE_METHODS: [24]String = [
+    "debug",
+    "error",
+    "info",
+    "log",
+    "warn",
+    "dir",
+    "dirxml",
+    "table",
+    "trace",
+    "group",
+    "groupCollapsed",
+    "groupEnd",
+    "clear",
+    "count",
+    "countReset",
+    "assert",
+    "profile",
+    "profileEnd",
+    "time",
+    "timeLog",
+    "timeEnd",
+    "timeStamp",
+    "context",
+    "createTask",
+]
+
+fn (p: mut Page)->install_console(vm: mut jsvm::Vm) {
+    let console: jsvm::Value = vm->object_with(vm->object())
+    for i, name in CONSOLE_METHODS {
+        let f: jsvm::Value = vm->native_closure(
+            internal_id(INTERNAL_CONSOLE),
+            name,
+            0,
+            jsvm::Value.count(i),
+        )
+        vm->define(console, vm->key(name), f, jsvm::PLAIN)
+    }
+    p->tag_object(mut vm, console, "console")
+    vm->set_describer(internal_id(INTERNAL_DESCRIBE))
+    vm->set_exotic_attributes(internal_id(INTERNAL_ATTRIBUTES))
+    vm->define(p.realm.global, vm->key("console"), console, jsvm::HIDDEN)
+}
+
+// Counters and timers of the console, by label.
+pub struct ConsoleState {
+    counts: Map<String, u32>,
+    timers: Map<String, f64>,
+}
+
+pub fn ConsoleState.new() ConsoleState {
+    return ConsoleState{ counts: Map<String, u32>.new(), timers: Map<String, f64>.new() }
+}
+
+fn (p: mut Page)->call_console(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let method: String = CONSOLE_METHODS[usize(vm.function_data(vm.callee(args)).as_int())]
+    let given: List<jsvm::Value> = vm.args_from(args, 0)
+    match method {
+        "assert" => {
+            if vm.truthy(vm.arg(args, 0)) {
+                return jsvm::UNDEFINED
+            }
+            var rest: List<jsvm::Value> = vm.args_from(args, 1)
+            if rest.len() == 0 {
+                rest->push(vm->string("console.assert"))
+            }
+            p->tell_console(mut vm, "assert", try p->format_console(mut vm, own rest))
+        }
+        "count", "countReset" => {
+            let label: String = try p->console_label(mut vm, args)
+            if method == "countReset" {
+                p.console.counts->put(own label, 0)
+                return jsvm::UNDEFINED
+            }
+            let next: u32 = (p.console.counts.get(label) ?? 0) + 1
+            p->tell_console_text(mut vm, "count", "${label}: ${next}")
+            p.console.counts->put(own label, next)
+        }
+        "time" => {
+            let label: String = try p->console_label(mut vm, args)
+            let now: f64 = p.clock.time()
+            p.console.timers->put(own label, now)
+        }
+        "timeEnd", "timeLog" => {
+            let label: String = try p->console_label(mut vm, args)
+            let begun: ?f64 = p.console.timers.get(label)
+            if begun == null {
+                p->tell_console_text(mut vm, "warning", "Timer '${label}' does not exist")
+                return jsvm::UNDEFINED
+            }
+            let spent: f64 = p.clock.time() - begun
+            let kind: String
+            if method == "timeEnd" {
+                p.console.timers->remove(label)
+                kind = "timeEnd"
+            } else {
+                kind = "log"
+            }
+            p->tell_console_text(mut vm, kind, "${label}: ${spent} ms")
+        }
+        "time stamp", "timeStamp", "context", "createTask" => {}
+        "dir", "dirxml", "table", "profile", "profileEnd" => {
+            p->tell_console(mut vm, method, own given)
+        }
+        "log", "debug", "info" => {
+            p->tell_console(mut vm, method, try p->format_console(mut vm, own given))
+        }
+        "error" => p->tell_console(mut vm, "error", try p->format_console(mut vm, own given))
+        "warn" => p->tell_console(mut vm, "warning", try p->format_console(mut vm, own given))
+        "clear" => p->tell_console_text(mut vm, method, "console.clear")
+        "trace", "group", "groupCollapsed" => {
+            var shown: List<jsvm::Value> = try p->format_console(mut vm, own given)
+            if shown.len() == 0 {
+                shown->push(vm->string("console.${method}"))
+            }
+            let kind: String
+            if method == "group" {
+                kind = "startGroup"
+            } else if method == "groupCollapsed" {
+                kind = "startGroupCollapsed"
+            } else {
+                kind = "trace"
+            }
+            p->tell_console(mut vm, kind, own shown)
+        }
+        "groupEnd" => {
+            var one = List<jsvm::Value>.new()
+            one->push(vm->string("console.groupEnd"))
+            p->tell_console(mut vm, "endGroup", own one)
+        }
+        _ => {}
+    }
+    return jsvm::UNDEFINED
+}
+
+// Turns what `%s`, `%d`, `%i` and `%f` in the first value stand for into texts and numbers. The
+// rest is up to who shows the line.
+fn (p: mut Page)->format_console(
+    vm: mut jsvm::Vm,
+    given: own List<jsvm::Value>,
+) List<jsvm::Value>!jsvm::Thrown {
+    if given.len() < 2 || !given[0].is_string() {
+        return given
+    }
+    let format: String = vm.text(given[0])
+    if !format.contains("%") {
+        return given
+    }
+    let bytes: []u8 = format.bytes()
+    var next: usize = 1
+    var i: usize = 0
+    for i + 1 < bytes.len() && next < given.len() {
+        if bytes[i] != 37 {
+            i += 1
+            continue
+        }
+        let value: jsvm::Value = given[next]
+        match bytes[i + 1] {
+            100, 105 => given[next] = try p->read_number(mut vm, value, "parseInt")
+            102 => given[next] = try p->read_number(mut vm, value, "parseFloat")
+            115 => {
+                if !value.is_symbol() {
+                    let text: String = try vm->to_text(mut p, value)
+                    given[next] = vm->string(text)
+                }
+            }
+            // %c, %o, %O and %j.
+            99, 111, 79, 106 => {}
+            _ => {
+                i += 1
+                if bytes[i] == 37 {
+                    i += 1
+                }
+                continue
+            }
+        }
+        next += 1
+        i += 2
+    }
+    return given
+}
+
+fn (p: mut Page)->read_number(
+    vm: mut jsvm::Vm,
+    value: jsvm::Value,
+    reader: String,
+) jsvm::Value!jsvm::Thrown {
+    if value.is_symbol() {
+        return jsvm::Value.number(f64.NAN)
+    }
+    let global: jsvm::Value = p.realm.global
+    let read: jsvm::Value = try vm->get_named(mut p, global, reader)
+    return try vm->call(mut p, read, jsvm::UNDEFINED, [value])
+}
+
+fn (p: mut Page)->console_label(vm: mut jsvm::Vm, args: jsvm::Args) String!jsvm::Thrown {
+    if args.count == 0 || vm.arg(args, 0).is_undefined() {
+        return "default"
+    }
+    return try vm->to_text(mut p, vm.arg(args, 0))
+}
+
+fn (p: mut Page)->tell_console_text(vm: mut jsvm::Vm, kind: String, text: String) {
+    var one = List<jsvm::Value>.new()
+    one->push(vm->string(text))
+    p->tell_console(mut vm, kind, own one)
+}
+
+// Tells the outside of a line for the console, from the place in the script that is running.
+pub fn (p: mut Page)->tell_console(vm: mut jsvm::Vm, kind: String, args: own List<jsvm::Value>) {
+    if args.len() == 0 {
+        return
+    }
+    var text = ""
+    for i, value in args {
+        if i > 0 {
+            text->append(" ")
+        }
+        text->append(p->describe_value(mut vm, value))
+    }
+    let place: SourcePlace = p->place_here(mut vm)
+    p.told->append(args.clone())
+    p.events->push(
+        PageEvent.Console{
+            frame: p.frame,
+            kind: kind.clone(),
+            args: own args,
+            text: own text,
+            url: place.url.clone(),
+            line: place.line,
+            column: place.column,
+            worker: p.worker_number(),
+        },
+    )
+}
+
+// Where the script is that is running.
+fn (p: mut Page)->place_here(vm: mut jsvm::Vm) SourcePlace {
+    let here: jsvm::Value = vm->error(jsvm::ErrorKind.Error, "")
+    return stack_place(p->text_of(mut vm, here, "stack"), 0)
+}
+
+// Lines of the browser's own, not of a script.
+pub fn (p: mut Page)->log_error(text: String) {
+    p->log_line("error", text)
+}
+
+pub fn (p: mut Page)->warn(text: String) {
+    p->log_line("warning", text)
+}
+
+// An error at the place of a resource.
+fn (p: mut Page)->log_from(text: String, address: String) {
+    p->log_at("error", text, SourcePlace{ url: address, line: 0, column: 0 })
+}
+
+fn (p: mut Page)->log_line(kind: String, text: String) {
+    p->log_at(kind, text, SourcePlace{ url: p.url.clone(), line: 0, column: 0 })
+}
+
+fn (p: mut Page)->log_at(kind: String, text: String, place: SourcePlace) {
+    p.events->push(
+        PageEvent.Console{
+            frame: p.frame,
+            kind: kind.clone(),
+            args: List<jsvm::Value>.new(),
+            text: text.clone(),
+            url: place.url.clone(),
+            line: place.line,
+            column: place.column,
+            worker: p.worker_number(),
+        },
+    )
+}

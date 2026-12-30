@@ -1,0 +1,446 @@
+import jsvm
+import std::math
+
+// `JSON`: `stringify`, `rawJSON` and `isRawJSON`. `parse` is in json_parse.kova.
+
+pub fn install_json(vm: mut Vm) {
+    let j: Value = vm->object()
+    hidden(mut vm, vm.global(), "JSON", j)
+    method(mut vm, j, "parse", 2, json_parse)
+    method(mut vm, j, "stringify", 3, json_stringify)
+    method(mut vm, j, "rawJSON", 1, json_raw_json)
+    method(mut vm, j, "isRawJSON", 1, json_is_raw_json)
+    tag(mut vm, j, "JSON")
+}
+
+struct Writer {
+    out: Builder,
+    replacer: Value,
+    // The keys an array of them allows, when `filters`.
+    allowed: List<Key>,
+    filters: bool,
+    // What each level is indented by, at most ten units; empty for text on one line.
+    gap: List<u16>,
+    // The objects that are being written, and the keys that led to them.
+    objects: List<Value>,
+    path: List<Key>,
+}
+
+fn json_stringify(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    var w = Writer{
+        out: Builder.new(),
+        replacer: UNDEFINED,
+        allowed: List<Key>.new(),
+        filters: false,
+        gap: List<u16>.new(),
+        objects: List<Value>.new(),
+        path: List<Key>.new(),
+    }
+    let replacer: Value = vm.arg(args, 1)
+    if vm.is_callable(replacer) {
+        w.replacer = replacer
+    } else if replacer.is_object() && (try is_array_like_array(mut vm, replacer)) {
+        w.filters = true
+        w.allowed = try allowed_keys(mut vm, mut host, replacer)
+    }
+    w.gap = try gap_units(mut vm, mut host, vm.arg(args, 2))
+    let empty: Key = name_key(mut vm, "")
+    let holder: Value
+    if !w.replacer.is_undefined() {
+        holder = vm->object()
+        vm->define(holder, empty, vm.arg(args, 0), jsvm::PLAIN)
+    } else {
+        holder = UNDEFINED
+    }
+    let v: Value = try w.prepare(mut vm, mut host, holder, empty, vm.arg(args, 0))
+    if !is_written(vm, v) {
+        return UNDEFINED
+    }
+    try w->write(mut vm, mut host, empty, v)
+    return try w.out.finish(mut vm)
+}
+
+// The property list of a replacer that is an array.
+fn allowed_keys(vm: mut Vm, host: mut Host, list: Value) List<Key>!Thrown {
+    var keys = List<Key>.new()
+    var seen = Set<Key>.new()
+    let length: f64 = try length_of(mut vm, mut host, list)
+    var k: f64 = 0.0
+    for k < length {
+        let v: Value = try get_index(mut vm, mut host, list, k)
+        k += 1.0
+        let inner: Value = vm.primitive_of(v)
+        if !v.is_string() && !v.is_number() && !inner.is_string() && !inner.is_number() {
+            continue
+        }
+        let text: Value = try vm->to_string(mut host, v)
+        let key: Key = try vm->to_key(mut host, text)
+        if !seen.contains(key) {
+            seen->add(key)
+            keys->push(key)
+        }
+    }
+    return keys
+}
+
+fn gap_units(vm: mut Vm, host: mut Host, space: Value) List<u16>!Thrown {
+    var v: Value = space
+    let inner: Value = vm.primitive_of(space)
+    if inner.is_number() {
+        v = jsvm::Value.number(try vm->to_number(mut host, space))
+    } else if inner.is_string() {
+        v = try vm->to_string(mut host, space)
+    }
+    if v.is_number() {
+        let n: f64 = math::trunc(math::min(v.as_number(), 10.0))
+        if n >= 1.0 {
+            return List<u16>.filled(usize(n), 0x20)
+        }
+        return List<u16>.new()
+    }
+    var units = List<u16>.new()
+    if v.is_string() {
+        let u: jsvm::Units = vm->units(v)
+        for i in 0..<math::min(u.len(), 10) {
+            units->push(vm.unit_of(u, i))
+        }
+    }
+    return units
+}
+
+// Whether a prepared value has a text: functions, symbols and `undefined` have none.
+fn is_written(vm: Vm, v: Value) bool {
+    if v.is_object() {
+        return !vm.is_callable(v)
+    }
+    return !v.is_undefined() && !v.is_symbol()
+}
+
+// The value to write for a property: after `toJSON` and the replacer, out of its wrapper.
+fn (w: Writer).prepare(
+    vm: mut Vm,
+    host: mut Host,
+    holder: Value,
+    key: Key,
+    given: Value,
+) Value!Thrown {
+    var v: Value = given
+    if v.is_object() || v.is_bigint() {
+        let f: Value = try vm->get(mut host, v, K_TO_JSON)
+        if vm.is_callable(f) {
+            let name: Value = vm->key_value(key)
+            v = try vm->call(mut host, f, v, [name])
+        }
+    }
+    if !w.replacer.is_undefined() {
+        let name: Value = vm->key_value(key)
+        v = try vm->call(mut host, w.replacer, holder, [name, v])
+    }
+    if v.is_object() {
+        let inner: Value = vm.primitive_of(v)
+        if inner.is_number() {
+            return jsvm::Value.number(try vm->to_number(mut host, v))
+        }
+        if inner.is_string() {
+            return try vm->to_string(mut host, v)
+        }
+        if inner.is_boolean() || inner.is_bigint() {
+            return inner
+        }
+    }
+    return v
+}
+
+fn (w: mut Writer)->write(vm: mut Vm, host: mut Host, key: Key, v: Value) !Thrown {
+    if v.is_string() {
+        w.out->push_quoted(mut vm, v)
+        return
+    }
+    if v.is_number() {
+        let n: f64 = v.as_number()
+        if v.is_int() {
+            w.out->push_int(v.as_int())
+        } else if math::is_finite(n) {
+            w.out->push_ascii(number_text(n))
+        } else {
+            w.out->push_ascii("null")
+        }
+        return
+    }
+    if v.is_null() {
+        w.out->push_ascii("null")
+        return
+    }
+    if v.is_boolean() {
+        if v.as_boolean() {
+            w.out->push_ascii("true")
+        } else {
+            w.out->push_ascii("false")
+        }
+        return
+    }
+    if v.is_bigint() {
+        return vm->throw_type("Do not know how to serialize a BigInt")
+    }
+    if vm.internal_class(v) == C_RAW_JSON {
+        let text: Value = try vm->get_named(mut host, v, "rawJSON")
+        w.out->push_string(mut vm, text)
+        return
+    }
+    if w.out.len() > LONGEST {
+        return vm->throw_range("Invalid string length")
+    }
+    if vm.is_stack_low() {
+        return vm->throw_range("Maximum call stack size exceeded")
+    }
+    for i, o in w.objects {
+        if o == v {
+            return try w.circular(mut vm, mut host, i, key)
+        }
+    }
+    w.objects->push(v)
+    w.path->push(key)
+    if try is_array_like_array(mut vm, v) {
+        try w->write_array(mut vm, mut host, v)
+    } else {
+        try w->write_object(mut vm, mut host, v)
+    }
+    w.objects->pop()
+    w.path->pop()
+}
+
+// Starts a line, indented by the depth less `out_by`.
+fn (w: mut Writer)->line(out_by: usize) {
+    if w.gap.len() == 0 {
+        return
+    }
+    w.out->push_unit(0x0A)
+    for _ in 0..<(w.objects.len() - out_by) {
+        for u in w.gap {
+            w.out->push_unit(u)
+        }
+    }
+}
+
+fn (w: mut Writer)->write_array(vm: mut Vm, host: mut Host, a: Value) !Thrown {
+    let length: f64 = try length_of(mut vm, mut host, a)
+    w.out->push_unit(0x5B)
+    var k: f64 = 0.0
+    for k < length {
+        if k > 0.0 {
+            w.out->push_unit(0x2C)
+        }
+        w->line(0)
+        let key: Key = number_key(mut vm, k)
+        let given: Value = try item_at(mut vm, mut host, a, k)
+        let v: Value = try w.prepare(mut vm, mut host, a, key, given)
+        if is_written(vm, v) {
+            try w->write(mut vm, mut host, key, v)
+        } else {
+            w.out->push_ascii("null")
+        }
+        k += 1.0
+    }
+    if length > 0.0 {
+        w->line(1)
+    }
+    w.out->push_unit(0x5D)
+}
+
+fn (w: mut Writer)->write_object(vm: mut Vm, host: mut Host, o: Value) !Thrown {
+    w.out->push_unit(0x7B)
+    var written = false
+    if w.filters {
+        for key in w.allowed.clone() {
+            let given: Value = try vm->get(mut host, o, key)
+            if try w->write_pair(mut vm, mut host, o, key, given, written) {
+                written = true
+            }
+        }
+    } else {
+        for key in try string_keys(mut vm, mut host, o) {
+            let given: Value = try vm->get(mut host, o, key)
+            if try w->write_pair(mut vm, mut host, o, key, given, written) {
+                written = true
+            }
+        }
+    }
+    if written {
+        w->line(1)
+    }
+    w.out->push_unit(0x7D)
+}
+
+// Writes a pair unless its value has no text; says whether it did.
+fn (w: mut Writer)->write_pair(
+    vm: mut Vm,
+    host: mut Host,
+    o: Value,
+    key: Key,
+    given: Value,
+    follows: bool,
+) bool!Thrown {
+    let v: Value = try w.prepare(mut vm, mut host, o, key, given)
+    if !is_written(vm, v) {
+        return false
+    }
+    if follows {
+        w.out->push_unit(0x2C)
+    }
+    w->line(0)
+    let name: Value = vm->key_value(key)
+    w.out->push_quoted(mut vm, name)
+    w.out->push_unit(0x3A)
+    if w.gap.len() > 0 {
+        w.out->push_unit(0x20)
+    }
+    try w->write(mut vm, mut host, key, v)
+    return true
+}
+
+// Throws the TypeError that draws the circle from object `start` of those being written.
+fn (w: Writer).circular(vm: mut Vm, host: mut Host, start: usize, last: Key) !Thrown {
+    var text = "Converting circular structure to JSON\n    --> starting at object with constructor "
+    text->append(constructor_text(mut vm, mut host, w.objects[start]))
+    let n: usize = w.objects.len()
+    let shown_end: usize = math::min(n, start + 3)
+    var i: usize = start + 1
+    for i < shown_end {
+        text->append(
+            "\n    |     ${path_text(mut vm, w.path[i], w.objects[i - 1])} -> object with constructor ",
+        )
+        text->append(constructor_text(mut vm, mut host, w.objects[i]))
+        i += 1
+    }
+    if n > shown_end + 1 {
+        text->append("\n    |     ...")
+    }
+    i = math::max(i, n - 1)
+    for i < n {
+        text->append(
+            "\n    |     ${path_text(mut vm, w.path[i], w.objects[i - 1])} -> object with constructor ",
+        )
+        text->append(constructor_text(mut vm, mut host, w.objects[i]))
+        i += 1
+    }
+    text->append("\n    --- ${path_text(mut vm, last, w.objects[n - 1])} closes the circle")
+    return vm->throw_type(text)
+}
+
+fn path_text(vm: mut Vm, key: Key, holder: Value) String {
+    let text: String = key_text(mut vm, key)
+    if text.len() == 0 {
+        return "<anonymous>"
+    }
+    if key.is_index() && vm.is_array(holder) {
+        return "index ${text}"
+    }
+    return "property '${text}'"
+}
+
+fn constructor_text(vm: mut Vm, host: mut Host, o: Value) String {
+    let c: Value = quiet_get(mut vm, mut host, o, K_CONSTRUCTOR)
+    if c.is_object() {
+        let name: Value = quiet_get(mut vm, mut host, c, K_NAME)
+        if name.is_string() && vm.string_length(name) > 0 {
+            return "'${vm.text(name)}'"
+        }
+    }
+    return "'Object'"
+}
+
+fn (b: mut Builder)->push_int(n: i32) {
+    if n >= 0 && n < 10 {
+        b->push_unit(0x30 + u16(n))
+        return
+    }
+    b->push_ascii("${n}")
+}
+
+// Appends a string in quotes, escaped as `QuoteJSONString` does.
+fn (b: mut Builder)->push_quoted(vm: mut Vm, s: Value) {
+    b->push_unit(0x22)
+    let u: jsvm::Units = vm->units(s)
+    let n: u32 = u.len()
+    var start: u32 = 0
+    var i: u32 = 0
+    for i < n {
+        let c: u16 = vm.unit_of(u, i)
+        if c >= 0x20 && c != 0x22 && c != 0x5C && (c < 0xD800 || c > 0xDFFF) {
+            i += 1
+            continue
+        }
+        if c >= 0xD800 {
+            if c <= 0xDBFF && i + 1 < n && (vm.unit_of(u, i + 1) & 0xFC00) == 0xDC00 {
+                i += 2
+                continue
+            }
+        }
+        b->push_part(mut vm, s, u, start, i)
+        b->push_escape(c)
+        i += 1
+        start = i
+    }
+    b->push_part(mut vm, s, u, start, n)
+    b->push_unit(0x22)
+}
+
+fn (b: mut Builder)->push_escape(c: u16) {
+    match c {
+        0x08 => b->push_ascii("\\b")
+        0x09 => b->push_ascii("\\t")
+        0x0A => b->push_ascii("\\n")
+        0x0C => b->push_ascii("\\f")
+        0x0D => b->push_ascii("\\r")
+        0x22 => b->push_ascii("\\\"")
+        0x5C => b->push_ascii("\\\\")
+        _ => {
+            let digits: String = "0123456789abcdef"
+            b->push_ascii("\\u")
+            for shift in [_]u16([12, 8, 4, 0]) {
+                b->push_unit(u16(digits[usize((c >> shift) & 15)]))
+            }
+        }
+    }
+}
+
+fn json_raw_json(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let text: Value = try vm->to_string(mut host, vm.arg(args, 0))
+    let invalid = "Invalid value for JSON.rawJSON"
+    var p: Parser = new_parser(mut vm, text, false)
+    if p.bytes.len() == 0 {
+        return vm->throw_syntax(invalid)
+    }
+    match p.bytes[0] {
+        ' ', '\n', '\r', '\t', '{', '[' => return p.unexpected(mut vm, 0)
+        '"' => try p->string(mut vm)
+        '-', '0'..='9' => try p->number(mut vm)
+        't' => try p->literal(mut vm, "true", TRUE)
+        'f' => try p->literal(mut vm, "false", FALSE)
+        'n' => try p->literal(mut vm, "null", NULL)
+        _ => return p.unexpected(mut vm, 0)
+    }
+    if p.at < p.bytes.len() {
+        return vm->throw_syntax(invalid)
+    }
+    let o: Value = vm->internal_object(NULL, C_RAW_JSON, 0)
+    plain(mut vm, o, "rawJSON", text)
+    vm->close(o, true)
+    return o
+}
+
+fn json_is_raw_json(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    reads_only(mut vm)
+    return jsvm::Value.boolean(vm.internal_class(vm.arg(args, 0)) == C_RAW_JSON)
+}
+
+// `JSON.stringify(v)` for the package's own tests and tools, `undefined` for no text.
+pub fn json_text(vm: mut Vm, host: mut Host, v: Value) String {
+    let f: Value = quiet_get(mut vm, mut host, vm.global(), jsvm::Key.atom(vm->atom("JSON")))
+    let write: Value = quiet_get(mut vm, mut host, f, jsvm::Key.atom(vm->atom("stringify")))
+    let text: Value!Thrown = vm->call(mut host, write, f, [v])
+    if text.error != null || !text.is_string() {
+        return "undefined"
+    }
+    return vm.text(text)
+}

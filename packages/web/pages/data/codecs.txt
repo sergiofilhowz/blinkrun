@@ -1,0 +1,86 @@
+1 [typeof CompressionStream, CompressionStream.length, Object.getOwnProp	[object Array][\"function\",1,\"readable,writable,constructor\",\"encoding,fatal,ignoreBOM,readable,writable,constructor\",\"encoding,readable,writable,constructor\",\"readable,writable,constructor\"]
+2 new CompressionStream())	THROWS TypeError: Failed to construct 'CompressionStream': 1 argument required, but only 0 present.
+3 CompressionStream('gzip'))	THROWS TypeError: Failed to construct 'CompressionStream': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+4 new CompressionStream('x'))	THROWS TypeError: Failed to construct 'CompressionStream': Unsupported compression format: 'x'
+5 new DecompressionStream('x'))	THROWS TypeError: Failed to construct 'DecompressionStream': Unsupported compression format: 'x'
+6 new CompressionStream('brotli'))	THROWS TypeError: Failed to construct 'CompressionStream': Unsupported compression format: 'brotli'
+7 new CompressionStream('zstd'))	THROWS TypeError: Failed to construct 'CompressionStream': Unsupported compression format: 'zstd'
+8 new CompressionStream('GZIP'))	THROWS TypeError: Failed to construct 'CompressionStream': Unsupported compression format: 'GZIP'
+9 { globalThis.all = async (s) => { const r = s.getReader(); const l = [	1
+10 { const c = new CompressionStream('gzip'); return [String(c), String(c	[object Array][\"[object CompressionStream]\",\"[object ReadableStream]\",\"[object WritableStream]\",true,true,false,false]
+11 { const l = await feed(new CompressionStream('deflate'), new TextEncod	[object Array][[\"Uint8Array\",\"Uint8Array\"],\"789c\",\"hello hello hello\"]
+12 { const l = await feed(new CompressionStream('gzip'), new TextEncoder(	[object Array][\"1f8b0800000000000003\",\"hello hello hello\"]
+13 { const l = await feed(new CompressionStream('deflate-raw'), new Uint8	\"0300\"
+14 { const l = await feed(new CompressionStream('deflate')); return hex(j	\"789c030000000001\"
+15 { const l = await feed(new CompressionStream('gzip')); return hex(join	\"1f8b080000000000000303000000000000000000\"
+16 { const big = new Uint8Array(300000).map((_, i) => i * i >> 3); const 	[object Array][300000,true]
+17 { const big = new Uint8Array(300000); const l = await feed(new Compres	[object Array][600000,65536]
+18 await feed(new CompressionStream('gzip'), 'text'))	THROWS TypeError: The provided value is not of type '(ArrayBuffer or ArrayBufferView)'.
+19 await feed(new CompressionStream('gzip'), 1))	THROWS TypeError: The provided value is not of type '(ArrayBuffer or ArrayBufferView)'.
+20 await feed(new CompressionStream('gzip'), null))	THROWS TypeError: The provided value is not of type '(ArrayBuffer or ArrayBufferView)'.
+21 await feed(new CompressionStream('gzip'), new Blob(['a'])))	THROWS TypeError: The provided value is not of type '(ArrayBuffer or ArrayBufferView)'.
+22 { const c = new CompressionStream('gzip'); const w = c.writable.getWri	[object Array][\"The provided value is not of type '(ArrayBuffer or ArrayBufferView)'.\",\"The provided value is not of type '(ArrayBuffer or ArrayBufferView)'.\",\"TypeErrorThe provided value is not of type '(ArrayBuffer or ArrayBufferView)'.\"]
+23 { const l = await feed(new CompressionStream('deflate'), new DataView(	\"viewbuffer\"
+24 await feed(new DecompressionStream('gzip'), new Uint8Array([1, 2, 3]))	THROWS TypeError: The compressed data was not valid: incorrect header check.
+25 await feed(new DecompressionStream('deflate'), new Uint8Array([1, 2, 3	THROWS TypeError: The compressed data was not valid: incorrect header check.
+26 await feed(new DecompressionStream('deflate-raw'), new Uint8Array([255	THROWS TypeError: The compressed data was not valid: invalid block type.
+27 await feed(new DecompressionStream('gzip')))	THROWS TypeError: Compressed input was truncated.
+28 await feed(new DecompressionStream('deflate')))	THROWS TypeError: Compressed input was truncated.
+29 await feed(new DecompressionStream('deflate-raw')))	THROWS TypeError: Compressed input was truncated.
+30 { const l = join(await feed(new CompressionStream('deflate'), new Text	THROWS TypeError: Compressed input was truncated.
+31 { const l = join(await feed(new CompressionStream('gzip'), new TextEnc	THROWS TypeError: Compressed input was truncated.
+32 { const l = join(await feed(new CompressionStream('deflate'), new Text	THROWS TypeError: Junk found after end of compressed data.
+33 { const l = join(await feed(new CompressionStream('gzip'), new TextEnc	THROWS TypeError: Junk found after end of compressed data.
+34 { const l = join(await feed(new CompressionStream('gzip'), new TextEnc	THROWS TypeError: The compressed data was not valid: incorrect data check.
+35 { const l = join(await feed(new CompressionStream('deflate'), new Text	THROWS TypeError: The compressed data was not valid: incorrect data check.
+36 { const l = join(await feed(new CompressionStream('gzip'), new TextEnc	THROWS TypeError: The compressed data was not valid: incorrect length check.
+37 { const l = join(await feed(new CompressionStream('gzip'), new TextEnc	THROWS TypeError: Junk found after end of compressed data.
+38 { const l = join(await feed(new CompressionStream('gzip'), new TextEnc	\"bytes one by one\"
+39 await new Response(new Blob(['through a pipe']).stream().pipeThrough(n	\"through a pipe\"
+40 { const d = new DecompressionStream('gzip'); const w = d.writable.getW	\"nothing yet\"
+41 new TextDecoderStream('x'))	THROWS RangeError: Failed to construct 'TextDecoderStream': The encoding label provided ('x') is invalid.
+42 new TextDecoderStream('replacement'))	THROWS RangeError: Failed to construct 'TextDecoderStream': The encoding label provided ('replacement') is invalid.
+43 { const d = new TextDecoderStream('latin1', { fatal: true, ignoreBOM: 	[object Array][\"[object TextDecoderStream]\",\"windows-1252\",true,true,\"[object ReadableStream]\",\"[object WritableStream]\"]
+44 { const d = new TextDecoderStream(); return [d.encoding, d.fatal, d.ig	[object Array][\"utf-8\",false,false]
+45 await feed(new TextDecoderStream(), new Uint8Array([0xef, 0xbb, 0xbf, 	[object Array][\"a\",\"é\",\"😀\"]
+46 await feed(new TextDecoderStream(), new Uint8Array([0x61, 0xc3])))	[object Array][\"a\",\"�\"]
+47 await feed(new TextDecoderStream('utf-8', { fatal: true }), new Uint8A	THROWS TypeError: The encoded data was not valid.
+48 await feed(new TextDecoderStream('utf-8', { fatal: true }), new Uint8A	THROWS TypeError: The encoded data was not valid.
+49 await feed(new TextDecoderStream('utf-8', { ignoreBOM: true }), new Ui	[object Array][\"﻿a\"]
+50 await feed(new TextDecoderStream(), new Uint8Array(0), new ArrayBuffer	[object Array][\"\\u0000\"]
+51 await feed(new TextDecoderStream(), 'text'))	THROWS TypeError: The provided value is not of type '(ArrayBuffer or ArrayBufferView)'.
+52 await feed(new TextDecoderStream(), null))	THROWS TypeError: The provided value is not of type '(ArrayBuffer or ArrayBufferView)'.
+53 await feed(new TextDecoderStream('utf-16le'), new Uint8Array([0x3d]), 	[object Array][\"😀\"]
+54 { const d = new TextEncoderStream(); return [String(d), d.encoding, Te	[object Array][\"[object TextEncoderStream]\",\"utf-8\",0,0,\"[object ReadableStream]\",\"[object WritableStream]\"]
+55 (await feed(new TextEncoderStream(), 'a', '', '\\u00e9', '\\ud83d', '\\ud	[object Array][\"61\",\"c3a9\",\"f09f9880\",\"78\"]
+56 (await feed(new TextEncoderStream(), 'a\\ud83d')).map(hex))	[object Array][\"61\",\"efbfbd\"]
+57 (await feed(new TextEncoderStream(), '\\ud83d', 'a')).map(hex))	[object Array][\"efbfbd61\"]
+58 (await feed(new TextEncoderStream(), '\\ud83d', '\\ud83d', '\\ude00')).ma	[object Array][\"efbfbd\",\"f09f9880\"]
+59 (await feed(new TextEncoderStream(), '\\ude00')).map(hex))	[object Array][\"efbfbd\"]
+60 (await feed(new TextEncoderStream(), 1, null, undefined, { toString: (	[object Array][\"1\",\"null\",\"undefined\",\"o\"]
+61 await feed(new TextEncoderStream(), Symbol()))	THROWS TypeError: Cannot convert a Symbol value to a string
+62 await feed(new TextEncoderStream(), { toString() { throw new RangeErro	THROWS RangeError: mine
+63 { const c = new TextEncoderStream(); const r = c.readable.getReader();	\"why\"
+64 { const c = new CompressionStream('gzip'); const w = c.writable.getWri	THROWS Error: stop
+65 CompressionStream.prototype.readable)	THROWS TypeError: Illegal invocation
+66 Object.getOwnPropertyDescriptor(TextDecoderStream.prototype, 'encoding	THROWS TypeError: Illegal invocation
+67 [new CompressionStream('gzip').writable.getWriter().desiredSize, new T	[object Array][1,1]
+68 await feed(new DecompressionStream('gzip'), 'text'))	THROWS TypeError: The provided value is not of type '(ArrayBuffer or ArrayBufferView)'.
+69 await feed(new DecompressionStream('gzip'), new Uint8Array([31]), new 	THROWS TypeError: The compressed data was not valid: incorrect header check.
+70 await feed(new DecompressionStream('gzip'), new Uint8Array([31, 139, 7	THROWS TypeError: The compressed data was not valid: unknown compression method.
+71 await feed(new DecompressionStream('gzip'), new Uint8Array([31, 139, 8	THROWS TypeError: The compressed data was not valid: unknown header flags set.
+72 await feed(new DecompressionStream('deflate'), new Uint8Array([0x78, 0	THROWS TypeError: The compressed data was not valid: incorrect header check.
+73 await feed(new DecompressionStream('deflate'), new Uint8Array([0x77, 0	THROWS TypeError: The compressed data was not valid: unknown compression method.
+74 await feed(new DecompressionStream('deflate'), new Uint8Array([0x98, 0	THROWS TypeError: The compressed data was not valid: incorrect header check.
+75 await feed(new DecompressionStream('deflate-raw'), new Uint8Array([3, 	THROWS TypeError: Junk found after end of compressed data.
+76 await feed(new DecompressionStream('deflate-raw'), new Uint8Array([1, 	THROWS TypeError: The compressed data was not valid: invalid stored block lengths.
+77 await feed(new DecompressionStream('deflate-raw'), new Uint8Array([0x0	THROWS TypeError: The compressed data was not valid: invalid distance too far back.
+78 await feed(new DecompressionStream('deflate-raw'), unhex('4b040200')))	[object Array][{\"0\":97,\"1\":97,\"2\":97,\"3\":97}]
+79 await feed(new DecompressionStream('deflate-raw'), new Uint8Array([0xf	THROWS TypeError: The compressed data was not valid: too many length or distance symbols.
+80 await feed(new DecompressionStream('deflate-raw'), new Uint8Array([5, 	THROWS TypeError: Compressed input was truncated.
+81 { const d = new DecompressionStream('gzip'); return (await feed(d, unh	THROWS TypeError: The compressed data was not valid: header crc mismatch.
+82 { const d = new DecompressionStream('gzip'); return (await feed(d, unh	0
+83 await feed(new TextDecoderStream(), new Blob(['a'])))	THROWS TypeError: The provided value is not of type '(ArrayBuffer or ArrayBufferView)'.
+84 await feed(new TextDecoderStream('utf-8', { fatal: 'yes' }), new Uint8	[object Array][\"A\"]
+85 new TextDecoderStream('utf-8', 5))	THROWS TypeError: Failed to construct 'TextDecoderStream': The provided value is not of type 'TextDecoderOptions'.
+86 new CompressionStream(Symbol()))	THROWS TypeError: Failed to construct 'CompressionStream': Cannot convert a Symbol value to a string

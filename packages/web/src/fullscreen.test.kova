@@ -1,0 +1,59 @@
+import css
+import jsvm
+import std::testing
+
+const FULLSCREEN_KINDS: String = "fullscreenchange fullscreenerror"
+
+// What Chromium 145 told for the same pages: `testdata/input/fullscreen.jsonl` has more of them.
+
+test "an element fills the page and goes back" {
+    var s = Stage.of("<button id=o>o</button><div id=a style=\"width:50px\">a</div>")
+    let a: jsvm::Value = s->node("a")
+    let o: jsvm::Value = s->node("o")
+    let document: jsvm::Value = s->global("document")
+    s->log(FULLSCREEN_KINDS)
+    // Nobody did anything yet.
+    let refused: jsvm::Value = s->call(a, "requestFullscreen", [])
+    testing::expect(s->rejected(refused) == "TypeError: Permissions check failed")
+    s->frame()
+    testing::expect(s->told() == "fullscreenerror a")
+    s.tab.page->note_use()
+    s->call(a, "requestFullscreen", [])
+    testing::expect(s->get(document, "fullscreenElement").is_null())
+    s->run_all()
+    testing::expect(s->shown(document, "fullscreen") == "true")
+    testing::expect(s->told() == "")
+    s->frame()
+    testing::expect(s->told() == "fullscreenchange a")
+    let rect: jsvm::Value = s->call(a, "getBoundingClientRect", [])
+    let width: jsvm::Value = s->global("innerWidth")
+    testing::expect(s->shown(rect, "width") == s->show(width))
+    // What is around it is out of reach.
+    s->call(o, "focus", [])
+    testing::expect(s->active() != "o")
+    s->call(document, "exitFullscreen", [])
+    s->run_all()
+    s->frame()
+    testing::expect(s->told() == "fullscreenchange a")
+    testing::expect(s->get(document, "fullscreenElement").is_null())
+    testing::expect(s.tab.page.top_layer.len() == 0)
+}
+
+test "an element that fills the page leaves it" {
+    var s = Stage.of("<div id=a><div id=b>b</div></div>")
+    let a: jsvm::Value = s->node("a")
+    let b: jsvm::Value = s->node("b")
+    s.tab.page->note_use()
+    s->call(a, "requestFullscreen", [])
+    s->run_all()
+    s.tab.page->note_use()
+    s->call(b, "requestFullscreen", [])
+    s->run_all()
+    testing::expect(s.tab.page.fullscreen_node() == s.id("b"))
+    testing::expect(s.tab.page.has_state(s.id("a"), css::STATE_FULLSCREEN))
+    s->call(b, "remove", [])
+    s->run_all()
+    testing::expect(s.tab.page.fullscreen_node() == 0)
+    testing::expect(s.tab.page.top_layer.len() == 0)
+    testing::expect(!s.tab.page.has_state(s.id("a"), css::STATE_FULLSCREEN))
+}

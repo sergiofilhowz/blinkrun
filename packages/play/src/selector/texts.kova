@@ -1,0 +1,461 @@
+import dom
+import dom::names
+import play::aria
+import play::pattern
+import play::syntax
+import std
+import text::unicode
+import text::utf16
+import web
+
+// The text of every element of a document, for the locators that look for it. Playwright gathers a
+// string for each element; here all of them are stretches of one string, in tree order with white
+// space folded, so that a text is looked for once, whatever the number of elements.
+
+pub const NOWHERE: u32 = 0xFFFFFFFF
+
+struct Stretch {
+    from: u32,
+    end: u32,
+    // The same in `lower`.
+    lower_from: u32,
+    lower_end: u32,
+    // Whether the element's text never counts: a script, a style, something of the head.
+    mute: bool,
+    // The place of the node when shadow trees follow the children of their host.
+    order: u32,
+}
+
+const NO_STRETCH: Stretch = Stretch{
+    from: NOWHERE,
+    end: 0,
+    lower_from: 0,
+    lower_end: 0,
+    mute: false,
+    order: NOWHERE,
+}
+
+pub struct Texts {
+    folded: String,
+    lower: String,
+    // By node.
+    stretches: List<Stretch>,
+    count: u32,
+}
+
+pub fn Texts.new() Texts {
+    return Texts{ folded: "", lower: "", stretches: List<Stretch>.new(), count: 0 }
+}
+
+pub fn (t: mut Texts)->reset(node_count: usize) {
+    t.folded->clear()
+    t.lower->clear()
+    t.stretches = List<Stretch>.filled(node_count, NO_STRETCH)
+    t.count = 0
+}
+
+// `text` in lower case, a character at a time: the same whatever stands around it, unlike
+// `toLowerCase` for a sigma.
+pub fn push_lower(out: mut String, code_point: u32) {
+    if code_point == 0x130 {
+        out->append("i\u{307}")
+        return
+    }
+    utf16::push_text(mut out, unicode::simple_lower(code_point))
+}
+
+pub fn lower_each(text: String) String {
+    var out: String = ""
+    let bytes: []u8 = text.bytes()
+    var i: usize = 0
+    for i < bytes.len() {
+        let next: utf16::Decoded = utf16::decode_at(bytes, i)
+        push_lower(mut out, next.code_point)
+        i += usize(next.length)
+    }
+    return out
+}
+
+fn (t: mut Texts)->add(text: String) {
+    let bytes: []u8 = text.bytes()
+    var i: usize = 0
+    for i < bytes.len() {
+        let b: u8 = bytes[i]
+        if b > 32 && b < 0x80 {
+            t.folded->push(b)
+            if b >= 65 && b <= 90 {
+                t.lower->push(b + 32)
+            } else {
+                t.lower->push(b)
+            }
+            i += 1
+            continue
+        }
+        let space: usize = syntax::space_length(bytes, i)
+        if space > 0 {
+            if t.folded.len() > 0 && t.folded[t.folded.len() - 1] != 32 {
+                t.folded->push(32)
+                t.lower->push(32)
+            }
+            i += space
+            continue
+        }
+        let hidden: usize = syntax::invisible_length(bytes, i)
+        if hidden > 0 {
+            i += hidden
+            continue
+        }
+        let next: utf16::Decoded = utf16::decode_at(bytes, i)
+        let length: usize = usize(next.length)
+        t.folded->append(text[i..<(i + length)])
+        push_lower(mut t.lower, next.code_point)
+        i += length
+    }
+}
+
+pub fn is_mute(d: dom::Dom, node: dom::NodeId) bool {
+    if d.node(node).namespace != dom::Namespace.Html {
+        return false
+    }
+    let tag: dom::Atom = d.node(node).name
+    return tag == names::SCRIPT || tag == names::NOSCRIPT || tag == names::STYLE
+}
+
+// The value a button of `input` shows, null for all else.
+fn button_text(look: web::Look, node: dom::NodeId) ?String {
+    let d: dom::Dom = look.tree()
+    if !d.is_html(node, names::INPUT) {
+        return null
+    }
+    let kind: aria::InputType = aria::input_type(d, node)
+    if kind == aria::InputType.Submit || kind == aria::InputType.Button {
+        return look.value(node)
+    }
+    return null
+}
+
+fn (t: mut Texts)->visit(look: web::Look, node: dom::NodeId, muted: bool) {
+    let d: dom::Dom = look.tree()
+    let order: u32 = t.count
+    t.count += 1
+    let mute: bool = (
+        muted
+        || is_mute(d, node)
+        || (
+            d.is_html(node, names::HEAD)
+            && d.node(node).document == d.node(d.parent_element(node)).parent
+        )
+    )
+    let from: usize = t.folded.len()
+    let lower_from: usize = t.lower.len()
+    let shown: ?String = button_text(look, node)
+    if shown != null && !mute {
+        t->add(shown)
+    }
+    var child: dom::NodeId = d.node(node).first_child
+    for child != 0 {
+        match d.node(child).kind {
+            dom::NodeKind.Element => t->visit(look, child, mute)
+            dom::NodeKind.Text => {
+                if !mute && shown == null {
+                    t->add(d.node(child).data)
+                }
+            }
+            _ => {}
+        }
+        child = d.node(child).next
+    }
+    let shadow: dom::NodeId = d.node(node).shadow
+    if shadow != 0 {
+        t->visit(look, shadow, mute)
+    }
+    t.stretches[usize(node)] = Stretch{
+        from: u32(from),
+        end: u32(t.folded.len()),
+        lower_from: u32(lower_from),
+        lower_end: u32(t.lower.len()),
+        mute: mute,
+        order: order,
+    }
+}
+
+// Reads the tree that holds `node`, once.
+pub fn (t: mut Texts)->know(look: web::Look, node: dom::NodeId) {
+    if t.stretches[usize(node)].order != NOWHERE {
+        return
+    }
+    let d: dom::Dom = look.tree()
+    var top: dom::NodeId = d.root(node)
+    for d.node(top).kind == dom::NodeKind.ShadowRoot && d.node(top).host != 0 {
+        top = d.root(d.node(top).host)
+    }
+    // Nothing runs on from another tree.
+    if t.folded.len() > 0 {
+        t.folded->push(10)
+        t.lower->push(10)
+    }
+    t->visit(look, top, false)
+}
+
+pub fn (t: Texts).order_of(node: dom::NodeId) u32 {
+    return t.stretches[usize(node)].order
+}
+
+pub fn (t: Texts).is_mute(node: dom::NodeId) bool {
+    return t.stretches[usize(node)].mute
+}
+
+// Playwright's `elementText(node).normalized`.
+pub fn (t: Texts).text_of(node: dom::NodeId) String in t {
+    let s: Stretch = t.stretches[usize(node)]
+    var from: usize = usize(s.from)
+    var end: usize = usize(s.end)
+    if from < end && t.folded[from] == 32 {
+        from += 1
+    }
+    if from < end && t.folded[end - 1] == 32 {
+        end -= 1
+    }
+    return t.folded[from..<end]
+}
+
+// `elementText(node).full`: the text as it is, for regular expressions.
+pub fn append_full_text(look: web::Look, node: dom::NodeId, out: mut String) {
+    let d: dom::Dom = look.tree()
+    if is_mute(d, node) {
+        return
+    }
+    let shown: ?String = button_text(look, node)
+    if shown != null {
+        out->append(shown)
+        return
+    }
+    var child: dom::NodeId = d.node(node).first_child
+    for child != 0 {
+        match d.node(child).kind {
+            dom::NodeKind.Element => append_full_text(look, child, mut out)
+            dom::NodeKind.Text => out->append(d.node(child).data)
+            _ => {}
+        }
+        child = d.node(child).next
+    }
+    let shadow: dom::NodeId = d.node(node).shadow
+    if shadow != 0 {
+        append_full_text(look, shadow, mut out)
+    }
+}
+
+// ---- matchers -------------------------------------------------------------------------
+
+pub enum TextKind implements std::Equality {
+    // Part of the text, whatever the case.
+    Lax,
+    // All of the text.
+    Whole,
+    // All of one run of text nodes of the element itself: the quoted `text="…"`.
+    OwnRun,
+    Regex,
+}
+
+pub struct TextMatcher {
+    pub kind: TextKind,
+    // Folded; in lower case for `Lax`.
+    expected: String,
+    pattern: ?pattern::Pattern,
+}
+
+pub enum TextMatch implements std::Equality {
+    None,
+    Itself,
+    WithChildren,
+}
+
+pub fn TextMatcher.of(kind: TextKind, text: String) TextMatcher {
+    let folded: String = syntax::fold_spaces(text)
+    if kind == TextKind.Lax {
+        return TextMatcher{ kind: kind, expected: lower_each(folded), pattern: null }
+    }
+    return TextMatcher{ kind: kind, expected: own folded, pattern: null }
+}
+
+pub fn TextMatcher.regex(source: String, flags: String) TextMatcher!syntax::SelectorError {
+    let compiled: pattern::Pattern!pattern::PatternError = pattern::compile(source, flags)
+    if compiled.error != null {
+        return syntax::SelectorError{ message: "SyntaxError: ${compiled.error}" }
+    }
+    return TextMatcher{ kind: TextKind.Regex, expected: "", pattern: own compiled }
+}
+
+// `'it\'s'` without its quotes and backslashes.
+fn unquote(text: String) String {
+    var out: String = ""
+    let bytes: []u8 = text.bytes()
+    var i: usize = 1
+    for i + 1 < bytes.len() {
+        if bytes[i] == 92 && i + 2 < bytes.len() {
+            i += 1
+        }
+        out->push(bytes[i])
+        i += 1
+    }
+    return out
+}
+
+// Playwright's `createTextMatcher`. `internal`: the body is JSON with an `i` or an `s` behind it.
+pub fn TextMatcher.parse(body: String, internal: bool) TextMatcher!syntax::SelectorError {
+    if body.starts_with("/") {
+        let last: ?usize = body.last_index_of("/")
+        if last != null && last > 0 {
+            return try TextMatcher.regex(body[1..<last], body[(last + 1)..])
+        }
+    }
+    let n: usize = body.len()
+    if n > 1 && (body[0] == 34 || body[0] == 39) && body[n - 1] == body[0] {
+        if !internal {
+            return TextMatcher.of(TextKind.OwnRun, unquote(body))
+        }
+        let read: ?syntax::JsonString = syntax::read_json(body, 0)
+        if read != null {
+            return TextMatcher.of(TextKind.Whole, read.text)
+        }
+    }
+    if internal && n > 2 && body[0] == 34 && body[n - 2] == 34 {
+        let read: ?syntax::JsonString = syntax::read_json(body, 0)
+        if read != null && body[n - 1] == 105 {
+            return TextMatcher.of(TextKind.Lax, read.text)
+        }
+        if read != null && body[n - 1] == 115 {
+            return TextMatcher.of(TextKind.Whole, read.text)
+        }
+    }
+    return TextMatcher.of(TextKind.Lax, body)
+}
+
+// Whether a text that is no element's fits, such as `aria-label`.
+pub fn (m: TextMatcher).fits_text(text: String) bool {
+    match m.kind {
+        TextKind.Regex => {
+            let pattern: ?pattern::Pattern = m.pattern
+            return pattern != null && pattern.found_in(text)
+        }
+        TextKind.Lax => {
+            return m.expected == "" || lower_each(syntax::fold_spaces(text)).contains(m.expected)
+        }
+        _ => return syntax::fold_spaces(text) == m.expected
+    }
+}
+
+// Where a text stands in `Texts.lower`: made once for a query over many elements.
+pub struct Finds {
+    matcher_length: usize,
+    places: List<u32>,
+}
+
+pub fn (t: Texts).find(m: TextMatcher) Finds {
+    var places = List<u32>.new()
+    if m.kind == TextKind.Lax && m.expected != "" {
+        var from: usize = 0
+        for {
+            let at: ?usize = t.lower[from..].index_of(m.expected)
+            if at == null {
+                break
+            }
+            places->push(u32(from + at))
+            from += at + 1
+        }
+    }
+    return Finds{ matcher_length: m.expected.len(), places: own places }
+}
+
+// False: no element at all fits.
+pub fn (f: Finds).may_match(m: TextMatcher) bool {
+    return m.kind != TextKind.Lax || m.expected == "" || f.places.len() > 0
+}
+
+fn (f: Finds).any_in(from: u32, end: u32) bool {
+    var low: usize = 0
+    var high: usize = f.places.len()
+    for low < high {
+        let middle: usize = (low + high) / 2
+        if f.places[middle] < from {
+            low = middle + 1
+        } else {
+            high = middle
+        }
+    }
+    return low < f.places.len() && usize(f.places[low]) + f.matcher_length <= usize(end)
+}
+
+// Whether the text of an element, or of a shadow root, fits. `finds` is of the same matcher.
+pub fn (t: Texts).fits(look: web::Look, node: dom::NodeId, m: TextMatcher, finds: Finds) bool {
+    let s: Stretch = t.stretches[usize(node)]
+    match m.kind {
+        TextKind.Lax => return m.expected == "" || finds.any_in(s.lower_from, s.lower_end)
+        TextKind.Whole => return t.text_of(node) == m.expected
+        TextKind.OwnRun => return own_run_fits(look, node, m.expected)
+        TextKind.Regex => {
+            var full: String = ""
+            if !s.mute {
+                append_full_text(look, node, mut full)
+            }
+            return m.fits_text(full)
+        }
+    }
+}
+
+// Playwright's `immediate`: the runs of text between the elements among the children.
+fn own_run_fits(look: web::Look, node: dom::NodeId, expected: String) bool {
+    let d: dom::Dom = look.tree()
+    let shown: ?String = button_text(look, node)
+    if shown != null {
+        return syntax::fold_spaces(shown) == expected
+    }
+    var run: String = ""
+    var found: bool = false
+    var child: dom::NodeId = d.node(node).first_child
+    for child != 0 {
+        match d.node(child).kind {
+            dom::NodeKind.Text => run->append(d.node(child).data)
+            dom::NodeKind.Comment => {}
+            _ => {
+                if run != "" {
+                    found = true
+                    if syntax::fold_spaces(run) == expected {
+                        return true
+                    }
+                    run->clear()
+                }
+            }
+        }
+        child = d.node(child).next
+    }
+    if run != "" {
+        return syntax::fold_spaces(run) == expected
+    }
+    return !found && expected == ""
+}
+
+// `elementMatchesText`: whether the element fits, and whether a child of it does too.
+pub fn (t: Texts).match_of(
+    look: web::Look,
+    node: dom::NodeId,
+    m: TextMatcher,
+    finds: Finds,
+) TextMatch {
+    if t.is_mute(node) || !t.fits(look, node, m, finds) {
+        return TextMatch.None
+    }
+    let d: dom::Dom = look.tree()
+    var child: dom::NodeId = d.first_element(node)
+    for child != 0 {
+        if t.fits(look, child, m, finds) {
+            return TextMatch.WithChildren
+        }
+        child = d.next_element(child)
+    }
+    let shadow: dom::NodeId = d.node(node).shadow
+    if shadow != 0 && t.fits(look, shadow, m, finds) {
+        return TextMatch.WithChildren
+    }
+    return TextMatch.Itself
+}

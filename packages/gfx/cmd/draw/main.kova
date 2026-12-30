@@ -1,0 +1,765 @@
+// Draws pictures from a script on standard input, a command a line, as `oracle/canvas.py` writes
+// them, so that the same picture can be drawn on a canvas of Chromium's. `out <file>` writes the px
+// as R, G, B, A, premultiplied.
+
+import gfx
+import gfx::raster
+import std
+import std::fs
+import std::math
+import std::mem
+import std::stderr
+
+struct Words {
+    all: List<String>,
+    at: usize,
+}
+
+fn (w: mut Words)->text() String in w {
+    w.at += 1
+    if w.at > w.all.len() {
+        return ""
+    }
+    return w.all[w.at - 1]
+}
+
+fn (w: mut Words)->number() f32 {
+    return f32.parse(w->text()) ?? 0.0
+}
+
+fn (w: mut Words)->color() gfx::Color {
+    let r: f32 = w->number() / 255.0
+    let g: f32 = w->number() / 255.0
+    let b: f32 = w->number() / 255.0
+    return gfx::Color{ r: r, g: g, b: b, a: w->number() }
+}
+
+fn (w: mut Words)->point() raster::Point {
+    let x: f32 = w->number()
+    return raster::Point{ x: x, y: w->number() }
+}
+
+fn (w: mut Words)->rect() raster::Rect {
+    let x: f32 = w->number()
+    let y: f32 = w->number()
+    let right: f32 = x + w->number()
+    return raster::Rect{ left: x, top: y, right: right, bottom: y + w->number() }
+}
+
+fn (w: mut Words)->round_rect() raster::RoundRect {
+    var r: raster::RoundRect = raster::RoundRect.plain(w->rect())
+    for i in 0..<4 {
+        r.x[i] = w->number()
+        r.y[i] = w->number()
+    }
+    return r.fitted()
+}
+
+fn (w: mut Words)->quality() gfx::Quality {
+    match w->text() {
+        "nearest" => return gfx::Quality.Nearest
+        "medium" => return gfx::Quality.Medium
+        "high" => return gfx::Quality.High
+        _ => return gfx::Quality.Low
+    }
+}
+
+fn read_picture(path: String, io: std::Io) gfx::Surface!std::IoError {
+    var reader = try fs::FileReader.open(path, io)
+    let file: String = try reader->read_all(1 << 28, io)
+    return gfx::decode(file.bytes()) ?? gfx::Surface.new(1, 1)
+}
+
+// Width, cap, join, limit of miters, offset of the dashes, then the dashes.
+fn (w: mut Words)->stroke() raster::Stroke {
+    var out = raster::Stroke{ width: w->number(), .. }
+    match w->text() {
+        "round" => out.cap = raster::Cap.Round
+        "square" => out.cap = raster::Cap.Square
+        _ => {}
+    }
+    match w->text() {
+        "round" => out.join = raster::Join.Round
+        "bevel" => out.join = raster::Join.Bevel
+        _ => {}
+    }
+    out.miter = w->number()
+    out.dash_offset = w->number()
+    for w.at < w.all.len() {
+        out.dashes->push(w->number())
+    }
+    return out
+}
+
+fn (w: mut Words)->matrix() raster::Matrix {
+    let a: f32 = w->number()
+    let b: f32 = w->number()
+    let c: f32 = w->number()
+    let d: f32 = w->number()
+    let e: f32 = w->number()
+    return raster::Matrix{ a: a, b: b, c: c, d: d, e: e, f: w->number() }
+}
+
+fn (w: mut Words)->rule() raster::FillRule {
+    if w->text() == "evenodd" {
+        return raster::FillRule.EvenOdd
+    }
+    return raster::FillRule.NonZero
+}
+
+fn blend_of(name: String) gfx::Blend {
+    match name {
+        "source-in" => return gfx::Blend.SourceIn
+        "source-out" => return gfx::Blend.SourceOut
+        "source-atop" => return gfx::Blend.SourceAtop
+        "destination-over" => return gfx::Blend.DestinationOver
+        "destination-in" => return gfx::Blend.DestinationIn
+        "destination-out" => return gfx::Blend.DestinationOut
+        "destination-atop" => return gfx::Blend.DestinationAtop
+        "lighter" => return gfx::Blend.Plus
+        "copy" => return gfx::Blend.Source
+        "xor" => return gfx::Blend.Xor
+        "multiply" => return gfx::Blend.Multiply
+        "screen" => return gfx::Blend.Screen
+        "overlay" => return gfx::Blend.Overlay
+        "darken" => return gfx::Blend.Darken
+        "lighten" => return gfx::Blend.Lighten
+        "color-dodge" => return gfx::Blend.ColorDodge
+        "color-burn" => return gfx::Blend.ColorBurn
+        "hard-light" => return gfx::Blend.HardLight
+        "soft-light" => return gfx::Blend.SoftLight
+        "difference" => return gfx::Blend.Difference
+        "exclusion" => return gfx::Blend.Exclusion
+        "hue" => return gfx::Blend.Hue
+        "saturation" => return gfx::Blend.Saturation
+        "color" => return gfx::Blend.Color
+        "luminosity" => return gfx::Blend.Luminosity
+        _ => return gfx::Blend.SourceOver
+    }
+}
+
+fn (w: mut Words)->gradient() gfx::Gradient {
+    let kind: String = w->text().clone()
+    let shape: gfx::GradientShape
+    if kind == "linear" {
+        let from: raster::Point = w->point()
+        shape = gfx::GradientShape.Linear{ from: from, to: w->point() }
+    } else if kind == "radial" {
+        let from: raster::Point = w->point()
+        let radius: f32 = w->number()
+        let to: raster::Point = w->point()
+        shape = gfx::GradientShape.Radial{
+            from: from,
+            from_radius: radius,
+            to: to,
+            to_radius: w->number(),
+        }
+    } else {
+        let start: f32 = w->number()
+        shape = gfx::GradientShape.Conic{ center: w->point(), start: start }
+    }
+    let spread: String = w->text().clone()
+    var out = gfx::Gradient{
+        shape: shape,
+        stops: List<gfx::Stop>.new(),
+        spread: gfx::Spread.Pad,
+        premultiplied: false,
+        matrix: raster::Matrix{ .. },
+    }
+    if spread == "repeat" {
+        out.spread = gfx::Spread.Repeat
+    }
+    out.premultiplied = w->text() == "premultiplied"
+    for w.at < w.all.len() {
+        let at: f32 = w->number()
+        out.stops->push(gfx::Stop{ at: at, color: w->color() })
+    }
+    return out
+}
+
+// `plain` takes the filters given before it.
+fn channel_of(name: String) gfx::Channel {
+    match name {
+        "R" => return gfx::Channel.Red
+        "G" => return gfx::Channel.Green
+        "B" => return gfx::Channel.Blue
+        _ => return gfx::Channel.Alpha
+    }
+}
+
+fn (w: mut Words)->node(filters: mut List<gfx::Filter>, pictures: []gfx::Surface) gfx::FilterNode {
+    let kind: String = w->text().clone()
+    let linear: bool = w->number() != 0.0
+    let region: raster::Rect = w->rect()
+    var inputs = List<gfx::FilterInput>.new()
+    for _ in 0..<usize(w->number()) {
+        let at: f32 = w->number()
+        if at < 0.0 {
+            inputs->push(gfx::FilterInput.Source)
+        } else {
+            inputs->push(gfx::FilterInput.Node{ at: u32(at) })
+        }
+    }
+    let does: gfx::Primitive
+    match kind {
+        "offset" => does = gfx::Primitive.Offset{ dx: w->number(), dy: w->number() }
+        "merge" => does = gfx::Primitive.Merge
+        "blend" => does = gfx::Primitive.Blend{ mode: blend_of(w->text()) }
+        "arithmetic" => {
+            does = gfx::Primitive.Arithmetic{
+                k: [w->number(), w->number(), w->number(), w->number()],
+            }
+        }
+        "flood" => does = gfx::Primitive.Flood{ color: w->color() }
+        "morphology" => {
+            does = gfx::Primitive.Morphology{
+                x: w->number(),
+                y: w->number(),
+                grows: w->number() != 0.0,
+            }
+        }
+        "tile" => does = gfx::Primitive.Tile{ part: w->rect() }
+        // image left top width height left top width height: from that part of the last picture
+        "image" => {
+            does = gfx::Primitive.Image{
+                picture: pictures[pictures.len() - 1].clone(),
+                from: w->rect(),
+                to: w->rect(),
+            }
+        }
+        "displace" => {
+            does = gfx::Primitive.Displace{
+                scale: w->number(),
+                x: channel_of(w->text()),
+                y: channel_of(w->text()),
+            }
+        }
+        // convolve columns rows divisor bias x y edges keeps numbers…
+        "convolve" => {
+            let columns: u32 = u32(w->number())
+            let rows: u32 = u32(w->number())
+            let divisor: f32 = w->number()
+            let bias: f32 = w->number()
+            let target_x: u32 = u32(w->number())
+            let target_y: u32 = u32(w->number())
+            let edges: gfx::KernelEdge
+            match w->text() {
+                "duplicate" => edges = gfx::KernelEdge.Duplicate
+                "wrap" => edges = gfx::KernelEdge.Wrap
+                _ => edges = gfx::KernelEdge.None
+            }
+            let keeps: bool = w->number() != 0.0
+            var kernel = List<f32>.new()
+            for _ in 0..<(columns * rows) {
+                kernel->push(w->number())
+            }
+            does = gfx::Primitive.Convolve{
+                columns: columns,
+                rows: rows,
+                kernel: own kernel,
+                divisor: divisor,
+                bias: bias,
+                target_x: target_x,
+                target_y: target_y,
+                edges: edges,
+                keeps_alpha: keeps,
+            }
+        }
+        // light r g b a scale constant exponent (0 scatters) distant azimuth elevation
+        // | point x y z | spot x y z x y z exponent cone (0 for none)
+        "light" => {
+            let color: gfx::Color = w->color()
+            let surface_scale: f32 = w->number()
+            let constant: f32 = w->number()
+            var exponent: ?f32 = w->number()
+            if exponent == 0.0 {
+                exponent = null
+            }
+            let from: gfx::LightSource
+            match w->text() {
+                "distant" => {
+                    from = gfx::LightSource.Distant{ azimuth: w->number(), elevation: w->number() }
+                }
+                "point" => {
+                    from = gfx::LightSource.Point{ at: [w->number(), w->number(), w->number()] }
+                }
+                _ => {
+                    let at: [3]f32 = [w->number(), w->number(), w->number()]
+                    let to: [3]f32 = [w->number(), w->number(), w->number()]
+                    let focus: f32 = w->number()
+                    var cone: ?f32 = w->number()
+                    if cone == 0.0 {
+                        cone = null
+                    }
+                    from = gfx::LightSource.Spot{ at: at, to: to, exponent: focus, cone: cone }
+                }
+            }
+            does = gfx::Primitive.Light{
+                from: from,
+                color: color,
+                surface_scale: surface_scale,
+                constant: constant,
+                exponent: exponent,
+            }
+        }
+        _ => {
+            let list: List<gfx::Filter> = mem::replace(mut filters, List<gfx::Filter>.new())
+            does = gfx::Primitive.Plain{ filters: own list }
+        }
+    }
+    return gfx::FilterNode{ does: own does, inputs: own inputs, region: region, linear: linear }
+}
+
+fn (w: mut Words)->filter() gfx::Filter {
+    let kind: String = w->text().clone()
+    let by: f32 = w->number()
+    match kind {
+        "blur" => return gfx::Filter.Blur{ x: by, y: by }
+        "brightness" => return gfx::Filter.brightness(by)
+        "contrast" => return gfx::Filter.contrast(by)
+        "invert" => return gfx::Filter.invert(by)
+        "saturate" => return gfx::Filter.saturate(by)
+        "grayscale" => return gfx::Filter.grayscale(by)
+        "sepia" => return gfx::Filter.sepia(by)
+        "hue" => return gfx::Filter.hue_rotate(by)
+        // slope intercept, each for red, green, blue and alpha
+        "slopes" => {
+            var lines: [8]f32 = [8]f32.filled(0.0)
+            lines[0] = by
+            for i in 1..<8 {
+                lines[i] = w->number()
+            }
+            return gfx::Filter.Table{
+                r: sloped(lines[0], lines[1]),
+                g: sloped(lines[2], lines[3]),
+                b: sloped(lines[4], lines[5]),
+                a: sloped(lines[6], lines[7]),
+            }
+        }
+        // The 20 numbers of feColorMatrix.
+        "colors" => {
+            var m: [20]f32 = [20]f32.filled(0.0)
+            m[0] = by
+            for i in 1..<20 {
+                m[i] = w->number()
+            }
+            return gfx::Filter.Matrix{ m: m }
+        }
+        // Any number after these two.
+        "tolinear" => return gfx::Filter.ToLinear
+        "fromlinear" => return gfx::Filter.FromLinear
+        "luma" => return gfx::Filter.Luma
+        // x y octaves seed fractal stitched left top width height, 0 or 1 for yes or no
+        "noise" => {
+            let y: f32 = w->number()
+            let octaves: u32 = u32(w->number())
+            let seed: f32 = w->number()
+            let fractal: bool = w->number() != 0.0
+            let stitched: bool = w->number() != 0.0
+            return gfx::Filter.Noise{
+                x: by,
+                y: y,
+                octaves: octaves,
+                seed: seed,
+                fractal: fractal,
+                region: w->rect(),
+                stitched: stitched,
+            }
+        }
+        // left top width height
+        "crop" => {
+            let y: f32 = w->number()
+            let width: f32 = w->number()
+            return gfx::Filter.Crop{
+                region: raster::Rect{
+                    left: by,
+                    top: y,
+                    right: by + width,
+                    bottom: y + w->number(),
+                },
+            }
+        }
+        "opacity" => return gfx::Filter.Opacity{ by: by }
+        _ => {
+            let dy: f32 = w->number()
+            let sigma: f32 = w->number()
+            return gfx::Filter.DropShadow{
+                dx: by,
+                dy: dy,
+                sigma: sigma,
+                color: w->color(),
+                only: false,
+            }
+        }
+    }
+}
+
+// As Blink fills the table of a linear function: what is behind the point is cut off.
+fn sloped(slope: f32, intercept: f32) [256]u8 {
+    var out: [256]u8 = [256]u8.filled(0)
+    for i in 0..<256 {
+        out[i] = u8(math::clamp(f64(slope) * f64(i) + 255.0 * f64(intercept), 0.0, 255.0))
+    }
+    return out
+}
+
+fn main(args: []String, io: std::Io) !std::IoError {
+    let dir: String
+    if args.len() > 1 {
+        dir = args[1].clone()
+    } else {
+        dir = "/usr/share/fonts"
+    }
+    var fonts = try gfx::FontSystem.open([dir], io)
+    var images = List<u32>.new()
+    var pictures = List<gfx::Surface>.new()
+    var input = std::BufferedReader<fs::FileReader>.new(try fs::FileReader.open("/dev/stdin", io))
+    let scope: u32 = fonts->add_scope()
+    // For `text-rendering: geometricPrecision`.
+    var precise: bool = false
+    var blur: f32 = 0.0
+    var text_stroke: f32 = 0.0
+    var soft: f32 = 0.0
+    var filters = List<gfx::Filter>.new()
+    var nodes = List<gfx::FilterNode>.new()
+    var bounds: ?raster::Rect = null
+    var painter = gfx::Painter.new(1, 1)
+    var paint = gfx::Paint.solid(gfx::BLACK)
+    var path = raster::Path.new()
+    for let line = try input->read_line(1 << 20, io) {
+        var w = Words{ all: List<String>.new(), at: 0 }
+        for word in line.split(" ") {
+            if word.trim().len() > 0 {
+                w.all->push(word.trim().clone())
+            }
+        }
+        let name: String = w->text().clone()
+        match name {
+            "size" => {
+                let width: u32 = u32(w->number())
+                painter = gfx::Painter.new(width, u32(w->number()))
+                paint = gfx::Paint.solid(gfx::BLACK)
+            }
+            "color" => {
+                paint.color = w->color()
+                paint.shader = 0
+            }
+            "gradient" => {
+                paint.color = gfx::BLACK
+                paint.shader = painter->add_gradient(w->gradient())
+            }
+            "dense" => fonts->set_dense(w->text() == "1")
+            "textblur" => blur = w->number()
+            "textstroke" => text_stroke = w->number()
+            // face name file: a font of the page, in all weights when it has axes
+            "face" => {
+                let family: String = w->text().clone()
+                var reader = try fs::FileReader.open(w->text(), io)
+                let bytes: String = try reader->read_all(64 << 20, io)
+                let face: ?u32 = fonts->add_face(bytes.bytes().clone())
+                if face != null {
+                    let to: f32
+                    let from: f32
+                    if fonts.is_variable(face) {
+                        from = 100.0
+                        to = 900.0
+                    } else {
+                        to = 400.0
+                        from = 400.0
+                    }
+                    fonts->declare(
+                        scope,
+                        gfx::WebFace{
+                            family: family.replace_all("_", " "),
+                            weight_from: from,
+                            weight_to: to,
+                            italic: false,
+                            stretch_from: 100.0,
+                            stretch_to: 100.0,
+                            ranges: List<u32>.new(),
+                            face: face,
+                        },
+                    )
+                }
+            }
+            "precise" => precise = w->text() == "1"
+            "blend" => paint.blend = blend_of(w->text())
+            "image" => {
+                let id: u32 = painter->add_image(try read_picture(w->text(), io))
+                images->push(id)
+                pictures->push(try read_picture(w.all[w.at - 1], io))
+            }
+            "drawimage" => {
+                let from: raster::Rect = w->rect()
+                let to: raster::Rect = w->rect()
+                let sampling = gfx::Sampling{
+                    quality: w->quality(),
+                    apart: w->text() == "1",
+                    live: w->text() == "1",
+                }
+                painter->draw_image(pictures[pictures.len() - 1], from, to, sampling, paint)
+            }
+            "projected" => {
+                // The last picture through nine numbers.
+                var m: [9]f32 = [9]f32.filled(0.0)
+                for i in 0..<9 {
+                    m[i] = w->number()
+                }
+                let picture: gfx::Surface = pictures[pictures.len() - 1]
+                let whole = raster::Region{
+                    left: 0,
+                    top: 0,
+                    right: i32(picture.width),
+                    bottom: i32(picture.height),
+                }
+                painter->draw_projected(picture, whole, m, paint)
+            }
+            "pattern" => {
+                let across: bool = w->text() == "1"
+                let down: bool = w->text() == "1"
+                let quality: gfx::Quality = w->quality()
+                paint.shader = painter->add_pattern(
+                    gfx::Pattern{
+                        image: images[images.len() - 1],
+                        matrix: w->matrix(),
+                        repeat_x: across,
+                        repeat_y: down,
+                        quality: quality,
+                    },
+                )
+            }
+            "dither" => paint.dither = w->text() == "1"
+            "tiles" => painter->set_tiles(i32(w->number()))
+            // tilegrid step left top right bottom
+            "tilegrid" => {
+                let step: i32 = i32(w->number())
+                let left: i32 = i32(w->number())
+                let top: i32 = i32(w->number())
+                let right: i32 = i32(w->number())
+                let bottom: i32 = i32(w->number())
+                painter->set_tile_grid(
+                    gfx::TileGrid{ step: step, left: left, top: top, right: right, bottom: bottom },
+                )
+            }
+            "smooth" => paint.smooth = w->text() == "1"
+            "rect" => painter->fill_rect(w->rect(), paint)
+            "rrect" => painter->fill_round_rect(w->round_rect(), paint)
+            "soft" => soft = w->number()
+            "softfill" => painter->fill_blurred(path, w->rule(), soft, paint)
+            "shadow" => painter->draw_shadow(w->round_rect(), soft, paint.color)
+            "ring" => {
+                let outer: raster::RoundRect = w->round_rect()
+                painter->fill_between(outer, w->round_rect(), paint)
+            }
+            "begin" => path->clear()
+            "M" => {
+                let p: raster::Point = w->point()
+                path->move_to(p.x, p.y)
+            }
+            "L" => {
+                let p: raster::Point = w->point()
+                path->line_to(p.x, p.y)
+            }
+            "Q" => {
+                let q: raster::Point = w->point()
+                let p: raster::Point = w->point()
+                path->quad_to(q.x, q.y, p.x, p.y)
+            }
+            "C" => {
+                let q: raster::Point = w->point()
+                let r: raster::Point = w->point()
+                let p: raster::Point = w->point()
+                path->cubic_to(q.x, q.y, r.x, r.y, p.x, p.y)
+            }
+            "A" => {
+                let c: raster::Point = w->point()
+                let r: raster::Point = w->point()
+                let turn: f64 = f64(w->number())
+                let start: f64 = f64(w->number())
+                path->add_arc(c.x, c.y, r.x, r.y, turn, start, f64(w->number()))
+            }
+            // As SVG's A: radii, rotation, the two flags, the end.
+            "E" => {
+                let r: raster::Point = w->point()
+                let turn: f32 = w->number()
+                let large: bool = w->text() == "1"
+                let sweep: bool = w->text() == "1"
+                let p: raster::Point = w->point()
+                path->arc_to(r.x, r.y, turn, large, sweep, p.x, p.y)
+            }
+            "R" => path->add_rect(w->rect())
+            "RR" => path->add_round_rect(w->round_rect())
+            "Z" => path->close()
+            "stroke" => {
+                let pen: raster::Stroke = w->stroke()
+                painter->stroke_path(path, pen, paint)
+            }
+            // Prints 1 when a point is inside: x, y, the rule.
+            "hit" => {
+                let at: raster::Point = w->point()
+                let inside: bool = path.contains(at, w->rule())
+                if inside {
+                    stderr::print("1", io)
+                } else {
+                    stderr::print("0", io)
+                }
+            }
+            // Prints the outline of a stroke: the scale it is meant for, then the pen.
+            "outline" => {
+                let scale: f32 = w->number()
+                let shape: raster::Path = path.stroked(w->stroke(), scale)
+                for q in shape.points {
+                    stderr::print("${q.x} ${q.y}\n", io)
+                }
+            }
+            "strokerect" => {
+                let box: raster::Rect = w->rect()
+                let pen: raster::Stroke = w->stroke()
+                painter->stroke_rect(box, pen, paint)
+            }
+            "fill" => painter->fill_path(path, w->rule(), paint)
+            "clip" => painter->clip_path(path, w->rule(), true)
+            "cliprect" => painter->clip_rect(w->rect(), true)
+            "save" => painter->save()
+            "restore" => painter->restore()
+            "matrix" => painter->transform(w->matrix())
+            "layer" => {
+                let opacity: f32 = w->number()
+                painter->begin_layer(
+                    null,
+                    gfx::LayerOptions{ opacity: opacity, blend: blend_of(w->text()), .. },
+                )
+            }
+            // The same for a layer no larger than a box.
+            "layerbox" => {
+                let box: raster::Rect = w->rect()
+                let opacity: f32 = w->number()
+                painter->begin_layer(
+                    box,
+                    gfx::LayerOptions{ opacity: opacity, blend: blend_of(w->text()), .. },
+                )
+            }
+            // filter kind numbers…: one more for the next layer that filters
+            "filter" => filters->push(w->filter())
+            // node KIND linear left top width height inputs; a part of a graph, of which -1 is the
+            // layer
+            "node" => nodes->push(w->node(mut filters, pictures))
+            "bounds" => bounds = w->rect()
+            "graph" => {
+                let list: List<gfx::FilterNode> = mem::replace(
+                    mut nodes,
+                    List<gfx::FilterNode>.new(),
+                )
+                filters->push(gfx::Filter.Graph{ nodes: own list, bounds: bounds })
+                bounds = null
+            }
+            // It may be told its box.
+            "filtered" => {
+                let list: List<gfx::Filter> = mem::replace(mut filters, List<gfx::Filter>.new())
+                let box: ?raster::Rect
+                if w.at < w.all.len() {
+                    box = w->rect()
+                } else {
+                    box = null
+                }
+                painter->begin_layer(box, gfx::LayerOptions{ filters: own list, .. })
+            }
+            // The same for a box that keeps what lies below only where it has alpha itself.
+            "masking" => {
+                let list: List<gfx::Filter> = mem::replace(mut filters, List<gfx::Filter>.new())
+                painter->begin_layer(
+                    w->rect(),
+                    gfx::LayerOptions{ blend: gfx::Blend.DestinationIn, filters: own list, .. },
+                )
+            }
+            // once left top width height radius: until `restore`
+            "once" => {
+                let box: raster::Rect = w->rect()
+                painter->save()
+                painter->clip_once(raster::RoundRect.even(box, w->number()), [])
+            }
+            // backdrop left top width height: filters what lies below the box
+            "backdrop" => {
+                let box: raster::Rect = w->rect()
+                let list: List<gfx::Filter> = mem::replace(mut filters, List<gfx::Filter>.new())
+                painter->save()
+                painter->clip_rect(box, true)
+                painter->begin_layer(
+                    null,
+                    gfx::LayerOptions{ filters: own list, keep_below: true, mirror: box, .. },
+                )
+                painter->restore()
+                painter->restore()
+            }
+            // text x top size weight italic lcd family,family text…, or upright with the pen's
+            // place on the baseline of a vertical line.
+            "text", "upright" => {
+                let upright: bool = name == "upright"
+                let x: f32 = w->number()
+                let top: f32 = w->number()
+                let size: f32 = w->number()
+                let weight: f32 = w->number()
+                let italic: bool = w->text() == "1"
+                let lcd: bool = w->text() == "1"
+                var families = List<String>.new()
+                for f in w->text().split(",") {
+                    families->push(f.replace_all("_", " "))
+                }
+                var words = List<String>.new()
+                for i in w.at..<w.all.len() {
+                    words->push(w.all[i].clone())
+                }
+                let set: gfx::FontSet = fonts->select_in(
+                    scope,
+                    families,
+                    weight,
+                    italic,
+                    100.0,
+                    "en-US",
+                    [],
+                    precise,
+                )
+                // Half of the line gap goes above, in whole px.
+                let metrics: gfx::Metrics = fonts->metrics(set, size)
+                let gap: f32 = metrics.line_spacing - metrics.ascent - metrics.descent
+                var pen = raster::Point{ x: x, y: top + math::floor(gap / 2.0) + metrics.ascent }
+                if upright {
+                    pen.y = top
+                }
+                let options = gfx::TextOptions{ upright: upright, .. }
+                var runs = List<gfx::GlyphRun>.new()
+                fonts->shape(set, size, words.join(" "), options, mut runs)
+                for run in runs {
+                    if blur > 0.0 {
+                        painter->draw_blurred_glyphs(mut fonts, run, pen.x, pen.y, blur, paint, lcd)
+                    } else if text_stroke > 0.0 {
+                        let along = raster::Stroke{ width: text_stroke, .. }
+                        painter->draw_stroked_glyphs(
+                            mut fonts,
+                            run,
+                            pen.x,
+                            pen.y,
+                            along,
+                            paint,
+                            lcd,
+                        )
+                    } else {
+                        painter->draw_glyphs(mut fonts, run, pen.x, pen.y, paint, lcd)
+                    }
+                    if upright {
+                        pen.y += run.advance
+                    } else {
+                        pen.x += run.advance
+                    }
+                }
+            }
+            "out" => {
+                let surface: gfx::Surface = painter->finish()
+                var file = try fs::FileWriter.open(w->text(), fs::IfExists.Truncate, io)
+                try file->write(surface.bytes(), io)
+            }
+            "" => {}
+            _ => stderr::print("unknown command ${name}\n", io)
+        }
+    }
+}

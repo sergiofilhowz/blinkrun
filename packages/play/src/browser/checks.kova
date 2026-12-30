@@ -1,0 +1,194 @@
+import play::syntax
+import web
+
+// What Playwright does before every try of an action or an assertion (`performActionPreChecks`): it
+// lets a navigation of the page finish, and lets the test's `addLocatorHandler` take away what may
+// be in the way.
+
+struct LocatorHandler {
+    uid: u32,
+    wanted: Wanted,
+    no_wait_after: bool,
+    // The test is at it.
+    called: bool,
+}
+
+// An operation that waits for a handler.
+struct Hold {
+    uid: u32,
+    wanted: Wanted,
+    no_wait_after: bool,
+    finished: bool,
+}
+
+pub fn (p: mut Page)->add_handler(uid: u32, selector_text: String, no_wait_after: bool) {
+    let wanted: Wanted!syntax::SelectorError = Wanted.parse(selector_text)
+    if wanted.error == null {
+        p.handlers->push(
+            LocatorHandler{
+                uid: uid,
+                wanted: wanted.clone(),
+                no_wait_after: no_wait_after,
+                called: false,
+            },
+        )
+    }
+}
+
+// The test's function has returned.
+pub fn (p: mut Page)->handler_done(uid: u32, remove: bool) {
+    for i in 0..<p.handlers.len() {
+        if p.handlers[i].uid == uid {
+            p.handlers[i].called = false
+        }
+    }
+    if remove {
+        p.handlers->keep_where(fn(it: LocatorHandler) bool {
+            return it.uid != uid
+        })
+    }
+    for i in 0..<p.waits.len() {
+        let wait: mut Wait = mut p.waits[i]
+        if wait.holdup != null && wait.holdup.uid == uid {
+            wait.holdup.finished = true
+            wait.fresh = true
+        }
+    }
+}
+
+// Whether an operation must wait before its next try.
+fn (p: mut Page)->is_held_up(w: mut Wait) bool {
+    if p.awaits_navigation(mut w) {
+        return true
+    }
+    let after: u32
+    let holdup: ?Hold = w.holdup.clone()
+    if holdup != null {
+        if !holdup.finished {
+            return true
+        }
+        if !holdup.no_wait_after {
+            if !w.hides {
+                w.log->say(
+                    "  locator handler has finished, waiting for ${holdup.wanted.shown()} to be hidden",
+                )
+                w.hides = true
+            }
+            let covers: ?String = p->seen_as(holdup.wanted)
+            if covers != null {
+                let line: String = "  locator resolved to visible ${covers}"
+                if w.log.lines[w.log.lines.len() - 1] != line {
+                    w.log->say(line)
+                }
+                return true
+            }
+        } else {
+            w.log->say("  locator handler has finished")
+        }
+        w.log->say("  interception handler has finished, continuing")
+        after = holdup.uid
+        p->let_go(mut w)
+    } else {
+        after = 0
+    }
+    if p.handling > 0 {
+        // It is the handler itself that acts.
+        return false
+    }
+    for i in 0..<p.handlers.len() {
+        let it: LocatorHandler = p.handlers[i].clone()
+        if it.uid <= after || !(it.called || p->seen_as(it.wanted) != null) {
+            continue
+        }
+        if !it.called {
+            p.handlers[i].called = true
+            var data = Record.new()
+            data->number("uid", f64(it.uid))
+            p->say("locatorhandler", u64(p.id), data->data())
+        }
+        w.log->say("  found ${it.wanted.shown()}, intercepting action to run the handler")
+        w.holdup = Hold{
+            uid: it.uid,
+            wanted: it.wanted.clone(),
+            no_wait_after: it.no_wait_after,
+            finished: false,
+        }
+        p.handling += 1
+        return true
+    }
+    return false
+}
+
+// An operation has its handler behind it, or is over.
+fn (p: mut Page)->let_go(w: mut Wait) {
+    if w.holdup != null {
+        w.holdup = null
+        w.hides = false
+        p.handling -= 1
+    }
+}
+
+// What is visible of it, as the log shows elements.
+fn (p: mut Page)->seen_as(wanted: Wanted) ?String {
+    p.tab->ensure_layout()
+    let found: ?Found!syntax::SelectorError = p->find(web::MAIN_FRAME, 0, wanted)
+    if found.error != null || found == null || found.nodes.len() == 0 {
+        return null
+    }
+    if !p.shows(found.frame, found.nodes[0]) {
+        return null
+    }
+    return p.preview(found.frame, found.nodes[0])
+}
+
+fn (p: Page).awaits_navigation(w: mut Wait) bool {
+    if p.loading.contains(web::MAIN_FRAME) {
+        if w.leaves == null {
+            w.log->say("  waiting for navigation to finish...")
+            w.leaves = p.document_in(web::MAIN_FRAME)
+        }
+        return true
+    }
+    p.say_where(mut w)
+    return false
+}
+
+// Tells the log of the document that came while the operation waited for it.
+fn (p: Page).say_where(w: mut Wait) {
+    let left: ?u32 = w.leaves
+    if left != null {
+        w.leaves = null
+        let here: ?web::Frame = p.frame_record(web::MAIN_FRAME)
+        if here != null && left != p.document_in(web::MAIN_FRAME) {
+            w.log->say("  navigated to \"${shortened(here.url)}\"")
+        }
+    }
+}
+
+fn shortened(address: String) String {
+    if address.len() <= 200 {
+        return address.clone()
+    }
+    // An address that was read has ASCII only.
+    return "${address[0..<199]}…"
+}
+
+// Which go to the element with the mouse or a finger.
+fn (a: Action).is_pointed() bool {
+    match a {
+        Action.Click, Action.DoubleClick, Action.Tap, Action.Hover, Action.Check, Action.Drag => {
+            return true
+        }
+        _ => return false
+    }
+}
+
+// Which actions look for hurdles: not those that only read.
+fn (a: Action).is_held_up() bool {
+    match a {
+        Action.TextContent, Action.InnerText, Action.InnerHtml, Action.InputValue => return false
+        Action.Attribute, Action.IsState, Action.Box, Action.Dispatch => return false
+        Action.ContentFrame, Action.OwnerFrame, Action.Evaluate, Action.Drop => return false
+        _ => return true
+    }
+}

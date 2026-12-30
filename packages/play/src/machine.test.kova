@@ -1,0 +1,14 @@
+import std::testing
+
+test "the language comes from the first variable that says one" {
+    testing::expect(locale_of(["HOME=/", "LANG=pt_BR.UTF-8"]) == "pt-BR")
+    testing::expect(locale_of(["LANG=pt_BR.UTF-8", "LC_ALL=", "LC_MESSAGES=de_DE@euro"]) == "de-DE")
+    testing::expect(locale_of(["LANG=pt_BR.UTF-8", "LC_ALL=C.UTF-8"]) == "en-US")
+    testing::expect(locale_of([]) == "en-US")
+}
+
+test "the time zone comes from TZ" {
+    testing::expect(time_zone_of(["TZ=America/Recife"]) == "America/Recife")
+    testing::expect(time_zone_of(["TZ=:Europe/Lisbon"]) == "Europe/Lisbon")
+    testing::expect(time_zone_of(["TZ=/usr/share/zoneinfo/Asia/Tokyo"]) == "Asia/Tokyo")
+}

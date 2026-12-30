@@ -1,0 +1,129 @@
+// Runs cases that a JavaScript engine answered (tools/against/run.mjs makes them): each line is a
+// kind, the inputs and the answers, tab by tab. Prints how many of each kind agree, and the first
+// that don't.
+
+import std
+import std::fs
+import std::stdout
+
+struct Score {
+    passed: usize,
+    failed: usize,
+}
+
+const SHOWN: usize = 12
+
+// Text as the cases write it: printable ASCII as itself, the rest as \uXXXX.
+fn escape(units: []u16) String {
+    var out = ""
+    for unit in units {
+        if unit >= 0x20 && unit <= 0x7E && unit != 0x5C {
+            out->push(u8(unit))
+        } else {
+            out->append("\\u${unit:04x}")
+        }
+    }
+    return out
+}
+
+fn unescape(text: String) List<u16> {
+    var out = List<u16>.new()
+    var at: usize = 0
+    for at < text.len() {
+        if text[at] == '\\' && at + 6 <= text.len() {
+            out->push(u16.parse_hex(text[(at + 2)..<(at + 6)]) ?? 0)
+            at += 6
+        } else {
+            out->push(u16(text[at]))
+            at += 1
+        }
+    }
+    return out
+}
+
+// What this package answers; empty for a kind nobody knows.
+fn answers(kind: String, inputs: []String, io: std::Io) List<String> {
+    match kind {
+        "property", "case", "normal", "text_case", "text_normal" => {
+            return unicode_answers(kind, inputs)
+        }
+        "grapheme", "word", "sentence", "line", "blink_line" => return segment_answers(kind, inputs)
+        "regexp" => return regexp_answers(inputs)
+        "date", "date_utc", "date_parse" => return date_answers(kind, inputs, io)
+        "bigint", "bigint_bits", "bigint_float", "bigint_power", "read_bigint" => {
+            return bigint_answers(kind, inputs)
+        }
+        "locale", "negotiate" => return locale_answers(kind, inputs)
+        "number_format", "number_range", "number_text" => return number_format_answers(kind, inputs)
+        "date_format", "date_range" => return date_format_answers(kind, inputs, io)
+        "collation", "collator" => return collator_answers(kind, inputs)
+        "list" => return list_answers(inputs)
+        "locale_info" => return locale_info_answers(inputs)
+        "locale_new" => return locale_new_answers(inputs)
+        "values" => return values_answers(inputs)
+        "segmenter" => return segmenter_answers(inputs)
+        "relative" => return relative_answers(inputs)
+        "names" => return names_answers(inputs)
+        "plural", "plural_range" => return plural_answers(kind, inputs)
+        "number", "read_number" => return number_answers(kind, inputs)
+        _ => return List<String>.new()
+    }
+}
+
+fn run_case(fields: []String, io: std::Io) ?String {
+    let got: List<String> = answers(fields[0], fields[1..], io)
+    if got.len() == 0 {
+        return "unknown kind"
+    }
+    let want: []String = fields[(fields.len() - got.len())..]
+    for i, answer in got {
+        // A star is for what the engine gets wrong.
+        if answer != want[i] && want[i] != "*" {
+            return "got  ${got.join(" | ")}\n    want ${want.join(" | ")}"
+        }
+    }
+    return null
+}
+
+fn main(args: []String, io: std::Io) !std::IoError {
+    if args.len() < 2 {
+        try stdout::print("usage: against <cases> [how many failures to show]\n", io)
+        return
+    }
+    var shown: usize = 0
+    let most: usize
+    if args.len() > 2 {
+        most = usize.parse(args[2]) ?? SHOWN
+    } else {
+        most = SHOWN
+    }
+    var file = try fs::FileReader.open(args[1], io)
+    let text: String = try file->read_all(1 << 30, io)
+    var scores = Map<String, Score>.new()
+    for line in text.lines() {
+        var fields = List<String>.new()
+        for field in line.split("\t") {
+            fields->push(field.clone())
+        }
+        if !scores.contains(fields[0]) {
+            scores->put(fields[0].clone(), Score{ passed: 0, failed: 0 })
+        }
+        let problem: ?String = run_case(fields, io)
+        let score: mut Score = mut scores->at(fields[0])
+        if problem == null {
+            score.passed += 1
+            continue
+        }
+        score.failed += 1
+        if shown < most {
+            shown += 1
+            try stdout::print("  ${fields[..<(fields.len() - 1)].join(" ")}\n    ${problem}\n", io)
+        }
+    }
+    for entry in scores.entries() {
+        try stdout::print(
+            "${entry.key}: ${entry.value.passed} agree, ${entry.value.failed} don't\n",
+            io,
+        )
+    }
+}

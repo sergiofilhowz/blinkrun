@@ -1,0 +1,198 @@
+// The area of system properties that a device maps, as Android's init would have made it. bionic
+// reads it as it lies there: a trie of the names' parts, with a binary tree for each level.
+
+const SIZE: usize = 256 << 10
+// Of the area's own numbers, before the nodes.
+const HEAD: usize = 128
+
+struct Area {
+    bytes: List<u8>,
+    used: usize,
+}
+
+fn (a: mut Area)->put(at: usize, value: u32) {
+    for i in 0..<4 {
+        a.bytes[at + i] = u8((value >> (u32(i) * 8)) & 0xFF)
+    }
+}
+
+fn (a: Area).word(at: usize) usize {
+    return usize(little(a.bytes, HEAD + at, 4))
+}
+
+fn (a: mut Area)->put_word(at: usize, value: usize) {
+    a->put(HEAD + at, u32(value))
+}
+
+fn (a: mut Area)->put_text(at: usize, text: String) {
+    for i, b in text.bytes() {
+        a.bytes[HEAD + at + i] = b
+    }
+}
+
+fn (a: mut Area)->take(length: usize) usize {
+    let at: usize = a.used
+    a.used += (length + 3) / 4 * 4
+    return at
+}
+
+// A node: the length of its name, its value, the nodes left and right of it, the first of its
+// children, the name.
+fn (a: mut Area)->node(name: String) usize {
+    let at: usize = a->take(20 + name.len() + 1)
+    a->put_word(at, name.len())
+    a->put_text(at + 20, name)
+    return at
+}
+
+fn (a: Area).name_at(node: usize) String {
+    let from: usize = HEAD + node + 20
+    return String.from(a.bytes[from..<(from + a.word(node))].clone())
+}
+
+fn comes_before(x: String, y: String) bool {
+    if x.len() != y.len() {
+        return x.len() < y.len()
+    }
+    return x < y
+}
+
+fn (a: mut Area)->child(parent: usize, name: String) usize {
+    var link: usize = parent + 16
+    for {
+        let node: usize = a.word(link)
+        if node == 0 {
+            let made: usize = a->node(name)
+            a->put_word(link, made)
+            return made
+        }
+        let there: String = a.name_at(node)
+        if there == name {
+            return node
+        }
+        if comes_before(name, there) {
+            link = node + 8
+        } else {
+            link = node + 12
+        }
+    }
+}
+
+const LONG: String = "Must use __system_property_read_callback() to read"
+
+fn (a: mut Area)->add(name: String, value: String) {
+    var node: usize = 0
+    for part in name.split(".") {
+        node = a->child(node, part)
+    }
+    let at: usize = a->take(96 + name.len() + 1)
+    a->put_text(at + 96, name)
+    if value.len() < 92 {
+        a->put_word(at, value.len() << 24)
+        a->put_text(at + 4, value)
+    } else {
+        a->put_word(at, (56 << 24) | (1 << 16))
+        a->put_text(at + 4, LONG)
+        let long: usize = a->take(value.len() + 1)
+        a->put_text(long, value)
+        a->put_word(at + 4 + 56, long - at)
+    }
+    a->put_word(node + 4, at)
+}
+
+const FIXED: String = """
+    ro.product.cpu.abilist=x86_64
+    ro.product.cpu.abilist64=x86_64
+    ro.product.cpu.abilist32=
+    ro.product.cpu.abi=x86_64
+    ro.dalvik.vm.native.bridge=0
+    ro.zygote=zygote64
+    dalvik.vm.isa.x86_64.variant=kabylake
+    dalvik.vm.isa.x86_64.features=default
+    dalvik.vm.usejit=true
+    dalvik.vm.heapgrowthlimit=192m
+    dalvik.vm.heapsize=512m
+    dalvik.vm.heapstartsize=8m
+    ro.product.model=Blinkrun
+    ro.product.brand=generic
+    ro.product.manufacturer=blinkrun
+    ro.product.name=blinkrun
+    ro.product.device=blinkrun
+    ro.product.board=blinkrun
+    ro.hardware=ranchu
+    ro.debuggable=1
+    ro.secure=0
+    ro.build.type=userdebug
+    ro.sf.lcd_density=420
+    ro.serialno=BLINKRUN0
+    ro.boot.serialno=BLINKRUN0
+    persist.sys.locale=en-US
+    persist.sys.timezone=UTC
+    ro.build.characteristics=emulator
+    ro.kernel.qemu=1
+    ro.boot.hardware=ranchu
+    sys.boot_completed=1
+    servicemanager.ready=true
+    hwservicemanager.ready=true
+    ro.dalvik.vm.enable_uffd_gc=true
+    persist.device_config.runtime_native_boot.enable_uffd_gc_2=true
+    sys.use_memfd=true
+    dev.bootcomplete=1
+    ro.config.low_ram=false
+    ro.vndk.version=
+    ro.board.api_level=36
+    ro.vendor.api_level=36
+    ro.soc.model=x
+    ro.soc.manufacturer=x
+    ro.build.tags=dev-keys
+    ro.odm.build.fingerprint=x
+    ro.hwui.use_vulkan=false
+    debug.hwui.renderer=skiagl
+    ro.opengles.version=196609
+    """
+
+fn read_properties(text: String, over: bool, into: mut Map<String, String>) {
+    for raw in text.lines() {
+        let line: String = raw.trim()
+        if line == "" || line.starts_with("#") || line.starts_with("import ") {
+            continue
+        }
+        let at: ?usize = line.index_of("=")
+        if at == null {
+            continue
+        }
+        let name: String = line[..<at].clone()
+        if over || into.get(name) == null {
+            into->put(own name, line[(at + 1)..].clone())
+        }
+    }
+}
+
+// From the `build.prop`s of a system: the first that names one counts, and the device's own before
+// all.
+pub fn property_area(files: []String) List<u8> {
+    var all = Map<String, String>.new()
+    for text in files {
+        read_properties(text, false, mut all)
+    }
+    let made: String = (
+        all.get("ro.system.build.fingerprint")
+        ?? "generic/blinkrun/blinkrun:16/x/1:userdebug/dev-keys"
+    )
+    let fingerprint: String = made.clone()
+    read_properties(FIXED, true, mut all)
+    all->put("ro.build.fingerprint", own fingerprint)
+    var names = List<String>.new()
+    for e in all.entries() {
+        names->push(e.key.clone())
+    }
+    names->sort()
+    var a = Area{ bytes: List<u8>.filled(SIZE, 0), used: 20 + 92 }
+    for name in names {
+        a->add(name, all.get(name) ?? "")
+    }
+    a->put(0, u32(a.used))
+    a->put(8, 0x504F_5250)
+    a->put(12, 0xFC6E_D0AB)
+    return a.bytes.clone()
+}

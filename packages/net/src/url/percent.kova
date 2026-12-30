@@ -1,0 +1,84 @@
+// Percent-encoding: which bytes each part of a URL can't hold as they are.
+
+// One of the percent-encode sets of the URL standard, as a bit of `SETS`.
+pub const CONTROL: u8 = 1
+pub const FRAGMENT: u8 = 2
+pub const QUERY: u8 = 4
+pub const SPECIAL_QUERY: u8 = 8
+pub const PATH: u8 = 16
+pub const USERINFO: u8 = 32
+pub const COMPONENT: u8 = 64
+pub const FORM: u8 = 128
+
+// For each byte, the sets that hold it.
+const SETS: String = "\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xfe\x80\xfe\xfc\xc0\xc0\xc0\x88\x80\x80\x00\xc0\xc0\x00\x00\xe0\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xe0\xe0\xfe\xe0\xfe\xf0\xe0\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xe0\xe0\xe0\xf0\x00\xf2\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xf0\xe0\xf0\x80\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff"
+
+const HEX: String = "0123456789ABCDEF"
+
+// Whether `b` has to be escaped in a part with this set.
+pub fn must_encode(b: u8, set: u8) bool {
+    return (SETS[usize(b)] & set) != 0
+}
+
+pub fn push_escaped(out: mut String, b: u8) {
+    out->append("%")
+    out->push(HEX[usize(b >> 4)])
+    out->push(HEX[usize(b & 15)])
+}
+
+// Appends `text`, each byte of `set` as `%XX`.
+pub fn encode_into(out: mut String, text: String, set: u8) {
+    var from: usize = 0
+    for i, b in text.bytes() {
+        if must_encode(b, set) {
+            if from < i {
+                out->append(text[from..<i])
+            }
+            push_escaped(mut out, b)
+            from = i + 1
+        }
+    }
+    if from < text.len() {
+        out->append(text[from..])
+    }
+}
+
+pub fn encode(text: String, set: u8) String {
+    var out = ""
+    encode_into(mut out, text, set)
+    return out
+}
+
+pub fn hex_value(b: u8) ?u8 {
+    match b {
+        '0'..='9' => return b - '0'
+        'a'..='f' => return b - 'a' + 10
+        'A'..='F' => return b - 'A' + 10
+        _ => return null
+    }
+}
+
+// The bytes that `text` stands for; a `%` that starts no escape stays.
+pub fn decode(text: String) String {
+    if !text.contains("%") {
+        return text.clone()
+    }
+    var out = ""
+    out->reserve(text.len())
+    var i: usize = 0
+    for i < text.len() {
+        let b: u8 = text[i]
+        if b == '%' && i + 2 < text.len() {
+            let high: ?u8 = hex_value(text[i + 1])
+            let low: ?u8 = hex_value(text[i + 2])
+            if high != null && low != null {
+                out->push(high * 16 + low)
+                i += 3
+                continue
+            }
+        }
+        out->push(b)
+        i += 1
+    }
+    return out
+}

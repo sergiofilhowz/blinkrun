@@ -1,0 +1,254 @@
+import keys::hash
+import keys::number
+import std::crypto
+
+// Ed25519 (RFC 8032) and X25519.
+
+struct Twisted {
+    field: number::Modulus,
+    // Of the group that the base point makes.
+    order: number::Number,
+    d: number::Residue,
+    root_of_minus_one: number::Residue,
+}
+
+// Extended coordinates: x = X/Z, y = Y/Z, xy = T/Z.
+struct EdwardsPoint {
+    x: number::Residue,
+    y: number::Residue,
+    z: number::Residue,
+    t: number::Residue,
+}
+
+fn Twisted.new() Twisted {
+    let field: number::Modulus = number::Modulus.new(number::Number.from_bytes(ED_P))
+    let top: number::Residue = field.enter(number::Number.of(121665))
+    let bottom: number::Residue = field.enter(number::Number.of(121666))
+    let d: number::Residue = field.negated(field.times(top, field.inverse(bottom)))
+    // 2^((p - 1) / 4)
+    let quarter: number::Number = field.n.minus(number::Number.of(1)).half().half()
+    let root: number::Residue = field.power(field.enter(number::Number.of(2)), quarter)
+    return Twisted{
+        field: own field,
+        order: number::Number.from_bytes(ED_ORDER),
+        d: own d,
+        root_of_minus_one: own root,
+    }
+}
+
+fn (g: Twisted).add(p: EdwardsPoint, q: EdwardsPoint) EdwardsPoint {
+    let f: number::Modulus = g.field
+    let a: number::Residue = f.times(f.minus(p.y, p.x), f.minus(q.y, q.x))
+    let b: number::Residue = f.times(f.plus(p.y, p.x), f.plus(q.y, q.x))
+    let tt: number::Residue = f.times(f.times(p.t, q.t), g.d)
+    let c: number::Residue = f.plus(tt, tt)
+    let zz: number::Residue = f.times(p.z, q.z)
+    let d: number::Residue = f.plus(zz, zz)
+    let e: number::Residue = f.minus(b, a)
+    let low: number::Residue = f.minus(d, c)
+    let high: number::Residue = f.plus(d, c)
+    let h: number::Residue = f.plus(b, a)
+    return EdwardsPoint{
+        x: f.times(e, low),
+        y: f.times(high, h),
+        z: f.times(low, high),
+        t: f.times(e, h),
+    }
+}
+
+fn (g: Twisted).zero() EdwardsPoint {
+    let f: number::Modulus = g.field
+    return EdwardsPoint{ x: f.zero(), y: f.one(), z: f.one(), t: f.zero() }
+}
+
+fn (g: Twisted).times(p: EdwardsPoint, k: number::Number) EdwardsPoint {
+    var table = List<EdwardsPoint>.new()
+    table->push(g.zero())
+    for i in 1..<16 {
+        table->push(g.add(table[i - 1], p))
+    }
+    var out: EdwardsPoint = g.zero()
+    for i in (0..<((k.bit_length() + 3) / 4)).reversed() {
+        for _ in 0..<4 {
+            out = g.add(out, out)
+        }
+        var digit: usize = 0
+        for b in 0..<4 {
+            digit |= usize(u32(k.bit(i * 4 + b))) << b
+        }
+        out = g.add(out, table[digit])
+    }
+    return out
+}
+
+fn (g: Twisted).pack(p: EdwardsPoint) List<u8> {
+    let f: number::Modulus = g.field
+    let i: number::Residue = f.inverse(p.z)
+    let x: number::Number = f.leave(f.times(p.x, i))
+    var out: List<u8> = f.leave(f.times(p.y, i)).to_bytes(32)
+    out->reverse()
+    if x.is_odd() {
+        out[31] |= 0x80
+    }
+    return out
+}
+
+fn (g: Twisted).unpack(bytes: []u8) ?EdwardsPoint {
+    if bytes.len() != 32 {
+        return null
+    }
+    let f: number::Modulus = g.field
+    var big: List<u8> = bytes.clone()
+    big->reverse()
+    let odd: bool = (big[0] & 0x80) != 0
+    big[0] &= 0x7F
+    let ny: number::Number = number::Number.from_bytes(big)
+    if ny.compare(f.n) >= 0 {
+        return null
+    }
+    // x^2 = (y^2 - 1) / (d y^2 + 1)
+    let y: number::Residue = f.enter(ny)
+    let yy: number::Residue = f.times(y, y)
+    let u: number::Residue = f.minus(yy, f.one())
+    let v: number::Residue = f.plus(f.times(yy, g.d), f.one())
+    let square: number::Residue = f.times(u, f.inverse(v))
+    // The prime is 5 modulo 8.
+    let exponent: number::Number = f.n.plus(number::Number.of(3)).half().half().half()
+    var x: number::Residue = f.power(square, exponent)
+    if f.times(x, x) != square {
+        x = f.times(x, g.root_of_minus_one)
+        if f.times(x, x) != square {
+            return null
+        }
+    }
+    let nx: number::Number = f.leave(x)
+    if nx.is_zero() && odd {
+        return null
+    }
+    if nx.is_odd() != odd {
+        x = f.negated(x)
+    }
+    let t: number::Residue = f.times(x, y)
+    return EdwardsPoint{ x: own x, y: y.clone(), z: f.one(), t: own t }
+}
+
+fn (g: Twisted).base() EdwardsPoint {
+    var bytes: List<u8> = List<u8>.filled(32, 0x66)
+    bytes[0] = 0x58
+    let p: ?EdwardsPoint = g.unpack(bytes)
+    if p == null {
+        panic("the base point of Ed25519 is one")
+    }
+    return p.clone()
+}
+
+struct EdwardsSecret {
+    scalar: number::Number,
+    prefix: List<u8>,
+}
+
+fn little(bytes: []u8) number::Number {
+    var big: List<u8> = bytes.clone()
+    big->reverse()
+    return number::Number.from_bytes(big)
+}
+
+fn EdwardsSecret.of(seed: []u8) EdwardsSecret {
+    let spread: List<u8> = hash::Algorithm.Sha512.digest(seed)
+    var low: List<u8> = spread[..<32].clone()
+    low[0] &= 248
+    low[31] &= 127
+    low[31] |= 64
+    return EdwardsSecret{ scalar: little(low), prefix: spread[32..].clone() }
+}
+
+// The public key of a seed of 32 bytes.
+pub fn ed25519_public(seed: []u8) List<u8> {
+    let g: Twisted = Twisted.new()
+    return g.pack(g.times(g.base(), EdwardsSecret.of(seed).scalar))
+}
+
+fn (g: Twisted).challenge(r: []u8, public: []u8, message: []u8) number::Number {
+    var h: hash::Hasher = hash::Hasher.new(hash::Algorithm.Sha512)
+    h->update(r)
+    h->update(public)
+    h->update(message)
+    return little(h.digest()).modulo(g.order)
+}
+
+pub fn ed25519_sign(seed: []u8, message: []u8) List<u8> {
+    let g: Twisted = Twisted.new()
+    let secret: EdwardsSecret = EdwardsSecret.of(seed)
+    let public: List<u8> = g.pack(g.times(g.base(), secret.scalar))
+    var h: hash::Hasher = hash::Hasher.new(hash::Algorithm.Sha512)
+    h->update(secret.prefix)
+    h->update(message)
+    let r: number::Number = little(h.digest()).modulo(g.order)
+    var out: List<u8> = g.pack(g.times(g.base(), r))
+    let k: number::Number = g.challenge(out, public, message)
+    let s: number::Number = k.times(secret.scalar).plus(r).modulo(g.order)
+    var low: List<u8> = s.to_bytes(32)
+    low->reverse()
+    out->append(own low)
+    return out
+}
+
+pub fn ed25519_verify(public: []u8, message: []u8, signature: []u8) bool {
+    if signature.len() != 64 {
+        return false
+    }
+    let g: Twisted = Twisted.new()
+    let a: ?EdwardsPoint = g.unpack(public)
+    let s: number::Number = little(signature[32..])
+    if a == null || s.compare(g.order) >= 0 {
+        return false
+    }
+    let k: number::Number = g.challenge(signature[..<32], public, message)
+    // s B - k A has to be R.
+    let minus_k: number::Number = g.order.minus(k)
+    let sum: EdwardsPoint = g.add(g.times(g.base(), s), g.times(a, minus_k))
+    if g.pack(sum) == signature[..<32] {
+        return true
+    }
+    // With a key out of the small subgroup, `-k` modulo the order is not `-k`.
+    let there: EdwardsPoint = g.times(a, k)
+    let f: number::Modulus = g.field
+    let back = EdwardsPoint{
+        x: f.negated(there.x),
+        y: there.y.clone(),
+        z: there.z.clone(),
+        t: f.negated(there.t),
+    }
+    return g.pack(g.add(g.times(g.base(), s), back)) == signature[..<32]
+}
+
+fn block32(bytes: []u8) [32]u8 {
+    var out: [32]u8 = [32]u8.filled(0)
+    for i, b in bytes {
+        out[i] = b
+    }
+    return out
+}
+
+pub fn x25519_public(private: []u8) List<u8> {
+    let key: [32]u8 = crypto::Secret.from(private).x25519_public()
+    var out = List<u8>.new()
+    out->append(key)
+    return out
+}
+
+// Null when the other side's key gives nothing away.
+pub fn x25519_agree(private: []u8, public: []u8) ?List<u8> {
+    if private.len() != 32 || public.len() != 32 {
+        return null
+    }
+    let shared: crypto::Secret!crypto::CryptoError = (
+        crypto::Secret
+        .from(private)
+        .x25519(block32(public))
+    )
+    if shared.error != null {
+        return null
+    }
+    return shared.bytes().clone()
+}

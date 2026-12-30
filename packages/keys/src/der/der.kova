@@ -1,0 +1,465 @@
+// Keys as files hold them: PKCS#1, PKCS#8, SEC 1, SPKI and the key of a certificate, as DER and as
+// PEM.
+
+import keys::cipher
+import keys::curve
+import keys::hash
+import keys::rsa
+import std
+import std::math
+
+pub enum KeyError implements std::Error, std::Equality {
+    // No DER or PEM of a key.
+    Malformed,
+    // A kind of key or of encryption that isn't known here.
+    Unsupported,
+    // The key is encrypted, and no passphrase was given.
+    NeedsPassphrase,
+    BadPassphrase,
+}
+
+pub enum KeyKind implements std::Equality {
+    Rsa,
+    // An RSA key for PSS only.
+    RsaPss,
+    Ec,
+    Ed25519,
+    X25519,
+}
+
+// A key of any kind. `private` says whether the private half is there.
+pub struct AnyKey implements std::Equality {
+    pub kind: KeyKind,
+    pub private: bool = false,
+    pub rsa: rsa::Key = rsa::Key{ .. },
+    // Of `Ec`.
+    pub curve: curve::Curve = curve::Curve.P256,
+    pub point: curve::PublicPoint = curve::PublicPoint{ x: List<u8>.new(), y: List<u8>.new() },
+    // The private number of `Ec`, or the seed of the other two.
+    pub secret: List<u8> = List<u8>.new(),
+    // The public key of `Ed25519` and `X25519`.
+    pub public: List<u8> = List<u8>.new(),
+}
+
+pub fn AnyKey.of_rsa(key: own rsa::Key) AnyKey {
+    let private: bool = key.is_private()
+    return AnyKey{ kind: KeyKind.Rsa, private: private, rsa: own key, .. }
+}
+
+// The key of a private number of a curve, null when the number is out of range.
+pub fn AnyKey.of_ec(c: curve::Curve, secret: []u8) ?AnyKey {
+    let point: ?curve::PublicPoint = c.public_of(secret)
+    if point == null {
+        return null
+    }
+    var whole: List<u8> = List<u8>.filled(c.size() - math::min(c.size(), secret.len()), 0)
+    whole->append(secret)
+    return AnyKey{
+        kind: KeyKind.Ec,
+        private: true,
+        curve: c,
+        point: point.clone(),
+        secret: own whole,
+        ..
+    }
+}
+
+pub fn AnyKey.of_point(c: curve::Curve, point: curve::PublicPoint) AnyKey {
+    return AnyKey{ kind: KeyKind.Ec, curve: c, point: point.clone(), .. }
+}
+
+pub fn AnyKey.of_ed25519(seed: []u8) AnyKey {
+    return AnyKey{
+        kind: KeyKind.Ed25519,
+        private: true,
+        secret: seed.clone(),
+        public: curve::ed25519_public(seed),
+        ..
+    }
+}
+
+pub fn AnyKey.of_x25519(secret: []u8) AnyKey {
+    return AnyKey{
+        kind: KeyKind.X25519,
+        private: true,
+        secret: secret.clone(),
+        public: curve::x25519_public(secret),
+        ..
+    }
+}
+
+pub fn (k: AnyKey).public_half() AnyKey {
+    return AnyKey{
+        kind: k.kind,
+        rsa: k.rsa.public_part(),
+        curve: k.curve,
+        point: k.point.clone(),
+        public: k.public.clone(),
+        ..
+    }
+}
+
+// ---- reading ------------------------------------------------------------------------------------------
+
+// What `AlgorithmIdentifier` names, with the curve of an EC key.
+struct Named {
+    kind: KeyKind,
+    curve: curve::Curve = curve::Curve.P256,
+}
+
+fn curve_of(oid: []u8) curve::Curve!KeyError {
+    for c in [curve::Curve.P256, curve::Curve.P384, curve::Curve.P521, curve::Curve.K256] {
+        if curve_id(c) == oid {
+            return c
+        }
+    }
+    return KeyError.Unsupported
+}
+
+fn curve_id(c: curve::Curve) List<u8> {
+    match c {
+        curve::Curve.P256 => return List<u8>.from([0x2A, 0x86, 0x48, 0xCE, 0x3D, 3, 1, 7])
+        curve::Curve.P384 => return List<u8>.from([0x2B, 0x81, 4, 0, 0x22])
+        curve::Curve.P521 => return List<u8>.from([0x2B, 0x81, 4, 0, 0x23])
+        curve::Curve.K256 => return List<u8>.from([0x2B, 0x81, 4, 0, 0x0A])
+    }
+}
+
+fn Named.read(r: mut DerReader) Named!KeyError {
+    var inner: DerReader = try r->sequence()
+    let id: List<u8> = try inner->body(OBJECT_ID)
+    if id == RSA_ID {
+        return Named{ kind: KeyKind.Rsa, .. }
+    }
+    if id == PSS_ID {
+        return Named{ kind: KeyKind.RsaPss, .. }
+    }
+    if id == EC_ID {
+        if inner.peek() != OBJECT_ID {
+            return KeyError.Unsupported
+        }
+        return Named{ kind: KeyKind.Ec, curve: try curve_of(try inner->body(OBJECT_ID)) }
+    }
+    if id == ED25519_ID {
+        return Named{ kind: KeyKind.Ed25519, .. }
+    }
+    if id == X25519_ID {
+        return Named{ kind: KeyKind.X25519, .. }
+    }
+    return KeyError.Unsupported
+}
+
+const RSA_ID: [9]u8 = [0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 1, 1, 1]
+
+const PSS_ID: [9]u8 = [0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 1, 1, 10]
+
+const EC_ID: [7]u8 = [0x2A, 0x86, 0x48, 0xCE, 0x3D, 2, 1]
+
+const ED25519_ID: [3]u8 = [0x2B, 0x65, 0x70]
+
+const X25519_ID: [3]u8 = [0x2B, 0x65, 0x6E]
+
+// `RSAPublicKey` or `RSAPrivateKey` of PKCS#1.
+pub fn read_pkcs1(der: []u8) AnyKey!KeyError {
+    var outer: DerReader = DerReader.new(der)
+    var r: DerReader = try outer->sequence()
+    let first: List<u8> = try r->integer()
+    let second: List<u8> = try r->integer()
+    if r.is_done() {
+        return AnyKey.of_rsa(rsa::Key{ n: own first, e: own second, .. })
+    }
+    let e: List<u8> = try r->integer()
+    let d: List<u8> = try r->integer()
+    let p: List<u8> = try r->integer()
+    let q: List<u8> = try r->integer()
+    let dp: List<u8> = try r->integer()
+    let dq: List<u8> = try r->integer()
+    let qi: List<u8> = try r->integer()
+    return AnyKey.of_rsa(
+        rsa::Key{
+            n: own second,
+            e: own e,
+            d: own d,
+            p: own p,
+            q: own q,
+            dp: own dp,
+            dq: own dq,
+            qi: own qi,
+        },
+    )
+}
+
+// `ECPrivateKey` of SEC 1. `known` is the curve when what is around it says it.
+fn read_sec1_with(der: []u8, known: ?curve::Curve) AnyKey!KeyError {
+    var outer: DerReader = DerReader.new(der)
+    var r: DerReader = try outer->sequence()
+    if try r->small() != 1 {
+        return KeyError.Malformed
+    }
+    let secret: List<u8> = try r->body(OCTET_STRING)
+    var c: ?curve::Curve = known
+    if r.peek() == 0xA0 {
+        var named: DerReader = try r->inside(0xA0)
+        c = try curve_of(try named->body(OBJECT_ID))
+    }
+    if c == null {
+        return KeyError.Unsupported
+    }
+    let key: ?AnyKey = AnyKey.of_ec(c, secret)
+    if key == null {
+        return KeyError.Malformed
+    }
+    return key.clone()
+}
+
+pub fn read_sec1(der: []u8) AnyKey!KeyError {
+    return try read_sec1_with(der, null)
+}
+
+pub fn read_pkcs8(der: []u8) AnyKey!KeyError {
+    var outer: DerReader = DerReader.new(der)
+    var r: DerReader = try outer->sequence()
+    try r->integer()
+    let named: Named = try Named.read(mut r)
+    let inner: List<u8> = try r->body(OCTET_STRING)
+    match named.kind {
+        KeyKind.Rsa, KeyKind.RsaPss => {
+            var key: AnyKey = try read_pkcs1(inner)
+            key.kind = named.kind
+            return key
+        }
+        KeyKind.Ec => return try read_sec1_with(inner, named.curve)
+        KeyKind.Ed25519, KeyKind.X25519 => {
+            var seed: DerReader = DerReader.new(inner)
+            let secret: List<u8> = try seed->body(OCTET_STRING)
+            if secret.len() != 32 {
+                return KeyError.Malformed
+            }
+            if named.kind == KeyKind.Ed25519 {
+                return AnyKey.of_ed25519(secret)
+            }
+            return AnyKey.of_x25519(secret)
+        }
+    }
+}
+
+pub fn read_spki(der: []u8) AnyKey!KeyError {
+    var outer: DerReader = DerReader.new(der)
+    return try AnyKey.read_spki(mut outer)
+}
+
+fn AnyKey.read_spki(outer: mut DerReader) AnyKey!KeyError {
+    var r: DerReader = try outer->sequence()
+    let named: Named = try Named.read(mut r)
+    let bits: List<u8> = try r->bits()
+    match named.kind {
+        KeyKind.Rsa, KeyKind.RsaPss => {
+            var key: AnyKey = try read_pkcs1(bits)
+            key.kind = named.kind
+            return key
+        }
+        KeyKind.Ec => {
+            let point: ?curve::PublicPoint = named.curve.read_point(bits)
+            if point == null {
+                return KeyError.Malformed
+            }
+            return AnyKey.of_point(named.curve, point)
+        }
+        KeyKind.Ed25519, KeyKind.X25519 => {
+            if bits.len() != 32 {
+                return KeyError.Malformed
+            }
+            return AnyKey{ kind: named.kind, public: bits.clone(), .. }
+        }
+    }
+}
+
+// The public key of an X.509 certificate.
+pub fn read_certificate(der: []u8) AnyKey!KeyError {
+    var outer: DerReader = DerReader.new(der)
+    var whole: DerReader = try outer->sequence()
+    var r: DerReader = try whole->sequence()
+    // The version, then the serial number, the signature's algorithm, issuer, validity and subject.
+    if r.peek() == 0xA0 {
+        try r->next()
+    }
+    for _ in 0..<5 {
+        try r->next()
+    }
+    return try AnyKey.read_spki(mut r)
+}
+
+// PKCS#8 encrypted with PBES2: PBKDF2 and AES in CBC, what OpenSSL writes.
+pub fn read_encrypted_pkcs8(der: []u8, passphrase: []u8) AnyKey!KeyError {
+    var outer: DerReader = DerReader.new(der)
+    var r: DerReader = try outer->sequence()
+    var algorithm: DerReader = try r->sequence()
+    if try algorithm->body(OBJECT_ID) != PBES2_ID {
+        return KeyError.Unsupported
+    }
+    var parameters: DerReader = try algorithm->sequence()
+    var derivation: DerReader = try parameters->sequence()
+    if try derivation->body(OBJECT_ID) != PBKDF2_ID {
+        return KeyError.Unsupported
+    }
+    var kdf: DerReader = try derivation->sequence()
+    let salt: List<u8> = try kdf->body(OCTET_STRING)
+    let iterations: usize = try kdf->small()
+    if kdf.peek() == INTEGER {
+        try kdf->small()
+    }
+    let a: hash::Algorithm
+    if kdf.is_done() {
+        a = hash::Algorithm.Sha1
+    } else {
+        var prf: DerReader = try kdf->sequence()
+        let id: List<u8> = try prf->body(OBJECT_ID)
+        match id.get_last() ?? 0 {
+            7 => a = hash::Algorithm.Sha1
+            8 => a = hash::Algorithm.Sha224
+            9 => a = hash::Algorithm.Sha256
+            10 => a = hash::Algorithm.Sha384
+            11 => a = hash::Algorithm.Sha512
+            _ => return KeyError.Unsupported
+        }
+    }
+    var scheme: DerReader = try parameters->sequence()
+    let cipher_id: List<u8> = try scheme->body(OBJECT_ID)
+    let size: usize
+    if cipher_id.len() != 9 || cipher_id[..<8] != AES_ID {
+        return KeyError.Unsupported
+    }
+    match cipher_id[8] {
+        2 => size = 16
+        22 => size = 24
+        42 => size = 32
+        _ => return KeyError.Unsupported
+    }
+    let iv: List<u8> = try scheme->body(OCTET_STRING)
+    let sealed: List<u8> = try r->body(OCTET_STRING)
+    let secret: List<u8> = a.pbkdf2(passphrase, salt, u32(iterations), size)
+    let aes: cipher::Aes!cipher::CipherError = cipher::Aes.new(secret)
+    if aes.error != null {
+        return KeyError.Malformed
+    }
+    let plain: List<u8>!cipher::CipherError = aes.decrypt_blocks(iv, sealed, true)
+    if plain.error != null {
+        return KeyError.BadPassphrase
+    }
+    let key: AnyKey!KeyError = read_pkcs8(plain)
+    if key.error != null {
+        return KeyError.BadPassphrase
+    }
+    return key
+}
+
+const PBES2_ID: [9]u8 = [0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 1, 5, 13]
+
+const PBKDF2_ID: [9]u8 = [0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 1, 5, 12]
+
+const AES_ID: [8]u8 = [0x60, 0x86, 0x48, 1, 0x65, 3, 4, 1]
+
+// ---- writing --------------------------------------------------------------------------------------------
+
+pub fn (k: AnyKey).to_pkcs1() List<u8> {
+    let r: rsa::Key = k.rsa
+    if !k.private {
+        return joined(SEQUENCE, [integer(r.n), integer(r.e)])
+    }
+    return joined(
+        SEQUENCE,
+        [
+            integer("\x00"),
+            integer(r.n),
+            integer(r.e),
+            integer(r.d),
+            integer(r.p),
+            integer(r.q),
+            integer(r.dp),
+            integer(r.dq),
+            integer(r.qi),
+        ],
+    )
+}
+
+fn (k: AnyKey).sec1(with_curve: bool) List<u8> {
+    var parts = List<List<u8>>.new()
+    parts->push(integer("\x01"))
+    parts->push(item(OCTET_STRING, k.secret))
+    if with_curve {
+        parts->push(item(0xA0, item(OBJECT_ID, curve_id(k.curve))))
+    }
+    parts->push(item(0xA1, bit_string(k.point.to_bytes())))
+    return joined(SEQUENCE, parts)
+}
+
+pub fn (k: AnyKey).to_sec1() List<u8> {
+    return k.sec1(true)
+}
+
+fn (k: AnyKey).algorithm() List<u8> {
+    match k.kind {
+        KeyKind.Rsa => return joined(SEQUENCE, [item(OBJECT_ID, RSA_ID), item(NULL_VALUE, "")])
+        KeyKind.RsaPss => return joined(SEQUENCE, [item(OBJECT_ID, PSS_ID)])
+        KeyKind.Ec => {
+            return joined(SEQUENCE, [item(OBJECT_ID, EC_ID), item(OBJECT_ID, curve_id(k.curve))])
+        }
+        KeyKind.Ed25519 => return joined(SEQUENCE, [item(OBJECT_ID, ED25519_ID)])
+        KeyKind.X25519 => return joined(SEQUENCE, [item(OBJECT_ID, X25519_ID)])
+    }
+}
+
+pub fn (k: AnyKey).to_pkcs8() List<u8> {
+    let inner: List<u8>
+    match k.kind {
+        KeyKind.Rsa, KeyKind.RsaPss => inner = k.to_pkcs1()
+        KeyKind.Ec => inner = k.sec1(false)
+        KeyKind.Ed25519, KeyKind.X25519 => inner = item(OCTET_STRING, k.secret)
+    }
+    return joined(SEQUENCE, [integer("\x00"), k.algorithm(), item(OCTET_STRING, inner)])
+}
+
+pub fn (k: AnyKey).to_spki() List<u8> {
+    let inner: List<u8>
+    match k.kind {
+        KeyKind.Rsa, KeyKind.RsaPss => inner = k.public_half().to_pkcs1()
+        KeyKind.Ec => inner = k.point.to_bytes()
+        KeyKind.Ed25519, KeyKind.X25519 => inner = k.public.clone()
+    }
+    return joined(SEQUENCE, [k.algorithm(), bit_string(inner)])
+}
+
+// ---- signatures --------------------------------------------------------------------------------------------
+
+// `r` and `s` of an ECDSA signature, one behind the other, as the DER that OpenSSL wants.
+pub fn signature_to_der(raw: []u8) List<u8> {
+    let half: usize = raw.len() / 2
+    return joined(SEQUENCE, [integer(raw[..<half]), integer(raw[half..])])
+}
+
+// The way back; `size` is the curve's. Null when it is no such signature.
+pub fn signature_from_der(der: []u8, size: usize) ?List<u8> {
+    let raw: List<u8>!KeyError = read_signature(der, size)
+    if raw.error != null {
+        return null
+    }
+    return raw
+}
+
+fn read_signature(der: []u8, size: usize) List<u8>!KeyError {
+    var outer: DerReader = DerReader.new(der)
+    var r: DerReader = try outer->sequence()
+    var out = List<u8>.new()
+    for _ in 0..<2 {
+        let n: List<u8> = try r->integer()
+        if n.len() > size {
+            return KeyError.Malformed
+        }
+        out->append(List<u8>.filled(size - n.len(), 0))
+        out->append(own n)
+    }
+    if !r.is_done() || !outer.is_done() {
+        return KeyError.Malformed
+    }
+    return out
+}

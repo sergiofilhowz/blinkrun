@@ -1,0 +1,380 @@
+// The outlines of fonts with instructions, fitted to the px by them.
+
+import std::math
+
+// The interpreter of a face at a size of `size` / 64 px, with the programs of the font and of the
+// size run.
+pub fn (f: Face).machine(size: i64, coords: []f32, lcd: bool) Machine {
+    let b: []u8 = f.bytes()
+    let ppem26: i64
+    if f.whole_sizes {
+        ppem26 = (size + 32) & -64
+    } else {
+        ppem26 = size
+    }
+    let scale: i64 = scale_for(ppem26, f.metrics.units)
+    var place = List<i32>.new()
+    for i in 0..<f.axis_count() {
+        if i < coords.len() {
+            place->push(i32(math::floor(coords[i] * 16384.0 + 0.5)))
+        } else {
+            place->push(0)
+        }
+    }
+    let unused = Definition{ key: 0, program: 0, start: 0, used: false }
+    // A few more than the font says, as FreeType has them.
+    let twilight: usize = usize(be16(b, f.maxp.at + 16)) + 4
+    let most: usize = usize(be16(b, f.maxp.at + 24)) + 32
+    var m = Machine{
+        willing: true,
+        scale: scale,
+        ppem: (times(i32(f.metrics.units), scale) + 32) >> 6,
+        lcd: lcd,
+        place: own place,
+        code: [f.fpgm, f.prep, Table{ .. }],
+        program: OF_FONT,
+        at: 0,
+        initial: OF_FONT,
+        calls: List<Call>.new(),
+        stack: List<i32>.new(),
+        most: most,
+        functions: List<Definition>.filled(usize(be16(b, f.maxp.at + 20)), unused),
+        additions: List<Definition>.filled(usize(be16(b, f.maxp.at + 22)), unused),
+        cvt: f.values_at(scale, coords),
+        store: List<i32>.filled(usize(be16(b, f.maxp.at + 18)), 0),
+        first_cvt: List<i32>.new(),
+        first_store: List<i32>.new(),
+        first_twilight: PointZone.with(0),
+        spoilt: false,
+        zones: [PointZone.with(twilight), PointZone.with(0)],
+        composite: false,
+        kept: Kept.fresh(),
+        first_kept: Kept.fresh(),
+        s: State.fresh(),
+        returns: 0,
+        repeats: 0,
+        limit: 300 + 11 * f.cvt.len,
+        steps: 0,
+    }
+    if m->run(b, OF_FONT).error != null {
+        m.willing = false
+        return m
+    }
+    m.s = State.fresh()
+    m.s.compatible = false
+    if m->run(b, OF_SIZE).error != null || (m.kept.control & 1) != 0 {
+        m.willing = false
+        return m
+    }
+    if (m.kept.control & 2) == 0 {
+        m.first_kept = m.kept
+    }
+    m.first_cvt = m.cvt.clone()
+    m.first_store = m.store.clone()
+    m.first_twilight = m.zones[TWILIGHT].clone()
+    m.spoilt = false
+    return m
+}
+
+// The control values in 1/64 px.
+fn (f: Face).values_at(scale: i64, coords: []f32) List<i32> {
+    let b: []u8 = f.bytes()
+    let count: usize = f.cvt.len / 2
+    var changes: List<f32> = List<f32>.filled(count, 0.0)
+    if f.cvar.len > 8 && coords.len() > 0 {
+        let c: usize = f.cvar.at
+        for t in f.read_tuples(c, c + 4, 0, f.axis_count(), count, 1, coords) {
+            for i, by in t.x {
+                let at: usize
+                if t.points.len() > 0 {
+                    at = usize(t.points[i])
+                } else {
+                    at = i
+                }
+                if at < count {
+                    changes[at] += f32(by) * t.scale
+                }
+            }
+        }
+    }
+    var values = List<i32>.new()
+    for i in 0..<count {
+        let value: i32 = be16s(b, f.cvt.at + i * 2) * 64 + i32(math::floor(changes[i] * 64.0 + 0.5))
+        values->push(times(value, scale >> 6))
+    }
+    return values
+}
+
+fn (f: Face).axis_count() usize {
+    if f.fvar.len < 16 {
+        return 0
+    }
+    return usize(be16(f.bytes(), f.fvar.at + 8))
+}
+
+// Runs the instructions of a glyph on the points in the second zone.
+fn (m: mut Machine)->fit(b: []u8, code: Table, composite: bool) {
+    if m.spoilt {
+        m.cvt = m.first_cvt.clone()
+        m.store = m.first_store.clone()
+        m.zones[TWILIGHT] = m.first_twilight.clone()
+        m.spoilt = false
+    }
+    m.kept = m.first_kept
+    m.s = State.fresh()
+    m.s.compatible = (m.first_kept.control & 4) == 0
+    m.composite = composite
+    m.code[OF_GLYPH] = code
+    m.limit = math::max(m.zones[GLYPH].x.len() * 10, 50) + math::max(m.cvt.len() / 10, 50)
+    // What a program did before it failed stays.
+    if m->run(b, OF_GLYPH).error != null {}
+}
+
+// Whether the font fits its glyphs for ClearType by itself: then its programs may also change
+// advances.
+pub fn (m: Machine).is_native() bool {
+    return m.willing && (m.first_kept.control & 4) != 0
+}
+
+// The outline of a glyph as its font wants it at the size of `m`, like `glyph_points`; gives its
+// advance in 1/64 px, or null when its description is damaged.
+pub fn (f: Face).hinted_points(
+    glyph: u32,
+    coords: []f32,
+    m: mut Machine,
+    out: mut GlyphPoints,
+) ?i32 {
+    out->clear()
+    let nowhere = Vector{ x: 0, y: 0 }
+    var sides: [4]Vector = [nowhere, nowhere, nowhere, nowhere]
+    if !f.fit_glyph(glyph, coords, 0, mut m, mut sides, mut out) {
+        out->clear()
+        return null
+    }
+    if sides[0].x != 0 {
+        for x in mut out.x {
+            x.* -= sides[0].x
+        }
+    }
+    if m.is_native() {
+        let stated: ?i32 = f.stated_advance(glyph, m.ppem)
+        if stated != null {
+            return stated
+        }
+    }
+    return (sides[1].x - sides[0].x + 32) & -64
+}
+
+// The advance `hdmx` holds for some sizes, in 1/64 px.
+fn (f: Face).stated_advance(glyph: u32, ppem: i32) ?i32 {
+    let b: []u8 = f.bytes()
+    let record: usize = usize(be32(b, f.hdmx.at + 4))
+    for i in 0..<usize(be16(b, f.hdmx.at + 2)) {
+        let at: usize = 8 + i * record
+        if at + 2 + usize(glyph) >= f.hdmx.len {
+            return null
+        }
+        if i32(byte_at(b, f.hdmx.at + at)) == ppem {
+            return i32(byte_at(b, f.hdmx.at + at + 2 + usize(glyph))) * 64
+        }
+    }
+    return null
+}
+
+fn (f: Face).fit_glyph(
+    glyph: u32,
+    coords: []f32,
+    depth: u32,
+    m: mut Machine,
+    sides: mut [4]Vector,
+    out: mut GlyphPoints,
+) bool {
+    let b: []u8 = f.bytes()
+    let table: Table = f.glyph_table(glyph)
+    let empty: bool = table.len < 10
+    var left: i32 = -f.left_bearing(glyph)
+    if !empty {
+        left += be16s(b, table.at + 2)
+    }
+    let varied: bool = coords.len() > 0 && f.gvar.len > 0
+    let advance: i32 = i32(f.advance_at(glyph, coords))
+    let raw: [4]Vector = [
+        Vector{ x: left, y: 0 },
+        Vector{ x: left + advance, y: 0 },
+        Vector{ x: 0, y: f.metrics.type_ascent },
+        Vector{ x: 0, y: f.metrics.type_descent },
+    ]
+    for i in 0..<4 {
+        sides[i] = Vector{ x: times(raw[i].x, m.scale), y: times(raw[i].y, m.scale) }
+    }
+    if empty {
+        return true
+    }
+    let contours: i32 = be16s(b, table.at)
+    if contours < 0 {
+        return (
+            depth < TOO_DEEP && f.fit_parts(glyph, table, coords, depth, mut m, mut sides, mut out)
+        )
+    }
+    let base: usize = out.x.len()
+    let base_end: usize = out.ends.len()
+    out.code_len = 0
+    if !f.read_simple(glyph, table, usize(contours), coords, mut out) {
+        return false
+    }
+    let code = Table{ at: out.code_at, len: out.code_len }
+    m.zones[GLYPH]->clear()
+    for i in base..<out.x.len() {
+        let x: i32 = out.x[i]
+        let y: i32 = out.y[i]
+        out.x[i] = scale_place(x, m.scale, varied)
+        out.y[i] = scale_place(y, m.scale, varied)
+        if code.len > 0 {
+            m.zones[GLYPH].raw_x->push((x + 32) >> 6)
+            m.zones[GLYPH].raw_y->push((y + 32) >> 6)
+        }
+    }
+    if code.len > 0 {
+        for side in raw {
+            m.zones[GLYPH].raw_x->push(side.x)
+            m.zones[GLYPH].raw_y->push(side.y)
+        }
+        m->fit_points(b, code, false, base, base_end, mut sides, mut out)
+    } else if m.is_native() {
+        for side in mut sides {
+            side.* = Vector{ x: (side.x + 32) & -64, y: (side.y + 32) & -64 }
+        }
+    }
+    return true
+}
+
+// Runs instructions on the points of `out` from `base` on, whose places before scaling are in the
+// second zone already.
+fn (m: mut Machine)->fit_points(
+    b: []u8,
+    code: Table,
+    composite: bool,
+    base: usize,
+    base_end: usize,
+    sides: mut [4]Vector,
+    out: mut GlyphPoints,
+) {
+    let count: usize = out.x.len() - base
+    for i in base..<out.x.len() {
+        m.zones[GLYPH]->add(Vector{ x: out.x[i], y: out.y[i] }, false, out.on[i])
+    }
+    for side in sides {
+        m.zones[GLYPH]->add(side, true, false)
+    }
+    for i in base_end..<out.ends.len() {
+        m.zones[GLYPH].ends->push(out.ends[i] - u32(base))
+    }
+    m->fit(b, code, composite)
+    for i in 0..<count {
+        out.x[base + i] = m.zones[GLYPH].x[i]
+        out.y[base + i] = m.zones[GLYPH].y[i]
+        out.on[base + i] = m.zones[GLYPH].on[i]
+    }
+    if !m.s.compatible {
+        for i in 0..<4 {
+            sides[i] = Vector{ x: m.zones[GLYPH].x[count + i], y: m.zones[GLYPH].y[count + i] }
+        }
+    }
+}
+
+fn (z: mut PointZone)->clear() {
+    z.raw_x->clear()
+    z.raw_y->clear()
+    z.from_x->clear()
+    z.from_y->clear()
+    z.x->clear()
+    z.y->clear()
+    z.touched->clear()
+    z.on->clear()
+    z.ends->clear()
+}
+
+fn (z: mut PointZone)->add(at: Vector, on_grid: bool, on: bool) {
+    z.from_x->push(at.x)
+    z.from_y->push(at.y)
+    if on_grid {
+        z.x->push((at.x + 32) & -64)
+        z.y->push((at.y + 32) & -64)
+    } else {
+        z.x->push(at.x)
+        z.y->push(at.y)
+    }
+    z.touched->push(0)
+    z.on->push(on)
+}
+
+// A glyph made of others: each is fitted on its own, then maybe all of them together.
+fn (f: Face).fit_parts(
+    glyph: u32,
+    table: Table,
+    coords: []f32,
+    depth: u32,
+    m: mut Machine,
+    sides: mut [4]Vector,
+    out: mut GlyphPoints,
+) bool {
+    let b: []u8 = f.bytes()
+    let end: usize = table.at + table.len
+    let base: usize = out.x.len()
+    let base_end: usize = out.ends.len()
+    var at: usize = table.at + 10
+    let moves: List<f32>
+    if coords.len() > 0 && f.gvar.len > 0 {
+        moves = f.part_moves(glyph, count_parts(b, at, end), coords)
+    } else {
+        moves = List<f32>.new()
+    }
+    var index: usize = 0
+    var has_code = false
+    for {
+        if at + 4 > end {
+            return false
+        }
+        let part: Part = read_part(b, at)
+        let start: usize = out.x.len()
+        let before: [4]Vector = sides
+        if (
+            !f.fit_glyph(part.glyph, coords, depth + 1, mut m, mut sides, mut out)
+            || out.x.len() > MOST_POINTS
+        ) {
+            return false
+        }
+        if (part.flags & PART_GIVES_ADVANCE) == 0 {
+            sides.* = before
+        }
+        if !part.place(base, start, moves, index, m.scale, true, mut out) {
+            return false
+        }
+        at = part.next
+        index += 1
+        if (part.flags & PART_HAS_CODE) != 0 {
+            has_code = true
+        }
+        if (part.flags & PART_IS_NOT_LAST) == 0 {
+            break
+        }
+    }
+    if !has_code || at + 2 > end {
+        return true
+    }
+    let code = Table{ at: at + 2, len: math::min(usize(be16(b, at)), end - at - 2) }
+    if code.len == 0 {
+        return true
+    }
+    m.zones[GLYPH]->clear()
+    for i in base..<out.x.len() {
+        m.zones[GLYPH].raw_x->push(out.x[i])
+        m.zones[GLYPH].raw_y->push(out.y[i])
+    }
+    for side in sides {
+        m.zones[GLYPH].raw_x->push(side.x)
+        m.zones[GLYPH].raw_y->push(side.y)
+    }
+    m->fit_points(b, code, true, base, base_end, mut sides, mut out)
+    return true
+}

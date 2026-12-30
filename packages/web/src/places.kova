@@ -1,0 +1,248 @@
+import css
+import layout
+
+// From a point of the window to a place in a box, and back. Boxes are laid out in 1/64 of a screen
+// pixel, from the corner of their container's border box; `layout`'s README says what isn't in
+// those numbers: relative offsets, scrolling, transforms.
+
+const UNIT: f64 = 64.0
+
+fn (p: Page).box(node: u32) layout::BoxId {
+    return p.view.boxes.box_of(node)
+}
+
+fn (p: Page).geometry(b: layout::BoxId) layout::Geometry in p {
+    return p.view.boxes.work.geo[usize(b)]
+}
+
+fn (p: Page).box_style(b: layout::BoxId) layout::BoxStyle in p {
+    return p.view.boxes.tree.style(b)
+}
+
+// Boxes with fragments in the lines of a block instead of a geometry of their own.
+fn (p: Page).is_in_lines(b: layout::BoxId) bool {
+    match p.view.boxes.tree.kind(b) {
+        layout::BoxKind.Inline,
+        layout::BoxKind.Text,
+        layout::BoxKind.Break,
+        layout::BoxKind.WordBreak => return true
+        _ => return false
+    }
+}
+
+// Whether a box cuts off what reaches out of its padding box.
+fn cuts(s: layout::BoxStyle) bool {
+    return (
+        s.scroll_container
+        || s.overflow_x != css::Overflow.Visible
+        || s.overflow_y != css::Overflow.Visible
+    )
+}
+
+// How far the contents of a box are scrolled, in 1/64 px.
+fn (p: Page).scrolled(b: layout::BoxId) layout::Offset {
+    if p.view.boxes.scrolls.len() == 0 {
+        return layout::Offset{ x: 0, y: 0 }
+    }
+    if b == p.view.boxes.tree.root {
+        return p.view.boxes.scrolls.get(p.document) ?? layout::Offset{ x: 0, y: 0 }
+    }
+    if !p.box_style(b).scroll_container {
+        return layout::Offset{ x: 0, y: 0 }
+    }
+    return p.view.boxes.scroll_of(b)
+}
+
+// Where a point of the window, in screen pixels, is in a box, from the corner of its border box in
+// 1/64 px. Null for a box that is not there.
+fn (p: Page).into_box(b: layout::BoxId, at: layout::Point) ?layout::Point {
+    let spot: ?Spot = p.spot_in(b, at, false)
+    if spot == null {
+        return null
+    }
+    return spot.at
+}
+
+// The same for the pixel of the window at that point. With `cut`, null where something around the
+// box cuts it off, and for a box that a transform squeezed to nothing.
+fn (p: Page).spot_in(b: layout::BoxId, at: layout::Point, cut: bool) ?Spot {
+    if b == 0 || b == p.view.boxes.tree.root {
+        let point = layout::Point{ x: at.x * UNIT, y: at.y * UNIT }
+        return Spot{ at: point, pixel: pixel_at(point) }
+    }
+    let up: layout::BoxId = p.geometry(b).container
+    let outer: ?Spot = p.spot_in(up, at, cut)
+    if outer == null {
+        return null
+    }
+    var spot: Spot = outer
+    let s: layout::BoxStyle = p.box_style(b)
+    if up == p.view.boxes.tree.root || up == 0 {
+        if s.position != css::Position.Fixed {
+            let by: layout::Offset = p.scrolled(p.view.boxes.tree.root)
+            spot = spot.moved(f64(by.x), f64(by.y))
+        }
+    } else {
+        if cut && !p.lets_in(up, spot.at.x, spot.at.y, spot.pixel) {
+            return null
+        }
+        let by: layout::Offset = p.scrolled(up)
+        spot = spot.moved(f64(by.x), f64(by.y))
+    }
+    let place: layout::Offset = p.view.boxes.place_of(b)
+    spot = spot.moved(-f64(place.x), -f64(place.y))
+    if s.transform == 0 {
+        return spot
+    }
+    let own_matrix: ?layout::Matrix = p.view.boxes.own_transform(b)
+    if own_matrix == null {
+        return spot
+    }
+    let back: ?layout::Matrix = own_matrix.flat().inverse()
+    if back == null {
+        if cut {
+            return null
+        }
+        return spot
+    }
+    return spot.mapped(back)
+}
+
+// The other way, for a rect of a box.
+fn (p: Page).out_of_box(b: layout::BoxId, r: layout::Rect) layout::Quad {
+    var q: layout::Quad = layout::Quad.of(
+        f64(r.x) / UNIT,
+        f64(r.y) / UNIT,
+        f64(r.w) / UNIT,
+        f64(r.h) / UNIT,
+    )
+    var c: layout::BoxId = b
+    for c != 0 && c != p.view.boxes.tree.root {
+        let s: layout::BoxStyle = p.box_style(c)
+        if s.transform != 0 {
+            let own_matrix: ?layout::Matrix = p.view.boxes.own_transform(c)
+            if own_matrix != null {
+                q = own_matrix.map_quad(q)
+            }
+        }
+        let place: layout::Offset = p.view.boxes.place_of(c)
+        let up: layout::BoxId = p.geometry(c).container
+        var x = f64(place.x)
+        var y = f64(place.y)
+        let at_top: bool = up == 0 || up == p.view.boxes.tree.root
+        if !at_top || s.position != css::Position.Fixed {
+            let by: layout::Offset
+            if at_top {
+                by = p.scrolled(p.view.boxes.tree.root)
+            } else {
+                by = p.scrolled(up)
+            }
+            x -= f64(by.x)
+            y -= f64(by.y)
+        }
+        for i in 0..<4 {
+            q.p[i].x += x / UNIT
+            q.p[i].y += y / UNIT
+        }
+        c = up
+    }
+    return q
+}
+
+// The corner of a box in the page, without scrolling and transforms: what `offsetLeft` and
+// `offsetTop` count from.
+fn (p: Page).corner_in_page(b: layout::BoxId) layout::Offset {
+    var at = layout::Offset{ x: 0, y: 0 }
+    var c: layout::BoxId = b
+    if p.is_in_lines(b) {
+        let r: ?layout::Rect = p.first_piece(b)
+        if r != null {
+            at.x = r.x
+            at.y = r.y
+        }
+        c = p.view.boxes.tree.line_root(p.view.boxes.tree.parent(b))
+    }
+    for c != 0 && c != p.view.boxes.tree.root {
+        let place: layout::Offset = p.view.boxes.place_of(c)
+        at.x += place.x
+        at.y += place.y
+        c = p.geometry(c).container
+    }
+    return at
+}
+
+// ---- boxes in lines ------------------------------------------------------------------------------------------------------------
+
+// The rects of an inline box, a text or a break, from the corner of the block that holds the lines;
+// relative offsets are in them. An inline box that shows nothing has no fragment: it is where its
+// contents are.
+fn (p: Page).pieces(b: layout::BoxId, out: mut List<layout::Rect>) {
+    let root: layout::BoxId = p.view.boxes.tree.line_root(p.view.boxes.tree.parent(b))
+    if root == 0 || !p.view.boxes.work.is_laid_out(root) {
+        return
+    }
+    if !p.view.boxes.tree.has(root, layout::INLINE_CHILDREN) {
+        return
+    }
+    let start: layout::BoxId
+    if p.view.boxes.tree.kind(b) == layout::BoxKind.Inline {
+        start = b
+    } else {
+        start = p.view.boxes.tree.parent(b)
+    }
+    let by: layout::Offset = p.view.boxes.inline_shift(start)
+    p.gather_pieces(b, root, by, mut out)
+}
+
+fn (p: Page).gather_pieces(
+    b: layout::BoxId,
+    root: layout::BoxId,
+    by: layout::Offset,
+    out: mut List<layout::Rect>,
+) {
+    let set: layout::LineSet = p.view.boxes.line_set(root)
+    var at: u32 = p.view.boxes.work.first_fragment[usize(b)]
+    if at != 0 {
+        for at != 0 {
+            let f: layout::Fragment = set.fragments[usize(at)]
+            out->push(layout::Rect{ x: f.x + by.x, y: f.y + by.y, w: f.w, h: f.h })
+            at = f.next
+        }
+        return
+    }
+    if p.view.boxes.tree.kind(b) != layout::BoxKind.Inline {
+        return
+    }
+    var c: layout::BoxId = p.view.boxes.tree.first(b)
+    for c != 0 {
+        if !p.view.boxes.tree.is_out_of_flow(c) && !p.view.boxes.tree.is_floating(c) {
+            if p.is_in_lines(c) {
+                p.gather_pieces(c, root, by, mut out)
+            } else {
+                let g: layout::Geometry = p.geometry(c)
+                out->push(layout::Rect{ x: g.x + by.x, y: g.y + by.y, w: g.w, h: g.h })
+            }
+        }
+        c = p.view.boxes.tree.next(c)
+    }
+}
+
+fn (p: Page).first_piece(b: layout::BoxId) ?layout::Rect {
+    var out = List<layout::Rect>.new()
+    p.pieces(b, mut out)
+    return out.get(0)
+}
+
+// All pieces in one rect, from the corner of the block that holds the lines.
+fn (p: Page).pieces_together(b: layout::BoxId) layout::Rect {
+    var out = List<layout::Rect>.new()
+    p.pieces(b, mut out)
+    if out.len() == 0 {
+        return layout::Rect{ x: 0, y: 0, w: 0, h: 0 }
+    }
+    var all: layout::Rect = out[0]
+    for i in 1..<out.len() {
+        all = all.united_even_if_empty(out[i])
+    }
+    return all
+}

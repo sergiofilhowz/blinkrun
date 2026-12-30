@@ -1,0 +1,91 @@
+// What the program brings along for a device: the system's services (Java), the two libraries
+// beneath them (C), and a small app to try a machine with. android/tools/build.sh makes them.
+
+import c
+import std
+import std::crypto
+import std::hex
+import std::ptr
+
+const NAMES: [5]String = [
+    "device.jar",
+    "libkovashim.so",
+    "libkovanatives.so",
+    "hello-app.apk",
+    "hello-tests.apk",
+]
+
+#c(never_blocks)
+fn part_bytes(which: u32) List<u8> {
+    var length: usize = 0
+    let at: ?Ptr<u8> = c::ba_part(which, mut length)
+    if at == null {
+        return List<u8>.new()
+    }
+    return ptr::read_bytes(at, length)
+}
+
+// Tells these parts from those of another build of the program.
+pub fn parts_stamp() String {
+    var h = crypto::Sha256.new()
+    for i in 0..<NAMES.len() {
+        h->update(part_bytes(u32(i)))
+    }
+    return hex::encode(h.digest())[..<12].clone()
+}
+
+// Lays the parts out below `home`, once for each build, and gives their folder.
+pub fn lay_parts(home: String, io: std::Io) String!Failure {
+    let folder: String = "${home}/parts/${parts_stamp()}"
+    if is_there("${folder}/${NAMES[NAMES.len() - 1]}", io) {
+        return folder
+    }
+    try make_folder(folder, io)
+    for i in 0..<NAMES.len() {
+        try write_whole("${folder}/${NAMES[i]}", part_bytes(u32(i)), io)
+    }
+    return folder
+}
+
+fn c_text(text: String) ptr::CString!Failure {
+    let made: ?ptr::CString = ptr::CString.from(text.clone())
+    if made == null {
+        return Failure{ message: "a zero in a file's name" }
+    }
+    return made
+}
+
+// The end of Android's log that the machine holds.
+pub struct LogSocket {
+    socket: i32,
+    file: i32,
+}
+
+#c(never_blocks)
+pub fn open_log(socket: String, file: String) LogSocket!Failure {
+    let at: ptr::CString = try c_text(socket)
+    let to: ptr::CString = try c_text(file)
+    let out: i32 = c::ba_log_file(to)
+    if out < 0 {
+        return Failure{ message: "${file}: can't be written (errno ${-out})" }
+    }
+    let log: i32 = c::ba_log_open(at)
+    if log < 0 {
+        return Failure{ message: "${socket}: no socket for the log (errno ${-log})" }
+    }
+    return LogSocket{ socket: log, file: out }
+}
+
+// Until `end_log`.
+#c(blocks)
+pub fn (l: LogSocket).write_all() {
+    c::ba_log_write(l.socket, l.file)
+}
+
+#c(never_blocks)
+pub fn end_log(socket: String) {
+    let at: ptr::CString!Failure = c_text(socket)
+    if at.error == null {
+        c::ba_log_end(at)
+    }
+}

@@ -1,0 +1,859 @@
+// How wide the columns of a table are: Blink's `table_layout_utils`, the part of the inline axis.
+//
+// Each column asks for a minimum, a maximum and maybe a percentage, gathered from its `<col>` and
+// its cells (`ColumnNeeds`). The width of the table comes from their sums, and is then given out
+// among them.
+
+import css
+import std
+
+const NO_PERCENT: f32 = -1.0
+// `kTableMaxInlineSize`
+const TABLE_MAX: i32 = 64_000_000
+
+// `TableTypes::Column`. Sizes that nothing asked for are `NONE`.
+struct ColumnNeeds implements std::Equality {
+    min: i32,
+    max: i32,
+    // `NO_PERCENT` without one.
+    percent: f32,
+    percent_edges: i32,
+    // Something has a width in px.
+    constrained: bool,
+    // `visibility: collapse`
+    collapsed: bool,
+    fixed: bool,
+    // No cell starts here, so that the column takes no space: spans count it with the one before.
+    mergeable: bool,
+}
+
+// `TableTypes::CellInlineConstraint`
+struct CellNeeds implements std::Equality {
+    known: bool,
+    min: i32,
+    max: i32,
+    percent: f32,
+    percent_edges: i32,
+    constrained: bool,
+}
+
+const NO_NEEDS: CellNeeds = CellNeeds{
+    known: false,
+    min: 0,
+    max: 0,
+    percent: NO_PERCENT,
+    percent_edges: 0,
+    constrained: false,
+}
+
+struct SpanNeeds implements std::Equality {
+    needs: CellNeeds,
+    start: usize,
+    span: usize,
+}
+
+fn (a: SpanNeeds).is_shorter_span(z: SpanNeeds) bool {
+    if a.span == z.span {
+        return a.start < z.start
+    }
+    return a.span < z.span
+}
+
+// Where a column is in the grid, from the border and padding of the table on. The first one has
+// spacing before it.
+pub struct ColumnPlace implements std::Equality {
+    pub offset: i32,
+    pub size: i32,
+    pub collapsed: bool,
+}
+
+fn (c: ColumnNeeds).is_fixed_size() bool {
+    return c.constrained && c.percent < 0.0 && c.max != NONE
+}
+
+fn (c: ColumnNeeds).least() i32 {
+    if c.min == NONE {
+        return 0
+    }
+    return c.min
+}
+
+fn (c: ColumnNeeds).most() i32 {
+    if c.max == NONE {
+        return 0
+    }
+    return c.max
+}
+
+// `ResolvePercentInlineSize`
+fn (c: ColumnNeeds).percent_of(size: i32) i32 {
+    return imax(c.least(), lu(c.percent * px_of(size) / 100.0) + c.percent_edges)
+}
+
+// `TableTypes::Column::Encompass`
+fn (c: mut ColumnNeeds)->take_cell(cell: CellNeeds) {
+    if !cell.known || (c.constrained && c.fixed) {
+        return
+    }
+    if !c.fixed {
+        c.mergeable = false
+    }
+    if c.min != NONE {
+        c.min = imax(c.min, cell.min)
+        if c.constrained {
+            if cell.constrained {
+                c.max = imax(c.most(), cell.max)
+            } else {
+                c.max = imax(c.most(), cell.min)
+            }
+        } else {
+            c.max = imax(c.most(), cell.max)
+        }
+    } else {
+        c.min = cell.min
+        c.max = cell.max
+    }
+    c.max = imax(c.min, c.max)
+    if cell.percent > c.percent {
+        c.percent = cell.percent
+        c.percent_edges = cell.percent_edges
+    }
+    c.constrained = c.constrained || cell.constrained
+}
+
+// `CellInlineConstraint::Encompass`
+fn (c: mut CellNeeds)->take(z: CellNeeds) {
+    if !c.known {
+        c.known = true
+        c.min = z.min
+        c.max = z.max
+        c.percent = z.percent
+        c.percent_edges = z.percent_edges
+        c.constrained = z.constrained
+        return
+    }
+    c.min = imax(c.min, z.min)
+    if c.constrained == z.constrained {
+        c.max = imax(c.max, z.max)
+    } else if c.constrained {
+        c.max = imax(c.max, z.min)
+    } else {
+        c.max = imax(c.min, z.max)
+    }
+    c.constrained = c.constrained || z.constrained
+    if z.percent > c.percent {
+        c.percent = z.percent
+        c.percent_edges = z.percent_edges
+    }
+}
+
+// What the lengths of a column or cell say on the inline axis of the table: `InlineSizesFromStyle`.
+struct StyledWidth implements std::Equality {
+    size: i32,
+    min: i32,
+    max: i32,
+    percent: f32,
+}
+
+fn (s: BoxStyle).styled_width(wd: u8, edges: i32) StyledWidth {
+    var out = StyledWidth{ size: NONE, min: NONE, max: NONE, percent: NO_PERCENT }
+    let size: Len = s.inline_size(wd)
+    let min: Len = s.min_inline(wd)
+    let max: Len = s.max_inline(wd)
+    if size.kind == LenKind.Px {
+        out.size = s.with_edges(size.n, edges)
+    }
+    if min.kind == LenKind.Px {
+        out.min = s.with_edges(min.n, edges)
+    }
+    if max.kind == LenKind.Px {
+        out.max = s.with_edges(max.n, edges)
+        if out.min != NONE {
+            out.max = imax(out.min, out.max)
+        }
+    }
+    if size.kind == LenKind.Percent {
+        out.percent = size.v
+        if max.kind == LenKind.Percent && max.v < out.percent {
+            out.percent = max.v
+        }
+    }
+    return out
+}
+
+fn (s: BoxStyle).with_edges(size: i32, edges: i32) i32 {
+    if s.border_box {
+        return imax(size, edges)
+    }
+    return size + edges
+}
+
+// `CreateColumn`; `size` is what a `<colgroup>` gives a `<col>` without a width.
+fn (s: BoxStyle).column_needs(size: i32, fixed: bool) ColumnNeeds {
+    let styled: StyledWidth = s.styled_width(s.wd, 0)
+    var mine: i32 = styled.size
+    if mine == NONE {
+        mine = size
+    }
+    if styled.min != NONE && mine != NONE {
+        mine = imax(mine, styled.min)
+    }
+    var percent: f32 = styled.percent
+    if percent == 0.0 {
+        percent = NO_PERCENT
+    }
+    let least: i32
+    if styled.min != NONE {
+        least = styled.min
+    } else {
+        least = 0
+    }
+    let is_empty: bool = (mine == NONE || mine == 0) && percent < 0.0
+    return ColumnNeeds{
+        min: least,
+        max: mine,
+        percent: percent,
+        percent_edges: 0,
+        constrained: mine != NONE,
+        collapsed: s.visibility == css::Visibility.Collapse,
+        fixed: fixed,
+        mergeable: !fixed && is_empty,
+    }
+}
+
+// The columns that `<colgroup>` and `<col>` make: `ComputeColumnElementConstraints`.
+fn (t: Tree).needs_of_cols(pieces: TableParts, fixed: bool) List<ColumnNeeds> {
+    var out = List<ColumnNeeds>.new()
+    for b in pieces.columns {
+        if t.kind(b) == BoxKind.TableColumn {
+            push_times(mut out, t.style(b).column_needs(NONE, fixed), t.row_span(b))
+            continue
+        }
+        let group: ColumnNeeds = t.style(b).column_needs(NONE, fixed)
+        var c: BoxId = t.first(b)
+        if c == 0 {
+            push_times(mut out, group, t.row_span(b))
+        }
+        for c != 0 {
+            let size: i32
+            if fixed {
+                size = NONE
+            } else {
+                size = group.max
+            }
+            push_times(mut out, t.style(c).column_needs(size, fixed), t.row_span(c))
+            c = t.next(c)
+        }
+    }
+    return out
+}
+
+fn push_times(list: mut List<ColumnNeeds>, c: ColumnNeeds, times: usize) {
+    for _ in 0..<times {
+        list->push(c)
+    }
+}
+
+// `ComputeMaximumNonMergeableColumnCount`
+fn (t: Tree).columns_of_cols(pieces: TableParts, fixed: bool) usize {
+    let list: List<ColumnNeeds> = t.needs_of_cols(pieces, fixed)
+    var n: usize = list.len()
+    for n > 0 && list[n - 1].mergeable {
+        n -= 1
+    }
+    return n
+}
+
+// A `<col>` or `<colgroup>` and the columns it stands for.
+pub struct ColumnBox implements std::Equality {
+    pub box: BoxId,
+    pub is_group: bool,
+    pub start: usize,
+    pub span: usize,
+}
+
+// `VisitLayoutTableColumn`, for a table of `count` columns. A group comes after the columns inside
+// it.
+fn (t: Tree).column_boxes(pieces: TableParts, count: usize) List<ColumnBox> {
+    var out = List<ColumnBox>.new()
+    var at: usize = 0
+    for b in pieces.columns {
+        if at >= count {
+            break
+        }
+        if t.kind(b) == BoxKind.TableColumn {
+            let span: usize = least_of(t.row_span(b), count - at)
+            out->push(ColumnBox{ box: b, is_group: false, start: at, span: span })
+            at += span
+            continue
+        }
+        let start: usize = at
+        var c: BoxId = t.first(b)
+        if c == 0 {
+            at += least_of(t.row_span(b), count - at)
+        }
+        for c != 0 && at < count {
+            let span: usize = least_of(t.row_span(c), count - at)
+            out->push(ColumnBox{ box: c, is_group: false, start: at, span: span })
+            at += span
+            c = t.next(c)
+        }
+        out->push(ColumnBox{ box: b, is_group: true, start: start, span: at - start })
+    }
+    return out
+}
+
+// ---- From cells to columns
+
+// `ApplyCellConstraintsToColumnConstraints`
+fn take_cells(
+    columns: mut List<ColumnNeeds>,
+    cells: []CellNeeds,
+    spans: mut List<SpanNeeds>,
+    spacing: i32,
+    fixed: bool,
+) {
+    let plain = ColumnNeeds{
+        min: NONE,
+        max: NONE,
+        percent: NO_PERCENT,
+        percent_edges: 0,
+        constrained: false,
+        collapsed: false,
+        fixed: fixed,
+        mergeable: !fixed,
+    }
+    for columns.len() < cells.len() {
+        columns->push(plain)
+    }
+    var n: usize = columns.len()
+    for n > cells.len() && columns[n - 1].mergeable {
+        n -= 1
+    }
+    columns->keep_first(n)
+    for x in spans {
+        // A cell that spans columns none of which has a cell of its own needs one to give its width
+        // to.
+        let end: usize = least_of(x.start + x.span, columns.len())
+        var at: usize = x.start
+        for at < end && columns[at].collapsed {
+            at += 1
+        }
+        if at == end {
+            at = x.start
+        }
+        columns[at].mergeable = false
+    }
+    for i in 0..<cells.len() {
+        columns[i]->take_cell(cells[i])
+    }
+    spans->sort_by(SpanNeeds.is_shorter_span)
+    for x in spans {
+        if fixed {
+            spread_fixed(mut columns, x, spacing)
+        } else {
+            spread_auto(mut columns, x, spacing)
+        }
+    }
+    var total: f32 = 0.0
+    for i in 0..<columns.len() {
+        let c: mut ColumnNeeds = mut columns[i]
+        if c.percent >= 0.0 {
+            if !fixed && c.percent + total > 100.0 {
+                c.percent = 100.0 - total
+            }
+            total += c.percent
+        }
+        c.min = c.least()
+        c.max = c.most()
+    }
+    if fixed && total > 100.0 {
+        for i in 0..<columns.len() {
+            if columns[i].percent >= 0.0 {
+                columns[i].percent = columns[i].percent * 100.0 / total
+            }
+        }
+    }
+}
+
+// The spacing between the columns of a span, and how many of them take space.
+struct SpanSpacing implements std::Equality {
+    count: usize,
+    spacing: i32,
+}
+
+fn span_spacing(columns: []ColumnNeeds, spacing: i32) SpanSpacing {
+    var out = SpanSpacing{ count: 0, spacing: 0 }
+    for c in columns {
+        if !c.mergeable {
+            if out.count > 0 {
+                out.spacing += spacing
+            }
+            out.count += 1
+        }
+    }
+    return out
+}
+
+// `DistributeColspanCellToColumnsFixed`
+fn spread_fixed(columns: mut List<ColumnNeeds>, x: SpanNeeds, spacing: i32) {
+    let end: usize = least_of(x.start + x.span, columns.len())
+    let inner: SpanSpacing = span_spacing(columns[x.start..<end], spacing)
+    if inner.count == 0 {
+        return
+    }
+    let count = f32(inner.count)
+    let min: i32
+    if x.needs.constrained {
+        min = not_negative(x.needs.min - inner.spacing)
+    } else {
+        min = 0
+    }
+    let max: i32 = not_negative(x.needs.max - inner.spacing)
+    let each_min: i32 = lu(px_of(min) / count)
+    let each_max: i32 = lu(px_of(max) / count)
+    var left_min: i32 = min
+    var left_max: i32 = max
+    var last: usize = x.start
+    for i in x.start..<end {
+        let c: mut ColumnNeeds = mut columns[i]
+        if c.mergeable {
+            continue
+        }
+        last = i
+        left_min -= each_min
+        left_max -= each_max
+        if c.min == NONE {
+            c.constrained = c.constrained || x.needs.constrained
+            c.min = each_min
+        }
+        if c.max == NONE {
+            c.constrained = c.constrained || x.needs.constrained
+            c.max = each_max
+        }
+        if c.percent < 0.0 && !c.constrained && x.needs.percent >= 0.0 {
+            c.percent = x.needs.percent / count
+        }
+    }
+    columns[last].min += left_min
+    columns[last].max += left_max
+}
+
+// `DistributeColspanCellToColumnsAuto`
+fn spread_auto(columns: mut List<ColumnNeeds>, x: SpanNeeds, spacing: i32) {
+    if columns.len() == 0 {
+        return
+    }
+    let end: usize = least_of(x.start + x.span, columns.len())
+    let inner: SpanSpacing = span_spacing(columns[x.start..<end], spacing)
+    for i in x.start..<end {
+        columns[i].min = columns[i].least()
+        columns[i].max = columns[i].most()
+    }
+    if x.needs.percent >= 0.0 {
+        var known: f32 = 0.0
+        var others: usize = 0
+        var others_max: i32 = 0
+        for i in x.start..<end {
+            let c: ColumnNeeds = columns[i]
+            if c.mergeable {
+                continue
+            }
+            if c.percent >= 0.0 {
+                known += c.percent
+            } else {
+                others += 1
+                others_max += c.max
+            }
+        }
+        let surplus: f32 = x.needs.percent - known
+        if surplus > 0.0 && others > 0 {
+            for i in x.start..<end {
+                let c: mut ColumnNeeds = mut columns[i]
+                if c.percent >= 0.0 || c.mergeable {
+                    continue
+                }
+                if others_max != 0 {
+                    c.percent = surplus * px_of(c.max) / px_of(others_max)
+                } else {
+                    c.percent = surplus / f32(others)
+                }
+            }
+        }
+    }
+    let min: i32 = not_negative(x.needs.min - inner.spacing)
+    let max: i32 = not_negative(x.needs.max - inner.spacing)
+    let mins: List<i32> = share_auto(columns[x.start..<end], min, true)
+    for i in x.start..<end {
+        columns[i].min = imax(columns[i].min, mins[i - x.start])
+    }
+    let maxes: List<i32> = share_auto(columns[x.start..<end], max, x.needs.constrained)
+    for i in x.start..<end {
+        columns[i].max = imax(imax(columns[i].min, columns[i].max), maxes[i - x.start])
+    }
+}
+
+// ---- From the table's width to its columns
+
+// Which columns take what is left once the others have a size, and in proportion to what.
+enum ShareBy implements std::Equality {
+    // Everything has its size.
+    Nothing,
+    // From the minimum on, by how much more each asked for.
+    Percent,
+    Constrained,
+    Auto,
+    // Above the maximum, by the maximum.
+    AboveAuto,
+    AboveConstrained,
+    AbovePercent,
+}
+
+// `DistributeInlineSizeToComputedInlineSizeAuto`: the smallest guess that fills `size`, and between
+// it and the one before, a part of the difference to each column.
+fn share_auto(columns: []ColumnNeeds, size: i32, constrained: bool) List<i32> {
+    var percents: i32 = 0
+    var fixeds: i32 = 0
+    var autos: i32 = 0
+    var guess_min: i32 = 0
+    var guess_percent: i32 = 0
+    var guess_styled: i32 = 0
+    var guess_max: i32 = 0
+    var more_percent: i32 = 0
+    var more_styled: i32 = 0
+    var more_max: i32 = 0
+    var total_percent: f32 = 0.0
+    var total_auto: i32 = 0
+    var total_fixed: i32 = 0
+    for c in columns {
+        if c.mergeable {
+            continue
+        }
+        let min: i32 = c.least()
+        let max: i32 = c.most()
+        guess_min += min
+        if c.percent >= 0.0 {
+            percents += 1
+            total_percent += c.percent
+            let v: i32 = c.percent_of(size)
+            guess_percent += v
+            guess_styled += v
+            guess_max += v
+            more_percent += v - min
+        } else if c.constrained {
+            fixeds += 1
+            total_fixed += max
+            guess_percent += min
+            guess_styled += max
+            guess_max += max
+            more_styled += max - min
+        } else {
+            autos += 1
+            total_auto += max
+            guess_percent += min
+            guess_styled += min
+            guess_max += max
+            more_max += max - min
+        }
+    }
+    let target: i32 = imax(size, guess_min)
+    var by: ShareBy = ShareBy.Nothing
+    var room: i32 = 0
+    var is_exact = false
+    let is_min: bool = guess_min >= target
+    if is_min {
+        by = ShareBy.Nothing
+    } else if guess_percent >= target {
+        by = ShareBy.Percent
+        room = target - guess_min
+    } else if guess_styled >= target {
+        by = ShareBy.Constrained
+        room = target - guess_percent
+    } else if guess_max >= target {
+        by = ShareBy.Auto
+        room = target - guess_styled
+        is_exact = target == guess_max
+        if is_exact {
+            by = ShareBy.Nothing
+        }
+    } else {
+        room = target - guess_max
+        if autos > 0 {
+            by = ShareBy.AboveAuto
+        } else if fixeds > 0 && constrained {
+            by = ShareBy.AboveConstrained
+        } else {
+            by = ShareBy.AbovePercent
+        }
+    }
+    var out = List<i32>.new()
+    out->reserve(columns.len())
+    var left: i32 = room
+    var last: usize = 0
+    var is_shared = false
+    for i in 0..<columns.len() {
+        let c: ColumnNeeds = columns[i]
+        if c.mergeable {
+            out->push(0)
+            continue
+        }
+        let min: i32 = c.least()
+        let max: i32 = c.most()
+        var v: i32 = min
+        var part: i32 = 0
+        var takes = false
+        if is_min {
+            out->push(v)
+            continue
+        }
+        if c.percent >= 0.0 {
+            match by {
+                ShareBy.Percent => {
+                    takes = true
+                    part = part_of(room, c.percent_of(target) - min, more_percent, percents)
+                }
+                ShareBy.AbovePercent => {
+                    takes = true
+                    v = c.percent_of(target)
+                    if total_percent != 0.0 {
+                        part = lu(px_of(room) * c.percent / total_percent)
+                    } else {
+                        part = room / percents
+                    }
+                }
+                _ => v = c.percent_of(target)
+            }
+        } else if c.constrained {
+            match by {
+                ShareBy.Percent => v = min
+                ShareBy.Constrained => {
+                    takes = true
+                    part = part_of(room, max - min, more_styled, fixeds)
+                }
+                ShareBy.AboveConstrained => {
+                    takes = true
+                    v = max
+                    part = part_of(room, max, total_fixed, fixeds)
+                }
+                ShareBy.AbovePercent => v = 0
+                _ => v = max
+            }
+        } else {
+            match by {
+                ShareBy.Percent, ShareBy.Constrained => v = min
+                ShareBy.Auto => {
+                    takes = true
+                    part = part_of(room, max - min, more_max, autos)
+                }
+                ShareBy.AboveAuto => {
+                    takes = true
+                    v = max
+                    part = part_of(room, max, total_auto, autos)
+                }
+                ShareBy.AbovePercent => v = 0
+                _ => v = max
+            }
+        }
+        if takes {
+            left -= part
+            last = i
+            is_shared = true
+        }
+        out->push(v + part)
+    }
+    // Blink forgets the rest when the only column to take it is the first.
+    if is_shared && left != 0 && (by != ShareBy.AbovePercent || last != 0) {
+        out[last] += left
+    }
+    return out
+}
+
+// A column's part of `room`: `share` of `total`, or of `count` equal ones.
+fn part_of(room: i32, share: i32, total: i32, count: i32) i32 {
+    if total > 0 {
+        return mul_div(room, share, total)
+    }
+    return room / count
+}
+
+// `SynchronizeAssignableTableInlineSizeAndColumnsFixed`
+fn share_fixed(columns: []ColumnNeeds, target: i32) List<i32> {
+    var percents: i32 = 0
+    var autos: i32 = 0
+    var fixeds: i32 = 0
+    var zeros: i32 = 0
+    var total_percent: i32 = 0
+    var total_fixed: i32 = 0
+    for c in columns {
+        if c.percent >= 0.0 {
+            percents += 1
+            total_percent += c.percent_of(target)
+        } else if c.takes_fixed() {
+            fixeds += 1
+            total_fixed += c.most()
+        } else if c.constrained && c.max == 0 {
+            zeros += 1
+        } else {
+            autos += 1
+        }
+    }
+    var out: List<i32> = List<i32>.filled(columns.len(), 0)
+    var given: i32 = 0
+    var last: usize = 0
+    if fixeds > 0 {
+        let room: i32 = not_negative(target - total_percent)
+        let grows: bool = total_fixed < room && autos == 0
+        let scale: f32
+        if grows || total_fixed > target {
+            scale = px_of(room) / px_of(total_fixed)
+        } else {
+            scale = 1.0
+        }
+        for i in 0..<columns.len() {
+            if columns[i].takes_fixed() {
+                last = i
+                out[i] = lu(scale * px_of(columns[i].most()))
+                given += out[i]
+            }
+        }
+    }
+    if given >= target {
+        return out
+    }
+    if percents > 0 {
+        let room: i32 = target - given
+        let scale: f32
+        let grows: bool = total_percent < room && autos == 0
+        let is_scaled: bool = grows || total_percent > room
+        let has_scale: bool = !is_scaled || total_percent != 0
+        if is_scaled && has_scale {
+            scale = px_of(room) / px_of(total_percent)
+        } else {
+            scale = 1.0
+        }
+        for i in 0..<columns.len() {
+            if columns[i].percent < 0.0 {
+                continue
+            }
+            last = i
+            if has_scale {
+                out[i] = lu(scale * px_of(columns[i].percent_of(target)))
+            } else {
+                // What is left shrinks as each column takes its part.
+                out[i] = lu(px_of(target - given) / f32(percents))
+            }
+            given += out[i]
+        }
+    }
+    let room: i32 = target - given
+    let only_zeros: bool = usize(zeros) == columns.len()
+    for i in 0..<columns.len() {
+        let c: ColumnNeeds = columns[i]
+        if c.percent >= 0.0 || c.takes_fixed() {
+            continue
+        }
+        let is_zero: bool = c.constrained && c.max == 0
+        if is_zero && !only_zeros {
+            continue
+        }
+        last = i
+        if only_zeros {
+            out[i] = lu(px_of(room) / f32(zeros))
+        } else {
+            out[i] = lu(px_of(room) / f32(autos))
+        }
+        given += out[i]
+    }
+    out[last] += target - given
+    return out
+}
+
+fn (c: ColumnNeeds).takes_fixed() bool {
+    return c.is_fixed_size() && c.max != 0
+}
+
+// `ComputeGridInlineMinMax`; `outside` is what borders, padding and spacing take.
+fn columns_min_max(columns: []ColumnNeeds, outside: i32, fixed: bool, allows_percent: bool) MinMax {
+    var min: i32 = 0
+    var max: i32 = 0
+    var estimate: i32 = 0
+    var others: i32 = 0
+    var percent: f32 = 0.0
+    for c in columns {
+        if c.min != NONE {
+            if fixed && c.is_fixed_size() {
+                min += c.max
+            } else {
+                min += c.min
+            }
+            if c.percent > 0.0 {
+                if c.max > 0 {
+                    let whole: i32 = lu(100.0 / c.percent * px_of(c.max - c.percent_edges))
+                    estimate = imax(estimate, whole)
+                }
+            } else {
+                others += c.max
+            }
+        }
+        if c.max != NONE {
+            max += c.max
+        }
+        if c.percent >= 0.0 {
+            percent += c.percent
+        }
+    }
+    if percent > 100.0 {
+        percent = 100.0
+    }
+    if percent > 0.0 && allows_percent {
+        let whole: i32
+        if others == 0 {
+            whole = 0
+        } else if percent == 100.0 {
+            whole = TABLE_MAX
+        } else {
+            whole = lu(100.0 / (100.0 - percent) * px_of(others))
+        }
+        max = imax(max, imax(whole, estimate))
+    }
+    max = imax(min, max)
+    return MinMax{ min: min + outside, max: max + outside }
+}
+
+// What the columns can't have: `ComputeUndistributableTableSpace`.
+fn space_outside(columns: []ColumnNeeds, edges: i32, spacing: i32) i32 {
+    var count: i32 = 0
+    for c in columns {
+        if !c.mergeable {
+            count += 1
+        }
+    }
+    return edges + (2 + not_negative(count - 1)) * spacing
+}
+
+// `ComputeLocationsFromColumns`
+fn place_columns(
+    columns: []ColumnNeeds,
+    sizes: []i32,
+    spacing: i32,
+    shrinks_collapsed: bool,
+) List<ColumnPlace> {
+    var out = List<ColumnPlace>.new()
+    out->reserve(columns.len())
+    var at: i32 = spacing
+    var is_first = true
+    for i in 0..<columns.len() {
+        let c: ColumnNeeds = columns[i]
+        if (c.mergeable && sizes[i] == 0) || (shrinks_collapsed && c.collapsed) {
+            out->push(ColumnPlace{ offset: at, size: 0, collapsed: true })
+            continue
+        }
+        if !is_first {
+            at += spacing
+        }
+        is_first = false
+        out->push(ColumnPlace{ offset: at, size: sizes[i], collapsed: false })
+        at += sizes[i]
+    }
+    return out
+}

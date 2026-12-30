@@ -1,0 +1,73 @@
+import std
+import std::base64
+
+pub struct Pem {
+    // `PRIVATE KEY`, `CERTIFICATE`, …
+    pub label: String,
+    pub der: List<u8>,
+}
+
+pub fn (p: Pem).to_text() String {
+    var out: String = "-----BEGIN ${p.label}-----\n".clone()
+    let text: String = base64::encode(p.der)
+    for line in text.bytes().chunks(64) {
+        out->append(String.over(line))
+        out->append("\n")
+    }
+    out->append("-----END ${p.label}-----\n")
+    return out
+}
+
+// The first block of a PEM file, null when there is none.
+pub fn read_pem_block(text: String) ?Pem {
+    var label = ""
+    var body = List<u8>.new()
+    var headers = false
+    for whole in text.lines() {
+        let line: String = whole.trim()
+        if label == "" {
+            if line.starts_with("-----BEGIN ") && line.ends_with("-----") {
+                label = line.trim_prefix("-----BEGIN ").trim_suffix("-----").clone()
+            }
+            continue
+        }
+        if line.starts_with("-----END ") {
+            // The headers of an old encrypted key: not read here.
+            if headers {
+                return null
+            }
+            let der: List<u8>!std::DecodeError = base64::decode(body)
+            if der.error != null {
+                return null
+            }
+            return Pem{ label: own label, der: own der }
+        }
+        if line.contains(":") {
+            headers = true
+        }
+        body->append(line.bytes())
+    }
+    return null
+}
+
+// Any key of a PEM text. A passphrase is used when the key is encrypted.
+pub fn read_pem(text: String, passphrase: ?[]u8) AnyKey!KeyError {
+    let block: ?Pem = read_pem_block(text)
+    if block == null {
+        return KeyError.Malformed
+    }
+    match block.label {
+        "PRIVATE KEY" => return try read_pkcs8(block.der)
+        "PUBLIC KEY" => return try read_spki(block.der)
+        "RSA PRIVATE KEY", "RSA PUBLIC KEY" => return try read_pkcs1(block.der)
+        "EC PRIVATE KEY" => return try read_sec1(block.der)
+        "CERTIFICATE", "X509 CERTIFICATE" => return try read_certificate(block.der)
+        "ENCRYPTED PRIVATE KEY" => {
+            if passphrase == null {
+                return KeyError.NeedsPassphrase
+            }
+            return try read_encrypted_pkcs8(block.der, passphrase)
+        }
+        _ => return KeyError.Unsupported
+    }
+}

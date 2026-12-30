@@ -1,0 +1,237 @@
+// What stands where: the colours of single px of small pages. Whole pictures are compared with
+// Chromium's by `tools/compare.sh`.
+
+import gfx
+import gfx::raster
+import layout
+import paint
+import std
+import std::fs
+import std::testing
+
+// The fonts aren't in git; without them pages have no text.
+const FONTS: String = "../../../../fonts"
+
+const START: String = "<!DOCTYPE html><style>body{margin:0}div{position:absolute;left:0;top:0;width:40px;height:40px}</style>"
+
+fn open_small(body: String, fonts: mut layout::Fonts, io: std::Io) Opened!std::IoError {
+    let o = Options{ width: 100.0, height: 60.0, .. }
+    return try o.open_text("${START}${body}", "small.html", mut fonts, io)
+}
+
+fn hex_of(s: gfx::Surface, x: u32, y: u32) String {
+    let p: u32 = s.pixels[usize(y * s.width + x)]
+    let digits: String = "0123456789abcdef"
+    var out: String = ""
+    for shift in [_]u32([4, 0, 12, 8, 20, 16]) {
+        let at: usize = usize((p >> shift) & 0xF)
+        out->append(digits[at..<(at + 1)])
+    }
+    return out
+}
+
+// The colours at each point `x,y`, with a space between them.
+fn colors(body: String, points: [][2]u32, io: std::Io) String!std::IoError {
+    var fonts: layout::Fonts = layout::Fonts.fixed(0.5, 0.8, 0.2)
+    var p: Opened = try open_small(body, mut fonts, io)
+    let s: gfx::Surface = try p->shot(mut fonts, io)
+    var out: String = ""
+    for i, at in points {
+        if i > 0 {
+            out->append(" ")
+        }
+        out->append(hex_of(s, at[0], at[1]))
+    }
+    return out
+}
+
+test "what is positioned lies on what isn't, by z-index and then in order" (io: std::Io) {
+    let a: String = "<div style='background:#f00;z-index:1'></div><div style='background:#00f;left:20px'></div>"
+    testing::expect(try colors(a, [[10, 10], [30, 10], [50, 10]], io) == "ff0000 ff0000 0000ff")
+    let b: String = "<div style='background:#f00;z-index:-1;width:60px'></div><p style='background:#0f0;height:20px;margin:0'></p>"
+    testing::expect(try colors(b, [[10, 10], [10, 30]], io) == "00ff00 ff0000")
+}
+
+test "a stacking context keeps its children together" (io: std::Io) {
+    let a: String = "<div style='opacity:.999;background:#fff'><div style='z-index:9;background:#f00'></div></div><div style='background:#00f'></div>"
+    testing::expect(try colors(a, [[10, 10]], io) == "0000ff")
+    let b: String = "<div><div style='z-index:9;background:#f00'></div></div><div style='background:#00f'></div>"
+    testing::expect(try colors(b, [[10, 10]], io) == "ff0000")
+}
+
+test "clips cut what they contain and nothing else" (io: std::Io) {
+    let a: String = "<div style='overflow:hidden;width:20px'><div style='background:#f00'></div></div>"
+    testing::expect(try colors(a, [[10, 10], [30, 10]], io) == "ff0000 ffffff")
+    let b: String = "<div style='overflow:hidden;width:20px;position:static'><div style='background:#f00'></div></div>"
+    testing::expect(try colors(b, [[10, 10], [30, 10]], io) == "ff0000 ff0000")
+    let round: String = "<div style='overflow:hidden;border-radius:20px'><div style='background:#f00'></div></div>"
+    testing::expect(try colors(round, [[1, 1], [20, 20], [38, 38]], io) == "ffffff ff0000 ffffff")
+    // Nothing touches the corners of this one.
+    let plain: String = "<div style='overflow:hidden;border-radius:8px'><div style='background:#f00;top:10px;height:10px;width:60px'></div></div>"
+    testing::expect(
+        try colors(plain, [[0, 15], [39, 15], [40, 15], [20, 5]], io)
+        == "ff0000 ff0000 ffffff ffffff",
+    )
+}
+
+test "transforms move, turn and scale" (io: std::Io) {
+    let a: String = "<div style='background:#f00;transform:translate(20px,10px)'></div>"
+    testing::expect(try colors(a, [[10, 15], [30, 5], [30, 15]], io) == "ffffff ffffff ff0000")
+    let b: String = "<div style='background:linear-gradient(90deg,#f00 50%,#00f 50%);transform:rotate(90deg)'></div>"
+    testing::expect(try colors(b, [[20, 5], [20, 35]], io) == "ff0000 0000ff")
+    let c: String = "<div style='background:#f00;transform:rotateY(180deg);backface-visibility:hidden'></div>"
+    testing::expect(try colors(c, [[20, 20]], io) == "ffffff")
+}
+
+test "what later ground covers changes nothing" (io: std::Io) {
+    // The glass shows the red below, though the green covers most of it afterwards.
+    let a: String = "<div style='background:#f00;width:100px'></div><div style='backdrop-filter:invert(1);width:100px'></div><div style='background:#0f0;width:60px'></div>"
+    testing::expect(try colors(a, [[30, 10], [80, 10]], io) == "00ff00 00ffff")
+    let b: String = "<div style='background:#f00'></div><div style='background:#0f0'></div><div style='background:rgba(0,0,255,.5);width:60px'></div>"
+    testing::expect(try colors(b, [[10, 10], [50, 10], [70, 10]], io) == "007f80 7f7fff ffffff")
+}
+
+test "the page's ground is the root's, or the body's" (io: std::Io) {
+    testing::expect(try colors("<style>body{background:#0f0}</style>", [[90, 50]], io) == "00ff00")
+    let both: String = "<style>html{background:#00f}body{background:#0f0;height:10px}</style>"
+    testing::expect(try colors(both, [[90, 5], [90, 50]], io) == "00ff00 0000ff")
+}
+
+// Pairs of pages that differ in one thing.
+const PAIRS: [7][2]String = [
+    ["<div style='background:#f00'></div>", "<div style='background:#0f0'></div>"],
+    ["<div style='background:#f00'></div>", "<div style='background:#f00;left:30px'></div>"],
+    [
+        "<div style='background:#f00;opacity:.5'></div>",
+        "<div style='background:#f00;opacity:.6'></div>",
+    ],
+    [
+        "<div style='background:#f00'></div><div style='filter:blur(3px);left:50px'><div style='background:#00f;width:20px'></div></div>",
+        "<div style='background:#f00'></div><div style='filter:blur(3px);left:50px'><div style='background:#0ff;width:20px'></div></div>",
+    ],
+    [
+        "<div style='background:#f00;width:20px'></div><div style='left:22px;backdrop-filter:blur(4px)'></div>",
+        "<div style='background:#0f0;width:20px'></div><div style='left:22px;backdrop-filter:blur(4px)'></div>",
+    ],
+    [
+        "<p style='margin:5px;font:16px Arial'>one two</p>",
+        "<p style='margin:5px;font:16px Arial'>one three</p>",
+    ],
+    [
+        "<div style='background:#f00'></div><div style='background:#0f0;left:20px'></div>",
+        "<div style='background:#f00;z-index:1'></div><div style='background:#0f0;left:20px'></div>",
+    ],
+]
+
+test "painting what changed gives the whole picture" (io: std::Io) {
+    var fonts: layout::Fonts = layout::Fonts.fixed(0.5, 0.8, 0.2)
+    if try fs::stat(FONTS, io) != null {
+        fonts = layout::Fonts.over(try gfx::FontSystem.open([FONTS], io))
+    }
+    let area = raster::Rect{ left: 0.0, top: 0.0, right: 100.0, bottom: 60.0 }
+    for pair in PAIRS {
+        var first: Opened = try open_small(pair[0], mut fonts, io)
+        var second: Opened = try open_small(pair[1], mut fonts, io)
+        let a: layout::Layout = first->laid_out(mut fonts)
+        let b: layout::Layout = second->laid_out(mut fonts)
+        let old: paint::DisplayList = first->recorded(a, mut fonts)
+        let new: paint::DisplayList = second->recorded(b, mut fonts)
+        let was: paint::Prints = old.prints(first.state, true)
+        testing::expect(was.changes_since(was, area).len() == 0)
+        let parts: List<raster::Rect> = new.prints(second.state, true).changes_since(was, area)
+        testing::expect(parts.len() > 0)
+        var s: gfx::Surface = first.drawn(old, mut fonts)
+        new.redraw(mut s, parts, area, 1.0, new.base, second.state, mut fonts)
+        testing::expect(s.pixels == second.drawn(new, mut fonts).pixels)
+    }
+}
+
+test "only what changed is a part" (io: std::Io) {
+    var fonts: layout::Fonts = layout::Fonts.fixed(0.5, 0.8, 0.2)
+    let area = raster::Rect{ left: 0.0, top: 0.0, right: 100.0, bottom: 60.0 }
+    var first: Opened = try open_small(
+        "<div style='background:#f00'></div><div style='background:#00f;left:60px;width:10px'></div>",
+        mut fonts,
+        io,
+    )
+    var second: Opened = try open_small(
+        "<div style='background:#f00'></div><div style='background:#0ff;left:60px;width:10px'></div>",
+        mut fonts,
+        io,
+    )
+    let a: layout::Layout = first->laid_out(mut fonts)
+    let b: layout::Layout = second->laid_out(mut fonts)
+    let was: paint::Prints = first->recorded(a, mut fonts).prints(first.state, true)
+    let parts: List<raster::Rect> = (
+        second
+        ->recorded(b, mut fonts)
+        .prints(second.state, true)
+        .changes_since(was, area)
+    )
+    testing::expect(parts.len() == 1)
+    testing::expect(parts[0] == raster::Rect{ left: 60.0, top: 0.0, right: 70.0, bottom: 40.0 })
+}
+
+test "what fades to nothing leaves no trace" (io: std::Io) {
+    // Two marks, so that the fade can't be given to one of them.
+    let a: String = "<div style='background:#fafaf9'><div style='opacity:0;background:#00f;border:4px solid red'></div></div>"
+    testing::expect(try colors(a, [[2, 2], [20, 20]], io) == "fafaf9 fafaf9")
+}
+
+test "columns, sections and rows are the ground of cells, not of what is between them" (
+    io: std::Io,
+) {
+    let a: String = "<table style='border-spacing:10px;background:#fff'><col style='background:#f00'><tr><td style='padding:0;width:20px;height:20px'><td style='padding:0;width:20px'></table>"
+    testing::expect(try colors(a, [[15, 15], [5, 15], [45, 15]], io) == "ff0000 ffffff ffffff")
+    let b: String = "<table style='border-spacing:10px'><tbody style='background:#0f0'><tr style='background:#00f'><td style='padding:0;width:20px;height:20px'></table>"
+    testing::expect(try colors(b, [[15, 15], [5, 15]], io) == "0000ff ffffff")
+}
+
+test "of two collapsed borders the wider one stays" (io: std::Io) {
+    let a: String = "<table style='border-collapse:collapse'><tr><td style='padding:0;width:20px;height:20px;border:2px solid #f00'><td style='padding:0;width:20px;border:6px solid #00f'></table>"
+    testing::expect(try colors(a, [[0, 15], [24, 15]], io) == "ff0000 0000ff")
+}
+
+test "a clip-path leaves the points inside of it" (io: std::Io) {
+    let shapes: [_]String = [
+        "circle(20px)",
+        "inset(10px 0 0 10px)",
+        "polygon(evenodd, 0 0, 40px 0, 40px 40px, 0 40px, 0 0, 10px 10px, 30px 10px, 30px 30px, 10px 30px)",
+        "url(#half)",
+        "none",
+    ]
+    let expected: [_]String = ["010", "011", "101", "100", "111"]
+    let half: String = "<svg width=0 height=0><clipPath id=half><rect width=5 height=40 /></clipPath></svg>"
+    for i, shape in shapes {
+        var fonts: layout::Fonts = layout::Fonts.fixed(0.5, 0.8, 0.2)
+        let body: String = "<div id=a style='clip-path:${shape}'></div>${half}"
+        var p: Opened = try open_small(body, mut fonts, io)
+        let laid: layout::Layout = p->laid_out(mut fonts)
+        let b: layout::BoxId = laid.box_of(p.dom.element_by_id(p.document, p.dom.atoms.find("a")))
+        var got: String = ""
+        for at in [_]f32([2.0, 20.0, 38.0]) {
+            let inside: bool = paint::is_in_clip(laid, p.dom, p, b, at, at)
+            got->append("${i32(inside)}")
+        }
+        testing::expect(got == expected[i])
+    }
+}
+
+// The layer of a scrolling box is a picture of its own at such a scale, and takes the place of what
+// lies below it.
+test "a scrolling box keeps its ground in frames of videos" (io: std::Io) {
+    var fonts: layout::Fonts = layout::Fonts.fixed(0.5, 0.8, 0.2)
+    let o = Options{ width: 160.0, height: 160.0, scale: 0.625, .. }
+    var p: Opened = try o.open_text(
+        "<!DOCTYPE html><style>body{margin:0;background:#00f}div{position:absolute;left:9.5px;top:9.5px;width:140px;height:140px;overflow:auto;background:#f00}p{height:900px;margin:0}</style><div><p></p></div>",
+        "frame.html",
+        mut fonts,
+        io,
+    )
+    let s: gfx::Surface = try p->shot(mut fonts, io)
+    testing::expect(hex_of(s, 50, 50) == "ff0000")
+    testing::expect(hex_of(s, 2, 2) == "0000ff")
+    for px in s.pixels {
+        testing::expect((px >> 24) == 0xFF)
+    }
+}

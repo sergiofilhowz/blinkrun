@@ -1,0 +1,497 @@
+import dom
+import jsvm
+
+// Lists: `insertOrderedList` and `insertUnorderedList`, which make, change and leave them, and
+// `outdent`. Chromium's `InsertListCommand` and `IndentOutdentCommand`.
+
+// ---- where a node stands in a list ------------------------------------------------------------------------------------------------
+
+// The item that a node is in, or the child of a list that it is in; 0 outside of lists.
+fn (p: Page).list_child(node: u32, root: u32) u32 {
+    var at: u32 = node
+    for at != 0 {
+        let parent: u32 = p.dom.node(at).parent
+        let is_item: bool = (
+            p.dom.is_html(at, TAG_LI) || p.dom.is_html(at, TAG_DD) || p.dom.is_html(at, TAG_DT)
+        )
+        if at != root && (is_item || p.is_list(parent) || p.dom.is_html(parent, TAG_DL)) {
+            return at
+        }
+        if at == root || p.is_cell(at) {
+            return 0
+        }
+        at = parent
+    }
+    return 0
+}
+
+// The child of `list` that a node is in.
+fn (p: Page).child_within(node: u32, list: u32, root: u32) u32 {
+    var child: u32 = p.list_child(node, root)
+    for child != 0 && p.list_around(child, root) != list {
+        child = p.list_child(p.dom.node(child).parent, root)
+    }
+    return child
+}
+
+fn (p: Page).outermost_list(node: u32, root: u32) u32 {
+    var list: u32 = p.list_around(node, root)
+    for list != 0 {
+        let next: u32 = p.list_around(list, root)
+        if next == 0 {
+            return list
+        }
+        list = next
+    }
+    return 0
+}
+
+// Whether every paragraph but the last of a selection is in a list of a kind.
+fn (p: Page).are_listed(first: Part, end: Position, tag: dom::Atom, root: u32) bool {
+    var it: Part = first.clone()
+    for !p.is_last_part(it, end) {
+        let list: u32 = p.list_around(p.anchor_of(it, root), root)
+        if list == 0 || p.dom.node(list).name != tag {
+            return false
+        }
+        let next: ?Part = p.part_after(it, root)
+        if next == null {
+            return true
+        }
+        it = next.clone()
+    }
+    return true
+}
+
+// ---- the command for a paragraph ----------------------------------------------------------------------------------------------------
+
+struct ListWork {
+    tag: dom::Atom,
+    root: u32,
+    // What is no such list becomes one, and what is stays.
+    makes: bool,
+    // What is selected, held.
+    start: u32,
+    end: u32,
+    // The first node of what the last step moved.
+    moved: u32 = 0,
+    // Where the paragraph behind the selection begins; `outdent` stops when that was moved.
+    after: u32 = 0,
+    stops: bool = false,
+    // The item that a paragraph was put in.
+    item: u32 = 0,
+}
+
+// Puts a paragraph in a list, takes it out of one, or changes the kind of its list. False when
+// nothing can be done here.
+fn (p: mut Page)->list_line(vm: mut jsvm::Vm, work: mut ListWork, it: Part) bool {
+    let root: u32 = work.root
+    let anchor: u32 = p.anchor_of(it, root)
+    work.moved = anchor
+    work.item = 0
+    let child: u32 = p.list_child(anchor, root)
+    if child == 0 {
+        p->make_item(mut vm, mut work, it)
+        return true
+    }
+    if !p.is_editable(p.dom.node(child).parent) {
+        return false
+    }
+    var list: u32 = p.list_around(child, root)
+    if list == 0 {
+        // An item without a list gets one.
+        list = p->new_element(TAG_UL)
+        p.dom->insert(p.dom.node(child).parent, list, child)
+        p.dom->remove(child)
+        p.dom->append(list, child)
+        p->settle_edit(mut vm)
+        let previous: u32 = p.beside_element(list, false)
+        list = p->join_beside(mut vm, list, previous, p.beside_element(list, true))
+    }
+    if !p.is_editable(list) || !p.is_editable(p.dom.node(list).parent) {
+        return false
+    }
+    let switches: bool = p.dom.node(list).name != work.tag
+    if !switches && work.makes {
+        return true
+    }
+    if switches && p->is_list_chosen(list, work) {
+        p->change_list(mut vm, work, list)
+        return true
+    }
+    p->take_item(mut vm, mut work, it, child, list, switches)
+    return true
+}
+
+fn (p: mut Page)->is_list_chosen(list: u32, work: ListWork) bool {
+    let root: u32 = work.root
+    var start: Position = p->held_place(work.start)
+    var end: Position = p->held_place(work.end)
+    start = p.nearest_caret(start, root)
+    end = p.nearest_caret(end, root)
+    let first: Position = p.nearest_caret(Position{ node: list, offset: 0 }, root)
+    let last: Position = p.nearest_caret(Position{ node: list, offset: p.length_of(list) }, root)
+    return p.compare_places(start, first) <= 0 && p.compare_places(end, last) >= 0
+}
+
+// All of a list becomes one of the other kind.
+fn (p: mut Page)->change_list(vm: mut jsvm::Vm, work: ListWork, list: u32) {
+    let made: u32 = p->new_element(work.tag)
+    p.dom->insert(p.dom.node(list).parent, made, list)
+    for child in p.children_of(list) {
+        p.dom->remove(child)
+        if !p.dom.is_text(child) || !p.is_all_blank(child) {
+            p.dom->append(made, child)
+        }
+    }
+    p.dom->remove(list)
+    p->settle_edit(mut vm)
+    p->join_beside(mut vm, made, p.beside_element(made, false), p.beside_element(made, true))
+}
+
+// ---- into a list ---------------------------------------------------------------------------------------------------------------------------
+
+// The list beside a paragraph that can take it in: the outermost there, when it is as deep as the
+// paragraph is.
+fn (p: Page).list_beside(node: u32, other: ?Passage, ahead: bool, work: ListWork) u32 {
+    if other == null {
+        return 0
+    }
+    let place: Position
+    if ahead {
+        place = other.start
+    } else {
+        place = other.end
+    }
+    let list: u32 = p.outermost_list(p.before_next(place, work.root).node, work.root)
+    if list == 0 || p.dom.node(list).name != work.tag || p.dom.contains(list, node) {
+        return 0
+    }
+    if p.cell_around(node, work.root) != p.cell_around(place.node, work.root) {
+        return 0
+    }
+    if p.list_around(list, work.root) != p.list_around(node, work.root) {
+        return 0
+    }
+    return list
+}
+
+fn (p: mut Page)->make_item(vm: mut jsvm::Vm, work: mut ListWork, it: Part) {
+    let root: u32 = work.root
+    let anchor: u32 = p.anchor_of(it, root)
+    let before: ?Passage = p.passage_before(it.line, root)
+    let after: ?Passage = p.passage_after(it.line, root)
+    let previous: u32 = p.list_beside(anchor, before, false, work)
+    let next: u32 = p.list_beside(anchor, after, true, work)
+    let item: u32 = p->new_element(TAG_LI)
+    var list: u32 = 0
+    if previous != 0 {
+        p.dom->append(previous, item)
+    } else if next != 0 {
+        p.dom->insert(next, item, p.dom.node(next).first_child)
+    } else {
+        list = p->new_element(work.tag)
+        p.dom->append(list, item)
+    }
+    if it.line.is_visible() || it.table != 0 {
+        var top: u32 = p.block_of(anchor, root)
+        if top == anchor && top != root {
+            top = p.dom.node(anchor).parent
+        }
+        p->carry_line(mut vm, it, top, item, root)
+    } else {
+        p.dom->append(item, p->new_element(TAG_BR))
+        if list != 0 {
+            p->place_node(list, it.line.start)
+        }
+        p->settle_edit(mut vm)
+    }
+    work.moved = p.dom.node(item).first_child
+    work.item = item
+    if previous != 0 && next != 0 && p.are_joinable(previous, next) {
+        p->merge_lists(previous, next)
+    } else if list != 0 && p.dom.node(list).connected {
+        p->join_beside(mut vm, list, p.beside_element(list, false), p.beside_element(list, true))
+    }
+    p->settle_edit(mut vm)
+}
+
+// ---- out of a list --------------------------------------------------------------------------------------------------------------------------
+
+// Takes an item, or a paragraph that stands in a list without one, out of its list: into the list
+// around that, into one of the other kind, or among what is around the list.
+fn (p: mut Page)->take_item(
+    vm: mut jsvm::Vm,
+    work: mut ListWork,
+    it: Part,
+    child: u32,
+    list: u32,
+    switches: bool,
+) {
+    let root: u32 = work.root
+    let is_item: bool = p.dom.is_html(child, TAG_LI)
+    let next: u32
+    let previous: u32
+    if is_item {
+        next = p.dom.node(child).next
+        previous = p.dom.node(child).previous
+    } else {
+        next = p.child_beside(p.passage_after(it.line, root), true, list, root)
+        previous = p.child_beside(p.passage_before(it.line, root), false, list, root)
+    }
+    let is_nested: bool = p.list_around(list, root) != 0
+    // Where it goes: an item, or a `span` that isn't left there.
+    let into: u32
+    let is_loose: bool = !switches && !work.makes && !is_nested
+    if is_loose {
+        into = p->new_element(TAG_SPAN)
+    } else {
+        into = p->new_element(TAG_LI)
+    }
+    var place: Position = p.before_node(list)
+    if next != 0 && previous != 0 {
+        let at: Position = p->split_up_to(p.before_node(next), list)
+        p->split_element(list, at.offset)
+        place = p.before_node(list)
+    } else if next != 0 || p.dom.node(child).parent != list {
+        let at: Position = p->split_up_to(p.before_node(child), list)
+        if at.offset > 0 {
+            p->split_element(list, at.offset)
+        }
+        place = p.before_node(list)
+    } else {
+        place = p.after_node(list)
+    }
+    let around: u32 = p.dom.node(list).parent
+    var made: u32 = 0
+    if switches || work.makes {
+        made = p->new_element(work.tag)
+        p.dom->append(made, into)
+        p.dom->insert(around, made, p.dom.child_at(place.node, place.offset))
+    } else {
+        p.dom->insert(around, into, p.dom.child_at(place.node, place.offset))
+    }
+    p->settle_edit(mut vm)
+    let source: u32 = p.dom.node(child).parent
+    if is_item {
+        p->open_blocks(mut vm, child)
+        let look: List<StyleValue> = p->look_brought(child, into)
+        let base: List<StyleValue> = p->look_of(child)
+        for node in p.children_of(child) {
+            p->keep_look(mut vm, node, look, base)
+        }
+        work.stops = work.after != 0 && p.dom.contains(child, work.after)
+        for node in p.children_of(child) {
+            p.dom->remove(node)
+            p.dom->append(into, node)
+        }
+        p.dom->remove(child)
+        p->settle_edit(mut vm)
+        if p.is_empty_within(source) {
+            p->prune_empty(source, root)
+        }
+    } else {
+        p->carry_line(mut vm, it, p.around_line(it.line), into, root)
+    }
+    p->settle_edit(mut vm)
+    if p.dom.node(into).first_child == 0 {
+        p.dom->append(into, p->new_element(TAG_BR))
+    }
+    p->tidy_line(into)
+    work.moved = p.dom.node(into).first_child
+    if is_loose {
+        p->loosen(mut vm, into)
+    } else if made != 0 {
+        p->join_beside(mut vm, made, p.beside_element(made, false), p.beside_element(made, true))
+    }
+    p->settle_edit(mut vm)
+}
+
+// What is in an item goes without the blocks around all of it; one around its beginning stays, but
+// isn't a block any more.
+fn (p: mut Page)->open_blocks(vm: mut jsvm::Vm, item: u32) {
+    for {
+        var first: u32 = 0
+        for node in p.children_of(item) {
+            if !p.dom.is_text(node) || !p.is_all_blank(node) {
+                first = node
+                break
+            }
+        }
+        let is_box: bool = first != 0 && p.is_block(first) && !p.is_thing(first)
+        if !is_box || p.is_list(first) || p.is_table_box(first) {
+            return
+        }
+        if p.shown_beside(first, true) != 0 {
+            let style: u32 = p->element_css_inline_style_style(first)
+            let set: !jsvm::Thrown = p->css_style_declaration_set_property(
+                mut vm,
+                style,
+                "display",
+                "inline",
+                "important",
+            )
+            if set.error != null {
+                return
+            }
+            return
+        }
+        p->unwrap(first)
+        p->settle_edit(mut vm)
+    }
+}
+
+// The child of a list that a paragraph is in, 0 when it is in none of its.
+fn (p: Page).child_beside(line: ?Passage, ahead: bool, list: u32, root: u32) u32 {
+    if line == null {
+        return 0
+    }
+    let place: Position
+    if ahead {
+        place = line.start
+    } else {
+        place = line.end
+    }
+    return p.child_within(p.before_next(place, root).node, list, root)
+}
+
+// Takes away an element in which nothing shows, and those around it that are empty by that.
+fn (p: mut Page)->prune_empty(node: u32, root: u32) {
+    var at: u32 = node
+    for at != 0 && at != root && p.is_empty_within(at) {
+        let around: u32 = p.dom.node(at).parent
+        p.dom->remove(at)
+        at = around
+    }
+}
+
+// Leaves the children of an element in its place, on lines of their own.
+fn (p: mut Page)->loosen(vm: mut jsvm::Vm, holder: u32) {
+    let first: u32 = p.dom.node(holder).first_child
+    let last: u32 = p.dom.node(holder).last_child
+    let before: u32 = p.shown_beside(holder, false)
+    let after: u32 = p.shown_beside(holder, true)
+    p->unwrap(holder)
+    p->settle_edit(mut vm)
+    let runs_on: bool = before != 0 && !p.is_block(before) && !p.dom.is_html(before, TAG_BR)
+    if runs_on && !p.is_block(first) {
+        p.dom->insert(p.dom.node(first).parent, p->new_element(TAG_BR), first)
+    }
+    let ends_it: bool = after == 0 || (p.is_list(after) && p.is_empty_within(after))
+    if !ends_it && !p.is_block(last) && !p.dom.is_html(last, TAG_BR) {
+        p.dom->insert(p.dom.node(last).parent, p->new_element(TAG_BR), p.dom.node(last).next)
+    }
+    p->settle_edit(mut vm)
+}
+
+// The node beside another, white space left out; 0 for none.
+fn (p: Page).shown_beside(node: u32, ahead: bool) u32 {
+    var at: u32 = node
+    for {
+        if ahead {
+            at = p.dom.node(at).next
+        } else {
+            at = p.dom.node(at).previous
+        }
+        if at == 0 || p.dom.is_element(at) || (p.dom.is_text(at) && !p.is_all_blank(at)) {
+            return at
+        }
+    }
+}
+
+// ---- `outdent` -----------------------------------------------------------------------------------------------------------------------------
+
+// The list or quote that a paragraph is moved out of, 0 for none.
+fn (p: Page).indent_around(node: u32, root: u32) u32 {
+    var at: u32 = node
+    for at != 0 && at != root {
+        if (p.is_list(at) || p.dom.is_html(at, TAG_BLOCKQUOTE)) && p.is_block(at) {
+            return at
+        }
+        at = p.dom.node(at).parent
+    }
+    return 0
+}
+
+fn (p: mut Page)->outdent_line(vm: mut jsvm::Vm, work: mut ListWork, it: Part) {
+    let root: u32 = work.root
+    let anchor: u32 = p.anchor_of(it, root)
+    work.moved = anchor
+    let around: u32 = p.indent_around(anchor, root)
+    if around == 0 || !p.is_editable(p.dom.node(around).parent) {
+        return
+    }
+    if p.is_list(around) {
+        work.tag = p.dom.node(around).name
+        p->list_line(mut vm, mut work, it)
+        return
+    }
+    if it.table == 0 && p.is_whole_block(it.line, around) {
+        p->drop_quote(mut vm, around)
+        return
+    }
+    // It goes before what is left of the quote, and what came before it in the quote before that.
+    let block: u32 = p.block_of(anchor, root)
+    let place: Position = p->split_up_to(p.start_of(it), around)
+    if block == around {
+        let before: u32 = p.dom.node(around).previous
+        if before != 0 && !p.is_block(before) && !p.dom.is_html(before, TAG_BR) {
+            p.dom->insert(p.dom.node(around).parent, p->new_element(TAG_BR), around)
+        }
+    }
+    var has_before: bool = false
+    for i in 0..<place.offset {
+        let node: u32 = p.dom.child_at(around, i)
+        has_before = has_before || !p.dom.is_text(node) || !p.is_all_blank(node)
+    }
+    if has_before {
+        p->split_element(around, place.offset)
+    }
+    p->settle_edit(mut vm)
+    let into: u32 = p->new_element(TAG_SPAN)
+    p.dom->insert(p.dom.node(around).parent, into, around)
+    p->settle_edit(mut vm)
+    let line: Passage = p.passage_at(p.first_place(anchor), root)
+    let source: u32 = p.block_of(line.start.node, root)
+    let look: List<StyleValue> = p->look_brought(source, into)
+    let base: List<StyleValue> = p->look_of(source)
+    p->carry_line(mut vm, Part{ line: line.clone(), table: it.table }, source, into, root)
+    for node in p.children_of(into) {
+        p->keep_look(mut vm, node, look, base)
+    }
+    p->tidy_line(into)
+    work.moved = p.dom.node(into).first_child
+    p->loosen(mut vm, into)
+}
+
+// A quote with one paragraph: only what is in it stays.
+fn (p: mut Page)->drop_quote(vm: mut jsvm::Vm, quote: u32) {
+    let first: u32 = p.dom.node(quote).first_child
+    let last: u32 = p.dom.node(quote).last_child
+    let next: u32 = p.dom.node(quote).next
+    let around: u32 = p.dom.node(quote).parent
+    let before: u32 = p.shown_beside(quote, false)
+    p->unwrap(quote)
+    if (
+        next != 0
+        && p.dom.is_html(around, TAG_BLOCKQUOTE)
+        && !p.dom.is_html(next, TAG_BLOCKQUOTE)
+        && p.is_editable(p.dom.node(around).parent)
+    ) {
+        // The next paragraph begins a quote as this one did.
+        p->split_element(around, p.dom.index(next))
+    }
+    p->settle_edit(mut vm)
+    if first == 0 {
+        return
+    }
+    let runs_on: bool = before != 0 && !p.is_block(before) && !p.dom.is_html(before, TAG_BR)
+    if runs_on && !p.is_block(first) {
+        p.dom->insert(p.dom.node(first).parent, p->new_element(TAG_BR), first)
+    }
+    let after: u32 = p.shown_beside(last, true)
+    if after != 0 && !p.is_block(after) && !p.is_block(last) {
+        p.dom->insert(p.dom.node(last).parent, p->new_element(TAG_BR), p.dom.node(last).next)
+    }
+    p->settle_edit(mut vm)
+}

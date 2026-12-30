@@ -1,0 +1,143 @@
+import jsvm
+import net::url
+import std::mem
+
+// The mouse stands still and the page changes under it. As in Chromium a layout, or a scroll that
+// ended, puts in doubt what is under it, and the next frame begins by looking again: `:hover`
+// follows, and listeners hear of what was left and entered, with no `mousemove` and no movement.
+// Nothing asks for a frame because of the doubt alone.
+
+// Before a frame of the tab.
+fn (p: mut Page)->follow_still_mouse(vm: mut jsvm::Vm, now: f64) {
+    if !p.input.mouse.is_known || p.input.drag.is_on || !p.wants_frame() {
+        return
+    }
+    p.clock->set(now)
+    if p->doubts_hover() {
+        p->look_again(mut vm)
+    }
+}
+
+// Before a picture is taken: in Chromium that is a frame too, whether or not anybody asked for one.
+fn (p: mut Page)->look_before_picture(vm: mut jsvm::Vm) {
+    if !p.input.mouse.is_known || p.input.drag.is_on || !p->doubts_hover() {
+        return
+    }
+    p->look_again(mut vm)
+    p->after_task(mut vm)
+}
+
+fn (p: mut Page)->look_again(vm: mut jsvm::Vm) {
+    let it: MouseState = p.input.mouse
+    var m = PointerInput{ at: it.last, screen: it.last, buttons: it.buttons, still: true, .. }
+    if it.buttons != 0 {
+        m.pressure = 0.5
+    }
+    p->mouse_moves(mut vm, m)
+}
+
+// Whether something may have moved since the last look, here or in a frame.
+fn (p: mut Page)->doubts_hover() bool {
+    if p.has_selection() {
+        // Chromium tells its window where the selection is before anything else of a frame, which
+        // takes a layout.
+        p->ensure_layout()
+    }
+    var doubt: bool = p.input.mouse.is_doubted || p.view.placed != p.input.mouse.layout_seen
+    p.input.mouse.is_doubted = false
+    p.input.mouse.layout_seen = p.view.placed
+    for i in 0..<p.children.len() {
+        let child: mut Child = mut p.children[i]
+        mem::swap(mut p.shared, mut child.tab.page.shared)
+        let inside: bool = child.tab.page->doubts_hover()
+        mem::swap(mut p.shared, mut p.children[i].tab.page.shared)
+        doubt = doubt || inside
+    }
+    return doubt
+}
+
+// The mouse is looked at now: what was laid out until here is no reason to do so again, in frames
+// neither.
+fn (p: mut Page)->trust_layouts() {
+    p.input.mouse.is_doubted = false
+    p.input.mouse.layout_seen = p.view.placed
+    for i in 0..<p.children.len() {
+        p.children[i].tab.page->trust_layouts()
+    }
+}
+
+// Whether the frame with the focus has a caret or a selection.
+fn (p: Page).has_selection() bool {
+    if p.input.focus.is_here {
+        return p.chosen() != null
+    }
+    for child in p.children {
+        if child.owner == p.input.focus.child {
+            return child.tab.page.has_selection()
+        }
+    }
+    return false
+}
+
+// Chromium ends a frame with a layout if boxes changed. Here that waits until somebody asks for a
+// box, but that it would have been is noted.
+fn (p: mut Page)->doubt_after_frame() {
+    let it: MouseState = p.input.mouse
+    if !it.is_known {
+        return
+    }
+    let moves: bool = p.styled.engine.is_moving()
+    if !it.may_change && !it.saw_motion && !moves {
+        return
+    }
+    p.input.mouse.may_change = false
+    p.input.mouse.saw_motion = moves
+    p.input.mouse.layout_then = p.view.placed
+    p->ensure_style()
+    if p.view.stale && p.view.may_move {
+        p.input.mouse.is_doubted = true
+    }
+    let is_same: bool = it.layout_seen == p.view.placed && it.layout_then == p.view.placed
+    if !p.input.mouse.is_doubted && is_same {
+        return
+    }
+    // Chromium shows every frame of what moves boxes, and one more when something that moved has
+    // ended. A document that loads makes more frames there than here, too, the last after all is
+    // there.
+    if moves || it.saw_motion || it.came_along {
+        p.frames.wanted = true
+        p.input.mouse.came_along = it.came_along && p.loading.phase != Phase.Complete
+    }
+}
+
+// A document that takes the place of another of its site finds the mouse where it was, with nothing
+// pressed. One of another site gets a renderer of its own in Chromium, which hears of the mouse
+// when it moves.
+fn (p: mut Page)->keep_mouse(old: Page, address: url::Url) {
+    let it: MouseState = old.input.mouse
+    if it.is_known && is_same_site(old.address, address) {
+        p.input.mouse.last = it.last
+        p.input.mouse.at = it.at
+        p.input.mouse.is_known = true
+        p.input.mouse.came_along = true
+    }
+}
+
+// Without the list of public suffixes: "a.co.uk" and "b.co.uk" count as one site.
+fn is_same_site(a: url::Url, b: url::Url) bool {
+    if a.scheme() == "about" || b.scheme() == "about" {
+        return true
+    }
+    return a.scheme() == b.scheme() && site_of(a.hostname()) == site_of(b.hostname())
+}
+
+fn site_of(host: String) String {
+    var labels = List<String>.new()
+    for label in host.split(".") {
+        labels->push(label.clone())
+    }
+    if labels.len() < 3 || u8.parse(labels[labels.len() - 1]) != null {
+        return host.clone()
+    }
+    return "${labels[labels.len() - 2]}.${labels[labels.len() - 1]}"
+}

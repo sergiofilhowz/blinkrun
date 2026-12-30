@@ -1,0 +1,29 @@
+import std::testing
+
+test "keys are found by code, name and what shift gives" {
+    let k = Keyboard.new()
+    let small: ?Key = k.describe("a")
+    testing::expect(
+        small != null && small.code == "KeyA" && small.text == "a" && small.number == 65,
+    )
+    let capital: ?Key = k.describe("A")
+    testing::expect(capital != null && capital.code == "KeyA" && capital.text == "A")
+    let enter: ?Key = k.describe("\n")
+    testing::expect(enter != null && enter.key == "Enter" && enter.text == "\r")
+    let shift: ?Key = k.describe("Shift")
+    testing::expect(shift != null && shift.code == "ShiftLeft" && shift.number == 16)
+    let slash: ?Key = k.describe("/")
+    testing::expect(slash != null && slash.code == "Slash" && slash.location == 0)
+    let held = Keyboard{ modifiers: SHIFT, down: List<String>.new() }
+    let by_name: ?Key = held.describe("a")
+    let by_code: ?Key = held.describe("KeyA")
+    testing::expect(by_name != null && by_name.key == "a" && by_code != null && by_code.key == "A")
+    testing::expect(k.describe("é") == null && k.describe("Nothing") == null)
+}
+
+test "shortcuts are cut at plus signs" {
+    let keys: List<String> = split_keys("Control+Shift+K")
+    testing::expect(keys.len() == 3 && keys[2] == "K")
+    let plus: List<String> = split_keys("Control++")
+    testing::expect(plus.len() == 2 && plus[1] == "+")
+}

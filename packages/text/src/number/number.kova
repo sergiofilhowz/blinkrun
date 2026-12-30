@@ -1,0 +1,370 @@
+// Numbers and their text as ECMAScript asks and V8 answers: `String(x)`, `toFixed`, `toPrecision`,
+// `toExponential`, `toString(radix)`, `Number(text)`, `parseInt` and `parseFloat`.
+//
+//     number::to_text(0.1 + 0.2)            // "0.30000000000000004"
+//     number::to_fixed(1.005, 2)            // "1.00"
+//     number::to_radix(255.5, 16)           // "ff.8"
+//     number::from_text(units)              // Number(text), NaN when it is none
+//
+// Text to read is given as units: `[]u16`, or `[]u8` for latin1.
+
+import std::math
+
+pub const NAN: f64 = f64.NAN
+pub const INFINITY: f64 = f64.INF
+
+// The most digits `toFixed`, `toPrecision` and `toExponential` take: beyond, V8 throws a
+// RangeError.
+pub const MOST_DIGITS: u32 = 100
+
+const BIGGEST_SAFE: f64 = 9007199254740991.0
+
+// ---- numbers to text -----------------------------------------------------------
+
+// A decimal: its digits without the point, which stands after `point` of them.
+struct Decimal {
+    digits: String,
+    point: i32,
+}
+
+// The digits of `d.ddde±x`.
+fn Decimal.read(text: String) Decimal {
+    var digits = ""
+    var exponent: i32 = 0
+    for i, b in text.bytes() {
+        if b == 'e' {
+            exponent = i32.parse(text[(i + 1)..]) ?? 0
+            break
+        }
+        if b != '.' {
+            digits->push(b)
+        }
+    }
+    return Decimal{ digits: own digits, point: exponent + 1 }
+}
+
+// The fewest digits that read back as `x`, which is above zero and finite.
+fn Decimal.shortest(x: f64) Decimal {
+    var out = Decimal.read("${x:e}")
+    out->trim()
+    return out
+}
+
+// `x` with `count` digits, a half rounded up.
+fn Decimal.rounded(x: f64, count: usize) Decimal {
+    var out = Decimal.exact(x)
+    if count == 100 && binary_places(x) != 101 - out.point {
+        // The digit left out was rounded itself; as this is no tie, std rounds right.
+        return Decimal.read("${x:.99e}")
+    }
+    out->round(count)
+    return out
+}
+
+// 101 digits: all there are, or so many that what is left out can't turn the rounding of any place
+// but the last.
+fn Decimal.exact(x: f64) Decimal {
+    return Decimal.read("${x:.100e}")
+}
+
+fn (d: mut Decimal)->trim() {
+    var length: usize = d.digits.len()
+    for length > 1 && d.digits[length - 1] == '0' {
+        length -= 1
+    }
+    d.digits->keep_first(length)
+}
+
+// Keeps `count` digits, with zeros behind when there are fewer; a five after them rounds up.
+fn (d: mut Decimal)->round(count: usize) {
+    if count >= d.digits.len() {
+        for d.digits.len() < count {
+            d.digits->push('0')
+        }
+        return
+    }
+    let up: bool = d.digits[count] >= '5'
+    d.digits->keep_first(count)
+    if !up {
+        return
+    }
+    var bytes = List<u8>.from(d.digits.bytes().clone())
+    var i: usize = count
+    for i > 0 && bytes[i - 1] == '9' {
+        i -= 1
+        bytes[i] = '0'
+    }
+    if i > 0 {
+        bytes[i - 1] += 1
+    } else {
+        // 99.9 has become 100: one digit more before the point, and the same number of them.
+        bytes->insert_at(0, '1')
+        if count > 0 {
+            bytes->pop()
+        }
+        d.point += 1
+    }
+    d.digits = ascii_text(bytes)
+}
+
+fn ascii_text(bytes: []u8) String {
+    var out = ""
+    for b in bytes {
+        out->push(b)
+    }
+    return out
+}
+
+fn push_zeros(out: mut String, count: i32) {
+    for _ in 0..<count {
+        out->push('0')
+    }
+}
+
+// The digits as an ordinary number.
+fn (d: Decimal).push_plain(out: mut String) {
+    let length: i32 = i32(d.digits.len())
+    if d.point <= 0 {
+        out->append("0.")
+        push_zeros(mut out, -d.point)
+        out->append(d.digits)
+    } else if d.point >= length {
+        out->append(d.digits)
+        push_zeros(mut out, d.point - length)
+    } else {
+        out->append(d.digits[..<usize(d.point)])
+        out->push('.')
+        out->append(d.digits[usize(d.point)..])
+    }
+}
+
+// `1.5e+21`.
+fn (d: Decimal).push_exponential(out: mut String) {
+    out->push(d.digits[0])
+    if d.digits.len() > 1 {
+        out->push('.')
+        out->append(d.digits[1..])
+    }
+    out->push('e')
+    if d.point > 0 {
+        out->push('+')
+    }
+    out->append("${d.point - 1}")
+}
+
+// `NaN` and the infinities; null for any other number.
+fn special(x: f64) ?String {
+    if math::is_nan(x) {
+        return "NaN"
+    }
+    if math::is_inf(x) {
+        if x > 0.0 {
+            return "Infinity"
+        }
+        return "-Infinity"
+    }
+    return null
+}
+
+pub fn to_text(x: f64) String {
+    var out = ""
+    push_text(mut out, x)
+    return out
+}
+
+// Appends `String(x)`.
+pub fn push_text(out: mut String, x: f64) {
+    if math::abs(x) <= BIGGEST_SAFE && math::trunc(x) == x {
+        out->append("${i64(x)}")
+        return
+    }
+    let named: ?String = special(x)
+    if named != null {
+        out->append(named)
+        return
+    }
+    if x < 0.0 {
+        out->push('-')
+    }
+    let d = Decimal.shortest(math::abs(x))
+    if d.point > 21 || d.point < -5 {
+        d.push_exponential(mut out)
+    } else {
+        d.push_plain(mut out)
+    }
+}
+
+// `x.toFixed(places)`, for up to 100 places.
+pub fn to_fixed(x: f64, places: u32) String {
+    let size: f64 = math::abs(x)
+    if !(size < 1e21) {
+        return to_text(x)
+    }
+    var out = ""
+    if x < 0.0 {
+        out->push('-')
+    }
+    if places <= MOST_DIGITS && binary_places(size) != i32(places) + 1 {
+        // No tie: the usual rounding is the one asked for.
+        let count: usize = usize(places)
+        out->append("${size:.count$}")
+        return out
+    }
+    var d = Decimal.exact(size)
+    let kept: i32 = d.point + i32(places)
+    if kept < 0 {
+        d = Decimal{ digits: "", point: -i32(places) }
+    } else {
+        d->round(usize(kept))
+    }
+    d.push_plain(mut out)
+    return out
+}
+
+// How many binary digits `x` has after the point.
+fn binary_places(x: f64) i32 {
+    let bits: u64 = f64.to_bits(x)
+    let fraction: u64 = bits & 0xFFFFFFFFFFFFF
+    let exponent: i32 = i32((bits >> 52) & 0x7FF)
+    if exponent == 0 {
+        return 1074
+    }
+    if fraction == 0 {
+        return 1023 - exponent
+    }
+    return 1023 - exponent + 52 - i32(trailing_zeros(fraction))
+}
+
+// How many zero bits stand below the lowest one; `x` is not zero.
+pub fn trailing_zeros(x: u64) u32 {
+    // The lowest bit alone is a power of two, which a float holds in its exponent.
+    let lowest: u64 = x & (~x +% 1)
+    return u32(f64.to_bits(f64(lowest)) >> 52) - 1023
+}
+
+// How many bits `x` needs: 0 for 0.
+pub fn bit_length(x: u32) u32 {
+    if x == 0 {
+        return 0
+    }
+    return u32(f64.to_bits(f64(x)) >> 52) - 1022
+}
+
+// `x.toExponential(places)`; null as places asks for as many as needed.
+pub fn to_exponential(x: f64, places: ?u32) String {
+    let named: ?String = special(x)
+    if named != null {
+        return named
+    }
+    var out = ""
+    if x < 0.0 {
+        out->push('-')
+    }
+    var d = Decimal{ digits: "0", point: 1 }
+    if x == 0.0 {
+        d->round(usize(places ?? 0) + 1)
+    } else if places == null {
+        d = Decimal.shortest(math::abs(x))
+    } else {
+        d = Decimal.rounded(math::abs(x), usize(places) + 1)
+    }
+    d.push_exponential(mut out)
+    return out
+}
+
+// `x.toPrecision(digits)`, for 1 to 100 digits.
+pub fn to_precision(x: f64, digits: u32) String {
+    let named: ?String = special(x)
+    if named != null {
+        return named
+    }
+    var out = ""
+    if x < 0.0 {
+        out->push('-')
+    }
+    var d = Decimal{ digits: "0", point: 1 }
+    if x != 0.0 {
+        d = Decimal.rounded(math::abs(x), usize(digits))
+    } else {
+        d->round(usize(digits))
+    }
+    if d.point < -5 || d.point > i32(digits) {
+        d.push_exponential(mut out)
+    } else {
+        d.push_plain(mut out)
+    }
+    return out
+}
+
+const DIGITS: String = "0123456789abcdefghijklmnopqrstuvwxyz"
+
+// `x.toString(radix)`, for 2 to 36. The digits of a fraction are those of V8, which stops where
+// they no longer matter.
+pub fn to_radix(x: f64, radix: u32) String {
+    let named: ?String = special(x)
+    if named != null {
+        return named
+    }
+    if radix == 10 {
+        return to_text(x)
+    }
+    let base: f64 = f64(radix)
+    let value: f64 = math::abs(x)
+    var whole: f64 = math::floor(value)
+    var fraction: f64 = value - whole
+    var places = List<u8>.new()
+    if fraction > 0.0 {
+        let next: f64 = f64.from_bits(f64.to_bits(value) + 1)
+        var delta: f64 = math::max(0.5 * (next - value), 5e-324)
+        for fraction >= delta {
+            fraction *= base
+            delta *= base
+            let digit: u8 = u8(math::trunc(fraction))
+            places->push(digit)
+            fraction -= f64(digit)
+            if (fraction > 0.5 || (fraction == 0.5 && digit % 2 == 1)) && fraction + delta > 1.0 {
+                // Round up, back over the digits that are the last of their kind.
+                for {
+                    let last: ?u8 = places->pop()
+                    if last == null {
+                        whole += 1.0
+                        break
+                    }
+                    if u32(last) + 1 < radix {
+                        places->push(last + 1)
+                        break
+                    }
+                }
+                break
+            }
+        }
+    }
+    var digits = List<u8>.new()
+    // Digits beyond the 53 bits are zeros.
+    for whole / base >= 9007199254740992.0 {
+        whole /= base
+        digits->push(0)
+    }
+    for {
+        let rest: f64 = whole % base
+        digits->push(u8(rest))
+        whole = (whole - rest) / base
+        if whole <= 0.0 {
+            break
+        }
+    }
+    var out = ""
+    if x < 0.0 {
+        out->push('-')
+    }
+    for digit in digits.reversed() {
+        out->push(DIGITS[usize(digit)])
+    }
+    if places.len() > 0 {
+        out->push('.')
+        for digit in places {
+            out->push(DIGITS[usize(digit)])
+        }
+    }
+    return out
+}

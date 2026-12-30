@@ -1,0 +1,384 @@
+import gfx
+import jsvm
+import net
+import play::browser
+import play::os
+import play::wire
+import std
+import std::math
+import std::net as tcp
+
+// The one thread that owns the realm. It sleeps until something happened or a timer is due, tells
+// the realm, and starts what the realm asked for meanwhile. Everything slow runs in tasks beside
+// it, see `play::wire`.
+
+// What the tasks beside the loop need, by the id they have in the realm.
+struct Beside {
+    post: wire::Post,
+    inbox: wire::Inbox,
+    pool: net::Pool,
+}
+
+// Loads the module `main` and stays until nothing more can happen; `over` ends the tasks beside it.
+pub fn (h: mut Host)->run(vm: mut jsvm::Vm, main: String, over: std::Stop, io: std::Io) {
+    let beside = Beside{ post: wire::Post.new(), inbox: wire::Inbox.new(), pool: net::Pool.new() }
+    let line = std::Channel<net::Event>.new(1024)
+    let heard: std::Receiver<net::Event> = own line.receiver
+    let io_run: std::Io = io.until(over)
+    var stops = Map<u32, std::Stop>.new()
+    // Of the servers that the realm has; a receiver hears the end of its port.
+    var ports = Map<u32, std::Receiver<bool>>.new()
+    let signals: i32 = os::watch_signals()
+    let cpu_run: std::Cpu = io_run.cpu()
+    taskgroup (io_run) {
+        spawn wire::forward(own heard, beside.inbox, io_run)
+        spawn wire::read_signals(signals, beside.inbox, io_run)
+        let asks = std::Channel<bool>.new(1)
+        let answers = std::Channel<bool>.new(1)
+        spawn wire::echo(own asks.receiver, own answers.sender, cpu_run)
+        let rest = wire::Rest{ ask: own asks.sender, back: own answers.receiver }
+        if h.role == Role.Worker {
+            spawn wire::read_messages(0, 0, beside.inbox, io_run)
+        } else {
+            h->start(mut vm, main)
+        }
+        var has_fonts = false
+        for {
+            if !has_fonts && h.browser.has_template() {
+                has_fonts = true
+                h->open_fonts(io)
+            }
+            h->run_browser(mut vm)
+            // Ports open and close here before a page asks anything of them.
+            for let job = h.jobs->pop_first() {
+                match job {
+                    Job.Connect => {
+                        beside.post.open(job.plan.id)
+                        let stop: std::Stop = watch(mut stops, job.plan.id)
+                        spawn beside.post.run_socket(own job.plan, own stop, beside.inbox, io_run)
+                    }
+                    Job.Adopt => {
+                        beside.post.open(job.id)
+                        let stop: std::Stop = watch(mut stops, job.id)
+                        spawn beside.post.run_accepted(
+                            job.id,
+                            own job.connection,
+                            own stop,
+                            beside.inbox,
+                            io_run,
+                        )
+                    }
+                    Job.Listen => {
+                        let opened: ?tcp::Listener = wire::open_port(
+                            job.id,
+                            job.host,
+                            job.port,
+                            beside.inbox,
+                            io_run,
+                        )
+                        if opened != null {
+                            let stop: std::Stop = watch(mut stops, job.id)
+                            let open = std::Channel<bool>.new(1)
+                            if job.site == null {
+                                ports->put(job.id, own open.receiver)
+                            }
+                            spawn wire::listen(
+                                job.id,
+                                own opened,
+                                own job.site,
+                                own stop,
+                                own open.sender,
+                                beside.inbox,
+                                io_run,
+                            )
+                        }
+                    }
+                    Job.Write => beside.post.put(job.id, job.bytes)
+                    Job.Finish => beside.post.finish(job.id)
+                    Job.Secure => beside.post.secure(job.id, own job.wish)
+                    Job.Drop => {
+                        // What was written still goes out.
+                        if !beside.post.drop(job.id) {
+                            let stop: ?std::Stop = stops->remove(job.id)
+                            if stop != null {
+                                stop.request()
+                            }
+                            // Free when Node's `close()` returns, so that another server may take
+                            // it.
+                            let open: ?std::Receiver<bool> = ports->remove(job.id)
+                            if open != null && open.receive(io_run) != null {}
+                        }
+                    }
+                    Job.Attend => {
+                        beside.post.open(job.id)
+                        if job.started.stdin >= 0 {
+                            spawn beside.post.write_input(
+                                job.id,
+                                job.started.stdin,
+                                beside.inbox,
+                                io_run,
+                            )
+                        }
+                        if job.started.stdout >= 0 {
+                            spawn wire::read_output(
+                                job.id,
+                                job.started.stdout,
+                                1,
+                                beside.inbox,
+                                io_run,
+                            )
+                        }
+                        if job.started.stderr >= 0 {
+                            spawn wire::read_output(
+                                job.id,
+                                job.started.stderr,
+                                2,
+                                beside.inbox,
+                                io_run,
+                            )
+                        }
+                        spawn wire::await_exit(job.id, job.started.pid, beside.inbox)
+                    }
+                    Job.AttendWorker => {
+                        beside.post.open(job.id)
+                        spawn beside.post.write_input(
+                            job.id,
+                            job.started.stdin,
+                            beside.inbox,
+                            io_run,
+                        )
+                        spawn wire::read_messages(job.id, job.started.stdout, beside.inbox, io_run)
+                        spawn wire::await_exit(job.id, job.started.pid, beside.inbox)
+                    }
+                    Job.GiveUp => spawn wire::give_up(job.id, beside.inbox, io_run)
+                    Job.Lookup => {
+                        spawn wire::look_up(job.id, own job.host, job.family, beside.inbox)
+                    }
+                }
+            }
+            var errands: List<browser::Errand> = h.browser->take_errands()
+            for let errand = errands->pop_first() {
+                let tells: std::Sender<net::Event> = line.sender.clone()
+                match errand {
+                    browser::Errand.Send => {
+                        spawn beside.pool.run_request(
+                            own errand.request,
+                            own errand.stop,
+                            own tells,
+                            io_run,
+                        )
+                    }
+                    browser::Errand.OpenSocket => {
+                        beside.pool.add_socket(errand.request.id)
+                        spawn beside.pool.run_socket(
+                            own errand.request,
+                            own errand.protocols,
+                            own errand.stop,
+                            own tells,
+                            io_run,
+                        )
+                    }
+                    browser::Errand.SendMessage => beside.pool.send(errand.wire, own errand.message)
+                    browser::Errand.CloseSocket => {
+                        beside.pool.close_socket(errand.wire, errand.code, errand.reason)
+                    }
+                }
+            }
+            if !h.has_more() {
+                break
+            }
+            var events: List<wire::Event> = h->next_events(beside.inbox, rest, io_run)
+            for let event = events->pop_first() {
+                match event {
+                    wire::Event.Socket => {
+                        if event.event.is_last() && stops->remove(event.id) == null {}
+                    }
+                    _ => {}
+                }
+                h->hear(mut vm, own event, main)
+            }
+            h->release_sockets(mut vm)
+            h->run_timers(mut vm)
+            // Here no JavaScript is on the stack and no value in a variable of ours.
+            if vm.wants_collection() {
+                vm->collect(mut h)
+            }
+        }
+        h.browser->write_videos()
+        over.request()
+    }
+}
+
+fn watch(stops: mut Map<u32, std::Stop>, id: u32) std::Stop {
+    let stop = std::Stop.new()
+    let same: std::Stop = stop.after(0s)
+    stops->put(id, own stop)
+    return same
+}
+
+// The pages have their turns, and the realm hears what came of them. Before the first page; tests
+// without one don't wait for it.
+fn (h: mut Host)->open_fonts(io: std::Io) {
+    let fonts: gfx::FontSystem!std::IoError = gfx::FontSystem.open(h.font_folders, io)
+    if fonts.error != null {
+        let said: !os::OsError = os::write_all(2, "blinkrun: no fonts, ${fonts.error}\n".bytes())
+        if said.error != null {
+            // Nobody listens.
+        }
+        return
+    }
+    h.browser->set_fonts(own fonts)
+}
+
+fn (h: mut Host)->run_browser(vm: mut jsvm::Vm) {
+    if h.browser.contexts.len() == 0 && h.browser.is_idle() {
+        return
+    }
+    // What the test does with an answer is the next command as a rule, so the pages go on at once;
+    // timers and the network get their turn all the same.
+    for _ in 0..<ROUNDS {
+        h->seat()
+        h.browser->run(h.browser.ways.now)
+        if !h.browser.has_news() {
+            return
+        }
+        h->tell_all(mut vm)
+    }
+}
+
+const ROUNDS: u32 = 64
+
+// Whether anything can still happen.
+fn (h: Host).has_more() bool {
+    if h.role == Role.Worker || h.jobs.len() > 0 || h.timers.all.len() > 0 || h.waiting.len() > 0 {
+        return true
+    }
+    return h.sockets.len() > 0 || h.servers.len() > 0 || h.children.len() > 0
+}
+
+// Sleeps until something happened or the next timer is due.
+fn (h: mut Host)->next_events(inbox: wire::Inbox, rest: wire::Rest, io: std::Io) List<wire::Event> {
+    let timer: f64 = h.timers->next_due() ?? f64.INF
+    if h.browser.has_news() {
+        return h->go_on(inbox, rest, io)
+    }
+    let due: f64 = math::min(timer, h.browser.next_deadline() - h.origin)
+    var limit: ?std::Duration = null
+    if due != f64.INF {
+        let wait: f64 = due - h.clock()
+        if wait <= 0 {
+            return h->go_on(inbox, rest, io)
+        }
+        limit = 1ms.scaled(wait)
+    }
+    let out: List<wire::Event> = inbox.take(limit, io)
+    h.slept = h.clock()
+    return out
+}
+
+// How long the loop may go on without a pause, in ms.
+const LONGEST_HOLD: f64 = 4
+
+// The next round has work already. The tasks beside the loop live on its thread: without a pause a
+// page whose frames take longer than there is between two of them never hears from the network.
+fn (h: mut Host)->go_on(inbox: wire::Inbox, rest: wire::Rest, io: std::Io) List<wire::Event> {
+    if h.clock() - h.slept < LONGEST_HOLD {
+        return inbox.take(0s, io)
+    }
+    let cpu: std::Cpu = io.cpu()
+    rest.pause(cpu)
+    h.slept = h.clock()
+    return inbox.take(0s, io)
+}
+
+// Loads the module that the process is for.
+fn (h: mut Host)->start(vm: mut jsvm::Vm, main: String) {
+    let m: u32!jsvm::Thrown = h->load_module(mut vm, main)
+    if m.error != null {
+        h->report(mut vm, vm->take_exception(), "uncaughtException", jsvm::UNDEFINED)
+        return
+    }
+    let done: jsvm::Value!jsvm::Thrown = vm->evaluate_module(mut h, m)
+    if done.error != null {
+        h->report(mut vm, vm->take_exception(), "uncaughtException", jsvm::UNDEFINED)
+    }
+    h->settle_down(mut vm)
+}
+
+fn (h: mut Host)->hear(vm: mut jsvm::Vm, event: own wire::Event, main: String) {
+    match event {
+        wire::Event.Socket => h->hear_socket(mut vm, event.id, own event.event)
+        wire::Event.Wrote => h->hear_written(mut vm, event.id, event.bytes)
+        wire::Event.Listening => {
+            let o: jsvm::Value = vm->object()
+            if h.waiting.contains(event.id) {
+                put_number(mut vm, o, "server", f64(event.id))
+                put_number(mut vm, o, "port", f64(event.port))
+                h->settle(mut vm, event.id, o)
+                return
+            }
+            put_text(mut vm, o, "address", event.address)
+            put_number(mut vm, o, "port", f64(event.port))
+            h->hear_server(mut vm, event.id, "listening", o)
+        }
+        wire::Event.ListenFailed => {
+            let error: jsvm::Value = failure(mut vm, "Error", event.message, event.code)
+            if h.waiting.contains(event.id) {
+                h->fail(mut vm, event.id, error)
+                return
+            }
+            h->hear_server(mut vm, event.id, "error", error)
+        }
+        wire::Event.Accepted => h->hear_accepted(mut vm, event.id, own event.connection)
+        wire::Event.Process => h->hear_process(mut vm, event.id, own event.event)
+        wire::Event.Message => {
+            if event.id == 0 && h.n_data_is_due() {
+                h->become_worker(mut vm, event.bytes, main)
+            } else {
+                h->hear_message(mut vm, event.id, event.bytes)
+            }
+        }
+        wire::Event.MessagesEnded => {
+            // The runner is gone.
+            if event.id == 0 {
+                os::exit_now(0)
+            }
+            h->hear_last_message(mut vm, event.id)
+        }
+        wire::Event.Resolved => h->hear_addresses(mut vm, event.id, event.addresses, event.host)
+        wire::Event.Signal => h->hear_signal(mut vm, event.name)
+        wire::Event.Net => h.browser->hear(own event.event, h.origin + h.clock())
+    }
+}
+
+// The first message of a worker says what it shall do; only then does it start.
+fn (h: Host).n_data_is_due() bool {
+    return h.role == Role.Worker && !h.started
+}
+
+fn (h: mut Host)->become_worker(vm: mut jsvm::Vm, bytes: []u8, main: String) {
+    h.started = true
+    let data: jsvm::Value!jsvm::Thrown = h->unpack_message(mut vm, bytes)
+    if data.error != null {
+        h->report(mut vm, vm->take_exception(), "uncaughtException", jsvm::UNDEFINED)
+        return
+    }
+    put(mut vm, h.n, "workerData", data)
+    h->start(mut vm, main)
+}
+
+fn (h: mut Host)->hear_signal(vm: mut jsvm::Vm, name: String) {
+    let process: jsvm::Value = field(mut vm, h.n, "process")
+    let ask: jsvm::Value = field(mut vm, process, "onSignal")
+    if vm.is_callable(ask) {
+        let given: jsvm::Value = vm->string(name)
+        let stays: jsvm::Value!jsvm::Thrown = vm->call(mut h, ask, jsvm::UNDEFINED, [given])
+        if stays.error != null {
+            h->report(mut vm, vm->take_exception(), "uncaughtException", jsvm::UNDEFINED)
+        } else if stays == jsvm::TRUE {
+            h->settle_down(mut vm)
+            return
+        }
+    }
+    os::die_of(os::signal_number(name))
+}

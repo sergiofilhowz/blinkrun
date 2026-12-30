@@ -1,0 +1,462 @@
+// A static server for a built single-page app, as `vite preview` serves its `dist`: the same
+// headers, `index.html` for every page the app routes itself, and proxies for the API and its
+// sockets.
+
+import net
+import net::date
+import net::headers
+import net::http1
+import net::mime
+import net::serve
+import net::url
+import std
+import std::ascii
+import std::fs
+import std::net as tcp
+
+// Requests whose path begins with `prefix` go to `target`.
+pub struct Rule {
+    pub prefix: String,
+    // `http:` or `ws:`; its path goes in front of the request's.
+    pub target: url::Url,
+    // Cuts the prefix off the path, as a `rewrite` in Vite would; Vite itself keeps it.
+    pub strip: bool = true,
+    // Sends the target's name as `Host`, not the one the browser used.
+    pub change_origin: bool = true,
+}
+
+pub struct Site {
+    // The directory with `index.html`.
+    pub root: String,
+    // Where the app lives, with a `/` at both ends.
+    pub base: String = "/",
+    // Answers a page that isn't a file with `index.html`.
+    pub single_page: bool = true,
+    pub rules: List<Rule>,
+    // Added to every file's answer.
+    pub extra: headers::Headers,
+}
+
+// The most bytes of a request's body that a proxy passes on.
+const LARGEST_UPLOAD: usize = 1 << 30
+
+// Files up to this size go out in one write.
+const SMALL_FILE: u64 = 262144
+
+// Serves until `stop` is requested; the requests under way are cut then.
+pub fn (site: Site).serve(listener: mut tcp::Listener, stop: std::Stop, io: std::Io) {
+    let io_open: std::Io = io.until(stop)
+    let pool: net::Pool = net::Pool.new()
+    taskgroup (io_open) {
+        for !stop.requested() && !io_open.cancelled() {
+            let conn: tcp::Connection!std::IoError = listener->accept(io_open)
+            if conn.error == null {
+                spawn site.answer_client(own conn, pool, io_open)
+            }
+        }
+    }
+}
+
+fn (site: Site).answer_client(conn: own tcp::Connection, pool: net::Pool, io: std::Io) {
+    // A browser drops connections as it likes: nothing to report.
+    if site.answer_until_gone(own conn, pool, io).error != null {}
+}
+
+fn (site: Site).answer_until_gone(
+    conn: own tcp::Connection,
+    pool: net::Pool,
+    io: std::Io,
+) !std::IoError {
+    var c: serve::Conn = serve::Conn.over(own conn)
+    for {
+        let head: ?http1::RequestHead = try c->next(io)
+        if head == null {
+            return
+        }
+        let rule: ?usize = site.rule_of(head.target)
+        if rule == null {
+            try site.send_page(head, mut c, io)
+        } else if head.headers.has_token("connection", "upgrade") {
+            try site.rules[rule].splice(head, own c, io)
+            return
+        } else {
+            try site.rules[rule].forward(head, mut c, pool, io)
+        }
+    }
+}
+
+fn (site: Site).rule_of(target: String) ?usize {
+    return site.rules.index_where(fn(rule: Rule) bool {
+        return target.starts_with(rule.prefix)
+    })
+}
+
+// The answer's headers that every page of the preview has.
+fn Site.common(head: http1::RequestHead) headers::Headers {
+    var h: headers::Headers = headers::Headers.new()
+    let origin: ?String = head.headers.first("origin")
+    if origin != null && is_local(origin) {
+        h->add("Access-Control-Allow-Origin", origin)
+    }
+    h->add("Vary", "Origin")
+    return h
+}
+
+fn is_local(origin: String) bool {
+    let u: ?url::Url = url::Url.parse(origin, null)
+    return u != null && u.is_http() && url::is_loopback(u.hostname())
+}
+
+fn path_of(target: String) String in target {
+    let end: ?usize = target.index_of("?")
+    if end == null {
+        return target
+    }
+    return target[..<end]
+}
+
+// The file a path names below the root; null for one that would leave it.
+fn (site: Site).file_of(path: String) ?String {
+    let text: String = url::decode(path)
+    for piece in text.split("/") {
+        if piece == ".." || piece.contains("\x00") || piece.contains("\\") {
+            return null
+        }
+    }
+    return "${site.root}${text}"
+}
+
+fn file_stat(path: String, io: std::Io) ?fs::Stat {
+    let found: ?fs::Stat!std::IoError = fs::stat(path, io)
+    if found.error != null || found == null || found.kind != fs::Kind.File {
+        return null
+    }
+    return found
+}
+
+fn (site: Site).send_page(head: http1::RequestHead, c: mut serve::Conn, io: std::Io) !std::IoError {
+    var h: headers::Headers = Site.common(head)
+    let path: String = path_of(head.target)
+    if !path.starts_with(site.base) {
+        if path.len() + 1 == site.base.len() && site.base.starts_with(path) {
+            h->add("Location", "${site.base}")
+            try c->respond(302, h, "", io)
+            return
+        }
+        try c->respond(404, h, "", io)
+        return
+    }
+    let inside: String = "/${path[site.base.len()..]}"
+    let file: ?String = site.file_of(inside)
+    if file != null && !inside.ends_with("/") {
+        let stat: ?fs::Stat = file_stat(file, io)
+        if stat != null {
+            try site.send_file(file, stat, head, own h, mut c, io)
+            return
+        }
+    }
+    let accepts: String = head.headers.first("accept") ?? "*/*"
+    let wants_page: bool = (
+        accepts.len() == 0 || accepts.contains("text/html") || accepts.contains("*/*")
+    )
+    let reads: bool = head.method == "GET" || head.method == "HEAD"
+    let is_page: bool = reads && wants_page && inside != "/favicon.ico"
+    if is_page && file != null {
+        var candidate: String = "${file}.html"
+        if inside.ends_with("/") {
+            candidate = "${file}index.html"
+        }
+        for page in [candidate, "${site.root}/index.html"] {
+            let stat: ?fs::Stat = file_stat(page, io)
+            if stat != null {
+                try site.send_file(page, stat, head, own h, mut c, io)
+                return
+            }
+            if !site.single_page {
+                break
+            }
+        }
+    }
+    try c->respond(404, h, "", io)
+}
+
+fn etag_of(stat: fs::Stat) String {
+    let ms: i64 = stat.mtime.unix_seconds() * 1000 + stat.mtime.subsecond() / 1ms
+    return "W/\"${stat.size}-${ms}\""
+}
+
+struct Range {
+    start: u64,
+    // The last byte, inside.
+    end: u64,
+}
+
+// The one range of `bytes=a-b`, `bytes=a-` or `bytes=-n`; null for anything else, which gets the
+// whole file.
+fn range_of(text: String, size: u64) ?Range {
+    let cut: ?std::Cut = text.trim_prefix("bytes=").cut("-")
+    if cut == null || !text.starts_with("bytes=") || text.contains(",") {
+        return null
+    }
+    let start: ?u64 = u64.parse(cut.before)
+    let end: ?u64 = u64.parse(cut.after)
+    if start == null {
+        if end == null || cut.before.len() > 0 {
+            return null
+        }
+        var length: u64 = end
+        if length > size {
+            length = size
+        }
+        return Range{ start: size - length, end: size - 1 }
+    }
+    if end == null || end >= size {
+        return Range{ start: start, end: size - 1 }
+    }
+    return Range{ start: start, end: end }
+}
+
+fn (site: Site).send_file(
+    path: String,
+    stat: fs::Stat,
+    head: http1::RequestHead,
+    common: own headers::Headers,
+    c: mut serve::Conn,
+    io: std::Io,
+) !std::IoError {
+    var h: headers::Headers = own common
+    let etag: String = etag_of(stat)
+    if head.headers.first("if-none-match") == etag {
+        try c->respond(304, h, "", io)
+        return
+    }
+    var kind: String = mime::of_path(path)
+    if kind == "text/html" {
+        kind->append(";charset=utf-8")
+    }
+    if kind.len() > 0 {
+        h->add("Content-Type", kind)
+    }
+    h->add("Last-Modified", date::format(stat.mtime))
+    h->add("ETag", etag)
+    h->add("Cache-Control", "no-cache")
+    h->add("Accept-Ranges", "bytes")
+    for i in 0..<site.extra.len() {
+        h->set(site.extra.name(i), site.extra.value(i))
+    }
+    var status: u16 = 200
+    var from: u64 = 0
+    var left: u64 = stat.size
+    let asked: ?String = head.headers.first("range")
+    if asked != null && stat.size > 0 {
+        let range: ?Range = range_of(asked, stat.size)
+        if range != null {
+            if range.start >= stat.size || range.start > range.end {
+                h->add("Content-Range", "bytes */${stat.size}")
+                try c->respond(416, h, "", io)
+                return
+            }
+            status = 206
+            from = range.start
+            left = range.end - range.start + 1
+            h->add("Content-Range", "bytes ${range.start}-${range.end}/${stat.size}")
+        }
+    }
+    let file: fs::FileReader = try fs::FileReader.open(path, io)
+    if left <= SMALL_FILE {
+        var bytes = List<u8>.filled(usize(left), 0)
+        try file.read_exact_at(from, mut bytes, io)
+        try c->respond(status, h, bytes, io)
+        return
+    }
+    try c->begin(status, h, left, io)
+    if head.method == "HEAD" {
+        return
+    }
+    var buffer = List<u8>.filled(usize(SMALL_FILE), 0)
+    for left > 0 {
+        var count: usize = buffer.len()
+        if u64(count) > left {
+            count = usize(left)
+        }
+        try file.read_exact_at(from, mut buffer[..<count], io)
+        try c->write(buffer[..<count], io)
+        from += u64(count)
+        left -= u64(count)
+    }
+}
+
+// The target of a request that this rule takes.
+fn (rule: Rule).target_of(path: String) ?url::Url {
+    var rest: String = path.clone()
+    if rule.strip {
+        rest = path[rule.prefix.len()..].clone()
+    }
+    if !rest.starts_with("/") {
+        rest = "/${rest}"
+    }
+    let scheme: String
+    if rule.target.scheme() == "https" || rule.target.scheme() == "wss" {
+        scheme = "https"
+    } else {
+        scheme = "http"
+    }
+    let ahead: String = rule.target.pathname().trim_suffix("/")
+    return url::Url.parse("${scheme}://${rule.target.host()}${ahead}${rest}", null)
+}
+
+// Headers that speak of one connection, not of the exchange.
+fn is_hop_header(name: String) bool {
+    match ascii::lower(name) {
+        "connection", "keep-alive", "proxy-connection", "transfer-encoding", "te", "upgrade" => {
+            return true
+        }
+        _ => return false
+    }
+}
+
+fn (rule: Rule).passed_on(head: http1::RequestHead, to: url::Url) headers::Headers {
+    var h: headers::Headers = headers::Headers.new()
+    for i in 0..<head.headers.len() {
+        let name: String = head.headers.name(i)
+        if is_hop_header(name) {
+            continue
+        }
+        if ascii::equal_ignore_case(name, "host") && rule.change_origin {
+            h->add(name, to.host())
+        } else {
+            h->add(name, head.headers.value(i))
+        }
+    }
+    return h
+}
+
+fn (rule: Rule).forward(
+    head: http1::RequestHead,
+    c: mut serve::Conn,
+    pool: net::Pool,
+    io: std::Io,
+) !std::IoError {
+    let to: ?url::Url = rule.target_of(head.target)
+    if to == null {
+        try c->respond(400, headers::Headers.new(), "", io)
+        return
+    }
+    let body: List<u8> = try c->read_all(LARGEST_UPLOAD, io)
+    var request = net::Request{
+        method: head.method.clone(),
+        url: to.clone(),
+        headers: rule.passed_on(head, to),
+        any_certificate: true,
+        decode: false,
+        ..
+    }
+    if body.len() > 0 {
+        request.headers->remove("content-length")
+        request.body->push(net::BodyPart.Bytes{ bytes: own body })
+    }
+    let begun: net::Exchange!net::Failure = pool.start(request, io)
+    if begun.error != null {
+        // As Vite answers when nobody listens there.
+        try c->respond(500, headers::Headers.new(), "", io)
+        return
+    }
+    var exchange: net::Exchange = own begun
+    var h: headers::Headers = headers::Headers.new()
+    var length: ?u64 = null
+    for i in 0..<exchange.response.headers.len() {
+        let name: String = exchange.response.headers.name(i)
+        if is_hop_header(name) {
+            continue
+        }
+        if ascii::equal_ignore_case(name, "content-length") {
+            length = u64.parse(exchange.response.headers.value(i))
+            continue
+        }
+        h->add(name, exchange.response.headers.value(i))
+    }
+    let status: u16 = exchange.response.status
+    if exchange.completion != null && (length ?? 0) == 0 {
+        try c->respond(status, h, "", io)
+        return
+    }
+    let sent: !std::IoError = pass_answer(pool, mut exchange, status, h, length, mut c, io)
+    if exchange.completion == null {
+        pool.close(own exchange, io)
+    }
+    if sent.error != null {
+        return sent.error
+    }
+}
+
+// Copies the answer's body as it comes.
+fn pass_answer(
+    pool: net::Pool,
+    exchange: mut net::Exchange,
+    status: u16,
+    h: headers::Headers,
+    length: ?u64,
+    c: mut serve::Conn,
+    io: std::Io,
+) !std::IoError {
+    try c->begin(status, h, length, io)
+    for {
+        let piece: ?List<u8>!net::Failure = pool.read(mut exchange, io)
+        if piece.error != null {
+            // The browser sees the break too.
+            return std::IoError.Reset
+        }
+        if piece == null {
+            break
+        }
+        try c->write(piece, io)
+    }
+    try c->finish(io)
+}
+
+// Hands an upgrade to the target, and then copies bytes both ways.
+fn (rule: Rule).splice(head: http1::RequestHead, c: own serve::Conn, io: std::Io) !std::IoError {
+    let to: ?url::Url = rule.target_of(head.target)
+    if to == null {
+        return
+    }
+    var address: String = "${to.hostname()}:${to.connection_port() ?? 80}"
+    if to.hostname() == "localhost" {
+        address = "127.0.0.1:${to.connection_port() ?? 80}"
+    }
+    var target: tcp::Connection!std::IoError = tcp::Connection.open(address, io)
+    if target.error != null && to.hostname() == "localhost" {
+        target = tcp::Connection.open("[::1]:${to.connection_port() ?? 80}", io)
+    }
+    if target.error != null {
+        var refused: serve::Conn = own c
+        refused.keeps = false
+        try refused->respond(500, headers::Headers.new(), "", io)
+        return
+    }
+    let raw: serve::Raw = (own c).into_raw()
+    var ask: List<u8> = List<u8>.from("${head.method} ${to.request_target()} HTTP/1.1\r\n")
+    var h: headers::Headers = rule.passed_on(head, to)
+    h->add("Connection", "Upgrade")
+    h->add("Upgrade", head.headers.first("upgrade") ?? "websocket")
+    h.write(mut ask)
+    ask->append("\r\n")
+    ask->append(raw.ahead[0..])
+    try target->write(ask, io)
+    let halves: tcp::Halves = (own target).split()
+    taskgroup (io) {
+        spawn pump(own raw.reader, own halves.writer, io)
+        spawn pump(own halves.reader, own raw.writer, io)
+    }
+}
+
+// Copies until one side ends; dropping the writer tells the other.
+fn pump(from: own tcp::ReadHalf, to: own tcp::WriteHalf, io: std::Io) {
+    var buffer = List<u8>.filled(65536, 0)
+    for {
+        let got: ?[]u8!std::IoError = from->read(mut buffer, io)
+        if got.error != null || got == null || to->write(got, io).error != null {
+            return
+        }
+    }
+}

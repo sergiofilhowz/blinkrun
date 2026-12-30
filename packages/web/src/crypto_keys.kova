@@ -1,0 +1,479 @@
+import jsvm
+import keys::curve
+import keys::der
+import keys::rsa
+import keys::number
+
+// Making, importing and exporting the keys of `crypto.subtle`.
+
+// The error of an operation whose arguments were right: without the name of the call, as Chromium's
+// come.
+fn (p: mut Page)->fail_key(vm: mut jsvm::Vm, name: String, text: String) jsvm::Thrown {
+    let error: jsvm::Value = p->dom_exception(mut vm, name, text)
+    return vm->throw_value(error)
+}
+
+// What the keys of an algorithm may be used for, by their role.
+fn (m: Method).allows(role: KeyRole) u32 {
+    match m {
+        Method.AesCbc, Method.AesCtr, Method.AesGcm => {
+            return MAY_ENCRYPT | MAY_DECRYPT | MAY_WRAP | MAY_UNWRAP
+        }
+        Method.AesKw => return MAY_WRAP | MAY_UNWRAP
+        Method.Hmac => return MAY_SIGN | MAY_VERIFY
+        Method.RsaSsa, Method.RsaPss, Method.Ecdsa, Method.Ed25519 => {
+            if role == KeyRole.Private {
+                return MAY_SIGN
+            }
+            return MAY_VERIFY
+        }
+        Method.RsaOaep => {
+            if role == KeyRole.Private {
+                return MAY_DECRYPT | MAY_UNWRAP
+            }
+            return MAY_ENCRYPT | MAY_WRAP
+        }
+        Method.Ecdh, Method.X25519 => {
+            if role == KeyRole.Private {
+                return MAY_DERIVE_KEY | MAY_DERIVE_BITS
+            }
+            return 0
+        }
+        Method.Hkdf, Method.Pbkdf2 => return MAY_DERIVE_KEY | MAY_DERIVE_BITS
+        _ => return 0
+    }
+}
+
+fn (p: mut Page)->check_usages(vm: mut jsvm::Vm, usages: u32, allowed: u32) !jsvm::Thrown {
+    if (usages & ~allowed) != 0 {
+        return p->fail_key(
+            mut vm,
+            "SyntaxError",
+            "Cannot create a key using the specified key usages.",
+        )
+    }
+}
+
+// A public key may be good for nothing; the others may not.
+fn (p: mut Page)->check_used(vm: mut jsvm::Vm, usages: u32) !jsvm::Thrown {
+    if usages == 0 {
+        return p->fail_key(mut vm, "SyntaxError", "Usages cannot be empty when creating a key.")
+    }
+}
+
+fn (p: mut Page)->add_key(key: own KeyState) u32 {
+    return p.data.keys->add(CLASS_CRYPTO_KEY, own key)
+}
+
+// ---- making --------------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->check_aes_length(vm: mut jsvm::Vm, bits: u32) !jsvm::Thrown {
+    if bits == 192 {
+        return p->fail_key(mut vm, "OperationError", "192-bit AES keys are not supported")
+    }
+    if bits != 128 && bits != 256 {
+        return p->fail_key(mut vm, "OperationError", "AES key length must be 128 or 256 bits")
+    }
+}
+
+fn (p: mut Page)->make_key(
+    vm: mut jsvm::Vm,
+    recipe: Recipe,
+    extractable: bool,
+    usages: u32,
+) jsvm::Value!jsvm::Thrown {
+    match recipe.method {
+        Method.AesCbc, Method.AesCtr, Method.AesGcm, Method.AesKw, Method.Hmac => {
+            try p->check_usages(mut vm, usages, recipe.method.allows(KeyRole.Secret))
+            let bits: u32
+            if recipe.method == Method.Hmac {
+                bits = recipe.length ?? u32(recipe.hash.block_length() * 8)
+                if bits == 0 {
+                    return p->fail_key(mut vm, "OperationError", "HMAC key length must not be zero")
+                }
+            } else {
+                bits = recipe.length ?? 0
+                try p->check_aes_length(mut vm, bits)
+            }
+            try p->check_used(mut vm, usages)
+            var secret: List<u8> = p->random_bytes(usize((bits + 7) / 8))
+            trim_bits(mut secret, bits)
+            let key: u32 = p->add_key(
+                KeyState{
+                    role: KeyRole.Secret,
+                    extractable: extractable,
+                    usages: usages,
+                    method: recipe.method,
+                    hash: recipe.hash,
+                    length: bits,
+                    secret: own secret,
+                    ..
+                },
+            )
+            return p->wrap_crypto_key(mut vm, key)
+        }
+        _ => {}
+    }
+    let public_usages: u32 = recipe.method.allows(KeyRole.Public)
+    let private_usages: u32 = recipe.method.allows(KeyRole.Private)
+    try p->check_usages(mut vm, usages, public_usages | private_usages)
+    let pair: der::AnyKey = try p->make_pair(mut vm, recipe)
+    try p->check_used(mut vm, usages & private_usages)
+    let public: u32 = p->add_key(
+        KeyState{
+            role: KeyRole.Public,
+            extractable: true,
+            usages: usages & public_usages,
+            method: recipe.method,
+            hash: recipe.hash,
+            pair: pair.public_half(),
+            ..
+        },
+    )
+    let out: jsvm::Value = vm->object()
+    let first: jsvm::Value = p->wrap_crypto_key(mut vm, public)
+    try vm->set_named(mut p, out, "publicKey", first)
+    let private: u32 = p->add_key(
+        KeyState{
+            role: KeyRole.Private,
+            extractable: extractable,
+            usages: usages & private_usages,
+            method: recipe.method,
+            hash: recipe.hash,
+            pair: own pair,
+            ..
+        },
+    )
+    let second: jsvm::Value = p->wrap_crypto_key(mut vm, private)
+    try vm->set_named(mut p, out, "privateKey", second)
+    return out
+}
+
+// The bits of the last byte that don't belong to a key are 0.
+fn trim_bits(bytes: mut List<u8>, bits: u32) {
+    let over: u32 = bits % 8
+    if over != 0 && bytes.len() > 0 {
+        let last: usize = bytes.len() - 1
+        bytes[last] = bytes[last] & u8((0xFF00 >> over) & 0xFF)
+    }
+}
+
+fn (p: mut Page)->make_pair(vm: mut jsvm::Vm, recipe: Recipe) der::AnyKey!jsvm::Thrown {
+    var random: number::Random = p->random_source()
+    match recipe.method {
+        Method.RsaSsa, Method.RsaPss, Method.RsaOaep => {
+            let bits: u32 = recipe.length ?? 0
+            if bits < 256 || bits > 8192 || bits % 8 != 0 {
+                return p->fail_key(
+                    mut vm,
+                    "OperationError",
+                    "The modulus length must be a multiple of 8 bits and >= 256 and <= 8192",
+                )
+            }
+            var exponent: u64 = 0
+            for b in recipe.exponent {
+                exponent = ((exponent << 8) | u64(b)) & 0xFFFF_FFFF
+            }
+            if exponent != 3 && exponent != 65537 {
+                return p->fail_key(
+                    mut vm,
+                    "OperationError",
+                    "The \"publicExponent\" must be either 3 or 65537",
+                )
+            }
+            return der::AnyKey.of_rsa(rsa::Key.generate(usize(bits), exponent, mut random))
+        }
+        Method.Ed25519 => return der::AnyKey.of_ed25519(random->bytes(32))
+        Method.X25519 => return der::AnyKey.of_x25519(random->bytes(32))
+        _ => {}
+    }
+    let secret: List<u8> = recipe.curve.generate(mut random)
+    let made: ?der::AnyKey = der::AnyKey.of_ec(recipe.curve, secret)
+    if made == null {
+        return p->fail_key(mut vm, "OperationError", "")
+    }
+    return made
+}
+
+// ---- in --------------------------------------------------------------------------------------------------------------------
+
+enum KeyData {
+    Bytes {
+        format: String,
+        bytes: List<u8>,
+    },
+    Json {
+        jwk: Jwk,
+    },
+}
+
+fn (p: mut Page)->fail_format(vm: mut jsvm::Vm, way: String) jsvm::Thrown {
+    return p->fail_key(mut vm, "NotSupportedError", "Unsupported ${way} key format for algorithm")
+}
+
+fn (p: mut Page)->take_key(
+    vm: mut jsvm::Vm,
+    data: KeyData,
+    recipe: Recipe,
+    extractable: bool,
+    usages: u32,
+) u32!jsvm::Thrown {
+    match recipe.method {
+        Method.AesCbc, Method.AesCtr, Method.AesGcm, Method.AesKw => {
+            return try p->take_secret(mut vm, data, recipe, extractable, usages)
+        }
+        Method.Hmac => return try p->take_secret(mut vm, data, recipe, extractable, usages)
+        Method.Hkdf, Method.Pbkdf2 => {
+            return try p->take_secret(mut vm, data, recipe, extractable, usages)
+        }
+        _ => return try p->take_pair(mut vm, data, recipe, extractable, usages)
+    }
+}
+
+fn (p: mut Page)->take_secret(
+    vm: mut jsvm::Vm,
+    data: KeyData,
+    recipe: Recipe,
+    extractable: bool,
+    usages: u32,
+) u32!jsvm::Thrown {
+    let is_kdf: bool = recipe.method == Method.Hkdf || recipe.method == Method.Pbkdf2
+    let is_hmac: bool = recipe.method == Method.Hmac
+    let secret: List<u8>
+    match data {
+        KeyData.Bytes => {
+            if data.format != "raw" {
+                return p->fail_format(mut vm, "import")
+            }
+            try p->check_usages(mut vm, usages, recipe.method.allows(KeyRole.Secret))
+            secret = data.bytes.clone()
+        }
+        KeyData.Json => {
+            if is_kdf {
+                return p->fail_format(mut vm, "import")
+            }
+            try p->check_usages(mut vm, usages, recipe.method.allows(KeyRole.Secret))
+            let alg: String
+            if is_hmac {
+                alg = "HS${hash_digits(recipe.hash)}"
+            } else {
+                alg = ""
+            }
+            try p->check_jwk(mut vm, data.jwk, "oct", alg, extractable, usages)
+            secret = try p->need_bytes(mut vm, data.jwk, "k")
+        }
+    }
+    let given: u32 = u32(secret.len()) * 8
+    var key = KeyState{
+        role: KeyRole.Secret,
+        extractable: extractable,
+        usages: usages,
+        method: recipe.method,
+        hash: recipe.hash,
+        length: given,
+        secret: own secret,
+        ..
+    }
+    if is_kdf {
+        if extractable {
+            return p->fail_key(mut vm, "SyntaxError", "KDF keys must set extractable=false")
+        }
+    } else if is_hmac {
+        if given == 0 {
+            return p->fail_key(mut vm, "DataError", "HMAC key data must not be empty")
+        }
+        let wanted: ?u32 = recipe.length
+        if wanted != null {
+            if wanted > given || wanted + 7 < given {
+                return p->fail_key(
+                    mut vm,
+                    "DataError",
+                    "The optional HMAC key length must be shorter than the key data, and by no more than 7 bits.",
+                )
+            }
+            key.length = wanted
+            trim_bits(mut key.secret, wanted)
+        }
+    } else {
+        if given == 192 {
+            return p->fail_key(mut vm, "OperationError", "192-bit AES keys are not supported")
+        }
+        if given != 128 && given != 256 {
+            return p->fail_key(mut vm, "DataError", "AES key data must be 128 or 256 bits")
+        }
+        match data {
+            KeyData.Json => {
+                let said: ?String = data.jwk.texts.get("alg")
+                if said != null && said != key.jwk_name() {
+                    return p->fail_key(
+                        mut vm,
+                        "DataError",
+                        "The JWK \"k\" member did not include the right length of key data for the given algorithm.",
+                    )
+                }
+            }
+            _ => {}
+        }
+    }
+    try p->check_used(mut vm, usages)
+    return p->add_key(own key)
+}
+
+fn (p: mut Page)->take_pair(
+    vm: mut jsvm::Vm,
+    data: KeyData,
+    recipe: Recipe,
+    extractable: bool,
+    usages: u32,
+) u32!jsvm::Thrown {
+    let pair: der::AnyKey
+    match data {
+        KeyData.Json => {
+            let role: KeyRole
+            if data.jwk.texts.get("d") == null {
+                role = KeyRole.Public
+            } else {
+                role = KeyRole.Private
+            }
+            try p->check_usages(mut vm, usages, recipe.method.allows(role))
+            let kty: String
+            var alg = ""
+            match recipe.method {
+                Method.RsaSsa, Method.RsaPss, Method.RsaOaep => {
+                    kty = "RSA"
+                    let named = KeyState{
+                        role: role,
+                        extractable: true,
+                        usages: 0,
+                        method: recipe.method,
+                        hash: recipe.hash,
+                        ..
+                    }
+                    alg = named.jwk_name()
+                }
+                Method.Ed25519, Method.X25519 => kty = "OKP"
+                _ => kty = "EC"
+            }
+            try p->check_jwk(mut vm, data.jwk, kty, alg, extractable, usages)
+            pair = try p->pair_of_jwk(mut vm, data.jwk, recipe)
+        }
+        KeyData.Bytes => {
+            pair = try p->pair_of_bytes(mut vm, data.format, data.bytes, recipe, usages)
+        }
+    }
+    let role: KeyRole
+    let is_free: bool
+    if pair.private {
+        role = KeyRole.Private
+        is_free = extractable
+        try p->check_used(mut vm, usages)
+    } else {
+        role = KeyRole.Public
+        is_free = extractable
+    }
+    return p->add_key(
+        KeyState{
+            role: role,
+            extractable: is_free,
+            usages: usages,
+            method: recipe.method,
+            hash: recipe.hash,
+            pair: own pair,
+            ..
+        },
+    )
+}
+
+fn (p: mut Page)->pair_of_bytes(
+    vm: mut jsvm::Vm,
+    format: String,
+    bytes: []u8,
+    recipe: Recipe,
+    usages: u32,
+) der::AnyKey!jsvm::Thrown {
+    let is_rsa: bool = (
+        recipe.method == Method.RsaSsa
+        || recipe.method == Method.RsaPss
+        || recipe.method == Method.RsaOaep
+    )
+    let is_ec: bool = recipe.method == Method.Ecdsa || recipe.method == Method.Ecdh
+    if format == "raw" {
+        if is_rsa {
+            return p->fail_format(mut vm, "import")
+        }
+        try p->check_usages(mut vm, usages, recipe.method.allows(KeyRole.Public))
+        if !is_ec {
+            if bytes.len() != 32 {
+                return p->fail_key(
+                    mut vm,
+                    "DataError",
+                    "${recipe.method.name()} key data must be 256 bits",
+                )
+            }
+            return recipe.method.with_public(bytes)
+        }
+        let point: ?curve::PublicPoint = recipe.curve.read_point(bytes)
+        if point == null {
+            return p->fail_key(mut vm, "DataError", "")
+        }
+        return der::AnyKey.of_point(recipe.curve, point)
+    }
+    let read: der::AnyKey!der::KeyError
+    if format == "spki" {
+        try p->check_usages(mut vm, usages, recipe.method.allows(KeyRole.Public))
+        read = der::read_spki(bytes)
+    } else {
+        try p->check_usages(mut vm, usages, recipe.method.allows(KeyRole.Private))
+        read = der::read_pkcs8(bytes)
+    }
+    if read.error != null {
+        return p->fail_key(mut vm, "DataError", "")
+    }
+    let fits: bool
+    match read.kind {
+        der::KeyKind.Rsa => fits = is_rsa
+        der::KeyKind.Ec => fits = is_ec
+        der::KeyKind.Ed25519 => fits = recipe.method == Method.Ed25519
+        der::KeyKind.X25519 => fits = recipe.method == Method.X25519
+        _ => fits = false
+    }
+    if !fits {
+        return p->fail_key(mut vm, "DataError", "")
+    }
+    if is_ec && read.curve != recipe.curve {
+        return p->fail_key(
+            mut vm,
+            "DataError",
+            "The imported EC key specifies a different curve than requested",
+        )
+    }
+    return read
+}
+
+// ---- out ------------------------------------------------------------------------------------------------------------------
+
+// Everything but JWK.
+fn (p: mut Page)->give_key(vm: mut jsvm::Vm, format: String, key: KeyState) List<u8>!jsvm::Thrown {
+    let pair: ?der::AnyKey = key.pair
+    if pair == null {
+        if format != "raw" || key.method == Method.Hkdf || key.method == Method.Pbkdf2 {
+            return p->fail_format(mut vm, "export")
+        }
+        return key.secret.clone()
+    }
+    if pair.kind == der::KeyKind.Rsa && format == "raw" {
+        return p->fail_format(mut vm, "export")
+    }
+    if (format == "pkcs8") != (key.role == KeyRole.Private) {
+        return p->fail_key(mut vm, "InvalidAccessError", "The key is not of the expected type")
+    }
+    match format {
+        "pkcs8" => return pair.to_pkcs8()
+        "spki" => return pair.to_spki()
+        _ => {}
+    }
+    if pair.kind == der::KeyKind.Ec {
+        return pair.point.to_bytes()
+    }
+    return pair.public.clone()
+}

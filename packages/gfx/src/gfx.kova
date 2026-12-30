@@ -1,0 +1,500 @@
+// Fonts, text and pixels for the browser, with the results of Chromium on Linux: Skia, FreeType,
+// HarfBuzz and fontconfig are the reference. This module chooses fonts, measures and shapes text;
+// `sfnt` reads font files.
+
+import gfx::sfnt
+import gfx::shape
+import std
+import std::fs
+import std::math
+import std::path
+import std::ptr
+
+// A choice of fonts for text: what `font-family`, weight, slope and width come to. 0 is no choice.
+pub type FontSet = u32
+
+// Sizes of a font at some size in px, rounded as Blink's `SimpleFontData` rounds them.
+pub struct Metrics implements std::Equality {
+    pub ascent: f32,
+    pub descent: f32,
+    pub line_gap: f32,
+    // The height of a line with `line-height: normal`.
+    pub line_spacing: f32,
+    pub x_height: f32,
+    pub cap_height: f32,
+    pub zero_width: f32,
+    pub space_width: f32,
+    // The advance of U+6C34, for the `ic` unit.
+    pub ideograph_width: f32,
+    // For the width of text fields.
+    pub average_width: f32,
+    pub max_width: f32,
+    // The middle of the underline below the baseline, and how thick it is, as the font states them.
+    pub underline_position: f32,
+    pub underline_thickness: f32,
+    // Ascent and descent before rounding.
+    pub exact_ascent: f32,
+    pub exact_descent: f32,
+    // How much of the size lies above the baseline, by the share the font gives its ascent.
+    pub em_ascent: f32,
+}
+
+// A glyph in its place. `x` and `y` move it from the pen, y down; they don't move the pen.
+pub struct Glyph {
+    pub id: u32,
+    // The byte in the text where the glyph's cluster starts.
+    pub cluster: u32,
+    pub advance: f32,
+    pub x: f32,
+    pub y: f32,
+    // False when a line can't break before it without shaping both sides again.
+    pub safe_to_break: bool,
+}
+
+// Glyphs of one font, in visual order: left to right, also for right-to-left text.
+pub struct GlyphRun {
+    // What to paint with: see `FontSystem.font`.
+    pub font: u32,
+    pub size: f32,
+    // The bytes of the text it covers.
+    pub start: u32,
+    pub end: u32,
+    pub rtl: bool,
+    pub advance: f32,
+    pub glyphs: List<Glyph>,
+    // Letters stand upright in a vertical line: advances lead down.
+    pub upright: bool = false,
+}
+
+// How text is shaped, besides its font.
+pub struct TextOptions implements std::Equality {
+    pub rtl: bool = false,
+    pub letter_spacing: f32 = 0.0,
+    pub word_spacing: f32 = 0.0,
+    // From `FontSystem->features`.
+    pub features: u32 = 0,
+    // The paragraph around the text is left to right and has no character above U+00FF, but for
+    // those that stand for objects. Blink takes such a paragraph as Latin from end to end without a
+    // look at it, digits standing alone included, and a font may kern Latin in another way than
+    // what belongs to no script.
+    pub latin: bool = false,
+    // For letters that stand upright in a vertical line. Advances lead down, and `Glyph.x` and
+    // `Glyph.y` lead from the alphabetic baseline of the line to where the letter begins.
+    pub upright: bool = false,
+}
+
+// A font as text is painted with it: a face and what is done to it.
+pub struct Font implements std::Equality {
+    pub face: u32,
+    // The place on the axes of a variable font, see `FontSystem.coords`; 0 is the font's default.
+    pub variation: u32,
+    pub synthetic_bold: bool,
+    pub synthetic_italic: bool,
+    pub style: RenderStyle,
+    // See `FontSystem->adjusted_face`; 0 changes nothing.
+    pub adjustment: u32,
+}
+
+pub enum Hinting implements std::Equality {
+    // The outlines as they are.
+    None,
+    // FreeType's autohinter, vertically only.
+    Slight,
+    // The font's own instructions.
+    Full,
+}
+
+// How Chromium draws a font: fontconfig decides for the fonts of the system, the defaults hold for
+// those of the page.
+pub struct RenderStyle implements std::Equality {
+    pub hinting: Hinting,
+    // Glyphs at quarters of a px and advances with fractions, instead of whole px.
+    pub subpixel: bool,
+    pub lcd: bool,
+    // Asked for by `text-rendering: geometricPrecision`.
+    pub precise: bool,
+    // Up to this size, its parts of a px cut off, outlines stay as they are.
+    pub loose_to: u32 = 0,
+}
+
+// What `size-adjust` and its like in `@font-face` do to a face. Sizes are parts of the font size,
+// null for the font's own.
+pub struct Adjustment implements std::Equality {
+    pub size: f32 = 1.0,
+    pub ascent: ?f32 = null,
+    pub descent: ?f32 = null,
+    pub line_gap: ?f32 = null,
+}
+
+struct FaceEntry {
+    face: sfnt::Face,
+    names: List<String>,
+    path: String,
+    web: bool,
+    style: RenderStyle,
+}
+
+// A family a page declares with `@font-face`.
+pub struct WebFace {
+    pub family: String,
+    pub weight_from: f32,
+    pub weight_to: f32,
+    pub italic: bool,
+    pub stretch_from: f32,
+    pub stretch_to: f32,
+    // Pairs of first and last characters; empty for all.
+    pub ranges: List<u32>,
+    // From `add_face`, or `PENDING_FACE + n`.
+    pub face: u32,
+}
+
+// The face of a font that isn't loaded yet, with a number of the page's own: text passes it by, and
+// `take_wanted` gives the numbers of those that text would have used.
+pub const PENDING_FACE: u32 = 0x8000_0000
+
+// From here on numbers of faces stand for places in `FontSystem.adjusted`.
+const ADJUSTED_FACE: u32 = 0x4000_0000
+
+struct AdjustedFace implements std::Equality {
+    face: u32,
+    adjustment: Adjustment,
+}
+
+struct SetFont {
+    // In `fonts`, or the face of one that is pending.
+    font: u32,
+    ranges: List<u32>,
+}
+
+struct FontChoice {
+    weight: f32,
+    italic: bool,
+    stretch: f32,
+    language: String,
+    fonts: List<SetFont>,
+    // The font whose metrics are the set's.
+    primary: u32,
+    // See `upright_font`.
+    upright: u32,
+}
+
+// The fonts of the machine and of the pages, and what was measured with them.
+pub struct FontSystem {
+    faces: List<FaceEntry>,
+    layouts: List<shape::FaceLayout>,
+    // For each font its place in `layouts` plus one, 0 until text is shaped with it.
+    font_layouts: List<u32>,
+    // Places on axes: one number from -1 to 1 for each. The first is empty.
+    places: List<List<f32>>,
+    families: Map<String, List<u32>>,
+    fonts: List<Font>,
+    dense: bool,
+    // The first changes nothing.
+    adjusted: List<AdjustedFace>,
+    sets: List<FontChoice>,
+    set_ids: Map<String, u32>,
+    web: List<List<WebFace>>,
+    free_scopes: List<u32>,
+    feature_sets: List<List<shape::Feature>>,
+    fallback: Map<u64, u32>,
+    buffer: shape::Buffer,
+    // The numbers of pending faces that text asked for.
+    wanted: List<u32>,
+    cache: ShapeCache,
+    glyph_cache: GlyphCache,
+    fitters: Fitters,
+}
+
+// Opens the fonts under `dirs`, as `/usr/share/fonts`. Directories that aren't there are skipped.
+pub fn FontSystem.open(dirs: []String, io: std::Io) FontSystem!std::IoError {
+    var fonts = FontSystem{
+        faces: List<FaceEntry>.new(),
+        layouts: List<shape::FaceLayout>.new(),
+        font_layouts: List<u32>.new(),
+        places: List<List<f32>>.new(),
+        families: Map<String, List<u32>>.new(),
+        fonts: List<Font>.new(),
+        dense: false,
+        adjusted: List<AdjustedFace>.new(),
+        sets: List<FontChoice>.new(),
+        set_ids: Map<String, u32>.new(),
+        web: List<List<WebFace>>.new(),
+        free_scopes: List<u32>.new(),
+        feature_sets: List<List<shape::Feature>>.new(),
+        fallback: Map<u64, u32>.new(),
+        buffer: shape::Buffer.new(),
+        wanted: List<u32>.new(),
+        cache: ShapeCache.new(),
+        glyph_cache: GlyphCache.new(),
+        fitters: Fitters.new(),
+    }
+    fonts.feature_sets->push(List<shape::Feature>.new())
+    fonts.places->push(List<f32>.new())
+    fonts.adjusted->push(AdjustedFace{ face: 0, adjustment: Adjustment{ .. } })
+    fonts.sets->push(
+        FontChoice{
+            weight: 400.0,
+            italic: false,
+            stretch: 100.0,
+            language: "",
+            fonts: List<SetFont>.new(),
+            primary: 0,
+            upright: NO_FONT,
+        },
+    )
+    for dir in dirs {
+        if try fs::stat(dir, io) == null {
+            continue
+        }
+        var walk = try fs::Walk.open(dir, io)
+        for let e = try walk->next(io) {
+            if e.kind == fs::Kind.Dir {
+                continue
+            }
+            let kind: ?String = path::extension(e.path)
+            if kind == "ttf" || kind == "otf" || kind == "ttc" {
+                try fonts->add_file(e.path, io)
+            }
+        }
+    }
+    return fonts
+}
+
+fn (f: mut FontSystem)->add_file(file_path: String, io: std::Io) !std::IoError {
+    let reader = try fs::FileReader.open(file_path, io)
+    let first: ptr::Mmap = try ptr::Mmap.open(reader, io)
+    let count: u32 = sfnt::count_faces(first.bytes())
+    for i in u32(0)..<count {
+        let map: ptr::Mmap = try ptr::Mmap.open(reader, io)
+        let face: ?sfnt::Face = sfnt::Face.open(sfnt::FontBytes.Mapped{ map: own map }, i)
+        if face == null {
+            continue
+        }
+        let names: List<String> = face.family_names()
+        let id: u32 = u32(f.faces.len())
+        for n in names {
+            let key: String = family_key(n)
+            let known: ?mut List<u32> = mut f.families->get(key)
+            if known == null {
+                f.families->put(key.clone(), List<u32>.from([id]))
+            } else {
+                known->push(id)
+            }
+        }
+        let style: RenderStyle = system_style(names, face)
+        f.faces->push(
+            FaceEntry{
+                face: own face,
+                names: own names,
+                path: file_path.clone(),
+                web: false,
+                style: style,
+            },
+        )
+    }
+}
+
+// The number of a set of OpenType features, for `TextOptions.features`.
+pub fn (f: mut FontSystem)->features(list: []shape::Feature) u32 {
+    for i, known in f.feature_sets {
+        if known == list {
+            return u32(i)
+        }
+    }
+    f.feature_sets->push(list.clone())
+    return u32(f.feature_sets.len() - 1)
+}
+
+// What a run's glyphs are painted with.
+pub fn (f: FontSystem).font(id: u32) Font {
+    return f.fonts[usize(id)]
+}
+
+// Where a font lies on its axes, empty for its default.
+pub fn (f: FontSystem).coords(id: u32) []f32 in f {
+    return f.places[usize(f.fonts[usize(id)].variation)]
+}
+
+// The file a font of the system comes from, empty for one of a page.
+pub fn (f: FontSystem).font_path(id: u32) String in f {
+    return f.faces[usize(f.fonts[usize(id)].face)].path
+}
+
+pub fn (f: FontSystem).font_family(id: u32) String in f {
+    return f.faces[usize(f.fonts[usize(id)].face)].names[0]
+}
+
+fn (f: mut FontSystem)->intern_font(font: Font) u32 {
+    for i, known in f.fonts {
+        if known == font {
+            return u32(i)
+        }
+    }
+    f.fonts->push(font)
+    // Fonts drawn differently share what their face says about shaping.
+    var layout: u32 = 0
+    for i, known in f.fonts {
+        if (
+            known.face == font.face && known.variation == font.variation && i < f.font_layouts.len()
+        ) {
+            layout = math::max(layout, f.font_layouts[i])
+        }
+    }
+    f.font_layouts->push(layout)
+    return u32(f.fonts.len() - 1)
+}
+
+// The advance of a glyph in 16.16 px, as Skia gets it from FreeType: the size in 26.6, and whole px
+// when the font is drawn on whole px.
+fn advance_of(face: sfnt::Face, coords: []f32, style: RenderStyle, size: f32, glyph: u32) i32 {
+    let units: i64 = i64(face.metrics.units)
+    var size26: i64 = i64(size * 64.0)
+    if (
+        style.hinting == Hinting.Full
+        && !style.subpixel
+        && face.whole_sizes
+        && !face.cff_outlines
+        && !face.only_bitmaps
+    ) {
+        size26 = (size26 + 32) & ~i64(63)
+    }
+    let scale: i64 = ((size26 << 16) + units / 2) / units
+    let advance: i64 = i64(face.advance_at(glyph, coords))
+    if style.subpixel {
+        return i32((advance * scale + 32) >> 6)
+    }
+    if style.hinting == Hinting.None || face.cff_outlines {
+        return whole_px(i32((advance * scale + 32) >> 6))
+    }
+    let fine: i64 = (advance * scale + 0x8000) >> 16
+    return i32(((fine + 32) & ~i64(63)) << 10)
+}
+
+// The size a font is really used at: Blink counts in hundredths of a px, cut off.
+fn used_size(size: f32) f32 {
+    if size < 0.0 || size > 100000.0 {
+        return size
+    }
+    return f32(u32(size * 100.0)) / 100.0
+}
+
+// Says whether the page has more than one px of the screen for each of its own, which changes
+// nothing for the fonts chosen before: call it before layout, and again before painting when pages
+// of both kinds share the fonts. Chromium then draws glyphs as they are, not fitted to the grid,
+// and some fonts of the system sit 1 px higher; widths stay.
+pub fn (f: mut FontSystem)->set_dense(on: bool) {
+    f.dense = on
+}
+
+// Whether the glyphs of a font are pictures in colours of their own, as those of emoji are.
+pub fn (f: FontSystem).has_pictures(font: u32) bool {
+    return f.faces[usize(f.fonts[usize(font)].face)].face.only_bitmaps
+}
+
+fn (s: RenderStyle).hinting_at(size: f32) Hinting {
+    if size < f32(s.loose_to + 1) {
+        return Hinting.None
+    }
+    return s.hinting
+}
+
+// How a font's glyphs are drawn at a size.
+fn (f: FontSystem).drawn_style(id: u32, size: f32) RenderStyle {
+    var style: RenderStyle = f.fonts[usize(id)].style
+    style.hinting = style.hinting_at(size)
+    if f.dense {
+        // What fontconfig says of the system's fonts changes with the screen, the defaults of the
+        // others don't.
+        if style.hinting != Hinting.Full {
+            style.hinting = Hinting.None
+            style.subpixel = true
+        }
+    }
+    return style
+}
+
+// The size a font is drawn at when text asks for `size`.
+fn (f: FontSystem).drawn_size(id: u32, size: f32) f32 {
+    let adjustment: usize = usize(f.fonts[usize(id)].adjustment)
+    return used_size(size * f.adjusted[adjustment].adjustment.size)
+}
+
+// The metrics of a set's first font at a size in px.
+pub fn (f: mut FontSystem)->metrics(set: FontSet, size: f32) Metrics {
+    let id: u32 = f.sets[usize(set)].primary
+    return f->font_metrics(id, size)
+}
+
+pub fn (f: mut FontSystem)->font_metrics(id: u32, css_size: f32) Metrics {
+    let font: Font = f.fonts[usize(id)]
+    let size: f32 = f.drawn_size(id, css_size)
+    let entry: mut FaceEntry = mut f.faces[usize(font.face)]
+    let adjustment: Adjustment = f.adjusted[usize(font.adjustment)].adjustment
+    let coords: List<f32> = f.places[usize(font.variation)].clone()
+    let m: sfnt::FaceMetrics = entry.face.metrics_at(coords)
+    let units: f32 = f32(m.em)
+    let exact_ascent: f32 = (adjustment.ascent ?? (f32(m.ascent) / units)) * size
+    let exact_descent: f32 = (adjustment.descent ?? (f32(-m.descent) / units)) * size
+    let line_gap: f32 = math::max((adjustment.line_gap ?? (f32(m.line_gap) / units)) * size, 0.0)
+    var ascent: f32 = math::round(exact_ascent)
+    var descent: f32 = math::round(exact_descent)
+    if font.style.precise && descent < exact_descent && ascent >= 1.0 {
+        // Blink on Linux: glyphs at any height must not lose their descent.
+        ascent -= 1.0
+        descent += 1.0
+    }
+    var x_height: f32 = f32(m.x_height) / units * size
+    var cap_height: f32 = f32(m.cap_height) / units * size
+    let zero: u32 = entry.face->glyph(0x30)
+    let space: u32 = entry.face->glyph(0x20)
+    let water: u32 = entry.face->glyph(0x6C34)
+    let ideograph_width: f32
+    if water != 0 {
+        ideograph_width = f32(advance_of(entry.face, coords, font.style, size, water)) / 65536.0
+    } else {
+        ideograph_width = size
+    }
+    var average: f32 = f32(m.average_width) / units * size
+    if average == 0.0 {
+        let letter: u32 = entry.face->glyph(0x78)
+        average = f32(advance_of(entry.face, coords, font.style, size, letter)) / 65536.0
+    }
+    let type_height: i32 = m.type_ascent - m.type_descent
+    let em_ascent: f32
+    if type_height > 0 {
+        em_ascent = math::round(f32(m.type_ascent) * size / f32(type_height) * 64.0) / 64.0
+    } else {
+        em_ascent = size
+    }
+    let zero_width: f32 = f32(advance_of(entry.face, coords, font.style, size, zero)) / 65536.0
+    let space_width: f32 = f32(advance_of(entry.face, coords, font.style, size, space)) / 65536.0
+    if entry.face.only_bitmaps {
+        x_height = 0.0
+        cap_height = 0.0
+    }
+    if x_height == 0.0 {
+        x_height = f->letter_height(id, 0x78, size) ?? exact_ascent
+    }
+    if cap_height == 0.0 {
+        cap_height = f->letter_height(id, 0x48, size) ?? exact_ascent
+    }
+    let thickness: f32 = f32(m.underline_thickness) / units * size
+    return Metrics{
+        ascent: ascent,
+        descent: descent,
+        line_gap: line_gap,
+        line_spacing: ascent + descent + math::round(line_gap),
+        x_height: x_height,
+        cap_height: cap_height,
+        zero_width: zero_width,
+        space_width: space_width,
+        ideograph_width: ideograph_width,
+        average_width: average,
+        max_width: math::round(f32(m.x_max - m.x_min) / units * size),
+        underline_position: f32(-m.underline_position) / units * size,
+        underline_thickness: thickness,
+        exact_ascent: exact_ascent,
+        exact_descent: exact_descent,
+        em_ascent: em_ascent,
+    }
+}

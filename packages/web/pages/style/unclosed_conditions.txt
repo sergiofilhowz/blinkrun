@@ -1,0 +1,75 @@
+supports (display:flex	true
+supports display:flex	true
+supports ((display:flex	true
+supports not (display:flex	false
+supports (display:flex) and (color:red	true
+supports selector(a	true
+supports selector(a:is(b	true
+supports font-tech(variations	true
+supports font-format(woff2	true
+supports (width:calc(1px	true
+supports (--x:1	true
+supports (--x:(	true
+supports (display	false
+supports (	false
+supports not (	true
+supports (display:flex) and	false
+supports (display:flex) and (	false
+supports foo(	false
+supports foo(a	false
+supports (foo	false
+supports selector(	false
+supports (content:\"a	true
+supports (background:url(a	true
+supports at-rule(@media	false
+supports (display:flex))	false
+supports ((display:flex)	true
+supports (not (display:none	false
+supports selector(a) and (display:flex	true
+media (min-width:1px	true (min-width: 1px)
+media (min-width:1px) and (max-width:9999px	true (min-width: 1px) and (max-width: 9999px)
+media ((min-width:1px	true ((min-width: 1px))
+media not (min-width:1px	false not (min-width: 1px)
+media (color	true (color)
+media (1px<width	true (1px < width)
+media (1px<width<9999px	true (1px < width < 9999px)
+media screen and (color	true screen and (color)
+media (	false (
+media (foo	false (foo
+media foo(	false foo(
+media (min-width:calc(1px	true (min-width: calc(1px))
+media print, (color	true print, (color)
+media ((min-width:1px))	true ((min-width: 1px))
+media ((color) or (hover))	true ((color) or (hover))
+media (((color)))	true (((color)))
+media not ((color))	false not ((color))
+media ((color) and ((hover)))	true ((color) and ((hover)))
+media ((color)) and (hover)	true ((color)) and (hover)
+media ((color) or (hover	true ((color) or (hover))
+media (min-width	false (min-width
+container (min-width:1px	CSSStyleRule:
+container c (min-width:1px	CSSStyleRule:
+container style(--v:1	CSSStyleRule:
+container style(--v	CSSStyleRule:
+container style((--v:1	CSSStyleRule:
+container style(--v:1) and (min-width:1px	CSSStyleRule:
+container not style(--v:2	CSSStyleRule:
+container (min-width	CSSStyleRule:
+sheet @media (color	
+sheet @supports (display:flex	
+sheet @scope (.a	
+sheet @scope (.a) to (.b	
+sheet @import url(a	@import url(\"a\");
+sheet @import \"x	@import url(\"x\");
+sheet @layer a	@layer a;
+sheet @media (color){a{b:c	@media (color) { a { } }
+sheet @supports (display:flex){a{color:red	@supports (display:flex) { a { color: red; } }
+sheet @container (width>1px){a{color:red	@container (width > 1px) { a { color: red; } }
+sheet @scope (.a){a{color:red	@scope (.a) { a { color: red; } }
+sheet @font-face{font-family:\"a	@font-face { font-family: a; }
+sheet a{color:red	a { color: red; }
+sheet a{color:rgb(1,2,3	a { color: rgb(1, 2, 3); }
+sheet a:is(b	
+sheet @media (color){@supports (color:red	@media (color) { }
+sheet @keyframes x{from{color:red	@keyframes x { 0% { color: red; } }
+sheet @property --q{syntax:\"*\";inherits:false	@property --q { syntax: \"*\"; inherits: false; }

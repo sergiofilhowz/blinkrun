@@ -1,0 +1,475 @@
+import dom
+import dom::names
+import jsvm
+import std
+import std::fs
+import std::testing
+
+// The cases of `testdata/input/*.txt`: what is typed in an editable element or a field, and what
+// Chromium makes of it after each step. `testdata/input/ask.py` tells of the format and gets
+// Chromium's answers.
+
+struct Case {
+    name: String,
+    markup: String,
+    steps: List<String>,
+    answers: List<String>,
+}
+
+fn read_cases(text: String) List<Case> {
+    var out = List<Case>.new()
+    for block in text.split("\n\n") {
+        var it = Case{
+            name: "",
+            markup: "",
+            steps: List<String>.new(),
+            answers: List<String>.new(),
+        }
+        for line in block.split("\n") {
+            if line == "" {
+                continue
+            }
+            if it.name == "" {
+                it.name = line.clone()
+            } else if it.markup == "" {
+                it.markup = line.clone()
+            } else if line.starts_with("> ") {
+                it.steps->push(line[2..].clone())
+            } else {
+                it.answers->push(line.clone())
+            }
+        }
+        if it.answers.len() > 0 {
+            out->push(own it)
+        }
+    }
+    return out
+}
+
+const LOOK: String = "<!doctype html><style>body,p,ul,ol,h1,h2,blockquote,pre{margin:0}body{font:20px/20px monospace}img{width:20px;height:20px}</style>"
+
+// The page of a case with its selection.
+fn Stage.of_case(markup: String) Stage {
+    let html: String
+    if markup.starts_with("!") {
+        html = markup[1..].clone()
+    } else {
+        html = "<div id=\"a\" contenteditable style=\"position:relative;left:0px;top:0px;width:700px;height:500px\">${markup}</div>"
+    }
+    var s = Stage.of("${LOOK}${html}")
+    let root: u32 = s.id("a")
+    if s.tab.page.is_input(root) || s.tab.page.is_text_area(root) {
+        s->select_in_field(root)
+        return s
+    }
+    var anchor: ?Position = null
+    var focus: ?Position = null
+    var node: u32 = root
+    for node != 0 {
+        let next: u32 = s.tab.page.dom.next_in_tree(node, 0)
+        if s.tab.page.dom.is_text(node) {
+            for {
+                let data: String = s.tab.page.dom.node(node).data.clone()
+                let at: ?usize = mark_in(data)
+                if at == null {
+                    break
+                }
+                let mark: u8 = data[at]
+                let place: Position
+                if data.len() == 1 {
+                    let parent: u32 = s.tab.page.dom.node(node).parent
+                    place = Position{ node: parent, offset: s.tab.page.dom.index(node) }
+                    s.tab.page.dom->remove(node)
+                } else {
+                    let offset: u32 = dom::utf16_length(data[..<at])
+                    s.tab.page.dom->replace_data(node, offset, 1, "")
+                    place = Position{ node: node, offset: offset }
+                }
+                if mark != ']' {
+                    anchor = place
+                }
+                if mark != '[' {
+                    focus = place
+                }
+                if data.len() == 1 {
+                    break
+                }
+            }
+        }
+        node = next
+    }
+    s.tab.page->changed(mut s.tab.vm)
+    s.tab.page->set_focus(mut s.tab.vm, root, FocusAsk{ .. })
+    if anchor != null && focus != null {
+        s.tab.page->select(anchor, focus)
+    }
+    s->settle()
+    return s
+}
+
+fn (s: mut Stage)->select_in_field(root: u32) {
+    let text: String = s.tab.page.field_text(root)
+    var plain = ""
+    var anchor: u32 = 0
+    var focus: u32 = 0
+    for i, c in text.bytes() {
+        let here: u32 = dom::utf16_length(plain)
+        match c {
+            '|' => {
+                anchor = here
+                focus = here
+            }
+            '[' => anchor = here
+            ']' => focus = here
+            _ => plain->append(text[i..<(i + 1)])
+        }
+    }
+    if s.tab.page.is_text_area(root) {
+        let child: u32 = s.tab.page.dom.node(root).first_child
+        s.tab.page.dom->set_data(child, plain)
+    } else {
+        s.tab.page.dom->set_attribute(root, names::VALUE, own plain)
+    }
+    s.tab.page->changed(mut s.tab.vm)
+    s.tab.page->set_focus(mut s.tab.vm, root, FocusAsk{ .. })
+    if anchor <= focus {
+        s.tab.page->put_field_selection(root, anchor, focus, FieldDirection.Forward)
+    } else {
+        s.tab.page->put_field_selection(root, focus, anchor, FieldDirection.Backward)
+    }
+    s->settle()
+}
+
+fn mark_in(text: String) ?usize {
+    for i, c in text.bytes() {
+        if c == '|' || c == '[' || c == ']' {
+            return i
+        }
+    }
+    return null
+}
+
+// ---- steps ----------------------------------------------------------------------------------------------------------
+
+fn (s: mut Stage)->step(step: String) bool {
+    if step.starts_with("'") {
+        let text: String = step[1..].clone()
+        var at: usize = 0
+        for at < text.len() {
+            var end: usize = at + 1
+            for end < text.len() && (text[end] & 0xC0) == 0x80 {
+                end += 1
+            }
+            s->tap_key(text[at..<end], 0)
+            at = end
+        }
+        return true
+    }
+    if step.starts_with("+") {
+        s.tab->insert_text(step[1..].replace_all("\\n", "\n"))
+        return true
+    }
+    if step.starts_with(":") {
+        let rest: String = step[1..].clone()
+        let space: ?usize = rest.index_of(" ")
+        let document: jsvm::Value = s->global("document")
+        let name: jsvm::Value = s->text(rest[..<(space ?? rest.len())])
+        let value: jsvm::Value
+        if space != null {
+            value = s->text(rest[(space + 1)..])
+        } else {
+            value = jsvm::NULL
+        }
+        let done: jsvm::Value = s->call(document, "execCommand", [name, jsvm::FALSE, value])
+        s->settle()
+        return done == jsvm::TRUE
+    }
+    var modifiers: u32 = 0
+    var key = ""
+    for part in step.split("+") {
+        match part {
+            "Shift" => modifiers |= 8
+            "Control" => modifiers |= 2
+            "Alt" => modifiers |= 1
+            _ => key = part.clone()
+        }
+    }
+    s->tap_key(key, modifiers)
+    return true
+}
+
+fn (s: mut Stage)->tap_key(name: String, modifiers: u32) {
+    let input: KeyInput = key_named(name, modifiers)
+    s.tab->key(KeyKind.Down, input, modifiers)
+    s.tab->key(KeyKind.Up, input, modifiers)
+}
+
+// Named or a letter, as Playwright's table of a US keyboard gives it.
+fn key_named(name: String, modifiers: u32) KeyInput {
+    var code: String = name.clone()
+    var number: u32 = 0
+    var text = ""
+    match name {
+        "Backspace" => number = 8
+        "Tab" => number = 9
+        "Enter" => {
+            number = 13
+            text = "\r"
+        }
+        "Escape" => number = 27
+        " ", "Space" => {
+            code = "Space"
+            number = 32
+            text = " "
+        }
+        "PageUp" => number = 33
+        "PageDown" => number = 34
+        "End" => number = 35
+        "Home" => number = 36
+        "ArrowLeft" => number = 37
+        "ArrowUp" => number = 38
+        "ArrowRight" => number = 39
+        "ArrowDown" => number = 40
+        "Delete" => number = 46
+        "F4" => number = 115
+        _ => {
+            text = name.clone()
+            let c: u8 = name[0]
+            if c >= 'a' && c <= 'z' {
+                number = u32(c) - 32
+                code = "Key${ascii_upper(name)}"
+            } else if c >= 'A' && c <= 'Z' {
+                number = u32(c)
+                code = "Key${name}"
+            } else if c >= '0' && c <= '9' {
+                number = u32(c)
+                code = "Digit${name}"
+            } else {
+                code = ""
+            }
+        }
+    }
+    let key: String
+    if code == "Space" {
+        key = " "
+    } else {
+        key = name.clone()
+    }
+    if (modifiers & 7) != 0 {
+        text = ""
+    }
+    return KeyInput{
+        key: own key,
+        code: own code,
+        key_code: number,
+        location: 0,
+        text: own text,
+        repeat: false,
+    }
+}
+
+fn ascii_upper(text: String) String {
+    var out = ""
+    for c in text.bytes() {
+        if c >= 'a' && c <= 'z' {
+            out->push(c - 32)
+        } else {
+            out->push(c)
+        }
+    }
+    return out
+}
+
+// ---- what came of it -------------------------------------------------------------------------------------------------
+
+fn escaped(text: String) String {
+    return (
+        text
+        .replace_all("&", "&amp;")
+        .replace_all("<", "&lt;")
+        .replace_all("\u{A0}", "&nbsp;")
+        .replace_all("\n", "\\n")
+    )
+}
+
+fn (s: Stage).shown_case() String {
+    let root: u32 = s.id("a")
+    if s.tab.page.is_input(root) || s.tab.page.is_text_area(root) {
+        let text: String = s.tab.page.field_text(root)
+        if s.tab.page.input.focus.node != root {
+            return escaped(text)
+        }
+        if s.tab.page.is_input(root) && s.tab.page.input_kind(root) == InputKind.Number {
+            // Its caret can't be read, and a number that isn't finished is none.
+            return "|${s.tab.page.field_value(root)}"
+        }
+        let at: FieldSelection = s.tab.page.field_selection(root)
+        let before: String = escaped(utf16_part(text, 0, at.start))
+        let after: String = escaped(utf16_part(text, at.end, 0xFFFF_FFFF))
+        if at.start == at.end {
+            return "${before}|${after}"
+        }
+        let middle: String = escaped(utf16_part(text, at.start, at.end))
+        if at.direction == FieldDirection.Backward {
+            return "${before}]${middle}[${after}"
+        }
+        return "${before}[${middle}]${after}"
+    }
+    var out = ""
+    s.show_inside(root, mut out)
+    return out
+}
+
+fn (s: Stage).show_mark(node: u32, offset: u32, out: mut String) {
+    if !s.tab.page.selection.exists() {
+        return
+    }
+    let here = Position{ node: node, offset: offset }
+    let is_anchor: bool = s.tab.page.selection.anchor == here
+    let is_focus: bool = s.tab.page.selection.focus == here
+    if is_anchor && is_focus {
+        out->append("|")
+    } else if is_anchor {
+        out->append("[")
+    } else if is_focus {
+        out->append("]")
+    }
+}
+
+fn (s: Stage).show_inside(node: u32, out: mut String) {
+    var child: u32 = s.tab.page.dom.node(node).first_child
+    var i: u32 = 0
+    for child != 0 {
+        s.show_mark(node, i, mut out)
+        s.show_node(child, mut out)
+        child = s.tab.page.dom.node(child).next
+        i += 1
+    }
+    s.show_mark(node, i, mut out)
+}
+
+fn (s: Stage).show_node(node: u32, out: mut String) {
+    let it: dom::Node = s.tab.page.dom.node(node)
+    if it.kind == dom::NodeKind.Text {
+        var i: u32 = 0
+        let length: u32 = dom::utf16_length(it.data)
+        for i <= length {
+            s.show_mark(node, i, mut out)
+            if i < length {
+                var end: u32 = i + 1
+                if is_high_half(it.data, i) {
+                    end += 1
+                }
+                out->append(escaped(utf16_part(it.data, i, end)))
+                i = end
+            } else {
+                i += 1
+            }
+        }
+        return
+    }
+    if it.kind != dom::NodeKind.Element {
+        return
+    }
+    let name: String = s.tab.page.dom.atoms.text(it.name).clone()
+    out->append("<${name}")
+    for attribute in it.attributes {
+        out->append(" ${s.tab.page.dom.atoms.text(attribute.name)}=\"${attribute.value}\"")
+    }
+    out->append(">")
+    match name {
+        "br", "img", "hr", "input" => return
+        _ => {}
+    }
+    s.show_inside(node, mut out)
+    out->append("</${name}>")
+}
+
+fn is_high_half(text: String, at: u32) bool {
+    let part: String = utf16_part(text, at, at + 2)
+    return part != "" && part[0] >= 0xF0
+}
+
+// Runs a file of cases; what goes wrong is told once for each case, from the first step on that
+// differs.
+fn run_cases(name: String, io: std::Io) !std::IoError {
+    var file = try fs::FileReader.open("testdata/input/${name}.txt", io)
+    let text: String = try file->read_all(8_000_000, io)
+    var good: usize = 0
+    var differs: usize = 0
+    var steps: usize = 0
+    var wrong = ""
+    var shown: usize = 0
+    let all: List<Case> = read_cases(text)
+    for it in all {
+        if it.name.contains(" ~ ") {
+            differs += 1
+            continue
+        }
+        var s = Stage.of_case(it.markup)
+        var is_good: bool = true
+        for i, step in it.steps {
+            let done: bool = s->step(step)
+            var now: String = s.shown_case()
+            if !done {
+                now = "false ${now}"
+            }
+            steps += 1
+            if now != it.answers[i] {
+                is_good = false
+                if shown < 400 {
+                    shown += 1
+                    let before: String
+                    if i > 0 {
+                        before = it.answers[i - 1].clone()
+                    } else {
+                        before = it.markup.clone()
+                    }
+                    wrong->append(
+                        "${it.name}, step ${i + 1} ${step}\n  from   ${before}\n  wanted ${it.answers[i]}\n  got    ${now}\n",
+                    )
+                }
+                break
+            }
+        }
+        if is_good {
+            good += 1
+        }
+    }
+    if good + differs != all.len() {
+        panic("${name}: ${good} of ${all.len()} cases, ${differs} known to differ\n${wrong}")
+    }
+    testing::expect(steps > 0)
+}
+
+test "carets by keys" (io: std::Io) {
+    try run_cases("caret", io)
+}
+
+test "typing in fields" (io: std::Io) {
+    try run_cases("typing", io)
+}
+
+test "typing and deleting in rich text" (io: std::Io) {
+    try run_cases("rich1", io)
+}
+
+test "Enter in rich text" (io: std::Io) {
+    try run_cases("rich2", io)
+}
+
+test "joining paragraphs" (io: std::Io) {
+    try run_cases("rich3", io)
+}
+
+test "what paragraphs bring along, lists and tables" (io: std::Io) {
+    try run_cases("rich4", io)
+}
+
+test "execCommand with text and elements" (io: std::Io) {
+    try run_cases("command1", io)
+}
+
+test "execCommand with formats, blocks and lists" (io: std::Io) {
+    try run_cases("command2", io)
+}

@@ -1,0 +1,56 @@
+{"job": "b9721afd3ec3", "answer": {"steps": [null, true, "<div contenteditable=\"\">a&nbsp; &nbsp;<img src=\"x.png\">&nbsp;&nbsp;&nbsp;b</div> | div:2 | input  "], "errors": []}}
+{"job": "a1bf271378e3", "answer": {"steps": [null, true, "<div contenteditable=\"\">a&nbsp; &nbsp;<img>&nbsp;&nbsp;&nbsp;b</div> | div:2 | input  "], "errors": []}}
+{"job": "1f2416741f91", "answer": {"steps": [null, true, "<div contenteditable=\"\">a&nbsp; &nbsp;<i>x</i>&nbsp;&nbsp;&nbsp;b</div> | #x:1 | input  "], "errors": []}}
+{"job": "588d0ec32ce6", "answer": {"steps": [null, true, "<div contenteditable=\"\">a&nbsp;&nbsp;&nbsp;x&nbsp;&nbsp;&nbsp;b</div> | #a   x   b:5 | input  "], "errors": []}}
+{"job": "37ad6f4e812b", "answer": {"steps": [null, true, "<div contenteditable=\"\">a&nbsp;&nbsp;&nbsp;<hr>&nbsp;&nbsp;&nbsp;b</div> | div:2 | input  "], "errors": []}}
+{"job": "7252f76efdfa", "answer": {"steps": [null, true, "<div contenteditable=\"\">a&nbsp;&nbsp;&nbsp;<br>&nbsp; &nbsp;b</div> | #   b:0 | input insertLineBreak "], "errors": []}}
+{"job": "c0013f5f55ae", "answer": {"steps": [null, true, "<div contenteditable=\"\">a&nbsp;&nbsp;&nbsp;<div>&nbsp;&nbsp;&nbsp;b</div></div> | #   b:0 | input insertParagraph "], "errors": []}}
+{"job": "213911d77550", "answer": {"steps": [null, "<div contenteditable=\"\">a&nbsp; &nbsp;x&nbsp; &nbsp;b</div> | #a   x   b:5 | beforeinput insertText #a      b:4~#a      b:4; input insertText "], "errors": []}}
+{"job": "254d16f78d75", "answer": {"steps": [null, true, "<div contenteditable=\"\">a&nbsp; &nbsp;&nbsp;<img src=\"x.png\">b</div> | div:2 | input  "], "errors": []}}
+{"job": "4e5a60c8819e", "answer": {"steps": [null, true, "<div contenteditable=\"\">a&nbsp; &nbsp;&nbsp;<img>b</div> | div:2 | input  "], "errors": []}}
+{"job": "cf408c5e7f7b", "answer": {"steps": [null, true, "<div contenteditable=\"\">a&nbsp; &nbsp;&nbsp;<i>x</i>b</div> | #x:1 | input  "], "errors": []}}
+{"job": "1b185568edca", "answer": {"steps": [null, true, "<div contenteditable=\"\">a&nbsp;&nbsp;&nbsp;&nbsp;xb</div> | #a    xb:6 | input  "], "errors": []}}
+{"job": "a79d8037bfca", "answer": {"steps": [null, true, "<div contenteditable=\"\">a&nbsp;&nbsp;&nbsp;&nbsp;<hr>b</div> | div:2 | input  "], "errors": []}}
+{"job": "36acbb81ef00", "answer": {"steps": [null, true, "<div contenteditable=\"\">a&nbsp;&nbsp;&nbsp;&nbsp;<br>b</div> | #b:0 | input insertLineBreak "], "errors": []}}
+{"job": "55fb4b731005", "answer": {"steps": [null, true, "<div contenteditable=\"\">a&nbsp;&nbsp;&nbsp;&nbsp;<div>b</div></div> | #b:0 | input insertParagraph "], "errors": []}}
+{"job": "3ec6affb02d6", "answer": {"steps": [null, "<div contenteditable=\"\">a&nbsp; &nbsp; xb</div> | #a    xb:6 | beforeinput insertText #a    b:5~#a    b:5; input insertText "], "errors": []}}
+{"job": "c0c629019dca", "answer": {"steps": [null, true, "<div contenteditable=\"\">a&nbsp; &nbsp;<img src=\"x.png\">&nbsp; b</div> | div:2 | input  "], "errors": []}}
+{"job": "b08143c71965", "answer": {"steps": [null, true, "<div contenteditable=\"\">a&nbsp; &nbsp;<img>&nbsp; b</div> | div:2 | input  "], "errors": []}}
+{"job": "f1c5f4915856", "answer": {"steps": [null, true, "<div contenteditable=\"\">a&nbsp; &nbsp;<i>x</i>&nbsp; b</div> | #x:1 | input  "], "errors": []}}
+{"job": "f99921fb4faf", "answer": {"steps": [null, true, "<div contenteditable=\"\">a &nbsp; x&nbsp; b</div> | #a   x  b:5 | input  "], "errors": []}}
+{"job": "6dde6e657afa", "answer": {"steps": [null, true, "<div contenteditable=\"\">a &nbsp;&nbsp;<hr>&nbsp; b</div> | div:2 | input  "], "errors": []}}
+{"job": "ae9dd5a4dd59", "answer": {"steps": [null, true, "<div contenteditable=\"\">a &nbsp; <br>&nbsp; b</div> | #  b:0 | input insertLineBreak "], "errors": []}}
+{"job": "2161e054c335", "answer": {"steps": [null, true, "<div contenteditable=\"\">a &nbsp;&nbsp;<div>&nbsp; b</div></div> | #  b:0 | input insertParagraph "], "errors": []}}
+{"job": "1048010e9cf2", "answer": {"steps": [null, "<div contenteditable=\"\">a&nbsp; &nbsp;x&nbsp; b</div> | #a   x  b:5 | beforeinput insertText #a     b:4~#a     b:4; input insertText "], "errors": []}}
+{"job": "763e9b35c3b1", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<img src=\"x.png\">&nbsp;&nbsp;b</div> | div:2 | input  "], "errors": []}}
+{"job": "71d627d2d5c2", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<img>&nbsp;&nbsp;b</div> | div:2 | input  "], "errors": []}}
+{"job": "166e6461ffa7", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<i>x</i>&nbsp;&nbsp;b</div> | #x:1 | input  "], "errors": []}}
+{"job": "e7f8458a3032", "answer": {"steps": [null, true, "<div contenteditable=\"\">ax&nbsp;&nbsp;b</div> | #ax  b:2 | input  "], "errors": []}}
+{"job": "107296bc0829", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<hr>&nbsp;&nbsp;b</div> | div:2 | input  "], "errors": []}}
+{"job": "f04c0f5f621b", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<br>&nbsp; b</div> | #  b:0 | input insertLineBreak "], "errors": []}}
+{"job": "d572c0c7f2c0", "answer": {"steps": [null, true, "<div contenteditable=\"\">a<div>&nbsp;&nbsp;b</div></div> | #  b:0 | input insertParagraph "], "errors": []}}
+{"job": "646895737213", "answer": {"steps": [null, "<div contenteditable=\"\">ax&nbsp; b</div> | #ax  b:2 | beforeinput insertText #a  b:1~#a  b:1; input insertText "], "errors": []}}
+{"job": "574a31784403", "answer": {"steps": [null, true, "<div contenteditable=\"\">a&nbsp;<img src=\"x.png\">&nbsp;b</div> | div:2 | input  "], "errors": []}}
+{"job": "3d7dec8ce1cc", "answer": {"steps": [null, true, "<div contenteditable=\"\">a&nbsp;<img>&nbsp;b</div> | div:2 | input  "], "errors": []}}
+{"job": "e21444fffcbe", "answer": {"steps": [null, true, "<div contenteditable=\"\">a&nbsp;<i>x</i>&nbsp;b</div> | #x:1 | input  "], "errors": []}}
+{"job": "76549d966eca", "answer": {"steps": [null, true, "<div contenteditable=\"\">a&nbsp;x&nbsp;b</div> | #a x b:3 | input  "], "errors": []}}
+{"job": "aa3645c460f4", "answer": {"steps": [null, true, "<div contenteditable=\"\">a&nbsp;<hr>&nbsp;b</div> | div:2 | input  "], "errors": []}}
+{"job": "1eb9f9161c39", "answer": {"steps": [null, true, "<div contenteditable=\"\">a&nbsp;<br>&nbsp;b</div> | # b:0 | input insertLineBreak "], "errors": []}}
+{"job": "0d7612dd264b", "answer": {"steps": [null, true, "<div contenteditable=\"\">a&nbsp;<div>&nbsp;b</div></div> | # b:0 | input insertParagraph "], "errors": []}}
+{"job": "f0cc8791c1d2", "answer": {"steps": [null, "<div contenteditable=\"\">a x b</div> | #a x b:3 | beforeinput insertText #a  b:2~#a  b:2; input insertText "], "errors": []}}
+{"job": "d9f9db34887c", "answer": {"steps": [null, true, "<div contenteditable=\"\">a&nbsp;b<img src=\"x.png\">&nbsp;&nbsp;c</div> | div:2 | input  "], "errors": []}}
+{"job": "ac510900b484", "answer": {"steps": [null, true, "<div contenteditable=\"\">a&nbsp;b<img>&nbsp;&nbsp;c</div> | div:2 | input  "], "errors": []}}
+{"job": "1b79ab9ea0ab", "answer": {"steps": [null, true, "<div contenteditable=\"\">a&nbsp;b<i>x</i>&nbsp;&nbsp;c</div> | #x:1 | input  "], "errors": []}}
+{"job": "17af57a07c97", "answer": {"steps": [null, true, "<div contenteditable=\"\">a&nbsp;bx&nbsp;&nbsp;c</div> | #a bx  c:4 | input  "], "errors": []}}
+{"job": "253f4ac1233b", "answer": {"steps": [null, true, "<div contenteditable=\"\">a&nbsp;b<hr>&nbsp;&nbsp;c</div> | div:2 | input  "], "errors": []}}
+{"job": "a145eedbccea", "answer": {"steps": [null, true, "<div contenteditable=\"\">a&nbsp;b<br>&nbsp; c</div> | #  c:0 | input insertLineBreak "], "errors": []}}
+{"job": "f81da0a64313", "answer": {"steps": [null, true, "<div contenteditable=\"\">a&nbsp;b<div>&nbsp;&nbsp;c</div></div> | #  c:0 | input insertParagraph "], "errors": []}}
+{"job": "f4f3b61b4db9", "answer": {"steps": [null, "<div contenteditable=\"\">a&nbsp;bx&nbsp; c</div> | #a bx  c:4 | beforeinput insertText #a b  c:3~#a b  c:3; input insertText "], "errors": []}}
+{"job": "b06a5f36b722", "answer": {"steps": [null, true, "<div contenteditable=\"\"><b>a&nbsp; &nbsp;</b><img src=\"x.png\">&nbsp;&nbsp;b</div> | div:2 | input  "], "errors": []}}
+{"job": "cfd321521d74", "answer": {"steps": [null, true, "<div contenteditable=\"\"><b>a&nbsp; &nbsp;</b><img>&nbsp;&nbsp;b</div> | div:2 | input  "], "errors": []}}
+{"job": "2d623ab3163b", "answer": {"steps": [null, true, "<div contenteditable=\"\"><b>a&nbsp; &nbsp;</b><i>x</i>&nbsp;&nbsp;b</div> | #x:1 | input  "], "errors": []}}
+{"job": "e60eaa10123e", "answer": {"steps": [null, true, "<div contenteditable=\"\"><b>a&nbsp; &nbsp;</b>x&nbsp;&nbsp;b</div> | #x:1 | input  "], "errors": []}}
+{"job": "243af254e790", "answer": {"steps": [null, true, "<div contenteditable=\"\"><b>a&nbsp;&nbsp;&nbsp;</b><hr>&nbsp;&nbsp;b</div> | div:2 | input  "], "errors": []}}
+{"job": "971779b26071", "answer": {"steps": [null, true, "<div contenteditable=\"\"><b>a&nbsp;&nbsp;&nbsp;<br></b>&nbsp; b</div> | #  b:0 | input insertLineBreak "], "errors": []}}
+{"job": "b4bf375ff1c9", "answer": {"steps": [null, true, "<div contenteditable=\"\"><b>a&nbsp;&nbsp;&nbsp;</b><div>&nbsp;&nbsp;b</div></div> | #  b:0 | input insertParagraph "], "errors": []}}
+{"job": "894362d17866", "answer": {"steps": [null, "<div contenteditable=\"\"><b>a&nbsp; &nbsp;x</b>&nbsp;&nbsp;b</div> | #a   x:5 | beforeinput insertText #a   :4~#a   :4; input insertText "], "errors": []}}

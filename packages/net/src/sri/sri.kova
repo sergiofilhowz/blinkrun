@@ -1,0 +1,90 @@
+// Subresource integrity: whether a body is the one that `integrity` names.
+
+import std
+import std::ascii
+import std::base64
+import std::crypto
+
+struct Digest {
+    // 256, 384 or 512.
+    strength: u32,
+    value: String,
+}
+
+// True when `integrity` names no hash that is known, or one of the strongest that it names is the
+// body's.
+pub fn matches(integrity: String, body: []u8) bool {
+    var strongest: u32 = 0
+    var wanted = List<Digest>.new()
+    for word in integrity.split(" ") {
+        let item: String = word.trim()
+        let cut: ?std::Cut = item.cut("-")
+        if cut == null {
+            continue
+        }
+        let strength: u32
+        match ascii::lower(cut.before) {
+            "sha256" => strength = 256
+            "sha384" => strength = 384
+            "sha512" => strength = 512
+            _ => continue
+        }
+        var value: String = cut.after.clone()
+        let options: ?std::Cut = cut.after.cut("?")
+        if options != null {
+            value = options.before.clone()
+        }
+        if strength > strongest {
+            strongest = strength
+            wanted->clear()
+        }
+        if strength == strongest {
+            // Both alphabets are taken.
+            wanted->push(
+                Digest{
+                    strength: strength,
+                    value: value.replace_all("-", "+").replace_all("_", "/"),
+                },
+            )
+        }
+    }
+    if wanted.len() == 0 {
+        return true
+    }
+    let actual: String = digest(strongest, body)
+    for d in wanted {
+        if d.value == actual || d.value == actual.trim_suffix("=").trim_suffix("=") {
+            return true
+        }
+    }
+    return false
+}
+
+fn digest(strength: u32, body: []u8) String {
+    match strength {
+        256 => {
+            let hash: [32]u8 = crypto::sha256(body)
+            return base64::encode(hash)
+        }
+        384 => {
+            let hash: [48]u8 = crypto::sha384(body)
+            return base64::encode(hash)
+        }
+        _ => {
+            let hash: [64]u8 = crypto::sha512(body)
+            return base64::encode(hash)
+        }
+    }
+}
+
+// What Chromium's console says of a body that is another one.
+pub fn message(address: String, integrity: String, body: []u8) String {
+    var strongest: u32 = 256
+    if integrity.contains("sha384-") {
+        strongest = 384
+    }
+    if integrity.contains("sha512-") {
+        strongest = 512
+    }
+    return "Failed to find a valid digest in the 'integrity' attribute for resource '${address}' with computed SHA-${strongest} integrity '${digest(strongest, body)}'. The resource has been blocked."
+}

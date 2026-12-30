@@ -1,0 +1,189 @@
+import jsvm
+import jslib
+import net::headers
+import std::testing
+
+const SMALL_SVG: String = "<svg xmlns='http://www.w3.org/2000/svg' width='3' height='2'/>"
+
+// A page whose files all are there as soon as somebody lets them.
+struct Shelf {
+    template: Tab,
+    tab: Tab,
+    now: f64,
+    // Asked for and not answered.
+    open: List<FetchRequest>,
+}
+
+fn Shelf.of(markup: String) Shelf {
+    let template: Tab = Tab.template(jslib::template())
+    var tab: Tab = template.open(TabOptions{ .. })
+    tab->set_content(tab.page.frame, "<!doctype html><base href='http://a.test/'><body>${markup}")
+    let now: f64 = tab.page.clock.origin
+    return Shelf{ template: own template, tab: own tab, now: now, open: List<FetchRequest>.new() }
+}
+
+// Lets the page run; gives the paths it asked for.
+fn (s: mut Shelf)->turn() String {
+    var asked = List<String>.new()
+    for _ in 0..<4 {
+        s.now += 16.0
+        s.tab->run_tasks(s.template, s.now)
+        s.tab->render(s.now)
+        // Styles ask for their images when somebody reads them.
+        s.tab->ensure_layout()
+        for it in s.tab->take_io() {
+            match it {
+                IoRequest.Fetch => {
+                    asked->push(it.request.ask.url.pathname().clone())
+                    s.open->push(it.request.clone())
+                }
+                _ => {}
+            }
+        }
+    }
+    return asked.join(" ")
+}
+
+fn (s: mut Shelf)->answer(path: String) {
+    for it in s.open {
+        if it.ask.url.pathname() == path {
+            var list = headers::Headers.new()
+            list->add("content-type", "image/svg+xml")
+            if path == "/once" {
+                list->add("cache-control", "private, No-Store")
+            }
+            s.tab->finish(IoEvent.Head{ id: it.id, answer: local_answer(it.ask.url, own list) })
+            s.tab->finish(IoEvent.Body{ id: it.id, bytes: List<u8>.from(SMALL_SVG.bytes()) })
+            s.tab->finish(IoEvent.End{ id: it.id })
+        }
+    }
+    s.open->keep_where(fn(it: FetchRequest) bool {
+        return it.ask.url.pathname() != path
+    })
+}
+
+// What a script gives, then what the page asks for because of it, which is answered.
+fn (s: mut Shelf)->after(code: String) String {
+    let said: jsvm::Value!jsvm::Thrown = s.tab.vm->evaluate(mut s.tab.page, "String((${code}))", "")
+    if said.error != null {
+        panic("a script threw: ${code}")
+    }
+    s.tab.page->after_task(mut s.tab.vm)
+    let told: String = s.tab.vm.text(said)
+    let asked: String = s->turn()
+    for path in ["/a", "/g"] {
+        s->answer(path)
+    }
+    s->turn()
+    return "${told}|${asked}"
+}
+
+const HELPERS: String = "<p></p><section></section><div style='height:9000px'></div><footer></footer>"
+const SCRIPT: String = "var add = (html, at = 'p') => { document.querySelector(at).insertAdjacentHTML('beforeend', html); return at === 'p' && document.querySelector('p').lastChild.complete }; var again = () => { const i = document.querySelector('#a'); i.src = i.src; return i.complete }"
+
+// As measured in Chromium 145, with a route and without. Before the end of `load` files are shared
+// in both.
+fn asked_again(off: bool) List<String> {
+    var s = Shelf.of("<img id=a src=/a><img src=/slow>${HELPERS}<script>${SCRIPT}</script>")
+    s.tab->set_cache_off(off)
+    testing::expect(s->turn() == "/a /slow")
+    s->answer("/a")
+    s->turn()
+    testing::expect(s->after("add('<img src=/a>')") == "true|")
+    testing::expect(s->after("again()") == "true|")
+    testing::expect(s->after("add('<b style=\"background:url(/g)\">x</b>'), 0") == "0|/g")
+    s->answer("/slow")
+    s->turn()
+    var out = List<String>.new()
+    for code in [
+        "add('<img src=/a>')",
+        "again()",
+        "again(), again()",
+        "add('<b style=\"background:url(/g) red\">x</b>'), 0",
+        "add('<b style=\"background:url(/a)\">x</b>'), 0",
+        "add('<li style=\"list-style-image:url(/a)\">x</li>'), 0",
+        "add('<img loading=lazy src=/a>', 'footer'), document.querySelector('footer').lastChild.complete",
+        "add('<img loading=lazy src=/a>')",
+        "add('<svg><image href=/a /><image href=/a /></svg>'), 0",
+    ] {
+        out->push(s->after(code))
+    }
+    return out
+}
+
+test "images that the document has, with the cache and without" {
+    let on: String = asked_again(false).join(" ")
+    testing::expect(on == "true| true| true| 0| 0| 0| true| true| 0|")
+    let off: String = asked_again(true).join(" ")
+    testing::expect(off == "false|/a false|/a false|/a 0| 0|/a 0| false| false|/a 0|/a")
+}
+
+test "a file that its server lets nobody keep is asked for by each who comes later" {
+    var s = Shelf.of("<img id=a src=/once><img src=/once>${HELPERS}<script>${SCRIPT}</script>")
+    testing::expect(s->turn() == "/once")
+    s->answer("/once")
+    s->turn()
+    testing::expect(s->after("add('<img src=/once>')") == "false|/once")
+    s->answer("/once")
+    s->turn()
+    testing::expect(s->after("again()") == "false|/once")
+}
+
+test "a blob's address that was revoked shows nothing any more" {
+    var s = Shelf.of(HELPERS)
+    s->turn()
+    let make = "(() => { window.u = URL.createObjectURL(new Blob([\"${SMALL_SVG}\"], { type: 'image/svg+xml' })); window.heard = []; window.ask = () => { const i = new Image(); i.onload = i.onerror = e => heard.push(e.type); i.src = u }; ask() })()"
+    s->after(make)
+    s->after("ask()")
+    s->after("(URL.revokeObjectURL(u), ask())")
+    testing::expect(s->after("heard.join()") == "load,load,error|")
+}
+
+// What a script sees of an image right after it gave it another address, then what the page asks
+// for because of it.
+fn (s: mut Shelf)->given(node: String, code: String) String {
+    let look = "((i) => { ${code}; return [i.naturalWidth, i.width, i.complete, i.currentSrc.slice(-2)].join() })(document.querySelector('${node}'))"
+    return s->after(look)
+}
+
+test "an image that gets another address, in the same task" {
+    for off in [false, true] {
+        var s = Shelf.of("<img id=a src=/a><img src=/g>${HELPERS}<img id=far src=/a>")
+        s.tab->set_cache_off(off)
+        s->turn()
+        s->answer("/a")
+        s->answer("/g")
+        s->turn()
+        // Not here yet: it is what it was until the script ends, and it is asked for then.
+        testing::expect(s->given("#a", "i.src = '/new'") == "3,3,false,/a|/new")
+        testing::expect(s->given("#a", "") == "0,3,false,|")
+        // Here, but not to be shared: it is asked for at once, so another one after it leaves a
+        // request that is dropped.
+        let again: String = s->given("#a", "i.src = '/a'")
+        let twice: String = s->given("#a", "i.src = '/g'; i.src = '/a'")
+        if off {
+            testing::expect(again == "0,3,false,|/a")
+            testing::expect(twice == "0,3,false,|/g /a")
+        } else {
+            testing::expect(again == "3,3,true,/a|")
+            testing::expect(twice == "3,3,true,/a|")
+        }
+        // What is about to change isn't drawn, and nothing at an empty address is no error.
+        let draw = "(() => { const g = document.createElement('canvas').getContext('2d'); g.drawImage(i, 0, 0); return g.createPattern(i, '') })()"
+        testing::expect(
+            s->given("#a", "i.src = '/new'; if (${draw}) throw 1") == "3,3,false,/a|/new",
+        )
+        testing::expect(s->given("#a", "i.src = ''") == "0,0,true,|")
+        testing::expect(s->given("#a", "if (${draw}) throw 1") == "0,0,true,|")
+        // A lazy one keeps what it shows while it waits, and is put off only once.
+        testing::expect(s->given("#far", "i.loading = 'lazy'; i.src = '/new'") == "3,3,false,/a|")
+        testing::expect(s->given("#far", "") == "0,3,false,|")
+        let known: String = s->given("#far", "i.src = '/g'")
+        let after: String = s->given("#far", "i.src = '/other'")
+        if off {
+            testing::expect(known == "0,3,false,|" && after == "0,3,false,|")
+        } else {
+            testing::expect(known == "3,3,true,/g|" && after == "3,3,false,/g|/other")
+        }
+    }
+}

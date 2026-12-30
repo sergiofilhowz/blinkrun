@@ -1,0 +1,907 @@
+import jsvm::syntax
+import std::math
+
+// Modules: linking, evaluation with top-level `await`, namespaces. The variables of a module are in
+// the cell of its unit's scope, there from `add_module` on. An import is a variable that holds
+// where the exporter's variable lies, as an integer, or a namespace object.
+
+const MODULE_NEW: u8 = 0
+
+const MODULE_LINKING: u8 = 1
+
+const MODULE_LINKED: u8 = 2
+
+const MODULE_EVALUATING: u8 = 3
+
+const MODULE_WAITING: u8 = 4
+
+const MODULE_DONE: u8 = 5
+
+struct Export {
+    // The atom of its name, NO_NAME for `export * from`.
+    name: u32,
+    // `syntax::EXPORT_*`.
+    kind: u8,
+    // The variable's place in the scope; or the request, and the atom of the name there.
+    a: u32,
+    b: u32,
+}
+
+struct Module {
+    url: String,
+    // Its unit, NO_NAME for one without code.
+    unit: u32,
+    scope: u32,
+    // The function of its top level code.
+    code: Value,
+    requests: List<String>,
+    kinds: List<String>,
+    // The module of each request.
+    targets: List<u32>,
+    // By name, `export * from` last.
+    exports: List<Export>,
+    state: u8,
+    // Of the depth-first walk that links or evaluates.
+    index: u32,
+    ancestor: u32,
+    // The module that the cycle of this one ended with.
+    root: u32,
+    // It waits itself, not only for others.
+    awaits: bool,
+    // Its place in the order of those that wait, 0 for none.
+    order: u32,
+    pending: u32,
+    parents: List<u32>,
+    failed: bool,
+    reason: Value,
+    // What `evaluate_module` gave.
+    promise: Value,
+    // A cell of one value, the namespace object, which `export * as` leads to.
+    space: u32,
+    meta: Value,
+}
+
+// Adds a module, whose number is never 0.
+pub fn (vm: mut Vm)->add_module(code: Code, url: String) u32 {
+    if !code.is_module() {
+        panic("js: a script isn't a module")
+    }
+    let u: u32 = vm->add_unit(code)
+    let p: Ptr<u64> = vm.image(u)
+    let sizes: u64 = rd(p, u32(syntax::IMAGE_VARIABLES))
+    let count: u32 = low(sizes)
+    let holes: u32 = high(sizes) & 0xFFFF
+    let scope: u32 = vm->alloc(count + 2)
+    vm->put(scope, header(T_SCOPE, 0, count))
+    vm->put(scope + 1, 0)
+    for i in 0..<count {
+        if i < holes {
+            vm->put(scope + 2 + i, BITS_HOLE)
+        } else {
+            vm->put(scope + 2 + i, BITS_UNDEFINED)
+        }
+    }
+    vm.files[usize(u)].scope = scope
+    if (high(sizes) >> 16) != 0 {
+        // The names table of the module is the first one.
+        let names: u32 = vm->names_table(u, 0)
+        vm->put(scope + 1, pair(0, names))
+    }
+    var at: u32 = part_at(p, syntax::IMAGE_MODULE)
+    var requests = List<String>.new()
+    var kinds = List<String>.new()
+    let wanted: u32 = low(rd(p, at))
+    at += 1
+    for i in 0..<wanted {
+        let w: u64 = rd(p, at + i * 2)
+        let specifier: u32 = vm->unit_atom(u, low(w))
+        requests->push(vm.utf8_of(specifier))
+        if high(w) == NO_NAME {
+            kinds->push("")
+        } else {
+            let kind: u32 = vm->unit_atom(u, high(w))
+            kinds->push(vm.utf8_of(kind))
+        }
+    }
+    at += wanted * 2
+    at += 1 + low(rd(p, at)) * 2
+    var exports = List<Export>.new()
+    for i in 0..<low(rd(p, at)) {
+        let w: u64 = rd(p, at + 1 + i * 2)
+        let x: u64 = rd(p, at + 2 + i * 2)
+        let kind: u8 = u8(high(w))
+        var e = Export{ name: NO_NAME, kind: kind, a: low(x), b: NO_NAME }
+        if low(w) != NO_NAME {
+            e.name = vm->unit_atom(u, low(w))
+        }
+        if u64(kind) == syntax::EXPORT_FROM && high(x) != NO_NAME {
+            e.b = vm->unit_atom(u, high(x))
+        }
+        exports->push(e)
+    }
+    let info: u32 = vm->info_of(u, 0)
+    let f: u32 = vm->new_closure(info, scope, 0)
+    var m: Module = Module.new(url, u, scope)
+    m.requests = own requests
+    m.kinds = own kinds
+    m.targets = List<u32>.filled(usize(wanted), 0)
+    m.awaits = (low(vm.w(info + 2)) & FN_ASYNC) != 0
+    m.code = Value.object_at(f)
+    m->set_exports(own exports)
+    return vm->new_module(own m)
+}
+
+fn Module.new(url: String, unit: u32, scope: u32) Module {
+    return Module{
+        url: url.clone(),
+        unit: unit,
+        scope: scope,
+        code: UNDEFINED,
+        requests: List<String>.new(),
+        kinds: List<String>.new(),
+        targets: List<u32>.new(),
+        exports: List<Export>.new(),
+        state: MODULE_NEW,
+        index: 0,
+        ancestor: 0,
+        root: 0,
+        awaits: false,
+        order: 0,
+        pending: 0,
+        parents: List<u32>.new(),
+        failed: false,
+        reason: UNDEFINED,
+        promise: UNDEFINED,
+        space: 0,
+        meta: UNDEFINED,
+    }
+}
+
+fn (m: mut Module)->set_exports(exports: own List<Export>) {
+    m.exports = own exports
+    m.exports->sort_by(fn(x: Export, y: Export) bool {
+        return x.name < y.name
+    })
+}
+
+fn (vm: mut Vm)->new_module(m: own Module) u32 {
+    let u: u32 = m.unit
+    vm.modules->push(own m)
+    let number: u32 = u32(vm.modules.len())
+    if u != NO_NAME {
+        vm.files[usize(u)].module = number
+    }
+    return number
+}
+
+// Adds a module without code that has these exports, as a JSON module or `node:fs`.
+pub fn (vm: mut Vm)->add_synthetic_module(url: String, names: []String) u32 {
+    let count = u32(names.len())
+    let scope: u32 = vm->alloc(count + 2)
+    vm->put(scope, header(T_SCOPE, 0, count))
+    vm->put(scope + 1, 0)
+    var exports = List<Export>.new()
+    for i, name in names {
+        vm->put(scope + 2 + u32(i), BITS_UNDEFINED)
+        let atom: u32 = vm->pinned_atom(name)
+        exports->push(Export{ name: atom, kind: u8(syntax::EXPORT_LOCAL), a: u32(i), b: NO_NAME })
+    }
+    var m: Module = Module.new(url, NO_NAME, scope)
+    m->set_exports(own exports)
+    return vm->new_module(own m)
+}
+
+// Sets an export of a synthetic module.
+pub fn (vm: mut Vm)->set_export(m: u32, name: String, v: Value) {
+    let atom: u32 = vm->pinned_atom(name)
+    let i: ?usize = vm.export_of(m, atom)
+    if i != null {
+        let at: u32 = vm.modules[usize(m - 1)].exports[i].a
+        vm->put(vm.modules[usize(m - 1)].scope + 2 + at, v.bits)
+    }
+}
+
+// The specifiers a module imports, each once, in the order of the source.
+pub fn (vm: Vm).module_requests(m: u32) List<String> {
+    return vm.modules[usize(m - 1)].requests.clone()
+}
+
+// The `type` attribute of request `i`, "" for none.
+pub fn (vm: Vm).module_request_type(m: u32, i: usize) String {
+    return vm.modules[usize(m - 1)].kinds[i].clone()
+}
+
+// Says which module the request `i` of `m` names.
+pub fn (vm: mut Vm)->set_module_target(m: u32, i: usize, target: u32) {
+    vm.modules[usize(m - 1)].targets[i] = target
+}
+
+// The name `add_module` was given.
+pub fn (vm: Vm).module_url(m: u32) String {
+    return vm.modules[usize(m - 1)].url.clone()
+}
+
+fn (vm: Vm).mark_modules(m: mut Marker) {
+    for x in vm.modules {
+        m->reach(x.scope)
+        m->reach(x.space)
+        m->mark(x.code)
+        m->mark(x.reason)
+        m->mark(x.promise)
+        m->mark(x.meta)
+    }
+}
+
+// What names lead to.
+
+// The number of the export `atom` of a module itself.
+fn (vm: Vm).export_of(m: u32, atom: u32) ?usize {
+    let i = usize(m - 1)
+    var from: usize = 0
+    var to: usize = vm.modules[i].exports.len()
+    for from < to {
+        let middle: usize = (from + to) / 2
+        let name: u32 = vm.modules[i].exports[middle].name
+        if name == atom {
+            return middle
+        }
+        if name < atom {
+            from = middle + 1
+        } else {
+            to = middle
+        }
+    }
+    return null
+}
+
+const NOTHING_EXPORTED: u32 = 0
+
+const AMBIGUOUS: u32 = 1
+
+// `ResolveExport`: where the variable that `m` exports under a name lies, or one of the two above.
+fn (vm: mut Vm)->resolve_export(m: u32, atom: u32, seen: mut List<u64>) u32 {
+    let mark: u64 = pair(m, atom)
+    if seen.contains(mark) {
+        return NOTHING_EXPORTED
+    }
+    seen->push(mark)
+    let i = usize(m - 1)
+    let mine: ?usize = vm.export_of(m, atom)
+    if mine != null {
+        let e: Export = vm.modules[i].exports[mine]
+        if u64(e.kind) == syntax::EXPORT_LOCAL {
+            return vm.modules[i].scope + 2 + e.a
+        }
+        let target: u32 = vm.modules[i].targets[usize(e.a)]
+        if e.b == NO_NAME {
+            return vm->space_of(target) + 1
+        }
+        return vm->resolve_export(target, e.b, mut seen)
+    }
+    if atom == A_DEFAULT {
+        return NOTHING_EXPORTED
+    }
+    var found: u32 = NOTHING_EXPORTED
+    for k in 0..<vm.modules[i].exports.len() {
+        let e: Export = vm.modules[i].exports[k]
+        if u64(e.kind) != syntax::EXPORT_ALL {
+            continue
+        }
+        let target: u32 = vm.modules[i].targets[usize(e.a)]
+        let there: u32 = vm->resolve_export(target, atom, mut seen)
+        if there == AMBIGUOUS {
+            return AMBIGUOUS
+        }
+        if there != NOTHING_EXPORTED {
+            if found != NOTHING_EXPORTED && found != there {
+                return AMBIGUOUS
+            }
+            found = there
+        }
+    }
+    return found
+}
+
+fn (vm: Vm).exported_names(m: u32, seen: mut List<u32>, out: mut List<u32>) {
+    if seen.contains(m) {
+        return
+    }
+    seen->push(m)
+    let first: bool = seen.len() == 1
+    let i = usize(m - 1)
+    for e in vm.modules[i].exports {
+        if u64(e.kind) != syntax::EXPORT_ALL && (first || e.name != A_DEFAULT) {
+            out->push(e.name)
+        }
+    }
+    for e in vm.modules[i].exports {
+        if u64(e.kind) == syntax::EXPORT_ALL {
+            vm.exported_names(vm.modules[i].targets[usize(e.a)], mut seen, mut out)
+        }
+    }
+}
+
+// The cell with the namespace object of a module.
+//
+// T_NAMESPACE: w3 is a T_WORDS cell with two lists: atom | address << 32, sorted by atoms, then the
+// atoms in the order of the keys.
+fn (vm: mut Vm)->space_of(m: u32) u32 {
+    let i = usize(m - 1)
+    if vm.modules[i].space != 0 {
+        return vm.modules[i].space
+    }
+    let cell: u32 = vm->new_values(1)
+    vm.modules[i].space = cell
+    let c: u32 = vm->new_special(T_NAMESPACE, O_EXOTIC | O_NOT_EXTENSIBLE, 0, 2)
+    vm->put(cell + 1, Value.object_at(c).bits)
+    var all = List<u32>.new()
+    var seen = List<u32>.new()
+    vm.exported_names(m, mut seen, mut all)
+    all->sort()
+    var entries = List<u64>.new()
+    var last: u32 = 0
+    for atom in all {
+        if atom == last {
+            continue
+        }
+        last = atom
+        var path = List<u64>.new()
+        let at: u32 = vm->resolve_export(m, atom, mut path)
+        if at > AMBIGUOUS {
+            entries->push(pair(atom, at))
+        }
+    }
+    var names = List<Name>.new()
+    for e in entries {
+        names->push(Name{ atom: low(e), text: vm->units_of_atom(low(e)) })
+    }
+    names->sort_by(fn(x: Name, y: Name) bool {
+        return comes_before(x.text, y.text)
+    })
+    let count = u32(entries.len())
+    let table: u32 = vm->new_words(count * 2)
+    for k in 0..<count {
+        vm->put(table + 1 + k, entries[usize(k)])
+        vm->put(table + 1 + count + k, u64(names[usize(k)].atom))
+    }
+    vm->put(c + 2, Value.int(i32(m)).bits)
+    vm->put(c + 3, Value.cell_at(table).bits)
+    let tag: Value = Value.string_at(A_MODULE)
+    vm->add_slot(c, SYM_TO_STRING_TAG, tag.bits, 0)
+    return cell
+}
+
+struct Name {
+    atom: u32,
+    text: List<u16>,
+}
+
+fn comes_before(x: []u16, y: []u16) bool {
+    for i, u in x {
+        if i >= y.len() {
+            return false
+        }
+        if u != y[i] {
+            return u < y[i]
+        }
+    }
+    return x.len() < y.len()
+}
+
+fn (vm: mut Vm)->units_of_atom(atom: u32) List<u16> {
+    let units: Units = vm->units(Value.string_at(atom))
+    var out = List<u16>.new()
+    for i in 0..<units.len() {
+        out->push(vm.unit_of(units, i))
+    }
+    return out
+}
+
+// The namespace object of a linked module.
+pub fn (vm: mut Vm)->module_namespace(m: u32) Value {
+    let cell: u32 = vm->space_of(m)
+    return vm.value_at(cell + 1)
+}
+
+fn (vm: mut Vm)->namespace_get(c: u32, key: Key) ?Value!Thrown {
+    let at: u32 = vm.namespace_slot(c, key)
+    if at == 0 {
+        return null
+    }
+    let v: Value = vm.value_at(at)
+    if v.is_hole() {
+        return vm->throw_not_ready(key.as_atom())
+    }
+    return v
+}
+
+// Where the variable of an export lies, or 0.
+fn (vm: Vm).namespace_slot(c: u32, key: Key) u32 {
+    let atom: u32
+    if key.is_index() {
+        // `export {x as "0"}`.
+        atom = vm.known_index_atom(key.as_index())
+        if atom == 0 {
+            return 0
+        }
+    } else {
+        atom = key.as_atom()
+    }
+    let table: u32 = vm.value_at(c + 3).cell()
+    var from: u32 = 0
+    var to: u32 = high(vm.w(table)) / 2
+    for from < to {
+        let middle: u32 = (from + to) / 2
+        let e: u64 = vm.w(table + 1 + middle)
+        if low(e) == atom {
+            return high(e)
+        }
+        if low(e) < atom {
+            from = middle + 1
+        } else {
+            to = middle
+        }
+    }
+    return 0
+}
+
+// The atom of the text of a number when there is one.
+fn (vm: Vm).known_index_atom(i: u32) u32 {
+    let text: String = "${i}"
+    return vm.find_atom_bytes(text, hash_bytes(text))
+}
+
+fn (vm: Vm).namespace_keys(c: u32, keys: mut List<Key>) {
+    let table: u32 = vm.value_at(c + 3).cell()
+    let count: u32 = high(vm.w(table)) / 2
+    for i in 0..<count {
+        keys->push(Key.atom(low(vm.w(table + 1 + count + i))))
+    }
+}
+
+// Linking.
+
+fn (vm: mut Vm)->link_module(host: mut Host, m: u32) !Thrown {
+    var path = List<u32>.new()
+    let r: u32!Thrown = vm->link_inner(mut host, m, mut path, 0)
+    if r.error != null {
+        for x in path {
+            vm.modules[usize(x - 1)].state = MODULE_NEW
+        }
+        return r.error
+    }
+}
+
+fn (vm: mut Vm)->link_inner(host: mut Host, m: u32, path: mut List<u32>, first: u32) u32!Thrown {
+    let i = usize(m - 1)
+    if vm.modules[i].state != MODULE_NEW {
+        return first
+    }
+    vm.modules[i].state = MODULE_LINKING
+    vm.modules[i].index = first
+    vm.modules[i].ancestor = first
+    var index: u32 = first + 1
+    path->push(m)
+    for k in 0..<vm.modules[i].targets.len() {
+        let t: u32 = vm.modules[i].targets[k]
+        if t == 0 {
+            return vm->throw_type("The module '${vm.modules[i].requests[k]}' was not loaded")
+        }
+        index = try vm->link_inner(mut host, t, mut path, index)
+        if vm.modules[usize(t - 1)].state == MODULE_LINKING {
+            vm.modules[i].ancestor = math::min(
+                vm.modules[i].ancestor,
+                vm.modules[usize(t - 1)].ancestor,
+            )
+        }
+    }
+    try vm->initialize_module(mut host, m)
+    if vm.modules[i].ancestor == vm.modules[i].index {
+        for {
+            let x: ?u32 = path->pop()
+            if x == null {
+                break
+            }
+            vm.modules[usize(x - 1)].state = MODULE_LINKED
+            if x == m {
+                break
+            }
+        }
+    }
+    return index
+}
+
+fn (vm: mut Vm)->initialize_module(host: mut Host, m: u32) !Thrown {
+    let i = usize(m - 1)
+    let u: u32 = vm.modules[i].unit
+    if u == NO_NAME {
+        return
+    }
+    for k in 0..<vm.modules[i].exports.len() {
+        let e: Export = vm.modules[i].exports[k]
+        if u64(e.kind) == syntax::EXPORT_FROM && e.b != NO_NAME {
+            var seen = List<u64>.new()
+            let at: u32 = vm->resolve_export(m, e.name, mut seen)
+            if at <= AMBIGUOUS {
+                return vm->throw_no_export(at, vm.modules[i].requests[usize(e.a)].clone(), e.b)
+            }
+        }
+    }
+    let p: Ptr<u64> = vm.image(u)
+    var at: u32 = part_at(p, syntax::IMAGE_MODULE)
+    let requests: u32 = low(rd(p, at))
+    for k in 0..<requests {
+        let unsupported: u64 = rd(p, at + 2 + k * 2)
+        if low(unsupported) != NO_NAME {
+            let atom: u32 = vm->unit_atom(u, low(unsupported))
+            return vm->throw_syntax("Import attribute '${vm.utf8_of(atom)}' is not supported")
+        }
+    }
+    at += 1 + requests * 2
+    let scope: u32 = vm.modules[i].scope
+    for k in 0..<low(rd(p, at)) {
+        let w: u64 = rd(p, at + 1 + k * 2)
+        let slot: u32 = scope + 2 + low(rd(p, at + 2 + k * 2))
+        let target: u32 = vm.modules[i].targets[usize(low(w))]
+        if high(w) == NO_NAME {
+            let space: Value = vm->module_namespace(target)
+            vm->put(slot, space.bits)
+            continue
+        }
+        let atom: u32 = vm->unit_atom(u, high(w))
+        var seen = List<u64>.new()
+        let there: u32 = vm->resolve_export(target, atom, mut seen)
+        if there <= AMBIGUOUS {
+            return vm->throw_no_export(there, vm.modules[i].requests[usize(low(w))].clone(), atom)
+        }
+        vm->put(slot, Value.int(i32(there)).bits)
+    }
+    // Its first part makes the functions.
+    let f: Value = vm.modules[i].code
+    try vm->call(mut host, f, UNDEFINED, [])
+}
+
+fn (vm: mut Vm)->throw_no_export(found: u32, from: String, atom: u32) Thrown {
+    let name: String = vm.utf8_of(atom)
+    if found == AMBIGUOUS {
+        return vm->throw_syntax(
+            "The requested module '${from}' contains conflicting star exports for name '${name}'",
+        )
+    }
+    return vm->throw_syntax(
+        "The requested module '${from}' does not provide an export named '${name}'",
+    )
+}
+
+// Evaluation.
+
+// Links and evaluates a module and what it imports: a promise, `undefined` in the end. The targets
+// of all requests must be set. A module evaluated before gives its promise again.
+pub fn (vm: mut Vm)->evaluate_module(host: mut Host, m: u32) Value!Thrown {
+    if vm.modules[usize(m - 1)].state == MODULE_NEW {
+        let linked: !Thrown = vm->link_module(mut host, m)
+        if linked.error != null {
+            let p: Value = vm->promise()
+            try vm->reject_thrown(mut host, p, linked.error)
+            return p
+        }
+    }
+    let top: u32
+    let state: u8 = vm.modules[usize(m - 1)].state
+    if (state == MODULE_WAITING || state == MODULE_DONE) && vm.modules[usize(m - 1)].root != 0 {
+        top = vm.modules[usize(m - 1)].root
+    } else {
+        top = m
+    }
+    let i = usize(top - 1)
+    if vm.modules[i].promise.is_object() {
+        return vm.modules[i].promise
+    }
+    let p: Value = vm->promise()
+    vm.modules[i].promise = p
+    var path = List<u32>.new()
+    let r: u32!Thrown = vm->evaluate_inner(mut host, top, mut path, 0)
+    if r.error != null {
+        if r.error == Thrown.Terminated {
+            return r.error
+        }
+        let reason: Value = vm->take_exception()
+        for x in path {
+            let k = usize(x - 1)
+            vm.modules[k].state = MODULE_DONE
+            vm.modules[k].failed = true
+            vm.modules[k].reason = reason
+            vm.modules[k].root = x
+        }
+        try vm->reject(mut host, p, reason)
+        return p
+    }
+    if vm.modules[i].order == 0 {
+        try vm->resolve(mut host, p, UNDEFINED)
+    }
+    return p
+}
+
+fn (vm: mut Vm)->evaluate_inner(
+    host: mut Host,
+    m: u32,
+    path: mut List<u32>,
+    first: u32,
+) u32!Thrown {
+    let i = usize(m - 1)
+    let state: u8 = vm.modules[i].state
+    if state == MODULE_WAITING || state == MODULE_DONE {
+        if vm.modules[i].failed {
+            let reason: Value = vm.modules[i].reason
+            return vm->throw_value(reason)
+        }
+        return first
+    }
+    if state == MODULE_EVALUATING {
+        return first
+    }
+    vm.modules[i].state = MODULE_EVALUATING
+    vm.modules[i].index = first
+    vm.modules[i].ancestor = first
+    vm.modules[i].pending = 0
+    var index: u32 = first + 1
+    path->push(m)
+    for k in 0..<vm.modules[i].targets.len() {
+        var t: u32 = vm.modules[i].targets[k]
+        index = try vm->evaluate_inner(mut host, t, mut path, index)
+        if vm.modules[usize(t - 1)].state == MODULE_EVALUATING {
+            vm.modules[i].ancestor = math::min(
+                vm.modules[i].ancestor,
+                vm.modules[usize(t - 1)].ancestor,
+            )
+        } else {
+            if vm.modules[usize(t - 1)].root != 0 {
+                t = vm.modules[usize(t - 1)].root
+            }
+            if vm.modules[usize(t - 1)].failed {
+                let reason: Value = vm.modules[usize(t - 1)].reason
+                return vm->throw_value(reason)
+            }
+        }
+        if vm.modules[usize(t - 1)].order != 0 {
+            vm.modules[i].pending += 1
+            vm.modules[usize(t - 1)].parents->push(m)
+        }
+    }
+    if vm.modules[i].pending > 0 || vm.modules[i].awaits {
+        vm.module_order += 1
+        vm.modules[i].order = vm.module_order
+        if vm.modules[i].pending == 0 {
+            try vm->start_waiting_module(mut host, m)
+        }
+    } else {
+        try vm->run_module_code(mut host, m)
+    }
+    if vm.modules[i].ancestor == vm.modules[i].index {
+        for {
+            let x: ?u32 = path->pop()
+            if x == null {
+                break
+            }
+            let k = usize(x - 1)
+            if vm.modules[k].order == 0 {
+                vm.modules[k].state = MODULE_DONE
+            } else {
+                vm.modules[k].state = MODULE_WAITING
+            }
+            vm.modules[k].root = m
+            if x == m {
+                break
+            }
+        }
+    }
+    return index
+}
+
+// Runs the top level code of a module: what it gives is a promise when it awaits.
+fn (vm: mut Vm)->run_module_code(host: mut Host, m: u32) Value!Thrown {
+    let f: Value = vm.modules[usize(m - 1)].code
+    if f.is_undefined() {
+        return UNDEFINED
+    }
+    let before: u32 = vm.sp
+    let fp: u32 = vm.fp
+    let pc: u32 = vm.pc
+    let at: u32 = try vm->push_call(f, UNDEFINED, [])
+    let entered: !Thrown = vm->enter(mut host, at, 0, FR_ENTRY, 0)
+    if entered.error != null {
+        vm.fp = fp
+        vm.pc = pc
+        vm.sp = before
+        return entered.error
+    }
+    let info: u32 = low(vm.w(f.cell() + 2))
+    vm.pc += low(vm.record(high(vm.w(info + 2)), 0, RECORD_BODY))
+    let r: Value!Thrown = vm->run_frame(mut host, at)
+    vm.sp = before
+    if r.error != null {
+        return r.error
+    }
+    return r
+}
+
+fn (vm: mut Vm)->start_waiting_module(host: mut Host, m: u32) !Thrown {
+    let r: Value = try vm->run_module_code(mut host, m)
+    var p: Value = r
+    if !vm.is_promise(r) {
+        p = vm->promise()
+        try vm->resolve(mut host, p, UNDEFINED)
+    }
+    let ok: u32 = vm.module_done_native
+    let error: u32 = vm.module_failed_native
+    try vm->then_native(mut host, p, ok, error, Value.int(i32(m)))
+}
+
+fn (vm: mut Vm)->make_module_natives() {
+    vm.module_done_native = vm->add_native(Vm.module_done)
+    vm.module_failed_native = vm->add_native(Vm.module_failed)
+}
+
+fn (vm: mut Vm)->module_done(host: mut Host, args: Args) Value!Thrown {
+    let m = u32(vm.arg(args, 1).as_int())
+    let i = usize(m - 1)
+    if vm.modules[i].state == MODULE_DONE {
+        return UNDEFINED
+    }
+    try vm->finish_module(mut host, m)
+    var ready = List<u32>.new()
+    vm->gather_ready(m, mut ready)
+    var waiting = List<u64>.new()
+    for x in ready {
+        waiting->push(pair(x, vm.modules[usize(x - 1)].order))
+    }
+    waiting->sort()
+    for w in waiting {
+        let x: u32 = low(w)
+        let k = usize(x - 1)
+        if vm.modules[k].state == MODULE_DONE {
+            continue
+        }
+        if vm.modules[k].awaits {
+            let started: !Thrown = vm->start_waiting_module(mut host, x)
+            if started.error != null {
+                if started.error == Thrown.Terminated {
+                    return started.error
+                }
+                let reason: Value = vm->take_exception()
+                try vm->fail_module(mut host, x, reason)
+            }
+            continue
+        }
+        let r: Value!Thrown = vm->run_module_code(mut host, x)
+        if r.error != null {
+            if r.error == Thrown.Terminated {
+                return r.error
+            }
+            let reason: Value = vm->take_exception()
+            try vm->fail_module(mut host, x, reason)
+            continue
+        }
+        try vm->finish_module(mut host, x)
+    }
+    return UNDEFINED
+}
+
+fn (vm: mut Vm)->finish_module(host: mut Host, m: u32) !Thrown {
+    let i = usize(m - 1)
+    vm.modules[i].order = 0
+    vm.modules[i].state = MODULE_DONE
+    let p: Value = vm.modules[i].promise
+    if p.is_object() {
+        try vm->resolve(mut host, p, UNDEFINED)
+    }
+}
+
+// The modules that waited only for `m`, and those that waited for them and don't wait themselves.
+fn (vm: mut Vm)->gather_ready(m: u32, out: mut List<u32>) {
+    for p in vm.modules[usize(m - 1)].parents.clone() {
+        let i = usize(p - 1)
+        let root: u32 = vm.modules[i].root
+        if out.contains(p) || (root != 0 && vm.modules[usize(root - 1)].failed) {
+            continue
+        }
+        vm.modules[i].pending -= 1
+        if vm.modules[i].pending == 0 {
+            out->push(p)
+            if !vm.modules[i].awaits {
+                vm->gather_ready(p, mut out)
+            }
+        }
+    }
+}
+
+fn (vm: mut Vm)->module_failed(host: mut Host, args: Args) Value!Thrown {
+    let m = u32(vm.arg(args, 1).as_int())
+    try vm->fail_module(mut host, m, vm.arg(args, 0))
+    return UNDEFINED
+}
+
+fn (vm: mut Vm)->fail_module(host: mut Host, m: u32, reason: Value) !Thrown {
+    let i = usize(m - 1)
+    if vm.modules[i].state == MODULE_DONE {
+        return
+    }
+    vm.modules[i].failed = true
+    vm.modules[i].reason = reason
+    vm.modules[i].order = 0
+    vm.modules[i].state = MODULE_DONE
+    let mine: Value = vm.modules[i].promise
+    if mine.is_object() {
+        try vm->reject(mut host, mine, reason)
+    }
+    for p in vm.modules[i].parents.clone() {
+        try vm->fail_module(mut host, p, reason)
+    }
+}
+
+// `import(specifier, options)`.
+fn (vm: mut Vm)->import_dynamic(host: mut Host, specifier: Value, options: Value) Value!Thrown {
+    let p: Value = vm->promise()
+    let asked: !Thrown = vm->ask_import(mut host, p, specifier, options)
+    if asked.error != null {
+        try vm->reject_thrown(mut host, p, asked.error)
+    }
+    return p
+}
+
+fn (vm: mut Vm)->ask_import(host: mut Host, p: Value, specifier: Value, options: Value) !Thrown {
+    let referrer: u32 = vm.files[usize(vm.asking_unit())].module
+    let name: Value = try vm->to_string(mut host, specifier)
+    var kind: String = ""
+    if !options.is_undefined() {
+        if !options.is_object() {
+            return vm->throw_type("The second argument of import() must be an object")
+        }
+        let key: Key = vm->key("with")
+        let given: Value = try vm->get_value(mut host, options, key)
+        if !given.is_undefined() {
+            if !given.is_object() {
+                return vm->throw_type("The 'with' option must be an object")
+            }
+            var unknown: String = ""
+            for k in try vm->own_keys(mut host, given) {
+                if !k.is_index() && vm.is_symbol_atom(k.as_atom()) {
+                    continue
+                }
+                let one: ?Property = try vm->own_property(mut host, given, k)
+                if one == null || (one.attributes & ENUMERABLE) == 0 {
+                    continue
+                }
+                let v: Value = try vm->get_value(mut host, given, k)
+                if !v.is_string() {
+                    return vm->throw_type("Import attribute value must be a string")
+                }
+                let text: String = vm.key_text(k)
+                if text == "type" {
+                    kind = vm.utf8_of(v.cell())
+                } else {
+                    unknown = own text
+                }
+            }
+            if unknown.len() > 0 {
+                return vm->throw_type("Import attribute '${unknown}' is not supported")
+            }
+        }
+    }
+    try host->import_module(mut vm, vm.utf8_of(name.cell()), referrer, p, kind)
+}
+
+// `import.meta`.
+fn (vm: mut Vm)->module_meta(host: mut Host) Value!Thrown {
+    let m: u32 = vm.files[usize(vm.running_unit())].module
+    if m == 0 {
+        return UNDEFINED
+    }
+    let i = usize(m - 1)
+    if vm.modules[i].meta.is_undefined() {
+        let meta: Value = vm->object_with(NULL)
+        vm.modules[i].meta = meta
+        try host->import_meta(mut vm, m, meta)
+    }
+    return vm.modules[i].meta
+}

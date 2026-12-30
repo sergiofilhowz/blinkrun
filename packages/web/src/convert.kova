@@ -1,0 +1,504 @@
+import jsvm
+import net::url
+import std::math
+
+// Conversions of JavaScript values to what WebIDL asks for. The generated glue calls these; `where`
+// says for whom, see `place_text`.
+
+pub fn (p: mut Page)->value_text(vm: mut jsvm::Vm, v: jsvm::Value, where: u32) String!jsvm::Thrown {
+    if v.is_string() {
+        return vm.text(v)
+    }
+    if v.is_symbol() {
+        return p->fail_type(mut vm, where, "Cannot convert a Symbol value to a string")
+    }
+    return try vm->to_text(mut p, v)
+}
+
+// `USVString`: a surrogate that stands alone is U+FFFD.
+pub fn (p: mut Page)->value_scalar_text(
+    vm: mut jsvm::Vm,
+    v: jsvm::Value,
+    where: u32,
+) String!jsvm::Thrown {
+    return scalar_text(try p->value_text(mut vm, v, where))
+}
+
+pub fn (p: mut Page)->value_scalar_text_or_null(
+    vm: mut jsvm::Vm,
+    v: jsvm::Value,
+    where: u32,
+) ?String!jsvm::Thrown {
+    if v.is_nullish() {
+        return null
+    }
+    return try p->value_scalar_text(mut vm, v, where)
+}
+
+pub fn scalar_text(text: own String) String {
+    // No text without the byte 0xED has a surrogate.
+    if !text.contains("\xed") {
+        return text
+    }
+    return url::replaced_surrogates(text)
+}
+
+// `ByteString`: no character beyond Latin-1.
+pub fn (p: mut Page)->value_byte_text(
+    vm: mut jsvm::Vm,
+    v: jsvm::Value,
+    where: u32,
+) String!jsvm::Thrown {
+    let text: String = try p->value_text(mut vm, v, where)
+    for b in text.bytes() {
+        if b > 0xC3 {
+            return p->fail_type(mut vm, where, "String contains non ISO-8859-1 code point.")
+        }
+    }
+    return text
+}
+
+// `[LegacyNullToEmptyString]`.
+pub fn (p: mut Page)->value_text_or_empty(
+    vm: mut jsvm::Vm,
+    v: jsvm::Value,
+    where: u32,
+) String!jsvm::Thrown {
+    if v.is_null() {
+        return ""
+    }
+    return try p->value_text(mut vm, v, where)
+}
+
+pub fn (p: mut Page)->value_text_or_null(
+    vm: mut jsvm::Vm,
+    v: jsvm::Value,
+    where: u32,
+) ?String!jsvm::Thrown {
+    if v.is_nullish() {
+        return null
+    }
+    return try p->value_text(mut vm, v, where)
+}
+
+// A text as a name of the tree.
+pub fn (p: mut Page)->value_name(vm: mut jsvm::Vm, v: jsvm::Value, where: u32) u32!jsvm::Thrown {
+    if v.is_string() {
+        return p->name_of_string(vm, v)
+    }
+    let text: String = try p->value_text(mut vm, v, where)
+    return p.dom.atoms->intern(text)
+}
+
+// One of an IDL enumeration's texts. `options` holds them all between `|`.
+pub fn (p: mut Page)->value_enum(
+    vm: mut jsvm::Vm,
+    v: jsvm::Value,
+    type_name: String,
+    options: String,
+    where: u32,
+) String!jsvm::Thrown {
+    let text: String = try p->value_text(mut vm, v, where)
+    if !options.contains("|${text}|") {
+        return p->fail_type(
+            mut vm,
+            where,
+            "The provided value '${text}' is not a valid enum value of type ${type_name}.",
+        )
+    }
+    return text
+}
+
+pub fn (p: mut Page)->value_number(vm: mut jsvm::Vm, v: jsvm::Value) f64!jsvm::Thrown {
+    if v.is_number() {
+        return v.as_number()
+    }
+    return try vm->to_number(mut p, v)
+}
+
+pub fn (p: mut Page)->value_finite(vm: mut jsvm::Vm, v: jsvm::Value, where: u32) f64!jsvm::Thrown {
+    let n: f64 = try p->value_number(mut vm, v)
+    if !math::is_finite(n) {
+        return p->fail_type(mut vm, where, "The provided double value is non-finite.")
+    }
+    return n
+}
+
+pub fn (p: mut Page)->value_i32(vm: mut jsvm::Vm, v: jsvm::Value) i32!jsvm::Thrown {
+    if v.is_int() {
+        return v.as_int()
+    }
+    return try vm->to_int32(mut p, v)
+}
+
+pub fn (p: mut Page)->value_u32(vm: mut jsvm::Vm, v: jsvm::Value) u32!jsvm::Thrown {
+    if v.is_int() {
+        return u32.wrap(v.as_int())
+    }
+    return try vm->to_uint32(mut p, v)
+}
+
+// `n` cut to a whole number, modulo 2^64.
+fn wrapped_i64(n: f64) i64 {
+    if !math::is_finite(n) {
+        return 0
+    }
+    let whole: f64 = math::trunc(n)
+    if whole >= -9223372036854775808.0 && whole < 9223372036854775808.0 {
+        return i64(whole)
+    }
+    let rest: f64 = whole % 18446744073709551616.0
+    if rest >= 9223372036854775808.0 {
+        return i64(rest - 18446744073709551616.0)
+    }
+    if rest < -9223372036854775808.0 {
+        return i64(rest + 18446744073709551616.0)
+    }
+    return i64(rest)
+}
+
+pub fn (p: mut Page)->value_i64(vm: mut jsvm::Vm, v: jsvm::Value) i64!jsvm::Thrown {
+    return wrapped_i64(try p->value_number(mut vm, v))
+}
+
+pub fn (p: mut Page)->value_u64(vm: mut jsvm::Vm, v: jsvm::Value) u64!jsvm::Thrown {
+    return u64.wrap(wrapped_i64(try p->value_number(mut vm, v)))
+}
+
+// `[EnforceRange]`.
+fn (p: mut Page)->value_in_range(
+    vm: mut jsvm::Vm,
+    v: jsvm::Value,
+    low: f64,
+    high: f64,
+    type_name: String,
+    where: u32,
+) f64!jsvm::Thrown {
+    let n: f64 = try p->value_number(mut vm, v)
+    if !math::is_finite(n) {
+        return p->fail_type(mut vm, where, "Value is not of type '${type_name}'.")
+    }
+    let whole: f64 = math::trunc(n)
+    if whole < low || whole > high {
+        return p->fail_type(mut vm, where, "Value is outside the '${type_name}' value range.")
+    }
+    return whole
+}
+
+pub fn (p: mut Page)->value_enforced_i32(
+    vm: mut jsvm::Vm,
+    v: jsvm::Value,
+    where: u32,
+) i32!jsvm::Thrown {
+    return i32(try p->value_in_range(mut vm, v, -2147483648.0, 2147483647.0, "long", where))
+}
+
+pub fn (p: mut Page)->value_enforced_u32(
+    vm: mut jsvm::Vm,
+    v: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    return u32(try p->value_in_range(mut vm, v, 0.0, 4294967295.0, "unsigned long", where))
+}
+
+pub fn (p: mut Page)->value_enforced_i64(
+    vm: mut jsvm::Vm,
+    v: jsvm::Value,
+    where: u32,
+) i64!jsvm::Thrown {
+    let limit: f64 = 9007199254740991.0
+    return i64(try p->value_in_range(mut vm, v, -limit, limit, "long long", where))
+}
+
+pub fn (p: mut Page)->value_enforced_u64(
+    vm: mut jsvm::Vm,
+    v: jsvm::Value,
+    where: u32,
+) u64!jsvm::Thrown {
+    let limit: f64 = 9007199254740991.0
+    return u64(try p->value_in_range(mut vm, v, 0.0, limit, "unsigned long long", where))
+}
+
+// `[Clamp]`: rounds halves to even and keeps within the range.
+fn clamped(n: f64, low: f64, high: f64) f64 {
+    if math::is_nan(n) {
+        return 0.0
+    }
+    if n <= low {
+        return low
+    }
+    if n >= high {
+        return high
+    }
+    let below: f64 = math::floor(n)
+    let part: f64 = n - below
+    if part > 0.5 || (part == 0.5 && below % 2.0 != 0.0) {
+        return below + 1.0
+    }
+    return below
+}
+
+pub fn (p: mut Page)->value_clamped_i32(vm: mut jsvm::Vm, v: jsvm::Value) i32!jsvm::Thrown {
+    return i32(clamped(try p->value_number(mut vm, v), -2147483648.0, 2147483647.0))
+}
+
+pub fn (p: mut Page)->value_clamped_u32(vm: mut jsvm::Vm, v: jsvm::Value) u32!jsvm::Thrown {
+    return u32(clamped(try p->value_number(mut vm, v), 0.0, 4294967295.0))
+}
+
+pub fn (p: mut Page)->value_clamped_i64(vm: mut jsvm::Vm, v: jsvm::Value) i64!jsvm::Thrown {
+    let limit: f64 = 9007199254740991.0
+    return i64(clamped(try p->value_number(mut vm, v), -limit, limit))
+}
+
+pub fn (p: mut Page)->value_clamped_u64(vm: mut jsvm::Vm, v: jsvm::Value) u64!jsvm::Thrown {
+    return u64(clamped(try p->value_number(mut vm, v), 0.0, 9007199254740991.0))
+}
+
+// The handle of an object whose class is from `first` to `last`, 0 when `v` is something else.
+pub fn (p: Page).handle_of(vm: jsvm::Vm, v: jsvm::Value, first: u32, last: u32) u32 {
+    let class: u32 = vm.host_class(v)
+    if class >= first && class <= last {
+        return u32.wrap(vm.host_data(v))
+    }
+    if v == p.realm.global && p.realm.scope >= first && p.realm.scope <= last {
+        return 1
+    }
+    return 0
+}
+
+pub fn (p: mut Page)->value_object(
+    vm: mut jsvm::Vm,
+    v: jsvm::Value,
+    first: u32,
+    last: u32,
+    where: u32,
+) u32!jsvm::Thrown {
+    let handle: u32 = p.handle_of(vm, v, first, last)
+    if handle == 0 {
+        if p.remote.known.len() > 0 {
+            let from_far: u32 = try p->handle_from_far(mut vm, v, first, last)
+            if from_far != 0 {
+                return from_far
+            }
+        }
+        return p->fail_conversion(mut vm, where, CLASS_NAMES[usize(first)])
+    }
+    return handle
+}
+
+pub fn (p: mut Page)->value_object_or_null(
+    vm: mut jsvm::Vm,
+    v: jsvm::Value,
+    first: u32,
+    last: u32,
+    where: u32,
+) u32!jsvm::Thrown {
+    if v.is_nullish() {
+        return 0
+    }
+    return try p->value_object(mut vm, v, first, last, where)
+}
+
+// The object a member was called on, as its handle.
+pub fn (p: Page).receiver(
+    vm: mut jsvm::Vm,
+    id: u32,
+    this: jsvm::Value,
+    first: u32,
+    last: u32,
+) u32!jsvm::Thrown {
+    let class: u32 = vm.host_class(this)
+    if class >= first && class <= last {
+        return u32.wrap(vm.host_data(this))
+    }
+    // A function of the window called by its bare name has no receiver.
+    if first <= p.realm.scope && last >= p.realm.scope {
+        if this.is_nullish() || this == p.realm.global {
+            return 1
+        }
+    }
+    if (MEMBER_FLAGS[usize(id / 2)] & FLAG_STATIC) != 0 {
+        return 0
+    }
+    if (MEMBER_FLAGS[usize(id / 2)] & FLAG_PROMISE) != 0 {
+        return vm->throw_type("${place_text(id)}: Illegal invocation")
+    }
+    return vm->throw_type("Illegal invocation")
+}
+
+// The same for a class with one object, whose members have no use for the handle.
+pub fn (p: Page).check_receiver(
+    vm: mut jsvm::Vm,
+    id: u32,
+    this: jsvm::Value,
+    first: u32,
+    last: u32,
+) !jsvm::Thrown {
+    if try p.receiver(mut vm, id, this, first, last) != 0 {}
+}
+
+// Whether a member of the global object is called on it, or on nothing.
+pub fn (p: Page).check_scope(vm: mut jsvm::Vm, id: u32, this: jsvm::Value) !jsvm::Thrown {
+    if this.is_nullish() || this == p.realm.global {
+        return
+    }
+    if (MEMBER_FLAGS[usize(id / 2)] & FLAG_PROMISE) != 0 {
+        return vm->throw_type("${place_text(id)}: Illegal invocation")
+    }
+    return vm->throw_type("Illegal invocation")
+}
+
+pub fn (p: Page).receiver_target(vm: mut jsvm::Vm, this: jsvm::Value) Target!jsvm::Thrown {
+    if this.is_nullish() {
+        return WINDOW_TARGET
+    }
+    let found: Target = p.target_of(vm, this)
+    if found.is_none() {
+        return vm->throw_type("Illegal invocation")
+    }
+    return found
+}
+
+pub fn (p: mut Page)->value_target(
+    vm: mut jsvm::Vm,
+    v: jsvm::Value,
+    nullable: bool,
+    where: u32,
+) Target!jsvm::Thrown {
+    if nullable && v.is_nullish() {
+        return NO_TARGET
+    }
+    let found: Target = p.target_of(vm, v)
+    if found.is_none() {
+        return p->fail_conversion(mut vm, where, "EventTarget")
+    }
+    return found
+}
+
+// An IDL callback function.
+pub fn (p: mut Page)->value_callback(
+    vm: mut jsvm::Vm,
+    v: jsvm::Value,
+    nullable: bool,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    if vm.is_callable(v) {
+        return v
+    }
+    if nullable && v.is_nullish() {
+        return jsvm::NULL
+    }
+    return p->fail_conversion(mut vm, where, "Function")
+}
+
+// An IDL callback interface: a function, or an object with a method.
+pub fn (p: mut Page)->value_listener(
+    vm: mut jsvm::Vm,
+    v: jsvm::Value,
+    nullable: bool,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    if v.is_object() {
+        return v
+    }
+    if nullable && v.is_nullish() {
+        return jsvm::NULL
+    }
+    return p->fail_conversion(mut vm, where, "Object")
+}
+
+pub fn (p: mut Page)->check_dictionary(
+    vm: mut jsvm::Vm,
+    from: jsvm::Value,
+    type_name: String,
+    where: u32,
+) !jsvm::Thrown {
+    if !from.is_nullish() && !from.is_object() {
+        return p->fail_type(mut vm, where, "The provided value is not of type '${type_name}'.")
+    }
+}
+
+// One with a required member can't be left out.
+pub fn (p: mut Page)->check_whole_dictionary(
+    vm: mut jsvm::Vm,
+    from: jsvm::Value,
+    type_name: String,
+    where: u32,
+) !jsvm::Thrown {
+    if !from.is_object() {
+        return p->fail_type(mut vm, where, "The provided value is not of type '${type_name}'.")
+    }
+}
+
+pub fn (p: mut Page)->dictionary_member(
+    vm: mut jsvm::Vm,
+    from: jsvm::Value,
+    name: String,
+) jsvm::Value!jsvm::Thrown {
+    if !from.is_object() {
+        return jsvm::UNDEFINED
+    }
+    return try vm->get(mut p, from, jsvm::Key.atom(vm->atom(name)))
+}
+
+pub fn (p: mut Page)->missing_in_dictionary(vm: mut jsvm::Vm, where: u32) jsvm::Thrown {
+    return p->fail_type(mut vm, where, "Required member is undefined.")
+}
+
+// What an iterable or a sequence gives.
+pub fn (p: mut Page)->value_list(
+    vm: mut jsvm::Vm,
+    v: jsvm::Value,
+    where: u32,
+) List<jsvm::Value>!jsvm::Thrown {
+    if !v.is_object() {
+        return p->fail_type(mut vm, where, "The provided value cannot be converted to a sequence.")
+    }
+    let count: ?u32 = vm.packed_length(v)
+    if count != null {
+        var out = List<jsvm::Value>.new()
+        for i in 0..<count {
+            out->push(vm.element(v, i))
+        }
+        return out
+    }
+    let method: jsvm::Value = try vm->get(mut p, v, jsvm::Key.atom(jsvm::SYM_ITERATOR))
+    if !vm.is_callable(method) {
+        return p->fail_type(mut vm, where, "The object must have a callable @@iterator property.")
+    }
+    return try vm->list_from_iterable(mut p, v)
+}
+
+// A member of a dictionary that takes a window.
+pub fn (p: mut Page)->value_window(
+    vm: mut jsvm::Vm,
+    v: jsvm::Value,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    if v.is_nullish() {
+        return jsvm::NULL
+    }
+    if v != p.realm.global {
+        let name: ?RemoteName = p.remote_name(vm, v)
+        if name == null || name.realm != 0 || name.number != 0 {
+            return p->fail_conversion(mut vm, where, "Window")
+        }
+    }
+    return v
+}
+
+// The handles of a sequence of objects of one interface.
+pub fn (p: mut Page)->value_objects(
+    vm: mut jsvm::Vm,
+    v: jsvm::Value,
+    first: u32,
+    last: u32,
+    where: u32,
+) List<u32>!jsvm::Thrown {
+    var out = List<u32>.new()
+    for item in try p->value_list(mut vm, v, where) {
+        out->push(try p->value_object(mut vm, item, first, last, where))
+    }
+    return out
+}

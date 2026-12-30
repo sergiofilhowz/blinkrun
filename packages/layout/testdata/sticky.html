@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<style>
+body { margin: 8px; font: 14px/20px sans-serif }
+.s { position: relative; float: left; margin: 5px; width: 150px; height: 120px; overflow: auto; border: 3px solid; padding: 7px }
+.t { height: 400px; padding: 11px; border: 2px solid }
+.st { position: sticky; background: gold; height: 20px }
+.h { height: 40px }
+</style>
+<div class=s data-y=60><div class=h></div><div class=t><div class=st style="top:0"></div></div></div>
+<div class=s data-y=60><div class=h></div><div class=t><div class=st style="top:10px;margin:5px 0 9px"></div></div></div>
+<div class=s data-y=390><div class=h></div><div class=t><div class=st style="top:10px;margin:5px 0 9px"></div></div></div>
+<div class=s data-y=30><div class=t><div class=h style="height:200px"></div><div class=st style="bottom:0"></div></div></div>
+<div class=s data-y=30><div class=h style="height:100px"></div><div class=t><div class=h style="height:200px"></div><div class=st style="bottom:10%;margin:9px"></div></div></div>
+<div class=s data-y=45 data-x=70><div class=t style="width:500px"><div class=h></div><div class=st style="top:5%;left:10px;width:50px;margin:3px"></div></div></div>
+<div class=s data-y=45 data-x=70 style="padding:0"><div class=t style="width:500px;margin:20px"><div class=h></div><div class=st style="inset:4px;width:50px;margin:3px"></div></div></div>
+<div class=s data-y=45 data-x=-70 dir=rtl><div class=t style="width:500px"><div class=h></div><div class=st style="inset:0;width:50px;margin:3px"></div></div></div>
+<div class=s data-y=45 data-x=-70 dir=rtl><div class=t style="width:500px"><div class=h></div><div class=st style="inset:0;width:250px;margin:3px"></div></div></div>
+<div class=s data-y=80><div class=h></div><div class=t><div class=st style="top:0;height:200px"><div class=h></div><div class=st style="top:24px;background:tan"></div></div></div></div>
+<div class=s data-y=80><div class=h></div><div class=t>text <span class=st style="top:4px">sticky <b class=st style="top:20px;left:0">inner</b> words that wrap over some lines</span> text <i style="display:inline-block;width:20px;height:20px;position:sticky;top:0"></i></div></div>
+<div class=s data-y=80><div class=st style="top:0"></div><div class=t></div></div>
+<div class=s data-y=80 style="display:flex"><div class=st style="top:0;flex:none;width:30px"></div><div class=t style="flex:none;width:30px"></div></div>
+<div class=s data-y=80 style="display:grid;grid-template-columns:40px 40px"><div class=st style="top:0"></div><div class=t></div><div class=st style="top:0;align-self:end"></div><div class=t></div></div>
+<div class=s data-y=80><div class=h></div><div class=t style="overflow:hidden"><div class=st style="top:0"></div></div></div>
+<div class=s data-y=80><div class=h></div><div class=t style="overflow:clip"><div class=st style="top:0"></div></div></div>
+<div class=s data-y=80><div class=h></div><div class=t><div class=st style="top:0"><div style="position:absolute;top:5px;left:5px;width:9px;height:9px"></div><div style="position:fixed;width:5px;height:6px"></div></div></div></div>
+<div class=s data-y=33><div class=h></div><div class=t style="transform:translate(10px,20px) scale(.5)"><div class=st style="top:0"></div></div></div>
+<div style="clear:both;height:300px"><div class=st style="top:0"></div></div>
+<div style="height:900px"><div class=st style="top:0"></div></div>
+<script>
+for (const e of document.querySelectorAll('.s')) e.scrollTo(e.dataset.x || 0, e.dataset.y)
+scrollTo(0, 700)
+</script>

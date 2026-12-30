@@ -1,0 +1,89 @@
+import jsvm
+import std::testing
+
+test "items of localStorage" {
+    var s = Stage.at("http://localhost:5200/")
+    let local: jsvm::Value = s->global("localStorage")
+    let k: jsvm::Value = s->text("k")
+    let v: jsvm::Value = s->text("v")
+    let missing: jsvm::Value = s->call(local, "getItem", [k])
+    testing::expect(missing == jsvm::NULL)
+    s->call(local, "setItem", [k, v])
+    let known: jsvm::Value = s->call(local, "getItem", [k])
+    testing::expect(s->show(known) == "v")
+    testing::expect(s->shown(local, "k") == "v")
+    testing::expect(s->shown(local, "length") == "1")
+    s->call(local, "setItem", [jsvm::Value.int(1), jsvm::NULL])
+    testing::expect(s->shown(local, "1") == "null")
+    let second: jsvm::Value = s->call(local, "key", [jsvm::Value.int(1)])
+    testing::expect(s->show(second) == "1")
+    testing::expect(s->call(local, "key", [jsvm::Value.int(2)]) == jsvm::NULL)
+    // The session has its own.
+    let session: jsvm::Value = s->global("sessionStorage")
+    testing::expect(s->shown(session, "length") == "0")
+    s->call(local, "removeItem", [k])
+    s->call(local, "clear", [])
+    testing::expect(s->shown(local, "length") == "0")
+    // Four changes: two sets, one removal, one clear.
+    testing::expect(s.tab.page.shared.mail.len() == 4)
+}
+
+test "the quota is counted in units of UTF-16" {
+    var s = Stage.at("http://localhost:5200/")
+    let local: jsvm::Value = s->global("localStorage")
+    let k: jsvm::Value = s->text("k")
+    let whole: jsvm::Value = s->text("\u{e9}".repeat(5 * 1024 * 1024 - 1))
+    testing::expect(s->call(local, "setItem", [k, whole]).is_undefined())
+    let more: jsvm::Value = s->text("x")
+    let failed: jsvm::Value = s->call(local, "setItem", [more, more])
+    testing::expect(
+        s->show(failed)
+        == "Failed to execute 'setItem' on 'Storage': Setting the value of 'x' exceeded the quota.",
+    )
+    s->call(local, "removeItem", [k])
+    testing::expect(s->call(local, "setItem", [more, more]).is_undefined())
+}
+
+test "other pages of the origin hear of a change" {
+    var s = Stage.at("http://localhost:5200/a")
+    var t = Stage.at("http://localhost:5200/b")
+    t.tab.page.data.number = 99
+    let global: jsvm::Value = t.tab.page.realm.global
+    t->listen(global, "storage")
+    let local: jsvm::Value = s->global("localStorage")
+    let k: jsvm::Value = s->text("k")
+    let v: jsvm::Value = s->text("v")
+    s->call(local, "setItem", [k, v])
+    s->call(local, "setItem", [k, v])
+    let session: jsvm::Value = s->global("sessionStorage")
+    s->call(session, "setItem", [k, v])
+    let mail: List<Letter> = s.tab.page.shared->take_mail()
+    t.tab->receive(mail)
+    let heard: List<jsvm::Value> = t->heard()
+    testing::expect(heard.len() == 1)
+    testing::expect(t->shown(heard[0], "key") == "k")
+    testing::expect(t->get(heard[0], "oldValue") == jsvm::NULL)
+    testing::expect(t->shown(heard[0], "newValue") == "v")
+    testing::expect(t->shown(heard[0], "url") == "http://localhost:5200/a")
+    testing::expect(t->get(heard[0], "storageArea") == t->global("localStorage"))
+}
+
+test "document.cookie goes to the jar of the context" {
+    var s = Stage.at("http://localhost:5200/a/b")
+    let document: jsvm::Value = s->global("document")
+    s->set(document, "cookie", "a=1")
+    s->set(document, "cookie", "b=2; path=/x")
+    s->set(document, "cookie", "c=3; httponly")
+    testing::expect(s->shown(document, "cookie") == "a=1")
+    testing::expect(s.tab.page.shared.cookies.len() == 2)
+}
+
+test "the objects outlive a collection that no script sees them in" {
+    var s = Stage.at("http://localhost:5200/")
+    let first: jsvm::Value = s->global("localStorage")
+    s->set(first, "own", "x")
+    s.tab.page->collect(mut s.tab.vm)
+    s->text("a".repeat(100))
+    let again: jsvm::Value = s->global("localStorage")
+    testing::expect(again == first && s->shown(again, "own") == "x")
+}

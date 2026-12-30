@@ -1,0 +1,1822 @@
+// The HTML parser and serialiser. `parse` reads a whole document; `Parser` reads one that arrives
+// in pieces and stops at each script; `parse_fragment` is `innerHTML`.
+
+import dom
+import std
+import std::ascii
+import std::mem
+
+type NodeId = dom::NodeId
+
+enum Mode implements std::Equality {
+    Initial,
+    BeforeHtml,
+    BeforeHead,
+    InHead,
+    InHeadNoscript,
+    AfterHead,
+    InBody,
+    Text,
+    InTable,
+    InTableText,
+    InCaption,
+    InColumnGroup,
+    InTableBody,
+    InRow,
+    InCell,
+    InTemplate,
+    AfterBody,
+    InFrameset,
+    AfterFrameset,
+    AfterAfterBody,
+    AfterAfterFrameset,
+}
+
+// What the parser waits for when it stops.
+pub enum Step implements std::Equality {
+    // More text, through `write`, or `finish`.
+    NeedInput,
+    // `script` was read in full and is in the tree: run it (or leave it), then go on with `run`.
+    Script {
+        node: dom::NodeId,
+    },
+    // A start tag of a custom element that `customs` knows was read. Three times for each, and
+    // nothing of the page is read in between: go on with `run`.
+    Custom {
+        node: dom::NodeId,
+        stage: CustomStage,
+    },
+    Done,
+}
+
+pub enum CustomStage implements std::Equality {
+    // The element was made, without attributes and in no tree: run its constructor, and `give` what
+    // the page gets.
+    Made,
+    // It has the attributes of its tag.
+    Filled,
+    // It is in its place, and what is in it comes next.
+    Inserted,
+}
+
+// A custom element that waits for its place.
+struct Coming {
+    node: NodeId,
+    stage: CustomStage,
+    place: Place,
+    attributes: List<dom::Attribute>,
+}
+
+struct Formatting {
+    // 0 is a marker.
+    node: NodeId,
+    name: Atom,
+    attributes: List<dom::Attribute>,
+}
+
+pub struct Parser {
+    tokenizer: Tokenizer,
+    pub document: dom::NodeId,
+    mode: Mode,
+    original_mode: Mode,
+    template_modes: List<Mode>,
+    // The open elements, the current one last.
+    stack: List<NodeId>,
+    formatting: List<Formatting>,
+    head: NodeId,
+    form: NodeId,
+    // Whether scripts run, which decides how `noscript` is read.
+    scripting: bool,
+    // Whether `<template shadowrootmode>` makes a shadow root.
+    declarative_shadow: bool,
+    frameset_ok: bool,
+    // While a token of a table is handled as in the body.
+    foster: bool,
+    // The element whose `innerHTML` is parsed, 0 for a document.
+    context: NodeId,
+    table_text: String,
+    skip_newline: bool,
+    // How much of the text token has been handled.
+    text_at: usize,
+    script: NodeId,
+    // Names of custom elements that are defined, and the local name each is for: its own, or that
+    // of the element it extends. The parser stops at their start tags, but not in templates, whose
+    // contents are upgraded when they are used. Only for the parser of a document that has a
+    // window.
+    pub customs: Map<dom::Atom, dom::Atom>,
+    coming: ?Coming,
+    // Open `select` elements with a `selectedcontent`, which gets a copy of the chosen option when
+    // they end.
+    selects: List<Mirror>,
+    stopped: bool,
+}
+
+struct Mirror {
+    select: NodeId,
+    content: NodeId,
+}
+
+pub fn Parser.new(document: dom::NodeId, scripting: bool) Parser {
+    return Parser{
+        tokenizer: Tokenizer.new(),
+        document: document,
+        mode: Mode.Initial,
+        original_mode: Mode.Initial,
+        template_modes: List<Mode>.new(),
+        stack: List<NodeId>.new(),
+        formatting: List<Formatting>.new(),
+        head: 0,
+        form: 0,
+        scripting: scripting,
+        declarative_shadow: true,
+        frameset_ok: true,
+        foster: false,
+        context: 0,
+        table_text: "",
+        skip_newline: false,
+        text_at: 0,
+        script: 0,
+        customs: Map<dom::Atom, dom::Atom>.new(),
+        coming: null,
+        selects: List<Mirror>.new(),
+        stopped: false,
+    }
+}
+
+// The parser of a document that `createHTMLDocument` made: it is behind `</html>`, and what scripts
+// write goes on from there without `open()`. `html`, `head` and `body` are the elements the
+// document was made with, even when they have left it.
+pub fn Parser.resume(
+    document: dom::NodeId,
+    html: dom::NodeId,
+    head: dom::NodeId,
+    body: dom::NodeId,
+) Parser {
+    var p: Parser = Parser.new(document, false)
+    p.mode = Mode.AfterAfterBody
+    p.stack->push(html)
+    p.stack->push(body)
+    p.head = head
+    p.declarative_shadow = false
+    p.frameset_ok = false
+    return p
+}
+
+// Reads a whole document into an empty document node. Scripts are left as they are. Without
+// `scripting`, as `DOMParser` does, which makes no shadow roots of templates.
+pub fn parse(d: mut dom::Dom, document: dom::NodeId, text: String, scripting: bool) {
+    var parser: Parser = Parser.new(document, scripting)
+    parser.declarative_shadow = scripting
+    parser->write(text)
+    parser->finish()
+    for parser->run(mut d) != Step.Done {}
+}
+
+// Reads `text` as the contents of `context` and returns a fragment. With `declarative_shadow`, as
+// `setHTMLUnsafe`.
+pub fn parse_fragment(
+    d: mut dom::Dom,
+    context: dom::NodeId,
+    text: String,
+    scripting: bool,
+    declarative_shadow: bool,
+) dom::NodeId {
+    let document: NodeId = d.node(context).document
+    let inner: NodeId = d->create_document(true)
+    d.documents->at(inner).quirks = d.quirks(document)
+    // Scripts don't run in what a template holds, whatever the page it is in.
+    let is_inert: bool = d.is_html(context, TEMPLATE) || d.is_in_template(context)
+    var parser: Parser = Parser.new(inner, scripting && !is_inert)
+    parser.declarative_shadow = declarative_shadow
+    parser->start_fragment(mut d, context)
+    parser->write(text)
+    parser->finish()
+    for parser->run(mut d) != Step.Done {}
+    let fragment: NodeId = d->create_fragment(document)
+    let root: NodeId = d.document_element(inner)
+    var child: NodeId = d.node(root).first_child
+    for child != 0 {
+        let next: NodeId = d.node(child).next
+        d->insert(fragment, child, 0)
+        child = next
+    }
+    d->remove(root)
+    d->release(root)
+    d->release(inner)
+    return fragment
+}
+
+// Adds text at the end of the input.
+pub fn (p: mut Parser)->write(text: String) {
+    p.tokenizer->write(text)
+}
+
+// Puts text at the place reached: `document.write` from a script the parser stopped at.
+pub fn (p: mut Parser)->insert(text: String) {
+    p.tokenizer->insert(text)
+}
+
+// Takes away the text that isn't read yet, for a script that writes into the document: `write` and
+// `run` for each piece it writes, then `give_rest` when the script is done. Whether `finish` was
+// called comes back with it.
+pub fn (p: mut Parser)->take_rest() Rest {
+    return p.tokenizer->take_rest()
+}
+
+pub fn (p: mut Parser)->give_rest(rest: Rest) {
+    p.tokenizer->give_rest(rest)
+}
+
+// Says that no more text will come.
+pub fn (p: mut Parser)->finish() {
+    p.tokenizer->close()
+}
+
+// How many bytes wait to be read.
+pub fn (p: Parser).remaining() usize {
+    return p.tokenizer.remaining()
+}
+
+fn (p: mut Parser)->start_fragment(d: mut dom::Dom, context: NodeId) {
+    p.context = context
+    let html: NodeId = d->create_element(p.document, dom::Namespace.Html, HTML)
+    d->append(p.document, html)
+    p.stack->push(html)
+    let name: Atom = d.node(context).name
+    if d.node(context).namespace == dom::Namespace.Html {
+        match name {
+            TITLE, TEXTAREA => p.tokenizer.mode = ContentMode.Rcdata
+            STYLE, XMP, IFRAME, NOEMBED, NOFRAMES => p.tokenizer.mode = ContentMode.Rawtext
+            SCRIPT => p.tokenizer.mode = ContentMode.ScriptData
+            NOSCRIPT => {
+                if p.scripting {
+                    p.tokenizer.mode = ContentMode.Rawtext
+                }
+            }
+            PLAINTEXT => p.tokenizer.mode = ContentMode.Plaintext
+            TEMPLATE => p.template_modes->push(Mode.InTemplate)
+            _ => {}
+        }
+    }
+    p->reset_mode(d)
+    var at: NodeId = context
+    for at != 0 {
+        if d.is_html(at, FORM) {
+            p.form = at
+            break
+        }
+        at = d.node(at).parent
+    }
+}
+
+// Reads on until text runs out, a script is complete, the document is, or a custom element comes.
+pub fn (p: mut Parser)->run(d: mut dom::Dom) Step {
+    let coming: ?Coming = mem::replace(mut p.coming, null)
+    if coming != null {
+        return p->bring(mut d, own coming)
+    }
+    for !p.stopped {
+        p.tokenizer.allow_cdata = p.in_foreign(d)
+        let kind: TokenKind = p.tokenizer->next(mut d.atoms)
+        if kind == TokenKind.Wait {
+            return Step.NeedInput
+        }
+        p.text_at = 0
+        if kind == TokenKind.Text {
+            if p.skip_newline && p.tokenizer.data.get(0) == '\n' {
+                p.text_at = 1
+            }
+            if p.tokenizer.data.len() > 0 {
+                p.skip_newline = false
+            }
+            for p.text_at < p.tokenizer.data.len() {
+                p->handle(mut d, kind)
+            }
+        } else {
+            p.skip_newline = false
+            for !p->handle(mut d, kind) {}
+        }
+        if p.selects.len() > 0 {
+            p->mirror_options(mut d)
+        }
+        if p.coming != null {
+            return Step.Custom{ node: p.coming.node, stage: CustomStage.Made }
+        }
+        if p.script != 0 {
+            let node: NodeId = p.script
+            p.script = 0
+            return Step.Script{ node: node }
+        }
+    }
+    return Step.Done
+}
+
+// The next step of a custom element, whose script ran for the last one.
+fn (p: mut Parser)->bring(d: mut dom::Dom, coming: own Coming) Step {
+    let node: NodeId = coming.node
+    if coming.stage == CustomStage.Made {
+        // The constructor may listen for changes, so that these leave records.
+        for one in coming.attributes {
+            d->set_attribute_in(node, one.namespace, one.name, one.value.clone())
+        }
+        coming.stage = CustomStage.Filled
+        p.coming = own coming
+        return Step.Custom{ node: node, stage: CustomStage.Filled }
+    }
+    var place: Place = coming.place
+    if place.before != 0 && d.node(place.before).parent != place.parent {
+        place.before = 0
+    }
+    if !d.contains(node, place.parent) {
+        put(mut d, place, node)
+    }
+    return Step.Custom{ node: node, stage: CustomStage.Inserted }
+}
+
+// Takes `node` for the custom element that was just made: a constructor makes its own, and one that
+// fails leaves an element that is none. The one that the parser made is gone then.
+pub fn (p: mut Parser)->give(d: mut dom::Dom, node: dom::NodeId) {
+    if p.coming == null || p.coming.node == node {
+        return
+    }
+    let old: NodeId = p.coming.node
+    p.coming.node = node
+    for i in 0..<p.stack.len() {
+        if p.stack[i] == old {
+            p.stack[i] = node
+        }
+    }
+    let is_value: ?Atom = d.is_values.get(old)
+    if is_value != null {
+        d.is_values->put(node, is_value)
+    }
+    let form: ?NodeId = d.parser_forms.get(old)
+    if form != null {
+        d.parser_forms->put(node, form)
+    }
+    d->release(old)
+}
+
+// What the `is` of the tag of the element that waits says, 0 without one: which of the definitions
+// for its local name it is.
+pub fn (p: Parser).coming_is(d: dom::Dom) dom::Atom {
+    if p.coming == null {
+        return 0
+    }
+    for one in p.coming.attributes {
+        if one.name == IS && one.namespace == 0 {
+            return d.atoms.find(one.value)
+        }
+    }
+    return 0
+}
+
+// Whether the tag at hand is of an element that a script makes.
+fn (p: Parser).is_custom(d: dom::Dom) bool {
+    if p.customs.len() == 0 || p.context != 0 {
+        return false
+    }
+    let name: Atom = p.tokenizer.name
+    var known: bool = p.customs.get(name) == name
+    if !known {
+        let extended: ?String = p.said(IS)
+        known = extended != null && p.customs.get(d.atoms.find(extended)) == name
+    }
+    return known && !p.fills_template(d)
+}
+
+// Whether what is read now becomes the contents of a template. One that stands for a shadow root
+// has none.
+fn (p: Parser).fills_template(d: dom::Dom) bool {
+    for node in p.stack {
+        if d.is_html(node, TEMPLATE) {
+            let content: NodeId = d.node(node).content
+            if d.node(content).kind != dom::NodeKind.ShadowRoot {
+                return true
+            }
+        }
+    }
+    return false
+}
+
+// An attribute of the tag at hand.
+fn (p: Parser).said(name: Atom) ?String in p {
+    for one in p.tokenizer.attributes {
+        if one.name == name && one.namespace == 0 {
+            return one.value
+        }
+    }
+    return null
+}
+
+fn (p: mut Parser)->mirror_options(d: mut dom::Dom) {
+    for i in (0..<p.selects.len()).reversed() {
+        let mirror: Mirror = p.selects[i]
+        if p.stack.contains(mirror.select) {
+            continue
+        }
+        p.selects->remove_at(i)
+        let option: NodeId = chosen_option(d, mirror.select)
+        if option == 0 {
+            continue
+        }
+        var child: NodeId = d.node(option).first_child
+        for child != 0 {
+            let copy: NodeId = d->clone_node(child, d.node(mirror.content).document, true)
+            d->append(mirror.content, copy)
+            child = d.node(child).next
+        }
+    }
+}
+
+// The last option with `selected`, else the first that isn't disabled.
+fn chosen_option(d: dom::Dom, select: NodeId) NodeId {
+    var first: NodeId = 0
+    var chosen: NodeId = 0
+    var at: NodeId = d.next_in_tree(select, select)
+    for at != 0 {
+        if d.is_html(at, OPTION) {
+            if d.has_attribute(at, SELECTED) {
+                chosen = at
+            }
+            if first == 0 && !d.has_attribute(at, DISABLED) {
+                first = at
+            }
+        }
+        at = d.next_in_tree(at, select)
+    }
+    if chosen != 0 {
+        return chosen
+    }
+    return first
+}
+
+// ---- the stack -----------------------------------------------------------------------------
+
+fn (p: Parser).current() NodeId {
+    return p.stack.get_last() ?? 0
+}
+
+// The element that decides whether contents are foreign: the context at the bottom of a fragment.
+fn (p: Parser).adjusted_current() NodeId {
+    if p.context != 0 && p.stack.len() == 1 {
+        return p.context
+    }
+    return p.current()
+}
+
+fn (p: Parser).in_foreign(d: dom::Dom) bool {
+    let node: NodeId = p.adjusted_current()
+    return node != 0 && d.node(node).namespace != dom::Namespace.Html
+}
+
+fn (p: Parser).current_is(d: dom::Dom, name: Atom) bool {
+    return d.is_html(p.current(), name)
+}
+
+fn (p: mut Parser)->pop() NodeId {
+    return p.stack->pop() ?? 0
+}
+
+fn (p: mut Parser)->pop_until(d: dom::Dom, name: Atom) {
+    for let node = p.stack->pop() {
+        if d.is_html(node, name) {
+            return
+        }
+    }
+}
+
+fn (p: mut Parser)->pop_until_heading(d: dom::Dom) {
+    for let node = p.stack->pop() {
+        if d.node(node).namespace == dom::Namespace.Html && is_heading(d.node(node).name) {
+            return
+        }
+    }
+}
+
+fn is_heading(name: Atom) bool {
+    match name {
+        TAG_H1, TAG_H2, TAG_H3, TAG_H4, TAG_H5, TAG_H6 => return true
+        _ => return false
+    }
+}
+
+enum Scope implements std::Equality {
+    Default,
+    ListItem,
+    Button,
+    Table,
+}
+
+// Whether an element bounds a search for one in scope.
+fn ends_scope(node: dom::Node, scope: Scope) bool {
+    if scope == Scope.Table {
+        if node.namespace != dom::Namespace.Html {
+            return false
+        }
+        return node.name == HTML || node.name == TABLE || node.name == TEMPLATE
+    }
+    match node.namespace {
+        dom::Namespace.Html => {}
+        dom::Namespace.MathMl => {
+            match node.name {
+                MI, MO, MN, MS, MTEXT, ANNOTATION_XML => return true
+                _ => return false
+            }
+        }
+        dom::Namespace.Svg => {
+            match node.name {
+                CAMEL_FOREIGN_OBJECT, DESC, TITLE => return true
+                _ => return false
+            }
+        }
+        _ => return false
+    }
+    match node.name {
+        APPLET, CAPTION, HTML, TABLE, TD, TH, MARQUEE, OBJECT, TEMPLATE, SELECT => return true
+        OL, UL => return scope == Scope.ListItem
+        BUTTON => return scope == Scope.Button
+        _ => return false
+    }
+}
+
+fn (p: Parser).in_scope(d: dom::Dom, name: Atom, scope: Scope) bool {
+    for node in p.stack.reversed() {
+        if d.is_html(node, name) {
+            return true
+        }
+        if ends_scope(d.node(node), scope) {
+            return false
+        }
+    }
+    return false
+}
+
+fn (p: Parser).node_in_scope(d: dom::Dom, wanted: NodeId) bool {
+    for node in p.stack.reversed() {
+        if node == wanted {
+            return true
+        }
+        if ends_scope(d.node(node), Scope.Default) {
+            return false
+        }
+    }
+    return false
+}
+
+fn (p: Parser).has_open(d: dom::Dom, name: Atom) bool {
+    for node in p.stack {
+        if d.is_html(node, name) {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether what is read goes to a template, the context of a fragment included.
+fn (p: Parser).in_template_contents(d: dom::Dom) bool {
+    return p.has_open(d, TEMPLATE) || (p.context != 0 && d.is_html(p.context, TEMPLATE))
+}
+
+fn (p: mut Parser)->imply_end_tags(d: dom::Dom, except: Atom) {
+    for {
+        let node: dom::Node = d.node(p.current())
+        if node.namespace != dom::Namespace.Html || node.name == except {
+            return
+        }
+        match node.name {
+            DD, DT, LI, OPTGROUP, OPTION, TAG_P, RB, RP, RT, RTC => p.stack->pop()
+            _ => return
+        }
+    }
+}
+
+fn (p: mut Parser)->imply_all_end_tags(d: dom::Dom) {
+    for {
+        let node: dom::Node = d.node(p.current())
+        if node.namespace != dom::Namespace.Html {
+            return
+        }
+        match node.name {
+            CAPTION,
+            COLGROUP,
+            DD,
+            DT,
+            LI,
+            OPTGROUP,
+            OPTION,
+            TAG_P,
+            RB,
+            RP,
+            RT,
+            RTC,
+            TBODY,
+            TD,
+            TFOOT,
+            TH,
+            THEAD,
+            TR => p.stack->pop()
+            _ => return
+        }
+    }
+}
+
+fn (p: mut Parser)->close_p(d: dom::Dom) {
+    p->imply_end_tags(d, TAG_P)
+    p->pop_until(d, TAG_P)
+}
+
+fn (p: mut Parser)->close_p_in_button_scope(d: dom::Dom) {
+    if p.in_scope(d, TAG_P, Scope.Button) {
+        p->close_p(d)
+    }
+}
+
+// The elements that stop a search for a list item or an end tag's element.
+fn is_special(node: dom::Node) bool {
+    match node.namespace {
+        dom::Namespace.Html => {}
+        _ => return ends_scope(node, Scope.Default)
+    }
+    match node.name {
+        ADDRESS,
+        APPLET,
+        AREA,
+        ARTICLE,
+        ASIDE,
+        BASE,
+        BASEFONT,
+        BGSOUND,
+        BLOCKQUOTE,
+        BODY,
+        BR,
+        BUTTON,
+        CAPTION,
+        CENTER,
+        COL,
+        COLGROUP,
+        DD,
+        DETAILS,
+        DIR,
+        DIV,
+        DL,
+        DT,
+        EMBED,
+        FIELDSET,
+        FIGCAPTION,
+        FIGURE,
+        FOOTER,
+        FORM,
+        FRAME,
+        FRAMESET,
+        TAG_H1,
+        TAG_H2,
+        TAG_H3,
+        TAG_H4,
+        TAG_H5,
+        TAG_H6,
+        HEAD,
+        HEADER,
+        HGROUP,
+        HR,
+        HTML,
+        IFRAME,
+        IMG,
+        INPUT,
+        KEYGEN,
+        LI,
+        LINK,
+        LISTING,
+        MAIN,
+        MARQUEE,
+        MENU,
+        META,
+        NAV,
+        NOEMBED,
+        NOFRAMES,
+        NOSCRIPT,
+        OBJECT,
+        OL,
+        TAG_P,
+        PARAM,
+        PLAINTEXT,
+        PRE,
+        SCRIPT,
+        SEARCH,
+        SECTION,
+        SELECT,
+        SOURCE,
+        STYLE,
+        SUMMARY,
+        TABLE,
+        TBODY,
+        TD,
+        TEMPLATE,
+        TEXTAREA,
+        TFOOT,
+        TH,
+        THEAD,
+        TITLE,
+        TR,
+        TRACK,
+        UL,
+        WBR,
+        XMP => return true
+        _ => return false
+    }
+}
+
+// ---- putting nodes in place -------------------------------------------------------------------
+
+struct Place {
+    parent: NodeId,
+    before: NodeId,
+}
+
+// Where the next node goes; under foster parenting, before the table.
+fn (p: Parser).place(d: dom::Dom, override: NodeId) Place {
+    var target: NodeId = override
+    if target == 0 {
+        target = p.current()
+    }
+    if p.foster && d.node(target).namespace == dom::Namespace.Html {
+        match d.node(target).name {
+            TABLE, TBODY, TFOOT, THEAD, TR => return p.foster_place(d)
+            _ => {}
+        }
+    }
+    return inside(d, target)
+}
+
+fn inside(d: dom::Dom, target: NodeId) Place {
+    if d.node(target).content != 0 {
+        return Place{ parent: d.node(target).content, before: 0 }
+    }
+    return Place{ parent: target, before: 0 }
+}
+
+fn (p: Parser).foster_place(d: dom::Dom) Place {
+    for i in (0..<p.stack.len()).reversed() {
+        let node: NodeId = p.stack[i]
+        if d.is_html(node, TEMPLATE) {
+            return inside(d, node)
+        }
+        if d.is_html(node, TABLE) {
+            if d.node(node).parent != 0 {
+                return Place{ parent: d.node(node).parent, before: node }
+            }
+            return inside(d, p.stack[i - 1])
+        }
+    }
+    return inside(d, p.stack[0])
+}
+
+fn put(d: mut dom::Dom, place: Place, node: NodeId) {
+    // The constructor of a custom element can take the place it is for into its shadow tree: the
+    // element is left out then.
+    let it: dom::Node = d.node(node)
+    if (it.shadow != 0 || it.first_child != 0) && d.contains_deep(node, place.parent) {
+        return
+    }
+    d->insert(place.parent, node, place.before)
+}
+
+// Makes the element of the token at hand.
+fn (p: Parser).make_element(d: mut dom::Dom, namespace: dom::Namespace, parent: NodeId) NodeId {
+    let document: NodeId = d.node(parent).document
+    let node: NodeId = d->create_element(document, namespace, p.tokenizer.name)
+    d->give_attributes(node, p.tokenizer.attributes.clone())
+    if namespace == dom::Namespace.Html {
+        note_is(mut d, node, p.tokenizer.attributes)
+    }
+    return node
+}
+
+fn note_is(d: mut dom::Dom, node: NodeId, attributes: List<dom::Attribute>) {
+    for one in attributes {
+        if one.name == IS && one.namespace == 0 {
+            let name: Atom = d.atoms->intern(one.value)
+            d.is_values->put(node, name)
+        }
+    }
+}
+
+fn (p: mut Parser)->insert_foreign(d: mut dom::Dom, namespace: dom::Namespace) NodeId {
+    let place: Place = p.place(d, 0)
+    let is_custom: bool = namespace == dom::Namespace.Html && p.is_custom(d)
+    let node: NodeId
+    if is_custom {
+        node = d->create_element(d.node(place.parent).document, namespace, p.tokenizer.name)
+        note_is(mut d, node, p.tokenizer.attributes)
+    } else {
+        node = p.make_element(mut d, namespace, place.parent)
+    }
+    if (
+        p.form != 0
+        && namespace == dom::Namespace.Html
+        && is_form_member(p.tokenizer.name)
+        && d.root(p.form) == d.root(place.parent)
+        && p.said(FORM) == null
+    ) {
+        d.parser_forms->put(node, p.form)
+    }
+    if is_custom {
+        p.coming = Coming{
+            node: node,
+            stage: CustomStage.Made,
+            place: place,
+            attributes: p.tokenizer.attributes.clone(),
+        }
+    } else {
+        put(mut d, place, node)
+    }
+    p.stack->push(node)
+    return node
+}
+
+fn is_form_member(name: Atom) bool {
+    match name {
+        BUTTON, FIELDSET, INPUT, OBJECT, OUTPUT, SELECT, TEXTAREA, IMG => return true
+        _ => return false
+    }
+}
+
+fn (p: mut Parser)->insert_html(d: mut dom::Dom) NodeId {
+    return p->insert_foreign(mut d, dom::Namespace.Html)
+}
+
+// An element that holds nothing.
+fn (p: mut Parser)->insert_void(d: mut dom::Dom) {
+    p->insert_html(mut d)
+    p.stack->pop()
+}
+
+// An element no tag was read for.
+fn (p: mut Parser)->insert_named(d: mut dom::Dom, name: Atom) NodeId {
+    let place: Place = p.place(d, 0)
+    let document: NodeId = d.node(place.parent).document
+    let node: NodeId = d->create_element(document, dom::Namespace.Html, name)
+    put(mut d, place, node)
+    p.stack->push(node)
+    return node
+}
+
+fn (p: Parser).insert_text(d: mut dom::Dom, text: String) {
+    if text.len() == 0 {
+        return
+    }
+    let place: Place = p.place(d, 0)
+    if d.node(place.parent).kind == dom::NodeKind.Document {
+        return
+    }
+    let previous: NodeId
+    if place.before == 0 {
+        previous = d.node(place.parent).last_child
+    } else {
+        previous = d.node(place.before).previous
+    }
+    if d.node(previous).kind == dom::NodeKind.Text {
+        d->extend_text(previous, text)
+        return
+    }
+    let node: NodeId = d->create_text(d.node(place.parent).document, text.clone())
+    put(mut d, place, node)
+}
+
+fn (p: Parser).insert_comment(d: mut dom::Dom, parent: NodeId) {
+    let place: Place
+    if parent == 0 {
+        place = p.place(d, 0)
+    } else {
+        place = Place{ parent: parent, before: 0 }
+    }
+    let document: NodeId = d.node(place.parent).document
+    put(mut d, place, d->create_comment(document, p.tokenizer.data.clone()))
+}
+
+// ---- formatting elements ------------------------------------------------------------------------
+
+fn (p: mut Parser)->push_formatting(d: dom::Dom, node: NodeId) {
+    // At most three equal ones since the last marker.
+    var equal: usize = 0
+    var earliest: usize = 0
+    for i in (0..<p.formatting.len()).reversed() {
+        let entry: Formatting = p.formatting[i]
+        if entry.node == 0 {
+            break
+        }
+        if (
+            entry.name == p.tokenizer.name
+            && same_attributes(entry.attributes, p.tokenizer.attributes)
+        ) {
+            equal += 1
+            earliest = i
+        }
+    }
+    if equal >= 3 {
+        p.formatting->remove_at(earliest)
+    }
+    p.formatting->push(
+        Formatting{
+            node: node,
+            name: d.node(node).name,
+            attributes: p.tokenizer.attributes.clone(),
+        },
+    )
+}
+
+fn same_attributes(a: []dom::Attribute, b: []dom::Attribute) bool {
+    if a.len() != b.len() {
+        return false
+    }
+    for x in a {
+        let same: ?usize = b.index_where(fn(y: dom::Attribute) bool {
+            return y.name == x.name && y.value == x.value
+        })
+        if same == null {
+            return false
+        }
+    }
+    return true
+}
+
+fn (p: mut Parser)->push_marker() {
+    p.formatting->push(Formatting{ node: 0, name: 0, attributes: List<dom::Attribute>.new() })
+}
+
+fn (p: mut Parser)->clear_to_marker() {
+    for let entry = p.formatting->pop() {
+        if entry.node == 0 {
+            return
+        }
+    }
+}
+
+fn (p: mut Parser)->reconstruct(d: mut dom::Dom) {
+    let count: usize = p.formatting.len()
+    if count == 0 {
+        return
+    }
+    var at: usize = count
+    for at > 0 {
+        let entry: Formatting = p.formatting[at - 1]
+        if entry.node == 0 || p.stack.contains(entry.node) {
+            break
+        }
+        at -= 1
+    }
+    for i in at..<count {
+        let place: Place = p.place(d, 0)
+        let node: NodeId = p.clone_formatting(mut d, i, d.node(place.parent).document)
+        put(mut d, place, node)
+        p.stack->push(node)
+        p.formatting[i].node = node
+    }
+}
+
+fn (p: Parser).clone_formatting(d: mut dom::Dom, index: usize, document: NodeId) NodeId {
+    let entry: Formatting = p.formatting[index]
+    let node: NodeId = d->create_element(document, dom::Namespace.Html, entry.name)
+    d->give_attributes(node, entry.attributes.clone())
+    note_is(mut d, node, entry.attributes)
+    return node
+}
+
+fn (p: Parser).formatting_index(node: NodeId) ?usize {
+    return p.formatting.index_where(fn(entry: Formatting) bool {
+        return entry.node == node
+    })
+}
+
+// The adoption agency algorithm. False when the end tag is to be handled as any other.
+fn (p: mut Parser)->adopt_agency(d: mut dom::Dom, name: Atom) bool {
+    if p.current_is(d, name) && p.formatting_index(p.current()) == null {
+        p.stack->pop()
+        return true
+    }
+    for _ in 0..<8 {
+        var place: usize = p.formatting.len()
+        for place > 0 && p.formatting[place - 1].node != 0 && p.formatting[place - 1].name != name {
+            place -= 1
+        }
+        if place == 0 || p.formatting[place - 1].node == 0 {
+            return false
+        }
+        place -= 1
+        let element: NodeId = p.formatting[place].node
+        let open_at: ?usize = p.stack.index_of(element)
+        if open_at == null {
+            p.formatting->remove_at(place)
+            return true
+        }
+        if !p.node_in_scope(d, element) {
+            return true
+        }
+        var furthest_at: usize = open_at + 1
+        for furthest_at < p.stack.len() && !is_special(d.node(p.stack[furthest_at])) {
+            furthest_at += 1
+        }
+        if furthest_at == p.stack.len() {
+            p.stack->keep_first(open_at)
+            p.formatting->remove_at(place)
+            return true
+        }
+        let ancestor: NodeId = p.stack[open_at - 1]
+        let furthest: NodeId = p.stack[furthest_at]
+        var bookmark: usize = place
+        var last: NodeId = furthest
+        var node_at: usize = furthest_at
+        var inner: u32 = 0
+        for {
+            inner += 1
+            node_at -= 1
+            let node: NodeId = p.stack[node_at]
+            if node == element {
+                break
+            }
+            var listed: ?usize = p.formatting_index(node)
+            if inner > 3 && listed != null {
+                p.formatting->remove_at(listed)
+                if listed < bookmark {
+                    bookmark -= 1
+                }
+                listed = null
+            }
+            if listed == null {
+                p.stack->remove_at(node_at)
+                continue
+            }
+            let copy: NodeId = p.clone_formatting(mut d, listed, d.node(ancestor).document)
+            p.formatting[listed].node = copy
+            p.stack[node_at] = copy
+            if last == furthest {
+                bookmark = listed + 1
+            }
+            d->insert(copy, last, 0)
+            last = copy
+        }
+        let target: Place = p.place(d, ancestor)
+        if !d.contains_deep(last, target.parent) {
+            d->insert(target.parent, last, target.before)
+        }
+        let copy: NodeId = p.clone_formatting(
+            mut d,
+            p.formatting_index(element) ?? place,
+            d.node(furthest).document,
+        )
+        var child: NodeId = d.node(furthest).first_child
+        for child != 0 {
+            let next: NodeId = d.node(child).next
+            d->insert(copy, child, 0)
+            child = next
+        }
+        d->append(furthest, copy)
+        let old_at: usize = p.formatting_index(element) ?? place
+        var entry: Formatting = p.formatting->remove_at(old_at)
+        if old_at < bookmark {
+            bookmark -= 1
+        }
+        entry.node = copy
+        p.formatting->insert_at(bookmark, own entry)
+        let gone: ?usize = p.stack.index_of(element)
+        if gone != null {
+            p.stack->remove_at(gone)
+        }
+        let below: usize = p.stack.index_of(furthest) ?? (p.stack.len() - 1)
+        p.stack->insert_at(below + 1, copy)
+    }
+    return true
+}
+
+// An end tag with no rule of its own.
+fn (p: mut Parser)->close_any(d: dom::Dom, name: Atom) {
+    var at: usize = p.stack.len()
+    for at > 0 {
+        at -= 1
+        let node: NodeId = p.stack[at]
+        if d.is_html(node, name) {
+            p->imply_end_tags(d, name)
+            p.stack->keep_first(at)
+            return
+        }
+        if is_special(d.node(node)) {
+            return
+        }
+    }
+}
+
+fn (p: mut Parser)->reset_mode(d: dom::Dom) {
+    for i in (0..<p.stack.len()).reversed() {
+        var node: NodeId = p.stack[i]
+        let last: bool = i == 0
+        if last && p.context != 0 {
+            node = p.context
+        }
+        if d.node(node).namespace == dom::Namespace.Html {
+            match d.node(node).name {
+                TD, TH => {
+                    if !last {
+                        p.mode = Mode.InCell
+                        return
+                    }
+                }
+                TR => {
+                    p.mode = Mode.InRow
+                    return
+                }
+                TBODY, THEAD, TFOOT => {
+                    p.mode = Mode.InTableBody
+                    return
+                }
+                CAPTION => {
+                    p.mode = Mode.InCaption
+                    return
+                }
+                COLGROUP => {
+                    p.mode = Mode.InColumnGroup
+                    return
+                }
+                TABLE => {
+                    p.mode = Mode.InTable
+                    return
+                }
+                TEMPLATE => {
+                    p.mode = p.template_modes.get_last() ?? Mode.InBody
+                    return
+                }
+                HEAD => {
+                    if !last {
+                        p.mode = Mode.InHead
+                        return
+                    }
+                }
+                BODY => {
+                    p.mode = Mode.InBody
+                    return
+                }
+                FRAMESET => {
+                    p.mode = Mode.InFrameset
+                    return
+                }
+                HTML => {
+                    if p.head == 0 {
+                        p.mode = Mode.BeforeHead
+                    } else {
+                        p.mode = Mode.AfterHead
+                    }
+                    return
+                }
+                _ => {}
+            }
+        }
+        if last {
+            p.mode = Mode.InBody
+            return
+        }
+    }
+}
+
+// ---- dispatch ------------------------------------------------------------------------------------
+
+// Handles the token at hand, or a part of its text. False when it is to be handled again in the
+// mode now set.
+fn (p: mut Parser)->handle(d: mut dom::Dom, kind: TokenKind) bool {
+    if p.is_foreign_token(d, kind) {
+        return p->in_foreign_content(mut d, kind)
+    }
+    let mode: Mode = p.mode
+    return p->by_mode(mut d, kind, mode)
+}
+
+fn (p: Parser).is_foreign_token(d: dom::Dom, kind: TokenKind) bool {
+    let node: NodeId = p.adjusted_current()
+    if node == 0 || kind == TokenKind.End {
+        return false
+    }
+    let at: dom::Node = d.node(node)
+    if at.namespace == dom::Namespace.Html {
+        return false
+    }
+    let is_start: bool = kind == TokenKind.StartTag
+    if is_math_text_point(at) {
+        if kind == TokenKind.Text {
+            return false
+        }
+        if is_start && p.tokenizer.name != MGLYPH && p.tokenizer.name != MALIGNMARK {
+            return false
+        }
+    }
+    if (
+        at.namespace == dom::Namespace.MathMl
+        && at.name == ANNOTATION_XML
+        && is_start
+        && p.tokenizer.name == SVG
+    ) {
+        return false
+    }
+    if (is_start || kind == TokenKind.Text) && is_html_point(at) {
+        return false
+    }
+    return true
+}
+
+fn is_math_text_point(node: dom::Node) bool {
+    if node.namespace != dom::Namespace.MathMl {
+        return false
+    }
+    match node.name {
+        MI, MO, MN, MS, MTEXT => return true
+        _ => return false
+    }
+}
+
+fn is_html_point(node: dom::Node) bool {
+    if node.namespace == dom::Namespace.Svg {
+        match node.name {
+            CAMEL_FOREIGN_OBJECT, DESC, TITLE => return true
+            _ => return false
+        }
+    }
+    if node.namespace == dom::Namespace.MathMl && node.name == ANNOTATION_XML {
+        let encoding: String = node.attribute(ENCODING) ?? ""
+        return (
+            ascii::equal_ignore_case(encoding, "text/html")
+            || ascii::equal_ignore_case(encoding, "application/xhtml+xml")
+        )
+    }
+    return false
+}
+
+fn (p: mut Parser)->by_mode(d: mut dom::Dom, kind: TokenKind, mode: Mode) bool {
+    match mode {
+        Mode.Initial => return p->initial(mut d, kind)
+        Mode.BeforeHtml => return p->before_html(mut d, kind)
+        Mode.BeforeHead => return p->before_head(mut d, kind)
+        Mode.InHead => return p->in_head(mut d, kind)
+        Mode.InHeadNoscript => return p->in_head_noscript(mut d, kind)
+        Mode.AfterHead => return p->after_head(mut d, kind)
+        Mode.InBody => return p->in_body(mut d, kind)
+        Mode.Text => return p->in_text(mut d, kind)
+        Mode.InTable => return p->in_table(mut d, kind)
+        Mode.InTableText => return p->in_table_text(mut d, kind)
+        Mode.InCaption => return p->in_caption(mut d, kind)
+        Mode.InColumnGroup => return p->in_column_group(mut d, kind)
+        Mode.InTableBody => return p->in_table_body(mut d, kind)
+        Mode.InRow => return p->in_row(mut d, kind)
+        Mode.InCell => return p->in_cell(mut d, kind)
+        Mode.InTemplate => return p->in_template(mut d, kind)
+        Mode.AfterBody => return p->after_body(mut d, kind)
+        Mode.InFrameset => return p->in_frameset(mut d, kind)
+        Mode.AfterFrameset => return p->after_frameset(mut d, kind)
+        Mode.AfterAfterBody => return p->after_after_body(mut d, kind)
+        Mode.AfterAfterFrameset => return p->after_after_frameset(mut d, kind)
+    }
+}
+
+// Steps over the whitespace at hand and returns it.
+fn (p: mut Parser)->take_spaces() String {
+    let start: usize = p.text_at
+    var at: usize = start
+    for at < p.tokenizer.data.len() && dom::is_html_space(p.tokenizer.data[at]) {
+        at += 1
+    }
+    p.text_at = at
+    return p.tokenizer.data[start..<at].clone()
+}
+
+fn (p: mut Parser)->insert_spaces(d: mut dom::Dom) {
+    let text: String = p->take_spaces()
+    p.insert_text(mut d, text)
+}
+
+fn (p: Parser).text_done() bool {
+    return p.text_at >= p.tokenizer.data.len()
+}
+
+fn (p: mut Parser)->initial(d: mut dom::Dom, kind: TokenKind) bool {
+    match kind {
+        TokenKind.Text => {
+            p->take_spaces()
+            if p.text_done() {
+                return true
+            }
+        }
+        TokenKind.Comment => {
+            p.insert_comment(mut d, p.document)
+            return true
+        }
+        TokenKind.Doctype => {
+            p.read_doctype_token(mut d)
+            p.mode = Mode.BeforeHtml
+            return true
+        }
+        _ => {}
+    }
+    d.documents->at(p.document).quirks = dom::Quirks.Yes
+    p.mode = Mode.BeforeHtml
+    return false
+}
+
+fn (p: Parser).read_doctype_token(d: mut dom::Dom) {
+    let t: Tokenizer = p.tokenizer
+    let name: Atom
+    if t.has_name {
+        name = t.name
+    } else {
+        name = 0
+    }
+    let node: NodeId = d->create_doctype(p.document, name, t.public_id.clone(), t.system_id.clone())
+    d->append(p.document, node)
+    d.documents->at(p.document).quirks = quirks_of(d.atoms.text(name), t)
+}
+
+const QUIRKY_IDS: [55]String = [
+    "+//silmaril//dtd html pro v0r11 19970101//",
+    "-//as//dtd html 3.0 aswedit + extensions//",
+    "-//advasoft ltd//dtd html 3.0 aswedit + extensions//",
+    "-//ietf//dtd html 2.0 level 1//",
+    "-//ietf//dtd html 2.0 level 2//",
+    "-//ietf//dtd html 2.0 strict level 1//",
+    "-//ietf//dtd html 2.0 strict level 2//",
+    "-//ietf//dtd html 2.0 strict//",
+    "-//ietf//dtd html 2.0//",
+    "-//ietf//dtd html 2.1e//",
+    "-//ietf//dtd html 3.0//",
+    "-//ietf//dtd html 3.2 final//",
+    "-//ietf//dtd html 3.2//",
+    "-//ietf//dtd html 3//",
+    "-//ietf//dtd html level 0//",
+    "-//ietf//dtd html level 1//",
+    "-//ietf//dtd html level 2//",
+    "-//ietf//dtd html level 3//",
+    "-//ietf//dtd html strict level 0//",
+    "-//ietf//dtd html strict level 1//",
+    "-//ietf//dtd html strict level 2//",
+    "-//ietf//dtd html strict level 3//",
+    "-//ietf//dtd html strict//",
+    "-//ietf//dtd html//",
+    "-//metrius//dtd metrius presentational//",
+    "-//microsoft//dtd internet explorer 2.0 html strict//",
+    "-//microsoft//dtd internet explorer 2.0 html//",
+    "-//microsoft//dtd internet explorer 2.0 tables//",
+    "-//microsoft//dtd internet explorer 3.0 html strict//",
+    "-//microsoft//dtd internet explorer 3.0 html//",
+    "-//microsoft//dtd internet explorer 3.0 tables//",
+    "-//netscape comm. corp.//dtd html//",
+    "-//netscape comm. corp.//dtd strict html//",
+    "-//o'reilly and associates//dtd html 2.0//",
+    "-//o'reilly and associates//dtd html extended 1.0//",
+    "-//o'reilly and associates//dtd html extended relaxed 1.0//",
+    "-//sq//dtd html 2.0 hotmetal + extensions//",
+    "-//softquad software//dtd hotmetal pro 6.0::19990601::extensions to html 4.0//",
+    "-//softquad//dtd hotmetal pro 4.0::19971010::extensions to html 4.0//",
+    "-//spyglass//dtd html 2.0 extended//",
+    "-//sun microsystems corp.//dtd hotjava html//",
+    "-//sun microsystems corp.//dtd hotjava strict html//",
+    "-//w3c//dtd html 3 1995-03-24//",
+    "-//w3c//dtd html 3.2 draft//",
+    "-//w3c//dtd html 3.2 final//",
+    "-//w3c//dtd html 3.2//",
+    "-//w3c//dtd html 3.2s draft//",
+    "-//w3c//dtd html 4.0 frameset//",
+    "-//w3c//dtd html 4.0 transitional//",
+    "-//w3c//dtd html experimental 19960712//",
+    "-//w3c//dtd html experimental 970421//",
+    "-//w3c//dtd w3 html//",
+    "-//w3o//dtd w3 html 3.0//",
+    "-//webtechs//dtd mozilla html 2.0//",
+    "-//webtechs//dtd mozilla html//",
+]
+
+fn quirks_of(name: String, t: Tokenizer) dom::Quirks {
+    if t.force_quirks || name != "html" {
+        return dom::Quirks.Yes
+    }
+    let public_id: String = ascii::lower(t.public_id)
+    let system_id: String = ascii::lower(t.system_id)
+    if t.has_public {
+        match public_id {
+            "-//w3o//dtd w3 html strict 3.0//en//",
+            "-/w3c/dtd html 4.0 transitional/en",
+            "html" => return dom::Quirks.Yes
+            _ => {}
+        }
+        for prefix in QUIRKY_IDS {
+            if public_id.starts_with(prefix) {
+                return dom::Quirks.Yes
+            }
+        }
+    }
+    if system_id == "http://www.ibm.com/data/dtd/v11/ibmxhtml1-transitional.dtd" {
+        return dom::Quirks.Yes
+    }
+    if t.has_public {
+        if (
+            public_id.starts_with("-//w3c//dtd html 4.01 frameset//")
+            || public_id.starts_with("-//w3c//dtd html 4.01 transitional//")
+        ) {
+            if t.has_system {
+                return dom::Quirks.Limited
+            }
+            return dom::Quirks.Yes
+        }
+        if (
+            public_id.starts_with("-//w3c//dtd xhtml 1.0 frameset//")
+            || public_id.starts_with("-//w3c//dtd xhtml 1.0 transitional//")
+        ) {
+            return dom::Quirks.Limited
+        }
+    }
+    return dom::Quirks.No
+}
+
+fn (p: mut Parser)->before_html(d: mut dom::Dom, kind: TokenKind) bool {
+    match kind {
+        TokenKind.Doctype => return true
+        TokenKind.Comment => {
+            p.insert_comment(mut d, p.document)
+            return true
+        }
+        TokenKind.Text => {
+            p->take_spaces()
+            if p.text_done() {
+                return true
+            }
+        }
+        TokenKind.StartTag => {
+            if p.tokenizer.name == HTML {
+                let node: NodeId = p.make_element(mut d, dom::Namespace.Html, p.document)
+                d->append(p.document, node)
+                p.stack->push(node)
+                p.mode = Mode.BeforeHead
+                return true
+            }
+        }
+        TokenKind.EndTag => {
+            match p.tokenizer.name {
+                HEAD, BODY, HTML, BR => {}
+                _ => return true
+            }
+        }
+        _ => {}
+    }
+    let node: NodeId = d->create_element(p.document, dom::Namespace.Html, HTML)
+    d->append(p.document, node)
+    p.stack->push(node)
+    p.mode = Mode.BeforeHead
+    return false
+}
+
+fn (p: mut Parser)->before_head(d: mut dom::Dom, kind: TokenKind) bool {
+    match kind {
+        TokenKind.Doctype => return true
+        TokenKind.Comment => {
+            p.insert_comment(mut d, 0)
+            return true
+        }
+        TokenKind.Text => {
+            p->take_spaces()
+            if p.text_done() {
+                return true
+            }
+        }
+        TokenKind.StartTag => {
+            if p.tokenizer.name == HTML {
+                return p->in_body(mut d, kind)
+            }
+            if p.tokenizer.name == HEAD {
+                p.head = p->insert_html(mut d)
+                p.mode = Mode.InHead
+                return true
+            }
+        }
+        TokenKind.EndTag => {
+            match p.tokenizer.name {
+                HEAD, BODY, HTML, BR => {}
+                _ => return true
+            }
+        }
+        _ => {}
+    }
+    p.head = p->insert_named(mut d, HEAD)
+    p.mode = Mode.InHead
+    return false
+}
+
+fn (p: mut Parser)->raw_text(d: mut dom::Dom, mode: ContentMode) {
+    p->insert_html(mut d)
+    p.tokenizer.mode = mode
+    p.original_mode = p.mode
+    p.mode = Mode.Text
+}
+
+fn (p: mut Parser)->in_head(d: mut dom::Dom, kind: TokenKind) bool {
+    match kind {
+        TokenKind.Doctype => return true
+        TokenKind.Comment => {
+            p.insert_comment(mut d, 0)
+            return true
+        }
+        TokenKind.Text => {
+            p->insert_spaces(mut d)
+            if p.text_done() {
+                return true
+            }
+        }
+        TokenKind.StartTag => {
+            match p.tokenizer.name {
+                HTML => return p->in_body(mut d, kind)
+                BASE, BASEFONT, BGSOUND, LINK, META => {
+                    p->insert_void(mut d)
+                    return true
+                }
+                TITLE => {
+                    p->raw_text(mut d, ContentMode.Rcdata)
+                    return true
+                }
+                NOSCRIPT => {
+                    if p.scripting {
+                        p->raw_text(mut d, ContentMode.Rawtext)
+                    } else {
+                        p->insert_html(mut d)
+                        p.mode = Mode.InHeadNoscript
+                    }
+                    return true
+                }
+                NOFRAMES, STYLE => {
+                    p->raw_text(mut d, ContentMode.Rawtext)
+                    return true
+                }
+                SCRIPT => {
+                    p.tokenizer.escape = 0
+                    p->raw_text(mut d, ContentMode.ScriptData)
+                    return true
+                }
+                HEAD => return true
+                TEMPLATE => {
+                    p->open_template(mut d)
+                    return true
+                }
+                _ => {}
+            }
+        }
+        TokenKind.EndTag => {
+            match p.tokenizer.name {
+                HEAD => {
+                    p.stack->pop()
+                    p.mode = Mode.AfterHead
+                    return true
+                }
+                BODY, HTML, BR => {}
+                TEMPLATE => {
+                    p->close_template(d)
+                    return true
+                }
+                _ => return true
+            }
+        }
+        _ => {}
+    }
+    p.stack->pop()
+    p.mode = Mode.AfterHead
+    return false
+}
+
+fn (p: mut Parser)->open_template(d: mut dom::Dom) {
+    p->push_marker()
+    p.mode = Mode.InTemplate
+    p.template_modes->push(Mode.InTemplate)
+    let root_mode: ?String = p.shadow_mode()
+    let host: NodeId = p.adjusted_current()
+    if (
+        root_mode == null
+        || !p.declarative_shadow
+        || p.stack.len() < 2
+        || !can_host(d, host)
+        || d.node(host).shadow != 0
+    ) {
+        p->insert_html(mut d)
+        return
+    }
+    let info = dom::ShadowInfo{
+        open: root_mode == "open",
+        delegates_focus: p.has_token_attribute(SHADOWROOTDELEGATESFOCUS),
+        manual_slots: false,
+        clonable: p.has_token_attribute(SHADOWROOTCLONABLE),
+        serializable: p.has_token_attribute(SHADOWROOTSERIALIZABLE),
+    }
+    // The template is on the stack only: what it holds goes to the shadow root.
+    let node: NodeId = p.make_element(mut d, dom::Namespace.Html, host)
+    let content: NodeId = d.node(node).content
+    let root: ?NodeId = d->attach_shadow(host, info)
+    if root != null {
+        d->release(content)
+        d->edit(node).content = root
+    }
+    p.stack->push(node)
+}
+
+fn (p: Parser).has_token_attribute(name: Atom) bool {
+    for attribute in p.tokenizer.attributes {
+        if attribute.name == name {
+            return true
+        }
+    }
+    return false
+}
+
+// `open` or `closed` of a `shadowrootmode` attribute.
+fn (p: Parser).shadow_mode() ?String {
+    for attribute in p.tokenizer.attributes {
+        if attribute.name == SHADOWROOTMODE {
+            let value: String = ascii::lower(attribute.value)
+            if value == "open" || value == "closed" {
+                return value
+            }
+        }
+    }
+    return null
+}
+
+pub fn can_host(d: dom::Dom, node: dom::NodeId) bool {
+    if d.node(node).namespace != dom::Namespace.Html {
+        return false
+    }
+    match d.node(node).name {
+        ARTICLE,
+        ASIDE,
+        BLOCKQUOTE,
+        BODY,
+        DIV,
+        FOOTER,
+        TAG_H1,
+        TAG_H2,
+        TAG_H3,
+        TAG_H4,
+        TAG_H5,
+        TAG_H6,
+        HEADER,
+        MAIN,
+        NAV,
+        TAG_P,
+        SECTION,
+        SPAN => return true
+        _ => return is_custom_name(d.name_text(node))
+    }
+}
+
+// Whether a name may be a custom element's.
+pub fn is_custom_name(name: String) bool {
+    if name.len() == 0 || !ascii::is_letter(name[0]) || !name.contains("-") {
+        return false
+    }
+    match name {
+        "annotation-xml",
+        "color-profile",
+        "font-face",
+        "font-face-src",
+        "font-face-uri",
+        "font-face-format",
+        "font-face-name",
+        "missing-glyph" => return false
+        _ => {}
+    }
+    for b in name.bytes() {
+        if (b >= 'A' && b <= 'Z') || b == 0 || b == '/' || b == '>' || dom::is_html_space(b) {
+            return false
+        }
+    }
+    return true
+}
+
+fn (p: mut Parser)->close_template(d: dom::Dom) {
+    if !p.has_open(d, TEMPLATE) {
+        return
+    }
+    p->imply_all_end_tags(d)
+    p->pop_until(d, TEMPLATE)
+    p->clear_to_marker()
+    p.template_modes->pop()
+    p->reset_mode(d)
+}
+
+fn (p: mut Parser)->in_head_noscript(d: mut dom::Dom, kind: TokenKind) bool {
+    match kind {
+        TokenKind.Doctype => return true
+        TokenKind.Comment => return p->in_head(mut d, kind)
+        TokenKind.Text => {
+            p->insert_spaces(mut d)
+            if p.text_done() {
+                return true
+            }
+        }
+        TokenKind.StartTag => {
+            match p.tokenizer.name {
+                HTML => return p->in_body(mut d, kind)
+                BASEFONT, BGSOUND, LINK, META, NOFRAMES, STYLE => return p->in_head(mut d, kind)
+                HEAD, NOSCRIPT => return true
+                _ => {}
+            }
+        }
+        TokenKind.EndTag => {
+            match p.tokenizer.name {
+                NOSCRIPT => {
+                    p.stack->pop()
+                    p.mode = Mode.InHead
+                    return true
+                }
+                BR => {}
+                _ => return true
+            }
+        }
+        _ => {}
+    }
+    p.stack->pop()
+    p.mode = Mode.InHead
+    return false
+}
+
+fn (p: mut Parser)->after_head(d: mut dom::Dom, kind: TokenKind) bool {
+    match kind {
+        TokenKind.Doctype => return true
+        TokenKind.Comment => {
+            p.insert_comment(mut d, 0)
+            return true
+        }
+        TokenKind.Text => {
+            p->insert_spaces(mut d)
+            if p.text_done() {
+                return true
+            }
+        }
+        TokenKind.StartTag => {
+            match p.tokenizer.name {
+                HTML => return p->in_body(mut d, kind)
+                BODY => {
+                    p->insert_html(mut d)
+                    p.frameset_ok = false
+                    p.mode = Mode.InBody
+                    return true
+                }
+                FRAMESET => {
+                    p->insert_html(mut d)
+                    p.mode = Mode.InFrameset
+                    return true
+                }
+                BASE, BASEFONT, BGSOUND, LINK, META, NOFRAMES, SCRIPT, STYLE, TEMPLATE, TITLE => {
+                    p.stack->push(p.head)
+                    let head: NodeId = p.head
+                    p->in_head(mut d, kind)
+                    let at: ?usize = p.stack.index_of(head)
+                    if at != null {
+                        p.stack->remove_at(at)
+                    }
+                    return true
+                }
+                HEAD => return true
+                _ => {}
+            }
+        }
+        TokenKind.EndTag => {
+            match p.tokenizer.name {
+                TEMPLATE => return p->in_head(mut d, kind)
+                BODY, HTML, BR => {}
+                _ => return true
+            }
+        }
+        _ => {}
+    }
+    p->insert_named(mut d, BODY)
+    p.mode = Mode.InBody
+    return false
+}
+
+fn (p: mut Parser)->in_text(d: mut dom::Dom, kind: TokenKind) bool {
+    match kind {
+        TokenKind.Text => {
+            let text: String = p.tokenizer.data[p.text_at..].clone()
+            p.text_at = p.tokenizer.data.len()
+            p.insert_text(mut d, text)
+            return true
+        }
+        TokenKind.EndTag => {
+            let node: NodeId = p->pop()
+            p.mode = p.original_mode
+            if d.node(node).name == SCRIPT {
+                p.script = node
+            }
+            return true
+        }
+        _ => {
+            p.stack->pop()
+            p.mode = p.original_mode
+            return false
+        }
+    }
+}
+
+fn (p: mut Parser)->stop() bool {
+    p.stopped = true
+    p.stack->clear()
+    return true
+}

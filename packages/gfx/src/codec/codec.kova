@@ -1,0 +1,345 @@
+// Picture files. Pixels are premultiplied, red in the lowest byte.
+
+import std
+import std::math
+
+pub enum Format implements std::Equality {
+    Png,
+    Jpeg,
+    Gif,
+    WebP,
+    Bmp,
+    Ico,
+}
+
+pub struct Picture {
+    pub width: u32,
+    pub height: u32,
+    pub pixels: List<u32>,
+}
+
+// What a file says at its start.
+pub struct Header {
+    pub width: u32,
+    pub height: u32,
+    pub format: Format,
+    // EXIF's: 1 is upright, 6 is to be turned a quarter clockwise, and so on. The pixels are never
+    // turned.
+    pub orientation: u8,
+    pub frames: u32,
+    // How often an animation plays, 0 for ever.
+    pub plays: u32,
+}
+
+pub struct Frame {
+    pub picture: Picture,
+    // How long it shows, in ms.
+    pub delay: u32,
+}
+
+// Larger pictures are taken for broken ones.
+const MOST_PIXELS: u64 = 1 << 28
+
+fn size_is_fine(width: u32, height: u32) bool {
+    return width > 0 && height > 0 && u64(width) * u64(height) <= MOST_PIXELS
+}
+
+fn be16(b: []u8, at: usize) u32 {
+    if at + 2 > b.len() {
+        return 0
+    }
+    return (u32(b[at]) << 8) | u32(b[at + 1])
+}
+
+fn be32(b: []u8, at: usize) u32 {
+    return (be16(b, at) << 16) | be16(b, at + 2)
+}
+
+fn le16(b: []u8, at: usize) u32 {
+    if at + 2 > b.len() {
+        return 0
+    }
+    return (u32(b[at + 1]) << 8) | u32(b[at])
+}
+
+fn le32(b: []u8, at: usize) u32 {
+    return (le16(b, at + 2) << 16) | le16(b, at)
+}
+
+// Tables are written down as hexadecimal digits: anything else would take a line for each number.
+fn from_hex(lines: []String) List<u8> {
+    var out = List<u8>.new()
+    for line in lines {
+        let digits: []u8 = line.bytes()
+        for i in 0..<(digits.len() / 2) {
+            out->push((hex_digit(digits[i * 2]) << 4) | hex_digit(digits[i * 2 + 1]))
+        }
+    }
+    return out
+}
+
+fn hex_digit(b: u8) u8 {
+    if b >= 0x61 {
+        return b - 0x61 + 10
+    }
+    return b - 0x30
+}
+
+fn rgba(r: u8, g: u8, b: u8, a: u8) u32 {
+    return u32(r) | (u32(g) << 8) | (u32(b) << 16) | (u32(a) << 24)
+}
+
+// Colours times their alpha, rounded.
+fn premultiplied(p: u32) u32 {
+    let a: u32 = p >> 24
+    if a == 255 {
+        return p
+    }
+    let even: u32 = (p & 0x00FF00FF) *% a +% 0x00800080
+    let green: u32 = ((p >> 8) & 0xFF) * a + 128
+    let low: u32 = ((even +% ((even >> 8) & 0x00FF00FF)) >> 8) & 0x00FF00FF
+    return low | ((green + (green >> 8)) & 0xFF00) | (a << 24)
+}
+
+// Back to colours without their alpha.
+fn divided(p: u32) u32 {
+    let a: u32 = p >> 24
+    if a == 255 {
+        return p
+    }
+    if a == 0 {
+        return 0
+    }
+    let half: u32 = a / 2
+    let r: u32 = math::min(((p & 0xFF) * 255 + half) / a, 255)
+    let g: u32 = math::min((((p >> 8) & 0xFF) * 255 + half) / a, 255)
+    let b: u32 = math::min((((p >> 16) & 0xFF) * 255 + half) / a, 255)
+    return r | (g << 8) | (b << 16) | (a << 24)
+}
+
+fn is_opaque(pixels: []u32) bool {
+    var i: usize = 0
+    let limit: u32x8 = u32x8.filled(0xFF000000)
+    for i + 8 <= pixels.len() {
+        if u32x8.load(pixels[i..<(i + 8)]).min() < 0xFF000000 {
+            return false
+        }
+        i += 8
+    }
+    for k in i..<pixels.len() {
+        if pixels[k] < limit.min() {
+            return false
+        }
+    }
+    return true
+}
+
+// What becomes of a frame before the next one shows.
+enum Dispose implements std::Equality {
+    Keep,
+    Clear,
+    Restore,
+}
+
+// The whole of an animation, on which its frames are laid.
+struct Canvas {
+    width: u32,
+    height: u32,
+    pixels: List<u32>,
+}
+
+fn Canvas.new(width: u32, height: u32) Canvas {
+    return Canvas{
+        width: width,
+        height: height,
+        pixels: List<u32>.filled(usize(width) * usize(height), 0),
+    }
+}
+
+fn (c: Canvas).now() Picture {
+    return Picture{ width: c.width, height: c.height, pixels: c.pixels.clone() }
+}
+
+// How many whole pictures fit into half a gigabyte: an animation ends there.
+fn (c: Canvas).most_frames(most: usize) usize {
+    return math::min(most, math::max((1 << 27) / math::max(c.pixels.len(), 1), 1))
+}
+
+fn (c: Canvas).holds(x: u32, y: u32, width: u32, height: u32) bool {
+    return (
+        width > 0
+        && height > 0
+        && u64(x) + u64(width) <= u64(c.width)
+        && u64(y) + u64(height) <= u64(c.height)
+    )
+}
+
+// Lays a frame down and gives what shows then. The caller checked that it fits.
+fn (c: mut Canvas)->show(top: Picture, x: u32, y: u32, over: bool, dispose: Dispose) Picture {
+    let before: List<u32> = c.pixels.clone()
+    for row in 0..<top.height {
+        let from: usize = usize(row) * usize(top.width)
+        let to: usize = usize(y + row) * usize(c.width) + usize(x)
+        for i in 0..<usize(top.width) {
+            let p: u32 = top.pixels[from + i]
+            if !over || (p >> 24) == 255 {
+                c.pixels[to + i] = p
+            } else if (p >> 24) != 0 {
+                c.pixels[to + i] = p +% faded(c.pixels[to + i], 255 - (p >> 24))
+            }
+        }
+    }
+    let shown: Picture = c.now()
+    if dispose == Dispose.Restore {
+        c.pixels = own before
+    } else if dispose == Dispose.Clear {
+        for row in 0..<top.height {
+            let to: usize = usize(y + row) * usize(c.width) + usize(x)
+            for i in 0..<usize(top.width) {
+                c.pixels[to + i] = 0
+            }
+        }
+    }
+    return shown
+}
+
+fn faded(p: u32, by: u32) u32 {
+    let even: u32 = (p & 0x00FF00FF) *% by +% 0x00800080
+    let odd: u32 = ((p >> 8) & 0x00FF00FF) *% by +% 0x00800080
+    let low: u32 = ((even +% ((even >> 8) & 0x00FF00FF)) >> 8) & 0x00FF00FF
+    return low | ((odd +% ((odd >> 8) & 0x00FF00FF)) & 0xFF00FF00)
+}
+
+// The orientation in EXIF data, from its TIFF header on; 1 when it says nothing.
+fn read_orientation(b: []u8) u8 {
+    let little: bool = b.len() > 2 && b[0] == 0x49
+    let first: usize
+    if little {
+        first = usize(le32(b, 4))
+    } else {
+        first = usize(be32(b, 4))
+    }
+    let count: usize
+    if little {
+        count = usize(le16(b, first))
+    } else {
+        count = usize(be16(b, first))
+    }
+    for i in 0..<count {
+        let at: usize = first + 2 + i * 12
+        if at + 12 > b.len() {
+            break
+        }
+        let tag: u32
+        let value: u32
+        if little {
+            tag = le16(b, at)
+            value = le16(b, at + 8)
+        } else {
+            tag = be16(b, at)
+            value = be16(b, at + 8)
+        }
+        if tag == 0x0112 && value >= 1 && value <= 8 {
+            return u8(value)
+        }
+    }
+    return 1
+}
+
+pub fn read_header(bytes: []u8) ?Header {
+    if is_png(bytes) {
+        let file: ?PngFile = read_png(bytes)
+        if file == null {
+            return null
+        }
+        let frames: u32
+        if file.animated {
+            frames = math::max(u32(file.frames.len()), 1)
+        } else {
+            frames = 1
+        }
+        return Header{
+            width: file.info.width,
+            height: file.info.height,
+            format: Format.Png,
+            orientation: file.orientation,
+            frames: frames,
+            plays: file.plays,
+        }
+    }
+    if is_jpeg(bytes) {
+        let file: ?JpegFile = read_jpeg(bytes, false)
+        if file == null {
+            return null
+        }
+        return Header{
+            width: file.width,
+            height: file.height,
+            format: Format.Jpeg,
+            orientation: file.orientation,
+            frames: 1,
+            plays: 1,
+        }
+    }
+    if is_webp(bytes) {
+        return webp_header(bytes)
+    }
+    if is_gif(bytes) {
+        return gif_header(bytes)
+    }
+    if is_bmp(bytes) {
+        return bmp_header(bytes)
+    }
+    if is_ico(bytes) {
+        return ico_header(bytes)
+    }
+    return null
+}
+
+// The first picture of a file; null when it isn't one of the formats or is broken from the start.
+// What a broken file still has shows, the rest is transparent.
+pub fn decode(bytes: []u8) ?Picture {
+    if is_png(bytes) {
+        return decode_png(bytes)
+    }
+    if is_jpeg(bytes) {
+        return decode_jpeg(bytes)
+    }
+    if is_webp(bytes) {
+        return decode_webp(bytes)
+    }
+    if is_gif(bytes) {
+        let frames: ?List<Frame> = gif_frames(bytes, 1)
+        if frames == null || frames.len() == 0 {
+            return null
+        }
+        return frames[0].picture.clone()
+    }
+    if is_bmp(bytes) {
+        return decode_bmp(bytes)
+    }
+    if is_ico(bytes) {
+        return decode_ico(bytes)
+    }
+    return null
+}
+
+// All pictures of an animation, each whole.
+pub fn decode_frames(bytes: []u8) ?List<Frame> {
+    if is_png(bytes) {
+        return png_frames(bytes)
+    }
+    if is_webp(bytes) {
+        return webp_frames(bytes)
+    }
+    if is_gif(bytes) {
+        return gif_frames(bytes, usize.MAX)
+    }
+    let still: ?Picture = decode(bytes)
+    if still == null {
+        return null
+    }
+    var out = List<Frame>.new()
+    out->push(Frame{ picture: own still, delay: 0 })
+    return out
+}

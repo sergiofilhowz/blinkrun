@@ -1,0 +1,310 @@
+import dom
+
+// Nodes as XML text, for `XMLSerializer` and the markup of XML documents: the algorithms of "DOM
+// Parsing and Serialization", with what Chromium does where it differs.
+
+// A prefix and what it stands for, from its element down. The last one of a prefix counts.
+struct SpaceInUse {
+    prefix: u32,
+    address: u32,
+}
+
+struct XmlWriter {
+    out: String,
+    spaces: List<SpaceInUse>,
+    // Of `ns1`, `ns2` …, which attributes without a prefix get.
+    made: u32,
+    html: u32,
+    xml: u32,
+    xmlns: u32,
+}
+
+fn (w: XmlWriter).address_of(prefix: u32) ?u32 {
+    for i in (0..<w.spaces.len()).reversed() {
+        if w.spaces[i].prefix == prefix {
+            return w.spaces[i].address
+        }
+    }
+    return null
+}
+
+// A prefix that stands for `address` here: `wanted`, if it does, or the last one that still does.
+fn (w: XmlWriter).prefix_for(address: u32, wanted: u32) u32 {
+    if wanted != 0 && w.address_of(wanted) == address {
+        return wanted
+    }
+    for i in (0..<w.spaces.len()).reversed() {
+        let prefix: u32 = w.spaces[i].prefix
+        if prefix != 0 && w.spaces[i].address == address && w.address_of(prefix) == address {
+            return prefix
+        }
+    }
+    return 0
+}
+
+fn (p: mut Page)->xml_text(node: u32, with_self: bool) String {
+    var w = XmlWriter{
+        out: "",
+        spaces: List<SpaceInUse>.new(),
+        made: 0,
+        html: p.dom.atoms->intern("http://www.w3.org/1999/xhtml"),
+        xml: p.dom.atoms->intern(XML_SPACE),
+        xmlns: p.dom.atoms->intern(XMLNS_SPACE),
+    }
+    let xml: u32 = p.dom.atoms->intern("xml")
+    w.spaces->push(SpaceInUse{ prefix: xml, address: w.xml })
+    if with_self {
+        p->write_xml(mut w, node, 0)
+    } else {
+        p->write_xml_children(mut w, node, 0)
+    }
+    return w.out.clone()
+}
+
+fn (p: mut Page)->write_xml(w: mut XmlWriter, node: u32, space: u32) {
+    match p.dom.node(node).kind {
+        dom::NodeKind.Text => append_xml_text(mut w.out, p.dom.node(node).data, false)
+        dom::NodeKind.CdataSection => w.out->append("<![CDATA[${p.dom.node(node).data}]]>")
+        dom::NodeKind.Comment => w.out->append("<!--${p.dom.node(node).data}-->")
+        dom::NodeKind.ProcessingInstruction => {
+            w.out->append("<?${p.dom.name_text(node)} ${p.dom.node(node).data}?>")
+        }
+        dom::NodeKind.DocumentType => p.write_xml_doctype(mut w, node)
+        dom::NodeKind.Element => p->write_xml_element(mut w, node, space)
+        dom::NodeKind.Document => {
+            let state: ?DocumentState = p.documents.get(node)
+            if state != null && state.is_declared {
+                w.out->append("<?xml version=\"1.0\"")
+                if state.encoding != null {
+                    w.out->append(" encoding=\"${state.encoding}\"")
+                }
+                match state.standalone {
+                    Standalone.Yes => w.out->append(" standalone=\"yes\"")
+                    Standalone.No => w.out->append(" standalone=\"no\"")
+                    _ => {}
+                }
+                w.out->append("?>")
+            }
+            p->write_xml_children(mut w, node, space)
+        }
+        _ => p->write_xml_children(mut w, node, space)
+    }
+}
+
+fn (p: Page).write_xml_doctype(w: mut XmlWriter, node: u32) {
+    w.out->append("<!DOCTYPE ${p.dom.name_text(node)}")
+    let info: ?dom::DoctypeInfo = p.dom.doctypes.get(node)
+    if info != null && info.public_id != "" {
+        w.out->append(" PUBLIC \"${info.public_id}\" \"${info.system_id}\"")
+    } else if info != null && info.system_id != "" {
+        w.out->append(" SYSTEM \"${info.system_id}\"")
+    }
+    w.out->append(">")
+}
+
+fn (p: mut Page)->write_xml_children(w: mut XmlWriter, node: u32, space: u32) {
+    var child: u32 = p.dom.node(node).first_child
+    if p.dom.node(node).content != 0 {
+        child = p.dom.node(p.dom.node(node).content).first_child
+    }
+    for child != 0 {
+        p->write_xml(mut w, child, space)
+        child = p.dom.node(child).next
+    }
+}
+
+// `space` is the default namespace around the element.
+fn (p: mut Page)->write_xml_element(w: mut XmlWriter, node: u32, space: u32) {
+    let before: usize = w.spaces.len()
+    let address: u32 = p->space_atom(p.element_namespace_uri(node))
+    let prefix: u32 = p->space_atom(p.element_prefix(node))
+    // What `xmlns` itself says here, if it is there.
+    var own_default: ?u32 = null
+    for i in 0..<p.dom.node(node).attributes.len() {
+        let one: dom::Attribute = p.dom.node(node).attributes[i].clone()
+        if one.namespace != w.xmlns {
+            continue
+        }
+        let name: String = p.dom.atoms.text(one.name)
+        if name == "xmlns" {
+            own_default = p->space_atom(one.value.clone())
+        } else if name.starts_with("xmlns:") {
+            let declared: u32 = p.dom.atoms->intern(p.dom.atoms.text(one.name)[6..].clone())
+            w.spaces->push(
+                SpaceInUse{ prefix: declared, address: p->space_atom(one.value.clone()) },
+            )
+        }
+    }
+    var inner: u32 = space
+    var skips_default = false
+    var name: String = p.dom.name_text(node).clone()
+    if address == space {
+        skips_default = own_default != null && own_default != address
+        if address == w.xml {
+            name = "xml:${name}"
+        }
+        w.out->append("<${name}")
+    } else {
+        var used: u32 = w.prefix_for(address, prefix)
+        // One that says itself which space it is in keeps its name as it is.
+        let is_plain: bool = prefix == 0 && own_default != null && own_default == address
+        if used != 0 && address != 0 && !is_plain {
+            name = "${p.dom.atoms.text(used)}:${name}"
+            w.out->append("<${name}")
+            inner = own_default ?? space
+        } else if prefix != 0 && address != 0 {
+            used = prefix
+            if w.is_declared(before, prefix) {
+                used = p->next_prefix(mut w)
+            }
+            w.spaces->push(SpaceInUse{ prefix: used, address: address })
+            name = "${p.dom.atoms.text(used)}:${name}"
+            w.out->append("<${name}")
+            p.write_xml_space(mut w, used, address)
+            inner = own_default ?? space
+        } else {
+            inner = address
+            w.out->append("<${name}")
+            if own_default == null || own_default != address {
+                skips_default = true
+                w.out->append(" xmlns=\"")
+                append_xml_text(mut w.out, p.dom.atoms.text(address), true)
+                w.out->append("\"")
+            }
+        }
+    }
+    p->write_xml_attributes(mut w, node, before, skips_default)
+    p->close_xml_element(mut w, node, address, name, inner)
+    w.spaces->keep_first(before)
+}
+
+fn (p: mut Page)->close_xml_element(
+    w: mut XmlWriter,
+    node: u32,
+    address: u32,
+    name: String,
+    inner: u32,
+) {
+    var is_empty: bool = p.dom.node(node).first_child == 0
+    if p.dom.node(node).content != 0 {
+        is_empty = p.dom.node(p.dom.node(node).content).first_child == 0
+    }
+    if is_empty && address != w.html {
+        w.out->append("/>")
+        return
+    }
+    if is_empty && is_void_name(p.dom.node(node).name) {
+        w.out->append(" />")
+        return
+    }
+    w.out->append(">")
+    p->write_xml_children(mut w, node, inner)
+    w.out->append("</${name}>")
+}
+
+// Whether the element whose prefixes begin at `first` declares this one.
+fn (w: XmlWriter).is_declared(first: usize, prefix: u32) bool {
+    for i in first..<w.spaces.len() {
+        if w.spaces[i].prefix == prefix {
+            return true
+        }
+    }
+    return false
+}
+
+fn (p: mut Page)->next_prefix(w: mut XmlWriter) u32 {
+    w.made += 1
+    return p.dom.atoms->intern("ns${w.made}")
+}
+
+fn (p: mut Page)->space_atom(address: ?String) u32 {
+    if address == null || address == "" {
+        return 0
+    }
+    return p.dom.atoms->intern(address)
+}
+
+fn (p: Page).write_xml_space(w: mut XmlWriter, prefix: u32, address: u32) {
+    w.out->append(" xmlns:${p.dom.atoms.text(prefix)}=\"")
+    append_xml_text(mut w.out, p.dom.atoms.text(address), true)
+    w.out->append("\"")
+}
+
+fn (p: mut Page)->write_xml_attributes(
+    w: mut XmlWriter,
+    node: u32,
+    before: usize,
+    skips_default: bool,
+) {
+    for i in 0..<p.dom.node(node).attributes.len() {
+        let one: dom::Attribute = p.dom.node(node).attributes[i].clone()
+        var name: String = p.dom.atoms.text(one.name).clone()
+        if one.namespace == w.xmlns {
+            if name == "xmlns" && skips_default {
+                continue
+            }
+        } else if one.namespace != 0 {
+            let colon: ?usize = name.index_of(":")
+            let prefix: u32
+            if colon == null {
+                prefix = 0
+            } else {
+                prefix = p.dom.atoms->intern(name[..<colon].clone())
+                name = name[(colon + 1)..].clone()
+            }
+            var used: u32 = w.prefix_for(one.namespace, prefix)
+            if used == 0 {
+                used = prefix
+                if prefix == 0 || w.is_declared(before, prefix) {
+                    used = p->next_prefix(mut w)
+                }
+                w.spaces->push(SpaceInUse{ prefix: used, address: one.namespace })
+                p.write_xml_space(mut w, used, one.namespace)
+            }
+            name = "${p.dom.atoms.text(used)}:${name}"
+        }
+        w.out->append(" ${name}=\"")
+        append_xml_text(mut w.out, one.value, true)
+        w.out->append("\"")
+    }
+}
+
+fn append_xml_text(out: mut String, text: String, quoted: bool) {
+    for b in text.bytes() {
+        match b {
+            '&' => out->append("&amp;")
+            '<' => out->append("&lt;")
+            '>' => out->append("&gt;")
+            '"', '\n', '\r', '\t' => {
+                if !quoted {
+                    out->push(b)
+                } else if b == '"' {
+                    out->append("&quot;")
+                } else {
+                    out->append("&#${b};")
+                }
+            }
+            _ => out->push(b)
+        }
+    }
+}
+
+fn is_void_name(name: u32) bool {
+    match name {
+        TAG_AREA,
+        TAG_BASE,
+        TAG_BR,
+        TAG_COL,
+        TAG_EMBED,
+        TAG_HR,
+        TAG_IMG,
+        TAG_INPUT,
+        TAG_LINK,
+        TAG_META,
+        TAG_PARAM,
+        TAG_SOURCE,
+        TAG_TRACK,
+        TAG_WBR => return true
+        _ => return false
+    }
+}

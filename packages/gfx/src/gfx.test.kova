@@ -1,0 +1,119 @@
+// Widths and heights Chromium 145 gives in Playwright's image, from `oracle/text.py`. The fonts of
+// that image aren't in git: without them these tests have nothing to say.
+
+import gfx::shape
+import std
+import std::fs
+import std::math
+import std::testing
+
+const FONTS: String = "../../../fonts"
+
+// The width and height of a span and the height of its line, as `getBoundingClientRect` gives them.
+fn (fonts: mut FontSystem)->span(
+    font: String,
+    size: f32,
+    text: String,
+    options: TextOptions,
+) String {
+    let italic: bool
+    var weight: f32 = 400.0
+    var family: String = font.clone()
+    let cut: ?std::Cut = font.cut("/")
+    if cut != null {
+        family = cut.after.clone()
+        italic = cut.before == "italic"
+        if cut.before == "bold" {
+            weight = 700.0
+        }
+    } else {
+        italic = false
+    }
+    let set: FontSet = fonts->select([family], weight, italic, 100.0, "en")
+    let width: f32 = math::ceil(fonts->width(set, size, text, options) * 64.0) / 64.0
+    let m: Metrics = fonts->metrics(set, size)
+    return "${width} ${m.ascent + m.descent} ${m.line_spacing}"
+}
+
+test "texts are as wide and high as in Chromium" (io: std::Io) {
+    if try fs::stat(FONTS, io) == null {
+        return
+    }
+    var fonts = try FontSystem.open([FONTS], io)
+    let plain = TextOptions{ .. }
+    let rtl = TextOptions{ rtl: true, .. }
+    let spaced = TextOptions{ letter_spacing: 1.5, word_spacing: 3.0, .. }
+    let no_kerning = TextOptions{
+        features: fonts->features([shape::Feature{ tag: 0x6B65726E, value: 0 }]),
+        ..
+    }
+    testing::expect(fonts->span("Arial", 16.0, "Hello, World", plain) == "86.84375 17.0 18.0")
+    testing::expect(
+        fonts->span("bold/Arial", 13.3333, "AVATAR To Ty", plain) == "88.84375 15.0 15.0",
+    )
+    testing::expect(fonts->span("italic/serif", 18.0, "office fly", plain) == "62.484375 20.0 21.0")
+    testing::expect(fonts->span("monospace", 14.0, "let x = 1", plain) == "63.0 17.0 18.0")
+    testing::expect(fonts->span("Nope", 16.0, "Hello", plain) == "35.546875 17.0 18.0")
+    testing::expect(
+        fonts->span("system-ui", 12.5, "Olá, 漢字 mundo", plain) == "91.40625 16.0 17.0",
+    )
+    testing::expect(
+        fonts->span("Arial", 20.0, "a 😀 b 👨‍👩‍👧 c", plain)
+        == "104.484375 22.0 23.0",
+    )
+    testing::expect(fonts->span("Arial", 16.0, "سلام", rtl) == "25.0 17.0 18.0")
+    testing::expect(fonts->span("Arial", 16.0, "a office b", spaced) == "85.640625 17.0 18.0")
+    testing::expect(fonts->span("Arial", 16.0, "日本語かな", plain) == "80.0 17.0 18.0")
+    testing::expect(fonts->span("Arial", 16.0, "AVATAR", no_kerning) == "64.015625 17.0 18.0")
+}
+
+test "faces that are still loading" (io: std::Io) {
+    if try fs::stat(FONTS, io) == null {
+        return
+    }
+    var fonts = try FontSystem.open([FONTS], io)
+    let scope: u32 = fonts->add_scope()
+    let real: ?u32 = fonts.local_face("DejaVu Sans")
+    if real == null {
+        return
+    }
+    let latin = List<u32>.from([0, 0x7F])
+    var width: f32 = 0.0
+    for face in [PENDING_FACE + 7, real] {
+        fonts->clear_scope(scope)
+        for ranges in [latin, List<u32>.from([0x400, 0x4FF])] {
+            fonts->declare(
+                scope,
+                WebFace{
+                    family: "W",
+                    weight_from: 400.0,
+                    weight_to: 400.0,
+                    italic: false,
+                    stretch_from: 100.0,
+                    stretch_to: 100.0,
+                    ranges: ranges.clone(),
+                    face: face,
+                },
+            )
+        }
+        let set: FontSet = fonts->select_in(
+            scope,
+            ["W", "Arial"],
+            400.0,
+            false,
+            100.0,
+            "en",
+            [],
+            false,
+        )
+        width = fonts->width(set, 16.0, "Hello", TextOptions{ .. })
+        if face >= PENDING_FACE {
+            // As in the next font of the list; both faces have the number 7 here, which is told
+            // once.
+            testing::expect(width == 36.453125)
+            testing::expect(fonts->take_wanted() == [7])
+            testing::expect(fonts->take_wanted() == [])
+        }
+    }
+    testing::expect(width != 36.453125 && fonts->take_wanted() == [])
+}

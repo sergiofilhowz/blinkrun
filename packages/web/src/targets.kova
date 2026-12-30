@@ -1,0 +1,159 @@
+import dom
+import jsvm
+
+// The members of `EventTarget`, and the plain targets that `new EventTarget()` makes.
+
+pub fn (p: mut Page)->new_event_target() u32 {
+    return p.plain_targets->add(CLASS_EVENT_TARGET, true)
+}
+
+pub fn (p: mut Page)->wrap_event_target(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.plain_targets->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_event_target(handle: u32) {
+    p.plain_targets->remove(handle)
+}
+
+struct ListenerOptions {
+    capture: bool,
+    once: bool,
+    // Null when the page doesn't say.
+    passive: ?bool,
+    signal: u32,
+}
+
+fn (p: mut Page)->listener_options(
+    vm: mut jsvm::Vm,
+    options: jsvm::Value,
+    where: u32,
+) ListenerOptions!jsvm::Thrown {
+    if !options.is_object() {
+        return ListenerOptions{ capture: vm.truthy(options), once: false, passive: null, signal: 0 }
+    }
+    let capture: jsvm::Value = try p->dictionary_member(mut vm, options, "capture")
+    let once: jsvm::Value = try p->dictionary_member(mut vm, options, "once")
+    let passive: jsvm::Value = try p->dictionary_member(mut vm, options, "passive")
+    let signal: jsvm::Value = try p->dictionary_member(mut vm, options, "signal")
+    let is_passive: ?bool
+    if !passive.is_undefined() {
+        is_passive = vm.truthy(passive)
+    } else {
+        is_passive = null
+    }
+    let abort: u32
+    if !signal.is_undefined() {
+        let last = u32(CLASS_LASTS[usize(CLASS_ABORT_SIGNAL)])
+        var known: u32 = p.handle_of(vm, signal, CLASS_ABORT_SIGNAL, last)
+        if known == 0 && p.remote.known.len() > 0 {
+            known = try p->handle_from_far(mut vm, signal, CLASS_ABORT_SIGNAL, last)
+        }
+        abort = known
+        if abort == 0 {
+            return vm->throw_type(
+                "${place_text(where)}: Failed to read the 'signal' property from 'AddEventListenerOptions': Failed to convert value to 'AbortSignal'.",
+            )
+        }
+    } else {
+        abort = 0
+    }
+    return ListenerOptions{
+        capture: vm.truthy(capture),
+        once: vm.truthy(once),
+        passive: is_passive,
+        signal: abort,
+    }
+}
+
+pub fn (p: mut Page)->event_target_add_event_listener(
+    vm: mut jsvm::Vm,
+    this: Target,
+    kind: dom::Atom,
+    callback: jsvm::Value,
+    options: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    let how: ListenerOptions = try p->listener_options(mut vm, options, where)
+    if callback.is_nullish() {
+        return
+    }
+    if how.signal != 0 && p.signals.at(how.signal).aborted {
+        return
+    }
+    p.listeners->add(
+        this,
+        Listener{
+            kind: kind,
+            callback: callback,
+            capture: how.capture,
+            once: how.once,
+            passive: how.passive ?? p.is_passive_by_default(kind, this),
+            ..
+        },
+    )
+    if !this.is_node() && !this.is_window() {
+        p.listeners->tie(this, p->target_value(mut vm, this))
+    }
+    if how.signal != 0 {
+        p.signals->at(how.signal).listeners->push(
+            SignalListener{ target: this, kind: kind, callback: callback, capture: how.capture },
+        )
+    }
+}
+
+// Touch and wheel listeners of the window, the document, its element and its body can't stop
+// scrolling unless they say so.
+fn (p: Page).is_passive_by_default(kind: u32, target: Target) bool {
+    match p.dom.atoms.text(kind) {
+        "touchstart", "touchmove", "wheel", "mousewheel" => {}
+        _ => return false
+    }
+    if target.is_window() {
+        return true
+    }
+    let node: u32 = target.as_node()
+    if node == 0 {
+        return false
+    }
+    let root: u32 = p.dom.document_element(p.document)
+    return node == p.document || node == root || node == p.body_of(p.document)
+}
+
+pub fn (p: mut Page)->event_target_remove_event_listener(
+    vm: mut jsvm::Vm,
+    this: Target,
+    kind: dom::Atom,
+    callback: jsvm::Value,
+    options: jsvm::Value,
+) !jsvm::Thrown {
+    var capture: jsvm::Value = options
+    if options.is_object() {
+        capture = try p->dictionary_member(mut vm, options, "capture")
+    }
+    p.listeners->remove(this, kind, callback, vm.truthy(capture))
+}
+
+pub fn (p: mut Page)->event_target_dispatch_event(
+    vm: mut jsvm::Vm,
+    this: Target,
+    event: jsvm::Value,
+    where: u32,
+) bool!jsvm::Thrown {
+    let last = u32(CLASS_LASTS[usize(CLASS_EVENT)])
+    let e: u32 = p.handle_of(vm, event, CLASS_EVENT, last)
+    if e == 0 {
+        return p->fail_conversion(mut vm, where + (1 << 15), "Event")
+    }
+    if p.dom_events.at(e).dispatching {
+        return p->fail(mut vm, where, "InvalidStateError", "The event is already being dispatched.")
+    }
+    if !p.dom_events.at(e).initialized {
+        return p->fail(mut vm, where, "InvalidStateError", "The event provided is uninitialized.")
+    }
+    if p.is_departed() {
+        // Nobody hears events in a frame that is gone, and they aren't even sent.
+        return false
+    }
+    p.dom_events->at(e).trusted = false
+    return p->dispatch(mut vm, e, this)
+}

@@ -1,0 +1,342 @@
+import jsvm
+
+// `Array.fromAsync`: an async function written as the steps between its waits.
+
+// The internal values of its state.
+const L_PHASE: u32 = 0
+
+const L_PROMISE: u32 = 1
+
+const L_TARGET: u32 = 2
+
+const L_INDEX: u32 = 3
+
+const L_MAP: u32 = 4
+
+const L_THIS: u32 = 5
+
+// The iterator, `undefined` for an array-like object, and its `next`.
+const L_ITERATOR: u32 = 6
+
+const L_NEXT: u32 = 7
+
+// Whether it is an iterator that isn't async.
+const L_SYNC: u32 = 8
+
+const L_SOURCE: u32 = 9
+
+const L_LENGTH: u32 = 10
+
+// What was thrown before the iterator was asked to close.
+const L_CAUSE: u32 = 11
+
+// What a state waits for: the iterator's next result, what the callback gave, the next value of an
+// array-like, the end of the iterator.
+const PHASE_NEXT: i32 = 0
+
+const PHASE_MAPPED: i32 = 1
+
+const PHASE_VALUE: i32 = 2
+
+const PHASE_CLOSING: i32 = 3
+
+fn array_from_async(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let cap: Capability = plain_capability(mut vm)
+    let state: Value = record(
+        mut vm,
+        [
+            jsvm::Value.int(PHASE_NEXT),
+            cap.promise,
+            UNDEFINED,
+            jsvm::Value.int(0),
+            vm.arg(args, 1),
+            vm.arg(args, 2),
+            UNDEFINED,
+            UNDEFINED,
+            FALSE,
+            UNDEFINED,
+            jsvm::Value.int(0),
+            UNDEFINED,
+        ],
+    )
+    let r: !Thrown = list_start(mut vm, mut host, state, args.this, vm.arg(args, 0))
+    if r.error != null {
+        return try cap.catch(mut vm, mut host, r.error)
+    }
+    return cap.promise
+}
+
+fn list_start(vm: mut Vm, host: mut Host, s: Value, c: Value, items: Value) !Thrown {
+    let f: Value = vm.internal(s, L_MAP)
+    if !f.is_undefined() && !vm.is_callable(f) {
+        return not_callable(mut vm, f)
+    }
+    var using: Value = try vm->get_method(mut host, items, S_ASYNC_ITERATOR)
+    if using.is_undefined() {
+        using = try vm->get_method(mut host, items, S_ITERATOR)
+        vm->set_internal(s, L_SYNC, TRUE)
+    }
+    if !using.is_undefined() {
+        let object: Value = try vm->call(mut host, using, items, [])
+        if !object.is_object() {
+            return vm->throw_type("Result of the Symbol.iterator method is not an object")
+        }
+        vm->set_internal(s, L_ITERATOR, object)
+        vm->set_internal(s, L_NEXT, try vm->get(mut host, object, K_NEXT))
+        let target: Value
+        if vm.is_constructor(c) {
+            target = try vm->construct(mut host, c, [])
+        } else {
+            target = vm->array([])
+        }
+        vm->set_internal(s, L_TARGET, target)
+        try list_ask(mut vm, mut host, s)
+        return
+    }
+    let source: Value = try vm->to_object(mut host, items)
+    let length: f64 = try length_of(mut vm, mut host, source)
+    vm->set_internal(s, L_SOURCE, source)
+    vm->set_internal(s, L_LENGTH, jsvm::Value.number(length))
+    let target: Value
+    if vm.is_constructor(c) {
+        target = try vm->construct(mut host, c, [jsvm::Value.number(length)])
+    } else {
+        target = try new_array(mut vm, length)
+    }
+    vm->set_internal(s, L_TARGET, target)
+    try list_ask(mut vm, mut host, s)
+}
+
+// `Await(v)`: goes on with the state when `v` settles.
+fn list_wait(vm: mut Vm, host: mut Host, s: Value, phase: i32, v: Value) !Thrown {
+    vm->set_internal(s, L_PHASE, jsvm::Value.int(phase))
+    let p: Value = try vm->promise_of(mut host, v)
+    let step: u32 = vm.library.natives[N_ASYNC_LIST_STEP]
+    let error: u32 = vm.library.natives[N_ASYNC_LIST_ERROR]
+    try vm->then_native(mut host, p, step, error, s)
+}
+
+// Asks for the next item, or ends when an array-like has no more.
+fn list_ask(vm: mut Vm, host: mut Host, s: Value) !Thrown {
+    let it: Value = vm.internal(s, L_ITERATOR)
+    if it.is_undefined() {
+        let k: Value = vm.internal(s, L_INDEX)
+        if k.as_number() >= vm.internal(s, L_LENGTH).as_number() {
+            try list_end(mut vm, mut host, s)
+            return
+        }
+        let source: Value = vm.internal(s, L_SOURCE)
+        let v: Value = try get_index(mut vm, mut host, source, k.as_number())
+        try list_wait(mut vm, mut host, s, PHASE_VALUE, v)
+        return
+    }
+    let next: Value = vm.internal(s, L_NEXT)
+    let r: Value
+    if vm.internal(s, L_SYNC) == TRUE {
+        r = try from_sync_next(mut vm, mut host, it, next)
+    } else {
+        r = try vm->call(mut host, next, it, [])
+    }
+    try list_wait(mut vm, mut host, s, PHASE_NEXT, r)
+}
+
+fn list_end(vm: mut Vm, host: mut Host, s: Value) !Thrown {
+    let target: Value = vm.internal(s, L_TARGET)
+    try vm->set(mut host, target, K_LENGTH, vm.internal(s, L_INDEX))
+    try vm->resolve(mut host, vm.internal(s, L_PROMISE), target)
+}
+
+fn async_list_step(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let s: Value = vm.arg(args, 1)
+    let r: !Thrown = list_go_on(mut vm, mut host, s, vm.arg(args, 0))
+    if r.error != null {
+        if r.error == jsvm::Thrown.Terminated {
+            return r.error
+        }
+        let reason: Value = vm->take_exception()
+        try vm->reject(mut host, vm.internal(s, L_PROMISE), reason)
+    }
+    return UNDEFINED
+}
+
+fn async_list_error(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let s: Value = vm.arg(args, 1)
+    let reason: Value = vm.arg(args, 0)
+    let phase: i32 = vm.internal(s, L_PHASE).as_int()
+    if phase == PHASE_CLOSING {
+        try vm->reject(mut host, vm.internal(s, L_PROMISE), vm.internal(s, L_CAUSE))
+    } else if phase == PHASE_MAPPED && vm.internal(s, L_ITERATOR).is_object() {
+        try list_close(mut vm, mut host, s, reason)
+    } else {
+        try vm->reject(mut host, vm.internal(s, L_PROMISE), reason)
+    }
+    return UNDEFINED
+}
+
+fn list_go_on(vm: mut Vm, host: mut Host, s: Value, v: Value) !Thrown {
+    let phase: i32 = vm.internal(s, L_PHASE).as_int()
+    if phase == PHASE_CLOSING {
+        try vm->reject(mut host, vm.internal(s, L_PROMISE), vm.internal(s, L_CAUSE))
+        return
+    }
+    if phase == PHASE_MAPPED {
+        try list_add(mut vm, mut host, s, v)
+        return
+    }
+    var item: Value = v
+    if phase == PHASE_NEXT {
+        if !v.is_object() {
+            let text: String = shown(mut vm, mut host, v)
+            return vm->throw_type("Iterator result ${text} is not an object")
+        }
+        let done: Value = try vm->get(mut host, v, K_DONE)
+        if vm.truthy(done) {
+            try list_end(mut vm, mut host, s)
+            return
+        }
+        item = try vm->get(mut host, v, K_VALUE)
+    }
+    let f: Value = vm.internal(s, L_MAP)
+    if f.is_undefined() {
+        try list_add(mut vm, mut host, s, item)
+        return
+    }
+    let args: [2]Value = [item, vm.internal(s, L_INDEX)]
+    let mapped: Value!Thrown = vm->call(mut host, f, vm.internal(s, L_THIS), args)
+    if mapped.error != null {
+        try list_close_after(mut vm, mut host, s, mapped.error)
+        return
+    }
+    let r: !Thrown = list_wait(mut vm, mut host, s, PHASE_MAPPED, mapped)
+    if r.error != null {
+        try list_close_after(mut vm, mut host, s, r.error)
+    }
+}
+
+fn list_add(vm: mut Vm, host: mut Host, s: Value, v: Value) !Thrown {
+    let k: f64 = vm.internal(s, L_INDEX).as_number()
+    let r: !Thrown = create_index(mut vm, mut host, vm.internal(s, L_TARGET), k, v)
+    if r.error != null {
+        try list_close_after(mut vm, mut host, s, r.error)
+        return
+    }
+    vm->set_internal(s, L_INDEX, jsvm::Value.number(k + 1.0))
+    try list_ask(mut vm, mut host, s)
+}
+
+// `AsyncIteratorClose` for what was just thrown.
+fn list_close_after(vm: mut Vm, host: mut Host, s: Value, cause: Thrown) !Thrown {
+    if cause == jsvm::Thrown.Terminated || vm.internal(s, L_ITERATOR).is_undefined() {
+        return cause
+    }
+    let reason: Value = vm->take_exception()
+    try list_close(mut vm, mut host, s, reason)
+}
+
+fn list_close(vm: mut Vm, host: mut Host, s: Value, reason: Value) !Thrown {
+    vm->set_internal(s, L_CAUSE, reason)
+    let r: Value!Thrown = list_return(mut vm, mut host, s)
+    if r.error == null && !r.is_hole() {
+        let waits: !Thrown = list_wait(mut vm, mut host, s, PHASE_CLOSING, r)
+        if waits.error == null {
+            return
+        }
+    }
+    // Whatever closing throws, the first reason stays.
+    return vm->throw_value(reason)
+}
+
+// Calls the iterator's `return`; `HOLE` when it has none.
+fn list_return(vm: mut Vm, host: mut Host, s: Value) Value!Thrown {
+    let it: Value = vm.internal(s, L_ITERATOR)
+    if vm.internal(s, L_SYNC) == TRUE {
+        return try from_sync_return(mut vm, mut host, it)
+    }
+    let f: Value = try vm->get_method(mut host, it, K_RETURN)
+    if f.is_undefined() {
+        return HOLE
+    }
+    return try vm->call(mut host, f, it, [])
+}
+
+// The `next` of an iterator that `CreateAsyncFromSyncIterator` makes of another.
+fn from_sync_next(vm: mut Vm, host: mut Host, it: Value, next: Value) Value!Thrown {
+    let cap: Capability = plain_capability(mut vm)
+    let r: Value!Thrown = vm->call(mut host, next, it, [])
+    if r.error != null {
+        return try cap.catch(mut vm, mut host, r.error)
+    }
+    return try from_sync_result(mut vm, mut host, cap, it, r, true)
+}
+
+fn from_sync_return(vm: mut Vm, host: mut Host, it: Value) Value!Thrown {
+    let cap: Capability = plain_capability(mut vm)
+    let f: Value!Thrown = vm->get_method(mut host, it, K_RETURN)
+    if f.error != null {
+        return try cap.catch(mut vm, mut host, f.error)
+    }
+    if f.is_undefined() {
+        let end: Value = vm->iterator_result(UNDEFINED, true)
+        try cap.fulfil(mut vm, mut host, end)
+        return cap.promise
+    }
+    let r: Value!Thrown = vm->call(mut host, f, it, [])
+    if r.error != null {
+        return try cap.catch(mut vm, mut host, r.error)
+    }
+    return try from_sync_result(mut vm, mut host, cap, it, r, false)
+}
+
+// `AsyncFromSyncIteratorContinuation`: a promise of the result with its value waited for.
+fn from_sync_result(
+    vm: mut Vm,
+    host: mut Host,
+    cap: Capability,
+    it: Value,
+    result: Value,
+    closes: bool,
+) Value!Thrown {
+    if !result.is_object() {
+        let text: String = shown(mut vm, mut host, result)
+        let cause: Thrown = vm->throw_type("Iterator result ${text} is not an object")
+        return try cap.catch(mut vm, mut host, cause)
+    }
+    let done_value: Value!Thrown = vm->get(mut host, result, K_DONE)
+    if done_value.error != null {
+        return try cap.catch(mut vm, mut host, done_value.error)
+    }
+    let done: bool = vm.truthy(done_value)
+    let v: Value!Thrown = vm->get(mut host, result, K_VALUE)
+    if v.error != null {
+        return try cap.catch(mut vm, mut host, v.error)
+    }
+    let p: Value!Thrown = vm->promise_of(mut host, v)
+    if p.error != null {
+        var cause: Thrown = p.error
+        if !done && closes {
+            cause = close_object_with(mut vm, mut host, it, cause)
+        }
+        return try cap.catch(mut vm, mut host, cause)
+    }
+    let on_ok: Value = closure(mut vm, N_UNWRAP, 1, jsvm::Value.boolean(done))
+    let on_error: Value
+    if !done && closes {
+        let data: Value = record(mut vm, [it])
+        on_error = closure(mut vm, N_UNWRAP_ERROR, 1, data)
+    } else {
+        on_error = UNDEFINED
+    }
+    try vm->then(mut host, p, on_ok, on_error, cap.promise)
+    return cap.promise
+}
+
+fn unwrap_result(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    let done: bool = closure_data(vm, args) == TRUE
+    return vm->iterator_result(vm.arg(args, 0), done)
+}
+
+fn unwrap_error(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let it: Value = vm.internal(closure_data(vm, args), 0)
+    let cause: Thrown = vm->throw_value(vm.arg(args, 0))
+    return close_object_with(mut vm, mut host, it, cause)
+}

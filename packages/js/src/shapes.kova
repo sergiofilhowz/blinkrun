@@ -1,0 +1,330 @@
+import std::ptr
+
+// A shape says which properties an object has and where: entry `i` of its table is the property in
+// slot `i`. Objects made the same way share one, so that code can remember where a property was
+// found. Shapes form a tree, a child has one property more than its parent, and a line of
+// descendants shares one table: each knows how many entries of it are its own.
+//
+//   T_SHAPE   header: the number of properties; w1 = prototype | table << 32;
+//             w2 = children | parent << 32; w3 = the entry that made it from its parent
+//   T_PROPS   header: capacity; w1 = entries used | hash index << 32; then entries:
+//             atom | attributes << 32, 0 for a deleted one
+//   T_TRANSITIONS  header: capacity; w1 = used; then pairs of an entry and the child it leads to
+//
+// An object that is used as a map has a dictionary: a shape of its own that changes in place.
+
+const SHAPE_SIZE: u32 = 4
+
+const PROPS_AT: u32 = 2
+
+const H_DICTIONARY: u64 = 1 << 9
+
+// Of a function whose `length`, `name` and `prototype` don't exist yet: see functions.kova.
+const H_LAZY: u64 = 1 << 10
+
+// Entries are found by walking the table up to this many, by a hash index past it.
+const WALKED_ENTRIES: u32 = 8
+
+const NOT_FOUND: u64 = 0xFFFF_FFFF_FFFF_FFFF
+
+fn atom_hash(atom: u32) u32 {
+    let h: u32 = atom *% 0x9E37_79B1
+    return h ^ (h >> 15)
+}
+
+// Entry number | attributes << 32 of the property `atom`, or `NOT_FOUND`.
+fn find_entry(h: Ptr<u64>, shape: u32, atom: u32) u64 {
+    let count: u32 = high(rd(h, shape))
+    let table: u32 = high(rd(h, shape + 1))
+    if count == 0 {
+        return NOT_FOUND
+    }
+    let index: u32 = high(rd(h, table + 1))
+    if index == 0 {
+        for i in 0..<count {
+            let e: u64 = rd(h, table + PROPS_AT + i)
+            if low(e) == atom {
+                return (e & 0xFFFF_FFFF_0000_0000) | u64(i)
+            }
+        }
+        return NOT_FOUND
+    }
+    let places: Ptr<u32> = ptr::cast(ptr::add(h, usize(index) + 1))
+    let mask: u32 = high(rd(h, index)) * 2 - 1
+    var at: u32 = atom_hash(atom) & mask
+    for {
+        let i: u32 = ptr::read(ptr::add(places, usize(at)))
+        if i == 0 {
+            return NOT_FOUND
+        }
+        let e: u64 = rd(h, table + PROPS_AT + i - 1)
+        if low(e) == atom {
+            if i > count {
+                return NOT_FOUND
+            }
+            return (e & 0xFFFF_FFFF_0000_0000) | u64(i - 1)
+        }
+        at = (at + 1) & mask
+    }
+}
+
+fn (vm: Vm).find(shape: u32, atom: u32) u64 {
+    return find_entry(vm.cells.words(), shape, atom)
+}
+
+fn (vm: mut Vm)->new_shape(proto: u32, table: u32, count: u32, flags: u64) u32 {
+    let s: u32 = vm->alloc(SHAPE_SIZE)
+    let h: Ptr<u64> = vm.cells->words_mut()
+    wr(h, s, header(T_SHAPE, flags, count))
+    wr(h, s + 1, pair(proto, table))
+    wr(h, s + 2, 0)
+    wr(h, s + 3, 0)
+    return s
+}
+
+fn (vm: Vm).shape_count(shape: u32) u32 {
+    return high(vm.w(shape))
+}
+
+fn (vm: Vm).shape_proto(shape: u32) u32 {
+    return low(vm.w(shape + 1))
+}
+
+// The entry `i` of a shape: atom | attributes << 32, 0 for a deleted one.
+fn (vm: Vm).shape_entry(shape: u32, i: u32) u64 {
+    return vm.w(high(vm.w(shape + 1)) + PROPS_AT + i)
+}
+
+// The shape of an object without properties whose prototype is `proto`, an object or 0.
+fn (vm: mut Vm)->root_shape(proto: u32) u32 {
+    let mask: usize = vm.roots.len() / 2 - 1
+    var at: usize = usize(atom_hash(proto + 1)) & mask
+    for vm.roots[at * 2 + 1] != 0 {
+        if vm.roots[at * 2] == proto {
+            return vm.roots[at * 2 + 1]
+        }
+        at = (at + 1) & mask
+    }
+    let s: u32 = vm->new_shape(proto, 0, 0, 0)
+    if proto != 0 {
+        vm->put(proto, vm.w(proto) | O_PROTOTYPE)
+    }
+    vm.roots[at * 2] = proto
+    vm.roots[at * 2 + 1] = s
+    vm.root_count += 1
+    if vm.root_count * 4 > vm.roots.len() {
+        let old: List<u32> = vm.roots.clone()
+        vm->refill_roots(old, old.len() * 2)
+    }
+    return s
+}
+
+// Makes the table of root shapes anew from pairs of prototype and shape.
+fn (vm: mut Vm)->refill_roots(pairs: []u32, size: usize) {
+    vm.roots = List<u32>.filled(size, 0)
+    vm.root_count = 0
+    let mask: usize = size / 2 - 1
+    for i in 0..<(pairs.len() / 2) {
+        let s: u32 = pairs[i * 2 + 1]
+        if s != 0 {
+            var at: usize = usize(atom_hash(pairs[i * 2] + 1)) & mask
+            for vm.roots[at * 2 + 1] != 0 {
+                at = (at + 1) & mask
+            }
+            vm.roots[at * 2] = pairs[i * 2]
+            vm.roots[at * 2 + 1] = s
+            vm.root_count += 1
+        }
+    }
+}
+
+// A table with room for `room` entries that begins with the first `count` of `from`.
+fn (vm: mut Vm)->copy_table(from: u32, count: u32, room: u32) u32 {
+    let t: u32 = vm->alloc(PROPS_AT + room)
+    let h: Ptr<u64> = vm.cells->words_mut()
+    wr(h, t, header(T_PROPS, 0, room))
+    wr(h, t + 1, u64(count))
+    for i in 0..<count {
+        wr(h, t + PROPS_AT + i, rd(h, from + PROPS_AT + i))
+    }
+    if count > WALKED_ENTRIES {
+        vm->index_table(t)
+    }
+    return t
+}
+
+// Makes the hash index of a table for the entries it has, with room for as many again.
+fn (vm: mut Vm)->index_table(table: u32) {
+    let used: u32 = low(vm.w(table + 1))
+    let room: u32 = high(vm.w(table))
+    var places: u32 = 32
+    for places < room * 2 {
+        places *= 2
+    }
+    let index: u32 = vm->new_words(places / 2)
+    let h: Ptr<u64> = vm.cells->words_mut()
+    wr(h, table + 1, pair(used, index))
+    for i in 0..<used {
+        let e: u64 = rd(h, table + PROPS_AT + i)
+        if low(e) != 0 {
+            index_entry(h, index, low(e), i)
+        }
+    }
+}
+
+fn index_entry(h: Ptr<u64>, index: u32, atom: u32, i: u32) {
+    let places: Ptr<u32> = ptr::cast(ptr::add(h, usize(index) + 1))
+    let mask: u32 = high(rd(h, index)) * 2 - 1
+    var at: u32 = atom_hash(atom) & mask
+    for ptr::read(ptr::add(places, usize(at))) != 0 {
+        at = (at + 1) & mask
+    }
+    ptr::write(ptr::add(places, usize(at)), i + 1)
+}
+
+// Appends an entry to the table of `shape`, which must be the last to use it, or a copy.
+fn (vm: mut Vm)->append_entry(table: u32, count: u32, entry: u64) u32 {
+    var t: u32 = table
+    if t == 0 {
+        t = vm->alloc(PROPS_AT + 4)
+        vm->put(t, header(T_PROPS, 0, 4))
+        vm->put(t + 1, 0)
+    } else if low(vm.w(t + 1)) != count || count == high(vm.w(t)) {
+        t = vm->copy_table(t, count, count * 2 + 2)
+    }
+    vm->put(t + PROPS_AT + count, entry)
+    let w: u64 = vm.w(t + 1)
+    vm->put(t + 1, pair(count + 1, high(w)))
+    if high(w) != 0 {
+        index_entry(vm.cells->words_mut(), high(w), low(entry), count)
+    } else if count + 1 > WALKED_ENTRIES {
+        vm->index_table(t)
+    }
+    return t
+}
+
+// The child of `shape` with one property more.
+fn (vm: mut Vm)->shape_with(shape: u32, atom: u32, attributes: u32) u32 {
+    let entry: u64 = pair(atom, attributes)
+    let known: u32 = vm.child_of(shape, entry)
+    if known != 0 {
+        return known
+    }
+    let w: u64 = vm.w(shape + 1)
+    let count: u32 = vm.shape_count(shape)
+    let table: u32 = vm->append_entry(high(w), count, entry)
+    let child: u32 = vm->new_shape(low(w), table, count + 1, 0)
+    vm->put(child + 2, u64(shape) << 32)
+    vm->put(child + 3, entry)
+    vm->add_child(shape, entry, child)
+    return child
+}
+
+fn (vm: Vm).child_of(shape: u32, entry: u64) u32 {
+    let children: u32 = low(vm.w(shape + 2))
+    if children == 0 {
+        return 0
+    }
+    let w: u64 = vm.w(children)
+    if kind_of(w) == T_SHAPE {
+        if vm.w(children + 3) == entry {
+            return children
+        }
+        return 0
+    }
+    let mask: u32 = high(w) - 1
+    var at: u32 = (atom_hash(low(entry)) +% high(entry)) & mask
+    for {
+        let e: u64 = vm.w(children + 2 + at * 2)
+        if e == entry {
+            return low(vm.w(children + 3 + at * 2))
+        }
+        if e == 0 {
+            return 0
+        }
+        at = (at + 1) & mask
+    }
+}
+
+fn (vm: mut Vm)->add_child(shape: u32, entry: u64, child: u32) {
+    let w: u64 = vm.w(shape + 2)
+    let children: u32 = low(w)
+    if children == 0 {
+        vm->put(shape + 2, w | u64(child))
+        return
+    }
+    let first: u64 = vm.w(children)
+    let table: u32
+    if kind_of(first) == T_SHAPE {
+        table = vm->new_transitions(8)
+        vm->put(shape + 2, pair(table, high(w)))
+        vm->place_child(table, vm.w(children + 3), children)
+    } else if (low(vm.w(children + 1)) + 1) * 2 > high(first) {
+        // Those whose shape is gone took their places till now.
+        let room: u32 = high(first)
+        var live: u32 = 1
+        for i in 0..<room {
+            if vm.w(children + 3 + i * 2) != 0 {
+                live += 1
+            }
+        }
+        var size: u32 = 8
+        for size < live * 3 {
+            size *= 2
+        }
+        table = vm->new_transitions(size)
+        vm->put(shape + 2, pair(table, high(w)))
+        for i in 0..<room {
+            let known: u32 = low(vm.w(children + 3 + i * 2))
+            if known != 0 {
+                vm->place_child(table, vm.w(children + 2 + i * 2), known)
+            }
+        }
+    } else {
+        table = children
+    }
+    vm->place_child(table, entry, child)
+}
+
+fn (vm: mut Vm)->new_transitions(room: u32) u32 {
+    let t: u32 = vm->alloc(2 + room * 2)
+    vm->put(t, header(T_TRANSITIONS, 0, room))
+    for i in 1..<(2 + room * 2) {
+        vm->put(t + i, 0)
+    }
+    return t
+}
+
+fn (vm: mut Vm)->place_child(table: u32, entry: u64, child: u32) {
+    let mask: u32 = high(vm.w(table)) - 1
+    var at: u32 = (atom_hash(low(entry)) +% high(entry)) & mask
+    for vm.w(table + 2 + at * 2) != 0 {
+        at = (at + 1) & mask
+    }
+    vm->put(table + 2 + at * 2, entry)
+    vm->put(table + 3 + at * 2, u64(child))
+    vm->put(table + 1, vm.w(table + 1) + 1)
+}
+
+// A shape like `shape` that nothing else has: its table is a copy. It is no child of any.
+fn (vm: mut Vm)->own_shape(shape: u32, proto: u32, flags: u64) u32 {
+    let count: u32 = vm.shape_count(shape)
+    let table: u32
+    if count > 0 {
+        table = vm->copy_table(high(vm.w(shape + 1)), count, count + count / 2 + 2)
+    } else {
+        table = 0
+    }
+    if proto != 0 {
+        vm->put(proto, vm.w(proto) | O_PROTOTYPE)
+    }
+    return vm->new_shape(proto, table, count, flags)
+}
+
+// Something about an object that others inherit from changed: what inline caches remember about
+// properties found on prototypes is void.
+fn (vm: mut Vm)->touch(object: u32) {
+    if (vm.w(object) & O_PROTOTYPE) != 0 {
+        vm.epoch +%= 1
+    }
+}

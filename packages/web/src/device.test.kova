@@ -1,0 +1,58 @@
+import jsvm
+import jslib
+import std::testing
+
+// The answer of a script in a page of a context with these options.
+fn (options: own TabOptions).told_by_page(script: String, size: ?Size) String {
+    let template: Tab = Tab.template(jslib::template())
+    var tab: Tab = template.open(own options)
+    let now: f64 = tab.page.clock.origin + 60000.0
+    tab->run_tasks(template, now)
+    tab->set_content(tab.page.frame, "<body>")
+    let compiled: jsvm::Code!jsvm::syntax::SyntaxError = jsvm::compile(
+        script,
+        "test",
+        jsvm::Options{ .. },
+    )
+    if compiled.error != null {
+        panic("the script of the test does not compile")
+    }
+    var value: jsvm::Value!jsvm::Thrown = tab.vm->run_script(mut tab.page, compiled)
+    if size != null {
+        tab->set_viewport(size)
+        value = tab.vm->run_script(mut tab.page, compiled)
+    }
+    if value.error != null {
+        panic("the script of the test threw")
+    }
+    return tab.vm.text(value).clone()
+}
+
+const NAMES: String = "['ontouchstart' in window, 'ontouchend' in document, 'ontouchmove' in document.body, 'orientation' in window, 'onorientationchange' in document.body, navigator.maxTouchPoints].join()"
+
+test "touch and phones have members of their own" {
+    let plain: String = TabOptions{ .. }.told_by_page(NAMES, null)
+    testing::expect(plain == "false,false,false,false,false,0")
+    let touch: String = TabOptions{ touch: true, .. }.told_by_page(NAMES, null)
+    testing::expect(touch == "true,true,true,false,false,1")
+    let phone: String = TabOptions{ mobile: true, .. }.told_by_page(NAMES, null)
+    testing::expect(phone == "false,false,false,true,true,0")
+}
+
+test "a phone that is turned says so" {
+    let script = "if (!window.log) { log = []; onorientationchange = (e) => log.push(e.type + orientation); screen.orientation.onchange = (e) => log.push(e.type + screen.orientation.type) } log.join() + ' ' + orientation + ' ' + screen.width"
+    let upright = Size{ width: 390.0, height: 664.0 }
+    let flat = Size{ width: 664.0, height: 390.0 }
+    let phone: String = TabOptions{
+        viewport: upright,
+        screen: upright,
+        mobile: true,
+        ..
+    }.told_by_page(script, flat)
+    testing::expect(phone == "orientationchange90,changelandscape-primary 90 664")
+    let desk: String = TabOptions{ .. }.told_by_page(
+        script.replace_all("orientation +", "1 +"),
+        upright,
+    )
+    testing::expect(desk == " 1 390")
+}

@@ -1,0 +1,139 @@
+import jsvm
+
+// The timers of the test realm, the soonest first.
+
+struct Timer {
+    callback: jsvm::Value,
+    due: f64,
+    // 0 for once.
+    every: f64,
+    // Timers due at the same moment run in the order they were set.
+    order: u64,
+}
+
+struct Turn {
+    due: f64,
+    order: u64,
+    id: u32,
+}
+
+pub struct Timers {
+    all: Map<u32, Timer>,
+    // A heap by due time. A timer that was cleared or set again leaves its old turn behind, which
+    // `order` tells.
+    turns: List<Turn>,
+    orders: u64,
+}
+
+fn (a: Turn).is_before(b: Turn) bool {
+    return a.due < b.due || (a.due == b.due && a.order < b.order)
+}
+
+pub fn Timers.new() Timers {
+    return Timers{ all: Map<u32, Timer>.new(), turns: List<Turn>.new(), orders: 0 }
+}
+
+fn (t: mut Timers)->push_turn(turn: Turn) {
+    t.turns->push(turn)
+    var i: usize = t.turns.len() - 1
+    for i > 0 {
+        let up: usize = (i - 1) / 2
+        if !t.turns[i].is_before(t.turns[up]) {
+            return
+        }
+        t.turns->swap(i, up)
+        i = up
+    }
+}
+
+fn (t: mut Timers)->pop_turn() {
+    let last: usize = t.turns.len() - 1
+    t.turns->swap(0, last)
+    t.turns->keep_first(last)
+    var i: usize = 0
+    for {
+        var first: usize = i
+        for child in (i * 2 + 1)..<(i * 2 + 3) {
+            if child < last && t.turns[child].is_before(t.turns[first]) {
+                first = child
+            }
+        }
+        if first == i {
+            return
+        }
+        t.turns->swap(i, first)
+        i = first
+    }
+}
+
+fn (t: mut Timers)->set(id: u32, callback: jsvm::Value, now: f64, ms: f64, repeat: bool) {
+    var wait: f64 = ms
+    if !(wait >= 0) {
+        wait = 0
+    }
+    var every: f64 = 0
+    if repeat {
+        every = wait
+        if every < 1 {
+            every = 1
+        }
+    }
+    t.orders += 1
+    let order: u64 = t.orders
+    t.all->put(id, Timer{ callback: callback, due: now + wait, every: every, order: order })
+    t->push_turn(Turn{ due: now + wait, order: order, id: id })
+}
+
+fn (t: mut Timers)->clear(id: u32) {
+    if t.all->remove(id) == null {}
+}
+
+// Turns of timers that are gone go away.
+fn (t: mut Timers)->tidy() {
+    for t.turns.len() > 0 {
+        let first: Turn = t.turns[0]
+        let timer: ?Timer = t.all.get(first.id)
+        if timer != null && timer.order == first.order {
+            return
+        }
+        t->pop_turn()
+    }
+}
+
+// When the next one is due; null when there is none.
+pub fn (t: mut Timers)->next_due() ?f64 {
+    t->tidy()
+    if t.turns.len() == 0 {
+        return null
+    }
+    return t.turns[0].due
+}
+
+// The callback of the next timer that is due, of those set up to `last_order`: one that a callback
+// sets for now waits for the next turn.
+fn (t: mut Timers)->take_due(now: f64, last_order: u64) ?jsvm::Value {
+    t->tidy()
+    if t.turns.len() == 0 || t.turns[0].due > now || t.turns[0].order > last_order {
+        return null
+    }
+    let id: u32 = t.turns[0].id
+    t->pop_turn()
+    let timer: ?Timer = t.all.get(id)
+    if timer == null {
+        return null
+    }
+    let callback: jsvm::Value = timer.callback
+    let every: f64 = timer.every
+    if every > 0 {
+        t->set(id, callback, now, every, true)
+    } else {
+        t.all->remove(id)
+    }
+    return callback
+}
+
+fn (t: Timers).trace(marker: mut jsvm::Marker) {
+    for timer in t.all.values() {
+        marker->mark(timer.callback)
+    }
+}

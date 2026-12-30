@@ -1,0 +1,65 @@
+1 String(caches))	\"[object CacheStorage]\"
+2 String(await caches.open('a')))	\"[object Cache]\"
+3 (await caches.open('a')) === (await caches.open('a')))	false
+4 await caches.has('a'))	true
+5 await caches.has('none'))	false
+6 { await caches.open('b'); return await caches.keys() }	[object Array][\"a\",\"b\"]
+7 [await caches.delete('b'), await caches.delete('b'), await caches.keys	[object Array][true,false,[\"a\"]]
+8 Object.getOwnPropertyNames(Cache.prototype).sort().join())	\"add,addAll,constructor,delete,keys,match,matchAll,put\"
+9 Object.getOwnPropertyNames(CacheStorage.prototype).sort().join())	\"constructor,delete,has,keys,match,open\"
+10 new Cache())	THROWS TypeError: Failed to construct 'Cache': Illegal constructor
+11 new CacheStorage())	THROWS TypeError: Failed to construct 'CacheStorage': Illegal constructor
+12 await caches.open())	THROWS TypeError: Failed to execute 'open' on 'CacheStorage': 1 argument required, but only 0 present.
+13 await caches.has())	THROWS TypeError: Failed to execute 'has' on 'CacheStorage': 1 argument required, but only 0 present.
+14 await caches.match())	THROWS TypeError: Failed to execute 'match' on 'CacheStorage': 1 argument required, but only 0 present.
+15 { const c = await caches.open('p'); return String(await c.put('/one?q=	\"undefined\"
+16 { const c = await caches.open('p'); const r = await c.match('/one?q=1'	[object Array][201,\"Made\",\"default\",\"\",true,false,[[\"content-type\",\"text/x\"],[\"x-a\",\"b\"]],\"body one\",true]
+17 { const c = await caches.open('p'); const a = await c.match('/one?q=1'	[object Array][false,\"body one\",\"body one\"]
+18 { const c = await caches.open('p'); return [await c.match('/one'), Str	[object Array][null,\"[object Response]\",\"[object Response]\"]
+19 { const c = await caches.open('p'); return [await c.match(new Request(	[object Array][null,\"[object Response]\",null]
+20 { const c = await caches.open('p'); const k = await c.keys(); return k	[object Array][[\"[object Request]\",\"http://localhost:5200/one?q=1#frag\",\"GET\",\"no-cors\",\"\",\"omit\",\"default\",\"follow\",\"\",[]]]
+21 { const c = await caches.open('p'); await c.put('/two', new Response('	[object Array][[\"http://localhost:5200/one?q=1#frag\",\"http://localhost:5200/three\",\"http://localhost:5200/two\"],\"2 again\",3,[\"body one\",\"3\",\"2 again\"]]
+22 { const c = await caches.open('p'); return [(await c.keys('/two')).len	[object Array][1,1,0,0]
+23 { const c = await caches.open('p'); return [await c.delete('/two'), aw	[object Array][true,false,2]
+24 { const c = await caches.open('p'); return [Object.isFrozen(await c.ke	[object Array][false,false]
+25 { const c = await caches.open('p'); await c.put(new Request('/post', {	THROWS TypeError: Failed to execute 'put' on 'Cache': Request method 'POST' is unsupported
+26 { const c = await caches.open('p'); await c.put('data:text/plain,x', n	THROWS TypeError: Failed to execute 'put' on 'Cache': Request scheme 'data' is unsupported
+27 { const c = await caches.open('p'); await c.put('http://[', new Respon	THROWS TypeError: Failed to execute 'put' on 'Cache': Failed to parse URL from http://[
+28 { const c = await caches.open('p'); await c.put('/x', {}) }	THROWS TypeError: Failed to execute 'put' on 'Cache': parameter 2 is not of type 'Response'.
+29 { const c = await caches.open('p'); await c.put('/x') }	THROWS TypeError: Failed to execute 'put' on 'Cache': 2 arguments required, but only 1 present.
+30 { const c = await caches.open('p'); const r = new Response('x'); await	THROWS TypeError: Failed to execute 'put' on 'Cache': Response body is already used
+31 { const c = await caches.open('p'); const r = new Response('x'); r.bod	THROWS TypeError: Failed to execute 'put' on 'Cache': Response body is already used
+32 { const c = await caches.open('p'); const r = new Response('x'); const	[object Array][true,\"undefined\",true]
+33 { const c = await caches.open('p'); await c.put('/x', new Response(nul	THROWS TypeError: Failed to execute 'put' on 'Cache': Partial response (status code 206) is unsupported
+34 { const c = await caches.open('p'); await c.put('/x', new Response('',	THROWS TypeError: Failed to execute 'put' on 'Cache': Vary header contains *
+35 { const c = await caches.open('p'); await c.put('/x', new Response('',	THROWS TypeError: Failed to execute 'put' on 'Cache': Vary header contains *
+36 { const c = await caches.open('p'); await c.put('/e', Response.error()	\"error\"
+37 { const c = await caches.open('p'); await c.put('/n', new Response(nul	[object Array][204,null,\"\"]
+38 { const c = await caches.open('v'); await c.put(new Request('/v', { he	[object Array][null,\"two\",null,\"two\",1,0,1]
+39 { const c = await caches.open('v'); return [await c.delete('/v'), (awa	[object Array][false,1,true,0]
+40 { const c = await caches.open('n'); await c.add('/workers/more.js'); c	[object Array][200,\"basic\",\"http://localhost:5200/workers/more.js\",\"self.more = \\\"more\\\";\\n\"]
+41 { const c = await caches.open('n'); return String(await c.addAll(['/wo	\"undefinedhttp://localhost:5200/workers/more.js,http://localhost:5200/workers/part.js\"
+42 { const c = await caches.open('n'); await c.add('/workers/none.js') }	THROWS TypeError: Failed to fetch
+43 { const c = await caches.open('n'); await c.addAll(['/workers/late.js'	2
+44 { const c = await caches.open('n'); await c.addAll(['/workers/late.js'	THROWS DOM InvalidStateError: Failed to execute 'addAll' on 'Cache': Cache.addAll(): duplicate requests (http://localhost:5200/workers/late.js)
+45 { const c = await caches.open('n'); await c.addAll('x') }	THROWS TypeError: Failed to execute 'addAll' on 'Cache': The provided value cannot be converted to a sequence.
+46 { const c = await caches.open('n'); await c.addAll(5) }	THROWS TypeError: Failed to execute 'addAll' on 'Cache': The provided value cannot be converted to a sequence.
+47 { const c = await caches.open('n'); return String(await c.addAll([])) 	\"undefined\"
+48 { const c = await caches.open('n'); await c.add(new Request('/x', { me	THROWS TypeError: Failed to execute 'add' on 'Cache': Request method 'POST' is unsupported
+49 { const c = await caches.open('n'); await c.add('data:text/plain,x') }	THROWS TypeError: Failed to execute 'add' on 'Cache': Request scheme 'data' is unsupported
+50 { const c = await caches.open('n'); await c.add() }	THROWS TypeError: Failed to execute 'add' on 'Cache': 1 argument required, but only 0 present.
+51 { const c = await caches.open('n'); const l = []; const a = c.match('/	[object Array][\"micro\",\"match\",\"keys\",\"has\"]
+52 { await (await caches.open('m1')).put('/m', new Response('first')); aw	[object Array][\"first\",\"second\",null,false,null]
+53 { const c = await caches.open('d'); await c.put('/d', new Response('ke	[object Array][\"kept\",false,false]
+54 { const c = await caches.open('bin'); await c.put('/b', new Response(n	[object Array][\"image/x\",3,[1,2,255]]
+55 { const c = await caches.open('bin'); const s = new ReadableStream({ s	\"ABC\"
+56 { const c = await caches.open('bin'); const s = new ReadableStream({ s	THROWS DOM NetworkError: Failed to execute 'put' on 'Cache': Cache.put() encountered a network error
+57 { const c = await caches.open('bin'); const s = new ReadableStream({ s	THROWS DOM NetworkError: Failed to execute 'put' on 'Cache': Cache.put() encountered a network error
+58 { const c = await caches.open('bin'); const r = await c.match('/b'); c	[object Array][3,3]
+59 await Cache.prototype.match.call({}, '/x'))	THROWS TypeError: Failed to execute 'match' on 'Cache': Illegal invocation
+60 Cache.prototype.keys.call({}))	THROWS TypeError: Failed to execute 'keys' on 'Cache': Illegal invocation
+61 { const p = caches.open(Symbol()); return p instanceof Promise && awai	\"TypeError: Failed to execute 'open' on 'CacheStorage': Cannot convert a Symbol value to a string\"
+62 [typeof window.caches, Object.getOwnPropertyDescriptor(window, 'caches	[object Array][\"object\",true,true]
+63 { const c = await caches.open('nm'); return [c.name, 'name' in c] }	[object Array][null,false]
+64 { const c = await caches.open('h'); await c.put('/h', await fetch('/wo	[object Array][\"http://localhost:5200/workers/more.js\",\"basic\",false,\"self.more = \\\"more\\\";\\n\"]
+65 { const c = await caches.open(''); await c.put('/h', new Response('x')	[object Array][true,\"x\"]

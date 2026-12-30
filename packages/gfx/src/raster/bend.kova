@@ -1,0 +1,481 @@
+// What strokes and dashes ask of a line or curve: where it is, where it goes, and where it bends
+// most. The formulas are Skia's, for its strokes are only as right as the places it cuts at.
+
+import std::math
+
+struct Bend {
+    p: [4]Point,
+    kind: Verb,
+    // Of a conic.
+    weight: f32,
+}
+
+// Up to three places on a curve, in order.
+struct Places {
+    at: [3]f32,
+    count: usize,
+}
+
+const NEARLY_ZERO: f32 = 1.0 / 4096.0
+
+fn (p: Point) + (q: Point) Point {
+    return Point{ x: p.x + q.x, y: p.y + q.y }
+}
+
+fn (p: Point) - (q: Point) Point {
+    return Point{ x: p.x - q.x, y: p.y - q.y }
+}
+
+fn (p: Point).scaled(k: f32) Point {
+    return Point{ x: p.x * k, y: p.y * k }
+}
+
+fn (p: Point).dot(q: Point) f32 {
+    return p.x * q.x + p.y * q.y
+}
+
+fn (p: Point).cross(q: Point) f32 {
+    return p.x * q.y - p.y * q.x
+}
+
+// The square of the distance between two points.
+fn (p: Point).apart(q: Point) f32 {
+    let d: Point = p - q
+    return d.dot(d)
+}
+
+fn (p: Point).distance(q: Point) f32 {
+    let x: f64 = f64(p.x - q.x)
+    let y: f64 = f64(p.y - q.y)
+    return f32(math::sqrt(x * x + y * y))
+}
+
+// A quarter turn, clockwise as y goes down.
+fn (p: Point).turned_right() Point {
+    return Point{ x: -p.y, y: p.x }
+}
+
+fn (p: Point).turned_left() Point {
+    return Point{ x: p.y, y: -p.x }
+}
+
+fn (p: Point).is_zero() bool {
+    return p.x == 0.0 && p.y == 0.0
+}
+
+// A direction that is one.
+fn (p: Point).has_way() bool {
+    return math::is_finite(p.x) && math::is_finite(p.y) && !p.is_zero()
+}
+
+// The same way, as long as asked; null when it has no way.
+fn (p: Point).with_length(length: f32) ?Point {
+    let x: f64 = f64(p.x)
+    let y: f64 = f64(p.y)
+    let k: f64 = f64(length) / math::sqrt(x * x + y * y)
+    let out = Point{ x: f32(x * k), y: f32(y * k) }
+    if !out.has_way() {
+        return null
+    }
+    return out
+}
+
+fn (b: Bend).last() Point {
+    match b.kind {
+        Verb.Cubic => return b.p[3]
+        Verb.Line => return b.p[1]
+        _ => return b.p[2]
+    }
+}
+
+fn (b: Bend).point_at(t: f32) Point {
+    let p: [4]Point = b.p
+    match b.kind {
+        Verb.Line => return p[0] + (p[1] - p[0]).scaled(t)
+        Verb.Quad => {
+            let turn: Point = p[2] - p[1].scaled(2.0) + p[0]
+            let way: Point = (p[1] - p[0]).scaled(2.0)
+            return (turn.scaled(t) + way).scaled(t) + p[0]
+        }
+        Verb.Conic => {
+            let middle: Point = p[1].scaled(b.weight)
+            let turn: Point = p[2] - middle.scaled(2.0) + p[0]
+            let way: Point = (middle - p[0]).scaled(2.0)
+            let over: Point = (turn.scaled(t) + way).scaled(t) + p[0]
+            let under: f32 = b.weight_at(t)
+            return Point{ x: over.x / under, y: over.y / under }
+        }
+        _ => {
+            let c3: Point = p[3] + (p[1] - p[2]).scaled(3.0) - p[0]
+            let c2: Point = (p[2] - p[1].scaled(2.0) + p[0]).scaled(3.0)
+            let c1: Point = (p[1] - p[0]).scaled(3.0)
+            return ((c3.scaled(t) + c2).scaled(t) + c1).scaled(t) + p[0]
+        }
+    }
+}
+
+// The way it goes at `t`. A control point on an end says nothing there, so the next one is asked.
+fn (b: Bend).way_at(t: f32) Point {
+    let p: [4]Point = b.p
+    match b.kind {
+        Verb.Line => return p[1] - p[0]
+        Verb.Quad => {
+            if (t == 0.0 && p[0] == p[1]) || (t == 1.0 && p[1] == p[2]) {
+                return p[2] - p[0]
+            }
+            let way: Point = p[1] - p[0]
+            let turn: Point = p[2] - p[1] - way
+            return (turn.scaled(t) + way).scaled(2.0)
+        }
+        Verb.Conic => {
+            if (t == 0.0 && p[0] == p[1]) || (t == 1.0 && p[1] == p[2]) {
+                return p[2] - p[0]
+            }
+            let across: Point = p[2] - p[0]
+            let c0: Point = (p[1] - p[0]).scaled(b.weight)
+            let c2: Point = across.scaled(b.weight) - across
+            let c1: Point = across - c0 - c0
+            return (c2.scaled(t) + c1).scaled(t) + c0
+        }
+        _ => {
+            var way = Point{ x: 0.0, y: 0.0 }
+            if t == 0.0 && p[0] == p[1] {
+                way = p[2] - p[0]
+            } else if t == 1.0 && p[2] == p[3] {
+                way = p[3] - p[1]
+            } else {
+                return b.pace_at(t)
+            }
+            if way.is_zero() {
+                way = p[3] - p[0]
+            }
+            return way
+        }
+    }
+}
+
+// The derivative of a cubic, over three.
+fn (b: Bend).pace_at(t: f32) Point {
+    let p: [4]Point = b.p
+    let c2: Point = p[3] + (p[1] - p[2]).scaled(3.0) - p[0]
+    let c1: Point = (p[2] - p[1].scaled(2.0) + p[0]).scaled(2.0)
+    return (c2.scaled(t) + c1).scaled(t) + (p[1] - p[0])
+}
+
+// The piece between two places.
+fn (b: Bend).piece(from: f32, to: f32) Bend {
+    if b.kind == Verb.Conic && from > 0.0 && to < 1.0 {
+        return b.conic_piece(from, to)
+    }
+    var out: Bend = b
+    if to < 1.0 {
+        out = out.split(to).first
+    }
+    if from > 0.0 {
+        out = out.split(from / math::min(to, 1.0)).second
+    }
+    return out
+}
+
+// Halves of conics count `t` differently, so a piece from within is found at once: through its ends
+// and its middle.
+fn (b: Bend).conic_piece(from: f32, to: f32) Bend {
+    let near: f32 = b.weight_at(from)
+    let far: f32 = b.weight_at(to)
+    let middle: f32 = (from + to) / 2.0
+    let start: Point = b.point_at(from)
+    let end: Point = b.point_at(to)
+    let half: f32 = b.weight_at(middle)
+    let under: f32 = 2.0 * half - (near + far) * 0.5
+    let over: Point = (
+        b.point_at(middle).scaled(2.0 * half) - (start.scaled(near) + end.scaled(far)).scaled(0.5)
+    )
+    return Bend{
+        p: [start, over.scaled(1.0 / under), end, end],
+        kind: Verb.Conic,
+        weight: under / math::sqrt(near * far),
+    }
+}
+
+fn (b: Bend).weight_at(t: f32) f32 {
+    let k: f32 = 2.0 * (b.weight - 1.0)
+    return (-k * t + k) * t + 1.0
+}
+
+struct Pieces {
+    first: Bend,
+    second: Bend,
+}
+
+fn (b: Bend).split(t: f32) Pieces {
+    let p: [4]Point = b.p
+    var out = Pieces{ first: b, second: b }
+    match b.kind {
+        Verb.Line => {
+            let middle: Point = p[0].mix(p[1], t)
+            out.first.p[1] = middle
+            out.second.p[0] = middle
+        }
+        Verb.Quad => {
+            let p01: Point = p[0].mix(p[1], t)
+            let p12: Point = p[1].mix(p[2], t)
+            let middle: Point = p01.mix(p12, t)
+            out.first.p = [p[0], p01, middle, p[3]]
+            out.second.p = [middle, p12, p[2], p[3]]
+        }
+        Verb.Conic => {
+            // As a quadratic curve through three dimensions; both halves get their weights scaled
+            // to have ends of one.
+            let w: f32 = b.weight
+            let q1: Point = p[1].scaled(w)
+            let p01: Point = p[0].mix(q1, t)
+            let w01: f32 = 1.0 + (w - 1.0) * t
+            let p12: Point = q1.mix(p[2], t)
+            let w12: f32 = w + (1.0 - w) * t
+            let top: Point = p01.mix(p12, t)
+            let under: f32 = w01 + (w12 - w01) * t
+            let root: f32 = math::sqrt(under)
+            let middle: Point = top.scaled(1.0 / under)
+            out.first.p = [p[0], p01.scaled(1.0 / w01), middle, p[3]]
+            out.first.weight = w01 / root
+            out.second.p = [middle, p12.scaled(1.0 / w12), p[2], p[3]]
+            out.second.weight = w12 / root
+        }
+        _ => {
+            let p01: Point = p[0].mix(p[1], t)
+            let p12: Point = p[1].mix(p[2], t)
+            let p23: Point = p[2].mix(p[3], t)
+            let p012: Point = p01.mix(p12, t)
+            let p123: Point = p12.mix(p23, t)
+            let middle: Point = p012.mix(p123, t)
+            out.first.p = [p[0], p01, p012, middle]
+            out.second.p = [middle, p123, p23, p[3]]
+        }
+    }
+    return out
+}
+
+fn (p: mut Places)->add(t: f32) {
+    p.at[p.count] = t
+    p.count += 1
+}
+
+// `over / under` when it lies strictly between 0 and 1.
+fn unit_share(over: f32, under: f32) ?f32 {
+    var n: f32 = over
+    var d: f32 = under
+    if n < 0.0 {
+        n = -n
+        d = -d
+    }
+    if d == 0.0 || n == 0.0 || !(n < d) {
+        return null
+    }
+    let share: f32 = n / d
+    if share == 0.0 || !math::is_finite(share) {
+        return null
+    }
+    return share
+}
+
+// Where a t² + b t + k is zero, strictly between 0 and 1.
+fn unit_roots(a: f32, b: f32, k: f32) Places {
+    var out = Places{ at: [0.0, 0.0, 0.0], count: 0 }
+    if a == 0.0 {
+        let only: ?f32 = unit_share(-k, b)
+        if only != null {
+            out->add(only)
+        }
+        return out
+    }
+    let inside: f64 = f64(b) * f64(b) - 4.0 * f64(a) * f64(k)
+    if inside < 0.0 {
+        return out
+    }
+    let root: f32 = f32(math::sqrt(inside))
+    if !math::is_finite(root) {
+        return out
+    }
+    let q: f32
+    if b < 0.0 {
+        q = -(b - root) / 2.0
+    } else {
+        q = -(b + root) / 2.0
+    }
+    let first: ?f32 = unit_share(q, a)
+    if first != null {
+        out->add(first)
+    }
+    let second: ?f32 = unit_share(k, q)
+    if second != null {
+        out->add(second)
+    }
+    if out.count == 2 {
+        if out.at[0] > out.at[1] {
+            let t: f32 = out.at[0]
+            out.at[0] = out.at[1]
+            out.at[1] = t
+        } else if out.at[0] == out.at[1] {
+            out.count = 1
+        }
+    }
+    return out
+}
+
+// Where a quadratic curve, or a conic taken for one, bends most: 0 and 1 for the ends.
+fn (b: Bend).sharpest() f32 {
+    let a: Point = b.p[1] - b.p[0]
+    let turn: Point = b.p[0] - b.p[1] - b.p[1] + b.p[2]
+    let over: f32 = -a.dot(turn)
+    let under: f32 = turn.dot(turn)
+    if over <= 0.0 {
+        return 0.0
+    }
+    if over >= under {
+        return 1.0
+    }
+    return over / under
+}
+
+// Where a cubic bends most or least, clamped to its ends.
+fn (b: Bend).sharp_places() Places {
+    let p: [4]Point = b.p
+    let c1: Point = p[1] - p[0]
+    let c2: Point = p[2] - p[1].scaled(2.0) + p[0]
+    let c3: Point = p[3] + (p[1] - p[2]).scaled(3.0) - p[0]
+    return cubic_roots(c3.dot(c3), 3.0 * c2.dot(c3), 2.0 * c2.dot(c2) + c3.dot(c1), c1.dot(c2))
+}
+
+fn cubic_roots(k3: f32, k2: f32, k1: f32, k0: f32) Places {
+    if math::abs(k3) <= NEARLY_ZERO {
+        return unit_roots(k2, k1, k0)
+    }
+    var out = Places{ at: [0.0, 0.0, 0.0], count: 0 }
+    let a: f32 = k2 / k3
+    let b: f32 = k1 / k3
+    let k: f32 = k0 / k3
+    let q: f32 = (a * a - b * 3.0) / 9.0
+    let r: f32 = (2.0 * a * a * a - 9.0 * a * b + 27.0 * k) / 54.0
+    let q3: f32 = q * q * q
+    let rest: f32 = r * r - q3
+    let third: f32 = a / 3.0
+    if rest < 0.0 {
+        let angle: f64 = math::acos(f64(math::clamp(r / math::sqrt(q3), -1.0, 1.0)))
+        let scale: f32 = -2.0 * math::sqrt(q)
+        for turn in [f64(0.0), 2.0 * math::PI, -2.0 * math::PI] {
+            out->add(math::clamp(scale * f32(math::cos((angle + turn) / 3.0)) - third, 0.0, 1.0))
+        }
+        out->sort_three()
+        return out
+    }
+    var root: f32 = f32(math::pow(f64(math::abs(r) + math::sqrt(rest)), 1.0 / 3.0))
+    if r > 0.0 {
+        root = -root
+    }
+    if root != 0.0 {
+        root += q / root
+    }
+    out->add(math::clamp(root - third, 0.0, 1.0))
+    return out
+}
+
+// In order, equal ones once.
+fn (p: mut Places)->sort_three() {
+    for pair in [[usize(0), 1], [1, 2], [0, 1]] {
+        let low: f32 = p.at[pair[0]]
+        let high: f32 = p.at[pair[1]]
+        if low > high {
+            p.at[pair[0]] = high
+            p.at[pair[1]] = low
+        }
+    }
+    let all: [3]f32 = p.at
+    p.count = 1
+    for i in 1..<3 {
+        if all[i] != all[i - 1] {
+            p->add(all[i])
+        }
+    }
+}
+
+// Where a cubic turns from one way to the other.
+fn (b: Bend).inflections() Places {
+    let p: [4]Point = b.p
+    let c1: Point = p[1] - p[0]
+    let c2: Point = p[2] - p[1].scaled(2.0) + p[0]
+    let c3: Point = p[3] + (p[1] - p[2]).scaled(3.0) - p[0]
+    return unit_roots(c2.cross(c3), c1.cross(c3), c1.cross(c2))
+}
+
+// Where a cubic stops and turns back, if it does.
+fn (b: Bend).cusp() ?f32 {
+    let p: [4]Point = b.p
+    if p[0] == p[1] || p[2] == p[3] {
+        return null
+    }
+    // Only curves whose ends lie on both sides of each other's tangents can.
+    if b.on_one_side(0, 2) || b.on_one_side(2, 0) {
+        return null
+    }
+    let places: Places = b.sharp_places()
+    let limit: f32 = (p[1].apart(p[0]) + p[2].apart(p[1]) + p[3].apart(p[2])) * 1.0e-8
+    for i in 0..<places.count {
+        let t: f32 = places.at[i]
+        if t <= 0.0 || t >= 1.0 {
+            continue
+        }
+        let pace: Point = b.pace_at(t)
+        if pace.dot(pace) < limit {
+            return t
+        }
+    }
+    return null
+}
+
+fn (b: Bend).on_one_side(points: usize, line: usize) bool {
+    let from: Point = b.p[line]
+    let way: Point = b.p[line + 1] - from
+    let first: f32 = way.cross(b.p[points] - from)
+    let second: f32 = way.cross(b.p[points + 1] - from)
+    return first * second >= 0.0
+}
+
+// The square of the distance from a point to the line between two others.
+fn (p: Point).from_line(a: Point, b: Point) f32 {
+    let way: Point = b - a
+    let t: f32 = way.dot(p - a) / way.dot(way)
+    if t >= 0.0 && t <= 1.0 {
+        return (a.scaled(1.0 - t) + b.scaled(t)).apart(p)
+    }
+    return p.apart(a)
+}
+
+// Whether the first `count` points lie on one line, as good as.
+fn (b: Bend).is_flat(count: usize) bool {
+    var most: f32 = -1.0
+    var first: usize = 0
+    var second: usize = 0
+    for i in 0..<(count - 1) {
+        for k in (i + 1)..<count {
+            let d: Point = b.p[k] - b.p[i]
+            let size: f32 = math::max(math::abs(d.x), math::abs(d.y))
+            if most < size {
+                first = i
+                second = k
+                most = size
+            }
+        }
+    }
+    let slack: f32
+    if count == 3 {
+        slack = most * most * 0.000005
+    } else {
+        slack = most * most * 0.00001
+    }
+    for i in 0..<count {
+        if i != first && i != second && !(b.p[i].from_line(b.p[first], b.p[second]) <= slack) {
+            return false
+        }
+    }
+    return true
+}

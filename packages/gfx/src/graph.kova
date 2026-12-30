@@ -1,0 +1,1610 @@
+// Filters whose parts feed each other, as the primitives of an SVG `filter` do. Each part makes a
+// surface as large as the layer; the changes of colours a part ends with wait for whoever takes it,
+// as in a chain.
+
+import gfx::raster
+import std::math
+import std::mem
+
+// One primitive of the filter.
+pub struct FilterNode {
+    pub does: Primitive,
+    // What it works on. An input that isn't there counts as nothing at all.
+    pub inputs: List<FilterInput>,
+    // The primitive's subregion in that of the filter, out to whole px: nothing is left outside of
+    // it. In the units of the matrix.
+    pub region: raster::Rect,
+    // Whether it counts in linear light, as SVG's do without `color-interpolation-filters: sRGB`.
+    // Its inputs are brought there.
+    pub linear: bool,
+}
+
+pub enum FilterInput {
+    // What the layer holds.
+    Source,
+    // What a part before this one made.
+    Node {
+        at: u32,
+    },
+}
+
+pub enum Primitive {
+    // Filters one after the other, on the first input.
+    Plain {
+        filters: List<Filter>,
+    },
+    // In the units of the matrix.
+    Offset {
+        dx: f32,
+        dy: f32,
+    },
+    // All inputs, the first at the bottom.
+    Merge,
+    // The first input on the second: `feBlend`, and `feComposite` but for `arithmetic` (`lighter`
+    // is `Blend.Plus`).
+    Blend {
+        mode: Blend,
+    },
+    // k1 × both + k2 × the first + k3 × the second + k4, on premultiplied colours.
+    Arithmetic {
+        k: [4]f32,
+    },
+    // A colour of sRGB, whatever the primitive counts in.
+    Flood {
+        color: Color,
+    },
+    // The least of each channel around a px, or with `grows` the most. In the units of the matrix.
+    Morphology {
+        x: f32,
+        y: f32,
+        grows: bool,
+    },
+    // Repeats what the input has in `part`, by the whole px that are all in it: that one's
+    // subregion as it was given, also where it goes beyond the filter's.
+    Tile {
+        part: raster::Rect,
+    },
+    // `feImage`: the px `from` of a picture, laid into `to`, which is in the units of the matrix.
+    // It takes no input.
+    Image {
+        picture: Surface,
+        from: raster::Rect,
+        to: raster::Rect,
+    },
+    // Each px of the first input is taken from as far away as the second says, by its colour
+    // without the alpha: `scale` times what a channel is above a half. In the units of the matrix.
+    Displace {
+        scale: f32,
+        x: Channel,
+        y: Channel,
+    },
+    // The sum of the px around each one, each times a number of `kernel`, which is as it is written
+    // in `kernelMatrix`, over `divisor`, plus `bias`. Always in whole px, however large the matrix
+    // draws. One that makes no sense gives nothing.
+    Convolve {
+        columns: u32,
+        rows: u32,
+        kernel: List<f32>,
+        divisor: f32,
+        bias: f32,
+        target_x: u32,
+        target_y: u32,
+        edges: KernelEdge,
+        keeps_alpha: bool,
+    },
+    // A light on the surface whose heights are the input's alpha times `surface_scale`. With an
+    // `exponent` it shines (`feSpecularLighting`), else it scatters the light
+    // (`feDiffuseLighting`). A colour of sRGB; `constant` is that of the primitive.
+    Light {
+        from: LightSource,
+        color: Color,
+        surface_scale: f32,
+        constant: f32,
+        exponent: ?f32,
+    },
+}
+
+// Where the layer lies, the same for all parts.
+struct Bench {
+    m: raster::Matrix,
+    left: i32,
+    top: i32,
+    width: u32,
+    height: u32,
+}
+
+// The px that are all in a box, also those outside of the layer.
+fn (f: Bench).whole_px_in(box: raster::Rect) raster::Region {
+    let part: raster::Rect = box.mapped(f.m).outset(0.001, 0.001)
+    return raster::Region{
+        left: i32(math::ceil(math::clamp(part.left, -1.0e6, 1.0e6))),
+        top: i32(math::ceil(math::clamp(part.top, -1.0e6, 1.0e6))),
+        right: i32(math::floor(math::clamp(part.right, -1.0e6, 1.0e6))),
+        bottom: i32(math::floor(math::clamp(part.bottom, -1.0e6, 1.0e6))),
+    }
+}
+
+// The whole px of the radii of a `Primitive.Morphology`.
+fn (f: Bench).radius_of(x: f32, y: f32) [2]i32 {
+    let scale: raster::Point = matrix_scales(f.m)
+    return [
+        i32(math::round(math::clamp(x * scale.x, 0.0, 4096.0))),
+        i32(math::round(math::clamp(y * scale.y, 0.0, 4096.0))),
+    ]
+}
+
+// A move in the matrix's units, in px.
+fn (f: Bench).step(dx: f32, dy: f32) raster::Point {
+    return raster::Point{
+        x: math::clamp(f.m.a * dx + f.m.c * dy, -1.0e6, 1.0e6),
+        y: math::clamp(f.m.b * dx + f.m.d * dy, -1.0e6, 1.0e6),
+    }
+}
+
+fn (f: Bench).blank(linear: bool) Made {
+    return Made.new(Surface.new(f.width, f.height), linear)
+}
+
+// The whole px that a box of the matrix's units touches.
+fn (f: Bench).px_of(box: raster::Rect) raster::Region {
+    return within_layer(box.mapped(f.m), f.all_px())
+}
+
+fn (f: Bench).all_px() raster::Region {
+    return raster::Region{
+        left: f.left,
+        top: f.top,
+        right: f.left + i32(f.width),
+        bottom: f.top + i32(f.height),
+    }
+}
+
+// What a part of the filter made.
+struct Made {
+    surface: Surface,
+    pending: Pending,
+    linear: bool,
+    // Whether it is a colour as it was given, which `pending` makes of nothing. Such a one is
+    // rounded where it is laid down, as a brush's.
+    flat: bool,
+    // Whether colours may be brighter than their alpha, as only `Primitive.Arithmetic` makes them
+    // and takes them.
+    loose: bool,
+}
+
+fn Made.new(surface: own Surface, linear: bool) Made {
+    return Made{
+        surface: own surface,
+        pending: Pending.none(),
+        linear: linear,
+        flat: false,
+        loose: false,
+    }
+}
+
+// How far in any direction the parts draw from, for the last of them. `reach` says it for one
+// alone.
+fn reach_through(nodes: []FilterNode, m: raster::Matrix) [2]f32 {
+    var out: [2]f32 = [0.0, 0.0]
+    var all = List<[2]f32>.new()
+    for i, node in nodes {
+        out = [0.0, 0.0]
+        for input in node.inputs {
+            match input {
+                FilterInput.Source => {}
+                FilterInput.Node => {
+                    if usize(input.at) < i {
+                        let before: [2]f32 = all[usize(input.at)]
+                        out = [math::max(out[0], before[0]), math::max(out[1], before[1])]
+                    }
+                }
+            }
+        }
+        let own_reach: [2]f32 = node.reach(m)
+        out = [out[0] + own_reach[0], out[1] + own_reach[1]]
+        all->push(out)
+    }
+    return out
+}
+
+fn (node: FilterNode).reach(m: raster::Matrix) [2]f32 {
+    let does: Primitive = node.does
+    match does {
+        Primitive.Plain => {
+            let all: f32 = f32(reach_of(does.filters, m))
+            return [all, all]
+        }
+        Primitive.Offset => {
+            let across: f32 = m.a * does.dx + m.c * does.dy
+            let down: f32 = m.b * does.dx + m.d * does.dy
+            return [math::abs(across) + 1.0, math::abs(down) + 1.0]
+        }
+        Primitive.Morphology => {
+            let scale: raster::Point = matrix_scales(m)
+            return [math::max(does.x * scale.x, 0.0), math::max(does.y * scale.y, 0.0)]
+        }
+        Primitive.Tile => {
+            let part: raster::Rect = does.part.mapped(m)
+            return [part.right - part.left, part.bottom - part.top]
+        }
+        Primitive.Displace => {
+            let scale: raster::Point = matrix_scales(m)
+            let half: f32 = math::abs(does.scale) * 0.5
+            return [half * scale.x + 1.0, half * scale.y + 1.0]
+        }
+        Primitive.Convolve => {
+            if does.edges == KernelEdge.Wrap {
+                let part: raster::Rect = node.region.mapped(m)
+                return [part.right - part.left, part.bottom - part.top]
+            }
+            return [f32(does.columns), f32(does.rows)]
+        }
+        Primitive.Light => return [1.0, 1.0]
+        _ => return [0.0, 0.0]
+    }
+}
+
+// `box` and those that the parts fill whatever they are given, in px.
+fn hold_through(box: raster::Rect, nodes: []FilterNode, m: raster::Matrix) raster::Rect {
+    var out: raster::Rect = box
+    for node in nodes {
+        let fills: bool
+        match node.does {
+            Primitive.Flood => fills = true
+            Primitive.Tile => fills = true
+            Primitive.Image => fills = true
+            Primitive.Light => fills = true
+            Primitive.Convolve => fills = node.does.bias > 0.0
+            Primitive.Arithmetic => fills = node.does.k[3] > 0.0
+            Primitive.Plain => {
+                out = hold_made(out, node.does.filters, m)
+                fills = false
+            }
+            _ => fills = false
+        }
+        if fills {
+            out = holding_both(out, node.region.mapped(m))
+        }
+    }
+    return out
+}
+
+// Runs the parts on what the surface holds and leaves what the last one made. `bounds` are the box
+// of what is in there.
+fn (s: mut Surface)->run_graph(
+    nodes: []FilterNode,
+    bounds: ?raster::Rect,
+    m: raster::Matrix,
+    left: i32,
+    top: i32,
+    parts: []TilePart,
+) Pending {
+    let f = Bench{ m: m, left: left, top: top, width: s.width, height: s.height }
+    let boxes: List<raster::Region> = f.boxes_of(nodes, bounds)
+    let asked: List<raster::Region> = f.asked_of(nodes, boxes)
+    // The layer is the first, so that part `i` is at `i + 1`.
+    var made = List<Made>.new()
+    // For each the part that takes it last.
+    var last = List<usize>.filled(nodes.len() + 1, 0)
+    for i, node in nodes {
+        for input in node.inputs {
+            let at: usize = input.place()
+            if at <= i {
+                last[at] = i + 1
+            }
+        }
+    }
+    made->push(Made.new(mem::replace(mut s, Surface.new(0, 0)), false))
+    for i, node in nodes {
+        var given = List<Made>.new()
+        for k, input in node.inputs {
+            let at: usize = input.place()
+            if at > i {
+                given->push(f.blank(node.linear))
+                continue
+            }
+            var again: bool = last[at] > i + 1
+            for later in node.inputs[(k + 1)..] {
+                again = again || later.place() == at
+            }
+            if again {
+                given->push(made[at].clone())
+            } else {
+                given->push(mem::replace(mut made[at], Made.new(Surface.new(0, 0), false)))
+            }
+        }
+        for g in mut given {
+            if !node.does.is_arithmetic() {
+                g->tighten()
+            }
+            g->bring_to(node.linear)
+        }
+        for given.len() < node.does.least_inputs() {
+            given->push(f.blank(node.linear))
+        }
+        let box: raster::Region
+        if node.inputs.len() == 0 {
+            box = far_and_wide()
+        } else {
+            box = boxes[math::min(node.inputs[0].place(), i)]
+        }
+        let soft: List<raster::Region>
+        if node.does.is_displacement() {
+            soft = f.where_unmapped(nodes, i, boxes[0], parts)
+        } else if f.is_drawn(nodes, i) {
+            soft = List<raster::Region>.from([far_and_wide()])
+        } else if !f.moves_partly(node.does) {
+            soft = List<raster::Region>.new()
+        } else {
+            soft = f.where_cut(nodes, i, boxes[0], parts)
+        }
+        let kept: raster::Region = f.px_of(node.region)
+        var next: Made = node.made_of(own given, kept, box, asked[i + 1], soft, f)
+        next.surface->crop_after(mut next.pending, node.region.mapped(m), left, top)
+        made->push(own next)
+    }
+    var end: Made = made->pop() ?? f.blank(false)
+    end->tighten()
+    end->bring_to(false)
+    end->settle(f)
+    s.* = own end.surface
+    return end.pending
+}
+
+// Of what is this large no edge is seen.
+fn far_and_wide() raster::Region {
+    let far: i32 = 1 << 24
+    return raster::Region{ left: -far, top: -far, right: far, bottom: far }
+}
+
+// Whether a part's picture is drawn at the end, which smooths its edges, and not looked up by those
+// that count with its px.
+fn (f: Bench).is_drawn(nodes: []FilterNode, index: usize) bool {
+    if index + 1 == nodes.len() {
+        return true
+    }
+    for i in (index + 1)..<nodes.len() {
+        for input in nodes[i].inputs {
+            if input.place() == index + 1 && f.draws(nodes, i) {
+                return true
+            }
+        }
+    }
+    return false
+}
+
+// Whether a part draws what it takes, or hands it on to one that does.
+fn (f: Bench).draws(nodes: []FilterNode, index: usize) bool {
+    let does: Primitive = nodes[index].does
+    match does {
+        Primitive.Merge => return true
+        Primitive.Offset => return f.moves_partly(does) || f.is_drawn(nodes, index)
+        Primitive.Morphology => return does.x > 0.0 || does.y > 0.0 || f.is_drawn(nodes, index)
+        Primitive.Tile => {
+            // Without a copy in sight nothing is drawn for it, and its picture has no edges any
+            // more.
+            let kept: raster::Region = f.px_of(nodes[index].region)
+            return f.whole_px_in(does.part).intersect(kept) != kept
+        }
+        Primitive.Plain => {
+            for one in does.filters {
+                match one {
+                    Filter.DropShadow => return true
+                    Filter.Crop => {}
+                    _ => {
+                        if one.step() == null {
+                            return false
+                        }
+                    }
+                }
+            }
+            return f.is_drawn(nodes, index)
+        }
+        _ => return false
+    }
+}
+
+// Whether a part moves its picture by parts of a px.
+fn (f: Bench).moves_partly(does: Primitive) bool {
+    match does {
+        Primitive.Offset => {
+            let step: raster::Point = f.step(does.dx, does.dy)
+            return step.x != math::floor(step.x) || step.y != math::floor(step.y)
+        }
+        _ => return false
+    }
+}
+
+// The boxes of `boxes_from` in one tile, of which the filter wants no more of each part than it
+// needs. `held` is the box of the layer.
+fn (f: Bench).boxes_in(
+    nodes: []FilterNode,
+    held: raster::Region,
+    part: TilePart,
+) List<raster::Region> {
+    var wanted = List<raster::Region>.new()
+    for place in 0..<(nodes.len() + 1) {
+        let lead: [2]i32 = lead_from(place, nodes, f.m, 1.0)
+        let trail: [2]i32 = lead_from(place, nodes, f.m, -1.0)
+        wanted->push(
+            raster::Region{
+                left: part.cut.left - lead[0],
+                top: part.cut.top - lead[1],
+                right: part.cut.right + trail[0],
+                bottom: part.cut.bottom + trail[1],
+            },
+        )
+    }
+    return f.boxes_from(nodes, held, wanted, false)
+}
+
+// The tiles in which a picture that a part moves is drawn although those that take it only look its
+// px up: where it is seen that something cuts it. `held` is the box of the layer.
+fn (f: Bench).where_cut(
+    nodes: []FilterNode,
+    index: usize,
+    held: raster::Region,
+    parts: []TilePart,
+) List<raster::Region> {
+    var out = List<raster::Region>.new()
+    for part in parts {
+        let boxes: List<raster::Region> = f.boxes_in(nodes, held, part)
+        let from: usize = nodes[index].inputs[0].place()
+        if from > index || boxes[from].is_empty() {
+            continue
+        }
+        let picture: raster::Region = f.moved_box(nodes[index].does, boxes[from])
+        let left: raster::Region = picture.intersect(boxes[index + 1])
+        if f.is_cut_for(nodes, index + 1, picture, left, boxes) {
+            out->push(part.shown)
+        }
+    }
+    return out
+}
+
+// The tiles in which the map of a `Primitive.Displace` has nothing.
+fn (f: Bench).where_unmapped(
+    nodes: []FilterNode,
+    index: usize,
+    held: raster::Region,
+    parts: []TilePart,
+) List<raster::Region> {
+    var out = List<raster::Region>.new()
+    if nodes[index].inputs.len() < 2 {
+        return List<raster::Region>.from([far_and_wide()])
+    }
+    let map: usize = nodes[index].inputs[1].place()
+    for part in parts {
+        let boxes: List<raster::Region> = f.boxes_in(nodes, held, part)
+        if map > index || boxes[map].intersect(boxes[index + 1]).is_empty() {
+            out->push(part.shown)
+        }
+    }
+    return out
+}
+
+// Whether a part that looks up the picture at `place`, of which `box` is left, gets less than all
+// of it and looks beyond that. A part is given no more than what it can make something of.
+fn (f: Bench).is_cut_for(
+    nodes: []FilterNode,
+    place: usize,
+    picture: raster::Region,
+    box: raster::Region,
+    boxes: []raster::Region,
+) bool {
+    for i in place..<nodes.len() {
+        for input in nodes[i].inputs {
+            if input.place() != place {
+                continue
+            }
+            let seen: raster::Region = boxes[i + 1]
+            let left: raster::Region = box.intersect(seen)
+            if nodes[i].does.hands_on() {
+                if f.is_cut_for(nodes, i + 1, picture, left, boxes) {
+                    return true
+                }
+            } else if left != picture && left != seen {
+                return true
+            }
+        }
+    }
+    return false
+}
+
+// Whether a part only changes colours, so that it leaves the drawing to those behind it.
+fn (does: Primitive).hands_on() bool {
+    match does {
+        Primitive.Plain => {
+            for one in does.filters {
+                if one.step() == null && !one.is_crop() {
+                    return false
+                }
+            }
+            return true
+        }
+        _ => return false
+    }
+}
+
+fn (filter: Filter).is_crop() bool {
+    match filter {
+        Filter.Crop => return true
+        _ => return false
+    }
+}
+
+// The px that the picture of `box` touches after it was moved.
+fn (f: Bench).moved_box(does: Primitive, box: raster::Region) raster::Region {
+    match does {
+        Primitive.Offset => {
+            let step: raster::Point = f.step(does.dx, does.dy)
+            return raster::Region{
+                left: box.left + i32(math::floor(step.x)),
+                top: box.top + i32(math::floor(step.y)),
+                right: box.right + i32(math::ceil(step.x)),
+                bottom: box.bottom + i32(math::ceil(step.y)),
+            }
+        }
+        _ => return box
+    }
+}
+
+// The box of the picture that each part gives, the layer's first. It matters where a picture is
+// moved by a part of a px, as its edges are drawn smooth then.
+fn (f: Bench).boxes_of(nodes: []FilterNode, bounds: ?raster::Rect) List<raster::Region> {
+    var own_box: raster::Region = far_and_wide()
+    if bounds != null {
+        own_box = within_layer(bounds.mapped(f.m), own_box)
+    }
+    if bounds != null {
+        // The browser makes the layer as large as what is in it and what comes out of it together,
+        // for which a kernel fills all of its subregion.
+        let all: List<raster::Region> = f.boxes_from(nodes, own_box, [], true)
+        own_box = region_of_both(own_box, all[all.len() - 1])
+    }
+    return f.boxes_from(nodes, own_box, [], false)
+}
+
+// How many px before those that are shown the parts look at what the layer holds, or with -1 for
+// `way` behind them: along the way that leads furthest. A move to the right brings the end nearer
+// that much, so that it can be less than nothing.
+fn lead_through(nodes: []FilterNode, m: raster::Matrix, way: f32) [2]i32 {
+    return lead_from(0, nodes, m, way)
+}
+
+// The same for what the part before `place` made; the layer is at 0.
+fn lead_from(place: usize, nodes: []FilterNode, m: raster::Matrix, way: f32) [2]i32 {
+    let scale: raster::Point = matrix_scales(m)
+    // For each part, if that place can be reached through it.
+    var all: List<?[2]i32> = List<?[2]i32>.filled(nodes.len() + 1, null)
+    all[place] = [0, 0]
+    for i in place..<nodes.len() {
+        let node: FilterNode = nodes[i]
+        var out: ?[2]i32 = null
+        for input in node.inputs {
+            if input.place() > i {
+                continue
+            }
+            let before: ?[2]i32 = all[input.place()]
+            if before == null {
+                continue
+            }
+            if out == null {
+                out = before
+            } else {
+                out = [math::max(out[0], before[0]), math::max(out[1], before[1])]
+            }
+        }
+        if out == null {
+            continue
+        }
+        let own_lead: [2]i32
+        let does: Primitive = node.does
+        match does {
+            Primitive.Plain => own_lead = lead_of(does.filters, m, way)
+            Primitive.Offset => {
+                own_lead = [
+                    whole_lead(way * (m.a * does.dx + m.c * does.dy)),
+                    whole_lead(way * (m.b * does.dx + m.d * does.dy)),
+                ]
+            }
+            Primitive.Morphology => {
+                own_lead = [
+                    whole_lead(math::round(math::max(does.x * scale.x, 0.0))),
+                    whole_lead(math::round(math::max(does.y * scale.y, 0.0))),
+                ]
+            }
+            Primitive.Tile => {
+                let part: raster::Rect = does.part.mapped(m)
+                own_lead = [whole_lead(part.right - part.left), whole_lead(part.bottom - part.top)]
+            }
+            Primitive.Displace => {
+                let half: f32 = math::abs(does.scale) * 0.5
+                own_lead = [whole_lead(half * scale.x), whole_lead(half * scale.y)]
+            }
+            Primitive.Convolve => {
+                if does.edges == KernelEdge.Wrap {
+                    let part: raster::Rect = node.region.mapped(m)
+                    own_lead = [
+                        whole_lead(part.right - part.left),
+                        whole_lead(part.bottom - part.top),
+                    ]
+                } else {
+                    let count: [2]i32 = [
+                        i32(math::min(does.columns, LARGEST_SIDE)),
+                        i32(math::min(does.rows, LARGEST_SIDE)),
+                    ]
+                    let before: [2]i32 = [
+                        i32(math::min(does.target_x, LARGEST_SIDE)),
+                        i32(math::min(does.target_y, LARGEST_SIDE)),
+                    ]
+                    if way > 0.0 {
+                        own_lead = before
+                    } else {
+                        own_lead = [count[0] - 1 - before[0], count[1] - 1 - before[1]]
+                    }
+                }
+            }
+            Primitive.Light => own_lead = [1, 1]
+            _ => own_lead = [0, 0]
+        }
+        all[i + 1] = [out[0] + own_lead[0], out[1] + own_lead[1]]
+    }
+    return all[nodes.len()] ?? [0, 0]
+}
+
+fn whole_lead(px: f32) i32 {
+    return i32(math::ceil(math::clamp(px, -4096.0, 4096.0) - 0.001))
+}
+
+// The px of a layer that holds `bounds`: a graph makes it as large as what is in it and what comes
+// out of it together, whatever is seen of that.
+fn layer_with(filters: []Filter, bounds: raster::Rect, m: raster::Matrix) raster::Region {
+    let all: raster::Region = far_and_wide()
+    var out: raster::Region = bounds.mapped(m).region(all)
+    let f = Bench{
+        m: m,
+        left: all.left,
+        top: all.top,
+        width: u32(all.right - all.left),
+        height: u32(all.bottom - all.top),
+    }
+    for one in filters {
+        match one {
+            Filter.Graph => out = f.boxes_of(one.nodes, bounds)[0]
+            _ => {}
+        }
+    }
+    return out
+}
+
+// `wanted` holds what is made of each, if not all is. With `rough` they are what the browser takes
+// them for before anything is drawn.
+fn (f: Bench).boxes_from(
+    nodes: []FilterNode,
+    layer: raster::Region,
+    wanted: []raster::Region,
+    rough: bool,
+) List<raster::Region> {
+    var first: raster::Region = layer
+    if wanted.len() > 0 {
+        first = layer.intersect(wanted[0])
+    }
+    var out: List<raster::Region> = List<raster::Region>.from([first])
+    for i, node in nodes {
+        let nothing = raster::Region{ left: 0, top: 0, right: 0, bottom: 0 }
+        var all: raster::Region = nothing
+        for input in node.inputs {
+            if input.place() <= i {
+                all = region_of_both(all, out[input.place()])
+            }
+        }
+        // Those of the first and the second input.
+        var two: [2]raster::Region = [nothing, nothing]
+        for k in 0..<math::min(node.inputs.len(), 2) {
+            if node.inputs[k].place() <= i {
+                two[k] = out[node.inputs[k].place()]
+            }
+        }
+        var kept: raster::Region = f.px_of(node.region)
+        if wanted.len() > i + 1 {
+            kept = kept.intersect(wanted[i + 1])
+        }
+        match node.does {
+            Primitive.Offset => out->push(f.moved_box(node.does, all).intersect(kept))
+            Primitive.Merge => out->push(all.intersect(kept))
+            Primitive.Blend => {
+                let seen: raster::Region
+                match node.does.mode {
+                    Blend.SourceIn, Blend.DestinationIn => seen = two[0].intersect(two[1])
+                    Blend.Source, Blend.SourceOut, Blend.DestinationAtop => seen = two[0]
+                    Blend.Destination, Blend.DestinationOut, Blend.SourceAtop => seen = two[1]
+                    _ => seen = all
+                }
+                out->push(seen.intersect(kept))
+            }
+            Primitive.Arithmetic => {
+                let k: [4]f32 = node.does.k
+                let seen: raster::Region
+                if k[3] != 0.0 {
+                    seen = kept
+                } else if k[1] != 0.0 && k[2] != 0.0 {
+                    seen = all
+                } else if k[1] != 0.0 {
+                    seen = two[0]
+                } else if k[2] != 0.0 {
+                    seen = two[1]
+                } else if k[0] != 0.0 {
+                    seen = two[0].intersect(two[1])
+                } else {
+                    seen = nothing
+                }
+                out->push(seen.intersect(kept))
+            }
+            // One that isn't seen is as large as what the filter is given, for whatever reason.
+            Primitive.Flood => {
+                if node.does.color.a > 0.0 {
+                    out->push(kept)
+                } else {
+                    out->push(first.intersect(kept))
+                }
+            }
+            Primitive.Plain => {
+                if fills_nothing(node.does.filters) {
+                    out->push(kept)
+                } else {
+                    let right: [2]i32 = lead_of(node.does.filters, f.m, 1.0)
+                    let left: [2]i32 = lead_of(node.does.filters, f.m, -1.0)
+                    let grown = raster::Region{
+                        left: all.left - left[0],
+                        top: all.top - left[1],
+                        right: all.right + right[0],
+                        bottom: all.bottom + right[1],
+                    }
+                    out->push(grown.intersect(kept))
+                }
+            }
+            Primitive.Tile => {
+                if all.is_empty() {
+                    out->push(nothing)
+                } else {
+                    out->push(kept)
+                }
+            }
+            Primitive.Image => out->push(f.px_of(node.does.to).intersect(kept))
+            Primitive.Light => out->push(kept)
+            Primitive.Displace => {
+                let scale: raster::Point = matrix_scales(f.m)
+                let half: f32 = math::abs(node.does.scale) * 0.5
+                out->push(
+                    swollen(
+                        two[0],
+                        [whole_lead(half * scale.x), whole_lead(half * scale.y)],
+                        1,
+                    ).intersect(kept),
+                )
+            }
+            Primitive.Convolve => {
+                if (
+                    rough
+                    || node.does.edges != KernelEdge.None
+                    || (node.does.bias != 0.0 && !node.does.keeps_alpha)
+                ) {
+                    out->push(kept)
+                } else if all.is_empty() {
+                    out->push(nothing)
+                } else {
+                    let right: [2]i32 = [
+                        i32(math::min(node.does.target_x, LARGEST_SIDE)),
+                        i32(math::min(node.does.target_y, LARGEST_SIDE)),
+                    ]
+                    let spread = raster::Region{
+                        left: all.left
+                        + right[0]
+                        + 1
+                        - i32(math::min(node.does.columns, LARGEST_SIDE)),
+                        top: all.top + right[1] + 1 - i32(math::min(node.does.rows, LARGEST_SIDE)),
+                        right: all.right + right[0],
+                        bottom: all.bottom + right[1],
+                    }
+                    out->push(spread.intersect(kept))
+                }
+            }
+            Primitive.Morphology => {
+                let radius: [2]i32 = f.radius_of(node.does.x, node.does.y)
+                let sign: i32
+                if node.does.grows {
+                    sign = 1
+                } else {
+                    sign = -1
+                }
+                out->push(swollen(all, radius, sign).intersect(kept))
+            }
+        }
+    }
+    return out
+}
+
+// What the layer and each part are asked for by those that take them: where a blend can make
+// nothing it asks for nothing. `boxes` are those of `boxes_of`.
+fn (f: Bench).asked_of(nodes: []FilterNode, boxes: []raster::Region) List<raster::Region> {
+    let nothing = raster::Region{ left: 0, top: 0, right: 0, bottom: 0 }
+    var out = List<raster::Region>.filled(nodes.len() + 1, nothing)
+    out[nodes.len()] = far_and_wide()
+    for back in 0..<nodes.len() {
+        let i: usize = nodes.len() - 1 - back
+        let node: FilterNode = nodes[i]
+        let seen: raster::Region = out[i + 1].intersect(f.px_of(node.region))
+        for k, input in node.inputs {
+            if input.place() > i {
+                continue
+            }
+            let wanted: raster::Region
+            match node.does {
+                Primitive.Blend, Primitive.Arithmetic => wanted = seen.intersect(boxes[i + 1])
+                Primitive.Tile => wanted = f.whole_px_in(node.does.part)
+                Primitive.Displace => {
+                    if k == 0 {
+                        wanted = f.widened(node, seen)
+                    } else {
+                        wanted = seen
+                    }
+                }
+                Primitive.Merge => wanted = seen
+                _ => wanted = f.widened(node, seen)
+            }
+            out[input.place()] = region_of_both(out[input.place()], wanted)
+        }
+    }
+    return out
+}
+
+// The px that a part looks at for those of `seen`.
+fn (f: Bench).widened(node: FilterNode, seen: raster::Region) raster::Region {
+    if seen.is_empty() {
+        return seen
+    }
+    let one = List<FilterNode>.from([
+        FilterNode{
+            does: node.does.clone(),
+            inputs: List<FilterInput>.from([FilterInput.Source]),
+            region: node.region,
+            linear: node.linear,
+        },
+    ])
+    let before: [2]i32 = lead_from(0, one, f.m, 1.0)
+    let behind: [2]i32 = lead_from(0, one, f.m, -1.0)
+    return raster::Region{
+        left: seen.left - before[0],
+        top: seen.top - before[1],
+        right: seen.right + behind[0],
+        bottom: seen.bottom + behind[1],
+    }
+}
+
+// Larger to each side, or with -1 for `sign` smaller. Nothing stays nothing.
+fn swollen(r: raster::Region, by: [2]i32, sign: i32) raster::Region {
+    if r.is_empty() {
+        return r
+    }
+    return raster::Region{
+        left: r.left - sign * by[0],
+        top: r.top - sign * by[1],
+        right: r.right + sign * by[0],
+        bottom: r.bottom + sign * by[1],
+    }
+}
+
+// Whether filters make something of px that hold nothing.
+fn fills_nothing(filters: []Filter) bool {
+    for one in filters {
+        match one {
+            Filter.Noise, Filter.Graph => return true
+            Filter.Matrix => {
+                if one.m[19] > 0.0 {
+                    return true
+                }
+            }
+            Filter.Table => {
+                if one.a[0] > 0 {
+                    return true
+                }
+            }
+            _ => {}
+        }
+    }
+    return false
+}
+
+fn (input: FilterInput).place() usize {
+    match input {
+        FilterInput.Source => return 0
+        FilterInput.Node => return usize(input.at) + 1
+    }
+}
+
+fn (does: Primitive).least_inputs() usize {
+    match does {
+        Primitive.Blend, Primitive.Arithmetic, Primitive.Displace => return 2
+        _ => return 1
+    }
+}
+
+fn (does: Primitive).is_arithmetic() bool {
+    match does {
+        Primitive.Arithmetic => return true
+        _ => return false
+    }
+}
+
+fn (does: Primitive).is_displacement() bool {
+    match does {
+        Primitive.Displace => return true
+        _ => return false
+    }
+}
+
+// Leaves no colour brighter than its alpha.
+fn (made: mut Made)->tighten() {
+    if !made.loose {
+        return
+    }
+    for i in 0..<made.surface.pixels.len() {
+        let p: u32 = made.surface.pixels[i]
+        let a: u32 = p >> 24
+        made.surface.pixels[i] = pack(
+            math::min(p & 0xFF, a),
+            math::min((p >> 8) & 0xFF, a),
+            math::min((p >> 16) & 0xFF, a),
+            a,
+        )
+    }
+    made.loose = false
+}
+
+fn (made: mut Made)->bring_to(linear: bool) {
+    if made.linear == linear {
+        return
+    }
+    if linear {
+        made.pending.steps->push(Recolor.ToLight)
+    } else {
+        made.pending.steps->push(Recolor.FromLight)
+    }
+    made.flat = false
+    made.linear = linear
+}
+
+// What a primitive makes of its inputs, of which there are as many as it needs. Of it the px of
+// `kept` stay. `box` is the first one's. No more than the px of `asked` are of use to the others.
+// `soft` are the regions in which a picture that is moved has smooth edges, and of a
+// `Primitive.Displace` those without a map.
+fn (node: FilterNode).made_of(
+    given: own List<Made>,
+    kept: raster::Region,
+    box: raster::Region,
+    asked: raster::Region,
+    soft: []raster::Region,
+    f: Bench,
+) Made {
+    var all: List<Made> = own given
+    let does: Primitive = node.does
+    match does {
+        Primitive.Plain => {
+            var one: Made = all->remove_at(0)
+            one.flat = false
+            one.pending = one.surface->filter_from(
+                own one.pending,
+                does.filters,
+                f.m,
+                f.left,
+                f.top,
+                [],
+            )
+            return one
+        }
+        Primitive.Offset => {
+            var one: Made = all->remove_at(0)
+            one->shift(box, soft, f.step(does.dx, does.dy), f)
+            return one
+        }
+        Primitive.Merge => {
+            let width: u32 = all[0].surface.width
+            var out = Made.new(Surface.new(width, all[0].surface.height), node.linear)
+            for one in mut all {
+                if one.flat {
+                    one->settle(f)
+                    out.surface->join_bytes(one.surface, Blend.SourceOver)
+                } else if one.is_plain() {
+                    // Drawn as a picture.
+                    join_whole(mut out.surface.pixels, one.surface.pixels, 255, Blend.SourceOver)
+                } else {
+                    // What was cut is drawn through its edges, so nothing is rounded for it.
+                    out->join_rows(one, Joining.Blend{ mode: Blend.SourceOver }, f)
+                }
+            }
+            return out
+        }
+        Primitive.Blend => {
+            var above: Made = all->remove_at(0)
+            var below: Made = all->remove_at(0)
+            below->join_made(mut above, Joining.Blend{ mode: does.mode }, kept, f)
+            return below
+        }
+        Primitive.Arithmetic => {
+            var above: Made = all->remove_at(0)
+            var below: Made = all->remove_at(0)
+            if does.k == [0.0, 1.0, 0.0, 0.0] {
+                return above
+            }
+            if does.k == [0.0, 0.0, 1.0, 0.0] {
+                return below
+            }
+            below->join_made(mut above, Joining.Arithmetic{ k: does.k }, kept, f)
+            below.loose = true
+            return below
+        }
+        Primitive.Flood => {
+            var one: Made = all->remove_at(0)
+            one.pending = Pending.none()
+            // The colour stays in real numbers until something is laid down.
+            var paint: [20]f32 = [20]f32.filled(0.0)
+            paint[4] = does.color.r
+            paint[9] = does.color.g
+            paint[14] = does.color.b
+            paint[19] = does.color.a
+            one.flat = true
+            one.pending.steps->push(Recolor.Matrix{ m: paint })
+            one.linear = false
+            return one
+        }
+        Primitive.Morphology => {
+            var one: Made = all->remove_at(0)
+            one->finish(f)
+            let radius: [2]i32 = f.radius_of(does.x, does.y)
+            one.surface->swell(usize(radius[0]), usize(radius[1]), does.grows)
+            return one
+        }
+        Primitive.Tile => {
+            var one: Made = all->remove_at(0)
+            let part: raster::Region = f.whole_px_in(does.part)
+            if part.intersect(kept) != kept {
+                one->finish(f)
+                one.surface->repeat(part, f)
+            }
+            return one
+        }
+        Primitive.Image => {
+            var one: Made = all->remove_at(0)
+            one.pending = Pending.none()
+            one.linear = false
+            one.flat = false
+            one.surface = f.picture_in(
+                does.picture,
+                does.from,
+                does.to,
+                node.region,
+                soft.len() > 0,
+            )
+            return one
+        }
+        Primitive.Displace => {
+            var one: Made = all->remove_at(0)
+            let by: raster::Point = f.step(does.scale, does.scale)
+            if soft.len() == 0 {
+                one->displace(all[0], by, does.x, does.y, f)
+                return one
+            }
+            // Where there is no map Skia moves the picture as a whole, and the other way.
+            var moved: Made = one.clone()
+            one->displace(all[0], by, does.x, does.y, f)
+            let half = raster::Point{ x: by.x * -0.5, y: by.y * -0.5 }
+            if half.x == math::floor(half.x) && half.y == math::floor(half.y) {
+                moved->shift(box, [], half, f)
+            } else {
+                moved->shift(box, soft, half, f)
+            }
+            moved->finish(f)
+            for region in soft {
+                one.surface->copy_part(moved.surface, region.intersect(f.all_px()), f)
+            }
+            return one
+        }
+        Primitive.Convolve => {
+            var one: Made = all->remove_at(0)
+            let kernel: ?Kernel = Kernel.new(
+                does.kernel,
+                does.columns,
+                does.rows,
+                does.divisor,
+                does.bias,
+                [does.target_x, does.target_y],
+                does.edges,
+                does.keeps_alpha,
+            )
+            if kernel == null {
+                return f.blank(node.linear)
+            }
+            one->convolve(kernel, f.whole_px_in(node.region), kept, f)
+            return one
+        }
+        Primitive.Light => {
+            var one: Made = all->remove_at(0)
+            let lamp: Lamp = f.lamp_of(
+                does.from,
+                does.color,
+                does.surface_scale,
+                does.constant,
+                does.exponent,
+                node.linear,
+            )
+            one->lit_by(lamp, box, kept, kept.intersect(asked), f)
+            return one
+        }
+    }
+}
+
+fn (s: mut Surface)->copy_part(from: Surface, region: raster::Region, f: Bench) {
+    if region.is_empty() {
+        return
+    }
+    let width: usize = usize(region.right - region.left)
+    for y in region.top..<region.bottom {
+        let at: usize = usize(y - f.top) * usize(f.width) + usize(region.left - f.left)
+        copy_pixels(mut s.pixels[at..<(at + width)], from.pixels[at..<(at + width)])
+    }
+}
+
+// Moves a picture whose box is `box`: each px takes the nearest, and the edges of the box are
+// smooth in the regions of `soft`.
+fn (made: mut Made)->shift(
+    box: raster::Region,
+    soft: []raster::Region,
+    by: raster::Point,
+    f: Bench,
+) {
+    let by_x: i32 = i32(math::floor(by.x + 0.5))
+    let by_y: i32 = i32(math::floor(by.y + 0.5))
+    let part_x: f32 = by.x - math::floor(by.x)
+    let part_y: f32 = by.y - math::floor(by.y)
+    if soft.len() == 0 {
+        let limit: ?raster::Region = made.pending.limit
+        if limit != null {
+            made.pending.limit = limit.moved(by_x, by_y)
+        }
+        for e in mut made.pending.soft {
+            e.px = e.px.moved(by_x, by_y)
+        }
+    } else if made.pending.limit != null || made.pending.soft.len() > 0 {
+        made->finish(f)
+    }
+    made.surface->move_by(by_x, by_y)
+    for region in soft {
+        let there: raster::Region = region.intersect(f.all_px())
+        if part_x > 0.0 {
+            let first: i32 = box.left + i32(math::floor(by.x))
+            made->soften_column(first, first + 1, part_x >= 0.5, 1.0 - part_x, there, f)
+            let end: i32 = box.right + i32(math::floor(by.x))
+            made->soften_column(end, end - 1, part_x < 0.5, part_x, there, f)
+        }
+        if part_y > 0.0 {
+            let first: i32 = box.top + i32(math::floor(by.y))
+            made->soften_row(first, first + 1, part_y >= 0.5, 1.0 - part_y, there, f)
+            let end: i32 = box.bottom + i32(math::floor(by.y))
+            made->soften_row(end, end - 1, part_y < 0.5, part_y, there, f)
+        }
+    }
+}
+
+// Notes that a share of a column is left, which is first filled with the one beside it if its px
+// were taken from outside of the box.
+fn (made: mut Made)->soften_column(
+    at: i32,
+    beside: i32,
+    outside: bool,
+    share: f32,
+    there: raster::Region,
+    f: Bench,
+) {
+    if at < there.left || at >= there.right {
+        return
+    }
+    let width: i32 = i32(f.width)
+    if outside {
+        for y in there.top..<there.bottom {
+            let row: i32 = (y - f.top) * width - f.left
+            var px: u32 = 0
+            if beside >= f.left && beside < f.left + width {
+                px = made.surface.pixels[usize(row + beside)]
+            }
+            made.surface.pixels[usize(row + at)] = px
+        }
+    }
+    let px = raster::Region{ left: at, top: there.top, right: at + 1, bottom: there.bottom }
+    made.pending.soft->push(SoftEdge{ px: px, share: share })
+}
+
+fn (made: mut Made)->soften_row(
+    at: i32,
+    beside: i32,
+    outside: bool,
+    share: f32,
+    there: raster::Region,
+    f: Bench,
+) {
+    if at < there.top || at >= there.bottom {
+        return
+    }
+    let width: i32 = i32(f.width)
+    if outside {
+        for x in there.left..<there.right {
+            var px: u32 = 0
+            if beside >= f.top && beside < f.top + i32(f.height) {
+                px = made.surface.pixels[usize((beside - f.top) * width + x - f.left)]
+            }
+            made.surface.pixels[usize((at - f.top) * width + x - f.left)] = px
+        }
+    }
+    let px = raster::Region{ left: there.left, top: at, right: there.right, bottom: at + 1 }
+    made.pending.soft->push(SoftEdge{ px: px, share: share })
+}
+
+fn (s: mut Surface)->move_by(by_x: i32, by_y: i32) {
+    if by_x == 0 && by_y == 0 {
+        return
+    }
+    let width: i32 = i32(s.width)
+    let from: i32 = math::max(by_x, 0)
+    let to: i32 = math::min(width + by_x, width)
+    var out = Surface.new(s.width, s.height)
+    for y in math::max(by_y, 0)..<math::min(i32(s.height) + by_y, i32(s.height)) {
+        if to <= from {
+            break
+        }
+        let at: usize = usize(y * width)
+        let start: usize = usize((y - by_y) * width)
+        copy_pixels(
+            mut out.pixels[(at + usize(from))..<(at + usize(to))],
+            s.pixels[(start + usize(from - by_x))..<(start + usize(to - by_x))],
+        )
+    }
+    s.* = own out
+}
+
+// The px of a row with the changes that wait, in real numbers.
+fn (made: Made).read_row(y: usize, f: Bench, out: mut []Ink) {
+    let width: usize = usize(made.surface.width)
+    let across: [2]usize = made.pending.across(i32(y) + f.top, f.left, width)
+    let none = Ink{ r: 0.0, g: 0.0, b: 0.0, a: 0.0 }
+    var last_in: u32 = 0
+    var last: Ink = Ink.from_real(recolored_pixel(0, made.pending.steps))
+    let row: []u32 = made.surface.pixels[(y * width)..<((y + 1) * width)]
+    for x in 0..<width {
+        if x < across[0] || x >= across[1] {
+            out[x] = none
+            continue
+        }
+        if row[x] != last_in {
+            last_in = row[x]
+            if made.pending.steps.len() == 0 {
+                last = Ink.from_pixel(last_in)
+            } else {
+                last = Ink.from_real(recolored_pixel(last_in, made.pending.steps))
+            }
+        }
+        out[x] = last
+    }
+    for e in made.pending.soft {
+        let some: [2]usize = e.across(i32(y) + f.top, f.left, width)
+        let share: f32 = f32(e.byte()) / 255.0
+        for x in some[0]..<some[1] {
+            out[x] = Ink{
+                r: out[x].r * share,
+                g: out[x].g * share,
+                b: out[x].b * share,
+                a: out[x].a * share,
+            }
+        }
+    }
+}
+
+// What is left of a row by the limit: from where up to where.
+fn (pending: Pending).across(y: i32, left: i32, width: usize) [2]usize {
+    let limit: ?raster::Region = pending.limit
+    if limit == null {
+        return [0, width]
+    }
+    if y < limit.top || y >= limit.bottom {
+        return [0, 0]
+    }
+    return [
+        usize(math::clamp(limit.left - left, 0, i32(width))),
+        usize(math::clamp(limit.right - left, 0, i32(width))),
+    ]
+}
+
+fn Ink.from_real(p: RealPixel) Ink {
+    return Ink{ r: p.r, g: p.g, b: p.b, a: p.a }
+}
+
+// How two px become one.
+enum Joining {
+    Blend {
+        mode: Blend,
+    },
+    Arithmetic {
+        k: [4]f32,
+    },
+}
+
+// Rounds what was cut inside of `kept`: such a one is drawn before it is joined.
+fn (made: mut Made)->round_cut(kept: raster::Region, f: Bench) {
+    let limit: ?raster::Region = made.pending.limit
+    if limit == null || limit.intersect(kept) == kept {
+        return
+    }
+    made->finish(f)
+}
+
+// Does all that waits.
+fn (made: mut Made)->finish(f: Bench) {
+    made->settle(f)
+    made.surface->run(mut made.pending, f.left, f.top)
+}
+
+// Rounds a flat one.
+fn (made: mut Made)->settle(f: Bench) {
+    if !made.flat {
+        return
+    }
+    fill_run(mut made.surface.pixels, Ink.from_real(recolored_pixel(0, made.pending.steps)).pixel())
+    made.pending.steps->clear()
+    made.surface->run(mut made.pending, f.left, f.top)
+    made.flat = false
+}
+
+fn region_of_both(a: raster::Region, b: raster::Region) raster::Region {
+    if a.is_empty() {
+        return b
+    }
+    if b.is_empty() {
+        return a
+    }
+    return raster::Region{
+        left: math::min(a.left, b.left),
+        top: math::min(a.top, b.top),
+        right: math::max(a.right, b.right),
+        bottom: math::max(a.bottom, b.bottom),
+    }
+}
+
+// Whether something is left where only the first of both is, and where only the second.
+fn (how: Joining).stands_alone() [2]bool {
+    match how {
+        Joining.Blend => {
+            match how.mode {
+                Blend.SourceIn => return [false, false]
+                Blend.SourceOut => return [true, false]
+                Blend.SourceAtop => return [false, true]
+                _ => return [true, true]
+            }
+        }
+        Joining.Arithmetic => {
+            let all: bool = how.k[3] != 0.0
+            return [all || how.k[1] > 0.0, all || how.k[2] > 0.0]
+        }
+    }
+}
+
+// Joins another part with this one, of which the px of `kept` stay: in bytes when nothing waits.
+fn (below: mut Made)->join_made(above: mut Made, how: Joining, kept: raster::Region, f: Bench) {
+    // Only where something comes out is it seen that an input was cut.
+    let first: raster::Region = kept.intersect(above.pending.limit ?? kept)
+    let second: raster::Region = kept.intersect(below.pending.limit ?? kept)
+    let alone: [2]bool = how.stands_alone()
+    let seen: raster::Region
+    if alone[0] && alone[1] {
+        seen = region_of_both(first, second)
+    } else if alone[0] {
+        seen = first
+    } else if alone[1] {
+        seen = second
+    } else {
+        seen = first.intersect(second)
+    }
+    above->round_cut(seen, f)
+    below->round_cut(seen, f)
+    match how {
+        Joining.Blend => {
+            if !how.mode.is_exact() && !below.is_real() && !above.is_real() {
+                below->settle(f)
+                above->settle(f)
+                below.surface->join_bytes(above.surface, how.mode)
+                return
+            }
+        }
+        Joining.Arithmetic => {}
+    }
+    below->join_rows(above, how, f)
+}
+
+fn (s: mut Surface)->join_bytes(above: Surface, mode: Blend) {
+    for i, p in above.pixels {
+        s.pixels[i] = mode.join(p, s.pixels[i])
+    }
+}
+
+// Joins them in real numbers.
+fn (below: mut Made)->join_rows(above: Made, how: Joining, f: Bench) {
+    let width: usize = usize(below.surface.width)
+    let none = Ink{ r: 0.0, g: 0.0, b: 0.0, a: 0.0 }
+    var above_row = List<Ink>.filled(width, none)
+    var below_row = List<Ink>.filled(width, none)
+    for y in 0..<usize(below.surface.height) {
+        above.read_row(y, f, mut above_row)
+        below.read_row(y, f, mut below_row)
+        for x in 0..<width {
+            let out: Ink
+            match how {
+                Joining.Blend => out = how.mode.join_real(above_row[x], below_row[x])
+                Joining.Arithmetic => out = above_row[x].summed(below_row[x], how.k)
+            }
+            below.surface.pixels[y * width + x] = pack(
+                nearest_byte(out.r),
+                nearest_byte(out.g),
+                nearest_byte(out.b),
+                nearest_byte(out.a),
+            )
+        }
+    }
+    below.pending = Pending.none()
+    below.flat = false
+}
+
+fn (made: Made).is_plain() bool {
+    return (
+        made.pending.steps.len() == 0 && made.pending.limit == null && made.pending.soft.len() == 0
+    )
+}
+
+// Whether something waits that is counted in real numbers.
+fn (made: Made).is_real() bool {
+    return !made.flat && !made.is_plain()
+}
+
+// `k[0]` times both, and so on.
+fn (p: Ink).summed(q: Ink, k: [4]f32) Ink {
+    return Ink{
+        r: math::clamp(k[0] * p.r * q.r + k[1] * p.r + k[2] * q.r + k[3], 0.0, 1.0),
+        g: math::clamp(k[0] * p.g * q.g + k[1] * p.g + k[2] * q.g + k[3], 0.0, 1.0),
+        b: math::clamp(k[0] * p.b * q.b + k[1] * p.b + k[2] * q.b + k[3], 0.0, 1.0),
+        a: math::clamp(k[0] * p.a * q.a + k[1] * p.a + k[2] * q.a + k[3], 0.0, 1.0),
+    }
+}
+
+// The least or the most of each channel in a box around each px. What lies outside of the surface
+// counts as nothing.
+fn (s: mut Surface)->swell(by_x: usize, by_y: usize, most: bool) {
+    let width: usize = usize(s.width)
+    let height: usize = usize(s.height)
+    // More than that sees no more.
+    let across: usize = math::min(by_x, width)
+    let down: usize = math::min(by_y, height)
+    if across > 0 && height > 0 {
+        let long: usize = width + 2 * across
+        var wide = List<u32>.filled(long * height, 0)
+        for y in 0..<height {
+            copy_pixels(
+                mut wide[(y * long + across)..<(y * long + across + width)],
+                s.pixels[(y * width)..<((y + 1) * width)],
+            )
+        }
+        gather_windows(mut wide, 1, 2 * across + 1, most)
+        for y in 0..<height {
+            copy_pixels(
+                mut s.pixels[(y * width)..<((y + 1) * width)],
+                wide[(y * long)..<(y * long + width)],
+            )
+        }
+    }
+    if down > 0 && width > 0 {
+        var tall = List<u32>.filled(width * (height + 2 * down), 0)
+        copy_pixels(mut tall[(down * width)..<((down + height) * width)], s.pixels)
+        gather_windows(mut tall, width, 2 * down + 1, most)
+        copy_pixels(mut s.pixels, tall[0..<(height * width)])
+    }
+}
+
+// Puts at each place what is most or least among `count` px from there on, each `step` from the
+// next.
+fn gather_windows(all: mut []u32, step: usize, count: usize, most: bool) {
+    // How many of them are in already: twice as many each time.
+    var have: usize = 1
+    for have < count {
+        let more: usize = math::min(have, count - have)
+        join_extremes(mut all, more * step, most)
+        have += more
+    }
+}
+
+// Joins each px with the one that lies `ahead`.
+fn join_extremes(all: mut []u32, ahead: usize, most: bool) {
+    if ahead >= all.len() {
+        return
+    }
+    let count: usize = all.len() - ahead
+    let pairs: u32x8 = u32x8.filled(PAIRS)
+    let eight: u32x8 = u32x8.filled(8)
+    var i: usize = 0
+    for i + 8 <= count {
+        let p: u32x8 = u32x8.load(all[i..<(i + 8)])
+        let q: u32x8 = u32x8.load(all[(i + ahead)..<(i + ahead + 8)])
+        let even: u32x8 = extreme_pairs(p & pairs, q & pairs, most)
+        let odd: u32x8 = extreme_pairs((p >> eight) & pairs, (q >> eight) & pairs, most)
+        let both: u32x8 = even | (odd << eight)
+        both.store(mut all[i..<(i + 8)])
+        i += 8
+    }
+    for k in i..<count {
+        all[k] = extreme(all[k], all[k + ahead], most)
+    }
+}
+
+// Of two bytes in each lane, 16 bits apart.
+fn extreme_pairs(p: u32x8, q: u32x8, most: bool) u32x8 {
+    // A bit above each byte is left where the first isn't less.
+    let borrow: u32x8 = ((p | u32x8.filled(0x01000100)) -% q) & u32x8.filled(0x01000100)
+    let not_less: u32x8 = borrow -% (borrow >> u32x8.filled(8))
+    if most {
+        return (p & not_less) | (q & ~not_less)
+    }
+    return (q & not_less) | (p & ~not_less)
+}
+
+fn extreme(p: u32, q: u32, most: bool) u32 {
+    var out: u32 = 0
+    for shift in [u32(0), 8, 16, 24] {
+        let a: u32 = (p >> shift) & 0xFF
+        let b: u32 = (q >> shift) & 0xFF
+        if most {
+            out |= math::max(a, b) << shift
+        } else {
+            out |= math::min(a, b) << shift
+        }
+    }
+    return out
+}
+
+// Covers all of the surface with copies of a part of it.
+fn (s: mut Surface)->repeat(part: raster::Region, f: Bench) {
+    let first_x: i32 = part.left - f.left
+    let first_y: i32 = part.top - f.top
+    let across: i32 = part.right - part.left
+    let down: i32 = part.bottom - part.top
+    let width: i32 = i32(s.width)
+    let height: i32 = i32(s.height)
+    let tile: Surface = mem::replace(mut s, Surface.new(s.width, s.height))
+    if across <= 0 || down <= 0 {
+        return
+    }
+    for y in 0..<height {
+        let from_y: i32 = first_y + wrapped(y - first_y, down)
+        if from_y < 0 || from_y >= height {
+            continue
+        }
+        for x in 0..<width {
+            let from_x: i32 = first_x + wrapped(x - first_x, across)
+            if from_x >= 0 && from_x < width {
+                s.pixels[usize(y * width + x)] = tile.pixels[usize(from_y * width + from_x)]
+            }
+        }
+    }
+}
+
+fn wrapped(v: i32, size: i32) i32 {
+    let rest: i32 = v % size
+    if rest < 0 {
+        return rest + size
+    }
+    return rest
+}

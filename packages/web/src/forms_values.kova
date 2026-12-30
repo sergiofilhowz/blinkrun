@@ -1,0 +1,311 @@
+import dom
+import dom::names
+
+// What a control's `value` is, and what of a text each type of field takes.
+
+// HTML's "strip and collapse ASCII whitespace".
+pub fn collapse_spaces(text: String) String {
+    var out = ""
+    var from: usize = 0
+    for i in 0..=text.len() {
+        // A no-break space is a letter here.
+        if i < text.len() && !dom::is_html_space(text[i]) {
+            continue
+        }
+        if i > from {
+            if out != "" {
+                out->append(" ")
+            }
+            out->append(text[from..<i])
+        }
+        from = i + 1
+    }
+    return out
+}
+
+// Without spaces of HTML at both ends.
+pub fn trim_spaces(text: String) String {
+    var first: usize = 0
+    var last: usize = text.len()
+    for first < last && dom::is_html_space(text[first]) {
+        first += 1
+    }
+    for last > first && dom::is_html_space(text[last - 1]) {
+        last -= 1
+    }
+    return text[first..<last].clone()
+}
+
+// Every line ends in one `\n`.
+pub fn normal_lines(text: String) String {
+    if !text.contains("\r") {
+        return text.clone()
+    }
+    return text.replace_all("\r\n", "\n").replace_all("\r", "\n")
+}
+
+fn without_lines(text: String) String {
+    if !text.contains("\r") && !text.contains("\n") {
+        return text.clone()
+    }
+    return text.replace_all("\r", "").replace_all("\n", "")
+}
+
+fn is_color(text: String) bool {
+    if text.len() != 7 || text[0] != '#' {
+        return false
+    }
+    for b in text[1..].bytes() {
+        let digit: bool = b >= '0' && b <= '9'
+        if !digit && !(b >= 'a' && b <= 'f') && !(b >= 'A' && b <= 'F') {
+            return false
+        }
+    }
+    return true
+}
+
+// HTML's value sanitization: what a field of this type makes of a text that is not typed.
+pub fn (p: Page).clean_value(node: u32, kind: InputKind, text: String) String {
+    match kind {
+        InputKind.Text, InputKind.Search, InputKind.Telephone, InputKind.Password => {
+            return without_lines(text)
+        }
+        InputKind.Url => return trim_spaces(without_lines(text))
+        InputKind.Email => {
+            let line: String = without_lines(text)
+            if !p.dom.has_attribute(node, names::MULTIPLE) {
+                return trim_spaces(line)
+            }
+            var out = ""
+            var at: usize = 0
+            for part in line.split(",") {
+                if at > 0 {
+                    out->append(",")
+                }
+                out->append(trim_spaces(part))
+                at += 1
+            }
+            return out
+        }
+        InputKind.Number => {
+            if parse_field_number(text) != parse_field_number(text) {
+                return ""
+            }
+            return text.clone()
+        }
+        InputKind.Range => {
+            let range: StepRange = p.step_range(node, false)
+            let wanted: Decimal = parse_field_decimal(text)
+            if wanted.is_finite() {
+                return range.clamp(wanted).to_field()
+            }
+            return range.clamp(range.middle()).to_field()
+        }
+        InputKind.Color => {
+            if !is_color(text) {
+                return "#000000"
+            }
+            return lower_ascii(text)
+        }
+        InputKind.DateTimeLocal => {
+            let date: ?FieldDate = FieldDate.parse(kind, text)
+            if date == null {
+                return ""
+            }
+            return date.short_text()
+        }
+        InputKind.Date, InputKind.Month, InputKind.Week, InputKind.Time => {
+            if FieldDate.parse(kind, text) == null {
+                return ""
+            }
+            return text.clone()
+        }
+        _ => return text.clone()
+    }
+}
+
+// The text that lies directly in an element, other elements aside.
+pub fn (p: Page).own_text(node: u32) String {
+    var out = ""
+    var at: u32 = p.dom.node(node).first_child
+    for at != 0 {
+        if p.dom.is_text(at) {
+            dom::append_joined(mut out, p.dom.node(at).data)
+        }
+        at = p.dom.node(at).next
+    }
+    return out
+}
+
+// The value a field starts with and goes back to.
+pub fn (p: Page).default_value(node: u32) String {
+    if p.is_text_area(node) {
+        return normal_lines(p.own_text(node))
+    }
+    let text: String = p.dom.attribute(node, names::VALUE) ?? ""
+    return p.clean_value(node, p.input_kind(node), text)
+}
+
+// `value` of any control, as scripts read it.
+pub fn (p: Page).field_value(node: u32) String {
+    if p.is_select(node) {
+        let option: u32 = p.chosen_option(node)
+        if option == 0 {
+            return ""
+        }
+        return p.option_value(option)
+    }
+    if p.is_option(node) {
+        return p.option_value(node)
+    }
+    if p.is_text_area(node) {
+        let state: ?Control = p.control(node)
+        if state != null && state.dirty {
+            return state.value.clone()
+        }
+        return p.default_value(node)
+    }
+    if !p.is_input(node) {
+        return (p.dom.attribute(node, names::VALUE) ?? "").clone()
+    }
+    match p.input_kind(node).value_mode() {
+        ValueMode.Value => {
+            let state: ?Control = p.control(node)
+            if state != null && state.dirty {
+                return state.value.clone()
+            }
+            return p.default_value(node)
+        }
+        ValueMode.Default => return (p.dom.attribute(node, names::VALUE) ?? "").clone()
+        ValueMode.DefaultOn => return (p.dom.attribute(node, names::VALUE) ?? "on").clone()
+        ValueMode.Filename => {
+            let names: List<String> = p.file_names(node)
+            if names.len() == 0 {
+                return ""
+            }
+            return "C:\\fakepath\\${names[0]}"
+        }
+    }
+}
+
+// What stands in a field with a caret: its value, or what the user typed that is none.
+pub fn (p: Page).field_text(node: u32) String {
+    let state: ?Control = p.control(node)
+    if state != null && state.raw != null {
+        return state.raw.clone()
+    }
+    return p.field_value(node)
+}
+
+pub enum CaretAfter {
+    End,
+    Keep,
+    Clamp,
+}
+
+// Gives a field a value that a script chose. No events.
+pub fn (p: mut Page)->put_value(node: u32, value: String, caret: CaretAfter) {
+    let clean: String
+    if p.is_text_area(node) {
+        clean = normal_lines(value)
+    } else {
+        clean = p.clean_value(node, p.input_kind(node), value)
+    }
+    let before: String = p.field_value(node)
+    let known: ?Control = p.control(node)
+    let same: bool = before == clean && (known == null || known.raw == null)
+    let length: u32 = dom::utf16_length(clean)
+    // Chromium leaves a textarea that keeps its text as if the user had typed it.
+    let kept: bool = same && p.is_text_area(node)
+    let it: mut Control = mut p->touch(node)
+    it.dirty = true
+    it.raw = null
+    if !kept {
+        it.typed = false
+    }
+    it.value = own clean
+    if !same {
+        match caret {
+            CaretAfter.End => {
+                if p.is_text_field(node) {
+                    p->put_field_selection(node, length, length, FieldDirection.Forward)
+                }
+            }
+            CaretAfter.Keep => {}
+            CaretAfter.Clamp => p->clamp_field_selection(node, length)
+        }
+        p->touch(node).rewrites += 1
+        p->field_changed(node)
+    }
+    if !same || p.field_value(node) == "" {
+        p->renew_segments(node)
+    }
+    p->refresh_control(node)
+}
+
+// `dir=auto` goes by what stands in a field.
+fn (p: mut Page)->tell_direction(node: u32) {
+    if p.is_text_field(node) {
+        p.node_states->set_value_direction(node, p.field_text(node))
+    }
+}
+
+// ---- what is drawn ---------------------------------------------------------------------------------------
+
+// The text that a control shows, for layout: its value, dots for a password, the chosen option, a
+// button's label. The placeholder is its own part: `shows_placeholder`.
+pub fn (p: Page).shown_text(node: u32) String {
+    if p.is_select(node) {
+        if p.is_multiple(node) {
+            let count: usize = p.options_on(node).len()
+            if count != 1 {
+                return p.words(FormWord.Selected).replace_all("$1", "${count}")
+            }
+        }
+        let option: u32 = p.chosen_option(node)
+        if option == 0 {
+            return ""
+        }
+        return p.option_label(option)
+    }
+    if !p.is_input(node) {
+        return p.field_text(node)
+    }
+    let kind: InputKind = p.input_kind(node)
+    match kind {
+        InputKind.Password => {
+            // A dot for each UTF-16 unit, as Chromium.
+            return "•".repeat(usize(dom::utf16_length(p.field_text(node))))
+        }
+        InputKind.Submit => {
+            let text: ?String = p.dom.attribute(node, names::VALUE)
+            if text != null {
+                return text.clone()
+            }
+            return p.words(FormWord.Submit).clone()
+        }
+        InputKind.Reset => {
+            let text: ?String = p.dom.attribute(node, names::VALUE)
+            if text != null {
+                return text.clone()
+            }
+            return p.words(FormWord.Reset).clone()
+        }
+        InputKind.File => {
+            let files: List<String> = p.file_names(node)
+            if files.len() == 0 {
+                return p.words(FormWord.NoFile).clone()
+            }
+            if files.len() == 1 {
+                return files[0].clone()
+            }
+            return p.words(FormWord.Files).replace_all("$1", "${files.len()}")
+        }
+        InputKind.Date,
+        InputKind.Month,
+        InputKind.Week,
+        InputKind.Time,
+        InputKind.DateTimeLocal => return p.shown_segments(node)
+        _ => return p.field_text(node)
+    }
+}

@@ -1,0 +1,1250 @@
+// The outlines of `CFF ` and `CFF2` tables: Type 2 charstrings.
+
+import std::math
+
+const TOO_NESTED: u32 = 16
+const MOST_STEPS: u32 = 400000
+const ONE: i32 = 0x10000
+
+// A list of byte strings of different lengths.
+struct Index {
+    count: usize,
+    // Bytes an offset takes.
+    width: usize,
+    offsets: usize,
+    // Offsets count from here, starting at 1.
+    data: usize,
+    end: usize,
+}
+
+struct FontDict {
+    subrs: Index,
+    private: Table,
+    // The scale of this part of the font over that of the whole.
+    ratio: f64,
+    matrix: ?Skew,
+}
+
+// A font matrix without its scale.
+struct Skew {
+    xx: f64,
+    yx: f64,
+    xy: f64,
+    yy: f64,
+}
+
+// What a CFF table says apart from the glyphs themselves.
+struct Cff {
+    two: bool,
+    glyphs: Index,
+    subrs: Index,
+    // Which part of the font a glyph belongs to; 0 with one part.
+    select: usize,
+    // The variation store; 0 without one.
+    store: usize,
+    // 0 to 2 are predefined sets.
+    charset: usize,
+    dicts: List<FontDict>,
+}
+
+fn number_at(b: []u8, at: usize, width: usize) usize {
+    var value: usize = 0
+    for i in 0..<width {
+        value = (value << 8) | usize(byte_at(b, at + i))
+    }
+    return value
+}
+
+fn read_index(b: []u8, at: usize, two: bool) Index {
+    let count: usize
+    let head: usize
+    if two {
+        count = usize(be32(b, at))
+        head = 4
+    } else {
+        count = usize(be16(b, at))
+        head = 2
+    }
+    let nothing = Index{ count: 0, width: 1, offsets: 0, data: 0, end: at + head }
+    if count == 0 || count > b.len() {
+        return nothing
+    }
+    let width: usize = usize(byte_at(b, at + head))
+    if width < 1 || width > 4 {
+        return nothing
+    }
+    let offsets: usize = at + head + 1
+    let data: usize = offsets + (count + 1) * width - 1
+    if data >= b.len() {
+        return nothing
+    }
+    let size: usize = number_at(b, offsets + count * width, width)
+    return Index{ count: count, width: width, offsets: offsets, data: data, end: data + size }
+}
+
+fn (i: Index).item(b: []u8, n: usize) ?Table {
+    if n >= i.count {
+        return null
+    }
+    let from: usize = number_at(b, i.offsets + n * i.width, i.width)
+    let to: usize = number_at(b, i.offsets + (n + 1) * i.width, i.width)
+    if from == 0 || to < from || i.data + to > b.len() {
+        return null
+    }
+    return Table{ at: i.data + from, len: to - from }
+}
+
+// Reads a dictionary: operands, then the operator they belong to.
+struct DictReader {
+    at: usize,
+    end: usize,
+    numbers: List<f64>,
+}
+
+fn DictReader.over(table: Table) DictReader {
+    return DictReader{ at: table.at, end: table.at + table.len, numbers: List<f64>.new() }
+}
+
+// The next operator, its operands in `numbers`; those of two bytes come as 0x0C00 | the second.
+// `weights` are the scales of the variation regions.
+fn (r: mut DictReader)->next(b: []u8, weights: []i32) ?u32 {
+    r.numbers->clear()
+    for r.at < r.end {
+        let first: u32 = byte_at(b, r.at)
+        r.at += 1
+        if first == 23 {
+            r->blend(weights)
+        } else if first == 12 {
+            r.at += 1
+            return 0x0C00 | byte_at(b, r.at - 1)
+        } else if first < 28 {
+            return first
+        } else if first == 28 {
+            r.numbers->push(f64(be16s(b, r.at)))
+            r.at += 2
+        } else if first == 29 {
+            r.numbers->push(f64(i32.wrap(be32(b, r.at))))
+            r.at += 4
+        } else if first == 30 {
+            r->real(b)
+        } else if first >= 32 && first < 247 {
+            r.numbers->push(f64(first) - 139.0)
+        } else if first >= 247 && first < 251 {
+            r.numbers->push(f64((first - 247) * 256 + byte_at(b, r.at) + 108))
+            r.at += 1
+        } else if first >= 251 && first < 255 {
+            r.numbers->push(-f64((first - 251) * 256 + byte_at(b, r.at) + 108))
+            r.at += 1
+        }
+    }
+    return null
+}
+
+fn (r: mut DictReader)->blend(weights: []i32) {
+    if r.numbers.len() == 0 {
+        return
+    }
+    let last: f64 = r.numbers[r.numbers.len() - 1]
+    r.numbers->keep_first(r.numbers.len() - 1)
+    if last < 0.0 || last > 512.0 {
+        return
+    }
+    let results = usize(last)
+    let taken: usize = results * (weights.len() + 1)
+    if taken > r.numbers.len() {
+        return
+    }
+    let base: usize = r.numbers.len() - taken
+    for i in 0..<results {
+        var sum: f64 = r.numbers[base + i]
+        for k, w in weights {
+            sum += r.numbers[base + results + i * weights.len() + k] * f64(w) / 65536.0
+        }
+        r.numbers[base + i] = sum
+    }
+    r.numbers->keep_first(base + results)
+}
+
+// A decimal number, four bits a sign.
+fn (r: mut DictReader)->real(b: []u8) {
+    var value: f64 = 0.0
+    var negative: bool = false
+    var places: i32 = 0
+    var after_point: bool = false
+    var exponent: i32 = 0
+    // 0 while the mantissa is read, then the sign of the exponent.
+    var exponent_sign: i32 = 0
+    var done: bool = false
+    for !done && r.at < r.end {
+        let both: u32 = byte_at(b, r.at)
+        r.at += 1
+        for sign in [both >> 4, both & 15] {
+            if done {
+                break
+            }
+            if sign < 10 {
+                if exponent_sign != 0 {
+                    exponent = math::min(exponent * 10 + i32(sign), 1000)
+                } else {
+                    value = value * 10.0 + f64(sign)
+                    if after_point {
+                        places += 1
+                    }
+                }
+            } else if sign == 10 {
+                after_point = true
+            } else if sign == 11 {
+                exponent_sign = 1
+            } else if sign == 12 {
+                exponent_sign = -1
+            } else if sign == 14 {
+                negative = true
+            } else {
+                done = true
+            }
+        }
+    }
+    var power: i32 = exponent * exponent_sign - places
+    for power > 0 && value < 1.0e300 {
+        value *= 10.0
+        power -= 1
+    }
+    for power < 0 && value > 0.0 {
+        value /= 10.0
+        power += 1
+    }
+    if negative {
+        value = -value
+    }
+    r.numbers->push(value)
+}
+
+// A place within the table, or 0 for a number that is none.
+fn (r: DictReader).offset(i: usize, table: Table) usize {
+    if i >= r.numbers.len() {
+        return 0
+    }
+    let value: f64 = r.numbers[i]
+    if value <= 0.0 || value >= f64(table.len) {
+        return 0
+    }
+    return table.at + usize(value)
+}
+
+fn (r: DictReader).private(table: Table) Table {
+    let at: usize = r.offset(1, table)
+    if at == 0 || r.numbers[0] <= 0.0 || r.numbers[0] > f64(table.at + table.len - at) {
+        return Table{ .. }
+    }
+    return Table{ at: at, len: usize(r.numbers[0]) }
+}
+
+fn (r: DictReader).skew() ?Skew {
+    if r.numbers.len() < 4 {
+        return null
+    }
+    return Skew{ xx: r.numbers[0], yx: r.numbers[1], xy: r.numbers[2], yy: r.numbers[3] }
+}
+
+fn (s: Skew).units() f64 {
+    if s.yy != 0.0 {
+        return math::abs(s.yy)
+    }
+    return math::abs(s.yx)
+}
+
+// The matrix scaled so that its height is 1; null when nothing is left to do.
+fn (s: Skew).normal() ?Skew {
+    let unit: f64 = s.units()
+    if unit == 0.0 {
+        return null
+    }
+    let n = Skew{ xx: s.xx / unit, yx: s.yx / unit, xy: s.xy / unit, yy: s.yy / unit }
+    if math::abs(n.xx - 1.0) < 0.0001 && n.yy > 0.0 && n.xy == 0.0 && n.yx == 0.0 {
+        return null
+    }
+    return n
+}
+
+fn (f: Face).read_cff() ?Cff {
+    let b: []u8 = f.bytes()
+    let two: bool = f.cff2.len > 0
+    let table: Table
+    if two {
+        table = f.cff2
+    } else {
+        table = f.cff
+    }
+    if table.len < 5 {
+        return null
+    }
+    let start: usize = table.at + usize(byte_at(b, table.at + 2))
+    let top: Table
+    let subrs: Index
+    if two {
+        top = Table{ at: start, len: usize(be16(b, table.at + 3)) }
+        subrs = read_index(b, start + top.len, true)
+    } else {
+        let names: Index = read_index(b, start, false)
+        let tops: Index = read_index(b, names.end, false)
+        let first: ?Table = tops.item(b, 0)
+        if first == null {
+            return null
+        }
+        top = first
+        let strings: Index = read_index(b, tops.end, false)
+        subrs = read_index(b, strings.end, false)
+    }
+    var glyphs_at: usize = 0
+    var array_at: usize = 0
+    var select: usize = 0
+    var store: usize = 0
+    var charset: usize = 0
+    var private = Table{ .. }
+    var matrix: ?Skew = null
+    var reader = DictReader.over(top)
+    for {
+        let operator: ?u32 = reader->next(b, [])
+        if operator == null {
+            break
+        }
+        match operator {
+            15 => charset = reader.offset(0, table)
+            17 => glyphs_at = reader.offset(0, table)
+            18 => private = reader.private(table)
+            24 => store = reader.offset(0, table)
+            0x0C07 => matrix = reader.skew()
+            0x0C24 => array_at = reader.offset(0, table)
+            0x0C25 => select = reader.offset(0, table)
+            _ => {}
+        }
+    }
+    if glyphs_at == 0 {
+        return null
+    }
+    if store != 0 {
+        // The length of the store comes first.
+        store += 2
+    }
+    var dicts = List<FontDict>.new()
+    if array_at == 0 {
+        dicts->push(font_dict(b, private, two, 1.0, matrix))
+    } else {
+        var top_units: f64 = 1.0 / f64(f.metrics.units)
+        if matrix != null && matrix.units() > 0.0 {
+            top_units = matrix.units()
+        }
+        let parts: Index = read_index(b, array_at, two)
+        for i in 0..<math::min(parts.count, 256) {
+            let part: Table = parts.item(b, i) ?? Table{ .. }
+            var own_private = Table{ .. }
+            var own_matrix: ?Skew = null
+            var inner = DictReader.over(part)
+            for {
+                let operator: ?u32 = inner->next(b, [])
+                if operator == null {
+                    break
+                }
+                match operator {
+                    18 => own_private = inner.private(table)
+                    0x0C07 => own_matrix = inner.skew()
+                    _ => {}
+                }
+            }
+            let ratio: f64
+            var used: ?Skew = matrix
+            if own_matrix != null && own_matrix.units() > 0.0 {
+                used = own_matrix
+                if matrix == null {
+                    ratio = own_matrix.units() / top_units
+                } else {
+                    ratio = own_matrix.units()
+                }
+            } else {
+                ratio = 1.0
+            }
+            dicts->push(font_dict(b, own_private, two, ratio, used))
+        }
+        if dicts.len() == 0 {
+            return null
+        }
+    }
+    return Cff{
+        two: two,
+        glyphs: read_index(b, glyphs_at, two),
+        subrs: subrs,
+        select: select,
+        store: store,
+        charset: charset,
+        dicts: own dicts,
+    }
+}
+
+fn font_dict(b: []u8, private: Table, two: bool, ratio: f64, matrix: ?Skew) FontDict {
+    var subrs = Index{ count: 0, width: 1, offsets: 0, data: 0, end: 0 }
+    var reader = DictReader.over(private)
+    for {
+        let operator: ?u32 = reader->next(b, [])
+        if operator == null {
+            break
+        }
+        if operator == 19 && reader.numbers.len() > 0 {
+            let at: f64 = reader.numbers[0]
+            if at > 0.0 && at < f64(b.len()) {
+                subrs = read_index(b, private.at + usize(at), two)
+            }
+        }
+    }
+    let skew: ?Skew
+    if matrix != null {
+        skew = matrix.normal()
+    } else {
+        skew = null
+    }
+    return FontDict{ subrs: subrs, private: private, ratio: ratio, matrix: skew }
+}
+
+// The part of the font a glyph belongs to.
+fn (f: Cff).dict_of(b: []u8, glyph: u32) usize {
+    if f.select == 0 {
+        return 0
+    }
+    let found: u32
+    match byte_at(b, f.select) {
+        0 => found = byte_at(b, f.select + 1 + usize(glyph))
+        3 => found = find_range(b, f.select, glyph, 2, 1)
+        4 => found = find_range(b, f.select, glyph, 4, 2)
+        _ => found = 0
+    }
+    return math::min(usize(found), f.dicts.len() - 1)
+}
+
+// Ranges of glyphs, sorted: the first glyph in `wide` bytes, the part in `narrow`.
+fn find_range(b: []u8, at: usize, glyph: u32, wide: usize, narrow: usize) u32 {
+    var low: usize = 0
+    var high: usize = number_at(b, at + 1, wide)
+    let first: usize = at + 1 + wide
+    let row: usize = wide + narrow
+    for high - low > 1 {
+        let middle: usize = (low + high) / 2
+        if number_at(b, first + middle * row, wide) <= usize(glyph) {
+            low = middle
+        } else {
+            high = middle
+        }
+    }
+    return u32(number_at(b, first + low * row + wide, narrow))
+}
+
+// The glyph of a character of Adobe's standard encoding, for accented letters put together from
+// two.
+fn (f: Cff).standard_glyph(b: []u8, code: i32) ?u32 {
+    let name: i32 = standard_name(code)
+    if name == 0 || f.two {
+        return null
+    }
+    if f.charset == 0 {
+        // The predefined set lists the names in order.
+        return u32(name)
+    }
+    let format: u32 = byte_at(b, f.charset)
+    var at: usize = f.charset + 1
+    var glyph: usize = 1
+    for glyph < f.glyphs.count {
+        let first: i32 = i32(be16(b, at))
+        if format == 0 {
+            if first == name {
+                return u32(glyph)
+            }
+            at += 2
+            glyph += 1
+            continue
+        }
+        let more: i32
+        if format == 1 {
+            more = i32(byte_at(b, at + 2))
+            at += 3
+        } else {
+            more = i32(be16(b, at + 2))
+            at += 4
+        }
+        if name >= first && name <= first + more {
+            return u32(glyph) + u32(name - first)
+        }
+        glyph += usize(more) + 1
+    }
+    return null
+}
+
+// The name's number, for the codes the standard encoding gives a letter to.
+fn standard_name(code: i32) i32 {
+    if code >= 32 && code <= 126 {
+        return code - 31
+    }
+    match code {
+        161..=175 => return code - 65
+        177..=180 => return code - 66
+        182..=189 => return code - 67
+        191 => return 123
+        193..=200 => return code - 69
+        202, 203 => return code - 70
+        205..=208 => return code - 71
+        225 => return 138
+        227 => return 139
+        232..=235 => return code - 92
+        241 => return 144
+        245 => return 145
+        248..=251 => return code - 102
+        _ => return 0
+    }
+}
+
+// How much every region of one part of a variation store applies, in 16.16, computed as FreeType
+// does.
+fn region_weights(b: []u8, store: usize, outer: u32, coords: []f32) List<i32> {
+    var weights = List<i32>.new()
+    if store == 0 || outer >= be16(b, store + 6) {
+        return weights
+    }
+    let data: usize = store + usize(be32(b, store + 8 + usize(outer) * 4))
+    let list: usize = store + usize(be32(b, store + 2))
+    let axes: usize = usize(be16(b, list))
+    for r in 0..<usize(be16(b, data + 4)) {
+        let region: usize = usize(be16(b, data + 6 + r * 2))
+        var weight: i32 = ONE
+        if region >= usize(be16(b, list + 2)) {
+            weight = 0
+        }
+        for a in 0..<axes {
+            if weight == 0 {
+                break
+            }
+            let at: usize = list + 4 + (region * axes + a) * 6
+            let coord: i32
+            if a < coords.len() {
+                coord = i32(math::round(coords[a] * 65536.0))
+            } else {
+                coord = 0
+            }
+            weight = fix_mul(
+                weight,
+                axis_weight(be16s(b, at) * 4, be16s(b, at + 2) * 4, be16s(b, at + 4) * 4, coord),
+            )
+        }
+        weights->push(weight)
+    }
+    return weights
+}
+
+fn axis_weight(start: i32, peak: i32, end: i32, coord: i32) i32 {
+    if start > peak || peak > end || (start < 0 && end > 0) || peak == 0 || coord == peak {
+        return ONE
+    }
+    if coord < start || coord > end {
+        return 0
+    }
+    if coord < peak {
+        return fix_div(coord - start, peak - start)
+    }
+    return fix_div(end - coord, end - peak)
+}
+
+// The product of two 16.16 numbers, rounded away from 0.
+fn fix_mul(a: i32, b: i32) i32 {
+    let fine: i64 = i64(a) * i64(b)
+    if fine >= 0 {
+        return i32.wrap((fine + 0x8000) >> 16)
+    }
+    return i32.wrap(-((-fine + 0x8000) >> 16))
+}
+
+fn fix_div(a: i32, b: i32) i32 {
+    if b == 0 {
+        return 0x7FFFFFFF
+    }
+    let top: i64 = math::abs(i64(a)) << 16
+    let under: i64 = math::abs(i64(b))
+    let value: i64 = (top + under / 2) / under
+    if (a < 0) != (b < 0) {
+        return i32.wrap(-value)
+    }
+    return i32.wrap(value)
+}
+
+fn fix_round(a: i32) i32 {
+    return (a +% 0x8000) & -0x10000
+}
+
+struct Spot {
+    x: i32,
+    y: i32,
+}
+
+enum Piece {
+    Nothing,
+    Line {
+        to: Spot,
+    },
+    Curve {
+        a: Spot,
+        b: Spot,
+        to: Spot,
+    },
+}
+
+// Runs a charstring. Places are in font units, 16.16.
+struct Runner {
+    stack: List<i32>,
+    // Numbers the arithmetic of old fonts keeps.
+    kept: List<i32>,
+    x: i32,
+    y: i32,
+    // The stems of the hints: the horizontal ones, and how many vertical ones.
+    stems: List<Stem>,
+    upright: usize,
+    weights: List<i32>,
+    steps: u32,
+    failed: bool,
+    // The size: 16.16 px of each font unit.
+    scale: i32,
+    hinted: bool,
+    zones: Zones,
+    origin: i32,
+    mask: HintMask,
+    first_map: HintMap,
+    path_map: HintMap,
+    map: HintMap,
+    start: Spot,
+    // Where the contour has got to.
+    reached: Spot,
+    open: bool,
+    waiting: Piece,
+    // The last place drawn to.
+    pen: Spot,
+    begun: bool,
+    // The glyph is one of the two another is made of.
+    within: bool,
+}
+
+// The outline of a glyph of a CFF font, as `glyph_points` gives it. Hinted, only heights change.
+pub fn (f: Face).cff_points(
+    glyph: u32,
+    coords: []f32,
+    scale: i64,
+    hinted: bool,
+    out: mut GlyphPoints,
+) bool {
+    out->clear()
+    out.cubic = true
+    if f.cff_font == null {
+        return false
+    }
+    let font: Cff = f.cff_font
+    let b: []u8 = f.bytes()
+    let dict: FontDict = font.dicts[font.dict_of(b, glyph)]
+    let span: ?Table = font.glyphs.item(b, usize(glyph))
+    if span == null {
+        return false
+    }
+    let own_scale: i64
+    if dict.ratio != 1.0 {
+        own_scale = i64(math::round(f64(scale) * dict.ratio))
+    } else {
+        own_scale = scale
+    }
+    var r = Runner{
+        stack: List<i32>.new(),
+        kept: List<i32>.new(),
+        x: 0,
+        y: 0,
+        stems: List<Stem>.new(),
+        upright: 0,
+        weights: List<i32>.new(),
+        steps: 0,
+        failed: false,
+        scale: 0x400,
+        hinted: hinted,
+        zones: Zones.none(),
+        origin: 0,
+        mask: HintMask.new(),
+        first_map: HintMap.new(),
+        path_map: HintMap.new(),
+        map: HintMap.new(),
+        start: Spot{ x: 0, y: 0 },
+        reached: Spot{ x: 0, y: 0 },
+        open: false,
+        waiting: Piece.Nothing,
+        pen: Spot{ x: 0, y: 0 },
+        begun: false,
+        within: false,
+    }
+    let part: u32 = private_part(b, dict.private)
+    if font.store != 0 {
+        r.weights = region_weights(b, font.store, part, coords)
+    }
+    if hinted {
+        r.scale = i32.wrap((own_scale + 32) / 64)
+        r.zones = f.read_zones(dict.private, r.weights, r.scale)
+    }
+    r->run(b, font, dict.subrs, coords, span, 0, mut out)
+    r->close_path(mut out)
+    r->end_contour(mut out)
+    if r.failed {
+        out->clear()
+        return false
+    }
+    let matrix: ?Skew = dict.matrix
+    for i in 0..<out.x.len() {
+        if matrix != null {
+            let x = f64(out.x[i])
+            let y = f64(out.y[i])
+            out.x[i] = whole(x * matrix.xx + y * matrix.xy)
+            out.y[i] = whole(x * matrix.yx + y * matrix.yy)
+        }
+        if !hinted {
+            out.x[i] = i32.wrap(times(out.x[i], own_scale))
+            out.y[i] = i32.wrap(times(out.y[i], own_scale))
+        }
+    }
+    return true
+}
+
+fn whole(value: f64) i32 {
+    return i32(math::round(math::min(math::max(value, -1.0e9), 1.0e9)))
+}
+
+fn private_part(b: []u8, private: Table) u32 {
+    var reader = DictReader.over(private)
+    for {
+        let operator: ?u32 = reader->next(b, [])
+        if operator == null {
+            return 0
+        }
+        if operator == 22 && reader.numbers.len() > 0 {
+            return u32(math::min(math::max(reader.numbers[0], 0.0), 65535.0))
+        }
+    }
+}
+
+fn (r: mut Runner)->operand(i: usize) i32 {
+    if i >= r.stack.len() {
+        r.failed = true
+        return 0
+    }
+    return r.stack[i]
+}
+
+fn (r: mut Runner)->take() i32 {
+    let last: ?i32 = r.stack->pop()
+    if last == null {
+        r.failed = true
+        return 0
+    }
+    return last
+}
+
+// False when the glyph has ended.
+fn (r: mut Runner)->run(
+    b: []u8,
+    font: Cff,
+    subrs: Index,
+    coords: []f32,
+    span: Table,
+    depth: u32,
+    out: mut GlyphPoints,
+) bool {
+    var at: usize = span.at
+    let end: usize = span.at + span.len
+    for at < end {
+        r.steps += 1
+        if r.failed || r.steps > MOST_STEPS || r.stack.len() > 520 || out.x.len() > MOST_POINTS {
+            r.failed = true
+            return false
+        }
+        let op: u32 = byte_at(b, at)
+        at += 1
+        if op >= 32 || op == 28 {
+            if op == 28 {
+                r.stack->push(i32.wrap(be16s(b, at) * ONE))
+                at += 2
+            } else if op < 247 {
+                r.stack->push((i32(op) - 139) * ONE)
+            } else if op < 251 {
+                r.stack->push((i32((op - 247) * 256 + byte_at(b, at)) + 108) * ONE)
+                at += 1
+            } else if op < 255 {
+                r.stack->push((-i32((op - 251) * 256 + byte_at(b, at)) - 108) * ONE)
+                at += 1
+            } else {
+                r.stack->push(i32.wrap(be32(b, at)))
+                at += 4
+            }
+            continue
+        }
+        match op {
+            1, 18 => r->add_stems(true)
+            3, 23 => r->add_stems(false)
+            10, 29 => {
+                let list: Index
+                if op == 10 {
+                    list = subrs
+                } else {
+                    list = font.subrs
+                }
+                let bias: i32
+                if list.count < 1240 {
+                    bias = 107
+                } else if list.count < 33900 {
+                    bias = 1131
+                } else {
+                    bias = 32768
+                }
+                let number: i32 = (r->take() >> 16) + bias
+                if number < 0 || depth >= TOO_NESTED {
+                    r.failed = true
+                    return false
+                }
+                let inner: ?Table = list.item(b, usize(number))
+                if inner == null {
+                    r.failed = true
+                    return false
+                }
+                if !r->run(b, font, subrs, coords, inner, depth + 1, mut out) {
+                    return false
+                }
+            }
+            11 => {
+                if !font.two {
+                    return true
+                }
+            }
+            12 => {
+                let second: u32 = byte_at(b, at)
+                at += 1
+                r->escape(second, font.two, mut out)
+            }
+            14 => {
+                if !font.two {
+                    r->finish(b, font, subrs, coords, mut out)
+                    return false
+                }
+            }
+            15 => {
+                if font.two {
+                    let outer: i32 = r->take() >> 16
+                    r.weights = region_weights(b, font.store, u32.wrap(outer), coords)
+                }
+            }
+            16 => {
+                if font.two {
+                    r->blend()
+                }
+            }
+            19, 20 => {
+                r->add_stems(false)
+                let bytes: usize = (r.stems.len() + r.upright + 7) / 8
+                if op == 19 {
+                    r.mask->read(b, at, bytes)
+                } else {
+                    r->build_counters(b, at, bytes)
+                }
+                at += bytes
+            }
+            4, 21, 22 => {
+                if op != 22 {
+                    r.y = r.y +% r->take()
+                }
+                if op != 4 {
+                    r.x = r.x +% r->take()
+                }
+                r.stack->clear()
+                r->move_to(mut out)
+            }
+            _ => {
+                r->draw(op, mut out)
+                r.stack->clear()
+            }
+        }
+    }
+    return true
+}
+
+fn (r: mut Runner)->line_by(dx: i32, dy: i32, out: mut GlyphPoints) {
+    if dx == 0 && dy == 0 && !r.mask.fresh {
+        return
+    }
+    r.x = r.x +% dx
+    r.y = r.y +% dy
+    r->line_to(Spot{ x: r.x, y: r.y }, mut out)
+}
+
+fn (r: mut Runner)->curve_by(
+    ax: i32,
+    ay: i32,
+    bx: i32,
+    by: i32,
+    cx: i32,
+    cy: i32,
+    out: mut GlyphPoints,
+) {
+    let a = Spot{ x: r.x +% ax, y: r.y +% ay }
+    let b = Spot{ x: a.x +% bx, y: a.y +% by }
+    r.x = b.x +% cx
+    r.y = b.y +% cy
+    r->curve_to(a, b, Spot{ x: r.x, y: r.y }, mut out)
+}
+
+// Curves of six operands from `at` on while all six are there.
+fn (r: mut Runner)->curves(at: usize, end: usize, out: mut GlyphPoints) usize {
+    var i: usize = at
+    for i + 6 <= end {
+        let s: []i32 = r.stack
+        let ax: i32 = s[i]
+        let ay: i32 = s[i + 1]
+        let bx: i32 = s[i + 2]
+        let by: i32 = s[i + 3]
+        let cx: i32 = s[i + 4]
+        let cy: i32 = s[i + 5]
+        r->curve_by(ax, ay, bx, by, cx, cy, mut out)
+        i += 6
+    }
+    return i
+}
+
+fn (r: mut Runner)->draw(op: u32, out: mut GlyphPoints) {
+    let count: usize = r.stack.len()
+    match op {
+        5 => {
+            for i in 0..<((count + 1) / 2) {
+                r->line_by(r->operand(i * 2), r->operand(i * 2 + 1), mut out)
+            }
+        }
+        6, 7 => {
+            var sideways: bool = op == 6
+            for i in 0..<count {
+                if sideways {
+                    r->line_by(r->operand(i), 0, mut out)
+                } else {
+                    r->line_by(0, r->operand(i), mut out)
+                }
+                sideways = !sideways
+            }
+        }
+        8 => r->curves(0, count, mut out)
+        24 => {
+            let at: usize = r->curves(0, count, mut out)
+            r->line_by(r->operand(at), r->operand(at + 1), mut out)
+        }
+        25 => {
+            var i: usize = 0
+            for i + 6 < count {
+                r->line_by(r->operand(i), r->operand(i + 1), mut out)
+                i += 2
+            }
+            r->curves(i, count, mut out)
+        }
+        26, 27 => {
+            // Two operands too many are left out.
+            var i: usize = count & 2
+            for i + 4 <= count {
+                let aside: i32
+                if ((count - i) & 1) != 0 {
+                    aside = r->operand(i)
+                    i += 1
+                } else {
+                    aside = 0
+                }
+                let first: i32 = r->operand(i)
+                let bx: i32 = r->operand(i + 1)
+                let by: i32 = r->operand(i + 2)
+                let last: i32 = r->operand(i + 3)
+                if op == 26 {
+                    r->curve_by(aside, first, bx, by, 0, last, mut out)
+                } else {
+                    r->curve_by(first, aside, bx, by, last, 0, mut out)
+                }
+                i += 4
+            }
+        }
+        30, 31 => {
+            var sideways: bool = op == 31
+            var i: usize = count & 2
+            for i + 4 <= count {
+                let first: i32 = r->operand(i)
+                let bx: i32 = r->operand(i + 1)
+                let by: i32 = r->operand(i + 2)
+                let last: i32 = r->operand(i + 3)
+                let aside: i32
+                if count - i == 5 {
+                    aside = r->operand(i + 4)
+                    i += 1
+                } else {
+                    aside = 0
+                }
+                if sideways {
+                    r->curve_by(first, 0, bx, by, aside, last, mut out)
+                } else {
+                    r->curve_by(0, first, bx, by, last, aside, mut out)
+                }
+                sideways = !sideways
+                i += 4
+            }
+        }
+        _ => {}
+    }
+}
+
+fn (r: mut Runner)->escape(op: u32, two: bool, out: mut GlyphPoints) {
+    if op >= 34 && op <= 37 {
+        r->flex(op, mut out)
+        r.stack->clear()
+        return
+    }
+    if two {
+        return
+    }
+    match op {
+        3 => {
+            let b: i32 = r->take()
+            let a: i32 = r->take()
+            r.stack->push(ONE * i32(u32(a != 0 && b != 0)))
+        }
+        4 => {
+            let b: i32 = r->take()
+            let a: i32 = r->take()
+            r.stack->push(ONE * i32(u32(a != 0 || b != 0)))
+        }
+        5 => {
+            let a: i32 = r->take()
+            r.stack->push(ONE * i32(u32(a == 0)))
+        }
+        9 => {
+            let a: i32 = r->take()
+            if a < 0 {
+                r.stack->push(0 -% a)
+            } else {
+                r.stack->push(a)
+            }
+        }
+        10 => {
+            let b: i32 = r->take()
+            let a: i32 = r->take()
+            r.stack->push(a +% b)
+        }
+        11 => {
+            let b: i32 = r->take()
+            let a: i32 = r->take()
+            r.stack->push(a -% b)
+        }
+        12 => {
+            let b: i32 = r->take()
+            let a: i32 = r->take()
+            r.stack->push(fix_div(a, b))
+        }
+        14 => {
+            let a: i32 = r->take()
+            r.stack->push(0 -% a)
+        }
+        15 => {
+            let b: i32 = r->take()
+            let a: i32 = r->take()
+            r.stack->push(ONE * i32(u32(a == b)))
+        }
+        18 => r->take()
+        20 => {
+            let place: i32 = r->take() >> 16
+            let value: i32 = r->take()
+            if place >= 0 && place < 32 {
+                for r.kept.len() <= usize(place) {
+                    r.kept->push(0)
+                }
+                r.kept[usize(place)] = value
+            }
+        }
+        21 => {
+            let place: i32 = r->take() >> 16
+            if place >= 0 && place < i32(r.kept.len()) {
+                r.stack->push(r.kept[usize(place)])
+            } else {
+                r.stack->push(0)
+            }
+        }
+        22 => {
+            let d: i32 = r->take()
+            let low: i32 = r->take()
+            let b: i32 = r->take()
+            let a: i32 = r->take()
+            if low <= d {
+                r.stack->push(a)
+            } else {
+                r.stack->push(b)
+            }
+        }
+        23 => r.stack->push(ONE / 2)
+        24 => {
+            let b: i32 = r->take()
+            let a: i32 = r->take()
+            r.stack->push(fix_mul(a, b))
+        }
+        26 => {
+            let a: i32 = r->take()
+            r.stack->push(i32(math::sqrt(f64(math::max(a, 0)) / 65536.0) * 65536.0))
+        }
+        27 => {
+            let a: i32 = r->take()
+            r.stack->push(a)
+            r.stack->push(a)
+        }
+        28 => {
+            let b: i32 = r->take()
+            let a: i32 = r->take()
+            r.stack->push(b)
+            r.stack->push(a)
+        }
+        29 => {
+            let back: usize = usize(math::max(r->take() >> 16, 0))
+            if back < r.stack.len() {
+                r.stack->push(r.stack[r.stack.len() - 1 - back])
+            } else {
+                r.failed = true
+            }
+        }
+        30 => {
+            let shift: i32 = r->take() >> 16
+            let count: i32 = r->take() >> 16
+            if count < 0 || usize(count) > r.stack.len() {
+                r.failed = true
+            } else if count > 0 {
+                let base: usize = r.stack.len() - usize(count)
+                let before: List<i32> = List<i32>.from(r.stack[base..])
+                for i, value in before {
+                    let to: i32 = ((i32(i) + shift % count) % count + count) % count
+                    r.stack[base + usize(to)] = value
+                }
+            }
+        }
+        _ => r.stack->clear()
+    }
+}
+
+// Two curves that look like a line when small.
+fn (r: mut Runner)->flex(op: u32, out: mut GlyphPoints) {
+    var v: [12]i32 = [12]i32.filled(0)
+    let from: Spot = Spot{ x: r.x, y: r.y }
+    // Which of the twelve steps have an operand, from the lowest bit on; the others are 0.
+    let given: u32
+    match op {
+        34 => given = 0b0101_0101_1101
+        36 => given = 0b0111_0101_1111
+        37 => given = 0b0011_1111_1111
+        _ => given = 0b1111_1111_1111
+    }
+    var operand: usize = 0
+    for k in 0..<v.len() {
+        if ((given >> u32(k)) & 1) != 0 {
+            v[k] = r->operand(operand)
+            operand += 1
+        }
+    }
+    r->curve_by(v[0], v[1], v[2], v[3], v[4], v[5], mut out)
+    match op {
+        34 => v[9] = from.y -% r.y
+        36 => v[11] = from.y -% (r.y +% v[7] +% v[9])
+        37 => {
+            let x: i32 = r.x +% v[6] +% v[8]
+            let y: i32 = r.y +% v[7] +% v[9]
+            let last: i32 = r->operand(10)
+            if math::abs(i64(x) - i64(from.x)) > math::abs(i64(y) - i64(from.y)) {
+                v[10] = last
+                v[11] = from.y -% y
+            } else {
+                v[10] = from.x -% x
+                v[11] = last
+            }
+        }
+        _ => {}
+    }
+    r->curve_by(v[6], v[7], v[8], v[9], v[10], v[11], mut out)
+}
+
+fn (r: mut Runner)->blend() {
+    let results: i32 = r->take() >> 16
+    if results < 0 {
+        return
+    }
+    let taken: usize = usize(results) * (r.weights.len() + 1)
+    if taken > r.stack.len() {
+        r.failed = true
+        return
+    }
+    let base: usize = r.stack.len() - taken
+    for i in 0..<usize(results) {
+        var sum: i32 = r.stack[base + i]
+        for k, w in r.weights {
+            sum = sum +% fix_mul(w, r.stack[base + usize(results) + i * r.weights.len() + k])
+        }
+        r.stack[base + i] = sum
+    }
+    r.stack->keep_first(base + usize(results))
+}
+
+// `endchar`: four operands name two glyphs that make up this one.
+fn (r: mut Runner)->finish(b: []u8, font: Cff, subrs: Index, coords: []f32, out: mut GlyphPoints) {
+    r->close_path(mut out)
+    if r.stack.len() < 4 || r.within {
+        return
+    }
+    r.within = true
+    let accent: ?u32 = font.standard_glyph(b, r->take() >> 16)
+    let base: ?u32 = font.standard_glyph(b, r->take() >> 16)
+    let dy: i32 = r->take()
+    let dx: i32 = r->take()
+    if accent == null || base == null {
+        r.failed = true
+        return
+    }
+    let parts: [_]u32 = [accent, base]
+    for i, glyph in parts {
+        let span: ?Table = font.glyphs.item(b, usize(glyph))
+        if span == null {
+            r.failed = true
+            return
+        }
+        r.stack->clear()
+        r.stems->clear()
+        r.upright = 0
+        r.mask = HintMask.new()
+        r.first_map = HintMap.new()
+        r.path_map = HintMap.new()
+        r.map = HintMap.new()
+        if i == 0 {
+            r.x = dx
+            r.y = dy
+        } else {
+            r.x = 0
+            r.y = 0
+        }
+        r.origin = r.y
+        r->run(b, font, subrs, coords, span, 0, mut out)
+        r->close_path(mut out)
+    }
+}
+
+// Pairs of operands; one more in front is the glyph's width.
+fn (r: mut Runner)->add_stems(level: bool) {
+    let count: usize = r.stack.len()
+    var i: usize = count & 1
+    if !level {
+        r.upright += count / 2
+        r.stack->clear()
+        return
+    }
+    var place: i32 = r.origin
+    for i + 1 < count {
+        let from: i32 = place +% r.stack[i]
+        place = from +% r.stack[i + 1]
+        r.stems->push(Stem{ from: from, to: place, used: false, low: 0, high: 0 })
+        i += 2
+    }
+    r.stack->clear()
+}

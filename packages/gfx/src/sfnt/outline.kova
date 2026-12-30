@@ -1,0 +1,100 @@
+import gfx::raster
+
+// The outline of a glyph as a path in px, y down.
+pub fn (p: GlyphPoints).path() raster::Path {
+    var out = raster::Path.new()
+    var first: usize = 0
+    for end in p.ends {
+        let last: usize = usize(end)
+        if last >= p.x.len() || last < first {
+            break
+        }
+        if p.cubic {
+            p.add_cubic(first, last, mut out)
+        } else {
+            p.add_contour(first, last, mut out)
+        }
+        first = last + 1
+    }
+    return out
+}
+
+fn (p: GlyphPoints).point(i: usize) raster::Point {
+    return raster::Point{ x: f32(p.x[i]) / 64.0, y: -f32(p.y[i]) / 64.0 }
+}
+
+fn (p: GlyphPoints).middle(i: usize, k: usize) raster::Point {
+    let x: i32 = (p.x[i] + p.x[k]) / 2
+    let y: i32 = (p.y[i] + p.y[k]) / 2
+    return raster::Point{ x: f32(x) / 64.0, y: -f32(y) / 64.0 }
+}
+
+// Between two points off the curve lies one on it.
+fn (p: GlyphPoints).add_contour(first: usize, last: usize, out: mut raster::Path) {
+    let count: usize = last - first + 1
+    if count < 2 {
+        return
+    }
+    var from: usize = 0
+    let start: raster::Point
+    if p.on[first] {
+        start = p.point(first)
+        from = 1
+    } else if p.on[last] {
+        start = p.point(last)
+    } else {
+        start = p.middle(first, last)
+    }
+    out->move_to(start.x, start.y)
+    var control: ?usize = null
+    for k in from..<count {
+        let i: usize = first + k
+        if p.on[i] {
+            let to: raster::Point = p.point(i)
+            if control != null {
+                let c: raster::Point = p.point(control)
+                out->quad_to(c.x, c.y, to.x, to.y)
+                control = null
+            } else {
+                out->line_to(to.x, to.y)
+            }
+            continue
+        }
+        if control != null {
+            let c: raster::Point = p.point(control)
+            let to: raster::Point = p.middle(control, i)
+            out->quad_to(c.x, c.y, to.x, to.y)
+        }
+        control = i
+    }
+    if control != null {
+        let c: raster::Point = p.point(control)
+        out->quad_to(c.x, c.y, start.x, start.y)
+    }
+    out->close()
+}
+
+fn (p: GlyphPoints).add_cubic(first: usize, last: usize, out: mut raster::Path) {
+    if last - first < 1 {
+        return
+    }
+    let start: raster::Point = p.point(first)
+    out->move_to(start.x, start.y)
+    var i: usize = first + 1
+    for i <= last {
+        let a: raster::Point = p.point(i)
+        if p.on[i] || i + 1 > last {
+            out->line_to(a.x, a.y)
+            i += 1
+            continue
+        }
+        let b: raster::Point = p.point(i + 1)
+        var to: raster::Point = start
+        if i + 2 <= last {
+            to = p.point(i + 2)
+        }
+        out->cubic_to(a.x, a.y, b.x, b.y, to.x, to.y)
+        i += 3
+    }
+    out->close()
+}

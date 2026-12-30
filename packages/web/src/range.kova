@@ -1,0 +1,1052 @@
+import dom
+import jsvm
+import std
+
+// `Range` and `StaticRange`. A live range follows every change of the tree: it reads the records of
+// `dom.mutations` in their order, before anybody asks for its ends.
+
+// A place in the tree: before the child `offset` of `node`, or that many UTF-16 units into a text.
+pub struct Position implements std::Equality {
+    pub node: u32,
+    pub offset: u32,
+}
+
+pub struct RangeState {
+    pub start: Position,
+    pub end: Position,
+    // False for a `StaticRange`.
+    pub live: bool,
+}
+
+pub struct Ranges {
+    pub slab: Slab<RangeState>,
+    // How many live ranges and node iterators there are: with none, records are passed over.
+    pub followers: u32,
+    // How far the records have been read, counted as `dom.drained` counts them.
+    seen: u64,
+}
+
+pub fn Ranges.new() Ranges {
+    return Ranges{ slab: Slab<RangeState>.new(), followers: 0, seen: 0 }
+}
+
+// Now followed from here on.
+fn (p: mut Page)->begin_following() {
+    if p.ranges.followers == 0 {
+        p.ranges.seen = p.dom.drained + u64(p.dom.mutations.len())
+    }
+    p.ranges.followers += 1
+}
+
+// A new live range.
+pub fn (p: mut Page)->make_range(start: Position, end: Position) u32 {
+    p->follow_ranges()
+    p->begin_following()
+    return p.ranges.slab->add(CLASS_RANGE, RangeState{ start: start, end: end, live: true })
+}
+
+pub fn (p: mut Page)->wrap_range(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.ranges.slab->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->wrap_static_range(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.ranges.slab->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_range(handle: u32) {
+    // The selection may still need one whose object is gone.
+    if p.selection.range == handle {
+        p.ranges.slab->set_object(handle, jsvm::UNDEFINED)
+        return
+    }
+    p.ranges.slab->remove(handle)
+    p.ranges.followers -= 1
+}
+
+pub fn (p: mut Page)->free_static_range(handle: u32) {
+    p.ranges.slab->remove(handle)
+}
+
+pub fn (p: Page).range_at(handle: u32) RangeState {
+    return p.ranges.slab.at(handle)
+}
+
+// ---- following the tree ------------------------------------------------------------------------------
+
+// Reads the records that no range has seen yet.
+pub fn (p: mut Page)->follow_ranges() {
+    let end: u64 = p.dom.drained + u64(p.dom.mutations.len())
+    if p.ranges.followers == 0 {
+        p.ranges.seen = end
+        return
+    }
+    for p.ranges.seen < end {
+        let at = usize(p.ranges.seen - p.dom.drained)
+        p.ranges.seen += 1
+        let record: dom::Mutation = p.dom.mutations[at]
+        match record {
+            dom::Mutation.Inserted => {
+                let parent: u32 = record.parent
+                let previous: u32 = record.previous
+                let index: u32
+                if previous != 0 {
+                    index = p.dom.index(previous) + 1
+                } else {
+                    index = 0
+                }
+                p->move_offsets(parent, index, 0, 1)
+            }
+            dom::Mutation.Removed => {
+                let parent: u32 = record.parent
+                let node: u32 = record.node
+                let index: u32 = record.index
+                let previous: u32 = record.previous
+                let next: u32 = record.next
+                p->iterators_lose(parent, node, previous, next)
+                p->ranges_lose(parent, node, index)
+                p->selection_loses_host(parent, node, index)
+            }
+            dom::Mutation.Text => {
+                let node: u32 = record.node
+                let offset: u32 = record.offset
+                let removed: u32 = record.removed
+                let added: u32 = record.added
+                p->move_offsets(node, offset, removed, added)
+            }
+            dom::Mutation.Attribute => {}
+        }
+    }
+    p->selection_follows()
+}
+
+// `removed` units or children at `offset` of `node` became `added`.
+fn (p: mut Page)->move_offsets(node: u32, offset: u32, removed: u32, added: u32) {
+    for handle in 1..=p.ranges.slab.last() {
+        if !p.ranges.slab.holds(handle) {
+            continue
+        }
+        let range: mut RangeState = mut p.ranges.slab->at(handle)
+        if range.live {
+            range.start = range.start.after_change(node, offset, removed, added)
+            range.end = range.end.after_change(node, offset, removed, added)
+        }
+    }
+}
+
+fn (b: Position).after_change(node: u32, offset: u32, removed: u32, added: u32) Position {
+    if b.node != node || b.offset <= offset {
+        return b
+    }
+    if b.offset <= offset + removed {
+        return Position{ node: node, offset: offset }
+    }
+    return Position{ node: node, offset: b.offset - removed + added }
+}
+
+fn (p: mut Page)->ranges_lose(parent: u32, node: u32, index: u32) {
+    for handle in 1..=p.ranges.slab.last() {
+        if !p.ranges.slab.holds(handle) {
+            continue
+        }
+        let range: RangeState = p.ranges.slab.at(handle)
+        if !range.live {
+            continue
+        }
+        let start: Position = p.after_loss(range.start, parent, node, index)
+        let end: Position = p.after_loss(range.end, parent, node, index)
+        let now: mut RangeState = mut p.ranges.slab->at(handle)
+        now.start = start
+        now.end = end
+    }
+}
+
+fn (p: Page).after_loss(b: Position, parent: u32, node: u32, index: u32) Position {
+    if b.node == parent {
+        if b.offset > index {
+            return Position{ node: parent, offset: b.offset - 1 }
+        }
+        return b
+    }
+    if p.dom.contains(node, b.node) {
+        return Position{ node: parent, offset: index }
+    }
+    return b
+}
+
+// `made` holds what stood after `offset` in `node`, and is its next sibling: called before the text
+// is cut.
+fn (p: mut Page)->text_splits(node: u32, made: u32, offset: u32) {
+    if p.ranges.followers == 0 {
+        return
+    }
+    p->follow_ranges()
+    p->carry_ranges(node, i64(offset), made, 0)
+    // Between the text and what followed it: behind the new one.
+    let parent: u32 = p.dom.node(node).parent
+    let index: u32 = p.dom.index(made)
+    for handle in 1..=p.ranges.slab.last() {
+        if p.ranges.slab.holds(handle) {
+            let range: mut RangeState = mut p.ranges.slab->at(handle)
+            if range.live && range.start == (Position{ node: parent, offset: index }) {
+                range.start.offset += 1
+            }
+            if range.live && range.end == (Position{ node: parent, offset: index }) {
+                range.end.offset += 1
+            }
+        }
+    }
+}
+
+// `node` goes, and its text stands from `offset` on in `kept`.
+fn (p: mut Page)->text_merges(node: u32, kept: u32, offset: u32) {
+    if p.ranges.followers == 0 {
+        return
+    }
+    p->follow_ranges()
+    p->carry_ranges(node, -1, kept, offset)
+    // Places between the two texts, in their parent.
+    let parent: u32 = p.dom.node(node).parent
+    let index: u32 = p.dom.index(node)
+    for handle in 1..=p.ranges.slab.last() {
+        if !p.ranges.slab.holds(handle) {
+            continue
+        }
+        let between = Position{ node: parent, offset: index }
+        let range: mut RangeState = mut p.ranges.slab->at(handle)
+        if range.live && range.start == between {
+            range.start = Position{ node: kept, offset: offset }
+        }
+        if range.live && range.end == between {
+            range.end = Position{ node: kept, offset: offset }
+        }
+    }
+}
+
+// Ends in `node` after `after` (or anywhere when it is 0) move to `to`, counted from `base`. Places
+// in `node` behind `after`, -1 for all, go to the other text.
+fn (p: mut Page)->carry_ranges(node: u32, after: i64, to: u32, base: u32) {
+    let cut: u32
+    if after > 0 {
+        cut = u32(after)
+    } else {
+        cut = 0
+    }
+    for handle in 1..=p.ranges.slab.last() {
+        if !p.ranges.slab.holds(handle) {
+            continue
+        }
+        let range: mut RangeState = mut p.ranges.slab->at(handle)
+        if !range.live {
+            continue
+        }
+        if range.start.node == node && i64(range.start.offset) > after {
+            range.start = Position{ node: to, offset: range.start.offset - cut + base }
+        }
+        if range.end.node == node && i64(range.end.offset) > after {
+            range.end = Position{ node: to, offset: range.end.offset - cut + base }
+        }
+    }
+}
+
+// ---- places --------------------------------------------------------------------------------------------
+
+// How many places there are in a node, less one.
+pub fn (p: Page).length_of(node: u32) u32 {
+    if p.has_data(node) {
+        return p.dom.data_length(node)
+    }
+    return p.dom.child_count(node)
+}
+
+// -1 when `a` stands before `b`, 1 after, 0 for the same place. Both are of one tree.
+pub fn (p: Page).compare_places(a: Position, b: Position) i32 {
+    if a.node == b.node {
+        if a.offset == b.offset {
+            return 0
+        }
+        if a.offset < b.offset {
+            return -1
+        }
+        return 1
+    }
+    if p.dom.contains(a.node, b.node) {
+        if p.dom.index(p.child_towards(a.node, b.node)) < a.offset {
+            return 1
+        }
+        return -1
+    }
+    if p.dom.contains(b.node, a.node) {
+        if p.dom.index(p.child_towards(b.node, a.node)) < b.offset {
+            return -1
+        }
+        return 1
+    }
+    if p.dom.comes_before(a.node, b.node) {
+        return -1
+    }
+    return 1
+}
+
+// The child of `ancestor` that holds `node`, or is it.
+pub fn (p: Page).child_towards(ancestor: u32, node: u32) u32 {
+    var at: u32 = node
+    for p.dom.node(at).parent != ancestor {
+        at = p.dom.node(at).parent
+    }
+    return at
+}
+
+pub fn (p: Page).common_ancestor(a: u32, b: u32) u32 {
+    var at: u32 = a
+    for at != 0 && !p.dom.contains(at, b) {
+        at = p.dom.node(at).parent
+    }
+    return at
+}
+
+// The place just before a node.
+pub fn (p: Page).place_before(node: u32) Position {
+    return Position{ node: p.dom.node(node).parent, offset: p.dom.index(node) }
+}
+
+// Throws when a node has no such place.
+pub fn (p: mut Page)->check_place(
+    vm: mut jsvm::Vm,
+    node: u32,
+    offset: u32,
+    where: u32,
+) !jsvm::Thrown {
+    if p.dom.node(node).kind == dom::NodeKind.DocumentType {
+        return p->fail_node_type(mut vm, node, where)
+    }
+    let length: u32 = p.length_of(node)
+    if offset <= length {
+        return
+    }
+    if p.has_data(node) {
+        return p->fail(
+            mut vm,
+            where,
+            "IndexSizeError",
+            "The offset ${offset} is larger than the node's length (${length}).",
+        )
+    }
+    return p->fail(mut vm, where, "IndexSizeError", "There is no child at offset ${offset}.")
+}
+
+fn (p: mut Page)->fail_node_type(vm: mut jsvm::Vm, node: u32, where: u32) jsvm::Thrown {
+    let name: u32 = p->node_node_name(node)
+    let shown: String = p.dom.atoms.text(name).clone()
+    return p->fail(
+        mut vm,
+        where,
+        "InvalidNodeTypeError",
+        "The node provided is of type '${shown}'.",
+    )
+}
+
+fn (p: mut Page)->check_has_parent(vm: mut jsvm::Vm, node: u32, where: u32) !jsvm::Thrown {
+    if p.dom.node(node).parent == 0 {
+        return p->fail(mut vm, where, "InvalidNodeTypeError", "the given Node has no parent.")
+    }
+}
+
+// ---- the ends --------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->new_range() u32 {
+    let place = Position{ node: p.document, offset: 0 }
+    return p->make_range(place, place)
+}
+
+pub fn (p: mut Page)->document_create_range(this: dom::NodeId) u32 {
+    let place = Position{ node: this, offset: 0 }
+    return p->make_range(place, place)
+}
+
+pub fn (p: mut Page)->new_static_range(
+    vm: mut jsvm::Vm,
+    init: StaticRangeInit,
+    where: u32,
+) u32!jsvm::Thrown {
+    for node in [init.start_container, init.end_container] {
+        if p.dom.node(node).kind == dom::NodeKind.DocumentType || p.is_attr(node) {
+            return p->fail(
+                mut vm,
+                where,
+                "InvalidNodeTypeError",
+                "Neither startContainer nor endContainer can be a DocumentType or Attribute node.",
+            )
+        }
+    }
+    let start = Position{ node: init.start_container, offset: init.start_offset }
+    let end = Position{ node: init.end_container, offset: init.end_offset }
+    return p->make_static_range(start, end)
+}
+
+pub fn (p: mut Page)->make_static_range(start: Position, end: Position) u32 {
+    return p.ranges.slab->add(CLASS_STATIC_RANGE, RangeState{ start: start, end: end, live: false })
+}
+
+pub fn (p: Page).abstract_range_start_container(this: u32) dom::NodeId {
+    return p.ranges.slab.at(this).start.node
+}
+
+pub fn (p: Page).abstract_range_end_container(this: u32) dom::NodeId {
+    return p.ranges.slab.at(this).end.node
+}
+
+pub fn (p: Page).abstract_range_start_offset(this: u32) u32 {
+    return p.ranges.slab.at(this).start.offset
+}
+
+pub fn (p: Page).abstract_range_end_offset(this: u32) u32 {
+    return p.ranges.slab.at(this).end.offset
+}
+
+pub fn (p: Page).abstract_range_collapsed(this: u32) bool {
+    let range: RangeState = p.ranges.slab.at(this)
+    return range.start == range.end
+}
+
+pub fn (p: Page).range_common_ancestor_container(this: u32) dom::NodeId {
+    let range: RangeState = p.ranges.slab.at(this)
+    return p.common_ancestor(range.start.node, range.end.node)
+}
+
+pub fn (p: mut Page)->put_range(this: u32, start: Position, end: Position) {
+    let range: mut RangeState = mut p.ranges.slab->at(this)
+    range.start = start
+    range.end = end
+    if p.selection.range == this {
+        p->selection_moved()
+    }
+}
+
+// The start goes to `place`; the end goes along when it would stand before it.
+pub fn (p: mut Page)->put_start(this: u32, place: Position) {
+    let end: Position = p.ranges.slab.at(this).end
+    if p.dom.root(place.node) != p.dom.root(end.node) || p.compare_places(place, end) > 0 {
+        p->put_range(this, place, place)
+    } else {
+        p->put_range(this, place, end)
+    }
+}
+
+pub fn (p: mut Page)->put_end(this: u32, place: Position) {
+    let start: Position = p.ranges.slab.at(this).start
+    if p.dom.root(place.node) != p.dom.root(start.node) || p.compare_places(place, start) < 0 {
+        p->put_range(this, place, place)
+    } else {
+        p->put_range(this, start, place)
+    }
+}
+
+pub fn (p: mut Page)->range_set_start(
+    vm: mut jsvm::Vm,
+    this: u32,
+    node: dom::NodeId,
+    offset: u32,
+    where: u32,
+) !jsvm::Thrown {
+    try p->check_place(mut vm, node, offset, where)
+    p->put_start(this, Position{ node: node, offset: offset })
+}
+
+pub fn (p: mut Page)->range_set_end(
+    vm: mut jsvm::Vm,
+    this: u32,
+    node: dom::NodeId,
+    offset: u32,
+    where: u32,
+) !jsvm::Thrown {
+    try p->check_place(mut vm, node, offset, where)
+    p->put_end(this, Position{ node: node, offset: offset })
+}
+
+pub fn (p: mut Page)->range_set_start_before(
+    vm: mut jsvm::Vm,
+    this: u32,
+    node: dom::NodeId,
+    where: u32,
+) !jsvm::Thrown {
+    try p->check_has_parent(mut vm, node, where)
+    p->put_start(this, p.place_before(node))
+}
+
+pub fn (p: mut Page)->range_set_start_after(
+    vm: mut jsvm::Vm,
+    this: u32,
+    node: dom::NodeId,
+    where: u32,
+) !jsvm::Thrown {
+    try p->check_has_parent(mut vm, node, where)
+    let before: Position = p.place_before(node)
+    p->put_start(this, Position{ node: before.node, offset: before.offset + 1 })
+}
+
+pub fn (p: mut Page)->range_set_end_before(
+    vm: mut jsvm::Vm,
+    this: u32,
+    node: dom::NodeId,
+    where: u32,
+) !jsvm::Thrown {
+    try p->check_has_parent(mut vm, node, where)
+    p->put_end(this, p.place_before(node))
+}
+
+pub fn (p: mut Page)->range_set_end_after(
+    vm: mut jsvm::Vm,
+    this: u32,
+    node: dom::NodeId,
+    where: u32,
+) !jsvm::Thrown {
+    try p->check_has_parent(mut vm, node, where)
+    let before: Position = p.place_before(node)
+    p->put_end(this, Position{ node: before.node, offset: before.offset + 1 })
+}
+
+pub fn (p: mut Page)->range_collapse(this: u32, to_start: bool) {
+    let range: RangeState = p.ranges.slab.at(this)
+    if to_start {
+        p->put_range(this, range.start, range.start)
+    } else {
+        p->put_range(this, range.end, range.end)
+    }
+}
+
+pub fn (p: mut Page)->range_select_node(
+    vm: mut jsvm::Vm,
+    this: u32,
+    node: dom::NodeId,
+    where: u32,
+) !jsvm::Thrown {
+    try p->check_has_parent(mut vm, node, where)
+    let start: Position = p.place_before(node)
+    p->put_range(this, start, Position{ node: start.node, offset: start.offset + 1 })
+}
+
+pub fn (p: mut Page)->range_select_node_contents(
+    vm: mut jsvm::Vm,
+    this: u32,
+    node: dom::NodeId,
+    where: u32,
+) !jsvm::Thrown {
+    try p->check_place(mut vm, node, 0, where)
+    let end = Position{ node: node, offset: p.length_of(node) }
+    p->put_range(this, Position{ node: node, offset: 0 }, end)
+}
+
+pub fn (p: mut Page)->range_clone_range(this: u32) u32 {
+    let range: RangeState = p.ranges.slab.at(this)
+    return p->make_range(range.start, range.end)
+}
+
+pub fn (_: Page).range_detach() {}
+
+// ---- comparing -----------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->range_compare_boundary_points(
+    vm: mut jsvm::Vm,
+    this: u32,
+    how: u32,
+    source_range: u32,
+    where: u32,
+) i32!jsvm::Thrown {
+    if how > 3 {
+        return p->fail(
+            mut vm,
+            where,
+            "NotSupportedError",
+            "The comparison method provided must be one of 'START_TO_START', 'START_TO_END', 'END_TO_END', or 'END_TO_START'.",
+        )
+    }
+    let a: RangeState = p.ranges.slab.at(this)
+    let b: RangeState = p.ranges.slab.at(source_range)
+    if p.dom.root(a.start.node) != p.dom.root(b.start.node) {
+        return p->fail(
+            mut vm,
+            where,
+            "WrongDocumentError",
+            "The source range is in a different document than this range.",
+        )
+    }
+    match how {
+        0 => return p.compare_places(a.start, b.start)
+        1 => return p.compare_places(a.end, b.start)
+        2 => return p.compare_places(a.end, b.end)
+        _ => return p.compare_places(a.start, b.end)
+    }
+}
+
+pub fn (p: mut Page)->range_compare_point(
+    vm: mut jsvm::Vm,
+    this: u32,
+    node: dom::NodeId,
+    offset: u32,
+    where: u32,
+) i32!jsvm::Thrown {
+    let range: RangeState = p.ranges.slab.at(this)
+    if p.dom.root(node) != p.dom.root(range.start.node) {
+        return p->fail(
+            mut vm,
+            where,
+            "WrongDocumentError",
+            "The node provided and the Range are not in the same tree.",
+        )
+    }
+    try p->check_place(mut vm, node, offset, where)
+    let place = Position{ node: node, offset: offset }
+    if p.compare_places(place, range.start) < 0 {
+        return -1
+    }
+    if p.compare_places(place, range.end) > 0 {
+        return 1
+    }
+    return 0
+}
+
+pub fn (p: mut Page)->range_is_point_in_range(
+    vm: mut jsvm::Vm,
+    this: u32,
+    node: dom::NodeId,
+    offset: u32,
+    where: u32,
+) bool!jsvm::Thrown {
+    if p.dom.root(node) != p.dom.root(p.ranges.slab.at(this).start.node) {
+        return false
+    }
+    return try p->range_compare_point(mut vm, this, node, offset, where) == 0
+}
+
+pub fn (p: Page).range_intersects_node(this: u32, node: dom::NodeId) bool {
+    let range: RangeState = p.ranges.slab.at(this)
+    if p.dom.root(node) != p.dom.root(range.start.node) {
+        return false
+    }
+    if p.dom.node(node).parent == 0 {
+        return true
+    }
+    let before: Position = p.place_before(node)
+    let after = Position{ node: before.node, offset: before.offset + 1 }
+    return p.compare_places(before, range.end) < 0 && p.compare_places(after, range.start) > 0
+}
+
+// ---- the contents ----------------------------------------------------------------------------------------------
+
+pub enum Taking implements std::Equality {
+    Delete,
+    Extract,
+    Clone,
+}
+
+pub fn (p: mut Page)->range_delete_contents(vm: mut jsvm::Vm, this: u32, where: u32) !jsvm::Thrown {
+    try p->take_contents(mut vm, this, Taking.Delete, where)
+}
+
+pub fn (p: mut Page)->range_extract_contents(
+    vm: mut jsvm::Vm,
+    this: u32,
+    where: u32,
+) dom::NodeId!jsvm::Thrown {
+    let taken: u32 = try p->take_contents(mut vm, this, Taking.Extract, where)
+    p->upgrade_markup(mut vm, taken, p.ranges.slab.at(this).start.node)
+    return taken
+}
+
+pub fn (p: mut Page)->range_clone_contents(
+    vm: mut jsvm::Vm,
+    this: u32,
+    where: u32,
+) dom::NodeId!jsvm::Thrown {
+    let copy: u32 = try p->take_contents(mut vm, this, Taking.Clone, where)
+    p->upgrade_markup(mut vm, copy, p.ranges.slab.at(this).start.node)
+    return copy
+}
+
+// Deletes what stands between two places.
+pub fn (p: mut Page)->delete_between(vm: mut jsvm::Vm, start: Position, end: Position) {
+    // Deleting never throws.
+    let done: u32!jsvm::Thrown = p->take_between(mut vm, start, end, Taking.Delete, 0)
+    if done.error != null {
+        p->report_thrown(mut vm, done.error)
+    }
+}
+
+// What a range holds, in a fragment; 0 when it is only deleted.
+pub fn (p: mut Page)->take_contents(
+    vm: mut jsvm::Vm,
+    this: u32,
+    how: Taking,
+    where: u32,
+) u32!jsvm::Thrown {
+    let range: RangeState = p.ranges.slab.at(this)
+    let taken: u32 = try p->take_between(mut vm, range.start, range.end, how, where)
+    if how == Taking.Clone {
+        return taken
+    }
+    // Where the ends go: between what was left on both sides.
+    var place: Position = range.start
+    if !p.dom.contains(range.start.node, range.end.node) {
+        var at: u32 = range.start.node
+        for {
+            let parent: u32 = p.dom.node(at).parent
+            if parent == 0 || p.dom.contains(parent, range.end.node) {
+                break
+            }
+            at = parent
+        }
+        place = Position{ node: p.dom.node(at).parent, offset: p.dom.index(at) + 1 }
+    }
+    p->follow_ranges()
+    p->put_range(this, place, place)
+    return taken
+}
+
+fn (p: mut Page)->take_between(
+    vm: mut jsvm::Vm,
+    start: Position,
+    end: Position,
+    how: Taking,
+    where: u32,
+) u32!jsvm::Thrown {
+    let document: u32 = p.dom.node(start.node).document
+    let fragment: u32
+    if how != Taking.Delete {
+        fragment = p.dom->create_fragment(document)
+    } else {
+        fragment = 0
+    }
+    if start == end {
+        return fragment
+    }
+    if start.node == end.node && p.has_data(start.node) {
+        p->take_text(mut vm, start.node, start.offset, end.offset, how, fragment)
+        return fragment
+    }
+    let common: u32 = p.common_ancestor(start.node, end.node)
+    let first_part: u32
+    if start.node != common {
+        first_part = p.child_towards(common, start.node)
+    } else {
+        first_part = 0
+    }
+    let last_part: u32
+    if end.node != common {
+        last_part = p.child_towards(common, end.node)
+    } else {
+        last_part = 0
+    }
+    let first: u32
+    if first_part == 0 {
+        first = p.dom.child_at(common, start.offset)
+    } else {
+        first = p.dom.node(first_part).next
+    }
+    let stop: u32
+    if last_part == 0 {
+        stop = p.dom.child_at(common, end.offset)
+    } else {
+        stop = last_part
+    }
+    var whole = List<u32>.new()
+    var at: u32 = first
+    for at != stop && at != 0 {
+        if p.dom.node(at).kind == dom::NodeKind.DocumentType && how != Taking.Delete {
+            return p->fail_doctype_taken(mut vm, at, how, where)
+        }
+        whole->push(at)
+        at = p.dom.node(at).next
+    }
+    if first_part != 0 {
+        if p.has_data(first_part) {
+            let length: u32 = p.dom.data_length(first_part)
+            p->take_text(mut vm, first_part, start.offset, length, how, fragment)
+        } else {
+            let part_end = Position{ node: first_part, offset: p.dom.child_count(first_part) }
+            try p->take_part(mut vm, first_part, start, part_end, how, fragment, where)
+        }
+    }
+    for node in whole {
+        match how {
+            Taking.Delete => p.dom->remove(node)
+            Taking.Extract => p->put_node(fragment, node, 0)
+            Taking.Clone => {
+                let copy: u32 = p->copy_node(mut vm, node, document, true)
+                p.dom->append(fragment, copy)
+            }
+        }
+    }
+    if last_part != 0 {
+        if p.has_data(last_part) {
+            p->take_text(mut vm, last_part, 0, end.offset, how, fragment)
+        } else {
+            let part_start = Position{ node: last_part, offset: 0 }
+            try p->take_part(mut vm, last_part, part_start, end, how, fragment, where)
+        }
+    }
+    return fragment
+}
+
+fn (p: mut Page)->fail_doctype_taken(
+    vm: mut jsvm::Vm,
+    node: u32,
+    how: Taking,
+    where: u32,
+) jsvm::Thrown {
+    let message: String
+    if how == Taking.Clone {
+        let name: String = p.dom.name_text(node).clone()
+        message = "Nodes of type '${name}' may not be inserted inside nodes of type '#document-fragment'."
+    } else {
+        message = "The Range contains a doctype node."
+    }
+    return p->fail(mut vm, where, "HierarchyRequestError", message)
+}
+
+// The part of an element that is only partly in the range: a copy of it, with what is inside.
+fn (p: mut Page)->take_part(
+    vm: mut jsvm::Vm,
+    node: u32,
+    start: Position,
+    end: Position,
+    how: Taking,
+    fragment: u32,
+    where: u32,
+) !jsvm::Thrown {
+    if how == Taking.Delete {
+        try p->take_between(mut vm, start, end, how, where)
+        return
+    }
+    let copy: u32 = p->copy_node(mut vm, node, p.dom.node(node).document, false)
+    p.dom->append(fragment, copy)
+    let inside: u32 = try p->take_between(mut vm, start, end, how, where)
+    p->put_node(copy, inside, 0)
+}
+
+fn (p: mut Page)->take_text(
+    vm: mut jsvm::Vm,
+    node: u32,
+    from: u32,
+    to: u32,
+    how: Taking,
+    fragment: u32,
+) {
+    if how != Taking.Delete {
+        let copy: u32 = p->copy_node(mut vm, node, p.dom.node(node).document, false)
+        var text = ""
+        dom::append_utf16_range(mut text, p.dom.node(node).data, from, to)
+        p.dom->set_data(copy, text)
+        p.dom->append(fragment, copy)
+    }
+    if how != Taking.Clone {
+        p.dom->replace_data(node, from, to - from, "")
+    }
+}
+
+pub fn (p: mut Page)->range_insert_node(
+    vm: mut jsvm::Vm,
+    this: u32,
+    node: dom::NodeId,
+    where: u32,
+) !jsvm::Thrown {
+    let range: RangeState = p.ranges.slab.at(this)
+    let start: Position = range.start
+    let is_text: bool = p.dom.is_text(start.node)
+    if is_text && p.dom.node(start.node).parent == 0 {
+        return p->fail(
+            mut vm,
+            where,
+            "HierarchyRequestError",
+            "This operation would split a text node, but there's no parent into which to insert.",
+        )
+    }
+    if p.has_data(start.node) && !is_text {
+        return p->fail_child_type(mut vm, start.node, node, where)
+    }
+    if start.node == node {
+        return p->fail(
+            mut vm,
+            where,
+            "HierarchyRequestError",
+            "Unable to insert a node into a Range starting from the node itself.",
+        )
+    }
+    let parent: u32
+    var next: u32 = start.node
+    if is_text {
+        parent = p.dom.node(start.node).parent
+    } else {
+        parent = start.node
+        next = p.dom.child_at(parent, start.offset)
+    }
+    try p->check_insertion(mut vm, parent, node, next, 0, where)
+    if is_text {
+        next = p->split_text(start.node, start.offset)
+    }
+    if next == node {
+        next = p.dom.node(node).next
+    }
+    p.dom->remove(node)
+    var offset: u32 = 0
+    if next == 0 {
+        offset = p.dom.child_count(parent)
+    } else {
+        offset = p.dom.index(next)
+    }
+    if p.dom.node(node).kind == dom::NodeKind.DocumentFragment {
+        offset += p.dom.child_count(node)
+    } else {
+        offset += 1
+    }
+    p->put_node(parent, node, next)
+    p->follow_ranges()
+    let now: RangeState = p.ranges.slab.at(this)
+    if now.start == now.end {
+        p->put_end(this, Position{ node: parent, offset: offset })
+    }
+}
+
+pub fn (p: mut Page)->range_surround_contents(
+    vm: mut jsvm::Vm,
+    this: u32,
+    new_parent: dom::NodeId,
+    where: u32,
+) !jsvm::Thrown {
+    let range: RangeState = p.ranges.slab.at(this)
+    // Texts may be cut, other nodes may not.
+    var a: u32 = range.start.node
+    if p.dom.is_text(a) {
+        a = p.dom.node(a).parent
+    }
+    var b: u32 = range.end.node
+    if p.dom.is_text(b) {
+        b = p.dom.node(b).parent
+    }
+    if a != b {
+        return p->fail(
+            mut vm,
+            where,
+            "InvalidStateError",
+            "The Range has partially selected a non-Text node.",
+        )
+    }
+    match p.dom.node(new_parent).kind {
+        dom::NodeKind.Document,
+        dom::NodeKind.DocumentType,
+        dom::NodeKind.DocumentFragment,
+        dom::NodeKind.ShadowRoot => return p->fail_node_type(mut vm, new_parent, where)
+        _ => {}
+    }
+    let inside: u32 = try p->take_contents(mut vm, this, Taking.Extract, where)
+    p->remove_children(new_parent)
+    p->follow_ranges()
+    try p->range_insert_node(mut vm, this, new_parent, where)
+    // One that takes no children is refused only now, when all is done.
+    try p->check_insertion(mut vm, new_parent, inside, 0, 0, where)
+    p->put_node(new_parent, inside, 0)
+    p->follow_ranges()
+    try p->range_select_node(mut vm, this, new_parent, where)
+}
+
+pub fn (p: Page).range_to_string(this: u32) String {
+    let range: RangeState = p.ranges.slab.at(this)
+    return p.text_between(range.start, range.end)
+}
+
+// The data of the texts between two places.
+pub fn (p: Page).text_between(start: Position, end: Position) String {
+    var out = ""
+    if start.node == end.node && p.dom.is_text(start.node) {
+        dom::append_utf16_range(mut out, p.dom.node(start.node).data, start.offset, end.offset)
+        return out
+    }
+    let root: u32 = p.common_ancestor(start.node, end.node)
+    var at: u32 = 0
+    if p.dom.is_text(start.node) {
+        let length: u32 = p.dom.data_length(start.node)
+        dom::append_utf16_range(mut out, p.dom.node(start.node).data, start.offset, length)
+        at = p.dom.next_after(start.node, root)
+    } else {
+        at = p.dom.child_at(start.node, start.offset)
+        if at == 0 {
+            at = p.dom.next_after(start.node, root)
+        }
+    }
+    let stop: u32
+    if p.has_data(end.node) {
+        stop = end.node
+    } else {
+        let child: u32 = p.dom.child_at(end.node, end.offset)
+        if child != 0 {
+            stop = child
+        } else {
+            stop = p.dom.next_after(end.node, root)
+        }
+    }
+    for at != 0 && at != stop {
+        if p.dom.is_text(at) {
+            dom::append_joined(mut out, p.dom.node(at).data)
+        }
+        at = p.dom.next_in_tree(at, root)
+    }
+    if p.dom.is_text(end.node) {
+        var tail = ""
+        dom::append_utf16_range(mut tail, p.dom.node(end.node).data, 0, end.offset)
+        dom::append_joined(mut out, tail)
+    }
+    return out
+}
+
+pub fn (p: mut Page)->range_create_contextual_fragment(
+    vm: mut jsvm::Vm,
+    this: u32,
+    string: String,
+    where: u32,
+) dom::NodeId!jsvm::Thrown {
+    var node: u32 = p.ranges.slab.at(this).start.node
+    if p.has_data(node) {
+        node = p.dom.node(node).parent
+    }
+    let context: u32
+    if (
+        node != 0
+        && p.dom.is_element(node)
+        && (!p.dom.is_html(node, TAG_HTML) || p.speaks_xml(node))
+    ) {
+        context = node
+    } else {
+        let start: u32 = p.ranges.slab.at(this).start.node
+        var document: u32 = p.dom.node(start).document
+        if p.dom.node(start).kind == dom::NodeKind.Document {
+            document = start
+        }
+        context = p.dom->create_element(document, dom::Namespace.Html, TAG_BODY)
+    }
+    // Unlike those of `innerHTML`, its scripts run once inserted.
+    let fragment: u32 = p->parse_fragment(mut vm, context, string, false, context)
+    if fragment == 0 {
+        return p->fail_markup(mut vm, where)
+    }
+    p->drawn_scripts_wait(fragment)
+    p->upgrade_markup(mut vm, fragment, context)
+    return fragment
+}
+
+fn (p: Page).held_by_ranges(out: mut List<u32>) {
+    for handle in p.ranges.slab.handles() {
+        let range: RangeState = p.ranges.slab.at(handle)
+        out->push(range.start.node)
+        out->push(range.end.node)
+    }
+}
+
+fn (p: Page).mark_ranges(marker: mut jsvm::Marker) {
+    for handle in p.ranges.slab.handles() {
+        let object: jsvm::Value = p.ranges.slab.object(handle)
+        if (!object.is_undefined() && marker.is_marked(object)) || p.selection.range == handle {
+            let range: RangeState = p.ranges.slab.at(handle)
+            p.mark_node(mut marker, range.start.node)
+            p.mark_node(mut marker, range.end.node)
+        }
+    }
+}

@@ -1,0 +1,627 @@
+import jsvm
+import std::math
+import text::number
+
+// `DOMMatrix` and `DOMMatrixReadOnly`. The counting is in graphics_matrix.kova.
+
+const MATRIX_LENGTHS: String = "The sequence must contain 6 elements for a 2D matrix or 16 elements for a 3D matrix."
+
+// The names of the sixteen numbers in the order of `Matrix4.m`, and the other names of the six flat
+// ones.
+const MATRIX_NAMES: [16]String = [
+    "m11",
+    "m12",
+    "m13",
+    "m14",
+    "m21",
+    "m22",
+    "m23",
+    "m24",
+    "m31",
+    "m32",
+    "m33",
+    "m34",
+    "m41",
+    "m42",
+    "m43",
+    "m44",
+]
+const FLAT_NAMES: [6]String = ["a", "b", "c", "d", "e", "f"]
+const FLAT_PLACES: [6]usize = [0, 1, 4, 5, 12, 13]
+
+pub fn (p: mut Page)->add_matrix(m: Matrix4) u32 {
+    return p.graphics.geometry.matrices->add(CLASS_DOM_MATRIX, m)
+}
+
+pub fn (p: mut Page)->wrap_dom_matrix_read_only(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.graphics.geometry.matrices->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_dom_matrix_read_only(handle: u32) {
+    p.graphics.geometry.matrices->remove(handle)
+}
+
+fn (p: Page).matrix_at(this: u32) Matrix4 {
+    return p.graphics.geometry.matrices.at(this)
+}
+
+// ---- reading --------------------------------------------------------------------------------------------
+
+// A `DOMMatrixInit`.
+pub fn (p: mut Page)->read_matrix(
+    vm: mut jsvm::Vm,
+    from: jsvm::Value,
+    where: u32,
+) Matrix4!jsvm::Thrown {
+    return try p->read_matrix_members(mut vm, from, false, where)
+}
+
+// A `DOMMatrix2DInit`: the other ten numbers are never looked at.
+pub fn (p: mut Page)->read_flat_matrix(
+    vm: mut jsvm::Vm,
+    from: jsvm::Value,
+    where: u32,
+) Matrix4!jsvm::Thrown {
+    return try p->read_matrix_members(mut vm, from, true, where)
+}
+
+fn (p: mut Page)->read_matrix_members(
+    vm: mut jsvm::Vm,
+    from: jsvm::Value,
+    flat_only: bool,
+    where: u32,
+) Matrix4!jsvm::Thrown {
+    var out = Matrix4{ .. }
+    if from.is_undefined() {
+        return out
+    }
+    try p->check_dictionary(mut vm, from, "DOMMatrixInit", where)
+    var given: [16]bool = NOT_GIVEN
+    for i in 0..<6 {
+        let value: jsvm::Value = try p->dictionary_member(mut vm, from, FLAT_NAMES[i])
+        if !value.is_undefined() {
+            out.m[FLAT_PLACES[i]] = try vm->to_number(mut p, value)
+            given[FLAT_PLACES[i]] = true
+        }
+    }
+    // The order in which a dictionary's members are read is that of their names.
+    var wants_flat: ?bool = null
+    if !flat_only {
+        let value: jsvm::Value = try p->dictionary_member(mut vm, from, "is2D")
+        if !value.is_undefined() {
+            wants_flat = vm.truthy(value)
+        }
+    }
+    for i in 0..<16 {
+        let in_plane: bool = i < 14 && (i % 4) < 2 && i / 4 != 2
+        if flat_only && !in_plane {
+            continue
+        }
+        let value: jsvm::Value = try p->dictionary_member(mut vm, from, MATRIX_NAMES[i])
+        if value.is_undefined() {
+            continue
+        }
+        let number: f64 = try vm->to_number(mut p, value)
+        let both_nan: bool = math::is_nan(number) && math::is_nan(out.m[i])
+        if given[i] && out.m[i] != number && !both_nan {
+            return p->fail_type(mut vm, where, "Property mismatch on matrix initialization.")
+        }
+        out.m[i] = number
+    }
+    out.flat = out.stays_flat()
+    if wants_flat != null {
+        if wants_flat && !out.flat {
+            return p->fail_type(
+                mut vm,
+                where,
+                "The is2D member is set to true but the input matrix is a 3d matrix.",
+            )
+        }
+        out.flat = wants_flat
+    }
+    return out
+}
+
+const NOT_GIVEN: [16]bool = [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+]
+
+fn matrix_of_numbers(numbers: []f64) ?Matrix4 {
+    if numbers.len() == 6 {
+        return Matrix4.plane(numbers[0], numbers[1], numbers[2], numbers[3], numbers[4], numbers[5])
+    }
+    if numbers.len() != 16 {
+        return null
+    }
+    var out = Matrix4{ m: UNIT_MATRIX, flat: false }
+    for i in 0..<16 {
+        out.m[i] = numbers[i]
+    }
+    return out
+}
+
+fn (p: mut Page)->matrix_from_text(
+    vm: mut jsvm::Vm,
+    text: String,
+    where: u32,
+) Matrix4!jsvm::Thrown {
+    let read: Matrix4!TransformFault = read_transform_list(text)
+    match read.error {
+        null => return read
+        TransformFault.Relative => {
+            return p->fail(mut vm, where, "SyntaxError", "Values must be resolvable at parse time")
+        }
+        TransformFault.Syntax => {
+            return p->fail(mut vm, where, "SyntaxError", "Failed to parse '${text}'.")
+        }
+    }
+}
+
+fn (p: mut Page)->construct_matrix(
+    vm: mut jsvm::Vm,
+    class: u32,
+    init: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    let is_list: bool
+    if init.is_object() {
+        let way: jsvm::Value = try vm->get(mut p, init, jsvm::Key.atom(jsvm::SYM_ITERATOR))
+        is_list = !way.is_nullish()
+    } else {
+        is_list = false
+    }
+    let made: Matrix4
+    if init.is_undefined() {
+        made = Matrix4{ .. }
+    } else if is_list {
+        var numbers = List<f64>.new()
+        for value in try p->value_list(mut vm, init, where) {
+            numbers->push(try vm->to_number(mut p, value))
+        }
+        let read: ?Matrix4 = matrix_of_numbers(numbers)
+        if read == null {
+            return p->fail_type(mut vm, where, MATRIX_LENGTHS)
+        }
+        made = read
+    } else {
+        let text: String = try p->value_text(mut vm, init, where)
+        made = try p->matrix_from_text(mut vm, text, where)
+    }
+    return p.graphics.geometry.matrices->add(class, made)
+}
+
+pub fn (p: mut Page)->new_dom_matrix_read_only(
+    vm: mut jsvm::Vm,
+    init: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    return try p->construct_matrix(mut vm, CLASS_DOM_MATRIX_READ_ONLY, init, where)
+}
+
+pub fn (p: mut Page)->new_dom_matrix(
+    vm: mut jsvm::Vm,
+    init: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    return try p->construct_matrix(mut vm, CLASS_DOM_MATRIX, init, where)
+}
+
+pub fn (p: mut Page)->dom_matrix_read_only_from_matrix(
+    vm: mut jsvm::Vm,
+    other: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    let m: Matrix4 = try p->read_matrix(mut vm, other, where)
+    return p.graphics.geometry.matrices->add(CLASS_DOM_MATRIX_READ_ONLY, m)
+}
+
+pub fn (p: mut Page)->dom_matrix_from_matrix(
+    vm: mut jsvm::Vm,
+    other: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    return p->add_matrix(try p->read_matrix(mut vm, other, where))
+}
+
+fn (p: mut Page)->matrix_of_array(
+    vm: mut jsvm::Vm,
+    class: u32,
+    kind: jsvm::Elements,
+    array: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    if vm.typed_array_kind(array) != kind {
+        let name: String
+        if kind == jsvm::Elements.Float32 {
+            name = "Float32Array"
+        } else {
+            name = "Float64Array"
+        }
+        return p->fail_type(mut vm, where, "parameter 1 is not of type '${name}'.")
+    }
+    var numbers = List<f64>.new()
+    for i in 0..<vm.view_length(array) {
+        numbers->push(vm.element(array, i).as_number())
+    }
+    let read: ?Matrix4 = matrix_of_numbers(numbers)
+    if read == null {
+        return p->fail_type(mut vm, where, MATRIX_LENGTHS)
+    }
+    return p.graphics.geometry.matrices->add(class, read)
+}
+
+pub fn (p: mut Page)->dom_matrix_read_only_from_float32_array(
+    vm: mut jsvm::Vm,
+    array: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    return try p->matrix_of_array(
+        mut vm,
+        CLASS_DOM_MATRIX_READ_ONLY,
+        jsvm::Elements.Float32,
+        array,
+        where,
+    )
+}
+
+pub fn (p: mut Page)->dom_matrix_read_only_from_float64_array(
+    vm: mut jsvm::Vm,
+    array: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    return try p->matrix_of_array(
+        mut vm,
+        CLASS_DOM_MATRIX_READ_ONLY,
+        jsvm::Elements.Float64,
+        array,
+        where,
+    )
+}
+
+pub fn (p: mut Page)->dom_matrix_from_float32_array(
+    vm: mut jsvm::Vm,
+    array: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    return try p->matrix_of_array(mut vm, CLASS_DOM_MATRIX, jsvm::Elements.Float32, array, where)
+}
+
+pub fn (p: mut Page)->dom_matrix_from_float64_array(
+    vm: mut jsvm::Vm,
+    array: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    return try p->matrix_of_array(mut vm, CLASS_DOM_MATRIX, jsvm::Elements.Float64, array, where)
+}
+
+// ---- its numbers ------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->put_matrix(this: u32, at: usize, value: f64) {
+    let m: mut Matrix4 = mut p.graphics.geometry.matrices->at(this)
+    m.m[at] = value
+    if !m.stays_flat() {
+        m.flat = false
+    }
+}
+
+pub fn (p: Page).dom_matrix_read_only_is_identity(this: u32) bool {
+    return p.matrix_at(this).is_unit()
+}
+
+// ---- new matrices from it, and changes of it ----------------------------------------------------------------
+
+pub fn (p: mut Page)->dom_matrix_read_only_translate(this: u32, x: f64, y: f64, z: f64) u32 {
+    return p->add_matrix(p.matrix_at(this) * Matrix4.moved(x, y, z))
+}
+
+// This matrix, then what `change` does about an origin.
+fn (m: Matrix4).around(change: Matrix4, x: f64, y: f64, z: f64) Matrix4 {
+    if x == 0.0 && y == 0.0 && z == 0.0 {
+        return m * change
+    }
+    return m * Matrix4.moved(x, y, z) * change * Matrix4.moved(-x, -y, -z)
+}
+
+pub fn (p: mut Page)->dom_matrix_read_only_scale(
+    this: u32,
+    x: f64,
+    y: ?f64,
+    z: f64,
+    origin_x: f64,
+    origin_y: f64,
+    origin_z: f64,
+) u32 {
+    let change: Matrix4 = Matrix4.scaled(x, y ?? x, z)
+    return p->add_matrix(p.matrix_at(this).around(change, origin_x, origin_y, origin_z))
+}
+
+pub fn (p: mut Page)->dom_matrix_read_only_scale_non_uniform(this: u32, x: f64, y: f64) u32 {
+    return p->add_matrix(p.matrix_at(this) * Matrix4.scaled(x, y, 1.0))
+}
+
+pub fn (p: mut Page)->dom_matrix_read_only_scale3d(
+    this: u32,
+    by: f64,
+    origin_x: f64,
+    origin_y: f64,
+    origin_z: f64,
+) u32 {
+    let change: Matrix4 = Matrix4.scaled(by, by, by)
+    return p->add_matrix(p.matrix_at(this).around(change, origin_x, origin_y, origin_z))
+}
+
+// One angle turns about z; with more, the first are those of x and y.
+fn turn_of(x: f64, y: ?f64, z: ?f64) Matrix4 {
+    if y == null && z == null {
+        return Matrix4.turned(x)
+    }
+    return Matrix4.turned_all(x, y ?? 0.0, z ?? 0.0)
+}
+
+pub fn (p: mut Page)->dom_matrix_read_only_rotate(this: u32, x: f64, y: ?f64, z: ?f64) u32 {
+    return p->add_matrix(p.matrix_at(this) * turn_of(x, y, z))
+}
+
+fn turn_towards(x: f64, y: f64) Matrix4 {
+    return Matrix4.turned(math::atan2(y, x) * 180.0 / math::PI)
+}
+
+pub fn (p: mut Page)->dom_matrix_read_only_rotate_from_vector(this: u32, x: f64, y: f64) u32 {
+    return p->add_matrix(p.matrix_at(this) * turn_towards(x, y))
+}
+
+pub fn (p: mut Page)->dom_matrix_read_only_rotate_axis_angle(
+    this: u32,
+    x: f64,
+    y: f64,
+    z: f64,
+    angle: f64,
+) u32 {
+    return p->add_matrix(p.matrix_at(this) * Matrix4.turned_about(x, y, z, angle))
+}
+
+pub fn (p: mut Page)->dom_matrix_read_only_skew_x(this: u32, by: f64) u32 {
+    return p->add_matrix(p.matrix_at(this) * Matrix4.skewed(by, 0.0))
+}
+
+pub fn (p: mut Page)->dom_matrix_read_only_skew_y(this: u32, by: f64) u32 {
+    return p->add_matrix(p.matrix_at(this) * Matrix4.skewed(0.0, by))
+}
+
+pub fn (p: mut Page)->dom_matrix_read_only_multiply(
+    vm: mut jsvm::Vm,
+    this: u32,
+    other: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    let by: Matrix4 = try p->read_matrix(mut vm, other, where)
+    return p->add_matrix(p.matrix_at(this) * by)
+}
+
+pub fn (p: mut Page)->dom_matrix_read_only_flip_x(this: u32) u32 {
+    return p->add_matrix(p.matrix_at(this) * Matrix4.scaled(-1.0, 1.0, 1.0))
+}
+
+pub fn (p: mut Page)->dom_matrix_read_only_flip_y(this: u32) u32 {
+    return p->add_matrix(p.matrix_at(this) * Matrix4.scaled(1.0, -1.0, 1.0))
+}
+
+// The inverse, or a matrix of NaN.
+fn (m: Matrix4).inverse_or_nan() Matrix4 {
+    let found: ?Matrix4 = m.inverse()
+    if found != null {
+        return found
+    }
+    var out = Matrix4{ m: UNIT_MATRIX, flat: false }
+    for x in mut out.m {
+        x.* = f64.NAN
+    }
+    return out
+}
+
+pub fn (p: mut Page)->dom_matrix_read_only_inverse(this: u32) u32 {
+    return p->add_matrix(p.matrix_at(this).inverse_or_nan())
+}
+
+pub fn (p: mut Page)->dom_matrix_read_only_transform_point(this: u32, point: DomPointInit) u32 {
+    let to: PointState = p.matrix_at(this).move_point(point.state())
+    return p->add_point(CLASS_DOM_POINT, to.x, to.y, to.z, to.w)
+}
+
+pub fn (p: Page).dom_matrix_read_only_to_float32_array(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    var bytes = List<u8>.new()
+    for x in p.matrix_at(this).m {
+        bytes->append(f32.to_little_endian(f32(x)))
+    }
+    let buffer: jsvm::Value = vm->array_buffer(own bytes)
+    return vm->typed_array(jsvm::Elements.Float32, buffer, 0, 16)
+}
+
+pub fn (p: Page).dom_matrix_read_only_to_float64_array(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    var bytes = List<u8>.new()
+    for x in p.matrix_at(this).m {
+        bytes->append(f64.to_little_endian(x))
+    }
+    let buffer: jsvm::Value = vm->array_buffer(own bytes)
+    return vm->typed_array(jsvm::Elements.Float64, buffer, 0, 16)
+}
+
+// The CSS function of the matrix.
+pub fn (m: Matrix4).to_text() String {
+    var out = "matrix3d("
+    var numbers = List<f64>.new()
+    if m.flat {
+        out = "matrix("
+        for at in FLAT_PLACES {
+            numbers->push(m.m[at])
+        }
+    } else {
+        for x in m.m {
+            numbers->push(x)
+        }
+    }
+    for i, x in numbers {
+        if i > 0 {
+            out->append(", ")
+        }
+        out->append(number::to_text(x))
+    }
+    out->push(')')
+    return out
+}
+
+pub fn (p: mut Page)->dom_matrix_read_only_to_string(
+    vm: mut jsvm::Vm,
+    this: u32,
+    where: u32,
+) String!jsvm::Thrown {
+    let m: Matrix4 = p.matrix_at(this)
+    for x in m.m {
+        if !math::is_finite(x) {
+            return p->fail(
+                mut vm,
+                where,
+                "InvalidStateError",
+                "DOMMatrix cannot be serialized with NaN or Infinity values.",
+            )
+        }
+    }
+    return m.to_text()
+}
+
+pub fn (p: mut Page)->dom_matrix_read_only_to_json(
+    vm: mut jsvm::Vm,
+    this: u32,
+) jsvm::Value!jsvm::Thrown {
+    let m: Matrix4 = p.matrix_at(this)
+    let out: jsvm::Value = vm->object()
+    var flat = List<f64>.new()
+    for at in FLAT_PLACES {
+        flat->push(m.m[at])
+    }
+    try p->put_numbers(mut vm, out, FLAT_NAMES, flat)
+    try p->put_numbers(mut vm, out, MATRIX_NAMES, m.m)
+    try vm->set_named(mut p, out, "is2D", jsvm::Value.boolean(m.flat))
+    try vm->set_named(mut p, out, "isIdentity", jsvm::Value.boolean(m.is_unit()))
+    return out
+}
+
+// ---- the same in place ------------------------------------------------------------------------------------
+
+fn (p: mut Page)->keep_matrix(this: u32, m: Matrix4) u32 {
+    let place: mut Matrix4 = mut p.graphics.geometry.matrices->at(this)
+    place.* = m
+    return this
+}
+
+fn (p: mut Page)->change_matrix(this: u32, by: Matrix4) u32 {
+    let changed: Matrix4 = p.matrix_at(this) * by
+    return p->keep_matrix(this, changed)
+}
+
+pub fn (p: mut Page)->dom_matrix_multiply_self(
+    vm: mut jsvm::Vm,
+    this: u32,
+    other: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    let by: Matrix4 = try p->read_matrix(mut vm, other, where)
+    return p->change_matrix(this, by)
+}
+
+pub fn (p: mut Page)->dom_matrix_pre_multiply_self(
+    vm: mut jsvm::Vm,
+    this: u32,
+    other: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    let by: Matrix4 = try p->read_matrix(mut vm, other, where)
+    let changed: Matrix4 = by * p.matrix_at(this)
+    return p->keep_matrix(this, changed)
+}
+
+pub fn (p: mut Page)->dom_matrix_translate_self(this: u32, x: f64, y: f64, z: f64) u32 {
+    return p->change_matrix(this, Matrix4.moved(x, y, z))
+}
+
+pub fn (p: mut Page)->dom_matrix_scale_self(
+    this: u32,
+    x: f64,
+    y: ?f64,
+    z: f64,
+    origin_x: f64,
+    origin_y: f64,
+    origin_z: f64,
+) u32 {
+    let change: Matrix4 = Matrix4.scaled(x, y ?? x, z)
+    let made: Matrix4 = p.matrix_at(this).around(change, origin_x, origin_y, origin_z)
+    return p->keep_matrix(this, made)
+}
+
+pub fn (p: mut Page)->dom_matrix_scale3d_self(
+    this: u32,
+    by: f64,
+    origin_x: f64,
+    origin_y: f64,
+    origin_z: f64,
+) u32 {
+    let change: Matrix4 = Matrix4.scaled(by, by, by)
+    let made: Matrix4 = p.matrix_at(this).around(change, origin_x, origin_y, origin_z)
+    return p->keep_matrix(this, made)
+}
+
+pub fn (p: mut Page)->dom_matrix_rotate_self(this: u32, x: f64, y: ?f64, z: ?f64) u32 {
+    return p->change_matrix(this, turn_of(x, y, z))
+}
+
+pub fn (p: mut Page)->dom_matrix_rotate_from_vector_self(this: u32, x: f64, y: f64) u32 {
+    return p->change_matrix(this, turn_towards(x, y))
+}
+
+pub fn (p: mut Page)->dom_matrix_rotate_axis_angle_self(
+    this: u32,
+    x: f64,
+    y: f64,
+    z: f64,
+    angle: f64,
+) u32 {
+    return p->change_matrix(this, Matrix4.turned_about(x, y, z, angle))
+}
+
+pub fn (p: mut Page)->dom_matrix_skew_x_self(this: u32, by: f64) u32 {
+    return p->change_matrix(this, Matrix4.skewed(by, 0.0))
+}
+
+pub fn (p: mut Page)->dom_matrix_skew_y_self(this: u32, by: f64) u32 {
+    return p->change_matrix(this, Matrix4.skewed(0.0, by))
+}
+
+pub fn (p: mut Page)->dom_matrix_invert_self(this: u32) u32 {
+    let made: Matrix4 = p.matrix_at(this).inverse_or_nan()
+    return p->keep_matrix(this, made)
+}
+
+pub fn (p: mut Page)->dom_matrix_set_matrix_value(
+    vm: mut jsvm::Vm,
+    this: u32,
+    list: String,
+    where: u32,
+) u32!jsvm::Thrown {
+    let made: Matrix4 = try p->matrix_from_text(mut vm, list, where)
+    return p->keep_matrix(this, made)
+}

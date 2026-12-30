@@ -1,0 +1,208 @@
+// The tiles Chromium paints a layer of a page in. A path that leaves a tile is cut at its sides,
+// which moves the ends of its lines and curves a little, so that px inside of the tile change too;
+// places count from the tile's corner, so that they have more digits than when they counted from
+// the picture's; and the pattern of `Paint.dither` begins anew in each.
+
+import gfx::raster
+import std::math
+
+// The layer's px, and the way from one tile to the next: 254, or 0 for a layer in one piece. A tile
+// is two px larger than that. Its first and its last px are not shown, but for those at the layer's
+// sides.
+pub struct TileGrid {
+    pub step: i32,
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+// The tiles along one axis.
+struct TileAxis {
+    step: i32,
+    start: i32,
+    end: i32,
+}
+
+// Far beyond any px.
+const BEYOND: i32 = 1 << 29
+
+const ALL_PX: raster::Region = raster::Region{
+    left: -BEYOND,
+    top: -BEYOND,
+    right: BEYOND,
+    bottom: BEYOND,
+}
+
+// Some px of a tile that are painted, and what paths are cut at for them. The corner of the tile,
+// or of the layer drawn for it, is at `left` and `top`.
+struct TilePart {
+    left: i32,
+    top: i32,
+    cut: raster::Region,
+    shown: raster::Region,
+}
+
+fn (g: TileGrid).across() TileAxis {
+    return TileAxis{ step: g.step, start: g.left, end: g.right }
+}
+
+fn (g: TileGrid).down() TileAxis {
+    return TileAxis{ step: g.step, start: g.top, end: g.bottom }
+}
+
+// Which tile shows a px.
+fn (a: TileAxis).index(at: i32) i32 {
+    if a.step <= 0 || at - a.start <= a.step {
+        return 0
+    }
+    return math::min((at - a.start - 1) / a.step, a.last())
+}
+
+fn (a: TileAxis).last() i32 {
+    if a.step <= 0 {
+        return 0
+    }
+    return math::max((a.end - a.start - 3) / a.step, 0)
+}
+
+// Where a tile begins.
+fn (a: TileAxis).origin(tile: i32) i32 {
+    return a.start + tile * a.step
+}
+
+// The first px a tile shows, and the one behind its last.
+fn (a: TileAxis).shown(tile: i32) [2]i32 {
+    var out: [2]i32 = [-BEYOND, BEYOND]
+    if tile > 0 {
+        out[0] = a.origin(tile) + 1
+    }
+    if tile < a.last() {
+        out[1] = a.origin(tile + 1) + 1
+    }
+    return out
+}
+
+// The same of all its px.
+fn (a: TileAxis).cut(tile: i32) [2]i32 {
+    var out: [2]i32 = [-BEYOND, BEYOND]
+    if tile > 0 {
+        out[0] = a.origin(tile)
+    }
+    if tile < a.last() {
+        out[1] = a.origin(tile + 1) + 2
+    }
+    return out
+}
+
+// The tiles that show px of `touched`, as far as `region` goes, for paths in the layer of `corner`.
+fn (g: TileGrid).parts(
+    touched: raster::Region,
+    region: raster::Region,
+    corner: LayerCorner,
+) List<TilePart> {
+    var out = List<TilePart>.new()
+    let near: raster::Region = touched.intersect(region)
+    if near.is_empty() {
+        return out
+    }
+    let across: TileAxis = g.across()
+    let down: TileAxis = g.down()
+    for j in down.index(near.top)..<(down.index(near.bottom - 1) + 1) {
+        let rows: [2]i32 = down.shown(j)
+        let high: [2]i32 = down.cut(j)
+        for i in across.index(near.left)..<(across.index(near.right - 1) + 1) {
+            let columns: [2]i32 = across.shown(i)
+            let wide: [2]i32 = across.cut(i)
+            let shown = raster::Region{
+                left: columns[0],
+                top: rows[0],
+                right: columns[1],
+                bottom: rows[1],
+            }
+            // Filters may move what is painted for this tile into the next, which has no layer of
+            // its own here: nothing that is shown may be missing.
+            let cut = raster::Region{
+                left: math::min(wide[0] - corner.before[0], shown.left),
+                top: math::min(high[0] - corner.before[1], shown.top),
+                right: math::max(wide[1] + corner.behind[0], shown.right),
+                bottom: math::max(high[1] + corner.behind[1], shown.bottom),
+            }.intersect(corner.within)
+            out->push(
+                TilePart{
+                    left: math::max(across.origin(i) + corner.shift_x, corner.least_x),
+                    top: math::max(down.origin(j) + corner.shift_y, corner.least_y),
+                    cut: cut.intersect(region),
+                    shown: shown.intersect(region),
+                },
+            )
+        }
+    }
+    return out
+}
+
+// Where the surface of the innermost layer begins: at the tile's corner moved by `shift`, but not
+// before `least`; and what paths are cut at in it: it goes on beyond the tile for what its filters
+// look at, as far as `within` goes.
+struct LayerCorner {
+    shift_x: i32,
+    shift_y: i32,
+    least_x: i32,
+    least_y: i32,
+    before: [2]i32,
+    behind: [2]i32,
+    within: raster::Region,
+}
+
+// The corner of what lies in no layer.
+const NO_LAYER: LayerCorner = LayerCorner{
+    shift_x: 0,
+    shift_y: 0,
+    least_x: -BEYOND,
+    least_y: -BEYOND,
+    before: [0, 0],
+    behind: [0, 0],
+    within: ALL_PX,
+}
+
+// Of a layer in this one, which shows px of `clip`. Its filters draw from `lead` px before those
+// and `trail` px behind them, and Skia adds a px round what they are given, on which nothing is
+// drawn.
+fn (c: LayerCorner).inner(
+    clip: raster::Region,
+    content: ?raster::Region,
+    lead: [2]i32,
+    trail: [2]i32,
+    filtered: bool,
+) LayerCorner {
+    var out: LayerCorner = c
+    out.least_x = math::max(c.least_x, clip.left) - lead[0]
+    out.least_y = math::max(c.least_y, clip.top) - lead[1]
+    out.shift_x -= lead[0]
+    out.shift_y -= lead[1]
+    if content != null {
+        out.least_x = math::max(out.least_x, content.left)
+        out.least_y = math::max(out.least_y, content.top)
+    }
+    if filtered {
+        for k in 0..<2 {
+            out.before[k] += lead[k]
+            out.behind[k] += trail[k]
+        }
+        let near: raster::Region = c.within.intersect(clip)
+        out.within = raster::Region{
+            left: near.left - lead[0],
+            top: near.top - lead[1],
+            right: near.right + trail[0],
+            bottom: near.bottom + trail[1],
+        }
+        if content != null {
+            out.within = out.within.intersect(content)
+        }
+        out.shift_x -= 1
+        out.shift_y -= 1
+        out.least_x -= 1
+        out.least_y -= 1
+    }
+    return out
+}

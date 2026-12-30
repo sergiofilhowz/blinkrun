@@ -1,0 +1,231 @@
+// Runs scripts in one realm and writes what the last one gives:
+//
+//     kova run --release cmd/run -- [--locale=pt-BR] [--zone=America/Sao_Paulo] file.js…
+//     kova run --release cmd/run -- --probes tools/probe.js tools/probes/messages.js
+//
+// With `--probes` the second file holds a line of script for each answer; the output is to be
+// compared with its `.expected`, which `tools/expect.sh` took from Chromium.
+
+import c
+import jsvm
+import jslib
+import std
+import std::fs
+import std::ptr
+import std::stdout
+
+struct RunHost implements jsvm::Host {
+    seed: u64,
+}
+
+const PRINT: u32 = jsvm::HOST_NATIVES
+
+const CLOCK: u32 = jsvm::HOST_NATIVES + 1
+
+fn main(args: []String, io: std::Io) u8!std::IoError {
+    var vm: jsvm::Vm = jslib::template()
+    var h = RunHost{ seed: 88172645463325252 }
+    let g: jsvm::Value = vm.global()
+    vm->method(g, "print", PRINT, 1)
+    vm->method(g, "clock", CLOCK, 0)
+    var files = List<String>.new()
+    var probes = false
+    for arg in args[1..] {
+        if arg.starts_with("--locale=") {
+            vm.library.locale = arg[9..].clone()
+        } else if arg.starts_with("--zone=") {
+            vm.library.time_zone = arg[7..].clone()
+        } else if arg == "--probes" {
+            probes = true
+        } else {
+            files->push(arg.clone())
+        }
+    }
+    var out = ""
+    for i, file in files {
+        let text: String = try read_text(file, io)
+        if probes && i > 0 && !text.trim_end().ends_with("\n})()") {
+            for line in text.trim_end().split("\n") {
+                out->append(probe(mut vm, mut h, line))
+                out->push('\n')
+            }
+            continue
+        }
+        let shown: String = run_file(mut vm, mut h, text, file, probes)
+        if !probes || i > 0 {
+            out->append(shown)
+            out->push('\n')
+        }
+    }
+    try stdout::print(out, io)
+    return 0
+}
+
+fn read_text(path: String, io: std::Io) String!std::IoError {
+    var file = try fs::FileReader.open(path, io)
+    return try file->read_all(256_000_000, io)
+}
+
+#c(never_blocks)
+fn clock() f64 {
+    return c::jslib_clock()
+}
+
+#c(never_blocks)
+fn say(text: String) {
+    let line: String = "${text}\n"
+    c::jslib_say(ptr::of(line.bytes()[0]), text.len())
+}
+
+fn run_file(vm: mut jsvm::Vm, h: mut RunHost, text: String, file: String, probes: bool) String {
+    let v: jsvm::Value!jsvm::Thrown = vm->evaluate(mut h, text, file)
+    if v.error != null {
+        return failure(mut vm, mut h)
+    }
+    for {
+        let r: !jsvm::Thrown = vm->run_jobs(mut h)
+        if r.error == null {
+            break
+        }
+        let e: String = failure(mut vm, mut h)
+        if e == "" {
+            break
+        }
+    }
+    if probes && v.is_object() {
+        // A list: each item as JSON, as `expect.sh` writes them.
+        let show: String = "((list) => Array.isArray(list) ? list.map((x) => JSON.stringify(x)).join('\\n') : '')"
+        let f: jsvm::Value!jsvm::Thrown = vm->evaluate(mut h, show, "show")
+        if f.error == null {
+            return called(mut vm, mut h, f, v)
+        }
+    }
+    if v.is_undefined() {
+        return ""
+    }
+    let s: String!jsvm::Thrown = vm->to_text(mut h, v)
+    if s.error != null {
+        return failure(mut vm, mut h)
+    }
+    return s
+}
+
+fn called(vm: mut jsvm::Vm, h: mut RunHost, f: jsvm::Value, v: jsvm::Value) String {
+    let r: jsvm::Value!jsvm::Thrown = vm->call(mut h, f, jsvm::UNDEFINED, [v])
+    if r.error != null {
+        return failure(mut vm, mut h)
+    }
+    let s: String!jsvm::Thrown = vm->to_text(mut h, r)
+    if s.error != null {
+        return failure(mut vm, mut h)
+    }
+    return s
+}
+
+fn probe(vm: mut jsvm::Vm, h: mut RunHost, line: String) String {
+    let f: jsvm::Value!jsvm::Thrown = vm->evaluate(
+        mut h,
+        "((s) => JSON.stringify(probe(s)))",
+        "show",
+    )
+    if f.error != null {
+        return failure(mut vm, mut h)
+    }
+    let s: jsvm::Value = vm->string(line)
+    return called(mut vm, mut h, f, s)
+}
+
+fn failure(vm: mut jsvm::Vm, h: mut RunHost) String {
+    let e: jsvm::Value = vm->take_exception()
+    if e.is_object() {
+        let stack: jsvm::Value!jsvm::Thrown = vm->get_named(mut h, e, "stack")
+        if stack.error != null {
+            vm->take_exception()
+        } else if stack.is_string() {
+            return "threw ${vm.text(stack)}"
+        }
+    }
+    let s: String!jsvm::Thrown = vm->to_text(mut h, e)
+    if s.error != null {
+        vm->take_exception()
+        return "threw something without a text"
+    }
+    return "threw ${s}"
+}
+
+pub fn (h: mut RunHost)->native(
+    vm: mut jsvm::Vm,
+    id: u32,
+    args: jsvm::Args,
+) jsvm::Value!jsvm::Thrown {
+    if id == PRINT {
+        let text: String = try vm->to_text(mut h, vm.arg(args, 0))
+        say(text)
+        return jsvm::UNDEFINED
+    }
+    return jsvm::Value.number(clock())
+}
+
+pub fn (_: mut RunHost)->exotic_get(
+    _: mut jsvm::Vm,
+    _: jsvm::Value,
+    _: jsvm::Key,
+) ?jsvm::Value!jsvm::Thrown {
+    return null
+}
+
+pub fn (_: mut RunHost)->exotic_set(
+    _: mut jsvm::Vm,
+    _: jsvm::Value,
+    _: jsvm::Key,
+    _: jsvm::Value,
+) bool!jsvm::Thrown {
+    return false
+}
+
+pub fn (_: mut RunHost)->exotic_delete(
+    _: mut jsvm::Vm,
+    _: jsvm::Value,
+    _: jsvm::Key,
+) ?bool!jsvm::Thrown {
+    return null
+}
+
+pub fn (_: mut RunHost)->exotic_keys(_: mut jsvm::Vm, _: jsvm::Value) List<jsvm::Key>!jsvm::Thrown {
+    return List<jsvm::Key>.new()
+}
+
+pub fn (_: mut RunHost)->import_module(
+    vm: mut jsvm::Vm,
+    specifier: String,
+    _: u32,
+    _: jsvm::Value,
+    _: String,
+) !jsvm::Thrown {
+    return vm->throw_type("no module ${specifier}")
+}
+
+pub fn (_: mut RunHost)->import_meta(_: mut jsvm::Vm, _: u32, _: jsvm::Value) !jsvm::Thrown {}
+
+pub fn (_: mut RunHost)->rejection(_: mut jsvm::Vm, _: jsvm::Value, _: jsvm::Value, _: bool) {}
+
+pub fn (_: mut RunHost)->now(_: mut jsvm::Vm) f64 {
+    return clock()
+}
+
+pub fn (h: mut RunHost)->random(_: mut jsvm::Vm) f64 {
+    h.seed ^= h.seed << 13
+    h.seed ^= h.seed >> 7
+    h.seed ^= h.seed << 17
+    return f64(h.seed >> 11) / 9007199254740992.0
+}
+
+pub fn (_: mut RunHost)->write_object(_: mut jsvm::Vm, _: jsvm::Value) ?List<u8>!jsvm::Thrown {
+    return null
+}
+
+pub fn (_: mut RunHost)->read_object(_: mut jsvm::Vm, _: []u8) jsvm::Value!jsvm::Thrown {
+    return jsvm::UNDEFINED
+}
+
+pub fn (_: mut RunHost)->trace(_: mut jsvm::Marker) {}

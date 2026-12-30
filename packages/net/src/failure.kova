@@ -1,0 +1,92 @@
+// Why a request failed, in Chromium's words.
+
+import std
+
+pub enum Failure implements std::Error, std::Equality {
+    Failed,
+    Aborted,
+    TimedOut,
+    NameNotResolved,
+    ConnectionRefused,
+    ConnectionReset,
+    ConnectionClosed,
+    ConnectionFailed,
+    InternetDisconnected,
+    EmptyResponse,
+    InvalidResponse,
+    InvalidHttpResponse,
+    HeadersTooBig,
+    HeadersTruncated,
+    MultipleLengths,
+    LengthMismatch,
+    IncompleteChunks,
+    InvalidChunks,
+    BadEncoding,
+    TooManyRedirects,
+    UnsafeRedirect,
+    InvalidRedirect,
+    UnsafePort,
+    UnknownScheme,
+    InvalidUrl,
+    FileNotFound,
+    BlockedByClient,
+    BlockedByResponse,
+    BlockedByCors,
+    // A document or data where a page wanted a picture or a script: see `net::orb`.
+    BlockedByOrb,
+    CacheMiss,
+    CertificateUntrusted,
+    CertificateExpired,
+    CertificateWrongName,
+    TlsProtocol,
+    SocketHandshake,
+    ProxyFailed,
+    TunnelFailed,
+}
+
+// The name of Chromium's error, without `net::`.
+pub fn (f: Failure).name() String {
+    match f {
+        Failure.Failed, Failure.BlockedByCors => return "ERR_FAILED"
+        Failure.Aborted => return "ERR_ABORTED"
+        Failure.TimedOut => return "ERR_TIMED_OUT"
+        Failure.NameNotResolved => return "ERR_NAME_NOT_RESOLVED"
+        Failure.ConnectionRefused => return "ERR_CONNECTION_REFUSED"
+        Failure.ConnectionReset => return "ERR_CONNECTION_RESET"
+        Failure.ConnectionClosed => return "ERR_CONNECTION_CLOSED"
+        Failure.ConnectionFailed => return "ERR_CONNECTION_FAILED"
+        Failure.InternetDisconnected => return "ERR_INTERNET_DISCONNECTED"
+        Failure.EmptyResponse => return "ERR_EMPTY_RESPONSE"
+        Failure.InvalidResponse, Failure.SocketHandshake => return "ERR_INVALID_RESPONSE"
+        Failure.InvalidHttpResponse => return "ERR_INVALID_HTTP_RESPONSE"
+        Failure.HeadersTooBig => return "ERR_RESPONSE_HEADERS_TOO_BIG"
+        Failure.HeadersTruncated => return "ERR_RESPONSE_HEADERS_TRUNCATED"
+        Failure.MultipleLengths => return "ERR_RESPONSE_HEADERS_MULTIPLE_CONTENT_LENGTH"
+        Failure.LengthMismatch => return "ERR_CONTENT_LENGTH_MISMATCH"
+        Failure.IncompleteChunks => return "ERR_INCOMPLETE_CHUNKED_ENCODING"
+        Failure.InvalidChunks => return "ERR_INVALID_CHUNKED_ENCODING"
+        Failure.BadEncoding => return "ERR_CONTENT_DECODING_FAILED"
+        Failure.TooManyRedirects => return "ERR_TOO_MANY_REDIRECTS"
+        Failure.UnsafeRedirect => return "ERR_UNSAFE_REDIRECT"
+        Failure.InvalidRedirect => return "ERR_INVALID_REDIRECT"
+        Failure.UnsafePort => return "ERR_UNSAFE_PORT"
+        Failure.UnknownScheme => return "ERR_UNKNOWN_URL_SCHEME"
+        Failure.InvalidUrl => return "ERR_INVALID_URL"
+        Failure.FileNotFound => return "ERR_FILE_NOT_FOUND"
+        Failure.BlockedByClient => return "ERR_BLOCKED_BY_CLIENT"
+        Failure.BlockedByResponse => return "ERR_BLOCKED_BY_RESPONSE"
+        Failure.BlockedByOrb => return "ERR_BLOCKED_BY_ORB"
+        Failure.CacheMiss => return "ERR_CACHE_MISS"
+        Failure.CertificateUntrusted => return "ERR_CERT_AUTHORITY_INVALID"
+        Failure.CertificateExpired => return "ERR_CERT_DATE_INVALID"
+        Failure.CertificateWrongName => return "ERR_CERT_COMMON_NAME_INVALID"
+        Failure.ProxyFailed => return "ERR_PROXY_CONNECTION_FAILED"
+        Failure.TunnelFailed => return "ERR_TUNNEL_CONNECTION_FAILED"
+        Failure.TlsProtocol => return "ERR_SSL_PROTOCOL_ERROR"
+    }
+}
+
+// As `request.failure().errorText` and the errors of `page.goto` have it.
+pub fn (f: Failure).text() String {
+    return "net::${f.name()}"
+}

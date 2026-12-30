@@ -1,0 +1,25 @@
+1 [String(navigator.storage), navigator.storage === navigator.storage, O	[object Array][\"[object StorageManager]\",true,\"constructor,estimate,getDirectory,persist,persisted\"]
+2 { const e = await navigator.storage.estimate(); return [Object.keys(e)	[object Array][\"quota,usage,usageDetails\",\"number\",true,0,\"{}\"]
+3 await navigator.storage.persisted())	false
+4 await navigator.storage.persist())	false
+5 [String(Notification), Notification.permission, Notification.maxAction	[object Array][\"function Notification() { [native code] }\",\"denied\",2,\"length,maxActions,name,permission,prototype,requestPermission\",\"actions,badge,body,close,constructor,data,dir,icon,image,lang,onclick,onclose,onerror,onshow,renotify,requireInteraction,silent,tag,timestamp,title,vibrate\",1,0]
+6 await Notification.requestPermission())	\"denied\"
+7 { const l = []; const r = Notification.requestPermission((p) => l.push	[object Array][\"[object Promise]\",\"cb denied\",\"denied\"]
+8 Notification.requestPermission(1))	THROWS TypeError: Failed to execute 'requestPermission' on 'Notification': parameter 1 is not of type 'Function'.
+9 new Notification())	THROWS TypeError: Failed to construct 'Notification': 1 argument required, but only 0 present.
+10 { const n = new Notification('t', { body: 'b', tag: 'g', lang: 'pt', d	[object Array][\"[object Notification]\",\"t\",\"b\",\"g\",\"pt\",\"rtl\",\"http://localhost:5200/i.png\",\"http://localhost:5200/b.png\",\"http://localhost:5200/m.png\",\"{\\\"a\\\":1}\",true,true,5,false,[],true,null,[\"error\",\"Event\",false,false]]
+11 { const n = new Notification('t'); return [n.body, n.tag, n.lang, n.di	[object Array][\"\",\"\",\"\",\"auto\",\"\",\"\",\"\",null,false,false,true,[]]
+12 new Notification('t', { renotify: true }))	THROWS TypeError: Failed to construct 'Notification': Notifications which set the renotify flag must specify a non-empty tag.
+13 new Notification('t', { silent: true, vibrate: [1] }))	THROWS TypeError: Failed to construct 'Notification': Silent notifications must not specify vibration patterns.
+14 new Notification('t', { vibrate: [1] }) instanceof EventTarget)	true
+15 new Notification('t', { dir: 'x' }))	THROWS TypeError: Failed to construct 'Notification': Failed to read the 'dir' property from 'NotificationOptions': The provided value 'x' is not a valid enum value of type NotificationDirection.
+16 new Notification('t', { actions: [{ action: 'a', title: 'b' }] }))	THROWS TypeError: Failed to construct 'Notification': Actions are only supported for persistent notifications shown using ServiceWorkerRegistration.showNotification().
+17 new Notification('t', { data: () => 1 }))	THROWS DOM DataCloneError: Failed to construct 'Notification': () => 1 could not be cloned.
+18 new Notification('t', { icon: 'http://:bad' }).icon)	\"\"
+19 (await navigator.permissions.query({ name: 'notifications' })).state)	\"denied\"
+20 [typeof reportError, reportError.length])	[object Array][\"function\",1]
+21 reportError())	THROWS TypeError: Failed to execute 'reportError' on 'Window': 1 argument required, but only 0 present.
+22 { const l = []; onerror = (m, s, a, b, e) => { l.push(m, String(e)); r	[object Array][\"Uncaught TypeError: x\",\"TypeError: x\",\"Uncaught text\",\"text\",\"Uncaught #<Object>\",\"[object Object]\",\"Uncaught null\",\"null\"]
+23 [typeof queueMicrotask, queueMicrotask.length])	[object Array][\"function\",1]
+24 queueMicrotask())	THROWS TypeError: Failed to execute 'queueMicrotask' on 'Window': 1 argument required, but only 0 present.
+25 queueMicrotask(1))	THROWS TypeError: Failed to execute 'queueMicrotask' on 'Window': parameter 1 is not of type 'Function'.

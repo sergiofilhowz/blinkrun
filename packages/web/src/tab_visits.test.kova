@@ -1,0 +1,58 @@
+import std
+import std::fs
+
+// Two windows that see into each other, step by step as in Chromium: `tools/tabs.sh` wrote the
+// answers down.
+
+fn follows_steps(name: String, io: std::Io) !std::IoError {
+    var file = try fs::FileReader.open("../pages/tabs/${name}.txt", io)
+    let text: String = try file->read_all(100_000, io)
+    var s = Street.open()
+    s.lends = true
+    s->run(0, "var log = []")
+    var given: String = ""
+    var asked: String = ""
+    var wrong = List<String>.new()
+    for line in text.lines() {
+        if line == "wait" {
+            s->settle()
+        } else if line.starts_with("= ") {
+            if line.trim_prefix("= ") != given {
+                wrong->push("${asked}\n    ours: ${given}\n    ${line}")
+            }
+        } else if line.len() > 2 {
+            asked = line.clone()
+            let at: usize
+            if line.starts_with("p") {
+                at = 0
+            } else {
+                at = POPUP
+            }
+            let code: String = (
+                line[2..<line.len()]
+                .replace_all("\\", "\\\\")
+                .replace_all("\"", "\\\"")
+            )
+            given = s->run(
+                at,
+                "try { JSON.stringify(String((0, eval)(\"${code}\"))) } catch (e) { JSON.stringify(e.name + ': ' + e.message) }",
+            )
+        }
+    }
+    if wrong.len() > 0 {
+        let all: String = wrong.join("\n")
+        panic("${wrong.len()} answers are others:\n${all}")
+    }
+}
+
+test "the empty window that a script opened is open to it at once" (io: std::Io) {
+    try follows_steps("blank", io)
+}
+
+test "a window with an address, on its way and after it" (io: std::Io) {
+    try follows_steps("address", io)
+}
+
+test "windows that the same page opened see each other" (io: std::Io) {
+    try follows_steps("chain", io)
+}

@@ -1,0 +1,393 @@
+import dom
+import dom::html
+import std::testing
+
+test "a style takes computed values as text" {
+    var t: StyleTables = StyleTables.new()
+    var s: Style = t.initial_style()
+    testing::expect(s.display == Display.Inline)
+    testing::expect(s.font_size == 16.0)
+    testing::expect(s.color.a == 1.0)
+    testing::expect(s.width == Length.Auto)
+    testing::expect(s.background == 0)
+    testing::expect(t->set_computed(mut s, "display", "flex"))
+    testing::expect(s.display == Display.Flex)
+    testing::expect(t->set_computed(mut s, "width", "calc(50% + 10px)"))
+    testing::expect(t.resolve(s.width, 200.0) == 110.0)
+    testing::expect(t->set_computed(mut s, "grid-template-columns", "10px 1fr minmax(0px, 2fr)"))
+    testing::expect(t.tracks[usize(s.grid_template_columns)].items.len() == 3)
+    testing::expect(
+        t->set_computed(
+            mut s,
+            "background-image",
+            "linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255))",
+        ),
+    )
+    testing::expect(t->set_computed(mut s, "background-size", "cover"))
+    let layer: BackgroundLayer = t.backgrounds[usize(s.background)].layers[0]
+    testing::expect(layer.image != 0)
+    testing::expect(layer.size == BackgroundSize.Cover)
+    testing::expect(t->set_computed(mut s, "line-height", "24px"))
+    testing::expect(s.line_height == LineHeight.Px{ v: 24.0 })
+    testing::expect(t->set_computed(mut s, "list-style-type", "\"- \""))
+    testing::expect(t.texts[usize(s.list_style_type)] == "\"- \"")
+    testing::expect(!t->set_computed(mut s, "width", "red"))
+    testing::expect(!t->set_computed(mut s, "nothing", "1px"))
+}
+
+fn styled(html: String) StyledPage {
+    var d: dom::Dom = dom::Dom.new()
+    let document: dom::NodeId = d->create_document(true)
+    html::parse(mut d, document, html, true)
+    var e: StyleEngine = StyleEngine.new(document, Environment.desktop(1280.0, 720.0, 1.0))
+    var states: NodeStates = NodeStates.new()
+    e->load_style_elements(mut d)
+    e->update(mut d, mut states)
+    return StyledPage{ d: own d, e: own e }
+}
+
+struct StyledPage {
+    d: dom::Dom,
+    e: StyleEngine,
+}
+
+fn (p: StyledPage).of(id: String) Style {
+    return p.e.style(p.node_of(id))
+}
+
+fn (p: StyledPage).node_of(id: String) dom::NodeId {
+    var node: dom::NodeId = p.d.next_in_tree(p.e.document, p.e.document)
+    for node != 0 {
+        if p.d.attribute(node, ID) == id {
+            return node
+        }
+        node = p.d.next_in_tree(node, p.e.document)
+    }
+    panic("no element ${id}")
+}
+
+test "colours that stand for the text's follow it" {
+    let p: StyledPage = styled(
+        "<p style='color:#06c'>a <b id=a style='color:#c00'>b</b><i id=b style='color:black'>c<u id=c>",
+    )
+    let a: Style = p.of("a")
+    testing::expect(a.text_fill_color.r == a.color.r && a.color.r > 0.7)
+    testing::expect(a.text_stroke_color.r == a.color.r)
+    testing::expect(p.of("b").text_fill_color.b == 0.0)
+    testing::expect(p.of("b").text_emphasis_color.b == 0.0)
+    testing::expect(p.of("c").text_fill_color.b == 0.0)
+}
+
+test "who decided on the look of a control" {
+    let p: StyledPage = styled(
+        "<style>#b{background-repeat:repeat}#c{border-block-color:red}#d{border-radius:0}#e{background:revert}</style><button id=a></button><button id=b></button><button id=c></button><button id=d></button><button id=e></button><button id=f style='background:none'>",
+    )
+    let a: Style = p.of("a")
+    testing::expect(!a.author_background && !a.author_border && !a.author_border_radius)
+    testing::expect(!p.of("b").author_background)
+    testing::expect(p.of("c").author_border && !p.of("c").author_background)
+    testing::expect(p.of("d").author_border_radius && p.of("d").author_border)
+    testing::expect(!p.of("e").author_background)
+    testing::expect(p.of("f").author_background)
+}
+
+test "marks and markers" {
+    let p: StyledPage = styled(
+        "<p id=a style='text-emphasis:open dot red;text-emphasis-position:under left'><p id=b style='text-emphasis-style:filled;writing-mode:vertical-rl;marker-end:url(#x)'><p id=c style='text-emphasis-style:\"ab\"'>",
+    )
+    let a: Style = p.of("a")
+    testing::expect(p.e.tables.texts[usize(a.text_emphasis)] == "\u{25E6}")
+    testing::expect(a.text_emphasis_color.r == 1.0 && a.text_emphasis_under && a.text_emphasis_left)
+    testing::expect(p.e.tables.texts[usize(p.of("b").text_emphasis)] == "\u{FE45}")
+    testing::expect(p.e.tables.texts[usize(p.of("b").marker_end)] == "#x")
+    testing::expect(p.e.tables.texts[usize(p.of("c").text_emphasis)] == "ab")
+}
+
+test "what a change of style means for the boxes" {
+    var p: StyledPage = styled(
+        "<div id=a style='color:red'><p id=b>text</p></div><p id=c style='transform:scale(2)'>",
+    )
+    let a: dom::NodeId = p.node("a")
+    let c: dom::NodeId = p.node("c")
+    testing::expect(p->kind_after(a, "color:green") == ChangeKind.Layout)
+    p.e.tells_paint = true
+    testing::expect(p->kind_after(a, "color:blue") == ChangeKind.Paint)
+    testing::expect(p->kind_after(a, "color:blue;--x:1") == ChangeKind.Paint)
+    testing::expect(p->kind_after(a, "color:blue;width:1px") == ChangeKind.Layout)
+    testing::expect(p->kind_after(a, "color:blue;display:flex") == ChangeKind.Tree)
+    testing::expect(p->kind_after(c, "transform:scale(3)") == ChangeKind.Paint)
+    testing::expect(p->kind_after(c, "") == ChangeKind.Tree)
+}
+
+fn (p: StyledPage).node(id: String) dom::NodeId {
+    var node: dom::NodeId = p.d.next_in_tree(p.e.document, p.e.document)
+    for node != 0 && p.d.attribute(node, ID) != id {
+        node = p.d.next_in_tree(node, p.e.document)
+    }
+    return node
+}
+
+// The kind of the change that another inline style of an element brings to itself.
+fn (p: mut StyledPage)->kind_after(node: dom::NodeId, style: String) ChangeKind {
+    var states: NodeStates = NodeStates.new()
+    p.e.changes->clear()
+    p.d->set_attribute(node, STYLE, style.clone())
+    p.e->update(mut p.d, mut states)
+    testing::expect(p.e.changes[0].node == node)
+    return p.e.changes[0].kind
+}
+
+test "what says unsafe" {
+    let p: StyledPage = styled(
+        "<div id=a style='align-self:unsafe center;justify-content:safe end;justify-items:unsafe start'><p id=b>",
+    )
+    testing::expect(p.of("a").unsafe_alignment == (UNSAFE_ALIGN_SELF | UNSAFE_JUSTIFY_ITEMS))
+    testing::expect(p.of("a").justify_content.safe && !p.of("a").align_self.safe)
+    testing::expect(p.of("b").unsafe_alignment == 0)
+}
+
+test "the parts of a drop shadow" {
+    let p: StyledPage = styled("<div id=a style='filter:drop-shadow(3px 4px 2px red)'>")
+    let filter: Filter = p.e.tables.filters[usize(p.of("a").filter)].items[0]
+    match filter {
+        Filter.DropShadow => {
+            testing::expect(filter.v.x == 3.0 && filter.v.y == 4.0 && filter.v.blur == 2.0)
+            testing::expect(filter.v.color.r == 1.0)
+        }
+        _ => testing::expect(false)
+    }
+}
+
+// What Chromium 145 has for each `style` attribute: `style.cssText`. A `}` ends no block there, and
+// was read for ever once.
+const STRAY: [_][2]String = [
+    ["color:red};top:1px", "top: 1px;"],
+    ["{color:red}}}@media", ""],
+    ["}color:red", ""],
+    ["};color:red", "color: red;"],
+    ["a}b:c;color:red", "color: red;"],
+    ["color:red;}top:1px;left:2px", "color: red; left: 2px;"],
+    ["color:{red}};left:2px", "left: 2px;"],
+    ["color:red);left:2px", "left: 2px;"],
+    ["--a:1};left:2px", "left: 2px;"],
+    ["@media{color:red};top:1px", "top: 1px;"],
+    ["@x{}top:1px", "top: 1px;"],
+    ["a{b:c}top:1px", ""],
+    ["top:1px}", ""],
+]
+
+test "brackets that close nothing in a style attribute" {
+    for it in STRAY {
+        var p: StyledPage = styled("<p id=x style='${it[0]}'>")
+        let block: u32 = p.e->inline_block(p.d, p.node("x"))
+        testing::expect(p.e.block_text(block) == it[1])
+    }
+}
+
+test "the size of a container shows what was hidden, and hides it again" {
+    var p: StyledPage = styled(
+        "<style>.c{container-type:inline-size}.h{display:none}@container (min-width:10rem){.f{display:flex}}</style><div class=c id=c><div class='h f' id=x></div></div>",
+    )
+    testing::expect(p.e.style_id(p.node("x")) == 0)
+    testing::expect(p.e.asks_sizes())
+    var states: NodeStates = NodeStates.new()
+    for width in [160.0, 159.0, 300.0] {
+        p.e.containers->put(
+            p.node("c"),
+            ContainerSize{
+                width: f32(width),
+                height: 0.0,
+                inline_known: true,
+                block_known: false,
+                vertical: false,
+            },
+        )
+        p.e->update(mut p.d, mut states)
+        testing::expect((p.e.style_id(p.node("x")) != 0) == (width >= 160.0))
+    }
+}
+
+test "what layout asks of percentages, list items and old boxes" {
+    let texts: [6]String = [
+        "width:calc(40px + 0%)",
+        "width:max(40px, 0%)",
+        "display:flow-root list-item",
+        "display:inline list-item",
+        "display:inline flow-root list-item",
+        "display:-webkit-box;-webkit-box-align:center;align-items:end",
+    ]
+    var html = ""
+    for i, text in texts {
+        html->append("<div id=p${i} style='${text}'>x</div>")
+    }
+    let p: StyledPage = styled(html)
+    // There is a percentage in the first, though it is 0; Chromium drops that of the second.
+    testing::expect(p.of("p0").width.has_percent())
+    testing::expect(p.e.tables.resolve_or_zero(p.of("p0").width, 500.0) == 40.0)
+    testing::expect(p.of("p1").width == Length.Px{ v: 40.0 })
+    let root: Style = p.of("p2")
+    testing::expect(root.display == Display.ListItem && root.list_item_flow_root)
+    let inline: Style = p.of("p3")
+    testing::expect(inline.display == Display.Inline && inline.list_item_inline)
+    let block: Style = p.of("p4")
+    testing::expect(block.display == Display.InlineBlock && block.list_item_inline)
+    testing::expect(p.of("p5").webkit_box_align == Align.Center)
+    testing::expect(p.of("p0").webkit_box_align == Align.Stretch)
+}
+
+test "a dialog that is open as a popover is shown" {
+    var p: StyledPage = styled("<dialog popover id=d>x</dialog>")
+    var node: dom::NodeId = p.d.next_in_tree(p.e.document, p.e.document)
+    for p.d.attribute(node, ID) != "d" {
+        node = p.d.next_in_tree(node, p.e.document)
+    }
+    var states: NodeStates = NodeStates.new()
+    testing::expect(p.e.style_id(node) == 0)
+    states->set(node, STATE_POPOVER_OPEN, true)
+    p.e->update(mut p.d, mut states)
+    testing::expect(p.e.style(node).display == Display.Block)
+    states->set(node, STATE_POPOVER_OPEN, false)
+    p.e->update(mut p.d, mut states)
+    testing::expect(p.e.style_id(node) == 0)
+}
+
+test "math with percentages alone is done, but for a place that a shorthand gave" {
+    let p: StyledPage = styled(
+        "<p id=a style='background-image:url(a.png);background-position-x:min(0%,100%);background-position-y:max(0%,100%)'><p id=b style='background-image:url(a.png);background-position:min(0%,100%) max(0%,100%)'><p id=c style='width:min(1px,2px,5%);max-width:max(5%,20%);scale:max(5%,50%);opacity:max(5%,50%)'><p id=d style='color:rgb(max(5%,100%) 0 0);transform:scale(max(5%,50%))'>",
+    )
+    let t: StyleTables = p.e.tables
+    let alone: BackgroundLayer = t.backgrounds[usize(p.of("a").background)].layers[0]
+    testing::expect(
+        alone.position_x == Length.Percent{ v: 0.0 }
+        && alone.position_y == Length.Percent{ v: 100.0 },
+    )
+    let given: BackgroundLayer = t.backgrounds[usize(p.of("b").background)].layers[0]
+    // A picture larger than its box: the lesser percentage is the greater distance.
+    testing::expect(
+        t.resolve(given.position_x, -50.0) == -50.0 && t.resolve(given.position_y, -50.0) == 0.0,
+    )
+    testing::expect(t.resolve(p.of("c").width, 200.0) == 1.0)
+    testing::expect(p.of("c").max_width == Length.Percent{ v: 20.0 })
+    testing::expect(p.of("c").opacity == 0.5)
+    testing::expect(p.of("d").color.r == 1.0)
+}
+
+test "the fewest lines beside a break, and the box of a transform" {
+    let p: StyledPage = styled(
+        "<div id=a style='orphans:3;widows:calc(2.5);transform-box:content-box'><p id=b style='orphans:70000'></div><p id=c>",
+    )
+    testing::expect(p.of("a").orphans == 3 && p.of("a").widows == 3)
+    testing::expect(p.of("b").orphans == 32767 && p.of("b").widows == 3)
+    testing::expect(p.of("c").orphans == 2 && p.of("c").widows == 2)
+    testing::expect(p.of("a").transform_box == BoxArea.ContentBox)
+    testing::expect(p.of("b").transform_box == BoxArea.ViewBox)
+}
+
+test "the box that overflow is clipped from" {
+    let p: StyledPage = styled(
+        "<p id=a><p id=b style='overflow-clip-margin:content-box 3px'><p id=c style='overflow-clip-margin:border-box'><img id=d>",
+    )
+    testing::expect(p.of("a").overflow_clip_box == BoxArea.PaddingBox)
+    testing::expect(
+        p.of("b").overflow_clip_box == BoxArea.ContentBox && p.of("b").overflow_clip_margin == 3.0,
+    )
+    testing::expect(p.of("c").overflow_clip_box == BoxArea.BorderBox)
+    testing::expect(p.of("d").overflow_clip_box == BoxArea.ContentBox)
+}
+
+test "what is reverted finds the browser's logical properties, and isn't the author's" {
+    let p: StyledPage = styled(
+        "<style>#a{background:red;padding:9px;all:revert}#b{padding-left:9px;padding-left:revert}#c{padding-inline-start:9px;padding-inline-start:revert-layer}#d{writing-mode:vertical-lr;padding:9px;padding:revert}#e{background:revert-layer;border:3px solid;border:revert-layer}@layer l{#f{background:red}}#f{background:revert-layer}</style><input id=a><input id=b><input id=c><input id=d><input id=e><input id=f>",
+    )
+    for id in ["a", "b", "c", "e"] {
+        let s: Style = p.of(id)
+        testing::expect(
+            s.padding_left == Length.Px{ v: 2.0 } && s.padding_top == Length.Px{ v: 1.0 },
+        )
+        testing::expect(!s.author_background && !s.author_border && s.border_left_width == 2.0)
+    }
+    testing::expect(p.of("d").padding_left == Length.Px{ v: 1.0 })
+    testing::expect(p.of("d").padding_top == Length.Px{ v: 2.0 })
+    testing::expect(p.of("f").author_background && p.of("f").background_color.r == 1.0)
+}
+
+// Whether `@container condition` applies below `<div id=c style='--a: b; --s: '>` with a font of
+// 10px.
+fn container_has(condition: String) bool {
+    let p: StyledPage = styled(
+        "<style>i{--i:1;--b:9}#c{--a:b;--c:c;--b:1;--s: ;font-size:10px}@container ${condition}{#x{opacity:0}}</style><i><div id=c><p id=x>",
+    )
+    return p.of("x").opacity == 0.0
+}
+
+test "style() asks for custom properties" {
+    for right in [_]String([
+        "style(--a: b)",
+        "style(--a:  b !important)",
+        "style(--a)",
+        "style(((--a: b)) and (not (--a: c)))",
+        "style(--c: var(--d, c))",
+        "style(--none: var(--none))",
+        "style(--none: initial)",
+        "style(--i: inherit)",
+        "style(--i: unset)",
+        "style(--s: )",
+        "not style(--b: inherit)",
+        "not style(--none)",
+    ]) {
+        testing::expect(container_has(right))
+    }
+    for wrong in [_]String([
+        "style(--a: c)",
+        "style(--none)",
+        "style(--a: revert)",
+        "style(--a: var(--none))",
+        // What nobody knows makes the whole rule fail, whichever way it is asked.
+        "style(color: red)",
+        "not style(color: red)",
+        "style((--a: b) or (color: red))",
+        "((foo: bar) or style(--a: b))",
+        // Names that a container can't have.
+        "none style(--a: b)",
+        "and style(--a: b)",
+        "Default style(--a: b)",
+        "",
+    ]) {
+        testing::expect(!container_has(wrong))
+    }
+}
+
+test "the types of a view transition style what they are asked for" {
+    var p: StyledPage = styled(
+        "<style>p{order:1}:active-view-transition p{order:2}:active-view-transition-type(a, b) p{order:3}</style><p id=x>x",
+    )
+    let root: dom::NodeId = p.d.document_element(p.e.document)
+    let node: dom::NodeId = p.d.element_by_id(p.e.document, p.d.atoms.find("x"))
+    var states: NodeStates = NodeStates.new()
+    let a: dom::Atom = p.d.atoms->intern("a")
+    let c: dom::Atom = p.d.atoms->intern("c")
+    let steps: [6]i32 = [2, 3, 2, 2, 1, 3]
+    for i, order in steps {
+        match i {
+            0, 3 => states->set_view_transition(root, List<dom::Atom>.new())
+            1, 5 => states->set_view_transition(root, List<dom::Atom>.from([c, a]))
+            2 => states->set_view_transition(root, List<dom::Atom>.from([c]))
+            _ => states->set_view_transition(root, null)
+        }
+        p.e->update(mut p.d, mut states)
+        testing::expect(p.e.style(node).order == order)
+    }
+}
+
+test "the picture that a background attribute names" {
+    let p: StyledPage = styled(
+        "<!doctype html><body id=a background=' x.png '><table id=b background=x><colgroup><col id=c background=x></colgroup><tr id=d background=x><td id=e background=x bgcolor=red><td id=f background=' '></table><div id=g background=x>",
+    )
+    var found = ""
+    for id in ["a", "b", "c", "d", "e", "f", "g"] {
+        if p.of(id).background != 0 {
+            found->append(id)
+        }
+    }
+    testing::expect(found == "abcde")
+}

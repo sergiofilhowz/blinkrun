@@ -1,0 +1,88 @@
+// Outlines in drawings: `LayoutSVGModelObject::AddOutlineRects`.
+
+import css
+import dom
+import dom::names
+import gfx::raster
+import layout
+import std::math
+
+fn (r: mut Recorder)->svg_outline(
+    page: Page,
+    source: layout::StyleSource,
+    node: dom::NodeId,
+    s: css::Style,
+    at: Scene,
+) {
+    if !has_outline(s) || s.visibility != css::Visibility.Visible {
+        return
+    }
+    let seen: raster::Rect = page.stroked_extent(source, node, at)
+    if seen.is_empty() {
+        return
+    }
+    // `PhysicalRect::EnclosingRect`, in 1/64 px
+    let x: i32 = i32(math::floor(seen.left * 64.0))
+    let y: i32 = i32(math::floor(seen.top * 64.0))
+    let box = layout::Rect{
+        x: x,
+        y: y,
+        w: i32(math::ceil(seen.right * 64.0)) - x,
+        h: i32(math::ceil(seen.bottom * 64.0)) - y,
+    }
+    r->under_scene(at)
+    r->outline_around(source.tables(), s, [_]layout::Rect([box]), RING_RADIUS)
+}
+
+// `VisualRectInLocalSVGCoordinates`: `extent` with the lines around the shapes.
+fn (page: Page).stroked_extent(
+    source: layout::StyleSource,
+    node: dom::NodeId,
+    at: Scene,
+) raster::Rect {
+    let s: css::Style = source.style(source.style_in(at.copy, node))
+    let t: css::StyleTables = source.tables()
+    let name: dom::Atom = page.dom.node(node).name
+    if name != names::TAG_G && name != names::TAG_A && name != names::SVG {
+        let box: raster::Rect = page.extent(source, node, at)
+        if !is_shape(name) || s.stroke == css::SvgPaint.None {
+            return box
+        }
+        // `ApproximateStrokeBoundingBox`
+        var by: f32 = t.resolve_or_zero(s.stroke_width, at.diagonal()) / 2.0
+        if name == names::PATH || name == names::POLYGON || name == names::POLYLINE {
+            if s.stroke_linejoin == css::LineJoin.Miter {
+                by *= math::max(s.stroke_miterlimit, 1.0)
+            }
+            if s.stroke_linecap == css::LineCap.Square {
+                by *= 1.4142135
+            }
+        }
+        return box.outset(by, by)
+    }
+    if is_locked(source, at.copy, node) {
+        return NOWHERE
+    }
+    var out: raster::Rect = NOWHERE
+    var shift: raster::Matrix = raster::Matrix.scaling(1.0, 1.0)
+    if name == names::SVG {
+        // Not cut by the inner drawing, whose `viewBox` isn't looked at.
+        shift = raster::Matrix.translation(
+            t.resolve_or_zero(s.x, at.w),
+            t.resolve_or_zero(s.y, at.h),
+        )
+    }
+    var inner: Scene = at
+    inner.depth += 1
+    var child: dom::NodeId = page.dom.first_element(node)
+    for child != 0 && at.depth < DEEPEST {
+        let c: dom::NodeId = child
+        child = page.dom.next_element(child)
+        let id: css::StyleId = source.style_in(at.copy, c)
+        if is_drawn(page.dom.node(c).name) && id != 0 {
+            let m: raster::Matrix = page.own_matrix(source, c, source.style(id), inner)
+            out = union(out, page.stroked_extent(source, c, inner).mapped(m))
+        }
+    }
+    return out.mapped(shift)
+}

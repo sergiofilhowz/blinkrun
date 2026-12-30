@@ -1,0 +1,793 @@
+import css
+import jsvm
+
+// The Web Animations objects over the motions of the style engine: `Element.animate`, `Animation`,
+// timelines. What plays, where it is and what it shows is the engine's (`css::Motions`); here are
+// the objects, their promises and their events.
+//
+// Texts of errors, order of members and what comes when are Chromium's: `pages/animations`.
+
+pub struct AnimationState {
+    // Its motion in the engine.
+    motion: u32,
+    id: String,
+    // Its timeline, 0 for none.
+    timeline: u32,
+    // The promises that a script saw, `undefined` for one that nobody asked for.
+    ready: jsvm::Value,
+    finished: jsvm::Value,
+    // `finished` got its answer, though it may still wait for what a script made of the object's
+    // `then`.
+    is_answered: bool,
+}
+
+// An event for an animation, which waits for the next frame.
+struct PlaybackEvent {
+    animation: u32,
+    kind: String,
+    current: ?f64,
+    timeline: ?f64,
+}
+
+// What waits for the events of the next frame: of the styles or, when that is null, of an
+// animation.
+struct MotionTurn {
+    of_style: ?css::MotionEvent,
+    played: PlaybackEvent,
+}
+
+pub struct MotionState {
+    animations: Slab<AnimationState>,
+    // By effect, its number in the engine.
+    effects: Slab<u32>,
+    // By timeline, where it begins on the page's clock.
+    timelines: Slab<f64>,
+    // The objects of motions and effects that have one.
+    of_motions: Map<u32, u32>,
+    of_effects: Map<u32, u32>,
+    // `document.timeline`, 0 before the first look.
+    main: u32,
+    events: List<MotionTurn>,
+    // What was replaced in this frame: their events come after those of the promises' turn.
+    removed: List<u32>,
+    // The microtask after an animation is over.
+    finish: jsvm::Value,
+    // The timeline went on in this task already; it may go on without a frame at all.
+    is_followed: bool,
+    may_follow: bool,
+}
+
+pub fn MotionState.new() MotionState {
+    return MotionState{
+        animations: Slab<AnimationState>.new(),
+        effects: Slab<u32>.new(),
+        timelines: Slab<f64>.new(),
+        of_motions: Map<u32, u32>.new(),
+        of_effects: Map<u32, u32>.new(),
+        main: 0,
+        events: List<MotionTurn>.new(),
+        removed: List<u32>.new(),
+        finish: jsvm::UNDEFINED,
+        is_followed: false,
+        may_follow: true,
+    }
+}
+
+// ---- making -----------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->animatable_animate(
+    vm: mut jsvm::Vm,
+    this: u32,
+    keyframes: jsvm::Value,
+    options: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    var id = ""
+    var timeline: u32 = p->document_timeline(p.document)
+    let given: GivenEffect
+    if options.is_object() || options.is_nullish() {
+        let read: KeyframeAnimationOptions = try p->read_keyframe_animation_options(
+            mut vm,
+            options,
+            where,
+        )
+        id = read.id.clone()
+        if read.timeline != 0 {
+            timeline = read.timeline
+        } else if options.is_object() {
+            // Null is no timeline, nothing is the document's.
+            let said: jsvm::Value = try p->dictionary_member(mut vm, options, "timeline")
+            if said.is_null() {
+                timeline = 0
+            }
+        }
+        given = GivenEffect{
+            delay: read.delay,
+            direction: read.direction.clone(),
+            duration: read.duration,
+            easing: read.easing.clone(),
+            end_delay: read.end_delay,
+            fill: read.fill.clone(),
+            iteration_start: read.iteration_start,
+            iterations: read.iterations,
+            composite: read.composite.clone(),
+            pseudo: read.pseudo_element.clone(),
+        }
+    } else {
+        given = GivenEffect.lasting(options)
+    }
+    let effect: u32 = try p->make_effect(mut vm, this, keyframes, given, where)
+    let made: u32 = p->make_animation(effect, timeline, id)
+    let motion: u32 = p.motions.animations.at(made).motion
+    let played: !css::MotionError = p.styled.engine.motions->play(motion, true)
+    if played.error != null {
+        return p->fail_motion(mut vm, played.error, "play", where)
+    }
+    p->read_motion_notes(mut vm)
+    return made
+}
+
+fn (p: mut Page)->make_animation(effect: u32, timeline: u32, id: String) u32 {
+    p->follow_clock()
+    let motions: mut css::Motions = mut p.styled.engine.motions
+    let motion: u32 = motions->new_motion()
+    motions->motion(motion).held = true
+    if timeline != 0 {
+        motions->set_timeline(motion, p.motions.timelines.at(timeline))
+    } else {
+        motions->set_timeline(motion, null)
+    }
+    p.styled.engine->give_effect(motion, effect)
+    let made: u32 = p.motions.animations->add(
+        CLASS_ANIMATION,
+        AnimationState{
+            motion: motion,
+            id: id.clone(),
+            timeline: timeline,
+            ready: jsvm::UNDEFINED,
+            finished: jsvm::UNDEFINED,
+            is_answered: false,
+        },
+    )
+    p.motions.of_motions->put(motion, made)
+    return made
+}
+
+pub fn (p: mut Page)->new_animation(
+    vm: mut jsvm::Vm,
+    effect: u32,
+    timeline: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    let on: u32
+    if timeline.is_undefined() {
+        on = p->document_timeline(p.document)
+    } else {
+        on = try p->value_object_or_null(
+            mut vm,
+            timeline,
+            CLASS_ANIMATION_TIMELINE,
+            u32(CLASS_LASTS[usize(CLASS_ANIMATION_TIMELINE)]),
+            where + (2 << 15),
+        )
+    }
+    let number: u32 = p.effect_number(effect)
+    let made: u32 = p->make_animation(number, on, "")
+    p->read_motion_notes(mut vm)
+    return made
+}
+
+// The object of a motion, also of one that a transition or an `animation` rule made.
+fn (p: mut Page)->animation_of(motion: u32) u32 {
+    let known: ?u32 = p.motions.of_motions.get(motion)
+    if known != null {
+        return known
+    }
+    let class: u32
+    match p.styled.engine.motions.motion(motion).kind {
+        css::MotionKind.Transition => class = CLASS_CSS_TRANSITION
+        css::MotionKind.Rule => class = CLASS_CSS_ANIMATION
+        css::MotionKind.Script => class = CLASS_ANIMATION
+    }
+    p.styled.engine.motions->motion(motion).held = true
+    let timeline: u32 = p->document_timeline(p.document)
+    let made: u32 = p.motions.animations->add(
+        class,
+        AnimationState{
+            motion: motion,
+            id: "",
+            timeline: timeline,
+            ready: jsvm::UNDEFINED,
+            finished: jsvm::UNDEFINED,
+            is_answered: false,
+        },
+    )
+    p.motions.of_motions->put(motion, made)
+    return made
+}
+
+pub fn (p: mut Page)->wrap_animation(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.motions.animations->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_animation(handle: u32) {
+    let motion: u32 = p.motions.animations.at(handle).motion
+    p.motions.of_motions->remove(motion)
+    p.motions.animations->remove(handle)
+    p.styled.engine.motions->release_motion(motion)
+}
+
+// ---- timelines ----------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->document_timeline(_: u32) u32 {
+    if p.motions.main == 0 {
+        p.motions.main = p.motions.timelines->add(CLASS_DOCUMENT_TIMELINE, 0.0)
+    }
+    return p.motions.main
+}
+
+pub fn (p: mut Page)->new_document_timeline(options: DocumentTimelineOptions) u32 {
+    return p.motions.timelines->add(CLASS_DOCUMENT_TIMELINE, options.origin_time)
+}
+
+pub fn (p: mut Page)->wrap_animation_timeline(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.motions.timelines->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_animation_timeline(handle: u32) {
+    p.motions.timelines->remove(handle)
+}
+
+pub fn (p: mut Page)->animation_timeline_current_time(this: u32) jsvm::Value {
+    p->follow_clock()
+    return jsvm::Value.number(p.styled.engine.motions.now - p.motions.timelines.at(this))
+}
+
+pub fn (_: Page).animation_timeline_duration(_: u32) jsvm::Value {
+    return jsvm::NULL
+}
+
+// ---- the members of an animation ----------------------------------------------------------------------------------------------------
+
+// The engine's number of an effect's object, 0 for none.
+fn (p: Page).effect_number(handle: u32) u32 {
+    if handle == 0 {
+        return 0
+    }
+    return p.motions.effects.at(handle)
+}
+
+fn number_or_null(n: ?f64) jsvm::Value {
+    if n == null {
+        return jsvm::NULL
+    }
+    // Never `-0`.
+    return jsvm::Value.number(n + 0.0)
+}
+
+fn (p: mut Page)->motion_of(this: u32) u32 {
+    p->follow_clock()
+    return p.motions.animations.at(this).motion
+}
+
+// The same with the styles up to date, which may end or pause what an `animation` rule made.
+// Chromium looks for few members, and `playState` alone does it for transitions.
+fn (p: mut Page)->motion_in_style(this: u32, of_transition: bool) u32 {
+    let motion: u32 = p.motions.animations.at(this).motion
+    let kind: css::MotionKind = p.styled.engine.motions.motion(motion).kind
+    if kind == css::MotionKind.Rule || (of_transition && kind == css::MotionKind.Transition) {
+        p->ensure_style()
+    }
+    return p->motion_of(this)
+}
+
+fn (p: mut Page)->fail_motion(
+    vm: mut jsvm::Vm,
+    error: css::MotionError,
+    does: String,
+    where: u32,
+) jsvm::Thrown {
+    match error {
+        css::MotionError.NoTimeline => {
+            return p->fail(
+                mut vm,
+                where,
+                "InvalidStateError",
+                "Cannot reverse an animation with no active timeline",
+            )
+        }
+        css::MotionError.NoTime => {
+            return p->fail_type(
+                mut vm,
+                where,
+                "currentTime may not be changed from resolved to unresolved",
+            )
+        }
+        css::MotionError.Still => {
+            return p->fail(
+                mut vm,
+                where,
+                "InvalidStateError",
+                "Cannot finish Animation with a playbackRate of 0.",
+            )
+        }
+        css::MotionError.Endless => {
+            if does == "finish" {
+                return p->fail(
+                    mut vm,
+                    where,
+                    "InvalidStateError",
+                    "Cannot finish Animation with an infinite target effect end.",
+                )
+            }
+            return p->fail(
+                mut vm,
+                where,
+                "InvalidStateError",
+                "Cannot play reversed Animation with infinite target effect end.",
+            )
+        }
+    }
+}
+
+pub fn (p: Page).animation_id(this: u32) String {
+    return p.motions.animations.at(this).id.clone()
+}
+
+pub fn (p: mut Page)->set_animation_id(this: u32, value: String) {
+    p.motions.animations->at(this).id = value.clone()
+}
+
+pub fn (p: mut Page)->animation_effect(this: u32) u32 {
+    let effect: u32 = p.styled.engine.motions.motion(p.motions.animations.at(this).motion).effect
+    if effect == 0 {
+        return 0
+    }
+    return p->effect_object(effect)
+}
+
+pub fn (p: mut Page)->set_animation_effect(vm: mut jsvm::Vm, this: u32, value: u32) {
+    let motion: u32 = p->motion_of(this)
+    let effect: u32 = p.effect_number(value)
+    p.styled.engine->give_effect(motion, effect)
+    p->read_motion_notes(mut vm)
+}
+
+pub fn (p: Page).animation_timeline(this: u32) u32 {
+    return p.motions.animations.at(this).timeline
+}
+
+pub fn (p: mut Page)->set_animation_timeline(vm: mut jsvm::Vm, this: u32, value: u32) {
+    let motion: u32 = p->motion_of(this)
+    p.motions.animations->at(this).timeline = value
+    if value != 0 {
+        p.styled.engine.motions->set_timeline(motion, p.motions.timelines.at(value))
+    } else {
+        p.styled.engine.motions->set_timeline(motion, null)
+    }
+    p->read_motion_notes(mut vm)
+}
+
+pub fn (p: mut Page)->animation_start_time(this: u32) jsvm::Value {
+    let motion: u32 = p->motion_of(this)
+    return number_or_null(p.styled.engine.motions.motion(motion).start)
+}
+
+pub fn (p: mut Page)->set_animation_start_time(
+    vm: mut jsvm::Vm,
+    this: u32,
+    value: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    let time: ?f64
+    if value.is_nullish() {
+        time = null
+    } else {
+        time = try p->value_finite(mut vm, value, where)
+    }
+    let motion: u32 = p->motion_of(this)
+    let was_paused: bool = p.is_paused(motion)
+    p.styled.engine.motions->set_start_time(motion, time)
+    p->steer_if_turned(motion, was_paused)
+    p->read_motion_notes(mut vm)
+}
+
+pub fn (p: mut Page)->animation_current_time(this: u32) jsvm::Value {
+    let motion: u32 = p->motion_of(this)
+    return number_or_null(p.styled.engine.motions.current_time(motion))
+}
+
+pub fn (p: mut Page)->set_animation_current_time(
+    vm: mut jsvm::Vm,
+    this: u32,
+    value: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    let time: ?f64
+    if value.is_nullish() {
+        time = null
+    } else {
+        time = try p->value_finite(mut vm, value, where)
+    }
+    let motion: u32 = p->motion_of(this)
+    let done: !css::MotionError = p.styled.engine.motions->set_current_time(motion, time)
+    if done.error != null {
+        return p->fail_motion(mut vm, done.error, "", where)
+    }
+    p->read_motion_notes(mut vm)
+}
+
+pub fn (p: mut Page)->animation_playback_rate(this: u32) f64 {
+    let motion: u32 = p->motion_of(this)
+    return p.styled.engine.motions.motion(motion).rate
+}
+
+pub fn (p: mut Page)->set_animation_playback_rate(vm: mut jsvm::Vm, this: u32, value: f64) {
+    let motion: u32 = p->motion_of(this)
+    p.styled.engine.motions->set_rate(motion, value)
+    p->read_motion_notes(mut vm)
+}
+
+pub fn (p: mut Page)->animation_play_state(this: u32) String {
+    let motion: u32 = p->motion_in_style(this, true)
+    match p.styled.engine.motions.play_state(motion) {
+        css::PlayState.Idle => return "idle"
+        css::PlayState.Running => return "running"
+        css::PlayState.Paused => return "paused"
+        css::PlayState.Finished => return "finished"
+    }
+}
+
+pub fn (p: Page).animation_replace_state(this: u32) String {
+    match p.styled.engine.motions.motion(p.motions.animations.at(this).motion).replaced {
+        css::ReplaceState.Active => return "active"
+        css::ReplaceState.Removed => return "removed"
+        css::ReplaceState.Persisted => return "persisted"
+    }
+}
+
+pub fn (p: mut Page)->animation_pending(this: u32) bool {
+    let motion: u32 = p->motion_in_style(this, false)
+    return p.styled.engine.motions.is_pending(motion)
+}
+
+// How far it is on its whole way, from 0 to 1.
+pub fn (p: mut Page)->animation_overall_progress(this: u32) jsvm::Value {
+    let motion: u32 = p->motion_of(this)
+    let m: css::Motions = p.styled.engine.motions
+    let time: ?f64 = m.current_time(motion)
+    if time == null || m.motion(motion).effect == 0 {
+        return jsvm::NULL
+    }
+    let end: f64 = m.end_time(motion)
+    if end == f64.INF {
+        return jsvm::Value.int(0)
+    }
+    if time >= end {
+        return jsvm::Value.int(1)
+    }
+    if time <= 0.0 {
+        return jsvm::Value.int(0)
+    }
+    return jsvm::Value.number(time / end)
+}
+
+pub fn (_: Page).animation_range_start(vm: mut jsvm::Vm, _: u32) jsvm::Value {
+    return vm->string("normal")
+}
+
+pub fn (_: Page).animation_range_end(vm: mut jsvm::Vm, _: u32) jsvm::Value {
+    return vm->string("normal")
+}
+
+pub fn (p: mut Page)->animation_cancel(vm: mut jsvm::Vm, this: u32) {
+    let motion: u32 = p->motion_of(this)
+    p.styled.engine->cancel_motion(motion)
+    p->read_motion_notes(mut vm)
+}
+
+pub fn (p: mut Page)->animation_finish(vm: mut jsvm::Vm, this: u32, where: u32) !jsvm::Thrown {
+    let motion: u32 = p->motion_of(this)
+    let was_paused: bool = p.is_paused(motion)
+    let done: !css::MotionError = p.styled.engine.motions->finish(motion)
+    if done.error != null {
+        return p->fail_motion(mut vm, done.error, "finish", where)
+    }
+    p->steer_if_turned(motion, was_paused)
+    p->read_motion_notes(mut vm)
+}
+
+fn (p: Page).is_paused(motion: u32) bool {
+    return p.styled.engine.motions.play_state(motion) == css::PlayState.Paused
+}
+
+// What else than `play` and `pause` starts or stops an animation has the same say over
+// `animation-play-state`.
+fn (p: mut Page)->steer_if_turned(motion: u32, was_paused: bool) {
+    if p.is_paused(motion) != was_paused {
+        p.styled.engine.motions->steer(motion)
+    }
+}
+
+pub fn (p: mut Page)->animation_play(vm: mut jsvm::Vm, this: u32, where: u32) !jsvm::Thrown {
+    let motion: u32 = p->motion_of(this)
+    let done: !css::MotionError = p.styled.engine.motions->play(motion, true)
+    if done.error != null {
+        return p->fail_motion(mut vm, done.error, "play", where)
+    }
+    p.styled.engine.motions->steer(motion)
+    p->read_motion_notes(mut vm)
+}
+
+pub fn (p: mut Page)->animation_pause(vm: mut jsvm::Vm, this: u32, where: u32) !jsvm::Thrown {
+    let motion: u32 = p->motion_of(this)
+    let done: !css::MotionError = p.styled.engine.motions->pause(motion)
+    if done.error != null {
+        return p->fail_motion(mut vm, done.error, "pause", where)
+    }
+    p.styled.engine.motions->steer(motion)
+    p->read_motion_notes(mut vm)
+}
+
+pub fn (p: mut Page)->animation_reverse(vm: mut jsvm::Vm, this: u32, where: u32) !jsvm::Thrown {
+    let motion: u32 = p->motion_of(this)
+    let was_paused: bool = p.is_paused(motion)
+    let done: !css::MotionError = p.styled.engine.motions->reverse(motion)
+    if done.error != null {
+        return p->fail_motion(mut vm, done.error, "reverse", where)
+    }
+    p->steer_if_turned(motion, was_paused)
+    p->read_motion_notes(mut vm)
+}
+
+pub fn (p: mut Page)->animation_update_playback_rate(
+    vm: mut jsvm::Vm,
+    this: u32,
+    playback_rate: f64,
+    where: u32,
+) !jsvm::Thrown {
+    let motion: u32 = p->motion_of(this)
+    let done: !css::MotionError = p.styled.engine.motions->update_rate(motion, playback_rate)
+    if done.error != null {
+        return p->fail_motion(mut vm, done.error, "play", where)
+    }
+    p->read_motion_notes(mut vm)
+}
+
+pub fn (p: mut Page)->animation_persist(this: u32) {
+    p.styled.engine.motions->persist(p.motions.animations.at(this).motion)
+}
+
+pub fn (p: Page).css_transition_transition_property(this: u32) String {
+    let e: css::StyleEngine = p.styled.engine
+    return e.tables.motion_name(e.motions.motion(p.motions.animations.at(this).motion))
+}
+
+pub fn (p: Page).css_animation_animation_name(this: u32) String {
+    let e: css::StyleEngine = p.styled.engine
+    return e.tables.motion_name(e.motions.motion(p.motions.animations.at(this).motion))
+}
+
+// ---- promises -------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->animation_ready(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    let motion: u32 = p->motion_in_style(this, false)
+    p->read_motion_notes(mut vm)
+    let known: jsvm::Value = p.motions.animations.at(this).ready
+    if known.is_object() {
+        return known
+    }
+    let made: jsvm::Value = vm->promise()
+    p.motions.animations->at(this).ready = made
+    if !p.styled.engine.motions.is_pending(motion) {
+        let object: jsvm::Value = p->wrap_animation(mut vm, this)
+        p->settle_with(mut vm, made, object)
+    }
+    return made
+}
+
+pub fn (p: mut Page)->animation_finished(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    let motion: u32 = p->motion_of(this)
+    p->read_motion_notes(mut vm)
+    let known: jsvm::Value = p.motions.animations.at(this).finished
+    if known.is_object() {
+        return known
+    }
+    let made: jsvm::Value = vm->promise()
+    p.motions.animations->at(this).finished = made
+    if p.styled.engine.motions.motion(motion).is_done {
+        p.motions.animations->at(this).is_answered = true
+        let object: jsvm::Value = p->wrap_animation(mut vm, this)
+        p->settle_with(mut vm, made, object)
+    }
+    return made
+}
+
+// ---- `commitStyles` ----------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->animation_commit_styles(
+    vm: mut jsvm::Vm,
+    this: u32,
+    where: u32,
+) !jsvm::Thrown {
+    p->ensure_style()
+    let motion: u32 = p.motions.animations.at(this).motion
+    let effect: u32 = p.styled.engine.motions.motion(motion).effect
+    var node: u32 = 0
+    if effect != 0 {
+        let it: css::MotionEffect = p.styled.engine.motions.effect(effect)
+        if it.pseudo == css::PseudoElement.None {
+            node = it.node
+        }
+    }
+    if node == 0 {
+        return p->fail(
+            mut vm,
+            where,
+            "NoModificationAllowedError",
+            "Animation not associated with a styled element",
+        )
+    }
+    let style: css::StyleId = p.styled.engine.style_id(node)
+    if style == 0 || p.styled.engine.style_at(style).display == css::Display.Contents {
+        return p->fail(mut vm, where, "InvalidStateError", "Target element is not rendered.")
+    }
+    p.styled.engine->begin_commit(motion)
+    let names: List<String> = p.styled.engine.moved_names(motion)
+    var texts = List<String>.new()
+    var written = List<String>.new()
+    for moved in names {
+        p->ensure_style()
+        let name: String = p.styled.engine.physical_name(node, moved)
+        let used: ?css::UsedBox
+        if css::commits_used(name) {
+            p->ensure_layout()
+            used = p.used_box(node, css::PseudoElement.None)
+        } else {
+            used = null
+        }
+        texts->push(p.styled.engine->committed_text(p.dom, p.node_states, node, name, used))
+        written->push(own name)
+    }
+    p.styled.engine->end_commit()
+    var block: u32 = p.styled.engine->inline_block(p.dom, node)
+    for i, name in written {
+        block = p.styled.engine->block_set(block, name, texts[i], false) ?? block
+    }
+    p.styled.engine->set_inline(mut p.dom, node, block)
+}
+
+// ---- `getAnimations` -----------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->animatable_get_animations(
+    vm: mut jsvm::Vm,
+    this: u32,
+    options: ?GetAnimationsOptions,
+) jsvm::Value {
+    p->ensure_style()
+    p->follow_clock()
+    let subtree: bool = options != null && options.subtree
+    let only: u32
+    if subtree {
+        only = 0
+    } else {
+        only = this
+    }
+    var out = List<jsvm::Value>.new()
+    for motion in p.styled.engine.playing(p.dom, only) {
+        let effect: u32 = p.styled.engine.motions.motion(motion).effect
+        let it: css::MotionEffect = p.styled.engine.motions.effect(effect)
+        let node: u32 = it.node
+        if !p.is_told(motion) || !p.is_animated(node, it.pseudo) {
+            continue
+        }
+        if subtree {
+            if !p.dom.contains(this, node) && node != this {
+                continue
+            }
+        } else if it.pseudo != css::PseudoElement.None {
+            continue
+        }
+        let handle: u32 = p->animation_of(motion)
+        out->push(p->wrap_animation(mut vm, handle))
+    }
+    return vm->array(out)
+}
+
+pub fn (p: mut Page)->document_or_shadow_root_get_animations(
+    vm: mut jsvm::Vm,
+    this: u32,
+) jsvm::Value {
+    p->ensure_style()
+    p->follow_clock()
+    var out = List<jsvm::Value>.new()
+    for motion in p.styled.engine.playing(p.dom, 0) {
+        let effect: u32 = p.styled.engine.motions.motion(motion).effect
+        let it: css::MotionEffect = p.styled.engine.motions.effect(effect)
+        if p.dom.root(it.node) != this || !p.is_told(motion) {
+            continue
+        }
+        let handle: u32 = p->animation_of(motion)
+        out->push(p->wrap_animation(mut vm, handle))
+    }
+    return vm->array(out)
+}
+
+// A pseudo-element that isn't there has no animations, whatever effects name it.
+fn (p: Page).is_animated(node: u32, pseudo: css::PseudoElement) bool {
+    return pseudo == css::PseudoElement.None || p.styled.engine.pseudo_id(node, pseudo) != 0
+}
+
+// Whether `getAnimations()` tells of an animation. What scripts put on a pseudo-element is told
+// also when nobody sees it; the transitions in parts of controls aren't, which are elements in
+// shadow trees of Blink's own.
+fn (p: Page).is_told(id: css::MotionId) bool {
+    let motion: css::Motion = p.styled.engine.motions.motion(id)
+    if motion.kind == css::MotionKind.Script {
+        return true
+    }
+    let it: css::MotionEffect = p.styled.engine.motions.effect(motion.effect)
+    match it.pseudo {
+        css::PseudoElement.Placeholder,
+        css::PseudoElement.FileSelectorButton,
+        css::PseudoElement.DetailsContent => return false
+        _ => return p.is_animated(it.node, it.pseudo)
+    }
+}
+
+// ---- memory ------------------------------------------------------------------------------------------------------------------------
+
+fn (p: Page).mark_motions(marker: mut jsvm::Marker) {
+    marker->mark(p.motions.finish)
+    for it in p.motions.events {
+        if it.of_style == null {
+            marker->mark(p.motions.animations.object(it.played.animation))
+        }
+    }
+    for handle in p.motions.removed {
+        marker->mark(p.motions.animations.object(handle))
+    }
+    if p.motions.main != 0 {
+        marker->mark(p.motions.timelines.object(p.motions.main))
+    }
+    let engine: css::StyleEngine = p.styled.engine
+    for handle in p.motions.animations.handles() {
+        let state: AnimationState = p.motions.animations.at(handle)
+        let object: jsvm::Value = p.motions.animations.object(handle)
+        if engine.motions.may_tell(state.motion) {
+            marker->mark(object)
+        }
+        if object.is_undefined() || !marker.is_marked(object) {
+            continue
+        }
+        marker->mark(state.ready)
+        marker->mark(state.finished)
+        if state.timeline != 0 {
+            marker->mark(p.motions.timelines.object(state.timeline))
+        }
+        let effect: u32 = engine.motions.motion(state.motion).effect
+        if effect != 0 {
+            let known: ?u32 = p.motions.of_effects.get(effect)
+            if known != null {
+                marker->mark(p.motions.effects.object(known))
+            }
+            if engine.motions.effect(effect).node != 0 {
+                p.mark_node(mut marker, engine.motions.effect(effect).node)
+            }
+        }
+    }
+    for handle in p.motions.effects.handles() {
+        let object: jsvm::Value = p.motions.effects.object(handle)
+        if object.is_undefined() || !marker.is_marked(object) {
+            continue
+        }
+        let it: css::MotionEffect = engine.motions.effect(p.motions.effects.at(handle))
+        if it.node != 0 {
+            p.mark_node(mut marker, it.node)
+        }
+        let player: ?u32 = p.motions.of_motions.get(it.motion)
+        if player != null {
+            marker->mark(p.motions.animations.object(player))
+        }
+    }
+}

@@ -1,0 +1,37 @@
+normal	font-variant-ligatures font-variant-caps font-variant-numeric font-variant-east-asian font-variant-alternates font-variant-position font-variant-emoji
+set normal	font-variant-ligatures font-variant-caps font-variant-numeric font-variant-east-asian font-variant-alternates font-variant-position font-variant-emoji
+then normal	font-variant: super;
+none	font-variant-ligatures font-variant-caps font-variant-numeric font-variant-east-asian font-variant-alternates font-variant-position font-variant-emoji
+set none	font-variant-ligatures font-variant-caps font-variant-numeric font-variant-east-asian font-variant-alternates font-variant-position font-variant-emoji
+then none	font-variant-ligatures: none; font-variant-caps: normal; font-variant-numeric: normal; font-variant-east-asian: normal; font-variant-alternates: normal; font-variant-emoji: normal; font-variant-position: super;
+small-caps	font-variant-ligatures font-variant-numeric font-variant-east-asian font-variant-caps font-variant-alternates font-variant-position font-variant-emoji
+set small-caps	font-variant-ligatures font-variant-numeric font-variant-east-asian font-variant-caps font-variant-alternates font-variant-position font-variant-emoji
+then small-caps	font-variant: small-caps super;
+small-caps tabular-nums	font-variant-ligatures font-variant-numeric font-variant-east-asian font-variant-caps font-variant-alternates font-variant-position font-variant-emoji
+set small-caps tabular-nums	font-variant-ligatures font-variant-numeric font-variant-east-asian font-variant-caps font-variant-alternates font-variant-position font-variant-emoji
+then small-caps tabular-nums	font-variant: small-caps tabular-nums super;
+sub jis78 small-caps historical-forms	font-variant-ligatures font-variant-numeric font-variant-east-asian font-variant-caps font-variant-alternates font-variant-position font-variant-emoji
+set sub jis78 small-caps historical-forms	font-variant-ligatures font-variant-numeric font-variant-east-asian font-variant-caps font-variant-alternates font-variant-position font-variant-emoji
+then sub jis78 small-caps historical-forms	font-variant: small-caps historical-forms jis78 super;
+s \"wght\"	
+s \"wght\" 1	font-variation-settings: \"wght\" 1;
+s \"wght\" on	
+s \"wght\" calc(0/0)	font-variation-settings: \"wght\" calc(NaN);
+s \"wght\", \"wdth\" 5	
+f ui-serif	font-family: ui-serif;ui-serif
+f \"ui-serif\"	font-family: ui-serif;ui-serif
+f \"serif\"	font-family: \"serif\";\"serif\"
+f \"emoji\"	font-family: emoji;emoji
+f \"fangsong\"	font-family: fangsong;fangsong
+f fangsong	font-family: fangsong;fangsong
+f emoji	font-family: emoji;emoji
+f ui-rounded	font-family: ui-rounded;ui-rounded
+f \"system-ui\"	font-family: \"system-ui\";\"system-ui\"
+f \"math\"	font-family: \"math\";\"math\"
+f \"-webkit-body\"	font-family: -webkit-body;-webkit-body
+f \"-webkit-standard\"	font-family: -webkit-standard;-webkit-standard
+f \"default\"	font-family: \"default\";\"default\"
+f \"inherit\"	font-family: \"inherit\";\"inherit\"
+f \"initial\"	font-family: \"initial\";\"initial\"
+f \"a b\"	font-family: \"a b\";\"a b\"
+f \"ab\"	font-family: ab;ab

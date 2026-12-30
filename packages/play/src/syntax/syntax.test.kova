@@ -1,0 +1,124 @@
+import std::testing
+
+fn message_of(selector: String) String {
+    let r: Selector!SelectorError = parse_selector(selector)
+    if r.error != null {
+        return "${r.error}"
+    }
+    return "parsed: ${r.to_text()}"
+}
+
+test "white space folds as in JavaScript" {
+    testing::expect(fold_spaces("  a \n\t b  ") == "a b")
+    testing::expect(fold_spaces("a\u{A0}\u{2003}b\u{200B}c\u{AD}") == "a bc")
+    testing::expect(fold_spaces(" \u{200B} ") == "")
+    testing::expect(fold_spaces("né  è") == "né è")
+    testing::expect(trim_text("\u{FEFF}\u{3000}x y\u{2028}") == "x y")
+    testing::expect(trim_text(" \u{A0} ") == "")
+    testing::expect(quote_json("a\"\\\n\u{1}é") == "\"a\\\"\\\\\\n\\u0001é\"")
+    let back: ?JsonString = read_json("\"\\ud83d\\ude00\\u0041\\/\" x", 0)
+    testing::expect(back != null && back.text == "😀A/" && back.end == 22)
+}
+
+test "selectors are cut at >>" {
+    let s: Selector = try parse_selector("div >> text=it's >> *css=a[t=\"a >> b\"] , i >> nth=-1")
+    testing::expect(s.parts.len() == 4)
+    testing::expect(s.parts[1].name == "text" && s.parts[1].source == "it's")
+    testing::expect(s.capture == 2)
+    testing::expect(s.to_text() == "div >> text=it's >> *css=a[t=\"a >> b\"] , i >> nth=-1")
+}
+
+test "the engine is guessed" {
+    let quoted: Selector = try parse_selector("'Save'")
+    testing::expect(quoted.parts[0].name == "text")
+    let path: Selector = try parse_selector("(//a)[1]")
+    testing::expect(path.parts[0].name == "xpath")
+    testing::expect(path.to_text() == "xpath=(//a)[1]")
+    let sign: Selector = try parse_selector("a[b=c]")
+    testing::expect(sign.parts[0].name == "css")
+}
+
+test "css is split from Playwright's pseudo-classes" {
+    let s: Selector = try parse_selector(
+        "#a.b[c='d e']:hover:has-text('x' ):nth-child(2n + 1) > *:not(.q, :visible), p",
+    )
+    let body: PartBody = s.parts[0].body
+    match body {
+        PartBody.Css => {
+            let css: CssSelector = body.css
+            testing::expect(css.alternatives.len() == 2)
+            let first: Complex = css.alternatives[0]
+            testing::expect(first.compounds[0].css == "#a.b[c='d e']:hover:nth-child(2n + 1)")
+            testing::expect(first.compounds[0].combinator == 62)
+            testing::expect(first.compounds[1].css == "*")
+            testing::expect(first.compounds[1].calls[0].arguments.len() == 2)
+            testing::expect(!first.is_plain())
+            testing::expect(css.alternatives[1].is_plain())
+        }
+        _ => testing::expect(false)
+    }
+}
+
+test "nested selectors" {
+    let s: Selector = try parse_selector("div >> internal:has=\"internal:text=\\\"a >> b\\\"i\"")
+    let has: PartBody = s.parts[1].body
+    match has {
+        PartBody.Nested => testing::expect(has.selector.parts[0].source == "\"a >> b\"i")
+        _ => testing::expect(false)
+    }
+}
+
+test "messages are Playwright's" {
+    let own_engine: Selector = try parse_selector("a >> foo=bar")
+    testing::expect(own_engine.unknown_engines()[0] == "foo")
+    testing::expect(
+        message_of("a >> ")
+        == "Unexpected token \"\" while parsing css selector \"\". Did you mean to CSS.escape it?",
+    )
+    testing::expect(
+        message_of("a{")
+        == "Unsupported token \"{\" while parsing css selector \"a{\". Did you mean to CSS.escape it?",
+    )
+    testing::expect(message_of("a >> internal:has=x") == "Malformed selector: internal:has=x")
+    testing::expect(
+        message_of("*a=b >> *css=c") == "Only one of the selectors can capture using * modifier",
+    )
+    testing::expect(
+        message_of("*css=b >> *css=c") == "Only one of the selectors can capture using * modifier",
+    )
+}
+
+test "attributes" {
+    let s: AttributeSelector = try parse_attributes(
+        "button[name=\"a \\\"b\\\"\"i][checked][level=2][x.y=/a\\/[/]b/gi]",
+    )
+    testing::expect(s.name == "button" && s.tests.len() == 4)
+    testing::expect(
+        s.tests[0].value == AttributeValue.Text{ text: "a \"b\"" } && !s.tests[0].case_sensitive,
+    )
+    testing::expect(s.tests[1].operator == AttributeOperator.Truthy)
+    testing::expect(s.tests[2].value == AttributeValue.Text{ text: "2" })
+    testing::expect(s.tests[3].name == "x.y")
+    testing::expect(s.tests[3].value == AttributeValue.Regex{ source: "a\\/[/]b", flags: "gi" })
+    let bad: AttributeSelector!SelectorError = parse_attributes("a[b=c")
+    testing::expect(
+        bad.error != null
+        && "${bad.error}" == "Unexpected end of selector while parsing selector `a[b=c`",
+    )
+    let worse: AttributeSelector!SelectorError = parse_attributes("a[b?c]")
+    testing::expect(
+        worse.error != null
+        && "${worse.error}"
+            == "Error while parsing selector `a[b?c]` - unexpected symbol \"]\" at position 5 during parsing operator",
+    )
+}
+
+test "frames" {
+    let s: Selector = try parse_selector(
+        "iframe >> internal:control=enter-frame >> button >> nth=0",
+    )
+    let cut: List<Selector> = try s.split_frames()
+    testing::expect(
+        cut.len() == 2 && cut[0].to_text() == "iframe" && cut[1].to_text() == "button >> nth=0",
+    )
+}

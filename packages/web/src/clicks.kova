@@ -1,0 +1,89 @@
+import dom
+import dom::names
+import jsvm
+
+// Clicks that no pointer made: `click()`, a key on a button, a label that passes its click on. And
+// the clicks that a disabled control keeps to itself.
+
+// Clicks an element as the browser does for the user. `event` is what caused it: a click has its
+// place, and its keys.
+fn (p: mut Page)->simulate_click(vm: mut jsvm::Vm, node: u32, event: u32) {
+    let cause: EventState = p.dom_events.at(event)
+    var m: MouseData = cause.mouse
+    m.movement_x = 0.0
+    m.movement_y = 0.0
+    p->synthetic_click(mut vm, node, m, cause.modifiers, true, cause.source)
+}
+
+// By a key, or without any event: at no place.
+fn (p: mut Page)->click_by_key(vm: mut jsvm::Vm, node: u32, modifiers: u32) {
+    p->synthetic_click(mut vm, node, MouseData{ .. }, modifiers, true, 0)
+}
+
+pub fn (p: mut Page)->html_element_click(vm: mut jsvm::Vm, this: dom::NodeId) {
+    p->synthetic_click(mut vm, this, MouseData{ .. }, 0, false, 0)
+}
+
+fn (p: mut Page)->synthetic_click(
+    vm: mut jsvm::Vm,
+    node: u32,
+    mouse: MouseData,
+    modifiers: u32,
+    trusted: bool,
+    source: u32,
+) {
+    // A listener that clicks the same element again gets nothing.
+    if p.input.clicking.contains(node) || p.keeps_clicks(node) {
+        return
+    }
+    let event: u32 = p->make_event(CLASS_POINTER_EVENT, p.names.click, EVENT_INPUT)
+    let it: mut EventState = mut p.dom_events->at(event)
+    it.trusted = trusted
+    it.source = source
+    it.view = true
+    it.modifiers = modifiers
+    it.mouse = mouse
+    it.pointer.id = -1
+    p.input.clicking->push(node)
+    p->dispatch(mut vm, event, Target.node(node))
+    p.input.clicking->keep_where(fn(other: u32) bool {
+        return other != node
+    })
+}
+
+// Whether a control is switched off so that no click gets past it. A `fieldset` only switches off
+// what is in it.
+fn (p: Page).keeps_clicks(node: u32) bool {
+    return p.is_off(node) && !p.dom.is_html(node, names::FIELDSET)
+}
+
+// Presses, releases and clicks of the user end at a control that is switched off: neither it nor
+// what is around it hears of them. Their other events go everywhere, `auxclick` too.
+fn (p: Page).ends_at_disabled(event: u32) bool {
+    let it: EventState = p.dom_events.at(event)
+    if !it.trusted {
+        return false
+    }
+    let kinds: InputNames = p.input.names
+    return (
+        it.kind == kinds.mousedown
+        || it.kind == kinds.mouseup
+        || it.kind == p.names.click
+        || it.kind == kinds.dblclick
+    )
+}
+
+// Leaves out of a path what may not hear of the event.
+fn (p: Page).cut_path(path: mut List<PathStep>, event: u32) {
+    if !p.ends_at_disabled(event) {
+        return
+    }
+    var kept: usize = path.len()
+    for i, step in path {
+        if step.target.is_node() && p.keeps_clicks(step.target.handle) {
+            kept = i
+            break
+        }
+    }
+    path->keep_first(kept)
+}

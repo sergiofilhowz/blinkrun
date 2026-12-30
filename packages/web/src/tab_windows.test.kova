@@ -1,0 +1,173 @@
+import std::testing
+
+// Two tabs of one context: the first opens the second.
+
+fn Street.with_popup(opening: String) Street {
+    var s = Street.open()
+    s->run(
+        0,
+        "var heard = []; addEventListener('message', (e) => heard.push(e.data + (e.source === w)))",
+    )
+    s->run(0, "sessionStorage.setItem('x', 'mine'); var w = ${opening}")
+    s->settle()
+    return s
+}
+
+fn (s: mut Street)->shows(at: usize, code: String, wanted: String) {
+    let given: String = s->run(at, code)
+    if given != wanted {
+        panic("${code} gave ${given}, not ${wanted}")
+    }
+}
+
+// The tab a script opened: after the two there are.
+const POPUP: usize = 2
+
+test "a window that a script opened knows its opener, and both write to each other" {
+    var s = Street.with_popup("open('/other', 'kid')")
+    s->shows(
+        POPUP,
+        "[location.pathname, name, history.length, document.referrer, sessionStorage.x]",
+        "/other,kid,1,https://a.test/page,mine",
+    )
+    s->run(
+        POPUP,
+        "onmessage = (e) => e.source.postMessage(e.data + (e.source === opener), '*'); opener.postMessage('here', '*')",
+    )
+    s->run(0, "w.postMessage('hello', location.origin); w.postMessage('lost', 'https://b.test')")
+    s->settle()
+    s->shows(0, "heard", "heretrue,hellotruetrue")
+    s->shows(
+        0,
+        "[w, w.location, w.closed, w.opener === window, w.top === w, w.name]",
+        "[object Window],https://a.test/other,false,true,true,kid",
+    )
+}
+
+test "a name brings back the window that has it, and `location` sends it on" {
+    var s = Street.with_popup("open('/other', 'kid')")
+    s->shows(0, "open('/away', 'kid') === w", "true")
+    s->settle()
+    s->shows(POPUP, "[location.pathname, history.length]", "/away,2")
+    s->run(0, "w.location.replace('/other')")
+    s->settle()
+    s->shows(POPUP, "[location.pathname, history.length]", "/other,2")
+    s->run(0, "w.location = '/away'")
+    s->settle()
+    s->shows(
+        POPUP,
+        "[location.pathname, history.length, document.referrer]",
+        "/away,3,https://a.test/page",
+    )
+    testing::expect(s.tabs.len() == 3)
+}
+
+test "`noopener` cuts the tie, `about:blank` belongs to who opened it" {
+    var s = Street.with_popup("open('/other', 'kid', 'noopener')")
+    s->shows(0, "w", "null")
+    s->shows(POPUP, "[opener, name, sessionStorage.x]", ",kid,")
+    var blank = Street.with_popup("open()")
+    blank->shows(
+        POPUP,
+        "[origin, document.referrer, history.length, document.baseURI, opener.closed]",
+        "https://a.test,https://a.test/page,0,https://a.test/page,false",
+    )
+}
+
+test "a closed window says so at once" {
+    var s = Street.with_popup("open('/other')")
+    s->shows(0, "w.close(); [w.closed, w.length, w.opener, w.window === w]", "true,0,,true")
+    s->settle()
+    testing::expect(s.asked[s.asked.len() - 1] == "close")
+}
+
+test "a window that a script closes is left like any other" {
+    var s = Street.with_popup("open('/other')")
+    s->run(0, "var said = []; new BroadcastChannel('c').onmessage = (e) => said.push(e.data)")
+    s->run(POPUP, """
+        const c = new BroadcastChannel('c')
+        for (const kind of ['beforeunload', 'pagehide', 'unload']) {
+          addEventListener(kind, () => c.postMessage(kind))
+        }
+        navigator.locks.request('l', () => new Promise(() => {}))
+        """)
+    s->settle()
+    s->run(0, "navigator.locks.request('l', () => said.push('granted'))")
+    s->settle()
+    s->shows(0, "said.join()", "")
+    s->run(0, "w.close()")
+    s->settle()
+    s->shows(0, "said.toSorted().join()", "beforeunload,granted,pagehide,unload")
+}
+
+test "a window gets what a `blob:` address stood for when it was sent there" {
+    var s = Street.with_popup("""
+        (() => {
+          const a = URL.createObjectURL(new Blob(['<title>one</title>'], { type: 'text/html' }))
+          const w = open(a)
+          URL.revokeObjectURL(a)
+          return w
+        })()
+        """)
+    s->shows(POPUP, "document.title", "one")
+    s->run(0, """
+        const b = URL.createObjectURL(new Blob(['<title>two</title>'], { type: 'text/html' }))
+        w.location = b
+        URL.revokeObjectURL(b)
+        """)
+    s->settle()
+    s->shows(POPUP, "document.title", "two")
+}
+
+test "a window closed at once still asks for its address" {
+    var s = Street.open()
+    s.lends = true
+    s->run(0, "var w = open('/other'); w.close()")
+    s->shows(0, "w.closed", "true")
+    s->settle()
+    testing::expect(s.asked.contains("document /other") && s.asked.contains("close"))
+    // One that is nowhere yet and goes nowhere is only closed.
+    s.asked->clear()
+    s->run(0, "open('').close()")
+    s->settle()
+    testing::expect(s.asked.join(", ") == "close")
+}
+
+test "a window of another origin keeps its document to itself" {
+    var s = Street.with_popup("open('https://b.test/other')")
+    s->shows(0, "try { w.location.href } catch (e) { e.name }", "SecurityError")
+    s->run(POPUP, "opener.postMessage('from b', '*')")
+    s->settle()
+    s->shows(0, "heard", "from btrue")
+    s->run(0, "w.location.href = '/other'")
+    s->settle()
+    s->shows(0, "w.location.href", "https://a.test/other")
+}
+
+test "a window opened without an address has loaded before it goes anywhere" {
+    let s = Street.with_popup("open('about:blank')")
+    testing::expect(s.heard.join("|") == "load|tab |load")
+    var sent = Street.open()
+    sent.heard->clear()
+    sent->run(0, "const w = open(''); w.location = '/away'")
+    sent->settle()
+    testing::expect(sent.heard.join("|") == "tab |load|load")
+    var gone = Street.open()
+    gone.heard->clear()
+    gone->run(0, "open('/away')")
+    gone->settle()
+    testing::expect(gone.heard.join("|") == "tab https://a.test/away|load")
+}
+
+test "a blank window has what only secure pages have, when a secure page opened it" {
+    let tells = "[typeof w.caches, typeof w.crypto.subtle, w.isSecureContext].join()"
+    var s = Street.open()
+    s.lends = true
+    s->shows(0, "var w = open('/other'); ${tells}", "object,object,true")
+    s->settle()
+    // It is still the same window.
+    s->shows(0, "[w.location.pathname, ${tells}].join()", "/other,object,object,true")
+    s->shows(0, "w = open(); ${tells}", "object,object,true")
+    s->visit(1, "http://a.test/page")
+    s->shows(1, "var w = open(); ${tells}", "undefined,undefined,false")
+}

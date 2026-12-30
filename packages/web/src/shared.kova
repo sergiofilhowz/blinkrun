@@ -1,0 +1,92 @@
+import net::cookies
+
+// What the pages of a context see together. The loop swaps the context's into a page before its
+// turn and out after it; a page lends it to its child frames the same way.
+pub struct Shared {
+    // How often the requests of the pages were taken outside.
+    pub io_turn: u32 = 0,
+    // When that was, as the page's clock has it.
+    pub io_time: f64 = 0.0,
+    // The next frame, request, navigation, worker: numbers that no two pages of a context share.
+    pub next_id: u32 = 2,
+    // The loop lends the jar of the context's `net::fetch::Session` for each turn, with everything
+    // else here.
+    pub cookies: cookies::Jar,
+    // `localStorage` by origin, and `sessionStorage` by tab and origin.
+    pub storage: List<StorageArea> = List<StorageArea>.new(),
+    // What pages wrote to others: the loop hands it around after each turn, see `tab->receive`.
+    pub mail: List<Letter> = List<Letter>.new(),
+    pub blob_urls: List<BlobUrl> = List<BlobUrl>.new(),
+    pub caches: List<CacheStore> = List<CacheStore>.new(),
+    pub services: Services = Services{ .. },
+    // The databases of IndexedDB.
+    pub vault: Vault = Vault{ .. },
+    // The files of `navigator.storage.getDirectory()`.
+    files: FileStore = FileStore{ .. },
+    // `navigator.locks`: held and asked for, and what is to be told of them.
+    locks: List<LockEntry> = List<LockEntry>.new(),
+    lock_notes: List<LockNote> = List<LockNote>.new(),
+    // Documents that hear of changes of cookies.
+    cookie_watchers: List<u32> = List<u32>.new(),
+    // The jar's when they were told last.
+    cookie_revision: u64 = 0,
+    // Granted, by origin ("*" for all) and name.
+    pub permissions: List<Permission> = List<Permission>.new(),
+    pub geolocation: ?Geolocation = null,
+    // The windows of tabs, by the tab's number: see tab_windows.kova.
+    windows: Map<u32, TabWindow> = Map<u32, TabWindow>.new(),
+    // The tabs that the one with the turn may reach: see tab_visits.kova.
+    pub lent: Map<u32, Tab> = Map<u32, Tab>.new(),
+    // A script has opened a tab that it knows.
+    has_ties: bool = false,
+    // The last tab that got its number here.
+    last_tab: u32 = OWN_TABS,
+    // What was copied last, in all its forms; an image last.
+    pub clipboard: List<ClipboardEntry> = List<ClipboardEntry>.new(),
+    // How often it changed.
+    clipboard_turn: u32 = 0,
+    // Counts the elements with `autofocus`, for the first of them.
+    autofocus_turn: u32 = 0,
+    // Between the frames of a tab: who holds whose objects, and which realms have microtasks after
+    // a visit.
+    remote_news: List<RemoteNews> = List<RemoteNews>.new(),
+    touched: List<u32> = List<u32>.new(),
+    // While a frame does something for a script of another one: the frame whose script began it
+    // all, and the one that asks for this very thing, 0 when it is a function of the frame itself
+    // that does.
+    caller: u32 = 0,
+    asker: u32 = 0,
+    // The fonts and decoded pictures of the process: the loop moves them from one context's
+    // `Shared` to the next one's.
+    pub machine: Machine = Machine{ .. },
+}
+
+pub fn Shared.new() Shared {
+    return Shared{ cookies: cookies::Jar.new(), .. }
+}
+
+pub fn (s: mut Shared)->take_id() u32 {
+    let id: u32 = s.next_id
+    s.next_id += 1
+    return id
+}
+
+pub struct StorageArea {
+    pub origin: String,
+    // 0 for `localStorage`; for `sessionStorage` the tab, `page.options.tab`.
+    pub tab: u32 = 0,
+    pub items: Map<String, String> = Map<String, String>.new(),
+    // UTF-16 units of all keys and values, 0 while nobody counted.
+    pub units: usize = 0,
+}
+
+pub struct Permission {
+    pub origin: String,
+    pub name: String,
+}
+
+pub struct Geolocation {
+    pub latitude: f64,
+    pub longitude: f64,
+    pub accuracy: f64 = 0.0,
+}

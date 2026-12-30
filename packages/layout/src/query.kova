@@ -1,0 +1,480 @@
+// Where things are: rects of elements in the viewport, and the values of `offset*`, `client*` and
+// `scroll*`.
+//
+// Relative and sticky offsets, scrolling and transforms aren't in `Geometry`. They are added here,
+// on the way from a box up to the viewport, so that changing them asks for no layout.
+
+import css
+import dom
+import std
+
+pub const NO_QUAD: Quad = Quad{
+    p: [
+        Point{ x: 0.0, y: 0.0 },
+        Point{ x: 0.0, y: 0.0 },
+        Point{ x: 0.0, y: 0.0 },
+        Point{ x: 0.0, y: 0.0 },
+    ],
+}
+
+// The box that stands for an element or a text node, 0 when it has none.
+pub fn (l: Layout).box_of(node: dom::NodeId) BoxId {
+    if usize(node) < l.tree.by_node.len() {
+        return l.tree.by_node[usize(node)]
+    }
+    return 0
+}
+
+pub fn (l: Layout).scroll_of(b: BoxId) Offset {
+    let known: ?Offset = l.scrolls.get(l.tree.boxes[usize(b)].node)
+    if known != null {
+        return known
+    }
+    return Offset{ x: 0, y: 0 }
+}
+
+// The way from a box's own coordinates to those of an ancestor: a matrix after an offset in 1/64
+// px.
+struct Way implements std::Equality {
+    x: i32,
+    y: i32,
+    matrix: Matrix,
+    plain: bool,
+}
+
+fn (way: mut Way)->turn(by: Matrix) {
+    let moved: Matrix = Matrix.translate(f64(way.x) / 64.0, f64(way.y) / 64.0, 0.0)
+    if way.plain {
+        way.matrix = by * (moved)
+    } else {
+        way.matrix = by * (moved * (way.matrix))
+    }
+    way.x = 0
+    way.y = 0
+    way.plain = false
+}
+
+fn (way: Way).map(x: i32, y: i32, w: i32, h: i32) Quad {
+    if way.plain {
+        return Quad.of(f64(x + way.x) / 64.0, f64(y + way.y) / 64.0, f64(w) / 64.0, f64(h) / 64.0)
+    }
+    let inner: Quad = way.matrix.map_quad(
+        Quad.of(f64(x) / 64.0, f64(y) / 64.0, f64(w) / 64.0, f64(h) / 64.0),
+    )
+    return Matrix.translate(f64(way.x) / 64.0, f64(way.y) / 64.0, 0.0).map_quad(inner)
+}
+
+// A quad in px.
+fn (way: Way).map_quad(q: Quad) Quad {
+    return way.whole().map_quad(q)
+}
+
+fn (way: Way).whole() Matrix {
+    let last: Matrix = Matrix.translate(f64(way.x) / 64.0, f64(way.y) / 64.0, 0.0)
+    if way.plain {
+        return last
+    }
+    return last * way.matrix
+}
+
+// From the corner of the border box of `b`, a box with a geometry of its own, to the corner of
+// `top`'s, or to the viewport when `top` is 0.
+fn (l: Layout).way_up(b: BoxId, top: BoxId) Way {
+    let g: Geometry = l.work.geo[usize(b)]
+    return l.way_from(b, top, Rect{ x: 0, y: 0, w: g.w, h: g.h })
+}
+
+// The same for a part of `b`: `piece` tells which column it is in.
+fn (l: Layout).way_from(b: BoxId, top: BoxId, piece: Rect) Way {
+    var way = Way{ x: 0, y: 0, matrix: IDENTITY, plain: true }
+    let has_columns: bool = l.work.columns.len() > 0
+    var anchor: Rect = piece
+    var c: BoxId = b
+    for c != top && c != 0 && c != l.tree.root {
+        let g: Geometry = l.work.geo[usize(c)]
+        let s: BoxStyle = l.tree.style(c)
+        let own_transform: u32 = l.tree.transform_index(c)
+        if own_transform != 0 {
+            let m: Matrix = l.tree.transform_matrix(l.tree.transforms[usize(own_transform)], g)
+            if m != IDENTITY {
+                way->turn(m)
+            }
+        }
+        let at: Offset = l.place_of(c)
+        way.x += at.x
+        way.y += at.y
+        let up: BoxId = g.container
+        if has_columns {
+            if own_transform != 0 || l.tree.is_monolithic(c, l.tree.style(l.tree.parent(c)).wd) {
+                anchor = Rect{ x: 0, y: 0, w: g.w, h: g.h }
+            }
+            // Relative offsets count after the columns.
+            anchor = anchor.moved(g.x, g.y)
+            let line: ?Rect = l.line_around(c)
+            if line != null {
+                anchor = line
+            }
+            let by: Offset = l.work.column_shift(l.tree, up, c, b, anchor)
+            way.x += by.x
+            way.y += by.y
+            anchor = anchor.moved(by.x, by.y)
+        }
+        if l.tree.style(up).scroll_container && up != l.tree.root {
+            let by: Offset = l.scroll_of(up)
+            way.x -= by.x
+            way.y -= by.y
+        }
+        let holder: u32 = l.tree.transform_index(up)
+        if holder != 0 {
+            let d: TransformDef = l.tree.transforms[usize(holder)]
+            let hg: Geometry = l.work.geo[usize(up)]
+            if d.perspective >= 0.0 {
+                let ox: f64 = l.tree.length_f(d.perspective_x, f64(hg.w) / 64.0)
+                let oy: f64 = l.tree.length_f(d.perspective_y, f64(hg.h) / 64.0)
+                way->turn(
+                    Matrix.translate(ox, oy, 0.0)
+                    * (deep(f64(d.perspective)) * (Matrix.translate(-ox, -oy, 0.0))),
+                )
+            }
+            if !d.preserve_3d && !way.plain {
+                way.matrix = way.matrix.flat()
+            }
+        } else if !way.plain {
+            way.matrix = way.matrix.flat()
+        }
+        if up == l.tree.root && s.position != css::Position.Fixed {
+            let by: Offset = l.scroll_of(up)
+            way.x -= by.x
+            way.y -= by.y
+        }
+        c = up
+    }
+    return way
+}
+
+// Inline boxes that aren't atomic aren't transformed.
+fn (t: Tree).transform_index(b: BoxId) u32 {
+    if b == 0 {
+        return 0
+    }
+    let index: u32 = t.style(b).transform
+    if (
+        index == 0
+        || t.kind(b) == BoxKind.Inline
+        || t.part(b) == Part.Anonymous
+        || (t.part(b) == Part.BlockInInline)
+    ) {
+        return 0
+    }
+    return index
+}
+
+// The line that a box stands on as if it were a letter, whose column is the box's too.
+fn (l: Layout).line_around(b: BoxId) ?Rect {
+    let at: u32 = l.work.first_fragment[usize(b)]
+    let root: BoxId = l.work.geo[usize(b)].container
+    if at == 0 || !l.tree.has(b, INLINE_LEVEL) || l.tree.boxes[usize(root)].lines == 0 {
+        return null
+    }
+    let set: LineSet = l.line_set(root)
+    if usize(at) >= set.fragments.len() || set.fragments[usize(at)].box != b {
+        return null
+    }
+    let line: Line = set.lines[usize(set.fragments[usize(at)].line)]
+    return Rect{ x: line.x, y: line.y, w: line.w, h: line.h }
+}
+
+// A fragment, and the line it is on: columns cut between lines, but through the blocks that stand
+// in inline boxes.
+struct Shard implements std::Equality {
+    rect: Rect,
+    line: Rect,
+    is_cut: bool,
+    // It stands at the end of a column, not at the start of the next one.
+    at_end: bool,
+}
+
+fn (line: Line).shard(f: Fragment) Shard {
+    return Shard{
+        rect: f.rect(),
+        line: Rect{ x: line.x, y: line.y, w: line.w, h: line.h },
+        is_cut: (line.flags & LINE_BLOCK) != 0,
+        at_end: (line.flags & LINE_AT_COLUMN_END) != 0,
+    }
+}
+
+// A rect of `b` as the columns around it cut it.
+fn (l: Layout).slices(b: BoxId, rect: Rect) List<Rect> {
+    let w: Work = l.work
+    var out = List<Rect>.new()
+    if w.columns.len() > 0 {
+        var dx: i32 = 0
+        var dy: i32 = 0
+        var c: BoxId = b
+        for c != 0 && c != l.tree.root {
+            if (
+                l.tree.transform_index(c) != 0
+                || l.tree.is_monolithic(c, l.tree.style(l.tree.parent(c)).wd)
+            ) {
+                break
+            }
+            let at: Geometry = w.geo[usize(c)]
+            dx += at.x
+            dy += at.y
+            let up: BoxId = at.container
+            let flow: ?ColumnFlow = w.column_flow(l.tree, up)
+            if flow != null && !l.tree.is_out_of_flow(c) {
+                let end: ?i32 = flow.reach.get(b)
+                if end != null && end < 0 {
+                    break
+                }
+                var cuts = List<Rect>.new()
+                flow.slice(rect.moved(dx, dy), mut cuts)
+                for one in cuts {
+                    out->push(flow.without_gap(b, one).moved(-dx, -dy))
+                }
+                return out
+            }
+            c = up
+        }
+    }
+    out->push(rect)
+    return out
+}
+
+// The pieces without height of a box whose contents go on in more columns than the box. `last` is
+// its last piece with one.
+fn (l: Layout).empty_pieces(b: BoxId, last: Rect) List<Rect> {
+    let w: Work = l.work
+    var out = List<Rect>.new()
+    var dx: i32 = 0
+    var dy: i32 = 0
+    var c: BoxId = b
+    for c != 0 && c != l.tree.root {
+        let at: Geometry = w.geo[usize(c)]
+        dx += at.x
+        dy += at.y
+        let up: BoxId = at.container
+        let flow: ?ColumnFlow = w.column_flow(l.tree, up)
+        if flow != null {
+            let end: ?i32 = flow.reach.get(b)
+            if end != null {
+                for one in flow.starts_after(last.moved(dx, dy), end) {
+                    out->push(one.moved(-dx, -dy))
+                }
+            }
+            return out
+        }
+        c = up
+    }
+    return out
+}
+
+// The fragments an inline box or a text has, as rects from the corner of its lines' block. An
+// inline box that made none is where its contents are. `with_signs`: also the hyphens and ellipses
+// that stand for it, which the text itself doesn't count.
+fn (l: Layout).append_fragments(b: BoxId, set: LineSet, with_signs: bool, out: mut List<Shard>) {
+    var at: u32 = l.work.first_fragment[usize(b)]
+    if at != 0 {
+        for at != 0 {
+            let f: Fragment = set.fragments[usize(at)]
+            let line: Line = set.lines[usize(f.line)]
+            out->push(line.shard(f))
+            if with_signs && (f.next == 0 || set.fragments[usize(f.next)].line != f.line) {
+                for i in (usize(at) + 1)..<usize(line.end) {
+                    let sign: Fragment = set.fragments[i]
+                    let is_sign: bool = (
+                        sign.kind == FragmentKind.Hyphen || sign.kind == FragmentKind.Ellipsis
+                    )
+                    if is_sign && sign.box == b {
+                        out->push(line.shard(sign))
+                    }
+                }
+            }
+            at = f.next
+        }
+        return
+    }
+    if l.tree.kind(b) != BoxKind.Inline {
+        return
+    }
+    var c: BoxId = l.tree.first(b)
+    for c != 0 {
+        if !l.tree.is_out_of_flow(c) && !l.tree.is_floating(c) {
+            let kind: BoxKind = l.tree.kind(c)
+            if kind == BoxKind.Text || kind == BoxKind.Inline || kind == BoxKind.Break {
+                l.append_fragments(c, set, true, mut out)
+            } else if kind != BoxKind.WordBreak {
+                let g: Geometry = l.work.geo[usize(c)]
+                let rect = Rect{ x: g.x, y: g.y, w: g.w, h: g.h }
+                out->push(
+                    Shard{
+                        rect: rect,
+                        line: rect,
+                        is_cut: false,
+                        at_end: l.work.is_at_column_end(l.tree, c),
+                    },
+                )
+            }
+        }
+        c = l.tree.next(c)
+    }
+}
+
+pub fn (l: Layout).line_set(root: BoxId) LineSet in l {
+    return l.work.lines[usize(l.tree.boxes[usize(root)].lines)]
+}
+
+// The quads of a box in the viewport: `getClientRects` before their bounds are taken.
+pub fn (l: Layout).append_quads(b: BoxId, out: mut List<Quad>) {
+    let letter: BoxId = l.tree.letter_of(b)
+    if letter != 0 {
+        l.append_quads(letter, mut out)
+    }
+    let kind: BoxKind = l.tree.kind(b)
+    if kind == BoxKind.Inline || kind == BoxKind.Text || kind == BoxKind.Break {
+        let root: BoxId = l.tree.line_root(l.tree.parent(b))
+        var shards = List<Shard>.new()
+        if l.work.is_laid_out(root) && l.tree.boxes[usize(root)].lines != 0 {
+            l.append_fragments(b, l.line_set(root), kind == BoxKind.Break, mut shards)
+        }
+        if shards.len() == 0 && kind == BoxKind.Inline {
+            shards->push(Shard{ rect: NO_RECT, line: NO_RECT, is_cut: false, at_end: false })
+        }
+        let way: Way = l.way_up(root, 0)
+        let start: BoxId
+        if kind == BoxKind.Inline {
+            start = b
+        } else {
+            start = l.tree.parent(b)
+        }
+        let by: Offset = l.inline_shift(start)
+        for one in shards {
+            if l.work.columns.len() == 0 {
+                let r: Rect = one.rect
+                out->push(way.map(r.x + by.x, r.y + by.y, r.w, r.h))
+                continue
+            }
+            if kind == BoxKind.Break {
+                out->push(l.break_quad(root, one, by))
+                continue
+            }
+            var cuts = List<Rect>.new()
+            if one.is_cut && !one.at_end {
+                cuts = l.slices(root, one.rect)
+            } else {
+                cuts->push(one.rect)
+            }
+            for r in cuts {
+                let from: Rect
+                if one.at_end {
+                    from = one.line.before(l.tree.style(root).wd)
+                } else if one.is_cut {
+                    from = r
+                } else {
+                    from = one.line
+                }
+                out->push(l.way_from(root, 0, from).map(r.x + by.x, r.y + by.y, r.w, r.h))
+            }
+        }
+        return
+    }
+    let g: Geometry = l.work.geo[usize(b)]
+    if l.work.columns.len() == 0 {
+        out->push(l.way_up(b, 0).map(0, 0, g.w, g.h))
+        return
+    }
+    let pieces: List<Rect> = l.slices(b, Rect{ x: 0, y: 0, w: g.w, h: g.h })
+    for r in pieces {
+        out->push(l.way_from(b, 0, r).map(r.x, r.y, r.w, r.h))
+    }
+    for r in l.empty_pieces(b, pieces[pieces.len() - 1]) {
+        out->push(l.way_from(b, 0, r).map(r.x, r.y, r.w, r.h))
+    }
+}
+
+// Of a `<br>` in columns Blink tells where it is in its column's piece of the block, but counts
+// from the block's first piece.
+fn (l: Layout).break_quad(root: BoxId, one: Shard, by: Offset) Quad {
+    let g: Geometry = l.work.geo[usize(root)]
+    let pieces: List<Rect> = l.slices(root, Rect{ x: 0, y: 0, w: g.w, h: g.h })
+    let first: Rect = pieces[0]
+    var mine: Rect = first
+    for piece in pieces {
+        if !one.line.intersected(piece).is_empty() {
+            mine = piece
+            break
+        }
+    }
+    let r: Rect = one.rect.moved(first.x - mine.x + by.x, first.y - mine.y + by.y)
+    return l.way_from(root, 0, first).map(r.x, r.y, r.w, r.h)
+}
+
+// Whether `b` has a geometry: boxes that take no part have none.
+pub fn (w: Work).is_laid_out(b: BoxId) bool {
+    return usize(b) < w.slot_of.len() && w.slots[usize(w.slot_of[usize(b)])].done
+}
+
+// `getClientRects()`
+pub fn (l: Layout).client_rects(node: dom::NodeId) List<Bounds> {
+    var quads = List<Quad>.new()
+    let b: BoxId = l.box_of(node)
+    if b != 0 {
+        l.append_quads(b, mut quads)
+    }
+    var out = List<Bounds>.new()
+    for q in quads {
+        out->push(q.bounds())
+    }
+    return out
+}
+
+// `getBoundingClientRect()`
+pub fn (l: Layout).bounding_rect(node: dom::NodeId) Bounds {
+    let rects: List<Bounds> = l.client_rects(node)
+    var out: Bounds = NO_BOUNDS
+    for r in rects {
+        if out.w == 0.0 || out.h == 0.0 {
+            out = r
+        } else if r.w != 0.0 && r.h != 0.0 {
+            out = out.joined(r)
+        }
+    }
+    return out
+}
+
+// The box tree with its geometry, for eyes.
+pub fn (l: Layout).append_tree(out: mut String) {
+    l.append_branch(l.tree.root, 0, mut out)
+}
+
+fn (l: Layout).append_branch(b: BoxId, depth: u32, out: mut String) {
+    for _ in 0..<depth {
+        out->append("  ")
+    }
+    let n: BoxNode = l.tree.boxes[usize(b)]
+    let g: Geometry = l.work.geo[usize(b)]
+    out->append("${b} ${n.kind}")
+    if n.part != Part.Main {
+        out->append(" ${n.part}")
+    }
+    out->append(
+        " node ${n.node} at ${px_of(g.x)} ${px_of(g.y)} size ${px_of(g.w)} ${px_of(g.h)} in ${g.container}\n",
+    )
+    if n.lines != 0 && l.work.is_laid_out(b) {
+        let set: LineSet = l.work.lines[usize(n.lines)]
+        for f in set.fragments {
+            for _ in 0..<(depth + 1) {
+                out->append("  ")
+            }
+            out->append(
+                "- line ${f.line} box ${f.box} bytes ${f.start} to ${f.end} at ${px_of(f.x)} ${px_of(f.y)} size ${px_of(f.w)} ${px_of(f.h)}\n",
+            )
+        }
+    }
+    var c: BoxId = n.first
+    for c != 0 {
+        l.append_branch(c, depth + 1, mut out)
+        c = l.tree.next(c)
+    }
+}

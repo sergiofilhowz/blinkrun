@@ -1,0 +1,9 @@
+normalize	[\"DIV\",1,\"DIV\",1,1]
+more	[[\"DIV\",0,\"DIV\",1],[\"#text\",1,\"#text\",2],[\"#text\",1,\"DIV\",1]]
+points	[\"w\",\"SPAN\",\"b\",\"w\",\"HTML\"]
+svgHref	[1,1]
+svgXlink	[1,1]
+svgXlinkPrefix	[1,1]
+svgText	[1,0]
+refreshShadow	1
+refresh	2

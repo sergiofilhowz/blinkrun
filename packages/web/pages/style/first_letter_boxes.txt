@@ -1,0 +1,77 @@
+q	900 normal rgb(0, 255, 0) 32px normal
+q none	900 normal rgb(0, 255, 0) 32px normal
+q before	900 normal rgb(0, 128, 128) 32px normal
+no-open	700 normal rgb(255, 0, 0) 40px normal
+open quote	400 normal rgb(0, 128, 128) 32px normal
+quote text	400 normal rgb(0, 128, 128) 32px normal
+attr	400 normal rgb(0, 128, 128) 32px normal
+counter a	400 normal rgb(0, 128, 128) 32px normal
+counter mark	400 normal rgb(0, 128, 128) 32px normal
+img a	400 normal rgb(0, 0, 0) 32px normal
+a img	400 normal rgb(0, 0, 0) 32px normal
+space	700 normal rgb(255, 0, 0) 40px normal
+before none	700 normal rgb(255, 0, 0) 40px normal
+before abs	700 normal rgb(255, 0, 0) 40px normal
+before ib	400 normal rgb(0, 0, 0) 32px normal
+before empty block	400 normal rgb(0, 0, 0) 32px normal
+before empty table	400 normal rgb(0, 0, 0) 32px normal
+before contents	400 normal rgb(0, 128, 128) 32px normal
+b after	700 normal rgb(0, 128, 128) 40px normal
+p before	400 normal rgb(0, 128, 128) 32px normal
+p before own	400 normal rgb(0, 0, 0) 32px normal
+li marker	700 normal rgb(255, 0, 0) 40px normal
+li marker inside	700 normal rgb(255, 0, 0) 40px normal
+summary	700 normal rgb(255, 0, 0) 40px normal
+details	900 normal rgb(0, 255, 0) 32px normal
+details none	400 normal rgb(0, 0, 0) 32px normal
+fl nested	900 italic rgb(0, 128, 128) 32px normal
+fl nested b	700 italic rgb(255, 0, 0) 40px normal
+fl both	400 normal rgb(0, 0, 0) 32px 9px
+fl before	900 italic rgb(0, 128, 128) 32px normal
+fl deep	400 italic rgb(0, 128, 128) 120px normal
+fl outer	400 italic rgb(0, 128, 128) 32px normal
+fl outer b	700 italic rgb(255, 0, 0) 40px normal
+fl own	400 normal rgb(0, 128, 128) 32px 16px
+security	400 normal rgb(0, 0, 0) 32px normal
+own security	400 normal rgb(0, 0, 0) 32px normal
+relative	700 normal rgb(255, 0, 0) 40px normal
+sticky	700 normal rgb(255, 0, 0) 40px normal
+fixed	400 italic rgb(0, 0, 255) 32px 3px
+pre-wrap	700 normal rgb(255, 0, 0) 40px normal
+break-spaces	400 normal rgb(0, 0, 0) 32px normal
+preserve-breaks	400 normal rgb(0, 0, 0) 32px normal
+tab	700 normal rgb(255, 0, 0) 40px normal
+em space	700 normal rgb(255, 0, 0) 40px normal
+ideographic	700 normal rgb(255, 0, 0) 40px normal
+ls	700 normal rgb(255, 0, 0) 40px normal
+symbol	700 normal rgb(255, 0, 0) 40px normal
+dash	700 normal rgb(255, 0, 0) 40px normal
+quote end	400 normal rgb(0, 0, 0) 32px normal
+mark space b	400 normal rgb(0, 0, 0) 32px normal
+mark mark	700 normal rgb(255, 0, 0) 40px normal
+mark img	400 normal rgb(0, 0, 0) 32px normal
+mark end	400 normal rgb(0, 0, 0) 32px normal
+mark br	400 normal rgb(0, 0, 0) 32px normal
+display ruby	900 normal rgb(0, 255, 0) 32px normal
+ruby rt	900 normal rgb(0, 255, 0) 16px normal
+math	400 normal rgb(0, 0, 0) 32px normal
+run	700 normal rgb(255, 0, 0) 40px normal
+span list-item	700 normal rgb(255, 0, 0) 40px normal
+span cell	400 normal rgb(0, 0, 0) 32px normal
+inline list-item	700 normal rgb(255, 0, 0) 40px normal
+audio	700 normal rgb(255, 0, 0) 40px normal
+audio c	400 normal rgb(0, 0, 0) 32px normal
+object	400 normal rgb(0, 0, 0) 32px normal
+meter	400 normal rgb(0, 0, 0) 32px normal
+select	400 normal rgb(0, 0, 0) 32px normal
+textarea	400 normal rgb(0, 0, 0) 32px normal
+label	900 normal rgb(0, 255, 0) 32px normal
+canvas	400 normal rgb(0, 0, 0) 32px normal
+video	400 normal rgb(0, 0, 0) 32px normal
+content img	400 normal rgb(0, 0, 0) 32px normal
+contain	900 normal rgb(0, 255, 0) 32px normal
+cv hidden	400 normal rgb(0, 0, 0) 32px normal
+cv self	400 normal rgb(0, 0, 0) 32px normal
+anim	700 normal rgb(255, 0, 0) 40px normal
+anim n	0 0
+api	700 normal rgb(128, 128, 128) 40px normal ::first-letter

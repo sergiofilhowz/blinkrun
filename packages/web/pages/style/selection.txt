@@ -1,0 +1,19 @@
+own ::selection	color background-color text-decoration-line text-decoration-style text-decoration-color text-decoration-thickness text-underline-offset text-shadow -webkit-text-fill-color=rgb(1, 2, 3) -webkit-text-stroke-color=rgb(1, 2, 3) fill stroke stroke-width outline-color=rgb(1, 2, 3) border-top-color=rgb(1, 2, 3) caret-color=rgb(1, 2, 3) text-emphasis-color text-decoration-skip-ink --x -webkit-text-decorations-in-effect
+below ::selection	color background-color font-weight text-decoration-line text-decoration-style text-decoration-color text-decoration-thickness text-underline-offset text-shadow fill stroke stroke-width text-emphasis-color text-decoration-skip-ink -webkit-text-decorations-in-effect
+nocolor	rgb(0, 0, 0) | rgb(1, 2, 3) | none | 16px | none\nrgb(9, 9, 9) | rgb(1, 2, 3) | none | 20px | none\nrgb(9, 9, 9) | rgb(1, 2, 3) | none | 20px | none
+color	rgb(1, 2, 3) | rgba(0, 0, 0, 0) | none | 16px | none\nrgb(1, 2, 3) | rgb(7, 7, 7) | none | 20px | none\nrgb(1, 2, 3) | rgb(7, 7, 7) | none | 20px | none
+inherit	rgb(1, 2, 3) | rgb(4, 4, 4) | none | 16px | none\nrgb(1, 2, 3) | rgb(4, 4, 4) | none | 20px | none\nrgb(1, 2, 3) | rgb(4, 4, 4) | none | 20px | none
+initial	rgb(1, 2, 3) | rgb(4, 4, 4) | none | 16px | none\nrgb(0, 0, 0) | rgba(0, 0, 0, 0) | none | 20px | none\nrgb(0, 0, 0) | rgba(0, 0, 0, 0) | none | 20px | none
+unset	rgb(1, 2, 3) | rgb(4, 4, 4) | none | 16px | none\nrgb(1, 2, 3) | rgb(4, 4, 4) | none | 20px | none\nrgb(1, 2, 3) | rgb(4, 4, 4) | none | 20px | none
+revert	rgb(1, 2, 3) | rgb(4, 4, 4) | none | 16px | none\nrgb(1, 2, 3) | rgb(4, 4, 4) | none | 20px | none\nrgb(1, 2, 3) | rgb(4, 4, 4) | none | 20px | none
+current	rgb(5, 5, 5) | rgb(5, 5, 5) | none | 16px | none\nrgb(9, 9, 9) | rgb(9, 9, 9) | none | 20px | none\nrgb(9, 9, 9) | rgb(9, 9, 9) | none | 20px | none
+em	rgb(0, 0, 0) | rgba(0, 0, 0, 0) | none | 16px | rgb(255, 0, 0) 1px 1px 16px\nrgb(9, 9, 9) | rgba(0, 0, 0, 0) | none | 20px | rgb(255, 0, 0) 1px 1px 16px\nrgb(9, 9, 9) | rgba(0, 0, 0, 0) | none | 20px | rgb(255, 0, 0) 1px 1px 16px
+vars	rgb(4, 0, 0) | rgba(0, 0, 0, 0) | none | 16px | none\nrgb(4, 0, 0) | rgb(8, 1, 1) | none | 20px | none\nrgb(4, 0, 0) | rgb(8, 1, 1) | none | 20px | none
+important	rgb(1, 2, 3) | rgba(0, 0, 0, 0) | none | 16px | none\nrgb(3, 2, 1) | rgba(0, 0, 0, 0) | none | 20px | none\nrgb(3, 2, 1) | rgba(0, 0, 0, 0) | none | 20px | none
+universal	rgb(1, 2, 3) | rgba(0, 0, 0, 0) | none | 16px | none\nrgb(1, 2, 3) | rgba(0, 0, 0, 0) | none | 20px | none\nrgb(1, 2, 3) | rgba(0, 0, 0, 0) | none | 20px | none
+above	rgb(1, 2, 3) | rgba(0, 0, 0, 0) | none | 16px | none\nrgb(1, 2, 3) | rgba(0, 0, 0, 0) | none | 20px | none\nrgb(1, 2, 3) | rgba(0, 0, 0, 0) | none | 20px | none
+root	rgb(1, 2, 3) | rgb(1, 1, 1) | none | 16px | none\nrgb(1, 2, 3) | rgb(1, 1, 1) | none | 20px | none\nrgb(1, 2, 3) | rgb(1, 1, 1) | none | 20px | none
+first	rgb(1, 2, 3) | rgba(0, 0, 0, 0) | none | 16px | none\nrgb(1, 2, 3) | rgba(0, 0, 0, 0) | none | 20px | none\nrgb(1, 2, 3) | rgba(0, 0, 0, 0) | none | 20px | none
+classed	rgb(3, 2, 1) | rgba(0, 0, 0, 0) | none | 16px | none\nrgb(3, 2, 1) | rgba(0, 0, 0, 0) | none | 20px | none\nrgb(3, 2, 1) | rgba(0, 0, 0, 0) | none | 20px | none
+gone	rgb(0, 0, 0) | rgba(0, 0, 0, 0) | none | 16px | none\nrgb(9, 9, 9) | rgba(0, 0, 0, 0) | none | 20px | none\nrgb(9, 9, 9) | rgba(0, 0, 0, 0) | none | 20px | none
+hidden	rgb(0, 0, 0) | rgb(8, 8, 8) | none | 16px | none\nrgb(9, 9, 9) | rgb(8, 8, 8) | none | 20px | none\nrgb(9, 9, 9) | rgb(8, 8, 8) | none | 20px | none

@@ -1,0 +1,579 @@
+import std::testing
+
+// Runs scripts in a realm without built-ins; what they give `log` is compared.
+fn logged(source: String, kind: Kind) String {
+    var vm: Vm = small_realm()
+    var h: TestHost = TestHost.new()
+    let g: Value = vm.global()
+    vm->method(g, "log", HOST_NATIVES, 1)
+    vm->method(g, "context", HOST_NATIVES + 1, 0)
+    vm->method(g, "enter", HOST_NATIVES + 2, 1)
+    vm->method(g, "clone", HOST_NATIVES + 3, 1)
+    vm->method(g, "inspect", HOST_NATIVES + 4, 1)
+    vm->method(g, "node", HOST_NATIVES + 6, 1)
+    vm->set_describer(HOST_NATIVES + 5)
+    vm->method(g, "list", HOST_NATIVES + 7, 0)
+    vm->method(g, "proxy", HOST_NATIVES + 9, 2)
+    vm->method(g, "run", HOST_NATIVES + 11, 1)
+    // What `Symbol.iterator` is where there is a `Symbol`.
+    let name: Key = vm->key("iterator")
+    let symbol: Value = vm->key_value(Key.atom(SYM_ITERATOR))
+    vm->define(g, name, symbol, PLAIN)
+    let options = Options{ kind: kind, .. }
+    let code: Code!SyntaxError = compile(source, "test.js", options)
+    if code.error != null {
+        return "SyntaxError: ${code.error.message}"
+    }
+    let r: Value!Thrown
+    if kind == Kind.Module {
+        let m: u32 = vm->add_module(code, "test.js")
+        r = vm->evaluate_module(mut h, m)
+    } else {
+        r = vm->run_script(mut h, code)
+    }
+    if r.error == null {
+        let jobs: !Thrown = vm->run_jobs(mut h)
+        if jobs.error != null {
+            h.log->push("a job threw")
+        }
+    } else {
+        let e: Value = vm->take_exception()
+        let key: Key = vm->key("stack")
+        let text: Value!Thrown = vm->get(mut h, e, key)
+        if text.error == null && text.is_string() {
+            h.log->push(vm.show(text))
+        } else {
+            h.log->push("threw ${vm.show(e)}")
+        }
+    }
+    vm->collect(mut h)
+    return h.log.join(" ")
+}
+
+fn expect_log(source: String, wanted: String) {
+    let found: String = logged(source, Kind.Script)
+    if found != wanted {
+        panic("${source}\n  gave ${found}\n  not ${wanted}")
+    }
+}
+
+test "scripts run" {
+    expect_log("log(1 + 2)", "3")
+    expect_log("function f(n) { return n < 2 ? n : f(n - 1) + f(n - 2) } log(f(15))", "610")
+    expect_log("var o = {a: 1, get b() { return this.a + 1 }}; o.a = 5; log(o.b)", "6")
+    expect_log("let s = ''; for (let i = 0; i < 3; i++) s += i; log(s)", "012")
+    expect_log("class A { #x = 2; get x() { return this.#x } } log(new A().x)", "2")
+    expect_log(
+        "class A { m() { return 1 } } class B extends A { m() { return super.m() + 1 } } log(new B().m())",
+        "2",
+    )
+    expect_log(
+        "try { null.x } catch (e) { log(e.message) }",
+        "Cannot read properties of null (reading 'x')",
+    )
+    expect_log("label: for (;;) { for (;;) break label } log('out')", "out")
+    expect_log("log(2n ** 70n)", "1180591620717411303424")
+    expect_log("with ({w: 4}) log(w)", "4")
+}
+
+test "async functions wait" {
+    expect_log("async function f() { log(1); await null; log(3) } f(); log(2)", "1 2 3")
+    expect_log(
+        "(async () => { try { await (async () => { throw 7 })() } catch (e) { log(e) } })()",
+        "7",
+    )
+}
+
+test "a module runs with its imports undefined to nobody else" {
+    let found: String = logged(
+        "export let a = 1; log(a); await null; log(typeof this)",
+        Kind.Module,
+    )
+    if found != "1 undefined" {
+        panic("it gave ${found}")
+    }
+}
+
+test "deep recursion throws" {
+    expect_log(
+        "function f() { return f() + 1 } try { f() } catch (e) { log(e.message) }",
+        "Maximum call stack size exceeded",
+    )
+}
+
+test "a trace has V8's form" {
+    expect_log(
+        "function f() {\n  throw new_error }\nf()",
+        "\"Error: new_error is not defined\n    at f (test.js:2:3)\n    at test.js:3:1\"",
+    )
+}
+
+test "an error stands where V8 says" {
+    // The column of each, as Node has it.
+    let scripts: [_]String = [
+        "missing()",
+        "let a = 1 + missing()",
+        "let a = 1 + missing",
+        "let a = [1, missing()]",
+        "let o = {}; o.a(1, missing())",
+        "let x = 1; x + missing",
+        "let x = 1; x += missing",
+        "1, missing",
+        "if (1 + missing()) ;",
+        "for (let i = 0; i < missing(); i++) ;",
+        "tdz = 1; let tdz",
+        "const c = 1; c = 2",
+        "const c = 1; c++",
+        "let u; u.a += 1",
+        "let u; let {a: b} = u",
+        "let o = {}; let [a] = o",
+        "class A extends missing {}",
+        "throw 1 + missing()",
+        "let o = {}; o.f()",
+        "let o = {}; 1 + o.f.g()",
+    ]
+    let columns: [_]u32 = [1, 9, 13, 9, 15, 16, 17, 4, 1, 19, 5, 16, 15, 8, 16, 23, 17, 1, 15, 21]
+    for i in 0..<scripts.len() {
+        var vm: Vm = small_realm()
+        var h: TestHost = TestHost.new()
+        let code: Code = try compile("{ ${scripts[i]} }", "x.js", Options{ .. })
+        testing::expect(vm->run_script(mut h, code).error == Thrown.Exception)
+        let e: Value = vm->take_exception()
+        let key: Key = vm->key("stack")
+        let text: Value = try vm->get(mut h, e, key)
+        let stack: String = vm.show(text)
+        if !stack.contains("x.js:1:${columns[i] + 2}\"") {
+            panic("${scripts[i]}: ${stack}")
+        }
+    }
+}
+
+// Where the exception of a script that nothing catches was thrown.
+fn thrown_at(source: String, options: Options) String {
+    var vm: Vm = small_realm()
+    var h: TestHost = TestHost.new()
+    let code: Code!SyntaxError = compile(source, "x.js", options)
+    if code.error != null {
+        return "${code.error.message} ${code.error.line}:${code.error.column}"
+    }
+    let r: Value!Thrown = vm->run_script(mut h, code)
+    let place: ?Place = vm.thrown_place()
+    if r.error == null || place == null {
+        return "nowhere"
+    }
+    return "${place.url}:${place.line}:${place.column}"
+}
+
+test "values without a stack have a place too" {
+    // As Node has them.
+    let scripts: [_]String = [
+        "throw 7",
+        "\n  throw { stack: 's' }",
+        "function f() { throw 7 }\nf()",
+        "try { throw 7 } catch (e) { throw e }",
+        "try { throw 7 } finally { 1 }",
+        "try { throw 7 } finally { throw 8 }",
+        "try { throw 7 } finally { try { 1 } catch { } }",
+        "let o = { get a() { throw 7 } }; o.a",
+        "null.x",
+    ]
+    let places: [_]String = ["1:1", "2:3", "1:16", "1:29", "1:7", "1:27", "1:7", "1:21", "1:6"]
+    for i in 0..<scripts.len() {
+        let found: String = thrown_at(scripts[i], Options{ .. })
+        if found != "x.js:${places[i]}" {
+            panic("${scripts[i]}: ${found}")
+        }
+    }
+    testing::expect(thrown_at("1", Options{ .. }) == "nowhere")
+}
+
+test "a line of the host before a text doesn't count" {
+    let options = Options{ first_line: 0, .. }
+    testing::expect(thrown_at("(function f() {\nthrow 7\n})()", options) == "x.js:1:1")
+    testing::expect(
+        thrown_at("(function f() {\n  1 +\n})()", options) == "Unexpected token '}' 2:1",
+    )
+    let far = Options{ first_line: 40, .. }
+    testing::expect(thrown_at("\n null.x", far) == "x.js:41:7")
+}
+
+test "a script without a name is called anonymous in a trace" {
+    var vm: Vm = small_realm()
+    var h: TestHost = TestHost.new()
+    let code: Code = try compile("(function f() { null.x })()", "", Options{ .. })
+    testing::expect(vm->run_script(mut h, code).error == Thrown.Exception)
+    let e: Value = vm->take_exception()
+    let key: Key = vm->key("stack")
+    let text: Value = try vm->get(mut h, e, key)
+    let stack: String = vm.show(text)
+    testing::expect(stack.contains("at f (<anonymous>:1:22)"))
+    testing::expect(stack.contains("at <anonymous>:1:26"))
+}
+
+test "a module without a top-level await is done at once" {
+    for source in ["export let a = 1", "export let a = await 1"] {
+        var vm: Vm = small_realm()
+        var h: TestHost = TestHost.new()
+        let code: Code = try compile(source, "m.js", Options{ kind: Kind.Module, .. })
+        let m: u32 = vm->add_module(code, "m.js")
+        let p: Value = try vm->evaluate_module(mut h, m)
+        let waits: bool = source.contains("await")
+        testing::expect((vm.promise_state(p) == PromiseState.Pending) == waits)
+        try vm->run_jobs(mut h)
+        testing::expect(vm.promise_state(p) == PromiseState.Fulfilled)
+    }
+}
+
+test "functions in the head of a loop reach the variables around it" {
+    expect_log(
+        "function own(t) { return { [t]: 1 } }\nfunction h(t) { let z = 'z'; for (const x in ((s) => own(t))()) { const f = () => x; log(f()) } } h('x')",
+        "x",
+    )
+}
+
+test "a derived class without a constructor keeps `this` over what its fields call" {
+    expect_log(
+        "function F() {} class C extends F { h = F(); m() {} } class D extends C { constructor() { super(); log(typeof this.m) } } new D()",
+        "function",
+    )
+}
+
+test "errors say what the source calls, in the words of V8" {
+    let head: String = "var o = { a: {}, u: undefined }, u, i = 3; function f() {}\nvar runs = ["
+    let tail: String = "]; for (var k = 0; k < runs.length; k++) try { runs[k]() } catch (e) { log(e.message) }"
+    let runs: List<String> = List<String>.from([
+        "() => u()",
+        "() => o.a.x()",
+        "() => o.a[i]()",
+        "() => o['b c']()",
+        "() => f()()",
+        "() => o?.a.x()",
+        "() => (i + 1)()",
+        "() => (typeof i)()",
+        "() => new o.a()",
+        "() => new Date1.x()",
+        "() => { for (const x of i) {} }",
+        "() => { for (const x of f()) {} }",
+        "() => [...o.u]",
+        "() => { const [a] = u }",
+        "() => { const { a } = f() }",
+        "() => { const { a: { b } } = o.a }",
+        "() => o.u.v",
+    ])
+    let wanted: List<String> = List<String>.from([
+        "u is not a function",
+        "o.a.x is not a function",
+        "o.a[i] is not a function",
+        "o.b c is not a function",
+        "f(...) is not a function",
+        "o?.a.x is not a function",
+        "(i + 1) is not a function",
+        "(typeof i) is not a function",
+        "o.a is not a constructor",
+        "Date1 is not defined",
+        "i is not iterable",
+        "f is not a function or its return value is not iterable",
+        "o.u is not iterable",
+        "u is not iterable",
+        "Cannot destructure property 'a' of 'f(...)' as it is undefined.",
+        "Cannot read properties of undefined (reading 'b')",
+        "Cannot read properties of undefined (reading 'v')",
+    ])
+    expect_log("${head}${runs.join(", ")}${tail}", wanted.join(" "))
+}
+
+test "values show as Chromium's console shows them" {
+    let shown: [_][2]String = [
+        ["-0", "0"],
+        ["'text'", "text"],
+        [
+            "({a: 1, b: 'x', c: null, f() {}, get d() { return 1 }, set e(v) {}, 7: [1, 2]})",
+            "{7: Array(2), a: 1, b: x, c: null, f: , d: undefined}",
+        ],
+        ["({a: 1, b: 2, c: 3, d: 4, e: 5, f: 6})", "{a: 1, b: 2, c: 3, d: 4, e: 5}"],
+        ["[1, , 'x', -0, , , {}, class {}, , ]", "[1, empty, x, -0, empty x 2, Object, ]"],
+        ["new (class A { x = 1 })", "A"],
+        ["() => 1", "() => 1"],
+        ["['a'.b, null]", "[undefined, null]"],
+    ]
+    for x in shown {
+        expect_log("log(inspect((() => { return ${x[0]} })()))", x[1])
+    }
+}
+
+test "the host names its objects within values" {
+    let shown: [_][2]String = [
+        ["[node(7), {}]", "[div#7, Object]"],
+        ["({n: node(7), m: [node(8)]})", "{n: div#7, m: Array(1)}"],
+        ["node(7)", "div#7"],
+        // It fails for the first and doesn't know the second.
+        ["[node(1), node(2), node(3)]", "[Object, Object, div#3]"],
+        ["({__proto__: node(7)})", "{}"],
+    ]
+    for x in shown {
+        expect_log("log(inspect(${x[0]}))", x[1])
+    }
+    // The error of the describer is nobody else's.
+    expect_log(
+        "inspect(node(1)); try { null.x } catch (e) { log(e.message) }",
+        "Cannot read properties of null (reading 'x')",
+    )
+}
+
+test "exotic objects refuse as the code around asks for" {
+    let told = "function t(f) { try { return f() } catch (e) { return e.message } } let l = list(); "
+    let shown: [_][2]String = [
+        ["log(t(() => l[0] = 5)); log(l[0])", "5 0"],
+        ["log(t(() => delete l[0]))", "false"],
+        ["log(t(() => { 'use strict'; l[0] = 5 }))", "no setter"],
+        ["log(t(() => { 'use strict'; delete l.mine }))", "no deleter"],
+        // The code that runs decides, not who called it.
+        [
+            "log(t(() => { 'use strict'; return t(new_sloppy) })); function new_sloppy() { return l[0] = 6 }",
+            "6",
+        ],
+        // What a setter does within an assignment of another kind.
+        [
+            "let o = {set x(v) { 'use strict'; log(t(() => { l[0] = v })) }}; o.x = 1; log(t(() => l[1] = 2))",
+            "no setter 2",
+        ],
+        [
+            "l.other = 1; log(l.other); log(t(() => { 'use strict'; return delete l.other })); log(l.other)",
+            "1 true undefined",
+        ],
+    ]
+    for x in shown {
+        expect_log("${told}${x[0]}", x[1])
+    }
+}
+
+test "what is asynchronous keeps the context it was made in" {
+    expect_log(
+        "async function f(n) { await 1; log(n + context()); await 2; log(n + context()) } enter('A'); f('a'); enter('B'); f('b'); enter('C')",
+        "aA bB aA bB",
+    )
+}
+
+test "a structured clone is the same shape again" {
+    expect_log(
+        "var o = { a: [1, , 'x', -2, 1.5, 7n], n: null, u: undefined }; o.me = o; var c = clone(o); log(c !== o && c.me === c); log(c.a.length + c.a[2] + c.a[3] + c.a[4] + c.a[5]); log(1 in c.a); log('u' in c)",
+        "true 6x-21.57 false true",
+    )
+    expect_log(
+        "try { clone({ f: () => 1 }) } catch (e) { log(e.name + ': ' + e.message) }",
+        "DataCloneError: () => 1 could not be cloned.",
+    )
+}
+
+test "a cache gives back the code it was given, and nothing else" {
+    let code: Code = try compile("log(1)", "a.js", Options{ .. })
+    let bytes: List<u8> = code.to_bytes()
+    let same: ?Code = Code.from_bytes(bytes)
+    testing::expect(same != null && same.to_bytes() == code.to_bytes())
+    for at in [0, 9, bytes.len() / 2, bytes.len() - 1] {
+        var damaged: List<u8> = bytes.clone()
+        damaged[at] = damaged[at] ^ 1
+        testing::expect(Code.from_bytes(damaged) == null)
+    }
+    testing::expect(Code.from_bytes(bytes[..<(bytes.len() - 8)]) == null)
+    testing::expect(Code.from_bytes([]) == null)
+}
+
+test "code names itself with sourceURL, the last one in a comment" {
+    expect_log(
+        "function f() {\n  throw new_error }\nf()\n//# sourceURL=first.js\n//# sourceURL=http://a/b.js ",
+        "\"Error: new_error is not defined\n    at f (http://a/b.js:2:3)\n    at http://a/b.js:3:1\"",
+    )
+    expect_log(
+        "'//# sourceURL=no.js'; /*# sourceURL=no.js */ throw new_error //# sourceURL=a b",
+        "\"Error: new_error is not defined\n    at test.js:1:47\"",
+    )
+}
+
+test "a proxy is asked where the code has seen an empty object" {
+    expect_log(
+        "function g(o) { return o.x } let n = {__proto__: null}; g(n); g(n); log(g(proxy({x: 1}, {}))); log(g(n)); log(g(proxy({}, {get() { return 2 }})))",
+        "1 undefined 2",
+    )
+}
+
+test "the text of an attribute doesn't see its function's name" {
+    var vm: Vm = small_realm()
+    var h: TestHost = TestHost.new()
+    let source = "with (this) return function onclick(event) { onclick = event; return (function f() { return typeof f })() }"
+    let options = Options{ kind: Kind.Function, binds_name: false, .. }
+    let code: Code = try compile(source, "a.html", options)
+    let outer: Value = try vm->run_script(mut h, code)
+    let element: Value = vm->object()
+    let name: Key = vm->key("onclick")
+    vm->define(element, name, NULL, PLAIN)
+    let handler: Value = try vm->call(mut h, outer, element, [])
+    let inner: Value = try vm->call(mut h, handler, element, [Value.int(3)])
+    testing::expect((try vm->get(mut h, element, name)) == Value.int(3))
+    // Functions within it are as ever.
+    testing::expect(vm.text(inner) == "function")
+    testing::expect(vm.function_source(handler).starts_with("function onclick(event) {"))
+}
+
+test "a stack counts lines and columns as Chromium" {
+    // LF, CR, both, and columns in units of UTF-16.
+    let source = "// a\r\n// b\r// c\n\r\n/* é𝒳 */ nope"
+    expect_log(source, "\"Error: nope is not defined\n    at test.js:5:11\"")
+}
+
+test "continue with a label goes on with the loop behind it" {
+    // The walker of that loop stays open, those within it are closed.
+    let head = "let s = ''; function w(n, t) { let i = 0; return {[iterator]() { return this }, next() { return {done: i >= n, value: i++} }, return() { s += t; return {} }} } "
+    expect_log(
+        "${head} o: for (const a of w(3, 'A')) { for (const b of w(3, 'B')) { if (b === 1) continue o; s += a + '' + b + ' ' } } log(s)",
+        "00 B10 B20 B",
+    )
+    expect_log(
+        "${head} o: p: for (const a of w(3, 'A')) { try { for (const b of w(2, 'B')) { if (a === 1) continue p; if (b === 1) continue o; s += a + '' + b + ' ' } } finally { s += 'f' } } log(s)",
+        "00 BfBf20 Bf",
+    )
+    expect_log(
+        "${head} o: for (const a of w(3, 'A')) { for (const b of w(3, 'B')) { if (a === 1) break o; continue o } } log(s)",
+        "BBA",
+    )
+    expect_log(
+        "${head} o: for (const a in {x: 1, y: 2}) { for (const b of w(2, 'B')) { if (b === 1) continue o; s += a + b } } log(s)",
+        "x0By0B",
+    )
+}
+
+test "a table chooses the case that comparisons would" {
+    // The same switch twice: its cases as literals, and as variables that no table can know.
+    let values = "[0, -0, 1, 2, 5, 9, 10, 255, 256, -1, 1.5, 0.5 + 0.5, 0 / 0, 1 / 0, 4294967297, 2147483647, -2147483648, 'a', 'b', 'a' + 'b', '', '1', 'x', null, undefined, true, false, {}, 1n]"
+    for cases in [
+        "1|2|5|9|-1|0|5",
+        "2147483647|2147483646|2147483645",
+        "-2147483648|-2147483647|-2147483646",
+        "'a'|'b'|'ab'|'a'|''",
+        "1|1000|100000",
+        "'a'|1|null|undefined",
+    ] {
+        var table: String = ""
+        var compared: String = ""
+        for i, x in cases.split("|") {
+            table->append("case ${x}: s += ${i}; if (f) break; ")
+            compared->append("case (() => ${x})(): s += ${i}; if (f) break; ")
+        }
+        let head = "function (x, f) { let s = ''; switch (x) {"
+        let tail = "default: s += 'd' } return s }"
+        expect_log(
+            "let a = ${head} ${table} ${tail}; let b = ${head} ${compared} ${tail}; let v = ${values}; let bad = ''; for (let i = 0; i < v.length; i++) { if (a(v[i], 1) !== b(v[i], 1) || a(v[i], 0) !== b(v[i], 0)) bad += i + ' ' } log(bad + v.length)",
+            "29",
+        )
+    }
+}
+
+test "a jump on a constant or a bit agrees with the value of its condition" {
+    let values = "[0, -0, 1, 2, 3, 4, 255, 256, 1.5, 2.0, -1, 0 / 0, 4294967295, 2147483648, -2147483648, 524288, '1', '', null, undefined, true, false]"
+    for condition in [
+        "x === 0",
+        "x !== 0",
+        "x === -0",
+        "1 === x",
+        "x === 255",
+        "x !== 256",
+        "x === null",
+        "x !== true",
+        "false === x",
+        "x === undefined",
+        "x == null",
+        "x & 1",
+        "!(x & 4)",
+        "(x & 2) === 0",
+        "0 !== (524288 & x)",
+        "x & 4294967295",
+        "(x & 2147483648) !== 0",
+        "x & 0",
+        "x & 1.5",
+        "x & -2",
+    ] {
+        expect_log(
+            "let v = ${values}; let bad = ''; for (let i = 0; i < v.length; i++) { let x = v[i]; let c = ${condition}; let r = 0; if (${condition}) r = 1; if ((c ? 1 : 0) !== r) bad += i + ' ' } log(bad + v.length)",
+            "22",
+        )
+    }
+    // The slow way throws as `&` does anywhere.
+    expect_log(
+        "let x = 1n; try { if (x & 1) log('yes') } catch (e) { log(e.message) }",
+        "Cannot mix BigInt and other types, use explicit conversions",
+    )
+}
+
+test "what one kind of object taught doesn't answer for another" {
+    let head = "let at = (o, k) => o[k]; let p = {v: 1, get g() { return this.w }}; let a = {__proto__: p, w: 'a'}, b = {__proto__: p, x: 0, w: 'b'}; let s = ''; function see() { s += ';' + at(a, 'v') + at(b, 'v') + at(a, 'g') + at(b, 'g') + at(a, 'q') + at(b, 'q') }"
+    expect_log(
+        "${head} see(); see(); p.v = 2; see(); p.q = 3; see(); delete p.v; see(); a.v = 4; see(); delete a.v; see(); log(s)",
+        ";11abundefinedundefined;11abundefinedundefined;22abundefinedundefined;22ab33;undefinedundefinedab33;4undefinedab33;undefinedundefinedab33",
+    )
+    // An index in a text, a text that isn't one and one that is joined.
+    expect_log(
+        "let at = (o, k) => o[k]; let o = {a1: 1, 7: 2}; let l = [5, 6]; let one = '1'; let s = ''; for (let i = 0; i < 2; i++) s += at(o, 'a' + one) + ';' + at(o, '7') + ';' + at(l, one) + ';' + at(l, '01') + ';' + at(l, 'len' + 'gth') + ';' + at('xyz', one) + ';'; log(s)",
+        "1;2;6;undefined;2;y;1;2;6;undefined;2;y;",
+    )
+}
+
+test "reads forget the shapes that a collection frees" {
+    var vm: Vm = small_realm()
+    var h: TestHost = TestHost.new()
+    let options = Options{ .. }
+    let code: Code = try compile("((o, k) => o[k])", "a.js", options)
+    let at: Value = try vm->run_script(mut h, code)
+    let text: Value = vm->string("name")
+    // The collector finds them there.
+    let name: Key = vm->key("name")
+    let other: Key = vm->key("at")
+    vm->define(vm.global(), other, at, PLAIN)
+    vm->define(vm.global(), name, text, PLAIN)
+    for round in 0..<40 {
+        // Each round's shapes take the place of the last one's, with the name in another slot.
+        let o: Value = vm->object()
+        for n in 0..<(round % 5) {
+            let before: Key = vm->key("other${round}_${n}")
+            vm->define(o, before, Value.int(-1), PLAIN)
+        }
+        vm->define(o, name, Value.int(i32(round)), PLAIN)
+        for _ in 0..<3 {
+            let found: Value = try vm->call(mut h, at, UNDEFINED, [o, text])
+            testing::expect(found == Value.int(i32(round)))
+        }
+        vm->collect(mut h)
+    }
+}
+
+test "a string forgets its atom when a collection frees that" {
+    var vm: Vm = small_realm()
+    vm->set_strain(1)
+    var h: TestHost = TestHost.new()
+    let options = Options{ .. }
+    // Text put together is no atom itself: used as a key it gets to know one, which nobody else
+    // keeps.
+    let long = "'a text that is long enough to stay in parts '"
+    let check = "var wrong = 0; for (var i = 0; i < 300; i++) { var o = {}, k; o[kept[i]] = 1; for (k in o) if (k !== ${long} + i) wrong++ }"
+    let waste = "for (var i = 0; i < 2000; i++) o = {['another ' + round + ' ' + i]: [i, i, i, i]}"
+    let source = "var kept = []; for (var i = 0; i < 300; i++) kept[i] = ${long} + i; (round => { ${check} ${waste}; return wrong })"
+    let code: Code = try compile(source, "a.js", options)
+    let round: Value = try vm->run_script(mut h, code)
+    // The collector finds it there.
+    let name: Key = vm->key("round")
+    vm->define(vm.global(), name, round, PLAIN)
+    for n in 0..<5 {
+        let wrong: Value = try vm->call(mut h, round, UNDEFINED, [Value.int(i32(n))])
+        testing::expect(wrong == Value.int(0))
+        testing::expect(vm.wants_collection())
+        vm->collect(mut h)
+        testing::expect(!vm.wants_collection())
+    }
+}
+
+test "import() is relative to the file around it" {
+    let calls: String = "import('./a'); run('import(\"./b\")'); run('run(`import(\"./c\")`)'); run('() => import(\"./d\") //# sourceURL=x.js')()"
+    let script: String = "./a for test.js 0 ./b for test.js 0 ./c for test.js 0 ./d for test.js 0"
+    expect_log(calls, script)
+    expect_log("${calls} //# sourceURL=http://a/b.js", script)
+    testing::expect(logged(calls, Kind.Module) == script.replace_all(" 0", " 1"))
+}

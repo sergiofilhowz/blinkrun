@@ -1,0 +1,137 @@
+// `jsvm::syntax`: from JavaScript or TypeScript source to bytecode. It is pure: nothing here knows
+// of a realm, and `Code` is plain data that any number of realms can run.
+
+import c
+import std
+import std::ptr
+
+// What a source text is compiled as.
+pub enum Kind implements std::Equality {
+    // A classic script: its declarations are global.
+    Script,
+    // An ECMAScript module.
+    Module,
+    // The body of a function with the parameters `Options.parameters`, as CommonJS wraps a file:
+    // running it gives the function, which has not been called yet.
+    Function,
+}
+
+// How `compile` reads a source text.
+pub struct Options {
+    pub kind: Kind = Kind.Script,
+    // Strips the types of TypeScript.
+    pub typescript: bool = false,
+    // Code of ours, not of the page: its functions print as `[native code]`, and its frames stay
+    // out of `Error.stack`.
+    pub library: bool = false,
+    // With `library`: its functions still print as they are written.
+    pub shows_source: bool = false,
+    // Whether a named function expression that stands in no other function sees its own name. The
+    // text of an attribute like `onclick` doesn't: there the name is the element's property.
+    pub binds_name: bool = true,
+    // The names of the parameters, for `Kind.Function`.
+    pub parameters: List<String> = List<String>.new(),
+    // What errors call the first line of the text: 0 for a text with a line of ours before it.
+    pub first_line: u32 = 1,
+}
+
+// Why a text is no program. `message` is V8's, without `SyntaxError: ` before it; `line` and
+// `column` count from 1, columns in UTF-16 units.
+pub struct SyntaxError implements std::Error, std::Equality {
+    pub message: String,
+    pub line: u32,
+    pub column: u32,
+}
+
+// A compiled file: the same on every run, which any number of realms can use at once, on any
+// thread. A clone shares its memory, so all realms of a process have one copy.
+pub struct Code implements std::Cleanup, std::Clone, std::AnyThread {
+    // Everything in one run of words, see image.kova.
+    shared: Ptr<u64>,
+    length: usize,
+}
+
+#c(never_blocks)
+fn Code.new(words: []u64) Code {
+    return Code{
+        shared: some(c::js_shared_new(ptr::of(words[0]), words.len())),
+        length: words.len(),
+    }
+}
+
+#c(never_blocks)
+pub fn (code: Code).clone() Code {
+    return Code{ shared: some(c::js_shared_keep(code.shared)), length: code.length }
+}
+
+#c(never_blocks)
+pub fn (code: mut Code)->cleanup() {
+    c::js_shared_drop(code.shared)
+}
+
+// Where its words are, as long as it or a clone is there.
+#c(never_blocks)
+pub fn (code: Code).words() Ptr<u64> {
+    return some(c::js_shared_words(code.shared))
+}
+
+// Whether it is what `add_module` takes, or what `run_script` does. Who reads code from a file
+// asks: the bytes may be of the other kind.
+pub fn (code: Code).is_module() bool {
+    return (ptr::read(ptr::add(code.words(), IMAGE_FLAGS)) & IMAGE_IS_MODULE) != 0
+}
+
+// How much memory it takes, in bytes.
+pub fn (code: Code).size() usize {
+    return code.length * 8
+}
+
+fn some(p: ?Ptr<u64>) Ptr<u64> {
+    if p == null {
+        panic("out of memory")
+    }
+    return p
+}
+
+// The form for a cache on disk. It holds the source text too, which `Function.prototype.toString`
+// and error positions need.
+pub fn (code: Code).to_bytes() List<u8> {
+    var out = List<u8>.new()
+    out->reserve(code.size() + 8)
+    let from: Ptr<u8> = ptr::cast(code.words())
+    out->append(ptr::read_bytes(from, code.size()))
+    out->append(u64.to_little_endian(checksum(code.words(), code.length)))
+    return out
+}
+
+// Reads what `to_bytes` wrote; null when the bytes aren't that, are damaged or come from another
+// version of the engine.
+pub fn Code.from_bytes(bytes: []u8) ?Code {
+    if bytes.len() % 8 != 0 || bytes.len() / 8 <= IMAGE_HEAD {
+        return null
+    }
+    let count: usize = bytes.len() / 8 - 1
+    if u64.from_little_endian(bytes[..<8]) != VERSION {
+        return null
+    }
+    var words = List<u64>.filled(count, 0)
+    let from: Ptr<u64> = ptr::cast(ptr::of(bytes[0]))
+    ptr::copy(mut words[0..], from)
+    if checksum(ptr::of(words[0]), count) != u64.from_little_endian(bytes[(count * 8)..]) {
+        return null
+    }
+    // The checksum only tells of accidents: whoever can write the file can write that too.
+    if verify(words) != null {
+        return null
+    }
+    return Code.new(words)
+}
+
+fn checksum(words: Ptr<u64>, count: usize) u64 {
+    var a: u64 = 0x9E37_79B9_7F4A_7C15
+    for i in 0..<count {
+        a = (a ^ ptr::read(ptr::add(words, i))) *% 0x0000_0100_0000_01B3
+        a ^= a >> 29
+    }
+    return a
+}

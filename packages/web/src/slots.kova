@@ -1,0 +1,256 @@
+import dom
+import dom::names
+import jsvm
+
+// Slots: what they show, and which of them hear `slotchange`.
+
+pub fn (p: mut Page)->html_slot_element_assigned_nodes(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    options: AssignedNodesOptions,
+) jsvm::Value {
+    var nodes = List<u32>.new()
+    p.gather_assigned(this, options.flatten, mut nodes)
+    return p->node_array(mut vm, nodes)
+}
+
+pub fn (p: mut Page)->html_slot_element_assigned_elements(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    options: AssignedNodesOptions,
+) jsvm::Value {
+    var nodes = List<u32>.new()
+    p.gather_assigned(this, options.flatten, mut nodes)
+    var elements = List<u32>.new()
+    for node in nodes {
+        if p.dom.is_element(node) {
+            elements->push(node)
+        }
+    }
+    return p->node_array(mut vm, elements)
+}
+
+// What a slot shows: with `flatten`, slots among it give theirs, and an empty one its own children.
+fn (p: Page).gather_assigned(slot: u32, flatten: bool, out: mut List<u32>) {
+    let assigned: ?List<u32> = p.dom.assigned.get(slot)
+    if !flatten {
+        if assigned != null {
+            for node in assigned {
+                out->push(node)
+            }
+        }
+        return
+    }
+    if p.dom.node(p.dom.root(slot)).kind != dom::NodeKind.ShadowRoot {
+        return
+    }
+    if assigned != null && assigned.len() > 0 {
+        for node in assigned {
+            p.gather_flat(node, mut out)
+        }
+        return
+    }
+    var child: u32 = p.dom.node(slot).first_child
+    for child != 0 {
+        if p.dom.is_element(child) || p.dom.is_text(child) {
+            p.gather_flat(child, mut out)
+        }
+        child = p.dom.node(child).next
+    }
+}
+
+fn (p: Page).gather_flat(node: u32, out: mut List<u32>) {
+    if (
+        p.dom.is_html(node, names::SLOT)
+        && p.dom.node(p.dom.root(node)).kind == dom::NodeKind.ShadowRoot
+    ) {
+        p.gather_assigned(node, true, mut out)
+    } else {
+        out->push(node)
+    }
+}
+
+pub fn (p: mut Page)->html_slot_element_assign(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    nodes: List<jsvm::Value>,
+    where: u32,
+) !jsvm::Thrown {
+    var list = List<u32>.new()
+    for value in nodes {
+        let node: u32 = p.node_of(vm, value)
+        // An `Attr` is a text of its own here.
+        if !p.dom.is_element(node) && (!p.dom.is_text(node) || p.attrs.contains(node)) {
+            return p->fail_type(
+                mut vm,
+                where,
+                "The provided value is not of type '(Element or Text)'.",
+            )
+        }
+        if !list.contains(node) {
+            list->push(node)
+        }
+    }
+    if p.given_still(this) == list {
+        return
+    }
+    var losers = List<u32>.new()
+    for node in list {
+        let other: ?u32 = p.dom.given_to.get(node)
+        if other != null && other != this && !losers.contains(other) {
+            losers->push(other)
+        }
+    }
+    p.dom->assign_manually(this, own list)
+    let root: u32 = p.dom.root(this)
+    for slot in losers {
+        if p->keep_slot(slot) && p.dom.root(slot) == root {
+            p->slot_tells(slot)
+        }
+    }
+    // Chromium says so also in a tree whose slots go by names.
+    if p.shadow_around(this) != 0 {
+        p->keep_slot(this)
+        p->slot_tells(this)
+    }
+    p->settle_observers(mut vm)
+}
+
+// What it was given and no other slot took.
+fn (p: Page).given_still(slot: u32) List<u32> {
+    var out = List<u32>.new()
+    let given: ?List<u32> = p.dom.given.get(slot)
+    if given != null {
+        for node in given {
+            if p.dom.given_to.get(node) == slot {
+                out->push(node)
+            }
+        }
+    }
+    return out
+}
+
+// ---- `slotchange` -------------------------------------------------------------------------------------------------------------------------
+
+fn (p: Page).has_manual_slots(root: u32) bool {
+    let info: ?dom::ShadowInfo = p.dom.shadows.get(root)
+    return info != null && info.manual_slots
+}
+
+// The root of the page's own shadow tree a node is in, else 0.
+fn (p: Page).shadow_around(node: u32) u32 {
+    let root: u32 = p.dom.root(node)
+    if p.dom.node(root).kind != dom::NodeKind.ShadowRoot || p.is_built_in_shadow(root) {
+        return 0
+    }
+    return root
+}
+
+// A child came to `parent`, or left it.
+fn (p: mut Page)->slots_follow_child(parent: u32, child: u32, has_left: bool) {
+    let shadow: u32 = p.dom.node(parent).shadow
+    if shadow != 0 {
+        if has_left {
+            // Also when it is back by now.
+            p->last_slot_tells(child)
+        }
+        p->compare_slots(shadow, true)
+    }
+    let root: u32 = p.shadow_around(parent)
+    if root == 0 {
+        return
+    }
+    if has_left && p.observers.slots.len() > 0 {
+        var one: u32 = child
+        for one != 0 {
+            if p.dom.is_html(one, names::SLOT) && p->keep_slot(one) {
+                p->slot_tells(one)
+            }
+            one = p.dom.next_in_tree(one, child)
+        }
+    }
+    // One that comes to a tree whose slots are filled by hand finds its nodes without a word.
+    p->compare_slots(root, !p.has_manual_slots(root))
+    // Its children are what it shows as long as it has nothing else.
+    if (
+        p.dom.is_html(parent, names::SLOT)
+        && p.dom.assigned.get(parent) == null
+        && !p.comes_later(parent)
+    ) {
+        p->slot_tells(parent)
+    }
+}
+
+// `slot` of a child of a host, or `name` of a slot.
+fn (p: mut Page)->slots_follow_name(node: u32) {
+    let parent: u32 = p.dom.node(node).parent
+    if parent == 0 {
+        return
+    }
+    let shadow: u32 = p.dom.node(parent).shadow
+    if shadow != 0 && !p.has_manual_slots(shadow) {
+        // The slot it leaves speaks before the one it goes to.
+        p->last_slot_tells(node)
+        p->compare_slots(shadow, true)
+    }
+    if p.dom.is_html(node, names::SLOT) {
+        let root: u32 = p.shadow_around(node)
+        if root != 0 {
+            p->compare_slots(root, !p.has_manual_slots(root))
+        }
+    }
+}
+
+fn (p: mut Page)->compare_slots(root: u32, tells: bool) {
+    if p.is_built_in_shadow(root) {
+        return
+    }
+    var at: u32 = p.dom.next_in_tree(root, root)
+    for at != 0 {
+        if p.dom.is_html(at, names::SLOT) && p->keep_slot(at) && tells {
+            p->slot_tells(at)
+        }
+        at = p.dom.next_in_tree(at, root)
+    }
+}
+
+// The slot that showed a node before this change.
+fn (p: mut Page)->last_slot_tells(node: u32) {
+    var last: u32 = 0
+    for it in p.observers.slots.entries() {
+        if it.value.contains(node) {
+            last = it.key
+        }
+    }
+    if last != 0 {
+        p->keep_slot(last)
+        p->slot_tells(last)
+    }
+}
+
+// Remembers what a slot shows. Whether that is something else than before.
+fn (p: mut Page)->keep_slot(slot: u32) bool {
+    let now: ?List<u32> = p.dom.assigned.get(slot)
+    let before: ?List<u32> = p.observers.slots.get(slot)
+    let same: bool
+    if now == null {
+        same = before == null || before.len() == 0
+    } else {
+        same = before != null && before == now
+    }
+    if same {
+        return false
+    }
+    if now == null {
+        p.observers.slots->remove(slot)
+    } else {
+        p.observers.slots->put(slot, now.clone())
+    }
+    return true
+}
+
+fn (p: mut Page)->slot_tells(slot: u32) {
+    if !p.observers.changed_slots.contains(slot) {
+        p.observers.changed_slots->push(slot)
+    }
+}

@@ -1,0 +1,108 @@
+import std::testing
+import std::utf8
+
+test "text and units, lone surrogates kept" {
+    let samples: [6]String = [
+        "",
+        "plain ascii text that is longer than sixteen",
+        "héllo ✓",
+        "a😀b",
+        "日本語",
+        "\u{10FFFF}x",
+    ]
+    for text in samples {
+        let units: List<u16> = from_text(text)
+        testing::expect(to_text(units) == text)
+        testing::expect(length(text) == units.len())
+    }
+    let lone: [4]u16 = [0x61, 0xD83D, 0x62, 0xDE00]
+    let kept: String = to_text(lone)
+    testing::expect(kept.len() == 8)
+    testing::expect(from_text(kept) == List<u16>.from(lone))
+    testing::expect(!is_well_formed(lone))
+    testing::expect(to_text(to_well_formed(lone)) == "a\u{FFFD}b\u{FFFD}")
+}
+
+test "halves of a pair join when text is put together" {
+    var out: String = to_text([0x61, 0xD83D])
+    append(mut out, to_text([0xDE00, 0x62]))
+    testing::expect(out == "a😀b")
+    append(mut out, to_text([0xDE00]))
+    testing::expect(out.len() == 9)
+}
+
+test "broken bytes read as std does" {
+    let cases: [8]String = [
+        "\xC3",
+        "a\xE2\x82",
+        "\xF0\x9F\x98",
+        "\xC0\xAF",
+        "\xF5\x80",
+        "\xE0\x80\x80",
+        "\xF4\x90\x80\x80",
+        "\xFF\xFEa",
+    ]
+    for bytes in cases {
+        var ours = ""
+        for c in code_points(bytes) {
+            push_text(mut ours, c)
+        }
+        testing::expect(ours == utf8::replace_invalid(bytes))
+    }
+}
+
+test "characters backwards" {
+    let text = "aé✓😀"
+    var end: usize = text.len()
+    var seen = List<u32>.new()
+    for end > 0 {
+        let c: Decoded = decode_before(text, end)
+        seen->push(c.code_point)
+        end -= usize(c.length)
+    }
+    testing::expect(seen == List<u32>.from([0x1F600, 0x2713, 0xE9, 0x61]))
+}
+
+test "latin1" {
+    testing::expect(latin1_to_text([0x61, 0xE9, 0xFF]) == "aéÿ")
+    testing::expect(text_to_latin1("aéÿ") == List<u8>.from([0x61, 0xE9, 0xFF]))
+    testing::expect(text_to_latin1("a✓") == null)
+    testing::expect(to_latin1([0x61, 0x100]) == null)
+    testing::expect(to_latin1([0x61, 0xFF]) == List<u8>.from([0x61, 0xFF]))
+}
+
+test "offsets agree with a walk" {
+    var text = ""
+    for i in u32(0)..<400 {
+        push_text(mut text, 0x61 + (i % 26))
+        if i % 3 == 0 {
+            push_text(mut text, 0xE9 + i)
+        }
+        if i % 7 == 0 {
+            push_text(mut text, 0x1F600 + (i % 50))
+        }
+    }
+    let map: OffsetMap = OffsetMap.of(text)
+    var byte: usize = 0
+    var unit: usize = 0
+    for c in code_points(text) {
+        testing::expect(map.to_unit(text, byte) == unit)
+        testing::expect(map.to_byte(text, unit) == byte)
+        testing::expect(unit_offset(text, byte) == unit)
+        testing::expect(byte_offset(text, unit) == byte)
+        if c >= 0x10000 {
+            testing::expect(map.to_byte(text, unit + 1) == byte)
+            testing::expect(byte_offset(text, unit + 1) == byte)
+        }
+        unit += unit_length(c)
+        byte += utf8_length(c)
+    }
+    testing::expect(map.unit_count() == unit)
+    testing::expect(map.to_byte(text, unit + 5) == text.len())
+}
+
+fn utf8_length(c: u32) usize {
+    var out = ""
+    push_text(mut out, c)
+    return out.len()
+}

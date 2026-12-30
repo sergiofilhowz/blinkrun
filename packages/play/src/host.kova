@@ -1,0 +1,431 @@
+import net::site
+import jsvm
+import play::browser
+import play::os
+import play::wire
+import std
+import std::net
+
+// What the test realm lives in: the state behind `globalThis.__blinkrun`. Its functions run in the
+// middle of a script and get no `std::Io`; what needs one becomes a `Job`, which the loop starts
+// once the script is back.
+
+pub enum Job {
+    Connect {
+        plan: wire::SocketPlan,
+    },
+    Adopt {
+        id: u32,
+        connection: net::Connection,
+    },
+    Listen {
+        id: u32,
+        host: String,
+        port: u16,
+        // What answers by itself; without it the test's code does.
+        site: ?site::Site,
+    },
+    // To the socket, process or worker `id`.
+    Write {
+        id: u32,
+        bytes: List<u8>,
+    },
+    // No more is written there.
+    Finish {
+        id: u32,
+    },
+    Secure {
+        id: u32,
+        wish: wire::TlsWish,
+    },
+    // Whatever runs for `id` ends now.
+    Drop {
+        id: u32,
+    },
+    // The pipes of a child that runs already, and its end.
+    Attend {
+        id: u32,
+        started: os::Started,
+    },
+    // The same for a worker, whose standard output carries messages.
+    AttendWorker {
+        id: u32,
+        started: os::Started,
+    },
+    // A worker is gone, but its messages haven't ended: a process that it left behind may hold the
+    // pipe open.
+    GiveUp {
+        id: u32,
+    },
+    Lookup {
+        id: u32,
+        host: String,
+        family: u32,
+    },
+}
+
+pub enum Role implements std::Equality {
+    Main,
+    Worker,
+}
+
+struct Rejection {
+    promise: jsvm::Value,
+    reason: jsvm::Value,
+}
+
+pub struct Host implements jsvm::Host {
+    // `N` itself.
+    n: jsvm::Value,
+    role: Role,
+    // A worker has got its data.
+    started: bool,
+    next_id: u32,
+    // `now()` counts from here, on the machine's steady clock.
+    began: f64,
+    // The same moment in ms since 1970.
+    origin: f64,
+    // When the loop slept last, by `clock`.
+    slept: f64,
+    seed: u64,
+    timers: Timers,
+    jobs: List<Job>,
+    // Promises that a later event settles, by the id of what they wait for.
+    waiting: Map<u32, jsvm::Value>,
+    // Rejected with nobody to handle it, so far.
+    rejected: List<Rejection>,
+    sockets: Map<u32, Socket>,
+    servers: Map<u32, jsvm::Value>,
+    children: Map<u32, Child>,
+    modules: Modules,
+    // Where a worker's messages to its parent go.
+    parent: i32,
+    browser: browser::Browser,
+    // The machine's, which pages have too unless the test gives them one.
+    time_zone: String,
+    // Where the machine keeps its fonts.
+    font_folders: List<String>,
+    // `BLINKRUN_TRACE=1`: what crosses the boundary goes to the terminal.
+    traces: bool,
+}
+
+pub fn Host.new(role: Role) Host {
+    return Host{
+        n: jsvm::UNDEFINED,
+        role: role,
+        started: false,
+        next_id: 1,
+        began: os::monotonic_ms(),
+        origin: os::epoch_ms(),
+        slept: 0,
+        seed: u64(os::epoch_ms() * 1000) ^ u64(os::pid()),
+        timers: Timers.new(),
+        jobs: List<Job>.new(),
+        waiting: Map<u32, jsvm::Value>.new(),
+        rejected: List<Rejection>.new(),
+        sockets: Map<u32, Socket>.new(),
+        servers: Map<u32, jsvm::Value>.new(),
+        children: Map<u32, Child>.new(),
+        modules: Modules.new(),
+        parent: 1,
+        browser: browser::Browser.new(),
+        time_zone: "UTC",
+        font_folders: List<String>.new(),
+        traces: false,
+    }
+}
+
+// The one place that knows what time it is, in ms since the process began. A virtual clock would go
+// here.
+fn (h: Host).clock() f64 {
+    return os::monotonic_ms() - h.began
+}
+
+fn (h: mut Host)->take_id() u32 {
+    let id: u32 = h.next_id
+    h.next_id += 1
+    return id
+}
+
+// ---- jsvm::Host
+
+pub fn (h: mut Host)->native(vm: mut jsvm::Vm, id: u32, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let which: u32 = id - jsvm::HOST_NATIVES
+    if h.traces && usize(which) < ROWS.len() {
+        // "group name parameters"
+        for part in ROWS[usize(which)].split(" ") {
+            if part.len() > 2 && !is_quiet(part) {
+                h.note("call ${part}")
+            }
+        }
+    }
+    return try h->run_native(mut vm, which, args)
+}
+
+pub fn (_: mut Host)->exotic_get(
+    _: mut jsvm::Vm,
+    _: jsvm::Value,
+    _: jsvm::Key,
+) ?jsvm::Value!jsvm::Thrown {
+    return null
+}
+
+pub fn (_: mut Host)->exotic_set(
+    _: mut jsvm::Vm,
+    _: jsvm::Value,
+    _: jsvm::Key,
+    _: jsvm::Value,
+) bool!jsvm::Thrown {
+    return false
+}
+
+pub fn (_: mut Host)->exotic_delete(
+    _: mut jsvm::Vm,
+    _: jsvm::Value,
+    _: jsvm::Key,
+) ?bool!jsvm::Thrown {
+    return null
+}
+
+pub fn (_: mut Host)->exotic_keys(_: mut jsvm::Vm, _: jsvm::Value) List<jsvm::Key>!jsvm::Thrown {
+    return List<jsvm::Key>.new()
+}
+
+pub fn (h: mut Host)->import_module(
+    vm: mut jsvm::Vm,
+    specifier: String,
+    referrer: u32,
+    promise: jsvm::Value,
+    _: String,
+) !jsvm::Thrown {
+    let from: String
+    if referrer != 0 {
+        from = vm.module_url(referrer)
+    } else {
+        from = ""
+    }
+    let m: u32!jsvm::Thrown = h->load_from(mut vm, specifier, from)
+    if m.error != null {
+        if m.error == jsvm::Thrown.Terminated {
+            return m.error
+        }
+        let reason: jsvm::Value = vm->take_exception()
+        try vm->reject(mut h, promise, reason)
+        return
+    }
+    try h->evaluate_into(mut vm, m, promise)
+}
+
+pub fn (h: mut Host)->import_meta(vm: mut jsvm::Vm, module: u32, meta: jsvm::Value) !jsvm::Thrown {
+    let fill: jsvm::Value = field(mut vm, h.n, "importMeta")
+    if vm.is_callable(fill) {
+        let url: jsvm::Value = vm->string(vm.module_url(module))
+        try vm->call(mut h, fill, jsvm::UNDEFINED, [meta, url])
+    }
+}
+
+pub fn (h: mut Host)->rejection(
+    _: mut jsvm::Vm,
+    promise: jsvm::Value,
+    reason: jsvm::Value,
+    handled: bool,
+) {
+    if handled {
+        h.rejected->keep_where(fn(r: Rejection) bool {
+            return r.promise != promise
+        })
+    } else {
+        h.rejected->push(Rejection{ promise: promise, reason: reason })
+    }
+}
+
+pub fn (h: mut Host)->now(_: mut jsvm::Vm) f64 {
+    return h.origin + h.clock()
+}
+
+pub fn (h: mut Host)->random(_: mut jsvm::Vm) f64 {
+    // SplitMix64.
+    h.seed = h.seed +% 0x9E37_79B9_7F4A_7C15
+    var z: u64 = h.seed
+    z = (z ^ (z >> 30)) *% 0xBF58_476D_1CE4_E5B9
+    z = (z ^ (z >> 27)) *% 0x94D0_49BB_1331_11EB
+    z = z ^ (z >> 31)
+    return f64(z >> 11) / 9_007_199_254_740_992.0
+}
+
+// Nothing here is an object of ours that a message could carry.
+pub fn (_: mut Host)->write_object(_: mut jsvm::Vm, _: jsvm::Value) ?List<u8>!jsvm::Thrown {
+    return null
+}
+
+pub fn (_: mut Host)->read_object(_: mut jsvm::Vm, _: []u8) jsvm::Value!jsvm::Thrown {
+    return jsvm::UNDEFINED
+}
+
+pub fn (h: mut Host)->trace(marker: mut jsvm::Marker) {
+    marker->mark(h.n)
+    h.timers.trace(mut marker)
+    for promise in h.waiting.values() {
+        marker->mark(promise)
+    }
+    for r in h.rejected {
+        marker->mark(r.promise)
+        marker->mark(r.reason)
+    }
+    for socket in h.sockets.values() {
+        marker->mark(socket.callback)
+    }
+    for callback in h.servers.values() {
+        marker->mark(callback)
+    }
+    for child in h.children.values() {
+        marker->mark(child.callback)
+    }
+}
+
+// ---- calling into the realm from the loop
+
+// Tells the library of an error that nothing caught.
+fn (h: mut Host)->report(
+    vm: mut jsvm::Vm,
+    reason: jsvm::Value,
+    kind: String,
+    promise: jsvm::Value,
+) {
+    let hear: jsvm::Value = field(mut vm, h.n, "onError")
+    if vm.is_callable(hear) {
+        let name: jsvm::Value = vm->string(kind)
+        let r: jsvm::Value!jsvm::Thrown = vm->call(
+            mut h,
+            hear,
+            jsvm::UNDEFINED,
+            [reason, name, promise],
+        )
+        if r.error == null {
+            return
+        }
+    }
+    // Nobody to tell, or the one who should hear it fails too.
+    let text: String = "${h->plain_text_of(mut vm, reason)}\n"
+    if os::write_all(2, text.bytes()).error != null {}
+    os::exit_now(1)
+}
+
+// What was thrown, in words, when nobody else can say it.
+fn (h: mut Host)->plain_text_of(vm: mut jsvm::Vm, reason: jsvm::Value) String {
+    if !reason.is_object() {
+        return text_of(vm, reason)
+    }
+    for name in ["stack", "message"] {
+        let said: jsvm::Value!jsvm::Thrown = vm->get_named(mut h, reason, name)
+        if said.error != null {
+            if !vm->take_exception().is_undefined() {}
+        } else if said.is_string() {
+            return vm.text(said)
+        }
+    }
+    return "[object]"
+}
+
+// Calls a function of the realm as a task of its own: microtasks and forgotten rejections follow.
+fn (h: mut Host)->call(vm: mut jsvm::Vm, f: jsvm::Value, args: []jsvm::Value) {
+    let r: jsvm::Value!jsvm::Thrown = vm->call(mut h, f, jsvm::UNDEFINED, args)
+    if r.error != null {
+        h->report(mut vm, vm->take_exception(), "uncaughtException", jsvm::UNDEFINED)
+    }
+    h->settle_down(mut vm)
+}
+
+// Runs microtasks, and tells of rejections that nobody handled in the meantime.
+fn (h: mut Host)->settle_down(vm: mut jsvm::Vm) {
+    for vm.has_jobs() || h.rejected.len() > 0 {
+        if vm.wants_collection() && vm->collect_within(mut h) {}
+        if vm->run_some_jobs(mut h).error != null {
+            h->report(mut vm, vm->take_exception(), "uncaughtException", jsvm::UNDEFINED)
+        } else if !vm.has_jobs() {
+            let first: ?Rejection = h.rejected->pop_first()
+            if first != null {
+                h->report(mut vm, first.reason, "unhandledRejection", first.promise)
+            }
+        }
+    }
+}
+
+// Calls `N.name(args…)`, which the library sets.
+fn (h: mut Host)->tell(vm: mut jsvm::Vm, name: String, args: []jsvm::Value) {
+    let f: jsvm::Value = field(mut vm, h.n, name)
+    if vm.is_callable(f) {
+        h->call(mut vm, f, args)
+    }
+}
+
+// A promise that `settle` or `fail` of the same id ends.
+fn (h: mut Host)->wait_for(vm: mut jsvm::Vm, id: u32) jsvm::Value {
+    if h.traces {
+        h.note("  waits as ${id}")
+    }
+    h.browser->note_promise(id)
+    let p: jsvm::Value = vm->promise()
+    h.waiting->put(id, p)
+    return p
+}
+
+fn (h: mut Host)->settle(vm: mut jsvm::Vm, id: u32, v: jsvm::Value) {
+    let p: ?jsvm::Value = h.waiting->remove(id)
+    if p != null {
+        if vm->resolve(mut h, p, v).error != null {
+            h->report(mut vm, vm->take_exception(), "uncaughtException", jsvm::UNDEFINED)
+        }
+        h->settle_down(mut vm)
+    }
+}
+
+fn (h: mut Host)->fail(vm: mut jsvm::Vm, id: u32, reason: jsvm::Value) {
+    let p: ?jsvm::Value = h.waiting->remove(id)
+    if p != null {
+        if vm->reject(mut h, p, reason).error != null {
+            h->report(mut vm, vm->take_exception(), "uncaughtException", jsvm::UNDEFINED)
+        }
+        h->settle_down(mut vm)
+    }
+}
+
+// ---- time
+
+fn (h: Host).n_now(_: mut jsvm::Vm, _: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    return jsvm::Value.number(h.clock())
+}
+
+fn (h: mut Host)->n_set_timer(vm: jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let id: u32 = h->take_id()
+    h.timers->set(id, vm.arg(args, 0), h.clock(), number_at(vm, args, 1), flag_at(vm, args, 2))
+    return jsvm::Value.count(usize(id))
+}
+
+fn (h: mut Host)->n_clear_timer(vm: jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    h.timers->clear(id_at(vm, args, 0))
+    return jsvm::UNDEFINED
+}
+
+// Runs the timers that are due.
+fn (h: mut Host)->run_timers(vm: mut jsvm::Vm) {
+    let now: f64 = h.clock()
+    let last: u64 = h.timers.orders
+    for let callback = h.timers->take_due(now, last) {
+        h->call(mut vm, callback, [])
+    }
+}
+
+// A line for whoever looks for a mistake in the program itself.
+fn (h: Host).note(text: String) {
+    let line: String = "${h.clock()} ${text}\n"
+    if os::write_all(2, line.bytes()).error != null {}
+}
+
+// Not worth a line: asked all the time.
+fn is_quiet(name: String) bool {
+    match name {
+        "now", "setTimer", "clearTimer", "write", "encode", "decode" => return true
+        _ => return false
+    }
+}

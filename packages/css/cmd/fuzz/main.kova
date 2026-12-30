@@ -1,0 +1,331 @@
+import css
+import dom
+import dom::html
+import std
+import std::fs
+import std::math
+import std::random
+import std::stdout
+
+// Looks for texts that a parser never finishes, or that make the engine panic: pieces of the sheets
+// of `tests/rules.tsv` and of a few hard selectors and documents, cut and joined at random, read as
+// a sheet, as a `style` attribute, as a selector and as HTML, and styled.
+//
+// With `values` it looks for two values with nothing right between them instead: values of
+// `tests/values.tsv` and `tests/motion.tsv`, alone and in lists, animated from one to the other,
+// replacing and adding, inside and outside of 0 to 1. Some of the numbers of both are taken to the
+// edges of what a page can write.
+//
+// Usage: fuzz [values] [first] [count]        a number names a text; run it with a cap on memory and a timeout, and
+//        `fuzz N 1` for one
+//
+// Each hundred is told before it begins, so that the last line says where it stopped.
+
+const HARD: [_]String = [
+    " ::slotted(b)::before{color:red}",
+    "p ::part(x):hover,:host(a) ::slotted(*){top:0}",
+    "a:has(> b ~ c:not(:is(d,e))):nth-child(2n + 1 of .x) + f{left:calc(1px + (2em*3))}",
+    "@media (400px <= width < 900px) and (not (hover)){@supports (a:b){&:hover{.c &{x:y}}}}",
+    "@layer a.b,c;@import url(x.css) layer(a) supports(b:c) screen;@container n (width > 3px) and style(--a:b){}",
+    "p{--a:{b;c};width:var(--a,var(--b,));color:rgb(from red r g b / calc(alpha/2));background:url( x\\)y ) 1px/2px}",
+    "@keyframes k{from{top:0}30%,to{top:1px!important}}@property --x{syntax:'<length>+';inherits:false}",
+    "<table><tr><td><select><option>a<b><p><table><a><a><svg><title><p></svg><template><tr></template>",
+    "<!doctype html><!--a--!><p id=x class='a b'style=color:red><i><b><p></i>x</b>&amp;&notin;&#x80;<![CDATA[y]]>",
+    "<div><template shadowrootmode=open><style> ::slotted(a){color:red}</style><slot></slot></template><a>b</a></div>",
+]
+
+fn main(args: []String, io: std::Io) u8!std::IoError {
+    if args.len() > 1 && args[1] == "values" {
+        return try move_values(number_at(args, 2, 0), number_at(args, 3, 20_000), io)
+    }
+    let first: u64 = number_at(args, 1, 0)
+    let count: u64 = number_at(args, 2, 20_000)
+    var file = try fs::FileReader.open("tests/rules.tsv", io)
+    let text: String = try file->read_all(64_000_000, io)
+    var pieces = List<String>.new()
+    for one in HARD {
+        for _ in 0..<8 {
+            add_pieces(one, mut pieces)
+        }
+    }
+    for line in text.split("\n") {
+        let tab: usize = line.index_of("\t") ?? 0
+        add_pieces(line[..<tab], mut pieces)
+    }
+    var at: u64 = first
+    for at < first + count {
+        try stdout::print("from ${at}\n", io)
+        // Nothing is kept between one hundred and the next.
+        var d: dom::Dom = dom::Dom.new()
+        var i: u64 = at
+        for i < at + 100 && i < first + count {
+            let made: String = joined(pieces, i)
+            if count == 1 {
+                try stdout::print("${made}\n", io)
+            }
+            read(mut d, made)
+            i += 1
+        }
+        at += 100
+    }
+    try stdout::print("${count} texts read\n", io)
+    return 0
+}
+
+fn number_at(args: []String, at: usize, other: u64) u64 {
+    if at < args.len() {
+        return u64.parse(args[at]) ?? other
+    }
+    return other
+}
+
+// The tokens of a text, roughly.
+fn add_pieces(text: String, pieces: mut List<String>) {
+    var start: usize = 0
+    var i: usize = 0
+    for i < text.len() {
+        let c: u8 = text[i]
+        let is_word: bool = (
+            (c >= 'a' && c <= 'z')
+            || (c >= 'A' && c <= 'Z')
+            || (c >= '0' && c <= '9')
+            || c == '-'
+            || c >= 128
+        )
+        if !is_word {
+            if i > start {
+                pieces->push(text[start..<i].clone())
+            }
+            pieces->push(text[i..=i].clone())
+            start = i + 1
+        }
+        i += 1
+    }
+    if start < text.len() {
+        pieces->push(text[start..].clone())
+    }
+}
+
+// Runs of tokens as they stand somewhere, with some lost, doubled or spaced.
+fn joined(pieces: List<String>, seed: u64) String {
+    var dice = random::PredictableGenerator.new(seed)
+    var out = ""
+    let runs: u64 = 1 + dice->below(6)
+    for _ in 0..<runs {
+        let from: usize = dice->below(pieces.len())
+        let length: usize = 1 + dice->below(usize(24))
+        for i in from..<(from + length) {
+            if i >= pieces.len() {
+                break
+            }
+            match dice->below(u32(16)) {
+                0 => {}
+                1 => {
+                    out->append(pieces[i])
+                    out->append(pieces[i])
+                }
+                2 => {
+                    out->append(" ")
+                    out->append(pieces[i])
+                }
+                3 => out->append(strained(pieces[i], mut dice))
+                _ => out->append(pieces[i])
+            }
+        }
+    }
+    return out
+}
+
+// The text with its first number taken to an edge: endless, none at all, next to nothing, more than
+// fits.
+fn strained(text: String, dice: mut random::PredictableGenerator) String {
+    var start: usize = 0
+    for start < text.len() && !(is_digit(text[start]) && (start == 0 || is_free(text[start - 1]))) {
+        start += 1
+    }
+    if start == text.len() {
+        return text.clone()
+    }
+    var end: usize = start
+    for end < text.len() && (is_digit(text[end]) || text[end] == '.') {
+        end += 1
+    }
+    var after: usize = end
+    for after < text.len() && ((text[after] >= 'a' && text[after] <= 'z') || text[after] == '%') {
+        after += 1
+    }
+    let unit: String = text[end..<after]
+    var made: String = text[..<start].clone()
+    let numbers: [6]String = ["1e999", "-1e10", "99999999999", "0", "1e-999", "2147483648"]
+    let place: usize = dice->below(usize(11))
+    if place < 6 {
+        made->append("${numbers[place]}${unit}")
+    } else {
+        let math: [5]String = ["infinity * ", "-infinity * ", "NaN * ", "1e30 * ", "-0.5 * "]
+        made->append("calc(${math[place - 6]}1${unit})")
+    }
+    made->append(text[after..])
+    return made
+}
+
+fn is_digit(b: u8) bool {
+    return b >= '0' && b <= '9'
+}
+
+// What a number may follow
+fn is_free(b: u8) bool {
+    return b == ' ' || b == '(' || b == ',' || b == '/' || b == ':'
+}
+
+fn read(d: mut dom::Dom, text: String) {
+    let document: dom::NodeId = d->create_document(true)
+    html::parse(mut d, document, "<!doctype html><body class=a><p id=b>x</p>${text}", true)
+    var e: css::StyleEngine = css::StyleEngine.new(
+        document,
+        css::Environment.desktop(1280.0, 720.0, 1.0),
+    )
+    let sheet: u32 = e->add_sheet(mut d.atoms, text, "", "", false)
+    e->set_sheets(d, document, List<u32>.from([sheet]))
+    e->rule_text(d.atoms, e.sheet_top(sheet))
+    e->media(text)
+    e->supports("width", text)
+    e->supports_condition(mut d.atoms, text)
+    var states: css::NodeStates = css::NodeStates.new()
+    e->update(mut d, mut states)
+}
+
+struct Pool {
+    property: String,
+    values: List<String>,
+}
+
+fn move_values(first: u64, count: u64, io: std::Io) u8!std::IoError {
+    var pools = List<Pool>.new()
+    var known: css::StyleEngine = css::StyleEngine.new(
+        0,
+        css::Environment.desktop(1280.0, 720.0, 1.0),
+    )
+    for path in ["tests/values.tsv", "tests/motion.tsv"] {
+        var file = try fs::FileReader.open(path, io)
+        let text: String = try file->read_all(64_000_000, io)
+        for line in text.split("\n") {
+            let cells: List<String> = cells_of(line)
+            if cells.len() < 3 || !known->supports(cells[0], "inherit") {
+                continue
+            }
+            var at: usize = 0
+            for at < pools.len() && pools[at].property != cells[0] {
+                at += 1
+            }
+            if at == pools.len() {
+                pools->push(Pool{ property: cells[0].clone(), values: List<String>.new() })
+            }
+            pools[at].values->push(cells[1].clone())
+            if path == "tests/motion.tsv" {
+                pools[at].values->push(cells[2].clone())
+            }
+        }
+    }
+    var all: usize = 0
+    for pool in pools {
+        all += pool.values.len()
+    }
+    var at: u64 = first
+    for at < first + count {
+        try stdout::print("from ${at}\n", io)
+        var sheet = "p{border:3px solid;position:absolute}"
+        var page = "<!doctype html><body>"
+        var asked = List<String>.new()
+        for i in at..<math::min(at + 100, first + count) {
+            var dice = random::PredictableGenerator.new(i)
+            // Properties with many kinds of values come more often.
+            var near: usize = dice->below(all)
+            var chosen: usize = 0
+            for near >= pools[chosen].values.len() {
+                near -= pools[chosen].values.len()
+                chosen += 1
+            }
+            let pool: Pool = pools[chosen]
+            let ways: [3]String = ["replace", "add", "accumulate"]
+            let first_way: String = ways[dice->below(usize(3))]
+            let second_way: String = ways[dice->below(usize(3))]
+            var made = "#e${i}{${pool.property}:${pool.some_value(near, mut dice)};animation-composition:${first_way},${second_way};"
+            made->append(
+                "animation:a${i} 8s linear(-0.5,1.5) -${dice->below(u32(9))}s both paused,",
+            )
+            made->append("b${i} 8s linear(-0.5,1.5) -${dice->below(u32(9))}s both paused}")
+            for name in ["a", "b"] {
+                made->append("@keyframes ${name}${i}{")
+                if dice->below(u32(4)) != 0 {
+                    made->append("from{${pool.property}:${pool.some_value(near, mut dice)}}")
+                }
+                made->append("to{${pool.property}:${pool.some_value(near, mut dice)}}}")
+            }
+            if count == 1 {
+                try stdout::print("${made}\n", io)
+            }
+            sheet->append(made)
+            page->append("<p id=e${i}>x</p>")
+            asked->push(pool.property.clone())
+        }
+        var d: dom::Dom = dom::Dom.new()
+        let document: dom::NodeId = d->create_document(true)
+        html::parse(mut d, document, page, true)
+        var e: css::StyleEngine = css::StyleEngine.new(
+            document,
+            css::Environment.desktop(1280.0, 720.0, 1.0),
+        )
+        let id: u32 = e->add_sheet(mut d.atoms, sheet, "", "", false)
+        e->set_sheets(d, document, List<u32>.from([id]))
+        var states: css::NodeStates = css::NodeStates.new()
+        e->update(mut d, mut states)
+        var node: dom::NodeId = d.first_element(d.last_element(d.document_element(document)))
+        for property in asked {
+            let shown: ?String = e->computed_text(
+                d,
+                states,
+                node,
+                css::PseudoElement.None,
+                property,
+                null,
+            )
+            if count == 1 {
+                try stdout::print("${own shown ?? "nothing"}\n", io)
+            }
+            node = d.next_element(node)
+        }
+        at += 100
+    }
+    try stdout::print("${count} pairs moved\n", io)
+    return 0
+}
+
+fn cells_of(line: String) List<String> {
+    var out = List<String>.new()
+    for cell in line.split("\t") {
+        out->push(cell.clone())
+    }
+    return out
+}
+
+// One of the values, or a list of some. Half of them come from about one place, where the values
+// are of a kind.
+fn (pool: Pool).some_value(near: usize, dice: mut random::PredictableGenerator) String {
+    var out: String = pool.pick(near, mut dice)
+    for dice->below(u32(12)) == 0 {
+        out->append([", ", " ", " / "][dice->below(usize(3))])
+        out->append(pool.pick(near, mut dice))
+    }
+    return out
+}
+
+fn (pool: Pool).pick(near: usize, dice: mut random::PredictableGenerator) String {
+    let count: usize = pool.values.len()
+    if dice->below(u32(6)) == 0 {
+        return strained(pool.values[dice->below(count)], mut dice)
+    }
+    if dice->below(u32(2)) == 0 {
+        return pool.values[(near + dice->below(usize(3))) % count].clone()
+    }
+    return pool.values[dice->below(count)].clone()
+}

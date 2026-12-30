@@ -1,0 +1,1907 @@
+import dom
+import std
+import std::math
+import std::mem
+
+// Keeps the computed styles of one document up to date: `update` after anything changed, then
+// `style_id`.
+
+pub struct StyleEngine {
+    pub tables: StyleTables,
+    pub sheets: Sheets,
+    pub environment: Environment,
+    pub document: dom::NodeId,
+    // The computed styles that elements name by `StyleId`; 0 is none.
+    pub styles: List<Style>,
+    // What the last updates changed; whoever lays out empties it.
+    pub changes: List<StyleChange>,
+    // The size containers, as layout found them, by node.
+    pub containers: Map<dom::NodeId, ContainerSize>,
+    // Transitions, animations of the styles and those that scripts made.
+    pub motions: Motions,
+    nodes: List<NodeStyle>,
+    // The styles of pseudo-elements, by node and kind.
+    pseudos: Map<u64, StyleId>,
+    // The document's first, then those of shadow trees, and of other files that `use` elements show
+    // something of.
+    trees: List<Tree>,
+    // Some of them are of shadow trees.
+    in_shadows: bool,
+    tree_of: Map<dom::NodeId, u32>,
+    browser: RuleIndex,
+    // `browser` has the rules for quirks mode too. A document that is written tells its mode only
+    // with its first words.
+    browser_quirks: bool,
+    imported: Map<u32, u32>,
+    // `CSS.registerProperty`
+    registered_by_scripts: Map<u32, Registered>,
+    // Lists of media queries that scripts asked for, by their text.
+    queries: Map<u32, u32>,
+    cascade: Cascade,
+    ancestors: Ancestors,
+    // Lists of blocks that apply to an element, shared, in `applied`.
+    matched: List<Matched>,
+    applied: List<Applied>,
+    matched_index: Map<u64, u32>,
+    // The styles made so far, by parent, matched list and what else they depend on.
+    made: Map<u64, MadeStyle>,
+    style_index: Map<u64, StyleId>,
+    // By `StyleId`, a place in `essences`.
+    essence_of: List<u32>,
+    essences: List<Essence>,
+    essence_index: Map<u64, u32>,
+    // What the rules depend on: those of the browser and the page's.
+    browser_effects: Effects,
+    effects: Effects,
+    // What the styles were made for: `Dom.version`, the place in its records, `Sheets.version`.
+    noticed: u64,
+    seen_records: u64,
+    seen_sheets: u64,
+    // The environment is another one.
+    stale: bool,
+    // All elements are to be matched again.
+    everything: bool,
+    // Some element is marked.
+    sought: Sought,
+    // The rules that all elements have, the weakest first, unless there are shadow trees; then
+    // which kinds of pseudo-elements are among them, which with rules of the author, and which with
+    // `content`.
+    common: List<Match>,
+    common_kinds: Kinds,
+    // What the change from one style (the high half) to another means.
+    kinds: Map<u64, ChangeKind>,
+    // The answers of `lays_out`, by the same pairs of styles.
+    layouts: Map<u64, bool>,
+    // Whether changes may be of the kind `Paint`, for callers that then give the boxes their new
+    // styles themselves. If not, they are of the kind `Layout`.
+    pub tells_paint: bool,
+    // Lists used again for each element.
+    spare_found: Found,
+    spare_matches: List<Match>,
+    spare_applied: List<Applied>,
+    // The sizes that `containers` had at the last update.
+    seen_containers: Map<dom::NodeId, ContainerSize>,
+    moved_containers: List<dom::NodeId>,
+    // Whether any element asked for the size of a container, and whether the last style made did.
+    asks_containers: bool,
+    // Rules are asked for by an element's starting style.
+    begins: bool,
+    // While rules are sought for the parts of a control: what is so of it, `STATE_DRAWN` and the
+    // ones after it.
+    part_states: u32,
+    // Ranges with parts and a `list`, and whether that names a `datalist`.
+    listed: Map<dom::NodeId, bool>,
+    // The clock went on since the element that is styled got its last style.
+    lags: bool,
+    used_container: bool,
+    // For `notice`: the uses of `:has()` that something changed for, where that was, and the last
+    // parent whose children were counted from the end.
+    uses_found: List<u32>,
+    origins: List<dom::NodeId>,
+    // Which elements `apply_uses` has seen for the use of `:has()` it is at, whose number is
+    // `visit`.
+    visited: List<u32>,
+    visit: u32,
+    counted: dom::NodeId,
+    root_font: RootFont,
+    root_key: FontKey,
+    // Fonts whose measures were guessed: answered by `set_font_metrics`, and emptied by who does.
+    pub wanted_metrics: List<FontKey>,
+    // Whether the last style made counts in the measures of a font, and whether those of some font
+    // are others now.
+    used_metrics: bool,
+    // The styles of elements that aren't shown, while a script asks for that of one below them.
+    unseen: Map<dom::NodeId, StyleId>,
+    // `::highlight()`: whether there are rules for it, the name whose rules are being looked for,
+    // and the styles made when `motions.generation` was `highlights_of`, by element and name.
+    has_highlights: bool,
+    wanted_highlight: dom::Atom,
+    highlights_of: u64,
+    highlights: Map<u64, StyleId>,
+    // The blocks with a `::first-letter`, and whether something changed that may give one another
+    // style.
+    letters: Map<dom::NodeId, Lettered>,
+    letters_due: bool,
+    // Whether anything ever had a `::first-line`.
+    has_lines: bool,
+    copies: Copies,
+    // While a copy is styled: what it is of, the document that is from if it is another file, and
+    // the `use` element in the document that shows it.
+    top: dom::NodeId,
+    far: dom::NodeId,
+    shown_by: dom::NodeId,
+    fonts_moved: bool,
+    uses_viewport: bool,
+}
+
+struct NodeStyle {
+    style: StyleId,
+    matched: u32,
+    // Which kinds of pseudo-elements have a style, by bit.
+    pseudos: u64,
+    generation: u32,
+    // `DIRTY_…`: what `notice` found.
+    dirty: u8,
+    // `matched` is right but for what `dirty` says. Elements below `display: none` aren't.
+    valid: bool,
+    // Its children are flex or grid items, `display: contents` between them or not.
+    items: bool,
+    // Rules for its pseudo-elements depend on its style: a new style means matching again.
+    pseudo_rules: bool,
+    // Rules asked for the size of a container around it.
+    gated: bool,
+    // Its styles count in the measures of a font.
+    measured: bool,
+    // `Style.given` of its `::selection`.
+    given: u32,
+    // `Making.on_top`
+    on_top: bool,
+}
+
+fn NodeStyle.none() NodeStyle {
+    return NodeStyle{
+        style: 0,
+        matched: 0,
+        pseudos: 0,
+        generation: 0,
+        dirty: 0,
+        valid: false,
+        items: false,
+        pseudo_rules: false,
+        gated: false,
+        measured: false,
+        given: 0,
+        on_top: false,
+    }
+}
+
+struct Tree {
+    root: dom::NodeId,
+    host: dom::NodeId,
+    sheets: List<u32>,
+    index: RuleIndex,
+}
+
+struct Matched {
+    start: u32,
+    count: u32,
+    flags: u8,
+}
+
+struct MadeStyle {
+    // An `Essence`, or the parent's `StyleId`.
+    parent: u32,
+    matched: u32,
+    facts: u64,
+    style: StyleId,
+    // The style takes what isn't inherited from its parent, so that it is kept by the parent's
+    // style.
+    asks_parent: bool,
+    // It counts in the measures of a font.
+    measured: bool,
+}
+
+// What the children of an element take from its style when no rule says `inherit`.
+struct Essence implements std::Equality {
+    inherited: u32,
+    variables: u32,
+    language: u32,
+    decorations: u32,
+    zoom: f32,
+    inert: bool,
+    font_keyword: u8,
+    font_absolute: bool,
+}
+
+fn (s: Style).essence() Essence {
+    return Essence{
+        inherited: s.inherited,
+        variables: s.variables,
+        language: s.language,
+        decorations: s.decorations,
+        zoom: s.zoom,
+        inert: s.inert,
+        font_keyword: s.font_keyword,
+        font_absolute: s.font_absolute,
+    }
+}
+
+pub struct StyleChange {
+    pub node: dom::NodeId,
+    pub pseudo: PseudoElement,
+    // 0 when there was, or is, no box.
+    pub before: StyleId,
+    pub after: StyleId,
+    pub kind: ChangeKind,
+}
+
+pub enum ChangeKind implements std::Equality {
+    // The boxes stay where they are, as big as they are, but look or behave otherwise. They still
+    // name the old style.
+    Paint,
+    // Sizes and places may change.
+    Layout,
+    // Boxes come, go, or become others.
+    Tree,
+}
+
+// A rule that applies to an element, before its place in the cascade is known.
+struct Match {
+    high: u32,
+    low: u64,
+    rule: u32,
+    pseudo: PseudoElement,
+}
+
+const OWN_TREE: u32 = 8
+
+// Kinds of pseudo-elements, by bit.
+struct Kinds {
+    // There is a rule for them, and one of the author.
+    any: u64,
+    authored: u64,
+    // A rule sets `content`.
+    content: u64,
+}
+
+pub fn StyleEngine.new(document: dom::NodeId, environment: Environment) StyleEngine {
+    var e = StyleEngine{
+        tables: StyleTables.new(),
+        sheets: Sheets.new(),
+        environment: environment,
+        document: document,
+        styles: List<Style>.new(),
+        changes: List<StyleChange>.new(),
+        containers: Map<dom::NodeId, ContainerSize>.new(),
+        motions: Motions.new(),
+        nodes: List<NodeStyle>.new(),
+        pseudos: Map<u64, StyleId>.new(),
+        trees: List<Tree>.new(),
+        in_shadows: false,
+        tree_of: Map<dom::NodeId, u32>.new(),
+        browser: RuleIndex.empty(),
+        browser_quirks: false,
+        imported: Map<u32, u32>.new(),
+        registered_by_scripts: Map<u32, Registered>.new(),
+        queries: Map<u32, u32>.new(),
+        cascade: Cascade.new(),
+        ancestors: Ancestors.new(),
+        matched: List<Matched>.new(),
+        applied: List<Applied>.new(),
+        matched_index: Map<u64, u32>.new(),
+        made: Map<u64, MadeStyle>.new(),
+        style_index: Map<u64, StyleId>.new(),
+        essence_of: List<u32>.new(),
+        essences: List<Essence>.new(),
+        essence_index: Map<u64, u32>.new(),
+        browser_effects: Effects.new(),
+        effects: Effects.new(),
+        noticed: 0,
+        seen_records: 0,
+        seen_sheets: 0,
+        stale: true,
+        everything: true,
+        sought: Sought.new(),
+        common: List<Match>.new(),
+        common_kinds: Kinds{ any: 0, authored: 0, content: 0 },
+        kinds: Map<u64, ChangeKind>.new(),
+        layouts: Map<u64, bool>.new(),
+        tells_paint: false,
+        spare_found: Found.new(),
+        spare_matches: List<Match>.new(),
+        spare_applied: List<Applied>.new(),
+        seen_containers: Map<dom::NodeId, ContainerSize>.new(),
+        moved_containers: List<dom::NodeId>.new(),
+        asks_containers: false,
+        begins: false,
+        part_states: 0,
+        listed: Map<dom::NodeId, bool>.new(),
+        lags: false,
+        used_container: false,
+        uses_found: List<u32>.new(),
+        origins: List<dom::NodeId>.new(),
+        visited: List<u32>.new(),
+        visit: 0,
+        counted: 0,
+        root_font: Measures.plain().as_root(),
+        root_key: Style.empty().font_key(),
+        wanted_metrics: List<FontKey>.new(),
+        used_metrics: false,
+        unseen: Map<dom::NodeId, StyleId>.new(),
+        has_highlights: false,
+        wanted_highlight: 0,
+        highlights_of: 0,
+        highlights: Map<u64, StyleId>.new(),
+        letters: Map<dom::NodeId, Lettered>.new(),
+        letters_due: false,
+        has_lines: false,
+        copies: Copies.new(),
+        top: 0,
+        far: 0,
+        shown_by: 0,
+        fonts_moved: false,
+        uses_viewport: false,
+    }
+    e.tables->set_scale(environment.scale)
+    // Style 0 is the initial one: what has no box reads as it.
+    e.styles->push(e.tables.initial_style())
+    e.essence_of->push(e->keep_essence(e.styles[0].essence()))
+    e.matched->push(Matched{ start: 0, count: 0, flags: 0 })
+    e.trees->push(
+        Tree{ root: document, host: 0, sheets: List<u32>.new(), index: RuleIndex.empty() },
+    )
+    e.tree_of->put(document, 0)
+    return e
+}
+
+// ---- reading ---------------------------------------------------------------------------
+
+// The style of an element, 0 when it makes no box because it or something above it is
+// `display: none`.
+pub fn (e: StyleEngine).style_id(node: dom::NodeId) StyleId {
+    if usize(node) < e.nodes.len() && e.nodes[usize(node)].style != 0 {
+        return e.nodes[usize(node)].style
+    }
+    for file in e.copies.files {
+        let style: ?StyleId = file.styles.get(node)
+        if style != null {
+            return style
+        }
+    }
+    return 0
+}
+
+pub fn (e: StyleEngine).style(node: dom::NodeId) Style in e {
+    return e.styles[usize(e.style_id(node))]
+}
+
+pub fn (e: StyleEngine).style_at(id: StyleId) Style in e {
+    return e.styles[usize(id)]
+}
+
+// The style of a pseudo-element, 0 when the element has none of the kind.
+pub fn (e: StyleEngine).pseudo_id(node: dom::NodeId, pseudo: PseudoElement) StyleId {
+    if (
+        usize(node) >= e.nodes.len()
+        || (e.nodes[usize(node)].pseudos & (1 << u64(pseudo.number()))) == 0
+    ) {
+        return 0
+    }
+    return e.pseudos.get(pseudo_key(node, pseudo)) ?? 0
+}
+
+pub fn (e: StyleEngine).before(node: dom::NodeId) StyleId {
+    return e.pseudo_id(node, PseudoElement.Before)
+}
+
+pub fn (e: StyleEngine).after(node: dom::NodeId) StyleId {
+    return e.pseudo_id(node, PseudoElement.After)
+}
+
+pub fn (e: StyleEngine).marker(node: dom::NodeId) StyleId {
+    return e.pseudo_id(node, PseudoElement.Marker)
+}
+
+// One more than the last number of a kind of pseudo-element, and the first of the parts of
+// controls.
+const PSEUDO_KINDS: u8 = 50
+const FIRST_OF_CONTROLS: u8 = 21
+
+fn pseudo_key(node: dom::NodeId, pseudo: PseudoElement) u64 {
+    return (u64(node) << 8) | u64(pseudo.number())
+}
+
+fn (p: PseudoElement).number() u8 {
+    match p {
+        PseudoElement.None => return 0
+        PseudoElement.Before => return 1
+        PseudoElement.After => return 2
+        PseudoElement.Marker => return 3
+        PseudoElement.Selection => return 4
+        PseudoElement.Placeholder => return 5
+        PseudoElement.Backdrop => return 6
+        PseudoElement.FirstLine => return 7
+        PseudoElement.FirstLetter => return 8
+        PseudoElement.FileSelectorButton => return 9
+        PseudoElement.DetailsContent => return 10
+        PseudoElement.Scrollbar => return 11
+        PseudoElement.ScrollbarThumb => return 12
+        PseudoElement.ScrollbarTrack => return 13
+        PseudoElement.ScrollbarButton => return 14
+        PseudoElement.ScrollbarCorner => return 15
+        PseudoElement.ScrollbarTrackPiece => return 16
+        PseudoElement.Resizer => return 17
+        PseudoElement.Highlight => return 18
+        PseudoElement.Webkit => return 19
+        PseudoElement.Other => return 20
+        PseudoElement.SliderContainer => return 21
+        PseudoElement.SliderTrack => return 22
+        PseudoElement.SliderThumb => return 23
+        PseudoElement.FieldContainer => return 24
+        PseudoElement.SpinButton => return 25
+        PseudoElement.SearchCancelButton => return 26
+        PseudoElement.PickerIndicator => return 27
+        PseudoElement.DatetimeEdit => return 28
+        PseudoElement.DatetimeFields => return 29
+        PseudoElement.DatetimeText => return 30
+        PseudoElement.DatetimeAmPm => return 31
+        PseudoElement.DatetimeDay => return 32
+        PseudoElement.DatetimeHour => return 33
+        PseudoElement.DatetimeMillisecond => return 34
+        PseudoElement.DatetimeMinute => return 35
+        PseudoElement.DatetimeMonth => return 36
+        PseudoElement.DatetimeSecond => return 37
+        PseudoElement.DatetimeWeek => return 38
+        PseudoElement.DatetimeYear => return 39
+        PseudoElement.ColorSwatchWrapper => return 40
+        PseudoElement.ColorSwatch => return 41
+        PseudoElement.ProgressInner => return 42
+        PseudoElement.ProgressBar => return 43
+        PseudoElement.ProgressValue => return 44
+        PseudoElement.MeterInner => return 45
+        PseudoElement.MeterBar => return 46
+        PseudoElement.MeterOptimum => return 47
+        PseudoElement.MeterSuboptimum => return 48
+        PseudoElement.MeterEvenLessGood => return 49
+    }
+}
+
+fn pseudo_numbered(number: u8) PseudoElement {
+    match number {
+        1 => return PseudoElement.Before
+        2 => return PseudoElement.After
+        3 => return PseudoElement.Marker
+        4 => return PseudoElement.Selection
+        5 => return PseudoElement.Placeholder
+        6 => return PseudoElement.Backdrop
+        7 => return PseudoElement.FirstLine
+        8 => return PseudoElement.FirstLetter
+        9 => return PseudoElement.FileSelectorButton
+        10 => return PseudoElement.DetailsContent
+        11 => return PseudoElement.Scrollbar
+        12 => return PseudoElement.ScrollbarThumb
+        13 => return PseudoElement.ScrollbarTrack
+        14 => return PseudoElement.ScrollbarButton
+        15 => return PseudoElement.ScrollbarCorner
+        16 => return PseudoElement.ScrollbarTrackPiece
+        17 => return PseudoElement.Resizer
+        18 => return PseudoElement.Highlight
+        19 => return PseudoElement.Webkit
+        20 => return PseudoElement.Other
+        21 => return PseudoElement.SliderContainer
+        22 => return PseudoElement.SliderTrack
+        23 => return PseudoElement.SliderThumb
+        24 => return PseudoElement.FieldContainer
+        25 => return PseudoElement.SpinButton
+        26 => return PseudoElement.SearchCancelButton
+        27 => return PseudoElement.PickerIndicator
+        28 => return PseudoElement.DatetimeEdit
+        29 => return PseudoElement.DatetimeFields
+        30 => return PseudoElement.DatetimeText
+        31 => return PseudoElement.DatetimeAmPm
+        32 => return PseudoElement.DatetimeDay
+        33 => return PseudoElement.DatetimeHour
+        34 => return PseudoElement.DatetimeMillisecond
+        35 => return PseudoElement.DatetimeMinute
+        36 => return PseudoElement.DatetimeMonth
+        37 => return PseudoElement.DatetimeSecond
+        38 => return PseudoElement.DatetimeWeek
+        39 => return PseudoElement.DatetimeYear
+        40 => return PseudoElement.ColorSwatchWrapper
+        41 => return PseudoElement.ColorSwatch
+        42 => return PseudoElement.ProgressInner
+        43 => return PseudoElement.ProgressBar
+        44 => return PseudoElement.ProgressValue
+        45 => return PseudoElement.MeterInner
+        46 => return PseudoElement.MeterBar
+        47 => return PseudoElement.MeterOptimum
+        48 => return PseudoElement.MeterSuboptimum
+        49 => return PseudoElement.MeterEvenLessGood
+        _ => return PseudoElement.None
+    }
+}
+
+// ---- blocks ----------------------------------------------------------------------------
+
+// Reads the text of a `style` attribute or of `cssText` into a block. Block 0 is the empty one.
+pub fn (e: mut StyleEngine)->parse_block(text: String, quirks: bool) u32 {
+    return e.sheets->block_of_text(mut e.tables, text, quirks, false)
+}
+
+pub fn (e: StyleEngine).block_len(block: u32) usize {
+    return e.sheets.block_len(block)
+}
+
+pub fn (e: StyleEngine).block_item(block: u32, i: usize) String {
+    return e.sheets.block_item(e.tables, block, i)
+}
+
+pub fn (e: StyleEngine).block_value(block: u32, name: String) String {
+    return e.sheets.block_value(e.tables, block, name)
+}
+
+pub fn (e: StyleEngine).block_priority(block: u32, name: String) String {
+    return e.sheets.block_priority(e.tables, block, name)
+}
+
+pub fn (e: StyleEngine).block_text(block: u32) String {
+    return e.sheets.block_text(e.tables, block)
+}
+
+// `setProperty` with a value that isn't empty: the new block, null when the value isn't valid.
+pub fn (e: mut StyleEngine)->block_set(
+    block: u32,
+    name: String,
+    value: String,
+    important: bool,
+) ?u32 {
+    return e.sheets->block_set(mut e.tables, block, name, value, important)
+}
+
+pub fn (e: mut StyleEngine)->block_remove(block: u32, name: String) u32 {
+    return e.sheets->block_remove(e.tables, block, name)
+}
+
+// The block of an element's `style` attribute.
+pub fn (e: mut StyleEngine)->inline_block(d: dom::Dom, node: dom::NodeId) u32 {
+    let quirks: bool = d.quirks(e.document) == dom::Quirks.Yes
+    return e.sheets->block_of_text(mut e.tables, d.node(node).attribute(STYLE) ?? "", quirks, false)
+}
+
+// Writes a block into an element's `style` attribute. Reading the attribute gives the same block
+// again.
+pub fn (e: mut StyleEngine)->set_inline(d: mut dom::Dom, node: dom::NodeId, block: u32) {
+    let text: String = e.block_text(block)
+    let quirks: bool = d.quirks(e.document) == dom::Quirks.Yes
+    e.sheets->remember_block(mut e.tables, text, quirks, block)
+    d->set_attribute(node, STYLE, own text)
+}
+
+// ---- sheets ----------------------------------------------------------------------------
+
+// Reads an author's style sheet; it applies once `set_sheets` names it.
+pub fn (e: mut StyleEngine)->add_sheet(
+    atoms: mut dom::Atoms,
+    text: String,
+    media: String,
+    address: String,
+    quirks: bool,
+) u32 {
+    return e.sheets->add_sheet(mut e.tables, mut atoms, text, Origin.Author, quirks, media, address)
+}
+
+// The element whose sheet it is.
+pub fn (e: mut StyleEngine)->set_owner(sheet: u32, owner: dom::NodeId) {
+    if e.sheets.sheets[usize(sheet)].owner != owner {
+        e.sheets.sheets[usize(sheet)].owner = owner
+        e.sheets.version += 1
+    }
+}
+
+// The sheets of a tree in their order: `root` is the document or a shadow root.
+pub fn (e: mut StyleEngine)->set_sheets(d: dom::Dom, root: dom::NodeId, sheets: own List<u32>) {
+    let known: ?u32 = e.tree_of.get(root)
+    if known != null {
+        e.trees[usize(known)].sheets = own sheets
+    } else {
+        e.trees->push(
+            Tree{
+                root: root,
+                host: d.node(root).host,
+                sheets: own sheets,
+                index: RuleIndex.empty(),
+            },
+        )
+        e.tree_of->put(root, u32(e.trees.len() - 1))
+    }
+    e.sheets.version += 1
+}
+
+pub fn (e: mut StyleEngine)->set_import(rule: u32, sheet: u32) {
+    e.imported->put(rule, sheet)
+    e.sheets.version += 1
+}
+
+// The top rule of a sheet, whose children are its `cssRules`.
+pub fn (e: StyleEngine).sheet_top(sheet: u32) u32 {
+    return e.sheets.sheets[usize(sheet)].top
+}
+
+pub fn (e: StyleEngine).rule(rule: u32) Rule in e {
+    return e.sheets.rules[usize(rule)]
+}
+
+// `insertRule(text, index)` of a sheet (`sheet_top`) or of a rule with rules inside; `atoms` are
+// the `Dom`'s.
+pub fn (e: mut StyleEngine)->insert_rule(
+    atoms: mut dom::Atoms,
+    parent: u32,
+    index: usize,
+    text: String,
+) u32!CssError {
+    return try e.sheets->insert_rule(mut e.tables, mut atoms, parent, index, text)
+}
+
+pub fn (e: mut StyleEngine)->delete_rule(parent: u32, index: usize) !CssError {
+    try e.sheets->delete_rule(parent, index)
+}
+
+// `replaceSync(text)`
+pub fn (e: mut StyleEngine)->replace_sheet(atoms: mut dom::Atoms, sheet: u32, text: String) {
+    e.sheets->replace_sheet(mut e.tables, mut atoms, sheet, text)
+}
+
+pub fn (e: mut StyleEngine)->rule_text(atoms: dom::Atoms, rule: u32) String {
+    return e.sheets->rule_text(mut e.tables, atoms, rule)
+}
+
+pub fn (e: StyleEngine).selector_text(atoms: dom::Atoms, rule: u32) String {
+    return e.sheets.selector_text(e.tables, atoms, rule)
+}
+
+pub fn (e: mut StyleEngine)->set_selector(atoms: mut dom::Atoms, rule: u32, text: String) bool {
+    return e.sheets->set_selector(mut atoms, rule, text)
+}
+
+pub fn (e: StyleEngine).condition_text(rule: u32) String {
+    return e.sheets.condition_text(e.tables, rule)
+}
+
+pub fn (e: StyleEngine).name_text(rule: u32) String {
+    return e.sheets.name_text(e.tables, rule)
+}
+
+// The word after the `@` of a rule of the kind `Other`: `page`, `namespace`, `counter-style`…
+pub fn (e: StyleEngine).at_name(rule: u32) String {
+    return e.sheets.at_name(rule)
+}
+
+// The declarations of a rule, for the `block_…` functions; `set_rule_block` puts changed ones back.
+pub fn (e: mut StyleEngine)->rule_block(rule: u32) u32 {
+    return e.sheets->block_of(mut e.tables, rule)
+}
+
+pub fn (e: mut StyleEngine)->set_rule_block(rule: u32, block: u32) {
+    e.sheets->set_rule_block(rule, block)
+}
+
+pub fn (e: mut StyleEngine)->set_keyframe_key(rule: u32, text: String) bool {
+    return e.sheets->set_keyframe_key(rule, text)
+}
+
+pub fn (e: mut StyleEngine)->set_disabled(sheet: u32, disabled: bool) {
+    e.sheets->set_disabled(sheet, disabled)
+}
+
+pub fn (e: StyleEngine).sheet_media(sheet: u32) String {
+    return e.sheets.conditions.media_text(e.sheets.sheets[usize(sheet)].media, e.tables)
+}
+
+pub fn (e: mut StyleEngine)->set_sheet_media(sheet: u32, text: String) {
+    e.sheets->set_sheet_media(mut e.tables, sheet, text)
+}
+
+pub fn (e: mut StyleEngine)->set_rule_media(rule: u32, text: String) {
+    e.sheets->set_rule_media(mut e.tables, rule, text)
+}
+
+// An `@import` whose sheet is to be loaded and given back with `set_import`.
+pub struct Import {
+    pub rule: u32,
+    // As it was written, relative to the sheet's.
+    pub address: String,
+}
+
+// What a sheet imports, without what `supports()` rules out. Its media don't matter: Chromium loads
+// them all.
+pub fn (e: StyleEngine).imports(sheet: u32) List<Import> {
+    var found = List<Import>.new()
+    for child in e.sheets.rules[usize(e.sheet_top(sheet))].children {
+        let rule: Rule = e.sheets.rules[usize(child)]
+        if rule.kind == RuleKind.Import && rule.holds {
+            found->push(Import{ rule: child, address: e.tables.texts[usize(rule.name)].clone() })
+        }
+    }
+    return found
+}
+
+// The fonts that the sheets in use declare, in their order; call it after `update`.
+pub fn (e: mut StyleEngine)->font_faces() List<FontFace> {
+    var found = List<FontFace>.new()
+    for tree in e.trees {
+        if e.is_far(tree) {
+            continue
+        }
+        for rule in tree.index.others {
+            if e.sheets.rules[usize(rule)].kind == RuleKind.FontFace {
+                let one: ?FontFace = e.sheets.font_face(mut e.tables, rule)
+                if one != null {
+                    found->push(one.clone())
+                }
+            }
+        }
+    }
+    return found
+}
+
+// The rules that apply to an element or its pseudo-element, the strongest last.
+pub fn (e: StyleEngine).matched_rules(
+    d: dom::Dom,
+    states: NodeStates,
+    node: dom::NodeId,
+    pseudo: PseudoElement,
+) List<u32> {
+    var found: Found = Found.new()
+    found.list = e.common.clone()
+    e.find_rules(d, states, node, mut found)
+    sort_matches(mut found.list)
+    var rules = List<u32>.new()
+    for one in found.list {
+        if one.pseudo == pseudo {
+            rules->push(one.rule)
+        }
+    }
+    return rules
+}
+
+// Those of the page's sheets alone, without the browser's.
+pub fn (e: StyleEngine).authored_rules(
+    d: dom::Dom,
+    states: NodeStates,
+    node: dom::NodeId,
+    pseudo: PseudoElement,
+) List<u32> {
+    var found: Found = Found.new()
+    found.list = e.common.clone()
+    e.find_rules(d, states, node, mut found)
+    sort_matches(mut found.list)
+    var rules = List<u32>.new()
+    for one in found.list {
+        if one.pseudo == pseudo && (one.high >> ORIGIN_SHIFT) != ORIGIN_BROWSER {
+            rules->push(one.rule)
+        }
+    }
+    return rules
+}
+
+// ---- questions -------------------------------------------------------------------------
+
+// `CSS.supports(property, value)`
+pub fn (e: mut StyleEngine)->supports(property: String, value: String) bool {
+    if value == "" {
+        // A custom property may be empty in a block, but not here.
+        return false
+    }
+    var out = List<Declaration>.new()
+    return e.tables->read_property(property, value, false, false, mut out)
+}
+
+// `CSS.supports(condition)`, which may be a declaration without its parentheses.
+pub fn (e: mut StyleEngine)->supports_condition(atoms: mut dom::Atoms, text: String) bool {
+    var r: Reader = Reader.new(text, false)
+    let context: SelectorContext = SelectorContext.top()
+    let whole: ?bool = e.sheets->read_supports(mut r, mut e.tables, mut atoms, context)
+    if whole != null && r.s.at_end() {
+        return whole
+    }
+    r = Reader.new(text, false)
+    return (r->supports_declaration(mut e.tables) ?? false) && r.s.at_end()
+}
+
+// Compiles a list of media queries for `matchMedia`; `media_matches` answers it, and `media_text`
+// writes it.
+pub fn (e: mut StyleEngine)->media(text: String) u32 {
+    let id: u32 = e.tables->text(text)
+    let known: ?u32 = e.queries.get(id)
+    if known != null {
+        return known
+    }
+    var r: Reader = Reader.new(text, false)
+    let made: u32 = e.sheets.conditions->read_media(mut r, mut e.tables)
+    e.queries->put(id, made)
+    return made
+}
+
+pub fn (e: StyleEngine).media_matches(query: u32) bool {
+    return e.sheets.conditions.media_matches(query, e.tables, e.environment)
+}
+
+pub fn (e: StyleEngine).media_text(query: u32) String {
+    return e.sheets.conditions.media_text(query, e.tables)
+}
+
+// The address that `url()`s of `style` attributes are relative to: that of the document. Without it
+// they stay as written.
+pub fn (e: mut StyleEngine)->set_base(address: String) {
+    let base: u32 = e.tables->text(address)
+    if base != e.tables.base {
+        e.tables.typed_values->clear()
+    }
+    e.tables.base = base
+}
+
+pub fn (e: mut StyleEngine)->set_environment(environment: Environment) {
+    if environment != e.environment {
+        e.environment = environment
+        e.tables->set_scale(environment.scale)
+        e.styles[0] = e.tables.initial_style()
+        e.stale = true
+    }
+}
+
+// Reads the `style` elements of the document's tree and of its shadow trees, for pages without
+// someone who loads sheets.
+pub fn (e: mut StyleEngine)->load_style_elements(d: mut dom::Dom) {
+    var roots: List<dom::NodeId> = List<dom::NodeId>.from([e.document])
+    var i: usize = 0
+    for i < roots.len() {
+        let root: dom::NodeId = roots[i]
+        i += 1
+        var node: dom::NodeId = d.next_in_tree(root, root)
+        for node != 0 {
+            if d.node(node).shadow != 0 {
+                roots->push(d.node(node).shadow)
+            }
+            node = d.next_in_tree(node, root)
+        }
+        let quirks: bool = d.quirks(e.document) == dom::Quirks.Yes
+        let sheets: List<u32> = e->sheets_below(mut d, root, "", quirks)
+        e->set_sheets(d, root, own sheets)
+    }
+}
+
+// Reads the `style` elements of one tree.
+fn (e: mut StyleEngine)->sheets_below(
+    d: mut dom::Dom,
+    root: dom::NodeId,
+    address: String,
+    quirks: bool,
+) List<u32> {
+    var sheets = List<u32>.new()
+    var node: dom::NodeId = d.next_in_tree(root, root)
+    for node != 0 {
+        if d.node(node).name == STYLE && d.is_element(node) {
+            let text: String = d.text_content(node)
+            let media: String = (d.attribute(node, MEDIA) ?? "").clone()
+            let made: u32 = e->add_sheet(mut d.atoms, text, media, address.clone(), quirks)
+            e->set_owner(made, node)
+            sheets->push(made)
+        }
+        node = d.next_in_tree(node, root)
+    }
+    return sheets
+}
+
+fn (e: StyleEngine).wants_other_browser_rules(d: dom::Dom) bool {
+    let is_quirky: bool = d.quirks(e.document) == dom::Quirks.Yes
+    return e.browser.rules.len() == 0 || e.browser_quirks != is_quirky
+}
+
+fn (e: mut StyleEngine)->make_indexes(d: mut dom::Dom) {
+    if e.wants_other_browser_rules(d) {
+        let is_quirky: bool = d.quirks(e.document) == dom::Quirks.Yes
+        e.sheets.selectors.of_browser = true
+        let sheet: u32 = e.sheets->add_sheet(
+            mut e.tables,
+            mut d.atoms,
+            BROWSER_SHEET,
+            Origin.UserAgent,
+            false,
+            "",
+            "",
+        )
+        var sheets: List<u32> = List<u32>.from([sheet])
+        e.browser_quirks = is_quirky
+        if is_quirky {
+            sheets->push(
+                e.sheets->add_sheet(
+                    mut e.tables,
+                    mut d.atoms,
+                    QUIRKS_SHEET,
+                    Origin.UserAgent,
+                    true,
+                    "",
+                    "",
+                ),
+            )
+        }
+        e.sheets.selectors.of_browser = false
+        e.browser = e.sheets.index_of(
+            mut e.tables,
+            sheets,
+            e.imported,
+            e.environment,
+            e.browser_quirks,
+        )
+        e.browser_effects = Effects.new()
+        e.browser_effects->read_index(e.sheets, e.browser)
+    }
+    e.effects = Effects.new()
+    e.has_highlights = false
+    e.in_shadows = false
+    for i in 0..<e.trees.len() {
+        let sheets: List<u32> = e.trees[i].sheets.clone()
+        let environment: Environment = e.environment_of(e.trees[i])
+        e.trees[i].index = e.sheets.index_of(
+            mut e.tables,
+            sheets,
+            e.imported,
+            environment,
+            e.browser_quirks,
+        )
+        if e.is_far(e.trees[i]) {
+            // No change of this document asks its rules.
+            continue
+        }
+        let index: RuleIndex = e.trees[i].index
+        e.in_shadows = e.in_shadows || i != 0 || index.parts.end != index.parts.start
+        e.effects->read_index(e.sheets, e.trees[i].index)
+        e.has_highlights = e.has_highlights || e.trees[i].index.highlights
+    }
+    e.tables.typed_values->clear()
+    e.tables.substituted->clear()
+    e.tables.parsed->clear()
+    e.tables.replaced->clear()
+    e.cascade.known_sets->clear()
+    e->declare_properties()
+    e->gather_common()
+    e.seen_sheets = e.sheets.version
+}
+
+fn (e: mut StyleEngine)->gather_common() {
+    e.common->clear()
+    e.common_kinds = Kinds{ any: 0, authored: 0, content: 0 }
+    if e.in_shadows {
+        return
+    }
+    e.browser.append_common(mut e.common, OWN_TREE)
+    e.trees[0].index.append_common(mut e.common, OWN_TREE)
+    sort_matches(mut e.common)
+    var kinds: Kinds = e.common_kinds
+    for i in 0..<e.common.len() {
+        let one: Match = e.common[i]
+        kinds->add(one, e->rule_sets_content(one))
+    }
+    e.common_kinds = kinds
+}
+
+fn (x: RuleIndex).append_common(found: mut List<Match>, tree: u32) {
+    for rule in x.common {
+        found->push(
+            Match{
+                high: rule.high | (tree << TREE_SHIFT),
+                low: rule.low,
+                rule: rule.rule,
+                pseudo: rule.pseudo,
+            },
+        )
+    }
+}
+
+fn (k: mut Kinds)->add(one: Match, sets_content: bool) {
+    let bit: u64 = 1 << u64(one.pseudo.number())
+    k.any |= bit
+    if (one.high >> ORIGIN_SHIFT) != ORIGIN_BROWSER {
+        k.authored |= bit
+    }
+    if sets_content {
+        k.content |= bit
+    }
+}
+
+// Whether a rule for a `::before` or `::after` sets `content`: without one there is no box.
+fn (e: mut StyleEngine)->rule_sets_content(one: Match) bool {
+    if one.pseudo != PseudoElement.Before && one.pseudo != PseudoElement.After {
+        return false
+    }
+    let block: u32 = e.sheets->block_of(mut e.tables, one.rule)
+    return (e.sheets.blocks[usize(block)].flags & BLOCK_CONTENT) != 0
+}
+
+// The weakest first. The lists are short, and mostly in order.
+fn sort_matches(list: mut List<Match>) {
+    for i in 1..<list.len() {
+        let one: Match = list[i]
+        var at: usize = i
+        for at > 0 && list[at - 1].comes_after(one) {
+            list[at] = list[at - 1]
+            at -= 1
+        }
+        list[at] = one
+    }
+}
+
+// Whether a media condition of an index has another answer now.
+fn (e: StyleEngine).media_changed(tree: Tree) bool {
+    let environment: Environment = e.environment_of(tree)
+    for i, asked in tree.index.asked {
+        if (
+            e.sheets.conditions.media_matches(asked, e.tables, environment) != tree.index.answers[i]
+        ) {
+            return true
+        }
+    }
+    return false
+}
+
+// ---- matching --------------------------------------------------------------------------
+
+// The rules that apply to an element, `StyleEngine.common` apart, and whether containers were asked
+// for some.
+struct Found {
+    list: List<Match>,
+    // `@container` rules are about the element, whether they hold now or not.
+    gated: bool,
+    // `@starting-style` rules are about the element.
+    begins: bool,
+    has: HasMemory,
+}
+
+fn Found.new() Found {
+    return Found{ list: List<Match>.new(), gated: false, begins: false, has: HasMemory.new(0) }
+}
+
+struct Finder {
+    m: Matching,
+    // Added to `high`: the tree, seen from the element's.
+    tree: u32,
+}
+
+// Collects the rules of a span that apply to an element.
+fn (e: StyleEngine).try_span(
+    d: dom::Dom,
+    states: NodeStates,
+    index: RuleIndex,
+    span: Span,
+    finder: Finder,
+    node: dom::NodeId,
+    found: mut Found,
+) {
+    for i in span.start..<span.end {
+        let rule: IndexedRule = index.rules[usize(i)]
+        if rule.needs != 0 && !e.ancestors.may_have(rule.needs) {
+            continue
+        }
+        if (
+            rule.pseudo == PseudoElement.Highlight
+            && e.sheets.selectors.items[usize(rule.selector)].pseudo_name != e.wanted_highlight
+        ) {
+            continue
+        }
+        if (
+            rule.of_states
+            && !e.sheets.selectors.items[usize(rule.selector)].fits(states, node, e.part_states)
+        ) {
+            continue
+        }
+        var low: u64 = rule.low
+        if rule.gate != 0 {
+            let near: ?u64 = e.behind_gate(d, states, index, rule, finder.m, node, mut found)
+            if near == null {
+                continue
+            }
+            low |= near
+        } else if (
+            !rule.simple
+            && !finder.m.one(e.sheets.selectors, d, states, rule.selector, node, mut found.has)
+        ) {
+            continue
+        }
+        found.list->push(
+            Match{
+                high: rule.high | (finder.tree << TREE_SHIFT),
+                low: low,
+                rule: rule.rule,
+                pseudo: rule.pseudo,
+            },
+        )
+    }
+}
+
+// What a rule in a container, a scope or `@starting-style` has in `low` for how near the start of
+// its scope is. Null when it doesn't apply.
+fn (e: StyleEngine).behind_gate(
+    d: dom::Dom,
+    states: NodeStates,
+    index: RuleIndex,
+    rule: IndexedRule,
+    m: Matching,
+    node: dom::NodeId,
+    found: mut Found,
+) ?u64 {
+    let gate: Gate = index.gates[usize(rule.gate)]
+    if (
+        !rule.simple
+        && !gate.scoped
+        && !m.one(e.sheets.selectors, d, states, rule.selector, node, mut found.has)
+    ) {
+        return null
+    }
+    found.gated = found.gated || gate.asks_size
+    found.begins = found.begins || gate.begins
+    if !e.gate_holds(d, index, rule, node) {
+        return null
+    }
+    if !gate.scoped {
+        return 0
+    }
+    let sought = SoughtInScope{ list: 0, item: rule.selector }
+    let steps: ?u32 = e.steps_to_scope(d, states, index, rule.gate, m, node, sought, mut found.has)
+    if steps == null {
+        return null
+    }
+    // The nearer start wins, and any over none.
+    return u64(MOST_NEAR - math::min(steps, MOST_NEAR - 1)) << NEAR_SHIFT
+}
+
+fn (e: StyleEngine).try_index(
+    d: dom::Dom,
+    states: NodeStates,
+    index: RuleIndex,
+    finder: Finder,
+    node: dom::NodeId,
+    found: mut Found,
+) {
+    let it: dom::Node = d.node(node)
+    if it.id != 0 {
+        let id: dom::Atom = index.filed_name(d, it.id)
+        e.try_span(d, states, index, span_at(index.ids, id), finder, node, mut found)
+    }
+    for i, class in it.classes {
+        let name: dom::Atom = index.filed_name(d, class)
+        // `a A` is one class there.
+        if index.quirks && i > 0 && is_class_before(d, it.classes, name, i) {
+            continue
+        }
+        e.try_span(d, states, index, span_at(index.classes, name), finder, node, mut found)
+    }
+    for attribute in it.attributes {
+        if attribute.namespace != 0 {
+            continue
+        }
+        let span: Span = span_at(index.attributes, d.atoms.lower(attribute.name))
+        if span.end != span.start {
+            e.try_span(d, states, index, span, finder, node, mut found)
+        }
+    }
+    e.try_span(d, states, index, span_at(index.tags, it.name), finder, node, mut found)
+    e.try_span(d, states, index, index.universal, finder, node, mut found)
+}
+
+// All rules that apply to an element and its pseudo-elements, in no order, but for
+// `StyleEngine.common`.
+fn (e: StyleEngine).find_rules(
+    d: dom::Dom,
+    states: NodeStates,
+    node: dom::NodeId,
+    found: mut Found,
+) {
+    if e.far != 0 {
+        e.find_far_rules(d, states, node, mut found)
+        return
+    }
+    let quirks: bool = d.quirks(e.document) == dom::Quirks.Yes
+    let plain_matching = Matching{
+        scope: 0,
+        host: 0,
+        anchor: 0,
+        top: e.top,
+        quirks: quirks,
+        scoped: false,
+    }
+    e.try_index(d, states, e.browser, Finder{ m: plain_matching, tree: OWN_TREE }, node, mut found)
+    if !e.in_shadows {
+        e.try_index(
+            d,
+            states,
+            e.trees[0].index,
+            Finder{ m: plain_matching, tree: OWN_TREE },
+            node,
+            mut found,
+        )
+        return
+    }
+    e.browser.append_common(mut found.list, OWN_TREE)
+    let root: dom::NodeId = d.root(node)
+    let own_tree: ?u32 = e.tree_of.get(root)
+    if own_tree != null {
+        e.trees[usize(own_tree)].index.append_common(mut found.list, OWN_TREE)
+        let m = Matching{
+            scope: 0,
+            host: e.trees[usize(own_tree)].host,
+            anchor: 0,
+            top: e.top,
+            quirks: quirks,
+            scoped: false,
+        }
+        e.try_index(
+            d,
+            states,
+            e.trees[usize(own_tree)].index,
+            Finder{ m: m, tree: OWN_TREE },
+            node,
+            mut found,
+        )
+    }
+    // `:host`, from the tree inside of the element.
+    let shadow: dom::NodeId = d.node(node).shadow
+    if shadow != 0 {
+        let inside: ?u32 = e.tree_of.get(shadow)
+        if inside != null {
+            let index: RuleIndex = e.trees[usize(inside)].index
+            let m = Matching{
+                scope: 0,
+                host: node,
+                anchor: 0,
+                top: e.top,
+                quirks: quirks,
+                scoped: false,
+            }
+            e.try_span(d, states, index, index.host, Finder{ m: m, tree: 1 }, node, mut found)
+        }
+    }
+    // `::slotted()`, from the trees whose slots show the element.
+    var slot: dom::NodeId = d.slot_of.get(node) ?? 0
+    var depth: u32 = OWN_TREE - 1
+    for slot != 0 && depth > 1 {
+        let inside: ?u32 = e.tree_of.get(d.root(slot))
+        if inside != null {
+            let index: RuleIndex = e.trees[usize(inside)].index
+            let m = Matching{
+                scope: 0,
+                host: e.trees[usize(inside)].host,
+                anchor: 0,
+                top: e.top,
+                quirks: quirks,
+                scoped: false,
+            }
+            e.try_span(
+                d,
+                states,
+                index,
+                index.slotted,
+                Finder{ m: m, tree: depth },
+                node,
+                mut found,
+            )
+        }
+        depth -= 1
+        slot = d.slot_of.get(slot) ?? 0
+    }
+    // `::part()`, from the trees around the host.
+    if d.has_attribute(node, PART) {
+        var host: dom::NodeId = d.node(root).host
+        var level: u32 = OWN_TREE + 1
+        for host != 0 && level < 0xFF {
+            let outside: ?u32 = e.tree_of.get(d.root(host))
+            if outside != null {
+                let index: RuleIndex = e.trees[usize(outside)].index
+                let m = Matching{
+                    scope: 0,
+                    host: e.trees[usize(outside)].host,
+                    anchor: 0,
+                    top: e.top,
+                    quirks: quirks,
+                    scoped: false,
+                }
+                e.try_span(
+                    d,
+                    states,
+                    index,
+                    index.parts,
+                    Finder{ m: m, tree: level },
+                    node,
+                    mut found,
+                )
+            }
+            level += 1
+            host = d.node(d.root(host)).host
+        }
+    }
+}
+
+// Whether styles depend on the sizes of `containers`: they are right only after a layout.
+pub fn (e: StyleEngine).asks_sizes() bool {
+    return e.asks_containers
+}
+
+// Whether the containers around a rule let it apply to an element.
+fn (e: StyleEngine).gate_holds(
+    d: dom::Dom,
+    index: RuleIndex,
+    rule: IndexedRule,
+    node: dom::NodeId,
+) bool {
+    var at: u32 = rule.gate
+    for at != 0 {
+        let gate: Gate = index.gates[usize(at)]
+        let it: Rule = e.sheets.rules[usize(gate.rule)]
+        match gate.kind {
+            RuleKind.Container => {
+                if !e.container_fits(d, it, node, rule.pseudo != PseudoElement.None) {
+                    return false
+                }
+            }
+            // `steps_to_scope` answers for these.
+            RuleKind.Scope => {}
+            // `@starting-style` counts only for what an element moves from when it gets its first
+            // style.
+            _ => {
+                if !e.begins {
+                    return false
+                }
+            }
+        }
+        at = gate.outer
+    }
+    return true
+}
+
+fn (e: StyleEngine).container_fits(d: dom::Dom, rule: Rule, node: dom::NodeId, itself: bool) bool {
+    var at: dom::NodeId = e.first_container(d, node, itself)
+    for at != 0 {
+        if d.is_element(at) {
+            let s: Style = e.style_even_unseen(at)
+            let needs: u8 = e.sheets.conditions.container_needs(
+                rule.condition,
+                e.tables,
+                s.writing_mode != 0,
+            )
+            if (needs & NEEDS_UNKNOWN) != 0 {
+                return false
+            }
+            let fits: bool
+            match s.container_type {
+                ContainerType.Size => fits = true
+                ContainerType.InlineSize => fits = (needs & either_bits(s.writing_mode != 0)) == 0
+                _ => fits = (needs & 3) == 0
+            }
+            if (
+                fits
+                && (
+                    rule.name == 0
+                    || e.tables.names[usize(s.container_name)].items.contains(rule.name)
+                )
+            ) {
+                let size: ContainerSize = e.container_size(at, s)
+                var m: Measures = e.environment.measures()
+                m.em = e.tables.value_in(s, P_FONT_SIZE).amount()
+                e.tables.measure_font(s, mut m)
+                m->take_root(e.root_font)
+                let parent: dom::NodeId = d.flat_parent(at)
+                if (needs & NEEDS_OUTER) != 0 {
+                    e.measure_containers(d, at, false, mut m)
+                }
+                let above: u32
+                if d.is_element(parent) {
+                    above = e.style_even_unseen(parent).variables
+                } else {
+                    above = 0
+                }
+                let asked = AskedContainer{ size: size, variables: s.variables, above: above, m: m }
+                return (
+                    e.sheets.conditions.container_holds(rule.condition, e.tables, asked)
+                    == Truth.True
+                )
+            }
+        }
+        at = d.flat_parent(at)
+    }
+    return false
+}
+
+// Where the search for a container begins. Nothing in a copy is one.
+fn (e: StyleEngine).first_container(d: dom::Dom, node: dom::NodeId, itself: bool) dom::NodeId {
+    if e.shown_by != 0 {
+        return e.shown_by
+    }
+    if itself {
+        return node
+    }
+    return d.flat_parent(node)
+}
+
+// The size of a container in CSS pixels, as layout found it. Until then nothing about it is known.
+fn (e: StyleEngine).container_size(node: dom::NodeId, s: Style) ContainerSize {
+    let known: ?ContainerSize = e.containers.get(node)
+    // One that isn't shown has no size, whatever it had before.
+    if known == null || e.style_id(node) == 0 {
+        return ContainerSize{
+            width: 0.0,
+            height: 0.0,
+            inline_known: false,
+            block_known: false,
+            vertical: s.writing_mode != 0,
+        }
+    }
+    var size: ContainerSize = known
+    size.width /= s.zoom
+    size.height /= s.zoom
+    return size
+}
+
+// The style of an element that may not be shown.
+fn (e: StyleEngine).style_even_unseen(node: dom::NodeId) Style in e {
+    let id: StyleId = e.style_id(node)
+    if id == 0 && e.unseen.len() > 0 {
+        return e.styles[usize(e.unseen.get(node) ?? 0)]
+    }
+    return e.styles[usize(id)]
+}
+
+// Has `cqw` and the like count in the nearest containers around an element that tell their width
+// and height. For a pseudo-element the element is around.
+fn (e: StyleEngine).measure_containers(
+    d: dom::Dom,
+    node: dom::NodeId,
+    itself: bool,
+    m: mut Measures,
+) {
+    var wants_width = true
+    var wants_height = true
+    var at: dom::NodeId = e.first_container(d, node, itself)
+    for at != 0 && (wants_width || wants_height) {
+        if d.is_element(at) {
+            let s: Style = e.style_even_unseen(at)
+            let vertical: bool = s.writing_mode != 0
+            let whole: bool = s.container_type == ContainerType.Size
+            if whole || s.container_type == ContainerType.InlineSize {
+                let size: ContainerSize = e.container_size(at, s)
+                if wants_width && (whole || !vertical) {
+                    wants_width = false
+                    if size.inline_known {
+                        m.container_width = f64(size.width) / 100.0
+                    }
+                }
+                if wants_height && (whole || vertical) {
+                    wants_height = false
+                    if size.inline_known {
+                        m.container_height = f64(size.height) / 100.0
+                    }
+                }
+            }
+        }
+        at = d.flat_parent(at)
+    }
+}
+
+fn pick(first: bool, a: u32, b: u32) u32 {
+    if first {
+        return a
+    }
+    return b
+}
+
+// What an `inline-size` container can't tell: its block size.
+fn either_bits(vertical: bool) u8 {
+    if vertical {
+        return 1
+    }
+    return 2
+}
+
+// What is looked for in a scope: one selector, or any of a list when that isn't 0.
+struct SoughtInScope {
+    list: u32,
+    item: u32,
+}
+
+fn (m: Matching).finds(
+    x: Selectors,
+    d: dom::Dom,
+    t: NodeStates,
+    sought: SoughtInScope,
+    node: dom::NodeId,
+    seen: mut HasMemory,
+) bool {
+    if sought.list == 0 {
+        return m.one(x, d, t, sought.item, node, mut seen)
+    }
+    return m.any_plain(x, d, t, sought.list, node, mut seen)
+}
+
+// How far above an element the start of the scope is that makes it what a selector in the nearest
+// `@scope` from a gate outwards names. Null when none does.
+fn (e: StyleEngine).steps_to_scope(
+    d: dom::Dom,
+    states: NodeStates,
+    index: RuleIndex,
+    from: u32,
+    m: Matching,
+    node: dom::NodeId,
+    sought: SoughtInScope,
+    seen: mut HasMemory,
+) ?u32 {
+    var at: u32 = from
+    for at != 0 && index.gates[usize(at)].kind != RuleKind.Scope {
+        at = index.gates[usize(at)].outer
+    }
+    if at == 0 {
+        if m.finds(e.sheets.selectors, d, states, sought, node, mut seen) {
+            return 0
+        }
+        return null
+    }
+    let gate: Gate = index.gates[usize(at)]
+    let rule: Rule = e.sheets.rules[usize(gate.rule)]
+    var within: Matching = m
+    within.anchor = 0
+    within.scoped = true
+    var steps: u32 = 0
+    if rule.selectors == 0 {
+        within.scope = m.start_around(d, node, gate.owner)
+        var up: dom::NodeId = node
+        for up != within.scope {
+            up = within.above(d, up)
+            if up == 0 {
+                return null
+            }
+            steps += 1
+        }
+        if within.holds_in(e.sheets.selectors, d, states, sought, rule.until, node, mut seen) {
+            return steps
+        }
+        return null
+    }
+    var start: dom::NodeId = node
+    for start != 0 {
+        if e.is_scope_start(d, states, index, gate, m, start, mut seen) {
+            within.scope = start
+            if within.holds_in(e.sheets.selectors, d, states, sought, rule.until, node, mut seen) {
+                return steps
+            }
+        }
+        steps += 1
+        start = m.above(d, start)
+    }
+    return null
+}
+
+// Whether the scope of a gate starts at an element. Remembered: a scope in a scope asks this of all
+// the elements above, for each of them.
+fn (e: StyleEngine).is_scope_start(
+    d: dom::Dom,
+    states: NodeStates,
+    index: RuleIndex,
+    gate: Gate,
+    m: Matching,
+    node: dom::NodeId,
+    seen: mut HasMemory,
+) bool {
+    let first = SoughtInScope{ list: e.sheets.rules[usize(gate.rule)].selectors, item: 0 }
+    if gate.outer == 0 {
+        return m.finds(e.sheets.selectors, d, states, first, node, mut seen)
+    }
+    if seen.starts_host != m.host {
+        seen.starts->clear()
+        seen.starts_host = m.host
+    }
+    let key: u64 = pair_key(gate.rule, node)
+    let known: ?bool = seen.starts.get(key)
+    if known != null {
+        return known
+    }
+    let found: bool = (
+        e.steps_to_scope(d, states, index, gate.outer, m, node, first, mut seen) != null
+    )
+    seen.starts->put(key, found)
+    return found
+}
+
+// Whether an element is what is sought in the scope that starts at `Matching.scope`.
+fn (m: Matching).holds_in(
+    x: Selectors,
+    d: dom::Dom,
+    t: NodeStates,
+    sought: SoughtInScope,
+    until: u32,
+    node: dom::NodeId,
+    seen: mut HasMemory,
+) bool {
+    return m.finds(x, d, t, sought, node, mut seen) && !m.is_past(x, d, t, until, node, mut seen)
+}
+
+// Whether the end of a scope is an element or between it and the start.
+fn (m: Matching).is_past(
+    x: Selectors,
+    d: dom::Dom,
+    t: NodeStates,
+    until: u32,
+    node: dom::NodeId,
+    seen: mut HasMemory,
+) bool {
+    var at: dom::NodeId = node
+    for at != 0 && until != 0 {
+        if m.any_plain(x, d, t, until, at, mut seen) {
+            return true
+        }
+        if at == m.scope {
+            return false
+        }
+        at = m.above(d, at)
+    }
+    return false
+}
+
+// Where an `@scope` that names no start begins: around the element that brings the sheet.
+fn (m: Matching).start_around(d: dom::Dom, node: dom::NodeId, owner: dom::NodeId) dom::NodeId {
+    if owner == 0 {
+        if m.host != 0 {
+            return m.host
+        }
+        return d.node(node).document
+    }
+    let around: dom::NodeId = d.node(owner).parent
+    if d.node(around).kind == dom::NodeKind.ShadowRoot {
+        return d.node(around).host
+    }
+    return around
+}
+
+// The number of the list of blocks behind the matches of one pseudo-element, with hints and inline
+// style.
+fn (e: mut StyleEngine)->applied_list(
+    found: List<Match>,
+    pseudo: PseudoElement,
+    hints: u32,
+    inline_block: u32,
+) u32 {
+    var chosen: List<Match> = mem::replace(mut e.spare_matches, List<Match>.new())
+    var list: List<Applied> = mem::replace(mut e.spare_applied, List<Applied>.new())
+    chosen->clear()
+    list->clear()
+    if e.far == 0 {
+        for one in e.common {
+            if one.pseudo == pseudo {
+                chosen->push(one)
+            }
+        }
+    }
+    for one in found {
+        if one.pseudo == pseudo {
+            chosen->push(one)
+        }
+    }
+    sort_matches(mut chosen)
+    let hints_high: u32 = (ORIGIN_HINTS << ORIGIN_SHIFT) | (OWN_TREE << TREE_SHIFT) | UNLAYERED
+    let inline_high: u32 = (ORIGIN_AUTHOR << ORIGIN_SHIFT) | (OWN_TREE << TREE_SHIFT) | INLINE_LAYER
+    var hints_done: bool = hints == 0
+    var inline_done: bool = inline_block == 0
+    for one in chosen {
+        if !hints_done && one.high > hints_high {
+            list->push(Applied{ high: hints_high, block: hints })
+            hints_done = true
+        }
+        if !inline_done && one.high > inline_high {
+            list->push(Applied{ high: inline_high, block: inline_block })
+            inline_done = true
+        }
+        let block: u32 = e.sheets->block_of(mut e.tables, one.rule)
+        if block != 0 {
+            list->push(Applied{ high: one.high, block: block })
+        }
+    }
+    if !hints_done {
+        list->push(Applied{ high: hints_high, block: hints })
+    }
+    if !inline_done {
+        list->push(Applied{ high: inline_high, block: inline_block })
+    }
+    let made: u32 = e->keep_matched(list)
+    e.spare_matches = own chosen
+    e.spare_applied = own list
+    return made
+}
+
+fn (a: Match).comes_after(b: Match) bool {
+    return a.high > b.high || (a.high == b.high && a.low > b.low)
+}
+
+fn (e: mut StyleEngine)->keep_matched(list: List<Applied>) u32 {
+    if list.len() == 0 {
+        return 0
+    }
+    var h: u64 = HASH_START
+    for one in list {
+        h = mix(h, (u64(one.high) << 32) | u64(one.block))
+    }
+    for {
+        let known: ?u32 = e.matched_index.get(h)
+        if known == null {
+            break
+        }
+        let it: Matched = e.matched[usize(known)]
+        if e.applied[usize(it.start)..<usize(it.start + it.count)] == list {
+            return known
+        }
+        h +%= 1
+    }
+    var flags: u8 = 0
+    for one in list {
+        flags |= e.sheets.blocks[usize(one.block)].flags
+    }
+    let start: u32 = u32(e.applied.len())
+    for one in list {
+        e.applied->push(one)
+    }
+    e.matched->push(Matched{ start: start, count: u32(list.len()), flags: flags })
+    let id: u32 = u32(e.matched.len() - 1)
+    e.matched_index->put(h, id)
+    return id
+}
+
+// ---- styles ----------------------------------------------------------------------------
+
+fn (m: Making).facts() u64 {
+    var bits: u64 = u64(m.kind.number()) << 4
+    if m.is_root {
+        bits |= 1
+    }
+    if m.is_item {
+        bits |= 2
+    }
+    if m.on_top {
+        bits |= 4
+    }
+    if m.inert {
+        bits |= 8
+    }
+    if m.highlights {
+        bits |= 0x800 | (u64(m.given) << 32)
+    }
+    bits |= u64(m.place) << 12
+    return bits
+}
+
+// The style of what has these blocks below a parent with this style.
+fn (e: mut StyleEngine)->style_for(
+    d: dom::Dom,
+    node: dom::NodeId,
+    parent: StyleId,
+    matched: u32,
+    making: Making,
+) StyleId {
+    let facts: u64 = making.facts()
+    // What moves has a style of its own each time.
+    let moves: bool = e.cascade.pulls.len() > 0
+    let essence: u32 = e.essence_of[usize(parent)]
+    let key: u64 = mix(mix(mix(HASH_START, u64(essence)), u64(matched)), facts)
+    let near_key: u64 = mix(mix(key, u64(parent)), 1)
+    var known: ?MadeStyle = e.made.get(key)
+    if known != null && known.asks_parent {
+        known = e.made.get(near_key)
+    }
+    if !moves && known != null && known.matched == matched && known.facts == facts {
+        if known.parent == pick(known.asks_parent, parent, essence) {
+            e.used_metrics = e.used_metrics || known.measured
+            return known.style
+        }
+    }
+    let it: Matched = e.matched[usize(matched)]
+    let applied: List<Applied> = List<Applied>.from(
+        e.applied[usize(it.start)..<usize(it.start + it.count)],
+    )
+    let has_attributes: bool = (it.flags & BLOCK_ATTRIBUTES) != 0
+    e.cascade.attributes->clear()
+    if has_attributes {
+        for one in d.node(node).attributes {
+            if one.namespace == 0 {
+                e.cascade.attributes->push(
+                    AttributeText{ name: d.atoms.text(one.name).clone(), value: one.value.clone() },
+                )
+            }
+        }
+    }
+    var m: Measures = e.environment.measures()
+    if e.asks_containers {
+        e.measure_containers(d, node, making.of_pseudo, mut m)
+    }
+    m->take_root(e.root_font)
+    let above: Style = e.styles[usize(parent)]
+    let s: Style = e.cascade->make_style(
+        mut e.tables,
+        e.sheets,
+        applied,
+        above,
+        parent != 0,
+        making,
+        mut m,
+        e.environment.dark,
+    )
+    if making.is_root {
+        e.root_font = m.as_root()
+        e.root_key = s.font_key()
+    }
+    let measured: bool = e->note_metrics(above, s)
+    if (m.used & USES_VIEWPORT) != 0 {
+        e.uses_viewport = true
+    }
+    if (m.used & USES_CONTAINER) != 0 {
+        e.used_container = true
+        if !e.asks_containers {
+            // The containers weren't looked for.
+            e.asks_containers = true
+            return e->style_for(d, node, parent, matched, making)
+        }
+    }
+    let id: StyleId = e->keep_style(s)
+    if !moves && !has_attributes && (m.used & USES_CONTAINER) == 0 {
+        let asks: bool = (m.used & USES_PARENT) != 0
+        let made = MadeStyle{
+            parent: pick(asks, parent, essence),
+            matched: matched,
+            facts: facts,
+            style: id,
+            asks_parent: asks,
+            measured: measured,
+        }
+        e.made->put(key, made)
+        if asks {
+            e.made->put(near_key, made)
+        }
+    }
+    return id
+}
+
+fn (e: mut StyleEngine)->keep_essence(one: Essence) u32 {
+    var h: u64 = mix(HASH_START, (u64(one.inherited) << 32) | u64(one.variables))
+    h = mix(h, (u64(one.language) << 32) | u64(one.decorations))
+    h = mix(h, (u64(f32.to_bits(one.zoom)) << 32) | u64(one.font_keyword))
+    h = mix(h, (u64(one.inert) << 1) | u64(one.font_absolute))
+    for {
+        let known: ?u32 = e.essence_index.get(h)
+        if known == null {
+            break
+        }
+        if e.essences[usize(known)] == one {
+            return known
+        }
+        h +%= 1
+    }
+    e.essences->push(one)
+    let id = u32(e.essences.len() - 1)
+    e.essence_index->put(h, id)
+    return id
+}
+
+// Styles are shared: equal ones have one number.
+fn (e: mut StyleEngine)->keep_style(s: Style) StyleId {
+    var h: u64 = mix(HASH_START, (u64(s.rare) << 32) | u64(s.inherited))
+    h = mix(h, (u64(s.variables) << 32) | u64(s.language))
+    h = mix(h, (u64(f32.to_bits(s.zoom)) << 32) | u64(s.decorations))
+    for {
+        let known: ?StyleId = e.style_index.get(h)
+        if known == null {
+            break
+        }
+        if e.styles[usize(known)] == s {
+            return known
+        }
+        h +%= 1
+    }
+    e.styles->push(s)
+    e.essence_of->push(e->keep_essence(s.essence()))
+    let id: StyleId = u32(e.styles.len() - 1)
+    e.style_index->put(h, id)
+    return id
+}

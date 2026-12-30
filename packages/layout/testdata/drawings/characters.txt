@@ -1,0 +1,453 @@
+rect a 19 21 106.2315 28.4641
+count a 1
+bbox a 10 12 106.2315 28.4641
+ctm a 1 0 0 1 0 0
+screen a 1 0 0 1 9 9
+chars a 10 30 23.3438 30 40 30 51.556 36.6719 80 30 90.6088 36.125 92.25 30 97.0673 32.7813 97.8125 30 102.6298 32.7813 103.375 30 107.2315 32.2266
+rect b 19 51 68.5619 28.4641
+count b 1
+bbox b 10 42 68.5619 28.4641
+ctm b 1 0 0 1 0 0
+screen b 1 0 0 1 9 9
+chars b 10 60 21.8594 60 21.8594 60 32.1299 65.9297 33.7188 60 45.5781 60 45.5781 60 55.8486 65.9297 57.4375 60 68.9935 66.6719
+rect c 19 81 69.4336 22
+count c 1
+bbox c 10 72 69.4336 22
+ctm c 1 0 0 1 0 0
+screen c 1 0 0 1 9 9
+chars c 10 90 21.8594 90 26.8594 90 38.7188 90 38.7188 90 50.5781 90 53.5781 90 65.4375 90 65.4219 90 78.7813 90
+rect d 19 111 200.6563 22
+count d 1
+bbox d 10 102 200.6563 22
+ctm d 1 0 0 1 0 0
+screen d 1 0 0 1 9 9
+chars d 10 120 21.8594 120 56.6641 120 68.5234 120 103.3281 120 115.1875 120 149.9922 120 161.8516 120 196.6563 120 210 120
+rect e 19 141 101.08 22
+count e 1
+bbox e 10 132 101.08 22
+ctm e 1 0 0 1 0 0
+screen e 1 0 0 1 9 9
+chars e 10 150 29.5166 150 29.4909 150 49.0332 150 49.0075 150 68.5498 150 68.524 150 88.0406 150 88.0406 150 110 150
+rect f 19 171 100 22
+count f 1
+bbox f 10 162 100 22
+ctm f 1 0 0 1 0 0
+screen f 1 0 0 1 9 9
+chars f 10 180 23.3986 180 23.3798 180 28.7618 180 28.7429 180 40.8054 180 40.8054 180 55.0884 180 55.0696 180 71.1592 180 71.1592 180 84.5578 180 84.539 180 97.9563 180 97.9375 180 110 180
+rect g 19 201 85.1484 26
+count g 1
+bbox g 10 192 85.1484 26
+ctm g 1 0 0 1 0 0
+screen g 1 0 0 1 9 9
+chars g 10 210 21.8594 210 21.8438 210 33.7188 210 33.7188 210 45.5781 210 45.5625 210 57.4375 210 57.4375 214 69.2969 214 69.2813 214 81.1563 214 81.1406 214 94.5 214
+rect h 19 231 40.6875 32
+count h 1
+bbox h 10 222 40.6875 32
+ctm h 1 0 0 1 0 0
+screen h 1 0 0 1 9 9
+chars h 10 240 23.3438 240 23.3438 240 36.6875 240 36.6875 250 50.0313 250
+rect i 19 261 39.6563 22
+count i 1
+bbox i 10 252 39.6563 22
+ctm i 1 0 0 1 0 0
+screen i 1 0 0 1 9 9
+chars i 10 270 21.8594 270 21.8594 270 35.2031 270 35.2031 270 49.6563 270
+rect j 19 291 64.5625 22
+count j 1
+bbox j 10 282 64.5625 22
+ctm j 1 0 0 1 0 0
+screen j 1 0 0 1 9 9
+chars j 10 300 22.25 300 22.2344 300 27.7969 300 27.7969 300 42.6563 300 42.6406 300 59 300 59 300 64.5625 300 64.5469 300 74.5625 300
+rect k 183.7969 321 25.8555 22
+count k 1
+bbox k 174.7969 312 25.8555 22
+ctm k 1 0 0 1 0 0
+screen k 1 0 0 1 9 9
+chars k 174.7969 330 186.6563 330 186.6406 330 200 330
+rect l -6.1016 355.2813 50.8555 24
+count l 1
+bbox l -15.1016 346.2813 50.8555 24
+ctm l 1 0 0 1 0 0
+screen l 1 0 0 1 9 9
+chars l -15.1016 360 9.8984 360 -15.1016 360 9.8984 360 9.8984 360 21.7578 360 21.7422 360 35.1016 360
+hit 21 21 a
+hit 27 21 a
+hit 21 27 a
+hit 27 27 a
+hit 57 27 a
+hit 63 27 a
+hit 99 27 a
+hit 111 27 a
+hit 117 27 a
+hit 123 27 a
+hit 21 33 a
+hit 27 33 a
+hit 57 33 a
+hit 63 33 a
+hit 93 33 a
+hit 99 33 a
+hit 105 33 a
+hit 111 33 a
+hit 117 33 a
+hit 21 39 a
+hit 27 39 a
+hit 51 39 a
+hit 57 39 a
+hit 63 39 a
+hit 93 39 a
+hit 99 39 a
+hit 105 39 a
+hit 111 39 a
+hit 117 39 a
+hit 57 45 a
+hit 93 45 a
+hit 99 45 a
+hit 21 51 b
+hit 27 51 b
+hit 45 51 b
+hit 51 51 b
+hit 21 57 b
+hit 27 57 b
+hit 39 57 b
+hit 45 57 b
+hit 51 57 b
+hit 63 57 b
+hit 69 57 b
+hit 75 57 b
+hit 81 57 b
+hit 21 63 b
+hit 27 63 b
+hit 39 63 b
+hit 45 63 b
+hit 51 63 b
+hit 63 63 b
+hit 69 63 b
+hit 75 63 b
+hit 81 63 b
+hit 21 69 b
+hit 27 69 b
+hit 33 69 b
+hit 39 69 b
+hit 45 69 b
+hit 51 69 b
+hit 57 69 b
+hit 63 69 b
+hit 69 69 b
+hit 75 69 b
+hit 81 69 b
+hit 39 75 b
+hit 57 75 b
+hit 63 75 b
+hit 69 75 b
+hit 75 75 b
+hit 21 81 c
+hit 27 81 c
+hit 39 81 c
+hit 45 81 c
+hit 51 81 c
+hit 57 81 c
+hit 63 81 c
+hit 69 81 c
+hit 75 81 c
+hit 81 81 c
+hit 87 81 c
+hit 21 87 c
+hit 27 87 c
+hit 39 87 c
+hit 45 87 c
+hit 51 87 c
+hit 57 87 c
+hit 63 87 c
+hit 69 87 c
+hit 75 87 c
+hit 81 87 c
+hit 87 87 c
+hit 21 93 c
+hit 27 93 c
+hit 39 93 c
+hit 45 93 c
+hit 51 93 c
+hit 57 93 c
+hit 63 93 c
+hit 69 93 c
+hit 75 93 c
+hit 81 93 c
+hit 87 93 c
+hit 21 99 c
+hit 27 99 c
+hit 39 99 c
+hit 45 99 c
+hit 51 99 c
+hit 57 99 c
+hit 63 99 c
+hit 69 99 c
+hit 75 99 c
+hit 81 99 c
+hit 87 99 c
+hit 21 111 d
+hit 27 111 d
+hit 69 111 d
+hit 75 111 d
+hit 117 111 d
+hit 123 111 d
+hit 159 111 d
+hit 165 111 d
+hit 207 111 d
+hit 213 111 d
+hit 21 117 d
+hit 27 117 d
+hit 69 117 d
+hit 75 117 d
+hit 117 117 d
+hit 123 117 d
+hit 159 117 d
+hit 165 117 d
+hit 207 117 d
+hit 213 117 d
+hit 21 123 d
+hit 27 123 d
+hit 69 123 d
+hit 75 123 d
+hit 117 123 d
+hit 123 123 d
+hit 159 123 d
+hit 165 123 d
+hit 207 123 d
+hit 213 123 d
+hit 21 129 d
+hit 27 129 d
+hit 69 129 d
+hit 75 129 d
+hit 117 129 d
+hit 123 129 d
+hit 159 129 d
+hit 165 129 d
+hit 207 129 d
+hit 213 129 d
+hit 21 141 e
+hit 27 141 e
+hit 33 141 e
+hit 39 141 e
+hit 45 141 e
+hit 51 141 e
+hit 57 141 e
+hit 63 141 e
+hit 69 141 e
+hit 75 141 e
+hit 81 141 e
+hit 87 141 e
+hit 93 141 e
+hit 99 141 e
+hit 105 141 e
+hit 111 141 e
+hit 117 141 e
+hit 21 147 e
+hit 27 147 e
+hit 33 147 e
+hit 39 147 e
+hit 45 147 e
+hit 51 147 e
+hit 57 147 e
+hit 63 147 e
+hit 69 147 e
+hit 75 147 e
+hit 81 147 e
+hit 87 147 e
+hit 93 147 e
+hit 99 147 e
+hit 105 147 e
+hit 111 147 e
+hit 117 147 e
+hit 21 153 e
+hit 27 153 e
+hit 33 153 e
+hit 39 153 e
+hit 45 153 e
+hit 51 153 e
+hit 57 153 e
+hit 63 153 e
+hit 69 153 e
+hit 75 153 e
+hit 81 153 e
+hit 87 153 e
+hit 93 153 e
+hit 99 153 e
+hit 105 153 e
+hit 111 153 e
+hit 117 153 e
+hit 21 159 e
+hit 27 159 e
+hit 33 159 e
+hit 39 159 e
+hit 45 159 e
+hit 51 159 e
+hit 57 159 e
+hit 63 159 e
+hit 69 159 e
+hit 75 159 e
+hit 81 159 e
+hit 87 159 e
+hit 93 159 e
+hit 99 159 e
+hit 105 159 e
+hit 111 159 e
+hit 117 159 e
+hit 21 171 f
+hit 27 171 f
+hit 33 171 f
+hit 39 171 f
+hit 45 171 f
+hit 81 171 f
+hit 87 171 f
+hit 93 171 f
+hit 99 171 f
+hit 105 171 f
+hit 111 171 f
+hit 117 171 f
+hit 21 177 f
+hit 27 177 f
+hit 33 177 f
+hit 39 177 f
+hit 45 177 f
+hit 81 177 f
+hit 87 177 f
+hit 93 177 f
+hit 99 177 f
+hit 105 177 f
+hit 111 177 f
+hit 117 177 f
+hit 21 183 f
+hit 27 183 f
+hit 33 183 f
+hit 39 183 f
+hit 45 183 f
+hit 81 183 f
+hit 87 183 f
+hit 93 183 f
+hit 99 183 f
+hit 105 183 f
+hit 111 183 f
+hit 117 183 f
+hit 21 189 f
+hit 27 189 f
+hit 33 189 f
+hit 39 189 f
+hit 45 189 f
+hit 81 189 f
+hit 87 189 f
+hit 93 189 f
+hit 99 189 f
+hit 105 189 f
+hit 111 189 f
+hit 117 189 f
+hit 21 201 g
+hit 27 201 g
+hit 33 201 g
+hit 39 201 g
+hit 21 207 g
+hit 27 207 g
+hit 33 207 g
+hit 39 207 g
+hit 21 213 g
+hit 27 213 g
+hit 33 213 g
+hit 39 213 g
+hit 21 219 g
+hit 27 219 g
+hit 33 219 g
+hit 39 219 g
+hit 21 231 h
+hit 27 231 h
+hit 33 231 h
+hit 39 231 h
+hit 45 231 h
+hit 21 237 h
+hit 27 237 h
+hit 33 237 h
+hit 39 237 h
+hit 45 237 h
+hit 21 243 h
+hit 27 243 h
+hit 33 243 h
+hit 39 243 h
+hit 45 243 h
+hit 51 243 h
+hit 57 243 h
+hit 21 249 h
+hit 27 249 h
+hit 33 249 h
+hit 39 249 h
+hit 45 249 h
+hit 51 249 h
+hit 57 249 h
+hit 45 255 h
+hit 51 255 h
+hit 57 255 h
+hit 21 291 j
+hit 27 291 j
+hit 33 291 j
+hit 69 291 j
+hit 75 291 j
+hit 81 291 j
+hit 21 297 j
+hit 27 297 j
+hit 33 297 j
+hit 69 297 j
+hit 75 297 j
+hit 81 297 j
+hit 21 303 j
+hit 27 303 j
+hit 33 303 j
+hit 69 303 j
+hit 75 303 j
+hit 81 303 j
+hit 21 309 j
+hit 27 309 j
+hit 33 309 j
+hit 69 309 j
+hit 75 309 j
+hit 81 309 j
+hit 183 321 k
+hit 189 321 k
+hit 195 321 k
+hit 201 321 k
+hit 207 321 k
+hit 183 327 k
+hit 189 327 k
+hit 195 327 k
+hit 201 327 k
+hit 207 327 k
+hit 183 333 k
+hit 189 333 k
+hit 195 333 k
+hit 201 333 k
+hit 207 333 k
+hit 183 339 k
+hit 189 339 k
+hit 195 339 k
+hit 201 339 k
+hit 207 339 k
+hit 9 357 l
+hit 15 357 l
+hit 21 357 l
+hit 27 357 l
+hit 33 357 l
+hit 39 357 l
+hit 9 363 l
+hit 15 363 l
+hit 21 363 l
+hit 27 363 l
+hit 33 363 l
+hit 39 363 l
+hit 9 369 l
+hit 15 369 l
+hit 21 369 l
+hit 27 369 l
+hit 33 369 l
+hit 39 369 l
+hit 9 375 l
+hit 15 375 l
+hit 21 375 l
+hit 27 375 l
+hit 33 375 l
+hit 39 375 l

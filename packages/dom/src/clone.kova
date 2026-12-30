@@ -1,0 +1,82 @@
+// Copies a node into `document`, with all below it when `deep`. Shadow roots that say so are copied
+// too.
+pub fn (d: mut Dom)->clone_node(node: NodeId, document: NodeId, deep: bool) NodeId {
+    let copy: NodeId = d->clone_one(node, document)
+    if !deep {
+        return copy
+    }
+    var pending = List<Copied>.new()
+    pending->push(Copied{ from: node, to: copy })
+    for let pair = pending->pop() {
+        var child: NodeId = d.nodes[usize(pair.from)].first_child
+        for child != 0 {
+            let twin: NodeId = d->clone_one(child, document)
+            d->append(pair.to, twin)
+            pending->push(Copied{ from: child, to: twin })
+            child = d.nodes[usize(child)].next
+        }
+        let content: NodeId = d.nodes[usize(pair.from)].content
+        if content != 0 && d.nodes[usize(content)].kind == NodeKind.DocumentFragment {
+            pending->push(Copied{ from: content, to: d.nodes[usize(pair.to)].content })
+        }
+        let shadow: NodeId = d.nodes[usize(pair.from)].shadow
+        let info: ?ShadowInfo = d.shadows.get(shadow)
+        if info != null && info.clonable {
+            let root: ?NodeId = d->attach_shadow(pair.to, info)
+            if root != null {
+                pending->push(Copied{ from: shadow, to: root })
+            }
+        }
+    }
+    return copy
+}
+
+struct Copied {
+    from: NodeId,
+    to: NodeId,
+}
+
+fn (d: mut Dom)->clone_one(node: NodeId, document: NodeId) NodeId {
+    let source: Node = d.nodes[usize(node)]
+    let kind: NodeKind = source.kind
+    let name: Atom = source.name
+    match kind {
+        NodeKind.Element => {
+            let namespace: Namespace = source.namespace
+            let attributes: List<Attribute> = source.attributes.clone()
+            let copy: NodeId = d->create_element(document, namespace, name)
+            d->give_attributes(copy, own attributes)
+            let qualified: ?QualifiedName = d.qualified.get(node)
+            if qualified != null {
+                d.qualified->put(copy, qualified)
+            }
+            let is_value: ?Atom = d.is_values.get(node)
+            if is_value != null {
+                d.is_values->put(copy, is_value)
+            }
+            return copy
+        }
+        NodeKind.Document => {
+            let info: ?DocumentInfo = d.documents.get(node)
+            let copy: NodeId = d->create_document(info == null || info.html)
+            if info != null {
+                d.documents->put(copy, info)
+            }
+            return copy
+        }
+        NodeKind.DocumentType => {
+            let info: ?DoctypeInfo = d.doctypes.get(node)
+            if info == null {
+                return d->create_doctype(document, name, "", "")
+            }
+            return d->create_doctype(document, name, info.public_id.clone(), info.system_id.clone())
+        }
+        NodeKind.DocumentFragment, NodeKind.ShadowRoot, NodeKind.Free => {
+            return d->create_fragment(document)
+        }
+        _ => {
+            let data: String = source.data.clone()
+            return d->create_data(kind, document, name, own data)
+        }
+    }
+}

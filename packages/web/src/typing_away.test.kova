@@ -1,0 +1,48 @@
+import std::testing
+
+// The focus is on a button and the selection still where somebody typed, as Chromium 145 has it.
+
+const PAGE: String = "<!doctype html><input id=i value=abc><input id=r readonly value=ro><div id=e contenteditable>ghi</div><button id=b>b</button>"
+
+fn (s: mut Stage)->away_from(name: String) {
+    s.tab.page->focus_node(mut s.tab.vm, s.id(name), focus_by_script())
+    s.tab.page->focus_node(mut s.tab.vm, s.id("b"), focus_by_script())
+    s->told()
+}
+
+fn (s: mut Stage)->stroke(key: String, text: String) {
+    s.tab->key(
+        KeyKind.Down,
+        KeyInput{ key: key.clone(), code: "", key_code: 0, text: text.clone(), .. },
+        0,
+    )
+}
+
+test "text without keys goes to who has the selection, and the focus with it" {
+    var s: Stage = Stage.of(PAGE)
+    s->log("focus blur beforeinput input")
+    s->away_from("i")
+    s.tab->insert_text("Y")
+    testing::expect(s->told() == "beforeinput b blur b(i) focus i(b) input i")
+    testing::expect(s.tab.page.field_value(s.id("i")) == "Yabc")
+    s->away_from("e")
+    s.tab->insert_text("X")
+    testing::expect(s->told() == "beforeinput b blur b(e) focus e(b) input e")
+    testing::expect(s->active() == "e")
+    // A field that can't be written to gets neither.
+    s->away_from("r")
+    s.tab->insert_text("Z")
+    testing::expect(s->told() == "beforeinput b")
+    testing::expect(s->active() == "b")
+}
+
+test "keys leave alone what doesn't have the focus" {
+    var s: Stage = Stage.of(PAGE)
+    s->log("beforeinput input")
+    s->away_from("e")
+    s->stroke("q", "q")
+    s->stroke("Backspace", "")
+    s->stroke("Delete", "")
+    testing::expect(s->told() == "")
+    testing::expect(s->active() == "b")
+}

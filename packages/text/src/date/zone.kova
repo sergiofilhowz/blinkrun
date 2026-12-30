@@ -1,0 +1,487 @@
+// Time zones from the compiled files of the tz database (TZif), which the caller reads:
+// `/usr/share/zoneinfo/<id>`.
+
+import std
+import std::math
+
+pub struct Offset implements std::Equality {
+    pub seconds: i32,
+    pub is_dst: bool,
+}
+
+// From `start`, in seconds of UTC, a zone keeps the offset at `kind` in `offsets`.
+struct Period {
+    start: i64,
+    kind: u8,
+}
+
+pub struct Zone {
+    pub id: String,
+    offsets: List<Offset>,
+    periods: List<Period>,  // the first starts before all time
+    winter_name: String,  // in English
+    summer_name: String,
+    cycle: i64,  // from here on, all comes again every 400 years; 0 when nothing does
+}
+
+const CYCLE: i64 = 146_097 * 86_400  // 400 years, a whole number of weeks
+const BEFORE_ALL: i64 = -0x0FFF_FFFF_FFFF_FFFF
+
+pub fn Zone.utc() Zone {
+    return Zone.fixed("UTC", 0)
+}
+
+// A zone that never changes, such as `+03:00`.
+pub fn Zone.fixed(id: String, seconds: i32) Zone {
+    var zone = Zone{
+        id: id.clone(),
+        offsets: List<Offset>.from([Offset{ seconds: seconds, is_dst: false }]),
+        periods: List<Period>.from([Period{ start: BEFORE_ALL, kind: 0 }]),
+        winter_name: "",
+        summer_name: "",
+        cycle: 0,
+    }
+    zone.winter_name = zone.find_english_name(false)
+    return zone
+}
+
+fn read_i32(bytes: []u8, at: usize) i32 {
+    return i32.wrap(u32.from_big_endian(bytes[at..<(at + 4)]))
+}
+
+struct Header {
+    transitions: usize,
+    types: usize,
+    end: usize,  // of its data
+}
+
+fn Header.read(bytes: []u8, at: usize, width: usize) ?Header {
+    if at + 44 > bytes.len() || !(bytes[at..<(at + 4)] == "TZif".bytes()) {
+        return null
+    }
+    let is_ut: usize = usize(read_i32(bytes, at + 20))
+    let is_std: usize = usize(read_i32(bytes, at + 24))
+    let leaps: usize = usize(read_i32(bytes, at + 28))
+    let transitions: usize = usize(read_i32(bytes, at + 32))
+    let types: usize = usize(read_i32(bytes, at + 36))
+    let names: usize = usize(read_i32(bytes, at + 40))
+    let end: usize = (
+        at
+        + 44
+        + transitions * (width + 1)
+        + types * 6
+        + names
+        + leaps * (width + 4)
+        + is_std
+        + is_ut
+    )
+    if end > bytes.len() || types == 0 {
+        return null
+    }
+    return Header{ transitions: transitions, types: types, end: end }
+}
+
+// Null when the bytes are no TZif file of version 2 or later.
+pub fn Zone.read(id: String, bytes: []u8) ?Zone {
+    if bytes.len() < 5 || bytes[4] < '2' {
+        return null
+    }
+    let first: ?Header = Header.read(bytes, 0, 4)
+    if first == null {
+        return null
+    }
+    let start: usize = first.end
+    let h: ?Header = Header.read(bytes, start, 8)
+    if h == null {
+        return null
+    }
+    var zone = Zone{
+        id: id.clone(),
+        offsets: List<Offset>.new(),
+        periods: List<Period>.from([Period{ start: BEFORE_ALL, kind: 0 }]),
+        winter_name: "",
+        summer_name: "",
+        cycle: 0,
+    }
+    zone.winter_name = zone.find_english_name(false)
+    zone.summer_name = zone.find_english_name(true)
+    let times: usize = start + 44
+    let kinds: usize = times + h.transitions * 8
+    let types: usize = kinds + h.transitions
+    for i in 0..<h.types {
+        let at: usize = types + i * 6
+        zone.offsets->push(Offset{ seconds: read_i32(bytes, at), is_dst: bytes[at + 4] != 0 })
+    }
+    for i in 0..<h.transitions {
+        let time: i64 = i64.wrap(u64.from_big_endian(bytes[(times + i * 8)..<(times + i * 8 + 8)]))
+        zone->push(time, bytes[kinds + i])
+    }
+    let footer: Text = Text{ bytes: bytes[h.end..].clone(), at: 1 }
+    zone->read_rule(footer)
+    zone->unwind_negative_saving()
+    zone->find_names()
+    return zone
+}
+
+fn (z: mut Zone)->push(start: i64, kind: u8) {
+    if z.offsets[usize(z.periods[z.periods.len() - 1].kind)] == z.offsets[usize(kind)] {
+        return
+    }
+    z.periods->push(Period{ start: start, kind: kind })
+}
+
+// Ireland's winter is stored as an hour less than its standard time. ICU knows it, and its like,
+// the other way round: winter as standard and summer as the saving.
+fn (z: mut Zone)->unwind_negative_saving() {
+    var is_negative = List<bool>.filled(z.periods.len(), false)
+    var standard: i32 = z.offsets[usize(z.periods[0].kind)].seconds
+    for i in 0..<z.periods.len() {
+        let offset: Offset = z.offsets[usize(z.periods[i].kind)]
+        if !offset.is_dst {
+            standard = offset.seconds
+        } else {
+            is_negative[i] = offset.seconds < standard
+        }
+    }
+    for i in 0..<z.periods.len() {
+        let seconds: i64 = z.seconds_in(i)
+        if is_negative[i] {
+            let kind: u8 = z->kind_of(seconds, false)
+            z.periods[i].kind = kind
+        } else if i > 0 && i + 1 < z.periods.len() && is_negative[i - 1] && is_negative[i + 1] {
+            let kind: u8 = z->kind_of(seconds, true)
+            z.periods[i].kind = kind
+        }
+    }
+}
+
+// ---- the rule for the years to come --------------------------------------------
+
+struct Text {
+    bytes: List<u8>,
+    at: usize,
+}
+
+// When a year's change comes, in seconds of local time from the start of the year's day.
+struct Change {
+    month: i64,  // 1 to 12; 0 for a day of the year
+    week: i64,  // or the day of the year
+    weekday: i64,
+    counts_leap: bool,  // a day of the year from 0, with 29 February
+    time: i64,
+}
+
+fn (t: Text).peek() u8 {
+    if t.at < t.bytes.len() {
+        return t.bytes[t.at]
+    }
+    return 0
+}
+
+fn (t: mut Text)->takes(c: u8) bool {
+    if t.peek() == c {
+        t.at += 1
+        return true
+    }
+    return false
+}
+
+fn (t: mut Text)->number() i64 {
+    var value: i64 = 0
+    for t.peek() >= '0' && t.peek() <= '9' {
+        value = value * 10 + i64(t.peek() - '0')
+        t.at += 1
+    }
+    return value
+}
+
+fn (t: mut Text)->skip_name() {
+    if t->takes('<') {
+        for t.peek() != 0 && !t->takes('>') {
+            t.at += 1
+        }
+        return
+    }
+    for (t.peek() | 0x20) >= 'a' && (t.peek() | 0x20) <= 'z' {
+        t.at += 1
+    }
+}
+
+// `-3:30:15` in seconds.
+fn (t: mut Text)->clock() i64 {
+    var sign: i64 = 1
+    if t->takes('-') {
+        sign = -1
+    } else {
+        t->takes('+')
+    }
+    var seconds: i64 = t->number() * 3600
+    if t->takes(':') {
+        seconds += t->number() * 60
+        if t->takes(':') {
+            seconds += t->number()
+        }
+    }
+    return sign * seconds
+}
+
+fn (t: mut Text)->change() Change {
+    t->takes(',')
+    var out = Change{ month: 0, week: 0, weekday: 0, counts_leap: false, time: 7200 }
+    if t->takes('M') {
+        out.month = t->number()
+        t->takes('.')
+        out.week = t->number()
+        t->takes('.')
+        out.weekday = t->number()
+    } else {
+        out.counts_leap = !t->takes('J')
+        out.week = t->number()
+    }
+    if t->takes('/') {
+        out.time = t->clock()
+    }
+    return out
+}
+
+// Seconds of local time.
+fn (c: Change).in_year(year: i64) i64 {
+    if c.month == 0 {
+        var day: i64 = c.week
+        if !c.counts_leap {
+            // `Jn` never counts 29 February.
+            let is_leap: bool = days_from(year + 1, 0, 1) - days_from(year, 0, 1) == 366
+            if !(is_leap && c.week >= 60) {
+                day -= 1
+            }
+        }
+        return (days_from(year, 0, 1) + day) * 86_400 + c.time
+    }
+    let first: i64 = days_from(year, c.month - 1, 1)
+    var day: i64 = first + (c.weekday - i64(weekday_of(first)) + 7) % 7 + (c.week - 1) * 7
+    for day >= days_from(year, c.month, 1) {
+        day -= 7
+    }
+    return day * 86_400 + c.time
+}
+
+fn (z: mut Zone)->kind_of(seconds: i64, is_dst: bool) u8 {
+    let wanted = Offset{ seconds: i32(seconds), is_dst: is_dst }
+    for i in 0..<z.offsets.len() {
+        if z.offsets[i] == wanted {
+            return u8(i)
+        }
+    }
+    z.offsets->push(wanted)
+    return u8(z.offsets.len() - 1)
+}
+
+// `EST5EDT,M3.2.0,M11.1.0`: writes out 400 years of it, after which all repeats.
+fn (z: mut Zone)->read_rule(text: Text) {
+    var t = Text{ bytes: text.bytes.clone(), at: text.at }
+    if t.peek() == 0 || t.peek() == '\n' {
+        return
+    }
+    t->skip_name()
+    let standard: i64 = -t->clock()
+    let standard_kind: u8 = z->kind_of(standard, false)
+    let last: i64 = z.periods[z.periods.len() - 1].start
+    if t.peek() == 0 || t.peek() == '\n' {
+        return
+    }
+    t->skip_name()
+    var saving: i64 = standard + 3600
+    if t.peek() != ',' {
+        saving = -t->clock()
+    }
+    let saving_kind: u8 = z->kind_of(saving, true)
+    let start: Change = t->change()
+    let end: Change = t->change()
+    let year: i64
+    if last > 0 {
+        year = i64(day_of(last / 86_400).year)
+    } else {
+        year = 1970
+    }
+    z.cycle = days_from(year + 1, 0, 1) * 86_400
+    for y in year..<(year + 403) {
+        let on: i64 = start.in_year(y) - standard
+        let off: i64 = end.in_year(y) - saving
+        if on < off {
+            z->push_after(last, on, saving_kind)
+            z->push_after(last, off, standard_kind)
+        } else {
+            z->push_after(last, off, standard_kind)
+            z->push_after(last, on, saving_kind)
+        }
+    }
+}
+
+fn (z: mut Zone)->push_after(last: i64, time: i64, kind: u8) {
+    if time > last {
+        z->push(time, kind)
+    }
+}
+
+// ---- what time it is -----------------------------------------------------------
+
+// The seconds to take from a time so that it falls among the periods.
+fn (z: Zone).turns(seconds: i64) i64 {
+    if z.cycle == 0 || seconds < z.cycle + CYCLE {
+        return 0
+    }
+    return (seconds - z.cycle) / CYCLE * CYCLE
+}
+
+fn (z: Zone).period_at(seconds: i64) usize {
+    return (
+        z.periods.binary_search(fn(p: Period) bool {
+            return p.start > seconds
+        })
+        - 1
+    )
+}
+
+// The offset at a time value.
+pub fn (z: Zone).offset_at(t: f64) Offset {
+    if z.periods.len() == 1 || math::is_nan(t) {
+        return z.offsets[usize(z.periods[0].kind)]
+    }
+    let seconds: i64 = i64(math::floor(t / 1000.0))
+    let period: usize = z.period_at(seconds - z.turns(seconds))
+    return z.offsets[usize(z.periods[period].kind)]
+}
+
+pub fn (z: Zone).to_local(t: f64) f64 {
+    return t + f64(z.offset_at(t).seconds) * 1000.0
+}
+
+// The time value of a local one. A time that the clock skipped counts on from before the change,
+// and of one that it showed twice the first is meant.
+pub fn (z: Zone).to_utc(local: f64) f64 {
+    if !math::is_finite(local) {
+        return f64.NAN
+    }
+    if z.periods.len() == 1 {
+        return local - f64(z.offsets[usize(z.periods[0].kind)].seconds) * 1000.0
+    }
+    let seconds: i64 = i64(math::floor(local / 1000.0))
+    let shifted: i64 = seconds - z.turns(seconds)
+    // No offset is as much as 26 hours.
+    var i: usize = z.period_at(shifted - 93_600)
+    for i + 1 < z.periods.len() && shifted - z.seconds_in(i) >= z.periods[i + 1].start {
+        i += 1
+    }
+    if i > 0 && shifted - z.seconds_in(i) < z.periods[i].start {
+        i -= 1
+    }
+    return local - f64(z.seconds_in(i)) * 1000.0
+}
+
+fn (z: Zone).seconds_in(period: usize) i64 {
+    return i64(z.offsets[usize(z.periods[period].kind)].seconds)
+}
+
+fn (z: Zone).is_summer(period: usize) bool {
+    return z.offsets[usize(z.periods[period].kind)].is_dst
+}
+
+// The next change of offset after a time value, or the one before it: for Temporal. Null when there
+// is none.
+pub fn (z: Zone).next_change(t: f64) ?f64 {
+    let seconds: i64 = i64(math::floor(t / 1000.0))
+    let turns: i64 = z.turns(seconds)
+    var i: usize = z.period_at(seconds - turns) + 1
+    for i < z.periods.len() {
+        if z.seconds_in(i) != z.seconds_in(i - 1) {
+            return f64(z.periods[i].start + turns) * 1000.0
+        }
+        i += 1
+    }
+    return null
+}
+
+pub fn (z: Zone).previous_change(t: f64) ?f64 {
+    // The last one that starts before `t`.
+    let seconds: i64 = i64(math::ceil(t / 1000.0)) - 1
+    let turns: i64 = z.turns(seconds)
+    var i: usize = z.period_at(seconds - turns)
+    for i > 0 {
+        if z.seconds_in(i) != z.seconds_in(i - 1) {
+            return f64(z.periods[i].start + turns) * 1000.0
+        }
+        i -= 1
+    }
+    return null
+}
+
+// Whether summer time ends or begins within so many milliseconds of a time value.
+pub fn (z: Zone).has_summer_near(t: f64, span: f64) bool {
+    let seconds: i64 = i64(math::floor(t / 1000.0))
+    let turns: i64 = z.turns(seconds)
+    let i: usize = z.period_at(seconds - turns)
+    if z.is_summer(i) {
+        return true
+    }
+    if i > 0 && z.is_summer(i - 1) && t - f64(z.periods[i].start + turns) * 1000.0 < span {
+        return true
+    }
+    return (
+        i + 1 < z.periods.len()
+        && z.is_summer(i + 1)
+        && f64(z.periods[i + 1].start + turns) * 1000.0 - t < span
+    )
+}
+
+// The long name in English that `Date.prototype.toString` has in parentheses for a time value. It
+// is V8's: the name that the zone has today, for summer or winter as they were then, and for times
+// that 32 bits of seconds can't hold as they are in a like year from 2008 to 2035.
+pub fn (z: Zone).english_name(t: f64) String in z {
+    let known: f64
+    if t < 0.0 || t > 2_147_483_647_000.0 {
+        known = like_time(t)
+    } else {
+        known = t
+    }
+    if z.offset_at(known).is_dst {
+        return z.summer_name
+    }
+    return z.winter_name
+}
+
+// The same day and hour of a year that starts on the same weekday and is as long.
+fn like_time(t: f64) f64 {
+    let days: i64 = i64(math::floor(t / DAY_MS))
+    let day: Day = day_of(days)
+    let first: i64 = days_from(i64(day.year), 0, 1)
+    var year: i64 = 1967
+    if days_from(i64(day.year) + 1, 0, 1) - first == 366 {
+        year = 1956
+    }
+    year += i64(weekday_of(first)) * 12 % 28
+    year = 2008 + (year + 84 - 2008) % 28
+    return t + f64(days_from(year, i64(day.month), i64(day.day)) - days) * DAY_MS
+}
+
+fn (z: mut Zone)->find_names() {
+    let last: Offset = z.offsets[usize(z.periods[z.periods.len() - 1].kind)]
+    var before: Offset = last
+    if z.periods.len() > 1 {
+        before = z.offsets[usize(z.periods[z.periods.len() - 2].kind)]
+    }
+    var standard: i32 = last.seconds
+    var saving: i32 = last.seconds
+    if z.cycle > 0 && last.is_dst {
+        standard = before.seconds
+    } else if z.cycle > 0 {
+        saving = before.seconds
+    }
+    z.winter_name = z.find_english_name(false)
+    if z.winter_name.len() == 0 {
+        z.winter_name = gmt_name(standard)
+    }
+    z.summer_name = z.find_english_name(true)
+    if z.summer_name.len() == 0 {
+        z.summer_name = gmt_name(saving)
+    }
+}

@@ -1,0 +1,65 @@
+import std::testing
+
+fn big(text: String) BigInt {
+    return BigInt.parse(text.bytes()) ?? BigInt.zero()
+}
+
+test "arithmetic" {
+    let a: BigInt = big("123456789012345678901234567890")
+    let b: BigInt = big("-987654321")
+    testing::expect(a.times(b).to_text(10) == "-121932631124828532112482853211126352690")
+    testing::expect(a.divided(b).quotient.to_text(10) == "-124999998873437499901")
+    testing::expect(a.divided(b).remainder.to_text(10) == "574845669")
+    testing::expect(a.plus(b).minus(a) == b)
+    testing::expect(
+        (big("2").power(big("100")) ?? big("0")).to_text(16) == "10000000000000000000000000",
+    )
+    testing::expect(big("2").power(big("2000000000")) == null)
+}
+
+test "bits as in two's complement" {
+    testing::expect(
+        big("-5").bit_and(big("3")) == big("3") && big("-5").bit_or(big("3")) == big("-5"),
+    )
+    testing::expect(
+        big("-5").shifted_right(big("1")) == big("-3") && big("0").bit_not() == big("-1"),
+    )
+    testing::expect(
+        big("255").as_signed(8) == big("-1")
+        && big("-1").as_unsigned(64) == big("0xffffffffffffffff"),
+    )
+}
+
+test "floats and text" {
+    testing::expect(big("9007199254740993").to_f64() == 9007199254740992.0)
+    testing::expect(big("9007199254740993").compare_f64(9007199254740992.0) == 1)
+    testing::expect(
+        (BigInt.from_f64(1e21) ?? BigInt.zero()).to_text(10) == "1000000000000000000000",
+    )
+    testing::expect(BigInt.from_f64(1.5) == null && BigInt.parse("1.5".bytes()) == null)
+    testing::expect(
+        BigInt.parse(" 0b101 ".bytes()) == big("5") && BigInt.parse("".bytes()) == BigInt.zero(),
+    )
+}
+
+test "limbs of 64 bits and back" {
+    let texts: [_]String = [
+        "0",
+        "1",
+        "-1",
+        "4294967296",
+        "18446744073709551615",
+        "18446744073709551616",
+        "-340282366920938463463374607431768211456",
+        "1606938044258990275541962092341162602522202993782792835301377",
+    ]
+    for text in texts {
+        let a: BigInt = BigInt.parse(text.bytes()) ?? BigInt.zero()
+        let limbs: List<u64> = a.to_limbs()
+        testing::expect((a.bit_length() + 63) / 64 == limbs.len())
+        testing::expect(BigInt.from_limbs(limbs, a.is_negative()).to_text(10) == text)
+    }
+    // Zeros at the top don't count.
+    testing::expect(BigInt.from_limbs([5, 0, 0], false).to_text(10) == "5")
+    testing::expect(BigInt.from_limbs([0, 0], true).is_zero())
+}

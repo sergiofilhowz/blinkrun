@@ -1,0 +1,13 @@
+<!DOCTYPE html><style>body{margin:8px;font:16px Arial} svg{border:1px solid #888;margin:3px}</style>
+<svg id=a width="300" height="140"><defs><path id=p1 d="M10 80C60 10 110 10 160 80S260 150 290 80"/><path id=p2 d="M10 120H100" pathLength="10"/><path id=p3 d="M200 20h60" transform="translate(0 10) rotate(20 200 20)"/></defs>
+<text id=a1><textPath id=a2 href="#p1">Letters along a wave of some length, cut at its end</textPath></text>
+<text id=a3><textPath id=a4 href="#p2" startOffset="50%">Half<tspan id=a5 dy="-5"> up</tspan></textPath> after</text>
+<text id=a6 font-size="10"><textPath id=a7 xlink:href="#p3" startOffset="5">Moved</textPath></text></svg>
+<svg id=b width="300" height="140"><path id=q1 d="M20 60A60 40 0 0 1 140 60" fill="none"/><path id=q2 d="M160 60L220 20L280 60"/>
+<text id=b1 text-anchor="middle"><textPath id=b2 href="#q1" startOffset="50%">Middle</textPath></text>
+<text id=b3 x="5" y="100">Before <textPath id=b4 href="#q2">corner text</textPath><tspan id=b5> then</tspan><tspan id=b6 x="10" y="130">else</tspan></text>
+<text id=b7 x="100" y="130"><textPath id=b8 href="#nothing">Gone</textPath>stays</text></svg>
+<svg id=c width="300" height="140" viewBox="0 0 150 70"><path id=r1 d="M10 40Q40 0 70 40M80 40H140"/>
+<text id=c1 font-size="8"><textPath id=c2 href="#r1" textLength="110">Two lines of it</textPath></text>
+<text id=c3 font-size="8" rotate="30"><textPath id=c4 href="#r1" startOffset="75">Turned</textPath></text>
+<text id=c5 font-size="8" dominant-baseline="hanging"><textPath id=c6 href="#r1" textLength="40" lengthAdjust="spacingAndGlyphs">Hanging</textPath></text></svg>

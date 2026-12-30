@@ -1,0 +1,375 @@
+import dom
+import jsvm
+import std
+import std::mem
+
+// State and tasks of the "input" part: forms, pointers, keys, focus, dialogs, drag and drop,
+// editing. See docs/WEB.md for who writes what.
+
+// An event that Chromium holds back until the page is drawn next: `select`, and `change` that code
+// of its own causes.
+pub struct FrameEvent implements std::Equality {
+    pub node: u32,
+    pub kind: u32,
+}
+
+pub struct InputState {
+    pub names: InputNames,
+    // ---- forms ----
+    pub controls: Map<u32, Control>,
+    // Custom elements that are controls or have `ElementInternals`, and the ARIA attributes given
+    // to those.
+    pub customs: Map<u32, CustomControl>,
+    pub defaults: Map<LinkKey, String>,
+    pub links: Links,
+    // Some control names its form by `form=`: a form must then look at the whole tree for its own.
+    pub has_far_controls: bool,
+    // The radio buttons of the page.
+    pub radios: List<u32>,
+    // Controls and selects that changed while the tree did: `settle_forms`.
+    pub stale: List<u32>,
+    pub stale_selects: List<u32>,
+    // How often options were chosen, or no more: the lists of `selectedOptions` are gathered again.
+    pub choices: u64,
+    // The segments of date fields that somebody touched.
+    pub dates: Map<u32, SegmentedField>,
+    // The language of messages and of dates in fields; English for all others. Only the browser's
+    // own language counts in
+    // Chromium: neither `lang` nor the locale that Playwright gives a context changes anything.
+    pub portuguese: bool,
+    // Forms that are being sent, whose entries are being collected, that are being reset.
+    pub submitting: List<u32>,
+    pub collecting: List<u32>,
+    pub resetting: List<u32>,
+    // Labels that pass a click on: the click of the control bubbles through them again.
+    pub labels: List<u32>,
+    // Where the last click on an image button was.
+    pub image: u32,
+    pub image_x: i32,
+    pub image_y: i32,
+    // Fields whose `selectionchange` is on its way.
+    pub selection_changes: List<u32>,
+    // Whether the press of the mouse before this click selected text.
+    pub dragged_selection: bool,
+    pub frame_events: List<FrameEvent>,
+    pub file_lists: Slab<FileListState>,
+    pub transfers: Transfers,
+    // `ClipboardItem`s.
+    pub clips: Slab<ClipState>,
+    // `PermissionStatus`es.
+    pub statuses: Slab<PermissionState>,
+    pub watchers: Slab<WatcherState>,
+    pub overlays: OverlayState,
+    // `CaretPosition`.
+    pub places: Slab<Position>,
+    pub touches: Slab<TouchState>,
+    pub touch_lists: Slab<List<u32>>,
+    // ---- focus ----
+    pub focus: FocusState,
+    // The mouse first, then the fingers that are down.
+    pub pointers: List<PointerTrack>,
+    pub mouse: MouseState,
+    pub touched: TouchedState,
+    pub picking: PickingState,
+    pub drag: DragState,
+    pub caret: CaretState,
+    pub selects: SelectState,
+    pub tool: FieldTool,
+    // The search field whose cross was pressed.
+    pub crossed: u32,
+    // Elements whose click a script or a key makes just now.
+    pub clicking: List<u32>,
+    pub tab_out: TabOut,
+    // A key would scroll, but nothing in this frame can go that way.
+    pub scroll_out: bool,
+    // When the user last did something, `NEVER_USED`: never, or it was used up.
+    pub used_at: f64,
+    pub was_used: bool,
+    // A tree that is leaving the page, and where it was.
+    pub leaving: u32,
+    pub left_parent: u32,
+    // ---- editing ----
+    pub design_mode: bool,
+    // An input method writes just now, and what it hasn't settled.
+    pub composing: bool,
+    pub composition: ?Composition,
+    pub undo: UndoState,
+    pub typing_style: ?TypingStyle,
+    // `styleWithCSS`, and a `p` for `defaultParagraphSeparator` in place of a `div`.
+    pub styles_with_css: bool,
+    pub parts_with_p: bool,
+    // `execCommand` runs; another one from a listener does nothing.
+    pub in_command: bool,
+}
+
+pub fn InputState.new(atoms: mut dom::Atoms) InputState {
+    return InputState{
+        names: InputNames.new(mut atoms),
+        controls: Map<u32, Control>.new(),
+        customs: Map<u32, CustomControl>.new(),
+        defaults: Map<LinkKey, String>.new(),
+        links: Links.new(),
+        has_far_controls: false,
+        radios: List<u32>.new(),
+        stale: List<u32>.new(),
+        stale_selects: List<u32>.new(),
+        choices: 0,
+        dates: Map<u32, SegmentedField>.new(),
+        portuguese: false,
+        submitting: List<u32>.new(),
+        collecting: List<u32>.new(),
+        resetting: List<u32>.new(),
+        labels: List<u32>.new(),
+        image: 0,
+        image_x: 0,
+        image_y: 0,
+        selection_changes: List<u32>.new(),
+        dragged_selection: false,
+        frame_events: List<FrameEvent>.new(),
+        file_lists: Slab<FileListState>.new(),
+        transfers: Transfers.new(),
+        clips: Slab<ClipState>.new(),
+        statuses: Slab<PermissionState>.new(),
+        watchers: Slab<WatcherState>.new(),
+        overlays: OverlayState{ .. },
+        places: Slab<Position>.new(),
+        touches: Slab<TouchState>.new(),
+        touch_lists: Slab<List<u32>>.new(),
+        focus: FocusState{ .. },
+        pointers: mouse_pointers(),
+        mouse: MouseState.new(),
+        touched: TouchedState.new(),
+        picking: PickingState{ .. },
+        drag: DragState{ .. },
+        caret: CaretState{ .. },
+        selects: SelectState{ .. },
+        tool: NO_TOOL,
+        crossed: 0,
+        clicking: List<u32>.new(),
+        tab_out: TabOut.None,
+        scroll_out: false,
+        used_at: NEVER_USED,
+        was_used: false,
+        leaving: 0,
+        left_parent: 0,
+        design_mode: false,
+        composing: false,
+        composition: null,
+        undo: UndoState{ .. },
+        typing_style: null,
+        styles_with_css: false,
+        parts_with_p: false,
+        in_command: false,
+    }
+}
+
+// Tasks of this part: `run_input_step`.
+const STEP_FIELD_SELECTION: u32 = 1000
+
+const STEP_ITEM_TEXT: u32 = 1001
+
+const STEP_TOGGLE: u32 = 1003
+
+const STEP_WATCHER_ABORTED: u32 = 1004
+
+const STEP_FILES_DISMISSED: u32 = 1005
+
+const STEP_LIST_SCROLL: u32 = 1006
+
+const STEP_CLIPBOARD: u32 = 1008
+
+const STEP_FOCUS_LOST: u32 = 1009
+
+// Internal functions from `INTERNAL_INPUT` on.
+fn (p: mut Page)->call_internal_input(
+    vm: mut jsvm::Vm,
+    internal: u32,
+    args: jsvm::Args,
+) jsvm::Value!jsvm::Thrown {
+    match internal {
+        INTERNAL_CLIP_WRITTEN => try p->take_clip(mut vm, args)
+        INTERNAL_CLIP_READ => try p->hand_clip_type(mut vm, args)
+        INTERNAL_CLIP_REFUSED => {
+            let promise: jsvm::Value = vm.element(vm.arg(args, 1), 0)
+            try vm->reject(mut p, promise, vm.arg(args, 0))
+        }
+        INTERNAL_CUSTOM_RESET => {
+            let node = u32(vm.function_data(vm.callee(args)).as_int())
+            p->call_custom(mut vm, node, CUSTOM_FORM_RESET, List<jsvm::Value>.new())
+            let told: List<u32> = p->take_waiting()
+            p->run_reactions(mut vm, told)
+        }
+        _ => {}
+    }
+    return jsvm::UNDEFINED
+}
+
+// Tasks with a step from 1000 on.
+fn (p: mut Page)->run_input_step(vm: mut jsvm::Vm, task: Task) {
+    match task.step {
+        STEP_FIELD_SELECTION => p->fire_field_selection(mut vm, task.a)
+        STEP_SEARCH => {
+            p->fire(mut vm, Target.node(task.a), CLASS_EVENT, p.input.names.search, EVENT_BUBBLES)
+        }
+        STEP_ITEM_TEXT => p->hand_item_text(mut vm, task.value)
+        STEP_TOGGLE => p->fire_toggle(mut vm, task.a)
+        STEP_LIST_SCROLL => p->show_end(task.a)
+        STEP_ARROW => p->repeat_arrow(mut vm, task.a)
+        STEP_WATCHER_ABORTED => p->close_watcher_destroy(task.a)
+        STEP_CLIPBOARD => p->tell_clipboard(mut vm, task.a)
+        STEP_FOCUS_LOST => p->drop_lost_focus(mut vm)
+        STEP_FILES_DISMISSED => {
+            p->fire(mut vm, Target.node(task.a), CLASS_EVENT, p.input.names.cancel, EVENT_BUBBLES)
+        }
+        _ => {}
+    }
+}
+
+// Has an event fired when the page is drawn next, once for a node however often it is asked for.
+fn (p: mut Page)->fire_with_frame(node: u32, kind: u32) {
+    let it = FrameEvent{ node: node, kind: kind }
+    if p.input.frame_events.contains(it) {
+        return
+    }
+    p.input.frame_events->push(it)
+    p.frames.wanted = true
+}
+
+// Those that waited for the frame: they come before its callbacks.
+fn (p: mut Page)->fire_frame_events(vm: mut jsvm::Vm) {
+    if p.input.frame_events.len() == 0 {
+        return
+    }
+    let waiting: List<FrameEvent> = mem::replace(mut p.input.frame_events, List<FrameEvent>.new())
+    for it in waiting {
+        let target: Target = Target.node(it.node)
+        let flags = EventFlags{ bubbles: it.kind != p.input.names.close, .. }
+        p->fire(mut vm, target, CLASS_EVENT, it.kind, flags)
+        p->checkpoint(mut vm)
+    }
+}
+
+fn (p: Page).mark_input(marker: mut jsvm::Marker) {
+    p.mark_files(mut marker)
+    p.mark_custom_controls(mut marker)
+    p.mark_links(mut marker)
+    p.mark_transfers(mut marker)
+    p.mark_clips(mut marker)
+    p.mark_watchers(mut marker)
+    p.mark_touches(mut marker)
+}
+
+// Nodes that the state names, which must not be freed.
+fn (p: Page).held_by_input(out: mut List<u32>) {
+    for select in p.input.selects.scrolls {
+        out->push(select)
+    }
+    for it in p.input.frame_events {
+        out->push(it.node)
+    }
+    for node in p.input.selection_changes {
+        out->push(node)
+    }
+    if p.input.focus.node != 0 {
+        out->push(p.input.focus.node)
+    }
+    for it in p.input.focus.candidates {
+        out->push(it.node)
+    }
+    for it in p.input.pointers {
+        if it.under != 0 {
+            out->push(it.under)
+        }
+    }
+    if p.input.mouse.under != 0 {
+        out->push(p.input.mouse.under)
+    }
+    if p.input.drag.is_on {
+        out->push(p.input.drag.source)
+        out->push(p.input.drag.target)
+    }
+    p.held_by_undo(mut out)
+    p.held_by_overlays(mut out)
+}
+
+// A tree left the page a moment ago: all that the user had in it ends. The rest of the page is
+// still told as if it stood there.
+fn (p: mut Page)->input_leaves(vm: mut jsvm::Vm, top: u32, parent: u32) {
+    p.input.leaving = top
+    p.input.left_parent = parent
+    p->pointers_leave(top, parent)
+    p->focus_left_with(mut vm, top)
+    p->overlays_leave(mut vm)
+    p.input.leaving = 0
+    p.input.left_parent = 0
+}
+
+fn (p: mut Page)->input_attribute_changed(vm: mut jsvm::Vm, node: u32, name: u32, old: ?String) {
+    p->overlay_attribute_changed(mut vm, node, name, old)
+    p->focus_attribute_changed(mut vm, node, name)
+    if p.input.links.given.len() > 0 {
+        p->link_attribute_changed(node, name)
+    }
+}
+
+fn mouse_pointers() List<PointerTrack> {
+    var out = List<PointerTrack>.new()
+    out->push(PointerTrack{ id: MOUSE_POINTER, kind: 1, primary: true, .. })
+    return out
+}
+
+// A tree goes: what is known of its nodes goes with it, for their numbers will name others.
+fn (p: mut Page)->input_forgets(root: u32) {
+    let links: usize = p.input.links.given.len() + p.input.links.arrays.len()
+    if p.input.controls.len() + p.input.customs.len() + links == 0 && !p.has_overlays() {
+        return
+    }
+    var roots = List<u32>.new()
+    roots->push(root)
+    for let top = roots->pop() {
+        var at: u32 = top
+        for at != 0 {
+            p->forget_control(at)
+            p->forget_custom(at)
+            p->forget_overlay(at)
+            p->forget_links(at)
+            let it: dom::Node = p.dom.node(at)
+            if it.shadow != 0 {
+                roots->push(it.shadow)
+            }
+            if it.content != 0 {
+                roots->push(it.content)
+            }
+            at = p.dom.next_in_tree(at, top)
+        }
+    }
+}
+
+// The node an object stands for, 0 for all others.
+fn (p: Page).node_in(vm: jsvm::Vm, value: jsvm::Value) u32 {
+    return p.handle_of(vm, value, CLASS_NODE, u32(CLASS_LASTS[usize(CLASS_NODE)]))
+}
+
+// Whether the user, or a test in their name, has used the page: only then `beforeunload` may ask.
+pub fn (s: InputState).was_touched() bool {
+    return s.was_used
+}
+
+// Modifiers as Playwright's protocol counts them (Alt 1, Control 2, Meta 4, Shift 8) in the numbers
+// of events.
+fn modifiers_from_outside(mask: u32) u32 {
+    var out: u32 = 0
+    if (mask & 1) != 0 {
+        out |= MODIFIER_ALT
+    }
+    if (mask & 2) != 0 {
+        out |= MODIFIER_CONTROL
+    }
+    if (mask & 4) != 0 {
+        out |= MODIFIER_META
+    }
+    if (mask & 8) != 0 {
+        out |= MODIFIER_SHIFT
+    }
+    return out
+}

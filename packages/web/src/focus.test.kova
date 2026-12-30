@@ -1,0 +1,129 @@
+import dom::names
+import jsvm
+import std::testing
+
+const FOCUS_KINDS: String = "focus blur focusin focusout"
+
+// What Chromium 145 told for the same pages: cases/input/focus.py.
+
+test "the events of a focus that moves" {
+    var s = Stage.of("<input id=a><input id=b><div id=c>")
+    s->log(FOCUS_KINDS)
+    let a: jsvm::Value = s->node("a")
+    let b: jsvm::Value = s->node("b")
+    let c: jsvm::Value = s->node("c")
+    s->call(a, "focus", [])
+    testing::expect(s->told() == "focus a focusin a")
+    testing::expect(s->active() == "a")
+    s->call(b, "focus", [])
+    testing::expect(s->told() == "blur a(b) focusout a(b) focus b(a) focusin b(a)")
+    // What can't have it leaves it where it is.
+    s->call(c, "focus", [])
+    testing::expect(s->told() == "")
+    s->call(b, "blur", [])
+    testing::expect(s->told() == "blur b focusout b")
+    testing::expect(s->active() == "body")
+}
+
+test "an element that goes loses the focus" {
+    var s = Stage.of("<div id=d><input id=a></div><input id=b>")
+    s->log(FOCUS_KINDS)
+    let a: jsvm::Value = s->node("a")
+    s->call(a, "focus", [])
+    s->told()
+    let d: jsvm::Value = s->node("d")
+    s->call(d, "remove", [])
+    testing::expect(s->active() == "body")
+    testing::expect(s->told() == "blur a focusout a")
+}
+
+test "what is disabled or hidden by its attribute loses the focus at once" {
+    for change in ["a.disabled = true", "a.hidden = true", "f.disabled = true"] {
+        var s = Stage.of("<fieldset id=f><input id=a></fieldset>")
+        s->log(FOCUS_KINDS)
+        let a: jsvm::Value = s->node("a")
+        s->call(a, "focus", [])
+        s->told()
+        s->said(change)
+        testing::expect(s->active() == "body")
+        testing::expect(s->told() == "blur a focusout a")
+    }
+}
+
+test "what a style hides keeps the focus until after the next layout" {
+    for change in ["a.style.display = 'none'", "d.style.visibility = 'hidden'", "d.inert = true"] {
+        var s = Stage.of("<div id=d><input id=a></div>")
+        s->log(FOCUS_KINDS)
+        let a: jsvm::Value = s->node("a")
+        s->call(a, "focus", [])
+        s->told()
+        s->said(change)
+        testing::expect(s->active() == "a")
+        testing::expect(s->told() == "")
+        s.tab.page->ensure_layout()
+        testing::expect(s->active() == "a")
+        s->pass(1.0)
+        testing::expect(s->told() == "blur a focusout a")
+        testing::expect(s->active() == "body")
+    }
+}
+
+test "focus-within goes from where the focused element was" {
+    var s = Stage.of("<div id=d><p id=p><input id=a></p></div>")
+    let a: jsvm::Value = s->node("a")
+    s->call(a, "focus", [])
+    testing::expect(s->said("String(d.matches(':focus-within'))") == "true")
+    s->said("window.gone = p; p.remove()")
+    testing::expect(s->said("String(d.matches(':focus-within'))") == "false")
+    testing::expect(s->said("String(gone.matches(':focus-within'))") == "false")
+}
+
+fn (s: mut Stage)->tabs(count: usize, forward: bool) String {
+    var out = ""
+    for i in 0..<count {
+        if i > 0 {
+            out->append(" ")
+        }
+        if s.tab.page->tab_through(mut s.tab.vm, forward) {
+            out->append(s->active())
+        } else {
+            s.tab.page->clear_focus(mut s.tab.vm)
+            s.tab.page->start_tabbing_at(0)
+            out->append("-")
+        }
+    }
+    return out
+}
+
+const ORDER: String = """
+    <input id=a><input id=b tabindex=3><button id=c tabindex=1>c</button><a id=d href=x>d</a><a id=e>e</a>
+    <input type=radio name=r id=r1><input type=radio name=r id=r2 checked><div id=f tabindex=0>f</div>
+    <div id=g tabindex=-1>g</div><input id=h disabled><div id=i contenteditable>i</div><input id=j tabindex=3>
+    """
+
+test "the order of Tab" {
+    var s = Stage.of(ORDER)
+    testing::expect(s->tabs(10, true) == "c b j a d r2 f i - c")
+    testing::expect(s->tabs(3, false) == "- i f")
+    let g: jsvm::Value = s->node("g")
+    s->call(g, "focus", [])
+    testing::expect(s->tabs(1, true) == "i")
+    s->call(g, "focus", [])
+    testing::expect(s->tabs(1, false) == "f")
+}
+
+test "a document gives its focus to the first that asks" {
+    var s = Stage.of("<input id=x><input id=a autofocus><input id=b autofocus>")
+    testing::expect(s->active() == "body")
+    s->frame()
+    testing::expect(s->active() == "a")
+}
+
+test "tabIndex and the nature of elements" {
+    var s = Stage.of("<div id=a></div><input id=b><div id=c tabindex=x></div><a id=d href=x></a>")
+    for i, name in ["a", "b", "c", "d"] {
+        let node: jsvm::Value = s->node(name)
+        testing::expect(s->shown(node, "tabIndex") == ["-1", "0", "-1", "0"][i])
+    }
+    testing::expect(s.id("a") != 0 && names::TABINDEX != 0)
+}

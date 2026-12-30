@@ -1,0 +1,338 @@
+import css
+import dom
+import dom::names
+import jsvm
+import std::mem
+
+// The Fullscreen API. The window of a test has no screen to fill, so the element fills the
+// viewport: `:fullscreen` of the browser's sheet does that, in the top layer. When things happen is
+// measured: the first element comes and the last one goes by a task, for Chromium asks its window;
+// one over another comes and goes in a microtask. Events come with the next frame, before its
+// callbacks. `Escape` is the window's to handle, and there is none.
+//
+// An element in a frame fills its frame only; Chromium shows the frame over the whole page.
+
+// An element that fills the page, or is to.
+pub struct FullElement {
+    pub node: u32,
+    // Asked for by the name with `webkit`: its events have it too.
+    pub old: bool,
+}
+
+pub struct FullscreenAsk {
+    pub element: FullElement,
+    // Undefined for those by the old name.
+    pub promise: jsvm::Value,
+    // The user did something. The window finds out when nobody did, so that answer comes later than
+    // others.
+    pub granted: bool,
+}
+
+pub struct FullscreenEvent {
+    pub node: u32,
+    pub kind: u32,
+}
+
+pub struct FullscreenState {
+    // The upper last.
+    pub stack: List<FullElement> = List<FullElement>.new(),
+    // The elements around the upper one: the page behind it doesn't scroll.
+    pub around: List<u32> = List<u32>.new(),
+    pub asks: List<FullscreenAsk> = List<FullscreenAsk>.new(),
+    pub events: List<FullscreenEvent> = List<FullscreenEvent>.new(),
+}
+
+pub const STEP_FULLSCREEN: u32 = 3020
+
+pub const STEP_FULLSCREEN_EXIT: u32 = 3021
+
+const INTERNAL_FULLSCREEN_EXIT: u32 = INTERNAL_GRAPHICS + 2
+
+const INTERNAL_FULLSCREEN: u32 = INTERNAL_GRAPHICS + 3
+
+// The element that fills the page, 0 for none.
+fn (p: Page).fullscreen_node() u32 {
+    let top: ?FullElement = p.graphics.fullscreen.stack.get_last()
+    if top == null {
+        return 0
+    }
+    return top.node
+}
+
+// ---- into it --------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->element_request_fullscreen(
+    vm: mut jsvm::Vm,
+    this: u32,
+    _: FullscreenOptions,
+) jsvm::Value {
+    let promise: jsvm::Value = vm->promise()
+    p->ask_for_fullscreen(mut vm, this, promise, false)
+    return promise
+}
+
+pub fn (p: mut Page)->element_webkit_request_fullscreen(
+    vm: mut jsvm::Vm,
+    this: u32,
+    _: FullscreenOptions,
+) {
+    p->ask_for_fullscreen(mut vm, this, jsvm::UNDEFINED, true)
+}
+
+pub fn (p: mut Page)->element_webkit_request_full_screen(
+    vm: mut jsvm::Vm,
+    this: u32,
+    _: FullscreenOptions,
+) {
+    p->ask_for_fullscreen(mut vm, this, jsvm::UNDEFINED, true)
+}
+
+fn (p: mut Page)->ask_for_fullscreen(vm: mut jsvm::Vm, node: u32, promise: jsvm::Value, old: bool) {
+    var ask = FullscreenAsk{
+        element: FullElement{ node: node, old: old },
+        promise: promise,
+        granted: false,
+    }
+    let refusal: String = p.fullscreen_refusal(node)
+    if refusal != "" {
+        p->refuse_fullscreen(mut vm, ask, refusal)
+        return
+    }
+    ask.granted = p->use_activation()
+    p.graphics.fullscreen.asks->push(ask)
+    if ask.granted && p.graphics.fullscreen.stack.len() > 0 {
+        vm->queue_job(p->graphics_function(mut vm, INTERNAL_FULLSCREEN), jsvm::UNDEFINED)
+    } else {
+        p->post(STEP_FULLSCREEN, 0, 0, jsvm::UNDEFINED)
+    }
+}
+
+// Why an element can't fill the page, "" when it can.
+fn (p: Page).fullscreen_refusal(node: u32) String {
+    let it: dom::Node = p.dom.node(node)
+    if !it.connected {
+        return "Element is not connected"
+    }
+    let is_drawing: bool = it.namespace == dom::Namespace.Svg && it.name == names::SVG
+    if it.namespace != dom::Namespace.Html && !is_drawing {
+        return "Element is not an HTML or SVG element"
+    }
+    if p.dom.is_html(node, TAG_DIALOG) {
+        return "Dialog elements are invalid"
+    }
+    if p.is_popover_open(node) {
+        return "The element is already open as a Popover, and therefore cannot be opened via the fullscreen API."
+    }
+    return ""
+}
+
+fn (p: mut Page)->refuse_fullscreen(vm: mut jsvm::Vm, ask: FullscreenAsk, why: String) {
+    p->tell_fullscreen(ask.element, false)
+    if !ask.promise.is_undefined() {
+        p->reject_with(mut vm, ask.promise, vm->error(jsvm::ErrorKind.Type, why))
+    }
+}
+
+// The window said yes. The page may have changed meanwhile.
+fn (p: mut Page)->enter_fullscreen(vm: mut jsvm::Vm) {
+    let asks: List<FullscreenAsk> = mem::replace(
+        mut p.graphics.fullscreen.asks,
+        List<FullscreenAsk>.new(),
+    )
+    for ask in asks {
+        let node: u32 = ask.element.node
+        let refusal: String = p.fullscreen_refusal(node)
+        if refusal != "" {
+            p->refuse_fullscreen(mut vm, ask, refusal)
+            continue
+        }
+        if !ask.granted {
+            p->refuse_fullscreen(mut vm, ask, "Permissions check failed")
+            continue
+        }
+        if p.fullscreen_node() != node {
+            p->hide_popovers_until(mut vm, p.popover_around_dialog(node), false, false)
+            p.graphics.fullscreen.stack->keep_where(fn(it: FullElement) bool {
+                return it.node != node
+            })
+            p.graphics.fullscreen.stack->push(ask.element)
+            p.node_states->set(node, css::STATE_FULLSCREEN, true)
+            p->enter_top_layer(node)
+            p->mark_around_fullscreen()
+            p->doubt_focus()
+            p->tell_fullscreen(ask.element, true)
+        }
+        if !ask.promise.is_undefined() {
+            p->settle_with(mut vm, ask.promise, jsvm::UNDEFINED)
+        }
+    }
+}
+
+// ---- out of it ------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->document_exit_fullscreen(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    let promise: jsvm::Value = vm->promise()
+    if this != p.document || p.graphics.fullscreen.stack.len() == 0 {
+        let why = "Failed to execute 'exitFullscreen' on 'Document': Document not active"
+        p->reject_with(mut vm, promise, vm->error(jsvm::ErrorKind.Type, why))
+        return promise
+    }
+    p->leave_fullscreen_soon(mut vm, promise)
+    return promise
+}
+
+pub fn (p: mut Page)->document_webkit_exit_fullscreen(vm: mut jsvm::Vm, this: u32) {
+    if this == p.document {
+        p->leave_fullscreen_soon(mut vm, jsvm::UNDEFINED)
+    }
+}
+
+pub fn (p: mut Page)->document_webkit_cancel_full_screen(vm: mut jsvm::Vm, this: u32) {
+    p->document_webkit_exit_fullscreen(mut vm, this)
+}
+
+fn (p: mut Page)->leave_fullscreen_soon(vm: mut jsvm::Vm, promise: jsvm::Value) {
+    if p.graphics.fullscreen.stack.len() > 1 {
+        vm->queue_job(p->graphics_function(mut vm, INTERNAL_FULLSCREEN_EXIT), promise)
+    } else {
+        p->post(STEP_FULLSCREEN_EXIT, 0, 0, promise)
+    }
+}
+
+// The upper element goes back to its place.
+fn (p: mut Page)->leave_fullscreen(vm: mut jsvm::Vm, promise: jsvm::Value) {
+    let top: ?FullElement = p.graphics.fullscreen.stack->pop()
+    if top != null {
+        p->end_fullscreen_of(top.node)
+        p->tell_fullscreen(top, true)
+    }
+    if !promise.is_undefined() {
+        p->settle_with(mut vm, promise, jsvm::UNDEFINED)
+    }
+}
+
+fn (p: mut Page)->end_fullscreen_of(node: u32) {
+    p.node_states->set(node, css::STATE_FULLSCREEN, false)
+    p->leave_top_layer(node)
+    p->mark_around_fullscreen()
+}
+
+// Another element fills the page now, or none does: sheets ask what is around it, and for
+// `display-mode`.
+fn (p: mut Page)->mark_around_fullscreen() {
+    for node in p.graphics.fullscreen.around {
+        p.node_states->set(node, css::STATE_FULLSCREEN_ANCESTOR, false)
+    }
+    p.graphics.fullscreen.around->clear()
+    var at: u32 = p.fullscreen_node()
+    for at != 0 {
+        let it: dom::Node = p.dom.node(at)
+        if it.parent != 0 {
+            at = it.parent
+        } else {
+            at = it.host
+        }
+        if p.dom.is_element(at) {
+            p.graphics.fullscreen.around->push(at)
+            p.node_states->set(at, css::STATE_FULLSCREEN_ANCESTOR, true)
+        }
+    }
+    p.frames.wanted = true
+}
+
+// A node left the page. With the upper element the one below it goes too.
+fn (p: mut Page)->fullscreen_node_left(node: u32) {
+    let upper: ?FullElement = p.graphics.fullscreen.stack.get_last()
+    if upper == null || !p.has_state(node, css::STATE_FULLSCREEN) {
+        return
+    }
+    p.graphics.fullscreen.stack->keep_where(fn(it: FullElement) bool {
+        return it.node != node
+    })
+    p->end_fullscreen_of(node)
+    if upper.node == node {
+        p->tell_fullscreen(upper, true)
+        p->post(STEP_FULLSCREEN_EXIT, 0, 0, jsvm::UNDEFINED)
+    }
+}
+
+// ---- its events -----------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->tell_fullscreen(it: FullElement, changed: bool) {
+    let name: String
+    if changed {
+        name = "fullscreenchange"
+    } else {
+        name = "fullscreenerror"
+    }
+    let prefix: String
+    if it.old {
+        prefix = "webkit"
+    } else {
+        prefix = ""
+    }
+    let kind: u32 = p.dom.atoms->intern("${prefix}${name}")
+    p.graphics.fullscreen.events->push(FullscreenEvent{ node: it.node, kind: kind })
+    p.frames.wanted = true
+}
+
+// With the next frame. An element that is in no page by then has the document hear it.
+fn (p: mut Page)->fire_fullscreen_events(vm: mut jsvm::Vm) {
+    if p.graphics.fullscreen.events.len() == 0 {
+        return
+    }
+    let waiting: List<FullscreenEvent> = mem::replace(
+        mut p.graphics.fullscreen.events,
+        List<FullscreenEvent>.new(),
+    )
+    for it in waiting {
+        let target: Target
+        if p.dom.node(it.node).connected {
+            target = Target.node(it.node)
+        } else {
+            target = Target.node(p.document)
+        }
+        let flags = EventFlags{ bubbles: true, cancelable: false, composed: true }
+        p->fire(mut vm, target, CLASS_EVENT, it.kind, flags)
+        p->checkpoint(mut vm)
+    }
+}
+
+// ---- what scripts see -----------------------------------------------------------------------------------------------------
+
+// As a tree sees it: the host for what is in its shadow tree.
+pub fn (p: Page).document_or_shadow_root_fullscreen_element(this: u32) u32 {
+    var at: u32 = p.fullscreen_node()
+    for at != 0 {
+        let root: u32 = p.dom.root(at)
+        if root == this {
+            return at
+        }
+        at = p.dom.node(root).host
+    }
+    return 0
+}
+
+pub fn (p: Page).document_webkit_fullscreen_element(this: u32) u32 {
+    return p.document_or_shadow_root_fullscreen_element(this)
+}
+
+pub fn (p: Page).document_webkit_current_full_screen_element(this: u32) u32 {
+    return p.document_or_shadow_root_fullscreen_element(this)
+}
+
+pub fn (p: Page).document_fullscreen(this: u32) bool {
+    return this == p.document && p.graphics.fullscreen.stack.len() > 0
+}
+
+pub fn (p: Page).document_webkit_is_full_screen(this: u32) bool {
+    return p.document_fullscreen(this)
+}
+
+pub fn (p: Page).document_fullscreen_enabled(this: u32) bool {
+    return this == p.document
+}
+
+pub fn (p: Page).document_webkit_fullscreen_enabled(this: u32) bool {
+    return this == p.document
+}

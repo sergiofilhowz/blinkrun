@@ -1,0 +1,141 @@
+import jsvm
+import std::testing
+
+const MOUSE_KINDS: String = "pointerdown pointerup pointermove pointerover pointerout mousedown mouseup mousemove mouseover mouseout click dblclick auxclick contextmenu gotpointercapture lostpointercapture"
+
+const TWO: String = "<!doctype html><div id=a style='position:absolute;left:0px;top:0px;width:50px;height:50px'></div><div id=b style='position:absolute;left:100px;top:0px;width:50px;height:50px'></div>"
+
+// What Chromium 145 told for the same pages and steps: cases/input/mouse.py.
+
+test "a mouse that moves and clicks" {
+    var s = Stage.of(TWO)
+    s->log(MOUSE_KINDS)
+    s->move_to(20.0, 20.0, 0)
+    testing::expect(s->told() == "pointerover a mouseover a pointermove a mousemove a")
+    s->press(20.0, 20.0, 1)
+    testing::expect(s->told() == "pointerdown a mousedown a")
+    s->release(20.0, 20.0, 1)
+    testing::expect(s->told() == "pointerup a mouseup a click a")
+    s->move_to(120.0, 20.0, 0)
+    testing::expect(
+        s->told()
+        == "pointerout a(b) pointerover b(a) mouseout a(b) mouseover b(a) pointermove b mousemove b",
+    )
+}
+
+test "pressed on one element and released on another" {
+    var s = Stage.of(TWO)
+    s->move_to(20.0, 20.0, 0)
+    s->press(20.0, 20.0, 1)
+    s->move_to(120.0, 20.0, 1)
+    s->log("click mouseup")
+    s->release(120.0, 20.0, 1)
+    testing::expect(s->told() == "mouseup b click body")
+}
+
+test "twice" {
+    var s = Stage.of(TWO)
+    s->log("mousedown mouseup click dblclick")
+    s->click(20.0, 20.0, 2)
+    testing::expect(
+        s->told() == "mousedown a mouseup a click a mousedown a mouseup a click a dblclick a",
+    )
+}
+
+test "what is switched off keeps the clicks, but not a group of them" {
+    let kinds = "pointerdown mousedown pointerup mouseup click dblclick auxclick contextmenu"
+    let at = "style='position:absolute;left:0px;top:0px;width:50px;height:50px;margin:0'"
+    var s = Stage.of("<!doctype html><div id=o><button disabled ${at}><i id=a>x</i></button></div>")
+    s->log(kinds)
+    s->click(20.0, 20.0, 1)
+    testing::expect(s->told() == "pointerdown button pointerup button")
+    s.tab->mouse(MouseKind.Down, Point{ x: 20.0, y: 20.0 }, 2, 2, 1, 0)
+    s.tab->mouse(MouseKind.Up, Point{ x: 20.0, y: 20.0 }, 2, 0, 1, 0)
+    testing::expect(
+        s->told() == "pointerdown button contextmenu button pointerup button auxclick button",
+    )
+    s = Stage.of("<!doctype html><fieldset disabled id=f ${at}><div id=a>x</div></fieldset>")
+    s->log(kinds)
+    s->click(45.0, 45.0, 1)
+    testing::expect(s->told() == "pointerdown f mousedown f pointerup f mouseup f click f")
+}
+
+test "an element that goes while it is pressed gets no click" {
+    var s = Stage.of(TWO)
+    s->click(20.0, 20.0, 0)
+    s->press(20.0, 20.0, 1)
+    let a: jsvm::Value = s->node("a")
+    s->call(a, "remove", [])
+    s->log(MOUSE_KINDS)
+    s->move_to(21.0, 20.0, 1)
+    testing::expect(
+        s->told() == "pointerover html(a) mouseover html(a) pointermove html mousemove html"
+        || s->told() == "",
+    )
+    s->release(21.0, 20.0, 1)
+    testing::expect(s->told() == "pointerup html mouseup html")
+}
+
+// Fonts of tests: a character is half an em wide.
+const TEXT: String = "<!doctype html><style>body *{font-size:20px;line-height:20px;margin:0;padding:0;border:0}</style><div id=a style='position:absolute;left:0px;top:0px;width:400px;height:100px'>hello world foo<br>second <b id=b>line</b> here<br><br>end</div><input id=i style='position:absolute;left:0px;top:200px;width:300px;height:20px' value='alpha beta gamma'><textarea id=x style='position:absolute;left:0px;top:240px;width:300px;height:100px'>one two\nthree four\n\nlast</textarea><div id=e contenteditable style='position:absolute;left:0px;top:360px;width:300px;height:60px'><p>par one</p><p>par two</p></div>"
+
+test "a press puts the caret, a drag selects" {
+    var s = Stage.of(TEXT)
+    s->move_to(39.0, 10.0, 0)
+    s->press(39.0, 10.0, 1)
+    testing::expect(s.selected() == "'hello world foo':4 'hello world foo':4")
+    s->move_to(99.0, 10.0, 1)
+    testing::expect(s.selected() == "'hello world foo':4 'hello world foo':10")
+    s->move_to(27.0, 30.0, 1)
+    testing::expect(s.selected() == "'hello world foo':4 'second ':3")
+    s->release(27.0, 30.0, 1)
+    s->click(350.0, 50.0, 1)
+    testing::expect(s.selected() == "a:6 a:6")
+    s->click(350.0, 90.0, 1)
+    testing::expect(s.selected() == "'end':3 'end':3")
+}
+
+test "words and paragraphs by clicks" {
+    var s = Stage.of(TEXT)
+    s->click(99.0, 10.0, 2)
+    testing::expect(s.selected() == "'hello world foo':6 'hello world foo':11")
+    s->click(111.0, 30.0, 2)
+    testing::expect(s.selected() == "' here':0 ' here':1")
+    s->click(99.0, 10.0, 3)
+    testing::expect(s.selected() == "'hello world foo':0 a:2")
+    s->click(111.0, 30.0, 3)
+    testing::expect(s.selected() == "'second ':0 a:6")
+    s->click(63.0, 370.0, 3)
+    testing::expect(s.selected() == "'par one':0 p:0")
+    s->click(27.0, 250.0 + 20.0, 3)
+    testing::expect(s.selected() == "x:8 x:19")
+}
+
+test "in a field" {
+    var s = Stage.of(TEXT)
+    s->move_to(39.0, 210.0, 0)
+    s->press(39.0, 210.0, 1)
+    testing::expect(s.selected() == "i:4 i:4")
+    testing::expect(s->active() == "i")
+    s->move_to(99.0, 210.0, 1)
+    testing::expect(s.selected() == "i:4 i:10")
+    s->release(99.0, 210.0, 1)
+    s->click(99.0, 210.0, 2)
+    testing::expect(s.selected() == "i:10 i:11")
+    s->click(99.0, 210.0, 3)
+    testing::expect(s.selected() == "i:0 i:16")
+    s->click(39.0, 10.0, 1)
+    testing::expect(s->active() == "body")
+}
+
+test "what a listener of pointerup takes away leaves mouseup to those around it" {
+    let menu: String = "<!doctype html><div id=menu style='width:100px;height:50px'><p id=item style='margin:0'>item</p></div><script>item.onpointerup = () => WHAT</script>"
+    var s = Stage.of(menu.replace_all("WHAT", "menu.remove()"))
+    s->log("pointerup mouseup click")
+    s->click(20.0, 10.0, 1)
+    testing::expect(s->told() == "pointerup item mouseup body")
+    var only = Stage.of(menu.replace_all("WHAT", "item.remove()"))
+    only->log("pointerup mouseup click")
+    only->click(20.0, 10.0, 1)
+    testing::expect(only->told() == "pointerup item mouseup menu")
+}

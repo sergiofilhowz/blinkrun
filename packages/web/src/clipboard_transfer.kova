@@ -1,0 +1,520 @@
+import dom
+import jsvm
+import std
+
+// `DataTransfer`: what a copy, a paste or a drag carries.
+
+pub struct TransferItem {
+    // The type as `getData` finds it; of a file, the file's.
+    pub kind: String,
+    pub text: String = "",
+    // `undefined` for text.
+    pub file: jsvm::Value = jsvm::UNDEFINED,
+}
+
+// What a script may do with it at the moment.
+pub enum TransferAccess implements std::Equality {
+    // After its event: nothing is there any more.
+    None,
+    // While a drag moves over the page: only the types.
+    Types,
+    Read,
+    Write,
+}
+
+pub struct TransferState {
+    pub items: List<TransferItem> = List<TransferItem>.new(),
+    pub access: TransferAccess = TransferAccess.Write,
+    // Of a drag; for all others effects and images do nothing.
+    pub dragged: bool = false,
+    pub drop_effect: String = "none",
+    pub effect_allowed: String = "none",
+    // A listener chose the effect: without that a drop does what the source prefers.
+    pub is_effect_set: bool = false,
+    // The element whose picture follows the pointer: `setDragImage`.
+    pub image: u32 = 0,
+    // The objects that stay the same between two looks: `types` while nothing changes, `files` and
+    // `items` always.
+    pub types: jsvm::Value = jsvm::UNDEFINED,
+    pub files: u32 = 0,
+    pub list: u32 = 0,
+}
+
+// One item, as it was when the script asked: it outlives its place in the list.
+pub struct ItemState {
+    pub transfer: u32,
+    pub item: TransferItem,
+}
+
+pub struct Transfers {
+    pub all: Slab<TransferState>,
+    // `DataTransferItemList`: the handle of its `DataTransfer`.
+    pub lists: Slab<u32>,
+    pub items: Slab<ItemState>,
+}
+
+pub fn Transfers.new() Transfers {
+    return Transfers{
+        all: Slab<TransferState>.new(),
+        lists: Slab<u32>.new(),
+        items: Slab<ItemState>.new(),
+    }
+}
+
+pub fn (p: mut Page)->new_data_transfer() u32 {
+    return p->add_transfer(TransferState{ .. })
+}
+
+pub fn (p: mut Page)->add_transfer(state: own TransferState) u32 {
+    return p.input.transfers.all->add(CLASS_DATA_TRANSFER, own state)
+}
+
+pub fn (p: mut Page)->wrap_data_transfer(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.input.transfers.all->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_data_transfer(handle: u32) {
+    p.input.transfers.all->remove(handle)
+}
+
+pub fn (p: mut Page)->wrap_data_transfer_item_list(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.input.transfers.lists->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_data_transfer_item_list(handle: u32) {
+    p.input.transfers.lists->remove(handle)
+}
+
+pub fn (p: mut Page)->wrap_data_transfer_item(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.input.transfers.items->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_data_transfer_item(handle: u32) {
+    p.input.transfers.items->remove(handle)
+}
+
+fn (p: Page).transfer(handle: u32) TransferState in p {
+    return p.input.transfers.all.at(handle)
+}
+
+fn (t: TransferState).shows_types() bool {
+    return t.access != TransferAccess.None
+}
+
+fn (t: TransferState).readable() bool {
+    return t.access == TransferAccess.Read || t.access == TransferAccess.Write
+}
+
+pub fn (p: Page).mark_transfers(marker: mut jsvm::Marker) {
+    let it: Transfers = p.input.transfers
+    if p.input.drag.transfer != 0 {
+        marker->mark(it.all.object(p.input.drag.transfer))
+    }
+    for handle in it.all.handles() {
+        let object: jsvm::Value = it.all.object(handle)
+        if object.is_undefined() || !marker.is_marked(object) {
+            continue
+        }
+        let state: TransferState = it.all.at(handle)
+        marker->mark(state.types)
+        if state.files != 0 {
+            marker->mark(p.input.file_lists.object(state.files))
+        }
+        if state.list != 0 {
+            marker->mark(it.lists.object(state.list))
+        }
+        for item in state.items {
+            marker->mark(item.file)
+        }
+    }
+    for handle in it.lists.handles() {
+        if marker.is_marked(it.lists.object(handle)) {
+            marker->mark(it.all.object(it.lists.at(handle)))
+        }
+    }
+    for handle in it.items.handles() {
+        if marker.is_marked(it.items.object(handle)) {
+            marker->mark(it.all.object(it.items.at(handle).transfer))
+            marker->mark(it.items.at(handle).item.file)
+        }
+    }
+}
+
+// ---- what it holds ---------------------------------------------------------------------------------------------
+
+// The names that stand for others: "text" and "url" of old, and `text/plain` with a charset.
+fn transfer_type(name: String) String {
+    let clean: String = lower_ascii(name.trim())
+    if clean == "text" || clean.starts_with("text/plain;") {
+        return "text/plain"
+    }
+    if clean == "url" {
+        return "text/uri-list"
+    }
+    return clean
+}
+
+fn (t: TransferState).find(kind: String) ?usize {
+    for i in 0..<t.items.len() {
+        if t.items[i].file.is_undefined() && t.items[i].kind == kind {
+            return i
+        }
+    }
+    return null
+}
+
+pub fn (t: TransferState).text(kind: String) String {
+    let at: ?usize = t.find(kind)
+    if at == null {
+        return ""
+    }
+    return t.items[at].text.clone()
+}
+
+fn (t: mut TransferState)->changed() {
+    t.types = jsvm::UNDEFINED
+}
+
+// The files of a list are those of its `FileList` as well, whoever holds that.
+fn (p: mut Page)->files_changed(vm: jsvm::Vm, transfer: u32) {
+    let state: TransferState = p.transfer(transfer)
+    if state.files == 0 {
+        return
+    }
+    let list: u32 = state.files
+    let files: List<jsvm::Value> = state.all_files()
+    p->fill_file_list(vm, list, own files)
+}
+
+fn (t: TransferState).all_files() List<jsvm::Value> {
+    var out = List<jsvm::Value>.new()
+    for item in t.items {
+        if !item.file.is_undefined() {
+            out->push(item.file)
+        }
+    }
+    return out
+}
+
+// The text goes to the end of the list, also when one of its type was there.
+pub fn (t: mut TransferState)->put(kind: String, text: String) {
+    let at: ?usize = t.find(kind)
+    if at != null {
+        t.items->remove_at(at)
+    }
+    t.items->push(TransferItem{ kind: kind.clone(), text: text.clone(), .. })
+    t->changed()
+}
+
+pub fn (p: Page).data_transfer_get_data(this: u32, format: String) String {
+    let state: TransferState = p.transfer(this)
+    if !state.readable() {
+        return ""
+    }
+    let data: String = state.text(transfer_type(format))
+    if lower_ascii(format.trim()) != "url" {
+        return data
+    }
+    // Of a list of addresses "url" is the first; lines with `#` are comments.
+    for line in data.split("\n") {
+        let clean: String = line.trim().clone()
+        if clean != "" && !clean.starts_with("#") {
+            return clean
+        }
+    }
+    return ""
+}
+
+pub fn (p: mut Page)->data_transfer_set_data(this: u32, format: String, data: String) {
+    if p.transfer(this).access == TransferAccess.Write {
+        p.input.transfers.all->at(this)->put(transfer_type(format), data)
+    }
+}
+
+pub fn (p: mut Page)->data_transfer_clear_data(this: u32, format: ?String) {
+    if p.transfer(this).access != TransferAccess.Write {
+        return
+    }
+    let state: mut TransferState = mut p.input.transfers.all->at(this)
+    if format == null {
+        // Files stay.
+        state.items->keep_where(fn(item: TransferItem) bool {
+            return !item.file.is_undefined()
+        })
+    } else {
+        let at: ?usize = state.find(transfer_type(format))
+        if at == null {
+            return
+        }
+        state.items->remove_at(at)
+    }
+    state->changed()
+}
+
+fn (t: TransferState).type_names() List<String> {
+    var out = List<String>.new()
+    var files: bool = false
+    for item in t.items {
+        if item.file.is_undefined() {
+            out->push(item.kind.clone())
+        } else {
+            files = true
+        }
+    }
+    if files {
+        out->push("Files")
+    }
+    return out
+}
+
+pub fn (p: mut Page)->data_transfer_types(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    let known: jsvm::Value = p.transfer(this).types
+    let shown: bool = p.transfer(this).shows_types()
+    if shown && !known.is_undefined() {
+        return known
+    }
+    var names = List<jsvm::Value>.new()
+    if shown {
+        for name in p.transfer(this).type_names() {
+            names->push(vm->string(name))
+        }
+    }
+    let made: jsvm::Value = vm->array(names)
+    vm->close(made, true)
+    if shown {
+        p.input.transfers.all->at(this).types = made
+    }
+    return made
+}
+
+pub fn (p: mut Page)->data_transfer_files(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    let state: TransferState = p.transfer(this)
+    let readable: bool = state.readable()
+    if !readable {
+        let empty: u32 = p->new_file_list(vm, List<jsvm::Value>.new())
+        return p->wrap_file_list(mut vm, empty)
+    }
+    if state.files != 0 {
+        return p->wrap_file_list(mut vm, state.files)
+    }
+    let files: List<jsvm::Value> = state.all_files()
+    let list: u32 = p->new_file_list(vm, own files)
+    p.input.transfers.all->at(this).files = list
+    return p->wrap_file_list(mut vm, list)
+}
+
+// ---- effects of a drag -----------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->set_data_transfer_drop_effect(this: u32, value: String) {
+    if !p.transfer(this).dragged {
+        return
+    }
+    match value {
+        "none", "copy", "link", "move" => {
+            let it: mut TransferState = mut p.input.transfers.all->at(this)
+            it.drop_effect = value.clone()
+            it.is_effect_set = true
+        }
+        _ => {}
+    }
+}
+
+pub fn (p: mut Page)->set_data_transfer_effect_allowed(this: u32, value: String) {
+    let state: TransferState = p.transfer(this)
+    if !state.dragged || state.access != TransferAccess.Write {
+        return
+    }
+    if value == "none" || effects_of(value) != 0 {
+        p.input.transfers.all->at(this).effect_allowed = value.clone()
+    }
+}
+
+const EFFECT_COPY: u32 = 1
+
+const EFFECT_LINK: u32 = 2
+
+const EFFECT_MOVE: u32 = 4
+
+// What an `effectAllowed` lets happen, as bits; 0 for "none" and for words that mean nothing.
+fn effects_of(allowed: String) u32 {
+    match allowed {
+        "copy" => return EFFECT_COPY
+        "link" => return EFFECT_LINK
+        "move" => return EFFECT_MOVE
+        "copyLink" => return EFFECT_COPY | EFFECT_LINK
+        "copyMove" => return EFFECT_COPY | EFFECT_MOVE
+        "linkMove" => return EFFECT_LINK | EFFECT_MOVE
+        "all", "uninitialized" => return EFFECT_COPY | EFFECT_LINK | EFFECT_MOVE
+        _ => return 0
+    }
+}
+
+// Nothing is ever painted under the pointer; the element is kept as Chromium would.
+pub fn (p: mut Page)->data_transfer_set_drag_image(this: u32, image: dom::NodeId, _: i32, _: i32) {
+    if p.transfer(this).dragged {
+        p.input.transfers.all->at(this).image = image
+    }
+}
+
+// ---- `items` -----------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->data_transfer_items(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    if p.transfer(this).list == 0 {
+        let made: u32 = p.input.transfers.lists->add(CLASS_DATA_TRANSFER_ITEM_LIST, this)
+        p.input.transfers.all->at(this).list = made
+    }
+    return p->wrap_data_transfer_item_list(mut vm, p.transfer(this).list)
+}
+
+pub fn (p: Page).data_transfer_item_list_length(this: u32) u32 {
+    let state: TransferState = p.transfer(p.input.transfers.lists.at(this))
+    if !state.shows_types() {
+        return 0
+    }
+    return u32(state.items.len())
+}
+
+fn (p: mut Page)->item_object(vm: mut jsvm::Vm, transfer: u32, item: TransferItem) jsvm::Value {
+    let made: u32 = p.input.transfers.items->add(
+        CLASS_DATA_TRANSFER_ITEM,
+        ItemState{ transfer: transfer, item: item.clone() },
+    )
+    return p->wrap_data_transfer_item(mut vm, made)
+}
+
+// Another object each time.
+pub fn (p: mut Page)->data_transfer_item_list_item(
+    vm: mut jsvm::Vm,
+    this: u32,
+    index: u32,
+) ?jsvm::Value {
+    let transfer: u32 = p.input.transfers.lists.at(this)
+    let state: TransferState = p.transfer(transfer)
+    let item: ?TransferItem = state.items.get(usize(index))
+    if item == null || !state.shows_types() {
+        return null
+    }
+    return p->item_object(mut vm, transfer, item.clone())
+}
+
+pub fn (p: mut Page)->data_transfer_item_list_add(
+    vm: mut jsvm::Vm,
+    this: u32,
+    args: jsvm::Args,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    let transfer: u32 = p.input.transfers.lists.at(this)
+    var item = TransferItem{ kind: "", .. }
+    if args.count < 2 {
+        let file: jsvm::Value = try p->here(mut vm, vm.arg(args, 0))
+        if !p.is_file(vm, file) {
+            return p->fail_type(mut vm, where, "parameter 1 is not of type 'File'.")
+        }
+        item.file = file
+        item.kind = p.type_of_file(vm, file)
+    } else {
+        item.text = try p->value_text(mut vm, vm.arg(args, 0), where)
+        item.kind = lower_ascii(try p->value_text(mut vm, vm.arg(args, 1), where))
+    }
+    let state: TransferState = p.transfer(transfer)
+    if state.access != TransferAccess.Write {
+        return jsvm::NULL
+    }
+    if item.file.is_undefined() && state.find(item.kind) != null {
+        let text: String = "An item already exists for type '${item.kind}'."
+        return p->fail(mut vm, where, "NotSupportedError", text)
+    }
+    let held: mut TransferState = mut p.input.transfers.all->at(transfer)
+    held.items->push(item.clone())
+    held->changed()
+    p->files_changed(vm, transfer)
+    return p->item_object(mut vm, transfer, item)
+}
+
+pub fn (p: mut Page)->data_transfer_item_list_remove(
+    vm: mut jsvm::Vm,
+    this: u32,
+    index: u32,
+    where: u32,
+) !jsvm::Thrown {
+    let transfer: u32 = p.input.transfers.lists.at(this)
+    if p.transfer(transfer).access != TransferAccess.Write {
+        return p->fail(mut vm, where, "InvalidStateError", "The list is not writable.")
+    }
+    let state: mut TransferState = mut p.input.transfers.all->at(transfer)
+    if usize(index) < state.items.len() {
+        state.items->remove_at(usize(index))
+        state->changed()
+        p->files_changed(vm, transfer)
+    }
+}
+
+pub fn (p: mut Page)->data_transfer_item_list_clear(vm: jsvm::Vm, this: u32) {
+    let transfer: u32 = p.input.transfers.lists.at(this)
+    // Nobody hears of an empty list that is emptied: `types` stays the same object.
+    if p.transfer(transfer).access == TransferAccess.Write && p.transfer(transfer).items.len() > 0 {
+        let state: mut TransferState = mut p.input.transfers.all->at(transfer)
+        state.items->clear()
+        state->changed()
+        p->files_changed(vm, transfer)
+    }
+}
+
+pub fn (p: Page).data_transfer_item_kind(this: u32) String {
+    let state: ItemState = p.input.transfers.items.at(this)
+    if !p.transfer(state.transfer).shows_types() {
+        return ""
+    }
+    if state.item.file.is_undefined() {
+        return "string"
+    }
+    return "file"
+}
+
+pub fn (p: Page).data_transfer_item_type(this: u32) String {
+    let state: ItemState = p.input.transfers.items.at(this)
+    if !p.transfer(state.transfer).shows_types() {
+        return ""
+    }
+    return state.item.kind.clone()
+}
+
+pub fn (p: Page).data_transfer_item_get_as_file(this: u32) jsvm::Value {
+    let state: ItemState = p.input.transfers.items.at(this)
+    if !p.transfer(state.transfer).readable() || state.item.file.is_undefined() {
+        return jsvm::NULL
+    }
+    return state.item.file
+}
+
+pub fn (p: mut Page)->data_transfer_item_get_as_string(
+    vm: mut jsvm::Vm,
+    this: u32,
+    callback: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    if !callback.is_nullish() && !vm.is_callable(callback) {
+        return p->fail_type(mut vm, where, "parameter 1 is not of type 'Function'.")
+    }
+    let state: ItemState = p.input.transfers.items.at(this)
+    let readable: bool = p.transfer(state.transfer).readable()
+    if callback.is_nullish() || !readable || !state.item.file.is_undefined() {
+        return
+    }
+    let text: jsvm::Value = vm->string(state.item.text)
+    let both: jsvm::Value = vm->array([callback, text])
+    p->post(STEP_ITEM_TEXT, 0, 0, both)
+}
+
+fn (p: mut Page)->hand_item_text(vm: mut jsvm::Vm, both: jsvm::Value) {
+    let callback: jsvm::Value = vm.element(both, 0)
+    let done: jsvm::Value!jsvm::Thrown = vm->call(
+        mut p,
+        callback,
+        jsvm::UNDEFINED,
+        [vm.element(both, 1)],
+    )
+    if done.error != null {
+        p->report_thrown(mut vm, done.error)
+    }
+}

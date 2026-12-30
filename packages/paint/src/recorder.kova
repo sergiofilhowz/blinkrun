@@ -1,0 +1,408 @@
+// The one who writes a display list: marks go to the chunk of the place at hand.
+
+import dom
+import gfx
+import gfx::raster
+import layout
+import std::math
+
+// What is read of the page while recording; its parts are borrowed.
+struct Page {
+    layout: layout::Layout,
+    dom: dom::Dom,
+    state: State,
+}
+
+struct Recorder {
+    list: DisplayList,
+    places: List<Place>,
+    stacked: List<Stacked>,
+    // Where the boxes of a stacking context begin in `stacked`.
+    stacked_at: Map<layout::BoxId, u32>,
+    // Stacking contexts that must be layers for a blend mode inside them.
+    isolated: Set<layout::BoxId>,
+    // Boxes with columns, and where the boxes in them are in each piece.
+    scenes: List<ColumnScene>,
+    scenes_of: Map<layout::BoxId, ColumnScenes>,
+    // Those whose pieces are being gone through, from the outside in.
+    open_columns: List<layout::BoxId>,
+    // What each piece shows of its strip, from 1 on, and the clip of boxes that are in other
+    // pieces.
+    limits: List<PieceLimits>,
+    nowhere: u32,
+    // Boxes are placed once more, for another piece.
+    places_again: bool,
+    // The place of the box that is placed next, where a drawing gives it one.
+    given: ?Place,
+    // The effects that hold the masks of boxes.
+    masks: Map<layout::BoxId, u32>,
+    root_scroll: layout::Offset,
+    caret_root: layout::BoxId,
+    // Text is painted black into the layer that cuts a background.
+    stenciling: bool,
+    fonts: layout::Fonts,
+    // Selects whose background the author gave: their arrow is painted after it.
+    arrows: List<layout::BoxId>,
+    // What clips among the marks leave of the grounds that are painted now.
+    cut: raster::Rect,
+    // Glyphs of the text at hand.
+    runs: List<gfx::GlyphRun>,
+    // The outlines of glyphs that lines are broken for, by font and glyph.
+    inks: List<Ink>,
+    ink_places: Map<u64, u32>,
+    seams: Seams,
+    // How many more marks of what is being painted are looked at for its opaque ground.
+    looks: i32,
+    // Where the ground of the box at hand goes.
+    ground_goes: GroundPlace,
+    // Which drawings have text in them.
+    lettered: List<bool>,
+}
+
+fn Recorder.new(fonts: own layout::Fonts) Recorder {
+    return Recorder{
+        list: DisplayList.new(),
+        places: List<Place>.new(),
+        stacked: List<Stacked>.new(),
+        stacked_at: Map<layout::BoxId, u32>.new(),
+        isolated: Set<layout::BoxId>.new(),
+        scenes: List<ColumnScene>.new(),
+        scenes_of: Map<layout::BoxId, ColumnScenes>.new(),
+        open_columns: List<layout::BoxId>.new(),
+        limits: List<PieceLimits>.from([PieceLimits{ upright: true, from: 0, to: 0 }]),
+        nowhere: 0,
+        places_again: false,
+        given: null,
+        masks: Map<layout::BoxId, u32>.new(),
+        root_scroll: layout::Offset{ x: 0, y: 0 },
+        caret_root: 0,
+        stenciling: false,
+        fonts: own fonts,
+        arrows: List<layout::BoxId>.new(),
+        cut: EVERYWHERE,
+        runs: List<gfx::GlyphRun>.new(),
+        inks: List<Ink>.new(),
+        ink_places: Map<u64, u32>.new(),
+        seams: Seams{
+            due: false,
+            now: NO_SEAM,
+            before: NO_SEAM,
+            layers: 0,
+            crowded: Set<layout::BoxId>.new(),
+        },
+        looks: ALL_LOOKS,
+        ground_goes: GroundPlace.Box,
+        lettered: List<bool>.new(),
+    }
+}
+
+// The area of a scrolling box, which is a layer when its contents are. Whether there is one.
+fn (r: mut Recorder)->scroll_area(
+    l: layout::Layout,
+    b: layout::BoxId,
+    at: Place,
+    box: layout::Rect,
+) bool {
+    let node: u32 = at.inner_transform
+    if r.stenciling || node == at.transform || !r.list.transforms[usize(node)].scrolls {
+        return false
+    }
+    r->under(at.transform, at.clip, at.effect)
+    r->close_chunk()
+    let end: u32 = u32(r.list.marks.len())
+    let area: raster::Rect = rect_of(snapped_box(box))
+    r.list.chunks->push(
+        Chunk{
+            transform: at.transform,
+            clip: at.clip,
+            effect: at.effect,
+            first: end,
+            end: end,
+            bounds: NOWHERE,
+            opaque: NOWHERE,
+            ground: NOWHERE,
+            ink: area,
+            painted: NOWHERE,
+            scroller: node,
+            has_text: false,
+            on_ground: true,
+        },
+    )
+    let contents: layout::Rect = contents_of(l, b, at)
+    r.list.transforms[usize(node)].contents = rect_of(snapped_box(contents))
+    // The contents begin a chunk that is as large as they are, whatever is painted there
+    // (`IsPaintingBackgroundInContentsSpace`).
+    r->under(node, at.inner_clip, at.effect)
+    r->touches(contents)
+    return true
+}
+
+fn (kind: MarkKind).plain_mark() Mark {
+    return Mark{
+        kind: kind,
+        smooth: true,
+        blend: gfx::Blend.SourceOver,
+        a: 0,
+        b: 0,
+        c: 0,
+        amount: 0.0,
+        rect: NOWHERE,
+        bounds: NOWHERE,
+        color: gfx::BLACK,
+    }
+}
+
+fn (r: mut Recorder)->fill(rect: raster::Rect, color: gfx::Color) {
+    if color.a <= 0.0 || rect.is_empty() {
+        return
+    }
+    var m: Mark = MarkKind.Rect.plain_mark()
+    m.rect = rect
+    m.bounds = rect
+    m.color = color
+    r.list.marks->push(m)
+}
+
+fn (r: mut Recorder)->fill_gradient(rect: raster::Rect, gradient: u32) {
+    var m: Mark = MarkKind.Rect.plain_mark()
+    m.rect = rect
+    m.bounds = rect
+    m.b = gradient
+    r.list.marks->push(m)
+}
+
+fn (r: mut Recorder)->fill_round(round: raster::RoundRect, color: gfx::Color, gradient: u32) {
+    if round.is_plain() {
+        if gradient != 0 {
+            r->fill_gradient(round.rect, gradient)
+        } else {
+            r->fill(round.rect, color)
+        }
+        return
+    }
+    if color.a <= 0.0 || round.rect.is_empty() {
+        return
+    }
+    var m: Mark = MarkKind.Round.plain_mark()
+    m.a = r.list->round(round)
+    m.b = gradient
+    m.rect = round.rect
+    m.bounds = round.rect
+    m.color = color
+    r.list.marks->push(m)
+}
+
+// How wide a ring is that is the same all around, with round corners that share their centers:
+// Blink's `IsSimpleDRRect`, which Skia then draws as a stroke. 0 for others.
+fn even_width(outer: raster::RoundRect, inner: raster::RoundRect) f32 {
+    let width: f32 = inner.rect.left - outer.rect.left
+    if (
+        width <= 0.0
+        || !is_near(inner.rect.top - outer.rect.top, width)
+        || !is_near(outer.rect.right - inner.rect.right, width)
+        || !is_near(outer.rect.bottom - inner.rect.bottom, width)
+    ) {
+        return 0.0
+    }
+    for i in 0..<4 {
+        let sharp: bool = (
+            outer.x[i] == 0.0 && outer.y[i] == 0.0 && inner.x[i] == 0.0 && inner.y[i] == 0.0
+        )
+        if (
+            !sharp
+            && !(
+                is_near(outer.x[i], outer.y[i])
+                && is_near(inner.x[i], inner.y[i])
+                && is_near(outer.x[i], inner.x[i] + width)
+            )
+        ) {
+            return 0.0
+        }
+    }
+    return width
+}
+
+fn is_near(a: f32, b: f32) bool {
+    return math::abs(a - b) < 0.001
+}
+
+fn drawn_in(round: raster::RoundRect, by: f32) raster::RoundRect {
+    var out: raster::RoundRect = round
+    out.rect = round.rect.outset(-by, -by)
+    for i in 0..<4 {
+        out.x[i] = math::max(round.x[i] - by, 0.0)
+        out.y[i] = math::max(round.y[i] - by, 0.0)
+    }
+    return out
+}
+
+fn (r: mut Recorder)->ring(outer: raster::RoundRect, inner: raster::RoundRect, color: gfx::Color) {
+    if inner.rect.is_empty() {
+        r->fill_round(outer, color, 0)
+        return
+    }
+    let width: f32 = even_width(outer, inner)
+    if width > 0.0 {
+        let half: f32 = width / 2.0
+        var path = raster::Path.new()
+        path->add_round_rect(drawn_in(outer, half))
+        r->stroke_boxes(own path, width, color)
+        return
+    }
+    var m: Mark = MarkKind.Ring.plain_mark()
+    m.a = r.list->round(outer)
+    r.list->round(inner)
+    m.rect = outer.rect
+    m.bounds = outer.rect
+    m.color = color
+    r.list.marks->push(m)
+}
+
+fn (r: mut Recorder)->fill_path(
+    path: own raster::Path,
+    even_odd: bool,
+    color: gfx::Color,
+    smooth: bool,
+) {
+    if path.is_empty() || color.a <= 0.0 {
+        return
+    }
+    var m: Mark = MarkKind.Path.plain_mark()
+    m.bounds = path.bounds()
+    m.a = r.list->path(own path)
+    m.c = u32(even_odd)
+    m.color = color
+    m.smooth = smooth
+    r.list.marks->push(m)
+}
+
+fn (r: mut Recorder)->stroke(
+    path: own raster::Path,
+    stroke: own raster::Stroke,
+    color: gfx::Color,
+) {
+    if path.is_empty() || color.a <= 0.0 {
+        return
+    }
+    var m: Mark = MarkKind.Stroke.plain_mark()
+    let reach: f32 = stroke_reach(stroke)
+    m.bounds = path.bounds().outset(reach, reach)
+    m.a = r.list->path(own path)
+    r.list.strokes->push(own stroke)
+    m.c = u32(r.list.strokes.len() - 1)
+    m.color = color
+    r.list.marks->push(m)
+}
+
+// A stroke of paths whose sides are all level or upright: it goes no further than half its width.
+fn (r: mut Recorder)->stroke_boxes(path: own raster::Path, width: f32, color: gfx::Color) {
+    let box: raster::Rect = path.bounds().outset(width / 2.0, width / 2.0)
+    let from: usize = r.list.marks.len()
+    r->stroke(own path, raster::Stroke{ width: width, .. }, color)
+    if from < r.list.marks.len() {
+        r.list.marks[from].bounds = box
+    }
+}
+
+fn stroke_reach(s: raster::Stroke) f32 {
+    var reach: f32 = s.width / 2.0
+    if s.join == raster::Join.Miter {
+        reach *= math::max(s.miter, 1.0)
+    }
+    if s.cap == raster::Cap.Square {
+        reach = math::max(reach, s.width * 0.7072)
+    }
+    return reach
+}
+
+fn (r: mut Recorder)->line(
+    x1: f32,
+    y1: f32,
+    x2: f32,
+    y2: f32,
+    stroke: own raster::Stroke,
+    color: gfx::Color,
+) {
+    if color.a <= 0.0 {
+        return
+    }
+    var m: Mark = MarkKind.Line.plain_mark()
+    m.rect = raster::Rect{ left: x1, top: y1, right: x2, bottom: y2 }
+    let reach: f32 = stroke.width
+    m.bounds = raster::Rect{
+        left: math::min(x1, x2) - reach,
+        top: math::min(y1, y2) - reach,
+        right: math::max(x1, x2) + reach,
+        bottom: math::max(y1, y2) + reach,
+    }
+    r.list.strokes->push(own stroke)
+    m.c = u32(r.list.strokes.len() - 1)
+    m.color = color
+    r.list.marks->push(m)
+}
+
+fn (r: mut Recorder)->save() {
+    r.list.marks->push(MarkKind.Save.plain_mark())
+}
+
+fn (r: mut Recorder)->restore() {
+    r.list.marks->push(MarkKind.Restore.plain_mark())
+}
+
+fn (r: mut Recorder)->begin_layer(opacity: f32, blend: gfx::Blend) {
+    var m: Mark = MarkKind.Layer.plain_mark()
+    m.amount = opacity
+    m.blend = blend
+    r.list.marks->push(m)
+}
+
+// What is drawn until `restore` is blurred, which reaches no further than `area`.
+fn (r: mut Recorder)->begin_blur(sigma: f32, area: raster::Rect) {
+    var m: Mark = MarkKind.Layer.plain_mark()
+    m.amount = 1.0
+    m.c = LAYER_BLURS
+    m.rect = area.outset(sigma * 3.0, sigma * 3.0)
+    m.bounds = raster::Rect{ left: sigma, top: 0.0, right: sigma, bottom: 0.0 }
+    r.list.marks->push(m)
+}
+
+fn (r: mut Recorder)->clip_to(rect: raster::Rect, smooth: bool) {
+    var m: Mark = MarkKind.ClipRect.plain_mark()
+    m.rect = rect
+    m.smooth = smooth
+    r.list.marks->push(m)
+}
+
+fn (r: mut Recorder)->clip_to_round(round: raster::RoundRect) {
+    if round.is_plain() {
+        r->clip_to(round.rect, true)
+        return
+    }
+    var m: Mark = MarkKind.ClipRound.plain_mark()
+    m.a = r.list->round(round)
+    r.list.marks->push(m)
+}
+
+// Whole px only, by their middle.
+fn (r: mut Recorder)->cut_out(rect: raster::Rect) {
+    r->clip_out(raster::RoundRect.plain(rect))
+    r.list.marks[r.list.marks.len() - 1].smooth = false
+}
+
+fn (r: mut Recorder)->clip_out(round: raster::RoundRect) {
+    var m: Mark = MarkKind.ClipOut.plain_mark()
+    m.a = r.list->round(round)
+    r.list.marks->push(m)
+}
+
+fn (r: mut Recorder)->clip_to_path(path: own raster::Path, even_odd: bool, smooth: bool) {
+    var m: Mark = MarkKind.ClipPath.plain_mark()
+    m.a = r.list->path(own path)
+    m.c = u32(even_odd)
+    m.smooth = smooth
+    r.list.marks->push(m)
+}
+
+fn (r: mut Recorder)->clip_to_polygon(points: []raster::Point, smooth: bool) {
+    r->clip_to_path(polygon(points), false, smooth)
+}

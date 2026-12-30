@@ -1,0 +1,32 @@
+0 a null	a-start0,a-end1 finished 0
+0 a other	a-start0 running 1
+0 a cancel	 idle 0
+0 a finish	a-start0,a-end1 finished 0
+0 t null	t-run0,t-start0,t-end1 finished 0
+0 t other	t-run0,t-start0 running 1
+0 t cancel	 idle 0
+0 t finish	t-run0,t-start0,t-end1 finished 0
+1 a null	a-start0,a-end1 finished 0
+1 a other	a-start0 running 1
+1 a cancel	 idle 0
+1 a finish	a-start0,a-end1 finished 0
+1 t null	t-run0,t-start0,t-end1 finished 0
+1 t other	t-run0,t-start0 running 1
+1 t cancel	 idle 0
+1 t finish	t-run0,t-start0,t-end1 finished 0
+2 a null	a-start0,a-end1 finished 0
+2 a other	a-start0 running 1
+2 a cancel	a-start0,a-cancel0 idle 0
+2 a finish	a-start0,a-end1 finished 0
+2 t null	t-run0,t-start0,t-end1 finished 0
+2 t other	t-run0,t-start0 running 1
+2 t cancel	t-run0,t-start0,t-cancel0 idle 0
+2 t finish	t-run0,t-start0,t-end1 finished 0
+3 a null	a-start0,a-end1 finished 0
+3 a other	a-start0 running 1
+3 a cancel	a-start0,a-cancel0 idle 0
+3 a finish	a-start0,a-end1 finished 0
+3 t null	t-run0,t-start0,t-end1 finished 0
+3 t other	t-run0,t-start0 running 1
+3 t cancel	t-run0,t-start0,t-cancel0 idle 0
+3 t finish	t-run0,t-start0,t-end1 finished 0

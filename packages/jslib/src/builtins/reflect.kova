@@ -1,0 +1,185 @@
+import jsvm
+
+// `Reflect` and `Proxy`.
+
+pub fn install_proxy(vm: mut Vm) {
+    let id: u32 = vm->add_native(proxy_constructor)
+    let c: Value = vm->native_constructor(id, "Proxy", 2, UNDEFINED)
+    hidden(mut vm, vm.global(), "Proxy", c)
+    method(mut vm, c, "revocable", 2, proxy_revocable)
+}
+
+pub fn install_reflect(vm: mut Vm) {
+    let r: Value = vm->object()
+    hidden(mut vm, vm.global(), "Reflect", r)
+    method(mut vm, r, "defineProperty", 3, reflect_define_property)
+    method(mut vm, r, "deleteProperty", 2, reflect_delete_property)
+    method(mut vm, r, "apply", 3, reflect_apply)
+    method(mut vm, r, "construct", 2, reflect_construct)
+    method(mut vm, r, "get", 2, reflect_get)
+    method(mut vm, r, "getOwnPropertyDescriptor", 2, reflect_get_own_property_descriptor)
+    method(mut vm, r, "getPrototypeOf", 1, reflect_get_prototype_of)
+    method(mut vm, r, "has", 2, reflect_has)
+    method(mut vm, r, "isExtensible", 1, reflect_is_extensible)
+    method(mut vm, r, "ownKeys", 1, reflect_own_keys)
+    method(mut vm, r, "preventExtensions", 1, reflect_prevent_extensions)
+    method(mut vm, r, "set", 3, reflect_set)
+    method(mut vm, r, "setPrototypeOf", 2, reflect_set_prototype_of)
+    tag(mut vm, r, "Reflect")
+}
+
+fn new_proxy(vm: mut Vm, args: Args) Value!Thrown {
+    let target: Value = vm.arg(args, 0)
+    let handler: Value = vm.arg(args, 1)
+    if !target.is_object() || !handler.is_object() {
+        return vm->throw_type("Cannot create proxy with a non-object as target or handler")
+    }
+    return vm->proxy(target, handler)
+}
+
+fn proxy_constructor(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    if args.new_target.is_undefined() {
+        return needs_new(mut vm, "Proxy")
+    }
+    return try new_proxy(mut vm, args)
+}
+
+fn proxy_revocable(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    let p: Value = try new_proxy(mut vm, args)
+    let data: Value = record(mut vm, [p])
+    let revoke: Value = closure(mut vm, N_REVOKE, 0, data)
+    let o: Value = vm->object()
+    plain(mut vm, o, "proxy", p)
+    plain(mut vm, o, "revoke", revoke)
+    return o
+}
+
+fn revoke_proxy(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    let data: Value = closure_data(vm, args)
+    let p: Value = vm.internal(data, 0)
+    if p.is_object() {
+        vm->set_internal(data, 0, NULL)
+        vm->revoke_proxy(p)
+    }
+    return UNDEFINED
+}
+
+// The object a function of `Reflect` works on.
+fn reflect_target(vm: mut Vm, args: Args, name: String) Value!Thrown {
+    let o: Value = vm.arg(args, 0)
+    if !o.is_object() {
+        return non_object(mut vm, name)
+    }
+    return o
+}
+
+fn reflect_define_property(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = try reflect_target(mut vm, args, "Reflect.defineProperty")
+    let key: Key = try vm->to_key(mut host, vm.arg(args, 1))
+    let change: jsvm::PropertyChange = try change_from(mut vm, mut host, vm.arg(args, 2))
+    return jsvm::Value.boolean(try vm->define_property(mut host, o, key, change))
+}
+
+fn reflect_delete_property(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = try reflect_target(mut vm, args, "Reflect.deleteProperty")
+    let key: Key = try vm->to_key(mut host, vm.arg(args, 1))
+    return jsvm::Value.boolean(try vm->delete(mut host, o, key))
+}
+
+fn reflect_apply(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let f: Value = vm.arg(args, 0)
+    if !vm.is_callable(f) {
+        return called_on(mut vm, mut host, "Function.prototype.apply", f)
+    }
+    let list: List<Value> = try list_of(mut vm, mut host, vm.arg(args, 2))
+    return try vm->call(mut host, f, vm.arg(args, 1), list)
+}
+
+fn reflect_construct(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let f: Value = vm.arg(args, 0)
+    if !vm.is_constructor(f) {
+        return not_constructor(mut vm, mut host, f)
+    }
+    let target: Value
+    if args.count > 2 {
+        target = vm.arg(args, 2)
+        if !vm.is_constructor(target) {
+            return not_constructor(mut vm, mut host, target)
+        }
+    } else {
+        target = f
+    }
+    let list: List<Value> = try list_of(mut vm, mut host, vm.arg(args, 1))
+    return try vm->construct_with(mut host, f, list, target)
+}
+
+fn reflect_get(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = try reflect_target(mut vm, args, "Reflect.get")
+    let key: Key = try vm->to_key(mut host, vm.arg(args, 1))
+    if args.count > 2 {
+        return try vm->get_with(mut host, o, key, vm.arg(args, 2))
+    }
+    return try vm->get(mut host, o, key)
+}
+
+fn reflect_get_own_property_descriptor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = try reflect_target(mut vm, args, "Reflect.getOwnPropertyDescriptor")
+    let key: Key = try vm->to_key(mut host, vm.arg(args, 1))
+    let p: ?jsvm::Property = try vm->own_property(mut host, o, key)
+    if p == null {
+        return UNDEFINED
+    }
+    return descriptor_object(mut vm, p)
+}
+
+fn reflect_get_prototype_of(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = try reflect_target(mut vm, args, "Reflect.getPrototypeOf")
+    return try vm->prototype_of(mut host, o)
+}
+
+fn reflect_has(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = try reflect_target(mut vm, args, "Reflect.has")
+    let key: Key = try vm->to_key(mut host, vm.arg(args, 1))
+    return jsvm::Value.boolean(try vm->has(mut host, o, key))
+}
+
+fn reflect_is_extensible(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = try reflect_target(mut vm, args, "Reflect.isExtensible")
+    return jsvm::Value.boolean(try vm->is_extensible(mut host, o))
+}
+
+fn reflect_own_keys(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = try reflect_target(mut vm, args, "Reflect.ownKeys")
+    var out = List<Value>.new()
+    for key in try vm->own_keys(mut host, o) {
+        out->push(vm->key_value(key))
+    }
+    return vm->array(out)
+}
+
+fn reflect_prevent_extensions(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = try reflect_target(mut vm, args, "Reflect.preventExtensions")
+    return jsvm::Value.boolean(try vm->prevent_extensions(mut host, o))
+}
+
+fn reflect_set(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = try reflect_target(mut vm, args, "Reflect.set")
+    let key: Key = try vm->to_key(mut host, vm.arg(args, 1))
+    let target: Value
+    if args.count > 3 {
+        target = vm.arg(args, 3)
+    } else {
+        target = o
+    }
+    return jsvm::Value.boolean(try vm->try_set(mut host, o, key, vm.arg(args, 2), target))
+}
+
+fn reflect_set_prototype_of(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let o: Value = try reflect_target(mut vm, args, "Reflect.setPrototypeOf")
+    let proto: Value = vm.arg(args, 1)
+    if !proto.is_object() && !proto.is_null() {
+        let text: String = shown(mut vm, mut host, proto)
+        return vm->throw_type("Object prototype may only be an Object or null: ${text}")
+    }
+    return jsvm::Value.boolean(try vm->set_prototype(mut host, o, proto))
+}

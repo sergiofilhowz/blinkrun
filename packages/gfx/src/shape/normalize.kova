@@ -1,0 +1,327 @@
+import gfx::sfnt
+import gfx::ucd
+
+// Looks the glyphs of the buffer's characters up. Characters the font lacks are taken apart, marks
+// it lacks are joined to their letter, as HarfBuzz does. Glyph 0 stays where nothing helped.
+pub fn (buf: mut Buffer)->map_glyphs(face: mut sfnt::Face) {
+    var simple: bool = true
+    for i in mut buf.info {
+        if i.code >= 0x300 {
+            simple = false
+            break
+        }
+        i.glyph = face->glyph(i.code)
+        if i.glyph == 0 {
+            simple = false
+            break
+        }
+        if i.code == 0xAD {
+            i.flags |= FLAG_IGNORABLE
+            buf.has_ignorable = true
+        }
+    }
+    if simple {
+        return
+    }
+    buf->split_sara_am()
+    var marks: bool = false
+    var last: u32 = 0
+    for k in 0..<buf.info.len() {
+        let code: u32 = buf.info[k].code
+        let properties: u32 = ucd::properties(code)
+        var flags: u32 = 0
+        if ucd::is_ignorable(properties) {
+            flags |= FLAG_IGNORABLE
+            buf.has_ignorable = true
+            if code == 0x200C {
+                flags |= FLAG_ZWNJ
+            } else if code == 0x200D {
+                flags |= FLAG_ZWJ
+            } else if (
+                (code >= 0x180B && code <= 0x180F)
+                || code == 0x034F
+                || (code >= 0xE0020 && code <= 0xE007F)
+            ) {
+                flags |= FLAG_HIDDEN
+            }
+        }
+        if ucd::is_mark(properties) {
+            marks = true
+            if ucd::is_nonspacing_mark(properties) {
+                flags |= FLAG_MARK
+            }
+            flags |= FLAG_CONTINUATION
+        } else if (
+            code == 0x200D
+            || ucd::is_emoji_modifier(properties)
+            || (code >= 0xE0020 && code <= 0xE007F)
+            || code == 0xFF9E
+            || code == 0xFF9F
+        ) {
+            flags |= FLAG_CONTINUATION
+        } else if last == 0x200D && ucd::is_pictographic(properties) {
+            flags |= FLAG_CONTINUATION
+        } else if ucd::is_regional_indicator(properties) && buf.starts_flag(k) {
+            flags |= FLAG_CONTINUATION
+        }
+        buf.info[k].flags = flags
+        last = code
+    }
+    buf->join_graphemes()
+    buf->decompose_all(mut face)
+    if marks {
+        buf->order_marks()
+        buf->compose_all(mut face)
+    }
+}
+
+// Marks of Thai and Lao that stand above the letter.
+fn is_above_base(code: u32) bool {
+    let c: u32 = code & ~0x80
+    return (c >= 0xE34 && c <= 0xE37) || (c >= 0xE47 && c <= 0xE4E) || c == 0xE31 || c == 0xE3B
+}
+
+// The vowel sara am is a circle above the letter and a vowel after it. The circle goes under the
+// tone marks, so it moves before them, and the parts stay one cluster with the letter.
+fn (buf: mut Buffer)->split_sara_am() {
+    var i: usize = 0
+    for i < buf.info.len() {
+        let code: u32 = buf.info[i].code
+        if (code & ~0x80) != 0xE33 {
+            i += 1
+            continue
+        }
+        var circle: Info = buf.info[i]
+        circle.code = code - 0xE33 + 0xE4D
+        buf.info[i].code = code - 1
+        var at: usize = i
+        for at > 0 && is_above_base(buf.info[at - 1].code) {
+            at -= 1
+        }
+        buf.info->insert_at(at, circle)
+        if at < i {
+            buf->merge_clusters(at, i + 2)
+        } else if at > 0 {
+            buf->merge_clusters(at - 1, i + 2)
+        }
+        i += 2
+    }
+}
+
+// The regional indicator at `at` is the second of a pair.
+fn (buf: Buffer).starts_flag(at: usize) bool {
+    var count: usize = 0
+    var i: usize = at
+    for i > 0 && ucd::is_regional_indicator(ucd::properties(buf.info[i - 1].code)) {
+        count += 1
+        i -= 1
+    }
+    return count % 2 == 1
+}
+
+fn (buf: mut Buffer)->join_graphemes() {
+    var start: usize = 0
+    for i in 1..<(buf.info.len() + 1) {
+        if i == buf.info.len() || (buf.info[i].flags & FLAG_CONTINUATION) == 0 {
+            if i > start + 1 {
+                buf->merge_clusters(start, i)
+            }
+            start = i
+        }
+    }
+}
+
+fn (buf: mut Buffer)->decompose_all(face: mut sfnt::Face) {
+    var i: usize = 0
+    for i < buf.info.len() {
+        let code: u32 = buf.info[i].code
+        // A variation selector picks another glyph for the character before it.
+        if i + 1 < buf.info.len() && is_selector(buf.info[i + 1].code) {
+            let varied: ?u32 = face.variation_glyph(code, buf.info[i + 1].code)
+            if varied != null {
+                buf.info[i].glyph = varied
+                if varied == 0 {
+                    buf.info[i].glyph = face->glyph(code)
+                }
+                buf.info->remove_at(i + 1)
+                i += 1
+                continue
+            }
+        }
+        let glyph: u32 = face->glyph(code)
+        buf.info[i].glyph = glyph
+        if glyph != 0 {
+            i += 1
+            continue
+        }
+        let parts: List<u32> = take_apart(mut face, code)
+        if parts.len() > 0 {
+            let was: Info = buf.info[i]
+            for k, c in parts {
+                var info: Info = was
+                info.code = c
+                info.glyph = face->glyph(c)
+                if k > 0 {
+                    let properties: u32 = ucd::properties(c)
+                    if ucd::is_mark(properties) {
+                        info.flags |= FLAG_CONTINUATION
+                    }
+                    if ucd::is_nonspacing_mark(properties) {
+                        info.flags |= FLAG_MARK
+                    }
+                    buf.info->insert_at(i + k, info)
+                } else {
+                    buf.info[i] = info
+                }
+            }
+            i += parts.len()
+            continue
+        }
+        match code {
+            // Hyphens and spaces have understudies.
+            0x2011 => buf.info[i].glyph = face->glyph(0x2010)
+            0xA0, 0x2000..=0x200A, 0x202F, 0x205F => {
+                buf.info[i].glyph = face->glyph(0x20)
+                if code != 0xA0 {
+                    buf.info[i].flags |= FLAG_SPACE_FALLBACK
+                }
+            }
+            _ => {}
+        }
+        i += 1
+    }
+}
+
+fn is_selector(c: u32) bool {
+    return (c >= 0xFE00 && c <= 0xFE0F) || (c >= 0xE0100 && c <= 0xE01EF)
+}
+
+// The canonical parts of a character, when the font has a glyph for each; else empty.
+fn take_apart(face: mut sfnt::Face, code: u32) List<u32> {
+    var parts = List<u32>.new()
+    var tail = List<u32>.new()
+    var c: u32 = code
+    for {
+        let d: ?ucd::Decomposition = ucd::decompose(c)
+        if d == null {
+            return parts
+        }
+        if d.second != 0 {
+            if face->glyph(d.second) == 0 {
+                return parts
+            }
+            tail->push(d.second)
+        }
+        c = d.first
+        if face->glyph(c) != 0 {
+            break
+        }
+    }
+    parts->push(c)
+    for t in tail.reversed() {
+        parts->push(t)
+    }
+    return parts
+}
+
+// The combining class HarfBuzz sorts by: its own order for Hebrew and Arabic points.
+fn mark_order(code: u32) u32 {
+    let class: u32 = ucd::combining_class(ucd::properties(code))
+    match class {
+        10 => return 22
+        11 => return 15
+        12 => return 16
+        13 => return 17
+        14 => return 23
+        15 => return 18
+        16 => return 19
+        17 => return 20
+        18 => return 21
+        19 => return 14
+        20 => return 24
+        21 => return 12
+        22 => return 25
+        23 => return 13
+        24 => return 10
+        25 => return 11
+        27..=32 => return class + 1
+        33 => return 27
+        84 => return 0
+        91 => return 0
+        103 => return 3
+        130 => return 132
+        132 => return 131
+        _ => return class
+    }
+}
+
+fn (buf: mut Buffer)->order_marks() {
+    for i in 1..<buf.info.len() {
+        let info: Info = buf.info[i]
+        let order: u32 = mark_order(info.code)
+        if order == 0 {
+            continue
+        }
+        var j: usize = i
+        for j > 0 && mark_order(buf.info[j - 1].code) > order {
+            buf.info[j] = buf.info[j - 1]
+            j -= 1
+        }
+        if j != i {
+            buf.info[j] = info
+            buf->merge_clusters(j, i + 1)
+        }
+    }
+}
+
+fn (buf: mut Buffer)->compose_all(face: mut sfnt::Face) {
+    var starter: usize = 0
+    var i: usize = 1
+    for i < buf.info.len() {
+        let info: Info = buf.info[i]
+        if (info.flags & (FLAG_MARK | FLAG_CONTINUATION)) == 0 {
+            starter = i
+            i += 1
+            continue
+        }
+        let order: u32 = mark_order(info.code)
+        if i == starter + 1 || mark_order(buf.info[i - 1].code) < order {
+            let whole: u32 = ucd::compose(buf.info[starter].code, info.code)
+            if whole != 0 {
+                let glyph: u32 = face->glyph(whole)
+                if glyph != 0 {
+                    buf->merge_clusters(starter, i + 1)
+                    buf.info[starter].code = whole
+                    buf.info[starter].glyph = glyph
+                    buf.info->remove_at(i)
+                    continue
+                }
+            }
+        }
+        if order == 0 {
+            starter = i
+        }
+        i += 1
+    }
+}
+
+// Whether the font has no glyph for this space, so that its ordinary one stands in.
+pub fn (i: Info).is_other_space() bool {
+    return (i.flags & FLAG_SPACE_FALLBACK) != 0
+}
+
+// The width of such a space in 16.16 px, when it is a part of the em.
+pub fn (i: Info).space_width(size: i64) ?i64 {
+    let em: i64 = size
+    match i.code {
+        0x2000, 0x2002 => return (em + 1) / 2
+        0x2001, 0x2003 => return em
+        0x2004 => return (em + 1) / 3
+        0x2005 => return (em + 2) / 4
+        0x2006 => return (em + 3) / 6
+        0x2009 => return (em + 2) / 5
+        0x200A => return (em + 8) / 16
+        0x205F => return em * 4 / 18
+        _ => return null
+    }
+}

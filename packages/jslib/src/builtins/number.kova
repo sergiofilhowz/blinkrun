@@ -1,0 +1,200 @@
+import jsvm
+import std::math
+import text::number
+
+// `Number`.
+
+pub fn install_number(vm: mut Vm) {
+    let c: Value = class_of(
+        mut vm,
+        "Number",
+        1,
+        number_constructor,
+        jsvm::Intrinsic.NumberPrototype,
+    )
+    method(mut vm, c, "isFinite", 1, number_is_finite)
+    method(mut vm, c, "isInteger", 1, number_is_integer)
+    method(mut vm, c, "isNaN", 1, number_is_nan)
+    method(mut vm, c, "isSafeInteger", 1, number_is_safe_integer)
+    let globals: Value = vm.global()
+    for name in ["parseFloat", "parseInt"] {
+        let key: Key = name_key(mut vm, name)
+        vm->define(c, key, own_value(vm, globals, key), jsvm::HIDDEN)
+    }
+    constant(mut vm, c, "MAX_VALUE", jsvm::Value.number(f64.MAX))
+    constant(mut vm, c, "MIN_VALUE", jsvm::Value.number(f64.from_bits(1)))
+    constant(mut vm, c, "NaN", jsvm::Value.number(f64.NAN))
+    constant(mut vm, c, "NEGATIVE_INFINITY", jsvm::Value.number(-f64.INF))
+    constant(mut vm, c, "POSITIVE_INFINITY", jsvm::Value.number(f64.INF))
+    constant(mut vm, c, "MAX_SAFE_INTEGER", jsvm::Value.number(MAX_SAFE))
+    constant(mut vm, c, "MIN_SAFE_INTEGER", jsvm::Value.number(-MAX_SAFE))
+    constant(mut vm, c, "EPSILON", jsvm::Value.number(f64.EPSILON))
+    let p: Value = vm.intrinsic(jsvm::Intrinsic.NumberPrototype)
+    method(mut vm, p, "toExponential", 1, number_to_exponential)
+    method(mut vm, p, "toFixed", 1, number_to_fixed)
+    method(mut vm, p, "toPrecision", 1, number_to_precision)
+    method(mut vm, p, "toString", 1, number_to_string)
+    method(mut vm, p, "valueOf", 0, number_value_of)
+}
+
+fn number_constructor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    var n = jsvm::Value.int(0)
+    if args.count > 0 {
+        n = try vm->to_numeric(mut host, vm.arg(args, 0))
+        if n.is_bigint() {
+            n = jsvm::Value.number(vm.bigint_to_number(n))
+        }
+    }
+    if args.new_target.is_undefined() {
+        return n
+    }
+    let which: jsvm::Intrinsic = jsvm::Intrinsic.NumberPrototype
+    let proto: Value = try vm->prototype_for(mut host, args.new_target, which)
+    return vm->primitive_object(proto, n)
+}
+
+fn number_is_finite(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    reads_only(mut vm)
+    let v: Value = vm.arg(args, 0)
+    return jsvm::Value.boolean(v.is_number() && math::is_finite(v.as_number()))
+}
+
+fn is_integral(v: Value) bool {
+    if v.is_int() {
+        return true
+    }
+    if !v.is_number() {
+        return false
+    }
+    let n: f64 = v.as_number()
+    return math::is_finite(n) && math::trunc(n) == n
+}
+
+fn number_is_integer(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    reads_only(mut vm)
+    return jsvm::Value.boolean(is_integral(vm.arg(args, 0)))
+}
+
+fn number_is_nan(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    reads_only(mut vm)
+    let v: Value = vm.arg(args, 0)
+    return jsvm::Value.boolean(v.is_number() && math::is_nan(v.as_number()))
+}
+
+fn number_is_safe_integer(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    reads_only(mut vm)
+    let v: Value = vm.arg(args, 0)
+    return jsvm::Value.boolean(is_integral(v) && math::abs(v.as_number()) <= MAX_SAFE)
+}
+
+// `ThisNumberValue`.
+pub fn this_number(vm: mut Vm, args: Args, name: String) f64!Thrown {
+    if args.this.is_number() {
+        return args.this.as_number()
+    }
+    if args.this.is_object() {
+        let v: Value = vm.primitive_of(args.this)
+        if v.is_number() {
+            return v.as_number()
+        }
+    }
+    return wrong_this(mut vm, "Number.prototype.${name}", "Number")
+}
+
+fn number_value_of(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    return jsvm::Value.number(try this_number(mut vm, args, "valueOf"))
+}
+
+// The radix argument of `toString`.
+pub fn radix_arg(vm: mut Vm, host: mut Host, v: Value) u32!Thrown {
+    if v.is_undefined() {
+        return 10
+    }
+    let radix: f64 = try vm->to_integer(mut host, v)
+    if radix < 2.0 || radix > 36.0 {
+        return vm->throw_range("toString() radix argument must be between 2 and 36")
+    }
+    return u32(radix)
+}
+
+fn number_to_string(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let n: f64 = try this_number(mut vm, args, "toString")
+    let radix: u32 = try radix_arg(mut vm, mut host, vm.arg(args, 0))
+    if radix == 10 {
+        return try vm->to_string(mut host, jsvm::Value.number(n))
+    }
+    if math::is_nan(n) {
+        return vm->string("NaN")
+    }
+    if math::is_inf(n) {
+        if n > 0.0 {
+            return vm->string("Infinity")
+        }
+        return vm->string("-Infinity")
+    }
+    return vm->string(number::to_radix(n, radix))
+}
+
+// `NaN` and the infinities as text, null for other numbers.
+fn special_text(n: f64) ?String {
+    if math::is_nan(n) {
+        return "NaN"
+    }
+    if math::is_inf(n) {
+        if n > 0.0 {
+            return "Infinity"
+        }
+        return "-Infinity"
+    }
+    return null
+}
+
+fn number_to_fixed(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let n: f64 = try this_number(mut vm, args, "toFixed")
+    let digits: f64 = try vm->to_integer(mut host, vm.arg(args, 0))
+    if digits < 0.0 || digits > 100.0 {
+        return vm->throw_range("toFixed() digits argument must be between 0 and 100")
+    }
+    let special: ?String = special_text(n)
+    if special != null {
+        return vm->string(special)
+    }
+    if math::abs(n) >= 1.0e21 {
+        return vm->string(number_text(n))
+    }
+    return vm->string(number::to_fixed(n, u32(digits)))
+}
+
+fn number_to_exponential(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let n: f64 = try this_number(mut vm, args, "toExponential")
+    let v: Value = vm.arg(args, 0)
+    let digits: f64 = try vm->to_integer(mut host, v)
+    let special: ?String = special_text(n)
+    if special != null {
+        return vm->string(special)
+    }
+    if digits < 0.0 || digits > 100.0 {
+        return vm->throw_range("toExponential() argument must be between 0 and 100")
+    }
+    if v.is_undefined() {
+        return vm->string(number::to_exponential(n, null))
+    }
+    return vm->string(number::to_exponential(n, u32(digits)))
+}
+
+fn number_to_precision(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let n: f64 = try this_number(mut vm, args, "toPrecision")
+    let v: Value = vm.arg(args, 0)
+    if v.is_undefined() {
+        return vm->string(number_text(n))
+    }
+    let digits: f64 = try vm->to_integer(mut host, v)
+    let special: ?String = special_text(n)
+    if special != null {
+        return vm->string(special)
+    }
+    if digits < 1.0 || digits > 100.0 {
+        return vm->throw_range("toPrecision() argument must be between 1 and 100")
+    }
+    return vm->string(number::to_precision(n, u32(digits)))
+}

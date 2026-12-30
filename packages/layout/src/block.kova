@@ -1,0 +1,1662 @@
+// Block layout: Blink's `BlockLayoutAlgorithm`, without fragmentation.
+//
+// A box in the flow of a formatting context may not know its own place there while its first
+// margins still collapse. It then lays its contents out for the place it expects, and when that
+// turns out wrong and floats depend on it, gives up with `Status.Moved` and is laid out again with
+// its place given (`Space.forced_b`).
+
+import css
+import std
+
+// What a container gives each child: the size of its content box and the bases of percentages, on
+// its own axes.
+struct BlockSpace implements std::Equality {
+    wd: u8,
+    avail_i: i32,
+    avail_b: i32,
+    pct_i: i32,
+    pct_b: i32,
+    replaced_pct_b: i32,
+    // What a child that writes on the other axis takes for a line's length when the block size is
+    // unknown.
+    fallback: i32,
+    baseline: u8,
+    in_columns: bool,
+}
+
+// The space for a child on its own axes, with nothing but the sizes.
+fn (p: BlockSpace).space(wd: u8) Space {
+    var sp = Space{ .. }
+    if is_parallel(p.wd, wd) {
+        sp.avail_i = p.avail_i
+        sp.avail_b = p.avail_b
+        sp.pct_i = p.pct_i
+        sp.pct_b = p.pct_b
+        sp.replaced_pct_b = p.replaced_pct_b
+    } else {
+        sp.orthogonal = true
+        sp.avail_i = p.avail_b
+        if sp.avail_i == INDEFINITE {
+            sp.avail_i = p.fallback
+        }
+        sp.avail_b = p.avail_i
+        sp.pct_i = p.pct_b
+        if sp.pct_i == INDEFINITE {
+            sp.pct_i = p.fallback
+        }
+        sp.pct_b = p.pct_i
+        sp.replaced_pct_b = p.pct_i
+    }
+    return sp
+}
+
+// In a cell with a height, heights in percent of images and the like are of that, not of the row's.
+fn (p: BlockSpace).for_child(t: Tree, c: BoxId) BlockSpace {
+    var room: BlockSpace = p
+    if t.is_replaced(c) && p.replaced_pct_b != INDEFINITE {
+        room.pct_b = p.replaced_pct_b
+    }
+    return room
+}
+
+// The space of a child that starts a formatting context of its own and is as wide as its contents:
+// floats, boxes on lines.
+fn (p: BlockSpace).isolated(t: Tree, b: BoxId) Space {
+    var sp: Space = p.for_child(t, b).space(t.style(b).wd)
+    sp.new_context = true
+    return sp
+}
+
+struct BlockRun {
+    b: BoxId,
+    sp: Space,
+    wd: u8,
+    frame: Frame,
+    // Borders, scroll bars and padding
+    insets: Edges,
+    child: BlockSpace,
+    // The block offset of the border box in its formatting context, or `NONE` while it isn't known.
+    bfc_b: i32,
+    pushed: bool,
+    changed_strut: bool,
+    adjoining: u8,
+    has_adjoining: bool,
+    gives_up: bool,
+    first_baseline: i32,
+    last_baseline: i32,
+    // After the last child in flow: the block offset of its border edge, and the margins that may
+    // still collapse.
+    at: i32,
+    strut: Strut,
+    cleared_empty: bool,
+    // The child laid out last has no height, and margins collapse through it.
+    last_collapsed: bool,
+    // The child is a block among inline boxes.
+    in_line: bool,
+    intrinsic: i32,
+    marker: BoxId,
+    // How many floats of the formatting context come before the box.
+    floats_before: usize,
+    clamp: ClampState,
+    lines: i32,
+    ignore_lines: bool,
+    is_clamped: bool,
+    clamped_at: i32,
+    pct_b_descendant: bool,
+    has_children: bool,
+}
+
+// A child's place as far as it is known before its layout.
+struct ChildData implements std::Equality {
+    line: i32,
+    b: i32,
+    strut: Strut,
+    margins: Edges,
+    pushed: bool,
+}
+
+fn (t: Tree).creates_context(b: BoxId) bool {
+    return t.kind(b) != BoxKind.Block || t.has(b, NEW_CONTEXT)
+}
+
+fn (t: Tree).has_start_quirk(b: BoxId) bool {
+    return t.quirks && t.has(b, QUIRK_MARGIN_START)
+}
+
+fn (t: Tree).has_end_quirk(b: BoxId) bool {
+    return t.quirks && t.has(b, QUIRK_MARGIN_END)
+}
+
+// The size that a container gives its children to be laid out in.
+fn (t: Tree).block_space(b: BoxId, sp: Space, frame: Frame) BlockSpace {
+    let insets: Edges = frame.insets()
+    let s: BoxStyle = t.style(b)
+    let avail_i: i32 = shrink(frame.i, insets.inline_sum())
+    var avail_b: i32 = shrink(frame.b, insets.block_sum())
+    if sp.fixed_b_indefinite {
+        avail_b = INDEFINITE
+    }
+    var pct_b: i32 = avail_b
+    var replaced_pct_b: i32 = avail_b
+    let is_anonymous: bool = sp.anonymous || t.is_anonymous_block(b)
+    if is_anonymous {
+        if sp.anonymous || avail_b == INDEFINITE {
+            avail_b = sp.avail_b
+        }
+        pct_b = sp.pct_b
+        replaced_pct_b = sp.replaced_pct_b
+    } else if !sp.cell_child {
+        if avail_b == INDEFINITE && t.passes_percentages(b) {
+            pct_b = sp.pct_b
+            replaced_pct_b = sp.replaced_pct_b
+        }
+        if sp.cell && s.block_size(s.wd).kind == LenKind.Px {
+            let size: i32 = t.block_size_from_style(
+                b,
+                sp,
+                frame.border_padding(),
+                INDEFINITE,
+                INDEFINITE,
+                INDEFINITE,
+            )
+            replaced_pct_b = shrink(size, insets.block_sum())
+        }
+    }
+    return BlockSpace{
+        wd: s.wd,
+        avail_i: avail_i,
+        avail_b: avail_b,
+        pct_i: avail_i,
+        pct_b: pct_b,
+        replaced_pct_b: replaced_pct_b,
+        fallback: t.orthogonal_fallback(s),
+        baseline: sp.baseline,
+        in_columns: sp.in_columns,
+    }
+}
+
+// `SetOrthogonalFallbackInlineSize`
+fn (t: Tree).orthogonal_fallback(s: BoxStyle) i32 {
+    var fallback: i32 = t.view.h
+    if is_vertical(s.wd) {
+        fallback = t.view.w
+    }
+    var size: i32 = LU_MAX
+    let mine: Len = s.block_size(s.wd)
+    if mine.kind == LenKind.Px {
+        size = mine.n
+    }
+    let most: Len = s.max_block(s.wd)
+    if most.kind == LenKind.Px {
+        size = imin(size, most.n)
+    }
+    let least: Len = s.min_block(s.wd)
+    if least.kind == LenKind.Px {
+        size = imax(size, least.n)
+    }
+    if s.border_box {
+        let start: Len = s.padding[physical_side(s.wd, BLOCK_START)]
+        let end: Len = s.padding[physical_side(s.wd, BLOCK_END)]
+        if start.kind != LenKind.Px || end.kind != LenKind.Px {
+            return fallback
+        }
+        size = not_negative(size - s.border_edges(s.wd).block_sum() - start.n - end.n)
+    }
+    return imin(fallback, size)
+}
+
+fn (w: mut Work)->layout_block(t: Tree, b: BoxId, sp: Space, frame: Frame) Outcome {
+    if t.has(b, MULTICOL) {
+        w->enter_context()
+        let columns: Outcome = w->layout_columns(t, b, sp, frame)
+        w->leave_context()
+        return columns
+    }
+    if sp.new_context {
+        w->enter_context()
+    }
+    let mark: usize = w.float_mark()
+    var clamp: ClampState = sp.clamp
+    var lines: i32 = sp.clamp_lines
+    let s: BoxStyle = t.style(b)
+    if t.has(b, CLAMPS) && clamp == ClampState.Off {
+        clamp = ClampState.ByLines
+        lines = s.line_clamp
+    }
+    var out: Outcome = w->run_block(t, b, sp, frame, clamp, lines)
+    if out.status == Status.Clamp {
+        w->rewind_floats(mark)
+        out = w->run_block(t, b, sp, frame, ClampState.Off, 0)
+    }
+    if sp.new_context {
+        w->leave_context()
+    }
+    return out
+}
+
+fn (w: mut Work)->run_block(
+    t: Tree,
+    b: BoxId,
+    sp: Space,
+    frame: Frame,
+    clamp: ClampState,
+    lines: i32,
+) Outcome {
+    let s: BoxStyle = t.style(b)
+    let child: BlockSpace = t.block_space(b, sp, frame)
+    var r = BlockRun{
+        b: b,
+        sp: sp,
+        wd: s.wd,
+        frame: frame,
+        insets: frame.insets(),
+        child: child,
+        bfc_b: NONE,
+        pushed: false,
+        changed_strut: false,
+        adjoining: sp.adjoining,
+        has_adjoining: false,
+        gives_up: sp.adjoining != 0,
+        first_baseline: NONE,
+        last_baseline: NONE,
+        at: 0,
+        strut: sp.strut,
+        cleared_empty: false,
+        last_collapsed: false,
+        in_line: false,
+        intrinsic: 0,
+        marker: t.marker_of(b),
+        floats_before: w.float_mark(),
+        clamp: clamp,
+        lines: lines,
+        ignore_lines: false,
+        is_clamped: false,
+        clamped_at: 0,
+        pct_b_descendant: false,
+        has_children: false,
+    }
+    let edge: i32 = r.insets.b0
+    if edge != 0 || sp.new_context {
+        let discard: bool = r.strut.discard && edge == 0
+        if !r->resolve_here() {
+            return r.moved()
+        }
+        r.at = edge
+        r.strut.discard = discard
+    }
+    if t.has(b, QUIRKY) {
+        r.strut.quirky_start = true
+    }
+    var placeholder: BoxId = 0
+    if t.has(b, LOCKED) {
+        // The contents are skipped.
+    } else if t.has(b, INLINE_CHILDREN) {
+        let status: Status = w->layout_lines(t, mut r)
+        if status != Status.Done {
+            return r.gave_up(status)
+        }
+    } else {
+        var c: BoxId = t.first(b)
+        for c != 0 {
+            if t.is_out_of_flow(c) {
+                w->handle_out_of_flow(t, mut r, c)
+            } else if t.is_floating(c) {
+                w->handle_float(t, mut r, c)
+            } else if c == r.marker || t.has(c, OUTSIDE_MARKER) {
+                // Placed beside the first line.
+            } else if t.part(c) == Part.Placeholder {
+                placeholder = c
+            } else {
+                let status: Status = w->handle_child(t, mut r, c)
+                if status != Status.Done {
+                    return r.gave_up(status)
+                }
+            }
+            c = t.next(c)
+        }
+    }
+    if placeholder != 0 {
+        w->handle_placeholder(t, mut r, placeholder)
+    }
+    r.intrinsic = edge
+    return w->finish_block(t, mut r)
+}
+
+fn (w: mut Work)->handle_child(t: Tree, r: mut BlockRun, c: BoxId) Status {
+    r.has_children = true
+    if r.sp.in_columns && t.style(c).column_span_all && t.is_spanner(c) {
+        return w->handle_spanner(t, mut r, c)
+    }
+    if t.creates_context(c) {
+        return w->handle_new_context(t, mut r, c)
+    }
+    return w->handle_in_flow(t, mut r, c)
+}
+
+fn (r: BlockRun).moved() Outcome {
+    return Outcome{ status: Status.Moved, bfc_b: r.bfc_b, pushed_by_floats: r.pushed, .. }
+}
+
+fn (r: BlockRun).gave_up(status: Status) Outcome {
+    return Outcome{ status: status, bfc_b: r.bfc_b, pushed_by_floats: r.pushed, .. }
+}
+
+// The block offset in the formatting context that children start from: `BfcBlockOffset()`.
+fn (r: BlockRun).expected() i32 {
+    if r.bfc_b != NONE {
+        return r.bfc_b
+    }
+    return r.sp.expected_b()
+}
+
+// Where the box is, or without margins would be, whatever place the space gives.
+fn (r: BlockRun).origin_b() i32 {
+    if r.bfc_b != NONE {
+        return r.bfc_b
+    }
+    return r.sp.bfc_b
+}
+
+fn (r: BlockRun).next_edge() i32 {
+    return r.origin_b() + r.at + r.strut.sum()
+}
+
+fn (r: mut BlockRun)->resolve_here() bool {
+    return r->resolve(r.next_edge())
+}
+
+// The place of the box is known. False when what was laid out for another place has to be done
+// again.
+fn (r: mut BlockRun)->resolve(offset: i32) bool {
+    if r.sp.pushed_by_floats {
+        r.pushed = true
+    }
+    if r.bfc_b != NONE {
+        return true
+    }
+    let at: i32
+    if r.sp.forced_b != NONE {
+        at = r.sp.forced_b
+    } else {
+        at = offset
+    }
+    return r->settle(at)
+}
+
+// The same, whatever place the space gives.
+fn (r: mut BlockRun)->resolve_to(offset: i32) bool {
+    if r.sp.pushed_by_floats {
+        r.pushed = true
+    }
+    if r.bfc_b != NONE {
+        return true
+    }
+    return r->settle(offset)
+}
+
+fn (r: mut BlockRun)->settle(offset: i32) bool {
+    var at: i32 = offset
+    if r.sp.clearance != LU_MIN && at < r.sp.clearance {
+        at = r.sp.clearance
+        r.pushed = true
+    }
+    r.bfc_b = at
+    if r.gives_up && at != r.sp.expected_b() {
+        return false
+    }
+    r.at = 0
+    r.strut = NO_STRUT
+    return true
+}
+
+fn (r: mut BlockRun)->note_strut(l: Len) {
+    if r.bfc_b == NONE && !l.is_px_zero() {
+        r.changed_strut = true
+    }
+}
+
+// A logical inline offset from a line offset in the formatting context.
+fn (r: BlockRun).inline_from_line(line: i32, size: i32) i32 {
+    let relative: i32 = line - r.sp.bfc_i
+    if is_rtl(r.wd) {
+        return r.frame.i - relative - size
+    }
+    return relative
+}
+
+fn (r: BlockRun).line_start() i32 {
+    return r.sp.bfc_i + r.insets.line_left(r.wd)
+}
+
+fn (w: mut Work)->handle_out_of_flow(t: Tree, r: mut BlockRun, c: BoxId) {
+    let s: BoxStyle = t.style(c)
+    let parent: BoxStyle = t.style(r.b)
+    var place = Static{
+        i: r.insets.i0,
+        b: r.at,
+        inline_edge: AT_START,
+        block_edge: AT_START,
+        swapped: false,
+        parent: r.b,
+        ..
+    }
+    if r.bfc_b != NONE {
+        place.b += r.strut.sum()
+    }
+    if is_inline_display(s.original_display) {
+        if r.bfc_b == NONE {
+            r.adjoining |= INLINE_OOF_BIT
+            r.has_adjoining = true
+            r.gives_up = true
+        }
+        place.i += w->static_line_offset(
+            parent,
+            r.line_start(),
+            r.expected() + place.b,
+            r.child.avail_i,
+            t.resolve(parent.text_indent, r.child.avail_i),
+        )
+    } else {
+        place.inline_edge = s.static_inline_edge(parent.justify_items, r.wd, false)
+        place.block_edge = s.static_block_edge(NORMAL_ALIGN, r.wd)
+        match place.inline_edge {
+            AT_CENTER => place.i += r.child.avail_i / 2
+            AT_END => place.i += r.child.avail_i
+            _ => {}
+        }
+    }
+    w->keep_static(c, place)
+}
+
+// Where an inline-level out-of-flow box would start on a line of its own:
+// `CalculateOutOfFlowStaticInlineLevelOffset`.
+fn (w: mut Work)->static_line_offset(
+    s: BoxStyle,
+    left: i32,
+    top: i32,
+    available: i32,
+    indent: i32,
+) i32 {
+    let room: Room = w.contexts[w.depth - 1]->find_room(left, top, available, 0)
+    let rtl: bool = is_rtl(s.wd)
+    let shift: i32 = line_offset(s.text_align, rtl, room.width())
+    if rtl {
+        return available - (room.right - left) + room.width() - shift + indent
+    }
+    return room.left - left + shift + indent
+}
+
+const NORMAL_ALIGN: css::Alignment = css::Alignment{ align: css::Align.Normal, safe: false }
+
+fn is_inline_display(d: css::Display) bool {
+    match d {
+        css::Display.Inline, css::Display.InlineBlock, css::Display.InlineFlex => return true
+        css::Display.InlineGrid, css::Display.InlineTable, css::Display.WebkitInlineBox => {
+            return true
+        }
+        css::Display.Ruby, css::Display.RubyText => return true
+        _ => return false
+    }
+}
+
+fn (w: mut Work)->handle_float(t: Tree, r: mut BlockRun, c: BoxId) {
+    var top: i32 = r.sp.expected_b()
+    if r.bfc_b != NONE {
+        top = r.next_edge()
+    } else {
+        if t.style(c).floats_left() {
+            r.adjoining |= FLOAT_LEFT_BIT
+        } else {
+            r.adjoining |= FLOAT_RIGHT_BIT
+        }
+        r.has_adjoining = true
+        if r.sp.forced_b == NONE {
+            r.gives_up = true
+        }
+    }
+    let at: Offset = w->place_float(t, c, r.child, r.line_start(), top)
+    let size: Size = w.size_in(c, r.wd)
+    w->place(c, r.b, r.inline_from_line(at.x, size.w), at.y - r.expected())
+}
+
+// Whether the child gets to the container's width when its own is `auto`, and how: the inline
+// behaviour of `auto`.
+fn (t: Tree).inline_behaviour(c: BoxId, parent: BoxStyle) u8 {
+    if t.is_anonymous_block(c) {
+        return STRETCH_IMPLICIT
+    }
+    let s: BoxStyle = t.style(c)
+    let a: css::Alignment = resolve_self(s.justify_self, parent.justify_items, css::Align.Normal)
+    if a.align == css::Align.Stretch {
+        return STRETCH_EXPLICIT
+    }
+    if a.align != css::Align.Normal {
+        return FIT_CONTENT_AUTO
+    }
+    if is_parallel(parent.wd, s.wd) && t.stretches(c) {
+        return STRETCH_IMPLICIT
+    }
+    return FIT_CONTENT_AUTO
+}
+
+// `ShouldBlockContainerChildStretchAutoInlineSize`
+fn (t: Tree).stretches(c: BoxId) bool {
+    return !t.is_replaced(c) && t.kind(c) != BoxKind.Table && !t.has(c, CONTROL)
+}
+
+fn (w: mut Work)->child_data(t: Tree, r: mut BlockRun, c: BoxId, new_context: bool) ChildData {
+    let s: BoxStyle = t.style(c)
+    var margins: Edges = t.margins_of(s, r.child.pct_i, r.wd)
+    let shift: i32
+    if !new_context {
+        shift = w->margin_offset(t, r, c, mut margins)
+    } else {
+        shift = 0
+    }
+    var strut: Strut = r.strut
+    strut->append(margins.b0, t.has_start_quirk(c))
+    r->note_strut(s.margin[physical_side(s.wd, BLOCK_START)])
+    return ChildData{
+        line: r.line_start() + shift + margins.line_left(r.wd),
+        b: r.origin_b() + r.at,
+        strut: strut,
+        margins: margins,
+        pushed: false,
+    }
+}
+
+// Auto margins and `justify-self`: how far from the line's left the margin box starts.
+// `CalculateMargins`.
+fn (w: mut Work)->margin_offset(t: Tree, r: BlockRun, c: BoxId, margins: mut Edges) i32 {
+    let s: BoxStyle = t.style(c)
+    let parent: BoxStyle = t.style(r.b)
+    let available: i32 = r.child.avail_i
+    let rtl: bool = is_rtl(r.wd)
+    let is_auto: bool = (
+        s.margin_at(r.wd, INLINE_START).is_auto() || s.margin_at(r.wd, INLINE_END).is_auto()
+    )
+    let a: css::Alignment = resolve_self(s.justify_self, parent.justify_items, css::Align.Normal)
+    let is_plain: bool = (
+        !is_auto && a.align == css::Align.Normal && !is_webkit_align(parent.text_align)
+    )
+    if is_plain && !rtl {
+        return 0
+    }
+    var sp: Space = r.child.space(s.wd)
+    sp.inline_auto = STRETCH_IMPLICIT
+    if !t.is_anonymous_block(c) {
+        if a.align == css::Align.Stretch {
+            sp.inline_auto = STRETCH_EXPLICIT
+        } else if a.align != css::Align.Normal {
+            sp.inline_auto = FIT_CONTENT_AUTO
+        }
+    }
+    let bp: Edges = w.borders_of(t, c, sp) + t.padding_of(s, sp)
+    let size: i32 = w->inline_size_of(t, c, sp, bp)
+    var shift: i32 = 0
+    if is_auto {
+        margins.* = s.auto_inline_margins(r.wd, available, size, margins)
+    } else {
+        shift = s.justify_offset(parent, available - size - margins.inline_sum())
+    }
+    if rtl {
+        return available - shift - size - margins.inline_sum()
+    }
+    return shift
+}
+
+fn is_webkit_align(a: css::TextAlign) bool {
+    match a {
+        css::TextAlign.WebkitLeft, css::TextAlign.WebkitCenter => return true
+        css::TextAlign.WebkitRight => return true
+        _ => return false
+    }
+}
+
+// `WebkitTextAlignAndJustifySelfOffset`: an inline offset, `space` being what the margin box leaves
+// of the container.
+fn (s: BoxStyle).justify_offset(parent: BoxStyle, space: i32) i32 {
+    let a: css::Alignment = resolve_self(s.justify_self, parent.justify_items, css::Align.Normal)
+    var free: i32 = space
+    var align: css::Align = a.align
+    if align == css::Align.Normal {
+        free = not_negative(free)
+        match parent.text_align {
+            css::TextAlign.WebkitLeft => align = css::Align.Left
+            css::TextAlign.WebkitCenter => align = css::Align.Center
+            css::TextAlign.WebkitRight => align = css::Align.Right
+            _ => return 0
+        }
+    } else if a.safe {
+        free = not_negative(free)
+    }
+    let rtl: bool = is_rtl(parent.wd)
+    match align {
+        css::Align.Left => {
+            if rtl {
+                return free
+            }
+            return 0
+        }
+        css::Align.Center => return free / 2
+        css::Align.Right => {
+            if rtl {
+                return 0
+            }
+            return free
+        }
+        css::Align.End, css::Align.FlexEnd => return free
+        css::Align.SelfStart => {
+            if is_flipped_inline(s.wd, parent.wd) {
+                return free
+            }
+            return 0
+        }
+        css::Align.SelfEnd => {
+            if is_flipped_inline(s.wd, parent.wd) {
+                return 0
+            }
+            return free
+        }
+        _ => return 0
+    }
+}
+
+fn (w: Work).child_space(
+    t: Tree,
+    r: BlockRun,
+    c: BoxId,
+    d: ChildData,
+    avail_i: i32,
+    new_context: bool,
+    at: i32,
+    clears_adjoining: bool,
+) Space {
+    let s: BoxStyle = t.style(c)
+    let parent: BoxStyle = t.style(r.b)
+    var room: BlockSpace = r.child.for_child(t, c)
+    room.avail_i = avail_i
+    var sp: Space = room.space(s.wd)
+    if !t.is_anonymous_block(c) {
+        sp.replaced_pct_b = sp.pct_b
+    }
+    sp.new_context = new_context
+    if sp.orthogonal {
+        // The child's block axis is the container's inline axis, where `justify-self` counts.
+        sp.inline_auto = FIT_CONTENT_AUTO
+        sp.block_auto = t.inline_behaviour(c, parent)
+    } else {
+        sp.inline_auto = t.inline_behaviour(c, parent)
+    }
+    if r.sp.cell {
+        sp.cell_child = true
+        let overflow: css::Overflow
+        if is_vertical(r.wd) {
+            overflow = s.overflow_x
+        } else {
+            overflow = s.overflow_y
+        }
+        if (
+            r.sp.cell_restricted
+            && r.child.pct_b == INDEFINITE
+            && !t.is_replaced(c)
+            && !t.has(c, CONTROL)
+            && s.block_size(s.wd).has_percent()
+            && (overflow == css::Overflow.Auto || overflow == css::Overflow.Scroll)
+        ) {
+            sp.cell_child_restricted = true
+        }
+    }
+    let is_resolved: bool = r.bfc_b != NONE
+    if !is_resolved {
+        sp.forced_b = r.sp.forced_b
+        sp.ancestor_cleared = r.sp.ancestor_cleared
+    }
+    if at != NONE && !new_context {
+        sp.forced_b = at
+    }
+    if clears_adjoining {
+        sp.ancestor_cleared = true
+    }
+    if !r.sp.new_context {
+        sp.clearance = r.sp.clearance
+    }
+    if s.clear != css::Clear.None {
+        sp.clearance = imax(sp.clearance, w.contexts[w.depth - 1].clearance(s.clear_sides()))
+    }
+    sp.baseline = r.sp.baseline
+    sp.pushed_by_floats = d.pushed
+    sp.in_columns = r.sp.in_columns && !new_context
+    if !new_context {
+        sp.strut = d.strut
+        sp.bfc_i = d.line
+        sp.bfc_b = d.b
+        if !is_resolved {
+            sp.adjoining = r.adjoining
+        }
+        sp.clamp = r.clamp
+        sp.clamp_lines = r.lines
+    } else {
+        sp.clearance = LU_MIN
+        sp.forced_b = NONE
+        sp.ancestor_cleared = false
+        sp.pushed_by_floats = false
+    }
+    if !r.sp.new_context {
+        let has_stretch: bool = (
+            s.block_size(r.wd).kind == LenKind.Stretch
+            || s.min_block(r.wd).kind == LenKind.Stretch
+            || s.max_block(r.wd).kind == LenKind.Stretch
+        )
+        if has_stretch {
+            let bp: Edges = r.frame.border_padding()
+            if sp.orthogonal {
+                sp.ignore_margin_i0 = bp.b0 == 0
+                sp.ignore_margin_i1 = bp.b1 == 0
+            } else {
+                sp.ignore_margin_b0 = bp.b0 == 0
+                sp.ignore_margin_b1 = bp.b1 == 0
+            }
+        }
+    }
+    return sp
+}
+
+fn (w: mut Work)->handle_new_context(t: Tree, r: mut BlockRun, c: BoxId) Status {
+    let s: BoxStyle = t.style(c)
+    let d: ChildData = w->child_data(t, mut r, c, true)
+    let origin_line: i32 = r.line_start()
+    var adjoining: Strut = r.strut
+    adjoining->append(d.margins.b0, t.has_start_quirk(c))
+    let with_margin: i32 = d.b + adjoining.sum()
+    let without_margin: i32 = d.b + r.strut.sum()
+    var estimate: i32 = with_margin
+    var was_known = false
+    let decides: bool = r.bfc_b == NONE
+    var separated = false
+    let has_adjoining_floats: bool = decides && (r.adjoining & FLOAT_BOTH_BITS) != 0
+    if decides {
+        if r.sp.ancestor_cleared || (s.clear_sides() & r.adjoining) != 0 {
+            estimate = r.next_edge()
+            separated = true
+        } else if r.sp.forced_b != NONE {
+            was_known = true
+            estimate = r.sp.forced_b
+            separated = estimate != with_margin
+        }
+        if !separated {
+            r->note_strut(s.margin_at(r.wd, BLOCK_START))
+        }
+        if !r->resolve(estimate) {
+            return Status.Moved
+        }
+        estimate = r.expected()
+    }
+    let stop_if_cleared: bool = d.margins.b0 != 0 && !separated && decides
+    var found: NewContext = w->place_new_context(t, r, c, d, origin_line, estimate, stop_if_cleared)
+    if !found.done {
+        if decides {
+            let old: i32 = r.bfc_b
+            r.bfc_b = NONE
+            r.adjoining = r.sp.adjoining
+            r->resolve_to(without_margin)
+            if (was_known || has_adjoining_floats) && old != r.bfc_b {
+                return Status.Moved
+            }
+        }
+        found = w->place_new_context(t, r, c, d, origin_line, without_margin, false)
+    }
+    let size: Size = w.size_in(c, r.wd)
+    let i: i32 = r.inline_from_line(found.line, size.w)
+    var b: i32 = found.b - r.expected()
+    if !w->place_marker(t, mut r, r.baseline_beside(t, c, found.out, size.h), mut b) {
+        return Status.Moved
+    }
+    w.take_baseline(t, mut r, c, found.out, found.margins, b)
+    w->place(c, r.b, i, b)
+    w->keep_margins(c, r.wd, found.margins)
+    r->note_dependence(t, c, found.out)
+    r.at = b + size.h
+    r.cleared_empty = false
+    r.last_collapsed = false
+    r.strut = NO_STRUT
+    r.strut->append(d.margins.b1, t.has_end_quirk(c))
+    r->note_strut(s.margin[physical_side(s.wd, BLOCK_END)])
+    return Status.Done
+}
+
+struct NewContext implements std::Equality {
+    done: bool,
+    out: Outcome,
+    line: i32,
+    b: i32,
+    margins: Edges,
+}
+
+// `LayoutNewFormattingContext`: the first room beside or below the floats where the child fits.
+fn (w: mut Work)->place_new_context(
+    t: Tree,
+    r: BlockRun,
+    c: BoxId,
+    d: ChildData,
+    origin_line: i32,
+    origin_b: i32,
+    stop_if_cleared: bool,
+) NewContext {
+    let s: BoxStyle = t.style(c)
+    let parent: BoxStyle = t.style(r.b)
+    let rtl: bool = is_rtl(r.wd)
+    let available: i32 = r.child.avail_i
+    var top: i32 = origin_b
+    let context: FloatContext = w.contexts[w.depth - 1]
+    if s.clear != css::Clear.None {
+        top = imax(top, context.clearance(s.clear_sides()))
+    }
+    let no_floats: bool = (
+        context.floats.len() == 0 || (context.left_clear <= top && context.right_clear <= top)
+    )
+    let open = Room{ left: origin_line, top: top, right: origin_line + available, bottom: LU_MAX }
+    var rooms = List<Room>.new()
+    let count: usize
+    if !no_floats {
+        w.contexts[w.depth - 1]->rooms(origin_line, top, available, LU_MAX, mut rooms)
+        count = rooms.len()
+    } else {
+        count = 1
+    }
+    let margin_left: i32 = d.margins.line_left(r.wd)
+    let margin_right: i32 = d.margins.line_right(r.wd)
+    var last = NewContext{
+        done: true,
+        out: Outcome{ .. },
+        line: origin_line,
+        b: top,
+        margins: d.margins,
+    }
+    for n in 0..<count {
+        let room: Room
+        if !no_floats {
+            room = rooms[n]
+        } else {
+            room = open
+        }
+        if stop_if_cleared && origin_b < room.top {
+            last.done = false
+            return last
+        }
+        let floats_left: bool = room.left != origin_line
+        let floats_right: bool = room.right != origin_line + available
+        let is_free: bool = !floats_left && !floats_right
+        var left: i32 = room.left
+        var right: i32 = room.right
+        if is_free {
+            left += margin_left
+            right -= margin_right
+        } else {
+            left = imax(left, origin_line + not_negative(margin_left))
+            right = imin(right, origin_line + available - not_negative(margin_right))
+        }
+        let child_available: i32 = not_negative(not_negative(right - left) + d.margins.inline_sum())
+        let sp: Space = w.child_space(t, r, c, d, child_available, true, room.top, false)
+        let out: Outcome = w->perform(t, c, sp)
+        let size: Size = w.size_in(c, r.wd)
+        let is_last: bool = n + 1 == count
+        if size.h > room.bottom - room.top && room.bottom != LU_MAX && !is_last {
+            continue
+        }
+        var margins: Edges = d.margins
+        var shift: i32 = 0
+        let is_auto: bool = (
+            s.margin_at(r.wd, INLINE_START).is_auto() || s.margin_at(r.wd, INLINE_END).is_auto()
+        )
+        if is_auto {
+            margins = s.auto_inline_margins(r.wd, child_available, size.w, margins)
+        } else {
+            shift = s.justify_offset(parent, room.width() - size.w - margins.inline_sum())
+        }
+        let line: i32
+        if rtl {
+            line = right - shift - (margins.line_right(r.wd) - margin_right) - size.w
+        } else {
+            line = left + (margins.line_left(r.wd) - margin_left) + shift
+        }
+        if !is_last {
+            if floats_left && line < room.left {
+                continue
+            }
+            if floats_right && line + size.w > room.right {
+                continue
+            }
+            if !is_free && size.w > room.width() {
+                continue
+            }
+        }
+        var resolved: Edges = d.margins
+        if is_auto {
+            let i: i32 = r.inline_from_line(line, size.w) - r.insets.i0
+            if s.margin_at(r.wd, INLINE_START).is_auto() {
+                resolved.i0 = i
+            }
+            if s.margin_at(r.wd, INLINE_END).is_auto() {
+                resolved.i1 = available - i - size.w
+            }
+        }
+        return NewContext{ done: true, out: out, line: line, b: room.top, margins: resolved }
+    }
+    return last
+}
+
+fn (w: mut Work)->handle_in_flow(t: Tree, r: mut BlockRun, c: BoxId) Status {
+    let s: BoxStyle = t.style(c)
+    let mark: usize = w.float_mark()
+    let clears_adjoining: bool = r.bfc_b == NONE && (s.clear_sides() & r.adjoining) != 0
+    let forced: i32
+    if clears_adjoining {
+        if !r->resolve_here() {
+            return Status.Moved
+        }
+        forced = w.contexts[w.depth - 1].clearance(s.clear_sides())
+    } else {
+        forced = NONE
+    }
+    var d: ChildData = w->child_data(t, mut r, c, false)
+    d.pushed = clears_adjoining
+    let available: i32 = r.child.avail_i
+    let sp: Space = w.child_space(t, r, c, d, available, false, forced, clears_adjoining)
+    var out: Outcome = w->perform(t, c, sp)
+    if out.status == Status.Clamp {
+        return Status.Clamp
+    }
+    var child_b: i32 = out.bfc_b
+    let is_empty: bool = out.self_collapsing
+    let had_clearance: bool = out.pushed_by_floats && !is_empty
+    if out.status == Status.Moved && r.bfc_b == NONE {
+        r.gives_up = true
+        var at: i32 = child_b
+        if had_clearance {
+            if r.sp.clearance == sp.clearance {
+                r.pushed = true
+            } else {
+                at = r.next_edge()
+            }
+        }
+        if !r->resolve_to(at) {
+            return Status.Moved
+        }
+    }
+    var empty_had_clearance: bool = is_empty && clears_adjoining
+    if child_b == NONE && sp.clearance != LU_MIN && s.clear != css::Clear.None {
+        if r.origin_b() + out.end_strut.sum() < sp.clearance {
+            empty_had_clearance = true
+        }
+    }
+    let cleared: bool = empty_had_clearance || had_clearance
+    if cleared {
+        if !r->resolve_here() {
+            return Status.Moved
+        }
+    } else if out.changed_strut && r.bfc_b == NONE {
+        r.changed_strut = true
+    }
+    var again = false
+    if child_b == NONE {
+        if r.bfc_b != NONE && out.status == Status.Done {
+            child_b = d.b + out.end_strut.sum()
+            if sp.clearance != LU_MIN && child_b < sp.clearance {
+                child_b = sp.clearance
+            }
+            if out.has_adjoining && child_b != sp.expected_b() {
+                again = true
+            }
+        }
+    } else if !cleared && !is_empty {
+        if !r->resolve(child_b) {
+            return Status.Moved
+        }
+    }
+    if empty_had_clearance {
+        var strut: Strut = NO_STRUT
+        strut->append(d.margins.b0, t.has_start_quirk(c))
+        if d.strut != strut {
+            d.strut = strut
+            again = true
+        }
+    }
+    if (out.status == Status.Moved || again) && child_b != NONE {
+        d.pushed = out.pushed_by_floats
+        w->rewind_floats(mark)
+        let next: Space = w.child_space(t, r, c, d, available, false, child_b, false)
+        out = w->perform(t, c, next)
+        if out.status == Status.Moved {
+            child_b = out.bfc_b
+            w->rewind_floats(mark)
+            let final: Space = w.child_space(t, r, c, d, available, false, child_b, false)
+            out = w->perform(t, c, final)
+        }
+        if out.status == Status.Clamp {
+            return Status.Clamp
+        }
+    }
+    r.last_collapsed = out.self_collapsing
+    r.adjoining = out.adjoining
+    if r.bfc_b == NONE {
+        if out.adjoining != 0 {
+            r.gives_up = true
+        }
+        if out.pushed_by_floats {
+            r.pushed = true
+        }
+        r.has_adjoining = r.has_adjoining || out.has_adjoining
+    }
+    let size: Size = w.size_in(c, r.wd)
+    let i: i32 = r.inline_from_line(d.line, size.w)
+    var b: i32 = 0
+    if child_b != NONE && r.bfc_b != NONE {
+        b = child_b - r.bfc_b
+    }
+    if !is_empty && !w->place_marker(t, mut r, r.baseline_beside(t, c, out, size.h), mut b) {
+        return Status.Moved
+    }
+    w.take_baseline(t, mut r, c, out, d.margins, b)
+    if t.part(c) == Part.Thumb {
+        w->place(c, r.b, i + t.thumb_offset(c, available - size.w), b)
+    } else {
+        w->place(c, r.b, i, b)
+    }
+    w->keep_margins(c, r.wd, d.margins)
+    r->note_dependence(t, c, out)
+    r->pass(t, c, d, child_b, b, size, out, empty_had_clearance)
+    return r->count_lines(out, false)
+}
+
+// The place after a child in flow: `ComputeInflowPosition`.
+fn (r: mut BlockRun)->pass(
+    t: Tree,
+    c: BoxId,
+    d: ChildData,
+    child_b: i32,
+    b: i32,
+    size: Size,
+    out: Outcome,
+    empty_had_clearance: bool,
+) {
+    let s: BoxStyle = t.style(c)
+    let was_cleared: bool = r.cleared_empty
+    if out.self_collapsing {
+        if empty_had_clearance {
+            let clearance: i32 = child_b - out.end_strut.sum() - r.next_edge()
+            r.at += r.strut.sum() + clearance
+        }
+    } else {
+        r.at = b + size.h
+    }
+    r.strut = out.end_strut
+    let quirky: bool = (out.self_collapsing && t.has_start_quirk(c)) || t.has_end_quirk(c)
+    r.strut->append(d.margins.b1, quirky)
+    r->note_strut(s.margin[physical_side(s.wd, BLOCK_END)])
+    r.cleared_empty = empty_had_clearance || (was_cleared && out.self_collapsing)
+}
+
+// `UpdateAfterLayout` of the line clamp.
+fn (r: mut BlockRun)->count_lines(out: Outcome, is_line: bool) Status {
+    if r.clamp == ClampState.Off {
+        return Status.Done
+    }
+    let old: i32 = r.lines
+    if !r.ignore_lines {
+        r.lines = out.clamp_lines
+        if !is_line && old == 0 && r.lines == 0 {
+            r.lines = -1
+        }
+    }
+    if r.lines <= 0 && !r.is_clamped {
+        r.is_clamped = true
+        r.clamped_at = r.at
+    }
+    return Status.Done
+}
+
+fn (r: mut BlockRun)->note_dependence(t: Tree, c: BoxId, out: Outcome) {
+    let s: BoxStyle = t.style(c)
+    if out.pct_b_dependent {
+        r.pct_b_descendant = true
+    } else if (t.is_anonymous_block(c) || t.passes_percentages(c)) && out.pct_b_descendant {
+        r.pct_b_descendant = true
+    } else if s.shifts_by_block_percent(r.wd) {
+        r.pct_b_descendant = true
+    } else if !is_parallel(s.wd, r.wd) && (r.sp.cell || t.is_row_item(r.b)) {
+        // Along its lines it takes a part of the height of `r.b`. Blink lays it out again when that
+        // gets known in cells and in rows of a flex container, but not in columns and grids.
+        r.pct_b_descendant = true
+    }
+}
+
+// A relative box whose offset is a share of the container's height, which must be known then.
+fn (s: BoxStyle).shifts_by_block_percent(wd: u8) bool {
+    return (
+        s.position == css::Position.Relative
+        && (
+            s.inset[physical_side(wd, BLOCK_START)].has_percent()
+            || s.inset[physical_side(wd, BLOCK_END)].has_percent()
+        )
+    )
+}
+
+// Baselines of the box come from its first and last lines, through its blocks.
+fn (w: Work).take_baseline(
+    t: Tree,
+    r: mut BlockRun,
+    c: BoxId,
+    out: Outcome,
+    margins: Edges,
+    b: i32,
+) {
+    if t.kind(c) == BoxKind.Table && r.sp.baseline == BASELINE_INLINE_BLOCK {
+        return
+    }
+    if r.is_clamped {
+        return
+    }
+    let same: bool = (t.style(c).wd & 0xFE) == (r.wd & 0xFE)
+    if !same {
+        return
+    }
+    if r.first_baseline == NONE && out.first_baseline != NONE {
+        r.first_baseline = b + out.first_baseline
+    }
+    var last: i32 = out.first_baseline
+    if r.sp.baseline == BASELINE_DEFAULT || out.last_for_inline {
+        last = out.last_baseline
+    }
+    if r.sp.baseline == BASELINE_INLINE_BLOCK && out.synthesize_baseline {
+        last = w.size_in(c, r.wd).h + margins.b1
+    }
+    if last != NONE {
+        r.last_baseline = b + last
+    }
+}
+
+fn (t: Tree).marker_of(b: BoxId) BoxId {
+    if !t.has(b, LIST_ITEM) {
+        return 0
+    }
+    let first: BoxId = t.first(b)
+    if first != 0 && t.has(first, OUTSIDE_MARKER) {
+        return first
+    }
+    return 0
+}
+
+// A box across all columns: as wide as their container, in the strip where its contents end.
+fn (w: mut Work)->handle_spanner(t: Tree, r: mut BlockRun, c: BoxId) Status {
+    if !r->resolve_here() {
+        return Status.Moved
+    }
+    let s: BoxStyle = t.style(c)
+    let at: i32 = r.next_edge() - r.bfc_b
+    var room: BlockSpace = r.child
+    room.avail_i = w.span.available
+    room.pct_i = w.span.available
+    var sp: Space = room.space(s.wd)
+    sp.new_context = true
+    sp.inline_auto = t.inline_behaviour(c, t.style(r.b))
+    w->perform(t, c, sp)
+    let size: Size = w.size_in(c, r.wd)
+    var margins: Edges = t.margins_of(s, room.pct_i, r.wd)
+    margins = s.auto_inline_margins(r.wd, room.avail_i, size.w, margins)
+    w->keep_margins(c, r.wd, margins)
+    // From the container's edge, not from that of the box it stands in.
+    let start: i32 = w.span.start + margins.i0
+    let mine: i32
+    if is_rtl(r.wd) {
+        mine = w.span.width - r.sp.bfc_i - r.frame.i
+    } else {
+        mine = r.sp.bfc_i
+    }
+    w->place(c, r.b, start - mine, at)
+    r.at = at + size.h
+    r.strut = NO_STRUT
+    r.cleared_empty = false
+    return Status.Done
+}
+
+// What a marker beside a child aligns with. A block among inline boxes is a line, which has a
+// baseline in any case.
+fn (r: BlockRun).baseline_beside(t: Tree, c: BoxId, out: Outcome, size: i32) i32 {
+    if !r.in_line && is_vertical(t.style(c).wd) != is_vertical(r.wd) {
+        return NONE
+    }
+    if out.first_baseline != NONE || !r.in_line {
+        return out.first_baseline
+    }
+    if t.style(r.b).central {
+        return size - size / 2
+    }
+    return size
+}
+
+// Puts the list item's outside marker beside content whose baseline is known. The content moves
+// down in `b` when the marker is taller. False when the box has to be laid out again.
+fn (w: mut Work)->place_marker(t: Tree, r: mut BlockRun, baseline: i32, b: mut i32) bool {
+    if r.marker == 0 || baseline == NONE {
+        return true
+    }
+    let m: BoxId = r.marker
+    let out: Outcome = w->perform(t, m, r.child.isolated(t, m))
+    if r.bfc_b == NONE && !r->resolve_here() {
+        return false
+    }
+    r.marker = 0
+    let size: Size = w.size_in(m, r.wd)
+    var ascent: i32 = out.first_baseline
+    if ascent == NONE {
+        ascent = size.h
+    } else if is_flipped_lines(r.wd) {
+        ascent = size.h - ascent
+    }
+    var at: i32 = b
+    if baseline >= ascent {
+        at += baseline - ascent
+    } else {
+        b.* += ascent - baseline
+    }
+    var i: i32 = t.marker_offset(m, size.w)
+    if r.bfc_b != NONE {
+        let left: i32 = r.sp.bfc_i + r.insets.i0
+        // Floats in the item don't move it.
+        let room: Room = w->room_before(r.floats_before, left, r.bfc_b + at, r.child.avail_i)
+        if !is_rtl(r.wd) {
+            i += not_negative(room.left - left)
+        } else {
+            i += not_negative(left + r.child.avail_i - room.right)
+        }
+    }
+    w->place(m, r.b, i, at)
+    return true
+}
+
+fn (w: mut Work)->finish_block(t: Tree, r: mut BlockRun) Outcome {
+    let b: BoxId = r.b
+    let sp: Space = r.sp
+    let s: BoxStyle = t.style(b)
+    if sp.new_context && r.is_clamped && r.lines == 0 {
+        // No more lines than the clamp keeps: nothing is cut.
+        return r.gave_up(Status.Clamp)
+    }
+    var end: Strut = r.strut
+    if t.has(b, LINE_IF_EMPTY) && !r.has_children {
+        r.intrinsic = imax(r.intrinsic, r.insets.b0 + s.line_height)
+        let baseline: i32 = Tree.empty_line_baseline(s, r.insets.b0)
+        r.first_baseline = baseline
+        r.last_baseline = baseline
+    }
+    if r.is_clamped {
+        r.intrinsic = r.clamped_at + r.insets.b1
+        end = NO_STRUT
+    } else if r.insets.b1 != 0 || r.cleared_empty || sp.new_context {
+        if sp.new_context {
+            let context: FloatContext = w.contexts[w.depth - 1]
+            r.intrinsic = imax(r.intrinsic, context.clearance(FLOAT_BOTH_BITS))
+        }
+        if r.bfc_b == NONE {
+            if !r->resolve_here() {
+                return r.moved()
+            }
+        } else {
+            var sum: i32 = end.sum()
+            if t.has(b, QUIRKY) {
+                sum = end.quirky_container_sum()
+            }
+            r.intrinsic = imax(r.intrinsic, r.at + sum)
+        }
+        r.intrinsic += r.insets.b1
+        end = NO_STRUT
+    } else {
+        r.intrinsic = imax(r.intrinsic, r.at)
+    }
+    let contents: i32 = r.intrinsic
+    if r.marker != 0 && r.sp.in_columns {
+        // In columns there is no marker without a line. It may have been laid out before.
+        w->drop(r.marker)
+        r.marker = 0
+    }
+    if t.has(b, MULTICOL) {
+        // Only the strip: `layout_columns` goes on.
+        return Outcome{
+            i: r.frame.i,
+            b: contents - r.insets.b1,
+            bfc_b: r.bfc_b,
+            clamp_lines: r.lines,
+            pct_b_dependent: s.block_depends(sp),
+            pct_b_descendant: r.pct_b_descendant,
+            ..
+        }
+    }
+    let bp: Edges = r.frame.border_padding()
+    let mine: i32 = t.content_block_size(b)
+    if mine != NONE {
+        r.intrinsic = r.insets.block_sum() + mine
+    } else if t.fills_view(b) && sp.avail_b != INDEFINITE {
+        r.intrinsic = imax(r.intrinsic, not_negative(sp.avail_b - t.body_margins(r, end)))
+    }
+    let size: i32 = t.block_size_of(b, sp, bp, r.intrinsic, r.frame.i)
+    if r.bfc_b == NONE && size != 0 {
+        if !r->resolve_here() {
+            return r.moved()
+        }
+    }
+    let known: i32 = t.initial_block_size(b, sp, bp, r.frame.i)
+    if r.bfc_b != NONE && (size != r.intrinsic || known != INDEFINITE) {
+        end = NO_STRUT
+    }
+    let block_size: i32
+    if r.marker != 0 {
+        if r.bfc_b == NONE {
+            // The margins that led here count again below the item, as in Blink: with others it
+            // ends otherwise.
+            r.changed_strut = true
+            if !r->resolve_here() {
+                return r.moved()
+            }
+        }
+        block_size = w->place_lonely_marker(t, mut r, size)
+    } else {
+        block_size = size
+    }
+    var out = Outcome{
+        i: r.frame.i,
+        b: block_size,
+        intrinsic_b: r.intrinsic,
+        first_baseline: r.first_baseline,
+        last_baseline: r.last_baseline,
+        // The inner editor of a text control scrolls as well, but its text gives the baseline.
+        synthesize_baseline: sp.baseline == BASELINE_INLINE_BLOCK
+        && s.scroll_container
+        && (t.part(b) != Part.InnerEditor || t.is_styled_part(b))
+        && !t.has(b, BUTTON),
+        last_for_inline: sp.baseline == BASELINE_INLINE_BLOCK,
+        bfc_b: r.bfc_b,
+        end_strut: end,
+        pushed_by_floats: r.pushed,
+        changed_strut: r.changed_strut,
+        has_adjoining: r.has_adjoining,
+        clamp_lines: r.lines,
+        indefinite_b: known == INDEFINITE,
+        pct_b_dependent: s.block_depends(sp),
+        pct_b_descendant: r.pct_b_descendant,
+        ..
+    }
+    if r.bfc_b == NONE {
+        out.self_collapsing = true
+        out.adjoining = r.adjoining
+        if sp.forced_b != NONE {
+            out.bfc_b = sp.forced_b
+            if sp.pushed_by_floats {
+                out.pushed_by_floats = true
+            }
+        }
+    }
+    let shift: i32
+    if sp.cell {
+        shift = t.cell_shift(b, sp, r.insets, block_size, contents, mut out)
+    } else {
+        shift = t.content_shift(b, block_size - contents)
+    }
+    if shift != 0 {
+        w->shift_children(t, b, shift)
+        if out.first_baseline != NONE {
+            out.first_baseline += shift
+        }
+        if out.last_baseline != NONE {
+            out.last_baseline += shift
+        }
+    }
+    if (s.contain & CONTAIN_LAYOUT) != 0 && t.can_contain(b) && !sp.cell {
+        out.first_baseline = NONE
+        out.last_baseline = NONE
+    }
+    w->finish_children(t, b, out)
+    return out
+}
+
+// `CalculateQuirkyBodyMarginBlockSum`
+fn (t: Tree).body_margins(r: BlockRun, end: Strut) i32 {
+    let s: BoxStyle = t.style(r.b)
+    let margins: Edges = t.margins_of(s, r.sp.edge_base(), s.wd)
+    if r.sp.new_context {
+        return margins.block_sum()
+    }
+    if r.bfc_b == NONE {
+        return end.sum() + margins.b1
+    }
+    var strut: Strut = end
+    strut->append(margins.b1, t.has_end_quirk(r.b))
+    return r.bfc_b - r.sp.bfc_b + strut.sum()
+}
+
+// `BaselineForEmptyLine`: whole px.
+fn Tree.empty_line_baseline(s: BoxStyle, start: i32) i32 {
+    let font: Height = s.font_height()
+    var ascent: i32 = font.above
+    if is_flipped_lines(s.wd) {
+        ascent = font.below
+    }
+    let v: i32 = ascent + (s.line_height_cut - font.sum()) / 2 + start
+    return v / 64 * 64
+}
+
+// A marker without a line to stand beside keeps the item from being empty.
+fn (w: mut Work)->place_lonely_marker(t: Tree, r: mut BlockRun, size: i32) i32 {
+    let m: BoxId = r.marker
+    r.marker = 0
+    w->perform(t, m, r.child.isolated(t, m))
+    let mine: Size = w.size_in(m, r.wd)
+    w->place(m, r.b, t.marker_offset(m, mine.w), 0)
+    r.intrinsic = imax(r.intrinsic, mine.h)
+    return imax(size, mine.h)
+}
+
+// How far `align-content` moves the contents of a block container.
+fn (t: Tree).content_shift(b: BoxId, space: i32) i32 {
+    let s: BoxStyle = t.style(b)
+    if t.has(b, BUTTON) || t.has(b, TEXT_FIELD) || t.has(b, SWATCH) {
+        if t.has(b, BUTTON) {
+            return not_negative(space) / 2
+        }
+        return space / 2
+    }
+    let a: BlockAlign = s.content_align(false)
+    var free: i32 = space
+    if a.safe {
+        free = not_negative(free)
+    }
+    match a.at {
+        ContentAlign.Center => return free / 2
+        ContentAlign.End => return free
+        _ => return 0
+    }
+}
+
+// Moves the children down after the box's size is known.
+fn (w: mut Work)->shift_children(t: Tree, b: BoxId, by: i32) {
+    if t.has(b, INLINE_CHILDREN) {
+        w->shift_lines(t, b, by)
+        return
+    }
+    var c: BoxId = t.first(b)
+    for c != 0 {
+        if t.is_out_of_flow(c) {
+            w->shift_static(c, by)
+        } else {
+            w.geo[usize(c)].y += by
+        }
+        c = t.next(c)
+    }
+}
+
+// Turns the logical offsets of the children into physical ones.
+fn (w: mut Work)->finish_children(t: Tree, b: BoxId, out: Outcome) {
+    let wd: u8 = t.style(b).wd
+    if wd == 0 {
+        return
+    }
+    let outer: Size = physical_size(wd, out.i, out.b)
+    if t.has(b, INLINE_CHILDREN) {
+        w->finish_lines(t, b, outer)
+        return
+    }
+    // Skipped contents weren't placed.
+    let is_locked: bool = t.has(b, LOCKED)
+    var c: BoxId = t.first(b)
+    for c != 0 {
+        if !t.is_out_of_flow(c) && (!is_locked || t.has(c, OUTSIDE_MARKER)) {
+            w->make_physical(c, wd, outer)
+        }
+        c = t.next(c)
+    }
+}
+
+fn (w: mut Work)->make_physical(c: BoxId, wd: u8, outer: Size) {
+    let g: mut Geometry = mut w.geo[usize(c)]
+    let at: Offset = to_physical(wd, g.x, g.y, outer, Size{ w: g.w, h: g.h })
+    g.x = at.x
+    g.y = at.y
+}
+
+// `BlockLayoutAlgorithm::ComputeMinMaxSizes`
+fn (t: Tree).has_blocks_beside(marker: BoxId) bool {
+    var c: BoxId = t.first(t.parent(marker))
+    for c != 0 {
+        if c != marker && !t.is_out_of_flow(c) && !t.is_floating(c) {
+            return true
+        }
+        c = t.next(c)
+    }
+    return false
+}
+
+fn (w: mut Work)->block_min_max(
+    t: Tree,
+    b: BoxId,
+    sp: Space,
+    insets: Edges,
+    known: i32,
+    floats: FloatSizes,
+) Intrinsic {
+    let s: BoxStyle = t.style(b)
+    let frame = Frame{ i: INDEFINITE, b: known, border: insets, padding: NO_EDGES, bars: NO_EDGES }
+    var child: BlockSpace = t.block_space(b, sp, frame)
+    child.avail_i = INDEFINITE
+    child.pct_i = INDEFINITE
+    if t.has(b, INLINE_CHILDREN) {
+        let found: Intrinsic = w->inline_min_max(t, b, child, floats)
+        return insets.add_to(found)
+    }
+    var sizes = MinMax{ min: 0, max: 0 }
+    var by_block = false
+    var left: i32 = floats.left
+    var right: i32 = floats.right
+    var c: BoxId = t.first(b)
+    if t.contains_inline_size(b) {
+        c = 0
+    }
+    for c != 0 {
+        let next: BoxId = t.next(c)
+        let is_skipped: bool = (
+            t.is_out_of_flow(c) || (t.part(c) == Part.Placeholder && !s.field_sizing_content)
+        )
+        if is_skipped {
+            c = next
+            continue
+        }
+        let cs: BoxStyle = t.style(c)
+        if t.has(c, OUTSIDE_MARKER) {
+            // Beside blocks a marker counts, though it stands outside.
+            if !t.has_blocks_beside(c) {
+                c = next
+                continue
+            }
+            let msp: Space = child.for_child(t, c).space(cs.wd)
+            let marker: Intrinsic = w->contribution(t, c, s.wd, msp, NO_FLOATS)
+            sizes.max = imax(sizes.max, marker.sizes.max)
+            sizes.min = imax(sizes.min, marker.sizes.min)
+            c = next
+            continue
+        }
+        if cs.column_span_all && t.is_spanner(c) {
+            c = next
+            continue
+        }
+        let is_float: bool = cs.is_floating()
+        let is_new: bool = t.creates_context(c)
+        if is_float || is_new {
+            let clears: u8 = cs.clear_sides()
+            if clears != 0 {
+                sizes.max = imax(sizes.max, left + right)
+            }
+            if (clears & FLOAT_LEFT_BIT) != 0 {
+                left = 0
+            }
+            if (clears & FLOAT_RIGHT_BIT) != 0 {
+                right = 0
+            }
+        }
+        let beside: FloatSizes
+        if t.is_anonymous_block(c) {
+            beside = FloatSizes{ left: left, right: right }
+        } else {
+            beside = NO_FLOATS
+        }
+        let csp: Space = child.for_child(t, c).space(cs.wd)
+        let found: Intrinsic = w->contribution(t, c, s.wd, csp, beside)
+        let margins: Edges = t.margins_of(cs, 0, s.wd)
+        let most: i32
+        if is_float {
+            let width: i32 = found.sizes.max + margins.inline_sum()
+            if width > 0 {
+                if cs.floats_left() {
+                    left += width
+                } else {
+                    right += width
+                }
+            }
+            most = left + right
+        } else if is_new {
+            most = (
+                found.sizes.max
+                + inset_beside(left, margins.line_left(s.wd))
+                + inset_beside(right, margins.line_right(s.wd))
+            )
+        } else {
+            most = found.sizes.max + margins.inline_sum()
+        }
+        sizes.max = imax(sizes.max, most)
+        sizes.min = imax(sizes.min, found.sizes.min + margins.inline_sum())
+        by_block = by_block || found.by_block
+        if !is_float {
+            left = 0
+            right = 0
+        }
+        c = next
+    }
+    if t.has(b, MULTICOL) {
+        sizes = w->columns_min_max(t, b, sizes, child)
+    }
+    return insets.add_to(Intrinsic{ sizes: sizes, by_block: by_block, .. })
+}
+
+fn inset_beside(float_size: i32, margin: i32) i32 {
+    if margin > 0 {
+        return imax(float_size, margin)
+    }
+    return float_size + margin
+}
+
+fn (insets: Edges).add_to(found: Intrinsic) Intrinsic {
+    let sum: i32 = insets.inline_sum()
+    return Intrinsic{
+        sizes: MinMax{ min: found.sizes.min + sum, max: found.sizes.max + sum },
+        by_block: found.by_block,
+        ..
+    }
+}

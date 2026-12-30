@@ -1,0 +1,485 @@
+import gfx
+import gfx::raster
+import jsvm
+import std::math
+
+// Drawing on a 2D context: everything is written into the log of its drawing. See
+// canvas_raster.kova for the px.
+
+// So many steps are drawn at the latest, for pages that draw on and on without ever clearing.
+const MOST_STEPS: usize = 20000
+
+fn covers(a: raster::Rect, b: raster::Rect) bool {
+    return a.left <= b.left && a.top <= b.top && a.right >= b.right && a.bottom >= b.bottom
+}
+
+// Whether a box in the state's coordinates covers all px of the canvas, with nothing clipped.
+fn (p: Page).covers_canvas(this: u32, box: raster::Rect) bool {
+    let context: CanvasContext = p.context_at(this)
+    if context.state.clip != 0 || context.state.filter != 0 {
+        return false
+    }
+    let m: raster::Matrix = context.state.matrix.to_raster()
+    if !m.keeps_rects() {
+        return false
+    }
+    let d: Drawing = p.graphics.canvas.drawings.at(context.drawing)
+    let all = raster::Rect{ left: 0.0, top: 0.0, right: f32(d.width), bottom: f32(d.height) }
+    return covers(box.mapped(m), all)
+}
+
+// Everything goes, but what tainted it stays known.
+fn (p: mut Page)->blank_drawing(drawing: u32) {
+    let tainted: bool = p.graphics.canvas.drawings.at(drawing).tainted
+    p->clear_drawing(drawing)
+    p.graphics.canvas.drawings->at(drawing).tainted = tainted
+}
+
+// ---- looks ---------------------------------------------------------------------------------------------------------------
+
+// The place in the log's looks, plus one, of how a context draws now.
+fn (p: mut Page)->record_look(this: u32) u32 {
+    let context: CanvasContext = p.context_at(this)
+    let drawing: u32 = context.drawing
+    let epoch: u32 = p.graphics.canvas.drawings.at(drawing).log.epoch
+    if context.look != 0 && context.epoch == epoch {
+        return context.look
+    }
+    let state: CanvasState = context.state.clone()
+    let quality: u8
+    if state.smoothing {
+        quality = state.quality + 1
+    } else {
+        quality = 0
+    }
+    let fill: DrawInk = p->record_ink(drawing, state.fill, quality)
+    let stroke: DrawInk = p->record_ink(drawing, state.stroke, quality)
+    var dashes = List<f32>.new()
+    for d in state.dashes {
+        dashes->push(f32(d))
+    }
+    var shadow = DrawShadow{
+        x: f32(state.shadow_x),
+        y: f32(state.shadow_y),
+        sigma: f32(state.shadow_blur / 2.0),
+        color: state.shadow_color.color,
+    }
+    if shadow.x == 0.0 && shadow.y == 0.0 && shadow.sigma == 0.0 {
+        shadow.color = gfx::Color{ r: 0.0, g: 0.0, b: 0.0, a: 0.0 }
+    }
+    let look = DrawLook{
+        matrix: state.matrix.to_raster(),
+        clip: state.clip,
+        alpha: f32(state.alpha),
+        operator: state.operator,
+        fill: fill,
+        stroke: stroke,
+        pen: DrawPen{
+            width: f32(state.line_width),
+            cap: state.cap,
+            join: state.join,
+            miter: f32(state.miter),
+            dashes: own dashes,
+            dash_offset: f32(state.dash_offset),
+        },
+        shadow: shadow,
+        filter: state.filter,
+        font_size: p.graphics.canvas.fonts[usize(state.font)].size,
+        quality: quality,
+    }
+    let log: mut DrawLog = mut p.graphics.canvas.drawings->at(drawing).log
+    log.looks->push(own look)
+    let place = u32(log.looks.len())
+    let changed: mut CanvasContext = mut p.graphics.canvas.contexts->at(this)
+    changed.look = place
+    changed.epoch = epoch
+    return place
+}
+
+fn (p: mut Page)->record_ink(drawing: u32, ink: CanvasInk, quality: u8) DrawInk {
+    if ink.gradient == 0 && ink.pattern == 0 {
+        return DrawInk{ color: ink.color.color, shade: 0 }
+    }
+    let handle: u32
+    let version: u32
+    if ink.gradient != 0 {
+        handle = ink.gradient
+        version = p.graphics.canvas.gradients.at(ink.gradient).version
+    } else {
+        handle = ink.pattern
+        version = p.graphics.canvas.patterns.at(ink.pattern).version
+    }
+    let color = gfx::Color{ r: 0.0, g: 0.0, b: 0.0, a: 1.0 }
+    let is_pattern: bool = ink.pattern != 0
+    for i, one in p.graphics.canvas.drawings.at(drawing).log.shades {
+        let same: bool = one.handle == handle && one.version == version
+        if same && (one.picture != 0) == is_pattern && (!is_pattern || one.quality == quality) {
+            return DrawInk{ color: color, shade: u32(i + 1) }
+        }
+    }
+    let shade: DrawShade
+    if is_pattern {
+        let pattern: CanvasPatternState = p.graphics.canvas.patterns.at(ink.pattern)
+        shade = DrawShade{
+            handle: handle,
+            version: version,
+            gradient: null,
+            picture: pattern.picture,
+            matrix: pattern.matrix.to_raster(),
+            repeat_x: pattern.repeat_x,
+            repeat_y: pattern.repeat_y,
+            quality: quality,
+        }
+        p->use_picture(drawing, pattern.picture)
+    } else {
+        shade = DrawShade{
+            handle: handle,
+            version: version,
+            gradient: p.graphics.canvas.gradients.at(ink.gradient).to_gradient(),
+            ..
+        }
+    }
+    let log: mut DrawLog = mut p.graphics.canvas.drawings->at(drawing).log
+    log.shades->push(own shade)
+    return DrawInk{ color: color, shade: u32(log.shades.len()) }
+}
+
+// The log needs a picture until it is drawn.
+fn (p: mut Page)->use_picture(drawing: u32, picture: u32) {
+    p->hold_picture(picture)
+    let d: mut Drawing = mut p.graphics.canvas.drawings->at(drawing)
+    d.log.pictures->push(picture)
+    if p.graphics.canvas.pictures.at(picture).tainted {
+        p->taint_drawing(drawing)
+    }
+}
+
+// ---- steps -----------------------------------------------------------------------------------------------------------------
+
+// Whether anything drawn now can be seen: a matrix without an inverse draws nothing.
+fn (p: Page).can_draw(this: u32) bool {
+    return p.canvas_state(this).matrix.has_inverse()
+}
+
+// Makes the log ready for a step that draws: `copy` erases all else.
+fn (p: mut Page)->begin_step(this: u32) {
+    let context: CanvasContext = p.context_at(this)
+    let drawing: u32 = context.drawing
+    if context.state.operator == OPERATOR_COPY && context.state.clip == 0 {
+        p->blank_drawing(drawing)
+    } else {
+        p->touch_drawing(drawing)
+    }
+}
+
+const OPERATOR_COPY: u8 = 1
+
+fn (p: mut Page)->push_step(this: u32, step: DrawStep) {
+    let drawing: u32 = p.context_at(this).drawing
+    let log: mut DrawLog = mut p.graphics.canvas.drawings->at(drawing).log
+    log.steps->push(step)
+    if log.steps.len() >= MOST_STEPS {
+        p->rasterise(drawing)
+    }
+}
+
+// A box with positive sides; null when it has a number that is none, or no size at all.
+fn canvas_box(x: f64, y: f64, width: f64, height: f64) ?raster::Rect {
+    if !all_finite([x, y, width, height]) || (width == 0.0 && height == 0.0) {
+        return null
+    }
+    let left: f32 = clamped_float(math::min(x, x + width))
+    let top: f32 = clamped_float(math::min(y, y + height))
+    return raster::Rect{
+        left: left,
+        top: top,
+        right: left + clamped_float(math::abs(width)),
+        bottom: top + clamped_float(math::abs(height)),
+    }
+}
+
+pub fn (p: mut Page)->canvas_rect_clear_rect(this: u32, x: f64, y: f64, width: f64, height: f64) {
+    let box: ?raster::Rect = canvas_box(x, y, width, height)
+    if box == null || !p.can_draw(this) {
+        return
+    }
+    if p.covers_canvas(this, box) {
+        p->blank_drawing(p.context_at(this).drawing)
+        return
+    }
+    p->touch_drawing(p.context_at(this).drawing)
+    let look: u32 = p->record_look(this)
+    p->push_step(this, DrawStep{ kind: DrawKind.Clear, look: look, box: box, .. })
+}
+
+pub fn (p: mut Page)->canvas_rect_fill_rect(this: u32, x: f64, y: f64, width: f64, height: f64) {
+    let box: ?raster::Rect = canvas_box(x, y, width, height)
+    if box == null || width == 0.0 || height == 0.0 || !p.can_draw(this) {
+        return
+    }
+    let state: CanvasState = p.canvas_state(this)
+    let hides: bool = (
+        state.operator == 0
+        && state.alpha == 1.0
+        && state.fill.gradient == 0
+        && state.fill.pattern == 0
+        && state.fill.color.color.a == 1.0
+    )
+    if hides && p.covers_canvas(this, box) {
+        p->blank_drawing(p.context_at(this).drawing)
+    } else {
+        p->begin_step(this)
+    }
+    let look: u32 = p->record_look(this)
+    p->push_step(this, DrawStep{ kind: DrawKind.FillBox, look: look, box: box, .. })
+}
+
+pub fn (p: mut Page)->canvas_rect_stroke_rect(this: u32, x: f64, y: f64, width: f64, height: f64) {
+    let box: ?raster::Rect = canvas_box(x, y, width, height)
+    if box == null || !p.can_draw(this) {
+        return
+    }
+    p->begin_step(this)
+    let look: u32 = p->record_look(this)
+    p->push_step(this, DrawStep{ kind: DrawKind.StrokeBox, look: look, box: box, .. })
+}
+
+// ---- paths -------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->canvas_draw_path_begin_path(this: u32) {
+    p.graphics.canvas.contexts->at(this).path->clear()
+}
+
+// What `fill`, `clip` and the tests take before their numbers: maybe a path.
+struct PathArguments {
+    // The handle of the `Path2D`, 0 for the context's own.
+    path: u32,
+    // The first argument behind it.
+    next: u32,
+}
+
+fn (p: Page).path_arguments(vm: jsvm::Vm, args: jsvm::Args) PathArguments {
+    let path: u32 = p.handle_of(vm, vm.arg(args, 0), CLASS_PATH2_D, CLASS_PATH2_D)
+    if path == 0 {
+        return PathArguments{ path: 0, next: 0 }
+    }
+    return PathArguments{ path: path, next: 1 }
+}
+
+fn (p: mut Page)->is_even_odd(vm: mut jsvm::Vm, value: jsvm::Value, where: u32) bool!jsvm::Thrown {
+    if value.is_undefined() {
+        return false
+    }
+    let rule: String = try p->value_enum(
+        mut vm,
+        value,
+        "CanvasFillRule",
+        "|nonzero|evenodd|",
+        where,
+    )
+    return rule == "evenodd"
+}
+
+// The path a call means, in the coordinates of the state.
+fn (p: mut Page)->path_meant(this: u32, path: u32) raster::Path {
+    if path != 0 {
+        return p.graphics.canvas.paths.at(path).clone()
+    }
+    let own_path: raster::Path = p->path_to_extend(this)
+    return own_path.clone()
+}
+
+fn (p: mut Page)->push_path(this: u32, path: u32, kind: DrawKind, even_odd: bool) {
+    if !p.can_draw(this) {
+        return
+    }
+    let shape: raster::Path = p->path_meant(this, path)
+    if shape.is_empty() && p.canvas_state(this).operator != OPERATOR_COPY {
+        return
+    }
+    p->begin_step(this)
+    let look: u32 = p->record_look(this)
+    let log: mut DrawLog = mut p.graphics.canvas.drawings->at(p.context_at(this).drawing).log
+    log.paths->push(own shape)
+    let item = u32(log.paths.len() - 1)
+    p->push_step(this, DrawStep{ kind: kind, look: look, item: item, even_odd: even_odd, .. })
+}
+
+pub fn (p: mut Page)->canvas_draw_path_fill(
+    vm: mut jsvm::Vm,
+    this: u32,
+    args: jsvm::Args,
+    where: u32,
+) !jsvm::Thrown {
+    let given: PathArguments = p.path_arguments(vm, args)
+    let even_odd: bool = try p->is_even_odd(mut vm, vm.arg(args, given.next), where)
+    p->push_path(this, given.path, DrawKind.FillPath, even_odd)
+}
+
+pub fn (p: mut Page)->canvas_draw_path_stroke(
+    vm: mut jsvm::Vm,
+    this: u32,
+    args: jsvm::Args,
+    where: u32,
+) !jsvm::Thrown {
+    let given: PathArguments = p.path_arguments(vm, args)
+    if args.count > 0 && given.path == 0 {
+        return vm->throw_type("${place_text(where)}: parameter 1 is not of type 'Path2D'.")
+    }
+    p->push_path(this, given.path, DrawKind.StrokePath, false)
+}
+
+pub fn (p: mut Page)->canvas_draw_path_clip(
+    vm: mut jsvm::Vm,
+    this: u32,
+    args: jsvm::Args,
+    where: u32,
+) !jsvm::Thrown {
+    let given: PathArguments = p.path_arguments(vm, args)
+    let even_odd: bool = try p->is_even_odd(mut vm, vm.arg(args, given.next), where)
+    let rule: raster::FillRule
+    if even_odd {
+        rule = raster::FillRule.EvenOdd
+    } else {
+        rule = raster::FillRule.NonZero
+    }
+    let shape: raster::Path = p->path_meant(this, given.path)
+    let context: mut CanvasContext = mut p.graphics.canvas.contexts->at(this)
+    let m: raster::Matrix
+    if given.path != 0 {
+        m = context.state.matrix.to_raster()
+    } else {
+        m = context.path_matrix.to_raster()
+    }
+    context.clips->push(ClipStep{ parent: context.state.clip, path: shape.mapped(m), rule: rule })
+    context.state.clip = u32(context.clips.len())
+    context.look = 0
+    if context.clips.len() >= MOST_CLIPS {
+        p->tidy_clips(this)
+    }
+}
+
+const MOST_CLIPS: usize = 256
+
+// Forgets the clips that no state names any more: a page that saves, clips and restores for each
+// frame makes more and more.
+fn (p: mut Page)->tidy_clips(this: u32) {
+    // The log names them, too.
+    p->rasterise(p.context_at(this).drawing)
+    let context: mut CanvasContext = mut p.graphics.canvas.contexts->at(this)
+    var kept = List<ClipStep>.new()
+    // Where each went, plus one.
+    var places = List<u32>.filled(context.clips.len() + 1, 0)
+    var named = List<u32>.new()
+    named->push(context.state.clip)
+    for state in context.saved {
+        named->push(state.clip)
+    }
+    for clip in named {
+        var at: u32 = clip
+        for at != 0 {
+            places[usize(at)] = 1
+            at = context.clips[usize(at - 1)].parent
+        }
+    }
+    for i, step in context.clips {
+        if places[i + 1] == 0 {
+            continue
+        }
+        // Parents come first.
+        kept->push(
+            ClipStep{
+                parent: places[usize(step.parent)],
+                path: step.path.clone(),
+                rule: step.rule,
+            },
+        )
+        places[i + 1] = u32(kept.len())
+    }
+    context.clips = own kept
+    context.state.clip = places[usize(context.state.clip)]
+    for state in mut context.saved {
+        state.clip = places[usize(state.clip)]
+    }
+    context.look = 0
+}
+
+// ---- points in paths ------------------------------------------------------------------------------------------------------------
+
+// The point in the coordinates of the path, null when there is none.
+fn (p: Page).point_in_state(this: u32, x: f64, y: f64) ?raster::Point {
+    let m: FlatMatrix = p.canvas_state(this).matrix
+    if !all_finite([x, y]) || !m.has_inverse() {
+        return null
+    }
+    let at: FlatPoint = m.inverse().apply(FlatPoint{ x: x, y: y })
+    return raster::Point{ x: clamped_float(at.x), y: clamped_float(at.y) }
+}
+
+pub fn (p: mut Page)->canvas_draw_path_is_point_in_path(
+    vm: mut jsvm::Vm,
+    this: u32,
+    args: jsvm::Args,
+    where: u32,
+) bool!jsvm::Thrown {
+    let given: PathArguments = p.path_arguments(vm, args)
+    let x: f64 = try vm->to_number(mut p, vm.arg(args, given.next))
+    let y: f64 = try vm->to_number(mut p, vm.arg(args, given.next + 1))
+    let even_odd: bool = try p->is_even_odd(mut vm, vm.arg(args, given.next + 2), where)
+    let at: ?raster::Point = p.point_in_state(this, x, y)
+    if at == null {
+        return false
+    }
+    let rule: raster::FillRule
+    if even_odd {
+        rule = raster::FillRule.EvenOdd
+    } else {
+        rule = raster::FillRule.NonZero
+    }
+    return p->path_meant(this, given.path).contains(at, rule)
+}
+
+pub fn (p: mut Page)->canvas_draw_path_is_point_in_stroke(
+    vm: mut jsvm::Vm,
+    this: u32,
+    args: jsvm::Args,
+) bool!jsvm::Thrown {
+    let given: PathArguments = p.path_arguments(vm, args)
+    let x: f64 = try vm->to_number(mut p, vm.arg(args, given.next))
+    let y: f64 = try vm->to_number(mut p, vm.arg(args, given.next + 1))
+    let at: ?raster::Point = p.point_in_state(this, x, y)
+    if at == null {
+        return false
+    }
+    let state: CanvasState = p.canvas_state(this)
+    var dashes = List<f32>.new()
+    for d in state.dashes {
+        dashes->push(f32(d))
+    }
+    let pen = DrawPen{
+        width: f32(state.line_width),
+        cap: state.cap,
+        join: state.join,
+        miter: f32(state.miter),
+        dashes: own dashes,
+        dash_offset: f32(state.dash_offset),
+    }
+    let shape: raster::Path = p->path_meant(this, given.path)
+    return shape.stroked(pen.to_stroke(), 1.0).contains(at, raster::FillRule.NonZero)
+}
+
+// `drawFocusIfNeeded([path,] element)`: the ring is not drawn.
+pub fn (p: Page).canvas_user_interface_draw_focus_if_needed(
+    vm: mut jsvm::Vm,
+    args: jsvm::Args,
+    where: u32,
+) !jsvm::Thrown {
+    let given: PathArguments = p.path_arguments(vm, args)
+    let element: jsvm::Value = vm.arg(args, given.next)
+    let last = u32(CLASS_LASTS[usize(CLASS_ELEMENT)])
+    if p.handle_of(vm, element, CLASS_ELEMENT, last) == 0 {
+        return vm->throw_type(
+            "${place_text(where)}: parameter ${given.next + 1} is not of type 'Element'.",
+        )
+    }
+}

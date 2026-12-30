@@ -1,0 +1,315 @@
+import jsvm::syntax
+
+// Global code: scripts, `eval`, and functions made of text.
+
+// Runs a script; gives its completion value, or the function of `Kind.Function`. The code is copied
+// into the realm.
+pub fn (vm: mut Vm)->run_script(host: mut Host, code: Code) Value!Thrown {
+    if code.is_module() {
+        // Its instructions would look for the variables of a module.
+        return vm->throw_syntax("Internal error: a module isn't a script")
+    }
+    let u: u32 = vm->add_unit(code)
+    try vm->declare_globals(mut host, u, false)
+    return try vm->run_unit(mut host, u, 0, 0)
+}
+
+// Runs the function 0 of a unit in a scope.
+fn (vm: mut Vm)->run_unit(host: mut Host, u: u32, scope: u32, home: u32) Value!Thrown {
+    let info: u32 = vm->info_of(u, 0)
+    let f: u32 = vm->new_closure(info, scope, home)
+    return try vm->call(mut host, Value.object_at(f), vm.global(), [])
+}
+
+// `GlobalDeclarationInstantiation`, but for the values of functions: the code itself defines them.
+// For an `eval` its variables can be deleted.
+fn (vm: mut Vm)->declare_globals(host: mut Host, u: u32, eval: bool) !Thrown {
+    let p: Ptr<u64> = vm.image(u)
+    let part: u64 = rd(p, u32(syntax::IMAGE_DECLARATIONS))
+    let first: u32 = low(part)
+    let count: u32 = high(part)
+    for i in 0..<count {
+        let w: u64 = rd(p, first + i)
+        let atom: u32 = vm->unit_atom(u, low(w))
+        if vm.find(high(vm.w(vm.lexicals)), atom) != NOT_FOUND {
+            return vm->throw_declared(atom)
+        }
+        if high(w) == syntax::DECLARE_LET || high(w) == syntax::DECLARE_CONST {
+            let there: ?Property = try vm->own_property(mut host, vm.global(), Key.atom(atom))
+            if there != null && (there.attributes & CONFIGURABLE) == 0 {
+                return vm->throw_declared(atom)
+            }
+        }
+    }
+    for i in 0..<count {
+        let w: u64 = rd(p, first + i)
+        let atom: u32 = vm->unit_atom(u, low(w))
+        if high(w) == syntax::DECLARE_FUNCTION {
+            try vm->check_global_function(mut host, atom)
+        } else if high(w) == syntax::DECLARE_VAR {
+            let known: bool = vm->own_slot(vm.globals, Key.atom(atom)).at != 0
+            if !known && (vm.w(vm.globals) & O_NOT_EXTENSIBLE) != 0 {
+                return vm->throw_type(
+                    "Cannot define global variable '${vm.utf8_of(atom)}', object is not extensible",
+                )
+            }
+        }
+    }
+    for i in 0..<count {
+        let w: u64 = rd(p, first + i)
+        let atom: u32 = vm->unit_atom(u, low(w))
+        if high(w) == syntax::DECLARE_LET {
+            vm->add_slot(vm.lexicals, atom, BITS_HOLE, WRITABLE)
+        } else if high(w) == syntax::DECLARE_CONST {
+            vm->add_slot(vm.lexicals, atom, BITS_HOLE, 0)
+        } else if high(w) == syntax::DECLARE_VAR {
+            try vm->declare_global_var(mut host, atom, eval)
+        }
+    }
+}
+
+// `CanDeclareGlobalFunction`, or its TypeError.
+fn (vm: mut Vm)->check_global_function(host: mut Host, atom: u32) !Thrown {
+    let there: ?Property = try vm->own_property(mut host, vm.global(), Key.atom(atom))
+    let fine: bool
+    if there == null {
+        fine = (vm.w(vm.globals) & O_NOT_EXTENSIBLE) == 0
+    } else {
+        fine = (
+            (there.attributes & CONFIGURABLE) != 0
+            || (
+                !there.is_accessor()
+                && (there.attributes & (WRITABLE | ENUMERABLE)) == (WRITABLE | ENUMERABLE)
+            )
+        )
+    }
+    if !fine {
+        return vm->throw_type("Identifier '${vm.utf8_of(atom)}' has already been declared")
+    }
+}
+
+fn (vm: mut Vm)->declare_global_var(host: mut Host, atom: u32, deletable: bool) !Thrown {
+    let key: Key = Key.atom(atom)
+    let there: ?Property = try vm->own_property(mut host, vm.global(), key)
+    if there != null {
+        return
+    }
+    if (vm.w(vm.globals) & O_NOT_EXTENSIBLE) != 0 {
+        return vm->throw_type(
+            "Cannot define property ${vm.utf8_of(atom)}, object is not extensible",
+        )
+    }
+    let attributes: u32
+    if deletable {
+        attributes = PLAIN
+    } else {
+        attributes = WRITABLE | ENUMERABLE
+    }
+    vm->put_property(vm.globals, key, BITS_UNDEFINED, attributes)
+}
+
+fn (vm: mut Vm)->define_global_function(
+    host: mut Host,
+    atom: u32,
+    f: Value,
+    deletable: bool,
+) !Thrown {
+    let key: Key = Key.atom(atom)
+    let there: ?Property = try vm->own_property(mut host, vm.global(), key)
+    var change = PropertyChange{ value: f, .. }
+    if there == null || (there.attributes & CONFIGURABLE) != 0 {
+        change.writable = true
+        change.enumerable = true
+        change.configurable = deletable
+    }
+    if !try vm->define_property(mut host, vm.global(), key, change) {
+        return vm->throw_type("Cannot redefine property: ${vm.utf8_of(atom)}")
+    }
+    try vm->set_value(mut host, vm.global(), key, f, false)
+}
+
+// Compiling a text takes a while too: 16 characters count as a turn of a loop.
+fn (vm: mut Vm)->count_source(length: usize) {
+    vm->hurry(u32(length / 16))
+}
+
+// Runs source text as global code, as indirect `eval`, which is what it is without a `url`.
+pub fn (vm: mut Vm)->evaluate(host: mut Host, source: String, url: String) Value!Thrown {
+    let around = syntax::Surroundings{ .. }
+    let name: String
+    if url.len() == 0 {
+        name = NO_URL
+    } else {
+        name = url.clone()
+    }
+    vm->count_source(source.len())
+    let code: Code!SyntaxError = syntax::compile_eval(source, name, around)
+    if code.error != null {
+        return vm->throw_compile(code.error)
+    }
+    let u: u32 = vm->add_unit(code)
+    if name == NO_URL {
+        vm->note_origin(u)
+    }
+    try vm->declare_globals(mut host, u, true)
+    return try vm->run_unit(mut host, u, 0, 0)
+}
+
+// The code of unit `u` was text in the function that runs.
+fn (vm: mut Vm)->note_origin(u: u32) {
+    if vm.fp != 0 {
+        let info: u32 = vm.running_info()
+        vm.files[usize(u)].origin = info
+        vm.files[usize(u)].origin_place = vm.pc - 1 - low(vm.w(info + 5))
+    }
+}
+
+fn (vm: mut Vm)->throw_compile(e: SyntaxError) Thrown {
+    return vm->throw_syntax(e.message)
+}
+
+// What the call of `eval` says about the place where it stands: the high half of its word.
+
+const EVAL_NEW_TARGET: u32 = 1
+
+const EVAL_SUPER_PROPERTY: u32 = 2
+
+const EVAL_SUPER_CALL: u32 = 4
+
+const EVAL_FIELD: u32 = 8
+
+// `eval(…)`: when that is the `eval` it seems to be, the code sees the variables around it.
+fn (vm: mut Vm)->call_eval(host: mut Host, i: u64) !Thrown {
+    let more: u64 = vm->next_word()
+    let at: u32 = vm.fp + rb(i) + FRAME_HEAD
+    let count: u32
+    if (rx(i) & 2) != 0 {
+        count = try vm->spread_arguments(at)
+    } else {
+        count = rc(i)
+    }
+    if vm.on_stack(at).bits != vm.intrinsic(Intrinsic.Eval).bits {
+        try vm->call_laid_out(mut host, at, count, false, ra(i))
+        return
+    }
+    if count == 0 {
+        vm->set_register(ra(i), UNDEFINED)
+        return
+    }
+    let source: Value = vm.on_stack(at + 2)
+    if !source.is_string() {
+        vm->set_register(ra(i), source)
+        return
+    }
+    let scope: u32 = vm.scope_in(vm.fp, low(more))
+    let context: u32 = high(more)
+    let around = syntax::Surroundings{
+        direct: true,
+        strict: (rx(i) & 1) != 0,
+        new_target: (context & EVAL_NEW_TARGET) != 0,
+        super_property: (context & EVAL_SUPER_PROPERTY) != 0,
+        super_call: (context & EVAL_SUPER_CALL) != 0,
+        in_field: (context & EVAL_FIELD) != 0,
+        private_names: vm.private_names_around(scope),
+    }
+    vm->count_source(usize(vm.string_length(source)))
+    let code: Code!SyntaxError = syntax::compile_eval(vm.utf8_of(source.cell()), NO_URL, around)
+    if code.error != null {
+        return vm->throw_compile(code.error)
+    }
+    let u: u32 = vm->add_unit(code)
+    vm->note_origin(u)
+    let home: u32 = low(vm.w(vm.on_stack(vm.fp).cell() + 3))
+    let info: u32 = vm->info_of(u, 0)
+    let f: u32 = vm->new_closure(info, scope, home)
+    let s: Ptr<u64> = vm.stack->at()
+    wr(s, at, Value.object_at(f).bits)
+    if vm.register(1).is_hole() {
+        wr(s, at + 1, BITS_UNDEFINED)
+    } else {
+        wr(s, at + 1, vm.register(1).bits)
+    }
+    try vm->enter(mut host, at, 0, 0, ra(i))
+}
+
+fn (vm: Vm).private_names_around(scope: u32) List<String> {
+    var out = List<String>.new()
+    var c: u32 = scope
+    for c != 0 {
+        let names: u32 = high(vm.w(c + 1))
+        if names != 0 {
+            for i in 1..<high(vm.w(names)) {
+                let name: String = vm.utf8_of(low(vm.w(names + 1 + i)))
+                if name.starts_with("#") {
+                    out->push(own name)
+                }
+            }
+        }
+        c = low(vm.w(c + 1))
+    }
+    return out
+}
+
+// `CreateDynamicFunction`: what the constructors of functions do with the text of the parameters
+// and of the body.
+pub fn (vm: mut Vm)->make_function(
+    host: mut Host,
+    kind: FunctionKind,
+    parameters: String,
+    body: String,
+    new_target: Value,
+) Value!Thrown {
+    let head: String
+    let fallback: Intrinsic
+    match kind {
+        FunctionKind.Normal => {
+            head = "function"
+            fallback = Intrinsic.FunctionPrototype
+        }
+        FunctionKind.Generator => {
+            head = "function*"
+            fallback = Intrinsic.GeneratorFunctionPrototype
+        }
+        FunctionKind.Async => {
+            head = "async function"
+            fallback = Intrinsic.AsyncFunctionPrototype
+        }
+        FunctionKind.AsyncGenerator => {
+            head = "async function*"
+            fallback = Intrinsic.AsyncGeneratorFunctionPrototype
+        }
+    }
+    if parameters.len() > 0 {
+        // They must be parameters without the body too.
+        let alone: String = "${head} anonymous(${parameters}\n) {\n}"
+        let checked: Code!SyntaxError = syntax::compile_function(alone, NO_URL)
+        if checked.error != null {
+            return vm->throw_compile(checked.error)
+        }
+    }
+    let text: String = "${head} anonymous(${parameters}\n) {\n${body}\n}"
+    vm->count_source(text.len())
+    let code: Code!SyntaxError = syntax::compile_function(text, NO_URL)
+    if code.error != null {
+        return vm->throw_compile(code.error)
+    }
+    let proto: Value = try vm->prototype_for(mut host, new_target, fallback)
+    let u: u32 = vm->add_unit(code)
+    vm->note_origin(u)
+    let f: Value = try vm->run_unit(mut host, u, 0, 0)
+    if vm.shape_proto(high(vm.w(f.cell()))) != proto.cell() {
+        vm->change_prototype(f.cell(), proto.cell())
+    }
+    return f
+}
+
+// Ends all JavaScript of the realm: what runs stops with `Thrown.Terminated`.
+pub fn (vm: mut Vm)->terminate() {
+    vm.terminated = true
+    vm.loops = 0
+}
+
+// Whether it was ended: nothing of the realm runs any more.
+pub fn (vm: Vm).is_terminated() bool {
+    return vm.terminated
+}

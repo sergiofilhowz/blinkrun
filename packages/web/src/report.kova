@@ -1,0 +1,426 @@
+import jsvm
+import jsvm::syntax
+import std::mem
+
+// Errors that nobody caught, and what the console hears.
+
+// A place in a source text; lines and columns count from 1.
+pub struct SourcePlace {
+    pub url: String,
+    pub line: u32,
+    pub column: u32,
+}
+
+// The place in the first line of a stack trace that has one: `    at f (url:line:column)`.
+pub fn stack_place(stack: String, skip: u32) SourcePlace {
+    var left: u32 = skip
+    for line in stack.split("\n") {
+        if !line.starts_with("    at ") {
+            continue
+        }
+        if left > 0 {
+            left -= 1
+            continue
+        }
+        var text: String = line[7..].clone()
+        let open: ?usize = text.index_of("(")
+        if open != null && text.ends_with(")") {
+            text = text[(open + 1)..<(text.len() - 1)].clone()
+        }
+        let place: ?SourcePlace = split_place(text)
+        if place != null {
+            return place
+        }
+    }
+    return SourcePlace{ url: "", line: 0, column: 0 }
+}
+
+fn split_place(text: String) ?SourcePlace {
+    let last: ?usize = text.last_index_of(":")
+    if last == null {
+        return null
+    }
+    let column: ?u32 = u32.parse(text[(last + 1)..])
+    let before: ?usize = text[..<last].last_index_of(":")
+    if column == null || before == null {
+        return null
+    }
+    let line: ?u32 = u32.parse(text[(before + 1)..<last])
+    if line == null {
+        return null
+    }
+    let url: String = text[..<before]
+    // Code that came as text: `eval`, or a script that no file brought.
+    if url == "<anonymous>" || url.ends_with(", <anonymous>") {
+        return SourcePlace{ url: "", line: line, column: column }
+    }
+    return SourcePlace{ url: url.clone(), line: line, column: column }
+}
+
+// Tells the page and the outside of an exception that left all JavaScript.
+pub fn (p: mut Page)->report_thrown(vm: mut jsvm::Vm, thrown: jsvm::Thrown) {
+    p->report_thrown_from(mut vm, thrown, "")
+}
+
+// `script` is the script that ran, if one did.
+fn (p: mut Page)->report_thrown_from(vm: mut jsvm::Vm, thrown: jsvm::Thrown, script: String) {
+    if thrown == jsvm::Thrown.Terminated {
+        return
+    }
+    // An error tells where it was made, any other value where it was thrown last.
+    let thrown_at: ?jsvm::Place = vm.thrown_place()
+    let value: jsvm::Value = vm->take_exception()
+    var place: SourcePlace = SourcePlace{ url: "", line: 0, column: 0 }
+    if vm.host_class(value) != CLASS_DOM_EXCEPTION {
+        place = stack_place(p->text_of(mut vm, value, "stack"), 0)
+    }
+    if place.line == 0 && thrown_at != null {
+        place = SourcePlace{
+            url: thrown_at.url.clone(),
+            line: thrown_at.line,
+            column: thrown_at.column,
+        }
+    }
+    if place.line == 0 && thrown_at == null && script != "" {
+        // It never began: a name that it declares is taken.
+        place = SourcePlace{ url: script.clone(), line: 1, column: 1 }
+    }
+    let broken: ?BrokenImport = p.data.scope.broken
+    if broken != null && broken.thrown == value {
+        place = broken.place.clone()
+    }
+    p->report_exception_at(mut vm, value, place)
+}
+
+// The same for what a callback threw: the window it belongs to hears of it.
+fn (p: mut Page)->report_thrown_by(vm: mut jsvm::Vm, callback: jsvm::Value, thrown: jsvm::Thrown) {
+    let name: ?RemoteName = p.remote_name(vm, callback)
+    if name == null || thrown == jsvm::Thrown.Terminated || !p.sees_into(name.frame) {
+        p->report_thrown(mut vm, thrown)
+        return
+    }
+    let value: jsvm::Value = vm->take_exception()
+    var ask = RemoteAsk{
+        what: ASK_REPORT,
+        name: RemoteName{ frame: name.frame, realm: 0, number: 0 },
+        given: List<Passed>.new(),
+        property: null,
+    }
+    ask.given->push(p->pass_out(mut vm, value))
+    let done: RemoteAnswer!jsvm::Thrown = p->ask_realm(mut vm, name.frame, ask)
+    if done.error != null {
+        p->report_thrown(mut vm, done.error)
+    }
+}
+
+pub fn (p: mut Page)->report_exception(vm: mut jsvm::Vm, value: jsvm::Value) {
+    let stack: String = p->text_of(mut vm, value, "stack")
+    p->report_exception_at(mut vm, value, stack_place(stack, 0))
+}
+
+// What a module threw while it ran. That is a promise that nobody hears, so a value that is no
+// error is shown as it is, without its `toString`, and stands nowhere in the page.
+fn (p: mut Page)->report_module(vm: mut jsvm::Vm, value: jsvm::Value) {
+    if value.is_object() && vm.is_error(value) {
+        p->report_exception(mut vm, value)
+        return
+    }
+    if vm.host_class(value) == CLASS_DOM_EXCEPTION {
+        // Its name and message are the page's to tell, not the engine's.
+        let stack: String = p->text_of(mut vm, value, "stack")
+        p->report_error_at(mut vm, value, "Uncaught ", stack_place(stack, 0))
+        return
+    }
+    let shown: String
+    if value.is_object() {
+        shown = p.shown_value(vm, value)
+    } else {
+        shown = p->exception_text(mut vm, value)
+    }
+    let place = SourcePlace{ url: p.url.clone(), line: 0, column: 0 }
+    p->report_error_at(mut vm, value, "Uncaught ${shown}", place)
+}
+
+fn (p: mut Page)->report_exception_at(vm: mut jsvm::Vm, value: jsvm::Value, place: SourcePlace) {
+    let message: String = "Uncaught ${p->exception_text(mut vm, value)}"
+    p->report_error_at(mut vm, value, message, place)
+}
+
+// The exception of a text that doesn't compile. Its place is only known to who reports it:
+// `SourcePlace`. The stack is that of the script that brought the text.
+pub fn (_: mut Page)->syntax_error_value(
+    vm: mut jsvm::Vm,
+    failure: syntax::SyntaxError,
+) jsvm::Value {
+    return vm->error(jsvm::ErrorKind.Syntax, failure.message)
+}
+
+// A script that doesn't compile.
+pub fn (p: mut Page)->report_syntax_error(
+    vm: mut jsvm::Vm,
+    failure: syntax::SyntaxError,
+    url: String,
+) {
+    let value: jsvm::Value = p->syntax_error_value(mut vm, failure)
+    let place = SourcePlace{ url: url.clone(), line: failure.line, column: failure.column }
+    p->report_error_at(mut vm, value, "Uncaught SyntaxError: ${failure.message}", place)
+}
+
+fn (p: mut Page)->report_error_at(
+    vm: mut jsvm::Vm,
+    value: jsvm::Value,
+    message: String,
+    place: SourcePlace,
+) {
+    p->report_error_as(mut vm, value, value, message, place)
+}
+
+// `told` is what the outside hears of, for errors that no script threw; null: it heard already.
+fn (p: mut Page)->report_error_as(
+    vm: mut jsvm::Vm,
+    value: jsvm::Value,
+    told: ?jsvm::Value,
+    message: String,
+    place: SourcePlace,
+) {
+    if p.scripts.muted.contains(place.url) {
+        // What went wrong in a file that this page may not read is for the outside only.
+        let nowhere = SourcePlace{ url: "", line: 0, column: 0 }
+        p->report_error_as(mut vm, jsvm::NULL, told, "Script error.", nowhere)
+        return
+    }
+    let stopped: bool
+    // What a handler of errors throws is told to the outside only.
+    if !p.rejections.reporting && p.listeners.count(p.names.failed) > 0 {
+        p.rejections.reporting = true
+        let e: u32 = p->make_error_event(value, message, place)
+        // It is told within the code that failed: microtasks run after that and not after each
+        // listener, where an error of theirs would be one of a handler.
+        p.running += 1
+        stopped = !p->dispatch(mut vm, e, WINDOW_TARGET)
+        p.running -= 1
+        p.rejections.reporting = false
+    } else {
+        stopped = false
+    }
+    if stopped {
+        return
+    }
+    if told != null {
+        p.told->push(told)
+        p.events->push(PageEvent.Thrown{ frame: p.frame, value: told })
+    }
+    if p.is_worker() {
+        // What a worker doesn't deal with goes to the object that stands for it, and on from there.
+        p->send_fault(
+            Fault{
+                message: message.clone(),
+                url: place.url.clone(),
+                line: place.line,
+                column: place.column,
+            },
+        )
+    }
+}
+
+// The `error` event for something that was thrown.
+fn (p: mut Page)->make_error_event(value: jsvm::Value, message: String, place: SourcePlace) u32 {
+    let e: u32 = p->make_event(
+        CLASS_ERROR_EVENT,
+        p.names.failed,
+        EventFlags{ bubbles: false, cancelable: true, composed: false },
+    )
+    let state: mut EventState = mut p.dom_events->at(e)
+    state.trusted = true
+    state.text = message.clone()
+    state.text2 = place.url.clone()
+    state.number = f64(place.line)
+    state.number2 = f64(place.column)
+    state.value = value
+    return e
+}
+
+// A property as text, "" when it is no string or reading it throws.
+pub fn (p: mut Page)->text_of(vm: mut jsvm::Vm, value: jsvm::Value, name: String) String {
+    if !value.is_object() {
+        return ""
+    }
+    let got: jsvm::Value!jsvm::Thrown = vm->get_named(mut p, value, name)
+    if got.error != null {
+        vm->take_exception()
+        return ""
+    }
+    if !got.is_string() {
+        return ""
+    }
+    return vm.text(got)
+}
+
+// How an exception reads after "Uncaught ".
+fn (p: mut Page)->exception_text(vm: mut jsvm::Vm, value: jsvm::Value) String {
+    if value.is_object() {
+        let is_exception: bool = vm.host_class(value) == CLASS_DOM_EXCEPTION
+        if !vm.is_error(value) && !is_exception {
+            let shown: String!jsvm::Thrown = vm->to_text(mut p, value)
+            if shown.error != null {
+                vm->take_exception()
+                return "exception"
+            }
+            return shown
+        }
+        let name: String = p->text_of(mut vm, value, "name")
+        let message: String = p->text_of(mut vm, value, "message")
+        if message == "" {
+            return name
+        }
+        if name == "" {
+            return message
+        }
+        return "${name}: ${message}"
+    }
+    let text: String!jsvm::Thrown = vm->to_text(mut p, value)
+    if text.error != null {
+        // Only a symbol has none.
+        vm->take_exception()
+        return p->describe_value(mut vm, value)
+    }
+    return text
+}
+
+// ---- rejections --------------------------------------------------------------------------------
+
+struct Rejection {
+    promise: jsvm::Value,
+    reason: jsvm::Value,
+}
+
+// Promises rejected without a handler.
+pub struct Rejections {
+    // Rejected since the last report.
+    fresh: List<Rejection>,
+    // Reported, and still without a handler.
+    told: List<jsvm::Value>,
+    // Those of them that the collector has met.
+    alive: List<jsvm::Value>,
+    // Those of `told` that got one.
+    handled: List<Rejection>,
+    posted: bool,
+    // Whether an `error` event is under way.
+    reporting: bool,
+}
+
+pub fn Rejections.new() Rejections {
+    return Rejections{
+        fresh: List<Rejection>.new(),
+        told: List<jsvm::Value>.new(),
+        alive: List<jsvm::Value>.new(),
+        handled: List<Rejection>.new(),
+        posted: false,
+        reporting: false,
+    }
+}
+
+pub fn (p: mut Page)->rejection(
+    _: mut jsvm::Vm,
+    promise: jsvm::Value,
+    reason: jsvm::Value,
+    handled: bool,
+) {
+    let r: mut Rejections = mut p.rejections
+    if !handled {
+        r.fresh->push(Rejection{ promise: promise, reason: reason })
+        return
+    }
+    let at: ?usize = r.fresh.index_where(fn(x: Rejection) bool {
+        return x.promise == promise
+    })
+    if at != null {
+        r.fresh->remove_at(at)
+        return
+    }
+    let told: ?usize = r.told.index_of(promise)
+    if told != null {
+        r.told->remove_at(told)
+        r.handled->push(Rejection{ promise: promise, reason: reason })
+        if !r.posted {
+            r.posted = true
+            p->post(STEP_REJECTIONS, 0, 0, jsvm::UNDEFINED)
+        }
+    }
+}
+
+fn (p: mut Page)->report_rejections(vm: mut jsvm::Vm) {
+    p.rejections.posted = false
+    let fresh: List<Rejection> = mem::replace(mut p.rejections.fresh, List<Rejection>.new())
+    for it in fresh {
+        if p->is_muted(mut vm, it.reason) {
+            p.told->push(it.reason)
+            p.events->push(PageEvent.Thrown{ frame: p.frame, value: it.reason })
+            continue
+        }
+        let cancelable = EventFlags{ bubbles: false, cancelable: true, composed: false }
+        let went: bool = p->fire_rejection(mut vm, p.names.unhandledrejection, it, cancelable)
+        if went {
+            p.told->push(it.reason)
+            p.events->push(PageEvent.Thrown{ frame: p.frame, value: it.reason })
+        }
+        p.rejections.told->push(it.promise)
+    }
+    let handled: List<Rejection> = mem::replace(mut p.rejections.handled, List<Rejection>.new())
+    for it in handled {
+        p->fire_rejection(mut vm, p.names.rejectionhandled, it, EVENT_PLAIN)
+    }
+}
+
+// Whether an error began in a file that this page may not read.
+fn (p: mut Page)->is_muted(vm: mut jsvm::Vm, reason: jsvm::Value) bool {
+    if p.scripts.muted.len() == 0 || !vm.is_error(reason) {
+        return false
+    }
+    let place: SourcePlace = stack_place(p->text_of(mut vm, reason, "stack"), 0)
+    return p.scripts.muted.contains(place.url)
+}
+
+fn (p: mut Page)->fire_rejection(
+    vm: mut jsvm::Vm,
+    kind: u32,
+    it: Rejection,
+    flags: EventFlags,
+) bool {
+    if p.listeners.count(kind) == 0 {
+        return true
+    }
+    let e: u32 = p->make_event(CLASS_PROMISE_REJECTION_EVENT, kind, flags)
+    let state: mut EventState = mut p.dom_events->at(e)
+    state.trusted = true
+    state.value = it.promise
+    state.value2 = it.reason
+    return p->dispatch(mut vm, e, WINDOW_TARGET)
+}
+
+fn (r: Rejections).mark(marker: mut jsvm::Marker) {
+    for it in r.fresh {
+        marker->mark(it.promise)
+        marker->mark(it.reason)
+    }
+    for it in r.handled {
+        marker->mark(it.promise)
+        marker->mark(it.reason)
+    }
+}
+
+// The collector asks again until nothing new is found: its last question has it all.
+fn (r: mut Rejections)->note_alive(marker: jsvm::Marker) {
+    r.alive->clear()
+    for promise in r.told {
+        if marker.is_marked(promise) {
+            r.alive->push(promise)
+        }
+    }
+}
+
+// Forgets told promises that nobody held: no handler could come to them.
+fn (r: mut Rejections)->forget_dead() {
+    mem::swap(mut r.told, mut r.alive)
+    r.alive->clear()
+}

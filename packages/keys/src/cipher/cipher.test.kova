@@ -1,0 +1,85 @@
+import std
+import std::fs
+import std::hex
+import std::testing
+
+fn from_hex(text: String) List<u8>!std::DecodeError {
+    if text == "-" {
+        return List<u8>.new()
+    }
+    return try hex::decode(text)
+}
+
+test "what OpenSSL answers, both ways" (io: std::Io) {
+    var file = try fs::FileReader.open("testdata/vectors.txt", io)
+    let text: String = try file->read_all(1_000_000, io)
+    var count: usize = 0
+    for line in text.lines() {
+        var words = List<String>.new()
+        for word in line.words() {
+            words->push(word.clone())
+        }
+        let k: Aes = try Aes.new(try from_hex(words[1]))
+        let aad: List<u8> = try from_hex(words[3])
+        let number: usize = usize.parse(words[4]) ?? 0
+        let data: List<u8> = try from_hex(words[5])
+        let want: List<u8> = try from_hex(words[6])
+        let got: List<u8>
+        let back: List<u8>
+        match words[0] {
+            "cbc" => {
+                let iv: List<u8> = try from_hex(words[2])
+                got = try k.encrypt_blocks(iv, data, number == 1)
+                back = try k.decrypt_blocks(iv, got, number == 1)
+            }
+            "ecb" => {
+                got = try k.encrypt_blocks(null, data, true)
+                back = try k.decrypt_blocks(null, got, true)
+            }
+            "ctr" => {
+                let iv: List<u8> = try from_hex(words[2])
+                got = try k.counter(iv, 128, data)
+                back = try k.counter(iv, 128, got)
+            }
+            "wrap" => {
+                got = try k.wrap(data)
+                back = try k.unwrap(got)
+            }
+            _ => {
+                let iv: List<u8> = try from_hex(words[2])
+                got = try k.seal(iv, aad, data, number)
+                back = try k.open(iv, aad, got, number)
+                var broken: List<u8> = got.clone()
+                broken[0] ^= 1
+                testing::expect(k.open(iv, aad, broken, number).error == CipherError.BadTag)
+            }
+        }
+        // The whole line shows which case it was.
+        words[6] = hex::encode(got)
+        testing::expect(got == want || words.join(" ") == line)
+        testing::expect(back == data)
+        count += 1
+    }
+    testing::expect(count > 150)
+}
+
+test "a short counter wraps within its bits" {
+    let k: Aes = try Aes.new(List<u8>.filled(16, 7))
+    let start: List<u8> = List<u8>.filled(16, 0xFF)
+    let zeros: List<u8> = List<u8>.filled(32, 0)
+    let out: List<u8> = try k.counter(start, 5, zeros)
+    var second: List<u8> = start.clone()
+    second[15] = 0xE0
+    testing::expect(out[16..] == try k.counter(second, 5, zeros[..<16]))
+}
+
+test "what is wrong has its own error" {
+    testing::expect(Aes.new([1, 2, 3]).error == CipherError.BadKey)
+    let k: Aes = try Aes.new(List<u8>.filled(16, 7))
+    let iv: List<u8> = List<u8>.filled(16, 0)
+    testing::expect(k.encrypt_blocks([1], [1], true).error == CipherError.BadIv)
+    testing::expect(k.encrypt_blocks(iv, [1], false).error == CipherError.BadLength)
+    let sealed: List<u8> = try k.encrypt_blocks(iv, List<u8>.filled(16, 0x20), false)
+    testing::expect(k.decrypt_blocks(iv, sealed, true).error == CipherError.BadPadding)
+    testing::expect(k.decrypt_blocks(iv, [1, 2], true).error == CipherError.BadLength)
+}

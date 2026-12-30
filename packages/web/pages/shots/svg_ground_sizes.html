@@ -1,0 +1,27 @@
+<!doctype html><!-- shot {"width": 620, "height": 560} -->
+<style>body{margin:0}div{position:absolute;box-sizing:border-box}</style>
+<body><script>
+// SVG images as grounds, masks and borders, in rooms of other proportions than their own: laid out in the size of the tile.
+const shapes = '<rect width="100" height="60" fill="#c33"/><rect x="20" y="20" width="40" height="20" fill="#246"/></svg>'
+const start = '<svg xmlns="http://www.w3.org/2000/svg"'
+const kinds = [
+  ' width="100" height="60" viewBox="0 0 100 60">', ' width="100" height="60">', ' viewBox="0 0 100 60">',
+  ' width="50" viewBox="0 0 100 60">', ' viewBox="0 0 100 60" preserveAspectRatio="none">', ' height="30" viewBox="0 0 100 60" preserveAspectRatio="none">',
+]
+const rooms = [
+  [80, 60, 'background: URL'], [80, 60, 'background: URL 0 0 / 100% 100%'], [80, 60, 'background: URL 0 0 / contain no-repeat'],
+  [80, 60, 'background: URL 0 0 / cover'], [80, 60, 'background: URL 0 0 / 33px'], [80, 60, 'background: URL 0 0 / 33px 40px'],
+  [60, 60, 'background: #396; mask: URL 0 0 / 100% 100%'],
+]
+kinds.forEach((kind, row) => {
+  let x = 4
+  for (const [width, height, how] of rooms) {
+    const room = document.createElement('div')
+    room.style.cssText = `left:${x}px;top:${4 + row * 68}px;width:${width}px;height:${height}px;` + how.replace('URL', `url("data:image/svg+xml,${encodeURIComponent(start + kind + shapes)}")`)
+    document.body.append(room)
+    x += width + 6
+  }
+})
+document.body.insertAdjacentHTML('beforeend', '<svg width="600" height="130" style="position:absolute;left:4px;top:420px">' + kinds.map((kind, i) =>
+  `<image x="${i * 96}" width="90" height="100" href="data:image/svg+xml,${encodeURIComponent(start + kind + shapes)}"/>`).join('') + '</svg>')
+</script>

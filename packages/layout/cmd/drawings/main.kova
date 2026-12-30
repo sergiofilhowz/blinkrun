@@ -1,0 +1,266 @@
+// Compares the insides of `svg` elements with Chromium's: `getBoundingClientRect`, `getBBox`,
+// `getCTM`, `getScreenCTM` and `elementFromPoint` of every element with an id, on the pages of
+// `testdata/drawings/`.
+//
+// `<name>.txt` has Chromium's answers, one a line: `rect <id> x y w h`, `count <id> n`, `bbox`,
+// `ctm <id> a b c d e f`, `screen`, `chars <id>` with where each character starts and ends, and
+// `hit x y <id>`. `oracle/drawings.sh` writes them.
+
+import css
+import dom
+import dom::html
+import dom::names
+import gfx
+import layout
+import std
+import std::fs
+import std::math
+import std::stdout
+
+struct Styled implements layout::StyleSource {
+    engine: css::StyleEngine,
+}
+
+pub fn (s: Styled).copy_of(within: u32, user: dom::NodeId) u32 {
+    return s.engine.copy_of(within, user)
+}
+
+pub fn (s: Styled).style_in(copy: u32, node: dom::NodeId) css::StyleId {
+    return s.engine.style_in(copy, node)
+}
+
+pub fn (s: Styled).style_of(node: dom::NodeId) css::StyleId {
+    return s.engine.style_id(node)
+}
+
+pub fn (s: Styled).pseudo_of(node: dom::NodeId, which: layout::Pseudo) css::StyleId {
+    return s.engine.pseudo_id(node, which.in_css())
+}
+
+pub fn (s: Styled).style(id: css::StyleId) css::Style in s {
+    return s.engine.style_at(id)
+}
+
+pub fn (s: Styled).tables() css::StyleTables in s {
+    return s.engine.tables
+}
+
+fn main(args: []String, io: std::Io) u8!std::IoError {
+    if args.len() < 3 {
+        try stdout::print("usage: drawings <fonts> <page.html>…\n", io)
+        return 2
+    }
+    var fonts: layout::Fonts = layout::Fonts.over(try gfx::FontSystem.open([args[1]], io))
+    var bad: u32 = 0
+    for path in args[2..] {
+        let wrong: String = check(
+            try read(path, io),
+            try read("${path.trim_suffix(".html")}.txt", io),
+            mut fonts,
+        )
+        if wrong == "" {
+            try stdout::print("ok ${path}\n", io)
+        } else {
+            bad += 1
+            try stdout::print("bad ${path}\n${wrong}", io)
+        }
+    }
+    return u8(bad > 0)
+}
+
+fn read(path: String, io: std::Io) String!std::IoError {
+    var file = try fs::FileReader.open(path, io)
+    return try file->read_all(64_000_000, io)
+}
+
+fn check(page: String, answers: String, fonts: mut layout::Fonts) String {
+    var d: dom::Dom = dom::Dom.new()
+    let document: dom::NodeId = d->create_document(true)
+    html::parse(mut d, document, page, true)
+    var engine: css::StyleEngine = css::StyleEngine.new(
+        document,
+        css::Environment.desktop(800.0, 600.0, 1.0),
+    )
+    engine->load_style_elements(mut d)
+    var states: css::NodeStates = css::NodeStates.new()
+    engine->update(mut d, mut states)
+    let source = Styled{ engine: own engine }
+    var l: layout::Layout = layout::Layout.new()
+    l->update(d, document, source, layout::Contents.new(), mut fonts, 800.0, 600.0)
+    return compare(layout::Drawings{ layout: l, dom: d }, document, source, mut fonts, answers)
+}
+
+fn compare(
+    g: layout::Drawings,
+    document: dom::NodeId,
+    source: Styled,
+    fonts: mut layout::Fonts,
+    answers: String,
+) String {
+    var out = ""
+    for line in answers.lines() {
+        var words = List<String>.new()
+        for word in line.split(" ") {
+            words->push(word.clone())
+        }
+        if words[0] == "hit" {
+            let x: f64 = f64.parse(words[1]) ?? 0.0
+            let y: f64 = f64.parse(words[2]) ?? 0.0
+            let ours: String = hit_at(g, source, document, x, y)
+            // Where the box of a drawing ends is the page's matter.
+            if ours != words[3] && ours != "-" {
+                out->append("    hit ${words[1]} ${words[2]} ours ${ours} theirs ${words[3]}\n")
+            }
+            continue
+        }
+        let node: dom::NodeId = g.dom.element_by_id(document, g.dom.atoms.find(words[1]))
+        var theirs = List<f64>.new()
+        for word in words[2..] {
+            theirs->push(f64.parse(word) ?? 0.0)
+        }
+        let ours: List<f64> = answer(g, source, mut fonts, node, words[0])
+        var same: bool = ours.len() == theirs.len()
+        for i in 0..<math::min(ours.len(), theirs.len()) {
+            same = same && math::abs(ours[i] - theirs[i]) < 1.0 / 64.0
+        }
+        if !same {
+            out->append("    ${line}, ours")
+            for v in ours {
+                out->append(" ${v:.3}")
+            }
+            out->append("\n")
+        }
+    }
+    return out
+}
+
+fn answer(
+    g: layout::Drawings,
+    source: Styled,
+    fonts: mut layout::Fonts,
+    node: dom::NodeId,
+    question: String,
+) List<f64> {
+    match question {
+        "rect", "count" => {
+            var r: layout::Bounds = layout::NO_BOUNDS
+            var count: f64 = 0.0
+            if g.layout.box_of(node) != 0 {
+                r = g.layout.bounding_rect(node)
+                count = 1.0
+            } else {
+                let q: ?layout::Quad = g.quad(source, node)
+                if q != null {
+                    r = q.bounds()
+                    count = 1.0
+                }
+            }
+            if question == "count" {
+                return List<f64>.from([count])
+            }
+            return List<f64>.from([r.x, r.y, r.w, r.h])
+        }
+        "bbox" => {
+            let r: layout::Bounds = g.bbox(source, node)
+            return List<f64>.from([r.x, r.y, r.w, r.h])
+        }
+        "chars" => {
+            var out = List<f64>.new()
+            for c in g.characters(source, mut fonts, node) {
+                let m: layout::Affine = c.piece.matrix()
+                for x in [_]f32([c.from, c.to]) {
+                    let p: layout::Point = m.apply(f64(x), 0.0)
+                    out->push(p.x)
+                    out->push(p.y)
+                }
+            }
+            return out
+        }
+        "ctm" => return parts_of(g.near_matrix(source, node))
+        _ => return parts_of(g.screen_matrix(source, node))
+    }
+}
+
+fn parts_of(m: ?layout::Affine) List<f64> {
+    if m == null {
+        return List<f64>.new()
+    }
+    return List<f64>.from([m.a, m.b, m.c, m.d, m.e, m.f])
+}
+
+// From px in the border box of `b` to the window.
+fn box_matrix(l: layout::Layout, b: layout::BoxId) ?layout::Affine {
+    var quads = List<layout::Quad>.new()
+    l.append_quads(b, mut quads)
+    let geo: layout::Geometry = l.work.geo[usize(b)]
+    if quads.len() == 0 || geo.w == 0 || geo.h == 0 {
+        return null
+    }
+    let q: layout::Quad = quads[0]
+    let w: f64 = f64(geo.w) / 64.0
+    let h: f64 = f64(geo.h) / 64.0
+    return layout::Affine{
+        a: (q.p[1].x - q.p[0].x) / w,
+        b: (q.p[1].y - q.p[0].y) / w,
+        c: (q.p[3].x - q.p[0].x) / h,
+        d: (q.p[3].y - q.p[0].y) / h,
+        e: q.p[0].x,
+        f: q.p[0].y,
+    }
+}
+
+// Looks into the drawing whose border box has the point.
+fn hit_at(g: layout::Drawings, source: Styled, document: dom::NodeId, x: f64, y: f64) String {
+    // The last one is on top, and what flows over its box is hit too.
+    var n: dom::NodeId = document
+    var shown: dom::NodeId = 0
+    for n != 0 {
+        let b: layout::BoxId = g.layout.box_of(n)
+        let is_foreign: bool = b != 0 && g.layout.tree.is_island(b)
+        if is_foreign || (b != 0 && g.dom.is_element(n) && g.dom.node(n).name == names::SVG) {
+            let seen: ?layout::Affine = box_matrix(g.layout, b)
+            if seen != null {
+                let back: ?layout::Affine = seen.inverse()
+                if back != null {
+                    let p: layout::Point = back.apply(x, y)
+                    let geo: layout::Geometry = g.layout.work.geo[usize(b)]
+                    let found: dom::NodeId
+                    if is_foreign {
+                        found = 0
+                    } else {
+                        found = g.hit(source, b, p.x, p.y).element
+                    }
+                    if found != 0 {
+                        shown = found
+                    } else {
+                        // Boxes are hit by any part of a px.
+                        var x0: f64 = p.x
+                        var y0: f64 = p.y
+                        var x1: f64 = p.x
+                        var y1: f64 = p.y
+                        for q in [_]layout::Point([
+                            back.apply(x + 1.0, y),
+                            back.apply(x, y + 1.0),
+                            back.apply(x + 1.0, y + 1.0),
+                        ]) {
+                            x0 = math::min(x0, q.x)
+                            y0 = math::min(y0, q.y)
+                            x1 = math::max(x1, q.x)
+                            y1 = math::max(y1, q.y)
+                        }
+                        if (
+                            x1 > 0.0 && y1 > 0.0 && x0 < f64(geo.w) / 64.0 && y0 < f64(geo.h) / 64.0
+                        ) {
+                            shown = n
+                        }
+                    }
+                }
+            }
+        }
+        n = g.dom.next_in_tree(n, document)
+    }
+    if shown == 0 {
+        return "-"
+    }
+    return (g.dom.attribute(shown, names::ID) ?? "-").clone()
+}

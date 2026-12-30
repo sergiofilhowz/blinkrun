@@ -1,0 +1,609 @@
+import dom
+import dom::names
+import jsvm
+import play::aria
+import play::clone
+import play::selector
+import play::syntax
+import web
+
+// Playwright's web assertions: what an element, or a list of them, must be. Pure reading of a page.
+
+pub struct Expectation {
+    // `to.have.text` and the others of docs/PLAY.md.
+    pub expression: String,
+    pub is_not: bool = false,
+    pub texts: ?List<ExpectedText> = null,
+    pub number: ?f64 = null,
+    // The name of an attribute, a property, a style.
+    pub argument: String = "",
+    pub inner_text: bool = false,
+    // Of `to.be.checked`.
+    pub checked: ?bool = null,
+    pub indeterminate: bool = false,
+    // Of `to.match.aria`.
+    pub template: String = "",
+    // Of `to.have.property`.
+    pub value: ?clone::Packed = null,
+    // Look once.
+    pub once: bool = false,
+}
+
+pub struct Verdict {
+    pub matches: bool,
+    pub received: Data = Data.None,
+    // There was no element, and the assertion needs one.
+    pub missing: bool = false,
+}
+
+fn (e: Expectation).is_list() bool {
+    return e.expression == "to.have.count" || e.expression.ends_with(".array")
+}
+
+fn (e: Expectation).first_text() ?ExpectedText {
+    let texts: ?List<ExpectedText> = e.texts
+    if texts == null || texts.len() == 0 {
+        return null
+    }
+    return texts[0].clone()
+}
+
+fn (e: Expectation).judge_text(received: String) Verdict!ElementError {
+    let wanted: ?ExpectedText = e.first_text()
+    if wanted == null {
+        return broken("Unknown expect matcher: ${e.expression}")
+    }
+    let matcher: Matcher = try Matcher.of(wanted)
+    return Verdict{ matches: matcher.fits(received), received: as_text(received), .. }
+}
+
+fn (a: StateAnswer).verdict() Verdict!ElementError {
+    if a.received == NOT_CONNECTED {
+        return broken("Element is not connected")
+    }
+    return Verdict{ matches: a.matches, received: as_text(a.received), .. }
+}
+
+fn said(matches: bool, received: String) Verdict {
+    return Verdict{ matches: matches, received: as_text(received), .. }
+}
+
+// No element was found.
+fn (e: Expectation).judge_nothing() Verdict {
+    match e.expression {
+        "to.be.hidden", "to.be.detached" => {
+            if !e.is_not {
+                return Verdict{ matches: true, .. }
+            }
+        }
+        "to.be.visible", "to.be.attached", "to.be.in.viewport" => {
+            if e.is_not {
+                return Verdict{ matches: false, .. }
+            }
+        }
+        _ => {}
+    }
+    return Verdict{ matches: e.is_not, missing: true, .. }
+}
+
+// The answer for one element; null for what only the page's own script can tell.
+fn (e: Expectation).judge(
+    look: web::Look,
+    engine: mut selector::Engine,
+    node: u32,
+) ?Verdict!ElementError {
+    let d: dom::Dom = look.tree()
+    match e.expression {
+        "to.have.attribute" => {
+            let name: dom::Atom = d.atoms.find(syntax::lower_case(e.argument))
+            if name != 0 && d.has_attribute(node, name) {
+                return said(true, "attribute present")
+            }
+            return said(false, "attribute not present")
+        }
+        "to.be.checked" => {
+            if e.indeterminate {
+                if e.checked != null {
+                    return broken("Can't assert indeterminate and checked at the same time")
+                }
+                let answer: StateAnswer = try state_of(look, node, State.Indeterminate)
+                return try answer.verdict()
+            }
+            let state: State
+            if e.checked != null && !e.checked {
+                state = State.Unchecked
+            } else {
+                state = State.Checked
+            }
+            let answer: StateAnswer = try state_of(look, node, state)
+            return try answer.verdict()
+        }
+        "to.be.disabled", "to.be.enabled", "to.be.editable", "to.be.visible", "to.be.hidden" => {
+            let state: State = State.parse(e.expression["to.be.".len()..]) ?? State.Visible
+            let answer: StateAnswer = try state_of(look, node, state)
+            return try answer.verdict()
+        }
+        "to.be.readonly" => {
+            let answer: StateAnswer = try state_of(look, node, State.Editable)
+            var verdict: Verdict = try answer.verdict()
+            verdict.matches = !verdict.matches
+            return verdict
+        }
+        "to.be.empty" => {
+            let tag: dom::Atom = d.node(node).name
+            let is_empty: bool
+            if tag == aria::TAG_INPUT || tag == aria::TAG_TEXTAREA {
+                is_empty = look.value(node) == ""
+            } else {
+                is_empty = syntax::trim_text(d.text_content(node)) == ""
+            }
+            if is_empty {
+                return said(true, "empty")
+            }
+            return said(false, "notEmpty")
+        }
+        // A page of a test always has the window's focus.
+        "to.be.focused" => {
+            if look.focused() == node {
+                return said(true, "focused")
+            }
+            return said(false, "inactive")
+        }
+        "to.be.attached" => return said(true, "attached")
+        "to.be.detached" => return said(false, "attached")
+        "to.have.values" => {
+            let select: u32 = retarget(look, node, Aim.FollowLabel)
+            if (
+                select == 0
+                || d.node(select).name != aria::TAG_SELECT
+                || !d.has_attribute(select, names::MULTIPLE)
+            ) {
+                return broken("Not a select element with a multiple attribute")
+            }
+            var chosen = List<String>.new()
+            for option in aria::options_of(d, select) {
+                if look.selected(option) {
+                    chosen->push(look.value(option))
+                }
+            }
+            let none = List<ExpectedText>.new()
+            let wanted: List<ExpectedText> = e.texts ?? none
+            var matches: bool = chosen.len() == wanted.len()
+            if matches {
+                for i in 0..<chosen.len() {
+                    let matcher: Matcher = try Matcher.of(wanted[i])
+                    matches = matches && matcher.fits(chosen[i])
+                }
+            }
+            return Verdict{ matches: matches, received: as_texts(chosen), .. }
+        }
+        "to.match.aria" => {
+            let template: selector::Template!syntax::SelectorError = selector::Template.parse(
+                e.template,
+            )
+            if template.error != null {
+                return broken(template.error.message)
+            }
+            var refs = selector::AriaRefs.new("")
+            let tree: selector::AriaNode = engine->aria_tree(
+                look,
+                node,
+                selector::SnapshotMode.Expect,
+                mut refs,
+            )
+            var received = Record.new()
+            received->text("raw", tree.to_yaml(look, selector::SnapshotMode.Expect))
+            received->text("regex", tree.to_yaml(look, selector::SnapshotMode.Codegen))
+            return Verdict{ matches: template.is_in(tree), received: received->data(), .. }
+        }
+        "to.have.attribute.value" => {
+            let name: dom::Atom = d.atoms.find(syntax::lower_case(e.argument))
+            if name == 0 || !d.has_attribute(node, name) {
+                return Verdict{ matches: false, received: Data.Null, .. }
+            }
+            return try e.judge_text(d.attribute(node, name) ?? "")
+        }
+        "to.have.class", "to.contain.class" => {
+            let written: String = d.attribute(node, names::CLASS) ?? ""
+            let wanted: ?ExpectedText = e.first_text()
+            if wanted == null {
+                return broken("Expected text is not provided for ${e.expression}")
+            }
+            let matcher: Matcher = try Matcher.of(wanted)
+            let is_partial: bool = e.expression == "to.contain.class"
+            return Verdict{
+                matches: try matcher.fits_class_list(written, is_partial),
+                received: as_text(written),
+                ..
+            }
+        }
+        "to.have.id" => return try e.judge_text(d.attribute(node, names::ID) ?? "")
+        "to.have.text" => {
+            if e.inner_text {
+                return null
+            }
+            var shown: String = ""
+            selector::append_full_text(look, node, mut shown)
+            return try e.judge_text(shown)
+        }
+        "to.have.accessible.name" => {
+            return try e.judge_text(engine.aria->name_of(look, node, false))
+        }
+        "to.have.accessible.description" => {
+            return try e.judge_text(engine.aria->description_of(look, node, false))
+        }
+        "to.have.accessible.error.message" => {
+            return try e.judge_text(engine.aria->error_message_of(look, node))
+        }
+        "to.have.role" => {
+            let role: ?aria::Role = aria::role_of(d, node)
+            if role == null {
+                return try e.judge_text("")
+            }
+            return try e.judge_text(role.text())
+        }
+        "to.have.value" => {
+            let field: u32 = retarget(look, node, Aim.FollowLabel)
+            if field == 0 || !is_field(d, field) {
+                return broken("Not an input element")
+            }
+            return try e.judge_text(look.value(field))
+        }
+        _ => return null
+    }
+}
+
+// A class attribute as `classList.toString()` gives it, which is the attribute's own text.
+fn (m: Matcher).fits_class_list(written: String, is_partial: bool) bool!ElementError {
+    if !is_partial {
+        return m.fits(written)
+    }
+    return try m.fits_classes(classes_of(written), true)
+}
+
+// The answer for a list. `shown` is the text of each element, or its classes.
+fn (e: Expectation).judge_list(shown: []String) Verdict!ElementError {
+    if e.expression == "to.have.count" {
+        let n: f64 = f64(shown.len())
+        return Verdict{ matches: e.number == n, received: Data.Number{ n: n }, .. }
+    }
+    let wanted: ?List<ExpectedText> = e.texts
+    if wanted == null {
+        return broken("Expected text is not provided for ${e.expression}")
+    }
+    let is_class: bool = (
+        e.expression == "to.have.class.array" || e.expression == "to.contain.class.array"
+    )
+    if shown.len() != wanted.len() && e.expression != "to.contain.text.array" {
+        return Verdict{ matches: false, received: as_texts(shown), .. }
+    }
+    var at: usize = 0
+    for one in shown {
+        if at == wanted.len() {
+            break
+        }
+        let matcher: Matcher = try Matcher.of(wanted[at])
+        let fits: bool
+        if is_class {
+            fits = try matcher.fits_class_list(one, e.expression == "to.contain.class.array")
+        } else {
+            fits = matcher.fits(one)
+        }
+        if fits {
+            at += 1
+        }
+    }
+    return Verdict{ matches: at == wanted.len(), received: as_texts(shown), .. }
+}
+
+// The text in `unexpected value "…"`; null: such a line isn't written.
+fn (received: Data).shown_value() ?String {
+    match received {
+        Data.None => return "undefined"
+        Data.Null => return "null"
+        Data.Flag => return "${received.on}"
+        Data.Number => return jsvm::number_text(received.n)
+        Data.Text => return received.text.clone()
+        Data.Items => return null
+        Data.Fields => {
+            // Of an ARIA snapshot.
+            for field in received.fields {
+                if field.name == "raw" {
+                    return field.data.shown_value()
+                }
+            }
+            return "[object Object]"
+        }
+        _ => return "[object Object]"
+    }
+}
+
+// ---- waiting for it ------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->expect(
+    id: u32,
+    target: Target,
+    selector_text: String,
+    expectation: own Expectation,
+    timeout: f64,
+) {
+    var wait: Wait = Wait.new(
+        id,
+        Work.Expect{ expectation: own expectation },
+        Options{ timeout: timeout, .. },
+        p.now,
+    )
+    if !p->begin_at(mut wait, target) {
+        return
+    }
+    let wanted: Wanted!syntax::SelectorError = Wanted.parse(selector_text)
+    if wanted.error != null {
+        p->settle(
+            id,
+            (Verdict{ matches: false, .. }).answer_of("Error: ${wanted.error.message}", null),
+        )
+        return
+    }
+    wait.wanted = own wanted
+    if selector_text != "" {
+        wait.log->say("waiting for ${wait.wanted.shown()}")
+        p->look_with_script()
+    }
+    p.waits->push(own wait)
+}
+
+// An `ExpectResult`.
+fn (verdict: Verdict).answer_of(message: String, log: ?Log) Data {
+    var out = Record.new()
+    out->flag("matches", verdict.matches)
+    out->put("received", verdict.received.clone())
+    if message != "" {
+        out->text("errorMessage", message)
+    }
+    if log != null {
+        out->put("log", as_texts(log.lines))
+    }
+    return out->data()
+}
+
+fn (p: mut Page)->try_expect(w: mut Wait) Outcome {
+    let e: Expectation
+    match w.work {
+        Work.Expect => e = w.work.expectation.clone()
+        _ => return done()
+    }
+    if p->is_held_up(mut w) {
+        return Outcome.Later
+    }
+    w.log->next_try()
+    let verdict: Verdict!ElementError = p->judge_now(mut w, e)
+    if verdict.error != null {
+        w.log->take_back("  locator resolved")
+        let result = Verdict{ matches: e.is_not, .. }
+        return Outcome.Done{ data: result.answer_of("Error: ${verdict.error.message}", w.log) }
+    }
+    if verdict.matches != e.is_not {
+        if (
+            w.missed_at != null
+            && p.holds_back(mut w, next_look(w.missed_at, p.clock(), [100, 250, 500, 1000]))
+        ) {
+            return Outcome.Later
+        }
+        return Outcome.Done{ data: verdict.answer_of("", w.log) }
+    }
+    if !verdict.missing {
+        let shown: ?String = verdict.received.shown_value()
+        if shown != null {
+            w.log->say("  unexpected value \"${shown}\"")
+        }
+    }
+    if w.missed_at == null {
+        w.missed_at = p.clock()
+    }
+    w.held_until = 0
+    let polls: bool = p.needs_script(e)
+    w.last = own verdict
+    if e.once {
+        return w.expect_too_late()
+    }
+    if polls {
+        // Script can change what it gives without a trace.
+        w.looks += 1
+        match w.looks {
+            1 => w.wake_at = p.now + 100
+            2 => w.wake_at = p.now + 250
+            3 => w.wake_at = p.now + 500
+            _ => w.wake_at = p.now + 1000
+        }
+    }
+    return Outcome.Later
+}
+
+fn (_: Page).needs_script(e: Expectation) bool {
+    match e.expression {
+        "to.have.css", "to.have.property", "to.be.in.viewport" => return true
+        _ => return false
+    }
+}
+
+fn (w: Wait).expect_too_late() Outcome {
+    let last: ?Verdict = w.last
+    var out = Record.new()
+    var is_not: bool = false
+    var once: bool = false
+    match w.work {
+        Work.Expect => {
+            is_not = w.work.expectation.is_not
+            once = w.work.expectation.once
+        }
+        _ => {}
+    }
+    out->flag("matches", is_not)
+    if last != null {
+        if last.missing {
+            out->text("errorMessage", "Error: element(s) not found")
+        } else {
+            out->put("received", last.received.clone())
+        }
+    }
+    if !once {
+        out->flag("timedOut", true)
+    }
+    out->put("log", as_texts(w.log.lines))
+    return Outcome.Done{ data: out->data() }
+}
+
+fn (p: mut Page)->judge_now(w: mut Wait, e: Expectation) Verdict!ElementError {
+    p.tab->ensure_layout()
+    if e.expression == "to.have.title" || e.expression == "to.have.url" {
+        let page: ?web::Page = p.tab.frame(w.frame)
+        let frame: ?web::Frame = p.frame_record(w.frame)
+        if page == null || frame == null {
+            return broken("Frame was detached")
+        }
+        if e.expression == "to.have.title" {
+            return try e.judge_text(page.document_title(page.document))
+        }
+        return try e.judge_text(frame.url)
+    }
+    let found: ?Found!syntax::SelectorError = p->find(w.frame, w.root, w.wanted)
+    if found.error != null {
+        return broken(found.error.message)
+    }
+    let nodes: List<u32>
+    let at: u32
+    if found != null {
+        nodes = found.nodes.clone()
+        at = found.frame
+    } else {
+        nodes = List<u32>.new()
+        at = w.frame
+    }
+    p->mark_found(w.id, at, nodes)
+    if e.is_list() {
+        let ending: String
+        if nodes.len() == 1 {
+            ending = ""
+        } else {
+            ending = "s"
+        }
+        w.log->say("  locator resolved to ${nodes.len()} element${ending}")
+        return try e.judge_list(p.texts_of(at, nodes, e))
+    }
+    if nodes.len() > 1 {
+        return broken(p->strict_error(w, at, nodes))
+    }
+    if nodes.len() == 0 {
+        return e.judge_nothing()
+    }
+    let node: u32 = nodes[0]
+    w.log->say("  locator resolved to ${p.preview(at, node)}")
+    let page: ?web::Page = p.tab.frame(at)
+    let sight: ?mut Sight = mut p.sights->get(at)
+    if page == null || sight == null {
+        return broken("Frame was detached")
+    }
+    let quick: ?Verdict = try e.judge(page, mut sight.engine, node)
+    if quick != null {
+        return quick.clone()
+    }
+    if e.expression == "to.have.text" {
+        return try e.judge_text(page.inner_text(node))
+    }
+    return try p->judge_with_script(e, at, node)
+}
+
+fn (p: Page).texts_of(frame: u32, nodes: []u32, e: Expectation) List<String> {
+    var out = List<String>.new()
+    let page: ?web::Page = p.tab.frame(frame)
+    if page == null {
+        return out
+    }
+    for node in nodes {
+        match e.expression {
+            "to.have.count" => out->push("")
+            "to.have.class.array", "to.contain.class.array" => {
+                out->push((page.dom.attribute(node, names::CLASS) ?? "").clone())
+            }
+            _ => {
+                if e.inner_text {
+                    out->push(page.inner_text(node))
+                } else {
+                    var shown: String = ""
+                    selector::append_full_text(page, node, mut shown)
+                    out->push(own shown)
+                }
+            }
+        }
+    }
+    return out
+}
+
+// The share of an element's box that the viewport shows, as an `IntersectionObserver` without a
+// root says it: the boxes around it cut it, and the frames it is in.
+fn (p: Page).viewport_ratio(frame: u32, node: u32) f64 {
+    let page: ?web::Page = p.tab.frame(frame)
+    let origin: ?web::Point = p.origin_of(frame)
+    if page == null || origin == null || !page.has_box(node) {
+        return 0
+    }
+    let seen: ?web::Rect = page.part_in_view(node)
+    if seen == null {
+        return 0
+    }
+    let box: web::Rect = page.rect(node)
+    let size: web::Size = p.tab.page.options.viewport
+    let left: f64 = clamp(seen.x + origin.x, size.width)
+    let right: f64 = clamp(seen.x + origin.x + seen.width, size.width)
+    let top: f64 = clamp(seen.y + origin.y, size.height)
+    let bottom: f64 = clamp(seen.y + origin.y + seen.height, size.height)
+    if box.width == 0 || box.height == 0 {
+        if left == seen.x + origin.x && top == seen.y + origin.y {
+            return 1
+        }
+        return 0
+    }
+    return (right - left) * (bottom - top) / (box.width * box.height)
+}
+
+fn (p: mut Page)->judge_with_script(e: Expectation, frame: u32, node: u32) Verdict!ElementError {
+    let element: jsvm::Value = p.tab->wrap(frame, node)
+    match e.expression {
+        "to.have.css" => {
+            let name: jsvm::Value = p->string_in(frame, e.argument)
+            return try e.judge_text(p->text_from(frame, "css", [element, name]))
+        }
+        "to.be.in.viewport" => {
+            let ratio: f64 = p.viewport_ratio(frame, node)
+            return Verdict{
+                matches: ratio > 0 && ratio > (e.number ?? 0) - 0.000000001,
+                received: as_text("viewport ratio ${jsvm::number_text(ratio)}"),
+                ..
+            }
+        }
+        "to.have.property" => {
+            let nothing: clone::Packed = clone::Packed.undefined()
+            let wanted: jsvm::Value!Failure = p->unpack_in(frame, e.value ?? nothing)
+            if wanted.error != null {
+                return broken(wanted.error.message)
+            }
+            let name: jsvm::Value = p->string_in(frame, e.argument)
+            let answer: jsvm::Value!Failure = p->ask_helper(
+                frame,
+                "property",
+                [element, name, wanted],
+            )
+            if answer.error != null {
+                return broken(answer.error.message)
+            }
+            let matches: bool = p->flag_field(frame, answer, "matches")
+            let received: jsvm::Value = p->field_of(frame, answer, "received")
+            let bundle: clone::Packed!Failure = p->pack_from(frame, received)
+            if bundle.error != null {
+                return broken(bundle.error.message)
+            }
+            return Verdict{ matches: matches, received: Data.Value{ value: bundle.clone() }, .. }
+        }
+        _ => return broken("Unknown expect matcher: ${e.expression}")
+    }
+}

@@ -1,0 +1,210 @@
+// The normal forms of UAX #15.
+
+import std
+import text::utf16
+
+pub enum Form implements std::Equality {
+    Nfc,
+    Nfd,
+    Nfkc,
+    Nfkd,
+}
+
+// By the name `String.prototype.normalize` takes; null for any other.
+pub fn Form.parse(name: String) ?Form {
+    match name {
+        "NFC" => return Form.Nfc
+        "NFD" => return Form.Nfd
+        "NFKC" => return Form.Nfkc
+        "NFKD" => return Form.Nfkd
+        _ => return null
+    }
+}
+
+const NONE: u16 = 0xFFFF
+const HANGUL: u32 = 0xAC00
+const HANGUL_COUNT: u32 = 11172
+const HANGUL_L: u32 = 0x1100
+const HANGUL_V: u32 = 0x1161
+const HANGUL_T: u32 = 0x11A7
+
+fn normal_entry(cp: u32) usize {
+    if cp > LAST {
+        return 0
+    }
+    let block: usize = usize(NORMAL_INDEX[usize(cp >> NORMAL_SHIFT)])
+    return usize(NORMAL_BLOCKS[(block << usize(NORMAL_SHIFT)) + usize(cp & NORMAL_MASK)])
+}
+
+fn push_decomposition(out: mut List<u32>, cp: u32, compat: bool) {
+    if cp < 0xA0 {
+        out->push(cp)
+        return
+    }
+    if cp >= HANGUL && cp < HANGUL + HANGUL_COUNT {
+        let at: u32 = cp - HANGUL
+        out->push(HANGUL_L + at / 588)
+        out->push(HANGUL_V + (at % 588) / 28)
+        if at % 28 != 0 {
+            out->push(HANGUL_T + at % 28)
+        }
+        return
+    }
+    let entry: usize = normal_entry(cp)
+    var at: u16 = CANONICAL_AT[entry]
+    if compat {
+        at = COMPAT_AT[entry]
+    }
+    if at == NONE {
+        out->push(cp)
+        return
+    }
+    let start: usize = usize(at) + 1
+    for c in utf16::unit_code_points(
+        DECOMPOSITIONS[start..<(start + usize(DECOMPOSITIONS[usize(at)]))],
+    ) {
+        out->push(c)
+    }
+}
+
+// The full decomposition of one character, not reordered; the character itself when it has none.
+pub fn decomposition(cp: u32, compat: bool) List<u32> {
+    var out = List<u32>.new()
+    push_decomposition(mut out, cp, compat)
+    return out
+}
+
+// The character two characters make in NFC.
+pub fn compose(first: u32, second: u32) ?u32 {
+    if first >= HANGUL_L && first < HANGUL_L + 19 && second >= HANGUL_V && second < HANGUL_V + 21 {
+        return HANGUL + ((first - HANGUL_L) * 21 + (second - HANGUL_V)) * 28
+    }
+    if first >= HANGUL && first < HANGUL + HANGUL_COUNT && (first - HANGUL) % 28 == 0 {
+        if second > HANGUL_T && second < HANGUL_T + 28 {
+            return first + (second - HANGUL_T)
+        }
+    }
+    let key: u64 = (u64(first) << 32) | u64(second)
+    let at: usize = PAIRS.binary_search(fn(pair: u64) bool {
+        return pair >= key
+    })
+    if at < PAIRS.len() && PAIRS[at] == key {
+        return COMPOSED[at]
+    }
+    return null
+}
+
+fn put_in_order(points: mut List<u32>) {
+    var i: usize = 0
+    for i < points.len() {
+        if combining_class(points[i]) == 0 {
+            i += 1
+            continue
+        }
+        var end: usize = i
+        for end < points.len() && combining_class(points[end]) != 0 {
+            end += 1
+        }
+        // Runs are short: insertion keeps equal classes in their order.
+        for j in (i + 1)..<end {
+            var k: usize = j
+            for k > i && combining_class(points[k - 1]) > combining_class(points[k]) {
+                points->swap(k - 1, k)
+                k -= 1
+            }
+        }
+        i = end
+    }
+}
+
+fn compose_all(points: mut List<u32>) {
+    var starter: ?usize = null
+    var last_class: u8 = 0
+    var kept: usize = 0
+    for i in 0..<points.len() {
+        let c: u32 = points[i]
+        let class: u8 = combining_class(c)
+        if starter != null {
+            // Blocked when something of the same or a higher class stands between.
+            if kept == starter + 1 || (last_class != 0 && last_class < class) {
+                let whole: ?u32 = compose(points[starter], c)
+                if whole != null {
+                    points[starter] = whole
+                    continue
+                }
+            }
+        }
+        points[kept] = c
+        if class == 0 {
+            starter = kept
+        }
+        last_class = class
+        kept += 1
+    }
+    points->keep_first(kept)
+}
+
+fn quick_check(cp: u32, form: Form) u8 {
+    let value: u8 = QUICK_CHECK[normal_entry(cp)]
+    let hangul: bool = cp >= HANGUL && cp < HANGUL + HANGUL_COUNT
+    match form {
+        Form.Nfc => return value & 3
+        Form.Nfd => return ((value >> 2) & 3) | u8(hangul)
+        Form.Nfkc => return (value >> 4) & 3
+        Form.Nfkd => return ((value >> 6) & 3) | u8(hangul)
+    }
+}
+
+// True when `units` surely are in the form already; false may only mean that it takes work to know.
+fn surely_normal(units: []u16, form: Form) bool {
+    var last_class: u8 = 0
+    for c in utf16::unit_code_points(units) {
+        if c < 0xA0 {
+            last_class = 0
+            continue
+        }
+        if quick_check(c, form) != 0 {
+            return false
+        }
+        let class: u8 = combining_class(c)
+        if class != 0 && last_class > class {
+            return false
+        }
+        last_class = class
+    }
+    return true
+}
+
+// `String.prototype.normalize`. Lone surrogates stay.
+pub fn normalize(units: []u16, form: Form) List<u16> {
+    if surely_normal(units, form) {
+        return units.clone()
+    }
+    let compat: bool = form == Form.Nfkc || form == Form.Nfkd
+    var points = List<u32>.new()
+    points->reserve(units.len())
+    for c in utf16::unit_code_points(units) {
+        push_decomposition(mut points, c, compat)
+    }
+    put_in_order(mut points)
+    if form == Form.Nfc || form == Form.Nfkc {
+        compose_all(mut points)
+    }
+    var out = List<u16>.new()
+    out->reserve(points.len())
+    for c in points {
+        utf16::push(mut out, c)
+    }
+    return out
+}
+
+pub fn normalize_text(text: String, form: Form) String {
+    if utf16::is_ascii(text) {
+        return text.clone()
+    }
+    return utf16::to_text(normalize(utf16::from_text(text), form))
+}
+
+pub fn is_normalized(units: []u16, form: Form) bool {
+    return surely_normal(units, form) || normalize(units, form) == List<u16>.from(units.clone())
+}

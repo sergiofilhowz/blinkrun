@@ -1,0 +1,243 @@
+import css
+import dom
+import dom::html
+import std
+import std::fs
+import std::math
+import std::stdout
+
+// Compares what animations show between two values, and which transitions begin, with Chromium: a
+// line of `tests/motion.tsv` has a property, two values, what `getComputedStyle` gave at seven
+// places between them, and the properties that `transition: all` moved.
+//
+// Usage: motion [--show <property prefix>] [file]
+
+const PLACES: [7]f64 = [-0.3, 0.0, 0.25, 0.5, 0.6, 1.0, 1.5]
+
+const BOX: String = "border:3px solid;outline:3px solid;column-rule:3px solid;"
+
+struct Bench {
+    d: dom::Dom,
+    e: css::StyleEngine,
+    states: css::NodeStates,
+    node: dom::NodeId,
+    now: f64,
+}
+
+fn (b: mut Bench)->update() {
+    b.e->update(mut b.d, mut b.states)
+}
+
+fn (b: mut Bench)->text(property: String) String {
+    b->update()
+    let given: ?String = b.e->computed_text(
+        b.d,
+        b.states,
+        b.node,
+        css::PseudoElement.None,
+        property,
+        null,
+    )
+    return own given ?? ""
+}
+
+fn main(args: []String, io: std::Io) u8!std::IoError {
+    var path = "tests/motion.tsv"
+    var show: ?String = null
+    var i: usize = 1
+    for i < args.len() {
+        if args[i] == "--show" && i + 1 < args.len() {
+            show = args[i + 1].clone()
+            i += 2
+        } else {
+            path = args[i].clone()
+            i += 1
+        }
+    }
+    var file = try fs::FileReader.open(path, io)
+    let text: String = try file->read_all(64_000_000, io)
+    var d: dom::Dom = dom::Dom.new()
+    let document: dom::NodeId = d->create_document(true)
+    let page = "<!doctype html><body><div style='display:none;font-size:20px;color:rgb(10,20,30)'></div><div></div>"
+    html::parse(mut d, document, page, true)
+    let body: dom::NodeId = d.last_element(d.document_element(document))
+    let hidden: dom::NodeId = d.first_element(body)
+    let node: dom::NodeId = d.next_element(hidden)
+    let desktop: css::Environment = css::Environment.desktop(800.0, 600.0, 1.0)
+    var b = Bench{
+        d: own d,
+        e: css::StyleEngine.new(document, desktop),
+        states: css::NodeStates.new(),
+        node: node,
+        now: 0.0,
+    }
+    b->update()
+    var rows: u32 = 0
+    var good: u32 = 0
+    var begun: u32 = 0
+    var out = ""
+    for line in text.split("\n") {
+        if line == "" {
+            continue
+        }
+        var cells = List<String>.new()
+        for cell in line.split("\t") {
+            cells->push(cell.clone())
+        }
+        rows += 1
+        let property: String = cells[0]
+        let shows: bool = show != null && (show == "" || property.starts_with(show))
+        // As it was in Chromium: the values are computed ones, as nothing is laid out, but for
+        // `transform`.
+        if property != "transform" {
+            b.d->append(hidden, b.node)
+        }
+        let wrong: String = b->animate_row(property, cells)
+        b.d->append(body, b.node)
+        if wrong == "" {
+            good += 1
+        } else if shows {
+            out->append("${property}: ${cells[1]} -> ${cells[2]}\n${wrong}")
+        }
+        let names: String = b->transition_row(property, cells)
+        if names == cells[10] {
+            begun += 1
+        } else if shows {
+            out->append(
+                "${property}: ${cells[1]} -> ${cells[2]}\n    moves '${names}' for '${cells[10]}'\n",
+            )
+        }
+    }
+    out->append("${rows} pairs, ${good} as Chromium's all the way, ${begun} with its transitions\n")
+    try stdout::print(out, io)
+    if good == rows && begun == rows {
+        return 0
+    }
+    return 1
+}
+
+fn (b: mut Bench)->style_text(text: String) {
+    b.d->set_attribute(b.node, b.d.atoms->intern("style"), text.clone())
+}
+
+fn (b: mut Bench)->animate_row(property: String, cells: List<String>) String {
+    var wrong = ""
+    b->style_text(BOX)
+    if property == "transform" {
+        b->style_text("${BOX}font-size:20px;color:rgb(10,20,30);width:100px;height:100px")
+    }
+    for i, place in PLACES {
+        let y: f64 = (8.0 * place - 1.0) / 6.0
+        var frames = List<css::Keyframe>.new()
+        for k in 0..<2 {
+            let block: u32 = b.e->block_set(0, property, cells[k + 1], false) ?? 0
+            frames->push(
+                css::Keyframe{
+                    offset: null,
+                    place: f64(k),
+                    timing: css::Timing.Linear,
+                    composite: null,
+                    block: block,
+                    said: List<css::Said>.new(),
+                },
+            )
+        }
+        var timing: css::EffectTiming = css::EffectTiming.new()
+        timing.duration = 100.0
+        timing.timing = css::Timing.CubicBezier{ x1: 0.0, y1: y, x2: 1.0, y2: y }
+        let id: css::MotionId = b.e.motions->new_motion()
+        let effect: u32 = b.e.motions->new_effect(
+            b.node,
+            css::PseudoElement.None,
+            own frames,
+            own timing,
+            0,
+        )
+        b.e.motions->set_effect(id, effect)
+        b.e.motions->set_start_time(id, b.now - 50.0)
+        let ours: String = b->text(property)
+        let theirs: String = cells[i + 3]
+        if !is_near(ours, theirs) {
+            wrong->append("    at ${place}: ours   ${ours}\n    at ${place}: theirs ${theirs}\n")
+        }
+        b.e.motions->cancel(id)
+        b.e.motions->release_motion(id)
+    }
+    return wrong
+}
+
+fn (b: mut Bench)->transition_row(property: String, cells: List<String>) String {
+    b->style_text("${BOX}${property}:${cells[1]}")
+    b->update()
+    b->style_text(
+        "${BOX}${property}:${cells[1]};transition:all 100s linear, ${property} 100s linear",
+    )
+    b->update()
+    b->style_text(
+        "${BOX}${property}:${cells[2]};transition:all 100s linear, ${property} 100s linear",
+    )
+    b->update()
+    var names = List<String>.new()
+    for id in b.e.motions.motions_on(b.node) {
+        names->push(b.e.tables.motion_name(b.e.motions.motion(id)))
+    }
+    b->style_text("display:none")
+    b->update()
+    b.e.motions.events->clear()
+    b->style_text(BOX)
+    b->update()
+    return names.join(" ")
+}
+
+// Whether two values are the same but for the last digits of their numbers.
+fn is_near(a: String, b: String) bool {
+    if a == b {
+        return true
+    }
+    var i: usize = 0
+    var j: usize = 0
+    for i < a.len() && j < b.len() {
+        let first: usize = number_at(a, i)
+        let second: usize = number_at(b, j)
+        if first > 0 && second > 0 {
+            let x: f64 = f64.parse(a[i..<(i + first)]) ?? 0.0
+            let y: f64 = f64.parse(b[j..<(j + second)]) ?? 0.0
+            let size: f64 = math::abs(x) + math::abs(y)
+            if math::abs(x - y) > 0.0011 + size * 0.00005 {
+                return false
+            }
+            i += first
+            j += second
+            continue
+        }
+        if a.bytes()[i] != b.bytes()[j] {
+            return false
+        }
+        i += 1
+        j += 1
+    }
+    return i == a.len() && j == b.len()
+}
+
+// How many bytes a number at a place has, 0 when there is none.
+fn number_at(text: String, start: usize) usize {
+    let bytes: []u8 = text.bytes()
+    var i: usize = start
+    if i < bytes.len() && bytes[i] == '-' {
+        i += 1
+    }
+    let first: usize = i
+    for i < bytes.len() && ((bytes[i] >= '0' && bytes[i] <= '9') || bytes[i] == '.') {
+        i += 1
+    }
+    if i == first {
+        return 0
+    }
+    if i + 2 < bytes.len() && bytes[i] == 'e' && (bytes[i + 1] == '-' || bytes[i + 1] == '+') {
+        i += 2
+        for i < bytes.len() && bytes[i] >= '0' && bytes[i] <= '9' {
+            i += 1
+        }
+    }
+    return i - start
+}

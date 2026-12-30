@@ -1,0 +1,874 @@
+import c
+import std::ptr
+import std::stack
+
+// What embedders and `jslib` do with objects, by value and key.
+
+// A new `{}`.
+pub fn (vm: mut Vm)->object() Value {
+    return Value.object_at(vm->new_object(vm.object_shape, 4))
+}
+
+// A new object with the prototype `proto`, an object or `null`.
+pub fn (vm: mut Vm)->object_with(proto: Value) Value {
+    let p: u32
+    if proto.is_object() {
+        p = proto.cell()
+    } else {
+        p = 0
+    }
+    return Value.object_at(vm->new_object(vm->root_shape(p), 4))
+}
+
+// A new array of `items`.
+pub fn (vm: mut Vm)->array(items: []Value) Value {
+    return Value.object_at(vm->array_of(items))
+}
+
+// A new array whose prototype is `proto`.
+pub fn (vm: mut Vm)->array_with(proto: Value, items: []Value) Value {
+    let c: u32 = vm->array_of(items)
+    if proto != vm.intrinsic(Intrinsic.ArrayPrototype) {
+        vm->set_shape(c, vm->root_shape(proto.cell()))
+    }
+    return Value.object_at(c)
+}
+
+// A new array of `length` holes.
+pub fn (vm: mut Vm)->array_of_holes(length: u32) Value {
+    let room: u32
+    if length <= MOST_HOLES {
+        room = length
+    } else {
+        room = 0
+    }
+    let c: u32 = vm->new_array(room, length)
+    if length > 0 {
+        vm->note_hole(c, 0)
+    }
+    return Value.object_at(c)
+}
+
+// `o[key]`. `o` may be a primitive; `undefined` and `null` throw.
+pub fn (vm: mut Vm)->get(host: mut Host, o: Value, key: Key) Value!Thrown {
+    return try vm->get_value(mut host, o, key)
+}
+
+// `Reflect.get` with a receiver.
+pub fn (vm: mut Vm)->get_with(host: mut Host, o: Value, key: Key, receiver: Value) Value!Thrown {
+    return try vm->get_from(mut host, o.cell(), key, receiver)
+}
+
+// `o[key] = v` of strict code: a refused assignment throws a TypeError.
+pub fn (vm: mut Vm)->set(host: mut Host, o: Value, key: Key, v: Value) !Thrown {
+    try vm->set_value(mut host, o, key, v, true)
+}
+
+// `o[key] = v` for any value `o`.
+fn (vm: mut Vm)->set_value(host: mut Host, o: Value, key: Key, v: Value, strict: bool) !Thrown {
+    var done: bool = false
+    if o.is_object() {
+        done = try vm->set_as(mut host, o.cell(), key, v, o, strict)
+    } else {
+        let proto: Value = vm.primitive_prototype(o)
+        if proto.is_undefined() {
+            return vm->throw_no_property(o, key, "set")
+        }
+        if !o.is_string() || vm->string_property(o.cell(), key).is_hole() {
+            done = try vm->set_as(mut host, proto.cell(), key, v, o, strict)
+        }
+    }
+    if !done && strict {
+        return try vm->throw_refused(mut host, o, key)
+    }
+}
+
+// The TypeError of an assignment that was refused.
+fn (vm: mut Vm)->throw_refused(host: mut Host, o: Value, key: Key) !Thrown {
+    let name: String = vm.key_text(key)
+    if !o.is_object() {
+        let text: u32 = vm->plain_string(o)
+        if o.is_string() && !vm->string_property(o.cell(), key).is_hole() {
+            return vm->throw_type(
+                "Cannot assign to read only property '${name}' of string '${vm.utf8_of(text)}'",
+            )
+        }
+        return vm->throw_type(
+            "Cannot create property '${name}' on ${vm.typeof(o)} '${vm.utf8_of(text)}'",
+        )
+    }
+    if kind_of(vm.w(o.cell())) == T_PROXY {
+        return vm->throw_type("'set' on proxy: trap returned falsish for property '${name}'")
+    }
+    var p: Value = o
+    for p.is_object() && kind_of(vm.w(p.cell())) != T_PROXY {
+        let mine: ?Property = try vm->own_property(mut host, p, key)
+        if mine != null {
+            if mine.is_accessor() {
+                return vm->throw_type(
+                    "Cannot set property ${name} of ${vm.show(o)} which has only a getter",
+                )
+            }
+            return vm->throw_type(
+                "Cannot assign to read only property '${name}' of object '${vm.show_object(o)}'",
+            )
+        }
+        p = vm.prototype(p)
+    }
+    return vm->throw_type("Cannot add property ${name}, object is not extensible")
+}
+
+// The string of a primitive for a message.
+fn (vm: mut Vm)->plain_string(v: Value) u32 {
+    if v.is_string() {
+        return v.cell()
+    }
+    if v.is_symbol() {
+        return vm->new_string(vm.symbol_text(v.cell()))
+    }
+    return vm->primitive_string(v)
+}
+
+// An object in a message about its properties: "[object Array]" or "#<Point>".
+fn (vm: Vm).show_object(o: Value) String {
+    return vm.show(o)
+}
+
+// `Reflect.set` with a receiver: false when the assignment is refused.
+pub fn (vm: mut Vm)->try_set(
+    host: mut Host,
+    o: Value,
+    key: Key,
+    v: Value,
+    receiver: Value,
+) bool!Thrown {
+    return try vm->set_as(mut host, o.cell(), key, v, receiver, false)
+}
+
+// Makes or replaces an own property of an ordinary object, without asking anybody.
+pub fn (vm: mut Vm)->define(o: Value, key: Key, v: Value, attributes: u32) {
+    vm->put_property(o.cell(), key, v.bits, attributes)
+}
+
+// `CreateDataProperty`, then a TypeError when it is refused: for objects a script made.
+pub fn (vm: mut Vm)->create_property(host: mut Host, o: Value, key: Key, v: Value) !Thrown {
+    let c: u32 = o.cell()
+    let w: u64 = vm.w(c)
+    if (
+        (w & (O_EXOTIC | O_NOT_EXTENSIBLE)) == 0
+        && vm->own_slot(c, key).at == 0
+        && key.bits != u64(A_LENGTH)
+        && vm.can_add(c, w, key)
+    ) {
+        vm->add_property(c, key, v.bits, PLAIN)
+        return
+    }
+    if !try vm->define_property(mut host, o, key, PropertyChange.plain(v)) {
+        if try vm->is_extensible(mut host, o) {
+            return vm->throw_type("Cannot redefine property: ${vm.key_text(key)}")
+        }
+        return vm->throw_type("Cannot add property ${vm.key_text(key)}, object is not extensible")
+    }
+}
+
+// `key in o`.
+pub fn (vm: mut Vm)->has(host: mut Host, o: Value, key: Key) bool!Thrown {
+    return try vm->has_on(mut host, o.cell(), key)
+}
+
+// Whether `o` itself has the property.
+pub fn (vm: mut Vm)->has_own(host: mut Host, o: Value, key: Key) bool!Thrown {
+    let p: ?Property = try vm->own_property(mut host, o, key)
+    return p != null
+}
+
+// `delete o[key]`: false when it is refused.
+pub fn (vm: mut Vm)->delete(host: mut Host, o: Value, key: Key) bool!Thrown {
+    return try vm->delete_as(mut host, o.cell(), key, false)
+}
+
+// `vm->get` with the name as text, for call sites that aren't hot.
+pub fn (vm: mut Vm)->get_named(host: mut Host, o: Value, name: String) Value!Thrown {
+    let key: Key = vm->name_key(name)
+    return try vm->get_value(mut host, o, key)
+}
+
+// `vm->set` with the name as text.
+pub fn (vm: mut Vm)->set_named(host: mut Host, o: Value, name: String, v: Value) !Thrown {
+    let key: Key = vm->name_key(name)
+    try vm->set_value(mut host, o, key, v, true)
+}
+
+// `GetMethod`: `undefined` when the property is `undefined` or `null`, a TypeError when it can't be
+// called.
+pub fn (vm: mut Vm)->get_method(host: mut Host, o: Value, key: Key) Value!Thrown {
+    let f: Value = try vm->get_value(mut host, o, key)
+    if f.is_nullish() {
+        return UNDEFINED
+    }
+    if !vm.is_callable(f) {
+        return vm->throw_type("${vm.show_typed(f)} is not a function")
+    }
+    return f
+}
+
+// Whether `v` is an array. A proxy for one isn't: `is_array_or_proxy`.
+pub fn (vm: Vm).is_array(v: Value) bool {
+    return v.is_object() && kind_of(vm.w(v.cell())) == T_ARRAY
+}
+
+// `IsArray`: looks through proxies; a revoked one throws.
+pub fn (vm: mut Vm)->is_array_or_proxy(v: Value) bool!Thrown {
+    var o: Value = v
+    for vm.proxy_target(o).is_object() {
+        o = vm.proxy_target(o)
+    }
+    if vm.proxy_target(o).is_null() {
+        return vm->throw_type("Cannot perform 'IsArray' on a proxy that has been revoked")
+    }
+    return vm.is_array(o)
+}
+
+// Whether `v` is an `arguments` object.
+pub fn (vm: Vm).is_arguments(v: Value) bool {
+    if !v.is_object() {
+        return false
+    }
+    let w: u64 = vm.w(v.cell())
+    return kind_of(w) == T_ARGUMENTS || (kind_of(w) == T_INTERNAL && class_of(w) == CLASS_ARGUMENTS)
+}
+
+// `a instanceof b`.
+pub fn (vm: mut Vm)->instance_of(host: mut Host, a: Value, b: Value) bool!Thrown {
+    if !b.is_object() {
+        return vm->throw_type("Right-hand side of 'instanceof' is not an object")
+    }
+    let f: Value = try vm->get_method(mut host, b, Key.atom(SYM_HAS_INSTANCE))
+    if !f.is_undefined() && f.bits != vm.intrinsic(Intrinsic.FunctionHasInstance).bits {
+        let r: Value = try vm->call(mut host, f, b, [a])
+        return vm.truthy(r)
+    }
+    if !vm.is_callable(b) {
+        return vm->throw_type("Right-hand side of 'instanceof' is not callable")
+    }
+    return try vm->ordinary_has_instance(mut host, b, a)
+}
+
+// `OrdinaryHasInstance(f, v)`: what `Function.prototype[Symbol.hasInstance]` does.
+pub fn (vm: mut Vm)->ordinary_has_instance(host: mut Host, f: Value, v: Value) bool!Thrown {
+    if !vm.is_callable(f) {
+        return false
+    }
+    if kind_of(vm.w(f.cell())) == T_BOUND {
+        return try vm->instance_of(mut host, v, vm.value_at(f.cell() + 2))
+    }
+    if !v.is_object() {
+        return false
+    }
+    let proto: Value = try vm->get_value(mut host, f, Key.atom(A_PROTOTYPE))
+    if !proto.is_object() {
+        return vm->throw_type(
+            "Function has non-object prototype '${vm.show(proto)}' in instanceof check",
+        )
+    }
+    var o: Value = v
+    for {
+        o = try vm->prototype_of(mut host, o)
+        if !o.is_object() {
+            return false
+        }
+        if o.bits == proto.bits {
+            return true
+        }
+    }
+}
+
+// The object `{value, done}`.
+pub fn (vm: mut Vm)->iterator_result(value: Value, done: bool) Value {
+    let c: u32 = vm->new_object(vm.result_shape, 2)
+    vm->put(c + 2, value.bits)
+    vm->put(c + 3, Value.boolean(done).bits)
+    return Value.object_at(c)
+}
+
+// The length of an array.
+pub fn (vm: Vm).array_length(v: Value) u32 {
+    return low(vm.w(v.cell() + 2))
+}
+
+// Sets the length of an array, a `vm->array` or one of a script; false when it is refused.
+pub fn (vm: mut Vm)->set_array_length(v: Value, length: u32) bool {
+    if (vm.w(v.cell() + 2) & A_FIXED_LENGTH) != 0 {
+        return length == vm.array_length(v)
+    }
+    return vm->resize_array(v.cell(), length)
+}
+
+// The length of an array whose items all lie in one list, own, plain and without holes, so that
+// `element` and `set_element` are all there is to reading and writing; null for another.
+pub fn (vm: Vm).packed_length(v: Value) ?u32 {
+    if !v.is_object() {
+        return null
+    }
+    let c: u32 = v.cell()
+    let w: u64 = vm.w(c)
+    if kind_of(w) != T_ARRAY || (w & (O_NOT_EXTENSIBLE | O_SEALED | O_FROZEN)) != 0 {
+        return null
+    }
+    let length: u64 = vm.w(c + 2)
+    let n: u32 = low(length)
+    if high(length) != 0 {
+        // Its length is fixed, or it has a hole.
+        return null
+    }
+    let e: u32 = vm.elements_of(c)
+    if n == 0 {
+        if e != 0 && kind_of(vm.w(e)) != T_VALUES {
+            return null
+        }
+        return 0
+    }
+    if e == 0 || kind_of(vm.w(e)) != T_VALUES || high(vm.w(e)) < n {
+        return null
+    }
+    return n
+}
+
+// The own element `i`, `HOLE` when there is none in the list. Never asks anybody.
+pub fn (vm: Vm).element(v: Value, i: u32) Value {
+    let e: u32 = vm.elements_of(v.cell())
+    if e == 0 || kind_of(vm.w(e)) != T_VALUES || i >= high(vm.w(e)) {
+        return HOLE
+    }
+    return vm.value_at(e + 1 + i)
+}
+
+// Writes element `i`, below `packed_length`.
+pub fn (vm: mut Vm)->set_element(v: Value, i: u32, x: Value) {
+    vm->put(vm.elements_of(v.cell()) + 1 + i, x.bits)
+}
+
+// Appends to an array for which `packed_length` isn't null.
+pub fn (vm: mut Vm)->push_element(v: Value, x: Value) {
+    vm->append_element(v.cell(), x.bits)
+}
+
+// A new array of the elements `start` to before `end` of one for which `packed_length` isn't null.
+pub fn (vm: mut Vm)->array_range(v: Value, start: u32, end: u32) Value {
+    if end <= start {
+        return Value.object_at(vm->new_array(0, 0))
+    }
+    let n: u32 = end - start
+    let c: u32 = vm->new_array(n, n)
+    let from: u32 = vm.elements_of(v.cell()) + 1 + start
+    let to: u32 = vm.elements_of(c) + 1
+    let h: Ptr<u64> = vm.cells->words_mut()
+    for i in 0..<n {
+        wr(h, to + i, rd(h, from + i))
+    }
+    return Value.object_at(c)
+}
+
+// How many properties an ordinary object has whose own properties are all plain data under string
+// or symbol keys, without elements: `plain_key` and `plain_value` read them in order. Null for any
+// other.
+pub fn (vm: Vm).plain_count(o: Value) ?u32 {
+    if !o.is_object() {
+        return null
+    }
+    let c: u32 = o.cell()
+    let w: u64 = vm.w(c)
+    let shape: u32 = high(w)
+    if (
+        kind_of(w) != T_OBJECT
+        || (w & O_EXOTIC) != 0
+        || vm.elements_of(c) != 0
+        || (vm.w(shape) & H_DICTIONARY) != 0
+    ) {
+        return null
+    }
+    let n: u32 = vm.shape_count(shape)
+    for i in 0..<n {
+        let e: u64 = vm.shape_entry(shape, i)
+        if (high(e) & ACCESSOR) != 0 || vm.is_private_atom(low(e)) {
+            return null
+        }
+    }
+    return n
+}
+
+// The key of property `i`, below `plain_count`.
+pub fn (vm: Vm).plain_key(o: Value, i: u32) Key {
+    return Key.atom(low(vm.shape_entry(high(vm.w(o.cell())), i)))
+}
+
+// The value of property `i`.
+pub fn (vm: Vm).plain_value(o: Value, i: u32) Value {
+    return vm.value_at(low(vm.w(o.cell() + 1)) + i)
+}
+
+// The attributes of property `i`.
+pub fn (vm: Vm).plain_attributes(o: Value, i: u32) u32 {
+    return high(vm.shape_entry(high(vm.w(o.cell())), i))
+}
+
+// An object of the host. `class` isn't 0; `data` is the host's.
+pub fn (vm: mut Vm)->host_object(proto: Value, class: u32, data: u64) Value {
+    let p: u32
+    if proto.is_object() {
+        p = proto.cell()
+    } else {
+        p = 0
+    }
+    let c: u32 = vm->new_special(T_HOST, 0, p, 2)
+    vm->put(c + 2, u64(class))
+    vm->put(c + 3, data)
+    return Value.object_at(c)
+}
+
+// The class of an object of the host, 0 when `v` is none.
+pub fn (vm: Vm).host_class(v: Value) u32 {
+    if !v.is_object() || kind_of(vm.w(v.cell())) != T_HOST {
+        return 0
+    }
+    return low(vm.w(v.cell() + 2))
+}
+
+// The data of an object of the host.
+pub fn (vm: Vm).host_data(v: Value) u64 {
+    return vm.w(v.cell() + 3)
+}
+
+// Changes the data of an object of the host.
+pub fn (vm: mut Vm)->set_host_data(v: Value, data: u64) {
+    vm->put(v.cell() + 3, data)
+}
+
+// From now on the host's native `id` says which attributes the properties have that
+// `Host->exotic_get` answers for; without it, or when it gives no number, they are PLAIN. Its
+// arguments are the object and the key, a number for an index. It is asked where attributes matter,
+// not when a property is read.
+pub fn (vm: mut Vm)->set_exotic_attributes(id: u32) {
+    vm.attributes_native = id
+}
+
+// For `Host->exotic_set` and `Host->exotic_delete`: whether to throw a TypeError for what the
+// object refuses. So it is in strict code, for built-ins like `Object.assign` and for definitions;
+// not in sloppy code, `Reflect.set` and `Reflect.deleteProperty`.
+pub fn (vm: Vm).throws_when_refused() bool {
+    return vm.refusal_throws
+}
+
+// From now on property access asks `Host->exotic_get` and its siblings first.
+pub fn (vm: mut Vm)->set_exotic(v: Value) {
+    // With a shape of its own: what caches know of ordinary objects doesn't hold for it.
+    let c: u32 = v.cell()
+    let shape: u32 = high(vm.w(c))
+    vm->set_shape(c, vm->own_shape(shape, vm.shape_proto(shape), vm.w(shape) & H_DICTIONARY))
+    vm->put(c, vm.w(c) | O_EXOTIC)
+    vm->touch(c)
+}
+
+// The host objects that collections freed since the last call.
+pub fn (vm: mut Vm)->take_dead() List<DeadObject> {
+    let gone: List<DeadObject> = vm.dead.clone()
+    vm.dead->clear()
+    return gone
+}
+
+fn class_of(w: u64) u8 {
+    return u8.wrap(w >> 24)
+}
+
+// An object of a built-in class of `jslib`, with room for `count` values that scripts don't see.
+pub fn (vm: mut Vm)->internal_object(proto: Value, class: u8, count: u32) Value {
+    let p: u32
+    if proto.is_object() {
+        p = proto.cell()
+    } else {
+        p = 0
+    }
+    return Value.object_at(vm->new_special(T_INTERNAL, u64(class) << 24, p, count))
+}
+
+// The class of an internal object, 0 when `v` is none.
+pub fn (vm: Vm).internal_class(v: Value) u8 {
+    if !v.is_object() {
+        return 0
+    }
+    let w: u64 = vm.w(v.cell())
+    if kind_of(w) != T_INTERNAL {
+        return 0
+    }
+    return class_of(w)
+}
+
+// The internal value `i`.
+pub fn (vm: Vm).internal(v: Value, i: u32) Value {
+    return vm.value_at(v.cell() + 2 + i)
+}
+
+// Changes the internal value `i`.
+pub fn (vm: mut Vm)->set_internal(v: Value, i: u32, x: Value) {
+    vm->put(v.cell() + 2 + i, x.bits)
+}
+
+// An object that wraps a primitive, as `new Number(1)`.
+pub fn (vm: mut Vm)->primitive_object(proto: Value, primitive: Value) Value {
+    let flags: u64
+    if primitive.is_string() {
+        flags = O_EXOTIC
+    } else {
+        flags = 0
+    }
+    let c: u32 = vm->new_special(T_PRIMITIVE, flags, proto.cell(), 1)
+    vm->put(c + 2, primitive.bits)
+    return Value.object_at(c)
+}
+
+// What a wrapper holds; `HOLE` when `v` is none.
+pub fn (vm: Vm).primitive_of(v: Value) Value {
+    if !v.is_object() || kind_of(vm.w(v.cell())) != T_PRIMITIVE {
+        return HOLE
+    }
+    return vm.value_at(v.cell() + 2)
+}
+
+// A string from UTF-8 (WTF-8: a lone surrogate may stand as three bytes).
+pub fn (vm: mut Vm)->string(text: String) Value {
+    return Value.string_at(vm->new_string(text))
+}
+
+// A string from UTF-16 units.
+pub fn (vm: mut Vm)->string_utf16(units: []u16) Value {
+    return Value.string_at(vm->new_utf16(units))
+}
+
+// A string from Latin-1 bytes, one unit each.
+pub fn (vm: mut Vm)->string_latin1(bytes: []u8) Value {
+    return Value.string_at(vm->new_latin1(bytes))
+}
+
+// The text of a string, WTF-8.
+pub fn (vm: Vm).text(v: Value) String {
+    return vm.utf8_of(v.cell())
+}
+
+// The length of a string in UTF-16 units.
+pub fn (vm: Vm).string_length(v: Value) u32 {
+    return vm.text_length(v.cell())
+}
+
+// The UTF-16 units of a string.
+pub fn (vm: Vm).text_utf16(v: Value) List<u16> {
+    if kind_of(vm.w(v.cell())) == T_ROPE {
+        return utf16_of(vm.utf8_of(v.cell()))
+    }
+    let t: Text = vm.flat_text(v.cell())
+    var out = List<u16>.new()
+    out->reserve(usize(t.length))
+    for i in 0..<t.length {
+        out->push(vm.unit(t, i))
+    }
+    return out
+}
+
+// Where the units of a string lie, to read them one by one: good until the realm next makes
+// anything.
+pub fn (vm: mut Vm)->units(v: Value) Units {
+    let t: Text = vm->flatten(v.cell())
+    return Units{ at: t.at, length: t.length, wide: t.wide }
+}
+
+// The unit `i` of what `units` gave.
+pub fn (vm: Vm).unit_of(u: Units, i: u32) u16 {
+    return vm.unit(Text{ at: u.at, length: u.length, wide: u.wide }, i)
+}
+
+// The first place of `part` in `s` from unit `from` on, or -1.
+#c(never_blocks)
+pub fn (vm: Vm).find_units(s: Units, part: Units, from: u32) i32 {
+    if part.length > s.length || from > s.length - part.length {
+        return -1
+    }
+    if part.length == 0 {
+        return i32(from)
+    }
+    let width: usize
+    if s.wide {
+        width = 2
+    } else {
+        width = 1
+    }
+    let words: Ptr<u8> = ptr::cast(vm.cells.words())
+    let text: Ptr<u8> = ptr::add(words, s.at + usize(from) * width)
+    let room: usize = usize(s.length - from)
+    let count: usize = usize(part.length)
+    let found: i64
+    if s.wide == part.wide {
+        found = c::js_find(text, room, ptr::add(words, part.at), count, width)
+    } else {
+        // The part in the width of the text.
+        var bytes = List<u8>.new()
+        bytes->reserve(count * width + 1)
+        for i in 0..<part.length {
+            let unit: u16 = vm.unit_of(part, i)
+            if s.wide {
+                bytes->append(u16.to_little_endian(unit))
+            } else if unit > 0xFF {
+                return -1
+            } else {
+                bytes->push(u8(unit))
+            }
+        }
+        bytes->push(0)
+        found = c::js_find(text, room, ptr::of(bytes[0]), count, width)
+    }
+    if found < 0 {
+        return -1
+    }
+    return i32(found) + i32(from)
+}
+
+// Below 0, 0 or above it: the order of two strings by their UTF-16 units.
+pub fn (vm: mut Vm)->compare(a: Value, b: Value) i32 {
+    return vm->compare_strings(a.cell(), b.cell())
+}
+
+// The UTF-16 unit `i` of a string.
+pub fn (vm: mut Vm)->unit_at(v: Value, i: u32) u16 {
+    let t: Text = vm->flatten(v.cell())
+    return vm.unit(t, i)
+}
+
+// The units of a string whose units all fit a byte, as a view; null for another.
+pub fn (vm: mut Vm)->latin1(v: Value) ?[]u8 in vm {
+    let t: Text = vm->flatten(v.cell())
+    if t.wide {
+        return null
+    }
+    return vm.cells.bytes[t.at..<(t.at + usize(t.length))]
+}
+
+// The units `start` to before `end` of a string.
+pub fn (vm: mut Vm)->substring(v: Value, start: u32, end: u32) Value {
+    return Value.string_at(vm->part_of(v.cell(), start, end))
+}
+
+// Two strings as one; throws a RangeError past the longest string.
+pub fn (vm: mut Vm)->concat(a: Value, b: Value) Value!Thrown {
+    if u64(vm.string_length(a)) + u64(vm.string_length(b)) > u64(LONGEST_STRING) {
+        return vm->throw_range("Invalid string length")
+    }
+    return Value.string_at(vm->join(a.cell(), b.cell()))
+}
+
+// The atom of a text: the number of an interned string. It stays good for the life of the realm.
+pub fn (vm: mut Vm)->atom(text: String) u32 {
+    return vm->pinned_atom(text)
+}
+
+// The text of an atom, or the description of a symbol's.
+pub fn (vm: Vm).atom_text(atom: u32) String {
+    if vm.is_symbol_atom(atom) {
+        let d: u32 = low(vm.w(atom + 1))
+        if d == 0 {
+            return ""
+        }
+        return vm.utf8_of(d)
+    }
+    return vm.utf8_of(atom)
+}
+
+// The property key a text spells: an index for "7", an atom for others.
+pub fn (vm: mut Vm)->key(text: String) Key {
+    return vm->string_key(vm->pinned_atom(text))
+}
+
+// The string or symbol of a key.
+pub fn (vm: mut Vm)->key_value(key: Key) Value {
+    if key.is_index() {
+        return Value.string_at(vm->index_string(key.as_index()))
+    }
+    return vm.atom_value(key.as_atom())
+}
+
+// A new symbol; `undefined` for none.
+pub fn (vm: mut Vm)->symbol(description: Value) Value {
+    let d: u32
+    if description.is_string() {
+        d = description.cell()
+        vm->flatten(d)
+    } else {
+        d = 0
+    }
+    return Value.symbol_at(vm->new_symbol(d, SYMBOL_ORDINARY))
+}
+
+// The description of a symbol, `undefined` for none.
+pub fn (vm: Vm).symbol_description(v: Value) Value {
+    let d: u32 = low(vm.w(v.cell() + 1))
+    if d == 0 {
+        return UNDEFINED
+    }
+    return Value.string_at(d)
+}
+
+// `Symbol.for`.
+pub fn (vm: mut Vm)->symbol_for(key: Value) Value {
+    let a: u32 = vm->atom_of(key.cell())
+    let known: ?u32 = vm.registered_at.get(a)
+    if known != null {
+        return Value.symbol_at(known)
+    }
+    let s: u32 = vm->new_symbol(a, SYMBOL_REGISTERED)
+    vm.registered->push(s)
+    vm.registered_at->put(a, s)
+    return Value.symbol_at(s)
+}
+
+// `Symbol.keyFor`: `undefined` for a symbol that `symbol_for` didn't make.
+pub fn (vm: Vm).symbol_key(v: Value) Value {
+    if vm.w(v.cell() + 2) != SYMBOL_REGISTERED {
+        return UNDEFINED
+    }
+    return vm.symbol_description(v)
+}
+
+// Changes the prototype of an ordinary object or a native function, an object or `null`, and asks
+// nobody.
+pub fn (vm: mut Vm)->set_plain_prototype(o: Value, proto: Value) {
+    let p: u32
+    if proto.is_object() {
+        p = proto.cell()
+    } else {
+        p = 0
+    }
+    vm->change_prototype(o.cell(), p)
+}
+
+// The value of an own data property of any object but a proxy, `HOLE` when there is none or it is
+// an accessor. Asks nobody.
+pub fn (vm: Vm).plain_property(o: Value, key: Key) Value {
+    let c: u32 = o.cell()
+    if key.is_index() {
+        let slot: Slot = vm.element_slot(c, key.as_index())
+        if slot.at == 0 || (slot.attributes & ACCESSOR) != 0 {
+            return HOLE
+        }
+        return vm.value_at(slot.at)
+    }
+    let shape: u32 = high(vm.w(c))
+    let e: u64 = vm.find(shape, key.as_atom())
+    if e == NOT_FOUND || (high(e) & ACCESSOR) != 0 || (vm.w(shape) & H_LAZY) != 0 {
+        return HOLE
+    }
+    return vm.value_at(low(vm.w(c + 1)) + low(e))
+}
+
+// How many own properties with names an array has, beside its elements and `length`.
+pub fn (vm: Vm).own_named_count(o: Value) u32 {
+    let shape: u32 = high(vm.w(o.cell()))
+    var n: u32 = 0
+    for i in 0..<vm.shape_count(shape) {
+        let a: u32 = low(vm.shape_entry(shape, i))
+        if a != 0 && !vm.is_private_atom(a) {
+            n += 1
+        }
+    }
+    return n
+}
+
+// Of an array for which `packed_length` isn't null: `items` take the place of the `removed`
+// elements from `start` on, and what follows moves.
+pub fn (vm: mut Vm)->splice_elements(a: Value, start: u32, removed: u32, items: []Value) {
+    let c: u32 = a.cell()
+    let length: u32 = low(vm.w(c + 2))
+    let added = u32(items.len())
+    let after: u32 = length - removed + added
+    if after == 0 {
+        vm->set_elements(c, 0)
+        vm->put(c + 2, 0)
+        return
+    }
+    var e: u32 = vm.elements_of(c)
+    if start == 0 && removed > added {
+        // The front goes: the list begins further on.
+        let cut: u32 = removed - added
+        let room: u32 = high(vm.w(e))
+        vm->put(e, header(T_FREE, 0, cut))
+        e += cut
+        vm->put(e, values_header(room - cut))
+        vm->set_elements(c, e)
+    } else {
+        if after > length && (e == 0 || after > high(vm.w(e))) {
+            e = vm->grow_elements(c, after)
+        }
+        let h: Ptr<u64> = vm.cells->words_mut()
+        let tail: u32 = length - start - removed
+        let from: u32 = e + 1 + start + removed
+        let to: u32 = e + 1 + start + added
+        if to < from {
+            for i in 0..<tail {
+                wr(h, to + i, rd(h, from + i))
+            }
+        } else if to > from {
+            for i in (0..<tail).reversed() {
+                wr(h, to + i, rd(h, from + i))
+            }
+        }
+        for i in after..<length {
+            wr(h, e + 1 + i, BITS_HOLE)
+        }
+    }
+    for i, v in items {
+        vm->put(e + 1 + start + u32(i), v.bits)
+    }
+    vm->put(c + 2, u64(after))
+}
+
+// `new Array(n).fill(x)`: gives an ordinary array without any element its `length` elements `x`.
+// False, and nothing done, for another array.
+pub fn (vm: mut Vm)->fill_empty(a: Value, x: Value) bool {
+    let c: u32 = a.cell()
+    let w: u64 = vm.w(c)
+    let length: u32 = low(vm.w(c + 2))
+    if kind_of(w) != T_ARRAY || (w & O_NOT_EXTENSIBLE) != 0 || length > MOST_HOLES * 16 {
+        return false
+    }
+    let e: u32 = vm.elements_of(c)
+    var list: u32 = 0
+    if e != 0 {
+        let old: u64 = vm.w(e)
+        if kind_of(old) != T_VALUES {
+            return false
+        }
+        for i in 0..<high(old) {
+            if vm.w(e + 1 + i) != BITS_HOLE {
+                return false
+            }
+        }
+        if high(old) >= length {
+            list = e
+        }
+    }
+    if length == 0 {
+        return true
+    }
+    if list == 0 {
+        list = vm->new_values(length)
+        vm->set_elements(c, list)
+    }
+    let h: Ptr<u64> = vm.cells->words_mut()
+    for i in 0..<length {
+        wr(h, list + 1 + i, x.bits)
+    }
+    vm->put(c + 2, vm.w(c + 2) & ~A_HOLE_MASK)
+    return true
+}
+
+// Whether natives that call themselves must stop, with
+// `vm->throw_range("Maximum call stack size exceeded")`.
+pub fn (_: Vm).is_stack_low() bool {
+    return stack::is_low()
+}

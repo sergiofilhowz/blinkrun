@@ -1,0 +1,49 @@
+date important	ltr | 0px 1px 0px 0px | normal | 103.328px | 20px | 0px 7px 0px 0px | end
+date auto	ltr | 0px 0px 0px 1px | isolate | 103.328px | 20px | 0px | start
+date own padding	ltr | 0px 3px 0px 9px | isolate | 103.328px | 20px | 0px | start
+date none	ltr | 0px 1px 0px 0px | isolate | auto | auto | 0px | start
+datetime-local important	ltr | 0px 1px 0px 0px | normal | 173.328px | 20px | 0px 7px 0px 0px | end
+datetime-local auto	ltr | 0px 0px 0px 1px | isolate | 173.328px | 20px | 0px | start
+datetime-local own padding	ltr | 0px 3px 0px 9px | isolate | 173.328px | 20px | 0px | start
+datetime-local none	ltr | 0px 1px 0px 0px | isolate | auto | auto | 0px | start
+month important	ltr | 0px 1px 0px 0px | normal | 128.328px | 20px | 0px 7px 0px 0px | end
+month auto	ltr | 0px 0px 0px 1px | isolate | 128.328px | 20px | 0px | start
+month own padding	ltr | 0px 3px 0px 9px | isolate | 128.328px | 20px | 0px | start
+month none	ltr | 0px 1px 0px 0px | isolate | auto | auto | 0px | start
+time important	ltr | 0px 1px 0px 0px | normal | 84px | 20px | 0px 7px 0px 0px | end
+time auto	ltr | 0px 0px 0px 1px | isolate | 84px | 20px | 0px | start
+time own padding	ltr | 0px 3px 0px 9px | isolate | 84px | 20px | 0px | start
+time none	ltr | 0px 1px 0px 0px | isolate | auto | auto | 0px | start
+week important	ltr | 0px 1px 0px 0px | normal | 121.328px | 20px | 0px 7px 0px 0px | end
+week auto	ltr | 0px 0px 0px 1px | isolate | 121.328px | 20px | 0px | start
+week own padding	ltr | 0px 3px 0px 9px | isolate | 121.328px | 20px | 0px | start
+week none	ltr | 0px 1px 0px 0px | isolate | auto | auto | 0px | start
+date placeholder	ltrltr
+date to date	ltr0px 1px 0px 0px
+date to text	rtl1px 2px
+text placeholder	rtlrtl
+text to date	ltr0px 1px 0px 0px
+text to text	rtl1px 2px
+auto text	ltr | 1px 2px | isolate | 177px | 15px | 0px | start
+auto email	ltr | 1px 2px | plaintext | 177px | 15px | 0px | start
+auto url	ltr | 1px 2px | plaintext | 177px | 15px | 0px | start
+auto tel	ltr | 1px 2px | plaintext | 177px | 15px | 0px | start
+auto search	ltr | 1px 2px | plaintext | 185px | 21px | 0px | start
+auto password	ltr | 1px 2px | isolate | 177px | 15px | 0px | start
+auto hidden	ltr | 0px | isolate | auto | auto | 0px | start
+auto number	ltr | 1px 2px | isolate | 177px | 15px | 0px | start
+auto submit	ltr | 1px 6px | isolate | 57.4844px | 21px | 0px | center
+auto button	ltr | 1px 6px | isolate | 16px | 21px | 0px | center
+auto reset	ltr | 1px 6px | isolate | 50.8281px | 21px | 0px | center
+auto checkbox	ltr | 0px | isolate | 13px | 13px | 3px 3px 3px 4px | start
+auto file	ltr | 0px | isolate | 253px | 21px | 0px | start
+auto date	ltr | 0px 0px 0px 1px | isolate | 103.328px | 20px | 0px | start
+auto xyz	ltr | 1px 2px | isolate | 177px | 15px | 0px | start
+auto EMAIL	ltr | 1px 2px | plaintext | 177px | 15px | 0px | start
+auto none	ltr | 1px 2px | isolate | 177px | 15px | 0px | start
+auto textarea	ltr | 2px | plaintext | 155px | 36px | 0px | start
+auto pre	ltr | 0px | plaintext | 784px | 18px | 13px 0px | start
+auto bdi	ltr | 0px | isolate | auto | auto | 0px | start
+auto p	ltr | 0px | isolate | 784px | 18px | 16px 0px | start
+auto bdo	ltr | 0px | isolate-override | auto | auto | 0px | start
+auto output	ltr | 0px | isolate | auto | auto | 0px | start

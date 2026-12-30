@@ -1,0 +1,165 @@
+import jsvm
+
+// `navigator`, as Chromium 145 without a head shows it.
+
+const HEADLESS_AGENT: String = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/145.0.7632.6 Safari/537.36"
+
+pub fn (p: mut Page)->window_navigator(vm: mut jsvm::Vm) jsvm::Value {
+    return p->single(mut vm, CLASS_NAVIGATOR)
+}
+
+pub fn (p: mut Page)->window_client_information(vm: mut jsvm::Vm) jsvm::Value {
+    return p->single(mut vm, CLASS_NAVIGATOR)
+}
+
+pub fn (p: Page).user_agent() String in p {
+    if p.options.user_agent == "" {
+        return HEADLESS_AGENT
+    }
+    return p.options.user_agent
+}
+
+pub fn (p: Page).navigator_user_agent() String {
+    return p.user_agent().clone()
+}
+
+pub fn (p: Page).navigator_app_version() String {
+    return p.user_agent().trim_prefix("Mozilla/").clone()
+}
+
+pub fn (_: Page).navigator_app_name() String {
+    return "Netscape"
+}
+
+pub fn (_: Page).navigator_app_code_name() String {
+    return "Mozilla"
+}
+
+pub fn (_: Page).navigator_product() String {
+    return "Gecko"
+}
+
+pub fn (_: Page).navigator_product_sub() String {
+    return "20030107"
+}
+
+pub fn (_: Page).navigator_vendor() String {
+    return "Google Inc."
+}
+
+pub fn (_: Page).navigator_vendor_sub() String {
+    return ""
+}
+
+pub fn (_: Page).navigator_platform() String {
+    return "Linux x86_64"
+}
+
+pub fn (p: Page).navigator_language() String {
+    return p.options.locale.clone()
+}
+
+pub fn (p: mut Page)->navigator_languages(vm: mut jsvm::Vm) jsvm::Value!jsvm::Thrown {
+    let known: ?jsvm::Value = p.kept_single(SINGLE_LANGUAGES)
+    if known != null {
+        return known
+    }
+    let locale: jsvm::Value = vm->string(p.options.locale)
+    let list: jsvm::Value = frozen_array(mut vm, [locale])
+    return p->keep_single(SINGLE_LANGUAGES, list)
+}
+
+pub fn (_: Page).navigator_hardware_concurrency() u64 {
+    return 8
+}
+
+pub fn (_: Page).navigator_device_memory() f64 {
+    return 8.0
+}
+
+pub fn (_: Page).navigator_cookie_enabled() bool {
+    return true
+}
+
+pub fn (p: Page).navigator_on_line() bool {
+    return !p.options.offline
+}
+
+pub fn (_: Page).navigator_pdf_viewer_enabled() bool {
+    return false
+}
+
+pub fn (_: Page).navigator_webdriver() bool {
+    return true
+}
+
+pub fn (_: Page).navigator_do_not_track() ?String {
+    return null
+}
+
+pub fn (_: Page).navigator_global_privacy_control() bool {
+    return false
+}
+
+pub fn (_: Page).navigator_java_enabled() bool {
+    return false
+}
+
+// Nothing here can vibrate, and Chromium says yes on such machines too.
+pub fn (_: Page).navigator_vibrate(_: jsvm::Value) bool {
+    return true
+}
+
+pub fn (p: mut Page)->navigator_plugins(vm: mut jsvm::Vm) jsvm::Value {
+    return p->single(mut vm, CLASS_PLUGIN_ARRAY)
+}
+
+pub fn (p: mut Page)->navigator_mime_types(vm: mut jsvm::Vm) jsvm::Value {
+    return p->single(mut vm, CLASS_MIME_TYPE_ARRAY)
+}
+
+pub fn (_: Page).plugin_array_length() u32 {
+    return 0
+}
+
+pub fn (_: Page).plugin_array_item() jsvm::Value {
+    return jsvm::NULL
+}
+
+pub fn (_: Page).plugin_array_named_item() jsvm::Value {
+    return jsvm::NULL
+}
+
+pub fn (_: Page).plugin_array_refresh() {}
+
+pub fn (_: Page).mime_type_array_length() u32 {
+    return 0
+}
+
+pub fn (_: Page).mime_type_array_item() jsvm::Value {
+    return jsvm::NULL
+}
+
+pub fn (_: Page).mime_type_array_named_item() jsvm::Value {
+    return jsvm::NULL
+}
+
+pub fn (p: mut Page)->navigator_connection(vm: mut jsvm::Vm) jsvm::Value {
+    return p->single(mut vm, CLASS_NETWORK_INFORMATION)
+}
+
+pub fn (_: Page).network_information_effective_type() String {
+    return "4g"
+}
+
+pub fn (_: Page).network_information_downlink() f64 {
+    return 10.0
+}
+
+pub fn (_: Page).network_information_rtt() f64 {
+    return 0.0
+}
+
+pub fn (_: Page).network_information_save_data() bool {
+    return false
+}

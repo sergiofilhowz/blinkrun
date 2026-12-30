@@ -1,0 +1,5 @@
+closed	none none none none none
+c	none none auto none none
+open	none none none none auto
+after	none none none none none
+before	none

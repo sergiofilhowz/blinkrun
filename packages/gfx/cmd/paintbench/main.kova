@@ -1,0 +1,227 @@
+// Times what a painter does most on pages, and prints a mark of the px it made, so that a faster
+// way can be shown to paint the same: paintbench [rounds]
+
+import gfx
+import gfx::raster
+import std
+import std::stdout
+import std::time
+
+const SCENES: [_]String = [
+    "tiles on whole px",
+    "tiles between px",
+    "tiles made larger",
+    "tiles on half their px, stopped below",
+    "tiles turned",
+    "a canvas picture made larger",
+    "a canvas picture made smaller",
+    "a picture made larger",
+    "straight down, dithered",
+    "straight down, translucent",
+    "straight down in a round clip",
+    "across, dithered",
+    "aslant, dithered",
+    "aslant, many stops, repeating",
+    "round, translucent",
+    "round, no dither",
+    "two circles",
+    "a sweep",
+    "a translucent layer in a round clip",
+    "a round clip and a picture",
+    "multiplied",
+]
+
+fn mark(s: gfx::Surface) u64 {
+    var v: u64 = 0xCBF29CE484222325
+    for p in s.pixels {
+        v = (v ^ u64(p)) *% 0x100000001B3
+    }
+    return v
+}
+
+fn point(x: f32, y: f32) raster::Point {
+    return raster::Point{ x: x, y: y }
+}
+
+fn sample_picture(width: u32, height: u32, opaque: bool) gfx::Surface {
+    var out = gfx::Surface.new(width, height)
+    var x: u32 = 5
+    for i in 0..<out.pixels.len() {
+        x = x *% 1664525 +% 1013904223
+        let a: u32
+        if opaque {
+            a = 255
+        } else {
+            a = x >> 24
+        }
+        let r: u32 = ((u32(i) % width) * 255 / width) * a / 255
+        let g: u32 = ((u32(i) / width) * 255 / height) * a / 255
+        let b: u32 = ((x >> 8) & 0xFF) * a / 255
+        out.pixels[i] = r | (g << 8) | (b << 16) | (a << 24)
+    }
+    return out
+}
+
+fn stops(alpha: f32, many: bool) List<gfx::Stop> {
+    var out = List<gfx::Stop>.new()
+    out->push(gfx::Stop{ at: 0.0, color: gfx::Color{ r: 0.9, g: 0.2, b: 0.1, a: alpha } })
+    if many {
+        for i in 1..<9 {
+            let f: f32 = f32(i) / 9.0
+            out->push(gfx::Stop{ at: f, color: gfx::Color{ r: f, g: 1.0 - f, b: f * f, a: alpha } })
+        }
+    }
+    out->push(gfx::Stop{ at: 1.0, color: gfx::Color{ r: 0.1, g: 0.3, b: 0.8, a: 1.0 } })
+    return out
+}
+
+fn gradient(shape: gfx::GradientShape, spread: gfx::Spread, alpha: f32, many: bool) gfx::Gradient {
+    return gfx::Gradient{
+        shape: shape,
+        stops: stops(alpha, many),
+        spread: spread,
+        premultiplied: true,
+        matrix: raster::Matrix{ .. },
+    }
+}
+
+fn line(p: raster::Point, q: raster::Point, alpha: f32) gfx::Gradient {
+    return gradient(gfx::GradientShape.Linear{ from: p, to: q }, gfx::Spread.Pad, alpha, false)
+}
+
+fn paint(scene: usize, width: f32, height: f32) gfx::Surface {
+    var p = gfx::Painter.new(u32(width), u32(height))
+    p->clear(gfx::WHITE)
+    p->set_tiles(254)
+    let all = raster::Rect{ left: 0.0, top: 0.0, right: width, bottom: height }
+    let round = raster::RoundRect.even(
+        raster::Rect{ left: 10.0, top: 10.0, right: width - 10.0, bottom: height - 10.0 },
+        24.0,
+    )
+    var ink = gfx::Paint{ color: gfx::BLACK, dither: true, .. }
+    if scene < 5 {
+        let image: u32 = p->add_image(sample_picture(37, 23, scene != 2))
+        var tiling = gfx::Tiling{ exact: true, .. }
+        var matrix: raster::Matrix = raster::Matrix.translation(5.0, 3.0)
+        var down: bool = true
+        match scene {
+            0 => {}
+            1 => matrix = raster::Matrix.translation(5.25, 3.7)
+            2 => {
+                matrix = raster::Matrix.scaling(2.3, 1.7)
+                tiling.exact = true
+            }
+            3 => {
+                matrix = raster::Matrix.scaling(0.5, 0.5)
+                down = false
+            }
+            _ => matrix = raster::Matrix{ a: 0.96, b: 0.28, c: -0.28, d: 0.96, e: 1.0, f: 2.0 }
+        }
+        ink.shader = p->add_tiles(
+            gfx::Pattern{ image: image, matrix: matrix, repeat_y: down, .. },
+            tiling,
+        )
+        p->fill_rect(all, ink)
+        return p->finish()
+    }
+    if scene < 8 || scene == 19 {
+        let image: gfx::Surface = sample_picture(200, 120, scene == 7)
+        let sampling: gfx::Sampling
+        var to: raster::Rect = all
+        if scene < 7 {
+            sampling = gfx::Sampling{ quality: gfx::Quality.High, apart: false, live: true }
+        } else {
+            sampling = gfx::Sampling{ .. }
+        }
+        if scene == 6 {
+            to.right = 120.0
+        }
+        if scene == 19 {
+            p->clip_round_rect(round, true)
+        }
+        let whole = raster::Rect{ left: 0.0, top: 0.0, right: 200.0, bottom: 120.0 }
+        p->draw_image(image, whole, to, sampling, ink)
+        return p->finish()
+    }
+    let center: raster::Point = point(width * 0.4, height * 0.45)
+    let made: gfx::Gradient
+    match scene {
+        8, 10, 18 => made = line(point(0.0, 0.0), point(0.0, height), 1.0)
+        9 => made = line(point(0.0, 0.0), point(0.0, height), 0.3)
+        11 => made = line(point(0.0, 0.0), point(width, 0.0), 1.0)
+        12, 20 => made = line(point(0.0, 0.0), point(width, height), 0.8)
+        13 => {
+            let shape = gfx::GradientShape.Linear{ from: point(10.0, 7.0), to: point(150.0, 90.0) }
+            made = gradient(shape, gfx::Spread.Repeat, 0.6, true)
+        }
+        14, 15 => {
+            let shape = gfx::GradientShape.Radial{
+                from: center,
+                from_radius: 0.0,
+                to: center,
+                to_radius: height * 0.7,
+            }
+            made = gradient(shape, gfx::Spread.Pad, 0.2, scene == 15)
+        }
+        16 => {
+            let shape = gfx::GradientShape.Radial{
+                from: center,
+                from_radius: 10.0,
+                to: point(width * 0.6, height * 0.5),
+                to_radius: height * 0.7,
+            }
+            made = gradient(shape, gfx::Spread.Pad, 1.0, false)
+        }
+        _ => {
+            let shape = gfx::GradientShape.Conic{ center: center, start: 0.4 }
+            made = gradient(shape, gfx::Spread.Pad, 1.0, true)
+        }
+    }
+    if scene == 15 || scene == 20 {
+        ink.dither = false
+    }
+    if scene == 20 {
+        ink.blend = gfx::Blend.Multiply
+    }
+    if scene == 10 || scene == 18 {
+        p->clip_round_rect(round, true)
+    }
+    if scene == 18 {
+        p->begin_layer(null, gfx::LayerOptions{ opacity: 0.6, .. })
+    }
+    ink.shader = p->add_gradient(own made)
+    p->fill_rect(all, ink)
+    if scene == 18 {
+        p->restore()
+    }
+    return p->finish()
+}
+
+fn main(args: []String, io: std::Io) !std::IoError {
+    let rounds: usize
+    if args.len() > 1 {
+        rounds = usize.parse(args[1]) ?? 5
+    } else {
+        rounds = 5
+    }
+    for i, name in SCENES {
+        if args.len() > 2 && !name.contains(args[2]) {
+            continue
+        }
+        var seen: u64 = 0
+        var least: f32 = 1.0e9
+        for _ in 0..<rounds {
+            let start: std::Instant = time::monotonic(io)
+            let s: gfx::Surface = paint(i, 1280.0, 720.0)
+            let spent: std::Duration = time::monotonic(io) - start
+            let ms: f32 = f32(spent / 1ns) / 1.0e6
+            if ms < least {
+                least = ms
+            }
+            seen = mark(s)
+        }
+        // Odd places and sizes besides, for the ends of runs.
+        seen ^= mark(paint(i, 301.0, 211.0))
+        try stdout::print("${name}: ${seen} ${least} ms\n", io)
+    }
+}

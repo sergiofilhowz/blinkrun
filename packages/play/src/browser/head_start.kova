@@ -1,0 +1,89 @@
+import net
+import std::math
+import web
+
+// A write that is under way when its page goes elsewhere: `click('Save')` and at once `reload()`.
+// In Chromium it has reached the server, and often been answered, by the time the next document
+// reads what it wrote: a navigation takes a browser its time (7 to 35 ms from the write's arrival
+// to the new page's first question, half of them under 14). Here both would come within 2 ms, and a
+// test that always passes there would read the old state now and then. So the request for the next
+// document waits for the answers of such writes, or for what Chromium gives them at the least.
+const HEAD_START: f64 = 10
+
+struct LaterDocument {
+    id: u32,
+    request: net::Request,
+    until: f64,
+}
+
+fn is_write(method: String) bool {
+    match method {
+        "GET", "HEAD", "OPTIONS" => return false
+        _ => return true
+    }
+}
+
+// Whether the page has asked a server to change something and has no answer yet.
+fn (c: Context).has_writes_out(page: u32) bool {
+    for flight in c.flights.values() {
+        if flight.page == page && flight.wire != 0 && !flight.is_navigation {
+            if is_write(flight.fetch.ask.method) {
+                return true
+            }
+        }
+    }
+    return false
+}
+
+fn (c: mut Context)->dispatch(w: mut Ways, id: u32, request: own net::Request) {
+    let flight: ?Flight = c.flights.get(id)
+    if flight == null {
+        return
+    }
+    if flight.is_navigation && flight.frame == web::MAIN_FRAME && c.has_writes_out(flight.page) {
+        c.held->push(LaterDocument{ id: id, request: own request, until: w.now + HEAD_START })
+        return
+    }
+    c->send_wire(mut w, id, own request)
+}
+
+// Sends those that have waited long enough, or for nothing more.
+fn (c: mut Context)->let_go_on(w: mut Ways) {
+    var i: usize = 0
+    for i < c.held.len() {
+        let flight: ?Flight = c.flights.get(c.held[i].id)
+        if flight != null && c.held[i].until > w.now && c.has_writes_out(flight.page) {
+            i += 1
+            continue
+        }
+        let ready: LaterDocument = c.held->remove_at(i)
+        if flight != null {
+            c->send_wire(mut w, ready.id, ready.request.clone())
+        }
+    }
+}
+
+fn (b: mut Browser)->let_navigations_go() {
+    var due = List<u32>.new()
+    for entry in b.contexts.entries() {
+        if entry.value.held.len() > 0 {
+            due->push(entry.key)
+        }
+    }
+    for id in due {
+        let context: ?mut Context = mut b.contexts->get(id)
+        if context != null {
+            context->let_go_on(mut b.ways)
+        }
+    }
+}
+
+fn (b: Browser).next_held() f64 {
+    var first: f64 = f64.INF
+    for context in b.contexts.values() {
+        for it in context.held {
+            first = math::min(first, it.until)
+        }
+    }
+    return first
+}

@@ -1,0 +1,472 @@
+import std::math
+
+// The values of grids. Line names are a function `KW_LINE_NAMES`, written `[a b]`.
+
+fn (r: mut Reader)->line_names(t: mut StyleTables) ?Value {
+    if r.s.kind != Token.OpenSquare {
+        return null
+    }
+    r.s->next()
+    var names = List<Value>.new()
+    for r.s.kind == Token.Ident {
+        if !is_line_name(r.s.name()) {
+            return null
+        }
+        names->push(r->take_ident(mut t))
+    }
+    if r.s.kind != Token.CloseSquare {
+        return null
+    }
+    r.s->next()
+    return t->call_spaced(KW_LINE_NAMES, names)
+}
+
+fn is_line_name(name: String) bool {
+    match find_keyword(name) {
+        KW_SPAN, KW_AUTO => return false
+        _ => return is_custom_ident(name)
+    }
+}
+
+fn (r: mut Reader)->breadth(t: mut StyleTables, flexible: bool) ?Value {
+    let named: ?Value = r->one_of([KW_AUTO, KW_MIN_CONTENT, KW_MAX_CONTENT])
+    if named != null {
+        return named
+    }
+    if r.s.kind == Token.Dimension && find_unit(r.s.name()) == U_FR {
+        if !flexible || r.s.number < 0.0 {
+            return null
+        }
+        let v = Value.Dimension{ v: r.s.number, unit: U_FR }
+        r.s->next()
+        return v
+    }
+    return r->typed(mut t, TAKES_LENGTH_PERCENT | TAKES_NO_NEGATIVE)
+}
+
+fn (r: mut Reader)->track_size(t: mut StyleTables) ?Value {
+    match r.function_name() {
+        KW_MINMAX => {
+            r.s->next()
+            let least: ?Value = r->breadth(mut t, false)
+            if least == null || !r->take_comma() {
+                return null
+            }
+            let most: ?Value = r->breadth(mut t, true)
+            if most == null || !r->close() {
+                return null
+            }
+            return t->call(KW_MINMAX, [least, most])
+        }
+        KW_FIT_CONTENT => {
+            r.s->next()
+            let limit: ?Value = r->typed(mut t, TAKES_LENGTH_PERCENT | TAKES_NO_NEGATIVE)
+            if limit == null || !r->close() {
+                return null
+            }
+            return t->call(KW_FIT_CONTENT, [limit])
+        }
+        _ => return r->breadth(mut t, true)
+    }
+}
+
+fn (r: mut Reader)->auto_tracks(t: mut StyleTables) ?Value {
+    var items = List<Value>.new()
+    for !r.ends() {
+        let one: ?Value = r->track_size(mut t)
+        if one == null {
+            return null
+        }
+        items->push(one)
+    }
+    if items.len() == 0 {
+        return null
+    }
+    return t->single_or_spaced(items)
+}
+
+fn (r: mut Reader)->auto_flow(t: mut StyleTables) ?Value {
+    let both: ?Value = r->any_order(mut t, 0, [KW_ROW, KW_COLUMN, 0, KW_DENSE])
+    if both == null {
+        return null
+    }
+    // `row` goes without saying.
+    match both {
+        Value.List => {
+            if t.values.of(both.id)[0].is_keyword(KW_ROW) {
+                return word(KW_DENSE)
+            }
+        }
+        _ => {}
+    }
+    return both
+}
+
+fn (t: StyleTables).is_fixed_track(v: Value) bool {
+    match v {
+        Value.Percent => return true
+        Value.Dimension => return v.unit != U_FR
+        Value.Function => {
+            if v.name == KW_MINMAX {
+                let ends: []Value = t.values.of(v.list)
+                return t.is_fixed_track(ends[0]) || t.is_fixed_track(ends[1])
+            }
+            return v.is_math()
+        }
+        _ => return false
+    }
+}
+
+// `grid-template-columns` and `-rows`. `can_repeat` is false for the rows written with areas.
+fn (r: mut Reader)->grid_tracks(t: mut StyleTables) ?Value {
+    if r->take_word(KW_NONE) {
+        return word(KW_NONE)
+    }
+    if r->take_word(KW_SUBGRID) {
+        return r->subgrid(mut t)
+    }
+    return r->track_list(mut t, true)
+}
+
+fn (r: mut Reader)->subgrid(t: mut StyleTables) ?Value {
+    var items: List<Value> = List<Value>.from([word(KW_SUBGRID)])
+    var fills = false
+    for !r.ends() {
+        if r.s.kind == Token.OpenSquare {
+            let names: ?Value = r->line_names(mut t)
+            if names == null {
+                return null
+            }
+            items->push(names)
+            continue
+        }
+        if r.function_name() != KW_REPEAT {
+            return null
+        }
+        r.s->next()
+        let count: ?Value
+        if r->take_word(KW_AUTO_FILL) {
+            if fills {
+                return null
+            }
+            fills = true
+            count = word(KW_AUTO_FILL)
+        } else {
+            count = r->typed(mut t, TAKES_INTEGER | TAKES_FROM_ONE)
+        }
+        if count == null || !r->take_comma() {
+            return null
+        }
+        var inner = List<Value>.new()
+        for r.s.kind == Token.OpenSquare {
+            let names: ?Value = r->line_names(mut t)
+            if names == null {
+                return null
+            }
+            inner->push(names)
+        }
+        if inner.len() == 0 || !r->close() {
+            return null
+        }
+        items->push(t->call(KW_REPEAT, [count, t->spaced(inner)]))
+    }
+    return t->spaced(items)
+}
+
+fn (r: mut Reader)->track_list(t: mut StyleTables, can_repeat: bool) ?Value {
+    var items = List<Value>.new()
+    var tracks: u32 = 0
+    var auto_repeats: u32 = 0
+    var all_fixed = true
+    for !r.ends() {
+        if r.s.kind == Token.OpenSquare {
+            let names: ?Value = r->line_names(mut t)
+            if names == null || (items.len() > 0 && items[items.len() - 1].is_call(KW_LINE_NAMES)) {
+                return null
+            }
+            // Chromium drops `[]`.
+            if names.list_id() != 0 {
+                items->push(names)
+            }
+            continue
+        }
+        tracks += 1
+        if r.function_name() == KW_REPEAT {
+            if !can_repeat {
+                return null
+            }
+            let one: ?Value = r->track_repeat(mut t)
+            if one == null {
+                return null
+            }
+            let parts: []Value = t.values.of(one.list_id())
+            if parts[0].keyword() != 0 {
+                auto_repeats += 1
+            }
+            for inner in t.items_of(parts[1]) {
+                if !inner.is_call(KW_LINE_NAMES) && !t.is_fixed_track(inner) {
+                    all_fixed = false
+                }
+            }
+            items->push(one)
+            continue
+        }
+        let size: ?Value = r->track_size(mut t)
+        if size == null {
+            return null
+        }
+        if !t.is_fixed_track(size) {
+            all_fixed = false
+        }
+        items->push(size)
+    }
+    // `auto-fill` needs sizes it can count with.
+    if tracks == 0 || auto_repeats > 1 || (auto_repeats == 1 && !all_fixed) {
+        return null
+    }
+    return t->spaced(items)
+}
+
+fn (v: Value).is_call(name: u16) bool {
+    match v {
+        Value.Function => return v.name == name
+        _ => return false
+    }
+}
+
+fn (r: mut Reader)->track_repeat(t: mut StyleTables) ?Value {
+    r.s->next()
+    var count: ?Value = r->one_of([KW_AUTO_FILL, KW_AUTO_FIT])
+    if count == null {
+        count = r->typed(mut t, TAKES_INTEGER | TAKES_FROM_ONE)
+    }
+    if count == null || !r->take_comma() {
+        return null
+    }
+    var items = List<Value>.new()
+    var tracks: u32 = 0
+    for !r.ends() {
+        if r.s.kind == Token.OpenSquare {
+            let names: ?Value = r->line_names(mut t)
+            if names == null || (items.len() > 0 && items[items.len() - 1].is_call(KW_LINE_NAMES)) {
+                return null
+            }
+            if names.list_id() != 0 {
+                items->push(names)
+            }
+            continue
+        }
+        let size: ?Value = r->track_size(mut t)
+        if size == null {
+            return null
+        }
+        tracks += 1
+        items->push(size)
+    }
+    if tracks == 0 || !r->close() {
+        return null
+    }
+    return t->call(KW_REPEAT, [count, t->spaced(items)])
+}
+
+fn (r: mut Reader)->grid_line(t: mut StyleTables) ?Value {
+    if r->take_word(KW_AUTO) {
+        return word(KW_AUTO)
+    }
+    var span = false
+    var number: ?Value = null
+    var name: ?Value = null
+    for !r.ends() {
+        if r.word() == KW_SPAN {
+            // `span` stands first or last.
+            if span {
+                return null
+            }
+            span = true
+            r.s->next()
+            if (number != null || name != null) && !r.ends() {
+                return null
+            }
+            continue
+        }
+        if r.s.kind == Token.Ident {
+            if name != null || !is_line_name(r.s.name()) {
+                return null
+            }
+            name = r->take_ident(mut t)
+            continue
+        }
+        if number != null {
+            return null
+        }
+        number = r->typed(mut t, TAKES_INTEGER)
+        if number == null {
+            return null
+        }
+        match number {
+            Value.Number => {
+                if number.v == 0.0 {
+                    return null
+                }
+            }
+            _ => {}
+        }
+    }
+    if number == null && name == null {
+        return null
+    }
+    if number != null {
+        // Math that is known leaves a whole number and no trace.
+        let known: Value = t.inner_term(number)
+        match known {
+            Value.Number, Value.Dimension => {
+                let line: f64 = Range.WholeLine.holding(known.amount())
+                if math::is_nan(known.amount()) || line == 0.0 || (span && line < 1.0) {
+                    return null
+                }
+                number = whole_number(P_Z_INDEX, line)
+            }
+            _ => {}
+        }
+    }
+    var items = List<Value>.new()
+    if span {
+        items->push(word(KW_SPAN))
+        if number != null && (name == null || number != Value.Number{ v: 1.0 }) {
+            items->push(number)
+        }
+    } else if number != null {
+        items->push(number)
+    }
+    if name != null {
+        items->push(name)
+    }
+    return t->single_or_spaced(items)
+}
+
+// The rows of names as texts, their white space made single.
+fn (r: mut Reader)->grid_areas(t: mut StyleTables) ?Value {
+    if r->take_word(KW_NONE) {
+        return word(KW_NONE)
+    }
+    var rows = List<Value>.new()
+    for r.s.kind == Token.Text {
+        let row: ?String = area_row(r.s.name())
+        if row == null {
+            return null
+        }
+        rows->push(Value.Text{ id: t->text(row) })
+        r.s->next()
+    }
+    if rows.len() == 0 || !t.areas_are_boxes(rows) {
+        return null
+    }
+    return t->spaced(rows)
+}
+
+fn area_row(text: String) ?String {
+    var out = ""
+    var at: usize = 0
+    for at < text.len() {
+        let b: u8 = text[at]
+        if has_class(b, SPACE) {
+            at += 1
+            continue
+        }
+        if out.len() > 0 {
+            out->append(" ")
+        }
+        if b == '.' {
+            out->append(".")
+            for at < text.len() && text[at] == '.' {
+                at += 1
+            }
+            continue
+        }
+        if !has_class(b, NAME_PART) {
+            return null
+        }
+        for at < text.len() && has_class(text[at], NAME_PART) {
+            out->push(text[at])
+            at += 1
+        }
+    }
+    if out.len() == 0 {
+        return null
+    }
+    return out
+}
+
+// Whether all rows are as long and every name fills a rectangle.
+fn (t: StyleTables).areas_are_boxes(rows: List<Value>) bool {
+    var columns: u32 = 0
+    let places: ?List<AreaPlace> = t.area_places(rows, mut columns)
+    return places != null
+}
+
+fn (v: Value).text_id() u32 {
+    match v {
+        Value.Text => return v.id
+        Value.Ident => return v.id
+        Value.Raw => return v.id
+        Value.Part => return v.id
+        _ => return 0
+    }
+}
+
+struct AreaPlace {
+    name: String,
+    row: u32,
+    column: u32,
+    row_end: u32,
+    column_end: u32,
+    cells: u32,
+}
+
+fn (t: StyleTables).area_places(rows: List<Value>, columns: mut u32) ?List<AreaPlace> {
+    var places = List<AreaPlace>.new()
+    for row, value in rows {
+        var column: u32 = 0
+        for cell in t.texts[usize(value.text_id())].split(" ") {
+            if cell != "." {
+                var known = false
+                for i in 0..<places.len() {
+                    if places[i].name == cell {
+                        known = true
+                        places[i].cells += 1
+                        places[i].row_end = u32(row) + 1
+                        if column + 1 > places[i].column_end {
+                            places[i].column_end = column + 1
+                        }
+                        if column < places[i].column {
+                            return null
+                        }
+                    }
+                }
+                if !known {
+                    places->push(
+                        AreaPlace{
+                            name: cell.clone(),
+                            row: u32(row),
+                            column: column,
+                            row_end: u32(row) + 1,
+                            column_end: column + 1,
+                            cells: 1,
+                        },
+                    )
+                }
+            }
+            column += 1
+        }
+        if row > 0 && column != columns {
+            return null
+        }
+        columns.* = column
+    }
+    for place in places {
+        if place.cells != (place.row_end - place.row) * (place.column_end - place.column) {
+            return null
+        }
+    }
+    return places
+}

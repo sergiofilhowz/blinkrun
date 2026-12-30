@@ -1,0 +1,28 @@
+1 [String(navigator.locks), navigator.locks === navigator.locks, Object.	[object Array][\"[object LockManager]\",true,\"constructor,query,request\",\"constructor,mode,name\",2,0]
+2 navigator.locks.request())	THROWS TypeError: Failed to execute 'request' on 'LockManager': 2 arguments required, but only 0 present.
+3 navigator.locks.request('a'))	THROWS TypeError: Failed to execute 'request' on 'LockManager': 2 arguments required, but only 1 present.
+4 navigator.locks.request('a', 1))	THROWS TypeError: Failed to execute 'request' on 'LockManager': parameter 2 is not of type 'Function'.
+5 navigator.locks.request('a', {}))	THROWS TypeError: Failed to execute 'request' on 'LockManager': parameter 2 is not of type 'Function'.
+6 navigator.locks.request('a', {}, 1))	THROWS TypeError: Failed to execute 'request' on 'LockManager': parameter 3 is not of type 'Function'.
+7 navigator.locks.request('a', null, () => 1))	1
+8 navigator.locks.request('-a', () => 1))	THROWS DOM NotSupportedError: Failed to execute 'request' on 'LockManager': Names cannot start with '-'.
+9 navigator.locks.request('a', { mode: 'x' }, () => 1))	THROWS TypeError: Failed to execute 'request' on 'LockManager': Failed to read the 'mode' property from 'LockOptions': The provided value 'x' is not a valid enum value of type LockMode.
+10 navigator.locks.request('a', { steal: true, ifAvailable: true }, () =>	THROWS DOM NotSupportedError: Failed to execute 'request' on 'LockManager': The 'steal' and 'ifAvailable' options cannot be used together.
+11 navigator.locks.request('a', { steal: true, mode: 'shared' }, () => 1)	THROWS DOM NotSupportedError: Failed to execute 'request' on 'LockManager': The 'steal' option may only be used with 'exclusive' locks.
+12 navigator.locks.request('a', { signal: AbortSignal.abort(), steal: tru	THROWS DOM NotSupportedError: Failed to execute 'request' on 'LockManager': The 'signal' and 'steal' options cannot be used together.
+13 navigator.locks.request('a', { signal: AbortSignal.abort(), ifAvailabl	THROWS DOM NotSupportedError: Failed to execute 'request' on 'LockManager': The 'signal' and 'ifAvailable' options cannot be used together.
+14 navigator.locks.request('a', { signal: AbortSignal.abort() }, () => 1)	THROWS DOM AbortError: signal is aborted without reason
+15 navigator.locks.request('a', { signal: AbortSignal.abort('why') }, () 	THROWS \"why\"
+16 navigator.locks.request('a', { signal: 1 }, () => 1))	THROWS TypeError: Failed to execute 'request' on 'LockManager': Failed to read the 'signal' property from 'LockOptions': Failed to convert value to 'AbortSignal'.
+17 await navigator.locks.request('a', (l) => [String(l), l.name, l.mode, 	[object Array][\"[object Lock]\",\"a\",\"exclusive\",true]
+18 await navigator.locks.request('a', { mode: 'shared' }, async (l) => [l	[object Array][\"a\",\"shared\"]
+19 { const l = []; const p = navigator.locks.request('b', () => { l.push(	[object Array][\"after\",\"in\",5,\"[object Promise]\"]
+20 { const e = await navigator.locks.request('b', () => { throw new Range	[object Array][\"RangeError: mine\",false]
+21 { let free; const held = new Promise(d => { free = d }); const l = [];	[object Array][\"a\",\"null\",[[\"c\",\"exclusive\",\"string\",36]],[[\"c\",\"exclusive\"],[\"c\",\"shared\"],[\"c\",\"shared\"]],\"held,pending\",\"clientId,mode,name\",false,\"b\",\"c\",\"d\",0,0]
+22 { let free; const held = new Promise(d => { free = d }); const l = [];	[object Array][\"a\",\"AbortError: Lock broken by another request with the 'steal' option.\",\"stolen\",\"d\",7]
+23 { let free; const held = new Promise(d => { free = d }); const l = [];	[object Array][\"AbortError: signal is aborted without reason\",\"kept\"]
+24 { const l = []; await Promise.all([1, 2, 3].map(i => navigator.locks.r	[object Array][\"in1\",\"out1\",\"in2\",\"out2\",\"in3\",\"out3\"]
+25 { const l = []; const p = navigator.locks.request('g', () => { l.push(	[object Array][\"micro\",\"timer\",\"cb\",\"done\"]
+26 { const w = new Worker(URL.createObjectURL(new Blob([`onmessage = asyn	[object Array][\"object[object LockManager]\",\"held\",\"null\",[\"w\"],\"got\"]
+27 new LockManager())	THROWS TypeError: Failed to construct 'LockManager': Illegal constructor
+28 new Lock())	THROWS TypeError: Failed to construct 'Lock': Illegal constructor

@@ -1,0 +1,473 @@
+// Text in drawings: pieces of characters that are placed together, each shaped at the size it is
+// seen in.
+
+import css
+import dom
+import gfx
+import gfx::raster
+import layout
+import std::math
+import text::unicode
+import text::utf16
+
+// Paints a `text` element, whose pieces layout has given their places.
+fn (r: mut Recorder)->svg_text(
+    page: Page,
+    source: layout::StyleSource,
+    node: dom::NodeId,
+    at: Scene,
+) {
+    let pieces: ?List<layout::DrawnPiece> = page.layout.drawn.texts.get(node)
+    if pieces == null {
+        return
+    }
+    // Glyphs are made for the size they are seen in.
+    let m: raster::Matrix = at.matrix
+    let across: f32 = (m.a * m.a + m.c * m.c) / (at.wide * at.wide)
+    let down: f32 = (m.b * m.b + m.d * m.d) / (at.high * at.high)
+    let k: f32 = math::sqrt((across + down) / 2.0)
+    if k <= 0.0 {
+        return
+    }
+    for piece in pieces {
+        r->write_piece(page, source, piece, k, at)
+    }
+}
+
+// The characters of a piece as they are shown: blanks after each other are one.
+fn (page: Page).shown_text(piece: layout::DrawnPiece, s: css::Style) String {
+    let data: String = page.dom.node(piece.node).data
+    let collapses: bool = (
+        s.white_space_collapse == css::WhiteSpaceCollapse.Collapse
+        || s.white_space_collapse == css::WhiteSpaceCollapse.PreserveBreaks
+    )
+    var out = ""
+    var from: usize = usize(piece.start)
+    let end: usize = math::min(usize(piece.end), data.len())
+    var i: usize = from
+    for i < end {
+        if !is_blank(data[i]) {
+            i += 1
+            continue
+        }
+        out->append(data[from..<i])
+        out->append(" ")
+        i += 1
+        for collapses && i < end && is_blank(data[i]) {
+            i += 1
+        }
+        from = i
+    }
+    if from < end {
+        out->append(data[from..<end])
+    }
+    if s.text_transform != css::TextTransform.None {
+        return in_case(out, s.text_transform)
+    }
+    return out
+}
+
+// A text as `text-transform` shows it.
+fn in_case(text: String, how: css::TextTransform) String {
+    var out = ""
+    var i: usize = 0
+    var in_word = false
+    for i < text.len() {
+        let c: utf16::Decoded = utf16::decode_at(text, i)
+        var units = List<u16>.new()
+        match how {
+            css::TextTransform.Uppercase => unicode::push_upper(mut units, c.code_point)
+            css::TextTransform.Lowercase => {
+                utf16::push(mut units, unicode::simple_lower(c.code_point))
+            }
+            _ => {
+                if in_word {
+                    utf16::push(mut units, c.code_point)
+                } else {
+                    unicode::push_title(mut units, c.code_point)
+                }
+            }
+        }
+        utf16::append_text(mut out, units)
+        in_word = (
+            unicode::is_letter(c.code_point)
+            || unicode::is_digit(c.code_point)
+            || unicode::is_mark(c.code_point)
+            || ((c.code_point == u32('\'') || c.code_point == 0x2019) && in_word)
+        )
+        i += usize(c.length)
+    }
+    return out
+}
+
+// The runs of a text at `k` times its size, left in `runs`.
+fn (r: mut Recorder)->shape_piece(
+    t: css::StyleTables,
+    s: css::Style,
+    text: String,
+    latin: bool,
+    k: f32,
+) {
+    r.runs->clear()
+    let key: layout::FontKey = r.fonts->key(s, t)
+    let system: mut ?gfx::FontSystem = mut r.fonts.system
+    var options = gfx::TextOptions{
+        rtl: s.direction == css::Direction.Rtl,
+        letter_spacing: s.letter_spacing * k,
+        word_spacing: s.word_spacing * k,
+        ..
+    }
+    options.features = key.features
+    options.latin = latin
+    if system != null {
+        system->shape(key.set, s.font_size * k, text, options, mut r.runs)
+    }
+}
+
+fn (r: mut Recorder)->write_piece(
+    page: Page,
+    source: layout::StyleSource,
+    piece: layout::DrawnPiece,
+    k: f32,
+    at: Scene,
+) {
+    let t: css::StyleTables = source.tables()
+    let above: dom::NodeId = page.dom.node(piece.node).parent
+    let s: css::Style = source.style(source.style_in(at.copy, above))
+    if s.visibility != css::Visibility.Visible || is_locked(source, at.copy, above) {
+        return
+    }
+    r->shape_piece(t, s, page.shown_text(piece, s), piece.latin, k)
+    if r.runs.len() == 0 {
+        return
+    }
+    let ascent: f32 = piece.ascent
+    // The glyphs are turned about the start of the line that the text is aligned by.
+    let turn: f64 = f64(piece.turn) * math::PI / 180.0
+    let cos: f32 = f32(math::cos(turn))
+    let sin: f32 = f32(math::sin(turn))
+    // Letters that stand upright are written at their place times `k`, under a matrix that only
+    // scales back: where that rounds decides on which px a baseline between two of them comes to
+    // lie.
+    let home: raster::Point
+    let matrix: raster::Matrix
+    if piece.turn == 0.0 && piece.stretch == 1.0 {
+        home = point(piece.x * k, (piece.y + piece.drop) * k)
+        matrix = raster::Matrix.scaling(1.0 / k, 1.0 / k)
+    } else {
+        home = point(0.0, 0.0)
+        matrix = raster::Matrix{
+            a: cos * piece.stretch / k,
+            b: sin * piece.stretch / k,
+            c: -sin / k,
+            d: cos / k,
+            e: piece.x - sin * piece.drop,
+            f: piece.y + cos * piece.drop,
+        }
+    }
+    let written = Written{
+        node: above,
+        box: raster::Rect{
+            left: piece.x,
+            top: piece.y + piece.drop - ascent,
+            right: piece.x + piece.w,
+            bottom: piece.y + piece.drop + piece.descent,
+        },
+        area: raster::Rect{
+            left: home.x,
+            top: home.y - ascent * k,
+            right: home.x + piece.w / piece.stretch * k,
+            bottom: home.y + piece.descent * k,
+        },
+        home: home,
+        moved: point(piece.x * k - home.x, (piece.y + piece.drop) * k - home.y),
+        first: u32(r.list.runs.len()),
+        end: u32(r.list.runs.len() + r.runs.len()),
+        matrix: matrix,
+        k: k,
+    }
+    let count: usize = r.runs.len()
+    for i in 0..<count {
+        let run: gfx::GlyphRun = r.runs[i].clone()
+        r.list.runs->push(own run)
+    }
+    if page.state.selected.len() > 0 && r->write_marked(page, source, piece, s, written, at) {
+        return
+    }
+    r->write_lines(page, source, s, written, false, at)
+    r->write_letters(page, source, s, null, written, at)
+    r->write_lines(page, source, s, written, true, at)
+}
+
+// Fills and draws the letters. `marked` is the style of a selection on them: it counts where it has
+// a paint that isn't the one that everything starts with, and its shadows come on top of the text's
+// own.
+fn (r: mut Recorder)->write_letters(
+    page: Page,
+    source: layout::StyleSource,
+    s: css::Style,
+    marked: ?css::Style,
+    w: Written,
+    at: Scene,
+) {
+    let t: css::StyleTables = source.tables()
+    var filled: css::Style = s
+    var drawn: css::Style = s
+    if marked != null {
+        if has_own_paint(marked.fill) {
+            filled = marked
+        }
+        if marked.stroke != css::SvgPaint.None {
+            drawn = marked
+        }
+    }
+    let has_edges: bool = (
+        drawn.stroke != css::SvgPaint.None
+        && t.resolve_or_zero(drawn.stroke_width, at.diagonal()) > 0.0
+    )
+    let edges_first: bool = has_edges && (s.paint_order_stroke || filled.fill == css::SvgPaint.None)
+    // What is painted first casts the shadows.
+    if marked != null {
+        r->write_shades(page, source, marked, drawn, edges_first, w, at)
+    }
+    r->write_shades(page, source, s, drawn, edges_first, w, at)
+    if edges_first {
+        r->write_edges(page, source, drawn, w, null, at)
+        r->write_faces(page, source, filled, w, at)
+    } else {
+        r->write_faces(page, source, filled, w, at)
+        r->write_edges(page, source, drawn, w, null, at)
+    }
+}
+
+// `SVGPaint::IsInitial`: black.
+fn has_own_paint(paint: css::SvgPaint) bool {
+    match paint {
+        css::SvgPaint.Color => return color_of(paint.v) != gfx::BLACK
+        _ => return true
+    }
+}
+
+// Shadows are as far away and as soft as they are told, in the px that the letters are made for.
+fn (r: mut Recorder)->write_shades(
+    page: Page,
+    source: layout::StyleSource,
+    s: css::Style,
+    drawn: css::Style,
+    of_edges: bool,
+    w: Written,
+    at: Scene,
+) {
+    if s.text_shadow == 0 {
+        return
+    }
+    let t: css::StyleTables = source.tables()
+    let count: usize = t.shadows[usize(s.text_shadow)].items.len()
+    for i in 0..<count {
+        let one: css::Shadow = t.shadows[usize(s.text_shadow)].items[count - 1 - i]
+        var there: Written = w
+        there.home.x += one.x
+        there.home.y += one.y
+        there.area = moved(raster::RoundRect.plain(w.area), one.x, one.y).rect
+        let sigma: f32 = one.blur / 2.0
+        if of_edges {
+            if sigma > 0.0 {
+                r->under_scene(r->turned(at, w.matrix))
+                r->begin_blur(sigma, text_bounds(there.area, s.font_size * w.k))
+            }
+            r->write_edges(page, source, drawn, there, color_of(one.color), at)
+            if sigma > 0.0 {
+                r->restore()
+            }
+            continue
+        }
+        let ink = Inked{ color: color_of(one.color), gradient: 0, pattern: 0 }
+        r->write_marks(MarkKind.Text, s, there, ink, AS_SHAPE, 0.0, sigma, at)
+    }
+}
+
+// A piece of text on its way to the list: its runs are there, from `first` to `end`.
+struct Written {
+    node: dom::NodeId,
+    // In the units of the drawing, and in those of the glyphs, which `matrix` leads to.
+    box: raster::Rect,
+    area: raster::Rect,
+    // Where the pen starts, in the units of the glyphs.
+    home: raster::Point,
+    // From there to where it would start if the letters weren't turned.
+    moved: raster::Point,
+    first: u32,
+    end: u32,
+    matrix: raster::Matrix,
+    k: f32,
+}
+
+fn (r: mut Recorder)->write_faces(
+    page: Page,
+    source: layout::StyleSource,
+    look: css::Style,
+    w: Written,
+    at: Scene,
+) {
+    var outline = raster::Path.new()
+    outline->add_rect(w.box)
+    let ink: ?Inked = r->paint_server(
+        page,
+        source,
+        look.fill,
+        look.fill_opacity,
+        outline,
+        w.node,
+        at,
+    )
+    if ink != null && ink.pattern == 0 {
+        r->write_marks(MarkKind.Text, look, w, ink, 0, 0.0, 0.0, at)
+    }
+}
+
+// Its underlines and the like, in the colour of the text.
+fn (r: mut Recorder)->write_lines(
+    page: Page,
+    source: layout::StyleSource,
+    look: css::Style,
+    w: Written,
+    through: bool,
+    at: Scene,
+) {
+    if look.decorations == 0 || look.fill == css::SvgPaint.None {
+        return
+    }
+    let t: css::StyleTables = source.tables()
+    var outline = raster::Path.new()
+    outline->add_rect(w.box)
+    let ink: ?Inked = r->paint_server(
+        page,
+        source,
+        look.fill,
+        look.fill_opacity,
+        outline,
+        w.node,
+        at,
+    )
+    if ink == null || ink.pattern != 0 || ink.gradient != 0 {
+        return
+    }
+    let key: layout::FontKey = r.fonts->scaled_key(look, t, w.k)
+    let mine = Decorating{
+        y: w.home.y,
+        size: key.px(),
+        ascent: w.home.y - w.area.top,
+        descent: w.area.bottom - w.home.y,
+        font: key,
+    }
+    let words = Words{
+        first: w.first,
+        end: w.end,
+        x: w.home.x,
+        y: w.home.y,
+        line_x: w.home.x,
+        width: w.area.right - w.home.x,
+        size: key.px(),
+        box: w.area,
+        lines: List<Decorating>.filled(t.decorations[usize(look.decorations)].items.len(), mine),
+        skipped: 0,
+        own_lines: mine,
+        under: false,
+        central: false,
+        over: false,
+    }
+    r->under_scene(r->turned(at, w.matrix))
+    r->shades_of_lines(t, look, words, through)
+    r->text_lines(t, look, words, through, ink.color, 0.0)
+}
+
+// `shade` is the colour of their shadow.
+fn (r: mut Recorder)->write_edges(
+    page: Page,
+    source: layout::StyleSource,
+    look: css::Style,
+    w: Written,
+    shade: ?gfx::Color,
+    at: Scene,
+) {
+    let t: css::StyleTables = source.tables()
+    let width: f32 = t.resolve_or_zero(look.stroke_width, at.diagonal())
+    if width <= 0.0 || look.stroke == css::SvgPaint.None {
+        return
+    }
+    var outline = raster::Path.new()
+    outline->add_rect(w.box)
+    let ink: ?Inked = r->paint_server(
+        page,
+        source,
+        look.stroke,
+        look.stroke_opacity,
+        outline,
+        w.node,
+        at,
+    )
+    if ink == null || ink.pattern != 0 {
+        return
+    }
+    var pen: raster::Stroke = stroke_of(t, look, width, at)
+    if !look.vector_effect_non_scaling {
+        pen.width *= w.k
+        for i in 0..<pen.dashes.len() {
+            pen.dashes[i] *= w.k
+        }
+        pen.dash_offset *= w.k
+    }
+    let reach: f32 = stroke_reach(pen)
+    r.list.strokes->push(own pen)
+    let place: u32 = u32(r.list.strokes.len() - 1)
+    if shade != null {
+        let dark = Inked{ color: shade, gradient: 0, pattern: 0 }
+        r->write_marks(MarkKind.Edges, look, w, dark, place, reach, 0.0, at)
+        return
+    }
+    r->write_marks(MarkKind.Edges, look, w, ink, place, reach, 0.0, at)
+}
+
+fn (r: mut Recorder)->write_marks(
+    kind: MarkKind,
+    look: css::Style,
+    w: Written,
+    ink: Inked,
+    stroke: u32,
+    reach: f32,
+    sigma: f32,
+    at: Scene,
+) {
+    let there: Scene = r->turned(at, w.matrix)
+    r->under_scene(there)
+    r->text_over(w.area)
+    var pen: f32 = w.home.x
+    let room: f32 = reach + sigma * 3.0
+    for i in usize(w.first)..<usize(w.end) {
+        var mark: Mark = kind.plain_mark()
+        mark.a = u32(i)
+        mark.c = stroke
+        mark.amount = sigma
+        mark.rect = raster::Rect{ left: pen, top: w.home.y, right: pen, bottom: w.home.y }
+        mark.bounds = text_bounds(w.area, look.font_size * w.k).outset(room, room)
+        mark.color = ink.color
+        // A gradient is measured in the units of the text, not of its glyphs.
+        if ink.gradient != 0 {
+            mark.b = r->moved_gradient(ink.gradient, w.matrix)
+        }
+        pen += r.list.runs[i].advance
+        r.list.marks->push(mark)
+    }
+}
+
+// A gradient of the list as it is seen from within `m`.
+fn (r: mut Recorder)->moved_gradient(gradient: u32, m: raster::Matrix) u32 {
+    let back: ?raster::Matrix = m.inverse()
+    if back == null {
+        return gradient
+    }
+    var g: gfx::Gradient = r.list.gradients[usize(gradient - 1)].clone()
+    g.matrix = g.matrix.then(back)
+    r.list.gradients->push(own g)
+    return u32(r.list.gradients.len())
+}

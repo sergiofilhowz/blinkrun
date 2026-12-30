@@ -1,0 +1,124 @@
+import dom
+import dom::html
+import std::testing
+
+// What Chromium 145 answers for `::highlight(foo)` of `<p>a<b>c<i>d</i></b></p>`, the `b` with a
+// colour and a size of its own.
+
+const PAGE: String = "<body><p>a<b style='color:rgb(9,9,9);font-size:20px'>c<i>d</i></b></p>"
+
+fn answers(css: String, name: String) String {
+    var d: dom::Dom = dom::Dom.new()
+    let document: dom::NodeId = d->create_document(true)
+    html::parse(mut d, document, "<!doctype html><style>${css}</style>${PAGE}", true)
+    var e: StyleEngine = StyleEngine.new(document, Environment.desktop(1280.0, 720.0, 1.0))
+    e->load_style_elements(mut d)
+    var states: NodeStates = NodeStates.new()
+    e->update(mut d, mut states)
+    var node: dom::NodeId = d.first_element(d.last_element(d.document_element(document)))
+    let atom: dom::Atom = d.atoms->intern(name)
+    var out = ""
+    for node != 0 {
+        let id: StyleId = e->highlight_id(d, states, node, atom)
+        if id == 0 {
+            out->append("nothing; ")
+        } else {
+            for property in ["color", "background-color", "font-size", "text-shadow"] {
+                out->append(e->text_of_style(d, node, id, property, null) ?? "")
+                out->append(" ")
+            }
+            out->append("; ")
+        }
+        node = d.first_element(node)
+    }
+    return out
+}
+
+test "highlights take what their rules leave open from the parent's" {
+    testing::expect(answers("p{color:red}", "foo") == "nothing; nothing; nothing; ")
+    testing::expect(answers("p::highlight(bar){color:red}", "foo") == "nothing; nothing; nothing; ")
+    testing::expect(
+        answers(
+            "p::highlight(foo){color:rgb(1,2,3);font-size:40px} b::highlight(foo){background-color:rgb(7,7,7)}",
+            "foo",
+        )
+        == "rgb(1, 2, 3) rgba(0, 0, 0, 0) 16px none ; rgb(1, 2, 3) rgb(7, 7, 7) 20px none ; rgb(1, 2, 3) rgb(7, 7, 7) 20px none ; ",
+    )
+}
+
+test "highlights without a colour keep that of each element" {
+    testing::expect(
+        answers("p::highlight(foo){background-color:rgb(1,2,3)}", "foo")
+        == "rgb(0, 0, 0) rgb(1, 2, 3) 16px none ; rgb(9, 9, 9) rgb(1, 2, 3) 20px none ; rgb(9, 9, 9) rgb(1, 2, 3) 20px none ; ",
+    )
+    testing::expect(
+        answers(
+            "p{color:rgb(5,5,5)} p::highlight(foo){color:currentcolor;background-color:currentcolor}",
+            "foo",
+        )
+        == "rgb(5, 5, 5) rgb(5, 5, 5) 16px none ; rgb(9, 9, 9) rgb(9, 9, 9) 20px none ; rgb(9, 9, 9) rgb(9, 9, 9) 20px none ; ",
+    )
+}
+
+test "words for all properties, lengths and variables in highlights" {
+    let base = "p::highlight(foo){color:rgb(1,2,3);background-color:rgb(4,4,4)}"
+    let same = "rgb(1, 2, 3) rgb(4, 4, 4) 16px none ; rgb(1, 2, 3) rgb(4, 4, 4) 20px none ; rgb(1, 2, 3) rgb(4, 4, 4) 20px none ; "
+    for keyword in ["inherit", "unset", "revert"] {
+        let css = "${base} b::highlight(foo){color:${keyword};background-color:${keyword}}"
+        testing::expect(answers(css, "foo") == same)
+    }
+    testing::expect(
+        answers("${base} b::highlight(foo){color:initial;background-color:initial}", "foo")
+        == "rgb(1, 2, 3) rgb(4, 4, 4) 16px none ; rgb(0, 0, 0) rgba(0, 0, 0, 0) 20px none ; rgb(0, 0, 0) rgba(0, 0, 0, 0) 20px none ; ",
+    )
+    let shadow = "20px rgb(255, 0, 0) 1px 1px 16px ; "
+    testing::expect(
+        answers("p::highlight(foo){text-shadow:1px 1px 1em red}", "foo")
+        == "rgb(0, 0, 0) rgba(0, 0, 0, 0) 16px rgb(255, 0, 0) 1px 1px 16px ; rgb(9, 9, 9) rgba(0, 0, 0, 0) ${shadow}rgb(9, 9, 9) rgba(0, 0, 0, 0) ${shadow}",
+    )
+}
+
+// Whether the `::selection` of the inner paragraph chooses its colours, as Chromium 145 paints it.
+fn chooses(css: String) bool {
+    var d: dom::Dom = dom::Dom.new()
+    let document: dom::NodeId = d->create_document(true)
+    let page = "<!doctype html><style>${css}</style><body><div id=p><p id=a>a</p></div></body>"
+    html::parse(mut d, document, page, true)
+    var e: StyleEngine = StyleEngine.new(document, Environment.desktop(1280.0, 720.0, 1.0))
+    e->load_style_elements(mut d)
+    var states: NodeStates = NodeStates.new()
+    e->update(mut d, mut states)
+    let node: dom::NodeId = d.element_by_id(document, d.atoms.find("a"))
+    let id: StyleId = e.pseudo_id(node, PseudoElement.Selection)
+    return id != 0 && e.tables.chooses_colors(e.style_at(id))
+}
+
+test "a selection has the browser's colours until a rule says something of them" {
+    let silent: [_]String = [
+        "",
+        "background-color:revert",
+        "background-color:revert-layer",
+        "color:revert",
+        "text-decoration:underline",
+    ]
+    for one in silent {
+        testing::expect(!chooses("#a::selection{${one}}"))
+        testing::expect(chooses("#p::selection{background-color:lime} #a::selection{${one}}"))
+        testing::expect(chooses("#p::selection{color:unset} #a::selection{${one}}"))
+    }
+    let telling: [_]String = [
+        "color:red",
+        "background-color:red",
+        "background-color:transparent",
+        "background-color:initial",
+        "background-color:inherit",
+        "background-color:unset",
+        "color:unset",
+        "color:currentcolor",
+        "background-color:var(--no)",
+    ]
+    for one in telling {
+        testing::expect(chooses("#a::selection{${one}}"))
+        testing::expect(chooses("#p::selection{${one}} #a::selection{text-shadow:none}"))
+    }
+}

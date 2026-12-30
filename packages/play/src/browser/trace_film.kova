@@ -1,0 +1,135 @@
+import gfx
+import gfx::codec
+import std::math
+import web
+
+// The pictures of a page for its trace: small, and only sketched, for most are thrown away. `Reel`
+// paints the few that are looked at.
+
+const WIDEST: f64 = 800
+const HIGHEST: f64 = 600
+const QUALITY: u32 = 90
+
+// As Playwright: after a call begins, acts or ends the next pictures come one after the other,
+// later ones five a second.
+const CLOSE_PICTURES: u32 = 10
+const PAUSE_CLOSE: f64 = 40
+const PAUSE_FAR: f64 = 200
+
+pub struct Film {
+    scale: f64,
+    // What the sketches so far have brought.
+    index: web::SketchIndex,
+    // Null before the first picture.
+    version: ?u64,
+    last_at: f64,
+    // How many more come one after the other.
+    close: u32,
+    // A change that came too soon after the last one.
+    due: ?f64,
+}
+
+pub struct FilmFrame {
+    // Pictures of a page are counted over all its traces.
+    number: u32,
+    sketch: web::Sketch,
+}
+
+fn Film.new(viewport: web::Size, now: f64) Film {
+    return Film{
+        scale: math::min(math::min(WIDEST / viewport.width, HIGHEST / viewport.height), 1),
+        index: web::SketchIndex.new(),
+        version: null,
+        last_at: now - PAUSE_FAR,
+        close: CLOSE_PICTURES,
+        due: null,
+    }
+}
+
+fn (p: mut Page)->film_closely() {
+    if p.tracing.film != null {
+        p.tracing.film.close = CLOSE_PICTURES
+    }
+}
+
+// When the page wants a turn to be filmed.
+fn (p: Page).next_picture() f64 {
+    if p.tracing.film == null || p.tracing.film.due == null {
+        return f64.INF
+    }
+    return p.tracing.film.due
+}
+
+// Takes the page as it is now, if it isn't as it was.
+fn (p: mut Page)->film() {
+    if p.tracing.film == null {
+        return
+    }
+    let version: u64 = p.tab.version()
+    if p.tracing.film.version == version {
+        p.tracing.film.due = null
+        return
+    }
+    let pause: f64
+    if p.tracing.film.close > 0 {
+        pause = PAUSE_CLOSE
+    } else {
+        pause = PAUSE_FAR
+    }
+    if p.now < p.tracing.film.last_at + pause {
+        p.tracing.film.due = p.tracing.film.last_at + pause
+        return
+    }
+    p.tracing.film.due = null
+    p.tracing.film.last_at = p.now
+    if p.tracing.film.close > 0 {
+        p.tracing.film.close -= 1
+    }
+    let how = web::Paint{ scale: p.tracing.film.scale, hide_caret: false, .. }
+    let sketch: web::Sketch = p.tab->sketch(how, mut p.tracing.film.index)
+    p.tracing.film.version = p.tab.version()
+    p.tracing.pictures += 1
+    let frame = FilmFrame{ number: p.tracing.pictures, sketch: own sketch }
+    p->jot(Noted.Filmed{ frame: own frame })
+}
+
+// The film of one page in a trace.
+struct Reel {
+    numbers: List<u32>,
+    // The first ones, as JPEG. The others wait.
+    painted: List<List<u8>>,
+    waiting: Waiting,
+}
+
+fn Reel.new() Reel {
+    return Reel{ numbers: List<u32>.new(), painted: List<List<u8>>.new(), waiting: Waiting.new() }
+}
+
+fn (r: mut Reel)->add(frame: own FilmFrame, machine: mut web::Machine) {
+    let next: FilmFrame = own frame
+    r.numbers->push(next.number)
+    r.waiting->add(own next.sketch)
+    if r.waiting.is_full() {
+        for r.waiting.is_half_full() {
+            r.painted->push(as_jpeg(r.waiting.paint(0, mut machine)))
+            r.waiting->drop_first()
+        }
+    }
+}
+
+// `N.tracePicture`; null for one that isn't of this film.
+fn (r: Reel).picture(number: u32, machine: mut web::Machine) ?List<u8> {
+    for i, one in r.numbers {
+        if one == number {
+            if i < r.painted.len() {
+                return r.painted[i].clone()
+            }
+            return as_jpeg(r.waiting.paint(i - r.painted.len(), mut machine))
+        }
+    }
+    return null
+}
+
+fn as_jpeg(picture: gfx::Surface) List<u8> {
+    return codec::encode_jpeg(picture.width, picture.height, picture.pixels, QUALITY)
+}

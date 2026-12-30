@@ -1,0 +1,310 @@
+import css
+import dom
+import jsvm
+import text::unicode
+
+// Selects by mouse and keyboard: the menu that opens, lists that show their options, letters that
+// find one.
+
+pub struct SelectState {
+    // The select whose menu is open, 0 for none, and the option in it that keys went to, 0 while
+    // they went nowhere.
+    pub open: u32 = 0,
+    pub lit: u32 = 0,
+    // Where the selection of each list is, and what it does to the options in it.
+    pub ends: Map<u32, ListEnds> = Map<u32, ListEnds>.new(),
+    pub turns_on: bool = true,
+    // The list that the mouse pressed last.
+    pub list: u32 = 0,
+    // The options that were on before, by which `change` is told.
+    pub before: List<u32> = List<u32>.new(),
+    // The button is down on one of its options.
+    pub is_pressed: bool = false,
+    // Ctrl and arrows moved without selecting: Space then does.
+    pub is_loose: bool = false,
+    // Letters typed so far, the last one's time.
+    pub typed: String = "",
+    pub time: f64 = 0.0,
+    pub repeats: String = "",
+    // Lists that will scroll to the end of their selection.
+    pub scrolls: List<u32> = List<u32>.new(),
+}
+
+pub struct ListEnds {
+    // Where it began and where it is: options, 0 for none.
+    pub anchor: u32 = 0,
+    pub end: u32 = 0,
+    // What was chosen when it began: outside of it that comes back.
+    pub kept: List<u32> = List<u32>.new(),
+}
+
+// Letters further apart begin a new word.
+const TYPING_PAUSE: f64 = 1000.0
+
+fn (p: Page).can_choose(option: u32) bool {
+    return option != 0 && !css::is_disabled(p.dom, option) && p.has_style(option)
+}
+
+fn (p: Page).has_style(node: u32) bool {
+    let style: ?css::Style = p.style_or_none(node)
+    return style == null || style.display != css::Display.None
+}
+
+// The option `count` on from another, or as far as they go; those that are off don't count.
+fn (p: Page).option_on(select: u32, from: u32, ahead: bool, count: u32) u32 {
+    let all: List<u32> = p.options_of(select)
+    var at: i64 = -1
+    for i, option in all {
+        if option == from {
+            at = i64(i)
+        }
+    }
+    if from == 0 && !ahead {
+        at = i64(all.len())
+    }
+    var found: u32 = 0
+    var left: u32 = count
+    for left > 0 {
+        if ahead {
+            at += 1
+        } else {
+            at -= 1
+        }
+        if at < 0 || at >= i64(all.len()) {
+            break
+        }
+        if p.can_choose(all[usize(at)]) {
+            found = all[usize(at)]
+            left -= 1
+        }
+    }
+    return found
+}
+
+fn (p: mut Page)->tell_select(vm: mut jsvm::Vm, select: u32) {
+    p->touch(select).touched = true
+    p->refresh_control(select)
+    p->fire_input_event(mut vm, select)
+    p->fire_change(mut vm, select)
+}
+
+// The user picks an option of a menu.
+fn (p: mut Page)->pick_option(vm: mut jsvm::Vm, select: u32, option: u32) {
+    if option == 0 || option == p.chosen_option(select) {
+        return
+    }
+    p->choose_option(select, option, true, true)
+    p->tell_select(mut vm, select)
+}
+
+// ---- the menu ------------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->open_select(select: u32) {
+    p.input.selects.open = select
+    p.input.selects.lit = 0
+    p.node_states->set(select, css::STATE_OPEN, true)
+}
+
+fn (p: mut Page)->close_select(vm: mut jsvm::Vm, picks: bool, clicks: bool) {
+    let select: u32 = p.input.selects.open
+    let lit: u32 = p.input.selects.lit
+    p.input.selects.open = 0
+    p.input.selects.lit = 0
+    if select != 0 {
+        p.node_states->set(select, css::STATE_OPEN, false)
+    }
+    // One that takes several was told of each choice already.
+    if select == 0 || !picks || !p.is_in_page(select) || p.is_multiple(select) {
+        return
+    }
+    p->pick_option(mut vm, select, lit)
+    if clicks {
+        p->ensure_layout()
+        let box: Rect = p->box_of(select)
+        let mouse = MouseData{ client_x: box.x, client_y: box.y, button: -1, .. }
+        p->synthetic_click(mut vm, select, mouse, 0, true, SOURCE_STILL)
+    }
+}
+
+// A key while a menu is open is the menu's: the page doesn't hear of it. False when none is open.
+fn (p: mut Page)->key_in_menu(vm: mut jsvm::Vm, k: KeyStroke) bool {
+    let select: u32 = p.input.selects.open
+    if select == 0 {
+        return false
+    }
+    if !p.is_in_page(select) || p.is_off(select) {
+        p->close_select(mut vm, false, false)
+        return false
+    }
+    var lit: u32 = p.input.selects.lit
+    if lit == 0 {
+        lit = p.chosen_option(select)
+    }
+    var next: u32 = 0
+    match k.key {
+        "ArrowDown", "ArrowRight" => next = p.option_on(select, lit, true, 1)
+        "ArrowUp", "ArrowLeft" => next = p.option_on(select, lit, false, 1)
+        "PageDown" => next = p.option_on(select, lit, true, 3)
+        "PageUp" => next = p.option_on(select, lit, false, 3)
+        "Home" => next = p.option_on(select, 0, true, 1)
+        "End" => next = p.option_on(select, 0, false, 1)
+        "Enter", "Tab" => {
+            if k.key == "Enter" && p.is_multiple(select) {
+                // The menu stays open.
+                p->toggle_option(mut vm, select, lit)
+                return true
+            }
+            p->close_select(mut vm, true, true)
+            return true
+        }
+        "Escape" => {
+            p->close_select(mut vm, true, false)
+            return true
+        }
+        _ => {
+            if k.text != "" && !k.has(ANY_COMMAND_KEY) {
+                if k.text == " " && !p.is_typing_ahead() {
+                    p->close_select(mut vm, true, true)
+                    return true
+                }
+                next = p->type_ahead(select, lit, k.text)
+            }
+        }
+    }
+    if next != 0 {
+        p.input.selects.lit = next
+    }
+    return true
+}
+
+// ---- keys ----------------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->select_keydown(vm: mut jsvm::Vm, select: u32, k: KeyStroke) bool {
+    if p.is_off(select) {
+        return false
+    }
+    p->ensure_layout()
+    if !p.is_menu(select) {
+        return p->list_keydown(mut vm, select, k)
+    }
+    let vertical: bool = k.key == "ArrowDown" || k.key == "ArrowUp"
+    let opens: bool = (
+        (vertical && k.has(MODIFIER_ALT))
+        || (k.key == "F4" && !k.has(MODIFIER_ALT | MODIFIER_CONTROL))
+    )
+    if opens {
+        p->open_select(select)
+        return true
+    }
+    if k.has(ANY_COMMAND_KEY | MODIFIER_SHIFT) {
+        return false
+    }
+    let chosen: u32 = p.chosen_option(select)
+    let next: u32
+    match k.key {
+        "ArrowDown", "ArrowRight" => next = p.option_on(select, chosen, true, 1)
+        "ArrowUp", "ArrowLeft" => next = p.option_on(select, chosen, false, 1)
+        "PageDown" => next = p.option_on(select, chosen, true, 3)
+        "PageUp" => next = p.option_on(select, chosen, false, 3)
+        "Home" => next = p.option_on(select, 0, true, 1)
+        "End" => next = p.option_on(select, 0, false, 1)
+        _ => return false
+    }
+    p->pick_option(mut vm, select, next)
+    return true
+}
+
+fn (p: mut Page)->select_keypress(vm: mut jsvm::Vm, select: u32, k: KeyStroke) bool {
+    if p.is_off(select) {
+        return false
+    }
+    p->ensure_layout()
+    if p.is_menu(select) {
+        if k.key == "Enter" || (k.text == " " && !p.is_typing_ahead()) {
+            p->open_select(select)
+            return true
+        }
+    } else {
+        if k.key == "Enter" {
+            p->submit_from(mut vm, select, k.modifiers)
+            return true
+        }
+        if k.text == " " && p.is_multiple(select) && p.input.selects.is_loose {
+            p->toggle_option(mut vm, select, p.end_of_list(select))
+            return true
+        }
+    }
+    if k.has(ANY_COMMAND_KEY) || k.key == "Enter" {
+        return false
+    }
+    let from: u32
+    let end: u32 = p.end_of_list(select)
+    if p.is_menu(select) || end == 0 {
+        from = p.chosen_option(select)
+    } else {
+        from = end
+    }
+    let found: u32 = p->type_ahead(select, from, k.text)
+    if found == 0 {
+        return true
+    }
+    if p.is_menu(select) {
+        p->pick_option(mut vm, select, found)
+        return true
+    }
+    p.input.selects.before = p.options_on(select)
+    p->choose_option(select, found, true, true)
+    p->option_was_chosen(select, found, true)
+    p->tell_list(mut vm, select)
+    return true
+}
+
+fn (p: Page).is_typing_ahead() bool {
+    let it: SelectState = p.input.selects
+    return it.typed != "" && p.clock.time() - it.time <= TYPING_PAUSE
+}
+
+// The option that the letters typed so far lead to, 0 for none. One letter again and again goes
+// through all that begin so.
+fn (p: mut Page)->type_ahead(select: u32, from: u32, text: String) u32 {
+    let is_new: bool = !p.is_typing_ahead()
+    let it: mut SelectState = mut p.input.selects
+    if is_new {
+        it.typed = ""
+        it.repeats = ""
+    }
+    it.time = p.clock.time()
+    let letter: String = unicode::fold_text(text)
+    let goes_through: bool = letter == it.repeats
+    it.typed->append(letter)
+    var prefix: String = it.typed.clone()
+    var skips: usize = 1
+    if goes_through {
+        prefix = letter.clone()
+    } else if dom::utf16_length(it.typed) > 1 {
+        it.repeats = ""
+        skips = 0
+    } else {
+        it.repeats = letter.clone()
+    }
+    let all: List<u32> = p.options_of(select)
+    if all.len() == 0 {
+        return 0
+    }
+    var start: usize = 0
+    for i, option in all {
+        if option == from {
+            start = i
+        }
+    }
+    for i in 0..<all.len() {
+        let option: u32 = all[(start + skips + i) % all.len()]
+        if (
+            p.can_choose(option)
+            && unicode::fold_text(trim_spaces(p.option_label(option))).starts_with(prefix)
+        ) {
+            return option
+        }
+    }
+    return 0
+}

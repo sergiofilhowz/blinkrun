@@ -1,0 +1,368 @@
+import jsvm
+import std
+import std::math
+
+// `Atomics`: a realm has one thread, so every operation is atomic as it is, and nobody can wake one
+// that waits.
+
+pub fn install_atomics(vm: mut Vm) {
+    let a: Value = vm->object()
+    hidden(mut vm, vm.global(), "Atomics", a)
+    method(mut vm, a, "load", 2, atomics_load)
+    method(mut vm, a, "store", 3, atomics_store)
+    method(mut vm, a, "add", 3, atomics_add)
+    method(mut vm, a, "sub", 3, atomics_sub)
+    method(mut vm, a, "and", 3, atomics_and)
+    method(mut vm, a, "or", 3, atomics_or)
+    method(mut vm, a, "xor", 3, atomics_xor)
+    method(mut vm, a, "exchange", 3, atomics_exchange)
+    method(mut vm, a, "compareExchange", 4, atomics_compare_exchange)
+    method(mut vm, a, "isLockFree", 1, atomics_is_lock_free)
+    method(mut vm, a, "wait", 4, atomics_wait)
+    method(mut vm, a, "waitAsync", 4, atomics_wait_async)
+    method(mut vm, a, "notify", 3, atomics_notify)
+    method(mut vm, a, "pause", 0, atomics_pause)
+    tag(mut vm, a, "Atomics")
+}
+
+// The element that an operation works on.
+struct Place {
+    v: Value,
+    kind: jsvm::Elements,
+    index: u32,
+}
+
+fn bad_atomic(vm: mut Vm, host: mut Host, v: Value, kind: String) Thrown {
+    let text: String
+    if v.is_object() {
+        text = class_name_text(mut vm, mut host, v)
+    } else {
+        text = shown(mut vm, mut host, v)
+    }
+    return vm->throw_type("${text} is not ${kind} typed array.")
+}
+
+// "[object Float32Array]".
+fn class_name_text(vm: mut Vm, host: mut Host, v: Value) String {
+    let kind: ?jsvm::Elements = vm.typed_array_kind(v)
+    if kind != null {
+        return "[object ${kind_name(kind)}]"
+    }
+    return shown(mut vm, mut host, v)
+}
+
+// `ValidateIntegerTypedArray`, with `waits` for the two kinds that can be waited on.
+fn atomic_view(
+    vm: mut Vm,
+    host: mut Host,
+    args: Args,
+    waits: bool,
+    name: String,
+) jsvm::Elements!Thrown {
+    let v: Value = vm.arg(args, 0)
+    let kind: ?jsvm::Elements = vm.typed_array_kind(v)
+    let what: String
+    if waits {
+        what = "an int32 or BigInt64"
+    } else {
+        what = "an integer"
+    }
+    if kind == null {
+        return bad_atomic(mut vm, mut host, v, what)
+    }
+    let fits: bool
+    match kind {
+        jsvm::Elements.Int32, jsvm::Elements.BigInt64 => fits = true
+        jsvm::Elements.Int8, jsvm::Elements.Uint8, jsvm::Elements.Int16 => fits = !waits
+        jsvm::Elements.Uint16, jsvm::Elements.Uint32, jsvm::Elements.BigUint64 => fits = !waits
+        _ => fits = false
+    }
+    if !fits {
+        return bad_atomic(mut vm, mut host, v, what)
+    }
+    if vm.view_is_out_of_bounds(v) {
+        return out_of_bounds(mut vm, name)
+    }
+    return kind
+}
+
+fn bad_access(vm: mut Vm) Thrown {
+    return vm->throw_range("Invalid atomic access index")
+}
+
+// `ValidateAtomicAccess`.
+fn atomic_place(vm: mut Vm, host: mut Host, args: Args, waits: bool, name: String) Place!Thrown {
+    let kind: jsvm::Elements = try atomic_view(mut vm, mut host, args, waits, name)
+    let v: Value = vm.arg(args, 0)
+    let length: u32 = vm.view_length(v)
+    let at: ?f64 = try to_index(mut vm, mut host, vm.arg(args, 1))
+    if at == null || at >= f64(length) {
+        return bad_access(mut vm)
+    }
+    return Place{ v: v, kind: kind, index: u32(at) }
+}
+
+// Checks again after the value was converted, which may have run a script.
+fn still_there(vm: mut Vm, p: Place, name: String) !Thrown {
+    if vm.view_is_out_of_bounds(p.v) {
+        return out_of_bounds(mut vm, name)
+    }
+    if p.index >= vm.view_length(p.v) {
+        return bad_access(mut vm)
+    }
+}
+
+// `ToBigInt` or `ToIntegerOrInfinity`, as the elements want it.
+fn atomic_value(vm: mut Vm, host: mut Host, p: Place, v: Value) Value!Thrown {
+    if holds_bigints(p.kind) {
+        return try vm->to_bigint(mut host, v)
+    }
+    return jsvm::Value.number(try vm->to_integer(mut host, v))
+}
+
+// The bits of a value as an element of a kind holds them, extended to 64.
+fn atomic_bits(vm: mut Vm, host: mut Host, kind: jsvm::Elements, v: Value) u64!Thrown {
+    if holds_bigints(kind) {
+        return vm.bigint_to_u64(v)
+    }
+    return u64(try vm->to_uint32(mut host, v))
+}
+
+enum AtomicOperation implements std::Equality {
+    Add,
+    Sub,
+    And,
+    Or,
+    Xor,
+    Exchange,
+}
+
+fn atomic_change(
+    vm: mut Vm,
+    host: mut Host,
+    args: Args,
+    how: AtomicOperation,
+    name: String,
+) Value!Thrown {
+    let p: Place = try atomic_place(mut vm, mut host, args, false, name)
+    let x: Value = try atomic_value(mut vm, mut host, p, vm.arg(args, 2))
+    try still_there(mut vm, p, name)
+    let old: Value = read_item(mut vm, p.v, p.kind, p.index)
+    let a: u64 = try atomic_bits(mut vm, mut host, p.kind, old)
+    let b: u64 = try atomic_bits(mut vm, mut host, p.kind, x)
+    let r: u64
+    match how {
+        AtomicOperation.Add => r = a +% b
+        AtomicOperation.Sub => r = a -% b
+        AtomicOperation.And => r = a & b
+        AtomicOperation.Or => r = a | b
+        AtomicOperation.Xor => r = a ^ b
+        AtomicOperation.Exchange => r = b
+    }
+    let n: Value
+    if holds_bigints(p.kind) {
+        n = vm->bigint_from_u64(r)
+    } else {
+        n = jsvm::Value.number(f64(u32.wrap(r)))
+    }
+    write_item(mut vm, p.v, p.kind, p.index, n)
+    return old
+}
+
+fn atomics_add(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try atomic_change(mut vm, mut host, args, AtomicOperation.Add, "Atomics.add")
+}
+
+fn atomics_sub(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try atomic_change(mut vm, mut host, args, AtomicOperation.Sub, "Atomics.sub")
+}
+
+fn atomics_and(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try atomic_change(mut vm, mut host, args, AtomicOperation.And, "Atomics.and")
+}
+
+fn atomics_or(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try atomic_change(mut vm, mut host, args, AtomicOperation.Or, "Atomics.or")
+}
+
+fn atomics_xor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try atomic_change(mut vm, mut host, args, AtomicOperation.Xor, "Atomics.xor")
+}
+
+fn atomics_exchange(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let how: AtomicOperation = AtomicOperation.Exchange
+    return try atomic_change(mut vm, mut host, args, how, "Atomics.exchange")
+}
+
+fn atomics_load(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let name = "Atomics.load"
+    let p: Place = try atomic_place(mut vm, mut host, args, false, name)
+    try still_there(mut vm, p, name)
+    return read_item(mut vm, p.v, p.kind, p.index)
+}
+
+fn atomics_store(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let name = "Atomics.store"
+    let p: Place = try atomic_place(mut vm, mut host, args, false, name)
+    let x: Value = try atomic_value(mut vm, mut host, p, vm.arg(args, 2))
+    try still_there(mut vm, p, name)
+    write_item(mut vm, p.v, p.kind, p.index, x)
+    return x
+}
+
+fn atomics_compare_exchange(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let name = "Atomics.compareExchange"
+    let p: Place = try atomic_place(mut vm, mut host, args, false, name)
+    let expected: Value = try atomic_value(mut vm, mut host, p, vm.arg(args, 2))
+    let x: Value = try atomic_value(mut vm, mut host, p, vm.arg(args, 3))
+    try still_there(mut vm, p, name)
+    let old: Value = read_item(mut vm, p.v, p.kind, p.index)
+    let a: u64 = try atomic_bits(mut vm, mut host, p.kind, old)
+    let b: u64 = try atomic_bits(mut vm, mut host, p.kind, expected)
+    let unused = u64(64 - 8 * p.kind.size())
+    if (a << unused) == (b << unused) {
+        write_item(mut vm, p.v, p.kind, p.index, x)
+    }
+    return old
+}
+
+fn atomics_is_lock_free(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let n: f64 = try vm->to_integer(mut host, vm.arg(args, 0))
+    return jsvm::Value.boolean(n == 1.0 || n == 2.0 || n == 4.0 || n == 8.0)
+}
+
+// The place to wait at, whose value must be `expected`.
+fn wait_place(vm: mut Vm, host: mut Host, args: Args, name: String) Place!Thrown {
+    let kind: jsvm::Elements = try atomic_view(mut vm, mut host, args, true, name)
+    let v: Value = vm.arg(args, 0)
+    if !vm.is_shared(vm.view_buffer(v)) {
+        let text: String = class_name_text(mut vm, mut host, v)
+        return vm->throw_type("${text} is not a shared typed array.")
+    }
+    let at: ?f64 = try to_index(mut vm, mut host, vm.arg(args, 1))
+    if at == null || at >= f64(vm.view_length(v)) {
+        return bad_access(mut vm)
+    }
+    return Place{ v: v, kind: kind, index: u32(at) }
+}
+
+// Where a wait is, and what it would end with: "not-equal", "timed-out", or "" for one that goes
+// on.
+struct Wait {
+    place: Place,
+    outcome: String,
+}
+
+fn wait_outcome(vm: mut Vm, host: mut Host, args: Args, name: String) Wait!Thrown {
+    let p: Place = try wait_place(mut vm, mut host, args, name)
+    let expected: Value
+    if p.kind == jsvm::Elements.BigInt64 {
+        expected = try vm->to_bigint(mut host, vm.arg(args, 2))
+    } else {
+        expected = jsvm::Value.int(try vm->to_int32(mut host, vm.arg(args, 2)))
+    }
+    let limit: f64 = try vm->to_number(mut host, vm.arg(args, 3))
+    let now: Value = read_item(mut vm, p.v, p.kind, p.index)
+    let a: u64 = try atomic_bits(mut vm, mut host, p.kind, now)
+    let b: u64 = try atomic_bits(mut vm, mut host, p.kind, expected)
+    if a != b {
+        return Wait{ place: p, outcome: "not-equal" }
+    }
+    if limit <= 0.0 {
+        return Wait{ place: p, outcome: "timed-out" }
+    }
+    return Wait{ place: p, outcome: "" }
+}
+
+// The main thread of a page may not wait at all.
+fn atomics_wait(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    try wait_outcome(mut vm, mut host, args, "Atomics.wait")
+    return vm->throw_type("Atomics.wait cannot be called in this context")
+}
+
+fn atomics_wait_async(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let wait: Wait = try wait_outcome(mut vm, mut host, args, "Atomics.waitAsync")
+    let o: Value = vm->object()
+    if wait.outcome.len() == 0 {
+        // Only `notify` ends it: a time limit isn't kept, for want of a clock that calls back.
+        let promise: Value = vm->promise()
+        let waits: Value = waits_of(mut vm)
+        let v: Value = wait.place.v
+        for x in [vm.view_buffer(v), byte_of(vm, v, wait.place.index), promise] {
+            vm->push_element(waits, x)
+        }
+        plain(mut vm, o, "async", TRUE)
+        vm->define(o, K_VALUE, promise, jsvm::PLAIN)
+        return o
+    }
+    plain(mut vm, o, "async", FALSE)
+    vm->define(o, K_VALUE, vm->string(wait.outcome), jsvm::PLAIN)
+    return o
+}
+
+fn atomics_notify(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let name = "Atomics.notify"
+    let kind: jsvm::Elements = try atomic_view(mut vm, mut host, args, true, name)
+    let v: Value = vm.arg(args, 0)
+    let at: ?f64 = try to_index(mut vm, mut host, vm.arg(args, 1))
+    if at == null || at >= f64(vm.view_length(v)) || kind.size() == 0 {
+        return bad_access(mut vm)
+    }
+    var left: f64 = f64.INF
+    if !vm.arg(args, 2).is_undefined() {
+        left = math::max(try vm->to_integer(mut host, vm.arg(args, 2)), 0.0)
+    }
+    let waits: Value = waits_of(mut vm)
+    let place: Value = byte_of(vm, v, u32(at))
+    var woken: u32 = 0
+    var i: u32 = 0
+    for left > 0.0 && i < vm.array_length(waits) {
+        if vm.element(waits, i) != vm.view_buffer(v) || vm.element(waits, i + 1) != place {
+            i += 3
+            continue
+        }
+        let promise: Value = vm.element(waits, i + 2)
+        vm->splice_elements(waits, i, 3, [])
+        let ok: Value = vm->string("ok")
+        try vm->resolve(mut host, promise, ok)
+        woken += 1
+        left -= 1.0
+    }
+    return jsvm::Value.count(usize(woken))
+}
+
+fn waits_of(vm: mut Vm) Value {
+    let known: Value = vm.library.roots[R_WAITS]
+    if known.is_object() {
+        return known
+    }
+    let made: Value = vm->array([])
+    vm.library.roots[R_WAITS] = made
+    return made
+}
+
+// The byte of the buffer at which an element of a view lies.
+fn byte_of(vm: Vm, v: Value, index: u32) Value {
+    let size: u32
+    if vm.typed_array_kind(v) == jsvm::Elements.BigInt64 {
+        size = 8
+    } else {
+        size = 4
+    }
+    return jsvm::Value.count(usize(vm.view_offset(v)) + usize(index) * usize(size))
+}
+
+fn atomics_pause(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    let v: Value = vm.arg(args, 0)
+    if v.is_undefined() || v.is_int() {
+        return UNDEFINED
+    }
+    if (
+        v.is_number()
+        && math::is_finite(v.as_number())
+        && math::trunc(v.as_number()) == v.as_number()
+    ) {
+        return UNDEFINED
+    }
+    return vm->throw_type("Atomics.pause argument must be undefined or an integer")
+}

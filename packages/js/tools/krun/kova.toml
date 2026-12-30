@@ -1,0 +1,9 @@
+name    = "krun"
+version = "0.1.0"
+
+[deps]
+jsvm    = { path = "../.." }
+jslib = { path = "../../../jslib" }
+
+[release]
+checks = true

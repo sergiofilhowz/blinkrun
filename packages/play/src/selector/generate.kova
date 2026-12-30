@@ -1,0 +1,979 @@
+import css
+import dom
+import dom::names
+import play::aria
+import play::syntax
+import std::math
+import text::utf16
+import web
+
+// The other way round: the selector Playwright would write for an element, which strict mode errors
+// show as `aka getByRole(…)`. `selectorGenerator.ts` of the injected script, for one selector
+// without a root.
+
+const EXACT: f64 = 5
+const TEST_ID: f64 = 1
+const OTHER_TEST_ID: f64 = 2
+const FRAME_BY_ATTRIBUTE: f64 = 10
+const ROLE_WITH_NAME: f64 = 100
+const PLACEHOLDER: f64 = 120
+const LABEL: f64 = 140
+const ALT_TEXT: f64 = 160
+const TEXT: f64 = 180
+const TITLE: f64 = 200
+const TEXT_REGEX: f64 = 250
+const CSS_ID: f64 = 500
+const ROLE_ALONE: f64 = 510
+const CSS_INPUT: f64 = 520
+const CSS_TAG: f64 = 530
+const NTH: f64 = 10000
+const CSS_FALLBACK: f64 = 10000000
+// The longest text worth a regular expression or an exact match.
+const LONGEST: usize = 80
+
+struct Token {
+    engine: String,
+    selector: String,
+    // Less is better.
+    score: f64,
+}
+
+struct Candidate {
+    tokens: List<Token>,
+    score: f64,
+    by_text: bool,
+    place: usize,
+}
+
+struct Generation {
+    test_id: String,
+    // Tokens of parents, by whether text may be used.
+    with_text: Map<u32, List<Token>>,
+    without_text: Map<u32, List<Token>>,
+}
+
+fn token(engine: String, selector: own String, score: f64) Token {
+    return Token{ engine: engine.clone(), selector: own selector, score: score }
+}
+
+fn total_score(tokens: []Token) f64 {
+    var score: f64 = 0
+    for i in 0..<tokens.len() {
+        score += tokens[i].score * f64(tokens.len() - i)
+    }
+    return score
+}
+
+fn join_tokens(tokens: []Token) String {
+    var out: String = ""
+    for i in 0..<tokens.len() {
+        if i > 0 {
+            out->push(32)
+            if tokens[i - 1].engine != "css" || tokens[i].engine != "css" {
+                out->append(">> ")
+            }
+        }
+        if tokens[i].engine != "css" {
+            out->append(tokens[i].engine)
+            out->push(61)
+        }
+        out->append(tokens[i].selector)
+    }
+    return out
+}
+
+// ---- quoting ---------------------------------------------------------------------------------
+
+fn quote_css(value: String) String {
+    var out: String = "\""
+    for b in value.bytes() {
+        if b == 34 || b == 92 {
+            out->push(92)
+        }
+        out->push(b)
+    }
+    out->push(34)
+    return out
+}
+
+fn exactness(exact: bool) String {
+    if exact {
+        return "s"
+    }
+    return "i"
+}
+
+fn quote_attribute(value: String, exact: bool) String {
+    return "${quote_css(value)}${exactness(exact)}"
+}
+
+fn quote_text(value: String, exact: bool) String {
+    return "${syntax::quote_json(value)}${exactness(exact)}"
+}
+
+// `/^…$/` for exactly this text, written for a selector.
+fn whole_text_regex(text: String) String {
+    var out: String = "/^"
+    for b in text.bytes() {
+        match b {
+            46, 42, 43, 63, 94, 36, 123, 125, 40, 41, 124, 91, 93, 92, 47 => {
+                out->push(92)
+                out->push(b)
+            }
+            // Quotes and `>>` would end a selector's part.
+            34, 39, 96 => {
+                out->push(92)
+                out->push(b)
+            }
+            _ => out->push(b)
+        }
+    }
+    out->append("$/")
+    if !out.contains(">>") {
+        return out
+    }
+    return out.replace_all(">>", "\\>\\>")
+}
+
+fn escape_name(d: dom::Dom, node: u32) String {
+    var out: String = ""
+    for b in syntax::lower_case(d.name_text(node)).bytes() {
+        if b == 58 || b == 46 {
+            out->push(92)
+        }
+        out->push(b)
+    }
+    return out
+}
+
+fn is_word(b: u8) bool {
+    return (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
+}
+
+fn escape_class(name: String) String {
+    var out: String = ""
+    let bytes: []u8 = name.bytes()
+    for i in 0..<bytes.len() {
+        let b: u8 = bytes[i]
+        let digit: bool = b >= 48 && b <= 57
+        if (b >= 1 && b <= 31) || (digit && (i == 0 || (i == 1 && bytes[0] == 45))) {
+            out->append("\\${b:x} ")
+        } else if b >= 128 || b == 95 || is_word(b) || (b == 45 && bytes.len() > 1) {
+            out->push(b)
+        } else {
+            out->push(92)
+            out->push(b)
+        }
+    }
+    return out
+}
+
+fn selector_for_id(id: String) String {
+    let bytes: []u8 = id.bytes()
+    var plain: bool = bytes.len() > 1 && is_word(bytes[0]) && bytes[0] > 57
+    for b in bytes {
+        plain = plain && (is_word(b) || b == 45 || b == 95)
+    }
+    if plain {
+        return "#${id}"
+    }
+    return "[id=${quote_css(id)}]"
+}
+
+// Ids that look made by a machine change from run to run.
+fn is_guid_like(id: String) bool {
+    var last: u8 = 0
+    var turns: usize = 0
+    for unit in utf16::from_text(id) {
+        if unit == 45 || unit == 95 {
+            continue
+        }
+        let class: u8
+        if unit >= 97 && unit <= 122 {
+            class = 1
+        } else if unit >= 65 && unit <= 90 {
+            class = 2
+        } else if unit >= 48 && unit <= 57 {
+            class = 3
+        } else {
+            class = 4
+        }
+        if class == 1 && last == 2 {
+            last = class
+            continue
+        }
+        if last != 0 && last != class {
+            turns += 1
+        }
+        last = class
+    }
+    return turns * 4 >= utf16::length(id)
+}
+
+// ---- texts ------------------------------------------------------------------------------------
+
+struct Alternative {
+    text: String,
+    bonus: f64,
+}
+
+fn is_word_unit(unit: u16) bool {
+    return unit < 128 && (is_word(u8(unit)) || unit == 95)
+}
+
+// At most `most` units, not cut inside a word: `/^(.*)\b(.+?)$/`.
+fn cut_at_word(text: String, most: usize) String {
+    let units: List<u16> = utf16::from_text(text)
+    if units.len() <= most {
+        return text.clone()
+    }
+    var at: usize = most - 1
+    for at > 0 {
+        if is_word_unit(units[at - 1]) != is_word_unit(units[at]) {
+            return utf16::to_text(units[..<at]).trim_end().clone()
+        }
+        at -= 1
+    }
+    return ""
+}
+
+fn is_numeric(b: u8) bool {
+    return (b >= 48 && b <= 57) || b == 44 || b == 46
+}
+
+fn bonus_of(text: String) f64 {
+    if utf16::length(text) <= 30 {
+        return 2
+    }
+    return 1
+}
+
+// Shorter ways to name a text: without a number at an end, which often changes, and cut.
+fn alternatives_of(text: String) List<Alternative> {
+    var out = List<Alternative>.new()
+    let bytes: []u8 = text.bytes()
+    var leading: usize = 0
+    for leading < bytes.len() && is_numeric(bytes[leading]) {
+        leading += 1
+    }
+    if leading > 0 && leading < bytes.len() && !is_word(bytes[leading]) && bytes[leading] != 95 {
+        let rest: String = cut_at_word(text[leading..].trim_start(), LONGEST)
+        out->push(Alternative{ text: rest.clone(), bonus: bonus_of(rest) })
+    }
+    var trailing: usize = bytes.len()
+    for trailing > 0 && is_numeric(bytes[trailing - 1]) {
+        trailing -= 1
+    }
+    if (
+        trailing < bytes.len()
+        && trailing > 0
+        && !is_word(bytes[trailing - 1])
+        && bytes[trailing - 1] != 95
+    ) {
+        let rest: String = cut_at_word(text[..<trailing].trim_end(), LONGEST)
+        out->push(Alternative{ text: rest.clone(), bonus: bonus_of(rest) })
+    }
+    if utf16::length(text) <= 30 {
+        out->push(Alternative{ text: text.clone(), bonus: 0 })
+    } else {
+        out->push(Alternative{ text: cut_at_word(text, LONGEST), bonus: 0 })
+        out->push(Alternative{ text: cut_at_word(text, 30), bonus: 1 })
+    }
+    var kept = List<Alternative>.new()
+    for one in out {
+        if one.text != "" {
+            kept->push(one.clone())
+        }
+    }
+    if kept.len() == 0 {
+        let units: List<u16> = utf16::from_text(text)
+        kept->push(
+            Alternative{
+                text: utf16::to_text(units[..<math::min(LONGEST, units.len())]),
+                bonus: 0,
+            },
+        )
+    }
+    return kept
+}
+
+fn is_private_use(text: String) bool {
+    var i: usize = 0
+    for i < text.len() {
+        let c: utf16::Decoded = utf16::decode_at(text.bytes(), i)
+        if !(c.code_point >= 0xE000 && c.code_point <= 0xF8FF) && c.code_point < 0xF0000 {
+            return false
+        }
+        i += usize(c.length)
+    }
+    return text.len() > 0
+}
+
+// ---- candidates -------------------------------------------------------------------------------
+
+struct Candidates {
+    list: List<Candidate>,
+}
+
+// Adds one; long selectors with a middling score lose up to ten points.
+fn (c: mut Candidates)->add(tokens: own List<Token>, by_text: bool) {
+    var scored = List<Token>.new()
+    for one in tokens {
+        var score: f64 = one.score
+        if score > 50 && score < 300 {
+            score += f64(math::min(10, utf16::length(one.selector) / 10))
+        }
+        scored->push(
+            Token{ engine: one.engine.clone(), selector: one.selector.clone(), score: score },
+        )
+    }
+    let score: f64 = total_score(scored)
+    c.list->push(
+        Candidate{ tokens: own scored, score: score, by_text: by_text, place: c.list.len() },
+    )
+}
+
+fn (c: mut Candidates)->add_one(engine: String, selector: own String, score: f64, by_text: bool) {
+    var tokens = List<Token>.new()
+    tokens->push(token(engine, own selector, score))
+    c->add(own tokens, by_text)
+}
+
+fn (c: mut Candidates)->add_two(first: Token, engine: String, selector: own String, score: f64) {
+    var tokens = List<Token>.new()
+    tokens->push(first.clone())
+    tokens->push(token(engine, own selector, score))
+    c->add(own tokens, true)
+}
+
+// `[title="…"s]` and the looser forms.
+fn (c: mut Candidates)->add_attribute(name: String, value: String, score: f64, by_text: bool) {
+    c->add_one("internal:attr", "[${name}=${quote_attribute(value, true)}]", score + EXACT, by_text)
+    for one in alternatives_of(value) {
+        c->add_one(
+            "internal:attr",
+            "[${name}=${quote_attribute(one.text, false)}]",
+            score - one.bonus,
+            by_text,
+        )
+    }
+}
+
+fn attribute_text(d: dom::Dom, node: u32, name: dom::Atom) String {
+    return (d.attribute(node, name) ?? "").clone()
+}
+
+fn has_role_worth_naming(role: ?aria::Role) bool {
+    return role != null && role != aria::Role.None && role != aria::Role.Presentation
+}
+
+fn (e: mut Engine)->add_text_candidates(
+    look: web::Look,
+    node: u32,
+    is_target: bool,
+    out: mut Candidates,
+) {
+    let d: dom::Dom = look.tree()
+    let tag: dom::Atom = d.node(node).name
+    if tag == aria::TAG_SELECT {
+        return
+    }
+    let title: String = attribute_text(d, node, names::TITLE)
+    if title != "" {
+        out->add_attribute("title", title, TITLE, true)
+    }
+    let alt: String = attribute_text(d, node, names::ALT)
+    if alt != "" && (tag == aria::TAG_AREA || tag == aria::TAG_IMG || tag == aria::TAG_INPUT) {
+        out->add_attribute("alt", alt, ALT_TEXT, true)
+    }
+    e.texts->know(look, node)
+    let text: String = e.texts.text_of(node).clone()
+    let short: bool = utf16::length(text) <= LONGEST
+    let alternatives: List<Alternative>
+    if text != "" {
+        alternatives = alternatives_of(text)
+        if is_target {
+            if short {
+                out->add_one("internal:text", quote_text(text, true), TEXT + EXACT, true)
+            }
+            for one in alternatives {
+                out->add_one("internal:text", quote_text(one.text, false), TEXT - one.bonus, true)
+            }
+        }
+        let by_tag: Token = token("css", escape_name(d, node), CSS_TAG)
+        for one in alternatives {
+            out->add_two(by_tag, "internal:has-text", quote_text(one.text, false), TEXT - one.bonus)
+        }
+        if is_target && short {
+            out->add_two(by_tag, "internal:has-text", whole_text_regex(text), TEXT_REGEX)
+        }
+    } else {
+        alternatives = List<Alternative>.new()
+    }
+    let role: ?aria::Role = aria::role_of(d, node)
+    if role == null || !has_role_worth_naming(role) {
+        return
+    }
+    let name: String = e.aria->name_of(look, node, false)
+    if name != "" && !is_private_use(name) {
+        out->add_one(
+            "internal:role",
+            "${role.text()}[name=${quote_attribute(name, true)}]",
+            ROLE_WITH_NAME + EXACT,
+            true,
+        )
+        for one in alternatives_of(name) {
+            out->add_one(
+                "internal:role",
+                "${role.text()}[name=${quote_attribute(one.text, false)}]",
+                ROLE_WITH_NAME - one.bonus,
+                true,
+            )
+        }
+        return
+    }
+    let by_role: Token = token("internal:role", role.text(), ROLE_ALONE)
+    for one in alternatives {
+        out->add_two(by_role, "internal:has-text", quote_text(one.text, false), TEXT - one.bonus)
+    }
+    if is_target && short {
+        out->add_two(by_role, "internal:has-text", whole_text_regex(text), TEXT_REGEX)
+    }
+}
+
+fn takes_name(tag: dom::Atom) bool {
+    return (
+        tag == aria::TAG_BUTTON
+        || tag == aria::TAG_FORM
+        || tag == aria::TAG_FIELDSET
+        || tag == aria::TAG_IFRAME
+        || tag == aria::TAG_INPUT
+        || tag == names::OBJECT
+        || tag == aria::TAG_OUTPUT
+        || tag == aria::TAG_SELECT
+        || tag == aria::TAG_TEXTAREA
+        || tag == names::MAP
+        || tag == names::META
+    )
+}
+
+fn (e: mut Engine)->add_other_candidates(
+    look: web::Look,
+    node: u32,
+    test_id: String,
+    out: mut Candidates,
+) {
+    let d: dom::Dom = look.tree()
+    let tag: dom::Atom = d.node(node).name
+    let tag_name: String = escape_name(d, node)
+    for name in ["data-testid", "data-test-id", "data-test"] {
+        if name == test_id {
+            continue
+        }
+        let value: String = e.attribute_named(d, node, name)
+        if value != "" {
+            out->add_one("css", "[${name}=${quote_css(value)}]", OTHER_TEST_ID, false)
+        }
+    }
+    let id: String = attribute_text(d, node, names::ID)
+    if id != "" && !is_guid_like(id) {
+        out->add_one("css", selector_for_id(id), CSS_ID, false)
+    }
+    out->add_one("css", tag_name.clone(), CSS_TAG, false)
+    let marked: String = e.attribute_named(d, node, test_id)
+    if tag == aria::TAG_IFRAME {
+        for name in ["name", "title"] {
+            let value: String = e.attribute_named(d, node, name)
+            if value != "" {
+                out->add_one(
+                    "css",
+                    "${tag_name}[${name}=${quote_css(value)}]",
+                    FRAME_BY_ATTRIBUTE,
+                    false,
+                )
+            }
+        }
+        if marked != "" {
+            out->add_one("css", "[${test_id}=${quote_css(marked)}]", TEST_ID, false)
+        }
+        return
+    }
+    if marked != "" {
+        out->add_one(
+            "internal:testid",
+            "[${test_id}=${quote_attribute(marked, true)}]",
+            TEST_ID,
+            false,
+        )
+    }
+    let is_field: bool = tag == aria::TAG_INPUT || tag == aria::TAG_TEXTAREA
+    let placeholder: String = attribute_text(d, node, names::PLACEHOLDER)
+    if is_field && placeholder != "" {
+        out->add_attribute("placeholder", placeholder, PLACEHOLDER, false)
+    }
+    for label in e->label_texts(look, node) {
+        out->add_one("internal:label", quote_text(label, true), LABEL + EXACT, false)
+        for one in alternatives_of(label) {
+            out->add_one("internal:label", quote_text(one.text, false), LABEL - one.bonus, false)
+        }
+    }
+    let role: ?aria::Role = aria::role_of(d, node)
+    if role != null && has_role_worth_naming(role) {
+        out->add_one("internal:role", role.text(), ROLE_ALONE, false)
+    }
+    let name: String = attribute_text(d, node, names::NAME)
+    if name != "" && takes_name(tag) {
+        out->add_one("css", "${tag_name}[name=${quote_css(name)}]", CSS_INPUT, false)
+    }
+    let type: String = attribute_text(d, node, names::TYPE)
+    if type == "hidden" {
+        return
+    }
+    if is_field && type != "" {
+        out->add_one("css", "${tag_name}[type=${quote_css(type)}]", CSS_INPUT, false)
+    }
+    if is_field || tag == aria::TAG_SELECT {
+        out->add_one("css", own tag_name, CSS_INPUT + 1, false)
+    }
+}
+
+fn (_: Engine).attribute_named(d: dom::Dom, node: u32, name: String) String {
+    let atom: dom::Atom = d.atoms.find(name)
+    if atom == 0 {
+        return ""
+    }
+    return attribute_text(d, node, atom)
+}
+
+fn (e: mut Engine)->label_texts(look: web::Look, node: u32) List<String> {
+    let d: dom::Dom = look.tree()
+    var out = List<String>.new()
+    let labelling: ?List<u32> = e.aria->labelling(look, node)
+    if labelling != null {
+        for label in labelling {
+            e.texts->know(look, label)
+            out->push(e.texts.text_of(label).clone())
+        }
+        return out
+    }
+    let given: String = attribute_text(d, node, names::ARIA_LABEL)
+    if syntax::trim_text(given) != "" {
+        out->push(syntax::fold_spaces(given))
+        return out
+    }
+    for label in e.aria->labels_of(look, node) {
+        e.texts->know(look, label)
+        out->push(e.texts.text_of(label).clone())
+    }
+    return out
+}
+
+// ---- choosing ----------------------------------------------------------------------------------
+
+// What a selector written here finds in the document. Names it brings are interned in a copy: they
+// match nothing new.
+fn (e: mut Engine)->find_all(look: web::Look, selector: String, atoms: mut dom::Atoms) List<u32> {
+    let query: Query!syntax::SelectorError = Query.parse(selector, mut atoms)
+    if query.error != null {
+        return List<u32>.new()
+    }
+    return e->all(look, query, look.document_node())
+}
+
+fn is_inside(d: dom::Dom, scope: u32, node: u32) bool {
+    var at: u32 = node
+    for at != 0 {
+        if d.contains(scope, at) {
+            return true
+        }
+        let root: u32 = d.root(at)
+        if d.node(root).kind != dom::NodeKind.ShadowRoot {
+            return false
+        }
+        at = d.node(root).host
+    }
+    return false
+}
+
+fn with_index(tokens: []Token, index: usize) List<Token> {
+    var out: List<Token> = tokens.clone()
+    out->push(token("nth", "${index}", NTH))
+    return out
+}
+
+fn (e: mut Engine)->tokens_for(
+    look: web::Look,
+    node: u32,
+    no_text: bool,
+    recursive: bool,
+    g: mut Generation,
+    atoms: mut dom::Atoms,
+) ?List<Token> {
+    let d: dom::Dom = look.tree()
+    if d.document_element(look.document_node()) == node {
+        var html = List<Token>.new()
+        html->push(token("css", "html", 1))
+        return html
+    }
+    var candidates = Candidates{ list: List<Candidate>.new() }
+    if !no_text {
+        e->add_text_candidates(look, node, !recursive, mut candidates)
+    }
+    e->add_other_candidates(look, node, g.test_id, mut candidates)
+    candidates.list->sort_by(fn(a: Candidate, b: Candidate) bool {
+        return a.score < b.score || (a.score == b.score && a.place < b.place)
+    })
+    var best = List<Token>.new()
+    var best_score: f64 = f64.INF
+    for candidate in candidates.list {
+        let found: List<u32> = e->find_all(look, join_tokens(candidate.tokens), mut atoms)
+        let index: ?usize = found.index_of(node)
+        if index == null {
+            continue
+        }
+        if found.len() == 1 {
+            if candidate.score < best_score {
+                best = candidate.tokens.clone()
+                best_score = candidate.score
+            }
+            break
+        }
+        if index > 5 {
+            continue
+        }
+        let numbered: List<Token> = with_index(candidate.tokens, index)
+        if total_score(numbered) < best_score {
+            best_score = total_score(numbered)
+            best = own numbered
+        }
+        if recursive {
+            continue
+        }
+        var parent: u32 = aria::parent_or_host(d, node)
+        for parent != 0 {
+            let above: u32 = parent
+            parent = aria::parent_or_host(d, parent)
+            var within: usize = 0
+            var place: ?usize = null
+            for one in found {
+                if one != above && is_inside(d, above, one) {
+                    if one == node {
+                        place = within
+                    }
+                    within += 1
+                }
+            }
+            if within > 5 || place == null || (place == index && within > 1) {
+                continue
+            }
+            var joined = List<Token>.new()
+            joined->push(token("", "", 1))
+            if within == 1 {
+                joined->append(candidate.tokens.clone())
+            } else {
+                joined->append(with_index(candidate.tokens, place))
+            }
+            if total_score(joined) >= best_score {
+                continue
+            }
+            let above_no_text: bool = no_text || candidate.by_text
+            var known: ?List<Token> = null
+            if above_no_text {
+                known = g.without_text.get(above).clone()
+            } else {
+                known = g.with_text.get(above).clone()
+            }
+            if known == null {
+                var tokens: ?List<Token> = e->tokens_for(
+                    look,
+                    above,
+                    above_no_text,
+                    true,
+                    mut g,
+                    mut atoms,
+                )
+                if tokens == null {
+                    tokens = e->fall_back(look, above, mut atoms)
+                }
+                let made: List<Token> = own tokens
+                if above_no_text {
+                    g.without_text->put(above, made.clone())
+                } else {
+                    g.with_text->put(above, made.clone())
+                }
+                known = own made
+            }
+            var whole: List<Token> = own known
+            joined->remove_at(0)
+            whole->append(own joined)
+            if total_score(whole) < best_score {
+                best_score = total_score(whole)
+                best = own whole
+            }
+        }
+    }
+    if best.len() == 0 {
+        return null
+    }
+    return best
+}
+
+// ---- CSS paths -----------------------------------------------------------------------------------
+
+fn (e: mut Engine)->unique_path(
+    look: web::Look,
+    node: u32,
+    first: String,
+    path: []String,
+    atoms: mut dom::Atoms,
+) ?String {
+    var selector: String = first.clone()
+    for step in path {
+        if selector != "" {
+            selector->append(" > ")
+        }
+        selector->append(step)
+    }
+    let found: List<u32> = e->find_all(look, selector, mut atoms)
+    if found.len() > 0 && found[0] == node {
+        return selector
+    }
+    return null
+}
+
+fn (e: mut Engine)->strict_path(
+    look: web::Look,
+    node: u32,
+    selector: String,
+    atoms: mut dom::Atoms,
+) List<Token> {
+    var out = List<Token>.new()
+    out->push(token("css", selector.clone(), CSS_FALLBACK))
+    let found: List<u32> = e->find_all(look, selector, mut atoms)
+    if found.len() != 1 {
+        out->push(token("nth", "${found.index_of(node) ?? 0}", NTH))
+    }
+    return out
+}
+
+// `#id > .class > li:nth-child(2)`: `cssFallback`.
+fn (e: mut Engine)->fall_back(look: web::Look, target: u32, atoms: mut dom::Atoms) List<Token> {
+    let d: dom::Dom = look.tree()
+    var path = List<String>.new()
+    var node: u32 = target
+    for node != 0 {
+        var best: String = ""
+        let id: String = attribute_text(d, node, names::ID)
+        if id != "" {
+            let step: String = selector_for_id(id)
+            let selector: ?String = e->unique_path(look, target, step, path, mut atoms)
+            if selector != null {
+                return e->strict_path(look, target, selector, mut atoms)
+            }
+            best = own step
+        }
+        let parent: u32 = d.node(node).parent
+        var step: String = ""
+        var classes = Set<String>.new()
+        for name in attribute_text(d, node, names::CLASS).words() {
+            if classes.contains(name) {
+                continue
+            }
+            classes->add(name.clone())
+            step->push(46)
+            step->append(escape_class(name))
+            let selector: ?String = e->unique_path(look, target, step, path, mut atoms)
+            if selector != null {
+                return e->strict_path(look, target, selector, mut atoms)
+            }
+            if best == "" && parent != 0 && count_below(look, parent, step, mut atoms) == 1 {
+                best = step.clone()
+            }
+        }
+        if parent != 0 {
+            var by_place: String = escape_name(d, node)
+            var is_first: bool = true
+            var place: usize = 1
+            var sibling: u32 = d.previous_element(node)
+            for sibling != 0 {
+                place += 1
+                if d.node(sibling).name == d.node(node).name {
+                    is_first = false
+                }
+                sibling = d.previous_element(sibling)
+            }
+            if !is_first {
+                by_place->append(":nth-child(${place})")
+            }
+            let selector: ?String = e->unique_path(look, target, by_place, path, mut atoms)
+            if selector != null {
+                return e->strict_path(look, target, selector, mut atoms)
+            }
+            if best == "" {
+                best = own by_place
+            }
+        } else if best == "" {
+            best = escape_name(d, node)
+        }
+        path->insert_at(0, own best)
+        node = aria::parent_or_host(d, node)
+    }
+    return e->strict_path(look, target, path.join(" > "), mut atoms)
+}
+
+fn count_below(look: web::Look, root: u32, selector: String, atoms: mut dom::Atoms) usize {
+    let compiled: css::Selectors!syntax::SelectorError = compile_css(selector, mut atoms)
+    if compiled.error != null {
+        return 0
+    }
+    return compiled.all(look.tree(), root, look.states()).len()
+}
+
+// ---- outside ---------------------------------------------------------------------------------------
+
+fn is_interactive(d: dom::Dom, node: u32) bool {
+    let tag: dom::Atom = d.node(node).name
+    if (
+        tag == aria::TAG_BUTTON
+        || tag == aria::TAG_SELECT
+        || tag == aria::TAG_INPUT
+        || tag == aria::TAG_A
+    ) {
+        return true
+    }
+    match attribute_text(d, node, names::ROLE) {
+        "button", "checkbox", "radio", "link" => return true
+        _ => return false
+    }
+}
+
+// The selector for an element, or for the button or link it is in.
+pub fn (e: mut Engine)->describe(look: web::Look, node: u32, test_id: String) String {
+    let d: dom::Dom = look.tree()
+    var target: u32 = node
+    let tag: dom::Atom = d.node(node).name
+    let is_field: bool = (
+        tag == aria::TAG_INPUT || tag == aria::TAG_TEXTAREA || tag == aria::TAG_SELECT
+    )
+    if !is_field && !look.editable(node) {
+        var at: u32 = node
+        for at != 0 && !is_interactive(d, at) {
+            at = aria::parent_or_host(d, at)
+        }
+        if at != 0 && aria::is_visible(look, at) {
+            target = at
+        }
+    }
+    // Selectors made here name only what the tree has, so a copy of the names does.
+    var atoms: dom::Atoms = d.atoms.clone()
+    var g = Generation{
+        test_id: test_id.clone(),
+        with_text: Map<u32, List<Token>>.new(),
+        without_text: Map<u32, List<Token>>.new(),
+    }
+    let tokens: ?List<Token> = e->tokens_for(look, target, false, false, mut g, mut atoms)
+    if tokens != null {
+        return join_tokens(tokens)
+    }
+    return join_tokens(e->fall_back(look, target, mut atoms))
+}
+
+fn one_line(text: String) String {
+    if !text.contains("\n") && !text.contains("\t") {
+        return text.clone()
+    }
+    return text.replace_all("\n", "↵").replace_all("\t", "⇆")
+}
+
+// At most `most` units, the last one "…" when something is cut.
+fn cut_text(text: String, most: usize) String {
+    let units: List<u16> = utf16::from_text(text)
+    if units.len() <= most {
+        return text.clone()
+    }
+    return "${utf16::to_text(units[..<(most - 1)])}…"
+}
+
+fn closes_itself(tag: dom::Atom) bool {
+    return (
+        tag == names::AREA
+        || tag == names::BASE
+        || tag == names::BR
+        || tag == names::COL
+        || tag == names::EMBED
+        || tag == names::HR
+        || tag == names::IMG
+        || tag == names::INPUT
+        || tag == names::LINK
+        || tag == names::META
+        || tag == names::PARAM
+        || tag == names::SOURCE
+        || tag == names::TRACK
+        || tag == names::WBR
+    )
+}
+
+struct ShownAttribute {
+    text: String,
+    length: usize,
+    place: usize,
+}
+
+// `<button class="x">Save</button>`, as errors and logs show a node.
+pub fn preview_node(d: dom::Dom, node: u32) String {
+    if d.is_text(node) {
+        return one_line("#text=${d.node(node).data}")
+    }
+    if !d.is_element(node) {
+        return "<#document />"
+    }
+    let tag: String = syntax::lower_case(d.name_text(node))
+    var shown = List<ShownAttribute>.new()
+    for attribute in d.node(node).attributes {
+        let name: String = d.atoms.text(attribute.name)
+        if name == "style" {
+            continue
+        }
+        var text: String = " ${name}"
+        let switch: bool = (
+            name == "checked"
+            || name == "selected"
+            || name == "disabled"
+            || name == "readonly"
+            || name == "multiple"
+        )
+        if attribute.value != "" || !switch {
+            text->append("=\"${attribute.value}\"")
+        }
+        let length: usize = utf16::length(text)
+        shown->push(ShownAttribute{ text: own text, length: length, place: shown.len() })
+    }
+    shown->sort_by(fn(a: ShownAttribute, b: ShownAttribute) bool {
+        return a.length < b.length || (a.length == b.length && a.place < b.place)
+    })
+    var joined: String = ""
+    for one in shown {
+        joined->append(one.text)
+    }
+    let attributes: String = cut_text(joined, 500)
+    if closes_itself(d.node(node).name) {
+        return one_line("<${tag}${attributes}/>")
+    }
+    var count: usize = 0
+    var only_text: bool = true
+    var child: u32 = d.node(node).first_child
+    for child != 0 {
+        count += 1
+        only_text = only_text && d.is_text(child)
+        child = d.node(child).next
+    }
+    let text: String
+    if count <= 5 && only_text {
+        text = d.text_content(node)
+    } else if count > 0 {
+        text = "…"
+    } else {
+        text = ""
+    }
+    return one_line("<${tag}${attributes}>${cut_text(text, 50)}</${tag}>")
+}

@@ -1,0 +1,384 @@
+// Values that go from one realm to another, by the rules of Playwright's utilityScriptSerializers:
+// what `page.evaluate` takes and gives. Structured clone differs: here functions become
+// undefined-like objects, errors keep their names, class instances become plain objects.
+
+import jsvm
+
+// A value outside of any realm.
+pub struct Packed {
+    pub bytes: List<u8>,
+    // The handles in it (`{ __handle: id }` in the library), by the number they have in `bytes`.
+    pub handles: List<u64>,
+}
+
+pub fn Packed.undefined() Packed {
+    var bytes = List<u8>.new()
+    bytes->push(UNDEFINED)
+    return Packed{ bytes: own bytes, handles: List<u64>.new() }
+}
+
+const UNDEFINED: u8 = 0
+const NULL: u8 = 1
+const TRUE: u8 = 2
+const FALSE: u8 = 3
+const NUMBER: u8 = 4
+const LATIN1: u8 = 5
+const WIDE: u8 = 6
+const BIGINT: u8 = 7
+const ERROR: u8 = 8
+const DATE: u8 = 9
+const URL: u8 = 10
+const REGEXP: u8 = 11
+const TYPED: u8 = 12
+const SEEN: u8 = 13
+const ARRAY: u8 = 14
+const OBJECT: u8 = 15
+const HANDLE: u8 = 16
+
+// The end of an object's properties, in place of a key.
+const END: u8 = 255
+
+struct Packer {
+    out: Packed,
+    // Arrays and objects that were met, in the order they were met.
+    seen: List<jsvm::Value>,
+    window: jsvm::Value,
+    document: jsvm::Value,
+    node: jsvm::Value,
+    url: jsvm::Value,
+    handle_key: jsvm::Key,
+}
+
+fn global_class(vm: mut jsvm::Vm, name: String) jsvm::Value {
+    let key: jsvm::Key = vm->key(name)
+    let v: jsvm::Value = vm.plain_property(vm.global(), key)
+    if vm.is_callable(v) {
+        return v
+    }
+    return jsvm::UNDEFINED
+}
+
+pub fn pack(vm: mut jsvm::Vm, host: mut jsvm::Host, v: jsvm::Value) Packed!jsvm::Thrown {
+    var p = Packer{
+        out: Packed{ bytes: List<u8>.new(), handles: List<u64>.new() },
+        seen: List<jsvm::Value>.new(),
+        window: global_class(mut vm, "Window"),
+        document: global_class(mut vm, "Document"),
+        node: global_class(mut vm, "Node"),
+        url: global_class(mut vm, "URL"),
+        handle_key: vm->key("__handle"),
+    }
+    try p->put(mut vm, mut host, v)
+    return p.out
+}
+
+fn (p: mut Packer)->number(n: f64) {
+    p.out.bytes->append(f64.to_little_endian(n))
+}
+
+fn (p: mut Packer)->count(n: usize) {
+    p.out.bytes->append(u32.to_little_endian(u32(n)))
+}
+
+fn (p: mut Packer)->text(vm: mut jsvm::Vm, t: String) {
+    let v: jsvm::Value = vm->string(t)
+    p->string(vm, v)
+}
+
+fn (p: mut Packer)->units(units: []u16, narrow: bool) {
+    if narrow {
+        p.out.bytes->push(LATIN1)
+        p->count(units.len())
+        for u in units {
+            p.out.bytes->push(u8(u))
+        }
+        return
+    }
+    p.out.bytes->push(WIDE)
+    p->count(units.len())
+    for u in units {
+        p.out.bytes->append(u16.to_little_endian(u))
+    }
+}
+
+fn (p: mut Packer)->string(vm: jsvm::Vm, v: jsvm::Value) {
+    let units: List<u16> = vm.text_utf16(v)
+    var narrow = true
+    for u in units {
+        if u > 255 {
+            narrow = false
+            break
+        }
+    }
+    p->units(units, narrow)
+}
+
+// A property as text; "" for what is no string.
+fn (p: mut Packer)->property(
+    vm: mut jsvm::Vm,
+    host: mut jsvm::Host,
+    o: jsvm::Value,
+    name: String,
+) !jsvm::Thrown {
+    let v: jsvm::Value = try vm->get_named(mut host, o, name)
+    let text: jsvm::Value = try vm->to_string(mut host, v)
+    p->string(vm, text)
+}
+
+fn is_a(
+    vm: mut jsvm::Vm,
+    host: mut jsvm::Host,
+    v: jsvm::Value,
+    class: jsvm::Value,
+) bool!jsvm::Thrown {
+    if class.is_undefined() {
+        return false
+    }
+    return try vm->instance_of(mut host, v, class)
+}
+
+fn (p: mut Packer)->put(vm: mut jsvm::Vm, host: mut jsvm::Host, v: jsvm::Value) !jsvm::Thrown {
+    if v.is_object() {
+        if try is_a(mut vm, mut host, v, p.window) {
+            p->text(mut vm, "ref: <Window>")
+            return
+        }
+        if try is_a(mut vm, mut host, v, p.document) {
+            p->text(mut vm, "ref: <Document>")
+            return
+        }
+        if try is_a(mut vm, mut host, v, p.node) {
+            p->text(mut vm, "ref: <Node>")
+            return
+        }
+        try p->put_object(mut vm, mut host, v)
+        return
+    }
+    if v.is_string() {
+        p->string(vm, v)
+    } else if v.is_number() {
+        p.out.bytes->push(NUMBER)
+        p->number(v.as_number())
+    } else if v.is_null() {
+        p.out.bytes->push(NULL)
+    } else if v == jsvm::TRUE {
+        p.out.bytes->push(TRUE)
+    } else if v == jsvm::FALSE {
+        p.out.bytes->push(FALSE)
+    } else if v.is_bigint() {
+        p.out.bytes->push(BIGINT)
+        p.out.bytes->push(u8(vm.bigint_is_negative(v)))
+        let limbs: List<u64> = vm.bigint_limbs(v)
+        p->count(limbs.len())
+        for limb in limbs {
+            p.out.bytes->append(u64.to_little_endian(limb))
+        }
+    } else {
+        // `undefined`, holes and symbols.
+        p.out.bytes->push(UNDEFINED)
+    }
+}
+
+fn (p: mut Packer)->put_object(
+    vm: mut jsvm::Vm,
+    host: mut jsvm::Host,
+    v: jsvm::Value,
+) !jsvm::Thrown {
+    if !p.handle_key.is_index() {
+        let handle: jsvm::Value = vm.plain_property(v, p.handle_key)
+        if handle.is_number() {
+            p.out.bytes->push(HANDLE)
+            p->count(p.out.handles.len())
+            p.out.handles->push(u64(handle.as_number()))
+            return
+        }
+    }
+    if vm.is_error(v) {
+        return try p->put_error(mut vm, mut host, v)
+    }
+    if vm.internal_class(v) == jsvm::CLASS_DATE {
+        p.out.bytes->push(DATE)
+        p->number(vm.internal(v, 0).as_number())
+        return
+    }
+    if vm.internal_class(v) == jsvm::CLASS_REGEXP {
+        p.out.bytes->push(REGEXP)
+        p->string(vm, vm.internal(v, 0))
+        p->string(vm, vm.internal(v, 1))
+        return
+    }
+    if try is_a(mut vm, mut host, v, p.url) {
+        p.out.bytes->push(URL)
+        try p->property(mut vm, mut host, v, "href")
+        return
+    }
+    let kind: ?jsvm::Elements = vm.typed_array_kind(v)
+    if kind != null && kind != jsvm::Elements.View {
+        let bytes: ?[]u8 = vm.bytes_of(v)
+        p.out.bytes->push(TYPED)
+        p.out.bytes->push(number_of_kind(kind))
+        if bytes == null {
+            p->count(0)
+        } else {
+            p->count(bytes.len())
+            p.out.bytes->append(bytes)
+        }
+        return
+    }
+    for i in 0..<p.seen.len() {
+        if p.seen[i] == v {
+            p.out.bytes->push(SEEN)
+            p->count(i)
+            return
+        }
+    }
+    // Also one of another frame, or behind a Proxy of the page's own.
+    let is_list: bool!jsvm::Thrown = vm->is_array_or_proxy(v)
+    if is_list.error != null {
+        vm->take_exception()
+    } else if is_list {
+        p.seen->push(v)
+        p.out.bytes->push(ARRAY)
+        let length: u32
+        if vm.is_array(v) {
+            length = vm.array_length(v)
+        } else {
+            length = u32.wrap(i64((try vm->get_named(mut host, v, "length")).as_number()))
+        }
+        p->count(usize(length))
+        for i in 0..<length {
+            let item: jsvm::Value = try vm->get(mut host, v, jsvm::Key.index(i))
+            try p->put(mut vm, mut host, item)
+        }
+        return
+    }
+    if vm.is_callable(v) {
+        // A function has no value of its own: `serialize` gives nothing for it, which reads as
+        // undefined.
+        p.out.bytes->push(UNDEFINED)
+        return
+    }
+    try p->put_plain(mut vm, mut host, v)
+}
+
+fn (p: mut Packer)->put_error(
+    vm: mut jsvm::Vm,
+    host: mut jsvm::Host,
+    v: jsvm::Value,
+) !jsvm::Thrown {
+    let name: String = try text_property(mut vm, mut host, v, "name")
+    let message: String = try text_property(mut vm, mut host, v, "message")
+    let stack: jsvm::Value = try vm->get_named(mut host, v, "stack")
+    var trace: String = "undefined"
+    if stack.is_string() {
+        trace = vm.text(stack)
+    }
+    if !trace.starts_with("${name}: ${message}") {
+        trace = "${name}: ${message}\n${trace}"
+    }
+    p.out.bytes->push(ERROR)
+    p->text(mut vm, name)
+    p->text(mut vm, message)
+    p->text(mut vm, trace)
+}
+
+fn text_property(
+    vm: mut jsvm::Vm,
+    host: mut jsvm::Host,
+    o: jsvm::Value,
+    name: String,
+) String!jsvm::Thrown {
+    let v: jsvm::Value = try vm->get_named(mut host, o, name)
+    return try vm->to_text(mut host, v)
+}
+
+fn (p: mut Packer)->put_plain(
+    vm: mut jsvm::Vm,
+    host: mut jsvm::Host,
+    v: jsvm::Value,
+) !jsvm::Thrown {
+    let start: usize = p.out.bytes.len()
+    let number: usize = p.seen.len()
+    p.seen->push(v)
+    p.out.bytes->push(OBJECT)
+    var count: u32 = 0
+    let keys: List<jsvm::Key> = try vm->own_keys(mut host, v)
+    for key in keys {
+        let name: jsvm::Value = vm->key_value(key)
+        if name.is_symbol() {
+            continue
+        }
+        let property: ?jsvm::Property = try vm->own_property(mut host, v, key)
+        if property == null || (property.attributes & jsvm::ENUMERABLE) == 0 {
+            continue
+        }
+        let item: jsvm::Value!jsvm::Thrown = vm->get(mut host, v, key)
+        if item.error != null {
+            if item.error == jsvm::Thrown.Terminated {
+                return item.error
+            }
+            vm->take_exception()
+            continue
+        }
+        count += 1
+        p->string(vm, name)
+        if vm.text(name) == "toJSON" && vm.is_callable(item) {
+            p.out.bytes->push(OBJECT)
+            p.out.bytes->push(END)
+            // It takes a number too, as every object does.
+            p.seen->push(jsvm::HOLE)
+        } else {
+            try p->put(mut vm, mut host, item)
+        }
+    }
+    p.out.bytes->push(END)
+    if count > 0 {
+        return
+    }
+    let convert: jsvm::Value!jsvm::Thrown = vm->get_named(mut host, v, "toJSON")
+    if convert.error != null {
+        if convert.error == jsvm::Thrown.Terminated {
+            return convert.error
+        }
+        vm->take_exception()
+        return
+    }
+    if !vm.is_callable(convert) {
+        return
+    }
+    let other: jsvm::Value!jsvm::Thrown = vm->call(mut host, convert, v, [])
+    if other.error != null {
+        if other.error == jsvm::Thrown.Terminated {
+            return other.error
+        }
+        vm->take_exception()
+        return
+    }
+    p.out.bytes->keep_first(start)
+    p.seen->keep_first(number)
+    // Its place stays taken, so that numbers go on counting up.
+    try p->put(mut vm, mut host, other)
+}
+
+fn number_of_kind(kind: jsvm::Elements) u8 {
+    for i in 0..<KINDS.len() {
+        if KINDS[i] == kind {
+            return u8(i)
+        }
+    }
+    return 1
+}
+
+const KINDS: [11]jsvm::Elements = [
+    jsvm::Elements.Int8,
+    jsvm::Elements.Uint8,
+    jsvm::Elements.Uint8Clamped,
+    jsvm::Elements.Int16,
+    jsvm::Elements.Uint16,
+    jsvm::Elements.Int32,
+    jsvm::Elements.Uint32,
+    jsvm::Elements.Float32,
+    jsvm::Elements.Float64,
+    jsvm::Elements.BigInt64,
+    jsvm::Elements.BigUint64,
+]

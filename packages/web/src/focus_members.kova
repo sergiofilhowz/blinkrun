@@ -1,0 +1,76 @@
+import dom
+import dom::names
+import jsvm
+
+// What scripts see of the focus.
+
+pub fn (p: mut Page)->html_or_svg_element_focus(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    options: FocusOptions,
+) {
+    let ask = FocusAsk{
+        kind: FocusKind.Script,
+        prevents_scroll: options.prevent_scroll,
+        visible: options.focus_visible,
+        ..
+    }
+    p->focus_node(mut vm, this, ask)
+}
+
+pub fn (p: mut Page)->html_or_svg_element_blur(vm: mut jsvm::Vm, this: dom::NodeId) {
+    if p.input.focus.node != this && p.adjusted_focus(p.dom.root(this)) != this {
+        return
+    }
+    if p.input.focus.child != 0 {
+        // Out of the frame first.
+        p->pass_tab_focus(mut vm, p.frame)
+    }
+    p->clear_focus(mut vm)
+}
+
+pub fn (p: Page).html_or_svg_element_tab_index(this: dom::NodeId) i32 {
+    return p.tab_index(this) ?? p.focus_nature(this).index
+}
+
+pub fn (p: mut Page)->set_html_or_svg_element_tab_index(this: dom::NodeId, value: i32) {
+    p.dom->set_attribute(this, names::TABINDEX, "${value}")
+}
+
+// The element with the focus as a tree sees it: the host for what is in its shadow tree. 0 for none
+// here.
+fn (p: Page).adjusted_focus(root: u32) u32 {
+    var at: u32 = p.input.focus.node
+    if at == 0 && p.input.focus.child != 0 {
+        let child: ?usize = p.child_of_frame(p.input.focus.child)
+        if child != null {
+            at = p.children[child].owner
+        }
+    }
+    for at != 0 {
+        let top: u32 = p.dom.root(at)
+        if top == root {
+            return at
+        }
+        at = p.dom.node(top).host
+    }
+    return 0
+}
+
+pub fn (p: Page).document_or_shadow_root_active_element(this: dom::NodeId) dom::NodeId {
+    let found: u32 = p.adjusted_focus(this)
+    if found != 0 || this != p.document {
+        return found
+    }
+    // Null without a body: Chromium doesn't fall back on the root as the standard says.
+    return p.document_body(this)
+}
+
+pub fn (p: Page).document_has_focus(this: dom::NodeId) bool {
+    return this == p.document && p.has_tab_focus()
+}
+
+// Whether the focus of the tab is in this document or in a frame of it.
+pub fn (p: Page).has_tab_focus() bool {
+    return p.input.focus.is_here || p.input.focus.child != 0
+}

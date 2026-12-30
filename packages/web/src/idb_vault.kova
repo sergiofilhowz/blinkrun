@@ -1,0 +1,425 @@
+import std
+import std::math
+import std::mem
+
+// The databases of a context, by origin and name: who is connected, who waits to open or delete
+// one, and which transactions run. Nothing here knows a page: what documents have to do next is
+// left in `notes`, which the page that changed something sends off.
+
+pub struct Vault {
+    pub databases: List<VaultDatabase> = List<VaultDatabase>.new(),
+    pub notes: List<VaultNote> = List<VaultNote>.new(),
+    next_id: u32 = 1,
+}
+
+pub struct VaultDatabase {
+    pub id: u32,
+    pub origin: String,
+    pub name: String,
+    // 0 until its first upgrade began.
+    pub version: u64 = 0,
+    // That of the last upgrade that is through.
+    pub settled: u64 = 0,
+    pub stores: List<VaultStore> = List<VaultStore>.new(),
+    pub connections: List<VaultConnection> = List<VaultConnection>.new(),
+    // Calls of `open` and `deleteDatabase`, one after the other.
+    pub jobs: List<VaultJob> = List<VaultJob>.new(),
+    // In the order they were made.
+    pub transactions: List<VaultTransaction> = List<VaultTransaction>.new(),
+}
+
+pub struct VaultConnection {
+    pub id: u32,
+    pub document: u32,
+    // `close()` was called. It goes with its last transaction.
+    pub closing: bool = false,
+}
+
+pub struct VaultTransaction {
+    pub id: u32,
+    pub document: u32,
+    pub connection: u32,
+    pub writes: bool,
+    // The stores it may use.
+    pub scope: List<u32>,
+    pub started: bool = false,
+    // Its changes, for the way back.
+    pub changes: List<VaultUndo> = List<VaultUndo>.new(),
+}
+
+pub struct VaultJob {
+    pub id: u32,
+    pub document: u32,
+    // What `open` asks for: null takes the version there is.
+    pub version: ?u64,
+    pub deletes: bool,
+    pub stage: JobStage = JobStage.Waiting,
+    // Connections that have yet to hear of `versionchange`.
+    pub unheard: u32 = 0,
+}
+
+pub enum JobStage implements std::Equality {
+    Waiting,
+    // Others were told to close.
+    Asked,
+    // They did not, and whoever asks knows.
+    Blocked,
+    Upgrading,
+}
+
+// What a document has to do.
+pub struct VaultNote {
+    pub to: u32,
+    pub word: VaultWord,
+}
+
+pub enum VaultWord {
+    // Its `open` or `deleteDatabase` can go on.
+    Job {
+        job: u32,
+    },
+    // Others heard that they should close, and didn't.
+    Blocked {
+        job: u32,
+    },
+    // Its transaction may start.
+    Start {
+        transaction: u32,
+    },
+    // Someone wants to change the version of what it is connected to, or delete it.
+    Change {
+        connection: u32,
+        old: u64,
+        new: ?u64,
+    },
+}
+
+pub fn (v: mut Vault)->take_id() u32 {
+    v.next_id += 1
+    return v.next_id - 1
+}
+
+// Where the database is.
+pub fn (v: Vault).at(id: u32) ?usize {
+    return v.databases.index_where(fn(it: VaultDatabase) bool {
+        return it.id == id
+    })
+}
+
+fn (v: mut Vault)->note(to: u32, word: VaultWord) {
+    v.notes->push(VaultNote{ to: to, word: word })
+}
+
+// ---- opening and deleting ---------------------------------------------------------------------------------------------------------------
+
+pub fn (v: mut Vault)->ask(origin: String, name: String, job: VaultJob) {
+    var at: ?usize = v.databases.index_where(fn(it: VaultDatabase) bool {
+        return it.origin == origin && it.name == name
+    })
+    if at == null {
+        let id: u32 = v->take_id()
+        v.databases->push(VaultDatabase{ id: id, origin: origin.clone(), name: name.clone(), .. })
+        at = v.databases.len() - 1
+    }
+    let place: usize = at
+    if v.databases[place].jobs.len() == 0 {
+        v->note(job.document, VaultWord.Job{ job: job.id })
+    }
+    v.databases[place].jobs->push(job)
+}
+
+// The database whose turn it is for a job.
+pub fn (v: Vault).with_job(job: u32) ?usize {
+    return v.databases.index_where(fn(it: VaultDatabase) bool {
+        return it.jobs.len() > 0 && it.jobs[0].id == job
+    })
+}
+
+// Tells all that are connected that a job wants the database for itself; false when nobody is.
+pub fn (v: mut Vault)->ask_others(at: usize, new: ?u64) bool {
+    let old: u64 = v.databases[at].version
+    let count: usize = v.databases[at].connections.len()
+    if count == 0 {
+        return false
+    }
+    v.databases[at].jobs[0].stage = JobStage.Asked
+    v.databases[at].jobs[0].unheard = u32(count)
+    for i in 0..<count {
+        let to: u32 = v.databases[at].connections[i].document
+        let id: u32 = v.databases[at].connections[i].id
+        v->note(to, VaultWord.Change{ connection: id, old: old, new: new })
+    }
+    return true
+}
+
+// A connection heard of it.
+pub fn (v: mut Vault)->heard(database: u32) {
+    let at: ?usize = v.at(database)
+    if at == null || v.databases[at].jobs.len() == 0 {
+        return
+    }
+    let job: mut VaultJob = mut v.databases[at].jobs[0]
+    if job.stage != JobStage.Asked || job.unheard == 0 {
+        return
+    }
+    job.unheard -= 1
+    if job.unheard > 0 {
+        return
+    }
+    let id: u32 = job.id
+    let to: u32 = job.document
+    if v.databases[at].connections.len() == 0 {
+        v->note(to, VaultWord.Job{ job: id })
+        return
+    }
+    v.databases[at].jobs[0].stage = JobStage.Blocked
+    v->note(to, VaultWord.Blocked{ job: id })
+}
+
+// The first job is through: the next one's turn.
+pub fn (v: mut Vault)->finish_job(at: usize) {
+    v.databases[at].jobs->remove_at(0)
+    v->next_job(at)
+}
+
+fn (v: mut Vault)->next_job(at: usize) {
+    if v.databases[at].jobs.len() > 0 {
+        let id: u32 = v.databases[at].jobs[0].id
+        let to: u32 = v.databases[at].jobs[0].document
+        v->note(to, VaultWord.Job{ job: id })
+    } else if v.databases[at].version == 0 && v.databases[at].connections.len() == 0 {
+        v.databases->remove_at(at)
+    }
+}
+
+pub fn (d: mut VaultDatabase)->wipe() {
+    d.version = 0
+    d.settled = 0
+    d.stores->clear()
+}
+
+// ---- connections ------------------------------------------------------------------------------------------------------------------------
+
+pub fn (v: mut Vault)->close(database: u32, connection: u32) {
+    let at: ?usize = v.at(database)
+    if at == null {
+        return
+    }
+    for it in mut v.databases[at].connections {
+        if it.id == connection {
+            it.closing = true
+        }
+    }
+    v->drop_closed(at)
+}
+
+fn (v: mut Vault)->drop_closed(at: usize) {
+    if v.databases[at]->sweep() {
+        v->after_last(at)
+    }
+}
+
+// Lets connections go that are closed and have no transaction left; whether the last one went.
+fn (d: mut VaultDatabase)->sweep() bool {
+    let before: usize = d.connections.len()
+    for i in (0..<before).reversed() {
+        let id: u32 = d.connections[i].id
+        let user: ?usize = d.transactions.index_where(fn(it: VaultTransaction) bool {
+            return it.connection == id
+        })
+        if d.connections[i].closing && user == null {
+            d.connections->remove_at(i)
+        }
+    }
+    return before > 0 && d.connections.len() == 0
+}
+
+// Nobody is connected any more: a job may have waited for that.
+fn (v: mut Vault)->after_last(at: usize) {
+    let d: VaultDatabase = v.databases[at]
+    if d.jobs.len() == 0 {
+        if d.version == 0 {
+            v.databases->remove_at(at)
+        }
+        return
+    }
+    if d.jobs[0].stage == JobStage.Blocked {
+        let id: u32 = d.jobs[0].id
+        let to: u32 = d.jobs[0].document
+        v->note(to, VaultWord.Job{ job: id })
+    }
+}
+
+// ---- transactions -----------------------------------------------------------------------------------------------------------------------
+
+// Whether two transactions can't run at once.
+fn (a: VaultTransaction).excludes(b: VaultTransaction) bool {
+    if !a.writes && !b.writes {
+        return false
+    }
+    for id in a.scope {
+        if b.scope.contains(id) {
+            return true
+        }
+    }
+    return false
+}
+
+// Adds a transaction; whether it may start at once.
+pub fn (d: mut VaultDatabase)->begin(transaction: own VaultTransaction) bool {
+    d.transactions->push(own transaction)
+    return d->start(d.transactions.len() - 1)
+}
+
+fn (d: mut VaultDatabase)->start(at: usize) bool {
+    for i in 0..<at {
+        if d.transactions[i].excludes(d.transactions[at]) {
+            return false
+        }
+    }
+    d.transactions[at].started = true
+    return true
+}
+
+pub fn (d: VaultDatabase).transaction_at(id: u32) ?usize {
+    return d.transactions.index_where(fn(it: VaultTransaction) bool {
+        return it.id == id
+    })
+}
+
+// Notes what a transaction changed.
+pub fn (d: mut VaultDatabase)->log(transaction: u32, change: own VaultUndo) {
+    let at: ?usize = d.transaction_at(transaction)
+    if at != null {
+        d.transactions[at].changes->push(own change)
+    }
+}
+
+// Ends a transaction, its changes kept or taken back, and starts those that waited for it.
+pub fn (v: mut Vault)->end(database: u32, transaction: u32, keeps: bool) {
+    let place: ?usize = v.at(database)
+    if place == null {
+        return
+    }
+    v->end_at(place, transaction, keeps)
+    v->drop_closed(place)
+}
+
+fn (v: mut Vault)->end_at(place: usize, transaction: u32, keeps: bool) {
+    let at: ?usize = v.databases[place].transaction_at(transaction)
+    if at == null {
+        return
+    }
+    let d: mut VaultDatabase = mut v.databases[place]
+    var gone: VaultTransaction = d.transactions->remove_at(at)
+    if keeps {
+        d.settled = d.version
+    } else {
+        for gone.changes.len() > 0 {
+            let change: ?VaultUndo = gone.changes->pop()
+            if change != null {
+                d->undo(own change)
+            }
+        }
+    }
+    var ready = List<VaultNote>.new()
+    for i in 0..<d.transactions.len() {
+        if !d.transactions[i].started && d->start(i) {
+            ready->push(
+                VaultNote{
+                    to: d.transactions[i].document,
+                    word: VaultWord.Start{ transaction: d.transactions[i].id },
+                },
+            )
+        }
+    }
+    v.notes->append(own ready)
+}
+
+// A document goes, with all it had under way.
+pub fn (v: mut Vault)->leave(document: u32) {
+    for at in (0..<v.databases.len()).reversed() {
+        for {
+            let i: ?usize = v.databases[at].transactions.index_where(fn(it: VaultTransaction) bool {
+                return it.document == document
+            })
+            if i == null {
+                break
+            }
+            let id: u32 = v.databases[at].transactions[i].id
+            v->end_at(at, id, false)
+        }
+        let first: u32
+        if v.databases[at].jobs.len() > 0 {
+            first = v.databases[at].jobs[0].id
+        } else {
+            first = 0
+        }
+        v.databases[at].jobs->keep_where(fn(it: VaultJob) bool {
+            return it.document != document
+        })
+        var left: u32 = 0
+        for it in mut v.databases[at].connections {
+            if it.document == document {
+                it.closing = true
+                left += 1
+            }
+        }
+        let had_turn: bool = (
+            first != 0 && (v.databases[at].jobs.len() == 0 || v.databases[at].jobs[0].id != first)
+        )
+        let was_last: bool = v.databases[at]->sweep()
+        if had_turn {
+            v->next_job(at)
+            continue
+        }
+        // They won't hear of `versionchange` any more. When they did already, others may count as
+        // deaf too soon, which only tells the job early that it has to wait.
+        let id: u32 = v.databases[at].id
+        for _ in 0..<left {
+            v->heard(id)
+        }
+        if was_last {
+            v->after_last(at)
+        }
+    }
+}
+
+pub fn (v: mut Vault)->take_notes() List<VaultNote> {
+    return mem::replace(mut v.notes, List<VaultNote>.new())
+}
+
+// Sorts names as scripts do: by their UTF-16 units.
+fn sort_names(names: mut List<String>) {
+    names->sort_by(is_name_before)
+}
+
+fn is_name_before(a: String, b: String) bool {
+    let x: []u8 = a.bytes()
+    let y: []u8 = b.bytes()
+    for i in 0..<math::min(x.len(), y.len()) {
+        if x[i] == y[i] {
+            continue
+        }
+        let one: u32 = first_unit(x, i)
+        let other: u32 = first_unit(y, i)
+        // The first half of a pair may stand alone.
+        return one < other || (one == other && x[i] < y[i])
+    }
+    return x.len() < y.len()
+}
+
+// What orders the character that begins at `i`: the first of its units when it matters, or else the
+// byte.
+fn first_unit(bytes: []u8, i: usize) u32 {
+    let lead = u32(bytes[i])
+    if lead < 0xED || i + 2 >= bytes.len() {
+        return lead
+    }
+    let second: u32 = u32(bytes[i + 1]) & 0x3F
+    let third: u32 = u32(bytes[i + 2]) & 0x3F
+    if lead < 0xF0 {
+        return ((lead & 0xF) << 12) | (second << 6) | third
+    }
+    return 0xD7C0 + (((lead & 7) << 8) | (second << 2) | (third >> 4))
+}

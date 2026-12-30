@@ -1,0 +1,197 @@
+pageBreakAfter always	always | page | auto | auto keys [{\"pageBreakAfter\":\"always\"},{\"pageBreakAfter\":\"auto\"}]
+style pageBreakAfter always	always break-after: page;
+pageBreakAfter left	left | left | auto | auto keys [{\"pageBreakAfter\":\"left\"},{\"pageBreakAfter\":\"auto\"}]
+style pageBreakAfter left	left break-after: left;
+pageBreakAfter avoid	avoid | avoid | auto | auto keys [{\"pageBreakAfter\":\"avoid\"},{\"pageBreakAfter\":\"auto\"}]
+style pageBreakAfter avoid	avoid break-after: avoid;
+pageBreakAfter page	auto | auto | auto | auto keys [{},{\"pageBreakAfter\":\"auto\"}]
+style pageBreakAfter page	auto 
+pageBreakAfter column	auto | auto | auto | auto keys [{},{\"pageBreakAfter\":\"auto\"}]
+style pageBreakAfter column	auto 
+pageBreakAfter auto	auto | auto | auto | auto keys [{\"pageBreakAfter\":\"auto\"},{\"pageBreakAfter\":\"auto\"}]
+style pageBreakAfter auto	auto break-after: auto;
+pageBreakBefore always	always | auto | page | auto keys [{\"pageBreakBefore\":\"always\"},{\"pageBreakBefore\":\"auto\"}]
+style pageBreakBefore always	always break-before: page;
+pageBreakBefore left	left | auto | left | auto keys [{\"pageBreakBefore\":\"left\"},{\"pageBreakBefore\":\"auto\"}]
+style pageBreakBefore left	left break-before: left;
+pageBreakBefore avoid	avoid | auto | avoid | auto keys [{\"pageBreakBefore\":\"avoid\"},{\"pageBreakBefore\":\"auto\"}]
+style pageBreakBefore avoid	avoid break-before: avoid;
+pageBreakBefore page	auto | auto | auto | auto keys [{},{\"pageBreakBefore\":\"auto\"}]
+style pageBreakBefore page	auto 
+pageBreakBefore column	auto | auto | auto | auto keys [{},{\"pageBreakBefore\":\"auto\"}]
+style pageBreakBefore column	auto 
+pageBreakBefore auto	auto | auto | auto | auto keys [{\"pageBreakBefore\":\"auto\"},{\"pageBreakBefore\":\"auto\"}]
+style pageBreakBefore auto	auto break-before: auto;
+pageBreakInside always	auto | auto | auto | auto keys [{},{\"pageBreakInside\":\"auto\"}]
+style pageBreakInside always	auto 
+pageBreakInside left	auto | auto | auto | auto keys [{},{\"pageBreakInside\":\"auto\"}]
+style pageBreakInside left	auto 
+pageBreakInside avoid	avoid | auto | auto | avoid keys [{\"pageBreakInside\":\"avoid\"},{\"pageBreakInside\":\"auto\"}]
+style pageBreakInside avoid	avoid break-inside: avoid;
+pageBreakInside page	auto | auto | auto | auto keys [{},{\"pageBreakInside\":\"auto\"}]
+style pageBreakInside page	auto 
+pageBreakInside column	auto | auto | auto | auto keys [{},{\"pageBreakInside\":\"auto\"}]
+style pageBreakInside column	auto 
+pageBreakInside auto	auto | auto | auto | auto keys [{\"pageBreakInside\":\"auto\"},{\"pageBreakInside\":\"auto\"}]
+style pageBreakInside auto	auto break-inside: auto;
+webkitColumnBreakAfter always	auto | auto | auto | auto keys []
+style webkitColumnBreakAfter always	always break-after: column;
+webkitColumnBreakAfter left	auto | auto | auto | auto keys []
+style webkitColumnBreakAfter left	auto 
+webkitColumnBreakAfter avoid	auto | auto | auto | auto keys []
+style webkitColumnBreakAfter avoid	avoid break-after: avoid;
+webkitColumnBreakAfter page	auto | auto | auto | auto keys []
+style webkitColumnBreakAfter page	auto 
+webkitColumnBreakAfter column	auto | auto | auto | auto keys []
+style webkitColumnBreakAfter column	auto 
+webkitColumnBreakAfter auto	auto | auto | auto | auto keys []
+style webkitColumnBreakAfter auto	auto break-after: auto;
+webkitColumnBreakInside always	auto | auto | auto | auto keys []
+style webkitColumnBreakInside always	auto 
+webkitColumnBreakInside left	auto | auto | auto | auto keys []
+style webkitColumnBreakInside left	auto 
+webkitColumnBreakInside avoid	auto | auto | auto | auto keys []
+style webkitColumnBreakInside avoid	avoid break-inside: avoid;
+webkitColumnBreakInside page	auto | auto | auto | auto keys []
+style webkitColumnBreakInside page	auto 
+webkitColumnBreakInside column	auto | auto | auto | auto keys []
+style webkitColumnBreakInside column	auto 
+webkitColumnBreakInside auto	auto | auto | auto | auto keys []
+style webkitColumnBreakInside auto	auto break-inside: auto;
+breakAfter always	auto | auto | auto | auto keys [{},{\"breakAfter\":\"auto\"}]
+style breakAfter always	auto 
+breakAfter left	left | left | auto | auto keys [{\"breakAfter\":\"left\"},{\"breakAfter\":\"auto\"}]
+style breakAfter left	left break-after: left;
+breakAfter avoid	avoid | avoid | auto | auto keys [{\"breakAfter\":\"avoid\"},{\"breakAfter\":\"auto\"}]
+style breakAfter avoid	avoid break-after: avoid;
+breakAfter page	page | page | auto | auto keys [{\"breakAfter\":\"page\"},{\"breakAfter\":\"auto\"}]
+style breakAfter page	page break-after: page;
+breakAfter column	column | column | auto | auto keys [{\"breakAfter\":\"column\"},{\"breakAfter\":\"auto\"}]
+style breakAfter column	column break-after: column;
+breakAfter auto	auto | auto | auto | auto keys [{\"breakAfter\":\"auto\"},{\"breakAfter\":\"auto\"}]
+style breakAfter auto	auto break-after: auto;
+breakInside always	auto | auto | auto | auto keys [{},{\"breakInside\":\"auto\"}]
+style breakInside always	auto 
+breakInside left	auto | auto | auto | auto keys [{},{\"breakInside\":\"auto\"}]
+style breakInside left	auto 
+breakInside avoid	avoid | auto | auto | avoid keys [{\"breakInside\":\"avoid\"},{\"breakInside\":\"auto\"}]
+style breakInside avoid	avoid break-inside: avoid;
+breakInside page	auto | auto | auto | auto keys [{},{\"breakInside\":\"auto\"}]
+style breakInside page	auto 
+breakInside column	auto | auto | auto | auto keys [{},{\"breakInside\":\"auto\"}]
+style breakInside column	auto 
+breakInside auto	auto | auto | auto | auto keys [{\"breakInside\":\"auto\"},{\"breakInside\":\"auto\"}]
+style breakInside auto	auto break-inside: auto;
+fvs \"wght\" 1, \"wdth\" 2, \"wght\" 3	\"wdth\" 2, \"wght\" 3 / \"wght\" 1, \"wdth\" 2, \"wght\" 3
+ffs \"wght\" 1, \"wdth\" 2, \"wght\" 3	\"wdth\" 2, \"wght\" 3 / \"wght\", \"wdth\" 2, \"wght\" 3
+fvs \"wdth\" 1, \"wght\" 1.1, \"wdth\" 2	\"wdth\" 2, \"wght\" 1.1 / \"wdth\" 1, \"wght\" 1.1, \"wdth\" 2
+ffs \"wdth\" 1, \"wght\" 1.1, \"wdth\" 2	normal / 
+fvs \"b\" 1, \"abcd\" 2	normal / 
+ffs \"b\" 1, \"abcd\" 2	normal / 
+fvs \"abcd\" 1, \"ABCD\" 3, \"abcd\" 2	\"ABCD\" 3, \"abcd\" 2 / \"abcd\" 1, \"ABCD\" 3, \"abcd\" 2
+ffs \"abcd\" 1, \"ABCD\" 3, \"abcd\" 2	\"ABCD\" 3, \"abcd\" 2 / \"abcd\", \"ABCD\" 3, \"abcd\" 2
+fvs \"wdth\" 1, \"wght\" 1.1, \"wdth\" 5 > \"wdth\" 5, \"wght\" 1.5, \"wdth\" 9	\"wdth\" 5, \"wght\" 1.1 | \"wdth\" 6, \"wght\" 1.2 | \"wdth\" 8, \"wght\" 1.4
+fvs \"wdth\" 1, \"wght\" 1 > \"wght\" 2, \"wdth\" 2	\"wdth\" 1, \"wght\" 1 | \"wdth\" 1.25, \"wght\" 1.25 | \"wdth\" 1.75, \"wght\" 1.75
+fvs \"wdth\" 1 > normal	\"wdth\" 1 | \"wdth\" 1 | normal
+fvs \"wdth\" 1, \"wdth\" 1 > \"wdth\" 2	\"wdth\" 1 | \"wdth\" 1.25 | \"wdth\" 1.75
+size monospace medium	13px
+own size monospace medium	13px
+both monospace medium	16px
+size monospace initial	13px
+own size monospace initial	13px
+both monospace initial	16px
+size monospace large	16px
+own size monospace large	16px
+both monospace large	18px
+size monospace larger	15.6px
+own size monospace larger	19.2px
+both monospace larger	19.2px
+size monospace inherit	13px
+own size monospace inherit	16px
+both monospace inherit	16px
+size monospace 1em	13px
+own size monospace 1em	16px
+both monospace 1em	16px
+size monospace unset	13px
+own size monospace unset	16px
+both monospace unset	16px
+size cursive medium	16px
+own size cursive medium	16px
+both cursive medium	16px
+size cursive initial	16px
+own size cursive initial	16px
+both cursive initial	16px
+size cursive large	18px
+own size cursive large	18px
+both cursive large	18px
+size cursive larger	19.2px
+own size cursive larger	19.2px
+both cursive larger	19.2px
+size cursive inherit	16px
+own size cursive inherit	16px
+both cursive inherit	16px
+size cursive 1em	16px
+own size cursive 1em	16px
+both cursive 1em	16px
+size cursive unset	16px
+own size cursive unset	16px
+both cursive unset	16px
+size monospace, serif medium	16px
+own size monospace, serif medium	16px
+both monospace, serif medium	16px
+size monospace, serif initial	16px
+own size monospace, serif initial	16px
+both monospace, serif initial	16px
+size monospace, serif large	18px
+own size monospace, serif large	18px
+both monospace, serif large	18px
+size monospace, serif larger	19.2px
+own size monospace, serif larger	19.2px
+both monospace, serif larger	19.2px
+size monospace, serif inherit	16px
+own size monospace, serif inherit	16px
+both monospace, serif inherit	16px
+size monospace, serif 1em	16px
+own size monospace, serif 1em	16px
+both monospace, serif 1em	16px
+size monospace, serif unset	16px
+own size monospace, serif unset	16px
+both monospace, serif unset	16px
+size serif medium	16px
+own size serif medium	16px
+both serif medium	16px
+size serif initial	16px
+own size serif initial	16px
+both serif initial	16px
+size serif large	18px
+own size serif large	18px
+both serif large	18px
+size serif larger	19.2px
+own size serif larger	19.2px
+both serif larger	19.2px
+size serif inherit	16px
+own size serif inherit	16px
+both serif inherit	16px
+size serif 1em	16px
+own size serif 1em	16px
+both serif 1em	16px
+size serif unset	16px
+own size serif unset	16px
+both serif unset	16px
+rule textOrientation	mixed
+rule writingMode	horizontal-tb
+rule direction	ltr
+rule viewTimelineName	none
+rule contain	none
+rule willChange	auto
+rule containerType	normal
+rule unicodeBidi	isolate
+rule position	absolute
+rule display	flex
+rule interpolateSize	numeric-only
+rule timelineScope	none
+rule scrollTimelineName	none
+rule anchorName	--c
+rule textCombineUpright	none
+rule viewTransitionName	x
+rule overlay	none

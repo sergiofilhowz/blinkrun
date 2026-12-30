@@ -1,0 +1,6 @@
+part	el
+inner	Hel lo
+two	Hel lo\ntwo
+all	be\n\nHel lo\ntwo\nthree\naf
+from	l lo\ntw
+inText	[\"Hel  lo\\n two ttthreeno\",\"be\\n\\nHel lo\\ntwo\\nthree\\n\\naf\",null]

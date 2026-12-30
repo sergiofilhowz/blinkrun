@@ -1,0 +1,46 @@
+// Dates: the zone comes first, a time value or the parts of a local time next.
+
+import std
+import std::math
+import text::date
+import text::utf16
+
+fn show_time(t: f64) String {
+    if math::is_nan(t) {
+        return "NaN"
+    }
+    return "${i64(t)}"
+}
+
+fn read_time(text: String) f64 {
+    return f64(i64.parse(text) ?? 0)
+}
+
+fn date_answers(kind: String, inputs: []String, io: std::Io) List<String> {
+    var out = List<String>.new()
+    let zone: date::Zone = date::Zone.load(inputs[0], io) ?? date::Zone.utc()
+    match kind {
+        "date_utc" => {
+            let t: f64 = read_time(inputs[1])
+            out->push(date::iso_text(t) ?? "")
+            out->push(date::utc_text(t))
+        }
+        "date_parse" => out->push(show_time(date::parse(unescape(inputs[1]), zone)))
+        _ => {
+            // Year, month, day, hour, minute, second.
+            var parts = List<f64>.new()
+            for part in inputs[1].split(" ") {
+                parts->push(read_time(part))
+            }
+            let local: f64 = date::make_date(
+                date::make_day(parts[0], parts[1], parts[2]),
+                date::make_time(parts[3], parts[4], parts[5], 0.0),
+            )
+            let t: f64 = date::time_clip(zone.to_utc(local))
+            out->push(show_time(t))
+            out->push(escape(utf16::from_text(date::to_text(t, zone))))
+            out->push(date::date_text(t, zone))
+        }
+    }
+    return out
+}

@@ -1,0 +1,30 @@
+shapes 30,30	b c a s body html
+shapes 5,5	a s body html
+shapes 50,30	b c a s body html
+shapes 105,5	e g2 s body html
+shapes 120,30	g2 b s body html
+shapes 160,10	r t s body html
+shapes 200,10	r n s body html
+shapes 215,115	q u s body html
+shapes 110,110	ir2 ir s body html
+shapes 140,140	ir s body html
+shapes 170,110	s body html
+shapes 15,115	z im s body html
+shapes 205,105	u s body html
+html 10,10	b d f under s body html
+html 45,10	over d f under s body html
+html 45,45	over d f under s body html
+html 70,20	d f s body html
+html 70,90	f s body html
+html 10,55	after d f under s body html
+html 10,95	f s body html
+html 160,5	p f2 s body html
+html 160,20	c in f2 s body html
+html 165,24	c in f2 s body html
+html 170,45	f2 s body html
+html 195,45	f2 s body html
+html 230,10	s body html
+html 230,40	s body html
+html 290,10	s body html
+html 45,90	over f s body html
+html 25,75	d f s body html

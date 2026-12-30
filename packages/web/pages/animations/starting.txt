@@ -1,0 +1,26 @@
+first	rgb(128, 128, 128) 1 | rgb(128, 128, 128) 1 | rgb(0, 128, 0) 0 | rgb(0, 128, 0) 0
+none	rgb(255, 0, 0) 0 | rgb(255, 0, 0) 0 | rgb(0, 128, 0) 0 | rgb(0, 128, 0) 0
+none2	rgb(255, 255, 255) 0 | rgb(255, 255, 255) 0 | rgb(0, 128, 0) 0 | rgb(0, 128, 0) 0
+c1	abackground-color,p::beforebackground-color
+shown	rgb(128, 128, 128) 1 | rgb(128, 128, 128) 1 | rgb(128, 64, 0) 1 | rgb(0, 128, 0) 0
+gone	 0 |  00
+c2	
+back	rgb(128, 128, 128) 1 | rgb(128, 128, 128) 1 | rgb(128, 64, 0) 1 | rgb(0, 128, 0) 0
+at_once	rgb(128, 128, 128) 1 | rgb(128, 128, 128) 1 | rgb(128, 64, 0) 1 | rgb(0, 128, 0) 0
+at_once2	rgb(128, 128, 128) 1 | rgb(128, 128, 128) 1 | rgb(128, 64, 0) 1 | rgb(0, 128, 0) 0
+c3	abackground-color,p::beforebackground-color,nbackground-color
+b1	rgb(0, 128, 0) 0block
+b2	rgb(0, 128, 0) 0
+b3	rgb(0, 128, 0) 1block
+b4	rgb(0, 128, 0) 1
+c4	bdisplay
+a5	rgb(128, 128, 128) 1
+a6	rgb(255, 255, 255) 0
+a7	rgb(128, 128, 128) 1
+moved	rgb(128, 128, 128) 1
+moved2	rgb(128, 128, 128) 1
+w1	rgb(255, 255, 255) 0
+w2	rgb(128, 128, 128) 1
+w3	rgb(255, 255, 255) 0
+w4	rgb(128, 128, 128) 1
+w5	rgb(128, 128, 128) 1

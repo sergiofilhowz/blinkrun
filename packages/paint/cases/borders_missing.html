@@ -1,0 +1,17 @@
+<!DOCTYPE html><!-- shot {"width": 480, "height": 240} -->
+<meta charset="utf-8">
+<!-- Rounded boxes with borders at some sides only: what keeps the ground from showing outside of them. -->
+<style>body{margin:0;background:#fff;font:600 15px Arial}div{position:absolute;box-sizing:border-box;width:100px;height:40px;padding:8px;background:#eef;border-radius:0 0 0 8px;border:1px solid #99a}.w{will-change:transform}</style>
+<div style="left:10px;top:10px;border-top:none">one</div>
+<div class="w" style="left:120px;top:10px;border-top:none;background:#eee">two</div>
+<div style="left:230px;top:10px;border-top:none;border-right:none;border-radius:8px;border-width:3px">three</div>
+<div style="left:340px;top:10px;border-top:0 solid rgba(0,0,0,.2);border-radius:8px">four</div>
+<div style="left:10px;top:60px;border-top:none;color:rgba(20,20,20,.7);border-radius:8px">five</div>
+<div style="left:120px;top:60px;border:none;border-left:4px solid #c33;border-radius:8px">six</div>
+<div style="left:230px;top:60px;border:none;border-bottom:4px solid #c33;border-radius:12px">seven</div>
+<div style="left:340px;top:60px;border-top:hidden;border-radius:12px">eight</div>
+<div style="left:10px;top:110px;border:2px solid #333;border-left:none;border-radius:20px;background:#fc6">nine</div>
+<div style="left:120px;top:110px;border:2px solid #333;border-left-color:transparent;border-radius:20px;background:#fc6">ten</div>
+<div style="left:230px;top:110px;border:2px solid #333;border-left:none;border-radius:20px;background:linear-gradient(#fc6,#c33)">eleven</div>
+<div style="left:340px;top:110px;border:2px solid #333;border-bottom:none;border-radius:20px 20px 0 0;background:#9cf">twelve</div>
+<section style="position:absolute;left:10px;top:165px;width:220px;height:60px;overflow:auto"><table style="border-spacing:0;width:400px"><tr><td style="position:sticky;left:0;background:#eee;border:1px solid #bbb;border-top:none;border-bottom-left-radius:6px;padding:8px">sticky<td style="border-bottom:1px solid #bbb">beside it</table></section>

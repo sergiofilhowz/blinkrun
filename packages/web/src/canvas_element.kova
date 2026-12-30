@@ -1,0 +1,542 @@
+import dom::names
+import gfx::raster
+import jsvm
+import std::base64
+import std::math
+
+// `<canvas>` and `OffscreenCanvas`: their size, their contexts, and their px as a file.
+
+pub struct CanvasSize {
+    pub width: u32,
+    pub height: u32,
+}
+
+const CANVAS_WIDTH: f64 = 300.0
+const CANVAS_HEIGHT: f64 = 150.0
+
+pub fn (p: Page).canvas_size(node: u32) CanvasSize {
+    return CanvasSize{
+        width: u32(p.reflect_number(node, names::WIDTH, CANVAS_WIDTH, true)),
+        height: u32(p.reflect_number(node, names::HEIGHT, CANVAS_HEIGHT, true)),
+    }
+}
+
+pub fn (p: Page).html_canvas_element_width(this: u32) u32 {
+    return p.canvas_size(this).width
+}
+
+pub fn (p: Page).html_canvas_element_height(this: u32) u32 {
+    return p.canvas_size(this).height
+}
+
+fn (p: mut Page)->set_canvas_side(
+    vm: mut jsvm::Vm,
+    this: u32,
+    name: u32,
+    value: u32,
+    default: f64,
+    where: u32,
+) !jsvm::Thrown {
+    if p.is_given_away(this) {
+        return p->fail(
+            mut vm,
+            where,
+            "InvalidStateError",
+            "Cannot resize canvas after call to transferControlToOffscreen().",
+        )
+    }
+    var side = f64(value)
+    if value > 0x7FFF_FFFF {
+        side = default
+    }
+    p->set_reflect_number(this, name, side, default, true)
+}
+
+pub fn (p: mut Page)->set_html_canvas_element_width(
+    vm: mut jsvm::Vm,
+    this: u32,
+    value: u32,
+    where: u32,
+) !jsvm::Thrown {
+    try p->set_canvas_side(mut vm, this, names::WIDTH, value, CANVAS_WIDTH, where)
+}
+
+pub fn (p: mut Page)->set_html_canvas_element_height(
+    vm: mut jsvm::Vm,
+    this: u32,
+    value: u32,
+    where: u32,
+) !jsvm::Thrown {
+    try p->set_canvas_side(mut vm, this, names::HEIGHT, value, CANVAS_HEIGHT, where)
+}
+
+// `width` or `height` changed, also to what they were: the canvas is blank again and its context as
+// new.
+fn (p: mut Page)->canvas_changed(node: u32, name: u32) {
+    if name != names::WIDTH && name != names::HEIGHT {
+        return
+    }
+    let canvas: ?CanvasElement = p.graphics.canvas.elements.get(node)
+    if canvas == null || canvas.given_away {
+        return
+    }
+    let size: CanvasSize = p.canvas_size(node)
+    if canvas.drawing != 0 {
+        p->resize_drawing(canvas.drawing, size.width, size.height)
+    }
+    if canvas.class == CLASS_CANVAS_RENDERING_CONTEXT2_D {
+        p->reset_context(canvas.context)
+    }
+}
+
+fn (p: Page).is_given_away(node: u32) bool {
+    let canvas: ?CanvasElement = p.graphics.canvas.elements.get(node)
+    return canvas != null && canvas.given_away
+}
+
+// The drawing of an element, a blank one when nobody drew yet.
+pub fn (p: mut Page)->drawing_of_element(node: u32) u32 {
+    p->fetch_placed(node)
+    let known: ?CanvasElement = p.graphics.canvas.elements.get(node)
+    var canvas = CanvasElement{ .. }
+    if known != null {
+        if known.drawing != 0 {
+            return known.drawing
+        }
+        canvas = known
+    }
+    let size: CanvasSize = p.canvas_size(node)
+    canvas.drawing = p->add_drawing(size.width, size.height, false)
+    p.graphics.canvas.elements->put(node, canvas)
+    return canvas.drawing
+}
+
+pub fn (p: mut Page)->drawing_of_offscreen(this: u32) u32 {
+    let known: OffscreenState = p.graphics.canvas.offscreen.at(this)
+    if known.drawing != 0 {
+        return known.drawing
+    }
+    let made: u32 = p->add_drawing(known.width, known.height, false)
+    p.graphics.canvas.offscreen->at(this).drawing = made
+    return made
+}
+
+// ---- contexts --------------------------------------------------------------------------------------------------------
+
+const CONTEXT_SETTINGS: String = "CanvasContextCreationAttributesModule"
+
+fn (p: mut Page)->read_canvas_settings(
+    vm: mut jsvm::Vm,
+    options: jsvm::Value,
+    where: u32,
+) CanvasSettings!jsvm::Thrown {
+    var out = CanvasSettings{ .. }
+    if !options.is_object() {
+        return out
+    }
+    let place: String = place_text(where)
+    let alpha: jsvm::Value = try p->dictionary_member(mut vm, options, "alpha")
+    if !alpha.is_undefined() {
+        out.alpha = vm.truthy(alpha)
+    }
+    let space: jsvm::Value = try p->dictionary_member(mut vm, options, "colorSpace")
+    if !space.is_undefined() {
+        let text: String = try vm->to_text(mut p, space)
+        match text {
+            "srgb" => {}
+            "display-p3" => out.wide = true
+            _ => {
+                return vm->throw_type(
+                    "${place}: Failed to read the 'colorSpace' property from '${CONTEXT_SETTINGS}': The provided value '${text}' is not a valid enum value of type PredefinedColorSpace.",
+                )
+            }
+        }
+    }
+    let type_value: jsvm::Value = try p->dictionary_member(mut vm, options, "colorType")
+    if !type_value.is_undefined() {
+        let text: String = try vm->to_text(mut p, type_value)
+        match text {
+            "unorm8" => {}
+            "float16" => out.float = true
+            _ => {
+                return vm->throw_type(
+                    "${place}: Failed to read the 'colorType' property from '${CONTEXT_SETTINGS}': The provided value '${text}' is not a valid enum value of type CanvasColorType.",
+                )
+            }
+        }
+    }
+    let direct: jsvm::Value = try p->dictionary_member(mut vm, options, "desynchronized")
+    out.desynchronized = vm.truthy(direct)
+    let reads: jsvm::Value = try p->dictionary_member(mut vm, options, "willReadFrequently")
+    out.reads_often = vm.truthy(reads)
+    return out
+}
+
+pub fn (p: mut Page)->canvas_settings_get_context_attributes(
+    vm: mut jsvm::Vm,
+    this: u32,
+) jsvm::Value!jsvm::Thrown {
+    let s: CanvasSettings = p.context_at(this).settings
+    let out: jsvm::Value = vm->object()
+    try vm->set_named(mut p, out, "alpha", jsvm::Value.boolean(s.alpha))
+    let space: jsvm::Value
+    if s.wide {
+        space = vm->string("display-p3")
+    } else {
+        space = vm->string("srgb")
+    }
+    try vm->set_named(mut p, out, "colorSpace", space)
+    let kind: jsvm::Value
+    if s.float {
+        kind = vm->string("float16")
+    } else {
+        kind = vm->string("unorm8")
+    }
+    try vm->set_named(mut p, out, "colorType", kind)
+    try vm->set_named(mut p, out, "desynchronized", jsvm::Value.boolean(s.desynchronized))
+    let mapping: jsvm::Value = vm->object()
+    try vm->set_named(mut p, mapping, "mode", vm->string("standard"))
+    try vm->set_named(mut p, out, "toneMapping", mapping)
+    try vm->set_named(mut p, out, "willReadFrequently", jsvm::Value.boolean(s.reads_often))
+    return out
+}
+
+fn (p: mut Page)->add_context(
+    drawing: u32,
+    owner: Target,
+    class: u32,
+    settings: CanvasSettings,
+) u32 {
+    p.graphics.canvas.drawings->at(drawing).opaque = !settings.alpha
+    return p.graphics.canvas.contexts->add(
+        class,
+        CanvasContext{
+            drawing: drawing,
+            owner: owner,
+            settings: settings,
+            path: raster::Path.new(),
+            ..
+        },
+    )
+}
+
+pub fn (p: mut Page)->html_canvas_element_get_context(
+    vm: mut jsvm::Vm,
+    this: u32,
+    context_id: String,
+    options: jsvm::Value,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    if p.is_given_away(this) {
+        return p->fail(
+            mut vm,
+            where,
+            "InvalidStateError",
+            "Cannot get context from a canvas that has transferred its control to offscreen.",
+        )
+    }
+    let class: u32
+    match context_id {
+        "2d" => class = CLASS_CANVAS_RENDERING_CONTEXT2_D
+        "bitmaprenderer" => class = CLASS_IMAGE_BITMAP_RENDERING_CONTEXT
+        "webgl", "experimental-webgl" => class = CONTEXT_GL
+        "webgl2" => class = CONTEXT_GL2
+        _ => return jsvm::NULL
+    }
+    let known: ?CanvasElement = p.graphics.canvas.elements.get(this)
+    if known != null && known.class != 0 {
+        if known.class != class {
+            return jsvm::NULL
+        }
+        let context: u32 = known.context
+        try p->look_at_options(mut vm, class, options, where)
+        return p->context_object(mut vm, class, context)
+    }
+    let drawing: u32 = p->drawing_of_element(this)
+    let context: u32 = try p->make_context(
+        mut vm,
+        class,
+        drawing,
+        Target.node(this),
+        options,
+        where,
+    )
+    let canvas: ?mut CanvasElement = mut p.graphics.canvas.elements->get(this)
+    if canvas != null {
+        canvas.class = class
+        canvas.context = context
+    }
+    return p->context_object(mut vm, class, context)
+}
+
+// The options of a call that gets the context there is already: they are read, and change nothing.
+fn (p: mut Page)->look_at_options(
+    vm: mut jsvm::Vm,
+    class: u32,
+    options: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    if !is_gl(class) {
+        try p->read_canvas_settings(mut vm, options, where)
+    }
+}
+
+fn (p: mut Page)->make_context(
+    vm: mut jsvm::Vm,
+    class: u32,
+    drawing: u32,
+    owner: Target,
+    options: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    if is_gl(class) {
+        return try p->open_gl(mut vm, owner, drawing, class, options)
+    }
+    let settings: CanvasSettings = try p->read_canvas_settings(mut vm, options, where)
+    if class == CLASS_IMAGE_BITMAP_RENDERING_CONTEXT {
+        return p.graphics.canvas.renderers->add(
+            class,
+            BitmapRenderer{ drawing: drawing, owner: owner },
+        )
+    }
+    return p->add_context(drawing, owner, class, settings)
+}
+
+fn (p: mut Page)->context_object(vm: mut jsvm::Vm, class: u32, context: u32) jsvm::Value {
+    if class == CLASS_IMAGE_BITMAP_RENDERING_CONTEXT {
+        return p.graphics.canvas.renderers->wrap(mut vm, p.realm, context)
+    }
+    return p.graphics.canvas.contexts->wrap(mut vm, p.realm, context)
+}
+
+pub fn (p: mut Page)->wrap_canvas_rendering_context2_d(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.graphics.canvas.contexts->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->wrap_offscreen_canvas_rendering_context2_d(
+    vm: mut jsvm::Vm,
+    handle: u32,
+) jsvm::Value {
+    return p.graphics.canvas.contexts->wrap(mut vm, p.realm, handle)
+}
+
+// They live as long as their canvas: see `mark_canvas`.
+pub fn (p: mut Page)->free_canvas_rendering_context2_d(handle: u32) {
+    p.graphics.canvas.contexts->remove(handle)
+}
+
+pub fn (p: mut Page)->free_offscreen_canvas_rendering_context2_d(handle: u32) {
+    p.graphics.canvas.contexts->remove(handle)
+}
+
+pub fn (p: Page).canvas_rendering_context2_d_canvas(this: u32) u32 {
+    return p.context_at(this).owner.as_node()
+}
+
+pub fn (p: Page).offscreen_canvas_rendering_context2_d_canvas(this: u32) u32 {
+    return p.context_at(this).owner.handle
+}
+
+// ---- the context that shows bitmaps --------------------------------------------------------------------------------------
+
+pub struct BitmapRenderer {
+    pub drawing: u32,
+    pub owner: Target,
+}
+
+pub fn (p: mut Page)->wrap_image_bitmap_rendering_context(
+    vm: mut jsvm::Vm,
+    handle: u32,
+) jsvm::Value {
+    return p.graphics.canvas.renderers->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_image_bitmap_rendering_context(handle: u32) {
+    p.graphics.canvas.renderers->remove(handle)
+}
+
+pub fn (p: mut Page)->image_bitmap_rendering_context_canvas(
+    vm: mut jsvm::Vm,
+    this: u32,
+) jsvm::Value {
+    let owner: Target = p.graphics.canvas.renderers.at(this).owner
+    return p->target_value(mut vm, owner)
+}
+
+pub fn (p: mut Page)->image_bitmap_rendering_context_transfer_from_image_bitmap(
+    vm: mut jsvm::Vm,
+    this: u32,
+    bitmap: u32,
+    where: u32,
+) !jsvm::Thrown {
+    let drawing: u32 = p.graphics.canvas.renderers.at(this).drawing
+    if bitmap == 0 {
+        p->clear_drawing(drawing)
+        return
+    }
+    let picture: u32 = p->take_bitmap(bitmap)
+    if picture == 0 {
+        return p->fail(
+            mut vm,
+            where,
+            "InvalidStateError",
+            "The input ImageBitmap has been detached",
+        )
+    }
+    p->show_picture(drawing, picture)
+    p->drop_picture(picture)
+}
+
+// Makes a drawing show a picture, in the picture's size.
+pub fn (p: mut Page)->show_picture(drawing: u32, picture: u32) {
+    let of: Picture2D = p.graphics.canvas.pictures.at(picture)
+    let width: u32 = of.width
+    let height: u32 = of.height
+    p->resize_drawing(drawing, width, height)
+    p->use_picture(drawing, picture)
+    p->push_plain_image(drawing, picture)
+}
+
+// ---- files -------------------------------------------------------------------------------------------------------------------
+
+pub struct EncodedPicture {
+    // "" when there are no px at all.
+    pub mime: String,
+    pub bytes: List<u8>,
+}
+
+// `toBlob` writes WebP one px wider than `toDataURL` does.
+const WEBP_URL_SIDE: u32 = 16_383
+
+struct EncodeOptions {
+    // One that can be made: PNG for all that Chromium doesn't write.
+    mime: String,
+    quality: f32,
+}
+
+fn encode_options(kind: String, quality: f64) EncodeOptions {
+    var out = EncodeOptions{ mime: "image/png", quality: 1.0 }
+    let given: bool = quality >= 0.0 && quality <= 1.0
+    match lower_ascii(kind) {
+        "image/jpeg" => {
+            out.mime = "image/jpeg"
+            out.quality = 0.92
+        }
+        "image/webp" => {
+            out.mime = "image/webp"
+            out.quality = 0.8
+        }
+        _ => {}
+    }
+    if given {
+        out.quality = f32(quality)
+    }
+    return out
+}
+
+fn quality_number(value: jsvm::Value) f64 {
+    if value.is_number() {
+        return value.as_number()
+    }
+    return -1.0
+}
+
+pub fn (p: mut Page)->html_canvas_element_to_data_url(
+    vm: mut jsvm::Vm,
+    this: u32,
+    type: String,
+    quality: jsvm::Value,
+    where: u32,
+) String!jsvm::Thrown {
+    let drawing: u32 = p->drawing_of_element(this)
+    if p.graphics.canvas.drawings.at(drawing).tainted {
+        return p->fail(mut vm, where, "SecurityError", "Tainted canvases may not be exported.")
+    }
+    let options: EncodeOptions = encode_options(type, quality_number(quality))
+    let size: CanvasSize = p.canvas_size(this)
+    if options.mime == "image/webp" && math::max(size.width, size.height) > WEBP_URL_SIDE {
+        return "data:,"
+    }
+    let picture: u32 = p->picture_of_drawing(drawing)
+    let file: EncodedPicture = p->encode_picture(picture, options.mime, options.quality)
+    p->drop_picture(picture)
+    if file.mime == "" {
+        return "data:,"
+    }
+    return "data:${file.mime};base64,${base64::encode(file.bytes)}"
+}
+
+// A picture that a task writes as a file.
+pub struct EncodeJob {
+    pub picture: u32,
+    pub mime: String,
+    pub quality: f32,
+}
+
+pub fn (p: mut Page)->html_canvas_element_to_blob(
+    vm: mut jsvm::Vm,
+    this: u32,
+    callback: jsvm::Value,
+    type: String,
+    quality: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    let drawing: u32 = p->drawing_of_element(this)
+    if p.graphics.canvas.drawings.at(drawing).tainted {
+        return p->fail(mut vm, where, "SecurityError", "Tainted canvases may not be exported.")
+    }
+    p->post_encoding(drawing, encode_options(type, quality_number(quality)), STEP_TO_BLOB, callback)
+}
+
+fn (p: mut Page)->post_encoding(
+    drawing: u32,
+    options: EncodeOptions,
+    step: u32,
+    value: jsvm::Value,
+) {
+    // Nothing is encoded, or even drawn, when nobody comes back for it.
+    let picture: u32 = p->picture_of_drawing(drawing)
+    p.graphics.encode_jobs->push(
+        EncodeJob{ picture: picture, mime: options.mime.clone(), quality: options.quality },
+    )
+    p->post(step, u32(p.graphics.encode_jobs.len() - 1), 0, value)
+}
+
+// The blob of a waiting job, 0 for a picture without px.
+fn (p: mut Page)->encoded_blob(job: u32) u32 {
+    let it: EncodeJob = p.graphics.encode_jobs[usize(job)].clone()
+    let file: EncodedPicture = p->encode_picture(it.picture, it.mime, it.quality)
+    p->drop_picture(it.picture)
+    p.graphics.encodings_done += 1
+    if p.graphics.encodings_done == p.graphics.encode_jobs.len() {
+        p.graphics.encode_jobs->clear()
+        p.graphics.encodings_done = 0
+    }
+    if file.mime == "" {
+        return 0
+    }
+    return p->add_blob(BlobState{ bytes: file.bytes.clone(), mime: file.mime.clone(), .. })
+}
+
+fn (p: mut Page)->finish_to_blob(vm: mut jsvm::Vm, task: Task) {
+    let blob: u32 = p->encoded_blob(task.a)
+    let value: jsvm::Value
+    if blob == 0 {
+        value = jsvm::NULL
+    } else {
+        value = p->wrap_blob(mut vm, blob)
+    }
+    let done: jsvm::Value!jsvm::Thrown = vm->call(mut p, task.value, jsvm::UNDEFINED, [value])
+    if done.error != null {
+        p->report_thrown(mut vm, done.error)
+    }
+}
+
+fn (p: mut Page)->finish_convert(vm: mut jsvm::Vm, task: Task) {
+    let blob: u32 = p->encoded_blob(task.a)
+    let value: jsvm::Value = p->wrap_blob(mut vm, blob)
+    let done: !jsvm::Thrown = vm->resolve(mut p, task.value, value)
+    if done.error != null {
+        p->report_thrown(mut vm, done.error)
+    }
+}

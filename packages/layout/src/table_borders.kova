@@ -1,0 +1,487 @@
+// The borders of tables with `border-collapse: collapse`: Blink's `TableBorders`.
+//
+// The lines between cells are kept as edges. Each row of the grid has a row of edges, two for each
+// column: the edge at the column's inline start and the one at its block start; a column and a row
+// more hold the last lines. An edge names the box whose border won it, and which side of that box.
+
+import css
+import std
+
+// The side of an edge inside a cell that spans several rows or columns: nothing is drawn there.
+pub const EDGE_INSIDE: u8 = 4
+
+pub struct BorderEdge implements std::Equality {
+    // 0 where no box has a border.
+    pub box: BoxId,
+    // Of the box, physical: top, right, bottom, left; or `EDGE_INSIDE`.
+    pub side: u8,
+    // The place of the box among all that gave borders. Where lines of one kind meet, the earlier
+    // one goes on.
+    pub order: u32,
+}
+
+const NO_BORDER_EDGE: BorderEdge = BorderEdge{ box: 0, side: 0, order: 0 }
+
+pub struct RowSpan implements std::Equality {
+    pub start: usize,
+    pub count: usize,
+}
+
+pub struct CollapsedBorders {
+    pub edges: List<BorderEdge>,
+    pub per_row: usize,
+    // Half of the widest lines around the grid, on the table's axes.
+    pub outer: Edges,
+    // The rows of each section, header first.
+    pub sections: List<RowSpan>,
+    pub columns: usize,
+}
+
+fn CollapsedBorders.new() CollapsedBorders {
+    return CollapsedBorders{
+        edges: List<BorderEdge>.new(),
+        per_row: 0,
+        outer: NO_EDGES,
+        sections: List<RowSpan>.new(),
+        columns: NO_LIMIT,
+    }
+}
+
+const NO_LIMIT: usize = 1_000_000_000
+
+// The order in which styles win, all else being equal: that of Blink's `EBorderStyle`, once
+// `CollapsedBorderStyle` made grooves of `outset` and ridges of `inset`.
+fn collapsed_rank(s: css::BorderStyle) i32 {
+    match s {
+        css::BorderStyle.None => return 0
+        css::BorderStyle.Hidden => return 1
+        css::BorderStyle.Groove, css::BorderStyle.Outset => return 3
+        css::BorderStyle.Ridge, css::BorderStyle.Inset => return 5
+        css::BorderStyle.Dotted => return 6
+        css::BorderStyle.Dashed => return 7
+        css::BorderStyle.Solid, css::BorderStyle.Auto => return 8
+        css::BorderStyle.Double => return 9
+    }
+}
+
+fn (t: Tree).edge_rank(e: BorderEdge) i32 {
+    if e.box == 0 || e.side == EDGE_INSIDE {
+        return 0
+    }
+    return collapsed_rank(t.style(e.box).border_styles[usize(e.side)])
+}
+
+pub fn (t: Tree).edge_width(e: BorderEdge) i32 {
+    if e.box == 0 || e.side == EDGE_INSIDE {
+        return 0
+    }
+    return t.style(e.box).border[usize(e.side)]
+}
+
+// The width of an edge that is drawn; 0 for one that isn't: `CanPaint`.
+fn (g: CollapsedBorders).drawn_width(t: Tree, at: usize) i32 {
+    if at >= g.edges.len() || t.edge_rank(g.edges[at]) <= 1 {
+        return 0
+    }
+    return t.edge_width(g.edges[at])
+}
+
+fn (g: mut CollapsedBorders)->fit_column(column: usize) {
+    let wanted: usize = (column + 2) * 2
+    if wanted <= g.per_row {
+        return
+    }
+    let rows: usize
+    if g.per_row != 0 {
+        rows = g.edges.len() / g.per_row
+    } else {
+        rows = 1
+    }
+    var edges = List<BorderEdge>.new()
+    edges->reserve(rows * wanted)
+    for row in 0..<rows {
+        for k in 0..<wanted {
+            if k < g.per_row {
+                edges->push(g.edges[row * g.per_row + k])
+            } else {
+                edges->push(NO_BORDER_EDGE)
+            }
+        }
+    }
+    g.edges = own edges
+    g.per_row = wanted
+}
+
+fn (g: mut CollapsedBorders)->fit_row(row: usize) {
+    let wanted: usize = (row + 2) * g.per_row
+    for g.edges.len() < wanted {
+        g.edges->push(NO_BORDER_EDGE)
+    }
+}
+
+fn (g: CollapsedBorders).clamp_columns(column: usize, span: usize) usize {
+    if column >= g.columns {
+        return 0
+    }
+    return least_of(span, g.columns - column)
+}
+
+fn (g: CollapsedBorders).clamp_rows(section: usize, row: usize, span: usize) usize {
+    if span <= 1 {
+        return span
+    }
+    let s: RowSpan = g.sections[section]
+    return least_of(span, s.count - (row - s.start))
+}
+
+fn least_of(a: usize, b: usize) usize {
+    if a < b {
+        return a
+    }
+    return b
+}
+
+fn most_of(a: usize, b: usize) usize {
+    if a > b {
+        return a
+    }
+    return b
+}
+
+// A part of the grid that a box covers.
+struct GridPart implements std::Equality {
+    row: usize,
+    column: usize,
+    rows: usize,
+    columns: usize,
+}
+
+// `MergeBorders`: the borders of `b` around a part of the grid, where they win over what is there.
+// `part` must be in the grid already.
+fn (g: mut CollapsedBorders)->merge(
+    t: Tree,
+    b: BoxId,
+    part: GridPart,
+    wd: u8,
+    order: u32,
+    is_cell: bool,
+) {
+    if part.rows == 0 || part.columns == 0 {
+        return
+    }
+    let s: BoxStyle = t.style(b)
+    let last_column: usize = part.column + part.columns - 1
+    let last_row: usize = part.row + part.rows - 1
+    let is_spread: bool = is_cell && (part.rows > 1 || part.columns > 1)
+    if is_spread {
+        g->fit_column(last_column)
+        g->fit_row(last_row)
+    } else {
+        var none: [4]bool = [true, true, true, true]
+        for side in [INLINE_START, INLINE_END, BLOCK_START, BLOCK_END] {
+            none[side] = s.border_styles[physical_side(wd, side)] == css::BorderStyle.None
+        }
+        if none[INLINE_START] && none[INLINE_END] && none[BLOCK_START] && none[BLOCK_END] {
+            return
+        }
+        if none[INLINE_END] && none[BLOCK_START] && none[BLOCK_END] {
+            g->fit_column(part.column)
+        } else {
+            g->fit_column(last_column)
+        }
+        if none[INLINE_START] && none[INLINE_END] && none[BLOCK_END] {
+            g->fit_row(part.row)
+        } else {
+            g->fit_row(last_row)
+        }
+    }
+    let first: usize = part.row * g.per_row + part.column * 2
+    let below: usize = first + part.rows * g.per_row
+    let beside: usize = first + part.columns * 2
+    g->merge_line(t, b, first + 1, 2, part.columns, physical_side(wd, BLOCK_START), order)
+    g->merge_line(t, b, below + 1, 2, part.columns, physical_side(wd, BLOCK_END), order)
+    g->merge_line(t, b, first, g.per_row, part.rows, physical_side(wd, INLINE_START), order)
+    g->merge_line(t, b, beside, g.per_row, part.rows, physical_side(wd, INLINE_END), order)
+    if is_spread {
+        for row in 0..<part.rows {
+            let start: usize = first + row * g.per_row
+            for k in 0..<part.columns {
+                if k > 0 {
+                    g->mark_inside(start + k * 2)
+                }
+                if row > 0 {
+                    g->mark_inside(start + k * 2 + 1)
+                }
+            }
+        }
+    }
+}
+
+fn (g: mut CollapsedBorders)->mark_inside(at: usize) {
+    if g.edges[at].box == 0 {
+        g.edges[at].side = EDGE_INSIDE
+    }
+}
+
+fn (g: mut CollapsedBorders)->merge_line(
+    t: Tree,
+    b: BoxId,
+    start: usize,
+    step: usize,
+    count: usize,
+    side: usize,
+    order: u32,
+) {
+    let mine = BorderEdge{ box: b, side: u8(side), order: order }
+    let rank: i32 = t.edge_rank(mine)
+    if rank == 0 {
+        return
+    }
+    let width: i32 = t.edge_width(mine)
+    for k in 0..<count {
+        let at: usize = start + k * step
+        if at < g.edges.len() && t.wins(rank, width, g.edges[at]) {
+            g.edges[at] = mine
+        }
+    }
+}
+
+// `IsSourceMoreSpecificThanEdge`
+fn (t: Tree).wins(rank: i32, width: i32, e: BorderEdge) bool {
+    if e.side == EDGE_INSIDE {
+        return false
+    }
+    if e.box == 0 || rank == 1 {
+        return true
+    }
+    let other: i32 = t.edge_rank(e)
+    if other == 1 {
+        return false
+    }
+    let its: i32 = t.edge_width(e)
+    if width != its {
+        return width > its
+    }
+    return rank > other
+}
+
+// Half of the widest lines on each side of a part of the grid: `GetCellBorders`.
+fn (g: CollapsedBorders).around(t: Tree, part: GridPart) Edges {
+    var e: Edges = NO_EDGES
+    if g.per_row == 0 || part.column * 2 >= g.per_row || part.row * g.per_row >= g.edges.len() {
+        return e
+    }
+    let first: usize = part.row * g.per_row + part.column * 2
+    for i in 0..<part.rows {
+        let at: usize = first + i * g.per_row
+        if at >= g.edges.len() {
+            break
+        }
+        e.i0 = imax(e.i0, g.drawn_width(t, at))
+        e.i1 = imax(e.i1, g.drawn_width(t, at + part.columns * 2))
+    }
+    for i in 0..<part.columns {
+        if part.column * 2 + 1 + i * 2 >= g.per_row {
+            break
+        }
+        let at: usize = first + 1 + i * 2
+        e.b0 = imax(e.b0, g.drawn_width(t, at))
+        e.b1 = imax(e.b1, g.drawn_width(t, at + part.rows * g.per_row))
+    }
+    return Edges{ i0: e.i0 / 2, i1: e.i1 / 2, b0: e.b0 / 2, b1: e.b1 / 2 }
+}
+
+// The borders of the cell `c`, on the table's axes.
+fn (g: CollapsedBorders).of_cell(
+    t: Tree,
+    c: BoxId,
+    section: usize,
+    row: usize,
+    column: usize,
+) Edges {
+    let part = GridPart{
+        row: row,
+        column: column,
+        rows: g.clamp_rows(section, row, t.row_span(c)),
+        columns: g.clamp_columns(column, t.column_span(c)),
+    }
+    return g.around(t, part)
+}
+
+// Boxes that no element made have no spans: they count as 1.
+fn (t: Tree).column_span(c: BoxId) usize {
+    return most_of(usize(t.boxes[usize(c)].data), 1)
+}
+
+fn (t: Tree).row_span(c: BoxId) usize {
+    return most_of(usize(t.boxes[usize(c)].extra), 1)
+}
+
+// Which columns of a row are free of cells that reach down from rows above: `ColspanCellTabulator`.
+struct Tabulator {
+    column: usize,
+    held: List<HeldColumns>,
+}
+
+struct HeldColumns implements std::Equality {
+    start: usize,
+    span: usize,
+    rows: usize,
+}
+
+fn Tabulator.new() Tabulator {
+    return Tabulator{ column: 0, held: List<HeldColumns>.new() }
+}
+
+fn (a: HeldColumns).starts_before(z: HeldColumns) bool {
+    return a.start < z.start
+}
+
+fn (x: mut Tabulator)->end_row() {
+    x.column = 0
+    if x.held.len() == 0 {
+        return
+    }
+    var left = List<HeldColumns>.new()
+    for h in x.held {
+        if h.rows > 1 {
+            left->push(HeldColumns{ start: h.start, span: h.span, rows: h.rows - 1 })
+        }
+    }
+    left->sort_by(HeldColumns.starts_before)
+    x.held = own left
+}
+
+fn (x: mut Tabulator)->find_free() {
+    for h in x.held {
+        if h.start <= x.column && h.start + h.span > x.column {
+            x.column = h.start + h.span
+        }
+    }
+}
+
+fn (x: mut Tabulator)->pass(t: Tree, c: BoxId) {
+    let span: usize = t.column_span(c)
+    let rows: usize = t.row_span(c)
+    if rows > 1 {
+        x.held->push(HeldColumns{ start: x.column, span: span, rows: rows })
+    }
+    x.column += span
+}
+
+// How far the columns of a table reach for a cell: a span makes columns only where they are fixed.
+// `ComputeMaxColumn`
+fn reach_of(column: usize, span: usize, fixed: bool) usize {
+    if fixed {
+        return column + span
+    }
+    return column + 1
+}
+
+// `ComputeTableBorders`
+fn (t: Tree).collapse_borders(b: BoxId, pieces: TableParts) CollapsedBorders {
+    let s: BoxStyle = t.style(b)
+    let wd: u8 = s.wd
+    let fixed: bool = t.is_fixed_table(b)
+    var g: CollapsedBorders = CollapsedBorders.new()
+    var order: u32 = 0
+    var columns: usize = t.columns_of_cols(pieces, fixed)
+    var row_index: usize = 0
+    var has_spans = false
+    for section in pieces.sections {
+        let start: usize = row_index
+        var x: Tabulator = Tabulator.new()
+        var row: BoxId = t.first(section.box)
+        for row != 0 {
+            var c: BoxId = t.first(row)
+            for c != 0 {
+                x->find_free()
+                let span: usize = t.column_span(c)
+                has_spans = has_spans || t.row_span(c) > 1 || span > 1
+                columns = most_of(columns, reach_of(x.column, span, fixed))
+                if !has_spans {
+                    order += 1
+                    let part = GridPart{ row: row_index, column: x.column, rows: 1, columns: 1 }
+                    g->merge(t, c, part, wd, order, true)
+                }
+                x->pass(t, c)
+                c = t.next(c)
+            }
+            x->end_row()
+            row_index += 1
+            row = t.next(row)
+        }
+        g.sections->push(RowSpan{ start: start, count: row_index - start })
+    }
+    g.columns = columns
+    let rows: usize = row_index
+    if has_spans {
+        row_index = 0
+        for i in 0..<pieces.sections.len() {
+            var x: Tabulator = Tabulator.new()
+            var row: BoxId = t.first(pieces.sections[i].box)
+            for row != 0 {
+                var c: BoxId = t.first(row)
+                for c != 0 {
+                    x->find_free()
+                    order += 1
+                    let part = GridPart{
+                        row: row_index,
+                        column: x.column,
+                        rows: g.clamp_rows(i, row_index, t.row_span(c)),
+                        columns: g.clamp_columns(x.column, t.column_span(c)),
+                    }
+                    g->merge(t, c, part, wd, order, true)
+                    x->pass(t, c)
+                    c = t.next(c)
+                }
+                x->end_row()
+                row_index += 1
+                row = t.next(row)
+            }
+        }
+    }
+    row_index = 0
+    for section in pieces.sections {
+        var row: BoxId = t.first(section.box)
+        for row != 0 {
+            order += 1
+            let part = GridPart{ row: row_index, column: 0, rows: 1, columns: columns }
+            g->merge(t, row, part, wd, order, false)
+            row_index += 1
+            row = t.next(row)
+        }
+    }
+    for i in 0..<pieces.sections.len() {
+        order += 1
+        let span: RowSpan = g.sections[i]
+        let part = GridPart{ row: span.start, column: 0, rows: span.count, columns: columns }
+        g->merge(t, pieces.sections[i].box, part, wd, order, false)
+    }
+    let cols: List<ColumnBox> = t.column_boxes(pieces, columns)
+    order += 1
+    for groups in [false, true] {
+        for x in cols {
+            if x.is_group == groups {
+                // Columns are told one by one, so that lines between those of one `<col span>` are
+                // drawn too.
+                var at: usize = x.start
+                let step: usize
+                if groups {
+                    step = x.span
+                } else {
+                    step = 1
+                }
+                for step != 0 && at < x.start + x.span {
+                    let part = GridPart{ row: 0, column: at, rows: rows, columns: step }
+                    g->merge(t, x.box, part, wd, order, false)
+                    at += step
+                }
+            }
+        }
+        order += 1
+    }
+    g->merge(t, b, GridPart{ row: 0, column: 0, rows: rows, columns: columns }, wd, order, false)
+    g.outer = g.around(t, GridPart{ row: 0, column: 0, rows: rows, columns: columns })
+    return g
+}

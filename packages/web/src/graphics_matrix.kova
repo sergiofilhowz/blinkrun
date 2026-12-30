@@ -1,0 +1,612 @@
+import gfx::raster
+import std
+import std::math
+
+// Matrices of 4 by 4 in f64, as `DOMMatrix` and the canvas count, and the transform lists of CSS
+// that `DOMMatrix` reads.
+
+// Its numbers in the order m11, m12, m13, m14, m21, …: a column after the other.
+pub struct Matrix4 implements std::Equality {
+    pub m: [16]f64 = UNIT_MATRIX,
+    // `is2D`: remembered, as a matrix that was ever three-dimensional stays so.
+    pub flat: bool = true,
+}
+
+const UNIT_MATRIX: [16]f64 = [
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+]
+
+pub struct SinCos {
+    pub sin: f64,
+    pub cos: f64,
+}
+
+// Sine and cosine of an angle in degrees, to the last bit those of Chromium's `gfx::SinCosDegrees`:
+// exact at the quarters.
+pub fn sin_cos_degrees(degrees: f64) SinCos {
+    if !math::is_finite(degrees) {
+        return SinCos{ sin: f64.NAN, cos: f64.NAN }
+    }
+    let quarters: f64 = math::round(degrees / 90.0)
+    let rest: f64 = degrees - quarters * 90.0
+    var s: f64 = math::sin(rest * math::PI / 180.0)
+    var c: f64 = math::cos(rest * math::PI / 180.0)
+    if rest == 45.0 || rest == -45.0 {
+        s = math::copysign(0.7071067811865476, rest)
+        c = 0.7071067811865476
+    }
+    // Without the sign of a zero.
+    match i32(quarters - 4.0 * math::floor(quarters / 4.0)) {
+        1 => return SinCos{ sin: c, cos: 0.0 - s }
+        2 => return SinCos{ sin: 0.0 - s, cos: 0.0 - c }
+        3 => return SinCos{ sin: 0.0 - c, cos: s }
+        _ => return SinCos{ sin: s, cos: c }
+    }
+}
+
+pub fn Matrix4.plane(a: f64, b: f64, c: f64, d: f64, e: f64, f: f64) Matrix4 {
+    var out = Matrix4{ .. }
+    out.m[0] = a
+    out.m[1] = b
+    out.m[4] = c
+    out.m[5] = d
+    out.m[12] = e
+    out.m[13] = f
+    return out
+}
+
+// This matrix after `other`: a point passes `other` first.
+pub fn (x: Matrix4) * (other: Matrix4) Matrix4 {
+    var out = Matrix4{ m: UNIT_MATRIX, flat: x.flat && other.flat }
+    for column in 0..<4 {
+        for row in 0..<4 {
+            var sum: f64 = 0.0
+            for k in 0..<4 {
+                sum += x.m[k * 4 + row] * other.m[column * 4 + k]
+            }
+            out.m[column * 4 + row] = sum
+        }
+    }
+    return out
+}
+
+pub fn Matrix4.moved(x: f64, y: f64, z: f64) Matrix4 {
+    var out: Matrix4 = Matrix4.plane(1.0, 0.0, 0.0, 1.0, x, y)
+    out.m[14] = z
+    out.flat = z == 0.0
+    return out
+}
+
+pub fn Matrix4.scaled(x: f64, y: f64, z: f64) Matrix4 {
+    var out: Matrix4 = Matrix4.plane(x, 0.0, 0.0, y, 0.0, 0.0)
+    out.m[10] = z
+    out.flat = z == 1.0
+    return out
+}
+
+pub fn Matrix4.skewed(x: f64, y: f64) Matrix4 {
+    return Matrix4.plane(
+        1.0,
+        math::tan(y * math::PI / 180.0),
+        math::tan(x * math::PI / 180.0),
+        1.0,
+        0.0,
+        0.0,
+    )
+}
+
+pub fn Matrix4.turned(degrees: f64) Matrix4 {
+    let at: SinCos = sin_cos_degrees(degrees)
+    return Matrix4.plane(at.cos, at.sin, 0.0 - at.sin, at.cos, 0.0, 0.0)
+}
+
+fn Matrix4.turned_x(degrees: f64) Matrix4 {
+    let at: SinCos = sin_cos_degrees(degrees)
+    var out = Matrix4{ m: UNIT_MATRIX, flat: false }
+    out.m[5] = at.cos
+    out.m[6] = at.sin
+    out.m[9] = 0.0 - at.sin
+    out.m[10] = at.cos
+    return out
+}
+
+fn Matrix4.turned_y(degrees: f64) Matrix4 {
+    let at: SinCos = sin_cos_degrees(degrees)
+    var out = Matrix4{ m: UNIT_MATRIX, flat: false }
+    out.m[0] = at.cos
+    out.m[2] = 0.0 - at.sin
+    out.m[8] = at.sin
+    out.m[10] = at.cos
+    return out
+}
+
+// `rotate(x, y, z)` of `DOMMatrix`: about z first, then y, then x.
+pub fn Matrix4.turned_all(x: f64, y: f64, z: f64) Matrix4 {
+    var out: Matrix4 = Matrix4.turned(z)
+    if y != 0.0 {
+        out = out * Matrix4.turned_y(y)
+    }
+    if x != 0.0 {
+        out = out * Matrix4.turned_x(x)
+    }
+    return out
+}
+
+pub fn Matrix4.turned_about(x: f64, y: f64, z: f64, degrees: f64) Matrix4 {
+    let length: f64 = math::sqrt(x * x + y * y + z * z)
+    if length == 0.0 {
+        return Matrix4{ .. }
+    }
+    if x == 0.0 && y == 0.0 {
+        return Matrix4.turned(degrees * z / length)
+    }
+    let at: SinCos = sin_cos_degrees(degrees)
+    let ax: f64 = x / length
+    let ay: f64 = y / length
+    let az: f64 = z / length
+    let t: f64 = 1.0 - at.cos
+    var out = Matrix4{ m: UNIT_MATRIX, flat: false }
+    out.m[0] = ax * ax * t + at.cos
+    out.m[1] = ax * ay * t + az * at.sin
+    out.m[2] = ax * az * t - ay * at.sin
+    out.m[4] = ax * ay * t - az * at.sin
+    out.m[5] = ay * ay * t + at.cos
+    out.m[6] = ay * az * t + ax * at.sin
+    out.m[8] = ax * az * t + ay * at.sin
+    out.m[9] = ay * az * t - ax * at.sin
+    out.m[10] = az * az * t + at.cos
+    return out
+}
+
+pub fn (x: Matrix4).is_unit() bool {
+    return x.m == UNIT_MATRIX
+}
+
+// Whether what makes a matrix three-dimensional is as in the plane.
+pub fn (x: Matrix4).stays_flat() bool {
+    for i in [_]usize([2, 3, 6, 7, 8, 9, 11, 14]) {
+        if x.m[i] != 0.0 {
+            return false
+        }
+    }
+    return x.m[10] == 1.0 && x.m[15] == 1.0
+}
+
+// Null when it has none.
+pub fn (x: Matrix4).inverse() ?Matrix4 {
+    if x.flat {
+        let det: f64 = x.m[0] * x.m[5] - x.m[1] * x.m[4]
+        if det == 0.0 || !math::is_finite(det) {
+            return null
+        }
+        return Matrix4.plane(
+            x.m[5] / det,
+            0.0 - x.m[1] / det,
+            0.0 - x.m[4] / det,
+            x.m[0] / det,
+            (x.m[4] * x.m[13] - x.m[5] * x.m[12]) / det,
+            (x.m[1] * x.m[12] - x.m[0] * x.m[13]) / det,
+        )
+    }
+    // By cofactors over pairs of rows.
+    let m: [16]f64 = x.m
+    let b00: f64 = m[0] * m[5] - m[1] * m[4]
+    let b01: f64 = m[0] * m[6] - m[2] * m[4]
+    let b02: f64 = m[0] * m[7] - m[3] * m[4]
+    let b03: f64 = m[1] * m[6] - m[2] * m[5]
+    let b04: f64 = m[1] * m[7] - m[3] * m[5]
+    let b05: f64 = m[2] * m[7] - m[3] * m[6]
+    let b06: f64 = m[8] * m[13] - m[9] * m[12]
+    let b07: f64 = m[8] * m[14] - m[10] * m[12]
+    let b08: f64 = m[8] * m[15] - m[11] * m[12]
+    let b09: f64 = m[9] * m[14] - m[10] * m[13]
+    let b10: f64 = m[9] * m[15] - m[11] * m[13]
+    let b11: f64 = m[10] * m[15] - m[11] * m[14]
+    let det: f64 = b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06
+    if det == 0.0 || !math::is_finite(det) {
+        return null
+    }
+    let k: f64 = 1.0 / det
+    return Matrix4{
+        m: [
+            (m[5] * b11 - m[6] * b10 + m[7] * b09) * k,
+            (m[2] * b10 - m[1] * b11 - m[3] * b09) * k,
+            (m[13] * b05 - m[14] * b04 + m[15] * b03) * k,
+            (m[10] * b04 - m[9] * b05 - m[11] * b03) * k,
+            (m[6] * b08 - m[4] * b11 - m[7] * b07) * k,
+            (m[0] * b11 - m[2] * b08 + m[3] * b07) * k,
+            (m[14] * b02 - m[12] * b05 - m[15] * b01) * k,
+            (m[8] * b05 - m[10] * b02 + m[11] * b01) * k,
+            (m[4] * b10 - m[5] * b08 + m[7] * b06) * k,
+            (m[1] * b08 - m[0] * b10 - m[3] * b06) * k,
+            (m[12] * b04 - m[13] * b02 + m[15] * b00) * k,
+            (m[9] * b02 - m[8] * b04 - m[11] * b00) * k,
+            (m[5] * b07 - m[4] * b09 - m[6] * b06) * k,
+            (m[0] * b09 - m[1] * b07 + m[2] * b06) * k,
+            (m[13] * b01 - m[12] * b03 - m[14] * b00) * k,
+            (m[8] * b03 - m[9] * b01 + m[10] * b00) * k,
+        ],
+        flat: false,
+    }
+}
+
+// ---- transform lists ------------------------------------------------------------------------------------
+
+pub enum TransformFault implements std::Error {
+    // Not a transform list.
+    Syntax,
+    // It needs an element: percentages, `em`.
+    Relative,
+}
+
+// The matrix of a CSS transform list with lengths that need no element.
+pub fn read_transform_list(text: String) Matrix4!TransformFault {
+    let rest: String = text.trim()
+    var out = Matrix4{ .. }
+    if rest == "" || lower_ascii(rest) == "none" {
+        return out
+    }
+    var at: usize = 0
+    for at < rest.len() {
+        if is_space(rest[at]) {
+            at += 1
+            continue
+        }
+        let open: ?usize = rest[at..].index_of("(")
+        let close: ?usize = rest[at..].index_of(")")
+        if open == null || close == null || close < open {
+            return TransformFault.Syntax
+        }
+        let name: String = lower_ascii(rest[at..<(at + open)])
+        let step: Matrix4 = try transform_step(name, rest[(at + open + 1)..<(at + close)])
+        out = out * step
+        at += close + 1
+    }
+    return out
+}
+
+// How the arguments of a function are written.
+enum ArgumentKind implements std::Equality {
+    Number,
+    // A number or a percentage.
+    Factor,
+    Length,
+    Angle,
+}
+
+fn transform_step(name: String, inside: String) Matrix4!TransformFault {
+    match name {
+        "matrix" => {
+            let a: List<f64> = try transform_arguments(inside, ArgumentKind.Number, 6, 6)
+            return Matrix4.plane(a[0], a[1], a[2], a[3], a[4], a[5])
+        }
+        "matrix3d" => {
+            let a: List<f64> = try transform_arguments(inside, ArgumentKind.Number, 16, 16)
+            var out = Matrix4{ m: UNIT_MATRIX, flat: false }
+            for i in 0..<16 {
+                out.m[i] = a[i]
+            }
+            return out
+        }
+        "translate" => {
+            let a: List<f64> = try transform_arguments(inside, ArgumentKind.Length, 1, 2)
+            return Matrix4.moved(a[0], a.get(1) ?? 0.0, 0.0)
+        }
+        "translatex" => {
+            let a: List<f64> = try transform_arguments(inside, ArgumentKind.Length, 1, 1)
+            return Matrix4.moved(a[0], 0.0, 0.0)
+        }
+        "translatey" => {
+            let a: List<f64> = try transform_arguments(inside, ArgumentKind.Length, 1, 1)
+            return Matrix4.moved(0.0, a[0], 0.0)
+        }
+        "translatez" => {
+            let a: List<f64> = try transform_arguments(inside, ArgumentKind.Length, 1, 1)
+            return Matrix4.moved(0.0, 0.0, a[0]).spatial()
+        }
+        "translate3d" => {
+            let a: List<f64> = try transform_arguments(inside, ArgumentKind.Length, 3, 3)
+            return Matrix4.moved(a[0], a[1], a[2]).spatial()
+        }
+        "scale" => {
+            let a: List<f64> = try transform_arguments(inside, ArgumentKind.Factor, 1, 2)
+            return Matrix4.scaled(a[0], a.get(1) ?? a[0], 1.0)
+        }
+        "scalex" => {
+            let a: List<f64> = try transform_arguments(inside, ArgumentKind.Factor, 1, 1)
+            return Matrix4.scaled(a[0], 1.0, 1.0)
+        }
+        "scaley" => {
+            let a: List<f64> = try transform_arguments(inside, ArgumentKind.Factor, 1, 1)
+            return Matrix4.scaled(1.0, a[0], 1.0)
+        }
+        "scalez" => {
+            let a: List<f64> = try transform_arguments(inside, ArgumentKind.Factor, 1, 1)
+            return Matrix4.scaled(1.0, 1.0, a[0]).spatial()
+        }
+        "scale3d" => {
+            let a: List<f64> = try transform_arguments(inside, ArgumentKind.Factor, 3, 3)
+            return Matrix4.scaled(a[0], a[1], a[2]).spatial()
+        }
+        "rotate" => {
+            let a: List<f64> = try transform_arguments(inside, ArgumentKind.Angle, 1, 1)
+            return Matrix4.turned(a[0])
+        }
+        "rotatex" => {
+            let a: List<f64> = try transform_arguments(inside, ArgumentKind.Angle, 1, 1)
+            return Matrix4.turned_x(a[0])
+        }
+        "rotatey" => {
+            let a: List<f64> = try transform_arguments(inside, ArgumentKind.Angle, 1, 1)
+            return Matrix4.turned_y(a[0])
+        }
+        "rotatez" => {
+            let a: List<f64> = try transform_arguments(inside, ArgumentKind.Angle, 1, 1)
+            return Matrix4.turned(a[0]).spatial()
+        }
+        "rotate3d" => {
+            let cut: ?usize = inside.last_index_of(",")
+            if cut == null {
+                return TransformFault.Syntax
+            }
+            let axis: List<f64> = try transform_arguments(inside[..<cut], ArgumentKind.Number, 3, 3)
+            let a: List<f64> = try transform_arguments(
+                inside[(cut + 1)..],
+                ArgumentKind.Angle,
+                1,
+                1,
+            )
+            return Matrix4.turned_about(axis[0], axis[1], axis[2], a[0]).spatial()
+        }
+        "skew" => {
+            let a: List<f64> = try transform_arguments(inside, ArgumentKind.Angle, 1, 2)
+            return Matrix4.skewed(a[0], a.get(1) ?? 0.0)
+        }
+        "skewx" => {
+            let a: List<f64> = try transform_arguments(inside, ArgumentKind.Angle, 1, 1)
+            return Matrix4.skewed(a[0], 0.0)
+        }
+        "skewy" => {
+            let a: List<f64> = try transform_arguments(inside, ArgumentKind.Angle, 1, 1)
+            return Matrix4.skewed(0.0, a[0])
+        }
+        "perspective" => {
+            var out = Matrix4{ m: UNIT_MATRIX, flat: false }
+            if inside.trim() == "none" {
+                return out
+            }
+            let a: List<f64> = try transform_arguments(inside, ArgumentKind.Length, 1, 1)
+            if a[0] < 0.0 {
+                return TransformFault.Syntax
+            }
+            out.m[11] = -1.0 / math::max(a[0], 1.0)
+            return out
+        }
+        _ => return TransformFault.Syntax
+    }
+}
+
+fn (x: Matrix4).spatial() Matrix4 {
+    return Matrix4{ m: x.m, flat: false }
+}
+
+fn transform_arguments(
+    text: String,
+    kind: ArgumentKind,
+    least: usize,
+    most: usize,
+) List<f64>!TransformFault {
+    var out = List<f64>.new()
+    for part in text.split(",") {
+        out->push(try transform_argument(part.trim(), kind))
+    }
+    if out.len() < least || out.len() > most {
+        return TransformFault.Syntax
+    }
+    return out
+}
+
+fn transform_argument(text: String, kind: ArgumentKind) f64!TransformFault {
+    let digits: usize = css_number_length(text)
+    let number: ?f64 = f64.parse(text[..<digits].trim_prefix("+"))
+    if digits == 0 || number == null {
+        return TransformFault.Syntax
+    }
+    let unit: String = lower_ascii(text[digits..])
+    match kind {
+        ArgumentKind.Number => {
+            if unit == "" {
+                return number
+            }
+        }
+        ArgumentKind.Factor => {
+            if unit == "" {
+                return number
+            }
+            if unit == "%" {
+                return number / 100.0
+            }
+        }
+        ArgumentKind.Length => {
+            let px: ?f64 = px_of_unit(unit)
+            if px != null {
+                return number * px
+            }
+            if unit == "" && number == 0.0 {
+                return 0.0
+            }
+            match unit {
+                "%",
+                "em",
+                "rem",
+                "ex",
+                "ch",
+                "vw",
+                "vh",
+                "vmin",
+                "vmax",
+                "lh",
+                "rlh",
+                "ic",
+                "cap" => return TransformFault.Relative
+                _ => {}
+            }
+        }
+        ArgumentKind.Angle => {
+            match unit {
+                "deg" => return number
+                "grad" => return number * 0.9
+                "rad" => return number * 180.0 / math::PI
+                "turn" => return number * 360.0
+                "" => {
+                    if number == 0.0 {
+                        return 0.0
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    return TransformFault.Syntax
+}
+
+// How many px an absolute unit is.
+pub fn px_of_unit(unit: String) ?f64 {
+    match unit {
+        "px" => return 1.0
+        "in" => return 96.0
+        "cm" => return 96.0 / 2.54
+        "mm" => return 96.0 / 25.4
+        "q" => return 96.0 / 101.6
+        "pt" => return 96.0 / 72.0
+        "pc" => return 16.0
+        _ => return null
+    }
+}
+
+// How many bytes at the start of a text are a number as CSS writes them.
+pub fn css_number_length(text: String) usize {
+    var at: usize = 0
+    if at < text.len() && (text[at] == '+' || text[at] == '-') {
+        at += 1
+    }
+    let start: usize = at
+    for at < text.len() && is_digit(text[at]) {
+        at += 1
+    }
+    if at + 1 < text.len() && text[at] == '.' && is_digit(text[at + 1]) {
+        at += 1
+        for at < text.len() && is_digit(text[at]) {
+            at += 1
+        }
+    }
+    if at == start {
+        return 0
+    }
+    if at + 1 < text.len() && (text[at] | 0x20) == 'e' {
+        var to: usize = at + 1
+        if text[to] == '+' || text[to] == '-' {
+            to += 1
+        }
+        if to < text.len() && is_digit(text[to]) {
+            for to < text.len() && is_digit(text[to]) {
+                to += 1
+            }
+            return to
+        }
+    }
+    return at
+}
+
+fn is_digit(b: u8) bool {
+    return b >= '0' && b <= '9'
+}
+
+// ---- in the plane ---------------------------------------------------------------------------------------
+
+// Maps (x, y) to (a x + c y + e, b x + d y + f), in f64: the matrix of a canvas.
+pub struct FlatMatrix implements std::Equality {
+    pub a: f64 = 1.0,
+    pub b: f64 = 0.0,
+    pub c: f64 = 0.0,
+    pub d: f64 = 1.0,
+    pub e: f64 = 0.0,
+    pub f: f64 = 0.0,
+}
+
+pub struct FlatPoint {
+    pub x: f64,
+    pub y: f64,
+}
+
+// This matrix after `other`.
+pub fn (x: FlatMatrix) * (other: FlatMatrix) FlatMatrix {
+    return FlatMatrix{
+        a: x.a * other.a + x.c * other.b,
+        b: x.b * other.a + x.d * other.b,
+        c: x.a * other.c + x.c * other.d,
+        d: x.b * other.c + x.d * other.d,
+        e: x.a * other.e + x.c * other.f + x.e,
+        f: x.b * other.e + x.d * other.f + x.f,
+    }
+}
+
+pub fn (x: FlatMatrix).apply(at: FlatPoint) FlatPoint {
+    return FlatPoint{ x: x.a * at.x + x.c * at.y + x.e, y: x.b * at.x + x.d * at.y + x.f }
+}
+
+pub fn (x: FlatMatrix).determinant() f64 {
+    return x.a * x.d - x.b * x.c
+}
+
+pub fn (x: FlatMatrix).has_inverse() bool {
+    let det: f64 = x.determinant()
+    return math::is_finite(det) && det != 0.0
+}
+
+// Only of one that has it.
+pub fn (x: FlatMatrix).inverse() FlatMatrix {
+    let det: f64 = x.determinant()
+    return FlatMatrix{
+        a: x.d / det,
+        b: 0.0 - x.b / det,
+        c: 0.0 - x.c / det,
+        d: x.a / det,
+        e: (x.c * x.f - x.d * x.e) / det,
+        f: (x.b * x.e - x.a * x.f) / det,
+    }
+}
+
+pub fn (x: FlatMatrix).to_raster() raster::Matrix {
+    return raster::Matrix{
+        a: f32(x.a),
+        b: f32(x.b),
+        c: f32(x.c),
+        d: f32(x.d),
+        e: f32(x.e),
+        f: f32(x.f),
+    }
+}
+
+pub fn (x: Matrix4).to_flat() FlatMatrix {
+    return FlatMatrix{ a: x.m[0], b: x.m[1], c: x.m[4], d: x.m[5], e: x.m[12], f: x.m[13] }
+}
+
+pub fn (x: FlatMatrix).to_matrix4() Matrix4 {
+    return Matrix4.plane(x.a, x.b, x.c, x.d, x.e, x.f)
+}

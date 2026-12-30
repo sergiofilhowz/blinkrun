@@ -1,0 +1,825 @@
+import jsvm
+import net::url
+import std::mem
+
+// `MessageChannel`, `postMessage` and `BroadcastChannel`, and the mail between the pages of a
+// context.
+
+// Something for other pages, frames and workers of the context. A page puts it in `shared.mail`;
+// after the turn the loop takes the mail and gives it to every tab of the context:
+// `tab->receive(letters)`.
+pub enum Letter {
+    // For the window of a frame: `postMessage`. `target` is the origin it must have, "*" for any.
+    Window {
+        frame: u32,
+        from: u32,
+        origin: String,
+        target: String,
+        parcel: Parcel,
+    },
+    // For the window `to` of another tab: `shared.windows` holds orders for it.
+    Order {
+        to: u32,
+    },
+    // For the port with the number `to`, wherever it lives.
+    Port {
+        to: u32,
+        parcel: Parcel,
+    },
+    // For all channels of the name in pages of the origin. `from` is the page that sent it and gave
+    // it to its own.
+    Broadcast {
+        from: u32,
+        origin: String,
+        name: String,
+        parcel: Parcel,
+    },
+    // A storage area of an origin changed: `localStorage`, or with a `tab` its `sessionStorage`. A
+    // null `key` is `clear()`.
+    Storage {
+        from: u32,
+        tab: u32,
+        origin: String,
+        url: String,
+        key: ?String,
+        old: ?String,
+        new: ?String,
+    },
+    // For the document with the number `to`, or a service worker's: see services.kova.
+    Service {
+        to: u32,
+        heard: Heard,
+    },
+    // For the document with the number `to`, about a database: see idb_vault.kova.
+    Vault {
+        to: u32,
+        word: VaultWord,
+    },
+    // Somebody changed a cookie.
+    Cookies {
+        to: u32,
+    },
+    // What happened to a file that somebody watches.
+    File {
+        to: u32,
+        note: FileNote,
+    },
+    // What became of a request for a lock.
+    Lock {
+        to: u32,
+        note: LockNote,
+    },
+    // A page closes that ran the service workers of the context: whoever is left runs them.
+    Wake,
+    // A document got an object for the shared worker `to`: the worker's end of the channel, and the
+    // object's number.
+    Join {
+        to: u32,
+        end: PortEnd,
+        object: u32,
+    },
+    // An error in the worker at the other end of the port `to`, or that of the `SharedWorker` with
+    // this number.
+    Fault {
+        to: u32,
+        fault: Fault,
+    },
+}
+
+pub struct PortState {
+    // The number of this end and of the other one: they stay while the ends move between realms.
+    pub id: u32,
+    pub other: u32,
+    // False when it was handed over or closed.
+    pub entangled: bool = true,
+    pub started: bool = false,
+    // Whose messages these are, when nobody sees the port: a worker's scope, or the object that
+    // stands for the worker.
+    pub target: Target = NO_TARGET,
+    pub queue: List<Parcel> = List<Parcel>.new(),
+}
+
+// An end of a channel on its way to another realm, with what it hadn't given out.
+pub struct PortEnd {
+    pub id: u32,
+    pub other: u32,
+    pub queue: List<Parcel> = List<Parcel>.new(),
+}
+
+// A message for the window: the frame and the origin it came from, and the origin it is meant for.
+pub struct WindowMessage {
+    pub parcel: Parcel,
+    pub from: u32,
+    pub origin: String,
+    pub target: String,
+}
+
+pub struct ChannelState {
+    pub name: String,
+    pub open: bool = true,
+    pub queue: List<Parcel> = List<Parcel>.new(),
+}
+
+pub const STEP_PORT: u32 = 2000
+
+pub const STEP_WINDOW_MESSAGE: u32 = 2001
+
+pub const STEP_CHANNEL: u32 = 2002
+
+// ---- ports ------------------------------------------------------------------------------------------
+
+// Two ends that belong together.
+pub fn (p: mut Page)->make_ports() [2]u32 {
+    let a: u32 = p.shared->take_id()
+    let b: u32 = p.shared->take_id()
+    return [
+        p->add_port(PortState{ id: a, other: b, .. }),
+        p->add_port(PortState{ id: b, other: a, .. }),
+    ]
+}
+
+fn (p: mut Page)->add_port(state: own PortState) u32 {
+    let id: u32 = state.id
+    let handle: u32 = p.data.ports->add(CLASS_MESSAGE_PORT, own state)
+    p.data.port_of->put(id, handle)
+    return handle
+}
+
+pub fn (p: mut Page)->new_message_channel() u32 {
+    let ends: [2]u32 = p->make_ports()
+    return p.data.channels->add(CLASS_MESSAGE_CHANNEL, ends)
+}
+
+pub fn (p: mut Page)->wrap_message_channel(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.data.channels->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_message_channel(handle: u32) {
+    p.data.channels->remove(handle)
+}
+
+pub fn (p: Page).message_channel_port1(this: u32) u32 {
+    return p.data.channels.at(this)[0]
+}
+
+pub fn (p: Page).message_channel_port2(this: u32) u32 {
+    return p.data.channels.at(this)[1]
+}
+
+pub fn (p: mut Page)->wrap_message_port(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.data.ports->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_message_port(handle: u32) {
+    p->forget_port(handle)
+    p.data.ports->remove(handle)
+}
+
+fn (p: mut Page)->forget_port(handle: u32) {
+    let id: u32 = p.data.ports.at(handle).id
+    let known: ?u32 = p.data.port_of.get(id)
+    if known != null && known == handle {
+        p.data.port_of->remove(id)
+    }
+}
+
+// Takes an end out of its object, which does nothing from now on.
+pub fn (p: mut Page)->release_port(handle: u32) PortEnd {
+    p->forget_port(handle)
+    let state: mut PortState = mut p.data.ports->at(handle)
+    state.entangled = false
+    var end = PortEnd{ id: state.id, other: state.other, .. }
+    end.queue = mem::replace(mut state.queue, List<Parcel>.new())
+    for i in 0..<end.queue.len() {
+        p->let_out(mut end.queue[i])
+    }
+    return end
+}
+
+// Gives the ports in a parcel their places in this page.
+fn (p: mut Page)->take_in(parcel: mut Parcel) {
+    for parcel.ports.len() > 0 {
+        let end: PortEnd = parcel.ports->remove_at(0)
+        parcel.adopted->push(p->adopt_port(own end))
+    }
+}
+
+// The opposite, for a parcel that nobody opened and that goes on to another page.
+fn (p: mut Page)->let_out(parcel: mut Parcel) {
+    for parcel.adopted.len() > 0 {
+        let handle: u32 = parcel.adopted->remove_at(0)
+        parcel.ports->push(p->release_port(handle))
+        p.data.ports->remove(handle)
+    }
+}
+
+// Gives an end that arrived an object here. It begins to run when it is started.
+pub fn (p: mut Page)->adopt_port(end: own PortEnd) u32 {
+    var queue: List<Parcel> = mem::replace(mut end.queue, List<Parcel>.new())
+    for i in 0..<queue.len() {
+        p->take_in(mut queue[i])
+    }
+    return p->add_port(PortState{ id: end.id, other: end.other, queue: own queue, .. })
+}
+
+// Sends a parcel through a port.
+pub fn (p: mut Page)->send_to_port(port: u32, parcel: own Parcel) {
+    if !p.data.ports.at(port).entangled || p.is_departed() {
+        return
+    }
+    let to: u32 = p.data.ports.at(port).other
+    let handle: ?u32 = p.data.port_of.get(to)
+    if handle == null {
+        p.shared.mail->push(Letter.Port{ to: to, parcel: own parcel })
+    } else {
+        p->deliver_to_port(handle, own parcel)
+    }
+}
+
+fn (p: mut Page)->deliver_to_port(handle: u32, parcel: own Parcel) {
+    p->take_in(mut parcel)
+    let state: mut PortState = mut p.data.ports->at(handle)
+    state.queue->push(own parcel)
+    if state.started {
+        p->post(STEP_PORT, handle, 0, jsvm::UNDEFINED)
+    }
+}
+
+fn (p: mut Page)->run_port(vm: mut jsvm::Vm, handle: u32) {
+    if !p.data.ports.holds(handle) || p.data.ports.at(handle).queue.len() == 0 {
+        return
+    }
+    let parcel: Parcel = p.data.ports->at(handle).queue->remove_at(0)
+    var target: Target = p.data.ports.at(handle).target
+    if target.is_none() {
+        target = Target{ class: CLASS_MESSAGE_PORT, handle: handle }
+    }
+    p->fire_message(mut vm, target, own parcel, null, jsvm::NULL)
+}
+
+// Opens a parcel and fires `message` with what is in it.
+pub fn (p: mut Page)->fire_message(
+    vm: mut jsvm::Vm,
+    target: Target,
+    parcel: own Parcel,
+    origin: ?String,
+    source: jsvm::Value,
+) {
+    // The files of another origin are nobody's here, and a page that isn't secure has no keys.
+    let is_foreign: bool = (
+        (parcel.files_of != "" && parcel.files_of != p.origin.serialize())
+        || (parcel.keys.len() > 0 && !p.is_secure())
+    )
+    let kind: u32
+    if is_foreign {
+        kind = p.dom.atoms->intern("messageerror")
+    } else {
+        kind = p.names.message
+    }
+    if p.listeners.count(kind) == 0 {
+        return
+    }
+    let opened: Opened
+    if is_foreign {
+        opened = Opened{ value: jsvm::NULL, ports: List<jsvm::Value>.new() }
+    } else {
+        opened = p->open_parcel(mut vm, own parcel)
+    }
+    let e: u32 = p->make_event(CLASS_MESSAGE_EVENT, kind, EVENT_PLAIN)
+    let ports: jsvm::Value = frozen_array(mut vm, opened.ports)
+    let event: mut EventState = mut p.dom_events->at(e)
+    event.trusted = true
+    event.value = opened.value
+    event.value2 = source
+    event.value3 = ports
+    if origin != null {
+        event.text = origin.clone()
+    }
+    p->dispatch(mut vm, e, target)
+}
+
+// The bindings' `FrozenArray`.
+pub fn frozen_array(vm: mut jsvm::Vm, items: []jsvm::Value) jsvm::Value {
+    let array: jsvm::Value = vm->array(items)
+    vm->close(array, true)
+    return array
+}
+
+// `postMessage(message, transfer)` and `postMessage(message, { transfer })`: what to hand over.
+fn (p: mut Page)->given_transfers(
+    vm: mut jsvm::Vm,
+    given: jsvm::Value,
+    where: u32,
+) Moving!jsvm::Thrown {
+    if given.is_nullish() {
+        return Moving{ .. }
+    }
+    if !given.is_object() {
+        return p->fail_type(mut vm, where, "Overload resolution failed.")
+    }
+    let method: jsvm::Value = try vm->get(mut p, given, jsvm::Key.atom(jsvm::SYM_ITERATOR))
+    if method.is_nullish() {
+        let named: jsvm::Value = try p->dictionary_member(mut vm, given, "transfer")
+        return try p->option_transfers(mut vm, named, where)
+    }
+    let list: List<jsvm::Value> = try p->value_list(mut vm, given, where)
+    return try p->transfer_list(mut vm, list, where)
+}
+
+pub fn (p: mut Page)->message_port_post_message(
+    vm: mut jsvm::Vm,
+    this: u32,
+    message: jsvm::Value,
+    options: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    let moving: Moving = try p->given_transfers(mut vm, options, where)
+    let place: String = place_text(where)
+    let own_place: ?usize = moving.ports.index_of(this)
+    if own_place != null {
+        return p->fail_clone(mut vm, place, "Port at index ${own_place} contains the source port.")
+    }
+    let parcel: Parcel = try p->clone_value(mut vm, message, own moving, place)
+    p->send_to_port(this, own parcel)
+}
+
+pub fn (p: mut Page)->message_port_start(this: u32) {
+    let state: mut PortState = mut p.data.ports->at(this)
+    if state.started || !state.entangled {
+        return
+    }
+    state.started = true
+    let waiting: usize = state.queue.len()
+    for _ in 0..<waiting {
+        p->post(STEP_PORT, this, 0, jsvm::UNDEFINED)
+    }
+}
+
+pub fn (p: mut Page)->message_port_close(this: u32) {
+    if !p.data.ports.at(this).entangled {
+        return
+    }
+    p->release_port(this)
+}
+
+// Setting the handler starts the port, unlike `addEventListener`.
+pub fn (p: mut Page)->set_message_port_onmessage(this: u32, value: jsvm::Value) {
+    let handler: jsvm::Value
+    if value.is_object() {
+        handler = value
+    } else {
+        handler = jsvm::NULL
+    }
+    let target = Target{ class: CLASS_MESSAGE_PORT, handle: this }
+    p->put_handler(target, p.names.message, handler)
+    p.listeners->tie(target, p.data.ports.object(this))
+    p->message_port_start(this)
+}
+
+// ---- windows ------------------------------------------------------------------------------------------
+
+// `window.postMessage(message, targetOrigin, transfer)` and `postMessage(message, options)`.
+pub fn (p: mut Page)->window_post_message(
+    vm: mut jsvm::Vm,
+    args: jsvm::Args,
+    where: u32,
+) !jsvm::Thrown {
+    try p->post_to_window(mut vm, args, where, p.frame)
+}
+
+// The same for the window of any frame: its page may be another.
+fn (p: mut Page)->post_to_window(
+    vm: mut jsvm::Vm,
+    args: jsvm::Args,
+    where: u32,
+    frame: u32,
+) !jsvm::Thrown {
+    let second: jsvm::Value = vm.arg(args, 1)
+    var wanted = "/"
+    var given: jsvm::Value = second
+    if !second.is_nullish() && !second.is_object() {
+        wanted = try p->value_text(mut vm, second, where)
+        given = vm.arg(args, 2)
+        if !given.is_undefined() {
+            // Here the third argument is the list itself.
+            let list: List<jsvm::Value> = try p->value_list(mut vm, given, where)
+            given = vm->array(list)
+        }
+    } else if second.is_object() {
+        let named: jsvm::Value = try p->dictionary_member(mut vm, second, "targetOrigin")
+        if !named.is_undefined() {
+            wanted = try p->value_text(mut vm, named, where)
+        }
+    }
+    let moving: Moving = try p->given_transfers(mut vm, given, where)
+    let origin: String = p.origin.serialize()
+    let target: String
+    match wanted {
+        "*" => target = "*"
+        "/" => target = origin.clone()
+        _ => {
+            let address: ?url::Url = url::Url.parse(wanted, null)
+            if address == null {
+                return p->fail(
+                    mut vm,
+                    where,
+                    "SyntaxError",
+                    "Invalid target origin '${wanted}' in a call to 'postMessage'.",
+                )
+            }
+            target = address.origin().serialize()
+        }
+    }
+    let parcel: Parcel = try p->clone_value(mut vm, vm.arg(args, 0), own moving, place_text(where))
+    if frame == p.frame {
+        p->take_window_message(
+            WindowMessage{
+                parcel: own parcel,
+                from: frame,
+                origin: own origin,
+                target: own target,
+            },
+        )
+        return
+    }
+    p.shared.mail->push(
+        Letter.Window{
+            frame: p.known_outside(frame),
+            from: p.number_outside(),
+            origin: own origin,
+            target: own target,
+            parcel: own parcel,
+        },
+    )
+}
+
+// Queues a message for this window.
+fn (p: mut Page)->take_window_message(message: own WindowMessage) {
+    p->take_in(mut message.parcel)
+    p.data.window_messages->push(own message)
+    p->post(STEP_WINDOW_MESSAGE, 0, 0, jsvm::UNDEFINED)
+}
+
+fn (p: mut Page)->run_window_message(vm: mut jsvm::Vm) {
+    if p.data.window_messages.len() == 0 {
+        return
+    }
+    var message: WindowMessage = p.data.window_messages->remove_at(0)
+    let origin: String = p.origin.serialize()
+    if message.target != "*" && message.target != origin {
+        p->log_error(
+            "Failed to execute 'postMessage' on 'DOMWindow': The target origin provided ('${message.target}') does not match the recipient window's origin ('${origin}').",
+        )
+        return
+    }
+    let source: jsvm::Value
+    if message.from == p.frame {
+        source = p.realm.global
+    } else {
+        source = p->remote_window(mut vm, message.from)
+    }
+    let parcel: Parcel = mem::replace(mut message.parcel, Parcel{ .. })
+    p->fire_message(mut vm, WINDOW_TARGET, own parcel, message.origin, source)
+}
+
+// ---- BroadcastChannel -----------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->new_broadcast_channel(name: String) u32 {
+    return p.data.broadcasts->add(CLASS_BROADCAST_CHANNEL, ChannelState{ name: name.clone(), .. })
+}
+
+pub fn (p: mut Page)->wrap_broadcast_channel(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.data.broadcasts->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_broadcast_channel(handle: u32) {
+    p.data.broadcasts->remove(handle)
+}
+
+pub fn (p: Page).broadcast_channel_name(this: u32) String {
+    return p.data.broadcasts.at(this).name.clone()
+}
+
+pub fn (p: mut Page)->broadcast_channel_close(this: u32) {
+    p.data.broadcasts->at(this).open = false
+    p.data.broadcasts->at(this).queue->clear()
+}
+
+pub fn (p: mut Page)->broadcast_channel_post_message(
+    vm: mut jsvm::Vm,
+    this: u32,
+    message: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    if !p.data.broadcasts.at(this).open {
+        return p->fail(mut vm, where, "InvalidStateError", "Channel is closed")
+    }
+    let place: String = place_text(where)
+    let parcel: Parcel = try p->clone_value(mut vm, message, Moving{ .. }, place)
+    if p.is_departed() || p.data.scope.closing {
+        return
+    }
+    let name: String = p.data.broadcasts.at(this).name.clone()
+    p->broadcast(name, parcel, this)
+    let from: u32 = p->page_number()
+    let letter: Letter = Letter.Broadcast{
+        from: from,
+        origin: p.channel_origin(),
+        name: own name,
+        parcel: own parcel,
+    }
+    p->give_to_services(letter)
+    p.shared.mail->push(own letter)
+}
+
+// Who hears the channels of this page: opaque origins all read `null`, and only the page itself and
+// its workers share one.
+fn (p: Page).channel_origin() String {
+    match p.origin {
+        url::Origin.Opaque => return "null ${p.origin.id}"
+        _ => return p.origin.serialize()
+    }
+}
+
+// Gives a parcel to the channels of a name in this page but `except`.
+fn (p: mut Page)->broadcast(name: String, parcel: Parcel, except: u32) {
+    var handles = List<u32>.new()
+    for handle in p.data.broadcasts.handles() {
+        let state: ChannelState = p.data.broadcasts.at(handle)
+        if handle != except && state.open && state.name == name {
+            handles->push(handle)
+        }
+    }
+    for handle in handles {
+        p.data.broadcasts->at(handle).queue->push(parcel.clone())
+        p->post(STEP_CHANNEL, handle, 0, jsvm::UNDEFINED)
+    }
+}
+
+fn (p: mut Page)->run_channel(vm: mut jsvm::Vm, handle: u32) {
+    if !p.data.broadcasts.holds(handle) || p.data.broadcasts.at(handle).queue.len() == 0 {
+        return
+    }
+    let parcel: Parcel = p.data.broadcasts->at(handle).queue->remove_at(0)
+    let target = Target{ class: CLASS_BROADCAST_CHANNEL, handle: handle }
+    let origin: String = p.origin.serialize()
+    p->fire_message(mut vm, target, own parcel, origin, jsvm::NULL)
+}
+
+// ---- mail ----------------------------------------------------------------------------------------------
+
+// Takes the mail of the context: what no page has read yet.
+pub fn (s: mut Shared)->take_mail() List<Letter> {
+    return mem::replace(mut s.mail, List<Letter>.new())
+}
+
+// Hands out the letters between frames of this tab, which need not wait for the loop. The rest
+// stays: all that is for many, and what is for another tab.
+fn (p: mut Page)->carry_letters() {
+    if p.shared.mail.len() == 0 {
+        return
+    }
+    var letters: List<Letter> = p.shared->take_mail()
+    for letters.len() > 0 {
+        let letter: Letter = letters->remove_at(0)
+        let own_frame: ?u32 = p.frame_for(letter)
+        if own_frame != null {
+            p->give_letter(own_frame, letter)
+        } else if !p->give_to_service(letter) {
+            p.shared.mail->push(own letter)
+        }
+    }
+}
+
+// The frame of this tab that a letter is for, null when it is for many or for none here.
+fn (p: Page).frame_for(letter: Letter) ?u32 {
+    match letter {
+        Letter.Window => {
+            if letter.frame == p.number_outside() && !p.is_worker() {
+                return p.frame
+            }
+        }
+        Letter.Port => {
+            if p.data.port_of.contains(letter.to) {
+                return p.frame
+            }
+        }
+        Letter.Fault => {
+            if p.data.port_of.contains(letter.to) || p.shared_worker_of(letter.to) != null {
+                return p.frame
+            }
+        }
+        Letter.Join => {
+            if p.data.scope.common == letter.to {
+                return p.frame
+            }
+        }
+        Letter.Service => {
+            if p.is_word_for(letter.to, letter.heard.word) {
+                return p.frame
+            }
+        }
+        Letter.Vault => {
+            if p.data.number == letter.to {
+                return p.frame
+            }
+        }
+        Letter.Cookies => {
+            if p.data.number == letter.to {
+                return p.frame
+            }
+        }
+        Letter.Lock => {
+            if p.data.number == letter.to {
+                return p.frame
+            }
+        }
+        Letter.File => {
+            if p.data.number == letter.to {
+                return p.frame
+            }
+        }
+        _ => return null
+    }
+    for child in p.children {
+        let found: ?u32 = child.tab.page.frame_for(letter)
+        if found != null {
+            return found
+        }
+    }
+    for it in p.data.running {
+        let found: ?u32 = it.tab.page.frame_for(letter)
+        if found != null && !it.ended {
+            return found
+        }
+    }
+    return null
+}
+
+fn (p: mut Page)->give_letter(frame: u32, letter: Letter) {
+    if p.frame == frame {
+        p->read_letter(letter)
+        return
+    }
+    for i in 0..<p.children.len() {
+        p.children[i].tab.page->give_letter(frame, letter)
+    }
+    for it in mut p.data.running {
+        it.tab.page->give_letter(frame, letter)
+    }
+}
+
+// Hands letters of the context to the page, its frames and its workers: each posts tasks for those
+// that are its own.
+pub fn (t: mut Tab)->receive(letters: []Letter) {
+    t.page->receive_letters(letters)
+}
+
+fn (p: mut Page)->receive_letters(letters: []Letter) {
+    for letter in letters {
+        p->read_letter(letter)
+    }
+    for child in mut p.children {
+        child.tab.page->receive_letters(letters)
+    }
+    for it in mut p.data.running {
+        if !it.ended {
+            it.tab.page->receive_letters(letters)
+        }
+    }
+}
+
+fn (p: mut Page)->read_letter(letter: Letter) {
+    let own_origin: String = p.origin.serialize()
+    let number: u32 = p->page_number()
+    match letter {
+        Letter.Window => {
+            if letter.frame == p.number_outside() && !p.is_worker() {
+                p->take_window_message(
+                    WindowMessage{
+                        parcel: letter.parcel.clone(),
+                        from: p.number_within(letter.from),
+                        origin: letter.origin.clone(),
+                        target: letter.target.clone(),
+                    },
+                )
+            }
+        }
+        Letter.Port => {
+            let handle: ?u32 = p.data.port_of.get(letter.to)
+            if handle != null {
+                p->deliver_to_port(handle, letter.parcel.clone())
+            }
+        }
+        Letter.Fault => {
+            let handle: ?u32 = p.data.port_of.get(letter.to)
+            if handle != null {
+                p->take_fault(handle, letter.fault)
+            }
+            let object: ?u32 = p.shared_worker_of(letter.to)
+            if object != null {
+                p.data.shared_workers->at(object).faults->push(letter.fault.clone())
+                p->post(STEP_SHARED_FAULT, object, 0, jsvm::UNDEFINED)
+            }
+        }
+        Letter.Join => {
+            if p.data.scope.common == letter.to {
+                p->take_join(letter.end, letter.object)
+            }
+        }
+        Letter.Service => {
+            if p.is_word_for(letter.to, letter.heard.word) {
+                p->take_word(letter.heard)
+            }
+        }
+        Letter.Vault => {
+            if number == letter.to {
+                p->take_vault_word(letter.word)
+            }
+        }
+        Letter.Cookies => {
+            if number == letter.to {
+                p->compare_cookies()
+            }
+        }
+        Letter.Lock => {
+            if number == letter.to {
+                p->take_lock_note(letter.note)
+            }
+        }
+        Letter.File => {
+            if number == letter.to {
+                p->take_file_note(letter.note)
+            }
+        }
+        Letter.Wake => {}
+        Letter.Order => {
+            if !p.has_parent && letter.to == p.number_outside() {
+                p->post(STEP_WINDOW_ORDERS, 0, 0, jsvm::UNDEFINED)
+            }
+        }
+        Letter.Broadcast => {
+            if letter.from != number && letter.origin == p.channel_origin() {
+                p->broadcast(letter.name, letter.parcel, 0)
+            }
+        }
+        Letter.Storage => {
+            let ours: bool = letter.tab == 0 || letter.tab == p.options.tab
+            if ours && letter.from != number && letter.origin == own_origin {
+                let area: u32
+                if letter.tab == 0 {
+                    area = STORAGE_LOCAL
+                } else {
+                    area = STORAGE_SESSION
+                }
+                p->post_storage_event(letter.key, letter.old, letter.new, letter.url, area)
+            }
+        }
+    }
+}
+
+// A number for this document in the context, for letters that shall not come back.
+pub fn (p: mut Page)->page_number() u32 {
+    if p.data.number == 0 {
+        p.data.number = p.shared->take_id()
+    }
+    return p.data.number
+}
+
+// ---- the collector ---------------------------------------------------------------------------------------
+
+fn (p: Page).mark_messaging(marker: mut jsvm::Marker) {
+    for handle in p.data.channels.handles() {
+        if marker.is_marked(p.data.channels.object(handle)) {
+            for port in p.data.channels.at(handle) {
+                marker->mark(p.data.ports.object(port))
+            }
+        }
+    }
+    for handle in p.data.ports.handles() {
+        let state: PortState = p.data.ports.at(handle)
+        if !state.entangled || !p.data.ports.seen(handle) {
+            continue
+        }
+        // Messages may still come while there is something at the other end. An end in another page
+        // always counts.
+        let other: ?u32 = p.data.port_of.get(state.other)
+        if (
+            state.queue.len() > 0
+            || (state.started && (other == null || p.is_port_held(marker, other)))
+        ) {
+            marker->mark(p.data.ports.object(handle))
+        }
+    }
+    for handle in p.data.broadcasts.handles() {
+        let state: ChannelState = p.data.broadcasts.at(handle)
+        let target = Target{ class: CLASS_BROADCAST_CHANNEL, handle: handle }
+        if state.open && p.listeners.find(target) != 0 {
+            marker->mark(p.data.broadcasts.object(handle))
+        }
+    }
+}
+
+fn (p: Page).is_port_held(marker: jsvm::Marker, port: u32) bool {
+    return p.data.ports.seen(port) && marker.is_marked(p.data.ports.object(port))
+}

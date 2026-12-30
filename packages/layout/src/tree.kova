@@ -1,0 +1,790 @@
+// The box tree: what layout walks. It is built from the flat tree of the document and its styles
+// (`build.kova`) and doesn't change while layout runs. Boxes live in one list and are named by
+// index, a `BoxId`; 0 is none.
+
+import css
+import dom
+import std
+
+pub type BoxId = u32
+
+pub enum BoxKind implements std::Equality {
+    Free,
+    // A block container: `block`, `flow-root`, `list-item`, `inline-block`, `table-caption`.
+    Block,
+    // An inline box, which lines may split.
+    Inline,
+    Text,
+    // `<br>` and `<wbr>`
+    Break,
+    WordBreak,
+    // An element with its own contents: `img`, `canvas`, `video`, `iframe`, the root of an SVG
+    // drawing.
+    Replaced,
+    Flex,
+    Grid,
+    Table,
+    TableSection,
+    TableRow,
+    TableCell,
+    TableColumnGroup,
+    TableColumn,
+    Fieldset,
+    // A shape, group or text inside an SVG drawing: laid out by `svg.kova` alone.
+    Svg,
+}
+
+// Which part of its element a box is.
+pub enum Part implements std::Equality {
+    // The element's own box, or a text node's.
+    Main,
+    Before,
+    After,
+    Marker,
+    // Made up to hold others: `node` is the element whose contents it holds.
+    Anonymous,
+    // The anonymous block around blocks that stand inside an inline box.
+    BlockInInline,
+    // Inside form controls: the text area of a field, its placeholder, the clear or picker buttons,
+    // the track and thumb of a range, the bar of a progress or meter.
+    InnerEditor,
+    Placeholder,
+    InnerButton,
+    // The cross of a search field, the arrows of a number field, what opens the picker of a date.
+    ClearButton,
+    SpinButton,
+    Picker,
+    Track,
+    Thumb,
+    Bar,
+    // Parts of controls that are there once a rule of the page styles one: around the track of a
+    // range, around a text field and its buttons, around the fields of a date (`InnerEditor`) and
+    // those with the signs between them, around the sample of a colour, and a `progress` or `meter`
+    // from the outside in.
+    SliderFrame,
+    FieldFrame,
+    DateFrame,
+    DateField,
+    DateSign,
+    SwatchFrame,
+    Swatch,
+    GaugeFrame,
+    GaugeBar,
+    GaugeValue,
+    // `::backdrop`
+    Backdrop,
+    // `::first-letter`: inline or floating, before the box of the text that it was cut from.
+    FirstLetter,
+    // What stands below the summary of a `details`, and below the legend of a `fieldset`.
+    DetailsContent,
+    FieldsetContent,
+}
+
+// Flags of `BoxNode`.
+pub const INLINE_LEVEL: u32 = 1
+// The children are inline: a block container is the root of an inline formatting context.
+pub const INLINE_CHILDREN: u32 = 2
+pub const LIST_ITEM: u32 = 4
+// A marker outside its item.
+pub const OUTSIDE_MARKER: u32 = 8
+// The document's root element, and its body.
+pub const ROOT: u32 = 16
+pub const BODY: u32 = 32
+// A block container that starts a formatting context of its own.
+pub const NEW_CONTEXT: u32 = 64
+// In quirks mode: the body and table cells swallow the margins of their first and last paragraphs.
+pub const QUIRKY: u32 = 128
+// `button`, `input`, `select`, `textarea`: no stretching to the container's width.
+pub const CONTROL: u32 = 256
+pub const TEXT_FIELD: u32 = 512
+pub const TEXT_AREA: u32 = 1024
+pub const BUTTON: u32 = 2048
+// The box has out-of-flow children (kept in the list of children, skipped by the flow).
+pub const LEGEND: u32 = 4096
+pub const MULTICOL: u32 = 8192
+// Skipped contents: `content-visibility: hidden`.
+pub const LOCKED: u32 = 16384
+// Holds a line of text even when empty: an editable block, a text field.
+pub const LINE_IF_EMPTY: u32 = 32768
+pub const DISPLAY_BOX: u32 = 65536
+// The first or last margin of the element comes from the user agent's sheet, and quirky containers
+// swallow it.
+pub const QUIRK_MARGIN_START: u32 = 131072
+pub const QUIRK_MARGIN_END: u32 = 262144
+// `-webkit-line-clamp` holds for the lines of this block.
+pub const CLAMPS: u32 = 524288
+// The contents have a size of their own, whatever is inside: `Tree.naturals` at `extra`.
+pub const CONTENT_SIZE: u32 = 1048576
+// The text is a list marker's sign.
+pub const SYMBOL: u32 = 2097152
+// A check box or radio button.
+pub const CHECKABLE: u32 = 4194304
+// `input type=range` and `input type=color`.
+pub const RANGE: u32 = 8388608
+pub const SWATCH: u32 = 16777216
+// While lists of boxes are made again: the box waits to be put back, or was; the list in it has to
+// be made again.
+const DONOR: u32 = 33554432
+const KEPT: u32 = 67108864
+const ASKED: u32 = 134217728
+// A generated text that `number` writes.
+const COUNTED: u32 = 268435456
+
+// An image that failed: a block with a sign, its first anonymous `Replaced` box, and a text. One
+// with a size of its own and nothing to say is `Replaced` itself.
+pub const FAILED: u32 = 536870912
+// A cell with the attribute `nowrap`, which in quirks mode is never narrower than its `width`.
+const NO_WRAP_CELL: u32 = 1073741824
+// A control whose width in percent lets it shrink to nothing.
+const COMPRESSIBLE: u32 = 2147483648
+
+pub struct BoxNode implements std::Equality {
+    pub kind: BoxKind,
+    pub part: Part,
+    pub flags: u32,
+    pub node: dom::NodeId,
+    // An index of `Tree.styles`.
+    pub style: u32,
+    pub parent: BoxId,
+    pub first: BoxId,
+    pub last: BoxId,
+    pub next: BoxId,
+    pub previous: BoxId,
+    // Text: an index of `Tree.texts` for generated text, 0 for a node's own. Cells: the columns
+    // they span. Replaced boxes: an index of `Tree.naturals`.
+    pub data: u32,
+    // Cells: the rows they span (0 is all that are left). Columns: how many they stand for. Texts:
+    // the byte of the node's data where the box's text begins, or in generated content which item
+    // it is. Controls with a size of their own: an index of `Tree.naturals`.
+    pub extra: u32,
+    // Roots of inline formatting contexts: an index of `Tree.inlines` and `Work.lines`.
+    pub lines: u32,
+}
+
+pub const NO_BOX: BoxNode = BoxNode{
+    kind: BoxKind.Free,
+    part: Part.Main,
+    flags: 0,
+    node: 0,
+    style: 0,
+    parent: 0,
+    first: 0,
+    last: 0,
+    next: 0,
+    previous: 0,
+    data: 0,
+    extra: 0,
+    lines: 0,
+}
+
+// The size an element has by itself. A width or height is `NONE` when it has none; the ratio is 0.
+pub struct Natural implements std::Equality {
+    pub w: i32,
+    pub h: i32,
+    pub ratio_w: i32,
+    pub ratio_h: i32,
+}
+
+pub enum GridPosKind implements std::Equality {
+    Auto,
+    Line,
+    Span,
+    Named,
+    SpanNamed,
+}
+
+// `grid-row-start` and its like, with names from `Tree.names`.
+pub struct GridPos implements std::Equality {
+    pub kind: GridPosKind,
+    // The line, how many tracks to span, or which line of the name; 0 for a name alone.
+    pub number: i32,
+    pub name: u32,
+    // `<name>-start` or `<name>-end`, by side.
+    pub area_line: u32,
+}
+
+pub enum BreadthKind implements std::Equality {
+    Length,
+    Auto,
+    MinContent,
+    MaxContent,
+    Fr,
+}
+
+pub struct Breadth implements std::Equality {
+    pub kind: BreadthKind,
+    pub length: Len,
+    pub fr: f32,
+}
+
+// One track's sizing functions.
+pub struct TrackDef implements std::Equality {
+    pub min: Breadth,
+    pub max: Breadth,
+    // `fit-content(limit)`: `max` holds the limit.
+    pub fit_content: bool,
+}
+
+pub struct LineName implements std::Equality {
+    pub name: u32,
+    // The line, counted from 0, among the tracks written out; or within one repetition.
+    pub line: u32,
+}
+
+// One `repeat()`, or a track by itself.
+pub struct Repeater implements std::Equality {
+    // Its tracks in `TrackDefs.tracks`.
+    pub first: u32,
+    pub size: u32,
+    // 0 for `auto-fill` and `auto-fit`.
+    pub count: u32,
+}
+
+// `grid-template-*` or `grid-auto-*`.
+pub struct TrackDefs {
+    pub subgrid: bool,
+    pub repeaters: List<Repeater>,
+    pub tracks: List<TrackDef>,
+    // Lines are counted with repeats written out and `repeat(auto-…)` as one track.
+    pub names: List<LineName>,
+    // The index of the `repeat(auto-fill | auto-fit, …)`, or `NO_REPEATER`; and the line it starts
+    // at.
+    pub auto_repeater: u32,
+    pub auto_fit: bool,
+    pub auto_at: u32,
+    pub auto_names: List<LineName>,
+    // Tracks, or names of a subgrid's lines, without those of `repeat(auto-…)`.
+    pub plain_count: u32,
+}
+
+pub const NO_REPEATER: u32 = 0xFFFF_FFFF
+
+pub struct AreaDef implements std::Equality {
+    pub name: u32,
+    pub start_line: u32,
+    pub end_line: u32,
+    pub row_start: u32,
+    pub row_end: u32,
+    pub column_start: u32,
+    pub column_end: u32,
+}
+
+pub struct AreaDefs {
+    pub rows: u32,
+    pub columns: u32,
+    pub items: List<AreaDef>,
+}
+
+pub struct Tree {
+    pub boxes: List<BoxNode>,
+    pub free: List<BoxId>,
+    // The principal box of each node, by `NodeId`; 0 where there is none.
+    pub by_node: List<BoxId>,
+    pub root: BoxId,
+    pub styles: List<BoxStyle>,
+    style_index: Map<u32, u32>,
+    // Anonymous styles, by the style they inherit from and the display they have.
+    anonymous_index: Map<u64, u32>,
+    // Whether text of the one style looks as in the other: see `same_text`.
+    same_texts: Map<u64, bool>,
+    // Some text stands in an element without a box, `display: contents`.
+    has_boxless: bool,
+    // Styles of boxes inside controls, by what they were made from.
+    inner_styles: Map<String, u32>,
+    pub calcs: List<css::Calc>,
+    calc_index: Map<u32, u32>,
+    pub names: List<String>,
+    name_index: Map<String, u32>,
+    pub tracks: List<TrackDefs>,
+    track_index: Map<u32, u32>,
+    pub areas: List<AreaDefs>,
+    pub transforms: List<TransformDef>,
+    area_index: Map<u32, u32>,
+    pub texts: List<String>,
+    pub inlines: List<InlineItems>,
+    pub free_inlines: List<u32>,
+    pub naturals: List<Natural>,
+    // Boxes of `svg` elements whose texts and pictures are to be looked at again.
+    drawings: List<BoxId>,
+    pub quirks: bool,
+    // The boxes of pseudo-elements: see `pseudo_box`.
+    pseudos: Map<u64, BoxId>,
+    // By the box of the block container.
+    letters: Map<BoxId, Letter>,
+    // Texts that have back what a letter took from them, whose lines are to be made again.
+    made_whole: List<BoxId>,
+    // Boxes of `select`s that show their options in rows; there may be others that were.
+    list_boxes: List<BoxId>,
+    // Whether some style has `column-span: all`.
+    has_spanners: bool,
+    pub symbols: Map<BoxId, SymbolMarker>,
+    // The image that a replaced box shows because a style says so, in `content` or
+    // `list-style-image`: its place in `StyleTables.images`. A marker is here as well while it
+    // shows a sign for want of its image.
+    pub shown_images: Map<BoxId, u32>,
+    // How far along their tracks the thumbs of ranges are, 0 to 1.
+    thumbs: Map<BoxId, f64>,
+    // The parts of controls that have a style of their own, and the controls some of whose parts
+    // have no box.
+    control_parts: Map<BoxId, css::PseudoElement>,
+    parts_left_out: Set<BoxId>,
+    // The fields with a `list`, and what they found there.
+    listed: Map<BoxId, u8>,
+    // Boxes out of the flow, those and `relative` ones, and `sticky` ones, in tree order.
+    pub positioned: List<BoxId>,
+    placed: List<BoxId>,
+    pub stickies: List<BoxId>,
+    // The boxes of `foreignObject`s, in tree order; for each of `placed` the number of the
+    // innermost around it, from 1, and 0 for none.
+    pub islands: List<BoxId>,
+    placed_in: List<usize>,
+    // Their styles, by node and by the style that the node has, and their transforms, by node.
+    foreign_styles: Map<u64, u32>,
+    foreign_transforms: Map<dom::NodeId, u32>,
+    // Generated texts that changed since their lines were gathered.
+    rewritten: List<BoxId>,
+    // How many boxes have `COUNTED`.
+    counted: u32,
+    // They were written more than once. Chromium writes them first while it makes the boxes, and
+    // then doesn't know yet which items a list has and which numbers they were given:
+    // `counter(list-item)` differs.
+    pub recounted: bool,
+    // Boxes and lines that are gone, for `Work` to forget; places in `texts` and `naturals` free
+    // for others.
+    dropped: List<BoxId>,
+    dropped_lines: List<u32>,
+    free_texts: List<u32>,
+    free_naturals: List<u32>,
+    // The generation of each node when its box was made.
+    generations: List<u32>,
+    donors: List<BoxId>,
+    // How styles differ, by both of them.
+    differences: Map<u64, Difference>,
+    // The top layer the boxes were made for.
+    top_layer: List<dom::NodeId>,
+    // The next element to build stands in the top layer.
+    building_top: bool,
+    // The element whose `overflow` the viewport took, and that of its two axes.
+    pub viewport_node: dom::NodeId,
+    pub view_overflow: [2]css::Overflow,
+    // The style index of the root element's box.
+    html_style: u32,
+    // What `scrollbar-gutter` of the root element takes of the viewport: top, right, bottom and
+    // left.
+    view_gutter: [4]i32,
+    // The viewport: the initial containing block, in 1/64 px.
+    pub view: Size,
+    // What `position: fixed` goes by where that isn't the viewport (`Layout.fixed_viewport`), or
+    // `NO_SIZE`.
+    fixed_view: Size,
+}
+
+pub fn Tree.new() Tree {
+    var t = Tree{
+        boxes: List<BoxNode>.new(),
+        free: List<BoxId>.new(),
+        by_node: List<BoxId>.new(),
+        root: 0,
+        styles: List<BoxStyle>.new(),
+        style_index: Map<u32, u32>.new(),
+        anonymous_index: Map<u64, u32>.new(),
+        same_texts: Map<u64, bool>.new(),
+        has_boxless: false,
+        inner_styles: Map<String, u32>.new(),
+        calcs: List<css::Calc>.new(),
+        calc_index: Map<u32, u32>.new(),
+        names: List<String>.new(),
+        name_index: Map<String, u32>.new(),
+        tracks: List<TrackDefs>.new(),
+        track_index: Map<u32, u32>.new(),
+        areas: List<AreaDefs>.new(),
+        transforms: List<TransformDef>.new(),
+        area_index: Map<u32, u32>.new(),
+        texts: List<String>.new(),
+        inlines: List<InlineItems>.new(),
+        free_inlines: List<u32>.new(),
+        naturals: List<Natural>.new(),
+        drawings: List<BoxId>.new(),
+        quirks: false,
+        pseudos: Map<u64, BoxId>.new(),
+        letters: Map<BoxId, Letter>.new(),
+        made_whole: List<BoxId>.new(),
+        list_boxes: List<BoxId>.new(),
+        has_spanners: false,
+        symbols: Map<BoxId, SymbolMarker>.new(),
+        shown_images: Map<BoxId, u32>.new(),
+        thumbs: Map<BoxId, f64>.new(),
+        control_parts: Map<BoxId, css::PseudoElement>.new(),
+        parts_left_out: Set<BoxId>.new(),
+        listed: Map<BoxId, u8>.new(),
+        positioned: List<BoxId>.new(),
+        placed: List<BoxId>.new(),
+        stickies: List<BoxId>.new(),
+        islands: List<BoxId>.new(),
+        placed_in: List<usize>.new(),
+        foreign_styles: Map<u64, u32>.new(),
+        foreign_transforms: Map<dom::NodeId, u32>.new(),
+        rewritten: List<BoxId>.new(),
+        counted: 0,
+        recounted: false,
+        dropped: List<BoxId>.new(),
+        dropped_lines: List<u32>.new(),
+        free_texts: List<u32>.new(),
+        free_naturals: List<u32>.new(),
+        generations: List<u32>.new(),
+        donors: List<BoxId>.new(),
+        differences: Map<u64, Difference>.new(),
+        top_layer: List<dom::NodeId>.new(),
+        building_top: false,
+        viewport_node: 0,
+        view_overflow: [css::Overflow.Visible, css::Overflow.Visible],
+        html_style: 0,
+        view_gutter: [0, 0, 0, 0],
+        view: Size{ w: 0, h: 0 },
+        fixed_view: NO_SIZE,
+    }
+    t.boxes->push(NO_BOX)
+    t.names->push("")
+    t.texts->push("")
+    t.inlines->push(InlineItems.new())
+    t.naturals->push(Natural{ w: NONE, h: NONE, ratio_w: 0, ratio_h: 0 })
+    t.tracks->push(TrackDefs.none())
+    t.areas->push(AreaDefs{ rows: 0, columns: 0, items: List<AreaDef>.new() })
+    t.transforms->push(TransformDef.none())
+    return t
+}
+
+fn TrackDefs.none() TrackDefs {
+    return TrackDefs{
+        subgrid: false,
+        repeaters: List<Repeater>.new(),
+        tracks: List<TrackDef>.new(),
+        names: List<LineName>.new(),
+        auto_repeater: NO_REPEATER,
+        auto_fit: false,
+        auto_at: 0,
+        auto_names: List<LineName>.new(),
+        plain_count: 0,
+    }
+}
+
+pub fn (t: Tree).style(b: BoxId) BoxStyle in t {
+    return t.styles[usize(t.boxes[usize(b)].style)]
+}
+
+// Whether a box is a stacking context.
+pub fn (t: Tree).stacks(b: BoxId) bool {
+    let s: BoxStyle = t.style(b)
+    return s.stacking || (s.z_waits && t.is_item(b)) || t.is_contained(b)
+}
+
+// `ShouldApplyLayoutContainment` or `ShouldApplyPaintContainment`
+fn (t: Tree).is_contained(b: BoxId) bool {
+    let s: BoxStyle = t.style(b)
+    if (s.contain & (CONTAIN_LAYOUT | CONTAIN_PAINT)) != 0 && t.can_hold(b) {
+        return true
+    }
+    return s.content_visibility != css::ContentVisibility.Visible && t.can_contain(b)
+}
+
+// The `z-index` that places a box among the others of its stacking context, 0 for `auto`.
+pub fn (t: Tree).z_of(b: BoxId) i32 {
+    let s: BoxStyle = t.style(b)
+    if s.z_auto && !(s.z_waits && t.is_item(b)) {
+        return 0
+    }
+    return s.z_index
+}
+
+// `LayoutParentStyleForcesZIndexToCreateStackingContext`: a `-webkit-box` doesn't.
+fn (t: Tree).is_item(b: BoxId) bool {
+    match t.style(t.parent(b)).display {
+        css::Display.Flex, css::Display.InlineFlex => return true
+        css::Display.Grid, css::Display.InlineGrid => return true
+        _ => return false
+    }
+}
+
+pub fn (t: Tree).kind(b: BoxId) BoxKind {
+    return t.boxes[usize(b)].kind
+}
+
+pub fn (t: Tree).has(b: BoxId, flag: u32) bool {
+    return (t.boxes[usize(b)].flags & flag) != 0
+}
+
+pub fn (t: Tree).first(b: BoxId) BoxId {
+    return t.boxes[usize(b)].first
+}
+
+pub fn (t: Tree).next(b: BoxId) BoxId {
+    return t.boxes[usize(b)].next
+}
+
+pub fn (t: Tree).parent(b: BoxId) BoxId {
+    return t.boxes[usize(b)].parent
+}
+
+pub fn (t: Tree).part(b: BoxId) Part {
+    return t.boxes[usize(b)].part
+}
+
+pub fn (t: Tree).is_out_of_flow(b: BoxId) bool {
+    return t.style(b).is_out_of_flow() && t.boxes[usize(b)].part != Part.Anonymous
+}
+
+pub fn (t: Tree).is_floating(b: BoxId) bool {
+    return t.style(b).is_floating()
+}
+
+pub fn (t: Tree).is_replaced(b: BoxId) bool {
+    return t.boxes[usize(b)].kind == BoxKind.Replaced
+}
+
+// An anonymous block that only groups inline or block contents of its parent.
+pub fn (t: Tree).is_anonymous_block(b: BoxId) bool {
+    let x: BoxNode = t.boxes[usize(b)]
+    return x.kind == BoxKind.Block && (x.part == Part.Anonymous || x.part == Part.BlockInInline)
+}
+
+fn (t: mut Tree)->name(text: String) u32 {
+    let known: ?u32 = t.name_index.get(text)
+    if known != null {
+        return known
+    }
+    let id = u32(t.names.len())
+    t.names->push(text.clone())
+    t.name_index->put(text.clone(), id)
+    return id
+}
+
+fn (t: mut Tree)->grid_line(l: css::GridLine, side: String, tables: css::StyleTables) GridPos {
+    match l {
+        css::GridLine.Auto => {
+            return GridPos{ kind: GridPosKind.Auto, number: 0, name: 0, area_line: 0 }
+        }
+        css::GridLine.Line => {
+            return GridPos{ kind: GridPosKind.Line, number: l.number, name: 0, area_line: 0 }
+        }
+        css::GridLine.Span => {
+            return GridPos{ kind: GridPosKind.Span, number: i32(l.count), name: 0, area_line: 0 }
+        }
+        css::GridLine.Named => {
+            let text: String = tables.texts[usize(l.name)]
+            return GridPos{
+                kind: GridPosKind.Named,
+                number: l.number,
+                name: t->name(text),
+                area_line: t->name("${text}${side}"),
+            }
+        }
+        css::GridLine.SpanNamed => {
+            return GridPos{
+                kind: GridPosKind.SpanNamed,
+                number: i32(l.count),
+                name: t->name(tables.texts[usize(l.name)]),
+                area_line: 0,
+            }
+        }
+    }
+}
+
+fn (t: mut Tree)->breadth(b: css::TrackBreadth, tables: css::StyleTables) Breadth {
+    match b {
+        css::TrackBreadth.Fr => return Breadth{ kind: BreadthKind.Fr, length: LEN_AUTO, fr: b.v }
+        css::TrackBreadth.Length => {
+            let l: Len = t->length(b.v, tables)
+            let kind: BreadthKind
+            match l.kind {
+                LenKind.Px, LenKind.Percent, LenKind.Calc => kind = BreadthKind.Length
+                LenKind.MinContent => kind = BreadthKind.MinContent
+                LenKind.MaxContent => kind = BreadthKind.MaxContent
+                _ => kind = BreadthKind.Auto
+            }
+            return Breadth{ kind: kind, length: l, fr: 0.0 }
+        }
+    }
+}
+
+fn (t: mut Tree)->track(size: css::TrackSize, tables: css::StyleTables) TrackDef {
+    return TrackDef{
+        min: t->breadth(size.min, tables),
+        max: t->breadth(size.max, tables),
+        fit_content: size.fit_content,
+    }
+}
+
+fn (t: mut Tree)->line_names(
+    names: []u32,
+    line: u32,
+    tables: css::StyleTables,
+    out: mut List<LineName>,
+) {
+    for name in names {
+        out->push(LineName{ name: t->name(tables.texts[usize(name)]), line: line })
+    }
+}
+
+// The items of a `repeat()`, `times` over from the line `first`; its tracks are kept once. Returns
+// how many lines each time goes on.
+fn (t: mut Tree)->repeated(
+    items: []css::TrackItem,
+    subgrid: bool,
+    first: u32,
+    times: u32,
+    tables: css::StyleTables,
+    names: mut List<LineName>,
+    tracks: mut List<TrackDef>,
+) u32 {
+    var size: u32 = 0
+    var has_names = false
+    for item in items {
+        match item {
+            css::TrackItem.Names => {
+                has_names = has_names || item.names.len() > 0
+                if subgrid {
+                    size += 1
+                }
+            }
+            css::TrackItem.Track => {
+                tracks->push(t->track(item.size, tables))
+                size += 1
+            }
+            css::TrackItem.Repeat => {}
+        }
+    }
+    if !has_names {
+        return size
+    }
+    for n in 0..<times {
+        var line: u32 = first + n * size
+        for item in items {
+            match item {
+                css::TrackItem.Names => {
+                    t->line_names(item.names, line, tables, mut names)
+                    if subgrid {
+                        line += 1
+                    }
+                }
+                css::TrackItem.Track => line += 1
+                css::TrackItem.Repeat => {}
+            }
+        }
+    }
+    return size
+}
+
+fn (t: mut Tree)->write_tracks(
+    items: []css::TrackItem,
+    subgrid: bool,
+    out: mut TrackDefs,
+    tables: css::StyleTables,
+) {
+    var line: u32 = 0
+    for item in items {
+        match item {
+            css::TrackItem.Names => {
+                t->line_names(item.names, line, tables, mut out.names)
+                if subgrid {
+                    line += 1
+                    out.plain_count += 1
+                }
+            }
+            css::TrackItem.Track => {
+                out.repeaters->push(Repeater{ first: u32(out.tracks.len()), size: 1, count: 1 })
+                out.tracks->push(t->track(item.size, tables))
+                line += 1
+                out.plain_count += 1
+            }
+            css::TrackItem.Repeat => {
+                let first = u32(out.tracks.len())
+                if item.count == 0 {
+                    out.auto_repeater = u32(out.repeaters.len())
+                    out.auto_fit = item.fit
+                    out.auto_at = line
+                    let size: u32 = t->repeated(
+                        item.items,
+                        subgrid,
+                        0,
+                        1,
+                        tables,
+                        mut out.auto_names,
+                        mut out.tracks,
+                    )
+                    out.repeaters->push(Repeater{ first: first, size: size, count: 0 })
+                    line += 1
+                } else {
+                    let size: u32 = t->repeated(
+                        item.items,
+                        subgrid,
+                        line,
+                        item.count,
+                        tables,
+                        mut out.names,
+                        mut out.tracks,
+                    )
+                    out.repeaters->push(Repeater{ first: first, size: size, count: item.count })
+                    line += size * item.count
+                    out.plain_count += size * item.count
+                }
+            }
+        }
+    }
+}
+
+fn (t: mut Tree)->track_list(id: u32, tables: css::StyleTables) u32 {
+    if id == 0 {
+        return 0
+    }
+    let known: ?u32 = t.track_index.get(id)
+    if known != null {
+        return known
+    }
+    let list: css::TrackList = tables.tracks[usize(id)]
+    var out: TrackDefs = TrackDefs.none()
+    out.subgrid = list.subgrid
+    t->write_tracks(list.items, list.subgrid, mut out, tables)
+    let index = u32(t.tracks.len())
+    t.tracks->push(own out)
+    t.track_index->put(id, index)
+    return index
+}
+
+fn (t: mut Tree)->grid_areas(id: u32, tables: css::StyleTables) u32 {
+    if id == 0 {
+        return 0
+    }
+    let known: ?u32 = t.area_index.get(id)
+    if known != null {
+        return known
+    }
+    let areas: css::GridAreas = tables.areas[usize(id)]
+    var items = List<AreaDef>.new()
+    for a in areas.items {
+        let text: String = tables.texts[usize(a.name)]
+        items->push(
+            AreaDef{
+                name: t->name(text),
+                start_line: t->name("${text}-start"),
+                end_line: t->name("${text}-end"),
+                row_start: a.row_start,
+                row_end: a.row_end,
+                column_start: a.column_start,
+                column_end: a.column_end,
+            },
+        )
+    }
+    let index = u32(t.areas.len())
+    t.areas->push(AreaDefs{ rows: areas.rows, columns: areas.columns, items: own items })
+    t.area_index->put(id, index)
+    return index
+}
+
+// The value of a `calc()` in px, percentages taken of `base`.
+pub fn (t: Tree).calc(index: i32, base: f32) f32 {
+    let c: css::Calc = t.calcs[usize(index)]
+    if c.nodes.len() == 0 {
+        return c.px + c.percent / 100.0 * base
+    }
+    return calc_nodes(c.nodes, base)
+}

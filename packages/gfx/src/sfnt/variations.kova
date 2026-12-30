@@ -1,0 +1,92 @@
+// The value of an item variation store for one set of axis positions, in font units.
+pub fn store_delta(b: []u8, store: usize, outer: u32, inner: u32, coords: []f32) f32 {
+    if store == 0 || outer >= be16(b, store + 6) {
+        return 0.0
+    }
+    let data: usize = store + usize(be32(b, store + 8 + usize(outer) * 4))
+    let word_bits: u32 = be16(b, data + 2)
+    let regions: usize = usize(be16(b, data + 4))
+    if inner >= be16(b, data) {
+        return 0.0
+    }
+    let words: usize = usize(word_bits & 0x7FFF)
+    let long: bool = (word_bits & 0x8000) != 0
+    let wide: usize
+    let narrow: usize
+    if long {
+        wide = 4
+        narrow = 2
+    } else {
+        wide = 2
+        narrow = 1
+    }
+    if words > regions {
+        return 0.0
+    }
+    let row: usize = words * wide + (regions - words) * narrow
+    var at: usize = data + 6 + regions * 2 + usize(inner) * row
+    let list: usize = store + usize(be32(b, store + 2))
+    var sum: f32 = 0.0
+    for r in 0..<regions {
+        let size: usize
+        if r < words {
+            size = wide
+        } else {
+            size = narrow
+        }
+        let delta: i32
+        match size {
+            4 => delta = i32.wrap(be32(b, at))
+            2 => delta = be16s(b, at)
+            _ => delta = i32(i8.wrap(byte_at(b, at)))
+        }
+        at += size
+        if delta != 0 {
+            sum += f32(delta) * region_scale(b, list, usize(be16(b, data + 6 + r * 2)), coords)
+        }
+    }
+    return sum
+}
+
+fn region_scale(b: []u8, list: usize, region: usize, coords: []f32) f32 {
+    let axes: usize = usize(be16(b, list))
+    if region >= usize(be16(b, list + 2)) {
+        return 0.0
+    }
+    var scale: f32 = 1.0
+    for a in 0..<axes {
+        let at: usize = list + 4 + (region * axes + a) * 6
+        let coord: f32
+        if a < coords.len() {
+            coord = coords[a]
+        } else {
+            coord = 0.0
+        }
+        scale *= axis_scale(f2dot14(b, at), f2dot14(b, at + 2), f2dot14(b, at + 4), coord)
+        if scale == 0.0 {
+            return 0.0
+        }
+    }
+    return scale
+}
+
+// How much a region that starts, peaks and ends there applies at `coord`.
+fn axis_scale(start: f32, peak: f32, end: f32, coord: f32) f32 {
+    if peak == 0.0 || coord == peak {
+        return 1.0
+    }
+    if start > peak || peak > end || (start < 0.0 && end > 0.0) {
+        return 1.0
+    }
+    if coord <= start || coord >= end {
+        return 0.0
+    }
+    if coord < peak {
+        return (coord - start) / (peak - start)
+    }
+    return (end - coord) / (end - peak)
+}
+
+pub fn f2dot14(b: []u8, at: usize) f32 {
+    return f32(be16s(b, at)) / 16384.0
+}

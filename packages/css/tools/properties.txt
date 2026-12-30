@@ -1,0 +1,460 @@
+# The longhands of Chromium 145, read by generate.py: names | flags | initial value | syntax | field of Style.
+# Flags: i inherited, x never animated or transitioned, q a number without unit is a length in quirks mode,
+# s a number without unit is px (SVG), h read before the others because they depend on it, m moves smoothly in animations
+# and transitions (what has neither x nor m jumps), p never below 0 on its way.
+# Syntax: keywords, <types> and @readers written by hand; `#` before it for a list with commas.
+# Types: a `+` admits no negative number. `len` `pct` `num` `int` `int1` (from 1 on) `angle` `time` `color` `url`
+# `image` `ident` `dashed` `string`.
+# Field: named only when it isn't the property with `_`; `=a,b` lists the keywords of a number, from 0 on, or of `true`.
+
+accent-color | imp | auto | auto <color> | @
+align-content | | normal | @content-alignment |
+align-items | | normal | @self-alignment |
+align-self | | auto | @self-alignment |
+alignment-baseline | | auto | auto after-edge alphabetic baseline before-edge central hanging ideographic mathematical middle text-after-edge text-before-edge | -
+all | x | revert | @none | -
+anchor-name | | none | @dashed-list | -
+anchor-scope | | none | @dashed-list-or-all | -
+animation-composition | x | replace | # replace add accumulate | -
+animation-delay | x | 0s | # <time> | -
+animation-direction | x | normal | # normal reverse alternate alternate-reverse | -
+animation-duration | x | auto | # auto <time+> | -
+animation-fill-mode | x | none | # none forwards backwards both | -
+animation-iteration-count | x | 1 | # infinite <num+> | -
+animation-name | x | none | # none <ident> @animation-name | -
+animation-play-state | x | running | # running paused | -
+animation-range-end | x | normal | # @animation-range | -
+animation-range-start | x | normal | # @animation-range | -
+animation-timeline | x | auto | # @animation-timeline | -
+animation-timing-function | x | ease | # @timing-function | -
+app-region | | none | none drag no-drag | -
+appearance | | none | none auto base-select button checkbox listbox menulist menulist-button meter progress-bar radio searchfield slider-vertical textarea textfield |
+aspect-ratio | mp | auto | @aspect-ratio | @
+backdrop-filter | m | none | @filter | @
+backface-visibility | | visible | visible hidden | backface_hidden=hidden
+background-attachment | | scroll | # scroll fixed local | -
+background-blend-mode | | normal | # @blend-mode | -
+background-clip | | border-box | # border-box padding-box content-box text | -
+background-color | mp | transparent | <color> |
+background-image | mp | none | # none <url> <image> | -
+background-origin | | padding-box | # border-box padding-box content-box | -
+background-position-x | m | 0% | # @position-x | -
+background-position-y | m | 0% | # @position-y | -
+background-repeat | | repeat | # @repeat | -
+background-size | mp | auto | # @background-size | -
+baseline-shift | m | 0px | baseline sub super @baseline-shift | -
+baseline-source | | auto | auto first last | -
+block-size | q | auto | @size | -
+border-block-end-color | | currentcolor | <color> | -
+border-block-end-style | | none | @border-style | -
+border-block-end-width | | medium | @border-width | -
+border-block-start-color | | currentcolor | <color> | -
+border-block-start-style | | none | @border-style | -
+border-block-start-width | | medium | @border-width | -
+border-bottom-color | mp | currentcolor | <color> |
+border-bottom-left-radius | mp | 0px | @corner-radius | @
+border-bottom-right-radius | mp | 0px | @corner-radius | @
+border-bottom-style | h | none | @border-style |
+border-bottom-width | qmp | medium | @border-width | @
+border-collapse | i | separate | separate collapse | border_collapse=collapse
+border-end-end-radius | | 0px | @corner-radius | -
+border-end-start-radius | | 0px | @corner-radius | -
+border-image-outset | mp | 0 | @image-outset | -
+border-image-repeat | | stretch | @image-repeat | -
+border-image-slice | mp | 100% | @image-slice | -
+border-image-source | mp | none | none <url> <image> | -
+border-image-width | mp | 1 | @image-width | -
+border-inline-end-color | | currentcolor | <color> | -
+border-inline-end-style | | none | @border-style | -
+border-inline-end-width | | medium | @border-width | -
+border-inline-start-color | | currentcolor | <color> | -
+border-inline-start-style | | none | @border-style | -
+border-inline-start-width | | medium | @border-width | -
+border-left-color | mp | currentcolor | <color> |
+border-left-style | h | none | @border-style |
+border-left-width | qmp | medium | @border-width | @
+border-right-color | mp | currentcolor | <color> |
+border-right-style | h | none | @border-style |
+border-right-width | qmp | medium | @border-width | @
+border-start-end-radius | | 0px | @corner-radius | -
+border-start-start-radius | | 0px | @corner-radius | -
+border-top-color | mp | currentcolor | <color> |
+border-top-left-radius | mp | 0px | @corner-radius | @
+border-top-right-radius | mp | 0px | @corner-radius | @
+border-top-style | h | none | @border-style |
+border-top-width | qmp | medium | @border-width | @
+bottom | qm | auto | auto <len> <pct> |
+box-decoration-break | | slice | slice clone | box_decoration_break_clone=clone
+box-shadow | m | none | @shadow | @
+box-sizing | | content-box | content-box border-box |
+break-after | | auto | auto avoid avoid-column avoid-page column left page recto right verso | break_after=auto,avoid/avoid-column/avoid-page,column/left/page/recto/right/verso
+break-before | | auto | auto avoid avoid-column avoid-page column left page recto right verso | break_before=auto,avoid/avoid-column/avoid-page,column/left/page/recto/right/verso
+break-inside | | auto | auto avoid avoid-column avoid-page | break_inside=auto,avoid/avoid-column/avoid-page
+buffered-rendering | | auto | auto dynamic static | -
+caption-side | i | top | top bottom |
+caret-animation | i | auto | auto manual | -
+caret-color | imp | auto | auto <color> | @
+caret-shape | i | auto | auto bar block underscore | -
+clear | | none | none left right both inline-start inline-end | @
+clip | m | auto | @clip | @
+clip-path | m | none | @clip-path | @
+clip-rule | i | nonzero | nonzero evenodd |
+color | ihmp | canvastext | <color> | @
+color-interpolation | i | srgb | auto srgb linearrgb | color_interpolation_linear=linearrgb
+color-interpolation-filters | i | linearrgb | auto srgb linearrgb | color_interpolation_filters_srgb=srgb
+color-rendering | i | auto | auto optimizespeed optimizequality | -
+color-scheme | ih | normal | @color-scheme | @
+column-count | mp | auto | auto <int1> | @
+column-fill | | balance | balance auto | column_fill_auto=auto
+column-gap | mp | normal | normal <len+> <pct+> | @
+column-height | mp | auto | auto <len+> | -
+column-rule-color | mp | currentcolor | <color> |
+column-rule-style | h | none | @border-style |
+column-rule-width | mp | medium | @border-width | @
+column-span | | none | none all | column_span_all=all
+column-width | mp | auto | auto <len+> |
+column-wrap | | auto | auto nowrap wrap | -
+contain | x | none | @contain | @
+contain-intrinsic-block-size | | none | @intrinsic-size | -
+contain-intrinsic-height | mp | none | @intrinsic-size | @
+contain-intrinsic-inline-size | | none | @intrinsic-size | -
+contain-intrinsic-width | mp | none | @intrinsic-size | @
+container-name | x | none | @container-name | @
+container-type | x | normal | @container-type | @
+content | | normal | @content | @
+content-visibility | m | visible | visible auto hidden |
+corner-bottom-left-shape | mp | round | @corner-shape | -
+corner-bottom-right-shape | mp | round | @corner-shape | -
+corner-end-end-shape | | round | @corner-shape | -
+corner-end-start-shape | | round | @corner-shape | -
+corner-start-end-shape | | round | @corner-shape | -
+corner-start-start-shape | | round | @corner-shape | -
+corner-top-left-shape | mp | round | @corner-shape | -
+corner-top-right-shape | mp | round | @corner-shape | -
+counter-increment | | none | @counter-increment | @
+counter-reset | | none | @counter-reset | @
+counter-set | | none | @counter-reset | @
+cursor | i | auto | @cursor | @
+cx | sm | 0px | <len> <pct> |
+cy | sm | 0px | <len> <pct> |
+d | m | none | @path | @
+direction | ixh | ltr | ltr rtl |
+display | m | inline | @display | @
+dominant-baseline | i | auto | auto alphabetic central hanging ideographic mathematical middle no-change reset-size text-after-edge text-before-edge use-script | @
+dynamic-range-limit | i | no-limit | no-limit standard constrained | -
+empty-cells | i | show | show hide | empty_cells_hide=hide
+field-sizing | | fixed | fixed content | field_sizing_content=content
+fill | imp | black | @paint | @
+fill-opacity | imp | 1 | <num> <pct> | @
+fill-rule | i | nonzero | nonzero evenodd |
+filter | m | none | @filter | @
+flex-basis | mp | auto | auto content @size-or |
+flex-direction | | row | row row-reverse column column-reverse |
+flex-grow | mp | 0 | <num+> |
+flex-shrink | mp | 1 | <num+> |
+flex-wrap | | nowrap | nowrap wrap wrap-reverse |
+float | | none | none left right inline-start inline-end | @
+flood-color | mp | black | <color> |
+flood-opacity | mp | 1 | <num> <pct> | @
+font-family | ih | "Times New Roman" | @font-family | @
+font-feature-settings | ih | normal | @font-features | @
+font-kerning | ih | auto | auto none normal | @
+font-language-override | ih | normal | normal @font-language | -
+font-optical-sizing | ih | auto | auto none | @
+font-palette | ihm | normal | normal light dark <dashed> @font-palette | -
+font-size | ihqmp | medium | @font-size | @
+font-size-adjust | ihmp | none | @font-size-adjust | -
+font-stretch | ihmp | normal | normal condensed expanded extra-condensed extra-expanded semi-condensed semi-expanded ultra-condensed ultra-expanded <pct+> | @
+font-style | ihm | normal | @font-style | @
+font-synthesis-small-caps | ih | auto | auto none | @
+font-synthesis-style | ih | auto | auto none | @
+font-synthesis-weight | ih | auto | auto none | @
+font-variant-alternates | ih | normal | normal @font-alternates | -
+font-variant-caps | ih | normal | normal all-petite-caps all-small-caps petite-caps small-caps titling-caps unicase | @
+font-variant-east-asian | ih | normal | @font-east-asian | -
+font-variant-emoji | ih | normal | normal emoji text unicode | -
+font-variant-ligatures | ih | normal | @font-ligatures | @
+font-variant-numeric | ih | normal | @font-numeric | @
+font-variant-position | ih | normal | normal sub super | -
+font-variation-settings | ihm | normal | @font-variations | @
+font-weight | ihmp | normal | normal bold bolder lighter <weight> | @
+forced-color-adjust | i | auto | auto none preserve-parent-color | -
+grid-auto-columns | | auto | @grid-auto-tracks | @
+grid-auto-flow | | row | @grid-auto-flow | @
+grid-auto-rows | | auto | @grid-auto-tracks | @
+grid-column-end | | auto | @grid-line | @
+grid-column-start | | auto | @grid-line | @
+grid-row-end | | auto | @grid-line | @
+grid-row-start | | auto | @grid-line | @
+grid-template-areas | | none | @grid-areas | @
+grid-template-columns | mp | none | @grid-tracks | @
+grid-template-rows | mp | none | @grid-tracks | @
+height | qmp | auto | @size |
+hyphenate-character | i | auto | auto <string> | -
+hyphenate-limit-chars | i | auto | @hyphenate-limit | -
+hyphens | i | manual | manual none auto | hyphens_none=none
+image-orientation | i | from-image | from-image none | -
+image-rendering | i | auto | auto crisp-edges pixelated -webkit-optimize-contrast | image_pixelated=pixelated/crisp-edges/-webkit-optimize-contrast
+initial-letter | | normal | @initial-letter | -
+inline-size | q | auto | @size | -
+inset-block-end | | auto | auto <len> <pct> | -
+inset-block-start | | auto | auto <len> <pct> | -
+inset-inline-end | | auto | auto <len> <pct> | -
+inset-inline-start | | auto | auto <len> <pct> | -
+interactivity | i | auto | auto inert | inert=inert
+interest-delay-end | mp | normal | normal <time+> | -
+interest-delay-start | mp | normal | normal <time+> | -
+interpolate-size | ix | numeric-only | numeric-only allow-keywords | -
+isolation | | auto | auto isolate | isolation=isolate
+justify-content | | normal | @content-justification |
+justify-items | | normal | @justify-items | @
+justify-self | | auto | @self-justification |
+left | qm | auto | auto <len> <pct> |
+letter-spacing | iqm | normal | normal <len> <pct> | @
+lighting-color | mp | white | <color> | lighting_color
+line-break | i | auto | auto loose normal strict anywhere | line_break=auto,loose,normal,strict,anywhere,after-white-space
+line-height | ihmp | normal | normal <num+> <len+> <pct+> | @
+list-style-image | imp | none | none <url> <image> | @
+list-style-position | i | outside | outside inside | list_style_inside=inside
+list-style-type | i | disc | none <ident> <string> | @
+margin-block-end | | 0px | auto <len> <pct> | -
+margin-block-start | | 0px | auto <len> <pct> | -
+margin-bottom | qm | 0px | auto <len> <pct> |
+margin-inline-end | | 0px | auto <len> <pct> | -
+margin-inline-start | | 0px | auto <len> <pct> | -
+margin-left | qm | 0px | auto <len> <pct> |
+margin-right | qm | 0px | auto <len> <pct> |
+margin-top | qm | 0px | auto <len> <pct> |
+marker-end | i | none | none <url> | @
+marker-mid | i | none | none <url> | @
+marker-start | i | none | none <url> | @
+mask-clip | | border-box | # border-box padding-box content-box fill-box stroke-box view-box no-clip text | -
+mask-composite | | add | # add exclude intersect subtract | -
+mask-image | mp | none | # none <url> <image> | -
+mask-mode | | match-source | # match-source alpha luminance | -
+mask-origin | | border-box | # border-box padding-box content-box fill-box stroke-box view-box | -
+mask-repeat | | repeat | # @repeat | -
+mask-size | mp | auto | # @background-size | -
+mask-type | | luminance | luminance alpha | mask_type_alpha=alpha
+math-depth | im | 0 | @math-depth | -
+math-shift | i | normal | normal compact | -
+math-style | i | normal | normal compact | -
+max-block-size | | none | @max-size | -
+max-height | qmp | none | @max-size |
+max-inline-size | | none | @max-size | -
+max-width | qmp | none | @max-size |
+min-block-size | | auto | @size | -
+min-height | qmp | auto | @size |
+min-inline-size | | auto | @size | -
+min-width | qmp | auto | @size |
+mix-blend-mode | | normal | @blend-mode | @
+object-fit | | fill | fill contain cover none scale-down |
+object-position | m | 50% 50% | @position | @
+object-view-box | m | none | @view-box | -
+offset-anchor | m | auto | auto @position | -
+offset-distance | m | 0px | <len> <pct> | -
+offset-path | m | none | @offset-path | -
+offset-position | m | normal | auto normal @position | -
+offset-rotate | m | auto | @offset-rotate | -
+opacity | mp | 1 | <num> <pct> | @
+order | m | 0 | <int> |
+orphans | imp | 2 | <int1> | @
+outline-color | mp | currentcolor | <color> -webkit-focus-ring-color | @
+outline-offset | m | 0px | <len> |
+outline-style | h | none | auto none dotted dashed solid double groove ridge inset outset |
+outline-width | mp | medium | @border-width | @
+overflow-anchor | | auto | auto none visible | overflow_anchor_none=none
+overflow-block | | visible | visible hidden clip scroll auto overlay | -
+overflow-clip-margin | | 0px | @clip-margin | @
+overflow-inline | | visible | visible hidden clip scroll auto overlay | -
+overflow-wrap | i | normal | normal break-word anywhere |
+overflow-x | | visible | visible hidden clip scroll auto overlay | @
+overflow-y | | visible | visible hidden clip scroll auto overlay | @
+overlay | x | none | none auto | -
+overscroll-behavior-block | | auto | auto contain none | -
+overscroll-behavior-inline | | auto | auto contain none | -
+overscroll-behavior-x | | auto | auto contain none | overscroll_behavior_x=auto,contain,none
+overscroll-behavior-y | | auto | auto contain none | overscroll_behavior_y=auto,contain,none
+padding-block-end | | 0px | <len+> <pct+> | -
+padding-block-start | | 0px | <len+> <pct+> | -
+padding-bottom | qmp | 0px | <len+> <pct+> |
+padding-inline-end | | 0px | <len+> <pct+> | -
+padding-inline-start | | 0px | <len+> <pct+> | -
+padding-left | qmp | 0px | <len+> <pct+> |
+padding-right | qmp | 0px | <len+> <pct+> |
+padding-top | qmp | 0px | <len+> <pct+> |
+page | | auto | auto <ident> | -
+page-orientation | | upright | upright rotate-left rotate-right | -
+paint-order | i | normal | @paint-order | @
+perspective | mp | none | none <len+> | @
+perspective-origin | m | 50% 50% | @position | @
+pointer-events | i | auto | auto none visiblepainted visiblefill visiblestroke visible painted fill stroke bounding-box all | @
+position | | static | static relative absolute fixed sticky |
+position-anchor | | none | auto none <dashed> | -
+position-area | | none | @position-area | -
+position-try-fallbacks | | none | @position-try-fallbacks | -
+position-try-order | | normal | normal most-width most-height most-block-size most-inline-size | -
+position-visibility | | anchors-visible | always anchors-visible no-overflow | -
+print-color-adjust | i | economy | economy exact | -
+quotes | i | auto | @quotes | @
+r | smp | 0px | <len+> <pct+> |
+reading-flow | | normal | normal flex-visual flex-flow grid-rows grid-columns grid-order source-order | -
+reading-order | m | 0 | <int> | -
+resize | | none | none both horizontal vertical block inline auto | @
+right | qm | auto | auto <len> <pct> |
+rotate | m | none | @rotate | @
+row-gap | mp | normal | normal <len+> <pct+> | @
+ruby-align | i | space-around | space-around start center space-between | -
+ruby-position | i | over | over under | -
+rx | smp | auto | auto <len+> <pct+> |
+ry | smp | auto | auto <len+> <pct+> |
+scale | m | none | @scale | @
+scroll-behavior | | auto | auto smooth | scroll_behavior_smooth=smooth
+scroll-initial-target | | none | none nearest | -
+scroll-margin-block-end | | 0px | <len> | -
+scroll-margin-block-start | | 0px | <len> | -
+scroll-margin-bottom | | 0px | <len> |
+scroll-margin-inline-end | | 0px | <len> | -
+scroll-margin-inline-start | | 0px | <len> | -
+scroll-margin-left | | 0px | <len> |
+scroll-margin-right | | 0px | <len> |
+scroll-margin-top | | 0px | <len> |
+scroll-marker-group | | none | @scroll-marker-group | -
+scroll-padding-block-end | | auto | auto <len+> <pct+> | -
+scroll-padding-block-start | | auto | auto <len+> <pct+> | -
+scroll-padding-bottom | | auto | auto <len+> <pct+> |
+scroll-padding-inline-end | | auto | auto <len+> <pct+> | -
+scroll-padding-inline-start | | auto | auto <len+> <pct+> | -
+scroll-padding-left | | auto | auto <len+> <pct+> |
+scroll-padding-right | | auto | auto <len+> <pct+> |
+scroll-padding-top | | auto | auto <len+> <pct+> |
+scroll-snap-align | | none | @snap-align | @
+scroll-snap-stop | | normal | normal always | -
+scroll-snap-type | | none | @snap-type | @
+scroll-target-group | | none | none auto | -
+scroll-timeline-axis | | block | # block inline x y | -
+scroll-timeline-name | x | none | # none <dashed> | -
+scrollbar-color | imp | auto | @scrollbar-color | @
+scrollbar-gutter | | auto | @scrollbar-gutter | @
+scrollbar-width | | auto | auto thin none | scrollbar_width=auto,thin,none
+shape-image-threshold | mp | 0 | <num> <pct> | -
+shape-margin | mp | 0px | <len+> <pct+> | -
+shape-outside | m | none | @shape-outside | -
+shape-rendering | i | auto | auto optimizespeed crispedges geometricprecision | shape_rendering=auto,optimizespeed,crispedges,geometricprecision
+size | x | auto | @page-size | -
+speak | i | normal | normal none spell-out digits literal-punctuation no-punctuation | -
+stop-color | mp | black | <color> |
+stop-opacity | mp | 1 | <num> <pct> | @
+stroke | imp | none | @paint | @
+stroke-dasharray | ismp | none | @dash-list | @
+stroke-dashoffset | ism | 0px | <len> <pct> |
+stroke-linecap | i | butt | butt round square |
+stroke-linejoin | i | miter | miter round bevel |
+stroke-miterlimit | imp | 4 | <num+> |
+stroke-opacity | imp | 1 | <num> <pct> | @
+stroke-width | ismp | 1px | <len+> <pct+> |
+tab-size | imp | 8 | <num+> <len+> | @
+table-layout | | auto | auto fixed |
+text-align | ih | start | start end left right center justify -webkit-auto -webkit-center -webkit-left -webkit-right -webkit-match-parent -internal-center | @
+text-align-last | i | auto | auto start end left right center justify | @
+text-anchor | i | start | start middle end |
+text-autospace | i | no-autospace | no-autospace normal | -
+text-box-edge | i | auto | @text-box-edge | -
+text-box-trim | | none | none trim-start trim-end trim-both | -
+text-combine-upright | ix | none | none all | -
+text-decoration-color | mp | currentcolor | <color> |
+text-decoration-line | | none | @decoration-line | @
+text-decoration-skip-ink | i | auto | auto none | text_decoration_skip_ink_none=none
+text-decoration-style | | solid | solid double dotted dashed wavy | text_decoration_style=solid,double,dotted,dashed,wavy
+text-decoration-thickness | m | auto | auto from-font <len> <pct> | @
+text-emphasis-color | imp | currentcolor | <color> | text_emphasis_color
+text-emphasis-position | i | over | @emphasis-position | @
+text-emphasis-style | i | none | @emphasis-style | @
+text-indent | iqm | 0px | @text-indent |
+text-justify | i | auto | auto none inter-word inter-character @text-justify | -
+text-orientation | ix | mixed | mixed upright sideways sideways-right | text_orientation=mixed,upright,sideways/sideways-right
+text-overflow | | clip | clip ellipsis | text_overflow_ellipsis=ellipsis
+text-rendering | i | auto | auto optimizespeed optimizelegibility geometricprecision | text_rendering=auto,optimizespeed,optimizelegibility,geometricprecision
+text-shadow | im | none | @text-shadow | @
+text-size-adjust | imp | auto | auto none <pct+> | -
+text-spacing-trim | i | normal | normal space-all space-first trim-start | -
+text-transform | i | none | @text-transform | @
+text-underline-offset | im | auto | auto <len> <pct> |
+text-underline-position | i | auto | @underline-position | @
+text-wrap-mode | i | wrap | wrap nowrap | no_wrap=nowrap
+text-wrap-style | i | auto | auto balance pretty stable | @
+timeline-scope | x | none | @dashed-list-or-all | -
+top | qm | auto | auto <len> <pct> |
+touch-action | | auto | @touch-action | @
+transform | m | none | @transform | @
+transform-box | | view-box | border-box content-box fill-box stroke-box view-box | @
+transform-origin | m | 50% 50% | @transform-origin | @
+transform-style | | flat | flat preserve-3d | preserve_3d=preserve-3d
+transition-behavior | x | normal | # normal allow-discrete | -
+transition-delay | x | 0s | # <time> | -
+transition-duration | x | 0s | # <time+> | -
+transition-property | x | all | # @transition-property | -
+transition-timing-function | x | ease | # @timing-function | -
+translate | m | none | @translate | @
+unicode-bidi | x | normal | normal embed bidi-override isolate isolate-override plaintext -webkit-isolate -webkit-isolate-override -webkit-plaintext | unicode_bidi=normal,embed,bidi-override,isolate/-webkit-isolate,isolate-override/-webkit-isolate-override,plaintext/-webkit-plaintext
+user-select | i | auto | auto text none all |
+vector-effect | | none | none non-scaling-stroke | vector_effect_non_scaling=non-scaling-stroke
+vertical-align | qm | baseline | baseline sub super text-top text-bottom middle top bottom -webkit-baseline-middle <len> <pct> | @
+view-timeline-axis | | block | # block inline x y | -
+view-timeline-inset | x | auto | # @timeline-inset | -
+view-timeline-name | x | none | # none <dashed> | -
+view-transition-class | | none | @ident-list | -
+view-transition-group | | normal | normal contain nearest <ident> | -
+view-transition-name | | none | none match-element <ident> | -
+visibility | im | visible | visible hidden collapse |
+white-space-collapse | i | collapse | collapse preserve preserve-breaks break-spaces |
+widows | imp | 2 | <int1> | @
+width | qmp | auto | @size |
+will-change | x | auto | @will-change | @
+word-break | i | normal | normal break-all keep-all break-word auto-phrase | @
+word-spacing | iqm | normal | normal <len> <pct> | @
+writing-mode | ixh | horizontal-tb | horizontal-tb vertical-rl vertical-lr sideways-rl sideways-lr | writing_mode=horizontal-tb,vertical-rl,vertical-lr,sideways-rl,sideways-lr
+x | sm | 0px | <len> <pct> |
+y | sm | 0px | <len> <pct> |
+z-index | m | auto | auto <int> | @
+zoom | h | 1 | normal reset <num+> <pct+> | @
+-webkit-border-horizontal-spacing | imp | 0px | <len+> | border_spacing_x
+-webkit-border-image | | none | @border-image | -
+-webkit-border-vertical-spacing | imp | 0px | <len+> | border_spacing_y
+-webkit-box-align | | stretch | stretch start end center baseline |
+-webkit-box-decoration-break | | slice | slice clone | -
+-webkit-box-direction | | normal | normal reverse | webkit_box_reverse=reverse
+-webkit-box-flex | | 0 | <num> |
+-webkit-box-ordinal-group | | 1 | <int1> | -
+-webkit-box-orient | | horizontal | horizontal vertical inline-axis block-axis | webkit_box_orient_vertical=vertical/block-axis
+-webkit-box-pack | | start | start center end justify | webkit_box_pack=start,center,end,justify
+-webkit-box-reflect | | none | @box-reflect | -
+-webkit-font-smoothing | ih | auto | auto none antialiased subpixel-antialiased | -
+-webkit-line-break | i | auto | auto loose normal strict after-white-space | -
+-webkit-line-clamp | | none | none <int1> | @
+-webkit-locale | i | auto | auto <string> | @
+-webkit-mask-box-image-outset | mp | 0 | @image-outset | -
+-webkit-mask-box-image-repeat | | stretch | @image-repeat | -
+-webkit-mask-box-image-slice | mp | 0 fill | @image-slice | -
+-webkit-mask-box-image-source | mp | none | none <url> <image> | -
+-webkit-mask-box-image-width | mp | auto | @image-width | -
+-webkit-mask-position-x | m | 0% | # @position-x | -
+-webkit-mask-position-y | m | 0% | # @position-y | -
+-webkit-perspective-origin-x | | 50% | @position-x | -
+-webkit-perspective-origin-y | | 50% | @position-y | -
+-webkit-rtl-ordering | i | logical | logical visual | -
+-webkit-ruby-position | i | before | before after | -
+-webkit-tap-highlight-color | i | rgba(0, 0, 0, 0.18) | <color> | -
+-webkit-text-combine | i | none | none horizontal | -
+-webkit-text-decorations-in-effect | i | none | @decoration-line | -
+-webkit-text-fill-color | i | currentcolor | <color> | text_fill_color
+-webkit-text-orientation | ix | vertical-right | vertical-right upright mixed sideways sideways-right | -
+-webkit-text-security | i | none | none disc circle square | text_security=none,disc,circle,square
+-webkit-text-stroke-color | imp | currentcolor | <color> | text_stroke_color
+-webkit-text-stroke-width | i | 0px | @line-width | text_stroke_width
+-webkit-transform-origin-x | | 50% | @position-x | -
+-webkit-transform-origin-y | | 50% | @position-y | -
+-webkit-transform-origin-z | | 0px | <len> | -
+-webkit-user-drag | | auto | auto element none | -
+-webkit-user-modify | i | read-only | read-only read-write read-write-plaintext-only | -
+-webkit-writing-mode | ix | horizontal-tb | horizontal-tb vertical-rl vertical-lr | -

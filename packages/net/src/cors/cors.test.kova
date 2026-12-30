@@ -1,0 +1,47 @@
+import net::headers
+import std::testing
+
+fn lines(name: String, value: String) headers::Headers {
+    var out: headers::Headers = headers::Headers.new()
+    out->add(name, value)
+    return out
+}
+
+test "who may read" {
+    let page: String = "https://a.test"
+    testing::expect(refusal(lines("Access-Control-Allow-Origin", "*"), page, false, false) == null)
+    testing::expect(refusal(lines("Access-Control-Allow-Origin", "*"), page, true, false) != null)
+    testing::expect(refusal(lines("Access-Control-Allow-Origin", page), page, false, false) == null)
+    var both: headers::Headers = lines("Access-Control-Allow-Origin", page)
+    testing::expect((refusal(both, page, true, false) ?? "").contains("is '' which must be 'true'"))
+    both->add("Access-Control-Allow-Credentials", "true")
+    testing::expect(refusal(both, page, true, false) == null)
+    let other: String = (
+        refusal(lines("Access-Control-Allow-Origin", "https://b.test"), page, false, false) ?? ""
+    )
+    testing::expect(other.contains("not equal to the supplied origin"))
+}
+
+test "simple requests" {
+    testing::expect(is_simple_method("POST") && !is_simple_method("PUT"))
+    testing::expect(is_simple_header("Content-Type", "text/plain;charset=UTF-8"))
+    testing::expect(
+        !is_simple_header("content-type", "application/json") && !is_simple_header("x-a", "1"),
+    )
+    var list: headers::Headers = lines("X-B", "1")
+    list->add("Accept", "*/*")
+    list->add("Content-Type", "application/json")
+    testing::expect(joined(unsafe_headers(list)) == "content-type,x-b")
+}
+
+test "headers that script reads" {
+    var answer: headers::Headers = lines("Content-Type", "text/html")
+    answer->add("X-A", "1")
+    answer->add("X-B", "2")
+    answer->add("Set-Cookie", "s=1")
+    answer->add("Access-Control-Expose-Headers", "x-a")
+    testing::expect(readable(answer, Tainting.Basic, false).len() == 4)
+    let seen: headers::Headers = readable(answer, Tainting.Cors, false)
+    testing::expect(seen.len() == 2 && seen.has("x-a") && !seen.has("x-b"))
+    testing::expect(readable(answer, Tainting.Opaque, false).len() == 0)
+}

@@ -1,0 +1,16 @@
+about:blank#a by the page	about:blank#a origin 
+about:blank#a by replace	about:blank#a origin 
+about:blank#a by a function of the frame	about:blank#a none 
+about:blank#a by a timer of the frame	about:blank#a none 
+srcdoc by the page	about:srcdoc origin 
+fragment by the page	blob#z page long
+javascript by the page	blob page <p>truewith</p>
+relative by the page	about:blank#rel origin
+relative by a function of the frame	about:blank#rel none
+relative by a timer of the frame	about:blank none
+srcdoc	origin
+src of srcdoc	origin
+src of blank	none
+blank with a policy	none
+srcdoc with a policy	page
+no address	http://localhost:5200/dir/page?a#b

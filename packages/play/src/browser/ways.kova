@@ -1,0 +1,117 @@
+import net
+import net::bodies
+import net::ws
+import std
+import web
+
+// What leaves the browser: words for the test realm, errands for the loop's tasks, events for the
+// pages. One of it, beside the contexts, so that a context can write to it while it is being
+// changed.
+
+pub enum Errand {
+    // `Pool.run_request`
+    Send {
+        request: net::Request,
+        stop: std::Stop,
+    },
+    // `Pool.run_socket`
+    OpenSocket {
+        request: net::Request,
+        protocols: List<String>,
+        stop: std::Stop,
+    },
+    SendMessage {
+        wire: u64,
+        message: ws::Message,
+    },
+    CloseSocket {
+        wire: u64,
+        code: u16,
+        reason: String,
+    },
+}
+
+// Whose the events of the pool are.
+enum Wire {
+    Flight {
+        context: u32,
+        id: u32,
+    },
+    Socket {
+        context: u32,
+        id: u32,
+    },
+    Call {
+        id: u32,
+    },
+}
+
+// Something for a page's next turn.
+struct Delivery {
+    page: u32,
+    event: web::IoEvent,
+    // The request that got the answer at last, when redirects made others of the page's own.
+    record: u32 = 0,
+}
+
+pub struct Ways {
+    pub out: List<Out>,
+    pub errands: List<Errand>,
+    wires: Map<u64, Wire>,
+    next_wire: u64,
+    deliveries: List<Delivery>,
+    // Milliseconds since 1970.
+    pub now: f64,
+    // What the clock of `os::monotonic_ms` lacks to be that; null where time is made up.
+    pub lag: ?f64,
+    // Bodies that any context of this process may take instead of having them sent again.
+    pub bodies: bodies::Bodies,
+    pub journal: Journal,
+}
+
+pub fn Ways.new() Ways {
+    return Ways{
+        out: List<Out>.new(),
+        errands: List<Errand>.new(),
+        wires: Map<u64, Wire>.new(),
+        next_wire: 1,
+        deliveries: List<Delivery>.new(),
+        now: 0,
+        lag: null,
+        bodies: bodies::Bodies.new(0),
+        journal: Journal.new(null),
+    }
+}
+
+fn (w: mut Ways)->say(name: String, target: u64, data: own Data) {
+    w.out->push(Out.Event{ name: name.clone(), target: target, data: own data })
+}
+
+pub fn (w: mut Ways)->settle(id: u32, data: own Data) {
+    if id != 0 {
+        w.out->push(Out.Settled{ id: id, data: own data })
+    }
+}
+
+pub fn (w: mut Ways)->fail(id: u32, failure: own Failure) {
+    if id != 0 {
+        w.out->push(Out.Failed{ id: id, failure: own failure })
+    }
+}
+
+// A number for the pool that no other context has.
+fn (w: mut Ways)->add_wire(whose: Wire) u64 {
+    let wire: u64 = w.next_wire
+    w.next_wire += 1
+    w.wires->put(wire, whose)
+    return wire
+}
+
+fn (w: mut Ways)->drop_wire(wire: u64) {
+    if w.wires->remove(wire) == null {}
+    w.bodies->drop(wire)
+}
+
+fn (w: mut Ways)->deliver(page: u32, event: own web::IoEvent) {
+    w.deliveries->push(Delivery{ page: page, event: own event, .. })
+}

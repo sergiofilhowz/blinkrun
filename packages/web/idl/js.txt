@@ -1,0 +1,35 @@
+# file.js: the interfaces that lib/file.js defines
+sheets.js:
+shape.js:
+audio.js: BaseAudioContext AudioContext OfflineAudioContext OfflineAudioCompletionEvent AudioProcessingEvent AudioListener AudioWorklet AudioParam AudioBuffer AudioNode AudioScheduledSourceNode OscillatorNode AudioBufferSourceNode ConstantSourceNode AudioDestinationNode GainNode DelayNode StereoPannerNode DynamicsCompressorNode BiquadFilterNode IIRFilterNode ConvolverNode WaveShaperNode ChannelMergerNode ChannelSplitterNode PannerNode AnalyserNode ScriptProcessorNode MediaElementAudioSourceNode MediaStreamAudioSourceNode MediaStreamAudioDestinationNode AudioWorkletNode PeriodicWave
+audio_nodes.js:
+audio_params.js:
+media_session.js: MediaMetadata MediaSession RemotePlayback PictureInPictureWindow PictureInPictureEvent VideoPlaybackQuality MediaCapabilities
+device.js: NavigatorUAData VirtualKeyboard BeforeInstallPromptEvent DeviceMotionEvent DeviceMotionEventAcceleration DeviceMotionEventRotationRate DeviceOrientationEvent BatteryManager
+media_streams.js: MediaStreamTrack CanvasCaptureMediaStreamTrack MediaStream MediaStreamTrackEvent MediaDevices
+webgl.js: WebGLObject WebGLBuffer WebGLFramebuffer WebGLProgram WebGLQuery WebGLRenderbuffer WebGLSampler WebGLShader WebGLSync WebGLTexture WebGLTransformFeedback WebGLVertexArrayObject WebGLUniformLocation WebGLActiveInfo WebGLShaderPrecisionFormat WebGLContextEvent WebGLRenderingContext WebGL2RenderingContext
+webgl_actions.js:
+webgl_programs.js:
+webgl_shaders.js:
+webgl_state.js:
+webgl_tables.js:
+webgl_textures.js:
+streams.js: ReadableStream ReadableStreamDefaultReader ReadableStreamDefaultController
+streams_bytes.js: ReadableByteStreamController ReadableStreamBYOBReader ReadableStreamBYOBRequest
+streams_writable.js: WritableStream WritableStreamDefaultWriter WritableStreamDefaultController
+streams_transform.js: TransformStream TransformStreamDefaultController CountQueuingStrategy ByteLengthQueuingStrategy
+streams_codecs.js:
+streams_transfer.js:
+url_pattern.js: URLPattern
+url_pattern_parts.js:
+files.js: FileSystemHandle FileSystemFileHandle FileSystemDirectoryHandle FileSystemObserver
+files_open.js: FileSystemWritableFileStream FileSystemSyncAccessHandle
+far.js:
+trusted_types.js: TrustedHTML TrustedScript TrustedScriptURL TrustedTypePolicy TrustedTypePolicyFactory
+svg.js: SVGLength SVGLengthList SVGNumber SVGNumberList SVGPoint SVGPointList SVGMatrix SVGRect SVGTransform SVGTransformList SVGStringList SVGAngle SVGPreserveAspectRatio SVGUnitTypes SVGAnimatedLength SVGAnimatedLengthList SVGAnimatedNumber SVGAnimatedNumberList SVGAnimatedInteger SVGAnimatedBoolean SVGAnimatedString SVGAnimatedEnumeration SVGAnimatedAngle SVGAnimatedRect SVGAnimatedPreserveAspectRatio SVGAnimatedTransformList
+svg_values.js:
+svg_lists.js:
+# file.js members of: interfaces whose members the file gives when nobody wrote them in Kova: its `memberOf("Interface.member Type")`
+svg.js members of: SVG*
+view_transitions.js: ViewTransition ViewTransitionTypeSet
+geolocation.js: GeolocationCoordinates GeolocationPosition GeolocationPositionError

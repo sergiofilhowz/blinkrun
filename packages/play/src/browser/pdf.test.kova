@@ -1,0 +1,39 @@
+import std::testing
+
+test "a sheet's picture is no larger than what is on it" {
+    // 6 wide, 5 high, with two dots.
+    var pixels = List<u32>.new()
+    for _ in 0..<30 {
+        pixels->push(WHITE)
+    }
+    let empty: Part = inked_part(pixels, 6)
+    testing::expect(empty.width == 1 && empty.height == 1)
+    testing::expect(empty.of(pixels, 6) == [WHITE])
+    pixels[1 * 6 + 4] = 0xFF00_00FF
+    pixels[3 * 6 + 2] = 0xFF00_FF00
+    let part: Part = inked_part(pixels, 6)
+    testing::expect(part.left == 2 && part.top == 1 && part.width == 3 && part.height == 3)
+    let cut: [_]u32 = [WHITE, WHITE, 0xFF00_00FF, WHITE, WHITE, WHITE, 0xFF00_FF00, WHITE, WHITE]
+    testing::expect(part.of(pixels, 6) == cut)
+    // In the first and the last column and row too.
+    pixels[0] = 0
+    pixels[29] = 0
+    let whole: Part = inked_part(pixels, 6)
+    testing::expect(whole.left == 0 && whole.top == 0 && whole.width == 6 && whole.height == 5)
+    testing::expect(whole.of(pixels, 6) == pixels)
+}
+
+test "plain areas are kept as they are, photos as a JPEG" {
+    let part = Part{ width: 100, height: 100, .. }
+    var plain = List<u32>.new()
+    var photo = List<u32>.new()
+    var noise: u32 = 1
+    for i in 0..<10_000 {
+        plain->push(0xFF00_0000 | u32(i % 100))
+        noise = noise *% 69069 +% 1
+        photo->push(0xFF00_0000 | (noise >> 8))
+    }
+    testing::expect(packed_image(plain, part).filter == "FlateDecode")
+    let jpeg: Packed = packed_image(photo, part)
+    testing::expect(jpeg.filter == "DCTDecode" && jpeg.bytes[0] == 0xFF && jpeg.bytes[1] == 0xD8)
+}

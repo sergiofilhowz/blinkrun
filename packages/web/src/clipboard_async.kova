@@ -1,0 +1,497 @@
+import charset
+import dom
+import gfx
+import jsvm
+import net::mime
+
+// `navigator.clipboard` and `ClipboardItem`. Reading and writing need the permissions
+// `clipboard-read` and `clipboard-write`, which a test grants its context; without them the
+// promises are rejected as Chromium does when nobody can be asked.
+
+pub struct ClipState {
+    // The types as the page wrote them.
+    pub kinds: List<String>,
+    // An array with a promise for each of a text or a `Blob`.
+    pub values: jsvm::Value,
+    // Made by `read()`, not by a page.
+    pub was_read: bool = false,
+}
+
+// What `then_native` calls when the data of an item is there, or won't come.
+const INTERNAL_CLIP_WRITTEN: u32 = INTERNAL_INPUT
+
+const INTERNAL_CLIP_REFUSED: u32 = 1001
+
+const INTERNAL_CLIP_READ: u32 = 1002
+
+const TEXT_KIND: String = "text/plain"
+
+const HTML_KIND: String = "text/html"
+
+const SVG_KIND: String = "image/svg+xml"
+
+// Before the types that a page makes up.
+const WEB_PREFIX: String = "web "
+
+const MOST_WEB_KINDS: usize = 100
+
+pub fn (p: mut Page)->navigator_clipboard(vm: mut jsvm::Vm) jsvm::Value {
+    return p->single(mut vm, CLASS_CLIPBOARD)
+}
+
+fn (p: mut Page)->check_clipboard(vm: mut jsvm::Vm, writes: bool, where: u32) !jsvm::Thrown {
+    if writes && !p.is_permitted("clipboard-write") {
+        return p->fail(mut vm, where, "NotAllowedError", "Write permission denied.")
+    }
+    if !writes && !p.is_permitted("clipboard-read") {
+        return p->fail(mut vm, where, "NotAllowedError", "Read permission denied.")
+    }
+}
+
+// ---- text ------------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->clipboard_read_text(vm: mut jsvm::Vm, where: u32) jsvm::Value!jsvm::Thrown {
+    try p->check_clipboard(mut vm, false, where)
+    return p->promise_soon(mut vm, vm->string(p.clipboard_entry(TEXT_KIND) ?? ""))
+}
+
+pub fn (p: mut Page)->clipboard_write_text(
+    vm: mut jsvm::Vm,
+    data: String,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    try p->check_clipboard(mut vm, true, where)
+    var out = List<ClipboardEntry>.new()
+    out->push(ClipboardEntry{ kind: TEXT_KIND.clone(), text: data.clone(), .. })
+    p->fill_clipboard(own out)
+    return p->promise_soon(mut vm, jsvm::UNDEFINED)
+}
+
+// ---- items -------------------------------------------------------------------------------------------------------------------------
+
+fn can_be_written(kind: String) bool {
+    match kind {
+        "text/plain", "text/html", "image/png", "image/svg+xml" => return true
+        _ => {
+            if !kind.starts_with(WEB_PREFIX) {
+                return false
+            }
+            let made_up: ?mime::MimeType = mime::MimeType.parse(kind[WEB_PREFIX.len()..])
+            return made_up != null && made_up.parameters.len() == 0 && !kind.contains(";")
+        }
+    }
+}
+
+pub fn (_: Page).clipboard_item_supports(kind: String) bool {
+    return can_be_written(kind)
+}
+
+pub fn (p: mut Page)->new_clipboard_item(
+    vm: mut jsvm::Vm,
+    items: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    if !items.is_object() {
+        return p->fail_type(mut vm, where, "Only objects can be converted to record<K,V> types")
+    }
+    var kinds = List<String>.new()
+    let values: jsvm::Value = vm->array([])
+    for key in try vm->own_keys(mut p, items) {
+        let property: ?jsvm::Property = try vm->own_property(mut p, items, key)
+        if property == null || (property.attributes & jsvm::ENUMERABLE) == 0 {
+            continue
+        }
+        let name: jsvm::Value = vm->key_value(key)
+        kinds->push(try p->value_text(mut vm, name, where))
+        let value: jsvm::Value = try vm->get(mut p, items, key)
+        let promise: jsvm::Value = try vm->promise_of(mut p, value)
+        vm->push_element(values, promise)
+    }
+    if kinds.len() == 0 {
+        return p->fail_type(mut vm, where, "Empty dictionary argument")
+    }
+    return p.input.clips->add(
+        CLASS_CLIPBOARD_ITEM,
+        ClipState{ kinds: own kinds, values: values, .. },
+    )
+}
+
+pub fn (p: mut Page)->wrap_clipboard_item(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.input.clips->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_clipboard_item(handle: u32) {
+    p.input.clips->remove(handle)
+}
+
+pub fn (p: Page).mark_clips(marker: mut jsvm::Marker) {
+    for handle in p.input.clips.handles() {
+        if marker.is_marked(p.input.clips.object(handle)) {
+            marker->mark(p.input.clips.at(handle).values)
+        }
+    }
+}
+
+pub fn (p: Page).clipboard_item_types(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    let out: jsvm::Value = vm->array([])
+    for kind in p.input.clips.at(this).kinds {
+        let name: jsvm::Value = vm->string(kind)
+        vm->push_element(out, name)
+    }
+    vm->close(out, true)
+    return out
+}
+
+pub fn (p: mut Page)->clipboard_item_get_type(
+    vm: mut jsvm::Vm,
+    this: u32,
+    kind: String,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    let at: ?usize = p.input.clips.at(this).kinds.index_of(kind)
+    if at == null {
+        return p->fail(mut vm, where, "NotFoundError", "The type was not found")
+    }
+    let source: jsvm::Value = vm.element(p.input.clips.at(this).values, u32(at))
+    let result: jsvm::Value = vm->promise()
+    let name: jsvm::Value = vm->string(kind)
+    let data: jsvm::Value = vm->array([result, name])
+    try vm->then_native(
+        mut p,
+        source,
+        internal_id(INTERNAL_CLIP_READ),
+        internal_id(INTERNAL_CLIP_REFUSED),
+        data,
+    )
+    return result
+}
+
+// A text is given as a `Blob` of the type it stands under.
+fn (p: mut Page)->hand_clip_type(vm: mut jsvm::Vm, args: jsvm::Args) !jsvm::Thrown {
+    let value: jsvm::Value = vm.arg(args, 0)
+    let data: jsvm::Value = vm.arg(args, 1)
+    let result: jsvm::Value = vm.element(data, 0)
+    if p.blob_of(vm, value) != 0 {
+        try vm->resolve(mut p, result, value)
+        return
+    }
+    let text: String = try vm->to_text(mut p, value)
+    let kind: String = vm.text(vm.element(data, 1)).clone()
+    let blob: u32 = p->add_blob(BlobState{ bytes: text.bytes().clone(), mime: own kind, .. })
+    let object: jsvm::Value = p->wrap_blob(mut vm, blob)
+    try vm->resolve(mut p, result, object)
+}
+
+// ---- write -------------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->clipboard_write(
+    vm: mut jsvm::Vm,
+    data: jsvm::Value,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    let items: List<u32> = try p->value_objects(
+        mut vm,
+        data,
+        CLASS_CLIPBOARD_ITEM,
+        CLASS_CLIPBOARD_ITEM,
+        where,
+    )
+    if items.len() == 0 {
+        return p->promise_soon(mut vm, jsvm::UNDEFINED)
+    }
+    try p->check_clipboard(mut vm, true, where)
+    if items.len() > 1 {
+        return p->fail(
+            mut vm,
+            where,
+            "NotAllowedError",
+            "Support for multiple ClipboardItems is not implemented.",
+        )
+    }
+    var made_up: usize = 0
+    for kind in p.input.clips.at(items[0]).kinds.clone() {
+        if !can_be_written(kind) {
+            return p->fail(mut vm, where, "NotAllowedError", "Type ${kind} not supported on write.")
+        }
+        if kind.starts_with(WEB_PREFIX) {
+            made_up += 1
+        }
+    }
+    if made_up > MOST_WEB_KINDS {
+        return p->fail(
+            mut vm,
+            where,
+            "NotAllowedError",
+            "Number of custom formats exceeds the max limit which is set to ${MOST_WEB_KINDS}.",
+        )
+    }
+    let result: jsvm::Value = vm->promise()
+    let object: jsvm::Value = p->wrap_clipboard_item(mut vm, items[0])
+    let done: jsvm::Value = vm->array([])
+    try p->await_clip(mut vm, vm->array([result, object, done, jsvm::Value.count(usize(where))]))
+    return result
+}
+
+// Waits for the next type of an item that is being written:
+// `[promise, item, what came so far, place]`.
+fn (p: mut Page)->await_clip(vm: mut jsvm::Vm, data: jsvm::Value) !jsvm::Thrown {
+    let item: u32 = p.clip_of(vm, vm.element(data, 1))
+    let count: u32 = vm.packed_length(vm.element(data, 2)) ?? 0
+    try vm->then_native(
+        mut p,
+        vm.element(p.input.clips.at(item).values, count),
+        internal_id(INTERNAL_CLIP_WRITTEN),
+        internal_id(INTERNAL_CLIP_REFUSED),
+        data,
+    )
+}
+
+fn (p: Page).clip_of(vm: jsvm::Vm, value: jsvm::Value) u32 {
+    return p.handle_of(vm, value, CLASS_CLIPBOARD_ITEM, CLASS_CLIPBOARD_ITEM)
+}
+
+fn (p: mut Page)->take_clip(vm: mut jsvm::Vm, args: jsvm::Args) !jsvm::Thrown {
+    let data: jsvm::Value = vm.arg(args, 1)
+    let done: jsvm::Value = vm.element(data, 2)
+    let item: u32 = p.clip_of(vm, vm.element(data, 1))
+    vm->push_element(done, vm.arg(args, 0))
+    let count: u32 = vm.packed_length(done) ?? 0
+    if usize(count) < p.input.clips.at(item).kinds.len() {
+        try p->await_clip(mut vm, data)
+        return
+    }
+    let where: u32 = try vm->to_uint32(mut p, vm.element(data, 3))
+    let result: jsvm::Value = vm.element(data, 0)
+    let entries: List<ClipboardEntry>!jsvm::Thrown = p->clip_entries(mut vm, item, done, where)
+    if entries.error != null {
+        if entries.error == jsvm::Thrown.Exception {
+            try vm->reject(mut p, result, vm->take_exception())
+            return
+        }
+        return entries.error
+    }
+    p->fill_clipboard(own entries)
+    p->post(STEP_SETTLE, 0, 0, vm->array([result, jsvm::UNDEFINED]))
+}
+
+fn (p: mut Page)->clip_entries(
+    vm: mut jsvm::Vm,
+    item: u32,
+    values: jsvm::Value,
+    where: u32,
+) List<ClipboardEntry>!jsvm::Thrown {
+    var out = List<ClipboardEntry>.new()
+    for i in 0..<p.input.clips.at(item).kinds.len() {
+        let kind: String = p.input.clips.at(item).kinds[i].clone()
+        let value: jsvm::Value = vm.element(values, u32(i))
+        let blob: u32 = p.blob_of(vm, value)
+        var entry = ClipboardEntry{ kind: kind.clone(), .. }
+        if blob == 0 {
+            entry.text = try vm->to_text(mut p, value)
+        } else {
+            let given: String = p.data.blobs.at(blob).mime.clone()
+            if given != kind && "${WEB_PREFIX}${given}" != kind {
+                return p->fail(
+                    mut vm,
+                    where,
+                    "NotAllowedError",
+                    "Type ${kind} does not match the blob's type ${given}",
+                )
+            }
+            if entry.is_image() {
+                entry.bytes = p.data.blobs.at(blob).bytes.clone()
+            } else {
+                entry.text = charset::decode(charset::UTF_8, p.data.blobs.at(blob).bytes)
+            }
+        }
+        if entry.is_image() && gfx::decode(entry.bytes) == null {
+            return p->fail(
+                mut vm,
+                where,
+                "DataError",
+                "Failed to read or decode ClipboardItemData for type ${kind}.",
+            )
+        }
+        if kind == HTML_KIND {
+            // As a whole document, with all that is in it: who reads it takes away what would run.
+            let whole: u32 = p->dom_parser_parse_from_string(mut vm, entry.text, HTML_KIND)
+            entry.text = p->element_inner_html(whole)
+        } else if kind == SVG_KIND {
+            entry.text = p->clean_markup(mut vm, entry.text)
+        }
+        out->push(own entry)
+    }
+    // As readers find it.
+    var sorted = List<ClipboardEntry>.new()
+    for rank in 0..<5 {
+        for entry in out {
+            if rank_of(entry.kind) == rank {
+                sorted->push(entry.clone())
+            }
+        }
+    }
+    return sorted
+}
+
+fn rank_of(kind: String) usize {
+    match kind {
+        TEXT_KIND => return 1
+        HTML_KIND => return 2
+        SVG_KIND => return 3
+        "image/png" => return 4
+        _ => return 0
+    }
+}
+
+// Markup without what would run. It is read in a document of its own, where no picture is loaded.
+fn (p: mut Page)->clean_markup(vm: mut jsvm::Vm, text: String) String {
+    let whole: u32 = p->dom_parser_parse_from_string(mut vm, text, HTML_KIND)
+    let body: u32 = p.document_body(whole)
+    p->disarm(body)
+    return p->element_inner_html(body)
+}
+
+// ---- read ------------------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->clipboard_read(
+    vm: mut jsvm::Vm,
+    options: jsvm::Value,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    let asked: ClipboardReadOptions = try p->read_clipboard_read_options(mut vm, options, where)
+    let as_written: List<String> = try p->asked_texts(
+        mut vm,
+        asked.unsanitized,
+        in_field(where, "ClipboardReadOptions", "unsanitized"),
+    )
+    if as_written.len() > 1 {
+        return p->fail(
+            mut vm,
+            where,
+            "NotAllowedError",
+            "Reading multiple unsanitized formats is not supported.",
+        )
+    }
+    if as_written.len() == 1 && as_written[0] != HTML_KIND {
+        return p->fail(
+            mut vm,
+            where,
+            "NotAllowedError",
+            "The unsanitized type ${as_written[0]} is not supported.",
+        )
+    }
+    try p->check_clipboard(mut vm, false, where)
+    var kinds = List<String>.new()
+    let values: jsvm::Value = vm->array([])
+    for i in 0..<p.shared.clipboard.len() {
+        let entry: ClipboardEntry = p.shared.clipboard[i].clone()
+        if !entry.is_readable() {
+            continue
+        }
+        var state = BlobState{ mime: entry.kind.clone(), .. }
+        if entry.is_image() {
+            state.bytes = entry.bytes.clone()
+        } else if entry.kind == HTML_KIND && as_written.len() == 0 {
+            state.bytes = p->clean_markup(mut vm, entry.text).bytes().clone()
+        } else {
+            state.bytes = entry.text.bytes().clone()
+        }
+        let blob: u32 = p->add_blob(own state)
+        let object: jsvm::Value = p->wrap_blob(mut vm, blob)
+        let promise: jsvm::Value = try vm->promise_of(mut p, object)
+        kinds->push(entry.kind.clone())
+        vm->push_element(values, promise)
+    }
+    let item: u32 = p.input.clips->add(
+        CLASS_CLIPBOARD_ITEM,
+        ClipState{ kinds: own kinds, values: values, was_read: true },
+    )
+    let object: jsvm::Value = p->wrap_clipboard_item(mut vm, item)
+    return p->promise_soon(mut vm, vm->array([object]))
+}
+
+// Whether `read()` tells of it.
+fn (e: ClipboardEntry).is_readable() bool {
+    if e.text == "" && !e.is_image() && !e.kind.starts_with(WEB_PREFIX) {
+        return false
+    }
+    return can_be_written(e.kind)
+}
+
+// ---- `clipboardchange` ------------------------------------------------------------------------------------------------------------
+
+// Everything that anybody copies comes through here.
+fn (p: mut Page)->fill_clipboard(entries: own List<ClipboardEntry>) {
+    p.shared.clipboard = own entries
+    p.shared.clipboard_turn += 1
+    if p.listeners.find(Target{ class: CLASS_CLIPBOARD, handle: 1 }) != 0 {
+        p->post(STEP_CLIPBOARD, p.shared.clipboard_turn, 0, jsvm::UNDEFINED)
+    }
+}
+
+// Only the page that changed it hears of it: others of the context would when they get the focus,
+// which none here loses.
+fn (p: mut Page)->tell_clipboard(vm: mut jsvm::Vm, turn: u32) {
+    var kinds = List<jsvm::Value>.new()
+    for entry in p.shared.clipboard {
+        if entry.is_readable() {
+            kinds->push(vm->string(entry.kind))
+        }
+    }
+    let e: u32 = p->make_event(
+        CLASS_CLIPBOARD_CHANGE_EVENT,
+        p.input.names.clipboardchange,
+        EVENT_PLAIN,
+    )
+    let types: jsvm::Value = frozen_array(mut vm, kinds)
+    let change: jsvm::Value = vm->bigint_from_u64(u64(turn))
+    let event: mut EventState = mut p.dom_events->at(e)
+    event.trusted = true
+    event.value = types
+    event.value2 = change
+    p->dispatch(mut vm, e, Target{ class: CLASS_CLIPBOARD, handle: 1 })
+}
+
+pub fn (p: mut Page)->new_clipboard_change_event(
+    vm: mut jsvm::Vm,
+    kind: dom::Atom,
+    init: ClipboardChangeEventInit,
+    where: u32,
+) u32!jsvm::Thrown {
+    var kinds = List<jsvm::Value>.new()
+    for one in try p->asked_texts(mut vm, init.types, where) {
+        kinds->push(vm->string(one))
+    }
+    let types: jsvm::Value = frozen_array(mut vm, kinds)
+    let change: jsvm::Value
+    if init.change_id.is_undefined() {
+        change = vm->bigint_from_u64(0)
+    } else {
+        change = try vm->to_bigint(mut p, init.change_id)
+    }
+    let e: u32 = p->make_event(
+        CLASS_CLIPBOARD_CHANGE_EVENT,
+        kind,
+        event_flags(init.bubbles, init.cancelable, init.composed),
+    )
+    let event: mut EventState = mut p.dom_events->at(e)
+    event.value = types
+    event.value2 = change
+    return e
+}
+
+// The texts of a sequence that a dictionary may have.
+fn (p: mut Page)->asked_texts(
+    vm: mut jsvm::Vm,
+    given: jsvm::Value,
+    where: u32,
+) List<String>!jsvm::Thrown {
+    var out = List<String>.new()
+    if given.is_undefined() {
+        return out
+    }
+    for one in try p->value_list(mut vm, given, where) {
+        out->push(try p->value_text(mut vm, one, where))
+    }
+    return out
+}

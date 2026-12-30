@@ -1,0 +1,134 @@
+import css
+import dom
+import dom::html
+import dom::names
+import std
+import std::fs
+import std::stdout
+import std::time
+
+// Measures the engine on a page and a sheet: reading the sheet, a first and a repeated pass over
+// all elements, and what a change of one class, of one state and of one text costs. Build it with
+// `--release`.
+//
+// Usage: bench <page.html> <sheet.css> [first]
+
+fn main(args: []String, io: std::Io) u8!std::IoError {
+    if args.len() < 3 {
+        try stdout::print("usage: bench <page.html> <sheet.css> [first]\n", io)
+        return 2
+    }
+    var page_file = try fs::FileReader.open(args[1], io)
+    let page: String = try page_file->read_all(64_000_000, io)
+    var sheet_file = try fs::FileReader.open(args[2], io)
+    let text: String = try sheet_file->read_all(64_000_000, io)
+    let rounds: u32 = 40
+    var d: dom::Dom = dom::Dom.new()
+    let document: dom::NodeId = d->create_document(true)
+    var from: std::Instant = time::monotonic(io)
+    html::parse(mut d, document, page, true)
+    var out = ""
+    line(mut out, "read the page", time::monotonic(io) - from, 1)
+    var states: css::NodeStates = css::NodeStates.new()
+    let environment: css::Environment = css::Environment.desktop(1280.0, 720.0, 1.0)
+
+    var total: std::Duration = 0ms
+    var elements: u32 = 0
+    var index: std::Duration = 0ms
+    var first: std::Duration = 0ms
+    var again: std::Duration = 0ms
+    var one: std::Duration = 0ms
+    var hover: std::Duration = 0ms
+    var typed: std::Duration = 0ms
+    var added: std::Duration = 0ms
+    var styles: usize = 0
+    for round in 0..<rounds {
+        var e: css::StyleEngine = css::StyleEngine.new(document, environment)
+        from = time::monotonic(io)
+        let sheet: u32 = e->add_sheet(mut d.atoms, text, "", "", false)
+        total = total + (time::monotonic(io) - from)
+        // An update of an empty document makes the index.
+        let empty: dom::NodeId = d->create_document(true)
+        e.document = empty
+        e->set_sheets(d, document, List<u32>.from([sheet]))
+        from = time::monotonic(io)
+        e->update(mut d, mut states)
+        index = index + (time::monotonic(io) - from)
+        e.document = document
+        from = time::monotonic(io)
+        e->update(mut d, mut states)
+        first = first + (time::monotonic(io) - from)
+        // Every element is matched again, and finds its style made.
+        from = time::monotonic(io)
+        e->style_again()
+        e->update(mut d, mut states)
+        again = again + (time::monotonic(io) - from)
+        styles = e.styles.len()
+        if args.len() > 3 {
+            continue
+        }
+
+        var changed = List<dom::NodeId>.new()
+        var node: dom::NodeId = document
+        elements = 0
+        for {
+            node = d.next_in_tree(node, document)
+            if node == 0 {
+                break
+            }
+            if d.is_element(node) {
+                elements += 1
+                if elements % 97 == round {
+                    changed->push(node)
+                }
+            }
+        }
+        for at in changed {
+            let was: String = (d.attribute(at, names::CLASS) ?? "").clone()
+            d->set_attribute(at, names::CLASS, "${was} bg-red-500 hidden")
+            from = time::monotonic(io)
+            e->update(mut d, mut states)
+            one = one + (time::monotonic(io) - from)
+            d->set_attribute(at, names::CLASS, was.clone())
+            e->update(mut d, mut states)
+            states->set(at, css::STATE_HOVER, true)
+            from = time::monotonic(io)
+            e->update(mut d, mut states)
+            hover = hover + (time::monotonic(io) - from)
+            states->set(at, css::STATE_HOVER, false)
+            e->update(mut d, mut states)
+            let made: dom::NodeId = d->create_element(document, dom::Namespace.Html, names::DIV)
+            d->append(at, made)
+            from = time::monotonic(io)
+            e->update(mut d, mut states)
+            added = added + (time::monotonic(io) - from)
+            d->remove(made)
+            let words: dom::NodeId = d->create_text(document, "x")
+            d->append(at, words)
+            from = time::monotonic(io)
+            e->update(mut d, mut states)
+            typed = typed + (time::monotonic(io) - from)
+            d->remove(words)
+            e->update(mut d, mut states)
+        }
+        e.changes->clear()
+        d.mutations->clear()
+    }
+    out->append("${elements} elements, ${styles} styles\n")
+    line(mut out, "read the sheet", total, rounds)
+    line(mut out, "the index", index, rounds)
+    line(mut out, "first pass", first, rounds)
+    line(mut out, "all elements again", again, rounds)
+    let times: u32 = rounds * (elements / 97)
+    line(mut out, "one class", one, times)
+    line(mut out, "one hover", hover, times)
+    line(mut out, "one element more", added, times)
+    line(mut out, "one text more", typed, times)
+    try stdout::print(out, io)
+    return 0
+}
+
+fn line(out: mut String, name: String, spent: std::Duration, times: u32) {
+    let each: f64 = f64(spent / 1us) / 1_000.0 / f64(times)
+    out->append("${name}: ${each} ms\n")
+}

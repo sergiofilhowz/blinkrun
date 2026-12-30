@@ -1,0 +1,25 @@
+<!doctype html>
+<style>
+  body { margin: 8px; font: 14px/20px Arial }
+  table { margin-bottom: 12px }
+  .c { border-collapse: collapse; border: 3px solid }
+  .c td { border: 1px solid; padding: 4px 6px }
+  .sticky { height: 90px; overflow: auto }
+  .sticky th { position: sticky; top: 0 }
+  .w { width: 420px }
+</style>
+<table class="w" id="auto"><thead><tr><th>Name<th>Size<th>Owner</thead>
+  <tbody><tr><td>A file with a rather long name that has to break<td>12 KB<td>someone
+  <tr><td rowspan=2>two rows<td colspan=2>two columns, and more words than fit in the ones above
+  <tr><td>x<td>y</tbody></table>
+<table class="c w"><caption>collapsed</caption><colgroup><col style="width:30%"><col><col style="width:60px"></colgroup>
+  <tr><td style="border-left:9px double">a<td>b<td>c<tr><td>d<td rowspan=2 style="border-bottom:5px solid">e<td>f<tr><td>g<td>h</table>
+<table style="table-layout:fixed;width:300px;border-spacing:10px 4px"><tr><td style="width:40px">fixed<td>incomprehensibilities<td style="width:50%">half</table>
+<table class="c" style="caption-side:bottom;direction:rtl"><caption>below</caption><tr><td>one<td>two<tr style="visibility:collapse"><td>gone<td>gone<tr><td colspan=2>three</table>
+<table style="height:160px"><tr style="height:25%"><td style="vertical-align:top">top<td>middle<td style="vertical-align:bottom">bottom
+  <tr><td style="vertical-align:baseline;font-size:24px">base<td style="vertical-align:baseline">line<td style="height:50%">half</table>
+<table><col style="visibility:collapse"><col><tr><td>hidden column<td>shown<tr><td colspan=2>over both columns</table>
+<div class="sticky"><table class="w"><thead><tr><th>Head<th>Two</thead><tr><td>1<td>2<tr><td>3<td>4<tr><td>5<td>6<tr><td>7<td>8<tr><td>9<td>10</table></div>
+<div style="display:table-cell">a cell alone</div><div style="display:table-row">a row alone</div>
+<div style="display:flex"><table style="flex:1"><tr><td>in a flex box</table><table style="width:min-content"><tr><td>as narrow as can be</table></div>
+<div style="display:inline-table;vertical-align:middle"><div style="display:table-caption">c</div>inline table</div> beside text

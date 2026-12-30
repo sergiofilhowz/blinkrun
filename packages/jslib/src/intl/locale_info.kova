@@ -1,0 +1,65 @@
+import jsvm
+import jslib::builtins
+import text::intl
+
+// What a locale's people use: calendars, time zones, the days of the week.
+
+const INFO_NAMES: [7]String = [
+    "getCalendars",
+    "getCollations",
+    "getHourCycles",
+    "getNumberingSystems",
+    "getTimeZones",
+    "getTextInfo",
+    "getWeekInfo",
+]
+
+fn install_locale_info(vm: mut Vm, p: Value) {
+    let id: u32 = vm->add_native(locale_info)
+    for i, name in INFO_NAMES {
+        let f: Value = vm->native_closure(id, name, 0, jsvm::Value.count(i))
+        builtins::hidden(mut vm, p, name, f)
+    }
+}
+
+fn locale_info(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let which: i32 = vm.function_data(vm.callee(args)).as_int()
+    let locale: intl::Locale = try this_locale(mut vm, mut host, args, INFO_NAMES[usize(which)])
+    match which {
+        0 => return text_array(mut vm, locale.calendars())
+        1 => return text_array(mut vm, locale.collations())
+        2 => return text_array(mut vm, locale.hour_cycles())
+        3 => return text_array(mut vm, locale.numbering_systems())
+        4 => {
+            let zones: ?List<String> = locale.time_zones()
+            if zones == null {
+                return jsvm::UNDEFINED
+            }
+            return text_array(mut vm, zones)
+        }
+        5 => {
+            let out: Value = vm->object()
+            let direction: String
+            if locale.is_from_right() {
+                direction = "rtl"
+            } else {
+                direction = "ltr"
+            }
+            let text: Value = vm->string(direction)
+            builtins::plain(mut vm, out, "direction", text)
+            return out
+        }
+        _ => {
+            let week: intl::WeekInfo = locale.week_info()
+            let out: Value = vm->object()
+            builtins::plain(mut vm, out, "firstDay", jsvm::Value.count(usize(week.first_day)))
+            var days = List<Value>.new()
+            for day in week.weekend {
+                days->push(jsvm::Value.count(usize(day)))
+            }
+            let weekend: Value = vm->array(days)
+            builtins::plain(mut vm, out, "weekend", weekend)
+            return out
+        }
+    }
+}

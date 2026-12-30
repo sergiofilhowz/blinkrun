@@ -1,0 +1,341 @@
+import std
+import std::regex
+import std::time
+
+// Every class of the tests in a device of its own, some at a time.
+
+pub struct Order {
+    pub app: String,
+    pub tests: String,
+    // "com.example.LoginTest", "LoginTest" or "com.example.LoginTest#addsOne"; none is all.
+    pub wanted: List<String>,
+    pub pattern: String = "",
+    // Files with a class or a test in each line; behind its name what one wants to say of it.
+    pub list_file: String = "",
+    pub known_file: String = "",
+    // For the runner, as `am instrument -e` takes them: a key, its value, the next key…
+    pub arguments: List<String>,
+    pub switches: List<String>,
+    pub output: String,
+    pub workers: usize,
+    // Seconds of a class's own work.
+    pub limit: u32 = 60,
+    pub screen: String = "",
+    pub locale: String = "",
+    pub font: String = "",
+    pub real_time: bool = false,
+    pub network: bool = false,
+    pub keeps_log: bool = false,
+    pub traces: String = "",
+}
+
+// A class to run, or a single test of it.
+struct Job {
+    class: String,
+    method: String,
+    declared: usize,
+}
+
+fn (j: Job).title() String {
+    if j.method == "" {
+        return j.class.clone()
+    }
+    return "${j.class}#${j.method}"
+}
+
+fn (o: Order).device(app: String, io: std::Io) Device!Failure {
+    var d: Device = try open_device(app, io)
+    d.screen = o.screen.clone()
+    d.locale = o.locale.clone()
+    d.font = o.font.clone()
+    d.jumps = !o.real_time
+    d.shares_net = o.network
+    if o.traces != "" {
+        try make_folder(o.traces, io)
+        d.traces = try absolute(o.traces, io)
+    }
+    d.switches = o.switches.clone()
+    return d
+}
+
+// The first word of each line that says something.
+fn first_words(file: String, io: std::Io) Set<String>!Failure {
+    var out = Set<String>.new()
+    if file == "" {
+        return out
+    }
+    for line in (try read_whole(file, io)).lines() {
+        for i, word in line.words() {
+            if i == 0 && !word.starts_with("#") {
+                out->add(word.clone())
+            }
+        }
+    }
+    return out
+}
+
+fn simple_name(class: String) String {
+    let at: ?std::Cut = class.cut_last(".")
+    if at == null {
+        return class.clone()
+    }
+    return at.after.clone()
+}
+
+fn is_named(class: String, names: Set<String>) bool {
+    return names.contains(class) || names.contains(simple_name(class))
+}
+
+// Asks the runner for its tests without running them.
+fn (o: Order).classes(d: Device, io: std::Io) List<Named>!Failure {
+    let file: String = "${o.output}/tests.txt"
+    var words = List<String>.from(["log", "true"])
+    for word in o.arguments {
+        words->push(word.clone())
+    }
+    var asked: Device = d.clone()
+    asked.jumps = true
+    let code: i64 = try asked.run(instrumentation(words), file, null, 120s, io)
+    let said: String = try read_whole(file, io)
+    let found: List<Named> = classes_in(said)
+    if found.len() == 0 {
+        return Failure{
+            message: "the APK names no tests (${end_text(code)}):\n${said[..<min_length(said.len(), 3000)].trim()}",
+        }
+    }
+    return found
+}
+
+fn (o: Order).jobs(all: []Named, io: std::Io) List<Job>!Failure {
+    let listed: Set<String> = try first_words(o.list_file, io)
+    let pattern: regex::Regex!regex::SyntaxError = regex::Regex.compile(o.pattern)
+    if pattern.error != null {
+        return Failure{ message: "--grep ${o.pattern}: ${pattern.error}" }
+    }
+    var out = List<Job>.new()
+    for class in all {
+        if o.list_file != "" && !is_named(class.class, listed) {
+            continue
+        }
+        if o.pattern != "" && !pattern.found_in(class.class) {
+            continue
+        }
+        if o.wanted.len() == 0 {
+            out->push(Job{ class: class.class.clone(), method: "", declared: class.count })
+        }
+        for wanted in o.wanted {
+            let parts: ?std::Cut = wanted.cut("#")
+            var name: String = wanted.clone()
+            var method = ""
+            var declared: usize = class.count
+            if parts != null {
+                name = parts.before.clone()
+                method = parts.after.clone()
+                declared = 1
+            }
+            if name == class.class || name == simple_name(class.class) {
+                out->push(Job{ class: class.class.clone(), method: own method, declared: declared })
+            }
+        }
+    }
+    return out
+}
+
+// The longest first, by the last round or else by how many tests there are.
+fn (o: Order).longest_first(jobs: mut List<Job>, io: std::Io) {
+    let past: Map<String, f64> = past_times(small_file("${o.output}/results.json", io))
+    var times = Map<String, f64>.new()
+    for job in jobs {
+        times->put(job.class.clone(), past.get(job.class) ?? (f64(job.declared) * 0.3))
+    }
+    jobs->sort_by(fn(a: Job, b: Job) bool {
+        return (times.get(a.class) ?? 0) > (times.get(b.class) ?? 0)
+    })
+}
+
+// What the devices of a round share.
+struct Round {
+    device: Device,
+    processors: std::Mutex<Processors>,
+    done: std::Mutex<usize>,
+    known: Set<String>,
+}
+
+fn (r: Round).take_processor(io: std::Io) ?usize {
+    let stat: String = small_file("/proc/stat", io)
+    var out: ?usize = null
+    lock mut r.processors {
+        out = r.processors->take(stat)
+    }
+    return out
+}
+
+fn (r: Round).give_processor(which: ?usize) {
+    if which != null {
+        lock mut r.processors {
+            r.processors->give_back(which)
+        }
+    }
+}
+
+fn file_name(title: String) String {
+    return title.replace_all("#", "_").replace_all("/", "_")
+}
+
+fn (o: Order).run_job(job: Job, r: Round, io: std::Io) ClassResult!Failure {
+    var d: Device = r.device.clone()
+    let processor: ?usize = r.take_processor(io)
+    // The last word on a switch counts: that of `--set`.
+    var switches = List<String>.from(["KOVA_STACKS=${o.limit}"])
+    if processor != null {
+        switches->push("KOVA_CPU=${processor}")
+    }
+    for text in o.switches {
+        switches->push(text.clone())
+    }
+    d.switches = own switches
+    let base: String = "${o.output}/${file_name(job.title())}"
+    var log: ?String = null
+    if o.keeps_log {
+        log = "${base}.log"
+    }
+    var words = List<String>.from(["class", job.title()])
+    for word in o.arguments {
+        words->push(word.clone())
+    }
+    let from: std::Instant = time::monotonic(io)
+    let most: std::Duration = 1s * i64(3 * o.limit)
+    let code: i64!Failure = d.run(instrumentation(words), "${base}.txt", log, most, io)
+    r.give_processor(processor)
+    if code.error != null {
+        return code.error
+    }
+    let said: String = try read_whole("${base}.txt", io)
+    let result = ClassResult{
+        name: job.class.clone(),
+        tests: tests_in(said),
+        declared: job.declared,
+        code: code,
+        wall: time::monotonic(io) - from,
+        cpu: processor_seconds(said),
+    }
+    var count: usize = 0
+    lock mut r.done {
+        r.done.* += 1
+        count = r.done
+    }
+    try say(line_of(count, job, result, r.known), io)
+    return result
+}
+
+fn plural(count: usize, one: String, many: String) String {
+    if count == 1 {
+        return "1 ${one}"
+    }
+    return "${count} ${many}"
+}
+
+fn line_of(count: usize, job: Job, result: ClassResult, known: Set<String>) String {
+    var bad: usize = result.never_ran()
+    if known.contains(result.name) {
+        bad = 0
+    }
+    var skipped: usize = 0
+    for one in result.tests {
+        if one.verdict == Verdict.Skipped || one.verdict == Verdict.Ignored {
+            skipped += 1
+        }
+        if one.verdict.is_bad() && !result.is_known(one.name, known) {
+            bad += 1
+        }
+    }
+    var mark = "✓"
+    var text: String = plural(result.declared, "test", "tests")
+    if bad > 0 {
+        mark = "✘"
+        text->append(", ${bad} failed")
+    } else if skipped > 0 && skipped == result.tests.len() {
+        mark = "-"
+    }
+    if skipped > 0 {
+        text->append(", ${skipped} skipped")
+    }
+    return "  ${mark}  ${count} ${job.title()} (${text}, ${duration_text(result.wall)})\n"
+}
+
+// Two jobs of one class, when single tests were asked for, are one in the results.
+fn joined(results: own List<ClassResult>) List<ClassResult> {
+    var out = List<ClassResult>.new()
+    for one in results {
+        var found = false
+        for class in mut out {
+            if class.name == one.name {
+                found = true
+                for item in one.tests {
+                    class.tests->push(item.clone())
+                }
+                class.declared += one.declared
+                class.wall += one.wall
+                class.cpu += one.cpu
+                if one.code != 0 {
+                    class.code = one.code
+                }
+            }
+        }
+        if !found {
+            out->push(one.clone())
+        }
+    }
+    out->sort_by(fn(a: ClassResult, b: ClassResult) bool {
+        return a.name < b.name
+    })
+    return out
+}
+
+// Runs what was ordered; the program's exit code.
+pub fn (o: Order).run_tests(io: std::Io) u8!Failure {
+    let known: Set<String> = try first_words(o.known_file, io)
+    let laid: Laid = try lay_app(o.app, o.tests, io)
+    let d: Device = try o.device(laid.folder, io)
+    try make_folder(o.output, io)
+    var jobs: List<Job> = try o.jobs(try o.classes(d, io), io)
+    if jobs.len() == 0 {
+        return Failure{ message: "No tests found" }
+    }
+    o.longest_first(mut jobs, io)
+    var declared: usize = 0
+    for job in jobs {
+        declared += job.declared
+    }
+    var workers: usize = o.workers
+    if jobs.len() < workers {
+        workers = jobs.len()
+    }
+    try say(
+        "\nRunning ${plural(declared, "test", "tests")} in ${plural(jobs.len(), "class", "classes")} using ${plural(workers, "device", "devices")}\n\n",
+        io,
+    )
+    let from: std::Instant = time::monotonic(io)
+    let round = Round{
+        device: own d,
+        processors: std::Mutex<Processors>.new(Processors.new(io)),
+        done: std::Mutex<usize>.new(0),
+        known: own known,
+    }
+    var all = List<ClassResult>.new()
+    taskgroup (io, limit: workers) {
+        for job in jobs {
+            all->push(try spawn o.run_job(job, round, io))
+        }
+    }
+    let results: List<ClassResult> = joined(own all)
+    let wall: std::Duration = time::monotonic(io) - from
+    try write_whole("${o.output}/results.json", results_json(results).bytes(), io)
+    try write_whole("${o.output}/junit.xml", junit_xml(results, round.known).bytes(), io)
+    let end: Summary = summary_of(results, round.known)
+    try say(end.text(o.output, wall), io)
+    if end.failures.len() > 0 {
+        return 1
+    }
+    return 0
+}

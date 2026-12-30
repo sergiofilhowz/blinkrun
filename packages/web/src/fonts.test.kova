@@ -1,0 +1,281 @@
+import jsvm
+import std::testing
+
+// A font of boxes in 828 bytes: letters are 0.7 em wide.
+const BOXES: String = "url(data:font/ttf;base64,AAEAAAAKAIAAAwAgT1MvMmZiV/kAAACsAAAAYGNtYXABPQFeAAABDAAAAJxnbHlmBxgKPAAAAagAAABIaGVhZGHSQ6IAAAHwAAAANmhoZWEF3gIpAAACKAAAACRobXR4BEwAZAAAAkwAAAAIbG9jYQAAAGwAAAJUAAAADG1heHAABAAFAAACYAAAACBuYW1lCEMf2AAAAoAAAACacG9zdP+fADIAAAMcAAAAIAAEAlgBkAAFAAACigJYAAAASwKKAlgAAAFeADIBLAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAABLT1ZBAEAAQQB6AyD/OAAAAyAAyAAAAAEAAAAAAfQCvAAAACAAAQAAAAEAAwABAAAADAAEAJAAAAAGAAQAAQACAFoAev//AAAAQQBh//8AAAAAAAEABgA4AAAAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABADIAAAFeAlgAAwAAAQEBAQAyAAABLAAAAAACWAAA/agAAAABADIAAAKKArwAAwAAAQEBAQAyAAACWAAAAAACvAAA/UQAAAABAAAAAQAA4GUCEV8PPPUAAwPoAAAAAAAAAAAAAAAAAAAAAAAyAAACigK8AAAACAACAAEAAAAAAAEAAAMg/zgAAAK8ADIAMgKKAAEAAAAAAAAAAAAAAAAAAAACAZAAMgK8ADIAAAAAAAAAJAAAAEgAAQAAAAIABAABAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAYATgADAAEECQABAAoAAAADAAEECQACAA4ACgADAAEECQADAA4AGAADAAEECQAEAAoAJgADAAEECQAFABIAMAADAAEECQAGAAoAQgBCAG8AeABlAHMAUgBlAGcAdQBsAGEAcgBCAG8AeABlAHMAIAAxAEIAbwB4AGUAcwBWAGUAcgBzAGkAbwBuACAAMQBCAG8AeABlAHMAAAADAAAAAAAA/5wAMgAAAAAAAAAAAAAAAAAAAAAAAAAA)"
+
+fn (s: mut Stage)->face(family: String, source: String, options: []String) jsvm::Value {
+    var values = List<jsvm::Value>.new()
+    var names = List<String>.new()
+    for i in 0..<(options.len() / 2) {
+        names->push(options[2 * i].clone())
+        values->push(s->text(options[2 * i + 1]))
+    }
+    let given: jsvm::Value = s->object(names, values)
+    let name: jsvm::Value = s->text(family)
+    let from: jsvm::Value = s->text(source)
+    return s->make("FontFace", [name, from, given])
+}
+
+fn (s: mut Stage)->members(object: jsvm::Value, names: []String) String {
+    var out = ""
+    for i, name in names {
+        if i > 0 {
+            out->append(" | ")
+        }
+        out->append(s->shown(object, name))
+    }
+    return out
+}
+
+const FACE_MEMBERS: [14]String = [
+    "family",
+    "style",
+    "weight",
+    "stretch",
+    "unicodeRange",
+    "variant",
+    "featureSettings",
+    "variationSettings",
+    "display",
+    "ascentOverride",
+    "descentOverride",
+    "lineGapOverride",
+    "sizeAdjust",
+    "status",
+]
+
+test "what a FontFace says of itself" {
+    var s = Stage.at("https://a.test/")
+    let plain: jsvm::Value = s->face("My Font", "url(x)", [])
+    testing::expect(
+        s->members(plain, FACE_MEMBERS)
+        == "\"My Font\" | normal | normal | normal | U+0-10FFFF | normal | normal | normal | auto | normal | normal | normal | 100% | unloaded",
+    )
+    let options: [_]String = [
+        "style",
+        "oblique 10deg 20deg",
+        "weight",
+        "100 900",
+        "stretch",
+        "75% 125%",
+        "unicodeRange",
+        "U+0-7f, u+4??",
+        "featureSettings",
+        "\"liga\" 0",
+        "variationSettings",
+        "\"wght\" 5",
+        "display",
+        "swap",
+        "ascentOverride",
+        "90%",
+        "descentOverride",
+        "10%",
+        "lineGapOverride",
+        "0%",
+        "sizeAdjust",
+        "50%",
+    ]
+    let full: jsvm::Value = s->face("a", "url(x)", options)
+    testing::expect(
+        s->members(full, FACE_MEMBERS)
+        == "a | oblique 10deg 20deg | 100 900 | 75% 125% | U+0-7F, U+400-4FF | normal | \"liga\" 0 | \"wght\" 5 | swap | 90% | 10% | 0% | 50% | unloaded",
+    )
+    var weights = ""
+    for weight in ["bold", "normal", "lighter", "400 300", "1", "1001", "x", ""] {
+        let it: jsvm::Value = s->face("a", "url(x)", ["weight", weight])
+        weights->append("${s->members(it, ["weight", "status"])}, ")
+    }
+    testing::expect(
+        weights
+        == "bold | unloaded, normal | unloaded, normal | error, 400 300 | unloaded, 1 | unloaded, normal | error, normal | error, normal | error, ",
+    )
+    s->set(plain, "unicodeRange", "U+41")
+    testing::expect(s->shown(plain, "unicodeRange") == "U+41")
+}
+
+test "sources of a FontFace" {
+    let sources: [_]String = [
+        "url(a) format(\"woff2\")",
+        "url(a) format(woff2-variations)",
+        "url(a) format(\"nope\")",
+        "url(a) tech(variations)",
+        "url(a) tech(nope)",
+        "url(a) format(\"nope\"), url(b)",
+        "local(Arial Bold)",
+        "url(a),",
+        "url(\"a\")  ,  local(\"x\")",
+        "url(a) format(\"woff2\") tech(\"x\")",
+        "src: url(a)",
+        "inherit",
+        "none",
+        "url(a) format(woff2,woff)",
+    ]
+    var found = ""
+    for text in sources {
+        if read_font_sources(text) == null {
+            found->push('-')
+        } else {
+            found->push('+')
+        }
+    }
+    testing::expect(found == "+--+-++++-----")
+}
+
+// The events of `document.fonts` and the promises of a face, in their order:
+// `loading: | loaded | ready`.
+fn (s: mut Stage)->font_story(promises: []jsvm::Value) String {
+    s->run_all()
+    let heard: List<jsvm::Value> = s->heard()
+    var out = ""
+    for one in heard {
+        if out != "" {
+            out->append(" | ")
+        }
+        let kind: jsvm::Value = s->get(one, "type")
+        if kind.is_undefined() {
+            // A promise told what it came to.
+            if one == promises[0] {
+                out->append("set")
+            } else {
+                out->append("face")
+            }
+            continue
+        }
+        out->append(s->show(kind))
+        let faces: jsvm::Value = s->get(one, "fontfaces")
+        for i in 0..<s.tab.vm.array_length(faces) {
+            out->append(" ${s->shown(s.tab.vm.element(faces, i), "family")}")
+        }
+    }
+    return out
+}
+
+// `promise.then(f)`
+fn (s: mut Stage)->tells(promise: jsvm::Value, f: jsvm::Value) {
+    let result: jsvm::Value = s.tab.vm->promise()
+    let done: !jsvm::Thrown = s.tab.vm->then(mut s.tab.page, promise, f, jsvm::UNDEFINED, result)
+    testing::expect(done.error == null)
+}
+
+test "a font loads" {
+    var s = Stage.at("https://a.test/")
+    let document: jsvm::Value = s->global("document")
+    let fonts: jsvm::Value = s->get(document, "fonts")
+    testing::expect(s->shown(fonts, "size") == "0")
+    testing::expect(s->shown(fonts, "status") == "loaded")
+    for kind in ["loading", "loadingdone", "loadingerror"] {
+        s->listen(fonts, kind)
+    }
+    let heard: jsvm::Value = s->hearer()
+    let face: jsvm::Value = s->face("W", BOXES, [])
+    testing::expect(s->call(fonts, "add", [face]) == fonts)
+    let font: jsvm::Value = s->text("10px W")
+    testing::expect(s->show(s->call(fonts, "check", [font])) == "false")
+    let arial: jsvm::Value = s->text("10px Arial")
+    testing::expect(s->show(s->call(fonts, "check", [arial])) == "true")
+    let loaded: jsvm::Value = s->get(face, "loaded")
+    s->tells(loaded, heard)
+    s->call(fonts, "load", [font])
+    testing::expect(s->shown(face, "status") == "loading")
+    testing::expect(s->shown(fonts, "status") == "loading")
+    let ready: jsvm::Value = s->get(fonts, "ready")
+    s->tells(ready, heard)
+    testing::expect(s->font_story([fonts]) == "loading | face | loadingdone W | set")
+    testing::expect(s->shown(face, "status") == "loaded")
+    testing::expect(s->show(s->call(fonts, "check", [font])) == "true")
+    // The next one with this address is there at once.
+    let twin: jsvm::Value = s->face("T", BOXES, [])
+    s->call(fonts, "add", [twin])
+    s->call(twin, "load", [])
+    testing::expect(s->shown(twin, "status") == "loaded")
+    testing::expect(s->font_story([fonts]) == "loading | loadingdone T")
+}
+
+test "a font that is none" {
+    var s = Stage.at("https://a.test/")
+    let document: jsvm::Value = s->global("document")
+    let fonts: jsvm::Value = s->get(document, "fonts")
+    s->listen(fonts, "loadingdone")
+    s->listen(fonts, "loadingerror")
+    let face: jsvm::Value = s->face("E", "url(data:font/ttf;base64,AAAA)", [])
+    s->call(fonts, "add", [face])
+    let font: jsvm::Value = s->text("10px E")
+    let promise: jsvm::Value = s->call(fonts, "load", [font])
+    testing::expect(s->font_story([fonts]) == "loadingdone | loadingerror E")
+    testing::expect(s->shown(face, "status") == "error")
+    let reason: jsvm::Value = s.tab.vm.promise_result(promise)
+    testing::expect(s->shown(reason, "message") == "A network error occurred.")
+    let wrong: jsvm::Value = s->text("nope")
+    let error: jsvm::Value = s->call(fonts, "check", [wrong])
+    testing::expect(
+        s->show(error)
+        == "SyntaxError: Failed to execute 'check' on 'FontFaceSet': Could not resolve 'nope' as a font.",
+    )
+}
+
+test "the faces that text needs" {
+    var s = Stage.at("https://a.test/")
+    let document: jsvm::Value = s->global("document")
+    let fonts: jsvm::Value = s->get(document, "fonts")
+    for options in [["unicodeRange", "U+41"], ["unicodeRange", "U+42"]] {
+        s->call(fonts, "add", [s->face("R", BOXES, options)])
+    }
+    for options in [["weight", "400"], ["weight", "700"]] {
+        s->call(fonts, "add", [s->face("G", BOXES, options)])
+    }
+    let cases: [_][3]String = [
+        ["10px R", "A", "1"],
+        ["10px R", "AB", "2"],
+        ["10px R", "z", "0"],
+        ["10px R", " ", "0"],
+        ["600 10px G", " ", "700"],
+        ["10px G", " ", "400"],
+        ["italic 10px G, R", "A", "2"],
+        ["10px G, G", " ", "2"],
+        ["10px Nope", " ", "0"],
+    ]
+    for it in cases {
+        let font: jsvm::Value = s->text(it[0])
+        let text: jsvm::Value = s->text(it[1])
+        let promise: jsvm::Value = s->call(fonts, "load", [font, text])
+        let faces: jsvm::Value = s->awaited(promise)
+        let count: u32 = s.tab.vm.array_length(faces)
+        if it[2].len() == 3 {
+            testing::expect(count == 1 && s->shown(s.tab.vm.element(faces, 0), "weight") == it[2])
+        } else {
+            testing::expect("${count}" == it[2])
+        }
+    }
+}
+
+test "faces of rules come and go" {
+    var s = Stage.at("https://a.test/")
+    let document: jsvm::Value = s->global("document")
+    let fonts: jsvm::Value = s->get(document, "fonts")
+    let mine: jsvm::Value = s->face("W", BOXES, [])
+    s->call(fonts, "add", [mine])
+    let first = FontRule{
+        rule: 7,
+        text: " font-family : C1; src: url(a.woff2) format(\"woff2\"), local(x); font-weight:300 500; font-display:swap",
+        base: "https://b.test/css/x.css",
+    }
+    let second = FontRule{
+        rule: 9,
+        text: "font-family: \"C 4\"; src: url(x); font-weight: nope",
+        base: "",
+    }
+    let none = FontRule{ rule: 10, text: "font-family: C5", base: "" }
+    s.tab.page->set_font_rules([first, second, none])
+    testing::expect(s.tab.page.graphics.fonts.members.len() == 3)
+    var families = ""
+    for h in s.tab.page.graphics.fonts.members {
+        let it: FontFaceState = s.tab.page.graphics.fonts.faces.at(h)
+        families->append("${it.family} ${it.values[FACE_WEIGHT]}, ")
+    }
+    testing::expect(families == "C1 300 500, C 4 normal, W normal, ")
+    s.tab.page->set_font_rules([second])
+    testing::expect(s.tab.page.graphics.fonts.members.len() == 2)
+    // Who asks a script's question looks at the sheets first, and this document has none.
+    testing::expect(s->shown(fonts, "size") == "1")
+}

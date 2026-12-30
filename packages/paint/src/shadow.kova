@@ -1,0 +1,251 @@
+// `box-shadow`: Blink's `PaintNormalBoxShadow` and `PaintInsetBoxShadow`.
+
+import css
+import gfx
+import gfx::raster
+import layout
+import std::math
+
+// A corner grown by `spread` keeps a sharp look when it was nearly sharp.
+fn grown_radius(radius: f32, spread: f32, coverage: f32) f32 {
+    if radius >= spread || coverage >= 1.0 {
+        return radius + spread
+    }
+    let ratio: f32 = 1.0 - radius / spread
+    return radius + spread * (1.0 - ratio * ratio * ratio * (1.0 - coverage * coverage * coverage))
+}
+
+// The round box grown on all sides, or made smaller when `by` is negative.
+fn grown_round(r: raster::RoundRect, by: f32) raster::RoundRect {
+    return grown_sides(r, [by, by, by, by])
+}
+
+// The same by another length for each side: top, right, bottom and left.
+fn grown_sides(r: raster::RoundRect, by: [4]f32) raster::RoundRect {
+    if by[TOP] == 0.0 && by[RIGHT] == 0.0 && by[BOTTOM] == 0.0 && by[LEFT] == 0.0 {
+        return r
+    }
+    let w: f32 = r.rect.right - r.rect.left
+    let h: f32 = r.rect.bottom - r.rect.top
+    var out = raster::RoundRect.plain(
+        raster::Rect{
+            left: r.rect.left - by[LEFT],
+            top: r.rect.top - by[TOP],
+            right: r.rect.right + by[RIGHT],
+            bottom: r.rect.bottom + by[BOTTOM],
+        },
+    )
+    let across: [4]f32 = [by[LEFT], by[RIGHT], by[RIGHT], by[LEFT]]
+    let down: [4]f32 = [by[TOP], by[TOP], by[BOTTOM], by[BOTTOM]]
+    for i in 0..<4 {
+        if r.x[i] <= 0.0 || r.y[i] <= 0.0 {
+            continue
+        }
+        let coverage: f32 = 2.0 * math::min(r.x[i] / w, r.y[i] / h)
+        out.x[i] = shifted_radius(r.x[i], -across[i], coverage)
+        out.y[i] = shifted_radius(r.y[i], -down[i], coverage)
+    }
+    return out
+}
+
+fn (r: mut Recorder)->shadow_mark(round: raster::RoundRect, blur: f32, color: gfx::Color) {
+    if blur <= 0.0 {
+        r->fill_round(round, color, 0)
+        return
+    }
+    if color.a <= 0.0 {
+        return
+    }
+    var m: Mark = MarkKind.Shadow.plain_mark()
+    m.a = r.list->round(round)
+    m.amount = blur / 2.0
+    m.rect = round.rect
+    let reach: f32 = math::ceil(blur * 1.5) + 1.0
+    m.bounds = round.rect.outset(reach, reach)
+    m.color = color
+    r.list.marks->push(m)
+}
+
+fn moved(r: raster::RoundRect, x: f32, y: f32) raster::RoundRect {
+    var out: raster::RoundRect = r
+    out.rect = raster::Rect{
+        left: r.rect.left + x,
+        top: r.rect.top + y,
+        right: r.rect.right + x,
+        bottom: r.rect.bottom + y,
+    }
+    return out
+}
+
+// `AdjustRectForSideClipping`: on a side where the box goes on elsewhere the shadow does so too.
+fn spread_over(rect: raster::Rect, one: css::Shadow, sides: Sides) raster::Rect {
+    var out: raster::Rect = rect
+    if !sides.left {
+        out.left -= math::max(one.x, 0.0) + one.blur
+    }
+    if !sides.top {
+        out.top -= math::max(one.y, 0.0) + one.blur
+    }
+    if !sides.right {
+        out.right -= math::min(one.x, 0.0) - one.blur
+    }
+    if !sides.bottom {
+        out.bottom -= math::min(one.y, 0.0) - one.blur
+    }
+    return out
+}
+
+// `ClipToSides`
+fn kept_beside(box: raster::Rect, one: css::Shadow, sides: Sides) raster::Rect {
+    let reach: f32 = math::ceil(one.blur * 1.5) + one.spread
+    var out: raster::Rect = box
+    if sides.left {
+        out.left -= reach - one.x
+    }
+    if sides.top {
+        out.top -= reach - one.y
+    }
+    if sides.right {
+        out.right += reach + one.x
+    }
+    if sides.bottom {
+        out.bottom += reach + one.y
+    }
+    return out
+}
+
+fn (r: mut Recorder)->outer_shadows(
+    t: css::StyleTables,
+    s: css::Style,
+    box: layout::Rect,
+    sides: Sides,
+    opaque: bool,
+) {
+    let list: css::Shadows = t.shadows[usize(s.box_shadow)]
+    let border: raster::RoundRect = border_round(t, s, box, sides)
+    var clipped: bool = false
+    for i in 0..<list.items.len() {
+        let one: css::Shadow = list.items[list.items.len() - 1 - i]
+        if one.inset || (one.x == 0.0 && one.y == 0.0 && one.blur == 0.0 && one.spread == 0.0) {
+            continue
+        }
+        let shape: raster::RoundRect = grown_round(border, one.spread)
+        if shape.rect.is_empty() {
+            continue
+        }
+        if !clipped {
+            clipped = true
+            r->save()
+            let hole: raster::RoundRect
+            // Under an opaque box the shadow reaches a little inside, so that no seam shows.
+            if opaque {
+                hole = grown_round(border, -1.0)
+            } else {
+                hole = border
+            }
+            if !hole.rect.is_empty() {
+                r->clip_out(hole)
+            }
+        }
+        if sides == ALL_SIDES {
+            r->shadow_mark(moved(shape, one.x, one.y), one.blur, color_of(one.color))
+            continue
+        }
+        r->save()
+        r->clip_to(kept_beside(border.rect, one, sides), false)
+        var longer: raster::RoundRect = border
+        longer.rect = spread_over(border.rect, one, sides)
+        let whole: raster::RoundRect = grown_round(longer, one.spread)
+        r->shadow_mark(moved(whole, one.x, one.y), one.blur, color_of(one.color))
+        r->restore()
+    }
+    if clipped {
+        r->restore()
+    }
+}
+
+// Whether a shadow falls outside of the box: it is painted before the ground is.
+fn has_outer_shadow(t: css::StyleTables, s: css::Style) bool {
+    for one in t.shadows[usize(s.box_shadow)].items {
+        if !one.inset {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether a shadow falls inside of the box: it lies on the ground, which then stays with the
+// borders.
+fn has_inner_shadow(t: css::StyleTables, s: css::Style) bool {
+    for one in t.shadows[usize(s.box_shadow)].items {
+        if one.inset {
+            return true
+        }
+    }
+    return false
+}
+
+// Shadows inside `inner`, the padding edge.
+fn (r: mut Recorder)->inner_shadows(
+    t: css::StyleTables,
+    s: css::Style,
+    inner: raster::RoundRect,
+    sides: Sides,
+) {
+    let list: css::Shadows = t.shadows[usize(s.box_shadow)]
+    for i in 0..<list.items.len() {
+        let one: css::Shadow = list.items[list.items.len() - 1 - i]
+        if !one.inset || (one.x == 0.0 && one.y == 0.0 && one.blur == 0.0 && one.spread == 0.0) {
+            continue
+        }
+        var longer: raster::RoundRect = inner
+        longer.rect = spread_over(inner.rect, one, sides)
+        let hole: raster::RoundRect = grown_round(longer, -one.spread)
+        let color: gfx::Color = color_of(one.color)
+        if hole.rect.is_empty() {
+            r->fill_round(inner, color, 0)
+            continue
+        }
+        r->save()
+        if inner.is_plain() {
+            r->clip_to(inner.rect, false)
+        } else {
+            r->clip_to_round(inner)
+        }
+        let reach: f32 = one.blur + math::max(-one.spread, 0.0) + 1.0
+        var around: raster::Rect = inner.rect.outset(reach, reach)
+        around = union(
+            around,
+            raster::Rect{
+                left: around.left - one.x,
+                top: around.top - one.y,
+                right: around.right - one.x,
+                bottom: around.bottom - one.y,
+            },
+        )
+        var path = raster::Path.new()
+        path->add_rect(moved(raster::RoundRect.plain(around), one.x, one.y).rect)
+        let cut: raster::RoundRect = moved(hole, one.x, one.y)
+        if cut.is_plain() {
+            path->add_rect(cut.rect)
+        } else {
+            path->add_round_rect(cut.fitted())
+        }
+        if one.blur > 0.0 && color.a > 0.0 {
+            var m: Mark = MarkKind.Blurred.plain_mark()
+            m.a = r.list->path(own path)
+            m.c = 1
+            m.amount = one.blur / 2.0
+            m.bounds = inner.rect
+            m.color = color
+            r.list.marks->push(m)
+        } else {
+            let from: usize = r.list.marks.len()
+            r->fill_path(own path, true, color, true)
+            if from < r.list.marks.len() {
+                r.list.marks[from].bounds = inner.rect
+            }
+        }
+        r->restore()
+    }
+}

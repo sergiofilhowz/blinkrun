@@ -1,0 +1,227 @@
+// What painting asks for besides the rects: the glyphs of a piece of text, list symbols, scroll
+// offsets and the matrix of a box. `README.md` says how to walk them.
+
+import dom
+import gfx
+import text::utf16
+
+// The items, the text and the advances behind the lines of a block
+// (`Tree.has(root, INLINE_CHILDREN)`).
+pub fn (l: Layout).items_of(root: BoxId) InlineItems in l {
+    return l.tree.inlines[usize(l.tree.boxes[usize(root)].lines)]
+}
+
+// The style of what a fragment shows: of the text's parent, or of the inline box.
+pub fn (l: Layout).fragment_style(root: BoxId, f: Fragment) BoxStyle in l {
+    if f.kind == FragmentKind.Ellipsis {
+        // The line's style, whatever it stands beside.
+        return l.tree.style(root)
+    }
+    return l.tree.styles[usize(l.items_of(root).items[usize(f.item)].style)]
+}
+
+// From the top of a text fragment to its baseline, in 1/64 px (from its right side in vertical
+// text).
+pub fn (l: Layout).text_baseline(root: BoxId, f: Fragment) i32 {
+    return l.fragment_style(root, f).font_height().above
+}
+
+// The glyphs of a `Text`, `Hyphen` or `Ellipsis` fragment, in visual order: the pen starts at the
+// fragment's left on the baseline and moves by each glyph's advance, which has letter, word and
+// justification spacing in it. `start`, `end` and `cluster` count from the start of the fragment.
+// Appends nothing for list symbols and tabs.
+pub fn (l: Layout).append_glyphs(
+    root: BoxId,
+    f: Fragment,
+    fonts: mut Fonts,
+    out: mut List<gfx::GlyphRun>,
+) {
+    let n: InlineItems = l.items_of(root)
+    let item: Item = n.items[usize(f.item)]
+    let s: BoxStyle = l.tree.styles[usize(item.style)]
+    let from: usize = out.len()
+    match f.kind {
+        FragmentKind.Hyphen => {
+            fonts->append_runs(s, "\u{2010}", false, false, mut out)
+            return
+        }
+        FragmentKind.Ellipsis => {
+            fonts->append_runs(l.tree.style(root), "\u{2026}", false, false, mut out)
+            return
+        }
+        FragmentKind.Text => {}
+        _ => return
+    }
+    if item.has(ITEM_SYMBOL) || item.kind != ItemKind.Text || f.start == f.end {
+        return
+    }
+    let shown: String = String.over(n.text[usize(f.start)..<usize(f.end)])
+    fonts->append_runs(s, shown, item.is_rtl(), n.latin, mut out)
+    if f.gap == 0 && f.last_gap == 0 {
+        return
+    }
+    // How many places the line's spare room went to in this fragment; the last one takes the
+    // remainder.
+    let spread: i64 = i64(f.w) * 1024 - n.units(f.start, f.end) - i64(f.last_gap)
+    let used: i64
+    if f.gap != 0 {
+        used = (spread + i64(f.gap) / 2) / i64(f.gap)
+    } else {
+        used = 1
+    }
+    var before = List<f32>.filled(shown.len(), 0.0)
+    var past = List<f32>.filled(shown.len(), 0.0)
+    var seen: i64 = 0
+    var follows = true
+    var k: usize = 0
+    for k < shown.len() {
+        let c: utf16::Decoded = utf16::decode_at(shown, k)
+        let ideograph: bool = is_ideograph(c.code_point)
+        if ideograph && !follows {
+            seen += 1
+            before[k] = f.gap_at(seen, used)
+        }
+        follows = ideograph || is_justified_space(c.code_point)
+        if follows {
+            seen += 1
+            past[k] = f.gap_at(seen, used)
+        }
+        k += usize(c.length)
+    }
+    for r in from..<out.len() {
+        let run: mut gfx::GlyphRun = mut out[r]
+        for g in 0..<run.glyphs.len() {
+            let glyph: mut gfx::Glyph = mut run.glyphs[g]
+            let at = usize(glyph.cluster)
+            glyph.x += before[at]
+            glyph.advance += before[at] + past[at]
+            run.advance += before[at] + past[at]
+            // Only the first glyph of a cluster.
+            before[at] = 0.0
+            past[at] = 0.0
+        }
+    }
+}
+
+fn (f: Fragment).gap_at(seen: i64, used: i64) f32 {
+    if seen > used {
+        return 0.0
+    }
+    if seen == used {
+        return f32(f.gap + f.last_gap) / 65536.0
+    }
+    return f32(f.gap) / 65536.0
+}
+
+fn (f: mut Fonts)->append_runs(
+    s: BoxStyle,
+    text: String,
+    rtl: bool,
+    latin: bool,
+    out: mut List<gfx::GlyphRun>,
+) {
+    let system: mut ?gfx::FontSystem = mut f.system
+    if system == null {
+        return
+    }
+    let options: gfx::TextOptions = s.font.options(rtl, latin, s.letter_spacing, s.word_spacing)
+    system->shape(s.font.set, s.font.px(), text, options, mut out)
+}
+
+// Where the sign of a `disc`, `circle`, `square` or disclosure marker is drawn, from the corner of
+// its block; null for text. `symbol_sign` says which sign it is.
+pub fn (l: Layout).symbol_rect(root: BoxId, f: Fragment) ?Rect {
+    if f.kind != FragmentKind.Text {
+        return null
+    }
+    let item: Item = l.items_of(root).items[usize(f.item)]
+    if !item.has(ITEM_SYMBOL) {
+        return null
+    }
+    let s: BoxStyle = l.tree.styles[usize(item.style)]
+    let ascent = i32(s.metrics.ascent)
+    let marker: ?SymbolMarker = l.tree.symbols.get(l.tree.parent(f.box))
+    if marker != null && marker.width != s.symbol_width() {
+        return f.symbol_at(s.wd, 0, ascent * 64 - marker.width, marker.width)
+    }
+    let size: i32 = (ascent * 2 / 3 + 1) / 2 * 64
+    return f.symbol_at(s.wd, 64, 3 * (ascent - ascent * 2 / 3) / 2 * 64, size)
+}
+
+// A square in the fragment, `along` its line and `across` from the line's upper side.
+fn (f: Fragment).symbol_at(wd: u8, along: i32, across: i32, size: i32) Rect {
+    if !is_vertical(wd) {
+        return Rect{ x: f.x + along, y: f.y + across, w: size, h: size }
+    }
+    if wd > 7 {
+        // `sideways-lr`: from the bottom, as Blink has it, of a box as long as the sign.
+        return Rect{ x: f.x + across, y: f.y - along, w: size, h: size }
+    }
+    return Rect{ x: f.x + f.w - across - size, y: f.y + along, w: size, h: size }
+}
+
+pub fn (l: Layout).symbol_sign(f: Fragment) ListSign {
+    let marker: ?SymbolMarker = l.tree.symbols.get(l.tree.parent(f.box))
+    if marker != null {
+        return marker.sign
+    }
+    return ListSign.Disc
+}
+
+// Scrolls a container, by its element (the viewport by the document's node), as near to an offset
+// in 1/64 px as it can: on a whole px, and no further than its contents reach. Asks for no layout.
+// Tells whether it moved.
+pub fn (l: mut Layout)->scroll_to(node: dom::NodeId, x: i32, y: i32) bool {
+    let b: BoxId = l.scroller_of(node)
+    if b == 0 {
+        return false
+    }
+    let key: dom::NodeId = l.tree.boxes[usize(b)].node
+    let range: ScrollRange = l.scroll_range(b)
+    let at = Offset{
+        x: imax(range.min_x, imin(whole_px(x), range.max_x)) * 64,
+        y: imax(range.min_y, imin(whole_px(y), range.max_y)) * 64,
+    }
+    let before: Offset = l.scroll_of(b)
+    if at == before {
+        return false
+    }
+    if at.x == 0 && at.y == 0 {
+        l.scrolls->remove(key)
+    } else {
+        l.scrolls->put(key, at)
+    }
+    return true
+}
+
+// Scrolls back what is scrolled further than the contents now reach. A box that is gone for now, as
+// with `display: none`, comes back where it was.
+fn (l: mut Layout)->pull_back() {
+    l.pulled_back->clear()
+    if l.scrolls.len() == 0 {
+        return
+    }
+    let before: Map<dom::NodeId, Offset> = l.scrolls.clone()
+    for e in before.entries() {
+        if l->scroll_to(e.key, e.value.x, e.value.y) {
+            l.pulled_back->push(e.key)
+        }
+    }
+}
+
+// The nearest whole px, halves away from zero.
+fn whole_px(v: i32) i32 {
+    if v < 0 {
+        return -round_px(-v)
+    }
+    return round_px(v)
+}
+
+// The transform of a box from the corner of its border box, null when it has none.
+pub fn (l: Layout).own_transform(b: BoxId) ?Matrix {
+    let index: u32 = l.tree.transform_index(b)
+    if index == 0 {
+        return null
+    }
+    return l.tree.transform_matrix(l.tree.transforms[usize(index)], l.work.geo[usize(b)])
+}

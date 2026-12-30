@@ -1,0 +1,159 @@
+// Shapes without smoothing. The pictures are those of `shape-rendering: crispEdges` in Chromium.
+
+import gfx::raster
+import std::testing
+
+const INK: Color = Color{ r: 0.0, g: 0.0, b: 0.0, a: 1.0 }
+
+fn hard_ink() Paint {
+    var paint: Paint = Paint.solid(INK)
+    paint.smooth = false
+    return paint
+}
+
+fn page_of(width: u32, height: u32) Painter {
+    var p = Painter.new(width, height)
+    p->fill_rect(area(0.0, 0.0, f32(width), f32(height)), ink(0xFFFFFF, 1.0))
+    return p
+}
+
+// Expects px from (`left`, `top`) on as a picture has them: `.` white, `#` what one mark leaves,
+// `@` what two do.
+fn (p: Painter).expect_picture(left: usize, top: usize, rows: []String, once: u32, twice: u32) {
+    for y, row in rows {
+        for x, sign in row.bytes() {
+            let red: u32 = p.red_at(left + x, top + y)
+            if sign == '#' {
+                testing::expect(red == once)
+            } else if sign == '@' {
+                testing::expect(red == twice)
+            } else {
+                testing::expect(red == 255)
+            }
+        }
+    }
+}
+
+test "a circle without smoothing, as a shape and as a clip" {
+    let rows: [16]String = [
+        "................",
+        "........#.......",
+        ".....#######....",
+        "...##########...",
+        "...###########..",
+        "..############..",
+        "..############..",
+        ".##############.",
+        ".##############.",
+        "..#############.",
+        "..############..",
+        "..############..",
+        "...##########...",
+        "....########....",
+        "......####......",
+        "................",
+    ]
+    var circle = raster::Path.new()
+    circle->add_ellipse(60.1, 14.13, 6.7, 6.7)
+    var p: Painter = page_of(80, 30)
+    p->fill_path(circle, raster::FillRule.NonZero, hard_ink())
+    p.expect_picture(52, 6, rows, 0, 0)
+    var clipped: Painter = page_of(80, 30)
+    clipped->clip_path(circle, raster::FillRule.NonZero, false)
+    clipped->fill_rect(area(0.0, 0.0, 80.0, 30.0), Paint.solid(INK))
+    clipped.expect_picture(52, 6, rows, 0, 0)
+}
+
+test "a curve stroked without smoothing" {
+    let rows: [13]String = [
+        "..........................",
+        "..####....................",
+        ".##.###...................",
+        ".....###..................",
+        "......###..............##.",
+        ".......###............##..",
+        "........###...........##..",
+        ".........###.........##...",
+        "..........###.......##....",
+        "...........###.....###....",
+        "............####..###.....",
+        "..............######......",
+        "..........................",
+    ]
+    var path = raster::Path.new()
+    path->move_to(48.0, 100.0)
+    path->cubic_to(52.0, 92.0, 61.0, 122.0, 70.0, 101.0)
+    var p: Painter = page_of(80, 120)
+    p->stroke_path(path, raster::Stroke{ width: 1.7, .. }, hard_ink())
+    p.expect_picture(46, 97, rows, 0, 0)
+}
+
+// The px inside of the corner has less than half of its area in the frame's hole, but its middle is
+// in it.
+test "the frame of a text field" {
+    var p: Painter = page_of(80, 30)
+    var frame = raster::Path.new()
+    frame->add_round_rect(round_box(4.5, 4.5, 69.0, 20.0, 2.0))
+    p->stroke_path(frame, raster::Stroke{ width: 1.0, .. }, hard_ink())
+    p.expect_picture(3, 3, ["......", "..####", ".#....", ".#....", ".#...."], 0, 0)
+}
+
+test "lines of less than a px without smoothing" {
+    let rows: [19]String = [
+        ".....................",
+        ".@#..................",
+        ".#.##................",
+        ".#...#...............",
+        ".#....##.............",
+        ".#......##...........",
+        ".#........##.........",
+        ".#..........##.......",
+        ".#............#......",
+        ".#.............##....",
+        "..#..............##..",
+        "..#..............##..",
+        "..#...........###....",
+        "..#.........##.......",
+        "..#.......##.........",
+        "..#.....##...........",
+        "..#..###.............",
+        "..###................",
+        ".....................",
+    ]
+    var path = raster::Path.new()
+    path->move_to(3.0, 3.0)
+    path->line_to(21.0, 13.0)
+    path->line_to(5.0, 20.0)
+    path->close()
+    var p: Painter = page_of(24, 24)
+    p->stroke_path(path, raster::Stroke{ width: 0.5, .. }, hard_ink())
+    p.expect_picture(2, 2, rows, 127, 63)
+    // Chromium leaves 0.961 of the ink to 0.96 px, turned or not, and as many levels as smoothing
+    // makes to other caps and to lines that are thin only one way.
+    let turn: f32 = 0.70710678
+    let leaning = raster::Matrix{ a: turn, b: turn, c: -turn, d: turn, e: 12.0, f: 2.0 }
+    testing::expect(levels_of(path, leaning, raster::Stroke{ width: 0.96, .. }) == 2)
+    testing::expect(levels_of(path, raster::Matrix{ .. }, raster::Stroke{ width: 0.5, .. }) == 2)
+    let round = raster::Stroke{ width: 0.5, cap: raster::Cap.Round, .. }
+    testing::expect(levels_of(path, raster::Matrix{ .. }, round) > 20)
+    let wide = raster::Matrix{ a: 1.5, b: 0.0, c: 0.0, d: 0.5, e: 0.0, f: 0.0 }
+    testing::expect(levels_of(path, wide, raster::Stroke{ width: 0.8, .. }) > 20)
+    testing::expect(levels_of(path, wide, raster::Stroke{ width: 2.0, .. }) == 1)
+}
+
+// How many levels besides white a stroke leaves.
+fn levels_of(path: raster::Path, m: raster::Matrix, stroke: raster::Stroke) usize {
+    var p: Painter = page_of(48, 48)
+    p->transform(m)
+    p->stroke_path(path, stroke, hard_ink())
+    var seen = List<bool>.filled(256, false)
+    var out: usize = 0
+    for px in p.target.pixels {
+        let red: usize = usize(px & 255)
+        if red != 255 && !seen[red] {
+            seen[red] = true
+            out += 1
+        }
+    }
+    return out
+}

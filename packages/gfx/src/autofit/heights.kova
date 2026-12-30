@@ -1,0 +1,718 @@
+// What the autohinter knows of a font before any glyph is fitted: which script each glyph belongs
+// to, how wide its stems usually are and at which heights its letters begin and end.
+
+import gfx::sfnt
+import gfx::shape
+import std::math
+
+// Places in the tables of `styles.kova`.
+struct Style {
+    // The feature whose letters it is for, 0 for the usual ones: small capitals have heights of
+    // their own.
+    feature: u32,
+    // In `SCRIPTS`; none for what isn't a script by itself.
+    scripts: usize,
+    scripts_end: usize,
+    ranges: usize,
+    marks: usize,
+    end: usize,
+    heights: usize,
+    heights_end: usize,
+    standard: usize,
+    standard_end: usize,
+    downwards: bool,
+    ideographs: bool,
+}
+
+fn (s: Style).special() ?u32 {
+    if s.feature == 0 {
+        return null
+    }
+    return s.feature
+}
+
+// In `LETTERS`: goes with the letter before it.
+const JOINED: u32 = 0x8000_0000
+// In `LETTERS`: what comes after is of another kind.
+const BAR: u32 = 0x7C
+
+const LATIN: u32 = 0x6C61746E
+
+const TOP: u32 = 1
+const SUB_TOP: u32 = 2
+const NEUTRAL: u32 = 4
+const X_HEIGHT: u32 = 8
+const LONG: u32 = 16
+
+const NO_STYLE: u8 = 0xFF
+const IS_MARK: u8 = 0x80
+
+// A height many letters share, in font units: where flat ones end and how far round ones go beyond.
+struct Height {
+    flat: i32,
+    round: i32,
+    ascender: i32,
+    descender: i32,
+    flags: u32,
+}
+
+// The measures of one script in a font, in font units.
+struct Ruler {
+    across: Stems,
+    down: Stems,
+    heights: List<Height>,
+    same_digits: bool,
+}
+
+struct Stems {
+    widths: List<i32>,
+    standard: i32,
+}
+
+// The autohinter's view of a face at one place on its axes.
+pub struct Autofit {
+    // For each glyph its place in `STYLES`, with `IS_MARK`; empty until needed.
+    styles: List<u8>,
+    digits: List<u32>,
+    rulers: List<Ruler>,
+    // For each style its place in `rulers` plus one, 0 until measured.
+    ruler_of: List<usize>,
+    layout: shape::FaceLayout,
+    letters: shape::Buffer,
+}
+
+pub fn Autofit.new(face: sfnt::Face, coords: []f32) Autofit {
+    return Autofit{
+        styles: List<u8>.new(),
+        digits: List<u32>.new(),
+        rulers: List<Ruler>.new(),
+        ruler_of: List<usize>.new(),
+        layout: shape::FaceLayout.open(face, coords),
+        letters: shape::Buffer.new(),
+    }
+}
+
+// A height that letters of both kinds share: whether tops are meant.
+fn (h: Height).is_top() bool {
+    return (h.flags & (TOP | SUB_TOP)) != 0
+}
+
+fn (a: mut Autofit)->find_styles(face: mut sfnt::Face) {
+    let count: usize = usize(face.glyph_count)
+    a.styles = List<u8>.filled(count, NO_STYLE)
+    var fallback: u8 = NO_STYLE
+    var latin: usize = 0
+    for s, style in STYLES {
+        a.ruler_of->push(0)
+        if style.feature != 0 {
+            a->take_feature(mut face, s, style.special(), false)
+            continue
+        }
+        if style.ideographs {
+            fallback = u8(s)
+        }
+        if style.scripts < style.scripts_end && SCRIPTS[style.scripts] == LATIN {
+            latin = s
+        }
+        for r in style.ranges..<style.marks {
+            for c in RANGES[r][0]..<(RANGES[r][1] + 1) {
+                let glyph: usize = usize(face->glyph(c))
+                if glyph != 0 && glyph < count && a.styles[glyph] == NO_STYLE {
+                    a.styles[glyph] = u8(s)
+                }
+            }
+        }
+        for r in style.marks..<style.end {
+            for c in RANGES[r][0]..<(RANGES[r][1] + 1) {
+                let glyph: usize = usize(face->glyph(c))
+                if glyph != 0 && glyph < count && a.styles[glyph] == u8(s) {
+                    a.styles[glyph] |= IS_MARK
+                }
+            }
+        }
+    }
+    for s, style in STYLES {
+        if style.feature == 0 {
+            a->take_feature(mut face, s, null, false)
+        }
+    }
+    a->take_feature(mut face, latin, null, true)
+    for c in 0x30..<0x3A {
+        a.digits->push(face->glyph(u32(c)))
+    }
+    // All else is hinted as ideographs are.
+    for s in mut a.styles {
+        if s == NO_STYLE {
+            s.* = fallback
+        }
+    }
+}
+
+// Gives a style the glyphs that a feature of its script leads to, or any feature of it. `standard`:
+// those of the features for all scripts too.
+fn (a: mut Autofit)->take_feature(face: mut sfnt::Face, id: usize, feature: ?u32, standard: bool) {
+    let style: Style = STYLES[id]
+    var scripts = List<u32>.new()
+    for i in style.scripts..<style.scripts_end {
+        scripts->push(SCRIPTS[i])
+    }
+    if scripts.len() == 0 {
+        return
+    }
+    if standard {
+        // DFLT
+        scripts->push(0x44464C54)
+    }
+    var letters = List<u32>.new()
+    if feature != null {
+        for h in style.heights..<style.heights_end {
+            for i in HEIGHTS[h][0]..<HEIGHTS[h][1] {
+                letters->push(face->glyph(LETTERS[usize(i)] & ~JOINED))
+            }
+        }
+    }
+    for glyph in a.layout->reach(face.bytes(), scripts, feature, letters) {
+        if usize(glyph) < a.styles.len() && a.styles[usize(glyph)] == NO_STYLE {
+            a.styles[usize(glyph)] = u8(id)
+        }
+    }
+}
+
+// Leaves the glyphs of the word that begins at `LETTERS[from]` in `a.letters`, none when the
+// style's feature changes nothing there. Gives the place of the next word.
+fn (a: mut Autofit)->shape_word(
+    face: mut sfnt::Face,
+    from: usize,
+    end: usize,
+    feature: ?u32,
+) usize {
+    var word = List<u32>.from([LETTERS[from] & ~JOINED])
+    var next: usize = from + 1
+    for next < end && (LETTERS[next] & JOINED) != 0 {
+        word->push(LETTERS[next] & ~JOINED)
+        next += 1
+    }
+    a.layout->shape_alone(mut face, word, null, mut a.letters)
+    if feature != null {
+        var plain = List<u32>.new()
+        for i in a.letters.info {
+            plain->push(i.glyph)
+        }
+        a.layout->shape_alone(mut face, word, feature, mut a.letters)
+        var same: bool = plain.len() == a.letters.info.len()
+        for i, info in a.letters.info {
+            same = same && info.glyph == plain[i]
+        }
+        if same {
+            a.letters->clear(false, false)
+        }
+    }
+    return next
+}
+
+fn (a: mut Autofit)->measure(
+    id: usize,
+    face: mut sfnt::Face,
+    coords: []f32,
+    h: mut Hints,
+    points: mut sfnt::GlyphPoints,
+) Ruler {
+    let style: Style = STYLES[id]
+    let units: i32 = i32(face.metrics.units)
+    var ruler = Ruler{
+        across: Stems{ widths: List<i32>.new(), standard: 50 * units / 2048 },
+        down: Stems{ widths: List<i32>.new(), standard: 50 * units / 2048 },
+        heights: List<Height>.new(),
+        same_digits: true,
+    }
+    var at: usize = style.standard
+    for at < style.standard_end {
+        at = a->shape_word(mut face, at, style.standard_end, style.special())
+        if a.letters.info.len() != 1 || a.letters.info[0].glyph == 0 {
+            continue
+        }
+        let glyph: u32 = a.letters.info[0].glyph
+        if face.glyph_points(glyph, coords, 65536, mut points) && points.x.len() > 0 {
+            h->load(points, units, 65536, 65536)
+            ruler.across = h->measure_stems(Axis.Across, units)
+            ruler.down = h->measure_stems(Axis.Down, units)
+        }
+        break
+    }
+    for i in style.heights..<style.heights_end {
+        let height: ?Height
+        if style.ideographs {
+            height = a->find_square(HEIGHTS[i], mut face, coords, mut points)
+        } else {
+            height = a->find_height(HEIGHTS[i], style.special(), mut face, coords, mut points)
+        }
+        if height != null {
+            ruler.heights->push(height)
+        }
+    }
+    if !style.ideographs {
+        ruler->order_heights()
+    }
+    var width: ?i32 = null
+    for c in 0x30..<0x3A {
+        var digit = List<u32>.new()
+        digit->push(u32(c))
+        a.layout->shape_alone(mut face, digit, style.special(), mut a.letters)
+        if a.letters.info.len() != 1 || a.letters.info[0].glyph == 0 {
+            continue
+        }
+        let advance: i32 = a.letters.pos[0].advance
+        if style.feature != 0 && a.letters.info[0].glyph == face->glyph(u32(c)) {
+            continue
+        }
+        if width != null && width != advance {
+            ruler.same_digits = false
+        }
+        if width == null {
+            width = advance
+        }
+    }
+    return ruler
+}
+
+// The widths of the stems of a letter, similar ones as one.
+fn (h: mut Hints)->measure_stems(axis: Axis, units: i32) Stems {
+    h->find_segments(axis, units)
+    h->link_segments(axis, units, 0)
+    var found = List<i32>.new()
+    for i, s in h.segments {
+        if s.link > i32(i) && h.segments[usize(s.link)].link == i32(i) && found.len() < 16 {
+            found->push(math::abs(s.pos - h.segments[usize(s.link)].pos))
+        }
+    }
+    found->sort()
+    let widths: List<i32> = merge_widths(found, units / 100)
+    var standard: i32 = 50 * units / 2048
+    if widths.len() > 0 {
+        standard = widths[0]
+    }
+    return Stems{ widths: own widths, standard: standard }
+}
+
+// As FreeType does it, with its slip: the mean divides by where the group ends, not by how many it
+// has.
+fn merge_widths(sorted: List<i32>, threshold: i32) List<i32> {
+    let count: usize = sorted.len()
+    if count < 2 {
+        return sorted.clone()
+    }
+    var table: List<i32> = sorted.clone()
+    var from: usize = 0
+    var value: i32 = table[0]
+    var i: usize = 1
+    for i < count {
+        let last: bool = i == count - 1
+        if table[i] - value > threshold || last {
+            if table[i] - value <= threshold && last {
+                i += 1
+            }
+            var sum: i32 = 0
+            for k in from..<i {
+                sum += table[k]
+                table[k] = 0
+            }
+            table[from] = sum / i32(i)
+            if i < count - 1 {
+                from = i + 1
+                value = table[from]
+            }
+        }
+        i += 1
+    }
+    var out = List<i32>.new()
+    out->push(table[0])
+    for k in 1..<count {
+        if table[k] != 0 {
+            out->push(table[k])
+        }
+    }
+    return out
+}
+
+fn (a: mut Autofit)->find_height(
+    row: [3]u32,
+    feature: ?u32,
+    face: mut sfnt::Face,
+    coords: []f32,
+    points: mut sfnt::GlyphPoints,
+) ?Height {
+    let flags: u32 = row[2]
+    var flats = List<i32>.new()
+    var rounds = List<i32>.new()
+    var height = Height{ flat: 0, round: 0, ascender: 0, descender: 0, flags: flags }
+    let units: i32 = i32(face.metrics.units)
+    var at: usize = usize(row[0])
+    for at < usize(row[1]) {
+        at = a->shape_word(mut face, at, usize(row[1]), feature)
+        // Of the glyphs of a word the one that goes farthest counts.
+        var best: ?LetterEnd = null
+        for i, info in a.letters.info {
+            if (
+                info.glyph == 0
+                || !face.glyph_points(info.glyph, coords, 65536, mut points)
+                || points.x.len() <= 2
+            ) {
+                continue
+            }
+            let rise: i32 = a.letters.pos[i].y
+            for y in mut points.y {
+                y.* += rise
+            }
+            let end: ?LetterEnd = letter_end(points, flags, units, mut height)
+            if end == null {
+                continue
+            }
+            if (
+                best == null
+                || ((flags & TOP) != 0 && end.y > best.y)
+                || ((flags & TOP) == 0 && end.y < best.y)
+            ) {
+                best = end
+            }
+        }
+        if best != null {
+            if best.round {
+                rounds->push(best.y)
+            } else {
+                flats->push(best.y)
+            }
+        }
+    }
+    if flats.len() == 0 && rounds.len() == 0 {
+        return null
+    }
+    flats->sort()
+    rounds->sort()
+    if flats.len() == 0 {
+        height.flat = rounds[rounds.len() / 2]
+        height.round = height.flat
+    } else if rounds.len() == 0 {
+        height.flat = flats[flats.len() / 2]
+        height.round = height.flat
+    } else {
+        height.flat = flats[flats.len() / 2]
+        height.round = rounds[rounds.len() / 2]
+    }
+    if height.round != height.flat && height.is_top() != (height.round > height.flat) {
+        height.flat = (height.round + height.flat) / 2
+        height.round = height.flat
+    }
+    return height
+}
+
+// The height of ideographs: `flat` is that of those that fill their square, `round` that of the
+// others.
+fn (a: mut Autofit)->find_square(
+    row: [3]u32,
+    face: mut sfnt::Face,
+    coords: []f32,
+    points: mut sfnt::GlyphPoints,
+) ?Height {
+    let top: bool = (row[2] & TOP) != 0
+    var full = List<i32>.new()
+    var others = List<i32>.new()
+    var barred: bool = false
+    var at: usize = usize(row[0])
+    for at < usize(row[1]) {
+        if LETTERS[at] == BAR {
+            barred = true
+            at += 1
+            continue
+        }
+        at = a->shape_word(mut face, at, usize(row[1]), null)
+        if a.letters.info.len() != 1 || a.letters.info[0].glyph == 0 {
+            continue
+        }
+        let glyph: u32 = a.letters.info[0].glyph
+        if !face.glyph_points(glyph, coords, 65536, mut points) || points.x.len() <= 2 {
+            continue
+        }
+        var best: i32 = points.y[0]
+        for y in points.y {
+            if (top && y > best) || (!top && y < best) {
+                best = y
+            }
+        }
+        if barred {
+            others->push(best)
+        } else {
+            full->push(best)
+        }
+    }
+    if full.len() == 0 && others.len() == 0 {
+        return null
+    }
+    full->sort()
+    others->sort()
+    var height = Height{ flat: 0, round: 0, ascender: 0, descender: 0, flags: row[2] }
+    if others.len() == 0 {
+        height.flat = full[full.len() / 2]
+        height.round = height.flat
+    } else if full.len() == 0 {
+        height.flat = others[others.len() / 2]
+        height.round = height.flat
+    } else {
+        height.flat = full[full.len() / 2]
+        height.round = others[others.len() / 2]
+    }
+    if height.round != height.flat && top != (height.round < height.flat) {
+        height.flat = (height.round + height.flat) / 2
+        height.round = height.flat
+    }
+    return height
+}
+
+struct LetterEnd {
+    y: i32,
+    round: bool,
+}
+
+fn after(i: usize, c: Contour) usize {
+    if i < c.last {
+        return i + 1
+    }
+    return c.first
+}
+
+fn ahead(i: usize, c: Contour) usize {
+    if i > c.first {
+        return i - 1
+    }
+    return c.last
+}
+
+// Whether a line between two points isn't nearly level.
+fn is_steep(p: sfnt::GlyphPoints, a: usize, x: i32, y: i32) bool {
+    let distance: i32 = math::abs(p.y[a] - y)
+    return distance > 5 && math::abs(p.x[a] - x) <= 20 * distance
+}
+
+// Where a letter's highest or lowest point is, and whether the outline is round there. Widens the
+// height's extents.
+fn letter_end(p: sfnt::GlyphPoints, flags: u32, units: i32, height: mut Height) ?LetterEnd {
+    let upper: bool = (flags & (TOP | SUB_TOP)) != 0
+    var best: ?usize = null
+    var best_y: i32 = 0
+    var contour = Contour{ first: 0, last: 0 }
+    var first: usize = 0
+    for e in p.ends {
+        let last: usize = usize(e)
+        if last > first && last < p.y.len() {
+            var here: bool = false
+            for i in first..<(last + 1) {
+                let y: i32 = p.y[i]
+                if best == null || (upper && y > best_y) || (!upper && y < best_y) {
+                    best = i
+                    best_y = y
+                    here = true
+                }
+                if upper && best != i {
+                    height.descender = math::min(height.descender, y)
+                } else if upper {
+                    height.ascender = math::max(height.ascender, y)
+                } else if best != i {
+                    height.ascender = math::max(height.ascender, y)
+                } else {
+                    height.descender = math::min(height.descender, y)
+                }
+            }
+            if here {
+                contour = Contour{ first: first, last: last }
+            }
+        }
+        first = last + 1
+    }
+    if best == null {
+        return null
+    }
+    let x: i32 = p.x[best]
+    var from: usize = best
+    var to: usize = best
+    var on_from: ?usize = null
+    var on_to: ?usize = null
+    if p.on[best] {
+        on_from = best
+        on_to = best
+    }
+    var at: usize = best
+    for {
+        at = ahead(at, contour)
+        if is_steep(p, at, x, best_y) {
+            break
+        }
+        from = at
+        if p.on[at] {
+            on_from = at
+            if on_to == null {
+                on_to = at
+            }
+        }
+        if at == best {
+            break
+        }
+    }
+    at = best
+    for {
+        at = after(at, contour)
+        if is_steep(p, at, x, best_y) {
+            break
+        }
+        to = at
+        if p.on[at] {
+            on_to = at
+            if on_from == null {
+                on_from = at
+            }
+        }
+        if at == best {
+            break
+        }
+    }
+    var end = Stretch{ from: from, to: to, on_from: on_from, on_to: on_to }
+    if (flags & LONG) != 0 {
+        let longer: ?Stretch = longer_stretch(p, contour, best, end, units)
+        if longer != null {
+            end = longer
+            best_y = p.y[end.from]
+        }
+    }
+    var round: bool = !p.on[end.from] || !p.on[end.to]
+    let a: ?usize = end.on_from
+    let b: ?usize = end.on_to
+    if a != null && b != null && math::abs(p.x[b] - p.x[a]) > units / 14 {
+        round = false
+    }
+    if round && (flags & NEUTRAL) != 0 {
+        return null
+    }
+    return LetterEnd{ y: best_y, round: round }
+}
+
+// Points in a row, and the first and last of them on the curve.
+struct Stretch {
+    from: usize,
+    to: usize,
+    on_from: ?usize,
+    on_to: ?usize,
+}
+
+// For letters with small bumps at their ends, as Hebrew's: a longer level line near by that runs
+// the same way.
+fn longer_stretch(
+    p: sfnt::GlyphPoints,
+    contour: Contour,
+    best: usize,
+    end: Stretch,
+    units: i32,
+) ?Stretch {
+    let enough: i32 = units / 25
+    if (
+        math::abs(p.x[end.to] - p.x[end.from]) >= enough
+        || i64(end.to) - i64(end.from) + 2 > i64(contour.last) - i64(contour.first)
+    ) {
+        return null
+    }
+    var prev: usize = best
+    for {
+        prev = ahead(prev, contour)
+        if p.x[prev] != p.x[best] || prev == best {
+            break
+        }
+    }
+    if prev == best {
+        return null
+    }
+    let rightwards: bool = p.x[prev] < p.x[best]
+    var first: usize = end.to
+    var last: usize = first
+    var hit: bool = false
+    var on_first: ?usize = null
+    var on_last: ?usize = null
+    for {
+        if !hit {
+            first = last
+            on_first = null
+            on_last = null
+            if p.on[first] {
+                on_first = first
+                on_last = first
+            }
+            hit = true
+        }
+        last = after(last, contour)
+        let far: bool = math::abs(p.y[best] - p.y[first]) > units / 4
+        if far || is_steep(p, last, p.x[first], p.y[first]) {
+            hit = false
+        } else {
+            if p.on[last] {
+                on_last = last
+                if on_first == null {
+                    on_first = last
+                }
+            }
+            if (
+                (p.x[first] < p.x[last]) == rightwards
+                && math::abs(p.x[last] - p.x[first]) >= enough
+            ) {
+                break
+            }
+        }
+        if last == end.from {
+            return null
+        }
+    }
+    for last != end.from {
+        let next: usize = after(last, contour)
+        if math::abs(p.y[next] - p.y[first]) > 5 {
+            break
+        }
+        last = next
+        on_last = last
+        if on_first == null && p.on[last] {
+            on_first = last
+        }
+    }
+    return Stretch{ from: first, to: last, on_from: on_first, on_to: on_last }
+}
+
+// Heights must not overlap: from the lowest up, each ends where the next begins.
+fn (r: mut Ruler)->order_heights() {
+    var order = List<usize>.new()
+    for i in 0..<r.heights.len() {
+        var at: usize = order.len()
+        for at > 0 && r.heights[order[at - 1]].sort_place() > r.heights[i].sort_place() {
+            at -= 1
+        }
+        order->insert_at(at, i)
+    }
+    for k in 1..<math::max(order.len(), 1) {
+        let next: i32 = r.heights[order[k]].far_place()
+        let h: mut Height = mut r.heights[order[k - 1]]
+        if h.far_place() > next {
+            if h.is_top() {
+                h.round = next
+            } else {
+                h.flat = next
+            }
+        }
+    }
+}
+
+fn (h: Height).sort_place() i32 {
+    if h.is_top() {
+        return h.flat
+    }
+    return h.round
+}
+
+fn (h: Height).far_place() i32 {
+    if h.is_top() {
+        return h.round
+    }
+    return h.flat
+}

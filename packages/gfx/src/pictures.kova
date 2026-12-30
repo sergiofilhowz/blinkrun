@@ -1,0 +1,113 @@
+import gfx::codec
+
+// What a picture file says at its start, null when it isn't one: PNG, JPEG, GIF, WebP, BMP and ICO
+// are known.
+pub fn read_header(bytes: []u8) ?codec::Header {
+    return codec::read_header(bytes)
+}
+
+// The first picture of a file. Its orientation is in the header, see `Surface.turned`.
+pub fn decode(bytes: []u8) ?Surface {
+    let picture: ?codec::Picture = codec::decode(bytes)
+    if picture == null {
+        return null
+    }
+    return Surface{ width: picture.width, height: picture.height, pixels: own picture.pixels }
+}
+
+pub struct Frame {
+    pub surface: Surface,
+    // How long it shows, in ms.
+    pub delay: u32,
+}
+
+// All pictures of an animation, each as the whole looks at its time.
+pub fn decode_frames(bytes: []u8) ?List<Frame> {
+    let frames: ?List<codec::Frame> = codec::decode_frames(bytes)
+    if frames == null {
+        return null
+    }
+    var out = List<Frame>.new()
+    for f in frames {
+        out->push(
+            Frame{
+                surface: Surface{
+                    width: f.picture.width,
+                    height: f.picture.height,
+                    pixels: f.picture.pixels.clone(),
+                },
+                delay: f.delay,
+            },
+        )
+    }
+    return out
+}
+
+// Fast rather than small. Without transparent px there is no channel for alpha.
+pub fn (s: Surface).encode_png() List<u8> {
+    return codec::encode_png(s.width, s.height, s.pixels)
+}
+
+// `quality` goes from 0 to 100; canvases use 92 when nobody says. Transparent px become black.
+pub fn (s: Surface).encode_jpeg(quality: u32) List<u8> {
+    return codec::encode_jpeg(s.width, s.height, s.pixels, quality)
+}
+
+// Without loss, transparent px included; null when a side is empty or longer than 16384 px, which
+// WebP can't say.
+pub fn (s: Surface).encode_webp() ?List<u8> {
+    return codec::encode_webp(s.width, s.height, s.pixels)
+}
+
+// The picture as EXIF's orientation (1 to 8) means it to be seen.
+pub fn (s: Surface).turned(orientation: u8) Surface {
+    if orientation < 2 || orientation > 8 {
+        return s.clone()
+    }
+    let w: usize = usize(s.width)
+    let h: usize = usize(s.height)
+    var out = Surface.new(s.width, s.height)
+    if orientation >= 5 {
+        out.width = s.height
+        out.height = s.width
+    }
+    let width: usize = usize(out.width)
+    for y in 0..<h {
+        for x in 0..<w {
+            let to_x: usize
+            let to_y: usize
+            match orientation {
+                2 => {
+                    to_x = w - 1 - x
+                    to_y = y
+                }
+                3 => {
+                    to_x = w - 1 - x
+                    to_y = h - 1 - y
+                }
+                4 => {
+                    to_x = x
+                    to_y = h - 1 - y
+                }
+                5 => {
+                    to_x = y
+                    to_y = x
+                }
+                6 => {
+                    to_x = h - 1 - y
+                    to_y = x
+                }
+                7 => {
+                    to_x = h - 1 - y
+                    to_y = w - 1 - x
+                }
+                _ => {
+                    to_x = y
+                    to_y = w - 1 - x
+                }
+            }
+            out.pixels[to_y * width + to_x] = s.pixels[y * w + x]
+        }
+    }
+    return out
+}

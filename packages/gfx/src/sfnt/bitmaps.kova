@@ -1,0 +1,157 @@
+// The bitmaps of glyphs: `CBLC` with `CBDT`. (`sbix` is not read.)
+
+// A glyph's picture, a PNG file, and where it goes, in px of the strike it was drawn for.
+pub struct Bitmap {
+    // Where the PNG file lies in the font.
+    pub at: usize,
+    pub len: usize,
+    // From the pen to the left edge, and from the baseline up to the top edge.
+    pub left: i32,
+    pub top: i32,
+    pub width: u32,
+    pub height: u32,
+    pub advance: i32,
+}
+
+// Where the glyph's picture lies in `CBDT` and in which format.
+struct BitmapPlace {
+    format: u32,
+    at: usize,
+    len: usize,
+    // The metrics many glyphs share, 0 when each has its own.
+    metrics: usize,
+}
+
+// The size in px per em the pictures were drawn for, the largest there is.
+struct Strike {
+    at: usize,
+    ppem: u32,
+}
+
+fn signed_byte(b: []u8, at: usize) i32 {
+    return i32(i8.wrap(byte_at(b, at)))
+}
+
+fn (f: Face).largest_strike() ?Strike {
+    let b: []u8 = f.bytes()
+    var best: ?Strike = null
+    var size: u32 = 0
+    for i in 0..<usize(be32(b, f.cblc.at + 4)) {
+        let at: usize = f.cblc.at + 8 + i * 48
+        if at + 48 > f.cblc.at + f.cblc.len {
+            break
+        }
+        let ppem: u32 = byte_at(b, at + 45)
+        if ppem > size {
+            size = ppem
+            best = Strike{ at: at, ppem: ppem }
+        }
+    }
+    return best
+}
+
+fn (f: Face).bitmap_place(glyph: u32) ?BitmapPlace {
+    let b: []u8 = f.bytes()
+    let array: usize = f.cblc.at + usize(be32(b, f.strike_at))
+    let count: usize = usize(be32(b, f.strike_at + 8))
+    for i in 0..<count {
+        let entry: usize = array + i * 8
+        let first: u32 = be16(b, entry)
+        if entry + 8 > b.len() {
+            return null
+        }
+        if glyph < first || glyph > be16(b, entry + 2) {
+            continue
+        }
+        let sub: usize = array + usize(be32(b, entry + 4))
+        let index_format: u32 = be16(b, sub)
+        let format: u32 = be16(b, sub + 2)
+        let data: usize = f.cbdt.at + usize(be32(b, sub + 4))
+        let k: usize = usize(glyph - first)
+        match index_format {
+            1 => {
+                let from: usize = usize(be32(b, sub + 8 + k * 4))
+                let to: usize = usize(be32(b, sub + 12 + k * 4))
+                return bitmap_span(format, data, from, to, 0)
+            }
+            2 => {
+                let size: usize = usize(be32(b, sub + 8))
+                return bitmap_span(format, data, size * k, size * (k + 1), sub + 12)
+            }
+            3 => {
+                let from: usize = usize(be16(b, sub + 8 + k * 2))
+                let to: usize = usize(be16(b, sub + 10 + k * 2))
+                return bitmap_span(format, data, from, to, 0)
+            }
+            4 => {
+                for n in 0..<usize(be32(b, sub + 8)) {
+                    if be16(b, sub + 12 + n * 4) == glyph {
+                        let from: usize = usize(be16(b, sub + 14 + n * 4))
+                        let to: usize = usize(be16(b, sub + 18 + n * 4))
+                        return bitmap_span(format, data, from, to, 0)
+                    }
+                }
+                return null
+            }
+            5 => {
+                let size: usize = usize(be32(b, sub + 8))
+                for n in 0..<usize(be32(b, sub + 20)) {
+                    if be16(b, sub + 24 + n * 2) == glyph {
+                        return bitmap_span(format, data, size * n, size * (n + 1), sub + 12)
+                    }
+                }
+                return null
+            }
+            _ => return null
+        }
+    }
+    return null
+}
+
+fn bitmap_span(format: u32, data: usize, from: usize, to: usize, metrics: usize) ?BitmapPlace {
+    if to <= from {
+        return null
+    }
+    return BitmapPlace{ format: format, at: data + from, len: to - from, metrics: metrics }
+}
+
+// The picture of a glyph at the size of `metrics.units` px per em, null when it has none.
+pub fn (f: Face).bitmap(glyph: u32) ?Bitmap {
+    let place: ?BitmapPlace = f.bitmap_place(glyph)
+    if place == null {
+        return null
+    }
+    let b: []u8 = f.bytes()
+    var metrics: usize = place.at
+    // The metrics: height, width, left, top and advance of five bytes, or eight with those for
+    // vertical text.
+    let header: usize
+    match place.format {
+        17 => header = 5
+        18 => header = 8
+        19 => {
+            header = 0
+            metrics = place.metrics
+        }
+        _ => return null
+    }
+    let data: usize = place.at + header
+    let len: usize = usize(be32(b, data))
+    if data + 4 > b.len() || len > b.len() - data - 4 {
+        return null
+    }
+    return Bitmap{
+        at: data + 4,
+        len: len,
+        left: signed_byte(b, metrics + 2),
+        top: signed_byte(b, metrics + 3),
+        width: byte_at(b, metrics + 1),
+        height: byte_at(b, metrics),
+        advance: i32(byte_at(b, metrics + 4)),
+    }
+}
+
+// The PNG file of a picture.
+pub fn (f: Face).bitmap_bytes(of: Bitmap) []u8 in f {
+    return f.bytes()[of.at..<(of.at + of.len)]
+}

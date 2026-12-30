@@ -1,0 +1,401 @@
+import jsvm
+import jslib
+import net::fetch
+import net::headers
+import net::url
+import std::mem
+import std::testing
+
+// What `pages/data/service*.js` can't ask: tabs that share their service workers, and a network
+// that is down.
+
+// Two tabs of a context. The first has what they share while nobody runs.
+struct Street {
+    template: Tab,
+    tabs: List<Tab>,
+    now: f64 = 5_000_000_000_000.0,
+    is_down: bool = false,
+    // What `ROUND` in a script stands for, so that it can change.
+    round: u32 = 1,
+    // "document /page", "fetch /x by 7": what came to the outside.
+    asked: List<String> = List<String>.new(),
+    // "/x from https://a.test/page": what `Referer` says of each.
+    referrers: List<String> = List<String>.new(),
+    // New tabs, and what was loaded.
+    heard: List<String> = List<String>.new(),
+    // Whether tabs see into each other.
+    lends: bool = false,
+    // Where the tabs belong that one with a turn may reach.
+    away: Map<u32, usize> = Map<u32, usize>.new(),
+}
+
+fn open_plain(_: u64) ?TabOptions {
+    return TabOptions{ .. }
+}
+
+fn Street.open() Street {
+    let template: Tab = Tab.template(jslib::template())
+    var tabs = List<Tab>.new()
+    for _ in 0..<2 {
+        tabs->push(template.open(TabOptions{ .. }))
+    }
+    var s = Street{ template: own template, tabs: own tabs, .. }
+    s->visit(0, "https://a.test/page")
+    return s
+}
+
+fn page_at(path: String) ?String {
+    match path {
+        "/page" => {
+            return "<!doctype html><title>page</title><script>var log = []; navigator.serviceWorker.onmessage = (e) => log.push(e.data)</script>"
+        }
+        "/sw.js" => {
+            return """
+                const say = async (m) => { for (const c of await clients.matchAll({ includeUncontrolled: true })) c.postMessage(m) };
+                addEventListener("install", (e) => e.waitUntil(caches.open("k").then((c) => c.add("/away"))));
+                addEventListener("activate", (e) => e.waitUntil(clients.claim()));
+                addEventListener("message", (e) => e.waitUntil(e.data === "ask" ? fetch("/slow").then(() => say("came"), (x) => say(x.message)) : say(e.data)));
+                addEventListener("fetch", (e) => { if (e.request.mode === "navigate") e.respondWith(fetch(e.request).catch(() => caches.match("/away"))) });
+                """
+        }
+        "/away" => return "<!doctype html><title>away</title><script>var log = []</script>"
+        "/shared.js" => {
+            return """
+                import { word } from "/part.js"; let count = 0; const all = [];
+                onconnect = (e) => { count += 1; all.push(e.ports[0]); for (const p of all) p.postMessage(word + count) };
+                """
+        }
+        "/part.js" => return "export const word = 'n';"
+        "/other" => return "<!doctype html><title>other</title>"
+        "/routes.js" => return ROUTES
+        "/preload.js" => return PRELOAD
+        "/net/a" => return "from the network"
+        "/changing.js" => return "var round = ROUND"
+        "/ask.js", "/asks-not.js" => {
+            return "fetch('/net/a').then((r) => r.text()).then((t) => postMessage(location.pathname + ' ' + t))"
+        }
+        "/moves.js" => return MOVES
+        "/waits.js" => {
+            return "addEventListener('install', (e) => e.waitUntil(new Promise((r) => { onmessage = r })))"
+        }
+        "/fails.js" => return "throw new Error('no')"
+        "/empty.js", "/clear/storage", "/clear/cookies" => return ""
+        _ => return null
+    }
+}
+
+fn (s: mut Street)->visit(at: usize, address: String) {
+    s->lend(at)
+    s.tabs[at]->navigate(MAIN_FRAME, address, "", NavigationKind.Push)
+    s->lend(at)
+    s->settle()
+}
+
+fn (s: mut Street)->lend(at: usize) {
+    if at == 0 {
+        return
+    }
+    var tab: Tab = s.tabs->remove_at(at)
+    s.tabs[0].page.shared->lend(mut tab.page)
+    s.tabs->insert_at(at, own tab)
+}
+
+// The same with the tabs that scripts of this one may reach: what stays in the list for them is
+// empty.
+fn (s: mut Street)->lend_with_tied(at: usize) {
+    if s.lends {
+        s.tabs[at].page.open_now = open_plain
+    }
+    if s.tabs[at].page.options.tab == 0 {
+        s.tabs[at].page.options.tab = s.tabs[0].page.shared->take_tab()
+    }
+    for number in s.tabs[0].page.shared.tied_to(s.tabs[at].page.options.tab) {
+        let from: ?usize = s.tabs.index_where(fn(it: Tab) bool {
+            return it.page.options.tab == number
+        })
+        if from == null {
+            continue
+        }
+        var tab: Tab = s.tabs->remove_at(from)
+        s.tabs->insert_at(from, s.template.clone())
+        if from == 0 {
+            // It keeps the context's things.
+            s.tabs[0].page.shared->lend(mut tab.page)
+        }
+        s.tabs[0].page.shared.lent->put(number, own tab)
+        s.away->put(number, from)
+    }
+    s->lend(at)
+}
+
+fn (s: mut Street)->take_back(at: usize) {
+    s->lend(at)
+    let away: Map<u32, usize> = mem::replace(mut s.away, Map<u32, usize>.new())
+    for it in away.entries() {
+        let from: usize = it.value
+        let there: ?Tab = s.tabs[0].page.shared.lent->remove(it.key)
+        if there == null {
+            panic("a tab got lost")
+        }
+        var tab: Tab = own there
+        var place: Tab = s.tabs->remove_at(from)
+        if from == 0 {
+            tab.page.shared->lend(mut place.page)
+        }
+        s.tabs->insert_at(from, own tab)
+    }
+}
+
+// Runs a script in a tab; what it gives.
+fn (s: mut Street)->run(at: usize, code: String) String {
+    let compiled: jsvm::Code!jsvm::syntax::SyntaxError = jsvm::compile(
+        code,
+        "test",
+        jsvm::Options{ .. },
+    )
+    if compiled.error != null {
+        panic("a script of the test does not compile")
+    }
+    s->lend_with_tied(at)
+    let tab: mut Tab = mut s.tabs[at]
+    let done: jsvm::Value!jsvm::Thrown = tab.vm->run_script(mut tab.page, compiled)
+    let value: jsvm::Value
+    if done.error != null {
+        value = tab.vm->take_exception()
+    } else {
+        value = done
+    }
+    let text: String!jsvm::Thrown = tab.vm->to_text(mut tab.page, value)
+    tab.page->after_task(mut tab.vm)
+    s->take_back(at)
+    if text.error != null {
+        panic("a value has no text")
+    }
+    return text
+}
+
+// Until nothing is due any more, or only much later: `update()` of the browser's own, a second
+// after a navigation.
+fn (s: mut Street)->settle() {
+    for _ in 0..<200 {
+        var due: ?f64 = null
+        let had: usize = s.tabs.len()
+        for i in 0..<had {
+            s->lend_with_tied(i)
+            s.tabs[i]->run_tasks(s.template, s.now)
+            s.tabs[i]->render(s.now)
+            let told: List<PageEvent> = s.tabs[i]->take_events()
+            s->take_back(i)
+            s->open_told(told)
+            s->answer(i)
+            let next: ?f64 = s.tabs[i].next_deadline()
+            if next != null && (due == null || next < due) {
+                due = next
+            }
+        }
+        let letters: List<Letter> = s.tabs[0].page.shared->take_mail()
+        for tab in mut s.tabs {
+            tab->receive(letters)
+        }
+        let is_far: bool = due == null || due > s.now + 500.0
+        if is_far && letters.len() == 0 && s.tabs.len() == had {
+            return
+        }
+        if due != null && due > s.now {
+            s.now = due
+        }
+    }
+}
+
+// The tabs that scripts asked for.
+fn (s: mut Street)->open_told(told: List<PageEvent>) {
+    for event in told {
+        match event {
+            PageEvent.Closed => s.asked->push("close")
+            PageEvent.Popup => {
+                let made: ?Tab = s.tabs[0].page.shared.lent->remove(event.tab)
+                if made == null {
+                    s.tabs->push(s.template.open(TabOptions{ tab: event.tab, .. }))
+                } else {
+                    s.tabs->push(own made)
+                }
+                s.heard->push("tab ${event.url}")
+            }
+            PageEvent.Loaded => {
+                if event.state == LoadState.Load {
+                    s.heard->push("load")
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn (s: mut Street)->answer(at: usize) {
+    for request in s.tabs[at]->take_io() {
+        match request {
+            IoRequest.Fetch => {
+                let it: FetchRequest = request.request
+                let address: url::Url = it.ask.url
+                let path: String = address.pathname()
+                if it.service != 0 {
+                    s.asked->push("${path} for a service worker")
+                } else {
+                    s.asked->push("${it.resource_type} ${path}")
+                }
+                s.referrers->push("${path} from ${it.referrer_text()}")
+                if path == "/slow" {
+                    continue
+                }
+                var text: ?String = page_at(path)
+                if path == "/as.js" {
+                    // A script that the test wrote itself.
+                    text = url::decode(address.query() ?? "")
+                }
+                if text != null {
+                    text = text.replace_all("ROUND", "${s.round}")
+                }
+                s->lend(at)
+                if path == "/moved" || path == "/round" {
+                    s.tabs[at]->finish(IoEvent.Head{ id: it.id, answer: moved_from(address) })
+                    s.tabs[at]->finish(IoEvent.End{ id: it.id })
+                } else if s.is_down || text == null {
+                    s.tabs[at]->finish(IoEvent.Failed{ id: it.id, text: "net::ERR_FAILED" })
+                } else {
+                    let kind: String
+                    if path.ends_with(".js") {
+                        kind = "text/javascript"
+                    } else {
+                        kind = "text/html"
+                    }
+                    s.tabs[at]->finish(IoEvent.Head{ id: it.id, answer: answer_as(address, kind) })
+                    s.tabs[at]->finish(
+                        IoEvent.Body{ id: it.id, bytes: List<u8>.from(text.bytes()) },
+                    )
+                    s.tabs[at]->finish(IoEvent.End{ id: it.id })
+                }
+                s->lend(at)
+            }
+            _ => {}
+        }
+    }
+}
+
+fn (request: FetchRequest).referrer_text() String {
+    let source: ?url::Url = request.ask.referrer
+    if source == null {
+        return ""
+    }
+    return request.ask.policy.referrer(source, request.ask.url)
+}
+
+// A redirect as who follows it by hand gets it: "/moved" leads to "/other", "/round" to itself.
+fn moved_from(address: url::Url) fetch::Answer {
+    var list = headers::Headers.new()
+    if address.pathname() == "/moved" {
+        list->add("Location", "/other")
+        list->add("Referrer-Policy", "origin")
+    } else {
+        list->add("Location", "/round")
+    }
+    var answer: fetch::Answer = local_answer(address, headers::Headers.new())
+    answer.kind = fetch::Kind.OpaqueRedirect
+    answer.status = 0
+    answer.reason = ""
+    answer.outside = fetch::Outside{ status: 302, reason: "Found", headers: own list }
+    return answer
+}
+
+fn answer_as(address: url::Url, kind: String) fetch::Answer {
+    var list = headers::Headers.new()
+    list->add("Content-Type", kind)
+    var answer: fetch::Answer = local_answer(address, own list)
+    if address.pathname().starts_with("/clear/") {
+        answer.clears = "\"${address.pathname().trim_prefix("/clear/")}\""
+    }
+    return answer
+}
+
+fn (s: mut Street)->register() {
+    s->run(0, "navigator.serviceWorker.register('/sw.js')")
+    s->settle()
+}
+
+test "a page from the cache while the network is down" {
+    var s = Street.open()
+    s->register()
+    testing::expect(
+        s.asked.join(", ")
+        == "document /page, /sw.js for a service worker, /away for a service worker",
+    )
+    s.asked->clear()
+    s->visit(0, "https://a.test/other")
+    testing::expect(s->run(0, "document.title") == "other")
+    testing::expect(s.asked.join(", ") == "/other for a service worker")
+    s.is_down = true
+    s->visit(0, "https://a.test/page")
+    testing::expect(s->run(0, "document.title + ' ' + location.pathname") == "away /page")
+    // A request of the page itself is not one for the service worker.
+    s.asked->clear()
+    s->run(0, "fetch('/x').catch((e) => log.push(e.message))")
+    s->settle()
+    testing::expect(s->run(0, "log.join()") == "Failed to fetch")
+    testing::expect(s.asked.join(", ") == "fetch /x")
+}
+
+test "tabs share it" {
+    var s = Street.open()
+    s->visit(1, "https://a.test/page")
+    s->register()
+    testing::expect(s->run(1, "navigator.serviceWorker.controller.state") == "activated")
+    s->run(1, "navigator.serviceWorker.controller.postMessage('to all')")
+    s->settle()
+    testing::expect(s->run(0, "log.join()") == "to all")
+    testing::expect(s->run(1, "log.join()") == "to all")
+}
+
+test "a request goes with the tab that it left through" {
+    var s = Street.open()
+    s->visit(1, "https://a.test/page")
+    s->register()
+    s->run(1, "navigator.serviceWorker.controller.postMessage('ask')")
+    s->lend(1)
+    s.tabs[1]->run_tasks(s.template, s.now)
+    s.tabs[1]->run_tasks(s.template, s.now)
+    s->lend(1)
+    s->answer(1)
+    s->settle()
+    testing::expect(s.asked[s.asked.len() - 1] == "/slow for a service worker")
+    testing::expect(s->run(0, "log.join()") == "")
+    s->lend(1)
+    s.tabs[1]->close(false)
+    s->lend(1)
+    s.tabs->remove_at(1)
+    s->settle()
+    testing::expect(s->run(0, "log.join()") == "Failed to fetch")
+}
+
+const JOIN: String = "const w = new SharedWorker('/shared.js', { type: 'module' }); w.onerror = (e) => log.push(e.type); w.port.onmessage = (e) => log.push(e.data)"
+
+test "a shared worker lives for as long as one of its documents" {
+    var s = Street.open()
+    s->visit(1, "https://a.test/page")
+    s.asked->clear()
+    s->run(0, JOIN)
+    s->run(1, JOIN)
+    s->settle()
+    testing::expect(s->run(0, "log.join()") == "n1,n2")
+    testing::expect(s->run(1, "log.join()") == "n2")
+    // Only its own script is a request of the page.
+    testing::expect(s.asked.join(", ") == "script /shared.js, /part.js for a service worker")
+    s->visit(0, "https://a.test/page")
+    s->run(0, JOIN)
+    s->settle()
+    testing::expect(s->run(0, "log.join()") == "n3")
+    s->visit(0, "https://a.test/page")
+    s->visit(1, "https://a.test/page")
+    testing::expect(s.tabs[0].page.shared.services.running.len() == 0)
+    s->run(1, JOIN)
+    s->settle()
+    testing::expect(s->run(1, "log.join()") == "n1")
+}

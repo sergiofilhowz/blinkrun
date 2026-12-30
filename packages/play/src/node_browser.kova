@@ -1,0 +1,409 @@
+import jsvm
+import net::headers
+import play::browser
+import play::clone
+import web
+
+// `N`: contexts, pages and what is done in them. Each function only makes a command; the page obeys
+// in its turn.
+
+// The host's clock goes along: requests and waits count from the moment they were asked for.
+fn (h: mut Host)->seat() {
+    h.browser.ways.now = h.origin + h.clock()
+    h.browser.ways.lag = h.origin - h.began
+}
+
+// `limitScripts(deadline)`
+fn (h: mut Host)->n_limit_scripts(vm: jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    h.browser.limit = h.origin + number_at(vm, args, 0)
+    return jsvm::UNDEFINED
+}
+
+// `keepJournal(test)`
+fn (h: mut Host)->n_keep_journal(vm: jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    h.browser->keep_failure(h.origin + h.clock(), text_at(vm, args, 0))
+    return jsvm::UNDEFINED
+}
+
+// Asks a page for something and gives the promise of it.
+fn (h: mut Host)->ask_page(
+    vm: mut jsvm::Vm,
+    op: u32,
+    page: u32,
+    command: own browser::Command,
+) jsvm::Value {
+    let p: jsvm::Value = h->wait_for(mut vm, op)
+    h.browser->ask(op, page, own command)
+    return p
+}
+
+fn frame_of(id: u64) u32 {
+    match browser::Target.of(id) {
+        browser::Target.Frame => return u32(id & 0x7FFF_FFFF)
+        _ => return 0
+    }
+}
+
+// ---- contexts
+
+fn (h: mut Host)->n_close_context(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let op: u32 = h->take_id()
+    let p: jsvm::Value = h->wait_for(mut vm, op)
+    let reason: String = text_field(mut vm, vm.arg(args, 1), "reason") ?? ""
+    h.browser->close_context(op, id_at(vm, args, 0), reason)
+    return p
+}
+
+fn (h: mut Host)->n_close_request_context(vm: jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    h.browser->close_context(0, id_at(vm, args, 0), "")
+    return jsvm::UNDEFINED
+}
+
+fn (h: mut Host)->n_context_option(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let id: u32 = id_at(vm, args, 0)
+    let name: String = text_at(vm, args, 1)
+    let v: jsvm::Value = vm.arg(args, 2)
+    let c: ?mut browser::Context = mut h.browser.contexts->get(id)
+    if c == null {
+        return jsvm::UNDEFINED
+    }
+    set_context_option(mut vm, mut c, name, v)
+    let pages: List<u32> = c.pages.clone()
+    if name == "offline" {
+        for page in pages {
+            h.browser->ask(0, page, browser::Command.Offline{ on: v == jsvm::TRUE })
+        }
+    } else if name == "geolocation" {
+        for page in pages {
+            h.browser->ask(0, page, browser::Command.PlaceChanged)
+        }
+    }
+    return jsvm::UNDEFINED
+}
+
+fn (h: mut Host)->n_grant_permissions(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let c: ?mut browser::Context = mut h.browser.contexts->get(id_at(vm, args, 0))
+    if c != null {
+        if vm.arg(args, 1) == jsvm::NULL {
+            c->clear_permissions()
+        } else {
+            let unknown: ?browser::Failure = c->grant(
+                texts_of(vm, vm.arg(args, 1)),
+                text_at(vm, args, 2),
+            )
+            if unknown != null {
+                return throw_failure(mut vm, unknown.message, "")
+            }
+        }
+    }
+    return jsvm::UNDEFINED
+}
+
+fn (h: mut Host)->n_cookies(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let c: ?browser::Context = h.browser.contexts.get(id_at(vm, args, 0))
+    if c == null {
+        return vm->array([])
+    }
+    let list: browser::Data = c.cookie_list(texts_of(vm, vm.arg(args, 1)), h.origin + h.clock())
+    return h->value_of(mut vm, own list)
+}
+
+fn (h: mut Host)->n_add_cookies(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let given: List<browser::GivenCookie> = cookies_of(mut vm, vm.arg(args, 1))
+    let now: f64 = h.origin + h.clock()
+    let c: ?mut browser::Context = mut h.browser.contexts->get(id_at(vm, args, 0))
+    if c != null {
+        let wrong: ?browser::Failure = c->add_cookies(given, now)
+        if wrong != null {
+            return throw_failure(mut vm, wrong.message, "")
+        }
+    }
+    return jsvm::UNDEFINED
+}
+
+fn (h: mut Host)->n_clear_cookies(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let o: jsvm::Value = vm.arg(args, 1)
+    let name: ?browser::Fits = fits_of(mut vm, field(mut vm, o, "name"))
+    let domain: ?browser::Fits = fits_of(mut vm, field(mut vm, o, "domain"))
+    let path: ?browser::Fits = fits_of(mut vm, field(mut vm, o, "path"))
+    let c: ?mut browser::Context = mut h.browser.contexts->get(id_at(vm, args, 0))
+    if c != null {
+        c->clear_cookies(name, domain, path)
+    }
+    return jsvm::UNDEFINED
+}
+
+fn (h: mut Host)->n_storage_state(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let op: u32 = h->take_id()
+    let p: jsvm::Value = h->wait_for(mut vm, op)
+    let c: ?browser::Context = h.browser.contexts.get(id_at(vm, args, 0))
+    if c == null {
+        h.browser.ways->fail(op, browser::Failure.closed())
+        return p
+    }
+    let state: browser::Data = c.storage_state(h.origin + h.clock())
+    h.browser.ways->settle(op, own state)
+    return p
+}
+
+// ---- pages
+
+fn (h: mut Host)->n_new_page(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    h->seat()
+    let op: u32 = h->take_id()
+    let p: jsvm::Value = h->wait_for(mut vm, op)
+    h.browser->new_page(op, id_at(vm, args, 0))
+    return p
+}
+
+fn (h: mut Host)->n_close_page(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let op: u32 = h->take_id()
+    let o: jsvm::Value = vm.arg(args, 1)
+    let command = browser::Command.Close{
+        id: op,
+        asks: flag_field(mut vm, o, "runBeforeUnload"),
+        reason: text_field(mut vm, o, "reason") ?? "",
+    }
+    return h->ask_page(mut vm, op, id_at(vm, args, 0), own command)
+}
+
+fn navigation_of(vm: mut jsvm::Vm, o: jsvm::Value) browser::Navigation {
+    return browser::Navigation{
+        until: text_field(mut vm, o, "waitUntil") ?? "load",
+        timeout: number_field(mut vm, o, "timeout", 0),
+        referrer: text_field(mut vm, o, "referer") ?? "",
+        ..
+    }
+}
+
+fn (h: mut Host)->n_goto(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let op: u32 = h->take_id()
+    let frame: u64 = long_id_at(vm, args, 0)
+    var how: browser::Navigation = navigation_of(mut vm, vm.arg(args, 2))
+    how.is_told_twice = h.browser.has_other_referrer(browser::page_of(frame), how.referrer)
+    let command = browser::Command.Goto{
+        id: op,
+        frame: frame_of(frame),
+        url: h.browser.full_address(browser::page_of(frame), text_at(vm, args, 1)),
+        how: own how,
+    }
+    return h->ask_page(mut vm, op, browser::page_of(frame), own command)
+}
+
+fn (h: mut Host)->n_reload(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let op: u32 = h->take_id()
+    let command = browser::Command.Reload{ id: op, how: navigation_of(mut vm, vm.arg(args, 1)) }
+    return h->ask_page(mut vm, op, id_at(vm, args, 0), own command)
+}
+
+fn (h: mut Host)->n_go(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let op: u32 = h->take_id()
+    let command = browser::Command.Go{
+        id: op,
+        delta: i32(within(number_at(vm, args, 1), -2_147_483_648, 2_147_483_647)),
+        how: navigation_of(mut vm, vm.arg(args, 2)),
+    }
+    return h->ask_page(mut vm, op, id_at(vm, args, 0), own command)
+}
+
+fn (h: mut Host)->n_set_content(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let op: u32 = h->take_id()
+    let frame: u64 = long_id_at(vm, args, 0)
+    let command = browser::Command.SetContent{
+        id: op,
+        frame: frame_of(frame),
+        html: text_at(vm, args, 1),
+        how: navigation_of(mut vm, vm.arg(args, 2)),
+    }
+    return h->ask_page(mut vm, op, browser::page_of(frame), own command)
+}
+
+fn (h: mut Host)->n_content(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let op: u32 = h->take_id()
+    let frame: u64 = long_id_at(vm, args, 0)
+    let command = browser::Command.Content{ id: op, frame: frame_of(frame) }
+    return h->ask_page(mut vm, op, browser::page_of(frame), own command)
+}
+
+fn (h: mut Host)->n_title(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let op: u32 = h->take_id()
+    let frame: u64 = long_id_at(vm, args, 0)
+    let command = browser::Command.Title{ id: op, frame: frame_of(frame) }
+    return h->ask_page(mut vm, op, browser::page_of(frame), own command)
+}
+
+fn (h: mut Host)->n_frame_element(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let op: u32 = h->take_id()
+    let frame: u64 = long_id_at(vm, args, 0)
+    let command = browser::Command.FrameElement{ id: op, frame: frame_of(frame) }
+    return h->ask_page(mut vm, op, browser::page_of(frame), own command)
+}
+
+fn (h: mut Host)->n_set_viewport(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let op: u32 = h->take_id()
+    let size: web::Size = size_of(mut vm, vm.arg(args, 1)) ?? web::Size{ width: 1280, height: 720 }
+    let command = browser::Command.Viewport{ id: op, size: size }
+    return h->ask_page(mut vm, op, id_at(vm, args, 0), own command)
+}
+
+fn (h: mut Host)->n_emulate_media(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let op: u32 = h->take_id()
+    let command = browser::Command.Media{ id: op, change: media_change(mut vm, vm.arg(args, 1)) }
+    return h->ask_page(mut vm, op, id_at(vm, args, 0), own command)
+}
+
+fn (h: mut Host)->n_bring_to_front(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    // Every page has the focus here, as Playwright's have.
+    let op: u32 = h->take_id()
+    return h->ask_page(mut vm, op, id_at(vm, args, 0), browser::Command.Mark{ id: op })
+}
+
+fn (h: mut Host)->n_set_page_headers(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let list: headers::Headers = headers_of(mut vm, vm.arg(args, 1))
+    h.browser->set_page_headers(id_at(vm, args, 0), own list)
+    return jsvm::UNDEFINED
+}
+
+fn (h: mut Host)->n_listen(vm: jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    h.browser->listen(id_at(vm, args, 0), text_at(vm, args, 1), flag_at(vm, args, 2))
+    return jsvm::UNDEFINED
+}
+
+// What nobody heard, for those that ask later.
+fn (h: mut Host)->n_past_events(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let id: u32 = id_at(vm, args, 0)
+    var list: browser::Data = browser::Data.Items{ items: List<browser::Data>.new() }
+    let page: ?mut browser::Page = mut h.browser.pages->get(id)
+    if page != null {
+        if text_at(vm, args, 1) == "console" {
+            list = page->past_lines()
+        } else {
+            let context: ?browser::Context = h.browser.contexts.get(page.context)
+            if context != null {
+                list = context.past_requests(id)
+            }
+        }
+    }
+    return h->value_of(mut vm, own list)
+}
+
+fn (h: mut Host)->n_register_selector_engine(
+    vm: jsvm::Vm,
+    args: jsvm::Args,
+) jsvm::Value!jsvm::Thrown {
+    h.browser->register_engine(text_at(vm, args, 0), text_at(vm, args, 1))
+    return jsvm::UNDEFINED
+}
+
+fn (h: mut Host)->n_add_init_script(vm: jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    h.browser->add_init_script(id_at(vm, args, 0), text_at(vm, args, 1))
+    return jsvm::UNDEFINED
+}
+
+// The value of a clock's command in milliseconds, with the errors of Playwright's parseTime and
+// parseTicks.
+const CLOCK_VALUE: String = """
+    (command, { time, ticks }) => {
+      if (command === 'fastForward' || command === 'runFor') {
+        if (typeof ticks === 'number') return ticks;
+        if (!ticks) return 0;
+        const parts = ticks.split(':');
+        if (parts.length > 3 || !/^(\\d\\d:){0,2}\\d\\d?$/.test(ticks)) throw new Error("Clock only understands numbers, 'mm:ss' and 'hh:mm:ss'");
+        return parts.reduce((sum, part) => {
+          if (+part >= 60) throw new Error(`Invalid time \${ticks}`);
+          return sum * 60 + +part;
+        }, 0) * 1000;
+      }
+      if (command === 'install' && time === undefined) return Date.now();
+      if (!time || typeof time === 'number') return time || 0;
+      const parsed = new Date(time).getTime();
+      if (!isFinite(parsed)) throw new Error(`Invalid date: \${time}`);
+      return parsed;
+    }
+    """
+
+fn (h: mut Host)->n_clock(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let command: jsvm::Value = vm.arg(args, 1)
+    let read: jsvm::Value = try vm->evaluate(mut h, CLOCK_VALUE, "")
+    let params: jsvm::Value = vm.arg(args, 2)
+    let value: jsvm::Value = try vm->call(mut h, read, jsvm::UNDEFINED, [command, params])
+    let op: u32 = h->take_id()
+    let p: jsvm::Value = h->wait_for(mut vm, op)
+    let context: u32 = id_at(vm, args, 0)
+    h.browser->set_clock(op, context, vm.text(command), h.origin + h.clock(), number_of(value, 0))
+    return p
+}
+
+fn (h: mut Host)->n_expose(vm: jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    h.browser->expose(
+        id_at(vm, args, 0),
+        browser::Exposed{ name: text_at(vm, args, 1), needs_handle: flag_at(vm, args, 2) },
+    )
+    return jsvm::UNDEFINED
+}
+
+fn (h: mut Host)->n_locator_handler(vm: jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    h.browser->ask(
+        0,
+        id_at(vm, args, 0),
+        browser::Command.Handler{
+            uid: id_at(vm, args, 1),
+            selector: text_at(vm, args, 2),
+            no_wait_after: flag_at(vm, args, 3),
+        },
+    )
+    return jsvm::UNDEFINED
+}
+
+fn (h: mut Host)->n_locator_handler_done(vm: jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    h.browser->ask(
+        0,
+        id_at(vm, args, 0),
+        browser::Command.HandlerDone{ uid: id_at(vm, args, 1), remove: flag_at(vm, args, 2) },
+    )
+    return jsvm::UNDEFINED
+}
+
+fn (h: mut Host)->n_binding_result(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let call: u64 = long_id_at(vm, args, 0)
+    let given: jsvm::Value = vm.arg(args, 1)
+    let problem: ?browser::Failure
+    if given.is_object() {
+        problem = browser::Failure{
+            name: text_field(mut vm, given, "name") ?? "Error",
+            message: text_field(mut vm, given, "message") ?? "",
+            stack: text_field(mut vm, given, "stack"),
+            ..
+        }
+    } else {
+        problem = null
+    }
+    let value: clone::Packed = try h->pack_value(mut vm, vm.arg(args, 2))
+    let command = browser::Command.AnswerCall{ call: call, problem: own problem, value: own value }
+    h.browser->ask(0, browser::page_of(call), own command)
+    return jsvm::UNDEFINED
+}
+
+fn (h: mut Host)->n_add_tag(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let op: u32 = h->take_id()
+    let frame: u64 = long_id_at(vm, args, 0)
+    let o: jsvm::Value = vm.arg(args, 2)
+    let address: String = text_field(mut vm, o, "url") ?? ""
+    let tag: String
+    if text_at(vm, args, 1) == "script" {
+        tag = "script"
+    } else if address != "" {
+        tag = "link"
+    } else {
+        tag = "style"
+    }
+    let command = browser::Command.AddTag{
+        id: op,
+        frame: frame_of(frame),
+        tag: own tag,
+        content: text_field(mut vm, o, "content") ?? "",
+        url: own address,
+        kind: text_field(mut vm, o, "type") ?? "",
+    }
+    return h->ask_page(mut vm, op, browser::page_of(frame), own command)
+}

@@ -1,0 +1,596 @@
+import dom
+import jsvm
+import layout
+import std::math
+import text::segment
+
+// Where a caret goes: by characters, words, lines, to the edges; and selections drawn by the
+// keyboard.
+
+// Kept between moves up and down.
+pub struct CaretState {
+    // The column that such moves hold on to, 0 or less for none, and the place it belongs to.
+    x: f64 = -1.0,
+    of: Position = Position{ node: 0, offset: 0 },
+    // A caret here stands at the end of its line, not at the beginning of the next, which is the
+    // same place.
+    line_end: Position = Position{ node: 0, offset: 0 },
+}
+
+// A page's step of PageUp and PageDown: this much of what is in view, for some of it to stay there.
+const PAGE_PART: f64 = 0.875
+
+// ---- characters and sentences -------------------------------------------------------------------------------------------------
+
+fn (p: Page).next_character(place: Position, root: u32) ?Position {
+    let line: Passage = p.passage_at(place, root)
+    let at = usize(p.offset_within(line, place))
+    if at < line.units.len() {
+        return p.place_within(line, u32(segment::grapheme_end(line.units, at)))
+    }
+    let next: ?Passage = p.passage_after(line, root)
+    if next == null {
+        return null
+    }
+    return p.place_within(next, 0)
+}
+
+fn (p: Page).previous_character(place: Position, root: u32) ?Position {
+    let line: Passage = p.passage_at(place, root)
+    let at = usize(p.offset_within(line, place))
+    if at > 0 {
+        return p.place_within(line, u32(segment::grapheme_start(line.units, at)))
+    }
+    let before: ?Passage = p.passage_before(line, root)
+    if before == null {
+        return null
+    }
+    return p.place_within(before, u32(before.units.len()))
+}
+
+fn (p: Page).next_sentence(place: Position, root: u32, crosses: bool) ?Position {
+    let line: Passage = p.passage_at(place, root)
+    let at = usize(p.offset_within(line, place))
+    for end in segment::sentences(line.units) {
+        if end > at {
+            return p.place_within(line, u32(end))
+        }
+    }
+    if crosses {
+        return p.next_character(place, root)
+    }
+    return place
+}
+
+fn (p: Page).previous_sentence(place: Position, root: u32, crosses: bool) ?Position {
+    let line: Passage = p.passage_at(place, root)
+    let at = usize(p.offset_within(line, place))
+    var start: usize = 0
+    for end in segment::sentences(line.units) {
+        if end >= at {
+            break
+        }
+        start = end
+    }
+    if at > 0 || !crosses {
+        return p.place_within(line, u32(start))
+    }
+    return p.previous_character(place, root)
+}
+
+// ---- lines --------------------------------------------------------------------------------------------------------------
+
+// The line that a caret is shown in: at the place where it breaks that is the second, unless the
+// caret came to its end.
+fn (p: Page).line_of(place: Position, root: u32) PlaceRange {
+    if place == p.input.caret.line_end {
+        let before: ?Position = p.previous_character(place, root)
+        if before != null {
+            return p.line_around(before)
+        }
+    }
+    return p.line_around(place)
+}
+
+fn (p: Page).column_of(place: Position, root: u32) f64 {
+    if p.input.caret.x >= 0.0 && p.input.caret.of == place {
+        return p.input.caret.x
+    }
+    return p.shown_caret(place, root).x
+}
+
+// Where the caret is seen. The place at which a line broke is seen in the second line, also when it
+// is told as the end of the text before; but where the caret came to the end of the first line.
+pub fn (p: Page).shown_caret(place: Position, root: u32) Rect {
+    var r: Rect = p.caret_rect(place)
+    if place == p.input.caret.line_end {
+        let before: ?Position = p.previous_character(place, root)
+        if before != null {
+            r = p.caret_rect(before)
+            r.x = p.column_after(before)
+        }
+        return r
+    }
+    if p.is_text_field(root) || !p.dom.is_text(place.node) {
+        return r
+    }
+    if place.offset < p.length_of(place.node) {
+        return r
+    }
+    let words: Passage = p.passage_at(place, root)
+    let next: Position = p.place_starting(words, p.offset_within(words, place))
+    if !p.dom.is_text(next.node) || next.node == place.node {
+        return r
+    }
+    let there: Rect = p.caret_rect(next)
+    // By its middle: letters are often higher than their line.
+    if there.y + there.height / 2.0 < r.y + r.height {
+        return r
+    }
+    return there
+}
+
+// Where the line that a place is in ends, when the character there is its last one.
+fn (p: Page).column_after(last: Position) f64 {
+    let r: Rect = p.caret_rect(last)
+    if !p.dom.is_text(last.node) || p.box(last.node) == 0 {
+        return r.x
+    }
+    let b: layout::BoxId = p.text_box_at(last.node, p.byte_of(last))
+    let f: ?layout::Fragment = p.fragment_of(b, p.byte_of(last))
+    if f == null {
+        return r.x
+    }
+    let t: layout::Tree = p.view.boxes.tree
+    let from: i32 = p.advance_to(
+        t.line_root(t.parent(b)),
+        f,
+        p.byte_in_lines(t.line_root(t.parent(b)), b, p.byte_of(last)),
+    )
+    return r.x + f64(f.w - from) / UNIT
+}
+
+// The place below in the next line, or the end of the last one.
+fn (p: Page).line_below(place: Position, x: f64, root: u32) Position {
+    let line: PlaceRange = p.line_of(place, root)
+    var next: Position = line.end
+    if p.line_around(next).start == line.start {
+        let past: ?Position = p.next_character(line.end, root)
+        if past == null {
+            return line.end
+        }
+        next = past
+    }
+    return p.place_in_line(next, x, root)
+}
+
+fn (p: Page).line_above(place: Position, x: f64, root: u32) Position {
+    let line: PlaceRange = p.line_of(place, root)
+    let before: ?Position = p.previous_character(line.start, root)
+    if before == null {
+        return line.start
+    }
+    return p.place_in_line(before, x, root)
+}
+
+// The place nearest to a column, in the line of another place.
+fn (p: Page).place_in_line(there: Position, x: f64, root: u32) Position {
+    let line: PlaceRange = p.line_around(there)
+    var shown: Position = there
+    if !p.is_text_field(root) {
+        // Where a line broke between two texts, the end of the first is up in the line before.
+        let words: Passage = p.passage_at(there, root)
+        shown = p.place_starting(words, p.offset_within(words, there))
+    }
+    let box: Rect = p.caret_rect(shown)
+    let found: Position = p.caret_in(root, Point{ x: x, y: box.y + box.height / 2.0 })
+    if p.compare_places(found, line.start) < 0 {
+        return line.start
+    }
+    if p.compare_places(found, line.end) > 0 {
+        return line.end
+    }
+    if p.is_text_field(root) {
+        return found
+    }
+    let words: Passage = p.passage_at(found, root)
+    if p.offset_within(words, found) == p.offset_within(words, line.start) {
+        return p.head_of_line(line.start, root)
+    }
+    return p.tail_of_line(found, root)
+}
+
+// Where a caret at the start of a line is. Of a line that broke between two texts that is the end
+// of the first, but for an element without anything between them: then it is in the second.
+fn (p: Page).head_of_line(start: Position, root: u32) Position {
+    if p.is_text_field(root) || p.empty_after(start) == 0 {
+        return start
+    }
+    let words: Passage = p.passage_at(start, root)
+    return p.place_starting(words, p.offset_within(words, start))
+}
+
+// Where a caret at the end of a line is: a `wbr` there has it in the text behind.
+fn (p: Page).tail_of_line(end: Position, root: u32) Position {
+    let empty: u32 = p.empty_after(end)
+    if empty == 0 || !p.dom.is_html(empty, TAG_WBR) {
+        return end
+    }
+    return p.head_of_line(end, root)
+}
+
+// The empty element, as a `wbr`, between the end of a text and the next one; 0 without.
+fn (p: Page).empty_after(place: Position) u32 {
+    if !p.dom.is_text(place.node) || place.offset < p.length_of(place.node) {
+        return 0
+    }
+    var node: u32 = p.dom.next_in_tree(place.node, 0)
+    for node != 0 && !p.dom.is_text(node) {
+        if p.dom.is_element(node) && p.dom.node(node).first_child == 0 {
+            return node
+        }
+        node = p.dom.next_in_tree(node, 0)
+    }
+    return 0
+}
+
+// The first or last place where a caret can stand.
+fn (p: Page).edge_of_all(root: u32, ahead: bool) Position {
+    if p.is_text_field(root) {
+        if ahead {
+            return Position{ node: root, offset: dom::utf16_length(p.field_text(root)) }
+        }
+        return Position{ node: root, offset: 0 }
+    }
+    let start = Position{ node: root, offset: 0 }
+    if !ahead {
+        let first: Passage = p.passage_at(start, root)
+        if first.is_visible() {
+            return p.place_within(first, 0)
+        }
+        let next: ?Passage = p.passage_after(first, root)
+        if next == null {
+            return start
+        }
+        return p.place_within(next, 0)
+    }
+    let end = Position{ node: root, offset: p.length_of(root) }
+    let last: Passage = p.passage_at(end, root)
+    if last.is_visible() {
+        return p.place_within(last, u32(last.units.len()))
+    }
+    let before: ?Passage = p.passage_before(last, root)
+    if before == null {
+        return start
+    }
+    return p.place_within(before, u32(before.units.len()))
+}
+
+// ---- moves -------------------------------------------------------------------------------------------------------------------
+
+struct Move {
+    to: Position,
+    // The column to hold on to.
+    x: f64 = -1.0,
+    ends_line: bool = false,
+}
+
+fn (p: Page).moved(place: Position, ahead: bool, unit: Unit, root: u32) Move {
+    match unit {
+        Unit.Character => {
+            if ahead {
+                return Move{ to: p.next_character(place, root) ?? place, .. }
+            }
+            return Move{ to: p.previous_character(place, root) ?? place, .. }
+        }
+        Unit.Word => {
+            if ahead {
+                return Move{ to: p.next_word(place, root) ?? place, .. }
+            }
+            return Move{ to: p.previous_word(place, root) ?? place, .. }
+        }
+        Unit.Sentence, Unit.SentenceEdge => {
+            let crosses: bool = unit == Unit.Sentence
+            if ahead {
+                return Move{ to: p.next_sentence(place, root, crosses) ?? place, .. }
+            }
+            return Move{ to: p.previous_sentence(place, root, crosses) ?? place, .. }
+        }
+        Unit.Line => {
+            let x: f64 = p.column_of(place, root)
+            if ahead {
+                return Move{ to: p.line_below(place, x, root), x: x, .. }
+            }
+            return Move{ to: p.line_above(place, x, root), x: x, .. }
+        }
+        Unit.Paragraph => return p.moved_by_paragraph(place, ahead, root)
+        Unit.Page => return p.moved_by_page(place, ahead, root)
+        Unit.LineEdge => {
+            let line: PlaceRange = p.line_of(place, root)
+            if ahead {
+                return Move{ to: p.tail_of_line(line.end, root), ends_line: true, .. }
+            }
+            return Move{ to: p.head_of_line(line.start, root), .. }
+        }
+        Unit.ParagraphEdge => {
+            let line: Passage = p.passage_at(place, root)
+            if ahead {
+                return Move{ to: p.place_within(line, u32(line.units.len())), .. }
+            }
+            return Move{ to: p.place_within(line, 0), .. }
+        }
+        Unit.Everything => return Move{ to: p.edge_of_all(root, ahead), .. }
+    }
+}
+
+// Lines on, until one of another paragraph.
+fn (p: Page).moved_by_paragraph(place: Position, ahead: bool, root: u32) Move {
+    let x: f64 = p.column_of(place, root)
+    let start: Passage = p.passage_at(place, root)
+    var at: Position = place
+    for {
+        let next: Position
+        if ahead {
+            next = p.line_below(at, x, root)
+        } else {
+            next = p.line_above(at, x, root)
+        }
+        if next == at || p.passage_at(next, root).start != start.start {
+            return Move{ to: next, x: x, .. }
+        }
+        at = next
+    }
+}
+
+// What is scrolled around an editable, or the window: how high it is.
+fn (p: Page).page_height(node: u32) f64 {
+    let at: u32
+    if p.is_text_field(node) || !p.dom.is_text(node) {
+        at = node
+    } else {
+        at = p.dom.node(node).parent
+    }
+    let window: f64 = p.options.viewport.height
+    let host: u32 = p.caret_root(at)
+    if host != 0 && p.dom.is_element(host) {
+        let height: f64 = p.shown_height(host)
+        if height > 0.0 {
+            return math::min(height, window)
+        }
+    }
+    return window
+}
+
+fn (p: Page).moved_by_page(place: Position, ahead: bool, root: u32) Move {
+    let x: f64 = p.column_of(place, root)
+    let height: f64 = p.page_height(place.node)
+    let step: f64 = math::max(height * PAGE_PART, 1.0)
+    let from: f64 = p.caret_rect(place).y
+    var to: Position = place
+    for {
+        let next: Position
+        if ahead {
+            next = p.line_below(to, x, root)
+        } else {
+            next = p.line_above(to, x, root)
+        }
+        if next == to || math::abs(p.caret_rect(next).y - from) > step {
+            return Move{ to: to, .. }
+        }
+        to = next
+    }
+}
+
+// ---- the selection ----------------------------------------------------------------------------------------------------------
+
+// Whether a caret is to be seen: only where something is edited. Keys move no other.
+fn (p: Page).has_visible_caret(it: Chosen) bool {
+    if p.is_text_field(it.focus.node) {
+        return !p.is_fixed(it.focus.node)
+    }
+    return p.is_editable(it.focus.node)
+}
+
+// Selects as near to what is shown as can be: `br` and the edges of blocks belong to what stands
+// before them.
+fn (p: mut Page)->choose_tight(anchor: Position, focus: Position) {
+    if p.is_text_field(focus.node) || anchor == focus {
+        p->choose(anchor, focus)
+        return
+    }
+    let root: u32 = p.caret_root(focus.node)
+    let ends: PlaceRange = p.in_order(anchor, focus)
+    let first: Passage = p.passage_at(ends.start, root)
+    let last: Passage = p.passage_at(ends.end, root)
+    let start: Position = p.place_starting(first, p.offset_within(first, ends.start))
+    let end: Position = p.place_ending(last, p.offset_within(last, ends.end))
+    if p.compare_places(start, end) >= 0 {
+        p->choose(focus, focus)
+    } else if ends.start == anchor {
+        p->choose(start, end)
+    } else {
+        p->choose(end, start)
+    }
+}
+
+// Whether the letters around the caret go from right to left.
+fn (p: Page).reads_leftward() bool {
+    let now: ?Chosen = p.chosen()
+    if now == null {
+        return false
+    }
+    let node: u32 = now.focus.node
+    if p.is_text_field(node) {
+        return p.is_rtl(node)
+    }
+    return p.is_rtl(p.block_of(node, p.caret_root(node)))
+}
+
+// Moves the caret, or the end of the selection when it `draws`; false when a listener forbade it.
+fn (p: mut Page)->move_caret(
+    vm: mut jsvm::Vm,
+    ahead: bool,
+    unit: Unit,
+    draws: bool,
+    by_user: bool,
+) bool {
+    let now: ?Chosen = p.chosen()
+    if now == null {
+        return false
+    }
+    p->ensure_layout()
+    let root: u32 = p.caret_root(now.focus.node)
+    var from: Position = now.focus
+    if !p.is_text_field(from.node) && !p.passage_at(from, root).is_visible() {
+        from = p.nearest_caret(from, root)
+    }
+    var it = Move{ to: from, .. }
+    if !draws && unit == Unit.Character && !now.is_caret() {
+        let ends: PlaceRange = p.in_order(now.anchor, now.focus)
+        let line: Passage
+        if ahead {
+            line = p.passage_at(ends.end, root)
+            it.to = p.place_within(line, p.offset_within(line, ends.end))
+        } else {
+            line = p.passage_at(ends.start, root)
+            it.to = p.place_within(line, p.offset_within(line, ends.start))
+        }
+    } else {
+        it = p.moved(from, ahead, unit, root)
+    }
+    if draws && now.is_caret() && it.to != now.focus && by_user {
+        // Another place of the same caret is no selection.
+        let stands: bool = (
+            !p.is_text_field(root) && p.is_one_caret(p.in_order(now.anchor, it.to), root)
+        )
+        if !stands && !p->ask_to_select(mut vm, now.anchor.node) {
+            return false
+        }
+    }
+    if draws {
+        p->choose_tight(now.anchor, it.to)
+    } else {
+        p->choose(it.to, it.to)
+    }
+    let shown: ?Chosen = p.chosen()
+    if shown != null {
+        p.input.caret.x = it.x
+        p.input.caret.of = shown.focus
+        if it.ends_line {
+            p.input.caret.line_end = shown.focus
+        } else {
+            // The same place begins the next line now.
+            p.input.caret.line_end = Position{ node: 0, offset: 0 }
+        }
+    }
+    let stays: bool = shown != null && shown.anchor == now.anchor && shown.focus == now.focus
+    if by_user && !stays {
+        p->reveal_caret(mut vm)
+        p->tell_field_selected(mut vm)
+    }
+    return true
+}
+
+// `selectstart`: false when a listener doesn't want a selection.
+fn (p: mut Page)->ask_to_select(vm: mut jsvm::Vm, target: u32) bool {
+    if p.is_text_field(target) || p.listeners.count(p.input.names.selectstart) == 0 {
+        return true
+    }
+    return p->fire(
+        mut vm,
+        Target.node(target),
+        CLASS_EVENT,
+        p.input.names.selectstart,
+        EVENT_CANCELABLE,
+    )
+}
+
+// Ctrl+A.
+fn (p: mut Page)->select_everything(vm: mut jsvm::Vm, by_user: bool) {
+    p->ensure_layout()
+    let field: u32 = p.focused_field()
+    var host: u32 = field
+    var root: u32 = field
+    if field == 0 {
+        let focus: u32 = p.input.focus.node
+        // Keys select the page when what is edited doesn't have the focus.
+        if p.selection.exists() && !(by_user && p.is_selection_away()) {
+            host = p.editing_host(p.selection.focus.node)
+            root = host
+        }
+        if focus != 0 && p.is_select(focus) {
+            if p->select_all_options(mut vm, focus) {
+                return
+            }
+        }
+    }
+    if host == 0 && p.selection.exists() && !(by_user && p.is_selection_away()) {
+        // In a shadow tree that is all.
+        let tree: u32 = p.dom.root(p.selection.focus.node)
+        if p.host_of_tree(tree) != 0 {
+            host = p.host_of_tree(tree)
+            root = tree
+        }
+    }
+    if host == 0 {
+        host = p.document_body(p.document)
+        root = p.document
+    }
+    if host != 0 {
+        let went: bool = p->fire(
+            mut vm,
+            Target.node(host),
+            CLASS_EVENT,
+            p.input.names.selectstart,
+            EVENT_CANCELABLE,
+        )
+        if !went || (host != 0 && !p.is_in_page(host)) {
+            return
+        }
+    }
+    let first: Position = p.edge_of_all(root, false)
+    if first.node == p.document {
+        p->select_nothing()
+        return
+    }
+    p->choose_tight(first, p.edge_of_all(root, true))
+    if by_user {
+        p->tell_field_selected(mut vm)
+    }
+}
+
+// `getSelection().modify("extend", "forward", "word")`; words it doesn't know do nothing.
+pub fn (p: mut Page)->selection_modify(
+    vm: mut jsvm::Vm,
+    alter: ?String,
+    direction: ?String,
+    granularity: ?String,
+) {
+    let how: String = lower_ascii(alter ?? "")
+    let way: String = lower_ascii(direction ?? "")
+    if how != "extend" && how != "move" {
+        return
+    }
+    let ahead: bool
+    match way {
+        "forward" => ahead = true
+        "backward" => ahead = false
+        "right" => ahead = !p.reads_leftward()
+        "left" => ahead = p.reads_leftward()
+        _ => return
+    }
+    let unit: Unit
+    match lower_ascii(granularity ?? "") {
+        "character" => unit = Unit.Character
+        "word" => unit = Unit.Word
+        "sentence" => unit = Unit.Sentence
+        "line" => unit = Unit.Line
+        "paragraph" => unit = Unit.Paragraph
+        "lineboundary" => unit = Unit.LineEdge
+        "sentenceboundary" => unit = Unit.SentenceEdge
+        "paragraphboundary" => unit = Unit.ParagraphEdge
+        "documentboundary" => unit = Unit.Everything
+        _ => return
+    }
+    p->move_caret(mut vm, ahead, unit, how == "extend", false)
+}

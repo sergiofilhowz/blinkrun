@@ -1,0 +1,270 @@
+// What a locale calls a time zone at a moment: `Pacific Standard Time`, `PST`, `Pacific Time`,
+// `GMT-3`.
+
+import std
+import std::math
+import text::date
+
+const HALF_YEAR: f64 = 184.0 * 86_400_000.0
+
+// The zone that a metazone is measured by, for one of the zones in it.
+struct Reference {
+    metazone: u8,
+    zone: ?date::Zone,  // null for the zone itself
+}
+
+struct ZoneNames {
+    bundle: Bundle,
+    region: String,
+    digits: List<String>,
+    references: List<Reference>,
+}
+
+// `zones` has those that others are compared with, for the names that hold all year; `is_generic`
+// tells whether these will be asked for.
+fn ZoneNames.new(
+    bundle: Bundle,
+    region: String,
+    digits: []String,
+    zone: date::Zone,
+    is_generic: bool,
+    zones: []date::Zone,
+) ZoneNames {
+    var out = ZoneNames{
+        bundle: bundle,
+        region: region.clone(),
+        digits: digits.clone(),
+        references: List<Reference>.new(),
+    }
+    if is_generic {
+        for metazone in date::metazones_of(zone.id) {
+            let golden: String = golden_zone(metazone, region)
+            let other: ?date::Zone
+            if golden != zone.id {
+                other = find_zone(zones, golden)
+            } else {
+                other = null
+            }
+            out.references->push(Reference{ metazone: metazone, zone: own other })
+        }
+    }
+    return out
+}
+
+fn golden_zone(metazone: u8, region: String) String {
+    return supplement("map/${metazone}/${region}") ?? (supplement("map/${metazone}/001") ?? "")
+}
+
+// The name of CLDR for a zone: all but one go by the name that Chromium shows.
+fn cldr_zone(id: String) String {
+    if id == "UTC" {
+        return "Etc/UTC"
+    }
+    return id.clone()
+}
+
+// What a letter of a pattern writes for a zone: `z`, `v` or `O`, long when there are four.
+fn (n: ZoneNames).text(zone: date::Zone, t: f64, letter: u8, length: usize) String {
+    let is_long: bool = length > 3
+    let name: String
+    if letter == 'z' {
+        name = n.specific(zone, t, is_long)
+    } else if letter == 'v' {
+        name = n.generic(zone, t, is_long)
+    } else {
+        name = ""
+    }
+    if name.len() > 0 {
+        return name
+    }
+    return n.gmt(zone.offset_at(t).seconds, is_long)
+}
+
+fn width_letter(is_long: bool) String {
+    if is_long {
+        return "l"
+    }
+    return "s"
+}
+
+// The name of a zone alone or that of its metazone: `kind` is `g`, `s` or `d`.
+fn (n: ZoneNames).name(zone: date::Zone, metazone: u8, is_long: bool, kind: String) String {
+    let own_name: ?String = n.bundle.find(
+        "z/z/${cldr_zone(zone.id)}/${width_letter(is_long)}${kind}",
+    )
+    if own_name != null {
+        return own_name.clone()
+    }
+    return n.shared_name(metazone, is_long, kind)
+}
+
+fn (n: ZoneNames).shared_name(metazone: u8, is_long: bool, kind: String) String {
+    if metazone == date::NO_METAZONE {
+        return ""
+    }
+    return n.bundle.text("z/m/${metazone}/${width_letter(is_long)}${kind}")
+}
+
+const LAST_METAZONES: f64 = 253_402_300_740_000.0  // the last minute of 9999
+
+// ICU knows the metazones of a zone from 1970 on.
+fn metazone_at(zone: date::Zone, t: f64) u8 {
+    if t < 0 || t >= LAST_METAZONES {
+        return date::NO_METAZONE
+    }
+    return zone.metazone(i64(math::floor(t / 1000)))
+}
+
+fn (n: ZoneNames).specific(zone: date::Zone, t: f64, is_long: bool) String {
+    let kind: String
+    if zone.offset_at(t).is_dst {
+        kind = "d"
+    } else {
+        kind = "s"
+    }
+    return n.name(zone, metazone_at(zone, t), is_long, kind)
+}
+
+// The name without regard to the season: that of standard time where there has been no other for
+// half a year.
+fn (n: ZoneNames).generic(zone: date::Zone, t: f64, is_long: bool) String {
+    if date::canonical_zone(zone.id) == null {
+        return ""
+    }
+    let own_name: ?String = n.bundle.find("z/z/${cldr_zone(zone.id)}/${width_letter(is_long)}g")
+    if own_name != null {
+        return own_name.clone()
+    }
+    let metazone: u8 = metazone_at(zone, t)
+    let shared: String = n.shared_name(metazone, is_long, "g")
+    if metazone != date::NO_METAZONE {
+        if !zone.has_summer_near(t, HALF_YEAR) {
+            let standard: String = n.name(zone, metazone, is_long, "s")
+            if standard.len() > 0 && standard != shared {
+                return standard
+            }
+        }
+        if shared.len() > 0 {
+            if n.is_like_golden(zone, t, metazone) {
+                return shared
+            }
+            return n.partial_location(zone, metazone, shared)
+        }
+    }
+    return n.location(zone)
+}
+
+fn (n: ZoneNames).is_like_golden(zone: date::Zone, t: f64, metazone: u8) bool {
+    for reference in n.references {
+        if reference.metazone != metazone {
+            continue
+        }
+        let golden: ?date::Zone = reference.zone
+        if golden == null {
+            return true
+        }
+        return golden.offset_at(golden.to_utc(zone.to_local(t))) == zone.offset_at(t)
+    }
+    return true
+}
+
+// `Los Angeles Time`, or `Germany Time` for the zone that stands for its country.
+fn (n: ZoneNames).location(zone: date::Zone) String {
+    let country: ?String = supplement("country/${zone.id}")
+    if country == null {
+        return ""
+    }
+    var place: String = n.city(zone)
+    if supplement("primary/${zone.id}") != null {
+        place = n.bundle.find("x/r/${country}") ?? country.clone()
+    }
+    return n.bundle.text("z/regionFormat").replace_all("{0}", place)
+}
+
+// `Pacific Time (Canada)`, for a zone that is apart from the others of its metazone.
+fn (n: ZoneNames).partial_location(zone: date::Zone, metazone: u8, name: String) String {
+    let country: ?String = supplement("country/${zone.id}")
+    var place: String = n.city(zone)
+    if country != null && golden_zone(metazone, country) == zone.id {
+        place = n.bundle.find("x/r/${country}") ?? country.clone()
+    }
+    return n.bundle.text("z/fallbackFormat").replace_all("{0}", place).replace_all("{1}", name)
+}
+
+fn (n: ZoneNames).city(zone: date::Zone) String {
+    let known: ?String = n.bundle.find("z/c/${zone.id}")
+    if known != null {
+        return known.clone()
+    }
+    if zone.id == "America/Ciudad_Juarez" {
+        return "Ciudad Ju\u{E1}rez"  // the only one with a name in every language
+    }
+    let halves: ?std::Cut = zone.id.cut_last("/")
+    if halves == null {
+        return zone.id.clone()
+    }
+    return halves.after.replace_all("_", " ")
+}
+
+// `GMT-03:00`, or `GMT-3` when it is short.
+fn (n: ZoneNames).gmt(offset: i32, is_long: bool) String {
+    if offset == 0 {
+        return n.bundle.text("z/gmtZeroFormat")
+    }
+    let signs: String = n.bundle.text("z/hourFormat")
+    let halves: ?std::Cut = signs.cut(";")
+    let sign: String
+    let separator: String
+    if halves != null {
+        let shown: String
+        if offset < 0 {
+            shown = halves.after.clone()
+        } else {
+            shown = halves.before.clone()
+        }
+        let hours: usize = shown.index_of("H") ?? 0
+        sign = shown[0..<hours].clone()
+        separator = shown[hours..].replace_all("H", "").replace_all("m", "")
+    } else {
+        sign = "+"
+        separator = ":"
+    }
+    let rest: i32 = math::abs(offset)
+    var out: String = sign.clone()
+    if is_long {
+        n.push_number(mut out, rest / 3600, 2)
+    } else {
+        n.push_number(mut out, rest / 3600, 1)
+    }
+    if is_long || rest % 3600 != 0 {
+        out->append(separator)
+        n.push_number(mut out, rest / 60 % 60, 2)
+    }
+    if rest % 60 != 0 {
+        out->append(separator)
+        n.push_number(mut out, rest % 60, 2)
+    }
+    return n.bundle.text("z/gmtFormat").replace_all("{0}", out)
+}
+
+fn (n: ZoneNames).push_number(out: mut String, value: i32, least: usize) {
+    push_padded(mut out, n.digits, value, least)
+}
+
+// A number with zeros in front, in the digits of a numbering system.
+fn push_padded(out: mut String, digits: []String, value: i32, least: usize) {
+    let text: String = "${value}"
+    if digits.len() == 0 {
+        for _ in text.len()..<math::max(least, text.len()) {
+            out->push('0')
+        }
+        out->append(text)
+        return
+    }
+    for _ in text.len()..<math::max(least, text.len()) {
+        out->append(digits[0])
+    }
+    for digit in text.bytes() {
+        out->append(digits[usize(digit - '0')])
+    }
+}

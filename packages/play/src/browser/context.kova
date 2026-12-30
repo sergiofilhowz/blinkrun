@@ -1,0 +1,271 @@
+import c
+import net
+import net::chromium
+import net::cookies
+import net::fetch
+import net::headers
+import net::url
+import std::mem
+import web
+
+// A browser context: what its pages share, and what the test may know of their requests. Pages are
+// kept beside it, by the browser, since they move.
+
+// The events a test listens to; none is made before.
+pub struct Listening {
+    pub console: bool = false,
+    pub dialog: bool = false,
+    pub file_chooser: bool = false,
+    pub request: bool = false,
+    pub response: bool = false,
+    pub finished: bool = false,
+    pub failed: bool = false,
+}
+
+pub fn (l: mut Listening)->set(event: String, on: bool) {
+    match event {
+        "console" => l.console = on
+        "dialog" => l.dialog = on
+        "filechooser" => l.file_chooser = on
+        "request" => l.request = on
+        "response" => l.response = on
+        "requestfinished" => l.finished = on
+        "requestfailed" => l.failed = on
+        _ => {}
+    }
+}
+
+fn (l: Listening).to_network() bool {
+    return l.request || l.response || l.finished || l.failed
+}
+
+// What the network must know of a page.
+pub struct PageFacts {
+    // Of the document at the top.
+    pub top: ?url::Url = null,
+    // Which document that is.
+    pub document: u32 = 0,
+    pub listens: Listening = Listening{ .. },
+    pub routes: bool = false,
+    // Of its routes, to know what they stop without asking them; null: nobody knows.
+    pub route_patterns: ?String = null,
+    pub routes_sockets: bool = false,
+    // `page.setExtraHTTPHeaders`: over those of the context.
+    pub headers: ?headers::Headers = null,
+}
+
+pub struct Context {
+    pub id: u32,
+    pub session: fetch::Session,
+    // The connections of requests that a script waits for, while none does.
+    at_once: net::Pool,
+    pub shared: web::Shared,
+    pub options: web::TabOptions,
+    // `viewport: null`: the page has the size of a window.
+    pub has_viewport: bool,
+    pub test_id: String,
+    pub accepts_downloads: bool,
+    // Its documents have the clock of clock.js.
+    pub has_clock: bool,
+    // `baseURL`, or nothing.
+    pub base: ?url::Url,
+    // `recordVideo`.
+    pub records_video: ?RecordOptions,
+    // In the order they were opened.
+    pub pages: List<u32>,
+    pub facts: Map<u32, PageFacts>,
+    // The last requests of each page, the oldest first.
+    recent: Map<u32, List<u32>>,
+    pub exposed: List<Exposed>,
+    pub listens: Listening,
+    pub routes: bool,
+    pub route_patterns: ?String,
+    pub routes_sockets: bool,
+    pub tools: List<Tools>,
+    // `extraHTTPHeaders`; the session has them with those of the page whose request it works on.
+    pub extra: headers::Headers,
+    pub has_page_headers: bool,
+    flights: Map<u32, Flight>,
+    // Requests for documents that let the page's writes go first: head_start.kova.
+    held: List<LaterDocument>,
+    records: Map<u32, Exchange>,
+    sockets: Map<u32, Socket>,
+    next_tab: u32,
+    // The pages whose tabs lie in `shared.lent` for a turn, and what stands in for a tab meanwhile.
+    away: List<LentTab>,
+    spares: List<web::Tab>,
+    trace: ?Trace,
+}
+
+const CACHE_BYTES: usize = 64 << 20
+
+pub fn Context.new(id: u32, options: own web::TabOptions) Context {
+    return Context{
+        id: id,
+        session: fetch::Session.new(chromium::Identity.headless(), CACHE_BYTES),
+        at_once: net::Pool.new(),
+        shared: web::Shared.new(),
+        options: own options,
+        has_viewport: true,
+        test_id: "data-testid",
+        accepts_downloads: true,
+        has_clock: false,
+        base: null,
+        records_video: null,
+        pages: List<u32>.new(),
+        facts: Map<u32, PageFacts>.new(),
+        recent: Map<u32, List<u32>>.new(),
+        exposed: List<Exposed>.new(),
+        listens: Listening{ .. },
+        routes: false,
+        route_patterns: null,
+        routes_sockets: false,
+        tools: List<Tools>.new(),
+        extra: headers::Headers.new(),
+        has_page_headers: false,
+        flights: Map<u32, Flight>.new(),
+        held: List<LaterDocument>.new(),
+        records: Map<u32, Exchange>.new(),
+        sockets: Map<u32, Socket>.new(),
+        next_tab: 1,
+        away: List<LentTab>.new(),
+        spares: List<web::Tab>.new(),
+        trace: null,
+    }
+}
+
+// The context's things go into a page for its turn, the jar of the network and the fonts of the
+// process among them, and come back after it.
+fn (c: mut Context)->lend(p: mut Page, machine: mut web::Machine) {
+    mem::swap(mut c.shared.machine, mut machine)
+    c.shared.cookies = mem::replace(mut c.session.jar, cookies::Jar.new())
+    p.tab.page.shared = mem::replace(mut c.shared, web::Shared.new())
+}
+
+fn (c: mut Context)->take_back(p: mut Page, machine: mut web::Machine) {
+    c.shared = mem::replace(mut p.tab.page.shared, web::Shared.new())
+    mem::swap(mut c.shared.machine, mut machine)
+    c.session.jar = mem::replace(mut c.shared.cookies, cookies::Jar.new())
+}
+
+struct LentTab {
+    page: u32,
+    tab: u32,
+}
+
+// Scripts of a page see into the windows that they opened, or that opened them: their tabs are at
+// hand for its turn.
+fn (c: mut Context)->lend_tabs(tied: []u32, pages: mut Map<u32, Page>, template: web::Tab) {
+    for id in c.pages {
+        let page: ?mut Page = mut pages->get(id)
+        if page == null || !tied.contains(page.tab.page.options.tab) {
+            continue
+        }
+        let number: u32 = page.tab.page.options.tab
+        let spare: ?web::Tab = c.spares->pop()
+        let place: web::Tab
+        if spare != null {
+            place = own spare
+        } else {
+            place = template.clone()
+        }
+        c.shared.lent->put(number, mem::replace(mut page.tab, own place))
+        c.away->push(LentTab{ page: id, tab: number })
+    }
+}
+
+fn (c: mut Context)->take_tabs_back(pages: mut Map<u32, Page>) {
+    for let it = c.away->pop() {
+        let tab: ?web::Tab = c.shared.lent->remove(it.tab)
+        let page: ?mut Page = mut pages->get(it.page)
+        // It may have been closed while a dialog stood.
+        if tab != null && page != null {
+            c.spares->push(mem::replace(mut page.tab, own tab))
+        }
+    }
+}
+
+// How a new tab of the context is.
+fn (c: Context).options_of_tab() web::TabOptions {
+    var options: web::TabOptions = c.options.clone()
+    for it in c.exposed {
+        options.exposed->push(it.name.clone())
+    }
+    return options
+}
+
+struct Opening {
+    options: ?web::TabOptions = null,
+}
+
+// `page.open_now`: a script opens a window, and goes on with it at once.
+#c(never_blocks)
+fn options_at_once(line: u64) ?web::TabOptions {
+    var made = Opening{ .. }
+    c::kv_line_open(line, play_options_at_once, mut made)
+    return mem::replace(mut made.options, null)
+}
+
+export c fn play_options_at_once(context: Context, made: mut Opening) {
+    made.options = context.options_of_tab()
+}
+
+pub fn (c: Context).request_id(id: u32) u64 {
+    return (u64(c.id) << 32) | u64(id)
+}
+
+fn (c: Context).facts_of(page: u32) PageFacts {
+    let facts: ?PageFacts = c.facts.get(page)
+    if facts == null {
+        return PageFacts{ .. }
+    }
+    return facts.clone()
+}
+
+pub fn (c: mut Context)->facts_mut(page: u32) mut PageFacts in c {
+    if !c.facts.contains(page) {
+        c.facts->put(page, PageFacts{ .. })
+    }
+    let facts: ?mut PageFacts = mut c.facts->get(page)
+    if facts == null {
+        panic("play: a page without facts")
+    }
+    return facts
+}
+
+// Whether requests of a page go by routes. Nothing is read from its caches then: a route may want
+// to see the request.
+pub fn (c: Context).has_routes(page: u32) bool {
+    if c.routes {
+        return true
+    }
+    let facts: ?PageFacts = c.facts.get(page)
+    return facts != null && facts.routes
+}
+
+// Before the session works on a request of a page: its own headers go over those of the context,
+// and it has a cache or none.
+fn (c: mut Context)->serve(page: u32) {
+    c.session.no_cache = c.has_routes(page)
+    if !c.has_page_headers {
+        return
+    }
+    var all: headers::Headers = c.extra.clone()
+    let facts: PageFacts = c.facts_of(page)
+    if facts.headers != null {
+        for i in 0..<facts.headers.len() {
+            all->set(facts.headers.name(i), facts.headers.value(i))
+        }
+    }
+    c.session.extra = own all
+}
+
+pub fn (c: mut Context)->set_headers(list: own headers::Headers) {
+    c.session.extra = list.clone()
+    c.extra = own list
+}
+
+pub fn (c: mut Context)->set_offline(on: bool) {
+    c.session.offline = on
+    c.options.offline = on
+}

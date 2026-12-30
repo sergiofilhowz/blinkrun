@@ -1,0 +1,367 @@
+import dom
+import dom::names
+import jsvm
+import std
+
+// `document.execCommand` and the questions about commands. Which command there is and when it works
+// is Chromium's table (`editor_command.cc`); names count in any case of letters.
+
+// When a command can do something.
+enum CommandRule implements std::Equality {
+    // Not one that scripts can give.
+    Unknown,
+    Always,
+    // In what can be edited, in what may have formats, and there with something selected.
+    Edit,
+    Rich,
+    RichRange,
+    Caret,
+    SelectAll,
+    Unselect,
+    Undo,
+    Redo,
+    Copy,
+    Cut,
+    Paste,
+}
+
+fn command_rule(name: String) CommandRule {
+    match name {
+        "backcolor", "bold", "createlink", "fontname", "fontsize", "fontsizedelta", "forecolor" => {
+            return CommandRule.Rich
+        }
+        "formatblock", "hilitecolor", "indent", "inserthorizontalrule", "insertimage" => {
+            return CommandRule.Rich
+        }
+        "insertnewlineinquotedcontent", "insertorderedlist", "insertunorderedlist" => {
+            return CommandRule.Rich
+        }
+        "italic", "justifycenter", "justifyfull", "justifyleft", "justifynone", "justifyright" => {
+            return CommandRule.Rich
+        }
+        "outdent", "strikethrough", "subscript", "superscript", "underline" => {
+            return CommandRule.Rich
+        }
+        "delete", "forwarddelete", "inserthtml", "insertlinebreak", "insertparagraph" => {
+            return CommandRule.Edit
+        }
+        "inserttext" => return CommandRule.Edit
+        "removeformat", "unlink" => return CommandRule.RichRange
+        "transpose" => return CommandRule.Caret
+        "copy" => return CommandRule.Copy
+        "cut" => return CommandRule.Cut
+        "paste", "pasteandmatchstyle" => return CommandRule.Paste
+        "undo" => return CommandRule.Undo
+        "redo" => return CommandRule.Redo
+        "selectall" => return CommandRule.SelectAll
+        "unselect" => return CommandRule.Unselect
+        "defaultparagraphseparator", "findstring", "print", "stylewithcss", "usecss" => {
+            return CommandRule.Always
+        }
+        _ => return CommandRule.Unknown
+    }
+}
+
+// What a command would edit: a field that takes text, or an editing host; 0 for none.
+fn (p: Page).edited_now() u32 {
+    let field: u32 = p.focused_field()
+    if field != 0 {
+        if p.is_fixed(field) {
+            return 0
+        }
+        return field
+    }
+    return p.edited_host()
+}
+
+// The editor is that of the selection's anchor.
+fn (p: Page).is_format_allowed() bool {
+    let now: ?Chosen = p.chosen()
+    if now == null || p.focused_field() != 0 {
+        return false
+    }
+    let host: u32 = p.editing_host(now.anchor.node)
+    return host != 0 && p.is_richly_editable(host) && p.can_hold_caret(now.anchor, host)
+}
+
+// Whether a caret has somewhere to be in an editor: in an empty block without height it hasn't, but
+// for the editor itself.
+fn (p: Page).can_hold_caret(place: Position, host: u32) bool {
+    let at: Position = p.nearest_caret(place, host)
+    if p.passage_at(at, host).is_visible() {
+        return true
+    }
+    let block: u32 = p.block_of(at.node, host)
+    return block == host || (p.is_hollow(block) && p.rect(block).height > 0.0)
+}
+
+fn (p: Page).can_command(rule: CommandRule) bool {
+    let edited: u32 = p.edited_now()
+    let in_page: bool = edited != 0 && p.focused_field() == 0
+    let now: ?Chosen = p.chosen()
+    let has_range: bool = now != null && !now.is_caret()
+    match rule {
+        CommandRule.Unknown => return false
+        CommandRule.Always => return true
+        CommandRule.Edit => return edited != 0
+        CommandRule.Rich => return p.is_format_allowed()
+        CommandRule.RichRange => {
+            if !p.is_format_allowed() {
+                return false
+            }
+            let seen: ?Seen = p.seen_range()
+            return seen != null && !seen.range.is_empty()
+        }
+        CommandRule.Caret => return edited != 0 && !has_range
+        CommandRule.SelectAll => return !in_page || p.dom.node(edited).first_child != 0
+        CommandRule.Unselect => return has_range || edited != 0
+        CommandRule.Undo => return p.can_undo()
+        CommandRule.Redo => return p.can_redo()
+        // Also with nothing selected: a listener may have words of its own.
+        CommandRule.Copy, CommandRule.Cut => return p.has_activation()
+        CommandRule.Paste => return edited != 0
+    }
+}
+
+fn (p: Page).is_xhtml(document: u32) bool {
+    return p.document_state(document).content_type == "application/xhtml+xml"
+}
+
+// Of the documents of this page only its own is edited, and XML knows no commands.
+fn (p: mut Page)->takes_commands(
+    vm: mut jsvm::Vm,
+    document: u32,
+    member: String,
+    where: u32,
+) bool!jsvm::Thrown {
+    if !p.is_html_document(document) && !p.is_xhtml(document) {
+        let text: String = "${member} is only supported on HTML documents."
+        return p->fail(mut vm, where, "InvalidStateError", text)
+    }
+    return document == p.document
+}
+
+pub fn (p: mut Page)->document_exec_command(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    command_id: String,
+    _: bool,
+    value: String,
+    where: u32,
+) bool!jsvm::Thrown {
+    if !try p->takes_commands(mut vm, this, "execCommand", where) {
+        return false
+    }
+    if p.input.in_command {
+        return false
+    }
+    let name: String = lower_ascii(command_id)
+    let rule: CommandRule = command_rule(name)
+    p.input.in_command = true
+    p->ensure_layout()
+    let done: bool = p.can_command(rule) && p->run_script_command(mut vm, name, value)
+    p.input.in_command = false
+    return done
+}
+
+pub fn (p: mut Page)->document_query_command_enabled(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    command_id: String,
+    where: u32,
+) bool!jsvm::Thrown {
+    if !try p->takes_commands(mut vm, this, "queryCommandEnabled", where) {
+        return false
+    }
+    p->ensure_layout()
+    let name: String = lower_ascii(command_id)
+    if name == "copy" {
+        return (
+            p.has_activation()
+            && (p->asks_clipboard(mut vm, p.input.names.beforecopy, false) || p.can_copy())
+        )
+    }
+    if name == "cut" {
+        return (
+            p.has_activation()
+            && (p->asks_clipboard(mut vm, p.input.names.beforecut, false) || p.can_cut())
+        )
+    }
+    return p.can_command(command_rule(name))
+}
+
+pub fn (p: mut Page)->document_query_command_supported(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    command_id: String,
+    where: u32,
+) bool!jsvm::Thrown {
+    if !try p->takes_commands(mut vm, this, "queryCommandSupported", where) {
+        return false
+    }
+    let rule: CommandRule = command_rule(lower_ascii(command_id))
+    // Pages may not paste.
+    return rule != CommandRule.Unknown && lower_ascii(command_id) != "paste"
+}
+
+fn (p: mut Page)->run_script_command(vm: mut jsvm::Vm, name: String, value: String) bool {
+    let formatted: ?bool = p->run_format(mut vm, name, value)
+    if formatted != null {
+        return formatted
+    }
+    let changed: ?bool = p->run_block_command(mut vm, name, value)
+    if changed != null {
+        return changed
+    }
+    let field: u32 = p.focused_field()
+    match name {
+        "inserttext" => {
+            if field != 0 {
+                p->type_in_field(mut vm, field, value, "insertText", value)
+            } else {
+                p->insert_words(mut vm, value, "insertText", false)
+            }
+            return true
+        }
+        "delete" => {
+            p->delete_by(mut vm, false, Unit.Character, false)
+            return true
+        }
+        "forwarddelete" => {
+            p->delete_by(mut vm, true, Unit.Character, false)
+            return true
+        }
+        "insertparagraph" => {
+            if field == 0 {
+                p->insert_paragraph_or_break(mut vm, "insertParagraph")
+            } else if p.is_text_area(field) {
+                p->type_in_field(mut vm, field, "\n", "insertParagraph", null)
+            }
+            return true
+        }
+        "insertlinebreak" => {
+            if field == 0 {
+                p->insert_line_break(mut vm)
+            } else if p.is_text_area(field) {
+                p->type_in_field(mut vm, field, "\n", "insertLineBreak", null)
+            }
+            return true
+        }
+        "inserthtml" => return p->insert_markup(mut vm, value)
+        "insertimage" => {
+            let image: u32 = p->new_element(TAG_IMG)
+            if value != "" {
+                p.dom->set_attribute(image, names::SRC, value.clone())
+            }
+            return p->insert_element(mut vm, image)
+        }
+        "inserthorizontalrule" => {
+            let line: u32 = p->new_element(TAG_HR)
+            if value != "" {
+                p.dom->set_attribute(line, names::ID, value.clone())
+            }
+            return p->insert_element(mut vm, line)
+        }
+        "undo" => return p->travel(mut vm, true, false)
+        "redo" => return p->travel(mut vm, false, false)
+        "selectall" => {
+            p->select_everything(mut vm, false)
+            return true
+        }
+        "unselect" => {
+            p->select_nothing()
+            return true
+        }
+        "copy" => return p->copy_command(mut vm, false)
+        "cut" => return p->cut_command(mut vm, false)
+        _ => return false
+    }
+}
+
+// `insertHTML`: in a field only the text of it counts. An `input` gets it as if it were typed.
+fn (p: mut Page)->insert_markup(vm: mut jsvm::Vm, text: String) bool {
+    let field: u32 = p.focused_field()
+    var context: u32 = p.document_body(p.document)
+    if context == 0 {
+        context = p->new_element(names::BODY)
+    }
+    let fragment: u32 = p->parse_markup(mut vm, context, text, false, context)
+    if fragment == 0 {
+        return false
+    }
+    if field != 0 {
+        p->close_step()
+        if p.is_text_area(field) {
+            p->change_whole(mut vm, field, p.words_of(fragment, true))
+        } else {
+            p->insert_words(mut vm, p.words_of(fragment, false), "insertText", false)
+        }
+        return true
+    }
+    let by = Edit{ how: "", .. }
+    let host: u32 = p.edited_host()
+    if host != 0 && !p.is_richly_editable(host) {
+        // Only the words of it, too.
+        let words: u32 = p.dom->create_fragment(p.document)
+        p.dom->append(words, p.dom->create_text(p.document, p.words_of(fragment, true)))
+        return p->insert_fragment(mut vm, words, by, jsvm::NULL, true)
+    }
+    return p->insert_fragment(mut vm, fragment, by, jsvm::NULL, false)
+}
+
+// What holds words that no page shows, by its name.
+fn (p: Page).is_never_shown(node: u32) bool {
+    let it: dom::Node = p.dom.node(node)
+    if it.kind != dom::NodeKind.Element || it.namespace != dom::Namespace.Html {
+        return false
+    }
+    return (
+        it.name == names::SCRIPT
+        || it.name == names::STYLE
+        || it.name == names::NOSCRIPT
+        || it.name == names::NOFRAMES
+    )
+}
+
+// The words of what isn't in the page: a `br` begins a line. As a page would show them, the bounds
+// of blocks do too, and what never shows isn't there.
+fn (p: Page).words_of(fragment: u32, as_shown: bool) String {
+    var out: String = ""
+    var is_due: bool = false
+    var at: ?Walk = p.next_edge(Walk{ node: fragment, leaves: false }, fragment)
+    for at != null && at.node != fragment {
+        if p.dom.is_text(at.node) {
+            let words: String = p.dom.node(at.node).data
+            let is_hidden: bool = as_shown && p.is_never_shown(p.dom.node(at.node).parent)
+            if !at.leaves && words != "" && !is_hidden {
+                if is_due && out != "" {
+                    out->append("\n")
+                }
+                is_due = false
+                out->append(words)
+            }
+        } else if p.dom.is_html(at.node, TAG_BR) {
+            if !at.leaves {
+                out->append("\n")
+                is_due = false
+            }
+        } else if as_shown && p.is_block_tag(at.node) {
+            is_due = true
+        }
+        at = p.next_edge(at, fragment)
+    }
+    return out
+}
+
+// Text in a field that is a step of its own.
+fn (p: mut Page)->change_whole(vm: mut jsvm::Vm, field: u32, text: String) {
+    let now: FieldSelection = p.field_selection(field)
+    let fits: String = p.fitting(field, text)
+    p->change_field(mut vm, field, now.start, now.end, fits, Edit{ how: "", data: null, .. })
+}
+
+fn (p: mut Page)->insert_element(vm: mut jsvm::Vm, node: u32) bool {
+    let fragment: u32 = p.dom->create_fragment(p.document)
+    p.dom->append(fragment, node)
+    return p->insert_fragment(mut vm, fragment, Edit{ how: "", .. }, jsvm::NULL, false)
+}

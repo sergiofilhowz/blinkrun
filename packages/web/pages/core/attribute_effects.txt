@@ -1,0 +1,68 @@
+foreign style	false false true
+foreign style set	false urn:x|null|style|style=color: rgb(1, 2, 3)
+own style	true true
+own style gone	false
+foreign hidden	false false true
+foreign hidden set	false urn:x|null|hidden|hidden=
+own hidden	true true
+own hidden gone	false
+foreign id	false false true
+foreign id set	false urn:x|null|id|id=spaced
+own id	true true
+own id gone	false
+foreign class	false false true
+foreign class set	false urn:x|null|class|class=spaced
+own class	true true
+own class gone	false
+foreign onclick	object false true
+foreign onclick set	object urn:x|null|onclick|onclick=globalThis.poked = 1
+own onclick	true true
+own onclick gone	object
+foreign title	 false true
+foreign title set	 urn:x|null|title|title=t
+own title	t true
+own title gone	
+foreign dir	ltr false true
+foreign dir set	ltr urn:x|null|dir|dir=rtl
+own dir	rtlrtl true
+own dir gone	ltr
+foreign tabindex	-1 false true
+foreign tabindex set	-1 urn:x|null|tabindex|tabindex=3
+own tabindex	3 true
+own tabindex gone	-1
+foreign contenteditable	false false true
+foreign contenteditable set	false urn:x|null|contenteditable|contenteditable=
+own contenteditable	true true
+own contenteditable gone	false
+foreign lang	false false true
+foreign lang set	false urn:x|null|lang|lang=pt
+own lang	true true
+own lang gone	false
+foreign data-a	{\"a\":\"x\"} false true
+foreign data-a set	{\"a\":\"x\"} urn:x|null|data-a|data-a=x
+own data-a	{\"a\":\"x\"} true
+own data-a gone	{\"a\":\"x\"}
+foreign popover	null false true
+foreign popover set	null urn:x|null|popover|popover=
+own popover	auto true
+own popover gone	null
+foreign inert	false false true
+foreign inert set	false urn:x|null|inert|inert=
+own inert	true true
+own inert gone	false
+open	false true
+open_set	true urn:x|null|open|open= ; null|null|open|open=
+open_unset	false urn:x|null|open|open=
+input	text  false
+input_set	radio true urn:x|null|type|type=checkbox ; urn:x|null|value|value=v ; urn:x|null|disabled|disabled= ; null|null|type|type=radio ; null|null|disabled|disabled=
+img	 
+a	 false
+label	
+use_bare	20x10 #r1 null|null|id|id=u1 ; http://www.w3.org/1999/xlink|null|href|href=#r1
+use_none	0x0
+use_xlink	20x10 #r1
+use_other	20x10 #r1
+use_plain	0x0 
+use_foreign	0x0 
+use_foreign_set	0x0 
+use_own	20x10 #r1

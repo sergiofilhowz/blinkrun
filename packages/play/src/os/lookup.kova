@@ -1,0 +1,32 @@
+import c
+import std::ptr
+
+// One address of a host.
+pub struct Found {
+    pub text: String,
+    // 4 or 6.
+    pub family: u32,
+}
+
+// What the name service says; `family` 0 for both kinds. Empty when it knows nothing.
+#c(blocks)
+pub fn look_up(host: String, family: u32) List<Found> {
+    var out = List<Found>.new()
+    let name: ?ptr::CString = ptr::CString.from(host.clone())
+    if name == null {
+        return out
+    }
+    var bytes: List<u8> = List<u8>.filled(4096, 0)
+    let length: usize = usize(c::kv_lookup(name, i32(family), mut bytes, 4096))
+    var at: usize = 0
+    for at < length {
+        let kind: u32 = u32(bytes[at])
+        var end: usize = at + 1
+        for bytes[end] != 0 {
+            end += 1
+        }
+        out->push(Found{ text: String.from(bytes[(at + 1)..<end].clone()), family: kind })
+        at = end + 1
+    }
+    return out
+}

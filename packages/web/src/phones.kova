@@ -1,0 +1,401 @@
+import layout
+import std
+import std::math
+
+// The window of a phone (`isMobile`). A page there is laid out as wide as its
+// `<meta name=viewport>` says, 980 px without one, and shown at a scale. Three sizes come of it:
+// - `options.viewport`: what it is laid out for, which `vw` and media queries measure.
+// - `window_size()`: the part of the screen that shows it.
+// - `inner_size()`: what the window shows at the smallest scale, at which all of the content's width fits. It is `innerWidth`,
+//   and what the page scrolls by.
+// The rules are Blink's `ViewportDescription` and `PageScaleConstraintsSet`, as far as pages can tell.
+
+pub struct Phone {
+    window: Size,
+    asks: ViewportAsk,
+    // What a px of the page is wide in the window; 0 before the first layout.
+    scale: f64,
+    least: f64,
+    most: f64,
+    // The page said another scale to begin with.
+    begins: bool,
+}
+
+// What a `<meta name=viewport>` says.
+struct ViewportAsk implements std::Equality {
+    // DEVICE_WIDTH and DEVICE_HEIGHT, or px.
+    width: ?f64 = null,
+    height: ?f64 = null,
+    scale: ?f64 = null,
+    least: ?f64 = null,
+    most: ?f64 = null,
+    is_fixed: bool = false,
+}
+
+const DEVICE_WIDTH: f64 = -1.0
+
+const DEVICE_HEIGHT: f64 = -2.0
+
+// Of pages that say nothing.
+const PHONE_PAGE: f64 = 980.0
+
+const SMALLEST_SCALE: f64 = 0.25
+
+const LARGEST_SCALE: f64 = 5.0
+
+// A document begins in a window of this size.
+fn (p: mut Page)->begin_phone(window: Size) {
+    if !p.options.mobile {
+        return
+    }
+    p.phone = Phone{
+        window: window,
+        asks: ViewportAsk{ .. },
+        scale: 0.0,
+        least: 0.0,
+        most: LARGEST_SCALE,
+        begins: false,
+    }
+    p.options.viewport = ViewportAsk{ .. }.page_in(window)
+}
+
+// The page came to know how wide it should be, or the window changed.
+fn (p: mut Page)->fit_phone_page() {
+    let phone: ?Phone = p.phone
+    if phone == null {
+        return
+    }
+    let size: Size = phone.asks.page_in(phone.window)
+    if size != p.options.viewport {
+        p.options.viewport = size
+        p->viewport_changed()
+    }
+}
+
+fn (p: mut Page)->turn_phone(window: Size) {
+    let before: ?Phone = p.phone
+    if before != null {
+        var phone: Phone = before
+        phone.window = window
+        p.phone = phone
+    }
+    p.view.stale = true
+    p->fit_phone_page()
+}
+
+// A `<meta name=viewport>` came into the page, or changed. The last one counts, and none that goes
+// takes anything back.
+fn (p: mut Page)->viewport_said(content: String) {
+    let before: ?Phone = p.phone
+    if before == null {
+        return
+    }
+    var phone: Phone = before
+    let asks: ViewportAsk = ViewportAsk.of(content)
+    if asks == phone.asks {
+        return
+    }
+    if asks.scale != null && asks.scale != phone.asks.scale {
+        phone.begins = true
+    }
+    phone.asks = asks
+    p.phone = phone
+    p.view.stale = true
+    p.frames.wanted = true
+    p->fit_phone_page()
+}
+
+// After a layout: how small the page has to be shown to fit, and how it is shown then.
+fn (p: mut Page)->scale_phone_page() {
+    let before: ?Phone = p.phone
+    if before == null || p.view.on_screen != null {
+        return
+    }
+    var phone: Phone = before
+    let content = f64(p.view.boxes.scroll_range(p.view.boxes.tree.root).w)
+    let width: f64 = math::max(p.options.viewport.width, 1.0)
+    let bounds: ScaleBounds = phone.asks.bounds(phone.window.width / width)
+    let was_least: bool = phone.scale == phone.least
+    let fits = f64(f32(phone.window.width / math::max(content, width)))
+    phone.least = math::min(math::max(fits, bounds.least), bounds.most)
+    phone.most = bounds.most
+    if phone.begins {
+        phone.begins = false
+        phone.scale = phone.asks.scale ?? phone.least
+    } else if was_least && phone.asks.scale == null {
+        phone.scale = phone.least
+    }
+    phone.scale = math::min(math::max(phone.scale, phone.least), phone.most)
+    p.phone = phone
+}
+
+// On a phone boxes with `position: fixed` stand in what the window shows at the smallest scale.
+// That is known only after the rest of the page has its place.
+fn (p: mut Page)->place_fixed_boxes() {
+    var room = Size{ width: 0.0, height: 0.0 }
+    if p.phone != null && p.view.on_screen == null {
+        let shown: Size = p.inner_size()
+        if shown != p.options.viewport {
+            room = shown
+        }
+    }
+    if room != p.view.fixed_in {
+        p.view.fixed_in = room
+        p.view.boxes->fixed_viewport(f32(room.width), f32(room.height))
+        p->lay_out()
+    }
+}
+
+struct ScaleBounds {
+    least: f64,
+    most: f64,
+}
+
+// `fit` is the scale at which the page is as wide as the window.
+fn (a: ViewportAsk).bounds(fit: f64) ScaleBounds {
+    if a.is_fixed {
+        let only: f64 = math::min(math::max(a.scale ?? fit, SMALLEST_SCALE), LARGEST_SCALE)
+        return ScaleBounds{ least: only, most: only }
+    }
+    let least: f64 = math::max(a.least ?? SMALLEST_SCALE, SMALLEST_SCALE)
+    let most: f64 = math::min(a.most ?? LARGEST_SCALE, LARGEST_SCALE)
+    return ScaleBounds{ least: least, most: math::max(least, most) }
+}
+
+// What the page is laid out for.
+fn (a: ViewportAsk).page_in(window: Size) Size {
+    // It reaches at least to the edges of the window at the scale it begins with.
+    let most: f64 = math::max(a.most ?? LARGEST_SCALE, SMALLEST_SCALE)
+    let scale: f64 = math::min(a.scale ?? LARGEST_SCALE, most)
+    let asked: ?f64 = a.width
+    let width: f64
+    if asked != null {
+        width = math::max(device_length(asked, window), window.width / scale)
+    } else if a.scale != null {
+        width = window.width / scale
+    } else {
+        width = PHONE_PAGE
+    }
+    let high: ?f64 = a.height
+    let height: f64
+    if high != null {
+        height = device_length(high, window)
+    } else {
+        height = width * window.height / math::max(window.width, 1.0)
+    }
+    return Size{ width: math::floor(width), height: math::floor(height) }
+}
+
+fn device_length(asked: f64, window: Size) f64 {
+    if asked == DEVICE_WIDTH {
+        return window.width
+    }
+    if asked == DEVICE_HEIGHT {
+        return window.height
+    }
+    return asked
+}
+
+// `width=device-width, initial-scale=1`: names and values with commas or spaces between them. A
+// semicolon is a letter like others, so that `width=device-width;initial-scale=1` says nothing.
+fn ViewportAsk.of(content: String) ViewportAsk {
+    var out = ViewportAsk{ .. }
+    let text: String = lower_ascii(content)
+    var at: usize = 0
+    for at < text.len() {
+        for at < text.len() && parts_viewport(text[at]) {
+            at += 1
+        }
+        let name_from: usize = at
+        for at < text.len() && !parts_viewport(text[at]) {
+            at += 1
+        }
+        let name: String = text[name_from..<at].clone()
+        // The value is what comes after a `=`, before the next comma.
+        for at < text.len() && text[at] != '=' && text[at] != ',' {
+            at += 1
+        }
+        for at < text.len() && text[at] != ',' && parts_viewport(text[at]) {
+            at += 1
+        }
+        let value_from: usize = at
+        for at < text.len() && !parts_viewport(text[at]) {
+            at += 1
+        }
+        let value: String = text[value_from..<at].clone()
+        match name {
+            "width" => out.width = length_said(value)
+            "height" => out.height = length_said(value)
+            "initial-scale" => out.scale = scale_said(value)
+            "minimum-scale" => out.least = scale_said(value)
+            "maximum-scale" => out.most = scale_said(value)
+            "user-scalable" => out.is_fixed = !is_scalable(value)
+            _ => {}
+        }
+    }
+    return out
+}
+
+fn parts_viewport(c: u8) bool {
+    match c {
+        ',', '=', ' ', '\t', '\n', '\r', '\x0C' => return true
+        _ => return false
+    }
+}
+
+fn length_said(value: String) ?f64 {
+    match value {
+        "device-width" => return DEVICE_WIDTH
+        "device-height" => return DEVICE_HEIGHT
+        _ => {}
+    }
+    let number: ?f64 = number_begun(value)
+    if number == null || number < 0.0 {
+        return null
+    }
+    return math::min(math::max(number, 1.0), 10000.0)
+}
+
+fn scale_said(value: String) ?f64 {
+    match value {
+        "yes" => return 1.0
+        "device-width", "device-height" => return LARGEST_SCALE
+        _ => {}
+    }
+    let number: ?f64 = number_begun(value)
+    if number == null || number < 0.0 {
+        return null
+    }
+    return math::min(math::max(number, SMALLEST_SCALE), LARGEST_SCALE)
+}
+
+fn is_scalable(value: String) bool {
+    match value {
+        "yes", "device-width", "device-height" => return true
+        "no" => return false
+        _ => {}
+    }
+    return math::abs(number_begun(value) ?? 0.0) >= 1.0
+}
+
+// The number a text begins with.
+fn number_begun(text: String) ?f64 {
+    var end: usize = 0
+    if end < text.len() && (text[end] == '-' || text[end] == '+') {
+        end += 1
+    }
+    var digits: u32 = 0
+    var has_point: bool = false
+    for end < text.len() {
+        if text[end] == '.' && !has_point {
+            has_point = true
+        } else if text[end] >= '0' && text[end] <= '9' {
+            digits += 1
+        } else {
+            break
+        }
+        end += 1
+    }
+    if digits == 0 {
+        return null
+    }
+    return f64.parse(text[..<end])
+}
+
+// ---- the sizes -----------------------------------------------------------------------------------------------------------
+
+// The part of the screen that shows the page: `page.viewportSize()`. A picture of the window has
+// this size.
+pub fn (p: Page).window_size() Size {
+    let phone: ?Phone = p.phone
+    if phone != null {
+        return phone.window
+    }
+    let before: ?OnScreen = p.view.on_screen
+    if before != null {
+        return before.window
+    }
+    return p.options.viewport
+}
+
+// `innerWidth` and `innerHeight`, after a layout: what of the page can be seen or pressed without
+// scrolling.
+pub fn (p: Page).inner_size() Size {
+    let phone: ?Phone = p.phone
+    if phone == null {
+        return p.window_size()
+    }
+    if phone.least == 0.0 {
+        return p.options.viewport
+    }
+    let shown: Size = phone.window.seen_at(phone.least)
+    return Size{ width: math::ceil(shown.width), height: math::ceil(shown.height) }
+}
+
+// What the window shows now: `visualViewport`.
+pub fn (p: Page).seen_size() Size {
+    let phone: ?Phone = p.phone
+    if phone == null || phone.scale == 0.0 {
+        return p.options.viewport
+    }
+    return phone.window.seen_at(phone.scale)
+}
+
+// Blink counts in single precision here, by the reciprocal, and rounds up what it gets: 390 px that
+// show 500 are 501.
+fn (window: Size).seen_at(scale: f64) Size {
+    let grown: f32 = 1.0 / f32(scale)
+    return Size{ width: f64(f32(window.width) * grown), height: f64(f32(window.height) * grown) }
+}
+
+// How many px of the window one of the page is wide.
+pub fn (p: Page).page_scale() f64 {
+    let phone: ?Phone = p.phone
+    if phone == null || phone.scale == 0.0 {
+        return 1.0
+    }
+    return phone.scale
+}
+
+// Where a place of the page is in the window, as `screenX` tells it.
+fn (p: Page).on_screen(at: Point) Point {
+    if p.phone == null {
+        return at.single()
+    }
+    let scale: f64 = p.page_scale()
+    return Point{ x: at.x * scale, y: at.y * scale }.single()
+}
+
+// Where the pointer is that somebody puts on a place of the page. Chromium's input comes through
+// the window and back in single precision: at a scale of 400/980 what was sent to 50 arrives a bit
+// before it, and a click tells of 49.
+fn (p: Page).through_window(at: Point) Point {
+    let phone: ?Phone = p.phone
+    if phone == null || phone.scale == 0.0 || phone.scale == 1.0 {
+        return at.single()
+    }
+    let scale = f32(phone.scale)
+    let back: f32 = 1.0 / scale
+    return Point{ x: f64(f32(at.x * f64(scale)) * back), y: f64(f32(at.y * f64(scale)) * back) }
+}
+
+// What the page scrolls over: its content, and at least what the window shows.
+fn (p: Page).page_range() layout::ScrollRange {
+    var range: layout::ScrollRange = p.view.boxes.scroll_range(p.view.boxes.tree.root)
+    if p.phone == null || p.view.on_screen != null {
+        return range
+    }
+    let inner: Size = p.inner_size()
+    let width = i32(inner.width)
+    let height = i32(inner.height)
+    range.w = math::max(range.w, width)
+    range.h = math::max(range.h, height)
+    if range.min_x < 0 {
+        range.min_x = width - range.w
+    } else {
+        range.max_x = range.w - width
+    }
+    range.min_y = 0
+    range.max_y = range.h - height
+    return range
+}

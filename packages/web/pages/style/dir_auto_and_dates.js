@@ -1,0 +1,8 @@
+(() => { const out = {}; const box = document.createElement('div'); document.body.append(box);
+const P = ['direction','padding','unicode-bidi','width','height','margin','text-align'];
+const say = (k, h, q) => { box.innerHTML = h; const i = box.querySelector(q || 'input,textarea,pre,bdi'); const c = getComputedStyle(i); out[k] = P.map(p => c.getPropertyValue(p)).join(' | '); };
+for (const t of ['date','datetime-local','month','time','week']) { say(t + ' important', `<input type="${t}" style="direction:rtl !important;margin-inline-start:7px;text-align:end">`); say(t + ' auto', `<input type="${t}" dir="auto">`); say(t + ' own padding', `<input type="${t}" dir="rtl" style="padding-inline:3px 9px">`); say(t + ' none', `<input type="${t}" dir="rtl" style="display:none">`); }
+for (const t of ['date','text']) { box.innerHTML = `<input type="${t}" dir="rtl" id="z">`; const i = box.firstChild; out[t + ' placeholder'] = getComputedStyle(i, '::placeholder').direction + getComputedStyle(i, '::before').direction; i.style.transition = 'none'; i.type = 'date'; out[t + ' to date'] = getComputedStyle(i).direction + getComputedStyle(i).padding; i.type = 'text'; out[t + ' to text'] = getComputedStyle(i).direction + getComputedStyle(i).padding; }
+for (const t of ['text','email','url','tel','search','password','hidden','number','submit','button','reset','checkbox','file','date','xyz','EMAIL']) say('auto ' + t, `<input type="${t}" dir="auto">`);
+say('auto none', '<input dir="AUTO">'); for (const e of ['textarea','pre','bdi','p','bdo','output']) say('auto ' + e, `<${e} dir="auto">x</${e}>`, e);
+return out; })()

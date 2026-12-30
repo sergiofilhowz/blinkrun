@@ -1,0 +1,85 @@
+import net
+import net::fetch
+import net::headers
+import play::os
+import std
+import std::testing
+import web
+
+fn waited_for(id: u32, text: String) AtOnce {
+    return AtOnce{
+        page: 2,
+        ask: wanted(id, text),
+        id: id,
+        shared: web::Shared.new(),
+        ends: 0,
+        pool: net::Pool.new(),
+        ..
+    }
+}
+
+// What the network would have brought.
+fn (job: mut AtOnce)->hears(n: Net, status: u16, list: headers::Headers, body: String) String {
+    let out: ?net::Request = job.wire
+    if out == null {
+        return "nothing went out"
+    }
+    let to: String = out.url.href().clone()
+    job.heard->push(
+        net::Event.Responded{
+            id: out.id,
+            response: response(n.at, status, list),
+            body: List<u8>.from(body.bytes()),
+            end: all_of(u64(body.len())),
+        },
+    )
+    job.wire = null
+    return to
+}
+
+test "what a script waits for goes the way of all requests" (io: std::Io) {
+    var n: Net = start(io)
+    n.context->begin_request(mut n.ways, 2, wanted(6, "http://a.test/other"))
+    testing::expect(n->said() == "request ")
+    var job: AtOnce = waited_for(7, "http://a.test/x")
+    n.context->go_on_at_once(mut n.ways, mut job)
+    var to = headers::Headers.new()
+    to->add("Location", "/y")
+    testing::expect(job->hears(n, 302, to, "") == "http://a.test/x")
+    n.context->go_on_at_once(mut n.ways, mut job)
+    testing::expect(!job.is_over())
+    testing::expect(job->hears(n, 200, headers::Headers.new(), "all") == "http://a.test/y")
+    // It was here long before the page may hear of it.
+    job.head_at = os::monotonic_ms() - 50
+    n.context->go_on_at_once(mut n.ways, mut job)
+    testing::expect(job.is_over() && job.wire == null)
+    let first: web::IoEvent = job.told[0].clone()
+    match first {
+        web::IoEvent.Head => {
+            let trip: ?fetch::Trip = first.answer.trip
+            testing::expect(trip != null && trip.rest >= 50)
+        }
+        _ => panic("no head")
+    }
+    testing::expect(
+        n->said() == "request response requestfinished request response requestfinished ",
+    )
+    // The loop's own request still waits for it.
+    testing::expect(n.ways.errands.len() == 1)
+}
+
+test "a route that would stop it is not passed by" (io: std::Io) {
+    var n: Net = start(io)
+    n.context.routes = true
+    n.context.route_patterns = "/^http:\\/\\/a\\.test\\/api\\/\0i/\\.PNG$"
+    for text in ["http://a.test/api/x", "http://a.test/x.png"] {
+        var job: AtOnce = waited_for(7, text)
+        n.context->go_on_at_once(mut n.ways, mut job)
+        testing::expect(job.is_over() && job.wire == null)
+    }
+    testing::expect(n->said() == "")
+    var free: AtOnce = waited_for(8, "http://a.test/x")
+    n.context->go_on_at_once(mut n.ways, mut free)
+    testing::expect(free.wire != null)
+    testing::expect(n->said() == "request ")
+}

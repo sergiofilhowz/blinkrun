@@ -1,0 +1,79 @@
+import std::testing
+
+// The numbers of the options that are on, after a key in the list. What Chromium 145 has after the
+// same keys.
+fn (s: mut Stage)->list_key(select: u32, key: String, modifiers: u32) String {
+    let stroke = KeyStroke{
+        key: key.clone(),
+        code: "",
+        key_code: 0,
+        location: 0,
+        text: "",
+        repeat: false,
+        modifiers: modifiers,
+    }
+    s.tab.page->list_keydown(mut s.tab.vm, select, stroke)
+    return s.numbers_on(select)
+}
+
+fn (s: Stage).numbers_on(select: u32) String {
+    var out = ""
+    for i, option in s.tab.page.options_of(select) {
+        if s.tab.page.option_selected(option) {
+            if out != "" {
+                out->append(",")
+            }
+            out->append("${i}")
+        }
+    }
+    return out
+}
+
+const TEN: String = "<option>0<option>1<option>2<option>3<option>4<option>5<option>6<option>7<option>8<option>9"
+
+test "keys choose in a list that takes several" {
+    var s: Stage = Stage.of("<!doctype html><select id=s multiple size=3>${TEN}</select>")
+    let list: u32 = s.id("s")
+    let both: u32 = MODIFIER_CONTROL | MODIFIER_SHIFT
+    testing::expect(s->list_key(list, "ArrowDown", 0) == "0")
+    testing::expect(s->list_key(list, "ArrowDown", MODIFIER_SHIFT) == "0,1")
+    testing::expect(s->list_key(list, "ArrowDown", MODIFIER_SHIFT) == "0,1,2")
+    testing::expect(s->list_key(list, "ArrowDown", MODIFIER_SHIFT) == "0,1,2,3")
+    // Ctrl moves without choosing; Space chooses there, and the selection begins anew.
+    testing::expect(s->list_key(list, "ArrowDown", MODIFIER_CONTROL) == "0,1,2,3")
+    testing::expect(s->list_key(list, "ArrowDown", MODIFIER_CONTROL) == "0,1,2,3")
+    testing::expect(s->list_key(list, " ", MODIFIER_CONTROL) == "0,1,2,3,5")
+    testing::expect(s->list_key(list, "ArrowDown", both) == "0,1,2,3,5,6")
+    testing::expect(s->list_key(list, "ArrowUp", 0) == "5")
+    testing::expect(s->list_key(list, "End", MODIFIER_CONTROL) == "5")
+    testing::expect(s->list_key(list, "a", MODIFIER_CONTROL) == "0,1,2,3,4,5,6,7,8,9")
+    // What was on when the selection began comes back outside of it.
+    testing::expect(s->list_key(list, "Home", MODIFIER_SHIFT) == "0,5")
+    testing::expect(s->list_key(list, "PageDown", 0) == "2")
+}
+
+test "the mouse chooses in a list that takes several" {
+    var s: Stage = Stage.of("<!doctype html><select id=s multiple size=5>${TEN}</select>")
+    let list: u32 = s.id("s")
+    let options: List<u32> = s.tab.page.options_of(list)
+    s.tab.page->press_option(list, options[2], false, false)
+    testing::expect(s.numbers_on(list) == "2")
+    s.tab.page->press_option(list, options[4], true, false)
+    testing::expect(s.numbers_on(list) == "2,3,4")
+    s.tab.page->press_option(list, options[3], false, true)
+    testing::expect(s.numbers_on(list) == "2,4")
+    s.tab.page->press_option(list, options[7], false, true)
+    testing::expect(s.numbers_on(list) == "2,4,7")
+    s.tab.page->press_option(list, options[0], false, false)
+    testing::expect(s.numbers_on(list) == "0")
+}
+
+test "a select that takes several is a menu when it asks for one line" {
+    let s: Stage = Stage.of(
+        "<!doctype html><select id=a multiple size=1>${TEN}</select><select id=b multiple>${TEN}</select><select id=c>${TEN}</select><select id=d size=2>${TEN}</select>",
+    )
+    testing::expect(s.tab.page.is_menu(s.id("a")) && s.tab.page.is_menu(s.id("c")))
+    testing::expect(!s.tab.page.is_menu(s.id("b")) && !s.tab.page.is_menu(s.id("d")))
+    testing::expect(s.tab.page.shown_text(s.id("a")) == "0 selected")
+    testing::expect(s.tab.page.shown_text(s.id("c")) == "0")
+}

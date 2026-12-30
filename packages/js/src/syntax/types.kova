@@ -1,0 +1,679 @@
+// TypeScript: types are read and forgotten. Nothing here makes nodes, so that the parser can try
+// something and go back.
+
+// `: T` if it is there.
+fn (p: mut Parser)->optional_type() {
+    if p.tok == TK_COLON {
+        p->next()
+        p->skip_type()
+    }
+}
+
+// A return type: also `x is T`, `asserts x`, `asserts x is T`.
+fn (p: mut Parser)->skip_return_type() {
+    if p.tok == TK_NAME || (p.tok == TK_WORD && p.name == W_THIS) {
+        let place: Place = p.here()
+        let asserts: bool = p.is_word(W_ASSERTS)
+        p->next()
+        if asserts && !p.newline && (p.tok == TK_NAME || (p.tok == TK_WORD && p.name == W_THIS)) {
+            p->next()
+            if p.is_word(W_IS) && !p.newline {
+                p->next()
+                p->skip_type()
+            }
+            return
+        }
+        if p.is_word(W_IS) && !p.newline {
+            p->next()
+            p->skip_type()
+            return
+        }
+        p->rewind(place)
+    }
+    p->skip_type()
+}
+
+fn (p: mut Parser)->skip_type() {
+    p->skip_union()
+    if p.tok == TK_WORD && p.name == W_EXTENDS && !p.newline {
+        p->next()
+        p->skip_union()
+        if p.tok == TK_QUESTION {
+            p->next()
+            p->skip_type()
+            p->expect(TK_COLON)
+            p->skip_type()
+        }
+    }
+}
+
+fn (p: mut Parser)->skip_union() {
+    if p.tok == TK_BIT_OR || p.tok == TK_BIT_AND {
+        p->next()
+    }
+    for {
+        p->skip_operand_type()
+        if p.failed || (p.tok != TK_BIT_OR && p.tok != TK_BIT_AND) {
+            return
+        }
+        p->next()
+    }
+}
+
+fn (p: mut Parser)->skip_operand_type() {
+    for (
+        p.tok == TK_NAME
+        && (p.name == W_KEYOF || p.name == W_UNIQUE || p.name == W_READONLY || p.name == W_INFER)
+    ) {
+        let infer: bool = p.name == W_INFER
+        let place: Place = p.here()
+        p->next()
+        let operand: bool = (
+            p.tok == TK_NAME
+            || p.tok == TK_WORD
+            || p.tok == TK_LBRACE
+            || p.tok == TK_LPAREN
+            || p.tok == TK_LBRACK
+            || p.tok == TK_STRING
+            || p.tok == TK_NUMBER
+            || p.tok == TK_TEMPLATE
+            || p.tok == TK_LAST_TEMPLATE
+        )
+        if !operand {
+            p->rewind(place)
+            break
+        }
+        if infer {
+            p->next()
+            if p.tok == TK_WORD && p.name == W_EXTENDS {
+                // The bound of `infer X extends Y`, unless it is the condition itself.
+                let before: Place = p.here()
+                p->next()
+                p->skip_union()
+                if p.tok == TK_QUESTION {
+                    p->rewind(before)
+                }
+            }
+            return
+        }
+    }
+    p->skip_primary_type()
+    for !p.failed && !p.newline {
+        if p.tok == TK_LBRACK {
+            p->next()
+            if p.tok != TK_RBRACK {
+                p->skip_type()
+            }
+            p->expect(TK_RBRACK)
+        } else if p.tok == TK_BANG {
+            p->next()
+        } else {
+            return
+        }
+    }
+}
+
+fn (p: mut Parser)->skip_primary_type() {
+    match p.tok {
+        TK_NAME => {
+            if p.name == W_ABSTRACT {
+                let place: Place = p.here()
+                p->next()
+                if p.tok == TK_WORD && p.name == W_NEW {
+                    p->skip_primary_type()
+                    return
+                }
+                p->rewind(place)
+            }
+            p->next()
+            p->skip_type_name()
+        }
+        TK_WORD => {
+            match p.name {
+                W_TYPEOF => {
+                    p->next()
+                    if p.tok == TK_WORD && p.name == W_IMPORT {
+                        p->skip_primary_type()
+                        return
+                    }
+                    p->next()
+                    p->skip_type_name()
+                }
+                W_IMPORT => {
+                    p->next()
+                    p->skip_balanced()
+                    p->skip_type_name()
+                }
+                W_NEW => {
+                    p->next()
+                    p->skip_function_type()
+                }
+                W_VOID, W_NULL, W_TRUE, W_FALSE, W_THIS, W_CONST => {
+                    p->next()
+                    p->skip_type_name()
+                }
+                _ => p->unexpected()
+            }
+        }
+        TK_STRING, TK_NUMBER, TK_BIGINT => p->next()
+        TK_MINUS => {
+            p->next()
+            p->next()
+        }
+        TK_TEMPLATE, TK_LAST_TEMPLATE => p->skip_template_type()
+        TK_LBRACE, TK_LBRACK => p->skip_balanced()
+        TK_LPAREN => {
+            let function: bool = p->is_function_type()
+            p->skip_balanced()
+            if p.tok == TK_ARROW && function {
+                p->next()
+                p->skip_return_type()
+            }
+        }
+        TK_LT => p->skip_function_type()
+        _ => p->unexpected()
+    }
+}
+
+// Whether the `(` begins the parameters of a function type, not a type in parentheses.
+fn (p: mut Parser)->is_function_type() bool {
+    let place: Place = p.here()
+    p->next()
+    let function: bool
+    match p.tok {
+        TK_RPAREN, TK_ELLIPSIS, TK_LBRACE, TK_LBRACK => function = true
+        TK_NAME, TK_WORD => {
+            p->next()
+            match p.tok {
+                TK_COLON, TK_COMMA, TK_QUESTION, TK_ASSIGN, TK_RPAREN => function = true
+                _ => function = false
+            }
+        }
+        _ => function = false
+    }
+    p->rewind(place)
+    return function
+}
+
+// The `.a.b<T>` behind the first name of a type.
+fn (p: mut Parser)->skip_type_name() {
+    for p.tok == TK_DOT {
+        p->next()
+        if p.tok != TK_NAME && p.tok != TK_WORD {
+            p->unexpected()
+            return
+        }
+        p->next()
+    }
+    if p.tok == TK_LT && !p.newline {
+        p->skip_type_arguments()
+    }
+}
+
+fn (p: mut Parser)->skip_function_type() {
+    if p.tok == TK_LT {
+        p->skip_type_parameters()
+    }
+    if p.tok != TK_LPAREN {
+        p->unexpected()
+        return
+    }
+    p->skip_balanced()
+    p->expect(TK_ARROW)
+    p->skip_return_type()
+}
+
+fn (p: mut Parser)->skip_template_type() {
+    for p.tok == TK_TEMPLATE {
+        p->next()
+        p->skip_type()
+        if p.tok != TK_RBRACE {
+            p->unexpected()
+            return
+        }
+        p->template_token()
+        if p.failed {
+            return
+        }
+    }
+    p->next()
+}
+
+// From an opening bracket to behind the closing one.
+fn (p: mut Parser)->skip_balanced() {
+    var depth: u32 = 0
+    var templates = List<u32>.new()
+    for {
+        match p.tok {
+            TK_LPAREN, TK_LBRACK, TK_LBRACE => depth += 1
+            TK_RPAREN, TK_RBRACK => depth -= 1
+            TK_TEMPLATE => {
+                templates->push(depth)
+                depth += 1
+            }
+            TK_RBRACE => {
+                depth -= 1
+                if templates.len() > 0 && templates[templates.len() - 1] == depth {
+                    p->template_token()
+                    if p.tok == TK_TEMPLATE {
+                        depth += 1
+                    } else {
+                        templates->pop()
+                    }
+                }
+            }
+            TK_END => {
+                p->unexpected()
+                return
+            }
+            _ => {}
+        }
+        p->next()
+        if depth == 0 || p.failed {
+            return
+        }
+    }
+}
+
+// The `>` that ends type arguments, which may be the first of `>>` or `>=`.
+fn (p: mut Parser)->close_angle() {
+    match p.tok {
+        TK_GT, TK_SHR, TK_USHR, TK_GE, TK_OP_ASSIGN => {
+            if p.text[usize(p.start)] != '>' {
+                p->unexpected()
+                return
+            }
+            p.at = p.start + 1
+            p->next()
+        }
+        _ => p->unexpected()
+    }
+}
+
+fn (p: mut Parser)->skip_type_arguments() {
+    if p.tok == TK_SHL {
+        // `f<<T>(x: T) => void>`
+        p.at = p.start + 1
+    }
+    p->next()
+    for !p.failed {
+        p->skip_type()
+        if p.tok != TK_COMMA {
+            break
+        }
+        p->next()
+    }
+    p->close_angle()
+}
+
+fn (p: mut Parser)->skip_type_parameters() {
+    p->next()
+    for p.tok != TK_GT && !p.failed {
+        for (p.is_word(W_CONST) || p.is_word(W_IN) || p.is_word(W_OUT)) && !p.failed {
+            p->next()
+        }
+        p->next()
+        if p->eat_word(W_EXTENDS) {
+            p->skip_type()
+        }
+        if p->eat(TK_ASSIGN) {
+            p->skip_type()
+        }
+        if p.tok != TK_COMMA {
+            break
+        }
+        p->next()
+    }
+    p->close_angle()
+}
+
+// `f<T>(x)`: reads the type arguments when that is what they are.
+fn (p: mut Parser)->try_type_arguments() bool {
+    let place: Place = p.here()
+    p->skip_type_arguments()
+    if !p.failed {
+        let follows: bool
+        match p.tok {
+            TK_LPAREN,
+            TK_TEMPLATE,
+            TK_LAST_TEMPLATE,
+            TK_DOT,
+            TK_QUESTION_DOT,
+            TK_RPAREN,
+            TK_RBRACK,
+            TK_COLON,
+            TK_SEMICOLON,
+            TK_COMMA,
+            TK_RBRACE,
+            TK_END,
+            TK_EQ,
+            TK_SAME,
+            TK_NE,
+            TK_NOT_SAME,
+            TK_AND,
+            TK_OR,
+            TK_NULLISH,
+            TK_QUESTION => follows = true
+            _ => follows = p.newline
+        }
+        if follows {
+            return true
+        }
+    }
+    p->recover(place)
+    return false
+}
+
+// `<T>(x: T) => x`: an arrow function, or 0 with nothing read.
+fn (p: mut Parser)->generic_arrow() u32 {
+    return p->generic_arrow_after(p.start, 0)
+}
+
+fn (p: mut Parser)->generic_arrow_after(start: u32, async: u32) u32 {
+    let place: Place = p.here()
+    p->skip_type_parameters()
+    let arrow: bool = !p.failed && p.tok == TK_LPAREN && p->is_arrow(async != 0)
+    p->recover(place)
+    if arrow {
+        return p->arrow_function(start, async)
+    }
+    return 0
+}
+
+// `public`, `private`, `protected`, `readonly` and `override` before a parameter.
+fn (p: mut Parser)->skip_modifiers() bool {
+    if p.tok == TK_AT {
+        p->skip_decorators()
+    }
+    var found: bool = false
+    for (
+        p.tok == TK_NAME
+        && (
+            p.name == W_PUBLIC
+            || p.name == W_PRIVATE
+            || p.name == W_PROTECTED
+            || p.name == W_READONLY
+            || p.name == W_OVERRIDE
+        )
+    ) {
+        let place: Place = p.here()
+        p->next()
+        if p.tok != TK_NAME && p.tok != TK_LBRACE && p.tok != TK_LBRACK {
+            p->rewind(place)
+            break
+        }
+        found = true
+    }
+    return found
+}
+
+// `[key: string]: T;` in a class.
+fn (p: mut Parser)->skip_index_signature() bool {
+    let place: Place = p.here()
+    p->next()
+    if p.tok == TK_NAME {
+        p->next()
+        if p.tok == TK_COLON {
+            p->rewind(place)
+            p->skip_balanced()
+            p->optional_type()
+            p->semicolon()
+            return true
+        }
+    }
+    p->rewind(place)
+    return false
+}
+
+// `@name(…)`: decorators are read and refused, but for TypeScript's in types only.
+fn (p: mut Parser)->skip_decorators() {
+    p->fail(p.start, "Decorators are not supported")
+}
+
+// `import type …` and what follows to the end of the statement.
+fn (p: mut Parser)->skip_to_module() {
+    for p.tok != TK_STRING && p.tok != TK_END {
+        p->next()
+    }
+    p->next()
+    if p.tok == TK_WORD && p.name == W_WITH {
+        p->next()
+        p->skip_balanced()
+    }
+    p->semicolon()
+}
+
+// `{A, B} from "x"` or `* from "x"` behind `export type`.
+fn (p: mut Parser)->skip_type_export() {
+    if p.tok == TK_LBRACE {
+        p->skip_balanced()
+    } else {
+        p->next()
+        if p->eat_word(W_AS) {
+            p->next()
+        }
+    }
+    if p->eat_word(W_FROM) {
+        p->expect(TK_STRING)
+    }
+    p->semicolon()
+}
+
+// A statement that begins with one of TypeScript's words; 0 when it is none after all.
+fn (p: mut Parser)->type_statement(start: u32) u32 {
+    let word: u32 = p.name
+    p->next()
+    if p.newline && word != W_INTERFACE {
+        return 0
+    }
+    match word {
+        W_TYPE => {
+            if p.tok != TK_NAME {
+                return 0
+            }
+            p->next()
+            if p.tok == TK_LT {
+                p->skip_type_parameters()
+            }
+            if p.tok != TK_ASSIGN {
+                return 0
+            }
+            p->next()
+            p->skip_type()
+            p->semicolon()
+        }
+        W_INTERFACE => {
+            if p.tok != TK_NAME {
+                return 0
+            }
+            p->next()
+            if p.tok == TK_LT {
+                p->skip_type_parameters()
+            }
+            if p->eat_word(W_EXTENDS) {
+                for {
+                    p->skip_type()
+                    if !p->eat(TK_COMMA) {
+                        break
+                    }
+                }
+            }
+            if p.tok != TK_LBRACE {
+                p->unexpected()
+                return 0
+            }
+            p->skip_balanced()
+        }
+        W_ABSTRACT => {
+            if p.tok != TK_WORD || p.name != W_CLASS {
+                return 0
+            }
+            return p->class_declaration(false)
+        }
+        W_DECLARE => return p->declare_statement(start)
+        W_NAMESPACE, W_MODULE, W_GLOBAL => {
+            if word == W_GLOBAL && p.tok != TK_LBRACE {
+                return 0
+            }
+            if word != W_GLOBAL && p.tok != TK_NAME && p.tok != TK_STRING {
+                return 0
+            }
+            if word == W_GLOBAL || p.tok == TK_STRING {
+                p->skip_until_block()
+                return p->new_node(S_EMPTY, start, 0, 0, 0)
+            }
+            return p->namespace(start)
+        }
+        _ => return 0
+    }
+    if p.failed {
+        return 0
+    }
+    return p->new_node(S_EMPTY, start, 0, 0, 0)
+}
+
+fn (p: mut Parser)->skip_until_block() {
+    for p.tok != TK_LBRACE && p.tok != TK_END && !p.ends_statement() {
+        p->next()
+    }
+    if p.tok == TK_LBRACE {
+        p->skip_balanced()
+    } else {
+        p->semicolon()
+    }
+}
+
+// What `declare` announces is made elsewhere.
+fn (p: mut Parser)->declare_statement(start: u32) u32 {
+    let word: u32 = p.name
+    if p.tok == TK_WORD {
+        match word {
+            W_VAR, W_CONST => {
+                p->next()
+                if p.tok == TK_WORD && p.name == W_ENUM {
+                    p->skip_until_block()
+                } else {
+                    p->declared_variables()
+                }
+            }
+            W_FUNCTION => {
+                p->next()
+                p->next()
+                if p.tok == TK_LT {
+                    p->skip_type_parameters()
+                }
+                p->skip_balanced()
+                if p->eat(TK_COLON) {
+                    p->skip_return_type()
+                }
+                p->semicolon()
+            }
+            W_CLASS, W_ENUM => p->declared_block()
+            _ => return 0
+        }
+    } else if p.tok == TK_NAME {
+        match word {
+            W_LET => {
+                p->next()
+                p->declared_variables()
+            }
+            W_ABSTRACT, W_NAMESPACE, W_MODULE, W_GLOBAL => p->declared_block()
+            W_TYPE, W_INTERFACE => return p->type_statement(start)
+            W_ASYNC => p->skip_until_block()
+            _ => return 0
+        }
+    } else {
+        return 0
+    }
+    return p->new_node(S_EMPTY, start, 0, 0, 0)
+}
+
+fn (p: mut Parser)->declared_block() {
+    for p.tok != TK_LBRACE && p.tok != TK_END {
+        p->next()
+    }
+    p->skip_balanced()
+}
+
+fn (p: mut Parser)->declared_variables() {
+    for !p.failed {
+        p->next()
+        p->optional_type()
+        if !p->eat(TK_COMMA) {
+            break
+        }
+    }
+    p->semicolon()
+}
+
+// `enum E {A, B = 2}`: the token is its name.
+fn (p: mut Parser)->enum_declaration(start: u32) u32 {
+    let at: u32 = p.start
+    let name: u32 = p->binding_name()
+    if p.failed {
+        return 0
+    }
+    // Enums of the same name add to each other.
+    let known: u32 = p.declared[usize(name)]
+    let target: u32
+    if known != 0 && p.variables[usize(known - 1)].scope == p.scope {
+        target = p->new_node(E_NAME, at, name, known, 0)
+    } else {
+        target = p->declaring_node(name, VAR_LET, at)
+        if p.failed {
+            return 0
+        }
+        p.variables[usize(p.nodes[usize(target)].b - 1)].ready = p.start
+    }
+    let outer_name: u32 = p.enum_name
+    let outer_members: List<u32> = p.enum_members.clone()
+    p.enum_name = name
+    p.enum_members->clear()
+    p->expect(TK_LBRACE)
+    let base: usize = p.waiting.len()
+    for p.tok != TK_RBRACE && !p.failed {
+        let here: u32 = p.start
+        var flags: u16 = 0
+        let key: u32 = p->property_key(mut flags)
+        let value: u32
+        if p->eat(TK_ASSIGN) {
+            value = p->assignment()
+        } else {
+            value = 0
+        }
+        p.enum_members->push(key)
+        p.waiting->push(p->new_node(S_MEMBER, here, key, value, 0))
+        if p.tok != TK_RBRACE {
+            p->expect(TK_COMMA)
+        }
+    }
+    p.enum_name = outer_name
+    p.enum_members = own outer_members
+    p->expect(TK_RBRACE)
+    return p->new_node(S_ENUM, start, target, p->take_list(base), 0)
+}
+
+fn (p: mut Parser)->namespace(start: u32) u32 {
+    // One that holds only types is nothing; others aren't supported yet.
+    let place: Place = p.here()
+    p->skip_until_block()
+    let after: Place = p.here()
+    p->rewind(place)
+    for p.tok != TK_LBRACE && p.tok != TK_END {
+        p->next()
+    }
+    p->next()
+    for p.tok != TK_RBRACE && p.tok != TK_END {
+        p->eat_word(W_EXPORT)
+        if !(p.is_word(W_TYPE) || p.is_word(W_INTERFACE) || p.is_word(W_DECLARE)) {
+            p->fail(start, "Namespaces with values are not supported")
+            return 0
+        }
+        if p->type_statement(start) == 0 {
+            p->unexpected()
+            return 0
+        }
+    }
+    p->rewind(after)
+    return p->new_node(S_EMPTY, start, 0, 0, 0)
+}

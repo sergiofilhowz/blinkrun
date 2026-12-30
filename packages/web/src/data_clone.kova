@@ -1,0 +1,804 @@
+import std::mem
+import jsvm
+
+// Structured cloning, the first half: a value becomes a `Parcel`, plain data that any realm can
+// read, now or later. The second half is data_read.kova. What V8 and Chromium clone is cloned, in
+// the same way, with their messages for the rest.
+
+pub struct Parcel {
+    pub bytes: List<u8> = List<u8>.new(),
+    // Array buffers that were handed over.
+    pub buffers: List<MovedBuffer> = List<MovedBuffer>.new(),
+    // Ports that were handed over, in the order of the transfer list. See messaging.kova.
+    pub ports: List<PortEnd> = List<PortEnd>.new(),
+    // The same ports once the parcel waits in the page it is for: messages that follow find them
+    // there.
+    pub adopted: List<u32> = List<u32>.new(),
+    pub blobs: List<BlobState> = List<BlobState>.new(),
+    pub keys: List<KeyState> = List<KeyState>.new(),
+    // What the graphics part sent along.
+    pub surfaces: List<MovedSurface> = List<MovedSurface>.new(),
+    // `STREAM_*` for each stream that was handed over. Its ports stand behind the others, in the
+    // same order.
+    pub streams: List<u32> = List<u32>.new(),
+    // The origin whose files are named in it, "" for none: nobody else can open it.
+    pub files_of: String = "",
+}
+
+pub struct MovedBuffer {
+    pub bytes: List<u8>,
+    // The limit of a resizable one.
+    pub max: ?u32 = null,
+}
+
+// What an object is in `bytes`.
+const PART_UNDEFINED: u8 = 0
+
+const PART_NULL: u8 = 1
+
+const PART_TRUE: u8 = 2
+
+const PART_FALSE: u8 = 3
+
+const PART_INT: u8 = 4
+
+const PART_NUMBER: u8 = 5
+
+const PART_BIGINT: u8 = 6
+
+// A string whose units fit bytes, and one of 16-bit units.
+const PART_BYTES: u8 = 7
+
+const PART_UNITS: u8 = 8
+
+// An object that came before, by its number.
+const PART_AGAIN: u8 = 9
+
+const PART_OBJECT: u8 = 10
+
+const PART_ARRAY: u8 = 11
+
+// Behind the last property of an object or an array.
+const PART_END: u8 = 12
+
+const PART_DATE: u8 = 13
+
+const PART_REGEXP: u8 = 14
+
+const PART_MAP: u8 = 15
+
+const PART_SET: u8 = 16
+
+// `Object(1)` and the like.
+const PART_BOXED: u8 = 17
+
+const PART_BUFFER: u8 = 18
+
+const PART_MOVED_BUFFER: u8 = 19
+
+const PART_VIEW: u8 = 20
+
+const PART_ERROR: u8 = 21
+
+const PART_PORT: u8 = 22
+
+const PART_BLOB: u8 = 23
+
+const PART_FILES: u8 = 24
+
+const PART_EXCEPTION: u8 = 25
+
+const PART_KEY: u8 = 26
+
+const PART_STREAM: u8 = 27
+
+// An `OffscreenCanvas` or `ImageBitmap` that was handed over.
+const PART_SURFACE: u8 = 28
+
+// An object of the graphics part, which wrote what follows.
+pub const PART_GRAPHICS: u8 = 29
+
+const PART_FORM_DATA: u8 = 30
+
+const PART_PARAMS: u8 = 31
+
+// A file or a folder of the origin.
+const PART_HANDLE: u8 = 32
+
+// What a `transfer` list held.
+pub struct Moving {
+    pub buffers: List<jsvm::Value> = List<jsvm::Value>.new(),
+    pub ports: List<u32> = List<u32>.new(),
+    pub streams: List<jsvm::Value> = List<jsvm::Value>.new(),
+    // `OffscreenCanvas` and `ImageBitmap`.
+    pub surfaces: List<jsvm::Value> = List<jsvm::Value>.new(),
+    // For a native of another frame, which reads more than a structured clone may hold: lists of
+    // fields.
+    pub to_native: bool = false,
+    // Of another frame's realm, which takes them out of their objects: `bring_far`.
+    pub far: List<jsvm::Value> = List<jsvm::Value>.new(),
+    // What stands here for each of them, by its bits.
+    pub stand_ins: Map<u64, jsvm::Value> = Map<u64, jsvm::Value>.new(),
+}
+
+pub struct CloneWriter {
+    parcel: Parcel = Parcel{ .. },
+    // The number of each object that was written, by its bits.
+    seen: Map<u64, u32> = Map<u64, u32>.new(),
+    moving: Moving,
+    // What messages begin with.
+    place: String,
+}
+
+// Clones `v` and hands over what `moving` names. `place` is where: "Failed to execute 'postMessage'
+// on 'Worker'".
+pub fn (p: mut Page)->clone_value(
+    vm: mut jsvm::Vm,
+    v: jsvm::Value,
+    moving: own Moving,
+    place: String,
+) Parcel!jsvm::Thrown {
+    for i, buffer in moving.buffers {
+        if vm.is_detached(buffer) {
+            return p->fail_clone(mut vm, place, "ArrayBuffer at index ${i} is already detached.")
+        }
+    }
+    var goods: Moving = own moving
+    var message: jsvm::Value = v
+    if goods.far.len() > 0 {
+        message = try p->bring_far(mut vm, v, mut goods, place)
+    }
+    var w = CloneWriter{ moving: own goods, place: place.clone(), .. }
+    try p->write_value(mut vm, mut w, message)
+    for i, port in w.moving.ports {
+        if !p.data.ports.at(port).entangled {
+            return p->fail_clone(mut vm, place, "Port at index ${i} is already neutered.")
+        }
+    }
+    for buffer in w.moving.buffers {
+        let max: ?u32 = vm.buffer_max(buffer)
+        let bytes: ?List<u8> = vm->detach(buffer)
+        w.parcel.buffers->push(MovedBuffer{ bytes: (own bytes) ?? List<u8>.new(), max: max })
+    }
+    for port in w.moving.ports {
+        w.parcel.ports->push(p->release_port(port))
+    }
+    for surface in w.moving.surfaces {
+        w.parcel.surfaces->push(try p->release_surface(mut vm, surface, place))
+    }
+    for stream in w.moving.streams.clone() {
+        try p->release_stream(mut vm, mut w, stream)
+    }
+    return w.parcel.clone()
+}
+
+// What a transfer list has of another frame's realm is handed over there, and with it the message
+// when that is of there too: only its own realm knows what stands in it.
+fn (p: mut Page)->bring_far(
+    vm: mut jsvm::Vm,
+    message: jsvm::Value,
+    moving: mut Moving,
+    place: String,
+) jsvm::Value!jsvm::Thrown {
+    let far: List<jsvm::Value> = mem::replace(mut moving.far, List<jsvm::Value>.new())
+    let whole: ?RemoteName = p.remote_name(vm, message)
+    if whole != null && whole.realm != 0 && message.is_object() {
+        let opened: ?Opened = try p->ask_copy(mut vm, message, ASK_CLONE, place, far)
+        if opened == null {
+            return message
+        }
+        for port in opened.ports {
+            moving.ports->push(u32.wrap(vm.host_data(port)))
+        }
+        return opened.value
+    }
+    for item in far {
+        let opened: ?Opened = try p->ask_copy(mut vm, item, ASK_CLONE, place, [item])
+        if opened == null {
+            continue
+        }
+        for port in opened.ports {
+            moving.ports->push(u32.wrap(vm.host_data(port)))
+        }
+        moving.stand_ins->put(item.bits, opened.value)
+    }
+    return message
+}
+
+pub fn (p: mut Page)->fail_clone(vm: mut jsvm::Vm, place: String, message: String) jsvm::Thrown {
+    return p->throw_dom(mut vm, "DataCloneError", "${place}: ${message}")
+}
+
+fn (p: mut Page)->fail_value(vm: mut jsvm::Vm, w: CloneWriter, v: jsvm::Value) jsvm::Thrown {
+    return p->fail_clone(mut vm, w.place, "${p.shown_value(vm, v)} could not be cloned.")
+}
+
+// The text of a function, a symbol or an object in V8's messages. Runs nothing.
+pub fn (p: Page).shown_value(vm: jsvm::Vm, v: jsvm::Value) String {
+    if v.is_symbol() {
+        let description: jsvm::Value = vm.symbol_description(v)
+        if description.is_string() {
+            return "Symbol(${vm.text(description)})"
+        }
+        return "Symbol()"
+    }
+    if vm.is_callable(v) {
+        return vm.function_source(v)
+    }
+    if v == p.realm.global {
+        return "#<Window>"
+    }
+    if vm.is_array(v) || vm.is_array(proxied(vm, v)) {
+        return "[object Array]"
+    }
+    let base: jsvm::Value = vm.intrinsic(jsvm::Intrinsic.ObjectPrototype)
+    let usual: jsvm::Value = vm.plain_property(base, jsvm::Key.atom(jsvm::A_TO_STRING))
+    let text: jsvm::Value = found_plainly(vm, v, jsvm::Key.atom(jsvm::A_TO_STRING))
+    if text == usual {
+        let constructor: jsvm::Value = found_plainly(vm, v, jsvm::Key.atom(jsvm::A_CONSTRUCTOR))
+        if vm.is_callable(constructor) {
+            let name: jsvm::Value = vm.plain_property(constructor, jsvm::Key.atom(jsvm::A_NAME))
+            if name.is_string() && vm.string_length(name) > 0 {
+                return "#<${vm.text(name)}>"
+            }
+        }
+    }
+    let tag: jsvm::Value = found_plainly(vm, v, jsvm::Key.atom(jsvm::SYM_TO_STRING_TAG))
+    if tag.is_string() {
+        return "[object ${vm.text(tag)}]"
+    }
+    return "[object Object]"
+}
+
+fn proxied(vm: jsvm::Vm, v: jsvm::Value) jsvm::Value {
+    let target: jsvm::Value = vm.proxy_target(v)
+    if target.is_object() {
+        return target
+    }
+    return v
+}
+
+// A data property of an object or of those it inherits from, without running anything.
+fn found_plainly(vm: jsvm::Vm, v: jsvm::Value, key: jsvm::Key) jsvm::Value {
+    var at: jsvm::Value = proxied(vm, v)
+    for at.is_object() {
+        let value: jsvm::Value = vm.plain_property(at, key)
+        if !value.is_hole() {
+            return value
+        }
+        at = vm.prototype(at)
+    }
+    return jsvm::HOLE
+}
+
+// ---- the writer -----------------------------------------------------------------------------------
+
+fn (w: mut CloneWriter)->byte(b: u8) {
+    w.parcel.bytes->push(b)
+}
+
+fn (w: mut CloneWriter)->count(n: u32) {
+    put_count(mut w.parcel.bytes, n)
+}
+
+// Seven bits a byte, the lowest first.
+pub fn put_count(out: mut List<u8>, n: u32) {
+    var rest: u32 = n
+    for rest >= 0x80 {
+        out->push(u8(rest & 0x7F) | 0x80)
+        rest >>= 7
+    }
+    out->push(u8(rest))
+}
+
+fn (w: mut CloneWriter)->number(n: f64) {
+    w.parcel.bytes->append(u64.to_little_endian(f64.to_bits(n)))
+}
+
+fn (w: mut CloneWriter)->string(vm: mut jsvm::Vm, v: jsvm::Value) {
+    let units: jsvm::Units = vm->units(v)
+    if units.is_latin1() {
+        w->byte(PART_BYTES)
+        w->count(units.len())
+        for i in 0..<units.len() {
+            w.parcel.bytes->push(u8(vm.unit_of(units, i)))
+        }
+        return
+    }
+    w->byte(PART_UNITS)
+    w->count(units.len())
+    for i in 0..<units.len() {
+        w.parcel.bytes->append(u16.to_little_endian(vm.unit_of(units, i)))
+    }
+}
+
+fn (w: mut CloneWriter)->text(vm: mut jsvm::Vm, text: String) {
+    let v: jsvm::Value = vm->string(text)
+    w->string(mut vm, v)
+}
+
+fn (w: mut CloneWriter)->key(vm: mut jsvm::Vm, key: jsvm::Key) {
+    if key.is_index() && key.as_index() <= 0x7FFF_FFFF {
+        w->byte(PART_INT)
+        w->count(key.as_index() << 1)
+        return
+    }
+    let v: jsvm::Value = vm->key_value(key)
+    w->string(mut vm, v)
+}
+
+fn (p: mut Page)->write_value(vm: mut jsvm::Vm, w: mut CloneWriter, v: jsvm::Value) !jsvm::Thrown {
+    if v.is_undefined() || v.is_hole() {
+        w->byte(PART_UNDEFINED)
+    } else if v.is_null() {
+        w->byte(PART_NULL)
+    } else if v.is_boolean() {
+        if v.as_boolean() {
+            w->byte(PART_TRUE)
+        } else {
+            w->byte(PART_FALSE)
+        }
+    } else if v.is_int() {
+        w->byte(PART_INT)
+        let n: i32 = v.as_int()
+        w->count((u32.wrap(n) *% 2) ^ u32.wrap(n >> 31))
+    } else if v.is_number() {
+        w->byte(PART_NUMBER)
+        w->number(v.as_number())
+    } else if v.is_string() {
+        w->string(mut vm, v)
+    } else if v.is_bigint() {
+        w->write_bigint(vm, v)
+    } else if v.is_object() {
+        try p->write_whole(mut vm, mut w, v)
+    } else {
+        return p->fail_value(mut vm, w, v)
+    }
+}
+
+fn (w: mut CloneWriter)->write_bigint(vm: jsvm::Vm, v: jsvm::Value) {
+    let limbs: List<u64> = vm.bigint_limbs(v)
+    w->byte(PART_BIGINT)
+    w->count((u32(limbs.len()) << 1) | u32(vm.bigint_is_negative(v)))
+    for limb in limbs {
+        w.parcel.bytes->append(u64.to_little_endian(limb))
+    }
+}
+
+fn (p: mut Page)->write_whole(vm: mut jsvm::Vm, w: mut CloneWriter, v: jsvm::Value) !jsvm::Thrown {
+    let known: ?u32 = w.seen.get(v.bits)
+    if known != null {
+        w->byte(PART_AGAIN)
+        w->count(known)
+        return
+    }
+    if vm.is_stack_low() {
+        return vm->throw_range("${w.place}: Maximum call stack size exceeded")
+    }
+    if p.remote.known.len() > 0 && vm.proxy_target(v).is_object() {
+        let stand_in: ?jsvm::Value = w.moving.stand_ins.get(v.bits)
+        if stand_in != null {
+            try p->write_whole(mut vm, mut w, stand_in)
+            return
+        }
+        // An object of another frame's realm is cloned there first.
+        let here: jsvm::Value = try p->copied_here(mut vm, v, ASK_CLONE, w.place)
+        if here != v {
+            let number = u32(w.seen.len())
+            try p->write_whole(mut vm, mut w, here)
+            w.seen->put(v.bits, number)
+            return
+        }
+    }
+    w.seen->put(v.bits, u32(w.seen.len()))
+    if vm.host_class(v) != 0 || v == p.realm.global {
+        try p->write_host_object(mut vm, mut w, v)
+        return
+    }
+    if (
+        vm.is_callable(v)
+        || vm.is_arguments(v)
+        || vm.is_promise(v)
+        || vm.proxy_target(v).is_object()
+    ) {
+        return p->fail_value(mut vm, w, v)
+    }
+    if vm.is_array(v) {
+        try p->write_array(mut vm, mut w, v)
+        return
+    }
+    if vm.is_error(v) {
+        try p->write_error(mut vm, mut w, v)
+        return
+    }
+    if vm.is_array_buffer(v) {
+        try p->write_buffer(mut vm, mut w, v)
+        return
+    }
+    let kind: ?jsvm::Elements = vm.typed_array_kind(v)
+    if kind != null {
+        try p->write_view(mut vm, mut w, v, kind)
+        return
+    }
+    let stream: u32 = try p->stream_kind(mut vm, v)
+    if stream != 0 {
+        let at: ?usize = w.moving.streams.index_of(v)
+        if at == null {
+            return p->fail_unmoved(mut vm, w, STREAM_NAMES[usize(stream)])
+        }
+        w->byte(PART_STREAM)
+        w->count(u32(at))
+        return
+    }
+    if try p->write_file_handle(mut vm, mut w, v) {
+        return
+    }
+    let boxed: jsvm::Value = vm.primitive_of(v)
+    if !boxed.is_hole() && !boxed.is_undefined() {
+        if boxed.is_symbol() {
+            return p->fail_clone(mut vm, w.place, "[object Symbol] could not be cloned.")
+        }
+        w->byte(PART_BOXED)
+        try p->write_value(mut vm, mut w, boxed)
+        return
+    }
+    let class: u8 = vm.internal_class(v)
+    if class == jsvm::CLASS_DATE {
+        w->byte(PART_DATE)
+        w->number(vm.internal(v, 0).as_number())
+        return
+    }
+    if class == jsvm::CLASS_REGEXP {
+        w->byte(PART_REGEXP)
+        w->string(mut vm, vm.internal(v, 0))
+        w->count(u32(vm.internal(v, 1).as_int()))
+        return
+    }
+    if class == jsvm::CLASS_MAP {
+        try p->write_table(mut vm, mut w, vm.internal(v, 0), PART_MAP)
+        return
+    }
+    if class == jsvm::CLASS_SET {
+        try p->write_table(mut vm, mut w, vm.internal(v, 0), PART_SET)
+        return
+    }
+    if class != 0 {
+        return p->fail_value(mut vm, w, v)
+    }
+    w->byte(PART_OBJECT)
+    let plain: ?u32 = vm.plain_count(v)
+    if plain == null {
+        try p->write_properties(mut vm, mut w, v, false)
+        return
+    }
+    // While no getter runs the object stays as it is; one deeper may change it.
+    for i in 0..<plain {
+        let now: ?u32 = vm.plain_count(v)
+        if now == null || now != plain {
+            break
+        }
+        let key: jsvm::Key = vm.plain_key(v, i)
+        if (vm.plain_attributes(v, i) & jsvm::ENUMERABLE) != 0 && !vm->key_value(key).is_symbol() {
+            w->key(mut vm, key)
+            try p->write_value(mut vm, mut w, vm.plain_value(v, i))
+        }
+    }
+    w->byte(PART_END)
+}
+
+// The enumerable properties under string keys. Getters run; what they delete is left out.
+fn (p: mut Page)->write_properties(
+    vm: mut jsvm::Vm,
+    w: mut CloneWriter,
+    v: jsvm::Value,
+    named: bool,
+) !jsvm::Thrown {
+    for key in try vm->own_keys(mut p, v) {
+        if named && key.is_index() {
+            continue
+        }
+        if !key.is_index() && vm->key_value(key).is_symbol() {
+            continue
+        }
+        let property: ?jsvm::Property = try vm->own_property(mut p, v, key)
+        if property == null || (property.attributes & jsvm::ENUMERABLE) == 0 {
+            continue
+        }
+        var value: jsvm::Value = property.value
+        if property.is_accessor() {
+            value = try vm->get(mut p, v, key)
+        }
+        w->key(mut vm, key)
+        try p->write_value(mut vm, mut w, value)
+    }
+    w->byte(PART_END)
+}
+
+fn (p: mut Page)->write_array(vm: mut jsvm::Vm, w: mut CloneWriter, v: jsvm::Value) !jsvm::Thrown {
+    let length: u32 = vm.array_length(v)
+    w->byte(PART_ARRAY)
+    w->count(length)
+    let dense: ?u32 = vm.packed_length(v)
+    if dense == null {
+        w->count(0)
+        try p->write_properties(mut vm, mut w, v, false)
+        return
+    }
+    w->count(length)
+    for i in 0..<length {
+        // A getter of an item before may have shortened it.
+        if i < vm.array_length(v) {
+            try p->write_value(mut vm, mut w, try vm->get(mut p, v, jsvm::Key.index(i)))
+        } else {
+            w->byte(PART_UNDEFINED)
+        }
+    }
+    try p->write_properties(mut vm, mut w, v, true)
+}
+
+fn (p: mut Page)->write_table(
+    vm: mut jsvm::Vm,
+    w: mut CloneWriter,
+    table: jsvm::Value,
+    part: u8,
+) !jsvm::Thrown {
+    // All of it is taken first: what the getters in it do to the map doesn't count.
+    var items = List<jsvm::Value>.new()
+    var at: u32 = vm->table_next(table, 0)
+    for at != u32.MAX {
+        items->push(vm.table_key(table, at))
+        if part == PART_MAP {
+            items->push(vm.table_value(table, at))
+        }
+        at = vm->table_next(table, at + 1)
+    }
+    w->byte(part)
+    w->count(u32(items.len()))
+    for item in items {
+        try p->write_value(mut vm, mut w, item)
+    }
+}
+
+fn (p: mut Page)->write_error(vm: mut jsvm::Vm, w: mut CloneWriter, v: jsvm::Value) !jsvm::Thrown {
+    let name: jsvm::Value = try vm->get(mut p, v, jsvm::Key.atom(jsvm::A_NAME))
+    var kind: u32 = 0
+    if !name.is_undefined() {
+        match try vm->to_text(mut p, name) {
+            "EvalError" => kind = 1
+            "RangeError" => kind = 2
+            "ReferenceError" => kind = 3
+            "SyntaxError" => kind = 4
+            "TypeError" => kind = 5
+            "URIError" => kind = 6
+            _ => {}
+        }
+    }
+    let message: jsvm::Value = vm.plain_property(v, jsvm::Key.atom(jsvm::A_MESSAGE))
+    let cause_key: jsvm::Key = vm->key("cause")
+    let cause: jsvm::Value = vm.plain_property(v, cause_key)
+    let stack: jsvm::Value = try vm->get(mut p, v, jsvm::Key.atom(jsvm::A_STACK))
+    w->byte(PART_ERROR)
+    w->byte(u8(kind))
+    if message.is_hole() {
+        w->byte(PART_UNDEFINED)
+    } else {
+        let text: jsvm::Value = try vm->to_string(mut p, message)
+        w->string(mut vm, text)
+    }
+    if stack.is_string() {
+        w->string(mut vm, stack)
+    } else {
+        w->byte(PART_UNDEFINED)
+    }
+    if cause.is_hole() {
+        w->byte(PART_END)
+    } else {
+        try p->write_value(mut vm, mut w, cause)
+    }
+}
+
+fn (p: mut Page)->write_buffer(vm: mut jsvm::Vm, w: mut CloneWriter, v: jsvm::Value) !jsvm::Thrown {
+    let moved: ?usize = w.moving.buffers.index_of(v)
+    if moved != null {
+        w->byte(PART_MOVED_BUFFER)
+        w->count(u32(moved))
+        return
+    }
+    if vm.is_shared(v) {
+        return p->fail_clone(
+            mut vm,
+            w.place,
+            "SharedArrayBuffer transfer requires self.crossOriginIsolated.",
+        )
+    }
+    let bytes: ?[]u8 = vm.bytes_of(v)
+    if bytes == null {
+        return p->fail_clone(mut vm, w.place, "An ArrayBuffer is detached and could not be cloned.")
+    }
+    w->byte(PART_BUFFER)
+    w->count(u32(bytes.len()))
+    let max: ?u32 = vm.buffer_max(v)
+    if max == null {
+        w->count(0)
+    } else {
+        // One more, so that 0 says there is none.
+        w->count(max + 1)
+    }
+    w.parcel.bytes->append(bytes)
+}
+
+fn (p: mut Page)->write_view(
+    vm: mut jsvm::Vm,
+    w: mut CloneWriter,
+    v: jsvm::Value,
+    kind: jsvm::Elements,
+) !jsvm::Thrown {
+    let buffer: jsvm::Value = vm.view_buffer(v)
+    if !vm.is_detached(buffer) && vm.view_is_out_of_bounds(v) {
+        return p->fail_clone(mut vm, w.place, "[object Object] could not be cloned.")
+    }
+    w->byte(PART_VIEW)
+    w->byte(u8(KINDS.index_of(kind) ?? 0))
+    w->byte(u8(vm.view_tracks(v)))
+    w->count(vm.view_offset(v))
+    w->count(vm.view_length(v))
+    try p->write_whole(mut vm, mut w, buffer)
+}
+
+// The kinds of views by the number a parcel has for each.
+const KINDS: [13]jsvm::Elements = [
+    jsvm::Elements.Int8,
+    jsvm::Elements.Uint8,
+    jsvm::Elements.Uint8Clamped,
+    jsvm::Elements.Int16,
+    jsvm::Elements.Uint16,
+    jsvm::Elements.Int32,
+    jsvm::Elements.Uint32,
+    jsvm::Elements.Float16,
+    jsvm::Elements.Float32,
+    jsvm::Elements.Float64,
+    jsvm::Elements.BigInt64,
+    jsvm::Elements.BigUint64,
+    jsvm::Elements.View,
+]
+
+// ---- objects of the browser -----------------------------------------------------------------------
+
+fn (p: mut Page)->write_host_object(
+    vm: mut jsvm::Vm,
+    w: mut CloneWriter,
+    v: jsvm::Value,
+) !jsvm::Thrown {
+    let class: u32 = vm.host_class(v)
+    let this: u32 = u32.wrap(vm.host_data(v))
+    match class {
+        CLASS_MESSAGE_PORT => {
+            let at: ?usize = w.moving.ports.index_of(this)
+            if at == null {
+                return p->fail_unmoved(mut vm, w, "MessagePort")
+            }
+            w->byte(PART_PORT)
+            w->count(u32(at))
+        }
+        CLASS_BLOB, CLASS_FILE => {
+            w->byte(PART_BLOB)
+            w->count(u32(w.parcel.blobs.len()))
+            w.parcel.blobs->push(p.data.blobs.at(this).clone())
+        }
+        CLASS_FILE_LIST => {
+            let files: List<jsvm::Value> = p.input.file_lists.at(this).files.clone()
+            w->byte(PART_FILES)
+            w->count(u32(w.parcel.blobs.len()))
+            w->count(u32(files.len()))
+            for file in files {
+                w.parcel.blobs->push(p.data.blobs.at(p.blob_of(vm, file)).clone())
+            }
+        }
+        CLASS_DOM_EXCEPTION => {
+            let state: ExceptionState = p.exceptions.at(this).clone()
+            w->byte(PART_EXCEPTION)
+            w->text(mut vm, state.name)
+            w->text(mut vm, state.message)
+        }
+        CLASS_CRYPTO_KEY => {
+            w->byte(PART_KEY)
+            w->count(u32(w.parcel.keys.len()))
+            w.parcel.keys->push(p.data.keys.at(this).clone())
+        }
+        CLASS_FORM_DATA => {
+            if !w.moving.to_native {
+                return p->fail_clone(mut vm, w.place, "FormData object could not be cloned.")
+            }
+            let entries: List<FormEntry> = p.data.forms.at(this).clone()
+            w->byte(PART_FORM_DATA)
+            w->count(u32(entries.len()))
+            for entry in entries {
+                w->text(mut vm, entry.name)
+                w->byte(u8(!entry.file.is_undefined()))
+                if entry.file.is_undefined() {
+                    w->text(mut vm, entry.text)
+                } else {
+                    w->count(u32(w.parcel.blobs.len()))
+                    w.parcel.blobs->push(p.data.blobs.at(p.blob_of(vm, entry.file)).clone())
+                }
+            }
+        }
+        CLASS_URL_SEARCH_PARAMS => {
+            if !w.moving.to_native {
+                return p->fail_clone(mut vm, w.place, "URLSearchParams object could not be cloned.")
+            }
+            w->byte(PART_PARAMS)
+            w->text(mut vm, p.data.params.at(this).list.serialize())
+        }
+        CLASS_OFFSCREEN_CANVAS => {
+            if !w.moving.surfaces.contains(v) {
+                return p->fail_unmoved(mut vm, w, "OffscreenCanvas")
+            }
+            w->byte(PART_SURFACE)
+            w->count(u32(w.moving.surfaces.index_of(v) ?? 0))
+        }
+        _ => {
+            if v == p.realm.global {
+                return p->fail_value(mut vm, w, v)
+            }
+            if w.moving.surfaces.contains(v) {
+                w->byte(PART_SURFACE)
+                w->count(u32(w.moving.surfaces.index_of(v) ?? 0))
+                return
+            }
+            if try p->write_graphics_object(mut vm, mut w, v) {
+                return
+            }
+            if class > CLASS_COUNT {
+                return p->fail_value(mut vm, w, v)
+            }
+            var name: String = CLASS_NAMES[usize(class)].clone()
+            if class == CLASS_DOCUMENT {
+                name = "HTMLDocument"
+            }
+            return p->fail_clone(mut vm, w.place, "${name} object could not be cloned.")
+        }
+    }
+}
+
+fn (p: mut Page)->fail_unmoved(vm: mut jsvm::Vm, w: CloneWriter, name: String) jsvm::Thrown {
+    let article: String
+    if name.starts_with("O") {
+        article = "An"
+    } else {
+        article = "A"
+    }
+    return p->fail_clone(
+        mut vm,
+        w.place,
+        "${article} ${name} could not be cloned because it was not transferred.",
+    )
+}
+
+// ---- structuredClone -----------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->window_or_worker_global_scope_structured_clone(
+    vm: mut jsvm::Vm,
+    value: jsvm::Value,
+    options: StructuredSerializeOptions,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    let moving: Moving = try p->option_transfers(mut vm, options.transfer, where)
+    let parcel: Parcel = try p->clone_value(mut vm, value, own moving, place_text(where))
+    let opened: Opened = p->open_parcel(mut vm, own parcel)
+    return opened.value
+}
+
+// What the member `transfer` of `StructuredSerializeOptions` names.
+fn (p: mut Page)->option_transfers(
+    vm: mut jsvm::Vm,
+    transfer: jsvm::Value,
+    where: u32,
+) Moving!jsvm::Thrown {
+    if transfer.is_undefined() {
+        return Moving{ .. }
+    }
+    let at: u32 = in_field(where, "StructuredSerializeOptions", "transfer")
+    let list: List<jsvm::Value> = try p->value_list(mut vm, transfer, at)
+    return try p->transfer_list(mut vm, list, at)
+}

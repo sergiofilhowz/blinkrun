@@ -1,0 +1,60 @@
+import jsvm
+import std::testing
+
+const DRAG_KINDS: String = "mousemove mouseup click pointercancel dragstart drag dragenter dragover dragleave drop dragend"
+
+const DRAG_STYLE: String = "<style>body{margin:0;font:20px/20px monospace}div,a{display:block;height:50px;width:300px}</style>"
+
+// What Chromium 145 told for the same pages: `testdata/input/drag.jsonl` has more of them.
+
+test "a link is dropped in an editor" {
+    var s = Stage.of(
+        "${DRAG_STYLE}<a id=s href='http://a.b/'>s</a><div id=t contenteditable></div>",
+    )
+    s->log(DRAG_KINDS)
+    s->move_to(20.0, 20.0, 0)
+    s->press(20.0, 20.0, 1)
+    s->move_to(22.0, 22.0, 1)
+    testing::expect(s->told() == "mousemove s mousemove s")
+    s->move_to(20.0, 70.0, 1)
+    testing::expect(s->told() == "mousemove t dragstart s pointercancel t drag s dragenter t")
+    s->release(20.0, 70.0, 1)
+    testing::expect(s->told() == "dragover t drop t dragend s")
+    let to: jsvm::Value = s->node("t")
+    testing::expect(s->shown(to, "innerHTML") == "<a id=\"s\" href=\"http://a.b/\">s</a>")
+}
+
+test "Escape gives a drag up" {
+    var s = Stage.of("${DRAG_STYLE}<div id=s draggable=true>s</div><div id=t>t</div>")
+    s->move_to(20.0, 20.0, 0)
+    s->press(20.0, 20.0, 1)
+    s->move_to(20.0, 70.0, 1)
+    s->log(DRAG_KINDS)
+    s->escape()
+    testing::expect(s->told() == "dragend s")
+    s->release(20.0, 70.0, 1)
+    testing::expect(s->told() == "mouseup t")
+}
+
+test "words dragged from one editor to another go back with one undo" {
+    var s = Stage.of(
+        "${DRAG_STYLE}<div id=s contenteditable>hello world</div><div id=t contenteditable>other</div>",
+    )
+    s->click(20.0, 10.0, 1)
+    let words: u32 = s.tab.page.dom.node(s.id("s")).first_child
+    s.tab.page->choose(Position{ node: words, offset: 0 }, Position{ node: words, offset: 6 })
+    s->move_to(20.0, 10.0, 0)
+    s->press(20.0, 10.0, 1)
+    s->move_to(20.0, 60.0, 1)
+    s->move_to(1.0, 60.0, 1)
+    s->release(1.0, 60.0, 1)
+    let from: jsvm::Value = s->node("s")
+    let to: jsvm::Value = s->node("t")
+    testing::expect(s->shown(from, "textContent") == "world")
+    testing::expect(s->shown(to, "textContent") == "hello\u{a0}other")
+    testing::expect(s->active() == "t")
+    testing::expect(s.tab.page->travel(mut s.tab.vm, true, true))
+    testing::expect(s->shown(from, "textContent") == "hello world")
+    testing::expect(s->shown(to, "textContent") == "other")
+    testing::expect(s->active() == "s")
+}

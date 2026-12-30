@@ -1,0 +1,325 @@
+// The form of `Code`: one list of words. The runtime reads it in place, so its layout is known on
+// both sides; the numbers of its parts are the IMAGE_* constants.
+//
+//   the head          IMAGE_HEAD words, each place | count << 32 unless said otherwise
+//   functions         RECORD_SIZE words each:
+//                       code: from | length << 32
+//                       FN_* | registers << 32 | parameters << 48
+//                       name | `length` << 32
+//                       source: from | end << 32
+//                       handlers: from | count << 32
+//                       positions: from | bytes << 32
+//                       the entry of a module's body
+//   strings           place in the text | bytes << 32, UTF-8 with lone surrogates as they are
+//   code, handlers    as in `Generator`
+//   tables, templates
+//   declarations      of a script: name | DECLARE_* << 32
+//   the module        requests, imports, exports: see `module_part`
+//   positions, text   bytes
+
+pub const IMAGE_FLAGS: usize = 1
+
+pub const IMAGE_FUNCTIONS: usize = 2
+
+pub const IMAGE_STRINGS: usize = 3
+
+pub const IMAGE_CODE: usize = 4
+
+pub const IMAGE_HANDLERS: usize = 5
+
+pub const IMAGE_TABLES: usize = 6
+
+pub const IMAGE_TEMPLATES: usize = 7
+
+pub const IMAGE_DECLARATIONS: usize = 8
+
+pub const IMAGE_MODULE: usize = 9
+
+pub const IMAGE_POSITIONS: usize = 10
+
+pub const IMAGE_TEXT: usize = 11
+
+// Bytes of the source | bytes of the url << 32: both stand at the start of the text.
+pub const IMAGE_SOURCE: usize = 12
+
+// Variables of the module | how many of them begin as holes << 32 | whether the first names table
+// is that of the module << 48.
+pub const IMAGE_VARIABLES: usize = 13
+
+// Where in the text the name stands that the host gave, and its bytes << 32. The url beside the
+// source is another one when the source has named itself.
+pub const IMAGE_GIVEN_NAME: usize = 14
+
+pub const IMAGE_HEAD: usize = 15
+
+// Bits of IMAGE_FLAGS. Its high half is what is added to the numbers of lines, modulo 2 ** 32.
+
+pub const IMAGE_IS_MODULE: u64 = 1
+
+pub const IMAGE_IS_LIBRARY: u64 = 2
+
+pub const IMAGE_IS_FUNCTION: u64 = 4
+
+pub const IMAGE_SHOWS_SOURCE: u64 = 8
+
+pub const IMAGE_IS_TYPESCRIPT: u64 = 16
+
+// The code of an `eval`: names around it that it can't declare may stand in it.
+pub const IMAGE_IS_EVAL: u64 = 32
+
+pub const DECLARE_LET: u32 = 0
+
+pub const DECLARE_CONST: u32 = 1
+
+pub const DECLARE_VAR: u32 = 2
+
+pub const DECLARE_FUNCTION: u32 = 3
+
+fn (g: mut Generator)->image(url: String, options: Options) Code!SyntaxError {
+    let declarations: List<u64> = g->global_declarations()
+    var module = List<u64>.new()
+    let variables: u64
+    if g.p.module {
+        g->module_part(mut module)
+        let scope: Scope = g.p.scopes[0]
+        var sizes: u64 = u64(scope.cells) | (u64(scope.holes) << 32)
+        if (scope.flags & SF_DYNAMIC) != 0 {
+            sizes |= 1 << 48
+        }
+        variables = sizes
+    } else {
+        variables = 0
+    }
+    // The text: the source as it is, the url, then the names that aren't in the source.
+    let source: usize = usize(g.p.end)
+    let named: bool = g.p.url_end > g.p.url_at
+    let shift: usize
+    if named {
+        shift = usize(g.p.url_end - g.p.url_at)
+    } else {
+        shift = url.len()
+    }
+    var size: usize = IMAGE_HEAD + g.records.len() + g.strings.len() + g.code.len()
+    size += g.handlers.len() + g.tables.len() + g.table_starts.len() + g.templates.len()
+    size += g.template_starts.len() + declarations.len() + module.len()
+    size += g.positions.len() / 8 + (g.p.text.len() + shift + url.len()) / 8 + 4
+    var w = List<u64>.new()
+    w->reserve(size)
+    w->push(VERSION)
+    for _ in 1..<IMAGE_HEAD {
+        w->push(0)
+    }
+    var flags: u64 = 0
+    if g.p.module {
+        flags |= IMAGE_IS_MODULE
+    }
+    if options.library {
+        flags |= IMAGE_IS_LIBRARY
+    }
+    if options.kind == Kind.Function {
+        flags |= IMAGE_IS_FUNCTION
+    }
+    if options.shows_source {
+        flags |= IMAGE_SHOWS_SOURCE
+    }
+    if options.typescript {
+        flags |= IMAGE_IS_TYPESCRIPT
+    }
+    if g.p.eval {
+        flags |= IMAGE_IS_EVAL
+    }
+    w[IMAGE_FLAGS] = flags | (u64(options.first_line -% 1) << 32)
+    w[IMAGE_VARIABLES] = variables
+    w[IMAGE_SOURCE] = u64(source) | (u64(shift) << 32)
+    put_part(mut w, IMAGE_FUNCTIONS, g.records)
+    w[IMAGE_STRINGS] = u64(w.len()) | (u64(g.strings.len()) << 32)
+    for name in g.strings {
+        let n: Name = g.p.names[usize(name)]
+        var at: u32 = n.at
+        if usize(at) > source {
+            at += u32(shift)
+        }
+        w->push(u64(at) | (u64(n.length) << 32))
+    }
+    put_part(mut w, IMAGE_CODE, g.code)
+    put_part(mut w, IMAGE_HANDLERS, g.handlers)
+    put_tables(mut w, IMAGE_TABLES, g.table_starts, g.tables)
+    put_tables(mut w, IMAGE_TEMPLATES, g.template_starts, g.templates)
+    put_part(mut w, IMAGE_DECLARATIONS, declarations)
+    put_part(mut w, IMAGE_MODULE, module)
+    w[IMAGE_POSITIONS] = u64(w.len()) | (u64(g.positions.len()) << 32)
+    put_bytes(mut w, g.positions)
+    // The 0 behind the source gives way to nothing: names never begin there.
+    var text = List<u8>.new()
+    text->reserve(g.p.text.len() + shift)
+    text->append(g.p.text[0..<source])
+    text->push(0)
+    if named {
+        text->append(g.p.text[usize(g.p.url_at)..<usize(g.p.url_end)])
+    } else {
+        text->append(url)
+    }
+    text->append(g.p.text[(source + 1)..])
+    var given: usize = source + 1
+    if named {
+        given = text.len()
+        text->append(url)
+    }
+    w[IMAGE_GIVEN_NAME] = u64(given) | (u64(url.len()) << 32)
+    w[IMAGE_TEXT] = u64(w.len()) | (u64(text.len()) << 32)
+    put_bytes(mut w, text)
+    let wrong: ?String = verify(w)
+    if wrong != null {
+        // A mistake of the generator: the program is refused before it runs.
+        return SyntaxError{ message: "Internal error: ${wrong}", line: 1, column: 1 }
+    }
+    return Code.new(w)
+}
+
+fn put_part(w: mut List<u64>, which: usize, part: []u64) {
+    w[which] = u64(w.len()) | (u64(part.len()) << 32)
+    w->append(part)
+}
+
+// Tables of different sizes: where each starts, from the end of these numbers, then all of them.
+fn put_tables(w: mut List<u64>, which: usize, starts: []u32, all: []u64) {
+    w[which] = u64(w.len()) | (u64(starts.len()) << 32)
+    for s in starts {
+        w->push(u64(s))
+    }
+    w->append(all)
+}
+
+fn put_bytes(w: mut List<u64>, bytes: []u8) {
+    for piece in bytes.chunks(8) {
+        if piece.len() == 8 {
+            w->push(u64.from_little_endian(piece))
+        } else {
+            var last: u64 = 0
+            for i, b in piece {
+                last |= u64(b) << (u64(i) * 8)
+            }
+            w->push(last)
+        }
+    }
+}
+
+// What a script declares for all scripts, or an indirect `eval`.
+fn (g: mut Generator)->global_declarations() List<u64> {
+    var out = List<u64>.new()
+    let scope: Scope = g.p.scopes[0]
+    if scope.kind != SCOPE_SCRIPT && !(scope.kind == SCOPE_EVAL && !g.p.direct_eval) {
+        return out
+    }
+    var next: u32 = scope.first
+    for next != 0 {
+        let v: Variable = g.p.variables[usize(next - 1)]
+        next = v.next
+        if scope.kind == SCOPE_EVAL && !g.is_eval_var(v) {
+            continue
+        }
+        let kind: u32
+        match v.kind {
+            VAR_LET, VAR_CLASS => kind = DECLARE_LET
+            VAR_CONST => kind = DECLARE_CONST
+            VAR_FUNCTION => kind = DECLARE_FUNCTION
+            VAR_VAR => kind = DECLARE_VAR
+            _ => continue
+        }
+        let name: u32 = g->string(v.name)
+        out->push(u64(name) | (u64(kind) << 32))
+    }
+    return out
+}
+
+// What links a module, a count before each list:
+//   requests: specifier | type << 32, NO_NAME for none; then an attribute that isn't supported or NO_NAME
+//   imports: request | name << 32, NO_NAME for the namespace; then the variable's place
+//   exports: name | kind << 32: EXPORT_*; then the variable's place, or request | name there << 32
+fn (g: mut Generator)->module_part(out: mut List<u64>) {
+    // Requests that only types were taken from don't count.
+    var numbers = List<u32>.new()
+    var wanted: u32 = 0
+    for r in g.p.requests {
+        numbers->push(wanted)
+        if r.wanted {
+            wanted += 1
+        }
+    }
+    out->push(u64(wanted))
+    for r in g.p.requests.clone() {
+        if !r.wanted {
+            continue
+        }
+        let specifier: u32 = g->string(r.specifier)
+        let kind: u32 = g->string_or_none(r.kind)
+        let unsupported: u32 = g->string_or_none(r.unsupported)
+        out->push(u64(specifier) | (u64(kind) << 32))
+        out->push(u64(unsupported))
+    }
+    out->push(u64(g.p.imports.len()))
+    for i in g.p.imports.clone() {
+        let name: u32 = g->string_or_none(i.name)
+        out->push(u64(numbers[usize(i.request)]) | (u64(name) << 32))
+        out->push(u64(g.p.variables[usize(i.variable)].slot))
+    }
+    out->push(u64(g.p.exports.len()))
+    for e in g.p.exports.clone() {
+        let name: u32 = g->string_or_none(e.name)
+        if e.request != 0 {
+            let from: u32 = numbers[usize(e.request - 1)]
+            if e.name == NO_NAME {
+                out->push(u64(name) | (EXPORT_ALL << 32))
+                out->push(u64(from))
+            } else {
+                let there: u32 = g->string_or_none(e.local)
+                out->push(u64(name) | (EXPORT_FROM << 32))
+                out->push(u64(from) | (u64(there) << 32))
+            }
+            continue
+        }
+        let v: u32 = g.module_variable(e.local)
+        // What was imported is exported as from there.
+        if g.p.variables[usize(v)].kind == VAR_IMPORT {
+            var found: bool = false
+            for i in g.p.imports.clone() {
+                if i.variable == v {
+                    let there: u32 = g->string_or_none(i.name)
+                    out->push(u64(name) | (EXPORT_FROM << 32))
+                    out->push(u64(numbers[usize(i.request)]) | (u64(there) << 32))
+                    found = true
+                }
+            }
+            if found {
+                continue
+            }
+        }
+        out->push(u64(name) | (EXPORT_LOCAL << 32))
+        out->push(u64(g.p.variables[usize(v)].slot))
+    }
+}
+
+pub const EXPORT_LOCAL: u64 = 0
+
+pub const EXPORT_FROM: u64 = 1
+
+pub const EXPORT_ALL: u64 = 2
+
+fn (g: Generator).module_variable(name: u32) u32 {
+    var next: u32 = g.p.scopes[0].first
+    for next != 0 {
+        let v: Variable = g.p.variables[usize(next - 1)]
+        if v.name == name {
+            return next - 1
+        }
+        next = v.next
+    }
+    return 0
+}
+
+fn (g: mut Generator)->string_or_none(name: u32) u32 {
+    if name == NO_NAME {
+        return NO_NAME
+    }
+    return g->string(name)
+}

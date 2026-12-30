@@ -1,0 +1,60 @@
+import std::testing
+
+// What a `feImage` shows: whether paint gets a drawing for it, then the paths that were asked for.
+fn (s: mut Shelf)->filtered(node: u32, code: String) String {
+    let asked: String = s->after(code)
+    let shown: Shown = s.tab.page->shown_things(
+        Rect{ x: 0.0, y: 0.0, width: 9.0, height: 9.0 },
+        true,
+    )
+    return "${shown.state.drawing_by_node.contains(node)} ${asked}"
+}
+
+test "a picture in a filter" {
+    var s = Shelf.of(
+        "<div style='height:9000px'></div><svg><filter><feImage id=e href=/a /></filter></svg><script>var e = document.querySelector('#e'), heard = []; for (const k of ['load', 'error']) addEventListener(k, it => heard.push(k + (it.target.localName ?? '')), true)</script>",
+    )
+    let node: u32 = s.tab.page.dom.element_by_id(
+        s.tab.page.document,
+        s.tab.page.dom.atoms.find("e"),
+    )
+    testing::expect(s->turn() == "/a")
+    // The window waits for it, and nobody else hears of it.
+    testing::expect(s->filtered(node, "heard.join()") == "true |")
+    testing::expect(s->filtered(node, "heard.join()") == "true load|")
+    testing::expect(s->filtered(node, "e.setAttribute('href', '/new')") == "false undefined|/new")
+    testing::expect(s->filtered(node, "e.setAttribute('href', '/g')") == "true undefined|/g")
+    // Elements of the page, there or not, and no address.
+    for address in ["#e", "#none", "", "http://", " "] {
+        let set = "e.setAttribute('href', '${address}')"
+        testing::expect(s->filtered(node, set) == "false undefined|")
+    }
+    let old = "e.removeAttribute('href'), e.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', '/a')"
+    testing::expect(s->filtered(node, old) == "true undefined|")
+    // Out of the page it has none; one that is only moved keeps it.
+    testing::expect(
+        s->filtered(node, "(window.home = e.parentNode, e.remove())") == "false undefined|",
+    )
+    testing::expect(s->filtered(node, "e.setAttribute('href', '/far')") == "false undefined|")
+    testing::expect(
+        s->filtered(node, "(e.setAttribute('href', '/g'), home.append(e), 0)") == "true 0|",
+    )
+    testing::expect(s->filtered(node, "(e.remove(), home.append(e), 0)") == "true 0|")
+    testing::expect(s->filtered(node, "heard.join()") == "true load|")
+    testing::expect(!s.tab.page.view.contents.broken.contains(node))
+}
+
+test "who asked for a picture, as performance has it" {
+    var s = Shelf.of(
+        "<img src=/1><input type=image src=/2><video poster=/3></video><svg><image href=/4 /><filter><feImage href=/5 /></filter></svg><p style='background:url(/6)'>x</p>",
+    )
+    s->turn()
+    for path in ["/1", "/2", "/3", "/4", "/5", "/6"] {
+        s->answer(path)
+        s->turn()
+    }
+    let who: String = s->after(
+        "performance.getEntriesByType('resource').map(e => e.initiatorType + e.name.slice(-1)).sort().join()",
+    )
+    testing::expect(who == "css6,image4,img1,input2,other5,video3|")
+}

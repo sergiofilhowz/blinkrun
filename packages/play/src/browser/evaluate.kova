@@ -1,0 +1,711 @@
+import jsvm
+import play::clone
+import play::syntax
+import web
+
+// Script of the test in a page: `evaluate`, handles, `waitForFunction`, and the questions that only
+// script can answer.
+
+pub struct Handle {
+    frame: u32,
+    value: jsvm::Value,
+    // What keeps the value alive, `tab->keep`'s number.
+    kept: u32,
+    // The node it is, or 0, and the frame that has it: a script may give out what it found in
+    // another frame.
+    node: u32,
+    node_frame: u32,
+}
+
+pub struct Call {
+    pub source: String,
+    // Whether the source is a function; null: it is one if its value is.
+    pub is_function: ?bool,
+    pub argument: clone::Packed,
+    // The value the function gets first.
+    pub handle: u32 = 0,
+    // `$$eval`: all elements, as an array.
+    pub all: bool = false,
+    pub wants_handle: bool = false,
+}
+
+// ---- running ---------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->compile_text(source: String, typed: bool) jsvm::Code!Failure {
+    return try p.compiled->code_of(source, typed)
+}
+
+// Playwright's `normalizeEvaluationExpression`: a method's source is no expression until `function`
+// stands before it.
+fn (p: mut Page)->compiled_function(source: String) jsvm::Code!Failure {
+    let plain: jsvm::Code!Failure = p->compile_text("(${source})", true)
+    if plain.error == null {
+        return plain
+    }
+    var longer: String = "(function ${source})"
+    if source.starts_with("async ") {
+        longer = "(async function ${source["async ".len()..]})"
+    }
+    let method: jsvm::Code!Failure = p->compile_text(longer, true)
+    if method.error == null {
+        return method
+    }
+    return Failure.plain("Passed function is not well-serializable!")
+}
+
+// The value that a script gives in a frame.
+fn (p: mut Page)->run_in(frame: u32, code: jsvm::Code) jsvm::Value!Failure {
+    let result: jsvm::Value!jsvm::Thrown = p.tab->run_code(frame, code)
+    if result.error != null {
+        return p->take_thrown(frame, result.error)
+    }
+    return result
+}
+
+fn (p: mut Page)->call_in(frame: u32, f: jsvm::Value, args: []jsvm::Value) jsvm::Value!Failure {
+    let result: jsvm::Value!jsvm::Thrown = p.tab->call(frame, f, jsvm::UNDEFINED, args)
+    if result.error != null {
+        return p->take_thrown(frame, result.error)
+    }
+    return result
+}
+
+fn detached() Failure {
+    return Failure.plain("Execution context was destroyed, most likely because of a navigation")
+}
+
+// The exception of a frame's realm as a failure: V8's own description of it, which is the stack for
+// an Error.
+fn (p: mut Page)->take_thrown(frame: u32, thrown: jsvm::Thrown) Failure {
+    if thrown != jsvm::Thrown.Exception {
+        return detached()
+    }
+    let tab: ?mut web::Tab = mut p.tab->frame_tab_mut(frame)
+    if tab == null {
+        return detached()
+    }
+    let value: jsvm::Value = tab.vm->take_exception()
+    return p->failure_of(frame, value)
+}
+
+fn (p: mut Page)->failure_of(frame: u32, value: jsvm::Value) Failure {
+    let it: Said = p->said_by(frame, value)
+    if it.stack != "" {
+        return Failure.plain(it.stack)
+    }
+    if it.message != "" {
+        return Failure.plain("${it.name}: ${it.message}")
+    }
+    return Failure.plain(p->text_from(frame, "description", [value]))
+}
+
+// How the page's console shows a value.
+fn (p: mut Page)->shown_value(frame: u32, value: jsvm::Value) String {
+    let tab: ?mut web::Tab = mut p.tab->frame_tab_mut(frame)
+    if tab == null {
+        return ""
+    }
+    return tab.page->describe_value(mut tab.vm, value)
+}
+
+// Name, message and stack of an Error; all "" for another value.
+struct Said {
+    name: String,
+    message: String,
+    stack: String,
+}
+
+fn (p: mut Page)->said_by(frame: u32, value: jsvm::Value) Said {
+    var it = Said{ name: "", message: "", stack: "" }
+    let parts: jsvm::Value!Failure = p->ask_helper(frame, "thrown", [value])
+    if parts.error != null || !parts.is_object() {
+        return it
+    }
+    it.name = p->text_field(frame, parts, "name")
+    it.message = p->text_field(frame, parts, "message")
+    it.stack = p->text_field(frame, parts, "stack")
+    return it
+}
+
+fn (p: mut Page)->text_field(frame: u32, object: jsvm::Value, name: String) String {
+    let tab: ?mut web::Tab = mut p.tab->frame_tab_mut(frame)
+    if tab == null {
+        return ""
+    }
+    let value: jsvm::Value!jsvm::Thrown = tab.vm->get_named(mut tab.page, object, name)
+    if value.error != null || !value.is_string() {
+        return ""
+    }
+    return tab.vm.text(value)
+}
+
+fn (p: mut Page)->flag_field(frame: u32, object: jsvm::Value, name: String) bool {
+    let tab: ?mut web::Tab = mut p.tab->frame_tab_mut(frame)
+    if tab == null {
+        return false
+    }
+    let value: jsvm::Value!jsvm::Thrown = tab.vm->get_named(mut tab.page, object, name)
+    return value.error == null && value == jsvm::TRUE
+}
+
+fn (p: mut Page)->field_of(frame: u32, object: jsvm::Value, name: String) jsvm::Value {
+    let tab: ?mut web::Tab = mut p.tab->frame_tab_mut(frame)
+    if tab == null {
+        return jsvm::UNDEFINED
+    }
+    let value: jsvm::Value!jsvm::Thrown = tab.vm->get_named(mut tab.page, object, name)
+    if value.error != null {
+        return jsvm::UNDEFINED
+    }
+    return value
+}
+
+// ---- the helper --------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->helper_in(frame: u32) jsvm::Value!Failure {
+    let known: ?jsvm::Value = p.helpers.get(frame)
+    if known != null {
+        return known
+    }
+    var source: String = ""
+    for line in HELPER_LINES {
+        source->append(line)
+    }
+    let code: jsvm::Code = try p->compile_text(source, false)
+    let made: jsvm::Value = try p->run_in(frame, code)
+    p.tab->keep(frame, made)
+    p.helpers->put(frame, made)
+    return made
+}
+
+fn (p: mut Page)->ask_helper(frame: u32, name: String, args: []jsvm::Value) jsvm::Value!Failure {
+    let helper: jsvm::Value = try p->helper_in(frame)
+    let f: jsvm::Value = p->field_of(frame, helper, name)
+    return try p->call_in(frame, f, args)
+}
+
+// A text that the helper gives, "" when it fails.
+fn (p: mut Page)->text_from(frame: u32, name: String, args: []jsvm::Value) String {
+    let value: jsvm::Value!Failure = p->ask_helper(frame, name, args)
+    if value.error != null || !value.is_string() {
+        return ""
+    }
+    let tab: ?web::Tab = p.tab.frame_tab(frame)
+    if tab == null {
+        return ""
+    }
+    return tab.vm.text(value)
+}
+
+fn (p: mut Page)->number_field(frame: u32, object: jsvm::Value, name: String) f64 {
+    let value: jsvm::Value = p->field_of(frame, object, name)
+    if !value.is_number() {
+        return 0
+    }
+    return value.as_number()
+}
+
+fn (p: mut Page)->string_in(frame: u32, words: String) jsvm::Value {
+    let tab: ?mut web::Tab = mut p.tab->frame_tab_mut(frame)
+    if tab == null {
+        return jsvm::UNDEFINED
+    }
+    return tab.vm->string(words)
+}
+
+fn (p: mut Page)->dispatch_in_page(
+    frame: u32,
+    node: u32,
+    kind: String,
+    init: clone::Packed,
+) ?Failure {
+    let given: jsvm::Value!Failure = p->unpack_in(frame, init)
+    if given.error != null {
+        return given.error
+    }
+    let name: jsvm::Value = p->string_in(frame, kind)
+    let element: jsvm::Value = p.tab->wrap(frame, node)
+    let sent: jsvm::Value!Failure = p->ask_helper(frame, "dispatch", [element, name, given])
+    if sent.error != null {
+        return sent.error
+    }
+    return null
+}
+
+// ---- values across --------------------------------------------------------------------------------------------
+
+// A value of the test in the realm of a frame. Handles in it must be of the same document.
+fn (p: mut Page)->unpack_in(frame: u32, bundle: clone::Packed) jsvm::Value!Failure {
+    var values = List<jsvm::Value>.new()
+    for id in bundle.handles {
+        let target: Target = Target.of(id)
+        match target {
+            Target.Handle => {
+                let handle: ?Handle = p.handles.get(target.handle)
+                if handle == null || page_of(id) != p.id {
+                    return Failure.plain("JSHandle is disposed!")
+                }
+                if handle.frame == frame {
+                    values->push(handle.value)
+                } else if handle.node != 0 && handle.node_frame == frame {
+                    // Found by a script of another frame, and given back to its own.
+                    values->push(p.tab->wrap(frame, handle.node))
+                } else if handle.node != 0 {
+                    // Playwright adopts elements, and only them.
+                    let there = web::Home{
+                        frame: handle.node_frame,
+                        value: p.tab->wrap(handle.node_frame, handle.node),
+                    }
+                    let seen: jsvm::Value = p.tab->seen_from(frame, there)
+                    if seen.is_undefined() {
+                        return Failure.plain(
+                            "Unable to adopt element handle from a different document",
+                        )
+                    }
+                    values->push(seen)
+                } else {
+                    return Failure.plain(
+                        "JSHandles can be evaluated only in the context they were created!",
+                    )
+                }
+            }
+            _ => values->push(jsvm::UNDEFINED)
+        }
+    }
+    let tab: ?mut web::Tab = mut p.tab->frame_tab_mut(frame)
+    if tab == null {
+        return detached()
+    }
+    let made: jsvm::Value!jsvm::Thrown = bundle.unpack(mut tab.vm, mut tab.page, values)
+    if made.error != null {
+        return p->take_thrown(frame, made.error)
+    }
+    return made
+}
+
+fn (p: mut Page)->pack_from(frame: u32, value: jsvm::Value) clone::Packed!Failure {
+    let tab: ?mut web::Tab = mut p.tab->frame_tab_mut(frame)
+    if tab == null {
+        return detached()
+    }
+    let bundle: clone::Packed!jsvm::Thrown = clone::pack(mut tab.vm, mut tab.page, value)
+    if bundle.error != null {
+        return p->take_thrown(frame, bundle.error)
+    }
+    return bundle
+}
+
+// ---- handles ---------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->node_handle(frame: u32, node: u32) Data {
+    let value: jsvm::Value = p.tab->wrap(frame, node)
+    return p->new_handle(frame, value)
+}
+
+// A handle for a value, as a `HandleInfo`, which calls it what V8 calls it.
+fn (p: mut Page)->new_handle(frame: u32, value: jsvm::Value) Data {
+    return p->handle_called(frame, value, p->text_from(frame, "description", [value]))
+}
+
+// The same for a value in the console, which says what is in it.
+fn (p: mut Page)->console_handle(frame: u32, value: jsvm::Value) Data {
+    return p->handle_called(frame, value, p->shown_value(frame, value))
+}
+
+fn (p: mut Page)->handle_called(frame: u32, value: jsvm::Value, shown: String) Data {
+    let id: u32 = p.next_handle
+    p.next_handle += 1
+    // Any node: `asElement()` gives a handle for the document and for a text too.
+    let node: u32
+    let home: web::Home = p.tab.home_of(frame, value)
+    let tab: ?web::Tab = p.tab.frame_tab(home.frame)
+    if tab != null {
+        node = tab.page.node_of(tab.vm, home.value)
+    } else {
+        node = 0
+    }
+    let kept: u32 = p.tab->keep(frame, value)
+    p.handles->put(
+        id,
+        Handle{ frame: frame, value: value, kept: kept, node: node, node_frame: home.frame },
+    )
+    var out = Record.new()
+    out->number("handle", f64(p.handle_id(id)))
+    if node != 0 {
+        out->text("preview", "JSHandle@${p.preview(home.frame, node)}")
+    } else {
+        out->text("preview", shown)
+    }
+    out->flag("element", node != 0)
+    return out->data()
+}
+
+pub fn (p: mut Page)->drop_handle(id: u64) {
+    match Target.of(id) {
+        Target.Handle => {}
+        _ => return
+    }
+    let low: u32 = u32(id & 0x7FFF_FFFF)
+    let handle: ?Handle = p.handles->remove(low)
+    if handle != null {
+        p.tab->release(handle.frame, handle.kept)
+    }
+}
+
+// `handle.getProperties()`: `[name, HandleInfo][]`.
+pub fn (p: mut Page)->handle_properties(id: u32, handle_id: u64) {
+    let low: u32 = u32(handle_id & 0x7FFF_FFFF)
+    let handle: ?Handle = p.handles.get(low)
+    if handle == null {
+        p->fail(id, Failure.plain("JSHandle is disposed!"))
+        return
+    }
+    let frame: u32 = handle.frame
+    let value: jsvm::Value = handle.value
+    let parts: jsvm::Value!Failure = p->ask_helper(frame, "properties", [value])
+    if parts.error != null {
+        p->fail(id, parts.error.clone())
+        return
+    }
+    let names: List<jsvm::Value> = p->items_in(frame, p->field_of(frame, parts, "names"))
+    let values: List<jsvm::Value> = p->items_in(frame, p->field_of(frame, parts, "values"))
+    var out = List<Data>.new()
+    for i in 0..<names.len() {
+        var pair = List<Data>.new()
+        let tab: ?web::Tab = p.tab.frame_tab(frame)
+        if tab == null {
+            break
+        }
+        pair->push(as_text(tab.vm.text(names[i])))
+        pair->push(p->new_handle(frame, values[i]))
+        out->push(Data.Items{ items: own pair })
+    }
+    p->settle(id, Data.Items{ items: own out })
+}
+
+fn (p: mut Page)->items_in(frame: u32, list: jsvm::Value) List<jsvm::Value> {
+    let none = List<jsvm::Value>.new()
+    let tab: ?mut web::Tab = mut p.tab->frame_tab_mut(frame)
+    if tab == null {
+        return none
+    }
+    let items: List<jsvm::Value>!jsvm::Thrown = tab.vm->list_from_iterable(mut tab.page, list)
+    if items.error != null {
+        return none
+    }
+    return items
+}
+
+// ---- evaluate ----------------------------------------------------------------------------------------------------
+
+// Runs a call; its value may be a promise. `first` stands before the argument, HOLE when there is
+// none.
+fn (p: mut Page)->run_call(frame: u32, call: Call, first: jsvm::Value) jsvm::Value!Failure {
+    let code: jsvm::Code
+    if call.is_function == true {
+        code = try p->compiled_function(call.source)
+    } else {
+        code = try p->compile_text(call.source, false)
+    }
+    // Playwright's protocol calls it a gesture of the user.
+    let used: ?mut web::Tab = mut p.tab->frame_tab_mut(frame)
+    if used != null {
+        used.page->note_use()
+    }
+    let value: jsvm::Value = try p->run_in(frame, code)
+    if call.is_function == false || !value.is_object() {
+        return value
+    }
+    let tab: ?web::Tab = p.tab.frame_tab(frame)
+    if tab == null || !tab.vm.is_callable(value) {
+        return value
+    }
+    var args = List<jsvm::Value>.new()
+    if first != jsvm::HOLE {
+        args->push(first)
+    }
+    // Unpacking may run the collector's way: the function must be held by something.
+    let kept: u32 = p.tab->keep(frame, value)
+    let argument: jsvm::Value!Failure = p->unpack_in(frame, call.argument)
+    if argument.error != null {
+        p.tab->release(frame, kept)
+        return argument.error.clone()
+    }
+    args->push(argument)
+    let result: jsvm::Value!Failure = p->call_in(frame, value, args)
+    p.tab->release(frame, kept)
+    if result.error != null {
+        return result.error
+    }
+    return result
+}
+
+// `N.evaluate` without a selector, or with one that is looked up at once.
+pub fn (p: mut Page)->evaluate(
+    id: u32,
+    target: Target,
+    selector_text: String,
+    call: Call,
+    strict: bool,
+) {
+    var wait: Wait = Wait.new(id, Work.Promise, Options{ strict: strict, .. }, p.now)
+    if !p->begin_at_value(mut wait, target) {
+        return
+    }
+    var first: jsvm::Value = jsvm::HOLE
+    var frame: u32 = wait.frame
+    if call.handle != 0 {
+        let handle: ?Handle = p.handles.get(call.handle)
+        if handle == null {
+            p->fail(id, Failure.plain("JSHandle is disposed!"))
+            return
+        }
+        first = handle.value
+        frame = handle.frame
+    }
+    if selector_text != "" {
+        let wanted: Wanted!syntax::SelectorError = Wanted.parse(selector_text)
+        if wanted.error != null {
+            p->fail(id, Failure.plain(wanted.error.message))
+            return
+        }
+        p.tab->ensure_layout()
+        let found: ?Found!syntax::SelectorError = p->find(wait.frame, wait.root, wanted)
+        if found.error != null {
+            p->fail(id, Failure.plain(found.error.message))
+            return
+        }
+        let nodes: List<u32>
+        if found != null {
+            nodes = found.nodes.clone()
+            frame = found.frame
+        } else {
+            nodes = List<u32>.new()
+        }
+        if call.all {
+            first = p->array_of(frame, nodes)
+        } else if nodes.len() == 0 {
+            p->fail(
+                id,
+                Failure.plain("Failed to find element matching selector \"${selector_text}\""),
+            )
+            return
+        } else if strict && nodes.len() > 1 {
+            wait.wanted = own wanted
+            p->fail(id, Failure.plain("Error: ${p->strict_error(wait, frame, nodes)}"))
+            return
+        } else {
+            first = p.tab->wrap(frame, nodes[0])
+        }
+    }
+    wait.at_frame = frame
+    wait.want_handle = call.wants_handle
+    let value: jsvm::Value!Failure = p->run_call(frame, call, first)
+    if value.error != null {
+        p->fail(id, value.error.clone())
+        return
+    }
+    p->hold_promise(mut wait, value)
+    p.waits->push(own wait)
+}
+
+fn (p: mut Page)->array_of(frame: u32, nodes: []u32) jsvm::Value {
+    var values = List<jsvm::Value>.new()
+    for node in nodes {
+        values->push(p.tab->wrap(frame, node))
+    }
+    let tab: ?mut web::Tab = mut p.tab->frame_tab_mut(frame)
+    if tab == null {
+        return jsvm::UNDEFINED
+    }
+    return tab.vm->array(values)
+}
+
+// As `begin_at`, for a handle of any value.
+fn (p: mut Page)->begin_at_value(w: mut Wait, target: Target) bool {
+    match target {
+        Target.Frame => return p->begin_at(mut w, target)
+        Target.Handle => {
+            let handle: ?Handle = p.handles.get(target.handle)
+            if handle == null {
+                p->fail(w.id, Failure.plain("JSHandle is disposed!"))
+                return false
+            }
+            w.frame = handle.node_frame
+            w.root = handle.node
+            return true
+        }
+    }
+}
+
+// Puts the value of a call where `try_promise` finds it.
+fn (p: mut Page)->hold_promise(w: mut Wait, value: jsvm::Value) {
+    let tab: ?mut web::Tab = mut p.tab->frame_tab_mut(w.at_frame)
+    if tab != null && tab.vm.is_promise(value) {
+        // Somebody listens to it: a rejection is told here, and is no unhandled one of the page.
+        let heard: ?jsvm::Thrown = (
+            (
+                tab.vm->then(mut tab.page, value, jsvm::UNDEFINED, jsvm::UNDEFINED, jsvm::UNDEFINED)
+            ).error
+        )
+        if heard != null {
+            w.settled = false
+        }
+    }
+    w.value = value
+    w.promise = p.tab->keep(w.at_frame, value)
+    w.document = p.document_in(w.at_frame)
+    w.stage = Stage.Promise
+}
+
+// Which document a frame shows: a number that no other document of the frame had.
+fn (p: Page).document_in(frame: u32) u32 {
+    return p.documents.get(frame) ?? 0
+}
+
+fn (p: mut Page)->try_promise(w: mut Wait) Outcome {
+    let frame: u32 = w.at_frame
+    if p.tab.frame(frame) == null {
+        return failed("Frame was detached")
+    }
+    if p.document_in(frame) != w.document {
+        return Outcome.Failed{ failure: detached() }
+    }
+    var value: jsvm::Value = w.value
+    let tab: ?web::Tab = p.tab.frame_tab(frame)
+    if tab == null {
+        return failed("Frame was detached")
+    }
+    if tab.vm.is_promise(value) {
+        match tab.vm.promise_state(value) {
+            jsvm::PromiseState.Pending => return Outcome.Later
+            jsvm::PromiseState.Rejected => {
+                // It is told here, so it is no unhandled rejection of the page.
+                let reason: jsvm::Value = tab.vm.promise_result(value)
+                let failure: Failure = p->failure_of(frame, reason)
+                p.tab->release(frame, w.promise)
+                w.promise = 0
+                return Outcome.Failed{ failure: own failure }
+            }
+            jsvm::PromiseState.Fulfilled => value = tab.vm.promise_result(value)
+        }
+    } else if value.is_object() && !w.settled {
+        // Something else with a `then`: a promise takes it over.
+        w.settled = true
+        let then: jsvm::Value = p->field_of(frame, value, "then")
+        let again: ?web::Tab = p.tab.frame_tab(frame)
+        if again != null && again.vm.is_callable(then) {
+            let promise: jsvm::Value!Failure = p->ask_helper(frame, "settled", [value])
+            if promise.error == null {
+                p.tab->release(frame, w.promise)
+                p->hold_promise(mut w, promise)
+                return Outcome.Onward
+            }
+        }
+    }
+    let outcome: Outcome = p->result_of(w, frame, value)
+    p.tab->release(frame, w.promise)
+    w.promise = 0
+    return outcome
+}
+
+fn (p: mut Page)->result_of(w: Wait, frame: u32, value: jsvm::Value) Outcome {
+    if w.want_handle {
+        return Outcome.Done{ data: p->new_handle(frame, value) }
+    }
+    let bundle: clone::Packed!Failure = p->pack_from(frame, value)
+    if bundle.error != null {
+        return Outcome.Failed{ failure: bundle.error.clone() }
+    }
+    return Outcome.Done{ data: Data.Value{ value: bundle.clone() } }
+}
+
+// `locator.evaluate`: the element is there.
+fn (p: mut Page)->call_on_element(w: mut Wait, call: Call) Outcome {
+    let element: jsvm::Value = p.tab->wrap(w.at_frame, w.at_node)
+    let value: jsvm::Value!Failure = p->run_call(w.at_frame, call, element)
+    if value.error != null {
+        return Outcome.Failed{ failure: value.error.clone() }
+    }
+    w.want_handle = call.wants_handle
+    p->hold_promise(mut w, value)
+    return Outcome.Onward
+}
+
+// ---- waitForFunction --------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->wait_for_function(
+    id: u32,
+    target: Target,
+    call: Call,
+    polling: f64,
+    timeout: f64,
+) {
+    var wait: Wait = Wait.new(
+        id,
+        Work.Function{ call: call.clone(), polling: polling },
+        Options{ timeout: timeout, .. },
+        p.now,
+    )
+    if !p->begin_at(mut wait, target) {
+        return
+    }
+    wait.want_handle = true
+    p.waits->push(own wait)
+}
+
+fn is_truthy(vm: jsvm::Vm, v: jsvm::Value) bool {
+    return vm.truthy(v)
+}
+
+fn (p: mut Page)->try_function(w: mut Wait) Outcome {
+    let call: Call
+    let polling: f64
+    match w.work {
+        Work.Function => {
+            call = w.work.call.clone()
+            polling = w.work.polling
+        }
+        _ => return done()
+    }
+    w.at_frame = w.frame
+    if w.stage == Stage.Promise {
+        if p.document_in(w.frame) != w.document {
+            // A new document: asked there again.
+            w.stage = Stage.Find
+        } else {
+            let tab: ?web::Tab = p.tab.frame_tab(w.frame)
+            if tab == null {
+                return failed("Frame was detached")
+            }
+            match tab.vm.promise_state(w.value) {
+                jsvm::PromiseState.Pending => return Outcome.Later
+                _ => {}
+            }
+            // As Playwright: a promise is truthy, and its value is what the handle holds.
+            return p->try_promise(mut w)
+        }
+    }
+    let value: jsvm::Value!Failure = p->run_call(w.frame, call, jsvm::HOLE)
+    if value.error != null {
+        return Outcome.Failed{ failure: value.error.clone() }
+    }
+    let tab: ?web::Tab = p.tab.frame_tab(w.frame)
+    if tab == null {
+        return failed("Frame was detached")
+    }
+    if is_truthy(tab.vm, value) {
+        if tab.vm.is_promise(value) {
+            p->hold_promise(mut w, value)
+            return Outcome.Onward
+        }
+        return p->result_of(w, w.frame, value)
+    }
+    if polling > 0 {
+        w.wake_at = p.now + polling
+    } else {
+        // Every frame, as `requestAnimationFrame` does.
+        w.wake_at = p.now + 16
+    }
+    return Outcome.Later
+}

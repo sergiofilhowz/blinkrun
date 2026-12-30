@@ -1,0 +1,1431 @@
+import std::math
+import std::ptr
+
+// The interpreter: one loop over the instructions of the frame that runs. A call of a function of
+// ours only changes the frame; whatever runs JavaScript from within an operation (a getter,
+// `valueOf`, a native) begins a loop of its own through `run_frame`.
+//
+// Here are the common cases of common instructions; operations.kova has the rest. Before anything
+// that can throw or call, `vm.pc` gets where the frame stands: behind the instruction's first
+// word. `vm.fp` and `vm.sp` are always right.
+//
+// Kova doesn't see this file but what tools/expand.py makes of it: src/interpret.kova.
+
+// The parts of an instruction.
+
+fn ra(i: u64) u32 {
+    return low(i >> 16) & 0xFFFF
+}
+
+fn rb(i: u64) u32 {
+    return high(i) & 0xFFFF
+}
+
+fn rc(i: u64) u32 {
+    return low(i >> 48)
+}
+
+fn rx(i: u64) u32 {
+    return low(i >> 8) & 0xFF
+}
+
+// The two registers of a comparison that jumps.
+fn rp(i: u64) u32 {
+    return low(i >> 8) & 0xFFF
+}
+
+fn rq(i: u64) u32 {
+    return low(i >> 20) & 0xFFF
+}
+
+fn both_int(a: u64, b: u64) bool {
+    return (a >> 48) == TAG_INT && (b >> 48) == TAG_INT
+}
+
+fn both_number(a: u64, b: u64) bool {
+    return a < BITS_UNDEFINED && b < BITS_UNDEFINED
+}
+
+fn int_of(a: u64) i64 {
+    return i64(i32.wrap(a))
+}
+
+fn number_of(a: u64) f64 {
+    if a >= BITS_INT {
+        return f64(i32.wrap(a))
+    }
+    return f64.from_bits(a)
+}
+
+fn int_bits(n: i64) u64 {
+    if n == i64(i32.wrap(n)) {
+        return BITS_INT | u64(u32.wrap(n))
+    }
+    return f64.to_bits(f64(n))
+}
+
+fn bool_bits(b: bool) u64 {
+    return BITS_FALSE + u64(b)
+}
+
+// In place of a shape in inline caches: what was asked for the property is a string. No cell lies
+// at such small places.
+const SORT_STRING: u32 = 3
+
+// Something that caches don't remember.
+const SORT_NONE: u32 = 7
+
+// Runs the frame at `vm.fp` from `vm.pc` on, until the function that a native called returns.
+fn (vm: mut Vm)->execute(host: mut Host) Value!Thrown {
+    let h: Ptr<u64> = vm.cells->words_mut()
+    let s: Ptr<u64> = vm.stack->at()
+    let k: Ptr<u64> = vm.code->at()
+    let t: Ptr<u64> = base_mut(mut vm.known)
+    var fp: u32 = vm.fp
+    var pc: u32 = vm.pc
+    for {
+        var i: u64 = rd(k, pc)
+        if IS_PLAIN[usize(u8.wrap(i))] {
+            vm.pc = pc
+            vm->run_plain(h, s, k, t)
+            fp = vm.fp
+            pc = vm.pc
+            i = rd(k, pc)
+        }
+        pc += 1
+        match u8.wrap(i) {
+            OP_MOV => wr(s, fp + ra(i), rd(s, fp + rb(i)))
+            OP_LDK => {
+                wr(s, fp + ra(i), rd(k, pc))
+                pc += 1
+            }
+            OP_LDI => wr(s, fp + ra(i), BITS_INT | u64(high(i)))
+            OP_LDC => wr(s, fp + ra(i), BITS_UNDEFINED + u64(rx(i)))
+            OP_FILL => {
+                let from: u32 = fp + ra(i)
+                let bits: u64 = BITS_UNDEFINED + u64(rx(i))
+                for n in 0..<rb(i) {
+                    wr(s, from + n, bits)
+                }
+            }
+            OP_CHECK => {
+                if rd(s, fp + ra(i)) == BITS_HOLE {
+                    vm.pc = pc
+                    return vm->throw_not_ready(high(i))
+                }
+            }
+            OP_NEW_SCOPE => {
+                let count: u32 = rc(i)
+                let more: u64 = rd(k, pc)
+                pc += 1
+                let names: u32
+                if high(more) != 0 {
+                    names = vm->names_table(vm.running_unit(), high(more) - 1)
+                } else {
+                    names = 0
+                }
+                let c: u32 = vm->alloc(count + 2)
+                wr(h, c, header(T_SCOPE, 0, count))
+                wr(h, c + 1, pair(vm.scope_in(fp, rb(i)), names))
+                for n in 0..<count {
+                    if n < low(more) {
+                        wr(h, c + 2 + n, BITS_HOLE)
+                    } else {
+                        wr(h, c + 2 + n, BITS_UNDEFINED)
+                    }
+                }
+                wr(s, fp + ra(i), BITS_CELL | u64(c))
+            }
+            OP_COPY_SCOPE => {
+                let from: u32 = low(rd(s, fp + ra(i)))
+                let count: u32 = high(rd(h, from)) + 2
+                let c: u32 = vm->alloc(count)
+                for n in 0..<count {
+                    wr(h, c + n, rd(h, from + n))
+                }
+                wr(s, fp + ra(i), BITS_CELL | u64(c))
+            }
+            OP_GET_SCOPED => {
+                var c: u32 = low(rd(s, fp + rb(i)))
+                for _ in 0..<rx(i) {
+                    c = low(rd(h, c + 1))
+                }
+                wr(s, fp + ra(i), rd(h, c + 2 + rc(i)))
+            }
+            OP_SET_SCOPED => {
+                var c: u32 = low(rd(s, fp + rb(i)))
+                for _ in 0..<rx(i) {
+                    c = low(rd(h, c + 1))
+                }
+                wr(h, c + 2 + rc(i), rd(s, fp + ra(i)))
+            }
+            OP_GET_OUTER => {
+                var c: u32 = high(rd(h, low(rd(s, fp)) + 2))
+                for _ in 0..<rx(i) {
+                    c = low(rd(h, c + 1))
+                }
+                wr(s, fp + ra(i), rd(h, c + 2 + rc(i)))
+            }
+            OP_SET_OUTER => {
+                var c: u32 = high(rd(h, low(rd(s, fp)) + 2))
+                for _ in 0..<rx(i) {
+                    c = low(rd(h, c + 1))
+                }
+                wr(h, c + 2 + rc(i), rd(s, fp + ra(i)))
+            }
+            OP_GET_UNIT => wr(s, fp + ra(i), rd(h, high(i)))
+            OP_SET_UNIT => wr(h, high(i), rd(s, fp + ra(i)))
+            OP_GET_IMPORT => {
+                let v: u64 = rd(h, high(i))
+                if v == BITS_HOLE {
+                    vm.pc = pc
+                    return vm->throw_not_ready(low(rd(k, pc)))
+                }
+                wr(s, fp + ra(i), v)
+                pc += 1
+            }
+            OP_GET_GLOBAL => {
+                let known: u64 = rd(k, pc + 1)
+                if high(known) == vm.epoch {
+                    let v: u64 = rd(h, low(known))
+                    if v != BITS_HOLE {
+                        wr(s, fp + ra(i), v)
+                        pc += 2
+                        continue
+                    }
+                }
+                vm.pc = pc
+                let v: Value = try vm->load_global(mut host, pc, rx(i) != 0)
+                wr(s, fp + ra(i), v.bits)
+                pc += 2
+            }
+            OP_SET_GLOBAL => {
+                let known: u64 = rd(k, pc + 1)
+                let v: u64 = rd(s, fp + ra(i))
+                if high(known) == vm.epoch && rd(h, low(known)) != BITS_HOLE {
+                    wr(h, low(known), v)
+                    pc += 2
+                    continue
+                }
+                vm.pc = pc
+                try vm->store_global(mut host, pc, Value{ bits: v }, rx(i) != 0)
+                pc += 2
+            }
+            OP_ADD => {
+                let a: u64 = rd(s, fp + rb(i))
+                let b: u64 = rd(s, fp + rc(i))
+                if both_int(a, b) {
+                    wr(s, fp + ra(i), int_bits(int_of(a) + int_of(b)))
+                } else if both_number(a, b) {
+                    wr(s, fp + ra(i), f64.to_bits(number_of(a) + number_of(b)))
+                } else {
+                    vm.pc = pc
+                    let v: Value = try vm->binary(
+                        mut host,
+                        OP_ADD,
+                        Value{ bits: a },
+                        Value{ bits: b },
+                    )
+                    wr(s, fp + ra(i), v.bits)
+                }
+            }
+            OP_SUB => {
+                let a: u64 = rd(s, fp + rb(i))
+                let b: u64 = rd(s, fp + rc(i))
+                if both_int(a, b) {
+                    wr(s, fp + ra(i), int_bits(int_of(a) - int_of(b)))
+                } else if both_number(a, b) {
+                    wr(s, fp + ra(i), f64.to_bits(number_of(a) - number_of(b)))
+                } else {
+                    vm.pc = pc
+                    let v: Value = try vm->binary(
+                        mut host,
+                        OP_SUB,
+                        Value{ bits: a },
+                        Value{ bits: b },
+                    )
+                    wr(s, fp + ra(i), v.bits)
+                }
+            }
+            OP_MUL => {
+                let a: u64 = rd(s, fp + rb(i))
+                let b: u64 = rd(s, fp + rc(i))
+                if both_int(a, b) {
+                    let n: i64 = int_of(a) * int_of(b)
+                    if n == 0 && int_of(a) + int_of(b) < 0 {
+                        wr(s, fp + ra(i), f64.to_bits(-0.0))
+                    } else {
+                        wr(s, fp + ra(i), int_bits(n))
+                    }
+                } else if both_number(a, b) {
+                    wr(s, fp + ra(i), f64.to_bits(number_of(a) * number_of(b)))
+                } else {
+                    vm.pc = pc
+                    let v: Value = try vm->binary(
+                        mut host,
+                        OP_MUL,
+                        Value{ bits: a },
+                        Value{ bits: b },
+                    )
+                    wr(s, fp + ra(i), v.bits)
+                }
+            }
+            OP_DIV => {
+                let a: u64 = rd(s, fp + rb(i))
+                let b: u64 = rd(s, fp + rc(i))
+                if both_number(a, b) {
+                    wr(s, fp + ra(i), Value.number(number_of(a) / number_of(b)).bits)
+                } else {
+                    vm.pc = pc
+                    let v: Value = try vm->binary(
+                        mut host,
+                        OP_DIV,
+                        Value{ bits: a },
+                        Value{ bits: b },
+                    )
+                    wr(s, fp + ra(i), v.bits)
+                }
+            }
+            OP_MOD => {
+                let a: u64 = rd(s, fp + rb(i))
+                let b: u64 = rd(s, fp + rc(i))
+                if both_int(a, b) && int_of(a) >= 0 && int_of(b) > 0 {
+                    wr(s, fp + ra(i), BITS_INT | u64(low(a) % low(b)))
+                } else {
+                    vm.pc = pc
+                    let v: Value = try vm->binary(
+                        mut host,
+                        OP_MOD,
+                        Value{ bits: a },
+                        Value{ bits: b },
+                    )
+                    wr(s, fp + ra(i), v.bits)
+                }
+            }
+            OP_BIT_AND => {
+                let a: u64 = rd(s, fp + rb(i))
+                let b: u64 = rd(s, fp + rc(i))
+                if both_int(a, b) {
+                    wr(s, fp + ra(i), BITS_INT | u64(low(a) & low(b)))
+                } else {
+                    vm.pc = pc
+                    let v: Value = try vm->binary(
+                        mut host,
+                        OP_BIT_AND,
+                        Value{ bits: a },
+                        Value{ bits: b },
+                    )
+                    wr(s, fp + ra(i), v.bits)
+                }
+            }
+            OP_BIT_OR => {
+                let a: u64 = rd(s, fp + rb(i))
+                let b: u64 = rd(s, fp + rc(i))
+                if both_int(a, b) {
+                    wr(s, fp + ra(i), BITS_INT | u64(low(a) | low(b)))
+                } else {
+                    vm.pc = pc
+                    let v: Value = try vm->binary(
+                        mut host,
+                        OP_BIT_OR,
+                        Value{ bits: a },
+                        Value{ bits: b },
+                    )
+                    wr(s, fp + ra(i), v.bits)
+                }
+            }
+            OP_BIT_XOR => {
+                let a: u64 = rd(s, fp + rb(i))
+                let b: u64 = rd(s, fp + rc(i))
+                if both_int(a, b) {
+                    wr(s, fp + ra(i), BITS_INT | u64(low(a) ^ low(b)))
+                } else {
+                    vm.pc = pc
+                    let v: Value = try vm->binary(
+                        mut host,
+                        OP_BIT_XOR,
+                        Value{ bits: a },
+                        Value{ bits: b },
+                    )
+                    wr(s, fp + ra(i), v.bits)
+                }
+            }
+            OP_SHL => {
+                let a: u64 = rd(s, fp + rb(i))
+                let b: u64 = rd(s, fp + rc(i))
+                if both_int(a, b) {
+                    wr(s, fp + ra(i), BITS_INT | u64(low(a) << (low(b) & 31)))
+                } else {
+                    vm.pc = pc
+                    let v: Value = try vm->binary(
+                        mut host,
+                        OP_SHL,
+                        Value{ bits: a },
+                        Value{ bits: b },
+                    )
+                    wr(s, fp + ra(i), v.bits)
+                }
+            }
+            OP_SHR => {
+                let a: u64 = rd(s, fp + rb(i))
+                let b: u64 = rd(s, fp + rc(i))
+                if both_int(a, b) {
+                    wr(s, fp + ra(i), BITS_INT | u64(u32.wrap(i32.wrap(a) >> i32(low(b) & 31))))
+                } else {
+                    vm.pc = pc
+                    let v: Value = try vm->binary(
+                        mut host,
+                        OP_SHR,
+                        Value{ bits: a },
+                        Value{ bits: b },
+                    )
+                    wr(s, fp + ra(i), v.bits)
+                }
+            }
+            OP_USHR => {
+                let a: u64 = rd(s, fp + rb(i))
+                let b: u64 = rd(s, fp + rc(i))
+                if both_int(a, b) {
+                    wr(s, fp + ra(i), int_bits(i64(low(a) >> (low(b) & 31))))
+                } else {
+                    vm.pc = pc
+                    let v: Value = try vm->binary(
+                        mut host,
+                        OP_USHR,
+                        Value{ bits: a },
+                        Value{ bits: b },
+                    )
+                    wr(s, fp + ra(i), v.bits)
+                }
+            }
+            OP_ADD_INT => {
+                let a: u64 = rd(s, fp + rb(i))
+                if (a >> 48) == TAG_INT {
+                    wr(s, fp + ra(i), int_bits(int_of(a) + i64(i16.wrap(rc(i)))))
+                } else if a < BITS_UNDEFINED {
+                    wr(s, fp + ra(i), f64.to_bits(f64.from_bits(a) + f64(i16.wrap(rc(i)))))
+                } else {
+                    vm.pc = pc
+                    let b: Value = Value.int(i32(i16.wrap(rc(i))))
+                    let v: Value = try vm->binary(mut host, OP_ADD, Value{ bits: a }, b)
+                    wr(s, fp + ra(i), v.bits)
+                }
+            }
+            OP_SUB_INT => {
+                let a: u64 = rd(s, fp + rb(i))
+                if (a >> 48) == TAG_INT {
+                    wr(s, fp + ra(i), int_bits(int_of(a) - i64(i16.wrap(rc(i)))))
+                } else if a < BITS_UNDEFINED {
+                    wr(s, fp + ra(i), f64.to_bits(f64.from_bits(a) - f64(i16.wrap(rc(i)))))
+                } else {
+                    vm.pc = pc
+                    let b: Value = Value.int(i32(i16.wrap(rc(i))))
+                    let v: Value = try vm->binary(mut host, OP_SUB, Value{ bits: a }, b)
+                    wr(s, fp + ra(i), v.bits)
+                }
+            }
+            OP_AND_INT => {
+                let a: u64 = rd(s, fp + rb(i))
+                if (a >> 48) == TAG_INT {
+                    wr(s, fp + ra(i), BITS_INT | u64(low(a) & u32.wrap(i32(i16.wrap(rc(i))))))
+                } else if a < BITS_INT {
+                    let n: u32 = u32.wrap(int32_of(f64.from_bits(a)))
+                    wr(s, fp + ra(i), BITS_INT | u64(n & u32.wrap(i32(i16.wrap(rc(i))))))
+                } else {
+                    vm.pc = pc
+                    let b: Value = Value.int(i32(i16.wrap(rc(i))))
+                    let v: Value = try vm->binary(mut host, OP_BIT_AND, Value{ bits: a }, b)
+                    wr(s, fp + ra(i), v.bits)
+                }
+            }
+            OP_OR_INT => {
+                let a: u64 = rd(s, fp + rb(i))
+                if (a >> 48) == TAG_INT {
+                    wr(s, fp + ra(i), BITS_INT | u64(low(a) | u32.wrap(i32(i16.wrap(rc(i))))))
+                } else if a < BITS_INT {
+                    let n: u32 = u32.wrap(int32_of(f64.from_bits(a)))
+                    wr(s, fp + ra(i), BITS_INT | u64(n | u32.wrap(i32(i16.wrap(rc(i))))))
+                } else {
+                    vm.pc = pc
+                    let b: Value = Value.int(i32(i16.wrap(rc(i))))
+                    let v: Value = try vm->binary(mut host, OP_BIT_OR, Value{ bits: a }, b)
+                    wr(s, fp + ra(i), v.bits)
+                }
+            }
+            OP_SHL_INT => {
+                let a: u64 = rd(s, fp + rb(i))
+                if (a >> 48) == TAG_INT {
+                    wr(s, fp + ra(i), BITS_INT | u64(low(a) << (rc(i) & 31)))
+                } else {
+                    vm.pc = pc
+                    let b: Value = Value.int(i32(i16.wrap(rc(i))))
+                    let v: Value = try vm->binary(mut host, OP_SHL, Value{ bits: a }, b)
+                    wr(s, fp + ra(i), v.bits)
+                }
+            }
+            OP_SHR_INT => {
+                let a: u64 = rd(s, fp + rb(i))
+                if (a >> 48) == TAG_INT {
+                    wr(s, fp + ra(i), BITS_INT | u64(u32.wrap(i32.wrap(a) >> i32(rc(i) & 31))))
+                } else {
+                    vm.pc = pc
+                    let b: Value = Value.int(i32(i16.wrap(rc(i))))
+                    let v: Value = try vm->binary(mut host, OP_SHR, Value{ bits: a }, b)
+                    wr(s, fp + ra(i), v.bits)
+                }
+            }
+            OP_USHR_INT => {
+                let a: u64 = rd(s, fp + rb(i))
+                if (a >> 48) == TAG_INT {
+                    wr(s, fp + ra(i), int_bits(i64(low(a) >> (rc(i) & 31))))
+                } else {
+                    vm.pc = pc
+                    let b: Value = Value.int(i32(i16.wrap(rc(i))))
+                    let v: Value = try vm->binary(mut host, OP_USHR, Value{ bits: a }, b)
+                    wr(s, fp + ra(i), v.bits)
+                }
+            }
+            OP_INC => {
+                let a: u64 = rd(s, fp + rb(i))
+                if (a >> 48) == TAG_INT {
+                    wr(s, fp + ra(i), int_bits(int_of(a) + 1))
+                } else {
+                    vm.pc = pc
+                    let v: Value = try vm->step_number(mut host, Value{ bits: a }, true)
+                    wr(s, fp + ra(i), v.bits)
+                }
+            }
+            OP_DEC => {
+                let a: u64 = rd(s, fp + rb(i))
+                if (a >> 48) == TAG_INT {
+                    wr(s, fp + ra(i), int_bits(int_of(a) - 1))
+                } else {
+                    vm.pc = pc
+                    let v: Value = try vm->step_number(mut host, Value{ bits: a }, false)
+                    wr(s, fp + ra(i), v.bits)
+                }
+            }
+            OP_NEG => {
+                let a: u64 = rd(s, fp + rb(i))
+                if (a >> 48) == TAG_INT && low(a) != 0 {
+                    wr(s, fp + ra(i), int_bits(-int_of(a)))
+                } else {
+                    vm.pc = pc
+                    let v: Value = try vm->negate(mut host, Value{ bits: a })
+                    wr(s, fp + ra(i), v.bits)
+                }
+            }
+            OP_TO_NUMBER => {
+                let a: u64 = rd(s, fp + rb(i))
+                if a < BITS_UNDEFINED {
+                    wr(s, fp + ra(i), a)
+                } else {
+                    vm.pc = pc
+                    let n: f64 = try vm->to_number(mut host, Value{ bits: a })
+                    wr(s, fp + ra(i), Value.number(n).bits)
+                }
+            }
+            OP_TO_NUMERIC => {
+                let a: u64 = rd(s, fp + rb(i))
+                if a < BITS_UNDEFINED {
+                    wr(s, fp + ra(i), a)
+                } else {
+                    vm.pc = pc
+                    let v: Value = try vm->to_numeric(mut host, Value{ bits: a })
+                    wr(s, fp + ra(i), v.bits)
+                }
+            }
+            OP_TO_STRING => {
+                let a: u64 = rd(s, fp + rb(i))
+                if (a >> 48) == TAG_STRING {
+                    wr(s, fp + ra(i), a)
+                } else {
+                    vm.pc = pc
+                    let v: Value = try vm->to_string(mut host, Value{ bits: a })
+                    wr(s, fp + ra(i), v.bits)
+                }
+            }
+            OP_NOT => {
+                let a: u64 = rd(s, fp + rb(i))
+                if (a | 1) == BITS_TRUE {
+                    wr(s, fp + ra(i), a ^ 1)
+                } else {
+                    wr(s, fp + ra(i), bool_bits(!vm.truthy(Value{ bits: a })))
+                }
+            }
+            OP_TYPEOF => {
+                let v: u32 = vm.typeof_atom(Value{ bits: rd(s, fp + rb(i)) })
+                wr(s, fp + ra(i), BITS_STRING | u64(v))
+            }
+            OP_LT => {
+                let a: u64 = rd(s, fp + rb(i))
+                let b: u64 = rd(s, fp + rc(i))
+                if both_int(a, b) {
+                    wr(s, fp + ra(i), bool_bits(int_of(a) < int_of(b)))
+                } else if both_number(a, b) {
+                    wr(s, fp + ra(i), bool_bits(number_of(a) < number_of(b)))
+                } else {
+                    vm.pc = pc
+                    let yes: bool = try vm->order(
+                        mut host,
+                        OP_LT,
+                        Value{ bits: a },
+                        Value{ bits: b },
+                    )
+                    wr(s, fp + ra(i), bool_bits(yes))
+                }
+            }
+            OP_LE => {
+                let a: u64 = rd(s, fp + rb(i))
+                let b: u64 = rd(s, fp + rc(i))
+                if both_int(a, b) {
+                    wr(s, fp + ra(i), bool_bits(int_of(a) <= int_of(b)))
+                } else if both_number(a, b) {
+                    wr(s, fp + ra(i), bool_bits(number_of(a) <= number_of(b)))
+                } else {
+                    vm.pc = pc
+                    let yes: bool = try vm->order(
+                        mut host,
+                        OP_LE,
+                        Value{ bits: a },
+                        Value{ bits: b },
+                    )
+                    wr(s, fp + ra(i), bool_bits(yes))
+                }
+            }
+            OP_GT => {
+                let a: u64 = rd(s, fp + rb(i))
+                let b: u64 = rd(s, fp + rc(i))
+                if both_int(a, b) {
+                    wr(s, fp + ra(i), bool_bits(int_of(a) > int_of(b)))
+                } else if both_number(a, b) {
+                    wr(s, fp + ra(i), bool_bits(number_of(a) > number_of(b)))
+                } else {
+                    vm.pc = pc
+                    let yes: bool = try vm->order(
+                        mut host,
+                        OP_GT,
+                        Value{ bits: a },
+                        Value{ bits: b },
+                    )
+                    wr(s, fp + ra(i), bool_bits(yes))
+                }
+            }
+            OP_GE => {
+                let a: u64 = rd(s, fp + rb(i))
+                let b: u64 = rd(s, fp + rc(i))
+                if both_int(a, b) {
+                    wr(s, fp + ra(i), bool_bits(int_of(a) >= int_of(b)))
+                } else if both_number(a, b) {
+                    wr(s, fp + ra(i), bool_bits(number_of(a) >= number_of(b)))
+                } else {
+                    vm.pc = pc
+                    let yes: bool = try vm->order(
+                        mut host,
+                        OP_GE,
+                        Value{ bits: a },
+                        Value{ bits: b },
+                    )
+                    wr(s, fp + ra(i), bool_bits(yes))
+                }
+            }
+            OP_EQ => {
+                let a: u64 = rd(s, fp + rb(i))
+                let b: u64 = rd(s, fp + rc(i))
+                if both_int(a, b) {
+                    wr(s, fp + ra(i), bool_bits(a == b))
+                } else {
+                    vm.pc = pc
+                    let yes: bool = try vm->loose_equals(
+                        mut host,
+                        Value{ bits: a },
+                        Value{ bits: b },
+                    )
+                    wr(s, fp + ra(i), bool_bits(yes))
+                }
+            }
+            OP_NE => {
+                let a: u64 = rd(s, fp + rb(i))
+                let b: u64 = rd(s, fp + rc(i))
+                if both_int(a, b) {
+                    wr(s, fp + ra(i), bool_bits(a != b))
+                } else {
+                    vm.pc = pc
+                    let yes: bool = try vm->loose_equals(
+                        mut host,
+                        Value{ bits: a },
+                        Value{ bits: b },
+                    )
+                    wr(s, fp + ra(i), bool_bits(!yes))
+                }
+            }
+            OP_SAME => {
+                let a: u64 = rd(s, fp + rb(i))
+                let b: u64 = rd(s, fp + rc(i))
+                if a >= BITS_INT && a == b {
+                    wr(s, fp + ra(i), BITS_TRUE)
+                } else {
+                    let yes: bool = vm.strict_equals(Value{ bits: a }, Value{ bits: b })
+                    wr(s, fp + ra(i), bool_bits(yes))
+                }
+            }
+            OP_NOT_SAME => {
+                let a: u64 = rd(s, fp + rb(i))
+                let b: u64 = rd(s, fp + rc(i))
+                if a >= BITS_INT && a == b {
+                    wr(s, fp + ra(i), BITS_FALSE)
+                } else {
+                    let yes: bool = vm.strict_equals(Value{ bits: a }, Value{ bits: b })
+                    wr(s, fp + ra(i), bool_bits(!yes))
+                }
+            }
+            OP_JUMP => pc = pc -% 1 +% high(i)
+            OP_LOOP => {
+                if vm.loops == 0 {
+                    vm.pc = pc
+                    try vm->look_up(mut host)
+                }
+                vm.loops -%= 1
+            }
+            OP_JUMP_TRUE => {
+                let a: u64 = rd(s, fp + ra(i))
+                let yes: bool
+                if (a | 1) == BITS_TRUE {
+                    yes = a == BITS_TRUE
+                } else {
+                    yes = vm.truthy(Value{ bits: a })
+                }
+                if yes {
+                    pc = pc -% 1 +% high(i)
+                }
+            }
+            OP_JUMP_FALSE => {
+                let a: u64 = rd(s, fp + ra(i))
+                let yes: bool
+                if (a | 1) == BITS_TRUE {
+                    yes = a == BITS_TRUE
+                } else {
+                    yes = vm.truthy(Value{ bits: a })
+                }
+                if !yes {
+                    pc = pc -% 1 +% high(i)
+                }
+            }
+            OP_JUMP_NULLISH => {
+                if (rd(s, fp + ra(i)) | 1) == BITS_NULL {
+                    pc = pc -% 1 +% high(i)
+                }
+            }
+            OP_JUMP_NOT_NULLISH => {
+                if (rd(s, fp + ra(i)) | 1) != BITS_NULL {
+                    pc = pc -% 1 +% high(i)
+                }
+            }
+            OP_JUMP_DEFINED => {
+                if rd(s, fp + ra(i)) != BITS_UNDEFINED {
+                    pc = pc -% 1 +% high(i)
+                }
+            }
+            OP_JUMP_UNDEFINED => {
+                if rd(s, fp + ra(i)) == BITS_UNDEFINED {
+                    pc = pc -% 1 +% high(i)
+                }
+            }
+            OP_JUMP_IS => {
+                if rd(s, fp + ra(i)) == (BITS_INT | u64(rx(i))) {
+                    pc = pc -% 1 +% high(i)
+                }
+            }
+            OP_JUMP_LT => {
+                let a: u64 = rd(s, fp + rp(i))
+                let b: u64 = rd(s, fp + rq(i))
+                let yes: bool
+                if both_int(a, b) {
+                    yes = i32.wrap(a) < i32.wrap(b)
+                } else if both_number(a, b) {
+                    yes = number_of(a) < number_of(b)
+                } else {
+                    vm.pc = pc
+                    yes = try vm->order(mut host, OP_LT, Value{ bits: a }, Value{ bits: b })
+                }
+                if yes {
+                    pc = pc -% 1 +% high(i)
+                }
+            }
+            OP_JUMP_NOT_LT => {
+                let a: u64 = rd(s, fp + rp(i))
+                let b: u64 = rd(s, fp + rq(i))
+                let yes: bool
+                if both_int(a, b) {
+                    yes = i32.wrap(a) < i32.wrap(b)
+                } else if both_number(a, b) {
+                    yes = number_of(a) < number_of(b)
+                } else {
+                    vm.pc = pc
+                    yes = try vm->order(mut host, OP_LT, Value{ bits: a }, Value{ bits: b })
+                }
+                if !yes {
+                    pc = pc -% 1 +% high(i)
+                }
+            }
+            OP_JUMP_LE => {
+                let a: u64 = rd(s, fp + rp(i))
+                let b: u64 = rd(s, fp + rq(i))
+                let yes: bool
+                if both_int(a, b) {
+                    yes = i32.wrap(a) <= i32.wrap(b)
+                } else if both_number(a, b) {
+                    yes = number_of(a) <= number_of(b)
+                } else {
+                    vm.pc = pc
+                    yes = try vm->order(mut host, OP_LE, Value{ bits: a }, Value{ bits: b })
+                }
+                if yes {
+                    pc = pc -% 1 +% high(i)
+                }
+            }
+            OP_JUMP_NOT_LE => {
+                let a: u64 = rd(s, fp + rp(i))
+                let b: u64 = rd(s, fp + rq(i))
+                let yes: bool
+                if both_int(a, b) {
+                    yes = i32.wrap(a) <= i32.wrap(b)
+                } else if both_number(a, b) {
+                    yes = number_of(a) <= number_of(b)
+                } else {
+                    vm.pc = pc
+                    yes = try vm->order(mut host, OP_LE, Value{ bits: a }, Value{ bits: b })
+                }
+                if !yes {
+                    pc = pc -% 1 +% high(i)
+                }
+            }
+            OP_JUMP_GT => {
+                let a: u64 = rd(s, fp + rp(i))
+                let b: u64 = rd(s, fp + rq(i))
+                let yes: bool
+                if both_int(a, b) {
+                    yes = i32.wrap(a) > i32.wrap(b)
+                } else if both_number(a, b) {
+                    yes = number_of(a) > number_of(b)
+                } else {
+                    vm.pc = pc
+                    yes = try vm->order(mut host, OP_GT, Value{ bits: a }, Value{ bits: b })
+                }
+                if yes {
+                    pc = pc -% 1 +% high(i)
+                }
+            }
+            OP_JUMP_NOT_GT => {
+                let a: u64 = rd(s, fp + rp(i))
+                let b: u64 = rd(s, fp + rq(i))
+                let yes: bool
+                if both_int(a, b) {
+                    yes = i32.wrap(a) > i32.wrap(b)
+                } else if both_number(a, b) {
+                    yes = number_of(a) > number_of(b)
+                } else {
+                    vm.pc = pc
+                    yes = try vm->order(mut host, OP_GT, Value{ bits: a }, Value{ bits: b })
+                }
+                if !yes {
+                    pc = pc -% 1 +% high(i)
+                }
+            }
+            OP_JUMP_GE => {
+                let a: u64 = rd(s, fp + rp(i))
+                let b: u64 = rd(s, fp + rq(i))
+                let yes: bool
+                if both_int(a, b) {
+                    yes = i32.wrap(a) >= i32.wrap(b)
+                } else if both_number(a, b) {
+                    yes = number_of(a) >= number_of(b)
+                } else {
+                    vm.pc = pc
+                    yes = try vm->order(mut host, OP_GE, Value{ bits: a }, Value{ bits: b })
+                }
+                if yes {
+                    pc = pc -% 1 +% high(i)
+                }
+            }
+            OP_JUMP_NOT_GE => {
+                let a: u64 = rd(s, fp + rp(i))
+                let b: u64 = rd(s, fp + rq(i))
+                let yes: bool
+                if both_int(a, b) {
+                    yes = i32.wrap(a) >= i32.wrap(b)
+                } else if both_number(a, b) {
+                    yes = number_of(a) >= number_of(b)
+                } else {
+                    vm.pc = pc
+                    yes = try vm->order(mut host, OP_GE, Value{ bits: a }, Value{ bits: b })
+                }
+                if !yes {
+                    pc = pc -% 1 +% high(i)
+                }
+            }
+            OP_JUMP_EQ => {
+                let a: u64 = rd(s, fp + rp(i))
+                let b: u64 = rd(s, fp + rq(i))
+                let yes: bool
+                if both_int(a, b) {
+                    yes = a == b
+                } else {
+                    vm.pc = pc
+                    yes = try vm->loose_equals(mut host, Value{ bits: a }, Value{ bits: b })
+                }
+                if yes {
+                    pc = pc -% 1 +% high(i)
+                }
+            }
+            OP_JUMP_NE => {
+                let a: u64 = rd(s, fp + rp(i))
+                let b: u64 = rd(s, fp + rq(i))
+                let yes: bool
+                if both_int(a, b) {
+                    yes = a == b
+                } else {
+                    vm.pc = pc
+                    yes = try vm->loose_equals(mut host, Value{ bits: a }, Value{ bits: b })
+                }
+                if !yes {
+                    pc = pc -% 1 +% high(i)
+                }
+            }
+            OP_JUMP_SAME => {
+                let a: u64 = rd(s, fp + rp(i))
+                let b: u64 = rd(s, fp + rq(i))
+                let yes: bool
+                if a >= BITS_INT && a == b {
+                    yes = true
+                } else if both_int(a, b) {
+                    yes = false
+                } else {
+                    yes = vm.strict_equals(Value{ bits: a }, Value{ bits: b })
+                }
+                if yes {
+                    pc = pc -% 1 +% high(i)
+                }
+            }
+            OP_JUMP_NOT_SAME => {
+                let a: u64 = rd(s, fp + rp(i))
+                let b: u64 = rd(s, fp + rq(i))
+                let yes: bool
+                if a >= BITS_INT && a == b {
+                    yes = true
+                } else if both_int(a, b) {
+                    yes = false
+                } else {
+                    yes = vm.strict_equals(Value{ bits: a }, Value{ bits: b })
+                }
+                if !yes {
+                    pc = pc -% 1 +% high(i)
+                }
+            }
+            // What isn't an integer; `run_plain` knows the rest of these.
+            OP_JUMP_SAME_INT => {
+                if f64.from_bits(rd(s, fp + ra(i))) == f64(rx(i)) {
+                    pc = pc -% 1 +% high(i)
+                }
+            }
+            OP_JUMP_NOT_SAME_INT => {
+                if f64.from_bits(rd(s, fp + ra(i))) != f64(rx(i)) {
+                    pc = pc -% 1 +% high(i)
+                }
+            }
+            OP_JUMP_BITS, OP_JUMP_NO_BITS => {
+                vm.pc = pc
+                let v: Value = try vm->binary(
+                    mut host,
+                    OP_BIT_AND,
+                    Value{ bits: rd(s, fp + ra(i)) },
+                    Value.int(i32.wrap(rd(k, pc))),
+                )
+                if (v.bits != BITS_INT) == (u8.wrap(i) == OP_JUMP_BITS) {
+                    pc = pc -% 1 +% high(i)
+                } else {
+                    pc += 1
+                }
+            }
+            OP_SWITCH_INT => {
+                let more: u64 = rd(k, pc)
+                let x: f64 = f64.from_bits(rd(s, fp + ra(i))) - f64(i32.wrap(more))
+                let to: u32
+                if x >= 0.0 && x < f64(rb(i)) && x == math::floor(x) {
+                    let ways: u64 = rd(k, pc + 1 + u32(x) / 2)
+                    to = low(ways >> (u64(x) % 2 * 32))
+                } else {
+                    to = high(more)
+                }
+                pc = pc -% 1 +% to
+            }
+            OP_SWITCH_TEXT => {
+                // Now the string knows its atom.
+                vm->atom_of(low(rd(s, fp + ra(i))))
+                pc -= 1
+            }
+            OP_GET => {
+                let o: u64 = rd(s, fp + rb(i))
+                let want: u64 = rd(k, pc)
+                let sort: u32
+                if (o >> 48) == TAG_OBJECT {
+                    sort = high(rd(h, low(o)))
+                } else if (o >> 48) == TAG_STRING {
+                    sort = SORT_STRING
+                } else {
+                    sort = SORT_NONE
+                }
+                if sort == high(want) {
+                    let more: u64 = rd(k, pc + 1)
+                    if more == 0 {
+                        let v: u64 = rd(h, low(rd(h, low(o) + 1)) + rc(i))
+                        wr(s, fp + ra(i), v)
+                        pc += 2
+                        continue
+                    }
+                    if high(more) == vm.epoch {
+                        if low(more) == 0 {
+                            wr(s, fp + ra(i), BITS_UNDEFINED)
+                        } else if low(more) < THROUGH_ACCESSOR {
+                            let v: u64 = rd(h, low(rd(h, low(more) + 1)) + rc(i))
+                            wr(s, fp + ra(i), v)
+                        } else {
+                            vm.pc = pc + 2
+                            let a: u32 = vm.cached_accessor(o, more, rc(i))
+                            try vm->enter_getter(mut host, a, o, ra(i))
+                            fp = vm.fp
+                            pc = vm.pc
+                            continue
+                        }
+                        pc += 2
+                        continue
+                    }
+                }
+                vm.pc = pc
+                let v: Value = try vm->load_named(mut host, Value{ bits: o }, pc)
+                wr(s, fp + ra(i), v.bits)
+                pc += 2
+            }
+            OP_GET_LENGTH => {
+                let x: u64 = rd(s, fp + rb(i))
+                if (x >> 48) == TAG_OBJECT {
+                    if kind_of(rd(h, low(x))) == T_ARRAY {
+                        let n: u32 = low(rd(h, low(x) + 2))
+                        wr(s, fp + ra(i), int_bits(i64(n)))
+                        pc += 2
+                        continue
+                    }
+                } else if (x >> 48) == TAG_STRING {
+                    wr(s, fp + ra(i), BITS_INT | u64(high(rd(h, low(x)))))
+                    pc += 2
+                    continue
+                }
+                let o: u64 = rd(s, fp + rb(i))
+                let want: u64 = rd(k, pc)
+                let sort: u32
+                if (o >> 48) == TAG_OBJECT {
+                    sort = high(rd(h, low(o)))
+                } else if (o >> 48) == TAG_STRING {
+                    sort = SORT_STRING
+                } else {
+                    sort = SORT_NONE
+                }
+                if sort == high(want) {
+                    let more: u64 = rd(k, pc + 1)
+                    if more == 0 {
+                        let v: u64 = rd(h, low(rd(h, low(o) + 1)) + rc(i))
+                        wr(s, fp + ra(i), v)
+                        pc += 2
+                        continue
+                    }
+                    if high(more) == vm.epoch {
+                        if low(more) == 0 {
+                            wr(s, fp + ra(i), BITS_UNDEFINED)
+                        } else if low(more) < THROUGH_ACCESSOR {
+                            let v: u64 = rd(h, low(rd(h, low(more) + 1)) + rc(i))
+                            wr(s, fp + ra(i), v)
+                        } else {
+                            vm.pc = pc + 2
+                            let a: u32 = vm.cached_accessor(o, more, rc(i))
+                            try vm->enter_getter(mut host, a, o, ra(i))
+                            fp = vm.fp
+                            pc = vm.pc
+                            continue
+                        }
+                        pc += 2
+                        continue
+                    }
+                }
+                vm.pc = pc
+                let v: Value = try vm->load_named(mut host, Value{ bits: o }, pc)
+                wr(s, fp + ra(i), v.bits)
+                pc += 2
+            }
+            OP_SET, OP_DEFINE => {
+                let o: u64 = rd(s, fp + rb(i))
+                let v: u64 = rd(s, fp + ra(i))
+                if (o >> 48) == TAG_OBJECT {
+                    let c: u32 = low(o)
+                    let w: u64 = rd(h, c)
+                    if high(w) == high(rd(k, pc)) {
+                        let more: u64 = rd(k, pc + 1)
+                        if more == 0 {
+                            wr(h, low(rd(h, c + 1)) + rc(i), v)
+                            pc += 2
+                            continue
+                        }
+                        if high(more) == vm.epoch && low(more) >= THROUGH_ACCESSOR {
+                            vm.pc = pc + 2
+                            let a: u32 = vm.cached_accessor(o, more, rc(i))
+                            let atom: u32 = low(rd(k, pc))
+                            try vm->enter_setter(mut host, a, o, v, atom, rx(i) != 0)
+                            fp = vm.fp
+                            pc = vm.pc
+                            continue
+                        }
+                        if (
+                            high(more) == vm.epoch
+                            && (w & (O_NOT_EXTENSIBLE | O_PROTOTYPE | O_EXOTIC)) == 0
+                        ) {
+                            let slots: u32 = low(rd(h, c + 1))
+                            let size: u32 = low(w >> 16) & 0xFF
+                            let room: u32
+                            if slots == 0 {
+                                room = 0
+                            } else if slots -% c < size {
+                                room = c + size - slots
+                            } else {
+                                room = high(rd(h, slots - 1))
+                            }
+                            if rc(i) < room {
+                                wr(h, slots + rc(i), v)
+                                wr(h, c, (w & 0xFFFF_FFFF) | (u64(low(more)) << 32))
+                                pc += 2
+                                continue
+                            }
+                        }
+                    }
+                }
+                vm.pc = pc
+                if u8.wrap(i) == OP_SET {
+                    try vm->store_named(
+                        mut host,
+                        Value{ bits: o },
+                        pc,
+                        Value{ bits: v },
+                        rx(i) != 0,
+                    )
+                } else {
+                    try vm->define_named(mut host, Value{ bits: o }, pc, Value{ bits: v })
+                }
+                pc += 2
+            }
+            OP_GET_INDEX => {
+                let o: u64 = rd(s, fp + rb(i))
+                let key: u64 = rd(s, fp + rc(i))
+                if (o >> 48) == TAG_OBJECT && (key >> 48) == TAG_INT {
+                    let c: u32 = low(o)
+                    let e: u32 = high(rd(h, c + 1))
+                    if (rd(h, c) & O_EXOTIC) == 0 && e != 0 {
+                        let w: u64 = rd(h, e)
+                        if kind_of(w) == T_VALUES && low(key) < high(w) {
+                            let v: u64 = rd(h, e + 1 + low(key))
+                            if v != BITS_HOLE {
+                                wr(s, fp + ra(i), v)
+                                continue
+                            }
+                        }
+                    }
+                }
+                vm.pc = pc
+                let v: Value = try vm->load_index(mut host, Value{ bits: o }, Value{ bits: key })
+                wr(s, fp + ra(i), v.bits)
+            }
+            OP_SET_INDEX => {
+                let o: u64 = rd(s, fp + rb(i))
+                let key: u64 = rd(s, fp + rc(i))
+                let v: u64 = rd(s, fp + ra(i))
+                if (o >> 48) == TAG_OBJECT && (key >> 48) == TAG_INT {
+                    let c: u32 = low(o)
+                    let e: u32 = high(rd(h, c + 1))
+                    if (rd(h, c) & (O_EXOTIC | O_FROZEN)) == 0 && e != 0 {
+                        let w: u64 = rd(h, e)
+                        if kind_of(w) == T_VALUES && low(key) < high(w) {
+                            if rd(h, e + 1 + low(key)) != BITS_HOLE {
+                                wr(h, e + 1 + low(key), v)
+                                continue
+                            }
+                        }
+                    }
+                }
+                vm.pc = pc
+                try vm->store_index(
+                    mut host,
+                    Value{ bits: o },
+                    Value{ bits: key },
+                    Value{ bits: v },
+                    (rx(i) & 1) != 0,
+                )
+            }
+            OP_NEW_OBJECT => {
+                let c: u32 = vm->new_object(vm.object_shape, 4)
+                wr(s, fp + ra(i), BITS_OBJECT | u64(c))
+            }
+            OP_OBJECT => {
+                let count: u32 = rc(i)
+                var shape: u32 = low(rd(k, pc))
+                if shape == 0 {
+                    shape = vm->literal_shape(pc, count)
+                }
+                let c: u32 = vm->new_object(shape, count)
+                let from: u32 = fp + rb(i)
+                for n in 0..<count {
+                    wr(h, c + 2 + n, rd(s, from + n))
+                }
+                wr(s, fp + ra(i), BITS_OBJECT | u64(c))
+                pc += 1 + (count + 1) / 2
+            }
+            OP_NEW_ARRAY => {
+                let count: u32 = rc(i)
+                let c: u32 = vm->new_array(count, count)
+                let to: u32 = high(rd(h, c + 1)) + 1
+                let from: u32 = fp + rb(i)
+                for n in 0..<count {
+                    wr(h, to + n, rd(s, from + n))
+                }
+                if rx(i) != 0 {
+                    vm->note_hole(c, 0)
+                    if rd(h, to) != BITS_HOLE {
+                        vm->pass_hole(c)
+                    }
+                }
+                wr(s, fp + ra(i), BITS_OBJECT | u64(c))
+            }
+            OP_CLOSURE => {
+                let me: u32 = low(rd(s, fp))
+                let code: u64 = rd(h, me + 2)
+                let u: u32 = high(rd(h, low(code) + 2))
+                let f: u32 = rc(i) | (rx(i) << 16)
+                var info: u32 = vm.files[usize(u)].infos[usize(f)]
+                if info == 0 {
+                    info = vm->info_of(u, f)
+                }
+                let home: u32
+                if (low(rd(h, info + 2)) & FN_ARROW) != 0 {
+                    // `super` in an arrow is that of the function around it.
+                    home = low(rd(h, me + 3))
+                } else {
+                    home = 0
+                }
+                let c: u32 = vm->new_closure(info, vm.scope_in(fp, rb(i)), home)
+                wr(s, fp + ra(i), BITS_OBJECT | u64(c))
+            }
+            OP_CALL => {
+                if vm.loops == 0 {
+                    vm.pc = pc
+                    try vm->look_up(mut host)
+                }
+                vm.loops -%= 1
+                let at: u32 = fp + rb(i) + FRAME_HEAD
+                let count: u32 = rc(i)
+                let f: u64 = rd(s, at)
+                if (f >> 48) == TAG_OBJECT {
+                    let c: u32 = low(f)
+                    let w: u64 = rd(h, c)
+                    if kind_of(w) == T_FUNCTION {
+                        let sizes: u64 = rd(h, low(rd(h, c + 2)) + 1)
+                        let end: u32 = at + (high(sizes) & 0xFFFF)
+                        if low(sizes) != 0 && end + 256 < vm.stack_soft {
+                            for n in count..<low(sizes >> 48) {
+                                wr(s, at + 2 + n, BITS_UNDEFINED)
+                            }
+                            wr(s, at - 4, BITS_UNDEFINED)
+                            wr(s, at - 3, pair(pc, ra(i)))
+                            wr(s, at - 2, pair(fp, vm.sp))
+                            wr(s, at - 1, u64(count))
+                            fp = at
+                            pc = low(sizes)
+                            vm.fp = at
+                            vm.sp = end
+                            continue
+                        }
+                        vm.pc = pc
+                        try vm->enter(mut host, at, count, 0, ra(i))
+                        fp = vm.fp
+                        pc = vm.pc
+                        continue
+                    }
+                    if kind_of(w) == T_NATIVE {
+                        vm.pc = pc
+                        let v: Value = try vm->call_native(mut host, c, at, count, false)
+                        wr(s, fp + ra(i), v.bits)
+                        continue
+                    }
+                    if kind_of(w) == T_BOUND {
+                        vm.pc = pc
+                        let n: u32 = try vm->unbind(at, at, count)
+                        let target: u32 = low(rd(s, at))
+                        if kind_of(rd(h, target)) == T_FUNCTION {
+                            try vm->enter(mut host, at, n, 0, ra(i))
+                            fp = vm.fp
+                            pc = vm.pc
+                            continue
+                        }
+                        let v: Value = try vm->call_other(mut host, at, n, false)
+                        wr(s, fp + ra(i), v.bits)
+                        continue
+                    }
+                }
+                vm.pc = pc
+                let v: Value = try vm->call_other(mut host, at, count, false)
+                wr(s, fp + ra(i), v.bits)
+            }
+            OP_NEW => {
+                let at: u32 = fp + rb(i) + FRAME_HEAD
+                let count: u32 = rc(i)
+                let f: u64 = rd(s, at)
+                if rx(i) != 0 {
+                    // `super(…)`: the class that `new` is for.
+                    if (rd(s, at + 1) >> 48) != TAG_OBJECT {
+                        vm.pc = pc
+                        return vm->throw_damaged()
+                    }
+                    wr(s, at - 4, rd(s, at + 1))
+                } else {
+                    wr(s, at - 4, f)
+                }
+                vm.pc = pc
+                if (f >> 48) == TAG_OBJECT {
+                    let w: u64 = rd(h, low(f))
+                    if kind_of(w) == T_FUNCTION && (w & O_CONSTRUCTOR) != 0 {
+                        try vm->enter(mut host, at, count, FR_CONSTRUCT, ra(i))
+                        fp = vm.fp
+                        pc = vm.pc
+                        continue
+                    }
+                }
+                let v: Value = try vm->call_other(mut host, at, count, true)
+                wr(s, fp + ra(i), v.bits)
+            }
+            OP_RETURN, OP_RETURN_UNDEFINED => {
+                var v: u64 = BITS_UNDEFINED
+                if u8.wrap(i) == OP_RETURN {
+                    v = rd(s, fp + ra(i))
+                }
+                let flags: u64 = rd(s, fp - 1)
+                if high(flags) != 0 {
+                    if (flags & FR_CONSTRUCT) != 0 {
+                        if (v >> 48) != TAG_OBJECT {
+                            v = rd(s, fp + 1)
+                        }
+                        vm->learn_instance(fp, v)
+                    }
+                    if (flags & FR_ENTRY) != 0 {
+                        return Value{ bits: v }
+                    }
+                }
+                let back: u64 = rd(s, fp - 3)
+                let caller: u64 = rd(s, fp - 2)
+                fp = low(caller)
+                pc = low(back)
+                wr(s, fp + high(back), v)
+                vm.fp = fp
+                vm.sp = high(caller)
+            }
+            OP_THROW => {
+                vm.pc = pc
+                vm.exception = Value{ bits: rd(s, fp + ra(i)) }
+                if rx(i) == 0 {
+                    vm->note_throw()
+                }
+                return Thrown.Exception
+            }
+            OP_NEXT => {
+                // An array whose iterator does what it always did has its next index there.
+                let list: u64 = rd(s, fp + rb(i))
+                let next: u64 = rd(s, fp + rb(i) + 1)
+                if (next >> 48) == TAG_INT {
+                    let c: u32 = low(list)
+                    if low(next) >= low(rd(h, c + 2)) {
+                        wr(s, fp + rb(i) + 2, BITS_TRUE)
+                        pc = pc -% 1 +% low(rd(k, pc))
+                        continue
+                    }
+                    wr(s, fp + rb(i) + 1, next + 1)
+                    let e: u32 = high(rd(h, c + 1))
+                    if e != 0 && kind_of(rd(h, e)) == T_VALUES && low(next) < high(rd(h, e)) {
+                        let v: u64 = rd(h, e + 1 + low(next))
+                        if v != BITS_HOLE {
+                            wr(s, fp + ra(i), v)
+                            pc += 1
+                            continue
+                        }
+                    }
+                    vm.pc = pc
+                    let v: Value = try vm->load_index(
+                        mut host,
+                        Value{ bits: list },
+                        Value{ bits: next },
+                    )
+                    wr(s, fp + ra(i), v.bits)
+                    pc += 1
+                    continue
+                }
+                vm.pc = pc
+                let v: Value = try vm->next_value(mut host, fp + rb(i))
+                if rd(s, fp + rb(i) + 2) == BITS_TRUE {
+                    pc = pc -% 1 +% low(rd(k, pc))
+                } else {
+                    wr(s, fp + ra(i), v.bits)
+                    pc += 1
+                }
+            }
+            OP_NEXT_NAME => {
+                // While the object has the shape its names were taken from, it has them all.
+                let at: u32 = fp + rb(i)
+                let cell: u32 = low(rd(s, at))
+                let o: u64 = rd(s, at + 1)
+                let next: u32 = low(rd(s, at + 2))
+                if (
+                    (o >> 48) == TAG_OBJECT
+                    && rd(h, cell + 1) == (BITS_CELL | (rd(h, low(o)) >> 32))
+                ) {
+                    if next > high(rd(h, cell)) {
+                        pc = pc -% 1 +% low(rd(k, pc))
+                        continue
+                    }
+                    wr(s, fp + ra(i), rd(h, cell + next))
+                    wr(s, at + 2, BITS_INT | u64(next + 1))
+                    pc += 1
+                    continue
+                }
+                vm.pc = pc
+                try vm->operate(mut host, i)
+                pc = vm.pc
+            }
+            OP_START_GENERATOR, OP_START_ASYNC, OP_AWAIT, OP_YIELD, OP_END_ASYNC, OP_RETURN_NEW => {
+                vm.pc = pc
+                if try vm->suspend(mut host, i) {
+                    return vm.result
+                }
+                fp = vm.fp
+                pc = vm.pc
+            }
+            _ => {
+                vm.pc = pc
+                try vm->operate(mut host, i)
+                fp = vm.fp
+                pc = vm.pc
+            }
+        }
+    }
+}
+
+// The scope that a register names; 0: the one the function was made in.
+fn (vm: Vm).scope_in(fp: u32, register: u32) u32 {
+    let s: Ptr<u64> = base_of_words(vm.stack.words)
+    if register == 0 {
+        return high(vm.w(low(rd(s, fp)) + 2))
+    }
+    return low(rd(s, fp + register))
+}

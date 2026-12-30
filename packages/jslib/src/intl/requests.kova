@@ -1,0 +1,191 @@
+import jsvm
+import jslib::builtins
+import std
+import text::date
+import text::intl
+
+// Formatters are costly to make, and scripts make the same ones over and over: the realm keeps the
+// last ones, by what was asked for. A request is text: a letter for the class, the locales, and
+// each option on a line.
+
+const NUMBERS: String = "N"
+
+const PLURALS: String = "P"
+
+const RELATIVE_TIMES: String = "R"
+
+const LISTS: String = "L"
+
+const NAMES: String = "D"
+
+// Dates have a letter for each way to choose fields when the options have none: of the constructor,
+// and of `toLocaleString`, `toLocaleDateString` and `toLocaleTimeString`.
+const DATES: String = "A"
+
+const DATES_ALL: String = "B"
+
+const DATES_ONLY: String = "C"
+
+const TIMES_ONLY: String = "E"
+
+const ORDERS: String = "O"
+
+const SEGMENTS: String = "S"
+
+// The request of a collator without locales and options.
+const PLAIN_ORDER: String = "O\n"
+
+// How many formatters a realm keeps.
+const KEPT: usize = 48
+
+fn request_text(kind: String, locales: []String, options: String) String {
+    return "${kind}${locales.join(",")}\n${options}"
+}
+
+// Adds an option to those of a request.
+fn push_option(options: mut String, name: String, value: String) {
+    options->append(name)
+    options->push('=')
+    options->append(value)
+    options->push('\n')
+}
+
+fn read_request(request: String) intl::Options {
+    var out: intl::Options = intl::Options.new()
+    for i, line in request.split("\n") {
+        let halves: ?std::Cut = line.cut("=")
+        if i > 0 && halves != null {
+            out->set(halves.before, halves.after)
+        }
+    }
+    return out
+}
+
+fn new_formatter(vm: mut Vm, request: String) jsvm::Formatter!intl::IntlError {
+    let options: intl::Options = read_request(request)
+    var locales = List<String>.new()
+    let head: ?std::Cut = request.cut("\n")
+    if head != null && head.before.len() > 1 {
+        for tag in head.before[1..].split(",") {
+            locales->push(tag.clone())
+        }
+    }
+    // A realm has its own default.
+    locales->push(vm.library.locale.clone())
+    match request[0..<1] {
+        PLURALS => {
+            return jsvm::Formatter.Plural{ plural: try intl::PluralRules.new(locales, options) }
+        }
+        RELATIVE_TIMES => {
+            let relative: intl::RelativeTimeFormat = try intl::RelativeTimeFormat.new(
+                locales,
+                options,
+            )
+            return jsvm::Formatter.Relative{ relative: own relative }
+        }
+        LISTS => return jsvm::Formatter.Lists{ list: try intl::ListFormat.new(locales, options) }
+        NAMES => return jsvm::Formatter.Names{ names: try intl::DisplayNames.new(locales, options) }
+        ORDERS => {
+            return jsvm::Formatter.Orders{ collator: try intl::Collator.new(locales, options) }
+        }
+        SEGMENTS => {
+            return jsvm::Formatter.Segments{ segmenter: try intl::Segmenter.new(locales, options) }
+        }
+        NUMBERS => {
+            return jsvm::Formatter.Number{ number: try intl::NumberFormat.new(locales, options) }
+        }
+        _ => return try new_date_formatter(mut vm, request[0..<1], locales, options)
+    }
+}
+
+fn new_date_formatter(
+    vm: mut Vm,
+    letter: String,
+    locales: []String,
+    options: intl::Options,
+) jsvm::Formatter!intl::IntlError {
+    var defaults = intl::DateDefaults.Date
+    match letter {
+        DATES_ALL => defaults = intl::DateDefaults.All
+        DATES_ONLY => defaults = intl::DateDefaults.DateOnly
+        TIMES_ONLY => defaults = intl::DateDefaults.TimeOnly
+        _ => {}
+    }
+    let here_at: usize = builtins::local_zone(mut vm)
+    let here: date::Zone = vm.library.zones[here_at].zone.clone()
+    // The options may name the realm's own zone, which isn't among those needed beside it.
+    var zones = List<date::Zone>.from([here.clone()])
+    for name in intl::needed_zones(locales, options, here.id) {
+        let place: ?usize = builtins::zone_named(mut vm, name)
+        if place != null {
+            zones->push(vm.library.zones[place].zone.clone())
+        }
+    }
+    let dates: intl::DateTimeFormat = try intl::DateTimeFormat.new(
+        locales,
+        options,
+        defaults,
+        here,
+        zones,
+    )
+    return jsvm::Formatter.Dates{ dates: own dates }
+}
+
+// The place of the formatter for a request, made if the realm doesn't have it.
+fn formatter_for(vm: mut Vm, request: String) usize!Thrown {
+    for i, kept in vm.library.formatters {
+        if kept.request == request {
+            return i
+        }
+    }
+    let made: jsvm::Formatter!intl::IntlError = new_formatter(mut vm, request)
+    if made.error != null {
+        return thrown(mut vm, made.error)
+    }
+    vm.library.formatter_serial += 1
+    let serial: i32 = vm.library.formatter_serial
+    let kept = jsvm::KeptFormatter{ serial: serial, request: request.clone(), formatter: own made }
+    if vm.library.formatters.len() < KEPT {
+        vm.library.formatters->push(own kept)
+        return vm.library.formatters.len() - 1
+    }
+    let place: usize = usize(serial) % KEPT
+    vm.library.formatters[place] = own kept
+    return place
+}
+
+// An object of Intl with a formatter.
+fn with_formatter(vm: mut Vm, proto: Value, class: u8, request: String) Value!Thrown {
+    let place: usize = try formatter_for(mut vm, request)
+    let serial: Value = jsvm::Value.int(vm.library.formatters[place].serial)
+    let text: Value = vm->string(request)
+    // The last is for the function that the getter `format` gives.
+    return builtins::with_values(
+        mut vm,
+        proto,
+        class,
+        [text, jsvm::Value.count(place), serial, jsvm::UNDEFINED],
+    )
+}
+
+// The place of an object's formatter; it is made again when others took its place.
+fn formatter_of(vm: mut Vm, o: Value) usize!Thrown {
+    let place: usize = usize(vm.internal(o, 1).as_int())
+    if place < vm.library.formatters.len() {
+        if vm.library.formatters[place].serial == vm.internal(o, 2).as_int() {
+            return place
+        }
+    }
+    let request: String = vm.text(vm.internal(o, 0))
+    let new_place: usize = try formatter_for(mut vm, request)
+    vm->set_internal(o, 1, jsvm::Value.count(new_place))
+    vm->set_internal(o, 2, jsvm::Value.int(vm.library.formatters[new_place].serial))
+    return new_place
+}
+
+fn thrown(vm: mut Vm, e: intl::IntlError) Thrown {
+    if e.is_type_error {
+        return vm->throw_type(e.message)
+    }
+    return vm->throw_range(e.message)
+}

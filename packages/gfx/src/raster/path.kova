@@ -1,0 +1,719 @@
+// Paths: lines and curves, and the shapes made of them.
+
+import std
+import std::math
+
+pub struct Point implements std::Equality {
+    pub x: f32,
+    pub y: f32,
+}
+
+// Maps (x, y) to (a x + c y + e, b x + d y + f), as CSS writes matrices.
+pub struct Matrix implements std::Equality {
+    pub a: f32 = 1.0,
+    pub b: f32 = 0.0,
+    pub c: f32 = 0.0,
+    pub d: f32 = 1.0,
+    pub e: f32 = 0.0,
+    pub f: f32 = 0.0,
+}
+
+pub struct Rect implements std::Equality {
+    pub left: f32,
+    pub top: f32,
+    pub right: f32,
+    pub bottom: f32,
+}
+
+// A rectangle with elliptic corners: the radii along x and y of the corners from the top left
+// clockwise.
+pub struct RoundRect implements std::Equality {
+    pub rect: Rect,
+    pub x: [4]f32,
+    pub y: [4]f32,
+}
+
+pub enum Verb implements std::Equality {
+    Move,
+    Line,
+    // One control point.
+    Quad,
+    // One control point and a weight: arcs of ellipses.
+    Conic,
+    // Two control points.
+    Cubic,
+    Close,
+}
+
+pub struct Path {
+    pub verbs: List<Verb>,
+    pub points: List<Point>,
+    // The weights of the conics, in order.
+    pub weights: List<f32>,
+    // How many verbs the round shape has that was added first. While there are no others the path
+    // is known to be convex, though the rounding of its points may bend it inwards somewhere.
+    shape: usize,
+}
+
+// The weight of a quarter of a circle.
+const QUARTER: f32 = 0.70710677
+
+// Leaves everything where it is.
+pub const IDENTITY: Matrix = Matrix{ a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: 0.0, f: 0.0 }
+
+pub fn (m: Matrix).apply(p: Point) Point {
+    return Point{ x: m.a * p.x + m.c * p.y + m.e, y: m.b * p.x + m.d * p.y + m.f }
+}
+
+// First `m`, then `after`. Rounded as Skia rounds it, on which hard edges through the middles of px
+// depend.
+pub fn (m: Matrix).then(after: Matrix) Matrix {
+    return Matrix{
+        a: products(after.a, m.a, after.c, m.b),
+        b: products(after.b, m.a, after.d, m.b),
+        c: products(after.a, m.c, after.c, m.d),
+        d: products(after.b, m.c, after.d, m.d),
+        e: products(after.a, m.e, after.c, m.f) + after.e,
+        f: products(after.b, m.e, after.d, m.f) + after.f,
+    }
+}
+
+fn products(a: f32, b: f32, p: f32, q: f32) f32 {
+    return f32(f64(a) * f64(b) + f64(p) * f64(q))
+}
+
+pub fn Matrix.translation(x: f32, y: f32) Matrix {
+    return Matrix{ e: x, f: y, .. }
+}
+
+pub fn Matrix.scaling(x: f32, y: f32) Matrix {
+    return Matrix{ a: x, d: y, .. }
+}
+
+// Null when the matrix flattens the plane.
+pub fn (m: Matrix).inverse() ?Matrix {
+    let det: f64 = f64(m.a) * f64(m.d) - f64(m.b) * f64(m.c)
+    if det == 0.0 || !math::is_finite(det) {
+        return null
+    }
+    let k: f64 = 1.0 / det
+    return Matrix{
+        a: f32(f64(m.d) * k),
+        b: f32(-f64(m.b) * k),
+        c: f32(-f64(m.c) * k),
+        d: f32(f64(m.a) * k),
+        e: f32((f64(m.c) * f64(m.f) - f64(m.d) * f64(m.e)) * k),
+        f: f32((f64(m.b) * f64(m.e) - f64(m.a) * f64(m.f)) * k),
+    }
+}
+
+// Whether rectangles stay rectangles with upright sides.
+pub fn (m: Matrix).keeps_rects() bool {
+    return (m.b == 0.0 && m.c == 0.0) || (m.a == 0.0 && m.d == 0.0)
+}
+
+// The same, and then on by whole px.
+pub fn (m: Matrix).moved(x: i32, y: i32) Matrix {
+    var out: Matrix = m
+    out.e += f32(x)
+    out.f += f32(y)
+    return out
+}
+
+pub fn (m: Matrix).is_translation() bool {
+    return m.a == 1.0 && m.b == 0.0 && m.c == 0.0 && m.d == 1.0
+}
+
+// Whether no edge is more than an eighth from the other's.
+pub fn (r: Rect).is_near(other: Rect) bool {
+    return (
+        math::abs(r.left - other.left) < 0.125
+        && math::abs(r.top - other.top) < 0.125
+        && math::abs(r.right - other.right) < 0.125
+        && math::abs(r.bottom - other.bottom) < 0.125
+    )
+}
+
+pub fn (r: Rect).is_empty() bool {
+    return !(r.left < r.right && r.top < r.bottom)
+}
+
+pub fn (r: Rect).intersect(o: Rect) Rect {
+    return Rect{
+        left: math::max(r.left, o.left),
+        top: math::max(r.top, o.top),
+        right: math::min(r.right, o.right),
+        bottom: math::min(r.bottom, o.bottom),
+    }
+}
+
+pub fn (r: Rect).outset(x: f32, y: f32) Rect {
+    return Rect{ left: r.left - x, top: r.top - y, right: r.right + x, bottom: r.bottom + y }
+}
+
+// The box around the rectangle's image.
+pub fn (r: Rect).mapped(m: Matrix) Rect {
+    let p: Point = m.apply(Point{ x: r.left, y: r.top })
+    let q: Point = m.apply(Point{ x: r.right, y: r.top })
+    let s: Point = m.apply(Point{ x: r.right, y: r.bottom })
+    let t: Point = m.apply(Point{ x: r.left, y: r.bottom })
+    return Rect{
+        left: math::min(math::min(p.x, q.x), math::min(s.x, t.x)),
+        top: math::min(math::min(p.y, q.y), math::min(s.y, t.y)),
+        right: math::max(math::max(p.x, q.x), math::max(s.x, t.x)),
+        bottom: math::max(math::max(p.y, q.y), math::max(s.y, t.y)),
+    }
+}
+
+pub fn RoundRect.plain(rect: Rect) RoundRect {
+    return RoundRect{ rect: rect, x: [0.0, 0.0, 0.0, 0.0], y: [0.0, 0.0, 0.0, 0.0] }
+}
+
+// A rectangle whose corners all have one radius.
+pub fn RoundRect.even(rect: Rect, radius: f32) RoundRect {
+    let r = RoundRect{
+        rect: rect,
+        x: [radius, radius, radius, radius],
+        y: [radius, radius, radius, radius],
+    }
+    return r.fitted()
+}
+
+pub fn (r: RoundRect).is_plain() bool {
+    for i in 0..<4 {
+        if r.x[i] > 0.0 && r.y[i] > 0.0 {
+            return false
+        }
+    }
+    return true
+}
+
+// Radii that don't fit are all made smaller by one factor, as CSS and Skia do.
+pub fn (r: RoundRect).fitted() RoundRect {
+    let width: f32 = r.rect.right - r.rect.left
+    let height: f32 = r.rect.bottom - r.rect.top
+    var k: f32 = 1.0
+    k = fit(k, r.x[0] + r.x[1], width)
+    k = fit(k, r.x[2] + r.x[3], width)
+    k = fit(k, r.y[1] + r.y[2], height)
+    k = fit(k, r.y[3] + r.y[0], height)
+    var out: RoundRect = r
+    for i in 0..<4 {
+        out.x[i] = r.x[i] * k
+        out.y[i] = r.y[i] * k
+        if out.x[i] <= 0.0 || out.y[i] <= 0.0 {
+            out.x[i] = 0.0
+            out.y[i] = 0.0
+        }
+    }
+    return out
+}
+
+// Radii that don't fit made smaller in Skia's way, with more digits and so that no two on a side
+// overlap by a hair.
+fn (r: RoundRect).held_apart() RoundRect {
+    let width: f64 = f64(r.rect.right) - f64(r.rect.left)
+    let height: f64 = f64(r.rect.bottom) - f64(r.rect.top)
+    var k: f64 = 1.0
+    k = fit_finely(k, r.x[0], r.x[1], width)
+    k = fit_finely(k, r.y[1], r.y[2], height)
+    k = fit_finely(k, r.x[2], r.x[3], width)
+    k = fit_finely(k, r.y[3], r.y[0], height)
+    if k >= 1.0 {
+        return r
+    }
+    var out: RoundRect = r
+    for i in 0..<4 {
+        out.x[i] = f32(f64(r.x[i]) * k)
+        out.y[i] = f32(f64(r.y[i]) * k)
+    }
+    let top: [2]f32 = no_longer_than(out.x[0], out.x[1], width)
+    let right: [2]f32 = no_longer_than(out.y[1], out.y[2], height)
+    let bottom: [2]f32 = no_longer_than(out.x[2], out.x[3], width)
+    let left: [2]f32 = no_longer_than(out.y[3], out.y[0], height)
+    out.x = [top[0], top[1], bottom[0], bottom[1]]
+    out.y = [left[1], right[0], right[1], left[0]]
+    return out
+}
+
+fn fit_finely(k: f64, a: f32, b: f32, side: f64) f64 {
+    let sum: f64 = f64(a) + f64(b)
+    if sum > side {
+        return math::min(k, side / sum)
+    }
+    return k
+}
+
+// Two radii on a side; the larger gives way.
+fn no_longer_than(a: f32, b: f32, side: f64) [2]f32 {
+    if f64(a + b) <= side {
+        return [a, b]
+    }
+    let less: f32 = math::min(a, b)
+    var more: f32 = f32(side - f64(less))
+    for f64(more + less) > side && more > 0.0 {
+        more = f32.from_bits(f32.to_bits(more) - 1)
+    }
+    if a > b {
+        return [more, less]
+    }
+    return [less, more]
+}
+
+fn fit(k: f32, sum: f32, side: f32) f32 {
+    if sum > side && sum > 0.0 {
+        return math::min(k, side / sum)
+    }
+    return k
+}
+
+// The rounded rectangle whose sides lie `by` further in, with corners that keep their centres.
+pub fn (r: RoundRect).inset(top: f32, right: f32, bottom: f32, left: f32) RoundRect {
+    var out: RoundRect = r
+    out.rect = Rect{
+        left: r.rect.left + left,
+        top: r.rect.top + top,
+        right: r.rect.right - right,
+        bottom: r.rect.bottom - bottom,
+    }
+    let across: [4]f32 = [left, right, right, left]
+    let down: [4]f32 = [top, top, bottom, bottom]
+    for i in 0..<4 {
+        out.x[i] = math::max(r.x[i] - across[i], 0.0)
+        out.y[i] = math::max(r.y[i] - down[i], 0.0)
+        if out.x[i] == 0.0 || out.y[i] == 0.0 {
+            out.x[i] = 0.0
+            out.y[i] = 0.0
+        }
+    }
+    return out
+}
+
+pub fn Path.new() Path {
+    return Path{
+        verbs: List<Verb>.new(),
+        points: List<Point>.new(),
+        weights: List<f32>.new(),
+        shape: 0,
+    }
+}
+
+pub fn (p: mut Path)->clear() {
+    p.verbs->clear()
+    p.points->clear()
+    p.weights->clear()
+    p.shape = 0
+}
+
+pub fn (p: Path).is_empty() bool {
+    return p.verbs.len() == 0
+}
+
+pub fn (p: mut Path)->move_to(x: f32, y: f32) {
+    p.verbs->push(Verb.Move)
+    p.points->push(Point{ x: x, y: y })
+}
+
+pub fn (p: mut Path)->line_to(x: f32, y: f32) {
+    p->begin(x, y)
+    p.verbs->push(Verb.Line)
+    p.points->push(Point{ x: x, y: y })
+}
+
+pub fn (p: mut Path)->quad_to(x1: f32, y1: f32, x: f32, y: f32) {
+    p->begin(x1, y1)
+    p.verbs->push(Verb.Quad)
+    p.points->push(Point{ x: x1, y: y1 })
+    p.points->push(Point{ x: x, y: y })
+}
+
+pub fn (p: mut Path)->conic_to(x1: f32, y1: f32, x: f32, y: f32, weight: f32) {
+    p->begin(x1, y1)
+    p.verbs->push(Verb.Conic)
+    p.points->push(Point{ x: x1, y: y1 })
+    p.points->push(Point{ x: x, y: y })
+    p.weights->push(weight)
+}
+
+pub fn (p: mut Path)->cubic_to(x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
+    p->begin(x1, y1)
+    p.verbs->push(Verb.Cubic)
+    p.points->push(Point{ x: x1, y: y1 })
+    p.points->push(Point{ x: x2, y: y2 })
+    p.points->push(Point{ x: x, y: y })
+}
+
+pub fn (p: mut Path)->close() {
+    if p.verbs.len() > 0 && p.verbs[p.verbs.len() - 1] != Verb.Close {
+        p.verbs->push(Verb.Close)
+    }
+}
+
+// Curves start where the last contour started when it was closed, or at their first point when
+// there is none.
+fn (p: mut Path)->begin(x: f32, y: f32) {
+    if p.verbs.len() == 0 {
+        p->move_to(x, y)
+    } else if p.verbs[p.verbs.len() - 1] == Verb.Close {
+        let start: Point = p.contour_start()
+        p->move_to(start.x, start.y)
+    }
+}
+
+fn (p: Path).contour_start() Point {
+    var at: usize = p.points.len()
+    for v in p.verbs.reversed() {
+        match v {
+            Verb.Move => return p.points[at - 1]
+            Verb.Line => at -= 1
+            Verb.Quad => at -= 2
+            Verb.Conic => at -= 2
+            Verb.Cubic => at -= 3
+            Verb.Close => {}
+        }
+    }
+    return Point{ x: 0.0, y: 0.0 }
+}
+
+pub fn (p: Path).last_point() ?Point {
+    if p.verbs.len() == 0 {
+        return null
+    }
+    if p.verbs[p.verbs.len() - 1] == Verb.Close {
+        return p.contour_start()
+    }
+    return p.points[p.points.len() - 1]
+}
+
+pub fn (p: mut Path)->add_rect(r: Rect) {
+    p->move_to(r.left, r.top)
+    p->line_to(r.right, r.top)
+    p->line_to(r.right, r.bottom)
+    p->line_to(r.left, r.bottom)
+    p->close()
+}
+
+pub fn (p: mut Path)->add_round_rect(shape: RoundRect) {
+    if shape.is_plain() {
+        p->add_rect(shape.rect)
+        return
+    }
+    let first: bool = p.verbs.len() == 0
+    let r: RoundRect = shape.held_apart()
+    let left: f32 = r.rect.left
+    let top: f32 = r.rect.top
+    let right: f32 = r.rect.right
+    let bottom: f32 = r.rect.bottom
+    // Blink begins after the first corner, which shows in dashes.
+    p->move_to(left + r.x[0], top)
+    p->line_to(right - r.x[1], top)
+    p->corner(right, top, right, top + r.y[1], r.x[1])
+    p->line_to(right, bottom - r.y[2])
+    p->corner(right, bottom, right - r.x[2], bottom, r.x[2])
+    p->line_to(left + r.x[3], bottom)
+    p->corner(left, bottom, left, bottom - r.y[3], r.x[3])
+    p->line_to(left, top + r.y[0])
+    p->corner(left, top, left + r.x[0], top, r.x[0])
+    p->close()
+    if first {
+        p.shape = p.verbs.len()
+    }
+}
+
+fn (p: mut Path)->corner(x1: f32, y1: f32, x: f32, y: f32, radius: f32) {
+    if radius > 0.0 {
+        p->conic_to(x1, y1, x, y, QUARTER)
+    }
+}
+
+pub fn (p: mut Path)->add_ellipse(cx: f32, cy: f32, rx: f32, ry: f32) {
+    let first: bool = p.verbs.len() == 0
+    p->move_to(cx + rx, cy)
+    p->conic_to(cx + rx, cy + ry, cx, cy + ry, QUARTER)
+    p->conic_to(cx - rx, cy + ry, cx - rx, cy, QUARTER)
+    p->conic_to(cx - rx, cy - ry, cx, cy - ry, QUARTER)
+    p->conic_to(cx + rx, cy - ry, cx + rx, cy, QUARTER)
+    p->close()
+    if first {
+        p.shape = p.verbs.len()
+    }
+}
+
+// Adds another path, moved by `m`.
+pub fn (p: mut Path)->add_path(other: Path, m: Matrix) {
+    if p.verbs.len() == 0 && m.b == 0.0 && m.c == 0.0 {
+        p.shape = other.shape
+    }
+    for v in other.verbs {
+        p.verbs->push(v)
+    }
+    for q in other.points {
+        p.points->push(m.apply(q))
+    }
+    for w in other.weights {
+        p.weights->push(w)
+    }
+}
+
+// Every contour drawn the other way round.
+pub fn (p: Path).reversed() Path {
+    var out = Path.new()
+    var at: usize = p.points.len()
+    var weight: usize = p.weights.len()
+    var starts: bool = true
+    var closes: bool = false
+    for v in p.verbs.reversed() {
+        if v == Verb.Close {
+            closes = true
+            continue
+        }
+        if starts && at > 0 {
+            out->move_to(p.points[at - 1].x, p.points[at - 1].y)
+            starts = false
+        }
+        let taken: usize
+        match v {
+            Verb.Move, Verb.Line => taken = 1
+            Verb.Quad, Verb.Conic => taken = 2
+            Verb.Cubic => taken = 3
+            Verb.Close => taken = 0
+        }
+        if taken >= at {
+            // The first point of all.
+            break
+        }
+        if v == Verb.Move {
+            if closes {
+                out->close()
+            }
+            closes = false
+            starts = true
+            at -= 1
+            continue
+        }
+        at -= taken
+        let to: Point = p.points[at - 1]
+        match v {
+            Verb.Line => out->line_to(to.x, to.y)
+            Verb.Quad => out->quad_to(p.points[at].x, p.points[at].y, to.x, to.y)
+            Verb.Conic => {
+                weight -= 1
+                out->conic_to(p.points[at].x, p.points[at].y, to.x, to.y, p.weights[weight])
+            }
+            Verb.Cubic => {
+                let q: Point = p.points[at + 1]
+                out->cubic_to(q.x, q.y, p.points[at].x, p.points[at].y, to.x, to.y)
+            }
+            _ => {}
+        }
+    }
+    if closes {
+        out->close()
+    }
+    return out
+}
+
+// Whether the outlines run clockwise as seen, holes the other way: the sign of the area between the
+// points.
+fn (p: Path).runs_clockwise() bool {
+    var area: f64 = 0.0
+    var at: usize = 0
+    var start: usize = 0
+    for v in p.verbs {
+        let more: usize
+        match v {
+            Verb.Move => {
+                if at > start {
+                    area += p.points[at - 1].across(p.points[start])
+                }
+                start = at
+                more = 1
+            }
+            Verb.Line => more = 1
+            Verb.Quad, Verb.Conic => more = 2
+            Verb.Cubic => more = 3
+            Verb.Close => more = 0
+        }
+        for i in 0..<more {
+            if at + i > start {
+                area += p.points[at + i - 1].across(p.points[at + i])
+            }
+        }
+        at += more
+    }
+    if at > start {
+        area += p.points[at - 1].across(p.points[start])
+    }
+    return area >= 0.0
+}
+
+fn (p: Point).across(q: Point) f64 {
+    return f64(p.x) * f64(q.y) - f64(q.x) * f64(p.y)
+}
+
+// Adds a path that a stroke of its own surrounds, turned round if it would cut the stroke out.
+pub fn (p: mut Path)->add_wound(other: Path) {
+    if other.runs_clockwise() {
+        p->add_path(other, Matrix{ .. })
+    } else {
+        p->add_path(other.reversed(), Matrix{ .. })
+    }
+}
+
+pub fn (p: Path).mapped(m: Matrix) Path {
+    var out = Path.new()
+    out->add_path(p, m)
+    return out
+}
+
+// The box around the points of the path, control points included.
+pub fn (p: Path).bounds() Rect {
+    if p.points.len() == 0 {
+        return Rect{ left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 }
+    }
+    var box = Rect{ left: f32.INF, top: f32.INF, right: -f32.INF, bottom: -f32.INF }
+    for q in p.points {
+        box.left = math::min(box.left, q.x)
+        box.top = math::min(box.top, q.y)
+        box.right = math::max(box.right, q.x)
+        box.bottom = math::max(box.bottom, q.y)
+    }
+    return box
+}
+
+// The rectangle the path is, if it is only one that stands upright.
+fn (p: Path).upright_box() ?Rect {
+    var last: usize = p.verbs.len()
+    if last > 0 && p.verbs[last - 1] == Verb.Close {
+        last -= 1
+    }
+    if (last != 4 && last != 5) || p.points.len() != last || p.verbs[0] != Verb.Move {
+        return null
+    }
+    for i in 1..<last {
+        if p.verbs[i] != Verb.Line {
+            return null
+        }
+    }
+    let q: []Point = p.points
+    if last == 5 && (q[4].x != q[0].x || q[4].y != q[0].y) {
+        return null
+    }
+    let lies: bool = q[0].y == q[1].y && q[1].x == q[2].x && q[2].y == q[3].y && q[3].x == q[0].x
+    let stands: bool = q[0].x == q[1].x && q[1].y == q[2].y && q[2].x == q[3].x && q[3].y == q[0].y
+    if (!lies && !stands) || q[0].x == q[2].x || q[0].y == q[2].y {
+        return null
+    }
+    return p.bounds()
+}
+
+// Whether the path is one contour that turns one way only, looked at through its control points as
+// Skia does.
+pub fn (p: Path).is_convex() bool {
+    if p.shape > 0 && p.shape == p.verbs.len() {
+        return true
+    }
+    var contours: usize = 0
+    for v in p.verbs {
+        if v == Verb.Move {
+            contours += 1
+        }
+    }
+    if contours != 1 || p.points.len() < 3 {
+        return false
+    }
+    var last = Point{ x: 0.0, y: 0.0 }
+    var first: Point = last
+    var here: Point = p.points[0]
+    var turn: f32 = 0.0
+    var reversals: usize = 0
+    var flips_x: usize = 0
+    var flips_y: usize = 0
+    var sign_x: bool = false
+    var sign_y: bool = false
+    let count: usize = p.points.len()
+    for i in 1..<(count + 2) {
+        var step: Point = first
+        if i <= count {
+            let next: Point = p.points[i % count]
+            step = Point{ x: next.x - here.x, y: next.y - here.y }
+            here = next
+        }
+        if step.x == 0.0 && step.y == 0.0 {
+            continue
+        }
+        if !math::is_finite(step.x) || !math::is_finite(step.y) {
+            return false
+        }
+        if last.x == 0.0 && last.y == 0.0 {
+            first = step
+            sign_x = step.x < 0.0
+            sign_y = step.y < 0.0
+            last = step
+            continue
+        }
+        if (step.x < 0.0) != sign_x {
+            sign_x = !sign_x
+            flips_x += 1
+        }
+        if (step.y < 0.0) != sign_y {
+            sign_y = !sign_y
+            flips_y += 1
+        }
+        let cross: f32 = last.x * step.y - last.y * step.x
+        let largest: f32 = math::max(
+            math::max(math::abs(last.x), math::abs(last.y)),
+            math::max(math::abs(step.x), math::abs(step.y)),
+        )
+        if math::abs(cross) > largest * 2.4e-7 {
+            if turn != 0.0 && (turn > 0.0) != (cross > 0.0) {
+                return false
+            }
+            turn = cross
+        } else if last.x * step.x + last.y * step.y < 0.0 {
+            reversals += 1
+            if reversals >= 3 {
+                return false
+            }
+        }
+        last = step
+    }
+    return flips_x <= 3 && flips_y <= 3
+}
+
+// The rectangle the path is, when it is a single upright one.
+pub fn (p: Path).as_rect() ?Rect {
+    var corners: usize = p.points.len()
+    for i, verb in p.verbs {
+        let right: bool
+        if i == 0 {
+            right = verb == Verb.Move
+        } else {
+            right = verb == Verb.Line || (verb == Verb.Close && i == p.verbs.len() - 1)
+        }
+        if !right {
+            return null
+        }
+    }
+    if corners == 5 && p.points[4] == p.points[0] {
+        corners = 4
+    }
+    if corners != 4 {
+        return null
+    }
+    let a: Point = p.points[0]
+    let b: Point = p.points[1]
+    let c1: Point = p.points[2]
+    let d: Point = p.points[3]
+    let across: bool = a.y == b.y && b.x == c1.x && c1.y == d.y && d.x == a.x
+    let down: bool = a.x == b.x && b.y == c1.y && c1.x == d.x && d.y == a.y
+    if !across && !down {
+        return null
+    }
+    return Rect{
+        left: math::min(a.x, c1.x),
+        top: math::min(a.y, c1.y),
+        right: math::max(a.x, c1.x),
+        bottom: math::max(a.y, c1.y),
+    }
+}

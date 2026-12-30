@@ -1,0 +1,66 @@
+// Intl.Segmenter over UTF-16 units: a thin cover of `segment`, whose cuts no locale here changes.
+
+import text::segment
+
+pub struct Segment {
+    pub start: usize,
+    pub end: usize,
+    pub is_word_like: bool,  // false for anything but words
+}
+
+pub struct Segmenter {
+    granularity: String,
+    negotiated: Negotiated,
+}
+
+pub fn Segmenter.new(requested: []String, options: Options) Segmenter!IntlError {
+    try options.check("Segmenter")
+    return Segmenter{
+        granularity: options.text("granularity", "grapheme"),
+        negotiated: negotiate(requested, Service.Formats),
+    }
+}
+
+// All segments of a text, one after the other.
+pub fn (s: Segmenter).segments(units: []u16) List<Segment> {
+    var out = List<Segment>.new()
+    var start: usize = 0
+    if s.granularity == "word" {
+        for word in segment::words(units) {
+            out->push(Segment{ start: start, end: word.end, is_word_like: word.word_like })
+            start = word.end
+        }
+        return out
+    }
+    if s.granularity == "sentence" {
+        for end in segment::sentences(units) {
+            out->push(Segment{ start: start, end: end, is_word_like: false })
+            start = end
+        }
+        return out
+    }
+    for start < units.len() {
+        let end: usize = segment::grapheme_end(units, start)
+        out->push(Segment{ start: start, end: end, is_word_like: false })
+        start = end
+    }
+    return out
+}
+
+// The segment that a unit is in, or null past the end. It goes through the whole text: whoever asks
+// for many keeps `segments` instead.
+pub fn (s: Segmenter).containing(units: []u16, at: usize) ?Segment {
+    for found in s.segments(units) {
+        if at < found.end {
+            return found
+        }
+    }
+    return null
+}
+
+pub fn (s: Segmenter).resolved() List<ResolvedOption> {
+    var out = Resolved{ list: List<ResolvedOption>.new() }
+    out->text("locale", s.negotiated.locale())
+    out->text("granularity", s.granularity)
+    return out.list
+}

@@ -1,0 +1,346 @@
+// Text to numbers.
+
+import std
+import std::math
+import text::unicode
+
+// Reads text of either width.
+struct Cursor {
+    at: usize,
+    end: usize,
+}
+
+fn trimmed<T: std::Integer>(s: []T) Cursor {
+    var at: usize = 0
+    var end: usize = s.len()
+    for at < end && is_space(u32.wrap(s[at])) {
+        at += 1
+    }
+    for end > at && is_space(u32.wrap(s[end - 1])) {
+        end -= 1
+    }
+    return Cursor{ at: at, end: end }
+}
+
+// White space and line ends of ECMAScript.
+pub fn is_space(c: u32) bool {
+    if c < 0x80 {
+        return c == 0x20 || (c >= 0x09 && c <= 0x0D)
+    }
+    return unicode::is_js_space(c)
+}
+
+fn is_digit(c: u32) bool {
+    return c >= 0x30 && c <= 0x39
+}
+
+// The value of a digit or a letter, 99 for anything else.
+pub fn digit_value(c: u32) u32 {
+    if is_digit(c) {
+        return c - 0x30
+    }
+    let letter: u32 = c | 0x20
+    if letter >= 0x61 && letter <= 0x7A && c < 0x80 {
+        return letter - 0x61 + 10
+    }
+    return 99
+}
+
+// `Number(text)`: StringToNumber of ECMAScript.
+pub fn from_text<T: std::Integer>(s: []T) f64 {
+    let part: Cursor = trimmed(s)
+    if part.at == part.end {
+        return 0.0
+    }
+    let first: u32 = u32.wrap(s[part.at])
+    if first == 0x30 && part.end - part.at > 2 {
+        let radix: u32 = prefix_radix(u32.wrap(s[part.at + 1]))
+        if radix != 0 {
+            for i in (part.at + 2)..<part.end {
+                if digit_value(u32.wrap(s[i])) >= radix {
+                    return NAN
+                }
+            }
+            return read_power_of_two(s[(part.at + 2)..<part.end], radix)
+        }
+    }
+    let read: Read = read_decimal(s, part.at, part.end)
+    if read.end != part.end {
+        return NAN
+    }
+    return read.value
+}
+
+// What `x`, `o` or `b` after a zero stands for; 0 for any other.
+pub fn prefix_radix(c: u32) u32 {
+    match c | 0x20 {
+        0x78 => return 16
+        0x6F => return 8
+        0x62 => return 2
+        _ => return 0
+    }
+}
+
+// `parseFloat(text)`.
+pub fn parse_float<T: std::Integer>(s: []T) f64 {
+    let part: Cursor = trimmed(s)
+    let read: Read = read_decimal(s, part.at, part.end)
+    if read.end == part.at {
+        return NAN
+    }
+    return read.value
+}
+
+pub struct Read {
+    pub value: f64,
+    pub end: usize,  // where the number ends, or where it was to start when there is none
+}
+
+const POWERS: [23]f64 = [
+    1.0,
+    1e1,
+    1e2,
+    1e3,
+    1e4,
+    1e5,
+    1e6,
+    1e7,
+    1e8,
+    1e9,
+    1e10,
+    1e11,
+    1e12,
+    1e13,
+    1e14,
+    1e15,
+    1e16,
+    1e17,
+    1e18,
+    1e19,
+    1e20,
+    1e21,
+    1e22,
+]
+
+// The longest decimal literal from `start`, with its sign: `-1.5e3`, `.5`, `5.`, `Infinity`.
+pub fn read_decimal<T: std::Integer>(s: []T, start: usize, end: usize) Read {
+    let nothing = Read{ value: NAN, end: start }
+    var at: usize = start
+    let negative: bool
+    if at < end && (u32.wrap(s[at]) == 0x2B || u32.wrap(s[at]) == 0x2D) {
+        negative = u32.wrap(s[at]) == 0x2D
+        at += 1
+    } else {
+        negative = false
+    }
+    if at < end && u32.wrap(s[at]) == 0x49 {
+        for i, letter in "Infinity".bytes() {
+            if at + i >= end || u32.wrap(s[at + i]) != u32(letter) {
+                return nothing
+            }
+        }
+        return Read{ value: signed(INFINITY, negative), end: at + 8 }
+    }
+    // The first 19 digits that count, and how many there were in all.
+    let digits_start: usize = at
+    var mantissa: u64 = 0
+    var used: u32 = 0
+    var scale: i32 = 0
+    var any: bool = false
+    var after_point: bool = false
+    for at < end {
+        let c: u32 = u32.wrap(s[at])
+        if c == 0x2E && !after_point {
+            after_point = true
+            at += 1
+            continue
+        }
+        if !is_digit(c) {
+            break
+        }
+        any = true
+        if used < 19 {
+            mantissa = mantissa * 10 + u64(c - 0x30)
+            if mantissa > 0 {
+                used += 1
+            }
+        } else {
+            used += 1
+            scale += 1
+        }
+        if after_point {
+            scale -= 1
+        }
+        at += 1
+    }
+    if !any {
+        return nothing
+    }
+    let digits_end: usize = at
+    var exponent: i32 = 0
+    if at < end && (u32.wrap(s[at]) | 0x20) == 0x65 {
+        var i: usize = at + 1
+        let down: bool
+        if i < end && (u32.wrap(s[i]) == 0x2B || u32.wrap(s[i]) == 0x2D) {
+            down = u32.wrap(s[i]) == 0x2D
+            i += 1
+        } else {
+            down = false
+        }
+        if i < end && is_digit(u32.wrap(s[i])) {
+            for i < end && is_digit(u32.wrap(s[i])) {
+                if exponent < 100_000_000 {
+                    exponent = exponent * 10 + i32(u32.wrap(s[i]) - 0x30)
+                }
+                i += 1
+            }
+            if down {
+                exponent = -exponent
+            }
+            at = i
+        }
+    }
+    if mantissa == 0 {
+        return Read{ value: signed(0.0, negative), end: at }
+    }
+    let power: i32 = exponent + scale
+    if used <= 19 && mantissa <= 9007199254740992 && power >= -22 && power <= 22 {
+        // Both are exact, so one operation rounds once.
+        var value: f64 = f64(mantissa)
+        if power < 0 {
+            value /= POWERS[usize(-power)]
+        } else {
+            value *= POWERS[usize(power)]
+        }
+        return Read{ value: signed(value, negative), end: at }
+    }
+    return Read{
+        value: signed(slow_decimal(s[digits_start..<digits_end], exponent), negative),
+        end: at,
+    }
+}
+
+fn signed(x: f64, negative: bool) f64 {
+    if negative {
+        return -x
+    }
+    return x
+}
+
+// Digits with a point somewhere, times a power of ten, read by std.
+fn slow_decimal<T: std::Integer>(s: []T, exponent: i32) f64 {
+    var text = ""
+    var scale: i32 = 0
+    var after_point: bool = false
+    for unit in s {
+        let c: u32 = u32.wrap(unit)
+        if c == 0x2E {
+            after_point = true
+            continue
+        }
+        if text.len() > 0 || c != 0x30 {
+            text->push(u8(c))
+        }
+        if after_point {
+            scale -= 1
+        }
+    }
+    let size: i32 = i32(text.len()) + scale + exponent
+    if size > 310 {
+        return INFINITY
+    }
+    if size < -326 {
+        return 0.0
+    }
+    text->append("e${scale + exponent}")
+    return f64.parse(text) ?? INFINITY
+}
+
+// `parseInt(text, radix)`, with the radix as ToInt32 gives it.
+pub fn parse_int<T: std::Integer>(s: []T, wanted: i32) f64 {
+    var part: Cursor = trimmed(s)
+    let negative: bool
+    if part.at < part.end && (u32.wrap(s[part.at]) == 0x2B || u32.wrap(s[part.at]) == 0x2D) {
+        negative = u32.wrap(s[part.at]) == 0x2D
+        part.at += 1
+    } else {
+        negative = false
+    }
+    if wanted != 0 && (wanted < 2 || wanted > 36) {
+        return NAN
+    }
+    var radix: u32 = u32(wanted)
+    if radix == 0 || radix == 16 {
+        let has_prefix: bool = (
+            part.end - part.at >= 2
+            && u32.wrap(s[part.at]) == 0x30
+            && (u32.wrap(s[part.at + 1]) | 0x20) == 0x78
+        )
+        if has_prefix {
+            part.at += 2
+            radix = 16
+        } else if radix == 0 {
+            radix = 10
+        }
+    }
+    var end: usize = part.at
+    for end < part.end && digit_value(u32.wrap(s[end])) < radix {
+        end += 1
+    }
+    if end == part.at {
+        return NAN
+    }
+    let digits: []T = s[part.at..<end]
+    if radix == 10 {
+        return signed(read_decimal(digits, 0, digits.len()).value, negative)
+    }
+    if (radix & (radix - 1)) == 0 {
+        return signed(read_power_of_two(digits, radix), negative)
+    }
+    // As V8 does it, with the rounding errors that the standard allows here: in parts that fit 32
+    // bits.
+    var value: f64 = 0.0
+    var i: usize = 0
+    for i < digits.len() && u32.wrap(digits[i]) == 0x30 {
+        i += 1
+    }
+    for i < digits.len() {
+        var piece: u32 = 0
+        var multiplier: u32 = 1
+        for i < digits.len() && multiplier * radix <= 0xFFFFFFFF / 36 {
+            piece = piece * radix + digit_value(u32.wrap(digits[i]))
+            multiplier *= radix
+            i += 1
+        }
+        value = value * f64(multiplier) + f64(piece)
+    }
+    return signed(value, negative)
+}
+
+// Digits of radix 2, 4, 8, 16 or 32, rounded to the nearest, ties to even.
+fn read_power_of_two<T: std::Integer>(s: []T, radix: u32) f64 {
+    let width: u32 = trailing_zeros(u64(radix))
+    var bits: u64 = 0
+    var dropped: i32 = 0
+    var sticky: bool = false
+    for unit in s {
+        let digit: u32 = digit_value(u32.wrap(unit))
+        for b in (0..<width).reversed() {
+            let bit: u64 = u64((digit >> b) & 1)
+            if bits < (1 << 60) {
+                bits = (bits << 1) | bit
+            } else {
+                dropped += 1
+                sticky = sticky || bit == 1
+            }
+        }
+        if dropped > 2000 {
+            return INFINITY
+        }
+    }
+    if sticky {
+        bits |= 1
+    }
+    // 61 bits with the last one standing for all behind: the conversion rounds once.
+    return f64(bits) * math::exp2(f64(dropped))
+}

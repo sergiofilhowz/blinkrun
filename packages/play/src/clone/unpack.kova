@@ -1,0 +1,174 @@
+import jsvm
+
+struct Reader {
+    bytes: List<u8>,
+    at: usize,
+    // The arrays and objects made so far.
+    made: List<jsvm::Value>,
+}
+
+// Makes the value in a realm; `handles` has the values of `packed.handles`, one for one.
+pub fn (p: Packed).unpack(
+    vm: mut jsvm::Vm,
+    host: mut jsvm::Host,
+    handles: []jsvm::Value,
+) jsvm::Value!jsvm::Thrown {
+    var r = Reader{ bytes: p.bytes.clone(), at: 0, made: List<jsvm::Value>.new() }
+    return try r->take(mut vm, mut host, handles)
+}
+
+fn (r: mut Reader)->byte() u8 {
+    let b: u8 = r.bytes[r.at]
+    r.at += 1
+    return b
+}
+
+fn (r: mut Reader)->count() usize {
+    let n: u32 = u32.from_little_endian(r.bytes[r.at..<(r.at + 4)])
+    r.at += 4
+    return usize(n)
+}
+
+fn (r: mut Reader)->number() f64 {
+    let n: f64 = f64.from_little_endian(r.bytes[r.at..<(r.at + 8)])
+    r.at += 8
+    return n
+}
+
+fn (r: mut Reader)->string(vm: mut jsvm::Vm, tag: u8) jsvm::Value {
+    let n: usize = r->count()
+    let from: usize = r.at
+    if tag == LATIN1 {
+        r.at += n
+        return vm->string_latin1(r.bytes[from..<(from + n)])
+    }
+    var units = List<u16>.new()
+    units->reserve(n)
+    for i in 0..<n {
+        units->push(u16.from_little_endian(r.bytes[(from + i * 2)..<(from + i * 2 + 2)]))
+    }
+    r.at += n * 2
+    return vm->string_utf16(units)
+}
+
+fn (r: mut Reader)->next_string(vm: mut jsvm::Vm) jsvm::Value {
+    let tag: u8 = r->byte()
+    return r->string(mut vm, tag)
+}
+
+fn (r: mut Reader)->take(
+    vm: mut jsvm::Vm,
+    host: mut jsvm::Host,
+    handles: []jsvm::Value,
+) jsvm::Value!jsvm::Thrown {
+    let tag: u8 = r->byte()
+    match tag {
+        UNDEFINED => return jsvm::UNDEFINED
+        NULL => return jsvm::NULL
+        TRUE => return jsvm::TRUE
+        FALSE => return jsvm::FALSE
+        NUMBER => return jsvm::Value.number(r->number())
+        LATIN1, WIDE => return r->string(mut vm, tag)
+        BIGINT => {
+            let negative: bool = r->byte() == 1
+            let n: usize = r->count()
+            var limbs = List<u64>.new()
+            for _ in 0..<n {
+                limbs->push(u64.from_little_endian(r.bytes[r.at..<(r.at + 8)]))
+                r.at += 8
+            }
+            return vm->bigint(limbs, negative)
+        }
+        ERROR => {
+            let name: jsvm::Value = r->next_string(mut vm)
+            let message: jsvm::Value = r->next_string(mut vm)
+            let stack: jsvm::Value = r->next_string(mut vm)
+            let error: jsvm::Value = vm->error(jsvm::ErrorKind.Error, vm.text(message))
+            let name_key: jsvm::Key = vm->key("name")
+            vm->define(error, name_key, name, jsvm::PLAIN)
+            let stack_key: jsvm::Key = vm->key("stack")
+            vm->define(error, stack_key, stack, jsvm::HIDDEN)
+            return error
+        }
+        DATE => {
+            let date: jsvm::Value = vm->internal_object(
+                vm.intrinsic(jsvm::Intrinsic.DatePrototype),
+                jsvm::CLASS_DATE,
+                1,
+            )
+            vm->set_internal(date, 0, jsvm::Value.number(r->number()))
+            return date
+        }
+        URL => {
+            let text: jsvm::Value = r->next_string(mut vm)
+            let class: jsvm::Value = global_class(mut vm, "URL")
+            if class.is_undefined() {
+                return text
+            }
+            return try vm->construct(mut host, class, [text])
+        }
+        REGEXP => {
+            let source: jsvm::Value = r->next_string(mut vm)
+            let flags: jsvm::Value = r->next_string(mut vm)
+            return try vm->call(
+                mut host,
+                vm.intrinsic(jsvm::Intrinsic.MakeRegExp),
+                jsvm::UNDEFINED,
+                [source, flags],
+            )
+        }
+        TYPED => {
+            let kind: jsvm::Elements = KINDS[usize(r->byte())]
+            let n: usize = r->count()
+            let buffer: jsvm::Value = vm->array_buffer(r.bytes[r.at..<(r.at + n)].clone())
+            r.at += n
+            return vm->typed_array(kind, buffer, 0, u32(n) / kind.size())
+        }
+        SEEN => {
+            let i: usize = r->count()
+            if i < r.made.len() {
+                return r.made[i]
+            }
+            return jsvm::UNDEFINED
+        }
+        ARRAY => {
+            let n: usize = r->count()
+            let array: jsvm::Value = vm->array([])
+            r.made->push(array)
+            for _ in 0..<n {
+                vm->push_element(array, try r->take(mut vm, mut host, handles))
+            }
+            return array
+        }
+        OBJECT => return try r->take_object(mut vm, mut host, handles)
+        HANDLE => {
+            let i: usize = r->count()
+            if i < handles.len() {
+                return handles[i]
+            }
+            return jsvm::UNDEFINED
+        }
+        _ => return jsvm::UNDEFINED
+    }
+}
+
+fn (r: mut Reader)->take_object(
+    vm: mut jsvm::Vm,
+    host: mut jsvm::Host,
+    handles: []jsvm::Value,
+) jsvm::Value!jsvm::Thrown {
+    let o: jsvm::Value = vm->object()
+    r.made->push(o)
+    for {
+        let tag: u8 = r->byte()
+        if tag == END {
+            return o
+        }
+        let name: jsvm::Value = r->string(mut vm, tag)
+        let v: jsvm::Value = try r->take(mut vm, mut host, handles)
+        if vm.text(name) != "__proto__" {
+            let key: jsvm::Key = try vm->to_key(mut host, name)
+            vm->define(o, key, v, jsvm::PLAIN)
+        }
+    }
+}

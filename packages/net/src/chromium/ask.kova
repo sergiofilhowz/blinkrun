@@ -1,0 +1,202 @@
+// What a page asks of the network, in the terms of the Fetch standard.
+
+import net::headers
+import net::url
+import std
+
+pub enum Mode implements std::Equality {
+    Navigate,
+    SameOrigin,
+    NoCors,
+    Cors,
+    WebSocket,
+}
+
+pub enum Destination implements std::Equality {
+    // `fetch`, `XMLHttpRequest`, `EventSource`, beacons, sockets.
+    Empty,
+    // A page at the top of its tab.
+    Document,
+    Iframe,
+    Frame,
+    Object,
+    Embed,
+    Script,
+    Style,
+    Image,
+    Font,
+    Audio,
+    Video,
+    Track,
+    Json,
+    Manifest,
+    Worker,
+    SharedWorker,
+    ServiceWorker,
+}
+
+pub enum Credentials implements std::Equality {
+    Omit,
+    SameOrigin,
+    Include,
+}
+
+pub enum CacheMode implements std::Equality {
+    Default,
+    NoStore,
+    Reload,
+    NoCache,
+    ForceCache,
+    OnlyIfCached,
+}
+
+pub enum RedirectMode implements std::Equality {
+    Follow,
+    Fail,
+    Manual,
+}
+
+pub struct Ask {
+    pub url: url::Url,
+    // Who asks; null for a page that a person or `page.goto` opens.
+    pub origin: ?url::Origin,
+    pub method: String = "GET",
+    // Those that script or the element set, `Content-Type` of the body included; without the
+    // forbidden ones.
+    pub headers: headers::Headers,
+    pub has_body: bool = false,
+    pub mode: Mode = Mode.NoCors,
+    pub destination: Destination = Destination.Empty,
+    pub credentials: Credentials = Credentials.SameOrigin,
+    pub cache: CacheMode = CacheMode.Default,
+    pub redirect: RedirectMode = RedirectMode.Follow,
+    // The address of the page, or of the script or style sheet that asks. Null for none, and for
+    // `about:` and `data:` pages.
+    pub referrer: ?url::Url = null,
+    pub policy: Policy = Policy.StrictOriginWhenCrossOrigin,
+    // A navigation that came of a click, a key or `page.goto`: `Sec-Fetch-User`. What Playwright
+    // evaluates counts too.
+    pub by_user: bool = false,
+    // The page is loaded again.
+    pub is_reload: bool = false,
+    // Another origin isn't asked first, whatever the headers are: `EventSource`, whose
+    // `Last-Event-ID` it would have to allow.
+    pub no_preflight: bool = false,
+    // A worker of any kind asks, not a document: it says nothing of the browser's brand, nor which
+    // languages it wants.
+    pub in_worker: bool = false,
+}
+
+pub fn (d: Destination).name() String {
+    match d {
+        Destination.Empty => return "empty"
+        Destination.Document => return "document"
+        Destination.Iframe => return "iframe"
+        Destination.Frame => return "frame"
+        Destination.Object => return "object"
+        Destination.Embed => return "embed"
+        Destination.Script => return "script"
+        Destination.Style => return "style"
+        Destination.Image => return "image"
+        Destination.Font => return "font"
+        Destination.Audio => return "audio"
+        Destination.Video => return "video"
+        Destination.Track => return "track"
+        Destination.Json => return "json"
+        Destination.Manifest => return "manifest"
+        Destination.Worker => return "worker"
+        Destination.SharedWorker => return "sharedworker"
+        Destination.ServiceWorker => return "serviceworker"
+    }
+}
+
+pub fn (m: Mode).name() String {
+    match m {
+        Mode.Navigate => return "navigate"
+        Mode.SameOrigin => return "same-origin"
+        Mode.NoCors => return "no-cors"
+        Mode.Cors => return "cors"
+        Mode.WebSocket => return "websocket"
+    }
+}
+
+// Which site a request goes to, seen from who asks: the farthest of all its hops.
+pub enum Site implements std::Equality {
+    // Nobody asked: an address typed.
+    None,
+    SameOrigin,
+    SameSite,
+    CrossSite,
+}
+
+pub fn (s: Site).name() String {
+    match s {
+        Site.None => return "none"
+        Site.SameOrigin => return "same-origin"
+        Site.SameSite => return "same-site"
+        Site.CrossSite => return "cross-site"
+    }
+}
+
+pub fn site_between(from: ?url::Origin, to: url::Origin) Site {
+    if from == null {
+        return Site.None
+    }
+    if from.is_same(to) {
+        return Site.SameOrigin
+    }
+    if from.is_same_site(to) {
+        return Site.SameSite
+    }
+    return Site.CrossSite
+}
+
+pub fn (a: Site).farthest(b: Site) Site {
+    if a == Site.None || b == Site.None {
+        return a
+    }
+    if a == Site.CrossSite || b == Site.CrossSite {
+        return Site.CrossSite
+    }
+    if a == Site.SameSite || b == Site.SameSite {
+        return Site.SameSite
+    }
+    return Site.SameOrigin
+}
+
+pub fn CacheMode.of(name: String) CacheMode {
+    match name {
+        "no-store" => return CacheMode.NoStore
+        "reload" => return CacheMode.Reload
+        "no-cache" => return CacheMode.NoCache
+        "force-cache" => return CacheMode.ForceCache
+        "only-if-cached" => return CacheMode.OnlyIfCached
+        _ => return CacheMode.Default
+    }
+}
+
+pub fn Mode.of(name: String) Mode {
+    match name {
+        "navigate" => return Mode.Navigate
+        "same-origin" => return Mode.SameOrigin
+        "no-cors" => return Mode.NoCors
+        "websocket" => return Mode.WebSocket
+        _ => return Mode.Cors
+    }
+}
+
+pub fn Credentials.of(name: String) Credentials {
+    match name {
+        "omit" => return Credentials.Omit
+        "include" => return Credentials.Include
+        _ => return Credentials.SameOrigin
+    }
+}
+
+pub fn RedirectMode.of(name: String) RedirectMode {
+    match name {
+        "error" => return RedirectMode.Fail
+        "manual" => return RedirectMode.Manual
+        _ => return RedirectMode.Follow
+    }
+}

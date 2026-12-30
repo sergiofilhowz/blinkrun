@@ -1,0 +1,165 @@
+import css
+import jsvm
+
+// Custom elements that go to the document of another frame. They stay what they are: the class, its
+// callbacks and its prototype belong to the realm that defined them, and stand here as what the
+// realm they come to has of them.
+
+struct MovedCustom {
+    name: String,
+    local: String,
+    maker: Passed,
+    prototype: Passed,
+    callbacks: List<Passed>,
+    observed: List<String>,
+    form_associated: bool,
+    no_internals: bool,
+    no_shadow: bool,
+    // Its constructor runs, or threw.
+    is_failed: bool,
+    // What it has yet to hear.
+    told: List<MovedReaction>,
+}
+
+struct MovedReaction {
+    which: usize,
+    args: List<Passed>,
+}
+
+// ---- in the realm that is left ---------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->describe_custom(vm: mut jsvm::Vm, node: u32) ?MovedCustom {
+    let known: ?CustomNode = p.custom.nodes.get(node)
+    if known == null || known.state == CustomState.Waiting || known.definition == 0 {
+        return null
+    }
+    let it: CustomDefinition = p.custom.definitions[usize(known.definition - 1)].clone()
+    var observed = List<String>.new()
+    for name in it.observed {
+        observed->push(p.dom.atoms.text(name).clone())
+    }
+    var callbacks = List<Passed>.new()
+    for callback in it.callbacks {
+        callbacks->push(p->pass_out(mut vm, callback))
+    }
+    var told = List<MovedReaction>.new()
+    let queue: ?List<Reaction> = p.custom.queues->remove(node)
+    if queue != null {
+        for one in queue {
+            var args = List<Passed>.new()
+            for arg in one.args {
+                args->push(p->pass_out(mut vm, arg))
+            }
+            told->push(MovedReaction{ which: one.which, args: own args })
+        }
+    }
+    let object: jsvm::Value = p->wrap_node(mut vm, node)
+    return MovedCustom{
+        name: p.dom.atoms.text(it.name).clone(),
+        local: p.dom.atoms.text(it.local).clone(),
+        maker: p->pass_out(mut vm, it.maker),
+        prototype: p->pass_out(mut vm, vm.prototype(object)),
+        callbacks: own callbacks,
+        observed: own observed,
+        form_associated: it.form_associated,
+        no_internals: it.no_internals,
+        no_shadow: it.no_shadow,
+        is_failed: known.state == CustomState.Failed,
+        told: own told,
+    }
+}
+
+// ---- in the realm that is entered -----------------------------------------------------------------------------------------------
+
+// The definition that came with an element, as one of the elements that are here: nothing new is
+// made by it.
+fn (p: mut Page)->guest_definition(vm: mut jsvm::Vm, it: MovedCustom) u32 {
+    let maker: jsvm::Value = p->bring_in(mut vm, it.maker)
+    let known: ?usize = p.custom.definitions.index_where(fn(one: CustomDefinition) bool {
+        return one.maker == maker
+    })
+    if known != null {
+        return u32(known + 1)
+    }
+    var callbacks = List<jsvm::Value>.new()
+    for callback in it.callbacks {
+        callbacks->push(p->bring_in(mut vm, callback))
+    }
+    var observed = List<u32>.new()
+    for name in it.observed {
+        observed->push(p.dom.atoms->intern(name))
+    }
+    p.custom.definitions->push(
+        CustomDefinition{
+            name: p.dom.atoms->intern(it.name),
+            local: p.dom.atoms->intern(it.local),
+            maker: maker,
+            callbacks: own callbacks,
+            observed: own observed,
+            form_associated: it.form_associated,
+            no_internals: it.no_internals,
+            no_shadow: it.no_shadow,
+            stack: List<u32>.new(),
+            is_guest: true,
+        },
+    )
+    return u32(p.custom.definitions.len())
+}
+
+// A custom element is here, and has its object. `from` is the document it was in.
+fn (p: mut Page)->settle_custom(
+    vm: mut jsvm::Vm,
+    node: u32,
+    it: MovedCustom,
+    from: jsvm::Value,
+) !jsvm::Thrown {
+    let definition: u32 = p->guest_definition(mut vm, it)
+    let state: CustomState
+    if it.is_failed {
+        state = CustomState.Failed
+    } else {
+        state = CustomState.Custom
+    }
+    p.custom.nodes->put(
+        node,
+        CustomNode{ definition: definition, state: state, home: p.document, connected: false },
+    )
+    let object: jsvm::Value = p->wrap_node(mut vm, node)
+    let prototype: jsvm::Value = p->bring_in(mut vm, it.prototype)
+    try vm->set_prototype(mut p, object, prototype)
+    if it.is_failed {
+        return
+    }
+    p.node_states->set(node, css::STATE_DEFINED, true)
+    if it.form_associated {
+        p->control_begins(node)
+    }
+    for one in it.told {
+        var args = List<jsvm::Value>.new()
+        for arg in one.args {
+            args->push(p->bring_in(mut vm, arg))
+        }
+        p->call_custom(mut vm, node, one.which, own args)
+    }
+    let here: jsvm::Value = p->wrap_node(mut vm, p.document)
+    p->call_custom(mut vm, node, CUSTOM_ADOPTED, List<jsvm::Value>.from([from, here]))
+}
+
+fn (p: mut Page)->settle_customs(
+    vm: mut jsvm::Vm,
+    frame: u32,
+    nodes: []MovedNode,
+    made: []u32,
+) !jsvm::Thrown {
+    var from: jsvm::Value = jsvm::UNDEFINED
+    for i, it in nodes {
+        let custom: ?MovedCustom = it.custom
+        if custom == null {
+            continue
+        }
+        if from.is_undefined() {
+            from = try p->ask_frame(mut vm, frame, ASK_DOCUMENT)
+        }
+        try p->settle_custom(mut vm, made[i], custom, from)
+    }
+}

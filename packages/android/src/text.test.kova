@@ -1,0 +1,7 @@
+import std::testing
+
+test "durations read as Playwright's" {
+    testing::expect(duration_text(45ms) == "45ms")
+    testing::expect(duration_text(1234ms) == "1.2s")
+    testing::expect(duration_text(90s) == "1.5m")
+}

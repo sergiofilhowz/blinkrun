@@ -1,0 +1,198 @@
+// The way in: a document's boxes and where they are.
+
+import dom
+import std::mem
+
+pub struct Layout {
+    pub tree: Tree,
+    pub work: Work,
+    // How far each scroll container is scrolled, by its element; the viewport by the document.
+    pub scrolls: Map<dom::NodeId, Offset>,
+    // The keys of `scrolls` that the last update had to move, for there was less to scroll to.
+    pub pulled_back: List<dom::NodeId>,
+    pub drawn: Drawn,
+    // One more after each update that may have moved, resized, made or dropped a box, or changed
+    // what scrolls; the same after one that found nothing new or only other paint.
+    pub version: u64,
+    marks: Marks,
+    // Told by `fixed_viewport`, for the next update.
+    fixed_view: Size,
+    // What the boxes were made for.
+    document: dom::NodeId,
+}
+
+pub fn Layout.new() Layout {
+    return Layout{
+        tree: Tree.new(),
+        work: Work.new(Fonts.fixed(0.0, 0.0, 0.0)),
+        scrolls: Map<dom::NodeId, Offset>.new(),
+        pulled_back: List<dom::NodeId>.new(),
+        drawn: Drawn.new(),
+        version: 0,
+        marks: Marks.new(),
+        fixed_view: NO_SIZE,
+        document: 0,
+    }
+}
+
+// From the next update on, boxes with `position: fixed` that no other box holds stand in a window
+// of this size, in px, while the initial containing block stays what `update` says: on phones the
+// window is larger when it shows a page wider than itself. That follows from what `update` finds
+// out (`scroll_range`), so call this and `update` again: only those boxes are placed anew. 0 by 0:
+// they stand in the viewport.
+pub fn (l: mut Layout)->fixed_viewport(width: f32, height: f32) {
+    if width == 0.0 && height == 0.0 {
+        l.fixed_view = NO_SIZE
+    } else {
+        l.fixed_view = Size{ w: lu(width), h: lu(height) }
+    }
+}
+
+// Brings boxes and geometry up to date with the document, its styles and its viewport, whose size
+// is in px. Before a call after the first one, tell what changed: `styles_changed`,
+// `contents_changed`, `fonts_changed`. What changed in the tree is read from its records. With no
+// change at all, nothing is done.
+pub fn (l: mut Layout)->update(
+    d: dom::Dom,
+    document: dom::NodeId,
+    source: StyleSource,
+    contents: Contents,
+    fonts: mut Fonts,
+    width: f32,
+    height: f32,
+) {
+    let view = Size{ w: lu(width), h: lu(height) }
+    let refits: bool = l.tree.fixed_view != l.fixed_view
+    l.tree.fixed_view = l.fixed_view
+    l->notice(d)
+    var is_new: bool = l.marks.everything || document != l.document
+    if !is_new {
+        if (
+            l.tree.view == view && !refits && l.marks.nodes.len() == 0 && l.tree.shows_top(contents)
+        ) {
+            l.pulled_back->clear()
+            return
+        }
+        let r: Renewal = l.tree->renew(d, document, source, contents, mut fonts, mut l.marks)
+        is_new = r.everything
+        if !is_new {
+            l.work->grow(l.tree)
+            l.work->follow(l.tree, r)
+            l.tree.dropped->clear()
+            l.tree.dropped_lines->clear()
+            if l.tree.view != view {
+                l.tree.view = view
+                l.work->invalidate(l.tree, l.tree.root)
+            } else if !refits && l.tree.islands.len() == 0 && r.only_turns() {
+                l.marks->wipe()
+                l.version += 1
+                l.work->find_overflow(l.tree, l.tree.root)
+                l->write_drawings(d, source, contents, mut fonts)
+                l->pull_back()
+                return
+            } else if !refits && l.tree.islands.len() == 0 && !r.moves() {
+                l->write_drawings(d, source, contents, mut fonts)
+                l.marks->wipe()
+                l.pulled_back->clear()
+                return
+            }
+        }
+    }
+    if is_new {
+        l.tree.view = view
+        l.tree->build(d, document, source, contents, mut fonts)
+        l.work->start_over()
+        l.document = document
+        l.drawn = Drawn.new()
+        l.work->grow(l.tree)
+    }
+    l.marks->wipe()
+    l.version += 1
+    mem::swap(mut l.work.fonts, mut fonts)
+    l.work->layout_all(l.tree)
+    if l.tree.islands.len() > 0 {
+        l->lay_out_foreign(d, source)
+    }
+    l.work->link_outside(l.tree)
+    l.work->find_overflow(l.tree, l.tree.root)
+    mem::swap(mut l.work.fonts, mut fonts)
+    l->write_drawings(d, source, contents, mut fonts)
+    if l.tree.islands.len() > 0 && l.drawn.texts.len() > 0 {
+        l->follow_texts(d, source)
+    }
+    l->pull_back()
+}
+
+// Forgets what no longer holds after a renewal of the tree.
+fn (w: mut Work)->follow(t: Tree, r: Renewal) {
+    for b in t.dropped {
+        w->drop(b)
+    }
+    for at in t.dropped_lines {
+        w.lines[usize(at)] = LineSet.new()
+    }
+    for b in r.soiled {
+        w->invalidate(t, b)
+    }
+    for b in r.moved {
+        w->soil_overflow(t, b)
+    }
+    for b in r.turned {
+        w->soil_overflow(t, b)
+    }
+    w->follow_percentages(t)
+}
+
+// Forgets all geometry: the boxes are new ones.
+fn (w: mut Work)->start_over() {
+    w.geo->clear()
+    w.slot_of->clear()
+    w.dirty->clear()
+    w.slots->keep_first(1)
+    w.free_slots->clear()
+    w.lines->clear()
+    w.first_fragment->clear()
+    w.overflow->clear()
+    w.outside_first->clear()
+    w.outside_next->clear()
+    w.outside_holders->clear()
+    w.free_grids->clear()
+    w.statics->clear()
+    w.shifts->clear()
+    w.columns->clear()
+    w.grids->clear()
+    w.grid_of->clear()
+    w.relative_areas->clear()
+    w.tables->clear()
+    w.table_of->clear()
+    w.free_tables->clear()
+}
+
+fn (w: mut Work)->layout_all(t: Tree) {
+    if t.root == 0 {
+        return
+    }
+    w->renew_tables(t, t.root)
+    let sp = Space{
+        avail_i: t.view.w,
+        avail_b: t.view.h,
+        pct_i: t.view.w,
+        pct_b: t.view.h,
+        replaced_pct_b: t.view.h,
+        fixed_i: true,
+        fixed_b: true,
+        new_context: true,
+        ..
+    }
+    var logical: Space = sp
+    if is_vertical(t.style(t.root).wd) {
+        logical.avail_i = t.view.h
+        logical.avail_b = t.view.w
+        logical.pct_i = t.view.h
+        logical.pct_b = t.view.w
+        logical.replaced_pct_b = t.view.w
+    }
+    w->perform(t, t.root, logical)
+    w.shifts->clear()
+    w->place_positioned(t, 0)
+}

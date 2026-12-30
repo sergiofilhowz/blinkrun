@@ -1,0 +1,121 @@
+import dom::names
+
+// Images with `loading="lazy"`: they are asked for when they come near the window. Those that have
+// no box never are, and none of them holds the `load` event back.
+
+// How near, as headless Chromium has it, also within boxes that scroll. What only touches that
+// border isn't near.
+const NEAR_DOWN: f64 = 2999.99
+const NEAR_ACROSS: f64 = 1499.99
+
+const NEAR_MARGINS: [4]Margin = [
+    Margin{ amount: NEAR_DOWN, percent: false },
+    Margin{ amount: NEAR_ACROSS, percent: false },
+    Margin{ amount: NEAR_DOWN, percent: false },
+    Margin{ amount: NEAR_ACROSS, percent: false },
+]
+
+// Where no scripts run none is: how far somebody scrolled would show in what is asked for.
+fn (p: Page).is_lazy_image(node: u32) bool {
+    if !p.options.scripts {
+        return false
+    }
+    let loading: ?String = p.dom.attribute(node, names::LOADING)
+    return loading != null && lower_ascii(loading) == "lazy" && p.dom.is_html(node, names::IMG)
+}
+
+fn (p: Page).is_put_off(node: u32) bool {
+    let it: ?ImageElement = p.image_element(node)
+    return it != null && it.put_off
+}
+
+// The image waits until it is near. What it showed stays as long.
+fn (p: mut Page)->put_off_image(node: u32) {
+    let it: ?mut ImageElement = mut p.graphics.images.elements->get(node)
+    if it == null {
+        return
+    }
+    it.put_off = true
+    p->give_file(node, 0, 1.0, "")
+    p->release_image(node)
+    if !p.graphics.images.far.contains(node) {
+        p.graphics.images.far->push(node)
+    }
+    p.graphics.images.far_fresh = true
+    p.frames.wanted = true
+}
+
+// Its `loading` changed.
+fn (p: mut Page)->image_loading_changed(node: u32) {
+    if p.is_put_off(node) && !p.is_lazy_image(node) {
+        p->start_far_image(node)
+    }
+}
+
+fn (p: mut Page)->start_far_image(node: u32) {
+    let it: ?mut ImageElement = mut p.graphics.images.elements->get(node)
+    if it == null {
+        return
+    }
+    it.put_off = false
+    it.came = true
+    p.graphics.images.far->keep_where(fn(other: u32) bool {
+        return other != node
+    })
+    p->load_image(node)
+}
+
+// How often something moved here and in the pages around, which only grows.
+fn (p: Page).moves_around() u64 {
+    var moves: u64 = p.view.moves
+    if p.above.len() > 0 {
+        moves += p.above[0].tab.page.moves_around()
+    }
+    return moves
+}
+
+// Whether the frame itself is near the window, and each around it.
+fn (p: Page).is_frame_near() bool {
+    if p.above.len() == 0 {
+        return true
+    }
+    let around: Page = p.above[0].tab.page
+    return (
+        !p.above[0].departed
+        && around.look_from(0, NEAR_MARGINS, NEAR_MARGINS, [0.0], p.above[0].owner).past > 0
+        && around.is_frame_near()
+    )
+}
+
+// Something moved around a frame that has no other reason to be drawn.
+fn (p: Page).may_have_near_images() bool {
+    let images: ImageStore = p.graphics.images
+    return images.far.len() > 0 && images.far_moves != p.moves_around()
+}
+
+// With each frame, while there are images that wait: whether one came near.
+fn (p: mut Page)->watch_far_images() {
+    if p.graphics.images.far.len() == 0 {
+        return
+    }
+    p->ensure_layout()
+    let moves: u64 = p.moves_around()
+    if !p.graphics.images.far_fresh && p.graphics.images.far_moves == moves {
+        return
+    }
+    p.graphics.images.far_fresh = false
+    p.graphics.images.far_moves = moves
+    if !p.is_frame_near() {
+        return
+    }
+    for node in p.graphics.images.far.clone() {
+        if !p.is_put_off(node) {
+            // Another source, another element: this one doesn't wait any more.
+            p.graphics.images.far->keep_where(fn(other: u32) bool {
+                return other != node
+            })
+        } else if p.look_from(0, NEAR_MARGINS, NEAR_MARGINS, [0.0], node).past > 0 {
+            p->start_far_image(node)
+        }
+    }
+}

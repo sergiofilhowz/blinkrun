@@ -1,0 +1,123 @@
+import jsvm
+
+// The states of one kind of host object: ranges, events, observers. A state is named by its handle,
+// never 0, and carries the number of its class and the one JavaScript object that stands for it, so
+// that asking twice gives the same object.
+pub struct Slab<T> {
+    entries: List<Entry>,
+    free: List<u32>,
+    // The states close together, and the handle of each.
+    states: List<T>,
+    handles_of: List<u32>,
+}
+
+pub struct Entry {
+    pub class: u32,
+    // Where the state is in `states`, from 1; 0 for a handle that waits to be used again.
+    pub place: u32,
+    pub object: jsvm::Value,
+}
+
+pub fn Slab<T>.new() Slab<T> {
+    return Slab<T>{
+        entries: List<Entry>.new(),
+        free: List<u32>.new(),
+        states: List<T>.new(),
+        handles_of: List<u32>.new(),
+    }
+}
+
+pub fn (s: mut Slab<T>)->add(class: u32, state: own T) u32 {
+    s.states->push(own state)
+    let entry = Entry{ class: class, place: u32(s.states.len()), object: jsvm::UNDEFINED }
+    let reused: ?u32 = s.free->pop()
+    if reused != null {
+        s.entries[usize(reused - 1)] = entry
+        s.handles_of->push(reused)
+        return reused
+    }
+    s.entries->push(entry)
+    let made = u32(s.entries.len())
+    s.handles_of->push(made)
+    return made
+}
+
+// The state of a handle in use; a freed one is a bug of ours, and stops here.
+#also_mut
+pub fn (s: Slab<T>).at(handle: u32) T in s {
+    return s.states[usize(s.entries[usize(handle - 1)].place - 1)]
+}
+
+pub fn (s: Slab<T>).holds(handle: u32) bool {
+    if handle == 0 || usize(handle) > s.entries.len() {
+        return false
+    }
+    return s.entries[usize(handle - 1)].place != 0
+}
+
+pub fn (s: mut Slab<T>)->remove(handle: u32) {
+    if !s.holds(handle) {
+        return
+    }
+    let place = usize(s.entries[usize(handle - 1)].place - 1)
+    // The last state moves into the hole.
+    let moved: u32 = s.handles_of[s.handles_of.len() - 1]
+    s.states->swap(place, s.states.len() - 1)
+    s.states->pop()
+    s.handles_of->swap(place, s.handles_of.len() - 1)
+    s.handles_of->pop()
+    if moved != handle {
+        s.entries[usize(moved - 1)].place = u32(place + 1)
+    }
+    s.entries[usize(handle - 1)] = Entry{ class: 0, place: 0, object: jsvm::UNDEFINED }
+    s.free->push(handle)
+}
+
+pub fn (s: Slab<T>).class(handle: u32) u32 {
+    return s.entries[usize(handle - 1)].class
+}
+
+// The JavaScript object, `undefined` while no script has seen the state.
+pub fn (s: Slab<T>).object(handle: u32) jsvm::Value {
+    return s.entries[usize(handle - 1)].object
+}
+
+pub fn (s: mut Slab<T>)->set_object(handle: u32, object: jsvm::Value) {
+    s.entries[usize(handle - 1)].object = object
+}
+
+pub fn (s: Slab<T>).seen(handle: u32) bool {
+    return !s.entries[usize(handle - 1)].object.is_undefined()
+}
+
+// How many handles there have been: all in use are from 1 to this.
+pub fn (s: Slab<T>).last() u32 {
+    return u32(s.entries.len())
+}
+
+// The handles in use.
+pub iterator (s: Slab<T>).handles() u32 {
+    for i in 0..<s.entries.len() {
+        if s.entries[i].place != 0 {
+            yield u32(i + 1)
+        }
+    }
+}
+
+// The object of a state, made when the first script asks for it.
+pub fn (s: mut Slab<T>)->wrap(vm: mut jsvm::Vm, realm: Realm, handle: u32) jsvm::Value {
+    if handle == 0 {
+        return jsvm::NULL
+    }
+    let known: jsvm::Value = s.object(handle)
+    if !known.is_undefined() {
+        return known
+    }
+    let class: u32 = s.class(handle)
+    let made: jsvm::Value = vm->host_object(realm.prototypes[usize(class)], class, u64(handle))
+    if (CLASS_SHAPES[usize(class)] & 4) != 0 {
+        vm->set_exotic(made)
+    }
+    s->set_object(handle, made)
+    return made
+}

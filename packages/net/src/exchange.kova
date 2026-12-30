@@ -1,0 +1,734 @@
+// One request and its answer over HTTP/1.1, on a connection of the pool.
+
+import net::headers
+import net::http1
+import std
+import std::fs
+import std::mem
+import std::time
+
+// Bodies up to this size go out in one write with the head.
+const SMALL_BODY: u64 = 65536
+
+// The least and the most that one read of a body asks for.
+const FIRST_ROOM: usize = 16384
+const LARGEST_ROOM: usize = 1048576
+
+// How long an idle connection is kept when the server doesn't say.
+const KEEP: std::Duration = 300s
+
+// When the steps of one try came.
+struct Marks {
+    started: std::Instant,
+    connect_start: ?std::Duration,
+    secure_start: ?std::Duration,
+    connect_end: ?std::Duration,
+    request_start: std::Duration,
+    request_end: std::Duration,
+    // Null until something came back.
+    first_byte: ?std::Duration,
+}
+
+fn Marks.new(io: std::Io) Marks {
+    return Marks{
+        started: time::monotonic(io),
+        connect_start: null,
+        secure_start: null,
+        connect_end: null,
+        request_start: 0s,
+        request_end: 0s,
+        first_byte: null,
+    }
+}
+
+fn (m: Marks).since(io: std::Io) std::Duration {
+    return time::monotonic(io) - m.started
+}
+
+// The answer as the loop gets it.
+fn (m: Marks).response(
+    head: http1::ResponseHead,
+    address: String,
+    request_bytes: usize,
+    io: std::Io,
+) Response {
+    let over: std::Duration = m.since(io)
+    return Response{
+        status: head.status,
+        reason: head.reason.clone(),
+        headers: head.headers.clone(),
+        address: address.clone(),
+        timing: Timing{
+            started: m.started,
+            connect_start: m.connect_start,
+            secure_start: m.secure_start,
+            connect_end: m.connect_end,
+            request_start: m.request_start,
+            request_end: m.request_end,
+            first_byte: m.first_byte ?? over,
+            response_start: over,
+        },
+        request_head_bytes: u32(request_bytes),
+        head_bytes: u32(head.length),
+    }
+}
+
+enum Trouble implements std::Error, std::Equality {
+    // The server had closed the idle connection: the request goes again on another.
+    Stale,
+    Failed {
+        failure: Failure,
+    },
+}
+
+fn (t: Trouble).is_garbled() bool {
+    return t == Trouble.Failed{ failure: Failure.InvalidHttpResponse }
+}
+
+enum Body {
+    Length {
+        left: u64,
+    },
+    Chunked {
+        chunks: http1::Chunks,
+    },
+    UntilClose,
+    Done,
+}
+
+// An answer whose head is there and whose body is still to be read, with `Pool.read`. One left
+// before its end has to be given to `Pool.close`, or its place stays taken.
+pub struct Exchange {
+    pub response: Response,
+    // There once the body has ended.
+    pub completion: ?Completion,
+    key: String,
+    link: ?Link,
+    body: Body,
+    decoder: ?Decoder,
+    encoded_bytes: u64,
+    content_bytes: u64,
+    started: std::Instant,
+    // How long the connection may wait for another request; null when it can't serve one.
+    keep: ?std::Duration,
+    // How much the next read asks for.
+    room: usize,
+    // Whether it holds one of the pool's places.
+    open: bool,
+}
+
+// Sends a request and waits for the head of its answer. Ends early with `io`.
+pub fn (p: Pool).start(request: Request, io: std::Io) Exchange!Failure {
+    return try p.start_telling(request, null, io)
+}
+
+// The same, telling `sent` about the upload.
+fn (p: Pool).start_telling(
+    request: Request,
+    sent: ?std::Sender<Event>,
+    io: std::Io,
+) Exchange!Failure {
+    let key: String = request.pool_key()
+    var marks: Marks = Marks.new(io)
+    for {
+        let grant: ?Grant = p.acquire(key, request.priority, io)
+        if grant == null {
+            if io.timed_out() {
+                return Failure.TimedOut
+            }
+            return Failure.Aborted
+        }
+        var link: ?Link = own grant.link
+        let must_come_once: bool = request.is_sent_once || request.changes_things()
+        if link != null && must_come_once && !link->is_quiet(io) {
+            link = null
+            p.release(key, null, marks.started)
+            continue
+        }
+        if link != null && request.is_sent_once {
+            // Whatever breaks now is a failure, as on a new connection.
+            link.used = false
+        }
+        let begun: Exchange!Trouble = p.attempt(mut link, request, mut marks, key, sent, io)
+        if begun.error == null {
+            var exchange: Exchange = own begun
+            if exchange.completion == null {
+                exchange.link = own link
+            } else {
+                p.settle(mut exchange, own link, io)
+            }
+            return exchange
+        }
+        // What the server said unasked after its last answer may have come first. Chromium, which
+        // looks before every request, doesn't use such a connection either.
+        let is_garbled: bool = (
+            link != null && link.used && !must_come_once && begun.error.is_garbled()
+        )
+        link = null
+        if begun.error == Trouble.Stale || is_garbled {
+            p.forget_idle(key)
+        }
+        p.release(key, null, marks.started)
+        match begun.error {
+            // Each try drops one connection, and a new one is never stale: this ends.
+            Trouble.Stale => {}
+            Trouble.Failed => {
+                if !is_garbled {
+                    return begun.error.failure
+                }
+            }
+        }
+    }
+}
+
+// Gives the place back, and the connection if it can be used again.
+fn (p: Pool).settle(e: mut Exchange, link: own ?Link, io: std::Io) {
+    if !e.open {
+        return
+    }
+    e.open = false
+    var kept: ?Link = own link
+    if e.keep == null || (kept != null && kept.ahead().len() > 0) {
+        kept = null
+    }
+    if kept != null {
+        kept.used = true
+    }
+    p.release(e.key, own kept, time::monotonic(io) + (e.keep ?? 0s))
+}
+
+// Leaves an answer before its end: the connection is closed.
+pub fn (p: Pool).close(e: own Exchange, io: std::Io) {
+    e.keep = null
+    p.settle(mut e, null, io)
+}
+
+// The next piece of the body, decoded; null at the end, when `completion` is there.
+pub fn (p: Pool).read(e: mut Exchange, io: std::Io) ?List<u8>!Failure {
+    for e.completion == null {
+        let piece: List<u8> = try p.step(mut e, true, io)
+        if piece.len() > 0 {
+            return piece
+        }
+    }
+    return null
+}
+
+// What has come of the body so far, with no wait; maybe nothing.
+fn (p: Pool).read_ahead(e: mut Exchange, io: std::Io) List<u8>!Failure {
+    if e.completion != null {
+        return List<u8>.new()
+    }
+    return try p.step(mut e, false, io)
+}
+
+fn (p: Pool).step(e: mut Exchange, waits: bool, io: std::Io) List<u8>!Failure {
+    var link: ?Link = mem::replace(mut e.link, null)
+    if link == null {
+        return Failure.Failed
+    }
+    var piece: List<u8>!Failure = e->advance(mut link, waits, io)
+    if piece.error == null && e.decoder != null && piece.len() > 0 {
+        let decoded: ?List<u8> = e.decoder->push(piece)
+        if decoded == null {
+            piece = Failure.BadEncoding
+        } else {
+            piece = own decoded
+        }
+    }
+    if piece.error != null {
+        e.keep = null
+        p.settle(mut e, null, io)
+        return piece.error
+    }
+    if e.is_done() {
+        e->complete(io)
+        p.settle(mut e, own link, io)
+    } else {
+        e.link = own link
+    }
+    return piece
+}
+
+fn (e: Exchange).is_done() bool {
+    match e.body {
+        Body.Done => return true
+        _ => return false
+    }
+}
+
+fn (e: mut Exchange)->complete(io: std::Io) {
+    var trailers: headers::Headers = headers::Headers.new()
+    match e.body {
+        Body.Chunked => trailers = e.body.chunks.trailers.clone()
+        _ => {}
+    }
+    e.completion = Completion{
+        encoded_bytes: e.encoded_bytes,
+        content_bytes: e.content_bytes,
+        trailers: own trailers,
+        at: time::monotonic(io) - e.started,
+    }
+}
+
+// Takes from the connection the next bytes of the body, as they were sent.
+fn (e: mut Exchange)->advance(link: mut Link, waits: bool, io: std::Io) List<u8>!Failure {
+    var out = List<u8>.new()
+    let ahead: usize = link.ahead().len()
+    if ahead == 0 && !waits {
+        return out
+    }
+    var ended: bool = false
+    match e.body {
+        Body.Length => {
+            let left: u64 = e.body.left
+            var most: usize = e.room
+            if u64(most) > left {
+                most = usize(left)
+            }
+            if ahead > 0 {
+                if most > ahead {
+                    most = ahead
+                }
+                out->append(link.ahead()[..<most])
+                link->skip(most)
+            } else {
+                // One more than there is to come, which shows whether the server said too much.
+                out = try e->read_into_new(mut link, most + 1, io)
+                if out.len() == 0 {
+                    return Failure.LengthMismatch
+                }
+                if u64(out.len()) > left {
+                    // The next answer on this connection would begin with it.
+                    out->keep_first(usize(left))
+                    e.keep = null
+                }
+            }
+            let rest: u64 = left - u64(out.len())
+            e.body = Body.Length{ left: rest }
+            e.encoded_bytes += u64(out.len())
+            e.content_bytes += u64(out.len())
+            ended = rest == 0
+        }
+        Body.UntilClose => {
+            if ahead > 0 {
+                out->append(link.ahead())
+                link->skip(ahead)
+            } else {
+                out = try e->read_into_new(mut link, e.room, io)
+                ended = out.len() == 0
+            }
+            e.encoded_bytes += u64(out.len())
+            e.content_bytes += u64(out.len())
+        }
+        Body.Chunked => {
+            if ahead == 0 {
+                let more: bool!std::IoError = link->more(io)
+                if more.error != null {
+                    return failure_of(more.error)
+                }
+                if !more {
+                    return Failure.IncompleteChunks
+                }
+            }
+            let before: usize = out.len()
+            let used: usize!http1::WireError = e.body.chunks->push(link.ahead(), mut out)
+            if used.error != null {
+                return Failure.InvalidChunks
+            }
+            link->skip(used)
+            e.encoded_bytes += u64(used)
+            e.content_bytes += u64(out.len() - before)
+            if e.body.chunks.is_done() {
+                e->complete(io)
+                e.body = Body.Done
+                return out
+            }
+        }
+        Body.Done => {}
+    }
+    if ended {
+        e.body = Body.Done
+    }
+    return out
+}
+
+// Reads once, straight into a list of its own; an empty one at the end of the stream.
+fn (e: mut Exchange)->read_into_new(link: mut Link, most: usize, io: std::Io) List<u8>!Failure {
+    var out = List<u8>.filled(most, 0)
+    let got: ?[]u8!std::IoError = link.reader->read(mut out, io)
+    if got.error != null {
+        return failure_of(got.error)
+    }
+    if got == null {
+        return List<u8>.new()
+    }
+    let count: usize = got.len()
+    if count == most && e.room < LARGEST_ROOM {
+        e.room *= 2
+    }
+    if count < most / 4 {
+        // Small pieces don't keep a large block.
+        return out[..<count].clone()
+    }
+    out->keep_first(count)
+    return out
+}
+
+fn (p: Pool).attempt(
+    link: mut ?Link,
+    request: Request,
+    marks: mut Marks,
+    key: String,
+    sent: ?std::Sender<Event>,
+    io: std::Io,
+) Exchange!Trouble {
+    if link == null {
+        let opened: Link!Failure = p.open_link(request, mut marks, io)
+        if opened.error != null {
+            return Trouble.Failed{ failure: opened.error }
+        }
+        link.* = own opened
+    }
+    marks.request_start = marks.since(io)
+    let head: List<u8> = request.head_bytes()
+    let written: !std::IoError = link->send(request, head, sent, io)
+    if written.error != null {
+        if io.cancelled() || io.timed_out() || link.used {
+            return trouble_of(written.error, link.used, io)
+        }
+        // The server may have answered before it read everything.
+    }
+    marks.request_end = marks.since(io)
+    let response: http1::ResponseHead = try link->read_head(mut marks, io)
+    let framing: http1::Framing!http1::WireError = response.framing(request.method)
+    if framing.error != null {
+        return Trouble.Failed{ failure: Failure.MultipleLengths }
+    }
+    let body: Body
+    match framing {
+        http1::Framing.None => body = Body.Done
+        http1::Framing.Length => body = Body.Length{ left: framing.bytes }
+        http1::Framing.Chunked => body = Body.Chunked{ chunks: http1::Chunks.new() }
+        http1::Framing.UntilClose => body = Body.UntilClose
+    }
+    let keep: ?std::Duration
+    let delimited: bool = framing != http1::Framing.UntilClose
+    if written.error == null && delimited && http1::keeps_alive(response.modern, response.headers) {
+        keep = keep_of(response.headers)
+    } else {
+        keep = null
+    }
+    var decoder: ?Decoder = null
+    if request.decode && response.headers.has("content-encoding") {
+        let made: Decoder = Decoder.of(response.headers)
+        if !made.is_identity() {
+            decoder = own made
+        }
+    }
+    var exchange = Exchange{
+        response: marks.response(response, link.address, head.len(), io),
+        completion: null,
+        key: key.clone(),
+        link: null,
+        body: own body,
+        decoder: own decoder,
+        encoded_bytes: 0,
+        content_bytes: 0,
+        started: marks.started,
+        keep: keep,
+        room: FIRST_ROOM,
+        open: true,
+    }
+    if exchange.is_done() {
+        exchange->complete(io)
+    }
+    return exchange
+}
+
+// What a server must not get twice.
+fn (r: Request).changes_things() bool {
+    match r.method {
+        "GET", "HEAD", "OPTIONS" => return false
+        _ => return true
+    }
+}
+
+fn trouble_of(cause: std::IoError, reused: bool, io: std::Io) Trouble {
+    if io.timed_out() {
+        return Trouble.Failed{ failure: Failure.TimedOut }
+    }
+    if io.cancelled() {
+        return Trouble.Failed{ failure: Failure.Aborted }
+    }
+    if reused {
+        return Trouble.Stale
+    }
+    return Trouble.Failed{ failure: failure_of(cause) }
+}
+
+// Reads the head of the answer, passing over `100 Continue` and its like.
+fn (link: mut Link)->read_head(marks: mut Marks, io: std::Io) http1::ResponseHead!Trouble {
+    var looked: usize = 0
+    for {
+        if link.ahead().len() > 0 {
+            if marks.first_byte == null {
+                marks.first_byte = marks.since(io)
+            }
+            let from: usize
+            if looked > 3 {
+                from = looked - 3
+            } else {
+                from = 0
+            }
+            let head: ?http1::ResponseHead!http1::WireError = http1::parse_response(
+                link.ahead(),
+                from,
+            )
+            if head.error == http1::WireError.HeadTooLarge {
+                return Trouble.Failed{ failure: Failure.HeadersTooBig }
+            }
+            if head.error != null {
+                return Trouble.Failed{ failure: Failure.InvalidHttpResponse }
+            }
+            if head != null {
+                link->skip(head.length)
+                looked = 0
+                if head.status / 100 == 1 && head.status != 101 {
+                    continue
+                }
+                return head
+            }
+            looked = link.ahead().len()
+        }
+        let more: bool!std::IoError = link->more(io)
+        let untouched: bool = link.used && link.ahead().len() == 0
+        if more.error != null {
+            return trouble_of(more.error, untouched, io)
+        }
+        if !more {
+            if untouched {
+                return Trouble.Stale
+            }
+            if link.ahead().len() == 0 {
+                return Trouble.Failed{ failure: Failure.EmptyResponse }
+            }
+            if link.is_secure() {
+                // Somebody may have cut it off.
+                return Trouble.Failed{ failure: Failure.HeadersTruncated }
+            }
+            return try link->cut_head()
+        }
+    }
+}
+
+// The head of an answer that ended in it: Chromium takes what came for all of it.
+fn (link: mut Link)->cut_head() http1::ResponseHead!Trouble {
+    var whole: List<u8> = link.ahead().clone()
+    link->skip(whole.len())
+    whole->append("\r\n\r\n".bytes())
+    let head: ?http1::ResponseHead!http1::WireError = http1::parse_response(whole, 0)
+    if head.error != null || head == null {
+        return Trouble.Failed{ failure: Failure.InvalidHttpResponse }
+    }
+    return head
+}
+
+fn keep_of(response: headers::Headers) std::Duration {
+    let said: ?String = response.first("keep-alive")
+    if said != null {
+        for piece in said.split(",") {
+            let cut: ?std::Cut = piece.cut("=")
+            if cut != null && headers::trimmed(cut.before) == "timeout" {
+                let seconds: ?u32 = u32.parse(headers::trimmed(cut.after))
+                if seconds != null && seconds < 300 {
+                    // A little less than the server says, so that the two don't cross.
+                    return 1s * i64(seconds) - 500ms
+                }
+            }
+        }
+    }
+    return KEEP
+}
+
+// The head as it goes out.
+fn (request: Request).head_bytes() List<u8> {
+    var out = List<u8>.new()
+    out->reserve(1024)
+    out->append(request.method.bytes())
+    out->push(' ')
+    let whole: bool = request.proxy != null && request.url.scheme() == "http"
+    if whole {
+        out->append(request.url.without_fragment().bytes())
+    } else {
+        out->append(request.url.request_target().bytes())
+    }
+    out->append(" HTTP/1.1\r\n")
+    if !request.headers.has("host") {
+        out->append("Host: ")
+        out->append(request.url.host().bytes())
+        out->append("\r\n")
+    }
+    if whole {
+        out->append("Proxy-Connection: keep-alive\r\n")
+        if request.proxy != null && request.proxy.authorization.len() > 0 {
+            out->append("Proxy-Authorization: ")
+            out->append(request.proxy.authorization.bytes())
+            out->append("\r\n")
+        }
+    } else if !request.headers.has("connection") {
+        out->append("Connection: keep-alive\r\n")
+    }
+    if !request.headers.has("content-length") {
+        let length: u64 = request.body_length()
+        if length > 0 || request.method == "POST" || request.method == "PUT" {
+            out->append("Content-Length: ${length}\r\n")
+        }
+    }
+    request.headers.write(mut out)
+    out->append("\r\n")
+    return out
+}
+
+// Writes the head and the body.
+fn (link: mut Link)->send(
+    request: Request,
+    head: []u8,
+    sent: ?std::Sender<Event>,
+    io: std::Io,
+) !std::IoError {
+    let length: u64 = request.body_length()
+    if length == 0 {
+        try link.writer->write(head, io)
+        return
+    }
+    var first: List<u8> = head.clone()
+    var tell: u64 = 0
+    var started: bool = false
+    for part in request.body {
+        match part {
+            BodyPart.Bytes => {
+                if !started && u64(part.bytes.len()) <= SMALL_BODY {
+                    first->append(part.bytes[0..])
+                    tell += u64(part.bytes.len())
+                    if u64(first.len()) < SMALL_BODY {
+                        continue
+                    }
+                    started = true
+                    try link->send_told(first, tell, request.id, sent, io)
+                    continue
+                }
+                if !started {
+                    started = true
+                    try link->send_told(first, tell, request.id, sent, io)
+                }
+                for piece in part.bytes.chunks(262144) {
+                    try link->send_told(piece, u64(piece.len()), request.id, sent, io)
+                }
+            }
+            BodyPart.File => {
+                if !started {
+                    started = true
+                    try link->send_told(first, tell, request.id, sent, io)
+                }
+                let file: fs::FileReader = try fs::FileReader.open(part.path, io)
+                var buffer = List<u8>.filled(262144, 0)
+                var at: u64 = 0
+                for at < part.length {
+                    var count: usize = buffer.len()
+                    if u64(count) > part.length - at {
+                        count = usize(part.length - at)
+                    }
+                    try file.read_exact_at(part.offset + at, mut buffer[..<count], io)
+                    try link->send_told(buffer[..<count], u64(count), request.id, sent, io)
+                    at += u64(count)
+                }
+            }
+        }
+    }
+    if !started {
+        try link->send_told(first, tell, request.id, sent, io)
+    }
+}
+
+fn (link: mut Link)->send_told(
+    bytes: []u8,
+    of_body: u64,
+    id: u64,
+    sent: ?std::Sender<Event>,
+    io: std::Io,
+) !std::IoError {
+    try link.writer->write(bytes, io)
+    if sent != null && of_body > 0 {
+        // Nobody listening shows at the next event, which can't be left out.
+        if sent.send(Event.Sent{ id: id, bytes: of_body }, io).error != null {}
+    }
+}
+
+// Sends `request` and reports what comes: `Responded`, any number of `Data`, or `Failed`. Ends when
+// the answer has ended, when `stop` is requested, or with the group it was spawned in. The loop
+// keeps a `Stop` of its own and gives `stop.after(0s)`, which follows it.
+pub fn (pool: Pool).run_request(
+    request: own Request,
+    stop: own std::Stop,
+    events: own std::Sender<Event>,
+    io: std::Io,
+) {
+    let id: u64 = request.id
+    let io_run: std::Io = io.until(stop)
+    let upload: ?std::Sender<Event>
+    if request.report_upload {
+        upload = events.clone()
+    } else {
+        upload = null
+    }
+    let begun: Exchange!Failure = pool.start_telling(request, upload, io_run)
+    if begun.error != null {
+        if (
+            events.send(Event.Failed{ id: id, failure: begun.error, detail: "" }, io).error != null
+        ) {}
+        return
+    }
+    var exchange: Exchange = own begun
+    let first: List<u8>!Failure = pool.read_ahead(mut exchange, io_run)
+    var body = List<u8>.new()
+    var failure: ?Failure = null
+    if first.error != null {
+        failure = first.error
+    } else {
+        body = own first
+    }
+    let head: Event = Event.Responded{
+        id: id,
+        response: exchange.response.clone(),
+        body: own body,
+        end: mem::replace(mut exchange.completion, null),
+    }
+    // It may all be here and be broken.
+    let done: bool = exchange.is_done() && failure == null
+    if events.send(own head, io).error != null {
+        pool.close(own exchange, io)
+        return
+    }
+    if done {
+        return
+    }
+    for failure == null {
+        let piece: ?List<u8>!Failure = pool.read(mut exchange, io_run)
+        if piece.error != null {
+            failure = piece.error
+            break
+        }
+        let end: ?Completion = mem::replace(mut exchange.completion, null)
+        let event: Event = Event.Data{ id: id, bytes: own piece ?? List<u8>.new(), end: own end }
+        let last: bool = exchange.is_done()
+        if events.send(own event, io).error != null {
+            pool.close(own exchange, io)
+            return
+        }
+        if last {
+            return
+        }
+    }
+    if events.send(Event.Failed{ id: id, failure: failure, detail: "" }, io).error != null {}
+}

@@ -1,0 +1,21 @@
+names	OffscreenCanvas:true OffscreenCanvasRenderingContext2D:true ImageBitmap:true createImageBitmap:true ImageData:true Path2D:true CanvasGradient:true CanvasPattern:true TextMetrics:true FontFace:true fonts:true FontFaceSet:false ImageBitmapRenderingContext:true WebGLRenderingContext:true WebGL2RenderingContext:true DOMMatrix:true DOMPoint:true DOMRect:true DOMQuad:true requestAnimationFrame:true HTMLCanvasElement:false CanvasRenderingContext2D:false Image:false AudioContext:false HTMLImageElement:false
+draws	255,0,0,255,0,0,0,0
+thumbnail	0,image/webp,true,30,20
+svg_file	InvalidStateError: The source image could not be decoded.
+text	36.4609375,true
+gl	255,0,0,255
+frames	number,number,number
+font	NetworkError: A network error occurred.,1,error
+bitmap_back	[8,\"0,255,0,255\"]
+bitmap_shown	[300,\"0,255,0,255\",0]
+before	[\"0,0,0,0\",20]
+placed	0,0,255,255
+placed_frame	255,0,0,255
+placed_size	[\"0,255,0,255\",30,\"30\",30]
+placed_file	true
+placed_context	InvalidStateError: Failed to execute 'getContext' on 'HTMLCanvasElement': Cannot get context from a canvas that has transferred its control to offscreen.
+placed_bitmap	[30,20]
+placed_after	0,255,0,255
+placed_closed	0,0,0,0
+here	255,0,255,255
+here_size	[\"0,0,0,0\",25,25]

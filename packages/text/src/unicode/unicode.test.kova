@@ -1,0 +1,67 @@
+import std::testing
+import text::utf16
+
+test "properties" {
+    testing::expect(
+        category(0x41) == GC_LU && category(0x378) == GC_CN && category(0x110000) == GC_CN,
+    )
+    testing::expect(script(0x430) == SCRIPT_CYRILLIC && script_code(SCRIPT_LATIN) == "Latn")
+    testing::expect(script_by_name("Grek") == SCRIPT_GREEK && script_by_name("greek") == null)
+    testing::expect(has_script(0x30FC, SCRIPT_HIRAGANA) && !has_script(0x30FC, SCRIPT_HAN))
+    testing::expect(is_id_start(0x24) == false && is_id_continue(0x5F) && is_id_start(0x4E00))
+    testing::expect(
+        is_js_space(0xFEFF) && is_js_space(0x3000) && !is_js_space(0x200B) && !is_js_space(0x85),
+    )
+    testing::expect(combining_class(0x301) == 230 && combining_class(0x334) == 1)
+    testing::expect(mirrored(0x28) == 0x29 && mirrored(0x41) == null)
+    testing::expect(
+        is_emoji_presentation(0x1F600) && !is_emoji_presentation(0x2764) && is_emoji(0x2764),
+    )
+    testing::expect(is_default_ignorable(0x200D) && !is_default_ignorable(0x20))
+}
+
+test "case" {
+    testing::expect(upper_text("straße ﬁ", CaseRules.Root) == "STRASSE FI")
+    testing::expect(lower_text("ΟΔΟΣ ΣΑΣ.", CaseRules.Root) == "οδος σας.")
+    testing::expect(
+        upper_text("i ı", CaseRules.of("tr-TR")) == "İ I"
+        && lower_text("I İ", CaseRules.Turkic) == "ı i",
+    )
+    testing::expect(lower_text("Ì", CaseRules.of("lt")) == "i̇̀")
+    testing::expect(fold_text("Straße") == fold_text("STRASSE"))
+    var title = List<u16>.new()
+    push_title(mut title, 0xDF)
+    push_title(mut title, 0x1C6)
+    testing::expect(utf16::to_text(title) == "Ssǅ")
+}
+
+test "normal forms" {
+    testing::expect(
+        normalize_text("é", Form.Nfd) == "e\u{301}"
+        && normalize_text("e\u{301}", Form.Nfc) == "é",
+    )
+    testing::expect(
+        normalize_text("ﬁ①", Form.Nfkc) == "fi1"
+        && normalize_text("각", Form.Nfd) == "\u{1100}\u{1161}\u{11A8}",
+    )
+    testing::expect(
+        is_normalized(utf16::from_text("é"), Form.Nfc)
+        && !is_normalized(utf16::from_text("é"), Form.Nfd),
+    )
+    testing::expect(Form.parse("NFX") == null)
+}
+
+test "property sets" {
+    testing::expect(
+        property_ranges("ASCII_Hex_Digit", null)
+        == List<u32>.from([0x30, 0x3A, 0x41, 0x47, 0x61, 0x67]),
+    )
+    testing::expect(property_ranges("Script", "Latn") == property_ranges("sc", "Latin"))
+    testing::expect(property_ranges("Foo", null) == null && property_ranges("gc", "Foo") == null)
+    testing::expect(property_ranges("Any", null) == List<u32>.from([0, 0x110000]))
+    let keycaps: ?Sequences = property_sequences("Emoji_Keycap_Sequence")
+    if keycaps == null {
+        panic("a property of strings")
+    }
+    testing::expect(keycaps.strings.len() == 12 && keycaps.ranges.len() == 0)
+}

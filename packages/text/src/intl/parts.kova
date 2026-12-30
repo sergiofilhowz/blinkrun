@@ -1,0 +1,183 @@
+// Formatted text and what each piece of it is, for the `formatToParts` of every formatter.
+
+import std
+import text::utf16
+
+pub enum PartKind implements std::Equality {
+    Literal,
+    Integer,
+    Group,
+    Decimal,
+    Fraction,
+    MinusSign,
+    PlusSign,
+    PercentSign,
+    Currency,
+    Compact,
+    Unit,
+    ExponentSeparator,
+    ExponentMinusSign,
+    ExponentInteger,
+    Nan,
+    Infinity,
+    ApproximatelySign,
+    Element,
+    Era,
+    Year,
+    Month,
+    Weekday,
+    Day,
+    DayPeriod,
+    Hour,
+    Minute,
+    Second,
+    FractionalSecond,
+    TimeZoneName,
+}
+
+// The `type` of a part in JavaScript.
+pub fn (kind: PartKind).name() String {
+    match kind {
+        PartKind.Literal => return "literal"
+        PartKind.Integer => return "integer"
+        PartKind.Group => return "group"
+        PartKind.Decimal => return "decimal"
+        PartKind.Fraction => return "fraction"
+        PartKind.MinusSign => return "minusSign"
+        PartKind.PlusSign => return "plusSign"
+        PartKind.PercentSign => return "percentSign"
+        PartKind.Currency => return "currency"
+        PartKind.Compact => return "compact"
+        PartKind.Unit => return "unit"
+        PartKind.ExponentSeparator => return "exponentSeparator"
+        PartKind.ExponentMinusSign => return "exponentMinusSign"
+        PartKind.ExponentInteger => return "exponentInteger"
+        PartKind.Nan => return "nan"
+        PartKind.Infinity => return "infinity"
+        PartKind.ApproximatelySign => return "approximatelySign"
+        PartKind.Element => return "element"
+        PartKind.Era => return "era"
+        PartKind.Year => return "year"
+        PartKind.Month => return "month"
+        PartKind.Weekday => return "weekday"
+        PartKind.Day => return "day"
+        PartKind.DayPeriod => return "dayPeriod"
+        PartKind.Hour => return "hour"
+        PartKind.Minute => return "minute"
+        PartKind.Second => return "second"
+        PartKind.FractionalSecond => return "fractionalSecond"
+        PartKind.TimeZoneName => return "timeZoneName"
+    }
+}
+
+// Which side of a range a part comes from.
+pub enum Source implements std::Equality {
+    Shared,
+    Start,
+    End,
+}
+
+pub fn (source: Source).name() String {
+    match source {
+        Source.Shared => return "shared"
+        Source.Start => return "startRange"
+        Source.End => return "endRange"
+    }
+}
+
+// A part ends at a byte of the text and starts where the one before ends.
+pub struct Part {
+    pub kind: PartKind,
+    pub source: Source,
+    pub end: u32,
+}
+
+pub struct Formatted {
+    pub text: String,
+    pub parts: List<Part>,
+}
+
+fn Formatted.empty() Formatted {
+    return Formatted{ text: "", parts: List<Part>.new() }
+}
+
+// The text of one part.
+pub fn (f: Formatted).part_text(i: usize) String in f {
+    let start: usize
+    if i > 0 {
+        start = usize(f.parts[i - 1].end)
+    } else {
+        start = 0
+    }
+    return f.text[start..<usize(f.parts[i].end)]
+}
+
+fn (f: mut Formatted)->push_from(kind: PartKind, text: String, source: Source) {
+    if text.len() == 0 {
+        return
+    }
+    f.text->append(text)
+    let end: u32 = u32(f.text.len())
+    let last: usize = f.parts.len()
+    if last > 0 && kind == PartKind.Literal && f.parts[last - 1].kind == kind {
+        f.parts[last - 1].end = end
+        if f.parts[last - 1].source != source {
+            f.parts[last - 1].source = Source.Shared
+        }
+        return
+    }
+    f.parts->push(Part{ kind: kind, source: source, end: end })
+}
+
+fn (f: mut Formatted)->push(kind: PartKind, text: String) {
+    f->push_from(kind, text, Source.Shared)
+}
+
+// Adds what another formatter wrote.
+fn (f: mut Formatted)->append(other: Formatted) {
+    for i, part in other.parts {
+        f->push_from(part.kind, other.part_text(i), part.source)
+    }
+}
+
+// Adds what another formatter wrote for one side of a range.
+fn (f: mut Formatted)->append_from(other: Formatted, source: Source) {
+    for i, part in other.parts {
+        f->push_from(part.kind, other.part_text(i), source)
+    }
+}
+
+// Adds a text whose white space at the ends is not part of its kind.
+fn (f: mut Formatted)->push_trimmed(kind: PartKind, text: String) {
+    var from: usize = 0
+    var until: usize = text.len()
+    for from < until {
+        let first: utf16::Decoded = utf16::decode_at(text, from)
+        if !is_blank(first.code_point) {
+            break
+        }
+        from += usize(first.length)
+    }
+    for from < until {
+        let last: utf16::Decoded = utf16::decode_before(text, until)
+        if !is_blank(last.code_point) {
+            break
+        }
+        until -= usize(last.length)
+    }
+    f->push(PartKind.Literal, text[0..<from])
+    f->push(kind, text[from..<until])
+    f->push(PartKind.Literal, text[until..])
+}
+
+fn is_blank(c: u32) bool {
+    return (
+        c == 0x20
+        || c == 0xA0
+        || c == 0x202F
+        || c == 0x2009
+        || c == 0x200E
+        || c == 0x200F
+        || c == 0x61C
+    )
+}

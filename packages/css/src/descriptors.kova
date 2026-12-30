@@ -1,0 +1,92 @@
+// The style object of `@font-face`, and the names that only such rules know. Its values aren't
+// properties: they are read again from the text of the rule, which a script may change.
+
+// Every style object has them, as in Chromium, where all names are one list.
+const DESCRIPTORS: [25]String = [
+    "additive-symbols",
+    "ascent-override",
+    "base-palette",
+    "descent-override",
+    "fallback",
+    "font-display",
+    "inherits",
+    "initial-value",
+    "line-gap-override",
+    "navigation",
+    "negative",
+    "override-colors",
+    "pad",
+    "prefix",
+    "range",
+    "result",
+    "size-adjust",
+    "speak-as",
+    "src",
+    "suffix",
+    "symbols",
+    "syntax",
+    "system",
+    "types",
+    "unicode-range",
+]
+
+pub fn is_descriptor(name: String) bool {
+    for one in DESCRIPTORS {
+        if one == name {
+            return true
+        }
+    }
+    return false
+}
+
+// All names that a style object answers to: properties, their other names, descriptors.
+pub fn style_names() List<String> {
+    var out = List<String>.new()
+    for name in NAME_TEXTS[1..] {
+        out->push(name.clone())
+    }
+    for name in DESCRIPTORS {
+        out->push(name.clone())
+    }
+    return out
+}
+
+// What a `@font-face` rule says, in its order.
+pub fn (e: mut StyleEngine)->font_descriptors(rule: u32) List<Descriptor> {
+    return e.sheets.font_descriptors(mut e.tables, rule)
+}
+
+// Has a `@font-face` rule say something else, or nothing of a name for "". False when the value
+// isn't valid.
+pub fn (e: mut StyleEngine)->set_font_descriptor(rule: u32, name: String, value: String) bool {
+    let said: ?String
+    if value == "" {
+        said = null
+    } else {
+        said = e.tables->descriptor_text(name, value)
+        if said == null {
+            return false
+        }
+    }
+    var text = ""
+    var is_put = false
+    for one in e->font_descriptors(rule) {
+        if one.name != name {
+            text->append("${one.name}: ${one.text}; ")
+        } else if said != null {
+            text->append("${name}: ${said}; ")
+            is_put = true
+        }
+    }
+    if said != null && !is_put {
+        text->append("${name}: ${said}; ")
+    }
+    e->set_font_text(rule, text)
+    return true
+}
+
+// `cssText = …` of a `@font-face` rule.
+pub fn (e: mut StyleEngine)->set_font_text(rule: u32, text: String) {
+    e.sheets.font_texts->put(rule, text.clone())
+    e.sheets.version += 1
+}

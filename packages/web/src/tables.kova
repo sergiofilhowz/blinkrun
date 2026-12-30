@@ -1,0 +1,453 @@
+import dom
+import dom::names
+import jsvm
+
+// The members of tables: their parts, and rows and cells by their place.
+
+fn (p: Page).table_part(table: u32, name: u32) u32 {
+    var at: u32 = p.dom.first_element(table)
+    for at != 0 {
+        if p.dom.is_html(at, name) {
+            return at
+        }
+        at = p.dom.next_element(at)
+    }
+    return 0
+}
+
+fn (p: mut Page)->make_beside(node: u32, name: u32) u32 {
+    return p.dom->create_element(p.dom.node(node).document, dom::Namespace.Html, name)
+}
+
+// The first child element that isn't a caption or a column: a head goes before it.
+fn (p: Page).place_of_head(table: u32) u32 {
+    var at: u32 = p.dom.first_element(table)
+    for at != 0 {
+        if (
+            !p.dom.is_html(at, names::CAPTION)
+            && !p.dom.is_html(at, names::COLGROUP)
+            && !p.dom.is_html(at, names::COL)
+        ) {
+            return at
+        }
+        at = p.dom.next_element(at)
+    }
+    return 0
+}
+
+fn (p: mut Page)->drop_part(table: u32, name: u32) {
+    let old: u32 = p.table_part(table, name)
+    if old != 0 {
+        p.dom->remove(old)
+    }
+}
+
+// Puts `node` where `node` was, or where its kind goes.
+fn (p: mut Page)->put_part(table: u32, name: u32, node: u32) {
+    if node != 0 && p.table_part(table, name) == node {
+        return
+    }
+    p->drop_part(table, name)
+    if node == 0 {
+        return
+    }
+    if name == names::CAPTION {
+        p->insert_moving(table, node, p.dom.node(table).first_child)
+    } else if name == names::THEAD {
+        p->insert_moving(table, node, p.place_of_head(table))
+    } else {
+        p->insert_moving(table, node, 0)
+    }
+}
+
+fn (p: mut Page)->insert_moving(parent: u32, node: u32, before: u32) {
+    if p.dom.node(node).parent != 0 {
+        p.dom->remove(node)
+    }
+    p.dom->adopt(node, p.dom.node(parent).document)
+    p.dom->insert(parent, node, before)
+}
+
+pub fn (p: Page).html_table_element_caption(this: dom::NodeId) dom::NodeId {
+    return p.table_part(this, names::CAPTION)
+}
+
+pub fn (p: mut Page)->set_html_table_element_caption(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    value: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    let node: u32 = p.node_of(vm, value)
+    if !value.is_nullish() && (node == 0 || !p.dom.is_html(node, names::CAPTION)) {
+        return p->fail_type(mut vm, where, "Failed to convert value to 'HTMLTableCaptionElement'.")
+    }
+    try p->check_part(mut vm, this, node, where)
+    p->put_part(this, names::CAPTION, node)
+}
+
+fn (p: mut Page)->check_part(vm: mut jsvm::Vm, table: u32, node: u32, where: u32) !jsvm::Thrown {
+    if node != 0 && p.dom.contains_deep(node, table) {
+        return p->fail(
+            mut vm,
+            where,
+            "HierarchyRequestError",
+            "The new child element contains the parent.",
+        )
+    }
+}
+
+pub fn (p: mut Page)->html_table_element_create_caption(this: dom::NodeId) dom::NodeId {
+    return p->part_or_new(this, names::CAPTION)
+}
+
+fn (p: mut Page)->part_or_new(table: u32, name: u32) u32 {
+    let old: u32 = p.table_part(table, name)
+    if old != 0 {
+        return old
+    }
+    let made: u32 = p->make_beside(table, name)
+    p->put_part(table, name, made)
+    return made
+}
+
+pub fn (p: mut Page)->html_table_element_delete_caption(this: dom::NodeId) {
+    p->drop_part(this, names::CAPTION)
+}
+
+pub fn (p: Page).html_table_element_t_head(this: dom::NodeId) dom::NodeId {
+    return p.table_part(this, names::THEAD)
+}
+
+pub fn (p: mut Page)->set_html_table_element_t_head(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    value: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    try p->set_section(mut vm, this, names::THEAD, value, where)
+}
+
+fn (p: mut Page)->set_section(
+    vm: mut jsvm::Vm,
+    table: u32,
+    name: u32,
+    value: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    let node: u32 = p.node_of(vm, value)
+    let is_section: bool = (
+        node != 0
+        && (
+            p.dom.is_html(node, names::THEAD)
+            || p.dom.is_html(node, names::TBODY)
+            || p.dom.is_html(node, names::TFOOT)
+        )
+    )
+    if !value.is_nullish() && !is_section {
+        return p->fail_type(mut vm, where, "Failed to convert value to 'HTMLTableSectionElement'.")
+    }
+    if node != 0 && !p.dom.is_html(node, name) {
+        return p->fail(
+            mut vm,
+            where,
+            "HierarchyRequestError",
+            "Not a ${p.dom.atoms.text(name)} element.",
+        )
+    }
+    try p->check_part(mut vm, table, node, where)
+    p->put_part(table, name, node)
+}
+
+pub fn (p: mut Page)->html_table_element_create_t_head(this: dom::NodeId) dom::NodeId {
+    return p->part_or_new(this, names::THEAD)
+}
+
+pub fn (p: mut Page)->html_table_element_delete_t_head(this: dom::NodeId) {
+    p->drop_part(this, names::THEAD)
+}
+
+pub fn (p: Page).html_table_element_t_foot(this: dom::NodeId) dom::NodeId {
+    return p.table_part(this, names::TFOOT)
+}
+
+pub fn (p: mut Page)->set_html_table_element_t_foot(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    value: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    try p->set_section(mut vm, this, names::TFOOT, value, where)
+}
+
+pub fn (p: mut Page)->html_table_element_create_t_foot(this: dom::NodeId) dom::NodeId {
+    return p->part_or_new(this, names::TFOOT)
+}
+
+pub fn (p: mut Page)->html_table_element_delete_t_foot(this: dom::NodeId) {
+    p->drop_part(this, names::TFOOT)
+}
+
+pub fn (p: mut Page)->html_table_element_create_t_body(this: dom::NodeId) dom::NodeId {
+    let made: u32 = p->make_beside(this, names::TBODY)
+    // After the last body.
+    var last: u32 = 0
+    var at: u32 = p.dom.first_element(this)
+    for at != 0 {
+        if p.dom.is_html(at, names::TBODY) {
+            last = at
+        }
+        at = p.dom.next_element(at)
+    }
+    if last == 0 {
+        p.dom->append(this, made)
+    } else {
+        p.dom->insert(this, made, p.dom.node(last).next)
+    }
+    return made
+}
+
+pub fn (p: mut Page)->html_table_element_insert_row(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    index: ?i32,
+    where: u32,
+) dom::NodeId!jsvm::Thrown {
+    let at: i32 = index ?? -1
+    if at < -1 {
+        return p->fail(
+            mut vm,
+            where,
+            "IndexSizeError",
+            "The index provided (${at}) is less than -1.",
+        )
+    }
+    var rows = List<u32>.new()
+    p.gather_table(CollectionKind.Rows, this, mut rows)
+    let count = i32(rows.len())
+    if at > count {
+        return p->fail(
+            mut vm,
+            where,
+            "IndexSizeError",
+            "The index provided (${at}) is greater than the number of rows in the table (${count}).",
+        )
+    }
+    let made: u32 = p->make_beside(this, names::TR)
+    if count == 0 {
+        // A row needs a body: the last one, or a new one.
+        var body: u32 = 0
+        var child: u32 = p.dom.first_element(this)
+        for child != 0 {
+            if p.dom.is_html(child, names::TBODY) {
+                body = child
+            }
+            child = p.dom.next_element(child)
+        }
+        if body == 0 {
+            body = p->make_beside(this, names::TBODY)
+            p.dom->append(body, made)
+            p.dom->append(this, body)
+        } else {
+            p.dom->append(body, made)
+        }
+    } else if at == -1 || at == count {
+        p.dom->append(p.dom.node(rows[usize(count - 1)]).parent, made)
+    } else {
+        let next: u32 = rows[usize(at)]
+        p.dom->insert(p.dom.node(next).parent, made, next)
+    }
+    return made
+}
+
+pub fn (p: mut Page)->html_table_element_delete_row(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    index: i32,
+    where: u32,
+) !jsvm::Thrown {
+    if index < -1 {
+        return p->fail(
+            mut vm,
+            where,
+            "IndexSizeError",
+            "The index provided (${index}) is less than -1.",
+        )
+    }
+    var rows = List<u32>.new()
+    p.gather_table(CollectionKind.Rows, this, mut rows)
+    let count = i32(rows.len())
+    if index == -1 && count == 0 {
+        return
+    }
+    if index >= count {
+        return p->fail(
+            mut vm,
+            where,
+            "IndexSizeError",
+            "The index provided (${index}) is greater than the number of rows in the table (${count}).",
+        )
+    }
+    if index == -1 {
+        p.dom->remove(rows[usize(count - 1)])
+    } else {
+        p.dom->remove(rows[usize(index)])
+    }
+}
+
+pub fn (p: mut Page)->html_table_section_element_insert_row(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    index: ?i32,
+    where: u32,
+) dom::NodeId!jsvm::Thrown {
+    let at: i32 = index ?? -1
+    var rows = List<u32>.new()
+    p.gather_rows(this, mut rows)
+    let count = i32(rows.len())
+    if at < -1 || at > count {
+        return p->fail(
+            mut vm,
+            where,
+            "IndexSizeError",
+            "The provided index (${at} is outside the range [-1, ${count}].",
+        )
+    }
+    let made: u32 = p->make_beside(this, names::TR)
+    p->insert_at(this, rows, at, made)
+    return made
+}
+
+fn (p: mut Page)->insert_at(parent: u32, items: []u32, at: i32, made: u32) {
+    if at == -1 || usize(at) >= items.len() {
+        p.dom->append(parent, made)
+    } else {
+        p.dom->insert(parent, made, items[usize(at)])
+    }
+}
+
+pub fn (p: mut Page)->html_table_section_element_delete_row(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    index: i32,
+    where: u32,
+) !jsvm::Thrown {
+    var rows = List<u32>.new()
+    p.gather_rows(this, mut rows)
+    let count = i32(rows.len())
+    if index == -1 && count == 0 {
+        return
+    }
+    if index < -1 || index >= count {
+        return p->fail(
+            mut vm,
+            where,
+            "IndexSizeError",
+            "The provided index (${index} is outside the range [-1, ${count}].",
+        )
+    }
+    if index == -1 {
+        p.dom->remove(rows[usize(count - 1)])
+    } else {
+        p.dom->remove(rows[usize(index)])
+    }
+}
+
+pub fn (p: mut Page)->html_table_row_element_insert_cell(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    index: ?i32,
+    where: u32,
+) dom::NodeId!jsvm::Thrown {
+    let at: i32 = index ?? -1
+    var cells = List<u32>.new()
+    p.gather_table(CollectionKind.Cells, this, mut cells)
+    let count = i32(cells.len())
+    if at < -1 || at > count {
+        return p->fail(
+            mut vm,
+            where,
+            "IndexSizeError",
+            "The value provided (${at}) is outside the range [-1, ${count}].",
+        )
+    }
+    let made: u32 = p->make_beside(this, names::TD)
+    p->insert_at(this, cells, at, made)
+    return made
+}
+
+pub fn (p: mut Page)->html_table_row_element_delete_cell(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    index: i32,
+    where: u32,
+) !jsvm::Thrown {
+    var cells = List<u32>.new()
+    p.gather_table(CollectionKind.Cells, this, mut cells)
+    let count = i32(cells.len())
+    if index == -1 && count == 0 {
+        return
+    }
+    if index < -1 || index >= count {
+        return p->fail(
+            mut vm,
+            where,
+            "IndexSizeError",
+            "The value provided (${index}) is outside the range [0, ${count}).",
+        )
+    }
+    if index == -1 {
+        p.dom->remove(cells[usize(count - 1)])
+    } else {
+        p.dom->remove(cells[usize(index)])
+    }
+}
+
+pub fn (p: Page).html_table_row_element_row_index(this: dom::NodeId) i32 {
+    var table: u32 = p.dom.parent_element(this)
+    if table == 0 {
+        return -1
+    }
+    if !p.dom.is_html(table, names::TABLE) {
+        table = p.dom.parent_element(table)
+        if table == 0 || !p.dom.is_html(table, names::TABLE) {
+            return -1
+        }
+    }
+    var rows = List<u32>.new()
+    p.gather_table(CollectionKind.Rows, table, mut rows)
+    return place_among(rows, this)
+}
+
+fn place_among(items: []u32, node: u32) i32 {
+    for i, item in items {
+        if item == node {
+            return i32(i)
+        }
+    }
+    return -1
+}
+
+pub fn (p: Page).html_table_row_element_section_row_index(this: dom::NodeId) i32 {
+    let parent: u32 = p.dom.parent_element(this)
+    if parent == 0 {
+        return -1
+    }
+    var rows = List<u32>.new()
+    if p.dom.is_html(parent, names::TABLE) {
+        p.gather_table(CollectionKind.Rows, parent, mut rows)
+    } else {
+        p.gather_rows(parent, mut rows)
+    }
+    return place_among(rows, this)
+}
+
+pub fn (p: Page).html_table_cell_element_cell_index(this: dom::NodeId) i32 {
+    let row: u32 = p.dom.parent_element(this)
+    if row == 0 || !p.dom.is_html(row, names::TR) {
+        return -1
+    }
+    var cells = List<u32>.new()
+    p.gather_table(CollectionKind.Cells, row, mut cells)
+    return place_among(cells, this)
+}

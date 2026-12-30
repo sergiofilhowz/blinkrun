@@ -1,0 +1,90 @@
+import jslib
+import std::testing
+
+const RED: u32 = 0xFF00_00FF
+
+// The px at a place of a picture of the window, as 0xAABBGGRR.
+fn (p: Picture).at(x: u32, y: u32) u32 {
+    let start: usize = usize(y * p.width + x) * 4
+    return u32.from_little_endian(p.pixels[start..<(start + 4)])
+}
+
+test "one picture under two addresses, in a frame and in a drawing" {
+    let other: String = SMALL_PNG.replace_all("image/png", "image/gif")
+    let drawing: String = "data:image/svg+xml,<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"30\" height=\"20\"><image width=\"30\" height=\"20\" style=\"image-rendering:pixelated\" href=\"${SMALL_PNG}\"/></svg>"
+    // The same drawing, spelled in another way.
+    let again: String = drawing.replace_all("data:image/svg+xml,<", "data:image/svg+xml;x=y,<")
+    let style = "<style>body{margin:0}img{position:absolute;top:0;width:30px;height:20px;image-rendering:pixelated}</style>"
+    let template: Tab = Tab.template(jslib::template())
+    var tab: Tab = template.open(TabOptions{ .. })
+    var now: f64 = tab.page.clock.origin + 60000.0
+    tab->run_tasks(template, now)
+    tab->set_content(
+        tab.page.frame,
+        "${style}<iframe style='position:absolute;top:100px;left:0;border:0' srcdoc=\"${style}<img src='${SMALL_PNG}'>\"></iframe><img src='${drawing}' style='left:0'><img src='${again}' style='left:40px'><img src='${SMALL_PNG}' style='left:80px'><img src='${other}' style='left:120px'>",
+    )
+    for _ in 0..<4 {
+        now += 16.0
+        tab->run_tasks(template, now)
+        tab->render(now)
+    }
+    // The second time too: what was lent has come back.
+    for _ in 0..<2 {
+        let shown: Picture = tab->paint(Paint{ .. })
+        var wrong = ""
+        for x in [u32(5), 45, 85, 125] {
+            if shown.at(x, 5) != RED {
+                wrong->append("${x} ")
+            }
+        }
+        if shown.at(5, 105) != RED {
+            wrong->append("frame")
+        }
+        testing::expect(wrong == "")
+    }
+}
+
+test "a frame gives its drawings back under their own names" {
+    let red: String = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='30' height='20'><rect width='30' height='20' fill='%23f00'/></svg>"
+    let blue: String = red.replace_all("%23f00", "%2300f")
+    let style = "<style>body{margin:0}img{position:absolute;top:0;left:0}</style>"
+    let template: Tab = Tab.template(jslib::template())
+    var tab: Tab = template.open(TabOptions{ .. })
+    var now: f64 = tab.page.clock.origin + 60000.0
+    tab->run_tasks(template, now)
+    tab->set_content(
+        tab.page.frame,
+        "${style}<iframe style='position:absolute;top:100px;left:0;border:0' srcdoc=\"${style}<img src=&quot;${blue}&quot;>\"></iframe><img id=a style='left:-100px' src=\"${red}\">",
+    )
+    for _ in 0..<4 {
+        now += 16.0
+        tab->run_tasks(template, now)
+        tab->render(now)
+    }
+    // The page's own drawing isn't in the first picture, only the frame's.
+    tab->paint(Paint{ .. })
+    tab->run_script("a.style.left = 0")
+    for _ in 0..<2 {
+        let shown: Picture = tab->paint(Paint{ .. })
+        testing::expect(shown.at(5, 5) == RED)
+        testing::expect(shown.at(5, 105) == 0xFFFF_0000)
+    }
+}
+
+test "a field for a colour shows the one it has now" {
+    let template: Tab = Tab.template(jslib::template())
+    var tab: Tab = template.open(TabOptions{ .. })
+    var now: f64 = tab.page.clock.origin + 60000.0
+    tab->run_tasks(template, now)
+    let style = "<style>body{margin:0}input{position:absolute;top:0;width:40px;height:40px}</style>"
+    tab->set_content(
+        tab.page.frame,
+        "${style}<input type=color id=a><input type=color id=b value=#0000FF style='left:50px'><script>a.value = '#ff0000'</script>",
+    )
+    now += 16.0
+    tab->run_tasks(template, now)
+    tab->render(now)
+    let shown: Picture = tab->paint(Paint{ .. })
+    testing::expect(shown.at(20, 20) == RED)
+    testing::expect(shown.at(70, 20) == 0xFFFF_0000)
+}

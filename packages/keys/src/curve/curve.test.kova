@@ -1,0 +1,72 @@
+import keys::number
+import std
+import std::fs
+import std::hex
+import std::testing
+
+fn from_hex(text: String) List<u8>!std::DecodeError {
+    if text == "-" {
+        return List<u8>.new()
+    }
+    return try hex::decode(text)
+}
+
+test "what OpenSSL answers" (io: std::Io) {
+    var file = try fs::FileReader.open("testdata/vectors.txt", io)
+    let text: String = try file->read_all(1_000_000, io)
+    var count: usize = 0
+    var dice: number::Random = number::Random.new("a test")
+    for line in text.lines() {
+        var words = List<String>.new()
+        for word in line.words() {
+            words->push(word.clone())
+        }
+        count += 1
+        match words[0] {
+            "ec" => {
+                let curve: Curve = Curve.named(words[1]) ?? Curve.P256
+                testing::expect(curve.name() == words[1])
+                let private: List<u8> = try from_hex(words[3])
+                let point = PublicPoint{ x: try from_hex(words[4]), y: try from_hex(words[5]) }
+                testing::expect(curve.public_of(private) == point)
+                let signature: List<u8> = try from_hex(words[6])
+                let digest: List<u8> = try from_hex(words[7])
+                testing::expect(curve.verify(point, digest, signature))
+                var wrong: List<u8> = digest.clone()
+                wrong[0] ^= 1
+                testing::expect(!curve.verify(point, wrong, signature))
+                testing::expect(
+                    curve.verify(point, digest, try curve.sign(private, digest, mut dice)),
+                )
+                var full: List<u8> = try from_hex(words[8])
+                let other: PublicPoint = curve.read_point(full) ?? point.clone()
+                testing::expect(other.to_bytes() == full)
+                testing::expect(curve.read_point(try from_hex(words[9])) == other)
+                testing::expect(try curve.agree(private, other) == try from_hex(words[10]))
+                full[20] ^= 1
+                testing::expect(curve.read_point(full) == null)
+                let made: List<u8> = curve.generate(mut dice)
+                testing::expect(curve.takes(made))
+            }
+            "ed" => {
+                let seed: List<u8> = try from_hex(words[1])
+                let public: List<u8> = try from_hex(words[2])
+                let message: List<u8> = try from_hex(words[3])
+                var signature: List<u8> = try from_hex(words[4])
+                testing::expect(ed25519_public(seed) == public)
+                testing::expect(ed25519_sign(seed, message) == signature)
+                testing::expect(ed25519_verify(public, message, signature))
+                signature[1] ^= 1
+                testing::expect(!ed25519_verify(public, message, signature))
+            }
+            _ => {
+                let private: List<u8> = try from_hex(words[1])
+                testing::expect(x25519_public(private) == try from_hex(words[2]))
+                testing::expect(
+                    x25519_agree(private, try from_hex(words[3])) == try from_hex(words[4]),
+                )
+            }
+        }
+    }
+    testing::expect(count == 26)
+}

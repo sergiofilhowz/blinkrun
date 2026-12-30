@@ -1,0 +1,28 @@
+import std::testing
+
+const WITH_FRAME: String = "document.body.innerHTML = '<p id=here>here</p>'; var f = document.body.appendChild(document.createElement('iframe')); var inner = f.contentDocument; inner.body.innerHTML = '<p>there</p>'; var text = inner.querySelector('p').firstChild; var range = document.createRange(); 0"
+
+test "a range that is given a node of a frame is one of its document" {
+    var s = Street.open()
+    s->run(0, WITH_FRAME)
+    s->run(0, "range.mark = 7; range.setEnd(text, 3); 0")
+    let ends: String = "[range.startOffset, range.endOffset, range.mark].join()"
+    testing::expect(s->run(0, ends) == "3,3,7")
+    s->run(0, "range.setStart(text, 1); 0")
+    testing::expect(s->run(0, "range.toString()") == "he")
+    testing::expect(s->run(0, "String(range.startContainer === text)") == "true")
+    testing::expect(s->run(0, "String(range instanceof Range)") == "true")
+    s->run(0, "text.data = 'x' + text.data; 0")
+    testing::expect(s->run(0, ends) == "0,0,7")
+}
+
+test "a range of the selection that goes to a frame leaves the selection" {
+    var s = Street.open()
+    s->run(0, WITH_FRAME)
+    s->run(0, "range.selectNodeContents(here); getSelection().addRange(range); 0")
+    testing::expect(s->run(0, "String(getSelection())") == "here")
+    s->run(0, "range.selectNodeContents(inner.body); 0")
+    testing::expect(s->run(0, "String(getSelection().rangeCount)") == "0")
+    s->run(0, "getSelection().addRange(range); 0")
+    testing::expect(s->run(0, "String(getSelection().rangeCount)") == "0")
+}

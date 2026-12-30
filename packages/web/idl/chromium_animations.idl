@@ -1,0 +1,51 @@
+// The members of Web Animations level 2 that Chromium has, without the types of CSS Typed OM.
+
+partial interface AnimationTimeline {
+  readonly attribute any currentTime;
+  readonly attribute any duration;
+};
+
+partial interface Animation {
+  attribute any startTime;
+  attribute any currentTime;
+  attribute any rangeStart;
+  attribute any rangeEnd;
+  readonly attribute double? overallProgress;
+};
+
+[Exposed=Window]
+interface AnimationPlaybackEvent : Event {
+  constructor(DOMString type, optional AnimationPlaybackEventInit eventInitDict = {});
+  readonly attribute any currentTime;
+  readonly attribute any timelineTime;
+};
+
+dictionary AnimationPlaybackEventInit : EventInit {
+  double? currentTime = null;
+  double? timelineTime = null;
+};
+
+[Exposed=Window]
+interface CSSAnimation : Animation {
+  readonly attribute CSSOMString animationName;
+};
+
+[Exposed=Window]
+interface CSSTransition : Animation {
+  readonly attribute CSSOMString transitionProperty;
+};
+
+partial dictionary EffectTiming {
+  double delay = 0.0;
+  double endDelay = 0.0;
+  (unrestricted double or DOMString) duration = "auto";
+};
+
+// A number, a text such as `50%`, or null.
+partial dictionary BaseKeyframe {
+  any offset = null;
+};
+
+partial dictionary PropertyDefinition {
+  required boolean inherits;
+};

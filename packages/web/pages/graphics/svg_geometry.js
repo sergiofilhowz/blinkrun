@@ -1,0 +1,29 @@
+// Boxes, matrices, lengths and points of shapes.
+(async () => {
+const out={};const f=v=>typeof v==='number'?Math.round(v*1e4)/1e4:v;
+const S=(v)=>v===null?null:typeof v==='number'?f(v):v===undefined?'undefined':typeof v==='object'&&!Array.isArray(v)?('a' in v?'abcdef'.split('').map(k=>f(v[k])):'width' in v?[f(v.x),f(v.y),f(v.width),f(v.height)]:'x' in v?[f(v.x),f(v.y)]:String(v)):v;
+const tr=(fn)=>{try{return S(fn())}catch(e){return e.name+': '+e.message}};
+document.body.innerHTML=`<style>.css{transform:translate(10px,20px) rotate(30deg);transform-origin:10px 10px}.box{transform:scale(2);transform-box:fill-box;transform-origin:center}</style><svg id=s width=400 height=300 viewBox="0 0 200 100" style="border:3px solid;padding:7px;margin:11px;font:20px Geist, Inter, sans-serif">
+<rect id=r x=10 y=5 width=50 height=30 rx=5 stroke-width=4 /><rect id=r0 x=1 y=2 width=20 height=10 /><circle id=c cx=50 cy=50 r=20 /><ellipse id=e cx=50 cy=50 rx=20 ry=10 /><line id=l x1=1 y1=2 x2=30 y2=40 /><polyline id=pl points="0 0 10 0 10 10"/><polygon id=pg points="0 0 10 0 10 10"/>
+<path id=q d="M0 0Q50 0 50 50"/><path id=cu d="M0 0C50 0 50 100 100 100"/><path id=ar d="M10 10A30 20 30 1 0 60 60"/><path id=m d="M0 0h10M50 50h20v20z M5 5"/><path id=no /><path id=bad d="M0 0h10 x"/><path id=ev fill-rule=evenodd d="M0 0h30v30h-30z M10 10h10v10h-10z"/><path id=ds d="M0 0h100" stroke-width=10 stroke-dasharray=10 stroke-linecap=round />
+<rect id=pc width="10%" height="10%"/><rect id=em width="2em" height="1em"/>
+<g id=g transform="translate(5 6)"><rect id=gr class=css width=20 height=10 /><rect id=gb class=box x=30 width=20 height=10 /><g id=gg transform="scale(3)"><svg id=in x=10 y=10 width=20 height=20 viewBox="0 0 10 10"><circle id=ic r=2 /></svg></g></g>
+<defs id=df><rect id=dr width=10 height=10 transform="translate(1 1)"/></defs><rect id=hid style="display:none" width=10 height=20 /><use id=u href="#r0" x=100 y=10 /><symbol id=sy viewBox="0 0 10 10"><rect id=sr width=10 height=10 /></symbol><use id=us href="#sy" width=50 height=40 /><image id=im x=1 y=2 width=30 height=40 /><foreignObject id=fo x=5 y=5 width=60 height=20 ><div>x</div></foreignObject><clipPath id=cp><rect id=cr width=5 height=5 /></clipPath><marker id=mk><path id=mp d="M0 0h3"/></marker><text id=tx x=10 y=90>Hi</text></svg>`;
+const $=(i)=>document.getElementById(i);const s=$('s');
+const all=[...document.querySelectorAll('svg *, svg')].filter(e=>e.id);
+for(const e of all)if(e.getBBox)out['g_'+e.id]=[tr(()=>e.getBBox()),tr(()=>e.getCTM()),tr(()=>e.getScreenCTM())];
+for(const e of all)if(e.getTotalLength){const n=e.getTotalLength(),g=(v)=>Math.round(v*100)/100;out['l_'+e.id]=[g(n),...[0,1,n/3,n/2,n,n+9,-3].map(d=>tr(()=>{const p=e.getPointAtLength(d);return[g(p.x),g(p.y)]}))]}
+const pt=(x,y)=>{const p=s.createSVGPoint();p.x=x;p.y=y;return p};
+for(const [i,ps] of Object.entries({r:[[10,5],[12,6],[30,20],[8.5,20],[7,20],[60.5,20]],c:[[50,50],[31,50],[29.6,50],[29,50]],l:[[1,2],[15,20]],pl:[[8,2],[5,0],[10,5]],ev:[[5,5],[15,15],[10,15]],ds:[[5,2],[15,2],[17,2],[25,4.9],[25,5.1]],hid:[[5,5]],dr:[[5,5]],no:[[0,0]]}))out['in_'+i]=ps.map(([x,y])=>[tr(()=>$(i).isPointInFill(pt(x,y))),tr(()=>$(i).isPointInStroke(pt(x,y)))]);
+out.initp=[tr(()=>$('r').isPointInFill({x:30,y:20})),tr(()=>$('r').isPointInFill()),tr(()=>$('r').isPointInFill(3)),tr(()=>$('no').getPointAtLength(1)),tr(()=>$('r').getPointAtLength()),tr(()=>$('r').getPointAtLength(NaN)),tr(()=>$('r').getBBox({stroke:true}))];
+const NS='http://www.w3.org/2000/svg';const d=document.createElementNS(NS,'path');d.setAttribute('d','M0 0h10v10');out.detached=[f(d.getTotalLength()),tr(()=>d.getPointAtLength(12)),tr(()=>d.getBBox()),tr(()=>d.getCTM()),tr(()=>d.getScreenCTM()),tr(()=>d.isPointInFill(pt(8,2)))];
+const dr=document.createElementNS(NS,'rect');dr.setAttribute('width','10');dr.setAttribute('height','5');out.detached2=[tr(()=>dr.getTotalLength()),dr.width.baseVal.value,tr(()=>dr.getBBox())];
+const dsv=document.createElementNS(NS,'svg');out.detached3=[tr(()=>dsv.width.baseVal.value),dsv.width.baseVal.valueAsString,tr(()=>dsv.getCTM()),tr(()=>dsv.getBBox())];
+scrollTo(0,0);document.body.style.height='3000px';scrollTo(0,40);out.scrolled=[tr(()=>s.getScreenCTM()),tr(()=>$('ic').getScreenCTM())];document.body.style.zoom=2;out.zoomed=[tr(()=>s.getScreenCTM()),tr(()=>$('ic').getScreenCTM()),tr(()=>$('r').getBBox()),tr(()=>$('tx').getBBox()),tr(()=>$('ic').getCTM()),tr(()=>$('tx').getComputedTextLength())];document.body.style.zoom='';
+s.currentScale=2;out.scale=[s.currentScale,tr(()=>s.currentTranslate)];s.currentScale=1;
+out.misc=[s.suspendRedraw(10),tr(()=>s.unsuspendRedraw(1)),tr(()=>s.unsuspendRedrawAll()),tr(()=>s.forceRedraw()),s.animationsPaused(),tr(()=>s.pauseAnimations()),s.animationsPaused(),tr(()=>s.unpauseAnimations()),typeof s.getCurrentTime(),s.zoomAndPan,(s.zoomAndPan=2,s.zoomAndPan),(s.zoomAndPan=1,s.getAttribute('zoomAndPan')),tr(()=>s.getElementById('ic').id),tr(()=>$('in').getElementById('r')),tr(()=>s.deselectAll())];
+const rect=(x,y,w,h)=>{const q=s.createSVGRect();q.x=x;q.y=y;q.width=w;q.height=h;return q};const ids=(l)=>[...l].map(e=>e.id);
+out.lists=[String(s.createSVGRect()),ids(s.getIntersectionList(rect(0,0,30,30),null)),ids(s.getEnclosureList(rect(0,0,70,50),null)),ids(s.getIntersectionList(rect(0,0,300,300),$('g'))),s.checkIntersection($('r'),rect(0,0,20,20)),s.checkIntersection($('r'),rect(0,0,2,2)),s.checkEnclosure($('r'),rect(0,0,100,100)),s.checkEnclosure($('r'),rect(12,0,100,100)),s.checkIntersection($('g'),rect(0,0,200,200)),String(s.getIntersectionList(rect(0,0,1,1),null)),tr(()=>s.checkIntersection($('r'),{}))];
+out.range=(()=>{const r=document.createRange();r.setStart($('tx').firstChild,0);r.setEnd($('tx').firstChild,1);return [S(r.getBoundingClientRect()),S($('tx').getBoundingClientRect())]})();
+return out;
+})()

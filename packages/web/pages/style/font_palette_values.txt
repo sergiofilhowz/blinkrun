@@ -1,0 +1,76 @@
+--A | base-palette: 1	@font-palette-values --A { base-palette: 1; } || --A ||  || 1 || 
+-- | base-palette: 1	@font-palette-values -- { base-palette: 1; } || -- ||  || 1 || 
+A | base-palette: 1	none
+--a b | base-palette: 1	none
+\"--a\" | base-palette: 1	none
+--\\{ | base-palette: 1	@font-palette-values --\\{ { base-palette: 1; } || --{ ||  || 1 || 
+ | base-palette: 1	none
+--A, --B | base-palette: 1	none
+normal | base-palette: 1	none
+--A; | base-palette: 1	none
+--A | font-family: a	@font-palette-values --A { font-family: a; } || --A || a ||  || 
+--A | font-family: \"a\"	@font-palette-values --A { font-family: a; } || --A || a ||  || 
+--A | font-family: a, b	@font-palette-values --A { font-family: a, b; } || --A || a, b ||  || 
+--A | font-family: \"a b\", c	@font-palette-values --A { font-family: \"a b\", c; } || --A || \"a b\", c ||  || 
+--A | font-family: serif	@font-palette-values --A { } || --A ||  ||  || 
+--A | font-family: a, serif	@font-palette-values --A { } || --A ||  ||  || 
+--A | font-family: \"serif\"	@font-palette-values --A { font-family: \"serif\"; } || --A || \"serif\" ||  || 
+--A | font-family: inherit	@font-palette-values --A { } || --A ||  ||  || 
+--A | font-family: a !important	@font-palette-values --A { } || --A ||  ||  || 
+--A | font-family: 	@font-palette-values --A { } || --A ||  ||  || 
+--A | font-family: ui-serif	@font-palette-values --A { font-family: ui-serif; } || --A || ui-serif ||  || 
+--A | font-family: a b, c	@font-palette-values --A { font-family: \"a b\", c; } || --A || \"a b\", c ||  || 
+--A | base-palette: 0	@font-palette-values --A { base-palette: 0; } || --A ||  || 0 || 
+--A | base-palette: -1	@font-palette-values --A { } || --A ||  ||  || 
+--A | base-palette: 1.5	@font-palette-values --A { } || --A ||  ||  || 
+--A | base-palette: light	@font-palette-values --A { base-palette: light; } || --A ||  || light || 
+--A | base-palette: dark	@font-palette-values --A { base-palette: dark; } || --A ||  || dark || 
+--A | base-palette: normal	@font-palette-values --A { } || --A ||  ||  || 
+--A | base-palette: LIGHT	@font-palette-values --A { base-palette: light; } || --A ||  || light || 
+--A | base-palette: \"a\"	@font-palette-values --A { } || --A ||  ||  || 
+--A | base-palette: 1 2	@font-palette-values --A { } || --A ||  ||  || 
+--A | base-palette: calc(1)	@font-palette-values --A { base-palette: calc(1); } || --A ||  || calc(1) || 
+--A | base-palette: calc(1.6)	@font-palette-values --A { base-palette: calc(1.6); } || --A ||  || calc(1.6) || 
+--A | base-palette: calc(-1)	@font-palette-values --A { base-palette: calc(-1); } || --A ||  || calc(-1) || 
+--A | base-palette: calc(1 + 2)	@font-palette-values --A { base-palette: calc(3); } || --A ||  || calc(3) || 
+--A | base-palette: inherit	@font-palette-values --A { } || --A ||  ||  || 
+--A | base-palette: 99999999999	@font-palette-values --A { base-palette: 2147483647; } || --A ||  || 2147483647 || 
+--A | base-palette: +3	@font-palette-values --A { base-palette: 3; } || --A ||  || 3 || 
+--A | base-palette: 1e0	@font-palette-values --A { } || --A ||  ||  || 
+--A | base-palette: sibling-index()	@font-palette-values --A { } || --A ||  ||  || 
+--A | base-palette: 	@font-palette-values --A { } || --A ||  ||  || 
+--A | override-colors: 0 red	@font-palette-values --A { override-colors: 0 red; } || --A ||  ||  || 0 red
+--A | override-colors: 0 #123	@font-palette-values --A { override-colors: 0 rgb(17, 34, 51); } || --A ||  ||  || 0 rgb(17, 34, 51)
+--A | override-colors: 1 red, 0 blue	@font-palette-values --A { override-colors: 1 red, 0 blue; } || --A ||  ||  || 1 red, 0 blue
+--A | override-colors: 1 red, 1 blue	@font-palette-values --A { override-colors: 1 red, 1 blue; } || --A ||  ||  || 1 red, 1 blue
+--A | override-colors: red	@font-palette-values --A { } || --A ||  ||  || 
+--A | override-colors: red 0	@font-palette-values --A { } || --A ||  ||  || 
+--A | override-colors: 0	@font-palette-values --A { } || --A ||  ||  || 
+--A | override-colors: 0 currentcolor	@font-palette-values --A { } || --A ||  ||  || 
+--A | override-colors: 0 canvas	@font-palette-values --A { } || --A ||  ||  || 
+--A | override-colors: 0 color-mix(in srgb, red, blue)	@font-palette-values --A { override-colors: 0 color-mix(in srgb, red, blue); } || --A ||  ||  || 0 color-mix(in srgb, red, blue)
+--A | override-colors: 0 color-mix(in srgb, currentcolor, blue)	@font-palette-values --A { } || --A ||  ||  || 
+--A | override-colors: -1 red	@font-palette-values --A { } || --A ||  ||  || 
+--A | override-colors: 1.5 red	@font-palette-values --A { } || --A ||  ||  || 
+--A | override-colors: calc(1) red	@font-palette-values --A { override-colors: calc(1) red; } || --A ||  ||  || calc(1) red
+--A | override-colors: calc(1 + 1) red	@font-palette-values --A { override-colors: calc(2) red; } || --A ||  ||  || calc(2) red
+--A | override-colors: 0 transparent	@font-palette-values --A { override-colors: 0 transparent; } || --A ||  ||  || 0 transparent
+--A | override-colors: 0 rgba(1 2 3 / 4)	@font-palette-values --A { override-colors: 0 rgb(1, 2, 3); } || --A ||  ||  || 0 rgb(1, 2, 3)
+--A | override-colors: 0 rgb(1 2 3 / .4)	@font-palette-values --A { override-colors: 0 rgba(1, 2, 3, 0.4); } || --A ||  ||  || 0 rgba(1, 2, 3, 0.4)
+--A | override-colors: 0 lab(29% 39 20)	@font-palette-values --A { override-colors: 0 lab(29 39 20); } || --A ||  ||  || 0 lab(29 39 20)
+--A | override-colors: 0 color(display-p3 1 0 0)	@font-palette-values --A { override-colors: 0 color(display-p3 1 0 0); } || --A ||  ||  || 0 color(display-p3 1 0 0)
+--A | override-colors: 0 light-dark(red, blue)	@font-palette-values --A { } || --A ||  ||  || 
+--A | override-colors: 0 red,	@font-palette-values --A { } || --A ||  ||  || 
+--A | override-colors: 0 red 1 blue	@font-palette-values --A { } || --A ||  ||  || 
+--A | override-colors: 0 #123, 1	@font-palette-values --A { } || --A ||  ||  || 
+--A | override-colors: 0 hsl(120 100% 50%)	@font-palette-values --A { override-colors: 0 rgb(0, 255, 0); } || --A ||  ||  || 0 rgb(0, 255, 0)
+--A | override-colors: 0 rgb(from red r g b)	@font-palette-values --A { override-colors: 0 rgb(from red r g b); } || --A ||  ||  || 0 rgb(from red r g b)
+--A | override-colors: none	@font-palette-values --A { } || --A ||  ||  || 
+--A | override-colors: 0 device-cmyk(1 1 1 1)	@font-palette-values --A { } || --A ||  ||  || 
+--A | override-colors: 0 AccentColor	@font-palette-values --A { } || --A ||  ||  || 
+--A | override-colors: 0 RED	@font-palette-values --A { override-colors: 0 red; } || --A ||  ||  || 0 red
+--A | override-colors: 0 red; base-palette: 1; font-family: x	@font-palette-values --A { font-family: x; base-palette: 1; override-colors: 0 red; } || --A || x || 1 || 0 red
+--A | font-family: a; base-palette: 1; font-family: b; override-colors: 1 red; base-palette: 3	@font-palette-values --A { font-family: b; base-palette: 3; override-colors: 1 red; } || --A || b || 3 || 1 red
+--A | color: red; src: url(a); base-palette: 2; @media { } base-palette: 4	@font-palette-values --A { base-palette: 4; } || --A ||  || 4 || 
+--A | 	@font-palette-values --A { } || --A ||  ||  || 
+--A | a { color: red } base-palette: 5	@font-palette-values --A { } || --A ||  ||  || 

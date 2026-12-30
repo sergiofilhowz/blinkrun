@@ -1,0 +1,188 @@
+import jsvm
+import net::url
+
+// The clients of a service worker as it sees them: `clients`, `Client` and `WindowClient`.
+
+pub fn (p: mut Page)->wrap_client(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.data.service.clients->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->wrap_window_client(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.data.service.clients->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_client(handle: u32) {
+    p.data.service.clients->remove(handle)
+}
+
+pub fn (p: mut Page)->free_window_client(handle: u32) {
+    p.data.service.clients->remove(handle)
+}
+
+// A new object for a document, null when it is gone.
+fn (p: mut Page)->client_object(vm: mut jsvm::Vm, document: u32) jsvm::Value {
+    let at: ?usize = p.shared.services.client_at(document)
+    if at == null {
+        return jsvm::NULL
+    }
+    let id: String = p->uuid_of_client(document)
+    let it: ServiceClient = p.shared.services.clients[at].clone()
+    let class: u32
+    if it.kind == "window" {
+        class = CLASS_WINDOW_CLIENT
+    } else {
+        class = CLASS_CLIENT
+    }
+    let made: u32 = p.data.service.clients->add(
+        class,
+        ClientState{
+            document: document,
+            id: own id,
+            address: it.address.clone(),
+            kind: it.kind.clone(),
+            frame_kind: it.frame_kind.clone(),
+            focused: it.focused,
+        },
+    )
+    return p->wrap_client(mut vm, made)
+}
+
+pub fn (p: mut Page)->client_post_message(
+    vm: mut jsvm::Vm,
+    this: u32,
+    message: jsvm::Value,
+    options: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    let moving: Moving = try p->given_transfers(mut vm, options, where)
+    let parcel: Parcel = try p->clone_value(mut vm, message, own moving, place_text(where))
+    let from: ServiceSeen = p.shared.services.seen_version(p.data.service.version)
+    p->tell_document(
+        p.data.service.clients.at(this).document,
+        ServiceWord.Message{ from: own from, parcel: own parcel, origin: p.origin.serialize() },
+    )
+}
+
+pub fn (_: Page).window_client_visibility_state() String {
+    return "visible"
+}
+
+pub fn (p: Page).window_client_focused(this: u32) bool {
+    return p.data.service.clients.at(this).focused
+}
+
+pub fn (_: Page).window_client_ancestor_origins(vm: mut jsvm::Vm) jsvm::Value {
+    return frozen_array(mut vm, [])
+}
+
+// Only a click on a notification lets a service worker do that.
+pub fn (p: mut Page)->window_client_focus(vm: mut jsvm::Vm) jsvm::Value!jsvm::Thrown {
+    return p->throw_dom(mut vm, "InvalidAccessError", "Not allowed to focus a window.")
+}
+
+// Takes the document elsewhere; the promise gets the client that comes of it.
+pub fn (p: mut Page)->window_client_navigate(
+    vm: mut jsvm::Vm,
+    this: u32,
+    given: String,
+) jsvm::Value!jsvm::Thrown {
+    let address: ?url::Url = p.resolve_plainly(given)
+    if address == null {
+        return vm->throw_type("'${given}' is not a valid URL.")
+    }
+    let document: u32 = p.data.service.clients.at(this).document
+    let at: ?usize = p.shared.services.client_at(document)
+    if at == null || p.shared.services.clients[at].controller != p.data.service.version {
+        return vm->throw_type("This service worker is not the client's active service worker.")
+    }
+    let promise: jsvm::Value = vm->promise()
+    let job: u32 = p.shared->take_id()
+    p.data.view.jobs->put(job, promise)
+    p.shared.services.moves->push(
+        ServiceMove{ asker: p.data.number, job: job, from: document, client: "" },
+    )
+    p->tell_document(document, ServiceWord.Navigate{ to: address.clone() })
+    return promise
+}
+
+pub fn (p: mut Page)->clients_open_window(vm: mut jsvm::Vm, url: String) jsvm::Value!jsvm::Thrown {
+    let address: ?url::Url = p.resolve_plainly(url)
+    if address == null {
+        return vm->throw_type("'${url}' is not a valid URL.")
+    }
+    if address.scheme() == "view-source" || address.scheme() == "file" {
+        return vm->throw_type("'${address.href()}' cannot be opened.")
+    }
+    return p->throw_dom(mut vm, "InvalidAccessError", "Not allowed to open a window.")
+}
+
+pub fn (p: mut Page)->clients_get(vm: mut jsvm::Vm, id: String) jsvm::Value {
+    let origin: String = p.origin.serialize()
+    let at: ?usize = p.shared.services.clients.index_where(fn(it: ServiceClient) bool {
+        return it.id == id && it.origin == origin && id != ""
+    })
+    let found: jsvm::Value
+    if at == null {
+        found = jsvm::UNDEFINED
+    } else {
+        found = p->client_object(mut vm, p.shared.services.clients[at].document)
+    }
+    return p->promise_soon(mut vm, found)
+}
+
+pub fn (p: mut Page)->clients_match_all(vm: mut jsvm::Vm, options: ClientQueryOptions) jsvm::Value {
+    let origin: String = p.origin.serialize()
+    var found = List<u32>.new()
+    // The window that had the focus last comes first, and those that never had it follow in the
+    // order they were made.
+    var clients: List<ServiceClient> = p.shared.services.clients.clone()
+    clients->sort_by(fn(a: ServiceClient, b: ServiceClient) bool {
+        return a.focus_turn > b.focus_turn
+    })
+    for it in clients {
+        let fits: bool = options.type == "all" || options.type == it.kind
+        let ours: bool = options.include_uncontrolled || it.controller == p.data.service.version
+        if it.origin == origin && fits && ours {
+            found->push(it.document)
+        }
+    }
+    var objects = List<jsvm::Value>.new()
+    for document in found {
+        objects->push(p->client_object(mut vm, document))
+    }
+    let list: jsvm::Value = vm->array(objects)
+    return p->promise_soon(mut vm, list)
+}
+
+pub fn (p: mut Page)->clients_claim(vm: mut jsvm::Vm) jsvm::Value!jsvm::Thrown {
+    let version: u32 = p.data.service.version
+    let registration: u32 = p.data.service.registration
+    let at: ?usize = p.shared.services.registration_at(registration)
+    if at == null || p.shared.services.registrations[at].active != version {
+        return p->throw_dom(
+            mut vm,
+            "InvalidStateError",
+            "Only the active worker can claim clients.",
+        )
+    }
+    let origin: String = p.origin.serialize()
+    let by: ServiceSeen = p.shared.services.seen_version(version)
+    var left = List<u32>.new()
+    for i in 0..<p.shared.services.clients.len() {
+        let it: ServiceClient = p.shared.services.clients[i].clone()
+        if it.origin != origin || it.controller == version {
+            continue
+        }
+        let covered: ?usize = p.shared.services.covering(it.place, origin)
+        if covered == null || p.shared.services.registrations[covered].id != registration {
+            continue
+        }
+        p.shared.services.clients[i].controller = version
+        left->push(it.controller)
+        p->tell_document(it.document, ServiceWord.Controlled{ by: by.clone() })
+    }
+    for before in left {
+        p->client_left(before)
+    }
+    return p->promise_soon(mut vm, jsvm::UNDEFINED)
+}

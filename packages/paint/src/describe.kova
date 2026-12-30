@@ -1,0 +1,75 @@
+// A list in words, for finding out why something looks as it does: `cmd/dump`.
+
+import gfx::raster
+
+fn words_of(r: raster::Rect) String {
+    return "[${r.left} ${r.top} ${r.right} ${r.bottom}]"
+}
+
+// One line a chunk: what it is under, where its ink and its opaque ground are, and what becomes of
+// its text.
+pub fn (l: DisplayList).describe() String {
+    let made: Compositor = l.layers(true)
+    let sharp: List<bool> = l.sharp_chunks(made, made.laid(l, raster::Matrix{ .. }))
+    var out: String = ""
+    for i, t in l.transforms {
+        out->append("transform ${i} in ${t.parent}: ${t.matrix.m[3]} ${t.matrix.m[7]}")
+        if t.direct {
+            out->append(" direct")
+        }
+        if t.scrolls {
+            out->append(" scrolls")
+        }
+        if t.opaque {
+            out->append(" opaque")
+        }
+        if t.wavers {
+            out->append(" wavers")
+        }
+        if !t.travel.is_empty() {
+            out->append(" travels ${words_of(t.travel)}")
+        }
+        out->append("\n")
+    }
+    for i, e in l.effects {
+        out->append(
+            "effect ${i} in ${e.parent}: transform ${e.transform} clip ${e.clip} opacity ${e.opacity}",
+        )
+        out->append(" filters ${e.filters.len()} backdrop ${e.backdrop.len()}")
+        if e.direct {
+            out->append(" direct")
+        }
+        out->append("\n")
+    }
+    for i, layer in made.layers {
+        out->append(
+            "layer ${i}: transform ${layer.transform} effect ${layer.effect} ${words_of(layer.bounds)}",
+        )
+        if layer.has_text {
+            out->append(" text")
+        }
+        if layer.on_ground {
+            out->append(" on ground")
+        }
+        out->append("\n")
+    }
+    for i, c in l.chunks {
+        out->append(
+            "chunk ${i}: transform ${c.transform} clip ${c.clip} effect ${c.effect} marks ${c.end - c.first}",
+        )
+        out->append(
+            " layer ${made.of_chunk[i]} ink ${words_of(c.ink)} opaque ${words_of(c.opaque)}",
+        )
+        if c.has_text {
+            out->append(" text")
+            if c.on_ground {
+                out->append(" on ground")
+            }
+            if sharp[i] {
+                out->append(" sharp")
+            }
+        }
+        out->append("\n")
+    }
+    return out
+}

@@ -1,0 +1,118 @@
+import std::mem
+import web
+
+// What waits while the page is being left. From the beginning of a navigation of the main frame
+// until it is over, Chromium keeps from the renderer what DevTools asks of it, so nothing is read
+// from a document that is about to go: what only reads waits for the next document, and what was
+// asked of the old one fails there. Input goes to the browser and passes.
+
+struct Stalled {
+    command: Command,
+    // The document it was asked of.
+    document: u32,
+}
+
+fn (p: Page).is_leaving() bool {
+    return p.loading.contains(web::MAIN_FRAME)
+}
+
+// Commands without a time limit wait here; those with one are operations, see `Wait.stalls`.
+fn (c: Command).is_read_at_once() bool {
+    match c {
+        Command.Query, Command.Title, Command.Content => return true
+        Command.Evaluate => return c.timeout == null || c.selector == ""
+        Command.HandleProperties, Command.AddTag, Command.FrameElement => return true
+        _ => return false
+    }
+}
+
+fn (p: mut Page)->let_through() {
+    p->answer_the_unanswered()
+    for p.stalled.len() > 0 && !p.is_silent() {
+        let it: Stalled = p.stalled->remove_at(0)
+        if it.document == p.document_in(web::MAIN_FRAME) {
+            p->obey(own it.command)
+        } else {
+            p->refuse_stalled(it.command)
+        }
+        p->look_around()
+    }
+    if p.early.len() > 0 {
+        var commands: List<Command> = mem::replace(mut p.early, List<Command>.new())
+        for let command = commands->pop_first() {
+            if p.is_too_early(command) {
+                p.early->push(own command)
+            } else {
+                p->obey(own command)
+                p->look_around()
+            }
+        }
+    }
+}
+
+// A worker is there for the test when it is made. In Chromium its script has come by then and runs
+// at once, before anything that is asked of it.
+fn (p: Page).is_too_early(command: Command) bool {
+    match command {
+        Command.Evaluate => {
+            match Target.of(command.target) {
+                Target.Frame => {
+                    let frame: u32 = u32(command.target & 0xFFFF_FFFF)
+                    if !p.workers.contains(frame) {
+                        return false
+                    }
+                    let tab: ?web::Tab = p.tab.frame_tab(frame)
+                    return tab != null && tab.page.is_worker() && tab.page.data.scope.begins
+                }
+                Target.Handle => return false
+            }
+        }
+        _ => return false
+    }
+}
+
+// Asked of a document that went.
+fn (p: mut Page)->refuse_stalled(command: Command) {
+    let id: u32 = command.op()
+    match command {
+        Command.Content => {
+            p->fail(
+                id,
+                Failure.plain(
+                    "Unable to retrieve content because the page is navigating and changing the content.",
+                ),
+            )
+            return
+        }
+        Command.Query => {
+            // Playwright makes nothing of it here.
+            match command.question {
+                Question.Count => {
+                    p->settle(id, Data.Number{ n: 0 })
+                    return
+                }
+                Question.IsVisible, Question.IsHidden => {
+                    p->settle(id, Data.Flag{ on: command.question == Question.IsHidden })
+                    return
+                }
+                _ => {}
+            }
+        }
+        _ => {}
+    }
+    p->fail(
+        id,
+        Failure.plain("Execution context was destroyed, most likely because of a navigation"),
+    )
+}
+
+// Whether an operation only reads. Those that act have looked for the navigation themselves, and
+// told their log.
+fn (w: Wait).only_reads() bool {
+    match w.work {
+        Work.Act => return w.stage == Stage.Find && !w.work.action.is_held_up()
+        Work.Function => return w.stage == Stage.Find
+        Work.Picture, Work.Watch => return true
+        _ => return false
+    }
+}

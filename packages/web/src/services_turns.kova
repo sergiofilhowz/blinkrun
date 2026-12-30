@@ -1,0 +1,405 @@
+import net::url
+import std::mem
+
+// The turns of service workers. Whichever page has the context runs them after itself: it lends
+// them what it shares, and their requests go out with its own.
+
+fn (t: mut Tab)->run_services(template: Tab, now: f64) {
+    if t.page.shared.services.looks.len() > 0 {
+        t.page->look_for_newer(now)
+    }
+    if !t.page.shared.services.has_start() && t.page.shared.services.running.len() == 0 {
+        t.page.data.services_due = null
+        return
+    }
+    for {
+        let next: ?usize = t.page.shared.services.next_start()
+        if next == null {
+            break
+        }
+        let start: ServiceStart = t.page.shared.services.starts->remove_at(next)
+        t.page->open_service(template, start)
+    }
+    for {
+        let new: ?usize = t.page.shared.services.new_common()
+        if new == null {
+            break
+        }
+        t.page->open_common(template, new)
+    }
+    var due: ?f64 = null
+    let stops: List<u32> = mem::replace(mut t.page.shared.services.stops, List<u32>.new())
+    for i in 0..<t.page.shared.services.running.len() {
+        var it: RunningService = t.page.shared.services.running->remove_at(i)
+        if !it.ended {
+            t.page->lend_to_service(mut it.tab.page)
+            if stops.len() > 0 {
+                it.tab.page->stop_answers(mut it.tab.vm, stops)
+            }
+            it.tab.page->take_errands()
+            it.tab->turn(template, now)
+            it.tab.page->forget_told()
+            if it.tab.page.data.scope.closing {
+                it.ended = true
+                it.tab.page->stop_loading()
+                it.tab.page->leave_data()
+            }
+            t.page->take_from_service(mut it.tab.page)
+            let next: ?f64 = it.tab.page.next_service_step()
+            if !it.ended && next != null && (due == null || next < due) {
+                due = next
+            }
+        }
+        t.page.shared.services.running->insert_at(i, own it)
+    }
+    t.page.shared.services.running->keep_where(fn(it: RunningService) bool {
+        return !it.ended
+    })
+    t.page->leave_registrations()
+    t.page->carry_letters()
+    for time in t.page.shared.services.looks.values() {
+        if due == null || time < due {
+            due = time
+        }
+    }
+    if t.page.shared.services.has_start() || t.page.shared.services.has_errand() {
+        due = now
+    }
+    t.page.data.services_due = due
+}
+
+// `update()` of the browser's own, for which nobody waits.
+fn (p: mut Page)->look_for_newer(now: f64) {
+    var due = List<u32>.new()
+    for it in p.shared.services.looks.entries() {
+        if it.value <= now {
+            due->push(it.key)
+        }
+    }
+    for id in due {
+        p.shared.services.looks->remove(id)
+        let at: ?usize = p.shared.services.registration_at(id)
+        if at == null || p.shared.services.registrations[at].is_gone {
+            continue
+        }
+        let known: ?usize = p.shared.services.version_at(
+            p.shared.services.registrations[at].newest(),
+        )
+        if known == null {
+            continue
+        }
+        let it: ServiceVersion = p.shared.services.versions[known].clone()
+        let script: ?url::Url = url::Url.parse(it.script, null)
+        if script != null {
+            p->start_version(id, script, it.is_module, 0, true)
+        }
+    }
+}
+
+// When it has something to do next. It draws nothing.
+fn (p: Page).next_service_step() ?f64 {
+    if p.tasks.waiting() > 0 {
+        return p.clock.time()
+    }
+    return p.timers.next_time()
+}
+
+// A frame of the page may have asked for something: they get a turn soon.
+fn (p: mut Page)->note_errands(now: f64) {
+    let is_wanted: bool = (
+        p.shared.services.has_start()
+        || p.shared.services.has_errand()
+        || p.shared.services.stops.len() > 0
+    )
+    if is_wanted {
+        p.data.services_due = now
+    }
+}
+
+// Whether a realm is still to be made.
+fn (s: Services).has_start() bool {
+    return s.next_start() != null || s.new_common() != null
+}
+
+// The first that may begin. The calls of `register()` and `update()` for one registration follow
+// each other: the next waits until the version before it is installed, or has failed.
+fn (s: Services).next_start() ?usize {
+    for i, it in s.starts {
+        let at: ?usize = s.version_at(it.version)
+        if at == null {
+            return i
+        }
+        let registration: u32 = s.versions[at].registration
+        let leaves: ?usize = s.leaving.index_where(fn(v: Leaving) bool {
+            return v.registration == registration && v.job < it.version
+        })
+        if leaves != null {
+            continue
+        }
+        let held: ?usize = s.versions.index_where(fn(v: ServiceVersion) bool {
+            return (
+                v.registration == registration
+                && v.id < it.version
+                && (v.state == "parsed" || v.state == "installing")
+            )
+        })
+        if held == null {
+            return i
+        }
+    }
+    return null
+}
+
+// Whether a version of the registration is on its way: `register()`, `update()` and `unregister()`
+// come one after the other.
+fn (s: Services).is_changing(registration: u32) bool {
+    let at: ?usize = s.versions.index_where(fn(it: ServiceVersion) bool {
+        return it.registration == registration && (it.state == "parsed" || it.state == "installing")
+    })
+    return at != null
+}
+
+// Does the calls of `unregister()` whose turn has come.
+fn (p: mut Page)->leave_registrations() {
+    for {
+        let at: ?usize = p.shared.services.next_leaving()
+        if at == null {
+            return
+        }
+        let next: Leaving = p.shared.services.leaving->remove_at(at)
+        p->leave_registration(next)
+    }
+}
+
+fn (s: Services).is_leaving(registration: u32) bool {
+    let at: ?usize = s.leaving.index_where(fn(it: Leaving) bool {
+        return it.registration == registration
+    })
+    return at != null
+}
+
+fn (s: Services).next_leaving() ?usize {
+    for i, it in s.leaving {
+        let before: ?usize = s.versions.index_where(fn(v: ServiceVersion) bool {
+            return (
+                v.registration == it.registration
+                && v.id < it.job
+                && (v.state == "parsed" || v.state == "installing")
+            )
+        })
+        if before == null {
+            return i
+        }
+    }
+    return null
+}
+
+fn (p: mut Page)->leave_registration(leaving: Leaving) {
+    let id: u32 = leaving.registration
+    let at: ?usize = p.shared.services.registration_at(id)
+    let found: bool = at != null && !p.shared.services.registrations[at].is_gone
+    // By a letter, so that it comes after the news. Those that ask for the same share the answer.
+    var askers = List<Leaving>.new()
+    askers->push(leaving)
+    for it in p.shared.services.leaving {
+        if it.registration == id {
+            askers->push(it)
+        }
+    }
+    p.shared.services.leaving->keep_where(fn(it: Leaving) bool {
+        return it.registration != id
+    })
+    for it in askers {
+        p->tell_document(it.document, ServiceWord.Unregistered{ job: it.job, found: found })
+    }
+    if at != null && found {
+        let was: ServiceRegistration = p.shared.services.registrations[at].clone()
+        p.shared.services.registrations[at].is_gone = true
+        p->clear_registration(id, true)
+        p->renew_registration(was)
+    }
+}
+
+// Calls of `register()` that came after an `unregister()` get a registration of their own, or bring
+// back the one that still has clients.
+fn (p: mut Page)->renew_registration(was: ServiceRegistration) {
+    if !p.shared.services.is_changing(was.id) {
+        return
+    }
+    let at: ?usize = p.shared.services.registration_at(was.id)
+    if at != null {
+        p.shared.services.registrations[at].is_gone = false
+        return
+    }
+    let id: u32 = p.shared->take_id()
+    p.shared.services.registrations->push(
+        ServiceRegistration{
+            id: id,
+            origin: was.origin.clone(),
+            scope: was.scope.clone(),
+            via_cache: was.via_cache.clone(),
+            ..
+        },
+    )
+    for it in mut p.shared.services.versions {
+        if it.registration == was.id {
+            it.registration = id
+        }
+    }
+}
+
+// Whether one of them can do something at once.
+fn (s: Services).has_errand() bool {
+    for it in s.errands {
+        if s.can_do(it) {
+            return true
+        }
+    }
+    return false
+}
+
+// Requests wait until the service worker is active.
+fn (s: Services).can_do(errand: Errand) bool {
+    match errand {
+        Errand.Fetch => return s.state_of(errand.version) != "activating"
+        _ => return true
+    }
+}
+
+fn (p: mut Page)->open_service(template: Tab, start: ServiceStart) {
+    let at: ?usize = p.shared.services.version_at(start.version)
+    if at == null {
+        return
+    }
+    var tab: Tab = p->new_realm(template, start.version)
+    p->lend_to_service(mut tab.page)
+    let number: u32 = tab.page->page_number()
+    tab.page.shared.services.versions[at].document = number
+    tab.page->begin_service(mut tab.vm, start)
+    p->take_from_service(mut tab.page)
+    p.shared.services.running->push(
+        RunningService{ version: start.version, ended: false, tab: own tab },
+    )
+}
+
+// A tab without a document, for a worker with this number.
+fn (p: mut Page)->new_realm(template: Tab, number: u32) Tab {
+    var tab: Tab = template.clone()
+    var options: TabOptions = p.options.clone()
+    options.seed = p.dice->next_u64()
+    // Those are for documents.
+    options.init_scripts = List<InitScript>.new()
+    options.exposed = List<String>.new()
+    tab.page.clock = p.clock
+    tab.page->begin(number, own options)
+    tab->take_place()
+    return tab
+}
+
+fn (p: mut Page)->lend_to_service(worker: mut Page) {
+    worker.ask = p.ask
+    worker.ask_token = p.ask_token
+    worker.fetch_now = p.fetch_now
+    worker.options.offline = p.options.offline
+    p.shared->lend(mut worker)
+}
+
+// Its requests go out with those of the page that ran it. What it says and throws is no page's.
+fn (p: mut Page)->take_from_service(worker: mut Page) {
+    p.shared->lend(mut worker)
+    // Only the script of a shared worker is a request of the page, as Playwright has it.
+    let is_early: bool = worker.data.scope.common != 0 && worker.data.scope.begins
+    let own_script: String = worker.address.without_fragment()
+    var requests: List<IoRequest> = mem::replace(mut worker.io, List<IoRequest>.new())
+    for request in mut requests {
+        match request {
+            IoRequest.Fetch => {
+                request.request.frame = p.frame
+                if !is_early || request.request.ask.url.href() != own_script {
+                    request.request.service = worker.frame
+                }
+                p.shared.services.sent->push(
+                    SentRequest{ id: request.request.id, tab: p.options.tab },
+                )
+            }
+            IoRequest.SocketOpen => request.frame = p.frame
+            _ => {}
+        }
+    }
+    p.io->append(own requests)
+    worker.events->clear()
+}
+
+// Whether the event was for a service worker.
+fn (t: mut Tab)->finish_in_services(event: IoEvent) bool {
+    for i in 0..<t.page.shared.services.running.len() {
+        if !t.page.shared.services.running[i].tab.page.holds_event(event.id()) {
+            continue
+        }
+        var it: RunningService = t.page.shared.services.running->remove_at(i)
+        t.page->lend_to_service(mut it.tab.page)
+        it.tab->finish_in_frames(event)
+        t.page->take_from_service(mut it.tab.page)
+        t.page.shared.services.running->insert_at(i, own it)
+        t.page.data.services_due = t.page.clock.time()
+        t.page->carry_letters()
+        t.page->forget_sent(event)
+        return true
+    }
+    return false
+}
+
+fn (p: mut Page)->forget_sent(event: IoEvent) {
+    match event {
+        IoEvent.End, IoEvent.Failed => {}
+        _ => return
+    }
+    let id: u32 = event.id()
+    p.shared.services.sent->keep_where(fn(it: SentRequest) bool {
+        return it.id != id
+    })
+}
+
+// The tab closes, and with it the way of the requests that left through it.
+fn (t: mut Tab)->fail_sent() {
+    let tab: u32 = t.page.options.tab
+    var lost = List<u32>.new()
+    for it in t.page.shared.services.sent {
+        if it.tab == tab {
+            lost->push(it.id)
+        }
+    }
+    for id in lost {
+        t->finish_in_services(IoEvent.Failed{ id: id, text: "net::ERR_ABORTED" })
+    }
+    t.page.shared.services.sent->keep_where(fn(it: SentRequest) bool {
+        return it.tab != tab
+    })
+    if t.page.shared.services.running.len() > 0 {
+        t.page.shared.mail->push(Letter.Wake)
+    }
+}
+
+// ---- letters --------------------------------------------------------------------------------------------------------------------
+
+// Gives a letter to the service worker it is for.
+fn (p: mut Page)->give_to_service(letter: Letter) bool {
+    for i in 0..<p.shared.services.running.len() {
+        let there: mut Page = mut p.shared.services.running[i].tab.page
+        let frame: ?u32 = there.frame_for(letter)
+        if frame != null {
+            there->give_letter(frame, letter)
+            return true
+        }
+    }
+    return p.shared.services->hold_letter(letter)
+}
+
+// A letter for many is also for the service workers.
+fn (p: mut Page)->give_to_services(letter: Letter) {
+    for it in mut p.shared.services.running {
+        if !it.ended {
+            it.tab.page->read_letter(letter)
+        }
+    }
+}

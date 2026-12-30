@@ -1,0 +1,24 @@
+half	opacity: 0.5;
+units	font-size: 10px; margin-left: 196px; width: 20px
+transform	transform: translateX(50px) scale(1.5)
+transform lists	transform: translateX(50px) scale(1.5)
+shorthand	border-bottom-color: rgb(128, 0, 128); border-bottom-style: solid; border-bottom-width: 2px; border-image-outset: 0; border-image-repeat: stretch; border-image-slice: 100%; border-image-source: none; border-image-width: 1; border-left-color: rgb(128, 0, 128); border-left-style: solid; border-left-width: 2px; border-right-color: rgb(128, 0, 128); border-right-style: solid; border-right-width: 2px; border-top-color: rgb(128, 0, 128); border-top-style: solid; border-top-width: 2px; margin-bottom: 5px; margin-left: 5px; margin-right: 5px; margin-top: 5px
+colour	background-color: oklab(0.25 0 0); color: rgb(128, 0, 128)
+custom	--a: 2; width: 4.2px
+over	opacity: 0.4;|0.4
+over, filled	opacity: 0.4
+before	opacity: 1
+idle	opacity: 1
+below	opacity: 0.3
+added	opacity: 0.5
+added widths	20px
+logical	margin-left: 5px
+important	opacity: 0.1
+variable	!InvalidStateError: Failed to execute 'commitStyles' on 'Animation': Target element is not rendered.
+inherit	color: rgb(128, 0, 0); font-size: 24px
+hidden	!InvalidStateError: Failed to execute 'commitStyles' on 'Animation': Target element is not rendered.
+in hidden	!InvalidStateError: Failed to execute 'commitStyles' on 'Animation': Target element is not rendered.
+contents	!InvalidStateError: Failed to execute 'commitStyles' on 'Animation': Target element is not rendered.
+styles	[\"matrix(1, 0, 0, 1, 25, 0)\",\"0.25\",\"25px\",33,25,\"matrix(1, 0, 0, 1, 75, 0)\",\"0.75\",\"75px\",83,75,\"0\",\"0.5\",\"784px\",\"1\",\"add\",\"1\",null,\"1\",\"1\",\"::before\",\"1\"]
+easings	[\"682.531px\",\"682.531px\",\"214.859px\",\"214.859px\",\"570.875px\",\"570.875px\",\"331.875px\",\"331.875px\",\"548.188px\",\"548.188px\",\"333.328px\",\"333.328px\",\"500px\",\"500px\",\"1000px\",\"1000px\",\"500px\",\"500px\"]
+timing	[\"0.19999999999999973 2 220 250 250 0.2\",\"0.5 2 300 250 250 0.5\",\"0.7 1 130 300.00000000000006 300.00000000000006 0.7\",\"0.30000000000000004 1 130 300.00000000000006 300.00000000000006 0.3\",\"0 0 200 100 100 0\",\"0.8 0 30 100 100 0.8\",\"0.20000000000000018 1 70 200 200 0.2\",\"  20 150.00000000000003 100 1\",\"0 0 20 150.00000000000003 100 0\",\"0.7000000000000001 0 20 50 100 0.7\",\"  120 150.00000000000003 100 1\",\"  60 50 100 1\",\"0.6 0 60 50 100 0.6\",\"0.049999999999272404 10000 1000005 Infinity Infinity 0.05\",\"0 0 5 0 0 0\",\"1 0 5 0 0 1\"]

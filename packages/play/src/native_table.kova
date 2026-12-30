@@ -1,0 +1,340 @@
+// Written by tools/natives.mjs from lib/native.d.ts.
+
+import jsvm
+
+// Each row: the group ("-" for none), the name and the number of parameters.
+const ROWS: [161]String = [
+    "- spawnWorker 1",
+    "- killWorker 1",
+    "- send 2",
+    "- serve 1",
+    "- closeServer 1",
+    "- importModule 1",
+    "- requireModule 1",
+    "- compileFunction 4",
+    "- runScript 2",
+    "- structuredClone 1",
+    "- getAsyncContext 0",
+    "- setAsyncContext 1",
+    "- collectGarbage 0",
+    "- promiseState 1",
+    "- proxyDetails 1",
+    "- now 0",
+    "- setTimer 3",
+    "- clearTimer 1",
+    "- limitScripts 1",
+    "- keepJournal 1",
+    "- newContext 1",
+    "- closeContext 1",
+    "- contextOption 3",
+    "- grantPermissions 2",
+    "- cookies 2",
+    "- addCookies 2",
+    "- clearCookies 2",
+    "- storageState 2",
+    "- newRequestContext 1",
+    "- closeRequestContext 1",
+    "- newPage 1",
+    "- closePage 2",
+    "- goto 3",
+    "- reload 2",
+    "- go 3",
+    "- setContent 3",
+    "- content 1",
+    "- title 1",
+    "- setViewport 2",
+    "- emulateMedia 2",
+    "- setPageHeaders 2",
+    "- bringToFront 1",
+    "- listen 3",
+    "- pastEvents 2",
+    "- registerSelectorEngine 3",
+    "- addInitScript 2",
+    "- expose 3",
+    "- bindingResult 2",
+    "- addTag 3",
+    "- locatorHandler 4",
+    "- locatorHandlerDone 3",
+    "- frameElement 1",
+    "- screenshot 2",
+    "- pdf 2",
+    "- expectScreenshot 2",
+    "- compareImages 3",
+    "- video 2",
+    "- clock 3",
+    "- evaluate 5",
+    "- waitForFunction 5",
+    "- handleProperties 1",
+    "- disposeHandle 1",
+    "- query 4",
+    "- act 5",
+    "- expect 4",
+    "- keyboard 4",
+    "- mouse 3",
+    "- touch 3",
+    "- requestInfo 1",
+    "- responseInfo 1",
+    "- waitForResponse 1",
+    "- responseBody 1",
+    "- routing 3",
+    "- routeFulfill 2",
+    "- routeContinue 2",
+    "- routeAbort 2",
+    "- webSocketRouting 2",
+    "- webSocketRoute 3",
+    "- request 2",
+    "- cancelRequest 1",
+    "- startTrace 2",
+    "- stopTrace 1",
+    "- readTrace 1",
+    "- tracePicture 1",
+    "- freeTrace 2",
+    "- traceCall 2",
+    "- traceSnapshot 3",
+    "- dialog 2",
+    "- download 2",
+    "- newCDPSession 1",
+    "- cdp 3",
+    "- detachCDPSession 1",
+    "fs readFile 1",
+    "fs writeFile 4",
+    "fs stat 2",
+    "fs readdir 1",
+    "fs mkdir 2",
+    "fs rmdir 1",
+    "fs unlink 1",
+    "fs remove 1",
+    "fs rename 2",
+    "fs copyFile 2",
+    "fs link 2",
+    "fs symlink 2",
+    "fs readlink 1",
+    "fs realpath 1",
+    "fs chmod 2",
+    "fs utimes 3",
+    "fs access 2",
+    "fs open 3",
+    "fs close 1",
+    "fs fstat 1",
+    "fs read 3",
+    "fs write 3",
+    "fs truncate 2",
+    "fs fsync 1",
+    "text encode 2",
+    "text decode 2",
+    "text byteLength 2",
+    "text isUtf8 1",
+    "crypto randomBytes 1",
+    "crypto hash 2",
+    "crypto hmac 3",
+    "crypto pbkdf2 5",
+    "crypto scrypt 6",
+    "crypto cipher 5",
+    "crypto key 2",
+    "crypto generateKey 2",
+    "crypto sign 4",
+    "crypto verify 5",
+    "crypto rsa 4",
+    "crypto ecdh 2",
+    "zlib run 3",
+    "zlib crc32 2",
+    "net connect 2",
+    "net startTls 2",
+    "net write 2",
+    "net end 1",
+    "net destroy 1",
+    "net pause 2",
+    "net option 3",
+    "net listen 2",
+    "net accept 2",
+    "net closeServer 1",
+    "net lookup 2",
+    "process cwd 0",
+    "process chdir 1",
+    "process exit 1",
+    "process write 2",
+    "process columns 1",
+    "process isTTY 1",
+    "process usage 0",
+    "process spawn 2",
+    "process writeStdin 2",
+    "process closeStdin 1",
+    "process kill 2",
+    "process spawnSync 1",
+    "url parse 1",
+    "url set 3",
+    "url domainToASCII 1",
+    "url domainToUnicode 1",
+]
+
+// Runs the native function in row `which`.
+fn (h: mut Host)->run_native(
+    vm: mut jsvm::Vm,
+    which: u32,
+    args: jsvm::Args,
+) jsvm::Value!jsvm::Thrown {
+    match which {
+        0 => return try h->n_spawn_worker(mut vm, args)
+        1 => return try h.n_kill_worker(vm, args)
+        2 => return try h->n_send(mut vm, args)
+        3 => return try h->n_serve(mut vm, args)
+        4 => return try h->n_close_server(vm, args)
+        5 => return try h->n_import_module(mut vm, args)
+        6 => return try h->n_require_module(mut vm, args)
+        7 => return try h->n_compile_function(mut vm, args)
+        8 => return try h->n_run_script(mut vm, args)
+        9 => return try h->n_structured_clone(mut vm, args)
+        10 => return try h.n_get_async_context(vm, args)
+        11 => return try h.n_set_async_context(mut vm, args)
+        12 => return try h->n_collect_garbage(mut vm, args)
+        13 => return try h->n_promise_state(mut vm, args)
+        14 => return try h->n_proxy_details(mut vm, args)
+        15 => return try h.n_now(mut vm, args)
+        16 => return try h->n_set_timer(vm, args)
+        17 => return try h->n_clear_timer(vm, args)
+        18 => return try h->n_limit_scripts(vm, args)
+        19 => return try h->n_keep_journal(vm, args)
+        20 => return try h->n_new_context(mut vm, args)
+        21 => return try h->n_close_context(mut vm, args)
+        22 => return try h->n_context_option(mut vm, args)
+        23 => return try h->n_grant_permissions(mut vm, args)
+        24 => return try h->n_cookies(mut vm, args)
+        25 => return try h->n_add_cookies(mut vm, args)
+        26 => return try h->n_clear_cookies(mut vm, args)
+        27 => return try h->n_storage_state(mut vm, args)
+        28 => return try h->n_new_request_context(mut vm, args)
+        29 => return try h->n_close_request_context(vm, args)
+        30 => return try h->n_new_page(mut vm, args)
+        31 => return try h->n_close_page(mut vm, args)
+        32 => return try h->n_goto(mut vm, args)
+        33 => return try h->n_reload(mut vm, args)
+        34 => return try h->n_go(mut vm, args)
+        35 => return try h->n_set_content(mut vm, args)
+        36 => return try h->n_content(mut vm, args)
+        37 => return try h->n_title(mut vm, args)
+        38 => return try h->n_set_viewport(mut vm, args)
+        39 => return try h->n_emulate_media(mut vm, args)
+        40 => return try h->n_set_page_headers(mut vm, args)
+        41 => return try h->n_bring_to_front(mut vm, args)
+        42 => return try h->n_listen(vm, args)
+        43 => return try h->n_past_events(mut vm, args)
+        44 => return try h->n_register_selector_engine(vm, args)
+        45 => return try h->n_add_init_script(vm, args)
+        46 => return try h->n_expose(vm, args)
+        47 => return try h->n_binding_result(mut vm, args)
+        48 => return try h->n_add_tag(mut vm, args)
+        49 => return try h->n_locator_handler(vm, args)
+        50 => return try h->n_locator_handler_done(vm, args)
+        51 => return try h->n_frame_element(mut vm, args)
+        52 => return try h->n_screenshot(mut vm, args)
+        53 => return try h->n_pdf(mut vm, args)
+        54 => return try h->n_expect_screenshot(mut vm, args)
+        55 => return try h.n_compare_images(mut vm, args)
+        56 => return try h->n_video(mut vm, args)
+        57 => return try h->n_clock(mut vm, args)
+        58 => return try h->n_evaluate(mut vm, args)
+        59 => return try h->n_wait_for_function(mut vm, args)
+        60 => return try h->n_handle_properties(mut vm, args)
+        61 => return try h->n_dispose_handle(vm, args)
+        62 => return try h->n_query(mut vm, args)
+        63 => return try h->n_act(mut vm, args)
+        64 => return try h->n_expect(mut vm, args)
+        65 => return try h->n_keyboard(mut vm, args)
+        66 => return try h->n_mouse(mut vm, args)
+        67 => return try h->n_touch(mut vm, args)
+        68 => return try h->n_request_info(mut vm, args)
+        69 => return try h->n_response_info(mut vm, args)
+        70 => return try h->n_wait_for_response(mut vm, args)
+        71 => return try h->n_response_body(mut vm, args)
+        72 => return try h->n_routing(vm, args)
+        73 => return try h->n_route_fulfill(mut vm, args)
+        74 => return try h->n_route_continue(mut vm, args)
+        75 => return try h->n_route_abort(mut vm, args)
+        76 => return try h->n_web_socket_routing(vm, args)
+        77 => return try h->n_web_socket_route(mut vm, args)
+        78 => return try h->n_request(mut vm, args)
+        79 => return try h->n_cancel_request(vm, args)
+        80 => return try h->n_start_trace(mut vm, args)
+        81 => return try h->n_stop_trace(vm, args)
+        82 => return try h->n_read_trace(mut vm, args)
+        83 => return try h->n_trace_picture(mut vm, args)
+        84 => return try h->n_free_trace(vm, args)
+        85 => return try h->n_trace_call(vm, args)
+        86 => return try h->n_trace_snapshot(vm, args)
+        87 => return try h->n_dialog(mut vm, args)
+        88 => return try h->n_download(mut vm, args)
+        89 => return try h->n_new_cdpsession(mut vm, args)
+        90 => return try h->n_cdp(mut vm, args)
+        91 => return try h->n_detach_cdpsession(vm, args)
+        92 => return try h->n_fs_read_file(mut vm, args)
+        93 => return try h->n_fs_write_file(mut vm, args)
+        94 => return try h->n_fs_stat(mut vm, args)
+        95 => return try h->n_fs_readdir(mut vm, args)
+        96 => return try h->n_fs_mkdir(mut vm, args)
+        97 => return try h->n_fs_rmdir(mut vm, args)
+        98 => return try h->n_fs_unlink(mut vm, args)
+        99 => return try h->n_fs_remove(mut vm, args)
+        100 => return try h->n_fs_rename(mut vm, args)
+        101 => return try h->n_fs_copy_file(mut vm, args)
+        102 => return try h->n_fs_link(mut vm, args)
+        103 => return try h->n_fs_symlink(mut vm, args)
+        104 => return try h->n_fs_readlink(mut vm, args)
+        105 => return try h->n_fs_realpath(mut vm, args)
+        106 => return try h->n_fs_chmod(mut vm, args)
+        107 => return try h->n_fs_utimes(mut vm, args)
+        108 => return try h->n_fs_access(mut vm, args)
+        109 => return try h->n_fs_open(mut vm, args)
+        110 => return try h->n_fs_close(mut vm, args)
+        111 => return try h->n_fs_fstat(mut vm, args)
+        112 => return try h->n_fs_read(mut vm, args)
+        113 => return try h->n_fs_write(mut vm, args)
+        114 => return try h->n_fs_truncate(mut vm, args)
+        115 => return try h->n_fs_fsync(mut vm, args)
+        116 => return try h->n_text_encode(mut vm, args)
+        117 => return try h->n_text_decode(mut vm, args)
+        118 => return try h->n_text_byte_length(vm, args)
+        119 => return try h->n_text_is_utf8(vm, args)
+        120 => return try h->n_crypto_random_bytes(mut vm, args)
+        121 => return try h->n_crypto_hash(mut vm, args)
+        122 => return try h->n_crypto_hmac(mut vm, args)
+        123 => return try h->n_crypto_pbkdf2(mut vm, args)
+        124 => return try h->n_crypto_scrypt(mut vm, args)
+        125 => return try h->n_crypto_cipher(mut vm, args)
+        126 => return try h->n_crypto_key(mut vm, args)
+        127 => return try h->n_crypto_generate_key(mut vm, args)
+        128 => return try h->n_crypto_sign(mut vm, args)
+        129 => return try h->n_crypto_verify(mut vm, args)
+        130 => return try h->n_crypto_rsa(mut vm, args)
+        131 => return try h->n_crypto_ecdh(mut vm, args)
+        132 => return try h->n_zlib_run(mut vm, args)
+        133 => return try h->n_zlib_crc32(vm, args)
+        134 => return try h->n_net_connect(mut vm, args)
+        135 => return try h->n_net_start_tls(mut vm, args)
+        136 => return try h->n_net_write(vm, args)
+        137 => return try h->n_net_end(vm, args)
+        138 => return try h->n_net_destroy(vm, args)
+        139 => return try h->n_net_pause(vm, args)
+        140 => return try h->n_net_option(mut vm, args)
+        141 => return try h->n_net_listen(mut vm, args)
+        142 => return try h->n_net_accept(vm, args)
+        143 => return try h->n_net_close_server(mut vm, args)
+        144 => return try h->n_net_lookup(mut vm, args)
+        145 => return try h->n_process_cwd(mut vm, args)
+        146 => return try h->n_process_chdir(mut vm, args)
+        147 => return try h->n_process_exit(vm, args)
+        148 => return try h->n_process_write(vm, args)
+        149 => return try h->n_process_columns(vm, args)
+        150 => return try h->n_process_is_tty(vm, args)
+        151 => return try h->n_process_usage(mut vm, args)
+        152 => return try h->n_process_spawn(mut vm, args)
+        153 => return try h->n_process_write_stdin(vm, args)
+        154 => return try h->n_process_close_stdin(vm, args)
+        155 => return try h->n_process_kill(mut vm, args)
+        156 => return try h->n_process_spawn_sync(mut vm, args)
+        157 => return try h->n_url_parse(mut vm, args)
+        158 => return try h->n_url_set(mut vm, args)
+        159 => return try h->n_url_domain_to_ascii(mut vm, args)
+        160 => return try h->n_url_domain_to_unicode(mut vm, args)
+        _ => return throw_missing(mut vm, which)
+    }
+}

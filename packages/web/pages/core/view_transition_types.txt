@@ -1,0 +1,8 @@
+before	[[false,false,false,false],[\"\",\"\"]]
+started	[[true,true,false,false],[\"on\",\"\"]]
+added	[[true,true,true,false],[\"on\",\"on\"]]
+update	[[true,true,true,false],[\"on\",\"on\"]]
+ready	[[true,true,true,false],[\"on\",\"on\"],false]
+deleted	[[true,false,false,false],[\"on\",\"\"]]
+skipped	[[false,false,false,false],[\"\",\"\"]]
+after	[[false,false,false,false],[\"\",\"\"]]

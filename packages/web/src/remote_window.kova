@@ -1,0 +1,192 @@
+import jsvm
+import net::url
+
+// The windows of other frames and tabs, as a script of this one may see them: they live in other
+// realms.
+
+// The window of another frame or tab: `WindowProxy`, the same whatever document it shows. One of
+// our origin is open to us, see remote_traps.kova.
+pub fn (p: mut Page)->remote_window(vm: mut jsvm::Vm, frame: u32) jsvm::Value {
+    return p->take_object_in(
+        mut vm,
+        RemoteName{ frame: p.number_within(frame), realm: 0, number: 0 },
+        RemoteShape.Plain,
+    )
+}
+
+// What any script may see of such a window.
+fn (p: mut Page)->far_window(vm: mut jsvm::Vm, frame: u32) jsvm::Value {
+    var known: u32 = 0
+    for handle in p.remotes.handles() {
+        if p.remotes.at(handle) == frame {
+            known = handle
+        }
+    }
+    if known == 0 {
+        known = p.remotes->add(CLASS_REMOTE_WINDOW, frame)
+    }
+    return p.remotes->wrap(mut vm, p.realm, known)
+}
+
+pub fn (p: mut Page)->wrap_remote_window(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.remotes->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_remote_window(handle: u32) {
+    p.remotes->remove(handle)
+}
+
+pub fn (p: mut Page)->remote_window_window(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    return p->remote_window(mut vm, p.remotes.at(this))
+}
+
+pub fn (p: mut Page)->remote_window_self(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    return p->remote_window(mut vm, p.remotes.at(this))
+}
+
+pub fn (p: mut Page)->remote_window_frames(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    return p->remote_window(mut vm, p.remotes.at(this))
+}
+
+pub fn (p: mut Page)->remote_window_parent(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    if p.child_of_frame(p.remotes.at(this)) != null {
+        return p.realm.global
+    }
+    if p.gone_frames.contains(p.remotes.at(this)) {
+        return jsvm::NULL
+    }
+    let there: ?Page = p.any_page(p.remotes.at(this))
+    if there == null || !there.has_parent {
+        return p->remote_window(mut vm, p.remotes.at(this))
+    }
+    return p->remote_window(mut vm, there.known_outside(there.parent_frame))
+}
+
+pub fn (p: mut Page)->remote_window_top(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    if is_other_tab(p.remotes.at(this)) {
+        return p->remote_window(mut vm, p.remotes.at(this))
+    }
+    let there: ?Page = p.any_page(p.remotes.at(this))
+    if there != null && there.options.tab != p.options.tab {
+        return p->remote_window(mut vm, OTHER_TABS | there.options.tab)
+    }
+    if !p.has_parent {
+        return p.realm.global
+    }
+    return p->remote_window(mut vm, MAIN_FRAME)
+}
+
+pub fn (p: mut Page)->remote_window_opener(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    if !is_other_tab(p.remotes.at(this)) && p.remotes.at(this) != MAIN_FRAME {
+        return jsvm::NULL
+    }
+    return p->opener_of_window(mut vm, p.remotes.at(this))
+}
+
+pub fn (p: Page).remote_window_length(this: u32) u32 {
+    let there: ?Page = p.any_page(p.remotes.at(this))
+    if there == null {
+        return 0
+    }
+    return there.window_length()
+}
+
+pub fn (p: Page).remote_window_closed(this: u32) bool {
+    return p.has_closed(p.remotes.at(this))
+}
+
+pub fn (p: Page).remote_window_location(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    let class: u32 = CLASS_REMOTE_LOCATION
+    return vm->host_object(p.realm.prototypes[usize(class)], class, u64(p.remotes.at(this)))
+}
+
+pub fn (p: mut Page)->remote_window_post_message(
+    vm: mut jsvm::Vm,
+    this: u32,
+    args: jsvm::Args,
+    where: u32,
+) !jsvm::Thrown {
+    try p->post_to_window(mut vm, args, where, p.remotes.at(this))
+}
+
+// Of a frame of ours the address is known, of others it is a secret.
+pub fn (p: mut Page)->remote_location_href(
+    vm: mut jsvm::Vm,
+    this: u32,
+    where: u32,
+) String!jsvm::Thrown {
+    let there: ?url::Url = p.address_of_window(this)
+    if there != null {
+        return there.href().clone()
+    }
+    let at: ?usize = p.child_of_frame(this)
+    if at != null {
+        return p.children[at].tab.page.url.clone()
+    }
+    for it in p.new_frames {
+        if it.id == this {
+            return "about:blank"
+        }
+    }
+    return p->fail(
+        mut vm,
+        where,
+        "SecurityError",
+        "Blocked a frame with origin \"${p.origin.serialize()}\" from accessing a cross-origin frame.",
+    )
+}
+
+pub fn (p: mut Page)->set_remote_location_href(
+    vm: mut jsvm::Vm,
+    this: u32,
+    value: String,
+    where: u32,
+) !jsvm::Thrown {
+    try p->send_frame(mut vm, this, value, false, where)
+}
+
+fn (p: mut Page)->send_frame(
+    vm: mut jsvm::Vm,
+    this: u32,
+    value: String,
+    replaces: bool,
+    where: u32,
+) !jsvm::Thrown {
+    let address: url::Url = try p->read_location(mut vm, value, where)
+    if is_other_tab(this) {
+        p->send_window(this, address, replaces)
+        return
+    }
+    let at: ?usize = p.child_of_frame(this)
+    if at != null {
+        p->child_goes_to(mut vm, at, address, NavigationAsk{ replaces: replaces, .. })
+        return
+    }
+    for i in 0..<p.new_frames.len() {
+        if p.new_frames[i].id == this {
+            p.new_frames[i].address = address.clone()
+            return
+        }
+    }
+    if p.has_parent {
+        p->go_above(address, this == MAIN_FRAME, NavigationAsk{ replaces: replaces, .. })
+    }
+}
+
+pub fn (p: mut Page)->remote_location_assign(
+    vm: mut jsvm::Vm,
+    this: u32,
+    url: String,
+    where: u32,
+) !jsvm::Thrown {
+    try p->set_remote_location_href(mut vm, this, url, where)
+}
+
+pub fn (p: mut Page)->remote_location_replace(
+    vm: mut jsvm::Vm,
+    this: u32,
+    url: String,
+    where: u32,
+) !jsvm::Thrown {
+    try p->send_frame(mut vm, this, url, true, where)
+}

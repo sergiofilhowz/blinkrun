@@ -1,0 +1,79 @@
+import jsvm
+
+// A `Range` that is given a node of another frame's document: from then on it is one of that
+// document, whoever made it. Only a range of over there can follow that tree, so one is made there,
+// and the object that scripts hold becomes the Proxy for it.
+
+// Members that take a range to where their argument is.
+const RANGING: [8]String = [
+    "setStart",
+    "setEnd",
+    "setStartBefore",
+    "setStartAfter",
+    "setEndBefore",
+    "setEndAfter",
+    "selectNode",
+    "selectNodeContents",
+]
+
+// Does what `member` refused, over there. Null when it isn't for that reason that it failed.
+fn (p: mut Page)->range_follows(
+    vm: mut jsvm::Vm,
+    member: String,
+    args: jsvm::Args,
+) ?jsvm::Value!jsvm::Thrown {
+    let range: u32 = p.handle_of(vm, args.this, CLASS_RANGE, CLASS_RANGE)
+    let name: ?RemoteName = p.remote_name(vm, vm.arg(args, 0))
+    if range == 0 || name == null || !p.sees_into(name.frame) {
+        return null
+    }
+    vm->take_exception()
+    let document: jsvm::Value = try p->ask_frame(mut vm, name.frame, ASK_DOCUMENT)
+    let maker: jsvm::Value = try vm->get(mut p, document, vm->key("createRange"))
+    let far: jsvm::Value = try vm->call(mut p, maker, document, [])
+    let there: ?RemoteName = p.remote_name(vm, far)
+    if there == null {
+        return jsvm::UNDEFINED
+    }
+    var given = List<jsvm::Value>.new()
+    for i in 0..<args.count {
+        given->push(vm.arg(args, i))
+    }
+    // What throws leaves the range where it was.
+    let mover: jsvm::Value = try vm->get(mut p, far, vm->key(member))
+    let answer: jsvm::Value = try vm->call(mut p, mover, far, given)
+    if member.starts_with("setEnd") {
+        // An end in another tree takes the start along.
+        let collapse: jsvm::Value = try vm->get(mut p, far, vm->key("collapse"))
+        try vm->call(mut p, collapse, far, [jsvm::FALSE])
+    }
+    var keys = List<jsvm::Key>.new()
+    var values = List<jsvm::Value>.new()
+    for key in try vm->own_keys(mut p, args.this) {
+        keys->push(key)
+        values->push(try vm->get(mut p, args.this, key))
+    }
+    let held: u32 = p.remote.known.get(there) ?? 0
+    let home: jsvm::Value = try vm->prototype_of(mut p, args.this)
+    p.remote.homes->put(held, home)
+    p.remote.held->at(held).stand_in = args.this
+    if range == p.selection.range {
+        p->select_nothing()
+    }
+    p->free_range(range)
+    vm->become_proxy(args.this, vm->object_with(jsvm::NULL), vm.proxy_handler(far))
+    for i, key in keys {
+        try vm->set(mut p, args.this, key, values[i])
+    }
+    return answer
+}
+
+// Whether a stand-in is for a range: the selection passes over one of another document.
+fn (p: mut Page)->is_far_range(vm: mut jsvm::Vm, value: jsvm::Value) bool!jsvm::Thrown {
+    let name: ?RemoteName = p.remote_name(vm, value)
+    if name == null || !p.sees_into(name.frame) {
+        return false
+    }
+    let around: jsvm::Value = try vm->get(mut p, value, vm->key("commonAncestorContainer"))
+    return !around.is_undefined()
+}

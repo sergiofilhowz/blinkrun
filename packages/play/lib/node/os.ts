@@ -1,0 +1,14 @@
+const N = globalThis.__blinkrun, native = N.process;
+export const EOL = '\n', devNull = '/dev/null';
+export const constants = { signals: { SIGHUP: 1, SIGINT: 2, SIGQUIT: 3, SIGILL: 4, SIGTRAP: 5, SIGABRT: 6, SIGBUS: 7, SIGFPE: 8, SIGKILL: 9, SIGUSR1: 10, SIGSEGV: 11, SIGUSR2: 12, SIGPIPE: 13, SIGALRM: 14, SIGTERM: 15, SIGCHLD: 17, SIGCONT: 18, SIGSTOP: 19, SIGTSTP: 20 }, errno: {}, priority: {} };
+export const arch = () => native.arch, platform = () => native.platform, hostname = () => native.hostname, release = () => native.release, version = () => native.release;
+export const type = () => (native.platform === 'darwin' ? 'Darwin' : 'Linux'), machine = () => (native.arch === 'x64' ? 'x86_64' : 'aarch64'), endianness = () => 'LE';
+export const homedir = () => (globalThis as any).process.env.HOME ?? native.user.homedir;
+export const tmpdir = () => { const { env } = (globalThis as any).process, path = env.TMPDIR || env.TMP || env.TEMP || '/tmp'; return path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path; };
+export const totalmem = () => native.memory.total, freemem = () => native.memory.free, uptime = () => N.now() / 1000, loadavg = () => [0, 0, 0];
+export const availableParallelism = () => native.cpus.available;
+export const cpus = () => Array.from({ length: native.cpus.count }, () => ({ model: native.cpus.model, speed: 0, times: { user: 0, nice: 0, sys: 0, idle: 0, irq: 0 } }));
+export const networkInterfaces = () => ({ lo: [{ address: '127.0.0.1', netmask: '255.0.0.0', family: 'IPv4', mac: '00:00:00:00:00:00', internal: true, cidr: '127.0.0.1/8' }] });
+export const userInfo = () => ({ ...native.user });
+export const getPriority = () => 0, setPriority = () => {};
+export default { EOL, devNull, constants, arch, platform, hostname, release, version, type, machine, endianness, homedir, tmpdir, totalmem, freemem, uptime, loadavg, availableParallelism, cpus, networkInterfaces, userInfo, getPriority, setPriority };

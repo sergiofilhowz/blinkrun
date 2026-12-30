@@ -1,0 +1,66 @@
+import jslib
+import jsvm
+import net::fetch
+import std::testing
+
+// Goes to a page whose answer takes 40 s, the last 10 of them after a redirect, and lets 30 more go
+// by: what the machine itself needs is nothing beside that.
+fn (tab: mut Tab)->arrive_late(
+    template: Tab,
+    now: mut f64,
+    address: String,
+    kind: NavigationKind,
+    trip: fetch::Trip,
+) {
+    tab->run_tasks(template, now)
+    tab->navigate(tab.page.frame, address, "", kind)
+    now.* += 40_000.0
+    tab->run_tasks(template, now)
+    for it in tab->take_io() {
+        match it {
+            IoRequest.Fetch => {
+                var answer: fetch::Answer = answer_as(it.request.ask.url, "text/html")
+                answer.trip = trip
+                tab->finish(IoEvent.Head{ id: it.request.id, answer: own answer })
+                tab->finish(IoEvent.Body{ id: it.request.id, bytes: List<u8>.from("<p>".bytes()) })
+                tab->finish(IoEvent.End{ id: it.request.id })
+            }
+            _ => {}
+        }
+    }
+    for _ in 0..<3 {
+        now.* += 10_000.0
+        tab->run_tasks(template, now)
+    }
+}
+
+// In tens of seconds, 0 for nothing and + for less than half of one.
+const TIMES: String = "(() => { const e = performance.getEntriesByType('navigation')[0]; const short = (v) => v === 0 ? '0' : v < 5000 ? '+' : String(Math.round(v / 10000)); return [...['unloadEventStart', 'redirectStart', 'redirectEnd', 'fetchStart', 'responseStart'].map(n => short(e[n])), e.redirectCount, e.type, performance.navigation.type, performance.timing.navigationStart === Math.floor(performance.timeOrigin), short(performance.now())].join(' ') })()"
+
+fn (tab: mut Tab)->times_shown() String {
+    let value: jsvm::Value!jsvm::Thrown = tab.vm->evaluate(mut tab.page, TIMES, "")
+    if value.error != null {
+        return "threw"
+    }
+    return tab.vm.text(value).clone()
+}
+
+// As Chromium 145 has it with a server that waits as long; the old document goes a turn after the
+// answer.
+test "the time of a document begins with the navigation" {
+    let template: Tab = Tab.template(jslib::template())
+    var tab: Tab = template.open(TabOptions{ .. })
+    var now: f64 = tab.page.clock.origin + 60000.0
+    let plain = fetch::Trip{ .. }
+    let turned = fetch::Trip{ hops: 1, last_leg: 10_000.0, .. }
+    tab->arrive_late(template, mut now, "http://a.test/", NavigationKind.Push, plain)
+    testing::expect(tab->times_shown() == "0 0 0 + 4 0 navigate 0 true 7")
+    tab->arrive_late(template, mut now, "http://a.test/2", NavigationKind.Push, turned)
+    testing::expect(tab->times_shown() == "5 + 3 3 4 1 navigate 0 true 7")
+    tab->arrive_late(template, mut now, "http://a.test/2", NavigationKind.Reload, plain)
+    testing::expect(tab->times_shown() == "5 0 0 + 4 0 reload 1 true 7")
+    // By way of another site: nothing of that is told.
+    let far = fetch::Trip{ hops: 1, last_leg: 10_000.0, is_near: false, is_open: false, .. }
+    tab->arrive_late(template, mut now, "http://a.test/3", NavigationKind.Push, far)
+    testing::expect(tab->times_shown() == "0 0 0 + 4 0 navigate 0 true 7")
+}

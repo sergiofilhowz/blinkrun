@@ -1,0 +1,748 @@
+import jsvm
+import keys::cipher
+import keys::curve
+import keys::der
+import keys::hash
+import keys::number
+import keys::rsa
+
+// `crypto.subtle`: the operations. An error in what was given rejects at once, everything else in a
+// task of its own.
+
+const REJECTS: u32 = 1
+
+// The promise of an operation that has been done: it settles in a task, as those of Chromium, whose
+// work is on another thread.
+fn (p: mut Page)->done_soon(vm: mut jsvm::Vm, value: jsvm::Value) jsvm::Value {
+    return p->promise_soon(mut vm, value)
+}
+
+fn (p: mut Page)->bytes_soon(vm: mut jsvm::Vm, bytes: own List<u8>) jsvm::Value {
+    let value: jsvm::Value = vm->array_buffer(own bytes)
+    return p->promise_soon(mut vm, value)
+}
+
+// The operation threw what the promise will be rejected with.
+fn (p: mut Page)->fail_soon(vm: mut jsvm::Vm) jsvm::Value {
+    let promise: jsvm::Value = vm->promise()
+    let reason: jsvm::Value = vm->take_exception()
+    p->post(STEP_SETTLE, REJECTS, 0, vm->array([promise, reason]))
+    return promise
+}
+
+fn (p: mut Page)->given_bytes(
+    vm: mut jsvm::Vm,
+    given: jsvm::Value,
+    where: u32,
+) List<u8>!jsvm::Thrown {
+    if !is_buffer_source(vm, given) {
+        return p->fail_type(
+            mut vm,
+            where,
+            "The provided value is not of type '(ArrayBuffer or ArrayBufferView)'.",
+        )
+    }
+    return bytes_or_none(vm, given)
+}
+
+fn (p: mut Page)->check_key(vm: mut jsvm::Vm, key: u32, recipe: Recipe, usage: u32) !jsvm::Thrown {
+    let state: KeyState = p.data.keys.at(key)
+    if state.method != recipe.method {
+        return p->fail_key(
+            mut vm,
+            "InvalidAccessError",
+            "key.algorithm does not match that of operation",
+        )
+    }
+    if (state.usages & usage) == 0 {
+        return p->fail_key(
+            mut vm,
+            "InvalidAccessError",
+            "key.usages does not permit this operation",
+        )
+    }
+}
+
+// ---- encrypt, decrypt ------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->subtle_crypto_encrypt(
+    vm: mut jsvm::Vm,
+    algorithm: jsvm::Value,
+    key: u32,
+    data: jsvm::Value,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    let bytes: List<u8> = try p->given_bytes(mut vm, data, where)
+    let recipe: Recipe = try p->read_recipe(mut vm, algorithm, Operation.Encrypt, where)
+    let out: List<u8>!jsvm::Thrown = p->run_cipher(mut vm, recipe, key, bytes, MAY_ENCRYPT)
+    if out.error != null {
+        return p->fail_soon(mut vm)
+    }
+    return p->bytes_soon(mut vm, own out)
+}
+
+pub fn (p: mut Page)->subtle_crypto_decrypt(
+    vm: mut jsvm::Vm,
+    algorithm: jsvm::Value,
+    key: u32,
+    data: jsvm::Value,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    let bytes: List<u8> = try p->given_bytes(mut vm, data, where)
+    let recipe: Recipe = try p->read_recipe(mut vm, algorithm, Operation.Decrypt, where)
+    let out: List<u8>!jsvm::Thrown = p->run_cipher(mut vm, recipe, key, bytes, MAY_DECRYPT)
+    if out.error != null {
+        return p->fail_soon(mut vm)
+    }
+    return p->bytes_soon(mut vm, own out)
+}
+
+fn (p: mut Page)->fail_operation(vm: mut jsvm::Vm, text: String) jsvm::Thrown {
+    return p->fail_key(mut vm, "OperationError", text)
+}
+
+// `usage` says which of the two ways, and for whom.
+fn (p: mut Page)->run_cipher(
+    vm: mut jsvm::Vm,
+    recipe: Recipe,
+    key: u32,
+    data: []u8,
+    usage: u32,
+) List<u8>!jsvm::Thrown {
+    try p->check_key(mut vm, key, recipe, usage)
+    let forward: bool = usage == MAY_ENCRYPT || usage == MAY_WRAP
+    if recipe.method == Method.RsaOaep {
+        return try p->run_oaep(mut vm, recipe, key, data, forward)
+    }
+    let made: cipher::Aes!cipher::CipherError = cipher::Aes.new(p.data.keys.at(key).secret)
+    if made.error != null {
+        return p->fail_operation(mut vm, "")
+    }
+    let aes: cipher::Aes = own made
+    let out: List<u8>!cipher::CipherError
+    match recipe.method {
+        Method.AesCbc => {
+            if recipe.first.len() != 16 {
+                return p->fail_operation(
+                    mut vm,
+                    "The \"iv\" has an unexpected length -- must be 16 bytes",
+                )
+            }
+            if forward {
+                out = aes.encrypt_blocks(recipe.first, data, true)
+            } else {
+                out = aes.decrypt_blocks(recipe.first, data, true)
+            }
+        }
+        Method.AesCtr => {
+            if recipe.first.len() != 16 {
+                return p->fail_operation(
+                    mut vm,
+                    "The \"counter\" has an unexpected length -- must be 16 bytes",
+                )
+            }
+            let bits: u32 = recipe.length ?? 0
+            if bits < 1 || bits > 128 {
+                return p->fail_operation(mut vm, "The \"length\" member must be >= 1 and <= 128")
+            }
+            if bits < 32 && u64(data.len() + 15) / 16 > (1 << u64(bits)) {
+                return p->fail_key(
+                    mut vm,
+                    "DataError",
+                    "The input is too large for the counter length.",
+                )
+            }
+            out = aes.counter(recipe.first, usize(bits), data)
+        }
+        Method.AesGcm => {
+            let bits: u32 = recipe.length ?? 128
+            match bits {
+                32, 64, 96, 104, 112, 120, 128 => {}
+                _ => {
+                    return p->fail_operation(
+                        mut vm,
+                        "The tag length is invalid: Must be 32, 64, 96, 104, 112, 120, or 128 bits",
+                    )
+                }
+            }
+            let tag: usize = usize(bits / 8)
+            if !forward && data.len() < tag {
+                return p->fail_operation(mut vm, "The provided data is too small")
+            }
+            if recipe.first.len() == 0 {
+                return p->fail_operation(mut vm, "")
+            }
+            if forward {
+                out = aes.seal(recipe.first, recipe.second, data, tag)
+            } else {
+                out = aes.open(recipe.first, recipe.second, data, tag)
+            }
+        }
+        _ => {
+            // AES-KW: at least two blocks of eight bytes, and the one that is added.
+            let least: usize
+            if forward {
+                least = 16
+            } else {
+                least = 24
+            }
+            if data.len() < least {
+                return p->fail_operation(mut vm, "The provided data is too small")
+            }
+            if data.len() % 8 != 0 {
+                return p->fail_operation(
+                    mut vm,
+                    "The AES-KW input data length is invalid: not a multiple of 8 bytes",
+                )
+            }
+            if forward {
+                out = aes.wrap(data)
+            } else {
+                out = aes.unwrap(data)
+            }
+        }
+    }
+    if out.error != null {
+        return p->fail_operation(mut vm, "")
+    }
+    return out
+}
+
+fn (p: mut Page)->run_oaep(
+    vm: mut jsvm::Vm,
+    recipe: Recipe,
+    key: u32,
+    data: []u8,
+    forward: bool,
+) List<u8>!jsvm::Thrown {
+    var random: number::Random = p->random_source()
+    let state: KeyState = p.data.keys.at(key)
+    let pair: ?der::AnyKey = state.pair
+    if pair == null {
+        return p->fail_operation(mut vm, "")
+    }
+    let out: List<u8>!rsa::RsaError
+    if forward {
+        out = pair.rsa.encrypt_oaep(state.hash, recipe.first, data, mut random)
+    } else {
+        out = pair.rsa.decrypt_oaep(state.hash, recipe.first, data)
+    }
+    if out.error != null {
+        return p->fail_operation(mut vm, "")
+    }
+    return out
+}
+
+// ---- sign, verify, digest ------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->subtle_crypto_digest(
+    vm: mut jsvm::Vm,
+    algorithm: jsvm::Value,
+    data: jsvm::Value,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    let bytes: List<u8> = try p->given_bytes(mut vm, data, where)
+    let recipe: Recipe = try p->read_recipe(mut vm, algorithm, Operation.Digest, where)
+    let kind: hash::Algorithm = recipe.method.as_hash() ?? hash::Algorithm.Sha256
+    let value: jsvm::Value = vm->array_buffer(kind.digest(bytes))
+    return p->done_soon(mut vm, value)
+}
+
+pub fn (p: mut Page)->subtle_crypto_sign(
+    vm: mut jsvm::Vm,
+    algorithm: jsvm::Value,
+    key: u32,
+    data: jsvm::Value,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    let bytes: List<u8> = try p->given_bytes(mut vm, data, where)
+    let recipe: Recipe = try p->read_recipe(mut vm, algorithm, Operation.Sign, where)
+    let out: List<u8>!jsvm::Thrown = p->run_sign(mut vm, recipe, key, bytes)
+    if out.error != null {
+        return p->fail_soon(mut vm)
+    }
+    return p->bytes_soon(mut vm, own out)
+}
+
+fn (p: mut Page)->run_sign(
+    vm: mut jsvm::Vm,
+    recipe: Recipe,
+    key: u32,
+    data: []u8,
+) List<u8>!jsvm::Thrown {
+    try p->check_key(mut vm, key, recipe, MAY_SIGN)
+    var random: number::Random = p->random_source()
+    let state: KeyState = p.data.keys.at(key)
+    let pair: ?der::AnyKey = state.pair
+    if pair == null {
+        return state.hash.hmac(state.secret, data)
+    }
+    match recipe.method {
+        Method.RsaSsa => {
+            let out: List<u8>!rsa::RsaError = pair.rsa.sign(state.hash, state.hash.digest(data))
+            if out.error == null {
+                return out
+            }
+        }
+        Method.RsaPss => {
+            let digest: List<u8> = state.hash.digest(data)
+            let salt = usize(recipe.count)
+            let out: List<u8>!rsa::RsaError = pair.rsa.sign_pss(
+                state.hash,
+                digest,
+                salt,
+                mut random,
+            )
+            if out.error == null {
+                return out
+            }
+        }
+        Method.Ecdsa => {
+            let digest: List<u8> = recipe.hash.digest(data)
+            let out: List<u8>!curve::CurveError = pair.curve.sign(pair.secret, digest, mut random)
+            if out.error == null {
+                return out
+            }
+        }
+        _ => return curve::ed25519_sign(pair.secret, data)
+    }
+    return p->fail_operation(mut vm, "")
+}
+
+pub fn (p: mut Page)->subtle_crypto_verify(
+    vm: mut jsvm::Vm,
+    algorithm: jsvm::Value,
+    key: u32,
+    signature: jsvm::Value,
+    data: jsvm::Value,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    let mark: List<u8> = try p->given_bytes(mut vm, signature, where)
+    let bytes: List<u8> = try p->given_bytes(mut vm, data, where)
+    let recipe: Recipe = try p->read_recipe(mut vm, algorithm, Operation.Verify, where)
+    let out: jsvm::Value!jsvm::Thrown = p->run_verify(mut vm, recipe, key, mark, bytes)
+    if out.error != null {
+        return p->fail_soon(mut vm)
+    }
+    return p->done_soon(mut vm, out)
+}
+
+fn (p: mut Page)->run_verify(
+    vm: mut jsvm::Vm,
+    recipe: Recipe,
+    key: u32,
+    signature: []u8,
+    data: []u8,
+) jsvm::Value!jsvm::Thrown {
+    try p->check_key(mut vm, key, recipe, MAY_VERIFY)
+    let state: KeyState = p.data.keys.at(key)
+    let pair: ?der::AnyKey = state.pair
+    if pair == null {
+        return jsvm::Value.boolean(state.hash.hmac(state.secret, data) == signature)
+    }
+    let good: bool
+    match recipe.method {
+        Method.RsaSsa => good = pair.rsa.verify(state.hash, state.hash.digest(data), signature)
+        Method.RsaPss => {
+            let digest: List<u8> = state.hash.digest(data)
+            good = pair.rsa.verify_pss(state.hash, digest, usize(recipe.count), signature)
+        }
+        Method.Ecdsa => good = pair.curve.verify(pair.point, recipe.hash.digest(data), signature)
+        _ => good = curve::ed25519_verify(pair.public, data, signature)
+    }
+    return jsvm::Value.boolean(good)
+}
+
+// ---- deriving --------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->subtle_crypto_derive_bits(
+    vm: mut jsvm::Vm,
+    algorithm: jsvm::Value,
+    key: u32,
+    length: ?u32,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    let recipe: Recipe = try p->read_recipe(mut vm, algorithm, Operation.DeriveBits, where)
+    let checked: !jsvm::Thrown = p->check_key(mut vm, key, recipe, MAY_DERIVE_BITS)
+    if checked.error != null {
+        return p->fail_soon(mut vm)
+    }
+    let out: List<u8>!jsvm::Thrown = p->run_derive(mut vm, recipe, key, length)
+    if out.error != null {
+        return p->fail_soon(mut vm)
+    }
+    return p->bytes_soon(mut vm, own out)
+}
+
+fn (p: mut Page)->run_derive(
+    vm: mut jsvm::Vm,
+    recipe: Recipe,
+    key: u32,
+    length: ?u32,
+) List<u8>!jsvm::Thrown {
+    match recipe.method {
+        Method.Pbkdf2 => {
+            if length == null {
+                return p->fail_operation(
+                    mut vm,
+                    "No length was specified for the PBKDF2 Derive Bits operation.",
+                )
+            }
+            if length % 8 != 0 {
+                return p->fail_operation(
+                    mut vm,
+                    "Length for PBKDF2 key derivation must be a multiple of 8 bits.",
+                )
+            }
+            if recipe.count == 0 {
+                return p->fail_operation(mut vm, "PBKDF2 requires iterations > 0")
+            }
+            let secret: List<u8> = p.data.keys.at(key).secret
+            return recipe.hash.pbkdf2(secret, recipe.first, recipe.count, usize(length / 8))
+        }
+        Method.Hkdf => {
+            if length == null {
+                return p->fail_operation(
+                    mut vm,
+                    "No length was specified for the HKDF Derive Bits operation.",
+                )
+            }
+            if length % 8 != 0 {
+                return p->fail_operation(
+                    mut vm,
+                    "The length provided for HKDF is not a multiple of 8 bits.",
+                )
+            }
+            let secret: List<u8> = p.data.keys.at(key).secret
+            let out: ?List<u8> = recipe.hash.hkdf(
+                secret,
+                recipe.first,
+                recipe.second,
+                usize(length / 8),
+            )
+            if out == null {
+                return p->fail_operation(mut vm, "The length provided for HKDF is too large.")
+            }
+            return out
+        }
+        _ => return try p->run_agreement(mut vm, recipe, key, length)
+    }
+}
+
+fn (p: mut Page)->run_agreement(
+    vm: mut jsvm::Vm,
+    recipe: Recipe,
+    key: u32,
+    length: ?u32,
+) List<u8>!jsvm::Thrown {
+    let is_ec: bool = recipe.method == Method.Ecdh
+    let other: KeyState = p.data.keys.at(recipe.public)
+    var wrong = ""
+    if other.role != KeyRole.Public {
+        if is_ec {
+            wrong = "The public parameter for ECDH key derivation is not a public EC key"
+        } else {
+            wrong = "The public parameter for X25519 key derivation must be a public key"
+        }
+    } else if other.method != recipe.method {
+        if is_ec {
+            wrong = "The public parameter for ECDH key derivation must be for ECDH"
+        } else {
+            wrong = "The public parameter for X25519 key derivation must be for X25519"
+        }
+    }
+    let mine: ?der::AnyKey = p.data.keys.at(key).pair.clone()
+    let theirs: ?der::AnyKey = other.pair.clone()
+    if mine == null || theirs == null {
+        return p->fail_operation(mut vm, "")
+    }
+    if wrong == "" && is_ec && mine.curve != theirs.curve {
+        wrong = "The public parameter for ECDH key derivation is for a different named curve"
+    }
+    if wrong != "" {
+        return p->fail_key(mut vm, "InvalidAccessError", wrong)
+    }
+    let whole: List<u8>
+    if is_ec {
+        let agreed: List<u8>!curve::CurveError = mine.curve.agree(mine.secret, theirs.point)
+        if agreed.error != null {
+            return p->fail_operation(mut vm, "")
+        }
+        whole = own agreed
+    } else {
+        let agreed: ?List<u8> = curve::x25519_agree(mine.secret, theirs.public)
+        if agreed == null {
+            return p->fail_operation(mut vm, "")
+        }
+        whole = agreed.clone()
+    }
+    if length == null {
+        return whole
+    }
+    let most: u32 = u32(whole.len()) * 8
+    if length > most {
+        if is_ec {
+            return p->fail_operation(
+                mut vm,
+                "Length specified for ECDH key derivation is too large. Maximum allowed is ${most} bits",
+            )
+        }
+        return p->fail_operation(mut vm, "The length provided for X25519 is too large.")
+    }
+    var out: List<u8> = whole[..<usize((length + 7) / 8)].clone()
+    trim_bits(mut out, length)
+    return out
+}
+
+pub fn (p: mut Page)->subtle_crypto_derive_key(
+    vm: mut jsvm::Vm,
+    algorithm: jsvm::Value,
+    base: u32,
+    derived: jsvm::Value,
+    extractable: bool,
+    usages: jsvm::Value,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    let bits: u32 = try p->read_usages(mut vm, usages, where)
+    let recipe: Recipe = try p->read_recipe(mut vm, algorithm, Operation.DeriveBits, where)
+    let importing: Recipe = try p->read_recipe(mut vm, derived, Operation.ImportKey, where)
+    let sized: Recipe = try p->read_recipe(mut vm, derived, Operation.KeyLength, where)
+    let out: jsvm::Value!jsvm::Thrown = p->run_derive_key(
+        mut vm,
+        recipe,
+        base,
+        importing,
+        sized,
+        extractable,
+        bits,
+    )
+    if out.error != null {
+        return p->fail_soon(mut vm)
+    }
+    return p->done_soon(mut vm, out)
+}
+
+fn (p: mut Page)->run_derive_key(
+    vm: mut jsvm::Vm,
+    recipe: Recipe,
+    base: u32,
+    importing: Recipe,
+    sized: Recipe,
+    extractable: bool,
+    usages: u32,
+) jsvm::Value!jsvm::Thrown {
+    try p->check_key(mut vm, base, recipe, MAY_DERIVE_KEY)
+    var length: ?u32 = sized.length
+    match sized.method {
+        Method.Hmac => {
+            if length == null {
+                length = u32(sized.hash.block_length() * 8)
+            } else if length == 0 {
+                return p->fail_key(mut vm, "TypeError", "HMAC key length must not be zero")
+            }
+        }
+        Method.Hkdf, Method.Pbkdf2 => length = null
+        _ => try p->check_aes_length(mut vm, length ?? 0)
+    }
+    let secret: List<u8> = try p->run_derive(mut vm, recipe, base, length)
+    let data: KeyData = KeyData.Bytes{ format: "raw", bytes: own secret }
+    let key: u32 = try p->take_key(mut vm, data, importing, extractable, usages)
+    return p->wrap_crypto_key(mut vm, key)
+}
+
+// ---- keys --------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->subtle_crypto_generate_key(
+    vm: mut jsvm::Vm,
+    algorithm: jsvm::Value,
+    extractable: bool,
+    usages: jsvm::Value,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    let bits: u32 = try p->read_usages(mut vm, usages, where)
+    let recipe: Recipe = try p->read_recipe(mut vm, algorithm, Operation.GenerateKey, where)
+    let out: jsvm::Value!jsvm::Thrown = p->make_key(mut vm, recipe, extractable, bits)
+    if out.error != null {
+        return p->fail_soon(mut vm)
+    }
+    return p->done_soon(mut vm, out)
+}
+
+fn (p: mut Page)->read_format(vm: mut jsvm::Vm, format: String, where: u32) !jsvm::Thrown {
+    match format {
+        "raw", "pkcs8", "spki", "jwk" => {}
+        _ => return p->fail_type(mut vm, where, "Invalid keyFormat argument")
+    }
+}
+
+pub fn (p: mut Page)->subtle_crypto_import_key(
+    vm: mut jsvm::Vm,
+    format: jsvm::Value,
+    given: jsvm::Value,
+    algorithm: jsvm::Value,
+    extractable: bool,
+    usages: jsvm::Value,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    let how: String = try p->value_text(mut vm, format, where)
+    let bits: u32 = try p->read_usages(mut vm, usages, where)
+    try p->read_format(mut vm, how, where)
+    let data: KeyData
+    if how == "jwk" {
+        if is_buffer_source(vm, given) || !given.is_object() {
+            return p->fail_type(mut vm, where, "Key data must be an object for JWK import")
+        }
+        data = KeyData.Json{ jwk: try p->read_jwk(mut vm, given, where) }
+    } else {
+        if !is_buffer_source(vm, given) {
+            return p->fail_type(
+                mut vm,
+                where,
+                "Key data must be a BufferSource for non-JWK formats",
+            )
+        }
+        data = KeyData.Bytes{ format: own how, bytes: bytes_or_none(vm, given) }
+    }
+    let recipe: Recipe = try p->read_recipe(mut vm, algorithm, Operation.ImportKey, where)
+    let key: u32!jsvm::Thrown = p->take_key(mut vm, data, recipe, extractable, bits)
+    if key.error != null {
+        return p->fail_soon(mut vm)
+    }
+    let made: jsvm::Value = p->wrap_crypto_key(mut vm, key)
+    return p->done_soon(mut vm, made)
+}
+
+pub fn (p: mut Page)->subtle_crypto_export_key(
+    vm: mut jsvm::Vm,
+    format: jsvm::Value,
+    key: u32,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    let how: String = try p->value_text(mut vm, format, where)
+    try p->read_format(mut vm, how, where)
+    if !p.data.keys.at(key).extractable {
+        return p->fail(mut vm, where, "InvalidAccessError", "key is not extractable")
+    }
+    let out: jsvm::Value!jsvm::Thrown = p->run_export(mut vm, how, key)
+    if out.error != null {
+        return p->fail_soon(mut vm)
+    }
+    return p->done_soon(mut vm, out)
+}
+
+fn (p: mut Page)->run_export(vm: mut jsvm::Vm, format: String, key: u32) jsvm::Value!jsvm::Thrown {
+    let state: KeyState = p.data.keys.at(key).clone()
+    if format != "jwk" {
+        let bytes: List<u8> = try p->give_key(mut vm, format, state)
+        return vm->array_buffer(own bytes)
+    }
+    if state.method == Method.Hkdf || state.method == Method.Pbkdf2 {
+        return p->fail_format(mut vm, "export")
+    }
+    return try p->key_as_jwk(mut vm, state)
+}
+
+pub fn (p: mut Page)->subtle_crypto_wrap_key(
+    vm: mut jsvm::Vm,
+    format: jsvm::Value,
+    key: u32,
+    wrapping: u32,
+    algorithm: jsvm::Value,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    let how: String = try p->value_text(mut vm, format, where)
+    try p->read_format(mut vm, how, where)
+    let recipe: Recipe = try p->read_recipe(mut vm, algorithm, Operation.WrapKey, where)
+    let out: List<u8>!jsvm::Thrown = p->run_wrap(mut vm, how, key, wrapping, recipe)
+    if out.error != null {
+        return p->fail_soon(mut vm)
+    }
+    return p->bytes_soon(mut vm, own out)
+}
+
+fn (p: mut Page)->run_wrap(
+    vm: mut jsvm::Vm,
+    format: String,
+    key: u32,
+    wrapping: u32,
+    recipe: Recipe,
+) List<u8>!jsvm::Thrown {
+    try p->check_key(mut vm, wrapping, recipe, MAY_WRAP)
+    if !p.data.keys.at(key).extractable {
+        return p->fail_key(mut vm, "InvalidAccessError", "key is not extractable")
+    }
+    let given: jsvm::Value = try p->run_export(mut vm, format, key)
+    let bytes: List<u8>
+    if format == "jwk" {
+        let writer: jsvm::Value = p.data.json_write
+        let text: jsvm::Value = try vm->call(mut p, writer, jsvm::UNDEFINED, [given])
+        bytes = List<u8>.from(vm.text(text).bytes())
+    } else {
+        bytes = bytes_or_none(vm, given)
+    }
+    return try p->run_cipher(mut vm, recipe, wrapping, bytes, MAY_WRAP)
+}
+
+pub fn (p: mut Page)->subtle_crypto_unwrap_key(
+    vm: mut jsvm::Vm,
+    format: jsvm::Value,
+    wrapped: jsvm::Value,
+    unwrapping: u32,
+    algorithm: jsvm::Value,
+    unwrapped: jsvm::Value,
+    extractable: bool,
+    usages: jsvm::Value,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    let how: String = try p->value_text(mut vm, format, where)
+    try p->read_format(mut vm, how, where)
+    let bytes: List<u8> = try p->given_bytes(mut vm, wrapped, where)
+    let bits: u32 = try p->read_usages(mut vm, usages, where)
+    let recipe: Recipe = try p->read_recipe(mut vm, algorithm, Operation.UnwrapKey, where)
+    let importing: Recipe = try p->read_recipe(mut vm, unwrapped, Operation.ImportKey, where)
+    let opened: List<u8>!jsvm::Thrown = p->run_cipher(mut vm, recipe, unwrapping, bytes, MAY_UNWRAP)
+    if opened.error != null {
+        return p->fail_soon(mut vm)
+    }
+    let key: u32!jsvm::Thrown = p->take_opened(
+        mut vm,
+        how,
+        opened,
+        importing,
+        extractable,
+        bits,
+        where,
+    )
+    if key.error != null {
+        return p->fail_soon(mut vm)
+    }
+    let made: jsvm::Value = p->wrap_crypto_key(mut vm, key)
+    return p->done_soon(mut vm, made)
+}
+
+fn (p: mut Page)->take_opened(
+    vm: mut jsvm::Vm,
+    format: String,
+    bytes: []u8,
+    recipe: Recipe,
+    extractable: bool,
+    usages: u32,
+    where: u32,
+) u32!jsvm::Thrown {
+    let data: KeyData
+    if format == "jwk" {
+        let text: String = String.from(List<u8>.from(bytes))
+        let read: jsvm::Value!jsvm::Thrown = p->parse_json(mut vm, text)
+        if read.error != null {
+            vm->take_exception()
+            return p->fail_key(mut vm, "DataError", "")
+        }
+        if !read.is_object() {
+            return p->fail_key(mut vm, "DataError", "")
+        }
+        data = KeyData.Json{ jwk: try p->read_jwk(mut vm, read, where) }
+    } else {
+        data = KeyData.Bytes{ format: format.clone(), bytes: List<u8>.from(bytes) }
+    }
+    return try p->take_key(mut vm, data, recipe, extractable, usages)
+}

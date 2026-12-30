@@ -1,0 +1,357 @@
+// Where the items of a grid go: Blink's `GridPlacement`. "Major" is the axis that `grid-auto-flow`
+// fills last: rows, unless it says `column`.
+
+import std
+
+// The place of an item: by axis, lines from the first line of the implicit grid once it is
+// `placed`.
+struct GridArea implements std::Equality {
+    spans: [2]TrackSpan,
+}
+
+struct GridPlaces {
+    // By item.
+    areas: List<GridArea>,
+    // How many implicit tracks are before the explicit grid, by axis.
+    starts: [2]i32,
+}
+
+struct PlacedItem implements std::Equality {
+    major_start: i32,
+    minor_start: i32,
+    major_end: i32,
+    minor_end: i32,
+}
+
+fn (a: PlacedItem).is_before(z: PlacedItem) bool {
+    if a.major_start != z.major_start {
+        return a.major_start < z.major_start
+    }
+    return a.minor_start < z.minor_start
+}
+
+struct Placer {
+    major: usize,
+    minor: usize,
+    dense: bool,
+    // The last line that the minor axis goes to.
+    minor_end: i32,
+    // Placed items by their start.
+    ordered: List<PlacedItem>,
+}
+
+// The cursor of the auto-placement algorithm.
+struct Cursor {
+    major: i32,
+    minor: i32,
+    // The first of the ordered items that starts after the cursor.
+    next: usize,
+    // The items that the cursor's major line goes through, by where they end.
+    overlapping: List<PlacedItem>,
+    skips_ahead: bool,
+}
+
+enum Movement implements std::Equality {
+    Free,
+    KeepMajor,
+    KeepMinor,
+}
+
+fn Cursor.new() Cursor {
+    return Cursor{
+        major: 0,
+        minor: 0,
+        next: 0,
+        overlapping: List<PlacedItem>.new(),
+        skips_ahead: false,
+    }
+}
+
+// Whether the cursor is before the last cell of the item.
+fn (c: Cursor).is_before_end(p: PlacedItem) bool {
+    if c.major != p.major_end - 1 {
+        return c.major < p.major_end - 1
+    }
+    return c.minor < p.minor_end
+}
+
+fn (c: mut Cursor)->to_minor(line: i32) {
+    if line < c.minor {
+        c.major += 1
+    }
+    c.minor = line
+}
+
+fn (c: mut Cursor)->to_next_major(moves_minor: bool) {
+    c.major += 1
+    if c.skips_ahead && c.overlapping.len() > 0 {
+        c.major = c.overlapping[0].major_end
+    }
+    if moves_minor {
+        c.minor = 0
+    }
+    c.skips_ahead = true
+}
+
+fn (c: mut Cursor)->update_overlapping(ordered: []PlacedItem) {
+    var done: usize = 0
+    for done < c.overlapping.len() {
+        let p: PlacedItem = c.overlapping[done]
+        if c.is_before_end(p) {
+            break
+        }
+        if c.major == p.major_end - 1 {
+            c.skips_ahead = false
+        }
+        done += 1
+    }
+    if done > 0 {
+        c.overlapping->drop_first(done)
+    }
+    for c.next < ordered.len() {
+        let p: PlacedItem = ordered[c.next]
+        let has_started: bool = (
+            p.major_start < c.major || (p.major_start == c.major && p.minor_start <= c.minor)
+        )
+        if !has_started {
+            break
+        }
+        if c.major < p.major_end {
+            c.skips_ahead = false
+        }
+        if c.is_before_end(p) {
+            var at: usize = c.overlapping.len()
+            for at > 0 {
+                let q: PlacedItem = c.overlapping[at - 1]
+                let ends_later: bool = (
+                    q.major_end > p.major_end
+                    || (q.major_end == p.major_end && q.minor_end > p.minor_end)
+                )
+                if !ends_later {
+                    break
+                }
+                at -= 1
+            }
+            c.overlapping->insert_at(at, p)
+        }
+        c.next += 1
+    }
+}
+
+// Moves on until an item of so many tracks fits: `MoveCursorToFitGridSpan`.
+fn (c: mut Cursor)->fit(
+    ordered: []PlacedItem,
+    major_size: i32,
+    minor_size: i32,
+    minor_end: i32,
+    how: Movement,
+) {
+    let moves_minor: bool = how != Movement.KeepMinor
+    let last_start: i32
+    if how == Movement.KeepMajor {
+        last_start = minor_end
+    } else {
+        last_start = minor_end - minor_size
+    }
+    if c.minor > last_start {
+        c->to_next_major(moves_minor)
+    }
+    for {
+        c->update_overlapping(ordered)
+        var line: i32 = c.minor
+        for p in c.overlapping {
+            if line < p.minor_end && p.minor_start < line + minor_size {
+                line = p.minor_end
+                if line > last_start || !moves_minor {
+                    break
+                }
+            }
+        }
+        if line > last_start || (!moves_minor && line != c.minor) {
+            c->to_next_major(moves_minor)
+            continue
+        }
+        if line != c.minor {
+            c->to_minor(line)
+            continue
+        }
+        for i in c.next..<ordered.len() {
+            let p: PlacedItem = ordered[i]
+            if p.major_start >= c.major + major_size {
+                break
+            }
+            if line < p.minor_end && c.major < p.major_end && p.minor_start < line + minor_size {
+                line = p.minor_end
+                if line > last_start || !moves_minor {
+                    break
+                }
+            }
+        }
+        if line > last_start || (!moves_minor && line != c.minor) {
+            c->to_next_major(moves_minor)
+            continue
+        }
+        if line == c.minor {
+            return
+        }
+        c->to_minor(line)
+    }
+}
+
+fn (p: mut Placer)->put(c: mut Cursor, area: GridArea) {
+    let item: PlacedItem = p.item_of(area)
+    p.ordered->insert_at(c.next, item)
+    c->to_minor(item.minor_end)
+    c->update_overlapping(p.ordered)
+}
+
+fn (p: Placer).item_of(area: GridArea) PlacedItem {
+    return PlacedItem{
+        major_start: area.spans[p.major].start,
+        minor_start: area.spans[p.minor].start,
+        major_end: area.spans[p.major].end,
+        minor_end: area.spans[p.minor].end,
+    }
+}
+
+// Items of a subgrid stay in it.
+fn (g: GridLines).keep_inside(places: mut GridPlaces) {
+    for axis in [COLUMNS, ROWS] {
+        let size: i32 = g.spans[axis]
+        if size < 0 {
+            continue
+        }
+        for i in 0..<places.areas.len() {
+            let s: TrackSpan = places.areas[i].spans[axis]
+            if s.placed {
+                let start: i32 = s.start - places.starts[axis]
+                let end: i32 = s.end - places.starts[axis]
+                places.areas[i].spans[axis] = span_between(
+                    imax(0, imin(start, size - 1)),
+                    imax(1, imin(end, size)),
+                )
+            }
+        }
+        places.starts[axis] = 0
+    }
+}
+
+// `RunAutoPlacementAlgorithm`, for `items` in the order they are placed in.
+fn (g: GridLines).place_items(t: Tree, s: BoxStyle, items: []BoxId) GridPlaces {
+    var places = GridPlaces{ areas: List<GridArea>.new(), starts: [0, 0] }
+    places.areas->reserve(items.len())
+    for b in items {
+        let item: BoxStyle = t.style(b)
+        let area = GridArea{ spans: [g.resolve(t, s, item, COLUMNS), g.resolve(t, s, item, ROWS)] }
+        for axis in [COLUMNS, ROWS] {
+            if area.spans[axis].placed {
+                places.starts[axis] = imax(places.starts[axis], -area.spans[axis].start)
+            }
+        }
+        places.areas->push(area)
+    }
+    let major: usize = usize(!s.grid_flow_column)
+    var p = Placer{
+        major: major,
+        minor: 1 - major,
+        dense: s.grid_flow_dense,
+        minor_end: 0,
+        ordered: List<PlacedItem>.new(),
+    }
+    let explicit_end: i32 = places.starts[p.minor] + g.explicit_count(t, s, p.minor)
+    p.minor_end = explicit_end
+    let minor_is_fixed: bool = g.is_subgridded(p.minor)
+    var locked = List<usize>.new()
+    var free = List<usize>.new()
+    var is_sorted = true
+    for i in 0..<places.areas.len() {
+        for axis in [COLUMNS, ROWS] {
+            let span: TrackSpan = places.areas[i].spans[axis]
+            if span.placed {
+                places.areas[i].spans[axis] = span.moved(places.starts[axis])
+            }
+        }
+        let area: GridArea = places.areas[i]
+        p.minor_end = imax(p.minor_end, area.spans[p.minor].end)
+        if minor_is_fixed {
+            p.minor_end = imin(p.minor_end, explicit_end)
+        }
+        if area.spans[p.major].placed && area.spans[p.minor].placed {
+            let item: PlacedItem = p.item_of(area)
+            if p.ordered.len() > 0 && item.is_before(p.ordered[p.ordered.len() - 1]) {
+                is_sorted = false
+            }
+            p.ordered->push(item)
+        } else if area.spans[p.major].placed {
+            locked->push(i)
+        } else {
+            free->push(i)
+        }
+    }
+    if locked.len() == 0 && free.len() == 0 {
+        g.keep_inside(mut places)
+        return places
+    }
+    if !is_sorted {
+        p.ordered->sort_by(PlacedItem.is_before)
+    }
+    p->place_locked(mut places, locked, minor_is_fixed, explicit_end)
+    g.keep_inside(mut places)
+    var cursor: Cursor = Cursor.new()
+    for i in free {
+        var area: GridArea = places.areas[i]
+        let major_size: i32 = area.spans[p.major].end
+        if area.spans[p.minor].placed {
+            let across: TrackSpan = area.spans[p.minor]
+            cursor->to_minor(across.start)
+            cursor->fit(p.ordered, major_size, across.count(), p.minor_end, Movement.KeepMinor)
+        } else {
+            let minor_size: i32 = area.spans[p.minor].end
+            cursor->fit(p.ordered, major_size, minor_size, p.minor_end, Movement.Free)
+            area.spans[p.minor] = span_between(cursor.minor, cursor.minor + minor_size)
+        }
+        area.spans[p.major] = span_between(cursor.major, cursor.major + major_size)
+        places.areas[i] = area
+        p->put(mut cursor, area)
+        if p.dense {
+            cursor = Cursor.new()
+        }
+    }
+    g.keep_inside(mut places)
+    return places
+}
+
+// Items with a place on the major axis only: `PlaceGridItemsLockedToMajorAxis`.
+fn (p: mut Placer)->place_locked(
+    places: mut GridPlaces,
+    locked: []usize,
+    minor_is_fixed: bool,
+    explicit_end: i32,
+) {
+    var cursors = Map<i32, i32>.new()
+    for i in locked {
+        var area: GridArea = places.areas[i]
+        let along: TrackSpan = area.spans[p.major]
+        let size: i32 = area.spans[p.minor].end
+        var cursor: Cursor = Cursor.new()
+        cursor.major = along.start
+        if !p.dense {
+            let known: ?i32 = cursors.get(along.start)
+            if known != null {
+                cursor->to_minor(known)
+            }
+        }
+        cursor->fit(p.ordered, along.count(), size, p.minor_end, Movement.KeepMajor)
+        let end: i32 = cursor.minor + size
+        if !p.dense {
+            cursors->put(along.start, end)
+        }
+        p.minor_end = imax(p.minor_end, end)
+        if minor_is_fixed {
+            p.minor_end = imin(p.minor_end, explicit_end)
+        }
+        area.spans[p.minor] = span_between(cursor.minor, end)
+        places.areas[i] = area
+        p->put(mut cursor, area)
+    }
+}

@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<style>
+body { margin: 0; font: 16px/20px Arial }
+svg { display: block; border: 1px solid }
+.s * { stroke: black; stroke-width: 6px; fill: none; transform-origin: 100% 0; rotate: 30deg }
+.c * { stroke: inherit; stroke-width: inherit; fill: inherit; rotate: none }
+.f > * { transform-box: fill-box }
+.t > * { transform-box: stroke-box }
+.n > * { transform-box: content-box }
+.b > * { transform-box: border-box }
+.v > * { transform-box: view-box }
+.p > * { transform-box: stroke-box; rotate: none; translate: 10% 50%; transform-origin: 0 0; scale: 1.5 }
+</style>
+<svg width="0" height="0" style="border:0"><defs><path id="shared" d="M0 0 h20 v10"/></defs></svg>
+<svg class="s f" width="800" height="120">
+<rect id="af" x="10" y="20" width="40" height="30"/>
+<rect id="bf" x="60" y="20" width="40" height="30" rx="8"/>
+<circle id="cf" cx="130" cy="35" r="15"/>
+<ellipse id="df" cx="180" cy="35" rx="20" ry="10"/>
+<line id="ef" x1="210" y1="20" x2="250" y2="50"/>
+<line id="ff" x1="210" y1="60" x2="250" y2="60"/>
+<line id="gf" x1="260" y1="20" x2="290" y2="50" stroke-linecap="square"/>
+<path id="hf" d="M300 50 L320 10 L330 50"/>
+<path id="if" d="M340 50 L360 10 L370 50 Z" style="stroke-linejoin:round"/>
+<path id="jf" d="M380 50 Q400 -20 420 50 T440 30" style="stroke-linecap:round;stroke-dasharray:4 9"/>
+<polyline id="kf" points="450,50 455,10 460,50" style="stroke-miterlimit:20"/>
+<polygon id="lf" points="480,50 500,10 510,50" style="stroke:none"/>
+<rect id="mf" x="520" y="20" width="40" height="30" style="stroke-dasharray:5;vector-effect:non-scaling-stroke"/>
+<g id="nf" class="c"><rect x="570" y="20" width="20" height="30"/><line x1="600" y1="10" x2="620" y2="10" style="stroke:none"/><circle cx="620" cy="40" r="5" transform="scale(1 1.1)"/></g>
+<text id="of" x="640" y="40">text</text>
+<text id="pf" x="690" y="40" style="stroke:none">text <tspan stroke="red">b</tspan></text>
+<path id="qf" d="M10 80 C 40 60 60 120 90 80 A 20 10 30 0 1 130 90"/>
+<rect id="rf" x="150" y="80" width="0" height="20"/>
+<svg id="sf" x="200" y="70" width="60" height="30" viewBox="0 0 30 30" class="c"><path d="M0 0 L20 20"/></svg>
+<use id="tf" href="#shared" x="280" y="80" class="c"/>
+<image id="uf" x="330" y="80" width="20" height="10"/>
+<path id="wf" d="M380 80 h0" style="stroke-linecap:round"/>
+<path id="xf" d="M400 80 h20 v10 M430 95"/>
+<path id="yf" d="M450 80 h40" style="stroke-width:10%"/></svg>
+<svg class="s t" width="800" height="120">
+<rect id="at" x="10" y="20" width="40" height="30"/>
+<rect id="bt" x="60" y="20" width="40" height="30" rx="8"/>
+<circle id="ct" cx="130" cy="35" r="15"/>
+<ellipse id="dt" cx="180" cy="35" rx="20" ry="10"/>
+<line id="et" x1="210" y1="20" x2="250" y2="50"/>
+<line id="ft" x1="210" y1="60" x2="250" y2="60"/>
+<line id="gt" x1="260" y1="20" x2="290" y2="50" stroke-linecap="square"/>
+<path id="ht" d="M300 50 L320 10 L330 50"/>
+<path id="it" d="M340 50 L360 10 L370 50 Z" style="stroke-linejoin:round"/>
+<path id="jt" d="M380 50 Q400 -20 420 50 T440 30" style="stroke-linecap:round;stroke-dasharray:4 9"/>
+<polyline id="kt" points="450,50 455,10 460,50" style="stroke-miterlimit:20"/>
+<polygon id="lt" points="480,50 500,10 510,50" style="stroke:none"/>
+<rect id="mt" x="520" y="20" width="40" height="30" style="stroke-dasharray:5;vector-effect:non-scaling-stroke"/>
+<g id="nt" class="c"><rect x="570" y="20" width="20" height="30"/><line x1="600" y1="10" x2="620" y2="10" style="stroke:none"/><circle cx="620" cy="40" r="5" transform="scale(1 1.1)"/></g>
+<text id="ot" x="640" y="40">text</text>
+<text id="pt" x="690" y="40" style="stroke:none">text <tspan stroke="red">b</tspan></text>
+<path id="qt" d="M10 80 C 40 60 60 120 90 80 A 20 10 30 0 1 130 90"/>
+<rect id="rt" x="150" y="80" width="0" height="20"/>
+<svg id="st" x="200" y="70" width="60" height="30" viewBox="0 0 30 30" class="c"><path d="M0 0 L20 20"/></svg>
+<use id="tt" href="#shared" x="280" y="80" class="c"/>
+<image id="ut" x="330" y="80" width="20" height="10"/>
+<path id="wt" d="M380 80 h0" style="stroke-linecap:round"/>
+<path id="xt" d="M400 80 h20 v10 M430 95"/>
+<path id="yt" d="M450 80 h40" style="stroke-width:10%"/></svg>
+<svg class="s n" width="800" height="120">
+<rect id="an" x="10" y="20" width="40" height="30"/>
+<rect id="bn" x="60" y="20" width="40" height="30" rx="8"/>
+<circle id="cn" cx="130" cy="35" r="15"/>
+<ellipse id="dn" cx="180" cy="35" rx="20" ry="10"/>
+<line id="en" x1="210" y1="20" x2="250" y2="50"/>
+<line id="fn" x1="210" y1="60" x2="250" y2="60"/>
+<line id="gn" x1="260" y1="20" x2="290" y2="50" stroke-linecap="square"/>
+<path id="hn" d="M300 50 L320 10 L330 50"/>
+<path id="in" d="M340 50 L360 10 L370 50 Z" style="stroke-linejoin:round"/>
+<path id="jn" d="M380 50 Q400 -20 420 50 T440 30" style="stroke-linecap:round;stroke-dasharray:4 9"/>
+<polyline id="kn" points="450,50 455,10 460,50" style="stroke-miterlimit:20"/>
+<polygon id="ln" points="480,50 500,10 510,50" style="stroke:none"/>
+<rect id="mn" x="520" y="20" width="40" height="30" style="stroke-dasharray:5;vector-effect:non-scaling-stroke"/>
+<g id="nn" class="c"><rect x="570" y="20" width="20" height="30"/><line x1="600" y1="10" x2="620" y2="10" style="stroke:none"/><circle cx="620" cy="40" r="5" transform="scale(1 1.1)"/></g>
+<text id="on" x="640" y="40">text</text>
+<text id="pn" x="690" y="40" style="stroke:none">text <tspan stroke="red">b</tspan></text>
+<path id="qn" d="M10 80 C 40 60 60 120 90 80 A 20 10 30 0 1 130 90"/>
+<rect id="rn" x="150" y="80" width="0" height="20"/>
+<svg id="sn" x="200" y="70" width="60" height="30" viewBox="0 0 30 30" class="c"><path d="M0 0 L20 20"/></svg>
+<use id="tn" href="#shared" x="280" y="80" class="c"/>
+<image id="un" x="330" y="80" width="20" height="10"/>
+<path id="wn" d="M380 80 h0" style="stroke-linecap:round"/>
+<path id="xn" d="M400 80 h20 v10 M430 95"/>
+<path id="yn" d="M450 80 h40" style="stroke-width:10%"/></svg>
+<svg class="s b" width="800" height="120">
+<rect id="ab" x="10" y="20" width="40" height="30"/>
+<rect id="bb" x="60" y="20" width="40" height="30" rx="8"/>
+<circle id="cb" cx="130" cy="35" r="15"/>
+<ellipse id="db" cx="180" cy="35" rx="20" ry="10"/>
+<line id="eb" x1="210" y1="20" x2="250" y2="50"/>
+<line id="fb" x1="210" y1="60" x2="250" y2="60"/>
+<line id="gb" x1="260" y1="20" x2="290" y2="50" stroke-linecap="square"/>
+<path id="hb" d="M300 50 L320 10 L330 50"/>
+<path id="ib" d="M340 50 L360 10 L370 50 Z" style="stroke-linejoin:round"/>
+<path id="jb" d="M380 50 Q400 -20 420 50 T440 30" style="stroke-linecap:round;stroke-dasharray:4 9"/>
+<polyline id="kb" points="450,50 455,10 460,50" style="stroke-miterlimit:20"/>
+<polygon id="lb" points="480,50 500,10 510,50" style="stroke:none"/>
+<rect id="mb" x="520" y="20" width="40" height="30" style="stroke-dasharray:5;vector-effect:non-scaling-stroke"/>
+<g id="nb" class="c"><rect x="570" y="20" width="20" height="30"/><line x1="600" y1="10" x2="620" y2="10" style="stroke:none"/><circle cx="620" cy="40" r="5" transform="scale(1 1.1)"/></g>
+<text id="ob" x="640" y="40">text</text>
+<text id="pb" x="690" y="40" style="stroke:none">text <tspan stroke="red">b</tspan></text>
+<path id="qb" d="M10 80 C 40 60 60 120 90 80 A 20 10 30 0 1 130 90"/>
+<rect id="rb" x="150" y="80" width="0" height="20"/>
+<svg id="sb" x="200" y="70" width="60" height="30" viewBox="0 0 30 30" class="c"><path d="M0 0 L20 20"/></svg>
+<use id="tb" href="#shared" x="280" y="80" class="c"/>
+<image id="ub" x="330" y="80" width="20" height="10"/>
+<path id="wb" d="M380 80 h0" style="stroke-linecap:round"/>
+<path id="xb" d="M400 80 h20 v10 M430 95"/>
+<path id="yb" d="M450 80 h40" style="stroke-width:10%"/></svg>
+<svg class="s v" width="800" height="120">
+<rect id="av" x="10" y="20" width="40" height="30"/>
+<rect id="bv" x="60" y="20" width="40" height="30" rx="8"/>
+<circle id="cv" cx="130" cy="35" r="15"/>
+<ellipse id="dv" cx="180" cy="35" rx="20" ry="10"/>
+<line id="ev" x1="210" y1="20" x2="250" y2="50"/>
+<line id="fv" x1="210" y1="60" x2="250" y2="60"/>
+<line id="gv" x1="260" y1="20" x2="290" y2="50" stroke-linecap="square"/>
+<path id="hv" d="M300 50 L320 10 L330 50"/>
+<path id="iv" d="M340 50 L360 10 L370 50 Z" style="stroke-linejoin:round"/>
+<path id="jv" d="M380 50 Q400 -20 420 50 T440 30" style="stroke-linecap:round;stroke-dasharray:4 9"/>
+<polyline id="kv" points="450,50 455,10 460,50" style="stroke-miterlimit:20"/>
+<polygon id="lv" points="480,50 500,10 510,50" style="stroke:none"/>
+<rect id="mv" x="520" y="20" width="40" height="30" style="stroke-dasharray:5;vector-effect:non-scaling-stroke"/>
+<g id="nv" class="c"><rect x="570" y="20" width="20" height="30"/><line x1="600" y1="10" x2="620" y2="10" style="stroke:none"/><circle cx="620" cy="40" r="5" transform="scale(1 1.1)"/></g>
+<text id="ov" x="640" y="40">text</text>
+<text id="pv" x="690" y="40" style="stroke:none">text <tspan stroke="red">b</tspan></text>
+<path id="qv" d="M10 80 C 40 60 60 120 90 80 A 20 10 30 0 1 130 90"/>
+<rect id="rv" x="150" y="80" width="0" height="20"/>
+<svg id="sv" x="200" y="70" width="60" height="30" viewBox="0 0 30 30" class="c"><path d="M0 0 L20 20"/></svg>
+<use id="tv" href="#shared" x="280" y="80" class="c"/>
+<image id="uv" x="330" y="80" width="20" height="10"/>
+<path id="wv" d="M380 80 h0" style="stroke-linecap:round"/>
+<path id="xv" d="M400 80 h20 v10 M430 95"/>
+<path id="yv" d="M450 80 h40" style="stroke-width:10%"/></svg>
+<svg class="s p" width="800" height="120">
+<rect id="ap" x="10" y="20" width="40" height="30"/>
+<rect id="bp" x="60" y="20" width="40" height="30" rx="8"/>
+<circle id="cp" cx="130" cy="35" r="15"/>
+<ellipse id="dp" cx="180" cy="35" rx="20" ry="10"/>
+<line id="ep" x1="210" y1="20" x2="250" y2="50"/>
+<line id="fp" x1="210" y1="60" x2="250" y2="60"/>
+<line id="gp" x1="260" y1="20" x2="290" y2="50" stroke-linecap="square"/>
+<path id="hp" d="M300 50 L320 10 L330 50"/>
+<path id="ip" d="M340 50 L360 10 L370 50 Z" style="stroke-linejoin:round"/>
+<path id="jp" d="M380 50 Q400 -20 420 50 T440 30" style="stroke-linecap:round;stroke-dasharray:4 9"/>
+<polyline id="kp" points="450,50 455,10 460,50" style="stroke-miterlimit:20"/>
+<polygon id="lp" points="480,50 500,10 510,50" style="stroke:none"/>
+<rect id="mp" x="520" y="20" width="40" height="30" style="stroke-dasharray:5;vector-effect:non-scaling-stroke"/>
+<g id="np" class="c"><rect x="570" y="20" width="20" height="30"/><line x1="600" y1="10" x2="620" y2="10" style="stroke:none"/><circle cx="620" cy="40" r="5" transform="scale(1 1.1)"/></g>
+<text id="op" x="640" y="40">text</text>
+<text id="pp" x="690" y="40" style="stroke:none">text <tspan stroke="red">b</tspan></text>
+<path id="qp" d="M10 80 C 40 60 60 120 90 80 A 20 10 30 0 1 130 90"/>
+<rect id="rp" x="150" y="80" width="0" height="20"/>
+<svg id="sp" x="200" y="70" width="60" height="30" viewBox="0 0 30 30" class="c"><path d="M0 0 L20 20"/></svg>
+<use id="tp" href="#shared" x="280" y="80" class="c"/>
+<image id="up" x="330" y="80" width="20" height="10"/>
+<path id="wp" d="M380 80 h0" style="stroke-linecap:round"/>
+<path id="xp" d="M400 80 h20 v10 M430 95"/>
+<path id="yp" d="M450 80 h40" style="stroke-width:10%"/></svg>

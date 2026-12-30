@@ -1,0 +1,206 @@
+import css
+import dom
+import std
+import std::fs
+import std::stdout
+
+// Compares rules as text with Chromium's: `tests/rules.tsv` has the text of a sheet, then for each
+// of its rules, with \x02 between them and \x01 behind each: how deep it is, its class, `cssText`,
+// `selectorText`, and the text of its condition or its name.
+//
+// Usage: rules [file]
+
+fn main(args: []String, io: std::Io) u8!std::IoError {
+    let path: String
+    if args.len() > 1 {
+        path = args[1].clone()
+    } else {
+        path = "tests/rules.tsv"
+    }
+    var file = try fs::FileReader.open(path, io)
+    let text: String = try file->read_all(64_000_000, io)
+    var d: dom::Dom = dom::Dom.new()
+    let document: dom::NodeId = d->create_document(true)
+    var e: css::StyleEngine = css::StyleEngine.new(
+        document,
+        css::Environment.desktop(1280.0, 720.0, 1.0),
+    )
+    var out = ""
+    var all: u32 = 0
+    var wrong: u32 = 0
+    for line in text.split("\n") {
+        let tab: usize = line.index_of("\t") ?? 0
+        if tab == 0 {
+            continue
+        }
+        all += 1
+        let given: String = unescaped(line[..<tab])
+        let theirs: String = unescaped(line[(tab + 1)..])
+        let sheet: u32 = e->add_sheet(mut d.atoms, given, "", "", false)
+        var ours = ""
+        let children: List<u32> = e.rule(e.sheet_top(sheet)).children.clone()
+        describe(mut ours, mut e, d.atoms, children, 0)
+        if ours != theirs {
+            wrong += 1
+            out->append("${given}\n    ours   ${escaped(ours)}\n    theirs ${escaped(theirs)}\n")
+        }
+    }
+    out->append("${all} sheets: ${wrong} unlike Chromium's\n")
+    try compare_inserts(mut out, io)
+    try stdout::print(out, io)
+    return 0
+}
+
+// `tests/inserts.tsv`: a sheet, the way to a rule in it, a place, a rule, then what `insertRule`
+// answers and the sheet after it.
+fn compare_inserts(out: mut String, io: std::Io) !std::IoError {
+    var file = try fs::FileReader.open("tests/inserts.tsv", io)
+    let text: String = try file->read_all(64_000_000, io)
+    var d: dom::Dom = dom::Dom.new()
+    let document: dom::NodeId = d->create_document(true)
+    var e: css::StyleEngine = css::StyleEngine.new(
+        document,
+        css::Environment.desktop(1280.0, 720.0, 1.0),
+    )
+    var all: u32 = 0
+    var wrong: u32 = 0
+    for line in text.split("\n") {
+        var cells = List<String>.new()
+        for cell in line.split("\t") {
+            cells->push(unescaped(cell))
+        }
+        if cells.len() < 6 {
+            continue
+        }
+        all += 1
+        let sheet: u32 = e->add_sheet(mut d.atoms, cells[0], "", "", false)
+        let top: u32 = e.sheet_top(sheet)
+        var parent: u32 = top
+        for step in cells[1].split(".") {
+            if step != "" {
+                parent = e.rule(parent).children[usize(step[0] - '0')]
+            }
+        }
+        let index = usize(cells[2][0] - '0')
+        let made: u32!css::CssError = e->insert_rule(mut d.atoms, parent, index, cells[3])
+        let answer: String
+        if made.error != null {
+            match made.error {
+                css::CssError.Syntax => answer = "SyntaxError"
+                css::CssError.Hierarchy => answer = "HierarchyRequestError"
+                css::CssError.Index => answer = "IndexSizeError"
+                css::CssError.State => answer = "InvalidStateError"
+            }
+        } else {
+            answer = "${index}"
+        }
+        var after = ""
+        let children: List<u32> = e.rule(top).children.clone()
+        for child in children {
+            if after != "" {
+                after->append(" ")
+            }
+            after->append(e->rule_text(d.atoms, child))
+        }
+        if answer != cells[4] || after != cells[5] {
+            wrong += 1
+            out->append(
+                "${cells[3]} in ${cells[0]}\n    ours   ${answer} ${escaped(after)}\n    theirs ${cells[4]} ${escaped(cells[5])}\n",
+            )
+        }
+    }
+    out->append("${all} insertions: ${wrong} unlike Chromium's\n")
+}
+
+fn describe(
+    out: mut String,
+    e: mut css::StyleEngine,
+    atoms: dom::Atoms,
+    rules: List<u32>,
+    depth: u32,
+) {
+    for rule in rules {
+        if out.len() > 0 {
+            out->push(1)
+        }
+        let kind: css::RuleKind = e.rule(rule).kind
+        out->append("${depth}\x02${class_of(kind, e.at_name(rule))}\x02")
+        out->append(e->rule_text(atoms, rule))
+        out->push(2)
+        out->append(e.selector_text(atoms, rule))
+        out->push(2)
+        match kind {
+            css::RuleKind.Media, css::RuleKind.Container, css::RuleKind.Supports => {
+                out->append(e.condition_text(rule))
+            }
+            css::RuleKind.Import => out->append(e.condition_text(rule))
+            css::RuleKind.Keyframe => out->append(css::keyframe_key(e.rule(rule).offsets))
+            css::RuleKind.Other => {
+                match e.at_name(rule) {
+                    "counter-style", "position-try", "font-palette-values" => {
+                        out->append(e.name_text(rule))
+                    }
+                    _ => {}
+                }
+            }
+            _ => out->append(e.name_text(rule))
+        }
+        let children: List<u32> = e.rule(rule).children.clone()
+        describe(mut out, mut e, atoms, children, depth + 1)
+    }
+}
+
+fn class_of(kind: css::RuleKind, name: String) String {
+    match kind {
+        css::RuleKind.Style => return "CSSStyleRule"
+        css::RuleKind.Declarations => return "CSSNestedDeclarations"
+        css::RuleKind.Media => return "CSSMediaRule"
+        css::RuleKind.Supports => return "CSSSupportsRule"
+        css::RuleKind.LayerBlock => return "CSSLayerBlockRule"
+        css::RuleKind.LayerStatement => return "CSSLayerStatementRule"
+        css::RuleKind.Container => return "CSSContainerRule"
+        css::RuleKind.Scope => return "CSSScopeRule"
+        css::RuleKind.StartingStyle => return "CSSStartingStyleRule"
+        css::RuleKind.Import => return "CSSImportRule"
+        css::RuleKind.Property => return "CSSPropertyRule"
+        css::RuleKind.Keyframes => return "CSSKeyframesRule"
+        css::RuleKind.Keyframe => return "CSSKeyframeRule"
+        css::RuleKind.FontFace => return "CSSFontFaceRule"
+        _ => {
+            match name {
+                "page" => return "CSSPageRule"
+                "namespace" => return "CSSNamespaceRule"
+                "counter-style" => return "CSSCounterStyleRule"
+                "position-try" => return "CSSPositionTryRule"
+                "font-palette-values" => return "CSSFontPaletteValuesRule"
+                "font-feature-values" => return "CSSFontFeatureValuesRule"
+                "view-transition" => return "CSSViewTransitionRule"
+                _ => return "other"
+            }
+        }
+    }
+}
+
+fn escaped(text: String) String {
+    return text.replace_all("\n", "\\n").replace_all("\x01", " # ").replace_all("\x02", " | ")
+}
+
+fn unescaped(text: String) String {
+    var out = ""
+    var slash = false
+    for b in text.bytes() {
+        if slash {
+            slash = false
+            match b {
+                'n' => out->push('\n')
+                't' => out->push('\t')
+                _ => out->push(b)
+            }
+        } else if b == '\\' {
+            slash = true
+        } else {
+            out->push(b)
+        }
+    }
+    return out
+}

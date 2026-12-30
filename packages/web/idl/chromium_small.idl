@@ -1,0 +1,89 @@
+// Small members that Chromium has beside the specifications of files.txt, or that are all we take of theirs.
+
+partial interface Element {
+  [SameObject, PutForwards=value] readonly attribute DOMTokenList part;
+  [CEReactions, Reflect] attribute DOMString elementTiming;
+  undefined scrollIntoViewIfNeeded(optional boolean centerIfNeeded);
+};
+
+partial interface MouseEvent {
+  readonly attribute Node? fromElement;
+  readonly attribute Node? toElement;
+};
+
+partial interface Screen {
+  readonly attribute long availLeft;
+  readonly attribute long availTop;
+  readonly attribute boolean isExtended;
+  attribute EventHandler onchange;
+};
+
+partial interface ShadowRoot {
+  Selection? getSelection();
+  readonly attribute Element? pictureInPictureElement;
+};
+
+partial interface SVGScriptElement {
+  attribute boolean async;
+};
+
+partial interface HTMLInputElement {
+  [Reflect] attribute boolean webkitdirectory;
+  [Reflect] attribute boolean incremental;
+};
+
+partial interface Document {
+  readonly attribute boolean wasDiscarded;
+  Promise<boolean> hasStorageAccess();
+  Promise<boolean> hasUnpartitionedCookieAccess();
+  Promise<undefined> requestStorageAccess();
+};
+
+partial interface Navigator {
+  readonly attribute boolean webdriver;
+  readonly attribute DOMString? doNotTrack;
+  readonly attribute double deviceMemory;
+  Promise<undefined> setAppBadge(optional [EnforceRange] unsigned long long contents);
+  Promise<undefined> clearAppBadge();
+  Promise<any> getBattery();
+};
+
+partial interface NetworkInformation {
+  readonly attribute boolean saveData;
+};
+
+partial interface mixin GlobalEventHandlers {
+  attribute EventHandler onbeforexrselect;
+  attribute EventHandler oncontentvisibilityautostatechange;
+  attribute EventHandler onscrollsnapchange;
+  attribute EventHandler onscrollsnapchanging;
+};
+
+// Its rules are its own in Chromium: it is no `CSSGroupingRule`.
+partial interface CSSStyleRule {
+  [SameObject] readonly attribute CSSRuleList cssRules;
+  unsigned long insertRule(CSSOMString rule, optional unsigned long index = 0);
+  undefined deleteRule(unsigned long index);
+};
+
+partial interface Window {
+  unsigned long webkitRequestAnimationFrame(FrameRequestCallback callback);
+  undefined webkitCancelAnimationFrame(unsigned long handle);
+};
+
+SVGMaskElement includes SVGTests;
+SVGPatternElement includes SVGTests;
+
+partial interface HTMLElement {
+  [CEReactions] attribute DOMString virtualKeyboardPolicy;
+};
+
+partial interface File {
+  readonly attribute any lastModifiedDate;
+};
+
+// `webkitRequestFileSystem` takes them, which is not here.
+partial interface Window {
+  const unsigned short TEMPORARY = 0;
+  const unsigned short PERSISTENT = 1;
+};

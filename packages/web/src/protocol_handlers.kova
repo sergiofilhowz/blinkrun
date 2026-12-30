@@ -1,0 +1,148 @@
+import jsvm
+import net::url
+
+// `navigator.registerProtocolHandler`. Nobody is asked and nothing is kept, as in Chromium without
+// a window: what counts is which schemes and addresses are refused.
+
+const KNOWN_SCHEMES: [34]String = [
+    "bitcoin",
+    "cabal",
+    "dat",
+    "did",
+    "doi",
+    "dweb",
+    "ethereum",
+    "ftp",
+    "ftps",
+    "geo",
+    "hyper",
+    "im",
+    "ipfs",
+    "ipns",
+    "irc",
+    "ircs",
+    "magnet",
+    "mailto",
+    "matrix",
+    "mms",
+    "news",
+    "nntp",
+    "openpgp4fpr",
+    "sftp",
+    "sip",
+    "sms",
+    "smsto",
+    "ssb",
+    "ssh",
+    "tel",
+    "urn",
+    "webcal",
+    "wtai",
+    "xmpp",
+]
+
+pub fn (p: mut Page)->navigator_register_protocol_handler(
+    vm: mut jsvm::Vm,
+    scheme: String,
+    url: String,
+    where: u32,
+) !jsvm::Thrown {
+    try p->check_handler_scheme(mut vm, scheme, where)
+    try p->check_handler_address(mut vm, url, where)
+}
+
+pub fn (p: mut Page)->navigator_unregister_protocol_handler(
+    vm: mut jsvm::Vm,
+    scheme: String,
+    url: String,
+    where: u32,
+) !jsvm::Thrown {
+    try p->check_handler_scheme(mut vm, scheme, where)
+    try p->check_handler_address(mut vm, url, where)
+}
+
+fn (p: mut Page)->check_handler_scheme(vm: mut jsvm::Vm, scheme: String, where: u32) !jsvm::Thrown {
+    if !is_scheme(scheme) {
+        return p->fail(
+            mut vm,
+            where,
+            "SecurityError",
+            "The scheme name '${scheme}' is not allowed by URI syntax (RFC3986).",
+        )
+    }
+    let known: String = lower_ascii(scheme)
+    if known.starts_with("web+") {
+        for c in known[4..].bytes() {
+            if !is_ascii_letter(c) {
+                return p->refuse_web_scheme(mut vm, scheme, where)
+            }
+        }
+        if known.len() == 4 {
+            return p->refuse_web_scheme(mut vm, scheme, where)
+        }
+        return
+    }
+    if !KNOWN_SCHEMES.contains(known) {
+        return p->fail(
+            mut vm,
+            where,
+            "SecurityError",
+            "The scheme '${scheme}' doesn't belong to the scheme allowlist. Please prefix non-allowlisted schemes with the string 'web+'.",
+        )
+    }
+}
+
+// Chromium names the whole scheme where it means the beginning.
+fn (p: mut Page)->refuse_web_scheme(vm: mut jsvm::Vm, scheme: String, where: u32) jsvm::Thrown {
+    return p->fail(
+        mut vm,
+        where,
+        "SecurityError",
+        "The scheme name '${scheme}' is not allowed. Schemes starting with '${scheme}' must be followed by one or more ASCII letters.",
+    )
+}
+
+fn is_scheme(text: String) bool {
+    if text == "" || !is_ascii_letter(text.bytes()[0]) {
+        return false
+    }
+    for c in text.bytes() {
+        if !is_ascii_letter(c) && !is_digit(c) && c != '+' && c != '-' && c != '.' {
+            return false
+        }
+    }
+    return true
+}
+
+fn (p: mut Page)->check_handler_address(
+    vm: mut jsvm::Vm,
+    address: String,
+    where: u32,
+) !jsvm::Thrown {
+    let whole: ?url::Url = p.resolve(address)
+    if whole == null {
+        return p->fail(
+            mut vm,
+            where,
+            "SyntaxError",
+            "The custom handler URL created by removing '%s' and prepending '${p.base.href()}' is invalid.",
+        )
+    }
+    if !address.contains("%s") {
+        return p->fail(
+            mut vm,
+            where,
+            "SyntaxError",
+            "The url provided ('${address}') does not contain '%s'.",
+        )
+    }
+    // The text speaks of the scheme for another origin too.
+    if !whole.is_http() || !whole.origin().is_same(p.origin) {
+        return p->fail(
+            mut vm,
+            where,
+            "SecurityError",
+            "The scheme of the url provided must be HTTP(S).",
+        )
+    }
+}

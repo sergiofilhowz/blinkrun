@@ -1,0 +1,49 @@
+import dom
+import dom::html
+import std::testing
+
+// The expected texts are Chromium 145's; `packages/web/pages/style` asks for many more.
+
+// What `property` computes to on an element inside of another whose font is 10px high.
+fn computed(rules: String, parent: String, child: String, property: String) String {
+    var d: dom::Dom = dom::Dom.new()
+    let document: dom::NodeId = d->create_document(true)
+    let page: String = "<!doctype html><style>${rules}</style><div style='font-size:10px;${parent}'><p style='${child}'></p></div>"
+    html::parse(mut d, document, page, true)
+    var e: StyleEngine = StyleEngine.new(document, Environment.desktop(1280.0, 720.0, 1.0))
+    e->load_style_elements(mut d)
+    var states: NodeStates = NodeStates.new()
+    e->update(mut d, mut states)
+    let body: dom::NodeId = d.last_element(d.document_element(document))
+    let node: dom::NodeId = d.first_element(d.first_element(body))
+    return e->computed_text(d, states, node, PseudoElement.None, property, null) ?? "nothing"
+}
+
+const LENGTH: String = "@property --x{syntax:\"<length>\";inherits:false;initial-value:1px}"
+
+test "what is on a cycle has no value" {
+    testing::expect(computed("", "", "--a:var(--b);--b:var(--a)", "--a") == "")
+    testing::expect(computed("", "--a:1", "--a:var(--b);--b:var(--a,2)", "--b") == "")
+    // Only the names that are needed make one.
+    testing::expect(computed("", "", "--n:1;--a:var(--n,var(--b));--b:var(--a)", "--b") == "1")
+    testing::expect(computed("", "", "--a:var(--a) var(--n,var(--b));--b:var(--a,1)", "--b") == "1")
+}
+
+test "words for all properties count after the names are replaced" {
+    testing::expect(computed("", "--a:1", "--a:var(--none,inherit)", "--a") == "1")
+    testing::expect(computed("", "--a:1", "--a:var(--none,initial)", "--a") == "")
+}
+
+test "pieces do not run together" {
+    testing::expect(computed("", "", "--a:1;--b:var(--a)px", "--b") == "1/**/px")
+    testing::expect(computed("", "", "--a: x ;--b:[var(--a)]", "--b") == "[x]")
+}
+
+test "typed values are computed" {
+    testing::expect(computed(LENGTH, "", "--x:2em;font-size:20px", "--x") == "40px")
+    testing::expect(computed(LENGTH, "--x:7px", "", "--x") == "1px")
+    testing::expect(computed(LENGTH, "", "--x:red", "--x") == "1px")
+    // The size of the font names what counts in it.
+    testing::expect(computed(LENGTH, "", "--x:2em;font-size:var(--x)", "font-size") == "10px")
+    testing::expect(computed(LENGTH, "", "--x:2em;font-size:var(--x)", "--x") == "1px")
+}

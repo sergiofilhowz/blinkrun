@@ -1,0 +1,800 @@
+// The points of glyphs; the outlines of `glyf`, moved by `gvar`.
+
+import std::math
+
+// The points of a glyph's contours, in 1/64 px at a size.
+pub struct GlyphPoints {
+    pub x: List<i32>,
+    pub y: List<i32>,
+    // Whether the curve goes through the point.
+    pub on: List<bool>,
+    // The last point of each contour.
+    pub ends: List<u32>,
+    // Points off the curve come in pairs, as cubic curves have them; otherwise one makes a
+    // quadratic curve.
+    pub cubic: bool,
+    // The instructions of the glyph itself: where they lie and how long they are.
+    pub code_at: usize,
+    pub code_len: usize,
+}
+
+const TOO_DEEP: u32 = 8
+const MOST_POINTS: usize = 100000
+
+pub fn GlyphPoints.new() GlyphPoints {
+    return GlyphPoints{
+        x: List<i32>.new(),
+        y: List<i32>.new(),
+        on: List<bool>.new(),
+        ends: List<u32>.new(),
+        cubic: false,
+        code_at: 0,
+        code_len: 0,
+    }
+}
+
+pub fn (p: mut GlyphPoints)->clear() {
+    p.x->clear()
+    p.y->clear()
+    p.on->clear()
+    p.ends->clear()
+    p.cubic = false
+    p.code_at = 0
+    p.code_len = 0
+}
+
+// Where a glyph's description lies in the file; empty for one without contours.
+fn (f: Face).glyph_table(glyph: u32) Table {
+    let b: []u8 = f.bytes()
+    let from: usize
+    let to: usize
+    if glyph >= f.glyph_count {
+        return Table{ .. }
+    }
+    if f.long_loca {
+        from = usize(be32(b, f.loca.at + usize(glyph) * 4))
+        to = usize(be32(b, f.loca.at + usize(glyph) * 4 + 4))
+    } else {
+        from = usize(be16(b, f.loca.at + usize(glyph) * 2)) * 2
+        to = usize(be16(b, f.loca.at + usize(glyph) * 2 + 2)) * 2
+    }
+    if to <= from || to > f.glyf.len {
+        return Table{ .. }
+    }
+    return Table{ at: f.glyf.at + from, len: to - from }
+}
+
+// The outline of a glyph at a place on the axes and a size, with the left bearing the font states,
+// every number rounded where FreeType rounds it. `scale` comes from `scale_for`. False when the
+// description is damaged; `out` then holds nothing.
+pub fn (f: Face).glyph_points(glyph: u32, coords: []f32, scale: i64, out: mut GlyphPoints) bool {
+    if f.cff_outlines {
+        return f.cff_points(glyph, coords, scale, false, mut out)
+    }
+    out->clear()
+    if !f.add_glyph(glyph, coords, scale, 0, mut out) {
+        out->clear()
+        return false
+    }
+    if f.hmtx.len > 0 && out.x.len() > 0 {
+        // The box as stored decides how far the bearing moves the outline.
+        let table: Table = f.glyph_table(glyph)
+        let shift: i32 = times(f.left_bearing(glyph) - be16s(f.bytes(), table.at + 2), scale)
+        if shift != 0 {
+            for x in mut out.x {
+                x.* += shift
+            }
+        }
+    }
+    return true
+}
+
+fn (f: Face).add_glyph(
+    glyph: u32,
+    coords: []f32,
+    scale: i64,
+    depth: u32,
+    out: mut GlyphPoints,
+) bool {
+    let table: Table = f.glyph_table(glyph)
+    if table.len < 10 {
+        return true
+    }
+    let b: []u8 = f.bytes()
+    let contours: i32 = be16s(b, table.at)
+    if contours >= 0 {
+        let base: usize = out.x.len()
+        let varied: bool = coords.len() > 0 && f.gvar.len > 0
+        if !f.read_simple(glyph, table, usize(contours), coords, mut out) {
+            return false
+        }
+        for i in base..<out.x.len() {
+            out.x[i] = scale_place(out.x[i], scale, varied)
+            out.y[i] = scale_place(out.y[i], scale, varied)
+        }
+        return true
+    }
+    if depth >= TOO_DEEP {
+        return false
+    }
+    return f.add_parts(glyph, table, coords, scale, depth, mut out)
+}
+
+// Adds the points of a glyph that isn't made of others, in 1/64 of a font unit.
+fn (f: Face).read_simple(
+    glyph: u32,
+    table: Table,
+    contours: usize,
+    coords: []f32,
+    out: mut GlyphPoints,
+) bool {
+    let b: []u8 = f.bytes()
+    let end: usize = table.at + table.len
+    let base: usize = out.x.len()
+    var at: usize = table.at + 10
+    var count: usize = 0
+    for _ in 0..<contours {
+        let last: usize = usize(be16(b, at))
+        if last + 1 < count {
+            return false
+        }
+        count = last + 1
+        out.ends->push(u32(base + last))
+        at += 2
+    }
+    if count == 0 {
+        return true
+    }
+    let code_len: usize = usize(be16(b, at))
+    out.code_at = at + 2
+    out.code_len = code_len
+    at += 2 + code_len
+    if at > end || base + count > MOST_POINTS {
+        return false
+    }
+    var flags = List<u8>.new()
+    flags->reserve(count)
+    for flags.len() < count {
+        if at >= end {
+            return false
+        }
+        let flag: u8 = b[at]
+        at += 1
+        flags->push(flag)
+        if (flag & 8) != 0 {
+            if at >= end {
+                return false
+            }
+            for _ in 0..<usize(b[at]) {
+                if flags.len() < count {
+                    flags->push(flag)
+                }
+            }
+            at += 1
+        }
+    }
+    var value: i32 = 0
+    for flag in flags {
+        if (flag & 2) != 0 {
+            if (flag & 0x10) != 0 {
+                value += i32(byte_at(b, at))
+            } else {
+                value -= i32(byte_at(b, at))
+            }
+            at += 1
+        } else if (flag & 0x10) == 0 {
+            value += be16s(b, at)
+            at += 2
+        }
+        out.x->push(value * 64)
+        out.on->push((flag & 1) != 0)
+    }
+    value = 0
+    for flag in flags {
+        if (flag & 4) != 0 {
+            if (flag & 0x20) != 0 {
+                value += i32(byte_at(b, at))
+            } else {
+                value -= i32(byte_at(b, at))
+            }
+            at += 1
+        } else if (flag & 0x20) == 0 {
+            value += be16s(b, at)
+            at += 2
+        }
+        out.y->push(value * 64)
+    }
+    if at > end {
+        return false
+    }
+    if coords.len() > 0 && f.gvar.len > 0 {
+        f.vary_simple(glyph, coords, base, count, mut out)
+    }
+    return true
+}
+
+// A glyph that is a part of another one.
+struct Part {
+    glyph: u32,
+    flags: u32,
+    // An offset in font units, or two points to put on each other.
+    first: i32,
+    second: i32,
+    // 16.16 numbers, as FreeType has them: each product is rounded on its own.
+    xx: i64,
+    xy: i64,
+    yx: i64,
+    yy: i64,
+    // Where the next part is described.
+    next: usize,
+}
+
+const PART_IS_OFFSET: u32 = 2
+const PART_ON_GRID: u32 = 4
+const PART_HAS_MATRIX: u32 = 0xC8
+const PART_IS_NOT_LAST: u32 = 0x20
+const PART_HAS_CODE: u32 = 0x100
+const PART_GIVES_ADVANCE: u32 = 0x200
+const PART_OFFSET_SCALED: u32 = 0x800
+
+fn read_part(b: []u8, from: usize) Part {
+    let flags: u32 = be16(b, from)
+    let child: u32 = be16(b, from + 2)
+    var at: usize = from + 4
+    let first: i32
+    let second: i32
+    if (flags & 1) != 0 {
+        first = be16s(b, at)
+        second = be16s(b, at + 2)
+        at += 4
+    } else {
+        first = i32(i8.wrap(byte_at(b, at)))
+        second = i32(i8.wrap(byte_at(b, at + 1)))
+        at += 2
+    }
+    let xx: i64
+    var xy: i64 = 0
+    var yx: i64 = 0
+    let yy: i64
+    if (flags & 8) != 0 {
+        xx = i64(be16s(b, at)) * 4
+        yy = xx
+        at += 2
+    } else if (flags & 0x40) != 0 {
+        xx = i64(be16s(b, at)) * 4
+        yy = i64(be16s(b, at + 2)) * 4
+        at += 4
+    } else if (flags & 0x80) != 0 {
+        xx = i64(be16s(b, at)) * 4
+        yx = i64(be16s(b, at + 2)) * 4
+        xy = i64(be16s(b, at + 4)) * 4
+        yy = i64(be16s(b, at + 6)) * 4
+        at += 8
+    } else {
+        xx = 0x10000
+        yy = 0x10000
+    }
+    return Part{
+        glyph: child,
+        flags: flags,
+        first: first,
+        second: second,
+        xx: xx,
+        xy: xy,
+        yx: yx,
+        yy: yy,
+        next: at,
+    }
+}
+
+// Puts the points from `start` on, those of a part, in their place among those of the glyph, which
+// start at `base`. `moves` holds what a variation adds to the offsets of the parts, of which this
+// is number `index`; `fitted` when the glyph follows its instructions.
+fn (part: Part).place(
+    base: usize,
+    start: usize,
+    moves: []f32,
+    index: usize,
+    scale: i64,
+    fitted: bool,
+    out: mut GlyphPoints,
+) bool {
+    let has_matrix: bool = (part.flags & PART_HAS_MATRIX) != 0
+    if has_matrix {
+        for i in start..<out.x.len() {
+            let x: i32 = out.x[i]
+            let y: i32 = out.y[i]
+            out.x[i] = times(x, part.xx) + times(y, part.xy)
+            out.y[i] = times(x, part.yx) + times(y, part.yy)
+        }
+    }
+    var move_x: i32 = 0
+    var move_y: i32 = 0
+    if (part.flags & PART_IS_OFFSET) != 0 {
+        move_x = part.first
+        move_y = part.second
+        if index * 2 + 1 < moves.len() {
+            move_x += i32(math::floor(moves[index * 2] + 0.5))
+            move_y += i32(math::floor(moves[index * 2 + 1] + 0.5))
+        }
+        // Only with this flag the matrix scales the offset too.
+        if has_matrix && (part.flags & PART_OFFSET_SCALED) != 0 {
+            move_x = times(move_x, length_of(part.xx, part.xy))
+            move_y = times(move_y, length_of(part.yy, part.yx))
+        }
+        move_x = times(move_x, scale)
+        move_y = times(move_y, scale)
+        if fitted && (part.flags & PART_ON_GRID) != 0 {
+            // Sideways nothing goes to the grid, as with ClearType.
+            move_y = (move_y + 32) & -64
+        }
+    } else {
+        // Points of what is there and of the part to put on each other.
+        let anchor: usize = base + usize(part.first & 0xFFFF)
+        let own_point: usize = start + usize(part.second & 0xFFFF)
+        if anchor >= start || own_point >= out.x.len() {
+            return false
+        }
+        move_x = out.x[anchor] - out.x[own_point]
+        move_y = out.y[anchor] - out.y[own_point]
+    }
+    if move_x != 0 || move_y != 0 {
+        for i in start..<out.x.len() {
+            out.x[i] += move_x
+            out.y[i] += move_y
+        }
+    }
+    return true
+}
+
+// A glyph made of others, each moved and maybe scaled.
+fn (f: Face).add_parts(
+    glyph: u32,
+    table: Table,
+    coords: []f32,
+    scale: i64,
+    depth: u32,
+    out: mut GlyphPoints,
+) bool {
+    let b: []u8 = f.bytes()
+    let end: usize = table.at + table.len
+    let base: usize = out.x.len()
+    var at: usize = table.at + 10
+    let moves: List<f32>
+    if coords.len() > 0 && f.gvar.len > 0 {
+        moves = f.part_moves(glyph, count_parts(b, at, end), coords)
+    } else {
+        moves = List<f32>.new()
+    }
+    var index: usize = 0
+    for {
+        if at + 4 > end {
+            return false
+        }
+        let part: Part = read_part(b, at)
+        let start: usize = out.x.len()
+        if (
+            !f.add_glyph(part.glyph, coords, scale, depth + 1, mut out) || out.x.len() > MOST_POINTS
+        ) {
+            return false
+        }
+        if !part.place(base, start, moves, index, scale, false, mut out) {
+            return false
+        }
+        if (part.flags & PART_IS_NOT_LAST) == 0 {
+            return true
+        }
+        at = part.next
+        index += 1
+    }
+}
+
+fn length_of(a: i64, b: i64) i64 {
+    let x: f64 = f64(a)
+    let y: f64 = f64(b)
+    return i64(math::floor(math::sqrt(x * x + y * y) + 0.5))
+}
+
+fn count_parts(b: []u8, from: usize, end: usize) usize {
+    var at: usize = from
+    var count: usize = 0
+    for at + 4 <= end {
+        let flags: u32 = be16(b, at)
+        count += 1
+        if (flags & 0x20) == 0 {
+            break
+        }
+        at += 6
+        if (flags & 1) != 0 {
+            at += 2
+        }
+        if (flags & 8) != 0 {
+            at += 2
+        } else if (flags & 0x40) != 0 {
+            at += 4
+        } else if (flags & 0x80) != 0 {
+            at += 8
+        }
+    }
+    return count
+}
+
+// The changes `gvar` holds for a glyph, summed for a place on the axes.
+struct Deltas {
+    x: List<f32>,
+    y: List<f32>,
+}
+
+// One set of changes, before those between its points are filled in.
+struct Tuple {
+    // Points it names; empty for all.
+    points: List<u32>,
+    x: List<i32>,
+    y: List<i32>,
+    scale: f32,
+}
+
+struct Reader {
+    at: usize,
+}
+
+fn (r: mut Reader)->byte(b: []u8) u32 {
+    r.at += 1
+    return byte_at(b, r.at - 1)
+}
+
+fn (r: mut Reader)->short(b: []u8) u32 {
+    r.at += 2
+    return be16(b, r.at - 2)
+}
+
+// The numbers of points, packed as runs; empty means every point.
+fn (r: mut Reader)->point_numbers(b: []u8, limit: usize) List<u32> {
+    var count: usize = usize(r->byte(b))
+    if (count & 0x80) != 0 {
+        count = ((count & 0x7F) << 8) | usize(r->byte(b))
+    }
+    var list = List<u32>.new()
+    var number: u32 = 0
+    for list.len() < count && list.len() < limit && r.at < b.len() {
+        let control: u32 = r->byte(b)
+        for _ in 0..<((control & 0x7F) + 1) {
+            if (control & 0x80) != 0 {
+                number += r->short(b)
+            } else {
+                number += r->byte(b)
+            }
+            if list.len() < count {
+                list->push(number)
+            }
+        }
+    }
+    return list
+}
+
+fn (r: mut Reader)->packed_deltas(b: []u8, count: usize) List<i32> {
+    var list = List<i32>.new()
+    for list.len() < count && r.at < b.len() {
+        let control: u32 = r->byte(b)
+        for _ in 0..<((control & 0x3F) + 1) {
+            let value: i32
+            if (control & 0x80) != 0 {
+                value = 0
+            } else if (control & 0x40) != 0 {
+                value = i32(i16.wrap(r->short(b)))
+            } else {
+                value = i32(i8.wrap(r->byte(b)))
+            }
+            if list.len() < count {
+                list->push(value)
+            }
+        }
+    }
+    for list.len() < count {
+        list->push(0)
+    }
+    return list
+}
+
+// The sets of changes for a glyph with `count` points, those of the box's sides included, that
+// apply at `coords`.
+fn (f: Face).glyph_tuples(glyph: u32, count: usize, coords: []f32) List<Tuple> {
+    let list = List<Tuple>.new()
+    let b: []u8 = f.bytes()
+    let g: usize = f.gvar.at
+    let axes: usize = usize(be16(b, g + 4))
+    if glyph >= be16(b, g + 12) || axes == 0 {
+        return list
+    }
+    let from: usize
+    let to: usize
+    if (be16(b, g + 14) & 1) != 0 {
+        from = usize(be32(b, g + 20 + usize(glyph) * 4))
+        to = usize(be32(b, g + 24 + usize(glyph) * 4))
+    } else {
+        from = usize(be16(b, g + 20 + usize(glyph) * 2)) * 2
+        to = usize(be16(b, g + 22 + usize(glyph) * 2)) * 2
+    }
+    if to <= from {
+        return list
+    }
+    let data: usize = g + usize(be32(b, g + 16)) + from
+    return f.read_tuples(data, data, g + usize(be32(b, g + 8)), axes, count, 2, coords)
+}
+
+// The sets of changes described at `data`, whose offsets count from `table`: `lists` lists of
+// `count` numbers.
+fn (f: Face).read_tuples(
+    table: usize,
+    data: usize,
+    shared_tuples: usize,
+    axes: usize,
+    count: usize,
+    lists: u32,
+    coords: []f32,
+) List<Tuple> {
+    let b: []u8 = f.bytes()
+    var list = List<Tuple>.new()
+    let header: u32 = be16(b, data)
+    var body = Reader{ at: table + usize(be16(b, data + 2)) }
+    let shared_points: List<u32>
+    if (header & 0x8000) != 0 {
+        shared_points = body->point_numbers(b, count)
+    } else {
+        shared_points = List<u32>.new()
+    }
+    var at: usize = data + 4
+    for _ in 0..<(header & 0x0FFF) {
+        let size: usize = usize(be16(b, at))
+        let index: u32 = be16(b, at + 2)
+        at += 4
+        var peak: usize = shared_tuples + usize(index & 0x0FFF) * axes * 2
+        if (index & 0x8000) != 0 {
+            peak = at
+            at += axes * 2
+        }
+        let bounds: usize = at
+        if (index & 0x4000) != 0 {
+            at += axes * 4
+        }
+        var scale: f32 = 1.0
+        for a in 0..<axes {
+            let summit: f32 = f2dot14(b, peak + a * 2)
+            let here: f32
+            if a < coords.len() {
+                here = coords[a]
+            } else {
+                here = 0.0
+            }
+            var start: f32 = math::min(summit, 0.0)
+            var end: f32 = math::max(summit, 0.0)
+            if (index & 0x4000) != 0 {
+                start = f2dot14(b, bounds + a * 2)
+                end = f2dot14(b, bounds + (axes + a) * 2)
+            }
+            scale *= axis_scale(start, summit, end, here)
+        }
+        let next: usize = body.at + size
+        if scale != 0.0 {
+            let points: List<u32>
+            if (index & 0x2000) != 0 {
+                points = body->point_numbers(b, count)
+            } else {
+                points = shared_points.clone()
+            }
+            var values: usize = points.len()
+            if values == 0 {
+                values = count
+            }
+            let x: List<i32> = body->packed_deltas(b, values)
+            let y: List<i32>
+            if lists > 1 {
+                y = body->packed_deltas(b, values)
+            } else {
+                y = List<i32>.new()
+            }
+            list->push(Tuple{ points: own points, x: own x, y: own y, scale: scale })
+        }
+        body.at = next
+    }
+    return list
+}
+
+// Moves the points of a simple glyph. Points a set doesn't name move with their neighbours on the
+// contour.
+fn (f: Face).vary_simple(
+    glyph: u32,
+    coords: []f32,
+    base: usize,
+    count: usize,
+    out: mut GlyphPoints,
+) {
+    let tuples: List<Tuple> = f.glyph_tuples(glyph, count + 4, coords)
+    if tuples.len() == 0 {
+        return
+    }
+    var sum = Deltas{ x: List<f32>.filled(count, 0.0), y: List<f32>.filled(count, 0.0) }
+    var dx: List<f32> = List<f32>.filled(count, 0.0)
+    var dy: List<f32> = List<f32>.filled(count, 0.0)
+    var named: List<bool> = List<bool>.filled(count, false)
+    for t in tuples {
+        if t.points.len() == 0 {
+            for i in 0..<count {
+                sum.x[i] += f32(t.x[i]) * t.scale
+                sum.y[i] += f32(t.y[i]) * t.scale
+            }
+            continue
+        }
+        for i in 0..<count {
+            named[i] = false
+            dx[i] = 0.0
+            dy[i] = 0.0
+        }
+        for k, p in t.points {
+            if usize(p) < count {
+                named[usize(p)] = true
+                dx[usize(p)] = f32(t.x[k])
+                dy[usize(p)] = f32(t.y[k])
+            }
+        }
+        var start: usize = 0
+        for e in out.ends {
+            if usize(e) < base {
+                continue
+            }
+            let end: usize = usize(e) - base + 1
+            fill_contour(out.x[base..], named, start, end, mut dx)
+            fill_contour(out.y[base..], named, start, end, mut dy)
+            start = end
+        }
+        for i in 0..<count {
+            sum.x[i] += dx[i] * t.scale
+            sum.y[i] += dy[i] * t.scale
+        }
+    }
+    for i in 0..<count {
+        out.x[base + i] += i32(math::floor(sum.x[i] * 64.0 + 0.5))
+        out.y[base + i] += i32(math::floor(sum.y[i] * 64.0 + 0.5))
+    }
+}
+
+// Gives the points of a contour that no change names one between those of the named points around
+// them.
+fn fill_contour(place: []i32, named: []bool, start: usize, end: usize, d: mut []f32) {
+    var first: usize = end
+    for i in start..<end {
+        if named[i] {
+            first = i
+            break
+        }
+    }
+    if first == end {
+        return
+    }
+    var before: usize = first
+    var i: usize = first
+    for {
+        i += 1
+        if i == end {
+            i = start
+        }
+        if !named[i] {
+            continue
+        }
+        // From `before` to `i`, both named.
+        var k: usize = before
+        for {
+            k += 1
+            if k == end {
+                k = start
+            }
+            if k == i {
+                break
+            }
+            d[k] = between(place[k], place[before], place[i], d[before], d[i])
+        }
+        if i == first {
+            return
+        }
+        before = i
+    }
+}
+
+fn between(at: i32, a: i32, b: i32, at_a: f32, at_b: f32) f32 {
+    if a == b {
+        if at_a == at_b {
+            return at_a
+        }
+        return 0.0
+    }
+    let low: i32 = math::min(a, b)
+    let high: i32 = math::max(a, b)
+    if at <= low {
+        if a < b {
+            return at_a
+        }
+        return at_b
+    }
+    if at >= high {
+        if a < b {
+            return at_b
+        }
+        return at_a
+    }
+    return at_a + (at_b - at_a) * f32(at - a) / f32(b - a)
+}
+
+// How far the parts of a composed glyph move: two numbers for each.
+fn (f: Face).part_moves(glyph: u32, parts: usize, coords: []f32) List<f32> {
+    var moves: List<f32> = List<f32>.filled(parts * 2, 0.0)
+    for t in f.glyph_tuples(glyph, parts + 4, coords) {
+        for i in 0..<t.x.len() {
+            let part: usize
+            if t.points.len() > 0 {
+                part = usize(t.points[i])
+            } else {
+                part = i
+            }
+            if part < parts {
+                moves[part * 2] += f32(t.x[i]) * t.scale
+                moves[part * 2 + 1] += f32(t.y[i]) * t.scale
+            }
+        }
+    }
+    return moves
+}
+
+// The change of a glyph's advance, from the two points `gvar` keeps for its sides.
+fn (f: Face).phantom_delta(glyph: u32, coords: []f32) f32 {
+    let b: []u8 = f.bytes()
+    let table: Table = f.glyph_table(glyph)
+    var count: usize = 0
+    if table.len >= 10 {
+        let contours: i32 = be16s(b, table.at)
+        if contours > 0 {
+            count = usize(be16(b, table.at + 8 + usize(contours) * 2)) + 1
+        } else if contours < 0 {
+            count = count_parts(b, table.at + 10, table.at + table.len)
+        }
+    }
+    var delta: f32 = 0.0
+    for t in f.glyph_tuples(glyph, count + 4, coords) {
+        for i in 0..<t.x.len() {
+            let point: usize
+            if t.points.len() > 0 {
+                point = usize(t.points[i])
+            } else {
+                point = i
+            }
+            if point == count {
+                delta -= f32(t.x[i]) * t.scale
+            } else if point == count + 1 {
+                delta += f32(t.x[i]) * t.scale
+            }
+        }
+    }
+    return delta
+}
+
+// `a` times a 16.16 number, rounded.
+pub fn times(a: i32, scale: i64) i32 {
+    let fine: i64 = i64(a) * scale
+    if fine >= 0 {
+        return i32((fine + 0x8000) >> 16)
+    }
+    return -i32((-fine + 0x8000) >> 16)
+}
+
+// A place in 1/64 of a font unit at a size, in 1/64 px. Only points a variation moved have
+// fractions.
+fn scale_place(at: i32, scale: i64, varied: bool) i32 {
+    if varied {
+        return (times(at, scale) + 32) >> 6
+    }
+    return times(at / 64, scale)
+}
+
+// The scale for `glyph_points`: `size` is in 1/64 px per em.
+pub fn scale_for(size: i64, units: u32) i64 {
+    return ((size << 16) + i64(units) / 2) / i64(units)
+}

@@ -1,0 +1,625 @@
+// WOFF 1.0 and 2.0: fonts packed for the web, turned back into plain OpenType files.
+
+import gfx::brotli
+import gfx::inflate
+import gfx::sfnt
+import std::math
+
+const WOFF1: u32 = 0x774F4646
+const WOFF2: u32 = 0x774F4632
+const GLYF: u32 = 0x676C7966
+const LOCA: u32 = 0x6C6F6361
+const HMTX: u32 = 0x686D7478
+const HHEA: u32 = 0x68686561
+
+// Unpacked fonts larger than this are refused: a small file can claim any size.
+const LARGEST: usize = 64 << 20
+
+struct Entry {
+    tag: u32,
+    // Where the table's packed form lies, and how long it is.
+    at: usize,
+    len: usize,
+    // How long the table is in the end.
+    size: usize,
+    transformed: bool,
+}
+
+struct Cursor {
+    at: usize,
+    end: usize,
+    failed: bool,
+}
+
+fn (c: mut Cursor)->byte(b: []u8) u32 {
+    if c.at >= c.end {
+        c.failed = true
+        return 0
+    }
+    c.at += 1
+    return u32(b[c.at - 1])
+}
+
+fn (c: mut Cursor)->short(b: []u8) u32 {
+    let high: u32 = c->byte(b)
+    return (high << 8) | c->byte(b)
+}
+
+fn (c: mut Cursor)->long(b: []u8) u32 {
+    let high: u32 = c->short(b)
+    return (high << 16) | c->short(b)
+}
+
+// A number of up to five bytes, seven bits in each.
+fn (c: mut Cursor)->base128(b: []u8) usize {
+    var value: u32 = 0
+    for i in 0..<5 {
+        let byte: u32 = c->byte(b)
+        if (i == 0 && byte == 0x80) || (value & 0xFE000000) != 0 {
+            c.failed = true
+            return 0
+        }
+        value = (value << 7) | (byte & 0x7F)
+        if (byte & 0x80) == 0 {
+            return usize(value)
+        }
+    }
+    c.failed = true
+    return 0
+}
+
+// A number of one to three bytes.
+fn (c: mut Cursor)->packed_short(b: []u8) u32 {
+    let first: u32 = c->byte(b)
+    match first {
+        253 => return c->short(b)
+        254 => return c->byte(b) + 506
+        255 => return c->byte(b) + 253
+        _ => return first
+    }
+}
+
+fn put_short(out: mut List<u8>, value: u32) {
+    out->push(u8.wrap(value >> 8))
+    out->push(u8.wrap(value))
+}
+
+fn put_long(out: mut List<u8>, value: u32) {
+    put_short(mut out, value >> 16)
+    put_short(mut out, value & 0xFFFF)
+}
+
+fn pad(out: mut List<u8>) {
+    for out.len() % 4 != 0 {
+        out->push(0)
+    }
+}
+
+// Whether a file is a font packed as WOFF or WOFF2.
+pub fn is_packed(bytes: []u8) bool {
+    let signature: u32 = sfnt::be32(bytes, 0)
+    return signature == WOFF1 || signature == WOFF2
+}
+
+// The OpenType file in a WOFF or WOFF2 file, null when it is damaged.
+pub fn unpack(bytes: []u8) ?List<u8> {
+    match sfnt::be32(bytes, 0) {
+        WOFF1 => return unpack_first(bytes)
+        WOFF2 => return unpack_second(bytes)
+        _ => return null
+    }
+}
+
+// The head of an OpenType file: `tables` in the order of their tags, with room for where they lie.
+fn write_directory(flavor: u32, tags: []u32, out: mut List<u8>) {
+    let count: u32 = u32(tags.len())
+    var power: u32 = 1
+    var log: u32 = 0
+    for power * 2 <= count {
+        power *= 2
+        log += 1
+    }
+    put_long(mut out, flavor)
+    put_short(mut out, count)
+    put_short(mut out, power * 16)
+    put_short(mut out, log)
+    put_short(mut out, count * 16 - power * 16)
+    for t in tags {
+        put_long(mut out, t)
+        put_long(mut out, 0)
+        put_long(mut out, 0)
+        put_long(mut out, 0)
+    }
+}
+
+fn set_long(out: mut List<u8>, at: usize, value: u32) {
+    out[at] = u8.wrap(value >> 24)
+    out[at + 1] = u8.wrap(value >> 16)
+    out[at + 2] = u8.wrap(value >> 8)
+    out[at + 3] = u8.wrap(value)
+}
+
+fn place_table(out: mut List<u8>, slot: usize, at: usize) {
+    let len: usize = out.len() - at
+    set_long(mut out, 12 + slot * 16 + 8, u32(at))
+    set_long(mut out, 12 + slot * 16 + 12, u32(len))
+    pad(mut out)
+}
+
+fn unpack_first(b: []u8) ?List<u8> {
+    let count: usize = usize(sfnt::be16(b, 12))
+    if count == 0 || 44 + count * 20 > b.len() {
+        return null
+    }
+    var tags = List<u32>.new()
+    for i in 0..<count {
+        tags->push(sfnt::be32(b, 44 + i * 20))
+    }
+    var out = List<u8>.new()
+    write_directory(sfnt::be32(b, 4), tags, mut out)
+    for i in 0..<count {
+        let entry: usize = 44 + i * 20
+        let at: usize = usize(sfnt::be32(b, entry + 4))
+        let len: usize = usize(sfnt::be32(b, entry + 8))
+        let size: usize = usize(sfnt::be32(b, entry + 12))
+        if at > b.len() || len > b.len() - at || out.len() + size > LARGEST {
+            return null
+        }
+        let start: usize = out.len()
+        if len < size {
+            let table: ?List<u8> = inflate::inflate(b[at..<(at + len)], inflate::Wrapper.Deflate)
+            if table == null || table.len() != size {
+                return null
+            }
+            out->append(own table)
+        } else {
+            out->append(b[at..<(at + len)])
+        }
+        place_table(mut out, i, start)
+    }
+    return out
+}
+
+// The tags one byte stands for.
+const KNOWN_TAGS: String = "cmapheadhheahmtxmaxpnameOS/2postcvt fpgmglyflocaprepCFF VORGEBDTEBLCgasphdmxkernLTSHPCLTVDMXvheavmtxBASEGDEFGPOSGSUBEBSCJSTFMATHCBDTCBLCCOLRCPALSVG sbixacntavarbdatblocbslncvarfdscfeatfmtxfvargvarhstyjustlcarmortmorxopbdproptrakZapfSilfGlatGlocFeatSill"
+
+fn unpack_second(b: []u8) ?List<u8> {
+    let flavor: u32 = sfnt::be32(b, 4)
+    let count: usize = usize(sfnt::be16(b, 12))
+    // A collection is no use as a font of a page.
+    if flavor == 0x74746366 || count == 0 {
+        return null
+    }
+    let packed_len: usize = usize(sfnt::be32(b, 20))
+    var c = Cursor{ at: 48, end: b.len(), failed: false }
+    var entries = List<Entry>.new()
+    var at: usize = 0
+    for _ in 0..<count {
+        let flags: u32 = c->byte(b)
+        let tag: u32
+        if (flags & 63) == 63 {
+            tag = c->long(b)
+        } else {
+            tag = sfnt::be32(KNOWN_TAGS, usize(flags & 63) * 4)
+        }
+        let size: usize = c->base128(b)
+        let version: u32 = flags >> 6
+        let transformed: bool
+        if tag == GLYF || tag == LOCA {
+            transformed = version == 0
+        } else {
+            transformed = version != 0
+        }
+        let len: usize
+        if transformed {
+            len = c->base128(b)
+        } else {
+            len = size
+        }
+        entries->push(Entry{ tag: tag, at: at, len: len, size: size, transformed: transformed })
+        at += len
+    }
+    if c.failed || at > LARGEST || packed_len > b.len() - c.at {
+        return null
+    }
+    let data: ?List<u8> = brotli::unpack(b[c.at..<(c.at + packed_len)])
+    if data == null || data.len() < at {
+        return null
+    }
+    entries->sort_by(fn(x: Entry, y: Entry) bool {
+        return x.tag < y.tag
+    })
+    return rebuild(flavor, entries, data)
+}
+
+fn find_entry(entries: []Entry, tag: u32) ?Entry {
+    for e in entries {
+        if e.tag == tag {
+            return e
+        }
+    }
+    return null
+}
+
+fn rebuild(flavor: u32, entries: []Entry, data: []u8) ?List<u8> {
+    var tags = List<u32>.new()
+    for e in entries {
+        tags->push(e.tag)
+    }
+    var out = List<u8>.new()
+    write_directory(flavor, tags, mut out)
+    var glyphs = Glyphs{ loca: List<u8>.new(), left_edges: List<i32>.new() }
+    var rebuilt: bool = false
+    for i, e in entries {
+        let start: usize = out.len()
+        let table: []u8 = data[e.at..<(e.at + e.len)]
+        if !e.transformed {
+            out->append(table)
+        } else if e.tag == GLYF {
+            if !glyphs->rebuild_glyf(table, mut out) {
+                return null
+            }
+            rebuilt = true
+        } else if e.tag == LOCA {
+            // `glyf` sorts before it, so its offsets are known.
+            if !rebuilt {
+                return null
+            }
+            out->append(glyphs.loca.clone())
+        } else if e.tag == HMTX {
+            let hhea: ?Entry = find_entry(entries, HHEA)
+            if !rebuilt || hhea == null {
+                return null
+            }
+            let metrics: u32 = sfnt::be16(data, hhea.at + 34)
+            if !rebuild_hmtx(table, usize(metrics), glyphs.left_edges, mut out) {
+                return null
+            }
+        } else {
+            return null
+        }
+        if out.len() > LARGEST {
+            return null
+        }
+        place_table(mut out, i, start)
+    }
+    return out
+}
+
+struct Glyphs {
+    loca: List<u8>,
+    // The left edge of each glyph's box.
+    left_edges: List<i32>,
+}
+
+// One point: how far it moves from the last, and whether the curve goes through it.
+struct Step {
+    dx: i32,
+    dy: i32,
+    on: bool,
+}
+
+fn with_sign(flag: u32, value: i32) i32 {
+    if (flag & 1) != 0 {
+        return value
+    }
+    return -value
+}
+
+fn read_step(b: []u8, flag_byte: u32, c: mut Cursor) Step {
+    let on: bool = (flag_byte & 0x80) == 0
+    let flag: u32 = flag_byte & 0x7F
+    if flag < 10 {
+        let value: i32 = i32(((flag & 14) << 7) + c->byte(b))
+        return Step{ dx: 0, dy: with_sign(flag, value), on: on }
+    }
+    if flag < 20 {
+        let value: i32 = i32((((flag - 10) & 14) << 7) + c->byte(b))
+        return Step{ dx: with_sign(flag, value), dy: 0, on: on }
+    }
+    if flag < 84 {
+        let k: u32 = flag - 20
+        let byte: u32 = c->byte(b)
+        return Step{
+            dx: with_sign(flag, i32(1 + (k & 0x30) + (byte >> 4))),
+            dy: with_sign(flag >> 1, i32(1 + ((k & 0x0C) << 2) + (byte & 0x0F))),
+            on: on,
+        }
+    }
+    if flag < 120 {
+        let k: u32 = flag - 84
+        let x: u32 = c->byte(b)
+        let y: u32 = c->byte(b)
+        return Step{
+            dx: with_sign(flag, i32(1 + ((k / 12) << 8) + x)),
+            dy: with_sign(flag >> 1, i32(1 + (((k % 12) >> 2) << 8) + y)),
+            on: on,
+        }
+    }
+    if flag < 124 {
+        let first: u32 = c->byte(b)
+        let second: u32 = c->byte(b)
+        let third: u32 = c->byte(b)
+        return Step{
+            dx: with_sign(flag, i32((first << 4) + (second >> 4))),
+            dy: with_sign(flag >> 1, i32(((second & 0x0F) << 8) + third)),
+            on: on,
+        }
+    }
+    let x: u32 = c->short(b)
+    let y: u32 = c->short(b)
+    return Step{ dx: with_sign(flag, i32(x)), dy: with_sign(flag >> 1, i32(y)), on: on }
+}
+
+fn (g: mut Glyphs)->rebuild_glyf(b: []u8, out: mut List<u8>) bool {
+    if b.len() < 36 {
+        return false
+    }
+    let base: usize = out.len()
+    let options: u32 = sfnt::be16(b, 2)
+    let glyph_count: usize = usize(sfnt::be16(b, 4))
+    let long_offsets: bool = sfnt::be16(b, 6) != 0
+    // The seven streams, one after another.
+    var streams = List<Cursor>.new()
+    var at: usize = 36
+    for i in 0..<7 {
+        let len: usize = usize(sfnt::be32(b, 8 + i * 4))
+        if len > b.len() - at {
+            return false
+        }
+        streams->push(Cursor{ at: at, end: at + len, failed: false })
+        at += len
+    }
+    let overlaps: usize = at
+    if (options & 1) != 0 && at + (glyph_count + 7) / 8 > b.len() {
+        return false
+    }
+    let boxes: usize = streams[5].at
+    streams[5].at += ((glyph_count + 31) / 32) * 4
+    if streams[5].at > streams[5].end {
+        return false
+    }
+    var steps = List<Step>.new()
+    for i in 0..<glyph_count {
+        g->put_offset(out.len() - base, long_offsets)
+        let contours: u32 = streams[0]->short(b)
+        let has_box: bool = (u32(b[boxes + i / 8]) & (u32(0x80) >> u32(i % 8))) != 0
+        if contours == 0 {
+            if has_box {
+                return false
+            }
+            g.left_edges->push(0)
+            continue
+        }
+        let start: usize = out.len()
+        put_short(mut out, contours)
+        if contours == 0xFFFF {
+            if !has_box {
+                return false
+            }
+            g->copy_box(b, mut streams[5], mut out)
+            if !copy_composite(b, mut streams, mut out) {
+                return false
+            }
+        } else {
+            let overlap: bool = (
+                (options & 1) != 0 && (u32(b[overlaps + i / 8]) & (u32(0x80) >> u32(i % 8))) != 0
+            )
+            steps->clear()
+            var ends = List<u32>.new()
+            var points: u32 = 0
+            for _ in 0..<contours {
+                points += streams[1]->packed_short(b)
+                if points > 0xFFFF || points == 0 {
+                    return false
+                }
+                ends->push(points - 1)
+            }
+            for _ in 0..<points {
+                let flag: u32 = streams[2]->byte(b)
+                steps->push(read_step(b, flag, mut streams[3]))
+            }
+            if has_box {
+                g->copy_box(b, mut streams[5], mut out)
+            } else {
+                g->measure_box(steps, mut out)
+            }
+            for e in ends {
+                put_short(mut out, e)
+            }
+            let code_len: u32 = streams[3]->packed_short(b)
+            put_short(mut out, code_len)
+            if !copy_bytes(b, mut streams[6], usize(code_len), mut out) {
+                return false
+            }
+            write_points(steps, overlap, mut out)
+        }
+        for s in streams {
+            if s.failed {
+                return false
+            }
+        }
+        for (out.len() - start) % 4 != 0 {
+            out->push(0)
+        }
+    }
+    g->put_offset(out.len() - base, long_offsets)
+    return true
+}
+
+fn (g: mut Glyphs)->put_offset(offset: usize, long_offsets: bool) {
+    if long_offsets {
+        put_long(mut g.loca, u32(offset))
+    } else {
+        put_short(mut g.loca, u32(offset / 2) & 0xFFFF)
+    }
+}
+
+fn copy_bytes(b: []u8, from: mut Cursor, len: usize, out: mut List<u8>) bool {
+    if len > from.end - from.at {
+        return false
+    }
+    out->append(b[from.at..<(from.at + len)])
+    from.at += len
+    return true
+}
+
+fn (g: mut Glyphs)->copy_box(b: []u8, from: mut Cursor, out: mut List<u8>) {
+    g.left_edges->push(sfnt::be16s(b, from.at))
+    for _ in 0..<4 {
+        put_short(mut out, from->short(b))
+    }
+}
+
+fn (g: mut Glyphs)->measure_box(steps: []Step, out: mut List<u8>) {
+    var x: i32 = 0
+    var y: i32 = 0
+    var x_min: i32 = i32.MAX
+    var y_min: i32 = i32.MAX
+    var x_max: i32 = i32.MIN
+    var y_max: i32 = i32.MIN
+    for s in steps {
+        x += s.dx
+        y += s.dy
+        x_min = math::min(x_min, x)
+        y_min = math::min(y_min, y)
+        x_max = math::max(x_max, x)
+        y_max = math::max(y_max, y)
+    }
+    g.left_edges->push(x_min)
+    put_short(mut out, u32.wrap(x_min) & 0xFFFF)
+    put_short(mut out, u32.wrap(y_min) & 0xFFFF)
+    put_short(mut out, u32.wrap(x_max) & 0xFFFF)
+    put_short(mut out, u32.wrap(y_max) & 0xFFFF)
+}
+
+// A glyph made of others is stored as in `glyf`, but for its instructions.
+fn copy_composite(b: []u8, streams: mut List<Cursor>, out: mut List<u8>) bool {
+    var has_code: bool = false
+    for {
+        let flags: u32 = streams[4]->short(b)
+        put_short(mut out, flags)
+        // The glyph, two offsets and up to four numbers of the matrix.
+        var len: usize = 4
+        if (flags & 1) != 0 {
+            len += 2
+        }
+        if (flags & 8) != 0 {
+            len += 2
+        } else if (flags & 0x40) != 0 {
+            len += 4
+        } else if (flags & 0x80) != 0 {
+            len += 8
+        }
+        if (flags & 0x100) != 0 {
+            has_code = true
+        }
+        if !copy_bytes(b, mut streams[4], len, mut out) {
+            return false
+        }
+        if (flags & 0x20) == 0 {
+            break
+        }
+    }
+    if !has_code {
+        return true
+    }
+    let code_len: u32 = streams[3]->packed_short(b)
+    put_short(mut out, code_len)
+    return copy_bytes(b, mut streams[6], usize(code_len), mut out)
+}
+
+fn write_points(steps: []Step, overlap: bool, out: mut List<u8>) {
+    var flags = List<u8>.new()
+    var last: i32 = -1
+    var repeats: u32 = 0
+    var first: bool = true
+    for s in steps {
+        var flag: i32 = 0
+        if s.on {
+            flag |= 1
+        }
+        if first && overlap {
+            flag |= 0x40
+        }
+        first = false
+        if s.dx == 0 {
+            flag |= 0x10
+        } else if s.dx > -256 && s.dx < 256 {
+            flag |= 2
+            if s.dx > 0 {
+                flag |= 0x10
+            }
+        }
+        if s.dy == 0 {
+            flag |= 0x20
+        } else if s.dy > -256 && s.dy < 256 {
+            flag |= 4
+            if s.dy > 0 {
+                flag |= 0x20
+            }
+        }
+        if flag == last && repeats < 255 {
+            if repeats == 0 {
+                flags[flags.len() - 1] |= 8
+                flags->push(1)
+            } else {
+                flags[flags.len() - 1] += 1
+            }
+            repeats += 1
+        } else {
+            flags->push(u8(flag))
+            last = flag
+            repeats = 0
+        }
+    }
+    out->append(own flags)
+    for s in steps {
+        put_distance(s.dx, mut out)
+    }
+    for s in steps {
+        put_distance(s.dy, mut out)
+    }
+}
+
+fn put_distance(d: i32, out: mut List<u8>) {
+    if d == 0 {
+        return
+    }
+    if d > -256 && d < 256 {
+        if d < 0 {
+            out->push(u8(-d))
+        } else {
+            out->push(u8(d))
+        }
+        return
+    }
+    put_short(mut out, u32.wrap(d) & 0xFFFF)
+}
+
+// `hmtx` without the left bearings that are the left edges of the glyphs' boxes.
+fn rebuild_hmtx(b: []u8, metrics: usize, left_edges: []i32, out: mut List<u8>) bool {
+    let glyph_count: usize = left_edges.len()
+    var c = Cursor{ at: 1, end: b.len(), failed: b.len() == 0 }
+    if metrics == 0 || metrics > glyph_count || c.failed {
+        return false
+    }
+    let flags: u8 = b[0]
+    let own_bearings: bool = (flags & 1) == 0
+    let own_rest: bool = (flags & 2) == 0
+    var widths = List<u32>.new()
+    for _ in 0..<metrics {
+        widths->push(c->short(b))
+    }
+    for i in 0..<glyph_count {
+        var bearing: u32 = u32.wrap(left_edges[i]) & 0xFFFF
+        if (i < metrics && own_bearings) || (i >= metrics && own_rest) {
+            bearing = c->short(b)
+        }
+        if i < metrics {
+            put_short(mut out, widths[i])
+        }
+        put_short(mut out, bearing)
+    }
+    return !c.failed
+}

@@ -1,0 +1,91 @@
+// What stands around media elements in Chromium: sinks, sessions, remote playback, picture in picture, callbacks of frames, streams.
+// The classes of `any` members are in lib/media_session.js and lib/media_streams.js.
+
+callback MediaFrameCallback = undefined (DOMHighResTimeStamp now, any metadata);
+
+partial interface HTMLMediaElement {
+  readonly attribute DOMString sinkId;
+  Promise<undefined> setSinkId(DOMString sinkId);
+  readonly attribute any remote;
+  [Reflect] attribute boolean disableRemotePlayback;
+  [SameObject, PutForwards=value] readonly attribute DOMTokenList controlsList;
+  readonly attribute unsigned long webkitAudioDecodedByteCount;
+  readonly attribute unsigned long webkitVideoDecodedByteCount;
+  readonly attribute any mediaKeys;
+  Promise<undefined> setMediaKeys(any mediaKeys);
+  any captureStream();
+  attribute EventHandler onencrypted;
+  attribute EventHandler onwaitingforkey;
+};
+
+partial interface HTMLVideoElement {
+  readonly attribute unsigned long webkitDecodedFrameCount;
+  readonly attribute unsigned long webkitDroppedFrameCount;
+  any getVideoPlaybackQuality();
+  Promise<any> requestPictureInPicture();
+  attribute EventHandler onenterpictureinpicture;
+  attribute EventHandler onleavepictureinpicture;
+  [Reflect] attribute boolean disablePictureInPicture;
+  unsigned long requestVideoFrameCallback(MediaFrameCallback callback);
+  undefined cancelVideoFrameCallback(unsigned long handle);
+};
+
+partial interface HTMLCanvasElement {
+  any captureStream(optional double frameRequestRate);
+};
+
+partial interface Document {
+  readonly attribute boolean pictureInPictureEnabled;
+  readonly attribute Element? pictureInPictureElement;
+  Promise<undefined> exitPictureInPicture();
+};
+
+partial interface Navigator {
+  readonly attribute any mediaSession;
+  readonly attribute any mediaDevices;
+  readonly attribute any mediaCapabilities;
+};
+
+partial interface SVGImageElement {
+  [ReflectSetter] attribute DOMString decoding;
+  Promise<undefined> decode();
+};
+
+// What Chromium still has of SVG 1.1.
+partial interface SVGGraphicsElement {
+  readonly attribute SVGElement? nearestViewportElement;
+  readonly attribute SVGElement? farthestViewportElement;
+};
+
+partial interface SVGSVGElement {
+  const unsigned short SVG_ZOOMANDPAN_UNKNOWN = 0;
+  const unsigned short SVG_ZOOMANDPAN_DISABLE = 1;
+  const unsigned short SVG_ZOOMANDPAN_MAGNIFY = 2;
+  attribute unsigned short zoomAndPan;
+};
+
+partial interface SVGViewElement {
+  const unsigned short SVG_ZOOMANDPAN_UNKNOWN = 0;
+  const unsigned short SVG_ZOOMANDPAN_DISABLE = 1;
+  const unsigned short SVG_ZOOMANDPAN_MAGNIFY = 2;
+  attribute unsigned short zoomAndPan;
+};
+
+// The names of the Fullscreen API from before it was a standard.
+partial interface Element {
+  undefined webkitRequestFullscreen(optional FullscreenOptions options = {});
+  undefined webkitRequestFullScreen(optional FullscreenOptions options = {});
+  attribute EventHandler onwebkitfullscreenchange;
+  attribute EventHandler onwebkitfullscreenerror;
+};
+
+partial interface Document {
+  readonly attribute boolean webkitIsFullScreen;
+  readonly attribute Element? webkitCurrentFullScreenElement;
+  readonly attribute boolean webkitFullscreenEnabled;
+  readonly attribute Element? webkitFullscreenElement;
+  undefined webkitCancelFullScreen();
+  undefined webkitExitFullscreen();
+  attribute EventHandler onwebkitfullscreenchange;
+  attribute EventHandler onwebkitfullscreenerror;
+};

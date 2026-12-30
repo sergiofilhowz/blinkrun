@@ -1,0 +1,37 @@
+import std::testing
+
+const TRIES: String = """
+    (() => {
+        const out = [], put = (v) => { try { document.domain = v; out.push(document.domain) } catch (e) { out.push(e.message.split('Document\\': ').pop()) } };
+        ['', 'test', 'platform.test', 'WEB-platform.test', 'www1.web-platform.test', 'web-platform.test:80'].forEach(put);
+        return out.join('|') + '|' + originAgentCluster;
+    })()
+    """
+
+test "document.domain takes a part of the host, for pages that aren't secure" {
+    var s = Stage.at("http://www1.web-platform.test/")
+    testing::expect(
+        s->evaluate(TRIES)
+        == "'' is an empty domain.|'test' is a top-level domain.|'platform.test' is not a suffix of 'www1.web-platform.test'.|web-platform.test|www1.web-platform.test|'web-platform.test:80' could not be parsed properly.|false",
+    )
+    var safe = Stage.at("https://www1.web-platform.test/")
+    testing::expect(
+        safe
+        ->evaluate(TRIES)
+        .ends_with(
+            "|www1.web-platform.test|www1.web-platform.test|'web-platform.test:80' could not be parsed properly.|true",
+        ),
+    )
+}
+
+test "who wrote document.domain is apart from who didn't" {
+    var s = Stage.at("http://www1.web-platform.test/")
+    var other = Stage.at("http://web-platform.test/")
+    testing::expect(!s.tab.page.is_open_to(other.tab.page))
+    s->evaluate("document.domain = 'web-platform.test'")
+    testing::expect(!s.tab.page.is_open_to(other.tab.page))
+    other->evaluate("document.domain = 'web-platform.test'")
+    testing::expect(s.tab.page.is_open_to(other.tab.page))
+    let same = Stage.at("http://web-platform.test/")
+    testing::expect(!other.tab.page.is_open_to(same.tab.page))
+}

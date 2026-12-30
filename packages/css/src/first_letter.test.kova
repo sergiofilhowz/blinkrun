@@ -1,0 +1,83 @@
+import dom
+import std::testing
+
+// The colour, the weight and the size of the `::first-letter` of `<div id=a>` with this in it.
+fn letter_of(html: String, css: String) String {
+    let rules = "#a::first-letter{font-size:2em;width:9px;display:block} b{color:red} i{color:blue}"
+    let p: StyledPage = styled("<style>${rules} ${css}</style><div id=a>${html}</div>")
+    var node: dom::NodeId = p.d.next_in_tree(p.e.document, p.e.document)
+    for p.d.attribute(node, ID) != "a" {
+        node = p.d.next_in_tree(node, p.e.document)
+    }
+    let s: Style = p.e.styles[usize(p.e.pseudo_id(node, PseudoElement.FirstLetter))]
+    testing::expect(s.width == Length.Auto && s.display == Display.Inline)
+    let color: String
+    if s.color.r > 0.5 {
+        color = "red"
+    } else if s.color.b > 0.5 {
+        color = "blue"
+    } else if s.color.g > 0.4 {
+        color = "green"
+    } else {
+        color = "black"
+    }
+    return "${color} ${i32(s.font_weight)} ${i32(s.font_size)}"
+}
+
+test "a first letter inherits from the element whose text it is in" {
+    let cases: [40][2]String = [
+        ["Text", "black 400 32"],
+        ["<b>x</b>", "red 700 32"],
+        [" \n <b> x</b>", "red 700 32"],
+        ["a<b>x</b>", "black 400 32"],
+        ["<b></b><i>x</i>", "blue 400 32"],
+        ["<b>&nbsp;</b><i>x</i>", "blue 400 32"],
+        ["<b>(</b><i>x</i>", "red 700 32"],
+        ["<b>(</b><i> x</i>", "black 400 32"],
+        ["<b>(</b>", "black 400 32"],
+        ["<b>( </b><i>x</i>", "black 400 32"],
+        ["<i style='float:left'>f</i><b>x</b>", "red 700 32"],
+        ["<i style='position:absolute'>f</i><b>x</b>", "red 700 32"],
+        ["<i style='display:none'>f</i><b>x</b>", "red 700 32"],
+        ["<i style='display:contents'>f</i><b>x</b>", "blue 400 32"],
+        ["<i style='display:contents'><p>f</p></i>", "blue 400 32"],
+        ["<i><p>f</p></i>", "black 400 32"],
+        ["<i style='display:inline-block'>f</i><b>x</b>", "black 400 32"],
+        ["<img><b>x</b>", "black 400 32"],
+        ["<br><b>x</b>", "black 400 32"],
+        ["<audio controls></audio><b>x</b>", "black 400 32"],
+        ["<audio></audio><b>x</b>", "red 700 32"],
+        ["<p><b>x</b></p>", "red 700 32"],
+        ["<p></p><b>x</b>", "black 400 32"],
+        ["<p><i></i></p><p><b>x</b></p>", "black 400 32"],
+        ["<p class=l><b>x</b></p>", "black 400 32"],
+        ["<table><td><b>x</b></table>", "black 400 32"],
+        ["<ul><li><b>x</b></ul>", "red 700 32"],
+        ["<fieldset><b>x</b><legend><i>y</i></legend></fieldset>", "blue 400 32"],
+        ["<details open><b>x</b><summary><i>s</i></summary></details>", "blue 400 32"],
+        ["<details open><b>x</b></details>", "black 400 32"],
+        ["<b style='-webkit-text-security:disc'>x</b>", "black 400 32"],
+        ["<p style='content-visibility:hidden'><b>x</b></p>", "black 400 32"],
+        ["<q>x</q>", "green 400 32"],
+        ["<s>x</s>", "green 400 32"],
+        ["<u>x</u>", "black 400 32"],
+        ["<em>x</em>", "red 700 32"],
+        ["<div style='white-space:pre'> <b>x</b></div>", "red 700 32"],
+        ["<div style='white-space:pre'> \n<b>x</b></div>", "black 400 32"],
+        ["<b><i style='font-size:20px'>x</i></b>", "blue 700 40"],
+        ["<!-- c --><b>x</b>", "red 700 32"],
+    ]
+    let css = ".l::first-letter{color:green} q::before,s::before{color:green;content:open-quote} u::before{content:'';display:block;color:red} em{color:red;font-weight:bold} em::before{content:counter(a)}"
+    for one in cases {
+        testing::expect(letter_of(one[0], css) == one[1])
+    }
+}
+
+test "a first letter in a first line" {
+    let line = "#a::first-line{color:green;font-weight:200;margin-left:3px}"
+    testing::expect(letter_of("x", line) == "green 200 32")
+    testing::expect(letter_of("<b>x</b>", line) == "red 400 32")
+    testing::expect(letter_of("<p>x</p>", line) == "green 200 32")
+    testing::expect(letter_of("<p>x</p>", "${line} p::first-line{color:blue}") == "blue 400 32")
+    testing::expect(letter_of("x", "body::first-line{color:green}") == "green 400 32")
+}

@@ -1,0 +1,379 @@
+// Text in one of the old encodings: what the query of a link and a plain form send from a document
+// that isn't in UTF-8. What the encoding has no place for becomes `&#N;`, as the page's user would
+// have typed it into markup.
+
+import std::math
+
+// The encoding a document writes in: UTF-16 is only read, and what is replaced not even that.
+pub fn output_encoding(encoding: Encoding) Encoding {
+    if encoding == UTF_16LE || encoding == UTF_16BE || encoding == REPLACEMENT {
+        return UTF_8
+    }
+    return encoding
+}
+
+// `in_query`: `&#N;` comes percent-encoded, because it would end the field of an address.
+pub fn encode(encoding: Encoding, text: String, in_query: bool) List<u8> {
+    let to: Encoding = output_encoding(encoding)
+    var out = List<u8>.new()
+    if to == UTF_8 {
+        out->append(text.bytes())
+        return out
+    }
+    var mode: u8 = MODE_ASCII
+    let bytes: []u8 = text.bytes()
+    var at: usize = 0
+    for at < bytes.len() {
+        let step: Step = whole_point(bytes[at..])
+        at += step.used
+        let done: bool
+        if to == ISO_2022_JP {
+            done = push_jis(mut out, mut mode, step.point)
+        } else {
+            done = push_encoded(mut out, to, step.point)
+        }
+        if !done {
+            if to == ISO_2022_JP && mode == MODE_KANJI {
+                switch_mode(mut out, mut mode, MODE_ASCII)
+            }
+            var shown: u32 = step.point
+            if to == ISO_2022_JP && (shown == 0x0E || shown == 0x0F || shown == 0x1B) {
+                shown = 0xFFFD
+            }
+            if in_query {
+                out->append("%26%23${shown}%3B".bytes())
+            } else {
+                out->append("&#${shown};".bytes())
+            }
+        }
+    }
+    switch_mode(mut out, mut mode, MODE_ASCII)
+    return out
+}
+
+// The next character; half of a surrogate pair is U+FFFD.
+fn whole_point(rest: []u8) Step {
+    if rest.len() >= 3 && rest[0] == 0xED && rest[1] >= 0xA0 {
+        return Step{ used: 3, point: 0xFFFD }
+    }
+    let step: Step = utf8_step(rest)
+    if step.point >= WRONG {
+        return Step{ used: math::max(step.used, 1), point: 0xFFFD }
+    }
+    return step
+}
+
+fn push_encoded(out: mut List<u8>, encoding: Encoding, point: u32) bool {
+    if point < 0x80 {
+        out->push(u8(point))
+        return true
+    }
+    match encoding {
+        X_USER_DEFINED => {
+            if point < 0xF780 || point > 0xF7FF {
+                return false
+            }
+            out->push(u8(point - 0xF700))
+            return true
+        }
+        EUC_JP => return push_euc_jp(mut out, point)
+        SHIFT_JIS => return push_shift_jis(mut out, point)
+        EUC_KR => {
+            let pointer: ?usize = first_place(KOREAN, point)
+            if pointer == null {
+                return false
+            }
+            out->push(u8(pointer / 190 + 0x81))
+            out->push(u8(pointer % 190 + 0x41))
+            return true
+        }
+        BIG_5 => return push_big5(mut out, point)
+        GBK, GB_18030 => return push_chinese(mut out, point, encoding == GB_18030)
+        _ => {
+            let first: usize = usize(encoding - FIRST_SINGLE) * 128
+            let place: ?usize = first_place(SINGLE[first..<(first + 128)], point)
+            if place == null {
+                return false
+            }
+            out->push(u8(place + 0x80))
+            return true
+        }
+    }
+}
+
+fn first_place(table: []u16, point: u32) ?usize {
+    if point >= 0x10000 {
+        return null
+    }
+    return table.index_of(u16(point))
+}
+
+// Rows behind the 94th are only in Shift_JIS.
+const ROWS_0208: usize = 8836
+
+fn push_euc_jp(out: mut List<u8>, point: u32) bool {
+    match point {
+        0xA5 => {
+            out->push(0x5C)
+            return true
+        }
+        0x203E => {
+            out->push(0x7E)
+            return true
+        }
+        _ => {}
+    }
+    if point >= 0xFF61 && point <= 0xFF9F {
+        out->push(0x8E)
+        out->push(u8(point - 0xFF61 + 0xA1))
+        return true
+    }
+    let pointer: ?usize = first_place(JIS_0208[..<ROWS_0208], wide_minus(point))
+    if pointer == null {
+        return false
+    }
+    out->push(u8(pointer / 94 + 0xA1))
+    out->push(u8(pointer % 94 + 0xA1))
+    return true
+}
+
+// The minus sign is read from the wide hyphen's place.
+fn wide_minus(point: u32) u32 {
+    if point == 0x2212 {
+        return 0xFF0D
+    }
+    return point
+}
+
+fn push_shift_jis(out: mut List<u8>, point: u32) bool {
+    match point {
+        0x80 => {
+            out->push(0x80)
+            return true
+        }
+        0xA5 => {
+            out->push(0x5C)
+            return true
+        }
+        0x203E => {
+            out->push(0x7E)
+            return true
+        }
+        _ => {}
+    }
+    if point >= 0xFF61 && point <= 0xFF9F {
+        out->push(u8(point - 0xFF61 + 0xA1))
+        return true
+    }
+    // The rows from 8272 to 8835 say again what others say.
+    let wanted: u32 = wide_minus(point)
+    var pointer: ?usize = first_place(JIS_0208[..<8272], wanted)
+    if pointer == null {
+        let later: ?usize = first_place(JIS_0208[ROWS_0208..], wanted)
+        if later == null {
+            return false
+        }
+        pointer = later + ROWS_0208
+    }
+    let place: usize = pointer
+    let lead: usize = place / 188
+    let trail: usize = place % 188
+    if lead < 0x1F {
+        out->push(u8(lead + 0x81))
+    } else {
+        out->push(u8(lead + 0xC1))
+    }
+    if trail < 0x3F {
+        out->push(u8(trail + 0x40))
+    } else {
+        out->push(u8(trail + 0x41))
+    }
+    return true
+}
+
+// Places before this one belong to Hong Kong's additions, which are only read.
+const BIG5_FIRST: usize = 5024
+
+fn push_big5(out: mut List<u8>, point: u32) bool {
+    var pointer: ?usize = null
+    let from: []u32 = BIG5[BIG5_FIRST..]
+    match point {
+        // These stand there twice, and the second place is meant.
+        0x2550, 0x255E, 0x2561, 0x256A, 0x5341, 0x5345 => {
+            for i, it in from {
+                if it == point {
+                    pointer = i
+                }
+            }
+        }
+        _ => pointer = from.index_of(point)
+    }
+    if pointer == null || point <= 4 {
+        return false
+    }
+    let place: usize = pointer + BIG5_FIRST
+    let trail: usize = place % 157
+    out->push(u8(place / 157 + 0x81))
+    if trail < 0x3F {
+        out->push(u8(trail + 0x40))
+    } else {
+        out->push(u8(trail + 0x62))
+    }
+    return true
+}
+
+fn push_chinese(out: mut List<u8>, point: u32, long: bool) bool {
+    if point == 0xE5E5 {
+        return false
+    }
+    if !long && point == 0x20AC {
+        out->push(0x80)
+        return true
+    }
+    let pointer: ?usize = first_place(CHINESE, point)
+    if pointer != null {
+        let trail: usize = pointer % 190
+        out->push(u8(pointer / 190 + 0x81))
+        if trail < 0x3F {
+            out->push(u8(trail + 0x40))
+        } else {
+            out->push(u8(trail + 0x41))
+        }
+        return true
+    }
+    if !long {
+        return false
+    }
+    let place: u32
+    if point >= 0x10000 {
+        place = point - 0x10000 + 189000
+    } else {
+        var found: usize = 0
+        for i, first in RANGE_POINTS {
+            if u32(first) <= point && u32(first) >= u32(RANGE_POINTS[found]) {
+                found = i
+            }
+        }
+        place = u32(RANGE_POINTERS[found]) + point - u32(RANGE_POINTS[found])
+    }
+    out->push(u8(place / 12600 + 0x81))
+    out->push(u8(place % 12600 / 1260 + 0x30))
+    out->push(u8(place % 1260 / 10 + 0x81))
+    out->push(u8(place % 10 + 0x30))
+    return true
+}
+
+// ---- ISO-2022-JP ------------------------------------------------------------------------------------
+
+// The wide katakana for the narrow ones from U+FF61 on, which this encoding has no place for.
+const WIDE_KATAKANA: [63]u16 = [
+    0x3002,
+    0x300C,
+    0x300D,
+    0x3001,
+    0x30FB,
+    0x30F2,
+    0x30A1,
+    0x30A3,
+    0x30A5,
+    0x30A7,
+    0x30A9,
+    0x30E3,
+    0x30E5,
+    0x30E7,
+    0x30C3,
+    0x30FC,
+    0x30A2,
+    0x30A4,
+    0x30A6,
+    0x30A8,
+    0x30AA,
+    0x30AB,
+    0x30AD,
+    0x30AF,
+    0x30B1,
+    0x30B3,
+    0x30B5,
+    0x30B7,
+    0x30B9,
+    0x30BB,
+    0x30BD,
+    0x30BF,
+    0x30C1,
+    0x30C4,
+    0x30C6,
+    0x30C8,
+    0x30CA,
+    0x30CB,
+    0x30CC,
+    0x30CD,
+    0x30CE,
+    0x30CF,
+    0x30D2,
+    0x30D5,
+    0x30D8,
+    0x30DB,
+    0x30DE,
+    0x30DF,
+    0x30E0,
+    0x30E1,
+    0x30E2,
+    0x30E4,
+    0x30E6,
+    0x30E8,
+    0x30E9,
+    0x30EA,
+    0x30EB,
+    0x30EC,
+    0x30ED,
+    0x30EF,
+    0x30F3,
+    0x309B,
+    0x309C,
+]
+
+fn switch_mode(out: mut List<u8>, mode: mut u8, to: u8) {
+    if mode == to {
+        return
+    }
+    mode.* = to
+    match to {
+        MODE_ASCII => out->append("\u{1b}(B".bytes())
+        MODE_ROMAN => out->append("\u{1b}(J".bytes())
+        _ => out->append("\u{1b}$B".bytes())
+    }
+}
+
+fn push_jis(out: mut List<u8>, mode: mut u8, point: u32) bool {
+    if point == 0x0E || point == 0x0F || point == 0x1B {
+        return false
+    }
+    if point < 0x80 {
+        if mode != MODE_ROMAN || point == 0x5C || point == 0x7E {
+            switch_mode(mut out, mut mode, MODE_ASCII)
+        }
+        out->push(u8(point))
+        return true
+    }
+    if point == 0xA5 || point == 0x203E {
+        switch_mode(mut out, mut mode, MODE_ROMAN)
+        if point == 0xA5 {
+            out->push(0x5C)
+        } else {
+            out->push(0x7E)
+        }
+        return true
+    }
+    var wanted: u32 = wide_minus(point)
+    if wanted >= 0xFF61 && wanted <= 0xFF9F {
+        wanted = u32(WIDE_KATAKANA[usize(wanted - 0xFF61)])
+    }
+    let pointer: ?usize = first_place(JIS_0208[..<ROWS_0208], wanted)
+    if pointer == null {
+        return false
+    }
+    switch_mode(mut out, mut mode, MODE_KANJI)
+    out->push(u8(pointer / 94 + 0x21))
+    out->push(u8(pointer % 94 + 0x21))
+    return true
+}

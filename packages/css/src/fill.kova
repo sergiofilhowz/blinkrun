@@ -1,0 +1,197 @@
+// Computed values into the fields of `Style`. Lengths of fields have the element's zoom applied,
+// values don't.
+
+fn (t: mut StyleTables)->length_of(v: Value) Length {
+    match v {
+        Value.Keyword => {
+            match v.id {
+                KW_MIN_CONTENT, KW_WEBKIT_MIN_CONTENT, KW_MIN_INTRINSIC => return Length.MinContent
+                KW_MAX_CONTENT, KW_WEBKIT_MAX_CONTENT, KW_INTRINSIC => return Length.MaxContent
+                KW_FIT_CONTENT, KW_WEBKIT_FIT_CONTENT => return Length.FitContent{ limit: f32.INF }
+                KW_STRETCH, KW_WEBKIT_FILL_AVAILABLE => return Length.Stretch
+                KW_NONE, KW_NORMAL, KW_FROM_FONT, KW_CONTENT => return Length.None
+                _ => return Length.Auto
+            }
+        }
+        Value.Number => return Length.Px{ v: narrow(v.v) }
+        Value.Percent => return Length.Percent{ v: narrow(v.v) }
+        Value.Dimension => return Length.Px{ v: narrow(v.v) * t.zoom }
+        Value.Function => {
+            if v.name == KW_FIT_CONTENT {
+                match t.values.of(v.list)[0] {
+                    Value.Dimension => {
+                        return Length.FitContent{
+                            limit: narrow(t.values.of(v.list)[0].amount()) * t.zoom,
+                        }
+                    }
+                    _ => return Length.FitContent{ limit: f32.INF }
+                }
+            }
+            if v.is_math() {
+                return t->calc_of(v)
+            }
+            return Length.Auto
+        }
+        _ => return Length.Auto
+    }
+}
+
+fn (t: mut StyleTables)->calc_of(v: Value) Length {
+    var nodes = List<CalcNode>.new()
+    var simple = Calc{ px: 0.0, percent: 0.0, nodes: List<CalcNode>.new() }
+    var has_percent = false
+    if t.simple_sum(mut simple, mut has_percent, v) {
+        if !has_percent {
+            return Length.Px{ v: simple.px }
+        }
+        return Length.Calc{ id: intern_in(mut t.calcs, own simple) }
+    }
+    t.add_nodes(mut nodes, v)
+    let calc = Calc{ px: 0.0, percent: 0.0, nodes: own nodes }
+    return Length.Calc{ id: intern_in(mut t.calcs, own calc) }
+}
+
+// `10px + 50%`: true when the value is no more than that. A percentage of 0 is one: layout asks
+// whether there is any.
+fn (t: StyleTables).simple_sum(sum: mut Calc, has_percent: mut bool, v: Value) bool {
+    match v {
+        Value.Dimension => {
+            sum.px += narrow(v.v) * t.zoom
+            return true
+        }
+        Value.Percent => {
+            sum.percent += narrow(v.v)
+            has_percent.* = true
+            return true
+        }
+        Value.Function => {
+            if v.name != KW_CALC && v.name != KW_CALC_SUM {
+                return false
+            }
+            for item in t.values.of(v.list) {
+                if !t.simple_sum(mut sum, mut has_percent, item) {
+                    return false
+                }
+            }
+            return true
+        }
+        _ => return false
+    }
+}
+
+fn (t: StyleTables).add_nodes(nodes: mut List<CalcNode>, v: Value) {
+    match v {
+        Value.Number => nodes->push(CalcNode.Number{ v: narrow(v.v) })
+        Value.Percent => nodes->push(CalcNode.Percent{ v: narrow(v.v) })
+        Value.Dimension => nodes->push(CalcNode.Px{ v: narrow(v.v) * t.zoom })
+        Value.Function => {
+            let items: []Value = t.values.of(v.list)
+            var count: u32 = 0
+            var strategy: u16 = KW_NEAREST
+            for i, item in items {
+                match item {
+                    Value.Keyword => {
+                        if v.name == KW_CLAMP {
+                            // A side without a limit
+                            let limit: f32
+                            if i == 0 {
+                                limit = -f32.INF
+                            } else {
+                                limit = f32.INF
+                            }
+                            nodes->push(CalcNode.Px{ v: limit })
+                            count += 1
+                        } else {
+                            strategy = item.id
+                        }
+                    }
+                    _ => {
+                        t.add_nodes(mut nodes, item)
+                        count += 1
+                    }
+                }
+            }
+            match v.name {
+                KW_CALC_SUM => nodes->push(CalcNode.Sum{ count: count })
+                KW_CALC_PRODUCT => nodes->push(CalcNode.Product{ count: count })
+                KW_CALC_NEGATE => nodes->push(CalcNode.Negate)
+                KW_CALC_INVERT => nodes->push(CalcNode.Invert)
+                KW_MIN => nodes->push(CalcNode.Min{ count: count })
+                KW_MAX => nodes->push(CalcNode.Max{ count: count })
+                KW_HYPOT => nodes->push(CalcNode.Hypot{ count: count })
+                KW_CLAMP => nodes->push(CalcNode.Clamp)
+                KW_ABS => nodes->push(CalcNode.Abs)
+                KW_SIGN => nodes->push(CalcNode.Sign)
+                KW_MOD => nodes->push(CalcNode.Mod)
+                KW_REM => nodes->push(CalcNode.Rem)
+                KW_ROUND => {
+                    if count == 1 {
+                        nodes->push(CalcNode.Number{ v: 1.0 })
+                    }
+                    match strategy {
+                        KW_UP => nodes->push(CalcNode.RoundUp)
+                        KW_DOWN => nodes->push(CalcNode.RoundDown)
+                        KW_TO_ZERO => nodes->push(CalcNode.RoundToZero)
+                        _ => nodes->push(CalcNode.RoundNearest)
+                    }
+                }
+                _ => {}
+            }
+        }
+        _ => nodes->push(CalcNode.Px{ v: 0.0 })
+    }
+}
+
+fn align_of(id: u16) Align {
+    match id {
+        KW_AUTO => return Align.Auto
+        KW_START => return Align.Start
+        KW_END => return Align.End
+        KW_CENTER => return Align.Center
+        KW_STRETCH => return Align.Stretch
+        KW_BASELINE => return Align.Baseline
+        KW_FLEX_START => return Align.FlexStart
+        KW_FLEX_END => return Align.FlexEnd
+        KW_SELF_START => return Align.SelfStart
+        KW_SELF_END => return Align.SelfEnd
+        KW_LEFT => return Align.Left
+        KW_RIGHT => return Align.Right
+        KW_SPACE_BETWEEN => return Align.SpaceBetween
+        KW_SPACE_AROUND => return Align.SpaceAround
+        KW_SPACE_EVENLY => return Align.SpaceEvenly
+        KW_ANCHOR_CENTER => return Align.AnchorCenter
+        KW_LEGACY => return Align.Legacy
+        _ => return Align.Normal
+    }
+}
+
+fn (t: StyleTables).is_unsafe(v: Value) bool {
+    match v {
+        Value.List => return t.values.of(v.id)[0].is_keyword(KW_UNSAFE)
+        _ => return false
+    }
+}
+
+fn (s: mut Style)->note_unsafe(bit: u8, is_unsafe: bool) {
+    if is_unsafe {
+        s.unsafe_alignment |= bit
+    } else {
+        s.unsafe_alignment &= ~bit
+    }
+}
+
+fn (t: StyleTables).alignment_of(v: Value) Alignment {
+    match v {
+        Value.Keyword => return Alignment{ align: align_of(v.id), safe: false }
+        Value.List => {
+            let items: []Value = t.values.of(v.id)
+            match items[0].keyword() {
+                KW_LAST => return Alignment{ align: Align.LastBaseline, safe: false }
+                KW_LEGACY => return Alignment{ align: align_of(items[1].keyword()), safe: false }
+                KW_SAFE => return Alignment{ align: align_of(items[1].keyword()), safe: true }
+                _ => return Alignment{ align: align_of(items[1].keyword()), safe: false }
+            }
+        }
+        _ => return Alignment{ align: Align.Normal, safe: false }
+    }
+}

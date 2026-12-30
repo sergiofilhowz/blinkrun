@@ -1,0 +1,337 @@
+import css
+
+// Places as the commands for formats name them: at a text, at a `br` or a thing (0 before it, 1
+// behind it), or in an element that has nothing on that side of the place. The node of such a place
+// is what a format begins or ends with.
+
+// Whether a node is one of those that a place is at rather than in.
+fn (p: Page).is_point(node: u32) bool {
+    if !p.dom.is_element(node) {
+        return false
+    }
+    return p.is_thing(node) || p.dom.is_html(node, TAG_BR) || p.is_island(node)
+}
+
+// Whether a node is a part of an editor that can't be edited.
+fn (p: Page).is_island(node: u32) bool {
+    return !p.is_editable(node) && p.is_editable(p.dom.node(node).parent)
+}
+
+// The same place among the children of a node.
+fn (p: Page).in_tree(at: Position) Position {
+    if !p.is_point(at.node) {
+        return at
+    }
+    if at.offset == 0 {
+        return p.before_node(at.node)
+    }
+    return p.after_node(at.node)
+}
+
+fn (p: Page).order_of(a: Position, b: Position) i32 {
+    return p.compare_places(p.in_tree(a), p.in_tree(b))
+}
+
+// The place right before what follows in the paragraph: `MostForwardCaretPosition`.
+fn (p: Page).before_next(place: Position, root: u32) Position {
+    let at: Position = p.in_tree(place)
+    let line: Passage = p.passage_at(at, root)
+    let found: Position = p.place_starting(line, p.offset_within(line, at))
+    if p.dom.is_text(found.node) {
+        return found
+    }
+    let next: u32 = p.dom.child_at(found.node, found.offset)
+    if next != 0 && p.is_point(next) {
+        return Position{ node: next, offset: 0 }
+    }
+    if next == 0 && found.offset > 0 {
+        let last: u32 = p.dom.child_at(found.node, found.offset - 1)
+        if p.is_point(last) {
+            return Position{ node: last, offset: 1 }
+        }
+    }
+    return found
+}
+
+// The place right behind what stands before it in the paragraph: `MostBackwardCaretPosition`.
+fn (p: Page).behind_last(place: Position, root: u32) Position {
+    let at: Position = p.in_tree(place)
+    let line: Passage = p.passage_at(at, root)
+    let found: Position = p.place_ending(line, p.offset_within(line, at))
+    if p.dom.is_text(found.node) || found.offset == 0 {
+        return found
+    }
+    let last: u32 = p.dom.child_at(found.node, found.offset - 1)
+    if p.is_point(last) {
+        return Position{ node: last, offset: 1 }
+    }
+    return found
+}
+
+// What a command for formats works on.
+struct Seen {
+    // The host of the selection's anchor, the document outside of one: what is selected beyond it
+    // doesn't count.
+    root: u32,
+    // As near as can be to what is selected. Empty where nothing that shows is, then it is where a
+    // caret would be.
+    range: PlaceRange,
+    // Where the selection begins in the tree: what a look waits at.
+    at: Position,
+    // The part that can't be edited that the selection ends in; 0 for none.
+    island: u32 = 0,
+}
+
+// Null without a selection in the page.
+fn (p: Page).seen_range() ?Seen {
+    let it: ?Chosen = p.chosen()
+    if it == null || p.is_text_field(it.anchor.node) {
+        return null
+    }
+    let host: u32 = p.editing_host(it.anchor.node)
+    let root: u32
+    if host == 0 {
+        // Only to tell of it.
+        root = p.document
+    } else {
+        root = host
+    }
+    let island: u32 = p.island_around(it.focus.node, root)
+    let ends: PlaceRange = p.in_order(it.anchor, p.kept_within(it.focus, it.anchor, island, root))
+    let start: Position = p.seen_place(ends.start, root)
+    let end: Position = p.seen_place(ends.end, root)
+    let at: Position = p.in_order(it.anchor, it.focus).start
+    if start == end || p.compare_places(start, end) >= 0 {
+        return Seen{ root: root, range: PlaceRange{ start: start, end: start }, at: at, .. }
+    }
+    let range: PlaceRange = p.fitted(PlaceRange{ start: start, end: end }, root)
+    return Seen{ root: root, range: range, at: at, island: island }
+}
+
+fn (p: Page).seen_place(place: Position, root: u32) Position {
+    return p.table_edge(place) ?? p.nearest_caret(place, root)
+}
+
+fn (p: Page).is_table_box(node: u32) bool {
+    if !p.dom.is_element(node) {
+        return false
+    }
+    let display: css::Display = p.display_of(node)
+    return display == css::Display.Table || display == css::Display.InlineTable
+}
+
+// Before a table and behind it is a place of its own, which stands for the edges of its insides
+// too: the table with 0, or the count of its children.
+fn (p: Page).table_edge(place: Position) ?Position {
+    if !p.dom.is_element(place.node) {
+        return null
+    }
+    let count: u32 = p.length_of(place.node)
+    if p.is_table_box(place.node) {
+        if place.offset == 0 || place.offset == count {
+            return place
+        }
+        return null
+    }
+    if place.offset > 0 {
+        let before: u32 = p.dom.child_at(place.node, place.offset - 1)
+        if p.is_table_box(before) {
+            return Position{ node: before, offset: p.length_of(before) }
+        }
+    }
+    let after: u32 = p.dom.child_at(place.node, place.offset)
+    if p.is_table_box(after) {
+        return Position{ node: after, offset: 0 }
+    }
+    let around: u32 = p.dom.node(place.node).parent
+    if place.offset == count && p.is_table_box(around) && p.dom.node(place.node).next == 0 {
+        return Position{ node: around, offset: p.length_of(around) }
+    }
+    return null
+}
+
+fn (p: Page).is_table_edge(at: Position) bool {
+    return p.is_table_box(at.node) && (at.offset == 0 || at.offset == p.length_of(at.node))
+}
+
+// What stays selected of a range that a command worked on, as places in the tree.
+fn (p: Page).left_range(left: PlaceRange, root: u32, island: u32) PlaceRange {
+    let start: Position
+    let end: Position
+    if p.is_table_edge(left.start) {
+        start = p.beside_table(left.start)
+    } else {
+        start = p.in_tree(p.before_next(left.start, root))
+    }
+    if island != 0 && p.compare_places(left.start, p.before_node(island)) < 0 {
+        // Chromium leaves the end there.
+        end = Position{ node: island, offset: 0 }
+    } else if p.is_table_edge(left.end) {
+        end = p.beside_table(left.end)
+    } else {
+        end = p.in_tree(p.behind_last(left.end, root))
+    }
+    if p.compare_places(start, end) >= 0 {
+        return PlaceRange{ start: end, end: end }
+    }
+    return PlaceRange{ start: start, end: end }
+}
+
+fn (p: Page).beside_table(at: Position) Position {
+    if at.offset == 0 {
+        return p.before_node(at.node)
+    }
+    return p.after_node(at.node)
+}
+
+// The outermost part of an editor around a node that can't be edited.
+fn (p: Page).island_around(node: u32, root: u32) u32 {
+    var island: u32 = 0
+    var at: u32 = node
+    for at != 0 && at != root {
+        if p.dom.is_element(at) && p.is_island(at) {
+            island = at
+        }
+        at = p.dom.node(at).parent
+    }
+    return island
+}
+
+// An end of a selection that began in an editor stays in it: outside it goes to the editor's edge,
+// in a part of it that can't be edited to before that part, or behind it.
+fn (p: Page).kept_within(end: Position, anchor: Position, island: u32, root: u32) Position {
+    let is_after: bool = p.compare_places(end, anchor) > 0
+    if end.node != root && !p.dom.contains(root, end.node) {
+        return p.edge_of_all(root, is_after)
+    }
+    if island == 0 {
+        return end
+    }
+    if is_after {
+        return p.before_node(island)
+    }
+    return p.after_node(island)
+}
+
+// A range without the ends that show nothing.
+fn (p: Page).fitted(range: PlaceRange, root: u32) PlaceRange {
+    let start: Position
+    let end: Position
+    if p.is_table_edge(range.start) {
+        start = range.start
+    } else {
+        start = p.before_next(range.start, root)
+    }
+    if p.is_table_edge(range.end) {
+        end = range.end
+    } else {
+        end = p.behind_last(range.end, root)
+    }
+    if p.order_of(start, end) >= 0 {
+        return PlaceRange{ start: start, end: start }
+    }
+    return PlaceRange{ start: start, end: end }
+}
+
+// ---- texts -------------------------------------------------------------------------------------------------------------------------
+
+struct Extent {
+    from: u32,
+    to: u32,
+}
+
+// The part of a text that shows: white space at its edges may not. All of it when nothing does.
+fn (p: Page).shown_extent(text: u32, root: u32) Extent {
+    let length: u32 = p.length_of(text)
+    var from: u32 = length
+    for piece in p.passage_at(Position{ node: text, offset: 0 }, root).pieces {
+        if piece.node == text {
+            from = piece.from
+            break
+        }
+    }
+    var to: u32 = 0
+    for piece in p.passage_at(Position{ node: text, offset: length }, root).pieces {
+        if piece.node == text {
+            to = piece.from + piece.length
+        }
+    }
+    if from >= to {
+        return Extent{ from: 0, to: length }
+    }
+    return Extent{ from: from, to: to }
+}
+
+// The last place that a caret may have in or at a node.
+fn (p: Page).last_offset(node: u32, root: u32) u32 {
+    if p.dom.is_text(node) {
+        return p.shown_extent(node, root).to
+    }
+    if p.is_point(node) {
+        return 1
+    }
+    return p.length_of(node)
+}
+
+// Whether a place has text of its node that shows on both sides.
+fn (p: Page).is_amid_text(at: Position, root: u32) bool {
+    if !p.dom.is_text(at.node) {
+        return false
+    }
+    let shown: Extent = p.shown_extent(at.node, root)
+    return at.offset > shown.from && at.offset < shown.to
+}
+
+// ---- nodes ---------------------------------------------------------------------------------------------------------------------------
+
+// Whether layout makes something of a node. White space between blocks gets nothing.
+fn (p: Page).has_look(node: u32, root: u32) bool {
+    if p.dom.is_element(node) {
+        return p.display_of(node) != css::Display.None
+    }
+    if !p.dom.is_text(node) || p.length_of(node) == 0 {
+        return false
+    }
+    let parent: u32 = p.dom.node(node).parent
+    if p.dom.is_element(parent) && p.display_of(parent) == css::Display.None {
+        return false
+    }
+    if !p.is_all_blank(node) || p.spaces_of(node).feeds {
+        return true
+    }
+    for piece in p.passage_at(Position{ node: node, offset: 0 }, root).pieces {
+        if piece.node == node {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether all of an element that shows is in a range.
+fn (p: Page).is_all_within(element: u32, range: PlaceRange, root: u32) bool {
+    let begin = Position{ node: element, offset: 0 }
+    let end: Position = p.behind_last(Position{ node: element, offset: p.length_of(element) }, root)
+    return p.order_of(begin, range.start) >= 0 && p.order_of(end, range.end) <= 0
+}
+
+// Whether a node is within a range as far as one can see: `IsNodeVisiblyContainedWithin`.
+fn (p: Page).is_seen_within(node: u32, range: PlaceRange, root: u32) bool {
+    let begin: Position = p.before_node(node)
+    let end: Position = p.after_node(node)
+    let start: Position = p.in_tree(range.start)
+    let stop: Position = p.in_tree(range.end)
+    let begins: i32 = p.compare_places(begin, start)
+    let ends: i32 = p.compare_places(end, stop)
+    if begins >= 0 && ends <= 0 {
+        return true
+    }
+    let same_start: bool = p.caret_place(begin, root) == p.caret_place(start, root)
+    if same_start && ends < 0 {
+        return true
+    }
+    let same_end: bool = p.caret_place(end, root) == p.caret_place(stop, root)
+    if same_end && begins > 0 {
+        return true
+    }
+    return same_start && same_end
+}

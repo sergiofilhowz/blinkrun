@@ -1,0 +1,52 @@
+import jslib
+import std::testing
+
+fn (tab: mut Tab)->has_loaded() bool {
+    var found = false
+    for event in tab->take_events() {
+        match event {
+            PageEvent.Loaded => found = found || event.state == LoadState.Load
+            _ => {}
+        }
+    }
+    return found
+}
+
+// Whether `load` comes while the page's request for something is still under way.
+fn loads_without(markup: String) bool {
+    let template: Tab = Tab.template(jslib::template())
+    var tab: Tab = template.open(TabOptions{ .. })
+    tab->set_content(
+        tab.page.frame,
+        "<!doctype html><base href='http://a.test/'><body>${markup}</body>",
+    )
+    for step in 0..<6 {
+        tab->run_tasks(template, tab.page.clock.origin + f64(step))
+    }
+    var asked = false
+    for it in tab->take_io() {
+        match it {
+            IoRequest.Fetch => asked = true
+            _ => {}
+        }
+    }
+    testing::expect(asked)
+    return tab->has_loaded()
+}
+
+// As measured in Chromium 145.
+test "what holds back load" {
+    testing::expect(loads_without("<script type=module>import('/a.js')</script>"))
+    testing::expect(loads_without("<script>import('/a.js')</script>"))
+    testing::expect(loads_without("<script type=module>await import('/a.js')</script>"))
+    testing::expect(loads_without("<link rel=modulepreload href='/a.js'>"))
+    testing::expect(!loads_without("<script type=module>import '/a.js'</script>"))
+    testing::expect(!loads_without("<script type=module src='/a.js'></script>"))
+    testing::expect(
+        !loads_without(
+            "<script>const s = document.createElement('script'); s.type = 'module'; s.src = '/a.js'; document.head.append(s)</script>",
+        ),
+    )
+    testing::expect(!loads_without("<style>body { background: url(/a.png) }</style>"))
+    testing::expect(!loads_without("<img src='/a.png'>"))
+}

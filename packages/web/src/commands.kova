@@ -1,0 +1,124 @@
+import jsvm
+
+// Editing commands: what shortcuts run, and `execCommand` with its questions.
+
+// A command of a shortcut; false when it can't be done here and the key may do something else.
+fn (p: mut Page)->run_key_command(vm: mut jsvm::Vm, name: String) bool {
+    match name {
+        "SelectAll" => {
+            p->select_everything(mut vm, true)
+            return true
+        }
+        "Copy" => return p->copy_command(mut vm, true)
+        // The page hears of these two wherever the focus is.
+        "Cut" => return p->cut_command(mut vm, true)
+        "Paste" => return p->paste_command(mut vm, false)
+        "PasteAndMatchStyle" => return p->paste_command(mut vm, true)
+        // What was changed last comes back wherever the focus is.
+        "Undo" => return p->travel(mut vm, true, true)
+        "Redo" => return p->travel(mut vm, false, true)
+        _ => {}
+    }
+    if p.is_selection_away() {
+        return false
+    }
+    if name.starts_with("Move") {
+        return (p.edited_host() != 0 || p.selection_has_focus()) && p->run_move(mut vm, name)
+    }
+    let edits: bool = p.focused_field() != 0 || p.edited_host() != 0
+    if !edits {
+        return false
+    }
+    match name {
+        "DeleteBackward" => p->delete_by(mut vm, false, Unit.Character, true)
+        "DeleteForward" => p->delete_by(mut vm, true, Unit.Character, true)
+        "DeleteWordBackward" => p->delete_by(mut vm, false, Unit.Word, true)
+        "DeleteWordForward" => p->delete_by(mut vm, true, Unit.Word, true)
+        "DeleteToBeginningOfLine" => p->delete_by(mut vm, false, Unit.LineEdge, true)
+        _ => return p->run_format_key(mut vm, name)
+    }
+    return true
+}
+
+// "MoveWordLeftAndModifySelection" and its family.
+fn (p: mut Page)->run_move(vm: mut jsvm::Vm, name: String) bool {
+    let now: ?Chosen = p.chosen()
+    if now == null {
+        return false
+    }
+    let draws: bool = name.ends_with("AndModifySelection")
+    if !p.has_visible_caret(now) && !(draws && !now.is_caret()) {
+        return false
+    }
+    var word: String = name["Move".len()..].clone()
+    if draws {
+        word = word[..<(word.len() - "AndModifySelection".len())].clone()
+    }
+    let ahead: bool
+    let unit: Unit
+    match word {
+        "Left" => {
+            ahead = p.reads_leftward()
+            unit = Unit.Character
+        }
+        "Right" => {
+            ahead = !p.reads_leftward()
+            unit = Unit.Character
+        }
+        "Up" => {
+            ahead = false
+            unit = Unit.Line
+        }
+        "Down" => {
+            ahead = true
+            unit = Unit.Line
+        }
+        "WordLeft" => {
+            ahead = p.reads_leftward()
+            unit = Unit.Word
+        }
+        "WordRight" => {
+            ahead = !p.reads_leftward()
+            unit = Unit.Word
+        }
+        "ParagraphBackward" => {
+            ahead = false
+            unit = Unit.Paragraph
+        }
+        "ParagraphForward" => {
+            ahead = true
+            unit = Unit.Paragraph
+        }
+        "PageUp" => {
+            ahead = false
+            unit = Unit.Page
+        }
+        "PageDown" => {
+            ahead = true
+            unit = Unit.Page
+        }
+        "ToBeginningOfLine" => {
+            ahead = false
+            unit = Unit.LineEdge
+        }
+        "ToEndOfLine" => {
+            ahead = true
+            unit = Unit.LineEdge
+        }
+        "ToBeginningOfDocument" => {
+            ahead = false
+            unit = Unit.Everything
+        }
+        "ToEndOfDocument" => {
+            ahead = true
+            unit = Unit.Everything
+        }
+        _ => return false
+    }
+    if unit == Unit.Page && p.is_input(now.focus.node) {
+        // Nothing to turn the pages of.
+        return false
+    }
+    p->close_step()
+    return p->move_caret(mut vm, ahead, unit, draws, true)
+}

@@ -1,0 +1,510 @@
+import jsvm
+import std
+
+// Transactions of IndexedDB and their requests: when they start, the turns that do what was asked,
+// the events, and the end.
+//
+// What a script asks of a store becomes a turn in the queue of its transaction. Each turn is a
+// task: it does the work in the vault, then its request's event is heard, during which more may be
+// asked. A transaction without turns left is through.
+
+pub struct IdbRequest {
+    pub done: bool = false,
+    pub result: jsvm::Value = jsvm::UNDEFINED,
+    pub fault: jsvm::Value = jsvm::NULL,
+    // The store, index or cursor that was asked.
+    pub source: Target = NO_TARGET,
+    // 0 for none.
+    pub transaction: u32 = 0,
+    // The number of an `open` or `deleteDatabase` in the vault, 0 for other requests.
+    pub job: u32 = 0,
+}
+
+pub struct IdbTransaction {
+    // Its number in the vault.
+    pub id: u32,
+    // The connection, by its handle.
+    pub base: u32,
+    pub mode: TxMode,
+    pub durability: String = "default",
+    pub names: List<String> = List<String>.new(),
+    pub stage: TxStage = TxStage.Active,
+    pub fault: jsvm::Value = jsvm::NULL,
+    pub turns: List<IdbTurn> = List<IdbTurn>.new(),
+    // Others that wrote to its stores are through.
+    pub started: bool = false,
+    // A task for its next turn, or its end, is posted.
+    pub posted: bool = false,
+    // The stores that scripts got of it, by their handles.
+    pub stores: List<u32> = List<u32>.new(),
+    // The request that opens the database, when this changes its version.
+    pub opener: u32 = 0,
+}
+
+pub enum TxMode implements std::Equality {
+    Read,
+    Write,
+    Upgrade,
+}
+
+pub enum TxStage implements std::Equality {
+    // Scripts may ask for something: the one that made it still runs, or an event of it is heard.
+    Active,
+    Inactive,
+    // Nothing more may be asked.
+    Committing,
+    // It was taken back, and events have yet to say so.
+    Aborted,
+    Finished,
+}
+
+pub struct IdbTurn {
+    // 0 when nobody waits for an answer.
+    pub request: u32,
+    pub work: IdbWork,
+}
+
+const TX_FINISHED: String = "The transaction has finished."
+
+const TX_INACTIVE: String = "The transaction is not active."
+
+pub const STEP_IDB_TURN: u32 = 2020
+
+pub const STEP_IDB_DONE: u32 = 2021
+
+pub const STEP_IDB_DROPPED: u32 = 2022
+
+pub const STEP_IDB_ABORTED: u32 = 2023
+
+fn (s: TxStage).is_over() bool {
+    return s == TxStage.Committing || s == TxStage.Aborted || s == TxStage.Finished
+}
+
+// ---- requests ---------------------------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->add_request(vm: mut jsvm::Vm, class: u32, state: IdbRequest) u32 {
+    let handle: u32 = p.data.idb.requests->add(class, state)
+    p->wrap_idb_request(mut vm, handle)
+    return handle
+}
+
+pub fn (p: mut Page)->wrap_idb_request(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.data.idb.requests->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_idb_request(handle: u32) {
+    p.data.idb.requests->remove(handle)
+}
+
+pub fn (p: mut Page)->idb_request_result(
+    vm: mut jsvm::Vm,
+    this: u32,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    try p->need_done(mut vm, this, where)
+    return p.data.idb.requests.at(this).result
+}
+
+pub fn (p: mut Page)->idb_request_error(
+    vm: mut jsvm::Vm,
+    this: u32,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    try p->need_done(mut vm, this, where)
+    return p.data.idb.requests.at(this).fault
+}
+
+fn (p: mut Page)->need_done(vm: mut jsvm::Vm, this: u32, where: u32) !jsvm::Thrown {
+    if !p.data.idb.requests.at(this).done {
+        return p->fail(mut vm, where, "InvalidStateError", "The request has not finished.")
+    }
+}
+
+pub fn (p: mut Page)->idb_request_source(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    let source: Target = p.data.idb.requests.at(this).source
+    return p->target_value(mut vm, source)
+}
+
+pub fn (p: Page).idb_request_ready_state(this: u32) String {
+    if p.data.idb.requests.at(this).done {
+        return "done"
+    }
+    return "pending"
+}
+
+// Where an event of a request, transaction or database goes after it, `NO_TARGET` at the end.
+fn (p: Page).idb_parent(target: Target) Target {
+    if target.class == CLASS_IDB_REQUEST || target.class == CLASS_IDB_OPEN_DB_REQUEST {
+        let t: u32 = p.data.idb.requests.at(target.handle).transaction
+        if t != 0 {
+            return Target{ class: CLASS_IDB_TRANSACTION, handle: t }
+        }
+    } else if target.class == CLASS_IDB_TRANSACTION {
+        let base: u32 = p.data.idb.transactions.at(target.handle).base
+        return Target{ class: CLASS_IDB_DATABASE, handle: base }
+    }
+    return NO_TARGET
+}
+
+fn (t: Target).is_idb() bool {
+    return (
+        t.class == CLASS_IDB_REQUEST
+        || t.class == CLASS_IDB_OPEN_DB_REQUEST
+        || t.class == CLASS_IDB_TRANSACTION
+        || t.class == CLASS_IDB_DATABASE
+    )
+}
+
+// Fires a plain event; false when a listener canceled it.
+fn (p: mut Page)->fire_idb(vm: mut jsvm::Vm, target: Target, kind: String, flags: EventFlags) bool {
+    let name: u32 = p.dom.atoms->intern(kind)
+    if p.listeners.count(name) == 0 {
+        return true
+    }
+    let event: u32 = p->make_event(CLASS_EVENT, name, flags)
+    p.dom_events->at(event).trusted = true
+    return p->tell_idb(mut vm, event, target)
+}
+
+fn (p: mut Page)->tell_idb(vm: mut jsvm::Vm, event: u32, target: Target) bool {
+    let outer: Target = p.data.idb.telling
+    p.data.idb.telling = target
+    let went: bool = p->dispatch(mut vm, event, target)
+    p.data.idb.telling = outer
+    return went
+}
+
+fn (p: mut Page)->fail_request(vm: mut jsvm::Vm, request: u32, error: jsvm::Value) bool {
+    let it: mut IdbRequest = mut p.data.idb.requests->at(request)
+    it.done = true
+    it.result = jsvm::UNDEFINED
+    it.fault = error
+    let target = Target{ class: p.data.idb.requests.class(request), handle: request }
+    return p->fire_idb(
+        mut vm,
+        target,
+        "error",
+        EventFlags{ bubbles: true, cancelable: true, composed: false },
+    )
+}
+
+// ---- turns ------------------------------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->add_transaction(vm: mut jsvm::Vm, state: own IdbTransaction) u32 {
+    let handle: u32 = p.data.idb.transactions->add(CLASS_IDB_TRANSACTION, own state)
+    p->wrap_idb_transaction(mut vm, handle)
+    return handle
+}
+
+fn (p: mut Page)->push_turn(t: u32, request: u32, work: own IdbWork) {
+    p.data.idb.transactions->at(t).turns->push(IdbTurn{ request: request, work: own work })
+    p->run_soon(t)
+}
+
+// Asks for something of a transaction: the request that will know.
+fn (p: mut Page)->ask_idb(vm: mut jsvm::Vm, t: u32, source: Target, work: own IdbWork) u32 {
+    let request: u32 = p->add_request(
+        mut vm,
+        CLASS_IDB_REQUEST,
+        IdbRequest{ source: source, transaction: t, .. },
+    )
+    p->push_turn(t, request, own work)
+    return request
+}
+
+// Posts the next turn, or the end when nothing is left to do and nothing may come.
+fn (p: mut Page)->run_soon(t: u32) {
+    let state: mut IdbTransaction = mut p.data.idb.transactions->at(t)
+    if !state.started || state.posted {
+        return
+    }
+    if state.turns.len() > 0 {
+        state.posted = true
+        p->post(STEP_IDB_TURN, t, state.id, jsvm::UNDEFINED)
+    } else if state.stage == TxStage.Inactive || state.stage == TxStage.Committing {
+        state.posted = true
+        state.stage = TxStage.Committing
+        p->post(STEP_IDB_DONE, t, state.id, jsvm::UNDEFINED)
+    }
+}
+
+// Those that kept it waiting are through.
+fn (p: mut Page)->start_transaction(id: u32) {
+    let t: u32 = p.transaction_with(id)
+    if t != 0 {
+        p.data.idb.transactions->at(t).started = true
+        p->run_soon(t)
+    }
+}
+
+// The handle of a transaction by its number in the vault, 0 for none.
+fn (p: Page).transaction_with(id: u32) u32 {
+    for t in p.data.idb.transactions.handles() {
+        if p.data.idb.transactions.at(t).id == id {
+            return t
+        }
+    }
+    return 0
+}
+
+// The script that made transactions is through, its microtasks too: they take no more of what isn't
+// asked in an event.
+fn (p: mut Page)->settle_fresh() {
+    for p.data.idb.fresh.len() > 0 {
+        let t: u32 = p.data.idb.fresh->pop_first() ?? 0
+        let state: mut IdbTransaction = mut p.data.idb.transactions->at(t)
+        if state.stage == TxStage.Active {
+            state.stage = TxStage.Inactive
+        }
+        p->run_soon(t)
+    }
+}
+
+fn (p: Page).is_transaction(t: u32, id: u32) bool {
+    return p.data.idb.transactions.holds(t) && p.data.idb.transactions.at(t).id == id
+}
+
+fn (p: mut Page)->run_turn(vm: mut jsvm::Vm, t: u32, id: u32) {
+    if !p.is_transaction(t, id) {
+        return
+    }
+    let state: mut IdbTransaction = mut p.data.idb.transactions->at(t)
+    state.posted = false
+    if state.stage == TxStage.Aborted || state.stage == TxStage.Finished {
+        return
+    }
+    let turn: ?IdbTurn = state.turns->pop_first()
+    if turn == null {
+        p->run_soon(t)
+        return
+    }
+    let request: u32 = turn.request
+    let outcome: Outcome = p->do_work(mut vm, t, turn.work)
+    let error: jsvm::Value
+    match outcome {
+        Outcome.Failed => error = p->dom_exception(mut vm, outcome.name, outcome.text)
+        Outcome.Value => error = jsvm::NULL
+    }
+    if request == 0 {
+        if !error.is_null() {
+            p->abort_transaction(t, error)
+        }
+        p->run_soon(t)
+        return
+    }
+    if p.data.idb.transactions.at(t).stage == TxStage.Inactive {
+        p.data.idb.transactions->at(t).stage = TxStage.Active
+    }
+    p.data.idb.threw = false
+    var went: bool = false
+    match outcome {
+        Outcome.Value => {
+            let it: mut IdbRequest = mut p.data.idb.requests->at(request)
+            it.done = true
+            it.result = outcome.value
+            it.fault = jsvm::NULL
+            let target = Target{ class: CLASS_IDB_REQUEST, handle: request }
+            p->fire_idb(mut vm, target, "success", EVENT_PLAIN)
+        }
+        Outcome.Failed => went = p->fail_request(mut vm, request, error)
+    }
+    if went && !p.data.idb.threw {
+        p->abort_transaction(t, error)
+    }
+    p->after_event(mut vm, t)
+}
+
+// An event of the transaction was heard.
+fn (p: mut Page)->after_event(vm: mut jsvm::Vm, t: u32) {
+    let state: mut IdbTransaction = mut p.data.idb.transactions->at(t)
+    if state.stage == TxStage.Aborted || state.stage == TxStage.Finished {
+        return
+    }
+    if state.stage == TxStage.Active {
+        state.stage = TxStage.Inactive
+    }
+    // Behind `commit()` it is too late for that.
+    if p.data.idb.threw && state.stage != TxStage.Committing {
+        p.data.idb.threw = false
+        let error: jsvm::Value = p->dom_exception(
+            mut vm,
+            "AbortError",
+            "Uncaught exception in event handler.",
+        )
+        p->abort_transaction(t, error)
+        return
+    }
+    p->run_soon(t)
+}
+
+// ---- the end ----------------------------------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->end_transaction(vm: mut jsvm::Vm, t: u32, id: u32) {
+    if !p.is_transaction(t, id) || p.data.idb.transactions.at(t).stage != TxStage.Committing {
+        return
+    }
+    let state: mut IdbTransaction = mut p.data.idb.transactions->at(t)
+    state.stage = TxStage.Finished
+    let upgrades: bool = state.mode == TxMode.Upgrade
+    let base: u32 = state.base
+    p.shared.vault->end(p.data.idb.bases.at(base).base, id, true)
+    p->send_notes()
+    if upgrades {
+        p.data.idb.bases->at(base).upgrade = 0
+    }
+    let target = Target{ class: CLASS_IDB_TRANSACTION, handle: t }
+    p->fire_idb(mut vm, target, "complete", EVENT_PLAIN)
+    if upgrades {
+        p->finish_upgrade(mut vm, t, true)
+    }
+}
+
+// Takes back all that the transaction did, and lets those know that still wait for an answer.
+fn (p: mut Page)->abort_transaction(t: u32, error: jsvm::Value) {
+    let state: mut IdbTransaction = mut p.data.idb.transactions->at(t)
+    if state.stage == TxStage.Aborted || state.stage == TxStage.Finished {
+        return
+    }
+    state.stage = TxStage.Aborted
+    state.fault = error
+    let id: u32 = state.id
+    let base: u32 = state.base
+    let upgrades: bool = state.mode == TxMode.Upgrade
+    var waiting = List<u32>.new()
+    for turn in state.turns {
+        if turn.request != 0 {
+            waiting->push(turn.request)
+        }
+    }
+    state.turns->clear()
+    p.shared.vault->end(p.data.idb.bases.at(base).base, id, false)
+    if upgrades {
+        p->refresh_names(base)
+        p->revert_stores(t)
+    }
+    for request in waiting {
+        p->post(STEP_IDB_DROPPED, request, t, jsvm::UNDEFINED)
+    }
+    p->post(STEP_IDB_ABORTED, t, id, jsvm::UNDEFINED)
+    p->send_notes()
+}
+
+// A request whose transaction was aborted before its turn.
+fn (p: mut Page)->drop_request(vm: mut jsvm::Vm, request: u32) {
+    let error: jsvm::Value = p->dom_exception(
+        mut vm,
+        "AbortError",
+        "The transaction was aborted, so the request cannot be fulfilled.",
+    )
+    p->fail_request(mut vm, request, error)
+}
+
+fn (p: mut Page)->tell_aborted(vm: mut jsvm::Vm, t: u32) {
+    let upgrades: bool = p.data.idb.transactions.at(t).mode == TxMode.Upgrade
+    if upgrades {
+        p.data.idb.bases->at(p.data.idb.transactions.at(t).base).upgrade = 0
+    }
+    let target = Target{ class: CLASS_IDB_TRANSACTION, handle: t }
+    p->fire_idb(mut vm, target, "abort", EVENT_BUBBLES)
+    p.data.idb.transactions->at(t).stage = TxStage.Finished
+    if upgrades {
+        p->finish_upgrade(mut vm, t, false)
+    }
+}
+
+// ---- `IDBTransaction` -------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->wrap_idb_transaction(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.data.idb.transactions->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_idb_transaction(handle: u32) {
+    p.data.idb.transactions->remove(handle)
+}
+
+pub fn (p: mut Page)->idb_transaction_object_store_names(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    let state: IdbTransaction = p.data.idb.transactions.at(this)
+    if state.mode == TxMode.Upgrade {
+        return p->idb_database_object_store_names(mut vm, state.base)
+    }
+    let names: List<String> = state.names.clone()
+    return p->string_list(mut vm, own names)
+}
+
+pub fn (p: Page).idb_transaction_mode(this: u32) String {
+    match p.data.idb.transactions.at(this).mode {
+        TxMode.Read => return "readonly"
+        TxMode.Write => return "readwrite"
+        TxMode.Upgrade => return "versionchange"
+    }
+}
+
+pub fn (p: mut Page)->idb_transaction_object_store(
+    vm: mut jsvm::Vm,
+    this: u32,
+    name: String,
+    where: u32,
+) u32!jsvm::Thrown {
+    let state: IdbTransaction = p.data.idb.transactions.at(this)
+    if state.stage.is_over() {
+        return p->fail(mut vm, where, "InvalidStateError", TX_FINISHED)
+    }
+    for handle in state.stores {
+        let store: StoreState = p.data.idb.stores.at(handle)
+        if !store.lost && store.name == name {
+            return handle
+        }
+    }
+    let at: ?usize = p.base_at(state.base)
+    if at != null && (state.mode == TxMode.Upgrade || state.names.contains(name)) {
+        let place: ?usize = p.shared.vault.databases[at].store_named(name)
+        if place != null {
+            return p->add_store(mut vm, this, p.shared.vault.databases[at].stores[place].id)
+        }
+    }
+    return p->fail(mut vm, where, "NotFoundError", "The specified object store was not found.")
+}
+
+pub fn (p: mut Page)->idb_transaction_commit(
+    vm: mut jsvm::Vm,
+    this: u32,
+    where: u32,
+) !jsvm::Thrown {
+    let stage: TxStage = p.data.idb.transactions.at(this).stage
+    if stage.is_over() {
+        return p->fail(mut vm, where, "InvalidStateError", TX_FINISHED)
+    }
+    if stage != TxStage.Active {
+        return p->fail(mut vm, where, "InvalidStateError", TX_INACTIVE)
+    }
+    p.data.idb.transactions->at(this).stage = TxStage.Committing
+    p->run_soon(this)
+}
+
+pub fn (p: mut Page)->idb_transaction_abort(vm: mut jsvm::Vm, this: u32, where: u32) !jsvm::Thrown {
+    if p.data.idb.transactions.at(this).stage.is_over() {
+        return p->fail(mut vm, where, "InvalidStateError", TX_FINISHED)
+    }
+    p->abort_transaction(this, jsvm::NULL)
+}
+
+// Fails unless something may be asked of the transaction now.
+fn (p: mut Page)->need_active(vm: mut jsvm::Vm, t: u32, where: u32) !jsvm::Thrown {
+    let stage: TxStage = p.data.idb.transactions.at(t).stage
+    if stage.is_over() {
+        return p->fail(mut vm, where, "TransactionInactiveError", TX_FINISHED)
+    }
+    if stage != TxStage.Active {
+        return p->fail(mut vm, where, "TransactionInactiveError", TX_INACTIVE)
+    }
+}
+
+// Notes a change of the vault, for when the transaction is aborted.
+fn (p: mut Page)->log_change(t: u32, change: own VaultUndo) {
+    let state: IdbTransaction = p.data.idb.transactions.at(t)
+    let id: u32 = state.id
+    let at: ?usize = p.base_at(state.base)
+    if at != null {
+        p.shared.vault.databases[at]->log(id, own change)
+    }
+}

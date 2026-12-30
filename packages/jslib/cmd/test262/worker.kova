@@ -1,0 +1,440 @@
+import jsvm
+import jsvm::syntax
+import jslib
+import std
+import std::fs
+import std::stdout
+
+// The process that runs tests: reads the path of one after another from its standard input and
+// writes what came of it: a line `F mode message` for each way it failed, then
+// `D passed failed skipped`.
+
+// Proposals that Chromium 145 doesn't have, and what one realm in one thread can't do.
+const SKIPPED: [25]String = [
+    "Math.sumPrecise",
+    "ShadowRealm",
+    "IsHTMLDDA",
+    "cross-realm",
+    "source-phase-imports",
+    "source-phase-imports-module-source",
+    "import-defer",
+    "import-text",
+    "import-bytes",
+    "decorators",
+    "tail-call-optimization",
+    "immutable-arraybuffer",
+    "iterator-sequencing",
+    "joint-iteration",
+    "await-dictionary",
+    "nonextensible-applies-to-private",
+    "caller",
+    "export-defer",
+    "AbstractModuleSource",
+    "host-gc-required",
+    "iterator-includes",
+    "iterator-chunking",
+    "Iterator.prototype.join",
+    "error-stack-accessor",
+    "regexp-buffer-boundaries",
+]
+
+struct Worker {
+    suite: String,
+    harness: Map<String, jsvm::Code>,
+    // A realm with `$262`, assert.js and sta.js, from which each test gets its own.
+    ready: jsvm::Vm,
+}
+
+// What came of one test.
+struct Report {
+    lines: List<String>,
+    passed: u32,
+    failed: u32,
+    skipped: u32,
+}
+
+fn read_text(path: String, io: std::Io) String!std::IoError {
+    var file = try fs::FileReader.open(path, io)
+    return try file->read_all(64_000_000, io)
+}
+
+fn work(suite: String, io: std::Io) !std::IoError {
+    var vm: jsvm::Vm = jslib::template()
+    install_host(mut vm)
+    var w = Worker{ suite: suite.clone(), harness: Map<String, jsvm::Code>.new(), ready: own vm }
+    var h: TestHost = TestHost.new()
+    for name in ["assert.js", "sta.js"] {
+        try w->load_harness(name, io)
+        let r: jsvm::Value!jsvm::Thrown = w.ready->run_script(mut h, w.harness.at(name))
+        if r.error != null {
+            try stdout::print("F harness ${name}\n", io)
+        }
+    }
+    var input = std::BufferedReader<fs::FileReader>.new(fs::FileReader.stdin(io))
+    for let line = try input->read_line(65536, io) {
+        let path: String = line.clone()
+        let r: Report = try w->run_test(path, io)
+        for text in r.lines {
+            try stdout::print("F ${text}\n", io)
+        }
+        try stdout::print("D ${r.passed} ${r.failed} ${r.skipped}\n", io)
+    }
+}
+
+fn (w: mut Worker)->load_harness(name: String, io: std::Io) !std::IoError {
+    if w.harness.contains(name) {
+        return
+    }
+    let text: String = try read_text("${w.suite}/harness/${name}", io)
+    let code: jsvm::Code!jsvm::SyntaxError = jsvm::compile(text, name, jsvm::Options{ .. })
+    if code.error != null {
+        try stdout::print("F harness ${name}: ${code.error.message}\n", io)
+        return
+    }
+    w.harness->put(name.clone(), own code)
+}
+
+fn (m: Metadata).skips(text: String) bool {
+    for f in m.features {
+        for s in SKIPPED {
+            if f == s {
+                return true
+            }
+        }
+    }
+    return m.includes.contains("atomicsHelper.js") || text.contains("$262.agent.start")
+}
+
+fn (w: mut Worker)->run_test(path: String, io: std::Io) Report!std::IoError {
+    var out = Report{ lines: List<String>.new(), passed: 0, failed: 0, skipped: 0 }
+    let text: String = try read_text("${w.suite}/${path}", io)
+    let m: Metadata = Metadata.read(text)
+    if m.skips(text) {
+        out.skipped = 1
+        return out
+    }
+    for name in m.includes {
+        try w->load_harness(name, io)
+    }
+    if m.flags.contains("async") {
+        try w->load_harness("doneprintHandle.js", io)
+    }
+    var modes = List<String>.new()
+    if m.flags.contains("module") {
+        modes->push("module")
+    } else if m.flags.contains("raw") {
+        modes->push("raw")
+    } else if m.flags.contains("noStrict") {
+        modes->push("sloppy")
+    } else if m.flags.contains("onlyStrict") {
+        modes->push("strict")
+    } else {
+        modes->push("sloppy")
+        modes->push("strict")
+    }
+    for mode in modes {
+        let problem: String = try w.run_mode(path, text, m, mode, io)
+        if problem == "" {
+            out.passed += 1
+        } else {
+            out.failed += 1
+            out.lines->push("${mode} ${problem.replace_all("\n", "\\n")}")
+        }
+    }
+    return out
+}
+
+// Runs a test one way: "" when it did what it should.
+fn (w: Worker).run_mode(
+    path: String,
+    text: String,
+    m: Metadata,
+    mode: String,
+    io: std::Io,
+) String!std::IoError {
+    var h: TestHost = TestHost.new()
+    let is_raw: bool = mode == "raw"
+    var vm: jsvm::Vm = w.ready.clone()
+    if is_raw {
+        vm = jslib::template()
+        install_host(mut vm)
+    }
+    let is_async: bool = m.flags.contains("async")
+    var names = List<String>.new()
+    if is_async {
+        names->push("doneprintHandle.js")
+    }
+    names->append(m.includes.clone())
+    for name in names {
+        if !w.harness.contains(name) {
+            return "harness ${name} doesn't compile"
+        }
+        let r: jsvm::Value!jsvm::Thrown = vm->run_script(mut h, w.harness.at(name))
+        if r.error != null {
+            return "harness ${name}: ${describe(mut vm, mut h).text}"
+        }
+    }
+    var problem = Failure{ phase: "", name: "", text: "" }
+    if mode == "module" {
+        problem = try run_module(mut vm, mut h, "${w.suite}/${path}", io)
+    } else {
+        let source: String
+        if mode == "strict" {
+            source = "'use strict';\n${text}"
+        } else {
+            source = text.clone()
+        }
+        let code: jsvm::Code!jsvm::SyntaxError = jsvm::compile(source, path, jsvm::Options{ .. })
+        if code.error != null {
+            problem = Failure{
+                phase: "parse",
+                name: "SyntaxError",
+                text: "SyntaxError: ${code.error.message} at ${code.error.line}:${code.error.column}",
+            }
+        } else {
+            let r: jsvm::Value!jsvm::Thrown = vm->run_script(mut h, code)
+            if r.error != null {
+                problem = describe(mut vm, mut h)
+            }
+        }
+    }
+    if problem.phase == "" {
+        problem = try finish_jobs(mut vm, mut h, "${w.suite}/${path}", io)
+    }
+    if m.negative != "" {
+        if problem.phase == "" {
+            return "no ${m.kind}"
+        }
+        if problem.name != m.kind {
+            return "wanted ${m.kind}, got ${problem.text}"
+        }
+        if (problem.phase == "parse") != (m.negative == "parse") {
+            return "failed in phase ${problem.phase}: ${problem.text}"
+        }
+        return ""
+    }
+    if problem.phase != "" {
+        return problem.text
+    }
+    if is_async {
+        for line in h.printed {
+            if line == "Test262:AsyncTestComplete" {
+                return ""
+            }
+            if line.starts_with("Test262:AsyncTestFailure") {
+                return line.clone()
+            }
+        }
+        return "the test didn't call $DONE"
+    }
+    return ""
+}
+
+// How a program failed; an empty phase means that it didn't.
+struct Failure {
+    phase: String,
+    name: String,
+    text: String,
+}
+
+// The exception that waits in the realm.
+fn describe(vm: mut jsvm::Vm, h: mut TestHost) Failure {
+    let e: jsvm::Value = vm->take_exception()
+    var out = Failure{ phase: "runtime", name: "", text: "threw something" }
+    if e.is_object() {
+        let c: jsvm::Value!jsvm::Thrown = vm->get_named(mut h, e, "constructor")
+        if c.error == null && c.is_object() {
+            let name: jsvm::Value!jsvm::Thrown = vm->get_named(mut h, c, "name")
+            if name.error == null && name.is_string() {
+                out.name = vm.text(name)
+            }
+        }
+    }
+    let text: jsvm::Value!jsvm::Thrown = vm->to_string(mut h, e)
+    if text.error == null {
+        out.text = vm.text(text)
+    }
+    if out.name != "" && !out.text.contains(out.name) {
+        out.text = "${out.name}: ${out.text}"
+    }
+    return out
+}
+
+// ---- modules ---------------------------------------------------------------------------
+
+fn run_module(vm: mut jsvm::Vm, h: mut TestHost, path: String, io: std::Io) Failure!std::IoError {
+    let r: Loaded = try load_module(mut vm, mut h, path, "", io)
+    if r.module == 0 {
+        return r.failure
+    }
+    let p: jsvm::Value!jsvm::Thrown = vm->evaluate_module(mut h, r.module)
+    if p.error != null {
+        var f: Failure = describe(mut vm, mut h)
+        f.phase = "resolution"
+        return f
+    }
+    let after: Failure = try finish_jobs(mut vm, mut h, path, io)
+    if after.phase != "" {
+        return after
+    }
+    if vm.promise_state(p) == jsvm::PromiseState.Rejected {
+        vm->throw_value(vm.promise_result(p))
+        return describe(mut vm, mut h)
+    }
+    return Failure{ phase: "", name: "", text: "" }
+}
+
+fn folder_of(path: String) String {
+    return path[..<(path.last_index_of("/") ?? 0)].clone()
+}
+
+struct Loaded {
+    module: u32,
+    failure: Failure,
+}
+
+fn loaded(m: u32) Loaded {
+    return Loaded{ module: m, failure: Failure{ phase: "", name: "", text: "" } }
+}
+
+// Loads a module and all it imports.
+fn load_module(
+    vm: mut jsvm::Vm,
+    h: mut TestHost,
+    path: String,
+    kind: String,
+    io: std::Io,
+) Loaded!std::IoError {
+    let id: String = "${path} ${kind}"
+    let known: ?u32 = h.modules.get(id)
+    if known != null {
+        return loaded(known)
+    }
+    let text: String!std::IoError = read_text(path, io)
+    if text.error != null {
+        return Loaded{
+            module: 0,
+            failure: Failure{ phase: "resolution", name: "TypeError", text: "no file ${path}" },
+        }
+    }
+    if kind == "json" {
+        return load_json(mut vm, mut h, path, text, id)
+    }
+    let options = jsvm::Options{ kind: syntax::Kind.Module, .. }
+    let code: jsvm::Code!jsvm::SyntaxError = jsvm::compile(text, path, options)
+    if code.error != null {
+        return Loaded{
+            module: 0,
+            failure: Failure{
+                phase: "parse",
+                name: "SyntaxError",
+                text: "SyntaxError: ${code.error.message} at ${code.error.line}:${code.error.column}",
+            },
+        }
+    }
+    let m: u32 = vm->add_module(code, path)
+    h.modules->put(own id, m)
+    let folder: String = folder_of(path)
+    for i, request in vm.module_requests(m) {
+        let below: String = "${folder}/${request.trim_prefix("./")}"
+        let type_name: String = vm.module_request_type(m, i)
+        let r: Loaded = try load_module(mut vm, mut h, below, type_name, io)
+        if r.module == 0 {
+            var failure: Failure = own r.failure
+            failure.phase = "resolution"
+            return Loaded{ module: 0, failure: own failure }
+        }
+        vm->set_module_target(m, i, r.module)
+    }
+    return loaded(m)
+}
+
+fn load_json(vm: mut jsvm::Vm, h: mut TestHost, path: String, text: String, id: String) Loaded {
+    let v: jsvm::Value!jsvm::Thrown = parse_json(mut vm, mut h, text)
+    if v.error != null {
+        var failure: Failure = describe(mut vm, mut h)
+        failure.phase = "parse"
+        return Loaded{ module: 0, failure: own failure }
+    }
+    let m: u32 = vm->add_synthetic_module(path, ["default"])
+    vm->set_export(m, "default", v)
+    h.modules->put(id.clone(), m)
+    return loaded(m)
+}
+
+fn parse_json(vm: mut jsvm::Vm, h: mut TestHost, text: String) jsvm::Value!jsvm::Thrown {
+    let json: jsvm::Value = try vm->get_named(mut h, vm.global(), "JSON")
+    let f: jsvm::Value = try vm->get_named(mut h, json, "parse")
+    let s: jsvm::Value = vm->string(text)
+    return try vm->call(mut h, f, json, [s])
+}
+
+// Runs jobs and the imports they ask for until nothing is left.
+fn finish_jobs(vm: mut jsvm::Vm, h: mut TestHost, path: String, io: std::Io) Failure!std::IoError {
+    for {
+        let r: !jsvm::Thrown = vm->run_jobs(mut h)
+        if r.error != null {
+            return describe(mut vm, mut h)
+        }
+        let next: ?Import = h.imports->pop_first()
+        if next == null {
+            return Failure{ phase: "", name: "", text: "" }
+        }
+        let from: String
+        if next.referrer != 0 {
+            from = vm.module_url(next.referrer)
+        } else {
+            from = path.clone()
+        }
+        let folder: String = folder_of(from)
+        let below: String = "${folder}/${next.specifier.trim_prefix("./")}"
+        let r2: Loaded = try load_module(mut vm, mut h, below, next.kind, io)
+        settle_import(mut vm, mut h, r2, next.promise)
+    }
+}
+
+// Resolves the promise of an `import()` once its module has run.
+fn settle_import(vm: mut jsvm::Vm, h: mut TestHost, r: Loaded, promise: jsvm::Value) {
+    if r.module == 0 {
+        let e: jsvm::Value
+        if r.failure.name == "SyntaxError" {
+            e = vm->error(jsvm::ErrorKind.Syntax, r.failure.text)
+        } else {
+            e = vm->error(jsvm::ErrorKind.Type, r.failure.text)
+        }
+        let done: !jsvm::Thrown = vm->reject(mut h, promise, e)
+        if done.error != null {
+            vm->take_exception()
+        }
+        return
+    }
+    let p: jsvm::Value!jsvm::Thrown = vm->evaluate_module(mut h, r.module)
+    if p.error != null {
+        let e: jsvm::Value = vm->take_exception()
+        let done: !jsvm::Thrown = vm->reject(mut h, promise, e)
+        if done.error != null {
+            vm->take_exception()
+        }
+        return
+    }
+    let namespace: jsvm::Value = vm->module_namespace(r.module)
+    let data: jsvm::Value = vm->array([promise, namespace])
+    let ok: u32 = vm->add_native(import_done)
+    let failed: u32 = vm->add_native(import_failed)
+    let waits: !jsvm::Thrown = vm->then_native(mut h, p, ok, failed, data)
+    if waits.error != null {
+        vm->take_exception()
+    }
+}
+
+fn import_done(vm: mut jsvm::Vm, h: mut jsvm::Host, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let data: jsvm::Value = vm.arg(args, 1)
+    try vm->resolve(mut h, vm.element(data, 0), vm.element(data, 1))
+    return jsvm::UNDEFINED
+}
+
+fn import_failed(vm: mut jsvm::Vm, h: mut jsvm::Host, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let reason: jsvm::Value = vm.arg(args, 0)
+    try vm->reject(mut h, vm.element(vm.arg(args, 1), 0), reason)
+    return jsvm::UNDEFINED
+}

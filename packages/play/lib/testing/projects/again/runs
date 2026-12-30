@@ -1,0 +1,8 @@
+test --project=one --workers=1 > first; GOOD=1 again test --project=one --workers=1 --last-failed
+test --project=one --workers=1 --grep good > first; again test --project=one --last-failed --workers=1
+test --project=one --workers=1 -x
+test --workers=1 --max-failures=2
+test --project=one > first; again test --project=one --last-failed --list
+test --project=one --pass-with-no-tests nothing
+test --project=one --workers=1 --output=other --reporter=list; ls other
+test --project=one --forbid-only --workers=1 tests/dep.spec.ts:2

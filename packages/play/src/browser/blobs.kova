@@ -1,0 +1,117 @@
+import net::chromium
+import net::fetch
+import net::headers
+import play::syntax
+import web
+
+// Requests for `blob:`, which the page answers itself: nothing goes out, and the test hears of them
+// as of any other. With routes on Playwright leaves them out, save those that fail; no route ever
+// sees one.
+
+fn is_told_of_blob(is_routed: bool, failure: String) bool {
+    return !is_routed || failure != ""
+}
+
+fn (c: mut Context)->note_answered(
+    w: mut Ways,
+    page: u32,
+    request: web::FetchRequest,
+    answer: ?fetch::Answer,
+    body: []u8,
+    wrong: String,
+) {
+    let id: u32 = request.id
+    let failure: String
+    if (
+        request.ask.destination == chromium::Destination.Worker
+        && wrong == "net::ERR_FILE_NOT_FOUND"
+    ) {
+        failure = "net::ERR_ABORTED"
+    } else {
+        failure = wrong.clone()
+    }
+    let is_routed: bool = c.has_routes(page)
+    var made: Exchange = Exchange.new(page, request.frame, request.resource_type, w.now)
+    made.url = request.ask.url.without_fragment().clone()
+    made.method = request.ask.method.clone()
+    let has_own_name: bool = c.session.who.user_agent != chromium::Identity.headless().user_agent
+    made.headers = blob_headers(request.ask, c.session.who, has_own_name)
+    made.is_navigation = request.navigation
+    // It is here now or never, however little listens.
+    made.keeps = true
+    if answer != null && !is_routed {
+        made.reply = Reply{
+            url: made.url.clone(),
+            status: answer.status,
+            reason: answer.reason.clone(),
+            headers: answer.headers.clone(),
+            address: "",
+            is_stored: false,
+            timing: null,
+            end: -1,
+            request_head_bytes: 0,
+            head_bytes: 0,
+            body_bytes: u64(body.len()),
+        }
+        made.received = List<u8>.from(body)
+    }
+    let has_answer: bool = made.reply != null
+    c.records->put(id, own made)
+    c->trace_record(id)
+    c->remember_request(page, id)
+    c.tell_tools_of_request(mut w, id)
+    if c.listens.request || c.facts_of(page).listens.request {
+        w->say("request", u64(page), c.event_of(id))
+    }
+    // Nobody hears how the script of a shared worker came.
+    if request.ask.destination == chromium::Destination.SharedWorker {
+        return
+    }
+    if has_answer {
+        c->tell_head(mut w, id)
+    }
+    // A document's request ends when the page has shown it: `Asked.Over`.
+    if !request.navigation || failure != "" {
+        c->close_record(mut w, id, failure)
+    }
+}
+
+// Few go to the part of the browser that holds the blobs, and nothing is added later.
+// `has_own_name`: the context has a `userAgent`.
+fn blob_headers(ask: chromium::Ask, who: chromium::Identity, has_own_name: bool) headers::Headers {
+    let all: headers::Headers = ask.headers_for(
+        ask.first_hop(),
+        who,
+        chromium::Extras{ headers: headers::Headers.new(), .. },
+    )
+    let is_document: bool = ask.mode == chromium::Mode.Navigate
+    let is_worker: bool = (
+        ask.destination == chromium::Destination.Worker
+        || ask.destination == chromium::Destination.SharedWorker
+    )
+    let is_media: bool = (
+        ask.destination == chromium::Destination.Audio
+        || ask.destination == chromium::Destination.Video
+    )
+    var out: headers::Headers = headers::Headers.new()
+    for i in 0..<all.len() {
+        let name: String = all.name(i)
+        let is_shown: bool
+        match syntax::lower_case(name) {
+            "accept-language", "range" => is_shown = true
+            // The browser adds its own later, where it and not the page asks.
+            "user-agent" => is_shown = has_own_name || (!is_document && !is_worker)
+            "referer" => is_shown = !is_worker
+            "upgrade-insecure-requests" => is_shown = is_document
+            "sec-ch-ua", "sec-ch-ua-mobile", "sec-ch-ua-platform" => is_shown = is_document
+            "accept" => is_shown = is_worker || ask.headers.has("accept")
+            "accept-encoding" => is_shown = is_media
+            "origin" => is_shown = !is_document && ask.destination != chromium::Destination.Empty
+            _ => is_shown = ask.headers.has(name)
+        }
+        if is_shown {
+            out->add(name, all.value(i))
+        }
+    }
+    return out
+}

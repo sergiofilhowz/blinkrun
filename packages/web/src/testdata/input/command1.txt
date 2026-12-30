@@ -1,0 +1,311 @@
+# text command 1
+<p>a|b</p>
+> :insertText xyz
+<p>axyz|b</p>
+> :insertText q
+<p>axyzq|b</p>
+> :undo
+<p>a|b</p>
+> :redo
+<p>axyzq|b</p>
+
+# text command 2
+<p>a[b]c</p>
+> :insertText xyz
+<p>axyz|c</p>
+
+# text command 3
+<p>a|b</p>
+> :insertText x  y
+<p>ax  y|b</p>
+
+# text command 4
+<p>a|b</p>
+> :insertText x\ny
+<p>ax\ny|b</p>
+
+# text command 5
+<p>a|b</p>
+> :delete
+<p>|b</p>
+> :delete
+<p>|b</p>
+> :undo
+<p>a|b</p>
+
+# text command 6
+<p>a|b</p>
+> :forwardDelete
+<p>a|</p>
+> :undo
+<p>a|b</p>
+
+# text command 7
+<p>a|b</p>
+> :insertParagraph
+<p>a</p><p>|b</p>
+> :insertText x
+<p>a</p><p>x|b</p>
+> :undo
+<p>a|b</p>
+
+# text command 8
+<p>a|b</p>
+> :insertLineBreak
+<p>a<br>|b</p>
+> :undo
+<p>a|b</p>
+
+# text command 9
+<p>a[b]c</p>
+> :selectAll
+<p>[abc]</p>
+
+# text command 10
+<p>a|b</p>
+> :unselect
+<p>ab</p>
+
+# text command 11
+<p>a|b</p>
+> :nothing
+false <p>a|b</p>
+
+# text command 12
+<p>a|b</p>
+> :INSERTTEXT x
+<p>ax|b</p>
+
+# text command 13
+<p>a|b</p>
+> :insertHTML <b>x</b>
+<p>a<b>x|</b>b</p>
+> 'y
+<p>a<b>xy|</b>b</p>
+> :undo
+<p>a<b>x|</b>b</p>
+> :undo
+<p>a|b</p>
+
+# text command 14
+<p>a|b</p>
+> :insertHTML <p>x</p>
+<p>ax|b</p>
+> 'y
+<p>axy|b</p>
+
+# text command 15
+<p>a|b</p>
+> :insertHTML <p>x</p><p>y</p>
+<p>ax</p><p>y|b</p>
+> 'z
+<p>ax</p><p>yz|b</p>
+
+# text command 16
+<p>a[b]c</p>
+> :insertHTML x<br>y
+<p>ax<br>y|c</p>
+
+# text command 17
+<p>|<br></p>
+> :insertHTML <b>x</b>
+<p><b>x|</b></p>
+
+# text command 18
+<p>|<br></p>
+> :insertHTML <p>x</p>
+<p>x|</p>
+
+# text command 19
+<p>|<br></p>
+> :insertHTML <h1>x</h1>
+<h1>x|</h1>
+
+# text command 20
+<p>|<br></p>
+> :insertHTML <ul><li>x</li><li>y</li></ul>
+<ul><li>x</li><li>y|</li></ul>
+
+# text command 21
+<p>a|b</p>
+> :insertHTML <ul><li>x</li><li>y</li></ul>
+<p>a</p><ul><li>x</li><li>y|</li></ul><p>b</p>
+
+# text command 22
+<ul><li>a|b</li></ul>
+> :insertHTML <ul><li>x</li><li>y</li></ul>
+<ul><li>a</li><li>x</li><li>y|</li><li>b</li></ul>
+
+# text command 23
+<ul><li>ab|</li></ul>
+> :insertHTML <ul><li>x</li><li>y</li></ul>
+<ul><li>ab</li><li>x</li><li>y|</li></ul>
+
+# text command 24
+<p>ab|</p>
+> :insertHTML <p>x</p>
+<p>abx|</p>
+
+# text command 25
+<p>|ab</p>
+> :insertHTML <p>x</p>
+<p>x|ab</p>
+
+# text command 26
+|
+> :insertHTML <p>x</p>
+<p>x|</p>
+
+# text command 27
+|
+> :insertHTML <p>x</p><p>y</p>
+<p>x</p><p>y|</p>
+
+# text command 28 ~ not yet: a line break after a block that comes before bare text
+a|b
+> :insertHTML <p>x</p>
+ax|b<br>
+
+# text command 29
+<p>a|b</p>
+> :insertHTML <img src="data:,">
+<p>a<img src="data:,">|b</p>
+
+# text command 30 ~ not yet: the style is written anew
+<p>a|b</p>
+> :insertHTML <span style="color: red">x</span>
+<p>a<span style="color: red;">x|</span>b</p>
+
+# text command 31
+<p>a|b</p>
+> :insertHTML <span>x</span>
+<p>ax|b</p>
+
+# text command 32
+<p>a<b>b|c</b></p>
+> :insertHTML <b>x</b>
+<p>a<b>b</b><b>x|</b><b>c</b></p>
+
+# text command 33
+<p>a<b>b|c</b></p>
+> :insertHTML x
+<p>a<b>b</b>x|<b>c</b></p>
+
+# text command 34
+<p>a<b>b|c</b></p>
+> :insertHTML <i>x</i>
+<p>a<b>b</b><i>x|</i><b>c</b></p>
+
+# text command 35 ~ not yet: the look of a paragraph in a heading
+<h1>a|b</h1>
+> :insertHTML <p>x</p>
+<h1>a<span style="font-size: 20px; font-weight: normal;">x|</span><span style="font-size: 20px; font-weight: normal;">b</span></h1>
+
+# text command 36
+<p>a|b</p>
+> :insertHTML <table><tbody><tr><td>x</td></tr></tbody></table>
+<p>a</p><table><tbody><tr><td>x|</td></tr></tbody></table><p>b</p>
+
+# text command 37 ~ not yet: scripts go to the end
+<p>a|b</p>
+> :insertHTML <script>1</script>x
+<p>ax|b</p><script>1</script>
+
+# text command 38
+<p>a|b</p>
+> :insertHTML x y
+<p>ax y|b</p>
+
+# text command 39 ~ not yet: spaces of markup stay
+<p>a|b</p>
+> :insertHTML  x 
+<p>a x |b</p>
+
+# text command 40
+<p>a|b</p>
+> :insertHTML
+<p>anull|b</p>
+
+# text command 41
+<p>a[b]c</p>
+> :insertHTML
+<p>anull|c</p>
+
+# text command 42
+<p>a|b</p>
+> :insertHTML <!--c-->x
+<p>ax|b</p>
+
+# text command 43
+<p>a|b</p>
+> :insertHTML <div>x</div>
+<p>ax|b</p>
+
+# text command 44
+<p>a|b</p>
+> :insertHTML <div>x</div><div>y</div>
+<p>ax</p><p>y|b</p>
+
+# text command 45
+<div>a|b</div>
+> :insertHTML <div>x</div><div>y</div>
+<div>ax</div><div>y|b</div>
+
+# text command 46
+<p>a|b</p>
+> :insertHorizontalRule
+<p>a</p><hr id="null">|<p>b</p>
+
+# text command 47
+<p>ab|</p>
+> :insertHorizontalRule
+<p>ab</p><hr id="null">|
+
+# text command 48
+|
+> :insertHorizontalRule
+<hr id="null">|
+
+# text command 49
+<p>a|b</p>
+> :insertImage data:,
+<p>a<img src="data:,">|b</p>
+> 'x
+<p>a<img src="data:,">x|b</p>
+
+# text command 50 ~ not yet: links
+<p>a[b]c</p>
+> :createLink x
+<p>a<a href="x">[b]</a>c</p>
+> :unlink
+<p>a[b]c</p>
+
+# text command 51 ~ not yet: links
+<p>a|b</p>
+> :createLink x
+<p>a<a href="x">[x]</a>b</p>
+
+# text command 52 ~ not yet: links
+<p>[abc]</p>
+> :createLink x
+<p><a href="x">[abc]</a></p>
+
+# text command 53 ~ not yet: links
+<p>[a<b>b</b>c]</p>
+> :createLink x
+<p><a href="x">[a<b>b</b>c]</a></p>
+
+# text command 54 ~ not yet: links
+<p>a<a href="x">[b]</a>c</p>
+> :unlink
+<p>a[b]c</p>
+
+# text command 55
+<p>a<a href="x">b|b</a>c</p>
+> :unlink
+false <p>a<a href="x">b|b</a>c</p>
+
+# text command 56 ~ not yet: links
+<p>a[b</p><p>c]d</p>
+> :createLink x
+<p>a<a href="x">[b</a></p><p><a href="x">c]</a>d</p>

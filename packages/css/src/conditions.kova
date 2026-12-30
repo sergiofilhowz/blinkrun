@@ -1,0 +1,1307 @@
+import std
+
+// The conditions of `@media`, `@container` and `matchMedia`. They are kept as trees, so that they
+// can be asked again when the window or a container changes size.
+
+// What the page is shown on.
+pub struct Environment implements std::Equality {
+    // The viewport in px, and device pixels per px.
+    pub width: f32,
+    pub height: f32,
+    pub scale: f32,
+    // The screen in px, for `device-width`: a frame has the page's. `desktop` takes the viewport
+    // for it.
+    pub screen_width: f32,
+    pub screen_height: f32,
+    pub dark: bool,
+    pub reduced_motion: bool,
+    pub more_contrast: bool,
+    pub less_contrast: bool,
+    pub forced_colors: bool,
+    pub reduced_transparency: bool,
+    pub print: bool,
+    // The first pointing device: whether it can hover and whether it is exact; touch screens do
+    // neither.
+    pub hover: bool,
+    pub fine_pointer: bool,
+    pub any_touch: bool,
+    pub scripting: bool,
+    // An element fills the screen: `display-mode`.
+    pub fullscreen: bool,
+}
+
+pub fn Environment.desktop(width: f32, height: f32, scale: f32) Environment {
+    return Environment{
+        width: width,
+        height: height,
+        scale: scale,
+        screen_width: width,
+        screen_height: height,
+        dark: false,
+        reduced_motion: false,
+        more_contrast: false,
+        less_contrast: false,
+        forced_colors: false,
+        reduced_transparency: false,
+        print: false,
+        hover: true,
+        fine_pointer: true,
+        any_touch: false,
+        scripting: true,
+        fullscreen: false,
+    }
+}
+
+// The size container a condition is asked of. `block_known` is false for `inline-size` containers.
+pub struct ContainerSize implements std::Equality {
+    pub width: f32,
+    pub height: f32,
+    pub inline_known: bool,
+    pub block_known: bool,
+    pub vertical: bool,
+}
+
+pub enum Truth implements std::Equality {
+    True,
+    False,
+    Unknown,
+}
+
+fn (a: Truth).inverted() Truth {
+    match a {
+        Truth.True => return Truth.False
+        Truth.False => return Truth.True
+        Truth.Unknown => return Truth.Unknown
+    }
+}
+
+pub enum Comparison implements std::Equality {
+    None,
+    Less,
+    LessOrEqual,
+    Equal,
+    Greater,
+    GreaterOrEqual,
+}
+
+// `low_is <low> name <high_is> high`: `(400px <= width < 800px)`, `(width: 5px)`, `(hover)`.
+pub struct Feature {
+    pub name: u16,
+    pub low: Value,
+    pub low_is: Comparison,
+    pub high: Value,
+    pub high_is: Comparison,
+    // How it was written, for the text: `min-width: 1px` rather than `width >= 1px`.
+    pub prefix: u8,
+}
+
+pub enum Condition {
+    Always,
+    Not {
+        of: u32,
+    },
+    // One more pair of parentheses, which the text shows.
+    Nested {
+        of: u32,
+    },
+    // `items` of `Conditions.lists`
+    And {
+        list: u32,
+    },
+    Or {
+        list: u32,
+    },
+    Feature {
+        of: Feature,
+    },
+    // `style(…)` around conditions of its own kind.
+    InStyle {
+        of: u32,
+    },
+    // `--a: b` in `style()`: the name and the value, in `texts`, and whether there is a value at
+    // all.
+    Style {
+        name: u32,
+        value: u32,
+        given: bool,
+    },
+    // Something in parentheses that isn't known.
+    Unknown {
+        text: u32,
+    },
+}
+
+pub struct MediaQuery {
+    pub negated: bool,
+    pub only: bool,
+    // 0 for none given, `KW_ALL`, `KW_SCREEN`, `KW_PRINT`, else its name in `other`.
+    pub kind: u16,
+    pub other: u32,
+    // `Conditions.items`; 0 is always true.
+    pub condition: u32,
+    // It couldn't be read: `not all`.
+    pub broken: bool,
+}
+
+pub struct Conditions {
+    pub items: List<Condition>,
+    pub lists: List<List<u32>>,
+    // Lists of media queries. List 0 is empty and matches.
+    pub media: List<List<MediaQuery>>,
+}
+
+pub fn Conditions.new() Conditions {
+    var c = Conditions{
+        items: List<Condition>.new(),
+        lists: List<List<u32>>.new(),
+        media: List<List<MediaQuery>>.new(),
+    }
+    c.items->push(Condition.Always)
+    c.media->push(List<MediaQuery>.new())
+    return c
+}
+
+fn (c: mut Conditions)->add(one: Condition) u32 {
+    c.items->push(one)
+    return u32(c.items.len() - 1)
+}
+
+// ---- reading ---------------------------------------------------------------------------
+
+// What a condition may ask for.
+enum Asking implements std::Equality {
+    Media,
+    Container,
+}
+
+// A list of media queries up to a `{`, a `;` or the end.
+pub fn (c: mut Conditions)->read_media(r: mut Reader, t: mut StyleTables) u32 {
+    var queries = List<MediaQuery>.new()
+    if r.s.ends_prelude() {
+        return 0
+    }
+    for {
+        let start: usize = r.s.start
+        let one: ?MediaQuery = c->read_query(mut r, mut t)
+        if one != null && (r.s.ends_prelude() || r.s.kind == Token.Comma) {
+            queries->push(one)
+        } else {
+            r->back_to(start)
+            for !r.s.ends_prelude() && r.s.kind != Token.Comma {
+                r.s->skip_item()
+            }
+            queries->push(
+                MediaQuery{
+                    negated: true,
+                    only: false,
+                    kind: KW_ALL,
+                    other: 0,
+                    condition: 0,
+                    broken: true,
+                },
+            )
+        }
+        if r.s.kind != Token.Comma {
+            break
+        }
+        r.s->next()
+    }
+    c.media->push(own queries)
+    return u32(c.media.len() - 1)
+}
+
+fn (s: Scanner).ends_prelude() bool {
+    match s.kind {
+        Token.End, Token.OpenCurly, Token.Semicolon, Token.CloseCurly => return true
+        _ => return false
+    }
+}
+
+fn (c: mut Conditions)->read_query(r: mut Reader, t: mut StyleTables) ?MediaQuery {
+    var query = MediaQuery{
+        negated: false,
+        only: false,
+        kind: 0,
+        other: 0,
+        condition: 0,
+        broken: false,
+    }
+    if r.s.kind == Token.Ident {
+        let start: usize = r.s.start
+        if r->take_word(KW_NOT) {
+            query.negated = true
+        } else if r->take_word(KW_ONLY) {
+            query.only = true
+        }
+        if r.s.kind != Token.Ident {
+            if query.only {
+                return null
+            }
+            // `not (…)` is a condition.
+            query.negated = false
+            r->back_to(start)
+        } else {
+            match r.word() {
+                KW_AND, KW_OR, KW_NOT, KW_ONLY, KW_LAYER => return null
+                KW_ALL, KW_SCREEN, KW_PRINT => query.kind = r.word()
+                _ => {
+                    query.kind = KW_NONE
+                    query.other = t->text(lower_text(r.s.name()))
+                }
+            }
+            r.s->next()
+            if !r->take_word(KW_AND) {
+                return query
+            }
+            // Without `or` after a type.
+            let rest: ?u32 = c->read_condition(mut r, mut t, Asking.Media, false)
+            if rest == null {
+                return null
+            }
+            query.condition = rest
+            return query
+        }
+    }
+    let whole: ?u32 = c->read_condition(mut r, mut t, Asking.Media, true)
+    if whole == null {
+        return null
+    }
+    query.condition = whole
+    return query
+}
+
+fn (c: mut Conditions)->read_condition(
+    r: mut Reader,
+    t: mut StyleTables,
+    asking: Asking,
+    with_or: bool,
+) ?u32 {
+    if r->take_word(KW_NOT) {
+        let one: ?u32 = c->read_in_parentheses(mut r, mut t, asking)
+        if one == null {
+            return null
+        }
+        return c->add(Condition.Not{ of: one })
+    }
+    let first: ?u32 = c->read_in_parentheses(mut r, mut t, asking)
+    if first == null {
+        return null
+    }
+    let joint: u16 = r.word()
+    if joint != KW_AND && (joint != KW_OR || !with_or) {
+        return first
+    }
+    var items: List<u32> = List<u32>.from([first])
+    for r->take_word(joint) {
+        let next: ?u32 = c->read_in_parentheses(mut r, mut t, asking)
+        if next == null {
+            return null
+        }
+        items->push(next)
+    }
+    c.lists->push(own items)
+    let list: u32 = u32(c.lists.len() - 1)
+    if joint == KW_AND {
+        return c->add(Condition.And{ list: list })
+    }
+    return c->add(Condition.Or{ list: list })
+}
+
+fn (c: mut Conditions)->read_in_parentheses(
+    r: mut Reader,
+    t: mut StyleTables,
+    asking: Asking,
+) ?u32 {
+    let start: usize = r.s.start
+    if r.s.kind == Token.Function {
+        if asking == Asking.Container && r.function_name() == KW_STYLE {
+            r.s->next()
+            let inner: ?u32 = c->read_style_query(mut r, mut t)
+            if inner != null && r.s->ends_with(Token.CloseParen) {
+                return c->add(Condition.InStyle{ of: inner })
+            }
+            r->back_to(start)
+        }
+    } else if r.s.kind == Token.OpenParen {
+        r.s->next()
+        let is_group: bool = (
+            r.s.kind == Token.OpenParen
+            || r.word() == KW_NOT
+            || (r.s.kind == Token.Function && !is_math_name(r.function_name()))
+        )
+        if is_group {
+            let inner: ?u32 = c->read_condition(mut r, mut t, asking, true)
+            if inner != null && r.s->ends_with(Token.CloseParen) {
+                return c->add(Condition.Nested{ of: inner })
+            }
+        } else {
+            let feature: ?Feature = r->read_feature(mut t, asking)
+            if feature != null && r.s->ends_with(Token.CloseParen) {
+                return c->add(Condition.Feature{ of: feature })
+            }
+        }
+        r->back_to(start)
+    } else {
+        return null
+    }
+    // Anything else in parentheses: neither true nor false.
+    r.s->skip_item()
+    let end: usize
+    if r.s.kind == Token.End {
+        end = r.s.limit
+    } else {
+        end = r.s.start
+    }
+    return c->add(Condition.Unknown{ text: t->text(r.s.text[start..<end].trim()) })
+}
+
+fn (c: mut Conditions)->read_style_query(r: mut Reader, t: mut StyleTables) ?u32 {
+    if r.word() == KW_NOT || r.s.kind == Token.OpenParen {
+        if r->take_word(KW_NOT) {
+            let one: ?u32 = c->read_style_group(mut r, mut t)
+            if one == null {
+                return null
+            }
+            return c->add(Condition.Not{ of: one })
+        }
+        let first: ?u32 = c->read_style_group(mut r, mut t)
+        if first == null {
+            return null
+        }
+        let joint: u16 = r.word()
+        if joint != KW_AND && joint != KW_OR {
+            return first
+        }
+        var items: List<u32> = List<u32>.from([first])
+        for r->take_word(joint) {
+            let next: ?u32 = c->read_style_group(mut r, mut t)
+            if next == null {
+                return null
+            }
+            items->push(next)
+        }
+        c.lists->push(own items)
+        let list: u32 = u32(c.lists.len() - 1)
+        if joint == KW_AND {
+            return c->add(Condition.And{ list: list })
+        }
+        return c->add(Condition.Or{ list: list })
+    }
+    // Only custom properties can be asked for.
+    if r.s.kind != Token.Ident || !r.s.name().starts_with("--") {
+        return null
+    }
+    let name: u32 = t->text(r.s.name())
+    r.s->next()
+    if r.s.kind == Token.CloseParen || r.s.at_end() {
+        return c->add(Condition.Style{ name: name, value: 0, given: false })
+    }
+    if r.s.kind != Token.Colon {
+        return null
+    }
+    let start: usize = r.s.stop
+    r.s->next()
+    for r.s.kind != Token.CloseParen && !r.s.at_end() {
+        if r.s.kind == Token.Semicolon {
+            return null
+        }
+        r.s->skip_item()
+    }
+    let value: u32 = t->text(r.s.text[start..<r.s.start].trim())
+    return c->add(Condition.Style{ name: name, value: value, given: true })
+}
+
+fn (c: mut Conditions)->read_style_group(r: mut Reader, t: mut StyleTables) ?u32 {
+    if r.s.kind != Token.OpenParen {
+        return null
+    }
+    r.s->next()
+    let one: ?u32 = c->read_style_query(mut r, mut t)
+    if one == null || !r.s->ends_with(Token.CloseParen) {
+        return null
+    }
+    return c->add(Condition.Nested{ of: one })
+}
+
+// How the values of a feature are read: a length, a ratio, a density, a whole number, or keywords.
+fn feature_types(name: u16) u32 {
+    match name {
+        KW_WIDTH, KW_HEIGHT, KW_DEVICE_WIDTH, KW_DEVICE_HEIGHT, KW_INLINE_SIZE, KW_BLOCK_SIZE => {
+            return TAKES_LENGTH
+        }
+        KW_ASPECT_RATIO, KW_DEVICE_ASPECT_RATIO => return TAKES_RATIO
+        KW_RESOLUTION => return TAKES_DENSITY
+        KW_COLOR,
+        KW_COLOR_INDEX,
+        KW_MONOCHROME,
+        KW_GRID,
+        KW_HORIZONTAL_VIEWPORT_SEGMENTS,
+        KW_VERTICAL_VIEWPORT_SEGMENTS => return TAKES_INTEGER
+        KW_WEBKIT_DEVICE_PIXEL_RATIO, KW_WEBKIT_TRANSFORM_3D => return TAKES_NUMBER
+        _ => return 0
+    }
+}
+
+const TAKES_RATIO: u32 = 1 << 20
+const TAKES_DENSITY: u32 = 1 << 21
+
+fn takes_feature(name: u16, value: u16) bool {
+    match name {
+        KW_ORIENTATION => return value == KW_PORTRAIT || value == KW_LANDSCAPE
+        KW_PREFERS_COLOR_SCHEME => return value == KW_LIGHT || value == KW_DARK
+        KW_PREFERS_REDUCED_MOTION, KW_PREFERS_REDUCED_DATA, KW_PREFERS_REDUCED_TRANSPARENCY => {
+            return value == KW_REDUCE || value == KW_NO_PREFERENCE
+        }
+        KW_PREFERS_CONTRAST => {
+            return (
+                value == KW_NO_PREFERENCE
+                || value == KW_MORE
+                || value == KW_LESS
+                || value == KW_CUSTOM
+            )
+        }
+        KW_HOVER, KW_ANY_HOVER => return value == KW_HOVER || value == KW_NONE
+        KW_POINTER, KW_ANY_POINTER => {
+            return value == KW_NONE || value == KW_COARSE || value == KW_FINE
+        }
+        KW_DISPLAY_MODE => {
+            match value {
+                KW_BROWSER,
+                KW_STANDALONE,
+                KW_FULLSCREEN,
+                KW_MINIMAL_UI,
+                KW_WINDOW_CONTROLS_OVERLAY,
+                KW_TABBED,
+                KW_BORDERLESS,
+                KW_PICTURE_IN_PICTURE => return true
+                _ => return false
+            }
+        }
+        KW_FORCED_COLORS => return value == KW_NONE || value == KW_ACTIVE
+        KW_INVERTED_COLORS => return value == KW_NONE || value == KW_INVERTED
+        KW_COLOR_GAMUT => return value == KW_SRGB || value == KW_P3 || value == KW_REC2020
+        KW_DYNAMIC_RANGE, KW_VIDEO_DYNAMIC_RANGE => return value == KW_STANDARD || value == KW_HIGH
+        KW_UPDATE => return value == KW_NONE || value == KW_SLOW || value == KW_FAST
+        KW_SCRIPTING => return value == KW_NONE || value == KW_INITIAL_ONLY || value == KW_ENABLED
+        KW_OVERFLOW_BLOCK => return value == KW_NONE || value == KW_SCROLL || value == KW_PAGED
+        KW_SCAN => return value == KW_PROGRESSIVE || value == KW_INTERLACE
+        KW_OVERFLOW_INLINE => return value == KW_NONE || value == KW_SCROLL
+        _ => return false
+    }
+}
+
+fn is_feature(name: u16, asking: Asking) bool {
+    if asking == Asking.Container {
+        match name {
+            KW_WIDTH, KW_HEIGHT, KW_INLINE_SIZE, KW_BLOCK_SIZE, KW_ASPECT_RATIO, KW_ORIENTATION => {
+                return true
+            }
+            _ => return false
+        }
+    }
+    match name {
+        KW_INLINE_SIZE, KW_BLOCK_SIZE => return false
+        KW_ORIENTATION,
+        KW_PREFERS_COLOR_SCHEME,
+        KW_PREFERS_REDUCED_MOTION,
+        KW_PREFERS_REDUCED_DATA,
+        KW_PREFERS_REDUCED_TRANSPARENCY,
+        KW_PREFERS_CONTRAST,
+        KW_HOVER,
+        KW_ANY_HOVER,
+        KW_POINTER,
+        KW_ANY_POINTER,
+        KW_DISPLAY_MODE,
+        KW_FORCED_COLORS,
+        KW_INVERTED_COLORS,
+        KW_COLOR_GAMUT,
+        KW_DYNAMIC_RANGE,
+        KW_VIDEO_DYNAMIC_RANGE,
+        KW_UPDATE,
+        KW_SCRIPTING,
+        KW_OVERFLOW_BLOCK,
+        KW_OVERFLOW_INLINE,
+        KW_SCAN => return true
+        _ => return feature_types(name) != 0
+    }
+}
+
+fn (r: mut Reader)->feature_value(t: mut StyleTables, name: u16) ?Value {
+    let types: u32 = feature_types(name)
+    match types {
+        0 => {
+            let id: u16 = r.word()
+            if !takes_feature(name, id) {
+                return null
+            }
+            r.s->next()
+            return word(id)
+        }
+        TAKES_RATIO => {
+            let width: ?Value = r->typed(mut t, TAKES_NUMBER | TAKES_NO_NEGATIVE)
+            if width == null {
+                return null
+            }
+            let height: ?Value
+            if r->take_slash() {
+                height = r->typed(mut t, TAKES_NUMBER | TAKES_NO_NEGATIVE)
+            } else {
+                height = Value.Number{ v: 1.0 }
+            }
+            if height == null {
+                return null
+            }
+            return Value.List{ id: t->list(Separator.Slash, [width, height]) }
+        }
+        TAKES_DENSITY => {
+            if r.s.kind == Token.Function && is_math_name(r.function_name()) {
+                let term: ?Term = r->math(mut t)
+                if term == null || term.measure != Measure.Resolution {
+                    return null
+                }
+                return term.v
+            }
+            if r.s.kind != Token.Dimension {
+                return null
+            }
+            let unit: u8 = find_unit(r.s.name())
+            if unit == 0 || unit_measure(unit) != Measure.Resolution {
+                return null
+            }
+            if r.s.number < 0.0 {
+                return null
+            }
+            let v = Value.Dimension{ v: r.s.number, unit: unit }
+            r.s->next()
+            return v
+        }
+        _ => {
+            if (
+                name == KW_GRID
+                && (r.s.kind != Token.Number || (r.s.number != 0.0 && r.s.number != 1.0))
+            ) {
+                return null
+            }
+            if (types & TAKES_LENGTH) == 0 {
+                return r->typed(mut t, types)
+            }
+            // A zero needs no unit, not even one that math makes.
+            let number: ?Value = r->typed(mut t, TAKES_NUMBER)
+            if number == null {
+                return r->typed(mut t, types)
+            }
+            if t->plain_amount(number) != 0.0 {
+                return null
+            }
+            return number
+        }
+    }
+}
+
+fn (r: mut Reader)->comparison() Comparison {
+    let mark: u8 = r.s.mark
+    if r.s.kind != Token.Delim || (mark != '<' && mark != '>' && mark != '=') {
+        return Comparison.None
+    }
+    r.s->next()
+    if mark == '=' {
+        return Comparison.Equal
+    }
+    if r.s.is_mark('=') && !r.s.spaced {
+        r.s->next()
+        if mark == '<' {
+            return Comparison.LessOrEqual
+        }
+        return Comparison.GreaterOrEqual
+    }
+    if mark == '<' {
+        return Comparison.Less
+    }
+    return Comparison.Greater
+}
+
+const PREFIX_NONE: u8 = 0
+const PREFIX_MIN: u8 = 1
+const PREFIX_MAX: u8 = 2
+
+fn (r: mut Reader)->read_feature(t: mut StyleTables, asking: Asking) ?Feature {
+    var feature = Feature{
+        name: 0,
+        low: Value.Empty,
+        low_is: Comparison.None,
+        high: Value.Empty,
+        high_is: Comparison.None,
+        prefix: PREFIX_NONE,
+    }
+    if r.s.kind == Token.Ident {
+        let text: String = lower_text(r.s.name())
+        var name: u16 = find_keyword(text)
+        if !is_feature(name, asking) {
+            let bare: u16
+            if text.starts_with("min-") {
+                bare = find_keyword(text[4..])
+                feature.prefix = PREFIX_MIN
+            } else if text.starts_with("max-") {
+                bare = find_keyword(text[4..])
+                feature.prefix = PREFIX_MAX
+            } else if text == "-webkit-min-device-pixel-ratio" {
+                bare = KW_WEBKIT_DEVICE_PIXEL_RATIO
+                feature.prefix = PREFIX_MIN
+            } else if text == "-webkit-max-device-pixel-ratio" {
+                bare = KW_WEBKIT_DEVICE_PIXEL_RATIO
+                feature.prefix = PREFIX_MAX
+            } else {
+                return null
+            }
+            if !is_feature(bare, asking) || feature_types(bare) == 0 || bare == KW_GRID {
+                return null
+            }
+            name = bare
+        }
+        feature.name = name
+        r.s->next()
+        if r.s.kind == Token.CloseParen || r.s.at_end() {
+            if feature.prefix != PREFIX_NONE {
+                return null
+            }
+            return feature
+        }
+        if r.s.kind == Token.Colon {
+            r.s->next()
+            let v: ?Value = r->feature_value(mut t, name)
+            if v == null {
+                return null
+            }
+            feature.high = v
+            match feature.prefix {
+                PREFIX_MIN => feature.high_is = Comparison.GreaterOrEqual
+                PREFIX_MAX => feature.high_is = Comparison.LessOrEqual
+                _ => feature.high_is = Comparison.Equal
+            }
+            return feature
+        }
+        if feature.prefix != PREFIX_NONE || feature_types(name) == 0 {
+            return null
+        }
+        feature.high_is = r->comparison()
+        if feature.high_is == Comparison.None {
+            return null
+        }
+        let v: ?Value = r->feature_value(mut t, name)
+        if v == null {
+            return null
+        }
+        feature.high = v
+        // Told apart from the form with a colon.
+        feature.prefix = PREFIX_RANGE
+        return feature
+    }
+    // The value comes first, so its kind is known only by the name after it.
+    let start: usize = r.s.start
+    for (
+        r.s.kind != Token.CloseParen
+        && !r.s.at_end()
+        && !(r.s.is_mark('<') || r.s.is_mark('>') || r.s.is_mark('='))
+    ) {
+        r.s->skip_item()
+    }
+    if r->comparison() == Comparison.None {
+        return null
+    }
+    let name: u16 = r.word()
+    if !is_feature(name, asking) || feature_types(name) == 0 {
+        return null
+    }
+    r->back_to(start)
+    let low: ?Value = r->feature_value(mut t, name)
+    if low == null {
+        return null
+    }
+    feature.name = name
+    feature.low = low
+    feature.low_is = r->comparison()
+    feature.prefix = PREFIX_RANGE
+    r.s->next()
+    if r.s.kind == Token.CloseParen || r.s.at_end() {
+        return feature
+    }
+    feature.high_is = r->comparison()
+    let both_less: bool = feature.low_is.is_less() && feature.high_is.is_less()
+    let both_more: bool = feature.low_is.is_more() && feature.high_is.is_more()
+    if !both_less && !both_more {
+        return null
+    }
+    let high: ?Value = r->feature_value(mut t, name)
+    if high == null {
+        return null
+    }
+    feature.high = high
+    return feature
+}
+
+const PREFIX_RANGE: u8 = 3
+
+fn (c: Comparison).is_less() bool {
+    return c == Comparison.Less || c == Comparison.LessOrEqual
+}
+
+fn (c: Comparison).is_more() bool {
+    return c == Comparison.Greater || c == Comparison.GreaterOrEqual
+}
+
+// ---- asking ----------------------------------------------------------------------------
+
+pub fn (c: Conditions).media_matches(list: u32, t: StyleTables, environment: Environment) bool {
+    if c.media[usize(list)].len() == 0 {
+        return true
+    }
+    for query in c.media[usize(list)] {
+        var fits: Truth = Truth.True
+        match query.kind {
+            KW_SCREEN => fits = truth(!environment.print)
+            KW_PRINT => fits = truth(environment.print)
+            KW_NONE => fits = Truth.False
+            _ => {}
+        }
+        if fits == Truth.True && query.condition != 0 {
+            fits = c.holds_for(query.condition, t, environment)
+        }
+        if query.negated {
+            // `not all and (what-is-this)` isn't true either.
+            fits = fits.inverted()
+        }
+        if fits == Truth.True {
+            return true
+        }
+    }
+    return false
+}
+
+fn (c: Conditions).holds_for(id: u32, t: StyleTables, environment: Environment) Truth {
+    let it: Condition = c.items[usize(id)]
+    match it {
+        Condition.Always => return Truth.True
+        Condition.Not => return c.holds_for(it.of, t, environment).inverted()
+        Condition.Nested => return c.holds_for(it.of, t, environment)
+        Condition.And => return c.all_or_any(it.list, true, t, environment)
+        Condition.Or => return c.all_or_any(it.list, false, t, environment)
+        Condition.Feature => return it.of.holds(t, environment)
+        _ => return Truth.Unknown
+    }
+}
+
+fn (c: Conditions).all_or_any(
+    list: u32,
+    all: bool,
+    t: StyleTables,
+    environment: Environment,
+) Truth {
+    var unknown = false
+    for item in c.lists[usize(list)] {
+        let one: Truth = c.holds_for(item, t, environment)
+        if one == Truth.Unknown {
+            unknown = true
+        } else if (one == Truth.True) != all {
+            return one
+        }
+    }
+    return joined_truth(unknown, all)
+}
+
+fn joined_truth(unknown: bool, all: bool) Truth {
+    if unknown {
+        return Truth.Unknown
+    }
+    if all {
+        return Truth.True
+    }
+    return Truth.False
+}
+
+fn compares(x: f64, how: Comparison, y: f64) bool {
+    match how {
+        Comparison.None => return true
+        Comparison.Less => return x < y
+        Comparison.LessOrEqual => return x <= y
+        Comparison.Equal => return x == y
+        Comparison.Greater => return x > y
+        Comparison.GreaterOrEqual => return x >= y
+    }
+}
+
+// A length in a condition: relative units count from the initial font, not the root's.
+fn (t: StyleTables).condition_length(v: Value, m: Measures) f64 {
+    match v {
+        Value.Dimension => {
+            var measures: Measures = m
+            return finite(measures->pixels(v.v, v.unit))
+        }
+        Value.Function => {
+            // The sum's px and relative parts add up.
+            var total: f64 = 0.0
+            for item in t.values.of(v.list) {
+                total += t.condition_length(item, m)
+            }
+            return total
+        }
+        _ => return finite(v.amount())
+    }
+}
+
+// What lengths in a condition are measured by: the fonts of the start, and the window.
+fn (e: Environment).measures() Measures {
+    var m: Measures = Measures.plain()
+    m.view_width = f64(e.width) / 100.0
+    m.view_height = f64(e.height) / 100.0
+    m.container_width = m.view_width
+    m.container_height = m.view_height
+    return m
+}
+
+fn (f: Feature).holds(t: StyleTables, e: Environment) Truth {
+    let width: f64 = f64(e.width)
+    let height: f64 = f64(e.height)
+    match f.name {
+        KW_WIDTH => return f.in_length(t, width, e.measures())
+        KW_HEIGHT => return f.in_length(t, height, e.measures())
+        KW_DEVICE_WIDTH => return f.in_length(t, f64(e.screen_width), e.measures())
+        KW_DEVICE_HEIGHT => return f.in_length(t, f64(e.screen_height), e.measures())
+        KW_ASPECT_RATIO => return f.in_ratio(t, width, height)
+        KW_DEVICE_ASPECT_RATIO => return f.in_ratio(t, f64(e.screen_width), f64(e.screen_height))
+        KW_RESOLUTION => {
+            return f.in_numbers(
+                f64(e.scale),
+                t.inner_term(f.low).canonical().amount(),
+                t.inner_term(f.high).canonical().amount(),
+            )
+        }
+        KW_WEBKIT_DEVICE_PIXEL_RATIO => {
+            return f.in_numbers(f64(e.scale), f.low.amount(), f.high.amount())
+        }
+        KW_COLOR => return f.in_numbers(8.0, f.low.amount(), f.high.amount())
+        KW_WEBKIT_TRANSFORM_3D => return f.in_numbers(1.0, f.low.amount(), f.high.amount())
+        KW_COLOR_INDEX, KW_MONOCHROME, KW_GRID => {
+            return f.in_numbers(0.0, f.low.amount(), f.high.amount())
+        }
+        KW_HORIZONTAL_VIEWPORT_SEGMENTS, KW_VERTICAL_VIEWPORT_SEGMENTS => {
+            return f.in_numbers(1.0, f.low.amount(), f.high.amount())
+        }
+        _ => {}
+    }
+    let now: u16 = e.keyword_of(f.name, f.high.keyword())
+    if f.high_is == Comparison.None {
+        // Asked without a value: whether it is anything but none.
+        return truth(now != KW_NONE && now != KW_NO_PREFERENCE)
+    }
+    return truth(f.high.is_keyword(now))
+}
+
+fn truth(yes: bool) Truth {
+    if yes {
+        return Truth.True
+    }
+    return Truth.False
+}
+
+fn (e: Environment).keyword_of(name: u16, asked: u16) u16 {
+    match name {
+        KW_ORIENTATION => {
+            if e.width > e.height {
+                return KW_LANDSCAPE
+            }
+            return KW_PORTRAIT
+        }
+        KW_PREFERS_COLOR_SCHEME => {
+            if e.dark {
+                return KW_DARK
+            }
+            return KW_LIGHT
+        }
+        KW_PREFERS_REDUCED_MOTION => return either(e.reduced_motion, KW_REDUCE, KW_NO_PREFERENCE)
+        KW_PREFERS_REDUCED_TRANSPARENCY => {
+            return either(e.reduced_transparency, KW_REDUCE, KW_NO_PREFERENCE)
+        }
+        KW_PREFERS_REDUCED_DATA => return KW_NO_PREFERENCE
+        KW_PREFERS_CONTRAST => {
+            if e.more_contrast {
+                return KW_MORE
+            }
+            return either(e.less_contrast, KW_LESS, KW_NO_PREFERENCE)
+        }
+        KW_HOVER, KW_ANY_HOVER => return either(e.hover, KW_HOVER, KW_NONE)
+        KW_POINTER => return either(e.fine_pointer, KW_FINE, KW_COARSE)
+        KW_ANY_POINTER => {
+            // Several devices may be there: the asked kind counts if one of them has it.
+            if asked == KW_COARSE && (e.any_touch || !e.fine_pointer) {
+                return KW_COARSE
+            }
+            return either(e.fine_pointer, KW_FINE, KW_COARSE)
+        }
+        KW_DISPLAY_MODE => return either(e.fullscreen, KW_FULLSCREEN, KW_BROWSER)
+        KW_FORCED_COLORS => return either(e.forced_colors, KW_ACTIVE, KW_NONE)
+        KW_INVERTED_COLORS => return KW_NONE
+        KW_COLOR_GAMUT => return KW_SRGB
+        // No screen says how it draws its lines.
+        KW_SCAN => return KW_NONE
+        KW_DYNAMIC_RANGE, KW_VIDEO_DYNAMIC_RANGE => return KW_STANDARD
+        KW_UPDATE => return KW_FAST
+        KW_SCRIPTING => return either(e.scripting, KW_ENABLED, KW_NONE)
+        KW_OVERFLOW_BLOCK, KW_OVERFLOW_INLINE => return KW_SCROLL
+        _ => return 0
+    }
+}
+
+fn either(first: bool, a: u16, b: u16) u16 {
+    if first {
+        return a
+    }
+    return b
+}
+
+fn (f: Feature).in_numbers(x: f64, low: f64, high: f64) Truth {
+    if f.high_is == Comparison.None && f.low_is == Comparison.None {
+        return truth(x != 0.0)
+    }
+    return truth(compares(low, f.low_is, x) && compares(x, f.high_is, high))
+}
+
+fn (f: Feature).in_length(t: StyleTables, x: f64, m: Measures) Truth {
+    return f.in_numbers(x, t.condition_length(f.low, m), t.condition_length(f.high, m))
+}
+
+fn (f: Feature).in_ratio(t: StyleTables, width: f64, height: f64) Truth {
+    if f.high_is == Comparison.None && f.low_is == Comparison.None {
+        return truth(width != 0.0 && height != 0.0)
+    }
+    // Compared crosswise, so that `1280 / 720` is exact.
+    if f.low_is != Comparison.None {
+        let parts: List<Value> = t.items_of(f.low)
+        if !compares(parts[0].amount() * height, f.low_is, width * parts[1].amount()) {
+            return Truth.False
+        }
+    }
+    if f.high_is == Comparison.None {
+        return Truth.True
+    }
+    let parts: List<Value> = t.items_of(f.high)
+    return truth(compares(width * parts[1].amount(), f.high_is, parts[0].amount() * height))
+}
+
+// ---- containers ------------------------------------------------------------------------
+
+// Bits of `container_needs`, besides 1 for a container's width and 2 for its height.
+const NEEDS_STYLE: u8 = 4
+// Something that nobody knows: no container has it.
+const NEEDS_UNKNOWN: u8 = 8
+// `cqw` and its like: the sizes of containers around it.
+const NEEDS_OUTER: u8 = 16
+
+// What a container's condition needs.
+fn (c: Conditions).container_needs(id: u32, t: StyleTables, vertical: bool) u8 {
+    let it: Condition = c.items[usize(id)]
+    match it {
+        Condition.Not => return c.container_needs(it.of, t, vertical)
+        Condition.Nested => return c.container_needs(it.of, t, vertical)
+        Condition.InStyle => return c.container_needs(it.of, t, vertical)
+        Condition.And => return c.list_needs(it.list, t, vertical)
+        Condition.Or => return c.list_needs(it.list, t, vertical)
+        Condition.Feature => {
+            let needs: u8
+            if ((t.counts_in(it.of.low) | t.counts_in(it.of.high)) & COUNTS_CONTAINER) != 0 {
+                needs = NEEDS_OUTER
+            } else {
+                needs = 0
+            }
+            match it.of.name {
+                KW_WIDTH => return needs | 1
+                KW_HEIGHT => return needs | 2
+                KW_INLINE_SIZE => return needs | (1 + u8(vertical))
+                KW_BLOCK_SIZE => return needs | (2 - u8(vertical))
+                _ => return needs | 3
+            }
+        }
+        Condition.Style => return NEEDS_STYLE
+        Condition.Unknown => return NEEDS_UNKNOWN
+        Condition.Always => return 0
+    }
+}
+
+fn (c: Conditions).list_needs(list: u32, t: StyleTables, vertical: bool) u8 {
+    var needs: u8 = 0
+    for item in c.lists[usize(list)] {
+        needs |= c.container_needs(item, t, vertical)
+    }
+    return needs
+}
+
+// What a condition is asked of.
+struct AskedContainer {
+    size: ContainerSize,
+    // The custom properties of the container and of its parent.
+    variables: u32,
+    above: u32,
+    // For relative units.
+    m: Measures,
+}
+
+fn (c: Conditions).container_holds(id: u32, t: StyleTables, asked: AskedContainer) Truth {
+    let it: Condition = c.items[usize(id)]
+    match it {
+        Condition.Always => return Truth.True
+        Condition.Not => return c.container_holds(it.of, t, asked).inverted()
+        Condition.Nested => return c.container_holds(it.of, t, asked)
+        Condition.InStyle => return c.container_holds(it.of, t, asked)
+        Condition.And => return c.container_list(it.list, true, t, asked)
+        Condition.Or => return c.container_list(it.list, false, t, asked)
+        Condition.Feature => return it.of.holds_in(t, asked.size, asked.m)
+        Condition.Style => {
+            if it.given {
+                return truth(t.has_value(it.name, t.texts[usize(it.value)], asked))
+            }
+            return truth(t.variable(asked.variables, it.name) != t.registered_initial(it.name))
+        }
+        Condition.Unknown => return Truth.Unknown
+    }
+}
+
+fn (c: Conditions).container_list(
+    list: u32,
+    all: bool,
+    t: StyleTables,
+    asked: AskedContainer,
+) Truth {
+    var unknown = false
+    for item in c.lists[usize(list)] {
+        let one: Truth = c.container_holds(item, t, asked)
+        if one == Truth.Unknown {
+            unknown = true
+        } else if (one == Truth.True) != all {
+            return one
+        }
+    }
+    return joined_truth(unknown, all)
+}
+
+// Whether a custom property of the container is what `given` would make it.
+fn (t: StyleTables).has_value(name: u32, given: String, asked: AskedContainer) bool {
+    let now: u32 = t.variable(asked.variables, name)
+    let bare: String = without_important(given)
+    match lower_text(bare) {
+        "initial" => return now == t.registered_initial(name)
+        "inherit" => return now == t.variable(asked.above, name)
+        "unset" => return now == t.undeclared(asked.above, name)
+        "revert", "revert-layer" => return false
+        _ => {}
+    }
+    var out = ""
+    var s: Scanner = Scanner.open(bare)
+    var uses_attributes = false
+    let fine: bool = t.replace_functions(
+        mut out,
+        mut s,
+        0,
+        asked.variables,
+        List<Variable>.new(),
+        List<AttributeText>.new(),
+        mut uses_attributes,
+    )
+    if !fine {
+        return now == NOT_SET
+    }
+    return now != NOT_SET && t.texts[usize(now)] == out.trim()
+}
+
+fn without_important(text: String) String in text {
+    let mark: ?usize = text.last_index_of("!")
+    if mark == null || lower_text(text[(mark + 1)..].trim()) != "important" {
+        return text
+    }
+    return text[..<mark].trim()
+}
+
+fn (f: Feature).holds_in(t: StyleTables, size: ContainerSize, m: Measures) Truth {
+    let width: f64 = f64(size.width)
+    let height: f64 = f64(size.height)
+    let width_known: bool
+    let height_known: bool
+    if size.vertical {
+        width_known = size.block_known
+        height_known = size.inline_known
+    } else {
+        width_known = size.inline_known
+        height_known = size.block_known
+    }
+    var x: f64 = width
+    var known: bool = width_known
+    match f.name {
+        KW_WIDTH => {}
+        KW_HEIGHT => {
+            x = height
+            known = height_known
+        }
+        KW_INLINE_SIZE => {
+            if size.vertical {
+                x = height
+            }
+            known = size.inline_known
+        }
+        KW_BLOCK_SIZE => {
+            if !size.vertical {
+                x = height
+            }
+            known = size.block_known
+        }
+        KW_ASPECT_RATIO => {
+            if !width_known || !height_known {
+                return Truth.Unknown
+            }
+            return f.in_ratio(t, width, height)
+        }
+        _ => {
+            if !width_known || !height_known {
+                return Truth.Unknown
+            }
+            if f.high_is == Comparison.None {
+                return Truth.True
+            }
+            return truth(f.high.is_keyword(either(width > height, KW_LANDSCAPE, KW_PORTRAIT)))
+        }
+    }
+    if !known {
+        return Truth.Unknown
+    }
+    return f.in_length(t, x, m)
+}
+
+// ---- writing ---------------------------------------------------------------------------
+
+pub fn (c: Conditions).media_text(list: u32, t: StyleTables) String {
+    var out = ""
+    for i, query in c.media[usize(list)] {
+        if i > 0 {
+            out->append(", ")
+        }
+        if query.negated {
+            out->append("not ")
+        } else if query.only {
+            out->append("only ")
+        }
+        match query.kind {
+            0 => {}
+            KW_NONE => append_ident(mut out, t.texts[usize(query.other)])
+            _ => out->append(KEYWORD_TEXTS[usize(query.kind)])
+        }
+        if query.condition != 0 {
+            if query.kind != 0 {
+                if query.kind == KW_ALL && !query.negated && !query.only {
+                    // `all and (…)` is written without its type.
+                    out->keep_first(out.len() - 3)
+                } else {
+                    out->append(" and ")
+                }
+            }
+            c.append_condition(mut out, t, query.condition)
+        }
+    }
+    return out
+}
+
+fn (c: Conditions).append_condition(out: mut String, t: StyleTables, id: u32) {
+    let it: Condition = c.items[usize(id)]
+    match it {
+        Condition.Always => {}
+        Condition.Not => {
+            out->append("not ")
+            c.append_in_parentheses(mut out, t, it.of)
+        }
+        Condition.Nested => {
+            out->append("(")
+            c.append_condition(mut out, t, it.of)
+            out->append(")")
+        }
+        Condition.And => c.append_joined(mut out, t, it.list, " and ")
+        Condition.Or => c.append_joined(mut out, t, it.list, " or ")
+        Condition.Feature => it.of.append_feature(mut out, t)
+        Condition.InStyle => {
+            out->append("style(")
+            c.append_condition(mut out, t, it.of)
+            out->append(")")
+        }
+        Condition.Style => {
+            append_ident(mut out, t.texts[usize(it.name)])
+            if it.given {
+                out->append(": ")
+                out->append(t.texts[usize(it.value)])
+            }
+        }
+        Condition.Unknown => out->append(t.texts[usize(it.text)])
+    }
+}
+
+fn (c: Conditions).append_joined(out: mut String, t: StyleTables, list: u32, joint: String) {
+    for i, item in c.lists[usize(list)] {
+        if i > 0 {
+            out->append(joint)
+        }
+        c.append_in_parentheses(mut out, t, item)
+    }
+}
+
+fn (c: Conditions).append_in_parentheses(out: mut String, t: StyleTables, id: u32) {
+    let it: Condition = c.items[usize(id)]
+    match it {
+        Condition.Not, Condition.And, Condition.Or => {
+            out->append("(")
+            c.append_condition(mut out, t, id)
+            out->append(")")
+        }
+        _ => c.append_condition(mut out, t, id)
+    }
+}
+
+fn append_comparison(out: mut String, how: Comparison) {
+    match how {
+        Comparison.Less => out->append(" < ")
+        Comparison.LessOrEqual => out->append(" <= ")
+        Comparison.Greater => out->append(" > ")
+        Comparison.GreaterOrEqual => out->append(" >= ")
+        _ => out->append(" = ")
+    }
+}
+
+fn (f: Feature).append_feature(out: mut String, t: StyleTables) {
+    out->append("(")
+    if f.low_is != Comparison.None {
+        t.append_value(mut out, f.low)
+        append_comparison(mut out, f.low_is)
+    }
+    let name: String = KEYWORD_TEXTS[usize(f.name)]
+    match f.prefix {
+        PREFIX_MIN, PREFIX_MAX => {
+            let side: String
+            if f.prefix == PREFIX_MIN {
+                side = "min-"
+            } else {
+                side = "max-"
+            }
+            if name.starts_with("-webkit-") {
+                out->append("-webkit-")
+                out->append(side)
+                out->append(name[8..])
+            } else {
+                out->append(side)
+                out->append(name)
+            }
+        }
+        _ => out->append(name)
+    }
+    if f.high_is != Comparison.None {
+        if f.prefix == PREFIX_RANGE {
+            append_comparison(mut out, f.high_is)
+        } else {
+            out->append(": ")
+        }
+        t.append_value(mut out, f.high)
+    }
+    out->append(")")
+}

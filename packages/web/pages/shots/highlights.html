@@ -1,0 +1,39 @@
+<!doctype html><!-- shot {"width":420,"height":330,"differs":60} -->
+<style>
+  body { margin: 0; font: 16px/24px Arial; width: 400px }
+  p { margin: 4px 8px }
+  table { border-collapse: collapse; margin: 8px }
+  th, td { border: 1px solid #ccc; padding: 6px 10px }
+  th { background: #eef; font-weight: 500 }
+  code { background: #eee; font-size: 13px }
+  .dark { background: #111; color: #eee }
+  ::highlight(comment) { background-color: rgb(253 224 71 / 50%) }
+  ::highlight(comment-hovered) { background-color: rgb(253 224 71 / 70%) }
+  ::highlight(comment-active) { background-color: rgb(250 204 21 / 80%) }
+  .dark ::highlight(comment) { background-color: rgb(250 204 21 / 30%) }
+  ::highlight(search) { background-color: #22c; color: white }
+  ::highlight(spelling) { text-decoration: underline wavy red }
+  ::highlight(grammar) { text-decoration: underline 2px green; color: purple }
+  ::highlight(unstyled) { width: 3px }
+</style>
+<p id=a>One comment over <b>bold words</b> and <code>code</code>, that goes on over the end of its line and a little further.</p>
+<table><tr><th id=b>Header cell<th>Other</tr><tr><td>1<td id=c>commented twice</table>
+<p id=d>Mispeled wrods, wrong is grammar.</p>
+<p id=e>Higher priority wins here.</p>
+<div class=dark><p id=f>In the dark, a comment too.</p></div>
+<p id=g>Selected over a comment.</p>
+<script>
+  const text = (id) => document.getElementById(id).firstChild;
+  const part = (id, from, to) => new StaticRange({ startContainer: text(id), startOffset: from, endContainer: text(id), endOffset: to });
+  const whole = new Range(); whole.setStart(text('a'), 4); whole.setEnd(document.getElementById('a').lastChild, 50);
+  const cell = new Range(); cell.selectNodeContents(document.getElementById('b'));
+  const set = (name, priority, ...ranges) => { const made = new Highlight(...ranges); made.priority = priority; CSS.highlights.set(name, made); };
+  set('comment-active', 2, part('c', 10, 15), part('e', 7, 15));
+  set('comment', 0, whole, cell, part('c', 0, 9), part('c', 4, 12), part('f', 3, 21), part('g', 0, 20));
+  set('comment-hovered', 1, part('e', 0, 11));
+  set('search', 0, part('e', 16, 20));
+  set('spelling', 0, part('d', 0, 8), part('d', 9, 14));
+  set('grammar', 0, part('d', 16, 32));
+  set('unstyled', 9, part('g', 0, 9), part('a', 0, 3));
+  getSelection().setBaseAndExtent(text('g'), 9, text('g'), 24);
+</script>

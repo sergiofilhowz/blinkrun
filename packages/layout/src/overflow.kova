@@ -1,0 +1,899 @@
+// How far contents reach out of their box, for scrolling: Blink's `ScrollableOverflowCalculator`;
+// and what follows from it, how far a scroll container scrolls and where `position: sticky` boxes
+// stand.
+
+import css
+import dom
+import std
+import std::math
+
+// Which sides contents may overflow to when their box scrolls: the left one rather than the right
+// one, the top one rather than the bottom one.
+struct ScrollSides implements std::Equality {
+    left: bool,
+    top: bool,
+}
+
+// `HasLeftOverflow` and `HasTopOverflow`.
+fn (t: Tree).scroll_sides(b: BoxId) ScrollSides {
+    let s: BoxStyle = t.style(b)
+    // Where the inline and the block axis of a flex container end up when its flow is reversed.
+    let inline_reversed: bool
+    let block_reversed: bool
+    if t.kind(b) == BoxKind.Flex {
+        let f: FlexFlow = s.flex_flow()
+        if f.column {
+            inline_reversed = f.wrap_reverse
+            block_reversed = f.reverse
+        } else {
+            inline_reversed = f.reverse
+            block_reversed = f.wrap_reverse
+        }
+    } else {
+        inline_reversed = false
+        block_reversed = false
+    }
+    let to_start: bool = is_rtl(s.wd) != inline_reversed
+    match s.wd {
+        0, 1 => return ScrollSides{ left: to_start, top: block_reversed }
+        2, 3, 6, 7 => return ScrollSides{ left: !block_reversed, top: to_start }
+        // `sideways-lr` runs upwards.
+        8, 9 => return ScrollSides{ left: block_reversed, top: !to_start }
+        _ => return ScrollSides{ left: block_reversed, top: to_start }
+    }
+}
+
+// What a scroll container can't scroll to is cut off: `AdjustOverflowForScrollOrigin`.
+fn (r: Rect).reachable(area: Rect, sides: ScrollSides) Rect {
+    var left: i32 = r.x
+    var right: i32 = r.right()
+    var top: i32 = r.y
+    var bottom: i32 = r.bottom()
+    if sides.left {
+        left = imin(area.right(), left)
+        right = imin(area.right(), right)
+    } else {
+        left = imax(area.x, left)
+        right = imax(area.x, right)
+    }
+    if sides.top {
+        top = imin(area.bottom(), top)
+        bottom = imin(area.bottom(), bottom)
+    } else {
+        top = imax(area.y, top)
+        bottom = imax(area.y, bottom)
+    }
+    return Rect{ x: left, y: top, w: right - left, h: bottom - top }
+}
+
+// Where the contents of a box reach, while they are gathered.
+struct Reach {
+    b: BoxId,
+    area: Rect,
+    sides: ScrollSides,
+    scrolls: bool,
+    rect: Rect,
+}
+
+fn (r: mut Reach)->add(child: Rect) {
+    var c: Rect = child
+    if r.scrolls {
+        c = c.reachable(r.area, r.sides)
+    }
+    if !c.is_empty() {
+        r.rect = r.rect.united_even_if_empty(c)
+    }
+}
+
+fn (s: BoxStyle).clips_x() bool {
+    return s.overflow_x != css::Overflow.Visible || (s.contain & CONTAIN_PAINT) != 0
+}
+
+fn (s: BoxStyle).clips_y() bool {
+    return s.overflow_y != css::Overflow.Visible || (s.contain & CONTAIN_PAINT) != 0
+}
+
+// Notes which boxes out-of-flow boxes are placed in.
+fn (w: mut Work)->link_outside(t: Tree) {
+    for holder in w.outside_holders {
+        w.outside_first[usize(holder)] = 0
+    }
+    w.outside_holders->clear()
+    for i in 0..<t.positioned.len() {
+        // Backwards, for each list to come out in tree order.
+        let c: BoxId = t.positioned[t.positioned.len() - 1 - i]
+        let holder = usize(w.geo[usize(c)].container)
+        if w.outside_first[holder] == 0 {
+            w.outside_holders->push(u32(holder))
+        }
+        w.outside_next[usize(c)] = w.outside_first[holder]
+        w.outside_first[holder] = c
+    }
+}
+
+// Finds the overflow of `b` and of every box in it whose layout changed.
+fn (w: mut Work)->find_overflow(t: Tree, b: BoxId) {
+    var c: BoxId = t.first(b)
+    for c != 0 {
+        // Nothing lays inline boxes out by themselves, so they don't tell.
+        let kind: BoxKind = t.kind(c)
+        if (
+            kind == BoxKind.Inline
+            || (kind != BoxKind.Text && (w.dirty[usize(c)] & DIRTY_OVERFLOW) != 0)
+        ) {
+            w->find_overflow(t, c)
+        }
+        c = t.next(c)
+    }
+    w.dirty[usize(b)] &= ~DIRTY_OVERFLOW
+    if t.kind(b) == BoxKind.Inline || !w.is_laid_out(b) {
+        return
+    }
+    let s: BoxStyle = t.style(b)
+    var r = Reach{
+        b: b,
+        area: w.padding_box(t, b),
+        sides: t.scroll_sides(b),
+        scrolls: s.scroll_container || b == t.root,
+        rect: w.padding_box(t, b),
+    }
+    if t.boxes[usize(b)].lines != 0 {
+        w.reach_lines(t, mut r)
+    } else if !t.is_replaced(b) {
+        c = t.first(b)
+        for c != 0 {
+            if w.geo[usize(c)].container == b && !t.is_out_of_flow(c) {
+                w.reach_box(t, mut r, c)
+            }
+            c = t.next(c)
+        }
+    }
+    c = w.outside_first[usize(b)]
+    for c != 0 {
+        if b != t.root || t.style(c).position != css::Position.Fixed {
+            w.reach_box(t, mut r, c)
+        }
+        c = w.outside_next[usize(c)]
+    }
+    if t.kind(b) == BoxKind.Table && s.border_collapse {
+        // Half of the collapsed borders belong to the cells.
+        let g: Geometry = w.geo[usize(b)]
+        r->add(Rect{ x: 0, y: 0, w: g.w, h: g.h })
+    }
+    if r.scrolls && !t.is_replaced(b) {
+        w.reach_bounds(t, mut r)
+    }
+    w.overflow[usize(b)] = r.rect
+}
+
+fn (w: Work).reach_lines(t: Tree, r: mut Reach) {
+    let index: u32 = t.boxes[usize(r.b)].lines
+    let set: LineSet = w.lines[usize(index)]
+    for line in set.lines {
+        if line.w > 0 && line.h > 0 {
+            r.rect = r.rect.united_even_if_empty(Rect{ x: line.x, y: line.y, w: line.w, h: line.h })
+        }
+        for k in line.first..<line.end {
+            let f: Fragment = set.fragments[usize(k)]
+            if (f.flags & FRAGMENT_HIDDEN) != 0 {
+                continue
+            }
+            match f.kind {
+                FragmentKind.Atomic, FragmentKind.BlockInside => w.reach_box(t, mut r, f.box)
+                _ => {
+                    let by: Offset
+                    if f.kind == FragmentKind.Box {
+                        by = w.inline_shift(t, f.box)
+                    } else if f.box != 0 {
+                        by = w.inline_shift(t, t.parent(f.box))
+                    } else {
+                        by = Offset{ x: 0, y: 0 }
+                    }
+                    let cut: Rect = f.rect().without_hanging(line, t.style(r.b).wd)
+                    r->add(cut.moved(by.x, by.y))
+                }
+            }
+        }
+    }
+    let n: InlineItems = t.inlines[usize(index)]
+    if n.has_floats {
+        for item in n.items {
+            if item.kind == ItemKind.Float {
+                w.reach_box(t, mut r, item.box)
+            }
+        }
+    }
+}
+
+// Spaces that hang after a line take no room.
+fn (r: Rect).without_hanging(line: Line, wd: u8) Rect {
+    if (line.flags & LINE_HANGS) == 0 {
+        return r
+    }
+    if is_vertical(wd) {
+        let top: i32 = imax(r.y, line.y)
+        return Rect{ x: r.x, y: top, w: r.w, h: imin(r.bottom(), line.y + line.h) - top }
+    }
+    let left: i32 = imax(r.x, line.x)
+    return Rect{ x: left, y: r.y, w: imin(r.right(), line.x + line.w) - left, h: r.h }
+}
+
+// `StyleOverflowClipMargin::ReferenceBox`
+fn (w: Work).clip_box(t: Tree, b: BoxId, area: css::BoxArea) Rect {
+    let g: Geometry = w.geo[usize(b)]
+    if area == css::BoxArea.BorderBox {
+        return Rect{ x: 0, y: 0, w: g.w, h: g.h }
+    }
+    let inner: Rect = w.padding_box(t, b)
+    if area != css::BoxArea.ContentBox {
+        return inner
+    }
+    return Rect{
+        x: inner.x + g.padding[3],
+        y: inner.y + g.padding[0],
+        w: inner.w - g.padding[1] - g.padding[3],
+        h: inner.h - g.padding[0] - g.padding[2],
+    }
+}
+
+// What a child adds: `ScrollableOverflowForPropagation`.
+fn (w: Work).reach_box(t: Tree, r: mut Reach, c: BoxId) {
+    if !w.is_laid_out(c) {
+        return
+    }
+    let g: Geometry = w.geo[usize(c)]
+    if (g.flags & HIDDEN_PART) != 0 {
+        return
+    }
+    let s: BoxStyle = t.style(c)
+    var out = Rect{ x: 0, y: 0, w: g.w, h: g.h }
+    let clips: bool = s.clips_x() && s.clips_y()
+    let has_margin: bool = (
+        (
+            s.overflow_clip_margin > 0
+            || s.overflow_clip_box == css::BoxArea.BorderBox
+            || s.overflow_clip_box == css::BoxArea.ContentBox
+        )
+        && clips
+        && !s.scroll_container
+        && !t.is_anonymous_block(c)
+    )
+    let is_closed: bool = t.contains_layout(c) || (clips && !has_margin && !t.is_anonymous_block(c))
+    if !is_closed {
+        var inner: Rect = w.overflow[usize(c)]
+        if has_margin {
+            let by: i32 = s.overflow_clip_margin
+            let area: Rect = w.clip_box(t, c, s.overflow_clip_box)
+            inner = inner.intersected(
+                Rect{ x: area.x - by, y: area.y - by, w: area.w + 2 * by, h: area.h + 2 * by },
+            )
+        } else if !t.is_anonymous_block(c) {
+            if s.clips_x() {
+                inner.x = 0
+                inner.w = g.w
+            }
+            if s.clips_y() {
+                inner.y = 0
+                inner.h = g.h
+            }
+        }
+        out = out.united_even_if_empty(inner)
+    }
+    let turned: u32 = t.transform_index(c)
+    if turned != 0 {
+        let m: Matrix = t.transform_matrix(t.transforms[usize(turned)], g)
+        if m != IDENTITY {
+            let q: Quad = m.map_quad(
+                Quad.of(f64(out.x) / 64.0, f64(out.y) / 64.0, f64(out.w) / 64.0, f64(out.h) / 64.0),
+            )
+            out = q.enclosing()
+        }
+    }
+    let at: Offset = w.place_of(t, c)
+    let flow: ?ColumnFlow = w.column_flow(t, r.b)
+    if flow == null || t.is_out_of_flow(c) {
+        r->add(out.moved(at.x, at.y))
+        return
+    }
+    // Relative offsets count after the columns.
+    let there: Rect = out.moved(g.x, g.y)
+    let outer: Geometry = w.geo[usize(r.b)]
+    let size = Size{ w: outer.w, h: outer.h }
+    if t.is_monolithic(c, t.style(r.b).wd) {
+        let shown: Rect = flow.show(there, Rect{ x: g.x, y: g.y, w: g.w, h: g.h }, size)
+        r->add(shown.moved(at.x - g.x, at.y - g.y))
+        return
+    }
+    var cuts = List<Rect>.new()
+    flow.slice(there, mut cuts)
+    for one in cuts {
+        r->add(flow.show(one, one, size).moved(at.x - g.x, at.y - g.y))
+    }
+}
+
+fn (t: Tree).contains_layout(b: BoxId) bool {
+    let s: BoxStyle = t.style(b)
+    if (s.contain & CONTAIN_LAYOUT) != 0 && t.can_hold(b) {
+        return true
+    }
+    return s.content_visibility != css::ContentVisibility.Visible && t.can_contain(b)
+}
+
+// The smallest rect in 1/64 px with the quad in it.
+fn (q: Quad).enclosing() Rect {
+    var left: f64 = q.p[0].x
+    var right: f64 = left
+    var top: f64 = q.p[0].y
+    var bottom: f64 = top
+    for p in q.p {
+        left = math::min(left, p.x)
+        right = math::max(right, p.x)
+        top = math::min(top, p.y)
+        bottom = math::max(bottom, p.y)
+    }
+    let x: i32 = floor_lu(left)
+    let y: i32 = floor_lu(top)
+    return Rect{ x: x, y: y, w: ceil_lu(right) - x, h: ceil_lu(bottom) - y }
+}
+
+// The room of the contents in the flow with the padding around it, which a scroll container scrolls
+// to as well: `InflowBounds`.
+fn (w: Work).reach_bounds(t: Tree, r: mut Reach) {
+    let b: BoxId = r.b
+    let g: Geometry = w.geo[usize(b)]
+    let s: BoxStyle = t.style(b)
+    var bounds = Rect{ x: 0, y: 0, w: 0, h: 0 }
+    var any = false
+    if t.kind(b) == BoxKind.Grid {
+        let known: ?u32 = w.grid_of.get(b)
+        if known == null {
+            return
+        }
+        let state: GridState = w.grids[usize(known)]
+        let i: i32 = state.columns.total()
+        let size: Size = physical_size(s.wd, i, state.rows.total())
+        let at: Offset = to_physical(
+            s.wd,
+            state.columns.offsets[0],
+            state.rows.offsets[0],
+            Size{ w: g.w, h: g.h },
+            size,
+        )
+        bounds = Rect{ x: at.x, y: at.y, w: size.w, h: size.h }
+        any = true
+    } else if t.has(b, MULTICOL) {
+        let flow: ?ColumnFlow = w.column_flow(t, b)
+        if flow == null {
+            return
+        }
+        for one in flow.columns_in(Size{ w: g.w, h: g.h }) {
+            bounds = bounds.with_bounds(one, any)
+            any = true
+        }
+    } else if t.boxes[usize(b)].lines != 0 {
+        let index: u32 = t.boxes[usize(b)].lines
+        let set: LineSet = w.lines[usize(index)]
+        for line in set.lines {
+            var one = Rect{ x: line.x, y: line.y, w: line.w, h: line.h }
+            if (line.flags & LINE_BLOCK) != 0 {
+                let c: BoxId = set.fragments[usize(line.first)].box
+                one = one.with_margins(w.outer_margins(t, b, c), r.sides)
+            }
+            bounds = bounds.with_bounds(one, any)
+            any = true
+        }
+        let n: InlineItems = t.inlines[usize(index)]
+        if n.has_floats {
+            for item in n.items {
+                if item.kind == ItemKind.Float {
+                    bounds = bounds.with_bounds(w.outer_rect(t, b, item.box, r.sides), any)
+                    any = true
+                }
+            }
+        }
+    } else {
+        var c: BoxId = t.first(b)
+        for c != 0 {
+            if !t.is_out_of_flow(c) && w.is_laid_out(c) && w.geo[usize(c)].container == b {
+                bounds = bounds.with_bounds(w.outer_rect(t, b, c, r.sides), any)
+                any = true
+            }
+            c = t.next(c)
+        }
+    }
+    if !any {
+        return
+    }
+    let grown = Rect{
+        x: bounds.x - g.padding[3],
+        y: bounds.y - g.padding[0],
+        w: bounds.w + g.padding[1] + g.padding[3],
+        h: bounds.h + g.padding[0] + g.padding[2],
+    }
+    r.rect = r.rect.united_even_if_empty(grown.reachable(r.area, r.sides))
+}
+
+fn (a: Rect).with_bounds(b: Rect, any: bool) Rect {
+    if !any {
+        return b
+    }
+    return a.united_even_if_empty(b)
+}
+
+fn (w: Work).outer_rect(t: Tree, b: BoxId, c: BoxId, sides: ScrollSides) Rect {
+    let g: Geometry = w.geo[usize(c)]
+    return Rect{ x: g.x, y: g.y, w: g.w, h: g.h }.with_margins(w.outer_margins(t, b, c), sides)
+}
+
+// The margins of a child as they count for scrolling, physical: in a block formatting context the
+// last one is what its own margins and those of its last children collapsed to.
+fn (w: Work).outer_margins(t: Tree, b: BoxId, c: BoxId) [4]i32 {
+    let s: BoxStyle = t.style(c)
+    let wd: u8 = t.style(b).wd
+    let g: Geometry = w.geo[usize(b)]
+    let insets: i32
+    let size: i32
+    if is_vertical(wd) {
+        size = g.h
+        insets = g.border[0] + g.border[2] + g.padding[0] + g.padding[2]
+    } else {
+        size = g.w
+        insets = g.border[1] + g.border[3] + g.padding[1] + g.padding[3]
+    }
+    var m: Edges = t.margins_of(s, not_negative(size - insets), wd)
+    let known: Outcome = w.slots[usize(w.slot_of[usize(c)])].outcome
+    if !known.end_strut.is_empty() {
+        var strut: Strut = known.end_strut
+        strut->append(m.b1, false)
+        if known.self_collapsing {
+            m.b1 = strut.sum() - known.end_strut.sum()
+        } else {
+            m.b1 = strut.sum()
+        }
+    }
+    return physical_edges(wd, m)
+}
+
+fn (r: Rect).with_margins(m: [4]i32, sides: ScrollSides) Rect {
+    var top: i32 = m[0]
+    var right: i32 = m[1]
+    var bottom: i32 = m[2]
+    var left: i32 = m[3]
+    // Negative margins pull in only from the side that is scrolled to.
+    if sides.left {
+        right = not_negative(right)
+        left = imax(left, -r.w)
+    } else {
+        left = not_negative(left)
+        right = imax(right, -r.w)
+    }
+    if sides.top {
+        bottom = not_negative(bottom)
+        top = imax(top, -r.h)
+    } else {
+        top = not_negative(top)
+        bottom = imax(bottom, -r.h)
+    }
+    return Rect{ x: r.x - left, y: r.y - top, w: r.w + left + right, h: r.h + top + bottom }
+}
+
+// ---- Queries
+
+// How far a box scrolls, in whole px: the size of its contents (`scrollWidth`, `scrollHeight`), and
+// the least and the most that its scroll offset can be. The offset is negative where contents
+// overflow to the left or to the top. `exact_w` and `exact_h` are the size before it was rounded,
+// in 1/64 px, for who has a `zoom` to take out first.
+pub struct ScrollRange implements std::Equality {
+    pub w: i32,
+    pub h: i32,
+    pub exact_w: i32,
+    pub exact_h: i32,
+    pub min_x: i32,
+    pub min_y: i32,
+    pub max_x: i32,
+    pub max_y: i32,
+}
+
+const NO_RANGE: ScrollRange = ScrollRange{
+    w: 0,
+    h: 0,
+    exact_w: 0,
+    exact_h: 0,
+    min_x: 0,
+    min_y: 0,
+    max_x: 0,
+    max_y: 0,
+}
+
+// Of the box of an element, or of the viewport for a document or an element whose `overflow` is the
+// viewport's.
+pub fn (l: Layout).scroll_range(of: BoxId) ScrollRange {
+    let w: Work = l.work
+    var b: BoxId = of
+    if b != 0 && l.tree.kind(b) == BoxKind.Fieldset {
+        b = l.tree.fieldset_parts(b).content
+    }
+    if b != 0 && l.tree.has(b, TEXT_FIELD) {
+        let line: BoxId = l.tree.written_line(b)
+        if line != 0 && w.is_laid_out(line) {
+            // What is written, and all that the field has around it.
+            var range: ScrollRange = l.scroll_range(line)
+            let outer: Rect = w.padding_box(l.tree, b)
+            let inner: Rect = w.padding_box(l.tree, line)
+            range.exact_w = w.overflow[usize(line)].w + outer.w - inner.w
+            range.exact_h = w.overflow[usize(line)].h + outer.h - inner.h
+            range.w = round_px(range.exact_w)
+            range.h = round_px(range.exact_h)
+            return range
+        }
+    }
+    if b == 0 || !w.is_laid_out(b) || l.tree.kind(b) == BoxKind.Inline {
+        return NO_RANGE
+    }
+    let s: BoxStyle = l.tree.style(b)
+    let area: Rect = w.padding_box(l.tree, b)
+    let over: Rect = w.overflow[usize(b)]
+    let scrolls_here: bool = s.scroll_container || b == l.tree.root
+    var width: i32 = 0
+    let height: i32
+    if scrolls_here {
+        width = over.w
+        height = over.h
+    } else {
+        width = imax(area.w, over.right() - area.x)
+        if s.wd == 1 || (is_vertical(s.wd) && s.wd != 4 && s.wd != 5 && s.wd < 8) {
+            width = area.w - imin(0, over.x - area.x)
+        }
+        height = imax(area.h, over.bottom() - area.y)
+    }
+    var out = ScrollRange{
+        w: round_px(width),
+        h: round_px(height),
+        exact_w: width,
+        exact_h: height,
+        min_x: 0,
+        min_y: 0,
+        max_x: 0,
+        max_y: 0,
+    }
+    if scrolls_here {
+        let sides: ScrollSides = l.tree.scroll_sides(b)
+        let most_x: i32 = imax(0, out.w - round_px(area.w))
+        let most_y: i32 = imax(0, out.h - round_px(area.h))
+        if sides.left {
+            out.min_x = -most_x
+        } else {
+            out.max_x = most_x
+        }
+        if sides.top {
+            out.min_y = -most_y
+        } else {
+            out.max_y = most_y
+        }
+    }
+    return out
+}
+
+// The box that an element or a document scrolls: the viewport's for the root element and for the
+// element whose `overflow` the viewport took. 0 when it doesn't scroll.
+pub fn (l: Layout).scroller_of(node: dom::NodeId) BoxId {
+    let b: BoxId = l.tree.box_of(node)
+    if node == l.tree.boxes[usize(l.tree.root)].node || (b != 0 && l.tree.has(b, ROOT)) {
+        return l.tree.root
+    }
+    if b == 0 {
+        return 0
+    }
+    if l.tree.kind(b) == BoxKind.Fieldset {
+        // The box with its contents scrolls.
+        let content: BoxId = l.tree.fieldset_parts(b).content
+        if l.tree.style(content).scroll_container {
+            return content
+        }
+    } else if l.tree.has(b, TEXT_FIELD) {
+        return l.tree.written_line(b)
+    } else if l.tree.style(b).scroll_container {
+        return b
+    }
+    return 0
+}
+
+// The line of a text field that is written in, 0 for other boxes: it scrolls for the field. A date
+// has parts instead.
+fn (t: Tree).written_line(field: BoxId) BoxId {
+    var at: BoxId = t.first(field)
+    for at != 0 {
+        if t.part(at) == Part.InnerEditor {
+            if t.has(at, LINE_IF_EMPTY) && t.style(at).scroll_container {
+                return at
+            }
+            return 0
+        }
+        let below: BoxId = t.first(at)
+        if below != 0 && (t.part(at) == Part.Anonymous || t.part(at) == Part.FieldFrame) {
+            at = below
+        } else {
+            at = t.next(at)
+        }
+    }
+    return 0
+}
+
+// ---- Sticky boxes
+
+// The least and most a coordinate can be, as both ends of a stretch.
+struct Stretch implements std::Equality {
+    start: i32,
+    end: i32,
+}
+
+// How far a sticky box is moved for where its container is scrolled to,
+// `StickyPositionScrollingConstraints`. The box may be inline.
+pub fn (l: Layout).sticky_offset(b: BoxId) Offset {
+    let t: Tree = l.tree
+    let s: BoxStyle = t.style(b)
+    if s.position != css::Position.Sticky {
+        return Offset{ x: 0, y: 0 }
+    }
+    let w: Work = l.work
+    // The block whose edges it stays in, and the scroll container.
+    var holder: BoxId = 0
+    if t.kind(b) == BoxKind.Inline {
+        holder = t.line_root(b)
+    } else {
+        holder = w.geo[usize(b)].container
+    }
+    let line_block: BoxId = holder
+    if t.kind(b) == BoxKind.TableCell || t.kind(b) == BoxKind.TableRow {
+        // Rows and sections don't hold back what is in them.
+        for t.kind(holder) != BoxKind.Table && holder != t.root {
+            holder = w.geo[usize(holder)].container
+        }
+    }
+    for holder != t.root && t.is_anonymous_block(holder) {
+        holder = w.geo[usize(holder)].container
+    }
+    if holder == 0 {
+        return Offset{ x: 0, y: 0 }
+    }
+    var scroller: BoxId = holder
+    var is_fixed = false
+    for scroller != t.root && !t.style(scroller).scroll_container {
+        is_fixed = is_fixed || t.style(scroller).position == css::Position.Fixed
+        scroller = w.geo[usize(scroller)].container
+    }
+    let sg: Geometry = w.geo[usize(scroller)]
+    // Everything from here on is from the corner of the scroller's padding box, unscrolled.
+    var mine: Rect = NO_RECT
+    if t.kind(b) == BoxKind.Inline {
+        mine = l.inline_bounds(b, line_block)
+    } else {
+        let g: Geometry = w.geo[usize(b)]
+        mine = Rect{ x: g.x, y: g.y, w: g.w, h: g.h }
+    }
+    let shift: Offset = w.shift_of(b)
+    mine = mine.moved(shift.x, shift.y)
+    let to_block: Offset = l.unscrolled_way(line_block, scroller)
+    mine = mine.moved(to_block.x - sg.border[3], to_block.y - sg.border[0])
+    let hg: Geometry = w.geo[usize(holder)]
+    var room: Rect = NO_RECT
+    if holder == scroller {
+        room = w.overflow[usize(holder)]
+    } else {
+        let at: Offset = l.unscrolled_way(holder, scroller)
+        room = w.padding_box(t, holder).moved(at.x, at.y)
+    }
+    room = room.moved(-sg.border[3], -sg.border[0])
+    let content: Rect = w.known_content(t, holder)
+    let width: i32
+    if is_vertical(t.style(holder).wd) {
+        width = not_negative(content.h)
+    } else {
+        width = not_negative(content.w)
+    }
+    let m: [4]Len = s.margin
+    room.x += hg.padding[3] + t.resolve(m[3], width)
+    room.y += hg.padding[0] + t.resolve(m[0], width)
+    room.w -= hg.padding[1] + hg.padding[3] + t.resolve(m[1], width) + t.resolve(m[3], width)
+    room.h -= hg.padding[0] + hg.padding[2] + t.resolve(m[0], width) + t.resolve(m[2], width)
+    // Sticky boxes around it, between it and its block, and around that.
+    let near: Offset = l.sticky_between(b, holder)
+    let far: Offset = l.sticky_between(holder, scroller)
+    let far_own: Offset
+    if holder != scroller {
+        far_own = l.sticky_offset_of_box(holder)
+    } else {
+        far_own = Offset{ x: 0, y: 0 }
+    }
+    mine = mine.moved(near.x + far.x + far_own.x, near.y + far.y + far_own.y)
+    room = room.moved(far.x + far_own.x, far.y + far_own.y)
+
+    let area: Rect = w.padding_box(t, scroller)
+    var view = Rect{
+        x: sg.padding[3],
+        y: sg.padding[0],
+        w: area.w - sg.padding[1] - sg.padding[3],
+        h: area.h - sg.padding[0] - sg.padding[2],
+    }
+    var insets: [4]i32 = [NONE, NONE, NONE, NONE]
+    for side in 0..<4 {
+        if !s.inset[side].is_auto() {
+            let base: i32
+            if side % 2 == 0 {
+                base = view.h
+            } else {
+                base = view.w
+            }
+            insets[side] = t.resolve(s.inset[side], base)
+        }
+    }
+    if insets[3] != NONE && insets[1] != NONE && insets[3] + insets[1] + mine.w > view.w {
+        if is_rtl(s.wd) {
+            insets[3] = NONE
+        } else {
+            insets[1] = NONE
+        }
+    }
+    if insets[0] != NONE && insets[2] != NONE && insets[0] + insets[2] + mine.h > view.h {
+        insets[2] = NONE
+    }
+    if !is_fixed {
+        let at: Offset = l.scroll_of(scroller)
+        view = view.moved(at.x, at.y)
+    }
+    return Offset{
+        x: Stretch{ start: mine.x, end: mine.right() }.stuck(
+            Stretch{ start: view.x, end: view.right() },
+            Stretch{ start: room.x, end: room.right() },
+            insets[3],
+            insets[1],
+        ),
+        y: Stretch{ start: mine.y, end: mine.bottom() }.stuck(
+            Stretch{ start: view.y, end: view.bottom() },
+            Stretch{ start: room.y, end: room.bottom() },
+            insets[0],
+            insets[2],
+        ),
+    }
+}
+
+// `ComputeStickyOffset` on one axis.
+fn (mine: Stretch).stuck(view: Stretch, room: Stretch, start: i32, end: i32) i32 {
+    var by: i32 = 0
+    if end != NONE {
+        let wanted: i32 = imin(0, view.end - end - mine.end)
+        by += imax(wanted, imin(0, room.start - mine.start))
+    }
+    if start != NONE {
+        let wanted: i32 = imax(0, view.start + start - mine.start)
+        by += imin(wanted, imax(0, room.end - mine.end))
+    }
+    return by
+}
+
+// The sticky offset of a block and nothing else.
+fn (l: Layout).sticky_offset_of_box(b: BoxId) Offset {
+    if (
+        l.tree.part(b) == Part.Main || l.tree.part(b) == Part.Before || l.tree.part(b) == Part.After
+    ) {
+        return l.sticky_offset(b)
+    }
+    return Offset{ x: 0, y: 0 }
+}
+
+// The offsets of the sticky boxes that `b` stands in, up to but without `top`.
+fn (l: Layout).sticky_between(b: BoxId, top: BoxId) Offset {
+    var sum = Offset{ x: 0, y: 0 }
+    if b == top || b == 0 || l.tree.stickies.len() < 2 {
+        return sum
+    }
+    var c: BoxId = 0
+    if l.tree.kind(b) == BoxKind.Inline || !l.tree.is_out_of_flow(b) {
+        c = l.tree.parent(b)
+    } else {
+        c = l.tree.containing_box(b)
+    }
+    for c != 0 && c != top && c != l.tree.root {
+        if l.tree.style(c).position == css::Position.Sticky && !l.tree.is_anonymous_block(c) {
+            // Its own offset takes those around it into account already.
+            let by: Offset = l.sticky_offset(c)
+            sum.x += by.x
+            sum.y += by.y
+        }
+        if l.tree.is_out_of_flow(c) {
+            c = l.tree.containing_box(c)
+        } else {
+            c = l.tree.parent(c)
+        }
+    }
+    return sum
+}
+
+// From the corner of `b` to that of a container `top`, without scrolling, transforms and sticky
+// offsets.
+fn (l: Layout).unscrolled_way(b: BoxId, top: BoxId) Offset {
+    var sum = Offset{ x: 0, y: 0 }
+    var c: BoxId = b
+    for c != top && c != 0 {
+        let at: Offset = l.work.place_of(l.tree, c)
+        sum.x += at.x
+        sum.y += at.y
+        c = l.work.geo[usize(c)].container
+    }
+    return sum
+}
+
+// The rect around the fragments of an inline box, from the corner of its block.
+fn (l: Layout).inline_bounds(b: BoxId, root: BoxId) Rect {
+    var shards = List<Shard>.new()
+    if l.work.is_laid_out(root) && l.tree.boxes[usize(root)].lines != 0 {
+        l.append_fragments(b, l.line_set(root), false, mut shards)
+    }
+    if shards.len() == 0 {
+        return NO_RECT
+    }
+    var out: Rect = shards[0].rect
+    for one in shards {
+        out = out.united_even_if_empty(one.rect)
+    }
+    return out
+}
+
+// The offset of `b` in its container with what `position: relative` and `sticky` add: its mine, and
+// that of the inline boxes it stands in.
+pub fn (l: Layout).place_of(b: BoxId) Offset {
+    var at: Offset = l.work.place_of(l.tree, b)
+    if l.tree.stickies.len() == 0 {
+        return at
+    }
+    let mine: Offset = l.sticky_offset_of_box(b)
+    let start: BoxId
+    if l.tree.is_out_of_flow(b) {
+        start = l.tree.containing_box(b)
+    } else {
+        start = l.tree.parent(b)
+    }
+    let inner: Offset = l.inline_sticky(start)
+    at.x += mine.x + inner.x
+    at.y += mine.y + inner.y
+    return at
+}
+
+fn (l: Layout).inline_sticky(b: BoxId) Offset {
+    var sum = Offset{ x: 0, y: 0 }
+    var p: BoxId = b
+    for p != 0 && l.tree.kind(p) == BoxKind.Inline {
+        if l.tree.style(p).position == css::Position.Sticky {
+            let by: Offset = l.sticky_offset(p)
+            sum.x += by.x
+            sum.y += by.y
+        }
+        p = l.tree.parent(p)
+    }
+    return sum
+}
+
+// The relative and sticky offsets of an inline box and the inline boxes around it.
+pub fn (l: Layout).inline_shift(b: BoxId) Offset {
+    let by: Offset = l.work.inline_shift(l.tree, b)
+    if l.tree.stickies.len() == 0 {
+        return by
+    }
+    let stuck: Offset = l.inline_sticky(b)
+    return Offset{ x: by.x + stuck.x, y: by.y + stuck.y }
+}
+
+fn floor_lu(px: f64) i32 {
+    return clamp_px64(math::floor(px * 64.0))
+}
+
+fn ceil_lu(px: f64) i32 {
+    return clamp_px64(math::ceil(px * 64.0))
+}
+
+fn clamp_px64(raw: f64) i32 {
+    if math::is_nan(raw) {
+        return 0
+    }
+    return i32(math::clamp(raw, f64(LU_MIN), f64(LU_MAX)))
+}

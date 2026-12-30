@@ -1,0 +1,887 @@
+import dom::names
+import jsvm
+import net::chromium
+import net::data_url
+import net::fetch
+import net::headers
+import net::mime
+import net::url
+import std
+import std::math
+
+// What the page fetches for itself: scripts, style sheets, documents, images, fonts. The outside
+// does the work (`page.io`, `tab->finish`); this keeps who waits for what.
+
+// Who reads an answer.
+pub enum LoadOwner implements std::Equality {
+    // A task gets it in full: `page->load`.
+    Core,
+    // The events go to `finish_data` and `finish_graphics` as they come.
+    Data,
+    Graphics,
+}
+
+pub struct Load {
+    pub id: u32,
+    pub owner: LoadOwner,
+    // The task that runs once the answer is here in full (`page->take_load(task.b)`), 0 for the
+    // other parts.
+    pub step: u32,
+    // The task's `a`, or the number that the part gave: it comes back with every event.
+    pub about: u32,
+    // The document's `load` event waits for it.
+    pub holds_load: bool,
+    // Goes on when the document is left.
+    pub survives: bool = false,
+    pub ended: bool,
+    pub address: url::Url,
+    // Null until the head is there.
+    pub answer: ?fetch::Answer,
+    pub body: List<u8>,
+    // `net::ERR_…` when nothing came; "" otherwise.
+    pub failure: String,
+    pub notes: LoadNotes,
+}
+
+// What the entry in `performance` tells of a request.
+pub struct LoadNotes {
+    // Playwright's name for the kind of resource, or "css" for what a style asked for.
+    pub kind: String,
+    pub asked: f64,
+    pub answered: f64 = 0.0,
+    // 0 for one that ends now.
+    pub ended: f64 = 0.0,
+    pub received: f64 = 0.0,
+    pub weight: ?Weight = null,
+    // The page can't show itself before it is here.
+    pub blocks: bool = false,
+    // When it went to a service worker, 0 for one that didn't.
+    pub worker: f64 = 0.0,
+}
+
+// `IoEvent.Weighed`.
+pub struct Weight {
+    pub encoded: f64,
+    pub was_asked: bool,
+}
+
+pub struct Loads {
+    pub items: List<Load>,
+    preloads: List<Preload>,
+}
+
+// The load of a module that is on its way.
+fn (l: Loads).of_module(number: u32) ?u32 {
+    for it in l.items {
+        if it.owner == LoadOwner.Core && it.step == STEP_MODULE_LOADED && it.about == number {
+            return it.id
+        }
+    }
+    return null
+}
+
+pub fn Loads.new() Loads {
+    return Loads{ items: List<Load>.new(), preloads: List<Preload>.new() }
+}
+
+pub fn (l: Loads).find(id: u32) ?usize {
+    return l.items.index_where(fn(it: Load) bool {
+        return it.id == id
+    })
+}
+
+// How many answers hold back the `load` event.
+pub fn (l: Loads).holding() u32 {
+    var count: u32 = 0
+    for it in l.items {
+        if it.holds_load {
+            count += 1
+        }
+    }
+    return count
+}
+
+pub fn (l: Load).is_ok() bool {
+    let answer: ?fetch::Answer = l.answer
+    if answer == null || l.failure != "" {
+        return false
+    }
+    let status: u16 = real_status(answer)
+    // An opaque answer of a service worker says nothing of itself.
+    return (status >= 200 && status < 300) || (status == 0 && answer.kind == fetch::Kind.Opaque)
+}
+
+// The status and the headers as the server sent them, also of an answer that scripts may not look
+// into. Nothing of it may reach them.
+pub fn real_status(answer: fetch::Answer) u16 {
+    let outside: ?fetch::Outside = answer.outside
+    if outside == null {
+        return answer.status
+    }
+    return outside.status
+}
+
+pub fn real_headers(answer: fetch::Answer) headers::Headers in answer {
+    if answer.outside == null {
+        return answer.headers
+    }
+    return answer.outside.headers
+}
+
+// From another origin, which didn't say that this one may read it.
+pub fn (l: Load).is_opaque() bool {
+    let answer: ?fetch::Answer = l.answer
+    return answer != null && answer.kind == fetch::Kind.Opaque
+}
+
+// Where the answer came from in the end.
+pub fn (l: Load).url() url::Url {
+    let answer: ?fetch::Answer = l.answer
+    if answer == null {
+        return l.address.clone()
+    }
+    return answer.url.clone()
+}
+
+// ---- asking -----------------------------------------------------------------------------------------------
+
+// What the page asks for an address, to be changed as needed: who asks, and from where.
+pub fn (p: Page).ask_for(
+    address: url::Url,
+    destination: chromium::Destination,
+    mode: chromium::Mode,
+) chromium::Ask {
+    let referrer: ?url::Url
+    if p.address.is_http() {
+        referrer = p.address.clone()
+    } else {
+        referrer = null
+    }
+    return chromium::Ask{
+        url: address.clone(),
+        origin: p.origin.clone(),
+        headers: headers::Headers.new(),
+        mode: mode,
+        destination: destination,
+        referrer: own referrer,
+        policy: p.referrer_policy,
+        in_worker: p.is_worker(),
+        ..
+    }
+}
+
+// The mode and credentials that a `crossorigin` attribute asks for.
+pub fn (p: Page).ask_as_element(
+    node: u32,
+    address: url::Url,
+    destination: chromium::Destination,
+) chromium::Ask {
+    var ask: chromium::Ask = p.ask_for(address, destination, chromium::Mode.NoCors)
+    ask.credentials = chromium::Credentials.Include
+    ask.policy = p.policy_at(node) ?? ask.policy
+    let cross: ?String = p.dom.attribute(node, names::CROSSORIGIN)
+    if cross != null {
+        ask.mode = chromium::Mode.Cors
+        if lower_ascii(cross) != "use-credentials" {
+            ask.credentials = chromium::Credentials.SameOrigin
+        }
+    }
+    return ask
+}
+
+// What `referrerpolicy` on an element says; null: as its document has it.
+fn (p: Page).policy_at(node: u32) ?chromium::Policy {
+    return chromium::Policy.of(lower_ascii(p.dom.attribute(node, names::REFERRERPOLICY) ?? ""))
+}
+
+// Asks, and posts `step` with `about` and the load's number once everything is here.
+pub fn (p: mut Page)->load(
+    ask: own chromium::Ask,
+    resource_type: String,
+    step: u32,
+    about: u32,
+    holds_load: bool,
+) u32 {
+    let initiator: String
+    match resource_type {
+        "stylesheet" => initiator = "CSS stylesheet"
+        _ => initiator = resource_type.clone()
+    }
+    return p->start_load(
+        own ask,
+        List<u8>.new(),
+        resource_type,
+        initiator,
+        LoadOwner.Core,
+        step,
+        about,
+        holds_load,
+        null,
+    )
+}
+
+// What a part says of a request of its own.
+pub struct RequestFor {
+    pub owner: LoadOwner,
+    // Comes back with every event.
+    pub token: u32 = 0,
+    // With Playwright's names: "image", "fetch", "xhr", "font", "media", …
+    pub resource_type: String,
+    pub initiator: String = "",
+    // The document's `load` event waits for it.
+    pub holds_load: bool = false,
+    // `keepalive`: it goes on when the document is left.
+    pub survives: bool = false,
+    // `IoEvent.Sent` as the body goes out.
+    pub reports: bool = false,
+    // What a `blob:` address stood for when the script named it: it may have been revoked since.
+    pub held: ?LocalContent = null,
+    // Only for service workers: whoever asks compares the body with it himself.
+    pub integrity: String = "",
+}
+
+// Asks for a part that reads the answer as it comes: its `finish_…` gets every event. `data:` and
+// `blob:` need nobody outside, and answer in a task all the same.
+pub fn (p: mut Page)->request(ask: own chromium::Ask, body: own List<u8>, what: RequestFor) u32 {
+    let id: u32 = p->start_load(
+        own ask,
+        own body,
+        what.resource_type,
+        what.initiator,
+        what.owner,
+        0,
+        what.token,
+        what.holds_load,
+        what.held,
+    )
+    let at: ?usize = p.loads.find(id)
+    if at != null {
+        p.loads.items[at].survives = what.survives
+    }
+    for asked in mut p.io {
+        match asked {
+            IoRequest.Fetch => {
+                if asked.request.id == id {
+                    asked.request.reports = what.reports
+                    asked.request.survives = what.survives
+                }
+            }
+            _ => {}
+        }
+    }
+    if p.data.view.controller != 0 {
+        for errand in mut p.shared.services.errands {
+            match errand {
+                Errand.Fetch => {
+                    if errand.request.id == id {
+                        errand.request.reports = what.reports
+                        errand.request.survives = what.survives
+                        errand.request.integrity = what.integrity.clone()
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    return id
+}
+
+fn (p: mut Page)->start_load(
+    ask: own chromium::Ask,
+    body: own List<u8>,
+    resource_type: String,
+    initiator: String,
+    owner: LoadOwner,
+    step: u32,
+    about: u32,
+    holds_load: bool,
+    held: ?LocalContent,
+) u32 {
+    let id: u32 = p.shared->take_id()
+    let kind: String
+    match initiator {
+        "css", "body", "navigation", "beacon", "ping" => kind = initiator
+        _ => kind = resource_type
+    }
+    var load: Load = p.load_of(id, ask.url, kind)
+    load.owner = owner
+    load.step = step
+    load.about = about
+    load.holds_load = holds_load
+    p.loads.items->push(own load)
+    match ask.url.scheme() {
+        "data", "blob", "about" => p->answer_here(id, own ask, resource_type, initiator, held)
+        _ => {
+            if p->take_preload(id, ask) {
+                return id
+            }
+            // What the console calls it when CORS keeps it back.
+            let name: String
+            if resource_type == "font" {
+                name = resource_type
+            } else {
+                name = initiator
+            }
+            p->send_request(
+                FetchRequest{
+                    id: id,
+                    frame: p.frame,
+                    ask: own ask,
+                    body: own body,
+                    resource_type: resource_type.clone(),
+                    initiator: name.clone(),
+                    foreign: p.is_foreign,
+                    ..
+                },
+            )
+        }
+    }
+    return id
+}
+
+// A load that begins now, of nobody yet.
+fn (p: Page).load_of(id: u32, address: url::Url, kind: String) Load {
+    return Load{
+        id: id,
+        owner: LoadOwner.Core,
+        step: 0,
+        about: 0,
+        holds_load: false,
+        ended: false,
+        address: address.clone(),
+        answer: null,
+        body: List<u8>.new(),
+        failure: "",
+        notes: LoadNotes{ kind: kind.clone(), asked: p.clock.time(), .. },
+        ..
+    }
+}
+
+pub const STEP_LOCAL_ANSWER: u32 = 5
+
+// What `data:`, `blob:` and `about:` answer.
+pub fn local_answer(address: url::Url, headers: own headers::Headers) fetch::Answer {
+    return fetch::Answer{
+        kind: fetch::Kind.Basic,
+        status: 200,
+        reason: "OK",
+        headers: own headers,
+        url: address.clone(),
+        is_redirected: false,
+        from_cache: false,
+        body: null,
+        ..
+    }
+}
+
+// `data:` and `blob:` need nobody outside.
+fn (p: mut Page)->answer_here(
+    id: u32,
+    ask: own chromium::Ask,
+    resource_type: String,
+    initiator: String,
+    held: ?LocalContent,
+) {
+    let at: ?usize = p.loads.find(id)
+    if at == null {
+        return
+    }
+    let content: ?LocalContent
+    if held != null {
+        content = held.clone()
+    } else {
+        content = p.local_content(ask.url)
+    }
+    let origin: String = p.origin.serialize()
+    let load: mut Load = mut p.loads.items[at]
+    if ask.url.scheme() == "about" && ask.mode == chromium::Mode.Cors {
+        let why = "Cross origin requests are only supported for protocol schemes: chrome, chrome-untrusted, data, http, https."
+        load.failure = "net::ERR_FAILED\nAccess to ${initiator} at '${ask.url.href()}' from origin '${origin}' has been blocked by CORS policy: ${why}"
+    } else if ask.url.scheme() == "blob" {
+        let found: BlobAnswer = blob_answer(content, ask)
+        load.answer = found.answer.clone()
+        load.body = found.body.clone()
+        load.failure = found.failure.clone()
+    } else if content == null {
+        load.failure = "net::ERR_FILE_NOT_FOUND"
+    } else {
+        var given = headers::Headers.new()
+        given->add("Content-Type", content.kind)
+        load.answer = local_answer(ask.url, own given)
+        if ask.method != "HEAD" {
+            load.body = content.bytes.clone()
+        }
+    }
+    if ask.url.scheme() == "blob" {
+        let told = BlobAnswer{
+            answer: load.answer.clone(),
+            body: load.body.clone(),
+            failure: load.failure.clone(),
+        }
+        let request = FetchRequest{
+            id: id,
+            frame: p.frame,
+            ask: own ask,
+            resource_type: resource_type.clone(),
+            initiator: initiator.clone(),
+            foreign: p.is_foreign,
+            ..
+        }
+        p->tell_answered(own request, own told)
+    }
+    p->post(STEP_LOCAL_ANSWER, 0, id, jsvm::UNDEFINED)
+}
+
+// All of a blob, or the part that a `Range` asks for; null when it has no such part.
+fn (content: LocalContent).part(ask: chromium::Ask) ?LoadedNow {
+    let length = u64(content.bytes.len())
+    let found: ?data_url::Answer = data_url::answer_of_blob(
+        content.kind,
+        length,
+        ask.headers.get("range"),
+    )
+    if found == null {
+        return null
+    }
+    var given: headers::Headers = found.headers.clone()
+    if content.kind == "" {
+        given->add("Content-Type", "")
+    }
+    var answer: fetch::Answer = local_answer(ask.url, own given)
+    answer.status = found.status
+    answer.reason = found.reason.clone()
+    return LoadedNow{
+        answer: own answer,
+        body: content.bytes[usize(found.from)..<usize(found.to)].clone(),
+    }
+}
+
+// What `data:` and `blob:` hold.
+pub struct LocalContent {
+    pub kind: String,
+    pub bytes: List<u8>,
+}
+
+pub fn (p: Page).local_content(address: url::Url) ?LocalContent {
+    match address.scheme() {
+        "data" => {
+            let data: ?data_url::Data = data_url::parse(address)
+            if data == null {
+                return null
+            }
+            // Of the parameters only `charset` gets into the answer.
+            let charset: ?String = data.kind.parameter("charset")
+            let kind: String
+            if charset == null {
+                kind = data.kind.essence.clone()
+            } else {
+                kind = "${data.kind.essence};charset=${charset}"
+            }
+            return LocalContent{ kind: own kind, bytes: data.bytes.clone() }
+        }
+        "blob" => return p.blob_content(address.without_fragment())
+        _ => return null
+    }
+}
+
+// The task after `answer_here`.
+fn (p: mut Page)->tell_local_answer(vm: mut jsvm::Vm, id: u32) {
+    let at: ?usize = p.loads.find(id)
+    if at == null {
+        return
+    }
+    if p.loads.items[at].owner == LoadOwner.Core {
+        p->end_load(at)
+        return
+    }
+    let load: Load = p.loads.items->remove_at(at)
+    if load.failure != "" {
+        if load.failure.contains("\n") {
+            let event = IoEvent.Failed{ id: id, text: load.failure.clone() }
+            p->tell_of_failure(event, load.address.href().clone())
+        }
+        p->pass_on(
+            mut vm,
+            load.owner,
+            load.about,
+            IoEvent.Failed{ id: id, text: load.failure.clone() },
+        )
+        return
+    }
+    let answer: ?fetch::Answer = load.answer
+    if answer != null {
+        p->pass_on(mut vm, load.owner, load.about, IoEvent.Head{ id: id, answer: answer.clone() })
+    }
+    p->pass_on(mut vm, load.owner, load.about, IoEvent.Body{ id: id, bytes: load.body.clone() })
+    p->pass_on(mut vm, load.owner, load.about, IoEvent.End{ id: id })
+    p->advance_soon()
+}
+
+fn (p: mut Page)->pass_on(vm: mut jsvm::Vm, owner: LoadOwner, token: u32, event: IoEvent) {
+    if owner == LoadOwner.Graphics {
+        p->finish_graphics(mut vm, event, token)
+    } else {
+        p->finish_data(mut vm, event, token)
+    }
+}
+
+pub fn (p: mut Page)->cancel_load(id: u32) {
+    let at: ?usize = p.loads.find(id)
+    if at != null {
+        if p.loads.items[at].notes.worker != 0.0 {
+            p.shared.services.stops->push(id)
+        }
+        if p.loads.items[at].address.scheme() == "blob" {
+            p->take_back_answered(id)
+        }
+        p.loads.items->remove_at(at)
+        p.io->push(IoRequest.Cancel{ id: id })
+        p->advance_soon()
+    }
+}
+
+// ---- answers ------------------------------------------------------------------------------------------------
+
+// Whose answer it is: this page's or one of its frames'.
+fn (p: Page).has_load(id: u32) bool {
+    return p.loads.find(id) != null
+}
+
+fn (t: mut Tab)->finish_in_frames(event: IoEvent) {
+    if t.page.wants_event(event.id()) {
+        t.page->finish_io(mut t.vm, event)
+        // It is a task of its own: promises it settled tell their followers now.
+        t.page->after_task(mut t.vm)
+        return
+    }
+    for i in 0..<t.page.children.len() {
+        if t.page.children[i].tab.page.holds_event(event.id()) {
+            t.page->dive(mut t.vm, i)
+            t->finish_in_frames(event)
+            // What it heard may have taken it out.
+            let at: ?usize = t.page->rise(mut t.vm)
+            if at != null {
+                t.page->take_from_child(at)
+            }
+            return
+        }
+    }
+    if !t->finish_in_workers(event) {
+        t->finish_in_services(event)
+    }
+}
+
+fn (p: Page).wants_event(id: u32) bool {
+    let pending: ?PendingNavigation = p.navigation.pending
+    return (
+        p.has_load(id)
+        || p.loading.source == id
+        || p.has_socket(id)
+        || (pending != null && pending.load == id)
+    )
+}
+
+fn (p: Page).holds_event(id: u32) bool {
+    if p.wants_event(id) {
+        return true
+    }
+    for child in p.children {
+        if child.tab.page.holds_event(id) {
+            return true
+        }
+    }
+    for it in p.data.running {
+        if !it.ended && it.tab.page.holds_event(id) {
+            return true
+        }
+    }
+    return false
+}
+
+pub fn (e: IoEvent).id() u32 {
+    match e {
+        IoEvent.Sent => return e.id
+        IoEvent.Media => return e.id
+        IoEvent.Head => return e.id
+        IoEvent.Body => return e.id
+        IoEvent.Weighed => return e.id
+        IoEvent.End => return e.id
+        IoEvent.Failed => return e.id
+        IoEvent.SocketOpened => return e.id
+        IoEvent.SocketMessage => return e.id
+        IoEvent.SocketFailed => return e.id
+        IoEvent.SocketClosed => return e.id
+    }
+}
+
+fn (e: IoEvent).weight() ?Weight {
+    match e {
+        IoEvent.Weighed => return Weight{ encoded: f64(e.encoded), was_asked: e.was_asked }
+        _ => return null
+    }
+}
+
+fn (p: mut Page)->finish_io(vm: mut jsvm::Vm, event: IoEvent) {
+    let id: u32 = event.id()
+    match event {
+        IoEvent.Head => p->clear_by(event.answer)
+        _ => {}
+    }
+    if p->navigation_event(event) {
+        return
+    }
+    if p.loading.source == id {
+        match event {
+            IoEvent.Body => p->feed_document(mut vm, event.bytes, false)
+            IoEvent.Weighed => p.loading.weight = event.weight()
+            IoEvent.End, IoEvent.Failed => p->feed_document(mut vm, [], true)
+            _ => {}
+        }
+        return
+    }
+    let at: ?usize = p.loads.find(id)
+    if at == null {
+        p->finish_data(mut vm, event, 0)
+        return
+    }
+    if p.loads.items[at].ended {
+        return
+    }
+    p->note_load(at, event)
+    p->tell_of_failure(event, p.loads.items[at].address.href().clone())
+    match event {
+        IoEvent.Head => {
+            if real_status(event.answer) >= 400 && p.gives_up(p.loads.items[at]) {
+                p->give_up(mut vm, at, event.answer)
+                return
+            }
+        }
+        _ => {}
+    }
+    let owner: LoadOwner = p.loads.items[at].owner
+    if owner != LoadOwner.Core {
+        let token: u32 = p.loads.items[at].about
+        match event {
+            IoEvent.End, IoEvent.Failed => {
+                p.loads.items->remove_at(at)
+                p->advance_soon()
+            }
+            _ => {}
+        }
+        p->pass_on(mut vm, owner, token, event)
+        return
+    }
+    match event {
+        IoEvent.Head => p.loads.items[at].answer = event.answer.clone()
+        IoEvent.Body => p.loads.items[at].body->append(event.bytes.clone())
+        IoEvent.End => p->end_load(at)
+        IoEvent.Failed => {
+            p.loads.items[at].failure = event.text.clone()
+            p->end_load(at)
+        }
+        _ => {}
+    }
+}
+
+// Whether nothing more is waited for once the head of an answer says that the file isn't there.
+// Chromium reads on for what shows its content whatever the status is: pictures, films, and what
+// scripts fetch.
+fn (p: Page).gives_up(load: Load) bool {
+    if load.owner != LoadOwner.Core {
+        return load.owner == LoadOwner.Graphics && (load.about & TOKEN_KIND) == TOKEN_FONT
+    }
+    match load.step {
+        STEP_SCRIPT_LOADED,
+        STEP_MODULE_LOADED,
+        STEP_SHEET_LOADED,
+        STEP_IMPORT_LOADED,
+        STEP_FAR_FILE => return true
+        STEP_PRELOADED => {
+            if !p.has_rel(load.about, "preload") {
+                return true
+            }
+            let destination: ?chromium::Destination = preload_destination(
+                p.dom.attribute(load.about, names::AS) ?? "",
+            )
+            return (
+                destination == chromium::Destination.Script
+                || destination == chromium::Destination.Style
+                || destination == chromium::Destination.Font
+            )
+        }
+        _ => return false
+    }
+}
+
+fn (p: mut Page)->give_up(vm: mut jsvm::Vm, at: usize, answer: fetch::Answer) {
+    let load: mut Load = mut p.loads.items[at]
+    load.answer = answer.clone()
+    load.failure = "net::ERR_ABORTED"
+    load.notes.weight = Weight{ encoded: 0.0, was_asked: true }
+    let done: Load = load.clone()
+    p->note_resource(done)
+    p.io->push(IoRequest.Cancel{ id: done.id })
+    if done.owner == LoadOwner.Core {
+        p->end_load(at)
+        return
+    }
+    p.loads.items->remove_at(at)
+    p->advance_soon()
+    p->pass_on(
+        mut vm,
+        done.owner,
+        done.about,
+        IoEvent.Failed{ id: done.id, text: done.failure.clone() },
+    )
+}
+
+// The console hears of every resource that didn't come. A failure may bring a line of its own after
+// its name: why CORS kept an answer back.
+fn (p: mut Page)->tell_of_failure(event: IoEvent, address: String) {
+    match event {
+        IoEvent.Head => {
+            if real_status(event.answer) >= 400 {
+                p->tell_of_status(event.answer)
+            }
+        }
+        IoEvent.Failed => {
+            let parts: ?std::Cut = event.text.cut("\n")
+            if parts != null {
+                p->log_error(parts.after)
+                p->log_from("Failed to load resource: ${parts.before}", address)
+            } else if event.text != "net::ERR_ABORTED" && event.text != "net::ERR_BLOCKED_BY_ORB" {
+                p->log_from("Failed to load resource: ${event.text}", address)
+            }
+        }
+        _ => {}
+    }
+}
+
+fn (p: mut Page)->tell_of_status(answer: fetch::Answer) {
+    let outside: ?fetch::Outside = answer.outside
+    let reason: String
+    if outside == null {
+        reason = answer.reason
+    } else {
+        reason = outside.reason
+    }
+    p->log_from(
+        "Failed to load resource: the server responded with a status of ${real_status(answer)} (${reason})",
+        answer.url.href(),
+    )
+}
+
+// Times and sizes of a request, for `performance`.
+fn (p: mut Page)->note_load(at: usize, event: IoEvent) {
+    let now: f64 = p.clock.time()
+    let load: mut Load = mut p.loads.items[at]
+    match event {
+        IoEvent.Head => {
+            let trip: ?fetch::Trip = event.answer.trip
+            if trip == null {
+                load.notes.answered = now
+            } else {
+                load.notes.answered = math::max(now - trip.rest, load.notes.asked)
+            }
+            if load.owner != LoadOwner.Core {
+                load.answer = event.answer.clone()
+            }
+        }
+        IoEvent.Body => load.notes.received += f64(event.bytes.len())
+        IoEvent.Weighed => load.notes.weight = event.weight()
+        IoEvent.End, IoEvent.Failed => {
+            let done: Load = load.clone()
+            p->note_resource(done)
+        }
+        _ => {}
+    }
+}
+
+// What asked for it, when that isn't what its kind says, and whether nothing shows before it is
+// here.
+fn (p: mut Page)->describe_load(id: u32, kind: String, blocks: bool) {
+    let at: ?usize = p.loads.find(id)
+    if at == null {
+        return
+    }
+    let notes: mut LoadNotes = mut p.loads.items[at].notes
+    notes.blocks = blocks
+    if kind != "" {
+        notes.kind = kind.clone()
+    }
+    if blocks {
+        p->mark_preload(id)
+    }
+}
+
+fn (p: mut Page)->end_load(at: usize) {
+    p.loads.items[at].ended = true
+    let load: Load = p.loads.items[at]
+    let step: u32 = load.step
+    let about: u32 = load.about
+    let id: u32 = load.id
+    p->post(step, about, id, jsvm::UNDEFINED)
+}
+
+// The answer whose task runs now. The `load` event no longer waits for it: whoever has more to do
+// holds it back on their own.
+pub fn (p: mut Page)->take_load(id: u32) ?Load {
+    let at: ?usize = p.loads.find(id)
+    if at == null {
+        return null
+    }
+    p->advance_soon()
+    return p.loads.items->remove_at(at)
+}
+
+// ---- reading -----------------------------------------------------------------------------------------------------
+
+pub fn (l: Load).mime_type() ?mime::MimeType {
+    let answer: ?fetch::Answer = l.answer
+    if answer == null {
+        return null
+    }
+    return mime::from_headers(real_headers(answer))
+}
+
+// The body as text: by its byte order mark, by the `charset` of its type, else by `fallback`.
+pub fn (l: Load).text(fallback: String) String {
+    let kind: ?mime::MimeType = l.mime_type()
+    var charset: String = fallback.clone()
+    if kind != null {
+        let named: ?String = kind.parameter("charset")
+        if named != null {
+            charset = named.clone()
+        }
+    }
+    return decode_text(l.body, charset)
+}
+
+pub fn (l: Load).essence() String {
+    let kind: ?mime::MimeType = l.mime_type()
+    if kind == null {
+        return ""
+    }
+    return kind.essence.clone()
+}
+
+// The type that the answer said, as it is written there but for its parameters.
+pub fn (l: Load).type_text() String {
+    let answer: ?fetch::Answer = l.answer
+    if answer == null {
+        return ""
+    }
+    let text: String = real_headers(answer).get("Content-Type") ?? ""
+    return lower_ascii(text[..<(text.index_of(";") ?? text.len())].trim())
+}
+
+pub fn (l: Load).is_nosniff() bool {
+    let answer: ?fetch::Answer = l.answer
+    if answer == null {
+        return false
+    }
+    // The first of them counts.
+    let value: String = real_headers(answer).get("X-Content-Type-Options") ?? ""
+    let first: String = value[..<(value.index_of(",") ?? value.len())]
+    return lower_ascii(headers::trimmed(first)) == "nosniff"
+}

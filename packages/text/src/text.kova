@@ -1,0 +1,6 @@
+// The text foundation of Blinkrun: everything about characters, numbers as text, dates and
+// languages that JavaScript and layout need, without I/O. Each area is a module of its own
+// (`text::regexp`, `text::unicode`, …).
+
+// The version of the Unicode data in this package: Chromium 145's (ICU 77).
+pub const UNICODE_VERSION: String = "16.0.0"

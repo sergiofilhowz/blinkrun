@@ -1,0 +1,459 @@
+import std
+
+// Promises and the queue of microtasks.
+//
+//   T_PROMISE  w2 = the state (0, 1, 2) as an integer; w3 = value or reason; w4 = the first
+//              reaction; w5 = whether a rejection has a handler
+//   reaction   a T_VALUES cell: its kind, then three values by kind, the next reaction, and the
+//              async context it was made in
+
+const PROMISE_WORDS: u32 = 4
+
+const PENDING: u64 = BITS_INT
+
+const FULFILLED: u64 = BITS_INT + 1
+
+const REJECTED: u64 = BITS_INT + 2
+
+// Handlers of a script: on_ok, on_error, the promise that follows or `undefined`.
+const REACT_CALL: i32 = 0
+
+// Natives of the realm or the host: their numbers, and the data they get.
+const REACT_NATIVE: i32 = 1
+
+// An `await`: the generator that waits.
+const REACT_AWAIT: i32 = 2
+
+// Settles another promise the same way.
+const REACT_FOLLOW: i32 = 3
+
+// The value given to `return` of an async generator that is done.
+const REACT_RETURN: i32 = 4
+
+const REACTION_NEXT: u32 = 5
+
+const REACTION_CONTEXT: u32 = 6
+
+// The natives of promises, in the order of `make_promise_natives`.
+const NATIVE_RESOLVE: u32 = 1
+
+const NATIVE_REJECT: u32 = 2
+
+enum JobKind implements std::Equality {
+    // a = reaction, b = value, c = whether it was rejected
+    React,
+    // a = promise, b = thenable, c = its `then`
+    Adopt,
+    // a(b)
+    Call,
+}
+
+// A microtask that waits.
+struct Job {
+    kind: JobKind,
+    a: Value,
+    b: Value,
+    c: Value,
+    // The async context it runs in.
+    context: Value,
+}
+
+fn (vm: mut Vm)->make_promise_natives() {
+    vm->add_native(Vm.resolve_native)
+    vm->add_native(Vm.reject_native)
+}
+
+// A new pending promise.
+pub fn (vm: mut Vm)->promise() Value {
+    return vm->promise_with(vm.intrinsic(Intrinsic.PromisePrototype))
+}
+
+// A new pending promise whose prototype is `proto`.
+pub fn (vm: mut Vm)->promise_with(proto: Value) Value {
+    let c: u32 = vm->new_special(T_PROMISE, 0, proto.cell(), PROMISE_WORDS)
+    vm->put(c + 2, PENDING)
+    vm->put(c + 5, BITS_FALSE)
+    return Value.object_at(c)
+}
+
+// The state of a promise.
+pub fn (vm: Vm).promise_state(p: Value) PromiseState {
+    match vm.w(p.cell() + 2) {
+        PENDING => return PromiseState.Pending
+        FULFILLED => return PromiseState.Fulfilled
+        _ => return PromiseState.Rejected
+    }
+}
+
+// The value or the reason of a settled promise.
+pub fn (vm: Vm).promise_result(p: Value) Value {
+    return vm.value_at(p.cell() + 3)
+}
+
+// Whether `v` is a promise object.
+pub fn (vm: Vm).is_promise(v: Value) bool {
+    return v.is_object() && kind_of(vm.w(v.cell())) == T_PROMISE
+}
+
+// The functions that settle a promise from a script.
+pub struct Resolving {
+    pub resolve: Value,
+    pub reject: Value,
+}
+
+// The pair of functions an executor gets: only the first call of either counts.
+pub fn (vm: mut Vm)->resolving_functions(p: Value) Resolving {
+    let shared: u32 = vm->new_values(2)
+    vm->put(shared + 1, p.bits)
+    vm->put(shared + 2, BITS_FALSE)
+    let data: Value = Value.cell_at(shared)
+    let resolve: u32 = vm->new_native(NATIVE_RESOLVE, A_EMPTY, 1, data, 0)
+    let reject: u32 = vm->new_native(NATIVE_REJECT, A_EMPTY, 1, data, 0)
+    return Resolving{ resolve: Value.object_at(resolve), reject: Value.object_at(reject) }
+}
+
+// The promise of a resolving function that is called for the first time, `undefined` after that.
+fn (vm: mut Vm)->take_resolving(args: Args) Value {
+    let shared: u32 = vm.function_data(vm.callee(args)).cell()
+    if vm.w(shared + 2) == BITS_TRUE {
+        return UNDEFINED
+    }
+    vm->put(shared + 2, BITS_TRUE)
+    return vm.value_at(shared + 1)
+}
+
+fn (vm: mut Vm)->resolve_native(host: mut Host, args: Args) Value!Thrown {
+    let p: Value = vm->take_resolving(args)
+    if p.is_object() {
+        try vm->resolve(mut host, p, vm.arg(args, 0))
+    }
+    return UNDEFINED
+}
+
+fn (vm: mut Vm)->reject_native(host: mut Host, args: Args) Value!Thrown {
+    let p: Value = vm->take_resolving(args)
+    if p.is_object() {
+        try vm->reject(mut host, p, vm.arg(args, 0))
+    }
+    return UNDEFINED
+}
+
+// The `resolve` function of a promise: takes over the state of a thenable.
+pub fn (vm: mut Vm)->resolve(host: mut Host, p: Value, v: Value) !Thrown {
+    if !v.is_object() {
+        vm->settle(p, FULFILLED, v)
+        return
+    }
+    if v.bits == p.bits {
+        let e: Value = vm->error(ErrorKind.Type, "Chaining cycle detected for promise #<Promise>")
+        try vm->reject(mut host, p, e)
+        return
+    }
+    let then: Value!Thrown = vm->get_value(mut host, v, Key.atom(A_THEN))
+    if then.error != null {
+        try vm->reject_thrown(mut host, p, then.error)
+        return
+    }
+    if !vm.is_callable(then) {
+        vm->settle(p, FULFILLED, v)
+        return
+    }
+    let context: Value = vm.context
+    vm.jobs->push(Job{ kind: JobKind.Adopt, a: p, b: v, c: then, context: context })
+}
+
+// Rejects `p` with what was thrown; the end of the realm goes on.
+fn (vm: mut Vm)->reject_thrown(host: mut Host, p: Value, thrown: Thrown) !Thrown {
+    if thrown == Thrown.Terminated {
+        return thrown
+    }
+    let reason: Value = vm->take_exception()
+    try vm->reject(mut host, p, reason)
+}
+
+// Rejects a promise.
+pub fn (vm: mut Vm)->reject(host: mut Host, p: Value, reason: Value) !Thrown {
+    let handled: bool = vm.w(p.cell() + 5) == BITS_TRUE
+    vm->settle(p, REJECTED, reason)
+    if !handled {
+        host->rejection(mut vm, p, reason, false)
+    }
+}
+
+fn (vm: mut Vm)->settle(p: Value, state: u64, v: Value) {
+    let c: u32 = p.cell()
+    if vm.w(c + 2) != PENDING {
+        return
+    }
+    vm->put(c + 2, state)
+    vm->put(c + 3, v.bits)
+    // The reactions are linked from the last to the first.
+    var waiting = List<Value>.new()
+    var r: Value = vm.value_at(c + 4)
+    for !r.is_undefined() {
+        waiting->push(r)
+        r = vm.value_at(r.cell() + REACTION_NEXT)
+    }
+    vm->put(c + 4, BITS_UNDEFINED)
+    let failed: Value = Value.boolean(state == REJECTED)
+    for x in waiting.reversed() {
+        let context: Value = vm.value_at(x.cell() + REACTION_CONTEXT)
+        vm.jobs->push(Job{ kind: JobKind.React, a: x, b: v, c: failed, context: context })
+    }
+}
+
+fn (vm: mut Vm)->react(host: mut Host, p: Value, kind: i32, x: Value, y: Value, z: Value) {
+    let c: u32 = p.cell()
+    let context: Value = vm.context
+    let r: u32 = vm->new_values(6)
+    vm->put(r + 1, Value.int(kind).bits)
+    vm->put(r + 2, x.bits)
+    vm->put(r + 3, y.bits)
+    vm->put(r + 4, z.bits)
+    vm->put(r + REACTION_CONTEXT, context.bits)
+    let state: u64 = vm.w(c + 2)
+    let reaction: Value = Value.cell_at(r)
+    if state == PENDING {
+        vm->put(r + REACTION_NEXT, vm.w(c + 4))
+        vm->put(c + 4, reaction.bits)
+    } else {
+        vm->put(r + REACTION_NEXT, BITS_UNDEFINED)
+        let failed: Value = Value.boolean(state == REJECTED)
+        let v: Value = vm.value_at(c + 3)
+        vm.jobs->push(Job{ kind: JobKind.React, a: reaction, b: v, c: failed, context: context })
+        if state == REJECTED && vm.w(c + 5) == BITS_FALSE {
+            host->rejection(mut vm, p, vm.value_at(c + 3), true)
+        }
+    }
+    vm->put(c + 5, BITS_TRUE)
+}
+
+// `PerformPromiseThen`: `result` is a promise that follows the handlers, or `undefined`.
+pub fn (vm: mut Vm)->then(
+    host: mut Host,
+    p: Value,
+    on_ok: Value,
+    on_error: Value,
+    result: Value,
+) !Thrown {
+    vm->react(mut host, p, REACT_CALL, on_ok, on_error, result)
+}
+
+// Runs a native when `p` settles: `ok_id` with the value, `error_id` with the reason, both with
+// `data` as second argument. 0 for one that isn't wanted.
+pub fn (vm: mut Vm)->then_native(
+    host: mut Host,
+    p: Value,
+    ok_id: u32,
+    error_id: u32,
+    data: Value,
+) !Thrown {
+    let ok: Value = Value.count(usize(ok_id))
+    let error: Value = Value.count(usize(error_id))
+    vm->react(mut host, p, REACT_NATIVE, ok, error, data)
+}
+
+// Queues a call of `f(arg)`, as `queueMicrotask`.
+pub fn (vm: mut Vm)->queue_job(f: Value, arg: Value) {
+    let context: Value = vm.context
+    vm.jobs->push(Job{ kind: JobKind.Call, a: f, b: arg, c: UNDEFINED, context: context })
+}
+
+// Whether a microtask waits.
+pub fn (vm: Vm).has_jobs() bool {
+    return vm.next_job < vm.jobs.len()
+}
+
+// The value that goes with everything asynchronous, as `AsyncLocalStorage` needs it: a reaction, an
+// `await` and a queued job run with the one that was set when they were made. `undefined` at first.
+pub fn (vm: Vm).async_context() Value {
+    return vm.context
+}
+
+// Sets the async context for what is made from now on.
+pub fn (vm: mut Vm)->set_async_context(v: Value) {
+    vm.context = v
+}
+
+// Runs microtasks until none is left. A job that throws ends it: call it again for the rest.
+pub fn (vm: mut Vm)->run_jobs(host: mut Host) !Thrown {
+    try vm->drain_jobs(mut host, false)
+}
+
+// The same, but it ends early too when the heap wants a collection: microtasks that make others
+// would fill it before anybody gets to collect. The host calls `collect_within`, or `collect` if it
+// may, and this again until `has_jobs` says no.
+pub fn (vm: mut Vm)->run_some_jobs(host: mut Host) !Thrown {
+    try vm->drain_jobs(mut host, true)
+}
+
+fn (vm: mut Vm)->drain_jobs(host: mut Host, pauses: bool) !Thrown {
+    let before: Value = vm.context
+    for vm.next_job < vm.jobs.len() {
+        if vm.loops == 0 {
+            try vm->look_up(mut host)
+        }
+        vm.loops -= 1
+        let job: Job = vm.jobs[vm.next_job]
+        vm.next_job += 1
+        vm->forget_done_jobs()
+        vm.context = job.context
+        if job.kind == JobKind.React {
+            vm.reaction = job.a
+        }
+        let done: !Thrown = vm->run_job(mut host, job)
+        vm.reaction = UNDEFINED
+        vm.context = before
+        let through: bool = vm.next_job == vm.jobs.len()
+        if through {
+            vm->end_within()
+        }
+        if done.error != null {
+            return done.error
+        }
+        if pauses && !through && vm.natives_running == 0 && vm.wants_collection() {
+            return
+        }
+    }
+}
+
+// The queue isn't always empty at some time: two chains of microtasks are enough for that.
+fn (vm: mut Vm)->forget_done_jobs() {
+    let left: usize = vm.jobs.len() - vm.next_job
+    if left == 0 {
+        vm.jobs->clear()
+        vm.next_job = 0
+    } else if vm.next_job >= 1024 && vm.next_job >= left {
+        for i in 0..<left {
+            vm.jobs[i] = vm.jobs[vm.next_job + i]
+        }
+        vm.jobs->keep_first(left)
+        vm.next_job = 0
+    }
+}
+
+fn (vm: mut Vm)->run_job(host: mut Host, job: Job) !Thrown {
+    match job.kind {
+        JobKind.React => try vm->run_reaction(mut host, job)
+        JobKind.Adopt => {
+            if vm->is_usual_promise(job.b, job.c) {
+                vm->react(mut host, job.b, REACT_FOLLOW, UNDEFINED, UNDEFINED, job.a)
+                return
+            }
+            let functions: Resolving = vm->resolving_functions(job.a)
+            let r: Value!Thrown = vm->call(
+                mut host,
+                job.c,
+                job.b,
+                [functions.resolve, functions.reject],
+            )
+            if r.error != null {
+                if r.error == Thrown.Terminated {
+                    return r.error
+                }
+                let reason: Value = vm->take_exception()
+                try vm->call(mut host, functions.reject, UNDEFINED, [reason])
+            }
+        }
+        JobKind.Call => try vm->call(mut host, job.a, UNDEFINED, [job.b])
+    }
+}
+
+// Whether a promise with this `then` gives what every one gives: then a reaction of ours does
+// without the promise and the functions that `then` would make.
+fn (vm: mut Vm)->is_usual_promise(p: Value, then: Value) bool {
+    let proto: Value = vm.intrinsic(Intrinsic.PromisePrototype)
+    let constructor: Value = vm.intrinsic(Intrinsic.PromiseConstructor)
+    if (
+        !vm.is_promise(p)
+        || then != vm.intrinsic(Intrinsic.PromiseThen)
+        || vm.prototype(p) != proto
+        || vm.find(high(vm.w(p.cell())), A_CONSTRUCTOR) != NOT_FOUND
+        || vm.plain_property(proto, Key.atom(A_CONSTRUCTOR)) != constructor
+    ) {
+        return false
+    }
+    // `Promise[Symbol.species]` is a getter of `jslib`.
+    let species: Slot = vm->own_slot(constructor.cell(), Key.atom(SYM_SPECIES))
+    if species.at == 0 || (species.attributes & ACCESSOR) == 0 {
+        return false
+    }
+    let getter: Value = vm.value_at(low(vm.w(species.at)) + 1)
+    return getter.is_object() && kind_of(vm.w(getter.cell())) == T_NATIVE
+}
+
+fn (vm: mut Vm)->run_reaction(host: mut Host, job: Job) !Thrown {
+    let r: u32 = job.a.cell()
+    let failed: bool = job.c == TRUE
+    let x: Value = vm.value_at(r + 2)
+    let y: Value = vm.value_at(r + 3)
+    let z: Value = vm.value_at(r + 4)
+    match vm.value_at(r + 1).as_int() {
+        REACT_CALL => {
+            let f: Value
+            if failed {
+                f = y
+            } else {
+                f = x
+            }
+            if !vm.is_callable(f) {
+                if z.is_undefined() {
+                    return
+                }
+                if failed {
+                    try vm->reject(mut host, z, job.b)
+                } else {
+                    try vm->resolve(mut host, z, job.b)
+                }
+                return
+            }
+            let result: Value!Thrown = vm->call(mut host, f, UNDEFINED, [job.b])
+            if z.is_undefined() {
+                if result.error != null {
+                    return result.error
+                }
+                return
+            }
+            if result.error != null {
+                try vm->reject_thrown(mut host, z, result.error)
+                return
+            }
+            try vm->resolve(mut host, z, result)
+        }
+        REACT_NATIVE => {
+            let id: Value
+            if failed {
+                id = y
+            } else {
+                id = x
+            }
+            if id == Value.int(0) {
+                return
+            }
+            let f: u32 = vm->new_native(u32(id.as_number()), A_EMPTY, 1, UNDEFINED, 0)
+            try vm->call(mut host, Value.object_at(f), UNDEFINED, [job.b, z])
+        }
+        REACT_AWAIT => try vm->wake(mut host, x, job.b, failed)
+        REACT_RETURN => try vm->drained(mut host, x, job.b, failed)
+        _ => {
+            if failed {
+                try vm->reject(mut host, z, job.b)
+            } else {
+                try vm->resolve(mut host, z, job.b)
+            }
+        }
+    }
+}
+
+// `PromiseResolve(%Promise%, v)`: `v` itself when it is a plain promise.
+pub fn (vm: mut Vm)->promise_of(host: mut Host, v: Value) Value!Thrown {
+    if vm.is_promise(v) {
+        let c: Value = try vm->get_value(mut host, v, Key.atom(A_CONSTRUCTOR))
+        if c.bits == vm.intrinsic(Intrinsic.PromiseConstructor).bits {
+            return v
+        }
+    }
+    let p: Value = vm->promise()
+    try vm->resolve(mut host, p, v)
+    return p
+}

@@ -1,0 +1,12 @@
+<!DOCTYPE html><!-- shot {"width": 460, "height": 160} --><meta charset="utf-8"><title>What is positioned outside of a faded box isn't cut with it</title>
+<style>
+body{margin:10px}
+.o{position:relative;width:130px;height:130px;float:left;margin-right:16px;background:#eee}
+.c{overflow:hidden;width:70px;height:70px}
+.f{opacity:.5;width:100px;height:100px;background:#c33}
+.a{position:absolute;left:40px;top:20px;width:80px;height:30px;background:#33c}
+.i{width:100px;height:100px;background:#fc3}
+</style>
+<div class=o><div class=c><div class=f><div class=i><div class=a></div></div></div></div></div>
+<div class=o style="overflow:hidden"><div class=c><div class=f style="filter:blur(1px)"><div class=a style="left:70px"></div></div></div></div>
+<div class=o><div class=c><div class=f style="mix-blend-mode:multiply;opacity:1"><div class=a></div><div class=a style="position:fixed;left:330px;top:100px"></div></div></div></div>

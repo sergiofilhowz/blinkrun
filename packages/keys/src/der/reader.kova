@@ -1,0 +1,146 @@
+// The part of DER that keys need.
+struct Item {
+    tag: u8,
+    body: List<u8>,
+}
+
+struct DerReader {
+    bytes: List<u8>,
+    at: usize = 0,
+}
+
+fn DerReader.new(bytes: []u8) DerReader {
+    return DerReader{ bytes: bytes.clone(), .. }
+}
+
+fn (r: DerReader).is_done() bool {
+    return r.at >= r.bytes.len()
+}
+
+fn (r: DerReader).peek() u8 {
+    if r.is_done() {
+        return 0
+    }
+    return r.bytes[r.at]
+}
+
+fn (r: mut DerReader)->next() Item!KeyError {
+    if r.bytes.len() < r.at + 2 {
+        return KeyError.Malformed
+    }
+    let tag: u8 = r.bytes[r.at]
+    var length = usize(r.bytes[r.at + 1])
+    var at: usize = r.at + 2
+    if length >= 0x80 {
+        let count: usize = length - 0x80
+        if count == 0 || count > 4 || r.bytes.len() < at + count {
+            return KeyError.Malformed
+        }
+        length = 0
+        for i in 0..<count {
+            length = (length << 8) | usize(r.bytes[at + i])
+        }
+        at += count
+    }
+    if r.bytes.len() - at < length {
+        return KeyError.Malformed
+    }
+    r.at = at + length
+    return Item{ tag: tag, body: r.bytes[at..<(at + length)].clone() }
+}
+
+fn (r: mut DerReader)->body(tag: u8) List<u8>!KeyError {
+    if r.peek() != tag {
+        return KeyError.Malformed
+    }
+    let found: Item = try r->next()
+    return found.body.clone()
+}
+
+fn (r: mut DerReader)->inside(tag: u8) DerReader!KeyError {
+    return DerReader.new(try r->body(tag))
+}
+
+fn (r: mut DerReader)->sequence() DerReader!KeyError {
+    return try r->inside(SEQUENCE)
+}
+
+// A number without the zeros before it, one zero byte for 0.
+fn (r: mut DerReader)->integer() List<u8>!KeyError {
+    let body: List<u8> = try r->body(INTEGER)
+    return bare(body)
+}
+
+fn (r: mut DerReader)->small() usize!KeyError {
+    var n: usize = 0
+    for b in try r->integer() {
+        n = (n << 8) | usize(b)
+    }
+    return n
+}
+
+// The bytes of a bit string of whole bytes.
+fn (r: mut DerReader)->bits() List<u8>!KeyError {
+    let body: List<u8> = try r->body(BIT_STRING)
+    if body.len() == 0 || body[0] != 0 {
+        return KeyError.Malformed
+    }
+    return body[1..].clone()
+}
+
+fn bare(number: []u8) List<u8> {
+    var at: usize = 0
+    for at + 1 < number.len() && number[at] == 0 {
+        at += 1
+    }
+    return number[at..].clone()
+}
+
+const INTEGER: u8 = 0x02
+const BIT_STRING: u8 = 0x03
+const OCTET_STRING: u8 = 0x04
+const NULL_VALUE: u8 = 0x05
+const OBJECT_ID: u8 = 0x06
+const SEQUENCE: u8 = 0x30
+
+// ---- writing ----------------------------------------------------------------------------------------
+
+fn item(tag: u8, body: []u8) List<u8> {
+    var out = List<u8>.from([tag])
+    let length: usize = body.len()
+    if length < 0x80 {
+        out->push(u8(length))
+    } else {
+        let digits: [4]u8 = u32.to_big_endian(u32(length))
+        let short: List<u8> = bare(digits)
+        out->push(0x80 + u8(short.len()))
+        out->append(own short)
+    }
+    out->append(body)
+    return out
+}
+
+fn integer(number: []u8) List<u8> {
+    var body: List<u8> = bare(number)
+    if body.len() == 0 {
+        body->push(0)
+    }
+    if body[0] >= 0x80 {
+        body->insert_at(0, 0)
+    }
+    return item(INTEGER, body)
+}
+
+fn bit_string(bytes: []u8) List<u8> {
+    var body = List<u8>.from([0])
+    body->append(bytes)
+    return item(BIT_STRING, body)
+}
+
+fn joined(tag: u8, parts: []List<u8>) List<u8> {
+    var body = List<u8>.new()
+    for part in parts {
+        body->append(part.clone())
+    }
+    return item(tag, body)
+}

@@ -1,0 +1,295 @@
+import dom
+import dom::names
+import jsvm
+import std::math
+
+// Members of HTML elements that ask for more than an attribute's text.
+
+// The policies `referrerpolicy` takes on elements that had it before the later ones existed:
+// Chromium reflects only these there.
+const OLD_POLICIES: String = "|no-referrer|no-referrer-when-downgrade|origin|origin-when-cross-origin|unsafe-url|"
+
+const POLICIES: String = "|no-referrer|no-referrer-when-downgrade|origin|origin-when-cross-origin|unsafe-url|same-origin|strict-origin|strict-origin-when-cross-origin|"
+
+// Writes one of two words, whatever stood there.
+fn (p: mut Page)->set_yes_no(node: u32, name: u32, value: bool, yes: String, no: String) {
+    if value {
+        p.dom->set_attribute(node, name, yes.clone())
+    } else {
+        p.dom->set_attribute(node, name, no.clone())
+    }
+}
+
+// The nearest answer of an element or one above it, by an attribute that is inherited.
+fn (p: Page).inherited(node: u32, name: u32, yes: String, no: String) ?bool {
+    var at: u32 = node
+    for at != 0 {
+        if p.dom.node(at).namespace == dom::Namespace.Html {
+            let text: ?String = p.dom.attribute(at, name)
+            if text != null {
+                let word: String = lower_ascii(text)
+                if word == "" || word == yes {
+                    return true
+                }
+                if word == no {
+                    return false
+                }
+            }
+        }
+        at = p.dom.parent_element(at)
+    }
+    return null
+}
+
+fn (p: Page).is_translated(node: u32) bool {
+    return p.inherited(node, names::TRANSLATE, "yes", "no") ?? true
+}
+
+fn (p: Page).is_spell_checked(node: u32) bool {
+    if p.dom.is_html(node, names::INPUT) && p.dom.attribute(node, names::SPELLCHECK) == null {
+        if lower_ascii(p.dom.attribute(node, names::TYPE) ?? "") == "password" {
+            return false
+        }
+    }
+    return p.inherited(node, names::SPELLCHECK, "true", "false") ?? true
+}
+
+fn (p: Page).writing_suggestions(node: u32) String {
+    var at: u32 = node
+    for at != 0 {
+        let text: ?String = p.dom.attribute(at, names::WRITINGSUGGESTIONS)
+        if text != null && p.dom.node(at).namespace == dom::Namespace.Html {
+            // The nearest word counts, and any but "false" means true.
+            if lower_ascii(text) == "false" {
+                return "false"
+            }
+            return "true"
+        }
+        at = p.dom.parent_element(at)
+    }
+    return "true"
+}
+
+fn (p: Page).is_draggable(node: u32) bool {
+    let text: String = lower_ascii(p.dom.attribute(node, names::DRAGGABLE) ?? "")
+    if text == "true" || text == "false" {
+        return text == "true"
+    }
+    if p.dom.is_html(node, names::IMG) {
+        return true
+    }
+    return p.dom.is_html(node, names::TAG_A) && p.dom.has_attribute(node, names::HREF)
+}
+
+fn (p: Page).capitalizes(node: u32) String {
+    let text: String = lower_ascii(p.dom.attribute(node, names::AUTOCAPITALIZE) ?? "")
+    match text {
+        "" => {
+            // A control goes by its form.
+            let form: u32 = p.form_of(node)
+            if form != 0 && form != node {
+                return p.capitalizes(form)
+            }
+            return ""
+        }
+        "off", "none" => return "none"
+        "words", "characters" => return text
+        _ => return "sentences"
+    }
+}
+
+fn (p: Page).nonce_of(node: u32) String {
+    let set: ?String = p.nonces.get(node)
+    return set.clone() ?? p.reflect_text(node, names::NONCE).clone()
+}
+
+pub fn (p: Page).html_element_hidden(vm: mut jsvm::Vm, this: dom::NodeId) jsvm::Value {
+    let text: ?String = p.dom.attribute(this, names::HIDDEN)
+    if text == null {
+        return jsvm::FALSE
+    }
+    if lower_ascii(text) == "until-found" {
+        return vm->string("until-found")
+    }
+    return jsvm::TRUE
+}
+
+pub fn (p: mut Page)->set_html_element_hidden(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    value: jsvm::Value,
+    where: u32,
+) !jsvm::Thrown {
+    if value.is_string() || value.is_object() || value.is_symbol() {
+        let text: String = try p->value_text(mut vm, value, where)
+        if lower_ascii(text) == "until-found" {
+            p.dom->set_attribute(this, names::HIDDEN, "until-found")
+        } else {
+            p->set_reflect_bool(this, names::HIDDEN, text != "")
+        }
+        return
+    }
+    p->set_reflect_bool(this, names::HIDDEN, vm.truthy(value))
+}
+
+fn (p: Page).reflect_preload(node: u32) String {
+    // Without the word a player of Chromium loads what tells the length and the size.
+    if p.dom.attribute(node, names::PRELOAD) == "" {
+        return "auto"
+    }
+    return p.reflect_known(node, names::PRELOAD, "|none|metadata|auto|", "metadata", "metadata")
+}
+
+// ---- the document's colors --------------------------------------------------------------------------------
+
+fn (p: Page).body_attribute(document: u32, name: u32) String {
+    let body: u32 = p.document_body(document)
+    if body == 0 {
+        return ""
+    }
+    return p.reflect_text(body, name).clone()
+}
+
+fn (p: mut Page)->set_body_attribute(document: u32, name: u32, value: String) {
+    let body: u32 = p.document_body(document)
+    if body != 0 {
+        p.dom->set_attribute(body, name, value.clone())
+    }
+}
+
+pub fn (_: Page).document_clear() {}
+
+pub fn (_: Page).document_capture_events() {}
+
+pub fn (_: Page).document_release_events() {}
+
+pub fn (_: Page).window_capture_events() {}
+
+pub fn (_: Page).window_release_events() {}
+
+pub fn (p: Page).document_root_element(this: dom::NodeId) dom::NodeId {
+    let root: u32 = p.dom.document_element(this)
+    if (
+        root != 0
+        && p.dom.node(root).namespace == dom::Namespace.Svg
+        && p.dom.name_text(root) == "svg"
+    ) {
+        return root
+    }
+    return 0
+}
+
+// ---- meter and progress ----------------------------------------------------------------------------------
+
+struct Meter {
+    value: f64,
+    min: f64,
+    max: f64,
+    low: f64,
+    high: f64,
+    optimum: f64,
+}
+
+fn (p: Page).number_attribute(node: u32, name: u32, default: f64) f64 {
+    let n: f64 = parse_field_number(p.dom.attribute(node, name) ?? "")
+    if math::is_nan(n) {
+        return default
+    }
+    return n
+}
+
+fn held_between(n: f64, low: f64, high: f64) f64 {
+    if n < low {
+        return low
+    }
+    if n > high {
+        return high
+    }
+    return n
+}
+
+fn (p: Page).meter_of(node: u32) Meter {
+    let min: f64 = p.number_attribute(node, names::MIN, 0.0)
+    var max: f64 = p.number_attribute(node, names::MAX, 1.0)
+    if max < min {
+        max = min
+    }
+    let low: f64 = held_between(p.number_attribute(node, names::LOW, min), min, max)
+    let high: f64 = held_between(p.number_attribute(node, names::HIGH, max), low, max)
+    return Meter{
+        value: held_between(p.number_attribute(node, names::VALUE, 0.0), min, max),
+        min: min,
+        max: max,
+        low: low,
+        high: high,
+        optimum: held_between(
+            p.number_attribute(node, names::OPTIMUM, (min + max) / 2.0),
+            min,
+            max,
+        ),
+    }
+}
+
+fn (p: Page).progress_max(node: u32) f64 {
+    let max: f64 = p.number_attribute(node, names::MAX, 1.0)
+    if max > 0.0 {
+        return max
+    }
+    return 1.0
+}
+
+pub fn (p: Page).html_progress_element_max(this: dom::NodeId) f64 {
+    return p.progress_max(this)
+}
+
+pub fn (p: Page).html_progress_element_value(this: dom::NodeId) f64 {
+    return held_between(p.number_attribute(this, names::VALUE, 0.0), 0.0, p.progress_max(this))
+}
+
+pub fn (p: Page).html_progress_element_position(this: dom::NodeId) f64 {
+    if !p.dom.has_attribute(this, names::VALUE) {
+        return -1.0
+    }
+    return p.html_progress_element_value(this) / p.progress_max(this)
+}
+
+// ---- marquee ---------------------------------------------------------------------------------------------
+
+pub fn (p: Page).html_marquee_element_loop(this: dom::NodeId) i32 {
+    let n: f64 = p.reflect_number(this, names::LOOP, -1.0, false)
+    if n > 0.0 {
+        return i32(n)
+    }
+    return -1
+}
+
+pub fn (p: mut Page)->set_html_marquee_element_loop(
+    vm: mut jsvm::Vm,
+    this: dom::NodeId,
+    value: i32,
+    where: u32,
+) !jsvm::Thrown {
+    if value <= 0 && value != -1 {
+        return p->fail(
+            mut vm,
+            where,
+            "IndexSizeError",
+            "The provided value (${value}) is neither positive nor -1.",
+        )
+    }
+    p.dom->set_attribute(this, names::LOOP, "${value}")
+}
+
+pub fn (_: Page).html_marquee_element_start(_: dom::NodeId) {}
+
+pub fn (_: Page).html_marquee_element_stop(_: dom::NodeId) {}
+
+// ---- slot ------------------------------------------------------------------------------------------------
+
+fn (p: mut Page)->node_array(vm: mut jsvm::Vm, nodes: []u32) jsvm::Value {
+    var values = List<jsvm::Value>.new()
+    for node in nodes {
+        values->push(p->wrap_node(mut vm, node))
+    }
+    return vm->array(values)
+}

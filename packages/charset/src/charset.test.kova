@@ -1,0 +1,158 @@
+import std
+import std::fs
+import std::hex
+import std::testing
+
+fn text_of(label: String, bytes: []u8) String {
+    let encoding: ?Encoding = find(label)
+    if encoding == null {
+        panic("no encoding is called ${label}")
+    }
+    return decode(encoding, bytes)
+}
+
+test "labels" {
+    testing::expect(name(find(" Latin1 ") ?? 0) == "windows-1252")
+    testing::expect(name(find("SJIS") ?? 0) == "shift_jis")
+    testing::expect(name(find("utf8") ?? 9) == "utf-8")
+    testing::expect(find("nope") == null)
+    testing::expect(find("") == null)
+    testing::expect(find("\u{b}utf-8") == null)
+    testing::expect(find("\u{a0}utf-8") == null)
+}
+
+fn sent(label: String, text: String) String {
+    var out = ""
+    for b in encode(find(label) ?? 0, text, false) {
+        if b >= 0x21 && b < 0x7F {
+            out->push(b)
+        } else {
+            out->append("%${hex::encode([b])}")
+        }
+    }
+    return out
+}
+
+test "text in the old encodings" {
+    testing::expect(sent("windows-1252", "\u{20AC}é\u{3042}") == "%80%e9&#12354;")
+    testing::expect(sent("shift_jis", "\u{3042}\u{FF71}\u{A5}\u{2212}") == "%82%a0%b1\\%81|")
+    testing::expect(sent("euc-jp", "\u{3042}\u{FF71}\u{4E02}") == "%a4%a2%8e%b1&#19970;")
+    testing::expect(
+        sent("iso-2022-jp", "a\u{3042}\u{FF71}b\u{A5}") == "a%1b$B$\"%\"%1b(Bb%1b(J\\%1b(B",
+    )
+    testing::expect(sent("iso-2022-jp", "\u{3042}\u{4E02}") == "%1b$B$\"%1b(B&#19970;")
+    testing::expect(sent("euc-kr", "\u{AC00}") == "%b0%a1")
+    testing::expect(sent("big5", "\u{4E00}\u{5341}\u{CA}") == "%a4@%a4Q&#202;")
+    testing::expect(sent("gbk", "\u{554A}\u{20AC}\u{1F600}") == "%b0%a1%80&#128512;")
+    testing::expect(sent("gb18030", "\u{80}\u{10000}") == "%810%810%900%810")
+    testing::expect(sent("x-user-defined", "\u{F780}") == "%80")
+    testing::expect(sent("utf-16le", "é") == "%c3%a9")
+}
+
+test "one character of each encoding" {
+    testing::expect(text_of("windows-1252", [0x80, 0x41]) == "\u{20AC}A")
+    testing::expect(text_of("koi8-r", [0xC1]) == "\u{430}")
+    testing::expect(text_of("shift_jis", [0x82, 0xA0, 0xB1]) == "\u{3042}\u{FF71}")
+    testing::expect(
+        text_of("euc-jp", [0xA4, 0xA2, 0x8E, 0xB1, 0x8F, 0xB0, 0xA1]) == "\u{3042}\u{FF71}\u{4E02}",
+    )
+    testing::expect(
+        text_of("iso-2022-jp", [0x1B, '$', 'B', 0x24, 0x22, 0x1B, '(', 'B', 'a']) == "\u{3042}a",
+    )
+    testing::expect(text_of("euc-kr", [0xB0, 0xA1]) == "\u{AC00}")
+    testing::expect(text_of("big5", [0xA4, 0x40, 0x88, 0x62]) == "\u{4E00}\u{CA}\u{304}")
+    testing::expect(text_of("gbk", [0xB0, 0xA1]) == "\u{554A}")
+    testing::expect(
+        text_of("gb18030", [0x81, 0x30, 0x81, 0x30, 0x90, 0x30, 0x81, 0x30]) == "\u{80}\u{10000}",
+    )
+    testing::expect(text_of("utf-16le", [0x3D, 0xD8, 0x00, 0xDE]) == "\u{1F600}")
+    testing::expect(text_of("x-user-defined", [0x80]) == "\u{F780}")
+}
+
+test "what means nothing" {
+    testing::expect(text_of("utf-8", [0xE2, 0x82, 'a']) == "\u{FFFD}a")
+    testing::expect(text_of("utf-8", [0xC0, 0x80]) == "\u{FFFD}\u{FFFD}")
+    testing::expect(text_of("utf-8", [0xF0, 0x9F, 0x98]) == "\u{FFFD}")
+    testing::expect(text_of("big5", [0x81, 'a']) == "\u{FFFD}a")
+    testing::expect(text_of("utf-16le", [0x00, 0xDC, 0x61]) == "\u{FFFD}\u{FFFD}")
+}
+
+test "byte order marks" {
+    testing::expect(text_of("utf-8", [0xEF, 0xBB, 0xBF, 'a', 0xEF, 0xBB, 0xBF]) == "a\u{FEFF}")
+    var d: Decoder = Decoder.new(UTF_8, false, true)
+    testing::expect(try d->decode([0xEF, 0xBB, 0xBF], false) == "\u{FEFF}")
+    testing::expect(sniff([0xFF, 0xFE, 'a', 0]) == UTF_16LE)
+}
+
+test "in pieces" {
+    var d: Decoder = Decoder.new(UTF_8, true, false)
+    testing::expect(try d->decode([0xEF, 0xBB], true) == "")
+    testing::expect(try d->decode([0xBF, 0xE2, 0x82], true) == "")
+    testing::expect(try d->decode([0xAC], true) == "\u{20AC}")
+    testing::expect(try d->decode([], false) == "")
+    testing::expect((d->decode([0xE2], false)).error != null)
+    testing::expect(try d->decode(['a'], false) == "a")
+}
+
+test "what Chromium makes of random bytes" (io: std::Io) {
+    var file = try fs::FileReader.open("testdata/random.txt", io)
+    let text: String = try file->read_all(1_000_000, io)
+    var count: usize = 0
+    var wrong = ""
+    for line in text.lines() {
+        var words = List<String>.new()
+        for word in line.split(" ") {
+            words->push(word.clone())
+        }
+        let bytes: List<u8> = try hex::decode(words[1])
+        let made: String = text_of(words[0], bytes)
+        let wanted: List<u8> = try hex::decode(words[2])
+        if made != String.over(wanted) {
+            wrong->append(
+                "${words[0]} ${words[1]}: ${hex::encode(made.bytes())}, wanted ${words[2]}\n",
+            )
+        }
+        var strict: Decoder = Decoder.new(find(words[0]) ?? 0, true, false)
+        let fine: bool = strict->decode(bytes, false).error == null
+        if fine != (words[3] == "1") {
+            wrong->append("${words[0]} ${words[1]} strict ${fine}, wanted ${words[3]}\n")
+        }
+        // One byte at a time gives the same.
+        var slow: Decoder = Decoder.new(find(words[0]) ?? 0, false, false)
+        var out = ""
+        for i in 0..<bytes.len() {
+            out->append(try slow->decode(bytes[i..<(i + 1)], true))
+        }
+        out->append(try slow->decode([], false))
+        if out != made {
+            wrong->append(
+                "${words[0]} ${words[1]} in pieces: ${hex::encode(out.bytes())}, wanted ${words[2]}\n",
+            )
+        }
+        count += 1
+    }
+    testing::expect(wrong == "")
+    testing::expect(count == 1800)
+}
+
+test "names as documents say them" {
+    testing::expect(name(WINDOWS_1252) == "windows-1252")
+    testing::expect(document_name(WINDOWS_1252) == "windows-1252")
+    testing::expect(document_name(UTF_8) == "UTF-8")
+    testing::expect(document_name(find("sjis") ?? 0) == "Shift_JIS")
+    testing::expect(document_name(find("latin2") ?? 0) == "ISO-8859-2")
+}
+
+test "encodings that are read no more" {
+    let encoding: ?Encoding = find(" ISO-2022-KR")
+    testing::expect(encoding == REPLACEMENT)
+    testing::expect(name(REPLACEMENT) == "replacement")
+    testing::expect(decode(REPLACEMENT, "abc".bytes()) == "\u{FFFD}")
+    testing::expect(decode(REPLACEMENT, "".bytes()) == "")
+    var d: Decoder = Decoder.new(REPLACEMENT, false, false)
+    let first: String!CharsetError = d->decode("a".bytes(), true)
+    let second: String!CharsetError = d->decode("b".bytes(), false)
+    testing::expect(first.error == null && first == "\u{FFFD}")
+    testing::expect(second.error == null && second == "")
+    testing::expect(output_encoding(REPLACEMENT) == UTF_8)
+}

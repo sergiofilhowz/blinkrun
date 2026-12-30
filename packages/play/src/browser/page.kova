@@ -1,0 +1,278 @@
+import jsvm
+import play::selector
+import std
+import web
+
+// A page as the test realm knows it: the tab, what waits for something in it, and the state of its
+// input devices. All of it moves together, so that a page whose script stands in a dialog can run
+// on a thread of its own.
+
+pub struct Page {
+    pub id: u32,
+    pub context: u32,
+    pub tab: web::Tab,
+    // The attribute of `getByTestId`.
+    pub test_id: String,
+    pub touch: bool,
+    pub keyboard: Keyboard,
+    pub mouse: Mouse,
+    // What was looked up of each frame, by its id.
+    sights: Map<u32, Sight>,
+    waits: List<Wait>,
+    // `addLocatorHandler`, and how many operations wait for one.
+    handlers: List<LocatorHandler>,
+    handling: u32,
+    // Said since the last time they were taken.
+    pub out: List<Out>,
+    handles: Map<u32, Handle>,
+    next_handle: u32,
+    // Navigations under way, by frame.
+    pub loading: Map<u32, u32>,
+    pub states: Map<u32, FrameStates>,
+    // Counts the documents each frame has shown.
+    documents: Map<u32, u32>,
+    // The object of helper.js in each frame's realm.
+    helpers: Map<u32, jsvm::Value>,
+    // Belongs to the browser, which lends it for the page's turn.
+    compiled: Compiled,
+    // What the test asked since the page's last turn, and what came for it.
+    pub commands: List<Command>,
+    pub inbound: List<web::IoEvent>,
+    // Those that wait until the page has been left, see leaving.kova.
+    stalled: List<Stalled>,
+    // Asked of workers whose own script is still coming.
+    early: List<Command>,
+    // Every worker it had.
+    workers: List<u32>,
+    // What its console said last.
+    lines: List<PastLine>,
+    // Operations that a script without an end left without an answer.
+    unanswered: List<u32>,
+    // From other pages of its context: storage events, messages.
+    letters: List<web::Letter>,
+    // Requests that were redirected: the last one, by the page's own number.
+    finals: Map<u32, u32>,
+    // What it wants of the browser.
+    asked: List<Wish>,
+    documents_loading: List<DocumentLoad>,
+    // Of the last document from a `blob:` in each frame.
+    blob_documents: Map<u32, u32>,
+    // Some of its requests may be answered by routes.
+    is_routed: bool,
+    // Requests whose end the page tells, with their records: see `tell_end`.
+    closing: Map<u32, u32>,
+    // The frame whose navigation turned out to be a download.
+    downloading: ?u32,
+    // The frames of requests under way, by their number.
+    fetches: Map<u32, u32>,
+    // When it last said something on a WebSocket that none has answered yet; 0: never.
+    asked_at: f64,
+    pub exposed: List<Exposed>,
+    calls: Map<u32, Called>,
+    pub listens_to_console: bool,
+    // DevTools sessions that wait for the count of layers, and for frames.
+    layer_tools: ?u64,
+    cast: ?Cast,
+    pub traces: bool,
+    // Whether the page's collector runs as often as `jsvm::Vm->set_strain` asks for.
+    pub strains: bool,
+    recorder: ?Recorder,
+    // Where its dialogs go, see dialogs.kova; 0: nowhere.
+    line: u64,
+    tracing: Tracing,
+    // The clock of the turn that runs, in milliseconds since 1970.
+    pub now: f64,
+    // When the turn began: the network has been heard up to then.
+    heard: f64,
+    // `Ways.lag`
+    lag: ?f64,
+    // How often the page's tasks have had their go. For the journal: what this page has to tell.
+    keeps_notes: bool,
+    notes: List<String>,
+    rounds: u64,
+}
+
+// What a frame's document has reached.
+pub struct FrameStates {
+    pub loaded: bool = false,
+    pub parsed: bool = false,
+    pub idle: bool = false,
+    // Requests of the frame that are under way, for `networkidle`.
+    pub requests: u32 = 0,
+    // Since when there is none.
+    pub quiet_since: f64 = 0,
+}
+
+pub struct Mouse {
+    pub x: f64,
+    pub y: f64,
+    // The buttons that are down, as `MouseEvent.buttons`.
+    pub buttons: u32,
+}
+
+pub fn Page.new(id: u32, context: u32, tab: own web::Tab, test_id: String, touch: bool) Page {
+    var states = Map<u32, FrameStates>.new()
+    states->put(web::MAIN_FRAME, FrameStates{ loaded: true, parsed: true, idle: true, .. })
+    return Page{
+        id: id,
+        context: context,
+        tab: own tab,
+        test_id: test_id.clone(),
+        touch: touch,
+        keyboard: Keyboard.new(),
+        mouse: Mouse{ x: 0, y: 0, buttons: 0 },
+        sights: Map<u32, Sight>.new(),
+        waits: List<Wait>.new(),
+        handlers: List<LocatorHandler>.new(),
+        handling: 0,
+        out: List<Out>.new(),
+        handles: Map<u32, Handle>.new(),
+        next_handle: 1,
+        loading: Map<u32, u32>.new(),
+        states: own states,
+        documents: Map<u32, u32>.new(),
+        helpers: Map<u32, jsvm::Value>.new(),
+        compiled: Compiled.new(),
+        commands: List<Command>.new(),
+        inbound: List<web::IoEvent>.new(),
+        stalled: List<Stalled>.new(),
+        early: List<Command>.new(),
+        workers: List<u32>.new(),
+        lines: List<PastLine>.new(),
+        unanswered: List<u32>.new(),
+        letters: List<web::Letter>.new(),
+        finals: Map<u32, u32>.new(),
+        asked: List<Wish>.new(),
+        documents_loading: List<DocumentLoad>.new(),
+        blob_documents: Map<u32, u32>.new(),
+        is_routed: false,
+        closing: Map<u32, u32>.new(),
+        downloading: null,
+        fetches: Map<u32, u32>.new(),
+        asked_at: 0,
+        exposed: List<Exposed>.new(),
+        calls: Map<u32, Called>.new(),
+        listens_to_console: false,
+        layer_tools: null,
+        cast: null,
+        traces: false,
+        strains: false,
+        recorder: null,
+        line: 0,
+        tracing: Tracing.off(),
+        now: 0,
+        heard: 0,
+        lag: null,
+        keeps_notes: false,
+        notes: List<String>.new(),
+        rounds: 1,
+    }
+}
+
+// ---- ids: a frame and a handle carry the page they are of, so that no table has to say it
+
+const HANDLE_BIT: u32 = 1 << 31
+
+pub fn (p: Page).frame_id(frame: u32) u64 {
+    return (u64(p.id) << 32) | u64(frame)
+}
+
+pub fn (p: Page).handle_id(handle: u32) u64 {
+    return (u64(p.id) << 32) | u64(handle | HANDLE_BIT)
+}
+
+// The page of a frame or a handle; a page's own id is its own.
+pub fn page_of(id: u64) u32 {
+    if (id >> 32) == 0 {
+        return u32(id)
+    }
+    return u32(id >> 32)
+}
+
+pub enum Target implements std::Equality {
+    Frame {
+        frame: u32,
+    },
+    Handle {
+        handle: u32,
+    },
+}
+
+pub fn Target.of(id: u64) Target {
+    let low: u32 = u32(id & 0xFFFF_FFFF)
+    if (id >> 32) == 0 {
+        return Target.Frame{ frame: web::MAIN_FRAME }
+    }
+    if (low & HANDLE_BIT) != 0 {
+        return Target.Handle{ handle: low & ~HANDLE_BIT }
+    }
+    return Target.Frame{ frame: low }
+}
+
+fn (p: mut Page)->say(name: String, target: u64, data: own Data) {
+    p.out->push(Out.Event{ name: name.clone(), target: target, data: own data })
+}
+
+fn (p: mut Page)->settle(id: u32, data: own Data) {
+    p->end_call(id)
+    if id != 0 {
+        p.out->push(Out.Settled{ id: id, data: own data })
+    }
+}
+
+fn (p: mut Page)->fail(id: u32, failure: own Failure) {
+    if p.is_stuck() {
+        // It would never have been told.
+        if id != 0 {
+            p.unanswered->push(id)
+        }
+        return
+    }
+    p->refuse(id, own failure)
+}
+
+// The same for what doesn't come from the page: its end, or that of the time.
+fn (p: mut Page)->refuse(id: u32, failure: own Failure) {
+    p->end_failed_call(id, failure)
+    if id != 0 {
+        p.out->push(Out.Failed{ id: id, failure: own failure })
+    }
+}
+
+// ---- looking into a frame
+
+// The selector engine of one document, and the selectors it has read.
+struct Sight {
+    engine: selector::Engine,
+    queries: Map<String, selector::Query>,
+}
+
+fn Sight.new() Sight {
+    return Sight{ engine: selector::Engine.new(), queries: Map<String, selector::Query>.new() }
+}
+
+// A new document has names of its own: nothing that was read holds for it.
+pub fn (p: mut Page)->forget_document(frame: u32) {
+    if p.sights->remove(frame) == null {}
+    if p.helpers->remove(frame) == null {}
+    p->forget_args_of(frame)
+    var gone = List<u32>.new()
+    for entry in p.handles.entries() {
+        if entry.value.frame == frame {
+            gone->push(entry.key)
+        }
+    }
+    for id in gone {
+        if p.handles->remove(id) == null {}
+    }
+}
+
+// Requests are named within a context.
+fn (p: Page).request_id(fetch: u32) u64 {
+    return (u64(p.context) << 32) | u64(fetch)
+}
+
+// Workers are named like the frames of their page: script is run in both the same way.
+fn (p: Page).worker_id(worker: u32) u64 {
+    return (u64(p.id) << 32) | u64(worker)
+}

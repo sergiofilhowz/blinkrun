@@ -1,0 +1,31 @@
+import std::base64
+import std::testing
+
+fn sample() String {
+    var out = ""
+    for name in ["first", "second", "third", "last"] {
+        for i in u32(0)..<30 {
+            out->append("The ${name} time of the government is ${i}; ")
+        }
+    }
+    return out
+}
+
+test "whole and byte by byte" {
+    let bytes: List<u8> = try base64::decode(
+        "G5cSAIzUXvVC0ezMtVLanTcJJ22hCRJmxtPrCVLWe/hRVqal07PJkrmNkeSq3ROkTjeLycd//+R/v88oACAQMAgoGLDgKpCigRIUEhYRFSMW3ASfgKCQsIioGLHrtmmesvFCQFBIWERUjFhxHYhSAQiJiElIyZAVN8JHQEhETEJKhuy668Y7ROElACAQMAgoGLDgKpCiAQgKCYuIihELboJPQFBIWERUjNh1L36dhM87R85cufPkzSff/N7jcQAABAIGAQUDNr8BPgBAIGAQUDDpbi8C",
+    )
+    let whole: ?List<u8> = unpack(bytes)
+    if whole == null {
+        panic("expected text")
+    }
+    testing::expect(String.over(whole) == sample())
+    var d: BrotliDecoder = BrotliDecoder.new()
+    var out = List<u8>.new()
+    for b in bytes {
+        try d->push([b], mut out)
+    }
+    testing::expect(d.is_done())
+    testing::expect(String.over(out) == sample())
+    testing::expect(unpack(bytes[..<20]) == null)
+}

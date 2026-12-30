@@ -1,0 +1,662 @@
+// Iteration as the language does it. A walker is three registers: the iterator, its `next` and
+// whether it is done. An array whose iterators do what they always did has no iterator: it stands
+// there itself, with its next index in place of `next`.
+
+// Whether `v` is an array that a loop may read directly.
+import jsvm::syntax
+
+fn (vm: mut Vm)->iterates_plainly(v: Value) bool {
+    if !v.is_object() {
+        return false
+    }
+    let w: u64 = vm.w(v.cell())
+    if high(w) != vm.array_shape || kind_of(w) != T_ARRAY {
+        return false
+    }
+    if vm.plain_arrays != vm.epoch {
+        vm->find_array_iterators()
+    }
+    return (
+        vm.values_slot != 0
+        && vm.w(vm.values_slot) == vm.intrinsic(Intrinsic.ArrayValues).bits
+        && vm.w(vm.next_slot) == vm.intrinsic(Intrinsic.ArrayIteratorNext).bits
+    )
+}
+
+// Looks up where `Array.prototype[Symbol.iterator]` and the `next` of its iterators are.
+fn (vm: mut Vm)->find_array_iterators() {
+    vm.values_slot = 0
+    vm.plain_arrays = vm.epoch
+    if vm.intrinsic(Intrinsic.ArrayIteratorNext).is_undefined() {
+        return
+    }
+    let list: u32 = vm.intrinsic(Intrinsic.ArrayPrototype).cell()
+    let walk: u32 = vm.intrinsic(Intrinsic.ArrayIteratorPrototype).cell()
+    let values: Slot = vm->own_slot(list, Key.atom(SYM_ITERATOR))
+    let next: Slot = vm->own_slot(walk, Key.atom(A_NEXT))
+    if values.at == 0 || next.at == 0 {
+        return
+    }
+    var c: u32 = walk
+    for c != 0 {
+        if (vm.w(c) & O_EXOTIC) != 0 || vm->own_slot(c, Key.atom(A_RETURN)).at != 0 {
+            return
+        }
+        c = vm.shape_proto(high(vm.w(c)))
+    }
+    vm.values_slot = values.at
+    vm.next_slot = next.at
+}
+
+// An iterator with its `next`.
+struct Walker {
+    walked: Value,
+    next: Value,
+}
+
+fn (vm: mut Vm)->open_iterator(host: mut Host, v: Value) Walker!Thrown {
+    if v.is_nullish() {
+        return vm->throw_not_iterable(v)
+    }
+    let make: Value = try vm->get_value(mut host, v, Key.atom(SYM_ITERATOR))
+    if !vm.is_callable(make) {
+        return vm->throw_not_iterable(v)
+    }
+    return try vm->open_with(mut host, v, make)
+}
+
+fn (vm: mut Vm)->open_with(host: mut Host, v: Value, make: Value) Walker!Thrown {
+    let walked: Value = try vm->call(mut host, make, v, [])
+    if !walked.is_object() {
+        return vm->throw_type("Result of the Symbol.iterator method is not an object")
+    }
+    return Walker{ walked: walked, next: try vm->next_of(mut host, walked) }
+}
+
+// The `next` of an iterator. An int there means a plain array: as a double it is only what can't be
+// called.
+fn (vm: mut Vm)->next_of(host: mut Host, walked: Value) Value!Thrown {
+    let next: Value = try vm->get_value(mut host, walked, Key.atom(A_NEXT))
+    if next.is_int() {
+        return Value{ bits: f64.to_bits(next.as_number()) }
+    }
+    return next
+}
+
+fn (vm: mut Vm)->throw_not_iterable(v: Value) Thrown {
+    let site: syntax::Site = vm->find_site(syntax::Complaint.Iterate)
+    match site.manner {
+        syntax::Manner.Plain => return vm->throw_type("${site.text} is not iterable")
+        syntax::Manner.Result => {
+            return vm->throw_type(
+                "${site.text} is not a function or its return value is not iterable",
+            )
+        }
+        syntax::Manner.LastArgument => {
+            if v.is_nullish() {
+                return vm->throw_type(
+                    "${site.text} is not iterable (cannot read property ${vm.show(v)})",
+                )
+            }
+            return vm->throw_type(
+                "Spread syntax requires ...iterable[Symbol.iterator] to be a function",
+            )
+        }
+        syntax::Manner.Unknown => {
+            return vm->throw_type(
+                "${vm.show_typed(v)} is not iterable (cannot read property Symbol(Symbol.iterator))",
+            )
+        }
+    }
+}
+
+fn (vm: mut Vm)->throw_not_result(v: Value) Thrown {
+    return vm->throw_type("Iterator result ${vm.show(v)} is not an object")
+}
+
+// The next value of an iterator, HOLE at its end.
+fn (vm: mut Vm)->step(host: mut Host, w: Walker) Value!Thrown {
+    let r: Value = try vm->call(mut host, w.next, w.walked, [])
+    if !r.is_object() {
+        return vm->throw_not_result(r)
+    }
+    let c: u32 = r.cell()
+    if high(vm.w(c)) == vm.result_shape {
+        // `{value, done}` as the natives make it.
+        let slots: u32 = low(vm.w(c + 1))
+        if vm.truthy(vm.value_at(slots + 1)) {
+            return HOLE
+        }
+        return vm.value_at(slots)
+    }
+    let done: Value = try vm->get_value(mut host, r, Key.atom(A_DONE))
+    if vm.truthy(done) {
+        return HOLE
+    }
+    return try vm->get_value(mut host, r, Key.atom(A_VALUE))
+}
+
+// Everything an iterable gives.
+pub fn (vm: mut Vm)->list_from_iterable(host: mut Host, v: Value) List<Value>!Thrown {
+    var out = List<Value>.new()
+    if vm->iterates_plainly(v) {
+        var i: u32 = 0
+        for i < low(vm.w(v.cell() + 2)) {
+            try vm->tick(mut host)
+            out->push(try vm->load_index(mut host, v, Value.count(usize(i))))
+            i += 1
+        }
+        return out
+    }
+    let w: Walker = try vm->open_iterator(mut host, v)
+    for {
+        let x: Value = try vm->step(mut host, w)
+        if x.is_hole() {
+            return out
+        }
+        out->push(x)
+    }
+}
+
+// Appends what `v` iterates over to an array of ours.
+fn (vm: mut Vm)->push_all(host: mut Host, list: Value, v: Value) !Thrown {
+    let to: u32 = list.cell()
+    if vm->iterates_plainly(v) {
+        let from: u32 = v.cell()
+        var i: u32 = 0
+        for i < low(vm.w(from + 2)) {
+            let e: u32 = vm.elements_of(from)
+            var bits: u64 = BITS_HOLE
+            if e != 0 && kind_of(vm.w(e)) == T_VALUES && i < high(vm.w(e)) {
+                bits = vm.w(e + 1 + i)
+            }
+            if bits == BITS_HOLE {
+                try vm->tick(mut host)
+                let x: Value = try vm->load_index(mut host, v, Value.count(usize(i)))
+                bits = x.bits
+            }
+            vm->append_element(to, bits)
+            i += 1
+        }
+        return
+    }
+    let w: Walker = try vm->open_iterator(mut host, v)
+    for {
+        let x: Value = try vm->step(mut host, w)
+        if x.is_hole() {
+            return
+        }
+        vm->append_element(to, x.bits)
+    }
+}
+
+// Walkers in registers.
+
+fn (vm: mut Vm)->iterate(host: mut Host, a: u32, v: Value, async: bool) !Thrown {
+    vm->set_register(a + 2, FALSE)
+    if !async {
+        if vm->iterates_plainly(v) {
+            vm->set_register(a, v)
+            vm->set_register(a + 1, Value.int(0))
+            return
+        }
+        let w: Walker = try vm->open_iterator(mut host, v)
+        vm->set_register(a, w.walked)
+        vm->set_register(a + 1, w.next)
+        return
+    }
+    if v.is_nullish() {
+        return vm->throw_not_async(v)
+    }
+    let make: Value = try vm->get_method(mut host, v, Key.atom(SYM_ASYNC_ITERATOR))
+    if make.is_undefined() {
+        let plain: Value = try vm->get_method(mut host, v, Key.atom(SYM_ITERATOR))
+        if plain.is_undefined() {
+            return vm->throw_not_async(v)
+        }
+        let w: Walker = try vm->open_with(mut host, v, plain)
+        let wrapped: Value = vm->async_from_sync(w)
+        vm->set_register(a, wrapped)
+        let next: Value = try vm->get_value(mut host, wrapped, Key.atom(A_NEXT))
+        vm->set_register(a + 1, next)
+        return
+    }
+    let walked: Value = try vm->call(mut host, make, v, [])
+    if !walked.is_object() {
+        return vm->throw_type("Result of the Symbol.asyncIterator method is not an object")
+    }
+    let next: Value = try vm->next_of(mut host, walked)
+    vm->set_register(a, walked)
+    vm->set_register(a + 1, next)
+}
+
+fn (vm: mut Vm)->throw_not_async(v: Value) Thrown {
+    let site: syntax::Site = vm->find_site(syntax::Complaint.Iterate)
+    match site.manner {
+        syntax::Manner.Unknown => return vm->throw_type("${vm.show_typed(v)} is not async iterable")
+        syntax::Manner.Result => {
+            return vm->throw_type(
+                "${site.text} is not a function or its return value is not async iterable",
+            )
+        }
+        _ => return vm->throw_type("${site.text} is not async iterable")
+    }
+}
+
+fn (vm: Vm).is_done(at: u32) bool {
+    return vm.on_stack(at + 2) == TRUE
+}
+
+fn (vm: mut Vm)->end_walker(at: u32) {
+    wr(vm.stack->at(), at + 2, BITS_TRUE)
+}
+
+// The next value of the walker at a place of the stack; notes there when it is done, as it is when
+// it throws.
+fn (vm: mut Vm)->next_value(host: mut Host, at: u32) Value!Thrown {
+    let walked: Value = vm.on_stack(at)
+    let next: Value = vm.on_stack(at + 1)
+    if next.is_int() {
+        let i: u32 = low(next.bits)
+        if i >= low(vm.w(walked.cell() + 2)) {
+            vm->end_walker(at)
+            return UNDEFINED
+        }
+        wr(vm.stack->at(), at + 1, next.bits + 1)
+        return try vm->load_index(mut host, walked, next)
+    }
+    let v: Value!Thrown = vm->step(mut host, Walker{ walked: walked, next: next })
+    if v.error != null {
+        vm->end_walker(at)
+        return v.error
+    }
+    if v.is_hole() {
+        vm->end_walker(at)
+        return UNDEFINED
+    }
+    return v
+}
+
+fn (vm: mut Vm)->next_or_undefined(host: mut Host, at: u32) Value!Thrown {
+    if vm.is_done(at) {
+        return UNDEFINED
+    }
+    return try vm->next_value(mut host, at)
+}
+
+// `IteratorClose`. With `thrown` something was thrown already, and what closing throws is lost.
+fn (vm: mut Vm)->close_iterator(host: mut Host, at: u32, thrown: bool) !Thrown {
+    if vm.is_done(at) {
+        return
+    }
+    vm->end_walker(at)
+    var walked: Value = vm.on_stack(at)
+    if vm.on_stack(at + 1).is_int() {
+        if vm.plain_arrays == vm.epoch {
+            return
+        }
+        // A script may have given array iterators a `return` meanwhile.
+        walked = vm.intrinsic(Intrinsic.ArrayIteratorPrototype)
+    }
+    try vm->close_value(mut host, walked, thrown)
+}
+
+fn (vm: mut Vm)->close_value(host: mut Host, walked: Value, thrown: bool) !Thrown {
+    let mistake: Value = vm.exception
+    let thrown_at: ThrowPlace = vm.thrown
+    let closed: !Thrown = vm->run_return(mut host, walked)
+    if closed.error != null {
+        if thrown && closed.error == Thrown.Exception {
+            vm.exception = mistake
+            vm.thrown = thrown_at
+            return
+        }
+        return closed.error
+    }
+}
+
+fn (vm: mut Vm)->run_return(host: mut Host, walked: Value) !Thrown {
+    let f: Value = try vm->get_method(mut host, walked, Key.atom(A_RETURN))
+    if f.is_undefined() {
+        return
+    }
+    let r: Value = try vm->call(mut host, f, walked, [])
+    if !r.is_object() {
+        return vm->throw_type("${vm.show(r)} is not an object")
+    }
+}
+
+const OPEN_NEXT: u32 = 0
+
+const OPEN_LAST: u32 = 1
+
+// The value of an iterator's result, and where to go on.
+fn (vm: mut Vm)->open_result(host: mut Host, i: u64) !Thrown {
+    let r: Value = vm.register(rb(i))
+    if !r.is_object() {
+        return vm->throw_not_result(r)
+    }
+    let last: Value = try vm->get_value(mut host, r, Key.atom(A_DONE))
+    let done: bool = vm.truthy(last)
+    let x: u32 = rx(i)
+    if (done && x != OPEN_NEXT) || (!done && x != OPEN_LAST) {
+        let v: Value = try vm->get_value(mut host, r, Key.atom(A_VALUE))
+        vm->set_register(ra(i), v)
+    }
+    if done {
+        vm.pc = vm.pc -% 1 +% low(vm.code.words[usize(vm.pc)])
+    } else {
+        vm.pc += 1
+    }
+}
+
+fn (vm: mut Vm)->close_async_iterator(host: mut Host, a: u32, at: u32) !Thrown {
+    vm->set_register(a + 1, FALSE)
+    if vm.is_done(at) {
+        return
+    }
+    vm->end_walker(at)
+    let walked: Value = vm.on_stack(at)
+    let f: Value = try vm->get_method(mut host, walked, Key.atom(A_RETURN))
+    if f.is_undefined() {
+        return
+    }
+    let r: Value = try vm->call(mut host, f, walked, [])
+    vm->set_register(a, r)
+    vm->set_register(a + 1, TRUE)
+}
+
+const DELEGATE_NONE: i32 = 1
+
+const DELEGATE_CLOSED: i32 = 2
+
+// One step of `yield*`: hands what the generator was given on to the iterator within.
+fn (vm: mut Vm)->delegate_step(host: mut Host, i: u64) !Thrown {
+    let a: u32 = ra(i)
+    let at: u32 = vm.fp + rb(i)
+    let received: Value = vm.register(rc(i))
+    let how: i32 = vm.register(rc(i) + 1).as_int()
+    let walked: Value = vm.on_stack(at)
+    let next: Value = vm.on_stack(at + 1)
+    vm->set_register(a + 1, Value.int(0))
+    let missing: String = "The iterator does not provide a 'throw' method"
+    if next.is_int() {
+        // An array: its iterators have nothing but `next`.
+        if how == HOW_THROW {
+            return vm->throw_type(missing)
+        }
+        if how == HOW_RETURN {
+            vm->set_register(a, received)
+            vm->set_register(a + 1, Value.int(DELEGATE_NONE))
+            return
+        }
+        let v: Value = try vm->next_value(mut host, at)
+        let done: bool = vm.is_done(at)
+        vm->set_register(a, vm->iterator_result(v, done))
+        return
+    }
+    if how == HOW_NEXT {
+        let r: Value = try vm->call(mut host, next, walked, [received])
+        vm->set_register(a, r)
+        return
+    }
+    let name: u32
+    if how == HOW_THROW {
+        name = A_THROW
+    } else {
+        name = A_RETURN
+    }
+    let f: Value = try vm->get_method(mut host, walked, Key.atom(name))
+    if !f.is_undefined() {
+        let r: Value = try vm->call(mut host, f, walked, [received])
+        vm->set_register(a, r)
+        return
+    }
+    if how == HOW_RETURN {
+        vm->set_register(a, received)
+        vm->set_register(a + 1, Value.int(DELEGATE_NONE))
+        return
+    }
+    if rx(i) == 0 {
+        try vm->close_value(mut host, walked, false)
+        return vm->throw_type(missing)
+    }
+    let close: Value = try vm->get_method(mut host, walked, Key.atom(A_RETURN))
+    if close.is_undefined() {
+        return vm->throw_type(missing)
+    }
+    let r: Value = try vm->call(mut host, close, walked, [])
+    vm->set_register(a, r)
+    vm->set_register(a + 1, Value.int(DELEGATE_CLOSED))
+}
+
+// `for (… in …)`. Register `a` gets a T_VALUES cell with the names, `a + 1` the object, whose names
+// can go while the loop runs, and `a + 2` where in the cell the next name is. The cell has the
+// shape whose objects have just these names, or a hole; how many of them are the object's own; then
+// the names. With a proxy on the way it has the names of one object at a time: a hole, that object,
+// a table of the names seen so far, then the names; and `a + 1` is `null`.
+
+const NAMES_AT: u32 = 3
+
+const LAZY_NAMES_AT: u32 = 4
+
+// The names of the objects of a shape, as long as nothing they inherit from changes.
+struct ShapeNames {
+    shape: u32,
+    epoch: u32,
+    cell: u32,
+}
+
+const NAMED_SHAPES: usize = 256
+
+fn (vm: mut Vm)->start_names(host: mut Host, a: u32, v: Value) !Thrown {
+    vm->set_register(a + 2, Value.count(usize(NAMES_AT)))
+    if v.is_nullish() {
+        vm->set_register(a, Value.cell_at(vm->new_values(NAMES_AT - 1)))
+        vm->set_register(a + 1, UNDEFINED)
+        return
+    }
+    let o: Value = try vm->to_object(mut host, v)
+    let known: u32 = try vm->names_by_shape(mut host, o.cell())
+    if known != 0 {
+        vm->set_register(a, Value.cell_at(known))
+        vm->set_register(a + 1, o)
+        return
+    }
+    var c: u32 = o.cell()
+    for c != 0 {
+        if kind_of(vm.w(c)) == T_PROXY {
+            let seen: Value = vm->new_table(false)
+            let names: u32 = try vm->names_of(mut host, o, seen)
+            vm->set_register(a, Value.cell_at(names))
+            vm->set_register(a + 1, NULL)
+            vm->set_register(a + 2, Value.count(usize(LAZY_NAMES_AT)))
+            return
+        }
+        c = vm.shape_proto(high(vm.w(c)))
+    }
+    var names = List<Value>.new()
+    c = o.cell()
+    for c != 0 {
+        try vm->add_names(mut host, o.cell(), c, mut names)
+        c = vm.shape_proto(high(vm.w(c)))
+    }
+    vm->set_register(a, Value.cell_at(vm->names_cell(HOLE, 0, names)))
+    vm->set_register(a + 1, o)
+}
+
+fn (vm: mut Vm)->names_cell(shape: Value, mine: usize, names: []Value) u32 {
+    let cell: u32 = vm->new_values(u32(names.len()) + NAMES_AT - 1)
+    vm->put(cell + 1, shape.bits)
+    vm->put(cell + 2, Value.count(mine).bits)
+    for n, name in names {
+        vm->put(cell + NAMES_AT + u32(n), name.bits)
+    }
+    return cell
+}
+
+// The cell of the names of an object whose shape tells them all, else 0.
+fn (vm: mut Vm)->names_by_shape(host: mut Host, c: u32) u32!Thrown {
+    let shape: u32 = high(vm.w(c))
+    let at = usize(atom_hash(shape)) % NAMED_SHAPES
+    if (vm.w(c) & O_EXOTIC) != 0 || vm.elements_of(c) != 0 {
+        return 0
+    }
+    if vm.shape_names[at].shape == shape && vm.shape_names[at].epoch == vm.epoch {
+        return vm.shape_names[at].cell
+    }
+    if (vm.w(shape) & (H_DICTIONARY | H_LAZY)) != 0 {
+        return 0
+    }
+    var above: u32 = vm.shape_proto(shape)
+    for above != 0 {
+        if (vm.w(above) & O_EXOTIC) != 0 || vm.elements_of(above) != 0 {
+            return 0
+        }
+        above = vm.shape_proto(high(vm.w(above)))
+    }
+    var names = List<Value>.new()
+    for i in 0..<vm.shape_count(shape) {
+        let e: u64 = vm.shape_entry(shape, i)
+        if low(e) != 0 && (high(e) & ENUMERABLE) != 0 && !vm.is_symbol_atom(low(e)) {
+            names->push(vm.atom_value(low(e)))
+        }
+    }
+    let mine: usize = names.len()
+    above = vm.shape_proto(shape)
+    for above != 0 {
+        try vm->add_names(mut host, c, above, mut names)
+        above = vm.shape_proto(high(vm.w(above)))
+    }
+    let cell: u32 = vm->names_cell(Value.cell_at(shape), mine, names)
+    vm.shape_names[at] = ShapeNames{ shape: shape, epoch: vm.epoch, cell: cell }
+    return cell
+}
+
+// The names of the enumerable properties of `o` itself, as `Object.keys` gives them, in a new
+// array; HOLE when they must be asked for one by one.
+pub fn (vm: mut Vm)->own_names(host: mut Host, o: Value) Value!Thrown {
+    let cell: u32 = try vm->names_by_shape(mut host, o.cell())
+    if cell == 0 {
+        return HOLE
+    }
+    var names = List<Value>.new()
+    let count = u32(vm.value_at(cell + 2).as_int())
+    names->reserve(usize(count))
+    for i in 0..<count {
+        names->push(vm.value_at(cell + NAMES_AT + i))
+    }
+    return vm->array(names)
+}
+
+// Adds the names of object `c` that no object between `first` and it has.
+fn (vm: mut Vm)->add_names(host: mut Host, first: u32, c: u32, names: mut List<Value>) !Thrown {
+    let exotic: bool = (vm.w(c) & O_EXOTIC) != 0
+    var keys = List<Key>.new()
+    if exotic {
+        keys = try vm->own_keys(mut host, Value.object_at(c))
+    } else {
+        if vm.elements_of(c) == 0 && vm.shape_count(high(vm.w(c))) == 0 {
+            return
+        }
+        vm.ordinary_keys(c, mut keys)
+    }
+    for key in keys {
+        if !key.is_index() && vm.is_symbol_atom(key.as_atom()) {
+            continue
+        }
+        if exotic {
+            let p: ?Property = try vm->own_property(mut host, Value.object_at(c), key)
+            if p == null || (p.attributes & ENUMERABLE) == 0 {
+                continue
+            }
+        } else {
+            let slot: Slot = vm->own_slot(c, key)
+            if slot.at == 0 || (slot.attributes & ENUMERABLE) == 0 {
+                continue
+            }
+        }
+        if c != first && try vm->is_shadowed(mut host, first, c, key) {
+            continue
+        }
+        names->push(vm->key_value(key))
+    }
+}
+
+fn (vm: mut Vm)->is_shadowed(host: mut Host, first: u32, last: u32, key: Key) bool!Thrown {
+    var c: u32 = first
+    for c != last {
+        if (vm.w(c) & O_EXOTIC) != 0 {
+            let p: ?Property = try vm->own_property(mut host, Value.object_at(c), key)
+            if p != null {
+                return true
+            }
+        } else if vm->own_slot(c, key).at != 0 {
+            return true
+        }
+        c = vm.shape_proto(high(vm.w(c)))
+    }
+    return false
+}
+
+// The cell of the names of one object, for the slow way.
+fn (vm: mut Vm)->names_of(host: mut Host, o: Value, seen: Value) u32!Thrown {
+    let keys: List<Key> = try vm->own_keys(mut host, o)
+    let cell: u32 = vm->new_values(u32(keys.len()) + LAZY_NAMES_AT - 1)
+    vm->put(cell + 2, o.bits)
+    vm->put(cell + 3, seen.bits)
+    for n, key in keys {
+        vm->put(cell + LAZY_NAMES_AT + u32(n), vm->key_value(key).bits)
+    }
+    return cell
+}
+
+// The next name of the loop whose registers begin at `b`, HOLE at the end.
+fn (vm: mut Vm)->next_name(host: mut Host, b: u32) Value!Thrown {
+    let o: Value = vm.register(b + 1)
+    for {
+        let cell: u32 = vm.register(b).cell()
+        let n = u32(vm.register(b + 2).as_int())
+        if n <= high(vm.w(cell)) {
+            let name: Value = vm.value_at(cell + n)
+            vm->set_register(b + 2, Value.count(usize(n + 1)))
+            if o.is_null() {
+                if name.is_symbol() {
+                    continue
+                }
+                let seen: Value = vm.value_at(cell + 3)
+                let owner: Value = vm.value_at(cell + 2)
+                let key: Key = vm->string_key(name.cell())
+                if !vm->table_find(seen, name).is_hole() {
+                    continue
+                }
+                let p: ?Property = try vm->own_property(mut host, owner, key)
+                if p == null {
+                    continue
+                }
+                vm->table_put(seen, name, TRUE)
+                if (p.attributes & ENUMERABLE) != 0 {
+                    return name
+                }
+                continue
+            }
+            let key: Key = vm->string_key(name.cell())
+            if try vm->has_on(mut host, o.cell(), key) {
+                return name
+            }
+            continue
+        }
+        if !o.is_null() {
+            return HOLE
+        }
+        let owner: Value = vm.value_at(cell + 2)
+        let above: Value = try vm->prototype_of(mut host, owner)
+        if !above.is_object() {
+            return HOLE
+        }
+        let seen: Value = vm.value_at(cell + 3)
+        let names: u32 = try vm->names_of(mut host, above, seen)
+        vm->set_register(b, Value.cell_at(names))
+        vm->set_register(b + 2, Value.count(usize(LAZY_NAMES_AT)))
+    }
+}

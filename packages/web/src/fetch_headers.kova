@@ -1,0 +1,336 @@
+import jsvm
+import net::cors
+import net::headers
+import std
+import std::ascii
+
+// `Headers`, and what a script may do with those of a request or an answer.
+
+pub enum Guard implements std::Equality {
+    None,
+    Request,
+    // Of a request in the mode `no-cors`: only what a form could send too.
+    NoCors,
+    Response,
+    Immutable,
+}
+
+pub struct HeadersState {
+    pub list: headers::Headers,
+    pub guard: Guard,
+}
+
+pub fn (p: mut Page)->add_headers(list: own headers::Headers, guard: Guard) u32 {
+    return p.data.headers->add(CLASS_HEADERS, HeadersState{ list: own list, guard: guard })
+}
+
+pub fn (p: mut Page)->new_headers(
+    vm: mut jsvm::Vm,
+    init: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    var list = headers::Headers.new()
+    if !init.is_undefined() {
+        let given: List<headers::Header> = try p->read_headers(mut vm, init, where, where)
+        try p->fill_headers(mut vm, mut list, Guard.None, given, where)
+    }
+    return p->add_headers(own list, Guard.None)
+}
+
+pub fn (p: mut Page)->wrap_headers(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.data.headers->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_headers(handle: u32) {
+    p.data.headers->remove(handle)
+}
+
+// `HeadersInit`: a record, or a sequence of pairs. `place` is where the value came from, `where`
+// the call for all that is wrong within.
+pub fn (p: mut Page)->read_headers(
+    vm: mut jsvm::Vm,
+    init: jsvm::Value,
+    place: u32,
+    where: u32,
+) List<headers::Header>!jsvm::Thrown {
+    if vm.host_class(init) == CLASS_HEADERS && !try p->iterates_its_way(mut vm, init) {
+        return p.data.headers.at(u32.wrap(vm.host_data(init))).list.sorted_and_combined()
+    }
+    if !init.is_object() {
+        return p->fail_type(
+            mut vm,
+            place,
+            "The provided value is not of type '(record<ByteString, ByteString> or sequence<sequence<ByteString>>)'.",
+        )
+    }
+    var out = List<headers::Header>.new()
+    let items: ?List<jsvm::Value> = try p->sequence_or_record(mut vm, init, place)
+    if items == null {
+        for pair in try p->record_pairs(mut vm, init, true, place) {
+            out->push(headers::Header{ name: pair.name.clone(), value: pair.value.clone() })
+        }
+        return out
+    }
+    for item in items {
+        let both: List<jsvm::Value> = try p->value_list(mut vm, item, place)
+        var texts = List<String>.new()
+        for one in both {
+            texts->push(try p->value_byte_text(mut vm, one, place))
+        }
+        if texts.len() != 2 {
+            return p->fail_type(mut vm, where, "Invalid value")
+        }
+        out->push(headers::Header{ name: texts[0].clone(), value: texts[1].clone() })
+    }
+    return out
+}
+
+// Whether a script gave this object an iterator of its own.
+fn (p: mut Page)->iterates_its_way(vm: mut jsvm::Vm, object: jsvm::Value) bool!jsvm::Thrown {
+    return (try vm->own_property(mut p, object, jsvm::Key.atom(jsvm::SYM_ITERATOR))) != null
+}
+
+fn (p: mut Page)->check_bytes(vm: mut jsvm::Vm, text: String, where: u32) !jsvm::Thrown {
+    for b in text.bytes() {
+        if b > 0xC3 {
+            return p->fail_type(mut vm, where, "String contains non ISO-8859-1 code point.")
+        }
+    }
+}
+
+pub fn (p: mut Page)->fill_headers(
+    vm: mut jsvm::Vm,
+    list: mut headers::Headers,
+    guard: Guard,
+    given: []headers::Header,
+    where: u32,
+) !jsvm::Thrown {
+    for one in given {
+        try p->put_header(mut vm, mut list, guard, one.name, one.value, true, where)
+    }
+}
+
+// Appends or sets a header, if the guard lets it.
+fn (p: mut Page)->put_header(
+    vm: mut jsvm::Vm,
+    list: mut headers::Headers,
+    guard: Guard,
+    name: String,
+    given: String,
+    appends: bool,
+    where: u32,
+) !jsvm::Thrown {
+    let value: String = headers::trimmed(given)
+    if !headers::is_token(name) {
+        return p->fail_type(mut vm, where, "Invalid name")
+    }
+    if !headers::is_value(value) {
+        return p->fail_type(mut vm, where, "Invalid value")
+    }
+    if guard == Guard.Immutable {
+        return p->fail_type(mut vm, where, "Headers are immutable")
+    }
+    if !guard.may_change(name, value) {
+        return
+    }
+    if guard == Guard.NoCors {
+        var whole: String = value.clone()
+        let known: ?String = list.get(name)
+        if appends && known != null {
+            whole = "${known}, ${value}"
+        }
+        if !is_plain_header(name, whole) {
+            return
+        }
+    }
+    if appends {
+        list->add(name, value)
+    } else {
+        list->set(name, value)
+    }
+}
+
+// What the guard forbids is dropped without a word.
+fn (g: Guard).may_change(name: String, value: String) bool {
+    match g {
+        Guard.Request => {
+            if headers::is_forbidden(name) {
+                return false
+            }
+            match lower_ascii(name) {
+                "x-http-method", "x-http-method-override", "x-method-override" => {
+                    for method in value.split(",") {
+                        match lower_ascii(method.trim()) {
+                            "connect", "trace", "track" => return false
+                            _ => {}
+                        }
+                    }
+                }
+                _ => {}
+            }
+            return true
+        }
+        Guard.Response => {
+            let lower: String = lower_ascii(name)
+            return lower != "set-cookie" && lower != "set-cookie2"
+        }
+        _ => return true
+    }
+}
+
+// `Range` is simple in a CORS request, but not for a script that asks without.
+fn is_plain_header(name: String, value: String) bool {
+    if value.len() > 128 {
+        return false
+    }
+    return is_plain_name(name) && cors::is_simple_header(name, value)
+}
+
+fn is_plain_name(name: String) bool {
+    match lower_ascii(name) {
+        "accept", "accept-language", "content-language", "content-type" => return true
+        _ => return false
+    }
+}
+
+// The list out of its state, changed and put back: the page can't lend both at once.
+fn (p: mut Page)->change_header(
+    vm: mut jsvm::Vm,
+    this: u32,
+    name: String,
+    value: String,
+    appends: bool,
+    where: u32,
+) !jsvm::Thrown {
+    let guard: Guard = p.data.headers.at(this).guard
+    var list: headers::Headers = p.data.headers.at(this).list.clone()
+    try p->put_header(mut vm, mut list, guard, name, value, appends, where)
+    p.data.headers->at(this).list = own list
+}
+
+pub fn (p: mut Page)->headers_append(
+    vm: mut jsvm::Vm,
+    this: u32,
+    name: String,
+    value: String,
+    where: u32,
+) !jsvm::Thrown {
+    try p->change_header(mut vm, this, name, value, true, where)
+}
+
+pub fn (p: mut Page)->headers_set(
+    vm: mut jsvm::Vm,
+    this: u32,
+    name: String,
+    value: String,
+    where: u32,
+) !jsvm::Thrown {
+    try p->change_header(mut vm, this, name, value, false, where)
+}
+
+pub fn (p: mut Page)->headers_delete(
+    vm: mut jsvm::Vm,
+    this: u32,
+    name: String,
+    where: u32,
+) !jsvm::Thrown {
+    try p->check_header_name(mut vm, name, where)
+    let guard: Guard = p.data.headers.at(this).guard
+    if guard == Guard.Immutable {
+        return p->fail_type(mut vm, where, "Headers are immutable")
+    }
+    if !guard.may_change(name, "") || (guard == Guard.NoCors && !is_plain_name(name)) {
+        return
+    }
+    p.data.headers->at(this).list->remove(name)
+}
+
+fn (p: mut Page)->check_header_name(vm: mut jsvm::Vm, name: String, where: u32) !jsvm::Thrown {
+    if !headers::is_token(name) {
+        return p->fail_type(mut vm, where, "Invalid name")
+    }
+}
+
+pub fn (p: mut Page)->headers_get(
+    vm: mut jsvm::Vm,
+    this: u32,
+    name: String,
+    where: u32,
+) ?String!jsvm::Thrown {
+    try p->check_header_name(mut vm, name, where)
+    return p.data.headers.at(this).list.get(name)
+}
+
+pub fn (p: mut Page)->headers_has(
+    vm: mut jsvm::Vm,
+    this: u32,
+    name: String,
+    where: u32,
+) bool!jsvm::Thrown {
+    try p->check_header_name(mut vm, name, where)
+    return p.data.headers.at(this).list.has(name)
+}
+
+pub fn (p: Page).headers_get_set_cookie(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    var out = List<jsvm::Value>.new()
+    for value in p.data.headers.at(this).list.each("set-cookie") {
+        out->push(vm->string(value))
+    }
+    return vm->array(out)
+}
+
+// ---- script and the wire ---------------------------------------------------------------------------------------------------------
+
+// A script sees each byte of a header as a character, `ByteString`: here the characters are UTF-8
+// as in every text, over there they are the bytes.
+fn wire_text(text: String) String {
+    if ascii::is_valid(text.bytes()) {
+        return text.clone()
+    }
+    var out = ""
+    for b in latin1_bytes(text) ?? List<u8>.new() {
+        out->push(b)
+    }
+    return out
+}
+
+fn script_text(raw: String) String {
+    if ascii::is_valid(raw.bytes()) {
+        return raw.clone()
+    }
+    var out = ""
+    for b in raw.bytes() {
+        if b >= 0x80 {
+            out->push(0xC0 | (b >> 6))
+            out->push(0x80 | (b & 0x3F))
+        } else {
+            out->push(b)
+        }
+    }
+    return out
+}
+
+// The headers of a script as they are sent: one name is one line, written as it was the first time.
+fn wire_headers(list: headers::Headers) headers::Headers {
+    var out = headers::Headers.new()
+    for i in 0..<list.len() {
+        let value: String = wire_text(list.value(i))
+        let known: ?usize = out.index_of(list.name(i))
+        if known == null || ascii::equal_ignore_case(list.name(i), "set-cookie") {
+            out->add(list.name(i), value)
+        } else {
+            let name: String = out.name(known).clone()
+            let whole: String = "${out.value(known)}, ${value}"
+            out->set_at(known, name, whole)
+        }
+    }
+    return out
+}
+
+fn script_headers(list: headers::Headers) headers::Headers {
+    var out = headers::Headers.new()
+    for i in 0..<list.len() {
+        out->add(list.name(i), script_text(list.value(i)))
+    }
+    return out
+}

@@ -1,0 +1,403 @@
+// Reads the value of a property into a `Value`, in the form Chromium writes a specified value:
+// parts in their canonical order, defaults left out. What can't be read is null, and the
+// declaration is dropped.
+
+pub struct Reader {
+    pub s: Scanner,
+    // The document is in quirks mode, and the text stands in a sheet or `style` attribute.
+    pub quirks: bool,
+    // Numbers without a unit are px: a presentation attribute of SVG, or a property that says so.
+    bare_lengths: bool,
+    // The text is a presentation attribute of SVG, where every length may be a bare number.
+    attribute: bool,
+    // Inside of a relative colour, where `r`, `h`, `alpha`… are numbers.
+    channels: ?ColorFunction,
+    // Inside of `color-mix()` or after `from`, where `hsl()` and its like keep what they say:
+    // `none`, and no rounding.
+    in_mix: bool,
+    // Inside of `calc-size()`, where `size` is a length.
+    sized: bool,
+    // The value stands for one that was replaced: all of its longhands are asked for now.
+    resolves: bool,
+    // The property takes no percentages, not even inside of `sign()`.
+    no_percent: bool,
+    // The browser's own sheet, which may say more than an author's.
+    trusted: bool,
+    // Only pictures with an address of their own: no gradients.
+    addresses_only: bool,
+    // Something can't be read in any way: no other reading is tried.
+    failed: bool,
+}
+
+pub fn Reader.new(text: String, quirks: bool) Reader {
+    return Reader{
+        s: Scanner.open(text),
+        quirks: quirks,
+        bare_lengths: false,
+        attribute: false,
+        channels: null,
+        in_mix: false,
+        sized: false,
+        resolves: false,
+        no_percent: false,
+        trusted: false,
+        addresses_only: false,
+        failed: false,
+    }
+}
+
+// The closing parenthesis of a function, which the end of the text stands for too.
+fn (r: mut Reader)->close() bool {
+    if r.s.kind == Token.CloseParen {
+        r.s->next()
+        return true
+    }
+    return r.s.at_end()
+}
+
+// The value of a longhand from the token at hand on. The caller checks that all of the text was
+// read.
+pub fn (r: mut Reader)->longhand(t: mut StyleTables, property: u16) ?Value {
+    let types: u32 = PROPERTY_TYPES[usize(property)]
+    let flags: u8 = PROPERTY_FLAGS[usize(property)]
+    r.bare_lengths = (
+        r.attribute || (flags & SVG_LENGTH) != 0 || (r.quirks && (flags & QUIRKY_LENGTH) != 0)
+    )
+    if (types & TAKES_LIST) == 0 {
+        return r->longhand_item(mut t, property)
+    }
+    var items = List<Value>.new()
+    for {
+        let one: ?Value = r->longhand_item(mut t, property)
+        if one == null {
+            return null
+        }
+        items->push(one)
+        if r.s.kind != Token.Comma {
+            break
+        }
+        r.s->next()
+    }
+    if items.len() > 1 && (items.contains(Value.Keyword{ id: KW_NONE }) && names_alone(property)) {
+        return null
+    }
+    return Value.List{ id: t->list(Separator.Comma, items) }
+}
+
+// `transition-property: none` stands alone, unlike `animation-name: a, none`.
+fn names_alone(property: u16) bool {
+    return property == P_TRANSITION_PROPERTY
+}
+
+pub fn takes_keyword(property: u16, id: u16) bool {
+    let start = usize(ALLOWED_START[usize(property)])
+    for i in start..<(start + usize(ALLOWED_COUNT[usize(property)])) {
+        if ALLOWED_KEYWORDS[i] == id {
+            return true
+        }
+    }
+    return false
+}
+
+fn (r: mut Reader)->longhand_item(t: mut StyleTables, property: u16) ?Value {
+    if r.s.kind == Token.Ident {
+        let id: u16 = find_keyword(r.s.name())
+        if id != 0 && takes_keyword(property, id) {
+            r.s->next()
+            return Value.Keyword{ id: id }
+        }
+    }
+    let types: u32 = PROPERTY_TYPES[usize(property)]
+    if (types & ~(TAKES_LIST | TAKES_NO_NEGATIVE | TAKES_FROM_ONE)) != 0 {
+        let simple: ?Value = r->typed(mut t, types)
+        if simple != null {
+            if is_opacity(property) {
+                match simple {
+                    Value.Percent => return Value.Number{ v: simple.v / 100.0 }
+                    _ => {}
+                }
+            }
+            return simple
+        }
+    }
+    let reader: u8 = PROPERTY_READERS[usize(property)]
+    if reader == 0 {
+        return null
+    }
+    return r->by_hand(mut t, property, reader)
+}
+
+// What says how much is seen through is a number, however it was written.
+fn is_opacity(property: u16) bool {
+    match property {
+        P_OPACITY,
+        P_FILL_OPACITY,
+        P_STROKE_OPACITY,
+        P_STOP_OPACITY,
+        P_FLOOD_OPACITY,
+        P_SHAPE_IMAGE_THRESHOLD => return true
+        _ => return false
+    }
+}
+
+fn in_range(x: f64, types: u32) bool {
+    return (
+        (x >= 0.0 || (types & TAKES_NO_NEGATIVE) == 0)
+        && (x >= 1.0 || (types & TAKES_FROM_ONE) == 0)
+    )
+}
+
+const TAKES_LENGTH_PERCENT: u32 = 3
+// A `0` without unit is an angle, as in transforms and gradients.
+const TAKES_ZERO_ANGLE: u32 = 1 << 16
+
+// One value of one of the types.
+fn (r: mut Reader)->typed(t: mut StyleTables, types: u32) ?Value {
+    match r.s.kind {
+        Token.Number => {
+            let x: f64 = r.s.number
+            let v: Value
+            if (
+                (types & (TAKES_INTEGER | TAKES_NUMBER)) == TAKES_INTEGER
+                && r.s.is_integer
+                && (x >= 1000000.0 || x <= -1000000.0)
+            ) {
+                if !in_range(x, types) {
+                    return null
+                }
+                r.s->next()
+                return Value.Dimension{
+                    v: bounded(x, -2147483648.0, 2147483647.0),
+                    unit: U_INTEGER,
+                }
+            }
+            if (types & TAKES_WEIGHT) != 0 {
+                if x < 1.0 || x > 1000.0 {
+                    return null
+                }
+                v = Value.Number{ v: x }
+            } else if (
+                (types & TAKES_NUMBER) != 0 || ((types & TAKES_INTEGER) != 0 && r.s.is_integer)
+            ) {
+                if !in_range(x, types) {
+                    return null
+                }
+                v = Value.Number{ v: x }
+            } else if (types & TAKES_LENGTH) != 0 && (x == 0.0 || r.bare_lengths) {
+                if !in_range(x, types) {
+                    return null
+                }
+                v = Value.Dimension{ v: x, unit: U_PX }
+            } else if (types & TAKES_ZERO_ANGLE) != 0 && x == 0.0 {
+                v = Value.Dimension{ v: 0.0, unit: U_DEG }
+            } else {
+                return null
+            }
+            r.s->next()
+            return v
+        }
+        Token.Percent => {
+            if (types & TAKES_PERCENT) == 0 || !in_range(r.s.number, types & TAKES_NO_NEGATIVE) {
+                return null
+            }
+            let v = Value.Percent{ v: r.s.number }
+            r.s->next()
+            return v
+        }
+        Token.Dimension => {
+            let unit: u8 = find_unit(r.s.name())
+            if (
+                unit == 0
+                || !unit_measure(unit).takes_measure(types)
+                || !in_range(r.s.number, types & TAKES_NO_NEGATIVE)
+            ) {
+                return null
+            }
+            let v = Value.Dimension{ v: r.s.number, unit: unit }
+            r.s->next()
+            return v
+        }
+        Token.Function => {
+            let name: u16 = find_keyword(r.s.name())
+            if is_math_name(name) {
+                let start: usize = r.s.start
+                let outer: bool = r.no_percent
+                r.no_percent = (types & TAKES_PERCENT) == 0
+                let term: ?Term = r->math(mut t)
+                r.no_percent = outer
+                if term == null || !term.measure.takes_measure(types) {
+                    // It may be a value of another type, which the caller asks for next.
+                    r.s->go_back(start)
+                    return null
+                }
+                return term.v
+            }
+            if (types & TAKES_COLOR) != 0 && is_color_function(name) {
+                return r->color(mut t)
+            }
+            if (types & TAKES_URL) != 0 && name == KW_URL {
+                return r->url(mut t)
+            }
+            if (types & TAKES_IMAGE) != 0 {
+                return r->image(mut t)
+            }
+            return null
+        }
+        Token.Url => {
+            if (types & (TAKES_URL | TAKES_IMAGE)) == 0 {
+                return null
+            }
+            return r->url(mut t)
+        }
+        Token.Hash => {
+            if (types & TAKES_COLOR) != 0 {
+                return r->color(mut t)
+            }
+            return null
+        }
+        Token.Ident => {
+            if (types & TAKES_COLOR) != 0 {
+                let color: ?Value = r->color(mut t)
+                if color != null {
+                    return color
+                }
+            }
+            if (types & TAKES_DASHED) != 0 && r.s.name().starts_with("--") {
+                return r->take_ident(mut t)
+            }
+            if (types & TAKES_IDENT) != 0 && is_custom_ident(r.s.name()) {
+                return r->take_ident(mut t)
+            }
+            return null
+        }
+        Token.Text => {
+            if (types & TAKES_TEXT) == 0 {
+                return null
+            }
+            return r->take_text(mut t)
+        }
+        _ => return null
+    }
+}
+
+fn (measure: Measure).takes_measure(types: u32) bool {
+    match measure {
+        Measure.Number => return (types & (TAKES_NUMBER | TAKES_INTEGER | TAKES_WEIGHT)) != 0
+        Measure.Length => return (types & TAKES_LENGTH) != 0
+        Measure.Percent => return (types & TAKES_PERCENT) != 0
+        Measure.LengthPercent => return (types & TAKES_LENGTH_PERCENT) == TAKES_LENGTH_PERCENT
+        Measure.Angle => return (types & TAKES_ANGLE) != 0
+        Measure.Time => return (types & TAKES_TIME) != 0
+        _ => return false
+    }
+}
+
+fn (r: mut Reader)->take_ident(t: mut StyleTables) Value {
+    let v = Value.Ident{ id: t->text(r.s.name()) }
+    r.s->next()
+    return v
+}
+
+fn (r: mut Reader)->take_text(t: mut StyleTables) Value {
+    let v = Value.Text{ id: t->text(r.s.name()) }
+    r.s->next()
+    return v
+}
+
+// Names an author may choose: not the keywords every property has.
+pub fn is_custom_ident(name: String) bool {
+    match find_keyword(name) {
+        KW_INITIAL, KW_INHERIT, KW_UNSET, KW_REVERT, KW_REVERT_LAYER, KW_DEFAULT => return false
+        _ => return true
+    }
+}
+
+fn (r: mut Reader)->url(t: mut StyleTables) ?Value {
+    if r.s.kind == Token.Url {
+        let v: Value = t->url(r.s.name())
+        r.s->next()
+        return v
+    }
+    r.s->next()
+    if r.s.kind != Token.Text {
+        return null
+    }
+    let v: Value = t->url(r.s.name())
+    r.s->next()
+    if !r->close() {
+        return null
+    }
+    return v
+}
+
+// Takes the keyword when it is the next token.
+fn (r: mut Reader)->take_word(id: u16) bool {
+    if r.s.kind == Token.Ident && find_keyword(r.s.name()) == id {
+        r.s->next()
+        return true
+    }
+    return false
+}
+
+// The keyword at hand without taking it, 0 when it is another kind of token.
+fn (r: Reader).word() u16 {
+    if r.s.kind != Token.Ident {
+        return 0
+    }
+    return find_keyword(r.s.name())
+}
+
+fn (r: Reader).function_name() u16 {
+    if r.s.kind != Token.Function {
+        return 0
+    }
+    return find_keyword(r.s.name())
+}
+
+fn (r: mut Reader)->take_comma() bool {
+    if r.s.kind != Token.Comma {
+        return false
+    }
+    r.s->next()
+    return true
+}
+
+fn (r: mut Reader)->take_slash() bool {
+    if !r.s.is_mark('/') {
+        return false
+    }
+    r.s->next()
+    return true
+}
+
+// Whether the value ends here: at the end of the text, a comma or a closing parenthesis.
+fn (r: Reader).ends() bool {
+    match r.s.kind {
+        Token.End, Token.Comma, Token.CloseParen, Token.Semicolon, Token.CloseCurly => return true
+        _ => return r.s.is_mark('!') || r.s.is_mark('/')
+    }
+}
+
+fn word(id: u16) Value {
+    return Value.Keyword{ id: id }
+}
+
+fn px(x: f64) Value {
+    return Value.Dimension{ v: x, unit: U_PX }
+}
+
+fn (t: mut StyleTables)->spaced(items: []Value) Value {
+    return Value.List{ id: t->list(Separator.Space, items) }
+}
+
+fn (t: mut StyleTables)->with_commas(items: []Value) Value {
+    return Value.List{ id: t->list(Separator.Comma, items) }
+}
+
+fn (t: mut StyleTables)->call(name: u16, items: []Value) Value {
+    return Value.Function{ name: name, list: t->list(Separator.Comma, items) }
+}
+
+fn (t: mut StyleTables)->call_spaced(name: u16, items: []Value) Value {
+    return Value.Function{ name: name, list: t->list(Separator.Space, items) }
+}

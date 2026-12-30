@@ -1,0 +1,235 @@
+listed string 0.5	[\"0.5,0.5,linear,auto,0,\",\",1,linear,auto,1,\"]
+indexed string 0.5	[\"0.5,0.5,linear,auto,0,\",\",1,linear,auto,1,\"]
+listed string 50%	[\"0.5,0.5,linear,auto,0,\",\",1,linear,auto,1,\"]
+indexed string 50%	[\"0.5,0.5,linear,auto,0,\",\",1,linear,auto,1,\"]
+listed string calc(0.5)	[\"0.5,0.5,linear,auto,0,\",\",1,linear,auto,1,\"]
+indexed string calc(0.5)	[\"0.5,0.5,linear,auto,0,\",\",1,linear,auto,1,\"]
+listed string  calc(0.5) 	[\"0.5,0.5,linear,auto,0,\",\",1,linear,auto,1,\"]
+indexed string  calc(0.5) 	[\"0.5,0.5,linear,auto,0,\",\",1,linear,auto,1,\"]
+listed string calc(50%)	[\"0.5,0.5,linear,auto,0,\",\",1,linear,auto,1,\"]
+indexed string calc(50%)	[\"0.5,0.5,linear,auto,0,\",\",1,linear,auto,1,\"]
+listed string calc(NaN)	[\"0,0,linear,auto,0,\",\",1,linear,auto,1,\"]
+indexed string calc(NaN)	[\"0,0,linear,auto,0,\",\",1,linear,auto,1,\"]
+listed string calc(infinity)	TypeError: Failed to construct 'KeyframeEffect': Offsets must be null or in the range [0,1].
+indexed string calc(infinity)	TypeError: Failed to construct 'KeyframeEffect': Offsets must be null or in the range [0,1].
+listed string min(0.5, 0.75)	[\"0.5,0.5,linear,auto,0,\",\",1,linear,auto,1,\"]
+indexed string min(0.5, 0.75)	[\"0.5,0.5,linear,auto,0,\",\",1,linear,auto,1,\"]
+listed string 	TypeError: Failed to construct 'KeyframeEffect': timeline offset must be of the form [timeline-range-name] <percentage>
+indexed string 	TypeError: Failed to construct 'KeyframeEffect': timeline offset must be of the form [timeline-range-name] <percentage>
+listed string  	TypeError: Failed to construct 'KeyframeEffect': timeline offset must be of the form [timeline-range-name] <percentage>
+indexed string  	TypeError: Failed to construct 'KeyframeEffect': timeline offset must be of the form [timeline-range-name] <percentage>
+listed string foo	TypeError: Failed to construct 'KeyframeEffect': timeline offset must be of the form [timeline-range-name] <percentage>
+indexed string foo	TypeError: Failed to construct 'KeyframeEffect': timeline offset must be of the form [timeline-range-name] <percentage>
+listed string from	TypeError: Failed to construct 'KeyframeEffect': timeline offset must be of the form [timeline-range-name] <percentage>
+indexed string from	TypeError: Failed to construct 'KeyframeEffect': timeline offset must be of the form [timeline-range-name] <percentage>
+listed string to	TypeError: Failed to construct 'KeyframeEffect': timeline offset must be of the form [timeline-range-name] <percentage>
+indexed string to	TypeError: Failed to construct 'KeyframeEffect': timeline offset must be of the form [timeline-range-name] <percentage>
+listed string entry	TypeError: Failed to construct 'KeyframeEffect': timeline offset must be of the form [timeline-range-name] <percentage>
+indexed string entry	TypeError: Failed to construct 'KeyframeEffect': timeline offset must be of the form [timeline-range-name] <percentage>
+listed string 1.5	TypeError: Failed to construct 'KeyframeEffect': Offsets must be null or in the range [0,1].
+indexed string 1.5	TypeError: Failed to construct 'KeyframeEffect': Offsets must be null or in the range [0,1].
+listed string -1	TypeError: Failed to construct 'KeyframeEffect': Offsets must be null or in the range [0,1].
+indexed string -1	TypeError: Failed to construct 'KeyframeEffect': Offsets must be monotonically non-decreasing.
+listed string 150%	TypeError: Failed to construct 'KeyframeEffect': Offsets must be null or in the range [0,1].
+indexed string 150%	TypeError: Failed to construct 'KeyframeEffect': Offsets must be null or in the range [0,1].
+listed string 0.5 	[\"0.5,0.5,linear,auto,0,\",\",1,linear,auto,1,\"]
+indexed string 0.5 	[\"0.5,0.5,linear,auto,0,\",\",1,linear,auto,1,\"]
+listed string 5e-1	[\"0.5,0.5,linear,auto,0,\",\",1,linear,auto,1,\"]
+indexed string 5e-1	[\"0.5,0.5,linear,auto,0,\",\",1,linear,auto,1,\"]
+listed string +.5	[\"0.5,0.5,linear,auto,0,\",\",1,linear,auto,1,\"]
+indexed string +.5	[\"0.5,0.5,linear,auto,0,\",\",1,linear,auto,1,\"]
+listed string 0x1	TypeError: Failed to construct 'KeyframeEffect': timeline offset must be of the form [timeline-range-name] <percentage>
+indexed string 0x1	TypeError: Failed to construct 'KeyframeEffect': timeline offset must be of the form [timeline-range-name] <percentage>
+listed string 50 %	TypeError: Failed to construct 'KeyframeEffect': timeline offset must be of the form [timeline-range-name] <percentage>
+indexed string 50 %	TypeError: Failed to construct 'KeyframeEffect': timeline offset must be of the form [timeline-range-name] <percentage>
+listed string calc(1px)	TypeError: Failed to construct 'KeyframeEffect': timeline offset must be of the form [timeline-range-name] <percentage>
+indexed string calc(1px)	TypeError: Failed to construct 'KeyframeEffect': timeline offset must be of the form [timeline-range-name] <percentage>
+listed string null	TypeError: Failed to construct 'KeyframeEffect': timeline offset must be of the form [timeline-range-name] <percentage>
+indexed string null	TypeError: Failed to construct 'KeyframeEffect': timeline offset must be of the form [timeline-range-name] <percentage>
+listed string calc(150%)	TypeError: Failed to construct 'KeyframeEffect': Offsets must be null or in the range [0,1].
+indexed string calc(150%)	TypeError: Failed to construct 'KeyframeEffect': Offsets must be null or in the range [0,1].
+listed string 10px	TypeError: Failed to construct 'KeyframeEffect': timeline offset must be of the form [timeline-range-name] <percentage>
+indexed string 10px	TypeError: Failed to construct 'KeyframeEffect': timeline offset must be of the form [timeline-range-name] <percentage>
+listed string var(--x)	TypeError: Failed to construct 'KeyframeEffect': timeline offset must be of the form [timeline-range-name] <percentage>
+indexed string var(--x)	TypeError: Failed to construct 'KeyframeEffect': timeline offset must be of the form [timeline-range-name] <percentage>
+listed string 0.5 0.6	TypeError: Failed to construct 'KeyframeEffect': timeline offset must be of the form [timeline-range-name] <percentage>
+indexed string 0.5 0.6	TypeError: Failed to construct 'KeyframeEffect': timeline offset must be of the form [timeline-range-name] <percentage>
+listed string Infinity	TypeError: Failed to construct 'KeyframeEffect': timeline offset must be of the form [timeline-range-name] <percentage>
+indexed string Infinity	TypeError: Failed to construct 'KeyframeEffect': timeline offset must be of the form [timeline-range-name] <percentage>
+listed string NaN	TypeError: Failed to construct 'KeyframeEffect': timeline offset must be of the form [timeline-range-name] <percentage>
+indexed string NaN	TypeError: Failed to construct 'KeyframeEffect': timeline offset must be of the form [timeline-range-name] <percentage>
+listed boolean true	TypeError: Failed to construct 'KeyframeEffect': timeline offset must be of the form [timeline-range-name] <percentage>
+indexed boolean true	TypeError: Failed to construct 'KeyframeEffect': timeline offset must be of the form [timeline-range-name] <percentage>
+listed boolean false	TypeError: Failed to construct 'KeyframeEffect': timeline offset must be of the form [timeline-range-name] <percentage>
+indexed boolean false	TypeError: Failed to construct 'KeyframeEffect': timeline offset must be of the form [timeline-range-name] <percentage>
+listed object null	[\",0,linear,auto,0,\",\",1,linear,auto,1,\"]
+indexed object null	[\",0,linear,auto,0,\",\",1,linear,auto,1,\"]
+listed undefined undefined	[\",0,linear,auto,0,\",\",1,linear,auto,1,\"]
+indexed undefined undefined	[\",0,linear,auto,0,\",\",1,linear,auto,1,\"]
+listed number NaN	TypeError: Failed to construct 'KeyframeEffect': Failed to read the 'offset' property from 'BaseKeyframe': The provided double value is non-finite.
+indexed number NaN	TypeError: Failed to construct 'KeyframeEffect': Failed to read the 'offset' property from 'BasePropertyIndexedKeyframe': The provided double value is non-finite.
+listed number Infinity	TypeError: Failed to construct 'KeyframeEffect': Failed to read the 'offset' property from 'BaseKeyframe': The provided double value is non-finite.
+indexed number Infinity	TypeError: Failed to construct 'KeyframeEffect': Failed to read the 'offset' property from 'BasePropertyIndexedKeyframe': The provided double value is non-finite.
+listed number 0.5	[\"0.5,0.5,linear,auto,0,\",\",1,linear,auto,1,\"]
+indexed number 0.5	[\"0.5,0.5,linear,auto,0,\",\",1,linear,auto,1,\"]
+listed object 0.5	TypeError: Failed to construct 'KeyframeEffect': timeline offset must be a range offset pair.  Missing the offset.
+indexed object 0.5	[\"0.5,0.5,linear,auto,0,\",\",1,linear,auto,1,\"]
+listed object [object Object]	TypeError: Failed to construct 'KeyframeEffect': timeline offset must be a range offset pair.  Missing the offset.
+indexed object [object Object]	TypeError: Failed to construct 'KeyframeEffect': timeline offset must be a range offset pair.  Missing the offset.
+listed string normal	TypeError: Failed to construct 'KeyframeEffect': timeline offset must be of the form [timeline-range-name] <percentage>
+indexed string normal	TypeError: Failed to construct 'KeyframeEffect': timeline offset must be of the form [timeline-range-name] <percentage>
+listed string auto	TypeError: Failed to construct 'KeyframeEffect': timeline offset must be of the form [timeline-range-name] <percentage>
+indexed string auto	TypeError: Failed to construct 'KeyframeEffect': timeline offset must be of the form [timeline-range-name] <percentage>
+indexed list	[\"0,0,linear,auto,0,\",\"0.25,0.25,linear,auto,1,\",\"1,1,linear,auto,0,\"]
+easing alone	TypeError: Failed to construct 'KeyframeEffect': 'x' is not a valid value for easing
+easing list alone	TypeError: Failed to construct 'KeyframeEffect': 'x' is not a valid value for easing
+easing empty	TypeError: Failed to construct 'KeyframeEffect': Easing may not be the empty string
+easing unused	TypeError: Failed to construct 'KeyframeEffect': 'x' is not a valid value for easing
+easing empty list	[\",0,linear,auto,0,\",\",1,linear,auto,1,\"]
+offsets more	[\"0,0,linear,auto,0,\",\"0.5,0.5,linear,auto,1,\"]
+offsets more fall	[\"0,0,linear,auto,0,\",\"0.5,0.5,linear,auto,1,\"]
+offset alone	[]
+offset alone fall	[]
+composite alone	TypeError: Failed to construct 'KeyframeEffect': Failed to read the 'composite' property from 'BasePropertyIndexedKeyframe': The provided value 'x' is not a valid enum value of type CompositeOperationOrAuto.
+composite more	TypeError: Failed to construct 'KeyframeEffect': Failed to read the 'composite' property from 'BasePropertyIndexedKeyframe': The provided value 'x' is not a valid enum value of type CompositeOperationOrAuto.
+frame easing	TypeError: Failed to construct 'KeyframeEffect': 'x' is not a valid value for easing
+frame offset	TypeError: Failed to construct 'KeyframeEffect': Offsets must be null or in the range [0,1].
+frames fall	TypeError: Failed to construct 'KeyframeEffect': Offsets must be monotonically non-decreasing.
+frame both	TypeError: Failed to construct 'KeyframeEffect': Offsets must be null or in the range [0,1].
+frames both	TypeError: Failed to construct 'KeyframeEffect': Offsets must be null or in the range [0,1].
+listed asks for contain	0
+listed asks for direction	0
+listed asks for willChange	0
+listed asks for writingMode	0
+listed asks for unicodeBidi	0
+listed asks for textOrientation	0
+listed asks for textCombineUpright	0
+listed asks for webkitTextFillColor	0
+listed asks for WebkitTextFillColor	0
+listed asks for display	2
+listed asks for containerName	0
+listed asks for containerType	0
+listed asks for float	0
+listed asks for cssFloat	2
+listed asks for content	2
+listed asks for position	2
+listed asks for animationName	0
+listed asks for animation	0
+listed asks for transition	0
+listed asks for transitionDuration	0
+listed asks for transitionBehavior	0
+listed asks for animationComposition	0
+listed asks for animationTimeline	0
+listed asks for viewTimelineName	0
+listed asks for scrollTimeline	2
+listed asks for contentVisibility	2
+listed asks for background-color	0
+listed asks for zoom	2
+listed asks for font	2
+listed asks for margin	2
+listed asks for d	2
+listed asks for cx	2
+listed asks for fontVariantEmoji	2
+listed asks for textRendering	2
+listed asks for interpolateSize	0
+listed asks for positionAnchor	2
+listed asks for timelineScope	0
+listed asks for viewTransitionName	2
+listed asks for webkitMask	0
+listed asks for WebkitMask	0
+listed asks for mask	2
+listed asks for marginInlineStart	2
+listed asks for inset	2
+listed asks for webkitLineClamp	0
+listed asks for webkitBoxReflect	0
+listed asks for speak	2
+listed asks for pageOrientation	2
+listed asks for nonsense	0
+listed asks for overflowAnchor	2
+listed asks for dynamicRangeLimit	2
+listed asks for fieldSizing	2
+listed asks for inlineSize	2
+listed asks for textDecorationSkipInk	2
+listed asks for colorScheme	2
+listed asks for forcedColorAdjust	2
+listed asks for printColorAdjust	2
+listed asks for webkitPrintColorAdjust	0
+listed asks for webkitFontSmoothing	0
+listed asks for mathDepth	2
+listed asks for fontPalette	2
+listed asks for webkitUserModify	0
+listed asks for webkitWritingMode	0
+listed asks for textWrap	2
+listed asks for textWrapMode	2
+listed asks for whiteSpace	2
+listed asks for anchorName	2
+listed asks for cornerShape	2
+listed asks for webkitBoxDirection	0
+indexed asks for contain	0
+indexed asks for direction	0
+indexed asks for willChange	0
+indexed asks for writingMode	0
+indexed asks for unicodeBidi	0
+indexed asks for textOrientation	0
+indexed asks for textCombineUpright	0
+indexed asks for webkitTextFillColor	0
+indexed asks for WebkitTextFillColor	0
+indexed asks for display	1
+indexed asks for containerName	0
+indexed asks for containerType	0
+indexed asks for float	0
+indexed asks for cssFloat	1
+indexed asks for content	1
+indexed asks for position	1
+indexed asks for animationName	0
+indexed asks for animation	0
+indexed asks for transition	0
+indexed asks for transitionDuration	0
+indexed asks for transitionBehavior	0
+indexed asks for animationComposition	0
+indexed asks for animationTimeline	0
+indexed asks for viewTimelineName	0
+indexed asks for scrollTimeline	1
+indexed asks for contentVisibility	1
+indexed asks for background-color	0
+indexed asks for zoom	1
+indexed asks for font	1
+indexed asks for margin	1
+indexed asks for d	1
+indexed asks for cx	1
+indexed asks for fontVariantEmoji	1
+indexed asks for textRendering	1
+indexed asks for interpolateSize	0
+indexed asks for positionAnchor	1
+indexed asks for timelineScope	0
+indexed asks for viewTransitionName	1
+indexed asks for webkitMask	0
+indexed asks for WebkitMask	0
+indexed asks for mask	1
+indexed asks for marginInlineStart	1
+indexed asks for inset	1
+indexed asks for webkitLineClamp	0
+indexed asks for webkitBoxReflect	0
+indexed asks for speak	1
+indexed asks for pageOrientation	1
+indexed asks for nonsense	0
+indexed asks for overflowAnchor	1
+indexed asks for dynamicRangeLimit	1
+indexed asks for fieldSizing	1
+indexed asks for inlineSize	1
+indexed asks for textDecorationSkipInk	1
+indexed asks for colorScheme	1
+indexed asks for forcedColorAdjust	1
+indexed asks for printColorAdjust	1
+indexed asks for webkitPrintColorAdjust	0
+indexed asks for webkitFontSmoothing	0
+indexed asks for mathDepth	1
+indexed asks for fontPalette	1
+indexed asks for webkitUserModify	0
+indexed asks for webkitWritingMode	0
+indexed asks for textWrap	1
+indexed asks for textWrapMode	1
+indexed asks for whiteSpace	1
+indexed asks for anchorName	1
+indexed asks for cornerShape	1
+indexed asks for webkitBoxDirection	0

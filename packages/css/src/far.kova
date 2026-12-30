@@ -1,0 +1,243 @@
+import dom
+import std::mem
+
+// Files of their own that `use` elements show something of: `<use href="icons.svg#a">`. Such a file
+// is a document in the same `Dom`, and `Dom.far_uses` says what each element shows. Of the styles
+// there, Chromium takes the browser's, those of the file's own `style` elements and the attributes;
+// the sheets of the page say nothing, but what the `use` element has is inherited.
+
+// The document that an element is from when that isn't the engine's, 0 otherwise.
+fn (e: StyleEngine).file_of(d: dom::Dom, node: dom::NodeId) dom::NodeId {
+    let document: dom::NodeId = d.node(node).document
+    if document == e.document {
+        return 0
+    }
+    return document
+}
+
+fn (e: StyleEngine).is_far(tree: Tree) bool {
+    return tree.host == 0 && tree.root != e.document
+}
+
+// What the media rules of a tree are asked of. Another file has no window, no pointer and no
+// scripts, and is always light.
+fn (e: StyleEngine).environment_of(tree: Tree) Environment {
+    if !e.is_far(tree) {
+        return e.environment
+    }
+    var none: Environment = Environment.desktop(0.0, 0.0, 1.0)
+    none.hover = false
+    none.fine_pointer = false
+    none.scripting = false
+    return none
+}
+
+// Reads the `style` elements of such a file, before `use` elements show something of it. `address`
+// is the file's.
+pub fn (e: mut StyleEngine)->load_far_styles(
+    d: mut dom::Dom,
+    document: dom::NodeId,
+    address: String,
+) {
+    let version: u64 = e.sheets.version
+    let sheets: List<u32> = e->sheets_below(mut d, document, address, false)
+    let known: ?u32 = e.tree_of.get(document)
+    if known == null && sheets.len() == 0 {
+        return
+    }
+    var tree = Tree{ root: document, host: 0, sheets: own sheets, index: RuleIndex.empty() }
+    tree.index = e.sheets.index_of(
+        mut e.tables,
+        tree.sheets,
+        e.imported,
+        e.environment_of(tree),
+        false,
+    )
+    if known != null {
+        e.trees[usize(known)] = own tree
+    } else {
+        e.tree_of->put(document, u32(e.trees.len()))
+        e.trees->push(own tree)
+    }
+    // Nothing in the page asks for these rules, so that no style of its own is made again.
+    if e.seen_sheets == version {
+        e.seen_sheets = e.sheets.version
+    }
+    e.copies->forget()
+}
+
+// `find_rules` for an element of the file `e.far`.
+fn (e: StyleEngine).find_far_rules(
+    d: dom::Dom,
+    states: NodeStates,
+    node: dom::NodeId,
+    found: mut Found,
+) {
+    let m = Matching{ scope: 0, host: 0, anchor: 0, top: e.top, quirks: false, scoped: false }
+    let finder = Finder{ m: m, tree: OWN_TREE }
+    e.browser.append_common(mut found.list, OWN_TREE)
+    e.try_index(d, states, e.browser, finder, node, mut found)
+    let its: ?u32 = e.tree_of.get(e.far)
+    if its != null {
+        e.trees[usize(its)].index.append_common(mut found.list, OWN_TREE)
+        e.try_index(d, states, e.trees[usize(its)].index, finder, node, mut found)
+    }
+}
+
+// ---- what copies refer to in their files -----------------------------------------------
+
+// The styles of the gradients, clip paths and the like in a file, which no copy has: Chromium shows
+// them as in the file itself, where there is no viewport and fonts are 1px large until a size is
+// given. `StyleEngine.style_id` tells them, and `copy_of(0, …)` the copies that `use` elements in
+// them show.
+struct FileStyles {
+    document: dom::NodeId,
+    generation: u32,
+    styles: Map<dom::NodeId, StyleId>,
+    uses: List<dom::NodeId>,
+}
+
+fn is_referred_to(it: dom::Node) bool {
+    if it.kind != dom::NodeKind.Element || it.namespace != dom::Namespace.Svg {
+        return false
+    }
+    match it.name {
+        CAMEL_LINEAR_GRADIENT,
+        CAMEL_RADIAL_GRADIENT,
+        CAMEL_CLIP_PATH,
+        PATTERN,
+        MASK,
+        MARKER,
+        FILTER => return true
+        _ => return false
+    }
+}
+
+fn file_among(files: List<FileStyles>, document: dom::NodeId) ?usize {
+    for i in 0..<files.len() {
+        if files[i].document == document {
+            return i
+        }
+    }
+    return null
+}
+
+// Has the file that a copy is from among `copies.files`, and the copies that are shown there.
+fn (e: mut StyleEngine)->follow_file(d: dom::Dom, states: NodeStates, it: Copy, is_stale: bool) {
+    let document: dom::NodeId = e.file_of(d, it.target)
+    if document == 0 || file_among(e.copies.files, document) != null {
+        return
+    }
+    let generation: u32 = d.node(document).generation
+    let at: ?usize = file_among(e.copies.held, document)
+    if at != null && !is_stale && e.copies.held[at].generation == generation {
+        e.copies.files->push(e.copies.held->remove_at(at))
+    } else {
+        e.copies.files->push(e->style_file(d, states, document, it.first))
+    }
+    let uses: List<dom::NodeId> = e.copies.files[e.copies.files.len() - 1].uses.clone()
+    for user in uses {
+        e->add_copy(d, states, 0, user, e.style_id(user), it.first)
+    }
+}
+
+// Styles what may be referred to in a file, with all it inherits from.
+fn (e: mut StyleEngine)->style_file(
+    d: dom::Dom,
+    states: NodeStates,
+    document: dom::NodeId,
+    first: dom::NodeId,
+) FileStyles {
+    var out = FileStyles{
+        document: document,
+        generation: d.node(document).generation,
+        styles: Map<dom::NodeId, StyleId>.new(),
+        uses: List<dom::NodeId>.new(),
+    }
+    // Those around what is referred to, which are styled for it alone.
+    var around = Map<dom::NodeId, bool>.new()
+    var at: dom::NodeId = d.next_in_tree(document, document)
+    for at != 0 {
+        if is_referred_to(d.node(at)) {
+            var above: dom::NodeId = d.node(at).parent
+            for above != document && above != 0 && around.get(above) == null {
+                around->put(above, true)
+                above = d.node(above).parent
+            }
+        }
+        at = d.next_in_tree(at, document)
+    }
+    if around.len() == 0 && !is_referred_to(d.node(d.document_element(document))) {
+        return out
+    }
+    let ancestors: Ancestors = mem::replace(mut e.ancestors, Ancestors.new())
+    let root_font: RootFont = e.root_font
+    let root_key: FontKey = e.root_key
+    let environment: Environment = e.environment
+    e.environment.width = 0.0
+    e.environment.height = 0.0
+    e.environment.dark = false
+    // Styles were made for another viewport.
+    e.made->clear()
+    var above_all: Style = e.styles[0]
+    e.tables->set_computed(mut above_all, "font-size", "1px")
+    let start: StyleId = e->keep_style(above_all)
+    e.far = document
+    e.shown_by = first
+    var found: Found = Found.new()
+    var parents = List<StyleId>.new()
+    var parent: StyleId = start
+    // The element that is referred to and this is in, 0 outside of all.
+    var whole: dom::NodeId = 0
+    var node: dom::NodeId = d.document_element(document)
+    for node != 0 {
+        let it: dom::Node = d.node(node)
+        if whole == 0 && is_referred_to(it) {
+            whole = node
+        }
+        var next: dom::NodeId = 0
+        if it.kind == dom::NodeKind.Element && (whole != 0 || around.get(node) != null) {
+            found.list->clear()
+            let list: u32 = e->match_node(d, states, node, mut found)
+            let making: Making = making_of(d, node, parents.len() == 0, false, false)
+            let style: StyleId = e->style_for(d, node, parent, list, making)
+            // A gradient in a `g` that isn't shown still paints.
+            let is_group: bool = it.name == TAG_G && it.namespace == dom::Namespace.Svg
+            if e.shown_style(style) != 0 || is_group || is_stop(it) {
+                out.styles->put(node, style)
+                if is_use(it) {
+                    out.uses->push(node)
+                } else if it.first_child != 0 {
+                    e.ancestors->enter(d, it)
+                    parents->push(parent)
+                    parent = style
+                    next = it.first_child
+                }
+            }
+        }
+        for next == 0 && node != 0 {
+            if node == whole {
+                whole = 0
+            }
+            next = d.node(node).next
+            if next == 0 {
+                node = d.node(node).parent
+                if node == document {
+                    node = 0
+                } else {
+                    parent = parents->pop() ?? start
+                    e.ancestors->leave()
+                }
+            }
+        }
+        node = next
+    }
+    e.far = 0
+    e.shown_by = 0
+    e.ancestors = own ancestors
+    e.environment = environment
+    e.root_font = root_font
+    e.root_key = root_key
+    e.made->clear()
+    return out
+}

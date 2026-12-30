@@ -1,0 +1,92 @@
+import jsvm
+import jsvm::syntax
+import std
+
+// Compiled scripts, kept for the next page that brings the same: an application's are megabytes,
+// and every test loads them anew. What `jsvm::compile` makes is the same on every run and shares
+// its memory among all realms.
+
+struct ScriptName implements std::Equality, std::Hash {
+    text: u64,
+    length: usize,
+    // Stack traces have it.
+    url: String,
+    is_module: bool,
+}
+
+struct KeptScript {
+    code: jsvm::Code,
+    size: usize,
+    turn: u64,
+}
+
+pub struct CompiledScripts {
+    kept: Map<ScriptName, KeptScript> = Map<ScriptName, KeptScript>.new(),
+    // The bytes of the kept ones, code and source.
+    size: usize = 0,
+    turn: u64 = 0,
+}
+
+// Small ones are made as fast as they are found.
+const LEAST_KEPT: usize = 512
+
+// Bytes: what was used least recently goes first. A script takes about four times what its source
+// does.
+const MOST_KEPT: usize = 64 << 20
+
+// Compiles a script or a module of the page, or finds it.
+fn (p: mut Page)->compile(
+    text: String,
+    url: String,
+    kind: jsvm::Kind,
+) jsvm::Code!syntax::SyntaxError {
+    if text.len() < LEAST_KEPT {
+        return try jsvm::compile(text, url, jsvm::Options{ kind: kind, .. })
+    }
+    return try p.shared.machine.scripts->compile(text, url, kind)
+}
+
+fn (c: mut CompiledScripts)->compile(
+    text: String,
+    url: String,
+    kind: jsvm::Kind,
+) jsvm::Code!syntax::SyntaxError {
+    let name = ScriptName{
+        text: content_key(text.bytes()),
+        length: text.len(),
+        url: url.clone(),
+        is_module: kind == jsvm::Kind.Module,
+    }
+    c.turn += 1
+    let known: ?mut KeptScript = mut c.kept->get(name)
+    if known != null {
+        known.turn = c.turn
+        return known.code.clone()
+    }
+    let made: jsvm::Code = try jsvm::compile(text, url, jsvm::Options{ kind: kind, .. })
+    let size: usize = made.size()
+    c.size += size
+    for c.size > MOST_KEPT && c.kept.len() > 0 {
+        c->drop_oldest()
+    }
+    c.kept->put(own name, KeptScript{ code: made.clone(), size: size, turn: c.turn })
+    return made
+}
+
+fn (c: mut CompiledScripts)->drop_oldest() {
+    var oldest: ?ScriptName = null
+    var turn: u64 = u64.MAX
+    for it in c.kept.entries() {
+        if it.value.turn < turn {
+            turn = it.value.turn
+            oldest = it.key.clone()
+        }
+    }
+    if oldest == null {
+        return
+    }
+    let gone: ?KeptScript = c.kept->remove(oldest)
+    if gone != null {
+        c.size -= gone.size
+    }
+}

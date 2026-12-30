@@ -1,0 +1,998 @@
+// Inline layout: the lines of a block container one after the other, beside floats. Blink's
+// `InlineLayoutAlgorithm`, and the part of `BlockLayoutAlgorithm` that places lines.
+//
+// Offsets are along and across the lines, from the border box of the container, whatever its
+// direction; the last step of the container's layout makes them physical.
+
+import css
+import std
+import std::mem
+
+// Which way the line's contents lean: the offset of its start from the line's left.
+struct MadeLine implements std::Equality {
+    // Empty lines have no height.
+    height: Height,
+    x: i32,
+    w: i32,
+}
+
+// What a line is broken from, to break it again in another room.
+struct LineStart implements std::Equality {
+    item: usize,
+    at: u32,
+    was_forced: bool,
+    is_first: bool,
+    style: u32,
+    clone_count: i32,
+}
+
+fn (b: Breaker).start() LineStart {
+    return LineStart{
+        item: b.item,
+        at: b.at,
+        was_forced: b.was_forced,
+        is_first: b.is_first,
+        style: b.style,
+        clone_count: b.clone_count,
+    }
+}
+
+fn (b: mut Breaker)->return_to(s: LineStart) {
+    b.item = s.item
+    b.at = s.at
+    b.was_forced = s.was_forced
+    b.is_first = s.is_first
+    b.style = s.style
+    b.clone_count = s.clone_count
+}
+
+fn (w: mut Work)->layout_lines(t: Tree, r: mut BlockRun) Status {
+    let index = usize(t.boxes[usize(r.b)].lines)
+    let n: InlineItems = t.inlines[index]
+    // The nested contexts of boxes on the lines use `w.lines` meanwhile.
+    var set: LineSet = LineSet.new()
+    mem::swap(mut set, mut w.lines[index])
+    set.lines->clear()
+    set.fragments->clear()
+    set.fragments->push(NO_FRAGMENT)
+    set.shift = 0
+    var b: Breaker = Breaker.new(
+        LineMode.Content,
+        r.child,
+        r.line_start(),
+        n.rtl,
+        t.has_first_line(r.b),
+    )
+    var m: LineMaker = LineMaker.new(t.quirks)
+    var plan: Plan = t.plan_lines(n)
+    var status: Status = Status.Done
+    for {
+        status = w->add_line(t, mut r, n, mut b, mut m, mut set, mut plan)
+        if status != Status.Done || b.at_end(n) {
+            break
+        }
+    }
+    if status == Status.Done {
+        w->link_fragments(n, mut set)
+    }
+    mem::swap(mut set, mut w.lines[index])
+    return status
+}
+
+// Joins the fragments of each box, and tells each box where its first one is.
+fn (w: mut Work)->link_fragments(n: InlineItems, set: mut LineSet) {
+    for item in n.items {
+        w.first_fragment[usize(item.box)] = 0
+    }
+    for i in (1..<set.fragments.len()).reversed() {
+        let f: Fragment = set.fragments[i]
+        if f.kind == FragmentKind.Ellipsis || f.kind == FragmentKind.Hyphen {
+            continue
+        }
+        set.fragments[i].next = w.first_fragment[usize(f.box)]
+        w.first_fragment[usize(f.box)] = u32(i)
+    }
+}
+
+fn (w: mut Work)->add_line(
+    t: Tree,
+    r: mut BlockRun,
+    n: InlineItems,
+    b: mut Breaker,
+    m: mut LineMaker,
+    set: mut LineSet,
+    plan: mut Plan,
+) Status {
+    if b.item < n.items.len() && n.items[b.item].kind == ItemKind.BlockInside {
+        plan->next_line(true)
+        return w->add_block_line(t, mut r, n, mut b, mut m, mut set)
+    }
+    let s: BoxStyle = t.style(n.root)
+    let from: LineStart = b.start()
+    let left: i32 = r.line_start()
+    let clearance: i32
+    if !r.sp.new_context {
+        clearance = r.sp.clearance
+    } else {
+        clearance = LU_MIN
+    }
+    // Where the line is expected in the formatting context.
+    let forced: i32
+    let expected: i32
+    if r.bfc_b != NONE {
+        forced = imax(r.next_edge(), clearance)
+        expected = forced
+    } else {
+        forced = r.sp.forced_b
+        expected = r.sp.expected_b()
+    }
+    var adjoining: u8 = 0
+    if r.bfc_b == NONE {
+        adjoining = r.adjoining
+    }
+    let first_mark: usize = w.float_mark()
+    b.leading->clear()
+    b.leading_at = 0
+    b.leading_end = b.item
+    if n.has_floats {
+        for i in b.item..<n.items.len() {
+            let item: Item = n.items[i]
+            b.leading_end = i
+            if !item.has(ITEM_EMPTY) {
+                break
+            }
+            b.leading_end = i + 1
+            if item.kind != ItemKind.Float {
+                continue
+            }
+            if t.style(item.box).floats_left() {
+                adjoining |= FLOAT_LEFT_BIT
+            } else {
+                adjoining |= FLOAT_RIGHT_BIT
+            }
+            let at: Offset = w->place_float(t, item.box, r.child, left, expected)
+            b.leading->push(LeadingFloat{ item: u32(i), line: at.x, b: at.y })
+        }
+    }
+    var top: i32 = forced
+    if top == NONE {
+        top = r.sp.bfc_b + r.strut.sum()
+    }
+    let pushed: bool
+    if clearance != LU_MIN && top < clearance {
+        top = clearance
+        pushed = true
+    } else {
+        pushed = false
+    }
+    let mark: usize = w.float_mark()
+    let available: i32 = r.child.avail_i
+    var rooms = List<Room>.new()
+    let open: bool = !w.has_floats() || w.contexts[w.depth - 1].clearance(FLOAT_BOTH_BITS) <= top
+    if open {
+        rooms->push(Room{ left: left, top: top, right: left + imax(available, 0), bottom: LU_MAX })
+    } else {
+        w.contexts[w.depth - 1]->rooms(left, top, available, LU_MAX, mut rooms)
+    }
+    if plan.wants != css::TextWrap.Wrap {
+        b.room = rooms[0]
+        w->prepare_plan(t, n, b, r, rooms, mut plan)
+    }
+    for k in 0..<rooms.len() {
+        let is_last_room: bool = k + 1 == rooms.len()
+        if k > 0 {
+            w->rewind_floats(mark)
+            b->return_to(from)
+            b.leading_at = 0
+        }
+        b.room = rooms[k]
+        b->follow(plan)
+        b->update_available()
+        w->next_line(t, n, mut b)
+        if !b.is_empty && r.bfc_b == NONE {
+            if adjoining != 0 && top != expected {
+                // Floats before the line were placed for another offset.
+                w->rewind_floats(first_mark)
+                r.gives_up = true
+                if pushed {
+                    r.pushed = true
+                }
+                r->resolve_to(top)
+                return Status.Moved
+            }
+        }
+        let is_narrow: bool = b.room.width() < available
+        if b.has_overflow && is_narrow && !s.no_wrap && !is_last_room {
+            continue
+        }
+        if !b.is_empty && r.bfc_b == NONE && !r->resolve(top) {
+            return Status.Moved
+        }
+        let made: MadeLine = w->make_line(t, r, n, mut b, mut m)
+        if (
+            !b.is_empty
+            && made.height.sum() > b.room.bottom - b.room.top
+            && b.room.bottom != LU_MAX
+            && !is_last_room
+        ) {
+            continue
+        }
+        let status: Status = w->settle_line(t, mut r, n, b, m, mut set, made, adjoining)
+        if status != Status.Done {
+            return status
+        }
+        plan->next_line(b.has_forced || b.at_end(n))
+        // A line with nothing but floats leaves the first line to come.
+        b.is_first = b.is_first && b.is_empty
+        if b.at_end(n) {
+            return Status.Done
+        }
+        m->note_open(n, from.item, b.item)
+        return Status.Done
+    }
+    return Status.Done
+}
+
+// Keeps `open`, the inline boxes that are open at the start of the next line.
+fn (m: mut LineMaker)->note_open(n: InlineItems, from: usize, to: usize) {
+    for i in from..<to {
+        let item: Item = n.items[i]
+        if item.kind == ItemKind.Open {
+            m.open->push(item.box)
+        } else if item.kind == ItemKind.Close {
+            m.open->pop()
+        }
+    }
+}
+
+// A block inside an inline box: a line of its own, but laid out as a child of the block container.
+fn (w: mut Work)->add_block_line(
+    t: Tree,
+    r: mut BlockRun,
+    n: InlineItems,
+    b: mut Breaker,
+    m: mut LineMaker,
+    set: mut LineSet,
+) Status {
+    let item: Item = n.items[b.item]
+    let c: BoxId = item.box
+    r.in_line = true
+    let status: Status = w->handle_child(t, mut r, c)
+    r.in_line = false
+    if status != Status.Done {
+        return status
+    }
+    let size: Size = w.size_in(c, r.wd)
+    if r.last_collapsed && m.open.len() > 0 {
+        w.geo[usize(c)].y += m->shift_of_empty(t, n, b.child)
+    }
+    let g: Geometry = w.geo[usize(c)]
+    let line = u32(set.lines.len())
+    let first = u32(set.fragments.len())
+    var f: Fragment = NO_FRAGMENT
+    f.kind = FragmentKind.BlockInside
+    f.box = c
+    f.start = item.start
+    f.end = item.end
+    f.item = u32(b.item)
+    f.line = line
+    f.x = g.x
+    f.y = g.y
+    f.w = size.w
+    f.h = size.h
+    if is_rtl(r.wd) {
+        // Children of blocks have their offset from the inline start.
+        f.x = r.frame.i - g.x - size.w
+        w.geo[usize(c)].x = f.x
+    }
+    // The inline boxes around it have a part here as well, which isn't painted.
+    for i in 0..<m.open.len() {
+        if n.items[usize(n.open_item(m.open[i]))].has(ITEM_BOX) {
+            var around: Fragment = f
+            around.kind = FragmentKind.Box
+            around.box = m.open[i]
+            around.flags = FRAGMENT_UNPAINTED
+            around.inside = 1
+            around.end = around.start
+            for outer in first..<u32(set.fragments.len()) {
+                set.fragments[usize(outer)].inside += 1
+            }
+            set.fragments->push(around)
+        }
+    }
+    set.fragments->push(f)
+    set.lines->push(
+        Line{
+            flags: LINE_BLOCK | LINE_FORCED,
+            x: f.x,
+            y: f.y,
+            w: size.w,
+            h: size.h,
+            baseline: 0,
+            first: first,
+            end: u32(set.fragments.len()),
+            start: item.start,
+            finish: item.end,
+        },
+    )
+    b->go_past(n)
+    b.was_forced = true
+    // A block that takes no room leaves the first line to come.
+    b.is_first = b.is_first && r.last_collapsed
+    return Status.Done
+}
+
+// `CreateLine`: everything on the line in its place, but floats and out-of-flow boxes.
+fn (w: mut Work)->make_line(
+    t: Tree,
+    r: BlockRun,
+    n: InlineItems,
+    b: mut Breaker,
+    m: mut LineMaker,
+) MadeLine {
+    let s: BoxStyle = t.style(n.root)
+    let space: i32 = b.available - (b.width - b.hang)
+    var shift: i32 = 0
+    if b.align == css::TextAlign.Justify {
+        if !b->justify(n, space) {
+            shift = line_offset(css::TextAlign.Start, b.rtl, space)
+        }
+    } else {
+        shift = line_offset(b.align, b.rtl, space)
+    }
+    w.fill_line(t, n, b, mut m)
+    if n.bidi {
+        m->reorder(b.rtl)
+    }
+    let start: i32
+    if b.rtl {
+        start = -b.hang
+    } else {
+        start = 0
+    }
+    var width: i32 = m->spread(start)
+    if b.hang != 0 && start == 0 {
+        width -= b.hang
+    }
+    if b.line_if_empty {
+        m->ensure_font(t, 0)
+    }
+    let is_clamped: bool = r.clamp == ClampState.ByLines && r.lines == 1
+    if is_clamped || (b.has_overflow && s.ellipsis && s.clips_text()) {
+        let dots: i32 = w.fonts->ellipsis_width(s)
+        width = m->truncate(n, s, dots, b.available - b.indent, width, b.rtl)
+    }
+    var x: i32 = b.room.left - r.sp.bfc_i + shift
+    if !b.rtl {
+        x += b.indent
+    }
+    return MadeLine{ height: m.stack[0].height, x: x, w: not_negative(width) }
+}
+
+// `ShouldTruncateOverflowingText`
+fn (s: BoxStyle).clips_text() bool {
+    if is_vertical(s.wd) {
+        return s.overflow_y != css::Overflow.Visible
+    }
+    return s.overflow_x != css::Overflow.Visible
+}
+
+// Puts the line in the container and moves on to what follows it.
+fn (w: mut Work)->settle_line(
+    t: Tree,
+    r: mut BlockRun,
+    n: InlineItems,
+    b: Breaker,
+    m: LineMaker,
+    set: mut LineSet,
+    made: MadeLine,
+    adjoining: u8,
+) Status {
+    let height: i32
+    var ascent: i32 = 0
+    var origin: i32 = r.expected()
+    if !b.is_empty {
+        height = made.height.sum()
+        ascent = made.height.above
+        if made.height.is_empty() {
+            ascent = 0
+        }
+        origin = r.bfc_b
+    } else {
+        height = 0
+    }
+    var y: i32 = b.room.top - origin
+    if b.is_empty && r.bfc_b == NONE {
+        y = 0
+    }
+    if !b.is_empty {
+        // A list item's marker stands on this line's baseline, or pushes the line down.
+        if !w->place_marker(t, mut r, ascent, mut y) {
+            return Status.Moved
+        }
+    } else if b.at_end(n) {
+        // Nor does it look any further than the last line, even if that is empty.
+        var below: i32 = y
+        if !w->place_marker(t, mut r, 0, mut below) {
+            return Status.Moved
+        }
+    }
+    let first = u32(set.fragments.len())
+    w->emit(t, mut r, b, m, mut set, made, y, ascent, height)
+    var flags: u8 = 0
+    if b.has_forced {
+        flags |= LINE_FORCED
+    }
+    if b.at_end(n) {
+        flags |= LINE_LAST
+    }
+    if b.is_empty {
+        flags |= LINE_EMPTY
+    }
+    if b.rtl {
+        flags |= LINE_RTL
+    }
+    if b.hang != 0 {
+        flags |= LINE_HANGS
+    }
+    set.lines->push(
+        Line{
+            flags: flags,
+            x: made.x,
+            y: y,
+            w: made.w,
+            h: height,
+            baseline: ascent,
+            first: first,
+            end: u32(set.fragments.len()),
+            start: b.line_at,
+            finish: b.end_offset(),
+        },
+    )
+    if b.is_empty {
+        r.adjoining = adjoining | (r.adjoining & INLINE_OOF_BIT)
+        if r.bfc_b == NONE {
+            if r.adjoining != 0 {
+                r.gives_up = true
+                r.has_adjoining = true
+            }
+        }
+        return r->count_lines(Outcome{ clamp_lines: r.lines, .. }, true)
+    }
+    r.has_children = true
+    var baseline: i32 = y + ascent
+    if is_flipped_lines(r.wd) {
+        baseline = y + height - ascent
+    }
+    if r.first_baseline == NONE {
+        r.first_baseline = baseline
+    }
+    if !r.is_clamped {
+        r.last_baseline = baseline
+    }
+    // `<br clear>`
+    var after: i32 = 0
+    if b.pieces.len() > 0 && b.has_forced {
+        let last: Item = n.items[usize(b.pieces[b.pieces.len() - 1].item)]
+        if t.kind(last.box) == BoxKind.Break {
+            let sides: u8 = t.style(last.box).clear_sides()
+            if sides != 0 {
+                let end: i32 = b.room.top + height
+                after = imax(w.contexts[w.depth - 1].clearance(sides), end) - end
+            }
+        }
+    }
+    r.at = y + height + after
+    r.strut = NO_STRUT
+    r.cleared_empty = false
+    r.adjoining = 0
+    return r->count_lines(Outcome{ clamp_lines: r.lines - 1, .. }, true)
+}
+
+// The offset in the text where the line ends.
+fn (b: Breaker).end_offset() u32 {
+    if b.pieces.len() == 0 {
+        return b.line_at
+    }
+    return b.pieces[b.pieces.len() - 1].end
+}
+
+// Turns the cells into fragments, boxes before what is inside them, and places floats and
+// out-of-flow boxes.
+fn (w: mut Work)->emit(
+    t: Tree,
+    r: mut BlockRun,
+    b: Breaker,
+    m: LineMaker,
+    set: mut LineSet,
+    made: MadeLine,
+    y: i32,
+    ascent: i32,
+    height: i32,
+) {
+    let line = u32(set.lines.len())
+    var has_content = false
+    // Boxes that start at the same cell: the outer ones were closed later.
+    for i in 0..<m.cells.len() {
+        if m.spans.len() > 0 {
+            m.emit_boxes(mut set, i, line, made.x, y + ascent)
+        }
+        let c: Cell = m.cells[i]
+        match c.kind {
+            CellKind.Level => {}
+            CellKind.Box => {
+                if c.is_closed {
+                    var f: Fragment = c.fragment(FragmentKind.Box, line, made.x, y + ascent)
+                    f.flags = c.flags
+                    f.w = not_negative(c.w)
+                    set.fragments->push(f)
+                    has_content = true
+                }
+            }
+            CellKind.Float => {
+                let place: Offset
+                if c.is_closed {
+                    place = Offset{ x: c.x, y: c.y }
+                } else {
+                    place = w->place_float(t, c.box, b.child, b.left, b.room.top + height)
+                }
+                let base: i32
+                if r.bfc_b != NONE {
+                    base = r.bfc_b
+                } else {
+                    base = r.expected()
+                }
+                // The line may have moved down for a marker; its floats go with it.
+                var moved: i32 = 0
+                if !b.is_empty {
+                    moved = y - (b.room.top - base)
+                    if is_flipped_lines(r.wd) {
+                        // `PlaceFloatingObjects` turns them about the baseline, not about the
+                        // middle of the line.
+                        moved += made.height.below - made.height.above
+                    }
+                }
+                w->place(c.box, r.b, place.x - r.sp.bfc_i, place.y - base + moved)
+            }
+            CellKind.OutOfFlow => w->place_static(t, mut r, m, i, b, made, y, height, has_content)
+            CellKind.Atomic => {
+                let f: Fragment = c.fragment(FragmentKind.Atomic, line, made.x, y + ascent)
+                set.fragments->push(f)
+                w->place(c.box, r.b, f.x, f.y)
+                has_content = true
+            }
+            CellKind.Text => {
+                set.fragments->push(c.fragment(FragmentKind.Text, line, made.x, y + ascent))
+                has_content = true
+            }
+            CellKind.Hyphen => {
+                set.fragments->push(c.fragment(FragmentKind.Hyphen, line, made.x, y + ascent))
+            }
+            CellKind.Ellipsis => {
+                set.fragments->push(c.fragment(FragmentKind.Ellipsis, line, made.x, y + ascent))
+            }
+        }
+    }
+}
+
+fn (c: Cell).fragment(kind: FragmentKind, line: u32, x: i32, y: i32) Fragment {
+    return Fragment{
+        kind: kind,
+        flags: c.flags,
+        level: c.level,
+        box: c.box,
+        start: c.start,
+        end: c.end,
+        item: c.item,
+        line: line,
+        x: x + c.x,
+        y: y + c.y,
+        w: c.w,
+        h: c.h,
+        gap: c.gap,
+        last_gap: c.last_gap,
+        inside: 0,
+        next: 0,
+    }
+}
+
+fn (m: LineMaker).emit_boxes(set: mut LineSet, cell: usize, line: u32, x: i32, y: i32) {
+    for i in (0..<m.spans.len()).reversed() {
+        let span: Span = m.spans[i]
+        if span.first != cell {
+            continue
+        }
+        var f: Fragment = NO_FRAGMENT
+        f.kind = FragmentKind.Box
+        f.box = span.box
+        f.item = span.item
+        f.line = line
+        f.x = x + span.x
+        f.y = y + span.y
+        // Negative margins inside may leave less than nothing.
+        f.w = not_negative(span.w)
+        f.h = span.h
+        if span.has_left {
+            f.flags |= FRAGMENT_LEFT
+        }
+        if span.has_right {
+            f.flags |= FRAGMENT_RIGHT
+        }
+        f.inside = m.count_inside(i)
+        set.fragments->push(f)
+    }
+}
+
+// How many fragments the cells of a span give.
+fn (m: LineMaker).count_inside(at: usize) u32 {
+    let span: Span = m.spans[at]
+    var count: u32 = 0
+    for i in span.first..<span.end {
+        match m.cells[i].kind {
+            CellKind.Text, CellKind.Hyphen, CellKind.Ellipsis, CellKind.Atomic => count += 1
+            CellKind.Box => count += u32(m.cells[i].is_closed)
+            _ => {}
+        }
+    }
+    for i in 0..<m.spans.len() {
+        let other: Span = m.spans[i]
+        if (
+            i != at
+            && other.first >= span.first
+            && other.end <= span.end
+            && (i < at || other.first > span.first || other.end < span.end)
+        ) {
+            count += 1
+        }
+    }
+    return count
+}
+
+// `PlaceOutOfFlowObjects`: where an out-of-flow box would be in the line.
+fn (w: mut Work)->place_static(
+    t: Tree,
+    r: mut BlockRun,
+    m: LineMaker,
+    at: usize,
+    b: Breaker,
+    made: MadeLine,
+    y: i32,
+    height: i32,
+    has_content: bool,
+) {
+    let cell: Cell = m.cells[at]
+    let c: BoxId = cell.box
+    let s: BoxStyle = t.style(c)
+    let is_inline: bool = is_inline_display(s.original_display)
+    // An inline-level box takes `start` from the text around it, others from the block. Edges are
+    // the line's own.
+    var around: u8 = r.wd
+    if is_inline {
+        around = (r.wd & ~1) | (cell.level & 1)
+    }
+    let edge: u8 = s.static_inline_edge(NORMAL_ALIGN, around, is_rtl(around))
+    var place = Static{
+        i: 0,
+        b: y,
+        inline_edge: edge,
+        block_edge: s.static_block_edge(NORMAL_ALIGN, around),
+        swapped: false,
+        parent: r.b,
+        ..
+    }
+    if is_rtl(r.wd) {
+        place.inline_edge = AT_END - edge
+    }
+    if is_inline {
+        let x: i32 = made.x + cell.x
+        if is_rtl(r.wd) {
+            place.i = r.frame.i - x
+        } else {
+            place.i = x
+        }
+        r.adjoining |= INLINE_OOF_BIT
+    } else {
+        place.i = r.insets.i0
+        if b.rtl {
+            for i in (at + 1)..<m.cells.len() {
+                if m.cells[i].is_in_flow() {
+                    place.b += height
+                    break
+                }
+            }
+        } else if has_content {
+            place.b += height
+        }
+    }
+    // What it is aligned to is as thick as the line, an empty one as if it had something in it.
+    let thickness: i32
+    if b.is_empty {
+        thickness = imax(made.height.above + made.height.below, LU_MIN)
+    } else {
+        thickness = height
+    }
+    match place.block_edge {
+        AT_CENTER => place.b += thickness / 2
+        AT_END => place.b += thickness
+        _ => {}
+    }
+    w->keep_static(c, place)
+}
+
+fn (w: mut Work)->shift_lines(t: Tree, b: BoxId, by: i32) {
+    let index = usize(t.boxes[usize(b)].lines)
+    for i in 0..<w.lines[index].lines.len() {
+        w.lines[index].lines[i].y += by
+    }
+    for i in 1..<w.lines[index].fragments.len() {
+        w.lines[index].fragments[i].y += by
+    }
+    for item in t.inlines[index].items {
+        match item.kind {
+            ItemKind.Atomic, ItemKind.BlockInside, ItemKind.Float, ItemKind.Marker => {
+                w.geo[usize(item.box)].y += by
+            }
+            ItemKind.OutOfFlow => w->shift_static(item.box, by)
+            _ => {}
+        }
+    }
+}
+
+// From offsets along the lines to physical ones. Lines that run left to right or right to left are
+// physical already.
+fn (w: mut Work)->finish_lines(t: Tree, b: BoxId, outer: Size) {
+    let wd: u8 = t.style(b).wd
+    let index = usize(t.boxes[usize(b)].lines)
+    if t.marker_of(b) != 0 {
+        w->make_physical(t.marker_of(b), wd, outer)
+    }
+    if !is_vertical(wd) {
+        return
+    }
+    for item in t.inlines[index].items {
+        if item.kind == ItemKind.Float || item.kind == ItemKind.BlockInside {
+            let g: mut Geometry = mut w.geo[usize(item.box)]
+            let at: Offset = turn(wd, g.x, g.y, outer, Size{ w: g.w, h: g.h })
+            g.x = at.x
+            g.y = at.y
+        }
+    }
+    for i in 0..<w.lines[index].lines.len() {
+        let l: Line = w.lines[index].lines[i]
+        let line_size = Size{ w: l.h, h: l.w }
+        let place: Offset = turn(wd, l.x, l.y, outer, line_size)
+        for k in usize(l.first)..<usize(l.end) {
+            let f: mut Fragment = mut w.lines[index].fragments[k]
+            let size = Size{ w: f.h, h: f.w }
+            if (l.flags & LINE_BLOCK) != 0 {
+                f.x = place.x
+                f.y = place.y
+            } else {
+                // Within a line, what is above the baseline is to the right, but in `sideways-lr`.
+                let dx: i32 = f.x - l.x
+                let dy: i32 = f.y - l.y
+                if wd / 2 == 4 {
+                    f.x = place.x + dy
+                    f.y = place.y + l.w - dx - f.w
+                } else {
+                    f.x = place.x + l.h - dy - f.h
+                    f.y = place.y + dx
+                }
+            }
+            f.w = size.w
+            f.h = size.h
+            if f.kind == FragmentKind.Atomic {
+                let c = usize(f.box)
+                w.geo[c].x = w.lines[index].fragments[k].x
+                w.geo[c].y = w.lines[index].fragments[k].y
+            }
+        }
+        let line: mut Line = mut w.lines[index].lines[i]
+        line.x = place.x
+        line.y = place.y
+        line.w = line_size.w
+        line.h = line_size.h
+    }
+}
+
+// The physical offset of a box of physical size `size` at `x` along the lines and `y` across them.
+fn turn(wd: u8, x: i32, y: i32, outer: Size, size: Size) Offset {
+    match wd / 2 {
+        0 => return Offset{ x: x, y: y }
+        2 => return Offset{ x: y, y: x }
+        4 => return Offset{ x: y, y: outer.h - x - size.h }
+        _ => return Offset{ x: outer.w - y - size.w, y: x }
+    }
+}
+
+// ---- Intrinsic sizes
+
+// `InlineNode::ComputeMinMaxSizes`
+fn (w: mut Work)->inline_min_max(
+    t: Tree,
+    b: BoxId,
+    child: BlockSpace,
+    floats: FloatSizes,
+) Intrinsic {
+    let n: InlineItems = t.inlines[usize(t.boxes[usize(b)].lines)]
+    let s: BoxStyle = t.style(b)
+    var breaker: Breaker = Breaker.new(LineMode.Min, child, 0, n.rtl, t.has_first_line(b))
+    var least: i32 = 0
+    var by_block = false
+    // Boxes on the lines ask for their own floats' room.
+    for !breaker.at_end(n) {
+        breaker.room = Room{ left: 0, top: 0, right: 0, bottom: LU_MAX }
+        breaker->update_available()
+        let first: usize = breaker.item
+        w->next_line(t, n, mut breaker)
+        breaker.is_first = breaker.is_first && breaker.is_empty
+        least = imax(least, breaker.width)
+        for p in breaker.pieces {
+            let item: Item = n.items[usize(p.item)]
+            if item.kind != ItemKind.Float {
+                continue
+            }
+            let found: Intrinsic = w->float_sizes(t, item.box, child)
+            by_block = by_block || found.by_block
+            least = imax(least, found.sizes.min)
+        }
+        if breaker.item == first && breaker.at == breaker.line_at && !breaker.at_end(n) {
+            // Never stuck.
+            breaker->go_past(n)
+        }
+    }
+    let most: i32 = w->widest_line(t, n, s, child, mut breaker, floats)
+    by_block = by_block || breaker.by_block
+    return Intrinsic{ sizes: MinMax{ min: imin(least, most), max: most }, by_block: by_block, .. }
+}
+
+fn (w: mut Work)->float_sizes(t: Tree, c: BoxId, child: BlockSpace) Intrinsic {
+    let s: BoxStyle = t.style(c)
+    let sp: Space = child.space(s.wd)
+    var found: Intrinsic = w->contribution(t, c, child.wd, sp, NO_FLOATS)
+    let sum: i32 = t.margins_of(s, 0, child.wd).inline_sum()
+    found.sizes.min += sum
+    found.sizes.max += sum
+    return found
+}
+
+// The line without breaks but forced ones, with the floats beside it.
+struct WidestLine {
+    most: i32,
+    position: i32,
+    is_after_break: bool,
+    left: i32,
+    right: i32,
+    float_max: i32,
+}
+
+fn (l: mut WidestLine)->add_float(is_left: bool, clears: u8, size: i32) {
+    if clears != 0 {
+        l.float_max = imax(l.float_max, l.left + l.right)
+        if (clears & FLOAT_LEFT_BIT) != 0 {
+            l.left = 0
+        }
+        if (clears & FLOAT_RIGHT_BIT) != 0 {
+            l.right = 0
+        }
+    }
+    if is_left {
+        l.left += not_negative(size)
+    } else {
+        l.right += not_negative(size)
+    }
+}
+
+fn (l: mut WidestLine)->end() {
+    let floats: i32 = imax(l.float_max, l.left + l.right)
+    l.most = imax(l.most, l.position + floats)
+    l.left = 0
+    l.right = 0
+    l.float_max = 0
+    l.position = 0
+    l.is_after_break = true
+}
+
+fn (w: mut Work)->widest_line(
+    t: Tree,
+    n: InlineItems,
+    s: BoxStyle,
+    child: BlockSpace,
+    b: mut Breaker,
+    floats: FloatSizes,
+) i32 {
+    var l = WidestLine{
+        most: 0,
+        position: 0,
+        is_after_break: true,
+        left: floats.left,
+        right: floats.right,
+        float_max: 0,
+    }
+    if t.has_first_line(n.root) && !s.text_indent.is_px_zero() {
+        l.position = t.resolve(s.text_indent, 0)
+    }
+    b.mode = LineMode.Max
+    for i in 0..<n.items.len() {
+        let item: Item = n.items[i]
+        match item.kind {
+            ItemKind.Text => {
+                if item.start == item.end {
+                    continue
+                }
+                var start: u32 = item.start
+                let mine: BoxStyle = t.styles[usize(item.style)]
+                if l.is_after_break && mine.collapses_spaces() && n.text[usize(start)] == ' ' {
+                    start += 1
+                }
+                if start < item.end {
+                    l.position += not_negative(ceil_units(n.units(start, item.end)))
+                    l.is_after_break = false
+                }
+            }
+            ItemKind.Tab => {
+                let mine: BoxStyle = t.styles[usize(item.style)]
+                l.position += ceil_units(mine.tab_units(l.position, item.end - item.start))
+                l.is_after_break = false
+            }
+            ItemKind.Newline => {
+                t.drop_space_before(n, i, mut l)
+                l->end()
+            }
+            ItemKind.Open => {
+                let mine: BoxStyle = t.styles[usize(item.style)]
+                if mine.has_margin || mine.has_border || mine.has_padding {
+                    l.position += t.inline_edges(item.box, child).start_size()
+                }
+            }
+            ItemKind.Close => {
+                let mine: BoxStyle = t.styles[usize(item.style)]
+                if mine.has_margin || mine.has_border || mine.has_padding {
+                    l.position += t.inline_edges(item.box, child).end_size()
+                }
+            }
+            ItemKind.Atomic => {
+                b.item = i
+                l.position += w->box_contribution(t, n, mut b, item)
+                l.is_after_break = false
+            }
+            ItemKind.BlockInside => {
+                if l.position != 0 || l.left + l.right != 0 {
+                    l->end()
+                }
+                b.item = i
+                l.position = w->box_contribution(t, n, mut b, item)
+                l->end()
+            }
+            ItemKind.Float => {
+                let f: BoxStyle = t.style(item.box)
+                let found: Intrinsic = w->float_sizes(t, item.box, child)
+                l->add_float(f.floats_left(), f.clear_sides(), found.sizes.max)
+            }
+            _ => {}
+        }
+    }
+    t.drop_space_before(n, n.items.len(), mut l)
+    l->end()
+    return not_negative(l.most)
+}
+
+// Collapsible spaces at the end of a line take no room.
+fn (t: Tree).drop_space_before(n: InlineItems, end: usize, l: mut WidestLine) {
+    for i in (0..<end).reversed() {
+        let item: Item = n.items[i]
+        if item.collapse == COLLAPSE_OPAQUE {
+            continue
+        }
+        if item.kind != ItemKind.Text || item.start == item.end {
+            return
+        }
+        let s: BoxStyle = t.styles[usize(item.style)]
+        if s.collapses_spaces() && n.text[usize(item.end - 1)] == ' ' {
+            let whole: i32 = ceil_units(n.units(item.start, item.end))
+            let less: i32 = ceil_units(n.units(item.start, item.end - 1))
+            l.position -= whole - less
+        }
+        return
+    }
+}

@@ -1,0 +1,971 @@
+// Pictures as paint. Px are picked and mixed with the numbers Skia's software renderer uses: places
+// in 1/65536, and for mixing neighbours only 16 steps between them.
+
+import gfx::raster
+import std
+import std::math
+
+// How px between px are made up.
+pub enum Quality implements std::Equality {
+    // The nearest px: `image-rendering: pixelated`.
+    Nearest,
+    // Mixes the four around.
+    Low,
+    // The same, from a picture halved as often as it is drawn smaller: what pages get.
+    Medium,
+    // The same, but the picture of a canvas that is drawn larger mixes the sixteen around, by
+    // Mitchell and Netravali's weights.
+    High,
+}
+
+// How `draw_image` gets from the px of a picture to those of the page.
+pub struct Sampling {
+    pub quality: Quality = Quality.Medium,
+    // Whether px beside the part that is drawn stay out of it, as on pages. A canvas lets them in.
+    pub apart: bool = true,
+    // For the picture of a canvas, which Skia halves as it draws and mixes from two sizes. Files
+    // are halved when they are decoded.
+    pub live: bool = false,
+}
+
+// A picture that repeats, from its own px to the space of the shape it fills by `matrix`.
+pub struct Pattern {
+    // From `Painter.add_image`.
+    pub image: u32,
+    pub matrix: raster::Matrix = raster::Matrix{ .. },
+    pub repeat_x: bool = true,
+    pub repeat_y: bool = true,
+    pub quality: Quality = Quality.Low,
+}
+
+// What pages need of a pattern besides, see `Painter->add_tiles`.
+pub struct Tiling {
+    // Where the picture doesn't repeat: whether its outermost px go on, instead of nothing.
+    pub clamp_x: bool = false,
+    pub clamp_y: bool = false,
+    // Finds px with real numbers rather than steps of 1/16, as Skia does for tiles that are
+    // recordings.
+    pub exact: bool = false,
+}
+
+struct Tiles {
+    pattern: Pattern,
+    tiling: Tiling,
+}
+
+enum Edge implements std::Equality {
+    Clamp,
+    Repeat,
+    // Nothing beyond.
+    Stop,
+}
+
+enum Taps implements std::Equality {
+    One,
+    Four,
+    Sixteen,
+}
+
+// A picture ready to give the colours of px.
+struct Sampler {
+    // From px to the picture's.
+    inverse: raster::Matrix,
+    // The part of the picture in use.
+    left: usize,
+    top: usize,
+    width: usize,
+    height: usize,
+    edge_x: Edge,
+    edge_y: Edge,
+    taps: Taps,
+    // The picture in `Painter.images` plus one, 0 for one given when drawing.
+    image: usize,
+    // Places in real numbers instead of steps of 1/16.
+    exact: bool,
+    // The next smaller size of the picture lies below it, and counts for `share`.
+    deeper: ?raster::Matrix,
+    share: f32,
+    // The third row of `inverse`, for pictures seen through a perspective.
+    depth: ?[3]f32,
+}
+
+// How often a file's picture is halved before it is drawn: until the next half would be smaller
+// than what is drawn, along either axis.
+pub fn mip_level(width: u32, height: u32, to_width: f32, to_height: f32) u32 {
+    let wide: f32 = math::floor(to_width + 0.5)
+    let high: f32 = math::floor(to_height + 0.5)
+    if !(wide >= 1.0) || !(high >= 1.0) {
+        return 0
+    }
+    var level: u32 = 0
+    var w: u32 = width
+    var h: u32 = height
+    for w > 1 || h > 1 {
+        w = (w + 1) / 2
+        h = (h + 1) / 2
+        if f32(w) < wide || f32(h) < high {
+            break
+        }
+        level += 1
+    }
+    return level
+}
+
+// The picture at 1/2^level of its size, rounded up: what Chromium keeps of files that are drawn
+// small. Who draws one often can keep it, and draw it whole in place of the picture.
+pub fn (s: Surface).reduced(level: u32) Surface {
+    let add: u32 = (1 << level) - 1
+    var out = Surface.new((s.width + add) >> level, (s.height + add) >> level)
+    let shrink: raster::Matrix = raster::Matrix.scaling(
+        f32(out.width) / f32(s.width),
+        f32(out.height) / f32(s.height),
+    )
+    // Skia starts from the nearest half it has, whose sides are rounded down.
+    var from: Surface = s.clone()
+    for _ in 0..<u32(math::floor(live_level(shrink) + 0.5)) {
+        from = from.halved()
+    }
+    let grow = raster::Matrix.scaling(
+        f32(from.width) / f32(out.width),
+        f32(from.height) / f32(out.height),
+    )
+    let sampler: Sampler = from.sampler(grow, Quality.Low)
+    let wide: usize = usize(out.width)
+    var threads = Threads.new()
+    for y in 0..<usize(out.height) {
+        sampler.sample(from, 0, i32(y), mut out.pixels[(y * wide)..<((y + 1) * wide)], mut threads)
+    }
+    return out
+}
+
+// Half the size, rounded down: each px the mean of four, or of six or nine where a side is odd,
+// which count more in the middle.
+fn (s: Surface).halved() Surface {
+    let width: usize = usize(s.width)
+    let height: usize = usize(s.height)
+    var out = Surface.new(math::max(s.width / 2, 1), math::max(s.height / 2, 1))
+    let columns: List<u32> = taps_of(s.width)
+    let rows: List<u32> = taps_of(s.height)
+    var shift: u32 = 0
+    var sum: u32 = 0
+    for c in columns {
+        sum += c
+    }
+    var sum_rows: u32 = 0
+    for r in rows {
+        sum_rows += r
+    }
+    for (1 << shift) < sum * sum_rows {
+        shift += 1
+    }
+    let wide: usize = usize(out.width)
+    for y in 0..<usize(out.height) {
+        for x in 0..<wide {
+            var even: u64 = 0
+            for k, weight in rows {
+                let from: usize = math::min(y * 2 + k, height - 1) * width
+                for i, share in columns {
+                    let p: u32 = s.pixels[from + math::min(x * 2 + i, width - 1)]
+                    even += spread_pixel(p) * u64(weight * share)
+                }
+            }
+            out.pixels[y * wide + x] = gather_pixel(even >> u64(shift))
+        }
+    }
+    return out
+}
+
+fn taps_of(side: u32) List<u32> {
+    var out = List<u32>.new()
+    out->push(1)
+    if side > 1 {
+        if (side & 1) != 0 {
+            out->push(2)
+        }
+        out->push(1)
+    }
+    return out
+}
+
+// The four channels with room above each.
+fn spread_pixel(p: u32) u64 {
+    return u64(p & 0x00FF00FF) | (u64((p >> 8) & 0x00FF00FF) << 32)
+}
+
+fn gather_pixel(p: u64) u32 {
+    return u32(p & 0x00FF00FF) | (u32((p >> 32) & 0x00FF00FF) << 8)
+}
+
+fn (s: Surface).part(left: usize, top: usize, width: usize, height: usize) Surface {
+    var out = Surface.new(u32(width), u32(height))
+    let stride: usize = usize(s.width)
+    for y in 0..<height {
+        let from: usize = (top + y) * stride + left
+        copy_pixels(
+            mut out.pixels[(y * width)..<((y + 1) * width)],
+            s.pixels[from..<(from + width)],
+        )
+    }
+    return out
+}
+
+fn copy_pixels(to: mut []u32, from: []u32) {
+    var i: usize = 0
+    for i + 8 <= to.len() {
+        u32x8.load(from[i..<(i + 8)]).store(mut to[i..<(i + 8)])
+        i += 8
+    }
+    for k in i..<to.len() {
+        to[k] = from[k]
+    }
+}
+
+fn is_near(x: f32, to: f32, limit: f32) bool {
+    return math::abs(x - to) <= limit
+}
+
+// Whether px lie on px, as good as.
+fn is_whole_step(m: raster::Matrix) bool {
+    return (
+        m.is_translation()
+        && is_near(m.e, math::floor(m.e + 0.5), 1.0 / 256.0)
+        && is_near(m.f, math::floor(m.f + 0.5), 1.0 / 256.0)
+    )
+}
+
+fn (s: Surface).sampler(inverse: raster::Matrix, quality: Quality) Sampler {
+    var out = Sampler{
+        inverse: inverse,
+        left: 0,
+        top: 0,
+        width: usize(s.width),
+        height: usize(s.height),
+        edge_x: Edge.Clamp,
+        edge_y: Edge.Clamp,
+        taps: Taps.Four,
+        image: 0,
+        exact: false,
+        deeper: null,
+        share: 0.0,
+        depth: null,
+    }
+    match quality {
+        Quality.Nearest => out.taps = Taps.One
+        Quality.High => out.taps = Taps.Sixteen
+        _ => {}
+    }
+    return out
+}
+
+// The colours of a run of px, premultiplied, from the middle of px (x, y) on.
+fn (s: Sampler).sample(source: Surface, x: i32, y: i32, out: mut []u32, threads: mut Threads) {
+    if s.width == 0 || s.height == 0 {
+        fill_run(mut out, 0)
+        return
+    }
+    let depth: ?[3]f32 = s.depth
+    if depth != null {
+        s.sample_deep(source, depth, x, y, mut out)
+        return
+    }
+    let m: raster::Matrix = s.steps()
+    let road: Road = s.road()
+    if road == Road.Bytes && s.taps == Taps.Four {
+        let from_x: f32 = m.a * (f32(x) + 0.5) + m.c * (f32(y) + 0.5) + m.e
+        let from_y: f32 = m.b * (f32(x) + 0.5) + m.d * (f32(y) + 0.5) + m.f
+        if m.a == 1.0 && m.b == 0.0 && Sampler.lies_on_px(from_x, from_y, out.len()) {
+            s.copy_run(source, i64(math::floor(from_x)), i64(math::floor(from_y)), mut out)
+        } else {
+            s.mix_bytes(source, m, x, y, mut out, mut threads.rungs)
+        }
+        return
+    }
+    if road != Road.Older {
+        threads->make_room(out.len())
+        if !s.all_tones(source, m, x, y, mut out, mut threads) {
+            round_tones(threads.tones[0..<(out.len() * 4)], mut out)
+        }
+        return
+    }
+    // Skia follows a row in steps of 1/2^32, and starts anew from real numbers after so many px.
+    let whole: bool = is_whole_step(m)
+    let part: usize
+    if whole || s.taps == Taps.One {
+        part = 254
+    } else {
+        part = 127
+    }
+    var from: usize = 0
+    for from < out.len() {
+        let count: usize = math::min(out.len() - from, part)
+        s.follow_row(source, m, x + i32(from), y, whole, mut out[from..<(from + count)])
+        from += count
+    }
+}
+
+// Px of a row of a picture that isn't turned, found as Skia's older way does: in whole numbers.
+fn (s: Sampler).follow_row(
+    source: Surface,
+    m: raster::Matrix,
+    x: i32,
+    y: i32,
+    whole: bool,
+    out: mut []u32,
+) {
+    let one: bool = s.taps == Taps.One || whole
+    let repeats: bool = s.edge_x == Edge.Repeat && !whole
+    let wide: i64 = i64(s.width)
+    let high: i64 = i64(s.height)
+    // One px of the picture. A picture that repeats is counted in parts of its whole size.
+    let unit_x: i64
+    let unit_y: i64
+    let share_x: f32
+    let share_y: f32
+    if repeats {
+        unit_x = 65536 / wide
+        unit_y = 65536 / high
+        share_x = 1.0 / f32(s.width)
+        share_y = 1.0 / f32(s.height)
+    } else {
+        unit_x = 65536
+        unit_y = 65536
+        share_x = 1.0
+        share_y = 1.0
+    }
+    let at_x: f32 = m.a * share_x * (f32(x) + 0.5) + m.e * share_x
+    let at_y: f32 = m.d * share_y * (f32(y) + 0.5) + m.f * share_y
+    let bias_x: i64
+    let bias_y: i64
+    if one {
+        bias_x = i64(m.a > 0.0)
+        bias_y = i64(m.d > 0.0)
+    } else {
+        bias_x = unit_x >> 1
+        bias_y = unit_y >> 1
+    }
+    // In 1/2^32.
+    var u: i64 = fraction(at_x) - (bias_x << 16)
+    let v: i64 = fraction(at_y) - (bias_y << 16)
+    let step: i64 = fraction(m.a * share_x)
+    if whole {
+        s.copy_run(source, u >> 32, v >> 32, mut out)
+        return
+    }
+    let stride: usize = usize(source.width)
+    let start: usize = s.top * stride + s.left
+    let fy: i64 = v >> 16
+    let upper: usize
+    let lower: usize
+    let part_y: u64
+    if repeats {
+        let near: i64 = (fy & 0xFFFF) * high
+        upper = start + usize(near >> 16) * stride
+        lower = start + usize((((fy + unit_y) & 0xFFFF) * high) >> 16) * stride
+        part_y = u64((near >> 12) & 15)
+    } else {
+        upper = start + usize(math::clamp(fy >> 16, 0, high - 1)) * stride
+        lower = start + usize(math::clamp((fy + 65536) >> 16, 0, high - 1)) * stride
+        part_y = u64((fy >> 12) & 15)
+    }
+    let up: []u32 = source.pixels[upper..<(upper + s.width)]
+    if one {
+        for p in mut out {
+            if repeats {
+                p.* = up[usize((((u >> 16) & 0xFFFF) * wide) >> 16)]
+            } else {
+                p.* = up[usize(math::clamp(u >> 32, 0, wide - 1))]
+            }
+            u += step
+        }
+        return
+    }
+    let down: []u32 = source.pixels[lower..<(lower + s.width)]
+    // The two columns used last, each the mean of its two px.
+    var left: usize = usize.MAX
+    var right: usize = usize.MAX
+    var left_sum: u64 = 0
+    var right_sum: u64 = 0
+    for p in mut out {
+        let fx: i64 = u >> 16
+        let near: i64
+        let far: i64
+        if repeats {
+            near = (fx & 0xFFFF) * wide
+            far = (((fx + unit_x) & 0xFFFF) * wide) >> 16
+        } else {
+            near = fx
+            far = math::clamp((fx + 65536) >> 16, 0, wide - 1)
+        }
+        let column: usize = usize(math::clamp(near >> 16, 0, wide - 1))
+        if column != left {
+            if column == right {
+                left_sum = right_sum
+            } else {
+                left_sum = (
+                    spread_pixel(up[column]) * (16 - part_y) + spread_pixel(down[column]) * part_y
+                )
+            }
+            left = column
+        }
+        if usize(far) != right {
+            right = usize(far)
+            right_sum = spread_pixel(up[right]) * (16 - part_y) + spread_pixel(down[right]) * part_y
+        }
+        let part_x: u64 = u64((near >> 12) & 15)
+        p.* = gather_pixel((left_sum * (16 - part_x) + right_sum * part_x) >> 8)
+        u += step
+    }
+}
+
+fn fraction(x: f32) i64 {
+    return i64(math::clamp(f64(x), -1.0e9, 1.0e9) * 4294967296.0)
+}
+
+// Px that lie on px.
+fn (s: Sampler).copy_row(source: Surface, from: i64, row: i64, out: mut []u32) {
+    let start: usize = (s.top + usize(row)) * usize(source.width) + s.left
+    let last: i64 = i64(s.width) - 1
+    let count: i64 = i64(out.len())
+    let before: i64 = math::clamp(-from, 0, count)
+    let after: i64 = math::clamp(last + 1 - from, before, count)
+    for i in 0..<usize(before) {
+        out[i] = source.pixels[start]
+    }
+    if after > before {
+        let first: usize = start + usize(from + before)
+        copy_pixels(
+            mut out[usize(before)..<usize(after)],
+            source.pixels[first..<(first + usize(after - before))],
+        )
+    }
+    for i in usize(after)..<out.len() {
+        out[i] = source.pixels[start + usize(last)]
+    }
+}
+
+// The colours of a run of px in `threads.tones`, before they are rounded: what Skia does with real
+// numbers. Px that lie on px of the picture are copied to `out` instead, which it says.
+fn (s: Sampler).all_tones(
+    source: Surface,
+    m: raster::Matrix,
+    x: i32,
+    y: i32,
+    out: mut []u32,
+    threads: mut Threads,
+) bool {
+    let count: usize = out.len() * 4
+    let copied: bool = s.find_tones(
+        source,
+        m,
+        x,
+        y,
+        mut out,
+        mut threads.tones[0..<count],
+        mut threads.near,
+    )
+    let deeper: ?raster::Matrix = s.deeper
+    if deeper == null || s.share <= 0.0 {
+        return copied
+    }
+    if copied {
+        spread_tones(out, mut threads.tones[0..<count])
+    }
+    var lower: Sampler = s
+    lower->crop(0, s.height, math::max(s.width / 2, 1), math::max(s.height / 2, 1))
+    var tones = List<f32>.filled(count, 0.0)
+    if lower.find_tones(source, deeper, x, y, mut out, mut tones, mut threads.far) {
+        spread_tones(out, mut tones)
+    }
+    for i in 0..<count {
+        threads.tones[i] += (tones[i] - threads.tones[i]) * s.share
+    }
+    return false
+}
+
+// The same of one size of the picture.
+fn (s: Sampler).find_tones(
+    source: Surface,
+    m: raster::Matrix,
+    x: i32,
+    y: i32,
+    out: mut []u32,
+    tones: mut []f32,
+    lattice: mut Lattice,
+) bool {
+    let px: f32 = f32(x) + 0.5
+    let py: f32 = f32(y) + 0.5
+    let start_x: f32 = m.a * px + m.c * py + m.e
+    let start_y: f32 = m.b * px + m.d * py + m.f
+    let count: usize = s.taps.count()
+    let first: f32 = s.taps.first()
+    if m.b == 0.0 {
+        if m.a == 1.0 && count < 4 && Sampler.lies_on_px(start_x, start_y, out.len()) {
+            s.copy_run(source, i64(math::floor(start_x)), i64(math::floor(start_y)), mut out)
+            return true
+        }
+        // Where px come from depends on the row when the picture is sheared; else what was found
+        // stays.
+        if m.c != 0.0 {
+            lattice.columns->clear()
+        }
+        lattice->find_columns(s, start_x, m.a, x, out.len())
+        lattice->weave(s, source, start_y, mut tones)
+        return false
+    }
+    if count == 2 {
+        for i in 0..<out.len() {
+            let sum: f32x4 = s.between_px(source, start_x + m.a * f32(i), start_y + m.b * f32(i))
+            sum.store(mut tones[(i * 4)..<(i * 4 + 4)])
+        }
+        return false
+    }
+    for i in 0..<out.len() {
+        let at_x: f32 = start_x + m.a * f32(i)
+        let at_y: f32 = start_y + m.b * f32(i)
+        let across: [4]f32 = s.weights(at_x)
+        let down: [4]f32 = s.weights(at_y)
+        var sum: f32x4 = f32x4.filled(0.0)
+        for k in 0..<count {
+            let row: ?usize = place_in(at_y + first + f32(k), s.height, s.edge_y, count == 1)
+            if row == null {
+                continue
+            }
+            for j in 0..<count {
+                let column: ?usize = place_in(at_x + first + f32(j), s.width, s.edge_x, count == 1)
+                if column == null {
+                    continue
+                }
+                let p: u32 = source.pixels[(s.top + row) * usize(source.width) + s.left + column]
+                sum = sum + channels(p) * f32x4.filled(across[j] * down[k])
+            }
+        }
+        hold_tones(sum, mut tones[(i * 4)..<(i * 4 + 4)])
+    }
+    return false
+}
+
+// The colour of a place, mixed from the four px around it.
+fn (s: Sampler).between_px(source: Surface, at_x: f32, at_y: f32) f32x4 {
+    let across: f32 = part_of(at_x + 0.5)
+    let down: f32 = part_of(at_y + 0.5)
+    let left: ?usize = place_in(at_x - 0.5, s.width, s.edge_x, false)
+    let right: ?usize = place_in(at_x + 0.5, s.width, s.edge_x, false)
+    var sum: f32x4 = f32x4.filled(0.0)
+    for k in 0..<2 {
+        let row: ?usize = place_in(at_y - 0.5 + f32(k), s.height, s.edge_y, false)
+        if row == null {
+            continue
+        }
+        let from: usize = (s.top + row) * usize(source.width) + s.left
+        let share: f32
+        if k == 0 {
+            share = 1.0 - down
+        } else {
+            share = down
+        }
+        if left != null {
+            sum = sum + channels(source.pixels[from + left]) * f32x4.filled((1.0 - across) * share)
+        }
+        if right != null {
+            sum = sum + channels(source.pixels[from + right]) * f32x4.filled(across * share)
+        }
+    }
+    return sum
+}
+
+fn channels(p: u32) f32x4 {
+    let all: [4]f32 = [f32(p & 0xFF), f32((p >> 8) & 0xFF), f32((p >> 16) & 0xFF), f32(p >> 24)]
+    return f32x4.load(all[0..<4])
+}
+
+fn part_of(x: f32) f32 {
+    return x - quick_floor(x)
+}
+
+// `math::floor` is a call.
+fn quick_floor(x: f32) f32 {
+    if !(math::abs(x) < 8388608.0) {
+        return x
+    }
+    let whole: f32 = f32(i32(x))
+    if whole > x {
+        return whole - 1.0
+    }
+    return whole
+}
+
+fn (t: Taps).count() usize {
+    match t {
+        Taps.One => return 1
+        Taps.Four => return 2
+        Taps.Sixteen => return 4
+    }
+}
+
+// Where the first px that counts lies from a place in the picture.
+fn (t: Taps).first() f32 {
+    match t {
+        Taps.One => return 0.0
+        Taps.Four => return -0.5
+        Taps.Sixteen => return -1.5
+    }
+}
+
+// Whether each px shows one of the picture: what is left of its neighbours is too little to change
+// it.
+fn Sampler.lies_on_px(x: f32, y: f32, count: usize) bool {
+    let limit: f32 = 1.0 / 2048.0
+    return (
+        math::abs(x) + f32(count) < 16384.0
+        && math::abs(y) < 16384.0
+        && is_near(x - 0.5, math::floor(x), limit)
+        && is_near(y - 0.5, math::floor(y), limit)
+    )
+}
+
+// Px that lie on px, from (x, y) of the picture on, as its edges say.
+fn (s: Sampler).copy_run(source: Surface, x: i64, y: i64, out: mut []u32) {
+    let wide: i64 = i64(s.width)
+    let high: i64 = i64(s.height)
+    var row: i64 = y
+    match s.edge_y {
+        Edge.Clamp => row = math::clamp(y, 0, high - 1)
+        Edge.Repeat => row = ((y % high) + high) % high
+        Edge.Stop => {
+            if y < 0 || y >= high {
+                fill_run(mut out, 0)
+                return
+            }
+        }
+    }
+    if s.edge_x == Edge.Clamp {
+        s.copy_row(source, x, row, mut out)
+        return
+    }
+    let from: usize = (s.top + usize(row)) * usize(source.width) + s.left
+    let line: []u32 = source.pixels[from..<(from + s.width)]
+    let count: usize = out.len()
+    if s.edge_x == Edge.Stop {
+        let begin: usize = usize(math::clamp(-x, 0, i64(count)))
+        let end: usize = usize(math::clamp(wide - x, i64(begin), i64(count)))
+        fill_run(mut out[..<begin], 0)
+        if end > begin {
+            let first: usize = usize(x + i64(begin))
+            copy_pixels(mut out[begin..<end], line[first..<(first + end - begin)])
+        }
+        fill_run(mut out[end..<count], 0)
+        return
+    }
+    var at: usize = usize(((x % wide) + wide) % wide)
+    var i: usize = 0
+    for i < count {
+        let n: usize = math::min(count - i, s.width - at)
+        copy_pixels(mut out[i..<(i + n)], line[at..<(at + n)])
+        i += n
+        at = 0
+    }
+}
+
+fn (s: Sampler).weights(at: f32) [4]f32 {
+    let t: f32 = part_of(at + 0.5)
+    match s.taps {
+        Taps.One => return [1.0, 0.0, 0.0, 0.0]
+        Taps.Four => return [1.0 - t, t, 0.0, 0.0]
+        Taps.Sixteen => {
+            let t2: f32 = t * t
+            let t3: f32 = t2 * t
+            return [
+                1.0 / 18.0 - 0.5 * t + 5.0 / 6.0 * t2 - 7.0 / 18.0 * t3,
+                16.0 / 18.0 - 2.0 * t2 + 7.0 / 6.0 * t3,
+                1.0 / 18.0 + 0.5 * t + 1.5 * t2 - 7.0 / 6.0 * t3,
+                7.0 / 18.0 * t3 - t2 / 3.0,
+            ]
+        }
+    }
+}
+
+fn place_in(at: f32, size: usize, edge: Edge, nearest: bool) ?usize {
+    let whole: f32 = f32(size)
+    var place: f32 = at
+    match edge {
+        Edge.Clamp => {}
+        Edge.Repeat => place -= quick_floor(at * (1.0 / whole)) * whole
+        Edge.Stop => {
+            if at < 0.0 || at >= whole {
+                return null
+            }
+        }
+    }
+    if nearest {
+        // The middle of a px on the line between two shows the one before.
+        let held: f32 = math::clamp(place, f32.from_bits(0x00800000), whole)
+        return usize(f32.from_bits(f32.to_bits(held) - 1))
+    }
+    return usize(math::clamp(place, 0.0, whole - 1.0))
+}
+
+// Keeps a picture for patterns, until `drop_image`.
+pub fn (p: mut Painter)->add_image(image: own Surface) u32 {
+    for i in 0..<p.images.len() {
+        if p.images[i].pixels.len() == 0 {
+            p.images[i] = own image
+            return u32(i) + 1
+        }
+    }
+    p.images->push(own image)
+    return u32(p.images.len())
+}
+
+pub fn (p: mut Painter)->drop_image(id: u32) {
+    if id > 0 && usize(id) <= p.images.len() {
+        p.images[usize(id) - 1] = Surface.new(0, 0)
+    }
+}
+
+// Keeps a pattern until `clear_paints`; the id goes into `Paint.shader`.
+pub fn (p: mut Painter)->add_pattern(pattern: Pattern) u32 {
+    return p->add_tiles(pattern, Tiling{ .. })
+}
+
+pub fn (p: mut Painter)->add_tiles(pattern: Pattern, tiling: Tiling) u32 {
+    p.patterns->push(Tiles{ pattern: pattern, tiling: tiling })
+    return u32(p.patterns.len()) * 2
+}
+
+fn (p: Painter).pattern_sampler(tiles: Tiles) ?Sampler {
+    let pattern: Pattern = tiles.pattern
+    let id: usize = usize(pattern.image)
+    if id == 0 || id > p.images.len() || p.images[id - 1].pixels.len() == 0 {
+        return null
+    }
+    let inverse: ?raster::Matrix = pattern.matrix.then(p.state.matrix).inverse()
+    if inverse == null {
+        return null
+    }
+    var out: Sampler = p.images[id - 1].sampler(inverse, pattern.quality)
+    out.image = id
+    out.edge_x = edge_of(pattern.repeat_x, tiles.tiling.clamp_x)
+    out.edge_y = edge_of(pattern.repeat_y, tiles.tiling.clamp_y)
+    out.exact = tiles.tiling.exact
+    return out
+}
+
+fn edge_of(repeat: bool, clamp: bool) Edge {
+    if repeat {
+        return Edge.Repeat
+    }
+    if clamp {
+        return Edge.Clamp
+    }
+    return Edge.Stop
+}
+
+// Draws a part of a picture into a rectangle. Of the paint its alpha counts, its blend mode, and
+// whether the edges are smoothed.
+pub fn (p: mut Painter)->draw_image(
+    image: Surface,
+    from: raster::Rect,
+    to: raster::Rect,
+    sampling: Sampling,
+    paint: Paint,
+) {
+    let all = raster::Rect{
+        left: 0.0,
+        top: 0.0,
+        right: f32(image.width),
+        bottom: f32(image.height),
+    }
+    let part: raster::Rect = from.intersect(all)
+    if from.is_empty() || part.is_empty() || to.is_empty() {
+        return
+    }
+    let grow_x: f32 = (to.right - to.left) / (from.right - from.left)
+    let grow_y: f32 = (to.bottom - to.top) / (from.bottom - from.top)
+    let laid = raster::Matrix{
+        a: grow_x,
+        d: grow_y,
+        e: to.left - from.left * grow_x,
+        f: to.top - from.top * grow_y,
+        ..
+    }
+    let goal: raster::Rect
+    if part == from {
+        goal = to
+    } else {
+        goal = part.mapped(laid)
+    }
+    // The px of the picture that are in use.
+    let left: usize
+    let top: usize
+    var width: usize = usize(image.width)
+    var height: usize = usize(image.height)
+    if sampling.apart || !sampling.live {
+        left = usize(math::floor(part.left))
+        top = usize(math::floor(part.top))
+        width = usize(math::ceil(part.right)) - left
+        height = usize(math::ceil(part.bottom)) - top
+    } else {
+        left = 0
+        top = 0
+    }
+    let corner: raster::Matrix = raster::Matrix.translation(f32(left), f32(top))
+    let m: raster::Matrix = corner.then(laid).then(p.state.matrix)
+    var quality: Quality = sampling.quality
+    if quality == Quality.High {
+        // Only the picture of a canvas that grows both ways gets it.
+        let wide: f32 = math::sqrt(m.a * m.a + m.b * m.b)
+        let high: f32 = math::sqrt(m.c * m.c + m.d * m.d)
+        if !sampling.live || wide <= 1.0 || high <= 1.0 {
+            quality = Quality.Medium
+        }
+    }
+    let halves: bool = quality == Quality.Medium
+    if halves && sampling.live {
+        let shrink: f32 = live_level(m)
+        if shrink > 0.0 {
+            p->draw_between(image, goal, laid.then(p.state.matrix), shrink, paint)
+            return
+        }
+    } else if halves {
+        let wide: f32 = math::sqrt(m.a * m.a + m.b * m.b) * f32(width)
+        let high: f32 = math::sqrt(m.c * m.c + m.d * m.d) * f32(height)
+        let level: u32 = mip_level(u32(width), u32(height), wide, high)
+        if level > 0 {
+            let small: Surface = image.part(left, top, width, height).reduced(level)
+            p->draw_scaled(small, goal, m, width, height, paint)
+            return
+        }
+    }
+    let inverse: ?raster::Matrix = m.inverse()
+    if inverse == null {
+        return
+    }
+    var near: Sampler = image.sampler(inverse, quality)
+    near->crop(left, top, width, height)
+    // Between two sizes, even when it is one, Skia uses real numbers.
+    near.exact = halves && sampling.live
+    if !sampling.apart {
+        near->crop(0, 0, usize(image.width), usize(image.height))
+        near.inverse.e += f32(left)
+        near.inverse.f += f32(top)
+    }
+    p->fill_image(goal, paint.sampled(near), paint.smooth, image)
+}
+
+// Draws a picture that stands for one of another size, which `m` places.
+fn (p: mut Painter)->draw_scaled(
+    small: Surface,
+    goal: raster::Rect,
+    m: raster::Matrix,
+    width: usize,
+    height: usize,
+    paint: Paint,
+) {
+    let back = raster::Matrix.scaling(
+        f32(width) / f32(small.width),
+        f32(height) / f32(small.height),
+    )
+    let inverse: ?raster::Matrix = back.then(m).inverse()
+    if inverse != null {
+        let sampler: Sampler = small.sampler(inverse, Quality.Low)
+        p->fill_image(goal, paint.sampled(sampler), paint.smooth, small)
+    }
+}
+
+// How far between its sizes a picture is drawn: 1 for half, 2 for a quarter, less a half to stay
+// sharp. 0 when it isn't drawn smaller.
+fn live_level(m: raster::Matrix) f32 {
+    let inverse: ?raster::Matrix = m.inverse()
+    if inverse == null {
+        return 0.0
+    }
+    let i: raster::Matrix = inverse
+    let wide: f32 = math::sqrt(i.a * i.a + i.b * i.b)
+    let high: f32 = math::sqrt(i.c * i.c + i.d * i.d)
+    let shrink: f64 = math::sqrt(f64(wide) * f64(high))
+    if !(shrink > 1.0) {
+        return 0.0
+    }
+    return f32(math::clamp(math::log2(shrink) - 0.5, 0.0, 30.0))
+}
+
+// Mixes a picture from the two sizes nearest to the one it is drawn at.
+fn (p: mut Painter)->draw_between(
+    image: Surface,
+    goal: raster::Rect,
+    m: raster::Matrix,
+    level: f32,
+    paint: Paint,
+) {
+    let whole: u32 = u32(math::floor(level))
+    var upper: Surface = image.clone()
+    for _ in 0..<whole {
+        upper = upper.halved()
+    }
+    let lower: Surface = upper.halved()
+    let up = raster::Matrix.scaling(
+        f32(image.width) / f32(upper.width),
+        f32(image.height) / f32(upper.height),
+    )
+    let down = raster::Matrix.scaling(
+        f32(image.width) / f32(lower.width),
+        f32(image.height) / f32(lower.height),
+    )
+    let inverse: ?raster::Matrix = up.then(m).inverse()
+    let deeper: ?raster::Matrix = down.then(m).inverse()
+    if inverse == null || deeper == null {
+        return
+    }
+    var sampler: Sampler = upper.sampler(inverse, Quality.Low)
+    sampler.exact = true
+    sampler.deeper = deeper
+    sampler.share = level - math::floor(level)
+    // Both sizes in one picture, the smaller below.
+    var both = Surface.new(upper.width, upper.height + lower.height)
+    copy_pixels(mut both.pixels[0..<upper.pixels.len()], upper.pixels)
+    for y in 0..<usize(lower.height) {
+        let from: usize = y * usize(lower.width)
+        let to: usize = (usize(upper.height) + y) * usize(upper.width)
+        copy_pixels(
+            mut both.pixels[to..<(to + usize(lower.width))],
+            lower.pixels[from..<(from + usize(lower.width))],
+        )
+    }
+    p->fill_image(goal, paint.sampled(sampler), paint.smooth, both)
+}
+
+fn (s: mut Sampler)->crop(left: usize, top: usize, width: usize, height: usize) {
+    s.left = left
+    s.top = top
+    s.width = width
+    s.height = height
+}
+
+// Skia's older way with its steps of 1/16 is for px laid over others only.
+fn (s: Sampler).for_blend(blend: Blend) Sampler {
+    var out: Sampler = s
+    out.exact = s.exact || blend != Blend.SourceOver
+    return out
+}
+
+fn (paint: Paint).sampled(sampler: Sampler) Brush {
+    return Brush{
+        color: paint.color,
+        ink: 0,
+        shader: null,
+        sampler: sampler.for_blend(paint.blend),
+        fade: unit_byte(paint.color.a),
+        blend: paint.blend,
+    }
+}
+
+fn (p: mut Painter)->fill_image(goal: raster::Rect, brush: Brush, smooth: bool, image: Surface) {
+    let m: raster::Matrix = p.state.matrix
+    if m.keeps_rects() {
+        p->fill_box_with(goal.mapped(m), brush, smooth, image)
+        return
+    }
+    var path = raster::Path.new()
+    path->add_rect(goal)
+    p->fill_shape_with(path, m, raster::FillRule.NonZero, brush, smooth, image)
+}

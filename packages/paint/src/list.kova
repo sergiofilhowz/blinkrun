@@ -1,0 +1,383 @@
+// What a page looks like, as plain data: marks in the order they are painted, and the transforms,
+// clips and effects they are under. A list holds as long as styles, layout, scroll offsets and
+// pictures do, and is drawn at any clip and scale.
+//
+// Marks stand in chunks. A chunk names a transform, a clip and an effect, each a node of a tree of
+// its own, as in Blink's property trees: the painting order and the tree of boxes disagree about
+// what is inside of what.
+
+import gfx
+import gfx::raster
+import layout
+import std
+import std::math
+
+// Marks of one place in the page, with one state. All its coordinates go through `transform`.
+pub struct Chunk {
+    pub transform: u32,
+    pub clip: u32,
+    pub effect: u32,
+    pub first: u32,
+    pub end: u32,
+    // What the marks can touch, before the transform.
+    pub bounds: raster::Rect,
+    // The largest part of it that is known to be opaque, the same with gradients, and whether all
+    // its text lies on that.
+    opaque: raster::Rect,
+    ground: raster::Rect,
+    // What is painted, without the room that text may need beside its line, and the boxes that a
+    // pointer finds there, also those that paint nothing: how large Chromium takes the chunk to be
+    // when it makes layers.
+    ink: raster::Rect,
+    // The same without the boxes that paint nothing: cc makes tiles only there (`recorded_bounds`).
+    painted: raster::Rect,
+    // The transform of the contents of the scrolling box that this chunk is the area of, or 0. It
+    // holds no marks.
+    scroller: u32,
+    has_text: bool,
+    on_ground: bool,
+}
+
+pub struct TransformNode implements std::Equality {
+    pub parent: u32,
+    pub matrix: layout::Matrix,
+    // The parents' 3D is flattened before this one applies.
+    pub flattens: bool,
+    // What is turned away from the viewer isn't painted.
+    pub hides_back: bool,
+    // Chromium gives it a layer of its own, whatever is in it.
+    pub direct: bool,
+    // Only because it is written with functions of 3D, such as `translateZ(0)`.
+    trivial: bool,
+    // It said that it will move: `will-change`.
+    wavers: bool,
+    // What is under it scrolls, on an opaque ground of its own.
+    scrolls: bool,
+    // All that can be scrolled to, in this space.
+    contents: raster::Rect,
+    opaque: bool,
+    // How far the page can still scroll under it, to each side.
+    travel: raster::Rect,
+}
+
+pub enum ClipKind implements std::Equality {
+    // `rect`, all of it when infinite.
+    Rect,
+    // The px whose middles are in `rect`
+    Hard,
+    // `rounds[shape]`
+    Round,
+    // `paths[shape]`
+    Path,
+    PathEvenOdd,
+}
+
+pub struct ClipNode implements std::Equality {
+    pub parent: u32,
+    pub transform: u32,
+    pub kind: ClipKind,
+    pub rect: raster::Rect,
+    pub shape: u32,
+}
+
+// Something done to all that is painted inside, as a whole.
+pub struct EffectNode {
+    pub parent: u32,
+    pub transform: u32,
+    // The clip around the effect.
+    pub clip: u32,
+    pub opacity: f32,
+    pub blend: gfx::Blend,
+    pub filters: List<gfx::Filter>,
+    // Where the filters' px are measured from, for those that move or blur.
+    pub backdrop: List<gfx::Filter>,
+    // The rounded box that `backdrop` fills: `rounds`.
+    pub backdrop_shape: u32,
+    pub direct: bool,
+    // The caret's: nothing painted after it shares a layer with what came before.
+    pub parts: bool,
+    // No text under it is sharp.
+    greys: bool,
+    // Under a turn its filters are done before the turn.
+    stays_upright: bool,
+    // All that it does is to fade a single mark, which is then drawn faded without a layer.
+    folds: bool,
+    // Something right in it mixes its colours with what is below, but only as far as this reaches.
+    isolates: bool,
+}
+
+pub enum MarkKind implements std::Equality, std::Hash {
+    // `rect` in one colour or gradient
+    Rect,
+    // `rounds[a]`
+    Round,
+    // What is in `rounds[a]` and not in `rounds[a + 1]`
+    Ring,
+    // The edge of `rect`, `amount` wide, half of it on each side
+    Rim,
+    // `paths[a]`; `c` is 1 for even-odd
+    Path,
+    // `paths[a]` with `strokes[c]`
+    Stroke,
+    // A straight line from the left top to the right bottom of `rect`, with `strokes[c]`
+    Line,
+    // `runs[a]`, its pen at the left bottom of `rect`
+    Text,
+    // The edges of the same, drawn with the pen `strokes[c]`
+    Edges,
+    // Picture `a` from `rects[c]` to `rect`; `b` is the quality
+    Picture,
+    // A picture's tiles: `tiles[a]` over `rect`
+    Tiles,
+    // A shadow of `rounds[a]`, `amount` its sigma
+    Shadow,
+    // `paths[a]` blurred, `amount` its sigma; `c` is 1 for even-odd
+    Blurred,
+    // `Save` and `Layer` end with `Restore`; clips hold until then.
+    Save,
+    ClipRect,
+    ClipRound,
+    ClipOut,
+    ClipPath,
+    // `turns[a]` moves what follows until the `Restore`, but for `bounds`, which are where they are
+    // seen
+    Turn,
+    // A layer with `amount` its opacity and `blend`; `c` is 0 or one of `LAYER_…`
+    Layer,
+    Restore,
+    // The part `rects[c]` of `State.drawings[a]`, another page, in `rect`
+    Frame,
+}
+
+// The layer's lightness becomes its alpha.
+pub const LAYER_TO_ALPHA: u32 = 1
+// It is blurred by a sigma of `bounds.left`, within `rect`.
+pub const LAYER_BLURS: u32 = 2
+
+// A `Text` mark's `c`: pictures of emoji are filled with the mark's colour.
+const AS_SHAPE: u32 = 1
+
+pub struct Mark implements std::Equality {
+    pub kind: MarkKind,
+    pub smooth: bool,
+    pub blend: gfx::Blend,
+    pub a: u32,
+    // A gradient's place in `gradients` plus one, for marks filled with a colour.
+    pub b: u32,
+    pub c: u32,
+    pub amount: f32,
+    pub rect: raster::Rect,
+    // What the mark can touch. A clip's: what is inside it.
+    pub bounds: raster::Rect,
+    pub color: gfx::Color,
+}
+
+// A picture repeated: its part `source` fills a tile of `width` by `height` at (x, y), and again
+// after each step.
+pub struct TileRun implements std::Equality {
+    pub picture: u32,
+    pub gradient: u32,
+    pub source: raster::Rect,
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    pub step_x: f32,
+    pub step_y: f32,
+    pub quality: u32,
+    // `picture` is one of `State.drawings`.
+    pub is_drawing: bool,
+    // A path and a stroke of the list, counted from 1, in place of a picture: drawn in the mark's
+    // colour, cut at the tile's edges.
+    pub path: u32,
+    pub stroke: u32,
+}
+
+pub struct DisplayList {
+    pub transforms: List<TransformNode>,
+    pub clips: List<ClipNode>,
+    pub effects: List<EffectNode>,
+    pub chunks: List<Chunk>,
+    pub marks: List<Mark>,
+    pub rounds: List<raster::RoundRect>,
+    pub paths: List<raster::Path>,
+    pub gradients: List<gfx::Gradient>,
+    pub runs: List<gfx::GlyphRun>,
+    pub strokes: List<raster::Stroke>,
+    pub rects: List<raster::Rect>,
+    pub turns: List<raster::Matrix>,
+    pub tiles: List<TileRun>,
+    // Pictures of the painter's own: the sign of a broken image.
+    pub signs: List<gfx::Surface>,
+    // Drawings that are painted stretched until `State.resized` has them in these sizes.
+    pub wanted: List<Wanted>,
+    // The size of the page: the viewport, or more when it scrolls.
+    pub width: f32,
+    pub height: f32,
+    // What lies under the page unless the caller wants it transparent: white, or near black for a
+    // dark page.
+    pub base: gfx::Color,
+    // What the background of the page covers.
+    ground: raster::Rect,
+    // The box whose background the canvas shows.
+    canvas_box: layout::BoxId,
+}
+
+pub const NOWHERE: raster::Rect = raster::Rect{ left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 }
+pub const EVERYWHERE: raster::Rect = raster::Rect{
+    left: -1.0e9,
+    top: -1.0e9,
+    right: 1.0e9,
+    bottom: 1.0e9,
+}
+pub const CLEAR: gfx::Color = gfx::Color{ r: 0.0, g: 0.0, b: 0.0, a: 0.0 }
+
+// The first node of each tree is the page's own: nothing moved, nothing cut, nothing changed.
+pub fn DisplayList.new() DisplayList {
+    var out = DisplayList{
+        transforms: List<TransformNode>.new(),
+        clips: List<ClipNode>.new(),
+        effects: List<EffectNode>.new(),
+        chunks: List<Chunk>.new(),
+        marks: List<Mark>.new(),
+        rounds: List<raster::RoundRect>.new(),
+        paths: List<raster::Path>.new(),
+        gradients: List<gfx::Gradient>.new(),
+        runs: List<gfx::GlyphRun>.new(),
+        strokes: List<raster::Stroke>.new(),
+        rects: List<raster::Rect>.new(),
+        turns: List<raster::Matrix>.new(),
+        tiles: List<TileRun>.new(),
+        signs: List<gfx::Surface>.new(),
+        wanted: List<Wanted>.new(),
+        width: 0.0,
+        height: 0.0,
+        base: gfx::WHITE,
+        ground: NOWHERE,
+        canvas_box: 0,
+    }
+    out.transforms->push(
+        TransformNode{
+            parent: 0,
+            matrix: layout::IDENTITY,
+            flattens: true,
+            hides_back: false,
+            direct: false,
+            trivial: false,
+            wavers: false,
+            scrolls: false,
+            contents: NOWHERE,
+            opaque: false,
+            travel: NOWHERE,
+        },
+    )
+    out.clips->push(
+        ClipNode{ parent: 0, transform: 0, kind: ClipKind.Rect, rect: EVERYWHERE, shape: 0 },
+    )
+    out.effects->push(EffectNode.plain(0, 0, 0))
+    return out
+}
+
+pub fn EffectNode.plain(parent: u32, transform: u32, clip: u32) EffectNode {
+    return EffectNode{
+        parent: parent,
+        transform: transform,
+        clip: clip,
+        opacity: 1.0,
+        blend: gfx::Blend.SourceOver,
+        filters: List<gfx::Filter>.new(),
+        backdrop: List<gfx::Filter>.new(),
+        backdrop_shape: 0,
+        direct: false,
+        parts: false,
+        greys: false,
+        stays_upright: false,
+        folds: false,
+        isolates: false,
+    }
+}
+
+// cc draws what is alone in a layer that only fades without the layer (`PlaybackFoldingIterator`),
+// which rounds in another way.
+fn (l: mut DisplayList)->fold() {
+    var chunks = List<u32>.filled(l.effects.len(), 0)
+    var count = List<u32>.filled(l.effects.len(), 0)
+    for i, c in l.chunks {
+        if c.first == c.end {
+            continue
+        }
+        chunks[usize(c.effect)] = u32(i)
+        count[usize(c.effect)] += 1
+    }
+    for i in 1..<l.effects.len() {
+        // An effect inside.
+        let parent: usize = usize(l.effects[i].parent)
+        count[parent] += 2
+        if l.effects[i].blend != gfx::Blend.SourceOver {
+            l.effects[parent].isolates = true
+        }
+    }
+    for i in 1..<l.effects.len() {
+        let e: EffectNode = l.effects[i]
+        if count[i] != 1 || !e.only_fades() || e.backdrop.len() > 0 || e.direct {
+            continue
+        }
+        let c: Chunk = l.chunks[usize(chunks[i])]
+        if c.end - c.first != 1 || c.clip != e.clip || c.transform != e.transform {
+            continue
+        }
+        let m: Mark = l.marks[usize(c.first)]
+        if m.blend != gfx::Blend.SourceOver {
+            continue
+        }
+        match m.kind {
+            MarkKind.Rect, MarkKind.Round, MarkKind.Ring => l.effects[i].folds = true
+            MarkKind.Path, MarkKind.Rim => l.effects[i].folds = true
+            MarkKind.Stroke, MarkKind.Line, MarkKind.Edges => l.effects[i].folds = true
+            MarkKind.Picture => l.effects[i].folds = true
+            MarkKind.Tiles => l.effects[i].folds = !l.tiles[usize(m.a)].is_drawing
+            _ => {}
+        }
+    }
+}
+
+pub fn union(a: raster::Rect, b: raster::Rect) raster::Rect {
+    if b.is_empty() {
+        return a
+    }
+    if a.is_empty() {
+        return b
+    }
+    return raster::Rect{
+        left: math::min(a.left, b.left),
+        top: math::min(a.top, b.top),
+        right: math::max(a.right, b.right),
+        bottom: math::max(a.bottom, b.bottom),
+    }
+}
+
+pub fn (l: mut DisplayList)->round(r: raster::RoundRect) u32 {
+    l.rounds->push(r)
+    return u32(l.rounds.len() - 1)
+}
+
+pub fn (l: mut DisplayList)->path(p: own raster::Path) u32 {
+    l.paths->push(own p)
+    return u32(l.paths.len() - 1)
+}
+
+// The number to give a mark as its `b`.
+pub fn (l: mut DisplayList)->gradient(g: own gfx::Gradient) u32 {
+    l.gradients->push(own g)
+    return u32(l.gradients.len())
+}
+
+// Whether nothing can be seen through a gradient, by its place plus one.
+fn (l: DisplayList).is_solid(gradient: u32) bool {
+    for stop in l.gradients[usize(gradient - 1)].stops {
+        if stop.color.a < 1.0 {
+            return false
+        }
+    }
+    return true
+}

@@ -1,0 +1,481 @@
+// Between the three forms text takes here: WTF-8 in `String` (UTF-8 in which a lone surrogate is
+// kept as three bytes), latin1 bytes, and UTF-16 units. Offsets that JavaScript sees are UTF-16
+// units; `unit_offset` and `byte_offset` map one place, `OffsetMap` many places of the same text.
+
+import std
+
+pub const REPLACEMENT: u32 = 0xFFFD
+
+// A character read from WTF-8: a lone surrogate reads as itself. `length` is in bytes, at least 1.
+pub struct Decoded implements std::Equality {
+    pub code_point: u32,
+    pub length: u8,
+}
+
+pub fn is_high_surrogate(unit: u32) bool {
+    return (unit & 0xFFFFFC00) == 0xD800
+}
+
+pub fn is_low_surrogate(unit: u32) bool {
+    return (unit & 0xFFFFFC00) == 0xDC00
+}
+
+pub fn is_surrogate(unit: u32) bool {
+    return (unit & 0xFFFFF800) == 0xD800
+}
+
+pub fn join_surrogates(high: u32, low: u32) u32 {
+    return ((high & 0x3FF) << 10) + (low & 0x3FF) + 0x10000
+}
+
+// How many leading bytes are ASCII.
+pub fn ascii_prefix(bytes: []u8) usize {
+    var i: usize = 0
+    for i + 16 <= bytes.len() && u8x16.load(bytes[i..<(i + 16)]).max() < 0x80 {
+        i += 16
+    }
+    for i < bytes.len() && bytes[i] < 0x80 {
+        i += 1
+    }
+    return i
+}
+
+pub fn is_ascii(bytes: []u8) bool {
+    return ascii_prefix(bytes) == bytes.len()
+}
+
+// True when every unit fits in latin1.
+pub fn is_latin1(units: []u16) bool {
+    var i: usize = 0
+    for i + 8 <= units.len() {
+        if u16x8.load(units[i..<(i + 8)]).max() > 0xFF {
+            return false
+        }
+        i += 8
+    }
+    for i < units.len() {
+        if units[i] > 0xFF {
+            return false
+        }
+        i += 1
+    }
+    return true
+}
+
+// ---- WTF-8, a character at a time ----------------------------------------------
+
+fn is_tail(bytes: []u8, at: usize) bool {
+    return at < bytes.len() && (bytes[at] & 0xC0) == 0x80
+}
+
+// The character at byte `at`, which must be inside `bytes`. A broken sequence reads as U+FFFD, one
+// for each maximal subpart, as TextDecoder and `std::utf8` do; a surrogate's three bytes read as
+// that surrogate.
+pub fn decode_at(bytes: []u8, at: usize) Decoded {
+    let first: u32 = u32(bytes[at])
+    if first < 0x80 {
+        return Decoded{ code_point: first, length: 1 }
+    }
+    if first < 0xC2 || first > 0xF4 || !is_tail(bytes, at + 1) {
+        return Decoded{ code_point: REPLACEMENT, length: 1 }
+    }
+    let second: u32 = u32(bytes[at + 1]) & 0x3F
+    if first < 0xE0 {
+        return Decoded{ code_point: ((first & 0x1F) << 6) | second, length: 2 }
+    }
+    if first < 0xF0 {
+        if first == 0xE0 && second < 0x20 {
+            return Decoded{ code_point: REPLACEMENT, length: 1 }
+        }
+        if !is_tail(bytes, at + 2) {
+            return Decoded{ code_point: REPLACEMENT, length: 2 }
+        }
+        let third: u32 = u32(bytes[at + 2]) & 0x3F
+        return Decoded{ code_point: ((first & 0x0F) << 12) | (second << 6) | third, length: 3 }
+    }
+    if (first == 0xF0 && second < 0x10) || (first == 0xF4 && second > 0x0F) {
+        return Decoded{ code_point: REPLACEMENT, length: 1 }
+    }
+    if !is_tail(bytes, at + 2) {
+        return Decoded{ code_point: REPLACEMENT, length: 2 }
+    }
+    if !is_tail(bytes, at + 3) {
+        return Decoded{ code_point: REPLACEMENT, length: 3 }
+    }
+    let high: u32 = ((first & 0x07) << 18) | (second << 12)
+    let low: u32 = ((u32(bytes[at + 2]) & 0x3F) << 6) | (u32(bytes[at + 3]) & 0x3F)
+    return Decoded{ code_point: high | low, length: 4 }
+}
+
+// The character that ends just before byte `end`, which must be above 0.
+pub fn decode_before(bytes: []u8, end: usize) Decoded {
+    var start: usize = end - 1
+    for start > 0 && end - start < 4 && (bytes[start] & 0xC0) == 0x80 {
+        start -= 1
+    }
+    let found: Decoded = decode_at(bytes[..<end], start)
+    if start + usize(found.length) == end {
+        return found
+    }
+    return Decoded{ code_point: REPLACEMENT, length: 1 }
+}
+
+// Every character of `bytes`, lone surrogates as themselves.
+pub iterator code_points(bytes: []u8) u32 {
+    var at: usize = 0
+    for at < bytes.len() {
+        let c: Decoded = decode_at(bytes, at)
+        yield c.code_point
+        at += usize(c.length)
+    }
+}
+
+// Appends a character, a surrogate as its three bytes. A low surrogate after a high one joins it,
+// so that text built piece by piece stays the WTF-8 of its UTF-16.
+pub fn push_text(out: mut String, code_point: u32) {
+    if code_point < 0x80 {
+        out->push(u8(code_point))
+        return
+    }
+    if code_point < 0x800 {
+        out->push(u8(0xC0 | (code_point >> 6)))
+        out->push(u8(0x80 | (code_point & 0x3F)))
+        return
+    }
+    if code_point >= 0x10000 {
+        out->push(u8(0xF0 | ((code_point >> 18) & 7)))
+        out->push(u8(0x80 | ((code_point >> 12) & 0x3F)))
+        out->push(u8(0x80 | ((code_point >> 6) & 0x3F)))
+        out->push(u8(0x80 | (code_point & 0x3F)))
+        return
+    }
+    if is_low_surrogate(code_point) {
+        let high: ?u32 = trailing_high_surrogate(out.bytes())
+        if high != null {
+            out->keep_first(out.len() - 3)
+            push_text(mut out, join_surrogates(high, code_point))
+            return
+        }
+    }
+    out->push(u8(0xE0 | (code_point >> 12)))
+    out->push(u8(0x80 | ((code_point >> 6) & 0x3F)))
+    out->push(u8(0x80 | (code_point & 0x3F)))
+}
+
+fn trailing_high_surrogate(bytes: []u8) ?u32 {
+    let n: usize = bytes.len()
+    if n < 3 || bytes[n - 3] != 0xED || (bytes[n - 2] & 0xF0) != 0xA0 {
+        return null
+    }
+    return 0xD000 | ((u32(bytes[n - 2]) & 0x3F) << 6) | (u32(bytes[n - 1]) & 0x3F)
+}
+
+// Appends WTF-8 to WTF-8, joining a surrogate pair split between the two.
+pub fn append(out: mut String, text: String) {
+    if text.len() >= 3 && text[0] == 0xED && text[1] >= 0xB0 {
+        push_text(mut out, decode_at(text, 0).code_point)
+        out->append(text[3..])
+        return
+    }
+    out->append(text)
+}
+
+// ---- UTF-16, a character at a time ---------------------------------------------
+
+// The character at unit `at`: a pair joined, a lone surrogate as itself.
+pub fn code_point_at(units: []u16, at: usize) u32 {
+    let first: u32 = u32(units[at])
+    if is_high_surrogate(first) && at + 1 < units.len() {
+        let second: u32 = u32(units[at + 1])
+        if is_low_surrogate(second) {
+            return join_surrogates(first, second)
+        }
+    }
+    return first
+}
+
+// The character that ends just before unit `end`, which must be above 0.
+pub fn code_point_before(units: []u16, end: usize) u32 {
+    let last: u32 = u32(units[end - 1])
+    if is_low_surrogate(last) && end >= 2 {
+        let first: u32 = u32(units[end - 2])
+        if is_high_surrogate(first) {
+            return join_surrogates(first, last)
+        }
+    }
+    return last
+}
+
+pub fn unit_length(code_point: u32) usize {
+    if code_point >= 0x10000 {
+        return 2
+    }
+    return 1
+}
+
+pub iterator unit_code_points(units: []u16) u32 {
+    var at: usize = 0
+    for at < units.len() {
+        let c: u32 = code_point_at(units, at)
+        yield c
+        at += unit_length(c)
+    }
+}
+
+pub fn push(out: mut List<u16>, code_point: u32) {
+    if code_point < 0x10000 {
+        out->push(u16(code_point))
+        return
+    }
+    out->push(u16(0xD7C0 + (code_point >> 10)))
+    out->push(u16(0xDC00 | (code_point & 0x3FF)))
+}
+
+pub fn is_well_formed(units: []u16) bool {
+    for c in unit_code_points(units) {
+        if is_surrogate(c) {
+            return false
+        }
+    }
+    return true
+}
+
+// `String.prototype.toWellFormed`: lone surrogates become U+FFFD.
+pub fn to_well_formed(units: []u16) List<u16> {
+    var out = List<u16>.new()
+    out->reserve(units.len())
+    for c in unit_code_points(units) {
+        if is_surrogate(c) {
+            out->push(0xFFFD)
+        } else {
+            push(mut out, c)
+        }
+    }
+    return out
+}
+
+// ---- whole texts ---------------------------------------------------------------
+
+// The UTF-16 of a text; the same units come back from `to_text`.
+pub fn from_text(text: String) List<u16> {
+    var out = List<u16>.new()
+    append_units(mut out, text)
+    return out
+}
+
+pub fn append_units(out: mut List<u16>, text: String) {
+    out->reserve(text.len())
+    var at: usize = 0
+    for at < text.len() {
+        let first: u8 = text[at]
+        if first < 0x80 {
+            out->push(u16(first))
+            at += 1
+            continue
+        }
+        let c: Decoded = decode_at(text, at)
+        push(mut out, c.code_point)
+        at += usize(c.length)
+    }
+}
+
+// The WTF-8 of UTF-16 units: pairs as four bytes, lone surrogates as three.
+pub fn to_text(units: []u16) String {
+    var out = ""
+    append_text(mut out, units)
+    return out
+}
+
+pub fn append_text(out: mut String, units: []u16) {
+    out->reserve(units.len())
+    var at: usize = 0
+    for at < units.len() {
+        let first: u16 = units[at]
+        if first < 0x80 {
+            out->push(u8(first))
+            at += 1
+            continue
+        }
+        let c: u32 = code_point_at(units, at)
+        push_text(mut out, c)
+        at += unit_length(c)
+    }
+}
+
+pub fn from_latin1(bytes: []u8) List<u16> {
+    var out = List<u16>.new()
+    out->reserve(bytes.len())
+    for b in bytes {
+        out->push(u16(b))
+    }
+    return out
+}
+
+pub fn latin1_to_text(bytes: []u8) String {
+    let ascii: usize = ascii_prefix(bytes)
+    var out: String = String.over(bytes[..<ascii]).clone()
+    out->reserve(bytes.len() - ascii)
+    for b in bytes[ascii..] {
+        push_text(mut out, u32(b))
+    }
+    return out
+}
+
+// Null when a unit is above U+00FF.
+pub fn to_latin1(units: []u16) ?List<u8> {
+    if !is_latin1(units) {
+        return null
+    }
+    var out = List<u8>.new()
+    out->reserve(units.len())
+    for unit in units {
+        out->push(u8(unit))
+    }
+    return out
+}
+
+// Null when a character is above U+00FF.
+pub fn text_to_latin1(text: String) ?List<u8> {
+    let ascii: usize = ascii_prefix(text)
+    var out: List<u8> = text.bytes()[..<ascii].clone()
+    if ascii == text.len() {
+        return out
+    }
+    for c in code_points(text.bytes()[ascii..]) {
+        if c > 0xFF {
+            return null
+        }
+        out->push(u8(c))
+    }
+    return out
+}
+
+// ---- offsets -------------------------------------------------------------------
+
+// How many UTF-16 units a text has.
+pub fn length(text: String) usize {
+    return unit_offset(text, text.len())
+}
+
+// The UTF-16 offset of byte `at` of a text, which should start a character.
+pub fn unit_offset(text: String, at: usize) usize {
+    let ascii: usize = ascii_prefix(text.bytes()[..<at])
+    var units: usize = ascii
+    var i: usize = ascii
+    for i < at {
+        let c: Decoded = decode_at(text, i)
+        units += unit_length(c.code_point)
+        i += usize(c.length)
+    }
+    return units
+}
+
+// The byte offset of UTF-16 offset `unit`; past the end it is the text's length. An offset between
+// the two halves of a surrogate pair gives the start of their character.
+pub fn byte_offset(text: String, unit: usize) usize {
+    let first: usize = std_min(unit, text.len())
+    let ascii: usize = ascii_prefix(text.bytes()[..<first])
+    if ascii == first {
+        return first
+    }
+    var units: usize = ascii
+    var i: usize = ascii
+    for i < text.len() && units < unit {
+        let c: Decoded = decode_at(text, i)
+        units += unit_length(c.code_point)
+        if units > unit {
+            return i
+        }
+        i += usize(c.length)
+    }
+    return i
+}
+
+fn std_min(a: usize, b: usize) usize {
+    if a < b {
+        return a
+    }
+    return b
+}
+
+// Maps many offsets of one text. ASCII text costs nothing; other text keeps a mark every 128 bytes.
+pub struct OffsetMap {
+    ascii: bool,
+    units: usize,
+    bytes: usize,
+    marks: List<u32>,  // for each 128 bytes: the unit offset of the first character that starts in them
+    starts: List<u32>,  // and that character's byte offset
+}
+
+const MARK_SHIFT: usize = 7
+
+pub fn OffsetMap.of(text: String) OffsetMap {
+    var map = OffsetMap{
+        ascii: is_ascii(text),
+        units: text.len(),
+        bytes: text.len(),
+        marks: List<u32>.new(),
+        starts: List<u32>.new(),
+    }
+    if map.ascii {
+        return map
+    }
+    var i: usize = 0
+    var units: usize = 0
+    for i < text.len() {
+        for map.marks.len() <= (i >> MARK_SHIFT) {
+            map.marks->push(u32(units))
+            map.starts->push(u32(i))
+        }
+        let c: Decoded = decode_at(text, i)
+        units += unit_length(c.code_point)
+        i += usize(c.length)
+    }
+    map.units = units
+    return map
+}
+
+pub fn (m: OffsetMap).unit_count() usize {
+    return m.units
+}
+
+pub fn (m: OffsetMap).to_unit(text: String, byte: usize) usize {
+    if m.ascii || byte == 0 {
+        return byte
+    }
+    if byte >= m.bytes {
+        return m.units
+    }
+    let mark: usize = std_min(byte >> MARK_SHIFT, m.marks.len() - 1)
+    var i: usize = usize(m.starts[mark])
+    var units: usize = usize(m.marks[mark])
+    for i < byte {
+        let c: Decoded = decode_at(text, i)
+        units += unit_length(c.code_point)
+        i += usize(c.length)
+    }
+    return units
+}
+
+pub fn (m: OffsetMap).to_byte(text: String, unit: usize) usize {
+    if m.ascii {
+        return std_min(unit, m.bytes)
+    }
+    if unit >= m.units {
+        return m.bytes
+    }
+    let after: usize = m.marks.binary_search(fn(at: u32) bool {
+        return usize(at) > unit
+    })
+    var i: usize = usize(m.starts[after - 1])
+    var units: usize = usize(m.marks[after - 1])
+    for units < unit {
+        let c: Decoded = decode_at(text, i)
+        units += unit_length(c.code_point)
+        if units > unit {
+            return i
+        }
+        i += usize(c.length)
+    }
+    return i
+}

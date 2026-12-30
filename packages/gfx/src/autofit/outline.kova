@@ -1,0 +1,277 @@
+// A port of FreeType's autohinter for Latin, Greek and Cyrillic letters, which Chromium uses for
+// the fonts of the system (`hintslight`) and for those without instructions. This file: the points
+// of a glyph, and which way its lines run.
+
+import gfx::sfnt
+import std
+import std::math
+
+enum Way implements std::Equality {
+    None,
+    Right,
+    Left,
+    Up,
+    Down,
+}
+
+struct Node {
+    // In font units, then where the point is without hints and with them, in 1/64 px.
+    fx: i32,
+    fy: i32,
+    ox: i32,
+    oy: i32,
+    x: i32,
+    y: i32,
+    // Not on the curve.
+    control: bool,
+    // Placed between its neighbours at the end.
+    weak: bool,
+    touched: bool,
+    in_way: Way,
+    out_way: Way,
+    // Working values: across and along the lines looked for, or neighbours that aren't near.
+    u: i32,
+    v: i32,
+    next: usize,
+    prev: usize,
+}
+
+// Glyph outlines hold their contours one after another.
+struct Contour {
+    first: usize,
+    last: usize,
+}
+
+fn (w: Way).reverse() Way {
+    match w {
+        Way.None => return Way.None
+        Way.Right => return Way.Left
+        Way.Left => return Way.Right
+        Way.Up => return Way.Down
+        Way.Down => return Way.Up
+    }
+}
+
+fn (w: Way).runs_along(axis: Axis) bool {
+    if axis == Axis.Across {
+        return w == Way.Up || w == Way.Down
+    }
+    return w == Way.Left || w == Way.Right
+}
+
+// Null when neither direction rules.
+fn way_of(dx: i32, dy: i32) Way {
+    let way: Way
+    let long: i32
+    let short: i32
+    if dy >= dx && dy >= -dx {
+        way = Way.Up
+        long = dy
+        short = dx
+    } else if dy >= dx {
+        way = Way.Left
+        long = -dx
+        short = dy
+    } else if dy >= -dx {
+        way = Way.Right
+        long = dx
+        short = dy
+    } else {
+        way = Way.Down
+        long = -dy
+        short = dx
+    }
+    if long <= 14 * math::abs(short) {
+        return Way.None
+    }
+    return way
+}
+
+// Roughly the length of a vector.
+fn length_of(dx: i32, dy: i32) i32 {
+    let x: i32 = math::abs(dx)
+    let y: i32 = math::abs(dy)
+    if x > y {
+        return x + ((3 * y) >> 3)
+    }
+    return y + ((3 * x) >> 3)
+}
+
+fn corner_is_flat(in_x: i32, in_y: i32, out_x: i32, out_y: i32) bool {
+    let whole: i32 = length_of(in_x + out_x, in_y + out_y)
+    return length_of(in_x, in_y) + length_of(out_x, out_y) - whole < (whole >> 4)
+}
+
+fn same_sign(a: i32, b: i32) bool {
+    return (a ^ b) >= 0
+}
+
+// Takes in an outline in font units.
+fn (h: mut Hints)->load(points: sfnt::GlyphPoints, units: i32, x_scale: i64, y_scale: i64) {
+    h.nodes->clear()
+    h.contours->clear()
+    var first: usize = 0
+    for end in points.ends {
+        let last: usize = usize(end)
+        if last >= points.x.len() || last < first {
+            break
+        }
+        for i in first..<(last + 1) {
+            let x: i32 = sfnt::times(points.x[i], x_scale)
+            let y: i32 = sfnt::times(points.y[i], y_scale)
+            var next: usize = i + 1
+            if i == last {
+                next = first
+            }
+            let prev: usize
+            if i > first {
+                prev = i - 1
+            } else {
+                prev = last
+            }
+            h.nodes->push(
+                Node{
+                    fx: points.x[i],
+                    fy: points.y[i],
+                    ox: x,
+                    oy: y,
+                    x: x,
+                    y: y,
+                    control: !points.on[i],
+                    weak: false,
+                    touched: false,
+                    in_way: Way.None,
+                    out_way: Way.None,
+                    u: 0,
+                    v: 0,
+                    next: next,
+                    prev: prev,
+                },
+            )
+        }
+        h.contours->push(Contour{ first: first, last: last })
+        first = last + 1
+    }
+    h.major_across = Way.Up
+    h.major_down = Way.Left
+    if h.area() > 0 {
+        h.major_across = Way.Down
+        h.major_down = Way.Right
+    }
+    for i in 0..<h.contours.len() {
+        let c: Contour = h.contours[i]
+        h->find_ways(c, 20 * units / 2048)
+    }
+    h->find_weak()
+}
+
+// Positive for contours that run as PostScript's do.
+fn (h: Hints).area() i64 {
+    var area: i64 = 0
+    for c in h.contours {
+        var before: Node = h.nodes[c.last]
+        for i in c.first..<(c.last + 1) {
+            let n: Node = h.nodes[i]
+            area += (i64(n.fy) - i64(before.fy)) * (i64(n.fx) + i64(before.fx))
+            before = n
+        }
+    }
+    return area
+}
+
+// Points close together count as one; those between get the way of the whole.
+fn (h: mut Hints)->find_ways(c: Contour, near: i32) {
+    var first: usize = c.first
+    var prev: usize = h.nodes[first].prev
+    for prev != c.first {
+        let dx: i32 = h.nodes[first].fx - h.nodes[prev].fx
+        let dy: i32 = h.nodes[first].fy - h.nodes[prev].fy
+        if math::abs(dx) + math::abs(dy) >= 2 * near - 1 {
+            break
+        }
+        first = prev
+        prev = h.nodes[prev].prev
+    }
+    // `u` and `v` hold the next and the last point that isn't near.
+    var here: usize = first
+    h.nodes[here].u = i32(first)
+    h.nodes[first].v = i32(here)
+    var out_x: i32 = 0
+    var out_y: i32 = 0
+    var next: usize = first
+    for {
+        let point: usize = next
+        next = h.nodes[point].next
+        out_x += h.nodes[next].fx - h.nodes[point].fx
+        out_y += h.nodes[next].fy - h.nodes[point].fy
+        if math::abs(out_x) + math::abs(out_y) < near {
+            h.nodes[next].weak = true
+        } else {
+            h.nodes[here].u = i32(next)
+            h.nodes[next].v = i32(here)
+            let way: Way = way_of(out_x, out_y)
+            h.nodes[here].out_way = way
+            here = h.nodes[here].next
+            for here != next {
+                h.nodes[here].in_way = way
+                h.nodes[here].out_way = way
+                here = h.nodes[here].next
+            }
+            h.nodes[next].in_way = way
+            h.nodes[here].u = i32(first)
+            h.nodes[first].v = i32(here)
+            out_x = 0
+            out_y = 0
+        }
+        if next == first {
+            break
+        }
+    }
+}
+
+fn (h: mut Hints)->skip_over(i: usize) {
+    let next: i32 = h.nodes[i].u
+    let prev: i32 = h.nodes[i].v
+    h.nodes[usize(prev)].u = next
+    h.nodes[usize(next)].v = prev
+}
+
+// Points that say nothing about the shape's corners follow their neighbours.
+fn (h: mut Hints)->find_weak() {
+    for i in 0..<h.nodes.len() {
+        let n: Node = h.nodes[i]
+        if n.weak || n.in_way != Way.None || n.out_way != Way.None {
+            continue
+        }
+        let left: Node = h.nodes[usize(n.v)]
+        let right: Node = h.nodes[usize(n.u)]
+        if (
+            same_sign(n.fx - left.fx, right.fx - n.fx) && same_sign(n.fy - left.fy, right.fy - n.fy)
+        ) {
+            h.nodes[i].weak = true
+            h->skip_over(i)
+        }
+    }
+    for i in 0..<h.nodes.len() {
+        let n: Node = h.nodes[i]
+        if n.weak {
+            continue
+        }
+        if n.control {
+            h.nodes[i].weak = true
+        } else if n.out_way == n.in_way {
+            if n.out_way != Way.None {
+                h.nodes[i].weak = true
+                continue
+            }
+            let left: Node = h.nodes[usize(n.v)]
+            let right: Node = h.nodes[usize(n.u)]
+            if corner_is_flat(n.fx - left.fx, n.fy - left.fy, right.fx - n.fx, right.fy - n.fy) {
+                h->skip_over(i)
+                h.nodes[i].weak = true
+            }
+        } else if n.in_way == n.out_way.reverse() {
+            h.nodes[i].weak = true
+        }
+    }
+}

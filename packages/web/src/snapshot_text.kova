@@ -1,0 +1,223 @@
+import std::ascii
+
+// The attributes of the elements in snapshots, as JSON: what `snapshotterInjected.js` adds, empties
+// and leaves out.
+
+// `text` as JSON.stringify writes it.
+fn put_json(out: mut String, text: String) {
+    out->push('"')
+    let bytes: []u8 = text.bytes()
+    var from: usize = 0
+    for i, b in bytes {
+        if b >= 0x20 && b != '"' && b != '\\' && b != 0xED {
+            continue
+        }
+        // Half of a surrogate pair, as strings of scripts may have it: alone it isn't UTF-8.
+        let is_half: bool = b == 0xED && i + 2 < bytes.len() && bytes[i + 1] >= 0xA0
+        if b == 0xED && !is_half {
+            continue
+        }
+        out->append(String.over(bytes[from..<i]))
+        from = i + 1
+        match b {
+            '"' => out->append("\\\"")
+            '\\' => out->append("\\\\")
+            '\n' => out->append("\\n")
+            '\r' => out->append("\\r")
+            '\t' => out->append("\\t")
+            0x08 => out->append("\\b")
+            0x0C => out->append("\\f")
+            0xED => {
+                put_escape(
+                    mut out,
+                    0xD000 | (u32(bytes[i + 1] & 0x3F) << 6) | u32(bytes[i + 2] & 0x3F),
+                )
+                from = i + 3
+            }
+            _ => put_escape(mut out, u32(b))
+        }
+    }
+    out->append(String.over(bytes[from..<bytes.len()]))
+    out->push('"')
+}
+
+const HEX_DIGITS: String = "0123456789abcdef"
+
+fn put_escape(out: mut String, unit: u32) {
+    out->append("\\u")
+    for shift in [_]u32([12, 8, 4, 0]) {
+        out->push(HEX_DIGITS.bytes()[usize((unit >> shift) & 15)])
+    }
+}
+
+// An attribute more in the object that began at `opened`.
+fn put_attribute(out: mut String, opened: usize, name: String, value: String) {
+    if out.len() > opened {
+        out->push(',')
+    }
+    put_json(mut out, name)
+    out->push(':')
+    put_json(mut out, value)
+}
+
+// What a record has before its children. The adopted sheets, which come after them.
+fn put_extras(bytes: []u8, r: mut RecordReader, opened: usize, out: mut String) List<u32> {
+    var sheets = List<u32>.new()
+    var extra: u8 = r->byte(bytes)
+    for extra != 0 {
+        let value: String = r->text(bytes)
+        match extra {
+            EXTRA_VALUE => put_attribute(mut out, opened, "__playwright_value_", value)
+            EXTRA_CHECKED => put_attribute(mut out, opened, "__playwright_checked_", value)
+            EXTRA_SELECTED => put_attribute(mut out, opened, "__playwright_selected_", value)
+            EXTRA_RECT => put_attribute(mut out, opened, "__playwright_bounding_rect__", value)
+            EXTRA_POPOVER => put_attribute(mut out, opened, "__playwright_popover_open_", value)
+            EXTRA_DIALOG => put_attribute(mut out, opened, "__playwright_dialog_open_", value)
+            EXTRA_TOP => put_attribute(mut out, opened, "__playwright_scroll_top_", value)
+            EXTRA_LEFT => put_attribute(mut out, opened, "__playwright_scroll_left_", value)
+            EXTRA_TARGET => put_attribute(mut out, opened, "__playwright_target__", value)
+            EXTRA_FRAME => put_attribute(mut out, opened, "src", "/snapshot/frame@${value}")
+            EXTRA_CURRENT => {
+                put_attribute(mut out, opened, "__playwright_current_src__", harmless(value))
+            }
+            EXTRA_ADOPTED => sheets->push(u32.parse(value) ?? 0)
+            _ => {}
+        }
+        extra = r->byte(bytes)
+    }
+    return sheets
+}
+
+// An address that runs a script is left empty.
+fn harmless(address: String) String in address {
+    if address.starts_with("javascript:") || address.starts_with("vbscript:") {
+        return ""
+    }
+    return address
+}
+
+fn harmless_set(set: String) String {
+    var out = ""
+    for part in set.split(",") {
+        if out != "" {
+            out->append(", ")
+        }
+        let one: String = part.trim()
+        let gap: ?usize = one.last_index_of(" ")
+        if gap == null {
+            out->append(harmless(one))
+        } else {
+            out->append(harmless(String.over(one.bytes()[0..<gap]).trim()))
+            out->append(String.over(one.bytes()[gap..<one.len()]))
+        }
+    }
+    return out
+}
+
+fn put_attributes(
+    bytes: []u8,
+    r: mut RecordReader,
+    element: String,
+    opened: usize,
+    out: mut String,
+) {
+    let is_typed: bool
+    if element == "META" {
+        let kind: ?String = find_attribute(bytes, r.at, "http-equiv")
+        is_typed = kind != null && ascii::lower(kind) == "content-type"
+    } else {
+        is_typed = false
+    }
+    let count: u32 = r->number(bytes)
+    for _ in 0..<count {
+        let name: String = r->text(bytes)
+        let value: String = r->text(bytes)
+        if is_dropped(element, name) {
+            continue
+        }
+        if name.starts_with("on") {
+            put_attribute(mut out, opened, name, "")
+        } else if element == "META" && name == "charset" {
+            put_attribute(mut out, opened, name, "utf-8")
+        } else if is_typed && name == "content" {
+            put_attribute(mut out, opened, name, as_utf8(value))
+        } else if (element == "IMG" && name == "src") || (element == "LINK" && name == "href") {
+            put_attribute(mut out, opened, name, harmless(value))
+        } else if (element == "IMG" || element == "SOURCE") && name == "srcset" {
+            put_attribute(mut out, opened, name, harmless_set(value))
+        } else {
+            put_attribute(mut out, opened, name, value)
+        }
+    }
+}
+
+fn is_dropped(element: String, name: String) bool {
+    match element {
+        "LINK" => return name == "integrity"
+        "IFRAME" => return name == "src" || name == "srcdoc" || name == "sandbox"
+        "FRAME" => return name == "src"
+        "DIALOG" => return name == "open"
+        _ => return false
+    }
+}
+
+// Snapshots are UTF-8, whatever the page was.
+fn as_utf8(kind: String) String {
+    if !kind.starts_with("text/html;") {
+        return kind.clone()
+    }
+    var out = ""
+    var is_told = false
+    for part in kind.split(";") {
+        if out == "" {
+            out->append(part)
+            continue
+        }
+        out->append("; ")
+        if !is_told && part.trim().starts_with("charset=") {
+            out->append("charset=utf-8")
+            is_told = true
+        } else {
+            out->append(part)
+        }
+    }
+    return out
+}
+
+// Reads the attributes that begin at `at`.
+fn find_attribute(bytes: []u8, at: usize, wanted: String) ?String in bytes {
+    var r = RecordReader{ at: at }
+    let count: u32 = r->number(bytes)
+    for _ in 0..<count {
+        let name: String = r->text(bytes)
+        let value: String = r->text(bytes)
+        if name == wanted {
+            return value
+        }
+    }
+    return null
+}
+
+// Elements that snapshots leave out for their attributes or their place; `at` is where the record
+// goes on after the name.
+fn is_unwanted(bytes: []u8, at: usize, name: String, in_head: bool) bool {
+    if name == "IFRAME" || name == "FRAME" {
+        return in_head
+    }
+    if name != "LINK" && name != "META" {
+        return false
+    }
+    var r = RecordReader{ at: at }
+    for r->byte(bytes) != 0 {
+        r->pass_text(bytes)
+    }
+    r.at += 4
+    let count: u32 = r->number(bytes)
+    r.at += usize(count) * 4
+    if name == "META" {
+        let kind: ?String = find_attribute(bytes, r.at, "http-equiv")
+        return kind != null && ascii::lower(kind) == "content-security-policy"
+    }
+    let rel: String = ascii::lower(find_attribute(bytes, r.at, "rel") ?? "")
+    return rel == "preload" || rel == "prefetch"
+}

@@ -1,0 +1,22 @@
+<!DOCTYPE html><!-- shot {"width": 620, "height": 330} --><meta charset="utf-8"><title>Light on the alpha of a shape</title>
+<style>body{margin:10px}svg{display:block}text{font:bold 40px Arial}</style>
+<svg width="600" height="310">
+<defs>
+<filter id="a"><feDiffuseLighting surfaceScale="3" diffuseConstant="1" lighting-color="#fc8"><feDistantLight azimuth="45" elevation="40"/></feDiffuseLighting></filter>
+<filter id="b"><feGaussianBlur in="SourceAlpha" stdDeviation="3" result="h"/><feSpecularLighting in="h" surfaceScale="5" specularConstant="1" specularExponent="20" lighting-color="#fff" result="s"><fePointLight x="40" y="-60" z="90"/></feSpecularLighting><feComposite in="s" in2="SourceAlpha" operator="in" result="s"/><feComposite in="SourceGraphic" in2="s" operator="arithmetic" k2="1" k3="1"/></filter>
+<filter id="c" primitiveUnits="userSpaceOnUse"><feGaussianBlur stdDeviation="2"/><feDiffuseLighting surfaceScale="6" diffuseConstant="1.4" lighting-color="#8cf"><feSpotLight x="430" y="10" z="80" pointsAtX="470" pointsAtY="70" pointsAtZ="0" specularExponent="4" limitingConeAngle="35"/></feDiffuseLighting></filter>
+<filter id="d" primitiveUnits="objectBoundingBox"><feGaussianBlur stdDeviation="0.02"/><feSpecularLighting surfaceScale="4" specularExponent="8" lighting-color="gold"><fePointLight x=".5" y=".2" z=".6"/></feSpecularLighting></filter>
+<filter id="e" color-interpolation-filters="sRGB"><feDiffuseLighting surfaceScale="2" lighting-color="#f66"><feDistantLight azimuth="200" elevation="60"/></feDiffuseLighting><feComposite in2="SourceGraphic" operator="in"/></filter>
+<filter id="f"><feDiffuseLighting/></filter>
+<filter id="g"><feSpecularLighting specularConstant="0" lighting-color="red"><feDistantLight elevation="50"/></feSpecularLighting></filter>
+</defs>
+<circle cx="60" cy="60" r="40" fill="#36c" filter="url(#a)"/>
+<text x="130" y="80" fill="#36c" filter="url(#b)">Bevel</text>
+<rect x="430" y="20" width="120" height="90" rx="20" fill="#36c" filter="url(#c)"/>
+<rect x="20" y="140" width="110" height="80" rx="30" fill="#36c" filter="url(#d)"/>
+<text x="160" y="200" filter="url(#e)">Flat</text>
+<rect x="300" y="140" width="60" height="60" fill="#36c" filter="url(#f)"/>
+<rect x="400" y="150" width="60" height="50" fill="#36c" filter="url(#g)"/>
+<g transform="translate(20 240) rotate(8) scale(1.3)"><rect width="70" height="30" rx="8" fill="#36c" filter="url(#e)"/></g>
+<g transform="translate(200 240) scale(1.5)"><text y="30" fill="#36c" filter="url(#b)">Large</text></g>
+</svg>

@@ -1,0 +1,21 @@
+<!DOCTYPE html><!-- shot {"width": 520, "height": 420} --><meta charset="utf-8">
+<!-- Lines that run down or up: letters turned by a quarter, their lines, shadows, strokes and inline boxes. -->
+<style>
+body { margin: 4px; font: 16px Arial }
+div { float: left; margin: 6px; height: 120px; border: 1px solid #888 }
+.rl { writing-mode: vertical-rl } .lr { writing-mode: vertical-lr }
+.srl { writing-mode: sideways-rl } .slr { writing-mode: sideways-lr }
+span { border: 2px solid #26c; background: #def; padding: 3px 1px }
+</style>
+<div class="rl">Vertical rl <b>bold</b> text<br>second <u>line</u> gyp</div>
+<div class="lr">Vertical lr<br><s>second</s> <u>gyp</u></div>
+<div class="slr">Sideways lr<br><u>second</u> gyp</div>
+<div class="srl">Sideways rl<br><u>second</u> gyp</div>
+<div class="rl" style="background:#ffd;padding:6px;width:60px">wrapped text that flows over some lines</div>
+<div class="rl" style="text-shadow:3px 1px 2px #c00">Shadow<br><u>of text</u></div>
+<div class="rl" style="text-decoration:underline overline wavy #c0c">waves</div>
+<div class="rl" style="height:80px">one <span>inline box over lines</span> end</div>
+<div class="slr" style="height:80px">one <span>inline box over lines</span> end</div>
+<div class="rl" style="font-size:28px;-webkit-text-stroke:1px #06c;color:#fc0">Edge</div>
+<div class="rl" style="direction:rtl">right to left</div>
+<div class="rl" style="text-align:justify;width:60px">justified text that takes three lines or so</div>

@@ -1,0 +1,110 @@
+// Lines that run down or up. Their text is recorded as if it ran from left to right, and a mark
+// then turns it by a quarter, as Blink does (`TextPainterBase::Rotation`).
+
+import gfx::raster
+import layout
+import std
+
+enum Turning implements std::Equality {
+    None,
+    // The tops of the letters are at the right.
+    Right,
+    // `sideways-lr`: they are at the left.
+    Left,
+}
+
+fn (page: Page).turning(root: layout::BoxId) Turning {
+    let wd: u8 = page.layout.tree.style(root).wd
+    if !layout::is_vertical(wd) {
+        return Turning.None
+    }
+    if (wd & 0xFE) == layout::WD_SIDEWAYS_LR {
+        return Turning.Left
+    }
+    return Turning.Right
+}
+
+// The line of a fragment, as if it ran from left to right.
+fn (page: Page).level_line(root: layout::BoxId, index: u32) layout::Line {
+    var line: layout::Line = page.layout.line_set(root).lines[usize(index)]
+    if page.turning(root) != Turning.None {
+        let across: i32 = line.w
+        line.w = line.h
+        line.h = across
+    }
+    return line
+}
+
+// A fragment in its line, as if that ran from left to right.
+fn (page: Page).level(root: layout::BoxId, given: layout::Fragment) layout::Fragment {
+    let way: Turning = page.turning(root)
+    if way == Turning.None {
+        return given
+    }
+    let line: layout::Line = page.layout.line_set(root).lines[usize(given.line)]
+    var f: layout::Fragment = given
+    f.w = given.h
+    f.h = given.w
+    if way == Turning.Right {
+        f.x = line.x + given.y - line.y
+        f.y = line.y + line.x + line.w - given.x - given.w
+    } else {
+        f.x = line.x + line.y + line.h - given.y - given.h
+        f.y = line.y + given.x - line.x
+    }
+    return f
+}
+
+// Back from there: where a box in a line, as if that ran from left to right, is on the page.
+fn (page: Page).laid(root: layout::BoxId, index: u32, box: layout::Rect) layout::Rect {
+    let line: layout::Line = page.layout.line_set(root).lines[usize(index)]
+    match page.turning(root) {
+        Turning.None => return box
+        Turning.Right => {
+            return layout::Rect{
+                x: line.x + line.w + line.y - box.y - box.h,
+                y: line.y + box.x - line.x,
+                w: box.h,
+                h: box.w,
+            }
+        }
+        Turning.Left => {
+            return layout::Rect{
+                x: line.x + box.y - line.y,
+                y: line.y + line.h + line.x - box.x - box.w,
+                w: box.h,
+                h: box.w,
+            }
+        }
+    }
+}
+
+// What turns a piece of text around its left top corner, which stays where it is. `width` and
+// `height` are those it has when it runs from left to right.
+fn (t: Turning).matrix(x: f32, y: f32, width: f32, height: f32) raster::Matrix {
+    if t == Turning.Right {
+        return raster::Matrix{ a: 0.0, b: 1.0, c: -1.0, d: 0.0, e: x + y + height, f: y - x }
+    }
+    return raster::Matrix{ a: 0.0, b: -1.0, c: 1.0, d: 0.0, e: x - y, f: x + y + width }
+}
+
+// What follows is turned, until `end_turn` gets the returned number.
+fn (r: mut Recorder)->begin_turn(m: raster::Matrix) usize {
+    r->save()
+    var turn: Mark = MarkKind.Turn.plain_mark()
+    turn.a = u32(r.list.turns.len())
+    r.list.turns->push(m)
+    r.list.marks->push(turn)
+    return r.list.marks.len()
+}
+
+fn (r: mut Recorder)->end_turn(first: usize) {
+    let m: raster::Matrix = r.list.turns[usize(r.list.marks[first - 1].a)]
+    for i in first..<r.list.marks.len() {
+        // A layer that blurs has its sigma there.
+        if r.list.marks[i].kind != MarkKind.Layer || r.list.marks[i].c != LAYER_BLURS {
+            r.list.marks[i].bounds = r.list.marks[i].bounds.mapped(m)
+        }
+    }
+    r->restore()
+}

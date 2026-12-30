@@ -1,0 +1,811 @@
+// The matcher. All that changes is one list of `i32`: the captures, the other registers, and the
+// stack of what to go back to. The top word of an entry says what it is:
+//   pc >= 0            go on at `pc` from the place below it
+//   ~register          put the value below back into the register
+//   RUN | pc           a greedy run: below are the place it has reached and the least it may shrink to
+//   LAZY | pc          a lazy run: below are its place and how many more characters it may take
+
+import std
+import std::math
+import text::utf16
+
+const RUN: i32 = -0x40000000
+const LAZY: i32 = -0x80000000
+const PC_MASK: i32 = 0x3FFFFFFF
+const LOWEST_REGISTER: i32 = -0x01000000
+
+// Past this many words the matcher gives up, as V8 does when its stack is full.
+const MOST_STACK: usize = 1 << 26
+
+struct Attempt {
+    matched: bool,
+    run_end: usize,  // where the run at the start of the pattern ended
+    gave_up: bool,
+    patience: u32,  // what is left of it
+    paused: bool = false,
+}
+
+pub enum Outcome implements std::Equality {
+    Matched,
+    Failed,
+    TooDeep,  // the pattern asked for more memory than is allowed: V8 throws a RangeError
+    Paused,  // only `search_on`: there is more to try
+}
+
+// A search that is done in parts, since a pattern may go back so often that it never ends: see
+// `search_on`.
+pub struct Search {
+    at: usize,
+    begun: bool = false,
+    within: bool = false,  // an attempt was left in the middle; what it can go back to is in the captures
+    run_end: usize = 0,
+}
+
+pub fn Search.new(start: usize) Search {
+    return Search{ at: start, .. }
+}
+
+pub fn (p: Program).group_count() usize {
+    return usize(p.groups)
+}
+
+pub fn (p: Program).group_names() []GroupName in p {
+    return p.names
+}
+
+pub fn (p: Program).program_flags() Flags {
+    return p.flags
+}
+
+// Looks for a match at or after `start` (just at `start` for a sticky program) in UTF-16 text. On
+// success `captures` holds a start and an end for each group, the whole match first, -1 for a group
+// that took no part. The list's room is used for the search: keep it from one call to the next.
+pub fn (p: Program).exec(subject: []u16, start: usize, captures: mut List<i32>) bool {
+    return p.search_text(subject, start, mut captures) == Outcome.Matched
+}
+
+// The same over latin1 text.
+pub fn (p: Program).exec_latin1(subject: []u8, start: usize, captures: mut List<i32>) bool {
+    return p.search_text(subject, start, mut captures) == Outcome.Matched
+}
+
+// `exec` over `u8` or `u16`, which tells giving up from failing.
+pub fn (p: Program).search_text<T: std::Integer>(
+    subject: []T,
+    start: usize,
+    captures: mut List<i32>,
+) Outcome {
+    var search: Search = Search.new(start)
+    for {
+        let outcome: Outcome = p.search_on(subject, mut search, mut captures, u32.MAX)
+        if outcome != Outcome.Paused {
+            return outcome
+        }
+    }
+}
+
+// Goes on with a search, over the same subject and with the same captures as before, for about
+// `patience` times of going back. `Paused` says that it isn't over.
+pub fn (p: Program).search_on<T: std::Integer>(
+    subject: []T,
+    search: mut Search,
+    captures: mut List<i32>,
+    patience: u32,
+) Outcome {
+    let registers: usize = usize(p.registers)
+    var left: u32 = patience
+    if !search.begun {
+        search.begun = true
+        captures->clear()
+        captures->reserve(registers + 64)
+        for _ in 0..<registers {
+            captures->push(-1)
+        }
+        if search.at > subject.len() {
+            return Outcome.Failed
+        }
+        if p.wide && search.at > 0 && splits_pair(subject, search.at) {
+            search.at -= 1
+        }
+    }
+    var at: usize = search.at
+    for {
+        let tried: Attempt
+        if search.within {
+            search.within = false
+            let run: usize = search.run_end
+            let from: Resume = go_back(p, subject, registers, mut captures)
+            if from.found {
+                tried = attempt(p, subject, from.pc, from.pos, run, left, mut captures)
+            } else {
+                tried = Attempt{ matched: false, run_end: run, gave_up: false, patience: left, .. }
+            }
+        } else {
+            if !p.flags.sticky {
+                let next: ?usize = p.next_candidate(subject, at)
+                if next == null {
+                    return Outcome.Failed
+                }
+                at = next
+            }
+            tried = attempt(p, subject, 0, at, 0, left, mut captures)
+        }
+        left = tried.patience
+        if tried.paused {
+            search.at = at
+            search.within = true
+            search.run_end = tried.run_end
+            return Outcome.Paused
+        }
+        if tried.matched {
+            captures->keep_first(usize(p.groups) * 2)
+            captures[0] = i32(at)
+            return Outcome.Matched
+        }
+        if tried.gave_up {
+            return Outcome.TooDeep
+        }
+        if p.flags.sticky || p.search == SEARCH_START || at >= subject.len() {
+            return Outcome.Failed
+        }
+        if p.skips_runs && tried.run_end > at {
+            at = tried.run_end
+        } else {
+            at += 1
+            if p.wide && splits_pair(subject, at) {
+                at += 1
+            }
+        }
+    }
+}
+
+fn splits_pair<T: std::Integer>(subject: []T, at: usize) bool {
+    if at == 0 || at >= subject.len() {
+        return false
+    }
+    return (
+        utf16::is_low_surrogate(u32.wrap(subject[at]))
+        && utf16::is_high_surrogate(u32.wrap(subject[at - 1]))
+    )
+}
+
+// The first place from `at` where a match may start.
+fn (p: Program).next_candidate<T: std::Integer>(subject: []T, at: usize) ?usize {
+    match p.search {
+        SEARCH_UNIT => {
+            let wanted: u32 = p.search_unit
+            for i in at..<subject.len() {
+                if u32.wrap(subject[i]) == wanted {
+                    return i
+                }
+            }
+            return null
+        }
+        SEARCH_SET => {
+            let set: SetTable = p.sets[usize(p.search_set)]
+            let bits: []u32 = p.bits[usize(set.bits)..<(usize(set.bits) + 8)]
+            var i: usize = at
+            for i < subject.len() {
+                let c: u32 = u32.wrap(subject[i])
+                if c < 256 {
+                    if ((bits[usize(c >> 5)] >> (c & 31)) & 1) == 1 {
+                        return i
+                    }
+                } else if set.high != 0 && !(p.wide && splits_pair(subject, i)) {
+                    return i
+                }
+                i += 1
+            }
+            if set.end {
+                return i
+            }
+            return null
+        }
+        SEARCH_START => {
+            if at == 0 {
+                return 0
+            }
+            return null
+        }
+        _ => return at
+    }
+}
+
+fn is_word(c: u32) bool {
+    return is_ascii_letter(c) || (c >= 0x30 && c <= 0x39) || c == 0x5F
+}
+
+fn is_line_end(c: u32) bool {
+    return c == 0x0A || c == 0x0D || c == 0x2028 || c == 0x2029
+}
+
+fn word_at<T: std::Integer>(s: []T, at: usize, folded: bool) bool {
+    if at >= s.len() {
+        return false
+    }
+    let c: u32 = u32.wrap(s[at])
+    return is_word(c) || (folded && (c == 0x17F || c == 0x212A))
+}
+
+fn holds<T: std::Integer>(s: []T, pos: usize, kind: u8) bool {
+    match kind {
+        ASSERT_START => return pos == 0
+        ASSERT_END => return pos == s.len()
+        ASSERT_LINE_START => return pos == 0 || is_line_end(u32.wrap(s[pos - 1]))
+        ASSERT_LINE_END => return pos == s.len() || is_line_end(u32.wrap(s[pos]))
+        _ => {}
+    }
+    let folded: bool = kind >= ASSERT_FOLDED_BOUNDARY
+    let before: bool = pos > 0 && word_at(s, pos - 1, folded)
+    let boundary: bool = before != word_at(s, pos, folded)
+    return boundary == (kind % 2 == 0)
+}
+
+fn (p: Program).high_member(set: SetTable, c: u32) bool {
+    if set.high != 1 {
+        return set.high == 2
+    }
+    var low: usize = usize(set.from)
+    var past: usize = usize(set.to)
+    for low < past {
+        let middle: usize = (low + past) / 2
+        if p.bounds[middle] > c {
+            past = middle
+        } else {
+            low = middle + 1
+        }
+    }
+    return (low - usize(set.from)) % 2 == 1
+}
+
+// How many units the character at `pos` takes when it is in the set, 0 when it isn't.
+fn step_in<T: std::Integer>(p: Program, set: SetTable, s: []T, pos: usize) usize {
+    if pos >= s.len() {
+        return 0
+    }
+    let c: u32 = u32.wrap(s[pos])
+    if c < 256 {
+        return usize((p.bits[usize(set.bits + (c >> 5))] >> (c & 31)) & 1)
+    }
+    if set.points && utf16::is_high_surrogate(c) && pos + 1 < s.len() {
+        let low: u32 = u32.wrap(s[pos + 1])
+        if utf16::is_low_surrogate(low) {
+            return 2 * usize(p.high_member(set, utf16::join_surrogates(c, low)))
+        }
+    }
+    return usize(p.high_member(set, c))
+}
+
+// Where a run of members of the set that starts at `pos` ends, after at most `most` characters.
+fn run_forward<T: std::Integer>(p: Program, set: SetTable, s: []T, pos: usize, most: usize) usize {
+    if set.points {
+        var at: usize = pos
+        var left: usize = most
+        for left > 0 {
+            let step: usize = step_in(p, set, s, at)
+            if step == 0 {
+                break
+            }
+            at += step
+            left -= 1
+        }
+        return at
+    }
+    var end: usize = s.len()
+    if end - pos > most {
+        end = pos + most
+    }
+    if set.everything {
+        return end
+    }
+    let bits: []u32 = p.bits[usize(set.bits)..<(usize(set.bits) + 8)]
+    var at: usize = pos
+    for at < end {
+        let c: u32 = u32.wrap(s[at])
+        if c < 256 {
+            if ((bits[usize(c >> 5)] >> (c & 31)) & 1) == 0 {
+                break
+            }
+        } else if !p.high_member(set, c) {
+            break
+        }
+        at += 1
+    }
+    return at
+}
+
+fn save(m: mut List<i32>, register: usize, value: i32) {
+    m->push(m[register])
+    m->push(~i32(register))
+    m[register] = value
+}
+
+fn same_character(a: u32, b: u32, fold: bool, wide: bool) bool {
+    return a == b || (fold && canonical(a, wide) == canonical(b, wide))
+}
+
+// Compares the text of a group with the text at `pos`; the new place, or null.
+fn match_back<T: std::Integer>(s: []T, from: usize, to: usize, pos: usize, flags: u32) ?usize {
+    let length: usize = to - from
+    let fold: bool = (flags & BACK_FOLD) != 0
+    let wide: bool = (flags & BACK_WIDE) != 0
+    let start: usize
+    if (flags & BACK_BEHIND) != 0 {
+        if length > pos {
+            return null
+        }
+        start = pos - length
+    } else if length > s.len() - pos {
+        return null
+    } else {
+        start = pos
+    }
+    var i: usize = 0
+    for i < length {
+        var a: u32 = u32.wrap(s[from + i])
+        var b: u32 = u32.wrap(s[start + i])
+        var step: usize = 1
+        if (
+            fold
+            && wide
+            && i + 1 < length
+            && utf16::is_high_surrogate(a)
+            && utf16::is_high_surrogate(b)
+        ) {
+            let low_a: u32 = u32.wrap(s[from + i + 1])
+            let low_b: u32 = u32.wrap(s[start + i + 1])
+            if utf16::is_low_surrogate(low_a) && utf16::is_low_surrogate(low_b) {
+                a = utf16::join_surrogates(a, low_a)
+                b = utf16::join_surrogates(b, low_b)
+                step = 2
+            }
+        }
+        if !same_character(a, b, fold, wide) {
+            return null
+        }
+        i += step
+    }
+    if (flags & BACK_BEHIND) != 0 {
+        return start
+    }
+    // `\1` may not end between the halves of a pair.
+    if wide && splits_pair(s, pos + length) {
+        return null
+    }
+    return pos + length
+}
+
+// Leaves a lookahead that matched: what it could go back to goes, what it saved stays to be put
+// back later.
+fn drop_choices(m: mut List<i32>, height: usize) {
+    var kept = List<i32>.new()
+    for m.len() > height {
+        let top: i32 = m->pop() ?? 0
+        let value: i32 = m->pop() ?? 0
+        if top < 0 && top > LOWEST_REGISTER {
+            kept->push(top)
+            kept->push(value)
+        } else if top < 0 {
+            m->pop()
+        }
+    }
+    for word in kept.reversed() {
+        m->push(word)
+    }
+}
+
+// Puts back all that was saved above `height`.
+fn unwind(m: mut List<i32>, height: usize) {
+    for m.len() > height {
+        let top: i32 = m->pop() ?? 0
+        let value: i32 = m->pop() ?? 0
+        if top < 0 && top > LOWEST_REGISTER {
+            m[usize(~top)] = value
+        } else if top < 0 {
+            m->pop()
+        }
+    }
+}
+
+struct Resume {
+    pc: usize,
+    pos: usize,
+    found: bool,
+}
+
+// Takes the last choice from the stack, whose entries begin at `base`.
+fn go_back<T: std::Integer>(p: Program, s: []T, base: usize, m: mut List<i32>) Resume {
+    for m.len() > base {
+        let size: usize = m.len()
+        let top: i32 = m[size - 1]
+        let value: i32 = m[size - 2]
+        if top >= 0 {
+            m->keep_first(size - 2)
+            return Resume{ pc: usize(top), pos: usize(value), found: true }
+        }
+        if top > LOWEST_REGISTER {
+            m[usize(~top)] = value
+            m->keep_first(size - 2)
+            continue
+        }
+        let pc: usize = usize(top & PC_MASK)
+        let unit: u32 = p.code[pc + 3]
+        let set: SetTable = p.sets[usize(p.code[pc] >> 8)]
+        if top >= RUN {
+            // One character less, and where only one may follow, back to a place that has it.
+            let least: usize = usize(m[size - 3])
+            var at: usize = usize(value)
+            for at > least {
+                at -= 1
+                if set.points && at > least && splits_pair(s, at) {
+                    at -= 1
+                }
+                if unit == NO_UNIT || (at < s.len() && u32.wrap(s[at]) == unit) {
+                    if at > least {
+                        m[size - 2] = i32(at)
+                    } else {
+                        m->keep_first(size - 3)
+                    }
+                    return Resume{ pc: pc + 4, pos: at, found: true }
+                }
+            }
+            m->keep_first(size - 3)
+            continue
+        }
+        // One character more.
+        var left: i32 = m[size - 3]
+        var at: usize = usize(value)
+        for left > 0 {
+            let step: usize = step_in(p, set, s, at)
+            if step == 0 {
+                left = 0
+                break
+            }
+            at += step
+            left -= 1
+            if unit == NO_UNIT || (at < s.len() && u32.wrap(s[at]) == unit) {
+                if left > 0 {
+                    m[size - 2] = i32(at)
+                    m[size - 3] = left
+                } else {
+                    m->keep_first(size - 3)
+                }
+                return Resume{ pc: pc + 4, pos: at, found: true }
+            }
+        }
+        m->keep_first(size - 3)
+    }
+    return Resume{ pc: 0, pos: 0, found: false }
+}
+
+// Tries the pattern from its instruction `from` on, at `place`.
+fn attempt<T: std::Integer>(
+    p: Program,
+    s: []T,
+    from: usize,
+    place: usize,
+    run: usize,
+    patience: u32,
+    m: mut List<i32>,
+) Attempt {
+    let code: []u32 = p.code
+    let base: usize = usize(p.registers)
+    var pc: usize = from
+    var pos: usize = place
+    var run_end: usize = run
+    var turns: u32 = patience
+    for {
+        let word: u32 = code[pc]
+        let argument: usize = usize(word >> 8)
+        var fails: bool = false
+        match u8(word & 0xFF) {
+            OP_CHAR => {
+                if pos < s.len() && u32.wrap(s[pos]) == u32(argument) {
+                    pos += 1
+                    pc += 1
+                } else {
+                    fails = true
+                }
+            }
+            OP_CHAR2 => {
+                if (
+                    pos < s.len()
+                    && (u32.wrap(s[pos]) == u32(argument) || u32.wrap(s[pos]) == code[pc + 1])
+                ) {
+                    pos += 1
+                    pc += 2
+                } else {
+                    fails = true
+                }
+            }
+            OP_SET => {
+                let step: usize = step_in(p, p.sets[argument], s, pos)
+                pos += step
+                pc += 1
+                fails = step == 0
+            }
+            OP_STRING => {
+                if s.len() - pos < argument {
+                    fails = true
+                } else {
+                    var i: usize = 0
+                    for i < argument {
+                        let unit: u32 = (code[pc + 1 + i / 2] >> (u32(i % 2) * 16)) & 0xFFFF
+                        if u32.wrap(s[pos + i]) != unit {
+                            fails = true
+                            break
+                        }
+                        i += 1
+                    }
+                    pos += argument
+                    pc += 1 + (argument + 1) / 2
+                }
+            }
+            OP_ASSERT => {
+                fails = !holds(s, pos, u8(argument))
+                pc += 1
+            }
+            OP_SPLIT => {
+                m->push(i32(pos))
+                m->push(i32(argument))
+                pc += 1
+            }
+            OP_SPLIT_JUMP => {
+                m->push(i32(pos))
+                m->push(i32(pc + 1))
+                pc = argument
+            }
+            OP_JUMP => pc = argument
+            OP_SAVE => {
+                save(mut m, argument, i32(pos))
+                pc += 1
+            }
+            OP_PEEK => {
+                let set: SetTable = p.sets[argument]
+                let fits: bool
+                if pos >= s.len() {
+                    fits = set.end
+                } else {
+                    let c: u32 = u32.wrap(s[pos])
+                    if c < 256 {
+                        fits = ((p.bits[usize(set.bits + (c >> 5))] >> (c & 31)) & 1) == 1
+                    } else {
+                        fits = set.high != 0
+                    }
+                }
+                if fits {
+                    pc += 2
+                } else {
+                    pc = usize(code[pc + 1])
+                }
+            }
+            OP_RUN => {
+                let least: usize = usize(code[pc + 1])
+                let end: usize = run_forward(p, p.sets[argument], s, pos, usize(code[pc + 2]))
+                run_end = end
+                if least > 0 && !has_taken(p.sets[argument], s, pos, end, least) {
+                    fails = true
+                }
+                pos = end
+                pc += 3
+            }
+            OP_RUN_GREEDY => {
+                let set: SetTable = p.sets[argument]
+                let least: usize = usize(code[pc + 1])
+                let end: usize = run_forward(p, set, s, pos, usize(code[pc + 2]))
+                if least > 0 && !has_taken(set, s, pos, end, least) {
+                    fails = true
+                } else {
+                    let floor: usize = after_characters(set, s, pos, least)
+                    if end > floor {
+                        m->push(i32(floor))
+                        m->push(i32(end))
+                        m->push(RUN | i32(pc))
+                    }
+                    pos = end
+                    pc += 4
+                }
+            }
+            OP_RUN_LAZY => {
+                let set: SetTable = p.sets[argument]
+                let least: usize = usize(code[pc + 1])
+                let end: usize = run_forward(p, set, s, pos, least)
+                if least > 0 && !has_taken(set, s, pos, end, least) {
+                    fails = true
+                } else {
+                    let most: u32 = code[pc + 2]
+                    let left: u32
+                    if most != NO_LIMIT {
+                        left = most - u32(least)
+                    } else {
+                        left = NO_LIMIT
+                    }
+                    m->push(i32(left))
+                    m->push(i32(end))
+                    m->push(LAZY | i32(pc))
+                    pos = end
+                    pc += 4
+                }
+            }
+            OP_RESET => {
+                for register in argument..<usize(code[pc + 1]) {
+                    if m[register] != -1 {
+                        save(mut m, register, -1)
+                    }
+                }
+                pc += 2
+            }
+            OP_ZERO => {
+                save(mut m, argument, 0)
+                pc += 1
+            }
+            OP_LOOP => {
+                let count: u32 = u32(m[argument])
+                let end: u32 = code[pc + 3]
+                if count < code[pc + 1] {
+                    pc += 4
+                } else if count >= code[pc + 2] {
+                    pc = usize(end & 0x7FFFFFFF)
+                } else if end < 0x80000000 {
+                    m->push(i32(pos))
+                    m->push(i32(end))
+                    pc += 4
+                } else {
+                    m->push(i32(pos))
+                    m->push(i32(pc + 4))
+                    pc = usize(end & 0x7FFFFFFF)
+                }
+            }
+            OP_COUNT => {
+                save(mut m, argument, m[argument] + 1)
+                pc = usize(code[pc + 1])
+            }
+            OP_MARK => {
+                save(mut m, argument, i32(pos))
+                pc += 1
+            }
+            OP_ADVANCED => {
+                fails = m[argument] == i32(pos)
+                pc += 1
+            }
+            OP_ADVANCED_PAST => {
+                fails = m[argument] == i32(pos) && m[usize(code[pc + 1])] >= i32(code[pc + 2])
+                pc += 3
+            }
+            OP_LOOK => {
+                save(mut m, argument, i32(pos))
+                save(mut m, argument + 1, i32(m.len() + 2))
+                pc += 1
+            }
+            OP_LOOK_NOT => {
+                save(mut m, argument, i32(pos))
+                save(mut m, argument + 1, i32(m.len() + 2))
+                m->push(i32(pos))
+                m->push(i32(code[pc + 1]))
+                pc += 2
+            }
+            OP_LOOK_DONE => {
+                pos = usize(m[argument])
+                drop_choices(mut m, usize(m[argument + 1]))
+                pc += 1
+            }
+            OP_LOOK_FAIL => {
+                unwind(mut m, usize(m[argument + 1]))
+                fails = true
+            }
+            OP_BACK => {
+                let groups: usize = usize(code[pc + 1])
+                for k in 0..<groups {
+                    let group: usize = usize(code[pc + 2 + k])
+                    if m[group * 2] < 0 || m[group * 2 + 1] < 0 {
+                        continue
+                    }
+                    let to: ?usize = match_back(
+                        s,
+                        usize(m[group * 2]),
+                        usize(m[group * 2 + 1]),
+                        pos,
+                        u32(argument),
+                    )
+                    if to == null {
+                        fails = true
+                    } else {
+                        pos = to
+                    }
+                    break
+                }
+                pc += 2 + groups
+            }
+            OP_STEP_BACK => {
+                if pos == 0 {
+                    fails = true
+                } else {
+                    pos -= 1
+                    if p.wide && splits_pair(s, pos) {
+                        pos -= 1
+                    }
+                }
+                pc += 1
+            }
+            _ => {
+                m[1] = i32(pos)
+                return Attempt{
+                    matched: true,
+                    run_end: run_end,
+                    gave_up: false,
+                    patience: turns,
+                    ..
+                }
+            }
+        }
+        if fails {
+            if turns == 0 {
+                return Attempt{
+                    matched: false,
+                    run_end: run_end,
+                    gave_up: false,
+                    patience: 0,
+                    paused: true,
+                }
+            }
+            turns -= 1
+            let next: Resume = go_back(p, s, base, mut m)
+            if !next.found {
+                return Attempt{
+                    matched: false,
+                    run_end: run_end,
+                    gave_up: false,
+                    patience: turns,
+                    ..
+                }
+            }
+            // A long way back is as good as many short ones.
+            if pos > next.pos + 64 {
+                turns -= math::min(turns, u32((pos - next.pos) / 64))
+            }
+            pc = next.pc
+            pos = next.pos
+            if m.len() > MOST_STACK {
+                return Attempt{
+                    matched: false,
+                    run_end: run_end,
+                    gave_up: true,
+                    patience: turns,
+                    ..
+                }
+            }
+        }
+    }
+}
+
+// Where `count` characters after `pos` end; the run is known to have them.
+fn after_characters<T: std::Integer>(set: SetTable, s: []T, pos: usize, count: usize) usize {
+    if !set.points {
+        return pos + count
+    }
+    var at: usize = pos
+    for _ in 0..<count {
+        at += 1
+        if splits_pair(s, at) {
+            at += 1
+        }
+    }
+    return at
+}
+
+// True when the run from `pos` to `end` has at least `least` characters.
+fn has_taken<T: std::Integer>(set: SetTable, s: []T, pos: usize, end: usize, least: usize) bool {
+    if !set.points {
+        return end - pos >= least
+    }
+    var at: usize = pos
+    var count: usize = 0
+    for at < end && count < least {
+        at += 1
+        if splits_pair(s, at) && at < end {
+            at += 1
+        }
+        count += 1
+    }
+    return count >= least
+}

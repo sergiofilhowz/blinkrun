@@ -1,0 +1,68 @@
+// `preview ROOT [--port N] [--base /app/] [--proxy /api=http://localhost:5201]...`: serves a built
+// app as `vite preview` does.
+
+import net::headers
+import net::site
+import net::url
+import std
+import std::net
+import std::stderr
+import std::stdout
+
+fn main(args: []String, io: std::Io) u8!std::IoError {
+    var root = ""
+    var port = "4173"
+    var base = "/"
+    var rules = List<site::Rule>.new()
+    var at: usize = 1
+    for at < args.len() {
+        let value: String
+        if at + 1 < args.len() {
+            value = args[at + 1].clone()
+        } else {
+            value = ""
+        }
+        match args[at] {
+            "--port" => port = own value
+            "--base" => base = own value
+            "--proxy" => {
+                let cut: ?std::Cut = value.cut("=")
+                if cut == null {
+                    stderr::print("--proxy takes /prefix=http://host:port\n", io)
+                    return 2
+                }
+                let target: ?url::Url = url::Url.parse(cut.after, null)
+                if target == null {
+                    stderr::print("not a URL: ${cut.after}\n", io)
+                    return 2
+                }
+                rules->push(site::Rule{ prefix: cut.before.clone(), target: target.clone(), .. })
+            }
+            _ => {
+                root = args[at].clone()
+                at += 1
+                continue
+            }
+        }
+        at += 2
+    }
+    if root.len() == 0 {
+        stderr::print(
+            "usage: preview ROOT [--port N] [--base /app/] [--proxy /api=http://host:port]...\n",
+            io,
+        )
+        return 2
+    }
+    let served = site::Site{
+        root: own root,
+        base: own base,
+        rules: own rules,
+        extra: headers::Headers.new(),
+        ..
+    }
+    var listener: net::Listener = try net::Listener.open("127.0.0.1:${port}", io)
+    try stdout::print("http://localhost:${listener.port()}${served.base}\n", io)
+    let stop = std::Stop.on([std::Signal.Interrupt, std::Signal.Terminate], io)
+    served.serve(mut listener, stop, io)
+    return 0
+}

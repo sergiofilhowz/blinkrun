@@ -1,0 +1,148 @@
+// Paths that gfx has no need of, and the length of a path.
+
+import gfx::raster
+import std::math
+
+// A quarter of a circle as a conic curve.
+const QUARTER: f32 = 0.707_106_77
+
+// A round box from the end of its top left corner on, clockwise: dashes begin there.
+fn round_from_top(r: raster::RoundRect) raster::Path {
+    var p = raster::Path.new()
+    let b: raster::Rect = r.rect
+    p->move_to(b.left + r.x[0], b.top)
+    p->line_to(b.right - r.x[1], b.top)
+    p->conic_to(b.right, b.top, b.right, b.top + r.y[1], QUARTER)
+    p->line_to(b.right, b.bottom - r.y[2])
+    p->conic_to(b.right, b.bottom, b.right - r.x[2], b.bottom, QUARTER)
+    p->line_to(b.left + r.x[3], b.bottom)
+    p->conic_to(b.left, b.bottom, b.left, b.bottom - r.y[3], QUARTER)
+    p->line_to(b.left, b.top + r.y[0])
+    p->conic_to(b.left, b.top, b.left + r.x[0], b.top, QUARTER)
+    p->close()
+    return p
+}
+
+// How far a curve may be from the line that stands for it.
+const SLACK: f32 = 0.5
+
+// The length as Skia measures it: curves count as short lines, each no further than `SLACK` off.
+// Dashes are spread over this length, not the true one.
+fn path_length(p: raster::Path) f32 {
+    var sum: f32 = 0.0
+    var last: raster::Point = point(0.0, 0.0)
+    var start: raster::Point = last
+    var at: usize = 0
+    var weight: usize = 0
+    for verb in p.verbs {
+        match verb {
+            raster::Verb.Move => {
+                last = p.points[at]
+                start = last
+                at += 1
+            }
+            raster::Verb.Line => {
+                sum += distance(p.points[at].x - last.x, p.points[at].y - last.y)
+                last = p.points[at]
+                at += 1
+            }
+            raster::Verb.Close => {
+                sum += distance(start.x - last.x, start.y - last.y)
+                last = start
+            }
+            _ => {
+                let count: usize = verb_points(verb)
+                let w: f32
+                if verb == raster::Verb.Conic {
+                    w = p.weights[weight]
+                    weight += 1
+                } else {
+                    w = 1.0
+                }
+                let rest: []raster::Point = p.points[at..<(at + count)]
+                let end: raster::Point = rest[count - 1]
+                sum += curve_length(last, rest, w, last, end, 0.0, 1.0)
+                last = end
+                at += count
+            }
+        }
+    }
+    return sum
+}
+
+fn curve_length(
+    from: raster::Point,
+    rest: []raster::Point,
+    weight: f32,
+    a: raster::Point,
+    b: raster::Point,
+    t: f32,
+    u: f32,
+) f32 {
+    let half: f32 = (t + u) / 2.0
+    let middle: raster::Point = curve_at(from, rest, weight, half)
+    // Skia counts in 1/2^30 and stops at 1/2^20.
+    if u - t > 0.000_001 && is_bent(from, rest, weight, a, b, t, u) {
+        return (
+            curve_length(from, rest, weight, a, middle, t, half)
+            + curve_length(from, rest, weight, middle, b, half, u)
+        )
+    }
+    return distance(b.x - a.x, b.y - a.y)
+}
+
+fn is_bent(
+    from: raster::Point,
+    rest: []raster::Point,
+    weight: f32,
+    a: raster::Point,
+    b: raster::Point,
+    t: f32,
+    u: f32,
+) bool {
+    if rest.len() != 3 {
+        return is_off(a, b, 0.5, curve_at(from, rest, weight, (t + u) / 2.0))
+    }
+    // At a third and two thirds, where a straight cubic curve has its points.
+    return (
+        is_off(a, b, 1.0 / 3.0, curve_at(from, rest, weight, t + (u - t) / 3.0))
+        || is_off(a, b, 2.0 / 3.0, curve_at(from, rest, weight, t + (u - t) * 2.0 / 3.0))
+    )
+}
+
+fn is_off(a: raster::Point, b: raster::Point, t: f32, p: raster::Point) bool {
+    let dx: f32 = math::abs(a.x + (b.x - a.x) * t - p.x)
+    let dy: f32 = math::abs(a.y + (b.y - a.y) * t - p.y)
+    return math::max(dx, dy) > SLACK
+}
+
+fn verb_points(verb: raster::Verb) usize {
+    match verb {
+        raster::Verb.Move, raster::Verb.Line => return 1
+        raster::Verb.Quad, raster::Verb.Conic => return 2
+        raster::Verb.Cubic => return 3
+        raster::Verb.Close => return 0
+    }
+}
+
+fn curve_at(from: raster::Point, rest: []raster::Point, weight: f32, t: f32) raster::Point {
+    let u: f32 = 1.0 - t
+    if rest.len() == 3 {
+        let a: f32 = u * u * u
+        let b: f32 = 3.0 * u * u * t
+        let c: f32 = 3.0 * u * t * t
+        let d: f32 = t * t * t
+        return point(
+            a * from.x + b * rest[0].x + c * rest[1].x + d * rest[2].x,
+            a * from.y + b * rest[0].y + c * rest[1].y + d * rest[2].y,
+        )
+    }
+    let a: f32 = u * u
+    let b: f32 = 2.0 * u * t * weight
+    let c: f32 = t * t
+    let all: f32 = a + b + c
+    return point(
+        (a * from.x + b * rest[0].x + c * rest[1].x) / all,
+        (a * from.y + b * rest[0].y + c * rest[1].y) / all,
+    )
+}

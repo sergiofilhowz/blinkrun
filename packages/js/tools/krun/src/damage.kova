@@ -1,0 +1,128 @@
+import jsvm
+import jsvm::syntax
+import jslib
+import std
+import std::ptr
+import std::stdout
+
+// Damaged code: every round changes an image of a script here and there, and what `Code.from_bytes`
+// doesn't refuse runs, in a realm of its own. Nothing may crash.
+
+struct Dice {
+    state: u64,
+}
+
+// A number below `n`.
+fn (d: mut Dice)->roll(n: usize) usize {
+    d.state ^= d.state << 13
+    d.state ^= d.state >> 7
+    d.state ^= d.state << 17
+    return usize(d.state % u64(n))
+}
+
+// Changes something in the words of an image, mostly in its code: `count` words from `from` on.
+fn (d: mut Dice)->damage(w: mut List<u64>, from: usize, count: usize) {
+    let at: usize
+    match d->roll(16) {
+        0 => at = d->roll(syntax::IMAGE_HEAD)
+        1, 2, 3 => at = d->roll(w.len())
+        _ => at = from + d->roll(count)
+    }
+    match d->roll(6) {
+        0 => w[at] ^= 1 << u64(d->roll(64))
+        1 => w[at] = (w[at] & ~0xFF) | u64(d->roll(176))
+        2 => {
+            // Another register, most often one that the function has.
+            let shift = u64(1 + d->roll(3)) * 16
+            w[at] = (w[at] & ~(0xFFFF << shift)) | (u64(d->roll(20)) << shift)
+        }
+        3 => {
+            let other: u64 = w[from + d->roll(count)]
+            w[at] = other
+        }
+        4 => {
+            let shift = u64(d->roll(2)) * 32
+            w[at] = w[at] +% ((u64(d->roll(9)) -% 4) << shift)
+        }
+        _ => w->swap(at, from + d->roll(count))
+    }
+}
+
+// What `Code.to_bytes` writes: the words and their sum.
+fn bytes_of(words: []u64) List<u8> {
+    var out = List<u8>.new()
+    var a: u64 = 0x9E37_79B9_7F4A_7C15
+    for w in words {
+        out->append(u64.to_little_endian(w))
+        a = (a ^ w) *% 0x0000_0100_0000_01B3
+        a ^= a >> 29
+    }
+    out->append(u64.to_little_endian(a))
+    return out
+}
+
+// The rounds `from..<to`; each depends on its number only. The number is written before it runs, so
+// that the last one is known when something does crash.
+fn damage_code(code: jsvm::Code, from: u64, to: u64, io: std::Io) !std::IoError {
+    var fine = List<u64>.new()
+    for i in 0..<(code.size() / 8) {
+        fine->push(ptr::read(ptr::add(code.words(), i)))
+    }
+    let first = usize(fine[syntax::IMAGE_CODE] & 0xFFFF_FFFF)
+    let count = usize(fine[syntax::IMAGE_CODE] >> 32)
+    var accepted: u32 = 0
+    for n in from..<to {
+        var d = Dice{ state: (n + 1) *% 0x9E37_79B9_7F4A_7C15 }
+        var w: List<u64> = fine.clone()
+        for _ in 0..=d->roll(3) {
+            d->damage(mut w, first, count)
+        }
+        let read: ?jsvm::Code = jsvm::Code.from_bytes(bytes_of(w))
+        if read != null {
+            accepted += 1
+            try stdout::print("${n}\n", io)
+            run_damaged(read)
+        }
+    }
+    try stdout::print("${accepted} of ${to - from} ran\n", io)
+}
+
+fn run_damaged(code: jsvm::Code) {
+    var h = RunHost{
+        out: List<String>.new(),
+        seed: 42,
+        later: List<jsvm::Value>.new(),
+        within: 0,
+        patience: 200,
+        limit: 0.0,
+    }
+    var vm: jsvm::Vm = jslib::template().clone()
+    add_natives(mut vm)
+    var failed: ?jsvm::Thrown = null
+    if code.is_module() {
+        let m: u32 = vm->add_module(code, "damaged.js")
+        let r: jsvm::Value!jsvm::Thrown = vm->evaluate_module(mut h, m)
+        failed = r.error
+    } else {
+        let r: jsvm::Value!jsvm::Thrown = vm->run_script(mut h, code)
+        failed = r.error
+    }
+    var tasks: usize = 0
+    for failed != jsvm::Thrown.Terminated {
+        if failed == jsvm::Thrown.Exception {
+            // Its text and its trace come from the image, too.
+            let e: jsvm::Value = vm->take_exception()
+            vm->inspect(mut h, e)
+        }
+        let jobs: !jsvm::Thrown = vm->run_jobs(mut h)
+        if jobs.error != null || tasks == h.later.len() {
+            break
+        }
+        vm->collect(mut h)
+        let f: jsvm::Value = h.later[tasks]
+        tasks += 1
+        let r: jsvm::Value!jsvm::Thrown = vm->call(mut h, f, jsvm::UNDEFINED, [])
+        failed = r.error
+    }
+    vm->collect(mut h)
+}

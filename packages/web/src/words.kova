@@ -1,0 +1,246 @@
+import std::math
+import text::segment
+import text::unicode
+import text::utf16
+
+// Moves by words, as Chromium on Linux makes them: forward to the end of a word, backward to its
+// beginning; a run of signs counts as a word of its own where nothing is written against it. Lines
+// of a block count as one text with line feeds.
+
+// The lines of a block as one text.
+struct BlockText {
+    units: List<u16>,
+    lines: List<Passage>,
+    // Where each line begins in `units`.
+    starts: List<usize>,
+}
+
+fn is_word_part(units: []u16, at: usize) bool {
+    let unit: u32 = segment::unit_at(units, at).code_point
+    return unicode::is_alphabetic(unit) || unicode::is_letter(unit) || unicode::is_digit(unit)
+}
+
+// Neither a letter nor a space: signs, things, emoji. `_` belongs to words.
+fn is_sign(units: []u16, at: usize) bool {
+    let unit: u32 = segment::unit_at(units, at).code_point
+    return unit != 0x5F && !is_word_part(units, at) && !unicode::is_white_space(unit)
+}
+
+// A space beside which no word ends or begins; a line feed is not one.
+fn is_gap(units: []u16, at: usize) bool {
+    let unit: u32 = segment::unit_at(units, at).code_point
+    return unit != 0x0A && unicode::is_white_space(unit)
+}
+
+// Where the next word ends, null when there is none after `from`. `enters` is true where the search
+// came from the block before.
+fn next_word_end(units: []u16, from: usize, enters: bool) ?usize {
+    if from >= units.len() {
+        return null
+    }
+    if enters && !is_gap(units, from) {
+        return from
+    }
+    for word in segment::words(units) {
+        let at: usize = word.end
+        if at <= from {
+            continue
+        }
+        if at == units.len() {
+            break
+        }
+        if units[at] == 0x0A {
+            return at
+        }
+        if is_sign(units, at) {
+            if is_word_part(units, at - 1) {
+                return at
+            }
+        } else if !is_gap(units, at - 1) {
+            return at
+        }
+    }
+    if units[units.len() - 1] == 0x0A {
+        return null
+    }
+    return units.len()
+}
+
+fn previous_word_start(units: []u16, from: usize, enters: bool) ?usize {
+    if from == 0 {
+        return null
+    }
+    if enters && !is_gap(units, from - 1) {
+        return from
+    }
+    var ends = List<usize>.new()
+    ends->push(0)
+    for word in segment::words(units) {
+        if word.end >= from {
+            break
+        }
+        ends->push(word.end)
+    }
+    var signs: ?usize = null
+    for at in ends.reversed() {
+        if is_sign(units, at) {
+            if at > 0 && is_word_part(units, at - 1) {
+                return at
+            }
+            signs = at
+            continue
+        }
+        if signs != null {
+            return signs
+        }
+        if !is_gap(units, at) {
+            return at
+        }
+    }
+    return 0
+}
+
+fn (it: Passage).has_feed() bool {
+    return it.break_by == PassageBreak.LineBreak || it.break_by == PassageBreak.LineFeed
+}
+
+fn (p: Page).block_text(line: Passage, root: u32) BlockText {
+    var first: Passage = line.clone()
+    for {
+        let before: ?Passage = p.passage_before(first, root)
+        if before == null || !before.has_feed() || p.passage_starts_block(before, first, root) {
+            break
+        }
+        first = before.clone()
+    }
+    var out = BlockText{
+        units: List<u16>.new(),
+        lines: List<Passage>.new(),
+        starts: List<usize>.new(),
+    }
+    var now: Passage = own first
+    for {
+        out.starts->push(out.units.len())
+        out.units->append(p.word_units(now))
+        out.lines->push(now.clone())
+        if !now.has_feed() {
+            return out
+        }
+        out.units->push(0x0A)
+        let next: ?Passage = p.passage_after(now, root)
+        if next == null || p.passage_starts_block(now, next, root) {
+            return out
+        }
+        now = own next
+    }
+}
+
+// A `br` or a line feed at the end of a block has no line after it: what follows is another block.
+fn (p: Page).passage_starts_block(line: Passage, next: Passage, root: u32) bool {
+    let after: ?Position = p.start_after(line, root)
+    return after == null || after != next.start
+}
+
+// The text of a passage, in which something that isn't edited here counts as the word it shows.
+fn (p: Page).word_units(line: Passage) List<u16> {
+    var out: List<u16> = line.units.clone()
+    for piece in line.pieces {
+        if piece.is_thing && !p.is_thing(piece.node) {
+            let shown: String = p.dom.text_content(piece.node)
+            if shown != "" && is_word_part(utf16::from_text(shown), 0) {
+                out[usize(piece.at)] = u16('x')
+            }
+        }
+    }
+    return out
+}
+
+fn (it: BlockText).offset_of(line: Passage, offset: usize) usize {
+    for i, other in it.lines {
+        if other.start == line.start && other.end == line.end {
+            return it.starts[i] + offset
+        }
+    }
+    return offset
+}
+
+fn (p: Page).place_in_block(it: BlockText, offset: usize) Position {
+    for i in (0..<it.lines.len()).reversed() {
+        if offset >= it.starts[i] {
+            // A feed that ends the block has no place after it.
+            let within: usize = math::min(offset - it.starts[i], it.lines[i].units.len())
+            return p.place_within(it.lines[i], u32(within))
+        }
+    }
+    return it.lines[0].start
+}
+
+fn (p: Page).next_word(place: Position, root: u32) ?Position {
+    let line: Passage = p.passage_at(place, root)
+    var block: BlockText = p.block_text(line, root)
+    var at: usize = block.offset_of(line, usize(p.offset_within(line, place)))
+    var enters: bool = false
+    for {
+        let found: ?usize = next_word_end(block.units, at, enters)
+        if found != null {
+            return p.place_in_block(block, found)
+        }
+        let last: Passage = block.lines[block.lines.len() - 1].clone()
+        let next: ?Passage = p.text_after(last, root)
+        if next == null {
+            return p.place_within(last, u32(last.units.len()))
+        }
+        block = p.block_text(next, root)
+        at = 0
+        enters = true
+    }
+}
+
+fn (p: Page).previous_word(place: Position, root: u32) ?Position {
+    let line: Passage = p.passage_at(place, root)
+    var block: BlockText = p.block_text(line, root)
+    var at: usize = block.offset_of(line, usize(p.offset_within(line, place)))
+    var enters: bool = false
+    for {
+        let found: ?usize = previous_word_start(block.units, at, enters)
+        if found != null {
+            return p.before_spaces(p.place_in_block(block, found), root)
+        }
+        var before: ?Passage = p.passage_before(block.lines[0], root)
+        for before != null && before.break_by == PassageBreak.Thing {
+            before = p.passage_before(before, root)
+        }
+        if before == null {
+            return p.place_within(block.lines[0], 0)
+        }
+        block = p.block_text(before, root)
+        at = block.units.len()
+        enters = true
+    }
+}
+
+// The next passage that has a text: things that stand as blocks have no words.
+fn (p: Page).text_after(line: Passage, root: u32) ?Passage {
+    var next: ?Passage = p.passage_after(line, root)
+    for next != null && next.break_by == PassageBreak.Thing {
+        next = p.passage_after(next, root)
+    }
+    return next
+}
+
+// Spaces that don't show stand after the caret that goes back.
+fn (p: Page).before_spaces(place: Position, root: u32) Position {
+    let line: Passage = p.passage_at(place, root)
+    let at: u32 = p.offset_within(line, place)
+    for piece in line.pieces {
+        if (
+            !piece.is_thing
+            && piece.node == place.node
+            && at > piece.at
+            && at <= piece.at + piece.length
+        ) {
+            return Position{ node: place.node, offset: piece.from + at - piece.at }
+        }
+    }
+    return place
+}

@@ -1,0 +1,414 @@
+import std
+
+// Declarations: `property: value` read into the values of longhands.
+
+pub struct Declaration implements std::Equality {
+    // `P_CUSTOM` for a custom property, whose name is in `name`; else the longhand, and `name` is
+    // 0, or `BY_GRID` for the flow and the automatic tracks that `grid` gave: `grid` is written
+    // again only with those.
+    pub property: u16,
+    pub name: u32,
+    pub value: Value,
+    pub important: bool,
+}
+
+const BY_GRID: u32 = 1
+
+fn (d: Declaration).is_of(property: u16, name: u32) bool {
+    return d.property == property && (property != P_CUSTOM || d.name == name)
+}
+
+fn is_wide_keyword(id: u16) bool {
+    match id {
+        KW_INITIAL, KW_INHERIT, KW_UNSET, KW_REVERT, KW_REVERT_LAYER => return true
+        _ => return false
+    }
+}
+
+// Whether the value at hand has a function in it that is replaced before parsing, null when one is
+// written wrongly. Leaves the reader where it was.
+fn (r: mut Reader)->has_substitution() ?bool {
+    let start: usize = r.s.start
+    var found = false
+    for !r.s.at_end() {
+        if r.s.kind == Token.Function {
+            match find_keyword(r.s.name()) {
+                KW_VAR => {
+                    r.s->next()
+                    if (
+                        r.s.kind != Token.Ident
+                        || !r.s.name().starts_with("--")
+                        || r.s.name().len() < 3
+                    ) {
+                        return null
+                    }
+                    r.s->next()
+                    if r.s.kind != Token.Comma && r.s.kind != Token.CloseParen && !r.s.at_end() {
+                        return null
+                    }
+                    found = true
+                    continue
+                }
+                KW_ENV, KW_ATTR => {
+                    r.s->next()
+                    if r.s.kind != Token.Ident {
+                        return null
+                    }
+                    found = true
+                    continue
+                }
+                KW_IF => found = true
+                _ => {}
+            }
+        }
+        r.s->next()
+    }
+    r->back_to(start)
+    return found
+}
+
+// What a text says as the value of a custom property: all of it but the spaces and comments around
+// it. Null when it can't be one: for a bracket that nothing opened, a `;` or `!` outside of
+// brackets, an address or a string that is broken, or a `var()` that isn't one.
+fn custom_text(given: String) ?String {
+    return text_kept(given, true)
+}
+
+// The same for the value of any property that is kept as it is written: where it isn't a custom
+// one, a `{ … }` has to be all there is.
+fn text_kept(given: String, custom: bool) ?String {
+    let text: String = given.trim()
+    var careful = false
+    for b in text.bytes() {
+        match b {
+            '(', ')', '[', ']', '{', '}', '!', ';', '"', '\'', '/', '\\' => {
+                careful = true
+                break
+            }
+            _ => {}
+        }
+    }
+    if !careful {
+        return text.clone()
+    }
+    // With the space around it: a line's end breaks a string.
+    var r: Reader = Reader.new(given, false)
+    let from: usize = r.s.start
+    var to: usize = from
+    var last: Token = Token.End
+    var open = List<Token>.new()
+    // How many brackets are open right in the innermost `var()` or its like, 0 outside: a value
+    // like the whole stands there.
+    var around: usize = 0
+    var pieces: usize = 0
+    var blocks: usize = 0
+    for !r.s.at_end() {
+        to = r.s.stop
+        last = r.s.kind
+        if open.len() == 0 {
+            // As Chromium counts: the space between two is one, and a `var()` is none.
+            pieces += usize(r.s.spaced) + 1
+            blocks += usize(r.s.kind == Token.OpenCurly)
+        }
+        match r.s.kind {
+            Token.BadText, Token.BadUrl => return null
+            Token.OpenParen => open->push(Token.CloseParen)
+            Token.Function => {
+                open->push(Token.CloseParen)
+                match find_keyword(r.s.name()) {
+                    KW_VAR, KW_ENV, KW_ATTR => {
+                        around = open.len()
+                        pieces -= usize(around == 1)
+                    }
+                    _ => {}
+                }
+            }
+            Token.OpenSquare => open->push(Token.CloseSquare)
+            Token.OpenCurly => open->push(Token.CloseCurly)
+            Token.CloseParen, Token.CloseSquare, Token.CloseCurly => {
+                if open.len() == 0 || open[open.len() - 1] != r.s.kind {
+                    return null
+                }
+                if open.len() == around {
+                    around = 0
+                }
+                open->pop()
+            }
+            Token.Semicolon => {
+                if open.len() == around {
+                    return null
+                }
+            }
+            Token.Delim => {
+                if open.len() == around && r.s.is_mark('!') {
+                    return null
+                }
+            }
+            _ => {}
+        }
+        r.s->next()
+    }
+    if !custom && blocks > 0 && pieces > 1 {
+        return null
+    }
+    if may_substitute(given, 0, given.len()) {
+        r->back_to(0)
+        if r->has_substitution() == null {
+            return null
+        }
+    }
+    let whole: String = given[from..<to].trim_end()
+    if !whole.ends_with("\\") {
+        return given[from..<to].clone()
+    }
+    // The text ends in the middle of an escape.
+    let before: String = whole[..<(whole.len() - 1)]
+    match last {
+        Token.Text => return "${before}\""
+        Token.Url => return "${before}\u{FFFD})"
+        _ => return "${before}\u{FFFD}"
+    }
+}
+
+// Whether a text has `var()` or its like in it.
+fn has_functions_in(text: String) bool {
+    if !may_substitute(text, 0, text.len()) {
+        return false
+    }
+    var r: Reader = Reader.new(text, false)
+    return r->has_substitution() ?? false
+}
+
+// Whether any byte of a text could start such a function: a quick test before the exact one.
+fn may_substitute(text: String, from: usize, to: usize) bool {
+    var at: usize = from
+    for at < to {
+        if text[at] == '(' && at >= from + 2 {
+            match text[at - 1] | 0x20 {
+                'r', 'v', 'f' => return true
+                _ => {}
+            }
+        }
+        at += 1
+    }
+    return false
+}
+
+// Reads the value the scanner stands at, up to its limit, and adds the declarations it stands for.
+// False when it isn't valid: nothing is added then.
+fn (r: mut Reader)->declaration(
+    t: mut StyleTables,
+    property: u16,
+    important: bool,
+    out: mut List<Declaration>,
+) bool {
+    let id: u16 = r.word()
+    if is_wide_keyword(id) {
+        let start: usize = r.s.start
+        r.s->next()
+        if r.s.at_end() {
+            add_to_all(mut out, property, Value.Keyword{ id: id }, important)
+            return true
+        }
+        r->back_to(start)
+    }
+    let substitutes: ?bool
+    if may_substitute(r.s.text, r.s.start, r.s.limit) {
+        substitutes = r->has_substitution()
+    } else {
+        substitutes = false
+    }
+    if substitutes == null {
+        return false
+    }
+    if substitutes {
+        let kept: ?String = text_kept(r.s.text[r.s.start..<r.s.limit], false)
+        if kept == null {
+            return false
+        }
+        let text: u32 = t->text(kept)
+        if !is_shorthand(property) {
+            out->push(plain(property, Value.Raw{ id: text }, important))
+            return true
+        }
+        add_to_all(mut out, property, Value.Part{ shorthand: property, id: text }, important)
+        return true
+    }
+    if property == P_FONT && !r.resolves && is_system_font(id) {
+        // Its longhands say nothing until the system's font is known.
+        r.s->next()
+        if !r.s.at_end() {
+            return false
+        }
+        let text: u32 = t->text(KEYWORD_TEXTS[usize(id)])
+        add_to_all(mut out, property, Value.Part{ shorthand: property, id: text }, important)
+        return true
+    }
+    let from: usize = r.s.start
+    if !is_shorthand(property) {
+        let v: ?Value = r->longhand(mut t, property)
+        if v == null || !r.s.at_end() {
+            return false
+        }
+        out->push(plain(property, v, important))
+        return true
+    }
+    var values: List<Value> = List<Value>.new()
+    if !r->shorthand(mut t, property, mut values) || !r.s.at_end() {
+        return false
+    }
+    let i = usize(property - LONGHANDS - 1)
+    let first = usize(SHORTHAND_START[i])
+    let start: usize = out.len()
+    for j, v in values {
+        out->push(plain(SHORTHAND_LONGHANDS[first + j], v, important))
+    }
+    if property == P_GRID {
+        for at in (start + 3)..<out.len() {
+            out[at].name = BY_GRID
+        }
+    }
+    let order: List<u8> = r.written_order(property, from)
+    if order.len() > 0 {
+        let given: List<Declaration> = List<Declaration>.from(out[start..])
+        for j, place in order {
+            out[start + j] = given[usize(place)]
+        }
+    }
+    return true
+}
+
+// The order in which a shorthand's longhands are listed after it was read, for the ones where it
+// isn't their usual one.
+fn (r: Reader).written_order(property: u16, from: usize) List<u8> {
+    match property {
+        P_BORDER => return List<u8>.from(BORDER_ORDER)
+        P_BORDER_BLOCK, P_BORDER_INLINE => return List<u8>.from(BORDER_AXIS_ORDER)
+        P_FONT => return List<u8>.from(FONT_ORDER)
+        P_FONT_VARIANT => {
+            let given: String = r.s.text[from..<r.s.limit].trim()
+            if same_ignoring_case(given, "none") || same_ignoring_case(given, "normal") {
+                return List<u8>.from(VARIANT_WORD_ORDER)
+            }
+            return List<u8>.from(VARIANT_ORDER)
+        }
+        P_TRANSITION => return List<u8>.from(TRANSITION_ORDER)
+        P_GRID => {
+            if r.s.text[from..<r.s.limit].contains("auto-flow") {
+                return List<u8>.from(GRID_FLOW_ORDER)
+            }
+            return List<u8>.from(GRID_ORDER)
+        }
+        _ => {}
+    }
+    return List<u8>.new()
+}
+
+const BORDER_ORDER: [17]u8 = [2, 5, 8, 11, 1, 4, 7, 10, 0, 3, 6, 9, 12, 13, 14, 15, 16]
+const BORDER_AXIS_ORDER: [6]u8 = [2, 5, 1, 4, 0, 3]
+const FONT_ORDER: [19]u8 = [0, 2, 1, 3, 4, 5, 14, 18, 15, 13, 16, 17, 6, 7, 8, 9, 10, 11, 12]
+const VARIANT_WORD_ORDER: [7]u8 = [0, 1, 3, 4, 2, 5, 6]
+const VARIANT_ORDER: [7]u8 = [0, 3, 4, 1, 2, 5, 6]
+const TRANSITION_ORDER: [5]u8 = [4, 1, 2, 3, 0]
+const GRID_ORDER: [6]u8 = [0, 1, 2, 3, 5, 4]
+const GRID_FLOW_ORDER: [6]u8 = [1, 0, 2, 3, 5, 4]
+
+fn plain(property: u16, v: Value, important: bool) Declaration {
+    return Declaration{ property: property, name: 0, value: v, important: important }
+}
+
+fn add_to_all(out: mut List<Declaration>, property: u16, v: Value, important: bool) {
+    if !is_shorthand(property) {
+        out->push(plain(property, v, important))
+        return
+    }
+    let i = usize(property - LONGHANDS - 1)
+    let first = usize(SHORTHAND_START[i])
+    for j in first..<(first + usize(SHORTHAND_COUNT[i])) {
+        out->push(plain(SHORTHAND_LONGHANDS[j], v, important))
+    }
+}
+
+fn is_system_font(id: u16) bool {
+    match id {
+        KW_CAPTION,
+        KW_ICON,
+        KW_MENU,
+        KW_MESSAGE_BOX,
+        KW_SMALL_CAPTION,
+        KW_STATUS_BAR,
+        KW_WEBKIT_CONTROL,
+        KW_WEBKIT_MINI_CONTROL,
+        KW_WEBKIT_SMALL_CONTROL => return true
+        _ => return false
+    }
+}
+
+// Reads one property's value from a text of its own, as `style.setProperty` does.
+pub fn (t: mut StyleTables)->read_property(
+    name: String,
+    value: String,
+    important: bool,
+    quirks: bool,
+    out: mut List<Declaration>,
+) bool {
+    if name.starts_with("--") {
+        return t->read_custom(name, value, important, mut out)
+    }
+    let property: u16 = find_property(name)
+    if property == 0 {
+        return false
+    }
+    var r: Reader = Reader.new(value, quirks)
+    if r.s.at_end() {
+        return false
+    }
+    return r->declaration(mut t, property, important, mut out)
+}
+
+fn (t: mut StyleTables)->read_custom(
+    name: String,
+    value: String,
+    important: bool,
+    out: mut List<Declaration>,
+) bool {
+    let text: ?String = custom_text(value)
+    if text == null || name.len() < 3 {
+        return false
+    }
+    let v: Value
+    let id: u16 = find_keyword(text)
+    if is_wide_keyword(id) {
+        v = Value.Keyword{ id: id }
+    } else {
+        v = Value.Raw{ id: t->value_text_id(text) }
+    }
+    out->push(
+        Declaration{ property: P_CUSTOM, name: t->text(name), value: v, important: important },
+    )
+    return true
+}
+
+// How a property's value reads back after it was set in a `style`, null when it isn't valid.
+pub fn (t: mut StyleTables)->specified_text(name: String, value: String) ?String {
+    var out = List<Declaration>.new()
+    if !t->read_property(name, value, false, false, mut out) {
+        return null
+    }
+    let property: u16 = find_property(name)
+    if out.len() == 1 || property == 0 {
+        return t.value_text(out[0].value)
+    }
+    if !is_shorthand(property) {
+        return t.value_text(out[0].value)
+    }
+    var values = List<Value>.new()
+    for longhand in longhands_of(property) {
+        for one in out {
+            if one.property == longhand {
+                values->push(one.value)
+            }
+        }
+    }
+    return t.shorthand_text(property, values)
+}

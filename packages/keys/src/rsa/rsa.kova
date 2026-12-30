@@ -1,0 +1,351 @@
+// RSA with the paddings of PKCS#1.
+
+import keys::hash
+import keys::number
+import std
+
+pub enum RsaError implements std::Error, std::Equality {
+    // The message is too long for the key.
+    TooLong,
+    // What was decrypted doesn't have the padding asked for.
+    BadPadding,
+}
+
+// All numbers big-endian without zeros before them. A public key has `n` and `e` only.
+pub struct Key implements std::Equality {
+    pub n: List<u8> = List<u8>.new(),
+    pub e: List<u8> = List<u8>.new(),
+    pub d: List<u8> = List<u8>.new(),
+    pub p: List<u8> = List<u8>.new(),
+    pub q: List<u8> = List<u8>.new(),
+    pub dp: List<u8> = List<u8>.new(),
+    pub dq: List<u8> = List<u8>.new(),
+    pub qi: List<u8> = List<u8>.new(),
+}
+
+pub fn (k: Key).modulus_bits() usize {
+    return number::Number.from_bytes(k.n).bit_length()
+}
+
+pub fn (k: Key).is_private() bool {
+    return k.d.len() > 0
+}
+
+pub fn (k: Key).public_part() Key {
+    return Key{ n: k.n.clone(), e: k.e.clone(), .. }
+}
+
+pub fn Key.generate(bits: usize, exponent: u64, random: mut number::Random) Key {
+    let e: number::Number = number::Number.of(exponent)
+    let one: number::Number = number::Number.of(1)
+    for {
+        var p: number::Number = number::random_prime(bits - bits / 2, e, mut random)
+        var q: number::Number = number::random_prime(bits / 2, e, mut random)
+        if p.compare(q) < 0 {
+            let larger: number::Number = q.clone()
+            q = own p
+            p = larger.clone()
+        }
+        let n: number::Number = p.times(q)
+        if p == q || n.bit_length() != bits {
+            continue
+        }
+        let p1: number::Number = p.minus(one)
+        let q1: number::Number = q.minus(one)
+        // The least common multiple would do too; OpenSSL uses it, and so the sizes are its.
+        let d: ?number::Number = e.inverse(p1.times(q1))
+        let qi: ?number::Number = q.inverse(p)
+        if d == null || qi == null {
+            continue
+        }
+        return Key{
+            n: n.to_short_bytes(),
+            e: e.to_short_bytes(),
+            d: d.to_short_bytes(),
+            p: p.to_short_bytes(),
+            q: q.to_short_bytes(),
+            dp: d.modulo(p1).to_short_bytes(),
+            dq: d.modulo(q1).to_short_bytes(),
+            qi: qi.to_short_bytes(),
+        }
+    }
+}
+
+// The bare operations. The input is below the modulus.
+fn (k: Key).apply_public(m: number::Number) List<u8> {
+    let n: number::Number = number::Number.from_bytes(k.n)
+    return m.power(number::Number.from_bytes(k.e), n).to_bytes(n.byte_length())
+}
+
+fn (k: Key).apply_private(c: number::Number) List<u8> {
+    let n: number::Number = number::Number.from_bytes(k.n)
+    if k.p.len() == 0 || k.qi.len() == 0 {
+        return c.power(number::Number.from_bytes(k.d), n).to_bytes(n.byte_length())
+    }
+    let p: number::Number = number::Number.from_bytes(k.p)
+    let q: number::Number = number::Number.from_bytes(k.q)
+    let m1: number::Number = c.modulo(p).power(number::Number.from_bytes(k.dp), p)
+    let m2: number::Number = c.modulo(q).power(number::Number.from_bytes(k.dq), q)
+    let less: number::Number = m2.modulo(p)
+    let difference: number::Number
+    if m1.compare(less) >= 0 {
+        difference = m1.minus(less)
+    } else {
+        difference = m1.plus(p).minus(less)
+    }
+    let h: number::Number = difference.times(number::Number.from_bytes(k.qi)).modulo(p)
+    return m2.plus(h.times(q)).to_bytes(n.byte_length())
+}
+
+fn (k: Key).size() usize {
+    return number::Number.from_bytes(k.n).byte_length()
+}
+
+fn (k: Key).fits(m: number::Number) bool {
+    return m.compare(number::Number.from_bytes(k.n)) < 0
+}
+
+// ---- PKCS#1 v1.5 -----------------------------------------------------------------------------------
+
+// `DigestInfo` up to the digest.
+fn info_prefix(a: hash::Algorithm) List<u8> {
+    let oid: List<u8>
+    match a {
+        hash::Algorithm.Md5 => oid = List<u8>.from([0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 2, 5])
+        hash::Algorithm.Sha1 => oid = List<u8>.from([0x2B, 0x0E, 3, 2, 0x1A])
+        hash::Algorithm.Ripemd160 => oid = List<u8>.from([0x2B, 0x24, 3, 2, 1])
+        hash::Algorithm.Sha256 => oid = nist_hash(1)
+        hash::Algorithm.Sha384 => oid = nist_hash(2)
+        hash::Algorithm.Sha512 => oid = nist_hash(3)
+        hash::Algorithm.Sha224 => oid = nist_hash(4)
+        hash::Algorithm.Sha512Of256 => oid = nist_hash(6)
+        hash::Algorithm.Sha3Of256 => oid = nist_hash(8)
+        hash::Algorithm.Sha3Of384 => oid = nist_hash(9)
+        hash::Algorithm.Sha3Of512 => oid = nist_hash(10)
+    }
+    let length: usize = a.digest_length()
+    let inner = u8(oid.len() + 4)
+    var out = List<u8>.from([0x30, inner + 2 + 2 + u8(length), 0x30, inner, 6, u8(oid.len())])
+    out->append(own oid)
+    out->append([5, 0, 4, u8(length)])
+    return out
+}
+
+fn nist_hash(which: u8) List<u8> {
+    return List<u8>.from([0x60, 0x86, 0x48, 1, 0x65, 3, 4, 2, which])
+}
+
+fn signed_block(a: hash::Algorithm, digest: []u8, size: usize) ?List<u8> {
+    var info: List<u8> = info_prefix(a)
+    info->append(digest)
+    if info.len() + 11 > size {
+        return null
+    }
+    var out = List<u8>.from([0, 1])
+    out->append(List<u8>.filled(size - info.len() - 3, 0xFF))
+    out->push(0)
+    out->append(own info)
+    return out
+}
+
+pub fn (k: Key).sign(a: hash::Algorithm, digest: []u8) List<u8>!RsaError {
+    let block: ?List<u8> = signed_block(a, digest, k.size())
+    if block == null {
+        return RsaError.TooLong
+    }
+    return k.apply_private(number::Number.from_bytes(block))
+}
+
+pub fn (k: Key).verify(a: hash::Algorithm, digest: []u8, signature: []u8) bool {
+    let s: number::Number = number::Number.from_bytes(signature)
+    if signature.len() != k.size() || !k.fits(s) {
+        return false
+    }
+    let block: ?List<u8> = signed_block(a, digest, k.size())
+    return block != null && k.apply_public(s) == block
+}
+
+pub fn (k: Key).encrypt(message: []u8, random: mut number::Random) List<u8>!RsaError {
+    let size: usize = k.size()
+    if message.len() + 11 > size {
+        return RsaError.TooLong
+    }
+    var fill: List<u8> = random->bytes(size - message.len() - 3)
+    for b in mut fill {
+        if b == 0 {
+            b.* = 0xA5
+        }
+    }
+    var block = List<u8>.from([0, 2])
+    block->append(own fill)
+    block->push(0)
+    block->append(message)
+    return k.apply_public(number::Number.from_bytes(block))
+}
+
+pub fn (k: Key).decrypt(sealed: []u8) List<u8>!RsaError {
+    let c: number::Number = number::Number.from_bytes(sealed)
+    if sealed.len() != k.size() || !k.fits(c) {
+        return RsaError.BadPadding
+    }
+    let block: List<u8> = k.apply_private(c)
+    if block[0] != 0 || block[1] != 2 {
+        return RsaError.BadPadding
+    }
+    let end: ?usize = block[2..].index_of(0)
+    if end == null || end < 8 {
+        return RsaError.BadPadding
+    }
+    return block[(end + 3)..].clone()
+}
+
+// ---- PSS and OAEP ------------------------------------------------------------------------------------
+
+fn mask(a: hash::Algorithm, seed: []u8, length: usize) List<u8> {
+    var out = List<u8>.new()
+    var count: u32 = 0
+    for out.len() < length {
+        var h: hash::Hasher = hash::Hasher.new(a)
+        h->update(seed)
+        h->update(u32.to_big_endian(count))
+        out->append(h.digest())
+        count += 1
+    }
+    out->keep_first(length)
+    return out
+}
+
+fn mix(into: mut []u8, with: []u8) {
+    for i, b in mut into {
+        b.* ^= with[i]
+    }
+}
+
+fn pss_hash(a: hash::Algorithm, digest: []u8, salt: []u8) List<u8> {
+    var h: hash::Hasher = hash::Hasher.new(a)
+    h->update(List<u8>.filled(8, 0))
+    h->update(digest)
+    h->update(salt)
+    return h.digest()
+}
+
+pub fn (k: Key).sign_pss(
+    a: hash::Algorithm,
+    digest: []u8,
+    salt_length: usize,
+    random: mut number::Random,
+) List<u8>!RsaError {
+    let bits: usize = k.modulus_bits() - 1
+    let length: usize = (bits + 7) / 8
+    if length < digest.len() + salt_length + 2 {
+        return RsaError.TooLong
+    }
+    let salt: List<u8> = random->bytes(salt_length)
+    let h: List<u8> = pss_hash(a, digest, salt)
+    var db: List<u8> = List<u8>.filled(length - digest.len() - salt_length - 2, 0)
+    db->push(1)
+    db->append(own salt)
+    let db_mask: List<u8> = mask(a, h, db.len())
+    mix(mut db, db_mask)
+    db[0] &= u8(0xFF) >> u8(length * 8 - bits)
+    db->append(h.clone())
+    db->push(0xBC)
+    return k.apply_private(number::Number.from_bytes(db))
+}
+
+// A null `salt_length` takes any.
+pub fn (k: Key).verify_pss(
+    a: hash::Algorithm,
+    digest: []u8,
+    salt_length: ?usize,
+    signature: []u8,
+) bool {
+    let s: number::Number = number::Number.from_bytes(signature)
+    if signature.len() != k.size() || !k.fits(s) {
+        return false
+    }
+    let bits: usize = k.modulus_bits() - 1
+    let length: usize = (bits + 7) / 8
+    var block: List<u8> = k.apply_public(s)
+    if block.len() > length {
+        if block[0] != 0 {
+            return false
+        }
+        block->drop_first(1)
+    }
+    if length < digest.len() + 2 || block[length - 1] != 0xBC {
+        return false
+    }
+    let end: usize = length - digest.len() - 1
+    var db: List<u8> = block[..<end].clone()
+    let h: List<u8> = block[end..<(length - 1)].clone()
+    let spare: u8 = u8(0xFF) >> u8(length * 8 - bits)
+    if (db[0] & (~spare)) != 0 {
+        return false
+    }
+    let db_mask: List<u8> = mask(a, h, db.len())
+    mix(mut db, db_mask)
+    db[0] &= spare
+    let one: ?usize = db.index_where(fn(b: u8) bool {
+        return b != 0
+    })
+    if one == null || db[one] != 1 {
+        return false
+    }
+    let salt: List<u8> = db[(one + 1)..].clone()
+    if salt_length != null && salt.len() != salt_length {
+        return false
+    }
+    return pss_hash(a, digest, salt) == h
+}
+
+pub fn (k: Key).encrypt_oaep(
+    a: hash::Algorithm,
+    label: []u8,
+    message: []u8,
+    random: mut number::Random,
+) List<u8>!RsaError {
+    let size: usize = k.size()
+    let h: usize = a.digest_length()
+    if message.len() + 2 * h + 2 > size {
+        return RsaError.TooLong
+    }
+    var db: List<u8> = a.digest(label)
+    db->append(List<u8>.filled(size - message.len() - 2 * h - 2, 0))
+    db->push(1)
+    db->append(message)
+    var seed: List<u8> = random->bytes(h)
+    let db_mask: List<u8> = mask(a, seed, db.len())
+    mix(mut db, db_mask)
+    let seed_mask: List<u8> = mask(a, db, h)
+    mix(mut seed, seed_mask)
+    var block = List<u8>.from([0])
+    block->append(own seed)
+    block->append(own db)
+    return k.apply_public(number::Number.from_bytes(block))
+}
+
+pub fn (k: Key).decrypt_oaep(a: hash::Algorithm, label: []u8, sealed: []u8) List<u8>!RsaError {
+    let c: number::Number = number::Number.from_bytes(sealed)
+    let h: usize = a.digest_length()
+    if sealed.len() != k.size() || !k.fits(c) || k.size() < 2 * h + 2 {
+        return RsaError.BadPadding
+    }
+    let block: List<u8> = k.apply_private(c)
+    var seed: List<u8> = block[1..<(h + 1)].clone()
+    var db: List<u8> = block[(h + 1)..].clone()
+    let seed_mask: List<u8> = mask(a, db, h)
+    mix(mut seed, seed_mask)
+    let db_mask: List<u8> = mask(a, seed, db.len())
+    mix(mut db, db_mask)
+    if block[0] != 0 || db[..<h] != a.digest(label) {
+        return RsaError.BadPadding
+    }
+    let one: ?usize = db[h..].index_where(fn(b: u8) bool {
+        return b != 0
+    })
+    if one == null || db[h + one] != 1 {
+        return RsaError.BadPadding
+    }
+    return db[(h + one + 1)..].clone()
+}

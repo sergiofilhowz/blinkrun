@@ -1,0 +1,95 @@
+import std::testing
+
+fn fresh_directory() String!OsError {
+    let path: String = "/tmp/blinkrun-os-${pid()}-${monotonic_ms()}"
+    try make_directories(path)
+    return path
+}
+
+test "files" {
+    let dir: String = try fresh_directory()
+    try write_file("${dir}/a.txt", "hello", open_flags("w") ?? 0, 0o644)
+    try write_file("${dir}/a.txt", " there", open_flags("a") ?? 0, 0o644)
+    testing::expect(String.from(try read_file("${dir}/a.txt")) == "hello there")
+    let s: ?FileStat = try stat("${dir}/a.txt", true)
+    testing::expect(s != null && s.is_file() && s.size == 11 && (s.mode & 0o777) == 0o644)
+    testing::expect(try stat("${dir}/b", true) == null)
+    testing::expect(try stat("${dir}/a.txt/b", true) == null)
+    let missing: List<u8>!OsError = read_file("${dir}/b")
+    testing::expect(missing.error != null && missing.error.code() == "ENOENT")
+    try symlink("a.txt", "${dir}/link")
+    testing::expect(try read_link("${dir}/link") == "a.txt")
+    testing::expect(try real_path("${dir}/link") == try real_path("${dir}/a.txt"))
+    try copy_file("${dir}/a.txt", "${dir}/c.txt")
+    try rename("${dir}/c.txt", "${dir}/d.txt")
+    try make_directories("${dir}/x/y/z")
+    try set_times("${dir}/d.txt", 1500, 2500.5)
+    let times: ?FileStat = try stat("${dir}/d.txt", true)
+    testing::expect(times != null && times.atime == 1500 && times.mtime == 2500.5)
+    var names: String = ""
+    for entry in try read_directory(dir) {
+        names->append("${entry.name}:${entry.kind >> 12} ")
+    }
+    testing::expect(names == "a.txt:8 d.txt:8 link:10 x:4 ")
+    let fd: i32 = try open("${dir}/a.txt", open_flags("r+") ?? 0, 0)
+    testing::expect(try write(fd, "J", 0) == 1)
+    testing::expect(String.from(try read(fd, 100, 0)) == "Jello there")
+    try truncate(fd, 5)
+    testing::expect(String.from(try read(fd, 100, -1)) == "Jello")
+    testing::expect((try read(fd, 100, -1)).len() == 0)
+    try close(fd)
+    try remove(dir)
+    testing::expect(try stat(dir, true) == null)
+}
+
+fn shell(script: String) Program {
+    var arguments = List<String>.new()
+    arguments->push("sh")
+    arguments->push("-c")
+    arguments->push(script.clone())
+    var environment = List<String>.new()
+    environment->push("PATH=/usr/bin:/bin")
+    environment->push("GREETING=hi")
+    return Program{
+        file: "sh",
+        arguments: own arguments,
+        environment: own environment,
+        directory: "/",
+        stdin: Channel.Pipe,
+        stdout: Channel.Pipe,
+        stderr: Channel.Pipe,
+    }
+}
+
+test "programs run to their end" {
+    let ran: Ran = try shell("cat; echo $GREETING; pwd; echo bad >&2; exit 3").run("in\n", 0, 15)
+    testing::expect(String.from(ran.output.clone()) == "in\nhi\n/\n")
+    testing::expect(String.from(ran.errors.clone()) == "bad\n")
+    testing::expect(ran.code == 3 && ran.signal == null && !ran.timed_out)
+    let large: List<u8> = List<u8>.filled(1 << 20, 'x')
+    let copied: Ran = try shell("cat").run(large, 0, 15)
+    testing::expect(copied.output.len() == large.len())
+    let slow: Ran = try shell("sleep 5").run("", 50, signal_number("SIGTERM"))
+    testing::expect(slow.timed_out && slow.signal == 15 && slow.code == null)
+    var nobody: Program = shell("")
+    nobody.file = "/no/such/program"
+    let failed: Ran!OsError = nobody.run("", 0, 15)
+    testing::expect(failed.error != null && failed.error.code() == "ENOENT")
+}
+
+test "this machine" {
+    testing::expect(signal_name(signal_number("SIGKILL")) == "SIGKILL")
+    testing::expect(thread_count() >= available_cpus() && available_cpus() >= 1)
+    testing::expect(total_memory() > 1e8 && usage().resident > 1e5)
+    testing::expect(
+        free_memory() > 1e6
+        && free_memory() <= total_memory()
+        && available_memory() <= total_memory(),
+    )
+    let before: f64 = time_of_children()
+    let busy: Ran = try shell("for i in $(seq 20000); do :; done").run("", 0, 15)
+    testing::expect(busy.code == 0 && time_of_children() > before)
+    testing::expect((try random_bytes(32)) != (try random_bytes(32)))
+    testing::expect((kill(1 << 30, 0)).error != null)
+    testing::expect(host_name() != "" && try working_directory() != "")
+}

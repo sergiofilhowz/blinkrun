@@ -1,0 +1,36 @@
+<!doctype html><!-- shot {"width":640,"height":420,"differs":0} -->
+<style>body{margin:4px} iframe{border:0;width:150px;height:74px;outline:1px solid #ccc;margin:3px}</style>
+<body><script>
+// Whether the space behind a line is painted as selected depends on what is selected after it. A case for each frame, without letters.
+const two = "<p id=a>one two</p><p id=b>three</p>";
+const cases = [
+  [two, (d, r) => r.selectNodeContents(d.a)],
+  [two, (d, r) => { r.setStart(d.a.firstChild, 1); r.setEnd(d.a, 1); }],
+  [two, (d, r) => { r.setStart(d.a, 0); r.setEnd(d.a.parentNode, 1); }],
+  [two, (d, r) => { r.setStart(d.a, 0); r.setEnd(d.b, 0); }],
+  [two, (d, r) => { r.setStart(d.a, 0); r.setEnd(d.b.firstChild, 0); }],
+  [two, (d, r) => { r.setStart(d.a, 0); r.setEnd(d.b.firstChild, 2); }],
+  [two, (d, r) => r.selectNodeContents(d.a.parentNode)],
+  ["<p id=a>one <b>two</b></p>\n<p id=b>three</p>\n", (d, r) => { r.setStart(d.a, 0); r.setEnd(d.b.previousSibling, 1); }],
+  ["<p id=a>one <b>two</b></p><p id=b>three</p>", (d, r) => { r.setStart(d.a, 0); r.setEnd(d.a.lastChild, 1); }],
+  ["<p id=a>one <b>two</b> </p><p id=b>three</p>", (d, r) => r.selectNodeContents(d.a)],
+  ["<p id=a>one<br>two<br></p><p id=b>three</p>", (d, r) => r.selectNodeContents(d.a)],
+  ["<p id=a>one<br>two</p>", (d, r) => { r.setStart(d.a, 0); r.setEnd(d.a, 1); }],
+  ["<p id=a>one<br>two</p>", (d, r) => { r.setStart(d.a, 0); r.setEnd(d.a, 2); }],
+  ["<p id=a>one two</p><div id=b></div><p>three</p>", (d, r) => { r.setStart(d.a, 0); r.setEnd(d.b, 0); }],
+  ["<p id=a>one two</p><p id=b><img width=20 height=10></p>", (d, r) => { r.setStart(d.a, 0); r.setEnd(d.b, 0); }],
+  ["<p id=a>one two</p><p id=b><img width=20 height=10></p>", (d, r) => { r.setStart(d.a, 0); r.setEnd(d.b, 1); }],
+  ["<p id=a>one two</p><p id=b hidden>three</p><p>four</p>", (d, r) => { r.setStart(d.a, 0); r.setEnd(d.b.firstChild, 2); }],
+  ["<p id=a>one two three four five six seven</p>", (d, r) => { r.setStart(d.a, 0); r.setEnd(d.a.firstChild, 12); }],
+  ["<p id=a>one two three four five six seven</p>", (d, r) => r.selectNodeContents(d.a)],
+  ["<p id=a>one <img width=20 height=10></p><p id=b>three</p>", (d, r) => r.selectNodeContents(d.a)],
+];
+for (const [html, choose] of cases) {
+  const frame = document.body.appendChild(document.createElement("iframe"));
+  const d = frame.contentDocument;
+  d.body.innerHTML = `<style>body{margin:4px;font:16px/18px Arial} p{margin:2px 0} p{color:transparent} ::selection{background:#fc0;color:transparent} img::selection{background:transparent}</style>${html}`;
+  const range = d.createRange();
+  choose({ a: d.getElementById("a"), b: d.getElementById("b") }, range);
+  d.getSelection().addRange(range);
+}
+</script>

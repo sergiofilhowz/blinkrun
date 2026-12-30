@@ -1,0 +1,199 @@
+import jsvm
+import std
+
+// `Promise.all`, `allSettled`, `any` and `race`.
+
+enum Combinator implements std::Equality {
+    All,
+    AllSettled,
+    Any,
+    Race,
+}
+
+// What the functions of all elements share: the results, how many are missing, and the function
+// that ends the promise.
+const SHARED_VALUES: u32 = 0
+
+const SHARED_MISSING: u32 = 1
+
+const SHARED_END: u32 = 2
+
+fn promise_all(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try combine(mut vm, mut host, args, Combinator.All, "Promise.all")
+}
+
+fn promise_all_settled(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try combine(mut vm, mut host, args, Combinator.AllSettled, "Promise.allSettled")
+}
+
+fn promise_any(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try combine(mut vm, mut host, args, Combinator.Any, "Promise.any")
+}
+
+fn promise_race(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try combine(mut vm, mut host, args, Combinator.Race, "Promise.race")
+}
+
+fn combine(vm: mut Vm, host: mut Host, args: Args, how: Combinator, name: String) Value!Thrown {
+    let c: Value = args.this
+    if !c.is_object() {
+        return non_object(mut vm, name)
+    }
+    let cap: Capability = try new_capability(mut vm, mut host, c)
+    let resolve: Value!Thrown = resolve_function(mut vm, mut host, c)
+    if resolve.error != null {
+        return try cap.catch(mut vm, mut host, resolve.error)
+    }
+    let started: Iter!Thrown = iterate(mut vm, mut host, vm.arg(args, 0))
+    if started.error != null {
+        return try cap.catch(mut vm, mut host, started.error)
+    }
+    var it: Iter = started
+    let r: !Thrown = combine_items(mut vm, mut host, mut it, c, cap, resolve, how)
+    if r.error != null {
+        let cause: Thrown = close_with(mut vm, mut host, it, r.error)
+        return try cap.catch(mut vm, mut host, cause)
+    }
+    return cap.promise
+}
+
+// `GetPromiseResolve(c)`.
+fn resolve_function(vm: mut Vm, host: mut Host, c: Value) Value!Thrown {
+    let f: Value = try vm->get(mut host, c, K_RESOLVE)
+    if !vm.is_callable(f) {
+        return vm->throw_type("Promise resolve or reject function is not callable")
+    }
+    return f
+}
+
+fn combine_items(
+    vm: mut Vm,
+    host: mut Host,
+    it: mut Iter,
+    c: Value,
+    cap: Capability,
+    resolve: Value,
+    how: Combinator,
+) !Thrown {
+    let values: Value = vm->array([])
+    var end: Value = cap.resolve
+    if how == Combinator.Any {
+        end = cap.reject
+    }
+    let shared: Value = record(mut vm, [values, jsvm::Value.int(1), end])
+    let direct: bool = resolve == vm.library.roots[R_PROMISE_RESOLVE]
+    var index: usize = 0
+    for let item = try next_item(mut vm, mut host, mut it) {
+        let p: Value
+        if direct {
+            p = try resolve_with(mut vm, mut host, c, item)
+        } else {
+            p = try vm->call(mut host, resolve, c, [item])
+        }
+        if how == Combinator.Race {
+            try invoke(mut vm, mut host, p, K_THEN, [cap.resolve, cap.reject])
+            continue
+        }
+        vm->push_element(values, UNDEFINED)
+        // The third value: whether one of the functions was called.
+        let data: Value = record(mut vm, [shared, jsvm::Value.count(index), FALSE])
+        var on_ok: Value = cap.resolve
+        var on_error: Value = cap.reject
+        if how == Combinator.All {
+            on_ok = closure(mut vm, N_ALL_ELEMENT, 1, data)
+        } else if how == Combinator.AllSettled {
+            on_ok = closure(mut vm, N_SETTLED_OK, 1, data)
+            on_error = closure(mut vm, N_SETTLED_ERROR, 1, data)
+        } else {
+            on_error = closure(mut vm, N_ANY_ERROR, 1, data)
+        }
+        let missing: i32 = vm.internal(shared, SHARED_MISSING).as_int()
+        vm->set_internal(shared, SHARED_MISSING, jsvm::Value.int(missing + 1))
+        try invoke(mut vm, mut host, p, K_THEN, [on_ok, on_error])
+        index += 1
+    }
+    if how == Combinator.Race || !is_last(mut vm, shared) {
+        return
+    }
+    if how == Combinator.Any {
+        let e: Value = all_rejected(mut vm, values)
+        return vm->throw_value(e)
+    }
+    try vm->call(mut host, end, UNDEFINED, [values])
+}
+
+// Counts one down: whether nothing is missing any more.
+fn is_last(vm: mut Vm, shared: Value) bool {
+    let missing: i32 = vm.internal(shared, SHARED_MISSING).as_int() - 1
+    vm->set_internal(shared, SHARED_MISSING, jsvm::Value.int(missing))
+    return missing == 0
+}
+
+fn all_rejected(vm: mut Vm, reasons: Value) Value {
+    let e: Value = vm->error(jsvm::ErrorKind.Aggregate, "All promises were rejected")
+    vm->define(e, K_ERRORS, reasons, jsvm::HIDDEN)
+    return e
+}
+
+// Whether a function of an element is called for the first time.
+fn is_first_call(vm: mut Vm, data: Value) bool {
+    if vm.internal(data, 2) == TRUE {
+        return false
+    }
+    vm->set_internal(data, 2, TRUE)
+    return true
+}
+
+// Puts the result of an element in its place.
+fn put_result(vm: mut Vm, host: mut Host, data: Value, v: Value) Value!Thrown {
+    let shared: Value = vm.internal(data, 0)
+    let values: Value = vm.internal(shared, SHARED_VALUES)
+    vm->set_element(values, u32(vm.internal(data, 1).as_number()), v)
+    if is_last(mut vm, shared) {
+        return try vm->call(mut host, vm.internal(shared, SHARED_END), UNDEFINED, [values])
+    }
+    return UNDEFINED
+}
+
+fn all_element(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let data: Value = closure_data(vm, args)
+    if !is_first_call(mut vm, data) {
+        return UNDEFINED
+    }
+    return try put_result(mut vm, mut host, data, vm.arg(args, 0))
+}
+
+fn settled(vm: mut Vm, host: mut Host, args: Args, status: String, key: Key) Value!Thrown {
+    let data: Value = closure_data(vm, args)
+    if !is_first_call(mut vm, data) {
+        return UNDEFINED
+    }
+    let o: Value = vm->object()
+    let text: Value = vm->string(status)
+    vm->define(o, K_STATUS, text, jsvm::PLAIN)
+    vm->define(o, key, vm.arg(args, 0), jsvm::PLAIN)
+    return try put_result(mut vm, mut host, data, o)
+}
+
+fn settled_ok(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try settled(mut vm, mut host, args, "fulfilled", K_VALUE)
+}
+
+fn settled_error(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try settled(mut vm, mut host, args, "rejected", K_REASON)
+}
+
+fn any_error(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let data: Value = closure_data(vm, args)
+    if !is_first_call(mut vm, data) {
+        return UNDEFINED
+    }
+    let shared: Value = vm.internal(data, 0)
+    let reasons: Value = vm.internal(shared, SHARED_VALUES)
+    vm->set_element(reasons, u32(vm.internal(data, 1).as_number()), vm.arg(args, 0))
+    if is_last(mut vm, shared) {
+        let e: Value = all_rejected(mut vm, reasons)
+        return try vm->call(mut host, vm.internal(shared, SHARED_END), UNDEFINED, [e])
+    }
+    return UNDEFINED
+}

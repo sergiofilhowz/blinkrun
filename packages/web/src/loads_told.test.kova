@@ -1,0 +1,96 @@
+import jsvm
+import jslib
+
+// What a page says of its requests while a script runs and in the turns after it.
+fn requests_told_by(codes: []String) List<String> {
+    let template: Tab = Tab.template(jslib::template())
+    var tab: Tab = template.open(TabOptions{ .. })
+    tab->set_content(
+        tab.page.frame,
+        "<!doctype html><base href='http://a.test/'><body><script>window.url = (text, type) => URL.createObjectURL(new Blob([text], { type }))</script>",
+    )
+    var now: f64 = tab.page.clock.origin
+    var out = List<String>.new()
+    for code in codes {
+        let said: jsvm::Value!jsvm::Thrown = tab.vm->evaluate(mut tab.page, "{ ${code} }", "")
+        if said.error != null {
+            panic("a script threw: ${code} at ${tab.page.url}")
+        }
+        tab.page->after_task(mut tab.vm)
+        var told = List<String>.new()
+        for _ in 0..<6 {
+            now += 16.0
+            tab->run_tasks(template, now)
+            tab->render(now)
+            for it in tab->take_io() {
+                match it {
+                    IoRequest.Fetch => told->push("ask ${it.request.ask.url.pathname()}")
+                    IoRequest.Answered => {
+                        let asked: FetchRequest = it.request
+                        var word: String = "${asked.ask.method} ${asked.resource_type}"
+                        if asked.navigation && asked.frame != tab.page.frame {
+                            word = "${word} of a frame"
+                        }
+                        let trouble: String
+                        if it.failure != "" {
+                            trouble = " ${it.failure}"
+                        } else {
+                            trouble = ""
+                        }
+                        if it.answer == null {
+                            told->push("${word}${trouble}")
+                        } else {
+                            told->push(
+                                "${word} ${it.answer.status} ${it.answer.headers.first("content-type") ?? "none"} ${it.body.len()}${trouble}",
+                            )
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        out->push(told.join("; "))
+    }
+    return out
+}
+
+test "a blob's address is a request that is answered already" {
+    let svg = "url('<svg xmlns=\"http://www.w3.org/2000/svg\" />', 'image/svg+xml')"
+    let told: List<String> = requests_told_by([
+        "document.body.append(Object.assign(new Image(), { src: ${svg} }))",
+        "fetch(url('hello', 'text/plain')); fetch('/x')",
+        "fetch(url('hello', 'text/plain'), { headers: { range: 'bytes=1-2' } })",
+        "fetch(url('hello', ''), { method: 'HEAD' }).catch(() => 0)",
+        "const u = url('hello', ''); URL.revokeObjectURL(u); fetch(u).catch(() => 0)",
+        "const c = new AbortController(); fetch(url('hello', ''), { signal: c.signal }).catch(() => 0); c.abort()",
+        "const x = new XMLHttpRequest(); x.open('GET', url('hello', ''), false); x.send()",
+        "const s = document.createElement('script'); s.src = url('1', 'text/javascript'); document.body.append(s)",
+        "const f = document.createElement('iframe'); f.src = url('<p>', 'text/html'); document.body.append(f)",
+        "new Worker(url('fetch(\"' + url('hello', '') + '\")', 'text/javascript'))",
+        "new Worker(url('importScripts(\"' + url('1', 'text/javascript') + '\")', 'text/javascript'))",
+        "location = url('x', 'application/zip')",
+        "location = url('<p>', 'text/html')",
+        "fetch('data:,x')",
+    ])
+    let expected: [_]String = [
+        "GET image 200 image/svg+xml 42",
+        "GET fetch 200 text/plain 5; ask /x",
+        "GET fetch 206 text/plain 2",
+        "HEAD fetch net::ERR_METHOD_NOT_SUPPORTED",
+        "GET fetch net::ERR_FILE_NOT_FOUND",
+        "GET fetch net::ERR_ABORTED",
+        "GET xhr 200  5",
+        "GET script 200 text/javascript 1",
+        "GET document of a frame 200 text/html 3",
+        "GET script 200 text/javascript 55; GET fetch 200  5",
+        "GET script 200 text/javascript 63; GET other 200 text/javascript 1",
+        "GET document 200 application/zip 1 net::ERR_ABORTED",
+        "GET document 200 text/html 3",
+        "",
+    ]
+    for i in 0..<expected.len() {
+        if told[i] != expected[i] {
+            panic("${i}: ${told[i]}")
+        }
+    }
+}

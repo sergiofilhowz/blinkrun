@@ -1,0 +1,453 @@
+# enter 1 ~ undoing Enter leaves the caret where the text was, not at its beginning
+<p>a|b</p>
+> Enter
+<p>a</p><p>|b</p>
+> 'x
+<p>a</p><p>x|b</p>
+> Control+z
+<p>|ab</p>
+> Control+z
+<p>|ab</p>
+
+# enter 2
+<p>|ab</p>
+> Enter
+<p><br></p><p>|ab</p>
+
+# enter 3
+<p>ab|</p>
+> Enter
+<p>ab</p><p>|<br></p>
+> 'x
+<p>ab</p><p>x|</p>
+> Enter
+<p>ab</p><p>x</p><p>|<br></p>
+> Enter
+<p>ab</p><p>x</p><p><br></p><p>|<br></p>
+
+# enter 4
+<p>|<br></p>
+> Enter
+<p><br></p><p>|<br></p>
+
+# enter 5
+|
+> Enter
+<div><br></div><div>|<br></div>
+> 'a
+<div><br></div><div>a|</div>
+> Enter
+<div><br></div><div>a</div><div>|<br></div>
+> 'b
+<div><br></div><div>a</div><div>b|</div>
+
+# enter 6
+a|b
+> Enter
+a<div>|b</div>
+> 'x
+a<div>x|b</div>
+
+# enter 7
+ab|
+> Enter
+ab<div>|<br></div>
+> 'x
+ab<div>x|</div>
+> Enter
+ab<div>x</div><div>|<br></div>
+
+# enter 8
+|ab
+> Enter
+<div><br></div>|ab
+
+# enter 9
+<div>a|b</div>
+> Enter
+<div>a</div><div>|b</div>
+
+# enter 10
+<div>ab|</div>
+> Enter
+<div>ab</div><div>|<br></div>
+
+# enter 11
+<h1>a|b</h1>
+> Enter
+<h1>a</h1><h1>|b</h1>
+
+# enter 12
+<h1>ab|</h1>
+> Enter
+<h1>ab</h1><div>|<br></div>
+> 'x
+<h1>ab</h1><div>x|</div>
+
+# enter 13
+<h1>|ab</h1>
+> Enter
+<h1><br></h1><h1>|ab</h1>
+
+# enter 14
+<p>a<b>b|c</b>d</p>
+> Enter
+<p>a<b>b</b></p><p><b>|c</b>d</p>
+> 'x
+<p>a<b>b</b></p><p><b>x|c</b>d</p>
+
+# enter 15
+<p>a<b>bc|</b></p>
+> Enter
+<p>a<b>bc</b></p><p><b>|<br></b></p>
+> 'x
+<p>a<b>bc</b></p><p><b>x|</b></p>
+
+# enter 16
+<p><b>|bc</b></p>
+> Enter
+<p><b><br></b></p><p><b>|bc</b></p>
+> 'x
+<p><b><br></b></p><p><b>x|bc</b></p>
+
+# enter 17
+<p>a[b]c</p>
+> Enter
+<p>a</p><p>|c</p>
+
+# enter 18
+<p>a[b</p><p>c]d</p>
+> Enter
+<p>a</p><p>|d</p>
+
+# enter 19
+<p>[ab]</p>
+> Enter
+<p><br></p><p>|<br></p>
+
+# enter 20
+<p>a |b</p>
+> Enter
+<p>a&nbsp;</p><p>|b</p>
+
+# enter 21
+<p>a| b</p>
+> Enter
+<p>a</p><p>|&nbsp;b</p>
+
+# enter 22
+<p class="x" id="y">a|b</p>
+> Enter
+<p class="x" id="y">a</p><p class="x" id="y">|b</p>
+
+# enter 23
+<ul><li>a|b</li></ul>
+> Enter
+<ul><li>a</li><li>|b</li></ul>
+
+# enter 24
+<ul><li>ab|</li></ul>
+> Enter
+<ul><li>ab</li><li>|<br></li></ul>
+> 'x
+<ul><li>ab</li><li>x|</li></ul>
+> Enter
+<ul><li>ab</li><li>x</li><li>|<br></li></ul>
+> Enter
+<ul><li>ab</li><li>x</li></ul><div>|<br></div>
+
+# enter 25
+<ul><li>|ab</li></ul>
+> Enter
+<ul><li><br></li><li>|ab</li></ul>
+
+# enter 26
+<ul><li>ab</li><li>|</li><li>cd</li></ul>
+> Enter
+<ul><li>ab</li></ul><div>|<br></div><ul><li>cd</li></ul>
+
+# enter 27
+<ul><li>ab</li><li>|<br></li></ul>
+> Enter
+<ul><li>ab</li></ul><div>|<br></div>
+> 'x
+<ul><li>ab</li></ul><div>x|</div>
+
+# enter 28
+<ul><li>|<br></li><li>cd</li></ul>
+> Enter
+<div>|<br></div><ul><li>cd</li></ul>
+
+# enter 29
+<ul><li>ab<ul><li>cd|</li></ul></li></ul>
+> Enter
+<ul><li>ab<ul><li>cd</li><li>|<br></li></ul></li></ul>
+> Enter
+<ul><li>ab</li><ul><li>cd</li></ul><li>|<br></li></ul>
+
+# enter 30
+<ul><li>ab<ul><li>|<br></li></ul></li><li>x</li></ul>
+> Enter
+<ul><li>ab</li><li>|<br></li><li>x</li></ul>
+
+# enter 31
+<ul><li><p>a|b</p></li></ul>
+> Enter
+<ul><li><p>a</p></li><li><p>|b</p></li></ul>
+
+# enter 32
+<ol><li><p>ab|</p></li></ol>
+> Enter
+<ol><li><p>ab</p></li><li><p>|<br></p></li></ol>
+
+# enter 33
+<blockquote>a|b</blockquote>
+> Enter
+<blockquote>a</blockquote><blockquote>|b</blockquote>
+
+# enter 34
+<blockquote><p>a|b</p></blockquote>
+> Enter
+<blockquote><p>a</p><p>|b</p></blockquote>
+
+# enter 35
+<blockquote><p>ab</p><p>|<br></p></blockquote>
+> Enter
+<blockquote><p>ab</p><p><br></p><p>|<br></p></blockquote>
+
+# enter 36
+<pre>a|b</pre>
+> Enter
+<pre>a</pre><pre>|b</pre>
+> 'x
+<pre>a</pre><pre>x|b</pre>
+
+# enter 37
+<pre>ab|</pre>
+> Enter
+<pre>ab</pre><pre>|<br></pre>
+> 'x
+<pre>ab</pre><pre>x|</pre>
+
+# enter 38
+<table><tbody><tr><td>a|b</td></tr></tbody></table>
+> Enter
+<table><tbody><tr><td>a<br>|b</td></tr></tbody></table>
+
+# enter 39
+<p>a<br>|b</p>
+> Enter
+<p>a<br><br></p><p>|b</p>
+
+# enter 40
+<p>a<br>|</p>
+> Enter
+<p>a<br></p><p>|<br></p>
+
+# enter 41
+<p>a<img>|b</p>
+> Enter
+<p>a<img></p><p>|b</p>
+
+# enter 42
+<p><a href="x">a|b</a></p>
+> Enter
+<p><a href="x">a</a></p><p><a href="x">|b</a></p>
+
+# enter 43
+<p><a href="x">ab|</a></p>
+> Enter
+<p><a href="x">ab</a></p><p>|<br></p>
+> 'c
+<p><a href="x">ab</a></p><p>c|</p>
+
+# enter 44
+<p>a<span style="color: red">b|</span></p>
+> Enter
+<p>a<span style="color: red">b</span></p><p><span style="color: red">|<br></span></p>
+> 'c
+<p>a<span style="color: red">b</span></p><p><span style="color: red">c|</span></p>
+
+# enter 45
+<div style="color: red">a|b</div>
+> Enter
+<div style="color: red">a</div><div style="color: red">|b</div>
+
+# enter 46
+<div><p>a</p>b|c</div>
+> Enter
+<div><p>a</p>b</div><div>|c</div>
+
+# enter 47
+<div><p>a</p>|</div>
+> Enter
+<div><p>a</p><p>|<br></p></div>
+
+# enter 48
+<p>ab</p>|cd
+> Enter
+<p>ab</p><div><br></div>|cd
+
+# enter 49
+<dl><dt>a|b</dt></dl>
+> Enter
+<dl><dt>a</dt><dt>|b</dt></dl>
+
+# enter 50
+<section>a|b</section>
+> Enter
+<section>a</section><section>|b</section>
+
+# enter 51
+<p style="white-space: pre-wrap">a|b</p>
+> Enter
+<p style="white-space: pre-wrap">a</p><p style="white-space: pre-wrap">|b</p>
+> ' 
+<p style="white-space: pre-wrap">a</p><p style="white-space: pre-wrap"> |b</p>
+> 'x
+<p style="white-space: pre-wrap">a</p><p style="white-space: pre-wrap"> x|b</p>
+
+# break 1
+<p>a|b</p>
+> Shift+Enter
+<p>a<br>|b</p>
+> 'x
+<p>a<br>x|b</p>
+> Control+z
+<p>a|b</p>
+> Control+z
+<p>a|b</p>
+
+# break 2
+<p>ab|</p>
+> Shift+Enter
+<p>ab<br>|<br></p>
+> 'x
+<p>ab<br>x|</p>
+> Shift+Enter
+<p>ab<br>x<br>|<br></p>
+
+# break 3
+<p>|ab</p>
+> Shift+Enter
+<p><br>|ab</p>
+
+# break 4
+<p>|<br></p>
+> Shift+Enter
+<p><br>|<br></p>
+
+# break 5
+|
+> Shift+Enter
+<br>|<br>
+> 'a
+<br>a|
+
+# break 6
+ab|
+> Shift+Enter
+ab<br>|<br>
+> Shift+Enter
+ab<br><br>|<br>
+> Backspace
+ab<br>|<br>
+
+# break 7
+<p>a<b>b|</b></p>
+> Shift+Enter
+<p>a<b>b<br>|<br></b></p>
+> 'x
+<p>a<b>b<br>x|</b></p>
+
+# break 8
+<p>a[b]c</p>
+> Shift+Enter
+<p>a<br>|c</p>
+
+# break 9
+<p>a |b</p>
+> Shift+Enter
+<p>a <br>|b</p>
+
+# break 10
+<p>a| b</p>
+> Shift+Enter
+<p>a<br>|&nbsp;b</p>
+
+# break 11
+<p>ab |</p>
+> Shift+Enter
+<p>ab <br>|<br></p>
+
+# break 12
+<ul><li>ab|</li></ul>
+> Shift+Enter
+<ul><li>ab<br>|<br></li></ul>
+
+# break 13
+<pre>a|b</pre>
+> Shift+Enter
+<pre>a\n|b</pre>
+
+# break 14
+<pre>ab|</pre>
+> Shift+Enter
+<pre>ab\n|\n</pre>
+> 'x
+<pre>ab\nx|</pre>
+
+# break 15
+<p style="white-space: pre-wrap">ab|</p>
+> Shift+Enter
+<p style="white-space: pre-wrap">ab\n|\n</p>
+> 'x
+<p style="white-space: pre-wrap">ab\nx|</p>
+
+# break 16
+<p style="white-space: pre-wrap">a|b</p>
+> Shift+Enter
+<p style="white-space: pre-wrap">a\n|b</p>
+> 'x
+<p style="white-space: pre-wrap">a\nx|b</p>
+
+# break 17
+<p>ab|<img></p>
+> Shift+Enter
+<p>ab<br>|<img></p>
+
+# break 18
+<p>ab|<br>cd</p>
+> Shift+Enter
+<p>ab<br>|<br>cd</p>
+
+# input method 1
+<p>a|b</p>
+> +xyz
+<p>axyz|b</p>
+> +o
+<p>axyzo|b</p>
+> Control+z
+<p>axyz|b</p>
+
+# input method 2 ~ the caret goes after the text, not where its length without the new paragraph ends
+<p>a|b</p>
+> +x y
+<p>ax y|b</p>
+> +\nq
+<p>ax y</p><p>|qb</p>
+
+# input method 3
+|
+> +one\ntwo\n\nthree
+one<div>two</div><div><br></div><div>three|</div>
+
+# input method 4
+<p>|<br></p>
+> +a  b
+<p>a  b|</p>
+
+# input method 5
+<pre>a|b</pre>
+> +x\ny
+<pre>ax</pre><pre>y|b</pre>

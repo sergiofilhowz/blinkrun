@@ -1,0 +1,335 @@
+import jsvm
+
+// `Notification`: permission and events are as in a headless Chromium. Nothing is shown anywhere.
+
+pub struct NotificationState {
+    pub title: String,
+    pub dir: String,
+    pub lang: String,
+    pub body: String,
+    pub tag: String,
+    pub image: String,
+    pub icon: String,
+    pub badge: String,
+    pub timestamp: f64,
+    pub renotify: bool,
+    pub silent: bool,
+    pub requires_interaction: bool,
+    // A clone of what the script gave, and the frozen lists.
+    pub data: jsvm::Value,
+    pub actions: jsvm::Value,
+    pub vibrate: jsvm::Value,
+}
+
+const STEP_NOTIFIED: u32 = 2026
+
+const NO_NOTIFICATIONS: String = "No notification permission has been granted for this origin."
+
+pub fn (p: Page).notification_permission() String {
+    if p.is_permitted("notifications") {
+        return "granted"
+    }
+    // Headless Chromium says so also where nobody was asked.
+    return "denied"
+}
+
+pub fn (p: mut Page)->notification_request_permission(
+    vm: mut jsvm::Vm,
+    callback: jsvm::Value,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    if !callback.is_nullish() && !vm.is_callable(callback) {
+        return p->fail_type(mut vm, where, "parameter 1 is not of type 'Function'.")
+    }
+    let promise: jsvm::Value = vm->promise()
+    p->post(STEP_NOTIFIED, 0, 0, vm->array([promise, callback]))
+    return promise
+}
+
+// Of `requestPermission`, or with a handle the first event of a notification.
+fn (p: mut Page)->notified(vm: mut jsvm::Vm, handle: u32, both: jsvm::Value) {
+    if handle != 0 {
+        let kind: String
+        if p.is_permitted("notifications") {
+            kind = "show"
+        } else {
+            kind = "error"
+        }
+        let target = Target{ class: CLASS_NOTIFICATION, handle: handle }
+        p->fire_named(mut vm, target, kind, EVENT_PLAIN)
+        return
+    }
+    let answer: jsvm::Value = vm->string(p.notification_permission())
+    let callback: jsvm::Value = vm.element(both, 1)
+    if vm.is_callable(callback) {
+        let done: jsvm::Value!jsvm::Thrown = vm->call(mut p, callback, jsvm::UNDEFINED, [answer])
+        if done.error != null {
+            p->report_thrown(mut vm, done.error)
+        }
+    }
+    p->settle_wait(mut vm, vm.element(both, 0), answer, false)
+}
+
+pub fn (p: mut Page)->new_notification(
+    vm: mut jsvm::Vm,
+    title: String,
+    options: NotificationOptions,
+    where: u32,
+) u32!jsvm::Thrown {
+    let state: NotificationState = try p->read_notification(mut vm, title, options, where)
+    if vm.array_length(state.actions) > 0 {
+        return p->fail_type(
+            mut vm,
+            where,
+            "Actions are only supported for persistent notifications shown using ServiceWorkerRegistration.showNotification().",
+        )
+    }
+    let handle: u32 = p.data.notifications->add(CLASS_NOTIFICATION, own state)
+    let object: jsvm::Value = p->wrap_notification(mut vm, handle)
+    // The object is held until its event.
+    p->post(STEP_NOTIFIED, handle, 0, object)
+    return handle
+}
+
+fn (p: mut Page)->read_notification(
+    vm: mut jsvm::Vm,
+    title: String,
+    options: NotificationOptions,
+    where: u32,
+) NotificationState!jsvm::Thrown {
+    let vibrate: List<jsvm::Value> = try p->read_vibration(mut vm, options.vibrate, where)
+    if vibrate.len() > 0 && options.silent != null && options.silent {
+        return p->fail_type(
+            mut vm,
+            where,
+            "Silent notifications must not specify vibration patterns.",
+        )
+    }
+    if options.renotify && options.tag == "" {
+        return p->fail_type(
+            mut vm,
+            where,
+            "Notifications which set the renotify flag must specify a non-empty tag.",
+        )
+    }
+    let parcel: Parcel = try p->clone_value(mut vm, options.data, Moving{ .. }, place_text(where))
+    let data: jsvm::Value = p->open_parcel(mut vm, own parcel).value
+    var actions = List<jsvm::Value>.new()
+    let given_actions: List<jsvm::Value>
+    if options.actions.is_undefined() {
+        given_actions = List<jsvm::Value>.new()
+    } else {
+        given_actions = try p->value_list(mut vm, options.actions, where)
+    }
+    for given in given_actions {
+        let action: NotificationAction = try p->read_notification_action(mut vm, given, where)
+        let entry: jsvm::Value = vm->object()
+        vm->define(entry, vm->key("action"), vm->string(action.action), jsvm::PLAIN)
+        vm->define(entry, vm->key("title"), vm->string(action.title), jsvm::PLAIN)
+        if action.icon != null {
+            let icon: jsvm::Value = vm->string(action.icon)
+            vm->define(entry, vm->key("icon"), icon, jsvm::PLAIN)
+        }
+        actions->push(entry)
+    }
+    let shown_at: f64
+    if options.timestamp != null {
+        shown_at = f64(options.timestamp)
+    } else {
+        shown_at = p.clock.time()
+    }
+    return NotificationState{
+        title: title.clone(),
+        dir: options.dir.clone(),
+        lang: options.lang.clone(),
+        body: options.body.clone(),
+        tag: options.tag.clone(),
+        image: p.address_or_none(options.image ?? ""),
+        icon: p.address_or_none(options.icon ?? ""),
+        badge: p.address_or_none(options.badge ?? ""),
+        timestamp: shown_at,
+        renotify: options.renotify,
+        silent: options.silent ?? false,
+        requires_interaction: options.require_interaction,
+        data: data,
+        actions: frozen_array(mut vm, actions),
+        vibrate: frozen_array(mut vm, vibrate),
+    }
+}
+
+// `vibrate`: milliseconds, or a list of them.
+fn (p: mut Page)->read_vibration(
+    vm: mut jsvm::Vm,
+    v: jsvm::Value,
+    where: u32,
+) List<jsvm::Value>!jsvm::Thrown {
+    var times = List<jsvm::Value>.new()
+    if v.is_nullish() {
+        return times
+    }
+    if !v.is_object() {
+        times->push(jsvm::Value.number(try p->value_number(mut vm, v)))
+        return times
+    }
+    for item in try p->value_list(mut vm, v, where) {
+        times->push(jsvm::Value.number(try p->value_number(mut vm, item)))
+    }
+    return times
+}
+
+// The address in full, "" for one that is none.
+fn (p: Page).address_or_none(text: String) String {
+    if text == "" {
+        return ""
+    }
+    return p.absolute_url(text) ?? ""
+}
+
+pub fn (p: mut Page)->notification_close(this: u32) {
+    if !p.is_permitted("notifications") {
+        return
+    }
+    let target = Target{ class: CLASS_NOTIFICATION, handle: this }
+    let kind: u32 = p.dom.atoms->intern("close")
+    if p.listeners.count(kind) > 0 {
+        let event: u32 = p->make_event(CLASS_EVENT, kind, EVENT_PLAIN)
+        p.dom_events->at(event).trusted = true
+        p->post_event(event, target)
+    }
+}
+
+pub fn (p: mut Page)->wrap_notification(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.data.notifications->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_notification(handle: u32) {
+    p.data.notifications->remove(handle)
+}
+
+fn (p: Page).mark_notifications(marker: mut jsvm::Marker) {
+    for handle in p.data.notifications.handles() {
+        let state: NotificationState = p.data.notifications.at(handle)
+        if marker.is_marked(p.data.notifications.object(handle)) {
+            marker->mark(state.data)
+            marker->mark(state.actions)
+            marker->mark(state.vibrate)
+        }
+    }
+}
+
+// ---- of a service worker ----------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->service_worker_registration_show_notification(
+    vm: mut jsvm::Vm,
+    title: String,
+    options: NotificationOptions,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    try p->read_notification(mut vm, title, options, where)
+    if !p.is_permitted("notifications") {
+        return p->fail_type(mut vm, where, NO_NOTIFICATIONS)
+    }
+    return p->promise_soon(mut vm, jsvm::UNDEFINED)
+}
+
+pub fn (p: mut Page)->service_worker_registration_get_notifications(vm: mut jsvm::Vm) jsvm::Value {
+    return p->promise_soon(mut vm, vm->array([]))
+}
+
+// ---- `navigator.storage` ----------------------------------------------------------------------------------------------------------------
+
+// What Chromium gives a context that keeps nothing on disk, give or take: it comes from the memory
+// of the machine.
+const STORAGE_QUOTA: f64 = 5_828_024_206.0
+
+pub fn (p: mut Page)->navigator_storage(vm: mut jsvm::Vm) jsvm::Value {
+    return p->single(mut vm, CLASS_STORAGE_MANAGER)
+}
+
+pub fn (p: mut Page)->wrap_storage_manager(vm: mut jsvm::Vm, _: u32) jsvm::Value {
+    return p->single(mut vm, CLASS_STORAGE_MANAGER)
+}
+
+fn (p: mut Page)->needs_origin(vm: mut jsvm::Vm, where: u32) !jsvm::Thrown {
+    if p.origin.is_opaque() {
+        return p->fail_type(mut vm, where, "The operation is not supported in this context.")
+    }
+}
+
+pub fn (p: mut Page)->storage_manager_estimate(
+    vm: mut jsvm::Vm,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    try p->needs_origin(mut vm, where)
+    let origin: String = p.origin.serialize()
+    let bases: usize = p.shared.vault.usage(origin)
+    let caches: usize = p.shared.cache_usage(origin)
+    let files: usize = p.shared.files.usage(origin)
+    let details: jsvm::Value = vm->object()
+    if caches > 0 {
+        vm->define(details, vm->key("caches"), jsvm::Value.count(caches), jsvm::PLAIN)
+    }
+    if files > 0 {
+        vm->define(details, vm->key("fileSystem"), jsvm::Value.count(files), jsvm::PLAIN)
+    }
+    if bases > 0 {
+        vm->define(details, vm->key("indexedDB"), jsvm::Value.count(bases), jsvm::PLAIN)
+    }
+    let answer: jsvm::Value = vm->object()
+    vm->define(answer, vm->key("quota"), jsvm::Value.number(STORAGE_QUOTA), jsvm::PLAIN)
+    vm->define(answer, vm->key("usage"), jsvm::Value.count(bases + caches + files), jsvm::PLAIN)
+    vm->define(answer, vm->key("usageDetails"), details, jsvm::PLAIN)
+    return p->promise_soon(mut vm, answer)
+}
+
+pub fn (p: mut Page)->storage_manager_persisted(
+    vm: mut jsvm::Vm,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    try p->needs_origin(mut vm, where)
+    let granted: bool = p.is_permitted("persistent-storage")
+    return p->promise_soon(mut vm, jsvm::Value.boolean(granted))
+}
+
+pub fn (p: mut Page)->storage_manager_persist(
+    vm: mut jsvm::Vm,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    try p->needs_origin(mut vm, where)
+    let granted: bool = p.is_permitted("persistent-storage")
+    return p->promise_soon(mut vm, jsvm::Value.boolean(granted))
+}
+
+// Bytes of an origin's records, roughly.
+fn (v: Vault).usage(origin: String) usize {
+    var bytes: usize = 0
+    for d in v.databases {
+        if d.origin != origin {
+            continue
+        }
+        // What Chromium's store takes for a name and its settings, roughly.
+        bytes += 512
+        for store in d.stores {
+            bytes += 256
+            for record in store.records {
+                bytes += record.key.bytes.len() + record.value.bytes.len()
+            }
+        }
+    }
+    return bytes
+}
+
+fn (s: Shared).cache_usage(origin: String) usize {
+    var bytes: usize = 0
+    for store in s.caches {
+        if store.origin != origin {
+            continue
+        }
+        for entry in store.entries {
+            if entry.body != null {
+                bytes += entry.body.len()
+            }
+        }
+    }
+    return bytes
+}

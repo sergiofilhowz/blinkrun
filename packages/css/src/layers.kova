@@ -1,0 +1,894 @@
+// The fields that several properties fill together: backgrounds, masks, border images, transitions
+// and animations.
+
+import std::math
+
+// The computed value of a property in a style, the initial one when the style doesn't say.
+pub fn (t: StyleTables).value_in(s: Style, property: u16) Value {
+    let list: u32
+    if is_inherited(property) {
+        list = s.inherited
+    } else {
+        list = s.rare
+    }
+    return t.value_of(list, property) ?? t.computed_initials[usize(property)]
+}
+
+fn (t: StyleTables).value_of(list: u32, property: u16) ?Value {
+    let items: []RareValue = t.rare[usize(list)].items
+    var low: usize = 0
+    var high: usize = items.len()
+    for low < high {
+        let middle: usize = (low + high) / 2
+        if items[middle].property == property {
+            return items[middle].value
+        }
+        if items[middle].property < property {
+            low = middle + 1
+        } else {
+            high = middle
+        }
+    }
+    return null
+}
+
+// The number of a list of computed values, sorted by property.
+fn (t: mut StyleTables)->keep_values(items: List<RareValue>) u32 {
+    if items.len() == 0 {
+        return 0
+    }
+    var h: u64 = HASH_START
+    for item in items {
+        h = mix(h, u64(item.property))
+        h = mix(h, item.value.hash_bits())
+    }
+    for {
+        let known: ?u32 = t.rare_index.get(h)
+        if known == null {
+            break
+        }
+        if t.rare[usize(known)].items == items {
+            return known
+        }
+        h +%= 1
+    }
+    let id: u32 = u32(t.rare.len())
+    t.rare->push(Rare{ items: items.clone() })
+    t.rare_index->put(h, id)
+    return id
+}
+
+fn item_of(items: List<Value>, i: usize) Value {
+    return items[i % items.len()]
+}
+
+fn repeat_of(id: u16) ImageRepeat {
+    match id {
+        KW_SPACE => return ImageRepeat.Space
+        KW_ROUND => return ImageRepeat.Round
+        KW_NO_REPEAT => return ImageRepeat.NoRepeat
+        KW_STRETCH => return ImageRepeat.Stretch
+        _ => return ImageRepeat.Repeat
+    }
+}
+
+struct LayerProperties {
+    image: u16,
+    x: u16,
+    y: u16,
+    size: u16,
+    repeat: u16,
+    origin: u16,
+    clip: u16,
+}
+
+const BACKGROUND_PARTS: LayerProperties = LayerProperties{
+    image: P_BACKGROUND_IMAGE,
+    x: P_BACKGROUND_POSITION_X,
+    y: P_BACKGROUND_POSITION_Y,
+    size: P_BACKGROUND_SIZE,
+    repeat: P_BACKGROUND_REPEAT,
+    origin: P_BACKGROUND_ORIGIN,
+    clip: P_BACKGROUND_CLIP,
+}
+
+const MASK_PARTS: LayerProperties = LayerProperties{
+    image: P_MASK_IMAGE,
+    x: P_WEBKIT_MASK_POSITION_X,
+    y: P_WEBKIT_MASK_POSITION_Y,
+    size: P_MASK_SIZE,
+    repeat: P_MASK_REPEAT,
+    origin: P_MASK_ORIGIN,
+    clip: P_MASK_CLIP,
+}
+
+fn (t: mut StyleTables)->layers_of(s: Style, is_mask: bool) u32 {
+    let parts: LayerProperties
+    let usual_origin: BoxArea
+    if is_mask {
+        parts = MASK_PARTS
+        usual_origin = BoxArea.BorderBox
+    } else {
+        parts = BACKGROUND_PARTS
+        usual_origin = BoxArea.PaddingBox
+    }
+    let images: List<Value> = t.items_of(t.value_in(s, parts.image))
+    let xs: List<Value> = t.items_of(t.value_in(s, parts.x))
+    let ys: List<Value> = t.items_of(t.value_in(s, parts.y))
+    let sizes: List<Value> = t.items_of(t.value_in(s, parts.size))
+    let repeats: List<Value> = t.items_of(t.value_in(s, parts.repeat))
+    let origins: List<Value> = t.items_of(t.value_in(s, parts.origin))
+    let clips: List<Value> = t.items_of(t.value_in(s, parts.clip))
+    let attachments: List<Value> = t.items_of(t.value_in(s, P_BACKGROUND_ATTACHMENT))
+    let blends: List<Value> = t.items_of(t.value_in(s, P_BACKGROUND_BLEND_MODE))
+    let composites: List<Value> = t.items_of(t.value_in(s, P_MASK_COMPOSITE))
+    let modes: List<Value> = t.items_of(t.value_in(s, P_MASK_MODE))
+    var made = Backgrounds{ layers: List<BackgroundLayer>.new() }
+    for i, image in images {
+        var layer = BackgroundLayer{
+            image: t->image_of(image, s.color),
+            position_x: t->axis_of_place(item_of(xs, i)),
+            position_y: t->axis_of_place(item_of(ys, i)),
+            size: BackgroundSize.Explicit,
+            width: Length.Auto,
+            height: Length.Auto,
+            repeat_x: ImageRepeat.Repeat,
+            repeat_y: ImageRepeat.Repeat,
+            attachment: Attachment.Scroll,
+            origin: box_area_of(item_of(origins, i).keyword(), usual_origin),
+            clip: box_area_of(item_of(clips, i).keyword(), BoxArea.BorderBox),
+            blend_mode: 0,
+            composite: 0,
+            luminance: false,
+        }
+        let size: Value = item_of(sizes, i)
+        match size.keyword() {
+            KW_COVER => layer.size = BackgroundSize.Cover
+            KW_CONTAIN => layer.size = BackgroundSize.Contain
+            _ => {
+                let pair: List<Value> = t.items_of(size)
+                layer.width = t->length_of(pair[0])
+                if pair.len() > 1 {
+                    layer.height = t->length_of(pair[1])
+                }
+            }
+        }
+        let repeat: Value = item_of(repeats, i)
+        match repeat.keyword() {
+            KW_REPEAT_X => layer.repeat_y = ImageRepeat.NoRepeat
+            KW_REPEAT_Y => layer.repeat_x = ImageRepeat.NoRepeat
+            _ => {
+                layer.repeat_x = repeat_of(t.side(repeat, 0).keyword())
+                layer.repeat_y = repeat_of(t.side(repeat, 1).keyword())
+            }
+        }
+        if is_mask {
+            match item_of(composites, i).keyword() {
+                KW_SUBTRACT => layer.composite = 1
+                KW_INTERSECT => layer.composite = 2
+                KW_EXCLUDE => layer.composite = 3
+                _ => {}
+            }
+            layer.luminance = item_of(modes, i).is_keyword(KW_LUMINANCE)
+        } else {
+            match item_of(attachments, i).keyword() {
+                KW_FIXED => layer.attachment = Attachment.Fixed
+                KW_LOCAL => layer.attachment = Attachment.Local
+                _ => {}
+            }
+            layer.blend_mode = blend_of(item_of(blends, i).keyword())
+        }
+        made.layers->push(layer)
+    }
+    if (
+        made.layers.len() == 1
+        && made.layers[0].image == 0
+        && made.layers[0].clip == BoxArea.BorderBox
+        // The colour goes along with what scrolls.
+        && made.layers[0].attachment != Attachment.Local
+    ) {
+        return 0
+    }
+    return intern_in(mut t.backgrounds, own made)
+}
+
+fn (t: mut StyleTables)->number_or_length(v: Value) NumberOrLength {
+    match v {
+        Value.Number => return NumberOrLength.Number{ v: narrow(v.v) }
+        _ => return NumberOrLength.Length{ v: t->length_of(v) }
+    }
+}
+
+fn (t: mut StyleTables)->four_of(v: Value) [4]NumberOrLength {
+    let zero = NumberOrLength.Number{ v: 0.0 }
+    var made: [4]NumberOrLength = [zero, zero, zero, zero]
+    for i in 0..<4 {
+        made[i] = t->number_or_length(t.side(v, i))
+    }
+    return made
+}
+
+// Source, slice, repeat, width and outset.
+const BORDER_IMAGE: [5]u16 = [
+    P_BORDER_IMAGE_SOURCE,
+    P_BORDER_IMAGE_SLICE,
+    P_BORDER_IMAGE_REPEAT,
+    P_BORDER_IMAGE_WIDTH,
+    P_BORDER_IMAGE_OUTSET,
+]
+const MASK_BORDER: [5]u16 = [
+    P_WEBKIT_MASK_BOX_IMAGE_SOURCE,
+    P_WEBKIT_MASK_BOX_IMAGE_SLICE,
+    P_WEBKIT_MASK_BOX_IMAGE_REPEAT,
+    P_WEBKIT_MASK_BOX_IMAGE_WIDTH,
+    P_WEBKIT_MASK_BOX_IMAGE_OUTSET,
+]
+
+fn (t: mut StyleTables)->border_image_of(s: Style, names: [5]u16) u32 {
+    let image: u32 = t->image_of(t.value_in(s, names[0]), s.color)
+    if image == 0 {
+        return 0
+    }
+    let slice: Value = t.value_in(s, names[1])
+    var sides = List<Value>.new()
+    var fill = false
+    for item in t.items_of(slice) {
+        if item.is_keyword(KW_FILL) {
+            fill = true
+        } else {
+            sides->push(item)
+        }
+    }
+    let slices: Value = t->sides(sides)
+    let repeat: Value = t.value_in(s, names[2])
+    let made = BorderImage{
+        image: image,
+        slice: t->four_of(slices),
+        fill: fill,
+        width: t->four_of(t.value_in(s, names[3])),
+        outset: t->four_of(t.value_in(s, names[4])),
+        repeat_x: repeat_of(t.side(repeat, 0).keyword()),
+        repeat_y: repeat_of(t.side(repeat, 1).keyword()),
+    }
+    return intern_in(mut t.border_images, made)
+}
+
+// ---- images ----------------------------------------------------------------------------
+
+// The address of a file that the style at hand shows something of.
+fn (t: mut StyleTables)->file_at(v: Value) u32 {
+    let file: u32 = t.address(v)
+    if !t.hides && !t.known_files.contains(file) {
+        t.known_files->add(file)
+        t.wanted_files->push(file)
+    }
+    return file
+}
+
+fn (t: mut StyleTables)->image_of(v: Value, current: Color) u32 {
+    let made: Image
+    match v {
+        Value.Url => made = Image.Url{ url: t->file_at(v) }
+        Value.Function => {
+            let parts: List<Value> = t.items_of_call(v)
+            match v.name {
+                KW_IMAGE_SET => return t->chosen_image(parts, current)
+                KW_WEBKIT_CROSS_FADE => {
+                    made = Image.CrossFade{
+                        from: t->image_of(parts[0], current),
+                        to: t->image_of(parts[1], current),
+                        share: narrow(parts[2].amount()),
+                    }
+                }
+                _ => {
+                    if !is_gradient(v.name) {
+                        return 0
+                    }
+                    made = Image.Gradient{ gradient: t->gradient_of(v.name, parts, current) }
+                }
+            }
+        }
+        _ => return 0
+    }
+    return intern_in(mut t.images, own made)
+}
+
+// The image of an `image-set()` for the screen's density.
+fn (t: mut StyleTables)->chosen_image(options: List<Value>, current: Color) u32 {
+    var best: ?Value = null
+    var density: f64 = 0.0
+    for option in options {
+        let parts: List<Value> = t.items_of(option)
+        let one: f64 = parts[1].amount()
+        // The smallest that is dense enough, else the densest.
+        if (
+            best == null
+            || (density < f64(t.scale) && one > density)
+            || (one >= f64(t.scale) && one < density)
+        ) {
+            best = parts[0]
+            density = one
+        }
+    }
+    if best == null {
+        return 0
+    }
+    let image: u32 = t->image_of(best, current)
+    if density == 1.0 || image == 0 {
+        return image
+    }
+    return intern_in(mut t.images, Image.Scaled{ image: image, scale: narrow(density) })
+}
+
+fn (t: mut StyleTables)->gradient_of(name: u16, given: List<Value>, current: Color) Gradient {
+    var made = Gradient{
+        kind: GradientKind.Linear,
+        repeating: false,
+        to_x: 0,
+        to_y: 1,
+        angle: 180.0,
+        circle: false,
+        extent: GradientExtent.FarthestCorner,
+        radius_x: Length.Auto,
+        radius_y: Length.Auto,
+        center_x: Length.Percent{ v: 50.0 },
+        center_y: Length.Percent{ v: 50.0 },
+        space: ColorFunction.Rgb,
+        hue: HuePath.Shorter,
+        stops: List<GradientStop>.new(),
+    }
+    match name {
+        KW_REPEATING_LINEAR_GRADIENT, KW_WEBKIT_REPEATING_LINEAR_GRADIENT => made.repeating = true
+        KW_RADIAL_GRADIENT => made.kind = GradientKind.Radial
+        KW_REPEATING_RADIAL_GRADIENT => {
+            made.kind = GradientKind.Radial
+            made.repeating = true
+        }
+        KW_CONIC_GRADIENT, KW_REPEATING_CONIC_GRADIENT => {
+            made.kind = GradientKind.Conic
+            made.repeating = name == KW_REPEATING_CONIC_GRADIENT
+            made.angle = 0.0
+            made.to_y = 0
+        }
+        _ => {}
+    }
+    let from: usize
+    if given.len() > 0 && t.is_prelude(given[0]) {
+        from = 1
+        let is_old: bool = (
+            name == KW_WEBKIT_LINEAR_GRADIENT || name == KW_WEBKIT_REPEATING_LINEAR_GRADIENT
+        )
+        t->read_prelude(mut made, t.items_of(given[0]), is_old)
+    } else {
+        from = 0
+    }
+    var legacy = true
+    for stop in given[from..] {
+        let parts: List<Value> = t.items_of(stop)
+        if parts[0].is_numeric() || parts[0].is_math() {
+            made.stops->push(
+                GradientStop{
+                    hint: true,
+                    color: current,
+                    position: t->stop_place(parts[0], made.kind),
+                },
+            )
+            continue
+        }
+        let color: Color = t->color_of(parts[0], current)
+        legacy = legacy && color.space == ColorSpace.Legacy
+        if parts.len() == 1 {
+            made.stops->push(GradientStop{ hint: false, color: color, position: Length.Auto })
+        }
+        for place in parts[1..] {
+            made.stops->push(
+                GradientStop{
+                    hint: false,
+                    color: color,
+                    position: t->stop_place(place, made.kind),
+                },
+            )
+        }
+    }
+    // Colours that aren't old ones are mixed in Oklab when nothing else is said.
+    if !legacy && made.space == ColorFunction.Rgb {
+        made.space = ColorFunction.Oklab
+    }
+    return made
+}
+
+// Whether the first argument of a gradient is its prelude: a stop starts with a colour.
+fn (t: StyleTables).is_prelude(v: Value) bool {
+    let first: Value = t.items_of(v)[0]
+    match first {
+        Value.Color => return false
+        Value.Function => return first.is_math()
+        Value.Keyword => return first.id != KW_CURRENTCOLOR && !is_color_keyword(first.id)
+        _ => return true
+    }
+}
+
+fn (t: mut StyleTables)->stop_place(v: Value, kind: GradientKind) Length {
+    if kind == GradientKind.Conic {
+        match v {
+            Value.Dimension => return Length.Percent{ v: narrow(v.canonical().amount() / 3.6) }
+            _ => {}
+        }
+    }
+    return t->length_of(v)
+}
+
+fn (t: mut StyleTables)->read_prelude(made: mut Gradient, parts: List<Value>, is_old: bool) {
+    let sides: f32
+    if is_old {
+        // The old syntax names where it starts.
+        sides = -1.0
+    } else {
+        sides = 1.0
+    }
+    var lengths: u32 = 0
+    var i: usize = 0
+    for i < parts.len() {
+        let part: Value = parts[i]
+        i += 1
+        match part {
+            Value.List => {
+                // `in oklch longer hue`, two sides, or two radii
+                let inner: List<Value> = t.items_of(part)
+                if inner[0].is_keyword(KW_IN) {
+                    made.space = mixing_space(inner[1].keyword()) ?? ColorFunction.Oklab
+                    if inner.len() > 2 {
+                        made.hue = hue_path(inner[2].keyword())
+                    }
+                } else if inner[0].keyword() != 0 {
+                    made.to_x = 0
+                    made.to_y = 0
+                    for side in inner {
+                        made->towards(side.keyword(), sides)
+                    }
+                } else {
+                    made.extent = GradientExtent.Explicit
+                    made.radius_x = t->length_of(inner[0])
+                    made.radius_y = t->length_of(inner[1])
+                }
+            }
+            Value.Keyword => {
+                match part.id {
+                    KW_TO => {}
+                    KW_FROM => {
+                        made.angle = parts[i].angle_of()
+                        i += 1
+                    }
+                    KW_AT => {
+                        let place: [2]Length = t->place_of(parts[i])
+                        made.center_x = place[0]
+                        made.center_y = place[1]
+                        i += 1
+                    }
+                    KW_CIRCLE => made.circle = true
+                    KW_ELLIPSE => made.circle = false
+                    KW_LEFT, KW_RIGHT, KW_TOP, KW_BOTTOM => {
+                        made.to_x = 0
+                        made.to_y = 0
+                        made->towards(part.id, sides)
+                    }
+                    _ => made.extent = extent_of(part.id)
+                }
+            }
+            _ => {
+                if made.kind == GradientKind.Linear {
+                    made.to_x = 0
+                    made.to_y = 0
+                    made.angle = part.angle_of()
+                    if is_old {
+                        made.angle = 90.0 - made.angle
+                    }
+                } else {
+                    made.circle = true
+                    made.extent = GradientExtent.Explicit
+                    if lengths == 0 {
+                        made.radius_x = t->length_of(part)
+                    }
+                    made.radius_y = t->length_of(part)
+                    lengths += 1
+                }
+            }
+        }
+    }
+}
+
+fn (g: mut Gradient)->towards(side: u16, sign: f32) {
+    let step: i8
+    if sign < 0.0 {
+        step = -1
+    } else {
+        step = 1
+    }
+    match side {
+        KW_LEFT => g.to_x = -step
+        KW_RIGHT => g.to_x = step
+        KW_TOP => g.to_y = -step
+        KW_BOTTOM => g.to_y = step
+        _ => {}
+    }
+}
+
+// ---- transitions and animations --------------------------------------------------------
+
+fn (v: Value).milliseconds() f64 {
+    return v.canonical().amount() * 1000.0
+}
+
+fn (t: StyleTables).timing_of(v: Value) Timing {
+    match v {
+        Value.Keyword => {
+            match v.id {
+                KW_LINEAR => return Timing.Linear
+                KW_EASE_IN => return Timing.CubicBezier{ x1: 0.42, y1: 0.0, x2: 1.0, y2: 1.0 }
+                KW_EASE_OUT => return Timing.CubicBezier{ x1: 0.0, y1: 0.0, x2: 0.58, y2: 1.0 }
+                KW_EASE_IN_OUT => return Timing.CubicBezier{ x1: 0.42, y1: 0.0, x2: 0.58, y2: 1.0 }
+                KW_STEP_START => return Timing.Steps{ count: 1, jump: 1 }
+                KW_STEP_END => return Timing.Steps{ count: 1, jump: 0 }
+                _ => return Timing.CubicBezier{ x1: 0.25, y1: 0.1, x2: 0.25, y2: 1.0 }
+            }
+        }
+        Value.Function => {
+            let parts: List<Value> = t.items_of_call(v)
+            match v.name {
+                KW_CUBIC_BEZIER => {
+                    return Timing.CubicBezier{
+                        x1: parts[0].amount(),
+                        y1: parts[1].amount(),
+                        x2: parts[2].amount(),
+                        y2: parts[3].amount(),
+                    }
+                }
+                KW_STEPS => {
+                    var jump: u8 = 0
+                    if parts.len() > 1 {
+                        match parts[1].keyword() {
+                            KW_START, KW_JUMP_START => jump = 1
+                            KW_JUMP_NONE => jump = 2
+                            KW_JUMP_BOTH => jump = 3
+                            _ => {}
+                        }
+                    }
+                    let least: f64
+                    if jump == 2 {
+                        least = 2.0
+                    } else {
+                        least = 1.0
+                    }
+                    let count: f64 = bounded(parts[0].amount(), least, 1000000000.0)
+                    return Timing.Steps{
+                        count: count_of(math::round(count), 2147483647),
+                        jump: jump,
+                    }
+                }
+                _ => return t.points_of(parts)
+            }
+        }
+        _ => return Timing.Linear
+    }
+}
+
+// The points of `linear()`: places that aren't given lie evenly between those that are.
+fn (t: StyleTables).points_of(parts: List<Value>) Timing {
+    var inputs = List<f64>.new()
+    var outputs = List<f64>.new()
+    for part in parts {
+        let items: List<Value> = t.items_of(part)
+        let output: f64 = items[0].amount()
+        if items.len() == 1 {
+            inputs->push(-1.0)
+            outputs->push(output)
+        }
+        for place in items[1..] {
+            inputs->push(place.amount() / 100.0)
+            outputs->push(output)
+        }
+    }
+    let last: usize = inputs.len() - 1
+    if inputs[0] < 0.0 {
+        inputs[0] = 0.0
+    }
+    if inputs[last] < 0.0 {
+        inputs[last] = larger(1.0, inputs[0])
+    }
+    var known: f64 = inputs[0]
+    for i in 1..=last {
+        if inputs[i] >= 0.0 {
+            inputs[i] = larger(inputs[i], known)
+            known = inputs[i]
+        }
+    }
+    var i: usize = 1
+    for i < last {
+        if inputs[i] >= 0.0 {
+            i += 1
+            continue
+        }
+        var end: usize = i
+        for inputs[end] < 0.0 {
+            end += 1
+        }
+        let start: f64 = inputs[i - 1]
+        let step: f64 = (inputs[end] - start) / f64(end - i + 1)
+        for j in i..<end {
+            inputs[j] = start + step * f64(j - i + 1)
+        }
+        i = end
+    }
+    var points = List<f64>.new()
+    for j, x in inputs {
+        points->push(x)
+        points->push(outputs[j])
+    }
+    return Timing.Points{ points: own points }
+}
+
+fn (t: mut StyleTables)->transitions_of(s: Style) u32 {
+    let properties: List<Value> = t.items_of(t.value_in(s, P_TRANSITION_PROPERTY))
+    let durations: List<Value> = t.items_of(t.value_in(s, P_TRANSITION_DURATION))
+    let delays: List<Value> = t.items_of(t.value_in(s, P_TRANSITION_DELAY))
+    let timings: List<Value> = t.items_of(t.value_in(s, P_TRANSITION_TIMING_FUNCTION))
+    let behaviors: List<Value> = t.items_of(t.value_in(s, P_TRANSITION_BEHAVIOR))
+    var made = Transitions{ items: List<Transition>.new() }
+    var moves = false
+    for i, property in properties {
+        var id: u16 = 0
+        var custom: u32 = 0
+        match property {
+            Value.Keyword => {
+                if property.id == KW_ALL {
+                    id = P_ALL
+                }
+            }
+            Value.Ident => {
+                if t.texts[usize(property.id)].starts_with("--") {
+                    id = P_CUSTOM
+                    custom = property.id
+                } else {
+                    id = find_property(t.texts[usize(property.id)])
+                }
+            }
+            _ => {}
+        }
+        let duration: f64 = item_of(durations, i).milliseconds()
+        let delay: f64 = item_of(delays, i).milliseconds()
+        moves = moves || (duration + delay > 0.0 && id != 0)
+        made.items->push(
+            Transition{
+                property: id,
+                custom: custom,
+                duration: duration,
+                delay: delay,
+                timing: t.timing_of(item_of(timings, i)),
+                discrete: item_of(behaviors, i).is_keyword(KW_ALLOW_DISCRETE),
+            },
+        )
+    }
+    if !moves && made.items.len() == 1 && made.items[0].property == P_ALL {
+        // Begins nothing; what runs already goes on.
+        return 0
+    }
+    return intern_in(mut t.transitions, own made)
+}
+
+fn (t: mut StyleTables)->animations_of(s: Style) u32 {
+    let names: List<Value> = t.items_of(t.value_in(s, P_ANIMATION_NAME))
+    if names.len() == 1 && names[0].is_keyword(KW_NONE) {
+        return 0
+    }
+    let durations: List<Value> = t.items_of(t.value_in(s, P_ANIMATION_DURATION))
+    let delays: List<Value> = t.items_of(t.value_in(s, P_ANIMATION_DELAY))
+    let timings: List<Value> = t.items_of(t.value_in(s, P_ANIMATION_TIMING_FUNCTION))
+    let counts: List<Value> = t.items_of(t.value_in(s, P_ANIMATION_ITERATION_COUNT))
+    let directions: List<Value> = t.items_of(t.value_in(s, P_ANIMATION_DIRECTION))
+    let fills: List<Value> = t.items_of(t.value_in(s, P_ANIMATION_FILL_MODE))
+    let states: List<Value> = t.items_of(t.value_in(s, P_ANIMATION_PLAY_STATE))
+    let compositions: List<Value> = t.items_of(t.value_in(s, P_ANIMATION_COMPOSITION))
+    var made = Animations{ items: List<AnimationRule>.new() }
+    for i, name in names {
+        let iterations: f64
+        if item_of(counts, i).is_keyword(KW_INFINITE) {
+            iterations = f64.INF
+        } else {
+            iterations = item_of(counts, i).amount()
+        }
+        var direction: u8 = 0
+        match item_of(directions, i).keyword() {
+            KW_REVERSE => direction = 1
+            KW_ALTERNATE => direction = 2
+            KW_ALTERNATE_REVERSE => direction = 3
+            _ => {}
+        }
+        var fill: u8 = 0
+        match item_of(fills, i).keyword() {
+            KW_FORWARDS => fill = 1
+            KW_BACKWARDS => fill = 2
+            KW_BOTH => fill = 3
+            _ => {}
+        }
+        var composition: u8 = 0
+        match item_of(compositions, i).keyword() {
+            KW_ADD => composition = 1
+            KW_ACCUMULATE => composition = 2
+            _ => {}
+        }
+        made.items->push(
+            AnimationRule{
+                name: name.text_id(),
+                duration: item_of(durations, i).milliseconds(),
+                delay: item_of(delays, i).milliseconds(),
+                timing: t.timing_of(item_of(timings, i)),
+                iterations: iterations,
+                direction: direction,
+                fill: fill,
+                paused: item_of(states, i).is_keyword(KW_PAUSED),
+                composition: composition,
+            },
+        )
+    }
+    return intern_in(mut t.animations, own made)
+}
+
+// ---- all fields ------------------------------------------------------------------------
+
+const FILLS_BACKGROUND: u32 = 1
+const FILLS_MASK: u32 = 2
+const FILLS_BORDER_IMAGE: u32 = 4
+const FILLS_TRANSITION: u32 = 8
+const FILLS_ANIMATION: u32 = 16
+const FILLS_MASK_BORDER: u32 = 32
+
+fn group_filled_by(property: u16) u32 {
+    match property {
+        P_BACKGROUND_ATTACHMENT,
+        P_BACKGROUND_BLEND_MODE,
+        P_BACKGROUND_CLIP,
+        P_BACKGROUND_IMAGE,
+        P_BACKGROUND_ORIGIN,
+        P_BACKGROUND_POSITION_X,
+        P_BACKGROUND_POSITION_Y,
+        P_BACKGROUND_REPEAT,
+        P_BACKGROUND_SIZE => return FILLS_BACKGROUND
+        P_MASK_CLIP,
+        P_MASK_COMPOSITE,
+        P_MASK_IMAGE,
+        P_MASK_MODE,
+        P_MASK_ORIGIN,
+        P_MASK_REPEAT,
+        P_MASK_SIZE,
+        P_WEBKIT_MASK_POSITION_X,
+        P_WEBKIT_MASK_POSITION_Y => return FILLS_MASK
+        P_BORDER_IMAGE_OUTSET,
+        P_BORDER_IMAGE_REPEAT,
+        P_BORDER_IMAGE_SLICE,
+        P_BORDER_IMAGE_SOURCE,
+        P_BORDER_IMAGE_WIDTH => return FILLS_BORDER_IMAGE
+        P_WEBKIT_MASK_BOX_IMAGE_OUTSET,
+        P_WEBKIT_MASK_BOX_IMAGE_REPEAT,
+        P_WEBKIT_MASK_BOX_IMAGE_SLICE,
+        P_WEBKIT_MASK_BOX_IMAGE_SOURCE,
+        P_WEBKIT_MASK_BOX_IMAGE_WIDTH => return FILLS_MASK_BORDER
+        P_TRANSITION_BEHAVIOR,
+        P_TRANSITION_DELAY,
+        P_TRANSITION_DURATION,
+        P_TRANSITION_PROPERTY,
+        P_TRANSITION_TIMING_FUNCTION => return FILLS_TRANSITION
+        P_ANIMATION_COMPOSITION,
+        P_ANIMATION_DELAY,
+        P_ANIMATION_DIRECTION,
+        P_ANIMATION_DURATION,
+        P_ANIMATION_FILL_MODE,
+        P_ANIMATION_ITERATION_COUNT,
+        P_ANIMATION_NAME,
+        P_ANIMATION_PLAY_STATE,
+        P_ANIMATION_TIMING_FUNCTION => return FILLS_ANIMATION
+        _ => return 0
+    }
+}
+
+fn (t: mut StyleTables)->fill_groups(s: mut Style, groups: u32) {
+    if (groups & FILLS_BACKGROUND) != 0 {
+        let id: u32 = t->layers_of(s, false)
+        s.background = id
+    }
+    if (groups & FILLS_MASK) != 0 {
+        let id: u32 = t->layers_of(s, true)
+        s.mask = id
+    }
+    if (groups & FILLS_BORDER_IMAGE) != 0 {
+        let id: u32 = t->border_image_of(s, BORDER_IMAGE)
+        s.border_image = id
+    }
+    if (groups & FILLS_MASK_BORDER) != 0 {
+        let id: u32 = t->border_image_of(s, MASK_BORDER)
+        s.mask_border = id
+    }
+    if (groups & FILLS_TRANSITION) != 0 {
+        let id: u32 = t->transitions_of(s)
+        s.transition = id
+    }
+    if (groups & FILLS_ANIMATION) != 0 {
+        let id: u32 = t->animations_of(s)
+        s.animation = id
+    }
+}
+
+fn (s: mut Style)->set_field(t: mut StyleTables, property: u16, v: Value) {
+    if !s->set_plain_field(mut t, property, v) {
+        s->set_special_field(mut t, property, v)
+    }
+}
+
+// The style of the initial values.
+pub fn (t: StyleTables).initial_style() Style {
+    return t.initial
+}
+
+// The style of the initial values, without the tables that name its few lists.
+pub fn Style.initial() Style {
+    let t: StyleTables = StyleTables.new()
+    return t.initial
+}
+
+// Puts one longhand's computed value, written as `getComputedStyle` writes it, into a style. False
+// when it can't be read. Relative units count as with a font of the style's size. Whether a length
+// is endless or none at all, `calc(1px / 0)`. Styles have the nearest number instead.
+pub fn (t: mut StyleTables)->is_endless(text: String) bool {
+    var r: Reader = Reader.new(text, false)
+    let v: ?Value = r->typed(mut t, TAKES_LENGTH)
+    if v == null || !v.is_call(KW_CALC) {
+        return false
+    }
+    let inner: Value = t.values.of(v.list_id())[0]
+    var m: Measures = Measures.plain()
+    let made: Value = t->compute(inner, mut m)
+    return !is_finite_number(made.amount())
+}
+
+pub fn (t: mut StyleTables)->set_computed(s: mut Style, property: String, value: String) bool {
+    let id: u16 = find_property(property)
+    if id == 0 || id > LONGHANDS {
+        return false
+    }
+    var r: Reader = Reader.new(value, false)
+    let specified: ?Value = r->longhand(mut t, id)
+    if specified == null || !r.s.at_end() {
+        return false
+    }
+    var m: Measures = Measures.plain()
+    m.em = f64(s.font_size)
+    let v: Value = t->compute_property(id, specified, mut m, 1.0)
+    let list: u32
+    if is_inherited(id) {
+        list = s.inherited
+    } else {
+        list = s.rare
+    }
+    var items: List<RareValue> = t.rare[usize(list)].items.clone()
+    set_value(mut items, id, v)
+    let kept: u32 = t->keep_values(items)
+    if is_inherited(id) {
+        s.inherited = kept
+    } else {
+        s.rare = kept
+    }
+    s->set_field(mut t, id, v)
+    t->fill_groups(mut s, group_filled_by(id))
+    return true
+}
+
+fn set_value(items: mut List<RareValue>, property: u16, v: Value) {
+    var at: usize = 0
+    for at < items.len() && items[at].property < property {
+        at += 1
+    }
+    if at < items.len() && items[at].property == property {
+        items[at].value = v
+    } else {
+        items->insert_at(at, RareValue{ property: property, value: v })
+    }
+}

@@ -1,0 +1,152 @@
+// Which locale answers a request: the one asked for, a wider one that it falls back to, or the
+// default. And which of the keywords in the identifier count.
+
+import std
+
+pub const DEFAULT_LOCALE: String = "en-US"
+
+// The parts of Intl whose data is not kept per region.
+pub enum Service implements std::Equality {
+    Formats,  // numbers, dates, lists, relative times, names and segments
+    Plurals,
+    Collation,
+}
+
+const PLURAL_LOCALES: [5]String = ["de", "en", "es", "pt", "pt-PT"]
+const COLLATION_LOCALES: [6]String = ["de", "de-AT", "en", "en-US", "es", "pt"]
+
+// The locales a service has data for, sorted.
+pub fn (service: Service).available_locales() List<String> {
+    var out = List<String>.new()
+    match service {
+        Service.Formats => {
+            for name in LOCALES {
+                out->push(name.clone())
+            }
+        }
+        Service.Plurals => {
+            for name in PLURAL_LOCALES {
+                out->push(name.clone())
+            }
+        }
+        Service.Collation => {
+            for name in COLLATION_LOCALES {
+                out->push(name.clone())
+            }
+        }
+    }
+    return out
+}
+
+fn is_available(name: String, service: Service) bool {
+    match service {
+        Service.Formats => return locale_index(name) != NO_LOCALE
+        Service.Plurals => return PLURAL_LOCALES.contains(name)
+        Service.Collation => return COLLATION_LOCALES.contains(name)
+    }
+}
+
+// The locale with data that a canonical identifier falls back to, without extensions; null without
+// any.
+pub fn (locale: Locale).best_available(service: Service) ?String {
+    var name: String = locale.base_name()
+    for {
+        if is_available(name, service) {
+            return name
+        }
+        let shorter: ?std::Cut = name.cut_last("-")
+        if shorter == null {
+            return null
+        }
+        name = shorter.before.clone()
+    }
+}
+
+// What a formatter works with: `locale` is what `resolvedOptions` shows.
+pub struct Negotiated {
+    pub data: String,  // the locale with data
+    asked: Locale,
+    kept: List<Keyword>,
+}
+
+// Chooses the locale for a list of requests, which `canonical_locale` has gone over.
+pub fn negotiate(requested: []String, service: Service) Negotiated {
+    for tag in requested {
+        let locale: ?Locale = Locale.parse(tag)
+        if locale == null {
+            continue
+        }
+        let found: ?String = locale.best_available(service)
+        if found != null {
+            return Negotiated{ data: own found, asked: locale.clone(), kept: List<Keyword>.new() }
+        }
+    }
+    return Negotiated{
+        data: DEFAULT_LOCALE.clone(),
+        asked: Locale.parse(DEFAULT_LOCALE) ?? Locale{ language: "en", .. },
+        kept: List<Keyword>.new(),
+    }
+}
+
+// The value of a keyword such as `nu`: the option if there is one, or else what the identifier asks
+// for, or else the default. The keyword stays in the locale only when it is what counts.
+fn (n: mut Negotiated)->choose(
+    key: String,
+    option: String,
+    default: String,
+    is_known: fn(String) bool,
+) String {
+    var value: String = default.clone()
+    let asked: ?String = n.asked.keyword(key)
+    var is_kept = false
+    if asked != null {
+        var wanted: String = asked.clone()
+        if wanted.len() == 0 {
+            wanted = "true"
+        }
+        if is_known(wanted) {
+            value = own wanted
+            is_kept = true
+        }
+    }
+    if option.len() > 0 && is_known(option) && option != value {
+        value = option.clone()
+        is_kept = false
+    }
+    if is_kept {
+        n.kept->push(Keyword{ key: key.clone(), value: own asked ?? "" })
+    }
+    return value
+}
+
+// Leaves a keyword out of the resolved locale.
+fn (n: mut Negotiated)->drop(key: String) {
+    n.kept->keep_where(fn(keyword: Keyword) bool {
+        return keyword.key != key
+    })
+}
+
+fn (n: mut Negotiated)->keep(key: String, value: String) {
+    n->drop(key)
+    n.kept->push(Keyword{ key: key.clone(), value: value.clone() })
+}
+
+pub fn (n: Negotiated).locale() String {
+    var shown: Locale = Locale.parse(n.data) ?? Locale{ language: "en", .. }
+    for keyword in n.kept {
+        shown->set_keyword(keyword.key, keyword.value)
+    }
+    return shown.text()
+}
+
+// The locales of a list that a service has data for, each once, as `supportedLocalesOf` gives them.
+pub fn supported_locales(requested: []String, service: Service) List<String> {
+    var out = List<String>.new()
+    for tag in requested {
+        let locale: ?Locale = Locale.parse(tag)
+        if locale != null && !out.contains(tag) && locale.best_available(service) != null {
+            out->push(tag.clone())
+        }
+    }
+    return out
+}

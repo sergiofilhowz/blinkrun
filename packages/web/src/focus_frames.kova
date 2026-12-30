@@ -1,0 +1,243 @@
+import jsvm
+import std::mem
+
+// The focus among the frames of a tab: one of them has it, and those around know through which
+// child. And `autofocus`, of which a tab serves one in all its frames.
+
+// ---- whose it is -----------------------------------------------------------------------------------
+
+// The frame of the tab that has the focus, wherever this one stands; 0 when none has.
+fn (p: Page).focused_frame() u32 {
+    let here: u32 = p.focused_frame_below()
+    if here != 0 || p.above.len() == 0 {
+        return here
+    }
+    return p.above[0].tab.page.focused_frame()
+}
+
+fn (p: Page).focused_frame_below() u32 {
+    if p.input.focus.is_here {
+        return p.frame
+    }
+    for child in p.children {
+        let found: u32 = child.tab.page.focused_frame_below()
+        if found != 0 {
+            return found
+        }
+    }
+    return 0
+}
+
+// The focus of the tab goes to a frame, at once, whoever runs: the element that had it, the window
+// around that and the other window hear of it, in their own realms. 0 takes it from all. False when
+// a listener moved it elsewhere.
+fn (p: mut Page)->pass_tab_focus(vm: mut jsvm::Vm, frame: u32) bool {
+    let before: u32 = p.focused_frame()
+    if before == frame || p.is_departed() {
+        return true
+    }
+    let home: u32 = p.frame
+    // As long as a script of ours waits, those of the others end without their promises, as
+    // `ask_realm` has it.
+    let is_waited_for: bool = p.running > 0 || p.is_visiting()
+    p.running += 1
+    p.away += 1
+    if before != 0 {
+        p->go_to_realm(mut vm, before)
+        p->focus_goes(mut vm, frame, is_waited_for)
+        for p.above.len() > 0 {
+            p->rise(mut vm)
+            p.input.focus.child = 0
+            p->client_focus_changed()
+        }
+    }
+    let is_free: bool = p.focused_frame() == 0
+    if is_free && frame != 0 && p.any_page(frame) != null {
+        p->go_to_realm(mut vm, frame)
+        p.input.focus.is_here = true
+        p.input.focus.child = 0
+        p->client_focus_changed()
+        for p.above.len() > 0 {
+            let inner: u32 = p.frame
+            p->rise(mut vm)
+            p.input.focus.child = inner
+            p->client_focus_changed()
+        }
+        p->go_to_realm(mut vm, frame)
+        p->tell_window(mut vm, p.input.names.focus, is_waited_for)
+    }
+    p->go_to_realm(mut vm, home)
+    p.away -= 1
+    p.running -= 1
+    return is_free
+}
+
+// It leaves this frame. The element of the frame that gets it stays the focused one here.
+fn (p: mut Page)->focus_goes(vm: mut jsvm::Vm, to: u32, is_waited_for: bool) {
+    let node: u32 = p.input.focus.node
+    if is_waited_for {
+        p.running += 1
+    }
+    if node != 0 && (to == 0 || p.frame_of_node(node) != to) {
+        p->clear_focus(mut vm)
+    }
+    if is_waited_for {
+        p.running -= 1
+    }
+    p.input.focus.is_here = false
+    p->client_focus_changed()
+    p->tell_window(mut vm, p.input.names.blur, is_waited_for)
+}
+
+fn (p: mut Page)->tell_window(vm: mut jsvm::Vm, kind: u32, is_waited_for: bool) {
+    if is_waited_for {
+        p.running += 1
+    }
+    p->fire(mut vm, WINDOW_TARGET, CLASS_EVENT, kind, EVENT_PLAIN)
+    if is_waited_for {
+        p.running -= 1
+        p->come_back(vm)
+    }
+}
+
+// A frame is gone, and with it the focus that was in it: no document of the tab has it until
+// something takes it. Nobody is told.
+fn (p: mut Page)->focus_left_frame(frame: u32) {
+    if p.input.focus.child == frame {
+        p.input.focus.child = 0
+    }
+}
+
+// ---- autofocus -----------------------------------------------------------------------------------------------------------------
+
+// An element with `autofocus` that waits, and when it came: the first of all frames is served.
+pub struct AutofocusCandidate {
+    pub node: u32,
+    pub turn: u32,
+}
+
+struct FirstCandidate {
+    frame: u32,
+    node: u32,
+    turn: u32,
+}
+
+// Elements with `autofocus` came into the page.
+fn (p: mut Page)->note_autofocus() {
+    if p.input.focus.arrivals.len() == 0 {
+        return
+    }
+    let arrivals: List<u32> = mem::replace(mut p.input.focus.arrivals, List<u32>.new())
+    if p.input.focus.autofocus_done || !p.may_autofocus() {
+        return
+    }
+    for node in arrivals {
+        p.input.focus.candidates->keep_where(fn(it: AutofocusCandidate) bool {
+            return it.node != node
+        })
+        p.shared.autofocus_turn += 1
+        p.input.focus.candidates->push(
+            AutofocusCandidate{ node: node, turn: p.shared.autofocus_turn },
+        )
+    }
+    // Those of a frame wait for the next frame of the tab's document, which nobody asks for on
+    // their account: so does Chromium.
+    if !p.has_parent {
+        p.frames.wanted = true
+    }
+}
+
+// Frames of another origin than the tab's document take no focus by themselves, nor does anything
+// after the first.
+fn (p: Page).may_autofocus() bool {
+    if p.above.len() == 0 {
+        return true
+    }
+    let top: Page = p.above[0].tab.page
+    return !top.input.focus.autofocus_done && top.origin.is_same(p.origin)
+}
+
+fn (p: Page).first_candidate() ?FirstCandidate {
+    var first: ?FirstCandidate = null
+    if p.input.focus.candidates.len() > 0 {
+        let own_first: AutofocusCandidate = p.input.focus.candidates[0]
+        first = FirstCandidate{ frame: p.frame, node: own_first.node, turn: own_first.turn }
+    }
+    for child in p.children {
+        let inner: ?FirstCandidate = child.tab.page.first_candidate()
+        if inner != null && (first == null || inner.turn < first.turn) {
+            first = inner
+        }
+    }
+    return first
+}
+
+// Before the callbacks of a frame of the tab's document.
+fn (p: mut Page)->flush_autofocus(vm: mut jsvm::Vm) {
+    if p.has_parent || p.input.focus.autofocus_done || p.first_candidate() == null {
+        return
+    }
+    if p.input.focus.node != 0 || p.input.focus.child != 0 || p.target_element() != 0 {
+        p->end_autofocus()
+        return
+    }
+    let home: u32 = p.frame
+    p.away += 1
+    for let first = p.first_candidate() {
+        p->go_to_realm(mut vm, first.frame)
+        p.input.focus.candidates->remove_at(0)
+        let is_served: bool = p.can_autofocus(first.node)
+        if is_served {
+            p->ensure_style()
+        }
+        if is_served && (p.is_focusable(first.node) || p.focusable_area(first.node) != 0) {
+            p->go_to_realm(mut vm, home)
+            p->end_autofocus()
+            p->go_to_realm(mut vm, first.frame)
+            p->focus_node(mut vm, first.node, FocusAsk{ .. })
+            p->checkpoint(mut vm)
+        }
+        p->go_to_realm(mut vm, home)
+    }
+    p.away -= 1
+}
+
+// Not when the address of its document, or of one around, names a place to go to.
+fn (p: Page).can_autofocus(node: u32) bool {
+    if !p.is_in_page(node) || p.target_element() != 0 {
+        return false
+    }
+    for around in p.above {
+        if around.tab.page.target_element() != 0 {
+            return false
+        }
+    }
+    return true
+}
+
+// Something has the focus, or a dialog opened: no `autofocus` counts from here on.
+pub fn (p: mut Page)->end_autofocus() {
+    p.input.focus.candidates->clear()
+    p.input.focus.autofocus_done = true
+    for child in mut p.children {
+        child.tab.page->end_autofocus()
+    }
+}
+
+// ---- `window.focus()` ----------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->window_focus(vm: mut jsvm::Vm) {
+    p->pass_tab_focus(mut vm, p.frame)
+}
+
+pub fn (_: Page).window_blur() {}
+
+// Of a frame of this tab; another tab is in front of nothing here.
+pub fn (p: mut Page)->remote_window_focus(vm: mut jsvm::Vm, this: u32) {
+    let frame: u32 = p.remotes.at(this)
+    if !is_other_tab(frame) && p.any_page(frame) != null {
+        p->pass_tab_focus(mut vm, frame)
+    }
+}
+
+pub fn (_: Page).remote_window_blur() {}

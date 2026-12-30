@@ -1,0 +1,44 @@
+import std::math
+import std::testing
+
+test "places along a path are those of Chromium's getPointAtLength" {
+    var p = Path.new()
+    p->move_to(10.0, 10.0)
+    p->quad_to(40.0, -5.0, 50.0, 40.0)
+    p->cubic_to(60.0, 90.0, 20.0, 80.0, 90.0, 20.0)
+    p->line_to(95.0, 60.0)
+    p->close()
+    p->move_to(5.0, 90.0)
+    p->line_to(25.0, 95.0)
+    testing::expect(math::abs(p.length(1000.0) - 321.55984) < 0.001)
+    let wanted: [11][3]f32 = [
+        [-1.0, 10.0, 10.0],
+        [0.0, 10.0, 10.0],
+        [12.5, 21.872944, 6.3321247],
+        [40.0, 43.37095, 20.50769],
+        [77.0, 51.718037, 56.236202],
+        [120.0, 60.212936, 49.563187],
+        [200.0, 94.711136, 57.689095],
+        [233.0, 68.56352, 44.449135],
+        [250.0, 53.910637, 35.829788],
+        [260.0, 45.291298, 30.759588],
+        [1000.0, 25.0, 95.0],
+    ]
+    for w in wanted {
+        let spot: ?PathSpot = p.spot_at(w[0], 1000.0)
+        testing::expect(spot != null)
+        if spot != null {
+            testing::expect(math::abs(spot.at.x - w[1]) < 0.001)
+            testing::expect(math::abs(spot.at.y - w[2]) < 0.001)
+        }
+    }
+}
+
+test "the way along a path is of length one" {
+    var p = Path.new()
+    p->move_to(0.0, 0.0)
+    p->line_to(30.0, 40.0)
+    let spot: ?PathSpot = p.spot_at(25.0, 1.0)
+    testing::expect(spot != null && spot.way == Point{ x: 0.6, y: 0.8 })
+    testing::expect(Path.new().spot_at(1.0, 1.0) == null)
+}

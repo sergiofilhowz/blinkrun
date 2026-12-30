@@ -1,0 +1,349 @@
+// Exact decimal numbers, as Intl formats them, and their rounding.
+
+import std
+import std::math
+import text::bigint
+import text::number
+
+pub enum DecimalKind implements std::Equality {
+    Finite,
+    Infinite,
+    Nan,
+}
+
+// The value is 0.d1d2d3… × 10^point, without zeros at either end of the digits; none for zero.
+pub struct Decimal {
+    kind: DecimalKind = DecimalKind.Finite,
+    is_negative: bool = false,
+    digits: List<u8> = List<u8>.new(),
+    point: i32 = 0,
+}
+
+fn (d: mut Decimal)->trim() {
+    var zeros: usize = 0
+    for zeros < d.digits.len() && d.digits[zeros] == 0 {
+        zeros += 1
+    }
+    d.digits->drop_first(zeros)
+    d.point -= i32(zeros)
+    for d.digits.len() > 0 && d.digits[d.digits.len() - 1] == 0 {
+        d.digits->pop()
+    }
+    if d.digits.len() == 0 {
+        d.point = 0
+    }
+}
+
+// Digits with at most one point, and an exponent after `e`.
+fn read_digits(text: String) Decimal {
+    var out = Decimal{ .. }
+    var is_whole = true
+    for i, c in text.bytes() {
+        if c >= '0' && c <= '9' {
+            out.digits->push(c - '0')
+            if is_whole {
+                out.point += 1
+            }
+        } else if c == '.' {
+            is_whole = false
+        } else if c == 'e' || c == 'E' {
+            out.point += i32.parse(text[(i + 1)..].trim_prefix("+")) ?? 0
+            break
+        }
+    }
+    out->trim()
+    return out
+}
+
+pub fn Decimal.from_f64(x: f64) Decimal {
+    if math::is_nan(x) {
+        return Decimal{ kind: DecimalKind.Nan, .. }
+    }
+    var out: Decimal = Decimal{ .. }
+    if x == number::INFINITY || x == -number::INFINITY {
+        out.kind = DecimalKind.Infinite
+    } else {
+        out = read_digits(number::to_exponential(x, null))
+    }
+    out.is_negative = (f64.to_bits(x) >> 63) == 1
+    return out
+}
+
+pub fn Decimal.from_bigint(x: bigint::BigInt) Decimal {
+    var out: Decimal = read_digits(x.to_text(10))
+    out.is_negative = x.is_negative()
+    return out
+}
+
+// The exact value of a text that JavaScript's `Number` can read; not a number for others. A text
+// such as `0x10` or `Infinity` gives what `Number` does.
+pub fn Decimal.from_text<T: std::Integer>(units: []T) Decimal {
+    let x: f64 = number::from_text(units)
+    if math::is_nan(x) || math::abs(x) == number::INFINITY {
+        return Decimal.from_f64(x)
+    }
+    var text = ""
+    for unit in units {
+        if !number::is_space(u32(unit)) {
+            text->push(u8(unit))
+        }
+    }
+    let digits: String = text.trim_prefix("-").trim_prefix("+")
+    for c in digits.bytes() {
+        if (c < '0' || c > '9') && c != '.' && c != 'e' && c != 'E' && c != '+' && c != '-' {
+            return Decimal.from_f64(x)
+        }
+    }
+    var out: Decimal = read_digits(digits)
+    out.is_negative = text.starts_with("-")
+    return out
+}
+
+// The power of ten of the first digit: 3 for 1234; 0 for zero.
+fn (d: Decimal).magnitude() i32 {
+    if d.digits.len() == 0 {
+        return 0
+    }
+    return d.point - 1
+}
+
+// The digit for a power of ten.
+fn (d: Decimal).digit(power: i32) u8 {
+    let at: i32 = d.point - 1 - power
+    if at < 0 || at >= i32(d.digits.len()) {
+        return 0
+    }
+    return d.digits[usize(at)]
+}
+
+// How many digits after the point are not zero at the end.
+fn (d: Decimal).fraction_length() i32 {
+    let length: i32 = i32(d.digits.len()) - d.point
+    if length < 0 {
+        return 0
+    }
+    return length
+}
+
+// The remainder of the whole part, or its last digits when it is too long.
+fn (d: Decimal).whole_modulo(m: u64) u64 {
+    var rest: u64 = 0
+    var power: i32 = d.point - 1
+    for power >= 0 {
+        rest = (rest * 10 + u64(d.digit(power))) % m
+        power -= 1
+    }
+    return rest
+}
+
+pub enum RoundingMode implements std::Equality {
+    Ceil,
+    Floor,
+    Expand,
+    Trunc,
+    HalfCeil,
+    HalfFloor,
+    HalfExpand,
+    HalfTrunc,
+    HalfEven,
+}
+
+// Whether a value goes away from zero: `half` is how what is cut compares with a half, below 0, 0
+// or above.
+fn (mode: RoundingMode).rounds_up(is_negative: bool, half: i32, is_odd: bool) bool {
+    match mode {
+        RoundingMode.Ceil => return !is_negative
+        RoundingMode.Floor => return is_negative
+        RoundingMode.Expand => return true
+        RoundingMode.Trunc => return false
+        RoundingMode.HalfCeil => return half > 0 || (half == 0 && !is_negative)
+        RoundingMode.HalfFloor => return half > 0 || (half == 0 && is_negative)
+        RoundingMode.HalfExpand => return half >= 0
+        RoundingMode.HalfTrunc => return half > 0
+        RoundingMode.HalfEven => return half > 0 || (half == 0 && is_odd)
+    }
+}
+
+// Rounds to a multiple of `increment` × 10^place.
+fn (d: mut Decimal)->round(place: i32, mode: RoundingMode, increment: u32) {
+    if d.kind != DecimalKind.Finite || d.digits.len() == 0 {
+        return
+    }
+    let kept: i32 = d.point - place  // digits from the place up
+    if kept >= i32(d.digits.len()) && increment == 1 {
+        return
+    }
+    // What the digits kept leave over a multiple, in units of the place, and what is below the
+    // place.
+    let step: i64 = i64(increment)
+    var rest: i64 = 0
+    var i: i32 = 0
+    for i < kept {
+        let digit: i64
+        if i < i32(d.digits.len()) {
+            digit = i64(d.digits[usize(i)])
+        } else {
+            digit = 0
+        }
+        rest = (rest * 10 + digit) % (2 * step)
+        i += 1
+    }
+    let is_odd: bool = rest >= step
+    if is_odd {
+        rest -= step
+    }
+    let below: i32 = d.compare_below(kept)
+    if rest == 0 && below == -2 {
+        return
+    }
+    // 2 × rest + 2 × below against the step.
+    let twice: i64 = 2 * rest - step
+    let half: i32
+    if twice > 0 || (twice == 0 && below != -2) || (twice == -1 && below == 1) {
+        half = 1
+    } else if (twice == 0 && below == -2) || (twice == -1 && below == 0) {
+        half = 0
+    } else {
+        half = -1
+    }
+    var change: i64 = -rest
+    if mode.rounds_up(d.is_negative, half, is_odd) {
+        change = step - rest
+    }
+    d->keep(kept)
+    d->add_at_end(change)
+    d->trim()
+}
+
+// How the digits after the first `kept` compare with a half of the last kept: -2 when they are all
+// zero, or -1, 0, 1.
+fn (d: Decimal).compare_below(kept: i32) i32 {
+    if kept >= i32(d.digits.len()) {
+        return -2
+    }
+    if kept < 0 {
+        return -1
+    }
+    let first: u8 = d.digits[usize(kept)]
+    if first != 5 {
+        if first > 5 {
+            return 1
+        }
+        return -1
+    }
+    // No zeros at the end, so any digit more is more than a half.
+    if usize(kept) + 1 < d.digits.len() {
+        return 1
+    }
+    return 0
+}
+
+fn (d: mut Decimal)->keep(kept: i32) {
+    if kept <= 0 {
+        d.digits->clear()
+        // The place of the last digit is now where the point says.
+        d.point -= kept
+        return
+    }
+    if usize(kept) < d.digits.len() {
+        d.digits->keep_first(usize(kept))
+    }
+    for d.digits.len() < usize(kept) {
+        d.digits->push(0)
+    }
+}
+
+// Adds a small number to the digits, whose last is at the place of rounding.
+fn (d: mut Decimal)->add_at_end(change: i64) {
+    var carry: i64 = change
+    var at: usize = d.digits.len()
+    for at > 0 && carry != 0 {
+        at -= 1
+        let sum: i64 = i64(d.digits[at]) + carry
+        let digit: i64 = ((sum % 10) + 10) % 10
+        d.digits[at] = u8(digit)
+        carry = (sum - digit) / 10
+    }
+    var front = List<u8>.new()
+    for carry > 0 {
+        front->push(u8(carry % 10))
+        carry /= 10
+        d.point += 1
+    }
+    if front.len() > 0 {
+        front->reverse()
+        for digit in d.digits {
+            front->push(digit)
+        }
+        d.digits = own front
+    }
+}
+
+// ---- the digits to show ----
+
+pub enum RoundingPriority implements std::Equality {
+    Fraction,
+    Significant,
+    MorePrecision,
+    LessPrecision,
+}
+
+// The digit options of number formats and plural rules.
+pub struct Rounding {
+    min_integer: i32 = 1,
+    min_fraction: i32 = 0,
+    max_fraction: i32 = 3,
+    min_significant: i32 = 1,
+    max_significant: i32 = 21,
+    priority: RoundingPriority = RoundingPriority.Fraction,
+    increment: u32 = 1,
+    mode: RoundingMode = RoundingMode.HalfExpand,
+    strips_zeros: bool = false,  // of a fraction that is all zeros
+}
+
+// Rounds a number and says how many digits its fraction shows.
+fn (r: Rounding).apply(d: mut Decimal) i32 {
+    if d.kind != DecimalKind.Finite {
+        return 0
+    }
+    let place: i32 = r.place(d)
+    var is_fraction: bool = r.is_by_fraction(d)
+    let is_tie: bool = -r.max_fraction == r.significant_place(d)
+    let magnitude: i32 = d.magnitude()
+    d->round(place, r.mode, r.increment)
+    if is_tie && r.priority == RoundingPriority.LessPrecision && d.magnitude() > magnitude {
+        // One digit more on the left leaves the significant ones as the least precise.
+        is_fraction = false
+    }
+    var shown: i32 = r.min_fraction
+    if !is_fraction {
+        shown = r.min_significant - 1 - d.magnitude()
+    }
+    if d.fraction_length() > shown {
+        shown = d.fraction_length()
+    }
+    if shown < 0 || (r.strips_zeros && d.fraction_length() == 0) {
+        return 0
+    }
+    return shown
+}
+
+fn (r: Rounding).significant_place(d: Decimal) i32 {
+    return d.magnitude() - r.max_significant + 1
+}
+
+fn (r: Rounding).is_by_fraction(d: Decimal) bool {
+    match r.priority {
+        RoundingPriority.Fraction => return true
+        RoundingPriority.Significant => return false
+        RoundingPriority.MorePrecision => return -r.max_fraction < r.significant_place(d)
+        RoundingPriority.LessPrecision => return -r.max_fraction >= r.significant_place(d)
+    }
+}
+
+fn (r: Rounding).place(d: Decimal) i32 {
+    if r.is_by_fraction(d) {
+        return -r.max_fraction
+    }
+    return r.significant_place(d)
+}

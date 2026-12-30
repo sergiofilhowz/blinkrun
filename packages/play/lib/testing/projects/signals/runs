@@ -1,0 +1,3 @@
+test
+test --reporter=dot,../dump.mjs
+test --reporter=line,json

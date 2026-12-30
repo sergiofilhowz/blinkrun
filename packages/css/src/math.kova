@@ -1,0 +1,942 @@
+import std::math
+
+// `calc()` and the other math functions, as trees of `Value`s that are simplified when they are
+// made: at parsing with the units that need no context, and again when a style is computed and
+// every length is in px.
+//
+// A sum is `Function { KW_CALC_SUM, terms }`, a product `KW_CALC_PRODUCT`, `KW_CALC_NEGATE` and
+// `KW_CALC_INVERT` take one term, and `KW_CALC` wraps a whole expression that isn't a function of
+// its own.
+
+struct Term {
+    v: Value,
+    measure: Measure,
+}
+
+fn (a: Measure) + (b: Measure) Measure {
+    if a == b {
+        return a
+    }
+    match a {
+        Measure.Length, Measure.Percent, Measure.LengthPercent => {
+            if b == Measure.Length || b == Measure.Percent || b == Measure.LengthPercent {
+                return Measure.LengthPercent
+            }
+            return Measure.Other
+        }
+        _ => return Measure.Other
+    }
+}
+
+pub fn (v: Value).is_math() bool {
+    match v {
+        Value.Function => {
+            match v.name {
+                KW_CALC,
+                KW_CALC_SUM,
+                KW_CALC_PRODUCT,
+                KW_CALC_NEGATE,
+                KW_CALC_INVERT,
+                KW_MIN,
+                KW_MAX,
+                KW_CLAMP,
+                KW_ROUND,
+                KW_MOD,
+                KW_REM,
+                KW_SIN,
+                KW_COS,
+                KW_TAN,
+                KW_ASIN,
+                KW_ACOS,
+                KW_ATAN,
+                KW_ATAN2,
+                KW_POW,
+                KW_SQRT,
+                KW_HYPOT,
+                KW_LOG,
+                KW_EXP,
+                KW_ABS,
+                KW_SIGN,
+                KW_SIBLING_INDEX,
+                KW_SIBLING_COUNT,
+                KW_PROGRESS => return true
+                _ => return false
+            }
+        }
+        _ => return false
+    }
+}
+
+fn is_math_name(name: u16) bool {
+    return Value.Function{ name: name, list: 0 }.is_math()
+}
+
+fn (v: Value).is_numeric() bool {
+    match v {
+        Value.Number, Value.Percent, Value.Dimension => return true
+        _ => return false
+    }
+}
+
+fn (v: Value).is_percent() bool {
+    match v {
+        Value.Percent => return true
+        _ => return false
+    }
+}
+
+fn (v: Value).amount() f64 {
+    match v {
+        Value.Number => return v.v
+        Value.Percent => return v.v
+        Value.Dimension => return v.v
+        _ => return 0.0
+    }
+}
+
+fn (v: Value).with_amount(x: f64) Value {
+    match v {
+        Value.Percent => return Value.Percent{ v: x }
+        Value.Dimension => return Value.Dimension{ v: x, unit: v.unit }
+        _ => return Value.Number{ v: x }
+    }
+}
+
+// Whether two numbers, percentages or dimensions can be added as they are.
+fn (a: Value).same_unit(b: Value) bool {
+    match a {
+        Value.Number => {
+            match b {
+                Value.Number => return true
+                _ => return false
+            }
+        }
+        Value.Percent => {
+            match b {
+                Value.Percent => return true
+                _ => return false
+            }
+        }
+        Value.Dimension => {
+            match b {
+                Value.Dimension => return a.unit == b.unit
+                _ => return false
+            }
+        }
+        _ => return false
+    }
+}
+
+fn (v: Value).canonical() Value {
+    match v {
+        Value.Dimension => {
+            let unit: u8 = canonical_unit(v.unit)
+            return Value.Dimension{ v: v.v * unit_factor(v.unit), unit: unit }
+        }
+        _ => return v
+    }
+}
+
+pub fn (t: StyleTables).measure_of(v: Value) Measure {
+    match v {
+        Value.Number => return Measure.Number
+        Value.Percent => return Measure.Percent
+        Value.Dimension => return unit_measure(v.unit)
+        Value.Function => {
+            let items: []Value = t.values.of(v.list)
+            match v.name {
+                KW_CALC_PRODUCT => {
+                    var found: Measure = Measure.Number
+                    for item in items {
+                        let one: Measure = t.measure_of(item)
+                        if one != Measure.Number {
+                            found = one
+                        }
+                    }
+                    return found
+                }
+                KW_SIGN,
+                KW_SIN,
+                KW_COS,
+                KW_TAN,
+                KW_POW,
+                KW_SQRT,
+                KW_LOG,
+                KW_EXP,
+                KW_CALC_INVERT,
+                KW_PROGRESS => return Measure.Number
+                KW_ASIN, KW_ACOS, KW_ATAN, KW_ATAN2 => return Measure.Angle
+                _ => {
+                    var found: ?Measure = null
+                    for item in items {
+                        match item {
+                            Value.Keyword => {}
+                            _ => {
+                                let one: Measure = t.measure_of(item)
+                                if found == null {
+                                    found = one
+                                } else {
+                                    found = found + one
+                                }
+                            }
+                        }
+                    }
+                    return found ?? Measure.Number
+                }
+            }
+        }
+        _ => return Measure.Other
+    }
+}
+
+// ---- making and simplifying ------------------------------------------------------------
+
+fn (v: Value).unit_order() u32 {
+    match v {
+        Value.Number => return 0
+        Value.Percent => return 1
+        Value.Dimension => return 2
+        _ => return 3
+    }
+}
+
+fn (a: Value).comes_before(b: Value) bool {
+    let one: u32 = a.unit_order()
+    let other: u32 = b.unit_order()
+    if one != other {
+        return one < other
+    }
+    match a {
+        Value.Dimension => {
+            match b {
+                Value.Dimension => return UNIT_TEXTS[usize(a.unit)] < UNIT_TEXTS[usize(b.unit)]
+                _ => return false
+            }
+        }
+        _ => return false
+    }
+}
+
+pub fn (t: mut StyleTables)->sum(terms: []Value) Value {
+    var flat = List<Value>.new()
+    for term in terms {
+        t.add_term(mut flat, term, 1.0)
+    }
+    // Insertion keeps the order of what can't be compared.
+    var sorted = List<Value>.new()
+    for term in flat {
+        var at: usize = sorted.len()
+        for at > 0 && term.comes_before(sorted[at - 1]) {
+            at -= 1
+        }
+        sorted->insert_at(at, term)
+    }
+    if sorted.len() == 1 {
+        return sorted[0]
+    }
+    return Value.Function{ name: KW_CALC_SUM, list: t->list(Separator.Space, sorted) }
+}
+
+fn (t: StyleTables).add_term(flat: mut List<Value>, term: Value, factor: f64) {
+    match term {
+        Value.Function => {
+            if term.name == KW_CALC_SUM || term.name == KW_CALC {
+                for item in t.values.of(term.list) {
+                    t.add_term(mut flat, item, factor)
+                }
+                return
+            }
+            flat->push(term)
+        }
+        Value.Number, Value.Percent, Value.Dimension => {
+            let one: Value = term.canonical()
+            for i in 0..<flat.len() {
+                if flat[i].same_unit(one) {
+                    flat[i] = one.with_amount(flat[i].amount() + one.amount() * factor)
+                    return
+                }
+            }
+            flat->push(one.with_amount(one.amount() * factor))
+        }
+        _ => flat->push(term)
+    }
+}
+
+pub fn (t: mut StyleTables)->negate(v: Value) Value {
+    return t->product([Value.Number{ v: -1.0 }, v])
+}
+
+pub fn (t: mut StyleTables)->invert(v: Value) Value {
+    match v {
+        Value.Number => return Value.Number{ v: 1.0 / v.v }
+        _ => {}
+    }
+    return Value.Function{ name: KW_CALC_INVERT, list: t->list(Separator.Space, [v]) }
+}
+
+pub fn (t: mut StyleTables)->product(factors: []Value) Value {
+    var number: f64 = 1.0
+    var others = List<Value>.new()
+    for factor in factors {
+        number *= t.take_factor(mut others, factor)
+    }
+    for {
+        let ratio: ?f64 = t.cancel_pair(mut others)
+        if ratio == null {
+            break
+        }
+        number *= ratio
+    }
+    if others.len() == 0 {
+        return Value.Number{ v: number }
+    }
+    if others.len() == 1 {
+        let one: Value = others[0]
+        match one {
+            Value.Percent => return Value.Percent{ v: one.v * number }
+            Value.Dimension => return Value.Dimension{ v: one.v * number, unit: one.unit }
+            Value.Function => {
+                if number == 1.0 {
+                    return one
+                }
+                if one.name == KW_CALC_SUM {
+                    let items: List<Value> = List<Value>.from(t.values.of(one.list))
+                    var scaled_terms = List<Value>.new()
+                    for item in items {
+                        scaled_terms->push(t->product([Value.Number{ v: number }, item]))
+                    }
+                    return t->sum(scaled_terms)
+                }
+            }
+            _ => {}
+        }
+    }
+    // The one with a unit goes before the calls.
+    if !others[0].is_numeric() {
+        for i in 1..<others.len() {
+            if others[i].is_numeric() {
+                let one: Value = others[i]
+                others->remove_at(i)
+                others->insert_at(0, one)
+                break
+            }
+        }
+    }
+    if number != 1.0 {
+        if others[0].is_numeric() {
+            others[0] = others[0].with_amount(others[0].amount() * number)
+        } else {
+            others->insert_at(0, Value.Number{ v: number })
+        }
+    }
+    return Value.Function{ name: KW_CALC_PRODUCT, list: t->list(Separator.Space, others) }
+}
+
+// Takes a pair of the same unit out, one above and one below the line, and returns what is left of
+// it.
+fn (t: StyleTables).cancel_pair(others: mut List<Value>) ?f64 {
+    for i in 0..<others.len() {
+        let below: Value = t.inverted(others[i])
+        if !below.is_numeric() {
+            continue
+        }
+        for j in 0..<others.len() {
+            if j != i && others[j].same_unit(below) {
+                let ratio: f64 = others[j].amount() / below.amount()
+                if i > j {
+                    others->remove_at(i)
+                    others->remove_at(j)
+                } else {
+                    others->remove_at(j)
+                    others->remove_at(i)
+                }
+                return ratio
+            }
+        }
+    }
+    return null
+}
+
+// What is inside of an inverted term, `Empty` when it isn't one.
+fn (t: StyleTables).inverted(v: Value) Value {
+    match v {
+        Value.Function => {
+            if v.name == KW_CALC_INVERT {
+                return t.values.of(v.list)[0].canonical()
+            }
+        }
+        _ => {}
+    }
+    return Value.Empty
+}
+
+// Puts what isn't a number into `others` and returns the number.
+fn (t: StyleTables).take_factor(others: mut List<Value>, factor: Value) f64 {
+    match factor {
+        Value.Number => return factor.v
+        Value.Function => {
+            if factor.name == KW_CALC_PRODUCT || factor.name == KW_CALC {
+                var number: f64 = 1.0
+                for item in t.values.of(factor.list) {
+                    number *= t.take_factor(mut others, item)
+                }
+                return number
+            }
+            others->push(factor)
+        }
+        _ => others->push(factor.canonical())
+    }
+    return 1.0
+}
+
+// `min()`, `sin()` and the others: the result when it is known, else the call.
+pub fn (t: mut StyleTables)->math_call(name: u16, arguments: []Value) Value {
+    var args = List<Value>.new()
+    var known = true
+    var first: ?Value = null
+    for argument in arguments {
+        var one: Value = argument
+        match one {
+            Value.Function => {
+                if one.name == KW_CALC {
+                    one = t.values.of(one.list)[0]
+                }
+            }
+            _ => {}
+        }
+        one = one.canonical()
+        args->push(one)
+        match one {
+            Value.Keyword => {
+                // `none` and the strategies of `round()`, not a channel of a colour.
+                match one.id {
+                    KW_NONE, KW_NEAREST, KW_UP, KW_DOWN, KW_TO_ZERO => {}
+                    _ => known = false
+                }
+            }
+            _ => {
+                if (
+                    !one.is_numeric()
+                    || (first != null && !one.same_unit(first))
+                    || (one.is_percent() && !t.folds_percent)
+                ) {
+                    known = false
+                } else if first == null {
+                    first = one
+                }
+            }
+        }
+    }
+    if (name == KW_MIN || name == KW_MAX) && args.len() == 1 {
+        return args[0]
+    }
+    if known && first != null && !first.is_relative_length() {
+        return calculate(name, args, first)
+    }
+    return Value.Function{ name: name, list: t->list(Separator.Comma, args) }
+}
+
+// `2em`: Chromium does no math with such before their px are known, but for sums and products.
+fn (v: Value).is_relative_length() bool {
+    match v {
+        Value.Dimension => return is_relative(v.unit)
+        _ => return false
+    }
+}
+
+fn (v: Value).to_radians() f64 {
+    match v {
+        Value.Dimension => return v.v * unit_factor(v.unit) * 0.017453292519943295
+        _ => return v.amount()
+    }
+}
+
+fn number_value(x: f64) Value {
+    return Value.Number{ v: x }
+}
+
+fn degrees_value(x: f64) Value {
+    return Value.Dimension{ v: x * 57.29577951308232, unit: U_DEG }
+}
+
+// Of arguments of one kind; `first` is the first number among them.
+fn calculate(name: u16, args: List<Value>, first: Value) Value {
+    let x: f64 = first.amount()
+    match name {
+        KW_MIN, KW_MAX, KW_HYPOT => {
+            var result: f64 = x
+            if name == KW_HYPOT {
+                result = x * x
+            }
+            for item in args[1..] {
+                let y: f64 = item.amount()
+                match name {
+                    KW_MIN => {
+                        if y < result || math::is_nan(y) {
+                            result = y
+                        }
+                    }
+                    KW_MAX => {
+                        if y > result || math::is_nan(y) {
+                            result = y
+                        }
+                    }
+                    _ => result += y * y
+                }
+            }
+            if name == KW_HYPOT {
+                result = math::sqrt(result)
+            }
+            return first.with_amount(result)
+        }
+        KW_CLAMP => {
+            var middle: f64 = args[1].amount()
+            if !args[2].is_none() && args[2].amount() < middle {
+                middle = args[2].amount()
+            }
+            if !args[0].is_none() && args[0].amount() > middle {
+                middle = args[0].amount()
+            }
+            return first.with_amount(middle)
+        }
+        KW_ROUND => {
+            var strategy: u16 = KW_NEAREST
+            var values = List<f64>.new()
+            for item in args {
+                match item {
+                    Value.Keyword => strategy = item.id
+                    _ => values->push(item.amount())
+                }
+            }
+            let step: f64
+            if values.len() > 1 {
+                step = values[1]
+            } else {
+                step = 1.0
+            }
+            return first.with_amount(round_by(values[0], step, strategy))
+        }
+        KW_MOD => {
+            let y: f64 = args[1].amount()
+            if y == 0.0 || math::is_inf(x) {
+                return first.with_amount(f64.NAN)
+            }
+            if math::is_inf(y) {
+                if (x < 0.0) == (y < 0.0) {
+                    return first
+                }
+                return first.with_amount(f64.NAN)
+            }
+            return first.with_amount(x - y * math::floor(x / y))
+        }
+        KW_REM => {
+            let y: f64 = args[1].amount()
+            if y == 0.0 || math::is_inf(x) {
+                return first.with_amount(f64.NAN)
+            }
+            if math::is_inf(y) {
+                return first
+            }
+            return first.with_amount(x - y * math::trunc(x / y))
+        }
+        KW_ABS => {
+            if x < 0.0 {
+                return first.with_amount(-x)
+            }
+            return first
+        }
+        KW_SIGN => {
+            if x > 0.0 {
+                return number_value(1.0)
+            }
+            if x < 0.0 {
+                return number_value(-1.0)
+            }
+            return number_value(x)
+        }
+        KW_SIN => return number_value(math::sin(first.to_radians()))
+        KW_COS => return number_value(math::cos(first.to_radians()))
+        KW_TAN => return number_value(tangent(first.to_radians()))
+        KW_ASIN => return degrees_value(math::asin(x))
+        KW_ACOS => return degrees_value(math::acos(x))
+        KW_ATAN => return degrees_value(math::atan(x))
+        KW_ATAN2 => return degrees_value(math::atan2(x, args[1].amount()))
+        KW_POW => return number_value(math::pow(x, args[1].amount()))
+        KW_SQRT => return number_value(math::sqrt(x))
+        KW_LOG => {
+            if args.len() > 1 {
+                return number_value(math::log(x) / math::log(args[1].amount()))
+            }
+            return number_value(math::log(x))
+        }
+        KW_EXP => return number_value(math::exp(x))
+        KW_PROGRESS => {
+            let from: f64 = args[1].amount()
+            let to: f64 = args[2].amount()
+            if from == to {
+                if x == from {
+                    return number_value(f64.NAN)
+                }
+                if x > from {
+                    return number_value(1.0)
+                }
+                return number_value(0.0)
+            }
+            return number_value((x - from) / (to - from))
+        }
+        _ => return first
+    }
+}
+
+fn tangent(x: f64) f64 {
+    // The poles, which no float hits.
+    let turns: f64 = x / 3.141592653589793
+    let half: f64 = turns - math::floor(turns)
+    if math::abs(half - 0.5) < 1e-15 {
+        let quarter: f64 = turns - 2.0 * math::floor(turns / 2.0)
+        if quarter < 1.0 {
+            return f64.INF
+        }
+        return -f64.INF
+    }
+    return math::tan(x)
+}
+
+fn round_by(x: f64, step: f64, strategy: u16) f64 {
+    if step == 0.0 || (math::is_inf(x) && math::is_inf(step)) {
+        return f64.NAN
+    }
+    if math::is_inf(x) {
+        return x
+    }
+    if math::is_inf(step) {
+        match strategy {
+            KW_UP => {
+                if x > 0.0 {
+                    return f64.INF
+                }
+                return x * 0.0
+            }
+            KW_DOWN => {
+                if x < 0.0 {
+                    return -f64.INF
+                }
+                return x * 0.0
+            }
+            _ => return x * 0.0
+        }
+    }
+    let size: f64 = math::abs(step)
+    let below: f64 = math::floor(x / size) * size
+    if below == x {
+        return x
+    }
+    let above: f64 = below + size
+    match strategy {
+        KW_UP => return above
+        KW_DOWN => return below
+        KW_TO_ZERO => {
+            if x < 0.0 {
+                return above
+            }
+            return below
+        }
+        _ => {
+            if x - below < above - x {
+                return below
+            }
+            return above
+        }
+    }
+}
+
+fn (v: Value).is_none() bool {
+    return v.is_keyword(KW_NONE)
+}
+
+pub fn (v: Value).is_keyword(id: u16) bool {
+    match v {
+        Value.Keyword => return v.id == id
+        _ => return false
+    }
+}
+
+// The keyword a value is, 0 when it isn't one.
+pub fn (v: Value).keyword() u16 {
+    match v {
+        Value.Keyword => return v.id
+        _ => return 0
+    }
+}
+
+// ---- reading ---------------------------------------------------------------------------
+
+fn argument_count(name: u16) u32 {
+    match name {
+        KW_CALC,
+        KW_SIN,
+        KW_COS,
+        KW_TAN,
+        KW_ASIN,
+        KW_ACOS,
+        KW_ATAN,
+        KW_SQRT,
+        KW_EXP,
+        KW_ABS,
+        KW_SIGN => return 1
+        KW_MOD, KW_REM, KW_ATAN2, KW_POW => return 2
+        KW_CLAMP, KW_PROGRESS => return 3
+        // Any number
+        _ => return 0
+    }
+}
+
+// The function at hand, a math function, and the closing parenthesis. The result is wrapped for
+// writing.
+fn (r: mut Reader)->math(t: mut StyleTables) ?Term {
+    let name: u16 = find_keyword(r.s.name())
+    let term: ?Term = r->math_function(mut t, name)
+    if term == null {
+        return null
+    }
+    match term.v {
+        Value.Function => {
+            if (
+                term.v.name != KW_CALC_SUM
+                && term.v.name != KW_CALC_PRODUCT
+                && term.v.name != KW_CALC_INVERT
+            ) {
+                return term
+            }
+        }
+        _ => {}
+    }
+    let list: u32 = t->list(Separator.Space, [term.v])
+    return Term{ v: Value.Function{ name: KW_CALC, list: list }, measure: term.measure }
+}
+
+fn (r: mut Reader)->math_function(t: mut StyleTables, name: u16) ?Term {
+    r.s->next()
+    if name == KW_SIBLING_INDEX || name == KW_SIBLING_COUNT {
+        if !r->close() {
+            return null
+        }
+        return Term{ v: t->call(name, []), measure: Measure.Number }
+    }
+    var args = List<Value>.new()
+    var measure: ?Measure = null
+    if name == KW_ROUND && r.s.kind == Token.Ident {
+        let strategy: u16 = find_keyword(r.s.name())
+        match strategy {
+            KW_NEAREST, KW_UP, KW_DOWN, KW_TO_ZERO => {}
+            _ => return null
+        }
+        args->push(Value.Keyword{ id: strategy })
+        r.s->next()
+        if r.s.kind != Token.Comma {
+            return null
+        }
+        r.s->next()
+    }
+    var count: u32 = 0
+    for {
+        let one: ?Term = r->math_sum(mut t)
+        if one == null {
+            return null
+        }
+        args->push(one.v)
+        if measure == null {
+            measure = one.measure
+        } else {
+            measure = measure + one.measure
+        }
+        count += 1
+        if r.s.kind != Token.Comma {
+            break
+        }
+        r.s->next()
+    }
+    if r.s.kind != Token.CloseParen && r.s.kind != Token.End {
+        return null
+    }
+    r.s->next()
+    let wanted: u32 = argument_count(name)
+    if wanted != 0 && count != wanted {
+        return null
+    }
+    let kind: Measure = measure
+    if kind == Measure.Other {
+        return null
+    }
+    match name {
+        KW_CALC => return Term{ v: args[0], measure: kind }
+        KW_ROUND => {
+            if count > 2 || (count == 1 && kind != Measure.Number) {
+                return null
+            }
+        }
+        KW_SIN, KW_COS, KW_TAN => {
+            if kind != Measure.Number && kind != Measure.Angle {
+                return null
+            }
+            return Term{ v: t->math_call(name, args), measure: Measure.Number }
+        }
+        KW_ASIN, KW_ACOS, KW_ATAN => {
+            if kind != Measure.Number {
+                return null
+            }
+            return Term{ v: t->math_call(name, args), measure: Measure.Angle }
+        }
+        KW_ATAN2 => return Term{ v: t->math_call(name, args), measure: Measure.Angle }
+        KW_POW, KW_SQRT, KW_EXP, KW_LOG => {
+            if kind != Measure.Number || (name == KW_LOG && count > 2) {
+                return null
+            }
+        }
+        KW_SIGN, KW_PROGRESS => return Term{ v: t->math_call(name, args), measure: Measure.Number }
+        _ => {}
+    }
+    return Term{ v: t->math_call(name, args), measure: kind }
+}
+
+fn (r: mut Reader)->math_sum(t: mut StyleTables) ?Term {
+    let first: ?Term = r->math_product(mut t)
+    if first == null {
+        return null
+    }
+    var measure: Measure = first.measure
+    var terms: List<Value> = List<Value>.from([first.v])
+    for r.s.kind == Token.Delim && (r.s.mark == '+' || r.s.mark == '-') {
+        let minus: bool = r.s.mark == '-'
+        // White space on both sides is part of the operator.
+        if !r.s.spaced {
+            return null
+        }
+        r.s->next()
+        if !r.s.spaced {
+            return null
+        }
+        let next: ?Term = r->math_product(mut t)
+        if next == null {
+            return null
+        }
+        measure = measure + next.measure
+        if measure == Measure.Other {
+            return null
+        }
+        if minus {
+            terms->push(t->negate(next.v))
+        } else {
+            terms->push(next.v)
+        }
+    }
+    if terms.len() == 1 {
+        return first
+    }
+    return Term{ v: t->sum(terms), measure: measure }
+}
+
+fn (r: mut Reader)->math_product(t: mut StyleTables) ?Term {
+    let first: ?Term = r->math_term(mut t)
+    if first == null {
+        return null
+    }
+    var measure: Measure = first.measure
+    var factors: List<Value> = List<Value>.from([first.v])
+    for r.s.kind == Token.Delim && (r.s.mark == '*' || r.s.mark == '/') {
+        let divides: bool = r.s.mark == '/'
+        r.s->next()
+        let next: ?Term = r->math_term(mut t)
+        if next == null {
+            return null
+        }
+        if divides {
+            factors->push(t->invert(next.v))
+            if next.measure != Measure.Number {
+                if measure != next.measure {
+                    return null
+                }
+                measure = Measure.Number
+            }
+        } else {
+            factors->push(next.v)
+            if measure == Measure.Number {
+                measure = next.measure
+            } else if next.measure != Measure.Number {
+                return null
+            }
+        }
+    }
+    if factors.len() == 1 {
+        return first
+    }
+    return Term{ v: t->product(factors), measure: measure }
+}
+
+fn (r: mut Reader)->math_term(t: mut StyleTables) ?Term {
+    match r.s.kind {
+        Token.Number => {
+            let v = Value.Number{ v: r.s.number }
+            r.s->next()
+            return Term{ v: v, measure: Measure.Number }
+        }
+        Token.Percent => {
+            if r.no_percent {
+                return null
+            }
+            let v = Value.Percent{ v: r.s.number }
+            r.s->next()
+            return Term{ v: v, measure: Measure.Percent }
+        }
+        Token.Dimension => {
+            let unit: u8 = find_unit(r.s.name())
+            if unit == 0 || unit == U_FR {
+                return null
+            }
+            let v = Value.Dimension{ v: r.s.number, unit: unit }
+            r.s->next()
+            return Term{ v: v, measure: unit_measure(unit) }
+        }
+        Token.OpenParen => {
+            r.s->next()
+            let inner: ?Term = r->math_sum(mut t)
+            if inner == null || (r.s.kind != Token.CloseParen && !r.s.at_end()) {
+                return null
+            }
+            r.s->next()
+            return inner
+        }
+        Token.Function => {
+            let name: u16 = find_keyword(r.s.name())
+            if !is_math_name(name) {
+                return null
+            }
+            return r->math_function(mut t, name)
+        }
+        Token.Ident => {
+            let x: f64
+            let name: u16 = find_keyword(r.s.name())
+            match name {
+                KW_E => x = 2.718281828459045
+                KW_PI => x = 3.141592653589793
+                KW_INFINITY => x = f64.INF
+                KW_NEGATIVE_INFINITY => x = -f64.INF
+                KW_NAN => x = f64.NAN
+                _ => {
+                    if name == KW_SIZE && r.sized {
+                        r.s->next()
+                        return Term{ v: Value.Keyword{ id: name }, measure: Measure.Length }
+                    }
+                    if !r.has_channel(name) {
+                        return null
+                    }
+                    r.s->next()
+                    return Term{ v: Value.Keyword{ id: name }, measure: Measure.Number }
+                }
+            }
+            r.s->next()
+            return Term{ v: Value.Number{ v: x }, measure: Measure.Number }
+        }
+        _ => return null
+    }
+}

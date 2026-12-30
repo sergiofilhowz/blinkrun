@@ -1,0 +1,36 @@
+// Names of elements, as constants of this module: a `match` takes no others (docs/KOVA_NOTES.md).
+
+import dom::names
+
+const IS_CAMEL_FE_BLEND: u32 = names::CAMEL_FE_BLEND
+const IS_CAMEL_FE_COLOR_MATRIX: u32 = names::CAMEL_FE_COLOR_MATRIX
+const IS_CAMEL_FE_COMPONENT_TRANSFER: u32 = names::CAMEL_FE_COMPONENT_TRANSFER
+const IS_CAMEL_FE_FUNC_A: u32 = names::CAMEL_FE_FUNC_A
+const IS_CAMEL_FE_FUNC_B: u32 = names::CAMEL_FE_FUNC_B
+const IS_CAMEL_FE_FUNC_G: u32 = names::CAMEL_FE_FUNC_G
+const IS_CAMEL_FE_FUNC_R: u32 = names::CAMEL_FE_FUNC_R
+const IS_CAMEL_FE_COMPOSITE: u32 = names::CAMEL_FE_COMPOSITE
+const IS_CAMEL_FE_DROP_SHADOW: u32 = names::CAMEL_FE_DROP_SHADOW
+const IS_CAMEL_FE_FLOOD: u32 = names::CAMEL_FE_FLOOD
+const IS_CAMEL_FE_GAUSSIAN_BLUR: u32 = names::CAMEL_FE_GAUSSIAN_BLUR
+const IS_CAMEL_FE_MERGE: u32 = names::CAMEL_FE_MERGE
+const IS_CAMEL_FE_OFFSET: u32 = names::CAMEL_FE_OFFSET
+const IS_CAMEL_LINEAR_GRADIENT: u32 = names::CAMEL_LINEAR_GRADIENT
+const IS_CAMEL_RADIAL_GRADIENT: u32 = names::CAMEL_RADIAL_GRADIENT
+const IS_CAMEL_FE_TURBULENCE: u32 = names::CAMEL_FE_TURBULENCE
+const IS_CIRCLE: u32 = names::CIRCLE
+const IS_ELLIPSE: u32 = names::ELLIPSE
+const IS_IMAGE: u32 = names::IMAGE
+const IS_LINE: u32 = names::LINE
+const IS_PATH: u32 = names::PATH
+const IS_PATTERN: u32 = names::PATTERN
+const IS_POLYGON: u32 = names::POLYGON
+const IS_POLYLINE: u32 = names::POLYLINE
+const IS_RECT: u32 = names::RECT
+const IS_FOREIGN_OBJECT: u32 = names::CAMEL_FOREIGN_OBJECT
+const IS_SVG: u32 = names::SVG
+const IS_SWITCH: u32 = names::SWITCH
+const IS_TAG_A: u32 = names::TAG_A
+const IS_TAG_G: u32 = names::TAG_G
+const IS_TEXT: u32 = names::TEXT
+const IS_USE: u32 = names::USE

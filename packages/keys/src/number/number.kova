@@ -1,0 +1,268 @@
+// Large natural numbers for RSA and elliptic curves: little-endian lists of 32-bit limbs without
+// zeros at the top.
+
+import std
+import std::math
+
+pub struct Number implements std::Equality {
+    limbs: List<u32>,
+}
+
+pub fn Number.zero() Number {
+    return Number{ limbs: List<u32>.new() }
+}
+
+pub fn Number.of(n: u64) Number {
+    return trimmed(List<u32>.from([u32.wrap(n), u32(n >> 32)]))
+}
+
+fn trimmed(limbs: own List<u32>) Number {
+    for (limbs.get_last() ?? 1) == 0 {
+        limbs->pop()
+    }
+    return Number{ limbs: own limbs }
+}
+
+// From big-endian bytes.
+pub fn Number.from_bytes(bytes: []u8) Number {
+    var limbs: List<u32> = List<u32>.filled((bytes.len() + 3) / 4, 0)
+    for i in 0..<bytes.len() {
+        let from_end: usize = bytes.len() - 1 - i
+        limbs[from_end / 4] |= u32(bytes[i]) << u32((from_end % 4) * 8)
+    }
+    return trimmed(own limbs)
+}
+
+// Big-endian, with zeros before it up to `length` bytes; what doesn't fit is left out at the top.
+pub fn (n: Number).to_bytes(length: usize) List<u8> {
+    var out: List<u8> = List<u8>.filled(length, 0)
+    for i in 0..<math::min(length, n.limbs.len() * 4) {
+        out[length - 1 - i] = u8.wrap(n.limbs[i / 4] >> u32((i % 4) * 8))
+    }
+    return out
+}
+
+// Big-endian without zeros before it, one zero byte for 0.
+pub fn (n: Number).to_short_bytes() List<u8> {
+    return n.to_bytes(math::max(usize(1), n.byte_length()))
+}
+
+pub fn (n: Number).bit_length() usize {
+    let count: usize = n.limbs.len()
+    if count == 0 {
+        return 0
+    }
+    var bits: usize = count * 32
+    var top: u32 = n.limbs[count - 1]
+    for (top & 0x8000_0000) == 0 {
+        top <<= 1
+        bits -= 1
+    }
+    return bits
+}
+
+pub fn (n: Number).byte_length() usize {
+    return (n.bit_length() + 7) / 8
+}
+
+pub fn (n: Number).bit(i: usize) bool {
+    return i / 32 < n.limbs.len() && ((n.limbs[i / 32] >> u32(i % 32)) & 1) == 1
+}
+
+pub fn (n: Number).is_zero() bool {
+    return n.limbs.len() == 0
+}
+
+pub fn (n: Number).is_odd() bool {
+    return n.bit(0)
+}
+
+// Below 0, 0 or above, as `a` is less than, equal to or greater than `b`.
+pub fn (a: Number).compare(b: Number) i32 {
+    if a.limbs.len() != b.limbs.len() {
+        if a.limbs.len() < b.limbs.len() {
+            return -1
+        }
+        return 1
+    }
+    for i in (0..<a.limbs.len()).reversed() {
+        if a.limbs[i] < b.limbs[i] {
+            return -1
+        }
+        if a.limbs[i] > b.limbs[i] {
+            return 1
+        }
+    }
+    return 0
+}
+
+fn limb(xs: []u32, i: usize) u64 {
+    if i < xs.len() {
+        return u64(xs[i])
+    }
+    return 0
+}
+
+pub fn (a: Number).plus(b: Number) Number {
+    var out = List<u32>.new()
+    var carry: u64 = 0
+    for i in 0..<(math::max(a.limbs.len(), b.limbs.len()) + 1) {
+        let sum: u64 = limb(a.limbs, i) + limb(b.limbs, i) + carry
+        out->push(u32.wrap(sum))
+        carry = sum >> 32
+    }
+    return trimmed(own out)
+}
+
+// `a - b`, of which `b` is the smaller.
+pub fn (a: Number).minus(b: Number) Number {
+    var out: List<u32> = a.limbs.clone()
+    subtract(mut out, b.limbs)
+    return trimmed(own out)
+}
+
+fn subtract(a: mut []u32, b: []u32) {
+    var borrow: u64 = 0
+    for i in 0..<a.len() {
+        let taken: u64 = limb(b, i) + borrow
+        let have = u64(a[i])
+        a[i] = u32.wrap(have -% taken)
+        borrow = u64(have < taken)
+    }
+}
+
+pub fn (a: Number).times(b: Number) Number {
+    var out: List<u32> = List<u32>.filled(a.limbs.len() + b.limbs.len(), 0)
+    for i, x in a.limbs {
+        var carry: u64 = 0
+        for j, y in b.limbs {
+            let sum: u64 = u64(x) * u64(y) + u64(out[i + j]) + carry
+            out[i + j] = u32.wrap(sum)
+            carry = sum >> 32
+        }
+        out[i + b.limbs.len()] = u32(carry)
+    }
+    return trimmed(own out)
+}
+
+pub struct Division {
+    pub quotient: Number,
+    pub rest: Number,
+}
+
+pub fn (a: Number).half() Number {
+    var out: List<u32> = a.limbs.clone()
+    for i in 0..<out.len() {
+        out[i] = u32.wrap(((limb(a.limbs, i + 1) << 32) | u64(a.limbs[i])) >> 1)
+    }
+    return trimmed(own out)
+}
+
+// `b` is not 0. Knuth's algorithm D.
+pub fn (a: Number).divided(b: Number) Division {
+    if a.compare(b) < 0 {
+        return Division{ quotient: Number.zero(), rest: a.clone() }
+    }
+    let n: usize = b.limbs.len()
+    if n == 1 {
+        var out: List<u32> = a.limbs.clone()
+        var rest: u64 = 0
+        for i in (0..<out.len()).reversed() {
+            let part: u64 = (rest << 32) | u64(out[i])
+            out[i] = u32(part / u64(b.limbs[0]))
+            rest = part % u64(b.limbs[0])
+        }
+        return Division{ quotient: trimmed(own out), rest: Number.of(rest) }
+    }
+    let shift = u32(n * 32 - b.bit_length())
+    var u: List<u32> = shifted(a.limbs, shift)
+    var v: List<u32> = shifted(b.limbs, shift)
+    v->keep_first(n)
+    let m: usize = u.len() - n
+    var out: List<u32> = List<u32>.filled(m, 0)
+    let top = u64(v[n - 1])
+    for j in (0..<m).reversed() {
+        let head: u64 = (u64(u[j + n]) << 32) | u64(u[j + n - 1])
+        var guess: u64 = head / top
+        var left: u64 = head % top
+        for guess > 0xFFFF_FFFF || guess * u64(v[n - 2]) > ((left << 32) | u64(u[j + n - 2])) {
+            guess -= 1
+            left += top
+            if left > 0xFFFF_FFFF {
+                break
+            }
+        }
+        var borrow: u64 = 0
+        for i in 0..<n {
+            let part: u64 = guess * u64(v[i]) + borrow
+            let have = u64(u[i + j])
+            u[i + j] = u32.wrap(have -% part)
+            borrow = (part >> 32) + u64(have < (part & 0xFFFF_FFFF))
+        }
+        let have = u64(u[j + n])
+        u[j + n] = u32.wrap(have -% borrow)
+        if have < borrow {
+            guess -= 1
+            var carry: u64 = 0
+            for i in 0..<n {
+                let sum: u64 = u64(u[i + j]) + u64(v[i]) + carry
+                u[i + j] = u32.wrap(sum)
+                carry = sum >> 32
+            }
+            u[j + n] = u32.wrap(u64(u[j + n]) + carry)
+        }
+        out[j] = u32(guess)
+    }
+    // Back by the shift.
+    u->push(0)
+    var rest: List<u32> = List<u32>.filled(n, 0)
+    for i in 0..<n {
+        rest[i] = u32.wrap(((u64(u[i + 1]) << 32) | u64(u[i])) >> u64(shift))
+    }
+    return Division{ quotient: trimmed(own out), rest: trimmed(own rest) }
+}
+
+// `xs` moved up by less than 32 bits, one limb longer.
+fn shifted(xs: []u32, shift: u32) List<u32> {
+    var out = List<u32>.new()
+    var carry: u64 = 0
+    for x in xs {
+        let part: u64 = (u64(x) << u64(shift)) | carry
+        out->push(u32.wrap(part))
+        carry = part >> 32
+    }
+    out->push(u32(carry))
+    return out
+}
+
+pub fn (a: Number).modulo(b: Number) Number {
+    let d: Division = a.divided(b)
+    return d.rest.clone()
+}
+
+// The inverse of `a` modulo `n`, null when they share a divisor.
+pub fn (a: Number).inverse(n: Number) ?Number {
+    var old: Number = a.modulo(n)
+    var now: Number = n.clone()
+    // `x * a = old`, `y * a = now` modulo n; only what is needed is kept, without signs.
+    var x: Number = Number.of(1)
+    var y: Number = Number.zero()
+    for !now.is_zero() {
+        let d: Division = old.divided(now)
+        let product: Number = d.quotient.times(y).modulo(n)
+        let next: Number
+        if x.compare(product) >= 0 {
+            next = x.minus(product)
+        } else {
+            next = x.plus(n).minus(product)
+        }
+        x = own y
+        y = next.clone()
+        old = own now
+        now = d.rest.clone()
+    }
+    if old.compare(Number.of(1)) != 0 {
+        return null
+    }
+    return x.modulo(n)
+}

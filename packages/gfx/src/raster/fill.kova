@@ -1,0 +1,575 @@
+// Fills paths with the coverage of each px, as Skia's analytic anti-aliasing does. Convex paths and
+// others are walked each in Skia's own way, since their roundings differ.
+
+import std
+import std::math
+
+pub enum FillRule implements std::Equality {
+    NonZero,
+    EvenOdd,
+}
+
+// Whole px: a pixel's column is its left edge.
+pub struct Region implements std::Equality {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+// Turns paths into rows of coverage. One serves many paths; its lists keep their room.
+pub struct Filler {
+    // By where they start.
+    edges: List<Edge>,
+    // Those the sweep is on, from left to right.
+    active: List<Edge>,
+    row: List<u8>,
+    // Room for `narrow_row`.
+    alphas: List<i64>,
+    cut: List<i64>,
+    region: Region,
+    // Whether the path lies in it as a whole, and whether from its left to its right side.
+    inside_region: bool,
+    fits_across: bool,
+    rule: FillRule,
+    convex: bool,
+    // Whether the px are gathered in a small mask, as Skia does for small paths; else those of rows
+    // made of several parts snap to all or nothing when they are close to it.
+    small: bool,
+    // Whether the coverage is for a clip, whose rows all snap.
+    clips: bool,
+    // Whether px are in or out, see `hard.kova`.
+    hard: bool,
+    // Whether edges are too many for a look at where they cross.
+    crowded: bool,
+    next_edge: usize,
+    // Of a convex path: the two edges at work.
+    left: Edge,
+    right: Edge,
+    // How far down they go on without a turn, where they are, and whether both stand upright.
+    piece_end: i64,
+    piece_left: i64,
+    piece_right: i64,
+    upright: bool,
+    y: i64,
+    next_y: i64,
+    ended: bool,
+    // The px of `row` that were touched, and whether in parts of a row.
+    from: i64,
+    to: i64,
+    in_parts: bool,
+    // Where in the row a side takes two px, the first of them each time, if Skia gives those to its
+    // brush by themselves, which rounds them in its own way.
+    pairs: List<usize>,
+    // Whether what is drawn now is gathered with others first, as Skia does where edges come close.
+    gathers: bool,
+    // The pieces of a whole row to gather, and the px drawn there before them.
+    later: List<Piece>,
+    under: List<u8>,
+    // A path that is only a small rectangle: how much of each px it covers is worked out from its
+    // sides.
+    box: ?Rect,
+}
+
+// What lies between two edges in a row or a part of one: x at its upper and lower side.
+struct Piece {
+    ul: i64,
+    ur: i64,
+    ll: i64,
+    lr: i64,
+    left_dy: i64,
+    right_dy: i64,
+}
+
+// A run of px of one row.
+pub struct Row {
+    pub y: i32,
+    pub left: i32,
+    pub right: i32,
+}
+
+// What of the row lies in a region; nothing when `left` isn't less than `right`.
+pub fn (r: Row).within(region: Region) Row {
+    if r.y < region.top || r.y >= region.bottom {
+        return Row{ y: r.y, left: r.left, right: r.left }
+    }
+    return Row{
+        y: r.y,
+        left: math::max(r.left, region.left),
+        right: math::min(r.right, region.right),
+    }
+}
+
+pub fn (r: Row).moved(x: i32, y: i32) Row {
+    return Row{ y: r.y + y, left: r.left + x, right: r.right + x }
+}
+
+pub fn (r: Region).moved(x: i32, y: i32) Region {
+    return Region{ left: r.left + x, top: r.top + y, right: r.right + x, bottom: r.bottom + y }
+}
+
+pub fn (r: Region).is_empty() bool {
+    return r.left >= r.right || r.top >= r.bottom
+}
+
+pub fn (r: Region).intersect(o: Region) Region {
+    return Region{
+        left: math::max(r.left, o.left),
+        top: math::max(r.top, o.top),
+        right: math::min(r.right, o.right),
+        bottom: math::min(r.bottom, o.bottom),
+    }
+}
+
+pub fn (r: Region).outset(by: i32) Region {
+    return Region{ left: r.left - by, top: r.top - by, right: r.right + by, bottom: r.bottom + by }
+}
+
+pub fn Filler.new() Filler {
+    return Filler{
+        edges: List<Edge>.new(),
+        active: List<Edge>.new(),
+        row: List<u8>.new(),
+        alphas: List<i64>.new(),
+        cut: List<i64>.new(),
+        region: Region{ left: 0, top: 0, right: 0, bottom: 0 },
+        inside_region: true,
+        fits_across: false,
+        rule: FillRule.NonZero,
+        convex: false,
+        small: false,
+        clips: false,
+        hard: false,
+        crowded: false,
+        next_edge: 0,
+        left: Edge.blank(),
+        right: Edge.blank(),
+        piece_end: 0,
+        piece_left: 0,
+        piece_right: 0,
+        upright: false,
+        y: 0,
+        next_y: 0,
+        ended: true,
+        from: 0,
+        to: 0,
+        in_parts: false,
+        pairs: List<usize>.new(),
+        gathers: false,
+        later: List<Piece>.new(),
+        under: List<u8>.new(),
+        box: null,
+    }
+}
+
+// The px a box touches, kept inside `within`.
+pub fn (r: Rect).region(within: Region) Region {
+    // Not a number and boxes far away come to nothing.
+    if !(r.left < 1.0e9 && r.top < 1.0e9 && r.right > -1.0e9 && r.bottom > -1.0e9) {
+        return Region{ left: 0, top: 0, right: 0, bottom: 0 }
+    }
+    return Region{
+        left: math::max(whole(math::floor(r.left)), within.left),
+        top: math::max(whole(math::floor(r.top)), within.top),
+        right: math::min(whole(math::ceil(r.right)), within.right),
+        bottom: math::min(whole(math::ceil(r.bottom)), within.bottom),
+    }
+}
+
+fn whole(x: f32) i32 {
+    return i32(math::clamp(x, -1.0e9, 1.0e9))
+}
+
+fn (e: Edge) < (o: Edge) bool {
+    if e.upper_y != o.upper_y {
+        return e.upper_y < o.upper_y
+    }
+    if e.x != o.x {
+        return e.x < o.x
+    }
+    return e.dx < o.dx
+}
+
+// Starts on a path already in px. The rows come from `next_row`; only those inside `within` do.
+pub fn (f: mut Filler)->start(path: Path, rule: FillRule, within: Region) {
+    f.clips = false
+    f.hard = false
+    f->start_any(path, rule, within)
+}
+
+// The same for the coverage of a clip, which Skia gathers a little differently.
+pub fn (f: mut Filler)->start_clip(path: Path, rule: FillRule, within: Region) {
+    f.clips = true
+    f.hard = false
+    f->start_any(path, rule, within)
+}
+
+fn (f: mut Filler)->start_any(path: Path, rule: FillRule, within: Region) {
+    f.edges->clear()
+    f.active->clear()
+    f.pairs->clear()
+    f.rule = rule
+    f.ended = true
+    f.box = null
+    let everywhere = Region{
+        left: -1000000000,
+        top: -1000000000,
+        right: 1000000000,
+        bottom: 1000000000,
+    }
+    let bounds: Region = path.bounds().region(everywhere)
+    f.region = bounds.intersect(within)
+    if f.region.is_empty() {
+        return
+    }
+    if f.hard {
+        f.inside_region = path.bounds().keeps_within(within)
+    } else {
+        f.inside_region = f.region == bounds
+    }
+    f.fits_across = bounds.left >= within.left && bounds.right <= within.right
+    f.convex = path.is_convex()
+    let wide: i64 = i64(bounds.right) - i64(bounds.left)
+    let high: i64 = i64(bounds.bottom) - i64(bounds.top)
+    f.small = !f.clips && !f.hard && wide <= 32 && ((wide + 3) & ~3) * high <= 1024
+    if !f.small {
+        // Roundings carry a side past the path by a hair, and where it is followed down to a whole
+        // row by more. Skia stops it at the clip only.
+        f.region.left = math::max(f.region.left - 1, within.left)
+        f.region.right = math::min(f.region.right + 1, within.right)
+    }
+    if f.small && f.region.right - f.region.left >= 3 {
+        let box: ?Rect = path.upright_box()
+        if box != null {
+            f->start_box(box)
+            return
+        }
+    }
+    f->add_edges(path)
+    // Those of other paths that lie to the right of the region are left out, so that one alone can
+    // count.
+    if f.edges.len() == 0 || (f.convex && f.edges.len() < 2) {
+        return
+    }
+    f.edges->sort()
+    f->fit_row()
+    f.crowded = i64(path.points.len()) > (i64(f.region.bottom) - i64(f.region.top)) * 2
+    f.ended = false
+    f.y = f.edges[0].upper_y
+    let top: i64 = i64(f.region.top) << 16
+    if f.hard {
+        f.next_edge = 0
+        f.y = math::max(f.y, top)
+    } else if f.convex {
+        f.left = f.edges[0]
+        f.right = f.edges[1]
+        f.next_edge = 2
+        f.y = math::max(math::max(f.left.upper_y, f.right.upper_y), top)
+        f.piece_end = f.y
+    } else {
+        f.next_edge = 0
+        f->start_sweep(math::max(f.y, top))
+    }
+}
+
+fn (f: mut Filler)->fit_row() {
+    let width: usize = usize(f.region.right - f.region.left)
+    if f.row.len() != width {
+        f.row->clear()
+        f.row->append(List<u8>.filled(width, 0))
+    }
+}
+
+fn (f: mut Filler)->start_box(box: Rect) {
+    f.box = Rect{
+        left: math::max(box.left, f32(f.region.left)),
+        top: math::max(box.top, f32(f.region.top)),
+        right: math::min(box.right, f32(f.region.right)),
+        bottom: math::min(box.bottom, f32(f.region.bottom)),
+    }
+    f->fit_row()
+    f.y = i64(f.region.top) << 16
+    f.ended = false
+}
+
+fn (f: mut Filler)->box_row(box: Rect) Row {
+    let y: i32 = i32(f.y >> 16)
+    f.y += 65536
+    // Skia looks at the first row, then at the last, by how much of a px the box reaches into each.
+    let share: f32
+    if f.region.bottom - f.region.top == 1 {
+        share = box.bottom - box.top
+    } else if y == f.region.top {
+        share = f32(y) + 1.0 - box.top
+    } else if y == f.region.bottom - 1 {
+        share = box.bottom - f32(y)
+    } else {
+        share = 1.0
+    }
+    fill_bytes(mut f.row, u8(share * 255.0))
+    f.row[0] = u8((f32(f.region.left) + 1.0 - box.left) * share * 255.0)
+    f.row[f.row.len() - 1] = u8((box.right - f32(f.region.right - 1)) * share * 255.0)
+    snap_bytes(mut f.row)
+    return Row{ y: y, left: f.region.left, right: f.region.right }
+}
+
+// The px of the last row that a brush for one colour rounds as pairs: the columns of the first
+// ones.
+pub fn (f: Filler).pair_count() usize {
+    return f.pairs.len()
+}
+
+pub fn (f: Filler).pair_at(index: usize) i32 {
+    return f.region.left + i32(f.pairs[index])
+}
+
+pub fn (f: Filler).coverage(row: Row) []u8 in f {
+    return f.row[usize(row.left - f.region.left)..<usize(row.right - f.region.left)]
+}
+
+fn (f: mut Filler)->add_edges(path: Path) {
+    var at: usize = 0
+    var weight: usize = 0
+    var start = Point{ x: 0.0, y: 0.0 }
+    var here: Point = start
+    for v in path.verbs {
+        match v {
+            Verb.Move => {
+                f->add_line(here, start)
+                start = path.points[at]
+                here = start
+                at += 1
+            }
+            Verb.Line => {
+                f->add_line(here, path.points[at])
+                here = path.points[at]
+                at += 1
+            }
+            Verb.Quad => {
+                f->add_quad(here, path.points[at], path.points[at + 1])
+                here = path.points[at + 1]
+                at += 2
+            }
+            Verb.Conic => {
+                f->add_conic(here, path.points[at], path.points[at + 1], path.weights[weight])
+                here = path.points[at + 1]
+                weight += 1
+                at += 2
+            }
+            Verb.Cubic => {
+                f->add_cubic(here, path.points[at], path.points[at + 1], path.points[at + 2])
+                here = path.points[at + 2]
+                at += 3
+            }
+            Verb.Close => {
+                f->add_line(here, start)
+                here = start
+            }
+        }
+    }
+    f->add_line(here, start)
+}
+
+// Edges count x from the left of the region.
+fn (f: mut Filler)->push(edge: ?Edge) {
+    if edge == null {
+        return
+    }
+    if edge.lower_y > (i64(f.region.top) << 16) || edge.left > 0 {
+        if f.edges.len() == 0 || !edge.is_upright() || !f.edges[f.edges.len() - 1].is_upright() {
+            f.edges->push(edge)
+            return
+        }
+        // As in Skia, upright lines that follow each other become one; where they run back over
+        // each other nothing stays.
+        match f.edges[f.edges.len() - 1]->joined_with(edge) {
+            Joint.None => f.edges->push(edge)
+            Joint.Whole => {}
+            Joint.Nothing => {
+                let gone: ?Edge = f.edges->pop()
+                if gone == null {
+                    return
+                }
+            }
+        }
+    }
+}
+
+fn (p: Point).mix(q: Point, t: f32) Point {
+    return Point{ x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t }
+}
+
+fn (f: mut Filler)->add_line(p: Point, q: Point) {
+    f->add_curve(Curve{ p: [p, q, q, q], degree: 1 })
+}
+
+fn (f: mut Filler)->add_quad(p: Point, q: Point, r: Point) {
+    f->add_curve(Curve{ p: [p, q, r, r], degree: 2 })
+}
+
+fn (f: mut Filler)->add_cubic(p: Point, q: Point, r: Point, s: Point) {
+    f->add_curve(Curve{ p: [p, q, r, s], degree: 3 })
+}
+
+// A conic becomes a power of two of quadratic curves.
+fn (f: mut Filler)->add_conic(p: Point, q: Point, r: Point, weight: f32) {
+    let a: f32 = weight - 1.0
+    let k: f32 = a / (4.0 * (2.0 + a))
+    let x: f32 = k * (p.x - 2.0 * q.x + r.x)
+    let y: f32 = k * (p.y - 2.0 * q.y + r.y)
+    var error: f32 = math::sqrt(x * x + y * y)
+    var depth: u32 = 0
+    for depth < 5 && error > 0.25 {
+        error *= 0.25
+        depth += 1
+    }
+    f->split_conic(p, q, r, weight, depth)
+}
+
+fn (f: mut Filler)->split_conic(p: Point, q: Point, r: Point, weight: f32, depth: u32) {
+    if depth == 0 {
+        f->add_quad(p, q, r)
+        return
+    }
+    // In the order of Chromium's Skia: the last bit may decide on which side of a px a point lies.
+    let k: f32 = 1.0 / (1.0 + weight)
+    let bend = Point{ x: weight * q.x, y: weight * q.y }
+    var a = Point{ x: (p.x + bend.x) * k, y: (p.y + bend.y) * k }
+    var b = Point{ x: (bend.x + r.x) * k, y: (bend.y + r.y) * k }
+    var half = Point{
+        x: (p.x + 2.0 * bend.x + r.x) * k * 0.5,
+        y: (p.y + 2.0 * bend.y + r.y) * k * 0.5,
+    }
+    if lies_between(p.y, q.y, r.y) {
+        // What only goes down must stay so.
+        if !lies_between(p.y, half.y, r.y) {
+            if math::abs(half.y - p.y) < math::abs(half.y - r.y) {
+                half.y = p.y
+            } else {
+                half.y = r.y
+            }
+        }
+        if !lies_between(p.y, a.y, half.y) {
+            a.y = p.y
+        }
+        if !lies_between(half.y, b.y, r.y) {
+            b.y = r.y
+        }
+    }
+    let new_weight: f32 = math::sqrt(0.5 + weight * 0.5)
+    f->split_conic(p, a, half, new_weight, depth - 1)
+    f->split_conic(half, b, r, new_weight, depth - 1)
+}
+
+fn lies_between(a: f32, b: f32, d: f32) bool {
+    return (a - b) * (d - b) <= 0.0
+}
+
+// The next row with coverage, null after the last. `coverage` gives its px.
+pub fn (f: mut Filler)->next_row() ?Row {
+    let bottom: i64 = i64(f.region.bottom) << 16
+    let box: ?Rect = f.box
+    if box != null {
+        if f.y >= bottom {
+            return null
+        }
+        return f->box_row(box)
+    }
+    for !f.ended && f.y < bottom {
+        let y: i64 = f.y >> 16
+        f.from = FAR
+        f.to = -FAR
+        f.in_parts = false
+        f.gathers = false
+        if f.hard {
+            f->hard_row(y)
+        } else if f.convex {
+            f->convex_row(y, bottom)
+        } else {
+            f->sweep_row(y, bottom)
+        }
+        let row: Row = f.touched(y)
+        if row.left < row.right {
+            return row
+        }
+    }
+    return null
+}
+
+fn (f: mut Filler)->clear_row() {
+    fill_bytes(mut f.row, 0)
+    f.pairs->clear()
+}
+
+fn (f: Filler).touched(y: i64) Row {
+    let width: i64 = i64(f.row.len())
+    return Row{
+        y: i32(y),
+        left: f.region.left + i32(math::clamp(f.from, 0, width)),
+        right: f.region.left + i32(math::clamp(f.to, 0, width)),
+    }
+}
+
+// Gathered coverage near none or all of a px becomes that.
+fn (f: mut Filler)->snap_row() {
+    if f.small || !(f.in_parts || (f.clips && !f.convex)) {
+        return
+    }
+    snap_bytes(mut f.row)
+}
+
+fn snap_bytes(row: mut []u8) {
+    for a in mut row {
+        if a > 247 {
+            a.* = 255
+        } else if a < 8 {
+            a.* = 0
+        }
+    }
+}
+
+// Draws a piece of a row, or keeps it for `draw_later` when its edges come close to others.
+fn (f: mut Filler)->place(piece: Piece, full: i64, close: bool) {
+    f.gathers = f.clips || (close && full == 255)
+    if f.gathers && !f.clips && !f.small {
+        f.later->push(piece)
+        return
+    }
+    f->draw(piece, full)
+}
+
+fn (f: mut Filler)->draw(p: Piece, full: i64) {
+    f->trapezoid(p.ul, p.ur, p.ll, p.lr, p.left_dy, p.right_dy, full)
+}
+
+// Skia adds up the pieces with close edges and lays them over the others, so that px of both count
+// less than their sum.
+fn (f: mut Filler)->draw_later() {
+    if f.later.len() == 0 {
+        return
+    }
+    var from: i64 = FAR
+    var to: i64 = 0
+    for p in f.later {
+        from = math::min(from, whole_of(math::min(p.ul, p.ll)))
+        to = math::max(to, whole_above(math::max(p.ur, p.lr)))
+    }
+    let start: usize = usize(math::clamp(from, 0, i64(f.row.len())))
+    let end: usize = math::max(usize(math::clamp(to, 0, i64(f.row.len()))), start)
+    f.under->clear()
+    f.under->append(f.row[start..<end])
+    fill_bytes(mut f.row[start..<end], 0)
+    f.gathers = true
+    for i in 0..<f.later.len() {
+        let p: Piece = f.later[i]
+        f->draw(p, 255)
+    }
+    f.later->clear()
+    snap_bytes(mut f.row[start..<end])
+    for i, below in f.under {
+        if below > 0 {
+            let above: u32 = u32(f.row[start + i])
+            f.row[start + i] = u8(above + (u32(below) * (255 - above) + 127) / 255)
+        }
+    }
+}

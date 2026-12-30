@@ -1,0 +1,124 @@
+# text
+
+Everything about text that needs no browser: UTF-16, Unicode, regular expressions, numbers, big integers, dates and Intl.
+The judge is Chromium 145 (ICU 77.1, Unicode 16, CLDR 47). Nothing here does I/O but `date::Zone.load` and
+`intl::DateTimeFormat.load`, which read time zones from the tz database of the machine.
+
+Text is WTF-8 in a `String`; functions for JavaScript take and give UTF-16 units (`[]u16`), and most that layout needs have a
+twin ending in `_text`. Encodings other than UTF-8 and UTF-16 are in the package `charset`.
+
+| module | what it is for |
+|---|---|
+| `utf16` | WTF-8, UTF-16 and latin1 into each other, offsets from one to the other |
+| `unicode` | properties, case, normal forms |
+| `segment` | graphemes, words, sentences, places where a line may end |
+| `bidi` | levels and runs of right-to-left text |
+| `regexp` | the regular expressions of ES2025, with V8's errors |
+| `number` | `Number` to text and back |
+| `bigint` | `BigInt` |
+| `date` | calendar arithmetic, `Date`'s texts and parser, time zones |
+| `collation` | the order of texts, CLDR's root and the tailorings of `es` and `de` |
+| `intl` | the `Intl` classes |
+
+## One example of each
+
+```kova
+utf16::from_text("a\u{1F600}b")                          // 4 units
+utf16::byte_offset("a\u{1F600}b", 3)                     // 5; for many offsets of one text, `utf16::OffsetMap.of(text)`
+
+unicode::upper_text("straße", unicode::CaseRules.of("de"))   // STRASSE
+unicode::normalize_text("e\u{301}", unicode::Form.Nfc)       // é
+
+segment::grapheme_end_text("e\u{301}x", 0)               // 3
+segment::words_text("Hello, you")                        // ends 5 6 7 10; `word_like` is true, false, false, true
+segment::line_breaks(units, segment::LineRules{ .. })    // as Blink breaks; `standard_line_breaks` is UAX #14
+
+bidi::runs_of_text("a \u{5D0}\u{5D1}", bidi::Base.Auto)  // 0-2 level 0, 2-6 level 1; `visual_order` orders a line's runs
+
+let program = regexp::Program.compile(utf16::from_text("(\\d+)-(\\d+)"), regexp::Flags{ .. })
+var captures = List<i32>.new()                           // start and end of each group, -1 for one that took no part
+program.exec(subject, 0, mut captures)                   // `exec_latin1` for latin1; `search_text` also says TooDeep
+
+number::to_text(1e21)                                    // 1e+21
+number::from_text(utf16::from_text(" 0x1F "))            // 31
+bigint::BigInt.of(3).power(bigint::BigInt.of(50))        // null when the result is too large for V8
+
+let zone = date::Zone.load("America/Sao_Paulo", io)
+date::parse(utf16::from_text("2026-12-28T10:00"), zone)  // 1798462800000
+date::to_text(0, zone)                                   // Wed Dec 31 1969 21:00:00 GMT-0300 (Brasilia Standard Time)
+
+collation::Order{ is_numeric: true, .. }.compare("item 10", "item 9")   // 1
+
+var options = intl::Options.new()
+options->set("style", "currency")
+options->set("currency", "BRL")
+let money = try intl::NumberFormat.new(["pt-BR"], options)
+money.format_number(1234.5)                              // R$ 1.234,50
+money.formatted(intl::Decimal.from_f64(-2)).parts        // each with its kind, its source and where it ends
+```
+
+The Intl classes are all alike: `X.new(requested, options)`, then `formatted`, `compare`, `select`, `of` or `segments`, and
+`resolved()` for `resolvedOptions`. The caller reads the options from the JavaScript object: `intl::option_rules("NumberFormat")`
+lists them in V8's order with their types. All values are set as text; `useGrouping` is `always` for `true` and `false` for anything
+falsy. An `IntlError` carries V8's message and says whether it is a TypeError or a RangeError. `requested` must be canonical
+(`intl::canonical_locale`). A formatter is slow to make (some 60 µs for dates) and quick to use: keep it. For `formatRange` of dates
+keep `f.ranges()` as well.
+
+## What was compared
+
+`tools/against/check.sh <chromium|node> <generator> [seed] [zone]` makes random cases, has the engine answer them and counts. With
+seed 101 (locales with 103, after its last change), agreeing / differing:
+
+| generator | cases |
+|---|---|
+| `regexp` | 24,640 / 2 (V8 matches inside a surrogate pair) |
+| `unicode` | 60,579 / 0 (all properties and all characters' case, random texts) |
+| `segments` | 215,571 / 0 (words without Han and kana, see below) |
+| `lines`, Blink's layer | 17,979 / 21 (Blink forgets what came before a line's start) |
+| `number`, `bigint` (Node 24) | 40,000 / 0, 85,000 / 0 |
+| `date` in São Paulo | 42,284 / 0 |
+| `date` in all 418 zones | 42,024 / 713 (all in the tz database, see below) |
+| `locale` | 24,972 / 28 (tags where ICU leaves the standard: twice the same key, `ZZ`) |
+| `likely`, subtags of every script and region | 34,522 / 0 |
+| `locale_info`, `Segmenter`, `supportedValuesOf` | 12,491 / 6 (regions `001` and `ZZ`, order of two errors) |
+| `number_format`, ranges and plurals, 165 locales | 28,461 / 0 |
+| `names`: ListFormat, RelativeTimeFormat, DisplayNames | 31,000 / 0 |
+| `collation` | 36,000 / 0 |
+| `date_format`, `zone_name` | 20,000 / 0, 25,080 / 0 |
+| `date_range` | 19,957 / 1 |
+
+Unicode's and CLDR's own tests (`cmd/ucd_tests <directory>`, `… collation`):
+
+| suite | passed | failed |
+|---|---|---|
+| NormalizationTest | 19,965 | 0 |
+| GraphemeBreakTest, forwards and backwards | 1,093 each | 0 |
+| WordBreakTest | 1,811 | 15: a colon between letters cuts, as in ICU |
+| SentenceBreakTest | 512 | 0 |
+| LineBreakTest | 16,540 | 132: small kana may start a line, as in Chromium |
+| BidiTest, BidiCharacterTest | 770,241 and 91,707 | 0 |
+| CollationTest (non-ignorable) | 204,537 | 12: contractions of three characters around U+0334 |
+
+Regular expressions took 0.21 times what QuickJS' libregexp takes, the geometric mean of 22 patterns (`cmd/bench`). Two were slower:
+back references 1.34 times, lookahead 1.25 times.
+
+## Tables
+
+They are written by scripts from public data in `.suites` and are not edited by hand:
+
+    python3 -I tools/unicode_tables.py ../../.suites/ucd16 src/unicode
+    python3 -I tools/cldr_tables.py ../../.suites/cldr47 src
+
+## What is missing
+
+- **Words and lines in Thai, Lao, Khmer and Burmese, and words in Chinese and Japanese**: ICU cuts them with dictionaries, which
+  are not here.
+- **Locales**: data for `en`, `es`, `pt` and `de` with all their regions. Any other becomes `en-US`, and
+  `supportedLocalesOf` leaves it out.
+- **Calendars**: Gregorian only. Another one is accepted as an option and resolves to `gregory`.
+- **Intl.DurationFormat** and Temporal values as arguments.
+- **Time zones** come from the machine: a newer tz database differs from Chromium's in what changed since (Vancouver, Casablanca…), and
+  one packed without `backzone` differs before 1970 in zones that were merged (Accra, for one).
+- `upper` of a whole text knows Turkish, Azeri and Lithuanian, not the Greek and Armenian rules.
+- `line-break: strict` and `loose`.
+- The collations `emoji`, `eor` and `search` order as the standard one.

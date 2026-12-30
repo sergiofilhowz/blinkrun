@@ -1,0 +1,240 @@
+import dom::names
+
+// The flat tree: hosts show their shadow tree, slots the nodes assigned to them. `assigned` and
+// `slot_of` are kept in step with every change of the host's children, of `slot` attributes and of
+// the slots of the shadow tree.
+
+// Works out anew which slot each child of the root's host goes to.
+pub fn (d: mut Dom)->assign_slots(root: NodeId) {
+    let host: NodeId = d.nodes[usize(root)].host
+    let info: ?ShadowInfo = d.shadows.get(root)
+    if host == 0 || info == null {
+        return
+    }
+    d.reslotted->put(host, d.version)
+    var slots = List<NodeId>.new()
+    var at: NodeId = d.next_in_tree(root, root)
+    for at != 0 {
+        if d.is_html(at, names::SLOT) {
+            slots->push(at)
+        }
+        at = d.next_in_tree(at, root)
+    }
+    var children = List<NodeId>.new()
+    var child: NodeId = d.nodes[usize(host)].first_child
+    for child != 0 {
+        children->push(child)
+        child = d.nodes[usize(child)].next
+    }
+    for node in children {
+        d.slot_of->remove(node)
+    }
+    for i, slot in slots {
+        let taken: List<NodeId>
+        if info.manual_slots {
+            taken = d.given_nodes(slot, host)
+        } else if d.has_slot_named(slots[..<i], d.attribute(slot, names::NAME) ?? "") {
+            // The first slot of a name takes all.
+            taken = List<NodeId>.new()
+        } else {
+            taken = d.nodes_named(children, d.attribute(slot, names::NAME) ?? "")
+        }
+        for node in taken {
+            d.slot_of->put(node, slot)
+        }
+        if taken.len() == 0 {
+            d.assigned->remove(slot)
+        } else {
+            d.assigned->put(slot, own taken)
+        }
+    }
+}
+
+// The children of a host that ask for the slot of this name.
+fn (d: Dom).nodes_named(children: List<NodeId>, name: String) List<NodeId> {
+    var out = List<NodeId>.new()
+    for node in children {
+        if d.slot_name(node) == name && (d.is_element(node) || d.is_text(node)) {
+            out->push(node)
+        }
+    }
+    return out
+}
+
+// Those children of a host that `slot.assign()` was given, in that order, and that no other slot
+// was given since.
+fn (d: Dom).given_nodes(slot: NodeId, host: NodeId) List<NodeId> {
+    var out = List<NodeId>.new()
+    let all: ?List<NodeId> = d.given.get(slot)
+    if all != null {
+        for node in all {
+            if d.given_to.get(node) == slot && d.nodes[usize(node)].parent == host {
+                out->push(node)
+            }
+        }
+    }
+    return out
+}
+
+fn (d: Dom).slot_name(node: NodeId) String in d {
+    if d.nodes[usize(node)].kind == NodeKind.Element {
+        return d.attribute(node, names::SLOT) ?? ""
+    }
+    return ""
+}
+
+fn (d: Dom).has_slot_named(slots: []NodeId, name: String) bool {
+    for slot in slots {
+        if (d.attribute(slot, names::NAME) ?? "") == name {
+            return true
+        }
+    }
+    return false
+}
+
+// `slot.assign()`, wherever the slot is; `nodes` names each one once. Other slots that were given
+// one of them lose it, also in other shadow trees: `given_to` tells which, before this.
+pub fn (d: mut Dom)->assign_manually(slot: NodeId, nodes: own List<NodeId>) {
+    let old: ?List<NodeId> = d.given->remove(slot)
+    if old != null {
+        for node in old {
+            if d.given_to.get(node) == slot {
+                d.given_to->remove(node)
+            }
+        }
+    }
+    var roots = List<NodeId>.new()
+    roots->push(d.root(slot))
+    for node in nodes {
+        let other: ?NodeId = d.given_to.get(node)
+        if other != null && !roots.contains(d.root(other)) {
+            roots->push(d.root(other))
+        }
+        d.given_to->put(node, slot)
+    }
+    if nodes.len() > 0 {
+        d.given->put(slot, own nodes)
+    }
+    d.version += 1
+    for root in roots {
+        let info: ?ShadowInfo = d.shadows.get(root)
+        if info != null && info.manual_slots {
+            d->assign_slots(root)
+        }
+    }
+}
+
+fn (d: mut Dom)->slots_changed(parent: NodeId, node: NodeId) {
+    if d.shadows.len() == 0 {
+        return
+    }
+    let shadow: NodeId = d.nodes[usize(parent)].shadow
+    if shadow != 0 {
+        if d.nodes[usize(node)].parent != parent {
+            d.slot_of->remove(node)
+        }
+        d->assign_slots(shadow)
+    }
+    let root: NodeId = d.root(parent)
+    if d.nodes[usize(root)].kind == NodeKind.ShadowRoot && d.holds_slot(node) {
+        if d.nodes[usize(node)].parent != parent {
+            d->empty_slots(node)
+        }
+        d->assign_slots(root)
+    }
+}
+
+// Takes the assigned nodes from the slots of a subtree that left a shadow tree. Of what a script
+// assigned, `given` remembers it for the case that the slot comes back.
+fn (d: mut Dom)->empty_slots(top: NodeId) {
+    var at: NodeId = top
+    for at != 0 {
+        let had: ?List<NodeId> = d.assigned->remove(at)
+        if had != null {
+            for node in had {
+                d.slot_of->remove(node)
+            }
+        }
+        at = d.next_in_tree(at, top)
+    }
+}
+
+fn (d: Dom).holds_slot(top: NodeId) bool {
+    var at: NodeId = top
+    for at != 0 {
+        if d.is_html(at, names::SLOT) {
+            return true
+        }
+        at = d.next_in_tree(at, top)
+    }
+    return false
+}
+
+fn (d: mut Dom)->slot_name_changed(node: NodeId) {
+    if d.shadows.len() == 0 {
+        return
+    }
+    let parent: NodeId = d.nodes[usize(node)].parent
+    if d.nodes[usize(parent)].shadow != 0 {
+        d->assign_slots(d.nodes[usize(parent)].shadow)
+    }
+    if d.is_html(node, names::SLOT) {
+        let root: NodeId = d.root(node)
+        if d.nodes[usize(root)].kind == NodeKind.ShadowRoot {
+            d->assign_slots(root)
+        }
+    }
+}
+
+// The parent in the flat tree: the slot of an assigned node, the host of a shadow root's child; 0
+// when the node isn't in it (a host's child without a slot).
+pub fn (d: Dom).flat_parent(node: NodeId) NodeId {
+    let parent: NodeId = d.nodes[usize(node)].parent
+    if parent == 0 {
+        return 0
+    }
+    if d.nodes[usize(parent)].kind == NodeKind.ShadowRoot {
+        return d.nodes[usize(parent)].host
+    }
+    if d.nodes[usize(parent)].shadow != 0 {
+        return d.slot_of.get(node) ?? 0
+    }
+    if d.shadows.len() != 0 && d.assigned.get(parent) != null {
+        // The fallback contents of a slot that has nodes.
+        return 0
+    }
+    return parent
+}
+
+// The first child in the flat tree, 0 when there is none.
+pub fn (d: Dom).flat_first_child(node: NodeId) NodeId {
+    let it: Node = d.nodes[usize(node)]
+    if it.shadow != 0 {
+        return d.nodes[usize(it.shadow)].first_child
+    }
+    if d.shadows.len() != 0 && it.name == names::SLOT {
+        let taken: ?List<NodeId> = d.assigned.get(node)
+        if taken != null && taken.len() > 0 {
+            return taken[0]
+        }
+    }
+    return it.first_child
+}
+
+// The next sibling in the flat tree.
+pub fn (d: Dom).flat_next(node: NodeId) NodeId {
+    if d.shadows.len() != 0 {
+        let slot: ?NodeId = d.slot_of.get(node)
+        if slot != null {
+            let taken: ?List<NodeId> = d.assigned.get(slot)
+            if taken != null {
+                let at: ?usize = taken.index_of(node)
+                if at != null && at + 1 < taken.len() {
+                    return taken[at + 1]
+                }
+            }
+            return 0
+        }
+    }
+    return d.nodes[usize(node)].next
+}

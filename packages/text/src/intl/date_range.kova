@@ -1,0 +1,574 @@
+// `formatRange` of Intl.DateTimeFormat: ICU's DateIntervalFormat, which has patterns for the
+// largest field in which two times differ, and joins two whole dates where it has none.
+
+import std
+import std::math
+import text::date
+
+// The fields in which two times can differ, from the largest.
+const ERA_STEP: usize = 0
+const YEAR_STEP: usize = 1
+const MONTH_STEP: usize = 2
+const DAY_STEP: usize = 3
+const HALF_STEP: usize = 4
+const HOUR_STEP: usize = 5
+const MINUTE_STEP: usize = 6
+const STEP_LETTERS: String = "GyMdahm"
+
+// The pattern for times that differ first in one field. Without a `first`, `second` is for both
+// whole, and without either there is none.
+struct RangePattern {
+    first: String,
+    second: String,
+}
+
+// What `formatted_range` needs of a formatter, made once.
+pub struct DateRanges {
+    whole: String,
+    date: String,  // empty where the patterns have no use for it
+    time: String,
+    patterns: List<RangePattern>,  // by step
+}
+
+// ---- skeletons ----
+
+// How many times each letter comes, from `A` on.
+fn letter_counts(skeleton: String) [64]i32 {
+    var out = [64]i32.filled(0)
+    for byte in skeleton.bytes() {
+        if byte >= 'A' {
+            out[usize(byte - 'A')] += 1
+        }
+    }
+    return out
+}
+
+fn count_of(counts: [64]i32, letter: u8) i32 {
+    return counts[usize(letter - 'A')]
+}
+
+struct SplitSkeleton {
+    date: String,
+    plain_date: String,  // with the widths that the data has
+    time: String,
+    plain_time: String,
+}
+
+fn split_skeleton(skeleton: String) SplitSkeleton {
+    let counts: [64]i32 = letter_counts(skeleton)
+    var out = SplitSkeleton{ date: "", plain_date: "", time: "", plain_time: "" }
+    var hour: u8 = 0
+    for byte in skeleton.bytes() {
+        match byte {
+            'E', 'd', 'M', 'y' => out.date->push(byte)
+            'G', 'Q', 'L', 'c' => {
+                out.date->push(byte)
+                out.plain_date->push(byte)
+            }
+            'h', 'H', 'K', 'k' => {
+                if hour == 0 {
+                    out.time->push(byte)
+                    hour = byte
+                }
+            }
+            'm', 'z', 'v' => out.time->push(byte)
+            's', 'S' => {
+                out.time->push(byte)
+                out.plain_time->push(byte)
+            }
+            _ => {}
+        }
+    }
+    out.plain_date->append("y".repeat(usize(count_of(counts, 'y'))))
+    let months: i32 = count_of(counts, 'M')
+    if months > 0 {
+        if months < 3 {
+            out.plain_date->push('M')
+        } else {
+            out.plain_date->append("M".repeat(usize(math::min(months, 5))))
+        }
+    }
+    let weekdays: i32 = count_of(counts, 'E')
+    if weekdays > 0 {
+        if weekdays <= 3 {
+            out.plain_date->push('E')
+        } else {
+            out.plain_date->append("E".repeat(usize(math::min(weekdays, 5))))
+        }
+    }
+    if count_of(counts, 'd') > 0 {
+        out.plain_date->push('d')
+    }
+    let periods: i32 = count_of(counts, 'B')
+    if periods > 0 && hour != 'H' && hour != 'k' {
+        let width: usize
+        if periods >= 5 || hour == 0 {
+            width = usize(periods)
+        } else if periods >= 3 {
+            width = 3
+        } else {
+            width = 1
+        }
+        out.time->append("B".repeat(width))
+        out.plain_time->append("B".repeat(width))
+    }
+    if hour != 0 {
+        out.plain_time->push(hour)
+    }
+    for letter in "mzv".bytes() {
+        if count_of(counts, letter) > 0 {
+            out.plain_time->push(letter)
+        }
+    }
+    return out
+}
+
+struct KnownRange {
+    skeleton: String,
+    is_same: bool,  // but for the widths
+    is_exact: bool,
+}
+
+// The skeleton of the data nearest to the one asked for.
+fn (b: Bundle).nearest_range(skeleton: String) KnownRange {
+    var wanted = ""
+    for byte in skeleton.bytes() {
+        match byte {
+            'z' => wanted->push('v')
+            'k' => wanted->push('H')
+            'K' => wanted->push('h')
+            _ => wanted->push(byte)
+        }
+    }
+    let widths: [64]i32 = letter_counts(wanted)
+    var best = KnownRange{ skeleton: "", is_same: false, is_exact: false }
+    var least: i32 = i32.MAX
+    for entry in b.under("d/i/") {
+        let halves: ?std::Cut = entry.key.cut("/")
+        if halves == null || halves.before == best.skeleton {
+            continue
+        }
+        let known: [64]i32 = letter_counts(halves.before)
+        var distance: i32 = 0
+        var is_same = true
+        for i in 0..<widths.len() {
+            if widths[i] == known[i] {
+                continue
+            }
+            if widths[i] == 0 || known[i] == 0 {
+                is_same = false
+                distance += 0x1000
+            } else if i == usize('M' - 'A') && (widths[i] > 2) != (known[i] > 2) {
+                distance += 0x100
+            } else {
+                distance += math::abs(widths[i] - known[i])
+            }
+        }
+        if distance < least {
+            least = distance
+            best = KnownRange{
+                skeleton: halves.before.clone(),
+                is_same: is_same,
+                is_exact: distance == 0 && wanted == skeleton,
+            }
+        }
+    }
+    return best
+}
+
+fn (b: Bundle).range_pattern(skeleton: String, step: usize) ?String {
+    let own_letter: ?String = b.find("d/i/${skeleton}/${STEP_LETTERS[step..<step + 1]}")
+    if own_letter != null || (step != HALF_STEP && step != HOUR_STEP) {
+        return own_letter
+    }
+    if step == HALF_STEP {
+        return b.find("d/i/${skeleton}/B")
+    }
+    return b.find("d/i/${skeleton}/H")
+}
+
+// ICU's levels of the letters: the smaller the unit the higher, and none for those that are no part
+// of a time.
+fn letter_level(letter: u8) i32 {
+    match letter {
+        'G', 'z', 'v', 'O' => return 0
+        'y' => return 1
+        'M', 'L', 'Q' => return 2
+        'd', 'E', 'c' => return 3
+        'a' => return 4
+        'h', 'H', 'K', 'k' => return 5
+        'm' => return 6
+        's' => return 7
+        'S' => return 8
+        _ => return -1
+    }
+}
+
+// Whether a pattern shows nothing as small as a field.
+fn is_step_hidden(pattern: String, step: usize) bool {
+    for token in pattern_tokens(pattern) {
+        if token.letter != 0 && letter_level(token.letter) >= i32(step) {
+            return false
+        }
+    }
+    return true
+}
+
+// Gives the fields of a pattern of the data the letters and widths asked for.
+fn fitted_range(pattern: String, known: String, wanted: String) String {
+    let widths: [64]i32 = letter_counts(wanted)
+    var known_widths: [64]i32 = letter_counts(known)
+    known_widths[usize('a' - 'A')] = 1
+    var out = ""
+    for token in pattern_tokens(pattern) {
+        out->append(pattern[token.start..<token.end])
+        if token.letter == 0 {
+            continue
+        }
+        var letter: u8 = token.letter
+        if letter == 'L' {
+            letter = 'M'
+        }
+        let length: i32 = i32(token.end - token.start)
+        if count_of(known_widths, letter) != length {
+            continue
+        }
+        for _ in length..<count_of(widths, letter) {
+            out->push(token.letter)
+        }
+    }
+    if wanted.contains("z") {
+        out = with_letter(out, 'v', 'z')
+    }
+    if wanted.contains("K") {
+        out = with_letter(out, 'h', 'K')
+    }
+    if wanted.contains("k") {
+        out = with_letter(out, 'H', 'k')
+    }
+    return out
+}
+
+fn with_letter(pattern: String, old: u8, new: u8) String {
+    var out = ""
+    for token in pattern_tokens(pattern) {
+        if token.letter != old {
+            out->append(pattern[token.start..<token.end])
+            continue
+        }
+        for _ in token.start..<token.end {
+            out->push(new)
+        }
+    }
+    return out
+}
+
+// Splits a pattern where a field comes for the second time: `MMM d – d, y` at the second `d`.
+fn split_range(pattern: String) RangePattern {
+    var seen: [128]bool = [128]bool.filled(false)
+    for token in pattern_tokens(pattern) {
+        if token.letter == 0 {
+            continue
+        }
+        if seen[usize(token.letter)] {
+            return RangePattern{
+                first: pattern[0..<token.start].clone(),
+                second: pattern[token.start..].clone(),
+            }
+        }
+        seen[usize(token.letter)] = true
+    }
+    return RangePattern{ first: pattern.clone(), second: "" }
+}
+
+// ---- the patterns of a formatter ----
+
+// The best pattern for one side of a range. Here ICU keeps the widths that hours have in the data.
+fn (g: PatternGenerator).range_side(skeleton: String) String {
+    let pattern: String = g.best_pattern(skeleton, false)
+    for letter in "hHKk".bytes() {
+        if skeleton.contains(String.over([letter])) {
+            return with_hours(pattern, letter)
+        }
+    }
+    return pattern
+}
+
+pub fn (f: DateTimeFormat).ranges() DateRanges {
+    let g: PatternGenerator = f.generator
+    let skeleton: String = skeleton_text(f.pattern)
+    let split: SplitSkeleton = split_skeleton(skeleton)
+    var out = DateRanges{
+        whole: g.range_side(skeleton),
+        date: "",
+        time: "",
+        patterns: List<RangePattern>.new(),
+    }
+    for _ in 0..<STEP_LETTERS.len() {
+        out.patterns->push(RangePattern{ first: "", second: "" })
+    }
+    let has_date: bool = split.date.len() > 0
+    let has_time: bool = split.time.len() > 0
+    let known: KnownRange
+    if split.plain_time.len() > 0 {
+        known = f.bundle.nearest_range(split.plain_time)
+    } else {
+        known = f.bundle.nearest_range(split.plain_date)
+    }
+    if split.plain_date.len() > 0 {
+        out.date = g.range_side(split.plain_date)
+    }
+    if split.plain_time.len() > 0 {
+        out.time = g.range_side(split.plain_time)
+    }
+    if known.is_same {
+        if split.plain_time.len() == 0 {
+            out->put_dates(f.bundle, split.plain_date, known)
+        } else {
+            out->put_times(f.bundle, split.plain_time, known)
+        }
+    }
+    if !has_time {
+        return out
+    }
+    if !has_date {
+        // Times of different days show the days too.
+        let dated: String = g.range_side("yMd${split.time}")
+        for step in YEAR_STEP..=DAY_STEP {
+            out.patterns[step].second = dated.clone()
+        }
+        out.patterns[ERA_STEP].second = g.range_side("GyMd${split.time}")
+        return out
+    }
+    if !known.is_same {
+        return out
+    }
+    var longer: String = skeleton.clone()
+    for step in [DAY_STEP, MONTH_STEP, YEAR_STEP, ERA_STEP] {
+        let letter: String = STEP_LETTERS[step..<(step + 1)]
+        if !split.date.contains(letter) {
+            longer = "${letter}${longer}"
+            out.patterns[step].second = g.range_side(longer)
+        }
+    }
+    let date: String = g.range_side(split.date)
+    let how: String = f.bundle.text("d/join/medium")
+    for step in HALF_STEP..=MINUTE_STEP {
+        if out.patterns[step].first.len() > 0 {
+            let time: String = "${out.patterns[step].first}${out.patterns[step].second}"
+            out.patterns[step] = split_range(joined(how, date, time))
+        }
+    }
+    return out
+}
+
+fn (out: mut DateRanges)->put_times(b: Bundle, wanted: String, known: KnownRange) {
+    for step in HALF_STEP..=MINUTE_STEP {
+        var pattern: ?String = b.range_pattern(known.skeleton, step)
+        if pattern == null && step == HALF_STEP && !is_step_hidden(known.skeleton, step) {
+            pattern = b.range_pattern(known.skeleton, HOUR_STEP)
+        }
+        if pattern != null {
+            out.patterns[step] = split_range(fitted_range(pattern, known.skeleton, wanted))
+        }
+    }
+}
+
+fn (out: mut DateRanges)->put_dates(b: Bundle, wanted: String, known: KnownRange) {
+    var skeleton: String = wanted.clone()
+    var base: String = known.skeleton.clone()
+    var is_growing = false
+    for step in [DAY_STEP, MONTH_STEP, YEAR_STEP, ERA_STEP] {
+        let pattern: ?String = b.range_pattern(base, step)
+        if pattern != null {
+            out.patterns[step] = split_range(fitted_range(pattern, base, skeleton))
+            continue
+        }
+        if is_step_hidden(base, step) {
+            continue
+        }
+        // Years that differ are not in `MMMd` but in `yMMMd`.
+        let letter: String = STEP_LETTERS[step..<(step + 1)]
+        var longer: String = "${letter}${base}"
+        var found: ?String = b.range_pattern(longer, step)
+        if found == null && known.is_exact {
+            let near: KnownRange = b.nearest_range(longer)
+            if near.is_same {
+                longer = near.skeleton.clone()
+                found = b.range_pattern(longer, step)
+            }
+        }
+        if found != null {
+            out.patterns[step] = split_range(fitted_range(found, longer, "${letter}${skeleton}"))
+        }
+        // ICU goes on from the longer skeleton once a day alone has got its month.
+        is_growing = is_growing || (step == MONTH_STEP && found != null)
+        if is_growing {
+            skeleton = "${letter}${skeleton}"
+            base = "${letter}${base}"
+        }
+    }
+}
+
+// ---- writing ----
+
+// A field as written, by the letter of its pattern.
+struct WrittenField {
+    letter: u8,
+    start: usize,
+    end: usize,
+}
+
+struct RangeWriter {
+    text: String,
+    fields: List<WrittenField>,
+}
+
+fn (out: mut RangeWriter)->side(f: DateTimeFormat, pattern: String, at: LocalTime) {
+    let items: List<PatternItem> = read_items(pattern, f.bundle)
+    for item in items {
+        let start: usize = out.text.len()
+        out.text->append(f.item_text(item, items, at))
+        if item.letter != 0 {
+            out.fields->push(WrittenField{ letter: item.letter, start: start, end: out.text.len() })
+        }
+    }
+}
+
+fn (out: mut RangeWriter)->both(
+    f: DateTimeFormat,
+    pattern: String,
+    first: LocalTime,
+    second: LocalTime,
+) {
+    let how: String = f.bundle.text("d/i")
+    let start: ?std::Cut = how.cut("{0}")
+    if start == null {
+        return
+    }
+    let end: ?std::Cut = start.after.cut("{1}")
+    if end == null {
+        return
+    }
+    out.text->append(start.before)
+    out->side(f, pattern, first)
+    out.text->append(end.before)
+    out->side(f, pattern, second)
+    out.text->append(end.after)
+}
+
+struct TextSpan {
+    start: usize,
+    end: usize,
+}
+
+fn source_of(spans: [2]TextSpan, start: usize, end: usize) Source {
+    if spans[0].start <= start && end <= spans[0].end {
+        return Source.Start
+    }
+    if spans[1].start <= start && end <= spans[1].end {
+        return Source.End
+    }
+    return Source.Shared
+}
+
+// The step in which two times differ first, or null when they are the same.
+fn first_difference(a: date::Fields, b: date::Fields) ?usize {
+    if (a.year > 0) != (b.year > 0) {
+        return ERA_STEP
+    }
+    if a.year != b.year {
+        return YEAR_STEP
+    }
+    if a.month != b.month {
+        return MONTH_STEP
+    }
+    if a.day != b.day {
+        return DAY_STEP
+    }
+    if (a.hour < 12) != (b.hour < 12) {
+        return HALF_STEP
+    }
+    if a.hour != b.hour {
+        return HOUR_STEP
+    }
+    if a.minute != b.minute {
+        return MINUTE_STEP
+    }
+    if a.second != b.second {
+        return MINUTE_STEP + 1
+    }
+    if a.millisecond != b.millisecond {
+        return MINUTE_STEP + 2
+    }
+    return null
+}
+
+// Writes a range from one time to another, neither of them NaN. Times that look the same are
+// written once.
+pub fn (f: DateTimeFormat).formatted_range(ranges: DateRanges, from: f64, until: f64) Formatted {
+    let first: LocalTime = f.local(from)
+    let second: LocalTime = f.local(until)
+    let step: ?usize = first_difference(first.fields, second.fields)
+    if step == null {
+        return f.formatted(from)
+    }
+    var out = RangeWriter{ text: "", fields: List<WrittenField>.new() }
+    if step < ranges.patterns.len() && ranges.patterns[step].first.len() > 0 {
+        out->side(f, ranges.patterns[step].first, first)
+        out->side(f, ranges.patterns[step].second, second)
+    } else if step < ranges.patterns.len() && ranges.patterns[step].second.len() > 0 {
+        out->both(f, ranges.patterns[step].second, first, second)
+    } else if is_step_hidden(ranges.whole, step) {
+        return f.formatted(from)
+    } else if step >= HALF_STEP && ranges.date.len() > 0 && ranges.time.len() > 0 {
+        let glue: String = f.bundle.text("d/join/medium")
+        let how: ?std::Cut = glue.cut("{1}")
+        out->side(f, ranges.date, first)
+        if how != null {
+            out.text->append(how.after.replace_all("{0}", ""))
+        }
+        out->both(f, ranges.time, first, second)
+    } else {
+        out->both(f, ranges.whole, first, second)
+    }
+    return out.finished() ?? f.formatted(from)
+}
+
+// Tells the two sides apart by the fields that come twice, as ICU does; null when none does.
+fn (written: RangeWriter).finished() ?Formatted {
+    var spans: [2]TextSpan = [2]TextSpan.filled(TextSpan{ start: usize.MAX, end: 0 })
+    for i, field in written.fields {
+        for j in (i + 1)..<written.fields.len() {
+            let other: WrittenField = written.fields[j]
+            if field.letter == other.letter {
+                spans[0].start = math::min(spans[0].start, field.start)
+                spans[0].end = math::max(spans[0].end, field.end)
+                spans[1].start = math::min(spans[1].start, other.start)
+                spans[1].end = math::max(spans[1].end, other.end)
+                break
+            }
+        }
+    }
+    if spans[0].end == 0 {
+        return null
+    }
+    var out = Formatted.empty()
+    var at: usize = 0
+    for field in written.fields {
+        out->push_from(
+            PartKind.Literal,
+            written.text[at..<field.start],
+            source_of(spans, at, field.start),
+        )
+        out->push_from(
+            part_kind(field.letter),
+            written.text[field.start..<field.end],
+            source_of(spans, field.start, field.end),
+        )
+        at = field.end
+    }
+    let end: usize = written.text.len()
+    out->push_from(PartKind.Literal, written.text[at..<end], source_of(spans, at, end))
+    return out
+}

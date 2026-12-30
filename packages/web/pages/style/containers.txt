@@ -1,0 +1,5 @@
+first	[\"block\",true,true]
+narrow	[\"none\",\"auto\",0,\"block\",\"250px\",250,\"none\",\"auto\",0,\"block\",\"175px\",175,\"block\",\"200px\",200]
+nested	[\"rgb(1, 2, 3)\",300,100,\"rgb(0, 0, 0)\"]
+later	[\"rgb(1, 2, 3)\",true]
+checks	[false,false,\"rgb(0, 0, 0)\"]

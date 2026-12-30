@@ -1,0 +1,276 @@
+all //p	p#p1 p#p2
+all //P	p#p1 p#p2
+all //li[2]	li
+all //li[last()]	li
+all //li[position() < 3]	li li
+all //li[. = 2]	li
+all //*[@id=\"p2\"]	p#p2
+all //p/@id	@id=p1 @id=p2
+all //@class	@class=a b @class=x
+all /html/body/main/ul/li	li li li
+all //text()	#text:one  #text:bold #text:2 #text:1 #text:2 #text:3.5
+all //comment()	#comment:note
+all //circle	
+all //svg	
+all //*[local-name() = \"circle\"]	circle
+all //*[name()=\"svg\"]//*	g#g circle
+all //p[contains(., \"bold\")]/b/..	p#p1
+all //b/ancestor::*	html body main#m p#p1
+all //li[1]/following-sibling::li	li li
+all //li[3]/preceding::li	li li
+all //ul/preceding-sibling::node()	p#p1 p#p2 #comment:note
+all //main/*[self::p or self::ul]	p#p1 p#p2 ul
+all //p | //li | //p	p#p1 p#p2 li li li
+all //li[.=\"2\"]/..//li	li li li
+all (//li)[2]	li
+all (//li)[2]/preceding-sibling::*	li
+all //p[@title]	p#p2
+all //p[@TITLE]	p#p2
+all //p[not(@title)]	p#p1
+all //p[lang(\"en\")]	
+all id(\"p1 p2\")	p#p1 p#p2
+all //node()[self::comment()]	#comment:note
+all /	document
+all .	document
+all ..	
+all //li[number(.) > 1.5]	li li
+all //*[count(*) = 3]	ul
+all //main//p[1]	p#p1
+all //main/descendant::*[2]	b
+all //input[@name='who']/@value	@value=v
+all //attribute::r	@r=4
+all //namespace::*	
+in main	p#p1 p#p2 | b | b | document | body
+any 1 + 2 * 3	1 7
+any 10 div 4	1 2.5
+any 7 mod 3	1 1
+any -7 mod 3	1 -1
+any 1 div 0	1 Infinity
+any -1 div 0	1 -Infinity
+any 0 div 0	1 NaN
+any \"a\" = \"a\"	3 true
+any 1 = \"1\"	3 true
+any //li = 2	3 true
+any //li != 2	3 true
+any count(//li)	1 3
+any sum(//li)	1 6.5
+any string(//b)	2 bold
+any concat(\"a\", 1, true())	2 a1true
+any substring(\"12345\", 2, 3)	2 234
+any substring(\"12345\", 1.5, 2.6)	2 234
+any substring-before(\"1999/04\", \"/\")	2 1999
+any substring-after(\"1999/04\", \"/\")	2 04
+any normalize-space(\"  a  b \")	2 a b
+any translate(\"bar\", \"abc\", \"AB\")	2 BAr
+any string-length(\"😀\")	1 2
+any floor(-1.5)	1 -2
+any round(-1.5)	1 -1
+any round(2.5)	1 3
+any ceiling(1.2)	1 2
+any boolean(\"\")	3 false
+any not(1)	3 false
+any starts-with(\"abc\", \"ab\")	3 true
+any number(\"x\")	1 NaN
+any number(\" 12 \")	1 12
+any number(\"1e3\")	1 NaN
+any string(1000000000000000000000)	2 1.00000e+21
+any string(0.0000001)	2 1.00000e-7
+any string(-0)	2 0
+any local-name(//@id)	2 id
+any namespace-uri(//*[local-name()=\"g\"])	2 http://www.w3.org/2000/svg
+any namespace-uri(//p)	2 http://www.w3.org/1999/xhtml
+any name(//comment())	2 
+any //li	4 li li li
+text 3.14159265358979	3.14159
+text 0.1 + 0.2	0.3
+text 1 div 3	0.333333
+text 123456	123456
+text 1234567	1.23457e+6
+text 12345678901	1.23457e+10
+text 100000 * 100000	1.00000e+10
+text 0.000123456789	0.000123457
+text 0.00001	0.00001
+text 0.000001	0.000001
+text -2.5	-2.5
+text 1000000.5	1.00000e+6
+text 99999.95	99999.9
+text 999999.5	1.00000e+6
+text 5.0	5
+text .5	0.5
+text 1.	1
+text 00012.50	12.5
+text 1 div 3000000	3.33333e-7
+text 16777217	1.67772e+7
+text 4294967296	4.29497e+9
+text 123456789012345678901	1.23457e+20
+more number(\"12.5.3\")	1 NaN
+more number(\"-\")	1 NaN
+more number(\"--1\")	1 NaN
+more number(\"- 1\")	1 NaN
+more number(\"-1\")	1 -1
+more number(\".\")	1 NaN
+more number(\"5.\")	1 5
+more number(\"+5\")	1 NaN
+more number(\"\")	1 NaN
+more - - 5	1 5
+more --5	1 5
+more 5--2	1 7
+more 5 -2	1 3
+more 5-2	1 3
+more //li[-1]	4 
+more //li[1.5]	4 
+more //li[\"a\"]	4 li li li
+more //li[\"\" or 1]	4 li li li
+more div	4 
+more mod	4 
+more * * *	1 NaN
+more //div/div	4 
+more or or or	3 false
+more //li[1][1]	4 li
+more //ul[li][1]	4 ul
+more \"a\" < \"b\"	3 false
+more 1 < 2 < 3	3 true
+more 3 > 2 > 1	3 false
+more \"1\" < 2	3 true
+more true() > false()	3 true
+more //li < 2	3 true
+more 2 > //li	3 true
+more //li >= //li	3 true
+more \"x\" = //nope	3 false
+more not(//nope = //nope)	3 true
+more (1)	1 1
+more ((//li))	4 li li li
+more (//li | //p)[3]	4 li
+more //li[2]/text()	4 #text:2
+more //li/text()[1]	4 #text:1 #text:2 #text:3.5
+more //p[1]/node()	4 #text:one  b
+more //main/node()[2]	4 p#p2
+more //processing-instruction()	4 
+more //processing-instruction(\"x\")	4 
+more //comment ( )	4 #comment:note
+more  // li [ 2 ] 	4 li
+more //li[position()=last()]	4 li
+more //li[position() mod 2 = 1]	4 li li
+more //*[@class and @id]	4 main#m
+more //*[contains(concat(' ', @class, ' '), ' a ')]	4 main#m
+more //*[starts-with(name(), \"l\")]	4 li li li
+more id(//p/@id)	4 p#p1 p#p2
+more id(\"p1\")/b	4 b
+more string(id(\"p2\")/@title)	2 two
+more count(//*/@*)	1 12
+more count(//@*[name()=\"class\"])	1 2
+more //p[2]/@*	4 @id=p2 @title=two @lang=en-GB
+more //li[following-sibling::li[2]]	4 li
+more //b/ancestor-or-self::*[2]	4 p#p1
+more //b/parent::p	4 p#p1
+more //b/parent::div	4 
+more //text()[contains(., \"one\")]	4 #text:one 
+more //li[./text()=\"2\"]	4 li
+more //li[text()=\"2\"]	4 li
+more //p[@id=\"p1\"]/following::p	4 p#p2
+more //svg/*	4 
+more //*[namespace-uri()=\"http://www.w3.org/2000/svg\"]	4 svg#s g#g circle
+more lang(\"en\")	3 false
+more substring(\"hello\", 0)	2 hello
+more substring(\"hello\", -1, 3)	2 h
+more substring(\"hello\", 2, 1 div 0)	2 ello
+more substring(\"hello\", 0 div 0)	2 
+more contains(\"a\", \"\")	3 true
+more substring-after(\"ab\", \"\")	2 ab
+more substring-before(\"ab\", \"\")	2 
+more concat(\"a\")	SyntaxError: Failed to execute 'evaluate' on 'Document': The string 'concat(\"a\")' is not a valid XPath expression.
+more true(1)	SyntaxError: Failed to execute 'evaluate' on 'Document': The string 'true(1)' is not a valid XPath expression.
+more position()	1 1
+more last()	1 1
+more string(true())	2 true
+more number(true())	1 1
+more sum(//b)	1 NaN
+more normalize-space()	2 one bold2123.5
+more string-length()	1 14
+more translate(\"aab\", \"aa\", \"xy\")	2 xxb
+more \"it's\"	2 it's
+more 'say \"x\"'	2 say \"x\"
+more //li/..	4 ul
+more //li[2]/.	4 li
+more /.	4 document
+more /..	4 
+more //@id/..	4 main#m p#p1 p#p2 svg#s g#g
+more //@id/@id	4 
+more //@id/node()	4 
+more //@id/self::node()	4 @id=m @id=p1 @id=p2 @id=s @id=g
+more //@id/ancestor::main	4 main#m
+more //@class/following::li	4 li li li
+more child::node()/child::body	4 body
+more self::node()	4 document
+more html	4 html
+more HTML	4 html
+more /HTML/Body	4 body
+more //LI	4 li li li
+more //*[@ID]	4 main#m p#p1 p#p2
+number	2
+string	2
+boolean	false
+first	li
+any_one	li
+no_first	null
+wrong_member	TypeError: Failed to read the 'stringValue' property from 'XPathResult': The result type is not a string.
+wrong_number	TypeError: Failed to read the 'numberValue' property from 'XPathResult': The result type is not a number.
+wrong_boolean	TypeError: Failed to read the 'booleanValue' property from 'XPathResult': The result type is not a boolean.
+wrong_single	TypeError: Failed to read the 'singleNodeValue' property from 'XPathResult': The result type is not a single node.
+wrong_length	TypeError: Failed to read the 'snapshotLength' property from 'XPathResult': The result type is not a snapshot.
+wrong_item	TypeError: Failed to execute 'snapshotItem' on 'XPathResult': The result type is not a snapshot.
+wrong_next	TypeError: Failed to execute 'iterateNext' on 'XPathResult': The result type is not an iterator.
+nodes_of_number	TypeError: Failed to execute 'evaluate' on 'Document': The result is not a node set, and therefore cannot be converted to the desired type.
+type_11	1
+state	[false,false,false]
+past_end	[null]
+moved	li true 3 InvalidStateError: Failed to execute 'iterateNext' on 'XPathResult': The document has mutated since the result was returned.
+bad //	SyntaxError: Failed to execute 'evaluate' on 'Document': The string '//' is not a valid XPath expression.
+bad 	SyntaxError: Failed to execute 'evaluate' on 'Document': The string '' is not a valid XPath expression.
+bad //p[	SyntaxError: Failed to execute 'evaluate' on 'Document': The string '//p[' is not a valid XPath expression.
+bad foo(	SyntaxError: Failed to execute 'evaluate' on 'Document': The string 'foo(' is not a valid XPath expression.
+bad foo()	SyntaxError: Failed to execute 'evaluate' on 'Document': The string 'foo()' is not a valid XPath expression.
+bad x:y	NamespaceError: Failed to execute 'evaluate' on 'Document': The string 'x:y' contains unresolvable namespaces.
+bad //x:y	NamespaceError: Failed to execute 'evaluate' on 'Document': The string '//x:y' contains unresolvable namespaces.
+bad //p[@]	SyntaxError: Failed to execute 'evaluate' on 'Document': The string '//p[@]' is not a valid XPath expression.
+bad count()	SyntaxError: Failed to execute 'evaluate' on 'Document': The string 'count()' is not a valid XPath expression.
+bad $a	2 
+bad 1 +	SyntaxError: Failed to execute 'evaluate' on 'Document': The string '1 +' is not a valid XPath expression.
+bad ..//	SyntaxError: Failed to execute 'evaluate' on 'Document': The string '..//' is not a valid XPath expression.
+bad a b	SyntaxError: Failed to execute 'evaluate' on 'Document': The string 'a b' is not a valid XPath expression.
+bad child::	SyntaxError: Failed to execute 'evaluate' on 'Document': The string 'child::' is not a valid XPath expression.
+bad nope::a	SyntaxError: Failed to execute 'evaluate' on 'Document': The string 'nope::a' is not a valid XPath expression.
+bad @@a	SyntaxError: Failed to execute 'evaluate' on 'Document': The string '@@a' is not a valid XPath expression.
+no_node	TypeError: Failed to execute 'evaluate' on 'Document': 2 arguments required, but only 1 present.
+null_node	TypeError: Failed to execute 'evaluate' on 'Document': parameter 2 is not of type 'Node'.
+not_node	TypeError: Failed to execute 'evaluate' on 'Document': parameter 2 is not of type 'Node'.
+no_args	TypeError: Failed to execute 'evaluate' on 'Document': 2 arguments required, but only 0 present.
+bad_kind	NotSupportedError: Failed to execute 'evaluate' on 'Document': The node provided is '#document-fragment', which is not a valid context node type.
+type	NotSupportedError: Failed to execute 'evaluate' on 'Document': The node provided is 'html', which is not a valid context node type.
+attribute	p#p2 @title=two
+text	b
+loose	p#in|p#in|div|p#in
+resolver	li circle
+resolver_star	svg#s g#g circle
+resolver_object	g#g
+resolver_asks	svg,svg,h
+resolver_none	NamespaceError: Failed to execute 'evaluate' on 'Document': The string '//zz:g' contains unresolvable namespaces.
+resolver_throws	NamespaceError Uncaught RangeError: mine
+resolver_node	main#m true
+evaluator_resolver	TypeError: Failed to execute 'createExpression' on 'XPathEvaluator': parameter 2 is not of type 'Object'.
+resolver_wrong_two	TypeError: Failed to execute 'createExpression' on 'Document': parameter 2 is not of type 'Object'.
+resolver_wrong	TypeError: Failed to execute 'evaluate' on 'Document': parameter 3 is not of type 'Object'.
+resolver_empty	NamespaceError: Failed to execute 'evaluate' on 'Document': The string '//svg:g' contains unresolvable namespaces.
+attribute_space	|@xlink:href=#q|g#g
+expression	li [object XPathExpression] 4
+expression_bad	SyntaxError: Failed to execute 'createExpression' on 'Document': The string '//[' is not a valid XPath expression.
+expression_none	TypeError: Failed to execute 'evaluate' on 'XPathExpression': 1 argument required, but only 0 present.
+expression_new	TypeError: Failed to construct 'XPathExpression': Illegal constructor
+result_new	TypeError: Failed to construct 'XPathResult': Illegal constructor
+evaluator	li [object XPathEvaluator] 1 true
+evaluator_bad	SyntaxError: Failed to execute 'evaluate' on 'XPathEvaluator': The string '//[' is not a valid XPath expression.
+evaluator_call	TypeError: Failed to construct 'XPathEvaluator': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+shape	2 1 1 0 1 1 0 true [object XPathResult]
+xml	b|B|k:b,B,b|k:b|k:b|#document
+xml_text	k:bburn:k
+result_kept	false,3,2

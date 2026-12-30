@@ -1,0 +1,159 @@
+// The digit options that number formats and plural rules share: ECMA-402's
+// SetNumberFormatDigitOptions.
+
+const INCREMENTS: [15]i32 = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000]
+
+fn rounding_mode(name: String) RoundingMode {
+    match name {
+        "ceil" => return RoundingMode.Ceil
+        "floor" => return RoundingMode.Floor
+        "expand" => return RoundingMode.Expand
+        "trunc" => return RoundingMode.Trunc
+        "halfCeil" => return RoundingMode.HalfCeil
+        "halfFloor" => return RoundingMode.HalfFloor
+        "halfTrunc" => return RoundingMode.HalfTrunc
+        "halfEven" => return RoundingMode.HalfEven
+        _ => return RoundingMode.HalfExpand
+    }
+}
+
+struct DigitOptions {
+    rounding: Rounding,
+    mode: String,
+    has_fraction: bool,  // what `resolvedOptions` shows
+    has_significant: bool,
+}
+
+fn (o: Options).read_digit_options(
+    min_fraction: i32,
+    max_fraction: i32,
+    is_compact: bool,
+) DigitOptions!IntlError {
+    let min_integer: ?i32 = try o.number("minimumIntegerDigits", 1, 21)
+    let wants_fraction: bool = (
+        o.find("minimumFractionDigits") != null || o.find("maximumFractionDigits") != null
+    )
+    let wants_significant: bool = (
+        o.find("minimumSignificantDigits") != null || o.find("maximumSignificantDigits") != null
+    )
+    let increment: i32 = (try o.number("roundingIncrement", 1, 5000)) ?? 1
+    if !INCREMENTS.contains(increment) {
+        return range_error("roundingIncrement value is out of range.")
+    }
+    let mode: String = o.text("roundingMode", "halfExpand")
+    let priority: String = o.text("roundingPriority", "auto")
+    var out = DigitOptions{
+        rounding: Rounding{
+            min_integer: min_integer ?? 1,
+            increment: u32(increment),
+            mode: rounding_mode(mode),
+            strips_zeros: o.text("trailingZeroDisplay", "auto") == "stripIfInteger",
+            ..
+        },
+        mode: mode.clone(),
+        has_fraction: false,
+        has_significant: false,
+    }
+    let needs_significant: bool
+    let needs_fraction: bool
+    if priority == "auto" {
+        needs_significant = wants_significant
+        needs_fraction = !needs_significant && (wants_fraction || !is_compact)
+    } else {
+        needs_significant = true
+        needs_fraction = true
+    }
+    if needs_significant {
+        if wants_significant {
+            let least: i32 = (try o.number("minimumSignificantDigits", 1, 21)) ?? 1
+            out.rounding.min_significant = least
+            out.rounding.max_significant = (
+                (try o.number("maximumSignificantDigits", least, 21)) ?? 21
+            )
+        }
+        out.has_significant = true
+    }
+    if needs_fraction {
+        out.rounding.min_fraction = min_fraction
+        out.rounding.max_fraction = max_fraction
+        if wants_fraction {
+            let least: ?i32 = try o.number("minimumFractionDigits", 0, 100)
+            let most: ?i32 = try o.number("maximumFractionDigits", 0, 100)
+            var low: i32 = least ?? min_fraction
+            var high: i32 = most ?? max_fraction
+            if least == null {
+                if low > high {
+                    low = high
+                }
+            } else if most == null {
+                if high < low {
+                    high = low
+                }
+            } else if low > high {
+                return range_error("maximumFractionDigits value is out of range.")
+            }
+            out.rounding.min_fraction = low
+            out.rounding.max_fraction = high
+        }
+        out.has_fraction = true
+    }
+    if !needs_significant && !needs_fraction {
+        // A compact number shows two digits, or all of its whole part.
+        out.rounding.max_fraction = 0
+        out.rounding.max_significant = 2
+        out.rounding.priority = RoundingPriority.MorePrecision
+        out.has_fraction = true
+        out.has_significant = true
+    } else if priority == "morePrecision" {
+        out.rounding.priority = RoundingPriority.MorePrecision
+    } else if priority == "lessPrecision" {
+        out.rounding.priority = RoundingPriority.LessPrecision
+    } else if needs_significant {
+        out.rounding.priority = RoundingPriority.Significant
+    }
+    if increment != 1 {
+        if out.rounding.priority != RoundingPriority.Fraction {
+            return type_error("RoundingType is not fractionDigits")
+        }
+        if out.rounding.max_fraction != out.rounding.min_fraction {
+            return range_error("maximumFractionDigits value is out of range.")
+        }
+    }
+    return out
+}
+
+fn (d: DigitOptions).priority_name() String {
+    if d.rounding.strips_zeros {
+        return "auto"  // V8 does not see the priority then
+    }
+    match d.rounding.priority {
+        RoundingPriority.MorePrecision => return "morePrecision"
+        RoundingPriority.LessPrecision => return "lessPrecision"
+        _ => return "auto"
+    }
+}
+
+fn (d: DigitOptions).show_digits(out: mut Resolved) {
+    out->number("minimumIntegerDigits", d.rounding.min_integer)
+    if d.has_fraction {
+        out->number("minimumFractionDigits", d.rounding.min_fraction)
+        out->number("maximumFractionDigits", d.rounding.max_fraction)
+    }
+    if d.has_significant {
+        out->number("minimumSignificantDigits", d.rounding.min_significant)
+        out->number("maximumSignificantDigits", d.rounding.max_significant)
+    }
+}
+
+fn (d: DigitOptions).show_rounding(out: mut Resolved) {
+    out->number("roundingIncrement", i32(d.rounding.increment))
+    out->text("roundingMode", d.mode)
+    out->text("roundingPriority", d.priority_name())
+    let zeros: String
+    if d.rounding.strips_zeros {
+        zeros = "stripIfInteger"
+    } else {
+        zeros = "auto"
+    }
+    out->text("trailingZeroDisplay", zeros)
+}

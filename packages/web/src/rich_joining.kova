@@ -1,0 +1,332 @@
+import jsvm
+
+// How two blocks become one: a line goes to the block before it, with the look the page gave it,
+// and lists that meet are joined. After Blink's `MergeParagraphs` and `MoveParagraphs`.
+
+// Joins the paragraph at `rest` to the one at `caret`, when what separated them went.
+fn (p: mut Page)->join_blocks(vm: mut jsvm::Vm, caret: u32, rest: u32, root: u32) {
+    let left: Position = p->held_place(caret)
+    let right: Position = p->held_place(rest)
+    let first: u32 = p.block_of(left.node, root)
+    let second: u32 = p.block_of(right.node, root)
+    if first == second || p.compare_places(left, right) >= 0 {
+        return
+    }
+    let cell: u32 = p.cell_around(right.node, root)
+    if cell != 0 && p.cell_around(left.node, root) != cell {
+        return
+    }
+    let line: Passage = p.passage_at(right, root)
+    if p->join_lists(left.node, right.node, root) {
+        p->put_held(caret, left)
+        return
+    }
+    let here: Passage = p.passage_at(left, root)
+    if here.units.len() == 0 && first != root {
+        // An empty paragraph gives way to one farther right: an item of a list stays an item.
+        p->ensure_layout()
+        if p.rect(second).x > p.rect(first).x {
+            p->prune(first, root, 0)
+            p->move_held(caret, rest)
+            return
+        }
+    }
+    if line.units.len() == 0 {
+        // Nothing is left to bring.
+        let emptied: u32
+        if line.break_by == PassageBreak.LineBreak {
+            emptied = p.dom.node(line.break_node).parent
+            p.dom->remove(line.break_node)
+        } else {
+            emptied = second
+        }
+        p->prune(emptied, root, first)
+        return
+    }
+    if line.break_by == PassageBreak.Thing && (here.units.len() > 0 || first == root) {
+        return
+    }
+    p->bring_line(mut vm, line, first, second, caret, root)
+}
+
+// Puts a held place where another is.
+fn (p: mut Page)->move_held(held: u32, other: u32) {
+    let place: Position = p->held_place(other)
+    p->put_held(held, place)
+}
+
+// Items of two lists that now follow each other: the lists become one.
+fn (p: mut Page)->join_lists(left: u32, right: u32, root: u32) bool {
+    let one: u32 = p.item_around(left, root)
+    let other: u32 = p.item_around(right, root)
+    if one == 0 || other == 0 {
+        return false
+    }
+    let first: u32 = p.dom.node(one).parent
+    let second: u32 = p.dom.node(other).parent
+    if first == second || !(p.are_joinable(first, second) || p.ends_nested(first, second, root)) {
+        return false
+    }
+    p->merge_lists(first, second)
+    return true
+}
+
+// Whether two lists are of a kind with nothing between them.
+fn (p: Page).are_joinable(first: u32, second: u32) bool {
+    if !p.are_same_lists(first, second) {
+        return false
+    }
+    var between: u32 = p.dom.node(first).next
+    for between != 0 && p.dom.is_text(between) && p.is_all_blank(between) {
+        between = p.dom.node(between).next
+    }
+    return between == second
+}
+
+fn (p: Page).are_same_lists(first: u32, second: u32) bool {
+    if first == 0 || second == 0 || !p.is_list(first) || !p.is_list(second) {
+        return false
+    }
+    return p.dom.node(first).name == p.dom.node(second).name
+}
+
+// Whether a list right in another, not in an item of it, is all that is left of that one's end.
+// Chromium takes the two for neighbors, as the caret is at the same place behind the one and before
+// the other.
+fn (p: Page).ends_nested(first: u32, second: u32, root: u32) bool {
+    if !p.are_same_lists(first, second) || p.dom.node(second).parent != first {
+        return false
+    }
+    let end = Position{ node: p.dom.node(first).parent, offset: p.dom.index(first) + 1 }
+    let caret: Position = p.nearest_caret(p.place_before(second), root)
+    return p.nearest_caret(end, root) == caret
+}
+
+// The items of the first list go to the beginning of the second.
+fn (p: mut Page)->merge_lists(first: u32, second: u32) {
+    // White space between them ends up behind.
+    let parent: u32 = p.dom.node(first).parent
+    if p.dom.node(first).next != second {
+        p.dom->remove(second)
+        p.dom->insert(parent, second, p.dom.node(first).next)
+    }
+    let before: u32 = p.dom.node(second).first_child
+    var node: u32 = p.dom.node(first).first_child
+    for node != 0 {
+        let next: u32 = p.dom.node(node).next
+        p.dom->remove(node)
+        p.dom->insert(second, node, before)
+        node = next
+    }
+    p.dom->remove(first)
+}
+
+// The length of a text above which Chromium leaves it alone.
+const MOST_FUSED: u32 = 1024
+
+// The elements between a block and all of a line in it that stay behind when the line goes to
+// another block, outermost first. Only from an old element of the look or a link inwards does the
+// line take them along; what a page says of the others goes with it as a `style`. Blink's
+// `HighestAncestorToWrapMarkup`.
+fn (p: Page).left_behind(line: Passage, block: u32) List<u32> {
+    var around = List<u32>.new()
+    let last: u32 = p.place_ending(line, u32(line.units.len())).node
+    var at: u32 = p.place_starting(line, 0).node
+    for at != 0 && at != block {
+        let holds_all: bool = at == last || p.dom.contains(at, last)
+        if p.dom.is_element(at) && holds_all && !p.is_thing(at) {
+            around->push(at)
+        }
+        at = p.dom.node(at).parent
+    }
+    around->reverse()
+    var out = List<u32>.new()
+    for node in around {
+        if p.is_look_element(node) || p.dom.is_html(node, TAG_A) {
+            break
+        }
+        out->push(node)
+    }
+    return out
+}
+
+// Moves a line from its block to where the caret is.
+fn (p: mut Page)->bring_line(
+    vm: mut jsvm::Vm,
+    line: Passage,
+    first: u32,
+    second: u32,
+    caret: u32,
+    root: u32,
+) {
+    let dropped: List<u32> = p.left_behind(line, second)
+    let innermost: u32 = dropped.get_last() ?? second
+    let look: List<StyleValue> = p->look_brought(innermost, first)
+    let base: List<StyleValue> = p->look_of(innermost)
+    let end: u32 = p->hold_place(line.end)
+    let begin: Position = p->split_up_to(line.start, second)
+    let stop: Position = p->split_up_to(p->held_place(end), second)
+    p->let_go(end)
+    let feed: u32 = p->hold_place(stop)
+    var moved = List<u32>.new()
+    for i in begin.offset..<stop.offset {
+        moved->push(p.dom.child_at(second, i))
+    }
+    var around_them = List<u32>.new()
+    for _ in dropped {
+        if moved.len() == 1 && p.dom.is_element(moved[0]) {
+            around_them->push(moved[0])
+            let inside: List<u32> = p.children_of(moved[0])
+            moved = own inside
+        }
+    }
+    // How they look is asked while what stays behind is still around them.
+    var looks = List<List<StyleValue>>.new()
+    for node in moved {
+        if look.len() > 0 && p.dom.is_element(node) {
+            looks->push(p->look_of(node))
+        } else {
+            looks->push(List<StyleValue>.new())
+        }
+    }
+    for i in 0..<around_them.len() {
+        p->unwrap(around_them[i])
+    }
+    let place: Position = p->split_up_to(p->held_place(caret), first)
+    let before: u32 = p.dom.child_at(first, place.offset)
+    var next: u32 = 0
+    for i in 0..<moved.len() {
+        let node: u32 = moved[i]
+        var top: u32 = node
+        if look.len() > 0 {
+            p->keep_look_from(mut vm, node, look, base, looks[i])
+            if p.dom.is_text(node) {
+                top = p.dom.node(node).parent
+            }
+        }
+        p.dom->remove(top)
+        p.dom->insert(first, top, before)
+        next = top
+    }
+    if line.break_by == PassageBreak.LineBreak {
+        let around: u32 = p.dom.node(line.break_node).parent
+        p.dom->remove(line.break_node)
+        // The rest of an element that was split with the line may have held only the break.
+        p->prune(around, second, 0)
+    } else if line.break_by == PassageBreak.LineFeed {
+        let fed: Position = p->held_place(feed)
+        p->drop_line_feed(fed)
+    }
+    p->let_go(feed)
+    p->settle_edit(mut vm)
+    p->prune(second, root, first)
+    p->settle_edit(mut vm)
+    // What followed the block must not run into the line.
+    next = p.dom.node(next).next
+    for next != 0 && p.dom.is_text(next) && p.is_all_blank(next) {
+        next = p.dom.node(next).next
+    }
+    if next != 0 && p.is_in_page(next) && !p.is_block(next) {
+        p.dom->insert(first, p->new_element(TAG_BR), next)
+    }
+    if moved.len() > 0 {
+        let text: u32 = p.first_text(moved[0])
+        let last: u32 = p.last_leaf(moved.get_last() ?? 0)
+        p->tidy_moved(mut vm, moved)
+        for node in moved {
+            if p.dom.node(node).connected {
+                p->unwrap_bare(node)
+            }
+        }
+        // Texts that came along side by side stay as many.
+        p->fuse_before(text, caret)
+        if p.dom.is_text(last) {
+            p->fuse_after(last, caret)
+        }
+    }
+}
+
+fn (p: Page).last_leaf(top: u32) u32 {
+    var at: u32 = top
+    for p.dom.node(at).last_child != 0 {
+        at = p.dom.node(at).last_child
+    }
+    return at
+}
+
+// `span`s that say nothing don't come along.
+fn (p: mut Page)->unwrap_bare(top: u32) {
+    var bare = List<u32>.new()
+    var node: u32 = top
+    for node != 0 {
+        if p.dom.is_html(node, TAG_SPAN) && p.dom.node(node).attributes.len() == 0 {
+            bare->push(node)
+        }
+        node = p.dom.next_in_tree(node, top)
+    }
+    for i in 0..<bare.len() {
+        p->unwrap(bare[i])
+    }
+}
+
+// The line feed that ended a line which went from here.
+fn (p: mut Page)->drop_line_feed(place: Position) {
+    let text: u32 = p.first_text(p.dom.child_at(place.node, place.offset))
+    if text != 0 && p.dom.node(text).data.starts_with("\n") {
+        p.dom->replace_data(text, 0, 1, "")
+        p->prune(text, place.node, 0)
+    }
+}
+
+// A text takes in those right beside it, unless they are long. A held place in one of them stays
+// where it is.
+fn (p: mut Page)->fuse_texts(node: u32, held: u32) {
+    p->fuse_before(node, held)
+    p->fuse_after(node, held)
+}
+
+fn (p: mut Page)->fuse_before(node: u32, held: u32) {
+    if node == 0 || p.length_of(node) > MOST_FUSED {
+        return
+    }
+    let previous: u32 = p.dom.node(node).previous
+    if previous != 0 && p.dom.is_text(previous) && p.length_of(previous) <= MOST_FUSED {
+        let length: u32 = p.length_of(previous)
+        let at: Position = p->held_place(held)
+        var to: Position = at
+        if at.node == node {
+            to.offset += length
+        } else if at.node == previous {
+            to.node = node
+        } else if at == p.before_node(node) {
+            // Between the two.
+            to = Position{ node: node, offset: length }
+        }
+        let data: String = p.dom.node(previous).data.clone()
+        p.dom->replace_data(node, 0, 0, data)
+        p.dom->remove(previous)
+        if to != at || at.node == previous {
+            p->put_held(held, to)
+        }
+    }
+}
+
+fn (p: mut Page)->fuse_after(node: u32, held: u32) {
+    if node == 0 || p.length_of(node) > MOST_FUSED {
+        return
+    }
+    let next: u32 = p.dom.node(node).next
+    if next != 0 && p.dom.is_text(next) && p.length_of(next) <= MOST_FUSED {
+        let length: u32 = p.length_of(node)
+        let at: Position = p->held_place(held)
+        let is_between: bool = at == p.before_node(next)
+        let data: String = p.dom.node(next).data.clone()
+        p.dom->replace_data(node, length, 0, data)
+        p.dom->remove(next)
+        if at.node == next {
+            p->put_held(held, Position{ node: node, offset: length + at.offset })
+        } else if is_between {
+            p->put_held(held, Position{ node: node, offset: length })
+        }
+    }
+}

@@ -1,0 +1,13 @@
+name    = "paint"
+version = "0.1.0"
+public  = ["page"]
+
+[deps]
+css = { path = "../css" }
+dom = { path = "../dom" }
+gfx = { path = "../gfx" }
+layout = { path = "../layout" }
+text = { path = "../text" }
+
+[release]
+checks = true

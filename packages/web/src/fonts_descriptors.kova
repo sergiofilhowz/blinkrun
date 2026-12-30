@@ -1,0 +1,532 @@
+import gfx
+import css
+
+// The descriptors of a font face, as `@font-face` and `new FontFace()` take them: what is valid,
+// how it reads back, and what it means.
+
+// Their places in `FontFaceState.values`.
+pub const FACE_STYLE: usize = 0
+
+pub const FACE_WEIGHT: usize = 1
+
+pub const FACE_STRETCH: usize = 2
+
+pub const FACE_UNICODE_RANGE: usize = 3
+
+pub const FACE_VARIANT: usize = 4
+
+pub const FACE_FEATURE_SETTINGS: usize = 5
+
+pub const FACE_VARIATION_SETTINGS: usize = 6
+
+pub const FACE_DISPLAY: usize = 7
+
+pub const FACE_ASCENT_OVERRIDE: usize = 8
+
+pub const FACE_DESCENT_OVERRIDE: usize = 9
+
+pub const FACE_LINE_GAP_OVERRIDE: usize = 10
+
+pub const FACE_SIZE_ADJUST: usize = 11
+
+// Their names in CSS.
+const DESCRIPTOR_NAMES: [12]String = [
+    "font-style",
+    "font-weight",
+    "font-stretch",
+    "unicode-range",
+    "font-variant",
+    "font-feature-settings",
+    "font-variation-settings",
+    "font-display",
+    "ascent-override",
+    "descent-override",
+    "line-gap-override",
+    "size-adjust",
+]
+
+const DESCRIPTOR_DEFAULTS: [12]String = [
+    "normal",
+    "normal",
+    "normal",
+    "U+0-10FFFF",
+    "normal",
+    "normal",
+    "normal",
+    "auto",
+    "normal",
+    "normal",
+    "normal",
+    "100%",
+]
+
+const STRETCH_WORDS: String = "|normal|ultra-condensed|extra-condensed|condensed|semi-condensed|semi-expanded|expanded|extra-expanded|ultra-expanded|"
+
+fn number_text(n: f64) String {
+    var out = ""
+    css::append_number(mut out, n)
+    return out
+}
+
+// A word among others, in lower case.
+fn take_known(s: mut css::Scanner, words: String) ?String {
+    if s.kind != css::Token.Ident {
+        return null
+    }
+    let word: String = lower_ascii(s.name())
+    if !words.contains("|${word}|") {
+        return null
+    }
+    s->next()
+    return word
+}
+
+// A descriptor's value as it reads back, null when it isn't valid.
+pub fn (r: mut ValueReader)->read_descriptor(which: usize, text: String) ?String {
+    if which == FACE_FEATURE_SETTINGS || which == FACE_VARIATION_SETTINGS {
+        if is_css_wide(text.trim()) {
+            return null
+        }
+        return r.engine.tables->specified_text(DESCRIPTOR_NAMES[which], text)
+    }
+    if which == FACE_VARIANT {
+        return r.engine.tables->specified_text("font-variant", text)
+    }
+    var s: css::Scanner = css::Scanner.open(text)
+    let value: ?String = read_plain_descriptor(mut s, which)
+    if value == null || !s.at_end() {
+        return null
+    }
+    return value
+}
+
+fn read_plain_descriptor(s: mut css::Scanner, which: usize) ?String {
+    match which {
+        FACE_STYLE => {
+            let word: ?String = take_known(mut s, "|normal|italic|oblique|auto|")
+            if word != "oblique" {
+                return word
+            }
+            var out = "oblique"
+            for _ in 0..<2 {
+                if (
+                    s.kind != css::Token.Dimension
+                    || !s.is("deg")
+                    || s.number < -90.0
+                    || s.number > 90.0
+                ) {
+                    break
+                }
+                out->append(" ${number_text(s.number)}deg")
+                s->next()
+            }
+            return out
+        }
+        FACE_WEIGHT => {
+            let word: ?String = take_known(mut s, "|normal|bold|auto|")
+            if word != null {
+                return word
+            }
+            return read_range(mut s, css::Token.Number, 1.0, 1000.0)
+        }
+        FACE_STRETCH => {
+            let word: ?String = take_known(mut s, STRETCH_WORDS)
+            if word != null {
+                return word
+            }
+            return read_range(mut s, css::Token.Percent, 0.0, 1e30)
+        }
+        FACE_DISPLAY => return take_known(mut s, "|auto|block|swap|fallback|optional|")
+        FACE_ASCENT_OVERRIDE, FACE_DESCENT_OVERRIDE, FACE_LINE_GAP_OVERRIDE => {
+            let word: ?String = take_known(mut s, "|normal|")
+            if word != null {
+                return word
+            }
+            return read_one(mut s, css::Token.Percent, 0.0, 1e30)
+        }
+        FACE_SIZE_ADJUST => return read_one(mut s, css::Token.Percent, 0.0, 1e30)
+        FACE_UNICODE_RANGE => {
+            let ranges: ?List<u32> = read_unicode_ranges(s.text)
+            s.at = s.limit
+            s->next()
+            if ranges == null {
+                return null
+            }
+            return ranges_text(ranges)
+        }
+        _ => return null
+    }
+}
+
+fn read_one(s: mut css::Scanner, kind: css::Token, least: f64, most: f64) ?String {
+    if s.kind != kind || s.number < least || s.number > most {
+        return null
+    }
+    var out: String = number_text(s.number)
+    if kind == css::Token.Percent {
+        out->push('%')
+    }
+    s->next()
+    return out
+}
+
+// One value or two.
+fn read_range(s: mut css::Scanner, kind: css::Token, least: f64, most: f64) ?String {
+    let first: ?String = read_one(mut s, kind, least, most)
+    if first == null || s.at_end() {
+        return first
+    }
+    let second: ?String = read_one(mut s, kind, least, most)
+    if second == null {
+        return null
+    }
+    return "${first} ${second}"
+}
+
+// Pairs of first and last character: `U+26, U+0-7F, U+4??`.
+pub fn read_unicode_ranges(text: String) ?List<u32> {
+    var out = List<u32>.new()
+    for part in text.split(",") {
+        let one: String = part.trim()
+        if one.len() < 3 || (one[0] | 0x20) != 'u' || one[1] != '+' {
+            return null
+        }
+        let body: String = one[2..]
+        var first: u32 = 0
+        var last: u32 = 0
+        var digits: usize = 0
+        var i: usize = 0
+        for i < body.len() && (is_hex(body[i]) || body[i] == '?') {
+            let digit: u32 = u32(hex_or_zero(body[i]))
+            first = first * 16 + digit
+            if body[i] == '?' {
+                last = last * 16 + 15
+            } else {
+                last = last * 16 + digit
+            }
+            digits += 1
+            i += 1
+        }
+        if digits == 0 || digits > 6 {
+            return null
+        }
+        if i < body.len() {
+            if (
+                body[i] != '-'
+                || body[..<i].contains("?")
+                || body.len() - i > 7
+                || i + 1 == body.len()
+            ) {
+                return null
+            }
+            last = 0
+            for c in body[(i + 1)..].bytes() {
+                if !is_hex(c) {
+                    return null
+                }
+                last = last * 16 + u32(hex_or_zero(c))
+            }
+        }
+        if last > 0x10FFFF || first > last {
+            return null
+        }
+        out->push(first)
+        out->push(last)
+    }
+    return out
+}
+
+fn is_hex(b: u8) bool {
+    return is_digit(b) || ((b | 0x20) >= 'a' && (b | 0x20) <= 'f')
+}
+
+fn hex_or_zero(b: u8) u8 {
+    if is_digit(b) {
+        return b - '0'
+    }
+    if is_hex(b) {
+        return (b | 0x20) - 'a' + 10
+    }
+    return 0
+}
+
+fn ranges_text(ranges: []u32) String {
+    var out = ""
+    for i in 0..<(ranges.len() / 2) {
+        if i > 0 {
+            out->append(", ")
+        }
+        out->append("U+")
+        append_hex(mut out, ranges[2 * i])
+        if ranges[2 * i] != ranges[2 * i + 1] {
+            out->push('-')
+            append_hex(mut out, ranges[2 * i + 1])
+        }
+    }
+    return out
+}
+
+fn append_hex(out: mut String, n: u32) {
+    var shift: u32 = 24
+    for shift > 0 && (n >> shift) == 0 {
+        shift -= 4
+    }
+    for i in 0..=(shift / 4) {
+        out->push("0123456789ABCDEF"[usize((n >> (shift - 4 * i)) & 15)])
+    }
+}
+
+// ---- sources ------------------------------------------------------------------------------------------------------
+
+pub struct FontSource {
+    // The name of a font of the system, else an address.
+    pub local: bool,
+    pub place: String,
+}
+
+const FONT_FORMATS: String = "|woff|woff2|truetype|opentype|collection|"
+const VARIABLE_FORMATS: String = "|woff-variations|woff2-variations|truetype-variations|opentype-variations|"
+const FONT_TECHNOLOGIES: String = "|features-opentype|features-aat|color-colrv0|color-colrv1|color-cbdt|color-sbix|variations|palettes|"
+
+// What `src` lists and Chromium can use, null when that is nothing. An entry it can't read is
+// passed over.
+pub fn read_font_sources(text: String) ?List<FontSource> {
+    var out = List<FontSource>.new()
+    var s: css::Scanner = css::Scanner.open(text)
+    for !s.at_end() {
+        let one: ?FontSource = read_font_source(mut s)
+        let whole: bool = s.at_end() || s.kind == css::Token.Comma
+        if one != null && whole {
+            out->push(own one)
+        }
+        for !s.at_end() && s.kind != css::Token.Comma {
+            s->skip_item()
+        }
+        s->next()
+    }
+    if out.len() == 0 {
+        return null
+    }
+    return out
+}
+
+fn read_font_source(s: mut css::Scanner) ?FontSource {
+    if s.kind == css::Token.Function && s.is("local") {
+        s->next()
+        var name = ""
+        if s.kind == css::Token.Text {
+            name->append(s.name())
+            s->next()
+        } else {
+            for s.kind == css::Token.Ident {
+                if name != "" {
+                    name->push(' ')
+                }
+                name->append(s.name())
+                s->next()
+            }
+        }
+        if name == "" || !ends_function(mut s) {
+            return null
+        }
+        return FontSource{ local: true, place: own name }
+    }
+    let place: String
+    if s.kind == css::Token.Url {
+        place = s.name().clone()
+        s->next()
+    } else if s.kind == css::Token.Function && s.is("url") {
+        s->next()
+        if s.kind != css::Token.Text {
+            return null
+        }
+        place = s.name().clone()
+        s->next()
+        if !ends_function(mut s) {
+            return null
+        }
+    } else {
+        return null
+    }
+    if s.kind == css::Token.Function && s.is("format") {
+        s->next()
+        let name: String = lower_ascii(s.name())
+        let known: bool
+        if s.kind == css::Token.Text {
+            known = FONT_FORMATS.contains("|${name}|") || VARIABLE_FORMATS.contains("|${name}|")
+        } else {
+            known = s.kind == css::Token.Ident && FONT_FORMATS.contains("|${name}|")
+        }
+        s->next()
+        if !known || !ends_function(mut s) {
+            return null
+        }
+    }
+    if s.kind == css::Token.Function && s.is("tech") {
+        s->next()
+        for {
+            let name: String = lower_ascii(s.name())
+            if s.kind != css::Token.Ident || !FONT_TECHNOLOGIES.contains("|${name}|") {
+                return null
+            }
+            s->next()
+            if s.kind != css::Token.Comma {
+                break
+            }
+            s->next()
+        }
+        if !ends_function(mut s) {
+            return null
+        }
+    }
+    return FontSource{ local: false, place: own place }
+}
+
+fn ends_function(s: mut css::Scanner) bool {
+    if s.kind == css::Token.CloseParen {
+        s->next()
+        return true
+    }
+    return s.at_end()
+}
+
+// ---- rules ----------------------------------------------------------------------------------------------------------
+
+// The declarations of a `@font-face` rule: names in lower case and values as they are written,
+// later ones over earlier ones.
+pub fn read_font_rule(text: String) Map<String, String> {
+    var out = Map<String, String>.new()
+    var s: css::Scanner = css::Scanner.open(text)
+    for !s.at_end() {
+        if s.kind != css::Token.Ident {
+            s->skip_item()
+            continue
+        }
+        let name: String = lower_ascii(s.name())
+        s->next()
+        if s.kind != css::Token.Colon {
+            continue
+        }
+        s->next()
+        let from: usize = s.start
+        var to: usize = from
+        for !s.at_end() && s.kind != css::Token.Semicolon {
+            s->skip_item()
+            to = s.start
+        }
+        out->put(own name, text[from..<to].trim().clone())
+        s->next()
+    }
+    return out
+}
+
+// The family a rule names: a string or identifiers. Null for a list or anything else.
+pub fn read_font_family(text: String) ?String {
+    var s: css::Scanner = css::Scanner.open(text)
+    var name = ""
+    if s.kind == css::Token.Text {
+        name->append(s.name())
+        s->next()
+    } else {
+        for s.kind == css::Token.Ident {
+            if name != "" {
+                name->push(' ')
+            }
+            name->append(s.name())
+            s->next()
+        }
+    }
+    if name == "" || !s.at_end() {
+        return null
+    }
+    return name
+}
+
+// ---- what they mean ----------------------------------------------------------------------------------------------------
+
+struct FaceStyle {
+    weight_from: f32,
+    weight_to: f32,
+    stretch_from: f32,
+    stretch_to: f32,
+    italic: bool,
+}
+
+fn numbers_of(text: String) [2]f32 {
+    var out: [2]f32 = [0.0, 0.0]
+    var n: usize = 0
+    for word in text.words() {
+        let one: ?f64 = f64.parse(word.trim_suffix("%"))
+        if one != null && n < 2 {
+            out[n] = f32(one)
+            n += 1
+        }
+    }
+    if n == 1 {
+        out[1] = out[0]
+    }
+    if out[1] < out[0] {
+        return [out[1], out[0]]
+    }
+    return out
+}
+
+fn stretch_of_word(word: String) f32 {
+    match word {
+        "ultra-condensed" => return 50.0
+        "extra-condensed" => return 62.5
+        "condensed" => return 75.0
+        "semi-condensed" => return 87.5
+        "semi-expanded" => return 112.5
+        "expanded" => return 125.0
+        "extra-expanded" => return 150.0
+        "ultra-expanded" => return 200.0
+        _ => return 100.0
+    }
+}
+
+fn face_style(values: []String) FaceStyle {
+    let weight: [2]f32
+    match values[FACE_WEIGHT] {
+        "normal", "auto" => weight = [400.0, 400.0]
+        "bold" => weight = [700.0, 700.0]
+        _ => weight = numbers_of(values[FACE_WEIGHT])
+    }
+    let wide: String = values[FACE_STRETCH]
+    let stretch: [2]f32
+    if wide.ends_with("%") {
+        stretch = numbers_of(wide)
+    } else {
+        stretch = [stretch_of_word(wide), stretch_of_word(wide)]
+    }
+    let style: String = values[FACE_STYLE]
+    return FaceStyle{
+        weight_from: weight[0],
+        weight_to: weight[1],
+        stretch_from: stretch[0],
+        stretch_to: stretch[1],
+        italic: style != "normal" && style != "auto",
+    }
+}
+
+// What `size-adjust` and the overrides of its measures do to a face.
+fn face_adjustment(values: []String) gfx::Adjustment {
+    return gfx::Adjustment{
+        size: part_of_em(values[FACE_SIZE_ADJUST]) ?? 1.0,
+        ascent: part_of_em(values[FACE_ASCENT_OVERRIDE]),
+        descent: part_of_em(values[FACE_DESCENT_OVERRIDE]),
+        line_gap: part_of_em(values[FACE_LINE_GAP_OVERRIDE]),
+    }
+}
+
+// Null for `normal`, the font's own.
+fn part_of_em(text: String) ?f32 {
+    if !text.ends_with("%") {
+        return null
+    }
+    let percent: ?f64 = f64.parse(text.trim_suffix("%"))
+    if percent == null {
+        return null
+    }
+    return f32(percent / 100.0)
+}

@@ -1,0 +1,27 @@
+<!DOCTYPE html><!-- shot {"width": 640, "height": 420} --><meta charset="utf-8"><title>What rules of ::selection leave to the browser and to the text</title>
+<style>
+body{margin:10px;font:24px Arial;columns:auto}
+p{margin:0 0 8px}
+.under::selection{text-decoration:underline}
+.lines::selection{text-decoration:line-through #0a0;background:#eee}
+.low{line-height:.8}
+.ground::selection{background:#fc3}
+.ground::first-letter{color:#90c;font-size:36px}
+.clear::selection{background:transparent}
+.gone{color:transparent}
+.edge{-webkit-text-stroke:1px #c00;color:#fff}
+.own::selection{color:#060}
+.dots{text-emphasis:filled circle #c00}
+.slant{font:italic 30px 'Times New Roman'}
+img::selection{background:#080}
+</style>
+<p class="slant" data-from="3">fff half of it fff</p>
+<p class="under">Only a line of its own</p>
+<p class="lines">Through and through</p>
+<p class="low">A line lower than its text</p>
+<p class="ground">First letter apart</p>
+<p class="clear">No ground at all</p>
+<p class="gone">Letters that nobody sees</p>
+<p class="edge">Edges stay <span class="own">or go</span></p>
+<p><span class="dots">Dots</span> and <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='30' height='20'%3E%3Crect width='30' height='20' fill='%2300f'/%3E%3C/svg%3E"> then</p>
+<p class="slant" data-to="7">fff half fff of it</p>

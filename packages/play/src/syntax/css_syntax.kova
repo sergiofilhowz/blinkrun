@@ -1,0 +1,381 @@
+// Playwright's reading of a CSS selector: `parseCSS`. Every compound is split into the part that
+// CSS itself knows, kept as text, and the pseudo-classes that Playwright answers: its own, and
+// `:not()`, `:is()`, `:where()`, `:has()`, whose arguments may hold its own.
+
+import std
+
+pub enum PseudoClass implements std::Equality {
+    Not,
+    Is,  // and :where()
+    Has,
+    Scope,
+    Light,
+    Visible,
+    Text,
+    TextIs,
+    TextMatches,
+    HasText,
+    Above,
+    Below,
+    RightOf,
+    LeftOf,
+    Near,
+    NthMatch,
+}
+
+pub enum Argument {
+    Number {
+        value: f64,
+    },
+    Text {
+        text: String,
+    },
+    Selector {
+        selector: Complex,
+    },
+}
+
+pub struct PseudoCall {
+    pub class: PseudoClass,
+    pub arguments: List<Argument>,
+    // Not the same for two calls of a selector: what a call found is remembered under it.
+    pub id: u32,
+}
+
+pub struct Compound {
+    // What CSS matches, `*` included; empty when there is nothing of the kind.
+    pub css: String,
+    // The place of `css` among the texts of its selector; NO_TEXT when it is empty.
+    pub text: u32,
+    pub calls: List<PseudoCall>,
+    // Between this compound and the next: `>`, `+`, `~`, or 0 for a descendant.
+    pub combinator: u8,
+}
+
+pub const NO_TEXT: u32 = 0xFFFFFFFF
+
+pub struct Complex {
+    pub compounds: List<Compound>,
+    // Not the same for two complex selectors of a selector.
+    pub id: u32,
+}
+
+pub fn (c: Complex).has_scope() bool {
+    for compound in c.compounds {
+        for call in compound.calls {
+            if call.class == PseudoClass.Scope {
+                return true
+            }
+        }
+    }
+    return false
+}
+
+// Whether CSS alone gives the same answer: nothing of Playwright's own in it, at any depth.
+pub fn (c: Complex).is_plain() bool {
+    for compound in c.compounds {
+        for call in compound.calls {
+            match call.class {
+                PseudoClass.Not, PseudoClass.Is, PseudoClass.Has => {}
+                _ => return false
+            }
+            for argument in call.arguments {
+                match argument {
+                    Argument.Selector => {
+                        if !argument.selector.is_plain() {
+                            return false
+                        }
+                    }
+                    _ => return false
+                }
+            }
+        }
+    }
+    return true
+}
+
+pub struct CssSelector {
+    pub alternatives: List<Complex>,
+    // The texts for CSS, each once per compound.
+    pub texts: List<String>,
+}
+
+struct CssReader {
+    source: String,
+    tokens: List<Token>,
+    at: usize,
+    texts: List<String>,
+    ids: u32,
+}
+
+fn own_pseudo_class(name: String) ?PseudoClass {
+    match name {
+        "not" => return PseudoClass.Not
+        "is", "where" => return PseudoClass.Is
+        "has" => return PseudoClass.Has
+        "scope" => return PseudoClass.Scope
+        "light" => return PseudoClass.Light
+        "visible" => return PseudoClass.Visible
+        "text" => return PseudoClass.Text
+        "text-is" => return PseudoClass.TextIs
+        "text-matches" => return PseudoClass.TextMatches
+        "has-text" => return PseudoClass.HasText
+        "above" => return PseudoClass.Above
+        "below" => return PseudoClass.Below
+        "right-of" => return PseudoClass.RightOf
+        "left-of" => return PseudoClass.LeftOf
+        "near" => return PseudoClass.Near
+        "nth-match" => return PseudoClass.NthMatch
+        _ => return null
+    }
+}
+
+fn (r: CssReader).kind() CssToken {
+    return r.tokens[r.at].kind
+}
+
+fn (r: CssReader).shown() String {
+    let token: Token = r.tokens[r.at]
+    return r.source[token.from..<token.end].clone()
+}
+
+fn (r: CssReader).unexpected_token() SelectorError {
+    return SelectorError{
+        message: "Unexpected token \"${r.shown()}\" while parsing css selector \"${r.source}\". Did you mean to CSS.escape it?",
+    }
+}
+
+fn (r: mut CssReader)->skip_space() {
+    for r.kind() == CssToken.Space {
+        r.at += 1
+    }
+}
+
+fn (r: CssReader).is_combinator() bool {
+    let token: Token = r.tokens[r.at]
+    return (
+        token.kind == CssToken.Delimiter
+        && (token.value == ">" || token.value == "+" || token.value == "~")
+    )
+}
+
+fn (r: CssReader).ends_compound() bool {
+    match r.kind() {
+        CssToken.Comma, CssToken.CloseParen, CssToken.End, CssToken.Space => return true
+        _ => return r.is_combinator()
+    }
+}
+
+fn (r: mut CssReader)->read_arguments() List<Argument>!SelectorError {
+    var out = List<Argument>.new()
+    for {
+        out->push(try r->read_argument())
+        r->skip_space()
+        if r.kind() != CssToken.Comma {
+            return out
+        }
+        r.at += 1
+    }
+}
+
+fn (r: mut CssReader)->read_argument() Argument!SelectorError {
+    r->skip_space()
+    let token: Token = r.tokens[r.at]
+    if token.kind == CssToken.Number {
+        let value: ?f64 = f64.parse(token.value)
+        r.at += 1
+        return Argument.Number{ value: value ?? 0 }
+    }
+    if token.kind == CssToken.Text {
+        let text: String = token.value.clone()
+        r.at += 1
+        return Argument.Text{ text: own text }
+    }
+    return Argument.Selector{ selector: try r->read_complex() }
+}
+
+fn (r: mut CssReader)->new_id() u32 {
+    r.ids += 1
+    return r.ids
+}
+
+fn (r: mut CssReader)->read_complex() Complex!SelectorError {
+    let id: u32 = r->new_id()
+    var compounds = List<Compound>.new()
+    r->skip_space()
+    if r.is_combinator() {
+        var calls = List<PseudoCall>.new()
+        calls->push(
+            PseudoCall{
+                class: PseudoClass.Scope,
+                arguments: List<Argument>.new(),
+                id: r->new_id(),
+            },
+        )
+        compounds->push(Compound{ css: "", text: NO_TEXT, calls: own calls, combinator: 0 })
+    } else {
+        compounds->push(try r->read_compound())
+    }
+    for {
+        r->skip_space()
+        if r.is_combinator() {
+            let sign: u8 = r.tokens[r.at].value[0]
+            compounds[compounds.len() - 1].combinator = sign
+            r.at += 1
+            r->skip_space()
+        } else if r.ends_compound() {
+            return Complex{ compounds: own compounds, id: id }
+        }
+        compounds->push(try r->read_compound())
+    }
+}
+
+fn (r: mut CssReader)->read_compound() Compound!SelectorError {
+    var css: String = ""
+    var calls = List<PseudoCall>.new()
+    for !r.ends_compound() {
+        let token: Token = r.tokens[r.at]
+        match token.kind {
+            CssToken.Ident, CssToken.Hash => {
+                css->append(r.shown())
+                r.at += 1
+            }
+            CssToken.Delimiter => {
+                if token.value == "*" {
+                    css->push(42)
+                    r.at += 1
+                } else if token.value == "." {
+                    r.at += 1
+                    if r.kind() != CssToken.Ident {
+                        return r.unexpected_token()
+                    }
+                    css->push(46)
+                    css->append(r.shown())
+                    r.at += 1
+                } else {
+                    return r.unexpected_token()
+                }
+            }
+            CssToken.Colon => {
+                r.at += 1
+                try r->read_pseudo(mut css, mut calls)
+            }
+            CssToken.OpenSquare => {
+                let from: usize = token.from
+                for r.kind() != CssToken.CloseSquare && r.kind() != CssToken.End {
+                    r.at += 1
+                }
+                if r.kind() == CssToken.End {
+                    return r.unexpected_token()
+                }
+                css->append(r.source[from..<r.tokens[r.at].end])
+                r.at += 1
+            }
+            _ => return r.unexpected_token()
+        }
+    }
+    if css == "" && calls.len() == 0 {
+        return r.unexpected_token()
+    }
+    let text: u32
+    if css != "" {
+        text = u32(r.texts.len())
+        r.texts->push(css.clone())
+    } else {
+        text = NO_TEXT
+    }
+    return Compound{ css: own css, text: text, calls: own calls, combinator: 0 }
+}
+
+// After the colon.
+fn (r: mut CssReader)->read_pseudo(css: mut String, calls: mut List<PseudoCall>) !SelectorError {
+    let kind: CssToken = r.kind()
+    if kind != CssToken.Ident && kind != CssToken.Function {
+        return r.unexpected_token()
+    }
+    let name: String = lower_case(r.tokens[r.at].value)
+    let class: ?PseudoClass = own_pseudo_class(name)
+    if class == null {
+        css->push(58)
+        if kind == CssToken.Ident {
+            css->append(r.shown())
+            r.at += 1
+            return
+        }
+        // Its arguments go on as they are.
+        let from: usize = r.tokens[r.at].from
+        r.at += 1
+        var depth: u32 = 1
+        for r.kind() != CssToken.End {
+            if r.kind() == CssToken.OpenParen || r.kind() == CssToken.Function {
+                depth += 1
+            } else if r.kind() == CssToken.CloseParen {
+                depth -= 1
+                if depth == 0 {
+                    break
+                }
+            }
+            r.at += 1
+        }
+        if r.kind() != CssToken.CloseParen {
+            return r.unexpected_token()
+        }
+        css->append(r.source[from..<r.tokens[r.at].end])
+        r.at += 1
+        return
+    }
+    r.at += 1
+    let id: u32 = r->new_id()
+    if kind == CssToken.Ident {
+        calls->push(PseudoCall{ class: class, arguments: List<Argument>.new(), id: id })
+        return
+    }
+    let arguments: List<Argument> = try r->read_arguments()
+    r->skip_space()
+    if r.kind() != CssToken.CloseParen {
+        return r.unexpected_token()
+    }
+    r.at += 1
+    calls->push(PseudoCall{ class: class, arguments: own arguments, id: id })
+}
+
+pub fn parse_css(source: String) CssSelector!SelectorError {
+    let tokens: List<Token> = tokenize_css(source)
+    for token in tokens {
+        match token.kind {
+            CssToken.AtKeyword,
+            CssToken.BadText,
+            CssToken.Unsupported,
+            CssToken.Url,
+            CssToken.Percentage => {
+                return SelectorError{
+                    message: "Unsupported token \"${source[token.from..<token.end]}\" while parsing css selector \"${source}\". Did you mean to CSS.escape it?",
+                }
+            }
+            _ => {}
+        }
+    }
+    var r = CssReader{
+        source: source.clone(),
+        tokens: own tokens,
+        at: 0,
+        texts: List<String>.new(),
+        ids: 0,
+    }
+    let parsed: List<Argument> = try r->read_arguments()
+    if r.kind() != CssToken.End {
+        return r.unexpected_token()
+    }
+    var alternatives = List<Complex>.new()
+    for argument in parsed {
+        match argument {
+            Argument.Selector => alternatives->push(argument.selector.clone())
+            _ => {
+                return SelectorError{
+                    message: "Error while parsing css selector \"${source}\". Did you mean to CSS.escape it?",
+                }
+            }
+        }
+    }
+    return CssSelector{ alternatives: own alternatives, texts: own r.texts }
+}

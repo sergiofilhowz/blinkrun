@@ -1,0 +1,12 @@
+test
+test -c port.config.ts
+test -c two.config.ts
+test -c reuse.config.ts
+test -c slow.config.ts
+test -c exits.config.ts
+test -c fails.config.ts
+test -c wait.config.ts
+test -c both.config.ts
+test -c empty.config.ts
+test --list
+test -c own.config.ts

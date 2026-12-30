@@ -1,0 +1,317 @@
+// Opaque response blocking, as Chromium 145 has it (`services/network/orb`): which answers of
+// another origin a page that asked without CORS, for a script or a picture, is kept from. The type
+// that the server names decides little: HTML, XML and JSON are looked for in the body whatever they
+// are called, so that a script sent as `text/html` runs and a page sent as `text/javascript`
+// doesn't.
+//
+// It stands far from the text of the standard: nothing is parsed as JavaScript, and what is none of
+// the three passes.
+
+import net::headers
+import std
+import std::ascii
+
+pub enum Verdict implements std::Equality {
+    Pass,
+    // It passes, and from now on so do parts from the middle of what is at this address.
+    Media,
+    Block,
+    // The bytes have to say it.
+    Look,
+}
+
+// How much of a body is looked at, at most. Whatever is undecided then passes, as it does at the
+// end of a shorter one.
+pub const LOOKED: usize = 1024
+
+// Longer than every mark of audio and video.
+const MARKED: usize = 16
+
+// No picture, script or style sheet comes with one of these, so that the body isn't looked at.
+const NEVER: String = "application/gzip application/x-gzip application/x-protobuf application/zip text/event-stream application/msexcel application/mspowerpoint application/msword application/msword-template application/pdf application/vnd.ces-quickpoint application/vnd.ces-quicksheet application/vnd.ces-quickword application/vnd.ms-excel application/vnd.ms-excel.sheet.macroenabled.12 application/vnd.ms-powerpoint application/vnd.ms-powerpoint.presentation.macroenabled.12 application/vnd.ms-word application/vnd.ms-word.document.12 application/vnd.ms-word.document.macroenabled.12 application/vnd.msword application/vnd.openxmlformats-officedocument.presentationml.presentation application/vnd.openxmlformats-officedocument.presentationml.template application/vnd.openxmlformats-officedocument.spreadsheetml.sheet application/vnd.openxmlformats-officedocument.spreadsheetml.template application/vnd.openxmlformats-officedocument.wordprocessingml.document application/vnd.openxmlformats-officedocument.wordprocessingml.template application/vnd.presentation-openxml application/vnd.presentation-openxmlm application/vnd.spreadsheet-openxml application/vnd.wordprocessing-openxml text/csv multipart/signed multipart/byteranges"
+
+// `is_middle`: a 206 with a part that isn't the first. `is_media`: `by_bytes` has found audio or
+// video at this address before.
+pub fn by_head(answer: headers::Headers, is_middle: bool, is_media: bool) Verdict {
+    let kind: String = named_type(answer)
+    if (
+        kind == "text/css"
+        || kind == "image/svg+xml"
+        || kind.starts_with("audio/")
+        || kind.starts_with("video/")
+        || kind == "application/ogg"
+        || kind == "application/dash+xml"
+        || kind == "application/vnd.apple.mpegurl"
+        || kind == "text/vtt"
+    ) {
+        return Verdict.Pass
+    }
+    for name in NEVER.words() {
+        if kind == name {
+            return Verdict.Block
+        }
+    }
+    if is_text_or_data(kind) {
+        let nosniff: ?String = answer.get("x-content-type-options")
+        if nosniff != null && ascii::equal_ignore_case(nosniff, "nosniff") {
+            return Verdict.Block
+        }
+    }
+    if is_middle {
+        if is_media {
+            return Verdict.Pass
+        }
+        return Verdict.Block
+    }
+    if kind == "" {
+        return Verdict.Pass
+    }
+    return Verdict.Look
+}
+
+// The types of which `X-Content-Type-Options` says that they are meant.
+fn is_text_or_data(kind: String) bool {
+    match kind {
+        "text/plain",
+        "text/html",
+        "text/xml",
+        "application/xml",
+        "application/json",
+        "text/json",
+        "application/json+protobuf" => return true
+        _ => return kind.ends_with("+json") || kind.ends_with("+xml")
+    }
+}
+
+// The type as Chromium's network reads it, which isn't how pages do: the last that has a slash,
+// without asking whether it makes sense.
+fn named_type(answer: headers::Headers) String {
+    let given: String = answer.get("content-type") ?? ""
+    var found: String = ""
+    for part in given.split(",") {
+        let one: String = part.trim()
+        if one == "*/*" || !one.contains("/") {
+            continue
+        }
+        var end: usize = 0
+        for end < one.len() && one[end] != ';' && one[end] != '(' && !ascii::is_space(one[end]) {
+            end += 1
+        }
+        found = ascii::lower(one[..<end])
+    }
+    return found
+}
+
+// `Look`: what is here fits several answers, there has to be more. The caller stops at `LOOKED`
+// bytes and at the end.
+pub fn by_bytes(all: []u8) Verdict {
+    let bytes: []u8
+    if all.len() > LOOKED {
+        bytes = all[..<LOOKED]
+    } else {
+        bytes = all
+    }
+    if has_media_mark(bytes) {
+        return Verdict.Media
+    }
+    let html: Found = html_in(bytes)
+    let xml: Found = begins(after_space(bytes), "<?xml", false)
+    let data: Found = data_in(bytes)
+    if html == Found.Yes || xml == Found.Yes || data == Found.Yes {
+        return Verdict.Block
+    }
+    // Chromium waits here all the same. Nothing that follows can change it, so that a slow script
+    // needn't stand still.
+    if html == Found.No && xml == Found.No && data == Found.No && bytes.len() >= MARKED {
+        return Verdict.Pass
+    }
+    return Verdict.Look
+}
+
+enum Found implements std::Equality {
+    Yes,
+    No,
+    // So far.
+    Maybe,
+}
+
+fn begins(bytes: []u8, sign: String, any_case: bool) Found {
+    let count: usize = bytes.len()
+    for i in 0..<sign.len() {
+        if i == count {
+            return Found.Maybe
+        }
+        var b: u8 = bytes[i]
+        if any_case && b >= 'A' && b <= 'Z' {
+            b += 32
+        }
+        if b != sign[i] {
+            return Found.No
+        }
+    }
+    return Found.Yes
+}
+
+fn after_space(bytes: []u8) []u8 in bytes {
+    var at: usize = 0
+    for at < bytes.len() && is_blank(bytes[at]) {
+        at += 1
+    }
+    return bytes[at..]
+}
+
+// Without the form feed.
+fn is_blank(b: u8) bool {
+    return b == ' ' || b == '\t' || b == '\r' || b == '\n'
+}
+
+// All marks of audio and video that Chromium knows without a type to go by. Those of pictures begin
+// like none of the three that are looked for, and so make no difference.
+fn has_media_mark(b: []u8) bool {
+    if b.starts_with("RIFF".bytes()) && b.len() >= 16 {
+        return b[8..].starts_with("WAVEfmt ".bytes()) || b[8..].starts_with("AVI LIST".bytes())
+    }
+    if b.len() >= 8 && (b[4..].starts_with("ftyp".bytes()) || b[4..].starts_with("moov".bytes())) {
+        return true
+    }
+    if b.len() >= 4 && b[0] == 0 && b[1] == 0 && b[2] == 1 && (b[3] & 0xF0) == 0xB0 {
+        return true
+    }
+    if b.len() >= 2 && b[0] == 0xFF && (b[1] & 0xE0) == 0xE0 {
+        return true
+    }
+    return (
+        b.starts_with("OggS\x00".bytes())
+        || b.starts_with("ID3".bytes())
+        || b.starts_with("FLV".bytes())
+        || b.starts_with("fLaC".bytes())
+        || b.starts_with("#!AMR\n".bytes())
+        || b.starts_with(".RMF".bytes())
+        || b.starts_with([0x1A, 0x45, 0xDF, 0xA3])
+        || b.starts_with([
+            0x30,
+            0x26,
+            0xB2,
+            0x75,
+            0x8E,
+            0x66,
+            0xCF,
+            0x11,
+            0xA6,
+            0xD9,
+            0x00,
+            0xAA,
+            0x00,
+            0x62,
+            0xCE,
+            0x6C,
+        ])
+    )
+}
+
+// `<b` stands for `<body` and `<br` as well. Not `<!--`, with which a script may begin.
+const TAGS: String = "<script <html <head <iframe <h1 <div <font <table <a <style <title <b <p"
+
+fn html_in(all: []u8) Found {
+    var at: usize = 0
+    for at < all.len() {
+        let rest: []u8 = after_space(all[at..])
+        let whole: Found = begins(rest, "<!doctype html", true)
+        if whole != Found.No {
+            return whole
+        }
+        for tag in TAGS.words() {
+            let found: Found = begins(rest, tag, true)
+            if found != Found.No {
+                return found
+            }
+        }
+        // A comment, and what stands behind it in its last line: to JavaScript that is a comment as
+        // well.
+        let comment: Found = begins(rest, "<!--", false)
+        if comment != Found.Yes {
+            return comment
+        }
+        let end: ?usize = line_after_comment(rest)
+        if end == null {
+            return Found.Maybe
+        }
+        at = all.len() - rest.len() + end
+    }
+    return Found.Maybe
+}
+
+// Where the line of the `-->` of the comment that `b` begins with ends.
+fn line_after_comment(b: []u8) ?usize {
+    var at: usize = 4
+    for at + 3 <= b.len() && !b[at..].starts_with("-->".bytes()) {
+        at += 1
+    }
+    if at + 3 > b.len() {
+        return null
+    }
+    at += 3
+    for at < b.len() {
+        if b[at] == '\n' || b[at] == '\r' {
+            return at
+        }
+        // U+2028 and U+2029 end lines in JavaScript.
+        if (
+            b[at] == 0xE2
+            && at + 2 < b.len()
+            && b[at + 1] == 0x80
+            && (b[at + 2] == 0xA8 || b[at + 2] == 0xA9)
+        ) {
+            return at
+        }
+        at += 1
+    }
+    return null
+}
+
+// What a server puts before its data so that nobody can run it as a script.
+const BREAKERS: String = ")]}'\n{}&&\n{} &&\nfor(;;);\nwhile(1);\nfor (;;);\nwhile (1);"
+
+fn data_in(bytes: []u8) Found {
+    for breaker in BREAKERS.split("\n") {
+        let found: Found = begins(bytes, breaker, false)
+        if found != Found.No {
+            return found
+        }
+    }
+    return object_in(bytes)
+}
+
+// `{ "name" :`, which is a mistake in JavaScript. Lists aren't noticed.
+fn object_in(bytes: []u8) Found {
+    var at: usize = 0
+    for want in "{\"".bytes() {
+        for at < bytes.len() && is_blank(bytes[at]) {
+            at += 1
+        }
+        if at == bytes.len() {
+            return Found.Maybe
+        }
+        if bytes[at] != want {
+            return Found.No
+        }
+        at += 1
+    }
+    for at < bytes.len() && bytes[at] != '"' {
+        if bytes[at] == '\\' {
+            at += 1
+        }
+        at += 1
+    }
+    at += 1
+    for at < bytes.len() && is_blank(bytes[at]) {
+        at += 1
+    }
+    if at >= bytes.len() {
+        return Found.Maybe
+    }
+    if bytes[at] == ':' {
+        return Found.Yes
+    }
+    return Found.No
+}

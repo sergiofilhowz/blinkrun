@@ -1,0 +1,184 @@
+import std
+import std::crypto
+import std::fs
+import std::hex
+import std::stderr
+import std::time
+
+// Two APKs as a device has them after an installation, compiled ahead of time. One place for each
+// file of tests; a new build of it takes the place of the last.
+
+const COMPILER: String = "/apex/com.android.art/bin/dex2oat64"
+const IMAGES: String = "/system/framework/boot.art:/system/framework/boot-framework-adservices.art"
+
+fn hash_of(files: []String, io: std::Io) String!Failure {
+    var h = crypto::Sha256.new()
+    for file in files {
+        let bytes: String = try read_whole(file, io)
+        h->update(bytes.bytes())
+    }
+    return hex::encode(h.digest())
+}
+
+// Copies an APK to `folder`, with its libraries beside it.
+fn lay_one(apk: String, folder: String, io: std::Io) !Failure {
+    let libraries: String = "${folder}/lib/x86_64"
+    try make_folder(libraries, io)
+    try make_folder("${folder}/oat/x86_64", io)
+    let bytes: String = try read_whole(apk, io)
+    try write_whole("${folder}/base.apk", bytes.bytes(), io)
+    let archive: Archive!Failure = Archive.read(own bytes)
+    if archive.error != null {
+        return Failure{ message: "${apk}: ${archive.error}" }
+    }
+    var has_native = false
+    var fits = false
+    for name in archive.names() {
+        if !name.starts_with("lib/") || !name.ends_with(".so") {
+            continue
+        }
+        has_native = true
+        if name.starts_with("lib/x86_64/") {
+            fits = true
+            let content: List<u8> = try archive.file(name)
+            try write_whole("${libraries}/${name.trim_prefix("lib/x86_64/")}", content, io)
+        }
+    }
+    if has_native && !fits {
+        return Failure{
+            message: "${apk} has native code and none of it for x86_64: build it with that ABI (abiFilters)",
+        }
+    }
+}
+
+fn (d: Device).compile_one(folder: String, which: String, beside: String, io: std::Io) !Failure {
+    let code: i64 = try d.run(
+        [
+            COMPILER,
+            "--dex-file=/data/app/${which}/base.apk",
+            "--oat-file=/data/app/${which}/oat/x86_64/base.odex",
+            "--instruction-set=x86_64",
+            "--compiler-filter=speed",
+            "--class-loader-context=PCL[${beside}]",
+            "--boot-image=${IMAGES}",
+            "-j4",
+        ],
+        "${folder}/${which}.txt",
+        null,
+        600s,
+        io,
+    )
+    let made: ?fs::Stat!std::IoError = fs::stat("${folder}/${which}/oat/x86_64/base.odex", io)
+    if code != 0 || made.error != null || made == null || made.size == 0 {
+        // It runs all the same, but slower.
+        stderr::print(
+            "the ${which} APK was not compiled and will be slower; why: ${folder}/${which}.txt\n",
+            io,
+        )
+    }
+}
+
+// The class path the device puts before the tests, by its own word.
+fn (d: Device).class_path(folder: String, io: std::Io) String!Failure {
+    var asked: Device = d.clone()
+    asked.switches->push("KOVA_PATH=1")
+    let output: String = "${folder}/path.txt"
+    try asked.run(instrumentation([]), output, null, 60s, io)
+    let said: String = try read_whole(output, io)
+    for line in said.lines() {
+        if line.starts_with("path ") {
+            return line[5..].trim().clone()
+        }
+    }
+    let words: String = said.trim()
+    return Failure{
+        message: "the device can't read these APKs:\n${words[..<min_length(words.len(), 2000)]}",
+    }
+}
+
+fn min_length(a: usize, b: usize) usize {
+    if a < b {
+        return a
+    }
+    return b
+}
+
+fn lay_both(app: String, tests: String, folder: String, stamp: String, io: std::Io) !Failure {
+    for name in ["app", "tests", "stamp"] {
+        try remove_folder("${folder}/${name}", io)
+    }
+    try lay_one(app, "${folder}/app", io)
+    try lay_one(tests, "${folder}/tests", io)
+    var d: Device = try open_device(folder, io)
+    d.app_is_open = true
+    let before: String = try d.class_path(folder, io)
+    var beside: String = "/data/app/tests/base.apk"
+    if before != "" {
+        beside = "${before}:${beside}"
+    }
+    taskgroup (io) {
+        try spawn d.compile_one(folder, "tests", before, io)
+        try spawn d.compile_one(folder, "app", beside, io)
+    }
+    try write_whole("${folder}/stamp", stamp.bytes(), io)
+}
+
+pub struct Laid {
+    pub folder: String,
+    // While it is held nobody lays another build there.
+    held: fs::Lock,
+}
+
+fn hold_place(folder: String, mode: fs::LockMode, io: std::Io) fs::Lock!Failure {
+    let place: fs::Dir!std::IoError = fs::Dir.open(folder, io)
+    if place.error != null {
+        return failed(folder, place.error)
+    }
+    let held: fs::Lock!std::IoError = place.open_lock(".", mode, io)
+    if held.error != null {
+        return failed(folder, held.error)
+    }
+    return held
+}
+
+// What lies there, when it is this build.
+fn laid_there(folder: String, stamp: String, io: std::Io) ?Laid!Failure {
+    let held: fs::Lock = try hold_place(folder, fs::LockMode.Shared, io)
+    let there: String!Failure = read_whole("${folder}/stamp", io)
+    if there.error != null || there != stamp {
+        return null
+    }
+    return Laid{ folder: folder.clone(), held: own held }
+}
+
+fn lay_alone(app: String, tests: String, folder: String, stamp: String, io: std::Io) !Failure {
+    hold try hold_place(folder, fs::LockMode.Exclusive, io) {
+        // Somebody else may have done it while this one waited.
+        let there: String!Failure = read_whole("${folder}/stamp", io)
+        if there.error == null && there == stamp {
+            return
+        }
+        stderr::print("Installing ${path_name(app)} and ${path_name(tests)}…", io)
+        let from: std::Instant = time::monotonic(io)
+        let laid: !Failure = lay_both(app, tests, folder, stamp, io)
+        if laid.error != null {
+            stderr::print("\n", io)
+            return laid.error
+        }
+        stderr::print(" ${duration_text(time::monotonic(io) - from)}\n", io)
+    }
+}
+
+pub fn lay_app(app: String, tests: String, io: std::Io) Laid!Failure {
+    let place: String = try absolute(tests, io)
+    let folder: String = "${cache_folder(io)}/${hex::encode(crypto::sha256(place.bytes()))[..<12]}"
+    try make_folder(folder, io)
+    let stamp: String = "${try hash_of([app, tests], io)} ${parts_stamp()}"
+    for {
+        let laid: ?Laid = try laid_there(folder, stamp, io)
+        if laid != null {
+            return laid
+        }
+        try lay_alone(app, tests, folder, stamp, io)
+    }
+}

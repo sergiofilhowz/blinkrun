@@ -1,0 +1,378 @@
+// What SVG does to an element as a whole: `clip-path`, `mask` and `filter` that refer to elements,
+// and opacity.
+
+import css
+import dom
+import dom::names
+import gfx
+import gfx::raster
+import layout
+
+// Puts the clips and layers of an element into `at`. False when nothing of it is left to see.
+fn (r: mut Recorder)->svg_effects(
+    page: Page,
+    source: layout::StyleSource,
+    node: dom::NodeId,
+    s: css::Style,
+    at: mut Scene,
+) ?u32 {
+    let simple: bool = (
+        s.opacity >= 1.0
+        && s.mix_blend_mode == 0
+        && s.filter == 0
+        && s.mask == 0
+        && s.clip_path == 0
+    )
+    if simple {
+        return 0
+    }
+    if s.opacity <= 0.0 {
+        return null
+    }
+    let t: css::StyleTables = source.tables()
+    if s.clip_path != 0 {
+        let c: css::ClipPath = t.clip_paths[usize(s.clip_path)]
+        let box: raster::Rect = page.extent(source, node, at)
+        match c {
+            css::ClipPath.Url => {
+                let target: dom::NodeId = page.named(t.texts[usize(c.url)], node)
+                if target != 0 {
+                    let cut: ClipShape = page.clip_of(source, target, box, at)
+                    at.clip = r->clip_path(at.clip, at.transform, own cut.path, cut.even_odd)
+                }
+            }
+            css::ClipPath.Shape => {
+                let path: raster::Path = shape_path(t, c.shape, box)
+                at.clip = r->clip_path(at.clip, at.transform, own path, is_even_odd(c.shape))
+            }
+            _ => {}
+        }
+    }
+    if s.opacity >= 1.0 && s.mix_blend_mode == 0 && s.filter == 0 && s.mask == 0 {
+        return 0
+    }
+    let box: raster::Rect
+    if s.filter != 0 {
+        box = page.extent(source, node, at)
+        let region: ?raster::Rect = page.filter_region(
+            source,
+            node,
+            t.filters[usize(s.filter)],
+            box,
+        )
+        if region != null {
+            at.clip = r->clip_rect(at.clip, at.transform, region)
+        }
+    } else {
+        box = NOWHERE
+    }
+    var e: EffectNode = EffectNode.plain(at.effect, at.transform, at.clip)
+    e.opacity = s.opacity
+    e.blend = blend_mode(s.mix_blend_mode)
+    let drawn: ?raster::Rect
+    if s.filter != 0 {
+        drawn = page.stroked_extent(source, node, at)
+    } else {
+        drawn = null
+    }
+    let seen = FilterScene{ matrix: r.seen_from(at.transform), w: at.w, h: at.h, depth: at.depth }
+    let filters: css::Filters = t.filters[usize(s.filter)]
+    r->append_filters(page, source, node, filters, box, drawn, seen, mut e.filters)
+    e.stays_upright = stays_upright(t.filters[usize(s.filter)].items, e.filters)
+    let masked: u32 = r->push_effect(own e, s.mask != 0)
+    at.effect = u32(r.list.effects.len() - 1)
+    if s.mask == 0 {
+        return 0
+    }
+    return masked
+}
+
+// ---- masks ------------------------------------------------------------------------------
+
+// The `mask` element a style names, 0 when its mask is something else.
+fn (page: Page).mask_element(t: css::StyleTables, s: css::Style, node: dom::NodeId) dom::NodeId {
+    let layers: css::Backgrounds = t.backgrounds[usize(s.mask)]
+    if layers.layers.len() == 0 {
+        return 0
+    }
+    let image: css::Image = t.images[usize(layers.layers[0].image)]
+    match image {
+        css::Image.Url => {
+            let target: dom::NodeId = page.named(t.texts[usize(image.url)], node)
+            if target != 0 && page.dom.node(target).name == names::MASK {
+                return target
+            }
+            return 0
+        }
+        _ => return 0
+    }
+}
+
+// Paints a `mask` element over the layer `effect`, whose contents stay where the mask is light.
+// `box` is what is masked.
+fn (r: mut Recorder)->mask_with(
+    page: Page,
+    source: layout::StyleSource,
+    mask: dom::NodeId,
+    effect: u32,
+    box: raster::Rect,
+    around: Scene,
+) {
+    var at: Scene = around
+    var e: EffectNode = EffectNode.plain(effect, at.transform, at.clip)
+    e.blend = gfx::Blend.DestinationIn
+    let id: css::StyleId = source.style_of(mask)
+    if id == 0 || !source.style(id).mask_type_alpha {
+        e.filters->push(gfx::Filter.Luma)
+    }
+    r.list.effects->push(own e)
+    at.effect = u32(r.list.effects.len() - 1)
+    at.depth += 1
+    at.copy = 0
+    let w: f32 = box.right - box.left
+    let h: f32 = box.bottom - box.top
+    let area: raster::Rect
+    if (page.dom.attribute(mask, names::CAMEL_MASK_UNITS) ?? "") == "userSpaceOnUse" {
+        let x: f32 = page.length(mask, names::TAG_X, at.w, -0.1 * at.w)
+        let y: f32 = page.length(mask, names::TAG_Y, at.h, -0.1 * at.h)
+        area = raster::Rect{
+            left: x,
+            top: y,
+            right: x + page.length(mask, names::WIDTH, at.w, 1.2 * at.w),
+            bottom: y + page.length(mask, names::HEIGHT, at.h, 1.2 * at.h),
+        }
+    } else {
+        let x: f32 = box.left + page.length(mask, names::TAG_X, 1.0, -0.1) * w
+        let y: f32 = box.top + page.length(mask, names::TAG_Y, 1.0, -0.1) * h
+        area = raster::Rect{
+            left: x,
+            top: y,
+            right: x + page.length(mask, names::WIDTH, 1.0, 1.2) * w,
+            bottom: y + page.length(mask, names::HEIGHT, 1.0, 1.2) * h,
+        }
+    }
+    at.clip = r->clip_rect(at.clip, at.transform, area)
+    // Even an empty mask leaves its layer, which takes all away.
+    r->under_scene(at)
+    r->nothing()
+    var inner: Scene = at
+    if (page.dom.attribute(mask, names::CAMEL_MASK_CONTENT_UNITS) ?? "") == "objectBoundingBox" {
+        inner = r->turned(at, raster::Matrix{ a: w, b: 0.0, c: 0.0, d: h, e: box.left, f: box.top })
+    }
+    r->children(page, source, mask, inner)
+}
+
+// A mark that shows nothing: chunks without marks are dropped.
+fn (r: mut Recorder)->nothing() {
+    r->fill_gradient(raster::Rect{ left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 }, 0)
+}
+
+// ---- clip paths -------------------------------------------------------------------------
+
+// The shapes of a `clipPath` element as one path, for something whose box is `box`.
+fn (page: Page).clip_of(
+    source: layout::StyleSource,
+    node: dom::NodeId,
+    box: raster::Rect,
+    around: Scene,
+) ClipShape {
+    var out = ClipShape{ path: raster::Path.new(), even_odd: false }
+    if page.dom.node(node).name != names::CAMEL_CLIP_PATH {
+        // A reference to something else cuts nothing.
+        out.path->add_rect(EVERYWHERE)
+        return out
+    }
+    var outer: raster::Matrix = STILL
+    var at: Scene = around
+    // Also what a copy is cut by are the shapes of the document.
+    at.copy = 0
+    if (page.dom.attribute(node, names::CAMEL_CLIP_PATH_UNITS) ?? "") == "objectBoundingBox" {
+        outer = raster::Matrix{
+            a: box.right - box.left,
+            b: 0.0,
+            c: 0.0,
+            d: box.bottom - box.top,
+            e: box.left,
+            f: box.top,
+        }
+        at.w = 1.0
+        at.h = 1.0
+    }
+    if is_locked(source, 0, node) {
+        return out
+    }
+    let id: css::StyleId = source.style_of(node)
+    if id != 0 {
+        outer = page.own_matrix(source, node, source.style(id), at).then(outer)
+    }
+    var count: u32 = 0
+    var child: dom::NodeId = page.dom.first_element(node)
+    for child != 0 {
+        count += page.add_clip_shape(source, child, outer, at, count == 0, mut out)
+        child = page.dom.next_element(child)
+    }
+    if count > 1 {
+        out.even_odd = false
+    }
+    return out
+}
+
+fn (page: Page).add_clip_shape(
+    source: layout::StyleSource,
+    node: dom::NodeId,
+    outer: raster::Matrix,
+    at: Scene,
+    first: bool,
+    out: mut ClipShape,
+) u32 {
+    let id: css::StyleId = source.style_in(at.copy, node)
+    if id == 0 || at.depth > DEEPEST {
+        return 0
+    }
+    let s: css::Style = source.style(id)
+    if s.display == css::Display.None || s.visibility != css::Visibility.Visible {
+        return 0
+    }
+    let m: raster::Matrix = page.own_matrix(source, node, s, at).then(outer)
+    if page.dom.node(node).name == names::USE {
+        let target: dom::NodeId = page.dom.use_target(node)
+        let copy: u32 = source.copy_of(at.copy, node)
+        if target == 0 || copy == 0 || page.dom.contains(target, node) {
+            return 0
+        }
+        var inner: Scene = at
+        inner.depth += 1
+        inner.copy = copy
+        return page.add_clip_shape(source, target, m, inner, first, mut out)
+    }
+    let path: ?raster::Path = page.shape_of(source, node, s, at)
+    if path == null || path.is_empty() {
+        return 0
+    }
+    out.even_odd = s.clip_rule == css::FillRule.EvenOdd
+    if first {
+        out.path = path.mapped(m)
+        return 1
+    }
+    // All shapes turn the same way for the sum of them to be all that any of them covers.
+    if (turning(out.path) < 0.0) != (turning(path.mapped(m)) < 0.0) {
+        out.path->add_path(reversed(path), m)
+    } else {
+        out.path->add_path(path, m)
+    }
+    return 1
+}
+
+// Twice the area of the polygon of a path's points: its sign tells the way it turns.
+fn turning(p: raster::Path) f32 {
+    var sum: f32 = 0.0
+    var at: usize = 0
+    var last: raster::Point = point(0.0, 0.0)
+    var start: raster::Point = last
+    for verb in p.verbs {
+        if verb == raster::Verb.Move {
+            sum += last.x * start.y - start.x * last.y
+            start = p.points[at]
+            last = start
+            at += 1
+            continue
+        }
+        for _ in 0..<verb_points(verb) {
+            let q: raster::Point = p.points[at]
+            sum += last.x * q.y - q.x * last.y
+            last = q
+            at += 1
+        }
+    }
+    return sum + last.x * start.y - start.x * last.y
+}
+
+// The same outlines, all closed, the other way round.
+fn reversed(p: raster::Path) raster::Path {
+    var out = raster::Path.new()
+    var verb_at: usize = p.verbs.len()
+    var at: usize = p.points.len()
+    var weight: usize = p.weights.len()
+    var open: bool = false
+    for verb_at > 0 {
+        verb_at -= 1
+        let verb: raster::Verb = p.verbs[verb_at]
+        if verb == raster::Verb.Close {
+            continue
+        }
+        if !open {
+            let from: raster::Point = p.points[at - 1]
+            out->move_to(from.x, from.y)
+            open = true
+        }
+        if verb == raster::Verb.Move {
+            out->close()
+            open = false
+            at -= 1
+            continue
+        }
+        let count: usize = verb_points(verb)
+        // The point before the curve is where it ends now.
+        let to: raster::Point = p.points[at - count - 1]
+        match verb {
+            raster::Verb.Quad => {
+                let a: raster::Point = p.points[at - 2]
+                out->quad_to(a.x, a.y, to.x, to.y)
+            }
+            raster::Verb.Conic => {
+                let a: raster::Point = p.points[at - 2]
+                weight -= 1
+                out->conic_to(a.x, a.y, to.x, to.y, p.weights[weight])
+            }
+            raster::Verb.Cubic => {
+                let a: raster::Point = p.points[at - 2]
+                let b: raster::Point = p.points[at - 3]
+                out->cubic_to(a.x, a.y, b.x, b.y, to.x, to.y)
+            }
+            _ => out->line_to(to.x, to.y)
+        }
+        at -= count
+    }
+    return out
+}
+
+// `clip-path: url(#id)` of a box of the page.
+fn (page: Page).clip_of_reference(
+    source: layout::StyleSource,
+    url: String,
+    node: dom::NodeId,
+    border: raster::Rect,
+) ?ClipShape {
+    let target: dom::NodeId = page.named(url, node)
+    if target == 0 || page.dom.node(target).name != names::CAMEL_CLIP_PATH {
+        return null
+    }
+    let view: layout::Size = page.layout.tree.view
+    let at: Scene = plain_scene(0, 0, 0, px(view.w), px(view.h))
+    // Lengths count from the corner of the box.
+    let box = raster::Rect{
+        left: 0.0,
+        top: 0.0,
+        right: border.right - border.left,
+        bottom: border.bottom - border.top,
+    }
+    let cut: ClipShape = page.clip_of(source, target, box, at)
+    let shift: raster::Matrix = raster::Matrix.translation(border.left, border.top)
+    return ClipShape{ path: cut.path.mapped(shift), even_odd: cut.even_odd }
+}
+
+fn plain_scene(transform: u32, clip: u32, effect: u32, w: f32, h: f32) Scene {
+    return Scene{
+        transform: transform,
+        clip: clip,
+        effect: effect,
+        w: w,
+        h: h,
+        matrix: STILL,
+        ground: transform,
+        copy: 0,
+        depth: 0,
+        wide: 1.0,
+        high: 1.0,
+    }
+}

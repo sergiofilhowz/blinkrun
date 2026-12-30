@@ -1,0 +1,1011 @@
+import gfx::autofit
+import gfx::raster
+import gfx::sfnt
+import std
+import std::math
+import std::mem
+
+// What the bytes of a glyph's mask say.
+enum MaskKind implements std::Equality, std::Hash {
+    // Coverage, a byte a px.
+    Gray,
+    // Coverage of red, green and blue, 0 to 32 each, packed as a pixel is.
+    Lcd,
+    // A picture, premultiplied.
+    Color,
+}
+
+struct GlyphKey implements std::Equality, std::Hash {
+    font: u32,
+    glyph: u32,
+    // The bits of the size in px of the surface, and of what is left of the matrix besides.
+    size: u32,
+    a: u32,
+    b: u32,
+    c: u32,
+    d: u32,
+    // Quarters of a px.
+    part_x: u8,
+    part_y: u8,
+    kind: MaskKind,
+    // The three bits of each channel that choose the contrast.
+    tone: u32,
+    // Its outline stays as it is.
+    unfitted: bool,
+    // The bits of a blur's sigma in px, 0 for none.
+    soft: u32,
+    pen: GlyphPen,
+}
+
+// A line drawn along the outlines before the mask is made: for strokes, and for bold letters made
+// of regular ones.
+struct GlyphPen implements std::Equality, std::Hash {
+    // The bits of its width in the text's px, 0 for no line, and of the miter limit.
+    width: u32,
+    miter: u32,
+    cap: raster::Cap,
+    join: raster::Join,
+    // Whether the letter is filled too.
+    filled: bool,
+    // The bits of how much larger than the text the outlines are made.
+    high: u32,
+}
+
+const NO_PEN: GlyphPen = GlyphPen{
+    width: 0,
+    miter: 0,
+    cap: raster::Cap.Butt,
+    join: raster::Join.Miter,
+    filled: false,
+    high: 0,
+}
+
+// How far each px is inside a glyph. `left` and `top` count from the whole px of its origin.
+struct GlyphMask {
+    left: i32,
+    top: i32,
+    width: u32,
+    height: u32,
+    kind: MaskKind,
+    gray: List<u8>,
+    pixels: List<u32>,
+}
+
+struct GlyphCache {
+    masks: List<GlyphMask>,
+    places: Map<GlyphKey, u32>,
+    // Eight tables of 256 bytes, by the lightness of the text.
+    contrast: List<u8>,
+    filler: raster::Filler,
+    points: sfnt::GlyphPoints,
+    // The boxes of glyphs in whole px, by font, glyph and size.
+    boxes: Map<AdvanceKey, raster::Rect>,
+}
+
+const MOST_MASKS: usize = 20000
+
+// 1.2, as Skia keeps it: in steps of 1/64.
+const TEXT_GAMMA: f64 = 1.1875
+const TEXT_CONTRAST: f64 = 0.2
+
+// Sizes above this are painted without the colours of subpixels.
+const LARGEST_LCD: f32 = 48.0
+// And above this without hints or a mask, as any path.
+const LARGEST_MASK: f32 = 256.0
+
+// How the four samples of each px and of its neighbours add up to red and green; blue mirrors red.
+const RED: [12]u32 = [3, 11, 28, 51, 64, 57, 36, 16, 5, 1, 0, 0]
+const GREEN: [12]u32 = [0, 2, 8, 22, 43, 61, 61, 43, 22, 8, 2, 0]
+
+fn GlyphCache.new() GlyphCache {
+    var contrast = List<u8>.new()
+    for i in 0..<8 {
+        contrast->append(contrast_table(f64((i << 5) | (i << 2) | (i >> 1)) / 255.0))
+    }
+    return GlyphCache{
+        masks: List<GlyphMask>.new(),
+        places: Map<GlyphKey, u32>.new(),
+        contrast: own contrast,
+        filler: raster::Filler.new(),
+        points: sfnt::GlyphPoints.new(),
+        boxes: Map<AdvanceKey, raster::Rect>.new(),
+    }
+}
+
+// What becomes of each coverage for text of one lightness, supposing it lies on its opposite.
+fn contrast_table(source: f64) List<u8> {
+    let under: f64 = 1.0 - source
+    let linear_source: f64 = math::pow(source, TEXT_GAMMA)
+    let linear_under: f64 = math::pow(under, TEXT_GAMMA)
+    let contrast: f64 = TEXT_CONTRAST * linear_under
+    var out = List<u8>.new()
+    for i in 0..<256 {
+        let raw: f64 = f64(i) / 255.0
+        let a: f64 = raw + (1.0 - raw) * contrast * raw
+        let result: f64
+        if math::abs(under - source) >= 1.0 / 256.0 {
+            let mixed: f64 = math::pow(
+                linear_source * a + linear_under * (1.0 - a),
+                1.0 / TEXT_GAMMA,
+            )
+            result = (mixed - under) / (source - under)
+        } else {
+            result = a
+        }
+        out->push(u8(math::clamp(result, 0.0, 1.0) * 255.0 + 0.5))
+    }
+    return out
+}
+
+const EVERYWHERE: raster::Region = raster::Region{
+    left: -30000,
+    top: -30000,
+    right: 30000,
+    bottom: 30000,
+}
+
+// Moves what lies in a box of px to the corner of its mask, and makes it as many times as wide.
+// Skia fills letters there: left of the corner and above it, where a letter lies by itself, parts
+// of px are cut the other way.
+fn to_corner(box: raster::Region, wide: f32) raster::Matrix {
+    return raster::Matrix{
+        a: wide,
+        b: 0.0,
+        c: 0.0,
+        d: 1.0,
+        e: -f32(box.left) * wide,
+        f: -f32(box.top),
+    }
+}
+
+// Coverage of a path as bytes, over the px it touches.
+fn gray_mask(f: mut raster::Filler, path: raster::Path, table: []u8) GlyphMask {
+    let box: raster::Region = path.bounds().region(EVERYWHERE)
+    var out = GlyphMask{
+        left: box.left,
+        top: box.top,
+        width: 0,
+        height: 0,
+        kind: MaskKind.Gray,
+        gray: List<u8>.new(),
+        pixels: List<u32>.new(),
+    }
+    if box.is_empty() {
+        return out
+    }
+    let width: usize = usize(box.right - box.left)
+    out.width = u32(width)
+    out.height = u32(box.bottom - box.top)
+    out.gray = List<u8>.filled(width * usize(out.height), 0)
+    let region = raster::Region{ left: 0, top: 0, right: i32(out.width), bottom: i32(out.height) }
+    f->start(path.mapped(to_corner(box, 1.0)), raster::FillRule.NonZero, region)
+    for let row = f->next_row() {
+        let start: usize = usize(row.y) * width + usize(row.left)
+        for i, c in f.coverage(row) {
+            out.gray[start + i] = table[usize(c)]
+        }
+    }
+    return out
+}
+
+// A blurred glyph: its coverage as it is, without the contrast that sharp text gets. Where that has
+// coloured subpixels it is their mean that is blurred, which is a px wider at both sides.
+fn soft_mask(f: mut raster::Filler, path: raster::Path, sigma: f32, kind: MaskKind) GlyphMask {
+    var same = List<u8>.new()
+    for i in 0..<256 {
+        same->push(u8(i))
+    }
+    if kind != MaskKind.Lcd {
+        return gray_mask(mut f, path, same).softened(sigma)
+    }
+    var out: GlyphMask = lcd_mask(mut f, path, same, 0)
+    for p in out.pixels {
+        out.gray->push(u8((of_thirty_two(p) + of_six_bits(p >> 24) + of_thirty_two(p >> 16)) / 3))
+    }
+    out.pixels->clear()
+    out.kind = MaskKind.Gray
+    return out.softened(sigma)
+}
+
+fn (m: GlyphMask).softened(sigma: f32) GlyphMask {
+    var out: GlyphMask = m.clone()
+    let reach: usize = mask_reach(sigma)
+    if out.width == 0 || reach == 0 {
+        return out
+    }
+    let data: List<u8> = mem::replace(mut out.gray, List<u8>.new())
+    out.gray = blur_bytes(own data, usize(out.width), usize(out.height), 1, sigma, sigma)
+    out.left -= i32(reach)
+    out.top -= i32(reach)
+    out.width += 2 * u32(reach)
+    out.height += 2 * u32(reach)
+    return out
+}
+
+// Coverage of the subpixels of a path that was made four times as wide: each px sees its own
+// samples and those of its neighbours. `contrast` holds a table for each lightness of a channel. In
+// the place of alpha is green's once more with the six bits that Skia keeps of it, which it uses
+// for gradients only.
+fn lcd_mask(f: mut raster::Filler, path: raster::Path, contrast: []u8, tone: u32) GlyphMask {
+    let box: raster::Region = path.bounds().region(EVERYWHERE)
+    var out = GlyphMask{
+        left: box.left - 1,
+        top: box.top,
+        width: 0,
+        height: 0,
+        kind: MaskKind.Lcd,
+        gray: List<u8>.new(),
+        pixels: List<u32>.new(),
+    }
+    if box.is_empty() {
+        return out
+    }
+    let samples: usize = usize(box.right - box.left) * 4
+    let width: usize = usize(box.right - box.left) + 2
+    out.width = u32(width)
+    out.height = u32(box.bottom - box.top)
+    out.pixels = List<u32>.filled(width * usize(out.height), 0)
+    // Room for the samples that the first and last px see outside.
+    var line = List<u8>.filled(samples + 16, 0)
+    let red: usize = usize(tone & 7) * 256
+    let green: usize = usize((tone >> 3) & 7) * 256
+    let blue: usize = usize((tone >> 6) & 7) * 256
+    let region = raster::Region{ left: 0, top: 0, right: i32(samples), bottom: i32(out.height) }
+    f->start(path.mapped(to_corner(box, 4.0)), raster::FillRule.NonZero, region)
+    for let row = f->next_row() {
+        fill_bytes(mut line, 0)
+        let start: usize = usize(row.left) + 8
+        for i, c in f.coverage(row) {
+            line[start + i] = c
+        }
+        let to: usize = usize(row.y) * width
+        for x in 0..<width {
+            var r: u32 = 0
+            var g: u32 = 0
+            var b: u32 = 0
+            let seen: []u8 = line[(x * 4)..<(x * 4 + 12)]
+            for k in 0..<12 {
+                let v: u32 = u32(seen[k])
+                r += RED[k] * v
+                g += GREEN[k] * v
+                b += RED[11 - k] * v
+            }
+            r = math::min(r >> 8, 255)
+            g = math::min(g >> 8, 255)
+            b = math::min(b >> 8, 255)
+            let middle: u8 = contrast[green + usize(g)]
+            out.pixels[to + x] = (
+                thirty_two(contrast[red + usize(r)])
+                | (thirty_two(middle) << 8)
+                | (thirty_two(contrast[blue + usize(b)]) << 16)
+                | ((u32(middle) >> 2) << 24)
+            )
+        }
+    }
+    return out
+}
+
+fn fill_bytes(line: mut []u8, value: u8) {
+    for b in mut line {
+        b.* = value
+    }
+}
+
+// Skia keeps five bits of each channel and counts them as 0 to 32.
+fn thirty_two(c: u8) u32 {
+    let v: u32 = u32(c) >> 3
+    return v + (v >> 4)
+}
+
+// The eight bits Skia makes of the five it kept, and of the six of green.
+fn of_thirty_two(p: u32) u32 {
+    let counted: u32 = p & 0xFF
+    let v: u32 = counted - counted / 17
+    return (v << 3) | (v >> 2)
+}
+
+fn of_six_bits(v: u32) u32 {
+    return (v << 2) | (v >> 4)
+}
+
+// Lays a colour over px by the coverage of each channel. `alpha` is the colour's, 0 to 256.
+fn stain_lcd(run: mut []u32, color: u32, alpha: u32, mask: []u32) {
+    let sr: i32 = i32(color & 0xFF)
+    let sg: i32 = i32((color >> 8) & 0xFF)
+    let sb: i32 = i32((color >> 16) & 0xFF)
+    for i in 0..<run.len() {
+        let m: u32 = mask[i]
+        if m == 0 {
+            continue
+        }
+        var mr: i32 = i32(m & 0xFF)
+        var mg: i32 = i32((m >> 8) & 0xFF)
+        var mb: i32 = i32((m >> 16) & 0xFF)
+        if alpha != 256 {
+            mr = (mr * i32(alpha)) >> 8
+            mg = (mg * i32(alpha)) >> 8
+            mb = (mb * i32(alpha)) >> 8
+        }
+        let d: u32 = run[i]
+        let dr: i32 = i32(d & 0xFF)
+        let dg: i32 = i32((d >> 8) & 0xFF)
+        let db: i32 = i32((d >> 16) & 0xFF)
+        let da: i32 = i32(d >> 24)
+        var ma: i32 = math::max(mr, math::max(mg, mb))
+        if i32(alpha) - 1 < da {
+            ma = math::min(mr, math::min(mg, mb))
+        }
+        run[i] = pack(
+            u32(dr + (((sr - dr) * mr) >> 5)),
+            u32(dg + (((sg - dg) * mg) >> 5)),
+            u32(db + (((sb - db) * mb) >> 5)),
+            u32(da + (((255 - da) * ma) >> 5)),
+        )
+    }
+}
+
+// Lays a premultiplied colour over px by a mask, in the rounding Skia has for masks.
+fn stain_gray(run: mut []u32, color: u32, mask: []u8) {
+    for i in 0..<run.len() {
+        let c: u32 = u32(mask[i])
+        if c == 0 {
+            continue
+        }
+        let ink: u32 = scale_pixel(color, c + 1)
+        let keep: u32 = 255 - (ink >> 24)
+        run[i] = ink +% scale_pixel(run[i], keep + 1)
+    }
+}
+
+// The bits of a text's colour that choose its contrast: three of each channel, or of its lightness
+// for gray masks.
+fn (c: Color).tone(lcd: bool) u32 {
+    let r: u32 = unit_byte(c.r)
+    let g: u32 = unit_byte(c.g)
+    let b: u32 = unit_byte(c.b)
+    if lcd {
+        return (r >> 5) | ((g >> 5) << 3) | ((b >> 5) << 6)
+    }
+    let luma: f64 = (
+        0.2126 * math::pow(f64(r) / 255.0, TEXT_GAMMA)
+        + 0.7152 * math::pow(f64(g) / 255.0, TEXT_GAMMA)
+        + 0.0722 * math::pow(f64(b) / 255.0, TEXT_GAMMA)
+    )
+    let light: u32 = u32(math::pow(luma, 1.0 / TEXT_GAMMA) * 255.0 + 0.5) >> 5
+    return light | (light << 3) | (light << 6)
+}
+
+// A glyph's outline at a size in px, with what the font's style does to it.
+fn (f: mut FontSystem)->glyph_path(
+    font_id: u32,
+    glyph: u32,
+    size: f32,
+    hinting: Hinting,
+    mode: autofit::Mode,
+) raster::Path {
+    let font: Font = f.fonts[usize(font_id)]
+    let face: mut sfnt::Face = mut f.faces[usize(font.face)].face
+    let coords: []f32 = f.places[usize(font.variation)]
+    let size26: i64 = i64(size * 64.0)
+    if face.cff_outlines {
+        // These fonts always have their own hints used, which only change heights.
+        let scale: i64 = sfnt::scale_for(size26, face.metrics.units)
+        let hinted: bool = hinting != Hinting.None
+        if !face.cff_points(glyph, coords, scale, hinted, mut f.glyph_cache.points) {
+            return raster::Path.new()
+        }
+    } else if hinting == Hinting.Slight || (hinting == Hinting.Full && face.without_instructions) {
+        let id: usize = f.fitters->place(font, face, coords)
+        var used: autofit::Mode = mode
+        if hinting == Hinting.Slight {
+            used = autofit::Mode.Light
+        }
+        f.fitters.fitters[id]->fit(
+            mut face,
+            coords,
+            glyph,
+            size26,
+            used,
+            mut f.fitters.hints,
+            mut f.glyph_cache.points,
+        )
+    } else {
+        let by_code: bool
+        if hinting == Hinting.Full {
+            let lcd: bool = mode == autofit::Mode.Light
+            let id: usize = f.fitters->machine(font, face, coords, size26, lcd)
+            by_code = f.fitters.machines[id].willing
+            if by_code {
+                face.hinted_points(
+                    glyph,
+                    coords,
+                    mut f.fitters.machines[id],
+                    mut f.glyph_cache.points,
+                )
+            }
+        } else {
+            by_code = false
+        }
+        if !by_code {
+            let scale: i64 = sfnt::scale_for(size26, face.metrics.units)
+            face.glyph_points(glyph, coords, scale, mut f.glyph_cache.points)
+        }
+    }
+    let path: raster::Path = f.glyph_cache.points.path()
+    if font.synthetic_italic {
+        return path.mapped(raster::Matrix{ a: 1.0, b: 0.0, c: -0.25, d: 1.0, e: 0.0, f: 0.0 })
+    }
+    return path
+}
+
+// How much wider Skia draws the lines of a regular letter to make it bold.
+fn bold_width(size: f32) f32 {
+    let share: f32
+    if size <= 9.0 {
+        share = 1.0 / 24.0
+    } else if size >= 36.0 {
+        share = 1.0 / 32.0
+    } else {
+        share = 1.0 / 24.0 + (size - 9.0) / 27.0 * (1.0 / 32.0 - 1.0 / 24.0)
+    }
+    return size * share
+}
+
+// The line to draw along a font's letters, if any; their outlines are made `high` times as large as
+// the text.
+fn (font: Font).pen(stroke: ?raster::Stroke, size: f32, high: f32) GlyphPen {
+    var pen: GlyphPen = NO_PEN
+    var width: f32 = 0.0
+    pen.miter = f32.to_bits(4.0)
+    pen.filled = stroke == null
+    if stroke != null {
+        width = stroke.width
+        pen.miter = f32.to_bits(stroke.miter)
+        pen.cap = stroke.cap
+        pen.join = stroke.join
+    }
+    if font.synthetic_bold {
+        width += bold_width(size)
+    }
+    if width <= 0.0 {
+        return NO_PEN
+    }
+    pen.width = f32.to_bits(width)
+    pen.high = f32.to_bits(high)
+    return pen
+}
+
+// What a letter covers in px, of its outline and what is left to do to that. As in Skia the line is
+// drawn in the space of the text, into which the outline is brought back.
+fn (pen: GlyphPen).drawn(outline: raster::Path, m: raster::Matrix) raster::Path {
+    let bare: raster::Path = outline.mapped(m)
+    if pen.width == 0 {
+        return bare
+    }
+    let high: f32 = f32.from_bits(pen.high)
+    // Its steps are whole again when they are cut anew.
+    let all: raster::Matrix = relaxed(
+        raster::Matrix{
+            a: m.a * high,
+            b: m.b * high,
+            c: m.c * high,
+            d: m.d * high,
+            e: 0.0,
+            f: 0.0,
+        },
+    )
+    let back: ?raster::Matrix = all.inverse()
+    if back == null {
+        return raster::Path.new()
+    }
+    let letter: raster::Path = bare.mapped(back)
+    let stroke = raster::Stroke{
+        width: f32.from_bits(pen.width),
+        cap: pen.cap,
+        join: pen.join,
+        miter: f32.from_bits(pen.miter),
+        ..
+    }
+    var out: raster::Path = letter.stroked(stroke, 1.0)
+    if pen.filled {
+        out->add_wound(letter)
+    }
+    return out.mapped(all)
+}
+
+// The height of the box around a letter's points, drawn at a size: Skia's guess at the heights a
+// font doesn't state.
+fn (f: mut FontSystem)->letter_height(id: u32, letter: u32, size: f32) ?f32 {
+    let face: usize = usize(f.fonts[usize(id)].face)
+    let glyph: u32 = f.faces[face].face->glyph(letter)
+    if glyph == 0 || f.faces[face].face.only_bitmaps {
+        return null
+    }
+    let hinting: Hinting = f.drawn_style(id, size).hinting
+    f.glyph_cache.points->clear()
+    f->glyph_path(id, glyph, size, hinting, autofit::Mode.Light)
+    if f.glyph_cache.points.y.len() == 0 {
+        return null
+    }
+    var top: i32 = f.glyph_cache.points.y[0]
+    var bottom: i32 = top
+    for y in f.glyph_cache.points.y {
+        top = math::max(top, y)
+        bottom = math::min(bottom, y)
+    }
+    return f32(top - bottom) / 64.0
+}
+
+// The mask of a glyph as a number in `glyph_cache.masks`.
+fn (f: mut FontSystem)->glyph_mask(key: GlyphKey) usize {
+    let known: ?u32 = f.glyph_cache.places.get(key)
+    if known != null {
+        return usize(known)
+    }
+    if f.glyph_cache.masks.len() >= MOST_MASKS {
+        f.glyph_cache.masks->clear()
+        f.glyph_cache.places->clear()
+    }
+    let m = raster::Matrix{
+        a: f32.from_bits(key.a),
+        b: f32.from_bits(key.b),
+        c: f32.from_bits(key.c),
+        d: f32.from_bits(key.d),
+        e: f32(key.part_x) / 4.0,
+        f: f32(key.part_y) / 4.0,
+    }
+    // Letters that stand, lie or are mirrored are fitted to px as they stand, and turned after it;
+    // all others aren't fitted.
+    let hinting: Hinting
+    let along: bool = (m.b == 0.0 && m.c == 0.0) || (m.a == 0.0 && m.d == 0.0)
+    if along && !key.unfitted {
+        hinting = f.fonts[usize(key.font)].style.hinting
+    } else {
+        hinting = Hinting.None
+    }
+    let size: f32 = f32.from_bits(key.size)
+    if f.has_pictures(key.font) {
+        var picture: GlyphMask = f.picture_mask(key, m)
+        if key.soft != 0 {
+            picture = picture.softened(f32.from_bits(key.soft))
+        }
+        return f->keep_mask(key, own picture)
+    }
+    // FreeType moves stems sideways too when a glyph is to be gray.
+    let mode: autofit::Mode
+    if key.kind == MaskKind.Lcd {
+        mode = autofit::Mode.Light
+    } else {
+        mode = autofit::Mode.Normal
+    }
+    let outline: raster::Path = f->glyph_path(key.font, key.glyph, size, hinting, mode)
+    let path: raster::Path = key.pen.drawn(outline, m)
+    let mask: GlyphMask
+    let green: usize = usize((key.tone >> 3) & 7) * 256
+    if key.soft != 0 {
+        mask = soft_mask(mut f.glyph_cache.filler, path, f32.from_bits(key.soft), key.kind)
+    } else if key.kind == MaskKind.Lcd {
+        mask = lcd_mask(mut f.glyph_cache.filler, path, f.glyph_cache.contrast, key.tone)
+    } else {
+        mask = gray_mask(
+            mut f.glyph_cache.filler,
+            path,
+            f.glyph_cache.contrast[green..<(green + 256)],
+        )
+    }
+    return f->keep_mask(key, own mask)
+}
+
+fn (f: mut FontSystem)->keep_mask(key: GlyphKey, mask: own GlyphMask) usize {
+    f.glyph_cache.masks->push(own mask)
+    let id: usize = f.glyph_cache.masks.len() - 1
+    f.glyph_cache.places->put(key, u32(id))
+    return id
+}
+
+// Paints a run of glyphs with its pen at (x, y), y being the baseline. `lcd` allows the colours of
+// subpixels: Chromium uses them only on opaque ground that isn't a layer of its own.
+pub fn (p: mut Painter)->draw_glyphs(
+    fonts: mut FontSystem,
+    run: GlyphRun,
+    x: f32,
+    y: f32,
+    paint: Paint,
+    lcd: bool,
+) {
+    p->lay_glyphs(mut fonts, run, x, y, paint, lcd, false, 0.0, null)
+}
+
+// The outlines of the glyphs `draw_glyphs` fills, drawn with a pen. Emoji stay pictures.
+pub fn (p: mut Painter)->draw_stroked_glyphs(
+    fonts: mut FontSystem,
+    run: GlyphRun,
+    x: f32,
+    y: f32,
+    stroke: raster::Stroke,
+    paint: Paint,
+    lcd: bool,
+) {
+    if stroke.dashes.len() > 0 {
+        p->stroke_path(fonts->run_path(run, x, y), stroke, paint)
+    } else if stroke.width > 0.0 {
+        p->lay_glyphs(mut fonts, run, x, y, paint, lcd, false, 0.0, stroke)
+    }
+}
+
+// Glyphs of `text-shadow`: each is blurred on its own, by a gaussian of `sigma` in the px of the
+// text, and laid over the ones before it. Emoji become silhouettes in the colour of `paint`, also
+// with a sigma of 0. `lcd` is what `draw_glyphs` would get for the text itself.
+pub fn (p: mut Painter)->draw_blurred_glyphs(
+    fonts: mut FontSystem,
+    run: GlyphRun,
+    x: f32,
+    y: f32,
+    sigma: f32,
+    paint: Paint,
+    lcd: bool,
+) {
+    let soft: f32 = math::min(sigma * mean_scale(p.state.matrix), LARGEST_SOFT)
+    p->lay_glyphs(mut fonts, run, x, y, paint, lcd, true, soft, null)
+}
+
+// Skia keeps the matrix of letters in steps of 1/1024, so that those that are nearly alike are made
+// once.
+fn relaxed(m: raster::Matrix) raster::Matrix {
+    return raster::Matrix{
+        a: math::floor(m.a * 1024.0 + 0.5) / 1024.0,
+        b: math::floor(m.b * 1024.0 + 0.5) / 1024.0,
+        c: math::floor(m.c * 1024.0 + 0.5) / 1024.0,
+        d: math::floor(m.d * 1024.0 + 0.5) / 1024.0,
+        e: m.e,
+        f: m.f,
+    }
+}
+
+// Where a glyph goes when the pen has come this far.
+fn (run: GlyphRun).place_of(g: Glyph, pen: f32) raster::Point {
+    if run.upright {
+        return raster::Point{ x: g.x, y: pen + g.y }
+    }
+    return raster::Point{ x: pen + g.x, y: g.y }
+}
+
+// The outlines of a run with its pen at (x, y), where `draw_glyphs` would put its masks: for
+// strokes, for clips and for where underlines are broken.
+pub fn (f: mut FontSystem)->run_path(run: GlyphRun, x: f32, y: f32) raster::Path {
+    var out = raster::Path.new()
+    let style: RenderStyle = f.drawn_style(run.font, run.size)
+    let hinting: Hinting
+    if run.size > LARGEST_MASK {
+        hinting = Hinting.None
+    } else {
+        hinting = style.hinting
+    }
+    var pen: f32 = 0.0
+    for g in run.glyphs {
+        var at: raster::Point = run.place_of(g, pen)
+        at = raster::Point{ x: x + at.x, y: y + at.y }
+        pen += g.advance
+        if run.size <= LARGEST_MASK {
+            if style.subpixel {
+                at.x = math::floor((at.x + 0.125) * 4.0) / 4.0
+            } else {
+                at.x = math::floor(at.x + 0.5)
+            }
+            at.y = math::floor(at.y + 0.5)
+        }
+        let outline: raster::Path = f->glyph_path(
+            run.font,
+            g.id,
+            run.size,
+            hinting,
+            autofit::Mode.Light,
+        )
+        let drawn: raster::Path = (
+            f.fonts[usize(run.font)]
+            .pen(null, run.size, 1.0)
+            .drawn(outline, raster::IDENTITY)
+        )
+        out->add_path(drawn, raster::Matrix{ a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: at.x, f: at.y })
+    }
+    return out
+}
+
+// The box around the glyphs of a run with its pen at 0, y down, as `measureText` tells it: that of
+// each glyph in whole px, moved to where the glyph is.
+pub fn (f: mut FontSystem)->ink_box(run: GlyphRun) raster::Rect {
+    var out = raster::Rect{ left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 }
+    var pen: f32 = 0.0
+    for g in run.glyphs {
+        let box: raster::Rect = f->glyph_box(run.font, g.id, run.size)
+        let at: raster::Point = run.place_of(g, pen)
+        let here = raster::Rect{
+            left: box.left + at.x,
+            top: box.top + at.y,
+            right: box.right + at.x,
+            bottom: box.bottom + at.y,
+        }
+        pen += g.advance
+        if out.right <= out.left || out.bottom <= out.top {
+            out = here
+        } else if box.right > box.left && box.bottom > box.top {
+            out.left = math::min(out.left, here.left)
+            out.top = math::min(out.top, here.top)
+            out.right = math::max(out.right, here.right)
+            out.bottom = math::max(out.bottom, here.bottom)
+        }
+    }
+    return out
+}
+
+fn (f: mut FontSystem)->glyph_box(font: u32, glyph: u32, size: f32) raster::Rect {
+    let key = AdvanceKey{ font: font, glyph: glyph, size: f32.to_bits(size) }
+    let known: ?raster::Rect = f.glyph_cache.boxes.get(key)
+    if known != null {
+        return known
+    }
+    if f.has_pictures(font) {
+        let whole: raster::Matrix = raster::Matrix.scaling(1.0, 1.0)
+        let picture: ?PictureGlyph = f.picture_glyph(font, glyph, size, whole)
+        if picture == null {
+            return raster::Rect{ left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 }
+        }
+        return picture.box
+    }
+    let hinting: Hinting = f.fonts[usize(font)].style.hinting_at(size)
+    let outline: raster::Path = f->glyph_path(font, glyph, size, hinting, autofit::Mode.Light)
+    let box: raster::Rect = (
+        f.fonts[usize(font)]
+        .pen(null, size, 1.0)
+        .drawn(outline, raster::IDENTITY)
+        .bounds()
+    )
+    let out = raster::Rect{
+        left: math::floor(box.left),
+        top: math::floor(box.top),
+        right: math::ceil(box.right),
+        bottom: math::ceil(box.bottom),
+    }
+    f.glyph_cache.boxes->put(key, out)
+    return out
+}
+
+fn (p: mut Painter)->lay_glyphs(
+    fonts: mut FontSystem,
+    run: GlyphRun,
+    x: f32,
+    y: f32,
+    paint: Paint,
+    lcd: bool,
+    shadow: bool,
+    soft: f32,
+    stroke: ?raster::Stroke,
+) {
+    // Counted from the start of the run, which is added once: a sum that begins far to the right
+    // loses more with each glyph, and glyphs that lie between two places go to the other one.
+    var pen: f32 = 0.0
+    let m: raster::Matrix = p.state.matrix
+    // Letters are made for the matrix, places are not cut like it.
+    let near: raster::Matrix = relaxed(m)
+    let style: RenderStyle = fonts.drawn_style(run.font, run.size)
+    let size: f32 = run.size
+    let pictures: bool = fonts.has_pictures(run.font)
+    // Outlines are made as high as they get, and what is left of the matrix is done to them.
+    // Pictures take all of it at once, unless they only grow.
+    let high: f32
+    if near.b == 0.0 && near.c == 0.0 && (!pictures || (near.a == near.d && near.a > 0.0)) {
+        high = math::abs(near.d)
+    } else if near.a == 0.0 && near.d == 0.0 && !pictures {
+        high = math::abs(near.c)
+    } else {
+        high = 1.0
+    }
+    if !(high > 0.0 && size > 0.0) {
+        return
+    }
+    // By Skia's way of dividing, which can be a bit short of 1: that decides where ends of lines go
+    // that lie between two places.
+    let part: f32 = 1.0 / (size * high)
+    var rest: raster::Matrix = near
+    if near.b == 0.0 && near.c == 0.0 && near.d == high {
+        rest.a = near.a / high
+        rest.d = 1.0
+    } else if high != 1.0 || near.a == 0.0 || near.b == 0.0 {
+        rest = raster::Matrix{
+            a: near.a * size * part,
+            b: near.b * size * part,
+            c: near.c * size * part,
+            d: near.d * size * part,
+            e: 0.0,
+            f: 0.0,
+        }
+    }
+    var key = GlyphKey{
+        font: run.font,
+        glyph: 0,
+        size: f32.to_bits(size * high),
+        a: f32.to_bits(rest.a),
+        b: f32.to_bits(rest.b),
+        c: f32.to_bits(rest.c),
+        d: f32.to_bits(rest.d),
+        part_x: 0,
+        part_y: 0,
+        kind: MaskKind.Gray,
+        tone: 0,
+        unfitted: style.hinting == Hinting.None,
+        soft: f32.to_bits(soft),
+        pen: fonts.fonts[usize(run.font)].pen(stroke, size, high),
+    }
+    let real_size: f32 = size * math::max(matrix_scales(m).x, matrix_scales(m).y)
+    let brush: Brush = p.brush(paint)
+    let fringes: bool = (
+        brush.blend == Blend.SourceOver && (brush.is_plain() || brush.shader != null)
+    )
+    // Skia measures the area of an em, which is below 0 for mirrored text: that is never too large.
+    let area: f32 = (near.a * near.d - near.b * near.c) * size * size
+    let colorful: bool = lcd && fringes && style.lcd && area <= LARGEST_LCD * LARGEST_LCD
+    if colorful {
+        key.kind = MaskKind.Lcd
+    }
+    // For the contrast Skia takes gradients for the mean of their stops, and pictures for a middle
+    // gray.
+    let ground: Color
+    let shader: ?Shader = brush.shader
+    if shader != null {
+        ground = shader.mean
+    } else if brush.is_plain() {
+        ground = paint.color
+    } else {
+        ground = Color{ r: 127.0 / 255.0, g: 128.0 / 255.0, b: 127.0 / 255.0, a: 1.0 }
+    }
+    if pictures {
+        if shadow {
+            key.kind = MaskKind.Gray
+        } else {
+            key.kind = MaskKind.Color
+        }
+    } else if soft == 0.0 {
+        key.tone = ground.tone(colorful)
+    }
+    if brush.is_blank() || real_size <= 0.0 {
+        return
+    }
+    var from: raster::Matrix = m
+    from.e += m.a * x + m.c * y
+    from.f += m.b * x + m.d * y
+    for g in run.glyphs {
+        let at: raster::Point = from.apply(run.place_of(g, pen))
+        pen += g.advance
+        if !(math::abs(at.x) < 1.0e6 && math::abs(at.y) < 1.0e6) {
+            continue
+        }
+        if real_size > LARGEST_MASK && !pictures {
+            let outline: raster::Path = fonts->glyph_path(
+                run.font,
+                g.id,
+                size,
+                Hinting.None,
+                autofit::Mode.Light,
+            )
+            var placed: raster::Matrix = m
+            placed.e = at.x
+            placed.f = at.y
+            let pen_here: GlyphPen = fonts.fonts[usize(run.font)].pen(stroke, size, 1.0)
+            let drawn: raster::Path = pen_here.drawn(outline, raster::IDENTITY)
+            if soft > 0.0 {
+                p.path->clear()
+                p.path->add_path(drawn, placed)
+                p->fill_soft_shape(raster::FillRule.NonZero, soft, paint)
+            } else {
+                p->fill_shape(drawn, placed, raster::FillRule.NonZero, paint)
+            }
+            continue
+        }
+        // A baseline along the rows or columns of px keeps to one of them.
+        let from_x: f32
+        var from_y: f32 = at.y + 0.5
+        if style.subpixel && (near.b == 0.0 || near.a != 0.0) {
+            from_x = at.x + 0.125
+            key.part_x = u8((from_x - math::floor(from_x)) * 4.0)
+        } else {
+            from_x = at.x + 0.5
+        }
+        if style.subpixel && near.b != 0.0 {
+            from_y = at.y + 0.125
+            key.part_y = u8((from_y - math::floor(from_y)) * 4.0)
+        }
+        key.glyph = g.id
+        let id: usize = fonts->glyph_mask(key)
+        p->lay_mask(
+            fonts.glyph_cache.masks[id],
+            i32(math::floor(from_x)),
+            i32(math::floor(from_y)),
+            brush,
+            paint,
+        )
+    }
+}
+
+fn (p: mut Painter)->lay_mask(mask: GlyphMask, x: i32, y: i32, brush: Brush, paint: Paint) {
+    let box = raster::Region{
+        left: x + mask.left,
+        top: y + mask.top,
+        right: x + mask.left + i32(mask.width),
+        bottom: y + mask.top + i32(mask.height),
+    }
+    let region: raster::Region = box.intersect(p.state.region)
+    if region.is_empty() {
+        return
+    }
+    let count: usize = usize(region.right - region.left)
+    var threads = Threads.new()
+    let plain: bool = brush.is_plain() && brush.blend == Blend.SourceOver
+    let color = Color{ r: paint.color.r, g: paint.color.g, b: paint.color.b, a: 1.0 }
+    var whole: bool = p.state.mask == 0
+    if !whole && mask.kind == MaskKind.Color && region == box {
+        let parts: List<TilePart> = p.tiles.parts(box, p.state.region, p.corner)
+        whole = parts.len() == 1 && p.is_unclipped(box, parts[0])
+    }
+    for row in region.top..<region.bottom {
+        let to: usize = p.place(region.left, row)
+        let from: usize = usize(row - box.top) * usize(mask.width) + usize(region.left - box.left)
+        if mask.kind == MaskKind.Lcd {
+            if p.state.mask == 0 {
+                copy_pixels(mut p.inks[0..<count], mask.pixels[from..<(from + count)])
+            } else {
+                clip_lcd(
+                    mut p.inks[0..<count],
+                    mask.pixels[from..<(from + count)],
+                    p.masks[usize(p.state.mask) - 1].row(row, region.left, count),
+                )
+            }
+            let shares: []u32 = p.inks[0..<count]
+            let under: mut []u32 = mut p.target.pixels[to..<(to + count)]
+            let shader: ?Shader = brush.shader
+            if shader != null {
+                shader.cover_lcd(region.left, row, mut under, shares)
+            } else {
+                stain_lcd(mut under, color.premultiplied(), unit_byte(paint.color.a) + 1, shares)
+            }
+            continue
+        }
+        if mask.kind == MaskKind.Color {
+            let inks: []u32 = mask.pixels[from..<(from + count)]
+            let fade: u32 = unit_byte(paint.color.a)
+            if !whole {
+                let clip: []u8 = p.masks[usize(p.state.mask) - 1].row(row, region.left, count)
+                join_shaded(mut p.target.pixels[to..<(to + count)], inks, clip, fade, paint.blend)
+            } else {
+                join_whole(mut p.target.pixels[to..<(to + count)], inks, fade, paint.blend)
+            }
+            continue
+        }
+        copy_bytes(mut p.shade[0..<count], mask.gray[from..<(from + count)])
+        if p.state.mask != 0 {
+            multiply_coverage(
+                mut p.shade[0..<count],
+                p.masks[usize(p.state.mask) - 1].row(row, region.left, count),
+            )
+        }
+        if plain {
+            stain_gray(mut p.target.pixels[to..<(to + count)], brush.ink, p.shade[0..<count])
+        } else {
+            brush.lay(
+                mut p.target.pixels[to..<(to + count)],
+                region.left,
+                row,
+                p.shade[0..<count],
+                mut p.inks[0..<count],
+                p.images,
+                Surface.new(0, 0),
+                mut threads,
+            )
+        }
+    }
+}
+
+fn clip_lcd(out: mut []u32, mask: []u32, clip: []u8) {
+    for i in 0..<out.len() {
+        out[i] = fade_pixel(mask[i], u32(clip[i]))
+    }
+}

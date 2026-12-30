@@ -1,0 +1,397 @@
+// The two sweeps of `Filler`, a row at a time.
+
+import std::math
+
+// Edges of convex paths go through sixteenths of a px.
+const SIXTEENTH: i64 = 4096
+
+// Fills the row of a path with one left and one right edge at any height.
+fn (f: mut Filler)->convex_row(y: i64, bottom: i64) {
+    let end: i64 = (y + 1) << 16
+    f->clear_row()
+    for f.y < end && !f.ended {
+        if f.y >= f.piece_end && !f->next_piece(bottom) {
+            f.ended = true
+            break
+        }
+        let to: i64 = math::min(f.piece_end, end)
+        if f.upright {
+            f->upright_part(to)
+        } else {
+            f->sloped_part(to)
+        }
+        f.y = to
+        if to >= f.piece_end {
+            f.left.x = f.piece_left
+            f.right.x = f.piece_right
+            if !f.upright {
+                f.left.x -= SIXTEENTH / 2
+                f.right.x -= SIXTEENTH / 2
+            }
+            f.left.y = to
+            f.right.y = to
+        }
+    }
+    f->snap_row()
+}
+
+fn (f: Filler).next_start() i64 {
+    if f.next_edge < f.edges.len() {
+        return f.edges[f.next_edge].upper_y
+    }
+    return FAR << 16
+}
+
+// Finds the pair of edges below `f.y` and how far down they can be followed together.
+fn (f: mut Filler)->next_piece(bottom: i64) bool {
+    for f.left.lower_y <= f.y {
+        if !f.left->next_line() {
+            if f.next_start() >= bottom {
+                return false
+            }
+            f.left = f.edges[f.next_edge]
+            f.next_edge += 1
+        }
+    }
+    for f.right.lower_y <= f.y {
+        if !f.right->next_line() {
+            if f.next_start() >= bottom {
+                return false
+            }
+            f.right = f.edges[f.next_edge]
+            f.next_edge += 1
+        }
+    }
+    f.left->go_to(f.y)
+    f.right->go_to(f.y)
+    if f.left.x > f.right.x || (f.left.x == f.right.x && f.left.dx > f.right.dx) {
+        let left: Edge = f.left
+        f.left = f.right
+        f.right = left
+    }
+    var end: i64 = math::min(f.left.lower_y, f.right.lower_y)
+    if f.goes_smoothly(bottom) {
+        end = round_up(end)
+    }
+    f.piece_end = math::min(end, bottom)
+    f.piece_left = math::max(f.left.x, 0)
+    f.piece_right = math::min(f.right.x, i64(f.row.len()) << 16)
+    f.upright = f.left.dx == 0 && f.right.dx == 0
+    if !f.upright {
+        f.piece_left += SIXTEENTH / 2
+        f.piece_right += SIXTEENTH / 2
+    }
+    return true
+}
+
+// Whether both sides go on without a corner, so that the end of the shorter one may be moved to a
+// whole row.
+fn (f: Filler).goes_smoothly(bottom: i64) bool {
+    if f.next_start() >= bottom {
+        return false
+    }
+    let next: Edge = f.edges[f.next_edge]
+    if f.left.lower_y + ONE < f.right.lower_y {
+        return f.left.bends_gently(next)
+    }
+    if f.left.lower_y > f.right.lower_y + ONE {
+        return f.right.bends_gently(next)
+    }
+    if f.next_edge + 1 >= f.edges.len() || f.edges[f.next_edge + 1].upper_y >= bottom {
+        return false
+    }
+    let after: Edge = f.edges[f.next_edge + 1]
+    if after.upper_x < next.upper_x {
+        return f.left.bends_gently(after) && f.right.bends_gently(next)
+    }
+    return f.left.bends_gently(next) && f.right.bends_gently(after)
+}
+
+fn (f: mut Filler)->sloped_part(to: i64) {
+    let height: i64 = to - f.y
+    var left: i64 = f.piece_left + times(f.left.dx, height)
+    var right: i64 = f.piece_right + times(f.right.dx, height)
+    if to >= f.piece_end {
+        left = math::max(left, SIXTEENTH / 2)
+        right = math::min(right, (i64(f.row.len()) << 16) + SIXTEENTH / 2)
+    }
+    let mask: i64 = ~(SIXTEENTH - 1)
+    let full: i64 = alpha_of(height)
+    if full != 255 {
+        f.in_parts = true
+    }
+    f->trapezoid(
+        f.piece_left & mask,
+        f.piece_right & mask,
+        left & mask,
+        right & mask,
+        f.left.dy,
+        f.right.dy,
+        full,
+    )
+    f.piece_left = left
+    f.piece_right = right
+}
+
+fn (f: mut Filler)->upright_part(to: i64) {
+    let height: i64 = to - f.y
+    if height != ONE {
+        f.in_parts = true
+    }
+    let first: i64 = whole_above(f.piece_left)
+    let last: i64 = whole_of(f.piece_right)
+    f.from = math::min(f.from, whole_of(f.piece_left))
+    f.to = math::max(f.to, whole_above(f.piece_right))
+    if last < first {
+        let width: i64 = f.piece_right - f.piece_left
+        if width > 0 {
+            add_alpha(mut f.row, first - 1, alpha_of(times(height, width)))
+        }
+        return
+    }
+    let before: i64 = (first << 16) - f.piece_left
+    let after: i64 = f.piece_right - (last << 16)
+    if before > 0 {
+        add_alpha(mut f.row, first - 1, alpha_of(times(height, before)))
+    }
+    f->cover(first, last, alpha_of(height))
+    if after > 0 {
+        add_alpha(mut f.row, last, alpha_of(times(height, after)))
+    }
+}
+
+fn (f: Filler).inside(winding: i32) bool {
+    if f.rule == FillRule.NonZero {
+        return winding != 0
+    }
+    return (winding & 1) != 0
+}
+
+// Notes that something happens at `at`, below `y`.
+fn (f: mut Filler)->expect_at(at: i64, y: i64) {
+    if at > y && at < f.next_y {
+        f.next_y = at
+    }
+}
+
+fn (f: mut Filler)->start_sweep(y: i64) {
+    f.y = y
+    f.next_y = FAR << 16
+    f->enter_edges(y, true)
+    f->skip_empty()
+}
+
+// Takes in the edges that begin at `y` or above. As in Skia, crossings among those a path starts
+// with go unnoticed.
+fn (f: mut Filler)->enter_edges(y: i64, first_ones: bool) {
+    // If the first of them lies beyond all others they follow in their order; if not, each looks
+    // for its place from the one before it on.
+    var in_order: bool = first_ones
+    var place: ?usize = null
+    for f.next_start() <= y {
+        var e: Edge = f.edges[f.next_edge]
+        f.next_edge += 1
+        var alive: bool = true
+        for alive && e.lower_y <= y {
+            alive = e->next_line()
+        }
+        if !alive {
+            continue
+        }
+        if e.upper_y > y {
+            // Its lines so far lie above the region.
+            f->enter_later(e)
+            continue
+        }
+        e->go_to(y)
+        var at: usize = f.active.len()
+        if place != null {
+            if !in_order {
+                at = place + 1
+                for at < f.active.len() && f.active[at].x < e.x {
+                    at += 1
+                }
+            }
+        } else if !in_order {
+            for at > 0 && f.active[at - 1].x > e.x {
+                at -= 1
+            }
+            in_order = at == f.active.len() && (at > 0 || e.x >= 0)
+        }
+        place = at
+        f.active->insert_at(at, e)
+        if !first_ones {
+            f->look_for_crossing(at, y)
+            if !in_order {
+                f->look_ahead(at, y)
+            }
+        }
+        f->expect_at(e.lower_y, y)
+    }
+    f->expect_at(f.next_start(), y)
+}
+
+fn (f: mut Filler)->enter_later(e: Edge) {
+    var at: usize = f.next_edge
+    for at < f.edges.len() && f.edges[at] < e {
+        at += 1
+    }
+    f.edges->insert_at(at, e)
+}
+
+// Where neighbours trade places before the next whole row, the sweep goes by quarters.
+fn (f: mut Filler)->look_for_crossing(at: usize, y: i64) {
+    if at == 0 || at >= f.active.len() {
+        return
+    }
+    if f.active[at - 1].x + f.active[at - 1].dx > f.active[at].x + f.active[at].dx {
+        f.next_y = y + QUARTER_PX
+    }
+}
+
+// The same for the edge at `at` and the one after it. Behind the last that is the one to come in
+// next, however far down it begins: in Skia they are one list.
+fn (f: mut Filler)->look_ahead(at: usize, y: i64) {
+    if at + 1 < f.active.len() {
+        f->look_for_crossing(at + 1, y)
+        return
+    }
+    if f.next_edge < f.edges.len() {
+        let next: Edge = f.edges[f.next_edge]
+        if f.active[at].x + f.active[at].dx > next.x + next.dx {
+            f.next_y = y + QUARTER_PX
+        }
+    }
+}
+
+fn (f: mut Filler)->skip_empty() {
+    if f.active.len() > 0 {
+        return
+    }
+    if f.next_edge >= f.edges.len() {
+        f.ended = true
+        return
+    }
+    f.y = math::max(f.y, f.next_start())
+    f.next_y = FAR << 16
+    f->enter_edges(f.y, false)
+}
+
+// Fills the row of any path.
+fn (f: mut Filler)->sweep_row(y: i64, bottom: i64) {
+    let end: i64 = math::min((y + 1) << 16, bottom)
+    f->clear_row()
+    for f.y < end && !f.ended {
+        f->sweep_band(math::min(f.next_y, (y + 1) << 16))
+        f->skip_empty()
+    }
+    f->snap_row()
+}
+
+// One step down, no further than `limit`: a quarter, a half or a whole row.
+fn (f: mut Filler)->sweep_band(limit: i64) {
+    var to: i64 = limit
+    let shift: i64
+    if ((to - f.y) & (ONE >> 2)) != 0 {
+        shift = 2
+        to = f.y + (ONE >> 2)
+    } else if ((to - f.y) & (ONE >> 1)) != 0 {
+        shift = 1
+        to = f.y + (ONE >> 1)
+    } else {
+        shift = 0
+    }
+    let full: i64 = alpha_of(to - f.y)
+    if full != 255 {
+        f.in_parts = true
+    }
+    let width: i64 = i64(f.row.len()) << 16
+    f.next_y = FAR << 16
+    var winding: i32 = 0
+    var inside: bool = false
+    var left: i64 = 0
+    var next_left: i64 = 0
+    var left_dy: i64 = FAR
+    // Where the left edge has got to, inside the region or not, and the px the last piece reached.
+    var left_now: i64 = 0
+    var reached: i64 = 0
+    // Whether an edge that goes on comes close to the left one from before.
+    var beside: bool = false
+    var kept: usize = 0
+    for i in 0..<f.active.len() {
+        var e: Edge = f.active[i]
+        winding += e.winding
+        let was_inside: bool = inside
+        inside = f.inside(winding)
+        let x: i64 = e.x
+        e.y = to
+        e.x += e.dx >> shift
+        if inside && !was_inside {
+            left = math::max(x, 0)
+            left_dy = e.dy
+        } else if was_inside && !inside {
+            let close: bool = (
+                reached > whole_of(left)
+                || reached > whole_of(left_now)
+                || (
+                    i + 1 < f.active.len()
+                    && e.x + ONE >= f.active[i + 1].x - magnitude(f.active[i + 1].dx)
+                )
+            )
+            reached = whole_above(math::max(math::min(x, width), e.x))
+            let piece = Piece{
+                ul: left,
+                ur: math::min(x, width),
+                ll: next_left,
+                lr: math::min(e.x, width),
+                left_dy: left_dy,
+                right_dy: e.dy,
+            }
+            f->place(piece, full, close)
+        }
+        var alive: bool = true
+        for alive && e.lower_y <= to {
+            if e.course != Course.Line && e.left > 0 {
+                e->pin()
+            }
+            alive = e->next_line()
+        }
+        if inside && !was_inside {
+            // As in Skia, the lines a cubic skips for being flat count here, though not at a right
+            // edge.
+            next_left = math::max(e.x, 0)
+            left_now = e.x
+            beside = kept > 0 && f.active[kept - 1].x + ONE >= e.x - magnitude(e.dx)
+        }
+        if !alive {
+            continue
+        }
+        f->expect_at(e.lower_y, to)
+        // Back into order.
+        var at: usize = kept
+        for at > 0 && f.active[at - 1].x > e.x {
+            f.active[at] = f.active[at - 1]
+            at -= 1
+        }
+        f.active[at] = e
+        kept += 1
+        if !f.crowded && at > 0 && f.active[at - 1].x + f.active[at - 1].dx > e.x + e.dx {
+            f.next_y = to + QUARTER_PX
+        }
+    }
+    if inside {
+        let piece = Piece{
+            ul: left,
+            ur: width,
+            ll: next_left,
+            lr: width,
+            left_dy: left_dy,
+            right_dy: FAR,
+        }
+        f->place(piece, full, beside)
+    }
+    f->draw_later()
+    f.active->keep_first(kept)
+    f.y = to
+    f->enter_edges(to, false)
+}

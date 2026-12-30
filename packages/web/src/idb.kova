@@ -1,0 +1,562 @@
+import jsvm
+
+// IndexedDB: `indexedDB`, calls of `open` and `deleteDatabase` with their events, and
+// `IDBDatabase`. The data is in `shared.vault`.
+
+pub struct IdbState {
+    pub ranges: Slab<VaultRange>,
+    // `IDBRecord`s.
+    pub found: Slab<FoundRecord>,
+    pub bases: Slab<BaseState>,
+    pub requests: Slab<IdbRequest>,
+    pub transactions: Slab<IdbTransaction>,
+    pub stores: Slab<StoreState>,
+    pub indexes: Slab<IndexState>,
+    pub cursors: Slab<CursorState>,
+    // Requests of `open` and `deleteDatabase` that aren't through.
+    pub opening: List<u32>,
+    // Transactions that are active because the script that made them still runs.
+    pub fresh: List<u32>,
+    // What others in the context want of this document.
+    pub words: List<VaultWord>,
+    // Whose event is on its way, and whether a listener threw.
+    pub telling: Target,
+    pub threw: bool,
+}
+
+pub fn IdbState.new() IdbState {
+    return IdbState{
+        ranges: Slab<VaultRange>.new(),
+        found: Slab<FoundRecord>.new(),
+        bases: Slab<BaseState>.new(),
+        requests: Slab<IdbRequest>.new(),
+        transactions: Slab<IdbTransaction>.new(),
+        stores: Slab<StoreState>.new(),
+        indexes: Slab<IndexState>.new(),
+        cursors: Slab<CursorState>.new(),
+        opening: List<u32>.new(),
+        fresh: List<u32>.new(),
+        words: List<VaultWord>.new(),
+        telling: NO_TARGET,
+        threw: false,
+    }
+}
+
+// An `IDBDatabase`: a connection.
+pub struct BaseState {
+    // Its numbers in the vault.
+    pub base: u32,
+    pub connection: u32,
+    pub name: String,
+    pub version: u64,
+    // Its stores, sorted.
+    pub names: List<String> = List<String>.new(),
+    pub closing: bool = false,
+    // The transaction that changes its version, 0 for none.
+    pub upgrade: u32 = 0,
+}
+
+const NO_UPGRADE: String = "The database is not running a version change transaction."
+
+pub const STEP_VAULT_WORD: u32 = 2018
+
+pub const STEP_BASES: u32 = 2019
+
+// ---- what documents tell each other -----------------------------------------------------------------------------------------------------
+
+// Sends off what the vault left to do.
+fn (p: mut Page)->send_notes() {
+    if p.shared.vault.notes.len() == 0 {
+        return
+    }
+    let number: u32 = p->page_number()
+    for note in p.shared.vault->take_notes() {
+        if note.to == number {
+            p->take_vault_word(note.word)
+        } else {
+            p.shared.mail->push(Letter.Vault{ to: note.to, word: note.word })
+        }
+    }
+}
+
+fn (p: mut Page)->take_vault_word(word: VaultWord) {
+    p.data.idb.words->push(word)
+    p->post(STEP_VAULT_WORD, 0, 0, jsvm::UNDEFINED)
+}
+
+fn (p: mut Page)->hear_vault(vm: mut jsvm::Vm) {
+    let word: ?VaultWord = p.data.idb.words->pop_first()
+    if word == null {
+        return
+    }
+    match word {
+        VaultWord.Job => p->run_job(mut vm, word.job)
+        VaultWord.Blocked => p->tell_blocked(mut vm, word.job)
+        VaultWord.Start => p->start_transaction(word.transaction)
+        VaultWord.Change => p->hear_change(mut vm, word.connection, word.old, word.new)
+    }
+    p->send_notes()
+}
+
+fn (p: mut Page)->hear_change(vm: mut jsvm::Vm, connection: u32, old: u64, new: ?u64) {
+    let handle: u32 = p.base_with(connection)
+    if handle == 0 {
+        return
+    }
+    let base: u32 = p.data.idb.bases.at(handle).base
+    if !p.data.idb.bases.at(handle).closing {
+        let target = Target{ class: CLASS_IDB_DATABASE, handle: handle }
+        p->fire_version_change(mut vm, target, "versionchange", old, new)
+    }
+    p.shared.vault->heard(base)
+}
+
+// The handle of a connection by its number in the vault, 0 for none.
+fn (p: Page).base_with(connection: u32) u32 {
+    for handle in p.data.idb.bases.handles() {
+        if p.data.idb.bases.at(handle).connection == connection {
+            return handle
+        }
+    }
+    return 0
+}
+
+fn (p: mut Page)->fire_version_change(
+    vm: mut jsvm::Vm,
+    target: Target,
+    kind: String,
+    old: u64,
+    new: ?u64,
+) {
+    let name: u32 = p.dom.atoms->intern(kind)
+    if p.listeners.count(name) == 0 {
+        return
+    }
+    let event: u32 = p->make_event(CLASS_IDB_VERSION_CHANGE_EVENT, name, EVENT_PLAIN)
+    let state: mut EventState = mut p.dom_events->at(event)
+    state.trusted = true
+    state.number = f64(old)
+    if new == null {
+        state.flag = true
+    } else {
+        state.number2 = f64(new)
+    }
+    p->tell_idb(mut vm, event, target)
+}
+
+// ---- `indexedDB` ------------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->window_indexed_db(vm: mut jsvm::Vm) jsvm::Value {
+    return p->single(mut vm, CLASS_IDB_FACTORY)
+}
+
+pub fn (p: mut Page)->wrap_idb_factory(vm: mut jsvm::Vm, _: u32) jsvm::Value {
+    return p->single(mut vm, CLASS_IDB_FACTORY)
+}
+
+pub fn (p: mut Page)->idb_factory_open(
+    vm: mut jsvm::Vm,
+    name: String,
+    version: ?u64,
+    where: u32,
+) u32!jsvm::Thrown {
+    if version != null && version == 0 {
+        return p->fail_type(mut vm, where, "The version provided must not be 0.")
+    }
+    return try p->ask_vault(mut vm, name, version, false, where)
+}
+
+pub fn (p: mut Page)->idb_factory_delete_database(
+    vm: mut jsvm::Vm,
+    name: String,
+    where: u32,
+) u32!jsvm::Thrown {
+    return try p->ask_vault(mut vm, name, null, true, where)
+}
+
+fn (p: mut Page)->ask_vault(
+    vm: mut jsvm::Vm,
+    name: String,
+    version: ?u64,
+    deletes: bool,
+    where: u32,
+) u32!jsvm::Thrown {
+    if p.origin.is_opaque() {
+        return p->fail(
+            mut vm,
+            where,
+            "SecurityError",
+            "access to the Indexed Database API is denied in this context.",
+        )
+    }
+    let id: u32 = p.shared.vault->take_id()
+    let request: u32 = p->add_request(mut vm, CLASS_IDB_OPEN_DB_REQUEST, IdbRequest{ job: id, .. })
+    p.data.idb.opening->push(request)
+    let origin: String = p.origin.serialize()
+    let document: u32 = p->page_number()
+    p.shared.vault->ask(
+        origin,
+        name,
+        VaultJob{ id: id, document: document, version: version, deletes: deletes, .. },
+    )
+    p->send_notes()
+    return request
+}
+
+pub fn (p: mut Page)->idb_factory_databases(vm: mut jsvm::Vm, where: u32) jsvm::Value!jsvm::Thrown {
+    if p.origin.is_opaque() {
+        return p->fail(
+            mut vm,
+            where,
+            "SecurityError",
+            "Access to the IndexedDB API is denied in this context.",
+        )
+    }
+    let promise: jsvm::Value = vm->promise()
+    p->post(STEP_BASES, 0, 0, promise)
+    return promise
+}
+
+fn (p: mut Page)->list_bases(vm: mut jsvm::Vm, promise: jsvm::Value) {
+    let origin: String = p.origin.serialize()
+    let list: jsvm::Value = vm->array([])
+    var i: u32 = 0
+    var names = List<String>.new()
+    for it in p.shared.vault.databases {
+        if it.origin == origin && it.settled > 0 {
+            names->push(it.name.clone())
+        }
+    }
+    sort_names(mut names)
+    for name in names {
+        for it in p.shared.vault.databases {
+            if it.origin == origin && it.name == name {
+                let entry: jsvm::Value = vm->object()
+                vm->define(entry, vm->key("name"), vm->string(name), jsvm::PLAIN)
+                let version: jsvm::Value = jsvm::Value.number(f64(it.settled))
+                vm->define(entry, vm->key("version"), version, jsvm::PLAIN)
+                vm->define(list, jsvm::Key.index(i), entry, jsvm::PLAIN)
+                i += 1
+            }
+        }
+    }
+    p->settle_wait(mut vm, promise, list, false)
+}
+
+pub fn (p: mut Page)->idb_factory_cmp(
+    vm: mut jsvm::Vm,
+    first: jsvm::Value,
+    second: jsvm::Value,
+    where: u32,
+) i32!jsvm::Thrown {
+    let a: VaultKey = try p->need_key(mut vm, first, where)
+    let b: VaultKey = try p->need_key(mut vm, second, where)
+    if a < b {
+        return -1
+    }
+    if a == b {
+        return 0
+    }
+    return 1
+}
+
+// ---- opening and deleting ---------------------------------------------------------------------------------------------------------------
+
+// The request of a call by its number in the vault.
+fn (p: Page).opener_of(job: u32) ?u32 {
+    for handle in p.data.idb.opening {
+        if p.data.idb.requests.at(handle).job == job {
+            return handle
+        }
+    }
+    return null
+}
+
+// It is the turn of a call of this document, or others let go of what kept it waiting.
+fn (p: mut Page)->run_job(vm: mut jsvm::Vm, job: u32) {
+    let at: ?usize = p.shared.vault.with_job(job)
+    let request: ?u32 = p.opener_of(job)
+    if at == null || request == null {
+        return
+    }
+    let job_here: VaultJob = p.shared.vault.databases[at].jobs[0]
+    let stage: JobStage = job_here.stage
+    let deletes: bool = job_here.deletes
+    let version: u64 = p.shared.vault.databases[at].version
+    let target = Target{ class: CLASS_IDB_OPEN_DB_REQUEST, handle: request }
+    if stage == JobStage.Upgrading {
+        return
+    }
+    let wanted: u64
+    if deletes {
+        wanted = 0
+    } else {
+        wanted = job_here.version ?? math_max(version, 1)
+    }
+    let shown: ?u64
+    if deletes {
+        shown = null
+    } else {
+        shown = wanted
+    }
+    if !deletes && wanted < version {
+        p->finish_opening(request, at)
+        let text: String = "The requested version (${wanted}) is less than the existing version (${version})."
+        let error: jsvm::Value = p->dom_exception(mut vm, "VersionError", text)
+        p->fail_request(mut vm, request, error)
+        return
+    }
+    if !deletes && wanted == version {
+        let base: u32 = p->connect(mut vm, at)
+        p->finish_opening(request, at)
+        p->answer_opening(mut vm, request, base)
+        return
+    }
+    if stage == JobStage.Waiting && version > 0 && p.shared.vault->ask_others(at, shown) {
+        return
+    }
+    if p.shared.vault.databases[at].connections.len() > 0 {
+        return
+    }
+    if deletes {
+        p.shared.vault.databases[at]->wipe()
+        p->finish_opening(request, at)
+        let it: mut IdbRequest = mut p.data.idb.requests->at(request)
+        it.done = true
+        p->fire_version_change(mut vm, target, "success", version, null)
+        return
+    }
+    p->begin_upgrade(mut vm, request, at, wanted)
+}
+
+// All others heard of it, and some stay.
+fn (p: mut Page)->tell_blocked(vm: mut jsvm::Vm, job: u32) {
+    let at: ?usize = p.shared.vault.with_job(job)
+    let request: ?u32 = p.opener_of(job)
+    if at == null || request == null {
+        return
+    }
+    let version: u64 = p.shared.vault.databases[at].version
+    let new: ?u64
+    if p.shared.vault.databases[at].jobs[0].deletes {
+        new = null
+    } else {
+        new = p.shared.vault.databases[at].jobs[0].version ?? version
+    }
+    let target = Target{ class: CLASS_IDB_OPEN_DB_REQUEST, handle: request }
+    p->fire_version_change(mut vm, target, "blocked", version, new)
+}
+
+fn math_max(a: u64, b: u64) u64 {
+    if a > b {
+        return a
+    }
+    return b
+}
+
+// A new connection to a database.
+fn (p: mut Page)->connect(vm: mut jsvm::Vm, at: usize) u32 {
+    let id: u32 = p.shared.vault->take_id()
+    let document: u32 = p->page_number()
+    let d: mut VaultDatabase = mut p.shared.vault.databases[at]
+    d.connections->push(VaultConnection{ id: id, document: document, .. })
+    let handle: u32 = p.data.idb.bases->add(
+        CLASS_IDB_DATABASE,
+        BaseState{
+            base: d.id,
+            connection: id,
+            name: d.name.clone(),
+            version: d.version,
+            names: d.store_names(),
+            ..
+        },
+    )
+    p->wrap_idb_database(mut vm, handle)
+    return handle
+}
+
+fn (d: VaultDatabase).store_names() List<String> {
+    var names = List<String>.new()
+    for it in d.stores {
+        if !it.removed {
+            names->push(it.name.clone())
+        }
+    }
+    sort_names(mut names)
+    return names
+}
+
+// The call is through, and the next one's turn comes.
+fn (p: mut Page)->finish_opening(request: u32, at: usize) {
+    p.data.idb.opening->keep_where(fn(it: u32) bool {
+        return it != request
+    })
+    p.shared.vault->finish_job(at)
+    p->send_notes()
+}
+
+fn (p: mut Page)->answer_opening(vm: mut jsvm::Vm, request: u32, base: u32) {
+    let object: jsvm::Value = p->wrap_idb_database(mut vm, base)
+    let it: mut IdbRequest = mut p.data.idb.requests->at(request)
+    it.done = true
+    it.result = object
+    it.fault = jsvm::NULL
+    p->fire_idb(
+        mut vm,
+        Target{ class: CLASS_IDB_OPEN_DB_REQUEST, handle: request },
+        "success",
+        EVENT_PLAIN,
+    )
+}
+
+fn (p: mut Page)->begin_upgrade(vm: mut jsvm::Vm, request: u32, at: usize, version: u64) {
+    let old: u64 = p.shared.vault.databases[at].version
+    p.shared.vault.databases[at].jobs[0].stage = JobStage.Upgrading
+    p.shared.vault.databases[at].version = version
+    let base: u32 = p->connect(mut vm, at)
+    let connection: u32 = p.data.idb.bases.at(base).connection
+    var scope = List<u32>.new()
+    for it in p.shared.vault.databases[at].stores {
+        scope->push(it.id)
+    }
+    let id: u32 = p.shared.vault->take_id()
+    let document: u32 = p->page_number()
+    var changes = List<VaultUndo>.new()
+    changes->push(VaultUndo.Version{ version: old })
+    p.shared.vault.databases[at]->begin(
+        VaultTransaction{
+            id: id,
+            document: document,
+            connection: connection,
+            writes: true,
+            scope: own scope,
+            changes: own changes,
+            ..
+        },
+    )
+    let t: u32 = p->add_transaction(
+        mut vm,
+        IdbTransaction{
+            id: id,
+            base: base,
+            mode: TxMode.Upgrade,
+            started: true,
+            opener: request,
+            ..
+        },
+    )
+    p.data.idb.bases->at(base).upgrade = t
+    let object: jsvm::Value = p->wrap_idb_database(mut vm, base)
+    let it: mut IdbRequest = mut p.data.idb.requests->at(request)
+    it.done = true
+    it.result = object
+    it.fault = jsvm::NULL
+    it.transaction = t
+    p.data.idb.threw = false
+    p->fire_version_change(
+        mut vm,
+        Target{ class: CLASS_IDB_OPEN_DB_REQUEST, handle: request },
+        "upgradeneeded",
+        old,
+        version,
+    )
+    p->after_event(mut vm, t)
+}
+
+// The transaction that changed the version is through, or was taken back.
+fn (p: mut Page)->finish_upgrade(vm: mut jsvm::Vm, t: u32, went: bool) {
+    let request: u32 = p.data.idb.transactions.at(t).opener
+    let base: u32 = p.data.idb.transactions.at(t).base
+    if !went {
+        p->close_base(base)
+    }
+    let job: u32 = p.data.idb.requests.at(request).job
+    let at: ?usize = p.shared.vault.with_job(job)
+    if at != null {
+        p->finish_opening(request, at)
+    }
+    p.data.idb.requests->at(request).transaction = 0
+    if went && !p.data.idb.bases.at(base).closing {
+        p->answer_opening(mut vm, request, base)
+        return
+    }
+    let text: String
+    if went {
+        text = "The connection was closed."
+    } else {
+        text = "Version change transaction was aborted in upgradeneeded event handler."
+    }
+    let error: jsvm::Value = p->dom_exception(mut vm, "AbortError", text)
+    p->fail_request(mut vm, request, error)
+}
+
+// ---- the end, and the collector ----------------------------------------------------------------------------------------------------------
+
+// The document is left: its connections close, and what its transactions did is taken back.
+fn (p: mut Page)->leave_vault() {
+    if p.data.number == 0 || p.shared.vault.databases.len() == 0 {
+        return
+    }
+    p.shared.vault->leave(p.data.number)
+    p->send_notes()
+}
+
+fn (p: Page).mark_idb(marker: mut jsvm::Marker) {
+    let it: IdbState = p.data.idb
+    p.mark_idb_target(mut marker, it.telling)
+    for handle in it.bases.handles() {
+        let state: BaseState = it.bases.at(handle)
+        let target = Target{ class: CLASS_IDB_DATABASE, handle: handle }
+        if !state.closing && p.listeners.find(target) != 0 {
+            marker->mark(it.bases.object(handle))
+        }
+    }
+    for handle in it.transactions.handles() {
+        let state: IdbTransaction = it.transactions.at(handle)
+        if state.stage != TxStage.Finished {
+            marker->mark(it.transactions.object(handle))
+        }
+        if marker.is_marked(it.transactions.object(handle)) {
+            marker->mark(state.fault)
+            marker->mark(it.bases.object(state.base))
+            if state.opener != 0 && state.stage != TxStage.Finished {
+                marker->mark(it.requests.object(state.opener))
+            }
+            for store in state.stores {
+                marker->mark(it.stores.object(store))
+            }
+        }
+    }
+    p.mark_idb_objects(mut marker)
+    for handle in it.requests.handles() {
+        let state: IdbRequest = it.requests.at(handle)
+        if !state.done || (state.transaction != 0 && state.job != 0) {
+            marker->mark(it.requests.object(handle))
+        }
+        if marker.is_marked(it.requests.object(handle)) {
+            marker->mark(state.result)
+            marker->mark(state.fault)
+            p.mark_idb_target(mut marker, state.source)
+            if state.transaction != 0 {
+                marker->mark(it.transactions.object(state.transaction))
+            }
+        }
+    }
+    p.mark_cursors(mut marker)
+}
+
+fn (p: Page).mark_idb_target(marker: mut jsvm::Marker, target: Target) {
+    match target.class {
+        CLASS_IDB_DATABASE => marker->mark(p.data.idb.bases.object(target.handle))
+        CLASS_IDB_TRANSACTION => marker->mark(p.data.idb.transactions.object(target.handle))
+        CLASS_IDB_REQUEST, CLASS_IDB_OPEN_DB_REQUEST => {
+            marker->mark(p.data.idb.requests.object(target.handle))
+        }
+        CLASS_IDB_OBJECT_STORE => marker->mark(p.data.idb.stores.object(target.handle))
+        CLASS_IDB_INDEX => marker->mark(p.data.idb.indexes.object(target.handle))
+        CLASS_IDB_CURSOR, CLASS_IDB_CURSOR_WITH_VALUE => {
+            marker->mark(p.data.idb.cursors.object(target.handle))
+        }
+        _ => {}
+    }
+}

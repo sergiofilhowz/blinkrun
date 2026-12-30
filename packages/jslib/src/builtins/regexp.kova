@@ -1,0 +1,479 @@
+import jsvm
+import text::regexp
+
+// `RegExp`: the constructor, `exec` and what reads a RegExp. The methods that strings call are in
+// regexp_symbols.kova, programs in regexp_program.kova.
+
+const FLAG_NAMES: [8]String = [
+    "hasIndices",
+    "global",
+    "ignoreCase",
+    "multiline",
+    "dotAll",
+    "unicode",
+    "unicodeSets",
+    "sticky",
+]
+
+pub fn install_regexp(vm: mut Vm) {
+    let c: Value = class_of(
+        mut vm,
+        "RegExp",
+        2,
+        regexp_constructor,
+        jsvm::Intrinsic.RegExpPrototype,
+    )
+    vm.library.roots[R_REGEXP_CONSTRUCTOR] = c
+    install_regexp_statics(mut vm, c)
+    method(mut vm, c, "escape", 1, regexp_escape)
+    species_getter(mut vm, c)
+
+    let p: Value = vm.intrinsic(jsvm::Intrinsic.RegExpPrototype)
+    let exec: Value = method_value(mut vm, p, "exec", 1, regexp_exec)
+    vm.library.roots[R_REGEXP_EXEC] = exec
+    getter(mut vm, p, "dotAll", regexp_dot_all)
+    getter(mut vm, p, "flags", regexp_flags)
+    getter(mut vm, p, "global", regexp_global)
+    getter(mut vm, p, "hasIndices", regexp_has_indices)
+    getter(mut vm, p, "ignoreCase", regexp_ignore_case)
+    getter(mut vm, p, "multiline", regexp_multiline)
+    getter(mut vm, p, "source", regexp_source)
+    getter(mut vm, p, "sticky", regexp_sticky)
+    getter(mut vm, p, "unicode", regexp_unicode)
+    getter(mut vm, p, "unicodeSets", regexp_unicode_sets)
+    method(mut vm, p, "compile", 2, regexp_compile)
+    method(mut vm, p, "toString", 0, regexp_to_string)
+    method(mut vm, p, "test", 1, regexp_test)
+    method(mut vm, p, "Symbol.match", 1, regexp_match)
+    method(mut vm, p, "Symbol.matchAll", 1, regexp_match_all)
+    method(mut vm, p, "Symbol.replace", 2, regexp_replace)
+    method(mut vm, p, "Symbol.search", 1, regexp_search)
+    method(mut vm, p, "Symbol.split", 2, regexp_split)
+    keep_slots(mut vm, R_REGEXP_KEPT, p)
+    vm.library.roots[R_REGEXP_INSTANCE] = regexp_object(mut vm, p)
+
+    let make: u32 = vm->add_native(make_regexp)
+    vm->set_intrinsic(jsvm::Intrinsic.MakeRegExp, vm->native_function(make, "RegExp", 2))
+
+    let i: Value = iterator_prototype(mut vm, R_REGEXP_STRING_ITERATOR)
+    method(mut vm, i, "next", 0, regexp_string_next)
+    tag(mut vm, i, "RegExp String Iterator")
+}
+
+// `IsRegExp`.
+pub fn is_regexp(vm: mut Vm, host: mut Host, v: Value) bool!Thrown {
+    if !v.is_object() {
+        return false
+    }
+    let m: Value = try vm->get(mut host, v, S_MATCH)
+    if !m.is_undefined() {
+        return vm.truthy(m)
+    }
+    return vm.internal_class(v) == C_REGEXP
+}
+
+// A RegExp object without a pattern yet.
+fn regexp_object(vm: mut Vm, proto: Value) Value {
+    let none = jsvm::Value.int(-1)
+    let r: Value = with_values(mut vm, proto, C_REGEXP, [EMPTY, jsvm::Value.int(0), none, none])
+    vm->define(r, K_LAST_INDEX, jsvm::Value.int(0), jsvm::WRITABLE)
+    return r
+}
+
+fn regexp_constructor(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let pattern: Value = vm.arg(args, 0)
+    let flags: Value = vm.arg(args, 1)
+    let like: bool = try is_regexp(mut vm, mut host, pattern)
+    var target: Value = args.new_target
+    if target.is_undefined() {
+        target = vm.callee(args)
+        if like && flags.is_undefined() {
+            let made_by: Value = try vm->get(mut host, pattern, K_CONSTRUCTOR)
+            if made_by == target {
+                return pattern
+            }
+        }
+    }
+    var source: Value = pattern
+    var bits: Value = flags
+    if vm.internal_class(pattern) == C_REGEXP {
+        source = vm.internal(pattern, 0)
+        if flags.is_undefined() {
+            bits = vm->string(flags_of_bits(regexp_bits(vm, pattern)).text())
+        }
+    } else if like {
+        source = try vm->get(mut host, pattern, K_SOURCE)
+        if flags.is_undefined() {
+            bits = try vm->get(mut host, pattern, K_FLAGS)
+        }
+    }
+    let proto: Value = try vm->prototype_for(mut host, target, jsvm::Intrinsic.RegExpPrototype)
+    let r: Value = regexp_object(mut vm, proto)
+    try set_pattern(mut vm, mut host, r, source, bits)
+    return r
+}
+
+// `RegExpCreate`.
+pub fn new_regexp(vm: mut Vm, host: mut Host, pattern: Value, flags: Value) Value!Thrown {
+    let proto: Value = vm.intrinsic(jsvm::Intrinsic.RegExpPrototype)
+    let r: Value = regexp_object(mut vm, proto)
+    try set_pattern(mut vm, mut host, r, pattern, flags)
+    return r
+}
+
+// What a literal calls: its source and flags are strings.
+fn make_regexp(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    return try new_regexp(mut vm, mut host, vm.arg(args, 0), vm.arg(args, 1))
+}
+
+// `RegExpInitialize`.
+fn set_pattern(vm: mut Vm, host: mut Host, r: Value, pattern: Value, flags: Value) !Thrown {
+    let source: Value
+    if !pattern.is_undefined() {
+        source = try vm->to_string(mut host, pattern)
+    } else {
+        source = EMPTY
+    }
+    var bits: u32 = 0
+    if !flags.is_undefined() {
+        let text: Value = try vm->to_string(mut host, flags)
+        if vm.string_length(text) > 0 {
+            let known: ?regexp::Flags = regexp::Flags.parse(vm.text_utf16(text))
+            if known == null {
+                return vm->throw_syntax(
+                    "Invalid flags supplied to RegExp constructor '${vm.text(text)}'",
+                )
+            }
+            bits = flag_bits(known)
+        }
+    }
+    let place: usize = try program_for(mut vm, source, bits)
+    vm->set_internal(r, 0, source)
+    vm->set_internal(r, 1, jsvm::Value.int(i32(bits)))
+    set_program(mut vm, r, place)
+    try vm->set(mut host, r, K_LAST_INDEX, jsvm::Value.int(0))
+}
+
+// The receiver, which must be a RegExp.
+fn this_regexp(vm: mut Vm, host: mut Host, args: Args, name: String) Value!Thrown {
+    if vm.internal_class(args.this) != C_REGEXP {
+        return wrong_receiver(mut vm, mut host, "RegExp.prototype.${name}", args.this)
+    }
+    return args.this
+}
+
+fn regexp_compile(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let r: Value = try this_regexp(mut vm, mut host, args, "compile")
+    let pattern: Value = vm.arg(args, 0)
+    var flags: Value = vm.arg(args, 1)
+    var source: Value = pattern
+    if vm.internal_class(pattern) == C_REGEXP {
+        if !flags.is_undefined() {
+            return vm->throw_type("Cannot supply flags when constructing one RegExp from another")
+        }
+        source = vm.internal(pattern, 0)
+        flags = vm->string(flags_of_bits(regexp_bits(vm, pattern)).text())
+    }
+    try set_pattern(mut vm, mut host, r, source, flags)
+    return r
+}
+
+// ---- exec ------------------------------------------------------------------------
+
+fn regexp_exec(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let r: Value = try this_regexp(mut vm, mut host, args, "exec")
+    let s: Value = try vm->to_string(mut host, vm.arg(args, 0))
+    return try builtin_exec(mut vm, mut host, r, s)
+}
+
+// `RegExpBuiltinExec`: the array of a match, or `null`.
+fn builtin_exec(vm: mut Vm, host: mut Host, r: Value, s: Value) Value!Thrown {
+    var groups: List<i32> = take_groups(mut vm)
+    let place: usize = try program_of(mut vm, r)
+    let found: bool = try find_match(mut vm, mut host, r, s, place, mut groups)
+    let v: Value
+    if found {
+        v = match_array(mut vm, r, s, place, groups)
+    } else {
+        v = NULL
+    }
+    return_groups(mut vm, own groups)
+    return v
+}
+
+// The part of `RegExpBuiltinExec` that looks for a match and moves `lastIndex`.
+fn find_match(
+    vm: mut Vm,
+    host: mut Host,
+    r: Value,
+    s: Value,
+    place: usize,
+    groups: mut List<i32>,
+) bool!Thrown {
+    let given: Value = try vm->get(mut host, r, K_LAST_INDEX)
+    var at: f64 = 0.0
+    if given.is_int() && given.as_int() >= 0 {
+        at = f64(given.as_int())
+    } else {
+        at = try vm->to_length(mut host, given)
+    }
+    let moves: bool = (regexp_bits(vm, r) & (F_GLOBAL | F_STICKY)) != 0
+    if !moves {
+        at = 0.0
+    }
+    let found: bool
+    if at <= f64(vm.string_length(s)) {
+        found = try run_program(mut vm, mut host, place, s, u32(at), mut groups)
+    } else {
+        found = false
+    }
+    if moves {
+        let next: i32
+        if found {
+            next = groups[1]
+        } else {
+            next = 0
+        }
+        try vm->set(mut host, r, K_LAST_INDEX, jsvm::Value.int(next))
+    }
+    return found
+}
+
+// The array that `exec` gives for a match.
+fn match_array(vm: mut Vm, r: Value, s: Value, place: usize, groups: []i32) Value {
+    var items = List<Value>.new()
+    for i in 0..<(groups.len() / 2) {
+        items->push(group_text(mut vm, s, groups, i))
+    }
+    let a: Value = vm->array(items)
+    vm->define(a, K_INDEX, jsvm::Value.int(groups[0]), jsvm::PLAIN)
+    vm->define(a, K_INPUT, s, jsvm::PLAIN)
+    let names: List<jsvm::GroupKey> = vm.library.regexps[place].names.clone()
+    let named: Value = named_groups(mut vm, names, items)
+    vm->define(a, K_GROUPS, named, jsvm::PLAIN)
+    if (regexp_bits(vm, r) & F_INDICES) != 0 {
+        var pairs = List<Value>.new()
+        for i in 0..<items.len() {
+            if groups[i * 2] < 0 {
+                pairs->push(UNDEFINED)
+                continue
+            }
+            let start = jsvm::Value.int(groups[i * 2])
+            pairs->push(vm->array([start, jsvm::Value.int(groups[i * 2 + 1])]))
+        }
+        let indices: Value = vm->array(pairs)
+        let where_named: Value = named_groups(mut vm, names, pairs)
+        vm->define(indices, K_GROUPS, where_named, jsvm::PLAIN)
+        vm->define(a, K_INDICES, indices, jsvm::PLAIN)
+    }
+    return a
+}
+
+// The object of named groups, `undefined` for a pattern without any. Of groups that share a name
+// the one that matched counts.
+fn named_groups(vm: mut Vm, names: []jsvm::GroupKey, items: []Value) Value {
+    if names.len() == 0 {
+        return UNDEFINED
+    }
+    let o: Value = vm->object_with(NULL)
+    for g in names {
+        let v: Value = items[usize(g.group)]
+        if v.is_undefined() && vm.plain_property(o, g.key) != HOLE {
+            continue
+        }
+        vm->define(o, g.key, v, jsvm::PLAIN)
+    }
+    return o
+}
+
+// `RegExpExec`: `exec` as the object has it.
+fn regexp_exec_of(vm: mut Vm, host: mut Host, r: Value, s: Value) Value!Thrown {
+    let exec: Value = try vm->get(mut host, r, K_EXEC)
+    let own_class: bool = vm.internal_class(r) == C_REGEXP
+    if own_class && exec == vm.library.roots[R_REGEXP_EXEC] {
+        return try builtin_exec(mut vm, mut host, r, s)
+    }
+    if vm.is_callable(exec) {
+        let v: Value = try vm->call(mut host, exec, r, [s])
+        if !v.is_object() && !v.is_null() {
+            return vm->throw_type(
+                "RegExp exec method returned something other than an Object or null",
+            )
+        }
+        return v
+    }
+    if !own_class {
+        return wrong_receiver(mut vm, mut host, "RegExp.prototype.exec", r)
+    }
+    return try builtin_exec(mut vm, mut host, r, s)
+}
+
+// Whether a RegExp is as the constructor made it, and nobody changed how `RegExp.prototype`
+// matches: what the methods of strings do with it can then be done at once.
+fn is_plain_regexp(vm: Vm, r: Value) bool {
+    return (
+        vm.internal_class(r) == C_REGEXP
+        && vm.shape_id(r) == vm.shape_id(vm.library.roots[R_REGEXP_INSTANCE])
+        && vm.plain_property(r, K_LAST_INDEX).is_int()
+        && is_untouched(vm, R_REGEXP_KEPT)
+    )
+}
+
+fn regexp_test(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let r: Value = args.this
+    if !r.is_object() {
+        return wrong_receiver(mut vm, mut host, "RegExp.prototype.test", r)
+    }
+    let s: Value = try vm->to_string(mut host, vm.arg(args, 0))
+    if vm.internal_class(r) == C_REGEXP {
+        let exec: Value = try vm->get(mut host, r, K_EXEC)
+        if exec == vm.library.roots[R_REGEXP_EXEC] {
+            var groups: List<i32> = take_groups(mut vm)
+            let place: usize = try program_of(mut vm, r)
+            let found: bool = try find_match(mut vm, mut host, r, s, place, mut groups)
+            return_groups(mut vm, own groups)
+            return jsvm::Value.boolean(found)
+        }
+    }
+    let v: Value = try regexp_exec_of(mut vm, mut host, r, s)
+    return jsvm::Value.boolean(!v.is_null())
+}
+
+// ---- reading -----------------------------------------------------------------------
+
+fn regexp_to_string(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let r: Value = args.this
+    if !r.is_object() {
+        return wrong_receiver(mut vm, mut host, "RegExp.prototype.toString", r)
+    }
+    let source_value: Value = try vm->get(mut host, r, K_SOURCE)
+    let source: Value = try vm->to_string(mut host, source_value)
+    let flags_value: Value = try vm->get(mut host, r, K_FLAGS)
+    let flags: Value = try vm->to_string(mut host, flags_value)
+    var out = Builder.new()
+    out->push_ascii("/")
+    out->push_string(mut vm, source)
+    out->push_ascii("/")
+    out->push_string(mut vm, flags)
+    return try out.finish(mut vm)
+}
+
+// `EscapeRegExpPattern`.
+fn regexp_source(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    if vm.internal_class(args.this) != C_REGEXP {
+        if args.this == vm.intrinsic(jsvm::Intrinsic.RegExpPrototype) {
+            return vm->string("(?:)")
+        }
+        return not_regexp(mut vm, "source")
+    }
+    let s: Value = vm.internal(args.this, 0)
+    let u: jsvm::Units = vm->units(s)
+    if u.len() == 0 {
+        return vm->string("(?:)")
+    }
+    var out = Builder.new()
+    var escaped = false
+    var in_class = false
+    var changed = false
+    for i in 0..<u.len() {
+        let c: u16 = vm.unit_of(u, i)
+        var name = ""
+        match c {
+            0x0A => name = "n"
+            0x0D => name = "r"
+            0x2028 => name = "u2028"
+            0x2029 => name = "u2029"
+            _ => {}
+        }
+        if name.len() > 0 || (c == 0x2F && !escaped && !in_class) {
+            changed = true
+            if !escaped {
+                out->push_unit(0x5C)
+            }
+        }
+        if name.len() > 0 {
+            out->push_ascii(name)
+        } else {
+            out->push_unit(c)
+        }
+        if escaped {
+            escaped = false
+        } else if c == 0x5C {
+            escaped = true
+        } else if c == 0x5B {
+            in_class = true
+        } else if c == 0x5D {
+            in_class = false
+        }
+    }
+    if !changed {
+        return s
+    }
+    return try out.finish(mut vm)
+}
+
+fn not_regexp(vm: mut Vm, name: String) Thrown {
+    return vm->throw_type("RegExp.prototype.${name} getter called on non-RegExp object")
+}
+
+fn regexp_flags(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let r: Value = args.this
+    if !r.is_object() {
+        let text: String = shown(mut vm, mut host, r)
+        return vm->throw_type("RegExp.prototype.flags getter called on non-object ${text}")
+    }
+    if is_plain_regexp(vm, r) {
+        return vm->string(flags_of_bits(regexp_bits(vm, r)).text())
+    }
+    var out = ""
+    let letters: String = "dgimsuvy"
+    for i, name in FLAG_NAMES {
+        let v: Value = try vm->get_named(mut host, r, name)
+        if vm.truthy(v) {
+            out->push(letters[i])
+        }
+    }
+    return vm->string(out)
+}
+
+fn flag_of(vm: mut Vm, args: Args, name: String, bit: u32) Value!Thrown {
+    if vm.internal_class(args.this) != C_REGEXP {
+        if args.this == vm.intrinsic(jsvm::Intrinsic.RegExpPrototype) {
+            return UNDEFINED
+        }
+        return not_regexp(mut vm, name)
+    }
+    return jsvm::Value.boolean((regexp_bits(vm, args.this) & bit) != 0)
+}
+
+fn regexp_dot_all(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    return try flag_of(mut vm, args, "dotAll", F_DOT_ALL)
+}
+
+fn regexp_global(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    return try flag_of(mut vm, args, "global", F_GLOBAL)
+}
+
+fn regexp_has_indices(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    return try flag_of(mut vm, args, "hasIndices", F_INDICES)
+}
+
+fn regexp_ignore_case(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    return try flag_of(mut vm, args, "ignoreCase", F_IGNORE_CASE)
+}
+
+fn regexp_multiline(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    return try flag_of(mut vm, args, "multiline", F_MULTILINE)
+}
+
+fn regexp_sticky(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    return try flag_of(mut vm, args, "sticky", F_STICKY)
+}
+
+fn regexp_unicode(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    return try flag_of(mut vm, args, "unicode", F_UNICODE)
+}
+
+fn regexp_unicode_sets(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    return try flag_of(mut vm, args, "unicodeSets", F_UNICODE_SETS)
+}

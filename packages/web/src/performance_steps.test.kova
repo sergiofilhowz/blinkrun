@@ -1,0 +1,36 @@
+import net::fetch
+import net::headers
+import net::url
+import std::testing
+
+fn steps_over(address: String, trip: ?fetch::Trip) String {
+    let at: ?url::Url = url::Url.parse(address, null)
+    if at == null {
+        panic("no address")
+    }
+    var answer: fetch::Answer = local_answer(at, headers::Headers.new())
+    answer.trip = trip
+    let s: Steps = steps_of(answer, 100.0, 40.0)
+    return "${s.connect} ${s.secure} ${s.connected} ${s.sent} ${s.first}"
+}
+
+test "the steps of a request" {
+    let fresh = fetch::Trip{
+        first: 10.0,
+        sent: 30.0,
+        connect: 50.0,
+        secure: 45.0,
+        connected: 31.0,
+        ..
+    }
+    testing::expect(steps_over("https://a.test/", fresh) == "50.0 55.0 69.0 70.0 90.0")
+    // On a connection that was there.
+    let again = fetch::Trip{ first: 10.0, sent: 30.0, .. }
+    testing::expect(steps_over("https://a.test/", again) == "40.0 40.0 40.0 70.0 90.0")
+    testing::expect(steps_over("http://a.test/", again) == "40.0 0.0 40.0 70.0 90.0")
+    // Nothing went out.
+    testing::expect(steps_over("https://a.test/", null) == "40.0 0.0 40.0 40.0 100.0")
+    // What was measured on another clock never lies before the start.
+    let early = fetch::Trip{ first: 70.0, sent: 90.0, connect: 95.0, connected: 91.0, .. }
+    testing::expect(steps_over("http://a.test/", early) == "40.0 0.0 40.0 40.0 40.0")
+}

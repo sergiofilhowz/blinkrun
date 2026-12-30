@@ -1,0 +1,234 @@
+import dom
+import jsvm
+
+// The constructors of events that carry data, and what of them isn't a field. Their fields are in
+// idl/fields.txt.
+
+pub fn (p: mut Page)->new_message_event(
+    vm: mut jsvm::Vm,
+    kind: dom::Atom,
+    init: MessageEventInit,
+    where: u32,
+) u32!jsvm::Thrown {
+    let flags: EventFlags = event_flags(init.bubbles, init.cancelable, init.composed)
+    let ports: jsvm::Value = p->port_array(mut vm, init.ports)
+    if !init.source.is_nullish() && p.target_of(vm, init.source).is_none() {
+        return p->fail_type(
+            mut vm,
+            in_field(where, "MessageEventInit", "source"),
+            "Failed to convert value to 'EventTarget'.",
+        )
+    }
+    let e: u32 = p->make_event(CLASS_MESSAGE_EVENT, kind, flags)
+    let event: mut EventState = mut p.dom_events->at(e)
+    if init.data.is_undefined() {
+        event.value = jsvm::NULL
+    } else {
+        event.value = init.data
+    }
+    if !init.source.is_undefined() {
+        event.value2 = init.source
+    } else {
+        event.value2 = jsvm::NULL
+    }
+    event.value3 = ports
+    event.text = init.origin.clone()
+    event.text2 = init.last_event_id.clone()
+    return e
+}
+
+fn (p: mut Page)->port_array(vm: mut jsvm::Vm, ports: []u32) jsvm::Value {
+    var list = List<jsvm::Value>.new()
+    for port in ports {
+        list->push(p->wrap_message_port(mut vm, port))
+    }
+    return frozen_array(mut vm, list)
+}
+
+// The same array each time.
+pub fn (p: mut Page)->message_event_ports(vm: mut jsvm::Vm, this: u32) jsvm::Value {
+    let known: jsvm::Value = p.dom_events.at(this).value3
+    if !known.is_undefined() {
+        return known
+    }
+    let none: jsvm::Value = frozen_array(mut vm, [])
+    p.dom_events->at(this).value3 = none
+    return none
+}
+
+pub fn (p: mut Page)->message_event_init_message_event(
+    vm: mut jsvm::Vm,
+    this: u32,
+    kind: dom::Atom,
+    bubbles: bool,
+    cancelable: bool,
+    data: jsvm::Value,
+    origin: String,
+    last_event_id: String,
+    source: jsvm::Value,
+    ports: List<u32>,
+) {
+    let array: jsvm::Value = p->port_array(mut vm, ports)
+    if p.dom_events.at(this).dispatching {
+        return
+    }
+    p->event_init_event(this, kind, bubbles, cancelable)
+    let event: mut EventState = mut p.dom_events->at(this)
+    if data.is_undefined() {
+        event.value = jsvm::NULL
+    } else {
+        event.value = data
+    }
+    if source.is_undefined() {
+        event.value2 = jsvm::NULL
+    } else {
+        event.value2 = source
+    }
+    event.value3 = array
+    event.text = origin.clone()
+    event.text2 = last_event_id.clone()
+}
+
+pub fn (p: mut Page)->new_close_event(kind: dom::Atom, init: CloseEventInit) u32 {
+    let flags: EventFlags = event_flags(init.bubbles, init.cancelable, init.composed)
+    let e: u32 = p->make_event(CLASS_CLOSE_EVENT, kind, flags)
+    let event: mut EventState = mut p.dom_events->at(e)
+    event.flag = init.was_clean
+    event.number = f64(init.code)
+    event.text = init.reason.clone()
+    return e
+}
+
+pub fn (p: mut Page)->new_progress_event(kind: dom::Atom, init: ProgressEventInit) u32 {
+    let flags: EventFlags = event_flags(init.bubbles, init.cancelable, init.composed)
+    let e: u32 = p->make_event(CLASS_PROGRESS_EVENT, kind, flags)
+    let event: mut EventState = mut p.dom_events->at(e)
+    event.flag = init.length_computable
+    event.number = init.loaded
+    event.number2 = init.total
+    return e
+}
+
+// Fires a `ProgressEvent` of the browser now.
+pub fn (p: mut Page)->fire_progress(
+    vm: mut jsvm::Vm,
+    target: Target,
+    name: String,
+    computable: bool,
+    loaded: f64,
+    total: f64,
+) {
+    let kind: u32 = p.dom.atoms->intern(name)
+    let e: u32 = p->make_event(CLASS_PROGRESS_EVENT, kind, EVENT_PLAIN)
+    let event: mut EventState = mut p.dom_events->at(e)
+    event.trusted = true
+    event.flag = computable
+    event.number = loaded
+    event.number2 = total
+    p->dispatch(mut vm, e, target)
+}
+
+pub fn (p: mut Page)->new_storage_event(kind: dom::Atom, init: StorageEventInit) u32 {
+    let flags: EventFlags = event_flags(init.bubbles, init.cancelable, init.composed)
+    let e: u32 = p->make_event(CLASS_STORAGE_EVENT, kind, flags)
+    let event: mut EventState = mut p.dom_events->at(e)
+    event.text = init.key.clone()
+    event.text2 = init.old_value.clone()
+    event.text3 = init.new_value.clone()
+    event.text4 = init.url.clone()
+    event.number = f64(init.storage_area)
+    return e
+}
+
+pub fn (p: mut Page)->storage_event_init_storage_event(
+    this: u32,
+    kind: dom::Atom,
+    bubbles: bool,
+    cancelable: bool,
+    key: ?String,
+    old: ?String,
+    new: ?String,
+    from: String,
+    area: u32,
+) {
+    if p.dom_events.at(this).dispatching {
+        return
+    }
+    p->event_init_event(this, kind, bubbles, cancelable)
+    let event: mut EventState = mut p.dom_events->at(this)
+    event.text = key.clone()
+    event.text2 = old.clone()
+    event.text3 = new.clone()
+    event.text4 = from.clone()
+    event.number = f64(area)
+}
+
+pub fn (p: mut Page)->storage_event_storage_area(this: u32) u32 {
+    p->need_storages()
+    return u32(p.dom_events.at(this).number)
+}
+
+// `new_version` is null for a database that is deleted.
+pub fn (p: mut Page)->new_idb_version_change_event(
+    kind: dom::Atom,
+    init: IdbVersionChangeEventInit,
+) u32 {
+    let flags: EventFlags = event_flags(init.bubbles, init.cancelable, init.composed)
+    let e: u32 = p->make_event(CLASS_IDB_VERSION_CHANGE_EVENT, kind, flags)
+    let event: mut EventState = mut p.dom_events->at(e)
+    event.number = f64(init.old_version)
+    if init.new_version == null {
+        event.flag = true
+    } else {
+        event.number2 = f64(init.new_version)
+    }
+    return e
+}
+
+fn (e: EventState).version_after() ?f64 {
+    if e.flag {
+        return null
+    }
+    return e.number2
+}
+
+// ---- QuotaExceededError ----------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->new_quota_exceeded_error(
+    message: String,
+    options: QuotaExceededErrorOptions,
+) u32 {
+    let handle: u32 = p.exceptions->add(
+        CLASS_QUOTA_EXCEEDED_ERROR,
+        ExceptionState{ name: "QuotaExceededError", message: message.clone() },
+    )
+    p.data.quotas->put(handle, QuotaNumbers{ quota: options.quota, requested: options.requested })
+    return handle
+}
+
+pub fn (p: Page).quota_exceeded_error_quota(this: u32) ?f64 {
+    let known: ?QuotaNumbers = p.data.quotas.get(this)
+    if known == null {
+        return null
+    }
+    return known.quota
+}
+
+pub fn (p: Page).quota_exceeded_error_requested(this: u32) ?f64 {
+    let known: ?QuotaNumbers = p.data.quotas.get(this)
+    if known == null {
+        return null
+    }
+    return known.requested
+}
+
+// What a script gave a `QuotaExceededError`; those of the browser say nothing.
+pub struct QuotaNumbers {
+    pub quota: ?f64,
+    pub requested: ?f64,
+}
+
+pub fn (p: mut Page)->free_quota_exceeded_error(handle: u32) {
+    p.data.quotas->remove(handle)
+    p->free_dom_exception(handle)
+}

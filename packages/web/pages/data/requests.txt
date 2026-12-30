@@ -1,0 +1,62 @@
+1 [...new Headers([['b','1'],['A',' 2 '],['a','3'],['set-cookie','x'],['	[object Array][[\"a\",\"2, 3\"],[\"b\",\"1\"],[\"set-cookie\",\"x\"],[\"set-cookie\",\"y\"]]
+2 new Headers({a:'1'}).get('a b'))	THROWS TypeError: Failed to execute 'get' on 'Headers': Invalid name
+3 new Headers().set('a'))	THROWS TypeError: Failed to execute 'set' on 'Headers': 2 arguments required, but only 1 present.
+4 new Headers().has(''))	THROWS TypeError: Failed to execute 'has' on 'Headers': Invalid name
+5 {const h=new Headers({a:1}); h.delete('b c')}	THROWS TypeError: Failed to execute 'delete' on 'Headers': Invalid name
+6 {const h=new Headers({a:1}); return [h.get('A'),h.has('A'),h.get('x'),	[object Array][\"1\",true,null,[]]
+7 {const r=new Response('x'); return [...r.headers]}	[object Array][[\"content-type\",\"text/plain;charset=UTF-8\"]]
+8 {const r=Response.error(); r.headers.set('a','b')}	THROWS TypeError: Failed to execute 'set' on 'Headers': Headers are immutable
+9 {const r=await fetch('data:,x'); r.headers.append('a','b')}	THROWS TypeError: Failed to execute 'append' on 'Headers': Headers are immutable
+10 {const q=new Request('/x',{headers:{'Cookie':'1','X-A':'2'}}); return 	[object Array][[\"x-a\",\"2\"]]
+11 {const q=new Request('/x',{mode:'no-cors',headers:{'X-A':'2','Accept':	[object Array][[\"accept\",\"q\"],[\"content-language\",\"x\"],[\"content-type\",\"text/plain\"]]
+12 {const q=new Request('/x',{method:'POST',body:'abc'}); return [...q.he	[object Array][[\"content-type\",\"text/plain;charset=UTF-8\"],\"POST\",\"http://localhost:5200/x\",\"\",\"about:client\",\"\",\"cors\",\"same-origin\",\"default\",\"follow\",\"\",false,false,\"half\",false,\"[object ReadableStream]\"]
+13 {const q=new Request('/x',{method:'POST',body:new URLSearchParams('a=1	[object Array][[\"content-type\",\"application/x-www-form-urlencoded;charset=UTF-8\"]]
+14 {const q=new Request('/x',{method:'POST',body:new Blob(['a'],{type:'im	[object Array][[\"content-type\",\"image/png\"]]
+15 {const q=new Request('/x',{method:'POST',body:new Blob(['a'])}); retur	[object Array][]
+16 {const q=new Request('/x',{method:'POST',body:new Uint8Array(3)}); ret	[object Array][]
+17 {const q=new Request('/x',{method:'POST',body:5}); return [...q.header	[object Array][[\"content-type\",\"text/plain;charset=UTF-8\"],\"5\"]
+18 {const q=new Request('/x',{method:'POST',body:null}); return [...q.hea	[object Array][\"\",null]
+19 new Request('/x',{body:'a'}))	THROWS TypeError: Failed to construct 'Request': Request with GET/HEAD method cannot have body.
+20 new Request('/x',{method:'HEAD',body:'a'}))	THROWS TypeError: Failed to construct 'Request': Request with GET/HEAD method cannot have body.
+21 new Request('/x',{method:'a b'}))	THROWS TypeError: Failed to construct 'Request': 'a b' is not a valid HTTP method.
+22 new Request('/x',{method:'TRACE'}))	THROWS TypeError: Failed to construct 'Request': 'TRACE' HTTP method is unsupported.
+23 new Request('/x',{method:'post'}).method)	\"POST\"
+24 new Request('/x',{method:'patch'}).method)	\"patch\"
+25 new Request('http://'))	THROWS TypeError: Failed to construct 'Request': Failed to parse URL from http://
+26 new Request('http://a:b@c/'))	THROWS TypeError: Failed to construct 'Request': Request cannot be constructed from a URL that includes credentials: http://a:b@c/
+27 new Request())	THROWS TypeError: Failed to construct 'Request': 1 argument required, but only 0 present.
+28 new Request('/x',5))	THROWS TypeError: Failed to construct 'Request': The provided value is not of type 'RequestInit'.
+29 new Request('/x',{mode:'navigate'}))	THROWS TypeError: Failed to construct 'Request': Cannot construct a Request with a RequestInit whose mode member is set as 'navigate'.
+30 new Request('/x',{mode:'foo'}))	THROWS TypeError: Failed to construct 'Request': Failed to read the 'mode' property from 'RequestInit': The provided value 'foo' is not a valid enum value of type RequestMode.
+31 new Request('/x',{credentials:'foo'}))	THROWS TypeError: Failed to construct 'Request': Failed to read the 'credentials' property from 'RequestInit': The provided value 'foo' is not a valid enum value of type RequestCredentials.
+32 new Request('/x',{cache:'only-if-cached'}))	THROWS TypeError: Failed to construct 'Request': 'only-if-cached' can be set only with 'same-origin' mode
+33 new Request('/x',{redirect:'x'}))	THROWS TypeError: Failed to construct 'Request': Failed to read the 'redirect' property from 'RequestInit': The provided value 'x' is not a valid enum value of type RequestRedirect.
+34 new Request('/x',{referrer:'http://other/'}).referrer)	\"about:client\"
+35 new Request('/x',{referrer:''}).referrer)	\"\"
+36 new Request('/x',{referrer:'/abc#d'}).referrer)	\"http://localhost:5200/abc#d\"
+37 new Request('/x',{referrer:'http://'}).referrer)	THROWS TypeError: Failed to construct 'Request': Referrer 'http://' is not a valid URL.
+38 new Request('/x',{referrerPolicy:'x'}))	THROWS TypeError: Failed to construct 'Request': Failed to read the 'referrerPolicy' property from 'RequestInit': The provided value 'x' is not a valid enum value of type ReferrerPolicy.
+39 new Request('/x',{signal:5}))	THROWS TypeError: Failed to construct 'Request': Failed to read the 'signal' property from 'RequestInit': Failed to convert value to 'AbortSignal'.
+40 new Request('/x',{signal:null}).signal.aborted)	false
+41 new Request('/x',{window:5}))	[object Request]{}
+42 new Request('/x',{window:null}).url)	\"http://localhost:5200/x\"
+43 new Request('/x',{priority:'x'}))	THROWS TypeError: Failed to construct 'Request': Failed to read the 'priority' property from 'RequestInit': The provided value 'x' is not a valid enum value of type FetchPriority.
+44 new Request('/x',{priority:'high'}).priority)	undefined
+45 new Request('/x',{duplex:'x'}))	THROWS TypeError: Failed to construct 'Request': Failed to read the 'duplex' property from 'RequestInit': The provided value 'x' is not a valid enum value of type RequestDuplex.
+46 new Request('/x',{method:'POST',body:new ReadableStream()}))	THROWS TypeError: Failed to construct 'Request': The `duplex` member must be specified for a request with a streaming body
+47 new Request('/x',{method:'POST',body:new ReadableStream(),duplex:'half	\"half\"
+48 new Request('/x',{method:'POST',body:new ReadableStream(),duplex:'half	THROWS TypeError: Failed to construct 'Request': If request is made from ReadableStream, mode should be\"same-origin\" or \"cors\"
+49 new Request('/x',{method:'POST',body:new ReadableStream(),duplex:'half	THROWS TypeError: Failed to construct 'Request': Keepalive request cannot have a ReadableStream body.
+50 new Request('/x',{mode:'no-cors',method:'PUT'}))	THROWS TypeError: Failed to construct 'Request': 'PUT' is unsupported in no-cors mode.
+51 new Request('/x',{integrity:'sha256-x',mode:'no-cors'}).integrity)	\"sha256-x\"
+52 {const q=new Request('/x',{method:'POST',body:'abc'}); await q.text();	\"Failed to construct 'Request': Cannot construct a Request with a Request object that has already been used.\"
+53 {const q=new Request('/x',{method:'POST',body:'abc'}); await q.text();	\"Failed to execute 'clone' on 'Request': Request body is already used\"
+54 {const q=new Request('/x',{method:'POST',body:'abc'}); await q.text();	\"Failed to execute 'text' on 'Request': body stream already read\"
+55 {const q=new Request('/x',{method:'POST',body:'abc'}); await q.text();	\"Failed to execute 'fetch' on 'Window': Cannot construct a Request with a Request object that has already been used.\"
+56 {const q=new Request('/x',{method:'POST',body:'abc'}); const r=new Req	[object Array][true,\"abc\"]
+57 {const q=new Request('/x',{method:'POST',body:'abc'}); const r=new Req	THROWS TypeError: Failed to construct 'Request': Request with GET/HEAD method cannot have body.
+58 {const q=new Request('/x',{method:'POST',body:'abc'}); q.body.getReade	\"Failed to execute 'clone' on 'Request': Request body is already used\"
+59 {const q=new Request('/x',{method:'POST',body:'abc'}); q.body.getReade	\"Failed to execute 'text' on 'Request': body stream is locked\"
+60 new Request('/x#frag').url)	\"http://localhost:5200/x#frag\"
+61 Object.keys(new Request('/x')))	[object Array][]
+62 await new Request('/x').formData())	THROWS TypeError: Invalid MIME type

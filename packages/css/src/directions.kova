@@ -1,0 +1,265 @@
+import dom
+
+// Which way the text of an element runs: `dir`, `bdi` and `dir=auto`, which asks the text itself.
+
+// By its `dir` and those around it, what `:dir()` asks for.
+fn (t: NodeStates).is_rtl(d: dom::Dom, node: dom::NodeId) bool {
+    var at: dom::NodeId = node
+    for at != 0 {
+        let own_one: ?bool = t.own_direction(d, at)
+        if own_one != null {
+            return own_one
+        }
+        let up: dom::NodeId = d.node(at).parent
+        if up != 0 && d.node(up).kind == dom::NodeKind.ShadowRoot {
+            at = d.node(up).host
+        } else {
+            at = up
+        }
+    }
+    return false
+}
+
+// Whether an element says itself that it runs from right to left, null when it says nothing.
+fn (t: NodeStates).own_direction(d: dom::Dom, node: dom::NodeId) ?bool {
+    let it: dom::Node = d.node(node)
+    if it.namespace != dom::Namespace.Html {
+        return null
+    }
+    match dir_of(it) {
+        Dir.Rtl => return true
+        Dir.Ltr => return false
+        Dir.Auto => return t.text_is_rtl(d, node)
+        Dir.Unsaid => return null
+    }
+}
+
+enum Dir {
+    Unsaid,
+    Ltr,
+    Rtl,
+    Auto,
+}
+
+fn dir_of(it: dom::Node) Dir {
+    let value: ?String = it.attribute(DIR)
+    if value != null {
+        if same_ignoring_case(value, "rtl") {
+            return Dir.Rtl
+        }
+        if same_ignoring_case(value, "ltr") {
+            return Dir.Ltr
+        }
+        if same_ignoring_case(value, "auto") {
+            return Dir.Auto
+        }
+    }
+    if it.name == BDI {
+        return Dir.Auto
+    }
+    if it.name == INPUT && is_type(it, "tel") {
+        return Dir.Ltr
+    }
+    return Dir.Unsaid
+}
+
+fn (t: NodeStates).text_is_rtl(d: dom::Dom, node: dom::NodeId) bool {
+    let it: dom::Node = d.node(node)
+    if it.name == TEXTAREA || (it.name == INPUT && value_turns(input_type(it))) {
+        let known: ?bool = t.values_rtl.get(node)
+        if known != null {
+            return known
+        }
+        if it.name == INPUT {
+            return first_direction(it.attribute(VALUE) ?? "") == 2
+        }
+        return starts_rtl(d, node)
+    }
+    if it.name == INPUT {
+        return false
+    }
+    if it.name == SLOT {
+        let given: ?List<dom::NodeId> = d.assigned.get(node)
+        if given != null {
+            for one in given {
+                if d.is_text(one) {
+                    match first_direction(d.node(one).data) {
+                        1 => return false
+                        2 => return true
+                        _ => {}
+                    }
+                } else if !has_direction_of_its_own(d.node(one)) {
+                    match direction_inside(d, one) {
+                        1 => return false
+                        2 => return true
+                        _ => {}
+                    }
+                }
+            }
+            return false
+        }
+    }
+    return starts_rtl(d, node)
+}
+
+// Whether `dir=auto` goes by the value of an input of this type. A type that nobody knows is text.
+fn value_turns(kind: String) bool {
+    match kind {
+        "number",
+        "range",
+        "color",
+        "checkbox",
+        "radio",
+        "file",
+        "image",
+        "date",
+        "datetime-local",
+        "month",
+        "week",
+        "time" => return false
+        _ => return true
+    }
+}
+
+// What has its own direction, or no text that shows, says nothing of the text around it.
+fn has_direction_of_its_own(it: dom::Node) bool {
+    if it.namespace != dom::Namespace.Html {
+        return false
+    }
+    match it.name {
+        SCRIPT, STYLE, TEXTAREA, BDI => return true
+        _ => {}
+    }
+    match dir_of(it) {
+        Dir.Unsaid => return false
+        _ => return true
+    }
+}
+
+// `dir=auto`: whether the first letter with a direction is a right-to-left one.
+pub fn starts_rtl(d: dom::Dom, node: dom::NodeId) bool {
+    return direction_inside(d, node) == 2
+}
+
+// As `first_direction`, of all the text in an element.
+fn direction_inside(d: dom::Dom, node: dom::NodeId) u32 {
+    var at: dom::NodeId = d.next_in_tree(node, node)
+    for at != 0 {
+        let it: dom::Node = d.node(at)
+        if it.kind == dom::NodeKind.Element {
+            if has_direction_of_its_own(it) {
+                at = d.next_after(at, node)
+                continue
+            }
+        } else if d.is_text(at) {
+            let found: u32 = first_direction(it.data)
+            if found != 0 {
+                return found
+            }
+        }
+        at = d.next_in_tree(at, node)
+    }
+    return 0
+}
+
+// 0 no letter with a direction, 1 left to right, 2 right to left.
+pub fn first_direction(text: String) u32 {
+    for i, b in text.bytes() {
+        if b < 0x80 {
+            if (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') {
+                return 1
+            }
+            continue
+        }
+        if b < 0xC0 || i + 1 >= text.len() {
+            continue
+        }
+        let c: u8 = text[i + 1]
+        if (b == 0xD9 && c >= 0xA0 && c <= 0xA9) || (b == 0xDB && c >= 0xB0 && c <= 0xB9) {
+            // The digits of Arabic
+            continue
+        }
+        // Hebrew to Arabic Extended-A and the presentation forms.
+        if (b >= 0xD6 && b <= 0xDF) || (b == 0xE0 && c < 0xA4) {
+            return 2
+        }
+        if b == 0xEF && ((c >= 0xAC && c <= 0xB7) || (c == 0xB9 || c == 0xBA || c == 0xBB)) {
+            return 2
+        }
+        // The old scripts of the Near East, and Adlam and its neighbours.
+        if b == 0xF0 && (c == 0x90 || c == 0x9E) && i + 2 < text.len() && text[i + 2] >= 0xA0 {
+            return 2
+        }
+        if b == 0xE2 && c == 0x80 && i + 2 < text.len() {
+            // The marks that are nothing but a direction.
+            if text[i + 2] == 0x8E {
+                return 1
+            }
+            if text[i + 2] == 0x8F {
+                return 2
+            }
+        }
+        // Punctuation and symbols
+        if (
+            b == 0xC2
+            || (b == 0xE2 && c < 0xB0)
+            || (b == 0xE3 && c == 0x80)
+            || b == 0xCC
+            || b == 0xCD
+        ) {
+            continue
+        }
+        return 1
+    }
+    return 0
+}
+
+// The text that a control holds now, for `dir=auto`. Until it is told, the attribute or the text
+// inside counts.
+pub fn (t: mut NodeStates)->set_value_direction(node: dom::NodeId, value: String) {
+    let rtl: bool = first_direction(value) == 2
+    if t.values_rtl.get(node) != rtl {
+        t.values_rtl->put(node, rtl)
+        t.turned->push(node)
+    }
+}
+
+// ---- changes ---------------------------------------------------------------------------
+
+// Text, or what is said of its direction, changed inside of an element: `dir=auto` may turn there
+// and above.
+fn (e: mut StyleEngine)->inside_turned(d: dom::Dom, node: dom::NodeId) {
+    var at: dom::NodeId = node
+    for at != 0 {
+        let it: dom::Node = d.node(at)
+        if it.kind == dom::NodeKind.Element {
+            match dir_of(it) {
+                Dir.Auto => e->turned(d, at)
+                _ => {}
+            }
+            let slot: ?dom::NodeId = d.slot_of.get(at)
+            if slot != null && d.has_attribute(slot, DIR) {
+                e->turned(d, slot)
+            }
+        }
+        at = it.parent
+    }
+}
+
+// An element, and what is in it, may run the other way now.
+fn (e: mut StyleEngine)->turned(d: dom::Dom, node: dom::NodeId) {
+    e->mark(d, node, DIRTY_ITSELF | DIRTY_BELOW)
+    if e.has_uses() {
+        e->seek(ON_DIR)
+        e.origins->push(node)
+    }
+    if e.asks_for(ON_DIR) {
+        var at: dom::NodeId = node
+        for at != 0 {
+            if d.is_element(at) {
+                e->apply(d, at, [ON_DIR])
+            }
+            at = d.next_in_tree(at, node)
+        }
+    }
+}

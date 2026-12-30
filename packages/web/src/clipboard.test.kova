@@ -1,0 +1,55 @@
+import jslib
+import std::testing
+
+// What a script writes to the clipboard and gets back, and the files of a DataTransfer, as Chromium
+// 145 has them: testdata/input/clips1.jsonl.
+
+fn (s: mut Stage)->clip(source: String) String {
+    s->said(
+        "window.r = ''; (async () => ${source})().then(v => { r = String(v) }, e => { r = e.name })",
+    )
+    let template: Tab = Tab.template(jslib::template())
+    for _ in 0..<5 {
+        s.tab.page->after_task(mut s.tab.vm)
+        s.tab->run_tasks(template, s.tab.page.clock.time() + 1.0)
+    }
+    return s->said("r")
+}
+
+const WRITES: String = "(async (types) => { const all = {}; for (const t in types) all[t] = new Blob([types[t]], { type: t }); await navigator.clipboard.write([new ClipboardItem(all)]); const [it] = await navigator.clipboard.read(); const out = []; for (const t of it.types) out.push(t + '=' + await (await it.getType(t)).text()); return out.join('|') })"
+
+fn Stage.with_clipboard() Stage {
+    var s = Stage.of("<input id=n type=file multiple>")
+    for name in ["clipboard-read", "clipboard-write"] {
+        s.tab.page.shared.permissions->push(Permission{ origin: "*", name: name.clone() })
+    }
+    return s
+}
+
+test "markup comes back from the clipboard without its scripts" {
+    var s = Stage.with_clipboard()
+    let told: String = s->clip(
+        "await ${WRITES}({ 'text/html': '<b onclick=\"x()\">a</b><script>x()</scr' + 'ipt>' })",
+    )
+    testing::expect(told.contains("<b"))
+    testing::expect(!told.contains("onclick"))
+    testing::expect(!told.contains("<script"))
+}
+
+test "types of the page's own come first, and an empty text isn't there" {
+    var s = Stage.with_clipboard()
+    testing::expect(
+        s->clip("await ${WRITES}({ 'text/plain': 'a', 'web a/b': '' })") == "web a/b=|text/plain=a",
+    )
+    testing::expect(s->clip("await ${WRITES}({ 'text/plain': '', 'web a/b': 'c' })") == "web a/b=c")
+}
+
+test "the files of a DataTransfer are one live list, also for the input that got it" {
+    var s = Stage.of("<input id=n type=file multiple>")
+    testing::expect(
+        s->said(
+            "window.t = new DataTransfer(); window.l = t.files; t.items.add(new File(['a'], 'a.txt')); n.files = t.files; t.items.add(new File(['b'], 'b.txt')); [l === t.files, l.length, n.files.length].join()",
+        )
+        == "true,2,2",
+    )
+}

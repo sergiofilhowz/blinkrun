@@ -1,0 +1,169 @@
+import text::date
+import text::intl
+import text::regexp
+
+// What `jslib` keeps in a realm: plain data that a clone copies. The engine gives it a place and
+// marks `roots`, no more.
+pub struct Library {
+    // The default locale of the realm, and its time zone.
+    pub locale: String,
+    pub time_zone: String,
+    // Values that `jslib` compares against or keeps for itself, by its `R_*` numbers.
+    pub roots: List<Value>,
+    // The arrays that `join` is working on: one inside itself counts as empty.
+    pub joining: List<Value>,
+    // The numbers of natives that `jslib` makes closures of, by its `N_*` numbers.
+    pub natives: List<u32>,
+    // The compiled regular expressions, and where each is by a hash of its source and flags.
+    pub regexps: List<CachedRegexp>,
+    pub regexp_slots: Map<u64, u32>,
+    pub regexp_serial: i32,
+    // The units of the string that a RegExp ran over last, when they don't fit bytes.
+    pub subject_units: List<u16>,
+    // The groups of the last match, for `RegExp.$1` and its like.
+    pub last_groups: List<i32>,
+    // Room for the next search, so that it needs no new memory.
+    pub spare_groups: List<i32>,
+    // The time zones that scripts have used, read on first use.
+    pub zones: List<NamedZone>,
+    // The formatters of Intl that scripts used last. Objects name one by its place and serial, as
+    // they do with regular expressions.
+    pub formatters: List<KeptFormatter>,
+    pub formatter_serial: i32,
+    // Written by natives that read only: see `reads_only`.
+    pub read: bool,
+}
+
+pub struct KeptFormatter {
+    pub serial: i32,
+    // What was asked for: `jslib::intl` makes the formatter again from it.
+    pub request: String,
+    pub formatter: Formatter,
+}
+
+pub enum Formatter {
+    Number {
+        number: intl::NumberFormat,
+    },
+    Plural {
+        plural: intl::PluralRules,
+    },
+    Relative {
+        relative: intl::RelativeTimeFormat,
+    },
+    Lists {
+        list: intl::ListFormat,
+    },
+    Names {
+        names: intl::DisplayNames,
+    },
+    Dates {
+        dates: intl::DateTimeFormat,
+    },
+    Orders {
+        collator: intl::Collator,
+    },
+    Segments {
+        segmenter: intl::Segmenter,
+    },
+}
+
+pub struct NamedZone {
+    // As it was asked for; `zone.id` is the canonical name.
+    pub name: String,
+    pub zone: date::Zone,
+}
+
+// A compiled regular expression. RegExp objects name it by its place and `serial`: when another has
+// taken the place, they compile theirs again.
+pub struct CachedRegexp {
+    pub serial: i32,
+    pub hash: u64,
+    pub source: List<u16>,
+    pub flags: u32,
+    pub program: regexp::Program,
+    // The names of groups as property keys.
+    pub names: List<GroupKey>,
+}
+
+pub struct GroupKey {
+    pub key: Key,
+    pub group: u32,
+}
+
+pub fn Library.new() Library {
+    return Library{
+        locale: "en-US",
+        time_zone: "UTC",
+        roots: List<Value>.new(),
+        joining: List<Value>.new(),
+        natives: List<u32>.new(),
+        regexps: List<CachedRegexp>.new(),
+        regexp_slots: Map<u64, u32>.new(),
+        regexp_serial: 0,
+        subject_units: List<u16>.new(),
+        last_groups: List<i32>.new(),
+        spare_groups: List<i32>.new(),
+        zones: List<NamedZone>.new(),
+        formatters: List<KeptFormatter>.new(),
+        formatter_serial: 0,
+        read: false,
+    }
+}
+
+// Defines a getter that knows which of several properties it stands for: `data` is for
+// `vm.function_data(vm.callee(args))`.
+pub fn (vm: mut Vm)->getter_with(o: Value, name: String, id: u32, data: Value) {
+    let get_name: u32 = vm->function_name(name, "get ")
+    let getter: Value = Value.object_at(vm->new_native(id, get_name, 0, data, 0))
+    let a: u32 = vm->new_accessor(getter, UNDEFINED)
+    let key: Key = vm->name_key(name)
+    vm->put_property(o.cell(), key, Value.cell_at(a).bits, CONFIGURABLE | ACCESSOR)
+}
+
+// Whether the prototype of arrays or objects has elements, which an assignment past the end of an
+// array then asks.
+pub fn (vm: Vm).has_inherited_elements() bool {
+    return vm.inherited_elements
+}
+
+// Another number as soon as a property of an object for which `plain_count` isn't null comes, goes
+// or becomes something else than it was.
+pub fn (vm: Vm).shape_id(o: Value) u32 {
+    return high(vm.w(o.cell()))
+}
+
+// What the own properties of an object under names and symbols hold, accessors as cells that no
+// script may see.
+pub fn (vm: Vm).slots_of(o: Value) List<Value> {
+    let c: u32 = o.cell()
+    var out = List<Value>.new()
+    for i in 0..<vm.shape_count(high(vm.w(c))) {
+        out->push(vm.value_at(low(vm.w(c + 1)) + i))
+    }
+    return out
+}
+
+// Whether they hold what they did when `slots_of` gave the values that an internal object keeps
+// from `first` on. Says nothing when the shape of the object is another one now.
+pub fn (vm: Vm).slots_are(o: Value, kept: Value, first: u32) bool {
+    let c: u32 = o.cell()
+    let slots: u32 = low(vm.w(c + 1))
+    for i in 0..<vm.shape_count(high(vm.w(c))) {
+        if vm.value_at(slots + i) != vm.internal(kept, first + i) {
+            return false
+        }
+    }
+    return true
+}
+
+// `Object.assign(to, from)` when `to` is an empty object of `Object` and `from` a plain one, for
+// callers who know that `Object.prototype` has no setter for a property of `from`: the copy has its
+// shape. False, and nothing done, when it isn't so.
+pub fn (vm: mut Vm)->assign_all(to: Value, from: Value) bool {
+    let w: u64 = vm.w(to.cell())
+    if kind_of(w) != T_OBJECT || (w & (O_EXOTIC | O_NOT_EXTENSIBLE)) != 0 {
+        return false
+    }
+    return vm->copy_all(to.cell(), from.cell())
+}

@@ -1,0 +1,291 @@
+// The server's side of an HTTP/1.1 connection, for the static server and for tests.
+
+import net::headers
+import net::http1
+import std
+import std::net
+
+const BUFFER: usize = 65536
+
+enum Incoming {
+    Length {
+        left: u64,
+    },
+    Chunked {
+        chunks: http1::Chunks,
+    },
+    Done,
+}
+
+pub struct Conn {
+    reader: net::ReadHalf,
+    writer: net::WriteHalf,
+    buffer: List<u8>,
+    at: usize,
+    end: usize,
+    body: Incoming,
+    // The answer must have no body: it is for `HEAD`.
+    bare: bool,
+    // The body that is being written goes in chunks.
+    chunked: bool,
+    // Whether the connection goes on after this answer.
+    pub keeps: bool,
+}
+
+pub fn Conn.over(conn: own net::Connection) Conn {
+    let halves: net::Halves = (own conn).split()
+    return Conn{
+        reader: own halves.reader,
+        writer: own halves.writer,
+        buffer: List<u8>.filled(BUFFER, 0),
+        at: 0,
+        end: 0,
+        body: Incoming.Done,
+        bare: false,
+        chunked: false,
+        keeps: true,
+    }
+}
+
+// Reads once more; false at the end of the stream.
+fn (c: mut Conn)->more(io: std::Io) bool!std::IoError {
+    if c.at == c.end {
+        c.at = 0
+        c.end = 0
+    }
+    if c.end == c.buffer.len() {
+        let rest: List<u8> = c.buffer[c.at..<c.end].clone()
+        if c.at == 0 {
+            c.buffer->append(List<u8>.filled(c.buffer.len(), 0))
+        }
+        c.buffer[..<rest.len()] = rest
+        c.at = 0
+        c.end = rest.len()
+    }
+    let got: ?[]u8 = try c.reader->read(mut c.buffer[c.end..], io)
+    if got == null {
+        return false
+    }
+    c.end += got.len()
+    return true
+}
+
+// The head of the next request, what is left of the last one's body passed over; null when the
+// client has gone or the last answer closed the connection.
+pub fn (c: mut Conn)->next(io: std::Io) ?http1::RequestHead!std::IoError {
+    if !c.keeps {
+        return null
+    }
+    for try c->read_body(io) != null {}
+    var looked: usize = 0
+    for {
+        let from: usize
+        if looked > 3 {
+            from = looked - 3
+        } else {
+            from = 0
+        }
+        let head: ?http1::RequestHead!http1::WireError = http1::parse_request(
+            c.buffer[c.at..<c.end],
+            from,
+        )
+        if head.error != null {
+            return std::IoError.BadHeader
+        }
+        if head != null {
+            c.at += head.length
+            let framing: http1::Framing!http1::WireError = head.framing()
+            if framing.error != null {
+                return std::IoError.BadHeader
+            }
+            match framing {
+                http1::Framing.Length => c.body = Incoming.Length{ left: framing.bytes }
+                http1::Framing.Chunked => c.body = Incoming.Chunked{ chunks: http1::Chunks.new() }
+                _ => c.body = Incoming.Done
+            }
+            c.keeps = http1::keeps_alive(head.modern, head.headers)
+            c.bare = head.method == "HEAD"
+            c.chunked = false
+            return head
+        }
+        looked = c.end - c.at
+        if !try c->more(io) {
+            return null
+        }
+    }
+}
+
+// The next piece of the request's body; null at its end.
+pub fn (c: mut Conn)->read_body(io: std::Io) ?List<u8>!std::IoError {
+    for {
+        match c.body {
+            Incoming.Done => return null
+            _ => {}
+        }
+        if c.at == c.end && !try c->more(io) {
+            return std::IoError.UnexpectedEof
+        }
+        var out = List<u8>.new()
+        match c.body {
+            Incoming.Done => return null
+            Incoming.Length => {
+                let left: u64 = c.body.left
+                var count: usize = c.end - c.at
+                if u64(count) > left {
+                    count = usize(left)
+                }
+                out->append(c.buffer[c.at..<(c.at + count)])
+                c.at += count
+                if u64(count) == left {
+                    c.body = Incoming.Done
+                } else {
+                    c.body = Incoming.Length{ left: left - u64(count) }
+                }
+            }
+            Incoming.Chunked => {
+                let used: usize!http1::WireError = c.body.chunks->push(
+                    c.buffer[c.at..<c.end],
+                    mut out,
+                )
+                if used.error != null {
+                    return std::IoError.BadBody
+                }
+                c.at += used
+                if c.body.chunks.is_done() {
+                    c.body = Incoming.Done
+                }
+            }
+        }
+        if out.len() > 0 {
+            return out
+        }
+    }
+}
+
+// The whole body of the request, up to `most` bytes.
+pub fn (c: mut Conn)->read_all(most: usize, io: std::Io) List<u8>!std::IoError {
+    var out = List<u8>.new()
+    for let piece = try c->read_body(io) {
+        if out.len() + piece.len() > most {
+            return std::IoError.TooLarge
+        }
+        out->append(own piece)
+    }
+    return out
+}
+
+fn (c: Conn).head(status: u16, h: headers::Headers) List<u8> {
+    var out = List<u8>.new()
+    out->reserve(512)
+    out->append("HTTP/1.1 ${status} ${reason_of(status)}\r\n")
+    h.write(mut out)
+    if !c.keeps {
+        out->append("Connection: close\r\n")
+    }
+    return out
+}
+
+// Answers with a whole body, in one write; `Content-Length` is added.
+pub fn (c: mut Conn)->respond(
+    status: u16,
+    h: headers::Headers,
+    body: []u8,
+    io: std::Io,
+) !std::IoError {
+    var out: List<u8> = c.head(status, h)
+    if status != 304 && status != 204 {
+        out->append("Content-Length: ${body.len()}\r\n")
+    }
+    out->append("\r\n")
+    if !c.bare {
+        out->append(body)
+    }
+    try c.writer->write(out, io)
+}
+
+// Begins an answer whose body follows with `write` and ends with `finish`: chunked when the length
+// isn't known.
+pub fn (c: mut Conn)->begin(
+    status: u16,
+    h: headers::Headers,
+    length: ?u64,
+    io: std::Io,
+) !std::IoError {
+    var out: List<u8> = c.head(status, h)
+    if length == null {
+        c.chunked = !c.bare
+        out->append("Transfer-Encoding: chunked\r\n")
+    } else {
+        out->append("Content-Length: ${length}\r\n")
+    }
+    out->append("\r\n")
+    try c.writer->write(out, io)
+}
+
+pub fn (c: mut Conn)->write(bytes: []u8, io: std::Io) !std::IoError {
+    if c.bare || bytes.len() == 0 {
+        return
+    }
+    if !c.chunked {
+        try c.writer->write(bytes, io)
+        return
+    }
+    var out: List<u8> = List<u8>.from("${u64(bytes.len()):x}\r\n")
+    out->append(bytes)
+    out->append("\r\n")
+    try c.writer->write(out, io)
+}
+
+pub fn (c: mut Conn)->finish(io: std::Io) !std::IoError {
+    if c.chunked {
+        try c.writer->write("0\r\n\r\n", io)
+        c.chunked = false
+    }
+}
+
+// Sends bytes as they are: heads with a mistake, for tests.
+pub fn (c: mut Conn)->write_raw(bytes: []u8, io: std::Io) !std::IoError {
+    try c.writer->write(bytes, io)
+}
+
+// The connection as it is after the last head, for another protocol, and what has come already.
+pub struct Raw {
+    pub reader: net::ReadHalf,
+    pub writer: net::WriteHalf,
+    pub ahead: List<u8>,
+}
+
+pub fn (c: own Conn).into_raw() Raw {
+    return Raw{ reader: own c.reader, writer: own c.writer, ahead: c.buffer[c.at..<c.end].clone() }
+}
+
+pub fn reason_of(status: u16) String {
+    match status {
+        101 => return "Switching Protocols"
+        200 => return "OK"
+        201 => return "Created"
+        202 => return "Accepted"
+        204 => return "No Content"
+        206 => return "Partial Content"
+        301 => return "Moved Permanently"
+        302 => return "Found"
+        303 => return "See Other"
+        304 => return "Not Modified"
+        307 => return "Temporary Redirect"
+        308 => return "Permanent Redirect"
+        400 => return "Bad Request"
+        401 => return "Unauthorized"
+        403 => return "Forbidden"
+        404 => return "Not Found"
+        405 => return "Method Not Allowed"
+        409 => return "Conflict"
+        413 => return "Payload Too Large"
+        416 => return "Range Not Satisfiable"
+        422 => return "Unprocessable Entity"
+        429 => return "Too Many Requests"
+        500 => return "Internal Server Error"
+        502 => return "Bad Gateway"
+        503 => return "Service Unavailable"
+        _ => return ""
+    }
+}

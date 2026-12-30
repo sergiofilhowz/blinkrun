@@ -1,0 +1,541 @@
+import net
+import net::headers
+import net::url
+import play::syntax
+import std
+
+// The requests of a context as the test sees them: one record for each hop of a redirect.
+
+struct Exchange {
+    page: u32,
+    frame: u32,
+    url: String,
+    method: String,
+    headers: headers::Headers,
+    body: List<u8>,
+    resource_type: String,
+    is_navigation: bool,
+    // A route could have answered it.
+    is_routed: bool,
+    // 0: none.
+    redirected_from: u32,
+    reply: ?Reply,
+    // The body as it came, for those that may be asked for it.
+    received: List<u8>,
+    keeps: bool,
+    is_over: bool,
+    // Its page has closed, and the body went with it.
+    is_gone: bool,
+    // See `breaks_off`.
+    is_broken_off: bool,
+    // A page was asked for and none came: the answer is empty, or a file to keep.
+    is_no_page: bool,
+    // All of the body came, whatever was said of the request.
+    is_whole: bool,
+    // The test was told of its end, so it may ask; a trace has it, with what a route made of it.
+    is_told: bool,
+    // Of the last that its page made, see past.kova.
+    is_recent: bool,
+    is_traced: bool,
+    // The trace is being read, which gets the body also of a page that has closed.
+    is_read: bool,
+    outcome: String,
+    // Why there is no answer, or no whole one.
+    failure: String,
+    // When it began, in ms since 1970.
+    began: f64,
+    // Operations that wait for the head, and for the body.
+    wait_for_head: List<u32>,
+    wait_for_body: List<u32>,
+}
+
+// One that has begun; the rest is filled in by who knows it.
+fn Exchange.new(page: u32, frame: u32, resource_type: String, now: f64) Exchange {
+    return Exchange{
+        page: page,
+        frame: frame,
+        url: "",
+        method: "GET",
+        headers: headers::Headers.new(),
+        body: List<u8>.new(),
+        resource_type: resource_type.clone(),
+        is_navigation: false,
+        is_routed: false,
+        redirected_from: 0,
+        reply: null,
+        received: List<u8>.new(),
+        keeps: false,
+        is_over: false,
+        is_gone: false,
+        is_broken_off: false,
+        is_no_page: false,
+        is_whole: false,
+        is_told: false,
+        is_recent: false,
+        is_traced: false,
+        is_read: false,
+        outcome: "",
+        failure: "",
+        began: now,
+        wait_for_head: List<u32>.new(),
+        wait_for_body: List<u32>.new(),
+    }
+}
+
+struct Reply {
+    url: String,
+    status: u16,
+    reason: String,
+    headers: headers::Headers,
+    // `127.0.0.1:5201`; empty for a stored answer.
+    address: String,
+    // It came from the cache.
+    is_stored: bool,
+    timing: ?net::Timing,
+    // Since the beginning, in ms; -1 while it isn't over.
+    end: f64,
+    request_head_bytes: u32,
+    head_bytes: u32,
+    body_bytes: u64,
+}
+
+fn millis(d: ?std::Duration) f64 {
+    if d == null {
+        return -1
+    }
+    return f64(d / 1us) / 1000
+}
+
+// As DevTools gives them, in the order of their names' bytes.
+fn header_list(list: headers::Headers) Data {
+    var order: List<usize> = List<usize>.new()
+    for i in 0..<list.len() {
+        order->push(i)
+    }
+    order->sort_by(fn(a: usize, b: usize) bool {
+        return list.name(a) < list.name(b) || (list.name(a) == list.name(b) && a < b)
+    })
+    var out = List<Data>.new()
+    for i in order {
+        var one = Record.new()
+        one->text("name", list.name(i))
+        one->text("value", list.value(i))
+        out->push(one->data())
+    }
+    return Data.Items{ items: own out }
+}
+
+// What the network process adds behind the page's back: `Request.headers()` doesn't show it,
+// `allHeaders()` does.
+fn is_added_late(name: String) bool {
+    match syntax::lower_case(name) {
+        "accept-encoding", "content-length" => return true
+        "sec-fetch-dest", "sec-fetch-mode", "sec-fetch-site", "sec-fetch-user" => return true
+        "sec-fetch-storage-access" => return true
+        _ => return false
+    }
+}
+
+fn is_about_cache(name: String) bool {
+    let small: String = syntax::lower_case(name)
+    return small == "pragma" || small == "cache-control"
+}
+
+// `Request.headers()`. With routes on it is what the route was shown, and then `allHeaders()` is no
+// more than that.
+fn (r: Exchange).provisional_headers() headers::Headers {
+    if r.url.starts_with("blob:") {
+        return r.headers.clone()
+    }
+    var out: headers::Headers = headers::Headers.new()
+    // Routes turn the cache off, and that says both.
+    let is_cacheless: bool = r.is_routed && r.headers.has("pragma")
+    for i in 0..<r.headers.len() {
+        let name: String = r.headers.name(i)
+        if is_added_late(name) || (is_cacheless && is_about_cache(name)) {
+            continue
+        }
+        if !r.is_routed {
+            match syntax::lower_case(name) {
+                "cookie" => continue
+                // The page's own word is shown.
+                "accept" => {
+                    let is_asked: bool = r.resource_type == "fetch" || r.resource_type == "xhr"
+                    if !is_asked || r.headers.value(i) == "*/*" {
+                        continue
+                    }
+                }
+                // Of a module or of a request to another origin; that of a form is added late.
+                "origin" => {
+                    if r.method != "GET" {
+                        continue
+                    }
+                }
+                _ => {}
+            }
+        }
+        out->add(name, r.headers.value(i))
+    }
+    return out
+}
+
+// `Request.allHeaders()`: what went out.
+fn (r: Exchange).sent_headers() headers::Headers {
+    var out: headers::Headers = r.headers.clone()
+    let target: ?url::Url = url::Url.parse(r.url, null)
+    if target != null && target.is_http() {
+        out->set("Host", target.host())
+        out->set("Connection", "keep-alive")
+        if r.body.len() > 0 {
+            out->set("Content-Length", "${r.body.len()}")
+        }
+    }
+    return out
+}
+
+// What a context that closed knew of its requests. The test may hold their objects for as long as
+// it likes, and may close the context before it has heard of the last ones.
+struct Closed {
+    context: u32,
+    records: Map<u32, Exchange>,
+}
+
+const CLOSED_KEPT: usize = 8
+
+fn (b: mut Browser)->keep_records(context: own Context) {
+    if context.records.len() == 0 {
+        return
+    }
+    if b.closed.len() >= CLOSED_KEPT {
+        b->drop_closed()
+    }
+    b.closed->push(Closed{ context: context.id, records: own context.records })
+}
+
+// The oldest one goes that no trace needs.
+fn (b: mut Browser)->drop_closed() {
+    for i in 0..<b.closed.len() {
+        if !b.is_in_trace(b.closed[i].context) {
+            b.closed->remove_at(i)
+            return
+        }
+    }
+}
+
+fn (b: Browser).records_of(context: u32) ?Map<u32, Exchange> in b {
+    let here: ?Context = b.contexts.get(context)
+    if here != null {
+        return here.records
+    }
+    for it in b.closed {
+        if it.context == context {
+            return it.records
+        }
+    }
+    return null
+}
+
+pub fn (b: Browser).request_info(context: u32, id: u32, origin: f64) ?Data {
+    let records: ?Map<u32, Exchange> = b.records_of(context)
+    if records == null {
+        return null
+    }
+    return request_info(records, context, id, origin)
+}
+
+pub fn (b: Browser).response_info(context: u32, id: u32) ?Data {
+    let records: ?Map<u32, Exchange> = b.records_of(context)
+    if records == null {
+        return null
+    }
+    return response_info(records, id)
+}
+
+// Playwright adds the head up by itself: without what stands behind the `?`, and without the empty
+// line at its end.
+fn shown_head_bytes(address: String, sent: u32) u32 {
+    var hidden: u32 = 2
+    let query: ?usize = address.index_of("?")
+    if query != null {
+        hidden += u32(address.len() - query)
+    }
+    // Nothing was sent for what a route answered.
+    if sent < hidden {
+        return sent
+    }
+    return sent - hidden
+}
+
+fn long_id(context: u32, id: u32) f64 {
+    return f64((u64(context) << 32) | u64(id))
+}
+
+// `RequestInfo`, with times since `origin`.
+fn request_info(records: Map<u32, Exchange>, context: u32, id: u32, origin: f64) ?Data {
+    let r: ?Exchange = records.get(id)
+    if r == null {
+        return null
+    }
+    var o = Record.new()
+    o->number("request", long_id(context, id))
+    o->text("url", r.url)
+    o->text("method", r.method)
+    o->put("headers", header_list(r.provisional_headers()))
+    if !r.is_routed {
+        o->put("rawHeaders", header_list(r.sent_headers()))
+    }
+    if r.body.len() > 0 {
+        o->put("body", Data.Bytes{ bytes: r.body.clone() })
+    }
+    o->text("resourceType", r.resource_type)
+    o->flag("isNavigationRequest", r.is_navigation)
+    o->number("frame", f64((u64(r.page) << 32) | u64(r.frame)))
+    if r.redirected_from != 0 && records.contains(r.redirected_from) {
+        o->number("redirectedFrom", long_id(context, r.redirected_from))
+    }
+    o->number("page", f64(r.page))
+    o->number("time", r.began - origin)
+    if r.outcome != "" {
+        o->text("outcome", r.outcome)
+    }
+    if r.failure != "" {
+        o->text("errorText", r.failure)
+    }
+    return o->data()
+}
+
+// `ResponseInfo`; null while there is none, or none will come.
+fn response_info(records: Map<u32, Exchange>, id: u32) ?Data {
+    let r: ?Exchange = records.get(id)
+    if r == null {
+        return null
+    }
+    let reply: ?Reply = r.reply
+    if reply == null {
+        return null
+    }
+    var o = Record.new()
+    o->text("url", reply.url)
+    o->number("status", f64(reply.status))
+    o->text("statusText", reply.reason)
+    let given: Data = header_list(reply.headers)
+    if reply.headers.has("set-cookie") {
+        // Only `allHeaders()` shows what the page may not see.
+        var seen: headers::Headers = reply.headers.clone()
+        seen->remove("set-cookie")
+        o->put("headers", header_list(seen))
+        o->put("rawHeaders", own given)
+    } else {
+        o->put("headers", own given)
+    }
+    o->flag("fromServiceWorker", false)
+    let colon: ?usize = reply.address.last_index_of(":")
+    if colon != null {
+        var server = Record.new()
+        let host: String = reply.address[0..<colon]
+        server->text("ipAddress", host.trim_prefix("[").trim_suffix("]"))
+        server->number("port", f64.parse(reply.address[(colon + 1)..]) ?? 0)
+        o->put("serverAddr", server->data())
+    }
+    var timing = Record.new()
+    timing->number("startTime", r.began)
+    let times: ?net::Timing = reply.timing
+    if times != null {
+        let connects: f64 = millis(times.connect_start)
+        if connects >= 0 {
+            timing->number("domainLookupStart", 0)
+        } else {
+            timing->number("domainLookupStart", -1)
+        }
+        timing->number("domainLookupEnd", connects)
+        timing->number("connectStart", connects)
+        timing->number("secureConnectionStart", millis(times.secure_start))
+        timing->number("connectEnd", millis(times.connect_end))
+        timing->number("requestStart", millis(times.request_start))
+        timing->number("responseStart", millis(times.response_start))
+    }
+    timing->number("responseEnd", reply.end)
+    o->put("timing", timing->data())
+    var sizes = Record.new()
+    sizes->number("requestBodySize", f64(r.body.len()))
+    sizes->number("requestHeadersSize", f64(shown_head_bytes(r.url, reply.request_head_bytes)))
+    sizes->number("responseBodySize", f64(reply.body_bytes))
+    sizes->number("responseHeadersSize", f64(reply.head_bytes))
+    o->put("sizes", sizes->data())
+    return o->data()
+}
+
+// `N.waitForResponse`
+pub fn (c: mut Context)->wait_for_response(w: mut Ways, op: u32, id: u32) {
+    let info: ?Data = response_info(c.records, id)
+    if info != null {
+        w->settle(op, info.clone())
+        return
+    }
+    let r: ?mut Exchange = mut c.records->get(id)
+    if r == null || r.is_over {
+        w->settle(op, Data.Null)
+        return
+    }
+    r.wait_for_head->push(op)
+}
+
+// `N.responseBody`
+pub fn (c: mut Context)->response_body(w: mut Ways, op: u32, id: u32) {
+    let r: ?mut Exchange = mut c.records->get(id)
+    if r == null {
+        w->fail(op, Failure.plain("No resource with given identifier found"))
+        return
+    }
+    if !r.is_over {
+        r.wait_for_body->push(op)
+        return
+    }
+    w->give_body(op, r)
+}
+
+fn (w: mut Ways)->give_body(op: u32, r: Exchange) {
+    let reply: ?Reply = r.reply
+    if r.is_gone && !r.is_read {
+        w->fail(op, Failure.closed())
+    } else if r.is_broken_off && r.resource_type != "fetch" {
+        w->settle(op, Data.Bytes{ bytes: r.received.clone() })
+    } else if r.failure != "" && !r.is_broken_off {
+        w->fail(op, Failure.plain(r.failure))
+    } else if reply != null && reply.status >= 300 && reply.status < 400 {
+        w->fail(op, Failure.plain("Response body is unavailable for redirect responses"))
+    } else if !r.keeps_body() || r.is_broken_off {
+        w->fail(
+            op,
+            Failure.plain(
+                "Protocol error (Network.getResponseBody): No data found for resource with given identifier",
+            ),
+        )
+    } else {
+        w->settle(op, Data.Bytes{ bytes: r.received.clone() })
+    }
+}
+
+// The answer is there: who waited for it hears.
+fn (c: mut Context)->tell_head(w: mut Ways, id: u32) {
+    let info: ?Data = response_info(c.records, id)
+    let r: ?mut Exchange = mut c.records->get(id)
+    if r == null || info == null {
+        return
+    }
+    for let op = r.wait_for_head->pop_first() {
+        w->settle(op, info.clone())
+    }
+    let page: u32 = r.page
+    if page == 0 {
+        return
+    }
+    c.tell_tools_of_answer(mut w, id)
+    if c.listens.response || c.facts_of(page).listens.response {
+        // It began before somebody listened. The body comes after this, so all of it is kept.
+        c->keep_record(id)
+        w->say("response", u64(page), c.event_of(id))
+    }
+}
+
+fn (c: mut Context)->keep_record(id: u32) {
+    let r: ?mut Exchange = mut c.records->get(id)
+    if r != null {
+        r.keeps = true
+    }
+}
+
+fn (c: Context).event_of(id: u32) Data {
+    var o = Record.new()
+    o->number("request", f64(c.request_id(id)))
+    o->number("context", f64(c.id))
+    return o->data()
+}
+
+// A record is over, well or not. What nobody will ask for is forgotten.
+fn (c: mut Context)->close_record(w: mut Ways, id: u32, ending: String) {
+    let r: ?mut Exchange = mut c.records->get(id)
+    if r == null || r.is_over {
+        return
+    }
+    var failure: String = ending.clone()
+    if failure == "" && r.is_no_page {
+        // The page stays as it is, and for it the request has failed.
+        failure = "net::ERR_ABORTED"
+    }
+    r.is_over = true
+    r.is_whole = ending == ""
+    r.failure = failure.clone()
+    let began: f64 = r.began
+    let page: u32 = r.page
+    if w.journal.is_on() {
+        let status: u16
+        if r.reply != null {
+            status = r.reply.status
+        } else {
+            status = 0
+        }
+        w.journal->note(w.now, page, "(${id}) ${status} ${failure}")
+    }
+    if r.reply != null {
+        r.reply.end = w.now - began
+    }
+    for let op = r.wait_for_head->pop_first() {
+        w->settle(op, Data.Null)
+    }
+    for let op = r.wait_for_body->pop_first() {
+        w->give_body(op, r)
+    }
+    c.tell_tools_of_end(mut w, id)
+    let here: Listening = c.facts_of(page).listens
+    // Whoever hears of a request may ask for it, also of one that began before anybody listened.
+    var is_told: bool = false
+    if page == 0 {} else if failure == "" {
+        if c.listens.finished || here.finished {
+            is_told = true
+            w->say("requestfinished", u64(page), c.event_of(id))
+        }
+    } else if c.listens.failed || here.failed {
+        is_told = true
+        var o = Record.new()
+        o->number("request", f64(c.request_id(id)))
+        o->number("context", f64(c.id))
+        o->text("errorText", failure)
+        w->say("requestfailed", u64(page), o->data())
+    }
+    let same: ?mut Exchange = mut c.records->get(id)
+    if same != null {
+        same.is_told = is_told
+        if same.is_unwanted() {
+            c.records->remove(id)
+        }
+    }
+}
+
+// Of a page that has closed: who still waits for an answer or a body hears so, and the bodies go.
+fn (c: mut Context)->forget_bodies(w: mut Ways, page: u32) {
+    var its = List<u32>.new()
+    for entry in c.records.entries() {
+        if entry.value.page == page {
+            its->push(entry.key)
+        }
+    }
+    for id in its {
+        let r: ?mut Exchange = mut c.records->get(id)
+        if r == null {
+            continue
+        }
+        r.is_over = true
+        r.is_gone = true
+        if !r.is_traced {
+            r.received = List<u8>.new()
+        }
+        for let op = r.wait_for_head->pop_first() {
+            w->fail(op, Failure.closed())
+        }
+        for let op = r.wait_for_body->pop_first() {
+            w->fail(op, Failure.closed())
+        }
+    }
+    c->forget_requests_of(page)
+}

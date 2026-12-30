@@ -1,0 +1,34 @@
+<!DOCTYPE html><!-- shot {"width": 640, "height": 300} -->
+<meta charset="utf-8">
+<!-- What use elements show: copies with styles of their own. -->
+<style>
+body{margin:0;background:#fff;font:14px Arial;color:#246}
+svg{position:absolute}
+.v rect{fill:var(--f,#999)}
+.wide rect{stroke:#c33;stroke-width:4}
+#dot{fill:currentColor}
+.set path{stroke:currentColor;fill:none;stroke-width:var(--w,2)}
+</style>
+<svg style="display:none"><defs>
+<symbol id="check" viewBox="0 0 24 24" class="set"><path d="M4 12l5 5L20 6" stroke-linecap="round"/></symbol>
+<symbol id="house" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8v10H3z" fill="none" stroke="currentColor" stroke-width="2"/><rect x="10" y="14" width="4" height="7" fill="currentColor"/></symbol>
+<linearGradient id="g"><stop stop-color="#fc6"/><stop offset="1" stop-color="#c33"/></linearGradient>
+<g id="pair"><circle id="dot" cx="10" cy="10" r="8"/><use href="#check" x="20" width="20" height="20"/></g>
+</defs></svg>
+<svg style="left:10px;top:10px;color:#c33" width="40" height="40"><use href="#check"/></svg>
+<svg style="left:60px;top:10px;color:#393;--w:4" width="40" height="40"><use href="#check"/></svg>
+<svg style="left:110px;top:10px" width="40" height="40"><use href="#house" color="#93c"/></svg>
+<svg style="left:160px;top:10px" width="60" height="40"><use href="#pair" style="color:#06c"/></svg>
+<svg style="left:230px;top:10px" width="60" height="40"><use href="#pair" fill="#fc6" opacity=".5"/></svg>
+<svg style="left:300px;top:10px" width="40" height="40" fill="none" stroke="currentColor" stroke-width="3"><use href="#house" width="24" height="24" x="8" y="8"/></svg>
+<svg style="left:10px;top:70px" width="600" height="100">
+<g class="v" style="--f:#6c9"><rect id="box" x="2" y="2" width="40" height="30" rx="6"/></g>
+<use href="#box" x="60" style="--f:#c69"/><use class="wide" href="#box" x="120"/><g class="wide"><use href="#box" x="180"/></g>
+<use href="#box" x="240" stroke="#000" stroke-dasharray="4 2"/><use href="#box" x="300" transform="rotate(10 320 17)"/>
+<g id="inner"><use href="#box" x="360" fill-opacity=".4"/></g><use href="#inner" x="60" style="--f:#36c"/>
+<g fill="url(#g)"><path id="leaf" d="M480 2h40l-20 30z"/></g><use href="#leaf" x="50" fill="url(#g)"/>
+<text id="word" x="4" y="60">word</text><use href="#word" x="60" fill="#c33"/><use href="#word" x="120" style="font-weight:700"/>
+<clipPath id="c"><use href="#leaf" transform="translate(-300 40)"/></clipPath><rect x="170" y="40" width="70" height="40" fill="#fc6" clip-path="url(#c)"/>
+<g id="cut" clip-path="url(#c)"><rect x="170" y="40" width="70" height="40" fill="currentColor"/></g><use href="#cut" x="80" color="#3a3"/>
+</svg>
+<svg style="left:10px;top:190px" width="300" height="60" viewBox="0 0 150 30"><defs><rect id="late" width="20" height="20" fill="inherit"/></defs><use href="#late" fill="#c33"/><use href="#late" x="30" y="4" fill="#36c" visibility="hidden"/><use href="#late" x="60" y="4"/><use href="#none" x="90"/></svg>

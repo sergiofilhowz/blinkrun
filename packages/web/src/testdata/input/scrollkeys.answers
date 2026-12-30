@@ -1,0 +1,7 @@
+{"job": "1b14f31373aa", "answer": {"steps": [[0, 40, 600], [40, 40], [40, 565], [40, 1090], [40, 565], [40, 40], [40, 4400], [40, 4360], [40, 0], [0, 0], [0, 4400], [0, 0], [0, 0], [0, 0], [0, 525]], "errors": []}}
+{"job": "308303d34d5d", "answer": {"steps": [null, [40, 0], [60, 0], [60, 525], [60, 565], [0, 565], [60, 565], [60, 2600]], "errors": []}}
+{"job": "aa18976369d0", "answer": {"steps": [[40, 0, "BODY"], [215, 0], [215, 525]], "errors": []}}
+{"job": "edc7e86f6ad9", "answer": {"steps": [null, [525], [30, " "], null, [3]], "errors": []}}
+{"job": "01f6a5bae4d3", "answer": {"steps": [null, 175, 215], "log": ["keydown a \"PageDown\" PageDown 34/0", "keyup a \"PageDown\" PageDown 34/0", "scrollend a !b !c !s", "keydown a \"ArrowDown\" ArrowDown 40/0", "keyup a \"ArrowDown\" ArrowDown 40/0", "scrollend a !b !c !s"], "errors": []}}
+{"job": "44fb90a5af3f", "answer": {"steps": [null, 0, 0, 0], "errors": []}}
+{"job": "790b3fab58ae", "answer": {"steps": [0, 0], "errors": []}}

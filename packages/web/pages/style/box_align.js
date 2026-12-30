@@ -1,0 +1,3 @@
+(() => { const out = {}; const box = document.createElement('div'); document.body.append(box); box.innerHTML = '<div id=a style="display:-webkit-box;height:100px;font:16px Arial"><div id=b>x</div></div>'; const a = box.querySelector('#a'), b = box.querySelector('#b');
+for (const v of ['', 'stretch', 'start', 'end', 'center', 'baseline', 'flex-start', 'inherit', 'normal']) for (const o of ['', 'align-items:end', 'direction:rtl']) { a.style.cssText = 'display:-webkit-box;height:100px;font:16px Arial;-webkit-box-align:' + v + ';' + o; out[v + ' ' + o] = getComputedStyle(a).webkitBoxAlign + ' ' + getComputedStyle(b).webkitBoxAlign; }
+box.remove(); return out; })()

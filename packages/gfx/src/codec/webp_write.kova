@@ -1,0 +1,444 @@
+import gfx::deflate
+import std::math
+
+// Writes the lossless kind of WebP. A picture of few colours becomes a list of them and numbers;
+// others lose their green from red and blue, and are written once as they are and once as
+// differences from what their neighbours foretell: the shorter one is kept. Repeats are looked for
+// at one place each, and one set of codes serves the whole picture.
+
+const WEBP_SIDE: u32 = 16384
+const WEBP_FARTHEST: usize = (1 << 20) - 120
+const WEBP_LONGEST: usize = 4096
+const WEBP_HASH: u32 = 16
+// Px of a tile that shares its way to foretell, as a power of two.
+const TILE: u32 = 4
+const MODES: [6]u32 = [1, 2, 7, 11, 12, 4]
+const COPY: u64 = 1 << 63
+
+struct WebpWriter {
+    bits: deflate::BitWriter,
+}
+
+fn (w: mut WebpWriter)->put(value: u32, count: u32) {
+    w.bits->put(value, count)
+}
+
+fn (w: mut WebpWriter)->code(c: u32) {
+    w.bits->code(c)
+}
+
+// Null when a side is empty or longer than WebP can say (16384 px).
+pub fn encode_webp(width: u32, height: u32, pixels: []u32) ?List<u8> {
+    if width == 0 || height == 0 || width > WEBP_SIDE || height > WEBP_SIDE {
+        return null
+    }
+    let opaque: bool = is_opaque(pixels)
+    var colors = List<u32>.new()
+    colors->reserve(pixels.len())
+    for p in pixels {
+        let d: u32 = divided(p)
+        colors->push((d & 0xFF00FF00) | ((d & 0xFF) << 16) | ((d >> 16) & 0xFF))
+    }
+    let few: ?List<u32> = few_colors(colors)
+    if few != null {
+        var w: WebpWriter = webp_start(width, height, opaque)
+        w->numbered(colors, few, usize(width))
+        return w->finished()
+    }
+    for p in mut colors {
+        let green: u32 = (p >> 8) & 0xFF
+        p.* = step_from(p, (green << 16) | green)
+    }
+    var plain: WebpWriter = webp_start(width, height, opaque)
+    plain->put(1, 1)
+    plain->put(2, 2)
+    plain->put(0, 1)
+    plain->picture(colors, usize(width), true)
+    let first: List<u8> = plain->finished()
+    var foretold: WebpWriter = webp_start(width, height, opaque)
+    foretold->put(1, 1)
+    foretold->put(2, 2)
+    foretold->differences(colors, usize(width))
+    let second: List<u8> = foretold->finished()
+    if second.len() < first.len() {
+        return second
+    }
+    return first
+}
+
+fn webp_start(width: u32, height: u32, opaque: bool) WebpWriter {
+    var w = WebpWriter{ bits: deflate::BitWriter.new() }
+    w->put(0x2F, 8)
+    w->put(width - 1, 14)
+    w->put(height - 1, 14)
+    w->put(u32(!opaque), 1)
+    w->put(0, 3)
+    return w
+}
+
+// The whole file around the bits written so far.
+fn (w: mut WebpWriter)->finished() List<u8> {
+    w.bits->align()
+    let data: []u8 = w.bits.out
+    let size: u32 = u32(data.len())
+    var file = List<u8>.new()
+    file->append("RIFF".bytes())
+    file->append(u32.to_little_endian(12 + size + (size & 1)))
+    file->append("WEBPVP8L".bytes())
+    file->append(u32.to_little_endian(size))
+    file->append(data)
+    if (size & 1) != 0 {
+        file->push(0)
+    }
+    return file
+}
+
+// The colours of a picture in order, null when there are more than 256.
+fn few_colors(pixels: []u32) ?List<u32> {
+    // Open addressing; a place in use holds the colour and a bit above it.
+    var seen: [1024]u64 = [1024]u64.filled(0)
+    var out = List<u32>.new()
+    var before: u32 = ~pixels[0]
+    for p in pixels {
+        if p == before {
+            continue
+        }
+        before = p
+        let key: u64 = u64(p) | (1 << 32)
+        var at: usize = usize((p *% 0x9E3779B1) >> 22)
+        for seen[at] != 0 && seen[at] != key {
+            at = (at + 1) & 1023
+        }
+        if seen[at] == 0 {
+            if out.len() == 256 {
+                return null
+            }
+            seen[at] = key
+            out->push(p)
+        }
+    }
+    out->sort()
+    return out
+}
+
+// Numbers of listed colours, several to a px when they are small.
+fn (w: mut WebpWriter)->numbered(pixels: []u32, list: []u32, width: usize) {
+    let bits: u32
+    if list.len() > 16 {
+        bits = 0
+    } else if list.len() > 4 {
+        bits = 1
+    } else if list.len() > 2 {
+        bits = 2
+    } else {
+        bits = 3
+    }
+    w->put(1, 1)
+    w->put(3, 2)
+    w->put(u32(list.len() - 1), 8)
+    var steps = List<u32>.new()
+    var before: u32 = 0
+    for c in list {
+        steps->push(step_from(c, before))
+        before = c
+    }
+    w->picture(steps, steps.len(), false)
+    w->put(0, 1)
+    let across: usize = part_size(width, bits)
+    let height: usize = pixels.len() / width
+    var packed_px = List<u32>.filled(across * height, 0)
+    let each: usize = 8 >> usize(bits)
+    var last: u32 = pixels[0]
+    var number: u32 = place_of(list, last)
+    for y in 0..<height {
+        for x in 0..<width {
+            let p: u32 = pixels[y * width + x]
+            if p != last {
+                last = p
+                number = place_of(list, p)
+            }
+            let at: usize = x & ((1 << usize(bits)) - 1)
+            packed_px[y * across + (x >> usize(bits))] |= number << u32(8 + at * each)
+        }
+    }
+    w->picture(packed_px, across, true)
+}
+
+// Where a colour stands in the sorted list that has it.
+fn place_of(list: []u32, color: u32) u32 {
+    var from: usize = 0
+    var to: usize = list.len()
+    for to - from > 1 {
+        let mid: usize = (from + to) / 2
+        if list[mid] <= color {
+            from = mid
+        } else {
+            to = mid
+        }
+    }
+    return u32(from)
+}
+
+// Differences of all four channels, each for itself.
+fn step_from(a: u32, b: u32) u32 {
+    let one: u32 = ((a | 0x00FF00FF) -% (b & 0xFF00FF00)) & 0xFF00FF00
+    let two: u32 = ((a | 0xFF00FF00) -% (b & 0x00FF00FF)) & 0x00FF00FF
+    return one | two
+}
+
+// How far the channels of a difference are from 0, in all.
+fn size_of(d: u32) u32 {
+    var out: u32 = 0
+    for i in 0..<4 {
+        let c: u32 = (d >> (u32(i) * 8)) & 0xFF
+        out += math::min(c, 256 - c)
+    }
+    return out
+}
+
+// The way to foretell that fits each tile best, then what is left of the px.
+fn (w: mut WebpWriter)->differences(pixels: []u32, width: usize) {
+    let height: usize = pixels.len() / width
+    let across: usize = part_size(width, TILE)
+    let side: usize = 1 << usize(TILE)
+    var modes = List<u32>.new()
+    for ty in 0..<part_size(height, TILE) {
+        for tx in 0..<across {
+            var least: u32 = 0xFFFFFFFF
+            var best: u32 = 1
+            for m in MODES {
+                var sum: u32 = 0
+                // Every other row says enough.
+                for y in math::max(ty * side, 1)..<math::min((ty + 1) * side, height) {
+                    if (y & 1) == 0 {
+                        continue
+                    }
+                    for x in math::max(tx * side, 1)..<math::min((tx + 1) * side, width) {
+                        let at: usize = y * width + x
+                        sum += size_of(step_from(pixels[at], foretell(m, pixels, at, width)))
+                    }
+                }
+                if sum < least {
+                    least = sum
+                    best = m
+                }
+            }
+            modes->push(0xFF000000 | (best << 8))
+        }
+    }
+    w->put(1, 1)
+    w->put(0, 2)
+    w->put(TILE - 2, 3)
+    w->picture(modes, across, false)
+    w->put(0, 1)
+    var rest = List<u32>.filled(pixels.len(), 0)
+    rest[0] = step_from(pixels[0], 0xFF000000)
+    for x in 1..<width {
+        rest[x] = step_from(pixels[x], pixels[x - 1])
+    }
+    for y in 1..<height {
+        let row: usize = y * width
+        rest[row] = step_from(pixels[row], pixels[row - width])
+        for x in 1..<width {
+            let mode: u32 = (modes[(y >> usize(TILE)) * across + (x >> usize(TILE))] >> 8) & 15
+            rest[row + x] = step_from(pixels[row + x], foretell(mode, pixels, row + x, width))
+        }
+    }
+    w->picture(rest, width, true)
+}
+
+// A length or a distance, counted from 1: its symbol, how many more bits and their value.
+fn parts_of(value: usize) [3]u32 {
+    let d: u32 = u32(value - 1)
+    if d < 4 {
+        return [d, 0, 0]
+    }
+    var high: u32 = 2
+    for (d >> (high + 1)) != 0 {
+        high += 1
+    }
+    let more: u32 = high - 1
+    return [2 * high + ((d >> more) & 1), more, d & ((u32(1) << more) - 1)]
+}
+
+// Distances as WebP numbers them: the px above and the one to the left have names of their own.
+fn named_distance(distance: usize, width: usize) usize {
+    if distance == width {
+        return 1
+    }
+    if distance == 1 {
+        return 2
+    }
+    return distance + 120
+}
+
+fn (w: mut WebpWriter)->picture(pixels: []u32, width: usize, outermost: bool) {
+    let tokens: List<u64> = repeats(pixels, width)
+    var green = List<u32>.filled(280, 0)
+    var red = List<u32>.filled(256, 0)
+    var blue = List<u32>.filled(256, 0)
+    var alpha = List<u32>.filled(256, 0)
+    var far = List<u32>.filled(40, 0)
+    for t in tokens {
+        if (t & COPY) != 0 {
+            green[256 + usize(parts_of(usize(t & 0xFFFF))[0])] += 1
+            far[usize(parts_of(usize((t >> 16) & 0xFFFFFFFF))[0])] += 1
+            continue
+        }
+        green[usize((t >> 8) & 0xFF)] += 1
+        red[usize((t >> 16) & 0xFF)] += 1
+        blue[usize(t & 0xFF)] += 1
+        alpha[usize((t >> 24) & 0xFF)] += 1
+    }
+    // No cache of colours, and no tiles with codes of their own.
+    w->put(0, 1)
+    if outermost {
+        w->put(0, 1)
+    }
+    let greens: List<u32> = w->webp_code(green)
+    let reds: List<u32> = w->webp_code(red)
+    let blues: List<u32> = w->webp_code(blue)
+    let alphas: List<u32> = w->webp_code(alpha)
+    let fars: List<u32> = w->webp_code(far)
+    for t in tokens {
+        if (t & COPY) != 0 {
+            let length: [3]u32 = parts_of(usize(t & 0xFFFF))
+            w->code(greens[256 + usize(length[0])])
+            w->put(length[2], length[1])
+            let distance: [3]u32 = parts_of(usize((t >> 16) & 0xFFFFFFFF))
+            w->code(fars[usize(distance[0])])
+            w->put(distance[2], distance[1])
+            continue
+        }
+        w->code(greens[usize((t >> 8) & 0xFF)])
+        w->code(reds[usize((t >> 16) & 0xFF)])
+        w->code(blues[usize(t & 0xFF)])
+        w->code(alphas[usize((t >> 24) & 0xFF)])
+    }
+}
+
+// Px as they are, and repeats as distance << 16 | length with the top bit set.
+fn repeats(pixels: []u32, width: usize) List<u64> {
+    var heads = List<u32>.filled(1 << usize(WEBP_HASH), 0)
+    var out = List<u64>.new()
+    let count: usize = pixels.len()
+    var at: usize = 0
+    for at < count {
+        var length: usize = 0
+        var distance: usize = 0
+        if at + 2 <= count {
+            let slot: usize = pair_hash(pixels, at)
+            let seen: usize = usize(heads[slot])
+            heads[slot] = u32(at + 1)
+            if seen > 0 && at + 1 - seen <= WEBP_FARTHEST {
+                length = same_px(pixels, seen - 1, at)
+                distance = at + 1 - seen
+            }
+            // The row above costs less to name than any other place.
+            if at >= width && distance != width {
+                let above: usize = same_px(pixels, at - width, at)
+                if above > 0 && above + 1 >= length {
+                    length = above
+                    distance = width
+                }
+            }
+        }
+        if length < 3 {
+            out->push(u64(pixels[at]))
+            at += 1
+            continue
+        }
+        out->push(COPY | (u64(named_distance(distance, width)) << 16) | u64(length))
+        if at + length + 1 <= count {
+            heads[pair_hash(pixels, at + 1)] = u32(at + 2)
+            heads[pair_hash(pixels, at + length - 1)] = u32(at + length)
+        }
+        at += length
+    }
+    return out
+}
+
+fn pair_hash(pixels: []u32, at: usize) usize {
+    let both: u64 = u64(pixels[at]) | (u64(pixels[at + 1]) << 32)
+    return usize((both *% 0x9E3779B97F4A7C15) >> u64(64 - WEBP_HASH))
+}
+
+fn same_px(pixels: []u32, a: usize, b: usize) usize {
+    let most: usize = math::min(pixels.len() - b, WEBP_LONGEST)
+    var n: usize = 0
+    for n + 8 <= most {
+        let same: mask32x8 = (
+            u32x8.load(pixels[(a + n)..<(a + n + 8)]) != u32x8.load(pixels[(b + n)..<(b + n + 8)])
+        )
+        let first: ?usize = same.first()
+        if first != null {
+            return n + first
+        }
+        n += 8
+    }
+    for n < most && pixels[a + n] == pixels[b + n] {
+        n += 1
+    }
+    return n
+}
+
+// Writes a set of codes, and gives them back ready to write. One that has a single symbol takes no
+// bits at all.
+fn (w: mut WebpWriter)->webp_code(counts: []u32) List<u32> {
+    var used = List<u32>.new()
+    for i, c in counts {
+        if c > 0 {
+            used->push(u32(i))
+        }
+    }
+    if used.len() == 0 {
+        used->push(0)
+    }
+    let made: deflate::Codes = deflate::Codes.of(counts, 15)
+    if used.len() <= 2 && used[used.len() - 1] < 256 {
+        w->put(1, 1)
+        w->put(u32(used.len() - 1), 1)
+        w->put(1, 1)
+        w->put(used[0], 8)
+        if used.len() == 2 {
+            w->put(used[1], 8)
+            return made.codes
+        }
+        return List<u32>.filled(counts.len(), 0)
+    }
+    w->put(0, 1)
+    let rows: List<[2]u32> = deflate::length_rows(made.lengths)
+    var of_lengths = List<u32>.filled(19, 0)
+    for r in rows {
+        of_lengths[usize(r[0])] += 1
+    }
+    let codes: deflate::Codes = deflate::Codes.of(of_lengths, 7)
+    var last: usize = 19
+    for last > 4 && codes.lengths[usize(CODE_ORDER[last - 1])] == 0 {
+        last -= 1
+    }
+    w->put(u32(last - 4), 4)
+    var kinds: usize = 0
+    for i in 0..<last {
+        w->put(u32(codes.lengths[usize(CODE_ORDER[i])]), 3)
+    }
+    for l in codes.lengths {
+        kinds += usize(l > 0)
+    }
+    w->put(0, 1)
+    for r in rows {
+        if kinds > 1 {
+            w->code(codes.codes[usize(r[0])])
+        }
+        match r[0] {
+            16 => w->put(r[1], 2)
+            17 => w->put(r[1], 3)
+            18 => w->put(r[1], 7)
+            _ => {}
+        }
+    }
+    if used.len() == 1 {
+        return List<u32>.filled(counts.len(), 0)
+    }
+    return made.codes
+}

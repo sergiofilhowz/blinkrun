@@ -1,0 +1,665 @@
+import std::math
+
+// The lossless kind of WebP (VP8L), which also carries the alpha of the lossy kind. Px here have
+// blue in the lowest byte, then green, red and alpha.
+
+const CODE_ORDER: [19]u8 = [17, 18, 0, 1, 2, 3, 4, 5, 16, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+
+// Short distances: how far up (high digit) and how far left, counted from 8.
+const NEAR: [3]String = [
+    "1807171928062729161a262a38053739151b363a252b48044749141c353b464a242c58454b343c035759131d565a232d",
+    "444c555b333d68026769121e666a222e545c434d656b323e78017779535d111f646c424e767a212f757b313f636d525e",
+    "00747c414f1020626e30737d515f40727e616f50717f6070",
+]
+
+struct SlowBits {
+    at: usize,
+    held: u64,
+    count: u32,
+    // Bits taken from beyond the end.
+    missing: u32,
+}
+
+fn SlowBits.new(at: usize) SlowBits {
+    return SlowBits{ at: at, held: 0, count: 0, missing: 0 }
+}
+
+// Lowest bit first.
+fn (b: mut SlowBits)->fill(file: []u8) {
+    for b.count <= 56 {
+        if b.at < file.len() {
+            b.held |= u64(file[b.at]) << u64(b.count)
+            b.at += 1
+        } else {
+            b.missing += 8
+        }
+        b.count += 8
+    }
+}
+
+fn (b: mut SlowBits)->drop(count: u32) {
+    b.held >>= u64(count)
+    b.count -= count
+}
+
+fn (b: mut SlowBits)->take(file: []u8, count: u32) u32 {
+    if b.count < count {
+        b->fill(file)
+    }
+    let v: u32 = u32(b.held & ((u64(1) << u64(count)) - 1))
+    b->drop(count)
+    return v
+}
+
+// Whether more was taken than there is.
+fn (b: SlowBits).ended() bool {
+    return b.missing > b.count
+}
+
+const QUICK: u32 = 8
+
+// One code of up to 15 bits.
+struct PixelCode {
+    // By the next 8 bits: length << 16 | symbol; a length above 8 sends to the search.
+    quick: List<u32>,
+    first: [16]u32,
+    counts: [16]u32,
+    offsets: [16]u32,
+    symbols: List<u16>,
+}
+
+fn PixelCode.build(lengths: []u8) ?PixelCode {
+    var out = PixelCode{
+        quick: List<u32>.new(),
+        first: [16]u32.filled(0),
+        counts: [16]u32.filled(0),
+        offsets: [16]u32.filled(0),
+        symbols: List<u16>.new(),
+    }
+    for l in lengths {
+        out.counts[usize(l & 15)] += 1
+    }
+    out.counts[0] = 0
+    var code: u32 = 0
+    var total: u32 = 0
+    for l in 1..<16 {
+        code = (code + out.counts[l - 1]) << 1
+        out.first[l] = code
+        out.offsets[l] = total
+        total += out.counts[l]
+    }
+    if total == 0 {
+        return null
+    }
+    out.symbols = List<u16>.filled(usize(total), 0)
+    var next: [16]u32 = out.offsets
+    for s in 0..<lengths.len() {
+        let l: usize = usize(lengths[s] & 15)
+        if l > 0 {
+            out.symbols[usize(next[l])] = u16(s)
+            next[l] += 1
+        }
+    }
+    if total == 1 {
+        // The only symbol takes no bits at all.
+        out.quick = List<u32>.filled(1 << usize(QUICK), u32(out.symbols[0]))
+        return out
+    }
+    // Every row of bits must mean something, and no more than one thing.
+    if code + out.counts[15] != (1 << 15) {
+        return null
+    }
+    out.quick = List<u32>.filled(1 << usize(QUICK), 15 << 16)
+    for l in u32(1)..=QUICK {
+        for k in 0..<out.counts[usize(l)] {
+            let symbol: u32 = u32(out.symbols[usize(out.offsets[usize(l)] + k)])
+            var at: u32 = turned_bits(out.first[usize(l)] + k, l)
+            for at < (1 << QUICK) {
+                out.quick[usize(at)] = (l << 16) | symbol
+                at += u32(1) << l
+            }
+        }
+    }
+    return out
+}
+
+// The lowest `count` bits the other way round.
+fn turned_bits(v: u32, count: u32) u32 {
+    var out: u32 = 0
+    var rest: u32 = v
+    for _ in 0..<count {
+        out = (out << 1) | (rest & 1)
+        rest >>= 1
+    }
+    return out
+}
+
+// At least 15 bits must be held.
+fn (b: mut SlowBits)->symbol(code: PixelCode) u32 {
+    let quick: u32 = code.quick[usize(b.held & ((1 << u64(QUICK)) - 1))]
+    let length: u32 = quick >> 16
+    if length <= QUICK {
+        b->drop(length)
+        return quick & 0xFFFF
+    }
+    var v: u32 = 0
+    var bits: u64 = b.held
+    for l in u32(1)..<16 {
+        v = (v << 1) | u32(bits & 1)
+        bits >>= 1
+        let i: usize = usize(l)
+        if v >= code.first[i] && v - code.first[i] < code.counts[i] {
+            b->drop(l)
+            return u32(code.symbols[usize(code.offsets[i] + v - code.first[i])])
+        }
+    }
+    b->drop(15)
+    return 0
+}
+
+// Green with lengths and the colours seen lately, red, blue, alpha and distances.
+struct CodeGroup {
+    codes: [5]PixelCode,
+}
+
+struct Lossless {
+    bits: SlowBits,
+    // Distances for the first 120 codes.
+    near: List<u8>,
+}
+
+fn part_size(size: usize, bits: u32) usize {
+    return (size + (1 << usize(bits)) - 1) >> usize(bits)
+}
+
+fn (d: mut Lossless)->read_code(file: []u8, size: usize) ?PixelCode {
+    var lengths = List<u8>.filled(math::max(size, 256), 0)
+    if d.bits->take(file, 1) == 1 {
+        let two: bool = d.bits->take(file, 1) == 1
+        let wide: u32 = d.bits->take(file, 1)
+        let one: u32 = d.bits->take(file, 1 + wide * 7)
+        lengths[usize(one)] = 1
+        if two {
+            lengths[usize(d.bits->take(file, 8))] = 1
+        }
+        if d.bits.ended() {
+            return null
+        }
+        return PixelCode.build(lengths[..<size])
+    }
+    var of_lengths: [19]u8 = [19]u8.filled(0)
+    for i in 0..<usize(d.bits->take(file, 4) + 4) {
+        of_lengths[usize(CODE_ORDER[i])] = u8(d.bits->take(file, 3))
+    }
+    let meta: ?PixelCode = PixelCode.build(of_lengths)
+    if meta == null {
+        return null
+    }
+    var most: usize = size
+    if d.bits->take(file, 1) == 1 {
+        let wide: u32 = 2 + 2 * d.bits->take(file, 3)
+        most = 2 + usize(d.bits->take(file, wide))
+        if most > size {
+            return null
+        }
+    }
+    var last: u8 = 8
+    var at: usize = 0
+    for at < size && most > 0 {
+        most -= 1
+        d.bits->fill(file)
+        let s: u32 = d.bits->symbol(meta)
+        if s < 16 {
+            lengths[at] = u8(s)
+            at += 1
+            if s != 0 {
+                last = u8(s)
+            }
+            continue
+        }
+        let times: usize
+        var length: u8 = 0
+        if s == 16 {
+            times = 3 + usize(d.bits->take(file, 2))
+            length = last
+        } else if s == 17 {
+            times = 3 + usize(d.bits->take(file, 3))
+        } else {
+            times = 11 + usize(d.bits->take(file, 7))
+        }
+        if at + times > size {
+            return null
+        }
+        for _ in 0..<times {
+            lengths[at] = length
+            at += 1
+        }
+    }
+    if d.bits.ended() {
+        return null
+    }
+    return PixelCode.build(lengths[..<size])
+}
+
+fn (d: mut Lossless)->read_group(file: []u8, cache: usize) ?CodeGroup {
+    let green: ?PixelCode = d->read_code(file, 280 + cache)
+    if green == null {
+        return null
+    }
+    let red: ?PixelCode = d->read_code(file, 256)
+    if red == null {
+        return null
+    }
+    let blue: ?PixelCode = d->read_code(file, 256)
+    if blue == null {
+        return null
+    }
+    let alpha: ?PixelCode = d->read_code(file, 256)
+    if alpha == null {
+        return null
+    }
+    let far: ?PixelCode = d->read_code(file, 40)
+    if far == null {
+        return null
+    }
+    return CodeGroup{ codes: [own green, own red, own blue, own alpha, own far] }
+}
+
+// Lengths and distances: a symbol and some more bits.
+fn (d: mut Lossless)->stretch(file: []u8, symbol: u32) usize {
+    if symbol < 4 {
+        return usize(symbol) + 1
+    }
+    let more: u32 = (symbol - 2) >> 1
+    return usize(((2 + (symbol & 1)) << more) + d.bits->take(file, more)) + 1
+}
+
+// One picture inside the file: the real one, or one of those that say how to read it. What is
+// missing of a broken one stays 0, and `ended` says so.
+fn (d: mut Lossless)->read_pixels(
+    file: []u8,
+    width: usize,
+    height: usize,
+    outermost: bool,
+) ?List<u32> {
+    let cache_bits: u32
+    if d.bits->take(file, 1) == 1 {
+        cache_bits = d.bits->take(file, 4)
+        if cache_bits < 1 || cache_bits > 11 {
+            return null
+        }
+    } else {
+        cache_bits = 0
+    }
+    let cache_size: usize
+    if cache_bits > 0 {
+        cache_size = 1 << usize(cache_bits)
+    } else {
+        cache_size = 0
+    }
+    var tiles = List<u32>.new()
+    var tile_bits: u32 = 0
+    var groups = List<CodeGroup>.new()
+    if outermost && d.bits->take(file, 1) == 1 {
+        tile_bits = 2 + d.bits->take(file, 3)
+        let map: ?List<u32> = d->read_pixels(
+            file,
+            part_size(width, tile_bits),
+            part_size(height, tile_bits),
+            false,
+        )
+        if map == null || d.bits.ended() {
+            return null
+        }
+        tiles = own map
+        var most: usize = 0
+        for t in tiles {
+            most = math::max(most, usize((t >> 8) & 0xFFFF))
+        }
+        // Only groups that are used are kept, whatever their numbers.
+        var place = List<i32>.filled(most + 1, -1)
+        var count: i32 = 0
+        for t in 0..<tiles.len() {
+            let id: usize = usize((tiles[t] >> 8) & 0xFFFF)
+            if place[id] < 0 {
+                place[id] = count
+                count += 1
+            }
+            tiles[t] = u32(place[id])
+        }
+        var kept = List<?CodeGroup>.new()
+        for _ in 0..<count {
+            kept->push(null)
+        }
+        for id in 0..=most {
+            let group: ?CodeGroup = d->read_group(file, cache_size)
+            if group == null {
+                return null
+            }
+            if place[id] >= 0 {
+                kept[usize(place[id])] = own group
+            }
+        }
+        for g in kept {
+            if g != null {
+                groups->push(g.clone())
+            }
+        }
+    } else {
+        let group: ?CodeGroup = d->read_group(file, cache_size)
+        if group == null {
+            return null
+        }
+        groups->push(own group)
+    }
+    let total: usize = width * height
+    let tiles_across: usize = part_size(width, tile_bits)
+    var out = List<u32>.filled(total, 0)
+    var cache = List<u32>.filled(cache_size, 0)
+    var cached: usize = 0
+    var at: usize = 0
+    var x: usize = 0
+    var y: usize = 0
+    for at < total {
+        let which: usize
+        if tiles.len() > 0 {
+            which = usize(tiles[(y >> usize(tile_bits)) * tiles_across + (x >> usize(tile_bits))])
+        } else {
+            which = 0
+        }
+        let group: CodeGroup = groups[which]
+        d.bits->fill(file)
+        let s: u32 = d.bits->symbol(group.codes[0])
+        if s < 256 {
+            let red: u32 = d.bits->symbol(group.codes[1])
+            let blue: u32 = d.bits->symbol(group.codes[2])
+            if d.bits.count < 16 {
+                d.bits->fill(file)
+            }
+            let alpha: u32 = d.bits->symbol(group.codes[3])
+            out[at] = (alpha << 24) | (red << 16) | (s << 8) | blue
+            at += 1
+            x += 1
+        } else if s < 280 {
+            let length: usize = d->stretch(file, s - 256)
+            d.bits->fill(file)
+            let code: usize = d->stretch_far(file, group.codes[4])
+            let back: usize
+            if code > 120 {
+                back = code - 120
+            } else {
+                let near: usize = usize(d.near[code - 1])
+                let up: usize = (near >> 4) * width + 8
+                let left: usize = near & 15
+                if up > left {
+                    back = up - left
+                } else {
+                    back = 1
+                }
+            }
+            if back > at || length > total - at || d.bits.ended() {
+                return out
+            }
+            for k in 0..<length {
+                out[at + k] = out[at + k - back]
+            }
+            at += length
+            x += length
+        } else {
+            for cached < at {
+                cache[usize((out[cached] *% 0x1E35A7BD) >> (32 - cache_bits))] = out[cached]
+                cached += 1
+            }
+            if usize(s) - 280 >= cache_size {
+                return out
+            }
+            out[at] = cache[usize(s) - 280]
+            at += 1
+            x += 1
+        }
+        if d.bits.ended() {
+            break
+        }
+        if x >= width {
+            y += x / width
+            x %= width
+        }
+        if cache_size > 0 {
+            for cached < at {
+                cache[usize((out[cached] *% 0x1E35A7BD) >> (32 - cache_bits))] = out[cached]
+                cached += 1
+            }
+        }
+    }
+    return out
+}
+
+fn (d: mut Lossless)->stretch_far(file: []u8, code: PixelCode) usize {
+    let s: u32 = d.bits->symbol(code)
+    d.bits->fill(file)
+    return d->stretch(file, s)
+}
+
+enum Change {
+    // Px come as steps from what their neighbours foretell.
+    Foretold {
+        bits: u32,
+        data: List<u32>,
+    },
+    // Red and blue come as steps from green and red.
+    Crossed {
+        bits: u32,
+        data: List<u32>,
+    },
+    // Red and blue come less green.
+    NoGreen,
+    // Px are numbers of colours, some to each.
+    Listed {
+        bits: u32,
+        data: List<u32>,
+    },
+}
+
+// The px of a picture from the place where its size has been read. Broken ones give what came
+// before.
+fn read_lossless(file: []u8, from: usize, width: usize, height: usize) ?List<u32> {
+    var d = Lossless{ bits: SlowBits.new(from), near: from_hex(NEAR) }
+    var changes = List<Change>.new()
+    var seen: u32 = 0
+    var inner: usize = width
+    for d.bits->take(file, 1) == 1 {
+        let kind: u32 = d.bits->take(file, 2)
+        if (seen & (u32(1) << kind)) != 0 || d.bits.ended() {
+            return null
+        }
+        seen |= u32(1) << kind
+        if kind == 2 {
+            changes->push(Change.NoGreen)
+        } else if kind == 3 {
+            let count: usize = usize(d.bits->take(file, 8)) + 1
+            let bits: u32
+            if count > 16 {
+                bits = 0
+            } else if count > 4 {
+                bits = 1
+            } else if count > 2 {
+                bits = 2
+            } else {
+                bits = 3
+            }
+            let colors: ?List<u32> = d->read_pixels(file, count, 1, false)
+            if colors == null || d.bits.ended() {
+                return null
+            }
+            // Colours come as steps from the one before; numbers beyond the last are transparent.
+            var list = List<u32>.filled(math::max(256 >> usize(bits), 256), 0)
+            var before: u32 = 0
+            for i in 0..<count {
+                before = added(before, colors[i])
+                list[i] = before
+            }
+            changes->push(Change.Listed{ bits: bits, data: own list })
+            inner = part_size(inner, bits)
+        } else {
+            let bits: u32 = 2 + d.bits->take(file, 3)
+            let data: ?List<u32> = d->read_pixels(
+                file,
+                part_size(inner, bits),
+                part_size(height, bits),
+                false,
+            )
+            if data == null || d.bits.ended() {
+                return null
+            }
+            if kind == 0 {
+                changes->push(Change.Foretold{ bits: bits, data: own data })
+            } else {
+                changes->push(Change.Crossed{ bits: bits, data: own data })
+            }
+        }
+    }
+    let read: ?List<u32> = d->read_pixels(file, inner, height, true)
+    if read == null {
+        return null
+    }
+    var pixels: List<u32> = own read
+    for i in (0..<changes.len()).reversed() {
+        let change: Change = changes[i]
+        match change {
+            Change.Foretold => add_foretold(mut pixels, inner, change.bits, change.data)
+            Change.Crossed => add_crossed(mut pixels, inner, change.bits, change.data)
+            Change.NoGreen => {
+                for k in 0..<pixels.len() {
+                    let p: u32 = pixels[k]
+                    let green: u32 = (p >> 8) & 0xFF
+                    let rest: u32 = ((p & 0x00FF00FF) + ((green << 16) | green)) & 0x00FF00FF
+                    pixels[k] = (p & 0xFF00FF00) | rest
+                }
+            }
+            Change.Listed => {
+                let bits: u32 = change.bits
+                var out = List<u32>.filled(width * height, 0)
+                let each: usize = 8 >> usize(bits)
+                let mask: usize = (1 << each) - 1
+                for y in 0..<height {
+                    for x in 0..<width {
+                        let p: usize = usize((pixels[y * inner + (x >> usize(bits))] >> 8) & 0xFF)
+                        let at: usize = x & ((1 << usize(bits)) - 1)
+                        out[y * width + x] = change.data[(p >> (at * each)) & mask]
+                    }
+                }
+                pixels = own out
+                inner = width
+            }
+        }
+    }
+    return pixels
+}
+
+// Sums of all four channels, each for itself.
+fn added(a: u32, b: u32) u32 {
+    let one: u32 = (a & 0xFF00FF00) +% (b & 0xFF00FF00)
+    let two: u32 = (a & 0x00FF00FF) + (b & 0x00FF00FF)
+    return (one & 0xFF00FF00) | (two & 0x00FF00FF)
+}
+
+fn middle(a: u32, b: u32) u32 {
+    return (((a ^ b) & 0xFEFEFEFE) >> 1) + (a & b)
+}
+
+fn channel(p: u32, shift: u32) i32 {
+    return i32((p >> shift) & 0xFF)
+}
+
+fn slope_choice(top: u32, left: u32, corner: u32) u32 {
+    var balance: i32 = 0
+    for i in 0..<4 {
+        let shift: u32 = u32(i) * 8
+        let k: i32 = channel(corner, shift)
+        balance += math::abs(channel(left, shift) - k) - math::abs(channel(top, shift) - k)
+    }
+    if balance <= 0 {
+        return top
+    }
+    return left
+}
+
+fn whole_slope(left: u32, top: u32, corner: u32) u32 {
+    var out: u32 = 0
+    for i in 0..<4 {
+        let shift: u32 = u32(i) * 8
+        let v: i32 = channel(left, shift) + channel(top, shift) - channel(corner, shift)
+        out |= u32(math::clamp(v, 0, 255)) << shift
+    }
+    return out
+}
+
+fn half_slope(left: u32, top: u32, corner: u32) u32 {
+    let mean: u32 = middle(left, top)
+    var out: u32 = 0
+    for i in 0..<4 {
+        let shift: u32 = u32(i) * 8
+        let m: i32 = channel(mean, shift)
+        out |= u32(math::clamp(m + (m - channel(corner, shift)) / 2, 0, 255)) << shift
+    }
+    return out
+}
+
+// What the px at `at` is likely to be, from the one to its left and the row above.
+fn foretell(mode: u32, out: []u32, at: usize, width: usize) u32 {
+    let left: u32 = out[at - 1]
+    let top: u32 = out[at - width]
+    let corner: u32 = out[at - width - 1]
+    // At the end of a row this is its own first px.
+    let right: u32 = out[at - width + 1]
+    match mode {
+        1 => return left
+        2 => return top
+        3 => return right
+        4 => return corner
+        5 => return middle(middle(left, right), top)
+        6 => return middle(left, corner)
+        7 => return middle(left, top)
+        8 => return middle(corner, top)
+        9 => return middle(top, right)
+        10 => return middle(middle(left, corner), middle(top, right))
+        11 => return slope_choice(top, left, corner)
+        12 => return whole_slope(left, top, corner)
+        13 => return half_slope(left, top, corner)
+        _ => return 0xFF000000
+    }
+}
+
+fn add_foretold(pixels: mut List<u32>, width: usize, bits: u32, modes: []u32) {
+    let across: usize = part_size(width, bits)
+    pixels[0] = added(pixels[0], 0xFF000000)
+    for x in 1..<width {
+        pixels[x] = added(pixels[x], pixels[x - 1])
+    }
+    for y in 1..<(pixels.len() / width) {
+        let row: usize = y * width
+        pixels[row] = added(pixels[row], pixels[row - width])
+        for x in 1..<width {
+            let mode: u32 = (modes[(y >> usize(bits)) * across + (x >> usize(bits))] >> 8) & 15
+            pixels[row + x] = added(pixels[row + x], foretell(mode, pixels, row + x, width))
+        }
+    }
+}
+
+fn crossing(by: u32, color: u32) u32 {
+    return u32.wrap((i32(i8.wrap(by)) * i32(i8.wrap(color))) >> 5)
+}
+
+fn add_crossed(pixels: mut List<u32>, width: usize, bits: u32, factors: []u32) {
+    let across: usize = part_size(width, bits)
+    for y in 0..<(pixels.len() / width) {
+        for x in 0..<width {
+            let f: u32 = factors[(y >> usize(bits)) * across + (x >> usize(bits))]
+            let p: u32 = pixels[y * width + x]
+            let green: u32 = p >> 8
+            let red: u32 = ((p >> 16) +% crossing(f, green)) & 0xFF
+            let blue: u32 = (p +% crossing(f >> 8, green) +% crossing(f >> 16, red)) & 0xFF
+            pixels[y * width + x] = (p & 0xFF00FF00) | (red << 16) | blue
+        }
+    }
+}

@@ -1,0 +1,636 @@
+// Internationalised domain names: UTS #46 processing as the URL standard asks for it
+// (non-transitional, `CheckBidi` and `CheckJoiners` on, no length limits), with Unicode 16. A
+// domain that is ASCII never comes here.
+
+import std::unicode
+import std::utf8
+
+const KIND_VALID: u32 = 0
+const KIND_DISALLOWED: u32 = 1
+const KIND_IGNORED: u32 = 2
+const KIND_DELTA: u32 = 3
+const KIND_ALTERNATE: u32 = 4
+const KIND_TEXT: u32 = 5
+const KIND_EACH: u32 = 6
+
+const CODE_POINT: u32 = 0x1F_FFFF
+const DOT: u32 = 0x2E
+
+fn word(table: String, i: usize) u32 {
+    let at: usize = i * 4
+    return u32.from_little_endian(table.bytes()[at..<(at + 4)])
+}
+
+// The index of the last record of `size` words whose first word, cut to a code point, is at most
+// `cp`.
+fn last_at_most(table: String, size: usize, cp: u32) ?usize {
+    var low: usize = 0
+    var high: usize = table.len() / (size * 4)
+    for low < high {
+        let middle: usize = (low + high) / 2
+        if (word(table, middle * size) & CODE_POINT) <= cp {
+            low = middle + 1
+        } else {
+            high = middle
+        }
+    }
+    if low == 0 {
+        return null
+    }
+    return low - 1
+}
+
+// What a range table says of `cp`; 0 before its first range.
+fn class_of(table: String, cp: u32) u32 {
+    let at: ?usize = last_at_most(table, 1, cp)
+    if at == null {
+        return 0
+    }
+    return word(table, at) >> 21
+}
+
+struct Mapping {
+    kind: u32,
+    // For DELTA, ALTERNATE and EACH: the one code point it maps to.
+    to: u32,
+    // For TEXT: a part of `MAPPED`.
+    from: usize,
+    length: usize,
+}
+
+fn mapping_of(cp: u32) Mapping {
+    let at: ?usize = last_at_most(MAPPING, 2, cp)
+    if at == null {
+        return Mapping{ kind: KIND_DISALLOWED, to: 0, from: 0, length: 0 }
+    }
+    let head: u32 = word(MAPPING, at * 2)
+    let value: u32 = word(MAPPING, at * 2 + 1)
+    let first: u32 = head & CODE_POINT
+    let kind: u32 = head >> 21
+    match kind {
+        KIND_DELTA => {
+            // A signed distance in 21 bits.
+            let to: u32 = (cp + value) & CODE_POINT
+            return Mapping{ kind: kind, to: to, from: 0, length: 1 }
+        }
+        KIND_ALTERNATE => {
+            if (cp - first) % 2 == 1 {
+                return Mapping{ kind: KIND_VALID, to: 0, from: 0, length: 0 }
+            }
+            return Mapping{ kind: kind, to: cp + 1, from: 0, length: 1 }
+        }
+        KIND_EACH => {
+            let to: u32 = word(MAPPED, usize(value + cp - first))
+            return Mapping{ kind: kind, to: to, from: 0, length: 1 }
+        }
+        KIND_TEXT => {
+            return Mapping{
+                kind: kind,
+                to: 0,
+                from: usize(value & 0xFFFF),
+                length: usize(value >> 16),
+            }
+        }
+        _ => return Mapping{ kind: kind, to: 0, from: 0, length: 0 }
+    }
+}
+
+fn combining_class(cp: u32) u32 {
+    if cp < 0x300 {
+        return 0
+    }
+    return class_of(COMBINING, cp)
+}
+
+const HANGUL_S: u32 = 0xAC00
+const HANGUL_L: u32 = 0x1100
+const HANGUL_V: u32 = 0x1161
+const HANGUL_T: u32 = 0x11A7
+
+fn push_decomposed(out: mut List<u32>, cp: u32) {
+    if cp < 0xC0 {
+        out->push(cp)
+        return
+    }
+    if cp >= HANGUL_S && cp < HANGUL_S + 11172 {
+        let s: u32 = cp - HANGUL_S
+        out->push(HANGUL_L + s / 588)
+        out->push(HANGUL_V + (s % 588) / 28)
+        if s % 28 != 0 {
+            out->push(HANGUL_T + s % 28)
+        }
+        return
+    }
+    let at: ?usize = last_at_most(DECOMPOSED, 3, cp)
+    if at == null || word(DECOMPOSED, at * 3) != cp {
+        out->push(cp)
+        return
+    }
+    push_decomposed(mut out, word(DECOMPOSED, at * 3 + 1))
+    let second: u32 = word(DECOMPOSED, at * 3 + 2)
+    if second != 0 {
+        push_decomposed(mut out, second)
+    }
+}
+
+fn composite(a: u32, b: u32) ?u32 {
+    if a >= HANGUL_L && a < HANGUL_L + 19 && b >= HANGUL_V && b < HANGUL_V + 21 {
+        return HANGUL_S + ((a - HANGUL_L) * 21 + (b - HANGUL_V)) * 28
+    }
+    if a >= HANGUL_S && a < HANGUL_S + 11172 && (a - HANGUL_S) % 28 == 0 {
+        if b > HANGUL_T && b < HANGUL_T + 28 {
+            return a + (b - HANGUL_T)
+        }
+    }
+    var low: usize = 0
+    var high: usize = COMPOSED.len() / 12
+    let wanted: u64 = (u64(a) << 32) | u64(b)
+    for low < high {
+        let middle: usize = (low + high) / 2
+        let found: u64 = (
+            (u64(word(COMPOSED, middle * 3)) << 32) | u64(word(COMPOSED, middle * 3 + 1))
+        )
+        if found == wanted {
+            return word(COMPOSED, middle * 3 + 2)
+        }
+        if found < wanted {
+            low = middle + 1
+        } else {
+            high = middle
+        }
+    }
+    return null
+}
+
+// Normalization Form C.
+pub fn nfc(text: []u32) List<u32> {
+    var plain: bool = true
+    for cp in text {
+        if cp >= 0x300 {
+            plain = false
+        }
+    }
+    if plain {
+        return text.clone()
+    }
+    var parts = List<u32>.new()
+    for cp in text {
+        push_decomposed(mut parts, cp)
+    }
+    // Marks into canonical order: an insertion sort of each run of them.
+    for i in 1..<parts.len() {
+        let class: u32 = combining_class(parts[i])
+        if class == 0 {
+            continue
+        }
+        var j: usize = i
+        for j > 0 && combining_class(parts[j - 1]) > class {
+            parts->swap(j, j - 1)
+            j -= 1
+        }
+    }
+    var out = List<u32>.new()
+    var starter: ?usize = null
+    var last_class: u32 = 0
+    for cp in parts {
+        let class: u32 = combining_class(cp)
+        if starter != null {
+            // Blocked when something between has the same or a higher class.
+            let adjacent: bool = out.len() == starter + 1
+            if adjacent || (last_class < class && last_class != 0) {
+                let joined: ?u32 = composite(out[starter], cp)
+                if joined != null {
+                    out[starter] = joined
+                    continue
+                }
+            }
+        }
+        if class == 0 {
+            starter = out.len()
+        }
+        last_class = class
+        out->push(cp)
+    }
+    return out
+}
+
+const PUNY_BASE: u32 = 36
+const PUNY_T_MIN: u32 = 1
+const PUNY_T_MAX: u32 = 26
+
+fn adapt(delta: u32, points: u32, first: bool) u32 {
+    var d: u32 = delta
+    if first {
+        d /= 700
+    } else {
+        d /= 2
+    }
+    d += d / points
+    var k: u32 = 0
+    for d > ((PUNY_BASE - PUNY_T_MIN) * PUNY_T_MAX) / 2 {
+        d /= PUNY_BASE - PUNY_T_MIN
+        k += PUNY_BASE
+    }
+    return k + (PUNY_BASE * d) / (d + 38)
+}
+
+fn threshold(k: u32, bias: u32) u32 {
+    if k <= bias {
+        return PUNY_T_MIN
+    }
+    if k >= bias + PUNY_T_MAX {
+        return PUNY_T_MAX
+    }
+    return k - bias
+}
+
+fn puny_digit(d: u32) u8 {
+    if d < 26 {
+        return 'a' + u8(d)
+    }
+    return '0' + u8(d - 26)
+}
+
+// The Punycode of a label, without `xn--`; null when it is too long to compute.
+pub fn punycode_encode(label: []u32) ?String {
+    var out = ""
+    for cp in label {
+        if cp < 0x80 {
+            out->push(u8(cp))
+        }
+    }
+    let basic: u32 = u32(out.len())
+    var handled: u32 = basic
+    if basic > 0 {
+        out->append("-")
+    }
+    var n: u32 = 0x80
+    var delta: u32 = 0
+    var bias: u32 = 72
+    for usize(handled) < label.len() {
+        var next: u32 = u32.MAX
+        for cp in label {
+            if cp >= n && cp < next {
+                next = cp
+            }
+        }
+        let step: u64 = u64(next - n) * u64(handled + 1) + u64(delta)
+        if step > 0x7FFF_FFFF {
+            return null
+        }
+        delta = u32(step)
+        n = next
+        for cp in label {
+            if cp < n {
+                delta += 1
+            }
+            if cp == n {
+                var q: u32 = delta
+                var k: u32 = PUNY_BASE
+                for {
+                    let t: u32 = threshold(k, bias)
+                    if q < t {
+                        break
+                    }
+                    out->push(puny_digit(t + (q - t) % (PUNY_BASE - t)))
+                    q = (q - t) / (PUNY_BASE - t)
+                    k += PUNY_BASE
+                }
+                out->push(puny_digit(q))
+                bias = adapt(delta, handled + 1, handled == basic)
+                delta = 0
+                handled += 1
+            }
+        }
+        delta += 1
+        n += 1
+    }
+    return out
+}
+
+// The label that a Punycode text (without `xn--`) stands for; null when it stands for none.
+pub fn punycode_decode(text: String) ?List<u32> {
+    var out = List<u32>.new()
+    var at: usize = 0
+    let dash: ?usize = text.last_index_of("-")
+    if dash != null {
+        for b in text[..<dash].bytes() {
+            if b >= 0x80 {
+                return null
+            }
+            out->push(u32(b))
+        }
+        at = dash + 1
+    }
+    var n: u64 = 0x80
+    var i: u64 = 0
+    var bias: u32 = 72
+    for at < text.len() {
+        let before: u64 = i
+        var weight: u64 = 1
+        var k: u32 = PUNY_BASE
+        for {
+            let b: ?u8 = text.get(at)
+            if b == null {
+                return null
+            }
+            at += 1
+            let digit: u32
+            match b {
+                'a'..='z' => digit = u32(b - 'a')
+                'A'..='Z' => digit = u32(b - 'A')
+                '0'..='9' => digit = u32(b - '0') + 26
+                _ => return null
+            }
+            i += u64(digit) * weight
+            if i > 0x7FFF_FFFF {
+                return null
+            }
+            let t: u32 = threshold(k, bias)
+            if digit < t {
+                break
+            }
+            weight *= u64(PUNY_BASE - t)
+            if weight > 0x7FFF_FFFF {
+                return null
+            }
+            k += PUNY_BASE
+        }
+        let count: u64 = u64(out.len()) + 1
+        bias = adapt(u32(i - before), u32(count), before == 0)
+        n += i / count
+        if n > 0x10_FFFF {
+            return null
+        }
+        i = i % count
+        out->insert_at(usize(i), u32(n))
+        i += 1
+    }
+    return out
+}
+
+const BIDI_L: u32 = 0
+const BIDI_R: u32 = 1
+const BIDI_AL: u32 = 2
+const BIDI_AN: u32 = 3
+const BIDI_EN: u32 = 4
+const BIDI_ES: u32 = 5
+const BIDI_CS: u32 = 6
+const BIDI_ET: u32 = 7
+const BIDI_ON: u32 = 8
+const BIDI_BN: u32 = 9
+const BIDI_NSM: u32 = 10
+
+const JOIN_LEFT: u32 = 1
+const JOIN_RIGHT: u32 = 2
+const JOIN_DUAL: u32 = 3
+const JOIN_TRANSPARENT: u32 = 4
+
+const VIRAMA: u32 = 9
+const ZWNJ: u32 = 0x200C
+const ZWJ: u32 = 0x200D
+
+fn is_mark(cp: u32) bool {
+    if cp < 0x300 {
+        return false
+    }
+    match unicode::category(cp) {
+        unicode::Category.NonspacingMark,
+        unicode::Category.SpacingMark,
+        unicode::Category.EnclosingMark => return true
+        _ => return false
+    }
+}
+
+// Whether the zero-width joiners of a label stand where RFC 5892, appendix A, lets them.
+fn joiners_are_valid(label: []u32) bool {
+    for i, cp in label {
+        if cp != ZWNJ && cp != ZWJ {
+            continue
+        }
+        if i > 0 && combining_class(label[i - 1]) == VIRAMA {
+            continue
+        }
+        if cp == ZWJ || !joins_across(label, i) {
+            return false
+        }
+    }
+    return true
+}
+
+// Whether the letters around a ZWNJ would join: (L|D) T* ZWNJ T* (R|D).
+fn joins_across(label: []u32, at: usize) bool {
+    var before: u32 = JOIN_TRANSPARENT
+    for cp in label[..<at].reversed() {
+        before = class_of(JOINING, cp)
+        if before != JOIN_TRANSPARENT {
+            break
+        }
+    }
+    if before != JOIN_LEFT && before != JOIN_DUAL {
+        return false
+    }
+    for cp in label[(at + 1)..] {
+        let after: u32 = class_of(JOINING, cp)
+        if after != JOIN_TRANSPARENT {
+            return after == JOIN_RIGHT || after == JOIN_DUAL
+        }
+    }
+    return false
+}
+
+fn is_right_to_left(class: u32) bool {
+    return class == BIDI_R || class == BIDI_AL || class == BIDI_AN
+}
+
+// The Bidi rule of RFC 5893, section 2.
+fn bidi_is_valid(label: []u32) bool {
+    if label.len() == 0 {
+        return true
+    }
+    let first: u32 = class_of(BIDI, label[0])
+    if first != BIDI_L && first != BIDI_R && first != BIDI_AL {
+        return false
+    }
+    let rtl: bool = first != BIDI_L
+    var has_en: bool = false
+    var has_an: bool = false
+    var last: u32 = first
+    for cp in label {
+        let class: u32 = class_of(BIDI, cp)
+        match class {
+            BIDI_R, BIDI_AL => {
+                if !rtl {
+                    return false
+                }
+            }
+            BIDI_AN => {
+                if !rtl {
+                    return false
+                }
+                has_an = true
+            }
+            BIDI_L => {
+                if rtl {
+                    return false
+                }
+            }
+            BIDI_EN => has_en = true
+            BIDI_ES, BIDI_CS, BIDI_ET, BIDI_ON, BIDI_BN, BIDI_NSM => {}
+            _ => return false
+        }
+        if class != BIDI_NSM {
+            last = class
+        }
+    }
+    if rtl {
+        if has_en && has_an {
+            return false
+        }
+        return last == BIDI_R || last == BIDI_AL || last == BIDI_EN || last == BIDI_AN
+    }
+    return last == BIDI_L || last == BIDI_EN
+}
+
+fn is_ascii(label: []u32) bool {
+    for cp in label {
+        if cp >= 0x80 {
+            return false
+        }
+    }
+    return true
+}
+
+// The label behind `xn--…`, checked; null when it is not one that this processing would have
+// written.
+fn decoded_label(label: []u32) ?List<u32> {
+    if !is_ascii(label) {
+        return null
+    }
+    var text = ""
+    for cp in label[4..] {
+        text->push(u8(cp))
+    }
+    let decoded: ?List<u32> = punycode_decode(text)
+    if decoded == null || decoded.len() == 0 || is_ascii(decoded) {
+        return null
+    }
+    if nfc(decoded) != decoded {
+        return null
+    }
+    for cp in decoded {
+        if cp == DOT || mapping_of(cp).kind != KIND_VALID {
+            return null
+        }
+    }
+    return decoded
+}
+
+fn is_punycode(label: []u32) bool {
+    return label.len() >= 4 && label[..<4] == [_]u32([0x78, 0x6E, 0x2D, 0x2D])
+}
+
+// The ASCII form of a domain with at least one non-ASCII character; null when it has none.
+pub fn to_ascii(domain: String) ?String {
+    var mapped = List<u32>.new()
+    for cp in utf8::code_points(domain) {
+        let to: Mapping = mapping_of(cp)
+        match to.kind {
+            KIND_VALID => mapped->push(cp)
+            KIND_IGNORED => {}
+            KIND_DISALLOWED => return null
+            KIND_TEXT => {
+                for i in 0..<to.length {
+                    mapped->push(word(MAPPED, to.from + i))
+                }
+            }
+            _ => mapped->push(to.to)
+        }
+    }
+    let normal: List<u32> = nfc(mapped)
+    var labels = List<List<u32>>.new()
+    var from: usize = 0
+    for i in 0..=normal.len() {
+        if i == normal.len() || normal[i] == DOT {
+            labels->push(normal[from..<i].clone())
+            from = i + 1
+        }
+    }
+    var out = ""
+    var is_bidi: bool = false
+    var unicode_labels = List<List<u32>>.new()
+    for i, label in labels {
+        if i > 0 {
+            out->append(".")
+        }
+        var plain: List<u32> = label.clone()
+        if is_punycode(label) {
+            let decoded: ?List<u32> = decoded_label(label)
+            if decoded == null {
+                return null
+            }
+            plain = decoded.clone()
+        }
+        if plain.len() > 0 && is_mark(plain[0]) {
+            return null
+        }
+        if !joiners_are_valid(plain) {
+            return null
+        }
+        for cp in plain {
+            is_bidi = is_bidi || is_right_to_left(class_of(BIDI, cp))
+        }
+        if is_ascii(plain) {
+            for cp in plain {
+                out->push(u8(cp))
+            }
+        } else {
+            let encoded: ?String = punycode_encode(plain)
+            if encoded == null {
+                return null
+            }
+            out->append("xn--")
+            out->append(encoded)
+        }
+        unicode_labels->push(own plain)
+    }
+    if is_bidi {
+        for label in unicode_labels {
+            if !bidi_is_valid(label) {
+                return null
+            }
+        }
+    }
+    return out
+}
+
+// The readable form of an ASCII domain: each `xn--` label that stands for one is decoded, others
+// stay.
+pub fn to_unicode(domain: String) String {
+    if !domain.contains("xn--") {
+        return domain.clone()
+    }
+    var out = ""
+    for i, piece in domain.split(".") {
+        if i > 0 {
+            out->append(".")
+        }
+        var label = List<u32>.new()
+        for cp in utf8::code_points(piece) {
+            label->push(cp)
+        }
+        if !is_punycode(label) {
+            out->append(piece)
+            continue
+        }
+        let decoded: ?List<u32> = decoded_label(label)
+        if decoded == null {
+            out->append(piece)
+            continue
+        }
+        for cp in decoded {
+            utf8::push(mut out, cp)
+        }
+    }
+    return out
+}

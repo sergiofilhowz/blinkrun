@@ -1,0 +1,16 @@
+zero_rate	false 0
+set_minus	true
+update_minus	true
+finish_back	false 0
+set_current	false
+delay	false
+same	true
+later	true
+order	f0,f1,f2,f3,r0,r1,r2
+logical	removedactive
+logical2	activeremovedactive
+got0	0
+got1	1
+got2	1
+fin	ok
+same_after	false

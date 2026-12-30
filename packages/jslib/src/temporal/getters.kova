@@ -1,0 +1,217 @@
+import jsvm
+import jslib::builtins
+
+// The getters of all kinds: one native, whose function says which property of which kind it is.
+
+const PROPERTIES: [22]String = [
+    "calendarId",
+    "era",
+    "eraYear",
+    "year",
+    "month",
+    "monthCode",
+    "day",
+    "hour",
+    "minute",
+    "second",
+    "millisecond",
+    "microsecond",
+    "nanosecond",
+    "dayOfWeek",
+    "dayOfYear",
+    "weekOfYear",
+    "yearOfWeek",
+    "daysInWeek",
+    "daysInMonth",
+    "daysInYear",
+    "monthsInYear",
+    "inLeapYear",
+]
+
+pub fn field_getters(vm: mut Vm, proto: Value, kind: u8, names: []String) {
+    let id: u32 = vm->add_native(get_field)
+    for name in names {
+        for i, known in PROPERTIES {
+            if known == name {
+                let data: Value = jsvm::Value.int(i32(kind) * 32 + i32(i))
+                vm->getter_with(proto, name, id, data)
+            }
+        }
+    }
+}
+
+fn get_field(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    let data: i32 = vm.function_data(vm.callee(args)).as_int()
+    let field: i32 = data % 32
+    let kind = u8(data / 32)
+    let v: Value = try receiver(mut vm, mut host, args, kind, PROPERTIES[usize(field)])
+    var days: i64 = 0
+    var time: i64 = 0
+    var c: Calendar = Calendar.Iso
+    match kind {
+        C_TIME => time = time_of(vm, v)
+        C_DATE_TIME => {
+            let l: Local = local_of(vm, v)
+            days = l.at.days
+            time = l.at.time
+            c = l.calendar
+        }
+        C_ZONED => {
+            let z: Zoned = zoned_of(vm, v)
+            let at: Moment = z.local(vm)
+            days = at.days
+            time = at.time
+            c = z.calendar
+        }
+        _ => {
+            let d: Dated = dated(vm, v)
+            days = d.days
+            c = d.calendar
+        }
+    }
+    if field == 0 {
+        return vm->string(c.id())
+    }
+    if field >= 7 && field <= 12 {
+        return jsvm::Value.int(clock_part(time, field - 7))
+    }
+    return date_part(mut vm, c, days, field)
+}
+
+fn clock_part(time: i64, part: i32) i32 {
+    let c: Clock = clock_of(time)
+    match part {
+        0 => return i32(c.hour)
+        1 => return i32(c.minute)
+        2 => return i32(c.second)
+        3 => return i32(c.millisecond)
+        4 => return i32(c.microsecond)
+        _ => return i32(c.nanosecond)
+    }
+}
+
+fn date_part(vm: mut Vm, c: Calendar, days: i64, field: i32) Value {
+    // What needs no calendar.
+    match field {
+        13 => return number(day_of_week(days))
+        15 => {
+            if c != Calendar.Iso {
+                return jsvm::UNDEFINED
+            }
+            return number(week_of(days).week)
+        }
+        16 => {
+            if c != Calendar.Iso {
+                return jsvm::UNDEFINED
+            }
+            return number(week_of(days).year)
+        }
+        17 => return jsvm::Value.int(7)
+        _ => {}
+    }
+    let d: CalendarDate = c.date_of(days)
+    match field {
+        1 => {
+            if !c.has_eras() {
+                return jsvm::UNDEFINED
+            }
+            return vm->string(c.era_of(d.year, days).name)
+        }
+        2 => {
+            if !c.has_eras() {
+                return jsvm::UNDEFINED
+            }
+            return number(c.era_of(d.year, days).year)
+        }
+        3 => return number(d.year)
+        4 => return number(d.month)
+        5 => return vm->string(c.code_of(d.year, d.month).text())
+        6 => return number(d.day)
+        14 => return number(days - c.year_start(d.year) + 1)
+        18 => return number(c.days_in_month(d.year, d.month))
+        19 => return number(c.days_in_year(d.year))
+        20 => return number(c.months_in_year(d.year))
+        _ => return jsvm::Value.boolean(c.is_leap_year(d.year))
+    }
+}
+
+// Installs a class: its constructor in `Temporal`, `from` and `compare`, and its prototype, which
+// it gives.
+pub fn new_kind(
+    vm: mut Vm,
+    temporal: Value,
+    kind: u8,
+    length: u32,
+    construct: own jsvm::NativeFn,
+    from: own jsvm::NativeFn,
+) Class {
+    let name: String = KIND_NAMES[usize(kind - C_DATE)].clone()
+    let f: Value = builtins::inner_class(mut vm, name, length, construct, root_of(kind))
+    builtins::hidden(mut vm, temporal, name, f)
+    builtins::method(mut vm, f, "from", 1, from)
+    return Class{ constructor: f, prototype: vm.library.roots[root_of(kind)] }
+}
+
+pub struct Class {
+    pub constructor: Value,
+    pub prototype: Value,
+}
+
+// The last properties of a prototype.
+pub fn finish_kind(vm: mut Vm, c: Class, kind: u8) {
+    let id: u32 = vm->add_native(refuse_value)
+    let f: Value = vm->native_closure(id, "valueOf", 0, jsvm::Value.int(i32(kind)))
+    builtins::hidden(mut vm, c.prototype, "valueOf", f)
+    builtins::tag(mut vm, c.prototype, "Temporal.${KIND_NAMES[usize(kind - C_DATE)]}")
+}
+
+// `valueOf`, so that nobody compares with `<`.
+fn refuse_value(vm: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    let kind = u8(vm.function_data(vm.callee(args)).as_int())
+    let class: String = "Temporal.${KIND_NAMES[usize(kind - C_DATE)]}.prototype"
+    return vm->throw_type("Do not use ${class}.valueOf; use ${class}.compare for comparison.")
+}
+
+// A constructor called without `new`.
+pub fn check_new(vm: mut Vm, args: Args, kind: u8) !Thrown {
+    if args.new_target.is_undefined() {
+        let name: String = KIND_NAMES[usize(kind - C_DATE)].clone()
+        return vm->throw_type("Method invoked on an object that is not Temporal.${name}.")
+    }
+}
+
+// A number of a constructor, `fallback` when it isn't given.
+pub fn part_arg(vm: mut Vm, host: mut Host, args: Args, i: u32, fallback: i64) i64!Thrown {
+    let v: Value = vm.arg(args, i)
+    if v.is_undefined() && fallback != NEEDED {
+        return fallback
+    }
+    return bounded(try truncated_integer(mut vm, mut host, v))
+}
+
+pub const NEEDED: i64 = -1
+
+// The calendar of a constructor: a name, not a string with one in it.
+pub fn calendar_arg(vm: mut Vm, v: Value) Calendar!Thrown {
+    if v.is_undefined() {
+        return Calendar.Iso
+    }
+    if !v.is_string() {
+        return fail_type(mut vm, "Calendar must be string.")
+    }
+    let text: String = vm.text(v)
+    let c: ?Calendar = Calendar.named(text)
+    if c == null {
+        return fail(mut vm, "Unknown calendar type ${text}.")
+    }
+    return c
+}
+
+// The time of a constructor: six arguments, hours first.
+pub fn time_parts(vm: mut Vm, host: mut Host, args: Args, from: u32) [6]i64!Thrown {
+    var parts: [6]i64 = [0, 0, 0, 0, 0, 0]
+    for i in 0..<parts.len() {
+        parts[i] = try part_arg(mut vm, mut host, args, from + u32(i), 0)
+    }
+    return parts
+}

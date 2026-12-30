@@ -1,0 +1,140 @@
+import gfx
+import std
+import std::json
+import std::math
+import std::mem
+import std::serde
+import std::time
+import web
+
+// Screenshots of the pages in `pages/shots`. A page says how it wants to be taken in a comment:
+// `<!-- shot {"width":300,"fullPage":true} -->`; `tools/shot.py` has Chromium take it the same way.
+
+// By how much a part of a pixel may differ: curves and gradients are not Skia's.
+const LEVELS: u32 = 3
+
+struct Clip implements serde::Deserialize {
+    x: f64 #key("x"),
+    y: f64 #key("y"),
+    width: f64 #key("width"),
+    height: f64 #key("height"),
+}
+
+struct ShotOptions implements serde::Deserialize {
+    width: f64 = 300.0 #key("width"),
+    height: f64 = 200.0 #key("height"),
+    scale: f64 = 1.0 #key("scale"),
+    dark: bool = false #key("dark"),
+    full_page: bool = false #key("fullPage"),
+    clip: ?Clip = null #key("clip"),
+    // "css" or "device"
+    pixels: String = "device" #key("pixels"),
+    transparent: bool = false #key("transparent"),
+    caret: bool = false #key("caret"),
+    // How many px may differ from Chromium's picture.
+    differs: u32 = 0 #key("differs"),
+}
+
+struct Shot {
+    picture: web::Picture,
+    options: ShotOptions,
+    // What the page logged.
+    told: String,
+}
+
+fn options_of(page: String) ShotOptions {
+    let start: ?usize = page.index_of("<!-- shot ")
+    if start == null {
+        return ShotOptions{ .. }
+    }
+    let rest: String = page[(start + 10)..]
+    let end: usize = rest.index_of(" -->") ?? rest.len()
+    let parsed: ShotOptions!serde::DocumentError = json::deserialize<ShotOptions>(
+        rest[..<end].clone(),
+    )
+    if parsed.error != null {
+        panic("the options of a shot: ${parsed.error}")
+    }
+    return parsed
+}
+
+fn (b: mut Browser)->shoot(page: String, io: std::Io) Shot {
+    let options: ShotOptions = options_of(page)
+    b.html = page.clone()
+    var now: f64 = f64(time::now(io).unix_seconds() + 3600) * 1000.0
+    var told = ""
+    let colors: web::ColorScheme
+    if options.dark {
+        colors = web::ColorScheme.Dark
+    } else {
+        colors = web::ColorScheme.Light
+    }
+    let size = web::Size{ width: options.width, height: options.height }
+    var tab: web::Tab = b->load(
+        web::TabOptions{
+            viewport: size,
+            screen: size,
+            scale: options.scale,
+            media: web::Media{ color_scheme: colors, .. },
+            ..
+        },
+        mut now,
+        mut told,
+        io,
+    )
+    let clip: ?Clip = options.clip
+    let rect: ?web::Rect
+    if clip == null {
+        rect = null
+    } else {
+        rect = web::Rect{ x: clip.x, y: clip.y, width: clip.width, height: clip.height }
+    }
+    let scale: f64
+    if options.pixels == "css" {
+        scale = 1.0
+    } else {
+        scale = options.scale
+    }
+    let picture: web::Picture = tab->paint(
+        web::Paint{
+            rect: rect,
+            full_page: options.full_page,
+            scale: scale,
+            background: !options.transparent,
+            hide_caret: !options.caret,
+            stop_animations: true,
+        },
+    )
+    mem::swap(mut tab.page.shared.machine.fonts, mut b.fonts)
+    b.html = PLAIN
+    return Shot{ picture: own picture, options: own options, told: own told }
+}
+
+fn as_surface(p: web::Picture) gfx::Surface {
+    var out: gfx::Surface = gfx::Surface.new(p.width, p.height)
+    for i in 0..<out.pixels.len() {
+        out.pixels[i] = u32.from_little_endian(p.pixels[(i * 4)..<(i * 4 + 4)])
+    }
+    return out
+}
+
+// How many px are more than a few levels apart; all of them when the sizes differ.
+fn apart(a: gfx::Surface, b: gfx::Surface) u32 {
+    if a.width != b.width || a.height != b.height {
+        return u32(math::max(a.pixels.len(), b.pixels.len()))
+    }
+    var count: u32 = 0
+    for i, p in a.pixels {
+        let q: u32 = b.pixels[i]
+        if p == q {
+            continue
+        }
+        for shift in [_]u32([0, 8, 16, 24]) {
+            if math::abs(i32((p >> shift) & 255) - i32((q >> shift) & 255)) > i32(LEVELS) {
+                count += 1
+                break
+            }
+        }
+    }
+    return count
+}

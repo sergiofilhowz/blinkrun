@@ -1,0 +1,146 @@
+import jsvm
+
+// `navigator.permissions`: what a test granted its context, as Chromium has it for
+// `Browser.grantPermissions`.
+
+pub struct PermissionState {
+    pub name: String,
+}
+
+pub fn (p: mut Page)->navigator_permissions(vm: mut jsvm::Vm) jsvm::Value {
+    return p->single(mut vm, CLASS_PERMISSIONS)
+}
+
+pub fn (p: mut Page)->worker_navigator_permissions(vm: mut jsvm::Vm) jsvm::Value {
+    return p->single(mut vm, CLASS_PERMISSIONS)
+}
+
+// "granted", "denied" or "prompt". Who grants some to an origin denies it the rest: only where
+// nothing was granted is there still something to ask. What was granted to the page's own origin
+// counts instead of what holds for all.
+fn (p: Page).permission_state(name: String) String {
+    let origin: String = p.origin.serialize()
+    var is_own: bool = false
+    for it in p.shared.permissions {
+        if it.origin == origin {
+            is_own = true
+        }
+    }
+    let from: String
+    if is_own {
+        from = own origin
+    } else {
+        from = "*"
+    }
+    var state = "prompt"
+    for it in p.shared.permissions {
+        if it.origin != from {
+            continue
+        }
+        if it.name == name {
+            return "granted"
+        }
+        // The storage of a third party has rules of its own.
+        if name != "storage-access" {
+            state = "denied"
+        }
+    }
+    return state
+}
+
+// What would have to be asked first is refused: nobody is there to answer.
+fn (p: Page).is_permitted(name: String) bool {
+    return p.permission_state(name) == "granted"
+}
+
+pub fn (p: mut Page)->permissions_query(
+    vm: mut jsvm::Vm,
+    descriptor: jsvm::Value,
+    where: u32,
+) jsvm::Value!jsvm::Thrown {
+    if !descriptor.is_object() {
+        return p->fail_type(mut vm, where, "parameter 1 is not of type 'object'.")
+    }
+    let named: jsvm::Value = try vm->get_named(mut p, descriptor, "name")
+    let member = "Failed to read the 'name' property from 'PermissionDescriptor'"
+    if named.is_undefined() {
+        return p->fail_type(mut vm, where, "${member}: Required member is undefined.")
+    }
+    let name: String = try p->value_text(mut vm, named, where)
+    let missing: ?String = what_is_off(name)
+    if missing != null {
+        return p->fail_type(mut vm, where, missing)
+    }
+    if !is_permission(name) {
+        return p->fail_type(
+            mut vm,
+            where,
+            "${member}: The provided value '${name}' is not a valid enum value of type PermissionName.",
+        )
+    }
+    if name == "push" {
+        let shown: jsvm::Value = try vm->get_named(mut p, descriptor, "userVisibleOnly")
+        if !vm.truthy(shown) {
+            return p->fail(
+                mut vm,
+                where,
+                "NotSupportedError",
+                "Push Permission without userVisibleOnly:true isn't supported yet.",
+            )
+        }
+    }
+    let status: u32 = p.input.statuses->add(
+        CLASS_PERMISSION_STATUS,
+        PermissionState{ name: own name },
+    )
+    let object: jsvm::Value = p->wrap_permission_status(mut vm, status)
+    return p->promise_soon(mut vm, object)
+}
+
+fn is_permission(name: String) bool {
+    match name {
+        "geolocation", "notifications", "push", "midi", "camera", "microphone" => return true
+        "background-fetch", "background-sync", "persistent-storage" => return true
+        "accelerometer", "gyroscope", "magnetometer", "screen-wake-lock" => return true
+        "display-capture", "clipboard-read", "clipboard-write", "payment-handler" => return true
+        "idle-detection", "periodic-background-sync", "storage-access" => return true
+        "window-management", "local-fonts", "captured-surface-control" => return true
+        "keyboard-lock", "pointer-lock", "local-network-access" => return true
+        _ => return false
+    }
+}
+
+// What Chromium knows but has turned off.
+fn what_is_off(name: String) ?String {
+    match name {
+        "ambient-light-sensor" => return "GenericSensorExtraClasses flag is not enabled."
+        "nfc" => return "Web NFC is not enabled."
+        "speaker-selection" => return "The Speaker Selection API is not enabled."
+        "top-level-storage-access" => return "The requested origin is invalid."
+        "fullscreen" => return "Fullscreen Permission only supports allowWithoutGesture:true."
+        "web-app-installation" => return "The Web App Install API is not enabled."
+        "system-wake-lock" => return "System Wake Lock is not enabled."
+        _ => return null
+    }
+}
+
+pub fn (p: mut Page)->wrap_permission_status(vm: mut jsvm::Vm, handle: u32) jsvm::Value {
+    return p.input.statuses->wrap(mut vm, p.realm, handle)
+}
+
+pub fn (p: mut Page)->free_permission_status(handle: u32) {
+    p.input.statuses->remove(handle)
+}
+
+pub fn (p: Page).permission_status_name(this: u32) String {
+    return p.input.statuses.at(this).name.clone()
+}
+
+pub fn (p: Page).permission_status_state(this: u32) String {
+    let name: String = p.input.statuses.at(this).name
+    if name == "push" {
+        // It comes with the notifications.
+        return p.permission_state("notifications")
+    }
+    return p.permission_state(name)
+}

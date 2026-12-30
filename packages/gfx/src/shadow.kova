@@ -1,0 +1,349 @@
+import gfx::raster
+import std::math
+
+// Shapes with blurred edges, for shadows, as Skia's mask filter draws them: rectangles by a
+// formula, rounded ones from a small mask that is stretched in the middle, anything else as a
+// whole.
+
+const LARGEST_SOFT: f32 = 128.0
+
+// Coverage whose column and row in the middle stand for all that the outer region has more.
+struct SoftMask {
+    outer: raster::Region,
+    width: usize,
+    height: usize,
+    coverage: List<u8>,
+    middle_x: usize,
+    middle_y: usize,
+}
+
+// Draws the shape with its edges blurred, as `box-shadow` does. The blur grows with the matrix; its
+// sigma is half of the radius CSS gives.
+pub fn (p: mut Painter)->draw_shadow(shape: raster::RoundRect, sigma: f32, color: Color) {
+    let paint: Paint = Paint.solid(color)
+    let m: raster::Matrix = p.state.matrix
+    let soft: f32 = math::min(sigma * mean_scale(m), LARGEST_SOFT)
+    if !(soft > 0.0) {
+        p->fill_round_rect(shape, paint)
+        return
+    }
+    if shape.is_plain() && m.keeps_rects() {
+        p->fill_soft_box(shape.rect.mapped(m), soft, paint)
+        return
+    }
+    if m.b == 0.0 && m.c == 0.0 && m.a > 0.0 && m.d > 0.0 {
+        var placed = raster::RoundRect{ rect: shape.rect.mapped(m), x: shape.x, y: shape.y }
+        for i in 0..<4 {
+            placed.x[i] *= m.a
+            placed.y[i] *= m.d
+        }
+        let mask: ?SoftMask = p->rounded_mask(placed, soft)
+        if mask != null {
+            p->lay_soft(mask, paint)
+            return
+        }
+    }
+    var path = raster::Path.new()
+    path->add_round_rect(shape)
+    p->fill_blurred(path, raster::FillRule.NonZero, sigma, paint)
+}
+
+// Fills a path with its edges blurred. The blur grows with the matrix: who wants it in px divides
+// by `mean_scale`.
+pub fn (p: mut Painter)->fill_blurred(
+    path: raster::Path,
+    rule: raster::FillRule,
+    sigma: f32,
+    paint: Paint,
+) {
+    let m: raster::Matrix = p.state.matrix
+    let soft: f32 = math::min(sigma * mean_scale(m), LARGEST_SOFT)
+    if !(soft > 0.0) {
+        p->fill_path(path, rule, paint)
+        return
+    }
+    let upright: ?raster::Rect = path.as_rect()
+    if upright != null && m.keeps_rects() {
+        p->fill_soft_box(upright.mapped(m), soft, paint)
+        return
+    }
+    p.path->clear()
+    p.path->add_path(path, m)
+    p->fill_soft_shape(rule, soft, paint)
+}
+
+// How much larger a matrix makes things, both ways together.
+pub fn mean_scale(m: raster::Matrix) f32 {
+    let scale: raster::Point = matrix_scales(m)
+    return math::sqrt(scale.x * scale.y)
+}
+
+fn (p: mut Painter)->fill_soft_box(r: raster::Rect, sigma: f32, paint: Paint) {
+    let mask: ?SoftMask = soft_box(r, sigma)
+    if mask != null {
+        p->lay_soft(mask, paint)
+        return
+    }
+    p.path->clear()
+    p.path->add_rect(r)
+    p->fill_soft_shape(raster::FillRule.NonZero, sigma, paint)
+}
+
+// Blurs `p.path`, which is in px.
+fn (p: mut Painter)->fill_soft_shape(rule: raster::FillRule, sigma: f32, paint: Paint) {
+    let reach: usize = mask_reach(sigma)
+    // Only what the clip shows, and what the blur brings into it, matters.
+    let near: raster::Region = p.state.region.outset(i32(reach))
+    let region: raster::Region = p.path.bounds().outset(0.5, 0.5).region(near)
+    if p.state.region.is_empty() || region.is_empty() {
+        return
+    }
+    p->lay_soft(p->blurred_shape(rule, region, sigma), paint)
+}
+
+fn (p: mut Painter)->blurred_shape(
+    rule: raster::FillRule,
+    region: raster::Region,
+    sigma: f32,
+) SoftMask {
+    let width: usize = usize(region.right - region.left)
+    let height: usize = usize(region.bottom - region.top)
+    if mask_reach(sigma) == 0 {
+        return SoftMask{
+            outer: region,
+            width: width,
+            height: height,
+            coverage: shape_coverage(mut p.filler, p.path, rule, region),
+            middle_x: 0,
+            middle_y: 0,
+        }
+    }
+    return SoftMask{
+        outer: region.outset(i32(mask_reach(sigma))),
+        width: width + 2 * mask_reach(sigma),
+        height: height + 2 * mask_reach(sigma),
+        coverage: blur_bytes(
+            shape_coverage(mut p.filler, p.path, rule, region),
+            width,
+            height,
+            1,
+            sigma,
+            sigma,
+        ),
+        middle_x: 0,
+        middle_y: 0,
+    }
+}
+
+// The corners of a rounded rectangle with a px between them for all the rest, or null when there is
+// no rest. Skia keeps no fractions of its place and size, only those of the radii.
+fn (p: mut Painter)->rounded_mask(r: raster::RoundRect, sigma: f32) ?SoftMask {
+    let reach: i32 = i32(mask_reach(sigma))
+    let far: f32 = f32(reach)
+    let left: f32 = math::ceil(math::max(r.x[0], r.x[3])) + far
+    let right: f32 = math::ceil(math::max(r.x[1], r.x[2])) + far
+    let top: f32 = math::ceil(math::max(r.y[0], r.y[1])) + far
+    let bottom: f32 = math::ceil(math::max(r.y[2], r.y[3])) + far
+    let width: f32 = left + right + 1.0
+    let height: f32 = top + bottom + 1.0
+    if width > r.rect.right - r.rect.left || height > r.rect.bottom - r.rect.top {
+        return null
+    }
+    let small = raster::RoundRect{
+        rect: raster::Rect{ left: 0.0, top: 0.0, right: width, bottom: height },
+        x: r.x,
+        y: r.y,
+    }
+    let region = raster::Region{ left: 0, top: 0, right: i32(width), bottom: i32(height) }
+    p.path->clear()
+    p.path->add_round_rect(small)
+    var out: SoftMask = p->blurred_shape(raster::FillRule.NonZero, region, sigma)
+    out.outer = raster::Region{
+        left: i32(math::floor(r.rect.left)) - reach,
+        top: i32(math::floor(r.rect.top)) - reach,
+        right: i32(math::ceil(r.rect.right)) + reach,
+        bottom: i32(math::ceil(r.rect.bottom)) + reach,
+    }
+    out.middle_x = usize(left) + usize(reach)
+    out.middle_y = usize(top) + usize(reach)
+    out.coverage[out.middle_y * out.width + out.middle_x] = 255
+    return out
+}
+
+// The coverage of every px of a region.
+fn shape_coverage(
+    filler: mut raster::Filler,
+    path: raster::Path,
+    rule: raster::FillRule,
+    region: raster::Region,
+) List<u8> {
+    let width: usize = usize(region.right - region.left)
+    var out = List<u8>.filled(width * usize(region.bottom - region.top), 0)
+    filler->start(path, rule, region)
+    for let row = filler->next_row() {
+        let start: usize = usize(row.y - region.top) * width + usize(row.left - region.left)
+        let coverage: []u8 = filler.coverage(row)
+        copy_bytes(mut out[start..<(start + coverage.len())], coverage)
+    }
+    return out
+}
+
+fn (p: mut Painter)->lay_soft(mask: SoftMask, paint: Paint) {
+    let brush: Brush = p.brush(paint)
+    let region: raster::Region = mask.outer.intersect(p.state.region)
+    if region.is_empty() || brush.is_blank() {
+        return
+    }
+    let none: Surface = Surface.new(0, 0)
+    var threads = Threads.new()
+    let count: usize = usize(region.right - region.left)
+    var laid: usize = mask.height
+    for y in region.top..<region.bottom {
+        let row: usize = squeezed(
+            usize(y - mask.outer.top),
+            usize(mask.outer.bottom - mask.outer.top),
+            mask.height,
+            mask.middle_y,
+        )
+        if row != laid {
+            mask.stretch(row, usize(region.left - mask.outer.left), mut p.line[0..<count])
+            laid = row
+        }
+        copy_bytes(mut p.shade[0..<count], p.line[0..<count])
+        if p.state.mask != 0 {
+            multiply_coverage(
+                mut p.shade[0..<count],
+                p.masks[usize(p.state.mask) - 1].row(y, region.left, count),
+            )
+        }
+        let to: usize = p.place(region.left, y)
+        brush.lay(
+            mut p.target.pixels[to..<(to + count)],
+            region.left,
+            y,
+            p.shade[0..<count],
+            mut p.inks[0..<count],
+            p.images,
+            none,
+            mut threads,
+        )
+    }
+}
+
+// Which row or column of a mask of `size` a place in the `whole` shows.
+fn squeezed(at: usize, whole: usize, size: usize, middle: usize) usize {
+    if at < middle || whole <= size {
+        return at
+    }
+    let rest: usize = whole - at
+    if rest < size - middle {
+        return size - rest
+    }
+    return middle
+}
+
+fn (mask: SoftMask).stretch(row: usize, skip: usize, out: mut []u8) {
+    let line: []u8 = mask.coverage[(row * mask.width)..<((row + 1) * mask.width)]
+    let whole: usize = usize(mask.outer.right - mask.outer.left)
+    for i in 0..<out.len() {
+        out[i] = line[squeezed(skip + i, whole, mask.width, mask.middle_x)]
+    }
+}
+
+// A rectangle by formula, or null when it is too small for the blur. Like Skia's it is that of the
+// smallest rectangle with the same edges, whose size decides how the ends come out.
+fn soft_box(r: raster::Rect, sigma: f32) ?SoftMask {
+    let profile: i32 = i32(math::ceil(6.0 * sigma))
+    let pad: f32 = f32(profile / 2)
+    let outer = raster::Region{
+        left: i32(math::floor(r.left - pad + 0.5)),
+        top: i32(math::floor(r.top - pad + 0.5)),
+        right: i32(math::floor(r.right + pad + 0.5)),
+        bottom: i32(math::floor(r.bottom + pad + 0.5)),
+    }
+    let across: ?SoftLine = soft_line(r.left, r.right, outer.right - outer.left, profile, sigma)
+    let down: ?SoftLine = soft_line(r.top, r.bottom, outer.bottom - outer.top, profile, sigma)
+    if across == null || down == null {
+        return null
+    }
+    let width: usize = across.coverage.len()
+    let height: usize = down.coverage.len()
+    var coverage = List<u8>.filled(width * height, 0)
+    for y in 0..<height {
+        for x in 0..<width {
+            coverage[y * width + x] = u8(times_byte(u32(across.coverage[x]), u32(down.coverage[y])))
+        }
+    }
+    coverage[down.middle * width + across.middle] = 255
+    return SoftMask{
+        outer: outer,
+        width: width,
+        height: height,
+        coverage: own coverage,
+        middle_x: across.middle,
+        middle_y: down.middle,
+    }
+}
+
+struct SoftLine {
+    coverage: List<u8>,
+    middle: usize,
+}
+
+// A row across the smallest rectangle whose edges look like those of one from `low` to `high`,
+// `outer` px wide with its blur.
+fn soft_line(low: f32, high: f32, outer: i32, profile: i32, sigma: f32) ?SoftLine {
+    let whole: i32 = i32(math::ceil(high)) - i32(math::floor(low))
+    let middle: i32 = outer - whole + 2
+    let less: i32 = whole - (middle + 1)
+    if less < 0 {
+        return null
+    }
+    let pad: f32 = f32(profile / 2)
+    let start: i32 = i32(math::floor(low - pad + 0.5))
+    let count: i32 = i32(math::floor(high - f32(less) + pad + 0.5)) - start
+    let sharp: i32 = count - profile
+    if middle >= count || sharp <= 0 {
+        return null
+    }
+    var out = List<u8>.filled(usize(count), 0)
+    let center: i32 = profile / 2 * 2 - 1
+    for i in 0..<count {
+        var share: f32 = 0.0
+        if profile <= sharp {
+            // How far from the edge, in steps of half a px.
+            let beyond: i32 = math::abs(2 * i + 1 - count) - (sharp - center)
+            let at: i32 = math::max(beyond >> 1, 0)
+            if at == 0 {
+                out[usize(i)] = 255
+            } else {
+                share = bell_share((f32(profile / 2 - at) - 0.5) / (2.0 * sigma))
+                out[usize(i)] = u8(255 - u32(255.0 * share))
+            }
+        } else {
+            let place: f32 = 1.5 - (f32(i) + 0.5) / (2.0 * sigma)
+            share = bell_share(place) - bell_share(place + f32(sharp) / (2.0 * sigma))
+            out[usize(i)] = u8(255.0 * math::max(share, 0.0))
+        }
+    }
+    return SoftLine{ coverage: own out, middle: usize(middle) }
+}
+
+// The share of a bell of width 3, made of three parabolas, that lies beyond x.
+fn bell_share(x: f32) f32 {
+    if x > 1.5 {
+        return 0.0
+    }
+    if x < -1.5 {
+        return 1.0
+    }
+    let x2: f32 = x * x
+    let x3: f32 = x2 * x
+    if x > 0.5 {
+        return 0.5625 - (x3 / 6.0 - 3.0 * x2 * 0.25 + 1.125 * x)
+    }
+    if x > -0.5 {
+        return 0.5 - (0.75 * x - x3 / 3.0)
+    }
+    return 0.4375 + (-x3 / 6.0 - 3.0 * x2 * 0.25 - 1.125 * x)
+}

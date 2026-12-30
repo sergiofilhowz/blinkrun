@@ -1,0 +1,471 @@
+// The floats of a block formatting context and the room they leave: Blink's `ExclusionSpace`.
+// Coordinates are those of the context, from the line's left and the block's start.
+//
+// Floats are kept in the order they were placed, so a layout that has to be done again takes its
+// own back with `rewind`; what is derived from them is then built anew on the next question.
+
+import css
+import std
+
+// How wide the floats before an inline content are, for its intrinsic sizes.
+struct FloatSizes implements std::Equality {
+    left: i32,
+    right: i32,
+}
+
+const NO_FLOATS: FloatSizes = FloatSizes{ left: 0, right: 0 }
+
+struct Exclusion implements std::Equality {
+    // The margin box
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+    is_left: bool,
+}
+
+struct ShelfEdge implements std::Equality {
+    start: i32,
+    end: i32,
+}
+
+// The room below `top` until the end of the context.
+struct Shelf {
+    top: i32,
+    left: i32,
+    right: i32,
+    left_edges: List<ShelfEdge>,
+    right_edges: List<ShelfEdge>,
+}
+
+// Room that ends at a float.
+struct ClosedArea {
+    room: Room,
+    left_edges: List<ShelfEdge>,
+    right_edges: List<ShelfEdge>,
+}
+
+// A rect without floats: a layout opportunity.
+struct Room implements std::Equality {
+    left: i32,
+    top: i32,
+    right: i32,
+    // `LU_MAX` when nothing ends it.
+    bottom: i32,
+}
+
+fn (r: Room).width() i32 {
+    return r.right - r.left
+}
+
+struct FloatContext {
+    floats: List<Exclusion>,
+    left_clear: i32,
+    right_clear: i32,
+    last_top: i32,
+    // Whether `shelves` and `areas` show `floats`.
+    is_derived: bool,
+    shelves: List<Shelf>,
+    areas: List<ClosedArea>,
+}
+
+fn FloatContext.new() FloatContext {
+    return FloatContext{
+        floats: List<Exclusion>.new(),
+        left_clear: LU_MIN,
+        right_clear: LU_MIN,
+        last_top: LU_MIN,
+        is_derived: false,
+        shelves: List<Shelf>.new(),
+        areas: List<ClosedArea>.new(),
+    }
+}
+
+fn (f: mut FloatContext)->reset() {
+    if f.floats.len() > 0 {
+        f.floats->clear()
+        f.is_derived = false
+        f.left_clear = LU_MIN
+        f.right_clear = LU_MIN
+        f.last_top = LU_MIN
+    }
+}
+
+fn (f: mut FloatContext)->rewind(count: usize) {
+    if f.floats.len() <= count {
+        return
+    }
+    f.floats->keep_first(count)
+    f.is_derived = false
+    f.left_clear = LU_MIN
+    f.right_clear = LU_MIN
+    f.last_top = LU_MIN
+    for e in f.floats {
+        f.last_top = imax(f.last_top, e.top)
+        if e.is_left {
+            f.left_clear = imax(f.left_clear, e.bottom)
+        } else {
+            f.right_clear = imax(f.right_clear, e.bottom)
+        }
+    }
+}
+
+fn (f: mut FloatContext)->add(e: Exclusion) {
+    f.last_top = imax(f.last_top, e.top)
+    if e.is_left {
+        f.left_clear = imax(f.left_clear, e.bottom)
+    } else {
+        f.right_clear = imax(f.right_clear, e.bottom)
+    }
+    f.floats->push(e)
+    if f.is_derived {
+        f->derive(e)
+    }
+}
+
+// The bottom of the floats that `clear` gets past; bit 0 left, bit 1 right.
+fn (f: FloatContext).clearance(sides: u8) i32 {
+    var v: i32 = LU_MIN
+    if (sides & FLOAT_LEFT_BIT) != 0 {
+        v = f.left_clear
+    }
+    if (sides & FLOAT_RIGHT_BIT) != 0 {
+        v = imax(v, f.right_clear)
+    }
+    return v
+}
+
+fn is_solid(edges: []ShelfEdge, start: i32, end: i32) bool {
+    if edges.len() == 0 {
+        return true
+    }
+    for e in edges {
+        if e.end > start && e.start < end {
+            return true
+        }
+    }
+    return false
+}
+
+fn edges_past(edges: []ShelfEdge, top: i32) List<ShelfEdge> {
+    var out = List<ShelfEdge>.new()
+    for e in edges {
+        if e.end > top {
+            out->push(e)
+        }
+    }
+    return out
+}
+
+fn (f: mut FloatContext)->close(area: own ClosedArea) {
+    var at: usize = f.areas.len()
+    for at > 0 && f.areas[at - 1].room.top > area.room.top {
+        at -= 1
+    }
+    f.areas->insert_at(at, own area)
+}
+
+fn (f: mut FloatContext)->rebuild() {
+    f.shelves->clear()
+    f.areas->clear()
+    f.shelves->push(
+        Shelf{
+            top: LU_MIN,
+            left: LU_MIN,
+            right: LU_MAX,
+            left_edges: List<ShelfEdge>.new(),
+            right_edges: List<ShelfEdge>.new(),
+        },
+    )
+    for i in 0..<f.floats.len() {
+        let e: Exclusion = f.floats[i]
+        f->derive(e)
+    }
+    f.is_derived = true
+}
+
+// `DerivedGeometry::Add`
+fn (f: mut FloatContext)->derive(e: Exclusion) {
+    if e.right <= e.left {
+        return
+    }
+    var i: usize = 0
+    for i < f.shelves.len() {
+        let top: i32 = f.shelves[i].top
+        let is_between: bool = (
+            e.bottom >= top && (i + 1 >= f.shelves.len() || e.bottom < f.shelves[i + 1].top)
+        )
+        let next: ?Shelf
+        if is_between && e.bottom != top {
+            var shelf = Shelf{
+                top: e.bottom,
+                left: LU_MIN,
+                right: LU_MAX,
+                left_edges: edges_past(f.shelves[i].left_edges, e.bottom),
+                right_edges: edges_past(f.shelves[i].right_edges, e.bottom),
+            }
+            if shelf.left_edges.len() > 0 {
+                shelf.left = f.shelves[i].left
+            }
+            if shelf.right_edges.len() > 0 {
+                shelf.right = f.shelves[i].right
+            }
+            next = own shelf
+        } else {
+            next = null
+        }
+        let is_below: bool = e.top > top
+        if is_below {
+            let shelf: Shelf = f.shelves[i]
+            let solid: bool = (
+                is_solid(shelf.left_edges, shelf.top, e.top)
+                && is_solid(shelf.right_edges, shelf.top, e.top)
+            )
+            let overlaps: bool
+            if e.is_left {
+                overlaps = e.left <= shelf.right && e.right > shelf.left
+            } else {
+                overlaps = e.left < shelf.right && e.right >= shelf.left
+            }
+            if solid && overlaps {
+                let area = ClosedArea{
+                    room: Room{
+                        left: shelf.left,
+                        top: shelf.top,
+                        right: shelf.right,
+                        bottom: e.top,
+                    },
+                    left_edges: shelf.left_edges.clone(),
+                    right_edges: shelf.right_edges.clone(),
+                }
+                f->close(own area)
+            }
+        }
+        var is_erased = false
+        if is_below || e.bottom > top {
+            let edge = ShelfEdge{ start: e.top, end: e.bottom }
+            let shelf: mut Shelf = mut f.shelves[i]
+            if e.is_left {
+                if e.right >= shelf.left {
+                    if e.right > shelf.left {
+                        shelf.left_edges->clear()
+                    }
+                    shelf.left = e.right
+                    shelf.left_edges->push(edge)
+                }
+            } else if e.left <= shelf.right {
+                if e.left < shelf.right {
+                    shelf.right_edges->clear()
+                }
+                shelf.right = e.left
+                shelf.right_edges->push(edge)
+            }
+            is_erased = shelf.left > shelf.right
+        }
+        if !is_erased && (is_below || e.bottom > top) && i > 0 {
+            is_erased = (
+                f.shelves[i].left == f.shelves[i - 1].left
+                && f.shelves[i].right == f.shelves[i - 1].right
+            )
+        }
+        if is_erased {
+            f.shelves->remove_at(i)
+        } else {
+            i += 1
+        }
+        if is_between {
+            if next != null {
+                f.shelves->insert_at(i, own next)
+            }
+            return
+        }
+    }
+}
+
+// The rooms at or below `top` within `left` and `left + available`, first to last. Stops at the
+// first that is at least `least` wide, or as wide as can be, unless `least` is `LU_MAX`: then all
+// go to `out`.
+fn (f: mut FloatContext)->rooms(
+    left: i32,
+    top: i32,
+    available: i32,
+    least: i32,
+    out: mut List<Room>,
+) {
+    if !f.is_derived {
+        f->rebuild()
+    }
+    let right: i32 = left + available
+    var s: usize = 0
+    var a: usize = 0
+    for s < f.shelves.len() || a < f.areas.len() {
+        if a < f.areas.len() {
+            let area: ClosedArea = f.areas[a]
+            let intersects: bool = (
+                area.room.right >= left && area.room.left <= right && area.room.bottom > top
+            )
+            if !intersects {
+                a += 1
+                continue
+            }
+            let start: i32 = imax(area.room.top, top)
+            if s >= f.shelves.len() || start <= imax(f.shelves[s].top, top) {
+                if (
+                    is_solid(area.left_edges, start, area.room.bottom)
+                    && is_solid(area.right_edges, start, area.room.bottom)
+                ) {
+                    let room = Room{
+                        left: imax(area.room.left, left),
+                        top: start,
+                        right: imin(area.room.right, right),
+                        bottom: area.room.bottom,
+                    }
+                    out->push(room)
+                    if room.width() >= least || (room.width() == available && room.left == left) {
+                        if least != LU_MAX {
+                            return
+                        }
+                    }
+                }
+                a += 1
+                continue
+            }
+        }
+        let shelf: Shelf = f.shelves[s]
+        if is_solid(shelf.left_edges, top, LU_MAX) && is_solid(shelf.right_edges, top, LU_MAX) {
+            let start: i32 = imax(shelf.left, left)
+            let room = Room{
+                left: start,
+                top: imax(shelf.top, top),
+                right: imax(imin(shelf.right, right), start),
+                bottom: LU_MAX,
+            }
+            out->push(room)
+            if (
+                least != LU_MAX
+                && (room.width() >= least || (room.width() == available && room.left == left))
+            ) {
+                return
+            }
+        }
+        s += 1
+    }
+}
+
+// The first room that is `least` wide.
+fn (f: mut FloatContext)->find_room(left: i32, top: i32, available: i32, least: i32) Room {
+    if f.floats.len() == 0 || (f.left_clear <= top && f.right_clear <= top) {
+        return Room{ left: left, top: top, right: left + imax(available, 0), bottom: LU_MAX }
+    }
+    var found = List<Room>.new()
+    f->rooms(left, top, available, imin(least, LU_MAX - 1), mut found)
+    if found.len() == 0 {
+        return Room{ left: left, top: top, right: left + imax(available, 0), bottom: LU_MAX }
+    }
+    return found[found.len() - 1]
+}
+
+// The room there is beside the first `count` floats.
+fn (w: mut Work)->room_before(count: usize, left: i32, top: i32, available: i32) Room {
+    let all: mut FloatContext = mut w.contexts[w.depth - 1]
+    if all.floats.len() <= count {
+        return all->find_room(left, top, available, 0)
+    }
+    var some: FloatContext = all.clone()
+    some->rewind(count)
+    return some->find_room(left, top, available, 0)
+}
+
+fn (w: Work).has_floats() bool {
+    return w.contexts[w.depth - 1].floats.len() > 0
+}
+
+fn (w: Work).float_mark() usize {
+    return w.contexts[w.depth - 1].floats.len()
+}
+
+fn (w: mut Work)->rewind_floats(mark: usize) {
+    w.contexts[w.depth - 1]->rewind(mark)
+}
+
+fn (w: mut Work)->enter_context() {
+    if w.contexts.len() == w.depth {
+        w.contexts->push(FloatContext.new())
+    } else {
+        w.contexts[w.depth]->reset()
+    }
+    w.depth += 1
+}
+
+fn (w: mut Work)->leave_context() {
+    w.depth -= 1
+}
+
+// Lays a float out and finds its place. `origin_left` and `origin_top` are where it would go
+// without other floats, and `available` the width of its container's content box. Returns the line
+// offset and block offset of its border box in the context.
+fn (w: mut Work)->place_float(
+    t: Tree,
+    b: BoxId,
+    parent: BlockSpace,
+    origin_left: i32,
+    origin_top: i32,
+) Offset {
+    let s: BoxStyle = t.style(b)
+    let sp: Space = parent.isolated(t, b)
+    w->perform(t, b, sp)
+    let margins: Edges = t.margins_of(s, parent.pct_i, parent.wd)
+    let size: Size = w.size_in(b, parent.wd)
+    w->keep_margins(b, parent.wd, margins)
+    let context: mut FloatContext = mut w.contexts[w.depth - 1]
+    var top: i32 = imax(origin_top, context.last_top)
+    top = imax(top, context.clearance(s.clear_sides()))
+    let room: Room = context->find_room(
+        origin_left,
+        top,
+        parent.avail_i,
+        size.w + margins.inline_sum(),
+    )
+    var left: i32 = room.left
+    let is_left: bool = s.floats_left()
+    if !is_left {
+        left += room.width() - size.w - margins.inline_sum()
+    }
+    let end: i32 = left + size.w + margins.inline_sum()
+    context->add(
+        Exclusion{
+            left: left,
+            top: room.top,
+            right: imax(end, left),
+            bottom: imax(room.top + size.h + margins.block_sum(), room.top),
+            is_left: is_left,
+        },
+    )
+    return Offset{ x: left + margins.line_left(parent.wd), y: room.top + margins.b0 }
+}
+
+// How wide the margin box of a float is, laid out or not.
+fn (w: mut Work)->float_width(t: Tree, b: BoxId, parent: BlockSpace) i32 {
+    let sp: Space = parent.isolated(t, b)
+    w->perform(t, b, sp)
+    let margins: Edges = t.margins_of(t.style(b), parent.pct_i, parent.wd)
+    return not_negative(w.size_in(b, parent.wd).w + margins.inline_sum())
+}
+
+fn (s: BoxStyle).clear_sides() u8 {
+    match s.clear {
+        css::Clear.None => return 0
+        css::Clear.Left => return FLOAT_LEFT_BIT
+        css::Clear.Right => return FLOAT_RIGHT_BIT
+        css::Clear.Both => return FLOAT_BOTH_BITS
+    }
+}
+
+// The size of a box that is laid out, on the axes of `wd`: `w` inline, `h` block.
+fn (w: Work).size_in(b: BoxId, wd: u8) Size {
+    let g: Geometry = w.geo[usize(b)]
+    if is_vertical(wd) {
+        return Size{ w: g.h, h: g.w }
+    }
+    return Size{ w: g.w, h: g.h }
+}

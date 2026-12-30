@@ -1,0 +1,30 @@
+import std::testing
+
+test "addresses in full, as Chromium has them" {
+    let base: String = "https://a.b/app/page.html?x#y"
+    let cases: [_][2]String = [
+        ["c.png", "https://a.b/app/c.png"],
+        ["./c.png", "https://a.b/app/c.png"],
+        ["../c.png?d=../e", "https://a.b/c.png?d=../e"],
+        ["../../../c", "https://a.b/c"],
+        ["/c d.png", "https://a.b/c%20d.png"],
+        ["//E.f/g/../h", "https://e.f/h"],
+        ["?q", "https://a.b/app/page.html?q"],
+        ["HTTP://E.x:80/../b", "http://e.x/b"],
+        ["https://e.x", "https://e.x/"],
+        ["data:image/png;base64,ab+/=", "data:image/png;base64,ab+/="],
+        ["blob:https://a.b/1-2", "blob:https://a.b/1-2"],
+        ["#mark", "#mark"],
+        ["", ""],
+        ["x/.", "https://a.b/app/x/"],
+        ["x/..", "https://a.b/app/"],
+        ["é.png", "https://a.b/app/%C3%A9.png"],
+        ["a\\b", "https://a.b/app/a/b"],
+    ]
+    for one in cases {
+        testing::expect(full_address(base, one[0]) == one[1])
+    }
+    testing::expect(full_address("", "c.png") == "c.png")
+    testing::expect(full_address("about:blank", "c.png") == "c.png")
+    testing::expect(full_address("file:///x/y.html", "c.png") == "file:///x/c.png")
+}

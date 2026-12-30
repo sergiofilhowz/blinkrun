@@ -1,0 +1,821 @@
+import dom
+import dom::names
+import jsvm
+import play::aria
+import play::syntax
+import std::math
+import web
+
+// `locator.click()` and the like: find the element, wait until the action can be done to it, do it.
+// The order, the pauses and the words of the log are those of Playwright's `dom.ts` and
+// `frames.ts`.
+
+pub fn (p: mut Page)->act(
+    id: u32,
+    target: Target,
+    selector_text: String,
+    action: own Action,
+    options: Options,
+) {
+    let wanted: Wanted!syntax::SelectorError = Wanted.parse(selector_text)
+    if wanted.error != null {
+        var failure: Failure = Failure.plain(wanted.error.message)
+        if wanted.error.message.starts_with("Unexpected") {
+            // No locator can be made of what isn't a selector.
+            failure.log->push("waiting for ${selector_text}")
+        } else {
+            failure.log->push("waiting for ${as_locator(selector_text)}")
+        }
+        p->fail(id, own failure)
+        return
+    }
+    if !p.touch && action.name() == "tap" {
+        p->fail(
+            id,
+            Failure.plain(
+                "The page does not support tap. Use hasTouch context option to enable touch support.",
+            ),
+        )
+        return
+    }
+    var wait: Wait = Wait.new(id, Work.Act{ action: own action }, options, p.now)
+    wait.wanted = own wanted
+    // Before it is looked for: the frame may be gone by then.
+    wait->say_what_for()
+    if !p->begin_at(mut wait, target) {
+        return
+    }
+    p->look_with_script()
+    p.waits->push(own wait)
+}
+
+// Playwright looks for elements with a script of its own in the page, which could cancel touches
+// from then on: `touchstart` says so.
+fn (p: mut Page)->look_with_script() {
+    if p.touch {
+        p.tab->watch_touches()
+    }
+}
+
+fn (w: mut Wait)->say_what_for() {
+    let action: ?Action = w.action_of()
+    if action == null {
+        return
+    }
+    match action {
+        Action.WaitForSelector => {
+            var line: String = "waiting for ${w.wanted.shown()}"
+            if action.state != SelectorState.Attached {
+                line->append(" to be ${action.state.text()}")
+            }
+            w.log->say(line)
+        }
+        _ => {
+            if w.wanted.text != "" {
+                w.log->say("waiting for ${w.wanted.shown()}")
+            }
+        }
+    }
+}
+
+// Puts an operation where a frame or a handle says; when that is gone, the operation has failed.
+fn (p: mut Page)->begin_at(w: mut Wait, target: Target) bool {
+    match target {
+        Target.Frame => {
+            if p.tab.frame_tab(target.frame) == null {
+                if p.workers.contains(target.frame) {
+                    p->fail(w.id, Failure.closed())
+                } else {
+                    p->fail(
+                        w.id,
+                        Failure{ message: "Frame was detached", log: w.log.lines.clone(), .. },
+                    )
+                }
+                return false
+            }
+            w.frame = target.frame
+        }
+        Target.Handle => {
+            let handle: ?Handle = p.handles.get(target.handle)
+            if handle == null {
+                p->fail(w.id, Failure.plain("JSHandle is disposed!"))
+                return false
+            }
+            if handle.node == 0 || !p.is_element_in(handle.node_frame, handle.node) {
+                p->fail(w.id, Failure.plain("Node is not an element"))
+                return false
+            }
+            w.frame = handle.node_frame
+            w.root = handle.node
+        }
+    }
+    return true
+}
+
+fn (p: Page).is_element_in(frame: u32, node: u32) bool {
+    let page: ?web::Page = p.tab.frame(frame)
+    return page != null && page.dom.is_element(node)
+}
+
+fn (a: Action).name() String {
+    match a {
+        Action.Click, Action.Check => return "click"
+        Action.DoubleClick => return "dblclick"
+        Action.Tap => return "tap"
+        Action.Hover => return "hover"
+        Action.Fill => return "fill"
+        Action.Select => return "select option"
+        Action.Drag => return "move and down"
+        Action.Drop => return "move and up"
+        Action.ScrollIntoView, Action.Shot => return "scroll into view"
+        Action.SelectText => return "selectText"
+        Action.WaitForState => return "wait for ${a.state.text()}"
+        _ => return ""
+    }
+}
+
+fn (p: mut Page)->go_on_acting(w: mut Wait) Outcome {
+    match w.stage {
+        Stage.Find => return p->find_target(mut w)
+        Stage.Try => return p->try_action(mut w)
+        Stage.Perform => return p->perform(mut w)
+        Stage.Settle => {
+            if w.awaits_departure() && p.is_leaving() {
+                if w.leaves == null {
+                    w.leaves = p.document_in(web::MAIN_FRAME)
+                }
+                return Outcome.Later
+            }
+            if w.says_so() {
+                p.say_where(mut w)
+                w.log->say("  navigations have finished")
+            }
+            return done()
+        }
+        Stage.Promise => return p->try_promise(mut w)
+    }
+}
+
+// ---- finding -----------------------------------------------------------------------------------------------
+
+fn (w: Wait).action_of() ?Action {
+    match w.work {
+        Work.Act => return w.work.action.clone()
+        _ => return null
+    }
+}
+
+fn (p: mut Page)->find_target(w: mut Wait) Outcome {
+    let action: ?Action = w.action_of()
+    if action == null {
+        return done()
+    }
+    match action {
+        Action.WaitForSelector => return p->wait_for_selector(mut w, action.state, action.handle)
+        _ => {}
+    }
+    let first: bool = w.looks == 0
+    w.looks += 1
+    if !w.options.force && action.is_held_up() && p->is_held_up(mut w) {
+        return Outcome.Later
+    }
+    if !first {
+        w.log->next_try()
+    }
+    p.tab->ensure_layout()
+    let found: ?Found!syntax::SelectorError = p->find(w.frame, w.root, w.wanted)
+    if found.error != null {
+        return failed(found.error.message)
+    }
+    if found == null || found.nodes.len() == 0 {
+        if w.missed_at == null {
+            w.missed_at = p.clock()
+        }
+        w.held_until = 0
+        return Outcome.Later
+    }
+    p->mark_found(w.id, found.frame, found.nodes)
+    if action.is_held_up() && p.holds_back(mut w, p.next_find(w, action)) {
+        return Outcome.Later
+    }
+    let node: u32 = found.nodes[0]
+    let frame: u32 = found.frame
+    if w.wanted.text != "" {
+        let shown: String = p.preview(frame, node)
+        if found.nodes.len() > 1 {
+            if w.options.strict {
+                return refused(p->strict_error(w, frame, found.nodes))
+            }
+            w.log->say(
+                "  locator resolved to ${found.nodes.len()} elements. Proceeding with the first one: ${shown}",
+            )
+        } else {
+            w.log->say("  locator resolved to ${p.seen_prefix(action, frame, node)}${shown}")
+        }
+    }
+    w.at_frame = frame
+    w.at_node = node
+    w.tries = 0
+    w.box = null
+    w.steady = false
+    w.stage = Stage.Try
+    return Outcome.Onward
+}
+
+// Between the looks of `retryWithProgressAndTimeouts`.
+const FIND_PAUSES: [5]f64 = [20, 50, 100, 100, 500]
+
+// When Playwright would have found the element that is there now, and have seen that it stands
+// still.
+fn (p: Page).next_find(w: Wait, action: Action) f64 {
+    let now: f64 = p.clock()
+    var at: f64 = now
+    if w.missed_at != null {
+        at = next_look(w.missed_at, now, FIND_PAUSES)
+    }
+    if action.is_pointed() && !w.options.force {
+        // A page that is busy takes longer for a frame.
+        at = math::max(at, now + math::max(2 * web::FRAME_MS, math::min(now - p.now, 500)))
+    }
+    return at
+}
+
+fn (p: mut Page)->strict_error(w: Wait, frame: u32, nodes: []u32) String {
+    let last: String = w.wanted.parts[w.wanted.parts.len() - 1].clone()
+    return p->strict_message(frame, last, nodes)
+}
+
+fn (s: SelectorState).text() String {
+    match s {
+        SelectorState.Attached => return "attached"
+        SelectorState.Detached => return "detached"
+        SelectorState.Visible => return "visible"
+        SelectorState.Hidden => return "hidden"
+    }
+}
+
+fn (p: mut Page)->wait_for_selector(w: mut Wait, state: SelectorState, handle: bool) Outcome {
+    w.looks += 1
+    if p->is_held_up(mut w) {
+        return Outcome.Later
+    }
+    w.log->next_try()
+    p.tab->ensure_layout()
+    if w.root != 0 && !p.is_connected(w.frame, w.root) {
+        return failed("Element is not attached to the DOM")
+    }
+    let gone: bool = state == SelectorState.Hidden || state == SelectorState.Detached
+    let found: ?Found!syntax::SelectorError = p->find(w.frame, w.root, w.wanted)
+    if found.error != null {
+        return failed(found.error.message)
+    }
+    if found == null || found.nodes.len() == 0 {
+        if gone {
+            if p.waits_on(mut w) {
+                return Outcome.Later
+            }
+            return Outcome.Done{ data: Data.Null }
+        }
+        if w.missed_at == null {
+            w.missed_at = p.clock()
+        }
+        w.held_until = 0
+        return Outcome.Later
+    }
+    let node: u32 = found.nodes[0]
+    let shown: String = p.preview(found.frame, node)
+    let visible: bool = p.shows(found.frame, node)
+    if found.nodes.len() > 1 {
+        if w.options.strict {
+            return refused(p->strict_error(w, found.frame, found.nodes))
+        }
+        w.log->say(
+            "  locator resolved to ${found.nodes.len()} elements. Proceeding with the first one: ${shown}",
+        )
+    } else if visible {
+        w.log->say("  locator resolved to visible ${shown}")
+    } else {
+        w.log->say("  locator resolved to hidden ${shown}")
+    }
+    let met: bool
+    match state {
+        SelectorState.Attached => met = true
+        SelectorState.Detached => met = false
+        SelectorState.Visible => met = visible
+        SelectorState.Hidden => met = !visible
+    }
+    if !met {
+        if w.missed_at == null {
+            w.missed_at = p.clock()
+        }
+        w.held_until = 0
+        return Outcome.Later
+    }
+    if p.waits_on(mut w) {
+        return Outcome.Later
+    }
+    if gone || !handle {
+        return Outcome.Done{ data: Data.Null }
+    }
+    return Outcome.Done{ data: p->node_handle(found.frame, node) }
+}
+
+// The page is as it was asked for; whether that is told at once.
+fn (p: Page).waits_on(w: mut Wait) bool {
+    let missed: ?f64 = w.missed_at
+    return missed != null && p.holds_back(mut w, next_look(missed, p.clock(), FIND_PAUSES))
+}
+
+fn (p: Page).is_connected(frame: u32, node: u32) bool {
+    let page: ?web::Page = p.tab.frame(frame)
+    return page != null && page.dom.node(node).connected
+}
+
+fn (p: Page).shows(frame: u32, node: u32) bool {
+    let page: ?web::Page = p.tab.frame(frame)
+    return page != null && aria::is_visible(page, node)
+}
+
+// ---- trying ------------------------------------------------------------------------------------------------
+
+fn pause_before(retry: u32) f64 {
+    match retry {
+        0, 1 => return 0
+        2 => return 20
+        3, 4 => return 100
+        _ => return 500
+    }
+}
+
+fn (w: Wait).trial_run() String {
+    if w.options.trial {
+        return " (trial run)"
+    }
+    return ""
+}
+
+// The next try begins in the log with the pause before it.
+fn (w: mut Wait)->note_pause(paused: f64) {
+    let action: ?Action = w.action_of()
+    if action == null || action.name() == "" {
+        return
+    }
+    w.log->next_try()
+    w.log->say("retrying ${action.name()} action${w.trial_run()}")
+    if paused > 0 {
+        w.log->say("  waiting ${jsvm::number_text(paused)}ms")
+    }
+}
+
+const NOT_STABLE: String = "element is not stable"
+
+// What stood in the way: written down, and tried again later.
+fn (p: Page).retry(w: mut Wait, trouble: Trouble) Outcome {
+    match trouble {
+        Trouble.Detached => {
+            if w.root != 0 && w.wanted.text == "" {
+                return failed("Element is not attached to the DOM")
+            }
+            w.log->say("element was detached from the DOM, retrying")
+            w.stage = Stage.Find
+            // Looked for again when the page's own tasks have run.
+            w.wake_at = p.now + 20
+            return Outcome.Later
+        }
+        Trouble.Broken => return refused(trouble.message)
+        Trouble.Not => {
+            if w.options.force {
+                var words: String = trouble.reason.clone()
+                if words.starts_with("element") {
+                    words = "Element${words["element".len()..]}"
+                }
+                return failed(words)
+            }
+            w.log->say("  ${trouble.reason}")
+            w.stage = Stage.Try
+            w.tries += 1
+            w.steady = false
+            let paused: f64 = pause_before(w.tries)
+            w.wake_at = p.now + paused
+            w->note_pause(paused)
+            if trouble.reason == NOT_STABLE && w.box != null {
+                w.follows_until = w.wake_at
+            } else {
+                w.box = null
+            }
+            return Outcome.Later
+        }
+    }
+}
+
+fn (p: mut Page)->try_action(w: mut Wait) Outcome {
+    let action: ?Action = w.action_of()
+    if action == null {
+        return done()
+    }
+    p.tab->ensure_layout()
+    if !p.is_connected(w.at_frame, w.at_node) {
+        return p.retry(mut w, Trouble.Detached)
+    }
+    if w.follows_until > 0 && p->still_follows(mut w) {
+        return Outcome.Later
+    }
+    let name: String = action.name()
+    if w.box == null && name != "" && !w.begun {
+        // The beginning of a try, not the second look at an element that may move.
+        if w.tries == 0 {
+            w.log->next_try()
+            match action {
+                Action.Fill => w.log->say("  fill(\"${action.text}\")")
+                Action.Shot => {
+                    // Playwright looks for the element in a call of its own.
+                    w.log = Log.new()
+                    w.log->say("taking element screenshot")
+                    w.log->note_picture(action.shot)
+                }
+                _ => {}
+            }
+            w.log->say("attempting ${name} action${w.trial_run()}")
+        }
+    }
+    if w.box == null && name != "" && !w.options.force && action.is_held_up() {
+        w.begun = p->is_held_up(mut w)
+        if w.begun {
+            return Outcome.Later
+        }
+        // A handler may have changed anything.
+        p.tab->ensure_layout()
+        if !p.is_connected(w.at_frame, w.at_node) {
+            return p.retry(mut w, Trouble.Detached)
+        }
+    }
+    match action {
+        Action.Click => return p->try_pointer(mut w, action, true, action.pointer)
+        Action.DoubleClick => return p->try_pointer(mut w, action, true, action.pointer)
+        Action.Tap => return p->try_pointer(mut w, action, true, action.pointer)
+        Action.Hover => return p->try_pointer(mut w, action, false, action.pointer)
+        Action.Drag => {
+            let pointer = Pointer{ position: action.from, .. }
+            return p->try_pointer(mut w, action, false, pointer)
+        }
+        Action.Drop => {
+            let pointer = Pointer{ position: action.to, steps: action.steps, .. }
+            return p->try_pointer(mut w, action, false, pointer)
+        }
+        Action.Check => {
+            let page: ?web::Page = p.tab.frame(w.at_frame)
+            if page == null {
+                return p.retry(mut w, Trouble.Detached)
+            }
+            let now: StateAnswer!ElementError = state_of(page, w.at_node, State.Checked)
+            if now.error != null {
+                w.log->take_back("attempting click action")
+                return refused(now.error.message)
+            }
+            if now.matches == action.on {
+                return done()
+            }
+            if !action.on && now.is_radio {
+                return failed(
+                    "Cannot uncheck radio button. Radio buttons can only be unchecked by selecting another radio button in the same group.",
+                )
+            }
+            return p->try_pointer(mut w, action, true, action.pointer)
+        }
+        _ => return p->act_on_element(mut w, action)
+    }
+}
+
+// ---- actions without a pointer ---------------------------------------------------------------------------------
+
+fn (p: mut Page)->act_on_element(w: mut Wait, action: Action) Outcome {
+    let frame: u32 = w.at_frame
+    let node: u32 = w.at_node
+    match action {
+        Action.ScrollIntoView => {
+            if w.box == null {
+                w.log->say("  waiting for element to be stable")
+            }
+            let still: ?bool = p->stands_still(mut w)
+            if still == null {
+                return Outcome.Later
+            }
+            if !still {
+                return p.retry(mut w, not_now(NOT_STABLE))
+            }
+            p->scroll_to(w, web::ScrollPlace.CenterIfNeeded, null)
+            return done()
+        }
+        Action.WaitForState => {
+            if action.state == State.Stable {
+                let still: ?bool = p->stands_still(mut w)
+                if still == null {
+                    return Outcome.Later
+                }
+                if !still {
+                    return p.retry(mut w, not_now(NOT_STABLE))
+                }
+                return done()
+            }
+            let trouble: ?Trouble = p.trouble_with(w, [action.state])
+            if trouble != null {
+                return p.retry(mut w, trouble)
+            }
+            return done()
+        }
+        Action.Fill => return p->fill(mut w, action.text)
+        Action.SelectText => {
+            if !w.options.force {
+                w.log->say("  waiting for element to be visible")
+                let trouble: ?Trouble = p.trouble_with(w, [State.Visible])
+                if trouble != null {
+                    return p.retry(mut w, trouble)
+                }
+            }
+            let target: u32 = p.retargeted(frame, node, Aim.FollowLabel)
+            p.tab->select_all_in(frame, target)
+            p.tab->focus(frame, target)
+            return done()
+        }
+        Action.Select => return p->select_options(mut w, action.choices)
+        Action.Files => {
+            return p->set_files(mut w, action.files, action.is_directory, action.are_made)
+        }
+        Action.Focus => {
+            p->focus_node(frame, node, false)
+            return p.settle_down(mut w)
+        }
+        Action.Blur => {
+            p.tab->blur(frame, node)
+            return p.settle_down(mut w)
+        }
+        Action.Type => {
+            w.log->say("elementHandle.type(\"${action.text}\")")
+            p->jot_input(mut w, null)
+            p->focus_node(frame, node, true)
+            type_steps(mut w.steps, action.text, action.delay)
+            w.stage = Stage.Perform
+            return Outcome.Onward
+        }
+        Action.Press => {
+            w.log->say("elementHandle.press(\"${action.key}\")")
+            p->jot_input(mut w, null)
+            p->focus_node(frame, node, true)
+            press_steps(mut w.steps, action.key, action.delay)
+            w.stage = Stage.Perform
+            return Outcome.Onward
+        }
+        Action.Dispatch => {
+            let trouble: ?Failure = p->dispatch_in_page(frame, node, action.kind, action.init)
+            if trouble != null {
+                return Outcome.Failed{ failure: trouble.clone() }
+            }
+            return p.settle_down(mut w)
+        }
+        Action.Evaluate => return p->call_on_element(mut w, action.call)
+        Action.Shot => return p->shoot_element(mut w, action.shot)
+        _ => return p->read_element(mut w, action)
+    }
+}
+
+fn (p: Page).retargeted(frame: u32, node: u32, aim: Aim) u32 {
+    let page: ?web::Page = p.tab.frame(frame)
+    if page == null {
+        return 0
+    }
+    return retarget(page, node, aim)
+}
+
+// Playwright's `focusNode`.
+fn (p: mut Page)->focus_node(frame: u32, node: u32, resets_selection: bool) {
+    let page: ?web::Page = p.tab.frame(frame)
+    if page == null {
+        return
+    }
+    let was: u32 = page.focused()
+    let had: bool = was == node && page.has_focus()
+    let is_input: bool = page.dom.node(node).name == aria::TAG_INPUT
+    if !had && was != 0 && is_content_editable(page, node) {
+        p.tab->blur(frame, was)
+    }
+    p.tab->focus(frame, node)
+    if resets_selection && !had && is_input {
+        let element: jsvm::Value = p.tab->wrap(frame, node)
+        if p->ask_helper(frame, "caret", [element]).error != null {}
+    }
+}
+
+fn (p: mut Page)->fill(w: mut Wait, value: String) Outcome {
+    p->jot_input(mut w, null)
+    let frame: u32 = w.at_frame
+    if !w.options.force {
+        w.log->say("  waiting for element to be visible, enabled and editable")
+        let trouble: ?Trouble = p.trouble_with(w, [State.Visible, State.Enabled, State.Editable])
+        if trouble != null {
+            return p.retry(mut w, trouble)
+        }
+    }
+    let page: ?web::Page = p.tab.frame(frame)
+    if page == null {
+        return p.retry(mut w, Trouble.Detached)
+    }
+    let element: u32 = retarget(page, w.at_node, Aim.FollowLabel)
+    var written: String = value.clone()
+    let tag: dom::Atom = page.dom.node(element).name
+    if tag == aria::TAG_INPUT {
+        let kind: String = type_of(page.dom, element)
+        match kind {
+            "email", "password", "search", "tel", "text", "url" => {}
+            "number" => {
+                written = syntax::trim_text(value).clone()
+                if written != "" && aria::js_number(written) == null {
+                    return refused("Cannot type text into input[type=number]")
+                }
+            }
+            "color", "date", "time", "datetime-local", "month", "range", "week" => {
+                written = syntax::trim_text(value).clone()
+                if kind == "color" {
+                    written = syntax::lower_case(written)
+                }
+                return p->fill_by_value(frame, element, written)
+            }
+            _ => return refused("Input of type \"${kind}\" cannot be filled")
+        }
+    } else if tag != aria::TAG_TEXTAREA && !is_content_editable(page, element) {
+        return refused("Element is not an <input>, <textarea> or [contenteditable] element")
+    }
+    p.tab->select_all_in(frame, element)
+    p.tab->focus(frame, element)
+    if written != "" {
+        w.steps->push(InputStep.Insert{ text: own written })
+    } else {
+        press_steps(mut w.steps, "Delete", 0)
+    }
+    w.stage = Stage.Perform
+    return Outcome.Onward
+}
+
+const CHANGED: web::EventFlags = web::EventFlags{
+    bubbles: true,
+    cancelable: false,
+    composed: false,
+}
+const PUT_IN: web::EventFlags = web::EventFlags{ bubbles: true, cancelable: false, composed: true }
+
+fn (p: mut Page)->fill_by_value(frame: u32, element: u32, value: String) Outcome {
+    p.tab->focus(frame, element)
+    p.tab->set_value(frame, element, value)
+    let page: ?web::Page = p.tab.frame(frame)
+    if page == null || page.value(element) != value {
+        return refused("Malformed value")
+    }
+    p.tab->dispatch(frame, element, "input", PUT_IN)
+    p.tab->dispatch(frame, element, "change", CHANGED)
+    return done()
+}
+
+// `option.label`.
+fn label_of_option(d: dom::Dom, node: u32) String {
+    let written: ?String = d.attribute(node, names::LABEL)
+    if written != null {
+        return written.clone()
+    }
+    return syntax::fold_spaces(d.text_content(node))
+}
+
+fn (c: Choice).fits(look: web::Look, node: u32, index: usize) bool {
+    if c.handle != 0 {
+        return c.handle == node
+    }
+    let value: String = look.value(node)
+    let label: String = label_of_option(look.tree(), node)
+    if c.value_or_label != null && c.value_or_label != value && c.value_or_label != label {
+        return false
+    }
+    if c.value != null && c.value != value {
+        return false
+    }
+    if c.label != null && c.label != label {
+        return false
+    }
+    return c.index == null || usize(c.index) == index
+}
+
+fn (p: mut Page)->select_options(w: mut Wait, choices: []Choice) Outcome {
+    p->jot_input(mut w, null)
+    let frame: u32 = w.at_frame
+    if !w.options.force {
+        w.log->say("  waiting for element to be visible and enabled")
+        let trouble: ?Trouble = p.trouble_with(w, [State.Visible, State.Enabled])
+        if trouble != null {
+            return p.retry(mut w, trouble)
+        }
+    }
+    let page: ?web::Page = p.tab.frame(frame)
+    if page == null {
+        return p.retry(mut w, Trouble.Detached)
+    }
+    let select: u32 = retarget(page, w.at_node, Aim.FollowLabel)
+    if page.dom.node(select).name != aria::TAG_SELECT {
+        return refused("Element is not a <select> element")
+    }
+    let is_multiple: bool = page.dom.has_attribute(select, names::MULTIPLE)
+    var left = List<Choice>.new()
+    for choice in choices {
+        left->push(choice.clone())
+    }
+    var chosen = List<u32>.new()
+    var before = List<u32>.new()
+    var values = List<String>.new()
+    let options: List<u32> = aria::options_of(page.dom, select)
+    for i in 0..<options.len() {
+        let option: u32 = options[i]
+        if page.selected(option) {
+            before->push(option)
+        }
+        if !is_multiple && chosen.len() > 0 {
+            continue
+        }
+        var fits: bool = false
+        for choice in left {
+            fits = fits || choice.fits(page, option, i)
+        }
+        if !fits {
+            continue
+        }
+        if aria::is_disabled(page.dom, option) {
+            return p.retry(mut w, not_now("option being selected is not enabled"))
+        }
+        chosen->push(option)
+        values->push(page.value(option))
+        if is_multiple {
+            var rest = List<Choice>.new()
+            for choice in left {
+                if !choice.fits(page, option, i) {
+                    rest->push(choice.clone())
+                }
+            }
+            left = own rest
+        } else {
+            left->clear()
+        }
+    }
+    if left.len() > 0 {
+        return p.retry(mut w, not_now("did not find some options"))
+    }
+    w.log->say("  selected specified option(s)")
+    for option in before {
+        if !chosen.contains(option) {
+            p.tab->set_selected(frame, option, false)
+        }
+    }
+    for option in chosen {
+        p.tab->set_selected(frame, option, true)
+    }
+    p.tab->dispatch(frame, select, "input", PUT_IN)
+    p.tab->dispatch(frame, select, "change", CHANGED)
+    return Outcome.Done{ data: as_texts(values) }
+}
+
+fn (p: mut Page)->set_files(
+    w: mut Wait,
+    files: []web::FileData,
+    is_directory: bool,
+    are_made: bool,
+) Outcome {
+    let frame: u32 = w.at_frame
+    let element: u32 = p.retargeted(frame, w.at_node, Aim.FollowLabel)
+    let page: ?web::Page = p.tab.frame(frame)
+    if page == null || element == 0 {
+        return failed("Element is not attached to the DOM")
+    }
+    if page.dom.node(element).name != aria::TAG_INPUT {
+        return refused("Node is not an HTMLInputElement")
+    }
+    let takes_folder: bool = page.dom.has_attribute(element, names::WEBKITDIRECTORY)
+    if files.len() > 1 && !takes_folder && !page.dom.has_attribute(element, names::MULTIPLE) {
+        return refused("Non-multiple file input can only accept single file")
+    }
+    if is_directory && !takes_folder {
+        return refused("File input does not support directories, pass individual files instead")
+    }
+    if !is_directory && takes_folder {
+        return refused("[webkitdirectory] input requires passing a path to a directory")
+    }
+    if type_of(page.dom, element) != "file" {
+        return refused("Not an input[type=file] element")
+    }
+    var given = List<web::FileData>.new()
+    for file in files {
+        given->push(file.clone())
+    }
+    p->jot_input(mut w, null)
+    if !are_made {
+        p.tab->set_files(frame, element, own given)
+        return done()
+    }
+    p.tab->place_files(frame, element, own given)
+    p.tab->dispatch(frame, element, "input", PUT_IN)
+    p.tab->dispatch(frame, element, "change", CHANGED)
+    return done()
+}

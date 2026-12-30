@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<style>
+body { margin: 8px; font: 16px/20px Arial; width: 700px }
+.c { columns: 3; column-gap: 12px; margin-bottom: 15px; background: #eee }
+.b { height: 30px; background: #cde } .m { margin: 10px 0 }
+p { margin: 10px 0 }
+</style>
+<div class=c><div class=b></div><div class=b></div><div class=b></div></div>
+<div class=c><div class=b></div><div class=b></div><div class=b></div><div class=b></div></div>
+<div class=c><div class="b m"></div><div class="b m"></div><div class="b m"></div><div class="b m"></div></div>
+<div class=c>One two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty twenty-one twenty-two twenty-three twenty-four twenty-five</div>
+<div class=c><p>Short.</p><p>One two three four five six seven eight nine ten eleven twelve thirteen fourteen <b>fifteen sixteen</b> seventeen eighteen nineteen</p><p>twenty twenty-one twenty-two <i>twenty-three twenty-four</i> twenty-five</p></div>
+<div class=c style="height: 50px; column-fill: auto"><div class=b></div><div class=b></div><div class=b></div></div>
+<div class=c style="height: 100px"><div class=b></div><div class=b></div><div class=b></div></div>
+<div class=c style="max-height: 40px"><div class=b></div><div class=b></div><div class=b></div><div class=b></div><div class=b></div></div>
+<div class=c><div class=b></div><div class=b style="break-before: column"></div><div class=b></div><div class=b></div></div>
+<div class=c><div class=b></div><div class=b style="break-after: column"></div><div class=b></div><div class=b style="break-before: column"></div><div class=b style="break-before: column"></div></div>
+<div class=c><div style="height: 100px; background: #dec"></div></div>
+<div class=c><div style="padding: 10px; border: 1px solid; background: #dec">One two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen</div><div class=b></div></div>
+<div class=c><div class=b></div><div class=b></div><h3 style="column-span: all; margin: 10px 0; font-size: 16px">All</h3><div class=b></div><div class=b></div><div class=b></div><div class=b></div></div>
+<div class=c><div style="border: 2px solid; padding: 3px"><div class=b></div><div class=b></div><h3 style="column-span: all; margin: 10px 5px; font-size: 16px">All</h3><h3 style="column-span: all; margin: 20px 5px; font-size: 16px; width: 100px">All</h3><div class=b></div><div class=b></div></div></div>
+<div class=c><div class=b style="break-inside: avoid"></div><div style="break-inside: avoid"><div class=b></div><div class=b></div></div><div class=b></div></div>
+<div class=c style="columns: 120px; column-gap: normal; padding: 5px; border: 1px solid"><div class=b></div><div class=b></div><div class=b></div><div class=b></div><div class=b></div><div class=b></div></div>
+<div class=c style="columns: 120px 3; column-gap: 2em; direction: rtl"><div class=b></div><div class=b style="width: 40px"></div><div class=b></div><div class=b></div><div class=b></div>one two three four</div>
+<div class=c style="position: relative"><div class=b></div><div class=b style="position: relative"><span style="position: absolute; right: 0; bottom: 0">x</span></div><div class=b><span style="position: absolute">y</span></div><div class=b></div><span style="position: absolute; right: 0; bottom: 0">z</span></div>
+<div class=c><div style="float: left; width: 50px; height: 60px; background: #fba"></div>One two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen</div>
+<ul class=c style="list-style: disc"><li>One</li><li>Two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen</li><li>Three</li><li style="list-style-position: inside">Four</li></ul>
+<div class=c><img style="width: 50px; height: 40px"><div class=b></div><span style="display: inline-block; width: 30px; height: 50px"></span><table><tr><td>a<td>b<tr><td>c<td>d</table><div style="display: flex; gap: 5px"><div class=b>ab</div><div class=b>cd</div></div></div>
+<div style="display: inline-block; columns: 2; column-gap: 10px"><div>Short words</div><div>Longer words than that</div></div>
+<div style="display: inline-block; columns: 80px 2; column-gap: 10px"><div>Short words</div><div>Longer words than that</div></div>
+<div style="display: flex; align-items: baseline"><div>a</div><div class=c style="width: 300px"><div style="margin-top: 10px">One</div><div>Two</div><div>Three</div></div></div>
+<div class=c><div class=c style="columns: 2; margin: 0"><div class=b></div><div class=b></div></div><div class=b></div><div class=b></div></div>
+<div class=c style="overflow: auto; height: 50px; width: 200px"><div class=b style="height: 300px"></div></div>
+<div class=c></div><div class=c><h3 style="column-span: all; margin: 10px 0">All</h3></div><p>End</p>

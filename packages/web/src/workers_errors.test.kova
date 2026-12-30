@@ -1,0 +1,85 @@
+import net::fetch
+import std::testing
+
+// The errors of workers, told as Chromium tells them.
+
+fn told_script(path: String) ?String {
+    match path {
+        "/dir/unread.js" => return "\n  let = = 3"
+        "/dir/throws.js" => return "\n  throw 7"
+        "/dir/policy.js" => {
+            return "importScripts('part2.js'); postMessage([typeof navigator.permissions, performance.getEntries().length,Object.isExtensible(self)].join())"
+        }
+        _ => return null
+    }
+}
+
+// What is asked of another host may run, and stays unread.
+fn answer_from_afar(answer: own fetch::Answer) fetch::Answer {
+    var far: fetch::Answer = own answer
+    far.kind = fetch::Kind.Opaque
+    far.outside = fetch::Outside{
+        status: far.status,
+        reason: far.reason.clone(),
+        headers: far.headers.clone(),
+    }
+    return far
+}
+
+const TOLD_WORKERS: String = """
+    var log = [];
+    var tell = (code, options) => {
+        const w = new Worker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })), options);
+        w.onmessage = (e) => log.push(e.data);
+        w.onerror = (e) => { log.push([e.message, e.filename.replace(/^blob:.*/, 'blob'), e.lineno, e.colno].join()); e.preventDefault(); };
+    };
+
+    """
+
+test "what an imported script throws" {
+    var o = Office.open()
+    o->run(TOLD_WORKERS)
+    testing::expect(
+        o->after("tell('importScripts(\"https://a.test/dir/throws.js\")')")
+        == "Uncaught 7,https://a.test/dir/throws.js,2,3",
+    )
+    // The error says where it was asked for, and its event the place in the script.
+    testing::expect(
+        o->after("log = []; tell('importScripts(\"https://a.test/dir/unread.js\")')")
+        == "Uncaught SyntaxError: Failed to execute 'importScripts' on 'WorkerGlobalScope': Unexpected token '=',https://a.test/dir/unread.js,2,9",
+    )
+    testing::expect(o->after("""
+        log = [];
+        tell('try { importScripts("https://a.test/dir/throws.js") } catch (e) { postMessage(e) }');
+        tell('for (const it of ["throws", "unread", "page"]) try { importScripts(`https://b.test/dir/\${it}.js`) } catch (e) { postMessage(e.name + " " + e.message) }')
+        """) == """
+            7 | NetworkError Failed to execute 'importScripts' on 'WorkerGlobalScope': The script at 'https://b.test/dir/throws.js' failed to load. | NetworkError Failed to execute 'importScripts' on 'WorkerGlobalScope': The script at 'https://b.test/dir/unread.js' failed to load. | NetworkError Failed to execute 'importScripts' on 'WorkerGlobalScope': The script at 'https://b.test/dir/page.js' failed to load.
+            """)
+}
+
+test "what a module throws that is no error stands nowhere" {
+    var o = Office.open()
+    o->run(TOLD_WORKERS)
+    testing::expect(
+        o->after("tell('throw { toString() { return 1 } }', { type: 'module' })")
+        == "Uncaught [object Object],blob,0,0",
+    )
+    testing::expect(
+        o->after("log = []; tell('class A {}\\n throw new A', { type: 'module' })")
+        == "Uncaught #<A>,blob,0,0",
+    )
+    testing::expect(
+        o->after("log = []; tell('\\n throw new Error(1)', { type: 'module' })")
+        == "Uncaught Error: 1,blob,2,8",
+    )
+}
+
+test "what a worker finds in its global object" {
+    var o = Office.open()
+    o->run(START)
+    testing::expect(o->after("start('policy.js')") == "object,1,true")
+    testing::expect(o->after("""
+        log = [];
+        here(`const said = []; for (let it = self; it; it = Object.getPrototypeOf(it)) try { Object.setPrototypeOf(it, {}) } catch (e) { said.push(e.name) }; postMessage(said.join())`)
+        """) == "TypeError,TypeError,TypeError,TypeError,TypeError")
+}

@@ -1,0 +1,804 @@
+// The inside of `svg` elements: where each element is, asked for when somebody wants to know.
+// Nothing in a drawing changes the page around it, so no layout is spent on it; only its texts are
+// measured with the page (`svg_text.kova`).
+//
+// An element's own units are those its geometry is written in, with its `transform` applied:
+// `Spot.matrix` takes them to the border box of the outermost `svg`.
+
+import css
+import dom
+import dom::names
+import gfx::raster
+import std::math
+import text::number
+
+// A page whose drawings are asked about; its parts are borrowed.
+pub struct Drawings {
+    pub layout: Layout,
+    pub dom: dom::Dom,
+}
+
+// Where an element of a drawing stands.
+pub struct Spot {
+    pub matrix: Affine,
+    // The size that percentages count in.
+    pub w: f32,
+    pub h: f32,
+    // From the units to those of the nearest `svg` around: `getCTM`.
+    pub near: Affine,
+    // The viewport of the nearest `svg`, in the units of its contents.
+    view: raster::Rect,
+    // How deep `use` elements are in each other.
+    depth: u32,
+    // The copy that a `use` element shows and this is in, 0 for the document: styles are
+    // `source.style_in(at.copy, node)`.
+    pub copy: u32,
+}
+
+// A spot for whoever goes through a drawing on its own, or through what no drawing shows where it
+// stands: clip paths, masks, copies from another file. `w` and `h` are the size that percentages
+// count in, in the units of what stands there.
+pub fn Spot.at(matrix: Affine, w: f32, h: f32, copy: u32) Spot {
+    return Spot{
+        matrix: matrix,
+        w: w,
+        h: h,
+        near: UNMOVED,
+        view: raster::Rect{ left: 0.0, top: 0.0, right: w, bottom: h },
+        depth: 0,
+        copy: copy,
+    }
+}
+
+// References may go in circles.
+const DEEPEST: u32 = 12
+
+const NOWHERE: raster::Rect = raster::Rect{ left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 }
+
+fn is_outline(name: dom::Atom) bool {
+    return (
+        name == names::PATH
+        || name == names::RECT
+        || name == names::CIRCLE
+        || name == names::ELLIPSE
+        || (name == names::LINE)
+        || (name == names::POLYLINE)
+        || (name == names::POLYGON)
+    )
+}
+
+// Whether an element shows something where it stands; `defs`, `symbol`, `marker` and their like
+// don't.
+fn is_shown(name: dom::Atom) bool {
+    return (
+        is_outline(name)
+        || name == names::TAG_G
+        || name == names::TAG_A
+        || name == names::USE
+        || (name == names::SVG)
+        || (name == names::SWITCH)
+        || (name == names::TEXT)
+        || (name == names::IMAGE)
+        || (name == names::CAMEL_FOREIGN_OBJECT)
+    )
+}
+
+fn (g: Drawings).is_drawing(node: dom::NodeId) bool {
+    let it: dom::Node = g.dom.node(node)
+    return it.kind == dom::NodeKind.Element && it.namespace == dom::Namespace.Svg
+}
+
+// The box of an outermost `svg`. That of a `foreignObject` holds what is in it, but it stands in
+// the drawing.
+fn (g: Drawings).own_box(node: dom::NodeId) BoxId {
+    if g.dom.is_element(node) && is_foreign(g.dom, node) {
+        return 0
+    }
+    return g.layout.box_of(node)
+}
+
+// The box of the outermost `svg` around an element of a drawing; 0 for elements that have their
+// own, or none.
+pub fn (g: Drawings).box_around(node: dom::NodeId) BoxId {
+    if node == 0 || !g.is_drawing(node) || g.own_box(node) != 0 {
+        return 0
+    }
+    var n: dom::NodeId = g.dom.flat_parent(node)
+    for n != 0 && g.is_drawing(n) {
+        if is_foreign(g.dom, n) {
+            // What isn't HTML there shows nothing.
+            return 0
+        }
+        let b: BoxId = g.layout.box_of(n)
+        if b != 0 {
+            return b
+        }
+        n = g.dom.flat_parent(n)
+    }
+    return 0
+}
+
+fn (g: Drawings).view_box(node: dom::NodeId) ?raster::Rect {
+    let text: ?String = g.dom.attribute(node, names::CAMEL_VIEW_BOX)
+    if text == null {
+        return null
+    }
+    let v: List<f64> = path_numbers(text)
+    if v.len() != 4 || v[2] < 0.0 || v[3] < 0.0 {
+        return null
+    }
+    return raster::Rect{
+        left: f32(v[0]),
+        top: f32(v[1]),
+        right: f32(v[0] + v[2]),
+        bottom: f32(v[1] + v[3]),
+    }
+}
+
+// `preserveAspectRatio`: how a view box lies in a viewport.
+fn (g: Drawings).fit_view(node: dom::NodeId, view: raster::Rect, w: f32, h: f32) Affine {
+    let text: String = g.dom.attribute(node, names::CAMEL_PRESERVE_ASPECT_RATIO) ?? ""
+    let vw = f64(view.right - view.left)
+    let vh = f64(view.bottom - view.top)
+    var x: f64 = f64(w) / vw
+    var y: f64 = f64(h) / vh
+    let along: f64
+    let down: f64
+    if !text.contains("none") {
+        let k: f64
+        if text.contains("slice") {
+            k = math::max(x, y)
+        } else {
+            k = math::min(x, y)
+        }
+        x = k
+        y = k
+        along = (f64(w) - vw * k) * share_before(text, "xMin", "xMax")
+        down = (f64(h) - vh * k) * share_before(text, "YMin", "YMax")
+    } else {
+        along = 0.0
+        down = 0.0
+    }
+    return Affine{
+        a: x,
+        b: 0.0,
+        c: 0.0,
+        d: y,
+        e: along - f64(view.left) * x,
+        f: down - f64(view.top) * y,
+    }
+}
+
+fn share_before(text: String, start: String, end: String) f64 {
+    if text.contains(start) {
+        return 0.0
+    }
+    if text.contains(end) {
+        return 1.0
+    }
+    return 0.5
+}
+
+// Takes a spot into a viewport whose corner is the origin.
+fn (g: Drawings).into_view(node: dom::NodeId, at: Spot, w: f32, h: f32) Spot {
+    var out: Spot = at
+    out.w = w
+    out.h = h
+    out.near = UNMOVED
+    out.view = raster::Rect{ left: 0.0, top: 0.0, right: w, bottom: h }
+    let view: ?raster::Rect = g.view_box(node)
+    // In a viewport without a size the contents keep theirs.
+    if view != null && !view.is_empty() && w > 0.0 && h > 0.0 {
+        let fits: Affine = g.fit_view(node, view, w, h)
+        out.matrix = fits.then(at.matrix)
+        out.near = fits
+        let back: ?Affine = fits.inverse()
+        if back != null {
+            out.view = back.reach(out.view)
+        }
+        out.w = view.right - view.left
+        out.h = view.bottom - view.top
+    }
+    return out
+}
+
+// The contents of an `svg` that is a box of the page, null when it has no size; for the box of a
+// `foreignObject` its spot.
+pub fn (g: Drawings).ground(source: StyleSource, b: BoxId) ?Spot {
+    if b == 0 || !g.layout.work.is_laid_out(b) {
+        return null
+    }
+    let node: dom::NodeId = g.layout.tree.boxes[usize(b)].node
+    if g.layout.tree.is_island(b) {
+        return g.spot(source, node)
+    }
+    let geo: Geometry = g.layout.work.geo[usize(b)]
+    let zoom = f64(math::max(source.style(source.style_of(node)).zoom, 0.01))
+    let left: i32 = geo.border[3] + geo.padding[3]
+    let top: i32 = geo.border[0] + geo.padding[0]
+    let w: f64 = f64(not_negative(geo.w - left - geo.border[1] - geo.padding[1])) / 64.0
+    let h: f64 = f64(not_negative(geo.h - top - geo.border[2] - geo.padding[2])) / 64.0
+    let start = Spot.at(
+        Affine{ a: zoom, b: 0.0, c: 0.0, d: zoom, e: f64(left) / 64.0, f: f64(top) / 64.0 },
+        0.0,
+        0.0,
+        0,
+    )
+    return g.into_view(node, start, f32(w / zoom), f32(h / zoom))
+}
+
+// From the spot of its parent to that of an element.
+fn (g: Drawings).step_in(source: StyleSource, node: dom::NodeId, around: Spot) Spot {
+    let id: css::StyleId = source.style_in(around.copy, node)
+    if id == 0 {
+        return around
+    }
+    let s: css::Style = source.style(id)
+    var at: Spot = around
+    let own_matrix: Affine = g.own_matrix(source, node, s, around)
+    if own_matrix != UNMOVED {
+        at.matrix = own_matrix.then(around.matrix)
+        at.near = own_matrix.then(around.near)
+    }
+    let name: dom::Atom = g.dom.node(node).name
+    if name == names::SYMBOL {
+        at.near = UNMOVED
+    }
+    if name != names::SVG {
+        return at
+    }
+    let t: css::StyleTables = source.tables()
+    let there: Affine = Affine.shift(
+        f64(drawn_value(t, s, s.x, at.w)),
+        f64(drawn_value(t, s, s.y, at.h)),
+    )
+    at.matrix = there.then(at.matrix)
+    at = g.into_view(node, at, drawn_side(t, s, s.width, at.w), drawn_side(t, s, s.height, at.h))
+    at.near = at.near.then(there).then(own_matrix)
+    return at
+}
+
+// A length of a style, without its zoom, which is a matter of the outermost `svg`; `base` is what
+// 100% is.
+fn drawn_value(t: css::StyleTables, s: css::Style, given: css::Length, base: f32) f32 {
+    if s.zoom == 1.0 || s.zoom <= 0.0 {
+        return t.resolve_or_zero(given, base)
+    }
+    return t.resolve_or_zero(given, base * s.zoom) / s.zoom
+}
+
+fn drawn_side(t: css::StyleTables, s: css::Style, given: css::Length, base: f32) f32 {
+    if given == css::Length.Auto {
+        return base
+    }
+    return drawn_value(t, s, given, base)
+}
+
+// Where an element of a drawing stands; null outside of drawings that have a box.
+pub fn (g: Drawings).spot(source: StyleSource, node: dom::NodeId) ?Spot {
+    let b: BoxId = g.box_around(node)
+    if b == 0 {
+        return null
+    }
+    let top: dom::NodeId = g.layout.tree.boxes[usize(b)].node
+    var way = List<dom::NodeId>.new()
+    var n: dom::NodeId = node
+    for n != top {
+        way->push(n)
+        n = g.dom.flat_parent(n)
+    }
+    var at: ?Spot = g.ground(source, b)
+    for i in (0..<way.len()).reversed() {
+        if at != null {
+            at = g.step_in(source, way[i], at)
+        }
+    }
+    return at
+}
+
+// `transform` and its like about their origin.
+fn (g: Drawings).own_matrix(
+    source: StyleSource,
+    node: dom::NodeId,
+    s: css::Style,
+    at: Spot,
+) Affine {
+    if s.transform == 0 && s.translate == 0 && s.rotate == 0 && s.scale == 0 {
+        return UNMOVED
+    }
+    let t: css::StyleTables = source.tables()
+    var x: f64 = 0.0
+    var y: f64 = 0.0
+    let w: f32
+    let h: f32
+    if s.transform_box != css::BoxArea.ViewBox {
+        var unmoved: Spot = at
+        unmoved.depth += 1
+        // `stroke-box` and `border-box`; a stroke that keeps its width doesn't count.
+        let stroked: bool = (
+            !s.vector_effect_non_scaling
+            && (
+                s.transform_box == css::BoxArea.StrokeBox
+                || s.transform_box == css::BoxArea.BorderBox
+            )
+        )
+        let box: raster::Rect = g.own_extent(source, node, unmoved, stroked)
+        x = f64(box.left)
+        y = f64(box.top)
+        if g.dom.node(node).name == names::USE {
+            // What its `x` and `y` add comes after the transform.
+            x -= f64(drawn_value(t, s, s.x, at.w))
+            y -= f64(drawn_value(t, s, s.y, at.h))
+        }
+        w = box.right - box.left
+        h = box.bottom - box.top
+    } else {
+        w = at.w
+        h = at.h
+    }
+    x += f64(drawn_value(t, s, s.transform_origin_x, w))
+    y += f64(drawn_value(t, s, s.transform_origin_y, h))
+    var m: css::Matrix = css::identity_matrix()
+    for part in [_]u32([s.translate, s.rotate, s.scale, s.transform]) {
+        if part != 0 {
+            m = css::matrix_product(m, t.transform_matrix(part, w * s.zoom, h * s.zoom))
+        }
+    }
+    let flat = Affine{
+        a: f64(m[0]),
+        b: f64(m[1]),
+        c: f64(m[4]),
+        d: f64(m[5]),
+        e: f64(m[12]) / f64(s.zoom),
+        f: f64(m[13]) / f64(s.zoom),
+    }
+    return Affine.shift(-x, -y).then(flat).then(Affine.shift(x, y))
+}
+
+// ---- lengths ------------------------------------------------------------------------------------
+
+// A length of an attribute that is no property; `base` is what 100% is, `em` the font size.
+fn (g: Drawings).given_length(node: dom::NodeId, name: dom::Atom, base: f32, em: f32) f32 {
+    let text: ?String = g.dom.attribute(node, name)
+    if text == null {
+        return 0.0
+    }
+    return drawn_length(text, base, em) ?? 0.0
+}
+
+fn drawn_length(text: String, base: f32, em: f32) ?f32 {
+    let clean: String = text.trim()
+    let v: f64 = number::parse_float(clean.bytes())
+    if math::is_nan(v) {
+        return null
+    }
+    let n = f32(v)
+    if clean.ends_with("%") {
+        return n / 100.0 * base
+    }
+    if clean.ends_with("rem") {
+        return n * 16.0
+    }
+    if clean.ends_with("em") {
+        return n * em
+    }
+    if clean.ends_with("ex") || clean.ends_with("ch") {
+        return n * em / 2.0
+    }
+    if clean.ends_with("pt") {
+        return n * 4.0 / 3.0
+    }
+    if clean.ends_with("pc") {
+        return n * 16.0
+    }
+    if clean.ends_with("in") {
+        return n * 96.0
+    }
+    if clean.ends_with("cm") {
+        return n * 96.0 / 2.54
+    }
+    if clean.ends_with("mm") {
+        return n * 96.0 / 25.4
+    }
+    return n
+}
+
+// What percentages of lengths that go neither along nor down count in.
+fn (at: Spot).diagonal() f32 {
+    return math::sqrt((at.w * at.w + at.h * at.h) / 2.0)
+}
+
+// ---- references ---------------------------------------------------------------------------------
+
+// The element an address like `#id` or `url(#id)` names, 0 when there is none.
+fn (g: Drawings).named(address: String, by: dom::NodeId) dom::NodeId {
+    let from: ?usize = address.index_of("#")
+    if from == null {
+        return 0
+    }
+    let id: dom::Atom = g.dom.atoms.find(address[(from + 1)..].trim_end())
+    if id == 0 {
+        return 0
+    }
+    return g.dom.element_by_id(g.dom.root(by), id)
+}
+
+// What the address of a `use` or `textPath` element leads to, 0 for nothing. A `use` may show a
+// part of another file.
+fn (g: Drawings).target(node: dom::NodeId) dom::NodeId {
+    let found: dom::NodeId
+    if g.dom.node(node).name == names::USE {
+        found = g.dom.use_target(node)
+    } else {
+        found = g.named(g.dom.use_address(node), node)
+    }
+    if found == 0 || g.dom.contains(found, node) || !g.is_drawing(found) {
+        return 0
+    }
+    return found
+}
+
+// The spot of what a `use` element shows: of the contents of a `symbol`, of the element itself
+// otherwise.
+fn (g: Drawings).borrowed(
+    source: StyleSource,
+    node: dom::NodeId,
+    target: dom::NodeId,
+    at: Spot,
+) Spot {
+    let s: css::Style = source.style(source.style_in(at.copy, node))
+    let t: css::StyleTables = source.tables()
+    var out: Spot = at
+    out.depth += 1
+    out.copy = source.copy_of(at.copy, node)
+    out.matrix = (
+        Affine
+        .shift(f64(drawn_value(t, s, s.x, at.w)), f64(drawn_value(t, s, s.y, at.h)))
+        .then(at.matrix)
+    )
+    let name: dom::Atom = g.dom.node(target).name
+    if name != names::SYMBOL && name != names::SVG {
+        return g.step_in(source, target, out)
+    }
+    var w: f32 = at.w
+    var h: f32 = at.h
+    let id: css::StyleId = source.style_in(out.copy, target)
+    if id != 0 {
+        let given: css::Style = source.style(id)
+        w = drawn_side(t, given, given.width, w)
+        h = drawn_side(t, given, given.height, h)
+    }
+    let em: f32 = s.font_size / s.zoom
+    if g.dom.has_attribute(node, names::WIDTH) {
+        w = g.given_length(node, names::WIDTH, at.w, em)
+    }
+    if g.dom.has_attribute(node, names::HEIGHT) {
+        h = g.given_length(node, names::HEIGHT, at.h, em)
+    }
+    return g.into_view(target, out, w, h)
+}
+
+// ---- boxes --------------------------------------------------------------------------------------
+
+// The box around an element in its own units, without its stroke: `getBBox`. Null where there is
+// nothing to be around. `at` is the spot of the element itself.
+pub fn (g: Drawings).extent(source: StyleSource, node: dom::NodeId, at: Spot) ?raster::Rect {
+    return g.extent_with(source, node, at, false)
+}
+
+// The same with the strokes, as if they had no dashes: what `stroke-box` is.
+pub fn (g: Drawings).stroked_extent(
+    source: StyleSource,
+    node: dom::NodeId,
+    at: Spot,
+) ?raster::Rect {
+    return g.extent_with(source, node, at, true)
+}
+
+fn (g: Drawings).extent_with(
+    source: StyleSource,
+    node: dom::NodeId,
+    at: Spot,
+    stroked: bool,
+) ?raster::Rect {
+    let id: css::StyleId = source.style_in(at.copy, node)
+    if at.depth > DEEPEST {
+        return null
+    }
+    let name: dom::Atom = g.dom.node(node).name
+    if is_outline(name) {
+        if id == 0 {
+            return null
+        }
+        let path: ?raster::Path = g.outline(source, node, source.style(id), at)
+        if path == null {
+            return null
+        }
+        let box: raster::Rect = tight_bounds(path)
+        if !stroked {
+            return box
+        }
+        return g.with_stroke(source, node, source.style(id), at, path, box)
+    }
+    if name == names::TEXT || name == names::TSPAN || name == names::CAMEL_TEXT_PATH {
+        let box: ?raster::Rect = g.extent_of_text(node)
+        if !stroked || id == 0 || box == null {
+            return box
+        }
+        let s: css::Style = source.style(id)
+        if s.stroke == css::SvgPaint.None {
+            return box
+        }
+        // The whole width on each side, as Blink has it.
+        let by: f32 = drawn_value(source.tables(), s, s.stroke_width, at.diagonal())
+        return box.outset(by, by)
+    }
+    if name == names::IMAGE || name == names::CAMEL_FOREIGN_OBJECT {
+        if id == 0 {
+            return null
+        }
+        return g.frame_of(source.tables(), node, source.style(id), at)
+    }
+    if name == names::USE {
+        let target: dom::NodeId = g.target(node)
+        if target == 0 || source.copy_of(at.copy, node) == 0 {
+            return null
+        }
+        return g.extent_in(source, target, g.borrowed(source, node, target, at), at.matrix, stroked)
+    }
+    var out: ?raster::Rect = null
+    var child: dom::NodeId = g.dom.first_element(node)
+    for child != 0 {
+        if (
+            g.is_drawing(child)
+            && is_shown(g.dom.node(child).name)
+            && source.style_in(at.copy, child) != 0
+        ) {
+            let inner: Spot = g.step_in(source, child, at)
+            let box: ?raster::Rect = g.extent_in(source, child, inner, at.matrix, stroked)
+            if stroked {
+                out = around_solid(out, box)
+            } else {
+                out = around_both(out, box)
+            }
+        }
+        child = g.dom.next_element(child)
+    }
+    return out
+}
+
+// The same for the element alone, with its strokes or without: an empty shape has a place, though
+// it counts for nothing in what is around it.
+pub fn (g: Drawings).own_extent(
+    source: StyleSource,
+    node: dom::NodeId,
+    at: Spot,
+    stroked: bool,
+) raster::Rect {
+    let found: ?raster::Rect = g.extent_with(source, node, at, stroked)
+    if found != null {
+        return found
+    }
+    let id: css::StyleId = source.style_in(at.copy, node)
+    if id == 0 {
+        return NOWHERE
+    }
+    let s: css::Style = source.style(id)
+    let t: css::StyleTables = source.tables()
+    let name: dom::Atom = g.dom.node(node).name
+    if name == names::RECT {
+        return round_box(t, s, at).rect
+    }
+    if name == names::CIRCLE || name == names::ELLIPSE {
+        let r: raster::Point = radii(t, s, name, at)
+        let x: f32 = drawn_value(t, s, s.cx, at.w)
+        let y: f32 = drawn_value(t, s, s.cy, at.h)
+        return raster::Rect{ left: x - r.x, top: y - r.y, right: x + r.x, bottom: y + r.y }
+    }
+    return NOWHERE
+}
+
+// The extent of an element at `at` in the units of an element around it, whose matrix is `outer`.
+fn (g: Drawings).extent_in(
+    source: StyleSource,
+    node: dom::NodeId,
+    at: Spot,
+    outer: Affine,
+    stroked: bool,
+) ?raster::Rect {
+    let box: ?raster::Rect = g.extent_with(source, node, at, stroked)
+    if box == null {
+        return null
+    }
+    if at.matrix == outer {
+        return box
+    }
+    let back: ?Affine = outer.inverse()
+    if back == null {
+        return null
+    }
+    return at.matrix.then(back).reach(box)
+}
+
+fn around_both(a: ?raster::Rect, b: ?raster::Rect) ?raster::Rect {
+    if a == null {
+        return b
+    }
+    if b == null {
+        return a
+    }
+    return raster::Rect{
+        left: math::min(a.left, b.left),
+        top: math::min(a.top, b.top),
+        right: math::max(a.right, b.right),
+        bottom: math::max(a.bottom, b.bottom),
+    }
+}
+
+// The same, but boxes without width or height don't count.
+fn around_solid(a: ?raster::Rect, b: ?raster::Rect) ?raster::Rect {
+    if b == null || b.is_empty() {
+        return a
+    }
+    if a == null || a.is_empty() {
+        return b
+    }
+    return around_both(a, b)
+}
+
+// `x`, `y`, `width` and `height` of an `image` or a `foreignObject`.
+fn (g: Drawings).frame_of(
+    t: css::StyleTables,
+    node: dom::NodeId,
+    s: css::Style,
+    at: Spot,
+) raster::Rect {
+    let x: f32 = drawn_value(t, s, s.x, at.w)
+    let y: f32 = drawn_value(t, s, s.y, at.h)
+    var w: f32 = drawn_value(t, s, s.width, at.w)
+    var h: f32 = drawn_value(t, s, s.height, at.h)
+    let natural: ?Natural = g.layout.drawn.naturals.get(node)
+    if natural != null {
+        let nw: f32 = f32(natural.w) / 64.0
+        let nh: f32 = f32(natural.h) / 64.0
+        let has_ratio: bool = nw > 0.0 && nh > 0.0
+        if s.width == css::Length.Auto && s.height == css::Length.Auto {
+            w = nw
+            h = nh
+        } else if s.width == css::Length.Auto {
+            w = nw
+            if has_ratio {
+                w = h * nw / nh
+            }
+        } else if s.height == css::Length.Auto {
+            h = nh
+            if has_ratio {
+                h = w * nh / nw
+            }
+        }
+    }
+    return raster::Rect{ left: x, top: y, right: x + w, bottom: y + h }
+}
+
+// `getBBox`: as `extent`, zeros for nothing.
+pub fn (g: Drawings).bbox(source: StyleSource, node: dom::NodeId) Bounds {
+    let b: BoxId = g.own_box(node)
+    let at: ?Spot
+    if b != 0 {
+        at = g.ground(source, b)
+    } else {
+        at = g.spot(source, node)
+    }
+    if at == null {
+        return NO_BOUNDS
+    }
+    let box: raster::Rect = g.own_extent(source, node, at, false)
+    return Bounds{
+        x: f64(box.left),
+        y: f64(box.top),
+        w: f64(box.right - box.left),
+        h: f64(box.bottom - box.top),
+    }
+}
+
+// The quad of an element of a drawing in the viewport, without its stroke; null when it isn't
+// shown.
+pub fn (g: Drawings).quad(source: StyleSource, node: dom::NodeId) ?Quad {
+    let b: BoxId = g.box_around(node)
+    if b == 0 || source.style_of(node) == 0 {
+        return null
+    }
+    let name: dom::Atom = g.dom.node(node).name
+    var n: dom::NodeId = node
+    if name == names::TSPAN || name == names::CAMEL_TEXT_PATH {
+        for n != 0 && g.dom.node(n).name != names::TEXT {
+            n = g.dom.flat_parent(n)
+        }
+        if n == 0 {
+            return null
+        }
+    }
+    let top: dom::NodeId = g.layout.tree.boxes[usize(b)].node
+    for n != top {
+        if !is_shown(g.dom.node(n).name) {
+            return null
+        }
+        n = g.dom.flat_parent(n)
+    }
+    let at: ?Spot = g.spot(source, node)
+    if at == null {
+        return null
+    }
+    let quad: Quad = at.matrix.quad(g.own_extent(source, node, at, false))
+    return g.layout.way_up(b, 0).map_quad(quad)
+}
+
+// `getBoundingClientRect` for elements of drawings as well.
+pub fn (g: Drawings).bounding_rect(source: StyleSource, node: dom::NodeId) Bounds {
+    if g.own_box(node) != 0 {
+        return g.layout.bounding_rect(node)
+    }
+    let quad: ?Quad = g.quad(source, node)
+    if quad == null {
+        return NO_BOUNDS
+    }
+    return quad.bounds()
+}
+
+// From the units of an element of a drawing, or of the contents of its `svg`, to the viewport:
+// `getScreenCTM`. Null when it has none, or not a flat one.
+pub fn (g: Drawings).screen_matrix(source: StyleSource, node: dom::NodeId) ?Affine {
+    var b: BoxId = g.own_box(node)
+    let at: ?Spot
+    if b != 0 {
+        at = g.ground(source, b)
+    } else {
+        b = g.box_around(node)
+        at = g.spot(source, node)
+    }
+    if at == null {
+        return null
+    }
+    let way: Way = g.layout.way_up(b, 0)
+    let there: Matrix = way.whole() * at.matrix.deep()
+    let flat = Affine{
+        a: there.m[0],
+        b: there.m[4],
+        c: there.m[1],
+        d: there.m[5],
+        e: there.m[3],
+        f: there.m[7],
+    }
+    let up: dom::NodeId = g.dom.flat_parent(g.layout.tree.boxes[usize(b)].node)
+    if g.dom.is_element(up) && is_foreign(g.dom, up) {
+        // `SVGGraphicsElement::ComputeCTM` goes on to the drawing around, though this has it
+        // already.
+        let again: ?Affine = g.screen_matrix(source, up)
+        if again != null {
+            return flat.then(again)
+        }
+    }
+    return flat
+}
+
+// From the units of an element to those of the nearest `svg` around it: `getCTM`.
+pub fn (g: Drawings).near_matrix(source: StyleSource, node: dom::NodeId) ?Affine {
+    let b: BoxId = g.own_box(node)
+    let at: ?Spot
+    if b != 0 {
+        at = g.ground(source, b)
+    } else {
+        at = g.spot(source, node)
+    }
+    if at == null {
+        return null
+    }
+    if b == 0 && g.dom.node(node).name == names::SVG {
+        // Its own viewport isn't the one around it.
+        let up: ?Affine = g.near_matrix(source, g.dom.flat_parent(node))
+        if up != null {
+            return at.near.then(up)
+        }
+    }
+    return at.near
+}

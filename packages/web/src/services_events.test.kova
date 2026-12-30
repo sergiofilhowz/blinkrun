@@ -1,0 +1,161 @@
+import std::testing
+
+// The life of a service worker's events and versions, as pages and frames see it.
+
+const WITH: String = """
+    var as = (code) => '/as.js?' + encodeURIComponent(code), say = (e) => log.push(e.name + ': ' + e.message.split('): ').pop());
+    var reg = (code, how) => navigator.serviceWorker.register(as(code), how);
+    var read = (path, how) => fetch(path, how).then((r) => r.text()).then((t) => log.push(t), (e) => log.push(e.message));
+    var CLAIM = "onactivate = (e) => e.waitUntil(clients.claim());";
+    """
+
+fn Street.with() Street {
+    var s = Street.open()
+    s->run(0, WITH)
+    return s
+}
+
+fn (s: mut Street)->said(code: String) String {
+    s->run(0, "log.length = 0; ${code}")
+    s->settle()
+    return s->run(0, "log.join(' | ')")
+}
+
+test "a service worker as a module" {
+    var s = Street.with()
+    testing::expect(
+        s->said(
+            "reg(CLAIM + 'import { word } from \"/part.js\"; onfetch = (e) => e.respondWith(new Response(word))', { type: 'module' }).catch(say)",
+        )
+        == "",
+    )
+    testing::expect(s->said("read('/x')") == "n")
+    testing::expect(
+        s->said("reg('await 1', { type: 'module' }).catch(say)")
+        == "TypeError: ServiceWorker cannot be started",
+    )
+    testing::expect(
+        s->said("reg('import \"/other\"', { type: 'module' }).catch(say)").starts_with("TypeError"),
+    )
+}
+
+test "an event that was prevented has no answer" {
+    var s = Street.with()
+    s->said(
+        "reg(CLAIM + 'onfetch = (e) => { if (e.request.url.endsWith(\"/net/a\")) e.preventDefault() }')",
+    )
+    testing::expect(s->said("read('/net/a')") == "Failed to fetch")
+    testing::expect(s->said("read('/empty.js')") == "")
+}
+
+test "a microtask may still lengthen an event" {
+    var s = Street.with()
+    s->said("""
+        reg(CLAIM + `onmessage = (e) => {
+            const say = (what) => e.source.postMessage(what), more = (what) => { try { e.waitUntil(1); say(what) } catch (x) { say(what + x.name) } };
+            e.waitUntil(Promise.resolve().then(() => more('microtask ')));
+            setTimeout(() => more('task '), 5);
+        }`)
+        """)
+    testing::expect(
+        s->said("navigator.serviceWorker.controller.postMessage(1)")
+        == "microtask  | task InvalidStateError",
+    )
+}
+
+test "the pieces of a stream come one by one, and the one who gives up is heard" {
+    var s = Street.with()
+    s->said("""
+        reg(CLAIM + `var gone = 0; onfetch = (e) => {
+            if (e.request.url.endsWith('/gone')) return e.respondWith(new Response('gone ' + gone));
+            let n = 0; const bytes = (t) => new TextEncoder().encode(t);
+            e.respondWith(new Response(new ReadableStream({
+                pull(c) { if (n < 3) c.enqueue(bytes('part ' + n++)); else if (e.request.url.endsWith('/whole')) c.close() },
+                cancel() { gone += 1 },
+            })));
+        }`)
+        """)
+    testing::expect(s->said("read('/whole')") == "part 0part 1part 2")
+    s->said(
+        "fetch('/open').then(async (r) => { const g = r.body.getReader(); await g.read(); g.cancel() })",
+    )
+    testing::expect(s->said("read('/gone')") == "gone 1")
+    s->said(
+        "{ const c = new AbortController; fetch('/open', { signal: c.signal }).then(() => c.abort()) }",
+    )
+    testing::expect(s->said("read('/gone')") == "gone 2")
+}
+
+test "unregister() waits its turn" {
+    var s = Street.with()
+    let told: String = s->said("""
+        var hear = (w, name) => w.onstatechange = () => log.push(name + w.state);
+        reg("oninstall = (e) => e.waitUntil(new Promise((r) => setTimeout(r, 20)))").then((r) => {
+            hear(r.installing, 'one ');
+            r.unregister().then((v) => log.push('gone ' + v));
+            r.unregister().then((v) => log.push('again ' + v));
+            reg("2").then((n) => { log.push('same ' + (n === r)); hear(n.installing, 'two ') });
+        })
+        """)
+    testing::expect(
+        told
+        == "one installed | one activating | gone true | again true | one redundant | same false | two installed | two activating | two activated",
+    )
+}
+
+test "update() compares what was imported" {
+    var s = Street.with()
+    s->said("reg(\"import '/changing.js'\", { type: 'module' }).then((r) => self.r = r)")
+    testing::expect(s->said("r.update().then((r) => log.push(r.installing))") == "")
+    s.round = 2
+    s.asked->clear()
+    testing::expect(
+        s->said("r.update().then((r) => log.push(r.installing.state), say)") == "installing",
+    )
+    // What a navigation finds out by itself, a second after it.
+    s.round = 3
+    s.asked->clear()
+    s->visit(0, "https://a.test/page")
+    s.now += 1000.0
+    s->settle()
+    testing::expect(
+        s.asked.join(", ")
+        == "document /page, /as.js for a service worker, /changing.js for a service worker",
+    )
+}
+
+test "a frame knows who controls it before its parent hears that all is ready" {
+    var s = Street.with()
+    s->said(
+        "{ const f = document.createElement('iframe'); f.src = '/other'; document.body.append(f) }",
+    )
+    testing::expect(s->said("""
+        reg(CLAIM).then((r) => { const w = r.installing; w.onstatechange = () => { if (w.state === 'activated') log.push(frames[0].navigator.serviceWorker.controller.state) } })
+        """) == "activating")
+}
+
+test "a message brings a port of another frame" {
+    var s = Street.with()
+    s->said(
+        "{ const f = document.createElement('iframe'); f.src = '/other'; document.body.append(f) }",
+    )
+    testing::expect(s->said("""
+        const c = new frames[0].MessageChannel();
+        c.port1.onmessage = (e) => log.push(e.data);
+        onmessage = (e) => e.ports[0].postMessage('back');
+        postMessage('to', '*', [c.port2]);
+        """) == "back")
+}
+
+test "a worker is controlled by its address" {
+    var s = Street.with()
+    s->said(
+        "reg(CLAIM + \"onfetch = (e) => { if (e.request.destination === '') e.respondWith(new Response('mine')) }\", { scope: '/ask.' })",
+    )
+    testing::expect(
+        s->said(
+            "for (const at of ['/ask.js', '/asks-not.js']) { const w = new Worker(at); w.onmessage = (e) => log.push(e.data) }",
+        )
+        == "/asks-not.js from the network | /ask.js mine",
+    )
+}

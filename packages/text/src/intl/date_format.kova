@@ -1,0 +1,822 @@
+// Intl.DateTimeFormat for the Gregorian calendar, with the patterns that ICU makes and V8 changes
+// after it.
+
+import std
+import std::ascii
+import std::math
+import text::date
+
+// What a formatter shows when its options ask for no field: `Date` is for the constructor, the
+// others for `toLocaleString`, `toLocaleDateString` and `toLocaleTimeString`.
+pub enum DateDefaults implements std::Equality {
+    Date,
+    All,
+    DateOnly,
+    TimeOnly,
+}
+
+// A field of a pattern ready to be written, or a literal when `letter` is 0.
+struct PatternItem {
+    letter: u8,
+    length: usize,
+    text: String,
+    names: List<String>,  // of months, days, eras or parts of the day
+}
+
+pub struct DateTimeFormat {
+    bundle: Bundle,
+    generator: PatternGenerator,
+    items: List<PatternItem>,
+    pattern: String,
+    hour_letter: u8,  // `K`, `h`, `H` or `k`; 0 when no hour shows
+    zone: date::Zone,
+    zone_names: ZoneNames,
+    periods: List<DayPeriod>,
+    numbering: String,
+    digits: List<String>,
+    options: Options,
+    negotiated: Negotiated,
+}
+
+const FIELD_OPTIONS: [12]String = [
+    "weekday",
+    "era",
+    "year",
+    "month",
+    "day",
+    "dayPeriod",
+    "hour",
+    "minute",
+    "second",
+    "fractionalSecondDigits",
+    "timeZoneName",
+    "",
+]
+
+// The letters of an option's value in a skeleton.
+fn option_letters(name: String, value: String, hour_letter: u8) String {
+    match name {
+        "weekday" => return by_width("EEE", "EEEE", "EEEEE", value)
+        "era" => return by_width("GGG", "GGGG", "GGGGG", value)
+        "dayPeriod" => return by_width("B", "BBBB", "BBBBB", value)
+        "year" => return one_or_two("y", value)
+        "day" => return one_or_two("d", value)
+        "minute" => return one_or_two("m", value)
+        "second" => return one_or_two("s", value)
+        "hour" => {
+            var letter = ""
+            letter->push(hour_letter)
+            return one_or_two(letter, value)
+        }
+        "month" => {
+            if value == "2-digit" || value == "numeric" {
+                return one_or_two("M", value)
+            }
+            return by_width("MMM", "MMMM", "MMMMM", value)
+        }
+        "fractionalSecondDigits" => return "S".repeat(usize.parse(value) ?? 0)
+        "timeZoneName" => {
+            match value {
+                "long" => return "zzzz"
+                "short" => return "z"
+                "longOffset" => return "OOOO"
+                "shortOffset" => return "O"
+                "longGeneric" => return "vvvv"
+                _ => return "v"
+            }
+        }
+        _ => return ""
+    }
+}
+
+fn by_width(short: String, long: String, narrow: String, value: String) String {
+    match value {
+        "long" => return long.clone()
+        "narrow" => return narrow.clone()
+        _ => return short.clone()
+    }
+}
+
+fn one_or_two(letter: String, value: String) String {
+    if value == "2-digit" {
+        return letter.repeat(2)
+    }
+    return letter.clone()
+}
+
+fn is_calendar(name: String) bool {
+    return name == "gregory"
+}
+
+fn is_hour_cycle(name: String) bool {
+    return name == "h11" || name == "h12" || name == "h23" || name == "h24"
+}
+
+// The hours that a locale likes best: `h`, `H`, `K` or `k`.
+fn preferred_hours(locale: String, region: String) u8 {
+    let language: String = first_part(locale)
+    let hours: String = (
+        supplement("hours/${language}-${region}") ?? (supplement("hours/${region}") ?? "H")
+    )
+    return hours[0]
+}
+
+fn first_part(locale: String) String {
+    let halves: ?std::Cut = locale.cut("-")
+    if halves == null {
+        return locale.clone()
+    }
+    return halves.before.clone()
+}
+
+// The region of a locale, or the one its language is most spoken in.
+fn region_of(locale: String) String {
+    let parsed: ?Locale = Locale.parse(locale)
+    if parsed == null {
+        return ""
+    }
+    if parsed.region.len() > 0 {
+        return parsed.region.clone()
+    }
+    return parsed.maximized().region.clone()
+}
+
+fn cycle_letter(name: String) u8 {
+    match name {
+        "h11" => return 'K'
+        "h12" => return 'h'
+        "h24" => return 'k'
+        _ => return 'H'
+    }
+}
+
+fn is_half_day(letter: u8) bool {
+    return letter == 'h' || letter == 'K'
+}
+
+fn cycle_name(letter: u8) String {
+    match letter {
+        'K' => return "h11"
+        'h' => return "h12"
+        'k' => return "h24"
+        _ => return "h23"
+    }
+}
+
+// Reads `+3:00`'s right forms, `+03`, `+0300` and `+03:00`, in minutes.
+fn offset_minutes(text: String) ?i32 {
+    if text.len() < 3 || (text[0] != '+' && text[0] != '-') {
+        return null
+    }
+    let digits: String
+    match text.len() {
+        3, 5 => digits = text[1..].clone()
+        6 => {
+            if text[3] != ':' {
+                return null
+            }
+            digits = "${text[1..<3]}${text[4..]}"
+        }
+        _ => return null
+    }
+    if !all_of(digits, 2, 4, ascii::is_digit) {
+        return null
+    }
+    let hours: i32 = i32.parse(digits[0..<2]) ?? 99
+    let minutes: i32
+    if digits.len() == 4 {
+        minutes = i32.parse(digits[2..]) ?? 99
+    } else {
+        minutes = 0
+    }
+    if hours > 23 || minutes > 59 {
+        return null
+    }
+    if text[0] == '-' {
+        return -(hours * 60 + minutes)
+    }
+    return hours * 60 + minutes
+}
+
+fn find_zone(zones: []date::Zone, id: String) ?date::Zone {
+    for zone in zones {
+        if zone.id == id {
+            return zone.clone()
+        }
+    }
+    return null
+}
+
+// The zone of the option `timeZone`: an offset, or one of `zones`.
+fn zone_of(name: String, zones: []date::Zone) ?date::Zone {
+    let minutes: ?i32 = offset_minutes(name)
+    if minutes != null {
+        let sign: String
+        if minutes < 0 {
+            sign = "-"
+        } else {
+            sign = "+"
+        }
+        let rest: i32 = math::abs(minutes)
+        return date::Zone.fixed("${sign}${rest / 60:02}:${rest % 60:02}", minutes * 60)
+    }
+    let id: ?String = date::canonical_zone(name)
+    if id == null {
+        return null
+    }
+    if id == "UTC" {
+        return date::Zone.utc()
+    }
+    return find_zone(zones, id)
+}
+
+// The canonical names of the zones that a formatter with these options needs beside `here`, the one
+// of the machine.
+pub fn needed_zones(requested: []String, options: Options, here: String) List<String> {
+    var out = List<String>.new()
+    let named: ?String = date::canonical_zone(options.text("timeZone", here))
+    if named == null {
+        return out
+    }
+    if named != here && named != "UTC" {
+        out->push(named.clone())
+    }
+    if options.text("timeZoneName", "").ends_with("Generic") {
+        // The names that hold all year depend on the zone that others are measured by.
+        let region: String = region_of(negotiate(requested, Service.Formats).data)
+        for metazone in date::metazones_of(named) {
+            let golden: String = golden_zone(metazone, region)
+            if golden != named && !out.contains(golden) {
+                out->push(own golden)
+            }
+        }
+    }
+    return out
+}
+
+// Makes a formatter with zones from the tz database of the machine.
+pub fn DateTimeFormat.load(
+    requested: []String,
+    options: Options,
+    defaults: DateDefaults,
+    here: date::Zone,
+    io: std::Io,
+) DateTimeFormat!IntlError {
+    var zones = List<date::Zone>.new()
+    for id in needed_zones(requested, options, here.id) {
+        let zone: ?date::Zone = date::Zone.load(id, io)
+        if zone != null {
+            zones->push(zone.clone())
+        }
+    }
+    return try DateTimeFormat.new(requested, options, defaults, here, zones)
+}
+
+// `machine` is the zone for when the options have none, and `zones` those of `needed_zones`.
+pub fn DateTimeFormat.new(
+    requested: []String,
+    options: Options,
+    defaults: DateDefaults,
+    machine: date::Zone,
+    zones: []date::Zone,
+) DateTimeFormat!IntlError {
+    try options.check("DateTimeFormat")
+    var negotiated: Negotiated = negotiate(requested, Service.Formats)
+    let calendar: String = options.text("calendar", "")
+    if calendar.len() > 0 && !is_keyword_value(calendar) {
+        return range_error("Invalid calendar : ${calendar}")
+    }
+    negotiated->choose("ca", ascii::lower(calendar), "gregory", is_calendar)
+    let numbering: String = try negotiated->choose_numbering(options)
+
+    var here: date::Zone = machine.clone()
+    let zone_name: ?String = options.find("timeZone")
+    if zone_name != null {
+        let named: ?date::Zone = zone_of(zone_name, zones)
+        if named == null {
+            return range_error("Invalid time zone specified: ${zone_name}")
+        }
+        here = named.clone()
+    }
+    try options.number("fractionalSecondDigits", 1, 3)
+
+    let bundle: Bundle = Bundle.of(negotiated.data)
+    let region: String = region_of(negotiated.data)
+    var hours: u8 = preferred_hours(negotiated.data, region)
+    let asked_hours: u8
+    let asked: ?String = negotiated.asked.keyword("hc")
+    if asked != null && is_hour_cycle(asked) {
+        asked_hours = cycle_letter(asked)
+    } else {
+        asked_hours = 0
+    }
+    let hour12: ?String = options.find("hour12")
+    if hour12 == null {
+        let cycle: String = negotiated->choose(
+            "hc",
+            options.text("hourCycle", ""),
+            cycle_name(hours),
+            is_hour_cycle,
+        )
+        hours = cycle_letter(cycle)
+    } else if asked_hours != 0 && is_half_day(asked_hours) == (hour12 == "true") {
+        hours = asked_hours
+    } else if hour12 == "false" {
+        hours = 'H'
+    } else if !is_half_day(hours) {
+        hours = 'h'
+    }
+
+    let generator: PatternGenerator = PatternGenerator.new(bundle, numbering, true)
+    let pattern: String = try generator.pattern_for(options, defaults, hours, asked_hours)
+    let digits: List<String> = numbering_digits(numbering)
+    let zone_names: ZoneNames = ZoneNames.new(
+        bundle,
+        region,
+        digits,
+        here,
+        has_letter(pattern, 'v'),
+        zones,
+    )
+    if !has_letter(pattern, hours) && options.find("hour") == null {
+        hours = 0
+    }
+    if asked_hours != hours && (hour12 != null || options.find("hourCycle") != null) {
+        negotiated->drop("hc")
+    } else if asked_hours != 0 && hour12 != null {
+        negotiated->keep("hc", cycle_name(hours))
+    }
+    return DateTimeFormat{
+        bundle: bundle,
+        generator: own generator,
+        items: read_items(pattern, bundle),
+        pattern: own pattern,
+        hour_letter: hours,
+        zone: own here,
+        zone_names: own zone_names,
+        periods: bundle.day_periods(),
+        numbering: own numbering,
+        digits: own digits,
+        options: options.clone(),
+        negotiated: own negotiated,
+    }
+}
+
+// The pattern that the options ask for. `asked_hours` is the cycle in the locale's identifier,
+// or 0.
+fn (g: PatternGenerator).pattern_for(
+    options: Options,
+    defaults: DateDefaults,
+    hours: u8,
+    asked_hours: u8,
+) String!IntlError {
+    var skeleton = ""
+    var has_field = false
+    var has_date = false
+    var has_time = false
+    for name in FIELD_OPTIONS {
+        let value: ?String = options.find(name)
+        if value == null {
+            continue
+        }
+        skeleton->append(option_letters(name, value, hours))
+        has_field = true
+        match name {
+            "weekday", "year", "month", "day" => has_date = true
+            "era", "timeZoneName" => {}
+            _ => has_time = true
+        }
+    }
+    let date_style: ?String = options.find("dateStyle")
+    let time_style: ?String = options.find("timeStyle")
+    if date_style != null || time_style != null {
+        if has_field {
+            return type_error("Invalid option : option")
+        }
+        if defaults == DateDefaults.DateOnly && time_style != null {
+            return type_error("Invalid option : timeStyle")
+        }
+        if defaults == DateDefaults.TimeOnly && date_style != null {
+            return type_error("Invalid option : dateStyle")
+        }
+        return g.pattern_of_style(own date_style ?? "", own time_style ?? "", hours, asked_hours)
+    }
+    let is_empty: bool
+    match defaults {
+        DateDefaults.DateOnly => is_empty = !has_date
+        DateDefaults.TimeOnly => is_empty = !has_time
+        _ => is_empty = !has_date && !has_time
+    }
+    if is_empty {
+        if defaults != DateDefaults.TimeOnly {
+            skeleton->append("yMd")
+        }
+        if defaults == DateDefaults.TimeOnly || defaults == DateDefaults.All {
+            // Of the option `hourCycle` V8 takes only whether the day has two halves.
+            let used: u8
+            if asked_hours == 0 || is_half_day(asked_hours) != is_half_day(hours) {
+                if is_half_day(hours) {
+                    used = 'h'
+                } else {
+                    used = 'H'
+                }
+            } else {
+                used = asked_hours
+            }
+            skeleton->push(used)
+            skeleton->append("ms")
+            return with_hours(g.best_pattern(skeleton, true), used)
+        }
+    }
+    return with_hours(g.best_pattern(skeleton, true), hours)
+}
+
+fn (g: PatternGenerator).pattern_of_style(
+    date_style: String,
+    time_style: String,
+    hours: u8,
+    asked_hours: u8,
+) String {
+    let date: String = g.bundle.text("d/date/${date_style}")
+    if time_style.len() == 0 {
+        return date
+    }
+    var pattern: String = g.bundle.text("d/time/${time_style}")
+    if asked_hours != 0 {
+        // The style of a locale with a cycle of its own comes from a skeleton, among fewer
+        // patterns.
+        var skeleton = ""
+        skeleton->push(asked_hours)
+        match time_style {
+            "full" => skeleton->append("mmsszzzz")
+            "long" => skeleton->append("mmssz")
+            "medium" => skeleton->append("mmss")
+            _ => skeleton->append("mm")
+        }
+        pattern = with_hours(
+            PatternGenerator.new(g.bundle, "latn", false).best_pattern(skeleton, false),
+            asked_hours,
+        )
+    }
+    if date_style.len() > 0 {
+        pattern = joined(g.bundle.text("d/at/${date_style}"), date, pattern)
+    }
+    if has_letter(pattern, hours) {
+        return pattern
+    }
+    var skeleton = ""
+    for byte in skeleton_text(pattern).bytes() {
+        match byte {
+            'a', 'b', 'B' => {}
+            'h', 'H', 'K', 'k' => skeleton->push(hours)
+            _ => skeleton->push(byte)
+        }
+    }
+    return with_hours(g.best_pattern(skeleton, true), hours)
+}
+
+// Puts the letter of an hour cycle in the place of any other.
+fn with_hours(pattern: String, hours: u8) String {
+    var out = ""
+    var last: u8 = 0
+    for token in pattern_tokens(pattern) {
+        let is_hour: bool = (
+            token.letter == 'h' || token.letter == 'H' || token.letter == 'K' || token.letter == 'k'
+        )
+        if !is_hour {
+            out->append(pattern[token.start..<token.end])
+        } else {
+            if last == 'd' {
+                out->push(' ')
+            }
+            for _ in token.start..<token.end {
+                out->push(hours)
+            }
+        }
+        last = token.letter
+    }
+    return out
+}
+
+// ---- writing ----
+
+// V8 writes the thin space before `PM` as a plain one.
+fn plain_spaces(text: String) String {
+    return text.replace_all("\u{202F}", " ")
+}
+
+fn read_items(pattern: String, bundle: Bundle) List<PatternItem> {
+    var out = List<PatternItem>.new()
+    var literal = ""
+    for token in pattern_tokens(pattern) {
+        let text: String = pattern[token.start..<token.end]
+        if token.letter == 0 {
+            if text[0] != '\'' {
+                literal->append(text)
+            } else if text.len() == 2 {
+                literal->push('\'')
+            } else {
+                literal->append(text.trim_prefix("'").trim_suffix("'"))
+            }
+            continue
+        }
+        if literal.len() > 0 {
+            out->push(
+                PatternItem{
+                    letter: 0,
+                    length: 0,
+                    text: plain_spaces(literal),
+                    names: List<String>.new(),
+                },
+            )
+            literal = ""
+        }
+        out->push(
+            PatternItem{
+                letter: token.letter,
+                length: text.len(),
+                text: "",
+                names: bundle.field_names(token.letter, text.len()),
+            },
+        )
+    }
+    if literal.len() > 0 {
+        out->push(
+            PatternItem{
+                letter: 0,
+                length: 0,
+                text: plain_spaces(literal),
+                names: List<String>.new(),
+            },
+        )
+    }
+    return out
+}
+
+const PERIOD_NAMES: [12]String = [
+    "am",
+    "pm",
+    "midnight",
+    "noon",
+    "morning1",
+    "morning2",
+    "afternoon1",
+    "afternoon2",
+    "evening1",
+    "evening2",
+    "night1",
+    "night2",
+]
+
+// The names that a field chooses from; none for a number.
+fn (bundle: Bundle).field_names(letter: u8, length: usize) List<String> {
+    var out = List<String>.new()
+    var width: usize = math::max(length, 3)
+    var kind = ""
+    kind->push(letter)
+    let count: usize
+    match letter {
+        'M', 'L' => {
+            if length < 3 {
+                return out
+            }
+            count = 12
+        }
+        'E', 'c' => count = 7
+        'G' => count = 2
+        'a', 'B' => {
+            for i, name in PERIOD_NAMES {
+                // AM and PM are the wide ones even where the others are short.
+                let used: usize
+                if i < 2 && width == 3 {
+                    used = 4
+                } else {
+                    used = width
+                }
+                out->push(plain_spaces(bundle.text("d/B${used}/${name}")))
+            }
+            return out
+        }
+        _ => return out
+    }
+    if width > 5 {
+        width = 3
+    }
+    for i in 0..<count {
+        out->push(bundle.text("d/${kind}${width}/${i}"))
+    }
+    return out
+}
+
+// A part of the day from an hour until another; `until` equal to `from` is for noon and midnight
+// alone.
+struct DayPeriod {
+    name: usize,  // in PERIOD_NAMES
+    from: i32,
+    until: i32,
+}
+
+fn (bundle: Bundle).day_periods() List<DayPeriod> {
+    var out = List<DayPeriod>.new()
+    var locale: String = LOCALES[usize(bundle.locale)].clone()
+    var rules: ?String = supplement("day/${locale}")
+    for rules == null {
+        let shorter: ?std::Cut = locale.cut_last("-")
+        if shorter == null {
+            return out
+        }
+        locale = shorter.before.clone()
+        rules = supplement("day/${locale}")
+    }
+    for rule in rules.split(",") {
+        var numbers: [2]i32 = [0, 0]
+        var name: usize = 0
+        var i: usize = 0
+        for word in rule.words() {
+            if i == 0 {
+                name = PERIOD_NAMES.index_of(word) ?? 0
+            } else {
+                numbers[i - 1] = i32.parse(word) ?? 0
+            }
+            i += 1
+        }
+        if i == 2 {
+            numbers[1] = numbers[0]
+        }
+        out->push(DayPeriod{ name: name, from: numbers[0], until: numbers[1] })
+    }
+    return out
+}
+
+// The moment to write, in the time of the zone.
+struct LocalTime {
+    t: f64,
+    fields: date::Fields,
+}
+
+fn (f: DateTimeFormat).local(t: f64) LocalTime {
+    return LocalTime{ t: t, fields: date::fields(f.zone.to_local(t)) }
+}
+
+fn part_kind(letter: u8) PartKind {
+    match letter {
+        'G' => return PartKind.Era
+        'y' => return PartKind.Year
+        'M', 'L' => return PartKind.Month
+        'd' => return PartKind.Day
+        'E', 'c' => return PartKind.Weekday
+        'a', 'b', 'B' => return PartKind.DayPeriod
+        'h', 'H', 'K', 'k' => return PartKind.Hour
+        'm' => return PartKind.Minute
+        's' => return PartKind.Second
+        'S' => return PartKind.FractionalSecond
+        'z', 'v', 'O' => return PartKind.TimeZoneName
+        _ => return PartKind.Literal
+    }
+}
+
+// What stands for a period of the day: noon is only so on the dot, as far as the pattern shows it.
+fn (f: DateTimeFormat).day_period(
+    item: PatternItem,
+    items: []PatternItem,
+    at: date::Fields,
+) String {
+    let half: usize = usize(at.hour >= 12)
+    var minute: u32 = 0
+    var second: u32 = 0
+    for other in items {
+        if other.letter == 'm' {
+            minute = u32(at.minute)
+        } else if other.letter == 's' {
+            second = u32(at.second)
+        }
+    }
+    let hour: i32 = i32(at.hour)
+    if minute == 0 && second == 0 {
+        // Chromium's midnight is part of the night, or of the morning.
+        for period in f.periods {
+            if (
+                period.from == period.until
+                && period.from == hour
+                && hour != 0
+                && item.names[period.name].len() > 0
+            ) {
+                return item.names[period.name].clone()
+            }
+        }
+    }
+    for period in f.periods {
+        if period.from <= hour && hour < period.until && item.names[period.name].len() > 0 {
+            return item.names[period.name].clone()
+        }
+    }
+    return item.names[half].clone()
+}
+
+fn (f: DateTimeFormat).item_text(item: PatternItem, items: []PatternItem, at: LocalTime) String {
+    let fields: date::Fields = at.fields
+    var out = ""
+    var value: i32 = 0
+    match item.letter {
+        0 => return item.text.clone()
+        'G' => return item.names[usize(fields.year > 0)].clone()
+        'E', 'c' => return item.names[usize(fields.weekday)].clone()
+        'a' => return item.names[usize(fields.hour >= 12)].clone()
+        'B' => return f.day_period(item, items, fields)
+        'z', 'v', 'O' => return f.zone_names.text(f.zone, at.t, item.letter, item.length)
+        'y' => {
+            value = fields.year
+            if value < 1 {
+                value = 1 - value
+            }
+            if item.length == 2 {
+                value %= 100
+            }
+        }
+        'M', 'L' => {
+            if item.names.len() > 0 {
+                return item.names[usize(fields.month)].clone()
+            }
+            value = i32(fields.month) + 1
+        }
+        'd' => value = i32(fields.day)
+        'H' => value = i32(fields.hour)
+        'K' => value = i32(fields.hour) % 12
+        'h' => value = (i32(fields.hour) + 11) % 12 + 1
+        'k' => value = (i32(fields.hour) + 23) % 24 + 1
+        'm' => value = i32(fields.minute)
+        's' => value = i32(fields.second)
+        'S' => {
+            value = i32(fields.millisecond)
+            for _ in item.length..<3 {
+                value /= 10
+            }
+        }
+        _ => return ""
+    }
+    push_padded(mut out, f.digits, value, item.length)
+    return out
+}
+
+// Writes a time that is not NaN: for one that is, V8 throws a RangeError, `Invalid time value`.
+pub fn (f: DateTimeFormat).formatted(t: f64) Formatted {
+    var out = Formatted.empty()
+    let at: LocalTime = f.local(t)
+    for item in f.items {
+        out->push(part_kind(item.letter), f.item_text(item, f.items, at))
+    }
+    return out
+}
+
+// ---- what it settled on ----
+
+const SHOWN_FIELDS: String = "weekday EEEEE narrow EEEE long EEE short ccccc narrow cccc long ccc short;era GGGGG narrow GGGG long GGG short;year yy 2-digit y numeric;month MMMMM narrow MMMM long MMM short MM 2-digit M numeric LLLLL narrow LLLL long LLL short LL 2-digit L numeric;day dd 2-digit d numeric;dayPeriod BBBBB narrow BBBB long B short;hour HH 2-digit H numeric hh 2-digit h numeric kk 2-digit k numeric KK 2-digit K numeric;minute mm 2-digit m numeric;second ss 2-digit s numeric;fractionalSecondDigits;timeZoneName zzzz long z short OOOO longOffset O shortOffset vvvv longGeneric v shortGeneric"
+
+pub fn (f: DateTimeFormat).resolved() List<ResolvedOption> {
+    var out = Resolved{ list: List<ResolvedOption>.new() }
+    out->text("locale", f.negotiated.locale())
+    out->text("calendar", "gregory")
+    out->text("numberingSystem", f.numbering)
+    out->text("timeZone", f.zone.id)
+    if f.hour_letter != 0 {
+        out->text("hourCycle", cycle_name(f.hour_letter))
+        out->boolean("hour12", f.hour_letter == 'h' || f.hour_letter == 'K')
+    }
+    let date_style: ?String = f.options.find("dateStyle")
+    let time_style: ?String = f.options.find("timeStyle")
+    if date_style == null && time_style == null {
+        for shown in SHOWN_FIELDS.split(";") {
+            if shown != "fractionalSecondDigits" {
+                f.show_field(mut out, shown)
+            } else if f.pattern.contains("S") {
+                out->number(shown, i32(math::min(f.pattern.count("S"), 3)))
+            }
+        }
+    }
+    if date_style != null {
+        out->text("dateStyle", date_style)
+    }
+    if time_style != null {
+        out->text("timeStyle", time_style)
+    }
+    return out.list
+}
+
+// V8 looks for the letters anywhere in the pattern, also in the words between: `de` has a `d`.
+fn (f: DateTimeFormat).show_field(out: mut Resolved, shown: String) {
+    var name = ""
+    var letters = ""
+    for word in shown.words() {
+        if name.len() == 0 {
+            name = word.clone()
+        } else if letters.len() == 0 {
+            letters = word.clone()
+        } else {
+            if f.pattern.contains(letters) {
+                out->text(name, word)
+                return
+            }
+            letters = ""
+        }
+    }
+}

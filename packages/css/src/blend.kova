@@ -1,0 +1,1463 @@
+import std
+import std::math
+
+// Between two computed values of a property: what an animation or a transition shows on the way.
+// `at` is 0 at the first value and 1 at the second, and goes beyond both with some timing
+// functions.
+
+// The value at a place between two, or null when there is no way between them and the change is a
+// jump. `current` is the colour that `currentcolor` stands for, `scale` the zoom.
+fn (t: mut StyleTables)->between(
+    property: u16,
+    a: Value,
+    b: Value,
+    at: f64,
+    current: u32,
+    scale: f64,
+) ?Value {
+    if a == b {
+        return a
+    }
+    match property {
+        P_DISPLAY => return a.shown_between(b, at, KW_NONE)
+        P_CONTENT_VISIBILITY => return a.shown_between(b, at, KW_HIDDEN)
+        P_VISIBILITY => {
+            if a.is_keyword(KW_VISIBLE) || b.is_keyword(KW_VISIBLE) {
+                if at <= 0.0 {
+                    return a
+                }
+                if at >= 1.0 {
+                    return b
+                }
+                return word(KW_VISIBLE)
+            }
+            return null
+        }
+        _ => {}
+    }
+    if (PROPERTY_FLAGS[usize(property)] & MOVES) == 0 {
+        return null
+    }
+    let made: ?Value = t->way_between(property, a, b, Mix.to(at), current)
+    if made == null {
+        return null
+    }
+    if t.moving {
+        return made
+    }
+    return made.in_range(property, scale)
+}
+
+// What is shown at some time is shown all the way.
+fn (a: Value).shown_between(b: Value, at: f64, hidden: u16) ?Value {
+    if a.is_keyword(hidden) == b.is_keyword(hidden) {
+        return null
+    }
+    if a.is_keyword(hidden) {
+        if at <= 0.0 {
+            return a
+        }
+        return b
+    }
+    if at >= 1.0 {
+        return b
+    }
+    return a
+}
+
+// Whether a transition from one value to the other moves smoothly.
+pub fn (t: mut StyleTables)->has_way(property: u16, a: Value, b: Value, current: u32) bool {
+    match property {
+        // They are at one of their ends all the way.
+        P_DISPLAY, P_CONTENT_VISIBILITY => return false
+        _ => return t->between(property, a, b, 0.5, current, 1.0) != null
+    }
+}
+
+// How much there is of either value in what comes out: 1 of both together on the way from one to
+// the other, all of both in their sum.
+struct Mix implements std::Equality {
+    x: f64,
+    y: f64,
+}
+
+const SUM: Mix = Mix{ x: 1.0, y: 1.0 }
+
+fn Mix.to(at: f64) Mix {
+    return Mix{ x: 1.0 - at, y: at }
+}
+
+// `idle` is the number that changes nothing: 0 for lengths, 1 for scales. A sum counts it once.
+fn (m: Mix).of(a: f64, b: f64, idle: f64) f64 {
+    if m == SUM {
+        return a + b - idle
+    }
+    return a + (b - a) * m.y
+}
+
+fn (t: mut StyleTables)->way_between(
+    property: u16,
+    a: Value,
+    b: Value,
+    how: Mix,
+    current: u32,
+) ?Value {
+    match property {
+        P_TRANSFORM => return t->transforms_between(a, b, how)
+        P_TRANSLATE => {
+            let x: List<Value> = t.three_moves(a)
+            let y: List<Value> = t.three_moves(b)
+            var out = List<Value>.new()
+            for i in 0..<3 {
+                out->push(t->numbers_between(x[i], y[i], how) ?? px(0.0))
+            }
+            return t->shortest_move(out)
+        }
+        P_ROTATE => return t->rotations_between(a, b, how)
+        P_SCALE => {
+            let x: [3]f64 = t.three_scales(a)
+            let y: [3]f64 = t.three_scales(b)
+            var out: [3]f64 = x
+            for i in 0..<3 {
+                out[i] = how.of(x[i], y[i], 1.0)
+            }
+            return t->shortest_scale(out)
+        }
+        P_FILTER, P_BACKDROP_FILTER => return t->filters_between(a, b, how, current)
+        P_BOX_SHADOW, P_TEXT_SHADOW => return t->shadows_between(a, b, how, current)
+        P_ASPECT_RATIO => return t->ratios_between(a, b, how)
+        P_CORNER_TOP_LEFT_SHAPE,
+        P_CORNER_TOP_RIGHT_SHAPE,
+        P_CORNER_BOTTOM_LEFT_SHAPE,
+        P_CORNER_BOTTOM_RIGHT_SHAPE => return t->corners_between(a, b, how)
+        P_LETTER_SPACING, P_WORD_SPACING => {
+            var from: Value = a
+            var to: Value = b
+            if from.is_keyword(KW_NORMAL) {
+                from = px(0.0)
+            }
+            if to.is_keyword(KW_NORMAL) {
+                to = px(0.0)
+            }
+            return t->numbers_between(from, to, how)
+        }
+        P_BORDER_TOP_LEFT_RADIUS,
+        P_BORDER_TOP_RIGHT_RADIUS,
+        P_BORDER_BOTTOM_LEFT_RADIUS,
+        P_BORDER_BOTTOM_RIGHT_RADIUS => {
+            let across: ?Value = t->numbers_between(t.side(a, 0), t.side(b, 0), how)
+            let down: ?Value = t->numbers_between(t.side(a, 1), t.side(b, 1), how)
+            if across == null || down == null {
+                return null
+            }
+            let x: Value = across.in_range(property, 1.0)
+            let y: Value = down.in_range(property, 1.0)
+            if x == y {
+                return x
+            }
+            return t->spaced([x, y])
+        }
+        P_BORDER_IMAGE_SLICE,
+        P_BORDER_IMAGE_WIDTH,
+        P_BORDER_IMAGE_OUTSET,
+        P_WEBKIT_MASK_BOX_IMAGE_SLICE,
+        P_WEBKIT_MASK_BOX_IMAGE_WIDTH,
+        P_WEBKIT_MASK_BOX_IMAGE_OUTSET => return t->sides_between(property, a, b, how)
+        P_BACKGROUND_POSITION_X,
+        P_BACKGROUND_POSITION_Y,
+        P_WEBKIT_MASK_POSITION_X,
+        P_WEBKIT_MASK_POSITION_Y,
+        P_BACKGROUND_SIZE,
+        P_MASK_SIZE,
+        P_STROKE_DASHARRAY => return t->repeated_between(property, a, b, how, current)
+        // Masks jump, unlike what the standard says.
+        P_MASK_IMAGE => return null
+        P_BACKGROUND_IMAGE => {
+            let x: List<Value> = t.items_of(a)
+            let y: List<Value> = t.items_of(b)
+            if x.len() != y.len() {
+                return null
+            }
+            var out = List<Value>.new()
+            for i in 0..<x.len() {
+                if !x[i].is_url() || !y[i].is_url() {
+                    return null
+                }
+                let one: ?Value = t->images_between(x[i], y[i], how)
+                if one == null {
+                    return null
+                }
+                out->push(one)
+            }
+            return t->with_commas(out)
+        }
+        P_BORDER_IMAGE_SOURCE, P_LIST_STYLE_IMAGE, P_WEBKIT_MASK_BOX_IMAGE_SOURCE => {
+            return t->images_between(a, b, how)
+        }
+        P_TRANSFORM_ORIGIN => {
+            var x: List<Value> = t.items_of(a)
+            var y: List<Value> = t.items_of(b)
+            if x.len() < 3 {
+                x->push(px(0.0))
+            }
+            if y.len() < 3 {
+                y->push(px(0.0))
+            }
+            var out = List<Value>.new()
+            for i in 0..<3 {
+                out->push(t->numbers_between(x[i], y[i], how) ?? px(0.0))
+            }
+            if out[2] == px(0.0) {
+                out->pop()
+            }
+            return t->spaced(out)
+        }
+        P_CLIP_PATH, P_SHAPE_OUTSIDE, P_OFFSET_PATH, P_OBJECT_VIEW_BOX, P_D => {
+            return t->shapes_between(a, b, how)
+        }
+        P_GRID_TEMPLATE_COLUMNS, P_GRID_TEMPLATE_ROWS => return t->tracks_between(a, b, how)
+        P_FONT_VARIATION_SETTINGS => return t->variations_between(a, b, how)
+        P_FONT_PALETTE => {
+            if a == b || how.y <= 0.0 {
+                return a
+            }
+            if how.y >= 1.0 {
+                return b
+            }
+            let space: Value = t->spaced([word(KW_IN), word(KW_OKLAB)])
+            return t->call(KW_PALETTE_MIX, [space, t->with_share(a, how, true), b])
+        }
+        P_FONT_STYLE => {
+            let x: ?f64 = t.slant_of(a)
+            let y: ?f64 = t.slant_of(b)
+            if x == null || y == null {
+                return null
+            }
+            let angle: f64 = bounded(quarters(how.of(x, y, 0.0)), -90.0, 90.0)
+            if angle == 0.0 {
+                return word(KW_NORMAL)
+            }
+            return t->spaced([word(KW_OBLIQUE), Value.Dimension{ v: angle, unit: U_DEG }])
+        }
+        P_FILL, P_STROKE => {
+            if a.is_list() || b.is_list() {
+                return null
+            }
+            return t->colors_between(a, b, how, current)
+        }
+        _ => return t->plain_between(a, b, how, current)
+    }
+}
+
+// Weights, widths and slants of fonts are kept in quarters, what is left cut off.
+fn quarters(x: f64) f64 {
+    if x < 0.0 {
+        return math::ceil(x * 4.0) / 4.0
+    }
+    return math::floor(x * 4.0) / 4.0
+}
+
+fn (v: Value).is_list() bool {
+    match v {
+        Value.List => return true
+        _ => return false
+    }
+}
+
+// Brings what came out into the values that the property takes.
+fn (v: Value).in_range(property: u16, scale: f64) Value {
+    match v {
+        Value.Number, Value.Dimension, Value.Percent => {}
+        _ => return v
+    }
+    var made: Value = v
+    match property {
+        P_FONT_WEIGHT => return v.with_amount(quarters(bounded(v.amount(), 1.0, 1000.0)))
+        P_FONT_STRETCH => return v.with_amount(quarters(larger(v.amount(), 0.0)))
+        P_SHAPE_IMAGE_THRESHOLD => return v.with_amount(bounded(v.amount(), 0.0, 1.0))
+        P_STROKE_MITERLIMIT => return v.with_amount(larger(v.amount(), 1.0))
+        P_BORDER_TOP_WIDTH,
+        P_BORDER_RIGHT_WIDTH,
+        P_BORDER_BOTTOM_WIDTH,
+        P_BORDER_LEFT_WIDTH,
+        P_OUTLINE_WIDTH,
+        P_COLUMN_RULE_WIDTH => made = v.line_width_of(scale)
+        P_OUTLINE_OFFSET => return v.in_64ths(scale)
+        P_WEBKIT_BORDER_HORIZONTAL_SPACING, P_WEBKIT_BORDER_VERTICAL_SPACING => {
+            made = px(math::floor(v.amount() * scale + 0.0001) / scale)
+        }
+        P_OPACITY, P_FILL_OPACITY, P_STROKE_OPACITY, P_STOP_OPACITY, P_FLOOD_OPACITY => {
+            return v.with_amount(bounded(v.amount(), 0.0, 1.0))
+        }
+        P_LETTER_SPACING => {
+            if v == px(0.0) {
+                return word(KW_NORMAL)
+            }
+        }
+        P_COLUMN_COUNT, P_WIDOWS, P_ORPHANS => {
+            return v.with_amount(larger(math::floor(v.amount() + 0.5), 1.0))
+        }
+        P_ORDER, P_Z_INDEX, P_MATH_DEPTH, P_READING_ORDER => {
+            return v.with_amount(math::floor(v.amount() + 0.5))
+        }
+        _ => {}
+    }
+    if (PROPERTY_FLAGS[usize(property)] & NOT_BELOW_ZERO) != 0 && made.amount() < 0.0 {
+        return made.with_amount(0.0)
+    }
+    return made
+}
+
+// ---- by their shape --------------------------------------------------------------------
+
+// Values built alike: numbers move, words have to be the same.
+fn (t: mut StyleTables)->plain_between(a: Value, b: Value, how: Mix, current: u32) ?Value {
+    if a.is_color() && b.is_color() {
+        return t->colors_between(a, b, how, current)
+    }
+    let number: ?Value = t->numbers_between(a, b, how)
+    if number != null {
+        return number
+    }
+    match a {
+        Value.List => {
+            match b {
+                Value.List => {
+                    let separator: Separator = t.values.lists[usize(a.id)].separator
+                    if separator != t.values.lists[usize(b.id)].separator {
+                        return null
+                    }
+                    let items: ?List<Value> = t->each_between(
+                        t.items_of(a),
+                        t.items_of(b),
+                        how,
+                        current,
+                    )
+                    if items == null {
+                        return null
+                    }
+                    return Value.List{ id: t->list(separator, items) }
+                }
+                _ => return null
+            }
+        }
+        Value.Function => {
+            if a.is_math() || !b.is_call(a.name) {
+                return null
+            }
+            let items: ?List<Value> = t->each_between(
+                t.items_of_call(a),
+                t.items_of_call(b),
+                how,
+                current,
+            )
+            if items == null {
+                return null
+            }
+            let separator: Separator = t.values.lists[usize(a.list)].separator
+            return Value.Function{ name: a.name, list: t->list(separator, items) }
+        }
+        _ => {}
+    }
+    if a == b {
+        return a
+    }
+    return null
+}
+
+fn (t: mut StyleTables)->each_between(
+    a: List<Value>,
+    b: List<Value>,
+    how: Mix,
+    current: u32,
+) ?List<Value> {
+    if a.len() != b.len() {
+        return null
+    }
+    var out = List<Value>.new()
+    for i in 0..<a.len() {
+        let one: ?Value = t->plain_between(a[i], b[i], how, current)
+        if one == null {
+            return null
+        }
+        out->push(one)
+    }
+    return out
+}
+
+// ---- numbers, lengths and angles -------------------------------------------------------
+
+// A number taken apart: percentages, an amount of one unit, and what can't be worked out here such
+// as `min()`.
+struct Linear {
+    percent: f64,
+    has_percent: bool,
+    amount: f64,
+    unit: u8,
+    others: List<Value>,
+}
+
+const UNIT_OPEN: u8 = 255
+const UNIT_NUMBER: u8 = 254
+
+fn (t: StyleTables).linear_of(given: Value) ?Linear {
+    var out = Linear{
+        percent: 0.0,
+        has_percent: false,
+        amount: 0.0,
+        unit: UNIT_OPEN,
+        others: List<Value>.new(),
+    }
+    let v: Value = given.canonical()
+    match v {
+        Value.Number => {
+            out.amount = v.v
+            out.unit = UNIT_NUMBER
+        }
+        Value.Percent => {
+            out.percent = v.v
+            out.has_percent = true
+        }
+        Value.Dimension => {
+            out.amount = v.v
+            out.unit = v.unit
+        }
+        Value.Function => {
+            if !v.is_math() {
+                return null
+            }
+            if v.name != KW_CALC_SUM {
+                out.others->push(v)
+                out.unit = U_PX
+                return out
+            }
+            for item in t.values.of(v.list) {
+                match item {
+                    Value.Percent => {
+                        out.percent += item.v
+                        out.has_percent = true
+                    }
+                    Value.Dimension => {
+                        out.amount += item.v
+                        out.unit = item.unit
+                    }
+                    Value.Number => {
+                        out.amount += item.v
+                        out.unit = UNIT_NUMBER
+                    }
+                    _ => {
+                        out.others->push(item)
+                        out.unit = U_PX
+                    }
+                }
+            }
+        }
+        _ => return null
+    }
+    return out
+}
+
+fn (t: mut StyleTables)->numbers_between(a: Value, b: Value, how: Mix) ?Value {
+    return t->weighted(a, b, how.x, how.y)
+}
+
+// `a × x + b × y`, null when they don't add up.
+fn (t: mut StyleTables)->weighted(a: Value, b: Value, x: f64, y: f64) ?Value {
+    match a {
+        Value.Dimension => {
+            // The usual case
+            match b {
+                Value.Dimension => {
+                    if a.unit == b.unit {
+                        return Value.Dimension{ v: a.v * x + b.v * y, unit: a.unit }
+                    }
+                }
+                _ => {}
+            }
+        }
+        _ => {}
+    }
+    let one: ?Linear = t.linear_of(a)
+    if one == null {
+        return null
+    }
+    let other: ?Linear = t.linear_of(b)
+    if other == null {
+        return null
+    }
+    var unit: u8 = one.unit
+    if unit == UNIT_OPEN {
+        unit = other.unit
+    } else if other.unit != UNIT_OPEN && other.unit != unit {
+        return null
+    }
+    let amount: f64 = one.amount * x + other.amount * y
+    let is_mixed: bool = one.others.len() + other.others.len() > 0
+    let has_percent: bool = one.has_percent || other.has_percent || is_mixed
+    if unit == UNIT_NUMBER {
+        if has_percent {
+            return null
+        }
+        return Value.Number{ v: amount }
+    }
+    let percent = Value.Percent{ v: one.percent * x + other.percent * y }
+    if unit == UNIT_OPEN || (has_percent && amount == 0.0 && !is_mixed) {
+        return percent
+    }
+    let whole = Value.Dimension{ v: amount, unit: unit }
+    if !has_percent {
+        return whole
+    }
+    var terms: List<Value> = List<Value>.from([percent, whole])
+    for item in one.others {
+        terms->push(t->product([Value.Number{ v: x }, item]))
+    }
+    for item in other.others {
+        terms->push(t->product([Value.Number{ v: y }, item]))
+    }
+    return t->sum(terms)
+}
+
+// ---- colours ---------------------------------------------------------------------------
+
+fn (v: Value).is_color() bool {
+    match v {
+        Value.Color => return true
+        Value.Keyword => return v.id == KW_CURRENTCOLOR || is_color_keyword(v.id)
+        Value.Function => return is_color_function(v.name) || v.name == KW_COLOR_MIX
+        _ => return false
+    }
+}
+
+fn (t: mut StyleTables)->colors_between(a: Value, b: Value, how: Mix, current: u32) ?Value {
+    if !a.is_color() || !b.is_color() {
+        return null
+    }
+    let one: u32 = t->solid(a, current).color_id()
+    let other: u32 = t->solid(b, current).color_id()
+    if one == 0 || other == 0 {
+        return null
+    }
+    let made: ExactColor = t.colors[usize(one)].blended(t.colors[usize(other)], how.x, how.y)
+    if t.moving_color {
+        return Value.Color{ id: t->color(made) }
+    }
+    return Value.Color{ id: t->color(made.in_gamut()) }
+}
+
+// What animations made of a property, in the range that it takes.
+fn (t: mut StyleTables)->finished(property: u16, v: Value, scale: f64) Value {
+    match v {
+        Value.Color => {
+            let made: ExactColor = t.colors[usize(v.id)]
+            return Value.Color{ id: t->color(made.in_gamut()) }
+        }
+        Value.List => {
+            if property == P_FONT_SIZE_ADJUST {
+                return t->each_number(v, Range.FromZero)
+            }
+            if property != P_SCROLLBAR_COLOR {
+                return v
+            }
+            var items: List<Value> = t.items_of(v)
+            for i in 0..<items.len() {
+                items[i] = t->finished(P_COLOR, items[i], scale)
+            }
+            return t->spaced(items)
+        }
+        _ => return v.in_range(property, scale)
+    }
+}
+
+fn (c: ExactColor).is_plain() bool {
+    match c.function {
+        ColorFunction.Rgb, ColorFunction.Hsl, ColorFunction.Hwb => return c.missing == 0
+        _ => return false
+    }
+}
+
+// An opacity as the old notations keep it, in a byte.
+fn in_bytes(alpha: f32) f32 {
+    return math::floor(alpha * 255.0 + 0.5) / 255.0
+}
+
+// `a × x + b × y`, premultiplied: in sRGB between colours of the old notations, else in Oklab.
+fn (a: ExactColor).blended(b: ExactColor, x: f64, y: f64) ExactColor {
+    let is_old: bool = a.is_plain() && b.is_plain()
+    let space: ColorFunction
+    if is_old {
+        space = ColorFunction.Rgb
+    } else {
+        space = ColorFunction.Oklab
+    }
+    var one: ExactColor = a.in_space(space)
+    var other: ExactColor = b.in_space(space)
+    if is_old {
+        one.alpha = in_bytes(one.alpha)
+        other.alpha = in_bytes(other.alpha)
+    }
+    var alpha: f64 = f64(one.alpha) * x + f64(other.alpha) * y
+    if x == 1.0 && y == 1.0 {
+        // A sum covers no more than all.
+        alpha = smaller(alpha, 1.0)
+    }
+    var parts: [3]f64 = [0.0, 0.0, 0.0]
+    if alpha != 0.0 {
+        let from: [3]f32 = [one.c0, one.c1, one.c2]
+        let to: [3]f32 = [other.c0, other.c1, other.c2]
+        for i in 0..<3 {
+            let part: f64 = f64(from[i]) * f64(one.alpha) * x + f64(to[i]) * f64(other.alpha) * y
+            parts[i] = part / alpha
+        }
+    }
+    return ExactColor{
+        function: space,
+        c0: narrow(parts[0]),
+        c1: narrow(parts[1]),
+        c2: narrow(parts[2]),
+        alpha: narrow(alpha),
+        missing: 0,
+    }
+}
+
+// The colour of a sum or of a way that went too far: what it has too much of is cut off,
+// premultiplied.
+fn (c: ExactColor).in_gamut() ExactColor {
+    let alpha: f64 = bounded(f64(c.alpha), 0.0, 1.0)
+    var parts: [3]f64 = [f64(c.c0), f64(c.c1), f64(c.c2)]
+    if alpha == 0.0 {
+        parts = [0.0, 0.0, 0.0]
+    } else if alpha != f64(c.alpha) {
+        for i in 0..<3 {
+            parts[i] *= f64(c.alpha) / alpha
+        }
+    }
+    var made: ExactColor = c
+    made.alpha = narrow(alpha)
+    match c.function {
+        ColorFunction.Rgb => {
+            for i in 0..<3 {
+                parts[i] = bounded(parts[i], 0.0, 255.0)
+            }
+            made.alpha = in_bytes(made.alpha)
+        }
+        ColorFunction.Oklab => parts[0] = bounded(parts[0], 0.0, 1.0)
+        _ => return c
+    }
+    made.c0 = narrow(parts[0])
+    made.c1 = narrow(parts[1])
+    made.c2 = narrow(parts[2])
+    return made
+}
+
+// ---- lists -----------------------------------------------------------------------------
+
+// Lists of layers, each repeated until both are as long.
+fn (t: mut StyleTables)->repeated_between(
+    property: u16,
+    a: Value,
+    b: Value,
+    how: Mix,
+    current: u32,
+) ?Value {
+    if a.keyword() != 0 || b.keyword() != 0 {
+        if a == b {
+            return a
+        }
+        return null
+    }
+    let x: List<Value> = t.layers_in(a)
+    let y: List<Value> = t.layers_in(b)
+    let count: usize = common_multiple(x.len(), y.len())
+    if count > 1000 {
+        return null
+    }
+    var out = List<Value>.new()
+    for i in 0..<count {
+        let one: ?Value = t->plain_between(x[i % x.len()], y[i % y.len()], how, current)
+        if one == null {
+            return null
+        }
+        out->push(t->no_less(property, one))
+    }
+    return t->with_commas(out)
+}
+
+// The items between commas: a list with spaces is one of them.
+fn (t: StyleTables).layers_in(v: Value) List<Value> {
+    match v {
+        Value.List => {
+            if t.values.lists[usize(v.id)].separator == Separator.Comma {
+                return t.items_of(v)
+            }
+        }
+        _ => {}
+    }
+    return List<Value>.from([v])
+}
+
+// Every number of a layer brought to 0 where the property takes none below.
+fn (t: mut StyleTables)->no_less(property: u16, v: Value) Value {
+    match v {
+        Value.List => {
+            var items: List<Value> = t.items_of(v)
+            for i in 0..<items.len() {
+                items[i] = items[i].in_range(property, 1.0)
+            }
+            return t->spaced(items)
+        }
+        _ => return v.in_range(property, 1.0)
+    }
+}
+
+fn common_multiple(a: usize, b: usize) usize {
+    var x: usize = a
+    var y: usize = b
+    for y != 0 {
+        let rest: usize = x % y
+        x = y
+        y = rest
+    }
+    return a / x * b
+}
+
+// One to four numbers by side, and `fill`.
+fn (t: mut StyleTables)->sides_between(property: u16, a: Value, b: Value, how: Mix) ?Value {
+    var x: List<Value> = t.items_of(a)
+    var y: List<Value> = t.items_of(b)
+    let is_filled: bool = x[x.len() - 1].is_keyword(KW_FILL)
+    if is_filled != y[y.len() - 1].is_keyword(KW_FILL) {
+        return null
+    }
+    if is_filled {
+        x->pop()
+        y->pop()
+    }
+    var out = List<Value>.new()
+    for i in 0..<4 {
+        let one: ?Value = t->plain_between(side_in(x, i), side_in(y, i), how, 0)
+        if one == null {
+            return null
+        }
+        out->push(one.in_range(property, 1.0))
+    }
+    if out[3] == out[1] {
+        out->pop()
+        if out[2] == out[0] {
+            out->pop()
+            if out[1] == out[0] {
+                out->pop()
+            }
+        }
+    }
+    if is_filled {
+        out->push(word(KW_FILL))
+    }
+    return t->spaced(out)
+}
+
+// A side of a list that leaves out what is like the side across.
+fn side_in(items: List<Value>, i: usize) Value {
+    if i < items.len() {
+        return items[i]
+    }
+    if i == 3 && items.len() > 1 {
+        return items[1]
+    }
+    return items[0]
+}
+
+fn (v: Value).is_url() bool {
+    match v {
+        Value.Url => return true
+        _ => return false
+    }
+}
+
+// Files and gradients fade into each other; sets of images and fades do not.
+fn (v: Value).fades() bool {
+    match v {
+        Value.Function => return v.name != KW_IMAGE_SET && v.name != KW_CROSS_FADE
+        _ => return v.is_url()
+    }
+}
+
+fn (t: mut StyleTables)->images_between(a: Value, b: Value, how: Mix) ?Value {
+    if !a.fades() || !b.fades() {
+        return null
+    }
+    if how.y <= 0.0 {
+        return a
+    }
+    if how.y >= 1.0 {
+        return b
+    }
+    return t->call(KW_CROSS_FADE, [t->with_share(a, how, false), b])
+}
+
+// The first of two in a mix, with its share.
+fn (t: mut StyleTables)->with_share(a: Value, how: Mix, no_half: bool) Value {
+    if no_half && how.y == 0.5 {
+        return a
+    }
+    return t->spaced([a, Value.Percent{ v: how.x * 100.0 }])
+}
+
+// ---- shadows and filters ---------------------------------------------------------------
+
+fn (t: mut StyleTables)->shadows_between(a: Value, b: Value, how: Mix, current: u32) ?Value {
+    let x: List<Value> = t.functions_in(a)
+    let y: List<Value> = t.functions_in(b)
+    var out = List<Value>.new()
+    var i: usize = 0
+    for i < x.len() || i < y.len() {
+        let one: ?Value
+        if i >= x.len() {
+            one = t->shadow_between(t->no_shadow(y[i]), y[i], how, current)
+        } else if i >= y.len() {
+            one = t->shadow_between(x[i], t->no_shadow(x[i]), how, current)
+        } else {
+            one = t->shadow_between(x[i], y[i], how, current)
+        }
+        if one == null {
+            return null
+        }
+        out->push(one)
+        i += 1
+    }
+    if out.len() == 0 {
+        return word(KW_NONE)
+    }
+    return t->with_commas(out)
+}
+
+// A shadow of the same kind that isn't seen.
+fn (t: mut StyleTables)->no_shadow(like: Value) Value {
+    var items: List<Value> = t.items_of(like)
+    items[0] = Value.Color{ id: t->color(ExactColor.rgb(0.0, 0.0, 0.0, 0.0)) }
+    for i in 1..<items.len() {
+        if items[i].keyword() == 0 {
+            items[i] = px(0.0)
+        }
+    }
+    return t->spaced(items)
+}
+
+// Computed shadows: a colour, two offsets, the blur, the spread of boxes' shadows and `inset`.
+fn (t: mut StyleTables)->shadow_between(a: Value, b: Value, how: Mix, current: u32) ?Value {
+    let items: ?List<Value> = t->each_between(t.items_of(a), t.items_of(b), how, current)
+    if items == null {
+        return null
+    }
+    var made: List<Value> = own items
+    if made[3].amount() < 0.0 {
+        made[3] = px(0.0)
+    }
+    return t->spaced(made)
+}
+
+fn (t: mut StyleTables)->filters_between(a: Value, b: Value, how: Mix, current: u32) ?Value {
+    let x: List<Value> = t.functions_in(a)
+    let y: List<Value> = t.functions_in(b)
+    var out = List<Value>.new()
+    var i: usize = 0
+    for i < x.len() || i < y.len() {
+        let like: Value
+        if i < x.len() {
+            like = x[i]
+        } else {
+            like = y[i]
+        }
+        let name: u16 = like.call_name()
+        if name == 0 {
+            // An address of a filter
+            return null
+        }
+        if i < x.len() && i < y.len() && !y[i].is_call(name) {
+            return null
+        }
+        if name == KW_DROP_SHADOW {
+            let none: Value = t->no_shadow(t->spaced(t.items_of_call(like)))
+            var from: Value = none
+            var to: Value = none
+            if i < x.len() {
+                from = t->spaced(t.items_of_call(x[i]))
+            }
+            if i < y.len() {
+                to = t->spaced(t.items_of_call(y[i]))
+            }
+            let made: ?Value = t->shadow_between(from, to, how, current)
+            if made == null {
+                return null
+            }
+            out->push(t->call_spaced(KW_DROP_SHADOW, t.items_of(made)))
+        } else {
+            let none: Value = no_filter(name)
+            var from: Value = none
+            var to: Value = none
+            if i < x.len() {
+                from = t.filter_amount(x[i])
+            }
+            if i < y.len() {
+                to = t.filter_amount(y[i])
+            }
+            let made: ?Value = t->numbers_between(from, to, how)
+            if made == null {
+                return null
+            }
+            // A sum has what does nothing twice.
+            let extra: f64 = none.amount() * (how.x + how.y - 1.0)
+            let amount: Value = made.with_amount(made.amount() - extra)
+            out->push(t->call(name, [limited_filter(name, amount)]))
+        }
+        i += 1
+    }
+    if out.len() == 0 {
+        return word(KW_NONE)
+    }
+    return t->spaced(out)
+}
+
+fn (t: StyleTables).filter_amount(call: Value) Value {
+    let items: List<Value> = t.items_of_call(call)
+    if items.len() == 0 {
+        // What the function does without an argument
+        if call.is_call(KW_BLUR) || call.is_call(KW_HUE_ROTATE) {
+            return no_filter(call.call_name())
+        }
+        return Value.Number{ v: 1.0 }
+    }
+    match items[0] {
+        Value.Percent => return Value.Number{ v: items[0].amount() / 100.0 }
+        _ => return items[0]
+    }
+}
+
+// The argument with which a filter does nothing.
+fn no_filter(name: u16) Value {
+    match name {
+        KW_BLUR => return px(0.0)
+        KW_HUE_ROTATE => return Value.Dimension{ v: 0.0, unit: U_DEG }
+        KW_GRAYSCALE, KW_SEPIA, KW_INVERT => return Value.Number{ v: 0.0 }
+        _ => return Value.Number{ v: 1.0 }
+    }
+}
+
+fn limited_filter(name: u16, v: Value) Value {
+    match name {
+        KW_HUE_ROTATE => return v
+        KW_GRAYSCALE, KW_SEPIA, KW_INVERT, KW_OPACITY => {
+            return v.with_amount(bounded(v.amount(), 0.0, 1.0))
+        }
+        _ => return v.with_amount(larger(v.amount(), 0.0))
+    }
+}
+
+// ---- single properties -----------------------------------------------------------------
+
+fn (t: mut StyleTables)->ratios_between(a: Value, b: Value, how: Mix) ?Value {
+    let x: List<Value> = t.items_of(a)
+    let y: List<Value> = t.items_of(b)
+    let with_auto: bool = x[0].is_keyword(KW_AUTO)
+    if with_auto != y[0].is_keyword(KW_AUTO) {
+        return null
+    }
+    let from: ?f64 = t.ratio_in(a)
+    let to: ?f64 = t.ratio_in(b)
+    if from == null || to == null {
+        return null
+    }
+    let ratio: f64 = math::exp(how.of(math::log(from), math::log(to), 0.0))
+    let made: Value = Value.List{
+        id: t->list(Separator.Slash, [Value.Number{ v: ratio }, Value.Number{ v: 1.0 }]),
+    }
+    if with_auto {
+        return t->spaced([word(KW_AUTO), made])
+    }
+    return made
+}
+
+// The ratio of `auto`, a ratio, or both; null when there is none that can be moved.
+fn (t: StyleTables).ratio_in(v: Value) ?f64 {
+    var parts: List<Value> = t.items_of(v)
+    if parts[0].is_keyword(KW_AUTO) {
+        if parts.len() < 2 {
+            return null
+        }
+        parts = t.items_of(parts[1])
+    }
+    let down: f64
+    if parts.len() > 1 {
+        down = parts[1].amount()
+    } else {
+        down = 1.0
+    }
+    let up: f64 = parts[0].amount()
+    if up <= 0.0 || down <= 0.0 {
+        return null
+    }
+    return up / down
+}
+
+// Superellipses move by how far the middle of the curve is from the corner.
+fn (t: mut StyleTables)->corners_between(a: Value, b: Value, how: Mix) ?Value {
+    let from: f64 = curve_middle(t.curve_of(a))
+    let to: f64 = curve_middle(t.curve_of(b))
+    let middle: f64 = bounded(how.of(from, to, 0.0), 0.0, 1.0)
+    if middle >= 1.0 {
+        return word(KW_SQUARE)
+    }
+    if middle <= 0.0 {
+        return word(KW_NOTCH)
+    }
+    let curve: f64
+    if middle >= 0.5 {
+        curve = math::log2(math::log(0.5) / math::log(middle))
+    } else {
+        curve = -math::log2(math::log(0.5) / math::log(1.0 - middle))
+    }
+    // The curves with names
+    for one in [_]u16([KW_ROUND, KW_SCOOP, KW_BEVEL, KW_SQUIRCLE]) {
+        if math::abs(t.curve_of(word(one)) - curve) < 0.0000001 {
+            return word(one)
+        }
+    }
+    return t->call(KW_SUPERELLIPSE, [Value.Number{ v: curve }])
+}
+
+fn (t: StyleTables).curve_of(v: Value) f64 {
+    match v {
+        Value.Keyword => {
+            match v.id {
+                KW_ROUND => return 1.0
+                KW_SCOOP => return -1.0
+                KW_BEVEL => return 0.0
+                KW_NOTCH => return -f64.INF
+                KW_SQUIRCLE => return 2.0
+                KW_NEGATIVE_INFINITY => return -f64.INF
+                _ => return f64.INF
+            }
+        }
+        Value.Function => return t.curve_of(t.values.of(v.list)[0])
+        _ => return v.amount()
+    }
+}
+
+fn curve_middle(curve: f64) f64 {
+    if curve == f64.INF {
+        return 1.0
+    }
+    if curve == -f64.INF {
+        return 0.0
+    }
+    let part: f64 = math::pow(0.5, 1.0 / math::pow(2.0, math::abs(curve)))
+    if curve < 0.0 {
+        return 1.0 - part
+    }
+    return part
+}
+
+// `normal` stands upright; null for `italic`.
+fn (t: StyleTables).slant_of(v: Value) ?f64 {
+    if v.is_keyword(KW_NORMAL) {
+        return 0.0
+    }
+    let parts: List<Value> = t.items_of(v)
+    if !parts[0].is_keyword(KW_OBLIQUE) {
+        return null
+    }
+    if parts.len() < 2 {
+        return 14.0
+    }
+    return parts[1].canonical().amount()
+}
+
+// Axes of fonts: both name the same ones, in any order.
+fn (t: mut StyleTables)->variations_between(a: Value, b: Value, how: Mix) ?Value {
+    if a.keyword() != 0 || b.keyword() != 0 {
+        return null
+    }
+    let x: List<Value> = t.layers_in(a)
+    let y: List<Value> = t.layers_in(b)
+    if x.len() != y.len() {
+        return null
+    }
+    var out = List<Value>.new()
+    for one in x {
+        let axis: Value = t.items_of(one)[0]
+        var found = false
+        for other in y {
+            if t.items_of(other)[0] == axis {
+                let made: ?Value = t->plain_between(one, other, how, 0)
+                if made == null {
+                    return null
+                }
+                out->push(made)
+                found = true
+                break
+            }
+        }
+        if !found {
+            return null
+        }
+    }
+    return t->with_commas(out)
+}
+
+// Tracks move one by one when there are as many; one that can't move jumps alone, and so do the
+// names of lines.
+fn (t: mut StyleTables)->tracks_between(a: Value, b: Value, how: Mix) ?Value {
+    if a.keyword() != 0 || b.keyword() != 0 {
+        return null
+    }
+    var x = List<Value>.new()
+    var y = List<Value>.new()
+    let is_later: bool = how.y >= 0.5
+    for item in t.items_of(a) {
+        if !item.is_call(KW_LINE_NAMES) {
+            x->push(item)
+        }
+    }
+    for item in t.items_of(b) {
+        if !item.is_call(KW_LINE_NAMES) {
+            y->push(item)
+        }
+    }
+    if x.len() != y.len() {
+        return null
+    }
+    let shape: List<Value>
+    if is_later {
+        shape = t.items_of(b)
+    } else {
+        shape = t.items_of(a)
+    }
+    var out = List<Value>.new()
+    var i: usize = 0
+    for item in shape {
+        if item.is_call(KW_LINE_NAMES) {
+            out->push(item)
+            continue
+        }
+        if x[i].is_call(KW_REPEAT) || y[i].is_call(KW_REPEAT) {
+            let made: ?Value = t->repeat_between(x[i], y[i], how)
+            if made == null {
+                return null
+            }
+            out->push(made)
+        } else {
+            out->push(t->track_between(x[i], y[i], how) ?? item)
+        }
+        i += 1
+    }
+    return t->spaced(out)
+}
+
+fn (t: mut StyleTables)->track_between(a: Value, b: Value, how: Mix) ?Value {
+    let made: ?Value = t->plain_between(a, b, how, 0)
+    if made == null {
+        return null
+    }
+    match made {
+        Value.Dimension, Value.Percent => {
+            if made.amount() < 0.0 {
+                return made.with_amount(0.0)
+            }
+        }
+        _ => {}
+    }
+    return made
+}
+
+fn (t: mut StyleTables)->repeat_between(a: Value, b: Value, how: Mix) ?Value {
+    let x: List<Value> = t.items_of_call(a)
+    let y: List<Value> = t.items_of_call(b)
+    if x.len() != 2 || y.len() != 2 || x[0] != y[0] {
+        return null
+    }
+    let tracks: ?Value = t->tracks_between(x[1], y[1], how)
+    if tracks == null {
+        return null
+    }
+    return t->call(KW_REPEAT, [x[0], tracks])
+}
+
+// ---- shapes ----------------------------------------------------------------------------
+
+fn (t: mut StyleTables)->shapes_between(a: Value, b: Value, how: Mix) ?Value {
+    match a {
+        Value.List => {
+            match b {
+                // A shape and the box it refers to
+                Value.List => {
+                    let x: List<Value> = t.items_of(a)
+                    let y: List<Value> = t.items_of(b)
+                    if x.len() != 2 || y.len() != 2 || x[1] != y[1] {
+                        return null
+                    }
+                    let made: ?Value = t->shapes_between(x[0], y[0], how)
+                    if made == null {
+                        return null
+                    }
+                    return t->spaced([made, x[1]])
+                }
+                _ => return null
+            }
+        }
+        _ => {}
+    }
+    let name: u16 = a.call_name()
+    match name {
+        KW_INSET, KW_RECT, KW_XYWH => {
+            match b.call_name() {
+                KW_INSET, KW_RECT, KW_XYWH => {}
+                _ => return null
+            }
+            return t->insets_between(a, b, how)
+        }
+        _ => {}
+    }
+    if name == 0 || name != b.call_name() {
+        return null
+    }
+    match name {
+        KW_CIRCLE, KW_ELLIPSE => return t->ellipses_between(a, b, how)
+        KW_PATH => {
+            let x: List<Value> = t.items_of_call(a)
+            let y: List<Value> = t.items_of_call(b)
+            if x.len() != y.len() {
+                return null
+            }
+            let last: usize = x.len() - 1
+            let path: ?String = path_between(
+                t.texts[usize(x[last].text_id())],
+                t.texts[usize(y[last].text_id())],
+                how,
+            )
+            if path == null {
+                return null
+            }
+            var parts: List<Value> = own x
+            parts[last] = Value.Text{ id: t->text(path) }
+            return t->call(KW_PATH, parts)
+        }
+        _ => return t->plain_between(a, b, how, 0)
+    }
+}
+
+// `rect()` and `xywh()` move as the `inset()` they stand for.
+fn (t: mut StyleTables)->insets_between(a: Value, b: Value, how: Mix) ?Value {
+    let x: List<Value> = t->inset_sides(a)
+    let y: List<Value> = t->inset_sides(b)
+    var out = List<Value>.new()
+    for i in 0..<4 {
+        let one: ?Value = t->numbers_between(x[i], y[i], how)
+        if one == null {
+            return null
+        }
+        out->push(one)
+    }
+    if out[3] == out[1] {
+        out->pop()
+        if out[2] == out[0] {
+            out->pop()
+            if out[1] == out[0] {
+                out->pop()
+            }
+        }
+    }
+    var parts: List<Value> = List<Value>.from([t->single_or_spaced(out)])
+    var across = List<Value>.new()
+    var down = List<Value>.new()
+    let zero: Value = px(0.0)
+    var round = false
+    for i in 4..<8 {
+        let corner: ?Value = t->numbers_between(x[i], y[i], how)
+        let lower: ?Value = t->numbers_between(x[i + 4], y[i + 4], how)
+        if corner == null || lower == null {
+            return null
+        }
+        across->push(corner.in_range(P_BORDER_TOP_LEFT_RADIUS, 1.0))
+        down->push(lower.in_range(P_BORDER_TOP_LEFT_RADIUS, 1.0))
+        round = round || across[i - 4] != zero || down[i - 4] != zero
+    }
+    if round {
+        parts->push(word(KW_ROUND))
+        let row: Value = t->single_or_spaced(shortest_sides(across))
+        let column: Value = t->single_or_spaced(shortest_sides(down))
+        if row == column {
+            parts->push(row)
+        } else {
+            parts->push(Value.List{ id: t->list(Separator.Slash, [row, column]) })
+        }
+    }
+    return t->call_spaced(KW_INSET, parts)
+}
+
+fn shortest_sides(given: List<Value>) List<Value> {
+    var out: List<Value> = given.clone()
+    if out[3] == out[1] {
+        out->pop()
+        if out[2] == out[0] {
+            out->pop()
+            if out[1] == out[0] {
+                out->pop()
+            }
+        }
+    }
+    return out
+}
+
+// The distances from the top, right, bottom and left side, then the radii of the corners across and
+// down.
+fn (t: mut StyleTables)->inset_sides(shape: Value) List<Value> {
+    let parts: List<Value> = t.items_of_call(shape)
+    var out = List<Value>.new()
+    var given = List<Value>.new()
+    var radii: Value = px(0.0)
+    for i, part in parts {
+        if part.is_keyword(KW_ROUND) {
+            radii = parts[i + 1]
+            break
+        }
+        given->push(part)
+    }
+    if shape.is_call(KW_INSET) {
+        for i in 0..<4 {
+            out->push(t.side(given[0], i))
+        }
+    } else if shape.is_call(KW_RECT) {
+        for i in 0..<4 {
+            var one: Value = given[i]
+            if one.is_keyword(KW_AUTO) {
+                one = Value.Percent{ v: 100.0 * f64(u32(i == 1 || i == 2)) }
+            }
+            if i == 1 || i == 2 {
+                one = t->from_far_side(one)
+            }
+            out->push(one)
+        }
+    } else {
+        let right: Value = t->sum([given[0], given[2]])
+        let bottom: Value = t->sum([given[1], given[3]])
+        out->push(given[1])
+        out->push(t->from_far_side(right))
+        out->push(t->from_far_side(bottom))
+        out->push(given[0])
+    }
+    var across: Value = radii
+    var down: Value = radii
+    match radii {
+        Value.List => {
+            if t.values.lists[usize(radii.id)].separator == Separator.Slash {
+                across = t.values.of(radii.id)[0]
+                down = t.values.of(radii.id)[1]
+            }
+        }
+        _ => {}
+    }
+    for i in 0..<4 {
+        out->push(t.side(across, i))
+    }
+    for i in 0..<4 {
+        out->push(t.side(down, i))
+    }
+    return out
+}
+
+fn (t: mut StyleTables)->ellipses_between(a: Value, b: Value, how: Mix) ?Value {
+    let count: usize = 1 + usize(a.is_call(KW_ELLIPSE))
+    let x: List<Value> = t.ellipse_parts(a, count)
+    let y: List<Value> = t.ellipse_parts(b, count)
+    var out = List<Value>.new()
+    for i in 0..<count {
+        let one: ?Value = t->plain_between(x[i], y[i], how, 0)
+        if one == null {
+            return null
+        }
+        out->push(one.in_range(P_R, 1.0))
+    }
+    let center: Value = t->spaced([Value.Percent{ v: 50.0 }, Value.Percent{ v: 50.0 }])
+    // At its very start a shape without a place still has none.
+    let placed: bool = x[count] != Value.Empty || (y[count] != Value.Empty && how.y != 0.0)
+    if placed {
+        var from: Value = x[count]
+        var to: Value = y[count]
+        if from == Value.Empty {
+            from = center
+        }
+        if to == Value.Empty {
+            to = center
+        }
+        let from_place: Value = t->computed_place(from)
+        let to_place: Value = t->computed_place(to)
+        let place: ?Value = t->plain_between(from_place, to_place, how, 0)
+        if place == null {
+            return null
+        }
+        out->push(word(KW_AT))
+        out->push(place)
+    }
+    return t->call_spaced(a.call_name(), out)
+}
+
+// The radii, `closest-side` where they are left out, then the place or nothing.
+fn (t: StyleTables).ellipse_parts(shape: Value, count: usize) List<Value> {
+    var out = List<Value>.new()
+    var place: Value = Value.Empty
+    let parts: List<Value> = t.items_of_call(shape)
+    for i, part in parts {
+        if part.is_keyword(KW_AT) {
+            place = parts[i + 1]
+            break
+        }
+        out->push(part)
+    }
+    for out.len() < count {
+        out->push(word(KW_CLOSEST_SIDE))
+    }
+    out->push(place)
+    return out
+}
+
+// Two paths with the same kinds of segments.
+fn path_between(a: String, b: String, how: Mix) ?String {
+    var out = ""
+    var p = PathReader{ at: 0 }
+    var q = PathReader{ at: 0 }
+    for p.at < a.len() && q.at < b.len() {
+        let letter: u8 = a[p.at]
+        if b[q.at] != letter {
+            return null
+        }
+        p.at += 1
+        q.at += 1
+        p->skip(a, false)
+        q->skip(b, false)
+        if out.len() > 0 {
+            out->append(" ")
+        }
+        out->push(letter)
+        for i in 0..<argument_total(letter) {
+            let x: f64 = p->number(a) ?? 0.0
+            let y: f64 = q->number(b) ?? 0.0
+            p->skip(a, true)
+            q->skip(b, true)
+            out->append(" ")
+            if letter == 'A' && (i == 3 || i == 4) {
+                // Which of the arcs it is
+                if how.y < 0.5 {
+                    append_exact(mut out, x)
+                } else {
+                    append_exact(mut out, y)
+                }
+            } else {
+                append_exact(mut out, how.of(x, y, 0.0))
+            }
+        }
+    }
+    if p.at < a.len() || q.at < b.len() {
+        return null
+    }
+    return out
+}

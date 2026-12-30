@@ -1,0 +1,1189 @@
+import gfx::raster
+import gfx::shape
+import gfx::ucd
+import std
+import std::math
+import std::unicode
+import std::utf8
+
+// Shaped texts, kept by what was asked. Runs and glyphs of all entries lie in two lists.
+struct ShapeCache {
+    // Open addressing: entry number plus one, by hash.
+    slots: List<u32>,
+    entries: List<CachedText>,
+    texts: List<u8>,
+    runs: List<CachedRun>,
+    glyphs: List<Glyph>,
+}
+
+struct CachedText {
+    hash: u64,
+    set: u32,
+    size: f32,
+    options: TextOptions,
+    text_at: u32,
+    text_len: u32,
+    runs_at: u32,
+    run_count: u32,
+    width: f32,
+}
+
+struct CachedRun {
+    font: u32,
+    // In the page's px, before `size-adjust`; small capitals have their own.
+    size: f32,
+    start: u32,
+    end: u32,
+    rtl: bool,
+    advance: f32,
+    glyphs_at: u32,
+    glyph_count: u32,
+}
+
+const CACHE_SLOTS: usize = 1 << 14
+const CACHE_ENTRIES: usize = 8192
+const CACHE_GLYPHS: usize = 1 << 18
+
+fn ShapeCache.new() ShapeCache {
+    return ShapeCache{
+        slots: List<u32>.new(),
+        entries: List<CachedText>.new(),
+        texts: List<u8>.new(),
+        runs: List<CachedRun>.new(),
+        glyphs: List<Glyph>.new(),
+    }
+}
+
+fn (c: mut ShapeCache)->clear() {
+    c.slots->clear()
+    c.entries->clear()
+    c.texts->clear()
+    c.runs->clear()
+    c.glyphs->clear()
+}
+
+fn hash_text(set: u32, size: f32, options: TextOptions, text: []u8) u64 {
+    var h: u64 = (u64(set) << 32) ^ u64(f32.to_bits(size))
+    h = (h ^ (u64(f32.to_bits(options.letter_spacing)) << 21)) *% 0x9E3779B97F4A7C15
+    h = (
+        (
+            h
+            ^ (u64(f32.to_bits(options.word_spacing)) << 13)
+            ^ (u64(options.features) << 1)
+            ^ u64(options.rtl)
+            ^ (u64(options.latin) << 34)
+            ^ (u64(options.upright) << 35)
+        )
+        *% 0x9E3779B97F4A7C15
+    )
+    var i: usize = 0
+    for i + 8 <= text.len() {
+        h = (h ^ u64.from_little_endian(text[i..<(i + 8)])) *% 0x9E3779B97F4A7C15
+        h ^= h >> 29
+        i += 8
+    }
+    var rest: u64 = u64(text.len())
+    for k in i..<text.len() {
+        rest = (rest << 8) | u64(text[k])
+    }
+    h = (h ^ rest) *% 0x9E3779B97F4A7C15
+    return h ^ (h >> 32)
+}
+
+fn (c: ShapeCache).find(hash: u64, set: u32, size: f32, options: TextOptions, text: []u8) ?u32 {
+    if c.slots.len() == 0 {
+        return null
+    }
+    var slot: usize = usize(hash) & (CACHE_SLOTS - 1)
+    for c.slots[slot] != 0 {
+        let id: u32 = c.slots[slot] - 1
+        let e: CachedText = c.entries[usize(id)]
+        if e.hash == hash && e.set == set && e.size == size && e.options == options {
+            let at: usize = usize(e.text_at)
+            if c.texts[at..<(at + usize(e.text_len))] == text {
+                return id
+            }
+        }
+        slot = (slot + 1) & (CACHE_SLOTS - 1)
+    }
+    return null
+}
+
+// Shapes text in one direction and appends its runs to `out`, in visual order. Pieces come from
+// different fonts when the first one lacks characters.
+pub fn (f: mut FontSystem)->shape(
+    set: FontSet,
+    size: f32,
+    text: String,
+    options: TextOptions,
+    out: mut List<GlyphRun>,
+) {
+    let id: usize = f->shape_cached(set, size, text, options)
+    let e: CachedText = f.cache.entries[id]
+    for r in f.cache.runs[usize(e.runs_at)..<usize(e.runs_at + e.run_count)] {
+        let glyphs: List<Glyph> = f.cache.glyphs[usize(r.glyphs_at)..<usize(
+            r.glyphs_at + r.glyph_count
+        )].clone()
+        out->push(
+            GlyphRun{
+                font: r.font,
+                size: f.drawn_size(r.font, r.size),
+                start: r.start,
+                end: r.end,
+                rtl: r.rtl,
+                advance: r.advance,
+                glyphs: own glyphs,
+                upright: options.upright,
+            },
+        )
+    }
+}
+
+// The width of text: the sum of the advances `shape` gives.
+pub fn (f: mut FontSystem)->width(set: FontSet, size: f32, text: String, options: TextOptions) f32 {
+    let id: usize = f->shape_cached(set, size, text, options)
+    return f.cache.entries[id].width
+}
+
+fn (f: mut FontSystem)->shape_cached(
+    set: FontSet,
+    size: f32,
+    text: String,
+    options: TextOptions,
+) usize {
+    let hash: u64 = hash_text(set, size, options, text)
+    let known: ?u32 = f.cache.find(hash, set, size, options, text)
+    if known != null {
+        return usize(known)
+    }
+    if f.cache.entries.len() >= CACHE_ENTRIES || f.cache.glyphs.len() >= CACHE_GLYPHS {
+        f.cache->clear()
+    }
+    if f.cache.slots.len() == 0 {
+        f.cache.slots = List<u32>.filled(CACHE_SLOTS, 0)
+    }
+    let runs_at: usize = f.cache.runs.len()
+    f->shape_pieces(set, size, text, options)
+    var width: f32 = 0.0
+    for r in f.cache.runs[runs_at..] {
+        width += r.advance
+    }
+    let id: usize = f.cache.entries.len()
+    let text_at: u32 = u32(f.cache.texts.len())
+    f.cache.texts->append(text.bytes())
+    f.cache.entries->push(
+        CachedText{
+            hash: hash,
+            set: set,
+            size: size,
+            options: options,
+            text_at: text_at,
+            text_len: u32(text.len()),
+            runs_at: u32(runs_at),
+            run_count: u32(f.cache.runs.len() - runs_at),
+            width: width,
+        },
+    )
+    var slot: usize = usize(hash) & (CACHE_SLOTS - 1)
+    for f.cache.slots[slot] != 0 {
+        slot = (slot + 1) & (CACHE_SLOTS - 1)
+    }
+    f.cache.slots[slot] = u32(id) + 1
+    return id
+}
+
+// A part of the text in one script, all emoji or none.
+struct Piece {
+    start: usize,
+    end: usize,
+    script: u32,
+    emoji: bool,
+}
+
+// An open bracket, and the script its piece turned out to be in, UNKNOWN while the piece goes on.
+struct OpenBracket {
+    code: u32,
+    script: u32,
+}
+
+// Splits text where the script changes. Characters all scripts share go with those before them, but
+// a closing bracket goes with its opening one, as in Blink's `ScriptRunIterator`.
+fn split_scripts(text: String) List<Piece> {
+    var brackets = List<OpenBracket>.new()
+    var pieces = List<Piece>.new()
+    var i: usize = 0
+    var piece = Piece{ start: 0, end: 0, script: ucd::COMMON, emoji: false }
+    // Where the emoji that began last ends.
+    var emoji_end: usize = 0
+    for let d = utf8::get(text, i) {
+        let c: u32 = d.code_point
+        var script: u32 = ucd::COMMON
+        if i >= emoji_end {
+            emoji_end = end_of_emoji(text, i, c)
+        }
+        let emoji: bool = i < emoji_end
+        if c < 0x80 {
+            if (c >= 0x41 && c <= 0x5A) || (c >= 0x61 && c <= 0x7A) {
+                script = ucd::LATIN
+            }
+        } else {
+            let properties: u32 = ucd::properties(c)
+            script = ucd::script(properties)
+            if script == ucd::INHERITED {
+                script = ucd::COMMON
+            }
+        }
+        let bracket: Side = bracket_side(c)
+        if bracket == Side.Opens {
+            brackets->push(OpenBracket{ code: c, script: ucd::UNKNOWN })
+        } else if bracket == Side.Closes {
+            let open: u32 = ucd::mirror(c)
+            for k in (0..<brackets.len()).reversed() {
+                if brackets[k].code == open {
+                    if brackets[k].script != ucd::UNKNOWN {
+                        script = brackets[k].script
+                    }
+                    brackets->keep_first(k + 1)
+                    break
+                }
+            }
+        }
+        let other_script: bool = (
+            script != ucd::COMMON && piece.script != ucd::COMMON && script != piece.script
+        )
+        if i > piece.start && (other_script || emoji != piece.emoji) {
+            piece.end = i
+            for b in mut brackets {
+                if b.script == ucd::UNKNOWN && b.code != c {
+                    b.script = piece.script
+                }
+            }
+            pieces->push(piece)
+            piece = Piece{ start: i, end: i, script: script, emoji: emoji }
+        } else {
+            piece.emoji = emoji
+            if script != ucd::COMMON {
+                piece.script = script
+            }
+        }
+        i += d.encoded_length
+    }
+    if i > piece.start {
+        piece.end = i
+        pieces->push(piece)
+    }
+    return pieces
+}
+
+// Where the emoji that starts at `at` with `c` ends, or `at` when this is text: the sequences of
+// Unicode's emoji data as Blink's `EmojiPresentationScanner` knows them.
+fn end_of_emoji(text: String, at: usize, c: u32) usize {
+    if c < 0x80 {
+        let next: usize = at + 1
+        // Digits, # and * are emoji only when asked for, mostly as keys.
+        if next >= text.len() || text.bytes()[next] < 0x80 {
+            return at
+        }
+    }
+    let properties: u32 = ucd::properties(c)
+    let first: usize = at + utf8_length(c)
+    let next: u32 = char_after(text, first)
+    if ucd::is_regional_indicator(properties) {
+        if ucd::is_regional_indicator(ucd::properties(next)) {
+            return first + 4
+        }
+        return at
+    }
+    if !is_emoji_base(c) || next == 0xFE0E {
+        return at
+    }
+    var end: usize = end_of_element(text, at, c)
+    if c < 0x80 && next == 0xFE0F && char_after(text, end) == 0x20E3 {
+        return end + 3
+    }
+    if next == 0x20E0 {
+        return first + 3
+    }
+    if c == 0x1F3F4 {
+        // A black flag, and the letters of a region.
+        var tag: usize = first
+        for char_after(text, tag) >= 0xE0030 && char_after(text, tag) <= 0xE007A {
+            tag += 4
+        }
+        if tag > first && char_after(text, tag) == 0xE007F {
+            return tag + 4
+        }
+    }
+    for char_after(text, end) == 0x200D {
+        let joined: u32 = char_after(text, end + 3)
+        if !is_emoji_base(joined) {
+            break
+        }
+        end = end_of_element(text, end + 3, joined)
+    }
+    if (
+        end > first
+        || ucd::is_emoji_presentation(properties)
+        || ucd::is_emoji_modifier_base(properties)
+    ) {
+        return end
+    }
+    return at
+}
+
+// Whether an emoji sequence can start with a character.
+fn is_emoji_base(c: u32) bool {
+    let properties: u32 = ucd::properties(c)
+    return (
+        ucd::is_emoji(properties)
+        && !ucd::is_emoji_modifier(properties)
+        && !ucd::is_regional_indicator(properties)
+    )
+}
+
+// The end of one emoji of a sequence, with the skin tone or the selector after it.
+fn end_of_element(text: String, at: usize, c: u32) usize {
+    let end: usize = at + utf8_length(c)
+    let next: u32 = char_after(text, end)
+    if next == 0xFE0F {
+        return end + 3
+    }
+    if (
+        ucd::is_emoji_modifier_base(ucd::properties(c))
+        && ucd::is_emoji_modifier(ucd::properties(next))
+    ) {
+        return end + 4
+    }
+    return end
+}
+
+fn utf8_length(c: u32) usize {
+    if c < 0x80 {
+        return 1
+    }
+    if c < 0x800 {
+        return 2
+    }
+    if c < 0x10000 {
+        return 3
+    }
+    return 4
+}
+
+enum Side implements std::Equality {
+    Neither,
+    Opens,
+    Closes,
+}
+
+// Whether a character opens or closes a pair of brackets.
+fn bracket_side(c: u32) Side {
+    match c {
+        0x28, 0x5B, 0x7B => return Side.Opens
+        0x29, 0x5D, 0x7D => return Side.Closes
+        _ => {}
+    }
+    if c < 0xF3A || ucd::mirror(c) == c {
+        return Side.Neither
+    }
+    let kind: unicode::Category = unicode::category(c)
+    if kind == unicode::Category.OpenPunctuation {
+        return Side.Opens
+    }
+    if kind == unicode::Category.ClosePunctuation {
+        return Side.Closes
+    }
+    return Side.Neither
+}
+
+fn char_after(text: String, at: usize) u32 {
+    let d: ?utf8::Decoded = utf8::get(text, at)
+    if d == null {
+        return 0
+    }
+    return d.code_point
+}
+
+// The OpenType language system of a BCP 47 tag, for the languages whose fonts differ.
+fn language_tag(language: String) u32 {
+    if language.len() < 2 {
+        return 0
+    }
+    match language[..<2] {
+        "tr" => return 0x54524B20
+        "az" => return 0x415A4520
+        "ro" => return 0x524F4D20
+        "mo" => return 0x4D4F4C20
+        "sr" => return 0x53524220
+        "mk" => return 0x4D4B4420
+        "bg" => return 0x42475220
+        "nl" => return 0x4E4C4420
+        "ca" => return 0x43415420
+        "pl" => return 0x504C4B20
+        "ja" => return 0x4A414E20
+        "ko" => return 0x4B4F5220
+        "ur" => return 0x55524420
+        "fa" => return 0x46415220
+        "ar" => return 0x41524120
+        "hi" => return 0x48494E20
+        "mr" => return 0x4D415220
+        "en" => return 0x454E4720
+        "de" => return 0x44455520
+        "fr" => return 0x46524120
+        "es" => return 0x45535020
+        "pt" => return 0x50544720
+        _ => return 0
+    }
+}
+
+fn (f: mut FontSystem)->shape_pieces(set: FontSet, size: f32, text: String, options: TextOptions) {
+    let first: usize = f.cache.runs.len()
+    let pieces: List<Piece>
+    if options.latin {
+        pieces = List<Piece>.from([
+            Piece{ start: 0, end: text.len(), script: ucd::LATIN, emoji: false },
+        ])
+    } else {
+        pieces = split_scripts(text)
+    }
+    for p in pieces {
+        f->shape_piece(set, size, text, options, p)
+    }
+    // Right to left, what comes first in the text stands last on the line.
+    if options.rtl {
+        f.cache.runs[first..]->sort_by(fn(a: CachedRun, b: CachedRun) bool {
+            return a.start > b.start
+        })
+    } else {
+        f.cache.runs[first..]->sort_by(fn(a: CachedRun, b: CachedRun) bool {
+            return a.start < b.start
+        })
+    }
+}
+
+struct Gap {
+    start: usize,
+    end: usize,
+}
+
+// Shapes a piece with the fonts of the set in turn, each filling the gaps the ones before it left,
+// then with the fonts of the system. What no font has shows as the first font's missing glyph.
+fn (f: mut FontSystem)->shape_piece(
+    set: FontSet,
+    size: f32,
+    text: String,
+    options: TextOptions,
+    piece: Piece,
+) {
+    var gaps = List<Gap>.from([Gap{ start: piece.start, end: piece.end }])
+    let chosen: usize = f.sets[usize(set)].fonts.len()
+    var tried = List<u32>.new()
+    for i in 0..<chosen {
+        if gaps.len() == 0 {
+            return
+        }
+        let font: u32 = f.sets[usize(set)].fonts[i].font
+        if font >= PENDING_FACE {
+            let ranges: List<u32> = f.sets[usize(set)].fonts[i].ranges.clone()
+            f->want(font - PENDING_FACE, ranges, text, gaps)
+            continue
+        }
+        if f.sets[usize(set)].fonts[i].ranges.len() == 0 {
+            f->fill_gaps(font, set, size, text, options, piece.script, mut gaps, false)
+        } else {
+            f->fill_ranged(i, set, size, text, options, piece.script, mut gaps)
+        }
+    }
+    if piece.emoji && gaps.len() > 0 {
+        let emoji: ?u32 = f->emoji_font(set)
+        if emoji != null {
+            f->fill_gaps(emoji, set, size, text, options, piece.script, mut gaps, false)
+        }
+    }
+    // One font of the system after another, for the first character still missing that one was not
+    // yet tried for.
+    for _ in 0..<32 {
+        let font: ?u32 = f->next_fallback(set, text, gaps, tried)
+        if font == null {
+            break
+        }
+        tried->push(font)
+        f->fill_gaps(font, set, size, text, options, piece.script, mut gaps, false)
+    }
+    if gaps.len() > 0 {
+        let last: u32 = f.sets[usize(set)].primary
+        f->fill_gaps(last, set, size, text, options, piece.script, mut gaps, true)
+    }
+}
+
+// Notes a pending face when one of the characters it is for is missing.
+fn (f: mut FontSystem)->want(number: u32, ranges: []u32, text: String, gaps: []Gap) {
+    if f.wanted.contains(number) {
+        return
+    }
+    for g in gaps {
+        var i: usize = g.start
+        for i < g.end {
+            let d: ?utf8::Decoded = utf8::get(text, i)
+            if d == null {
+                break
+            }
+            if in_ranges(ranges, d.code_point) {
+                f.wanted->push(number)
+                return
+            }
+            i += d.encoded_length
+        }
+    }
+}
+
+fn (f: mut FontSystem)->emoji_font(set: FontSet) ?u32 {
+    let ids: ?List<u32> = f.families.get("noto color emoji")
+    if ids == null {
+        return null
+    }
+    let face: u32 = ids[0]
+    return f->fallback_face(face, f.sets[usize(set)].weight, f.sets[usize(set)].italic)
+}
+
+fn (f: mut FontSystem)->next_fallback(set: FontSet, text: String, gaps: []Gap, tried: []u32) ?u32 {
+    for g in gaps {
+        var i: usize = g.start
+        for i < g.end {
+            let d: ?utf8::Decoded = utf8::get(text, i)
+            if d == null {
+                break
+            }
+            i += d.encoded_length
+            if ucd::is_ignorable(ucd::properties(d.code_point)) {
+                continue
+            }
+            let font: ?u32 = f->fallback_font(set, d.code_point)
+            if font != null && !tried.contains(font) {
+                return font
+            }
+        }
+    }
+    return null
+}
+
+// Like `fill_gaps` for a font with a `unicode-range`: only the characters in it.
+fn (f: mut FontSystem)->fill_ranged(
+    index: usize,
+    set: FontSet,
+    size: f32,
+    text: String,
+    options: TextOptions,
+    script: u32,
+    gaps: mut List<Gap>,
+) {
+    let font: u32 = f.sets[usize(set)].fonts[index].font
+    var left = List<Gap>.new()
+    var covered = List<Gap>.new()
+    for g in gaps {
+        var start: usize = g.start
+        var inside: bool = false
+        var i: usize = g.start
+        for i < g.end {
+            let d: ?utf8::Decoded = utf8::get(text, i)
+            if d == null {
+                break
+            }
+            let here: bool = in_ranges(f.sets[usize(set)].fonts[index].ranges, d.code_point)
+            if here != inside {
+                if i > start {
+                    if inside {
+                        covered->push(Gap{ start: start, end: i })
+                    } else {
+                        left->push(Gap{ start: start, end: i })
+                    }
+                }
+                start = i
+                inside = here
+            }
+            i += d.encoded_length
+        }
+        if inside {
+            covered->push(Gap{ start: start, end: g.end })
+        } else {
+            left->push(Gap{ start: start, end: g.end })
+        }
+    }
+    f->fill_gaps(font, set, size, text, options, script, mut covered, false)
+    left->append(own covered)
+    left->sort_by(fn(a: Gap, b: Gap) bool {
+        return a.start < b.start
+    })
+    gaps.* = own left
+}
+
+// Shapes each gap with a font and keeps what it has glyphs for; `gaps` becomes what it lacks. With
+// `last`, missing glyphs stay.
+fn (f: mut FontSystem)->fill_gaps(
+    font_id: u32,
+    set: FontSet,
+    size: f32,
+    text: String,
+    options: TextOptions,
+    script: u32,
+    gaps: mut List<Gap>,
+    last: bool,
+) {
+    var left = List<Gap>.new()
+    var spaced: TextOptions = options
+    if ucd::is_cursive(script) {
+        spaced.letter_spacing = 0.0
+    }
+    let language: u32 = language_tag(f.sets[usize(set)].language)
+    let caps: Capitals = f->missing_capitals(font_id, language, script, options)
+    for g in gaps {
+        if caps == Capitals.Own {
+            f->shape_gap(font_id, language, size, text, options, script, g, false)
+            f->keep_glyphs(font_id, size, text, spaced, g, last, mut left)
+            continue
+        }
+        // Blink's sizes for them are whole.
+        let small: f32 = math::floor(size * 0.7 + 0.5)
+        var start: usize = g.start
+        for start < g.end {
+            let part: Gap = part_of_one_case(text, Gap{ start: start, end: g.end })
+            let lower: bool = has_capital(text, start)
+            let used: f32
+            if lower || caps == Capitals.AllSmall {
+                used = small
+            } else {
+                used = size
+            }
+            f->shape_gap(font_id, language, used, text, options, script, part, lower)
+            f->keep_glyphs(font_id, used, text, spaced, part, last, mut left)
+            start = part.end
+        }
+    }
+    gaps.* = own left
+}
+
+// How `font-variant-caps` is made for a font: by itself, or from its ordinary capitals.
+enum Capitals implements std::Equality {
+    Own,
+    // Small letters become smaller capitals.
+    Small,
+    // Everything becomes smaller.
+    AllSmall,
+}
+
+const SMALL_CAPITALS: u32 = 0x736D6370
+const CAPITALS_TO_SMALL: u32 = 0x63327363
+
+// What the font lacks of the small capitals the text asks for.
+fn (f: mut FontSystem)->missing_capitals(
+    font_id: u32,
+    language: u32,
+    script: u32,
+    options: TextOptions,
+) Capitals {
+    if options.features == 0 {
+        return Capitals.Own
+    }
+    var small: bool = false
+    var all: bool = false
+    for a in f.feature_sets[usize(options.features)] {
+        if a.tag == SMALL_CAPITALS {
+            small = a.value != 0
+        } else if a.tag == CAPITALS_TO_SMALL {
+            all = a.value != 0
+        }
+    }
+    if !small {
+        return Capitals.Own
+    }
+    let layout: usize = f->font_layout(font_id)
+    let bytes: []u8 = f.faces[usize(f.fonts[usize(font_id)].face)].face.bytes()
+    let has_small: bool = f.layouts[layout].has_substitution(
+        bytes,
+        script,
+        language,
+        SMALL_CAPITALS,
+    )
+    if (
+        has_small
+        && (!all || f.layouts[layout].has_substitution(bytes, script, language, CAPITALS_TO_SMALL))
+    ) {
+        return Capitals.Own
+    }
+    if all {
+        return Capitals.AllSmall
+    }
+    return Capitals.Small
+}
+
+// The tables of a font for shaping, read when it is first used.
+fn (f: mut FontSystem)->font_layout(font_id: u32) usize {
+    let id: usize = usize(font_id)
+    if f.font_layouts[id] == 0 {
+        let font: Font = f.fonts[id]
+        let coords: []f32 = f.places[usize(font.variation)]
+        f.layouts->push(shape::FaceLayout.open(f.faces[usize(font.face)].face, coords))
+        f.font_layouts[id] = u32(f.layouts.len())
+    }
+    return usize(f.font_layouts[id]) - 1
+}
+
+// The capitals of the character at `at`; empty when it is no small letter.
+fn capitals_at(text: String, at: usize, length: usize) String {
+    let one: String = text[at..<(at + length)]
+    let out: String = unicode::upper(one)
+    if out == one {
+        return ""
+    }
+    return out
+}
+
+fn has_capital(text: String, at: usize) bool {
+    let b: u8 = text.bytes()[at]
+    if b < 0x80 {
+        return b >= 0x61 && b <= 0x7A
+    }
+    let d: ?utf8::Decoded = utf8::get(text, at)
+    return d != null && capitals_at(text, at, d.encoded_length).len() > 0
+}
+
+// The stretch from the start of `gap` whose characters all are small letters, or all are not. Marks
+// go with their letter.
+fn part_of_one_case(text: String, gap: Gap) Gap {
+    let lower: bool = has_capital(text, gap.start)
+    var i: usize = gap.start
+    for i < gap.end {
+        let d: ?utf8::Decoded = utf8::get(text, i)
+        if d == null {
+            break
+        }
+        let mark: bool = d.code_point >= 0x300 && ucd::is_mark(ucd::properties(d.code_point))
+        if i > gap.start && !mark && has_capital(text, i) != lower {
+            break
+        }
+        i += d.encoded_length
+    }
+    return Gap{ start: gap.start, end: math::max(i, gap.start + 1) }
+}
+
+// The features a run is shaped with. Letter spacing turns optional ligatures off, as Blink does.
+const SPACED_OFF: [3]shape::Feature = [
+    shape::Feature{ tag: 0x6C696761, value: 0 },
+    shape::Feature{ tag: 0x636C6967, value: 0 },
+    shape::Feature{ tag: 0x63616C74, value: 0 },
+]
+
+// Leaves the glyphs of a stretch of text in `f.buffer`, in the text's order.
+fn (f: mut FontSystem)->shape_gap(
+    font_id: u32,
+    language: u32,
+    css_size: f32,
+    text: String,
+    options: TextOptions,
+    script: u32,
+    gap: Gap,
+    // Its letters are shown as capitals.
+    raised: bool,
+) {
+    let layout_id: usize = f->font_layout(font_id)
+    let font: Font = f.fonts[usize(font_id)]
+    let size: f32 = f.drawn_size(font_id, css_size)
+    let entry: mut FaceEntry = mut f.faces[usize(font.face)]
+    let coords: []f32 = f.places[usize(font.variation)]
+    let by_unicode: bool = (
+        options.upright && !f.layouts[layout_id].has_upright_forms(entry.face.bytes())
+    )
+    f.buffer->clear(options.rtl, options.upright)
+    var i: usize = gap.start
+    for i < gap.end {
+        let b: u8 = text[i]
+        if b < 0x80 {
+            var shown: u32 = shown_char(u32(b))
+            if raised && shown >= 0x61 && shown <= 0x7A {
+                shown -= 0x20
+            }
+            f.buffer->add(shown, u32(i))
+            i += 1
+            continue
+        }
+        let d: ?utf8::Decoded = utf8::get(text, i)
+        if d == null {
+            break
+        }
+        if raised {
+            let capitals: String = capitals_at(text, i, d.encoded_length)
+            if capitals.len() > 0 {
+                var k: usize = 0
+                for let up = utf8::get(capitals, k) {
+                    f.buffer->add(up.code_point, u32(i))
+                    k += up.encoded_length
+                }
+                i += d.encoded_length
+                continue
+            }
+        }
+        var c: u32 = shown_char(d.code_point)
+        if options.rtl {
+            let mirrored: u32 = ucd::mirror(c)
+            if mirrored != c && entry.face->glyph(mirrored) != 0 {
+                c = mirrored
+            }
+        }
+        if by_unicode {
+            let form: u32 = upright_form(c)
+            if form != c && entry.face->glyph(form) != 0 {
+                c = form
+            }
+        }
+        f.buffer->add(c, u32(i))
+        i += d.encoded_length
+    }
+    f.buffer->map_glyphs(mut entry.face)
+    let layout: mut shape::FaceLayout = mut f.layouts[layout_id]
+    let bytes: []u8 = entry.face.bytes()
+    var asked: List<shape::Feature> = f.feature_sets[usize(options.features)].clone()
+    var feature_set: u32 = options.features * 2
+    if options.letter_spacing != 0.0 {
+        feature_set += 1
+        for off in SPACED_OFF {
+            var named: bool = false
+            for a in asked {
+                if a.tag == off.tag {
+                    named = true
+                }
+            }
+            if !named {
+                asked->push(off)
+            }
+        }
+    }
+    let plan: usize = layout->plan(
+        bytes,
+        script,
+        language,
+        options.rtl,
+        options.upright,
+        feature_set,
+        asked,
+    )
+    layout->substitute_all(bytes, mut f.buffer, plan)
+    if options.upright {
+        f->place_upright(font_id, css_size, plan)
+        return
+    }
+    let fixed: i64 = i64(size * 65536.0)
+    let fitted: bool = f.fitters->measures(font, entry.face, coords, size)
+    for info in f.buffer.info {
+        var advance: i32 = 0
+        if fitted {
+            let key = AdvanceKey{ font: font_id, glyph: info.glyph, size: f32.to_bits(size) }
+            advance = f.fitters->advance(key, font, mut entry.face, coords, size)
+        } else {
+            advance = advance_of(entry.face, coords, font.style, size, info.glyph)
+        }
+        if info.is_other_space() {
+            let part: ?i64 = info.space_width(fixed)
+            if part != null {
+                advance = i32(part)
+            } else if info.code == 0x202F {
+                advance /= 2
+            } else {
+                // As wide as a digit, or as a full stop.
+                let like: u32
+                if info.code == 0x2007 {
+                    like = entry.face->glyph(0x30)
+                } else if info.code == 0x2008 {
+                    like = entry.face->glyph(0x2E)
+                } else {
+                    like = 0
+                }
+                if like != 0 {
+                    advance = advance_of(entry.face, coords, font.style, size, like)
+                }
+            }
+        }
+        f.buffer.pos->push(shape::Position.at_advance(advance))
+    }
+    layout->position_all(entry.face.bytes(), mut f.buffer, plan, fixed, entry.face.metrics.units)
+    if !font.style.subpixel {
+        for p in mut f.buffer.pos {
+            p.advance = whole_px(p.advance)
+            p.x = whole_px(p.x)
+            p.y = whole_px(p.y)
+        }
+    }
+}
+
+// Places the glyphs of a stretch that stands upright in a vertical line. Each hangs from an origin
+// of its own above it, and that of the line lies in the middle of the font.
+fn (f: mut FontSystem)->place_upright(font_id: u32, css_size: f32, plan: usize) {
+    let font: Font = f.fonts[usize(font_id)]
+    let size: f32 = f.drawn_size(font_id, css_size)
+    let m: Metrics = f->font_metrics(font_id, css_size)
+    let middle: f32 = m.ascent - (m.ascent + m.descent) / 2.0
+    var hangs = List<raster::Point>.new()
+    for i in 0..<f.buffer.info.len() {
+        let glyph: u32 = f.buffer.info[i].glyph
+        hangs->push(f->hang_of(font_id, glyph, size, m.ascent))
+    }
+    let layout_id: usize = f->font_layout(font_id)
+    let entry: FaceEntry = f.faces[usize(font.face)]
+    let part: f32 = size / f32(entry.face.metrics.em)
+    let fixed: i64 = i64(size * 65536.0)
+    for i, info in f.buffer.info {
+        let stated: ?u32 = entry.face.down_advance(info.glyph)
+        var advance: i32 = in_fixed(m.ascent + m.descent)
+        if stated != null {
+            advance = in_fixed(f32(stated) * part)
+        }
+        if info.is_other_space() {
+            advance = i32(info.space_width(fixed) ?? i64(advance))
+        }
+        var at: shape::Position = shape::Position.at_advance(advance)
+        at.x = -in_fixed(hangs[i].x)
+        at.y = -in_fixed(hangs[i].y)
+        // Half a px goes to the left and up: the origin is rounded, not what leads there.
+        if !font.style.subpixel {
+            at.x = -whole_px(-at.x)
+            at.y = -whole_px(-at.y)
+        }
+        f.buffer.pos->push(at)
+    }
+    f.layouts[layout_id]->position_all(
+        entry.face.bytes(),
+        mut f.buffer,
+        plan,
+        fixed,
+        entry.face.metrics.units,
+    )
+    for p in mut f.buffer.pos {
+        if !font.style.subpixel {
+            p.advance = whole_px(p.advance)
+        }
+        p.x += in_fixed(middle)
+    }
+}
+
+// Where a glyph hangs from in a vertical line: how far right of its usual origin, and above it.
+fn (f: mut FontSystem)->hang_of(font_id: u32, glyph: u32, size: f32, ascent: f32) raster::Point {
+    let face: usize = usize(f.fonts[usize(font_id)].face)
+    let part: f32 = size / f32(f.faces[face].face.metrics.em)
+    let x: f32 = f32(f.faces[face].face.stated_width(glyph)) * part / 2.0
+    let stated: ?i32 = f.faces[face].face.stated_origin(glyph)
+    if stated != null {
+        return raster::Point{ x: x, y: f32(stated) * part }
+    }
+    let room: ?i32 = f.faces[face].face.top_bearing(glyph)
+    if room != null {
+        return raster::Point{ x: x, y: f32(room) * part - f->glyph_box(font_id, glyph, size).top }
+    }
+    return raster::Point{ x: x, y: ascent }
+}
+
+// Unicode's characters for punctuation as it stands in vertical lines, which HarfBuzz takes where a
+// font has no forms of its own for that.
+fn upright_form(c: u32) u32 {
+    match c {
+        0x2013 => return 0xFE32
+        0x2014 => return 0xFE31
+        0x2025 => return 0xFE30
+        0x2026 => return 0xFE19
+        0x3001 => return 0xFE11
+        0x3002 => return 0xFE12
+        0x3008 => return 0xFE3F
+        0x3009 => return 0xFE40
+        0x300A => return 0xFE3D
+        0x300B => return 0xFE3E
+        0x300C => return 0xFE41
+        0x300D => return 0xFE42
+        0x300E => return 0xFE43
+        0x300F => return 0xFE44
+        0x3010 => return 0xFE3B
+        0x3011 => return 0xFE3C
+        0x3014 => return 0xFE39
+        0x3015 => return 0xFE3A
+        0x3016 => return 0xFE17
+        0x3017 => return 0xFE18
+        0xFE4F => return 0xFE34
+        0xFF01 => return 0xFE15
+        0xFF08 => return 0xFE35
+        0xFF09 => return 0xFE36
+        0xFF0C => return 0xFE10
+        0xFF1A => return 0xFE13
+        0xFF1B => return 0xFE14
+        0xFF1F => return 0xFE16
+        0xFF3B => return 0xFE47
+        0xFF3D => return 0xFE48
+        0xFF3F => return 0xFE33
+        0xFF5B => return 0xFE37
+        0xFF5D => return 0xFE38
+        _ => return c
+    }
+}
+
+// Px in 16.16, cut off.
+fn in_fixed(px: f32) i32 {
+    return i32(math::clamp(px, -32767.0, 32767.0) * 65536.0)
+}
+
+// A distance in 16.16 px rounded to whole px, halves up, as Blink rounds for fonts drawn on whole
+// px.
+fn whole_px(x: i32) i32 {
+    return ((x >> 16) + ((x & 0x8000) >> 15)) << 16
+}
+
+// Control characters show as nothing, tabs and line ends as spaces.
+fn shown_char(c: u32) u32 {
+    if c >= 0x20 && (c < 0x7F || c >= 0xA0) {
+        return c
+    }
+    if c == 9 || c == 10 || c == 13 {
+        return 0x20
+    }
+    return 0x200B
+}
+
+// Copies the shaped glyphs of whole clusters the font has to the cache, as runs, and lists the
+// others in `left`.
+fn (f: mut FontSystem)->keep_glyphs(
+    font_id: u32,
+    size: f32,
+    text: String,
+    options: TextOptions,
+    gap: Gap,
+    last: bool,
+    left: mut List<Gap>,
+) {
+    let count: usize = f.buffer.info.len()
+    let pictures: bool = f.faces[usize(f.fonts[usize(font_id)].face)].face.only_bitmaps
+    var i: usize = 0
+    var run_start: usize = 0
+    var missing: bool = false
+    var run_text: usize = gap.start
+    for i < count {
+        // One cluster.
+        let cluster: u32 = f.buffer.info[i].cluster
+        var end: usize = i
+        var lacks: bool = false
+        for end < count && f.buffer.info[end].cluster == cluster {
+            let info: shape::Info = f.buffer.info[end]
+            if info.glyph == 0 && !info.is_ignorable() {
+                lacks = true
+            }
+            // A character that asks for its emoji form isn't for a font without pictures.
+            if info.code == 0xFE0F && !pictures {
+                lacks = true
+            }
+            end += 1
+        }
+        if last {
+            lacks = false
+        }
+        if i == 0 {
+            missing = lacks
+        } else if lacks != missing {
+            f->close_run(
+                font_id,
+                size,
+                options,
+                run_start,
+                i,
+                run_text,
+                usize(cluster),
+                missing,
+                text,
+                mut left,
+            )
+            run_start = i
+            run_text = usize(cluster)
+            missing = lacks
+        }
+        i = end
+    }
+    if count > 0 {
+        f->close_run(
+            font_id,
+            size,
+            options,
+            run_start,
+            count,
+            run_text,
+            gap.end,
+            missing,
+            text,
+            mut left,
+        )
+    }
+}
+
+fn (f: mut FontSystem)->close_run(
+    font_id: u32,
+    size: f32,
+    options: TextOptions,
+    from: usize,
+    to: usize,
+    text_from: usize,
+    text_to: usize,
+    missing: bool,
+    text: String,
+    left: mut List<Gap>,
+) {
+    if missing {
+        left->push(Gap{ start: text_from, end: text_to })
+        return
+    }
+    let glyphs_at: usize = f.cache.glyphs.len()
+    var sum: i64 = 0
+    for k in 0..<(to - from) {
+        let i: usize = from + k
+        let info: shape::Info = f.buffer.info[i]
+        let pos: shape::Position = f.buffer.pos[i]
+        let spacing: i64
+        let ends_cluster: bool = i + 1 >= to || f.buffer.info[i + 1].cluster != info.cluster
+        if ends_cluster && (options.letter_spacing != 0.0 || options.word_spacing != 0.0) {
+            spacing = spacing_after(text, usize(info.cluster), options)
+        } else {
+            spacing = 0
+        }
+        let advance: i64 = i64(pos.advance) + spacing
+        sum += advance
+        f.cache.glyphs->push(
+            Glyph{
+                id: info.glyph,
+                cluster: info.cluster,
+                advance: f32(advance) / 65536.0,
+                x: f32(pos.x) / 65536.0,
+                y: -f32(pos.y) / 65536.0,
+                safe_to_break: !info.unsafe_to_break(),
+            },
+        )
+    }
+    if options.rtl {
+        f.cache.glyphs[glyphs_at..]->reverse()
+    }
+    f.cache.runs->push(
+        CachedRun{
+            font: font_id,
+            size: size,
+            start: u32(text_from),
+            end: u32(text_to),
+            rtl: options.rtl,
+            advance: f32(sum) / 65536.0,
+            glyphs_at: u32(glyphs_at),
+            glyph_count: u32(to - from),
+        },
+    )
+}
+
+fn spacing_after(text: String, at: usize, options: TextOptions) i64 {
+    let c: u32 = char_after(text, at)
+    if c == 0x200B || c == 0xAD || c == 0x200C || c == 0x200D || c == 0xFEFF || c == 0x2060 {
+        return 0
+    }
+    // Blink keeps spacing in 1/65536 px, cut off.
+    var spacing: i64 = i64(options.letter_spacing * 65536.0)
+    if c == 0x20 || c == 0xA0 || c == 9 || c == 10 {
+        spacing += i64(options.word_spacing * 65536.0)
+    }
+    return spacing
+}

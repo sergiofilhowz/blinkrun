@@ -1,0 +1,207 @@
+// Node's `zlib` over whole buffers. Unpacking is `net`'s; packing to DEFLATE is here. Brotli and
+// Zstandard are only packed in form: their blocks hold the bytes as they are, which every reader
+// takes. Nothing a test does depends on their size.
+
+import net::brotli
+import net::inflate
+import net::zstd
+import std
+
+pub enum ZipError implements std::Error, std::Equality {
+    // Not what it should be: Z_DATA_ERROR.
+    BadHeader,
+    BadData,
+    // It ends too soon: Z_BUF_ERROR.
+    Truncated,
+}
+
+fn crc_table() [256]u32 {
+    var out: [256]u32 = [256]u32.filled(0)
+    for i in 0..<256 {
+        var c: u32 = u32(i)
+        for _ in 0..<8 {
+            if (c & 1) == 1 {
+                c = (c >> 1) ^ 0xEDB8_8320
+            } else {
+                c = c >> 1
+            }
+        }
+        out[i] = c
+    }
+    return out
+}
+
+// Goes on from `value`, the sum of what came before, 0 at first.
+pub fn crc32(data: []u8, value: u32) u32 {
+    let table: [256]u32 = crc_table()
+    var c: u32 = value ^ 0xFFFF_FFFF
+    for b in data {
+        c = table[usize((c ^ u32(b)) & 0xFF)] ^ (c >> 8)
+    }
+    return c ^ 0xFFFF_FFFF
+}
+
+fn adler32(data: []u8) u32 {
+    var a: u32 = 1
+    var b: u32 = 0
+    var held: u32 = 0
+    for x in data {
+        a += u32(x)
+        b += a
+        held += 1
+        // As many as can be summed before 32 bits overflow.
+        if held == 5552 {
+            a = a % 65521
+            b = b % 65521
+            held = 0
+        }
+    }
+    return ((b % 65521) << 16) | (a % 65521)
+}
+
+fn put_little(out: mut List<u8>, value: u32) {
+    for i in 0..<4 {
+        out->push(u8((value >> (u32(i) * 8)) & 0xFF))
+    }
+}
+
+pub fn gzip(data: []u8, level: u32) List<u8> {
+    var out = List<u8>.new()
+    // Deflate, no name, no time; the hint on the level; from Unix.
+    out->append([0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 3])
+    if level == 9 {
+        out[8] = 2
+    } else if level == 1 {
+        out[8] = 4
+    }
+    out->append(deflate(data, level))
+    put_little(mut out, crc32(data, 0))
+    put_little(mut out, u32(data.len() & 0xFFFF_FFFF))
+    return out
+}
+
+pub fn zlib(data: []u8, level: u32) List<u8> {
+    var out = List<u8>.new()
+    out->push(0x78)
+    if level <= 1 {
+        out->push(0x01)
+    } else if level < 6 {
+        out->push(0x5e)
+    } else if level == 6 {
+        out->push(0x9c)
+    } else {
+        out->push(0xda)
+    }
+    out->append(deflate(data, level))
+    let sum: u32 = adler32(data)
+    for i in 0..<4 {
+        out->push(u8((sum >> (24 - u32(i) * 8)) & 0xFF))
+    }
+    return out
+}
+
+fn unpack(data: []u8, wrapper: inflate::Wrapper, whole: bool) List<u8>!ZipError {
+    var z = inflate::Inflater.new(wrapper)
+    var out = List<u8>.new()
+    let done: !inflate::InflateError = z->push(data, mut out)
+    if done.error != null {
+        return ZipError.BadData
+    }
+    if whole && !z.is_done() {
+        return ZipError.Truncated
+    }
+    return out
+}
+
+fn starts_gzip(data: []u8) bool {
+    return data.len() >= 2 && data[0] == 0x1f && data[1] == 0x8b
+}
+
+// `whole` false: what is there of a stream that was cut is given.
+pub fn gunzip(data: []u8, whole: bool) List<u8>!ZipError {
+    if data.len() >= 2 && !starts_gzip(data) {
+        return ZipError.BadHeader
+    }
+    return try unpack(data, inflate::Wrapper.Gzip, whole)
+}
+
+pub fn inflate_zlib(data: []u8, whole: bool) List<u8>!ZipError {
+    if data.len() >= 2 && ((data[0] & 15) != 8 || (u32(data[0]) * 256 + u32(data[1])) % 31 != 0) {
+        return ZipError.BadHeader
+    }
+    return try unpack(data, inflate::Wrapper.Deflate, whole)
+}
+
+pub fn inflate_raw(data: []u8, whole: bool) List<u8>!ZipError {
+    return try unpack(data, inflate::Wrapper.Raw, whole)
+}
+
+pub fn unzip(data: []u8, whole: bool) List<u8>!ZipError {
+    if starts_gzip(data) {
+        return try gunzip(data, whole)
+    }
+    return try inflate_zlib(data, whole)
+}
+
+pub fn brotli_pack(data: []u8) List<u8> {
+    var out = List<u8>.new()
+    // A window of 22 bits: 1, then 5 in three bits. The first header shares its byte.
+    var head: u32 = 0b1011
+    var width: u32 = 4
+    var at: usize = 0
+    for at < data.len() {
+        let n: usize = if_less(data.len() - at, 65536)
+        // Not the last; four nibbles of length; the bytes as they are.
+        let header: u32 = head | (u32(n - 1) << (width + 3)) | (1 << (width + 19))
+        for i in 0..<3 {
+            out->push(u8((header >> (u32(i) * 8)) & 0xFF))
+        }
+        out->append(data[at..<(at + n)].clone())
+        at += n
+        head = 0
+        width = 0
+    }
+    // The last, and empty.
+    out->push(u8(head | (0b11 << width)))
+    return out
+}
+
+pub fn brotli_unpack(data: []u8) List<u8>!ZipError {
+    let out: ?List<u8> = brotli::unpack(data)
+    if out == null {
+        return ZipError.BadData
+    }
+    return out
+}
+
+pub fn zstd_pack(data: []u8) List<u8> {
+    var out = List<u8>.new()
+    put_little(mut out, 0xFD2F_B528)
+    // One segment, its size in four bytes.
+    out->push(0xA0)
+    put_little(mut out, u32(data.len()))
+    var at: usize = 0
+    for {
+        let n: usize = if_less(data.len() - at, 131072)
+        var header: u32 = u32(n) << 3
+        if at + n == data.len() {
+            header = header | 1
+        }
+        for i in 0..<3 {
+            out->push(u8((header >> (u32(i) * 8)) & 0xFF))
+        }
+        out->append(data[at..<(at + n)].clone())
+        at += n
+        if at == data.len() {
+            return out
+        }
+    }
+}
+
+pub fn zstd_unpack(data: []u8) List<u8>!ZipError {
+    let out: ?List<u8> = zstd::unpack(data)
+    if out == null {
+        return ZipError.BadData
+    }
+    return out
+}

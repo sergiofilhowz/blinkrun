@@ -1,0 +1,9 @@
+import std::testing
+
+test "the strongest hash counts" {
+    let good: String = "sha256-Iw2DWNyOiJC0xY3utikS7i8gNXrpKlzIYbmOaP4xrLU="
+    testing::expect(matches(good, "body".bytes()) && !matches(good, "bodY".bytes()))
+    testing::expect(matches("sha256-x ${good}?opt", "body".bytes()))
+    testing::expect(!matches("${good} sha512-x", "body".bytes()))
+    testing::expect(matches("", "x".bytes()) && matches("md5-x", "x".bytes()))
+}

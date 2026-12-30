@@ -1,0 +1,450 @@
+// What V8 prints of the source in "o.x is not a function" and its relatives. When such an error is
+// made the file is parsed once more and the place looked up: errors are rare, and compiled code
+// needs no texts for them.
+
+import std
+
+// What the error is about.
+pub enum Complaint implements std::Equality {
+    // A call of what can't be called.
+    Call,
+    // The same for `new`.
+    Construct,
+    // Something that can't be iterated.
+    Iterate,
+    // `undefined` or `null` for an object pattern.
+    Destructure,
+}
+
+pub enum Manner implements std::Equality {
+    // The place wasn't found, or V8 has no words for it.
+    Unknown,
+    Plain,
+    // The value of the call of `text`.
+    Result,
+    // The last argument of a call: `f(...x)`.
+    LastArgument,
+}
+
+pub struct Site {
+    pub manner: Manner,
+    pub text: String,
+}
+
+fn Site.nowhere() Site {
+    return Site{ manner: Manner.Unknown, text: "" }
+}
+
+// Finds what stands at `position` of a source that was compiled before.
+pub fn find_site(
+    source: String,
+    options: Options,
+    eval: bool,
+    position: u32,
+    complaint: Complaint,
+) Site {
+    var p: Parser = Parser.new(source, options.typescript, options.kind == Kind.Module)
+    if eval {
+        p.eval = true
+        p.new_target = true
+        p.super_property = true
+        p.super_call = true
+        p->open_program(FN_TOP | FN_SIMPLE, SCOPE_EVAL)
+        p->statement_list(true)
+    } else {
+        p->parse_program(options.kind, options.parameters)
+    }
+    for i in 0..<p.nodes.len() {
+        let n: Node = p.nodes[i]
+        let found: Site = p.site_of(n, position, complaint)
+        if found.manner != Manner.Unknown {
+            return found
+        }
+    }
+    return Site.nowhere()
+}
+
+fn (p: Parser).stands_at(node: u32, position: u32) bool {
+    return node != 0 && p.nodes[usize(node)].pos == position
+}
+
+fn (p: Parser).site_of(n: Node, position: u32, complaint: Complaint) Site {
+    if complaint == Complaint.Call || complaint == Complaint.Construct {
+        let fits: bool
+        if complaint == Complaint.Call {
+            fits = n.kind == E_CALL || n.kind == E_TAGGED
+        } else {
+            fits = n.kind == E_NEW
+        }
+        if fits && n.pos == position {
+            return Site{ manner: Manner.Plain, text: p.shown(n.a, false) }
+        }
+        return Site.nowhere()
+    }
+    match n.kind {
+        S_FOR_OF => {
+            let at = usize(n.a)
+            if complaint == Complaint.Iterate && p.stands_at(p.extra[at + 1], position) {
+                return p.iterated(p.extra[at + 1])
+            }
+            let target: u32 = p.extra[at]
+            if (
+                n.op != VAR_NONE
+                && p.is_pattern(target, complaint)
+                && p.pattern_place(target) == position
+            ) {
+                return Site{ manner: Manner.Plain, text: ".for" }
+            }
+        }
+        S_TRY => {
+            if n.b != 0 {
+                let target: u32 = p.extra[usize(n.b)]
+                if (
+                    complaint == Complaint.Destructure
+                    && target != 0
+                    && p.is_pattern(target, complaint)
+                    && p.pattern_place(target) == position
+                ) {
+                    return Site{ manner: Manner.Plain, text: ".catch" }
+                }
+            }
+        }
+        E_YIELD => {
+            if complaint == Complaint.Iterate && n.pos == position && (n.flags & NF_DELEGATE) != 0 {
+                match p.kind(n.a) {
+                    E_CALL, E_MEMBER, E_INDEX => {
+                        return Site{ manner: Manner.Plain, text: "yield* (intermediate value)" }
+                    }
+                    _ => return Site.nowhere()
+                }
+            }
+        }
+        S_DECLARATOR => {
+            if n.b != 0 && p.is_pattern(n.a, complaint) {
+                if complaint == Complaint.Destructure {
+                    if p.pattern_place(n.a) == position {
+                        return Site{ manner: Manner.Plain, text: p.shown(n.b, false) }
+                    }
+                } else if p.start_of(n.b) == position {
+                    return p.declared_from(n.b)
+                }
+            }
+        }
+        E_ASSIGN => {
+            if (
+                complaint == Complaint.Destructure
+                && p.is_pattern(n.a, complaint)
+                && p.pattern_place(n.a) == position
+            ) {
+                return Site{ manner: Manner.Plain, text: p.shown(n.b, false) }
+            }
+        }
+        E_ARRAY => {
+            if complaint == Complaint.Iterate && (n.flags & NF_SPREAD) != 0 {
+                for i in 0..<p.list_count(n.a) {
+                    let x: Node = p.nodes[usize(p.list_item(n.a, i))]
+                    if x.kind == E_SPREAD && p.stands_at(x.a, position) {
+                        return p.iterated(x.a)
+                    }
+                }
+            }
+        }
+        E_CALL, E_NEW => {
+            if complaint == Complaint.Iterate && (n.flags & NF_SPREAD) != 0 {
+                return p.argument_spread(n.b, position)
+            }
+        }
+        _ => {}
+    }
+    return Site.nowhere()
+}
+
+fn (p: Parser).is_pattern(node: u32, complaint: Complaint) bool {
+    let kind: u8 = p.nodes[usize(node)].kind
+    if complaint == Complaint.Iterate {
+        return kind == E_ARRAY_PATTERN
+    }
+    return kind == E_OBJECT_PATTERN
+}
+
+fn (p: Parser).list_count(list: u32) u32 {
+    return p.extra[usize(list)]
+}
+
+fn (p: Parser).list_item(list: u32, i: u32) u32 {
+    return p.extra[usize(list + 1 + i)]
+}
+
+// V8 knows the text only when nothing but the last argument is a spread.
+fn (p: Parser).argument_spread(list: u32, position: u32) Site {
+    let count: u32 = p.list_count(list)
+    for i in 0..<count {
+        let x: Node = p.nodes[usize(p.list_item(list, i))]
+        if x.kind == E_SPREAD {
+            if i + 1 == count && p.stands_at(x.a, position) {
+                return Site{ manner: Manner.LastArgument, text: p.shown(x.a, false) }
+            }
+            return Site.nowhere()
+        }
+    }
+    return Site.nowhere()
+}
+
+// What a loop or a spread goes through.
+fn (p: Parser).iterated(node: u32) Site {
+    let n: Node = p.nodes[usize(node)]
+    if n.kind == E_CALL || n.kind == E_NEW || n.kind == E_TAGGED {
+        return Site{ manner: Manner.Result, text: p.shown(node, true) }
+    }
+    return Site{ manner: Manner.Plain, text: p.shown(node, true) }
+}
+
+// `var [a] = value`: V8 looks for a node that begins where the value does.
+fn (p: Parser).declared_from(value: u32) Site {
+    var node: u32 = value
+    for {
+        let n: Node = p.nodes[usize(node)]
+        match n.kind {
+            E_CALL => {
+                let callee: Node = p.nodes[usize(n.a)]
+                if callee.kind == E_NAME {
+                    return Site{ manner: Manner.Result, text: p.shown(node, true) }
+                }
+                if callee.kind != E_CALL {
+                    return Site.nowhere()
+                }
+                node = n.a
+            }
+            E_NEW => return Site{ manner: Manner.Result, text: p.shown(node, true) }
+            E_NAME, E_THIS, E_NUMBER, E_STRING, E_NULL, E_TRUE, E_FALSE, E_ARRAY, E_OBJECT => {
+                return Site{ manner: Manner.Plain, text: p.shown(node, true) }
+            }
+            _ => return Site.nowhere()
+        }
+    }
+}
+
+const NO_WORDS: String = "(intermediate value)"
+
+// The text of an expression, `(intermediate value)` when there is none. `iterating`: a call within
+// is shown by its callee.
+fn (p: Parser).shown(node: u32, iterating: bool) String {
+    let text: String = p.print_node(node, iterating)
+    if text == "" {
+        return NO_WORDS
+    }
+    return text
+}
+
+fn (p: Parser).print_node(node: u32, iterating: bool) String {
+    let n: Node = p.nodes[usize(node)]
+    match n.kind {
+        E_NUMBER => return number_text(n.number_of())
+        E_STRING => return "\"${p.name_text(n.a)}\""
+        E_NAME => return p.name_text(n.a)
+        E_THIS => return "this"
+        E_NULL => return "null"
+        E_TRUE => return "true"
+        E_FALSE => return "false"
+        E_REGEXP => return "/${p.name_text(n.a)}/${p.name_text(n.b)}"
+        E_NEW_TARGET => return "new.target"
+        E_CHAIN => {
+            // V8 loses its way in a chain that has ended.
+            if (n.flags & NF_PAREN) != 0 {
+                return ""
+            }
+            return p.print_node(n.a, iterating)
+        }
+        E_IMPORT => return "import(${p.shown(n.a, iterating)})"
+        E_MEMBER => {
+            let link: String = p.link_text(n)
+            return "${p.shown(n.a, iterating)}${link}.${p.name_text(n.b)}"
+        }
+        E_INDEX, E_PRIVATE => {
+            let object: String = p.shown(n.a, iterating)
+            let key: Node = p.nodes[usize(n.b)]
+            let link: String = p.link_text(n)
+            if key.kind == E_STRING {
+                return "${object}${link}.${p.name_text(key.a)}"
+            }
+            let dot: String
+            if link != "" {
+                dot = "?."
+            } else {
+                dot = ""
+            }
+            return "${object}${dot}[${p.shown(n.b, iterating)}]"
+        }
+        E_CALL, E_TAGGED => {
+            if iterating {
+                return p.shown(n.a, true)
+            }
+            return "${p.shown(n.a, false)}(...)"
+        }
+        E_NEW => {
+            if iterating {
+                return p.shown(n.a, true)
+            }
+            return ""
+        }
+        E_TEMPLATE => return p.print_template(n, iterating)
+        E_ARRAY => return "[${p.shown_list(n.a, iterating)}]"
+        E_OBJECT => return "{${p.repeated(p.list_count(n.a))}}"
+        E_FUNCTION => {
+            let body: u32 = p.functions[usize(n.a)].body
+            if (p.functions[usize(n.a)].flags & FN_EXPRESSION) != 0 {
+                return p.repeated(1)
+            }
+            return p.repeated(p.list_count(body))
+        }
+        E_UNARY => return p.print_unary(n, iterating)
+        E_UPDATE => {
+            let what: String = p.shown(n.a, iterating)
+            if (n.flags & NF_PREFIX) != 0 {
+                return "(${operator_text(n.op)}${what})"
+            }
+            return "(${what}${operator_text(n.op)})"
+        }
+        E_BINARY, E_LOGICAL => return "(${p.print_chain(node, n.op, iterating)})"
+        E_PRIVATE_IN => return "(${p.shown(n.a, iterating)} in ${p.shown(n.b, iterating)})"
+        E_SEQUENCE => {
+            var out: String = "("
+            for i in 0..<p.list_count(n.a) {
+                if i > 0 {
+                    out->append(" , ")
+                }
+                out->append(p.shown(p.list_item(n.a, i), iterating))
+            }
+            out->append(")")
+            return out
+        }
+        E_ASSIGN => return p.print_node(n.a, iterating)
+        E_ARRAY_PATTERN => return "[${p.shown_list(n.a, iterating)}]"
+        E_OBJECT_PATTERN => return "{${p.repeated(p.list_count(n.a))}}"
+        E_CONDITION => return p.repeated(3)
+        _ => return ""
+    }
+}
+
+fn (p: Parser).shown_list(list: u32, iterating: bool) String {
+    var out: String = ""
+    for i in 0..<p.list_count(list) {
+        if i > 0 {
+            out->append(",")
+        }
+        let x: u32 = p.list_item(list, i)
+        if p.kind(x) == E_SPREAD {
+            out->append("(...${p.shown(p.nodes[usize(x)].a, iterating)})")
+        } else {
+            out->append(p.shown(x, iterating))
+        }
+    }
+    return out
+}
+
+fn (_: Parser).repeated(count: u32) String {
+    var out: String = ""
+    for _ in 0..<count {
+        out->append(NO_WORDS)
+    }
+    return out
+}
+
+fn (_: Parser).link_text(n: Node) String {
+    if (n.flags & NF_OPTIONAL) != 0 {
+        return "?"
+    }
+    return ""
+}
+
+// `a + b + c` is one operation of V8's.
+fn (p: Parser).print_chain(node: u32, op: u8, iterating: bool) String {
+    let n: Node = p.nodes[usize(node)]
+    let left: Node = p.nodes[usize(n.a)]
+    let first: String
+    if left.kind == n.kind && left.op == op {
+        first = p.print_chain(n.a, op, iterating)
+    } else {
+        first = p.shown(n.a, iterating)
+    }
+    return "${first} ${operator_text(op)} ${p.shown(n.b, iterating)}"
+}
+
+fn (p: Parser).print_template(n: Node, iterating: bool) String {
+    let values: u32 = p.list_count(n.a)
+    if values == 0 {
+        return "\"${p.name_text(p.list_item(n.b, 0))}\""
+    }
+    var out: String = ""
+    for i in 0..<values {
+        out->append(p.shown(p.list_item(n.a, i), iterating))
+    }
+    return out
+}
+
+fn (p: Parser).print_unary(n: Node, iterating: bool) String {
+    let x: Node = p.nodes[usize(n.a)]
+    if x.kind == E_NUMBER && (n.op == TK_PLUS || n.op == TK_MINUS) {
+        // V8 has the number itself.
+        if n.op == TK_MINUS {
+            return number_text(-x.number_of())
+        }
+        return number_text(x.number_of())
+    }
+    if n.op == TK_BANG && x.kind == E_TRUE {
+        return "false"
+    }
+    if n.op == TK_BANG && x.kind == E_FALSE {
+        return "true"
+    }
+    let what: String = p.shown(n.a, iterating)
+    match n.op {
+        TK_BANG, TK_TILDE, TK_PLUS, TK_MINUS => return "(${operator_text(n.op)}${what})"
+        _ => {}
+    }
+    // The numbers of the words are also those of other operators.
+    let word: u32 = u32(n.op)
+    if word == W_TYPEOF {
+        return "(typeof ${what})"
+    }
+    if word == W_VOID {
+        return "(void ${what})"
+    }
+    return "(delete ${what})"
+}
+
+fn operator_text(op: u8) String {
+    match op {
+        TK_BANG => return "!"
+        TK_TILDE => return "~"
+        TK_INC => return "++"
+        TK_DEC => return "--"
+        TK_NULLISH => return "??"
+        TK_OR => return "||"
+        TK_AND => return "&&"
+        TK_BIT_OR => return "|"
+        TK_BIT_XOR => return "^"
+        TK_BIT_AND => return "&"
+        TK_EQ => return "=="
+        TK_NE => return "!="
+        TK_SAME => return "==="
+        TK_NOT_SAME => return "!=="
+        TK_LT => return "<"
+        TK_GT => return ">"
+        TK_LE => return "<="
+        TK_GE => return ">="
+        TK_IN => return "in"
+        TK_INSTANCEOF => return "instanceof"
+        TK_SHL => return "<<"
+        TK_SHR => return ">>"
+        TK_USHR => return ">>>"
+        TK_PLUS => return "+"
+        TK_MINUS => return "-"
+        TK_STAR => return "*"
+        TK_SLASH => return "/"
+        TK_PERCENT => return "%"
+        TK_POWER => return "**"
+        _ => {}
+    }
+    return ""
+}

@@ -1,0 +1,124 @@
+import std::testing
+
+const FORM: String = "<!doctype html><style>body{margin:0}</style><input id=i value=abc><textarea id=t>one two</textarea><div id=e contenteditable>rich <b>text</b></div><select id=s><option id=o1>1<option id=o2>2</select><input id=c type=checkbox><input id=f type=file>"
+
+test "selecting all, then the focus, as Playwright fills" {
+    var s = Stage.of(FORM)
+    let frame: u32 = s.tab.page.frame
+    let field: u32 = s.id("i")
+    s->log("focus select input change")
+    s.tab->select_all_in(frame, field)
+    s.tab->focus(frame, field)
+    testing::expect(s->active() == "i")
+    let chosen: FieldSelection = s.tab.page.field_selection(field)
+    testing::expect(chosen.start == 0 && chosen.end == 3)
+    s.tab->insert_text("new")
+    testing::expect(s.tab.page.field_text(field) == "new")
+    let rich: u32 = s.id("e")
+    s.tab->select_all_in(frame, rich)
+    s.tab->focus(frame, rich)
+    testing::expect(s->active() == "e")
+    testing::expect(s.selected() == "e:0 e:2")
+    s.tab->insert_text("x")
+    testing::expect(s.tab.page.dom.text_content(rich) == "x")
+    s.tab->blur(frame, rich)
+    testing::expect(s->active() == "body")
+}
+
+test "values without events" {
+    var s = Stage.of(FORM)
+    let frame: u32 = s.tab.page.frame
+    s->log("input change click")
+    s.tab->set_value(frame, s.id("i"), "z")
+    s.tab->set_value(frame, s.id("t"), "y")
+    s.tab->set_checked(frame, s.id("c"), true)
+    s.tab->set_selected(frame, s.id("o2"), true)
+    testing::expect(s.tab.page.field_text(s.id("i")) == "z")
+    testing::expect(s.tab.page.field_text(s.id("t")) == "y")
+    testing::expect(s.tab.page.html_input_element_checked(s.id("c")))
+    testing::expect(
+        s.tab.page.option_selected(s.id("o2")) && !s.tab.page.option_selected(s.id("o1")),
+    )
+    testing::expect(s->told() == "")
+    testing::expect(s.tab->dispatch(frame, s.id("i"), "change", EVENT_BUBBLES))
+    testing::expect(s->told() == "change i")
+}
+
+test "files that a user chose" {
+    var s = Stage.of(FORM)
+    s->log("input change")
+    let input: u32 = s.id("f")
+    let bytes: List<u8> = List<u8>.from([104, 105])
+    let file = FileData{ name: "a.txt", mime_type: "text/plain", bytes: own bytes, .. }
+    s.tab->set_files(s.tab.page.frame, input, List<FileData>.from([own file]))
+    testing::expect(s->told() == "input f change f")
+    let names: List<String> = s.tab.page.file_names(input)
+    testing::expect(names.len() == 1 && names[0] == "a.txt")
+    s.tab->set_files(s.tab.page.frame, input, List<FileData>.new())
+    testing::expect(s.tab.page.file_names(input).len() == 0)
+    testing::expect(s->told() == "input f change f")
+    // As a script does, who tells of it itself.
+    let same = FileData{ name: "b.txt", mime_type: "text/plain", bytes: List<u8>.new(), .. }
+    s.tab->place_files(s.tab.page.frame, input, List<FileData>.from([own same]))
+    testing::expect(s->told() == "")
+    testing::expect(s.tab.page.file_names(input).len() == 1)
+}
+
+test "the same files chosen again are no change" {
+    var s = Stage.of(FORM)
+    s->log("input change cancel")
+    let input: u32 = s.id("f")
+    for path in ["/tmp/a.txt", "/tmp/a.txt", "/tmp/other/a.txt", "", ""] {
+        let file = FileData{
+            name: "a.txt",
+            mime_type: "text/plain",
+            bytes: List<u8>.new(),
+            modified: 1000.0,
+            path: path.clone(),
+        }
+        s.tab->set_files(s.tab.page.frame, input, List<FileData>.from([own file]))
+    }
+    s.tab->set_files(s.tab.page.frame, input, List<FileData>.new())
+    s.tab->set_files(s.tab.page.frame, input, List<FileData>.new())
+    let change: String = "input f change f"
+    testing::expect(
+        s->told() == "${change} cancel f ${change} ${change} ${change} ${change} cancel f",
+    )
+}
+
+const SCROLLS: String = "<!doctype html><style>body{margin:0;height:3000px}#a{width:200px;height:200px;overflow:auto}p{margin:0;height:50px}#p3{height:200px}</style><div id=a><p id=p1>1</p><p id=p2>2</p><p id=p3>3</p></div>"
+
+test "the wheel scrolls what is under it, then what is around" {
+    var s = Stage.of(SCROLLS)
+    let a: u32 = s.id("a")
+    s->move_to(20.0, 20.0, 0)
+    s->log("wheel mouseover mousemove")
+    let at = Point{ x: 20.0, y: 20.0 }
+    s.tab->wheel(at, Point{ x: 0.0, y: 60.0 }, 0)
+    testing::expect(s->told() == "wheel p1 mouseover p2(p1)")
+    testing::expect(s.tab.page.scroll_offset(a).y == 60.0)
+    s.tab->wheel(at, Point{ x: 0.0, y: 60.0 }, 0)
+    testing::expect(s.tab.page.scroll_offset(a).y == 100.0)
+    testing::expect(s.tab.page.scroll_offset(s.tab.page.document).y == 0.0)
+    s.tab->wheel(at, Point{ x: 0.0, y: 60.0 }, 0)
+    testing::expect(s.tab.page.scroll_offset(s.tab.page.document).y == 60.0)
+    // Control asks for a zoom, which a tab of tests doesn't have.
+    s.tab->wheel(at, Point{ x: 0.0, y: -60.0 }, 2)
+    testing::expect(s.tab.page.scroll_offset(s.tab.page.document).y == 60.0)
+}
+
+test "a field of one line scrolls to its caret, and back when the focus leaves" {
+    var s = Stage.of(
+        "<!doctype html><style>body{margin:0}input{width:60px}</style><input id=a value='one two three four five six seven'><button id=b>b</button>",
+    )
+    let a: u32 = s.id("a")
+    s.tab.page->script_selects(a, 33, 33, FieldDirection.Forward)
+    testing::expect(s.tab.page.scroll_offset(a).x == 0.0)
+    s.tab->focus(s.tab.page.frame, a)
+    let far: f64 = s.tab.page.scroll_offset(a).x
+    testing::expect(far > 60.0)
+    s.tab.page->script_selects(a, 0, 0, FieldDirection.Forward)
+    testing::expect(s.tab.page.scroll_offset(a).x == far)
+    s.tab->focus(s.tab.page.frame, s.id("b"))
+    testing::expect(s.tab.page.scroll_offset(a).x == 0.0)
+}

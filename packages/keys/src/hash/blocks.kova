@@ -1,0 +1,295 @@
+import std::math
+
+// The functions `std::crypto` hasn't: SHA-224, SHA-512/256, SHA-3 and RIPEMD-160.
+struct Blocks {
+    algorithm: Algorithm,
+    // What waits for a whole block.
+    rest: List<u8>,
+    total: u64,
+    small: [8]u32,
+    large: [8]u64,
+    sponge: [25]u64,
+}
+
+fn Blocks.new(algorithm: Algorithm) Blocks {
+    let small: [8]u32
+    if algorithm == Algorithm.Ripemd160 {
+        small = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0, 0, 0, 0]
+    } else {
+        small = [
+            0xc1059ed8,
+            0x367cd507,
+            0x3070dd17,
+            0xf70e5939,
+            0xffc00b31,
+            0x68581511,
+            0x64f98fa7,
+            0xbefa4fa4,
+        ]
+    }
+    return Blocks{
+        algorithm: algorithm,
+        rest: List<u8>.new(),
+        total: 0,
+        small: small,
+        large: [
+            0x22312194fc2bf72c,
+            0x9f555fa3c84c64c2,
+            0x2393b86b6f53b151,
+            0x963877195940eabd,
+            0x96283ee2a88effe3,
+            0xbe5e1e2553863992,
+            0x2b0199fc2c85b8aa,
+            0x0eb72ddc81c52ca2,
+        ],
+        sponge: [25]u64.filled(0),
+    }
+}
+
+fn (h: mut Blocks)->update(bytes: []u8) {
+    h.total += u64(bytes.len())
+    let size: usize = h.algorithm.block_length()
+    var at: usize = 0
+    if h.rest.len() > 0 {
+        at = math::min(size - h.rest.len(), bytes.len())
+        h.rest->append(bytes[..<at])
+        if h.rest.len() < size {
+            return
+        }
+        let whole: List<u8> = h.rest.clone()
+        h->absorb(whole)
+        h.rest->clear()
+    }
+    for bytes.len() - at >= size {
+        h->absorb(bytes[at..<(at + size)])
+        at += size
+    }
+    h.rest->append(bytes[at..])
+}
+
+fn (h: mut Blocks)->absorb(block: []u8) {
+    match h.algorithm {
+        Algorithm.Ripemd160 => h.small = ripemd_block(h.small, block)
+        Algorithm.Sha224 => h.small = sha256_block(h.small, block)
+        Algorithm.Sha512Of256 => h.large = sha512_block(h.large, block)
+        _ => {
+            for i in 0..<(block.len() / 8) {
+                h.sponge[i] ^= u64.from_little_endian(block[(i * 8)..<(i * 8 + 8)])
+            }
+            h.sponge = keccak(h.sponge)
+        }
+    }
+}
+
+fn (h: Blocks).digest() List<u8> {
+    var last: Blocks = h.clone()
+    let size: usize = h.algorithm.block_length()
+    var out = List<u8>.new()
+    match h.algorithm {
+        Algorithm.Sha3Of256, Algorithm.Sha3Of384, Algorithm.Sha3Of512 => {
+            last.rest->push(0x06)
+            for last.rest.len() < size {
+                last.rest->push(0)
+            }
+            last.rest[size - 1] |= 0x80
+            let block: List<u8> = last.rest.clone()
+            last->absorb(block)
+            for word in last.sponge {
+                out->append(u64.to_little_endian(word))
+            }
+            out->keep_first(h.algorithm.digest_length())
+            return out
+        }
+        _ => {}
+    }
+    let bits: u64 = h.total * 8
+    let tail: usize = size / 8
+    last.rest->push(0x80)
+    for last.rest.len() % size != size - tail {
+        last.rest->push(0)
+    }
+    if tail == 16 {
+        last.rest->append(u64.to_big_endian(0))
+    }
+    if h.algorithm == Algorithm.Ripemd160 {
+        last.rest->append(u64.to_little_endian(bits))
+    } else {
+        last.rest->append(u64.to_big_endian(bits))
+    }
+    let padded: List<u8> = last.rest.clone()
+    for block in padded.chunks(size) {
+        last->absorb(block)
+    }
+    match h.algorithm {
+        Algorithm.Ripemd160 => {
+            for word in last.small[..<5] {
+                out->append(u32.to_little_endian(word))
+            }
+        }
+        Algorithm.Sha512Of256 => {
+            for word in last.large[..<4] {
+                out->append(u64.to_big_endian(word))
+            }
+        }
+        _ => {
+            for word in last.small[..<7] {
+                out->append(u32.to_big_endian(word))
+            }
+        }
+    }
+    return out
+}
+
+fn sha256_block(state: [8]u32, block: []u8) [8]u32 {
+    var w: [64]u32 = [64]u32.filled(0)
+    for i in 0..<16 {
+        w[i] = u32.from_big_endian(block[(i * 4)..<(i * 4 + 4)])
+    }
+    for i in 16..<64 {
+        let a: u32 = w[i - 15]
+        let b: u32 = w[i - 2]
+        let s0: u32 = math::rotate_right(a, 7) ^ math::rotate_right(a, 18) ^ (a >> 3)
+        let s1: u32 = math::rotate_right(b, 17) ^ math::rotate_right(b, 19) ^ (b >> 10)
+        w[i] = w[i - 16] +% s0 +% w[i - 7] +% s1
+    }
+    var s: [8]u32 = state
+    for i in 0..<64 {
+        let e: u32 = s[4]
+        let s1: u32 = (
+            math::rotate_right(e, 6) ^ math::rotate_right(e, 11) ^ math::rotate_right(e, 25)
+        )
+        let ch: u32 = (e & s[5]) ^ ((~e) & s[6])
+        let t1: u32 = s[7] +% s1 +% ch +% u32(SHA512_K[i] >> 32) +% w[i]
+        let a: u32 = s[0]
+        let s0: u32 = (
+            math::rotate_right(a, 2) ^ math::rotate_right(a, 13) ^ math::rotate_right(a, 22)
+        )
+        let t2: u32 = s0 +% ((a & s[1]) ^ (a & s[2]) ^ (s[1] & s[2]))
+        s = [t1 +% t2, a, s[1], s[2], s[3] +% t1, e, s[5], s[6]]
+    }
+    for i in 0..<8 {
+        s[i] +%= state[i]
+    }
+    return s
+}
+
+fn sha512_block(state: [8]u64, block: []u8) [8]u64 {
+    var w: [80]u64 = [80]u64.filled(0)
+    for i in 0..<16 {
+        w[i] = u64.from_big_endian(block[(i * 8)..<(i * 8 + 8)])
+    }
+    for i in 16..<80 {
+        let a: u64 = w[i - 15]
+        let b: u64 = w[i - 2]
+        let s0: u64 = math::rotate_right(a, 1) ^ math::rotate_right(a, 8) ^ (a >> 7)
+        let s1: u64 = math::rotate_right(b, 19) ^ math::rotate_right(b, 61) ^ (b >> 6)
+        w[i] = w[i - 16] +% s0 +% w[i - 7] +% s1
+    }
+    var s: [8]u64 = state
+    for i in 0..<80 {
+        let e: u64 = s[4]
+        let s1: u64 = (
+            math::rotate_right(e, 14) ^ math::rotate_right(e, 18) ^ math::rotate_right(e, 41)
+        )
+        let ch: u64 = (e & s[5]) ^ ((~e) & s[6])
+        let t1: u64 = s[7] +% s1 +% ch +% SHA512_K[i] +% w[i]
+        let a: u64 = s[0]
+        let s0: u64 = (
+            math::rotate_right(a, 28) ^ math::rotate_right(a, 34) ^ math::rotate_right(a, 39)
+        )
+        let t2: u64 = s0 +% ((a & s[1]) ^ (a & s[2]) ^ (s[1] & s[2]))
+        s = [t1 +% t2, a, s[1], s[2], s[3] +% t1, e, s[5], s[6]]
+    }
+    for i in 0..<8 {
+        s[i] +%= state[i]
+    }
+    return s
+}
+
+fn keccak(before: [25]u64) [25]u64 {
+    var a: [25]u64 = before
+    for round in KECCAK_ROUNDS {
+        var c: [5]u64 = [5]u64.filled(0)
+        for x in 0..<5 {
+            c[x] = a[x] ^ a[x + 5] ^ a[x + 10] ^ a[x + 15] ^ a[x + 20]
+        }
+        for x in 0..<5 {
+            let d: u64 = c[(x + 4) % 5] ^ math::rotate_left(c[(x + 1) % 5], 1)
+            for y in 0..<5 {
+                a[x + y * 5] ^= d
+            }
+        }
+        var last: u64 = a[1]
+        for i in 0..<24 {
+            let j = usize(KECCAK_LANES[i])
+            let kept: u64 = a[j]
+            a[j] = math::rotate_left(last, u64(KECCAK_TURNS[i]))
+            last = kept
+        }
+        for y in 0..<5 {
+            for x in 0..<5 {
+                c[x] = a[x + y * 5]
+            }
+            for x in 0..<5 {
+                a[x + y * 5] = c[x] ^ ((~c[(x + 1) % 5]) & c[(x + 2) % 5])
+            }
+        }
+        a[0] ^= round
+    }
+    return a
+}
+
+fn ripemd_mix(round: usize, x: u32, y: u32, z: u32) u32 {
+    match round {
+        0 => return x ^ y ^ z
+        1 => return (x & y) | ((~x) & z)
+        2 => return (x | (~y)) ^ z
+        3 => return (x & z) | (y & (~z))
+        _ => return x ^ (y | (~z))
+    }
+}
+
+fn ripemd_line(state: [8]u32, words: [16]u32, right: bool) [5]u32 {
+    var s: [5]u32 = [state[0], state[1], state[2], state[3], state[4]]
+    for i in 0..<80 {
+        let round: usize = i / 16
+        let word: u8
+        let turn: u8
+        let mixed: u32
+        let k: u32
+        if right {
+            word = RIPEMD_RIGHT[i]
+            turn = RIPEMD_RIGHT_TURNS[i]
+            mixed = ripemd_mix(4 - round, s[1], s[2], s[3])
+            k = RIPEMD_RIGHT_K[round]
+        } else {
+            word = RIPEMD_LEFT[i]
+            turn = RIPEMD_LEFT_TURNS[i]
+            mixed = ripemd_mix(round, s[1], s[2], s[3])
+            k = RIPEMD_LEFT_K[round]
+        }
+        let sum: u32 = s[0] +% mixed +% words[usize(word)] +% k
+        let t: u32 = math::rotate_left(sum, u32(turn)) +% s[4]
+        s = [s[4], t, s[1], math::rotate_left(s[2], 10), s[3]]
+    }
+    return s
+}
+
+fn ripemd_block(state: [8]u32, block: []u8) [8]u32 {
+    var words: [16]u32 = [16]u32.filled(0)
+    for i in 0..<16 {
+        words[i] = u32.from_little_endian(block[(i * 4)..<(i * 4 + 4)])
+    }
+    let l: [5]u32 = ripemd_line(state, words, false)
+    let r: [5]u32 = ripemd_line(state, words, true)
+    return [
+        state[1] +% l[2] +% r[3],
+        state[2] +% l[3] +% r[4],
+        state[3] +% l[4] +% r[0],
+        state[4] +% l[0] +% r[1],
+        state[0] +% l[1] +% r[2],
+        0,
+        0,
+        0,
+    ]
+}

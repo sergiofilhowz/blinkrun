@@ -1,0 +1,25 @@
+js, then srcdoc	dcl load PASS frame load
+js, then a page	a frame load
+js, then a fragment	a dcl js load frame load
+js, then stop	a never
+js, then open	dcl load PASS frame load
+js after load	dcl load a frame load js timer
+js that loads	a dcl js image load frame load
+js with a text and a load	a dcl 1 2 frame load
+js with two texts	a dcl frame load
+two frames	dcl 1 load 1 frame 1 load frame load timer 1
+a frame in a frame	dcl 1 2 3 frame load frame load 4
+open itself in load	dcl load L 5 closed frame load
+message in load	dcl micro frame load frame load message
+module with a bad address	a dcl load frame load error
+js url	a b dcl js load frame load timer
+js url in dcl	dcl a js load frame load
+js url of a frame	a dcl js load frame load
+js link	a dcl js load frame load
+js url and open	dcl load PASS frame load
+js url and open, no close	dcl never
+open, then js url	dcl load NEW frame load
+js text for itself	a dcl frame load
+js text after load	dcl load  frame load i load NEW
+js url with src after	dcl load PASS frame load
+js url that throws	dcl js load frame load

@@ -1,0 +1,35 @@
+{"job": "58bdeb3adb46", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div style=\"white-space:pre-line\">foo\n&nbsp;bar</div></div> | #foo\n bar:5 | input insertText "], "errors": []}}
+{"job": "83c719b5c82e", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div style=\"white-space:pre-line\">foo&nbsp;\nbar</div></div> | #foo \nbar:4 | input insertText "], "errors": []}}
+{"job": "b208853b0e18", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div style=\"white-space:pre-line\">foo&nbsp;\nbar</div></div> | #foo \nbar:4 | input insertText "], "errors": []}}
+{"job": "5b7cdbc13f16", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div style=\"white-space:pre-line\">foo ar</div></div> | #foo ar:4 | input deleteContentBackward "], "errors": []}}
+{"job": "111bf3ccf459", "answer": {"steps": [null, true, "<div contenteditable=\"\">x<b>foXY</b>y</div> | #foXY:4 | input insertText "], "errors": []}}
+{"job": "2718a7ecd14c", "answer": {"steps": [null, true, "<div contenteditable=\"\">x<b>XY</b>y</div> | #XY:2 | input insertText "], "errors": []}}
+{"job": "ed7086914686", "answer": {"steps": [null, true, "<div contenteditable=\"\">x<b>XY</b>y</div> | #XY:2 | input insertText "], "errors": []}}
+{"job": "51324b34012a", "answer": {"steps": [null, true, "<div contenteditable=\"\"><p>X</p></div> | #X:1 | input insertText "], "errors": []}}
+{"job": "b69cbd33d350", "answer": {"steps": [null, true, true, "<div contenteditable=\"\">XY</div> | #XY:2 | input deleteContentBackward ; input insertText "], "errors": []}}
+{"job": "aa87622e328f", "answer": {"steps": [null, true, true, "<div contenteditable=\"\"><p><a href=\"about:blank\">f</a>XY</p></div> | #XY:2 | input deleteContentBackward ; input insertText "], "errors": []}}
+{"job": "870dbe540384", "answer": {"steps": [null, true, "<div contenteditable=\"\"><p><a href=\"about:blank\">f</a>X Y</p></div> | #X Y:3 | input insertText "], "errors": []}}
+{"job": "04d81080bc5e", "answer": {"steps": [null, true, "<div contenteditable=\"\"><p>X Y<a href=\"about:blank\">o</a></p></div> | #X Y:3 | input insertText "], "errors": []}}
+{"job": "8ced22d4dc91", "answer": {"steps": [null, true, "<div contenteditable=\"\"><p><a href=\"about:blank\">XYo</a></p></div> | #XYo:2 | input insertText "], "errors": []}}
+{"job": "1ca5027d99c2", "answer": {"steps": [null, true, "<div contenteditable=\"\"><p>aXY<a href=\"about:blank\">o</a></p></div> | #aXY:3 | input insertText "], "errors": []}}
+{"job": "5c418c933d47", "answer": {"steps": [null, true, "<div contenteditable=\"\"><p>aX Yc</p></div> | #aX Yc:4 | input insertText "], "errors": []}}
+{"job": "61698c36763c", "answer": {"steps": [null, true, "<div contenteditable=\"\">abc<img>xdef</div> | #x:1 | input insertText "], "errors": []}}
+{"job": "92b0e0d9e99c", "answer": {"steps": [null, true, "<div contenteditable=\"\">abcx<img>def</div> | #abcx:4 | input insertText "], "errors": []}}
+{"job": "de11c2f8ec4c", "answer": {"steps": [null, true, "<div contenteditable=\"\"><img>x</div> | #x:1 | input insertText "], "errors": []}}
+{"job": "6dc6cc7ceb27", "answer": {"steps": [null, true, "<div contenteditable=\"\">x<img>a</div> | #x:1 | input insertText "], "errors": []}}
+{"job": "f5deac4dec4f", "answer": {"steps": [null, true, "<div contenteditable=\"\">abc<span contenteditable=\"false\">i</span>xdef</div> | #xdef:1 | input insertText "], "errors": []}}
+{"job": "fbc5ee77ea7b", "answer": {"steps": [null, true, "<div contenteditable=\"\"><p>foo&nbsp; &nbsp;b</p></div> | #foo   b:3 | input deleteContentForward "], "errors": []}}
+{"job": "b418970420f5", "answer": {"steps": [null, true, "<div contenteditable=\"\"><p>foo&nbsp; &nbsp; &nbsp;b</p></div> | #foo     b:5 | input deleteContentForward "], "errors": []}}
+{"job": "2b808f6d02ea", "answer": {"steps": [null, true, "<div contenteditable=\"\">a&nbsp;&nbsp;<b>x</b>&nbsp;&nbsp;b</div> | #x:1 | input  "], "errors": []}}
+{"job": "16ac987f1274", "answer": {"steps": [null, true, "<div contenteditable=\"\">a&nbsp;&nbsp;x&nbsp;&nbsp;b</div> | #a  x  b:4 | input  "], "errors": []}}
+{"job": "0e093e3feb31", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>foo</div><hr><div>baz</div></div> | div:2 | input  "], "errors": []}}
+{"job": "8286f7685840", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div><b>foo</b></div><hr><div><b>baz</b></div></div> | div:2 | input  "], "errors": []}}
+{"job": "33121ea11351", "answer": {"steps": [null, true, "<div contenteditable=\"\"><hr><div>baz</div></div> | div:1 | input  "], "errors": []}}
+{"job": "d971c9ea28d2", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>foo<hr>baz</div></div> | div:2 | input  "], "errors": []}}
+{"job": "bf223dc0985b", "answer": {"steps": [null, true, "<div contenteditable=\"\"><div>foo</div><hr><div>az</div></div> | div:2 | input  "], "errors": []}}
+{"job": "a1b17abd975a", "answer": {"steps": [null, true, "<div contenteditable=\"\"><p><b>foo</b></p><hr><p><b>baz</b></p></div> | div:2 | input  "], "errors": []}}
+{"job": "c45b16935893", "answer": {"steps": [null, false, true, true, false, true, "<div contenteditable=\"\"><p>axy</p><p>b</p></div> | #b:0 | beforeinput insertText #ab:1~#ab:1; input insertText ; beforeinput insertText #axb:2~#axb:2; input insertText ; beforeinput insertParagraph #axyb:3~#axyb:3; input insertParagraph ; beforeinput insertText #b:0~#b:0; input insertText ; input historyUndo ; input historyUndo ; input historyRedo "], "errors": []}}
+{"job": "e1fdf9cf16ee", "answer": {"steps": [null, true, "<textarea contenteditable=\"\">x</textarea><div contenteditable=\"\">x</div> | #x:1 | "], "errors": []}}
+{"job": "008e472de3df", "answer": {"steps": [null, true, "<div contenteditable=\"\">X</div> | #X:1 | input insertText "], "errors": []}}
+{"job": "318e6fb14140", "answer": {"steps": [null, "<div contenteditable=\"\"><p>X</p></div> | #X:1 | beforeinput insertText #abc:0~#abc:3; input insertText "], "errors": []}}
+{"job": "1a89ba8f81f5", "answer": {"steps": [null, true, "<div contenteditable=\"\"><p>a<i>X</i></p></div> | #X:1 | input formatItalic ; beforeinput insertText #abc:0~#abc:3; input insertText "], "errors": []}}

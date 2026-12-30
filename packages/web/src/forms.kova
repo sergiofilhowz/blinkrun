@@ -1,0 +1,702 @@
+import css
+import dom
+import dom::names
+import jsvm
+import std
+import std::mem
+
+// Form controls: what they hold beyond their attributes, whose form they belong to, and what
+// follows from changes of the tree. See docs/WEB.md for who writes what; the core calls the
+// functions here.
+
+pub enum FieldDirection implements std::Equality {
+    Forward,
+    Backward,
+}
+
+// What a control holds that no attribute tells. A control without one is as its attributes say:
+// `controls` has only those that were changed.
+pub struct Control {
+    // The text of a field, clean; counts while `dirty`.
+    pub value: String = "",
+    pub dirty: bool = false,
+    // What a number field shows that is no number: its value is then empty.
+    pub raw: ?String = null,
+    // Of a checkbox, a radio button or an option.
+    pub checked: bool = false,
+    pub dirty_checked: bool = false,
+    pub indeterminate: bool = false,
+    // The selection of a text field, in UTF-16 units.
+    pub start: u32 = 0,
+    pub end: u32 = 0,
+    pub direction: FieldDirection = FieldDirection.Forward,
+    // The value before the user's first change since the last `change` event.
+    pub before_edit: ?String = null,
+    // The last change came from the user: only then do the limits of length count.
+    pub typed: bool = false,
+    // The user has been here: `:user-valid` and `:user-invalid`.
+    pub touched: bool = false,
+    // Of an option, the select that has settled it.
+    pub owner: u32 = 0,
+    pub custom_error: String = "",
+    // The `FileList` of a file input, 0 for none yet.
+    pub files: u32 = 0,
+    // How many times a script gave it another text: undo knows by it that its own is gone.
+    pub rewrites: u32 = 0,
+}
+
+// What a control was before a click changed it.
+pub struct FormActivation {
+    // It is a checkbox or a radio button, which has done all by itself.
+    pub is_check: bool = false,
+    pub checked: bool = false,
+    pub indeterminate: bool = false,
+    // The radio button of the group that was chosen before.
+    pub other: u32 = 0,
+    // Whether the click changed it.
+    pub changed: bool = false,
+}
+
+pub fn (p: Page).control(node: u32) ?Control in p {
+    return p.input.controls.get(node)
+}
+
+// The control's own state, made if it was as its attributes say.
+fn (p: mut Page)->touch(node: u32) mut Control in p {
+    p->note(node)
+    if !p.input.controls.contains(node) {
+        var made = Control{ .. }
+        if p.is_option(node) {
+            made.checked = p.option_selected(node)
+        } else {
+            made.checked = p.dom.has_attribute(node, names::CHECKED)
+        }
+        p.input.controls->put(node, own made)
+    }
+    return p.input.controls->at(node)
+}
+
+// ---- forms and their controls --------------------------------------------------------------------------
+
+// Whether an element is one of those that `form.elements` lists, images aside.
+pub fn (p: Page).is_listed(node: u32) bool {
+    let it: dom::Node = p.dom.node(node)
+    if it.namespace != dom::Namespace.Html || it.kind != dom::NodeKind.Element {
+        return false
+    }
+    match it.name {
+        TAG_BUTTON, TAG_FIELDSET, TAG_INPUT, TAG_OBJECT, TAG_OUTPUT, TAG_SELECT, TAG_TEXTAREA => {
+            return true
+        }
+        _ => return p.is_form_custom(node)
+    }
+}
+
+// The form a node belongs to, 0 for none: what `control.form` gives.
+pub fn (p: Page).form_of(node: u32) u32 {
+    if p.is_option(node) {
+        let select: u32 = p.select_of(node)
+        if select == 0 {
+            return 0
+        }
+        return p.form_of(select)
+    }
+    if p.dom.node(node).connected && p.is_listed(node) {
+        let id: ?String = p.dom.attribute(node, names::FORM)
+        if id != null {
+            return p.form_with_id(node, id)
+        }
+    }
+    let parsed: ?u32 = p.dom.parser_forms.get(node)
+    if parsed != null && p.dom.root(parsed) == p.dom.root(node) {
+        return parsed
+    }
+    var at: u32 = p.dom.node(node).parent
+    for at != 0 {
+        if p.dom.is_html(at, names::FORM) {
+            return at
+        }
+        at = p.dom.node(at).parent
+    }
+    return 0
+}
+
+fn (p: Page).form_with_id(node: u32, id: String) u32 {
+    if id == "" {
+        return 0
+    }
+    let atom: u32 = p.dom.atoms.find(id)
+    if atom == 0 {
+        return 0
+    }
+    let found: u32 = p.dom.element_by_id(p.dom.root(node), atom)
+    if found == 0 || !p.dom.is_html(found, names::FORM) {
+        return 0
+    }
+    return found
+}
+
+// The controls of a form in tree order, those too that only name it; `images` adds the image
+// buttons, which `elements` leaves out.
+pub fn (p: Page).controls_of(form: u32, images: bool) List<u32> {
+    var out = List<u32>.new()
+    // Controls elsewhere belong to it by `form=` or by how the parser found them.
+    let top: u32
+    if p.input.has_far_controls || p.dom.parser_forms.len() > 0 {
+        top = p.dom.root(form)
+    } else {
+        top = form
+    }
+    var at: u32 = p.dom.next_in_tree(top, top)
+    for at != 0 {
+        if (
+            p.is_listed(at)
+            && (images || !p.is_input_of(at, InputKind.Image))
+            && p.form_of(at) == form
+        ) {
+            out->push(at)
+        }
+        at = p.dom.next_in_tree(at, top)
+    }
+    return out
+}
+
+// The items of a collection of controls, in tree order: `form.elements`, `select.options`…
+fn (p: Page).gather_form_items(kind: CollectionKind, root: u32, out: mut List<u32>) {
+    match kind {
+        CollectionKind.FormElements => {
+            for node in p.controls_of(root, false) {
+                out->push(node)
+            }
+        }
+        CollectionKind.FieldsetElements => {
+            var at: u32 = p.dom.next_in_tree(root, root)
+            for at != 0 {
+                if p.is_listed(at) && !p.is_input_of(at, InputKind.Image) {
+                    out->push(at)
+                }
+                at = p.dom.next_in_tree(at, root)
+            }
+        }
+        CollectionKind.Options => p.gather_options(root, mut out)
+        CollectionKind.SelectedOptions => {
+            var all = List<u32>.new()
+            p.gather_options(root, mut all)
+            for option in all {
+                if p.option_selected(option) {
+                    out->push(option)
+                }
+            }
+        }
+        CollectionKind.DatalistOptions => {
+            var at: u32 = p.dom.next_in_tree(root, root)
+            for at != 0 {
+                if p.is_option(at) {
+                    out->push(at)
+                }
+                at = p.dom.next_in_tree(at, root)
+            }
+        }
+        CollectionKind.Labels => {
+            let top: u32 = p.dom.root(root)
+            var at: u32 = p.dom.next_in_tree(top, top)
+            for at != 0 {
+                if p.dom.is_html(at, names::LABEL) && p.labeled_by(at) == root {
+                    out->push(at)
+                }
+                at = p.dom.next_in_tree(at, top)
+            }
+        }
+        _ => {}
+    }
+}
+
+// Whether labels can name it.
+pub fn (p: Page).is_labelable(node: u32) bool {
+    let it: dom::Node = p.dom.node(node)
+    if it.namespace != dom::Namespace.Html || it.kind != dom::NodeKind.Element {
+        return false
+    }
+    match it.name {
+        TAG_INPUT => return p.input_kind(node) != InputKind.Hidden
+        TAG_BUTTON, TAG_METER, TAG_OUTPUT, TAG_PROGRESS, TAG_SELECT, TAG_TEXTAREA => return true
+        _ => return p.is_form_custom(node)
+    }
+}
+
+// The control of a label, 0 for none.
+pub fn (p: Page).labeled_by(label: u32) u32 {
+    let id: ?String = p.dom.attribute(label, names::FOR)
+    if id != null {
+        let atom: u32 = p.dom.atoms.find(id)
+        if id == "" || atom == 0 {
+            return 0
+        }
+        let found: u32 = p.dom.element_by_id(p.dom.root(label), atom)
+        if found == 0 || !p.is_labelable(found) {
+            return 0
+        }
+        return found
+    }
+    var at: u32 = p.dom.next_in_tree(label, label)
+    for at != 0 {
+        if p.is_labelable(at) {
+            return at
+        }
+        at = p.dom.next_in_tree(at, label)
+    }
+    return 0
+}
+
+// Whether a control is switched off, by itself, its fieldset or its group.
+pub fn (p: Page).is_off(node: u32) bool {
+    let it: dom::Node = p.dom.node(node)
+    if it.namespace != dom::Namespace.Html {
+        return false
+    }
+    match it.name {
+        TAG_BUTTON, TAG_FIELDSET, TAG_INPUT, TAG_OPTGROUP, TAG_OPTION, TAG_SELECT, TAG_TEXTAREA => {
+            return css::is_disabled(p.dom, node)
+        }
+        _ => return p.is_form_custom(node) && css::is_disabled(p.dom, node)
+    }
+}
+
+// ---- what follows from the tree ------------------------------------------------------------------------
+
+// Has the control's state written for the style engine before the next script reads it.
+fn (p: mut Page)->stale(node: u32) {
+    if !p.input.stale.contains(node) {
+        p.input.stale->push(node)
+    }
+}
+
+// Brings up to date what changes of the tree left behind. The core calls it when it has read them
+// all.
+fn (p: mut Page)->settle_forms() {
+    for p.input.stale_selects.len() > 0 {
+        let selects: List<u32> = mem::replace(mut p.input.stale_selects, List<u32>.new())
+        for select in selects {
+            p->settle_select(select)
+        }
+    }
+    for p.input.stale.len() > 0 {
+        let nodes: List<u32> = mem::replace(mut p.input.stale, List<u32>.new())
+        for node in nodes {
+            p->refresh_control(node)
+        }
+    }
+}
+
+// An input, textarea, select, option or form came into the page, or left it.
+fn (p: mut Page)->form_element_entered(_: mut jsvm::Vm, node: u32) {
+    match p.dom.node(node).name {
+        TAG_INPUT => {
+            if p.dom.has_attribute(node, names::FORM) {
+                p.input.has_far_controls = true
+            }
+            if p.input_kind(node) == InputKind.Radio {
+                p.input.radios->push(node)
+                if p.is_checked(node) {
+                    p->settle_group(node)
+                }
+                for other in p.radio_group(node) {
+                    p->stale(other)
+                }
+            }
+            p->stale(node)
+        }
+        TAG_TEXTAREA => {
+            if p.dom.has_attribute(node, names::FORM) {
+                p.input.has_far_controls = true
+            }
+            p->stale(node)
+        }
+        TAG_SELECT => {
+            if p.dom.has_attribute(node, names::FORM) {
+                p.input.has_far_controls = true
+            }
+            p->stale_select(node)
+        }
+        TAG_OPTION => {
+            // Its select heard of it already if it is the parent. One within something else tells
+            // it.
+            let select: u32 = p.select_of(node)
+            if select != 0 && p.dom.node(node).parent != select {
+                p->stale_select(select)
+            }
+        }
+        _ => {}
+    }
+}
+
+// A tree was taken from its place. The parser's word on whose a control is ends where the two part,
+// for good.
+fn (p: mut Page)->part_parser_forms(top: u32) {
+    var parted = List<u32>.new()
+    for it in p.dom.parser_forms.entries() {
+        if p.dom.contains(top, it.key) != p.dom.contains(top, it.value) {
+            parted->push(it.key)
+        }
+    }
+    for node in parted {
+        p.dom.parser_forms->remove(node)
+    }
+}
+
+// The same in a tree outside the page, where nobody waits for more than the choice among options
+// and radio buttons.
+fn (p: mut Page)->form_piece_moved(vm: mut jsvm::Vm, node: u32, came: bool) {
+    if came {
+        if p.is_input_of(node, InputKind.Radio) && p.is_checked(node) {
+            p->settle_group_elsewhere(node)
+        }
+    } else if p.is_option(node) {
+        p->form_element_left(mut vm, node)
+    }
+}
+
+fn (p: mut Page)->form_element_left(_: mut jsvm::Vm, node: u32) {
+    if p.is_option(node) {
+        let state: ?Control = p.control(node)
+        if state != null && state.owner != 0 {
+            let owner: u32 = state.owner
+            if p.select_of(node) != owner && p.input.controls.contains(owner) {
+                p->touch(node).owner = 0
+                p->stale_select(owner)
+            }
+        }
+        return
+    }
+    if p.selection.field == node {
+        // The caret stays where the field was.
+        p.selection.field = 0
+    }
+    if !p.is_input(node) {
+        return
+    }
+    if p.input.radios.contains(node) {
+        // Those that stay may have lost the one that was on.
+        for other in p.input.radios.clone() {
+            p->stale(other)
+        }
+        p.input.radios->keep_where(fn(other: u32) bool {
+            return other != node
+        })
+        // One that named its form has the form around it now, if any.
+        if p.dom.has_attribute(node, names::FORM) && p.is_checked(node) && p.form_of(node) != 0 {
+            p->settle_group(node)
+        }
+    }
+}
+
+// Children of a textarea, select, option or optgroup changed.
+fn (p: mut Page)->form_children_changed(_: mut jsvm::Vm, node: u32) {
+    match p.dom.node(node).name {
+        TAG_TEXTAREA => {
+            let state: ?Control = p.control(node)
+            if state != null && !state.dirty {
+                let length: u32 = dom::utf16_length(p.field_value(node))
+                p->clamp_field_selection(node, length)
+            }
+            p->stale(node)
+        }
+        TAG_SELECT => p->stale_select(node)
+        TAG_OPTGROUP => {
+            let select: u32 = p.dom.node(node).parent
+            if select != 0 && p.is_select(select) {
+                p->stale_select(select)
+            }
+        }
+        TAG_OPTION => {
+            let select: u32 = p.select_of(node)
+            if select != 0 {
+                p->stale(select)
+            }
+        }
+        _ => {}
+    }
+}
+
+fn (p: mut Page)->stale_select(select: u32) {
+    if !p.input.stale_selects.contains(select) {
+        p.input.stale_selects->push(select)
+    }
+}
+
+fn (p: mut Page)->form_attribute_changed(_: mut jsvm::Vm, node: u32, name: u32, old: ?String) {
+    match p.dom.node(node).name {
+        TAG_INPUT => p->input_changed(node, name, old)
+        TAG_FORM => {
+            if name == names::ID {
+                p->form_id_changed(node, old)
+            }
+        }
+        TAG_TEXTAREA => {
+            if name == names::FORM {
+                p.input.has_far_controls = true
+            }
+            p->stale(node)
+        }
+        TAG_SELECT => {
+            if name == names::FORM {
+                p.input.has_far_controls = true
+            }
+            if name == names::MULTIPLE {
+                p->select_multiple_changed(node, old != null)
+            } else if name == names::SIZE {
+                p->stale_select(node)
+                p->choose_if_none(node)
+            }
+            p->stale(node)
+        }
+        TAG_OPTION => {
+            if name == names::SELECTED {
+                p->option_default_changed(node)
+            }
+            let select: u32 = p.select_of(node)
+            if select != 0 {
+                p->stale(select)
+            }
+        }
+        _ => {}
+    }
+}
+
+fn (p: mut Page)->input_changed(node: u32, name: u32, old: ?String) {
+    match name {
+        ATTR_TYPE => {
+            let before: InputKind = InputKind.of(lower_ascii(old ?? ""))
+            let now: InputKind = p.input_kind(node)
+            if before != now {
+                p.input.dates->remove(node)
+                p->input_type_changed(node, before, now)
+            }
+        }
+        ATTR_CHECKED => {
+            let state: ?Control = p.control(node)
+            if state == null || !state.dirty_checked {
+                let on: bool = p.dom.has_attribute(node, names::CHECKED)
+                if state == null {
+                    // It had the attribute's state, so what it was is known.
+                    p->touch(node).checked = old != null
+                }
+                p->put_checked(node, on)
+            }
+        }
+        ATTR_NAME => {
+            if p.input_kind(node) == InputKind.Radio {
+                if p.is_checked(node) {
+                    p->settle_group(node)
+                }
+                for other in p.input.radios.clone() {
+                    p->stale(other)
+                }
+            }
+        }
+        ATTR_FORM => {
+            p.input.has_far_controls = true
+            if p.input_kind(node) == InputKind.Radio && p.is_checked(node) {
+                p->settle_group(node)
+            }
+        }
+        ATTR_MULTIPLE => {
+            let state: ?Control = p.control(node)
+            if p.input_kind(node) == InputKind.Email && state != null && state.dirty {
+                let clean: String = p.clean_value(node, InputKind.Email, state.value)
+                p->touch(node).value = own clean
+            }
+        }
+        ATTR_VALUE => {
+            let state: ?Control = p.control(node)
+            if state == null || !state.dirty {
+                p->renew_segments(node)
+            }
+        }
+        ATTR_MIN, ATTR_MAX, ATTR_STEP => {
+            p->renew_segments(node)
+            let state: ?Control = p.control(node)
+            if p.input_kind(node) == InputKind.Range && state != null && state.dirty {
+                let clean: String = p.clean_value(node, InputKind.Range, state.value)
+                p->touch(node).value = own clean
+            }
+        }
+        _ => {}
+    }
+    p->stale(node)
+}
+
+// HTML's "input type change".
+fn (p: mut Page)->input_type_changed(node: u32, before: InputKind, now: InputKind) {
+    let old_mode: ValueMode = before.value_mode()
+    let mode: ValueMode = now.value_mode()
+    let state: ?Control = p.control(node)
+    if state != null {
+        let dirty: bool = state.dirty
+        let value: String = state.value.clone()
+        let has_files: bool = state.files != 0
+        if (
+            old_mode == ValueMode.Value
+            && (mode == ValueMode.Default || mode == ValueMode.DefaultOn)
+        ) {
+            if dirty && value != "" {
+                p.dom->set_attribute(node, names::VALUE, own value)
+            }
+            p->touch(node).dirty = false
+        } else if old_mode != ValueMode.Value && mode == ValueMode.Value {
+            p->touch(node).dirty = false
+        } else if mode == ValueMode.Value && dirty {
+            let clean: String = p.clean_value(node, now, value)
+            p->touch(node).value = own clean
+        }
+        let it: mut Control = mut p->touch(node)
+        it.raw = null
+        it.before_edit = null
+        if has_files && mode != ValueMode.Filename {
+            it.files = 0
+        }
+        if !before.selects() && now.selects() {
+            it.start = 0
+            it.end = 0
+            it.direction = FieldDirection.Forward
+        } else if now.selects() {
+            p->clamp_field_selection(node, dom::utf16_length(p.field_value(node)))
+        }
+    }
+    if p.input.focus.node == node && now.is_text() {
+        p.input.focus.is_changed = true
+        p.frames.wanted = true
+    }
+    if before == InputKind.Radio {
+        p.input.radios->keep_where(fn(other: u32) bool {
+            return other != node
+        })
+    }
+    if now == InputKind.Radio && p.is_in_page(node) {
+        p.input.radios->push(node)
+        if p.is_checked(node) {
+            p->settle_group(node)
+        }
+    }
+}
+
+// A tree was copied: values and checkedness of the controls in it go along.
+fn (p: mut Page)->form_state_copied(node: u32, copy: u32) {
+    if p.input.controls.len() == 0 {
+        return
+    }
+    var from: u32 = node
+    var to: u32 = copy
+    for from != 0 && to != 0 {
+        p->copy_control(from, to)
+        from = p.dom.next_in_tree(from, node)
+        to = p.dom.next_in_tree(to, copy)
+    }
+}
+
+fn (p: mut Page)->copy_control(node: u32, copy: u32) {
+    let state: ?Control = p.control(node)
+    // Chromium's options choose anew in the copy of their select.
+    if state == null || p.is_option(node) || p.is_select(node) {
+        return
+    }
+    let made = Control{
+        value: state.value.clone(),
+        dirty: state.dirty,
+        raw: state.raw.clone(),
+        checked: state.checked,
+        dirty_checked: state.dirty_checked,
+        indeterminate: state.indeterminate,
+        ..
+    }
+    p.input.controls->put(copy, own made)
+    p->tell_direction(copy)
+    p->refresh_control(copy)
+}
+
+// A node was freed: its number may come again.
+fn (p: mut Page)->forget_control(node: u32) {
+    p->drop_file_list(node)
+    p.input.controls->remove(node)
+    p.input.dates->remove(node)
+    p.input.selects.ends->remove(node)
+    p.snapshots.targets->remove(node)
+}
+
+// ---- what styles see -------------------------------------------------------------------------------------
+
+const FORM_STATES: u32 = (
+    css::STATE_FORM_KNOWN
+    | css::STATE_CHECKED
+    | css::STATE_INDETERMINATE
+    | css::STATE_PLACEHOLDER_SHOWN
+    | css::STATE_INVALID
+    | css::STATE_OUT_OF_RANGE
+    | css::STATE_USER_INVALID
+    | css::STATE_USER_VALID
+)
+
+// Writes the state of a control where the selectors read it.
+fn (p: mut Page)->refresh_control(node: u32) {
+    var bits: u32 = css::STATE_FORM_KNOWN
+    if p.is_option(node) {
+        p.input.choices += 1
+        if p.option_selected(node) {
+            bits |= css::STATE_CHECKED
+        }
+        p->put_form_states(node, bits)
+        return
+    }
+    let state: ?Control = p.control(node)
+    if p.is_input(node) {
+        let kind: InputKind = p.input_kind(node)
+        if kind.is_checkable() {
+            if p.is_checked(node) {
+                bits |= css::STATE_CHECKED
+            }
+            if kind == InputKind.Radio {
+                if p.chosen_radio(node) == 0 {
+                    bits |= css::STATE_INDETERMINATE
+                }
+            } else if state != null && state.indeterminate {
+                bits |= css::STATE_INDETERMINATE
+            }
+        }
+    }
+    if p.shows_placeholder(node) {
+        bits |= css::STATE_PLACEHOLDER_SHOWN
+    }
+    let flaws: u32 = p.flaws(node)
+    if (flaws & (FLAW_UNDERFLOW | FLAW_OVERFLOW)) != 0 {
+        bits |= css::STATE_OUT_OF_RANGE
+    }
+    let validated: bool = p.will_validate(node)
+    if validated && flaws != 0 {
+        bits |= css::STATE_INVALID
+    }
+    if validated && state != null && state.touched {
+        if flaws != 0 {
+            bits |= css::STATE_USER_INVALID
+        } else {
+            bits |= css::STATE_USER_VALID
+        }
+    }
+    p->put_form_states(node, bits)
+}
+
+fn (p: mut Page)->put_form_states(node: u32, bits: u32) {
+    let before: u32 = p.node_states.get(node)
+    let after: u32 = (before & ~FORM_STATES) | bits
+    if after != before {
+        p->note(node)
+        p.node_states->put(node, after)
+    }
+}
+
+// Whether the grey text stands in the field.
+pub fn (p: Page).shows_placeholder(node: u32) bool {
+    if !p.dom.has_attribute(node, names::PLACEHOLDER) || !p.is_text_field(node) {
+        return false
+    }
+    return p.field_text(node) == ""
+}

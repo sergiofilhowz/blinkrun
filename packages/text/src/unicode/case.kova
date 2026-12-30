@@ -1,0 +1,418 @@
+// Case mapping and folding.
+
+import std
+import text::utf16
+
+// The languages with rules of their own.
+pub enum CaseRules implements std::Equality {
+    Root,
+    Turkic,
+    Lithuanian,
+}
+
+// By a language tag: `tr`, `az-Latn`, `lt-LT`; anything else has no rules of its own.
+pub fn CaseRules.of(tag: String) CaseRules {
+    if tag.len() >= 2 && (tag.len() == 2 || tag[2] == '-' || tag[2] == '_') {
+        match tag[..<2] {
+            "tr", "az", "TR", "AZ" => return CaseRules.Turkic
+            "lt", "LT" => return CaseRules.Lithuanian
+            _ => {}
+        }
+    }
+    return CaseRules.Root
+}
+
+const I_DOTTED: u32 = 0x130
+const I_DOTLESS: u32 = 0x131
+const DOT_ABOVE: u32 = 0x307
+const SIGMA: u32 = 0x3A3
+
+fn case_record(cp: u32) usize {
+    let block: usize = usize(CASE_INDEX[usize(cp >> CASE_SHIFT)])
+    return usize(CASE_BLOCKS[(block << usize(CASE_SHIFT)) + usize(cp & CASE_MASK)])
+}
+
+fn shifted(cp: u32, by: i32) u32 {
+    return u32(i32(cp) + by)
+}
+
+// ---- one character to one ------------------------------------------------------
+
+pub fn simple_upper(cp: u32) u32 {
+    if cp < 0x80 {
+        if cp >= 0x61 && cp <= 0x7A {
+            return cp - 32
+        }
+        return cp
+    }
+    if cp > LAST {
+        return cp
+    }
+    return shifted(cp, UPPER_DELTA[case_record(cp)])
+}
+
+pub fn simple_lower(cp: u32) u32 {
+    if cp < 0x80 {
+        if cp >= 0x41 && cp <= 0x5A {
+            return cp + 32
+        }
+        return cp
+    }
+    if cp > LAST {
+        return cp
+    }
+    return shifted(cp, LOWER_DELTA[case_record(cp)])
+}
+
+pub fn simple_title(cp: u32) u32 {
+    if cp > LAST {
+        return cp
+    }
+    return shifted(cp, TITLE_DELTA[case_record(cp)])
+}
+
+// Simple case folding (statuses C and S): what `/…/iu` compares by.
+pub fn simple_fold(cp: u32) u32 {
+    if cp < 0x80 {
+        return simple_lower(cp)
+    }
+    if cp > LAST {
+        return cp
+    }
+    return shifted(cp, FOLD_DELTA[case_record(cp)])
+}
+
+// ---- one character to several --------------------------------------------------
+
+fn expansion(cp: u32) ?usize {
+    let at: usize = EXPANSIONS.binary_search(fn(e: Expansion) bool {
+        return e.code >= cp
+    })
+    if at < EXPANSIONS.len() && EXPANSIONS[at].code == cp {
+        return at
+    }
+    return null
+}
+
+fn push_all(out: mut List<u16>, units: [3]u16) {
+    for unit in units {
+        if unit != 0 {
+            out->push(unit)
+        }
+    }
+}
+
+// The upper case of a character whose full mapping is one character; null for `ß` and its like.
+pub fn single_upper(cp: u32) ?u32 {
+    if cp >= 0xDF && cp < 0xFFFF && expansion(cp) != null {
+        return null
+    }
+    return simple_upper(cp)
+}
+
+// Appends the full upper case of a character: `SS` for `ß`.
+pub fn push_upper(out: mut List<u16>, cp: u32) {
+    if cp >= 0xDF && cp < 0xFFFF {
+        let at: ?usize = expansion(cp)
+        if at != null {
+            push_all(mut out, EXPANSIONS[at].upper)
+            return
+        }
+    }
+    utf16::push(mut out, simple_upper(cp))
+}
+
+// Appends the full title case of a character: `Ss` for `ß`, for `text-transform: capitalize`.
+pub fn push_title(out: mut List<u16>, cp: u32) {
+    if cp >= 0xDF && cp < 0xFFFF {
+        let at: ?usize = expansion(cp)
+        if at != null {
+            push_all(mut out, EXPANSIONS[at].title)
+            return
+        }
+    }
+    utf16::push(mut out, simple_title(cp))
+}
+
+// Appends the full folding of a character.
+pub fn push_fold(out: mut List<u16>, cp: u32) {
+    if cp >= 0xDF && cp < 0xFFFF {
+        let at: usize = FOLDINGS.binary_search(fn(f: Folding) bool {
+            return f.code >= cp
+        })
+        if at < FOLDINGS.len() && FOLDINGS[at].code == cp {
+            push_all(mut out, FOLDINGS[at].to)
+            return
+        }
+    }
+    utf16::push(mut out, simple_fold(cp))
+}
+
+// ---- whole texts ---------------------------------------------------------------
+
+fn ascii_units(units: []u16) usize {
+    var i: usize = 0
+    for i < units.len() && units[i] < 0x80 {
+        i += 1
+    }
+    return i
+}
+
+// `toUpperCase`, and `toLocaleUpperCase` with a language's rules.
+pub fn upper(units: []u16, rules: CaseRules) List<u16> {
+    var out = List<u16>.new()
+    out->reserve(units.len())
+    var at: usize = 0
+    if rules == CaseRules.Root {
+        at = ascii_units(units)
+        for unit in units[..<at] {
+            out->push(u16(simple_upper(u32(unit))))
+        }
+    }
+    for at < units.len() {
+        let c: u32 = utf16::code_point_at(units, at)
+        if rules == CaseRules.Turkic && c == 0x69 {
+            out->push(u16(I_DOTTED))
+        } else if rules == CaseRules.Lithuanian && c == DOT_ABOVE && after_soft_dotted(units, at) {
+            // The dot of `i̇` is not written on a capital.
+        } else {
+            push_upper(mut out, c)
+        }
+        at += utf16::unit_length(c)
+    }
+    return out
+}
+
+// `toLowerCase`, and `toLocaleLowerCase` with a language's rules. A capital sigma that ends a word
+// becomes `ς`.
+pub fn lower(units: []u16, rules: CaseRules) List<u16> {
+    var out = List<u16>.new()
+    out->reserve(units.len())
+    var at: usize = 0
+    if rules == CaseRules.Root {
+        at = ascii_units(units)
+        for unit in units[..<at] {
+            out->push(u16(simple_lower(u32(unit))))
+        }
+    }
+    for at < units.len() {
+        let c: u32 = utf16::code_point_at(units, at)
+        let next: usize = at + utf16::unit_length(c)
+        push_lower_at(mut out, units, at, next, c, rules)
+        at = next
+    }
+    return out
+}
+
+fn push_lower_at(
+    out: mut List<u16>,
+    units: []u16,
+    at: usize,
+    next: usize,
+    c: u32,
+    rules: CaseRules,
+) {
+    if c == SIGMA {
+        if cased_before(units, at) && !cased_after(units, next) {
+            out->push(0x3C2)
+        } else {
+            out->push(0x3C3)
+        }
+        return
+    }
+    match rules {
+        CaseRules.Root => {}
+        CaseRules.Turkic => {
+            if c == I_DOTTED {
+                out->push(0x69)
+                return
+            }
+            if c == DOT_ABOVE && after_capital_i(units, at) {
+                return
+            }
+            if c == 0x49 {
+                if before_dot(units, next) {
+                    out->push(0x69)
+                } else {
+                    out->push(u16(I_DOTLESS))
+                }
+                return
+            }
+        }
+        CaseRules.Lithuanian => {
+            if (c == 0x49 || c == 0x4A || c == 0x12E) && more_above(units, next) {
+                out->push(u16(simple_lower(c)))
+                out->push(u16(DOT_ABOVE))
+                return
+            }
+            if c == 0xCC || c == 0xCD || c == 0x128 {
+                out->push(0x69)
+                out->push(u16(DOT_ABOVE))
+                match c {
+                    0xCC => out->push(0x300)
+                    0xCD => out->push(0x301)
+                    _ => out->push(0x303)
+                }
+                return
+            }
+        }
+    }
+    if c == I_DOTTED {
+        out->push(0x69)
+        out->push(u16(DOT_ABOVE))
+        return
+    }
+    utf16::push(mut out, simple_lower(c))
+}
+
+// Full case folding, for comparing without case.
+pub fn fold(units: []u16) List<u16> {
+    var out = List<u16>.new()
+    out->reserve(units.len())
+    for c in utf16::unit_code_points(units) {
+        push_fold(mut out, c)
+    }
+    return out
+}
+
+// The same for text in UTF-8, as CSS and the DOM keep it.
+pub fn upper_text(text: String, rules: CaseRules) String {
+    if rules == CaseRules.Root && utf16::is_ascii(text) {
+        return map_ascii(text, simple_upper)
+    }
+    return utf16::to_text(upper(utf16::from_text(text), rules))
+}
+
+pub fn lower_text(text: String, rules: CaseRules) String {
+    if rules == CaseRules.Root && utf16::is_ascii(text) {
+        return map_ascii(text, simple_lower)
+    }
+    return utf16::to_text(lower(utf16::from_text(text), rules))
+}
+
+pub fn fold_text(text: String) String {
+    if utf16::is_ascii(text) {
+        return map_ascii(text, simple_lower)
+    }
+    return utf16::to_text(fold(utf16::from_text(text)))
+}
+
+fn map_ascii(text: String, map: fn(u32) u32) String {
+    var out = ""
+    out->reserve(text.len())
+    for b in text.bytes() {
+        out->push(u8(map(u32(b))))
+    }
+    return out
+}
+
+// ---- the contexts of SpecialCasing.txt -----------------------------------------
+
+fn cased_before(units: []u16, end: usize) bool {
+    var at: usize = end
+    for at > 0 {
+        let c: u32 = utf16::code_point_before(units, at)
+        if !is_case_ignorable(c) {
+            return is_cased(c)
+        }
+        at -= utf16::unit_length(c)
+    }
+    return false
+}
+
+fn cased_after(units: []u16, start: usize) bool {
+    for c in utf16::unit_code_points(units[start..]) {
+        if !is_case_ignorable(c) {
+            return is_cased(c)
+        }
+    }
+    return false
+}
+
+// Before `end`, over marks that neither stand above nor start a new letter, lies a character with a
+// soft dot.
+fn after_soft_dotted(units: []u16, end: usize) bool {
+    var at: usize = end
+    for at > 0 {
+        let c: u32 = utf16::code_point_before(units, at)
+        let class: u8 = combining_class(c)
+        if class == 0 || class == 230 {
+            return is_soft_dotted(c)
+        }
+        at -= utf16::unit_length(c)
+    }
+    return false
+}
+
+fn is_soft_dotted(cp: u32) bool {
+    match cp {
+        0x69..=0x6A,
+        0x12F,
+        0x249,
+        0x268,
+        0x29D,
+        0x2B2,
+        0x3F3,
+        0x456,
+        0x458,
+        0x1D62,
+        0x1D96,
+        0x1DA4 => return true
+        0x1DA8,
+        0x1E2D,
+        0x1ECB,
+        0x2071,
+        0x2148..=0x2149,
+        0x2C7C,
+        0x1DF1A,
+        0x1E04C..=0x1E04D,
+        0x1E068 => return true
+        0x1D422..=0x1D6A5 => return simple_soft_dotted(cp)
+        _ => return false
+    }
+}
+
+// The mathematical i and j: the ninth and tenth small letters of each alphabet of 52.
+fn simple_soft_dotted(cp: u32) bool {
+    let at: u32 = (cp - 0x1D400) % 52
+    return cp < 0x1D6A4 && (at == 34 || at == 35)
+}
+
+fn after_capital_i(units: []u16, end: usize) bool {
+    var at: usize = end
+    for at > 0 {
+        let c: u32 = utf16::code_point_before(units, at)
+        let class: u8 = combining_class(c)
+        if class == 0 || class == 230 {
+            return c == 0x49
+        }
+        at -= utf16::unit_length(c)
+    }
+    return false
+}
+
+fn before_dot(units: []u16, start: usize) bool {
+    for c in utf16::unit_code_points(units[start..]) {
+        if c == DOT_ABOVE {
+            return true
+        }
+        let class: u8 = combining_class(c)
+        if class == 0 || class == 230 {
+            return false
+        }
+    }
+    return false
+}
+
+fn more_above(units: []u16, start: usize) bool {
+    for c in utf16::unit_code_points(units[start..]) {
+        let class: u8 = combining_class(c)
+        if class == 230 {
+            return true
+        }
+        if class == 0 {
+            return false
+        }
+    }
+    return false
+}

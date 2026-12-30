@@ -1,0 +1,41 @@
+1 new TextDecoder('latin1').encoding)	\"windows-1252\"
+2 new TextDecoder().decode(new Uint8Array([0xef,0xbb,0xbf,0x41])))	\"A\"
+3 new TextDecoder('utf-8',{ignoreBOM:true}).decode(new Uint8Array([0xef,	2
+4 new TextDecoder(null).encoding)	THROWS RangeError: Failed to construct 'TextDecoder': The encoding label provided ('null') is invalid.
+5 new TextDecoder(undefined).encoding)	\"utf-8\"
+6 new TextDecoder('replacement').encoding)	THROWS RangeError: Failed to construct 'TextDecoder': The encoding label provided ('replacement') is invalid.
+7 new TextDecoder('utf-8', 5))	THROWS TypeError: Failed to construct 'TextDecoder': The provided value is not of type 'TextDecoderOptions'.
+8 {const d=new TextDecoder('utf-8',{fatal:true}); let a=d.decode(new Uin	\"Failed to execute 'decode' on 'TextDecoder': The encoded data was not valid.|A\"
+9 new TextDecoder().decode('x'))	THROWS TypeError: Failed to execute 'decode' on 'TextDecoder': parameter 1 is not of type 'ArrayBuffer'.
+10 new TextDecoder().decode({}))	THROWS TypeError: Failed to execute 'decode' on 'TextDecoder': parameter 1 is not of type 'ArrayBuffer'.
+11 new TextDecoder().decode(new ArrayBuffer(3)))	\"\\u0000\\u0000\\u0000\"
+12 new TextDecoder().decode(undefined,{stream:true}))	\"\"
+13 {const b=new ArrayBuffer(4); structuredClone(b,{transfer:[b]}); return	\"\"
+14 new TextEncoder().encode('é\\ud800x'))	[object Uint8Array]{\"0\":195,\"1\":169,\"2\":239,\"3\":191,\"4\":189,\"5\":120}
+15 new TextEncoder().encode(null).length)	4
+16 new TextEncoder().encodeInto('é€x', new Uint8Array(4)))	[object Object]{\"read\":1,\"written\":2}
+17 new TextEncoder().encodeInto('é€x', new Uint16Array(4)))	THROWS TypeError: Failed to execute 'encodeInto' on 'TextEncoder': parameter 2 is not of type 'Uint8Array'.
+18 new TextEncoder().encodeInto('x'))	THROWS TypeError: Failed to execute 'encodeInto' on 'TextEncoder': 2 arguments required, but only 1 present.
+19 Object.getOwnPropertyNames(new TextEncoder().encodeInto('é€x', new Uin	[object Array][\"read\",\"written\"]
+20 btoa('\\u0100'))	THROWS DOM InvalidCharacterError: Failed to execute 'btoa' on 'Window': The string to be encoded contains characters outside of the Latin1 range.
+21 btoa())	THROWS TypeError: Failed to execute 'btoa' on 'Window': 1 argument required, but only 0 present.
+22 atob('YQ'))	\"a\"
+23 atob('Y Q = ='))	\"a\"
+24 atob('YQ='))	THROWS DOM InvalidCharacterError: Failed to execute 'atob' on 'Window': The string to be decoded is not correctly encoded.
+25 atob('Y'))	THROWS DOM InvalidCharacterError: Failed to execute 'atob' on 'Window': The string to be decoded is not correctly encoded.
+26 atob(null))	\"ée\"
+27 btoa('é'))	\"6Q==\"
+28 queueMicrotask())	THROWS TypeError: Failed to execute 'queueMicrotask' on 'Window': 1 argument required, but only 0 present.
+29 queueMicrotask({}))	THROWS TypeError: Failed to execute 'queueMicrotask' on 'Window': parameter 1 is not of type 'Function'.
+30 {const r=new FileReader(); try{r.readAsText(1)}catch(e){return e.messa	\"Failed to execute 'readAsText' on 'FileReader': parameter 1 is not of type 'Blob'.\"
+31 {const r=new FileReader(); try{r.readAsText()}catch(e){return e.messag	\"Failed to execute 'readAsText' on 'FileReader': 1 argument required, but only 0 present.\"
+32 {const r=new FileReader(); return [r.readyState,r.result,r.error,r.EMP	[object Array][0,null,null,0,2]
+33 {const r=new FileReader(); const l=[]; for(const t of ['loadstart','pr	[object Array][\"loadstart1n0/3true\",\"progress1n3/3true\",\"load2string3/3true\",\"loadend2string3/3true\"]
+34 {const r=new FileReader(); const l=[]; for(const t of ['loadstart','pr	[object Array][\"abort2n\",\"loadend2n\",\"after\",2,{}]
+35 {const r=new FileReader(); const l=[]; for(const t of ['loadstart','pr	[object Array][\"loadstart\",\"load\",\"loadend\",\"loadstart\",\"progress\",\"load\",\"loadend\"]
+36 {const r=new FileReader(); const l=[]; for(const t of ['loadstart','pr	[object Array][\"loadstart\",\"abort\",\"loadend\",2,null]
+37 {const r=new FileReader(); r.abort(); return [r.readyState,r.result]}	[object Array][0,null]
+38 {const r=new FileReader(); r.readAsDataURL(new Blob([''],{type:'text/p	\"data:text/plain;base64,\"
+39 {const r=new FileReader(); r.readAsDataURL(new Blob(['a'],{type:'text/	\"data:text/plain;base64,YQ==\"
+40 {const r=new FileReader(); r.readAsBinaryString(new Blob(['é'])); awai	2
+41 {const r=new FileReader(); r.readAsText(new Blob(['é']),'nope'); await	1

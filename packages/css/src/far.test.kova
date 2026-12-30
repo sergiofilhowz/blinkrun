@@ -1,0 +1,228 @@
+import dom
+import dom::html
+import std::testing
+
+const USES_FAR: String = """
+    <!doctype html><style>
+      * { outline-width: 9px } path { stroke-dashoffset: 11px } .page { stroke-width: 13px } .in { opacity: .9 }
+      :root { --v: rgb(4,4,4) } svg { color: rgb(3,3,3); fill: rgb(2,2,2) } symbol { stroke-miterlimit: 3 } use * { stroke-opacity: .2 }
+    </style>
+    <svg><path id=p class=in /><use id=u href="sprite.svg#a" /><use id=w href="sprite.svg#b" /><use id=n href="sprite.svg" /></svg>
+    """
+
+const SPRITE: String = """
+    <svg color="rgb(9,9,9)" fill="rgb(8,8,8)" class="root">
+    <style>
+      .in { stroke: rgb(1,1,1) } .page { stroke-width: 7 } symbol path { opacity: .5 } svg .deep { opacity: .25 }
+      :root { --v: rgb(5,5,5) } .root { stroke-linecap: round } .var { fill: var(--v, rgb(6,6,6)) }
+      @media (min-width: 1px) { .media { opacity: .75 } } @media (width: 0) { .cur { fill: currentColor } }
+      #a:first-child { stroke-linejoin: bevel }
+    </style>
+    <defs><g id="other"><rect id="or" width="3" height="4" class="in"/></g></defs>
+    <symbol id="a"><path id="ap" class="in page"/><path id="aq" class="deep media" fill="red"/><path id="av" class="var"/><path id="ac" class="cur"/></symbol>
+    <g id="b" class="page"><use xlink:href="#other"/><circle id="bc" r="5" class="media"/></g></svg>
+    """
+
+struct FarPage {
+    p: StyledPage,
+    states: NodeStates,
+    file: dom::NodeId,
+}
+
+// The page, and a sprite beside it that nothing shows yet.
+fn far_page() FarPage {
+    return far_page_of(SPRITE)
+}
+
+fn far_page_of(sprite: String) FarPage {
+    var p: StyledPage = styled(USES_FAR)
+    let parsed_file: dom::NodeId = p.d->create_document(true)
+    html::parse(mut p.d, parsed_file, sprite, true)
+    let file: dom::NodeId = p.d->create_document(false)
+    var svg: dom::NodeId = p.d.next_in_tree(parsed_file, parsed_file)
+    for p.d.node(svg).name != SVG {
+        svg = p.d.next_in_tree(svg, parsed_file)
+    }
+    p.d->adopt(svg, file)
+    p.d->append(file, svg)
+    return FarPage{ p: own p, states: NodeStates.new(), file: file }
+}
+
+fn (f: FarPage).of_page(id: String) dom::NodeId {
+    return f.p.d.element_by_id(f.p.e.document, f.p.d.atoms.find(id))
+}
+
+fn (f: FarPage).of_file(id: String) dom::NodeId {
+    return f.p.d.element_by_id(f.file, f.p.d.atoms.find(id))
+}
+
+fn (f: mut FarPage)->update() {
+    f.p.e->update(mut f.p.d, mut f.states)
+}
+
+// What some properties are at an element of the file, shown by `user` standing in the copy
+// `within`.
+fn (f: mut FarPage)->shown(within: u32, user: dom::NodeId, node: dom::NodeId) String {
+    let style: StyleId = f.p.e.style_in(f.p.e.copy_of(within, user), node)
+    if style == 0 {
+        return "nothing"
+    }
+    var out = ""
+    for name in [
+        "color",
+        "fill",
+        "stroke",
+        "stroke-width",
+        "opacity",
+        "outline-width",
+        "stroke-dashoffset",
+        "stroke-linecap",
+        "stroke-linejoin",
+        "stroke-miterlimit",
+        "stroke-opacity",
+    ] {
+        out->append(f.p.e->text_of_style(f.p.d, node, style, name, null) ?? "")
+        out->append(" ")
+    }
+    return out.trim_end().clone()
+}
+
+// Chromium's answers.
+test "what use shows of another file has the styles of that file" {
+    var f: FarPage = far_page()
+    f.p.e->load_far_styles(mut f.p.d, f.file, "http://localhost/sprite.svg")
+    let u: dom::NodeId = f.of_page("u")
+    let w: dom::NodeId = f.of_page("w")
+    let n: dom::NodeId = f.of_page("n")
+    f->update()
+    testing::expect(f.p.e.copy_of(0, u) == 0)
+    f.p.d->set_far_use(u, f.of_file("a"))
+    f.p.d->set_far_use(w, f.of_file("b"))
+    f.p.d->set_far_use(n, f.p.d.document_element(f.file))
+    f->update()
+    let tail = "0px 0px"
+    let ends = "4 1"
+    let from_page = "rgb(3, 3, 3) rgb(2, 2, 2)"
+    let cases: [9][3]String = [
+        ["u", "a", "${from_page} none 1px 1 ${tail} butt bevel ${ends}"],
+        ["u", "ap", "${from_page} rgb(1, 1, 1) 7px 0.5 ${tail} butt bevel ${ends}"],
+        ["u", "aq", "rgb(3, 3, 3) rgb(255, 0, 0) none 1px 0.5 ${tail} butt bevel ${ends}"],
+        ["u", "av", "rgb(3, 3, 3) rgb(4, 4, 4) none 1px 0.5 ${tail} butt bevel ${ends}"],
+        ["u", "ac", "rgb(3, 3, 3) rgb(3, 3, 3) none 1px 0.5 ${tail} butt bevel ${ends}"],
+        ["w", "bc", "${from_page} none 7px 1 ${tail} butt miter ${ends}"],
+        ["n", "aq", "rgb(9, 9, 9) rgb(255, 0, 0) none 1px 0.25 ${tail} round bevel ${ends}"],
+        ["n", "av", "rgb(9, 9, 9) rgb(4, 4, 4) none 1px 0.5 ${tail} round bevel ${ends}"],
+        ["n", "ac", "rgb(9, 9, 9) rgb(9, 9, 9) none 1px 0.5 ${tail} round bevel ${ends}"],
+    ]
+    for one in cases {
+        let shown: String = f->shown(0, f.of_page(one[0]), f.of_file(one[1]))
+        testing::expect("${one[0]} ${one[1]} ${shown}" == "${one[0]} ${one[1]} ${one[2]}")
+    }
+    // A `use` element of the file finds its ids there.
+    let inner: dom::NodeId = f.p.d.node(f.of_file("b")).first_child
+    testing::expect(f.p.d.use_target(inner) == f.of_file("other"))
+    let within: u32 = f.p.e.copy_of(0, w)
+    let shown: String = f->shown(within, inner, f.of_file("or"))
+    testing::expect(shown == "${from_page} rgb(1, 1, 1) 7px 1 ${tail} butt miter ${ends}")
+}
+
+test "a file that comes, changes and goes" {
+    var f: FarPage = far_page()
+    let u: dom::NodeId = f.of_page("u")
+    let before: StyleId = f.p.e.style_id(f.of_page("p"))
+    f->update()
+    f.p.e.changes->clear()
+    // Without its sheet, the page's still says nothing.
+    f.p.d->set_far_use(u, f.of_file("a"))
+    f->update()
+    testing::expect(f.p.e.changes.len() == 1 && f.p.e.changes[0].node == u)
+    testing::expect(f->shown(0, u, f.of_file("ap")).contains("none 1px 1 0px 0px"))
+    // With it, nothing in the page is styled anew.
+    f.p.e.changes->clear()
+    f.p.e->load_far_styles(mut f.p.d, f.file, "")
+    f->update()
+    testing::expect(f.p.e.changes.len() == 1 && f.p.e.changes[0].node == u)
+    testing::expect(f->shown(0, u, f.of_file("ap")).contains("rgb(1, 1, 1) 7px 0.5 0px 0px"))
+    testing::expect(f.p.e.style_id(f.of_page("p")) == before)
+    // Its address is one of the page again, where nothing has that id.
+    f.p.d->unset_far_use(u)
+    f->update()
+    testing::expect(f.p.e.copy_of(0, u) == 0)
+    f.p.d->set_far_use(u, f.of_file("a"))
+    f->update()
+    testing::expect(f.p.e.copy_of(0, u) != 0)
+    f.p.d->release(f.file)
+    testing::expect(f.p.d.far_uses.len() == 0)
+    f->update()
+    testing::expect(f.p.e.copy_of(0, u) == 0)
+}
+
+// `SPRITE` with what its symbols refer to.
+const PAINTED: String = """
+    <svg color="rgb(9,9,9)" fill="rgb(8,8,8)" font-size="12">
+    <style>
+      .s { stop-color: rgb(1,1,1) } :root { --v: rgb(5,5,5) } @media (min-width: 1px) { .m { stop-color: rgb(6,6,6) } }
+      g > .f:first-child { stop-color: rgb(7,7,7) } :root .r { stop-color: rgb(10,10,10) }
+    </style>
+    <symbol id="a"><path fill="url(#g)"/><linearGradient id="in"><stop id="is" stop-color="currentColor"/></linearGradient></symbol>
+    <linearGradient id="g"><stop id="s1" class="s"/><stop id="s2" class="m"/><stop id="s3" style="stop-color: var(--v)"/>
+      <stop id="s4" style="stop-color: var(--p, rgb(11,11,11))"/><stop id="s5" class="r"/><stop id="s6" class="page"/></linearGradient>
+    <g id="around" color="rgb(12,12,12)"><radialGradient><stop id="s7" class="f" stop-color="currentColor"/></radialGradient>
+      <radialGradient><stop id="s8" stop-color="currentColor"/></radialGradient><rect id="beside"/></g>
+    <defs style="display: none"><linearGradient id="unseen"/></defs>
+    <g style="display: none"><linearGradient><stop id="s9" style="display: none; stop-color: rgb(13,13,13)"/></linearGradient></g><path id="half"/>
+    <clipPath id="k"><use id="ku" href="#half"/><rect id="kr" style="width: 2rem; height: calc(10vw + 2px)"/></clipPath></svg>
+    """
+
+// Chromium's answers, read from the colours that show. Fonts are 1px large there until the file
+// gives a size, and nothing is as wide as a hundredth of a viewport.
+test "what a copy refers to in its file has the styles it has there" {
+    var f: FarPage = far_page_of(PAINTED)
+    f.p.e->load_far_styles(mut f.p.d, f.file, "http://localhost/sprite.svg")
+    f->update()
+    testing::expect(f.p.e.style_in(0, f.of_file("s1")) == 0)
+    let u: dom::NodeId = f.of_page("u")
+    f.p.d->set_far_use(u, f.of_file("a"))
+    f->update()
+    let cases: [10][2]String = [
+        ["s1", "rgb(1, 1, 1)"],
+        ["s2", "rgb(0, 0, 0)"],
+        ["s3", "rgb(5, 5, 5)"],
+        ["s4", "rgb(11, 11, 11)"],
+        ["s5", "rgb(10, 10, 10)"],
+        ["s6", "rgb(0, 0, 0)"],
+        ["s7", "rgb(12, 12, 12)"],
+        ["s8", "rgb(12, 12, 12)"],
+        ["s9", "rgb(13, 13, 13)"],
+        ["is", "rgb(9, 9, 9)"],
+    ]
+    for one in cases {
+        testing::expect(f->of_node(one[0], "stop-color") == one[1])
+    }
+    testing::expect(f->of_node("kr", "width") == "24px" && f->of_node("kr", "height") == "2px")
+    for id in ["unseen", "beside", "half"] {
+        testing::expect(f.p.e.style_id(f.of_file(id)) == 0)
+    }
+    // A `use` element there shows a copy of its own.
+    let inner: u32 = f.p.e.copy_of(0, f.of_file("ku"))
+    testing::expect(inner != 0 && f.p.e.style_in(inner, f.of_file("half")) != 0)
+    // Nothing is made again with the next change, and nothing stays once no copy is from the file.
+    let before: StyleId = f.p.e.style_id(f.of_file("s1"))
+    f.p.d->set_named_attribute(u, f.p.d.atoms.find("fill"), "red")
+    f->update()
+    testing::expect(
+        f.p.e.style_id(f.of_file("s1")) == before && f.p.e.copy_of(0, f.of_file("ku")) != 0,
+    )
+    f.p.d->unset_far_use(u)
+    f->update()
+    testing::expect(f.p.e.style_id(f.of_file("s1")) == 0 && f.p.e.copy_of(0, f.of_file("ku")) == 0)
+}
+
+fn (f: mut FarPage)->of_node(id: String, name: String) String {
+    let node: dom::NodeId = f.of_file(id)
+    let style: StyleId = f.p.e.style_in(0, node)
+    if style == 0 {
+        return "nothing"
+    }
+    return f.p.e->text_of_style(f.p.d, node, style, name, null) ?? ""
+}

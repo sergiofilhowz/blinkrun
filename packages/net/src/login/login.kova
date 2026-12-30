@@ -1,0 +1,195 @@
+// User names and passwords: `httpCredentials`, those in an address, and the answers to
+// `WWW-Authenticate`; which hosts go past a proxy.
+
+import net::headers
+import net::url
+import std
+import std::ascii
+import std::base64
+import std::crypto
+
+pub struct Login {
+    pub username: String,
+    pub password: String,
+    // Only for this origin (`https://a.test`); empty for all.
+    pub origin: String = "",
+}
+
+pub fn (l: Login).is_for(target: url::Url) bool {
+    return (
+        l.origin.len() == 0
+        || ascii::equal_ignore_case(l.origin.trim_suffix("/"), target.origin().serialize())
+    )
+}
+
+// What the address itself says: `https://user:pass@a.test/`.
+pub fn Login.of(target: url::Url) ?Login {
+    if !target.has_credentials() {
+        return null
+    }
+    return Login{
+        username: url::decode(target.username()),
+        password: url::decode(target.password()),
+        ..
+    }
+}
+
+pub fn (l: Login).basic() String {
+    let pair: String = "${l.username}:${l.password}"
+    return "Basic ${base64::encode(pair.bytes())}"
+}
+
+fn quoted_value(text: String, name: String) ?String {
+    var i: usize = 0
+    for i < text.len() {
+        for i < text.len() && (text[i] == ' ' || text[i] == ',') {
+            i += 1
+        }
+        let start: usize = i
+        for i < text.len() && text[i] != '=' && text[i] != ',' {
+            i += 1
+        }
+        let key: String = text[start..<i].trim()
+        if i >= text.len() || text[i] == ',' {
+            continue
+        }
+        i += 1
+        var value = ""
+        if i < text.len() && text[i] == '"' {
+            i += 1
+            for i < text.len() && text[i] != '"' {
+                if text[i] == '\\' && i + 1 < text.len() {
+                    i += 1
+                }
+                value->push(text[i])
+                i += 1
+            }
+            i += 1
+        } else {
+            let from: usize = i
+            for i < text.len() && text[i] != ',' {
+                i += 1
+            }
+            value = text[from..<i].trim().clone()
+        }
+        if ascii::equal_ignore_case(key, name) {
+            return value
+        }
+    }
+    return null
+}
+
+fn hex_of(bytes: []u8) String {
+    var out = ""
+    for b in bytes {
+        out->append("${b:02x}")
+    }
+    return out
+}
+
+fn md5_of(text: String) String {
+    let hash: [16]u8 = crypto::md5(text.bytes())
+    return hex_of(hash)
+}
+
+fn sha_of(text: String) String {
+    let hash: [32]u8 = crypto::sha256(text.bytes())
+    return hex_of(hash)
+}
+
+// The value of `Authorization` that answers a 401 (or of `Proxy-Authorization` for a 407): Digest
+// when the server takes it, else Basic. Null when it asks for something else. `random` is for the
+// nonce.
+pub fn (l: Login).answer(
+    challenges: headers::Headers,
+    method: String,
+    target: String,
+    random: u64,
+) ?String {
+    var basic: bool = false
+    for i in 0..<challenges.len() {
+        if (
+            !challenges.is_named(i, "www-authenticate")
+            && !challenges.is_named(i, "proxy-authenticate")
+        ) {
+            continue
+        }
+        let value: String = challenges.value(i).trim()
+        let cut: std::Cut = value.cut(" ") ?? std::Cut{ before: value, after: "" }
+        if ascii::equal_ignore_case(cut.before, "basic") {
+            basic = true
+        }
+        if ascii::equal_ignore_case(cut.before, "digest") {
+            let answer: ?String = l.digest(cut.after, method, target, random)
+            if answer != null {
+                return answer.clone()
+            }
+        }
+    }
+    if basic {
+        return l.basic()
+    }
+    return null
+}
+
+fn (l: Login).digest(said: String, method: String, target: String, random: u64) ?String {
+    let realm: String = quoted_value(said, "realm") ?? ""
+    let nonce: String = quoted_value(said, "nonce") ?? ""
+    let algorithm: String = quoted_value(said, "algorithm") ?? ""
+    let qop: ?String = quoted_value(said, "qop")
+    var takes_auth: bool = false
+    if qop != null {
+        for item in qop.split(",") {
+            takes_auth = takes_auth || ascii::equal_ignore_case(item.trim(), "auth")
+        }
+        if !takes_auth {
+            return null
+        }
+    }
+    var hash: fn(String) String = md5_of
+    let kind: String = ascii::lower(algorithm)
+    match kind {
+        "", "md5", "md5-sess" => {}
+        "sha-256", "sha-256-sess" => hash = sha_of
+        _ => return null
+    }
+    let client: String = "${random:016x}"
+    var first: String = hash("${l.username}:${realm}:${l.password}")
+    if kind.ends_with("-sess") {
+        first = hash("${first}:${nonce}:${client}")
+    }
+    let second: String = hash("${method}:${target}")
+    var proof: String = hash("${first}:${nonce}:${second}")
+    if takes_auth {
+        proof = hash("${first}:${nonce}:00000001:${client}:auth:${second}")
+    }
+    var out: String = "Digest username=\"${l.username}\", realm=\"${realm}\", nonce=\"${nonce}\", uri=\"${target}\""
+    if algorithm.len() > 0 {
+        out->append(", algorithm=${algorithm}")
+    }
+    out->append(", response=\"${proof}\"")
+    let opaque_text: ?String = quoted_value(said, "opaque")
+    if opaque_text != null {
+        out->append(", opaque=\"${opaque_text}\"")
+    }
+    if takes_auth {
+        out->append(", qop=auth, nc=00000001, cnonce=\"${client}\"")
+    }
+    return out
+}
+
+// Whether a host goes past the proxy: `list` is Playwright's `proxy.bypass`,
+// `.com, chromium.org, .domain.com`.
+pub fn is_bypassed(list: String, target: url::Url) bool {
+    let host: String = ".${target.hostname()}"
+    for piece in list.split(",") {
+        let item: String = piece.trim()
+        if item.len() == 0 {
+            continue
+        }
+        if host.ends_with(".${item.trim_prefix("*").trim_prefix(".")}") {
+            return true
+        }
+    }
+    return false
+}

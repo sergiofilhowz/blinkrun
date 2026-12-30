@@ -1,0 +1,456 @@
+import gfx
+import gfx::raster
+import jsvm
+import std
+import std::math
+
+// What `drawImage`, `createPattern` and `createImageBitmap` take pictures from, and px read and
+// written by scripts.
+
+pub enum SourceKind implements std::Equality {
+    // An `<img>`, or an `<image>` of a drawing.
+    Image,
+    Video,
+    Canvas,
+    Offscreen,
+    Bitmap,
+}
+
+pub struct ImageSource {
+    pub kind: SourceKind,
+    // The node or the state, 0 when the value is no source at all.
+    pub handle: u32,
+}
+
+const IMAGE_SOURCES: String = "(CSSImageValue or HTMLCanvasElement or HTMLImageElement or HTMLVideoElement or ImageBitmap or OffscreenCanvas or SVGImageElement or VideoFrame)"
+
+pub fn Page.image_source_of(vm: jsvm::Vm, value: jsvm::Value) ImageSource {
+    let kind: SourceKind
+    match vm.host_class(value) {
+        CLASS_HTML_IMAGE_ELEMENT, CLASS_SVG_IMAGE_ELEMENT => kind = SourceKind.Image
+        CLASS_HTML_VIDEO_ELEMENT => kind = SourceKind.Video
+        CLASS_HTML_CANVAS_ELEMENT => kind = SourceKind.Canvas
+        CLASS_OFFSCREEN_CANVAS => kind = SourceKind.Offscreen
+        CLASS_IMAGE_BITMAP => kind = SourceKind.Bitmap
+        _ => return ImageSource{ kind: SourceKind.Image, handle: 0 }
+    }
+    return ImageSource{ kind: kind, handle: u32.wrap(vm.host_data(value)) }
+}
+
+pub fn (p: mut Page)->read_image_source(
+    vm: mut jsvm::Vm,
+    value: jsvm::Value,
+    where: u32,
+) ImageSource!jsvm::Thrown {
+    var source: ImageSource = Page.image_source_of(vm, value)
+    if source.handle == 0 && p.remote.known.len() > 0 {
+        let here: jsvm::Value = try p->here(mut vm, value)
+        source = Page.image_source_of(vm, here)
+    }
+    if source.handle == 0 {
+        return p->fail_type(mut vm, where, "The provided value is not of type '${IMAGE_SOURCES}'.")
+    }
+    return source
+}
+
+// The picture a source shows now, held for the caller; 0 when it has none yet, and drawing it does
+// nothing.
+pub fn (p: mut Page)->picture_of_source(
+    vm: mut jsvm::Vm,
+    source: ImageSource,
+    where: u32,
+) u32!jsvm::Thrown {
+    let state: String = "InvalidStateError"
+    match source.kind {
+        SourceKind.Image => {
+            if p.is_broken_image(source.handle) {
+                let text: String
+                if MEMBER_NAMES[usize(where & 0x7FFF) / 2] == "createPattern" {
+                    text = "Source image is in the 'broken' state."
+                } else {
+                    text = "The HTMLImageElement provided is in the 'broken' state."
+                }
+                return p->fail(mut vm, where, state, text)
+            }
+            let file: u32 = p.image_to_draw(source.handle)
+            if file == 0 {
+                return 0
+            }
+            return p->picture_of_file(file)
+        }
+        SourceKind.Video => return p->picture_of_video(source.handle)
+        SourceKind.Canvas, SourceKind.Offscreen => {
+            let size: CanvasSize
+            let what: String
+            if source.kind == SourceKind.Canvas {
+                size = p.canvas_size(source.handle)
+                what = "a canvas element"
+            } else {
+                let o: OffscreenState = p.graphics.canvas.offscreen.at(source.handle)
+                size = CanvasSize{ width: o.width, height: o.height }
+                what = "an OffscreenCanvas element"
+            }
+            if size.width == 0 || size.height == 0 {
+                return p->fail(
+                    mut vm,
+                    where,
+                    state,
+                    "The image argument is ${what} with a width or height of 0.",
+                )
+            }
+            return p->picture_of_drawing(p->drawing_of_source(source))
+        }
+        SourceKind.Bitmap => {
+            let picture: u32 = p.graphics.bitmaps.at(source.handle).picture
+            if picture == 0 {
+                return p->fail(mut vm, where, state, "The image source is detached")
+            }
+            p->hold_picture(picture)
+            return picture
+        }
+    }
+}
+
+// The same for `createImageBitmap`, which has errors of its own and gives nothing silently.
+fn (p: mut Page)->picture_for_bitmap(
+    vm: mut jsvm::Vm,
+    source: ImageSource,
+    options: BitmapOptions,
+    where: u32,
+) u32!jsvm::Thrown {
+    let state: String = "InvalidStateError"
+    let unusable: String = "The image source is not usable."
+    match source.kind {
+        SourceKind.Image => {
+            let file: u32 = p.image_to_draw(source.handle)
+            if file != 0 && !p.is_broken_image(source.handle) {
+                let it: ImageFile = p.graphics.images.files.at(file)
+                if (
+                    it.svg
+                    && !it.natural.has_both()
+                    && options.to_width == 0
+                    && options.to_height == 0
+                ) {
+                    return p->fail(
+                        mut vm,
+                        where,
+                        state,
+                        "The image element contains an SVG image without natural dimensions, and no resize options are specified.",
+                    )
+                }
+            }
+            if file == 0 && !p.is_broken_image(source.handle) {
+                return p->fail(mut vm, where, state, unusable)
+            }
+        }
+        SourceKind.Canvas, SourceKind.Offscreen => {
+            let drawing: u32 = p->drawing_of_source(source)
+            let d: Drawing = p.graphics.canvas.drawings.at(drawing)
+            if d.width == 0 || d.height == 0 {
+                let side: String
+                if d.width == 0 {
+                    side = "width"
+                } else {
+                    side = "height"
+                }
+                return p->fail(mut vm, where, state, "The image source's ${side} is 0.")
+            }
+        }
+        SourceKind.Bitmap => {
+            if p.graphics.bitmaps.at(source.handle).picture == 0 {
+                return p->fail(mut vm, where, state, unusable)
+            }
+        }
+        _ => {}
+    }
+    let picture: u32 = try p->picture_of_source(mut vm, source, where)
+    if picture == 0 {
+        return p->fail(mut vm, where, state, unusable)
+    }
+    return picture
+}
+
+pub fn (p: mut Page)->drawing_of_source(source: ImageSource) u32 {
+    if source.kind == SourceKind.Offscreen {
+        return p->drawing_of_offscreen(source.handle)
+    }
+    return p->drawing_of_element(source.handle)
+}
+
+// ---- drawImage ---------------------------------------------------------------------------------------------------------------
+
+fn spanned_rect(x: f64, y: f64, width: f64, height: f64) raster::Rect {
+    return raster::Rect{
+        left: clamped_float(math::min(x, x + width)),
+        top: clamped_float(math::min(y, y + height)),
+        right: clamped_float(math::max(x, x + width)),
+        bottom: clamped_float(math::max(y, y + height)),
+    }
+}
+
+pub fn (p: mut Page)->canvas_draw_image_draw_image(
+    vm: mut jsvm::Vm,
+    this: u32,
+    args: jsvm::Args,
+    where: u32,
+) !jsvm::Thrown {
+    if args.count != 3 && args.count != 5 && args.count < 9 {
+        return vm->throw_type("${place_text(where)}: Overload resolution failed.")
+    }
+    let source: ImageSource = try p->read_image_source(mut vm, vm.arg(args, 0), where)
+    var n: [8]f64 = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    let count: usize = math::min(usize(args.count) - 1, 8)
+    for i in 0..<count {
+        n[i] = try vm->to_number(mut p, vm.arg(args, u32(i) + 1))
+    }
+    let picture: u32 = try p->picture_of_source(mut vm, source, where)
+    if picture == 0 {
+        return
+    }
+    p->draw_picture(this, picture, n[0..<count])
+    p->drop_picture(picture)
+}
+
+// Draws a picture where two, four or eight numbers say.
+fn (p: mut Page)->draw_picture(this: u32, picture: u32, n: []f64) {
+    let width = f64(p.graphics.canvas.pictures.at(picture).width)
+    let height = f64(p.graphics.canvas.pictures.at(picture).height)
+    if !all_finite(n) || !p.can_draw(this) {
+        return
+    }
+    var from: raster::Rect = spanned_rect(0.0, 0.0, width, height)
+    let whole: raster::Rect = from
+    let place: raster::Rect
+    match n.len() {
+        2 => place = spanned_rect(n[0], n[1], width, height)
+        4 => place = spanned_rect(n[0], n[1], n[2], n[3])
+        _ => {
+            from = spanned_rect(n[0], n[1], n[2], n[3])
+            place = spanned_rect(n[4], n[5], n[6], n[7])
+        }
+    }
+    var to: raster::Rect = place
+    if is_nothing(from) || is_nothing(to) {
+        return
+    }
+    // What lies outside of the picture is transparent, and takes its part of the room.
+    let inside: raster::Rect = from.intersect(whole)
+    if is_nothing(inside) {
+        return
+    }
+    if inside != from {
+        let sx: f32 = (to.right - to.left) / (from.right - from.left)
+        let sy: f32 = (to.bottom - to.top) / (from.bottom - from.top)
+        to = raster::Rect{
+            left: to.left + (inside.left - from.left) * sx,
+            top: to.top + (inside.top - from.top) * sy,
+            right: to.right + (inside.right - from.right) * sx,
+            bottom: to.bottom + (inside.bottom - from.bottom) * sy,
+        }
+    }
+    p->begin_step(this)
+    let drawing: u32 = p.context_at(this).drawing
+    p->use_picture(drawing, picture)
+    let look: u32 = p->record_look(this)
+    let log: mut DrawLog = mut p.graphics.canvas.drawings->at(drawing).log
+    log.images->push(DrawImage{ picture: picture, from: inside, to: to })
+    let item = u32(log.images.len() - 1)
+    p->push_step(this, DrawStep{ kind: DrawKind.Image, look: look, item: item, .. })
+}
+
+// ---- px ------------------------------------------------------------------------------------------------------------------------
+
+pub fn (p: mut Page)->canvas_image_data_create_image_data(
+    vm: mut jsvm::Vm,
+    _: u32,
+    args: jsvm::Args,
+    where: u32,
+) u32!jsvm::Thrown {
+    if args.count == 1 {
+        let given: jsvm::Value = vm.arg(args, 0)
+        let other: u32 = p.handle_of(vm, given, CLASS_IMAGE_DATA, CLASS_IMAGE_DATA)
+        if other == 0 {
+            return vm->throw_type("${place_text(where)}: parameter 1 is not of type 'ImageData'.")
+        }
+        let state: ImageDataState = p.graphics.image_data.at(other)
+        let settings = PixelSettings{ space: state.space, float: state.float }
+        return try p->add_blank_image_data(mut vm, state.width, state.height, settings, where, ".")
+    }
+    let width: i32 = try p->value_enforced_i32(mut vm, vm.arg(args, 0), where)
+    let height: i32 = try p->value_enforced_i32(mut vm, vm.arg(args, 1), where)
+    let settings: PixelSettings = try p->read_pixel_settings(mut vm, vm.arg(args, 2), where)
+    if width == 0 {
+        return p->fail_size(mut vm, "width", where)
+    }
+    if height == 0 {
+        return p->fail_size(mut vm, "height", where)
+    }
+    return try p->add_blank_image_data(
+        mut vm,
+        u32(math::abs(i64(width))),
+        u32(math::abs(i64(height))),
+        settings,
+        where,
+        ".",
+    )
+}
+
+pub fn (p: mut Page)->canvas_image_data_get_image_data(
+    vm: mut jsvm::Vm,
+    this: u32,
+    sx: i32,
+    sy: i32,
+    sw: i32,
+    sh: i32,
+    settings: jsvm::Value,
+    where: u32,
+) u32!jsvm::Thrown {
+    let form: PixelSettings = try p->read_pixel_settings(mut vm, settings, where)
+    if sw == 0 || sh == 0 {
+        let side: String
+        if sw == 0 {
+            side = "width"
+        } else {
+            side = "height"
+        }
+        return p->fail(mut vm, where, "IndexSizeError", "The source ${side} is 0.")
+    }
+    let drawing: u32 = p.context_at(this).drawing
+    if p.graphics.canvas.drawings.at(drawing).tainted {
+        return p->fail(
+            mut vm,
+            where,
+            "SecurityError",
+            "The canvas has been tainted by cross-origin data.",
+        )
+    }
+    let width = u32(math::abs(i64(sw)))
+    let height = u32(math::abs(i64(sh)))
+    let left: i64 = math::min(i64(sx), i64(sx) + i64(sw))
+    let top: i64 = math::min(i64(sy), i64(sy) + i64(sh))
+    let made: u32 = try p->add_blank_image_data(mut vm, width, height, form, where, "")
+    let data: jsvm::Value = p.graphics.image_data.at(made).data
+    p->rasterise(drawing)
+    let d: Drawing = p.graphics.canvas.drawings.at(drawing)
+    let painter: ?gfx::Painter = d.painter
+    if painter == null && !d.opaque {
+        return made
+    }
+    let bytes: mut List<u8> = mut vm->buffer_store(vm.view_buffer(data))
+    for y in 0..<height {
+        let from_y: i64 = top + i64(y)
+        if from_y < 0 || from_y >= i64(d.height) {
+            continue
+        }
+        for x in 0..<width {
+            let from_x: i64 = left + i64(x)
+            if from_x < 0 || from_x >= i64(d.width) {
+                continue
+            }
+            var px: u32 = 0
+            if painter != null {
+                px = gfx::unpremultiply(painter.surface().pixel(u32(from_x), u32(from_y)))
+            }
+            if d.opaque {
+                px |= 0xFF00_0000
+            }
+            let at: usize = usize(y) * usize(width) + usize(x)
+            if form.float {
+                for k in 0..<4 {
+                    let half: u32 = float_to_half(f32((px >> u32(k * 8)) & 0xFF) / 255.0)
+                    bytes[at * 8 + k * 2] = u8(half & 0xFF)
+                    bytes[at * 8 + k * 2 + 1] = u8(half >> 8)
+                }
+            } else {
+                for k in 0..<4 {
+                    bytes[at * 4 + k] = u8((px >> u32(k * 8)) & 0xFF)
+                }
+            }
+        }
+    }
+    return made
+}
+
+// A number from 0 to 1 in half precision.
+fn float_to_half(x: f32) u32 {
+    let bits: u32 = f32.to_bits(x)
+    let exponent: u32 = (bits >> 23) & 255
+    if exponent < 113 {
+        return u32(x * 16777216.0 + 0.5)
+    }
+    let whole: u32 = ((exponent - 112) << 10) | ((bits >> 13) & 1023)
+    if (bits & 0x1000) != 0 && (bits & 0x2FFF) != 0 {
+        return whole + 1
+    }
+    return whole
+}
+
+pub fn (p: mut Page)->canvas_image_data_put_image_data(
+    vm: mut jsvm::Vm,
+    this: u32,
+    args: jsvm::Args,
+    where: u32,
+) !jsvm::Thrown {
+    let given: jsvm::Value = vm.arg(args, 0)
+    let data: u32 = p.handle_of(vm, given, CLASS_IMAGE_DATA, CLASS_IMAGE_DATA)
+    if data == 0 {
+        return vm->throw_type("${place_text(where)}: parameter 1 is not of type 'ImageData'.")
+    }
+    if args.count > 3 && args.count < 7 {
+        return vm->throw_type("${place_text(where)}: Overload resolution failed.")
+    }
+    var n: [6]i64 = [0, 0, 0, 0, 0, 0]
+    let count: usize = math::min(usize(args.count) - 1, 6)
+    for i in 0..<count {
+        n[i] = i64(try p->value_enforced_i32(mut vm, vm.arg(args, u32(i) + 1), where))
+    }
+    let width = i64(p.graphics.image_data.at(data).width)
+    let height = i64(p.graphics.image_data.at(data).height)
+    if count < 6 {
+        n[4] = width
+        n[5] = height
+    }
+    let pixels: ?List<u32> = p.pixels_of_image_data(vm, data)
+    if pixels == null {
+        return p->fail(mut vm, where, "InvalidStateError", "The source data has been detached.")
+    }
+    // The part of the data that counts, and of that what lands on the canvas.
+    let drawing: u32 = p.context_at(this).drawing
+    let d: Drawing = p.graphics.canvas.drawings.at(drawing)
+    var left: i64 = math::max(math::min(n[2], n[2] + n[4]), 0)
+    var top: i64 = math::max(math::min(n[3], n[3] + n[5]), 0)
+    var right: i64 = math::min(math::max(n[2], n[2] + n[4]), width)
+    var bottom: i64 = math::min(math::max(n[3], n[3] + n[5]), height)
+    left = math::max(left, -n[0])
+    top = math::max(top, -n[1])
+    right = math::min(right, i64(d.width) - n[0])
+    bottom = math::min(bottom, i64(d.height) - n[1])
+    if left >= right || top >= bottom {
+        return
+    }
+    let opaque: bool = d.opaque
+    var part = List<u32>.new()
+    part->reserve(usize((right - left) * (bottom - top)))
+    for y in top..<bottom {
+        for x in left..<right {
+            var px: u32 = premultiply(pixels[usize(y * width + x)])
+            if opaque {
+                px |= 0xFF00_0000
+            }
+            part->push(px)
+        }
+    }
+    p->touch_drawing(drawing)
+    let log: mut DrawLog = mut p.graphics.canvas.drawings->at(drawing).log
+    log.blocks->push(
+        DrawBlock{
+            x: i32(left + n[0]),
+            y: i32(top + n[1]),
+            width: u32(right - left),
+            height: u32(bottom - top),
+            pixels: own part,
+        },
+    )
+    let item = u32(log.blocks.len() - 1)
+    p->push_step(this, DrawStep{ kind: DrawKind.Block, look: 0, item: item, .. })
+}

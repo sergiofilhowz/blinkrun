@@ -1,0 +1,168 @@
+font-weight em  font-size:10px;	29.75
+font-weight em  	29.75
+font-weight em font-family:Arial; font-size:10px;	29.75
+font-weight em font-family:Arial; 	29.75
+font-weight em font-family:monospace; font-size:10px;	29.75
+font-weight em font-family:monospace; 	29.75
+font-stretch em  font-size:10px;	29.75%
+font-stretch em  	29.75%
+font-stretch em font-family:Arial; font-size:10px;	29.75%
+font-stretch em font-family:Arial; 	29.75%
+font-stretch em font-family:monospace; font-size:10px;	29.75%
+font-stretch em font-family:monospace; 	29.75%
+font-style em  font-size:10px;	oblique 29.75deg
+font-style em  	oblique 29.75deg
+font-style em font-family:Arial; font-size:10px;	oblique 29.75deg
+font-style em font-family:Arial; 	oblique 29.75deg
+font-style em font-family:monospace; font-size:10px;	oblique 29.75deg
+font-style em font-family:monospace; 	oblique 29.75deg
+font-size-adjust em  font-size:10px;	30
+font-size-adjust em  	30
+font-size-adjust em font-family:Arial; font-size:10px;	30
+font-size-adjust em font-family:Arial; 	30
+font-size-adjust em font-family:monospace; font-size:10px;	30
+font-size-adjust em font-family:monospace; 	30
+font-weight ex  font-size:10px;	15.75
+font-weight ex  	15.75
+font-weight ex font-family:Arial; font-size:10px;	15.75
+font-weight ex font-family:Arial; 	15.75
+font-weight ex font-family:monospace; font-size:10px;	15.75
+font-weight ex font-family:monospace; 	15.75
+font-stretch ex  font-size:10px;	15.75%
+font-stretch ex  	15.75%
+font-stretch ex font-family:Arial; font-size:10px;	15.75%
+font-stretch ex font-family:Arial; 	15.75%
+font-stretch ex font-family:monospace; font-size:10px;	15.75%
+font-stretch ex font-family:monospace; 	15.75%
+font-style ex  font-size:10px;	oblique 15.75deg
+font-style ex  	oblique 15.75deg
+font-style ex font-family:Arial; font-size:10px;	oblique 15.75deg
+font-style ex font-family:Arial; 	oblique 15.75deg
+font-style ex font-family:monospace; font-size:10px;	oblique 15.75deg
+font-style ex font-family:monospace; 	oblique 15.75deg
+font-size-adjust ex  font-size:10px;	15.8496
+font-size-adjust ex  	15.8496
+font-size-adjust ex font-family:Arial; font-size:10px;	15.8496
+font-size-adjust ex font-family:Arial; 	15.8496
+font-size-adjust ex font-family:monospace; font-size:10px;	15.8496
+font-size-adjust ex font-family:monospace; 	15.8496
+font-weight cap  font-size:10px;	20.5
+font-weight cap  	20.5
+font-weight cap font-family:Arial; font-size:10px;	20.5
+font-weight cap font-family:Arial; 	20.5
+font-weight cap font-family:monospace; font-size:10px;	20.5
+font-weight cap font-family:monospace; 	20.5
+font-stretch cap  font-size:10px;	20.5%
+font-stretch cap  	20.5%
+font-stretch cap font-family:Arial; font-size:10px;	20.5%
+font-stretch cap font-family:Arial; 	20.5%
+font-stretch cap font-family:monospace; font-size:10px;	20.5%
+font-stretch cap font-family:monospace; 	20.5%
+font-style cap  font-size:10px;	oblique 20.5deg
+font-style cap  	oblique 20.5deg
+font-style cap font-family:Arial; font-size:10px;	oblique 20.5deg
+font-style cap font-family:Arial; 	oblique 20.5deg
+font-style cap font-family:monospace; font-size:10px;	oblique 20.5deg
+font-style cap font-family:monospace; 	oblique 20.5deg
+font-size-adjust cap  font-size:10px;	20.6396
+font-size-adjust cap  	20.6396
+font-size-adjust cap font-family:Arial; font-size:10px;	20.6396
+font-size-adjust cap font-family:Arial; 	20.6396
+font-size-adjust cap font-family:monospace; font-size:10px;	20.6396
+font-size-adjust cap font-family:monospace; 	20.6396
+font-weight ch  font-size:10px;	16.5
+font-weight ch  	16.5
+font-weight ch font-family:Arial; font-size:10px;	16.5
+font-weight ch font-family:Arial; 	16.5
+font-weight ch font-family:monospace; font-size:10px;	16.5
+font-weight ch font-family:monospace; 	16.5
+font-stretch ch  font-size:10px;	16.5%
+font-stretch ch  	16.5%
+font-stretch ch font-family:Arial; font-size:10px;	16.5%
+font-stretch ch font-family:Arial; 	16.5%
+font-stretch ch font-family:monospace; font-size:10px;	16.5%
+font-stretch ch font-family:monospace; 	16.5%
+font-style ch  font-size:10px;	oblique 16.5deg
+font-style ch  	oblique 16.5deg
+font-style ch font-family:Arial; font-size:10px;	oblique 16.5deg
+font-style ch font-family:Arial; 	oblique 16.5deg
+font-style ch font-family:monospace; font-size:10px;	oblique 16.5deg
+font-style ch font-family:monospace; 	oblique 16.5deg
+font-size-adjust ch  font-size:10px;	16.6846
+font-size-adjust ch  	16.6846
+font-size-adjust ch font-family:Arial; font-size:10px;	16.6846
+font-size-adjust ch font-family:Arial; 	16.6846
+font-size-adjust ch font-family:monospace; font-size:10px;	16.6846
+font-size-adjust ch font-family:monospace; 	16.6846
+font-weight ic  font-size:10px;	29.75
+font-weight ic  	29.75
+font-weight ic font-family:Arial; font-size:10px;	29.75
+font-weight ic font-family:Arial; 	29.75
+font-weight ic font-family:monospace; font-size:10px;	29.75
+font-weight ic font-family:monospace; 	29.75
+font-stretch ic  font-size:10px;	29.75%
+font-stretch ic  	29.75%
+font-stretch ic font-family:Arial; font-size:10px;	29.75%
+font-stretch ic font-family:Arial; 	29.75%
+font-stretch ic font-family:monospace; font-size:10px;	29.75%
+font-stretch ic font-family:monospace; 	29.75%
+font-style ic  font-size:10px;	oblique 29.75deg
+font-style ic  	oblique 29.75deg
+font-style ic font-family:Arial; font-size:10px;	oblique 29.75deg
+font-style ic font-family:Arial; 	oblique 29.75deg
+font-style ic font-family:monospace; font-size:10px;	oblique 29.75deg
+font-style ic font-family:monospace; 	oblique 29.75deg
+font-size-adjust ic  font-size:10px;	30
+font-size-adjust ic  	30
+font-size-adjust ic font-family:Arial; font-size:10px;	30
+font-size-adjust ic font-family:Arial; 	30
+font-size-adjust ic font-family:monospace; font-size:10px;	30
+font-size-adjust ic font-family:monospace; 	30
+font-weight lh  font-size:10px;	34
+font-weight lh  	34
+font-weight lh font-family:Arial; font-size:10px;	34
+font-weight lh font-family:Arial; 	34
+font-weight lh font-family:monospace; font-size:10px;	34
+font-weight lh font-family:monospace; 	34
+font-stretch lh  font-size:10px;	34%
+font-stretch lh  	34%
+font-stretch lh font-family:Arial; font-size:10px;	34%
+font-stretch lh font-family:Arial; 	34%
+font-stretch lh font-family:monospace; font-size:10px;	34%
+font-stretch lh font-family:monospace; 	34%
+font-style lh  font-size:10px;	oblique 34deg
+font-style lh  	oblique 34deg
+font-style lh font-family:Arial; font-size:10px;	oblique 34deg
+font-style lh font-family:Arial; 	oblique 34deg
+font-style lh font-family:monospace; font-size:10px;	oblique 34deg
+font-style lh font-family:monospace; 	oblique 34deg
+font-size-adjust lh  font-size:10px;	34
+font-size-adjust lh  	34
+font-size-adjust lh font-family:Arial; font-size:10px;	34
+font-size-adjust lh font-family:Arial; 	34
+font-size-adjust lh font-family:monospace; font-size:10px;	34
+font-size-adjust lh font-family:monospace; 	34
+font-weight rem  font-size:10px;	16
+font-weight rem  	16
+font-weight rem font-family:Arial; font-size:10px;	16
+font-weight rem font-family:Arial; 	16
+font-weight rem font-family:monospace; font-size:10px;	16
+font-weight rem font-family:monospace; 	16
+font-stretch rem  font-size:10px;	16%
+font-stretch rem  	16%
+font-stretch rem font-family:Arial; font-size:10px;	16%
+font-stretch rem font-family:Arial; 	16%
+font-stretch rem font-family:monospace; font-size:10px;	16%
+font-stretch rem font-family:monospace; 	16%
+font-style rem  font-size:10px;	oblique 16deg
+font-style rem  	oblique 16deg
+font-style rem font-family:Arial; font-size:10px;	oblique 16deg
+font-style rem font-family:Arial; 	oblique 16deg
+font-style rem font-family:monospace; font-size:10px;	oblique 16deg
+font-style rem font-family:monospace; 	oblique 16deg
+font-size-adjust rem  font-size:10px;	16
+font-size-adjust rem  	16
+font-size-adjust rem font-family:Arial; font-size:10px;	16
+font-size-adjust rem font-family:Arial; 	16
+font-size-adjust rem font-family:monospace; font-size:10px;	16
+font-size-adjust rem font-family:monospace; 	16

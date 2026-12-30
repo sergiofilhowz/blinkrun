@@ -1,0 +1,658 @@
+import jsvm
+import std::math
+
+// What the built-ins share: keys, installing, V8's way to name values in messages, lengths and
+// indices, species.
+
+pub const UNDEFINED: Value = jsvm::UNDEFINED
+
+pub const NULL: Value = jsvm::NULL
+
+pub const TRUE: Value = jsvm::TRUE
+
+pub const FALSE: Value = jsvm::FALSE
+
+pub const HOLE: Value = jsvm::HOLE
+
+// The string without characters.
+pub const EMPTY: Value = jsvm::Value{ bits: (jsvm::TAG_STRING << 48) | u64(jsvm::A_EMPTY) }
+
+// 2^53 - 1.
+pub const MAX_SAFE: f64 = 9007199254740991.0
+
+// The largest array index and one more, as numbers.
+pub const INDEX_LIMIT: f64 = 4294967295.0
+
+// The numbers of what `Library.roots` keeps.
+
+// `Object.prototype.toString` and `Error.prototype.toString`: messages know objects by them.
+pub const R_OBJECT_TO_STRING: usize = 0
+
+pub const R_ERROR_TO_STRING: usize = 1
+
+// The original `exec` of RegExps and `then` of promises: while they stand, shortcuts hold.
+pub const R_REGEXP_EXEC: usize = 2
+
+pub const R_PROMISE_THEN: usize = 3
+
+pub const R_ARRAY_CONSTRUCTOR: usize = 4
+
+pub const R_MAP_ITERATOR: usize = 5
+
+pub const R_SET_ITERATOR: usize = 6
+
+pub const R_STRING_ITERATOR: usize = 7
+
+pub const R_REGEXP_STRING_ITERATOR: usize = 8
+
+// `Map.prototype.set` and `Set.prototype.add`: the constructors skip them while they stand.
+pub const R_MAP_SET: usize = 9
+
+pub const R_SET_ADD: usize = 10
+
+pub const R_WEAK_MAP: usize = 11
+
+pub const R_WEAK_SET: usize = 12
+
+pub const R_WEAK_REF: usize = 13
+
+pub const R_FINALIZATION_REGISTRY: usize = 14
+
+pub const R_DISPOSABLE_STACK: usize = 15
+
+pub const R_ASYNC_DISPOSABLE_STACK: usize = 16
+
+// The `next` of the iterators of maps and sets: iteration steps them without calling it.
+pub const R_MAP_NEXT: usize = 17
+
+pub const R_SET_NEXT: usize = 18
+
+pub const R_WEAK_MAP_SET: usize = 19
+
+pub const R_WEAK_SET_ADD: usize = 20
+
+pub const R_MAP_CONSTRUCTOR: usize = 21
+
+pub const R_PROMISE_RESOLVE: usize = 22
+
+pub const R_ITERATOR_CONSTRUCTOR: usize = 23
+
+pub const R_SHARED_BUFFER: usize = 24
+
+pub const R_TYPED_ARRAY: usize = 25
+
+pub const R_REGEXP_CONSTRUCTOR: usize = 26
+
+// The first of the constructors of typed arrays, in the order of `VIEW_KINDS`.
+pub const R_VIEWS: usize = 28
+
+// The number of the first prototype of `Intl` and of `Temporal`.
+pub const R_INTL: usize = 40
+
+pub const R_TEMPORAL: usize = 64
+
+// The string that a RegExp ran over last, whose units the library keeps, and the string of the last
+// match, with what a script set `RegExp.input` to.
+pub const R_SUBJECT: usize = 80
+
+pub const R_LAST_SUBJECT: usize = 81
+
+pub const R_LAST_INPUT: usize = 82
+
+// What the untouched `RegExp.prototype` holds, by `keep_slots`, and a RegExp that nobody touches.
+pub const R_REGEXP_KEPT: usize = 83
+
+// What `Array` holds, and an array that nobody touches.
+pub const R_ARRAY_KEPT: usize = 84
+
+pub const R_ARRAY_INSTANCE: usize = 88
+
+pub const R_REGEXP_INSTANCE: usize = 87
+
+// The waits of `Atomics.waitAsync`: an array of a buffer, a byte and a promise for each.
+const R_WAITS: usize = 85
+
+// Gives the name of the realm's time zone at a time in its locale: `jslib::intl` installs it.
+pub const R_ZONE_NAME: usize = 86
+
+// What `Object.prototype` holds.
+pub const R_OBJECT_KEPT: usize = 89
+
+pub const R_COUNT: usize = 90
+
+// A native has to take the realm as `mut`, and Kova warns of one that never changes it, which a
+// release build refuses. One that only reads calls this.
+pub fn reads_only(vm: mut Vm) {
+    vm.library.read = true
+}
+
+// Defines a method of a built-in on `o`; the name `Symbol.iterator` names the well-known symbol.
+pub fn method(vm: mut Vm, o: Value, name: String, length: u32, f: own jsvm::NativeFn) {
+    let id: u32 = vm->add_native(f)
+    vm->method(o, name, id, length)
+}
+
+// The same, giving the function.
+pub fn method_value(vm: mut Vm, o: Value, name: String, length: u32, f: own jsvm::NativeFn) Value {
+    let id: u32 = vm->add_native(f)
+    let v: Value = vm->native_function(id, name, length)
+    hidden(mut vm, o, name, v)
+    return v
+}
+
+// Defines a getter of a built-in on `o`.
+pub fn getter(vm: mut Vm, o: Value, name: String, f: own jsvm::NativeFn) {
+    let id: u32 = vm->add_native(f)
+    vm->getter(o, name, id)
+}
+
+// Defines a getter with a setter.
+pub fn accessor(
+    vm: mut Vm,
+    o: Value,
+    name: String,
+    get: own jsvm::NativeFn,
+    set: own jsvm::NativeFn,
+) {
+    let get_id: u32 = vm->add_native(get)
+    let set_id: u32 = vm->add_native(set)
+    vm->accessor(o, name, get_id, set_id)
+}
+
+// The key of a name that is no array index.
+pub fn name_key(vm: mut Vm, name: String) Key {
+    return jsvm::Key.atom(vm->atom(name))
+}
+
+// Defines a property that scripts may change but don't see in a loop.
+pub fn hidden(vm: mut Vm, o: Value, name: String, v: Value) {
+    let key: Key = name_key(mut vm, name)
+    vm->define(o, key, v, jsvm::HIDDEN)
+}
+
+// Defines a constant.
+pub fn constant(vm: mut Vm, o: Value, name: String, v: Value) {
+    let key: Key = name_key(mut vm, name)
+    vm->define(o, key, v, jsvm::FROZEN)
+}
+
+// Defines a property as an assignment does.
+pub fn plain(vm: mut Vm, o: Value, name: String, v: Value) {
+    let key: Key = name_key(mut vm, name)
+    vm->define(o, key, v, jsvm::PLAIN)
+}
+
+// `o[Symbol.toStringTag] = tag`, not writable.
+pub fn tag(vm: mut Vm, o: Value, text: String) {
+    let v: Value = vm->string(text)
+    vm->define(o, S_TO_STRING_TAG, v, jsvm::CONFIGURABLE)
+}
+
+// Installs a constructor whose prototype is an object the engine made.
+pub fn class_of(
+    vm: mut Vm,
+    name: String,
+    length: u32,
+    f: own jsvm::NativeFn,
+    which: jsvm::Intrinsic,
+) Value {
+    let id: u32 = vm->add_native(f)
+    let proto: Value = vm.intrinsic(which)
+    let c: Value = vm->native_constructor(id, name, length, proto)
+    hidden(mut vm, vm.global(), name, c)
+    return c
+}
+
+// Remembers what the own properties of an object hold now, for `is_untouched`.
+pub fn keep_slots(vm: mut Vm, root: usize, o: Value) {
+    var kept = List<Value>.from([o, jsvm::Value.number(f64(vm.shape_id(o)))])
+    kept->append(vm.slots_of(o))
+    vm.library.roots[root] = with_values(mut vm, jsvm::NULL, C_RECORD, kept)
+}
+
+// Whether they hold the same still: then short cuts past them do what they would.
+pub fn is_untouched(vm: Vm, root: usize) bool {
+    let kept: Value = vm.library.roots[root]
+    return has_kept_shape(vm, root) && vm.slots_are(vm.internal(kept, 0), kept, 2)
+}
+
+// Whether it has the same properties of the same kinds still, whatever they hold.
+pub fn has_kept_shape(vm: Vm, root: usize) bool {
+    let kept: Value = vm.library.roots[root]
+    return f64(vm.shape_id(vm.internal(kept, 0))) == vm.internal(kept, 1).as_number()
+}
+
+// `get [Symbol.species]`, which gives `this`.
+pub fn species_getter(vm: mut Vm, c: Value) {
+    getter(mut vm, c, "Symbol.species", give_this)
+}
+
+fn give_this(_: mut Vm, _: mut Host, args: Args) Value!Thrown {
+    return args.this
+}
+
+// Holds the place of a method that `jslib::intl` installs, so that keys come in Chromium's order.
+pub fn needs_intl(vm: mut Vm, _: mut Host, _: Args) Value!Thrown {
+    return vm->throw_type("Intl is not installed")
+}
+
+// The text of a value that isn't what a call site needs: V8's `BuildDefaultCallSite`.
+pub fn call_text(vm: Vm, v: Value) String {
+    let kind: String = vm.typeof(v)
+    if v.is_string() {
+        return "${kind} \"${vm.text(v)}\""
+    }
+    if v.is_null() || v.is_boolean() || v.is_number() {
+        return "${kind} ${primitive_text(vm, v)}"
+    }
+    return kind.clone()
+}
+
+// `ToString` of a primitive that isn't a symbol.
+pub fn primitive_text(vm: Vm, v: Value) String {
+    if v.is_string() {
+        return vm.text(v)
+    }
+    if v.is_undefined() {
+        return "undefined"
+    }
+    if v.is_null() {
+        return "null"
+    }
+    if v.is_boolean() {
+        return "${v.as_boolean()}"
+    }
+    if v.is_number() {
+        return number_text(v.as_number())
+    }
+    if v.is_bigint() {
+        return bigint_text(vm, v, 10)
+    }
+    return ""
+}
+
+// Throws "x is not a function", as a built-in says it of a callback.
+pub fn not_callable(vm: mut Vm, v: Value) Thrown {
+    let text: String = call_text(vm, v)
+    return vm->throw_type("${text} is not a function")
+}
+
+// The same of what a property has: V8's `GetMethod`.
+pub fn not_a_method(vm: mut Vm, host: mut Host, o: Value, name: String, v: Value) Thrown {
+    let text: String = shown(mut vm, mut host, v)
+    let owner: String = shown(mut vm, mut host, o)
+    return vm->throw_type(
+        "'${text}' returned for property '${name}' of object '${owner}' is not a function",
+    )
+}
+
+// An own or inherited data property, read without running anything; `HOLE` for none.
+fn quiet_get(vm: mut Vm, host: mut Host, o: Value, key: Key) Value {
+    var at: Value = o
+    for _ in 0..<64 {
+        if !at.is_object() || !vm.proxy_target(at).is_undefined() {
+            return HOLE
+        }
+        let found: ?jsvm::Property!Thrown = vm->own_property(mut host, at, key)
+        if found.error != null {
+            return HOLE
+        }
+        if found != null {
+            return found.value
+        }
+        at = vm.prototype(at)
+    }
+    return HOLE
+}
+
+// A value in a message, without calling anything: V8's `NoSideEffectsToString`.
+pub fn shown(vm: mut Vm, host: mut Host, v: Value) String {
+    if v.is_symbol() {
+        let d: Value = vm.symbol_description(v)
+        if d.is_undefined() {
+            return "Symbol()"
+        }
+        return "Symbol(${vm.text(d)})"
+    }
+    if !v.is_object() {
+        return primitive_text(vm, v)
+    }
+    if vm.is_callable(v) && vm.proxy_target(v).is_undefined() {
+        return vm.function_source(v)
+    }
+    let to_string: Value = quiet_get(mut vm, mut host, v, K_TO_STRING)
+    if vm.is_error(v) || to_string == vm.library.roots[R_ERROR_TO_STRING] {
+        return quiet_error_text(mut vm, mut host, v)
+    }
+    if to_string == vm.library.roots[R_OBJECT_TO_STRING] {
+        let c: Value = quiet_get(mut vm, mut host, v, K_CONSTRUCTOR)
+        if c.is_object() && vm.is_callable(c) {
+            let name: Value = quiet_get(mut vm, mut host, c, K_NAME)
+            if name.is_string() && vm.string_length(name) != 0 {
+                return "#<${vm.text(name)}>"
+            }
+        }
+    }
+    let tagged: Value = quiet_get(mut vm, mut host, v, S_TO_STRING_TAG)
+    if tagged.is_string() {
+        return "[object ${vm.text(tagged)}]"
+    }
+    return "[object ${builtin_tag(vm, v)}]"
+}
+
+fn quiet_error_text(vm: mut Vm, host: mut Host, v: Value) String {
+    let name: Value = quiet_get(mut vm, mut host, v, K_NAME)
+    let message: Value = quiet_get(mut vm, mut host, v, K_MESSAGE)
+    let left: String
+    if name.is_hole() || name.is_undefined() {
+        left = "Error"
+    } else {
+        left = shown(mut vm, mut host, name)
+    }
+    let right: String
+    if message.is_hole() || message.is_undefined() {
+        right = ""
+    } else {
+        right = shown(mut vm, mut host, message)
+    }
+    if left.len() == 0 {
+        return right
+    }
+    if right.len() == 0 {
+        return left
+    }
+    return "${left}: ${right}"
+}
+
+// The class of an object as `Object.prototype.toString` says it when no tag does.
+pub fn builtin_tag(vm: Vm, v: Value) String {
+    if vm.is_array(v) || is_array_proxy(vm, v) {
+        return "Array"
+    }
+    if vm.is_callable(v) {
+        return "Function"
+    }
+    if vm.is_error(v) {
+        return "Error"
+    }
+    let wrapped: Value = vm.primitive_of(v)
+    if wrapped.is_boolean() {
+        return "Boolean"
+    }
+    if wrapped.is_number() {
+        return "Number"
+    }
+    if wrapped.is_string() {
+        return "String"
+    }
+    let class: u8 = vm.internal_class(v)
+    if class == jsvm::CLASS_DATE {
+        return "Date"
+    }
+    if class == jsvm::CLASS_REGEXP {
+        return "RegExp"
+    }
+    if vm.is_arguments(v) {
+        return "Arguments"
+    }
+    return "Object"
+}
+
+// Throws "Method Map.prototype.get called on incompatible receiver …".
+pub fn wrong_receiver(vm: mut Vm, host: mut Host, name: String, v: Value) Thrown {
+    let text: String = shown(mut vm, mut host, v)
+    return vm->throw_type("Method ${name} called on incompatible receiver ${text}")
+}
+
+// Throws "Number.prototype.toFixed requires that 'this' be a Number".
+pub fn wrong_this(vm: mut Vm, name: String, kind: String) Thrown {
+    return vm->throw_type("${name} requires that 'this' be a ${kind}")
+}
+
+// Throws "Constructor Map requires 'new'".
+pub fn needs_new(vm: mut Vm, name: String) Thrown {
+    return vm->throw_type("Constructor ${name} requires 'new'")
+}
+
+pub fn non_object(vm: mut Vm, name: String) Thrown {
+    return vm->throw_type("${name} called on non-object")
+}
+
+pub fn null_receiver(vm: mut Vm, name: String) Thrown {
+    return vm->throw_type("${name} called on null or undefined")
+}
+
+// Throws "Cannot convert undefined or null to object".
+pub fn null_object(vm: mut Vm) Thrown {
+    return vm->throw_type("Cannot convert undefined or null to object")
+}
+
+pub fn not_constructor(vm: mut Vm, host: mut Host, v: Value) Thrown {
+    let text: String = shown(mut vm, mut host, v)
+    return vm->throw_type("${text} is not a constructor")
+}
+
+// `ToObject(this)`.
+pub fn this_object(vm: mut Vm, host: mut Host, args: Args) Value!Thrown {
+    if args.this.is_object() {
+        return args.this
+    }
+    if args.this.is_nullish() {
+        return null_object(mut vm)
+    }
+    return try vm->to_object(mut host, args.this)
+}
+
+// `ToObject(this)`, with the message that names the method.
+pub fn this_object_of(vm: mut Vm, host: mut Host, args: Args, name: String) Value!Thrown {
+    if args.this.is_nullish() {
+        return null_receiver(mut vm, name)
+    }
+    return try vm->to_object(mut host, args.this)
+}
+
+// Whether a key names a symbol.
+pub fn is_symbol_key(vm: mut Vm, key: Key) bool {
+    return !key.is_index() && vm->key_value(key).is_symbol()
+}
+
+// `LengthOfArrayLike`.
+pub fn length_of(vm: mut Vm, host: mut Host, o: Value) f64!Thrown {
+    if vm.is_array(o) {
+        return f64(vm.array_length(o))
+    }
+    let v: Value = try vm->get(mut host, o, K_LENGTH)
+    if v.is_int() {
+        return f64(math::max(v.as_int(), 0))
+    }
+    return try vm->to_length(mut host, v)
+}
+
+// The key of an index, which may be past the array indices.
+pub fn number_key(vm: mut Vm, n: f64) Key {
+    if n < INDEX_LIMIT {
+        return jsvm::Key.index(u32(n))
+    }
+    return vm->key(number_text(n))
+}
+
+// So many elements that are worked on in one go are as good as one turn of a script's loop.
+const AT_ONCE: u32 = 1024
+
+// Loops over a length come by here with all that isn't a plain element, holes above all, so these
+// count their steps: a length may be 2 ** 53.
+
+pub fn get_index(vm: mut Vm, host: mut Host, o: Value, n: f64) Value!Thrown {
+    try vm->tick(mut host)
+    let key: Key = number_key(mut vm, n)
+    return try vm->get(mut host, o, key)
+}
+
+pub fn set_index(vm: mut Vm, host: mut Host, o: Value, n: f64, v: Value) !Thrown {
+    try vm->tick(mut host)
+    let key: Key = number_key(mut vm, n)
+    try vm->set(mut host, o, key, v)
+}
+
+pub fn has_index(vm: mut Vm, host: mut Host, o: Value, n: f64) bool!Thrown {
+    try vm->tick(mut host)
+    let key: Key = number_key(mut vm, n)
+    return try vm->has(mut host, o, key)
+}
+
+// `CreateDataPropertyOrThrow` with an index.
+pub fn create_index(vm: mut Vm, host: mut Host, o: Value, n: f64, v: Value) !Thrown {
+    try vm->tick(mut host)
+    let key: Key = number_key(mut vm, n)
+    try vm->create_property(mut host, o, key, v)
+}
+
+// `DeletePropertyOrThrow`.
+pub fn delete_index(vm: mut Vm, host: mut Host, o: Value, n: f64) !Thrown {
+    try vm->tick(mut host)
+    let key: Key = number_key(mut vm, n)
+    if !(try vm->delete(mut host, o, key)) {
+        let name: String = number_text(n)
+        let text: String = shown(mut vm, mut host, o)
+        return vm->throw_type("Cannot delete property '${name}' of ${text}")
+    }
+}
+
+// The index an argument asks for: from the end when negative, kept within 0 to `length`.
+pub fn relative(at: f64, length: f64) f64 {
+    if at < 0.0 {
+        return math::max(length + at, 0.0)
+    }
+    return math::min(at, length)
+}
+
+// An index argument with a default, as in `slice(start, end)`.
+pub fn relative_arg(vm: mut Vm, host: mut Host, v: Value, length: f64, fallback: f64) f64!Thrown {
+    if v.is_undefined() {
+        return fallback
+    }
+    if v.is_int() {
+        return relative(f64(v.as_int()), length)
+    }
+    return relative(try vm->to_integer(mut host, v), length)
+}
+
+// `ToIndex`: null when the number is out of range.
+pub fn to_index(vm: mut Vm, host: mut Host, v: Value) ?f64!Thrown {
+    if v.is_undefined() {
+        return 0.0
+    }
+    let n: f64 = try vm->to_integer(mut host, v)
+    if n < 0.0 || n > MAX_SAFE {
+        return null
+    }
+    return n
+}
+
+// `SpeciesConstructor`: `fallback` when nothing else is asked for.
+pub fn species_constructor(vm: mut Vm, host: mut Host, o: Value, fallback: Value) Value!Thrown {
+    let c: Value = try vm->get(mut host, o, K_CONSTRUCTOR)
+    if c.is_undefined() {
+        return fallback
+    }
+    if !c.is_object() {
+        return vm->throw_type("The .constructor property is not an object")
+    }
+    let s: Value = try vm->get(mut host, c, S_SPECIES)
+    if s.is_nullish() {
+        return fallback
+    }
+    if vm.is_constructor(s) {
+        return s
+    }
+    return vm->throw_type("object.constructor[Symbol.species] is not a constructor")
+}
+
+// `Invoke(o, name)` without arguments, for a name with a constant key.
+pub fn invoke(vm: mut Vm, host: mut Host, o: Value, key: Key, args: []Value) Value!Thrown {
+    let f: Value = try vm->get(mut host, o, key)
+    if !vm.is_callable(f) {
+        return not_callable(mut vm, f)
+    }
+    return try vm->call(mut host, f, o, args)
+}
+
+// `CreateListFromArrayLike`.
+pub fn list_of(vm: mut Vm, host: mut Host, v: Value) List<Value>!Thrown {
+    if !v.is_object() {
+        return non_object(mut vm, "CreateListFromArrayLike")
+    }
+    var out = List<Value>.new()
+    let count: ?u32 = vm.packed_length(v)
+    if count != null {
+        out->reserve(usize(count))
+        for i in 0..<count {
+            out->push(vm.element(v, i))
+        }
+        return out
+    }
+    let length: f64 = try length_of(mut vm, mut host, v)
+    if length > 1.0e8 {
+        return vm->throw_range("Invalid array length")
+    }
+    for i in 0..<u32(length) {
+        out->push(try vm->get(mut host, v, jsvm::Key.index(i)))
+    }
+    return out
+}
+
+// `ToString(v)` with `undefined` standing for a default.
+pub fn text_or(vm: mut Vm, host: mut Host, v: Value, fallback: String) String!Thrown {
+    if v.is_undefined() {
+        return fallback.clone()
+    }
+    return try vm->to_text(mut host, v)
+}
+
+// A boolean option of an options bag, `fallback` when it is `undefined`.
+pub fn flag_option(
+    vm: mut Vm,
+    host: mut Host,
+    options: Value,
+    name: String,
+    fallback: bool,
+) bool!Thrown {
+    let v: Value = try vm->get_named(mut host, options, name)
+    if v.is_undefined() {
+        return fallback
+    }
+    return vm.truthy(v)
+}
+
+// Whether `v` is a proxy, through any number of others, for an array. Not for revoked ones.
+fn is_array_proxy(vm: Vm, v: Value) bool {
+    var at: Value = v
+    for {
+        let target: Value = vm.proxy_target(at)
+        if !target.is_object() {
+            return at != v && vm.is_array(at)
+        }
+        at = target
+    }
+}
+
+// `IsArray`: throws for a revoked proxy.
+pub fn is_array_like_array(vm: mut Vm, v: Value) bool!Thrown {
+    var at: Value = v
+    for at.is_object() {
+        if vm.is_array(at) {
+            return true
+        }
+        let target: Value = vm.proxy_target(at)
+        if target.is_null() {
+            return vm->throw_type("Cannot perform 'IsArray' on a proxy that has been revoked")
+        }
+        at = target
+    }
+    return false
+}
+
+// An own data property of an object of ours, while the realm is built.
+pub fn own_value(vm: Vm, o: Value, key: Key) Value {
+    return vm.plain_property(o, key)
+}

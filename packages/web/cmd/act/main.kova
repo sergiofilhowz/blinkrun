@@ -1,0 +1,512 @@
+// Does jobs of `tools/oracle` in our own engine: one JSON job per line on stdin, one JSON answer
+// per line. Of a job's fields it knows `html`, `width`, `height`, `actions`, `log`, `eval`,
+// `touch`, `origin`, `permissions`; of what `on` does the focus, a click, a fill. `compare.py`
+// beside the cases of `src/testdata/input` runs the same jobs in Chromium and tells the
+// differences.
+//
+//     kova run cmd/act -- <log.js> [fonts] < jobs.jsonl > answers.jsonl
+
+import gfx
+import jsvm
+import jsvm::syntax
+import jslib
+import net::fetch
+import net::headers
+import std
+import std::fs
+import std::json
+import std::mem
+import std::stdout
+import text::utf16
+import web
+
+struct Session {
+    tab: web::Tab,
+    now: f64,
+    keys: web::UsKeyboard,
+    at: web::Point,
+    buttons: u32,
+    errors: List<String>,
+}
+
+fn main(args: []String, io: std::Io) u8!std::IoError {
+    if args.len() < 2 {
+        try stdout::print("usage: act <log.js> [fonts] < jobs.jsonl\n", io)
+        return 2
+    }
+    var file: fs::FileReader = try fs::FileReader.open(args[1], io)
+    let source: String = try file->read_all(1_000_000, io)
+    // The function is what follows the comments.
+    let log: String = source[(source.index_of("((") ?? 0)..].clone()
+    let template: web::Tab = web::Tab.template(jslib::template())
+    // They go from job to job.
+    var fonts: ?gfx::FontSystem = null
+    if args.len() > 2 {
+        fonts = try gfx::FontSystem.open([args[2]], io)
+    }
+    var input = std::BufferedReader<fs::FileReader>.new(fs::FileReader.stdin(io))
+    for {
+        let line: ?String = try input->read_line(64_000_000, io)
+        if line == null {
+            return 0
+        }
+        if line.trim() == "" {
+            continue
+        }
+        let job: json::Value!std::serde::DocumentError = json::deserialize<json::Value>(
+            line.clone(),
+        )
+        if job.error != null {
+            try stdout::print("{\"errors\":[\"not JSON\"]}\n", io)
+            continue
+        }
+        let answer: String = do_job(template, mut fonts, log, job)
+        try stdout::print("${answer}\n", io)
+    }
+}
+
+fn number_of(value: ?json::Value, or: f64) f64 {
+    if value == null {
+        return or
+    }
+    let text: ?String = value.number()
+    if text == null {
+        return or
+    }
+    return f64.parse(text) ?? or
+}
+
+fn text_of(value: ?json::Value) String {
+    if value == null {
+        return ""
+    }
+    return (value.text() ?? "").clone()
+}
+
+fn quoted(text: String) String {
+    let made: String!std::serde::SerializeError = json::serialize(text)
+    if made.error != null {
+        return "\"?\""
+    }
+    return made
+}
+
+fn do_job(template: web::Tab, fonts: mut ?gfx::FontSystem, log: String, job: json::Value) String {
+    let size = web::Size{
+        width: number_of(job.get("width"), 800.0),
+        height: number_of(job.get("height"), 600.0),
+    }
+    let touch: ?json::Value = job.get("touch")
+    var locale: String = text_of(job.get("locale"))
+    if locale == "" {
+        locale = "en-US"
+    }
+    let options = web::TabOptions{
+        viewport: size,
+        screen: size,
+        touch: touch != null && (touch.boolean() ?? false),
+        locale: own locale,
+        timezone: "UTC",
+        ..
+    }
+    var s = Session{
+        tab: template.open(own options),
+        now: 1_767_225_600_000.0,
+        keys: web::UsKeyboard.new(),
+        at: web::Point{ x: 0.0, y: 0.0 },
+        buttons: 0,
+        errors: List<String>.new(),
+    }
+    mem::swap(mut s.tab.page.shared.machine.fonts, mut fonts)
+    s->settle(template)
+    s->permit(job.get("permissions"))
+    let origin: String = text_of(job.get("origin"))
+    if origin != "" {
+        // A document of that address, as the oracle has: a blank one isn't secure and lacks the
+        // clipboard.
+        s.tab->navigate(web::MAIN_FRAME, origin, "", web::NavigationKind.Push)
+        s->serve(text_of(job.get("html")))
+    } else {
+        s.tab->set_content(web::MAIN_FRAME, text_of(job.get("html")))
+    }
+    s->settle(template)
+    let asked: ?json::Value = job.get("log")
+    let logs: bool = asked != null && !asked.is_null()
+    if asked != null && logs {
+        let setup: String!std::serde::SerializeError = json::serialize(asked)
+        if setup.error == null {
+            // `true` asks for all.
+            s->eval("globalThis.__log = ${log}(Object(${setup})), 0", template)
+        }
+    }
+    var answer = "{"
+    let actions: ?json::Value = job.get("actions")
+    if actions != null {
+        answer->append("\"steps\":[")
+        var i: usize = 0
+        var is_first: bool = true
+        for {
+            let step: ?json::Value = actions.item(i)
+            if step == null {
+                break
+            }
+            let made: ?String = s->act(step, template)
+            s->settle(template)
+            if text_of(step.item(0)) == "eval" {
+                if !is_first {
+                    answer->append(",")
+                }
+                is_first = false
+                answer->append(own made ?? "null")
+            }
+            i += 1
+        }
+        answer->append("],")
+        s->settle(template)
+    }
+    if logs {
+        answer->append("\"log\":${s->eval("__log", template)},")
+    }
+    let code: ?json::Value = job.get("eval")
+    if code != null {
+        answer->append("\"eval\":${s->eval(text_of(code), template)},")
+    }
+    answer->append("\"errors\":[")
+    for i, error in s.errors {
+        if i > 0 {
+            answer->append(",")
+        }
+        answer->append(quoted(error))
+    }
+    answer->append("]}")
+    mem::swap(mut s.tab.page.shared.machine.fonts, mut fonts)
+    return answer
+}
+
+fn (s: mut Session)->permit(names: ?json::Value) {
+    // Chromium was asked with a list, also an empty one: what isn't in it is denied.
+    s.tab.page.shared.permissions->push(web::Permission{ origin: "*", name: "" })
+    if names == null {
+        return
+    }
+    for i in 0..<16 {
+        let name: ?json::Value = names.item(i)
+        if name == null {
+            return
+        }
+        s.tab.page.shared.permissions->push(web::Permission{ origin: "*", name: text_of(name) })
+    }
+}
+
+// The first element that a selector finds, 0 for none.
+fn (s: mut Session)->find(selector: String) u32 {
+    let found: jsvm::Value = s->run("document.querySelector(${quoted(selector)})")
+    let last = u32(web::CLASS_LASTS[usize(web::CLASS_NODE)])
+    return s.tab.page.handle_of(s.tab.vm, found, web::CLASS_NODE, last)
+}
+
+// What Playwright's locators do.
+fn (s: mut Session)->act_on(step: json::Value, template: web::Tab) {
+    let node: u32 = s->find(text_of(step.item(1)))
+    if node == 0 {
+        s.errors->push("no element ${text_of(step.item(1))}")
+        return
+    }
+    match text_of(step.item(2)) {
+        "focus" => s.tab->focus(web::MAIN_FRAME, node)
+        "blur" => s.tab->blur(web::MAIN_FRAME, node)
+        "fill" => s.tab->set_value(web::MAIN_FRAME, node, text_of(step.item(3)))
+        "click" => {
+            let place: String = s->eval(
+                "(() => { const r = document.querySelector(${quoted(text_of(step.item(1)))}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()",
+                template,
+            )
+            let made: json::Value!std::serde::DocumentError = json::deserialize<json::Value>(
+                own place,
+            )
+            if made.error != null {
+                return
+            }
+            s->move_to(number_of(made.item(0), 0.0), number_of(made.item(1), 0.0), 1.0)
+            s->button(web::MouseKind.Down, null, 1)
+            s->settle(template)
+            s->button(web::MouseKind.Up, null, 1)
+        }
+        _ => s.errors->push("no action ${text_of(step.item(2))}")
+    }
+}
+
+// Everything that is due, with two frames. Answers the page's own request with its markup, others
+// with a failure.
+fn (s: mut Session)->serve(html: String) {
+    for request in s.tab->take_io() {
+        match request {
+            web::IoRequest.Fetch => {
+                let asked: web::FetchRequest = request.request
+                var fields: headers::Headers = headers::Headers.new()
+                fields->add("content-type", "text/html; charset=utf-8")
+                s.tab->finish(
+                    web::IoEvent.Head{
+                        id: asked.id,
+                        answer: fetch::Answer{
+                            kind: fetch::Kind.Basic,
+                            status: 200,
+                            reason: "OK",
+                            headers: own fields,
+                            url: asked.ask.url.clone(),
+                            is_redirected: false,
+                            from_cache: false,
+                            body: null,
+                            ..
+                        },
+                    },
+                )
+                s.tab->finish(web::IoEvent.Body{ id: asked.id, bytes: html.bytes().clone() })
+                s.tab->finish(web::IoEvent.End{ id: asked.id })
+            }
+            _ => {}
+        }
+    }
+}
+
+fn (s: mut Session)->settle(template: web::Tab) {
+    for _ in 0..<2 {
+        // Timers that a frame set are due before the next one.
+        for _ in 0..<4 {
+            s.tab->run_tasks(template, s.now)
+            s.now += 4.0
+        }
+        s.tab->render(s.now)
+        s.tab->run_tasks(template, s.now)
+    }
+    s->hear()
+}
+
+fn (s: mut Session)->hear() {
+    for event in s.tab->take_events() {
+        match event {
+            web::PageEvent.Console => {
+                if event.kind == "error" {
+                    s.errors->push(event.text.clone())
+                }
+            }
+            web::PageEvent.Thrown => {
+                let text: String = s->shown(event.value)
+                s.errors->push("uncaught ${text}")
+            }
+            _ => {}
+        }
+    }
+}
+
+fn (s: mut Session)->shown(value: jsvm::Value) String {
+    let text: jsvm::Value!jsvm::Thrown = s.tab.vm->to_string(mut s.tab.page, value)
+    if text.error != null {
+        return "?"
+    }
+    return s.tab.vm.text(text)
+}
+
+// The value of an expression as JSON; a promise is waited for.
+fn (s: mut Session)->eval(code: String, template: web::Tab) String {
+    let wrapped = "globalThis.__answer = undefined; Promise.resolve((0, eval)(${quoted(code)})).then((v) => { __answer = JSON.stringify(v) ?? 'null' }, (e) => { __answer = '!' + e }); 0"
+    // Playwright runs what a test evaluates as if the user had asked for it.
+    s.tab.page->note_use()
+    s->run(wrapped)
+    var answer: jsvm::Value = jsvm::UNDEFINED
+    for _ in 0..<500 {
+        answer = s->run("__answer")
+        if answer.is_string() {
+            break
+        }
+        s->settle(template)
+    }
+    if !answer.is_string() {
+        s.errors->push("no answer from ${code}")
+        return "null"
+    }
+    let text: String = s.tab.vm.text(answer)
+    if text.starts_with("!") {
+        s.errors->push(text[1..].clone())
+        return "null"
+    }
+    return text
+}
+
+fn (s: mut Session)->run(code: String) jsvm::Value {
+    let compiled: syntax::Code!syntax::SyntaxError = jsvm::compile(
+        code,
+        "act",
+        syntax::Options{ .. },
+    )
+    if compiled.error != null {
+        s.errors->push("SyntaxError: ${compiled.error.message}")
+        return jsvm::UNDEFINED
+    }
+    let made: jsvm::Value!jsvm::Thrown = s.tab->run_code(web::MAIN_FRAME, compiled)
+    if made.error != null {
+        let thrown: jsvm::Value = s.tab.vm->take_exception()
+        let text: String = s->shown(thrown)
+        s.errors->push(own text)
+        return jsvm::UNDEFINED
+    }
+    return made
+}
+
+// ---- actions -------------------------------------------------------------------------------------------------------------
+
+fn (s: mut Session)->act(step: json::Value, template: web::Tab) ?String {
+    let x: f64 = number_of(step.item(1), 0.0)
+    let y: f64 = number_of(step.item(2), 0.0)
+    match text_of(step.item(0)) {
+        "move" => s->move_to(x, y, number_of(step.item(3), 1.0))
+        "down" => s->press(step.item(1))
+        "up" => s->release(step.item(1))
+        "click" => {
+            let options: ?json::Value = step.item(3)
+            let count: u32 = count_of(options)
+            s->move_to(x, y, 1.0)
+            for i in 1..=count {
+                s->button(web::MouseKind.Down, options, i)
+                s->settle(template)
+                s->button(web::MouseKind.Up, options, i)
+                s->settle(template)
+            }
+        }
+        "wheel" => s.tab->wheel(s.at, web::Point{ x: x, y: y }, s.keys.modifiers)
+        "keydown" => s.keys->press(mut s.tab, text_of(step.item(1)))
+        "keyup" => s.keys->let_go(mut s.tab, text_of(step.item(1)))
+        "press" => {
+            let keys: List<String> = web::split_keys(text_of(step.item(1)))
+            // Playwright waits for the answer to each: what is due runs in between, but no frame.
+            for name in keys {
+                s.keys->press(mut s.tab, name)
+                s.tab->run_tasks(template, s.now)
+            }
+            for name in keys.reversed() {
+                s.keys->let_go(mut s.tab, name)
+            }
+            s->settle(template)
+        }
+        "type" => {
+            for one in web::split_characters(text_of(step.item(1))) {
+                if web::has_us_key(one) {
+                    s.keys->press(mut s.tab, one)
+                    s->settle(template)
+                    s.keys->let_go(mut s.tab, one)
+                } else {
+                    s.tab->insert_text(one)
+                }
+                s->settle(template)
+            }
+        }
+        "insert" => s.tab->insert_text(text_of(step.item(1)))
+        "compose" => {
+            let words: String = text_of(step.item(1))
+            let length = f64(utf16::from_text(words).len())
+            let from = u32(number_of(step.item(2), length))
+            s.tab->set_composition(words, from, u32(number_of(step.item(3), f64(from))))
+        }
+        "tap" => {
+            let points: [_]web::Point = [web::Point{ x: x, y: y }]
+            s.tab->touch(web::TouchKind.Start, points, s.keys.modifiers)
+            s.tab->touch(web::TouchKind.End, points, s.keys.modifiers)
+        }
+        "touch" => {
+            var points = List<web::Point>.new()
+            let given: ?json::Value = step.item(2)
+            for i in 0..<10 {
+                if given == null {
+                    break
+                }
+                let point: ?json::Value = given.item(i)
+                if point == null {
+                    break
+                }
+                points->push(
+                    web::Point{
+                        x: number_of(point.item(0), 0.0),
+                        y: number_of(point.item(1), 0.0),
+                    },
+                )
+            }
+            let kind: web::TouchKind
+            match text_of(step.item(1)) {
+                "Start" => kind = web::TouchKind.Start
+                "Move" => kind = web::TouchKind.Move
+                "Cancel" => kind = web::TouchKind.Cancel
+                _ => kind = web::TouchKind.End
+            }
+            s.tab->touch(kind, points, s.keys.modifiers)
+        }
+        "on" => s->act_on(step, template)
+        "eval" => return s->eval(text_of(step.item(1)), template)
+        "wait" => {
+            var left: f64 = x
+            for left > 0.0 {
+                s->settle(template)
+                left -= 32.0
+            }
+        }
+        // As the oracle does it.
+        "frame" => {
+            s->eval(
+                "new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))",
+                template,
+            )
+        }
+        _ => s.errors->push("no action ${text_of(step.item(0))}")
+    }
+    return null
+}
+
+fn (s: mut Session)->move_to(x: f64, y: f64, steps: f64) {
+    let from: web::Point = s.at
+    let count: u32 = u32(steps)
+    for i in 1..=count {
+        let part: f64 = f64(i) / steps
+        s.at = web::Point{ x: from.x + (x - from.x) * part, y: from.y + (y - from.y) * part }
+        s.tab->mouse(web::MouseKind.Move, s.at, 0, s.buttons, 0, s.keys.modifiers)
+    }
+}
+
+fn count_of(options: ?json::Value) u32 {
+    if options == null {
+        return 1
+    }
+    return u32(number_of(options.get("clickCount"), 1.0))
+}
+
+fn (s: mut Session)->press(options: ?json::Value) {
+    let count: u32 = count_of(options)
+    s->button(web::MouseKind.Down, options, count)
+}
+
+fn (s: mut Session)->release(options: ?json::Value) {
+    let count: u32 = count_of(options)
+    s->button(web::MouseKind.Up, options, count)
+}
+
+fn (s: mut Session)->button(kind: web::MouseKind, options: ?json::Value, count: u32) {
+    var button: u32 = 0
+    var bit: u32 = 1
+    if options != null {
+        match text_of(options.get("button")) {
+            "middle" => {
+                button = 1
+                bit = 4
+            }
+            "right" => {
+                button = 2
+                bit = 2
+            }
+            _ => {}
+        }
+    }
+    if kind == web::MouseKind.Down {
+        s.buttons |= bit
+    } else {
+        s.buttons &= ~bit
+    }
+    s.tab->mouse(kind, s.at, button, s.buttons, count, s.keys.modifiers)
+}
